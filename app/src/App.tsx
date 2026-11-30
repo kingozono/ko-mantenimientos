@@ -7,6 +7,10 @@ import { Inicio } from './pantallas/Inicio'
 import { Vencimientos } from './pantallas/Vencimientos'
 import { Salidas } from './pantallas/Salidas'
 import { EditarSalida } from './pantallas/EditarSalida'
+import { Anotaciones } from './pantallas/Anotaciones'
+import { IndicadorCola } from './componentes/IndicadorCola'
+import { ProveedorCola } from './lib/cola/ProveedorCola'
+import type { Almacen } from './lib/cola/almacen'
 import { Entrar } from './pantallas/Entrar'
 import { NoEncontrada } from './pantallas/NoEncontrada'
 import { FaltaConfiguracion } from './pantallas/FaltaConfiguracion'
@@ -19,6 +23,13 @@ function SoloOficina({ children }: { children: ReactNode }) {
   return <section><h1>Solo para la oficina</h1><p>Esta pantalla es de la oficina.</p></section>
 }
 
+/** La cola vive siempre (también sin sesión, para no perder nada); solo envía con sesión. */
+function ConCola({ cliente, almacen, children }: { cliente: SupabaseClient; almacen?: Almacen; children: ReactNode }) {
+  const { estado } = useSesion()
+  const usuarioId = estado.tipo === 'dentro' ? estado.perfil.id : null
+  return <ProveedorCola cliente={cliente} usuarioId={usuarioId} almacen={almacen}>{children}</ProveedorCola>
+}
+
 function Rutas({ cliente }: { cliente: SupabaseClient }) {
   const { estado } = useSesion()
   if (estado.tipo === 'cargando') {
@@ -28,8 +39,10 @@ function Rutas({ cliente }: { cliente: SupabaseClient }) {
   if (estado.tipo === 'fuera') return <Entrar key={estado.aviso ?? ''} aviso={estado.aviso} />
   return (
     <Routes>
-      <Route element={<Marco derecha={<Usuario />} oficina={esOficina(estado.perfil.rol)} />}>
+      <Route element={<Marco derecha={<><IndicadorCola /><Usuario /></>} oficina={esOficina(estado.perfil.rol)}
+                               tecnico={estado.perfil.rol === 'tecnico'} />}>
         <Route index element={<Inicio />} />
+        <Route path="anotaciones" element={<Anotaciones />} />
         <Route path="vencimientos" element={<SoloOficina><Vencimientos cliente={cliente} /></SoloOficina>} />
         <Route path="salidas" element={<SoloOficina><Salidas cliente={cliente} /></SoloOficina>} />
         <Route path="salidas/nueva" element={<SoloOficina><EditarSalida cliente={cliente} /></SoloOficina>} />
@@ -40,13 +53,15 @@ function Rutas({ cliente }: { cliente: SupabaseClient }) {
   )
 }
 
-export function App({ config, cliente }: { config: Config; cliente: SupabaseClient | null }) {
+export function App({ config, cliente, almacen }: { config: Config; cliente: SupabaseClient | null; almacen?: Almacen }) {
   if (!config.ok || !cliente) {
     return <FaltaConfiguracion motivo={config.ok ? 'No se ha podido crear la conexión.' : config.motivo} />
   }
   return (
     <ProveedorSesion cliente={cliente}>
-      <Rutas cliente={cliente} />
+      <ConCola cliente={cliente} almacen={almacen}>
+        <Rutas cliente={cliente} />
+      </ConCola>
     </ProveedorSesion>
   )
 }

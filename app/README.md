@@ -10,6 +10,19 @@ Pantallas de oficina (PC) y del técnico (Android, instalable). La web de prueba
 - Sin claves en el código: se leen de `app/.env.local` (en local) o del panel de variables de Cloudflare (al desplegar).
 - `public/_headers`: cabeceras de seguridad para Cloudflare Pages (CSP: solo la propia web y `*.supabase.co`; sin marcos; sin indexar).
 
+## Cola sin conexión (#32)
+
+Todo lo que anota el técnico pasa por `src/lib/cola`:
+
+1. Se guarda primero en el móvil (IndexedDB) con su `clave_operacion` (uuid) y la hora del dispositivo. Sobrevive a cerrar la app y al modo avión.
+2. Se envía **solo** por `fn_movil_enviar(clave, operacion, args, hecho_en)`, de una en una y en el orden en que se hicieron.
+3. Respuesta `APLICADA` → «Registrada». `CONFLICTO` → «Registrada · la oficina la revisará» (cuenta como enviada; decide la oficina). Ninguna de las dos se reintenta.
+4. Error de red o servidor caído → sigue «Pendiente de enviar» y se reintenta **con la misma clave** (el servidor no la duplica). Se para para no adelantar las siguientes.
+5. Sesión caducada → sigue pendiente hasta volver a entrar. Rechazo del servidor (dato no válido) → «No aplicada», visible para avisar a la oficina.
+6. Una anotación puede usar el resultado de otra anterior (`{ "$resultado": "<clave>" }`), por ejemplo recoger un trabajo abierto sin cobertura.
+
+Se envía al anotar, al abrir la app, al volver la cobertura o la app al primer plano y cada 20 s mientras quede algo. No hay envío con la app cerrada (Background Sync): lo pendiente sale al volver a abrirla.
+
 ## En local
 
 ```bash

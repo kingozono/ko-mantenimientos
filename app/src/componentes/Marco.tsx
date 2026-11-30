@@ -3,7 +3,7 @@ import type { ReactNode } from 'react'
 import { NavLink, Outlet } from 'react-router-dom'
 import { EstadoConexion } from './EstadoConexion'
 
-export function Marco({ derecha, oficina = false }: { derecha?: ReactNode; oficina?: boolean }) {
+export function Marco({ derecha, oficina = false, tecnico = false }: { derecha?: ReactNode; oficina?: boolean; tecnico?: boolean }) {
   return (
     <div className="marco">
       <header className="cabecera">
@@ -12,6 +12,7 @@ export function Marco({ derecha, oficina = false }: { derecha?: ReactNode; ofici
           <NavLink to="/" end>Inicio</NavLink>
           {oficina && <NavLink to="/vencimientos">Vencimientos</NavLink>}
           {oficina && <NavLink to="/salidas">Salidas</NavLink>}
+          {tecnico && <NavLink to="/anotaciones">Anotaciones</NavLink>}
         </nav>
         <div className="cabecera-derecha">
           <EstadoConexion />

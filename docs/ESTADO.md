@@ -5,7 +5,7 @@
 ## En curso
 
 - Subir este repositorio a GitHub. **Bloqueado**: falta vincular GitHub a la sesión de Claude.
-- Plan de desarrollo preparado: 5 milestones y 62 encargos, listos para crearse en GitHub.
+- Plan de desarrollo preparado: 5 milestones y 60 encargos, listos para crearse en GitHub.
 
 ## Te toca a ti (administración)
 

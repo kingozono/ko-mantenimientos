@@ -1,20 +1,26 @@
 # Estado · KO-MTO
 
-**Actualizado:** 30/11/2026 · **Fase actual:** puesta en marcha (antes de la fase 1) · Plan completo: `docs/PLAN.md` · Tablero: https://github.com/users/kingozono/projects/1
+**Actualizado:** 30/11/2026 · **Fase actual:** fase 1 · Núcleo (reglas en SQL) · Plan completo: `docs/PLAN.md` · Tablero: https://github.com/users/kingozono/projects/1
+
+## Hecho
+
+- Puesta en marcha: repositorio público, `main` protegida, Actions (`guardia-datos`, `pruebas-bd`), revisión de Codex, tablero, Supabase de pruebas con conector.
+- Esquema de 20 tablas con RLS; vencimientos, estados con fecha programada y prioridad (#1–#9).
+- Trabajos, alcance y equipos (#10); permisos de las funciones auxiliares; script de carga del Excel (#18).
+- Renovación con el último equipo terminado y estado PARCIAL — COMPLETAR (#11).
+- Caso B completo con fecha simulada (#12).
+- Rectificación sin borrar (#13).
+- Albaranes del ERP: importar, proponer, vincular y entrega de equipos (#14).
 
 ## En curso
 
-- Repositorio público creado y subido; pruebas automáticas en verde (guardia de datos y pgTAP).
-- 5 milestones y 60 encargos creados en GitHub.
-- `main` protegida (ruleset «main protegida»: PR obligatoria, `guardia-datos` y `pruebas-bd` en verde, conversaciones resueltas, sin borrado ni force-push).
-- Tablero «KO-MTO» con Pendiente · En curso · Para probar (me toca) · Hecho; los encargos nuevos entran solos.
-- Actions: los PR de personas externas necesitan aprobación para ejecutarse.
+- #15 Caso A completo (02/12 → 10/12) y variante sin cantidad: cierra el bloque de reglas.
+- Después: #16 y #17 (acceso y permisos por fila), con tu aprobado.
 
 ## Te toca a ti (administración)
 
-1. Activar la revisión de Codex (encargo «Activar la revisión de Codex»).
-2. Crear la organización de pruebas en Supabase y conectar el conector (encargo «Organización de pruebas en Supabase y conector»).
-3. Responder el encargo `decisión` «Confirmar destino de los datos reales y publicación del maestro».
+1. Aprobar #16 y #17 (acceso con usuario y contraseña y RLS por rol) cuando lleguen.
+2. Puerta #19 antes de la primera carga de datos reales (#20).
 
 ## Próximas fechas (estimadas)
 
@@ -28,4 +34,4 @@
 
 ## Casos de aceptación
 
-A, B, límites y piloto: todos **pendientes**.
+A, B, límites y piloto: **pendientes** (A y B se cierran con #12–#15).

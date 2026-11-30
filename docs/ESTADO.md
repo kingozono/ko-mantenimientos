@@ -1,31 +1,30 @@
 # Estado · KO-MTO
 
-Actualizado: 30/11/2026
+**Actualizado:** 30/11/2026 · **Fase actual:** puesta en marcha (antes de la fase 1) · Plan completo: `docs/PLAN.md` · Tablero: GitHub Projects «KO-MTO»
 
-## Puesta en marcha
+## En curso
 
-| # | Paso | Estado |
-|---|---|---|
-| 1 | Cuentas GitHub y Supabase; proyecto `ko-mantenimientos` | Hecho 29/11 |
-| 2 | Repositorio público con estructura, reglas y pruebas automáticas | En curso |
-| 3 | Ruleset en `main` (PR, pruebas en verde, sin borrado ni force-push) | Pendiente |
-| 4 | Revisión de código de Codex | Pendiente |
-| 5 | Organización «King-Ozono Pruebas» y proyecto `ko-mantenimientos-pruebas` | Pendiente |
-| 6 | Conector de Supabase solo a esa organización | Pendiente |
-| 7 | App de GitHub en el móvil; plugin code-review | Pendiente |
-| 8 | Cuenta de Cloudflare (con acceso restringido a la web de pruebas) | Pendiente |
+- Subir este repositorio a GitHub. **Bloqueado**: falta vincular GitHub a la sesión de Claude.
+- Plan de desarrollo preparado: 5 milestones y 62 encargos, listos para crearse en GitHub.
 
-## Fase 1 · Núcleo
+## Te toca a ti (administración)
 
-| Cambio | Contenido | Estado |
-|---|---|---|
-| 1 | Esquema (20 tablas) con RLS, `fn_vencimientos` y casos límite | Pendiente |
-| 2 | Equipos y alcance; caso B | Pendiente |
-| 3 | Rectificaciones y albaranes; caso A completo | Pendiente |
-| 4 | Acceso con usuario y contraseña, roles y RLS probada | Pendiente |
-| 5 | Script de carga desde el Excel v7b (probado con un Excel ficticio) | Pendiente |
-| — | Puerta: primer dato real | Pendiente |
+1. Crear el repositorio vacío `kingozono/ko-mantenimientos` (público, sin README).
+2. Vincular GitHub en claude.ai y dar acceso a la app de Claude solo a ese repositorio.
+3. Crear el tablero (2 minutos, con pasos).
+4. Después: ruleset en `main`, Codex y la organización de pruebas en Supabase (encargos 1–3 de la fase 1).
+5. Responder el encargo 4 (`decisión`): destino de los datos reales y publicación del maestro.
+
+## Próximas fechas (estimadas)
+
+| Hito | Fecha |
+|---|---|
+| Fin fase 1 · Núcleo (incluye primera carga de datos reales) | 11/12/2026 |
+| Fin fase 2 · Piloto | 08/01/2027 |
+| Fin fase 3 · Migración | 22/01/2027 |
+| Fin fase 4 · Oficina (Google de pago antes del 15/02) | 05/02/2027 |
+| Fin fase 5 · Paralelo y retirada del Excel | 19/02/2027 |
 
 ## Casos de aceptación
 
-Todos «pendiente» hasta ejecutarse con fecha simulada y adjuntar su evidencia.
+A, B, límites y piloto: todos **pendientes**.

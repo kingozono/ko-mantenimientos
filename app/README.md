@@ -10,6 +10,15 @@ Pantallas de oficina (PC) y del técnico (Android, instalable). La web de prueba
 - Sin claves en el código: se leen de `app/.env.local` (en local) o del panel de variables de Cloudflare (al desplegar).
 - `public/_headers`: cabeceras de seguridad para Cloudflare Pages (CSP: solo la propia web y `*.supabase.co`; sin marcos; sin indexar).
 
+## Añadir una pantalla
+
+Cada pantalla tiene sus propios ficheros, así que dos PR de pantallas distintas no se pisan:
+
+- `src/pantallas/<Pantalla>.tsx` (y su prueba).
+- `src/rutas/<pantalla>.tsx`: `export const rutas: RutaPantalla[]` con su ruta, el elemento (con `SoloOficina` / `SoloTecnico` de `componentes/Guardas.tsx`) y, si va en la cabecera, `menu: { texto, orden, para }`. `rutas/registro.ts` los recoge solos: no hay que tocar `App.tsx` ni `Marco.tsx`.
+- `src/estilos/<pantalla>.css`: los estilos que solo usa esa pantalla. Se cargan solos después de `estilos.css` (`estilos/pantallas.ts`).
+- `estilos.css` queda para lo común (base, listas, estados, campos, botones, bloques). Una regla de pantalla que deba ganar a una común con la misma especificidad, mejor más específica (p. ej. `.ficha .bloque h2`) que depender del orden de los ficheros.
+
 ## Cola sin conexión (#32)
 
 Todo lo que anota el técnico pasa por `src/lib/cola`:

@@ -1,0 +1,10 @@
+/* Salidas y preparar salida */
+.fila-campos { display: flex; flex-wrap: wrap; gap: 0.5rem; align-items: flex-end; }
+.fila-campos .crece { flex: 1; min-width: 200px; }
+.fila-campos select, .fila-campos input { font: inherit; min-height: 44px; padding: 0 0.5rem; border: 1px solid var(--color-borde); border-radius: var(--radio); background: #fff; }
+/* Dentro de un .campo, texto normal (como .campo input, que antes iba detrás de esta regla). */
+.fila-campos .campo select, .fila-campos .campo input { font-weight: 400; }
+.parada-mover { display: flex; flex-direction: column; gap: 0.25rem; }
+.parada-mover button { min-width: 44px; padding: 0; }
+.candidato { display: flex; justify-content: space-between; align-items: center; gap: 0.75rem; }
+.editar-salida h2 { font-size: 1.05rem; margin: 1.25rem 0 0.5rem; }

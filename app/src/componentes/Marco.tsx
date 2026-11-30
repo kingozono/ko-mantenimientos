@@ -2,6 +2,7 @@
 import type { ReactNode } from 'react'
 import { NavLink, Outlet } from 'react-router-dom'
 import { EstadoConexion } from './EstadoConexion'
+import { MENU, veEnlace } from '../rutas/registro'
 
 export function Marco({ derecha, oficina = false, tecnico = false }: { derecha?: ReactNode; oficina?: boolean; tecnico?: boolean }) {
   return (
@@ -9,12 +10,10 @@ export function Marco({ derecha, oficina = false, tecnico = false }: { derecha?:
       <header className="cabecera">
         <span className="marca">KO-MTO</span>
         <nav aria-label="Principal">
-          {!tecnico && <NavLink to="/" end>Inicio</NavLink>}
-          {tecnico && <NavLink to="/ruta">Ruta</NavLink>}
-          {oficina && <NavLink to="/vencimientos">Vencimientos</NavLink>}
-          {oficina && <NavLink to="/salidas">Salidas</NavLink>}
-          {oficina && <NavLink to="/llamadas">Llamadas</NavLink>}
-          {tecnico && <NavLink to="/anotaciones">Anotaciones</NavLink>}
+          {/* Los enlaces los declara cada pantalla en app/src/rutas/<pantalla>.tsx. */}
+          {MENU.filter((m) => veEnlace(m.para, { oficina, tecnico })).map((m) => (
+            <NavLink key={m.a} to={m.a} end={m.exacto}>{m.texto}</NavLink>
+          ))}
         </nav>
         <div className="cabecera-derecha">
           <EstadoConexion />

@@ -1,0 +1,8 @@
+import { SoloTecnico } from '../componentes/Guardas'
+import { RutaDia } from '../pantallas/RutaDia'
+import type { RutaPantalla } from './tipos'
+
+export const rutas: RutaPantalla[] = [
+  { ruta: 'ruta', elemento: ({ cliente }) => <SoloTecnico>{(id) => <RutaDia cliente={cliente} usuarioId={id} />}</SoloTecnico>,
+    menu: { texto: 'Ruta', orden: 20, para: 'tecnico' } },
+]

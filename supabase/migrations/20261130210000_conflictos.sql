@@ -117,6 +117,10 @@ begin
   if not found then
     v_trabajo := public.fn_movil_trabajo(p_operacion, p_args);
     if v_trabajo is not null then
+      -- Bloqueo del trabajo ANTES de comprobar: si la oficina está rectificando o cerrando ahora,
+      -- se espera a que termine y las consultas siguientes (READ COMMITTED) ya ven su cambio.
+      -- Se mantiene hasta aplicar la anotación o guardar el conflicto.
+      perform 1 from public.trabajos t where t.id = v_trabajo for update;
       -- Rectificación de otra persona registrada después de que el técnico hiciera la anotación
       select (e.registro_id)::bigint into v_rect
       from public.eventos e

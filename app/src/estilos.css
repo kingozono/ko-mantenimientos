@@ -74,4 +74,5 @@ button.secundario { background: transparent; color: var(--color-marca); border: 
   background: var(--color-error-fondo); color: var(--color-error); font-weight: 600;
 }
 .usuario { font-size: 0.9rem; opacity: 0.95; }
+.error-flotante { position: fixed; top: 4.5rem; right: 1rem; left: 1rem; max-width: 420px; margin-left: auto; z-index: 10; }
 @media (max-width: 480px) { .usuario { display: none; } }

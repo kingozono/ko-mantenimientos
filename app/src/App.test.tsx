@@ -72,6 +72,26 @@ describe('App', () => {
     expect(f.auth.signOut).toHaveBeenCalledWith({ scope: 'local' })
   })
 
+  it.each([['devuelve error y conserva la sesión', 'conserva'], ['lanza un error', 'lanza']] as const)(
+    'cerrar sesión que falla (%s): lo dice y sigue dentro, sin fingir que se cerró',
+    async (_c, falloSalir) => {
+      const f = clienteFalso({ falloSalir })
+      montar(f)
+      const u = await entrarCon('buena')
+      await u.click(await screen.findByRole('button', { name: 'Cerrar sesión' }))
+      expect(await screen.findByRole('alert')).toHaveTextContent(MENSAJES.noSeCerro)
+      expect(screen.getByRole('button', { name: 'Cerrar sesión' })).toBeInTheDocument()
+      expect(screen.queryByRole('button', { name: 'Entrar' })).not.toBeInTheDocument()
+    })
+
+  it('cerrar sesión sin red pero con la sesión local borrada: queda cerrada', async () => {
+    const f = clienteFalso({ falloSalir: 'borra' })
+    montar(f)
+    const u = await entrarCon('buena')
+    await u.click(await screen.findByRole('button', { name: 'Cerrar sesión' }))
+    expect(await screen.findByRole('button', { name: 'Entrar' })).toBeInTheDocument()
+  })
+
   it('sesión guardada (app reabierta): entra sin pedir contraseña', async () => {
     montar(clienteFalso({ sesionInicial: true, perfil: { nombre: 'Técnico ficticio', rol: 'tecnico', activo: true } }))
     expect(await screen.findByText('Técnico ficticio · Técnico')).toBeInTheDocument()

@@ -14,7 +14,8 @@ export type EstadoSesion =
 type ValorSesion = {
   estado: EstadoSesion
   entrar: (email: string, contrasena: string) => Promise<string | null>
-  salir: () => Promise<void>
+  /** null si la sesión quedó cerrada en este dispositivo; si no, el motivo. */
+  salir: () => Promise<string | null>
 }
 
 const Contexto = createContext<ValorSesion | null>(null)
@@ -84,8 +85,17 @@ export function ProveedorSesion({ cliente, children }: { cliente: SupabaseClient
 
   const salir = useCallback(async () => {
     // Solo este dispositivo: cerrar en el PC no saca al técnico de su móvil.
-    await cliente.auth.signOut({ scope: 'local' })
+    // Supabase puede devolver un error (o fallar) sin borrar la sesión guardada: solo se da por
+    // cerrada si de verdad ya no queda sesión en este dispositivo; si no, se dice y se sigue dentro.
+    try {
+      await cliente.auth.signOut({ scope: 'local' })
+    } catch {
+      // se comprueba abajo
+    }
+    const { data } = await cliente.auth.getSession().catch(() => ({ data: { session: 'desconocida' } }))
+    if (data.session) return MENSAJES.noSeCerro
     setEstado({ tipo: 'fuera' })
+    return null
   }, [cliente])
 
   return <Contexto.Provider value={{ estado, entrar, salir }}>{children}</Contexto.Provider>

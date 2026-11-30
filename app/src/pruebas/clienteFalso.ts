@@ -9,6 +9,8 @@ export function clienteFalso(opciones: {
   contrasenaBuena?: string
   perfil?: Perfil
   errorEntrar?: { name?: string; status?: number; code?: string; message?: string }
+  /** Cómo falla signOut: 'conserva' devuelve error y deja la sesión; 'borra' devuelve error pero la borra; 'lanza' lanza. */
+  falloSalir?: 'conserva' | 'borra' | 'lanza'
   sesionInicial?: boolean
 } = {}) {
   const { contrasenaBuena = 'buena', perfil = { nombre: 'Persona ficticia', rol: 'administracion', activo: true } } = opciones
@@ -33,7 +35,13 @@ export function clienteFalso(opciones: {
       return { data: { session: sesion }, error: null }
     }),
     signOut: vi.fn(async () => {
+      if (opciones.falloSalir === 'lanza') throw new TypeError('Failed to fetch')
+      if (opciones.falloSalir === 'conserva') return { error: { name: 'AuthApiError', status: 500, message: 'error' } }
       actual = null
+      if (opciones.falloSalir === 'borra') {
+        setTimeout(() => avisar('SIGNED_OUT'), 0)
+        return { error: { name: 'AuthRetryableFetchError', status: 0, message: 'Failed to fetch' } }
+      }
       setTimeout(() => avisar('SIGNED_OUT'), 0)
       return { error: null }
     }),

@@ -1,0 +1,132 @@
+// Ruta del día del técnico (#28): sus salidas de hoy y sus paradas, en el orden que puso la oficina.
+// Dirección: la corrección VIGENTE (correcciones_centro) y, si no hay, la ficha del centro.
+// El enlace a mapas es una URL normal de Google Maps: no usa ninguna API ni consume cuota.
+// La última ruta leída se guarda en el móvil para verla sin cobertura; se borra al cerrar sesión.
+import type { SupabaseClient } from '@supabase/supabase-js'
+
+import type { Accion } from './salidas'
+export type { Accion }
+
+export type Parada = {
+  id: number
+  salida_id: number
+  orden: number
+  plan_id: string
+  trabajo_id: number | null
+  accion: Accion
+  confirmacion: 'PENDIENTE' | 'CONFIRMADA' | 'SIN_RESPUESTA' | 'APLAZADA'
+  cita_hora: string | null
+  notas: string | null
+  cliente: string
+  centro: string
+  direccion: string
+  telefono: string | null
+  contacto: string | null
+  equipos: string | null
+}
+
+export type Ruta = {
+  fecha: string
+  salidas: { id: number; estado: string; notas: string | null }[]
+  paradas: Parada[]
+  leida_en: string
+}
+
+type FilaParada = {
+  id: number; salida_id: number; orden: number; plan_id: string; trabajo_id: number | null; accion: Accion
+  confirmacion: Parada['confirmacion']; cita_hora: string | null; notas: string | null
+  planes: {
+    descripcion_equipos: string | null
+    centros: {
+      id: number; nombre: string | null; direccion: string | null; codigo_postal: string | null; poblacion: string | null
+      provincia: string | null; telefono: string | null; contacto: string | null; clientes: { nombre: string } | null
+    } | null
+  } | null
+}
+
+type Correccion = { centro_id: number; campo: string; valor: string }
+
+export { hoyEnEspana } from './fechas'
+
+/** Une calle, CP, población y provincia en una línea (sin repetir la provincia si es la población). */
+export function lineaDireccion(p: { direccion: string | null; codigo_postal: string | null; poblacion: string | null; provincia: string | null }): string {
+  const lugar = [p.codigo_postal, p.poblacion].filter(Boolean).join(' ')
+  const provincia = p.provincia && p.provincia !== p.poblacion ? p.provincia : null
+  return [p.direccion, lugar, provincia].filter(Boolean).join(', ')
+}
+
+/** Enlace de «Cómo llegar» de Google Maps (URL pública, sin API ni clave). Solo lleva la dirección. */
+export function enlaceMapas(direccion: string): string | null {
+  const d = direccion.trim()
+  return d ? `https://www.google.com/maps/dir/?api=1&destination=${encodeURIComponent(d)}` : null
+}
+
+export function enlaceTelefono(telefono: string | null): string | null {
+  const t = (telefono ?? '').replace(/[^\d+]/g, '')
+  return t.length >= 6 ? `tel:${t}` : null
+}
+
+function comprobar<T>(r: { data: T | null; error: { message: string } | null }): T {
+  if (r.error) throw new Error(r.error.message)
+  return (r.data ?? []) as T
+}
+
+export async function cargarRuta(cliente: SupabaseClient, tecnicoId: string, fecha: string): Promise<Ruta> {
+  const salidas = comprobar(await cliente.from('salidas').select('id, estado, notas')
+    .eq('tecnico_id', tecnicoId).eq('fecha', fecha).neq('estado', 'ANULADA').order('id')) as Ruta['salidas']
+  if (salidas.length === 0) return { fecha, salidas, paradas: [], leida_en: new Date().toISOString() }
+
+  const filas = comprobar(await cliente.from('paradas')
+    .select('id, salida_id, orden, plan_id, trabajo_id, accion, confirmacion, cita_hora, notas, ' +
+      'planes(descripcion_equipos, centros(id, nombre, direccion, codigo_postal, poblacion, provincia, telefono, contacto, clientes(nombre)))')
+    .in('salida_id', salidas.map((s) => s.id)).order('salida_id').order('orden')) as unknown as FilaParada[]
+
+  const centros = [...new Set(filas.map((f) => f.planes?.centros?.id).filter((x): x is number => x != null))]
+  const correcciones = centros.length
+    ? comprobar(await cliente.from('correcciones_centro').select('centro_id, campo, valor')
+        .in('centro_id', centros).eq('estado', 'VIGENTE')) as Correccion[]
+    : []
+  const corregido = (centro: number | undefined, campo: string) =>
+    correcciones.find((c) => c.centro_id === centro && c.campo === campo)?.valor
+
+  const ordenSalida = new Map(salidas.map((s, i) => [s.id, i]))
+  const paradas = filas
+    .map((f): Parada => {
+      const c = f.planes?.centros
+      const valor = (campo: 'direccion' | 'codigo_postal' | 'poblacion' | 'provincia' | 'telefono' | 'contacto') =>
+        corregido(c?.id, campo) ?? c?.[campo] ?? null
+      return {
+        id: f.id, salida_id: f.salida_id, orden: f.orden, plan_id: f.plan_id, trabajo_id: f.trabajo_id, accion: f.accion,
+        confirmacion: f.confirmacion, cita_hora: f.cita_hora, notas: f.notas,
+        cliente: c?.clientes?.nombre ?? '', centro: c?.nombre ?? '',
+        direccion: lineaDireccion({ direccion: valor('direccion'), codigo_postal: valor('codigo_postal'),
+          poblacion: valor('poblacion'), provincia: valor('provincia') }),
+        telefono: valor('telefono'), contacto: valor('contacto'), equipos: f.planes?.descripcion_equipos ?? null,
+      }
+    })
+    .sort((a, b) => (ordenSalida.get(a.salida_id)! - ordenSalida.get(b.salida_id)!) || a.orden - b.orden)
+
+  return { fecha, salidas, paradas, leida_en: new Date().toISOString() }
+}
+
+// ----------------------------------------------------------------- copia en el móvil (sin cobertura)
+
+const CLAVE = 'ko-mto-ruta'
+
+export function guardarCopia(usuarioId: string, ruta: Ruta) {
+  try { localStorage.setItem(CLAVE, JSON.stringify({ usuarioId, ruta })) } catch { /* sin espacio: no pasa nada */ }
+}
+
+/** La copia solo vale para el mismo técnico y la misma fecha. */
+export function leerCopia(usuarioId: string, fecha: string): Ruta | null {
+  try {
+    const x = JSON.parse(localStorage.getItem(CLAVE) ?? 'null') as { usuarioId: string; ruta: Ruta } | null
+    return x && x.usuarioId === usuarioId && x.ruta.fecha === fecha ? x.ruta : null
+  } catch {
+    return null
+  }
+}
+
+export function borrarCopia() {
+  try { localStorage.removeItem(CLAVE) } catch { /* nada */ }
+}

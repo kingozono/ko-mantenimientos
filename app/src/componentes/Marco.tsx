@@ -9,7 +9,8 @@ export function Marco({ derecha, oficina = false, tecnico = false }: { derecha?:
       <header className="cabecera">
         <span className="marca">KO-MTO</span>
         <nav aria-label="Principal">
-          <NavLink to="/" end>Inicio</NavLink>
+          {!tecnico && <NavLink to="/" end>Inicio</NavLink>}
+          {tecnico && <NavLink to="/ruta">Ruta</NavLink>}
           {oficina && <NavLink to="/vencimientos">Vencimientos</NavLink>}
           {oficina && <NavLink to="/salidas">Salidas</NavLink>}
           {oficina && <NavLink to="/llamadas">Llamadas</NavLink>}

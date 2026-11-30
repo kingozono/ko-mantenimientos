@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import { useSesion, type Rol } from '../lib/sesion'
+import { borrarCopia } from '../lib/ruta'
 
 const ETIQUETA_ROL: Record<Rol, string> = { administracion: 'Administración', oficina: 'Oficina', tecnico: 'Técnico' }
 
@@ -16,6 +17,7 @@ export function Usuario() {
     const fallo = await salir()
     setCerrando(false)
     if (fallo) setError(fallo)
+    else borrarCopia()          // la ruta guardada para ir sin cobertura no se queda en el móvil
   }
 
   return (

@@ -1,0 +1,159 @@
+// Ruta del día del técnico (#28) con datos ficticios.
+import { describe, expect, it } from 'vitest'
+import { act, render, screen, within } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
+import { MENSAJES } from '../lib/errores'
+import { consultaFalsa } from '../pruebas/consultaFalsa'
+import { MemoryRouter } from 'react-router-dom'
+import { App } from '../App'
+import { clienteFalso } from '../pruebas/clienteFalso'
+import { tablasRuta } from '../pruebas/rutaFicticia'
+import { RutaDia } from './RutaDia'
+
+const configOk = { ok: true as const, url: 'https://ejemplo.supabase.co', clave: 'sb_publishable_ficticia' }
+const tecnico = { nombre: 'Técnico ficticio', rol: 'tecnico', activo: true }
+
+function montar(opciones: Parameters<typeof clienteFalso>[0] = {}, ruta = '/ruta?fecha=2026-12-02') {
+  const f = clienteFalso({ sesionInicial: true, perfil: tecnico, tablas: tablasRuta(), ...opciones })
+  render(<MemoryRouter initialEntries={[ruta]}><App config={configOk} cliente={f.cliente} /></MemoryRouter>)
+  return f
+}
+const paradas = () => screen.getAllByRole('listitem').filter((li) => li.classList.contains('parada'))
+
+describe('Ruta del día', () => {
+  it('paradas en el orden de la salida (y sin las de salidas anuladas, de otro día o de otro técnico)', async () => {
+    montar()
+    await screen.findByRole('heading', { name: 'Ruta del 02/12/2026' })
+    const ps = paradas()
+    expect(ps).toHaveLength(3)
+    expect(ps[0]).toHaveTextContent('Recogida · 09:00')
+    expect(ps[1]).toHaveTextContent('Entrega · 12:30')
+    expect(ps[1]).toHaveTextContent('Dejar en recepción')
+    expect(ps[2]).toHaveTextContent('Aplazada')
+    expect(screen.getByText('2 paradas (y 1 aplazada)')).toBeInTheDocument()
+  })
+
+  it('dirección corregida y enlace a Google Maps sin API; llamar si hay teléfono', async () => {
+    montar()
+    await screen.findByRole('heading', { name: 'Ruta del 02/12/2026' })
+    const [p1, p2] = paradas()
+    expect(p1).toHaveTextContent('Calle Corregida 1, 00001 Municipio ficticio, Bizkaia')
+    const mapa = within(p1).getByRole('link', { name: 'Cómo llegar' })
+    expect(mapa).toHaveAttribute('href', 'https://www.google.com/maps/dir/?api=1&destination=Calle%20Corregida%201%2C%2000001%20Municipio%20ficticio%2C%20Bizkaia')
+    expect(within(p1).queryByRole('link', { name: 'Llamar' })).not.toBeInTheDocument()
+    expect(within(p2).getByRole('link', { name: 'Llamar' })).toHaveAttribute('href', 'tel:000000002')
+  })
+
+  it('sin salida ese día', async () => {
+    montar({}, '/ruta?fecha=2026-12-10')
+    expect(await screen.findByText('No tienes salida para este día.')).toBeInTheDocument()
+  })
+
+  it('sin cobertura muestra la última ruta guardada de ese día y lo dice', async () => {
+    const f1 = montar()
+    await screen.findByText('2 paradas (y 1 aplazada)')
+    f1.from.mockClear()
+    document.body.innerHTML = ''
+    montar({ errorTabla: 'Failed to fetch' })
+    expect(await screen.findByRole('status')).toHaveTextContent('Sin conexión: es la ruta guardada')
+    expect(paradas()).toHaveLength(3)
+  })
+
+  it('sin cobertura y sin copia de ese día: error y reintentar', async () => {
+    localStorage.clear()
+    montar({ errorTabla: 'Failed to fetch' }, '/ruta?fecha=2026-12-04')
+    expect(await screen.findByRole('alert')).toHaveTextContent('No se ha podido leer la ruta')
+    expect(screen.getByRole('button', { name: 'Reintentar' })).toBeInTheDocument()
+  })
+
+  it('al reabrir la app sin cobertura se ve la ruta guardada (sin cerrar la sesión)', async () => {
+    montar()                                                     // con red: guarda perfil y ruta
+    await screen.findByText('2 paradas (y 1 aplazada)')
+    document.body.innerHTML = ''
+    const f = montar({ sinRed: true })                           // se reabre en modo avión
+    expect(await screen.findByRole('status')).toHaveTextContent('Sin conexión: es la ruta guardada')
+    expect(paradas()).toHaveLength(3)
+    expect(f.auth.signOut).not.toHaveBeenCalled()
+  })
+
+  it('sin cobertura y sin perfil comprobado antes: pide esperar, sin cerrar la sesión', async () => {
+    const f = montar({ sinRed: true })
+    expect(await screen.findByRole('alert')).toHaveTextContent(MENSAJES.sinConexion)
+    expect(f.auth.signOut).not.toHaveBeenCalled()
+  })
+
+  it('al volver la red se comprueba de nuevo la cuenta: si ya no tiene acceso, sale', async () => {
+    localStorage.setItem('ko-mto-perfil', JSON.stringify({ id: '00000000-0000-4000-8000-000000000001', nombre: 'Técnico ficticio', rol: 'tecnico' }))
+    // El mismo objeto de opciones lo usa el cliente falso: cambiar sinRed simula que vuelve la red.
+    const opciones = { sesionInicial: true, tablas: tablasRuta(), sinRed: true, perfil: { nombre: 'Técnico ficticio', rol: 'tecnico', activo: false } }
+    const f = clienteFalso(opciones)
+    render(<MemoryRouter initialEntries={['/ruta?fecha=2026-12-02']}><App config={configOk} cliente={f.cliente} /></MemoryRouter>)
+    expect(await screen.findByRole('link', { name: 'Ruta' })).toBeInTheDocument()   // dentro con el perfil guardado
+    opciones.sinRed = false
+    act(() => { window.dispatchEvent(new Event('online')) })
+    expect(await screen.findByText(MENSAJES.sinPerfil)).toBeInTheDocument()
+    expect(f.auth.signOut).toHaveBeenCalled()
+    expect(localStorage.getItem('ko-mto-perfil')).toBeNull()
+  })
+
+  it('una actualización que llega después de cerrar sesión no vuelve a guardar la ruta en el móvil', async () => {
+    const f = montar()
+    await screen.findByText('2 paradas (y 1 aplazada)')
+    let soltar: () => void = () => {}
+    const espera = new Promise<void>((ok) => { soltar = ok })
+    const tablas = tablasRuta()
+    f.from.mockImplementation(((t: string) => {
+      const q = consultaFalsa((tablas as Record<string, Record<string, unknown>[]>)[t] ?? [])
+      const then = q.then.bind(q)
+      q.then = ((ok, mal) => espera.then(() => then(ok, mal))) as typeof q.then
+      return q
+    }) as never)
+    const u = userEvent.setup()
+    await u.click(screen.getByRole('button', { name: 'Actualizar' }))         // se queda esperando
+    await u.click(screen.getByRole('button', { name: 'Cerrar sesión' }))
+    expect(await screen.findByRole('button', { name: 'Entrar' })).toBeInTheDocument()
+    expect(localStorage.getItem('ko-mto-ruta')).toBeNull()
+    await act(async () => { soltar(); await espera; await new Promise((r) => setTimeout(r, 0)) })
+    expect(localStorage.getItem('ko-mto-ruta')).toBeNull()                     // la respuesta tardía se ignora
+  })
+
+  it('el técnico entra directamente en su ruta', async () => {
+    montar({}, '/')
+    expect(await screen.findByRole('heading', { name: /^Ruta del / })).toBeInTheDocument()
+    expect(screen.getByRole('link', { name: 'Ruta' })).toBeInTheDocument()
+  })
+
+  it('la oficina no ve la pantalla del técnico', async () => {
+    montar({ perfil: { nombre: 'Persona ficticia', rol: 'administracion', activo: true } })
+    expect(await screen.findByRole('heading', { name: 'Solo para el técnico' })).toBeInTheDocument()
+  })
+})
+
+describe('Ruta del día al cambiar de cuenta', () => {
+  it('con la carga del otro técnico pendiente, no queda a la vista la ruta anterior', async () => {
+    const A = '00000000-0000-4000-8000-000000000001'
+    const B = '00000000-0000-4000-8000-000000000002'
+    const f = clienteFalso({ sesionInicial: true, perfil: tecnico, tablas: tablasRuta() })
+    // Las lecturas de B se quedan esperando (consulta lenta).
+    let retener = false
+    const original = f.from.getMockImplementation()!
+    f.from.mockImplementation((t: string) => {
+      const q = original(t)
+      if (!retener) return q
+      const then = q.then.bind(q)
+      q.then = ((ok, mal) => new Promise<void>(() => {}).then(() => then(ok, mal))) as typeof q.then
+      return q
+    })
+    const cliente = f.cliente
+    const { rerender } = render(
+      <MemoryRouter initialEntries={['/ruta?fecha=2026-12-02']}><RutaDia cliente={cliente} usuarioId={A} /></MemoryRouter>)
+    await screen.findByRole('heading', { name: 'Ruta del 02/12/2026' })
+    expect(paradas()).toHaveLength(3)
+
+    retener = true
+    rerender(<MemoryRouter initialEntries={['/ruta?fecha=2026-12-02']}><RutaDia cliente={cliente} usuarioId={B} /></MemoryRouter>)
+    expect(screen.getByText('Cargando la ruta…')).toBeInTheDocument()
+    expect(screen.queryAllByRole('listitem')).toHaveLength(0)
+    expect(screen.queryByText(/Calle Corregida 1/)).toBeNull()
+  })
+})

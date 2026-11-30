@@ -1,12 +1,14 @@
 # Estado · KO-MTO
 
-**Actualizado:** 30/11/2026 · **Fase actual:** puesta en marcha (antes de la fase 1) · Plan completo: `docs/PLAN.md` · Tablero: GitHub Projects «KO-MTO»
+**Actualizado:** 30/11/2026 · **Fase actual:** puesta en marcha (antes de la fase 1) · Plan completo: `docs/PLAN.md` · Tablero: https://github.com/users/kingozono/projects/1
 
 ## En curso
 
 - Repositorio público creado y subido; pruebas automáticas en verde (guardia de datos y pgTAP).
 - 5 milestones y 60 encargos creados en GitHub.
-- Pendiente de montar: protección de `main` y tablero.
+- `main` protegida (ruleset «main protegida»: PR obligatoria, `guardia-datos` y `pruebas-bd` en verde, conversaciones resueltas, sin borrado ni force-push).
+- Tablero «KO-MTO» con Pendiente · En curso · Para probar (me toca) · Hecho; los encargos nuevos entran solos.
+- Actions: los PR de personas externas necesitan aprobación para ejecutarse.
 
 ## Te toca a ti (administración)
 

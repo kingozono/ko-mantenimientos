@@ -114,6 +114,9 @@ export async function marcar(cliente: SupabaseClient, paradaId: number, confirma
  */
 const INDICE_ORIGEN = 'paradas_parada_origen_unica_idx'
 
+export const YA_REAPLAZADA =
+  'Esta visita ya se había aplazado y la nueva también se ha aplazado después. Recarga la lista y aplaza la última.'
+
 /** «09:00:00» (base de datos) y «09:00» (formulario) son la misma hora. */
 function horaCorta(h: string | null | undefined): string | null {
   return h ? h.slice(0, 5) : null
@@ -133,8 +136,8 @@ export async function aplazar(
 ): Promise<{ salida_id: number; parada_id: number }> {
   if (!nueva.fecha) throw new Error('Falta la nueva fecha')
 
-  type Enlazada = { id: number; salida_id: number; cita_hora: string | null }
-  const enlazadas = async () => comprobar(await cliente.from('paradas').select('id, salida_id, cita_hora')
+  type Enlazada = { id: number; salida_id: number; cita_hora: string | null; confirmacion: Confirmacion }
+  const enlazadas = async () => comprobar(await cliente.from('paradas').select('id, salida_id, cita_hora, confirmacion')
     .eq('parada_origen_id', original.id).order('id').limit(1)) as Enlazada[]
 
   const completando = original.confirmacion === 'APLAZADA' && original.aplazada_a == null
@@ -145,6 +148,9 @@ export async function aplazar(
     reservada = r.length > 0
   }
   const yaEnlazada = (await enlazadas())[0]
+  // La visita nueva ya se aplazó a su vez (cadena): este formulario está obsoleto. No se reactiva
+  // la visita intermedia ni se crea otra; hay que recargar y aplazar la última de la cadena.
+  if (yaEnlazada?.confirmacion === 'APLAZADA') throw new Error(YA_REAPLAZADA)
   if (!reservada && !completando && !yaEnlazada) {
     throw new Error('Otra persona está aplazando esta visita ahora mismo. Recarga la lista en unos segundos.')
   }
@@ -177,7 +183,12 @@ export async function aplazar(
         ? nueva.fecha
         : (comprobar(await cliente.from('salidas').select('fecha').eq('id', ex.salida_id).maybeSingle()) as { fecha?: string } | null)?.fecha
       if (fechaAntes !== nueva.fecha || horaCorta(ex.cita_hora) !== horaCorta(cita.cita_hora)) cambios.confirmacion = 'PENDIENTE'
-      comprobar(await cliente.from('paradas').update(cambios).eq('id', ex.id))
+      if (ex.confirmacion === 'APLAZADA') throw new Error(YA_REAPLAZADA)
+      // Solo si sigue sin aplazar en el momento de escribir (si otra persona la aplaza entre medias,
+      // no se toca).
+      const hechas = comprobar(await cliente.from('paradas').update(cambios).eq('id', ex.id)
+        .neq('confirmacion', 'APLAZADA').select('id')) as { id: number }[]
+      if (hechas.length === 0) throw new Error(YA_REAPLAZADA)
       return ex.id
     }
     let paradaId: number

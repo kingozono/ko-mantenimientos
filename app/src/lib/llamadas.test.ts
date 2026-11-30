@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { SupabaseClient } from '@supabase/supabase-js'
-import { aplazar, cargarLlamadas, marcar, yaExisteEnlazada } from './llamadas'
+import { YA_REAPLAZADA, aplazar, cargarLlamadas, marcar, yaExisteEnlazada } from './llamadas'
 import { consultaFalsa } from '../pruebas/consultaFalsa'
 import { T1, tablasLlamadas } from '../pruebas/llamadasFicticias'
 
@@ -233,6 +233,37 @@ describe('llamadas', () => {
     enlazada().confirmacion = 'CONFIRMADA'                                   // misma fecha, otra hora
     await aplazar(cliente, original, T1, { fecha: '2026-12-11', cita_hora: '12:30', notas: 'Nota' })
     expect(enlazada()).toMatchObject({ salida_id: salida11.id, cita_hora: '12:30', confirmacion: 'PENDIENTE' })
+  })
+
+  it('formulario obsoleto: si la visita nueva ya se volvió a aplazar, no se reactiva ni se crea otra', async () => {
+    const { tablas, cliente } = bd()
+    const obsoleta = (await cargarLlamadas(cliente, '2026-12-03'))[0].paradas[0]     // formulario abierto con esto
+    // Otra persona aplaza la original al 10/12 y después esa visita nueva al 11/12.
+    await aplazar(cliente, obsoleta, T1, { fecha: '2026-12-10', cita_hora: null, notas: null })
+    const del10 = (await cargarLlamadas(cliente, '2026-12-10'))[0].paradas.find((p) => p.parada_origen_id === 11)!
+    await aplazar(cliente, del10, T1, { fecha: '2026-12-11', cita_hora: null, notas: null })
+    const antes = JSON.stringify(tablas.paradas)
+
+    await expect(aplazar(cliente, obsoleta, T1, { fecha: '2026-12-12', cita_hora: '09:00', notas: null })).rejects.toThrow(YA_REAPLAZADA)
+    expect(JSON.stringify(tablas.paradas)).toBe(antes)                               // nada cambia
+    expect(tablas.salidas.some((x) => x.fecha === '2026-12-12')).toBe(false)
+    const pendientes = tablas.paradas.filter((p) => p.parada_origen_id != null && p.confirmacion === 'PENDIENTE')
+    expect(pendientes.map((p) => p.parada_origen_id)).toEqual([del10.id])           // una sola visita viva
+  })
+
+  it('si la visita enlazada se aplaza justo antes de escribir, no se toca (escritura condicionada)', async () => {
+    const { tablas, cliente } = bd({ altaParada: 'perder' })
+    const original = (await cargarLlamadas(cliente, '2026-12-03'))[0].paradas[2]
+    await expect(aplazar(cliente, original, T1, { fecha: '2026-12-10', cita_hora: null, notas: null })).rejects.toThrow()
+    const enlazada = tablas.paradas.find((p) => p.parada_origen_id === 13)!
+    // Entre la lectura y la escritura, otra persona la aplaza: se simula marcándola al leer las salidas.
+    const from = cliente.from.bind(cliente)
+    ;(cliente as unknown as { from: typeof from }).from = (t: string) => {
+      if (t === 'salidas') enlazada.confirmacion = 'APLAZADA'
+      return from(t)
+    }
+    await expect(aplazar(cliente, original, T1, { fecha: '2026-12-11', cita_hora: '12:00', notas: null })).rejects.toThrow(YA_REAPLAZADA)
+    expect(enlazada).toMatchObject({ salida_id: 2, confirmacion: 'APLAZADA', cita_hora: null })
   })
 
   it('al cargar, la aplazada muestra a dónde fue y la nueva de dónde viene', async () => {

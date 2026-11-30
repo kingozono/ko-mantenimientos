@@ -73,6 +73,42 @@ with tempfile.TemporaryDirectory() as tmp:
               == sorted((c["codigo_erp"], c["numero"]) for c in completo["centros"]),
               "9. todos los centros, una sola vez")
 
+    # ID sin ceros a la izquierda y «Dónde se hace» con las palabras del Excel
+    comprobar(cargar_excel.rellenar_cliente("1") == "0001" and cargar_excel.rellenar_cliente("12") == "0012",
+              "12. el código de cliente se completa a 4 cifras")
+    comprobar(cargar_excel.completar_id("9001-01-01", None) == "9001-01-01"
+              and cargar_excel.completar_id("9001-01-01", "9001") == "9001-01-01",
+              "13. un ID completo no cambia")
+    comprobar(cargar_excel.completar_id("901-01-01", "9001") is None
+              and cargar_excel.completar_id("901-01-01", None) is None
+              and cargar_excel.completar_id("1-1-1", "1") is None,
+              "14. un ID corto sin Cód. ERP que lo confirme se aparta")
+    comprobar([cargar_excel.mapear_donde(v) for v in ("EN TALLER", "en el centro", "Centro", "", None, "MIXTO")]
+              == [("TALLER", True), ("CENTRO", True), ("CENTRO", True), (None, True), (None, True), (None, False)],
+              "15. «Dónde se hace»: EN TALLER / EN EL CENTRO reconocidos; MIXTO sin equivalencia")
+
+    # Decisión 01/12: MIXTO → TALLER con nota; EN EL CENTRO → CENTRO (sobre una copia modificada del ficticio)
+    import openpyxl
+    mod = tmp / "ficticio_mod.xlsm"
+    wb = openpyxl.load_workbook(excel, keep_vba=True)
+    ws = wb[cargar_excel.CONTROL_HOJA]
+    fila_bl = cargar_excel.letra_a_indice("BL")
+    filas_plan = [r for r in range(cargar_excel.CONTROL_PRIMERA_FILA, ws.max_row + 1)
+                  if cargar_excel.PLAN_ID.match(str(ws.cell(r, 1).value or ""))]
+    ws.cell(filas_plan[0], fila_bl, "MIXTO")
+    ws.cell(filas_plan[1], fila_bl, "EN EL CENTRO")
+    id_mixto, id_centro = ws.cell(filas_plan[0], 1).value, ws.cell(filas_plan[1], 1).value
+    wb.save(mod)
+    av = cargar_excel.Avisos()
+    leido = {p["id"]: p for p in cargar_excel.leer_excel(mod, av)["planes"]}
+    comprobar(not any("MIXTO" in c for c in av.resumen())
+              and any(extra == "MIXTO" for *_, extra in av.detalle),
+              "18. el valor de la celda no sale en el resumen por pantalla; solo en el detalle del informe")
+    comprobar(leido[id_mixto]["donde_se_hace"] is None
+              and "Dónde se hace en el Excel: MIXTO" in (leido[id_mixto]["notas"] or ""),
+              "16. MIXTO queda TALLER (valor por defecto) con el valor del Excel en las notas")
+    comprobar(leido[id_centro]["donde_se_hace"] == "CENTRO", "17. EN EL CENTRO se carga como CENTRO")
+
     ok = True
     for lote in lotes:
         ids = {p["id"] for p in lote["planes"]}

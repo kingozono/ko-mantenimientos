@@ -1,26 +1,25 @@
 # Estado · KO-MTO
 
-**Actualizado:** 30/11/2026 · **Fase actual:** fase 1 · Núcleo (reglas en SQL) · Plan completo: `docs/PLAN.md` · Tablero: https://github.com/users/kingozono/projects/1
+**Actualizado:** 30/11/2026 · **Fase actual:** fase 1 · Núcleo (reglas terminadas) y arranque de la fase 2 · Plan: `docs/PLAN.md` · Tablero: https://github.com/users/kingozono/projects/1
 
 ## Hecho
 
-- Puesta en marcha: repositorio público, `main` protegida, Actions (`guardia-datos`, `pruebas-bd`), revisión de Codex, tablero, Supabase de pruebas con conector.
-- Esquema de 20 tablas con RLS; vencimientos, estados con fecha programada y prioridad (#1–#9).
-- Trabajos, alcance y equipos (#10); permisos de las funciones auxiliares; script de carga del Excel (#18).
-- Renovación con el último equipo terminado y estado PARCIAL — COMPLETAR (#11).
-- Caso B completo con fecha simulada (#12).
-- Rectificación sin borrar (#13).
-- Albaranes del ERP: importar, proponer, vincular y entrega de equipos (#14).
+- Puesta en marcha: repositorio público, `main` protegida, Actions (`guardia-datos`, `pruebas-bd`), revisión de Codex, Supabase de pruebas con conector.
+- Reglas en SQL, aplicadas en ko-mantenimientos-pruebas: esquema (20 tablas, RLS), vencimientos, estados, prioridad (#1–#9), trabajos (#10), renovación (#11), rectificación (#13), albaranes del ERP y entrega (#14), conflictos oficina / móvil con la puerta única `fn_movil_enviar` (#34), fichero de pedidos para el ERP (#50), script de carga del Excel (#18).
+- Casos de aceptación A (#15) y B (#12) con fecha simulada: en verde.
+- Web: esqueleto PWA (#22, parte local), inicio de sesión (#23) y pantalla de vencimientos (#24), integrados y **pendientes de que administración los pruebe**.
 
-## En curso
+## Reparto de trabajo
 
-- #15 Caso A completo (02/12 → 10/12) y variante sin cantidad: cierra el bloque de reglas.
-- Después: #16 y #17 (acceso y permisos por fila), con tu aprobado.
+- **Cuenta personal**: programación de la web (pantallas, cola sin conexión). Solo abre PR; no toca migraciones, seguridad, workflows ni la guardia.
+- **Cuenta de trabajo**: base de datos, seguridad, revisión e integración, aplicación en Supabase.
 
 ## Te toca a ti (administración)
 
-1. Aprobar #16 y #17 (acceso con usuario y contraseña y RLS por rol) cuando lleguen.
-2. Puerta #19 antes de la primera carga de datos reales (#20).
+1. Aprobar #16 y #17 (cuentas con contraseña y permisos por fila). Sin esto la app no ve datos.
+2. Confirmar cómo se cuentan los «días de retraso» de un albarán tardío (desde la entrega o desde el límite de 30 días).
+3. #21 Cloudflare con acceso restringido, para poder probar #23 y #24 en la vista previa.
+4. Puerta #19 antes de la primera carga real (#20).
 
 ## Próximas fechas (estimadas)
 
@@ -34,4 +33,4 @@
 
 ## Casos de aceptación
 
-A, B, límites y piloto: **pendientes** (A y B se cierran con #12–#15).
+A y B: **en verde con fecha simulada** (falta la captura de la pantalla de oficina). Límites y piloto: pendientes.

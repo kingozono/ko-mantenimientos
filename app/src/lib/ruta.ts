@@ -4,7 +4,8 @@
 // La última ruta leída se guarda en el móvil para verla sin cobertura; se borra al cerrar sesión.
 import type { SupabaseClient } from '@supabase/supabase-js'
 
-export type Accion = 'RECOGIDA' | 'ENTREGA' | 'MANTENIMIENTO_CENTRO' | 'REPARACION'
+import type { Accion } from './salidas'
+export type { Accion }
 
 export type Parada = {
   id: number
@@ -45,10 +46,7 @@ type FilaParada = {
 
 type Correccion = { centro_id: number; campo: string; valor: string }
 
-/** Hoy en España (AAAA-MM-DD), aunque el móvil esté en otra zona horaria. */
-export function hoyEnEspana(ahora = new Date()): string {
-  return new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/Madrid', year: 'numeric', month: '2-digit', day: '2-digit' }).format(ahora)
-}
+export { hoyEnEspana } from './fechas'
 
 /** Une calle, CP, población y provincia en una línea (sin repetir la provincia si es la población). */
 export function lineaDireccion(p: { direccion: string | null; codigo_postal: string | null; poblacion: string | null; provincia: string | null }): string {

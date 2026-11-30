@@ -3,7 +3,7 @@
 // Confirmar SOLO cambia el estado de la salida: no toca trabajos ni servicios (nada queda «realizado»).
 import type { SupabaseClient } from '@supabase/supabase-js'
 
-// (También en lib/ruta.ts del PR #28; cuando estén los dos en main se dejará una sola copia.)
+// (lib/ruta.ts la reexporta: una sola copia.)
 export type Accion = 'RECOGIDA' | 'ENTREGA' | 'MANTENIMIENTO_CENTRO' | 'REPARACION'
 
 export { hoyEnEspana } from './fechas'

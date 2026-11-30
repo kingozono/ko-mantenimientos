@@ -57,3 +57,21 @@ button.secundario { background: transparent; color: var(--color-marca); border: 
   background: #fff; border: 1px solid var(--color-borde); border-radius: 12px;
   padding: 0.75rem 1rem; box-shadow: 0 6px 24px rgba(0, 0, 0, 0.12);
 }
+
+/* Inicio de sesión */
+.formulario { display: flex; flex-direction: column; gap: 1rem; }
+.formulario label { display: flex; flex-direction: column; gap: 0.35rem; font-weight: 600; }
+.formulario input {
+  font: inherit; font-weight: 400; min-height: 44px; padding: 0 0.75rem;
+  border: 1px solid var(--color-borde); border-radius: var(--radio); background: #fff; width: 100%;
+}
+.con-boton { display: flex; gap: 0.5rem; }
+.con-boton input { flex: 1; min-width: 0; }
+.suave { color: var(--color-suave); margin: 0; }
+.pequeno { font-size: 0.875rem; }
+.error {
+  margin: 0; padding: 0.6rem 0.75rem; border-radius: var(--radio);
+  background: var(--color-error-fondo); color: var(--color-error); font-weight: 600;
+}
+.usuario { font-size: 0.9rem; opacity: 0.95; }
+@media (max-width: 480px) { .usuario { display: none; } }

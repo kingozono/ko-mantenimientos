@@ -1,0 +1,45 @@
+// Cliente de Supabase de mentira para las pruebas: sin red, sin datos reales.
+import type { SupabaseClient } from '@supabase/supabase-js'
+import { vi } from 'vitest'
+
+type Perfil = { nombre: string; rol: string; activo: boolean } | null
+type Oyente = (evento: string, sesion: unknown) => void
+
+export function clienteFalso(opciones: {
+  contrasenaBuena?: string
+  perfil?: Perfil
+  errorEntrar?: { name?: string; status?: number; code?: string; message?: string }
+  sesionInicial?: boolean
+} = {}) {
+  const { contrasenaBuena = 'buena', perfil = { nombre: 'Persona ficticia', rol: 'administracion', activo: true } } = opciones
+  const sesion = { user: { id: '00000000-0000-4000-8000-000000000001', email: 'oficina@example.com' } }
+  let actual: unknown = opciones.sesionInicial ? sesion : null
+  const oyentes: Oyente[] = []
+  const avisar = (ev: string) => oyentes.forEach((o) => o(ev, actual))
+
+  const auth = {
+    getSession: vi.fn(async () => ({ data: { session: actual }, error: null })),
+    onAuthStateChange: vi.fn((o: Oyente) => {
+      oyentes.push(o)
+      return { data: { subscription: { unsubscribe: () => oyentes.splice(oyentes.indexOf(o), 1) } } }
+    }),
+    signInWithPassword: vi.fn(async ({ password }: { email: string; password: string }) => {
+      if (opciones.errorEntrar) return { data: {}, error: opciones.errorEntrar }
+      if (password !== contrasenaBuena) {
+        return { data: {}, error: { name: 'AuthApiError', status: 400, code: 'invalid_credentials', message: 'Invalid login credentials' } }
+      }
+      actual = sesion
+      setTimeout(() => avisar('SIGNED_IN'), 0)
+      return { data: { session: sesion }, error: null }
+    }),
+    signOut: vi.fn(async () => {
+      actual = null
+      setTimeout(() => avisar('SIGNED_OUT'), 0)
+      return { error: null }
+    }),
+  }
+  const from = vi.fn(() => ({
+    select: () => ({ eq: () => ({ maybeSingle: async () => ({ data: perfil, error: null }) }) }),
+  }))
+  return { cliente: { auth, from } as unknown as SupabaseClient, auth, from }
+}

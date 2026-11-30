@@ -37,10 +37,13 @@ as $$
       and not s.anulado
     union all
     -- Albaranes históricos anteriores a la app (alimentan el último servicio, como en el Excel).
+    -- Un albarán vinculado a un servicio no renueva por su cuenta: manda el servicio
+    -- (su fecha de renovación y su anulación). Maestro §5.
     select a.plan_id, a.fecha
     from public.albaranes a
     where a.origen = 'HISTORICO'
       and a.plan_id is not null
+      and a.servicio_id is null
   ),
   ultimo as (
     select r.plan_id, max(r.fecha) as fecha

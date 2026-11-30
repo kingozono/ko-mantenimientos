@@ -1,19 +1,19 @@
 -- Encargo #11 · Renovación con el último equipo terminado. Solo datos ficticios (cliente 9001).
 begin;
 create extension if not exists pgtap with schema extensions;
-select plan(16);
+select plan(18);
 
 insert into public.clientes (codigo_erp, nombre) values ('9001', 'Cliente ficticio');
 insert into public.centros (cliente_id, numero) select id, '01' from public.clientes where codigo_erp = '9001';
 insert into public.planes (id, centro_id, periodicidad_meses, nivel_detalle)
 select v.id, c.id, 12, v.nivel
 from public.centros c,
-     (values ('9001-01-01', 'IDENTIFICADOS'), ('9001-01-02', 'IDENTIFICADOS'), ('9001-01-03', 'SIN_CANTIDAD')) as v(id, nivel);
+     (values ('9001-01-01', 'IDENTIFICADOS'), ('9001-01-02', 'IDENTIFICADOS'), ('9001-01-03', 'SIN_CANTIDAD'), ('9001-01-04', 'IDENTIFICADOS')) as v(id, nivel);
 -- Todos vencen el 15/12/2026
 insert into public.servicios (plan_id, tipo, resultado, fecha)
 select id, 'MANTENIMIENTO', 'REALIZADO', date '2025-12-15' from public.planes;
 insert into public.equipos (centro_id, modelo, numero_serie)
-select c.id, v.m, v.s from public.centros c, (values ('CAP-600', 'A-001'), ('CAP-300', 'B-002'), ('CAP-600', 'R-001')) as v(m, s);
+select c.id, v.m, v.s from public.centros c, (values ('CAP-600', 'A-001'), ('CAP-300', 'B-002'), ('CAP-600', 'R-001'), ('CAP-600', 'R-002'), ('CAP-300', 'R-003')) as v(m, s);
 
 create temp table k (n text primary key, v bigint);
 
@@ -91,6 +91,25 @@ do $$ begin
 end $$;
 select is((select vencimiento from public.fn_vencimientos(date '2026-12-09') where plan_id = '9001-01-03'), date '2027-12-09',
           '15. sin cantidad y completo el 09/12 → vence el 09/12/2027');
+
+-- ===== Plan 9001-01-04: reparación parcial y luego completada → deja de estar PARCIAL (P1 de Codex) =====
+insert into k values ('rp', public.fn_trabajo_abrir('00000000-0000-0000-0000-0000000a4001', '9001-01-04', 'REPARACION',
+  'IDENTIFICADOS', null, null,
+  array[(select id from public.equipos where numero_serie = 'R-002'), (select id from public.equipos where numero_serie = 'R-003')]));
+do $$ begin
+  perform public.fn_trabajo_equipo_terminar('00000000-0000-0000-0000-0000000a4002',
+    (select te.id from public.trabajo_equipos te join public.equipos e on e.id = te.equipo_id where e.numero_serie = 'R-002'), date '2026-12-04');
+  perform public.fn_trabajo_registrar_resultado('00000000-0000-0000-0000-0000000a4003', (select v from k where n='rp'), date '2026-12-04');
+end $$;
+select is((select estado from public.fn_vencimientos(date '2026-12-04') where plan_id = '9001-01-04'), 'PARCIAL — COMPLETAR',
+          '17. reparación a medias → PARCIAL — COMPLETAR');
+do $$ begin
+  perform public.fn_trabajo_equipo_terminar('00000000-0000-0000-0000-0000000a4004',
+    (select te.id from public.trabajo_equipos te join public.equipos e on e.id = te.equipo_id where e.numero_serie = 'R-003'), date '2026-12-05');
+  perform public.fn_trabajo_registrar_resultado('00000000-0000-0000-0000-0000000a4005', (select v from k where n='rp'), date '2026-12-05');
+end $$;
+select is((select estado || ' ' || vencimiento from public.fn_vencimientos(date '2026-12-05') where plan_id = '9001-01-04'), 'PRÓXIMO 2026-12-15',
+          '18. completada la reparación, el parcial se cierra y el plan vuelve a su estado sin renovar');
 
 -- Permisos
 select ok(has_function_privilege('authenticated', 'public.fn_trabajo_registrar_resultado(uuid, bigint, date, boolean, smallint, text, uuid, text)', 'execute')

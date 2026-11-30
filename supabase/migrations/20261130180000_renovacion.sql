@@ -111,6 +111,16 @@ as $$
       and not s.anulado
       and s.fecha <= p_hoy
       and (u.fecha is null or s.fecha > u.fecha)
+      -- Un parcial deja de estar abierto cuando su trabajo ya tiene un REALIZADO vigente
+      -- (p. ej. una reparación completada, que no renueva).
+      and not exists (
+        select 1 from public.servicios r
+        where s.trabajo_id is not null
+          and r.trabajo_id = s.trabajo_id
+          and r.resultado = 'REALIZADO'
+          and not r.anulado
+          and r.fecha <= p_hoy
+      )
   ),
   calculo as (
     select

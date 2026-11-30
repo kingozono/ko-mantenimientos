@@ -4,7 +4,13 @@ import { createContext, useCallback, useContext, useEffect, useState, type React
 import type { Session, SupabaseClient } from '@supabase/supabase-js'
 import { MENSAJES, mensajeDeError } from './errores'
 
-export type Perfil = { id: string; email: string; nombre: string; rol: 'administracion' | 'tecnico' }
+export type Rol = 'administracion' | 'oficina' | 'tecnico'
+export type Perfil = { id: string; email: string; nombre: string; rol: Rol }
+
+/** Administración y oficina usan las pantallas de la oficina. */
+export function esOficina(rol: Rol): boolean {
+  return rol === 'administracion' || rol === 'oficina'
+}
 
 export type EstadoSesion =
   | { tipo: 'cargando' }
@@ -33,7 +39,7 @@ async function leerPerfil(cliente: SupabaseClient, sesion: Session): Promise<Per
     .eq('id', sesion.user.id)
     .maybeSingle()
   if (error || !data || data.activo !== true) return null
-  if (data.rol !== 'administracion' && data.rol !== 'tecnico') return null
+  if (data.rol !== 'administracion' && data.rol !== 'oficina' && data.rol !== 'tecnico') return null
   return { id: sesion.user.id, email: sesion.user.email ?? '', nombre: data.nombre, rol: data.rol }
 }
 

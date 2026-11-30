@@ -8,12 +8,12 @@ import { Vencimientos } from './pantallas/Vencimientos'
 import { Entrar } from './pantallas/Entrar'
 import { NoEncontrada } from './pantallas/NoEncontrada'
 import { FaltaConfiguracion } from './pantallas/FaltaConfiguracion'
-import { ProveedorSesion, useSesion } from './lib/sesion'
+import { ProveedorSesion, esOficina, useSesion } from './lib/sesion'
 import type { Config } from './lib/config'
 
 function SoloOficina({ children }: { children: ReactNode }) {
   const { estado } = useSesion()
-  if (estado.tipo === 'dentro' && estado.perfil.rol === 'administracion') return <>{children}</>
+  if (estado.tipo === 'dentro' && esOficina(estado.perfil.rol)) return <>{children}</>
   return <section><h1>Solo para la oficina</h1><p>Esta pantalla es de la oficina.</p></section>
 }
 
@@ -26,7 +26,7 @@ function Rutas({ cliente }: { cliente: SupabaseClient }) {
   if (estado.tipo === 'fuera') return <Entrar key={estado.aviso ?? ''} aviso={estado.aviso} />
   return (
     <Routes>
-      <Route element={<Marco derecha={<Usuario />} oficina={estado.perfil.rol === 'administracion'} />}>
+      <Route element={<Marco derecha={<Usuario />} oficina={esOficina(estado.perfil.rol)} />}>
         <Route index element={<Inicio />} />
         <Route path="vencimientos" element={<SoloOficina><Vencimientos cliente={cliente} /></SoloOficina>} />
         <Route path="*" element={<NoEncontrada />} />

@@ -3,7 +3,7 @@
 -- se guarda en una tabla temporal y se comprueba después como postgres. Solo datos ficticios (9001).
 begin;
 create extension if not exists pgtap with schema extensions;
-select plan(30);
+select plan(38);
 
 -- ===== Datos (como postgres) =====
 insert into auth.users (id) values
@@ -75,9 +75,25 @@ insert into r values ('t1_vacia', pg_temp.intentar($$truncate public.eventos$$))
 insert into r values ('t1_usuarios', (select count(*)::text from public.usuarios));
 insert into r values ('t1_alta_usuario', pg_temp.intentar($$update public.usuarios set rol = 'administracion' where id = '00000000-0000-0000-0000-0000000000a1'$$));
 insert into r values ('t1_venc', (select vencimiento::text from public.fn_vencimientos(date '2026-12-03') where plan_id = '9001-01-02'));
+-- Escrituras directas, saltándose las funciones
+insert into r values ('t1_servicio_directo', pg_temp.intentar(format($$insert into public.servicios (plan_id, trabajo_id, tipo, resultado, fecha, fecha_renovacion) values ('9001-01-02', %s, 'MANTENIMIENTO', 'REALIZADO', date '2026-12-03', date '2026-12-03')$$,
+  (select v from r where n = 't1_abre'))));
+insert into r values ('t1_rect_directa', pg_temp.intentar($$insert into public.rectificaciones (tabla, registro_id, motivo) values ('servicios', 1, 'x')$$));
+insert into r values ('t1_evento_directo', pg_temp.intentar($$insert into public.eventos (clave_operacion, tipo, origen, datos) values (gen_random_uuid(), 'rectificar', 'MOVIL', '{"trabajo_id": 1}')$$));
+insert into r values ('t1_fila_directa', pg_temp.intentar(format($$update public.trabajo_equipos set situacion = 'ENTREGADO' where trabajo_id = %s$$,
+  (select v from r where n = 't1_abre'))));
+insert into r values ('t1_interna', pg_temp.intentar($$select public.fn_evento_registrar(gen_random_uuid(), 'rectificar', 'x', '1', '{}', 'MOVIL', null)$$));
 reset role;
 
 select is((select v from r where n = 't1_planes'), '2', '4. técnico: ve los planes');
+select ok((select v from r where n = 't1_servicio_directo') like 'new row violates row-level security%'
+          or (select v from r where n = 't1_servicio_directo') like 'permission denied%',
+          '31. técnico: no crea servicios directamente (solo con fn_trabajo_registrar_resultado)');
+select ok((select v from r where n = 't1_rect_directa') not like 'ok' and (select v from r where n = 't1_evento_directo') not like 'ok',
+          '32. técnico: no crea rectificaciones ni eventos directamente');
+select is((select count(*)::int from public.trabajo_equipos where situacion = 'ENTREGADO'), 0,
+          '33. técnico: no cambia filas de equipos directamente');
+select ok((select v from r where n = 't1_interna') like 'permission denied%', '34. técnico: no llama a las funciones internas');
 select is((select tecnico_id::text from public.trabajos where id = (select v from r where n = 't1_abre')::bigint),
           '00000000-0000-0000-0000-0000000000a1', '5. técnico: el trabajo que abre queda asignado a él');
 select is((select v from r where n = 't1_recoge') || ' ' || (select v from r where n = 't1_termina') || ' ' || (select v from r where n = 't1_parcial'),
@@ -99,16 +115,19 @@ select is((select v from r where n = 't1_venc'), '2027-01-10',
           '16. técnico: el vencimiento cuenta el albarán histórico (10/01/2026 → 10/01/2027)');
 
 -- ===== Técnico dos: no ve ni toca el trabajo del uno =====
+-- Los identificadores se toman antes de cambiar de rol (con su rol no los vería).
+insert into r select 'id_e2', te.id::text from public.trabajo_equipos te join public.equipos e on e.id = te.equipo_id where e.numero_serie = 'B-002';
 set local role authenticated;
 select set_config('request.jwt.claims', '{"sub":"00000000-0000-0000-0000-0000000000a2","role":"authenticated"}', true);
 insert into r values ('t2_trabajos', (select count(*)::text from public.trabajos));
 insert into r values ('t2_filas', (select count(*)::text from public.trabajo_equipos));
 insert into r values ('t2_termina', pg_temp.intentar(format($$select public.fn_trabajo_equipo_terminar('00000000-0000-0000-0000-00000000b101', %s, date '2026-12-04')$$,
-  (select te.id from public.trabajo_equipos te join public.equipos e on e.id = te.equipo_id where e.numero_serie = 'B-002'))));
+  (select v from r where n = 'id_e2'))));
 reset role;
 select is((select v from r where n = 't2_trabajos') || '/' || (select v from r where n = 't2_filas'), '0/0',
           '17. técnico dos: no ve el trabajo ni los equipos del técnico uno');
-select isnt((select v from r where n = 't2_termina'), 'ok', '18. técnico dos: no termina equipos del técnico uno');
+select is((select v from r where n = 't2_termina'), 'El trabajo ' || (select v from r where n = 't1_abre') || ' no es tuyo',
+          '18. técnico dos: no termina equipos del técnico uno (rechazo explícito)');
 select is((select situacion from public.trabajo_equipos te join public.equipos e on e.id = te.equipo_id where e.numero_serie = 'B-002'),
           'RECOGIDO', '19. y la fila sigue igual');
 
@@ -122,7 +141,13 @@ insert into r values ('of_rect', pg_temp.intentar(format($$select public.fn_rect
   (select te.id from public.trabajo_equipos te join public.equipos e on e.id = te.equipo_id where e.numero_serie = 'A-001' and not te.anulado))));
 insert into r values ('of_usuario', pg_temp.intentar($$update public.usuarios set nombre = 'x' where id = '00000000-0000-0000-0000-0000000000a2'$$));
 insert into r values ('of_borra', pg_temp.intentar($$delete from public.albaranes where numero = 'I-0001'$$));
+insert into r values ('of_servicio_directo', pg_temp.intentar($$update public.servicios set fecha = date '2020-01-01' where plan_id = '9001-01-01'$$));
+insert into r values ('of_equipo_autor', pg_temp.intentar($$update public.equipos set creado_por = '00000000-0000-0000-0000-0000000000a2', modelo = 'CAP-600' where numero_serie = 'A-001'$$));
 reset role;
+select is((select count(*)::int from public.servicios where fecha = date '2020-01-01'), 0,
+          '35. oficina: tampoco cambia servicios directamente (solo con las funciones)');
+select ok((select creado_por is distinct from '00000000-0000-0000-0000-0000000000a2' from public.equipos where numero_serie = 'A-001'),
+          '36. la autoría de alta no se puede cambiar');
 select is((select v from r where n = 'of_ve'), '1/2/4', '20. oficina: ve todos los trabajos, albaranes y cuentas');
 select is((select notas from public.planes where id = '9001-01-02'), 'oficina', '21. oficina: cambia planes');
 select is((select v from r where n = 'of_rect'), 'ok', '22. oficina: rectifica');
@@ -161,6 +186,20 @@ insert into r values ('ad_usuario', pg_temp.intentar($$update public.usuarios se
 reset role;
 select is((select activo from public.usuarios where id = '00000000-0000-0000-0000-0000000000a2'), false,
           '29. administración: da de baja una cuenta');
+
+-- ===== Perfil inactivo: con sesión todavía válida, no hace nada =====
+insert into r select 'id_e1', te.id::text from public.trabajo_equipos te join public.equipos e on e.id = te.equipo_id
+ where e.numero_serie = 'A-001' and not te.anulado;
+update public.trabajos set estado = 'ABIERTO', cerrado_en = null where id = (select v from r where n = 't1_abre')::bigint;
+update public.usuarios set activo = false where id = '00000000-0000-0000-0000-0000000000a1';
+set local role authenticated;
+select set_config('request.jwt.claims', '{"sub":"00000000-0000-0000-0000-0000000000a1","role":"authenticated"}', true);
+insert into r values ('in_ve', (select count(*)::text from public.trabajos) || '/' || public.fn_trabajo_es_mio((select v from r where n = 't1_abre')::bigint)::text);
+insert into r values ('in_opera', pg_temp.intentar(format($$select public.fn_trabajo_equipo_situacion('00000000-0000-0000-0000-00000000b501', %s, 'PARCIAL')$$,
+  (select v from r where n = 'id_e1'))));
+reset role;
+select is((select v from r where n = 'in_ve'), '0/false', '37. perfil inactivo: no ve trabajos ni obtiene metadatos');
+select is((select v from r where n = 'in_opera'), 'Usuario sin perfil activo', '38. perfil inactivo: no opera');
 
 -- Ninguna política para anónimos y RLS en todas las tablas
 select is((select count(*)::int from pg_tables where schemaname = 'public' and not rowsecurity), 0,

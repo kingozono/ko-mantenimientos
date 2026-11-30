@@ -1,11 +1,18 @@
 -- KO-MTO · Encargos #16 y #17 · Acceso con usuario y contraseña y permisos por fila (RLS).
 -- Aprobado por administración el 30/11/2026. Tres roles:
 --   administracion: todo, incluidas las cuentas (tabla usuarios).
---   oficina:        todo el trabajo diario (lee y escribe lo previsto), sin gestionar cuentas.
---   tecnico:        lee planes, centros, equipos y servicios; solo ve y cambia SUS trabajos
---                   (asignados a él o sin asignar) y solo mientras están abiertos.
--- Anónimo: nada (sin permisos de tabla ni de función). Nadie borra (nada se borra: baja lógica).
--- El autor de cada registro lo pone la base de datos con el usuario de la sesión (no se puede suplantar).
+--   oficina:        todo el trabajo diario, sin gestionar cuentas.
+--   tecnico:        lee planes, centros, equipos y servicios y solo ve SUS trabajos (asignados a él
+--                   o sin asignar). No escribe directamente en ninguna tabla.
+-- Anónimo: nada. Nadie borra (baja lógica). Diseño:
+--   · Lectura: políticas RLS por rol.
+--   · Escritura de trabajos, equipos del trabajo, servicios, albaranes, pedidos, eventos,
+--     rectificaciones y conflictos: SOLO a través de las funciones de negocio, que pasan a
+--     SECURITY DEFINER y comprueban perfil activo, rol y titularidad del trabajo bajo bloqueo.
+--     Así nadie se salta las reglas escribiendo directamente con la API.
+--   · Datos maestros (zonas, clientes, centros, correcciones, planes, equipos, salidas, paradas…):
+--     la oficina los edita directamente.
+--   · El autor lo pone la base de datos con el usuario de la sesión, y la autoría de alta no cambia.
 -- Repositorio público: sin datos.
 
 -- ---------------------------------------------------------------------------
@@ -18,7 +25,8 @@ comment on table public.usuarios is
   'Perfil de cada cuenta de acceso: nombre y rol (administracion | oficina | tecnico). Los permisos por fila se deciden por rol.';
 
 -- ---------------------------------------------------------------------------
--- 2. Ayudantes de las políticas (security definer: leen usuarios y trabajos sin depender de RLS)
+-- 2. Ayudantes de las políticas (security definer: leen usuarios y trabajos sin depender de RLS).
+--    Todos exigen un perfil activo.
 -- ---------------------------------------------------------------------------
 create function public.fn_mi_rol()
 returns text
@@ -52,7 +60,7 @@ as $$
                    from public.usuarios u where u.id = auth.uid() and u.activo), false);
 $$;
 
--- Trabajo del técnico de la sesión: asignado a él o sin asignar.
+-- Trabajo del técnico de la sesión (perfil activo): asignado a él o sin asignar.
 create function public.fn_trabajo_es_mio(p_trabajo_id bigint)
 returns boolean
 language sql
@@ -60,38 +68,45 @@ stable
 security definer
 set search_path = ''
 as $$
-  select exists (select 1 from public.trabajos t
+  select public.fn_es_tecnico()
+     and exists (select 1 from public.trabajos t
                  where t.id = p_trabajo_id and (t.tecnico_id = auth.uid() or t.tecnico_id is null));
 $$;
 
-create function public.fn_trabajo_abierto_mio(p_trabajo_id bigint)
-returns boolean
-language sql
-stable
-security definer
-set search_path = ''
-as $$
-  select exists (select 1 from public.trabajos t
-                 where t.id = p_trabajo_id and t.estado = 'ABIERTO'
-                   and (t.tecnico_id = auth.uid() or t.tecnico_id is null));
-$$;
+revoke all on function public.fn_mi_rol() from public, anon;
+revoke all on function public.fn_es_oficina() from public, anon;
+revoke all on function public.fn_es_tecnico() from public, anon;
+revoke all on function public.fn_trabajo_es_mio(bigint) from public, anon;
+grant execute on function public.fn_mi_rol() to authenticated;
+grant execute on function public.fn_es_oficina() to authenticated;
+grant execute on function public.fn_es_tecnico() to authenticated;
+grant execute on function public.fn_trabajo_es_mio(bigint) to authenticated;
 
 -- Conflicto oficina / móvil: bloquea el trabajo y busca rectificaciones de otras personas y cierres
--- posteriores a la anotación. Solo responde sobre trabajos que quien llama puede ver.
+-- posteriores a la anotación. Uso interno de fn_movil_enviar.
 create function public.fn_movil_conflicto(p_trabajo_id bigint, p_hecho_en timestamptz, p_autor uuid,
                                           out rectificacion_id bigint, out cerrado boolean)
 language plpgsql
 security definer
 set search_path = ''
 as $$
+declare
+  v public.trabajos;
+  v_rol text;
 begin
   cerrado := false;
-  if auth.uid() is not null and not (public.fn_es_oficina() or public.fn_trabajo_es_mio(p_trabajo_id)) then
-    raise exception 'El trabajo % no es tuyo', p_trabajo_id;
-  end if;
   -- Bloqueo ANTES de comprobar: si la oficina está rectificando o cerrando ahora, se espera a que
   -- termine y las consultas siguientes (READ COMMITTED) ya ven su cambio. Dura hasta el final.
-  perform 1 from public.trabajos t where t.id = p_trabajo_id for update;
+  select * into v from public.trabajos t where t.id = p_trabajo_id for update;
+  if auth.uid() is not null then
+    v_rol := public.fn_mi_rol();
+    if v_rol is null then
+      raise exception 'Usuario sin perfil activo';
+    end if;
+    if v_rol = 'tecnico' and v.tecnico_id is not null and v.tecnico_id <> auth.uid() then
+      raise exception 'El trabajo % no es tuyo', p_trabajo_id;
+    end if;
+  end if;
   select (e.registro_id)::bigint into rectificacion_id
   from public.eventos e
   where e.tipo = 'rectificar'
@@ -100,25 +115,13 @@ begin
     and e.autor is distinct from coalesce(auth.uid(), p_autor)
   order by e.registrado_en desc
   limit 1;
-  select coalesce(t.cerrado_en > p_hecho_en, false) into cerrado
-  from public.trabajos t where t.id = p_trabajo_id;
+  cerrado := coalesce(v.cerrado_en > p_hecho_en, false);
 end $$;
 
-revoke all on function public.fn_mi_rol() from public, anon;
-revoke all on function public.fn_es_oficina() from public, anon;
-revoke all on function public.fn_es_tecnico() from public, anon;
-revoke all on function public.fn_trabajo_es_mio(bigint) from public, anon;
-revoke all on function public.fn_trabajo_abierto_mio(bigint) from public, anon;
-revoke all on function public.fn_movil_conflicto(bigint, timestamptz, uuid) from public, anon;
-grant execute on function public.fn_mi_rol() to authenticated;
-grant execute on function public.fn_es_oficina() to authenticated;
-grant execute on function public.fn_es_tecnico() to authenticated;
-grant execute on function public.fn_trabajo_es_mio(bigint) to authenticated;
-grant execute on function public.fn_trabajo_abierto_mio(bigint) to authenticated;
-grant execute on function public.fn_movil_conflicto(bigint, timestamptz, uuid) to authenticated;
+revoke all on function public.fn_movil_conflicto(bigint, timestamptz, uuid) from public, anon, authenticated;
 
 -- ---------------------------------------------------------------------------
--- 3. El autor lo pone la base de datos (con sesión, siempre el usuario de la sesión)
+-- 3. Autoría: la pone la base de datos y la de alta no cambia
 -- ---------------------------------------------------------------------------
 create function public.fn_sellar_autor()
 returns trigger
@@ -133,34 +136,44 @@ begin
   return new;
 end $$;
 
-revoke all on function public.fn_sellar_autor() from public, anon;
+-- En una actualización, el campo de alta conserva su valor original.
+create function public.fn_autoria_inmutable()
+returns trigger
+language plpgsql
+security invoker
+set search_path = ''
+as $$
+begin
+  new := jsonb_populate_record(new, jsonb_build_object(tg_argv[0], to_jsonb(old) -> tg_argv[0]));
+  return new;
+end $$;
 
+revoke all on function public.fn_sellar_autor() from public, anon;
+revoke all on function public.fn_autoria_inmutable() from public, anon;
+
+-- Campos de alta: se sellan al crear y no cambian después
+do $$
+declare r record;
+begin
+  for r in select * from (values
+      ('servicios', 'creado_por'), ('trabajo_alcance', 'autor'), ('rectificaciones', 'autor'),
+      ('eventos', 'autor'), ('equipos', 'creado_por'), ('correcciones_centro', 'autor'),
+      ('salidas', 'creado_por'), ('fotos', 'creado_por'), ('pedidos_ficheros', 'generado_por')) as x(tabla, campo)
+  loop
+    execute format('create trigger sellar_autor before insert on public.%I for each row execute function public.fn_sellar_autor(%L)', r.tabla, r.campo);
+    execute format('create trigger autoria_inmutable before update on public.%I for each row execute function public.fn_autoria_inmutable(%L)', r.tabla, r.campo);
+  end loop;
+end $$;
+
+-- Campos de «quién lo cambió»: se sellan en cada cambio
 create trigger sellar_autor before insert or update on public.trabajo_equipos
   for each row execute function public.fn_sellar_autor('actualizado_por');
-create trigger sellar_autor before insert on public.servicios
-  for each row execute function public.fn_sellar_autor('creado_por');
-create trigger sellar_autor before insert on public.trabajo_alcance
-  for each row execute function public.fn_sellar_autor('autor');
-create trigger sellar_autor before insert on public.rectificaciones
-  for each row execute function public.fn_sellar_autor('autor');
-create trigger sellar_autor before insert on public.eventos
-  for each row execute function public.fn_sellar_autor('autor');
-create trigger sellar_autor before insert on public.equipos
-  for each row execute function public.fn_sellar_autor('creado_por');
-create trigger sellar_autor before insert on public.correcciones_centro
-  for each row execute function public.fn_sellar_autor('autor');
-create trigger sellar_autor before insert on public.salidas
-  for each row execute function public.fn_sellar_autor('creado_por');
-create trigger sellar_autor before insert on public.fotos
-  for each row execute function public.fn_sellar_autor('creado_por');
-create trigger sellar_autor before insert on public.pedidos_ficheros
-  for each row execute function public.fn_sellar_autor('generado_por');
 create trigger sellar_autor before update of servicio_id on public.albaranes
   for each row execute function public.fn_sellar_autor('vinculado_por');
 create trigger sellar_autor before update of estado on public.conflictos
   for each row execute function public.fn_sellar_autor('resuelto_por');
 
--- Un trabajo que abre o toma un técnico queda asignado a él.
+-- Un trabajo lo abre alguien con perfil activo; si es técnico, queda asignado a él.
 create function public.fn_trabajo_asignar_tecnico()
 returns trigger
 language plpgsql
@@ -168,15 +181,20 @@ security invoker
 set search_path = ''
 as $$
 begin
-  if new.tecnico_id is null and auth.uid() is not null and public.fn_es_tecnico() then
-    new.tecnico_id := auth.uid();
+  if auth.uid() is not null then
+    if public.fn_mi_rol() is null then
+      raise exception 'Usuario sin perfil activo';
+    end if;
+    if new.tecnico_id is null and public.fn_es_tecnico() then
+      new.tecnico_id := auth.uid();
+    end if;
   end if;
   return new;
 end $$;
 
 revoke all on function public.fn_trabajo_asignar_tecnico() from public, anon;
 
-create trigger asignar_tecnico before insert or update on public.trabajos
+create trigger asignar_tecnico before insert on public.trabajos
   for each row execute function public.fn_trabajo_asignar_tecnico();
 
 -- ---------------------------------------------------------------------------
@@ -186,9 +204,9 @@ revoke delete, truncate on all tables in schema public from authenticated;
 alter default privileges in schema public revoke delete, truncate on tables from authenticated;
 
 -- ---------------------------------------------------------------------------
--- 5. Políticas
+-- 5. Políticas (todas «to authenticated»; ninguna para anon ni public)
 -- ---------------------------------------------------------------------------
--- Oficina y administración: leen, crean y cambian todo salvo las cuentas.
+-- Oficina y administración leen todo
 do $$
 declare t text;
 begin
@@ -198,10 +216,23 @@ begin
     'rectificaciones', 'eventos', 'conflictos', 'fotos', 'pedidos_ficheros']
   loop
     execute format('create policy oficina_lee on public.%I for select to authenticated using ((select public.fn_es_oficina()))', t);
+  end loop;
+end $$;
+
+-- …y editan directamente los datos maestros y la organización del trabajo
+do $$
+declare t text;
+begin
+  foreach t in array array[
+    'zonas', 'clientes', 'centros', 'correcciones_centro', 'planes', 'equipos', 'plan_equipos',
+    'trabajos', 'salidas', 'paradas', 'fotos']
+  loop
     execute format('create policy oficina_crea on public.%I for insert to authenticated with check ((select public.fn_es_oficina()))', t);
     execute format('create policy oficina_cambia on public.%I for update to authenticated using ((select public.fn_es_oficina())) with check ((select public.fn_es_oficina()))', t);
   end loop;
 end $$;
+-- (trabajo_alcance, trabajo_equipos, servicios, albaranes, rectificaciones, eventos, conflictos y
+--  pedidos_ficheros: sin escritura directa para nadie; solo por las funciones de negocio)
 
 -- Cuentas: cada uno ve la suya; oficina las ve todas; solo administración las crea o cambia.
 create policy usuarios_lee on public.usuarios for select to authenticated
@@ -212,7 +243,7 @@ create policy usuarios_cambia on public.usuarios for update to authenticated
   using ((select public.fn_mi_rol()) = 'administracion')
   with check ((select public.fn_mi_rol()) = 'administracion');
 
--- Técnico: lectura de la base común
+-- Técnico: solo lectura
 do $$
 declare t text;
 begin
@@ -222,69 +253,23 @@ begin
     execute format('create policy tecnico_lee on public.%I for select to authenticated using ((select public.fn_es_tecnico()))', t);
   end loop;
 end $$;
-
 -- Albaranes: solo los históricos (los necesita el cálculo del vencimiento); los del ERP, no.
 create policy tecnico_lee on public.albaranes for select to authenticated
   using ((select public.fn_es_tecnico()) and origen = 'HISTORICO');
-
--- Altas que hace el técnico en campo
-create policy tecnico_crea on public.equipos for insert to authenticated
-  with check ((select public.fn_es_tecnico()) and creado_por = (select auth.uid()));
-create policy tecnico_crea on public.plan_equipos for insert to authenticated
-  with check ((select public.fn_es_tecnico()));
-create policy tecnico_crea on public.correcciones_centro for insert to authenticated
-  with check ((select public.fn_es_tecnico()) and autor = (select auth.uid()));
-
--- Sus trabajos: ve los suyos (y los sin asignar); los cambia solo mientras están abiertos.
+-- Sus trabajos (asignados a él o sin asignar) y lo que cuelga de ellos
 create policy tecnico_lee on public.trabajos for select to authenticated
   using ((select public.fn_es_tecnico()) and (tecnico_id = (select auth.uid()) or tecnico_id is null));
-create policy tecnico_crea on public.trabajos for insert to authenticated
-  with check ((select public.fn_es_tecnico()) and tecnico_id = (select auth.uid()) and estado = 'ABIERTO');
-create policy tecnico_cambia on public.trabajos for update to authenticated
-  using ((select public.fn_es_tecnico()) and estado = 'ABIERTO'
-         and (tecnico_id = (select auth.uid()) or tecnico_id is null))
-  with check ((select public.fn_es_tecnico()) and estado = 'ABIERTO' and tecnico_id = (select auth.uid()));
-
-do $$
-declare t text;
-begin
-  foreach t in array array['trabajo_alcance', 'trabajo_equipos']
-  loop
-    execute format('create policy tecnico_lee on public.%I for select to authenticated using ((select public.fn_es_tecnico()) and public.fn_trabajo_es_mio(trabajo_id))', t);
-    execute format('create policy tecnico_crea on public.%I for insert to authenticated with check ((select public.fn_es_tecnico()) and public.fn_trabajo_abierto_mio(trabajo_id))', t);
-  end loop;
-end $$;
-create policy tecnico_cambia on public.trabajo_equipos for update to authenticated
-  using ((select public.fn_es_tecnico()) and public.fn_trabajo_abierto_mio(trabajo_id))
-  with check ((select public.fn_es_tecnico()) and public.fn_trabajo_abierto_mio(trabajo_id));
-
--- Servicios: lee todos (historial del plan); crea y cambia solo los de sus trabajos abiertos.
-create policy tecnico_crea on public.servicios for insert to authenticated
-  with check ((select public.fn_es_tecnico()) and trabajo_id is not null and public.fn_trabajo_abierto_mio(trabajo_id));
-create policy tecnico_cambia on public.servicios for update to authenticated
-  using ((select public.fn_es_tecnico()) and trabajo_id is not null and public.fn_trabajo_abierto_mio(trabajo_id))
-  with check ((select public.fn_es_tecnico()) and trabajo_id is not null and public.fn_trabajo_abierto_mio(trabajo_id));
-
--- Rectificaciones y eventos: los suyos.
-create policy tecnico_lee on public.rectificaciones for select to authenticated
-  using ((select public.fn_es_tecnico()) and autor = (select auth.uid()));
-create policy tecnico_crea on public.rectificaciones for insert to authenticated
-  with check ((select public.fn_es_tecnico()) and autor = (select auth.uid()));
+create policy tecnico_lee on public.trabajo_alcance for select to authenticated
+  using (public.fn_trabajo_es_mio(trabajo_id));
+create policy tecnico_lee on public.trabajo_equipos for select to authenticated
+  using (public.fn_trabajo_es_mio(trabajo_id));
+create policy tecnico_lee on public.conflictos for select to authenticated
+  using (public.fn_trabajo_es_mio(trabajo_id));
+-- Sus eventos y rectificaciones; sus salidas, paradas y fotos
 create policy tecnico_lee on public.eventos for select to authenticated
   using ((select public.fn_es_tecnico()) and autor = (select auth.uid()));
-create policy tecnico_crea on public.eventos for insert to authenticated
-  with check ((select public.fn_es_tecnico()) and autor = (select auth.uid()));
-create policy tecnico_cambia on public.eventos for update to authenticated
-  using ((select public.fn_es_tecnico()) and autor = (select auth.uid()))
-  with check ((select public.fn_es_tecnico()) and autor = (select auth.uid()));
-
--- Conflictos de sus trabajos (los abre la puerta del móvil; los resuelve la oficina).
-create policy tecnico_lee on public.conflictos for select to authenticated
-  using ((select public.fn_es_tecnico()) and public.fn_trabajo_es_mio(trabajo_id));
-create policy tecnico_crea on public.conflictos for insert to authenticated
-  with check ((select public.fn_es_tecnico()) and public.fn_trabajo_es_mio(trabajo_id) and estado = 'ABIERTO');
-
--- Salidas y paradas: las suyas. Fotos: las suyas.
+create policy tecnico_lee on public.rectificaciones for select to authenticated
+  using ((select public.fn_es_tecnico()) and autor = (select auth.uid()));
 create policy tecnico_lee on public.salidas for select to authenticated
   using ((select public.fn_es_tecnico()) and tecnico_id = (select auth.uid()));
 create policy tecnico_lee on public.paradas for select to authenticated
@@ -292,13 +277,43 @@ create policy tecnico_lee on public.paradas for select to authenticated
          and exists (select 1 from public.salidas s where s.id = salida_id and s.tecnico_id = (select auth.uid())));
 create policy tecnico_lee on public.fotos for select to authenticated
   using ((select public.fn_es_tecnico()) and creado_por = (select auth.uid()));
-create policy tecnico_crea on public.fotos for insert to authenticated
-  with check ((select public.fn_es_tecnico()) and creado_por = (select auth.uid()));
 
 -- ---------------------------------------------------------------------------
--- 6. Funciones ajustadas a los permisos
+-- 6. Funciones de negocio: única vía de escritura
 -- ---------------------------------------------------------------------------
--- fn_rectificar: un trabajo que el técnico no puede ver como abierto cuenta como no abierto.
+-- 6.1 Comprobación central de las operaciones sobre un trabajo: perfil activo y titularidad,
+--     sobre la fila bloqueada.
+create or replace function public.fn_trabajo_abierto(p_trabajo_id bigint)
+returns public.trabajos
+language plpgsql
+security invoker
+set search_path = ''
+as $$
+declare
+  v public.trabajos;
+  v_rol text;
+begin
+  select * into v from public.trabajos t where t.id = p_trabajo_id for update;
+  if not found then
+    raise exception 'El trabajo % no existe (o la fila de equipos no existe)', coalesce(p_trabajo_id::text, '?');
+  end if;
+  -- Con sesión: perfil activo y, si es técnico, un trabajo suyo o sin asignar (sobre la fila bloqueada).
+  if auth.uid() is not null then
+    v_rol := public.fn_mi_rol();
+    if v_rol is null then
+      raise exception 'Usuario sin perfil activo';
+    end if;
+    if v_rol = 'tecnico' and v.tecnico_id is not null and v.tecnico_id <> auth.uid() then
+      raise exception 'El trabajo % no es tuyo', p_trabajo_id;
+    end if;
+  end if;
+  if v.estado <> 'ABIERTO' then
+    raise exception 'El trabajo % no está abierto (estado %)', p_trabajo_id, v.estado;
+  end if;
+  return v;
+end $$;
+
+-- 6.2 Rectificar: comprueba al técnico antes de bloquear el registro.
 create or replace function public.fn_rectificar(
   p_clave        uuid,
   p_tabla        text,
@@ -310,7 +325,7 @@ create or replace function public.fn_rectificar(
 )
 returns bigint
 language plpgsql
-security invoker
+security definer
 set search_path = ''
 as $$
 declare
@@ -462,14 +477,14 @@ begin
   return v_rect;
 end $$;
 
--- fn_movil_enviar: la detección de conflictos va por fn_movil_conflicto (el técnico no ve los eventos de la oficina).
+-- 6.3 Puerta del móvil: la detección de conflictos va por fn_movil_conflicto.
 create or replace function public.fn_movil_enviar(
   p_clave uuid, p_operacion text, p_args jsonb, p_hecho_en timestamptz,
   p_autor uuid default null
 )
 returns jsonb
 language plpgsql
-security invoker
+security definer
 set search_path = ''
 as $$
 declare
@@ -520,3 +535,177 @@ begin
   update public.eventos set ocurrido_en = p_hecho_en where clave_operacion = p_clave;
   return jsonb_build_object('estado', 'APLICADA', 'resultado', v_res, 'conflicto_id', null);
 end $$;
+
+-- 6.4 Resolver un conflicto: el destino de la anotación tiene que ser el trabajo del conflicto.
+create or replace function public.fn_conflicto_resolver(
+  p_clave uuid, p_conflicto_id bigint, p_decision text, p_resolucion text,
+  p_autor uuid default null, p_origen text default 'OFICINA'
+)
+returns jsonb
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  v_quien  record;
+  v_conf   public.conflictos;
+  v_ev     public.eventos;
+  v_res    jsonb;
+  v_args   jsonb;
+  v_trab   public.trabajos;
+  v_reab   boolean := false;
+begin
+  if exists (select 1 from public.eventos e where e.clave_operacion = p_clave) then
+    return (select e.datos -> 'resultado' from public.eventos e where e.clave_operacion = p_clave);
+  end if;
+  select * into v_quien from public.fn_autor_rol(p_autor);
+  if v_quien.rol = 'tecnico' then
+    raise exception 'Solo administración resuelve conflictos';
+  end if;
+  if p_decision not in ('APLICAR', 'DESCARTAR') then
+    raise exception 'Decisión % no válida (APLICAR o DESCARTAR)', coalesce(p_decision, '?');
+  end if;
+  if length(trim(coalesce(p_resolucion, ''))) = 0 then
+    raise exception 'Resolver un conflicto necesita una explicación';
+  end if;
+
+  select * into v_conf from public.conflictos c where c.id = p_conflicto_id for update;
+  if not found then
+    raise exception 'El conflicto % no existe', p_conflicto_id;
+  end if;
+  if v_conf.estado <> 'ABIERTO' then
+    raise exception 'El conflicto % ya está resuelto', p_conflicto_id;
+  end if;
+  select * into v_ev from public.eventos e where e.id = v_conf.evento_movil_id;
+
+  if p_decision = 'APLICAR' then
+    v_args := coalesce(v_ev.datos -> 'args', '{}'::jsonb);
+    if v_args ? 'trabajo_equipo_id' then
+      v_args := jsonb_set(v_args, '{trabajo_equipo_id}',
+        to_jsonb(public.fn_trabajo_equipo_vigente((v_args ->> 'trabajo_equipo_id')::bigint)));
+    end if;
+    if v_ev.datos ->> 'operacion' = 'rectificar' and v_args ->> 'tabla' = 'trabajo_equipos' then
+      v_args := jsonb_set(v_args, '{registro_id}',
+        to_jsonb(public.fn_trabajo_equipo_vigente((v_args ->> 'registro_id')::bigint)));
+    end if;
+
+    select * into v_trab from public.trabajos t where t.id = v_conf.trabajo_id for update;
+    -- El destino de la anotación (ya traducido a la fila vigente) tiene que ser el trabajo del conflicto.
+    if public.fn_movil_trabajo(v_ev.datos ->> 'operacion', v_args) is distinct from v_conf.trabajo_id then
+      raise exception 'La anotación del conflicto % no corresponde a su trabajo: no se aplica', v_conf.id;
+    end if;
+    if v_trab.estado = 'CERRADO' then
+      if exists (select 1 from public.trabajos t2
+                 where t2.plan_id = v_trab.plan_id and t2.tipo = v_trab.tipo and t2.estado = 'ABIERTO') then
+        raise exception 'Hay otro trabajo abierto del mismo plan y tipo: no se puede aplicar sobre el cerrado';
+      end if;
+      update public.trabajos set estado = 'ABIERTO', cerrado_en = null where id = v_trab.id;
+      v_reab := true;
+    end if;
+
+    -- Se aplica como anotación del técnico que la hizo, con una clave nueva.
+    v_res := public.fn_movil_ejecutar(gen_random_uuid(), v_ev.datos ->> 'operacion', v_args, v_ev.autor, 'MOVIL');
+
+    if v_reab then
+      update public.trabajos
+         set estado = 'CERRADO', cerrado_en = v_trab.cerrado_en, cerrado_por = v_trab.cerrado_por
+       where id = v_trab.id;
+    end if;
+  end if;
+
+  update public.conflictos
+     set estado = 'RESUELTO', resolucion = p_decision || ': ' || trim(p_resolucion),
+         resuelto_por = v_quien.autor, resuelto_en = now()
+   where id = v_conf.id;
+
+  perform public.fn_evento_registrar(
+    p_clave, 'conflicto_resolver', 'conflictos', v_conf.id::text,
+    jsonb_build_object('decision', p_decision, 'resultado', v_res, 'args_aplicados', v_args,
+                       'reabierto_para_aplicar', v_reab), p_origen, v_quien.autor);
+  return v_res;
+end $$;
+
+-- 6.5 Ficheros de pedidos: solo la oficina.
+create or replace function public.fn_pedidos_generar(
+  p_clave          uuid,
+  p_trabajo_ids    bigint[],
+  p_fecha          date,
+  p_referencia     text    default '',
+  p_pvp_centimos   integer default 0,
+  p_autor          uuid    default null
+)
+returns table (fichero_id bigint, nombre_fichero text, contenido bytea)
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  v_registro  text;
+  v_id        bigint;
+  v_ids       bigint[];
+  v_nombre    text;
+begin
+  if p_clave is null then
+    raise exception 'Falta la clave de la operación';
+  end if;
+  -- Solo la oficina genera ficheros de pedidos (con sesión manda el usuario de la sesión).
+  if auth.uid() is not null and not public.fn_es_oficina() then
+    raise exception 'Solo la oficina genera ficheros de pedidos';
+  end if;
+
+  -- Repetir la misma operación devuelve el mismo fichero: los bytes guardados, sin recalcular.
+  select e.registro_id into v_registro
+  from public.eventos e where e.clave_operacion = p_clave;
+  if found then
+    if not exists (select 1 from public.eventos e where e.clave_operacion = p_clave and e.tipo = 'pedidos_generar') then
+      raise exception 'La clave % ya se usó en otra operación', p_clave;
+    end if;
+    return query
+      select f.id, f.nombre_fichero, f.contenido
+      from public.pedidos_ficheros f where f.id = v_registro::bigint;
+    return;
+  end if;
+
+  select array_agg(distinct t order by t) into v_ids from unnest(p_trabajo_ids) t where t is not null;
+  -- Valida y genera antes de registrar nada: si algo falla, no queda ningún fichero a medias.
+  contenido := public.fn_pedidos_fichero_cp1252(v_ids, p_fecha, p_referencia, p_pvp_centimos);
+
+  insert into public.pedidos_ficheros (nombre_fichero, trabajo_ids, generado_por, contenido)
+  values ('pendiente-' || p_clave::text, v_ids, p_autor, contenido)
+  returning id into v_id;
+  v_nombre := 'PEDIDOS_KO-MTO_' || to_char(p_fecha, 'YYYYMMDD') || '_' || lpad(v_id::text, 5, '0') || '.txt';
+  update public.pedidos_ficheros set nombre_fichero = v_nombre where id = v_id;
+
+  insert into public.eventos (clave_operacion, tipo, tabla, registro_id, datos, origen, autor)
+  values (p_clave, 'pedidos_generar', 'pedidos_ficheros', v_id::text,
+          jsonb_build_object('fecha', p_fecha, 'referencia', coalesce(p_referencia, ''),
+                             'pvp_centimos', p_pvp_centimos, 'trabajos', to_jsonb(v_ids)),
+          'OFICINA', p_autor);
+
+  fichero_id := v_id;
+  nombre_fichero := v_nombre;
+  return next;
+end $$;
+
+-- 6.6 El resto de operaciones de escritura pasan a SECURITY DEFINER (ya comprueban rol y estado;
+--     las del trabajo lo hacen en fn_trabajo_abierto).
+alter function public.fn_trabajo_abrir(uuid, text, text, text, integer, text, bigint[], uuid, text) security definer;
+alter function public.fn_trabajo_recoger(uuid, bigint, date, uuid, text) security definer;
+alter function public.fn_trabajo_identificar(uuid, bigint, text, text, uuid, text) security definer;
+alter function public.fn_trabajo_equipo_terminar(uuid, bigint, date, integer, uuid, text) security definer;
+alter function public.fn_trabajo_equipo_situacion(uuid, bigint, text, text, uuid, text) security definer;
+alter function public.fn_trabajo_alcance_ajustar(uuid, bigint, integer, text, uuid, text) security definer;
+alter function public.fn_trabajo_registrar_resultado(uuid, bigint, date, boolean, smallint, text, uuid, text) security definer;
+alter function public.fn_trabajo_entregar(uuid, bigint, date, bigint[], uuid, text) security definer;
+alter function public.fn_albaranes_importar(uuid, jsonb, uuid, text) security definer;
+alter function public.fn_albaran_vincular(uuid, bigint, bigint, uuid, text) security definer;
+alter function public.fn_albaran_sin_servicio(uuid, bigint, text, text, boolean, uuid, text) security definer;
+
+-- 6.7 Funciones internas: ya no las llama directamente la app (solo las funciones de negocio).
+revoke execute on function public.fn_evento_existente(uuid) from authenticated;
+revoke execute on function public.fn_evento_registrar(uuid, text, text, text, jsonb, text, uuid) from authenticated;
+revoke execute on function public.fn_trabajo_abierto(bigint) from authenticated;
+revoke execute on function public.fn_autor_rol(uuid) from authenticated;
+revoke execute on function public.fn_movil_ejecutar(uuid, text, jsonb, uuid, text) from authenticated;
+revoke execute on function public.fn_movil_trabajo(text, jsonb) from authenticated;
+revoke execute on function public.fn_trabajo_equipo_vigente(bigint) from authenticated;

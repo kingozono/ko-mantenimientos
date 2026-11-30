@@ -57,13 +57,27 @@ export function clienteFalso(opciones: {
       return { error: null }
     }),
   }
+  // Cambio de cuenta (como si se entrara con otra en otra pestaña): nueva sesión guardada y aviso.
+  const cambiarCuenta = (id: string, email = 'otra@example.com') => {
+    actual = { user: { id, email }, access_token: `x.${btoa(JSON.stringify({ sub: id }))}.y` }
+    avisar('SIGNED_IN')
+  }
+  // Lectura de perfiles en espera hasta que la prueba la suelte (consulta lenta).
+  let espera: Promise<void> | null = null
+  const retenerPerfiles = () => { let soltar!: () => void; espera = new Promise((r) => { soltar = r }); return () => { espera = null; soltar() } }
+  const perfiles = () => consultaFalsa([...(perfil ? [{ id: sesion.user.id, ...perfil }] : []),
+    ...((opciones.tablas?.usuarios ?? []) as Record<string, unknown>[])])
   // usuarios: el perfil de quien entra. Resto: tablas en memoria (ver consultaFalsa.ts).
-  const from = vi.fn((tabla: string) =>
-    opciones.sinRed
-      ? consultaFalsa([], 'TypeError: Failed to fetch', 0)
-      : tabla === 'usuarios'
-      ? consultaFalsa([...(perfil ? [{ id: sesion.user.id, ...perfil }] : []), ...((opciones.tablas?.usuarios ?? []) as Record<string, unknown>[])])
-      : consultaFalsa((opciones.tablas?.[tabla] ?? []) as Record<string, unknown>[], opciones.errorTabla ?? null))
+  const from = vi.fn((tabla: string) => {
+    if (opciones.sinRed) return consultaFalsa([], 'TypeError: Failed to fetch', 0)
+    if (tabla !== 'usuarios') return consultaFalsa((opciones.tablas?.[tabla] ?? []) as Record<string, unknown>[], opciones.errorTabla ?? null)
+    const q = perfiles()
+    const esperar = espera
+    if (!esperar) return q
+    const then = q.then.bind(q)
+    q.then = ((ok, mal) => esperar.then(() => then(ok, mal))) as typeof q.then
+    return q
+  })
   // Funciones (rpc): cada prueba pone su respuesta; por defecto, fn_movil_enviar responde APLICADA.
   // Como en supabase-js, devuelve algo que se puede esperar y admite setHeader (se apunta la cabecera).
   const cabeceras: Record<string, string>[] = []
@@ -79,5 +93,5 @@ export function clienteFalso(opciones: {
     }
     return b
   })
-  return { cliente: { auth, from, rpc } as unknown as SupabaseClient, auth, from, rpc, cabeceras }
+  return { cliente: { auth, from, rpc } as unknown as SupabaseClient, auth, from, rpc, cabeceras, cambiarCuenta, retenerPerfiles }
 }

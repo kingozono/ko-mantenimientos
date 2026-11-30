@@ -89,6 +89,15 @@ export function ProveedorCola({ cliente, usuarioId, almacen: almacenProp, enviar
   const anotar = useCallback(async (operacion: Operacion, args: Record<string, unknown>, descripcion: string) => {
     const usuario = usuarioRef.current
     if (!usuario) throw new Error('Sin sesión no se puede anotar')
+    const orden = siguienteOrden(await almacen.todas())
+    // Antes de guardar: la cuenta sigue siendo la misma (en la app y en la sesión guardada de Supabase,
+    // que otra pestaña puede haber cambiado). Si no, no se guarda nada a nombre de nadie.
+    // (Una sesión que no se puede leer, p. ej. sin red con el token caducado, no impide anotar:
+    // el envío vuelve a comprobar la cuenta con el token.)
+    const { data } = await cliente.auth.getSession().catch(() => ({ data: { session: null } }))
+    if (usuarioRef.current !== usuario || (data.session && data.session.user.id !== usuario)) {
+      throw new Error('La sesión ha cambiado de cuenta: no se ha anotado. Vuelve a intentarlo.')
+    }
     const a: Anotacion = {
       clave: crypto.randomUUID(),
       operacion,
@@ -96,7 +105,7 @@ export function ProveedorCola({ cliente, usuarioId, almacen: almacenProp, enviar
       hecho_en: new Date().toISOString(),
       usuario_id: usuario,
       descripcion,
-      orden: siguienteOrden(await almacen.todas()),
+      orden,
       estado: 'PENDIENTE',
       intentos: 0,
     }
@@ -104,7 +113,7 @@ export function ProveedorCola({ cliente, usuarioId, almacen: almacenProp, enviar
     await releer()
     void enviarAhora()
     return a.clave
-  }, [almacen, releer, enviarAhora])
+  }, [almacen, releer, enviarAhora, cliente])
 
   // Al abrir la app o cambiar de usuario: limpiar lo muy antiguo, pedir persistencia y enviar.
   useEffect(() => {

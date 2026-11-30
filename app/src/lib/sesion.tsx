@@ -98,6 +98,9 @@ export function ProveedorSesion({ cliente, children }: { cliente: SupabaseClient
       setEstado((e) => (e.tipo === 'fuera' ? e : { tipo: 'fuera' }))
       return
     }
+    // Cambio de cuenta (p. ej. desde otra pestaña): el perfil anterior deja de valer YA, antes de leer
+    // el nuevo; mientras tanto no hay perfil (ni cola, ni pantallas con datos de la otra cuenta).
+    setEstado((e) => (e.tipo === 'dentro' && e.perfil.id !== sesion.user.id ? { tipo: 'cargando' } : e))
     let vivo = true
     leerPerfil(cliente, sesion).then(async (r) => {
       if (!vivo) return
@@ -150,5 +153,11 @@ export function ProveedorSesion({ cliente, children }: { cliente: SupabaseClient
     return null
   }, [cliente])
 
-  return <Contexto.Provider value={{ estado, entrar, salir }}>{children}</Contexto.Provider>
+  // Un perfil solo se expone si es el del usuario de la sesión ACTUAL. Cubre también el instante
+  // entre el aviso de Supabase y el efecto de arriba (ningún render con el perfil de la otra cuenta).
+  const visible: EstadoSesion =
+    estado.tipo === 'dentro' && sesion !== undefined && sesion?.user.id !== estado.perfil.id
+      ? (sesion ? { tipo: 'cargando' } : { tipo: 'fuera' })
+      : estado
+  return <Contexto.Provider value={{ estado: visible, entrar, salir }}>{children}</Contexto.Provider>
 }

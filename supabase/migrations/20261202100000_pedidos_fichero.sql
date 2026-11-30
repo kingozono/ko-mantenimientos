@@ -20,9 +20,16 @@
 --   fn_pedidos_campo(text)                   limpia un campo (sin «;» ni saltos; lo que no cabe en cp1252 → «?»)
 --   fn_pedidos_contenido(...)                el texto del fichero (para ver o probar)
 --   fn_pedidos_fichero_cp1252(...)           los bytes del fichero, ya en cp1252
---   fn_pedidos_generar(clave, ...)           registra el fichero en pedidos_ficheros (+ evento) y devuelve los bytes;
---                                            repetir la misma clave devuelve el mismo fichero, no crea otro
+--   fn_pedidos_generar(clave, ...)           registra el fichero en pedidos_ficheros (+ evento) con sus bytes;
+--                                            repetir la misma clave devuelve EXACTAMENTE los mismos bytes
+--                                            (los guardados), aunque luego cambien los datos o se anule el trabajo
+--
+-- pedidos_ficheros gana la columna `contenido` (bytea): el fichero tal como se generó.
 -- Repositorio público: sin datos.
+
+alter table public.pedidos_ficheros add column contenido bytea;
+comment on column public.pedidos_ficheros.contenido is
+  'Bytes del fichero tal como se generó (cp1252). Es lo que se importó o se va a importar en el ERP.';
 
 -- ---------------------------------------------------------------------------
 -- Un campo del fichero
@@ -90,6 +97,19 @@ begin
   select w.id into v_id from public.trabajos w where w.id = any (v_ids) and w.estado = 'ANULADO' limit 1;
   if found then
     raise exception 'El trabajo % está anulado: no lleva pedido', v_id;
+  end if;
+  -- Alcance vigente 0 (ajustado a cero): no hay nada que pedir. Sin cantidad (null) sí: va 1.
+  select a.trabajo_id into v_id
+  from (
+    select distinct on (x.trabajo_id) x.trabajo_id, x.cantidad
+    from public.trabajo_alcance x
+    where x.trabajo_id = any (v_ids)
+    order by x.trabajo_id, x.id desc
+  ) a
+  where a.cantidad = 0
+  limit 1;
+  if found then
+    raise exception 'El trabajo % tiene el alcance en 0: no lleva pedido', v_id;
   end if;
 
   for r in
@@ -159,14 +179,15 @@ begin
     ], ';');
     v_lineas := v_lineas || c;
 
-    -- Línea: 5 campos. Sin cantidad en el alcance → 1 (se factura «mantenimiento equipos de ozono»).
+    -- Línea: 5 campos. Sin cantidad en el alcance (null) → 1 (se factura «mantenimiento equipos
+    -- de ozono»). El alcance 0 ya se ha rechazado arriba.
     c := array_to_string(array[
       '2',
       public.fn_pedidos_campo(p_referencia),
       public.fn_pedidos_campo(
         case r.tipo when 'REPARACION' then 'Reparación equipos de ozono' else 'Mantenimiento equipos de ozono' end
         || coalesce(' · ' || nullif(btrim(r.descripcion), ''), '')),
-      (coalesce(nullif(r.cantidad, 0), 1) * 100)::text,
+      (coalesce(r.cantidad, 1) * 100)::text,
       p_pvp_centimos::text
     ], ';');
     v_lineas := v_lineas || c;
@@ -215,7 +236,6 @@ set search_path = ''
 as $$
 declare
   v_registro  text;
-  v_datos     jsonb;
   v_id        bigint;
   v_ids       bigint[];
   v_nombre    text;
@@ -224,18 +244,16 @@ begin
     raise exception 'Falta la clave de la operación';
   end if;
 
-  -- Repetir la misma operación devuelve el mismo fichero, regenerado con los mismos parámetros.
-  select e.registro_id, e.datos into v_registro, v_datos
+  -- Repetir la misma operación devuelve el mismo fichero: los bytes guardados, sin recalcular.
+  select e.registro_id into v_registro
   from public.eventos e where e.clave_operacion = p_clave;
   if found then
     if not exists (select 1 from public.eventos e where e.clave_operacion = p_clave and e.tipo = 'pedidos_generar') then
       raise exception 'La clave % ya se usó en otra operación', p_clave;
     end if;
-    select f.id, f.nombre_fichero, f.trabajo_ids into v_id, v_nombre, v_ids
-    from public.pedidos_ficheros f where f.id = v_registro::bigint;
-    return query select v_id, v_nombre,
-      public.fn_pedidos_fichero_cp1252(v_ids, (v_datos ->> 'fecha')::date,
-                                       v_datos ->> 'referencia', (v_datos ->> 'pvp_centimos')::integer);
+    return query
+      select f.id, f.nombre_fichero, f.contenido
+      from public.pedidos_ficheros f where f.id = v_registro::bigint;
     return;
   end if;
 
@@ -243,8 +261,8 @@ begin
   -- Valida y genera antes de registrar nada: si algo falla, no queda ningún fichero a medias.
   contenido := public.fn_pedidos_fichero_cp1252(v_ids, p_fecha, p_referencia, p_pvp_centimos);
 
-  insert into public.pedidos_ficheros (nombre_fichero, trabajo_ids, generado_por)
-  values ('pendiente-' || p_clave::text, v_ids, p_autor)
+  insert into public.pedidos_ficheros (nombre_fichero, trabajo_ids, generado_por, contenido)
+  values ('pendiente-' || p_clave::text, v_ids, p_autor, contenido)
   returning id into v_id;
   v_nombre := 'PEDIDOS_KO-MTO_' || to_char(p_fecha, 'YYYYMMDD') || '_' || lpad(v_id::text, 5, '0') || '.txt';
   update public.pedidos_ficheros set nombre_fichero = v_nombre where id = v_id;

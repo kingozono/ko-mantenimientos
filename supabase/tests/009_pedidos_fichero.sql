@@ -1,7 +1,7 @@
 -- Encargo #50 · Fichero de pedidos para el ERP. Solo datos ficticios (cliente 9001).
 begin;
 create extension if not exists pgtap with schema extensions;
-select plan(24);
+select plan(28);
 
 insert into public.clientes (codigo_erp, nombre) values ('9001', 'Cliente ficticio');
 insert into public.centros (cliente_id, numero, nombre, direccion, codigo_postal, poblacion, provincia,
@@ -92,6 +92,29 @@ select is((select count(*)::int from public.fn_pedidos_generar('00000000-0000-40
            join g on g.fichero_id = x.fichero_id and g.contenido = x.contenido), 1,
   '21. repetir la misma clave devuelve el mismo fichero');
 select is((select count(*)::int from public.pedidos_ficheros), 1, '22. y no registra otro');
+
+-- 25–27. El reintento devuelve los bytes guardados aunque cambien los datos o se anule el trabajo
+select is((select contenido from public.pedidos_ficheros), (select contenido from g),
+  '25. pedidos_ficheros guarda los bytes del fichero generado');
+insert into public.trabajo_alcance (trabajo_id, tipo_registro, nivel_detalle, cantidad, motivo)
+select id, 'AJUSTE', 'CANTIDAD', 1, 'Otro ajuste' from t where n = 1;
+update public.correcciones_centro set valor = 'Calle Otra 9' where campo = 'direccion';
+select is((select contenido from public.fn_pedidos_generar('00000000-0000-4000-8000-000000000050',
+           array[(select id from t where n = 1)], date '2026-12-03')), (select contenido from g),
+  '26. tras ajustar el alcance y cambiar la dirección, el reintento devuelve el fichero original');
+update public.trabajos set estado = 'ANULADO' where id = (select id from t where n = 1);
+select is((select contenido from public.fn_pedidos_generar('00000000-0000-4000-8000-000000000050',
+           array[(select id from t where n = 1)], date '2026-12-03')), (select contenido from g),
+  '27. y también si el trabajo se ha anulado después');
+update public.trabajos set estado = 'ABIERTO' where id = (select id from t where n = 1);
+
+-- 28. Alcance ajustado a 0: no hay pedido (no se exporta 1 unidad)
+insert into public.trabajo_alcance (trabajo_id, tipo_registro, nivel_detalle, cantidad, motivo)
+select id, 'AJUSTE', 'CANTIDAD', 0, 'No había equipos' from t where n = 1;
+select throws_ok(format('select public.fn_pedidos_contenido(array[%s]::bigint[], date %L)',
+                        (select id from t where n = 1), '2026-12-03'),
+  format('El trabajo %s tiene el alcance en 0: no lleva pedido', (select id from t where n = 1)),
+  '28. un trabajo con el alcance en 0 se rechaza');
 
 -- 23–24. Errores y permisos
 select throws_ok($$select public.fn_pedidos_contenido('{}', date '2026-12-03')$$,

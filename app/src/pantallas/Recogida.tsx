@@ -1,6 +1,6 @@
 // Pantalla del técnico: recogida e identificación (#29). Pensada para el móvil: botones grandes y
 // lo importante arriba. Funciona sin cobertura: la recogida se anota en la cola y sale sola.
-import { useCallback, useEffect, useState, type FormEvent } from 'react'
+import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react'
 import { Link, useParams } from 'react-router-dom'
 import type { SupabaseClient } from '@supabase/supabase-js'
 import { useCola } from '../lib/cola/ProveedorCola'
@@ -40,19 +40,40 @@ function PantallaRecogida({ cliente }: { cliente: SupabaseClient }) {
   const [serie, setSerie] = useState('')
   const [ocupado, setOcupado] = useState(false)
 
-  const leer = useCallback(() => {
+  // Anotaciones de este trabajo ya confirmadas por el servidor cuando se leyó el trabajo: esas ya
+  // están en los datos leídos. Las confirmadas DESPUÉS aún no: se descuentan y se vuelve a leer.
+  const anotacionesRef = useRef(anotaciones)
+  anotacionesRef.current = anotaciones
+  const [reflejadas, setReflejadas] = useState<ReadonlySet<string>>(new Set())
+
+  const leer = useCallback((silencioso = false) => {
     let vivo = true
-    setEstado({ tipo: 'cargando' })
+    const vistas = new Set(anotacionesRef.current
+      .filter((a) => Number(a.args.trabajo_id) === trabajoId && a.estado === 'REGISTRADA').map((a) => a.clave))
+    if (!silencioso) setEstado({ tipo: 'cargando' })
     cargarTrabajo(cliente, trabajoId)
-      .then((t) => { if (vivo) setEstado(t ? { tipo: 'ok', trabajo: t } : { tipo: 'no_existe' }) })
-      .catch((e: Error) => {
+      .then((t) => {
         if (!vivo) return
+        setReflejadas(vistas)
+        setEstado(t ? { tipo: 'ok', trabajo: t } : { tipo: 'no_existe' })
+      })
+      .catch((e: Error) => {
+        if (!vivo || silencioso) return     // una relectura que falla deja lo que había
         const m = String(e?.message ?? e)
         setEstado({ tipo: 'sin_datos', sinRed: /failed to fetch|networkerror|network request failed|load failed/i.test(m) || !navigator.onLine, mensaje: m })
       })
     return () => { vivo = false }
   }, [cliente, trabajoId])
   useEffect(() => leer(), [leer])
+
+  const delTrabajo = anotaciones.filter((a) => Number(a.args.trabajo_id) === trabajoId)
+  // Confirmada por el servidor después de la última lectura: se vuelve a leer el trabajo.
+  const nuevasConfirmadas = delTrabajo.filter((a) => a.estado === 'REGISTRADA' && !reflejadas.has(a.clave))
+  const claveNuevas = nuevasConfirmadas.map((a) => a.clave).join(',')
+  const hayDatos = estado.tipo === 'ok'
+  useEffect(() => {
+    if (claveNuevas && hayDatos) return leer(true)
+  }, [claveNuevas, hayDatos, leer])
 
   if (!Number.isInteger(trabajoId) || trabajoId <= 0) return <section><h1>Trabajo no válido</h1></section>
   if (estado.tipo === 'cargando') return <p className="suave">Cargando el trabajo…</p>
@@ -61,13 +82,12 @@ function PantallaRecogida({ cliente }: { cliente: SupabaseClient }) {
   }
 
   const trabajo = estado.tipo === 'ok' ? estado.trabajo : null
-  const delTrabajo = anotaciones.filter((a) => Number(a.args.trabajo_id) === trabajoId)
   const recogida = delTrabajo.find((a) => a.operacion === 'trabajo_recoger' && a.estado !== 'RECHAZADA')
   const identificaciones = delTrabajo.filter((a) => a.operacion === 'trabajo_identificar')
-  // Las ya registradas se ven en los datos al recargar; las pendientes aún no: se descuentan aquí.
-  const porIdentificar = trabajo
-    ? trabajo.sin_identificar - identificaciones.filter((a) => a.estado === 'PENDIENTE').length
-    : 0
+  // Se descuentan las que aún no están en los datos leídos: las pendientes de enviar y las confirmadas
+  // después de leer (hasta que llega la relectura). Las de conflicto o rechazadas no identificaron nada.
+  const sinReflejar = identificaciones.filter((a) => a.estado === 'PENDIENTE' || (a.estado === 'REGISTRADA' && !reflejadas.has(a.clave)))
+  const porIdentificar = trabajo ? Math.max(trabajo.sin_identificar - sinReflejar.length, 0) : 0
   const etiqueta = trabajo ? `${trabajo.plan_id} · trabajo ${trabajoId}` : `trabajo ${trabajoId}`
 
   async function hacer(f: () => Promise<unknown>, ok: string) {
@@ -117,7 +137,7 @@ function PantallaRecogida({ cliente }: { cliente: SupabaseClient }) {
             ? 'Sin conexión no se pueden leer los equipos del trabajo.'
             : `No se han podido leer los equipos del trabajo (${estado.mensaje}).`}
           {' '}Puedes anotar la recogida igualmente: se envía sola en cuanto se pueda.
-          {' '}<button className="secundario" onClick={() => leer()}>Reintentar</button>
+          {' '}<button className="secundario" onClick={() => { leer() }}>Reintentar</button>
         </p>
       )}
       {aviso && <p className="aviso-linea" role="status">{aviso}</p>}

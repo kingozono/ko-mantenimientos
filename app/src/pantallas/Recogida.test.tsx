@@ -108,6 +108,59 @@ describe('Recogida', () => {
     expect(screen.getByRole('button', { name: 'Registrar recogida' })).toBeEnabled()
   })
 
+  it('con cobertura, al confirmarse la identificación vuelve a leer el trabajo: el contador no se recupera', async () => {
+    const tablas = tablasRecogida()
+    const almacen = new AlmacenMemoria()
+    let soltar!: () => void
+    const espera = new Promise<void>((r) => { soltar = r })
+    const f = clienteFalso({
+      sesionInicial: true, tablas, perfil: { nombre: 'Técnico ficticio', rol: 'tecnico', activo: true },
+      // El servidor identifica el equipo (como fn_trabajo_identificar) y confirma cuando la prueba lo suelta.
+      rpc: async (_fn, args) => {
+        await espera
+        if (args.p_operacion === 'trabajo_identificar') {
+          Object.assign(tablas.v_trabajos_progreso.find((t) => t.trabajo_id === 52)!, { identificados: 1, sin_identificar: 2 })
+        }
+        return { data: { estado: 'APLICADA', resultado: 904, conflicto_id: null }, error: null, status: 200 }
+      },
+    })
+    render(<MemoryRouter initialEntries={['/trabajos/52/recogida']}><App config={configOk} cliente={f.cliente} almacen={almacen} /></MemoryRouter>)
+    const form = await screen.findByRole('form', { name: 'Identificar equipo' })
+    await userEvent.type(within(form).getByLabelText('Modelo'), 'Generador ficticio E')
+    await userEvent.click(within(form).getByRole('button', { name: 'Anotar equipo' }))
+    expect(await screen.findByText('Quedan 2 sin identificar. El número de serie es opcional.')).toBeInTheDocument()
+    const lecturas = () => f.from.mock.calls.filter(([t]) => t === 'v_trabajos_progreso').length
+    const antes = lecturas()
+
+    soltar()                                                            // llega la confirmación
+    await waitFor(async () => expect((await almacen.todas())[0].estado).toBe('REGISTRADA'))
+    await waitFor(() => expect(lecturas()).toBeGreaterThan(antes))     // vuelve a leer
+    // Ni «Quedan 3» (la confirmada ya no está pendiente) ni doble descuento tras la relectura.
+    expect(await screen.findByText('Quedan 2 sin identificar. El número de serie es opcional.')).toBeInTheDocument()
+    expect(screen.queryByText(/Quedan 3/)).toBeNull()
+    expect(screen.queryByText(/Quedan 1/)).toBeNull()
+  })
+
+  it('con un solo equipo sin identificar: tras anotarlo y confirmarse, desaparece el formulario', async () => {
+    const tablas = tablasRecogida()
+    Object.assign(tablas.v_trabajos_progreso.find((t) => t.trabajo_id === 52)!, { alcance_vigente: 1, sin_identificar: 1 })
+    const almacen = new AlmacenMemoria()
+    const f = clienteFalso({
+      sesionInicial: true, tablas, perfil: { nombre: 'Técnico ficticio', rol: 'tecnico', activo: true },
+      rpc: async () => {
+        Object.assign(tablas.v_trabajos_progreso.find((t) => t.trabajo_id === 52)!, { identificados: 1, sin_identificar: 0 })
+        return { data: { estado: 'APLICADA', resultado: 905, conflicto_id: null }, error: null, status: 200 }
+      },
+    })
+    render(<MemoryRouter initialEntries={['/trabajos/52/recogida']}><App config={configOk} cliente={f.cliente} almacen={almacen} /></MemoryRouter>)
+    const form = await screen.findByRole('form', { name: 'Identificar equipo' })
+    await userEvent.type(within(form).getByLabelText('Modelo'), 'Generador ficticio F')
+    await userEvent.click(within(form).getByRole('button', { name: 'Anotar equipo' }))
+    await waitFor(async () => expect((await almacen.todas())[0].estado).toBe('REGISTRADA'))
+    expect(await screen.findByText('No quedan equipos sin identificar en este trabajo.')).toBeInTheDocument()
+    expect(screen.queryByRole('form', { name: 'Identificar equipo' })).toBeNull()
+  })
+
   it('la oficina no la usa (es del técnico)', async () => {
     montar(52, { rol: 'oficina' })
     expect(await screen.findByRole('heading', { name: 'Solo para el técnico' })).toBeInTheDocument()

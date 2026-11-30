@@ -134,7 +134,8 @@ button.secundario { background: transparent; color: var(--color-marca); border: 
 .historial { list-style: none; padding: 0; margin: 0; background: #fff; border: 1px solid var(--color-borde); border-radius: var(--radio); }
 .historial li { padding: 0.45rem 0.75rem; border-bottom: 1px solid var(--color-borde); }
 .historial li:last-child { border-bottom: 0; }
-.etiqueta { margin-left: 0.4rem; font-size: 0.75rem; font-weight: 700; padding: 0.05rem 0.4rem; border-radius: 999px; background: #eef0f2; display: inline-block; }
+.etiqueta { margin-left: 0.4rem; font-size: 0.75rem; font-weight: 700; padding: 0.05rem 0.4rem; border-radius: 999px; background: #eef0f2; text-decoration: none; display: inline-block; }
+.campo textarea { padding: 0.5rem; }
 a.boton { display: inline-flex; align-items: center; justify-content: center; text-decoration: none; }
 /* Cola de anotaciones */
 .chip-cola {
@@ -156,7 +157,6 @@ a.boton { display: inline-flex; align-items: center; justify-content: center; te
 .datos { margin: 0; padding-left: 1.1rem; }
 .situacion-fisica { margin: 0 0 0.5rem; padding-left: 1.1rem; font-weight: 600; }
 .historial li.anulado { text-decoration: line-through; color: var(--color-suave); }
-.etiqueta { margin-left: 0.4rem; font-size: 0.75rem; font-weight: 700; padding: 0.05rem 0.4rem; border-radius: 999px; background: #eef0f2; text-decoration: none; display: inline-block; }
 .aviso-conflictos { background: #fff4d6; border: 1px solid #f5a524; border-radius: var(--radio); padding: 0.75rem 1rem; margin: 0.75rem 0; }
 .aviso-conflictos h2 { margin: 0 0 0.5rem; color: #5c4400; }
 .conflicto { background: #fff; border-radius: var(--radio); padding: 0.6rem 0.75rem; margin-top: 0.5rem; display: flex; flex-direction: column; gap: 0.5rem; }
@@ -164,5 +164,3 @@ a.boton { display: inline-flex; align-items: center; justify-content: center; te
 .datos-movil { margin: 0; display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap: 0.25rem 1rem; font-size: 0.9rem; }
 .datos-movil dt { color: var(--color-suave); font-size: 0.8rem; }
 .datos-movil dd { margin: 0; }
-.campo textarea, .campo input, .campo select { font: inherit; font-weight: 400; padding: 0.5rem; border: 1px solid var(--color-borde); border-radius: var(--radio); min-height: 44px; }
-.botones { display: flex; gap: 0.5rem; flex-wrap: wrap; }

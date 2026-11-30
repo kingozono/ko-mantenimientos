@@ -15,6 +15,7 @@ export function clienteFalso(opciones: {
   sesionInicial?: boolean
   tablas?: Record<string, unknown[]>
   errorTabla?: string
+  /** Respuesta de las funciones (rpc). Por defecto, fn_movil_enviar responde APLICADA. */
   rpc?: (fn: string, args: Record<string, unknown>) => Promise<{ data: unknown; error: unknown; status: number }>
 } = {}) {
   const { contrasenaBuena = 'buena', perfil = { nombre: 'Persona ficticia', rol: 'administracion', activo: true } } = opciones
@@ -55,8 +56,10 @@ export function clienteFalso(opciones: {
     tabla === 'usuarios'
       ? consultaFalsa([...(perfil ? [{ id: sesion.user.id, ...perfil }] : []), ...((opciones.tablas?.usuarios ?? []) as Record<string, unknown>[])])
       : consultaFalsa((opciones.tablas?.[tabla] ?? []) as Record<string, unknown>[], opciones.errorTabla ?? null))
-  // Funciones (rpc): por defecto responden «sin datos»; cada prueba pone su respuesta.
+  // Funciones (rpc): cada prueba pone su respuesta; por defecto, fn_movil_enviar responde APLICADA.
   const rpc = vi.fn(async (fn: string, args: Record<string, unknown>) =>
-    opciones.rpc ? opciones.rpc(fn, args) : { data: null, error: null, status: 200 })
+    opciones.rpc
+      ? opciones.rpc(fn, args)
+      : { data: { estado: 'APLICADA', resultado: null, conflicto_id: null }, error: null, status: 200 })
   return { cliente: { auth, from, rpc } as unknown as SupabaseClient, auth, from, rpc }
 }

@@ -8,11 +8,12 @@
 - Esquema de 20 tablas con RLS; vencimientos, estados con fecha programada y prioridad (#1–#9).
 - Trabajos, alcance y equipos (#10); permisos de las funciones auxiliares; script de carga del Excel (#18).
 - Renovación con el último equipo terminado y estado PARCIAL — COMPLETAR (#11).
+- Caso B completo con fecha simulada (#12).
 
 ## En curso
 
-- #12 Caso B completo de punta a punta (02/12 → 05/12) con fecha simulada.
-- Siguen #13 (rectificación), #14 (albaranes) y #15 (caso A completo).
+- #13 Rectificación: anular sin borrar y recalcular equipo, trabajo, servicio y vencimiento.
+- Siguen #14 (albaranes) y #15 (caso A completo).
 
 ## Te toca a ti (administración)
 

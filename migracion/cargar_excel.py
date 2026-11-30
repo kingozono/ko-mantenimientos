@@ -17,7 +17,8 @@ Uso
   python3 migracion/cargar_excel.py EXCEL --aplicar       # carga y guarda
 
   La conexión se toma de la variable de entorno KO_MTO_DB_URL (nunca en el código ni en el chat).
-  --informe RUTA guarda el detalle de los avisos (fila e ID de plan) FUERA del repositorio.
+  --informe RUTA guarda el detalle de los avisos (fila e ID de plan) FUERA del repositorio,
+  en un fichero NUEVO: si la ruta ya existe (o es el propio Excel), se para sin tocar nada.
 
 Repetir la carga no duplica: clientes, centros y planes se actualizan; los servicios llevan
 una clave y lo que ya no está en el Excel se anula (baja lógica), nunca se borra.
@@ -538,7 +539,8 @@ def dentro_del_repo(ruta: Path) -> bool:
 
 
 def escribir_informe(ruta: Path, avisos: Avisos, resultado):
-    with open(ruta, "w", encoding="utf-8") as f:
+    # "x": solo crea un fichero nuevo; nunca sobrescribe (ni el Excel ni nada).
+    with open(ruta, "x", encoding="utf-8") as f:
         f.write(f"KO-MTO · Informe de carga desde el Excel · {dt.datetime.now():%Y-%m-%d %H:%M}\n\n")
         if resultado is not None:
             f.write(json.dumps(resultado, ensure_ascii=False, indent=2) + "\n\n")
@@ -561,9 +563,16 @@ def main(argv=None) -> int:
     if not original.is_file():
         print(f"ERROR: no existe el fichero {original}", file=sys.stderr)
         return 2
-    if args.informe and dentro_del_repo(args.informe):
-        print("ERROR: el informe lleva datos reales y no puede guardarse dentro del repositorio", file=sys.stderr)
-        return 2
+    if args.informe:
+        if dentro_del_repo(args.informe):
+            print("ERROR: el informe lleva datos reales y no puede guardarse dentro del repositorio", file=sys.stderr)
+            return 2
+        if args.informe.exists() or args.informe.is_symlink():
+            mismo = args.informe.exists() and os.path.samefile(args.informe, original)
+            print("ERROR: " + ("el informe apunta al propio Excel" if mismo else
+                               f"ya existe {args.informe}; el informe solo se crea nuevo, nunca sobrescribe"),
+                  file=sys.stderr)
+            return 2
 
     huella_original = huella(original)
     tmp = Path(tempfile.mkdtemp(prefix="ko-mto-carga-"))

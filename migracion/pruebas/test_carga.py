@@ -185,13 +185,33 @@ def main():
     comprobar(rc == 2 and not (MIGRACION / "salida" / "informe.txt").exists(),
               "el informe con detalle no se guarda dentro del repositorio")
 
+    # 7b. El informe nunca sobrescribe: ni el propio Excel ni un fichero que ya exista
+    #     (con el Excel escribible, para que el permiso de solo lectura no oculte el fallo)
+    os.chmod(excel, stat.S_IRUSR | stat.S_IWUSR)
+    enlace = tmp / "enlace_al_excel.txt"
+    enlace.symlink_to(excel)
+    rc1, out1 = ejecutar(excel, "--solo-leer", "--informe", excel)
+    rc2, out2 = ejecutar(excel, "--solo-leer", "--informe", enlace)
+    otro = tmp / "ya_existe.txt"
+    otro.write_text("contenido previo")
+    rc3, _ = ejecutar(excel, "--solo-leer", "--informe", otro)
+    comprobar(rc1 == 2 and "propio Excel" in out1 and rc2 == 2 and huella(excel) == h0,
+              "--informe sobre el propio Excel (directo o por enlace) se rechaza y el Excel no cambia")
+    comprobar(rc3 == 2 and otro.read_text() == "contenido previo",
+              "--informe sobre un fichero que ya existe se rechaza sin sobrescribirlo")
+    nuevo = tmp / "informe_nuevo.txt"
+    rc4, _ = ejecutar(excel, "--solo-leer", "--informe", nuevo)
+    comprobar(rc4 == 0 and "categoría" in nuevo.read_text(encoding="utf-8"),
+              "--informe en una ruta nueva se crea con el detalle")
+    os.chmod(excel, stat.S_IRUSR | stat.S_IRGRP | stat.S_IROTH)
+
     # 8. El original sigue intacto
     comprobar(huella(excel) == h0, "el original no ha cambiado (misma huella)")
     comprobar(sorted(os.listdir(carpeta)) == antes, "no se ha escrito nada junto al original")
 
     os.chmod(excel, stat.S_IRUSR | stat.S_IWUSR)
     for p in tmp.rglob("*"):
-        if p.is_file():
+        if p.is_file() or p.is_symlink():
             p.unlink()
     for p in sorted(tmp.rglob("*"), reverse=True):
         p.rmdir()

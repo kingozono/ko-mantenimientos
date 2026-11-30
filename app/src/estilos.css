@@ -1,0 +1,59 @@
+/* KO-MTO · estilos comunes. Pensado para PC y para el móvil Android (dedos, una mano). */
+:root {
+  --color-marca: #0f5c63;
+  --color-marca-oscuro: #0a4146;
+  --color-texto: #1d2326;
+  --color-suave: #5b6770;
+  --color-borde: #d5dbdf;
+  --color-fondo: #f5f7f8;
+  --color-error: #b42318;
+  --color-error-fondo: #fef3f2;
+  --radio: 8px;
+  font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  color: var(--color-texto);
+  background: var(--color-fondo);
+  line-height: 1.45;
+  -webkit-text-size-adjust: 100%;
+}
+* { box-sizing: border-box; }
+body { margin: 0; min-height: 100dvh; }
+h1 { font-size: 1.4rem; margin: 0 0 0.75rem; }
+
+button, .boton {
+  font: inherit; font-weight: 600;
+  min-height: 44px; padding: 0 1rem;
+  border: 0; border-radius: var(--radio);
+  background: var(--color-marca); color: #fff; cursor: pointer;
+}
+button:hover { background: var(--color-marca-oscuro); }
+button:disabled { opacity: 0.6; cursor: default; }
+button.secundario { background: transparent; color: var(--color-marca); border: 1px solid var(--color-borde); }
+:focus-visible { outline: 3px solid #f5a524; outline-offset: 2px; }
+
+.marco { min-height: 100dvh; display: flex; flex-direction: column; }
+.cabecera {
+  display: flex; align-items: center; gap: 1rem; flex-wrap: wrap;
+  padding: 0.5rem 1rem; padding-top: max(0.5rem, env(safe-area-inset-top));
+  background: var(--color-marca); color: #fff;
+}
+.marca { font-weight: 700; letter-spacing: 0.02em; }
+.cabecera nav { display: flex; gap: 0.25rem; }
+.cabecera nav a { color: #fff; text-decoration: none; padding: 0.6rem 0.75rem; border-radius: var(--radio); }
+.cabecera nav a.active { background: rgba(255, 255, 255, 0.18); }
+.cabecera-derecha { margin-left: auto; display: flex; align-items: center; gap: 0.75rem; }
+.cabecera-derecha button { background: rgba(255, 255, 255, 0.15); }
+.contenido { flex: 1; width: 100%; max-width: 1200px; margin: 0 auto; padding: 1rem; }
+
+.centrado { min-height: 100dvh; display: grid; place-items: center; padding: 1rem; }
+.tarjeta {
+  width: 100%; max-width: 400px; background: #fff;
+  border: 1px solid var(--color-borde); border-radius: 12px; padding: 1.5rem;
+}
+
+.sin-conexion { background: #fff3c4; color: #5c4400; padding: 0.2rem 0.6rem; border-radius: 999px; font-size: 0.85rem; }
+.aviso {
+  position: fixed; left: 1rem; right: 1rem; bottom: max(1rem, env(safe-area-inset-bottom));
+  display: flex; gap: 0.75rem; align-items: center; flex-wrap: wrap;
+  background: #fff; border: 1px solid var(--color-borde); border-radius: 12px;
+  padding: 0.75rem 1rem; box-shadow: 0 6px 24px rgba(0, 0, 0, 0.12);
+}

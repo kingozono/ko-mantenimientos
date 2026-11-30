@@ -1,7 +1,7 @@
 project_id = "ko-mantenimientos"
 
 [db]
-major_version = 15
+major_version = 17
 
 [auth]
 # Altas cerradas: los usuarios los da de alta administración.

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { situacionFisica, titularVencimiento, type EquipoTrabajo, type Progreso, type Vencimiento } from './ficha'
+import { eventoDelPlan, situacionFisica, titularVencimiento, type EquipoTrabajo, type Evento, type Progreso, type Vencimiento } from './ficha'
 
 const v = (p: Partial<Vencimiento>): Vencimiento => ({
   plan_id: '9001-01-01', estado: 'AL DÍA', prioridad: null, vencimiento: '2027-03-01', dias: 91,
@@ -36,7 +36,27 @@ describe('situacionFisica', () => {
   it('sin trabajos abiertos', () => {
     expect(situacionFisica([t({ estado: 'CERRADO' })], [])).toEqual(['Sin trabajos abiertos: los equipos están en el cliente.'])
   })
+  it('en el centro del cliente, «terminado» no es «en taller, pendiente de entrega»', () => {
+    expect(situacionFisica([t({ donde_se_hace: 'CENTRO' })], [e('TERMINADO', 2)])).toEqual(['2 equipos mantenidos en el cliente'])
+    expect(situacionFisica([t({ donde_se_hace: 'CENTRO', alcance_vigente: 1 })], [e('EN_CLIENTE')]))
+      .toEqual(['1 equipo en el cliente, por mantener allí'])
+  })
   it('trabajo sin cantidad y sin equipos', () => {
     expect(situacionFisica([t({ alcance_vigente: null })], [])).toEqual(['Trabajo abierto, sin equipos anotados todavía.'])
+  })
+})
+
+describe('eventoDelPlan', () => {
+  const ev = (p: Partial<Evento>): Evento => ({ id: 1, tipo: 'x', tabla: 'trabajos', registro_id: '1', datos: {}, origen: 'MOVIL',
+    ocurrido_en: '', registrado_en: '', ...p })
+  it('manda datos.trabajo_id aunque registro_id diga otra cosa', () => {
+    expect(eventoDelPlan(ev({ registro_id: '11', datos: { trabajo_id: 77 } }), '9001-01-01', [11])).toBe(false)
+    expect(eventoDelPlan(ev({ registro_id: '2', datos: { trabajo_id: 11 } }), '9001-01-01', [11])).toBe(true)
+  })
+  it('sin trabajo_id: datos.plan_id y, si no, registro_id de trabajos', () => {
+    expect(eventoDelPlan(ev({ datos: { plan_id: '9001-01-01' }, registro_id: '5' }), '9001-01-01', [11])).toBe(true)
+    expect(eventoDelPlan(ev({ datos: { plan_id: '9001-02-01' }, registro_id: '11' }), '9001-01-01', [11])).toBe(false)
+    expect(eventoDelPlan(ev({ registro_id: '11' }), '9001-01-01', [11])).toBe(true)
+    expect(eventoDelPlan(ev({ tabla: 'servicios', registro_id: '11' }), '9001-01-01', [11])).toBe(false)
   })
 })

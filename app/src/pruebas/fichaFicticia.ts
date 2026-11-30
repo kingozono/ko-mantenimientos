@@ -19,6 +19,10 @@ export function tablasFicha() {
       { trabajo_id: 3, plan_id: '9001-01-01', tipo: 'MANTENIMIENTO', estado: 'CERRADO', nivel_detalle: 'CANTIDAD',
         alcance_vigente: 2, terminados: 2, pendientes: 0, pendientes_entrega: 0, entregados: 2, completo: true },
     ],
+    trabajos: [
+      { id: 11, plan_id: '9001-01-01', donde_se_hace: 'TALLER' },
+      { id: 3, plan_id: '9001-01-01', donde_se_hace: 'TALLER' },
+    ],
     trabajo_equipos: [
       { id: 21, trabajo_id: 11, equipo_id: null, cantidad: 2, situacion: 'TERMINADO', anulado: false },
       { id: 22, trabajo_id: 11, equipo_id: null, cantidad: 1, situacion: 'EN_TALLER', anulado: true },
@@ -37,6 +41,12 @@ export function tablasFicha() {
         ocurrido_en: '2026-11-25T10:00:00Z', registrado_en: '2026-11-25T12:00:00Z' },
       { id: 103, tipo: 'rectificar', tabla: 'trabajos', registro_id: '11', datos: { trabajo_id: 11 }, origen: 'OFICINA',
         ocurrido_en: '2026-11-26T08:00:00Z', registrado_en: '2026-11-26T08:00:00Z' },
+      // Entrega de este plan: la función guarda en registro_id el número de filas (2), no el trabajo.
+      { id: 104, tipo: 'trabajo_entregar', tabla: 'trabajos', registro_id: '2', datos: { trabajo_id: 3, filas: 2 }, origen: 'MOVIL',
+        ocurrido_en: '2026-03-01T12:00:00Z', registrado_en: '2026-03-01T12:00:00Z' },
+      // Entrega de OTRO plan cuyo número de filas (11) coincide con un trabajo de este plan: no es de aquí.
+      { id: 998, tipo: 'trabajo_entregar', tabla: 'trabajos', registro_id: '11', datos: { trabajo_id: 77, filas: 11 }, origen: 'MOVIL',
+        ocurrido_en: '2026-11-28T08:00:00Z', registrado_en: '2026-11-28T08:00:00Z' },
       { id: 999, tipo: 'trabajo_abrir', tabla: 'trabajos', registro_id: '77', datos: { plan_id: '9001-02-01' }, origen: 'OFICINA',
         ocurrido_en: '2026-11-27T08:00:00Z', registrado_en: '2026-11-27T08:00:00Z' },
     ],

@@ -29,6 +29,8 @@ export type Vencimiento = {
 
 export type Progreso = {
   trabajo_id: number; plan_id: string; tipo: string; estado: string; nivel_detalle: string | null
+  /** De la tabla trabajos (no está en la vista): TALLER o CENTRO del cliente. */
+  donde_se_hace?: 'TALLER' | 'CENTRO'
   alcance_vigente: number | null; terminados: number; pendientes: number; pendientes_entrega: number; entregados: number
   completo: boolean
 }
@@ -82,8 +84,16 @@ export async function cargarFicha(cliente: SupabaseClient, planId: string): Prom
     cliente.from('v_conflictos_abiertos').select('*').eq('plan_id', planId).order('creado_en').then(comprobar),
     cliente.from('eventos').select('*').eq('datos->>plan_id', planId).order('ocurrido_en', { ascending: false }).limit(200).then(comprobar),
   ])
-  const ids = ((trabajos ?? []) as Progreso[]).map((t) => t.trabajo_id)
-  const abiertos = ((trabajos ?? []) as Progreso[]).filter((t) => t.estado === 'ABIERTO').map((t) => t.trabajo_id)
+  const progreso = (trabajos ?? []) as Progreso[]
+  const ids = progreso.map((t) => t.trabajo_id)
+  // Dónde se hace cada trabajo (taller o centro del cliente): cambia lo que significa «terminado».
+  if (ids.length) {
+    const donde = comprobar(await cliente.from('trabajos').select('id, donde_se_hace').in('id', ids)) as
+      { id: number; donde_se_hace: 'TALLER' | 'CENTRO' }[] | null
+    const porId = new Map((donde ?? []).map((d) => [d.id, d.donde_se_hace]))
+    for (const t of progreso) t.donde_se_hace = porId.get(t.trabajo_id) ?? 'TALLER'
+  }
+  const abiertos = progreso.filter((t) => t.estado === 'ABIERTO').map((t) => t.trabajo_id)
 
   const [equipos, evTrabajo, evDatos] = ids.length
     ? await Promise.all([
@@ -98,18 +108,32 @@ export async function cargarFicha(cliente: SupabaseClient, planId: string): Prom
     : [[], [], []]
 
   const porId = new Map<number, Evento>()
-  for (const e of [...(evPlan as Evento[] ?? []), ...(evTrabajo as Evento[] ?? []), ...(evDatos as Evento[] ?? [])]) porId.set(e.id, e)
+  for (const e of [...(evPlan as Evento[] ?? []), ...(evTrabajo as Evento[] ?? []), ...(evDatos as Evento[] ?? [])]) {
+    if (eventoDelPlan(e, planId, ids)) porId.set(e.id, e)
+  }
   const eventos = [...porId.values()].sort((a, b) => b.ocurrido_en.localeCompare(a.ocurrido_en))
 
   return {
     plan,
     venc: (venc as Vencimiento | null) ?? null,
-    trabajos: (trabajos ?? []) as Progreso[],
+    trabajos: progreso,
     equipos: (equipos ?? []) as EquipoTrabajo[],
     servicios: (servicios ?? []) as Servicio[],
     eventos,
     conflictos: (conflictos ?? []) as Conflicto[],
   }
+}
+
+/**
+ * ¿Es el evento de este plan? Si trae `datos.trabajo_id`, manda ese trabajo (algunas funciones
+ * guardan en `registro_id` otra cosa: p. ej. la entrega guarda el número de filas entregadas).
+ * Si no, `datos.plan_id` o, para la tabla trabajos, `registro_id`.
+ */
+export function eventoDelPlan(e: Evento, planId: string, trabajoIds: number[]): boolean {
+  const trabajo = e.datos?.trabajo_id
+  if (trabajo !== undefined && trabajo !== null) return trabajoIds.includes(Number(trabajo))
+  if (e.datos?.plan_id !== undefined && e.datos?.plan_id !== null) return e.datos.plan_id === planId
+  return e.tabla === 'trabajos' && trabajoIds.includes(Number(e.registro_id))
 }
 
 /** «AL DÍA · vence 15/12/2026», «FALTA FECHA», «— · BAJA». */
@@ -122,13 +146,22 @@ export function titularVencimiento(v: Vencimiento | null, situacion: string): st
 
 const plural = (n: number, uno: string, varios: string) => `${n} ${n === 1 ? uno : varios}`
 
-const TEXTO_SITUACION: Record<string, (n: number) => string> = {
-  EN_CLIENTE: (n) => `${plural(n, 'equipo', 'equipos')} en el cliente`,
+const TEXTO_TALLER: Record<string, (n: number) => string> = {
+  EN_CLIENTE: (n) => `${plural(n, 'equipo', 'equipos')} en el cliente, por recoger`,
   RECOGIDO: (n) => `${plural(n, 'equipo recogido', 'equipos recogidos')}, camino del taller`,
   EN_TALLER: (n) => `${plural(n, 'equipo', 'equipos')} en taller`,
   PARCIAL: (n) => `${plural(n, 'equipo', 'equipos')} en taller, a medias`,
   TERMINADO: (n) => `${plural(n, 'equipo', 'equipos')} en taller, ${n === 1 ? 'pendiente' : 'pendientes'} de entrega`,
   ENTREGADO: (n) => `${plural(n, 'equipo entregado', 'equipos entregados')}`,
+}
+// En el centro del cliente el equipo no se mueve: «terminado» es «hecho allí», sin entrega pendiente.
+const TEXTO_CENTRO: Record<string, (n: number) => string> = {
+  EN_CLIENTE: (n) => `${plural(n, 'equipo', 'equipos')} en el cliente, por mantener allí`,
+  RECOGIDO: (n) => `${plural(n, 'equipo recogido', 'equipos recogidos')} (trabajo en el centro del cliente)`,
+  EN_TALLER: (n) => `${plural(n, 'equipo', 'equipos')} en taller (trabajo en el centro del cliente)`,
+  PARCIAL: (n) => `${plural(n, 'equipo', 'equipos')} en el cliente, a medias`,
+  TERMINADO: (n) => `${plural(n, 'equipo mantenido', 'equipos mantenidos')} en el cliente`,
+  ENTREGADO: (n) => `${plural(n, 'equipo', 'equipos')} en el cliente, terminados`,
 }
 const ORDEN_SITUACION = ['TERMINADO', 'PARCIAL', 'EN_TALLER', 'RECOGIDO', 'EN_CLIENTE', 'ENTREGADO']
 
@@ -139,12 +172,22 @@ const ORDEN_SITUACION = ['TERMINADO', 'PARCIAL', 'EN_TALLER', 'RECOGIDO', 'EN_CL
 export function situacionFisica(trabajos: Progreso[], equipos: EquipoTrabajo[]): string[] {
   const abiertos = trabajos.filter((t) => t.estado === 'ABIERTO')
   if (abiertos.length === 0) return ['Sin trabajos abiertos: los equipos están en el cliente.']
-  const suma = new Map<string, number>()
+  const donde = new Map(abiertos.map((t) => [t.trabajo_id, t.donde_se_hace === 'CENTRO' ? 'CENTRO' : 'TALLER']))
+  const suma = new Map<string, number>()            // clave: «TALLER|TERMINADO», «CENTRO|TERMINADO»…
   for (const e of equipos) {
-    if (e.anulado || !abiertos.some((t) => t.trabajo_id === e.trabajo_id)) continue
-    suma.set(e.situacion, (suma.get(e.situacion) ?? 0) + e.cantidad)
+    const d = donde.get(e.trabajo_id)
+    if (e.anulado || !d) continue
+    const k = `${d}|${e.situacion}`
+    suma.set(k, (suma.get(k) ?? 0) + e.cantidad)
   }
-  const frases = ORDEN_SITUACION.filter((s) => suma.get(s)).map((s) => TEXTO_SITUACION[s](suma.get(s)!))
+  const frases: string[] = []
+  for (const d of ['TALLER', 'CENTRO'] as const) {
+    const textos = d === 'CENTRO' ? TEXTO_CENTRO : TEXTO_TALLER
+    for (const s of ORDEN_SITUACION) {
+      const n = suma.get(`${d}|${s}`)
+      if (n) frases.push(textos[s](n))
+    }
+  }
   const anotados = [...suma.values()].reduce((a, b) => a + b, 0)
   const previstos = abiertos.reduce((a, t) => a + (t.alcance_vigente ?? 0), 0)
   if (previstos > anotados) frases.push(`${plural(previstos - anotados, 'equipo previsto', 'equipos previstos')} sin anotar todavía`)

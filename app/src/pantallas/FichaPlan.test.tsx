@@ -31,9 +31,11 @@ describe('Ficha del plan', () => {
     expect(within(servicios).getByText('Anulado')).toBeInTheDocument()
     const eventos = screen.getByRole('heading', { name: 'Eventos' }).nextElementSibling as HTMLElement
     const textos = within(eventos).getAllByRole('listitem').map((li) => li.textContent)
-    expect(textos).toHaveLength(3)                                // el evento de otro plan no sale
+    // Los de otro plan no salen, aunque su registro_id coincida con un trabajo de este plan.
+    expect(textos).toHaveLength(4)
     expect(textos[0]).toMatch(/Rectificación/)                    // más reciente primero
     expect(textos[1]).toMatch(/Equipo terminado · móvil/)
+    expect(textos[3]).toMatch(/01\/03\/2026.*Entrega · móvil/)
   })
 
   it('aviso de conflicto con las dos actuaciones; decidir exige explicación y llama a fn_conflicto_resolver', async () => {
@@ -59,17 +61,44 @@ describe('Ficha del plan', () => {
     expect(screen.queryByRole('region', { name: 'Conflictos abiertos' })).not.toBeInTheDocument()
   })
 
-  it('si el servidor no acepta la decisión, lo dice y el reintento usa la misma clave', async () => {
-    const claves: unknown[] = []
-    montar({ rpc: async (_fn, a) => { claves.push(a.p_clave); return { data: null, error: { message: 'Solo administración resuelve conflictos' }, status: 400 } } })
+  it('si el servidor rechaza la decisión, no se aplicó nada: se puede decidir otra cosa con clave nueva', async () => {
+    const llamadas: Record<string, unknown>[] = []
+    montar({ rpc: async (_fn, a) => { llamadas.push(a); return { data: null, error: { message: 'El conflicto ya está resuelto' }, status: 400 } } })
     const aviso = await screen.findByRole('region', { name: 'Conflictos abiertos' })
     const u = userEvent.setup()
     await u.type(within(aviso).getByLabelText('Explicación (obligatoria)'), 'No procede')
     await u.click(within(aviso).getByRole('button', { name: 'Descartarla' }))
-    expect(await within(aviso).findByRole('alert')).toHaveTextContent('Solo administración resuelve conflictos')
-    await u.click(within(aviso).getByRole('button', { name: 'Descartarla' }))
-    expect(claves).toHaveLength(2)
-    expect(claves[0]).toBe(claves[1])
+    expect(await within(aviso).findByRole('alert')).toHaveTextContent('El conflicto ya está resuelto')
+    await u.click(within(aviso).getByRole('button', { name: 'Aplicar la anotación' }))
+    expect(llamadas.map((a) => a.p_decision)).toEqual(['DESCARTAR', 'APLICAR'])
+    expect(llamadas[0].p_clave).not.toBe(llamadas[1].p_clave)
+  })
+
+  it('si se pierde la respuesta, solo se puede repetir la MISMA decisión con la misma clave y explicación', async () => {
+    const tablas = tablasFicha()
+    const llamadas: Record<string, unknown>[] = []
+    const f = montar({
+      tablas,
+      rpc: async (_fn, a) => {
+        llamadas.push(a)
+        if (llamadas.length === 1) return { data: null, error: { message: 'TypeError: Failed to fetch' }, status: 0 }
+        tablas.v_conflictos_abiertos.splice(0)       // el servidor ya lo había aplicado: devuelve lo mismo
+        return { data: { estado: 'RESUELTO' }, error: null, status: 200 }
+      },
+    })
+    const aviso = await screen.findByRole('region', { name: 'Conflictos abiertos' })
+    const u = userEvent.setup()
+    await u.type(within(aviso).getByLabelText('Explicación (obligatoria)'), 'Era otro equipo')
+    await u.click(within(aviso).getByRole('button', { name: 'Aplicar la anotación' }))
+    expect(await within(aviso).findByRole('alert')).toHaveTextContent('No se sabe si se guardó')
+    expect(within(aviso).getByRole('button', { name: 'Descartarla' })).toBeDisabled()
+    expect(within(aviso).getByLabelText('Explicación (obligatoria)')).toBeDisabled()
+    await u.click(within(aviso).getByRole('button', { name: 'Aplicar la anotación' }))
+    expect(llamadas).toHaveLength(2)
+    expect(llamadas[1]).toEqual(llamadas[0])                  // misma clave, decisión y explicación
+    expect(await screen.findByText('AL DÍA · vence 01/03/2027')).toBeInTheDocument()
+    expect(screen.queryByRole('region', { name: 'Conflictos abiertos' })).not.toBeInTheDocument()
+    expect(f.rpc).toHaveBeenCalledTimes(2)
   })
 
   it('sin conflictos no hay aviso', async () => {

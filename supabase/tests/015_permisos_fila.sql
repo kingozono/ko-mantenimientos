@@ -1,0 +1,170 @@
+-- Encargos #16 y #17 · Permisos por fila: anónimo, técnico, oficina y administración.
+-- Se entra como cada rol con «set local role» y la sesión simulada en request.jwt.claims; el resultado
+-- se guarda en una tabla temporal y se comprueba después como postgres. Solo datos ficticios (9001).
+begin;
+create extension if not exists pgtap with schema extensions;
+select plan(30);
+
+-- ===== Datos (como postgres) =====
+insert into auth.users (id) values
+  ('00000000-0000-0000-0000-0000000000a1'), ('00000000-0000-0000-0000-0000000000a2'),
+  ('00000000-0000-0000-0000-0000000000a3'), ('00000000-0000-0000-0000-0000000000a4');
+insert into public.usuarios (id, nombre, rol) values
+  ('00000000-0000-0000-0000-0000000000a1', 'Técnico uno', 'tecnico'),
+  ('00000000-0000-0000-0000-0000000000a2', 'Técnico dos', 'tecnico'),
+  ('00000000-0000-0000-0000-0000000000a3', 'Oficina', 'oficina'),
+  ('00000000-0000-0000-0000-0000000000a4', 'Administración', 'administracion');
+insert into public.clientes (codigo_erp, nombre) values ('9001', 'Cliente ficticio');
+insert into public.centros (cliente_id, numero) select id, '01' from public.clientes;
+insert into public.planes (id, centro_id, periodicidad_meses, nivel_detalle)
+select v, c.id, 12, 'IDENTIFICADOS' from public.centros c, (values ('9001-01-01'), ('9001-01-02')) as x(v);
+insert into public.servicios (plan_id, tipo, resultado, fecha) select id, 'MANTENIMIENTO', 'REALIZADO', date '2025-12-15' from public.planes;
+insert into public.albaranes (serie, numero, fecha, plan_id, origen) values
+  ('2', 'H-0001', date '2026-01-10', '9001-01-02', 'HISTORICO'),
+  ('2', 'I-0001', date '2026-11-10', '9001-01-01', 'IMPORTADO');
+insert into public.equipos (centro_id, modelo, numero_serie)
+select c.id, v.m, v.s from public.centros c, (values ('CAP-600', 'A-001'), ('CAP-300', 'B-002'), ('CAP-600', 'C-003')) as v(m, s);
+
+create temp table r (n text primary key, v text);
+grant all on r to anon, authenticated;
+
+-- Ejecuta una sentencia con los permisos de quien llama y devuelve «ok» o el error.
+create function pg_temp.intentar(p_sql text) returns text language plpgsql as $$
+begin
+  execute p_sql;
+  return 'ok';
+exception when others then
+  return sqlerrm;
+end $$;
+grant execute on function pg_temp.intentar(text) to anon, authenticated;
+
+-- ===== Anónimo: ninguna tabla =====
+set local role anon;
+insert into r select 'anon_' || t, pg_temp.intentar(format('select count(*) from public.%I', t))
+from unnest(array['usuarios', 'zonas', 'clientes', 'centros', 'correcciones_centro', 'planes', 'equipos',
+                  'plan_equipos', 'trabajos', 'trabajo_alcance', 'trabajo_equipos', 'servicios', 'albaranes',
+                  'salidas', 'paradas', 'rectificaciones', 'eventos', 'conflictos', 'fotos', 'pedidos_ficheros']) t;
+insert into r values ('anon_escribe', pg_temp.intentar($$insert into public.zonas (codigo, nombre, nivel) values ('99', 'x', 1)$$));
+insert into r values ('anon_funcion', pg_temp.intentar($$select public.fn_vencimientos(current_date)$$));
+reset role;
+select is((select count(*)::int from r where n like 'anon\_%' and n not in ('anon_escribe', 'anon_funcion') and v like 'permission denied%'),
+          20, '1. anónimo: no lee ninguna de las 20 tablas');
+select ok((select v from r where n = 'anon_escribe') like 'permission denied%', '2. anónimo: no escribe');
+select ok((select v from r where n = 'anon_funcion') like 'permission denied%', '3. anónimo: no ejecuta funciones');
+
+-- ===== Técnico uno abre y trabaja su trabajo =====
+set local role authenticated;
+select set_config('request.jwt.claims', '{"sub":"00000000-0000-0000-0000-0000000000a1","role":"authenticated"}', true);
+insert into r values ('t1_planes', (select count(*)::text from public.planes));
+insert into r values ('t1_abre', public.fn_trabajo_abrir('00000000-0000-0000-0000-00000000b001', '9001-01-01', 'MANTENIMIENTO',
+  'IDENTIFICADOS', null, null,
+  array[(select id from public.equipos where numero_serie = 'A-001'), (select id from public.equipos where numero_serie = 'B-002')],
+  -- intenta firmar como el técnico dos: no sirve
+  '00000000-0000-0000-0000-0000000000a2')::text);
+insert into r values ('t1_recoge', pg_temp.intentar(format($$select public.fn_trabajo_recoger('00000000-0000-0000-0000-00000000b002', %s, date '2026-12-02')$$,
+  (select v from r where n = 't1_abre'))));
+insert into r values ('t1_termina', pg_temp.intentar(format($$select public.fn_trabajo_equipo_terminar('00000000-0000-0000-0000-00000000b003', %s, date '2026-12-03', null, '00000000-0000-0000-0000-0000000000a2')$$,
+  (select te.id from public.trabajo_equipos te join public.equipos e on e.id = te.equipo_id where e.numero_serie = 'A-001'))));
+insert into r values ('t1_parcial', pg_temp.intentar(format($$select public.fn_trabajo_registrar_resultado('00000000-0000-0000-0000-00000000b004', %s, date '2026-12-03')$$,
+  (select v from r where n = 't1_abre'))));
+insert into r values ('t1_albaranes', (select string_agg(numero, ',') from public.albaranes));
+insert into r values ('t1_pedidos', pg_temp.intentar($$select public.fn_pedidos_generar('00000000-0000-0000-0000-00000000b005', '{1}', date '2026-12-03')$$));
+insert into r values ('t1_cambia_plan', pg_temp.intentar($$update public.planes set notas = 'cambiado' where id = '9001-01-01'$$));
+insert into r values ('t1_borra', pg_temp.intentar($$delete from public.servicios where plan_id = '9001-01-01'$$));
+insert into r values ('t1_vacia', pg_temp.intentar($$truncate public.eventos$$));
+insert into r values ('t1_usuarios', (select count(*)::text from public.usuarios));
+insert into r values ('t1_alta_usuario', pg_temp.intentar($$update public.usuarios set rol = 'administracion' where id = '00000000-0000-0000-0000-0000000000a1'$$));
+insert into r values ('t1_venc', (select vencimiento::text from public.fn_vencimientos(date '2026-12-03') where plan_id = '9001-01-02'));
+reset role;
+
+select is((select v from r where n = 't1_planes'), '2', '4. técnico: ve los planes');
+select is((select tecnico_id::text from public.trabajos where id = (select v from r where n = 't1_abre')::bigint),
+          '00000000-0000-0000-0000-0000000000a1', '5. técnico: el trabajo que abre queda asignado a él');
+select is((select v from r where n = 't1_recoge') || ' ' || (select v from r where n = 't1_termina') || ' ' || (select v from r where n = 't1_parcial'),
+          'ok ok ok', '6. técnico: recoge, termina y registra en su trabajo abierto');
+select is((select string_agg(distinct autor::text, ',') from public.eventos where clave_operacion::text like '00000000-0000-0000-0000-00000000b00%'),
+          '00000000-0000-0000-0000-0000000000a1', '7. el autor es siempre el de la sesión, aunque se indique otro');
+select is((select actualizado_por::text from public.trabajo_equipos te join public.equipos e on e.id = te.equipo_id
+            where e.numero_serie = 'A-001' and not te.anulado and te.situacion = 'TERMINADO'),
+          '00000000-0000-0000-0000-0000000000a1', '8. y en la fila del equipo también');
+select is((select v from r where n = 't1_albaranes'), 'H-0001', '9. técnico: solo ve albaranes históricos, no los del ERP');
+select isnt((select v from r where n = 't1_pedidos'), 'ok', '10. técnico: no genera ficheros de pedidos');
+select is((select coalesce(notas, '-') from public.planes where id = '9001-01-01'), '-', '11. técnico: no cambia planes');
+select ok((select v from r where n = 't1_borra') like 'permission denied%', '12. técnico: no borra');
+select ok((select v from r where n = 't1_vacia') like 'permission denied%', '13. técnico: no vacía tablas');
+select is((select v from r where n = 't1_usuarios'), '1', '14. técnico: solo ve su cuenta');
+select is((select rol from public.usuarios where id = '00000000-0000-0000-0000-0000000000a1'), 'tecnico',
+          '15. técnico: no se cambia el rol');
+select is((select v from r where n = 't1_venc'), '2027-01-10',
+          '16. técnico: el vencimiento cuenta el albarán histórico (10/01/2026 → 10/01/2027)');
+
+-- ===== Técnico dos: no ve ni toca el trabajo del uno =====
+set local role authenticated;
+select set_config('request.jwt.claims', '{"sub":"00000000-0000-0000-0000-0000000000a2","role":"authenticated"}', true);
+insert into r values ('t2_trabajos', (select count(*)::text from public.trabajos));
+insert into r values ('t2_filas', (select count(*)::text from public.trabajo_equipos));
+insert into r values ('t2_termina', pg_temp.intentar(format($$select public.fn_trabajo_equipo_terminar('00000000-0000-0000-0000-00000000b101', %s, date '2026-12-04')$$,
+  (select te.id from public.trabajo_equipos te join public.equipos e on e.id = te.equipo_id where e.numero_serie = 'B-002'))));
+reset role;
+select is((select v from r where n = 't2_trabajos') || '/' || (select v from r where n = 't2_filas'), '0/0',
+          '17. técnico dos: no ve el trabajo ni los equipos del técnico uno');
+select isnt((select v from r where n = 't2_termina'), 'ok', '18. técnico dos: no termina equipos del técnico uno');
+select is((select situacion from public.trabajo_equipos te join public.equipos e on e.id = te.equipo_id where e.numero_serie = 'B-002'),
+          'RECOGIDO', '19. y la fila sigue igual');
+
+-- ===== Oficina =====
+set local role authenticated;
+select set_config('request.jwt.claims', '{"sub":"00000000-0000-0000-0000-0000000000a3","role":"authenticated"}', true);
+insert into r values ('of_ve', (select count(*)::text from public.trabajos) || '/' || (select count(*)::text from public.albaranes)
+                                || '/' || (select count(*)::text from public.usuarios));
+insert into r values ('of_plan', pg_temp.intentar($$update public.planes set notas = 'oficina' where id = '9001-01-02'$$));
+insert into r values ('of_rect', pg_temp.intentar(format($$select public.fn_rectificar('00000000-0000-0000-0000-00000000b201', 'trabajo_equipos', %s, 'Revisión de oficina', 'EN_TALLER')$$,
+  (select te.id from public.trabajo_equipos te join public.equipos e on e.id = te.equipo_id where e.numero_serie = 'A-001' and not te.anulado))));
+insert into r values ('of_usuario', pg_temp.intentar($$update public.usuarios set nombre = 'x' where id = '00000000-0000-0000-0000-0000000000a2'$$));
+insert into r values ('of_borra', pg_temp.intentar($$delete from public.albaranes where numero = 'I-0001'$$));
+reset role;
+select is((select v from r where n = 'of_ve'), '1/2/4', '20. oficina: ve todos los trabajos, albaranes y cuentas');
+select is((select notas from public.planes where id = '9001-01-02'), 'oficina', '21. oficina: cambia planes');
+select is((select v from r where n = 'of_rect'), 'ok', '22. oficina: rectifica');
+select is((select nombre from public.usuarios where id = '00000000-0000-0000-0000-0000000000a2'), 'Técnico dos',
+          '23. oficina: no cambia cuentas');
+select ok((select v from r where n = 'of_borra') like 'permission denied%', '24. oficina: no borra');
+
+-- ===== Conflicto: el técnico no ve los eventos de la oficina, pero la puerta del móvil sí los detecta =====
+set local role authenticated;
+select set_config('request.jwt.claims', '{"sub":"00000000-0000-0000-0000-0000000000a1","role":"authenticated"}', true);
+insert into r values ('t1_conflicto', public.fn_movil_enviar('00000000-0000-0000-0000-00000000b301', 'trabajo_equipo_situacion',
+  jsonb_build_object('trabajo_equipo_id', (select te.id from public.trabajo_equipos te join public.equipos e on e.id = te.equipo_id
+                                           where e.numero_serie = 'B-002'), 'situacion', 'PARCIAL'),
+  now() - interval '1 hour') ->> 'estado');
+insert into r values ('t1_ve_eventos_oficina', (select count(*)::text from public.eventos where autor = '00000000-0000-0000-0000-0000000000a3'));
+reset role;
+select is((select v from r where n = 't1_conflicto'), 'CONFLICTO', '25. técnico: la rectificación de la oficina abre conflicto');
+select is((select v from r where n = 't1_ve_eventos_oficina'), '0', '26. sin que el técnico vea los eventos de la oficina');
+
+-- ===== Trabajo cerrado: el técnico ya no rectifica =====
+update public.trabajos set estado = 'CERRADO', cerrado_en = now() where id = (select v from r where n = 't1_abre')::bigint;
+set local role authenticated;
+select set_config('request.jwt.claims', '{"sub":"00000000-0000-0000-0000-0000000000a1","role":"authenticated"}', true);
+insert into r values ('t1_rect_cerrado', pg_temp.intentar(format($$select public.fn_rectificar('00000000-0000-0000-0000-00000000b401', 'servicios', %s, 'Me equivoqué')$$,
+  (select id from public.servicios where resultado = 'PARCIAL'))));
+insert into r values ('t1_ve_cerrado', (select count(*)::text from public.trabajos));
+reset role;
+select is((select v from r where n = 't1_rect_cerrado'), 'Solo puedes rectificar tus registros mientras el trabajo está abierto',
+          '27. técnico: no rectifica un trabajo cerrado');
+select is((select v from r where n = 't1_ve_cerrado'), '1', '28. pero sigue viendo su trabajo cerrado');
+
+-- ===== Administración: gestiona cuentas =====
+set local role authenticated;
+select set_config('request.jwt.claims', '{"sub":"00000000-0000-0000-0000-0000000000a4","role":"authenticated"}', true);
+insert into r values ('ad_usuario', pg_temp.intentar($$update public.usuarios set activo = false where id = '00000000-0000-0000-0000-0000000000a2'$$));
+reset role;
+select is((select activo from public.usuarios where id = '00000000-0000-0000-0000-0000000000a2'), false,
+          '29. administración: da de baja una cuenta');
+
+-- Ninguna política para anónimos y RLS en todas las tablas
+select is((select count(*)::int from pg_tables where schemaname = 'public' and not rowsecurity), 0,
+          '30. RLS activado en todas las tablas');
+
+select * from finish();
+rollback;

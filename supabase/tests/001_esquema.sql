@@ -30,11 +30,12 @@ select is(
   'anon no tiene permisos sobre ninguna tabla de public'
 );
 
--- 23. Sin políticas todavía: nadie lee desde la API
+-- 23. Ninguna política para anónimos ni para todo el mundo: solo para usuarios con sesión (#17)
 select is(
-  (select count(*)::int from pg_policies where schemaname = 'public'),
+  (select count(*)::int from pg_policies
+    where schemaname = 'public' and not (roles = array['authenticated']::name[])),
   0,
-  'todavía no hay políticas: con RLS activado nadie lee ni escribe desde la API'
+  'todas las políticas son solo para usuarios con sesión (ninguna para anon ni public)'
 );
 
 -- Datos ficticios mínimos

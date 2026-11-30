@@ -73,6 +73,20 @@ with tempfile.TemporaryDirectory() as tmp:
               == sorted((c["codigo_erp"], c["numero"]) for c in completo["centros"]),
               "9. todos los centros, una sola vez")
 
+    # ID sin ceros a la izquierda y «Dónde se hace» con las palabras del Excel
+    comprobar(cargar_excel.rellenar_cliente("1") == "0001" and cargar_excel.rellenar_cliente("12") == "0012",
+              "12. el código de cliente se completa a 4 cifras")
+    comprobar(cargar_excel.completar_id("9001-01-01", None) == "9001-01-01"
+              and cargar_excel.completar_id("9001-01-01", "9001") == "9001-01-01",
+              "13. un ID completo no cambia")
+    comprobar(cargar_excel.completar_id("901-01-01", "9001") is None
+              and cargar_excel.completar_id("901-01-01", None) is None
+              and cargar_excel.completar_id("1-1-1", "1") is None,
+              "14. un ID corto sin Cód. ERP que lo confirme se aparta")
+    comprobar([cargar_excel.mapear_donde(v) for v in ("EN TALLER", "en el centro", "Centro", "", None, "MIXTO")]
+              == [("TALLER", True), ("CENTRO", True), ("CENTRO", True), (None, True), (None, True), (None, False)],
+              "15. «Dónde se hace»: EN TALLER / EN EL CENTRO reconocidos; MIXTO sin equivalencia")
+
     ok = True
     for lote in lotes:
         ids = {p["id"] for p in lote["planes"]}

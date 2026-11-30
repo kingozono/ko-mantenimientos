@@ -103,6 +103,10 @@ NIVELES = {"CONFIRMADO", "DOCUMENTADO", "ESTIMADO", "SIN CONFIRMAR"}
 RESULTADOS = {"REALIZADO", "PARCIAL", "NO REALIZADO", "REPROGRAMADO"}
 TIPOS = {"MANTENIMIENTO", "REPARACION"}
 DONDE = {"TALLER", "CENTRO"}
+# Textos del Excel para «Dónde se hace» → valor de la base de datos.
+DONDE_TEXTOS = {"TALLER": "TALLER", "EN TALLER": "TALLER", "EN EL TALLER": "TALLER",
+                "CENTRO": "CENTRO", "EN CENTRO": "CENTRO", "EN EL CENTRO": "CENTRO"}
+ID_CORTO = re.compile(r"^([0-9]{1,3})-([0-9]{2})-([0-9]{2})$")
 SI = {"S", "SI", "X", "TRUE", "VERDADERO", "1"}
 
 NOTA_ULTIMO_SERVICIO = "Último servicio vigente de CONTROL (Excel V1.4.0)"
@@ -139,6 +143,36 @@ def normalizar(texto) -> str:
     t = unicodedata.normalize("NFKD", str(texto))
     t = "".join(c for c in t if not unicodedata.combining(c)).upper()
     return " ".join(re.sub(r"[^A-Z0-9]+", " ", t).split())
+
+
+def rellenar_cliente(cod: str) -> str:
+    """Código de cliente a 4 cifras: el Excel pierde a veces los ceros de la izquierda."""
+    return cod.zfill(4)
+
+
+def completar_id(pid: str | None, erp: str | None) -> str | None:
+    """ID de plan completo. Un ID con el cliente de 1-3 cifras solo se completa con ceros si
+    el Cód. ERP de la misma fila lo confirma; si no, devuelve None (la fila se aparta)."""
+    if not pid:
+        return None
+    if PLAN_ID.match(pid):
+        return pid
+    m = ID_CORTO.match(pid)
+    if not m or erp is None:
+        return None
+    cod = rellenar_cliente(m.group(1))
+    erp_n = rellenar_cliente(erp) if erp.isdigit() else erp
+    return f"{cod}-{m.group(2)}-{m.group(3)}" if erp_n == cod else None
+
+
+def mapear_donde(valor) -> tuple[str | None, bool]:
+    """(valor para la base de datos, reconocido). Vacío → (None, True): queda el valor por defecto."""
+    t = normalizar(valor)
+    if not t:
+        return None, True
+    if t in DONDE_TEXTOS:
+        return DONDE_TEXTOS[t], True
+    return None, False
 
 
 def cabecera_coincide(cabecera, palabras) -> bool:
@@ -308,10 +342,13 @@ def leer_control(wb, avisos):
         if fila_vacia(f):
             continue
         g = lambda campo: f.get(col[campo])  # noqa: E731
-        pid = texto(g("plan_id"))
-        if not pid or not PLAN_ID.match(pid):
-            avisos("CONTROL: ID de plan vacío o con formato distinto de cccc-cc-pp (fila omitida)", H, n, pid)
+        pid_excel = texto(g("plan_id"))
+        pid = completar_id(pid_excel, texto(g("codigo_erp")))
+        if pid is None:
+            avisos("CONTROL: ID de plan vacío o con formato distinto de cccc-cc-pp (fila omitida)", H, n, pid_excel)
             continue
+        if pid != pid_excel:
+            avisos("CONTROL: ID sin los ceros de la izquierda, completado con el Cód. ERP", H, n, pid)
         if pid in planes:
             avisos("CONTROL: ID de plan repetido (se queda la primera fila)", H, n, pid)
             continue
@@ -374,10 +411,9 @@ def leer_control(wb, avisos):
         if not ok:
             avisos("CONTROL: Uds. no es un número (queda sin cantidad)", H, n, pid)
 
-        donde = normalizar(g("donde_se_hace")) or None
-        if donde is not None and donde not in DONDE:
-            avisos("CONTROL: «Dónde se hace» desconocido (queda TALLER)", H, n, pid)
-            donde = None
+        donde, reconocido = mapear_donde(g("donde_se_hace"))
+        if not reconocido:
+            avisos(f"CONTROL: «Dónde se hace» = {normalizar(g('donde_se_hace'))} sin equivalencia (queda TALLER)", H, n, pid)
 
         planes[pid] = {
             "id": pid,
@@ -416,9 +452,16 @@ def leer_registro(wb, planes, avisos):
         if fila_vacia(f):
             continue
         g = lambda campo: f.get(col[campo])  # noqa: E731
-        pid = texto(g("plan_id"))
+        pid_excel = texto(g("plan_id"))
+        pid = pid_excel
+        if pid and not PLAN_ID.match(pid):
+            m = ID_CORTO.match(pid)
+            # En REGISTRO no hay Cód. ERP: se completa solo si el plan completo existe en CONTROL.
+            if m and f"{rellenar_cliente(m.group(1))}-{m.group(2)}-{m.group(3)}" in planes:
+                pid = f"{rellenar_cliente(m.group(1))}-{m.group(2)}-{m.group(3)}"
+                avisos("REGISTRO: ID sin los ceros de la izquierda, completado (plan de CONTROL)", H, n, pid)
         if not pid or not PLAN_ID.match(pid):
-            avisos("REGISTRO: ID de plan vacío o con formato distinto (fila omitida)", H, n, pid)
+            avisos("REGISTRO: ID de plan vacío o con formato distinto (fila omitida)", H, n, pid_excel)
             continue
         if pid not in planes:
             avisos("REGISTRO: plan que no está en CONTROL (fila omitida)", H, n, pid)

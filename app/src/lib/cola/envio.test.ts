@@ -1,11 +1,13 @@
 // Cola sin conexión (#32): reglas de envío. Solo datos ficticios.
 import { describe, expect, it, vi } from 'vitest'
 import { AlmacenMemoria } from './almacen'
-import { clasificar, enviarConSupabase, enviarPendientes, limpiarAntiguas, type EnviarRpc } from './envio'
-import type { SupabaseClient } from '@supabase/supabase-js'
+import { MAX_DUPLICADOS, clasificar, enviarConSupabase, enviarPendientes, limpiarAntiguas, type EnviarRpc } from './envio'
+import { createClient, type SupabaseClient } from '@supabase/supabase-js'
 import type { Anotacion } from './tipos'
 
 const YO = 'usuario-tecnico'
+/** Token de mentira con el usuario dentro (sub). */
+const jwt = (sub: string) => `x.${btoa(JSON.stringify({ sub }))}.y`
 let n = 0
 function anotacion(p: Partial<Anotacion> = {}): Anotacion {
   n++
@@ -145,7 +147,7 @@ describe('enviarPendientes', () => {
   it('enviarConSupabase no llama a fn_movil_enviar si la sesión del cliente es de otra cuenta', async () => {
     const rpc = vi.fn()
     const cliente = {
-      auth: { getSession: async () => ({ data: { session: { user: { id: 'otra-cuenta' } } } }) },
+      auth: { getSession: async () => ({ data: { session: { user: { id: 'otra-cuenta' }, access_token: jwt('otra-cuenta') } } }) },
       rpc,
     } as unknown as SupabaseClient
     const al = await con(anotacion(), anotacion())
@@ -155,16 +157,91 @@ describe('enviarPendientes', () => {
     expect((await al.todas()).every((x) => x.intentos === 0)).toBe(true)
   })
 
-  it('enviarConSupabase llama con clave, operación, args y hora del dispositivo si la sesión es la suya', async () => {
-    const rpc = vi.fn(async () => ({ ...aplicada(), status: 200 }))
+  it('enviarConSupabase llama con clave, operación, args y hora, y con el token de la sesión comprobada', async () => {
+    const puestas: Record<string, string> = {}
+    const b = { setHeader: (k: string, v: string) => { puestas[k] = v; return b },
+      then: (ok: (r: unknown) => unknown) => Promise.resolve({ ...aplicada(), status: 200 }).then(ok) }
+    const rpc = vi.fn(() => b)
+    const token = jwt(YO)
     const cliente = {
-      auth: { getSession: async () => ({ data: { session: { user: { id: YO } } } }) },
+      auth: { getSession: async () => ({ data: { session: { user: { id: YO }, access_token: token } } }) },
       rpc,
     } as unknown as SupabaseClient
     const a = anotacion()
     await enviarPendientes(await con(a), enviarConSupabase(cliente), YO)
     expect(rpc).toHaveBeenCalledWith('fn_movil_enviar',
       { p_clave: a.clave, p_operacion: a.operacion, p_args: a.args, p_hecho_en: a.hecho_en })
+    expect(puestas.Authorization).toBe(`Bearer ${token}`)
+  })
+
+  it('si el token no es del usuario de la sesión, no se envía', async () => {
+    const rpc = vi.fn()
+    const cliente = {
+      auth: { getSession: async () => ({ data: { session: { user: { id: YO }, access_token: jwt('otra-cuenta') } } }) },
+      rpc,
+    } as unknown as SupabaseClient
+    const r = await enviarPendientes(await con(anotacion()), enviarConSupabase(cliente), YO)
+    expect(rpc).not.toHaveBeenCalled()
+    expect(r.parada).toBe('CUENTA')
+  })
+
+  it('con supabase-js real: si la cuenta cambia entre comprobar y enviar, la petición sale con el token comprobado', async () => {
+    // Cliente de verdad, con un almacén de sesión en memoria y un fetch que apunta las cabeceras.
+    const almacen = new Map<string, string>()
+    const sesionDe = (id: string) => JSON.stringify({
+      access_token: jwt(id), refresh_token: 'r', token_type: 'bearer', expires_in: 3600,
+      expires_at: Math.floor(Date.now() / 1000) + 3600, user: { id, aud: 'authenticated', role: 'authenticated' },
+    })
+    almacen.set('prueba-sesion', sesionDe(YO))
+    const vistas: string[] = []
+    const cliente = createClient('https://ejemplo.supabase.co', 'sb_publishable_ficticia', {
+      auth: { storageKey: 'prueba-sesion', persistSession: true, autoRefreshToken: false, detectSessionInUrl: false,
+        storage: { getItem: (k) => almacen.get(k) ?? null, setItem: (k, v) => { almacen.set(k, v) }, removeItem: (k) => { almacen.delete(k) } } },
+      global: {
+        fetch: async (_url, init) => {
+          vistas.push(new Headers(init?.headers).get('Authorization') ?? '')
+          return new Response(JSON.stringify({ estado: 'APLICADA', resultado: 1, conflicto_id: null }),
+            { status: 200, headers: { 'Content-Type': 'application/json' } })
+        },
+      },
+    })
+    // Justo después de comprobar la sesión (YO), el móvil pasa a tener la de otra cuenta.
+    const leer = cliente.auth.getSession.bind(cliente.auth)
+    let primera = true
+    cliente.auth.getSession = (async () => {
+      const r = await leer()
+      if (primera) { primera = false; almacen.set('prueba-sesion', sesionDe('otra-cuenta')) }
+      return r
+    }) as typeof cliente.auth.getSession
+    const al = await con(anotacion())
+    await enviarPendientes(al, enviarConSupabase(cliente), YO)
+    expect(vistas).toEqual([`Bearer ${jwt(YO)}`])
+  })
+
+  it('apertura confirmada pero el reintento se cruza (clave repetida, 409): sigue pendiente y la dependiente recibe el id', async () => {
+    const abrir = anotacion({ operacion: 'trabajo_abrir', args: { plan_id: '9001-01-01', tipo: 'MANTENIMIENTO', nivel_detalle: 'CANTIDAD', cantidad: 1 } })
+    const recoger = anotacion({ args: { trabajo_id: { $resultado: abrir.clave }, fecha: '2026-12-02' } })
+    const al = await con(abrir, recoger)
+    const duplicada = { data: null, error: { message: 'duplicate key value violates unique constraint', code: '23505' }, status: 409 }
+    const enviar = vi.fn<EnviarRpc>()
+      .mockResolvedValueOnce(duplicada)                 // el reenvío choca con el primero, que se confirmó
+      .mockResolvedValueOnce(aplicada(55))              // el siguiente intento recibe el resultado confirmado
+      .mockResolvedValueOnce(aplicada(2))
+    const r1 = await enviarPendientes(al, enviar, YO)
+    expect(r1).toMatchObject({ rechazadas: 0, pendientes: 2 })
+    expect((await al.todas()).map((x) => x.estado)).toEqual(['PENDIENTE', 'PENDIENTE'])
+    await enviarPendientes(al, enviar, YO)
+    expect(enviar.mock.calls.map(([x]) => x.clave)).toEqual([abrir.clave, abrir.clave, recoger.clave])
+    expect(enviar.mock.calls[2][1]).toEqual({ trabajo_id: 55, fecha: '2026-12-02' })
+    expect((await al.todas()).map((x) => x.estado)).toEqual(['REGISTRADA', 'REGISTRADA'])
+  })
+
+  it('si la clave repetida persiste muchas veces seguidas, se da por no aplicada', async () => {
+    const al = await con(anotacion())
+    const enviar = vi.fn<EnviarRpc>(async () => ({ data: null, error: { message: 'duplicate key', code: '23505' }, status: 409 }))
+    for (let i = 0; i < MAX_DUPLICADOS; i++) await enviarPendientes(al, enviar, YO)
+    expect((await al.todas())[0].estado).toBe('RECHAZADA')
+    expect(enviar).toHaveBeenCalledTimes(MAX_DUPLICADOS)
   })
 
   it('respuesta sin la forma esperada: no se da por enviada', async () => {
@@ -182,6 +259,7 @@ describe('clasificar', () => {
     [{ status: 401, error: { message: 'JWT expired', code: 'PGRST301' } }, 'SESION'],
     [{ status: 400, error: { message: 'x', code: 'P0001' } }, 'RECHAZO'],
     [{ status: 403, error: { message: 'permission denied', code: '42501' } }, 'RECHAZO'],
+    [{ status: 409, error: { message: 'duplicate key', code: '23505' } }, 'DUPLICADO'],
     [{ status: 200, error: null }, 'OK'],
   ])('%j → %s', (r, clase) => {
     expect(clasificar({ data: null, ...r })).toBe(clase)

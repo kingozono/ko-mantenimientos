@@ -36,6 +36,7 @@ export type Anotacion = {
   orden: number                       // orden de envío (el de creación)
   estado: EstadoAnotacion
   intentos: number
+  duplicados?: number                 // envíos seguidos que chocaron con la misma clave (23505/409)
   ultimo_error?: string
   enviada_en?: string                 // hora del servidor al confirmarla
   resultado?: unknown                 // lo que devolvió la operación (p. ej. id del trabajo)

@@ -3,7 +3,7 @@ import { afterEach, beforeEach } from 'vitest'
 import { IDBFactory } from 'fake-indexeddb'
 import { cleanup } from '@testing-library/react'
 
-afterEach(() => cleanup())
+afterEach(() => { cleanup(); globalThis.localStorage?.clear() })
 
 // IndexedDB de mentira y vacía en cada prueba (en el navegador real es la del móvil).
 beforeEach(() => {

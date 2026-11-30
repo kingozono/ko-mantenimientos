@@ -3,6 +3,8 @@
 //  - Error de red (o el servidor no responde) → sigue pendiente, con la MISMA clave; se para el envío
 //    para no adelantar anotaciones posteriores.
 //  - Sesión caducada → sigue pendiente; se para hasta que el usuario vuelva a entrar (#33).
+//  - Clave repetida (23505/409: dos envíos de la misma anotación cruzados) → sigue pendiente; el
+//    siguiente intento recibe el resultado ya confirmado.
 //  - Rechazo del servidor (dato no válido) → RECHAZADA, visible; las demás siguen.
 import type { SupabaseClient } from '@supabase/supabase-js'
 import type { Almacen } from './almacen'
@@ -16,24 +18,43 @@ export type EnviarRpc = (a: Anotacion, args: Record<string, unknown>) => Promise
 /** Código propio: la sesión del cliente no es la de quien hizo la anotación. */
 export const CODIGO_OTRA_CUENTA = 'KO_OTRA_CUENTA'
 
+/** Usuario (`sub`) que lleva dentro un token de acceso, o null si no se puede leer. */
+export function usuarioDelToken(token: string): string | null {
+  const partes = token.split('.')
+  if (partes.length !== 3) return null
+  try {
+    const json = atob(partes[1].replace(/-/g, '+').replace(/_/g, '/'))
+    const sub = (JSON.parse(json) as { sub?: unknown }).sub
+    return typeof sub === 'string' ? sub : null
+  } catch {
+    return null
+  }
+}
+
 /**
- * Llamada real a la puerta única del móvil. Justo antes de cada llamada se comprueba que la sesión
- * del cliente es la de quien hizo la anotación: `fn_movil_enviar` toma el autor de auth.uid() y
- * no puede saber de quién era en el móvil.
+ * Llamada real a la puerta única del móvil. `fn_movil_enviar` toma el autor de auth.uid() y no
+ * sabe de quién era la anotación en el móvil; por eso:
+ *  1. se lee la sesión y se comprueba que su usuario (y el `sub` de su token) es el de la anotación;
+ *  2. la petición va con ESE token en la cabecera Authorization. supabase-js no la sustituye si ya
+ *     viene puesta, así que aunque la cuenta del cliente cambie entre comprobar y enviar, el
+ *     servidor ve la cuenta comprobada (y, si ese token ya no vale, responde 401: no se escribe nada).
  */
 export function enviarConSupabase(cliente: SupabaseClient): EnviarRpc {
   return async (a, args) => {
     try {
       const { data: s } = await cliente.auth.getSession()
-      if (s.session?.user.id !== a.usuario_id) {
+      const token = s.session?.access_token
+      if (!token || s.session?.user.id !== a.usuario_id || usuarioDelToken(token) !== a.usuario_id) {
         return { data: null, error: { message: 'La sesión es de otra cuenta', code: CODIGO_OTRA_CUENTA }, status: -1 }
       }
-      const r = await cliente.rpc('fn_movil_enviar', {
-        p_clave: a.clave,
-        p_operacion: a.operacion,
-        p_args: args,
-        p_hecho_en: a.hecho_en,
-      })
+      const r = await cliente
+        .rpc('fn_movil_enviar', {
+          p_clave: a.clave,
+          p_operacion: a.operacion,
+          p_args: args,
+          p_hecho_en: a.hecho_en,
+        })
+        .setHeader('Authorization', `Bearer ${token}`)
       return { data: r.data, error: r.error as ErrorRpc, status: r.status }
     } catch (e) {
       return { data: null, error: { message: String((e as Error)?.message ?? e) }, status: 0 }
@@ -41,7 +62,15 @@ export function enviarConSupabase(cliente: SupabaseClient): EnviarRpc {
   }
 }
 
-export type Clase = 'OK' | 'SIN_RED' | 'SESION' | 'CUENTA' | 'RECHAZO'
+export type Clase = 'OK' | 'SIN_RED' | 'SESION' | 'CUENTA' | 'DUPLICADO' | 'RECHAZO'
+
+/**
+ * Clave repetida en el servidor (23505 / 409): dos envíos de la MISMA anotación se cruzaron (p. ej.
+ * se perdió la respuesta y el reintento llegó mientras el primero aún se guardaba). El primero se
+ * confirmó, así que no es un rechazo: se deja pendiente y el siguiente intento recibe el resultado
+ * ya confirmado (el servidor encuentra la clave). Solo tras varios seguidos se da por rechazada.
+ */
+export const MAX_DUPLICADOS = 5
 
 /** Clasifica la respuesta del servidor. */
 export function clasificar(r: RespuestaRpc): Clase {
@@ -54,6 +83,7 @@ export function clasificar(r: RespuestaRpc): Clase {
   if (status === 0 || status === 408 || status === 429 || status >= 500 || msg.includes('failed to fetch')) {
     return 'SIN_RED'
   }
+  if (code === '23505' || status === 409) return 'DUPLICADO'
   // Token caducado o sin sesión.
   if (status === 401 || code === 'PGRST301' || code === 'PGRST302' || code === 'PGRST303' || msg.includes('jwt expired')) {
     return 'SESION'
@@ -126,6 +156,7 @@ export async function enviarPendientes(
     a.intentos += 1
 
     if (clase === 'OK' && esRespuestaMovil(resp.data)) {
+      a.duplicados = undefined
       a.estado = resp.data.estado === 'APLICADA' ? 'REGISTRADA' : 'CONFLICTO'
       a.resultado = resp.data.resultado
       a.conflicto_id = resp.data.conflicto_id
@@ -141,6 +172,13 @@ export async function enviarPendientes(
       await almacen.guardar(a)
       parada = 'SIN_RED'
       break
+    }
+    if (clase === 'DUPLICADO' && (a.duplicados ?? 0) + 1 < MAX_DUPLICADOS) {
+      a.duplicados = (a.duplicados ?? 0) + 1
+      a.ultimo_error = 'Se cruzó con otro envío de esta misma anotación: se comprueba en el siguiente intento'
+      await almacen.guardar(a)
+      parada = 'SIN_RED'
+      break                                     // las dependientes esperan al resultado confirmado
     }
     if (clase === 'SIN_RED' || clase === 'SESION') {
       a.ultimo_error = clase === 'SIN_RED' ? 'Sin conexión: se reintentará' : 'Sesión caducada: entra de nuevo'

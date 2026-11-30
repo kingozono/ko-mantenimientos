@@ -24,14 +24,16 @@ const CLASE: Record<Anotacion['estado'], string> = {
 
 export function Recogida({ cliente }: { cliente: SupabaseClient }) {
   const { estado: sesion } = useSesion()
+  const { trabajoId } = useParams()
   if (sesion.tipo !== 'dentro' || sesion.perfil.rol !== 'tecnico') {
     return <section><h1>Solo para el técnico</h1><p>Esta pantalla es del técnico.</p></section>
   }
-  return <PantallaRecogida cliente={cliente} />
+  // Una pantalla por usuario y trabajo: al cambiar de trabajo (o de cuenta) se monta otra, con el
+  // borrador vacío, y las respuestas que lleguen de la anterior se descartan con ella.
+  return <PantallaRecogida key={`${sesion.perfil.id}:${trabajoId}`} cliente={cliente} trabajoId={Number(trabajoId)} />
 }
 
-function PantallaRecogida({ cliente }: { cliente: SupabaseClient }) {
-  const trabajoId = Number(useParams().trabajoId)
+function PantallaRecogida({ cliente, trabajoId }: { cliente: SupabaseClient; trabajoId: number }) {
   const { anotaciones, anotar } = useCola()
   const [estado, setEstado] = useState<Estado>({ tipo: 'cargando' })
   const [aviso, setAviso] = useState<string | null>(null)

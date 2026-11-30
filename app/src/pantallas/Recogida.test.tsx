@@ -2,7 +2,7 @@
 import { describe, expect, it } from 'vitest'
 import { render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { MemoryRouter } from 'react-router-dom'
+import { MemoryRouter, useNavigate } from 'react-router-dom'
 import { App } from '../App'
 import { AlmacenMemoria } from '../lib/cola/almacen'
 import { clienteFalso } from '../pruebas/clienteFalso'
@@ -159,6 +159,40 @@ describe('Recogida', () => {
     await waitFor(async () => expect((await almacen.todas())[0].estado).toBe('REGISTRADA'))
     expect(await screen.findByText('No quedan equipos sin identificar en este trabajo.')).toBeInTheDocument()
     expect(screen.queryByRole('form', { name: 'Identificar equipo' })).toBeNull()
+  })
+
+  it('al cambiar de trabajo, el borrador sin enviar del anterior no pasa al nuevo', async () => {
+    const almacen = new AlmacenMemoria()
+    const f = clienteFalso({ sesionInicial: true, tablas: tablasRecogida(),
+      perfil: { nombre: 'Técnico ficticio', rol: 'tecnico', activo: true }, rpc: async () => sinRed })
+    function IrAB() {
+      const ir = useNavigate()
+      return <button onClick={() => ir('/trabajos/52/recogida')}>Ir al trabajo B</button>
+    }
+    render(
+      <MemoryRouter initialEntries={['/trabajos/53/recogida']}>
+        <App config={configOk} cliente={f.cliente} almacen={almacen} />
+        <IrAB />
+      </MemoryRouter>)
+    // Trabajo A (53): borrador sin enviar.
+    let form = await screen.findByRole('form', { name: 'Identificar equipo' })
+    await userEvent.type(within(form).getByLabelText('Modelo'), 'Modelo ficticio del A')
+    await userEvent.type(within(form).getByLabelText('Número de serie'), 'FIC-A')
+
+    // Cambio de ruta al trabajo B (52), en la misma pestaña.
+    await userEvent.click(screen.getByRole('button', { name: 'Ir al trabajo B' }))
+    expect(await screen.findByText('3 equipos previstos, 3 sin identificar')).toBeInTheDocument()
+    form = screen.getByRole('form', { name: 'Identificar equipo' })
+    expect(within(form).getByLabelText('Modelo')).toHaveValue('')
+    expect(within(form).getByLabelText('Número de serie')).toHaveValue('')
+    expect(within(form).getByRole('button', { name: 'Anotar equipo' })).toBeDisabled()
+
+    await userEvent.type(within(form).getByLabelText('Modelo'), 'Modelo ficticio del B')
+    await userEvent.click(within(form).getByRole('button', { name: 'Anotar equipo' }))
+    await waitFor(async () => expect(await almacen.todas()).toHaveLength(1))
+    const [a] = await almacen.todas()
+    expect(a.args).toEqual({ trabajo_id: 52, modelo: 'Modelo ficticio del B', numero_serie: null })
+    expect(JSON.stringify(a)).not.toMatch(/del A|FIC-A/)
   })
 
   it('la oficina no la usa (es del técnico)', async () => {

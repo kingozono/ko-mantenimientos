@@ -10,11 +10,12 @@
 - Renovación con el último equipo terminado y estado PARCIAL — COMPLETAR (#11).
 - Caso B completo con fecha simulada (#12).
 - Rectificación sin borrar (#13).
+- Albaranes del ERP: importar, proponer, vincular y entrega de equipos (#14).
 
 ## En curso
 
-- #14 Albaranes del ERP: importar, proponer, vincular y servicio para revisión; entrega de equipos.
-- Sigue #15 (caso A completo).
+- #15 Caso A completo (02/12 → 10/12) y variante sin cantidad: cierra el bloque de reglas.
+- Después: #16 y #17 (acceso y permisos por fila), con tu aprobado.
 
 ## Te toca a ti (administración)
 

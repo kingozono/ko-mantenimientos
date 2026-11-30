@@ -6,6 +6,7 @@ import { AvisoActualizacion } from './componentes/AvisoActualizacion'
 import { config } from './lib/config'
 import { supabase } from './lib/supabase'
 import './estilos.css'
+import './estilos/pantallas'      // los de cada pantalla, DESPUÉS de los comunes
 
 createRoot(document.getElementById('raiz')!).render(
   <StrictMode>

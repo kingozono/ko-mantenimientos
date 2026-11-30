@@ -58,15 +58,6 @@ button.secundario { background: transparent; color: var(--color-marca); border: 
   padding: 0.75rem 1rem; box-shadow: 0 6px 24px rgba(0, 0, 0, 0.12);
 }
 
-/* Inicio de sesión */
-.formulario { display: flex; flex-direction: column; gap: 1rem; }
-.formulario label { display: flex; flex-direction: column; gap: 0.35rem; font-weight: 600; }
-.formulario input {
-  font: inherit; font-weight: 400; min-height: 44px; padding: 0 0.75rem;
-  border: 1px solid var(--color-borde); border-radius: var(--radio); background: #fff; width: 100%;
-}
-.con-boton { display: flex; gap: 0.5rem; }
-.con-boton input { flex: 1; min-width: 0; }
 .suave { color: var(--color-suave); margin: 0; }
 .pequeno { font-size: 0.875rem; }
 .error {
@@ -77,15 +68,8 @@ button.secundario { background: transparent; color: var(--color-marca); border: 
 .error-flotante { position: fixed; top: 4.5rem; right: 1rem; left: 1rem; max-width: 420px; margin-left: auto; z-index: 10; }
 @media (max-width: 480px) { .usuario { display: none; } }
 
-/* Vencimientos */
+/* Listas, estados y prioridades (vencimientos, ficha, salidas, anotaciones) */
 .titulo-con-accion { display: flex; align-items: center; justify-content: space-between; gap: 1rem; }
-.filtros { display: flex; flex-wrap: wrap; gap: 0.75rem; align-items: flex-end; margin: 0.5rem 0 1rem; }
-.filtros label { display: flex; flex-direction: column; gap: 0.25rem; font-size: 0.875rem; font-weight: 600; }
-.filtros select, .filtros input {
-  font: inherit; font-weight: 400; min-height: 44px; padding: 0 0.5rem;
-  border: 1px solid var(--color-borde); border-radius: var(--radio); background: #fff;
-}
-.filtros .buscar { flex: 1; min-width: 200px; }
 .lista { width: 100%; border-collapse: collapse; background: #fff; border: 1px solid var(--color-borde); border-radius: var(--radio); }
 .lista th, .lista td { text-align: left; padding: 0.55rem 0.6rem; border-bottom: 1px solid var(--color-borde); vertical-align: middle; }
 .lista th { font-size: 0.8rem; text-transform: uppercase; letter-spacing: 0.03em; color: var(--color-suave); background: #fafbfb; }
@@ -103,7 +87,7 @@ button.secundario { background: transparent; color: var(--color-marca); border: 
 .prioridad.p2 { background: #f5a524; color: #1d2326; }
 .reclama { margin-left: 0.35rem; background: #fde8e7; color: #a4161a; }
 
-/* En el móvil, cada plan es una tarjeta */
+/* En el móvil, cada fila de una lista es una tarjeta */
 @media (max-width: 720px) {
   .lista, .lista tbody, .lista tr, .lista td { display: block; width: 100%; }
   .lista { border: 0; background: transparent; }
@@ -112,21 +96,13 @@ button.secundario { background: transparent; color: var(--color-marca); border: 
   .lista td { border: 0; padding: 0.2rem 0; display: flex; justify-content: space-between; gap: 1rem; text-align: right; }
   .lista td::before { content: attr(data-etiqueta); color: var(--color-suave); font-size: 0.85rem; text-align: left; }
   .lista .num { text-align: right; }
-  .filtros label { flex: 1 1 45%; }
 }
 @media (max-width: 720px) { .lista td .valor { text-align: right; } }
 
-/* Preparar salida */
-.fila-campos { display: flex; flex-wrap: wrap; gap: 0.5rem; align-items: flex-end; }
-.fila-campos .crece { flex: 1; min-width: 200px; }
-.fila-campos select, .fila-campos input { font: inherit; min-height: 44px; padding: 0 0.5rem; border: 1px solid var(--color-borde); border-radius: var(--radio); background: #fff; }
+/* Piezas compartidas por varias pantallas */
 .paradas-edicion { list-style: none; padding: 0; margin: 0; display: flex; flex-direction: column; gap: 0.5rem; }
 .paradas-edicion li { display: flex; gap: 0.75rem; align-items: flex-start; background: #fff; border: 1px solid var(--color-borde); border-radius: var(--radio); padding: 0.6rem 0.75rem; }
 .parada-datos { flex: 1; display: flex; flex-direction: column; gap: 0.4rem; min-width: 0; }
-.parada-mover { display: flex; flex-direction: column; gap: 0.25rem; }
-.parada-mover button { min-width: 44px; padding: 0; }
-.candidato { display: flex; justify-content: space-between; align-items: center; gap: 0.75rem; }
-.editar-salida h2 { font-size: 1.05rem; margin: 1.25rem 0 0.5rem; }
 .campo { display: flex; flex-direction: column; gap: 0.3rem; font-weight: 600; font-size: 0.9rem; }
 .campo textarea, .campo input, .campo select { font: inherit; font-weight: 400; padding: 0 0.5rem; border: 1px solid var(--color-borde); border-radius: var(--radio); min-height: 44px; background: #fff; }
 .botones { display: flex; gap: 0.5rem; flex-wrap: wrap; margin: 0.75rem 0; }
@@ -137,54 +113,19 @@ button.secundario { background: transparent; color: var(--color-marca); border: 
 .etiqueta { margin-left: 0.4rem; font-size: 0.75rem; font-weight: 700; padding: 0.05rem 0.4rem; border-radius: 999px; background: #eef0f2; text-decoration: none; display: inline-block; }
 .campo textarea { padding: 0.5rem; }
 a.boton { display: inline-flex; align-items: center; justify-content: center; text-decoration: none; }
-/* Cola de anotaciones */
+.crece { flex: 1; min-width: 200px; }
+.parada-notas { background: #fafbfb; border-left: 3px solid var(--color-borde); padding: 0.3rem 0.6rem; }
+a.boton.secundario { background: transparent; color: var(--color-marca); border: 1px solid var(--color-borde); }
+.aviso-linea { background: #fff4d6; color: #5c4400; padding: 0.5rem 0.75rem; border-radius: var(--radio); }
+.bloque { background: #fff; border: 1px solid var(--color-borde); border-radius: var(--radio); padding: 0.75rem 1rem; }
+.bloque h2 { margin-top: 0; }
+
+/* Cola de anotaciones: indicador de la cabecera */
 .chip-cola {
   background: #fff4d6; color: #5c4400; text-decoration: none; font-weight: 700; font-size: 0.85rem;
   padding: 0.25rem 0.7rem; border-radius: 999px; white-space: nowrap;
 }
 .chip-cola.chip-alerta { background: #fde8e7; color: #a4161a; }
-.lista-anotaciones { list-style: none; padding: 0; margin: 0; display: flex; flex-direction: column; gap: 0.5rem; }
-.lista-anotaciones li { background: #fff; border: 1px solid var(--color-borde); border-radius: var(--radio); padding: 0.6rem 0.75rem; }
-.anotacion-cabeza { display: flex; justify-content: space-between; align-items: center; gap: 0.75rem; flex-wrap: wrap; }
-.aviso-linea { background: #fff4d6; color: #5c4400; padding: 0.5rem 0.75rem; border-radius: var(--radio); }
-/* Ficha del plan */
-.ficha h2 { font-size: 1.05rem; margin: 1.25rem 0 0.5rem; }
-.resumen-plan { display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 1rem; }
-.bloque { background: #fff; border: 1px solid var(--color-borde); border-radius: var(--radio); padding: 0.75rem 1rem; }
-.bloque h2 { margin-top: 0; }
-.titular { display: flex; gap: 0.4rem; flex-wrap: wrap; align-items: center; margin: 0 0 0.5rem; }
-.titular .estado { font-size: 1rem; }
-.datos { margin: 0; padding-left: 1.1rem; }
-.situacion-fisica { margin: 0 0 0.5rem; padding-left: 1.1rem; font-weight: 600; }
-.historial li.anulado { text-decoration: line-through; color: var(--color-suave); }
-.aviso-conflictos { background: #fff4d6; border: 1px solid #f5a524; border-radius: var(--radio); padding: 0.75rem 1rem; margin: 0.75rem 0; }
-.aviso-conflictos h2 { margin: 0 0 0.5rem; color: #5c4400; }
-.conflicto { background: #fff; border-radius: var(--radio); padding: 0.6rem 0.75rem; margin-top: 0.5rem; display: flex; flex-direction: column; gap: 0.5rem; }
-.conflicto p { margin: 0; }
-.datos-movil { margin: 0; display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap: 0.25rem 1rem; font-size: 0.9rem; }
-.datos-movil dt { color: var(--color-suave); font-size: 0.8rem; }
-.datos-movil dd { margin: 0; }
-/* Llamadas y aplazamientos */
-.llamadas h2 { font-size: 1.05rem; margin: 1.25rem 0 0.5rem; }
-.crece { flex: 1; min-width: 200px; }
-.botones.columna { flex-direction: column; margin: 0; }
-.llamadas .paradas-edicion li { justify-content: space-between; }
-.paradas-edicion li.aplazada { opacity: 0.75; }
-.parada-notas { background: #fafbfb; border-left: 3px solid var(--color-borde); padding: 0.3rem 0.6rem; }
-.enlace-aplazada { font-weight: 600; color: #1d4e9e; }
-.form-aplazar { display: flex; flex-wrap: wrap; gap: 0.5rem; align-items: flex-end; margin-top: 0.4rem; }
-/* Ruta del día (técnico, móvil y una mano) */
-a.boton.secundario { background: transparent; color: var(--color-marca); border: 1px solid var(--color-borde); }
-.paradas { list-style: none; padding: 0; margin: 0; display: flex; flex-direction: column; gap: 0.75rem; }
-.parada { background: #fff; border: 1px solid var(--color-borde); border-radius: 12px; padding: 0.9rem 1rem; display: flex; flex-direction: column; gap: 0.4rem; }
-.parada.aplazada { opacity: 0.6; }
-.parada-cabeza { display: flex; gap: 0.75rem; align-items: flex-start; }
-.parada-num { flex: none; width: 2.25rem; height: 2.25rem; border-radius: 999px; background: var(--color-marca); color: #fff; font-weight: 700; display: grid; place-items: center; }
-.parada-accion { font-weight: 700; font-size: 1.05rem; display: flex; gap: 0.4rem; align-items: center; flex-wrap: wrap; }
-.parada-cliente { font-weight: 600; }
-.parada-direccion { font-size: 1.05rem; }
-.parada-botones { display: grid; grid-template-columns: repeat(auto-fit, minmax(130px, 1fr)); gap: 0.5rem; margin-top: 0.25rem; }
-.parada-botones .boton { min-height: 48px; font-size: 1.05rem; }
-.conf-confirmada { background: #e3f6ea; color: #1b6b3a; }
-.conf-sin_respuesta { background: #fff4d6; color: #7a5200; }
-.conf-aplazada { background: #eef0f2; color: #4a545c; }
+
+/* Los estilos de cada pantalla están en app/src/estilos/<pantalla>.css; main.tsx los carga todos
+   después de este fichero (import.meta.glob), así que añadir una pantalla no toca este. */

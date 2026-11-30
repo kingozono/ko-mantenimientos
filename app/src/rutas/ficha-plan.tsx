@@ -1,0 +1,7 @@
+import { SoloOficina } from '../componentes/Guardas'
+import { FichaPlan } from '../pantallas/FichaPlan'
+import type { RutaPantalla } from './tipos'
+
+export const rutas: RutaPantalla[] = [
+  { ruta: 'planes/:planId', elemento: ({ cliente }) => <SoloOficina><FichaPlan cliente={cliente} /></SoloOficina> },
+]

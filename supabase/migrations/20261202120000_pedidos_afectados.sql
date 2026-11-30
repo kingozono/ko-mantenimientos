@@ -15,19 +15,24 @@ create function public.fn_pedidos_marcar_importado(
 )
 returns bigint
 language plpgsql
-security invoker
+security definer   -- pedidos_ficheros no admite escritura directa (#17): solo por esta función
 set search_path = ''
 as $$
 declare
   v_quien record;
   v_f     public.pedidos_ficheros;
 begin
-  if public.fn_evento_existente(p_clave) is not null then
-    return p_fichero_id;
-  end if;
+  -- Primero quién llama; un reintento solo vale para el mismo fichero.
   select * into v_quien from public.fn_autor_rol(p_autor);
   if v_quien.rol = 'tecnico' then
     raise exception 'Solo la oficina marca ficheros de pedidos como importados';
+  end if;
+  if public.fn_evento_existente(p_clave) is not null then
+    if not exists (select 1 from public.eventos e
+                   where e.clave_operacion = p_clave and e.registro_id = p_fichero_id::text) then
+      raise exception 'La clave % ya se usó con otros datos', p_clave;
+    end if;
+    return p_fichero_id;
   end if;
   select * into v_f from public.pedidos_ficheros f where f.id = p_fichero_id for update;
   if not found then

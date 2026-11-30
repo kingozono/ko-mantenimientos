@@ -2,7 +2,7 @@
 -- Dentro de la prueba now() es fijo: las horas de generación se fijan a mano para ordenar los hechos.
 begin;
 create extension if not exists pgtap with schema extensions;
-select plan(12);
+select plan(13);
 
 insert into auth.users (id) values ('00000000-0000-0000-0000-0000000000c1'), ('00000000-0000-0000-0000-0000000000c3');
 insert into public.usuarios (id, nombre, rol) values
@@ -65,6 +65,8 @@ select is((select estado from public.pedidos_ficheros where id = (select v from 
           '8. la oficina marca el fichero como importado');
 select is(public.fn_pedidos_marcar_importado('00000000-0000-0000-0000-00000000e042', (select v from k where n='fb'), now()),
           (select v from k where n='fb'), '9. repetir la misma clave no falla');
+select throws_ok($$ select public.fn_pedidos_marcar_importado('00000000-0000-0000-0000-00000000e042', (select v from k where n='fa'), now()) $$,
+  'P0001', 'La clave 00000000-0000-0000-0000-00000000e042 ya se usó con otros datos', '13. la misma clave con otro fichero: error');
 update public.pedidos_ficheros set generado_en = now() - interval '1 hour', importado_en = now() - interval '30 minutes'
  where id = (select v from k where n='fb');
 do $$ begin

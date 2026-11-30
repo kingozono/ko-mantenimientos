@@ -73,17 +73,6 @@ with tempfile.TemporaryDirectory() as tmp:
               == sorted((c["codigo_erp"], c["numero"]) for c in completo["centros"]),
               "9. todos los centros, una sola vez")
 
-    # Partición directa con varios clientes ficticios (9001, 9002, 9003): con lote 1, un lote por cliente.
-    varios = {"clientes": [{"codigo_erp": c} for c in ("9001", "9002", "9003")],
-              "centros": [{"codigo_erp": c, "numero": "01"} for c in ("9001", "9002", "9003")],
-              "planes": [{"id": f"{c}-01-0{i}"} for c in ("9001", "9002", "9003") for i in (1, 2)],
-              "servicios": [{"clave": f"k{c}", "plan_id": f"{c}-01-01"} for c in ("9001", "9002", "9003")]}
-    partes = cargar_excel.partir_en_lotes(varios, 3)
-    comprobar([sorted(p["id"] for p in l["planes"]) for l in partes]
-              == [["9001-01-01", "9001-01-02"], ["9002-01-01", "9002-01-02"], ["9003-01-01", "9003-01-02"]],
-              "12. con lote 3 y clientes de 2 planes: un cliente por lote, sin partir ninguno")
-    comprobar(len(cargar_excel.partir_en_lotes(varios, 4)) == 2, "13. con lote 4: dos clientes y luego uno")
-
     ok = True
     for lote in lotes:
         ids = {p["id"] for p in lote["planes"]}

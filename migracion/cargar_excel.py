@@ -1,0 +1,617 @@
+#!/usr/bin/env python3
+"""KO-MTO · Encargo #18 · Carga desde el Excel de control V1.4.0 a Supabase.
+
+Lee CONTROL (planes) y REGISTRO (servicios) de una COPIA del Excel y llama a
+`migracion.fn_cargar_excel(jsonb)`, que escribe todo en una sola transacción.
+
+Seguridad del original
+  - El original solo se abre en modo lectura binaria para copiarlo y calcular su huella.
+  - Se trabaja sobre una copia en una carpeta temporal (solo lectura), que se borra al acabar.
+  - Al final se comprueba que la huella del original no ha cambiado.
+  - openpyxl abre la copia en modo solo lectura y nunca se guarda nada.
+
+Uso
+  python3 migracion/cargar_excel.py EXCEL --cabeceras     # muestra las cabeceras de CONTROL y REGISTRO
+  python3 migracion/cargar_excel.py EXCEL --solo-leer     # lee y valida, sin base de datos
+  python3 migracion/cargar_excel.py EXCEL                 # SIMULACIÓN: carga y deshace (no guarda)
+  python3 migracion/cargar_excel.py EXCEL --aplicar       # carga y guarda
+
+  La conexión se toma de la variable de entorno KO_MTO_DB_URL (nunca en el código ni en el chat).
+  --informe RUTA guarda el detalle de los avisos (fila e ID de plan) FUERA del repositorio.
+
+Repetir la carga no duplica: clientes, centros y planes se actualizan; los servicios llevan
+una clave y lo que ya no está en el Excel se anula (baja lógica), nunca se borra.
+
+Repositorio público: este fichero no contiene datos. La salida por pantalla solo da totales.
+"""
+from __future__ import annotations
+
+import argparse
+import datetime as dt
+import hashlib
+import json
+import os
+import re
+import shutil
+import sys
+import tempfile
+import unicodedata
+from collections import Counter, OrderedDict
+from pathlib import Path
+
+RAIZ_REPO = Path(__file__).resolve().parent.parent
+
+# ---------------------------------------------------------------------------
+# Estructura del Excel V1.4.0 v7b (traspaso §8)
+# Cada campo: (letra de columna, palabras que tiene que tener la cabecera).
+# Si una cabecera no coincide, la carga se para: así una columna movida no
+# carga datos en el campo equivocado. Con --cabeceras se ven las del fichero.
+# ---------------------------------------------------------------------------
+
+CONTROL_HOJA = "CONTROL"
+CONTROL_FILA_CABECERAS = 2
+CONTROL_PRIMERA_FILA = 3
+CONTROL_COLUMNAS = OrderedDict([
+    ("plan_id",               ("A",  ["ID", "PLAN"])),
+    ("cliente",               ("B",  ["CLIENTE"])),
+    ("centro",                ("C",  ["CENTRO"])),
+    ("fecha_programada",      ("I",  ["PROGRAMADA"])),
+    ("reclama",               ("J",  ["RECLAMA"])),
+    ("situacion_cliente",     ("K",  ["SITUACION"])),
+    ("validado",              ("L",  ["VALIDADO"])),
+    ("periodicidad",          ("M",  ["PERIODICIDAD"])),
+    ("notas",                 ("N",  ["NOTAS"])),
+    ("telefono",              ("O",  ["TELEFONO"])),
+    ("contacto",              ("P",  ["CONTACTO"])),
+    ("municipio",             ("Q",  ["MUNICIPIO"])),
+    ("cp",                    ("R",  ["CP"])),
+    ("equipos",               ("S",  ["EQUIPOS"])),
+    ("uds",                   ("T",  ["UDS"])),
+    ("ultimo_servicio",       ("V",  ["SERVICIO", "VIGENTE"])),
+    ("periodicidad_aplicada", ("W",  ["PERIODICIDAD", "APLICADA"])),
+    ("nivel_periodicidad",    ("X",  ["NIVEL"])),
+    ("situacion_aplicada",    ("Y",  ["SITUACION", "APLICADA"])),
+    ("codigo_erp",            ("AB", ["ERP"])),
+    ("nombre_comercial",      ("AC", ["COMERCIAL"])),
+    ("donde_se_hace",         ("BL", ["DONDE"])),
+])
+# La dirección que se usa está en el bloque BB–BJ; se busca por su cabecera.
+CONTROL_DIRECCION_RANGO = ("BB", "BJ")
+CONTROL_DIRECCION_PALABRAS = ["DIRECCION", "USA"]
+
+REGISTRO_HOJA = "REGISTRO"
+REGISTRO_FILA_CABECERAS = 2
+REGISTRO_FILA_EJEMPLO = 3          # la fila 3 es un ejemplo: no se carga
+REGISTRO_PRIMERA_FILA = 4
+REGISTRO_COLUMNAS = OrderedDict([
+    ("plan_id",      ("A", ["ID", "PLAN"])),
+    ("fecha",        ("C", ["FECHA"])),
+    ("resultado",    ("D", ["RESULTADO"])),
+    ("tipo",         ("E", ["TIPO"])),
+    ("albaran",      ("F", ["ALBARAN"])),
+    ("periodicidad", ("J", ["PERIODICIDAD"])),
+    ("incidencias",  ("K", ["INCIDENCIAS"])),
+    ("id_trabajo",   ("O", ["TRABAJO"])),
+])
+
+PLAN_ID = re.compile(r"^[0-9]{4}-[0-9]{2}-[0-9]{2}$")
+NIVELES = {"CONFIRMADO", "DOCUMENTADO", "ESTIMADO", "SIN CONFIRMAR"}
+RESULTADOS = {"REALIZADO", "PARCIAL", "NO REALIZADO", "REPROGRAMADO"}
+TIPOS = {"MANTENIMIENTO", "REPARACION"}
+DONDE = {"TALLER", "CENTRO"}
+SI = {"S", "SI", "X", "TRUE", "VERDADERO", "1"}
+
+NOTA_ULTIMO_SERVICIO = "Último servicio vigente de CONTROL (Excel V1.4.0)"
+NOTA_REGISTRO = "REGISTRO (Excel V1.4.0)"
+
+
+class ErrorCarga(Exception):
+    """Error que para la carga entera."""
+
+
+# ---------------------------------------------------------------------------
+# Utilidades
+# ---------------------------------------------------------------------------
+
+def letra_a_indice(letra: str) -> int:
+    n = 0
+    for c in letra:
+        n = n * 26 + (ord(c) - 64)
+    return n
+
+
+def indice_a_letra(n: int) -> str:
+    s = ""
+    while n:
+        n, r = divmod(n - 1, 26)
+        s = chr(65 + r) + s
+    return s
+
+
+def normalizar(texto) -> str:
+    """Mayúsculas, sin acentos ni signos, espacios simples."""
+    if texto is None:
+        return ""
+    t = unicodedata.normalize("NFKD", str(texto))
+    t = "".join(c for c in t if not unicodedata.combining(c)).upper()
+    return " ".join(re.sub(r"[^A-Z0-9]+", " ", t).split())
+
+
+def cabecera_coincide(cabecera, palabras) -> bool:
+    fichas = set(normalizar(cabecera).split())
+    return all(p in fichas for p in palabras)
+
+
+def huella(ruta: Path) -> str:
+    h = hashlib.sha256()
+    with open(ruta, "rb") as f:
+        for bloque in iter(lambda: f.read(1 << 20), b""):
+            h.update(bloque)
+    return h.hexdigest()
+
+
+def texto(v) -> str | None:
+    if v is None:
+        return None
+    if isinstance(v, float) and v.is_integer():
+        v = int(v)
+    s = str(v).strip()
+    return s or None
+
+
+def a_fecha(v):
+    """Devuelve (fecha | None, válido)."""
+    if v is None or (isinstance(v, str) and not v.strip()):
+        return None, True
+    if isinstance(v, dt.datetime):
+        return v.date(), True
+    if isinstance(v, dt.date):
+        return v, True
+    if isinstance(v, (int, float)) and not isinstance(v, bool):
+        from openpyxl.utils.datetime import from_excel
+        try:
+            r = from_excel(v)
+            return (r.date() if isinstance(r, dt.datetime) else r), True
+        except (ValueError, OverflowError):
+            return None, False
+    s = str(v).strip()
+    for fmt in ("%d/%m/%Y", "%d-%m-%Y", "%Y-%m-%d", "%d/%m/%y"):
+        try:
+            return dt.datetime.strptime(s, fmt).date(), True
+        except ValueError:
+            pass
+    return None, False
+
+
+def a_meses(v):
+    """Periodicidad en meses (1–120). Acepta 12, 12.0, '12', '12 meses'. Devuelve (n | None, válido)."""
+    if v is None or (isinstance(v, str) and not v.strip()):
+        return None, True
+    if isinstance(v, bool):
+        return None, False
+    if isinstance(v, (int, float)):
+        n = int(v) if float(v).is_integer() else None
+    else:
+        m = re.match(r"^\s*(\d{1,3})(?:[.,]0+)?\b", str(v))
+        n = int(m.group(1)) if m else None
+    if n is None or not 1 <= n <= 120:
+        return None, False
+    return n, True
+
+
+def a_entero(v):
+    if v is None or (isinstance(v, str) and not v.strip()):
+        return None, True
+    if isinstance(v, bool):
+        return None, False
+    if isinstance(v, (int, float)) and float(v).is_integer() and v >= 0:
+        return int(v), True
+    s = str(v).strip()
+    if s.isdigit():
+        return int(s), True
+    return None, False
+
+
+def a_si(v) -> bool:
+    if v is True:
+        return True
+    return normalizar(v) in SI
+
+
+# ---------------------------------------------------------------------------
+# Avisos: por pantalla solo totales; el detalle (con IDs) solo al informe
+# ---------------------------------------------------------------------------
+
+class Avisos:
+    def __init__(self):
+        self.detalle: list[tuple[str, str, int | None, str | None, str]] = []
+
+    def __call__(self, categoria, hoja=None, fila=None, plan=None, extra=""):
+        self.detalle.append((categoria, hoja or "", fila, plan, extra))
+
+    def resumen(self) -> Counter:
+        return Counter(c for c, *_ in self.detalle)
+
+
+# ---------------------------------------------------------------------------
+# Lectura
+# ---------------------------------------------------------------------------
+
+def abrir_copia(copia: Path):
+    import openpyxl
+    # read_only: no se carga para editar; data_only: valores calculados que guardó Excel.
+    return openpyxl.load_workbook(copia, read_only=True, data_only=True, keep_vba=False)
+
+
+def leer_filas(ws, fila_cab, primera):
+    """Devuelve (cabeceras {indice: texto}, iterador de (nº fila, {indice: valor}))."""
+    cab = {}
+    for fila in ws.iter_rows(min_row=fila_cab, max_row=fila_cab):
+        for celda in fila:
+            if getattr(celda, "value", None) is not None:
+                cab[celda.column] = celda.value
+
+    def filas():
+        for n, fila in enumerate(ws.iter_rows(min_row=primera, values_only=True), start=primera):
+            yield n, {i + 1: v for i, v in enumerate(fila)}
+    return cab, filas()
+
+
+def comprobar_cabeceras(hoja, cab, columnas):
+    errores = []
+    indices = {}
+    for campo, (letra, palabras) in columnas.items():
+        i = letra_a_indice(letra)
+        if not cabecera_coincide(cab.get(i), palabras):
+            errores.append(f"  {hoja}!{letra} ({campo}): se esperaba una cabecera con "
+                           f"{' + '.join(palabras)}; hay «{cab.get(i) or ''}»")
+        indices[campo] = i
+    if errores:
+        raise ErrorCarga("Las cabeceras no coinciden con la estructura esperada "
+                         "(revisa con --cabeceras y ajusta CONTROL_COLUMNAS/REGISTRO_COLUMNAS):\n"
+                         + "\n".join(errores))
+    return indices
+
+
+def buscar_direccion(cab, avisos):
+    ini, fin = (letra_a_indice(x) for x in CONTROL_DIRECCION_RANGO)
+    candidatas = [i for i in range(ini, fin + 1) if cabecera_coincide(cab.get(i), CONTROL_DIRECCION_PALABRAS)]
+    if len(candidatas) == 1:
+        return candidatas[0]
+    avisos("columna de dirección no encontrada (o más de una) en BB–BJ: los centros van sin dirección",
+           CONTROL_HOJA, CONTROL_FILA_CABECERAS)
+    return None
+
+
+def fila_vacia(valores: dict) -> bool:
+    return all(v is None or (isinstance(v, str) and not v.strip()) for v in valores.values())
+
+
+def leer_control(wb, avisos):
+    if CONTROL_HOJA not in wb.sheetnames:
+        raise ErrorCarga(f"No existe la hoja {CONTROL_HOJA}")
+    cab, filas = leer_filas(wb[CONTROL_HOJA], CONTROL_FILA_CABECERAS, CONTROL_PRIMERA_FILA)
+    col = comprobar_cabeceras(CONTROL_HOJA, cab, CONTROL_COLUMNAS)
+    col_dir = buscar_direccion(cab, avisos)
+
+    clientes: OrderedDict[str, dict] = OrderedDict()
+    centros: OrderedDict[tuple, dict] = OrderedDict()
+    planes: OrderedDict[str, dict] = OrderedDict()
+    ultimos: dict[str, dt.date] = {}
+    H = CONTROL_HOJA
+
+    for n, f in filas:
+        if fila_vacia(f):
+            continue
+        g = lambda campo: f.get(col[campo])  # noqa: E731
+        pid = texto(g("plan_id"))
+        if not pid or not PLAN_ID.match(pid):
+            avisos("CONTROL: ID de plan vacío o con formato distinto de cccc-cc-pp (fila omitida)", H, n, pid)
+            continue
+        if pid in planes:
+            avisos("CONTROL: ID de plan repetido (se queda la primera fila)", H, n, pid)
+            continue
+        cod, num, _ = pid.split("-")
+
+        erp = texto(g("codigo_erp"))
+        if erp is not None:
+            erp_n = erp.zfill(4) if erp.isdigit() else erp
+            if erp_n != cod:
+                avisos("CONTROL: Cód. ERP distinto del cliente del ID de plan (fila omitida)", H, n, pid)
+                continue
+
+        # Cliente
+        nombre_cli = texto(g("cliente")) or texto(g("nombre_comercial"))
+        if not nombre_cli:
+            avisos("CONTROL: plan sin nombre de cliente (se usa «Cliente cccc»)", H, n, pid)
+            nombre_cli = f"Cliente {cod}"
+        cli = {"codigo_erp": cod, "nombre": nombre_cli, "nombre_comercial": texto(g("nombre_comercial"))}
+        if cod not in clientes:
+            clientes[cod] = cli
+        elif clientes[cod] != cli:
+            avisos("CONTROL: datos del cliente distintos entre sus planes (se queda el primero)", H, n, pid)
+
+        # Centro
+        cen = {
+            "codigo_erp": cod, "numero": num,
+            "nombre": texto(g("centro")),
+            "direccion": texto(f.get(col_dir)) if col_dir else None,
+            "codigo_postal": texto(g("cp")),
+            "poblacion": texto(g("municipio")),
+            "telefono": texto(g("telefono")),
+            "contacto": texto(g("contacto")),
+        }
+        if (cod, num) not in centros:
+            centros[(cod, num)] = cen
+        elif centros[(cod, num)] != cen:
+            avisos("CONTROL: datos del centro distintos entre sus planes (se queda el primero)", H, n, pid)
+
+        # Plan
+        meses, ok = a_meses(g("periodicidad_aplicada"))
+        if meses is None:
+            meses2, ok2 = a_meses(g("periodicidad"))
+            if meses2 is not None:
+                meses = meses2
+            elif not (ok and ok2):
+                avisos("CONTROL: periodicidad no válida (el plan queda sin periodicidad)", H, n, pid)
+
+        nivel = normalizar(g("nivel_periodicidad")) or None
+        if nivel is not None and nivel not in NIVELES:
+            avisos("CONTROL: nivel de periodicidad desconocido (queda SIN CONFIRMAR)", H, n, pid)
+            nivel = None
+
+        situacion = normalizar(g("situacion_aplicada")) or normalizar(g("situacion_cliente")) or "ACTIVO"
+
+        programada, ok = a_fecha(g("fecha_programada"))
+        if not ok:
+            avisos("CONTROL: fecha programada no válida (queda vacía)", H, n, pid)
+
+        uds, ok = a_entero(g("uds"))
+        if not ok:
+            avisos("CONTROL: Uds. no es un número (queda sin cantidad)", H, n, pid)
+
+        donde = normalizar(g("donde_se_hace")) or None
+        if donde is not None and donde not in DONDE:
+            avisos("CONTROL: «Dónde se hace» desconocido (queda TALLER)", H, n, pid)
+            donde = None
+
+        planes[pid] = {
+            "id": pid,
+            "periodicidad_meses": meses,
+            "nivel_periodicidad": nivel,
+            "situacion": situacion,
+            "reclama": a_si(g("reclama")),
+            "validado": a_si(g("validado")),
+            "fecha_programada": programada.isoformat() if programada else None,
+            "nivel_detalle": "CANTIDAD" if uds is not None else "SIN_CANTIDAD",
+            "cantidad_prevista": uds,
+            "descripcion_equipos": texto(g("equipos")),
+            "donde_se_hace": donde,
+            "notas": texto(g("notas")),
+        }
+
+        ultimo, ok = a_fecha(g("ultimo_servicio"))
+        if not ok:
+            avisos("CONTROL: último servicio vigente no es una fecha (el plan queda sin él)", H, n, pid)
+        if ultimo:
+            ultimos[pid] = ultimo
+
+    return clientes, centros, planes, ultimos
+
+
+def leer_registro(wb, planes, avisos):
+    if REGISTRO_HOJA not in wb.sheetnames:
+        raise ErrorCarga(f"No existe la hoja {REGISTRO_HOJA}")
+    cab, filas = leer_filas(wb[REGISTRO_HOJA], REGISTRO_FILA_CABECERAS, REGISTRO_PRIMERA_FILA)
+    col = comprobar_cabeceras(REGISTRO_HOJA, cab, REGISTRO_COLUMNAS)
+    H = REGISTRO_HOJA
+    servicios = []
+    vistas = Counter()
+
+    for n, f in filas:
+        if fila_vacia(f):
+            continue
+        g = lambda campo: f.get(col[campo])  # noqa: E731
+        pid = texto(g("plan_id"))
+        if not pid or not PLAN_ID.match(pid):
+            avisos("REGISTRO: ID de plan vacío o con formato distinto (fila omitida)", H, n, pid)
+            continue
+        if pid not in planes:
+            avisos("REGISTRO: plan que no está en CONTROL (fila omitida)", H, n, pid)
+            continue
+        fecha, ok = a_fecha(g("fecha"))
+        if not fecha:
+            avisos("REGISTRO: fila sin fecha válida (omitida)", H, n, pid)
+            continue
+        resultado = normalizar(g("resultado")).replace("NO_REALIZADO", "NO REALIZADO")
+        if resultado not in RESULTADOS:
+            avisos("REGISTRO: resultado desconocido (fila omitida)", H, n, pid)
+            continue
+        tipo = normalizar(g("tipo"))
+        if tipo not in TIPOS:
+            avisos("REGISTRO: tipo distinto de MANTENIMIENTO o REPARACIÓN (fila omitida)", H, n, pid)
+            continue
+        meses, ok = a_meses(g("periodicidad"))
+        if not ok:
+            avisos("REGISTRO: periodicidad confirmada no válida (se ignora)", H, n, pid)
+        albaran, incid, trabajo = texto(g("albaran")), texto(g("incidencias")), texto(g("id_trabajo"))
+
+        partes = [NOTA_REGISTRO]
+        if albaran:
+            partes.append(f"Albarán: {albaran}")
+        if trabajo:
+            partes.append(f"Trabajo: {trabajo}")
+        if incid:
+            partes.append(f"Incidencias: {incid}")
+
+        contenido = (pid, fecha.isoformat(), tipo, resultado, albaran, meses, incid, trabajo)
+        vistas[contenido] += 1   # filas idénticas: cada una con su clave (#1, #2…)
+        clave = "REGISTRO|" + json.dumps(contenido, ensure_ascii=False) + f"|#{vistas[contenido]}"
+
+        servicios.append({
+            "clave": clave, "plan_id": pid, "tipo": tipo, "resultado": resultado,
+            "fecha": fecha.isoformat(), "periodicidad_confirmada": meses,
+            "notas": " · ".join(partes), "fuente": "REGISTRO",
+        })
+    return servicios
+
+
+def leer_excel(copia: Path, avisos) -> dict:
+    wb = abrir_copia(copia)
+    try:
+        clientes, centros, planes, ultimos = leer_control(wb, avisos)
+        servicios = leer_registro(wb, planes, avisos)
+    finally:
+        wb.close()
+    if not planes:
+        raise ErrorCarga("CONTROL no trae ningún plan válido: no se carga nada")
+
+    # El último servicio vigente de CONTROL entra como servicio REALIZADO + MANTENIMIENTO:
+    # así fn_vencimientos parte de la misma fecha que el Excel. La fecha va en la clave:
+    # si cambia en el Excel, el anterior se anula y se crea el nuevo.
+    for pid, fecha in ultimos.items():
+        servicios.append({
+            "clave": f"CONTROL.V|{pid}|{fecha.isoformat()}", "plan_id": pid,
+            "tipo": "MANTENIMIENTO", "resultado": "REALIZADO", "fecha": fecha.isoformat(),
+            "periodicidad_confirmada": None, "notas": NOTA_ULTIMO_SERVICIO, "fuente": "CONTROL",
+        })
+
+    return {
+        "clientes": list(clientes.values()),
+        "centros": list(centros.values()),
+        "planes": list(planes.values()),
+        "servicios": servicios,
+    }
+
+
+def mostrar_cabeceras(copia: Path):
+    wb = abrir_copia(copia)
+    try:
+        for hoja, fila, columnas in ((CONTROL_HOJA, CONTROL_FILA_CABECERAS, CONTROL_COLUMNAS),
+                                     (REGISTRO_HOJA, REGISTRO_FILA_CABECERAS, REGISTRO_COLUMNAS)):
+            if hoja not in wb.sheetnames:
+                print(f"{hoja}: no existe")
+                continue
+            cab, _ = leer_filas(wb[hoja], fila, fila + 1)
+            esperadas = {letra_a_indice(l): (c, p) for c, (l, p) in columnas.items()}
+            print(f"== {hoja} (cabeceras en la fila {fila})")
+            for i in sorted(set(cab) | set(esperadas)):
+                marca = ""
+                if i in esperadas:
+                    campo, palabras = esperadas[i]
+                    marca = f"  ← {campo}: " + ("OK" if cabecera_coincide(cab.get(i), palabras) else "NO COINCIDE")
+                print(f"  {indice_a_letra(i):>3}  {cab.get(i) or '':<40}{marca}")
+    finally:
+        wb.close()
+
+
+# ---------------------------------------------------------------------------
+# Base de datos
+# ---------------------------------------------------------------------------
+
+def cargar_en_bd(datos: dict, aplicar: bool) -> dict:
+    url = os.environ.get("KO_MTO_DB_URL")
+    if not url:
+        raise ErrorCarga("Falta la variable de entorno KO_MTO_DB_URL (cadena de conexión a la base de datos)")
+    import psycopg
+    with psycopg.connect(url, autocommit=False) as con:
+        with con.cursor() as cur:
+            cur.execute("select migracion.fn_cargar_excel(%s::jsonb)", (json.dumps(datos, ensure_ascii=False),))
+            resultado = cur.fetchone()[0]
+        if aplicar:
+            con.commit()
+        else:
+            con.rollback()
+    return resultado
+
+
+# ---------------------------------------------------------------------------
+# Principal
+# ---------------------------------------------------------------------------
+
+def dentro_del_repo(ruta: Path) -> bool:
+    try:
+        ruta.resolve().relative_to(RAIZ_REPO)
+        return True
+    except ValueError:
+        return False
+
+
+def escribir_informe(ruta: Path, avisos: Avisos, resultado):
+    with open(ruta, "w", encoding="utf-8") as f:
+        f.write(f"KO-MTO · Informe de carga desde el Excel · {dt.datetime.now():%Y-%m-%d %H:%M}\n\n")
+        if resultado is not None:
+            f.write(json.dumps(resultado, ensure_ascii=False, indent=2) + "\n\n")
+        f.write("categoría\thoja\tfila\tplan\tdetalle\n")
+        for categoria, hoja, fila, plan, extra in avisos.detalle:
+            f.write(f"{categoria}\t{hoja}\t{fila or ''}\t{plan or ''}\t{extra}\n")
+
+
+def main(argv=None) -> int:
+    ap = argparse.ArgumentParser(description="Carga del Excel de control V1.4.0 en Supabase (KO-MTO)")
+    ap.add_argument("excel", type=Path, help="ruta del Excel (.xlsm o .xlsx); solo se lee")
+    modo = ap.add_mutually_exclusive_group()
+    modo.add_argument("--cabeceras", action="store_true", help="muestra las cabeceras y sale")
+    modo.add_argument("--solo-leer", action="store_true", help="lee y valida, sin base de datos")
+    modo.add_argument("--aplicar", action="store_true", help="guarda la carga (sin esto, es una simulación)")
+    ap.add_argument("--informe", type=Path, help="fichero con el detalle de avisos (fuera del repositorio)")
+    args = ap.parse_args(argv)
+
+    original: Path = args.excel
+    if not original.is_file():
+        print(f"ERROR: no existe el fichero {original}", file=sys.stderr)
+        return 2
+    if args.informe and dentro_del_repo(args.informe):
+        print("ERROR: el informe lleva datos reales y no puede guardarse dentro del repositorio", file=sys.stderr)
+        return 2
+
+    huella_original = huella(original)
+    tmp = Path(tempfile.mkdtemp(prefix="ko-mto-carga-"))
+    try:
+        copia = tmp / ("copia" + original.suffix.lower())
+        shutil.copyfile(original, copia)
+        os.chmod(copia, 0o400)
+        if huella(copia) != huella_original:
+            raise ErrorCarga("La copia no es idéntica al original")
+
+        if args.cabeceras:
+            mostrar_cabeceras(copia)
+            return 0
+
+        avisos = Avisos()
+        datos = leer_excel(copia, avisos)
+
+        print(f"Leído (copia): {len(datos['planes'])} planes, {len(datos['centros'])} centros, "
+              f"{len(datos['clientes'])} clientes, {len(datos['servicios'])} servicios "
+              f"({sum(s['fuente'] == 'REGISTRO' for s in datos['servicios'])} de REGISTRO, "
+              f"{sum(s['fuente'] == 'CONTROL' for s in datos['servicios'])} últimos servicios de CONTROL)")
+        resumen = avisos.resumen()
+        if resumen:
+            print("Avisos:")
+            for categoria, n in sorted(resumen.items()):
+                print(f"  {n:>5}  {categoria}")
+
+        resultado = None
+        if not args.solo_leer:
+            resultado = cargar_en_bd(datos, args.aplicar)
+            print(("CARGA GUARDADA" if args.aplicar else "SIMULACIÓN (no se ha guardado nada)") + ":")
+            for tabla, cifras in resultado.items():
+                print(f"  {tabla:<10} " + ", ".join(f"{k} {v}" for k, v in cifras.items()))
+
+        if args.informe:
+            escribir_informe(args.informe, avisos, resultado)
+            print(f"Detalle de avisos en {args.informe}")
+    except ErrorCarga as e:
+        print(f"ERROR: {e}", file=sys.stderr)
+        return 1
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
+        if huella(original) != huella_original:
+            print("ERROR: el original ha cambiado durante la carga (¿se guardó en Excel?). "
+                  "Repite la carga.", file=sys.stderr)
+            return 3
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

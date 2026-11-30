@@ -11,6 +11,7 @@ import { Anotaciones } from './pantallas/Anotaciones'
 import { IndicadorCola } from './componentes/IndicadorCola'
 import { ProveedorCola } from './lib/cola/ProveedorCola'
 import type { Almacen } from './lib/cola/almacen'
+import { FichaPlan } from './pantallas/FichaPlan'
 import { Entrar } from './pantallas/Entrar'
 import { NoEncontrada } from './pantallas/NoEncontrada'
 import { FaltaConfiguracion } from './pantallas/FaltaConfiguracion'
@@ -47,6 +48,7 @@ function Rutas({ cliente }: { cliente: SupabaseClient }) {
         <Route path="salidas" element={<SoloOficina><Salidas cliente={cliente} /></SoloOficina>} />
         <Route path="salidas/nueva" element={<SoloOficina><EditarSalida cliente={cliente} /></SoloOficina>} />
         <Route path="salidas/:salidaId" element={<SoloOficina><EditarSalida cliente={cliente} /></SoloOficina>} />
+        <Route path="planes/:planId" element={<SoloOficina><FichaPlan cliente={cliente} /></SoloOficina>} />
         <Route path="*" element={<NoEncontrada />} />
       </Route>
     </Routes>

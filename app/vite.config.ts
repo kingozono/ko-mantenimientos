@@ -51,7 +51,7 @@ export default defineConfig({
       workbox: {
         // Solo la app (HTML, JS, CSS, iconos). Los datos de Supabase NUNCA se guardan en la caché
         // del navegador: no hay runtimeCaching. La cola sin conexión es otro encargo (#32).
-        globPatterns: ['**/*.{html,js,css,svg,png,webmanifest}'],
+        globPatterns: ['**/*.{html,js,css,svg,png,webmanifest,woff2}'],
         navigateFallback: '/index.html',
         cleanupOutdatedCaches: true,
       },

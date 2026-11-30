@@ -1,5 +1,6 @@
 import { useState, type FormEvent } from 'react'
 import { useSesion } from '../lib/sesion'
+import logo from '../assets/logo-king-ozono.png'
 
 export function Entrar({ aviso }: { aviso?: string }) {
   const { entrar } = useSesion()
@@ -24,6 +25,7 @@ export function Entrar({ aviso }: { aviso?: string }) {
   return (
     <main className="centrado">
       <form className="tarjeta formulario" onSubmit={enviar} noValidate>
+        <img className="entrar-logo" src={logo} alt="King Ozono" width={175} height={44} />
         <h1>KO-MTO</h1>
         <p className="suave">Entra con tu email y tu contraseña.</p>
         <label>

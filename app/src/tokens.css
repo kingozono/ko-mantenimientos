@@ -1,0 +1,56 @@
+/* KO-MTO · tokens de diseño (colores, tipografía, espaciados y radios). ÚNICO sitio con valores:
+   el resto de los estilos usa estas variables. Copiados de la web de King-Ozono 2027 (su :root y sus
+   estilos calculados), adaptados a una herramienta de trabajo (tablas densas en PC, tarjetas
+   grandes en el móvil). Contraste AA comprobado (texto normal ≥ 4,5:1; grande y gráficos ≥ 3:1). */
+:root {
+  /* Marca (web: --red, --red-dark, --red-tint). #D3123E da 5,35:1 sobre blanco: sirve para texto,
+     enlaces, botones con texto blanco, barras, iconos y cifras. */
+  --color-marca: #d3123e;
+  --color-accion: #d3123e;            /* botones principales, enlaces, opción activa */
+  --color-accion-oscuro: #ad0b31;     /* hover / pulsado; insignias sobre tinte (6,4:1) */
+  --color-marca-palido: #fdecf0;      /* fondo de iconos y destacados suaves */
+  --color-marca-palido-borde: #f6c3cf; /* solo decorativo */
+  --degradado-destacado: linear-gradient(135deg, #d3123e 0%, #ad0b31 100%);   /* texto blanco ≥ 5,3:1 */
+
+  /* Texto y superficies (web: --ink, --text, --muted, --line, --soft) */
+  --color-tinta: #2b2a2c;             /* titulares (14,3:1) */
+  --color-texto: #4a494c;             /* texto normal (8,9:1) */
+  --color-suave: #6f6e71;             /* texto secundario (5,1:1 sobre blanco; 4,65:1 sobre el fondo) */
+  --color-borde: #e5e4e6;             /* gris claro, 1 px */
+  --color-borde-fuerte: #8a8c90;      /* campos de formulario: 3,4:1 frente al blanco (WCAG 1.4.11) */
+  --color-fondo: #f5f5f6;             /* gris muy claro */
+  --color-superficie: #ffffff;
+
+  /* Estados (siempre acompañados de texto o icono, nunca solo color) */
+  --color-error: #b42318;
+  --color-error-fondo: #fef3f2;
+  --color-ok: #1b6b3a;
+  --color-ok-fondo: #e3f6ea;
+  --color-aviso: #7a5200;             /* web: --amber #9A5A00 sobre --amber-tint; este, más oscuro para AA en 13 px */
+  --color-aviso-fondo: #fff3dc;
+  --color-info: #1d4e9e;
+  --color-info-fondo: #e5effd;
+  --color-neutro: #4a494c;
+  --color-neutro-fondo: #eeedef;
+
+  /* Tipografía: Open Sans, como la web, pero alojada en la app (@fontsource, sin CDN: funciona sin
+     conexión y cumple la CSP font-src 'self'). Titulares 600, texto 400, cifras 300. */
+  --fuente: 'Open Sans', 'Segoe UI', system-ui, -apple-system, Roboto, sans-serif;
+  --peso-fino: 300;                   /* cifras grandes («3 años») */
+  --peso-normal: 400;                 /* texto */
+  --peso-medio: 500;                  /* menú, botones, etiquetas de campo */
+  --peso-titulo: 600;                 /* titulares y etiqueta de sección */
+  --interlineado: 1.55;
+
+  /* Espaciados, radios y medidas táctiles */
+  --esp-1: 0.25rem;
+  --esp-2: 0.5rem;
+  --esp-3: 0.75rem;
+  --esp-4: 1rem;
+  --esp-5: 1.5rem;
+  --radio: 8px;                       /* campos, botones, insignias de tabla */
+  --radio-tarjeta: 14px;              /* tarjetas y bloques (web: --rad) */
+  --toque: 44px;                      /* altura mínima de un control */
+  --toque-grande: 52px;               /* botones del técnico en el móvil */
+  --alto-barra-inferior: 64px;
+}

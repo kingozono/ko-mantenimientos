@@ -94,7 +94,8 @@ export async function marcar(cliente: SupabaseClient, paradaId: number, confirma
  * Aplazar una parada a otra fecha. Pasos (repetibles sin duplicar si algo falla a mitad):
  *  1. Salida de destino: la del mismo técnico en esa fecha (preparada o confirmada) o una nueva.
  *  2. Parada nueva enlazada (parada_origen_id = la original), al final de esa salida; si ya existe
- *     una enlazada a la original (reintento), se reutiliza.
+ *     una enlazada a la original (reintento), se reutiliza y se deja con la fecha, hora y notas
+ *     pedidas ahora (si cambió de día, pasa a la salida de la nueva fecha).
  *  3. La original pasa a APLAZADA. Ninguna otra parada cambia.
  */
 export async function aplazar(
@@ -117,16 +118,24 @@ export async function aplazar(
 
   const yaEnlazada = comprobar(await cliente.from('paradas').select('id, salida_id').eq('parada_origen_id', original.id).limit(1)) as
     { id: number; salida_id: number }[]
-  let paradaId = yaEnlazada[0]?.id
-  if (paradaId) {
-    salidaId = yaEnlazada[0].salida_id
-  } else {
+  const cita = { cita_hora: nueva.cita_hora || null, notas: nueva.notas?.trim() || null }
+  const alFinal = async () => {
     const ordenes = comprobar(await cliente.from('paradas').select('orden').eq('salida_id', salidaId).order('orden', { ascending: false }).limit(1)) as
       { orden: number }[]
+    return (ordenes[0]?.orden ?? 0) + 1
+  }
+  let paradaId = yaEnlazada[0]?.id
+  if (paradaId) {
+    // Reintento: la parada enlazada ya existe, pero la fecha, la hora o las notas pueden haber cambiado
+    // en el formulario. Se deja con lo que se pide AHORA (lo que se comunica al cliente); si cambia
+    // de día, pasa al final de la salida de la nueva fecha.
+    const cambios: Record<string, unknown> = { ...cita }
+    if (yaEnlazada[0].salida_id !== salidaId) Object.assign(cambios, { salida_id: salidaId, orden: await alFinal() })
+    comprobar(await cliente.from('paradas').update(cambios).eq('id', paradaId))
+  } else {
     const r = await cliente.from('paradas').insert({
       salida_id: salidaId, plan_id: original.plan_id, trabajo_id: original.trabajo_id, accion: original.accion,
-      orden: (ordenes[0]?.orden ?? 0) + 1, cita_hora: nueva.cita_hora || null, notas: nueva.notas?.trim() || null,
-      confirmacion: 'PENDIENTE', parada_origen_id: original.id,
+      orden: await alFinal(), ...cita, confirmacion: 'PENDIENTE', parada_origen_id: original.id,
     }).select('id').single()
     paradaId = (comprobar(r) as { id: number }).id
   }

@@ -71,6 +71,27 @@ describe('llamadas', () => {
     expect(tablas.paradas.find((p) => p.id === 13)!.confirmacion).toBe('APLAZADA')
   })
 
+  it('si el reintento pide otra fecha, hora o notas, la parada enlazada queda con lo pedido ahora', async () => {
+    const { tablas, cliente } = bd(13)
+    const original = (await cargarLlamadas(cliente, '2026-12-03'))[0].paradas[2]
+    await expect(aplazar(cliente, original, T1, { fecha: '2026-12-10', cita_hora: '10:00', notas: 'Primera' })).rejects.toThrow()
+    const enlazada = () => tablas.paradas.filter((p) => p.parada_origen_id === 13)
+    expect(enlazada()).toHaveLength(1)
+    expect(enlazada()[0]).toMatchObject({ salida_id: 2, cita_hora: '10:00' })
+
+    const r = await aplazar(cliente, original, T1, { fecha: '2026-12-11', cita_hora: '12:00', notas: ' Segunda ' })
+    expect(enlazada()).toHaveLength(1)
+    const salida11 = tablas.salidas.find((s) => s.fecha === '2026-12-11')!
+    expect(r).toEqual({ salida_id: salida11.id, parada_id: enlazada()[0].id })
+    expect(enlazada()[0]).toMatchObject({ salida_id: salida11.id, orden: 1, cita_hora: '12:00', notas: 'Segunda' })
+    expect(tablas.paradas.find((p) => p.id === 13)!.confirmacion).toBe('APLAZADA')
+    const dia11 = (await cargarLlamadas(cliente, '2026-12-03'))[0].paradas[2]
+    expect(dia11.aplazada_a).toEqual({ fecha: '2026-12-11', salida_id: salida11.id })
+    // Mismo día, otra hora: se actualiza sin moverla.
+    await aplazar(cliente, original, T1, { fecha: '2026-12-11', cita_hora: '13:30', notas: null })
+    expect(enlazada()[0]).toMatchObject({ salida_id: salida11.id, orden: 1, cita_hora: '13:30', notas: null })
+  })
+
   it('al cargar, la aplazada muestra a dónde fue y la nueva de dónde viene', async () => {
     const { cliente } = bd()
     const original = (await cargarLlamadas(cliente, '2026-12-03'))[0].paradas[0]

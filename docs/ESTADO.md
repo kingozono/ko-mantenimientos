@@ -36,7 +36,7 @@
 2. Probar en incógnito las cuentas de oficina y de técnico (#21, #22, #23).
 3. Probar por tandas las pantallas marcadas «me toca».
 4. En GitHub, poner `pruebas-app` como comprobación obligatoria de `main`.
-5. Decidir sobre la copia nocturna (#35).
+5. Copia nocturna (#35, decidida el 01/12: tarea en S4): instalarla en el servidor siguiendo `copia/README.md` (#100) y hacer una prueba de restauración.
 
 ## Próximas fechas (estimadas)
 

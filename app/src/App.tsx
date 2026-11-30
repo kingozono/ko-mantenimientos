@@ -31,6 +31,8 @@ function ConCola({ cliente, almacen, children }: { cliente: SupabaseClient; alma
   const { estado } = useSesion()
   const usuarioId = estado.tipo === 'dentro' ? estado.perfil.id : null
   return <ProveedorCola cliente={cliente} usuarioId={usuarioId} almacen={almacen}>{children}</ProveedorCola>
+}
+
 function SoloTecnico({ children }: { children: (usuarioId: string) => ReactNode }) {
   const { estado } = useSesion()
   if (estado.tipo === 'dentro' && estado.perfil.rol === 'tecnico') return <>{children(estado.perfil.id)}</>

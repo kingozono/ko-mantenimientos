@@ -1,7 +1,7 @@
 -- Encargo #10 · Trabajos, alcance y equipos. Solo datos ficticios (cliente 9001).
 begin;
 create extension if not exists pgtap with schema extensions;
-select plan(20);
+select plan(21);
 
 insert into public.clientes (codigo_erp, nombre) values ('9001', 'Cliente ficticio');
 insert into public.centros (cliente_id, numero) select id, '01' from public.clientes where codigo_erp = '9001';
@@ -83,6 +83,12 @@ select throws_ok($$ select public.fn_trabajo_identificar('00000000-0000-0000-000
 select throws_ok($$ select public.fn_trabajo_alcance_ajustar('00000000-0000-0000-0000-00000000c005', (select v from k where n='i'), 1, 'prueba') $$,
   'P0001', 'Para quitar un equipo identificado del trabajo hay que rectificar su registro',
   '20. quitar un identificado por ajuste se rechaza: se rectifica');
+
+-- 21. El alcance vigente es el último ajuste aplicado, aunque su hora de transacción sea anterior
+insert into public.trabajo_alcance (trabajo_id, tipo_registro, nivel_detalle, cantidad, motivo, creado_en)
+values ((select v from k where n='s'), 'AJUSTE', 'SIN_CANTIDAD', 5, 'ajuste de prueba', now() - interval '1 hour');
+select is((select alcance_vigente from public.v_trabajos_progreso where trabajo_id = (select v from k where n='s')),
+          5, '21. manda el último ajuste aplicado (orden de registro), no la hora de la transacción');
 
 select * from finish();
 rollback;

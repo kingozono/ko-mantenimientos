@@ -47,7 +47,7 @@ declare
 begin
   select * into v from public.trabajos t where t.id = p_trabajo_id for update;
   if not found then
-    raise exception 'El trabajo % no existe', p_trabajo_id;
+    raise exception 'El trabajo % no existe (o la fila de equipos no existe)', coalesce(p_trabajo_id::text, '?');
   end if;
   if v.estado <> 'ABIERTO' then
     raise exception 'El trabajo % no está abierto (estado %)', p_trabajo_id, v.estado;
@@ -245,11 +245,13 @@ begin
     return v_prev::bigint;
   end if;
 
+  -- Orden de bloqueo común a todas las operaciones: primero el trabajo, después sus equipos.
+  perform public.fn_trabajo_abierto(
+    (select te.trabajo_id from public.trabajo_equipos te where te.id = p_trabajo_equipo_id));
   select * into v_te from public.trabajo_equipos te where te.id = p_trabajo_equipo_id for update;
   if not found or v_te.anulado then
     raise exception 'La fila % de equipos del trabajo no existe o está anulada', p_trabajo_equipo_id;
   end if;
-  perform public.fn_trabajo_abierto(v_te.trabajo_id);
   if v_te.situacion in ('TERMINADO', 'ENTREGADO') then
     raise exception 'Ya está terminado';
   end if;
@@ -300,11 +302,13 @@ begin
   if p_situacion not in ('EN_TALLER', 'PARCIAL') then
     raise exception 'Situación % no permitida aquí (terminar y entregar tienen su propia operación)', p_situacion;
   end if;
+  -- Orden de bloqueo común a todas las operaciones: primero el trabajo, después sus equipos.
+  perform public.fn_trabajo_abierto(
+    (select te.trabajo_id from public.trabajo_equipos te where te.id = p_trabajo_equipo_id));
   select * into v_te from public.trabajo_equipos te where te.id = p_trabajo_equipo_id for update;
   if not found or v_te.anulado then
     raise exception 'La fila % de equipos del trabajo no existe o está anulada', p_trabajo_equipo_id;
   end if;
-  perform public.fn_trabajo_abierto(v_te.trabajo_id);
   if v_te.situacion in ('TERMINADO', 'ENTREGADO') then
     raise exception 'Está terminado: para deshacerlo hay que rectificar';
   end if;
@@ -408,7 +412,8 @@ as
   with alcance as (
     select distinct on (a.trabajo_id) a.trabajo_id, a.nivel_detalle, a.cantidad
     from public.trabajo_alcance a
-    order by a.trabajo_id, a.creado_en desc, a.id desc
+    -- El id respeta el orden real de aplicación (bajo el bloqueo del trabajo); creado_en no.
+    order by a.trabajo_id, a.id desc
   ),
   equipos as (
     select

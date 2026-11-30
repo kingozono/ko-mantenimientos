@@ -1,7 +1,7 @@
 -- Encargo #14 · Albaranes del ERP: vinculación (maestro §5). Solo datos ficticios (cliente 9001).
 begin;
 create extension if not exists pgtap with schema extensions;
-select plan(32);
+select plan(36);
 
 insert into auth.users (id) values ('00000000-0000-0000-0000-00000000ab01'), ('00000000-0000-0000-0000-00000000ab03');
 insert into public.usuarios (id, nombre, rol) values
@@ -153,6 +153,18 @@ end $$;
 select is((select a.plan_id || ' | ' || (e.datos ->> 'motivo') from public.albaranes a, public.eventos e
             where a.numero = 'A-0004' and e.clave_operacion = '00000000-0000-0000-0000-0000000d0601'),
           '9001-01-02 | Su Ref. mal escrita', '31. la oficina asigna el plan, con motivo en el historial');
+select throws_ok($$ select public.fn_albaran_asignar_plan('00000000-0000-0000-0000-0000000d0601',
+  (select id from public.albaranes where numero = 'A-0003'), '9001-01-02', 'Otro albarán', '00000000-0000-0000-0000-00000000ab03') $$,
+  'P0001', 'La clave 00000000-0000-0000-0000-0000000d0601 ya se usó con otros datos', '33. la misma clave con otro albarán: error, no un falso éxito');
+select throws_ok($$ select public.fn_albaran_asignar_plan('00000000-0000-0000-0000-0000000d0601',
+  (select id from public.albaranes where numero = 'A-0004'), '9001-01-01', 'Otro plan', '00000000-0000-0000-0000-00000000ab03') $$,
+  'P0001', 'La clave 00000000-0000-0000-0000-0000000d0601 ya se usó con otros datos', '34. la misma clave con otro plan: error');
+select is(public.fn_albaran_asignar_plan('00000000-0000-0000-0000-0000000d0601',
+  (select id from public.albaranes where numero = 'A-0004'), '9001-01-02', 'Su Ref. mal escrita', '00000000-0000-0000-0000-00000000ab03'),
+  (select id from public.albaranes where numero = 'A-0004'), '35. el reintento idéntico devuelve lo mismo');
+select throws_ok($$ select public.fn_albaran_vincular('00000000-0000-0000-0000-0000000d0201',
+  (select id from public.albaranes where numero = 'A-0005'), (select v from k where n='s'), '00000000-0000-0000-0000-00000000ab03') $$,
+  'P0001', 'La clave 00000000-0000-0000-0000-0000000d0201 ya se usó con otros datos', '36. vincular: la misma clave con otro albarán: error');
 select lives_ok($$ select public.fn_albaran_sin_servicio('00000000-0000-0000-0000-0000000d0602',
   (select id from public.albaranes where numero = 'A-0004'), 'MANTENIMIENTO', 'Hecho fuera de la app') $$,
   '32. y después ya puede crear el servicio para revisión');

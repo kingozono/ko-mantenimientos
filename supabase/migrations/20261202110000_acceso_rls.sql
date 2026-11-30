@@ -578,7 +578,21 @@ begin
       -- función con permisos propios porque el técnico no ve los eventos de la oficina.
       select c.rectificacion_id, c.cerrado into v_rect, v_cerrado
       from public.fn_movil_conflicto(v_trabajo, p_hecho_en, v_autor) c;
-      if v_rect is not null or v_cerrado then
+      -- Con el trabajo ya bloqueado se vuelve a mirar la clave: si otra petición con la misma clave
+      -- la registró mientras se esperaba, esta es un reenvío y devuelve lo mismo.
+      select * into v_ev from public.eventos e where e.clave_operacion = p_clave;
+      if found then
+        if v_ev.autor is distinct from v_autor
+           or (v_ev.tipo = 'movil_en_conflicto' and v_ev.datos ->> 'operacion' is distinct from p_operacion)
+           or (v_ev.tipo <> 'movil_en_conflicto' and v_ev.tipo is distinct from p_operacion) then
+          raise exception 'La clave % ya se usó en otra operación', p_clave;
+        end if;
+        if v_ev.tipo = 'movil_en_conflicto' then
+          return jsonb_build_object('estado', 'CONFLICTO', 'resultado', null,
+            'conflicto_id', (select c.id from public.conflictos c where c.evento_movil_id = v_ev.id));
+        end if;
+        v_reenvio := true;
+      elsif v_rect is not null or v_cerrado then
         insert into public.eventos (clave_operacion, tipo, tabla, registro_id, datos, origen, autor, ocurrido_en)
         values (p_clave, 'movil_en_conflicto', 'trabajos', v_trabajo::text,
                 jsonb_build_object('operacion', p_operacion, 'args', coalesce(p_args, '{}'::jsonb),
@@ -776,7 +790,6 @@ alter function public.fn_trabajo_equipo_situacion(uuid, bigint, text, text, uuid
 alter function public.fn_trabajo_alcance_ajustar(uuid, bigint, integer, text, uuid, text) security definer;
 alter function public.fn_trabajo_registrar_resultado(uuid, bigint, date, boolean, smallint, text, uuid, text) security definer;
 alter function public.fn_trabajo_entregar(uuid, bigint, date, bigint[], uuid, text) security definer;
-alter function public.fn_albaran_vincular(uuid, bigint, bigint, uuid, text) security definer;
 alter function public.fn_albaran_sin_servicio(uuid, bigint, text, text, boolean, uuid, text) security definer;
 
 -- 6.7 Funciones internas: ya no las llama directamente la app (solo las funciones de negocio).
@@ -933,7 +946,13 @@ begin
   if v_quien.rol = 'tecnico' then
     raise exception 'Solo administración asigna planes a albaranes';
   end if;
+  -- Reintento: solo con los mismos datos (mismo albarán y mismo plan); si no, error.
   if public.fn_evento_existente(p_clave) is not null then
+    if not exists (select 1 from public.eventos e
+                   where e.clave_operacion = p_clave and e.registro_id = p_albaran_id::text
+                     and e.datos ->> 'plan' = p_plan_id) then
+      raise exception 'La clave % ya se usó con otros datos', p_clave;
+    end if;
     return p_albaran_id;
   end if;
   if length(trim(coalesce(p_motivo, ''))) = 0 then
@@ -968,3 +987,74 @@ end $$;
 
 revoke all on function public.fn_albaran_asignar_plan(uuid, bigint, text, text, uuid, text) from public, anon;
 grant execute on function public.fn_albaran_asignar_plan(uuid, bigint, text, text, uuid, text) to authenticated;
+
+
+-- 6.11 Vincular albarán: quién llama antes que la clave; un reintento solo con los mismos datos.
+create or replace function public.fn_albaran_vincular(
+  p_clave uuid, p_albaran_id bigint, p_servicio_id bigint,
+  p_autor uuid default null, p_origen text default 'OFICINA'
+)
+returns bigint
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  v_quien   record;
+  v_alb     public.albaranes;
+  v_serv    public.servicios;
+  v_ven     record;
+  v_manual  boolean;
+  v_dias    integer;
+begin
+  select * into v_quien from public.fn_autor_rol(p_autor);
+  if v_quien.rol = 'tecnico' then
+    raise exception 'Solo administración vincula albaranes';
+  end if;
+  -- Reintento: solo con los mismos datos (mismo albarán y mismo servicio); si no, error.
+  if public.fn_evento_existente(p_clave) is not null then
+    if not exists (select 1 from public.eventos e
+                   where e.clave_operacion = p_clave and e.registro_id = p_albaran_id::text
+                     and (e.datos ->> 'servicio_id')::bigint = p_servicio_id) then
+      raise exception 'La clave % ya se usó con otros datos', p_clave;
+    end if;
+    return p_albaran_id;
+  end if;
+
+  select * into v_serv from public.servicios s where s.id = p_servicio_id;
+  if not found or v_serv.anulado then
+    raise exception 'El servicio % no existe o está anulado', p_servicio_id;
+  end if;
+  select * into v_alb from public.albaranes a where a.id = p_albaran_id for update;
+  if not found then
+    raise exception 'El albarán % no existe', p_albaran_id;
+  end if;
+  if v_alb.servicio_id is not null then
+    raise exception 'El albarán ya está vinculado al servicio %', v_alb.servicio_id;
+  end if;
+  if v_alb.plan_id is not null and v_alb.plan_id <> v_serv.plan_id then
+    raise exception 'El albarán es del plan % y el servicio del plan %', v_alb.plan_id, v_serv.plan_id;
+  end if;
+
+  select * into v_ven from public.v_trabajos_ventana_albaran v where v.trabajo_id = v_serv.trabajo_id;
+  v_manual := not (v_alb.origen = 'IMPORTADO' and v_alb.serie = '2' and v_ven.trabajo_id is not null
+                   and v_alb.fecha >= v_ven.desde and (v_ven.hasta is null or v_alb.fecha <= v_ven.hasta));
+  if v_manual and v_ven.entrega is not null then
+    v_dias := v_alb.fecha - v_ven.entrega;
+  end if;
+
+  update public.albaranes
+     set servicio_id = v_serv.id, plan_id = coalesce(plan_id, v_serv.plan_id),
+         vinculado_en = now(), vinculado_por = v_quien.autor,
+         vinculo_manual = v_manual, dias_retraso = v_dias
+   where id = v_alb.id;
+
+  perform public.fn_evento_registrar(
+    p_clave, 'albaran_vincular', 'albaranes', v_alb.id::text,
+    jsonb_build_object('servicio_id', v_serv.id, 'manual', v_manual, 'dias_retraso', v_dias),
+    p_origen, v_quien.autor);
+  return v_alb.id;
+end $$;
+
+revoke all on function public.fn_albaran_vincular(uuid, bigint, bigint, uuid, text) from public, anon;
+grant execute on function public.fn_albaran_vincular(uuid, bigint, bigint, uuid, text) to authenticated;

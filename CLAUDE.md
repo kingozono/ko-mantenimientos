@@ -22,7 +22,7 @@ KO-MTO: app web de mantenimientos (Supabase + web en Cloudflare). Lee `docs/DECI
 ## Flujo (desde el 30/11/2026: Claude integra y aplica)
 
 1. Encargo → rama → cambio + pruebas → PR (`Closes #n`).
-2. Esperar Actions (`guardia-datos`, `pruebas-bd`) y la revisión de Codex del **último commit**.
+2. Esperar Actions (`guardia-datos`, `pruebas-bd`, `pruebas-app`) y la revisión de Codex del **último commit**.
 3. Si hay P0/P1: corregir, responder al comentario, resolver la conversación y pedir `@codex review`. Máximo 3 vueltas; si persiste, decisión para administración en 5 líneas con las dos posturas.
 4. **Claude integra** (squash) solo si se cumplen las cuatro condiciones:
    - pruebas en verde;

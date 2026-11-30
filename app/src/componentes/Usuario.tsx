@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { useSesion } from '../lib/sesion'
+import { esOficina, useSesion } from '../lib/sesion'
 
 export function Usuario() {
   const { estado, salir } = useSesion()
@@ -18,7 +18,7 @@ export function Usuario() {
 
   return (
     <>
-      <span className="usuario">{nombre} · {rol === 'administracion' ? 'Oficina' : 'Técnico'}</span>
+      <span className="usuario">{nombre} · {esOficina(rol) ? 'Oficina' : 'Técnico'}</span>
       <button onClick={() => void cerrar()} disabled={cerrando}>{cerrando ? 'Cerrando…' : 'Cerrar sesión'}</button>
       {error && <p className="error error-flotante" role="alert">{error}</p>}
     </>

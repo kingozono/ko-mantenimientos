@@ -12,7 +12,7 @@ Migración: `supabase/migrations/20261130100000_esquema_v3.sql`. 20 tablas (las 
 
 ## Por qué `usuarios` es así
 
-`usuarios` es el perfil de cada cuenta de acceso de Supabase (`auth.users`): nombre, **rol** (`administracion` | `tecnico`) y `activo`.
+`usuarios` es el perfil de cada cuenta de acceso de Supabase (`auth.users`): nombre, **rol** (`administracion` | `oficina` | `tecnico`, desde #16) y `activo`.
 
 - Los permisos por fila se escribirán por **rol**, no por nombre: hoy hay un técnico, mañana puede haber más sin tocar las reglas.
 - Cada registro que crea o cambia alguien (`trabajo_equipos.actualizado_por`, `servicios.creado_por`, `trabajo_alcance.autor`, `rectificaciones.autor`, `eventos.autor`) apunta a `usuarios`. Así se puede aplicar la regla de rectificación: el técnico rectifica **sus** registros mientras el trabajo está abierto; la oficina, siempre.

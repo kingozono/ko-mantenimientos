@@ -2,14 +2,29 @@
 -- incluidas las funciones auxiliares que llaman las operaciones; `anon`, nada.
 begin;
 create extension if not exists pgtap with schema extensions;
-select plan(2);
+select plan(3);
+
+-- Internas: solo las llaman las funciones de negocio (#17). Disparadores: no se ejecutan a mano.
+create temp table internas (nombre text);
+insert into internas values ('fn_evento_existente'), ('fn_evento_registrar'), ('fn_trabajo_abierto'), ('fn_autor_rol'),
+  ('fn_movil_ejecutar'), ('fn_movil_trabajo'), ('fn_movil_conflicto'), ('fn_trabajo_equipo_vigente'),
+  ('fn_sellar_autor'), ('fn_autoria_inmutable'), ('fn_trabajo_asignar_tecnico');
 
 select is(
   (select count(*)::int
    from pg_proc p join pg_namespace n on n.oid = p.pronamespace
    where n.nspname = 'public' and p.proname like 'fn\_%'
+     and p.proname not in (select nombre from internas)
      and not has_function_privilege('authenticated', p.oid, 'execute')),
-  0, '1. authenticated puede ejecutar todas las funciones fn_ de public (incluidas las auxiliares)');
+  0, '1. authenticated puede ejecutar todas las funciones de negocio');
+
+select is(
+  (select count(*)::int
+   from pg_proc p join pg_namespace n on n.oid = p.pronamespace
+   where n.nspname = 'public' and p.proname in (select nombre from internas)
+     and p.proname not in ('fn_sellar_autor', 'fn_autoria_inmutable', 'fn_trabajo_asignar_tecnico')
+     and has_function_privilege('authenticated', p.oid, 'execute')),
+  0, '3. authenticated no ejecuta las funciones internas');
 
 select is(
   (select count(*)::int

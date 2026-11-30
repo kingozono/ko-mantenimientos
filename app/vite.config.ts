@@ -1,11 +1,31 @@
 /// <reference types="vitest/config" />
 // KO-MTO · Web (oficina en PC, técnico en Android). Repositorio público: sin datos ni claves.
-import { defineConfig } from 'vite'
+import { defineConfig, loadEnv, type Plugin } from 'vite'
 import react from '@vitejs/plugin-react'
 import { VitePWA } from 'vite-plugin-pwa'
+import { esClaveDeServicio } from './src/lib/claves.ts'
+
+// Vite copia las variables VITE_* dentro del JavaScript que descarga el navegador.
+// Si la clave es la de servicio, se para ANTES de servir o compilar: nunca llega al navegador.
+function sinClaveDeServicio(): Plugin {
+  return {
+    name: 'ko-mto-sin-clave-de-servicio',
+    enforce: 'pre',
+    config(_, { mode }) {
+      const env = { ...loadEnv(mode, process.cwd(), 'VITE_'), ...process.env }
+      if (esClaveDeServicio(env.VITE_SUPABASE_ANON_KEY ?? '')) {
+        throw new Error(
+          'VITE_SUPABASE_ANON_KEY es la clave de servicio (service_role / sb_secret_). ' +
+            'No se sirve ni se compila la web con ella: pon la clave pública (anon / publishable).',
+        )
+      }
+    },
+  }
+}
 
 export default defineConfig({
   plugins: [
+    sinClaveDeServicio(),
     react(),
     VitePWA({
       // La app avisa cuando hay versión nueva; no recarga sola (no se pierde lo que se está escribiendo).

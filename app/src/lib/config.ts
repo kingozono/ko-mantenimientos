@@ -1,22 +1,11 @@
 // Configuración de Supabase desde variables de entorno (fichero .env.local o panel de Cloudflare).
 // Nunca se escribe una clave en el código. Repositorio público.
 
+import { esClaveDeServicio } from './claves'
+
 export type Config =
   | { ok: true; url: string; clave: string }
   | { ok: false; motivo: string }
-
-/** Devuelve el rol que lleva una clave JWT antigua (anon / service_role), o null. */
-function rolDeClaveJwt(clave: string): string | null {
-  const partes = clave.split('.')
-  if (partes.length !== 3) return null
-  try {
-    const json = atob(partes[1].replace(/-/g, '+').replace(/_/g, '/'))
-    const rol = (JSON.parse(json) as { role?: unknown }).role
-    return typeof rol === 'string' ? rol : null
-  } catch {
-    return null
-  }
-}
 
 export function leerConfig(env: Record<string, string | undefined>): Config {
   const url = (env.VITE_SUPABASE_URL ?? '').trim()
@@ -25,7 +14,7 @@ export function leerConfig(env: Record<string, string | undefined>): Config {
     return { ok: false, motivo: 'Faltan VITE_SUPABASE_URL y VITE_SUPABASE_ANON_KEY (ver app/.env.example).' }
   }
   // La clave de servicio salta los permisos por fila: jamás en una web.
-  if (clave.startsWith('sb_secret_') || rolDeClaveJwt(clave) === 'service_role') {
+  if (esClaveDeServicio(clave)) {
     return { ok: false, motivo: 'La clave configurada es la de servicio (service_role). Usa la clave pública (anon).' }
   }
   let u: URL

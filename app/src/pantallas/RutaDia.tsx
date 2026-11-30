@@ -1,6 +1,6 @@
 // Pantalla del técnico: ruta del día. Pensada para el móvil y una mano: tarjetas grandes, botones
 // de 48 px abajo de cada tarjeta y lo importante arriba (orden, acción, hora y cliente).
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
 import type { SupabaseClient } from '@supabase/supabase-js'
 import { cargarRuta, enlaceMapas, enlaceTelefono, guardarCopia, hoyEnEspana, leerCopia, type Accion, type Ruta } from '../lib/ruta'
@@ -28,23 +28,28 @@ export function RutaDia({ cliente, usuarioId }: { cliente: SupabaseClient; usuar
   const fecha = params.get('fecha') ?? hoyEnEspana()
   const [estado, setEstado] = useState<Estado>({ tipo: 'cargando' })
 
+  // Cada lectura lleva su número. Al salir de la pantalla (p. ej. al cerrar sesión) se invalidan
+  // todas: una respuesta que llegue tarde no vuelve a guardar la ruta en el móvil ni la pinta.
+  const vigente = useRef(0)
+  useEffect(() => () => { vigente.current++ }, [])
+
   const leer = useCallback(() => {
-    let vivo = true
+    const yo = ++vigente.current
+    const sigue = () => vigente.current === yo
     setEstado((e) => (e.tipo === 'ok' ? e : { tipo: 'cargando' }))
     cargarRuta(cliente, usuarioId, fecha)
       .then((ruta) => {
-        if (!vivo) return
+        if (!sigue()) return
         guardarCopia(usuarioId, ruta)
         setEstado({ tipo: 'ok', ruta, copia: false })
       })
       .catch((e: Error) => {
-        if (!vivo) return
+        if (!sigue()) return
         const copia = leerCopia(usuarioId, fecha)
         setEstado(copia ? { tipo: 'ok', ruta: copia, copia: true } : { tipo: 'error', mensaje: e.message })
       })
-    return () => { vivo = false }
   }, [cliente, usuarioId, fecha])
-  useEffect(leer, [leer])
+  useEffect(() => { leer() }, [leer])
 
   if (estado.tipo === 'cargando') return <p className="suave">Cargando la ruta…</p>
   if (estado.tipo === 'error') {

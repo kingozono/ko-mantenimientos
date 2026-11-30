@@ -1,6 +1,9 @@
 // Ruta del día del técnico (#28) con datos ficticios.
 import { describe, expect, it } from 'vitest'
-import { render, screen, within } from '@testing-library/react'
+import { act, render, screen, within } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
+import { MENSAJES } from '../lib/errores'
+import { consultaFalsa } from '../pruebas/consultaFalsa'
 import { MemoryRouter } from 'react-router-dom'
 import { App } from '../App'
 import { clienteFalso } from '../pruebas/clienteFalso'
@@ -60,6 +63,57 @@ describe('Ruta del día', () => {
     montar({ errorTabla: 'Failed to fetch' }, '/ruta?fecha=2026-12-04')
     expect(await screen.findByRole('alert')).toHaveTextContent('No se ha podido leer la ruta')
     expect(screen.getByRole('button', { name: 'Reintentar' })).toBeInTheDocument()
+  })
+
+  it('al reabrir la app sin cobertura se ve la ruta guardada (sin cerrar la sesión)', async () => {
+    montar()                                                     // con red: guarda perfil y ruta
+    await screen.findByText('2 paradas (y 1 aplazada)')
+    document.body.innerHTML = ''
+    const f = montar({ sinRed: true })                           // se reabre en modo avión
+    expect(await screen.findByRole('status')).toHaveTextContent('Sin conexión: es la ruta guardada')
+    expect(paradas()).toHaveLength(3)
+    expect(f.auth.signOut).not.toHaveBeenCalled()
+  })
+
+  it('sin cobertura y sin perfil comprobado antes: pide esperar, sin cerrar la sesión', async () => {
+    const f = montar({ sinRed: true })
+    expect(await screen.findByRole('alert')).toHaveTextContent(MENSAJES.sinConexion)
+    expect(f.auth.signOut).not.toHaveBeenCalled()
+  })
+
+  it('al volver la red se comprueba de nuevo la cuenta: si ya no tiene acceso, sale', async () => {
+    localStorage.setItem('ko-mto-perfil', JSON.stringify({ id: '00000000-0000-4000-8000-000000000001', nombre: 'Técnico ficticio', rol: 'tecnico' }))
+    // El mismo objeto de opciones lo usa el cliente falso: cambiar sinRed simula que vuelve la red.
+    const opciones = { sesionInicial: true, tablas: tablasRuta(), sinRed: true, perfil: { nombre: 'Técnico ficticio', rol: 'tecnico', activo: false } }
+    const f = clienteFalso(opciones)
+    render(<MemoryRouter initialEntries={['/ruta?fecha=2026-12-02']}><App config={configOk} cliente={f.cliente} /></MemoryRouter>)
+    expect(await screen.findByRole('link', { name: 'Ruta' })).toBeInTheDocument()   // dentro con el perfil guardado
+    opciones.sinRed = false
+    act(() => { window.dispatchEvent(new Event('online')) })
+    expect(await screen.findByText(MENSAJES.sinPerfil)).toBeInTheDocument()
+    expect(f.auth.signOut).toHaveBeenCalled()
+    expect(localStorage.getItem('ko-mto-perfil')).toBeNull()
+  })
+
+  it('una actualización que llega después de cerrar sesión no vuelve a guardar la ruta en el móvil', async () => {
+    const f = montar()
+    await screen.findByText('2 paradas (y 1 aplazada)')
+    let soltar: () => void = () => {}
+    const espera = new Promise<void>((ok) => { soltar = ok })
+    const tablas = tablasRuta()
+    f.from.mockImplementation(((t: string) => {
+      const q = consultaFalsa((tablas as Record<string, Record<string, unknown>[]>)[t] ?? [])
+      const then = q.then.bind(q)
+      q.then = ((ok, mal) => espera.then(() => then(ok, mal))) as typeof q.then
+      return q
+    }) as never)
+    const u = userEvent.setup()
+    await u.click(screen.getByRole('button', { name: 'Actualizar' }))         // se queda esperando
+    await u.click(screen.getByRole('button', { name: 'Cerrar sesión' }))
+    expect(await screen.findByRole('button', { name: 'Entrar' })).toBeInTheDocument()
+    expect(localStorage.getItem('ko-mto-ruta')).toBeNull()
+    await act(async () => { soltar(); await espera; await new Promise((r) => setTimeout(r, 0)) })
+    expect(localStorage.getItem('ko-mto-ruta')).toBeNull()                     // la respuesta tardía se ignora
   })
 
   it('el técnico entra directamente en su ruta', async () => {

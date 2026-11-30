@@ -1,0 +1,122 @@
+import { useCallback, useEffect, useState } from 'react'
+import { Link, useParams } from 'react-router-dom'
+import type { SupabaseClient } from '@supabase/supabase-js'
+import { AvisoConflictos } from '../componentes/AvisoConflictos'
+import { claseEstado, fechaCorta } from '../lib/vencimientos'
+import { cargarFicha, fechaHora, nombreEvento, situacionFisica, titularVencimiento, type Ficha } from '../lib/ficha'
+
+type Carga = { tipo: 'cargando' } | { tipo: 'error'; mensaje: string } | { tipo: 'no' } | { tipo: 'ok'; ficha: Ficha }
+
+const TEXTO_DETALLE: Record<string, string> = {
+  IDENTIFICADOS: 'Equipos identificados', CANTIDAD: 'Por cantidad', MIXTO: 'Mixto', SIN_CANTIDAD: 'Sin cantidad',
+}
+
+export function FichaPlan({ cliente }: { cliente: SupabaseClient }) {
+  const { planId = '' } = useParams()
+  const [carga, setCarga] = useState<Carga>({ tipo: 'cargando' })
+
+  const leer = useCallback(() => {
+    let vivo = true
+    setCarga({ tipo: 'cargando' })
+    cargarFicha(cliente, planId)
+      .then((ficha) => vivo && setCarga(ficha ? { tipo: 'ok', ficha } : { tipo: 'no' }))
+      .catch((e: Error) => vivo && setCarga({ tipo: 'error', mensaje: e.message }))
+    return () => { vivo = false }
+  }, [cliente, planId])
+  useEffect(leer, [leer])
+
+  if (carga.tipo === 'cargando') return <p className="suave">Cargando…</p>
+  if (carga.tipo === 'error') return <p className="error" role="alert">No se ha podido leer el plan: {carga.mensaje}</p>
+  if (carga.tipo === 'no') return <section><h1>Plan {planId}</h1><p>No existe o no tienes permiso para verlo.</p></section>
+
+  const { plan, venc, trabajos, equipos, servicios, eventos, conflictos } = carga.ficha
+  const c = plan.centros
+  return (
+    <section className="ficha">
+      <p className="suave"><Link to="/vencimientos">← Vencimientos</Link></p>
+      <h1><span className="mono">{plan.id}</span> · {c?.clientes?.nombre ?? '—'}</h1>
+      <p className="suave">{[c?.nombre, c?.direccion, [c?.codigo_postal, c?.poblacion].filter(Boolean).join(' ')].filter(Boolean).join(' · ') || 'Sin dirección'}</p>
+
+      <AvisoConflictos conflictos={conflictos} cliente={cliente} alResolver={leer} />
+
+      <div className="resumen-plan">
+        <div className="bloque">
+          <h2>Vencimiento</h2>
+          <p className="titular">
+            <span className={`estado ${claseEstado(venc?.estado ?? '—')}`}>{titularVencimiento(venc, plan.situacion)}</span>
+            {venc?.prioridad && <span className={`prioridad p${venc.prioridad.slice(1)}`}>{venc.prioridad}</span>}
+            {plan.reclama && <span className="reclama">Reclama</span>}
+          </p>
+          <ul className="datos">
+            <li>Último servicio vigente: {fechaCorta(venc?.ultimo_servicio_vigente ?? null)}</li>
+            <li>Periodicidad: {venc?.periodicidad_aplicada ? `${venc.periodicidad_aplicada} meses` : '—'}
+              {venc?.periodicidad_origen ? ` (${venc.periodicidad_origen.toLowerCase()})` : ''} · {plan.nivel_periodicidad.toLowerCase()}</li>
+            {plan.fecha_programada && <li>Programado: {fechaCorta(plan.fecha_programada)}</li>}
+            <li>Situación del cliente: {plan.situacion}</li>
+          </ul>
+        </div>
+        <div className="bloque">
+          <h2>Equipos ahora</h2>
+          <ul className="situacion-fisica">
+            {situacionFisica(trabajos, equipos).map((f) => <li key={f}>{f}</li>)}
+          </ul>
+          <ul className="datos suave">
+            <li>{TEXTO_DETALLE[plan.nivel_detalle] ?? plan.nivel_detalle}
+              {plan.cantidad_prevista != null ? ` · ${plan.cantidad_prevista} previstos` : ''}
+              {plan.descripcion_equipos ? ` · ${plan.descripcion_equipos}` : ''}</li>
+            <li>Mantenimiento en {plan.donde_se_hace === 'CENTRO' ? 'el centro del cliente' : 'taller'}</li>
+          </ul>
+        </div>
+      </div>
+
+      {trabajos.length > 0 && (
+        <>
+          <h2>Trabajos</h2>
+          <table className="lista">
+            <thead><tr><th>Trabajo</th><th>Tipo</th><th>Estado</th><th className="num">Alcance</th><th className="num">Terminados</th><th className="num">Pend. entrega</th><th className="num">Entregados</th></tr></thead>
+            <tbody>
+              {trabajos.map((t) => (
+                <tr key={t.trabajo_id}>
+                  <td data-etiqueta="Trabajo"><span className="valor mono">{t.trabajo_id}</span></td>
+                  <td data-etiqueta="Tipo"><span className="valor">{t.tipo}</span></td>
+                  <td data-etiqueta="Estado"><span className="valor">{t.estado}</span></td>
+                  <td data-etiqueta="Alcance" className="num"><span className="valor">{t.alcance_vigente ?? 'sin cantidad'}</span></td>
+                  <td data-etiqueta="Terminados" className="num"><span className="valor">{t.terminados}</span></td>
+                  <td data-etiqueta="Pend. entrega" className="num"><span className="valor">{t.pendientes_entrega}</span></td>
+                  <td data-etiqueta="Entregados" className="num"><span className="valor">{t.entregados}</span></td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </>
+      )}
+
+      <h2>Historial de servicios</h2>
+      {servicios.length === 0 ? <p className="suave">Sin servicios.</p> : (
+        <ul className="historial">
+          {servicios.map((s) => (
+            <li key={s.id} className={s.anulado ? 'anulado' : undefined}>
+              <span className="mono">{fechaCorta(s.fecha)}</span> · {s.tipo} · {s.resultado}
+              <span className="suave"> · {s.origen.toLowerCase()}{s.trabajo_id ? ` · trabajo ${s.trabajo_id}` : ''}</span>
+              {s.anulado && <span className="etiqueta">Anulado</span>}
+              {s.revisar && <span className="etiqueta">Revisar</span>}
+              {s.notas && <div className="suave pequeno">{s.notas}</div>}
+            </li>
+          ))}
+        </ul>
+      )}
+
+      <h2>Eventos</h2>
+      {eventos.length === 0 ? <p className="suave">Sin eventos.</p> : (
+        <ul className="historial">
+          {eventos.map((e) => (
+            <li key={e.id}>
+              <span className="mono">{fechaHora(e.ocurrido_en)}</span> · {nombreEvento(e.tipo)}
+              <span className="suave"> · {e.origen === 'MOVIL' ? 'móvil' : e.origen.toLowerCase()}</span>
+            </li>
+          ))}
+        </ul>
+      )}
+    </section>
+  )
+}

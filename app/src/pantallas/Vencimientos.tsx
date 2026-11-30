@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react'
-import { useSearchParams } from 'react-router-dom'
+import { Link, useSearchParams } from 'react-router-dom'
 import type { SupabaseClient } from '@supabase/supabase-js'
 import {
   SIN_PRIORIDAD, SIN_ZONA, cargarVencimientos, claseEstado, fechaCorta, filtrar, opciones, ordenar,
@@ -114,7 +114,7 @@ export function Vencimientos({ cliente }: { cliente: SupabaseClient }) {
                       </span>
                     </td>
                     <td data-etiqueta="Estado"><span className="valor"><span className={`estado ${claseEstado(x.estado)}`}>{x.estado}</span></span></td>
-                    <td data-etiqueta="Plan" className="mono"><span className="valor">{x.plan_id}</span></td>
+                    <td data-etiqueta="Plan" className="mono"><span className="valor"><Link to={`/planes/${x.plan_id}`}>{x.plan_id}</Link></span></td>
                     <td data-etiqueta="Cliente · centro"><span className="valor">{x.cliente}{x.centro ? <span className="suave"> · {x.centro}</span> : null}</span></td>
                     <td data-etiqueta="Población"><span className="valor">{x.poblacion || '—'}</span></td>
                     <td data-etiqueta="Zona"><span className="valor">{x.zona || '—'}</span></td>

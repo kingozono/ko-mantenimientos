@@ -1,0 +1,187 @@
+// Ficha del plan (#25): vencimiento y situación física de los equipos a la vez, historial y
+// conflictos abiertos. Todo se lee de la base de datos (vistas y tablas); aquí solo se junta y
+// se redacta. Repositorio público: sin datos.
+import type { SupabaseClient } from '@supabase/supabase-js'
+import { fechaCorta } from './vencimientos'
+
+export type Plan = {
+  id: string
+  periodicidad_meses: number | null
+  nivel_periodicidad: string
+  situacion: string
+  reclama: boolean
+  fecha_programada: string | null
+  nivel_detalle: string
+  cantidad_prevista: number | null
+  descripcion_equipos: string | null
+  donde_se_hace: string
+  notas: string | null
+  centros: {
+    nombre: string | null; direccion: string | null; codigo_postal: string | null; poblacion: string | null
+    telefono: string | null; contacto: string | null; clientes: { nombre: string; codigo_erp: string } | null
+  } | null
+}
+
+export type Vencimiento = {
+  plan_id: string; estado: string; prioridad: string | null; vencimiento: string | null; dias: number | null
+  ultimo_servicio_vigente: string | null; periodicidad_aplicada: number | null; periodicidad_origen: string | null
+}
+
+export type Progreso = {
+  trabajo_id: number; plan_id: string; tipo: string; estado: string; nivel_detalle: string | null
+  alcance_vigente: number | null; terminados: number; pendientes: number; pendientes_entrega: number; entregados: number
+  completo: boolean
+}
+
+export type EquipoTrabajo = {
+  id: number; trabajo_id: number; equipo_id: number | null; cantidad: number; situacion: string; anulado: boolean
+}
+
+export type Servicio = {
+  id: number; trabajo_id: number | null; tipo: string; resultado: string; fecha: string; origen: string
+  anulado: boolean; revisar: boolean; notas: string | null
+}
+
+export type Evento = {
+  id: number; tipo: string; tabla: string | null; registro_id: string | null; datos: Record<string, unknown>
+  origen: string; ocurrido_en: string; registrado_en: string
+}
+
+export type Conflicto = {
+  conflicto_id: number; trabajo_id: number; plan_id: string; motivo: string | null
+  operacion_movil: string | null; datos_movil: Record<string, unknown> | null
+  hecho_en_movil: string; recibido_en: string
+  motivo_rectificacion: string | null; rectificado_en: string | null; creado_en: string
+}
+
+export type Ficha = {
+  plan: Plan
+  venc: Vencimiento | null
+  trabajos: Progreso[]
+  equipos: EquipoTrabajo[]
+  servicios: Servicio[]
+  eventos: Evento[]
+  conflictos: Conflicto[]
+}
+
+function comprobar<T>(r: { data: T | null; error: { message: string } | null }): T {
+  if (r.error) throw new Error(r.error.message)
+  return r.data as T
+}
+
+export async function cargarFicha(cliente: SupabaseClient, planId: string): Promise<Ficha | null> {
+  const plan = comprobar(await cliente.from('planes')
+    .select('*, centros(nombre, direccion, codigo_postal, poblacion, telefono, contacto, clientes(nombre, codigo_erp))')
+    .eq('id', planId).maybeSingle()) as Plan | null
+  if (!plan) return null
+
+  const [venc, trabajos, servicios, conflictos, evPlan] = await Promise.all([
+    cliente.from('v_vencimientos').select('*').eq('plan_id', planId).maybeSingle().then(comprobar),
+    cliente.from('v_trabajos_progreso').select('*').eq('plan_id', planId).order('trabajo_id', { ascending: false }).then(comprobar),
+    cliente.from('servicios').select('*').eq('plan_id', planId).order('fecha', { ascending: false }).limit(200).then(comprobar),
+    cliente.from('v_conflictos_abiertos').select('*').eq('plan_id', planId).order('creado_en').then(comprobar),
+    cliente.from('eventos').select('*').eq('datos->>plan_id', planId).order('ocurrido_en', { ascending: false }).limit(200).then(comprobar),
+  ])
+  const ids = ((trabajos ?? []) as Progreso[]).map((t) => t.trabajo_id)
+  const abiertos = ((trabajos ?? []) as Progreso[]).filter((t) => t.estado === 'ABIERTO').map((t) => t.trabajo_id)
+
+  const [equipos, evTrabajo, evDatos] = ids.length
+    ? await Promise.all([
+        abiertos.length
+          ? cliente.from('trabajo_equipos').select('*').in('trabajo_id', abiertos).eq('anulado', false).then(comprobar)
+          : Promise.resolve([]),
+        cliente.from('eventos').select('*').eq('tabla', 'trabajos').in('registro_id', ids.map(String))
+          .order('ocurrido_en', { ascending: false }).limit(200).then(comprobar),
+        cliente.from('eventos').select('*').in('datos->>trabajo_id', ids.map(String))
+          .order('ocurrido_en', { ascending: false }).limit(200).then(comprobar),
+      ])
+    : [[], [], []]
+
+  const porId = new Map<number, Evento>()
+  for (const e of [...(evPlan as Evento[] ?? []), ...(evTrabajo as Evento[] ?? []), ...(evDatos as Evento[] ?? [])]) porId.set(e.id, e)
+  const eventos = [...porId.values()].sort((a, b) => b.ocurrido_en.localeCompare(a.ocurrido_en))
+
+  return {
+    plan,
+    venc: (venc as Vencimiento | null) ?? null,
+    trabajos: (trabajos ?? []) as Progreso[],
+    equipos: (equipos ?? []) as EquipoTrabajo[],
+    servicios: (servicios ?? []) as Servicio[],
+    eventos,
+    conflictos: (conflictos ?? []) as Conflicto[],
+  }
+}
+
+/** «AL DÍA · vence 15/12/2026», «FALTA FECHA», «— · BAJA». */
+export function titularVencimiento(v: Vencimiento | null, situacion: string): string {
+  if (!v) return 'Sin datos de vencimiento'
+  if (v.estado === '—') return `— · ${situacion}`
+  if (!v.vencimiento) return v.estado
+  return `${v.estado} · vence ${fechaCorta(v.vencimiento)}`
+}
+
+const plural = (n: number, uno: string, varios: string) => `${n} ${n === 1 ? uno : varios}`
+
+const TEXTO_SITUACION: Record<string, (n: number) => string> = {
+  EN_CLIENTE: (n) => `${plural(n, 'equipo', 'equipos')} en el cliente`,
+  RECOGIDO: (n) => `${plural(n, 'equipo recogido', 'equipos recogidos')}, camino del taller`,
+  EN_TALLER: (n) => `${plural(n, 'equipo', 'equipos')} en taller`,
+  PARCIAL: (n) => `${plural(n, 'equipo', 'equipos')} en taller, a medias`,
+  TERMINADO: (n) => `${plural(n, 'equipo', 'equipos')} en taller, ${n === 1 ? 'pendiente' : 'pendientes'} de entrega`,
+  ENTREGADO: (n) => `${plural(n, 'equipo entregado', 'equipos entregados')}`,
+}
+const ORDEN_SITUACION = ['TERMINADO', 'PARCIAL', 'EN_TALLER', 'RECOGIDO', 'EN_CLIENTE', 'ENTREGADO']
+
+/**
+ * Dónde están los equipos de los trabajos abiertos, en frases: «2 equipos en taller, pendientes de
+ * entrega». Si el alcance tiene más equipos de los anotados, se dice cuántos faltan por anotar.
+ */
+export function situacionFisica(trabajos: Progreso[], equipos: EquipoTrabajo[]): string[] {
+  const abiertos = trabajos.filter((t) => t.estado === 'ABIERTO')
+  if (abiertos.length === 0) return ['Sin trabajos abiertos: los equipos están en el cliente.']
+  const suma = new Map<string, number>()
+  for (const e of equipos) {
+    if (e.anulado || !abiertos.some((t) => t.trabajo_id === e.trabajo_id)) continue
+    suma.set(e.situacion, (suma.get(e.situacion) ?? 0) + e.cantidad)
+  }
+  const frases = ORDEN_SITUACION.filter((s) => suma.get(s)).map((s) => TEXTO_SITUACION[s](suma.get(s)!))
+  const anotados = [...suma.values()].reduce((a, b) => a + b, 0)
+  const previstos = abiertos.reduce((a, t) => a + (t.alcance_vigente ?? 0), 0)
+  if (previstos > anotados) frases.push(`${plural(previstos - anotados, 'equipo previsto', 'equipos previstos')} sin anotar todavía`)
+  if (frases.length === 0) frases.push('Trabajo abierto, sin equipos anotados todavía.')
+  return frases
+}
+
+const NOMBRE_EVENTO: Record<string, string> = {
+  trabajo_abrir: 'Trabajo abierto',
+  trabajo_recoger: 'Recogida',
+  trabajo_identificar: 'Equipo identificado',
+  trabajo_equipo_terminar: 'Equipo terminado',
+  trabajo_equipo_situacion: 'Cambio de situación de un equipo',
+  trabajo_alcance_ajustar: 'Ajuste del alcance',
+  trabajo_registrar_resultado: 'Resultado registrado',
+  trabajo_entregar: 'Entrega',
+  rectificar: 'Rectificación',
+  movil_en_conflicto: 'Anotación del móvil en conflicto',
+  conflicto_resolver: 'Conflicto resuelto',
+  albaran_vincular: 'Albarán vinculado',
+  pedidos_generar: 'Pedido para el ERP',
+  MIGRACION_SERVICIO: 'Servicio cargado del Excel',
+  MIGRACION_SERVICIO_ANULADO: 'Servicio del Excel anulado',
+}
+export const nombreEvento = (tipo: string) => NOMBRE_EVENTO[tipo] ?? tipo
+
+const NOMBRE_OPERACION: Record<string, string> = {
+  trabajo_abrir: 'abrir el trabajo',
+  trabajo_recoger: 'registrar la recogida',
+  trabajo_identificar: 'identificar un equipo',
+  trabajo_equipo_terminar: 'terminar un equipo',
+  trabajo_equipo_situacion: 'cambiar la situación de un equipo',
+  trabajo_registrar_resultado: 'registrar el resultado',
+  trabajo_entregar: 'registrar la entrega',
+  rectificar: 'rectificar',
+}
+export const nombreOperacion = (op: string | null) => (op ? NOMBRE_OPERACION[op] ?? op : '?')
+
+export const fechaHora = (iso: string | null) =>
+  iso ? new Date(iso).toLocaleString('es-ES', { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' }) : '—'

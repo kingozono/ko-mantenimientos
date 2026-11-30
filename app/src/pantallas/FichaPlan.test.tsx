@@ -1,0 +1,104 @@
+// Ficha del plan (#25) con datos ficticios.
+import { describe, expect, it } from 'vitest'
+import { render, screen, within } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
+import { MemoryRouter } from 'react-router-dom'
+import { App } from '../App'
+import { clienteFalso } from '../pruebas/clienteFalso'
+import { tablasFicha } from '../pruebas/fichaFicticia'
+
+const configOk = { ok: true as const, url: 'https://ejemplo.supabase.co', clave: 'sb_publishable_ficticia' }
+
+function montar(opciones: Parameters<typeof clienteFalso>[0] = {}, ruta = '/planes/9001-01-01') {
+  const f = clienteFalso({ sesionInicial: true, tablas: tablasFicha(), ...opciones })
+  render(<MemoryRouter initialEntries={[ruta]}><App config={configOk} cliente={f.cliente} /></MemoryRouter>)
+  return f
+}
+
+describe('Ficha del plan', () => {
+  it('vencimiento y situación física a la vez', async () => {
+    montar()
+    expect(await screen.findByText('AL DÍA · vence 01/03/2027')).toBeInTheDocument()
+    expect(screen.getByText('2 equipos en taller, pendientes de entrega')).toBeInTheDocument()
+    expect(screen.getByRole('heading', { name: /9001-01-01 · Cliente ficticio 9001/ })).toBeInTheDocument()
+  })
+
+  it('historial de servicios (con anulados marcados) y de eventos del plan y sus trabajos', async () => {
+    montar()
+    await screen.findByText('AL DÍA · vence 01/03/2027')
+    const servicios = screen.getByRole('heading', { name: 'Historial de servicios' }).nextElementSibling as HTMLElement
+    expect(within(servicios).getAllByRole('listitem')).toHaveLength(2)
+    expect(within(servicios).getByText('Anulado')).toBeInTheDocument()
+    const eventos = screen.getByRole('heading', { name: 'Eventos' }).nextElementSibling as HTMLElement
+    const textos = within(eventos).getAllByRole('listitem').map((li) => li.textContent)
+    expect(textos).toHaveLength(3)                                // el evento de otro plan no sale
+    expect(textos[0]).toMatch(/Rectificación/)                    // más reciente primero
+    expect(textos[1]).toMatch(/Equipo terminado · móvil/)
+  })
+
+  it('aviso de conflicto con las dos actuaciones; decidir exige explicación y llama a fn_conflicto_resolver', async () => {
+    const tablas = tablasFicha()
+    const f = montar({
+      tablas,
+      rpc: async () => { tablas.v_conflictos_abiertos.splice(0); return { data: null, error: null, status: 200 } },
+    })
+    const aviso = await screen.findByRole('region', { name: 'Conflictos abiertos' })
+    expect(within(aviso).getByText('Hay 1 conflicto por decidir')).toBeInTheDocument()
+    expect(aviso).toHaveTextContent('terminar un equipo')
+    expect(aviso).toHaveTextContent('Equipo duplicado')
+    const aplicar = within(aviso).getByRole('button', { name: 'Aplicar la anotación' })
+    expect(aplicar).toBeDisabled()
+
+    const u = userEvent.setup()
+    await u.type(within(aviso).getByLabelText('Explicación (obligatoria)'), 'Era otro equipo')
+    await u.click(aplicar)
+    expect(f.rpc).toHaveBeenCalledWith('fn_conflicto_resolver', expect.objectContaining({
+      p_conflicto_id: 7, p_decision: 'APLICAR', p_resolucion: 'Era otro equipo',
+    }))
+    expect(await screen.findByText('AL DÍA · vence 01/03/2027')).toBeInTheDocument()
+    expect(screen.queryByRole('region', { name: 'Conflictos abiertos' })).not.toBeInTheDocument()
+  })
+
+  it('si el servidor no acepta la decisión, lo dice y el reintento usa la misma clave', async () => {
+    const claves: unknown[] = []
+    montar({ rpc: async (_fn, a) => { claves.push(a.p_clave); return { data: null, error: { message: 'Solo administración resuelve conflictos' }, status: 400 } } })
+    const aviso = await screen.findByRole('region', { name: 'Conflictos abiertos' })
+    const u = userEvent.setup()
+    await u.type(within(aviso).getByLabelText('Explicación (obligatoria)'), 'No procede')
+    await u.click(within(aviso).getByRole('button', { name: 'Descartarla' }))
+    expect(await within(aviso).findByRole('alert')).toHaveTextContent('Solo administración resuelve conflictos')
+    await u.click(within(aviso).getByRole('button', { name: 'Descartarla' }))
+    expect(claves).toHaveLength(2)
+    expect(claves[0]).toBe(claves[1])
+  })
+
+  it('sin conflictos no hay aviso', async () => {
+    const tablas = tablasFicha()
+    tablas.v_conflictos_abiertos = []
+    montar({ tablas })
+    await screen.findByText('AL DÍA · vence 01/03/2027')
+    expect(screen.queryByRole('region', { name: 'Conflictos abiertos' })).not.toBeInTheDocument()
+  })
+
+  it('plan inexistente o sin permiso', async () => {
+    montar({}, '/planes/9001-09-09')
+    expect(await screen.findByText('No existe o no tienes permiso para verlo.')).toBeInTheDocument()
+  })
+
+  it('desde vencimientos se llega a la ficha', async () => {
+    const tablas = {
+      ...tablasFicha(),
+      v_vencimientos: [{ ...tablasFicha().v_vencimientos[0], centro_id: 1, situacion: 'ACTIVO', reclama: false }],
+      centros: [{ id: 1, nombre: 'Centro ficticio 01', poblacion: 'Municipio ficticio', zona_codigo: null, clientes: { nombre: 'Cliente ficticio 9001' } }],
+      zonas: [],
+    }
+    montar({ tablas }, '/vencimientos')
+    await userEvent.setup().click(await screen.findByRole('link', { name: '9001-01-01' }))
+    expect(await screen.findByText('2 equipos en taller, pendientes de entrega')).toBeInTheDocument()
+  })
+
+  it('el técnico no ve la ficha', async () => {
+    montar({ perfil: { nombre: 'Técnico ficticio', rol: 'tecnico', activo: true } })
+    expect(await screen.findByRole('heading', { name: 'Solo para la oficina' })).toBeInTheDocument()
+  })
+})

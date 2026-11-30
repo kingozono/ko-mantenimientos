@@ -1,15 +1,23 @@
+import type { ReactNode } from 'react'
 import { Route, Routes } from 'react-router-dom'
 import type { SupabaseClient } from '@supabase/supabase-js'
 import { Marco } from './componentes/Marco'
 import { Usuario } from './componentes/Usuario'
 import { Inicio } from './pantallas/Inicio'
+import { Vencimientos } from './pantallas/Vencimientos'
 import { Entrar } from './pantallas/Entrar'
 import { NoEncontrada } from './pantallas/NoEncontrada'
 import { FaltaConfiguracion } from './pantallas/FaltaConfiguracion'
 import { ProveedorSesion, useSesion } from './lib/sesion'
 import type { Config } from './lib/config'
 
-function Rutas() {
+function SoloOficina({ children }: { children: ReactNode }) {
+  const { estado } = useSesion()
+  if (estado.tipo === 'dentro' && estado.perfil.rol === 'administracion') return <>{children}</>
+  return <section><h1>Solo para la oficina</h1><p>Esta pantalla es de la oficina.</p></section>
+}
+
+function Rutas({ cliente }: { cliente: SupabaseClient }) {
   const { estado } = useSesion()
   if (estado.tipo === 'cargando') {
     return <main className="centrado"><p className="suave">Cargando…</p></main>
@@ -18,8 +26,9 @@ function Rutas() {
   if (estado.tipo === 'fuera') return <Entrar key={estado.aviso ?? ''} aviso={estado.aviso} />
   return (
     <Routes>
-      <Route element={<Marco derecha={<Usuario />} />}>
+      <Route element={<Marco derecha={<Usuario />} oficina={estado.perfil.rol === 'administracion'} />}>
         <Route index element={<Inicio />} />
+        <Route path="vencimientos" element={<SoloOficina><Vencimientos cliente={cliente} /></SoloOficina>} />
         <Route path="*" element={<NoEncontrada />} />
       </Route>
     </Routes>
@@ -32,7 +41,7 @@ export function App({ config, cliente }: { config: Config; cliente: SupabaseClie
   }
   return (
     <ProveedorSesion cliente={cliente}>
-      <Rutas />
+      <Rutas cliente={cliente} />
     </ProveedorSesion>
   )
 }

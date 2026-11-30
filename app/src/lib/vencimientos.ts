@@ -1,0 +1,129 @@
+// Pantalla de vencimientos: datos SOLO de la vista `v_vencimientos` (estado, prioridad, vencimiento
+// y días los calcula la base de datos; aquí no se recalcula nada). De `centros`, `clientes` y
+// `zonas` solo se toman los nombres para mostrar y filtrar por zona.
+import type { SupabaseClient } from '@supabase/supabase-js'
+
+export type FilaVista = {
+  plan_id: string
+  centro_id: number
+  situacion: string
+  reclama: boolean
+  vencimiento: string | null
+  dias: number | null
+  estado: string
+  prioridad: string | null
+  ultimo_servicio_vigente: string | null
+}
+
+export type Fila = FilaVista & {
+  cliente: string
+  centro: string
+  poblacion: string
+  zona: string       // código de nivel 2 (NN.NN) o '' si el centro no tiene zona
+  zonaNombre: string
+}
+
+export type Filtros = { estado: string; prioridad: string; zona: string; texto: string }
+export const SIN_FILTROS: Filtros = { estado: '', prioridad: '', zona: '', texto: '' }
+export const SIN_PRIORIDAD = 'sin'
+export const SIN_ZONA = 'sin'
+
+const PAGINA = 1000
+
+/** Lee todas las filas de una tabla o vista, de 1000 en 1000 (límite de la API). */
+async function todas<T>(cliente: SupabaseClient, tabla: string, columnas: string, orden: string): Promise<T[]> {
+  const filas: T[] = []
+  for (let desde = 0; ; desde += PAGINA) {
+    const { data, error } = await cliente.from(tabla).select(columnas).order(orden).range(desde, desde + PAGINA - 1)
+    if (error) throw new Error(error.message)
+    filas.push(...((data ?? []) as T[]))
+    if (!data || data.length < PAGINA) return filas
+  }
+}
+
+type Centro = { id: number; nombre: string | null; poblacion: string | null; zona_codigo: string | null; clientes: { nombre: string } | null }
+type Zona = { codigo: string; nombre: string }
+
+/** Zona de nivel 2 (NN.NN) a partir del código de cualquier nivel. */
+export function zonaNivel2(codigo: string | null): string {
+  if (!codigo) return ''
+  const m = codigo.match(/^\d{2}\.\d{2}/)
+  return m ? m[0] : codigo
+}
+
+export function unir(vista: FilaVista[], centros: Centro[], zonas: Zona[]): Fila[] {
+  const porCentro = new Map(centros.map((c) => [c.id, c]))
+  const nombreZona = new Map(zonas.map((z) => [z.codigo, z.nombre]))
+  return vista.map((v) => {
+    const c = porCentro.get(v.centro_id)
+    const zona = zonaNivel2(c?.zona_codigo ?? null)
+    return {
+      ...v,
+      cliente: c?.clientes?.nombre ?? '',
+      centro: c?.nombre ?? '',
+      poblacion: c?.poblacion ?? '',
+      zona,
+      zonaNombre: nombreZona.get(zona) ?? '',
+    }
+  })
+}
+
+export async function cargarVencimientos(cliente: SupabaseClient): Promise<Fila[]> {
+  const [vista, centros, zonas] = await Promise.all([
+    todas<FilaVista>(cliente, 'v_vencimientos',
+      'plan_id, centro_id, situacion, reclama, vencimiento, dias, estado, prioridad, ultimo_servicio_vigente', 'plan_id'),
+    todas<Centro>(cliente, 'centros', 'id, nombre, poblacion, zona_codigo, clientes(nombre)', 'id'),
+    todas<Zona>(cliente, 'zonas', 'codigo, nombre', 'codigo'),
+  ])
+  return unir(vista, centros, zonas)
+}
+
+function normalizar(s: string): string {
+  return s.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase()
+}
+
+export function filtrar(filas: Fila[], f: Filtros): Fila[] {
+  const texto = normalizar(f.texto.trim())
+  return filas.filter((x) =>
+    (!f.estado || x.estado === f.estado) &&
+    (!f.prioridad || (f.prioridad === SIN_PRIORIDAD ? x.prioridad === null : x.prioridad === f.prioridad)) &&
+    (!f.zona || (f.zona === SIN_ZONA ? x.zona === '' : x.zona === f.zona)) &&
+    (!texto || normalizar(`${x.plan_id} ${x.cliente} ${x.centro} ${x.poblacion}`).includes(texto)),
+  )
+}
+
+/** Orden: prioridad (P1 primero, sin prioridad al final), después días (menos días primero) y plan. */
+export function ordenar(filas: Fila[]): Fila[] {
+  const p = (x: Fila) => (x.prioridad ? Number(x.prioridad.slice(1)) : 99)
+  const d = (x: Fila) => (x.dias ?? Number.POSITIVE_INFINITY)
+  return [...filas].sort((a, b) => p(a) - p(b) || d(a) - d(b) || a.plan_id.localeCompare(b.plan_id))
+}
+
+export function opciones(filas: Fila[]) {
+  const unico = (xs: string[]) => [...new Set(xs)].sort((a, b) => a.localeCompare(b, 'es'))
+  const zonas = new Map<string, string>()
+  for (const x of filas) if (x.zona) zonas.set(x.zona, x.zonaNombre)
+  return {
+    estados: unico(filas.map((x) => x.estado)),
+    prioridades: unico(filas.flatMap((x) => (x.prioridad ? [x.prioridad] : []))),
+    hayPrioridadVacia: filas.some((x) => x.prioridad === null),
+    zonas: [...zonas].sort(([a], [b]) => a.localeCompare(b)).map(([codigo, nombre]) => ({ codigo, nombre })),
+    hayZonaVacia: filas.some((x) => x.zona === ''),
+  }
+}
+
+/** dd/mm/aaaa a partir de 'aaaa-mm-dd' (sin zona horaria: es una fecha, no un instante). */
+export function fechaCorta(iso: string | null): string {
+  if (!iso) return '—'
+  const [a, m, d] = iso.split('-')
+  return `${d}/${m}/${a}`
+}
+
+export function claseEstado(estado: string): string {
+  if (estado === 'VENCIDO') return 'estado-rojo'
+  if (estado === 'PRÓXIMO') return 'estado-ambar'
+  if (estado === 'AL DÍA') return 'estado-verde'
+  if (estado === 'PROGRAMADO') return 'estado-azul'
+  if (estado === 'FALTA FECHA' || estado === '—') return 'estado-gris'
+  return 'estado-naranja'   // pendientes: PARCIAL, NO REALIZADO, PENDIENTE DE RESULTADO
+}

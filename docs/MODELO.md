@@ -1,0 +1,47 @@
+# Modelo de datos v3 · KO-MTO
+
+Migración: `supabase/migrations/20261130100000_esquema_v3.sql`. 20 tablas (las 19 del maestro + `usuarios`, decisión A del 30/11/2026). Todas con RLS desde su creación; sin políticas hasta los encargos de acceso y permisos, así que desde la API nadie lee ni escribe todavía.
+
+## Convenciones
+
+- Claves `bigint generated always as identity`; el plan usa su ID de texto `cccc-cc-pp` como clave.
+- Fechas de negocio en `date`; momentos en `timestamptz`.
+- Valores cerrados con `check` (estados, resultados, niveles).
+- Nada se borra: `activo` / `baja_en` / `anulado` y una fila en `eventos`.
+- Todas las claves foráneas tienen índice.
+
+## Por qué `usuarios` es así
+
+`usuarios` es el perfil de cada cuenta de acceso de Supabase (`auth.users`): nombre, **rol** (`administracion` | `tecnico`) y `activo`.
+
+- Los permisos por fila se escribirán por **rol**, no por nombre: hoy hay un técnico, mañana puede haber más sin tocar las reglas.
+- Cada registro que crea o cambia alguien (`trabajo_equipos.actualizado_por`, `servicios.creado_por`, `trabajo_alcance.autor`, `rectificaciones.autor`, `eventos.autor`) apunta a `usuarios`. Así se puede aplicar la regla de rectificación: el técnico rectifica **sus** registros mientras el trabajo está abierto; la oficina, siempre.
+- Dar de baja a alguien es `activo = false`: su historial se conserva.
+
+## Por qué `trabajo_equipos` es así
+
+Una fila es **o bien un equipo identificado** (`equipo_id` con cantidad 1) **o bien un bloque sin identificar** (`equipo_id` vacío con cantidad n). Cada fila lleva su situación física (en cliente, recogido, en taller, terminado, parcial, entregado) y la fecha en que se terminó.
+
+Con eso caben las cuatro formas de detalle sin obligar a ninguna:
+
+| Forma | Filas |
+|---|---|
+| Identificados | Una fila por equipo |
+| Solo cantidad | Un bloque de n |
+| Mixto | Filas de equipos + un bloque con el resto |
+| Sin cantidad | Sin filas de equipos: el trabajo entero se marca completo o parcial |
+
+El **alcance** (qué incluía el trabajo) va aparte, en `trabajo_alcance`: una fila `INICIAL` al abrir y una `AJUSTE` por cada cambio, con autor y motivo obligatorio. El trabajo está completo cuando lo terminado cubre el alcance vigente, y la fecha de renovación es la del último equipo terminado.
+
+### Prueba con el caso B (plan ficticio 9001-01-04, «3 generadores de ozono», anual, vence 15/12/2026)
+
+| Fecha | Qué pasa | Filas de `trabajo_equipos` | Alcance vigente | Vencimiento |
+|---|---|---|---|---|
+| 02/12 | Se recogen 3 e identifica E3 | E3 (1, recogido) + bloque (2, recogido) | 3 | 15/12/2026 |
+| 03/12 | Se termina E3 | E3 (terminado 03/12) + bloque (2, en taller) → 1 de 3: **parcial, quedan 2** | 3 | **15/12/2026**: el plan conserva su vencimiento |
+| 04/12 | Se terminan los 2 restantes | E3 (03/12) + bloque (2, terminado 04/12) → completo | 3 | 04/12/2027 (último terminado: 04/12) |
+| 05/12 | El cliente solo tenía 2 | Bloque ajustado a 1; ajuste 3 → 2 con autor y motivo | 2 | 04/12/2027: sigue completo |
+
+La regla «un solo servicio vigente por trabajo y resultado» (índice único en `servicios`) impide que una rectificación cree un segundo parcial: se recupera el que había.
+
+Las pruebas de este encargo comprueban la estructura (tablas, RLS, restricciones). Las del caso B completo con fecha simulada llegan con el encargo «Caso B».

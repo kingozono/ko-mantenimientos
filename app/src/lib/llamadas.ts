@@ -108,9 +108,18 @@ export async function marcar(cliente: SupabaseClient, paradaId: number, confirma
  *  4. Parada nueva enlazada (parada_origen_id = la original) al final de esa salida. Si se reutiliza una,
  *     se deja con la fecha, hora y notas pedidas ahora; si cambia de día, pasa a la salida de la nueva fecha.
  *  Si falla tras reservar y no ha quedado parada enlazada, la original vuelve a su estado anterior.
- *  Ninguna otra parada cambia. (La garantía completa de «una sola parada por origen» es de la base de
- *  datos: índice único parcial en paradas(parada_origen_id), pedido en el PR.)
+ *  Ninguna otra parada cambia. La base de datos garantiza una sola parada por origen (índice único
+ *  parcial en paradas(parada_origen_id), #94): si el alta choca con él (23505), la visita ya existe y se
+ *  reutiliza como en el paso 4.
  */
+const INDICE_ORIGEN = 'paradas_parada_origen_unica_idx'
+
+/** 23505 del índice de una sola parada por origen (no el de (salida_id, orden), que es otro caso). */
+export function yaExisteEnlazada(error: { code?: string; message?: string; details?: string } | null): boolean {
+  if (!error || error.code !== '23505') return false
+  return `${error.message ?? ''} ${error.details ?? ''}`.includes(INDICE_ORIGEN)
+}
+
 export async function aplazar(
   cliente: SupabaseClient,
   original: ParadaLlamada,
@@ -151,20 +160,34 @@ export async function aplazar(
         { orden: number }[]
       return (ordenes[0]?.orden ?? 0) + 1
     }
-    let paradaId = yaEnlazada?.id
-    if (yaEnlazada) {
+    // Reutilizar la visita enlazada que ya existe: queda con la fecha, hora y notas pedidas ahora; si
+    // cambia de día, pasa al final de la salida de la nueva fecha.
+    const actualizar = async (ex: { id: number; salida_id: number }) => {
       const cambios: Record<string, unknown> = { ...cita }
-      if (yaEnlazada.salida_id !== salidaId) Object.assign(cambios, { salida_id: salidaId, orden: await alFinal() })
-      comprobar(await cliente.from('paradas').update(cambios).eq('id', yaEnlazada.id))
+      if (ex.salida_id !== salidaId) Object.assign(cambios, { salida_id: salidaId, orden: await alFinal() })
+      comprobar(await cliente.from('paradas').update(cambios).eq('id', ex.id))
+      return ex.id
+    }
+    let paradaId: number
+    if (yaEnlazada) {
+      paradaId = await actualizar(yaEnlazada)
     } else {
       const r = await cliente.from('paradas').insert({
         salida_id: salidaId, plan_id: original.plan_id, trabajo_id: original.trabajo_id, accion: original.accion,
         orden: await alFinal(), ...cita, confirmacion: 'PENDIENTE', parada_origen_id: original.id,
       }).select('id').single()
-      paradaId = (comprobar(r) as { id: number }).id
+      if (yaExisteEnlazada(r.error)) {
+        // El índice único de la base de datos (#94) dice que otra petición ya creó la visita nueva de
+        // esta parada: es «ya existe», no un error. Se reutiliza esa.
+        const ex = (await enlazadas())[0]
+        if (!ex) throw new Error(r.error!.message)
+        paradaId = await actualizar(ex)
+      } else {
+        paradaId = (comprobar(r) as { id: number }).id
+      }
     }
     if (completando) comprobar(await cliente.from('paradas').update({ confirmacion: 'APLAZADA' }).eq('id', original.id))
-    return { salida_id: salidaId, parada_id: paradaId! }
+    return { salida_id: salidaId, parada_id: paradaId }
   } catch (e) {
     // Deshacer la reserva solo si consta que no ha quedado parada enlazada (si la respuesta del alta se
     // perdió, la parada puede existir: entonces la original sigue aplazada y el reintento la reutiliza).

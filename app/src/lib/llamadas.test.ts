@@ -1,14 +1,15 @@
 import { describe, expect, it } from 'vitest'
 import type { SupabaseClient } from '@supabase/supabase-js'
-import { aplazar, cargarLlamadas, marcar } from './llamadas'
+import { aplazar, cargarLlamadas, marcar, yaExisteEnlazada } from './llamadas'
 import { consultaFalsa } from '../pruebas/consultaFalsa'
 import { T1, tablasLlamadas } from '../pruebas/llamadasFicticias'
 
 type Opciones = {
   /** Falla (sin red) el primer update de paradas sobre este id. */
   fallarUpdateDe?: number
-  /** Alta de una parada: «perder» = se guarda pero la respuesta no llega; «fallar» = no se guarda. */
-  altaParada?: 'perder' | 'fallar'
+  /** Alta de una parada: «perder» = se guarda pero la respuesta no llega; «fallar» = no se guarda;
+   *  una función = antes del alta pasa algo (p. ej. otra petición crea la visita) y responde con su error. */
+  altaParada?: 'perder' | 'fallar' | ((tablas: Record<string, Record<string, unknown>[]>) => { code: string; message: string })
 }
 
 function bd(o: Opciones | number = {}) {
@@ -31,6 +32,13 @@ function bd(o: Opciones | number = {}) {
       q.insert = ((v: Record<string, unknown>) => {
         if (t === 'paradas' && alta) {
           const modo = alta; alta = undefined
+          if (typeof modo === 'function') {
+            const error = modo(tablas)
+            const r = { data: null, error, status: 409 }
+            const choque = { select: () => choque, single: () => choque,
+              then: <T,>(ok: (x: unknown) => T, mal?: (e: unknown) => T) => Promise.resolve(r).then(ok, mal) }
+            return choque
+          }
           const sinRed = consultaFalsa([], 'TypeError: Failed to fetch', 0)
           if (modo === 'fallar') return sinRed
           // Se guarda de verdad, pero la respuesta no llega.
@@ -162,6 +170,41 @@ describe('llamadas', () => {
     const p = (await cargarLlamadas(cliente, '2026-12-03'))[0].paradas[0]
     expect(p.aplazada_a).toEqual({ fecha: '2026-12-10', salida_id: 2 })
     expect(p.otras_aplazadas).toEqual([{ fecha: '2026-12-11', salida_id: 4 }])
+  })
+
+  it('si el alta choca con el índice de una sola visita por origen (23505), reutiliza la que ya existe con lo pedido ahora', async () => {
+    // Dos personas completan a la vez una «aplazada sin visita nueva»: la otra crea la visita justo
+    // antes de nuestra alta, y la base de datos rechaza la nuestra por el índice único (#94).
+    const { tablas, cliente } = bd({
+      altaParada: (t) => {
+        t.paradas.push({ id: 40, salida_id: 2, orden: 5, plan_id: '9001-01-01', trabajo_id: null, accion: 'RECOGIDA',
+          confirmacion: 'PENDIENTE', cita_hora: '10:00', notas: 'De la otra persona', parada_origen_id: 11 })
+        return { code: '23505', message: 'duplicate key value violates unique constraint "paradas_parada_origen_unica_idx"' }
+      },
+    })
+    tablas.paradas.find((p) => p.id === 11)!.confirmacion = 'APLAZADA'
+    const original = (await cargarLlamadas(cliente, '2026-12-03'))[0].paradas[0]
+    expect(original.aplazada_a).toBeNull()
+    const r = await aplazar(cliente, original, T1, { fecha: '2026-12-11', cita_hora: '12:00', notas: ' Lo pedido ahora ' })
+    const enlazadas = tablas.paradas.filter((p) => p.parada_origen_id === 11)
+    expect(enlazadas).toHaveLength(1)
+    const salida11 = tablas.salidas.find((x) => x.fecha === '2026-12-11')!
+    expect(r).toEqual({ salida_id: salida11.id, parada_id: 40 })
+    expect(enlazadas[0]).toMatchObject({ id: 40, salida_id: salida11.id, orden: 1, cita_hora: '12:00', notas: 'Lo pedido ahora' })
+    expect(tablas.paradas.find((p) => p.id === 11)!.confirmacion).toBe('APLAZADA')
+  })
+
+  it('un 23505 de otra restricción (el orden en la salida) no se toma por «ya existe»: es un error', async () => {
+    const { tablas, cliente } = bd({
+      altaParada: () => ({ code: '23505', message: 'duplicate key value violates unique constraint "paradas_salida_id_orden_key"' }),
+    })
+    const original = (await cargarLlamadas(cliente, '2026-12-03'))[0].paradas[0]
+    await expect(aplazar(cliente, original, T1, { fecha: '2026-12-10', cita_hora: null, notas: null })).rejects.toThrow(/salida_id_orden/)
+    expect(tablas.paradas.filter((p) => p.parada_origen_id === 11)).toHaveLength(0)
+    expect(tablas.paradas.find((p) => p.id === 11)!.confirmacion).toBe('PENDIENTE')   // reserva deshecha
+    expect(yaExisteEnlazada({ code: '23505', message: 'x "paradas_parada_origen_unica_idx"' })).toBe(true)
+    expect(yaExisteEnlazada({ code: '23503', message: 'x "paradas_parada_origen_unica_idx"' })).toBe(false)
+    expect(yaExisteEnlazada(null)).toBe(false)
   })
 
   it('al cargar, la aplazada muestra a dónde fue y la nueva de dónde viene', async () => {

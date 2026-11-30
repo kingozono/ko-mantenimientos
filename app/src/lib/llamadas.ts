@@ -25,11 +25,13 @@ export type ParadaLlamada = {
   viene_de: string | null
   /** Si se aplazó: fecha (y salida) de la visita nueva. */
   aplazada_a: { fecha: string; salida_id: number } | null
+  /** Más visitas enlazadas a esta (no debería haberlas): se muestran para revisarlas, no se ocultan. */
+  otras_aplazadas: { fecha: string; salida_id: number }[]
 }
 
 export type SalidaLlamadas = { id: number; fecha: string; tecnico_id: string | null; estado: string; paradas: ParadaLlamada[] }
 
-type FilaParada = Omit<ParadaLlamada, 'cliente' | 'centro' | 'telefono' | 'contacto' | 'viene_de' | 'aplazada_a'> & {
+type FilaParada = Omit<ParadaLlamada, 'cliente' | 'centro' | 'telefono' | 'contacto' | 'viene_de' | 'aplazada_a' | 'otras_aplazadas'> & {
   planes: { centros: { id: number; nombre: string | null; telefono: string | null; contacto: string | null; clientes: { nombre: string } | null } | null } | null
 }
 
@@ -70,7 +72,8 @@ export async function cargarLlamadas(cliente: SupabaseClient, fecha: string): Pr
 
   const paradas = filas.map((f): ParadaLlamada => {
     const c = f.planes?.centros
-    const hija = hijas.find((h) => h.parada_origen_id === f.id)
+    const suyas = hijas.filter((h) => h.parada_origen_id === f.id).sort((a, b) => a.id - b.id)
+      .map((h) => ({ fecha: fechas.get(h.salida_id) ?? '', salida_id: h.salida_id }))
     const madre = madres.find((m) => m.id === f.parada_origen_id)
     const { planes: _p, ...resto } = f
     return {
@@ -79,7 +82,8 @@ export async function cargarLlamadas(cliente: SupabaseClient, fecha: string): Pr
       telefono: corregido(c?.id, 'telefono') ?? c?.telefono ?? null,
       contacto: corregido(c?.id, 'contacto') ?? c?.contacto ?? null,
       viene_de: madre ? fechas.get(madre.salida_id) ?? null : null,
-      aplazada_a: hija ? { fecha: fechas.get(hija.salida_id) ?? '', salida_id: hija.salida_id } : null,
+      aplazada_a: suyas[0] ?? null,
+      otras_aplazadas: suyas.slice(1),
     }
   })
   return salidas.map((s) => ({ ...s, paradas: paradas.filter((p) => p.salida_id === s.id).sort((a, b) => a.orden - b.orden) }))
@@ -91,12 +95,21 @@ export async function marcar(cliente: SupabaseClient, paradaId: number, confirma
 }
 
 /**
- * Aplazar una parada a otra fecha. Pasos (repetibles sin duplicar si algo falla a mitad):
- *  1. Salida de destino: la del mismo técnico en esa fecha (preparada o confirmada) o una nueva.
- *  2. Parada nueva enlazada (parada_origen_id = la original), al final de esa salida; si ya existe
- *     una enlazada a la original (reintento), se reutiliza y se deja con la fecha, hora y notas
- *     pedidas ahora (si cambió de día, pasa a la salida de la nueva fecha).
- *  3. La original pasa a APLAZADA. Ninguna otra parada cambia.
+ * Aplazar una parada a otra fecha. Pasos:
+ *  1. Reservar la original: `UPDATE … SET confirmacion = 'APLAZADA' WHERE id = … AND confirmacion <> 'APLAZADA'`.
+ *     Es atómico en la base de datos: si dos personas aplazan a la vez, solo una la reserva.
+ *  2. Si no se ha reservado (ya estaba aplazada):
+ *     - con parada enlazada (otra persona terminó, o un intento anterior se cortó después de crearla),
+ *       se reutiliza esa;
+ *     - sin parada enlazada, es que otra persona la está aplazando ahora: se para con aviso, sin crear nada.
+ *     Excepción: si la lista ya la mostraba aplazada SIN visita nueva (un intento anterior falló sin poder
+ *     deshacerse), se completa ahora.
+ *  3. Salida de destino: la del mismo técnico en esa fecha (preparada o confirmada) o una nueva.
+ *  4. Parada nueva enlazada (parada_origen_id = la original) al final de esa salida. Si se reutiliza una,
+ *     se deja con la fecha, hora y notas pedidas ahora; si cambia de día, pasa a la salida de la nueva fecha.
+ *  Si falla tras reservar y no ha quedado parada enlazada, la original vuelve a su estado anterior.
+ *  Ninguna otra parada cambia. (La garantía completa de «una sola parada por origen» es de la base de
+ *  datos: índice único parcial en paradas(parada_origen_id), pedido en el PR.)
  */
 export async function aplazar(
   cliente: SupabaseClient,
@@ -106,40 +119,62 @@ export async function aplazar(
 ): Promise<{ salida_id: number; parada_id: number }> {
   if (!nueva.fecha) throw new Error('Falta la nueva fecha')
 
-  let consulta = cliente.from('salidas').select('id').eq('fecha', nueva.fecha).in('estado', ['PREPARADA', 'CONFIRMADA'])
-  consulta = tecnicoId ? consulta.eq('tecnico_id', tecnicoId) : consulta.is('tecnico_id', null)
-  const existentes = comprobar(await consulta.order('id').limit(1)) as { id: number }[]
-  let salidaId = existentes[0]?.id
-  if (!salidaId) {
-    const r = await cliente.from('salidas').insert({ fecha: nueva.fecha, tecnico_id: tecnicoId, estado: 'PREPARADA',
-      notas: null }).select('id').single()
-    salidaId = (comprobar(r) as { id: number }).id
+  const enlazadas = async () => comprobar(await cliente.from('paradas').select('id, salida_id')
+    .eq('parada_origen_id', original.id).order('id').limit(1)) as { id: number; salida_id: number }[]
+
+  const completando = original.confirmacion === 'APLAZADA' && original.aplazada_a == null
+  let reservada = false
+  if (!completando) {
+    const r = comprobar(await cliente.from('paradas').update({ confirmacion: 'APLAZADA' })
+      .eq('id', original.id).neq('confirmacion', 'APLAZADA').select('id')) as { id: number }[]
+    reservada = r.length > 0
+  }
+  const yaEnlazada = (await enlazadas())[0]
+  if (!reservada && !completando && !yaEnlazada) {
+    throw new Error('Otra persona está aplazando esta visita ahora mismo. Recarga la lista en unos segundos.')
   }
 
-  const yaEnlazada = comprobar(await cliente.from('paradas').select('id, salida_id').eq('parada_origen_id', original.id).limit(1)) as
-    { id: number; salida_id: number }[]
-  const cita = { cita_hora: nueva.cita_hora || null, notas: nueva.notas?.trim() || null }
-  const alFinal = async () => {
-    const ordenes = comprobar(await cliente.from('paradas').select('orden').eq('salida_id', salidaId).order('orden', { ascending: false }).limit(1)) as
-      { orden: number }[]
-    return (ordenes[0]?.orden ?? 0) + 1
-  }
-  let paradaId = yaEnlazada[0]?.id
-  if (paradaId) {
-    // Reintento: la parada enlazada ya existe, pero la fecha, la hora o las notas pueden haber cambiado
-    // en el formulario. Se deja con lo que se pide AHORA (lo que se comunica al cliente); si cambia
-    // de día, pasa al final de la salida de la nueva fecha.
-    const cambios: Record<string, unknown> = { ...cita }
-    if (yaEnlazada[0].salida_id !== salidaId) Object.assign(cambios, { salida_id: salidaId, orden: await alFinal() })
-    comprobar(await cliente.from('paradas').update(cambios).eq('id', paradaId))
-  } else {
-    const r = await cliente.from('paradas').insert({
-      salida_id: salidaId, plan_id: original.plan_id, trabajo_id: original.trabajo_id, accion: original.accion,
-      orden: await alFinal(), ...cita, confirmacion: 'PENDIENTE', parada_origen_id: original.id,
-    }).select('id').single()
-    paradaId = (comprobar(r) as { id: number }).id
-  }
+  try {
+    let consulta = cliente.from('salidas').select('id').eq('fecha', nueva.fecha).in('estado', ['PREPARADA', 'CONFIRMADA'])
+    consulta = tecnicoId ? consulta.eq('tecnico_id', tecnicoId) : consulta.is('tecnico_id', null)
+    const existentes = comprobar(await consulta.order('id').limit(1)) as { id: number }[]
+    let salidaId = existentes[0]?.id
+    if (!salidaId) {
+      const r = await cliente.from('salidas').insert({ fecha: nueva.fecha, tecnico_id: tecnicoId, estado: 'PREPARADA',
+        notas: null }).select('id').single()
+      salidaId = (comprobar(r) as { id: number }).id
+    }
 
-  comprobar(await cliente.from('paradas').update({ confirmacion: 'APLAZADA' }).eq('id', original.id))
-  return { salida_id: salidaId, parada_id: paradaId }
+    const cita = { cita_hora: nueva.cita_hora || null, notas: nueva.notas?.trim() || null }
+    const alFinal = async () => {
+      const ordenes = comprobar(await cliente.from('paradas').select('orden').eq('salida_id', salidaId).order('orden', { ascending: false }).limit(1)) as
+        { orden: number }[]
+      return (ordenes[0]?.orden ?? 0) + 1
+    }
+    let paradaId = yaEnlazada?.id
+    if (yaEnlazada) {
+      const cambios: Record<string, unknown> = { ...cita }
+      if (yaEnlazada.salida_id !== salidaId) Object.assign(cambios, { salida_id: salidaId, orden: await alFinal() })
+      comprobar(await cliente.from('paradas').update(cambios).eq('id', yaEnlazada.id))
+    } else {
+      const r = await cliente.from('paradas').insert({
+        salida_id: salidaId, plan_id: original.plan_id, trabajo_id: original.trabajo_id, accion: original.accion,
+        orden: await alFinal(), ...cita, confirmacion: 'PENDIENTE', parada_origen_id: original.id,
+      }).select('id').single()
+      paradaId = (comprobar(r) as { id: number }).id
+    }
+    if (completando) comprobar(await cliente.from('paradas').update({ confirmacion: 'APLAZADA' }).eq('id', original.id))
+    return { salida_id: salidaId, parada_id: paradaId! }
+  } catch (e) {
+    // Deshacer la reserva solo si consta que no ha quedado parada enlazada (si la respuesta del alta se
+    // perdió, la parada puede existir: entonces la original sigue aplazada y el reintento la reutiliza).
+    if (reservada) {
+      try {
+        if ((await enlazadas()).length === 0) {
+          await cliente.from('paradas').update({ confirmacion: original.confirmacion }).eq('id', original.id).eq('confirmacion', 'APLAZADA')
+        }
+      } catch { /* sin red: queda aplazada sin visita nueva y la pantalla ofrece completarla */ }
+    }
+    throw e
+  }
 }

@@ -107,6 +107,7 @@ export function Llamadas({ cliente }: { cliente: SupabaseClient }) {
               const conf = CONFIRMACION[p.confirmacion] ?? CONFIRMACION.PENDIENTE
               const tel = telefono(p.telefono)
               const aplazada = p.confirmacion === 'APLAZADA'
+              const sinVisitaNueva = aplazada && !p.aplazada_a
               return (
                 <li key={p.id} aria-label={`Parada ${p.plan_id}`} className={aplazada ? 'aplazada' : undefined}>
                   <div className="parada-datos">
@@ -120,12 +121,25 @@ export function Llamadas({ cliente }: { cliente: SupabaseClient }) {
                     </div>
                     {p.viene_de && <div className="enlace-aplazada">Aplazada desde el {fechaCorta(p.viene_de)}</div>}
                     {p.aplazada_a && <div className="enlace-aplazada">Aplazada al {fechaCorta(p.aplazada_a.fecha)} (salida {p.aplazada_a.salida_id})</div>}
+                    {p.otras_aplazadas.length > 0 && (
+                      <div className="aviso" role="alert">
+                        Tiene más de una visita nueva: {p.otras_aplazadas.map((o) => `${fechaCorta(o.fecha)} (salida ${o.salida_id})`).join(', ')}. Revísalas en Salidas.
+                      </div>
+                    )}
+                    {sinVisitaNueva && aplazando !== p.id && (
+                      <div className="aviso">Aplazada sin visita nueva: un intento anterior no terminó. Vuelve a aplazarla.</div>
+                    )}
                     {p.notas && <div className="parada-notas">{p.notas}</div>}
                     {aplazando === p.id && (
                       <FormAplazar p={p} onCancelar={() => setAplazando(null)}
                         onAplazar={(f) => hacer(p.id, () => aplazar(cliente, p, s.tecnico_id, f), `Visita aplazada al ${fechaCorta(f.fecha)}.`)} />
                     )}
                   </div>
+                  {sinVisitaNueva && aplazando !== p.id && (
+                    <div className="botones columna">
+                      <button disabled={ocupado === p.id} onClick={() => setAplazando(p.id)}>Aplazar</button>
+                    </div>
+                  )}
                   {!aplazada && aplazando !== p.id && (
                     <div className="botones columna">
                       <button disabled={ocupado === p.id || p.confirmacion === 'CONFIRMADA'}

@@ -4,20 +4,42 @@ import { aplazar, cargarLlamadas, marcar } from './llamadas'
 import { consultaFalsa } from '../pruebas/consultaFalsa'
 import { T1, tablasLlamadas } from '../pruebas/llamadasFicticias'
 
-function bd(fallarEnUpdateDe?: number) {
+type Opciones = {
+  /** Falla (sin red) el primer update de paradas sobre este id. */
+  fallarUpdateDe?: number
+  /** Alta de una parada: «perder» = se guarda pero la respuesta no llega; «fallar» = no se guarda. */
+  altaParada?: 'perder' | 'fallar'
+}
+
+function bd(o: Opciones | number = {}) {
+  const op: Opciones = typeof o === 'number' ? { fallarUpdateDe: o } : o
   const tablas = tablasLlamadas() as Record<string, Record<string, unknown>[]>
-  let fallar = fallarEnUpdateDe
+  let fallar = op.fallarUpdateDe
+  let alta = op.altaParada
   const cliente = {
     from: (t: string) => {
       const q = consultaFalsa(tablas[t] ?? [])
       const eq = q.eq.bind(q)
       const update = q.update.bind(q)
+      const insert = q.insert.bind(q)
       let esUpdate = false
       q.update = ((v: Record<string, unknown>) => { esUpdate = true; return update(v) }) as typeof q.update
       q.eq = ((c: string, v: unknown) => {
         if (esUpdate && t === 'paradas' && c === 'id' && v === fallar) { fallar = undefined; return consultaFalsa([], 'TypeError: Failed to fetch', 0) }
         return eq(c, v)
       }) as typeof q.eq
+      q.insert = ((v: Record<string, unknown>) => {
+        if (t === 'paradas' && alta) {
+          const modo = alta; alta = undefined
+          const sinRed = consultaFalsa([], 'TypeError: Failed to fetch', 0)
+          if (modo === 'fallar') return sinRed
+          // Se guarda de verdad, pero la respuesta no llega.
+          const perdida = { select: () => perdida, single: () => perdida,
+            then: <T,>(ok: (r: unknown) => T, mal?: (e: unknown) => T) => insert(v).then(() => sinRed.then(ok, mal)) }
+          return perdida
+        }
+        return insert(v)
+      }) as typeof q.insert
       return q
     },
   } as unknown as SupabaseClient
@@ -72,24 +94,74 @@ describe('llamadas', () => {
   })
 
   it('si el reintento pide otra fecha, hora o notas, la parada enlazada queda con lo pedido ahora', async () => {
-    const { tablas, cliente } = bd(13)
+    // El alta se guarda pero la respuesta se pierde: la original queda aplazada con su parada enlazada.
+    const { tablas, cliente } = bd({ altaParada: 'perder' })
     const original = (await cargarLlamadas(cliente, '2026-12-03'))[0].paradas[2]
     await expect(aplazar(cliente, original, T1, { fecha: '2026-12-10', cita_hora: '10:00', notas: 'Primera' })).rejects.toThrow()
     const enlazada = () => tablas.paradas.filter((p) => p.parada_origen_id === 13)
     expect(enlazada()).toHaveLength(1)
     expect(enlazada()[0]).toMatchObject({ salida_id: 2, cita_hora: '10:00' })
+    expect(tablas.paradas.find((p) => p.id === 13)!.confirmacion).toBe('APLAZADA')
 
+    // Reintento desde el mismo formulario (la parada tal como se cargó) con otra fecha, hora y notas.
     const r = await aplazar(cliente, original, T1, { fecha: '2026-12-11', cita_hora: '12:00', notas: ' Segunda ' })
     expect(enlazada()).toHaveLength(1)
     const salida11 = tablas.salidas.find((s) => s.fecha === '2026-12-11')!
     expect(r).toEqual({ salida_id: salida11.id, parada_id: enlazada()[0].id })
     expect(enlazada()[0]).toMatchObject({ salida_id: salida11.id, orden: 1, cita_hora: '12:00', notas: 'Segunda' })
     expect(tablas.paradas.find((p) => p.id === 13)!.confirmacion).toBe('APLAZADA')
-    const dia11 = (await cargarLlamadas(cliente, '2026-12-03'))[0].paradas[2]
-    expect(dia11.aplazada_a).toEqual({ fecha: '2026-12-11', salida_id: salida11.id })
+    const dia3 = (await cargarLlamadas(cliente, '2026-12-03'))[0].paradas[2]
+    expect(dia3.aplazada_a).toEqual({ fecha: '2026-12-11', salida_id: salida11.id })
     // Mismo día, otra hora: se actualiza sin moverla.
     await aplazar(cliente, original, T1, { fecha: '2026-12-11', cita_hora: '13:30', notas: null })
     expect(enlazada()[0]).toMatchObject({ salida_id: salida11.id, orden: 1, cita_hora: '13:30', notas: null })
+  })
+
+  it('dos aplazamientos a la vez de la misma parada: una sola visita nueva', async () => {
+    const { tablas, cliente } = bd()
+    const original = (await cargarLlamadas(cliente, '2026-12-03'))[0].paradas[1]
+    const res = await Promise.allSettled([
+      aplazar(cliente, original, T1, { fecha: '2026-12-10', cita_hora: '10:00', notas: null }),
+      aplazar(cliente, original, T1, { fecha: '2026-12-11', cita_hora: '12:00', notas: null }),
+    ])
+    expect(tablas.paradas.filter((p) => p.parada_origen_id === 12)).toHaveLength(1)
+    expect(res.map((x) => x.status)).toEqual(['fulfilled', 'rejected'])
+    expect((res[1] as PromiseRejectedResult).reason.message).toMatch(/Otra persona está aplazando/)
+    expect(tablas.salidas.some((s) => s.fecha === '2026-12-11')).toBe(false)
+    expect(tablas.paradas.find((p) => p.id === 12)!.confirmacion).toBe('APLAZADA')
+  })
+
+  it('si el alta falla sin guardarse, la original vuelve a su estado y se puede repetir', async () => {
+    const { tablas, cliente } = bd({ altaParada: 'fallar' })
+    const original = (await cargarLlamadas(cliente, '2026-12-03'))[0].paradas[0]
+    await expect(aplazar(cliente, original, T1, { fecha: '2026-12-10', cita_hora: null, notas: null })).rejects.toThrow()
+    expect(tablas.paradas.find((p) => p.id === 11)!.confirmacion).toBe('PENDIENTE')
+    expect(tablas.paradas.filter((p) => p.parada_origen_id === 11)).toHaveLength(0)
+    await aplazar(cliente, original, T1, { fecha: '2026-12-10', cita_hora: null, notas: null })
+    expect(tablas.paradas.filter((p) => p.parada_origen_id === 11)).toHaveLength(1)
+    expect(tablas.paradas.find((p) => p.id === 11)!.confirmacion).toBe('APLAZADA')
+  })
+
+  it('aplazada sin visita nueva (intento anterior sin deshacer): se completa', async () => {
+    const { tablas, cliente } = bd()
+    tablas.paradas.find((p) => p.id === 11)!.confirmacion = 'APLAZADA'
+    const original = (await cargarLlamadas(cliente, '2026-12-03'))[0].paradas[0]
+    expect(original).toMatchObject({ confirmacion: 'APLAZADA', aplazada_a: null })
+    await aplazar(cliente, original, T1, { fecha: '2026-12-10', cita_hora: null, notas: null })
+    expect(tablas.paradas.filter((p) => p.parada_origen_id === 11)).toHaveLength(1)
+  })
+
+  it('si hubiera dos visitas enlazadas, se muestran las dos (no se oculta ninguna)', async () => {
+    const { tablas, cliente } = bd()
+    tablas.paradas.find((p) => p.id === 11)!.confirmacion = 'APLAZADA'
+    tablas.paradas.push({ id: 31, salida_id: 2, orden: 2, plan_id: '9001-01-01', trabajo_id: null, accion: 'RECOGIDA',
+      confirmacion: 'PENDIENTE', cita_hora: null, notas: null, parada_origen_id: 11 })
+    tablas.salidas.push({ id: 4, fecha: '2026-12-11', tecnico_id: T1, estado: 'PREPARADA', notas: null })
+    tablas.paradas.push({ id: 32, salida_id: 4, orden: 1, plan_id: '9001-01-01', trabajo_id: null, accion: 'RECOGIDA',
+      confirmacion: 'PENDIENTE', cita_hora: null, notas: null, parada_origen_id: 11 })
+    const p = (await cargarLlamadas(cliente, '2026-12-03'))[0].paradas[0]
+    expect(p.aplazada_a).toEqual({ fecha: '2026-12-10', salida_id: 2 })
+    expect(p.otras_aplazadas).toEqual([{ fecha: '2026-12-11', salida_id: 4 }])
   })
 
   it('al cargar, la aplazada muestra a dónde fue y la nueva de dónde viene', async () => {

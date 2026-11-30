@@ -46,6 +46,21 @@ describe('Llamadas', () => {
       .toEqual([[11, '09:00:00', 'PENDIENTE'], [13, null, 'PENDIENTE'], [21, null, 'PENDIENTE']])
   })
 
+  it('aplazada sin visita nueva: lo avisa y deja completarla', async () => {
+    const tablas = tablasLlamadas()
+    tablas.paradas[0].confirmacion = 'APLAZADA'
+    montar(tablas)
+    await screen.findByRole('listitem', { name: 'Parada 9001-01-01' })
+    const li = parada('9001-01-01')
+    expect(li).toHaveTextContent('Aplazada sin visita nueva')
+    expect(within(li).queryByRole('button', { name: 'Confirmada' })).toBeNull()
+    await userEvent.click(within(li).getByRole('button', { name: 'Aplazar' }))
+    await userEvent.type(within(li).getByLabelText('Nueva fecha'), '2026-12-10')
+    await userEvent.click(within(li).getByRole('button', { name: 'Guardar aplazamiento' }))
+    expect(await screen.findByRole('status')).toHaveTextContent('Visita aplazada al 10/12/2026')
+    expect(tablas.paradas.filter((p) => p.parada_origen_id === 11)).toHaveLength(1)
+  })
+
   it('sin salidas ese día', async () => {
     const tablas = tablasLlamadas()
     tablas.salidas = []

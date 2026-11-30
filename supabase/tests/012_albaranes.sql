@@ -1,7 +1,7 @@
 -- Encargo #14 · Albaranes del ERP: vinculación (maestro §5). Solo datos ficticios (cliente 9001).
 begin;
 create extension if not exists pgtap with schema extensions;
-select plan(24);
+select plan(28);
 
 insert into auth.users (id) values ('00000000-0000-0000-0000-00000000ab01'), ('00000000-0000-0000-0000-00000000ab03');
 insert into public.usuarios (id, nombre, rol) values
@@ -11,7 +11,7 @@ insert into public.usuarios (id, nombre, rol) values
 insert into public.clientes (codigo_erp, nombre) values ('9001', 'Cliente ficticio');
 insert into public.centros (cliente_id, numero) select id, '01' from public.clientes where codigo_erp = '9001';
 insert into public.planes (id, centro_id, periodicidad_meses, nivel_detalle)
-select v, c.id, 12, 'IDENTIFICADOS' from public.centros c, (values ('9001-01-01'), ('9001-01-02')) as x(v);
+select v, c.id, 12, 'IDENTIFICADOS' from public.centros c, (values ('9001-01-01'), ('9001-01-02'), ('9001-01-03')) as x(v);
 insert into public.servicios (plan_id, tipo, resultado, fecha)
 select id, 'MANTENIMIENTO', 'REALIZADO', date '2025-12-15' from public.planes;
 insert into public.equipos (centro_id, modelo, numero_serie) select id, 'CAP-600', 'A-001' from public.centros;
@@ -83,7 +83,15 @@ select throws_ok($$ select public.fn_albaran_vincular('00000000-0000-0000-0000-0
   (select id from public.albaranes where numero = 'A-0001'), (select v from k where n='s')) $$,
   'P0001', null, '16. un albarán ya vinculado no se vuelve a vincular');
 
--- Fuera de plazo: 20/01/2027, 41 días después de la entrega → manual
+-- Fuera de plazo: 20/01/2027, 41 días después de la entrega → manual (no un servicio nuevo)
+select throws_ok($$ select public.fn_albaran_sin_servicio('00000000-0000-0000-0000-0000000d0199',
+  (select id from public.albaranes where numero = 'A-0002')) $$,
+  'P0001', 'Hay un servicio del plan que puede explicarlo: vincúlalo a mano',
+  '25. un albarán tardío no crea un mantenimiento nuevo (P1 de Codex)');
+select throws_ok($$ select public.fn_albaran_sin_servicio('00000000-0000-0000-0000-0000000d0198',
+  (select id from public.albaranes where numero = 'A-0002'), 'MANTENIMIENTO', null, true) $$,
+  'P0001', 'Para crear otro servicio pese a haber uno que puede explicarlo, indica el motivo en la nota',
+  '28. crear otro pese al servicio existente exige confirmación con nota');
 do $$ begin
   perform public.fn_albaran_vincular('00000000-0000-0000-0000-0000000d0203',
     (select id from public.albaranes where numero = 'A-0002'), (select v from k where n='s'), '00000000-0000-0000-0000-00000000ab03');
@@ -111,10 +119,23 @@ select is((select resultado || ' ' || origen || ' ' || revisar from public.servi
 select is((select servicio_id from public.albaranes where numero = 'A-0003'), (select v from k where n='x'),
           '23. y el albarán queda unido a ese servicio');
 
+-- ===== Trabajo sin cantidad en el centro: la ventana se cierra con el REALIZADO (P1 de Codex) =====
+insert into k values ('sc', public.fn_trabajo_abrir('00000000-0000-0000-0000-0000000d0400', '9001-01-03', 'MANTENIMIENTO',
+  'SIN_CANTIDAD', null, 'mantenimiento de equipos de ozono'));
+update public.trabajos set donde_se_hace = 'CENTRO' where id = (select v from k where n='sc');
+select is((select hasta from public.v_trabajos_ventana_albaran where trabajo_id = (select v from k where n='sc')), null::date,
+          '26. sin cantidad y sin resultado: la ventana sigue abierta');
+do $$ begin
+  perform public.fn_trabajo_registrar_resultado('00000000-0000-0000-0000-0000000d0401', (select v from k where n='sc'),
+    date '2026-12-07', true);
+end $$;
+select is((select entrega || ' ' || hasta from public.v_trabajos_ventana_albaran where trabajo_id = (select v from k where n='sc')),
+          '2026-12-07 2027-01-06', '27. sin cantidad y completo el 07/12: la ventana acaba el 06/01/2027');
+
 -- Permisos
 select ok(not has_function_privilege('anon', 'public.fn_albaranes_importar(uuid, jsonb, uuid, text)', 'execute')
           and not has_function_privilege('anon', 'public.fn_albaran_vincular(uuid, bigint, bigint, uuid, text)', 'execute')
-          and not has_function_privilege('anon', 'public.fn_albaran_sin_servicio(uuid, bigint, text, text, uuid, text)', 'execute')
+          and not has_function_privilege('anon', 'public.fn_albaran_sin_servicio(uuid, bigint, text, text, boolean, uuid, text)', 'execute')
           and not has_function_privilege('anon', 'public.fn_trabajo_entregar(uuid, bigint, date, bigint[], uuid, text)', 'execute')
           and not has_table_privilege('anon', 'public.v_albaranes_propuestas', 'select')
           and has_function_privilege('authenticated', 'public.fn_albaran_vincular(uuid, bigint, bigint, uuid, text)', 'execute')

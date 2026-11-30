@@ -80,8 +80,9 @@ grant execute on function public.fn_trabajo_entregar(uuid, bigint, date, bigint[
 
 -- ---------------------------------------------------------------------------
 -- Ventana en que un albarán se propone para el servicio de un trabajo
--- desde = recogida (o apertura); hasta = entrega completa + 30 días (en el centro: último terminado
--- + 30 con el trabajo completo). Sin entrega todavía, la ventana sigue abierta (hasta = null).
+-- desde = recogida (o apertura); hasta = entrega + 30 días. Entrega: la de todos los equipos; en el
+-- centro o sin filas de equipos (sin cantidad), el día del último terminado o, si no lo hay, el del
+-- REALIZADO. Sin entrega todavía, la ventana sigue abierta (hasta = null).
 -- ---------------------------------------------------------------------------
 create view public.v_trabajos_ventana_albaran
 with (security_invoker = true) as
@@ -99,24 +100,31 @@ equipos as (
   from public.trabajo_equipos te
   where not te.anulado
   group by te.trabajo_id
+),
+realizado as (
+  select s.trabajo_id, coalesce(s.fecha_renovacion, s.fecha) as fecha
+  from public.servicios s
+  where s.trabajo_id is not null and s.resultado = 'REALIZADO' and not s.anulado
+),
+fechas as (
+  select
+    t.id                                              as trabajo_id,
+    t.plan_id,
+    coalesce(r.fecha, (t.abierto_en at time zone 'Europe/Madrid')::date) as desde,
+    case
+      when e.total > 0 and e.entregados = e.total then e.ultima_entrega
+      when (t.donde_se_hace = 'CENTRO' or coalesce(e.total, 0) = 0) and re.trabajo_id is not null
+        then coalesce(p.fecha_ultimo_terminado, re.fecha)
+    end                                               as entrega
+  from public.trabajos t
+  left join recogida r on r.trabajo_id = t.id
+  left join equipos e on e.trabajo_id = t.id
+  left join realizado re on re.trabajo_id = t.id
+  left join public.v_trabajos_progreso p on p.trabajo_id = t.id
+  where t.estado <> 'ANULADO'
 )
-select
-  t.id                                              as trabajo_id,
-  t.plan_id,
-  coalesce(r.fecha, (t.abierto_en at time zone 'Europe/Madrid')::date) as desde,
-  case
-    when e.total > 0 and e.entregados = e.total then e.ultima_entrega
-    when t.donde_se_hace = 'CENTRO' and p.completo then p.fecha_ultimo_terminado
-  end                                               as entrega,
-  case
-    when e.total > 0 and e.entregados = e.total then e.ultima_entrega + 30
-    when t.donde_se_hace = 'CENTRO' and p.completo then p.fecha_ultimo_terminado + 30
-  end                                               as hasta
-from public.trabajos t
-left join recogida r on r.trabajo_id = t.id
-left join equipos e on e.trabajo_id = t.id
-left join public.v_trabajos_progreso p on p.trabajo_id = t.id
-where t.estado <> 'ANULADO';
+select f.trabajo_id, f.plan_id, f.desde, f.entrega, f.entrega + 30 as hasta
+from fechas f;
 
 revoke all on public.v_trabajos_ventana_albaran from public, anon;
 grant select on public.v_trabajos_ventana_albaran to authenticated;
@@ -300,6 +308,7 @@ grant execute on function public.fn_albaran_vincular(uuid, bigint, bigint, uuid,
 -- ---------------------------------------------------------------------------
 create function public.fn_albaran_sin_servicio(
   p_clave uuid, p_albaran_id bigint, p_tipo text default 'MANTENIMIENTO', p_notas text default null,
+  p_confirmar_nuevo boolean default false,
   p_autor uuid default null, p_origen text default 'OFICINA'
 )
 returns bigint
@@ -335,6 +344,25 @@ begin
   if exists (select 1 from public.v_albaranes_propuestas pr where pr.albaran_id = v_alb.id) then
     raise exception 'Hay un servicio que explica este albarán: vincúlalo en lugar de crear otro';
   end if;
+  -- Un albarán tardío no es un servicio nuevo: si cae dentro del periodo que cubre un servicio de un
+  -- trabajo del plan (desde la recogida hasta su renovación + periodicidad), se vincula a mano a ese
+  -- servicio. Crear otro exige que administración lo confirme expresamente, con nota.
+  if not p_confirmar_nuevo and exists (
+    select 1
+    from public.servicios s
+    join public.v_trabajos_ventana_albaran v on v.trabajo_id = s.trabajo_id
+    join public.planes pl on pl.id = s.plan_id
+    where s.plan_id = v_alb.plan_id and not s.anulado and s.trabajo_id is not null
+      and s.resultado in ('REALIZADO', 'PARCIAL')
+      and v_alb.fecha >= v.desde
+      and v_alb.fecha < (coalesce(s.fecha_renovacion, s.fecha)
+                         + make_interval(months => coalesce(s.periodicidad_confirmada, pl.periodicidad_meses, 12)))::date
+  ) then
+    raise exception 'Hay un servicio del plan que puede explicarlo: vincúlalo a mano';
+  end if;
+  if p_confirmar_nuevo and length(trim(coalesce(p_notas, ''))) = 0 then
+    raise exception 'Para crear otro servicio pese a haber uno que puede explicarlo, indica el motivo en la nota';
+  end if;
 
   insert into public.servicios (plan_id, tipo, resultado, fecha, fecha_renovacion, origen, revisar, notas, creado_por)
   values (v_alb.plan_id, p_tipo, 'REALIZADO', v_alb.fecha,
@@ -348,9 +376,9 @@ begin
 
   perform public.fn_evento_registrar(
     p_clave, 'albaran_sin_servicio', 'servicios', v_id::text,
-    jsonb_build_object('albaran_id', v_alb.id, 'tipo', p_tipo), p_origen, v_quien.autor);
+    jsonb_build_object('albaran_id', v_alb.id, 'tipo', p_tipo, 'confirmado_nuevo', p_confirmar_nuevo), p_origen, v_quien.autor);
   return v_id;
 end $$;
 
-revoke all on function public.fn_albaran_sin_servicio(uuid, bigint, text, text, uuid, text) from public, anon;
-grant execute on function public.fn_albaran_sin_servicio(uuid, bigint, text, text, uuid, text) to authenticated;
+revoke all on function public.fn_albaran_sin_servicio(uuid, bigint, text, text, boolean, uuid, text) from public, anon;
+grant execute on function public.fn_albaran_sin_servicio(uuid, bigint, text, text, boolean, uuid, text) to authenticated;

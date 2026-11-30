@@ -15,6 +15,9 @@ Uso
   python3 migracion/cargar_excel.py EXCEL --solo-leer     # lee y valida, sin base de datos
   python3 migracion/cargar_excel.py EXCEL                 # SIMULACIÓN: carga y deshace (no guarda)
   python3 migracion/cargar_excel.py EXCEL --aplicar       # carga y guarda
+  python3 migracion/cargar_excel.py EXCEL --solo-leer --exportar CARPETA [--lote 200]
+      # escribe la carga en lotes JSON en una carpeta NUEVA fuera del repositorio, para cargarla
+      # con el conector de Supabase (cada lote: migracion.fn_cargar_excel(lote)), sin conexión directa.
 
   La conexión se toma de la variable de entorno KO_MTO_DB_URL (nunca en el código ni en el chat).
   --informe RUTA guarda el detalle de los avisos (fila e ID de plan) FUERA del repositorio,
@@ -527,6 +530,50 @@ def cargar_en_bd(datos: dict, aplicar: bool) -> dict:
 
 
 # ---------------------------------------------------------------------------
+# Exportar por lotes (para cargar con el conector, sin conexión directa)
+# ---------------------------------------------------------------------------
+
+def partir_en_lotes(datos: dict, tam_lote: int) -> list[dict]:
+    """Parte la carga por clientes: cada lote lleva clientes completos (con sus centros, planes y
+    servicios), así cada lote cumple las comprobaciones de fn_cargar_excel por sí solo y la baja
+    lógica de servicios de un plan solo depende de su propio lote."""
+    planes_de: dict[str, list] = {}
+    for p in datos["planes"]:
+        planes_de.setdefault(p["id"].split("-")[0], []).append(p)
+    lotes: list[dict] = []
+    actual: list[str] = []
+    n = 0
+    for codigo in sorted(planes_de):
+        if actual and n + len(planes_de[codigo]) > tam_lote:
+            lotes.append(actual)
+            actual, n = [], 0
+        actual.append(codigo)
+        n += len(planes_de[codigo])
+    if actual:
+        lotes.append(actual)
+    salida = []
+    for codigos in lotes:
+        cods = set(codigos)
+        ids = {p["id"] for c in codigos for p in planes_de[c]}
+        salida.append({
+            "clientes": [c for c in datos["clientes"] if c["codigo_erp"] in cods],
+            "centros": [c for c in datos["centros"] if c["codigo_erp"] in cods],
+            "planes": [p for p in datos["planes"] if p["id"] in ids],
+            "servicios": [s for s in datos["servicios"] if s["plan_id"] in ids],
+        })
+    return salida
+
+
+def exportar_lotes(carpeta: Path, datos: dict, tam_lote: int) -> int:
+    carpeta.mkdir(parents=True, exist_ok=False)   # carpeta nueva: nunca mezcla con otra exportación
+    lotes = partir_en_lotes(datos, tam_lote)
+    for i, lote in enumerate(lotes, 1):
+        with open(carpeta / f"lote_{i:03d}.json", "x", encoding="utf-8") as f:
+            json.dump(lote, f, ensure_ascii=False)
+    return len(lotes)
+
+
+# ---------------------------------------------------------------------------
 # Principal
 # ---------------------------------------------------------------------------
 
@@ -557,6 +604,9 @@ def main(argv=None) -> int:
     modo.add_argument("--solo-leer", action="store_true", help="lee y valida, sin base de datos")
     modo.add_argument("--aplicar", action="store_true", help="guarda la carga (sin esto, es una simulación)")
     ap.add_argument("--informe", type=Path, help="fichero con el detalle de avisos (fuera del repositorio)")
+    ap.add_argument("--exportar", type=Path,
+                    help="con --solo-leer: carpeta NUEVA, fuera del repositorio, donde escribir la carga en lotes JSON")
+    ap.add_argument("--lote", type=int, default=200, help="planes por lote al exportar (por defecto 200)")
     args = ap.parse_args(argv)
 
     original: Path = args.excel
@@ -572,6 +622,20 @@ def main(argv=None) -> int:
             print("ERROR: " + ("el informe apunta al propio Excel" if mismo else
                                f"ya existe {args.informe}; el informe solo se crea nuevo, nunca sobrescribe"),
                   file=sys.stderr)
+            return 2
+
+    if args.exportar:
+        if not args.solo_leer:
+            print("ERROR: --exportar solo va con --solo-leer", file=sys.stderr)
+            return 2
+        if dentro_del_repo(args.exportar):
+            print("ERROR: la exportación lleva datos reales y no puede guardarse dentro del repositorio", file=sys.stderr)
+            return 2
+        if args.exportar.exists() or args.exportar.is_symlink():
+            print(f"ERROR: ya existe {args.exportar}; la exportación solo se crea en una carpeta nueva", file=sys.stderr)
+            return 2
+        if args.lote < 1:
+            print("ERROR: --lote tiene que ser 1 o más", file=sys.stderr)
             return 2
 
     huella_original = huella(original)
@@ -606,6 +670,10 @@ def main(argv=None) -> int:
             print(("CARGA GUARDADA" if args.aplicar else "SIMULACIÓN (no se ha guardado nada)") + ":")
             for tabla, cifras in resultado.items():
                 print(f"  {tabla:<10} " + ", ".join(f"{k} {v}" for k, v in cifras.items()))
+
+        if args.exportar:
+            n = exportar_lotes(args.exportar, datos, args.lote)
+            print(f"Exportado en {n} lotes en {args.exportar}")
 
         if args.informe:
             escribir_informe(args.informe, avisos, resultado)

@@ -7,11 +7,12 @@
 - Puesta en marcha: repositorio público, `main` protegida, Actions (`guardia-datos`, `pruebas-bd`), revisión de Codex, tablero, Supabase de pruebas con conector.
 - Esquema de 20 tablas con RLS; vencimientos, estados con fecha programada y prioridad (#1–#9).
 - Trabajos, alcance y equipos (#10); permisos de las funciones auxiliares; script de carga del Excel (#18).
+- Renovación con el último equipo terminado y estado PARCIAL — COMPLETAR (#11).
 
 ## En curso
 
-- #11 Renovación: registrar el resultado de un trabajo (PARCIAL o REALIZADO) y renovar con la fecha del último equipo terminado.
-- Siguen #12 (caso B), #13 (rectificación), #14 (albaranes) y #15 (caso A completo).
+- #12 Caso B completo de punta a punta (02/12 → 05/12) con fecha simulada.
+- Siguen #13 (rectificación), #14 (albaranes) y #15 (caso A completo).
 
 ## Te toca a ti (administración)
 

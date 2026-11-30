@@ -56,6 +56,14 @@ python3 migracion/cargar_excel.py RUTA/DEL/EXCEL.xlsm
 python3 migracion/cargar_excel.py RUTA/DEL/EXCEL.xlsm --aplicar
 ```
 
+### Sin conexión directa: exportar por lotes y cargar con el conector
+
+```bash
+python3 migracion/cargar_excel.py RUTA/DEL/EXCEL.xlsm --solo-leer --exportar CARPETA/NUEVA/FUERA/DEL/REPO --lote 200
+```
+
+Escribe `lote_001.json`, `lote_002.json`… en una carpeta **nueva** y **fuera del repositorio**: el script se niega a escribir dentro del repositorio o en una carpeta que ya existe. Cada lote lleva clientes completos con sus centros, planes y servicios, así que se sostiene solo. Cada lote se carga con `select migracion.fn_cargar_excel(<lote>::jsonb)` desde el conector de Supabase. Repetir un lote no duplica nada. Al acabar, la carpeta se borra.
+
 Por pantalla solo salen totales. El detalle de los avisos (fila e ID de plan) va solo al `--informe`, que el script no deja guardar dentro del repositorio.
 
 ## Prueba local

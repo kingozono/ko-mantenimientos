@@ -1,0 +1,98 @@
+#!/usr/bin/env python3
+"""KO-MTO · Exportar la carga por lotes (solo datos ficticios, sin base de datos).
+
+Comprueba que:
+  - la exportación se niega dentro del repositorio, sobre una carpeta existente y sin --solo-leer;
+  - los lotes juntos son exactamente la carga completa, sin repetir nada;
+  - cada lote lleva clientes completos y cumple por sí solo lo que exige fn_cargar_excel
+    (servicios de planes del lote, centros y planes de clientes del lote);
+  - el original no cambia.
+Repositorio público: sin datos reales.
+"""
+import hashlib
+import json
+import subprocess
+import sys
+import tempfile
+from pathlib import Path
+
+AQUI = Path(__file__).resolve().parent
+MIGRACION = AQUI.parent
+sys.path.insert(0, str(MIGRACION))
+import cargar_excel  # noqa: E402
+
+fallos = total = 0
+
+
+def comprobar(cond, texto):
+    global fallos, total
+    total += 1
+    print(("ok     " if cond else "FALLO  ") + texto)
+    if not cond:
+        fallos += 1
+
+
+def ejecutar(*args):
+    return subprocess.run([sys.executable, str(MIGRACION / "cargar_excel.py"), *map(str, args)],
+                          capture_output=True, text=True)
+
+
+with tempfile.TemporaryDirectory() as tmp:
+    tmp = Path(tmp)
+    excel = tmp / "ficticio.xlsm"
+    subprocess.run([sys.executable, str(MIGRACION / "generar_excel_ficticio.py"), str(excel)], check=True,
+                   capture_output=True)
+    h = hashlib.sha256(excel.read_bytes()).hexdigest()
+
+    comprobar(ejecutar(excel, "--solo-leer", "--exportar", MIGRACION / "salida_prueba").returncode == 2,
+              "1. no exporta dentro del repositorio")
+    (tmp / "existe").mkdir()
+    comprobar(ejecutar(excel, "--solo-leer", "--exportar", tmp / "existe").returncode == 2,
+              "2. no exporta en una carpeta que ya existe")
+    comprobar(ejecutar(excel, "--exportar", tmp / "x").returncode == 2, "3. --exportar exige --solo-leer")
+
+    r = ejecutar(excel, "--solo-leer", "--exportar", tmp / "lotes", "--lote", "1")
+    comprobar(r.returncode == 0, "4. exporta con --solo-leer en una carpeta nueva")
+    lotes = [json.loads(p.read_text(encoding="utf-8")) for p in sorted((tmp / "lotes").glob("lote_*.json"))]
+    comprobar(len(lotes) == len({p["id"].split("-")[0] for lote in lotes for p in lote["planes"]}) or len(lotes) == 1,
+              f"5. un cliente nunca se parte entre lotes ({len(lotes)} lotes)")
+
+    avisos = cargar_excel.Avisos()
+    completo = cargar_excel.leer_excel(excel, avisos)
+
+    def claves(nombre, clave):
+        return sorted(clave(x) for lote in lotes for x in lote[nombre])
+
+    comprobar(claves("planes", lambda p: p["id"]) == sorted(p["id"] for p in completo["planes"]),
+              "6. todos los planes, una sola vez")
+    comprobar(claves("servicios", lambda s: s["clave"]) == sorted(s["clave"] for s in completo["servicios"]),
+              "7. todos los servicios, una sola vez")
+    comprobar(claves("clientes", lambda c: c["codigo_erp"]) == sorted(c["codigo_erp"] for c in completo["clientes"]),
+              "8. todos los clientes, una sola vez")
+    comprobar(claves("centros", lambda c: (c["codigo_erp"], c["numero"]))
+              == sorted((c["codigo_erp"], c["numero"]) for c in completo["centros"]),
+              "9. todos los centros, una sola vez")
+
+    # Partición directa con varios clientes ficticios (9001, 9002, 9003): con lote 1, un lote por cliente.
+    varios = {"clientes": [{"codigo_erp": c} for c in ("9001", "9002", "9003")],
+              "centros": [{"codigo_erp": c, "numero": "01"} for c in ("9001", "9002", "9003")],
+              "planes": [{"id": f"{c}-01-0{i}"} for c in ("9001", "9002", "9003") for i in (1, 2)],
+              "servicios": [{"clave": f"k{c}", "plan_id": f"{c}-01-01"} for c in ("9001", "9002", "9003")]}
+    partes = cargar_excel.partir_en_lotes(varios, 3)
+    comprobar([sorted(p["id"] for p in l["planes"]) for l in partes]
+              == [["9001-01-01", "9001-01-02"], ["9002-01-01", "9002-01-02"], ["9003-01-01", "9003-01-02"]],
+              "12. con lote 3 y clientes de 2 planes: un cliente por lote, sin partir ninguno")
+    comprobar(len(cargar_excel.partir_en_lotes(varios, 4)) == 2, "13. con lote 4: dos clientes y luego uno")
+
+    ok = True
+    for lote in lotes:
+        ids = {p["id"] for p in lote["planes"]}
+        cods = {c["codigo_erp"] for c in lote["clientes"]}
+        ok &= all(s["plan_id"] in ids for s in lote["servicios"])
+        ok &= all(c["codigo_erp"] in cods for c in lote["centros"])
+        ok &= all(p.split("-")[0] in cods for p in ids)
+    comprobar(ok, "10. cada lote se sostiene solo (clientes completos con sus centros, planes y servicios)")
+    comprobar(hashlib.sha256(excel.read_bytes()).hexdigest() == h, "11. el original no cambia")
+
+print(f"\n{total - fallos} de {total} bien")
+sys.exit(1 if fallos else 0)

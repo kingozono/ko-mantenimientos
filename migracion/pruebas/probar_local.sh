@@ -50,6 +50,7 @@ pg_prove -q "$RAIZ"/supabase/tests/*.sql
 
 echo "== Carga desde el Excel ficticio"
 KO_MTO_DB_URL="host=$TMP port=$PUERTO user=postgres dbname=postgres" \
+  python3 "$RAIZ/migracion/pruebas/test_exportar.py"
   python3 "$RAIZ/migracion/pruebas/test_carga.py"
 
 echo "Prueba local: OK"

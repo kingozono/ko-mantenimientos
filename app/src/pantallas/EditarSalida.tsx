@@ -68,11 +68,17 @@ export function EditarSalida({ cliente }: { cliente: SupabaseClient }) {
 
   if (error && !salida) return <p className="error" role="alert">{error}</p>
   if (!salida) return <p className="suave">Cargando…</p>
-  const editable = salida.estado === 'PREPARADA' || salida.estado === 'CONFIRMADA'
+  // Mientras se guarda no se puede tocar nada: lo que se ve es lo que se está guardando.
+  const editable = (salida.estado === 'PREPARADA' || salida.estado === 'CONFIRMADA') && !ocupado
 
-  const cambiar = (s: Partial<SalidaEdicion>) => { setSalida({ ...salida, ...s }); setCambios(true); setAviso(null) }
+  // Siempre sobre el estado más reciente (setter funcional): dos «Añadir» seguidos, o un cambio de
+  // fecha mientras se espera una respuesta, no se pisan.
+  const actualizar = (f: (s: SalidaEdicion) => SalidaEdicion) => {
+    setSalida((s) => (s ? f(s) : s)); setCambios(true); setAviso(null)
+  }
+  const cambiar = (c: Partial<SalidaEdicion>) => actualizar((s) => ({ ...s, ...c }))
   const cambiarParada = (i: number, p: Partial<ParadaEdicion>) =>
-    cambiar({ paradas: salida.paradas.map((x, j) => (j === i ? { ...x, ...p } : x)) })
+    actualizar((s) => ({ ...s, paradas: s.paradas.map((x, j) => (j === i ? { ...x, ...p } : x)) }))
 
   async function anadir(planId: string, etiqueta: string, trabajoId: number | null) {
     let donde: string | undefined
@@ -81,14 +87,16 @@ export function EditarSalida({ cliente }: { cliente: SupabaseClient }) {
     const nuevaParada: ParadaEdicion = {
       plan_id: planId, trabajo_id: trabajoId, accion: accionPropuesta(donde, trabajoId), cita_hora: null, notas: null, etiqueta,
     }
-    cambiar({ paradas: [...salida!.paradas, nuevaParada] })
+    actualizar((s) => ({ ...s, paradas: [...s.paradas, nuevaParada] }))
   }
 
   async function guardar(): Promise<number | null> {
     setOcupado(true)
     setError(null)
     try {
-      const id = await guardarSalida(cliente, salida!)
+      // Lo que vaya quedando guardado (id de la salida y de cada parada) pasa a la pantalla al
+      // momento: si algo falla a mitad, el reintento no vuelve a crearlo.
+      const id = await guardarSalida(cliente, salida!, (parcial) => setSalida(parcial))
       const leida = await cargarSalida(cliente, id)
       if (leida) setSalida(leida)
       setCambios(false)
@@ -168,10 +176,10 @@ export function EditarSalida({ cliente }: { cliente: SupabaseClient }) {
               </div>
               {editable && (
                 <div className="parada-mover">
-                  <button className="secundario" aria-label="Subir" disabled={i === 0} onClick={() => cambiar({ paradas: mover(salida.paradas, i, -1) })}>↑</button>
-                  <button className="secundario" aria-label="Bajar" disabled={i === salida.paradas.length - 1} onClick={() => cambiar({ paradas: mover(salida.paradas, i, 1) })}>↓</button>
+                  <button className="secundario" aria-label="Subir" disabled={i === 0} onClick={() => actualizar((s) => ({ ...s, paradas: mover(s.paradas, i, -1) }))}>↑</button>
+                  <button className="secundario" aria-label="Bajar" disabled={i === salida.paradas.length - 1} onClick={() => actualizar((s) => ({ ...s, paradas: mover(s.paradas, i, 1) }))}>↓</button>
                   {p.id === undefined && (
-                    <button className="secundario" aria-label="Quitar" onClick={() => cambiar({ paradas: salida.paradas.filter((_, j) => j !== i) })}>✕</button>
+                    <button className="secundario" aria-label="Quitar" onClick={() => actualizar((s) => ({ ...s, paradas: s.paradas.filter((_, j) => j !== i) }))}>✕</button>
                   )}
                 </div>
               )}

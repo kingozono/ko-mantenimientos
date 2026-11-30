@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest'
 import { render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { MemoryRouter } from 'react-router-dom'
+import { consultaFalsa } from '../pruebas/consultaFalsa'
 import { App } from '../App'
 import { clienteFalso } from '../pruebas/clienteFalso'
 import { T1, T2, tablasSalida } from '../pruebas/salidaFicticia'
@@ -45,6 +46,28 @@ describe('Preparar salida', () => {
       [3, '9001-02-01', 'MANTENIMIENTO_CENTRO', null],      // el plan se mantiene en el centro
     ])
     expect(await screen.findByRole('heading', { name: /Salida 1/ })).toBeInTheDocument()
+  })
+
+  it('dos «Añadir» seguidos mientras se espera la respuesta: se quedan las dos paradas', async () => {
+    const tablas = tablasSalida()
+    const f = montar(tablas)
+    await screen.findByRole('heading', { name: /Nueva salida/ })
+    let soltar: () => void = () => {}
+    const espera = new Promise<void>((ok) => { soltar = ok })
+    const original = f.from.getMockImplementation()!
+    f.from.mockImplementation(((t: string) => {
+      if (t !== 'planes') return original(t)
+      const q = consultaFalsa(tablas.planes)
+      const then = q.then.bind(q)
+      q.then = ((ok, mal) => espera.then(() => then(ok, mal))) as typeof q.then
+      return q
+    }) as never)
+    const u = userEvent.setup()
+    await u.click(within(candidato('9001-01-01')).getByRole('button', { name: 'Añadir' }))
+    await u.click(within(candidato('9001-02-01')).getByRole('button', { name: 'Añadir' }))
+    soltar()
+    await waitFor(() => expect(listaParadas()).toHaveLength(2))
+    expect(listaParadas().map((li) => li.textContent)).toEqual([expect.stringContaining('9001-01-01'), expect.stringContaining('9001-02-01')])
   })
 
   it('con varios técnicos, por defecto el de la última salida', async () => {

@@ -17,7 +17,7 @@ function valor(f: Fila, col: string): unknown {
   return f[col]
 }
 
-export function consultaFalsa(filas: Fila[], error: string | null = null) {
+export function consultaFalsa(filas: Fila[], error: string | null = null, estadoError = 400) {
   let lista = [...filas]
   let unico: 'maybe' | 'single' | null = null
   // Para update: qué cambiar; se aplica a las filas que queden tras los filtros, al hacer `await`.
@@ -54,7 +54,7 @@ export function consultaFalsa(filas: Fila[], error: string | null = null) {
       if (cambios && !error) {
         for (const f of lista) Object.assign(f, cambios)
       }
-      if (error) r = { data: null, error: { message: error }, status: 400 }
+      if (error) r = { data: null, error: { message: error }, status: estadoError }
       else if (unico === 'single' && lista.length !== 1) r = { data: null, error: { message: 'no rows' }, status: 406 }
       else if (unico) r = { data: lista[0] ?? null, error: null, status: 200 }
       else r = { data: lista, error: null, status: 200 }

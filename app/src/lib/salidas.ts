@@ -113,21 +113,31 @@ export function mover<T>(lista: T[], i: number, paso: -1 | 1): T[] {
 // apartan las paradas guardadas a un orden provisional alto y después se ponen en su sitio.
 const APARTE = 1000
 
-/** Guarda la salida y sus paradas en el orden de la lista. Devuelve el id de la salida. */
-export async function guardarSalida(cliente: SupabaseClient, s: SalidaEdicion): Promise<number> {
-  if (s.estado === 'EN_CURSO' || s.estado === 'CERRADA' || s.estado === 'ANULADA') {
+/**
+ * Guarda la salida y sus paradas en el orden de la lista. Devuelve el id de la salida.
+ * No es una transacción (son varias peticiones): por eso, cada cosa que queda guardada se anota en
+ * la copia que se va pasando a `progreso` (id de la salida y de cada parada insertada). Si falla a
+ * mitad, la pantalla se queda con esos id y el reintento actualiza lo ya guardado en vez de volver
+ * a crearlo: ni salidas ni paradas duplicadas.
+ */
+export async function guardarSalida(
+  cliente: SupabaseClient, original: SalidaEdicion, progreso: (s: SalidaEdicion) => void = () => {},
+): Promise<number> {
+  if (original.estado === 'EN_CURSO' || original.estado === 'CERRADA' || original.estado === 'ANULADA') {
     throw new Error('Esta salida ya no se puede cambiar')
   }
-  if (!s.fecha) throw new Error('Falta la fecha')
+  if (!original.fecha) throw new Error('Falta la fecha')
+  const s: SalidaEdicion = { ...original, paradas: original.paradas.map((p) => ({ ...p })) }
   const datos = { fecha: s.fecha, tecnico_id: s.tecnico_id, notas: s.notas?.trim() || null }
 
-  let id = s.id
-  if (id === null) {
+  if (s.id === null) {
     const r = await cliente.from('salidas').insert({ ...datos, estado: 'PREPARADA' }).select('id').single()
-    id = (comprobar(r) as { id: number }).id
+    s.id = (comprobar(r) as { id: number }).id
+    progreso({ ...s, paradas: s.paradas.map((p) => ({ ...p })) })
   } else {
-    comprobar(await cliente.from('salidas').update(datos).eq('id', id))
+    comprobar(await cliente.from('salidas').update(datos).eq('id', s.id))
   }
+  const id = s.id
 
   const guardadas = s.paradas.filter((p) => p.id !== undefined)
   for (const [n, p] of guardadas.entries()) {
@@ -136,8 +146,13 @@ export async function guardarSalida(cliente: SupabaseClient, s: SalidaEdicion): 
   for (const [i, p] of s.paradas.entries()) {
     const valores = { plan_id: p.plan_id, trabajo_id: p.trabajo_id, accion: p.accion, cita_hora: p.cita_hora || null,
       notas: p.notas?.trim() || null, orden: i + 1 }
-    if (p.id !== undefined) comprobar(await cliente.from('paradas').update(valores).eq('id', p.id))
-    else comprobar(await cliente.from('paradas').insert({ ...valores, salida_id: id }))
+    if (p.id !== undefined) {
+      comprobar(await cliente.from('paradas').update(valores).eq('id', p.id))
+    } else {
+      const r = await cliente.from('paradas').insert({ ...valores, salida_id: id }).select('id').single()
+      p.id = (comprobar(r) as { id: number }).id
+      progreso({ ...s, paradas: s.paradas.map((x) => ({ ...x })) })
+    }
   }
   return id
 }

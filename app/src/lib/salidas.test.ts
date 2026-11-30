@@ -62,6 +62,38 @@ describe('guardarSalida', () => {
     expect(tablas.paradas[3]).toMatchObject({ salida_id: 1, cita_hora: '10:00', notas: null })
   })
 
+  it('si falla a mitad, lo ya guardado conserva su id y el reintento no duplica salida ni paradas', async () => {
+    const tablas: Record<string, Record<string, unknown>[]> = { salidas: [], paradas: [] }
+    let insercionesParadas = 0
+    let fallar = true
+    const cliente = {
+      from: (t: string) => {
+        const q = consultaFalsa(tablas[t])
+        const insert = q.insert.bind(q)
+        q.insert = ((filas: Record<string, unknown>) => {
+          if (t === 'paradas' && fallar && ++insercionesParadas === 2) {
+            const roto = consultaFalsa([], 'TypeError: Failed to fetch', 0)
+            return roto.insert(filas)
+          }
+          return insert(filas)
+        }) as typeof q.insert
+        return q
+      },
+    } as unknown as SupabaseClient
+    const p = (plan: string) => ({ plan_id: plan, trabajo_id: null, accion: 'RECOGIDA' as const, cita_hora: null, notas: null, etiqueta: '' })
+    let pantalla: SalidaEdicion = { id: null, fecha: '2026-12-03', tecnico_id: 'a', estado: 'PREPARADA', notas: null,
+      paradas: [p('9001-01-01'), p('9001-02-01'), p('9001-03-01')] }
+
+    await expect(guardarSalida(cliente, pantalla, (x) => { pantalla = x })).rejects.toThrow('Failed to fetch')
+    expect(pantalla.id).toBe(1)                                  // la salida ya creada queda con su id
+    expect(pantalla.paradas.map((x) => x.id)).toEqual([1, undefined, undefined])
+
+    fallar = false
+    await guardarSalida(cliente, pantalla, (x) => { pantalla = x })
+    expect(tablas.salidas).toHaveLength(1)
+    expect(tablas.paradas.map((x) => [x.plan_id, x.orden])).toEqual([['9001-01-01', 1], ['9001-02-01', 2], ['9001-03-01', 3]])
+  })
+
   it('una salida en curso o cerrada no se cambia', async () => {
     const { cliente } = bd()
     await expect(guardarSalida(cliente, { id: 1, fecha: '2026-12-03', tecnico_id: 'a', estado: 'CERRADA', notas: null, paradas: [] }))

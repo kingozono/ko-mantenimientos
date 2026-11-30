@@ -68,6 +68,35 @@ revoke all on function public.fn_pedidos_marcar_importado(uuid, bigint, timestam
 grant execute on function public.fn_pedidos_marcar_importado(uuid, bigint, timestamptz, uuid, text) to authenticated;
 
 -- ---------------------------------------------------------------------------
+-- Momento de la anulación de un trabajo (lo pone la base de datos, no quien edita)
+-- ---------------------------------------------------------------------------
+alter table public.trabajos add column anulado_en timestamptz;
+
+create function public.fn_trabajo_sellar_anulacion()
+returns trigger
+language plpgsql
+set search_path = ''
+as $$
+begin
+  if new.estado = 'ANULADO' then
+    if tg_op = 'UPDATE' and old.estado = 'ANULADO' then
+      new.anulado_en := old.anulado_en;          -- ya anulado: no se toca
+    else
+      new.anulado_en := clock_timestamp();       -- se anula ahora
+    end if;
+  else
+    new.anulado_en := null;
+  end if;
+  return new;
+end $$;
+
+revoke all on function public.fn_trabajo_sellar_anulacion() from public, anon, authenticated;
+
+create trigger trabajos_sellar_anulacion
+  before insert or update on public.trabajos
+  for each row execute function public.fn_trabajo_sellar_anulacion();
+
+-- ---------------------------------------------------------------------------
 -- Aviso: ficheros afectados y qué hacer
 -- ---------------------------------------------------------------------------
 create view public.v_pedidos_afectados
@@ -87,8 +116,8 @@ with cambios as (
   from public.eventos e
   where e.tipo = 'trabajo_alcance_ajustar'
   union all
-  -- Trabajo anulado: cuenta como cambio posterior a cualquier fichero
-  select t.id, 'TRABAJO ANULADO', null::timestamptz, null::uuid, null::text
+  -- Trabajo anulado, con su momento (sin momento: anulado antes de existir anulado_en, cuenta siempre)
+  select t.id, 'TRABAJO ANULADO', t.anulado_en, null::uuid, null::text
   from public.trabajos t
   where t.estado = 'ANULADO'
 )

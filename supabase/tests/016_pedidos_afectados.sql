@@ -2,7 +2,7 @@
 -- Dentro de la prueba now() es fijo: las horas de generación se fijan a mano para ordenar los hechos.
 begin;
 create extension if not exists pgtap with schema extensions;
-select plan(22);
+select plan(26);
 
 insert into auth.users (id) values ('00000000-0000-0000-0000-0000000000c1'), ('00000000-0000-0000-0000-0000000000c3');
 insert into public.usuarios (id, nombre, rol) values
@@ -124,6 +124,27 @@ do $$ begin
 end $$;
 select is((select count(*)::int from public.v_pedidos_afectados where fichero_id = (select v from k where n='fb')), 0,
           '22. confirmada la revisión en el ERP, el aviso desaparece');
+
+-- (d) Revisión de Codex: una anulación posterior a la revisión vuelve a avisar
+update public.trabajos set estado = 'ANULADO' where id = (select v from k where n='t1');
+select is((select string_agg(cambio || ' · ' || accion, ',') from public.v_pedidos_afectados
+            where fichero_id = (select v from k where n='fb')),
+          'TRABAJO ANULADO · REVISAR EN EL ERP', '23. importar → rectificar → confirmar revisión → anular: vuelve el aviso');
+select ok((select anulado_en is not null from public.trabajos where id = (select v from k where n='t1')),
+          '24. la anulación queda fechada');
+update public.trabajos set anulado_en = null, notas = 'edición posterior' where id = (select v from k where n='t1');
+select ok((select anulado_en is not null from public.trabajos where id = (select v from k where n='t1')),
+          '25. el momento de la anulación no se puede borrar ni cambiar a mano');
+
+-- La oficina anula desde la app (rol authenticated): el disparador funciona sin permiso de ejecución directo
+insert into k values ('t4', public.fn_trabajo_abrir('00000000-0000-0000-0000-00000000e0a0', '9001-01-03', 'MANTENIMIENTO', 'CANTIDAD', 1, 'generador'));
+grant select on k to authenticated;
+set local role authenticated;
+select set_config('request.jwt.claims', '{"sub":"00000000-0000-0000-0000-0000000000c3","role":"authenticated"}', true);
+update public.trabajos set estado = 'ANULADO' where id = (select v from k where n='t4');
+reset role;
+select ok((select anulado_en is not null from public.trabajos where id = (select v from k where n='t4')),
+          '26. anulado por la oficina desde la app: queda fechado');
 
 select ok(not has_table_privilege('anon', 'public.v_pedidos_afectados', 'select')
           and not has_function_privilege('anon', 'public.fn_pedidos_marcar_importado(uuid, bigint, timestamptz, uuid, text)', 'execute')

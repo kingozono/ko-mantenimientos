@@ -4,16 +4,15 @@
 
 ## En curso
 
-- Subir este repositorio a GitHub. **Bloqueado**: falta vincular GitHub a la sesión de Claude.
-- Plan de desarrollo preparado: 5 milestones y 60 encargos, listos para crearse en GitHub.
+- Repositorio público creado y subido; pruebas automáticas en verde (guardia de datos y pgTAP).
+- 5 milestones y 60 encargos creados en GitHub.
+- Pendiente de montar: protección de `main` y tablero.
 
 ## Te toca a ti (administración)
 
-1. Crear el repositorio vacío `kingozono/ko-mantenimientos` (público, sin README).
-2. Vincular GitHub en claude.ai y dar acceso a la app de Claude solo a ese repositorio.
-3. Crear el tablero (2 minutos, con pasos).
-4. Después: ruleset en `main`, Codex y la organización de pruebas en Supabase (encargos 1–3 de la fase 1).
-5. Responder el encargo 4 (`decisión`): destino de los datos reales y publicación del maestro.
+1. Activar la revisión de Codex (encargo «Activar la revisión de Codex»).
+2. Crear la organización de pruebas en Supabase y conectar el conector (encargo «Organización de pruebas en Supabase y conector»).
+3. Responder el encargo `decisión` «Confirmar destino de los datos reales y publicación del maestro».
 
 ## Próximas fechas (estimadas)
 

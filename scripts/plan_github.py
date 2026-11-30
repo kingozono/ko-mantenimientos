@@ -350,31 +350,53 @@ def gh(args, real):
     return subprocess.run(["gh", *args], check=True, capture_output=True, text=True).stdout
 
 
+def api_json(ruta, metodo="GET", datos=None, real=True):
+    """Llamada REST (sin GraphQL) con cuerpo JSON por stdin."""
+    args = ["gh", "api", "-X", metodo, ruta]
+    if datos is not None:
+        args += ["--input", "-"]
+    if not real:
+        print("  ", metodo, ruta, (datos or {}).get("title", (datos or {}).get("name", "")))
+        return []
+    r = subprocess.run(args, input=json.dumps(datos) if datos is not None else None,
+                       capture_output=True, text=True)
+    if r.returncode != 0:
+        raise SystemExit(f"Error en {metodo} {ruta}: {r.stdout}{r.stderr}")
+    return json.loads(r.stdout) if r.stdout.strip() else {}
+
+
+def paginado(ruta, real):
+    todo, p = [], 1
+    while real:
+        lote = api_json(f"{ruta}{'&' if '?' in ruta else '?'}per_page=100&page={p}", real=real)
+        todo += lote
+        if len(lote) < 100:
+            break
+        p += 1
+    return todo
+
+
 def crear(real):
+    hay = {x["name"] for x in paginado(f"repos/{REPO}/labels", real)}
     for nombre, (color, desc) in ETIQUETAS.items():
-        gh(["label", "create", nombre, "--repo", REPO, "--color", color,
-            "--description", desc, "--force"], real)
-    existentes = {}
-    if real:
-        out = gh(["api", f"repos/{REPO}/milestones?state=all&per_page=100"], real)
-        existentes = {m["title"]: m["number"] for m in json.loads(out)}
+        datos = {"name": nombre, "color": color, "description": desc}
+        if nombre in hay:
+            api_json(f"repos/{REPO}/labels/{nombre}", "PATCH", datos, real)
+        else:
+            api_json(f"repos/{REPO}/labels", "POST", datos, real)
+    hitos = {m["title"]: m["number"] for m in paginado(f"repos/{REPO}/milestones?state=all", real)}
     for nombre, fecha, desc in FASES:
-        if nombre not in existentes:
-            gh(["api", f"repos/{REPO}/milestones", "-f", f"title={nombre}",
-                "-f", f"due_on={fecha}T18:00:00Z", "-f", f"description={desc}"], real)
-    titulos = set()
-    if real:
-        out = gh(["issue", "list", "--repo", REPO, "--state", "all", "--limit", "500",
-                  "--json", "title"], real)
-        titulos = {x["title"] for x in json.loads(out)}
+        if nombre not in hitos:
+            m = api_json(f"repos/{REPO}/milestones", "POST",
+                         {"title": nombre, "due_on": f"{fecha}T18:00:00Z", "description": desc}, real)
+            hitos[nombre] = m.get("number") if real else 0
+    titulos = {x["title"] for x in paginado(f"repos/{REPO}/issues?state=all", real)}
     for i in I:
         if i["titulo"] in titulos:
             continue
-        args = ["issue", "create", "--repo", REPO, "--title", i["titulo"],
-                "--body", cuerpo(i), "--milestone", FASES[i["fase"]][0]]
-        for et in i["etiquetas"]:
-            args += ["--label", et]
-        gh(args, real)
+        api_json(f"repos/{REPO}/issues", "POST",
+                 {"title": i["titulo"], "body": cuerpo(i),
+                  "milestone": hitos[FASES[i["fase"]][0]], "labels": i["etiquetas"]}, real)
     print(f"{'Creados' if real else 'Se crearían'}: {len(ETIQUETAS)} etiquetas, "
           f"{len(FASES)} milestones, {len(I)} issues")
 

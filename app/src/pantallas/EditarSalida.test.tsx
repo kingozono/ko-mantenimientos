@@ -96,6 +96,28 @@ describe('Preparar salida', () => {
     expect(tablas.paradas.map((p) => [p.plan_id, p.accion])).toEqual([['9001-01-01', 'RECOGIDA'], ['9001-02-01', 'MANTENIMIENTO_CENTRO']])
   })
 
+  it('si la oficina cambia la acción mientras se consulta el plan, se respeta su elección', async () => {
+    const tablas = tablasSalida()
+    const f = montar(tablas)
+    await screen.findByRole('heading', { name: /Nueva salida/ })
+    let soltar: () => void = () => {}
+    const espera = new Promise<void>((ok) => { soltar = ok })
+    const original = f.from.getMockImplementation()!
+    f.from.mockImplementation(((t: string) => {
+      if (t !== 'planes') return original(t)
+      const q = consultaFalsa(tablas.planes)
+      const then = q.then.bind(q)
+      q.then = ((ok, mal) => espera.then(() => then(ok, mal))) as typeof q.then
+      return q
+    }) as never)
+    const u = userEvent.setup()
+    await u.click(within(candidato('9001-02-01')).getByRole('button', { name: 'Añadir' }))   // se propondría «en el centro»
+    await u.selectOptions(within(listaParadas()[0]).getByLabelText('Acción'), 'REPARACION')
+    soltar()
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Guardar' })).toBeEnabled())
+    expect(within(listaParadas()[0]).getByLabelText('Acción')).toHaveValue('REPARACION')
+  })
+
   it('con varios técnicos, por defecto el de la última salida', async () => {
     montar(tablasSalida({ tecnicos: 2, salidas: [{ id: 4, fecha: '2026-11-20', tecnico_id: T2, estado: 'CERRADA', notas: null }] }))
     await screen.findByRole('heading', { name: /Nueva salida/ })

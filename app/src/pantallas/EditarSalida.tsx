@@ -95,7 +95,8 @@ export function EditarSalida({ cliente }: { cliente: SupabaseClient }) {
       const r = await cliente.from('planes').select('donde_se_hace').eq('id', planId).maybeSingle()
       const donde = r.error ? undefined : (r.data as { donde_se_hace?: string } | null)?.donde_se_hace
       const accion = accionPropuesta(donde, trabajoId)
-      setSalida((s) => s && { ...s, paradas: s.paradas.map((p) => (p.clave === clave && !p.id ? { ...p, accion } : p)) })
+      // Solo si la oficina no ha elegido otra acción mientras tanto.
+      setSalida((s) => s && { ...s, paradas: s.paradas.map((p) => (p.clave === clave && !p.id && !p.accionManual ? { ...p, accion } : p)) })
     } finally {
       setAnadiendo((n) => n - 1)
     }
@@ -176,7 +177,7 @@ export function EditarSalida({ cliente }: { cliente: SupabaseClient }) {
                   {p.confirmacion && p.confirmacion !== 'PENDIENTE' && <span className="etiqueta">{p.confirmacion.replace('_', ' ').toLowerCase()}</span>}
                 </div>
                 <div className="fila-campos">
-                  <select aria-label="Acción" value={p.accion} disabled={!editable} onChange={(e) => cambiarParada(i, { accion: e.target.value as Accion })}>
+                  <select aria-label="Acción" value={p.accion} disabled={!editable} onChange={(e) => cambiarParada(i, { accion: e.target.value as Accion, accionManual: true })}>
                     {ACCIONES.map((a) => <option key={a.valor} value={a.valor}>{a.texto}</option>)}
                   </select>
                   <input aria-label="Hora" type="time" value={p.cita_hora ?? ''} disabled={!editable}

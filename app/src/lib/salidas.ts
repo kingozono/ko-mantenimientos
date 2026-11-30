@@ -18,6 +18,7 @@ export type Tecnico = { id: string; nombre: string }
 export type ParadaEdicion = {
   id?: number                 // sin id: aún no guardada (se puede quitar)
   clave?: string              // solo en pantalla: identifica una parada recién añadida
+  accionManual?: boolean      // solo en pantalla: la oficina eligió la acción (no se propone otra)
   plan_id: string
   trabajo_id: number | null
   accion: Accion

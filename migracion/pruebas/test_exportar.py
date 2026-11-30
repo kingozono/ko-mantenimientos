@@ -87,6 +87,24 @@ with tempfile.TemporaryDirectory() as tmp:
               == [("TALLER", True), ("CENTRO", True), ("CENTRO", True), (None, True), (None, True), (None, False)],
               "15. «Dónde se hace»: EN TALLER / EN EL CENTRO reconocidos; MIXTO sin equivalencia")
 
+    # Decisión 01/12: MIXTO → TALLER con nota; EN EL CENTRO → CENTRO (sobre una copia modificada del ficticio)
+    import openpyxl
+    mod = tmp / "ficticio_mod.xlsm"
+    wb = openpyxl.load_workbook(excel, keep_vba=True)
+    ws = wb[cargar_excel.CONTROL_HOJA]
+    fila_bl = cargar_excel.letra_a_indice("BL")
+    filas_plan = [r for r in range(cargar_excel.CONTROL_PRIMERA_FILA, ws.max_row + 1)
+                  if cargar_excel.PLAN_ID.match(str(ws.cell(r, 1).value or ""))]
+    ws.cell(filas_plan[0], fila_bl, "MIXTO")
+    ws.cell(filas_plan[1], fila_bl, "EN EL CENTRO")
+    id_mixto, id_centro = ws.cell(filas_plan[0], 1).value, ws.cell(filas_plan[1], 1).value
+    wb.save(mod)
+    leido = {p["id"]: p for p in cargar_excel.leer_excel(mod, cargar_excel.Avisos())["planes"]}
+    comprobar(leido[id_mixto]["donde_se_hace"] is None
+              and "Dónde se hace en el Excel: MIXTO" in (leido[id_mixto]["notas"] or ""),
+              "16. MIXTO queda TALLER (valor por defecto) con el valor del Excel en las notas")
+    comprobar(leido[id_centro]["donde_se_hace"] == "CENTRO", "17. EN EL CENTRO se carga como CENTRO")
+
     ok = True
     for lote in lotes:
         ids = {p["id"] for p in lote["planes"]}

@@ -412,8 +412,13 @@ def leer_control(wb, avisos):
             avisos("CONTROL: Uds. no es un número (queda sin cantidad)", H, n, pid)
 
         donde, reconocido = mapear_donde(g("donde_se_hace"))
+        notas = texto(g("notas"))
         if not reconocido:
-            avisos(f"CONTROL: «Dónde se hace» = {normalizar(g('donde_se_hace'))} sin equivalencia (queda TALLER)", H, n, pid)
+            # Decisión 01/12/2026: MIXTO (u otro texto) → TALLER, con el valor del Excel en las notas.
+            valor = normalizar(g("donde_se_hace"))
+            avisos(f"CONTROL: «Dónde se hace» = {valor} sin equivalencia (queda TALLER, con nota)", H, n, pid)
+            nota = f"Dónde se hace en el Excel: {valor}"
+            notas = f"{notas}\n{nota}" if notas else nota
 
         planes[pid] = {
             "id": pid,
@@ -427,7 +432,7 @@ def leer_control(wb, avisos):
             "cantidad_prevista": uds,
             "descripcion_equipos": texto(g("equipos")),
             "donde_se_hace": donde,
-            "notas": texto(g("notas")),
+            "notas": notas,
         }
 
         ultimo, ok = a_fecha(g("ultimo_servicio"))

@@ -1,0 +1,32 @@
+name: pruebas
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  guardia-datos:
+    name: guardia-datos
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Sin datos reales ni secretos
+        run: bash scripts/guardia_datos.sh
+
+  pruebas-bd:
+    name: pruebas-bd
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: supabase/setup-cli@v1
+        with:
+          version: latest
+      # Postgres local y temporal: Actions no recibe credenciales de ningún proyecto de Supabase.
+      - name: Arrancar Supabase local
+        run: supabase db start
+      - name: Pruebas pgTAP
+        run: supabase test db

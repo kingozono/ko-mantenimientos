@@ -1,0 +1,23 @@
+# Datos: nunca en el repositorio
+*.xlsx
+*.xlsm
+*.xls
+*.csv
+*.dump
+*.backup
+migracion/datos/
+migracion/salida/
+
+# Secretos
+.env
+.env.*
+!.env.example
+
+# Supabase local
+supabase/.temp/
+supabase/.branches/
+
+# Varios
+node_modules/
+__pycache__/
+.DS_Store

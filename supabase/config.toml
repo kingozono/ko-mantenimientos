@@ -1,0 +1,11 @@
+project_id = "ko-mantenimientos"
+
+[db]
+major_version = 15
+
+[auth]
+# Altas cerradas: los usuarios los da de alta administración.
+enable_signup = false
+
+[auth.email]
+enable_signup = false

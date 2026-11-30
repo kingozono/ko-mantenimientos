@@ -76,3 +76,42 @@ button.secundario { background: transparent; color: var(--color-marca); border: 
 .usuario { font-size: 0.9rem; opacity: 0.95; }
 .error-flotante { position: fixed; top: 4.5rem; right: 1rem; left: 1rem; max-width: 420px; margin-left: auto; z-index: 10; }
 @media (max-width: 480px) { .usuario { display: none; } }
+
+/* Vencimientos */
+.titulo-con-accion { display: flex; align-items: center; justify-content: space-between; gap: 1rem; }
+.filtros { display: flex; flex-wrap: wrap; gap: 0.75rem; align-items: flex-end; margin: 0.5rem 0 1rem; }
+.filtros label { display: flex; flex-direction: column; gap: 0.25rem; font-size: 0.875rem; font-weight: 600; }
+.filtros select, .filtros input {
+  font: inherit; font-weight: 400; min-height: 44px; padding: 0 0.5rem;
+  border: 1px solid var(--color-borde); border-radius: var(--radio); background: #fff;
+}
+.filtros .buscar { flex: 1; min-width: 200px; }
+.lista { width: 100%; border-collapse: collapse; background: #fff; border: 1px solid var(--color-borde); border-radius: var(--radio); }
+.lista th, .lista td { text-align: left; padding: 0.55rem 0.6rem; border-bottom: 1px solid var(--color-borde); vertical-align: middle; }
+.lista th { font-size: 0.8rem; text-transform: uppercase; letter-spacing: 0.03em; color: var(--color-suave); background: #fafbfb; }
+.lista .num { text-align: right; font-variant-numeric: tabular-nums; }
+.mono { font-variant-numeric: tabular-nums; white-space: nowrap; }
+.estado, .prioridad, .reclama { display: inline-block; padding: 0.1rem 0.5rem; border-radius: 999px; font-size: 0.8rem; font-weight: 700; white-space: nowrap; }
+.estado-rojo { background: #fde8e7; color: #a4161a; }
+.estado-ambar { background: #fff4d6; color: #7a5200; }
+.estado-verde { background: #e3f6ea; color: #1b6b3a; }
+.estado-azul { background: #e5effd; color: #1d4e9e; }
+.estado-gris { background: #eef0f2; color: #4a545c; }
+.estado-naranja { background: #ffe9d9; color: #8a3b00; }
+.prioridad { background: #eef0f2; color: #1d2326; }
+.prioridad.p1 { background: #a4161a; color: #fff; }
+.prioridad.p2 { background: #f5a524; color: #1d2326; }
+.reclama { margin-left: 0.35rem; background: #fde8e7; color: #a4161a; }
+
+/* En el móvil, cada plan es una tarjeta */
+@media (max-width: 720px) {
+  .lista, .lista tbody, .lista tr, .lista td { display: block; width: 100%; }
+  .lista { border: 0; background: transparent; }
+  .lista thead { display: none; }
+  .lista tr { background: #fff; border: 1px solid var(--color-borde); border-radius: var(--radio); margin-bottom: 0.6rem; padding: 0.4rem 0.6rem; }
+  .lista td { border: 0; padding: 0.2rem 0; display: flex; justify-content: space-between; gap: 1rem; text-align: right; }
+  .lista td::before { content: attr(data-etiqueta); color: var(--color-suave); font-size: 0.85rem; text-align: left; }
+  .lista .num { text-align: right; }
+  .filtros label { flex: 1 1 45%; }
+}
+@media (max-width: 720px) { .lista td .valor { text-align: right; } }

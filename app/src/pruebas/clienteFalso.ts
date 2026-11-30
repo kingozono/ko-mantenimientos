@@ -12,6 +12,8 @@ export function clienteFalso(opciones: {
   /** Cómo falla signOut: 'conserva' devuelve error y deja la sesión; 'borra' devuelve error pero la borra; 'lanza' lanza. */
   falloSalir?: 'conserva' | 'borra' | 'lanza'
   sesionInicial?: boolean
+  tablas?: Record<string, unknown[]>
+  errorTabla?: string
 } = {}) {
   const { contrasenaBuena = 'buena', perfil = { nombre: 'Persona ficticia', rol: 'administracion', activo: true } } = opciones
   const sesion = { user: { id: '00000000-0000-4000-8000-000000000001', email: 'oficina@example.com' } }
@@ -46,8 +48,17 @@ export function clienteFalso(opciones: {
       return { error: null }
     }),
   }
-  const from = vi.fn(() => ({
-    select: () => ({ eq: () => ({ maybeSingle: async () => ({ data: perfil, error: null }) }) }),
+  // usuarios: select().eq().maybeSingle(). Resto: select().order().range(desde, hasta), por páginas.
+  const from = vi.fn((tabla: string) => ({
+    select: () => ({
+      eq: () => ({ maybeSingle: async () => ({ data: perfil, error: null }) }),
+      order: () => ({
+        range: async (desde: number, hasta: number) =>
+          opciones.errorTabla
+            ? { data: null, error: { message: opciones.errorTabla } }
+            : { data: (opciones.tablas?.[tabla] ?? []).slice(desde, hasta + 1), error: null },
+      }),
+    }),
   }))
   return { cliente: { auth, from } as unknown as SupabaseClient, auth, from }
 }

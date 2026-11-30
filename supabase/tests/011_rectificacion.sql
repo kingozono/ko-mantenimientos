@@ -4,10 +4,10 @@ create extension if not exists pgtap with schema extensions;
 select plan(24);
 
 -- Usuarios ficticios: dos técnicos y administración
-insert into auth.users (id, email) values
-  ('00000000-0000-0000-0000-00000000aa01', 'tecnico1@example.test'),
-  ('00000000-0000-0000-0000-00000000aa02', 'tecnico2@example.test'),
-  ('00000000-0000-0000-0000-00000000aa03', 'oficina@example.test');
+insert into auth.users (id) values
+  ('00000000-0000-0000-0000-00000000aa01'),
+  ('00000000-0000-0000-0000-00000000aa02'),
+  ('00000000-0000-0000-0000-00000000aa03');
 insert into public.usuarios (id, nombre, rol) values
   ('00000000-0000-0000-0000-00000000aa01', 'Técnico uno', 'tecnico'),
   ('00000000-0000-0000-0000-00000000aa02', 'Técnico dos', 'tecnico'),

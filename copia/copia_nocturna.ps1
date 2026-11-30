@@ -2,9 +2,10 @@
 KO-MTO · Encargo #35 · Copia nocturna cifrada en S4 (postura A, decisión del 01/12/2026).
 
 Hace cada noche, en el servidor S4:
-  1. pg_dump de los esquemas public y migracion (formato custom).
-  2. Cifra el volcado con 7-Zip (AES-256, nombres de fichero también cifrados).
-  3. Deja el .7z en la carpeta restringida de S4 y borra el volcado sin cifrar.
+  1. pg_dump de public y migracion con sus permisos, y de las cuentas (auth.users / identities,
+     solo datos, para conservar los UUID).
+  2. Cifra los volcados con 7-Zip (AES-256, nombres de fichero también cifrados) y lo comprueba.
+  3. Lo sube a S4 con un nombre temporal y solo al final le da el nombre definitivo.
   4. Conserva las copias de los últimos 30 días y la última de cada mes; borra el resto.
   5. Anota el resultado en un registro (sin datos ni secretos).
 
@@ -56,7 +57,7 @@ function Leer([string]$ruta) {
   [System.Net.NetworkCredential]::new('', $s).Password
 }
 
-$volcado = $null
+$volcado = $null; $volcadoAuth = $null; $local = $null; $subiendo = $null
 try {
   foreach ($p in @($PgDump, $SieteZip, $conexionXml, $claveXml)) {
     if (-not (Test-Path $p)) { throw "Falta $p (¿instalado y configurado?)" }
@@ -65,25 +66,45 @@ try {
   if (-not (Test-Path $Destino)) { throw "No existe la carpeta de destino $Destino" }
 
   $marca   = Get-Date -Format 'yyyy-MM-dd_HHmm'
-  $volcado = Join-Path $Trabajo "ko-mto_$marca.dump"
-  $cifrado = Join-Path $Destino "ko-mto_$marca.7z"
+  $volcado     = Join-Path $Trabajo "ko-mto_$marca.dump"
+  $volcadoAuth = Join-Path $Trabajo "ko-mto_$marca`_cuentas.dump"
+  $local       = Join-Path $Trabajo "ko-mto_$marca.7z"
+  $subiendo    = Join-Path $Destino "parcial_ko-mto_$marca.tmp"
+  $cifrado     = Join-Path $Destino "ko-mto_$marca.7z"
 
-  # 1. Volcado (la cadena de conexión va por variable de entorno del proceso, no en la línea de órdenes)
-  $env:KO_MTO_CONEXION = Leer $conexionXml
-  & $PgDump --dbname=$env:KO_MTO_CONEXION --format=custom --no-owner --no-privileges `
-            --schema=public --schema=migracion --file=$volcado
-  if ($LASTEXITCODE -ne 0) { throw "pg_dump terminó con código $LASTEXITCODE" }
-  Remove-Item Env:\KO_MTO_CONEXION
+  # 1. Volcados. La conexión va por variables de entorno de libpq (PGHOST, PGPASSWORD…):
+  #    ni la contraseña ni la cadena aparecen en la línea de órdenes de pg_dump.
+  $uri = [System.Uri](Leer $conexionXml)
+  $usuario, $pass = $uri.UserInfo.Split(':', 2)
+  $env:PGHOST     = $uri.Host
+  $env:PGPORT     = if ($uri.Port -gt 0) { "$($uri.Port)" } else { '5432' }
+  $env:PGDATABASE = $uri.AbsolutePath.TrimStart('/')
+  $env:PGUSER     = [System.Uri]::UnescapeDataString($usuario)
+  $env:PGPASSWORD = [System.Uri]::UnescapeDataString($pass)
+  $env:PGSSLMODE  = 'require'
+
+  # Datos de la app con sus permisos (GRANT/REVOKE y políticas): sin --no-privileges.
+  & $PgDump --format=custom --no-owner --schema=public --schema=migracion --file=$volcado
+  if ($LASTEXITCODE -ne 0) { throw "pg_dump (app) terminó con código $LASTEXITCODE" }
+  # Cuentas con sus UUID originales (public.usuarios.id apunta a auth.users.id): solo datos.
+  & $PgDump --format=custom --no-owner --data-only --table=auth.users --table=auth.identities --file=$volcadoAuth
+  if ($LASTEXITCODE -ne 0) { throw "pg_dump (cuentas) terminó con código $LASTEXITCODE" }
+  foreach ($v in 'PGHOST','PGPORT','PGDATABASE','PGUSER','PGPASSWORD','PGSSLMODE') { Remove-Item "Env:\$v" -ErrorAction SilentlyContinue }
   $tam = (Get-Item $volcado).Length
   if ($tam -lt 1024) { throw "Volcado demasiado pequeño ($tam bytes)" }
 
-  # 2-3. Cifrado AES-256 directamente en S4; nombres de fichero también cifrados (-mhe=on)
-  $clave = Leer $claveXml
-  & $SieteZip a -t7z -mhe=on -mx=5 "-p$clave" $cifrado $volcado | Out-Null
-  $clave = $null
+  # 2. Cifrado AES-256 en local (nombres de fichero también cifrados) y comprobación.
+  & $SieteZip a -t7z -mhe=on -mx=5 "-p$(Leer $claveXml)" $local $volcado $volcadoAuth | Out-Null
   if ($LASTEXITCODE -ne 0) { throw "7-Zip terminó con código $LASTEXITCODE" }
-  & $SieteZip t "-p$(Leer $claveXml)" $cifrado | Out-Null
+  & $SieteZip t "-p$(Leer $claveXml)" $local | Out-Null
   if ($LASTEXITCODE -ne 0) { throw "La copia cifrada no pasa la comprobación de 7-Zip" }
+
+  # 3. Publicación en S4: primero con un nombre fuera del patrón de rotación; solo cuando la
+  #    copia está entera (mismo tamaño) recibe su nombre definitivo. Una copia a medias nunca
+  #    cuenta como «última del mes» ni puede provocar que se borre una buena.
+  Copy-Item $local $subiendo -Force
+  if ((Get-Item $subiendo).Length -ne (Get-Item $local).Length) { throw 'La copia en S4 no está completa' }
+  Move-Item $subiendo $cifrado
 
   # 4. Rotación: últimos $DiasGuardar días + la más reciente de cada mes
   $copias = Get-ChildItem -Path $Destino -Filter 'ko-mto_*.7z' | Sort-Object Name
@@ -96,6 +117,9 @@ try {
       Remove-Item $f.FullName; $borradas++
     }
   }
+  # Restos de ejecuciones cortadas (nombre temporal) de más de un día: no son copias válidas.
+  Get-ChildItem -Path $Destino -Filter 'parcial_ko-mto_*.tmp' |
+    Where-Object { $_.LastWriteTime -lt (Get-Date).AddDays(-1) } | Remove-Item -Force
   Anotar ("OK  copia {0} ({1:N0} KB cifrada), {2} copias antiguas borradas" -f (Split-Path $cifrado -Leaf), ((Get-Item $cifrado).Length / 1KB), $borradas)
   $codigo = 0
 }
@@ -104,7 +128,10 @@ catch {
   $codigo = 1
 }
 finally {
-  if ($volcado -and (Test-Path $volcado)) { Remove-Item $volcado -Force }
-  if (Test-Path Env:\KO_MTO_CONEXION) { Remove-Item Env:\KO_MTO_CONEXION }
+  # Nada sin cifrar ni a medias se queda: volcados y .7z locales, y el parcial de S4.
+  foreach ($f in @($volcado, $volcadoAuth, $local, $subiendo)) {
+    if ($f -and (Test-Path $f)) { Remove-Item $f -Force }
+  }
+  foreach ($v in 'PGHOST','PGPORT','PGDATABASE','PGUSER','PGPASSWORD','PGSSLMODE') { Remove-Item "Env:\$v" -ErrorAction SilentlyContinue }
 }
 exit $codigo

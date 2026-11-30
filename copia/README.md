@@ -6,10 +6,9 @@ En este repositorio solo hay código. Ningún secreto, ningún dato.
 
 ## Qué copia
 
-- **Esquemas `public` y `migracion`:** todos los datos de la app (`pg_dump` en formato custom).
-- **Fuera de la copia:**
-  - las cuentas de acceso (`auth`): hoy son 3 y se recrean a mano;
-  - las fotos de Storage: todavía no hay fotos; se añadirán cuando la app las suba.
+- **Esquemas `public` y `migracion`:** todos los datos de la app, con sus permisos (`GRANT`) y sus políticas RLS (`pg_dump` en formato custom).
+- **Cuentas de acceso** (`auth.users` y `auth.identities`, solo datos): conservan los UUID a los que apuntan `usuarios` y los registros de trabajo. Incluyen las contraseñas cifradas (hash); por eso todo va dentro del `.7z`.
+- **Fuera de la copia:** las fotos de Storage. Todavía no hay fotos; se añadirán cuando la app las suba.
 
 ## Instalación en el servidor S4 (una vez)
 
@@ -38,16 +37,19 @@ En este repositorio solo hay código. Ningún secreto, ningún dato.
 
 1. Copia el `.7z` a un equipo de confianza y descomprímelo con 7-Zip y la clave.
 2. `pg_restore --list ko-mto_….dump` tiene que listar las tablas (`planes`, `servicios`, `eventos`…).
-3. **Restauración real, si hiciera falta:** se hace en un proyecto de Supabase **nuevo**, nunca encima del que esté funcionando:
+3. **Restauración real, si hiciera falta:** se hace en un proyecto de Supabase **nuevo**, nunca encima del que esté funcionando. Primero las cuentas, para que existan los UUID, y luego la app con sus permisos:
    ```
-   pg_restore --no-owner --no-privileges -d "CADENA_DEL_PROYECTO_NUEVO" ko-mto_….dump
+   pg_restore --no-owner --data-only -d "CADENA_DEL_PROYECTO_NUEVO" ko-mto_…_cuentas.dump
+   pg_restore --no-owner -d "CADENA_DEL_PROYECTO_NUEVO" ko-mto_….dump
    ```
-   Lo hace administración o Claude con su aprobado.
+   - **Comprobación después:** las 3 cuentas entran y cada una ve lo de su rol. Las pruebas `015`/`017` describen qué debe ver cada rol.
+   - **Quién lo hace:** administración, o Claude con su aprobado.
 
 ## Notas de seguridad
 
-- **Lo que no se guarda en claro:** el volcado sin cifrar solo existe unos segundos en `C:\KO-MTO\copia` y se borra siempre, incluso si hay error. En S4 solo queda el `.7z`, cifrado en AES-256 y con los nombres de fichero también cifrados.
+- **Lo que no se guarda en claro:** los volcados sin cifrar solo existen unos segundos en `C:\KO-MTO\copia` y se borran siempre, incluso si hay error. En S4 solo queda el `.7z`, cifrado en AES-256 y con los nombres de fichero también cifrados.
+- **Copias a medias:** se suben con un nombre temporal (`parcial_…`) que la rotación no ve, y solo reciben el nombre definitivo cuando están enteras. Una copia rota nunca puede hacer que se borre una buena.
 - **Por dónde pasan los secretos:**
-  - la cadena de conexión va a `pg_dump` por una variable de entorno del proceso, no por la línea de órdenes;
+  - la conexión va a `pg_dump` por las variables de entorno de libpq (`PGHOST`, `PGPASSWORD`…), no por la línea de órdenes;
   - 7-Zip solo acepta la clave por la línea de órdenes, así que durante unos segundos es visible para un administrador del propio servidor.
 - **Qué hay en `registro.log`:** solo la hora, el nombre del fichero, el tamaño y los errores. Ningún dato ni secreto.

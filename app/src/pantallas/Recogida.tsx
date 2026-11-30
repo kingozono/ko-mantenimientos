@@ -1,0 +1,197 @@
+// Pantalla del técnico: recogida e identificación (#29). Pensada para el móvil: botones grandes y
+// lo importante arriba. Funciona sin cobertura: la recogida se anota en la cola y sale sola.
+import { useCallback, useEffect, useState, type FormEvent } from 'react'
+import { Link, useParams } from 'react-router-dom'
+import type { SupabaseClient } from '@supabase/supabase-js'
+import { useCola } from '../lib/cola/ProveedorCola'
+import { TEXTO_ESTADO, type Anotacion } from '../lib/cola/tipos'
+import { useSesion } from '../lib/sesion'
+import { hoyEnEspana } from '../lib/salidas'
+import { cargarTrabajo, resumenDetalle, TEXTO_NIVEL, TEXTO_SITUACION, yaRecogido, type TrabajoRecogida } from '../lib/recogida'
+
+type Estado =
+  | { tipo: 'cargando' }
+  | { tipo: 'ok'; trabajo: TrabajoRecogida }
+  | { tipo: 'no_existe' }
+  | { tipo: 'sin_datos'; sinRed: boolean; mensaje: string }
+
+const CLASE: Record<Anotacion['estado'], string> = {
+  PENDIENTE: 'estado-ambar',
+  REGISTRADA: 'estado-verde',
+  CONFLICTO: 'estado-azul',
+  RECHAZADA: 'estado-rojo',
+}
+
+export function Recogida({ cliente }: { cliente: SupabaseClient }) {
+  const { estado: sesion } = useSesion()
+  if (sesion.tipo !== 'dentro' || sesion.perfil.rol !== 'tecnico') {
+    return <section><h1>Solo para el técnico</h1><p>Esta pantalla es del técnico.</p></section>
+  }
+  return <PantallaRecogida cliente={cliente} />
+}
+
+function PantallaRecogida({ cliente }: { cliente: SupabaseClient }) {
+  const trabajoId = Number(useParams().trabajoId)
+  const { anotaciones, anotar } = useCola()
+  const [estado, setEstado] = useState<Estado>({ tipo: 'cargando' })
+  const [aviso, setAviso] = useState<string | null>(null)
+  const [error, setError] = useState<string | null>(null)
+  const [modelo, setModelo] = useState('')
+  const [serie, setSerie] = useState('')
+  const [ocupado, setOcupado] = useState(false)
+
+  const leer = useCallback(() => {
+    let vivo = true
+    setEstado({ tipo: 'cargando' })
+    cargarTrabajo(cliente, trabajoId)
+      .then((t) => { if (vivo) setEstado(t ? { tipo: 'ok', trabajo: t } : { tipo: 'no_existe' }) })
+      .catch((e: Error) => {
+        if (!vivo) return
+        const m = String(e?.message ?? e)
+        setEstado({ tipo: 'sin_datos', sinRed: /failed to fetch|networkerror|network request failed|load failed/i.test(m) || !navigator.onLine, mensaje: m })
+      })
+    return () => { vivo = false }
+  }, [cliente, trabajoId])
+  useEffect(() => leer(), [leer])
+
+  if (!Number.isInteger(trabajoId) || trabajoId <= 0) return <section><h1>Trabajo no válido</h1></section>
+  if (estado.tipo === 'cargando') return <p className="suave">Cargando el trabajo…</p>
+  if (estado.tipo === 'no_existe') {
+    return <section><h1>Trabajo {trabajoId}</h1><p>No existe o no es tuyo.</p></section>
+  }
+
+  const trabajo = estado.tipo === 'ok' ? estado.trabajo : null
+  const delTrabajo = anotaciones.filter((a) => Number(a.args.trabajo_id) === trabajoId)
+  const recogida = delTrabajo.find((a) => a.operacion === 'trabajo_recoger' && a.estado !== 'RECHAZADA')
+  const identificaciones = delTrabajo.filter((a) => a.operacion === 'trabajo_identificar')
+  // Las ya registradas se ven en los datos al recargar; las pendientes aún no: se descuentan aquí.
+  const porIdentificar = trabajo
+    ? trabajo.sin_identificar - identificaciones.filter((a) => a.estado === 'PENDIENTE').length
+    : 0
+  const etiqueta = trabajo ? `${trabajo.plan_id} · trabajo ${trabajoId}` : `trabajo ${trabajoId}`
+
+  async function hacer(f: () => Promise<unknown>, ok: string) {
+    setOcupado(true)
+    setError(null)
+    setAviso(null)
+    try {
+      await f()
+      setAviso(ok)
+    } catch (e) {
+      setError((e as Error).message)
+    } finally {
+      setOcupado(false)
+    }
+  }
+
+  const recoger = () => hacer(
+    () => anotar('trabajo_recoger', { trabajo_id: trabajoId, fecha: hoyEnEspana() }, `Recogida · ${etiqueta}`),
+    'Recogida anotada. Se envía sola en cuanto haya cobertura.',
+  )
+
+  const identificar = (ev: FormEvent) => {
+    ev.preventDefault()
+    const m = modelo.trim()
+    if (!m) return
+    const s = serie.trim()
+    void hacer(async () => {
+      await anotar('trabajo_identificar', { trabajo_id: trabajoId, modelo: m, numero_serie: s || null },
+        `Equipo identificado · ${m}${s ? ` · ${s}` : ''} · ${etiqueta}`)
+      setModelo('')
+      setSerie('')
+    }, 'Equipo anotado.')
+  }
+
+  return (
+    <section className="recogida">
+      <p><Link to="/anotaciones">Ver anotaciones</Link></p>
+      <h1>Recogida · trabajo {trabajoId}</h1>
+      {trabajo && (
+        <p className="suave">
+          <span className="mono">{trabajo.plan_id}</span> {trabajo.cliente}{trabajo.centro ? ` · ${trabajo.centro}` : ''}
+        </p>
+      )}
+      {estado.tipo === 'sin_datos' && (
+        <p className="aviso-linea" role="status">
+          {estado.sinRed
+            ? 'Sin conexión no se pueden leer los equipos del trabajo.'
+            : `No se han podido leer los equipos del trabajo (${estado.mensaje}).`}
+          {' '}Puedes anotar la recogida igualmente: se envía sola en cuanto se pueda.
+          {' '}<button className="secundario" onClick={() => leer()}>Reintentar</button>
+        </p>
+      )}
+      {aviso && <p className="aviso-linea" role="status">{aviso}</p>}
+      {error && <p className="error" role="alert">{error}</p>}
+
+      {trabajo && (
+        <div className="bloque">
+          <h2>Equipos</h2>
+          <p><span className="etiqueta">{TEXTO_NIVEL[trabajo.nivel_detalle]}</span> {resumenDetalle(trabajo)}</p>
+          {trabajo.filas.length > 0 && (
+            <ul className="lista-equipos">
+              {trabajo.filas.map((f) => (
+                <li key={f.id}>
+                  {f.equipo_id != null
+                    ? <span>{f.modelo ?? 'Equipo'}{f.numero_serie ? ` · nº ${f.numero_serie}` : ''}</span>
+                    : <span>{f.cantidad} sin identificar</span>}
+                  <span className="suave"> · {TEXTO_SITUACION[f.situacion]}</span>
+                </li>
+              ))}
+            </ul>
+          )}
+          {trabajo.estado !== 'ABIERTO' && <p className="error">El trabajo está {trabajo.estado.toLowerCase()}: no admite anotaciones.</p>}
+        </div>
+      )}
+
+      <div className="bloque">
+        <h2>Recogida</h2>
+        {recogida ? (
+          <p>Recogida anotada <span className={`estado ${CLASE[recogida.estado]}`}>{TEXTO_ESTADO[recogida.estado]}</span></p>
+        ) : trabajo && yaRecogido(trabajo) ? (
+          <p>Ya está recogido.</p>
+        ) : (
+          <button className="boton-grande" disabled={ocupado || (trabajo != null && trabajo.estado !== 'ABIERTO')}
+                  onClick={() => void recoger()}>Registrar recogida</button>
+        )}
+      </div>
+
+      <div className="bloque">
+        <h2>Identificar equipos <span className="suave">(opcional)</span></h2>
+        {!trabajo ? (
+          <p className="suave">Sin los datos del trabajo no se sabe si quedan equipos por identificar. Hazlo al volver la cobertura.</p>
+        ) : porIdentificar > 0 && trabajo.estado === 'ABIERTO' ? (
+          <form onSubmit={identificar} aria-label="Identificar equipo">
+            <p className="suave">Quedan {porIdentificar} sin identificar. El número de serie es opcional.</p>
+            <label className="campo">Modelo
+              <input value={modelo} onChange={(e) => setModelo(e.target.value)} autoComplete="off" />
+            </label>
+            <label className="campo">Número de serie
+              <input value={serie} onChange={(e) => setSerie(e.target.value)} autoComplete="off" />
+            </label>
+            <div className="botones">
+              <button type="submit" className="boton-grande" disabled={ocupado || !modelo.trim()}>Anotar equipo</button>
+            </div>
+          </form>
+        ) : (
+          <p className="suave">
+            No quedan equipos sin identificar en este trabajo.
+            {(trabajo.nivel_detalle === 'IDENTIFICADOS' || trabajo.nivel_detalle === 'SIN_CANTIDAD') &&
+              ' Si hay un equipo de más, avisa a la oficina para que ajuste el alcance.'}
+          </p>
+        )}
+        {identificaciones.length > 0 && (
+          <ul className="lista-anotaciones">
+            {identificaciones.map((a) => (
+              <li key={a.clave}>
+                <div className="anotacion-cabeza">
+                  <span>{String(a.args.modelo)}{a.args.numero_serie ? ` · nº ${String(a.args.numero_serie)}` : ''}</span>
+                  <span className={`estado ${CLASE[a.estado]}`}>{TEXTO_ESTADO[a.estado]}</span>
+                </div>
+              </li>
+            ))}
+          </ul>
+        )}
+      </div>
+    </section>
+  )
+}

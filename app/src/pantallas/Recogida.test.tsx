@@ -1,0 +1,115 @@
+// Recogida e identificación (#29) en pantalla, con trabajos ficticios de las cuatro formas de detalle.
+import { describe, expect, it } from 'vitest'
+import { render, screen, waitFor, within } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
+import { MemoryRouter } from 'react-router-dom'
+import { App } from '../App'
+import { AlmacenMemoria } from '../lib/cola/almacen'
+import { clienteFalso } from '../pruebas/clienteFalso'
+import { tablasRecogida } from '../pruebas/recogidaFicticia'
+
+const configOk = { ok: true as const, url: 'https://ejemplo.supabase.co', clave: 'sb_publishable_ficticia' }
+const TECNICO = '00000000-0000-4000-8000-000000000001'
+const sinRed = { data: null, error: { message: 'TypeError: Failed to fetch' }, status: 0 }
+
+function montar(trabajo: number, opciones: { rol?: string; sinRed?: boolean } = {}) {
+  const almacen = new AlmacenMemoria()
+  const f = clienteFalso({
+    sesionInicial: true, tablas: tablasRecogida(), sinRed: opciones.sinRed,
+    perfil: { nombre: 'Técnico ficticio', rol: opciones.rol ?? 'tecnico', activo: true },
+    rpc: async () => sinRed,                    // sin cobertura para enviar: todo queda pendiente
+  })
+  if (opciones.sinRed) localStorage.setItem('ko-mto-perfil', JSON.stringify({ id: TECNICO, nombre: 'Técnico ficticio', rol: 'tecnico' }))
+  render(<MemoryRouter initialEntries={[`/trabajos/${trabajo}/recogida`]}><App config={configOk} cliente={f.cliente} almacen={almacen} /></MemoryRouter>)
+  return { almacen, f }
+}
+const bloque = (titulo: RegExp) => screen.getByRole('heading', { name: titulo }).closest('.bloque') as HTMLElement
+
+describe('Recogida', () => {
+  it('por cantidad: registrar la recogida la anota en la cola (pendiente de enviar) y no deja repetirla', async () => {
+    const { almacen } = montar(52)
+    expect(await screen.findByText('3 equipos previstos, 3 sin identificar')).toBeInTheDocument()
+    await userEvent.click(screen.getByRole('button', { name: 'Registrar recogida' }))
+    await waitFor(async () => expect(await almacen.todas()).toHaveLength(1))
+    const [a] = await almacen.todas()
+    expect(a).toMatchObject({ operacion: 'trabajo_recoger', usuario_id: TECNICO, descripcion: 'Recogida · 9001-02-01 · trabajo 52' })
+    expect(a.args).toMatchObject({ trabajo_id: 52 })
+    expect(String(a.args.fecha)).toMatch(/^\d{4}-\d{2}-\d{2}$/)
+    expect(await within(bloque(/^Recogida$/)).findByText('Pendiente de enviar')).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Registrar recogida' })).toBeNull()
+  })
+
+  it('identificar es opcional: mixto, con y sin número de serie; el modelo es obligatorio', async () => {
+    const { almacen } = montar(53)
+    expect(await screen.findByText('1 identificado y 2 sin identificar (3 previstos)')).toBeInTheDocument()
+    expect(screen.getByText(/Generador ficticio B · nº FIC-0003/)).toBeInTheDocument()
+    const form = screen.getByRole('form', { name: 'Identificar equipo' })
+    expect(within(form).getByText('Quedan 2 sin identificar. El número de serie es opcional.')).toBeInTheDocument()
+    const boton = within(form).getByRole('button', { name: 'Anotar equipo' })
+    expect(boton).toBeDisabled()
+
+    await userEvent.type(within(form).getByLabelText('Modelo'), 'Generador ficticio C')
+    await userEvent.type(within(form).getByLabelText('Número de serie'), 'FIC-0009')
+    await userEvent.click(boton)
+    expect(await screen.findByText('Quedan 1 sin identificar. El número de serie es opcional.')).toBeInTheDocument()
+    await userEvent.type(within(form).getByLabelText('Modelo'), 'Generador ficticio D')
+    await userEvent.click(within(form).getByRole('button', { name: 'Anotar equipo' }))
+    expect(await screen.findByText('No quedan equipos sin identificar en este trabajo.')).toBeInTheDocument()
+
+    const ids = (await almacen.todas()).filter((a) => a.operacion === 'trabajo_identificar')
+    expect(ids.map((a) => a.args)).toEqual([
+      { trabajo_id: 53, modelo: 'Generador ficticio C', numero_serie: 'FIC-0009' },
+      { trabajo_id: 53, modelo: 'Generador ficticio D', numero_serie: null },
+    ])
+    // Sin identificar también se puede recoger: identificar no es obligatorio.
+    expect(screen.getByRole('button', { name: 'Registrar recogida' })).toBeEnabled()
+  })
+
+  it('identificados: se recoge; no hay nada por identificar', async () => {
+    const { almacen } = montar(51)
+    expect(await screen.findByText('2 equipos identificados')).toBeInTheDocument()
+    expect(screen.queryByRole('form', { name: 'Identificar equipo' })).toBeNull()
+    expect(screen.getByText(/avisa a la oficina para que ajuste el alcance/)).toBeInTheDocument()
+    await userEvent.click(screen.getByRole('button', { name: 'Registrar recogida' }))
+    await waitFor(async () => expect((await almacen.todas()).map((a) => a.operacion)).toEqual(['trabajo_recoger']))
+  })
+
+  it('sin cantidad: se recoge igual', async () => {
+    const { almacen } = montar(54)
+    expect(await screen.findByText('Sin cantidad prevista')).toBeInTheDocument()
+    expect(screen.queryByRole('form', { name: 'Identificar equipo' })).toBeNull()
+    await userEvent.click(screen.getByRole('button', { name: 'Registrar recogida' }))
+    await waitFor(async () => expect((await almacen.todas())[0]?.args).toMatchObject({ trabajo_id: 54 }))
+  })
+
+  it('ya recogido: no ofrece registrarlo otra vez', async () => {
+    montar(55)
+    expect(await screen.findByText('Ya está recogido.')).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Registrar recogida' })).toBeNull()
+  })
+
+  it('sin cobertura: avisa, deja anotar la recogida y no ofrece identificar a ciegas', async () => {
+    const { almacen } = montar(52, { sinRed: true })
+    expect(await screen.findByText(/Sin conexión no se pueden leer los equipos del trabajo\./)).toBeInTheDocument()
+    expect(screen.queryByRole('form', { name: 'Identificar equipo' })).toBeNull()
+    await userEvent.click(screen.getByRole('button', { name: 'Registrar recogida' }))
+    await waitFor(async () => expect((await almacen.todas())[0]).toMatchObject({
+      operacion: 'trabajo_recoger', estado: 'PENDIENTE', descripcion: 'Recogida · trabajo 52' }))
+  })
+
+  it('otro error al leer (no de red): dice el motivo y también deja anotar la recogida', async () => {
+    const almacen = new AlmacenMemoria()
+    const f = clienteFalso({ sesionInicial: true, tablas: tablasRecogida(), errorTabla: 'permission denied for view v_trabajos_progreso',
+      perfil: { nombre: 'Técnico ficticio', rol: 'tecnico', activo: true }, rpc: async () => sinRed })
+    render(<MemoryRouter initialEntries={['/trabajos/52/recogida']}><App config={configOk} cliente={f.cliente} almacen={almacen} /></MemoryRouter>)
+    expect(await screen.findByText(/No se han podido leer los equipos del trabajo \(permission denied/)).toBeInTheDocument()
+    expect(screen.queryByText(/Sin conexión/)).toBeNull()
+    expect(screen.getByRole('button', { name: 'Reintentar' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Registrar recogida' })).toBeEnabled()
+  })
+
+  it('la oficina no la usa (es del técnico)', async () => {
+    montar(52, { rol: 'oficina' })
+    expect(await screen.findByRole('heading', { name: 'Solo para el técnico' })).toBeInTheDocument()
+  })
+})

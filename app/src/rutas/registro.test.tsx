@@ -7,11 +7,11 @@ import { MENU, RUTAS, veEnlace } from './registro'
 import { Marco } from '../componentes/Marco'
 
 describe('registro de rutas', () => {
-  it('todas las rutas de las pantallas, sin repetir', () => {
+  it('todas las rutas de las pantallas, sin repetir (recogida sin enlace en el menú)', () => {
     const rutas = RUTAS.map((r) => r.ruta)
     expect(new Set(rutas).size).toBe(rutas.length)
     expect([...rutas].sort()).toEqual(
-      ['', 'anotaciones', 'llamadas', 'planes/:planId', 'ruta', 'salidas', 'salidas/:salidaId', 'salidas/nueva', 'vencimientos'])
+      ['', 'anotaciones', 'llamadas', 'planes/:planId', 'ruta', 'salidas', 'salidas/:salidaId', 'salidas/nueva', 'trabajos/:trabajoId/recogida', 'vencimientos'])
   })
 
   it('el menú de cada rol, en orden', () => {

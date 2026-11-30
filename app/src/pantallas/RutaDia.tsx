@@ -1,0 +1,111 @@
+// Pantalla del técnico: ruta del día. Pensada para el móvil y una mano: tarjetas grandes, botones
+// de 48 px abajo de cada tarjeta y lo importante arriba (orden, acción, hora y cliente).
+import { useCallback, useEffect, useState } from 'react'
+import { useSearchParams } from 'react-router-dom'
+import type { SupabaseClient } from '@supabase/supabase-js'
+import { cargarRuta, enlaceMapas, enlaceTelefono, guardarCopia, hoyEnEspana, leerCopia, type Accion, type Ruta } from '../lib/ruta'
+import { fechaCorta } from '../lib/vencimientos'
+
+const ACCION: Record<Accion, string> = {
+  RECOGIDA: 'Recogida',
+  ENTREGA: 'Entrega',
+  MANTENIMIENTO_CENTRO: 'Mantenimiento en el centro',
+  REPARACION: 'Reparación',
+}
+const CONFIRMACION: Record<string, string> = {
+  CONFIRMADA: 'Confirmada',
+  SIN_RESPUESTA: 'Sin respuesta',
+  APLAZADA: 'Aplazada',
+}
+
+type Estado =
+  | { tipo: 'cargando' }
+  | { tipo: 'ok'; ruta: Ruta; copia: boolean }
+  | { tipo: 'error'; mensaje: string }
+
+export function RutaDia({ cliente, usuarioId }: { cliente: SupabaseClient; usuarioId: string }) {
+  const [params] = useSearchParams()
+  const fecha = params.get('fecha') ?? hoyEnEspana()
+  const [estado, setEstado] = useState<Estado>({ tipo: 'cargando' })
+
+  const leer = useCallback(() => {
+    let vivo = true
+    setEstado((e) => (e.tipo === 'ok' ? e : { tipo: 'cargando' }))
+    cargarRuta(cliente, usuarioId, fecha)
+      .then((ruta) => {
+        if (!vivo) return
+        guardarCopia(usuarioId, ruta)
+        setEstado({ tipo: 'ok', ruta, copia: false })
+      })
+      .catch((e: Error) => {
+        if (!vivo) return
+        const copia = leerCopia(usuarioId, fecha)
+        setEstado(copia ? { tipo: 'ok', ruta: copia, copia: true } : { tipo: 'error', mensaje: e.message })
+      })
+    return () => { vivo = false }
+  }, [cliente, usuarioId, fecha])
+  useEffect(leer, [leer])
+
+  if (estado.tipo === 'cargando') return <p className="suave">Cargando la ruta…</p>
+  if (estado.tipo === 'error') {
+    return (
+      <section>
+        <h1>Ruta del {fechaCorta(fecha)}</h1>
+        <p className="error" role="alert">No se ha podido leer la ruta: {estado.mensaje}</p>
+        <button onClick={leer}>Reintentar</button>
+      </section>
+    )
+  }
+
+  const { ruta, copia } = estado
+  const activas = ruta.paradas.filter((p) => p.confirmacion !== 'APLAZADA')
+  return (
+    <section className="ruta">
+      <div className="titulo-con-accion">
+        <h1>Ruta del {fechaCorta(fecha)}</h1>
+        <button className="secundario" onClick={leer}>Actualizar</button>
+      </div>
+      {copia && (
+        <p className="aviso-linea" role="status">
+          Sin conexión: es la ruta guardada a las {new Date(ruta.leida_en).toLocaleTimeString('es-ES', { hour: '2-digit', minute: '2-digit' })}.
+        </p>
+      )}
+      {ruta.salidas.length === 0 ? (
+        <p>No tienes salida para este día.</p>
+      ) : (
+        <>
+          <p className="suave">{activas.length === 1 ? '1 parada' : `${activas.length} paradas`}{activas.length !== ruta.paradas.length ? ` (y ${ruta.paradas.length - activas.length} aplazada)` : ''}</p>
+          <ol className="paradas">
+            {ruta.paradas.map((p, i) => {
+              const mapa = enlaceMapas(p.direccion)
+              const tel = enlaceTelefono(p.telefono)
+              return (
+                <li key={p.id} className={`parada${p.confirmacion === 'APLAZADA' ? ' aplazada' : ''}`} aria-label={`Parada ${i + 1}`}>
+                  <div className="parada-cabeza">
+                    <span className="parada-num" aria-hidden="true">{i + 1}</span>
+                    <div>
+                      <div className="parada-accion">
+                        {ACCION[p.accion]}{p.cita_hora ? ` · ${p.cita_hora.slice(0, 5)}` : ''}
+                        {CONFIRMACION[p.confirmacion] && <span className={`etiqueta conf-${p.confirmacion.toLowerCase()}`}>{CONFIRMACION[p.confirmacion]}</span>}
+                      </div>
+                      <div className="parada-cliente">{p.cliente}{p.centro ? ` · ${p.centro}` : ''}</div>
+                    </div>
+                  </div>
+                  <div className="parada-direccion">{p.direccion || 'Sin dirección: llama a la oficina'}</div>
+                  <div className="suave pequeno">
+                    <span className="mono">{p.plan_id}</span>{p.equipos ? ` · ${p.equipos}` : ''}{p.contacto ? ` · ${p.contacto}` : ''}
+                  </div>
+                  {p.notas && <div className="parada-notas">{p.notas}</div>}
+                  <div className="parada-botones">
+                    {mapa && <a className="boton" href={mapa} target="_blank" rel="noopener noreferrer">Cómo llegar</a>}
+                    {tel && <a className="boton secundario" href={tel}>Llamar</a>}
+                  </div>
+                </li>
+              )
+            })}
+          </ol>
+        </>
+      )}
+    </section>
+  )
+}

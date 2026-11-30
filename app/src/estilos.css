@@ -173,3 +173,18 @@ a.boton { display: inline-flex; align-items: center; justify-content: center; te
 .parada-notas { background: #fafbfb; border-left: 3px solid var(--color-borde); padding: 0.3rem 0.6rem; }
 .enlace-aplazada { font-weight: 600; color: #1d4e9e; }
 .form-aplazar { display: flex; flex-wrap: wrap; gap: 0.5rem; align-items: flex-end; margin-top: 0.4rem; }
+/* Ruta del día (técnico, móvil y una mano) */
+a.boton.secundario { background: transparent; color: var(--color-marca); border: 1px solid var(--color-borde); }
+.paradas { list-style: none; padding: 0; margin: 0; display: flex; flex-direction: column; gap: 0.75rem; }
+.parada { background: #fff; border: 1px solid var(--color-borde); border-radius: 12px; padding: 0.9rem 1rem; display: flex; flex-direction: column; gap: 0.4rem; }
+.parada.aplazada { opacity: 0.6; }
+.parada-cabeza { display: flex; gap: 0.75rem; align-items: flex-start; }
+.parada-num { flex: none; width: 2.25rem; height: 2.25rem; border-radius: 999px; background: var(--color-marca); color: #fff; font-weight: 700; display: grid; place-items: center; }
+.parada-accion { font-weight: 700; font-size: 1.05rem; display: flex; gap: 0.4rem; align-items: center; flex-wrap: wrap; }
+.parada-cliente { font-weight: 600; }
+.parada-direccion { font-size: 1.05rem; }
+.parada-botones { display: grid; grid-template-columns: repeat(auto-fit, minmax(130px, 1fr)); gap: 0.5rem; margin-top: 0.25rem; }
+.parada-botones .boton { min-height: 48px; font-size: 1.05rem; }
+.conf-confirmada { background: #e3f6ea; color: #1b6b3a; }
+.conf-sin_respuesta { background: #fff4d6; color: #7a5200; }
+.conf-aplazada { background: #eef0f2; color: #4a545c; }

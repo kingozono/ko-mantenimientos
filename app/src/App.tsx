@@ -1,5 +1,5 @@
 import type { ReactNode } from 'react'
-import { Route, Routes } from 'react-router-dom'
+import { Navigate, Route, Routes } from 'react-router-dom'
 import type { SupabaseClient } from '@supabase/supabase-js'
 import { Marco } from './componentes/Marco'
 import { Usuario } from './componentes/Usuario'
@@ -13,6 +13,7 @@ import { ProveedorCola } from './lib/cola/ProveedorCola'
 import type { Almacen } from './lib/cola/almacen'
 import { FichaPlan } from './pantallas/FichaPlan'
 import { Llamadas } from './pantallas/Llamadas'
+import { RutaDia } from './pantallas/RutaDia'
 import { Entrar } from './pantallas/Entrar'
 import { NoEncontrada } from './pantallas/NoEncontrada'
 import { FaltaConfiguracion } from './pantallas/FaltaConfiguracion'
@@ -30,6 +31,10 @@ function ConCola({ cliente, almacen, children }: { cliente: SupabaseClient; alma
   const { estado } = useSesion()
   const usuarioId = estado.tipo === 'dentro' ? estado.perfil.id : null
   return <ProveedorCola cliente={cliente} usuarioId={usuarioId} almacen={almacen}>{children}</ProveedorCola>
+function SoloTecnico({ children }: { children: (usuarioId: string) => ReactNode }) {
+  const { estado } = useSesion()
+  if (estado.tipo === 'dentro' && estado.perfil.rol === 'tecnico') return <>{children(estado.perfil.id)}</>
+  return <section><h1>Solo para el técnico</h1><p>Esta pantalla es del técnico.</p></section>
 }
 
 function Rutas({ cliente }: { cliente: SupabaseClient }) {
@@ -43,7 +48,8 @@ function Rutas({ cliente }: { cliente: SupabaseClient }) {
     <Routes>
       <Route element={<Marco derecha={<><IndicadorCola /><Usuario /></>} oficina={esOficina(estado.perfil.rol)}
                                tecnico={estado.perfil.rol === 'tecnico'} />}>
-        <Route index element={<Inicio />} />
+        <Route index element={estado.perfil.rol === 'tecnico' ? <Navigate to="/ruta" replace /> : <Inicio />} />
+        <Route path="ruta" element={<SoloTecnico>{(id) => <RutaDia cliente={cliente} usuarioId={id} />}</SoloTecnico>} />
         <Route path="anotaciones" element={<Anotaciones />} />
         <Route path="vencimientos" element={<SoloOficina><Vencimientos cliente={cliente} /></SoloOficina>} />
         <Route path="salidas" element={<SoloOficina><Salidas cliente={cliente} /></SoloOficina>} />

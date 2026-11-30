@@ -19,9 +19,28 @@ KO-MTO: app web de mantenimientos (Supabase + web en Cloudflare). Lee `docs/DECI
 - RLS activado en todas las tablas desde su creación.
 - Cada regla lleva pruebas pgTAP en `supabase/tests/`.
 
-## Flujo
+## Flujo (desde el 30/11/2026: Claude integra y aplica)
 
-Encargo → rama → cambio + pruebas → PR → Actions → revisión de Codex (P0/P1) → corrección (máx. 3 vueltas) → administración prueba y aprueba → merge → `docs/ESTADO.md` al día. Nada pasa a producción sin «aprobado» expreso.
+1. Encargo → rama → cambio + pruebas → PR (`Closes #n`).
+2. Esperar Actions (`guardia-datos`, `pruebas-bd`) y la revisión de Codex del **último commit**.
+3. Si hay P0/P1: corregir, responder al comentario, resolver la conversación y pedir `@codex review`. Máximo 3 vueltas; si persiste, decisión para administración en 5 líneas con las dos posturas.
+4. **Claude integra** (squash) solo si se cumplen las cuatro condiciones:
+   - pruebas en verde;
+   - Codex revisó el último commit sin P0/P1;
+   - todas las conversaciones resueltas;
+   - el cambio no está en la lista de «Siempre con aprobado de administración».
+5. Tras integrar, si hay migraciones nuevas: **Claude las aplica en `ko-mantenimientos-pruebas`** con el conector (texto idéntico al del repositorio), pasa el asesor de seguridad y anota el resultado en el encargo.
+6. Cierra el encargo con: qué se hizo, qué se probó y dónde, y qué falta. `docs/ESTADO.md` al día.
+
+### Siempre con «aprobado» expreso de administración
+
+- Encargos con etiqueta `decisión` o `puerta`.
+- Cualquier cosa en producción (`ko-mantenimientos`).
+- Cargar o tocar datos reales.
+- Cambios que relajen la seguridad: RLS, permisos, `SECURITY.md`, `AGENTS.md`, esta sección, `.github/workflows/`, `scripts/guardia_datos.sh`.
+- Servicios de pago, cambios de límites o permisos nuevos en cuentas.
+
+Las pantallas (fase 2 en adelante) se integran igual, pero pasan a «Para probar (me toca)» y administración las prueba por tandas en la vista previa.
 
 ## Límites
 

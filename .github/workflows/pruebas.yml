@@ -30,3 +30,24 @@ jobs:
         run: supabase db start
       - name: Pruebas pgTAP
         run: supabase test db
+
+  pruebas-app:
+    name: pruebas-app
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: app
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: app/package-lock.json
+      # Sin variables ni secretos: la web se compila sin claves y las pruebas usan clientes falsos.
+      - name: Instalar dependencias
+        run: npm ci
+      - name: Tipos y compilación
+        run: npm run build
+      - name: Pruebas de la web (vitest)
+        run: npm test

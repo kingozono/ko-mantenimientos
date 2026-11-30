@@ -114,6 +114,11 @@ export async function marcar(cliente: SupabaseClient, paradaId: number, confirma
  */
 const INDICE_ORIGEN = 'paradas_parada_origen_unica_idx'
 
+/** «09:00:00» (base de datos) y «09:00» (formulario) son la misma hora. */
+function horaCorta(h: string | null | undefined): string | null {
+  return h ? h.slice(0, 5) : null
+}
+
 /** 23505 del índice de una sola parada por origen (no el de (salida_id, orden), que es otro caso). */
 export function yaExisteEnlazada(error: { code?: string; message?: string; details?: string } | null): boolean {
   if (!error || error.code !== '23505') return false
@@ -128,8 +133,9 @@ export async function aplazar(
 ): Promise<{ salida_id: number; parada_id: number }> {
   if (!nueva.fecha) throw new Error('Falta la nueva fecha')
 
-  const enlazadas = async () => comprobar(await cliente.from('paradas').select('id, salida_id')
-    .eq('parada_origen_id', original.id).order('id').limit(1)) as { id: number; salida_id: number }[]
+  type Enlazada = { id: number; salida_id: number; cita_hora: string | null }
+  const enlazadas = async () => comprobar(await cliente.from('paradas').select('id, salida_id, cita_hora')
+    .eq('parada_origen_id', original.id).order('id').limit(1)) as Enlazada[]
 
   const completando = original.confirmacion === 'APLAZADA' && original.aplazada_a == null
   let reservada = false
@@ -161,10 +167,16 @@ export async function aplazar(
       return (ordenes[0]?.orden ?? 0) + 1
     }
     // Reutilizar la visita enlazada que ya existe: queda con la fecha, hora y notas pedidas ahora; si
-    // cambia de día, pasa al final de la salida de la nueva fecha.
-    const actualizar = async (ex: { id: number; salida_id: number }) => {
+    // cambia de día, pasa al final de la salida de la nueva fecha. Si cambia la fecha o la hora, el
+    // cliente aún no ha confirmado ESA cita: vuelve a PENDIENTE en la misma escritura. Un reintento
+    // idéntico conserva la confirmación que tuviera.
+    const actualizar = async (ex: Enlazada) => {
       const cambios: Record<string, unknown> = { ...cita }
       if (ex.salida_id !== salidaId) Object.assign(cambios, { salida_id: salidaId, orden: await alFinal() })
+      const fechaAntes = ex.salida_id === salidaId
+        ? nueva.fecha
+        : (comprobar(await cliente.from('salidas').select('fecha').eq('id', ex.salida_id).maybeSingle()) as { fecha?: string } | null)?.fecha
+      if (fechaAntes !== nueva.fecha || horaCorta(ex.cita_hora) !== horaCorta(cita.cita_hora)) cambios.confirmacion = 'PENDIENTE'
       comprobar(await cliente.from('paradas').update(cambios).eq('id', ex.id))
       return ex.id
     }

@@ -207,6 +207,34 @@ describe('llamadas', () => {
     expect(yaExisteEnlazada(null)).toBe(false)
   })
 
+  // Primer intento con la respuesta perdida: la visita nueva existe (10/12, 10:00) y alguien la confirma.
+  async function enlazadaConfirmada() {
+    const { tablas, cliente } = bd({ altaParada: 'perder' })
+    const original = (await cargarLlamadas(cliente, '2026-12-03'))[0].paradas[2]
+    await expect(aplazar(cliente, original, T1, { fecha: '2026-12-10', cita_hora: '10:00', notas: 'Nota' })).rejects.toThrow()
+    const enlazada = () => tablas.paradas.find((p) => p.parada_origen_id === 13)!
+    Object.assign(enlazada(), { confirmacion: 'CONFIRMADA', cita_hora: '10:00:00' })   // como la devuelve la base de datos
+    return { tablas, cliente, original, enlazada }
+  }
+
+  it('reintento con los mismos datos sobre una visita enlazada ya confirmada: sigue CONFIRMADA', async () => {
+    const { cliente, original, enlazada } = await enlazadaConfirmada()
+    await aplazar(cliente, original, T1, { fecha: '2026-12-10', cita_hora: '10:00', notas: 'Nota' })
+    expect(enlazada()).toMatchObject({ salida_id: 2, confirmacion: 'CONFIRMADA' })
+  })
+
+  it('reintento con otra fecha u hora sobre una visita enlazada ya confirmada: vuelve a PENDIENTE', async () => {
+    const { tablas, cliente, original, enlazada } = await enlazadaConfirmada()
+    await aplazar(cliente, original, T1, { fecha: '2026-12-11', cita_hora: '10:00', notas: 'Nota' })
+    const salida11 = tablas.salidas.find((x) => x.fecha === '2026-12-11')!
+    expect(enlazada()).toMatchObject({ salida_id: salida11.id, confirmacion: 'PENDIENTE' })
+    expect(tablas.paradas.filter((p) => p.parada_origen_id === 13)).toHaveLength(1)
+
+    enlazada().confirmacion = 'CONFIRMADA'                                   // misma fecha, otra hora
+    await aplazar(cliente, original, T1, { fecha: '2026-12-11', cita_hora: '12:30', notas: 'Nota' })
+    expect(enlazada()).toMatchObject({ salida_id: salida11.id, cita_hora: '12:30', confirmacion: 'PENDIENTE' })
+  })
+
   it('al cargar, la aplazada muestra a dónde fue y la nueva de dónde viene', async () => {
     const { cliente } = bd()
     const original = (await cargarLlamadas(cliente, '2026-12-03'))[0].paradas[0]

@@ -1,5 +1,7 @@
 import { useState } from 'react'
-import { esOficina, useSesion } from '../lib/sesion'
+import { useSesion, type Rol } from '../lib/sesion'
+
+const ETIQUETA_ROL: Record<Rol, string> = { administracion: 'Administración', oficina: 'Oficina', tecnico: 'Técnico' }
 
 export function Usuario() {
   const { estado, salir } = useSesion()
@@ -18,7 +20,7 @@ export function Usuario() {
 
   return (
     <>
-      <span className="usuario">{nombre} · {esOficina(rol) ? 'Oficina' : 'Técnico'}</span>
+      <span className="usuario">{nombre} · {ETIQUETA_ROL[rol]}</span>
       <button onClick={() => void cerrar()} disabled={cerrando}>{cerrando ? 'Cerrando…' : 'Cerrar sesión'}</button>
       {error && <p className="error error-flotante" role="alert">{error}</p>}
     </>

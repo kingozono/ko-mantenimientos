@@ -60,7 +60,12 @@ describe('App', () => {
     montar(clienteFalso())
     await entrarCon('buena')
     expect(await screen.findByRole('heading', { name: 'Mantenimientos' })).toBeInTheDocument()
-    expect(screen.getByText('Persona ficticia · Oficina')).toBeInTheDocument()
+    expect(screen.getByText('Persona ficticia · Administración')).toBeInTheDocument()
+  })
+
+  it('rol oficina: la cabecera dice Oficina', async () => {
+    montar(clienteFalso({ sesionInicial: true, perfil: { nombre: 'Oficina ficticia', rol: 'oficina', activo: true } }))
+    expect(await screen.findByText('Oficina ficticia · Oficina')).toBeInTheDocument()
   })
 
   it('cerrar sesión: solo en este dispositivo y vuelve a la pantalla de entrar', async () => {

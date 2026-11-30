@@ -123,15 +123,21 @@ revoke all on function public.fn_movil_conflicto(bigint, timestamptz, uuid) from
 -- ---------------------------------------------------------------------------
 -- 3. Autoría: la pone la base de datos y la de alta no cambia
 -- ---------------------------------------------------------------------------
+-- Autor: el usuario de la sesión. Excepción única: al aplicar una anotación en conflicto,
+-- fn_conflicto_resolver indica (solo durante esa operación, con un ajuste local de la transacción
+-- que la API no permite fijar) que el autor es el técnico que la anotó; quién la autorizó queda en
+-- el conflicto y en el evento de la resolución.
 create function public.fn_sellar_autor()
 returns trigger
 language plpgsql
 security invoker
 set search_path = ''
 as $$
+declare
+  v uuid := coalesce(nullif(current_setting('komto.autor_aplicado', true), '')::uuid, auth.uid());
 begin
-  if auth.uid() is not null then
-    new := jsonb_populate_record(new, jsonb_build_object(tg_argv[0], auth.uid()));
+  if v is not null then
+    new := jsonb_populate_record(new, jsonb_build_object(tg_argv[0], v));
   end if;
   return new;
 end $$;
@@ -386,6 +392,11 @@ begin
     if v_trabajo_id is null or coalesce(v_trabajo.estado, '') <> 'ABIERTO' or v_dueno is distinct from v_autor then
       raise exception 'Solo puedes rectificar tus registros mientras el trabajo está abierto';
     end if;
+    -- Misma regla que fn_trabajo_abierto sobre la fila del trabajo ya bloqueada: si la oficina lo
+    -- reasignó a otro técnico, ya no es suyo.
+    if v_trabajo.tecnico_id is not null and v_trabajo.tecnico_id <> v_autor then
+      raise exception 'El trabajo % no es tuyo', v_trabajo_id;
+    end if;
   end if;
 
   if p_tabla = 'servicios' then
@@ -477,7 +488,46 @@ begin
   return v_rect;
 end $$;
 
--- 6.3 Puerta del móvil: la detección de conflictos va por fn_movil_conflicto.
+-- 6.3 Destino de una operación del móvil: el MISMO identificador que usa el ejecutor
+--     (trabajo_id para las operaciones del trabajo; la fila de equipos o el registro rectificado
+--     para las demás). Un trabajo_id que no coincide con el destino real se rechaza.
+create or replace function public.fn_movil_trabajo(p_operacion text, p_args jsonb)
+returns bigint
+language plpgsql
+stable
+security invoker
+set search_path = ''
+as $$
+declare
+  v_destino bigint;
+begin
+  case p_operacion
+    when 'trabajo_abrir' then
+      return null;
+    when 'trabajo_recoger', 'trabajo_identificar', 'trabajo_registrar_resultado', 'trabajo_entregar' then
+      return (p_args ->> 'trabajo_id')::bigint;
+    when 'trabajo_equipo_terminar', 'trabajo_equipo_situacion' then
+      select te.trabajo_id into v_destino from public.trabajo_equipos te
+       where te.id = (p_args ->> 'trabajo_equipo_id')::bigint;
+    when 'rectificar' then
+      if p_args ->> 'tabla' = 'trabajo_equipos' then
+        select te.trabajo_id into v_destino from public.trabajo_equipos te where te.id = (p_args ->> 'registro_id')::bigint;
+      elsif p_args ->> 'tabla' = 'servicios' then
+        select sv.trabajo_id into v_destino from public.servicios sv where sv.id = (p_args ->> 'registro_id')::bigint;
+      end if;
+    else
+      raise exception 'Operación del móvil desconocida: %', coalesce(p_operacion, '?');
+  end case;
+  if p_args ? 'trabajo_id' and (p_args ->> 'trabajo_id')::bigint is distinct from v_destino then
+    raise exception 'Argumentos incompatibles: el trabajo indicado no es el del registro';
+  end if;
+  return v_destino;
+end $$;
+
+revoke all on function public.fn_movil_trabajo(text, jsonb) from public, anon, authenticated;
+
+
+-- 6.3b Puerta del móvil: la detección de conflictos va por fn_movil_conflicto.
 create or replace function public.fn_movil_enviar(
   p_clave uuid, p_operacion text, p_args jsonb, p_hecho_en timestamptz,
   p_autor uuid default null
@@ -496,20 +546,32 @@ declare
   v_evento_id bigint;
   v_conf      bigint;
   v_res       jsonb;
+  v_reenvio   boolean;
 begin
   if p_hecho_en is null then
     raise exception 'Falta la hora del dispositivo';
   end if;
-
-  -- Reenvío: si la anotación quedó en conflicto, se devuelve el conflicto; si se aplicó, la propia
-  -- operación devuelve su resultado sin repetirla.
-  select * into v_ev from public.eventos e where e.clave_operacion = p_clave;
-  if found and v_ev.tipo = 'movil_en_conflicto' then
-    return jsonb_build_object('estado', 'CONFLICTO', 'resultado', null,
-      'conflicto_id', (select c.id from public.conflictos c where c.evento_movil_id = v_ev.id));
+  if auth.uid() is not null and public.fn_mi_rol() is null then
+    raise exception 'Usuario sin perfil activo';
   end if;
 
-  if not found then
+  -- Reenvío: solo de la misma persona y la misma operación. Si quedó en conflicto, se devuelve el
+  -- conflicto; si se aplicó, la operación devuelve su resultado sin repetirla y sin tocar el evento.
+  select * into v_ev from public.eventos e where e.clave_operacion = p_clave;
+  v_reenvio := found;
+  if v_reenvio then
+    if v_ev.autor is distinct from v_autor
+       or (v_ev.tipo = 'movil_en_conflicto' and v_ev.datos ->> 'operacion' is distinct from p_operacion)
+       or (v_ev.tipo <> 'movil_en_conflicto' and v_ev.tipo is distinct from p_operacion) then
+      raise exception 'La clave % ya se usó en otra operación', p_clave;
+    end if;
+    if v_ev.tipo = 'movil_en_conflicto' then
+      return jsonb_build_object('estado', 'CONFLICTO', 'resultado', null,
+        'conflicto_id', (select c.id from public.conflictos c where c.evento_movil_id = v_ev.id));
+    end if;
+  end if;
+
+  if not v_reenvio then
     v_trabajo := public.fn_movil_trabajo(p_operacion, p_args);
     if v_trabajo is not null then
       -- Bloqueo del trabajo y búsqueda de rectificaciones y cierres de otras personas. Se hace en una
@@ -532,7 +594,10 @@ begin
   end if;
 
   v_res := public.fn_movil_ejecutar(p_clave, p_operacion, p_args, v_autor, 'MOVIL');
-  update public.eventos set ocurrido_en = p_hecho_en where clave_operacion = p_clave;
+  -- La hora del dispositivo se guarda solo al crear el evento; un reenvío no la cambia.
+  if not v_reenvio then
+    update public.eventos set ocurrido_en = p_hecho_en where clave_operacion = p_clave;
+  end if;
   return jsonb_build_object('estado', 'APLICADA', 'resultado', v_res, 'conflicto_id', null);
 end $$;
 
@@ -554,6 +619,7 @@ declare
   v_args   jsonb;
   v_trab   public.trabajos;
   v_reab   boolean := false;
+  v_clave_aplicada uuid;
 begin
   if exists (select 1 from public.eventos e where e.clave_operacion = p_clave) then
     return (select e.datos -> 'resultado' from public.eventos e where e.clave_operacion = p_clave);
@@ -603,8 +669,12 @@ begin
       v_reab := true;
     end if;
 
-    -- Se aplica como anotación del técnico que la hizo, con una clave nueva.
-    v_res := public.fn_movil_ejecutar(gen_random_uuid(), v_ev.datos ->> 'operacion', v_args, v_ev.autor, 'MOVIL');
+    -- Se aplica como anotación del técnico que la hizo, con una clave nueva que queda enlazada en la
+    -- resolución. Los registros que crea llevan como autor al técnico; quien autoriza, en el conflicto.
+    v_clave_aplicada := gen_random_uuid();
+    perform set_config('komto.autor_aplicado', coalesce(v_ev.autor::text, ''), true);
+    v_res := public.fn_movil_ejecutar(v_clave_aplicada, v_ev.datos ->> 'operacion', v_args, v_ev.autor, 'MOVIL');
+    perform set_config('komto.autor_aplicado', '', true);
 
     if v_reab then
       update public.trabajos
@@ -621,7 +691,9 @@ begin
   perform public.fn_evento_registrar(
     p_clave, 'conflicto_resolver', 'conflictos', v_conf.id::text,
     jsonb_build_object('decision', p_decision, 'resultado', v_res, 'args_aplicados', v_args,
-                       'reabierto_para_aplicar', v_reab), p_origen, v_quien.autor);
+                       'reabierto_para_aplicar', v_reab, 'evento_original', v_ev.id,
+                       'clave_aplicada', v_clave_aplicada, 'autor_original', v_ev.autor),
+    p_origen, v_quien.autor);
   return v_res;
 end $$;
 

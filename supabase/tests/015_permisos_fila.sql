@@ -3,7 +3,7 @@
 -- se guarda en una tabla temporal y se comprueba después como postgres. Solo datos ficticios (9001).
 begin;
 create extension if not exists pgtap with schema extensions;
-select plan(38);
+select plan(46);
 
 -- ===== Datos (como postgres) =====
 insert into auth.users (id) values
@@ -166,6 +166,67 @@ insert into r values ('t1_ve_eventos_oficina', (select count(*)::text from publi
 reset role;
 select is((select v from r where n = 't1_conflicto'), 'CONFLICTO', '25. técnico: la rectificación de la oficina abre conflicto');
 select is((select v from r where n = 't1_ve_eventos_oficina'), '0', '26. sin que el técnico vea los eventos de la oficina');
+
+-- ===== Revisión 2 de Codex =====
+-- (a) La oficina aplica el conflicto: el registro queda a nombre del técnico; quién autorizó, en el conflicto
+set local role authenticated;
+select set_config('request.jwt.claims', '{"sub":"00000000-0000-0000-0000-0000000000a3","role":"authenticated"}', true);
+insert into r values ('of_aplica', pg_temp.intentar($$select public.fn_conflicto_resolver('00000000-0000-0000-0000-00000000b601',
+  (select id from public.conflictos order by id desc limit 1), 'APLICAR', 'Vale lo del técnico')$$));
+reset role;
+select is((select v from r where n = 'of_aplica'), 'ok', '39. la oficina aplica el conflicto');
+select is((select te.situacion || ' ' || te.actualizado_por from public.trabajo_equipos te join public.equipos e on e.id = te.equipo_id
+            where e.numero_serie = 'B-002' and not te.anulado),
+          'PARCIAL 00000000-0000-0000-0000-0000000000a1', '40. lo aplicado queda a nombre del técnico que lo anotó');
+select is((select c.resuelto_por::text || ' ' || (e.autor = '00000000-0000-0000-0000-0000000000a3') || ' '
+                  || (select e2.autor::text from public.eventos e2 where e2.clave_operacion = (e.datos ->> 'clave_aplicada')::uuid)
+             from public.conflictos c, public.eventos e
+            where c.id = (select id from public.conflictos order by id desc limit 1)
+              and e.clave_operacion = '00000000-0000-0000-0000-00000000b601'),
+          '00000000-0000-0000-0000-0000000000a3 true 00000000-0000-0000-0000-0000000000a1',
+          '41. y queda enlazado: autoriza la oficina, la anotación aplicada es del técnico');
+
+-- (b) Reenvío con la clave de otra persona
+set local role authenticated;
+select set_config('request.jwt.claims', '{"sub":"00000000-0000-0000-0000-0000000000a2","role":"authenticated"}', true);
+insert into r values ('t2_clave_ajena', pg_temp.intentar($$select public.fn_movil_enviar('00000000-0000-0000-0000-00000000b301',
+  'trabajo_equipo_situacion', '{}'::jsonb, now())$$));
+reset role;
+select is((select v from r where n = 't2_clave_ajena'), 'La clave 00000000-0000-0000-0000-00000000b301 ya se usó en otra operación',
+          '42. no se reutiliza la clave de otra persona');
+
+-- (c) y (d) Reenvío sin reescribir la hora; argumentos incompatibles
+insert into r select 'id_e1v', te.id::text from public.trabajo_equipos te join public.equipos e on e.id = te.equipo_id
+ where e.numero_serie = 'A-001' and not te.anulado;
+set local role authenticated;
+select set_config('request.jwt.claims', '{"sub":"00000000-0000-0000-0000-0000000000a1","role":"authenticated"}', true);
+insert into r values ('t1_envia', public.fn_movil_enviar('00000000-0000-0000-0000-00000000b701', 'trabajo_equipo_situacion',
+  jsonb_build_object('trabajo_equipo_id', (select v from r where n = 'id_e1v')::bigint, 'situacion', 'PARCIAL'),
+  now() + interval '1 minute') ->> 'estado');
+insert into r values ('t1_reenvia', public.fn_movil_enviar('00000000-0000-0000-0000-00000000b701', 'trabajo_equipo_situacion',
+  jsonb_build_object('trabajo_equipo_id', (select v from r where n = 'id_e1v')::bigint, 'situacion', 'PARCIAL'),
+  now() + interval '9 minutes') ->> 'estado');
+insert into r values ('t1_incompatible', pg_temp.intentar(format($$select public.fn_movil_enviar('00000000-0000-0000-0000-00000000b702',
+  'trabajo_equipo_situacion', '{"trabajo_equipo_id": %s, "trabajo_id": 999999, "situacion": "EN_TALLER"}'::jsonb, now())$$,
+  (select v from r where n = 'id_e1v'))));
+reset role;
+select is((select ocurrido_en from public.eventos where clave_operacion = '00000000-0000-0000-0000-00000000b701'),
+          now() + interval '1 minute', '43. un reenvío no reescribe la hora del dispositivo');
+select is((select v from r where n = 't1_incompatible'), 'Argumentos incompatibles: el trabajo indicado no es el del registro',
+          '44. se rechazan argumentos que señalan trabajos distintos');
+
+-- (e) Trabajo reasignado por la oficina: el técnico anterior ya no rectifica
+update public.trabajos set tecnico_id = '00000000-0000-0000-0000-0000000000a2' where id = (select v from r where n = 't1_abre')::bigint;
+set local role authenticated;
+select set_config('request.jwt.claims', '{"sub":"00000000-0000-0000-0000-0000000000a1","role":"authenticated"}', true);
+insert into r values ('t1_reasignado', pg_temp.intentar(format($$select public.fn_rectificar('00000000-0000-0000-0000-00000000b801',
+  'trabajo_equipos', %s, 'Lo cambio', 'EN_TALLER')$$, (select v from r where n = 'id_e1v'))));
+reset role;
+update public.trabajos set tecnico_id = '00000000-0000-0000-0000-0000000000a1' where id = (select v from r where n = 't1_abre')::bigint;
+select is((select v from r where n = 't1_reasignado'), 'El trabajo ' || (select v from r where n = 't1_abre') || ' no es tuyo',
+          '45. trabajo reasignado: el técnico anterior no rectifica');
+select is((select anulado::text || ' ' || situacion from public.trabajo_equipos where id = (select v from r where n = 'id_e1v')::bigint),
+          'false PARCIAL', '46. y el registro sigue intacto');
 
 -- ===== Trabajo cerrado: el técnico ya no rectifica =====
 update public.trabajos set estado = 'CERRADO', cerrado_en = now() where id = (select v from r where n = 't1_abre')::bigint;

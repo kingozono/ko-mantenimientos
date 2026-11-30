@@ -99,7 +99,11 @@ with tempfile.TemporaryDirectory() as tmp:
     ws.cell(filas_plan[1], fila_bl, "EN EL CENTRO")
     id_mixto, id_centro = ws.cell(filas_plan[0], 1).value, ws.cell(filas_plan[1], 1).value
     wb.save(mod)
-    leido = {p["id"]: p for p in cargar_excel.leer_excel(mod, cargar_excel.Avisos())["planes"]}
+    av = cargar_excel.Avisos()
+    leido = {p["id"]: p for p in cargar_excel.leer_excel(mod, av)["planes"]}
+    comprobar(not any("MIXTO" in c for c in av.resumen())
+              and any(extra == "MIXTO" for *_, extra in av.detalle),
+              "18. el valor de la celda no sale en el resumen por pantalla; solo en el detalle del informe")
     comprobar(leido[id_mixto]["donde_se_hace"] is None
               and "Dónde se hace en el Excel: MIXTO" in (leido[id_mixto]["notas"] or ""),
               "16. MIXTO queda TALLER (valor por defecto) con el valor del Excel en las notas")

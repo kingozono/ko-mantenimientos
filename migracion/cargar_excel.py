@@ -416,7 +416,8 @@ def leer_control(wb, avisos):
         if not reconocido:
             # Decisión 01/12/2026: MIXTO (u otro texto) → TALLER, con el valor del Excel en las notas.
             valor = normalizar(g("donde_se_hace"))
-            avisos(f"CONTROL: «Dónde se hace» = {valor} sin equivalencia (queda TALLER, con nota)", H, n, pid)
+            # Categoría fija: el valor de la celda solo va al informe externo (extra), nunca al resumen.
+            avisos("CONTROL: «Dónde se hace» sin equivalencia (queda TALLER, con el valor en notas)", H, n, pid, valor)
             nota = f"Dónde se hace en el Excel: {valor}"
             notas = f"{notas}\n{nota}" if notas else nota
 

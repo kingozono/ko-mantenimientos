@@ -6,10 +6,7 @@ import type { SupabaseClient } from '@supabase/supabase-js'
 // (También en lib/ruta.ts del PR #28; cuando estén los dos en main se dejará una sola copia.)
 export type Accion = 'RECOGIDA' | 'ENTREGA' | 'MANTENIMIENTO_CENTRO' | 'REPARACION'
 
-/** Hoy en España (AAAA-MM-DD), aunque el equipo esté en otra zona horaria. */
-export function hoyEnEspana(ahora = new Date()): string {
-  return new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/Madrid', year: 'numeric', month: '2-digit', day: '2-digit' }).format(ahora)
-}
+export { hoyEnEspana } from './fechas'
 
 export type EstadoSalida = 'PREPARADA' | 'CONFIRMADA' | 'EN_CURSO' | 'CERRADA' | 'ANULADA'
 

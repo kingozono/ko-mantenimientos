@@ -1,5 +1,5 @@
-// Fechas en hora de España. (Las mismas funciones están en lib/ruta.ts del #28 y lib/salidas.ts del
-// #26; cuando estén todos en main quedará solo este fichero.)
+// Fechas en hora de España. Única copia: lib/salidas.ts la reexporta (y lib/ruta.ts del #28 la usará
+// al ponerse al día sobre main).
 
 /** Hoy en España (AAAA-MM-DD), aunque el equipo esté en otra zona horaria. */
 export function hoyEnEspana(ahora = new Date()): string {

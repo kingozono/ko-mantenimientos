@@ -1,0 +1,238 @@
+// Oficina: preparar una salida (#26). Técnico por defecto, paradas añadidas desde los vencimientos o
+// desde los trabajos con equipos por entregar, orden manual con ↑ ↓, y confirmar.
+// Confirmar solo cambia el estado de la salida: ningún trabajo queda «realizado».
+import { useEffect, useMemo, useState } from 'react'
+import { Link, useNavigate, useParams } from 'react-router-dom'
+import type { SupabaseClient } from '@supabase/supabase-js'
+import {
+  accionPropuesta, cargarSalida, hoyEnEspana, cargarTecnicos, confirmarSalida, guardarSalida, mover, tecnicoPorDefecto, ultimoTecnico,
+  type Accion, type ParadaEdicion, type SalidaEdicion, type Tecnico,
+} from '../lib/salidas'
+import { cargarVencimientos, filtrar, ordenar, SIN_FILTROS, type Fila } from '../lib/vencimientos'
+import { TEXTO_ESTADO_SALIDA } from './Salidas'
+
+const ACCIONES: { valor: Accion; texto: string }[] = [
+  { valor: 'RECOGIDA', texto: 'Recogida' },
+  { valor: 'ENTREGA', texto: 'Entrega' },
+  { valor: 'MANTENIMIENTO_CENTRO', texto: 'Mantenimiento en el centro' },
+  { valor: 'REPARACION', texto: 'Reparación' },
+]
+
+type Entrega = { trabajo_id: number; plan_id: string; pendientes_entrega: number }
+
+function manana(): string {
+  const [a, m, d] = hoyEnEspana().split('-').map(Number)
+  const f = new Date(Date.UTC(a, m - 1, d + 1))
+  return f.toISOString().slice(0, 10)
+}
+
+export function EditarSalida({ cliente }: { cliente: SupabaseClient }) {
+  const { salidaId } = useParams()
+  const navegar = useNavigate()
+  const nueva = salidaId === undefined || salidaId === 'nueva'
+  const [salida, setSalida] = useState<SalidaEdicion | null>(null)
+  const [tecnicos, setTecnicos] = useState<Tecnico[]>([])
+  const [candidatos, setCandidatos] = useState<Fila[]>([])
+  const [entregas, setEntregas] = useState<Entrega[]>([])
+  const [buscar, setBuscar] = useState('')
+  const [error, setError] = useState<string | null>(null)
+  const [aviso, setAviso] = useState<string | null>(null)
+  const [ocupado, setOcupado] = useState(false)
+  const [cambios, setCambios] = useState(false)
+
+  useEffect(() => {
+    let vivo = true
+    ;(async () => {
+      const [ts, ultimo, venc, progreso] = await Promise.all([
+        cargarTecnicos(cliente),
+        ultimoTecnico(cliente),
+        cargarVencimientos(cliente),
+        cliente.from('v_trabajos_progreso').select('trabajo_id, plan_id, pendientes_entrega').eq('estado', 'ABIERTO')
+          .then((r) => { if (r.error) throw new Error(r.error.message); return (r.data ?? []) as Entrega[] }),
+      ])
+      const s = nueva
+        ? { id: null, fecha: manana(), tecnico_id: tecnicoPorDefecto(ts, ultimo), estado: 'PREPARADA' as const, notas: null, paradas: [] }
+        : await cargarSalida(cliente, Number(salidaId))
+      if (!vivo) return
+      if (!s) { setError('Esa salida no existe o no tienes permiso para verla.'); return }
+      setTecnicos(ts)
+      setCandidatos(ordenar(venc))
+      setEntregas(progreso.filter((p) => p.pendientes_entrega > 0))
+      setSalida(s)
+    })().catch((e: Error) => vivo && setError(e.message))
+    return () => { vivo = false }
+  }, [cliente, nueva, salidaId])
+
+  const enSalida = useMemo(() => new Set(salida?.paradas.map((p) => `${p.plan_id}|${p.trabajo_id ?? ''}`)), [salida])
+  const visibles = useMemo(() => filtrar(candidatos, { ...SIN_FILTROS, texto: buscar }).slice(0, 30), [candidatos, buscar])
+
+  if (error && !salida) return <p className="error" role="alert">{error}</p>
+  if (!salida) return <p className="suave">Cargando…</p>
+  const editable = salida.estado === 'PREPARADA' || salida.estado === 'CONFIRMADA'
+
+  const cambiar = (s: Partial<SalidaEdicion>) => { setSalida({ ...salida, ...s }); setCambios(true); setAviso(null) }
+  const cambiarParada = (i: number, p: Partial<ParadaEdicion>) =>
+    cambiar({ paradas: salida.paradas.map((x, j) => (j === i ? { ...x, ...p } : x)) })
+
+  async function anadir(planId: string, etiqueta: string, trabajoId: number | null) {
+    let donde: string | undefined
+    const r = await cliente.from('planes').select('donde_se_hace').eq('id', planId).maybeSingle()
+    if (!r.error) donde = (r.data as { donde_se_hace?: string } | null)?.donde_se_hace
+    const nuevaParada: ParadaEdicion = {
+      plan_id: planId, trabajo_id: trabajoId, accion: accionPropuesta(donde, trabajoId), cita_hora: null, notas: null, etiqueta,
+    }
+    cambiar({ paradas: [...salida!.paradas, nuevaParada] })
+  }
+
+  async function guardar(): Promise<number | null> {
+    setOcupado(true)
+    setError(null)
+    try {
+      const id = await guardarSalida(cliente, salida!)
+      const leida = await cargarSalida(cliente, id)
+      if (leida) setSalida(leida)
+      setCambios(false)
+      setAviso('Salida guardada.')
+      if (nueva) navegar(`/salidas/${id}`, { replace: true })
+      return id
+    } catch (e) {
+      setError(`No se ha podido guardar: ${(e as Error).message}`)
+      return null
+    } finally {
+      setOcupado(false)
+    }
+  }
+
+  async function confirmar() {
+    const id = cambios || salida!.id === null ? await guardar() : salida!.id
+    if (id === null) return
+    setOcupado(true)
+    try {
+      await confirmarSalida(cliente, id)
+      const leida = await cargarSalida(cliente, id)
+      if (leida) setSalida(leida)
+      setAviso('Salida confirmada. Los trabajos no cambian: se registran cuando el técnico los hace.')
+    } catch (e) {
+      setError(`No se ha podido confirmar: ${(e as Error).message}`)
+    } finally {
+      setOcupado(false)
+    }
+  }
+
+  const etiquetaPlan = (planId: string) => {
+    const c = candidatos.find((x) => x.plan_id === planId)
+    return c ? [c.cliente, c.centro].filter(Boolean).join(' · ') : ''
+  }
+
+  return (
+    <section className="editar-salida">
+      <p className="suave"><Link to="/salidas">← Salidas</Link></p>
+      <h1>{nueva ? 'Nueva salida' : `Salida ${salida.id}`} <span className="etiqueta">{TEXTO_ESTADO_SALIDA[salida.estado]}</span></h1>
+
+      <div className="fila-campos">
+        <label className="campo">Fecha
+          <input type="date" value={salida.fecha} disabled={!editable} onChange={(e) => cambiar({ fecha: e.target.value })} />
+        </label>
+        <label className="campo">Técnico
+          <select value={salida.tecnico_id ?? ''} disabled={!editable} onChange={(e) => cambiar({ tecnico_id: e.target.value || null })}>
+            <option value="">Sin técnico</option>
+            {tecnicos.map((t) => <option key={t.id} value={t.id}>{t.nombre}</option>)}
+          </select>
+        </label>
+        <label className="campo crece">Notas
+          <input value={salida.notas ?? ''} disabled={!editable} onChange={(e) => cambiar({ notas: e.target.value })} />
+        </label>
+      </div>
+
+      <h2>Paradas ({salida.paradas.length})</h2>
+      {salida.paradas.length === 0 ? <p className="suave">Añade paradas desde la lista de abajo.</p> : (
+        <ol className="paradas-edicion">
+          {salida.paradas.map((p, i) => (
+            <li key={p.id ?? `nueva-${i}-${p.plan_id}`} aria-label={`Parada ${i + 1}`}>
+              <span className="parada-num" aria-hidden="true">{i + 1}</span>
+              <div className="parada-datos">
+                <div>
+                  <strong className="mono">{p.plan_id}</strong> {p.etiqueta || etiquetaPlan(p.plan_id)}
+                  {p.trabajo_id && <span className="suave"> · trabajo {p.trabajo_id}</span>}
+                  {p.confirmacion && p.confirmacion !== 'PENDIENTE' && <span className="etiqueta">{p.confirmacion.replace('_', ' ').toLowerCase()}</span>}
+                </div>
+                <div className="fila-campos">
+                  <select aria-label="Acción" value={p.accion} disabled={!editable} onChange={(e) => cambiarParada(i, { accion: e.target.value as Accion })}>
+                    {ACCIONES.map((a) => <option key={a.valor} value={a.valor}>{a.texto}</option>)}
+                  </select>
+                  <input aria-label="Hora" type="time" value={p.cita_hora ?? ''} disabled={!editable}
+                         onChange={(e) => cambiarParada(i, { cita_hora: e.target.value || null })} />
+                  <input aria-label="Notas de la parada" placeholder="Notas" value={p.notas ?? ''} disabled={!editable}
+                         onChange={(e) => cambiarParada(i, { notas: e.target.value })} />
+                </div>
+              </div>
+              {editable && (
+                <div className="parada-mover">
+                  <button className="secundario" aria-label="Subir" disabled={i === 0} onClick={() => cambiar({ paradas: mover(salida.paradas, i, -1) })}>↑</button>
+                  <button className="secundario" aria-label="Bajar" disabled={i === salida.paradas.length - 1} onClick={() => cambiar({ paradas: mover(salida.paradas, i, 1) })}>↓</button>
+                  {p.id === undefined && (
+                    <button className="secundario" aria-label="Quitar" onClick={() => cambiar({ paradas: salida.paradas.filter((_, j) => j !== i) })}>✕</button>
+                  )}
+                </div>
+              )}
+            </li>
+          ))}
+        </ol>
+      )}
+
+      {error && <p className="error" role="alert">{error}</p>}
+      {aviso && <p className="aviso-linea" role="status">{aviso}</p>}
+      {editable && (
+        <div className="botones">
+          <button onClick={() => void guardar()} disabled={ocupado || !cambios}>Guardar</button>
+          {salida.estado === 'PREPARADA' && (
+            <button className="secundario" onClick={() => void confirmar()}
+                    disabled={ocupado || salida.paradas.length === 0 || !salida.tecnico_id}>
+              Confirmar salida
+            </button>
+          )}
+        </div>
+      )}
+
+      {editable && (
+        <>
+          {entregas.length > 0 && (
+            <>
+              <h2>Equipos por entregar</h2>
+              <ul className="historial">
+                {entregas.map((t) => (
+                  <li key={t.trabajo_id} className="candidato">
+                    <span><strong className="mono">{t.plan_id}</strong> {etiquetaPlan(t.plan_id)} · trabajo {t.trabajo_id} · {t.pendientes_entrega} por entregar</span>
+                    <button className="secundario" disabled={enSalida.has(`${t.plan_id}|${t.trabajo_id}`)}
+                            onClick={() => void anadir(t.plan_id, etiquetaPlan(t.plan_id), t.trabajo_id)}>
+                      {enSalida.has(`${t.plan_id}|${t.trabajo_id}`) ? 'Ya está' : 'Añadir entrega'}
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            </>
+          )}
+          <h2>Añadir planes</h2>
+          <label className="campo">Buscar
+            <input type="search" placeholder="Plan, cliente, centro o población" value={buscar} onChange={(e) => setBuscar(e.target.value)} />
+          </label>
+          <ul className="historial">
+            {visibles.map((c) => (
+              <li key={c.plan_id} className="candidato">
+                <span>
+                  {c.prioridad && <span className={`prioridad p${c.prioridad.slice(1)}`}>{c.prioridad}</span>}{' '}
+                  <strong className="mono">{c.plan_id}</strong> {c.cliente}{c.centro ? ` · ${c.centro}` : ''}
+                  <span className="suave"> · {c.estado}{c.poblacion ? ` · ${c.poblacion}` : ''}</span>
+                </span>
+                <button className="secundario" disabled={enSalida.has(`${c.plan_id}|`)}
+                        onClick={() => void anadir(c.plan_id, [c.cliente, c.centro].filter(Boolean).join(' · '), null)}>
+                  {enSalida.has(`${c.plan_id}|`) ? 'Ya está' : 'Añadir'}
+                </button>
+              </li>
+            ))}
+          </ul>
+        </>
+      )}
+    </section>
+  )
+}

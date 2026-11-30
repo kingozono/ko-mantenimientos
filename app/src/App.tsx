@@ -5,6 +5,8 @@ import { Marco } from './componentes/Marco'
 import { Usuario } from './componentes/Usuario'
 import { Inicio } from './pantallas/Inicio'
 import { Vencimientos } from './pantallas/Vencimientos'
+import { Salidas } from './pantallas/Salidas'
+import { EditarSalida } from './pantallas/EditarSalida'
 import { Entrar } from './pantallas/Entrar'
 import { NoEncontrada } from './pantallas/NoEncontrada'
 import { FaltaConfiguracion } from './pantallas/FaltaConfiguracion'
@@ -29,6 +31,9 @@ function Rutas({ cliente }: { cliente: SupabaseClient }) {
       <Route element={<Marco derecha={<Usuario />} oficina={esOficina(estado.perfil.rol)} />}>
         <Route index element={<Inicio />} />
         <Route path="vencimientos" element={<SoloOficina><Vencimientos cliente={cliente} /></SoloOficina>} />
+        <Route path="salidas" element={<SoloOficina><Salidas cliente={cliente} /></SoloOficina>} />
+        <Route path="salidas/nueva" element={<SoloOficina><EditarSalida cliente={cliente} /></SoloOficina>} />
+        <Route path="salidas/:salidaId" element={<SoloOficina><EditarSalida cliente={cliente} /></SoloOficina>} />
         <Route path="*" element={<NoEncontrada />} />
       </Route>
     </Routes>

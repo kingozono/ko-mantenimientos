@@ -1,0 +1,65 @@
+// Consultas de mentira sobre tablas en memoria, con la forma de supabase-js (PostgREST):
+// select · eq · neq · in · is · order · limit · range · maybeSingle · single, y `await` directo.
+// También insert y update (sobre la propia tabla en memoria; los id se numeran solos). No hay delete:
+// en la base de datos nadie borra.
+// Las columnas de select (y los recursos incrustados) se ignoran: las filas de prueba ya traen
+// lo que la pantalla necesita. Admite columnas JSON tipo `datos->>plan_id`. Sin datos reales.
+
+type Fila = Record<string, unknown>
+type Resultado = { data: unknown; error: { message: string } | null; status: number }
+
+function valor(f: Fila, col: string): unknown {
+  const m = col.match(/^(\w+)->>(\w+)$/)
+  if (m) {
+    const v = (f[m[1]] as Record<string, unknown> | null)?.[m[2]]
+    return v === undefined || v === null ? null : String(v)
+  }
+  return f[col]
+}
+
+export function consultaFalsa(filas: Fila[], error: string | null = null) {
+  let lista = [...filas]
+  let unico: 'maybe' | 'single' | null = null
+  // Para update: qué cambiar; se aplica a las filas que queden tras los filtros, al hacer `await`.
+  let cambios: Fila | null = null
+  const q = {
+    select: (_cols?: string) => q,
+    insert: (nuevas: Fila | Fila[]) => {
+      const arr = Array.isArray(nuevas) ? nuevas : [nuevas]
+      const max = filas.reduce((m, f) => Math.max(m, Number(f.id) || 0), 0)
+      lista = arr.map((n, i) => ({ id: max + i + 1, ...n }))
+      if (!error) filas.push(...lista)
+      return q
+    },
+    update: (valores: Fila) => { cambios = valores; return q },
+    eq: (c: string, v: unknown) => { lista = lista.filter((f) => valor(f, c) === v || String(valor(f, c)) === String(v)); return q },
+    neq: (c: string, v: unknown) => { lista = lista.filter((f) => valor(f, c) !== v); return q },
+    in: (c: string, vs: unknown[]) => { const s = new Set(vs.map(String)); lista = lista.filter((f) => s.has(String(valor(f, c)))); return q },
+    gte: (c: string, v: unknown) => { lista = lista.filter((f) => String(valor(f, c)) >= String(v)); return q },
+    is: (c: string, v: unknown) => { lista = lista.filter((f) => (valor(f, c) ?? null) === v); return q },
+    order: (c: string, o: { ascending?: boolean } = {}) => {
+      const asc = o.ascending ?? true
+      lista.sort((a, b) => {
+        const x = valor(a, c) as string | number, y = valor(b, c) as string | number
+        return (x < y ? -1 : x > y ? 1 : 0) * (asc ? 1 : -1)
+      })
+      return q
+    },
+    limit: (n: number) => { lista = lista.slice(0, n); return q },
+    range: (d: number, h: number) => { lista = lista.slice(d, h + 1); return q },
+    maybeSingle: () => { unico = 'maybe'; return q },
+    single: () => { unico = 'single'; return q },
+    then<T>(ok: (r: Resultado) => T, mal?: (e: unknown) => T) {
+      let r: Resultado
+      if (cambios && !error) {
+        for (const f of lista) Object.assign(f, cambios)
+      }
+      if (error) r = { data: null, error: { message: error }, status: 400 }
+      else if (unico === 'single' && lista.length !== 1) r = { data: null, error: { message: 'no rows' }, status: 406 }
+      else if (unico) r = { data: lista[0] ?? null, error: null, status: 200 }
+      else r = { data: lista, error: null, status: 200 }
+      return Promise.resolve(r).then(ok, mal)
+    },
+  }
+  return q
+}

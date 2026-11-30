@@ -1,6 +1,7 @@
 // Cliente de Supabase de mentira para las pruebas: sin red, sin datos reales.
 import type { SupabaseClient } from '@supabase/supabase-js'
 import { vi } from 'vitest'
+import { consultaFalsa } from './consultaFalsa'
 
 type Perfil = { nombre: string; rol: string; activo: boolean } | null
 type Oyente = (evento: string, sesion: unknown) => void
@@ -14,6 +15,7 @@ export function clienteFalso(opciones: {
   sesionInicial?: boolean
   tablas?: Record<string, unknown[]>
   errorTabla?: string
+  rpc?: (fn: string, args: Record<string, unknown>) => Promise<{ data: unknown; error: unknown; status: number }>
 } = {}) {
   const { contrasenaBuena = 'buena', perfil = { nombre: 'Persona ficticia', rol: 'administracion', activo: true } } = opciones
   const sesion = { user: { id: '00000000-0000-4000-8000-000000000001', email: 'oficina@example.com' } }
@@ -48,17 +50,13 @@ export function clienteFalso(opciones: {
       return { error: null }
     }),
   }
-  // usuarios: select().eq().maybeSingle(). Resto: select().order().range(desde, hasta), por páginas.
-  const from = vi.fn((tabla: string) => ({
-    select: () => ({
-      eq: () => ({ maybeSingle: async () => ({ data: perfil, error: null }) }),
-      order: () => ({
-        range: async (desde: number, hasta: number) =>
-          opciones.errorTabla
-            ? { data: null, error: { message: opciones.errorTabla } }
-            : { data: (opciones.tablas?.[tabla] ?? []).slice(desde, hasta + 1), error: null },
-      }),
-    }),
-  }))
-  return { cliente: { auth, from } as unknown as SupabaseClient, auth, from }
+  // usuarios: el perfil de quien entra. Resto: tablas en memoria (ver consultaFalsa.ts).
+  const from = vi.fn((tabla: string) =>
+    tabla === 'usuarios'
+      ? consultaFalsa([...(perfil ? [{ id: sesion.user.id, ...perfil }] : []), ...((opciones.tablas?.usuarios ?? []) as Record<string, unknown>[])])
+      : consultaFalsa((opciones.tablas?.[tabla] ?? []) as Record<string, unknown>[], opciones.errorTabla ?? null))
+  // Funciones (rpc): por defecto responden «sin datos»; cada prueba pone su respuesta.
+  const rpc = vi.fn(async (fn: string, args: Record<string, unknown>) =>
+    opciones.rpc ? opciones.rpc(fn, args) : { data: null, error: null, status: 200 })
+  return { cliente: { auth, from, rpc } as unknown as SupabaseClient, auth, from, rpc }
 }

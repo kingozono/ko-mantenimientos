@@ -11,6 +11,7 @@ export function Marco({ derecha, oficina = false }: { derecha?: ReactNode; ofici
         <nav aria-label="Principal">
           <NavLink to="/" end>Inicio</NavLink>
           {oficina && <NavLink to="/vencimientos">Vencimientos</NavLink>}
+          {oficina && <NavLink to="/salidas">Salidas</NavLink>}
         </nav>
         <div className="cabecera-derecha">
           <EstadoConexion />

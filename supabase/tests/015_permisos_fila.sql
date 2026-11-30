@@ -3,7 +3,7 @@
 -- se guarda en una tabla temporal y se comprueba después como postgres. Solo datos ficticios (9001).
 begin;
 create extension if not exists pgtap with schema extensions;
-select plan(46);
+select plan(51);
 
 -- ===== Datos (como postgres) =====
 insert into auth.users (id) values
@@ -228,6 +228,26 @@ select is((select v from r where n = 't1_reasignado'), 'El trabajo ' || (select 
 select is((select anulado::text || ' ' || situacion from public.trabajo_equipos where id = (select v from r where n = 'id_e1v')::bigint),
           'false PARCIAL', '46. y el registro sigue intacto');
 
+-- ===== Revisión 3 de Codex: reintentos con clave ajena, de otra operación o de un rol sin permiso =====
+set local role authenticated;
+select set_config('request.jwt.claims', '{"sub":"00000000-0000-0000-0000-0000000000a2","role":"authenticated"}', true);
+insert into r values ('t2_clave_recoger', pg_temp.intentar(format($$select public.fn_trabajo_recoger('00000000-0000-0000-0000-00000000b002', %s, date '2026-12-02')$$,
+  (select v from r where n = 't1_abre'))));
+select set_config('request.jwt.claims', '{"sub":"00000000-0000-0000-0000-0000000000a1","role":"authenticated"}', true);
+insert into r values ('t1_otra_op', pg_temp.intentar(format($$select public.fn_trabajo_entregar('00000000-0000-0000-0000-00000000b002', %s, date '2026-12-02')$$,
+  (select v from r where n = 't1_abre'))));
+insert into r values ('t1_clave_oficina', pg_temp.intentar($$select public.fn_conflicto_resolver('00000000-0000-0000-0000-00000000b601', 1, 'APLICAR', 'x')$$));
+insert into r values ('t1_misma', pg_temp.intentar(format($$select public.fn_trabajo_recoger('00000000-0000-0000-0000-00000000b002', %s, date '2026-12-02')$$,
+  (select v from r where n = 't1_abre'))));
+reset role;
+select is((select v from r where n = 't2_clave_recoger'), 'La clave 00000000-0000-0000-0000-00000000b002 ya se usó en otra operación',
+          '47. con la clave de otra persona no se obtiene su resultado');
+select is((select v from r where n = 't1_otra_op'), 'La clave 00000000-0000-0000-0000-00000000b002 ya se usó en otra operación',
+          '48. con una clave propia de otra operación tampoco');
+select is((select v from r where n = 't1_clave_oficina'), 'Solo administración resuelve conflictos',
+          '49. el rol se comprueba antes de mirar la clave');
+select is((select v from r where n = 't1_misma'), 'ok', '50. el reintento legítimo (misma persona y operación) sigue funcionando');
+
 -- ===== Trabajo cerrado: el técnico ya no rectifica =====
 update public.trabajos set estado = 'CERRADO', cerrado_en = now() where id = (select v from r where n = 't1_abre')::bigint;
 set local role authenticated;
@@ -256,11 +276,14 @@ update public.usuarios set activo = false where id = '00000000-0000-0000-0000-00
 set local role authenticated;
 select set_config('request.jwt.claims', '{"sub":"00000000-0000-0000-0000-0000000000a1","role":"authenticated"}', true);
 insert into r values ('in_ve', (select count(*)::text from public.trabajos) || '/' || public.fn_trabajo_es_mio((select v from r where n = 't1_abre')::bigint)::text);
+insert into r values ('in_reintento', pg_temp.intentar(format($$select public.fn_trabajo_recoger('00000000-0000-0000-0000-00000000b002', %s, date '2026-12-02')$$,
+  (select v from r where n = 't1_abre'))));
 insert into r values ('in_opera', pg_temp.intentar(format($$select public.fn_trabajo_equipo_situacion('00000000-0000-0000-0000-00000000b501', %s, 'PARCIAL')$$,
   (select v from r where n = 'id_e1'))));
 reset role;
 select is((select v from r where n = 'in_ve'), '0/false', '37. perfil inactivo: no ve trabajos ni obtiene metadatos');
 select is((select v from r where n = 'in_opera'), 'Usuario sin perfil activo', '38. perfil inactivo: no opera');
+select is((select v from r where n = 'in_reintento'), 'Usuario sin perfil activo', '51. perfil inactivo: tampoco reutiliza sus claves');
 
 -- Ninguna política para anónimos y RLS en todas las tablas
 select is((select count(*)::int from pg_tables where schemaname = 'public' and not rowsecurity), 0,

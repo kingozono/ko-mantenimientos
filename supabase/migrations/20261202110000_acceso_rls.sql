@@ -593,11 +593,11 @@ begin
     end if;
   end if;
 
+  -- La hora del dispositivo la guarda fn_evento_registrar al crear el evento; si la operación ya
+  -- existía (reenvío, también simultáneo), devuelve su resultado y no se escribe nada.
+  perform set_config('komto.hecho_en', p_hecho_en::text, true);
   v_res := public.fn_movil_ejecutar(p_clave, p_operacion, p_args, v_autor, 'MOVIL');
-  -- La hora del dispositivo se guarda solo al crear el evento; un reenvío no la cambia.
-  if not v_reenvio then
-    update public.eventos set ocurrido_en = p_hecho_en where clave_operacion = p_clave;
-  end if;
+  perform set_config('komto.hecho_en', '', true);
   return jsonb_build_object('estado', 'APLICADA', 'resultado', v_res, 'conflicto_id', null);
 end $$;
 
@@ -620,13 +620,19 @@ declare
   v_trab   public.trabajos;
   v_reab   boolean := false;
   v_clave_aplicada uuid;
+  v_previo public.eventos;
 begin
-  if exists (select 1 from public.eventos e where e.clave_operacion = p_clave) then
-    return (select e.datos -> 'resultado' from public.eventos e where e.clave_operacion = p_clave);
-  end if;
+  -- Primero quién llama; después, si es un reintento, solo el de la misma persona y operación.
   select * into v_quien from public.fn_autor_rol(p_autor);
   if v_quien.rol = 'tecnico' then
     raise exception 'Solo administración resuelve conflictos';
+  end if;
+  select * into v_previo from public.eventos e where e.clave_operacion = p_clave;
+  if found then
+    if v_previo.tipo <> 'conflicto_resolver' or (auth.uid() is not null and v_previo.autor is distinct from auth.uid()) then
+      raise exception 'La clave % ya se usó en otra operación', p_clave;
+    end if;
+    return v_previo.datos -> 'resultado';
   end if;
   if p_decision not in ('APLICAR', 'DESCARTAR') then
     raise exception 'Decisión % no válida (APLICAR o DESCARTAR)', coalesce(p_decision, '?');
@@ -729,7 +735,8 @@ begin
   select e.registro_id into v_registro
   from public.eventos e where e.clave_operacion = p_clave;
   if found then
-    if not exists (select 1 from public.eventos e where e.clave_operacion = p_clave and e.tipo = 'pedidos_generar') then
+    if not exists (select 1 from public.eventos e where e.clave_operacion = p_clave and e.tipo = 'pedidos_generar'
+                   and (auth.uid() is null or e.autor = auth.uid())) then
       raise exception 'La clave % ya se usó en otra operación', p_clave;
     end if;
     return query
@@ -769,7 +776,6 @@ alter function public.fn_trabajo_equipo_situacion(uuid, bigint, text, text, uuid
 alter function public.fn_trabajo_alcance_ajustar(uuid, bigint, integer, text, uuid, text) security definer;
 alter function public.fn_trabajo_registrar_resultado(uuid, bigint, date, boolean, smallint, text, uuid, text) security definer;
 alter function public.fn_trabajo_entregar(uuid, bigint, date, bigint[], uuid, text) security definer;
-alter function public.fn_albaranes_importar(uuid, jsonb, uuid, text) security definer;
 alter function public.fn_albaran_vincular(uuid, bigint, bigint, uuid, text) security definer;
 alter function public.fn_albaran_sin_servicio(uuid, bigint, text, text, boolean, uuid, text) security definer;
 
@@ -781,3 +787,184 @@ revoke execute on function public.fn_autor_rol(uuid) from authenticated;
 revoke execute on function public.fn_movil_ejecutar(uuid, text, jsonb, uuid, text) from authenticated;
 revoke execute on function public.fn_movil_trabajo(text, jsonb) from authenticated;
 revoke execute on function public.fn_trabajo_equipo_vigente(bigint) from authenticated;
+
+-- 6.8 Reintentos (todas las funciones de negocio): antes de reutilizar el resultado de una clave se
+--     exige perfil activo, que la clave sea de quien llama y de la MISMA operación (la función que
+--     llama, según la pila de llamadas: fn_<operación> ↔ evento de tipo <operación>).
+create or replace function public.fn_evento_existente(p_clave uuid)
+returns text
+language plpgsql
+stable
+security invoker
+set search_path = ''
+as $$
+declare
+  v     public.eventos;
+  v_ctx text;
+  v_op  text;
+begin
+  if auth.uid() is not null and public.fn_mi_rol() is null then
+    raise exception 'Usuario sin perfil activo';
+  end if;
+  select * into v from public.eventos e where e.clave_operacion = p_clave;
+  if not found then
+    return null;
+  end if;
+  get diagnostics v_ctx = pg_context;
+  v_op := substring(split_part(v_ctx, E'\n', 2) from 'function (?:public\.)?fn_([a-z_]+)\(');
+  if (auth.uid() is not null and v.autor is distinct from auth.uid())
+     or (v_op is not null and v.tipo is distinct from v_op) then
+    raise exception 'La clave % ya se usó en otra operación', p_clave;
+  end if;
+  return v.registro_id;
+end $$;
+
+-- La hora del dispositivo se guarda AL CREAR el evento (la indica fn_movil_enviar con un ajuste local
+-- de la transacción que la API no permite fijar). Así ningún reenvío, ni simultáneo, la reescribe.
+create or replace function public.fn_evento_registrar(
+  p_clave uuid, p_tipo text, p_tabla text, p_registro text,
+  p_datos jsonb, p_origen text, p_autor uuid
+)
+returns void
+language sql
+security invoker
+set search_path = ''
+as $$
+  insert into public.eventos (clave_operacion, tipo, tabla, registro_id, datos, origen, autor, ocurrido_en)
+  values (p_clave, p_tipo, p_tabla, p_registro, coalesce(p_datos, '{}'::jsonb), p_origen, p_autor,
+          coalesce(nullif(current_setting('komto.hecho_en', true), '')::timestamptz, now()));
+$$;
+
+revoke all on function public.fn_evento_existente(uuid) from public, anon, authenticated;
+revoke all on function public.fn_evento_registrar(uuid, text, text, text, jsonb, text, uuid) from public, anon, authenticated;
+
+
+-- 6.9 Importar albaranes: quién llama antes que la clave.
+create or replace function public.fn_albaranes_importar(
+  p_clave uuid, p_lote jsonb, p_autor uuid default null, p_origen text default 'OFICINA'
+)
+returns jsonb
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  v_quien    record;
+  v_nuevos   integer := 0;
+  v_total    integer;
+  v_sin_plan integer := 0;
+  v_fila     jsonb;
+  v_plan     text;
+  v_id       bigint;
+  v_res      jsonb;
+  v_previo   public.eventos;
+begin
+  select * into v_quien from public.fn_autor_rol(p_autor);
+  if v_quien.rol = 'tecnico' then
+    raise exception 'Solo administración importa albaranes';
+  end if;
+  select * into v_previo from public.eventos e where e.clave_operacion = p_clave;
+  if found then
+    if v_previo.tipo <> 'albaranes_importar' or (auth.uid() is not null and v_previo.autor is distinct from auth.uid()) then
+      raise exception 'La clave % ya se usó en otra operación', p_clave;
+    end if;
+    return v_previo.datos -> 'resultado';
+  end if;
+  if jsonb_typeof(p_lote) is distinct from 'array' then
+    raise exception 'El lote de albaranes tiene que ser una lista';
+  end if;
+  v_total := jsonb_array_length(p_lote);
+
+  for v_fila in select x from jsonb_array_elements(p_lote) as x loop
+    if coalesce(v_fila ->> 'numero', '') = '' or (v_fila ->> 'fecha') is null then
+      raise exception 'Albarán sin número o sin fecha: %', coalesce(v_fila ->> 'numero', '?');
+    end if;
+    select p.id into v_plan from public.planes p where p.id = nullif(trim(v_fila ->> 'plan_id'), '');
+    v_id := null;
+    insert into public.albaranes (serie, numero, fecha, cliente_id, plan_id, unidades, importe, conceptos, origen)
+    values (
+      coalesce(nullif(trim(v_fila ->> 'serie'), ''), '2'),
+      trim(v_fila ->> 'numero'),
+      (v_fila ->> 'fecha')::date,
+      (select c.id from public.clientes c where c.codigo_erp = nullif(trim(v_fila ->> 'cliente'), '')),
+      v_plan,
+      (v_fila ->> 'unidades')::integer,
+      (v_fila ->> 'importe')::numeric,
+      v_fila ->> 'conceptos',
+      'IMPORTADO')
+    on conflict (serie, numero) do nothing
+    returning id into v_id;
+    if v_id is not null then
+      v_nuevos := v_nuevos + 1;
+      if v_plan is null then
+        v_sin_plan := v_sin_plan + 1;
+      end if;
+    end if;
+  end loop;
+
+  v_res := jsonb_build_object('nuevos', v_nuevos, 'repetidos', v_total - v_nuevos, 'sin_plan', v_sin_plan);
+  perform public.fn_evento_registrar(
+    p_clave, 'albaranes_importar', 'albaranes', null,
+    jsonb_build_object('resultado', v_res), p_origen, v_quien.autor);
+  return v_res;
+end $$;
+
+revoke all on function public.fn_albaranes_importar(uuid, jsonb, uuid, text) from public, anon;
+grant execute on function public.fn_albaranes_importar(uuid, jsonb, uuid, text) to authenticated;
+
+
+-- 6.10 Asignar plan a un albarán importado sin vincular (solo oficina), con auditoría.
+create function public.fn_albaran_asignar_plan(
+  p_clave uuid, p_albaran_id bigint, p_plan_id text, p_motivo text,
+  p_autor uuid default null, p_origen text default 'OFICINA'
+)
+returns bigint
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  v_quien  record;
+  v_alb    public.albaranes;
+  v_plan   public.planes;
+  v_cli    bigint;
+begin
+  select * into v_quien from public.fn_autor_rol(p_autor);
+  if v_quien.rol = 'tecnico' then
+    raise exception 'Solo administración asigna planes a albaranes';
+  end if;
+  if public.fn_evento_existente(p_clave) is not null then
+    return p_albaran_id;
+  end if;
+  if length(trim(coalesce(p_motivo, ''))) = 0 then
+    raise exception 'Asignar un plan a un albarán necesita un motivo';
+  end if;
+
+  select * into v_alb from public.albaranes a where a.id = p_albaran_id for update;
+  if not found then
+    raise exception 'El albarán % no existe', p_albaran_id;
+  end if;
+  if v_alb.servicio_id is not null then
+    raise exception 'El albarán ya está vinculado al servicio %: rectifícalo antes', v_alb.servicio_id;
+  end if;
+  select * into v_plan from public.planes p where p.id = p_plan_id;
+  if not found then
+    raise exception 'El plan % no existe', coalesce(p_plan_id, '?');
+  end if;
+  if v_alb.cliente_id is not null then
+    select c.cliente_id into v_cli from public.centros c where c.id = v_plan.centro_id;
+    if v_cli is distinct from v_alb.cliente_id then
+      raise exception 'El plan % es de otro cliente que el albarán', p_plan_id;
+    end if;
+  end if;
+
+  update public.albaranes set plan_id = v_plan.id where id = v_alb.id;
+  perform public.fn_evento_registrar(
+    p_clave, 'albaran_asignar_plan', 'albaranes', v_alb.id::text,
+    jsonb_build_object('plan_anterior', v_alb.plan_id, 'plan', v_plan.id, 'motivo', trim(p_motivo)),
+    p_origen, v_quien.autor);
+  return v_alb.id;
+end $$;
+
+revoke all on function public.fn_albaran_asignar_plan(uuid, bigint, text, text, uuid, text) from public, anon;
+grant execute on function public.fn_albaran_asignar_plan(uuid, bigint, text, text, uuid, text) to authenticated;

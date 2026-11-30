@@ -1,7 +1,7 @@
 -- Encargo #14 · Albaranes del ERP: vinculación (maestro §5). Solo datos ficticios (cliente 9001).
 begin;
 create extension if not exists pgtap with schema extensions;
-select plan(28);
+select plan(29);
 
 insert into auth.users (id) values ('00000000-0000-0000-0000-00000000ab01'), ('00000000-0000-0000-0000-00000000ab03');
 insert into public.usuarios (id, nombre, rol) values
@@ -131,6 +131,16 @@ do $$ begin
 end $$;
 select is((select entrega || ' ' || hasta from public.v_trabajos_ventana_albaran where trabajo_id = (select v from k where n='sc')),
           '2026-12-07 2027-01-06', '27. sin cantidad y completo el 07/12: la ventana acaba el 06/01/2027');
+
+-- Periodicidad confirmada de 6 meses (la del cálculo oficial): un albarán 7 meses después ya es de otro periodo
+update public.servicios set periodicidad_confirmada = 6 where id = (select v from k where n='s');
+do $$ begin
+  perform public.fn_albaranes_importar('00000000-0000-0000-0000-0000000d0500',
+    '[{"serie":"2","numero":"A-0006","fecha":"2027-07-15","cliente":"9001","plan_id":"9001-01-01","conceptos":"Mantenimiento externo"}]'::jsonb);
+end $$;
+select lives_ok($$ select public.fn_albaran_sin_servicio('00000000-0000-0000-0000-0000000d0501',
+  (select id from public.albaranes where numero = 'A-0006'), 'MANTENIMIENTO', 'Hecho por otro técnico') $$,
+  '29. con periodicidad confirmada de 6 meses, el albarán del 15/07/2027 entra como servicio nuevo (P0 de Codex)');
 
 -- Permisos
 select ok(not has_function_privilege('anon', 'public.fn_albaranes_importar(uuid, jsonb, uuid, text)', 'execute')

@@ -344,20 +344,20 @@ begin
   if exists (select 1 from public.v_albaranes_propuestas pr where pr.albaran_id = v_alb.id) then
     raise exception 'Hay un servicio que explica este albarán: vincúlalo en lugar de crear otro';
   end if;
-  -- Un albarán tardío no es un servicio nuevo: si cae dentro del periodo que cubre un servicio de un
-  -- trabajo del plan (desde la recogida hasta su renovación + periodicidad), se vincula a mano a ese
-  -- servicio. Crear otro exige que administración lo confirme expresamente, con nota.
-  if not p_confirmar_nuevo and exists (
-    select 1
-    from public.servicios s
-    join public.v_trabajos_ventana_albaran v on v.trabajo_id = s.trabajo_id
-    join public.planes pl on pl.id = s.plan_id
-    where s.plan_id = v_alb.plan_id and not s.anulado and s.trabajo_id is not null
-      and s.resultado in ('REALIZADO', 'PARCIAL')
-      and v_alb.fecha >= v.desde
-      and v_alb.fecha < (coalesce(s.fecha_renovacion, s.fecha)
-                         + make_interval(months => coalesce(s.periodicidad_confirmada, pl.periodicidad_meses, 12)))::date
-  ) then
+  -- Un albarán tardío no es un servicio nuevo: si hay un servicio de un trabajo del plan recogido
+  -- antes del albarán y, el día del albarán, el plan aún no había vencido (vencimiento oficial de
+  -- fn_vencimientos), se vincula a mano a ese servicio. Crear otro exige confirmación con nota.
+  if not p_confirmar_nuevo
+     and exists (
+       select 1
+       from public.servicios s
+       join public.v_trabajos_ventana_albaran v on v.trabajo_id = s.trabajo_id
+       where s.plan_id = v_alb.plan_id and not s.anulado and s.trabajo_id is not null
+         and s.resultado in ('REALIZADO', 'PARCIAL')
+         and v_alb.fecha >= v.desde)
+     and v_alb.fecha < (select fv.vencimiento from public.fn_vencimientos(v_alb.fecha) fv
+                        where fv.plan_id = v_alb.plan_id)
+  then
     raise exception 'Hay un servicio del plan que puede explicarlo: vincúlalo a mano';
   end if;
   if p_confirmar_nuevo and length(trim(coalesce(p_notas, ''))) = 0 then

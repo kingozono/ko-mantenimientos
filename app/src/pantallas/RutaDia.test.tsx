@@ -8,6 +8,7 @@ import { MemoryRouter } from 'react-router-dom'
 import { App } from '../App'
 import { clienteFalso } from '../pruebas/clienteFalso'
 import { tablasRuta } from '../pruebas/rutaFicticia'
+import { RutaDia } from './RutaDia'
 
 const configOk = { ok: true as const, url: 'https://ejemplo.supabase.co', clave: 'sb_publishable_ficticia' }
 const tecnico = { nombre: 'Técnico ficticio', rol: 'tecnico', activo: true }
@@ -125,5 +126,34 @@ describe('Ruta del día', () => {
   it('la oficina no ve la pantalla del técnico', async () => {
     montar({ perfil: { nombre: 'Persona ficticia', rol: 'administracion', activo: true } })
     expect(await screen.findByRole('heading', { name: 'Solo para el técnico' })).toBeInTheDocument()
+  })
+})
+
+describe('Ruta del día al cambiar de cuenta', () => {
+  it('con la carga del otro técnico pendiente, no queda a la vista la ruta anterior', async () => {
+    const A = '00000000-0000-4000-8000-000000000001'
+    const B = '00000000-0000-4000-8000-000000000002'
+    const f = clienteFalso({ sesionInicial: true, perfil: tecnico, tablas: tablasRuta() })
+    // Las lecturas de B se quedan esperando (consulta lenta).
+    let retener = false
+    const original = f.from.getMockImplementation()!
+    f.from.mockImplementation((t: string) => {
+      const q = original(t)
+      if (!retener) return q
+      const then = q.then.bind(q)
+      q.then = ((ok, mal) => new Promise<void>(() => {}).then(() => then(ok, mal))) as typeof q.then
+      return q
+    })
+    const cliente = f.cliente
+    const { rerender } = render(
+      <MemoryRouter initialEntries={['/ruta?fecha=2026-12-02']}><RutaDia cliente={cliente} usuarioId={A} /></MemoryRouter>)
+    await screen.findByRole('heading', { name: 'Ruta del 02/12/2026' })
+    expect(paradas()).toHaveLength(3)
+
+    retener = true
+    rerender(<MemoryRouter initialEntries={['/ruta?fecha=2026-12-02']}><RutaDia cliente={cliente} usuarioId={B} /></MemoryRouter>)
+    expect(screen.getByText('Cargando la ruta…')).toBeInTheDocument()
+    expect(screen.queryAllByRole('listitem')).toHaveLength(0)
+    expect(screen.queryByText(/Calle Corregida 1/)).toBeNull()
   })
 })

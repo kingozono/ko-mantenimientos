@@ -18,10 +18,13 @@ const CONFIRMACION: Record<string, string> = {
   APLAZADA: 'Aplazada',
 }
 
+// Cada estado lleva de quién y de qué día es: solo se pinta si coincide con el usuario y la fecha
+// actuales (al cambiar de cuenta o de día no queda a la vista la ruta anterior mientras carga).
+type De = { usuarioId: string; fecha: string }
 type Estado =
   | { tipo: 'cargando' }
-  | { tipo: 'ok'; ruta: Ruta; copia: boolean }
-  | { tipo: 'error'; mensaje: string }
+  | { tipo: 'ok'; de: De; ruta: Ruta; copia: boolean }
+  | { tipo: 'error'; de: De; mensaje: string }
 
 export function RutaDia({ cliente, usuarioId }: { cliente: SupabaseClient; usuarioId: string }) {
   const [params] = useSearchParams()
@@ -36,22 +39,25 @@ export function RutaDia({ cliente, usuarioId }: { cliente: SupabaseClient; usuar
   const leer = useCallback(() => {
     const yo = ++vigente.current
     const sigue = () => vigente.current === yo
-    setEstado((e) => (e.tipo === 'ok' ? e : { tipo: 'cargando' }))
+    const de = { usuarioId, fecha }
+    // Al actualizar la MISMA ruta se deja a la vista mientras llega la nueva; si es otra, «cargando».
+    setEstado((e) => (e.tipo === 'ok' && e.de.usuarioId === usuarioId && e.de.fecha === fecha ? e : { tipo: 'cargando' }))
     cargarRuta(cliente, usuarioId, fecha)
       .then((ruta) => {
         if (!sigue()) return
         guardarCopia(usuarioId, ruta)
-        setEstado({ tipo: 'ok', ruta, copia: false })
+        setEstado({ tipo: 'ok', de, ruta, copia: false })
       })
       .catch((e: Error) => {
         if (!sigue()) return
         const copia = leerCopia(usuarioId, fecha)
-        setEstado(copia ? { tipo: 'ok', ruta: copia, copia: true } : { tipo: 'error', mensaje: e.message })
+        setEstado(copia ? { tipo: 'ok', de, ruta: copia, copia: true } : { tipo: 'error', de, mensaje: e.message })
       })
   }, [cliente, usuarioId, fecha])
   useEffect(() => { leer() }, [leer])
 
-  if (estado.tipo === 'cargando') return <p className="suave">Cargando la ruta…</p>
+  const esActual = estado.tipo !== 'cargando' && estado.de.usuarioId === usuarioId && estado.de.fecha === fecha
+  if (estado.tipo === 'cargando' || !esActual) return <p className="suave">Cargando la ruta…</p>
   if (estado.tipo === 'error') {
     return (
       <section>

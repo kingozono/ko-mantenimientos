@@ -1,0 +1,196 @@
+// Preparar salida (#26) con datos ficticios.
+import { describe, expect, it } from 'vitest'
+import { render, screen, waitFor, within } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
+import { MemoryRouter } from 'react-router-dom'
+import { consultaFalsa } from '../pruebas/consultaFalsa'
+import { App } from '../App'
+import { clienteFalso } from '../pruebas/clienteFalso'
+import { T1, T2, tablasSalida } from '../pruebas/salidaFicticia'
+
+const configOk = { ok: true as const, url: 'https://ejemplo.supabase.co', clave: 'sb_publishable_ficticia' }
+
+function montar(tablas: ReturnType<typeof tablasSalida>, ruta = '/salidas/nueva', rol = 'administracion') {
+  const f = clienteFalso({ sesionInicial: true, tablas, perfil: { nombre: 'Persona ficticia', rol, activo: true } })
+  render(<MemoryRouter initialEntries={[ruta]}><App config={configOk} cliente={f.cliente} /></MemoryRouter>)
+  return f
+}
+const listaParadas = () => screen.getAllByRole('listitem').filter((li) => li.getAttribute('aria-label')?.startsWith('Parada '))
+const candidato = (plan: string) => screen.getAllByRole('listitem').find((li) => li.classList.contains('candidato') && li.textContent?.includes(plan) && !li.textContent.includes('por entregar'))!
+
+describe('Preparar salida', () => {
+  it('nueva salida: técnico por defecto, añadir y ordenar paradas, guardar', async () => {
+    const tablas = tablasSalida()
+    montar(tablas)
+    const u = userEvent.setup()
+    expect(await screen.findByRole('heading', { name: /Nueva salida/ })).toBeInTheDocument()
+    expect(screen.getByLabelText('Técnico')).toHaveValue(T1)                    // el único técnico activo
+
+    await u.click(within(candidato('9001-01-01')).getByRole('button', { name: 'Añadir' }))
+    await u.click(within(candidato('9001-02-01')).getByRole('button', { name: 'Añadir' }))
+    await u.click(screen.getByRole('button', { name: 'Añadir entrega' }))
+    await waitFor(() => expect(listaParadas()).toHaveLength(3))
+    expect(within(candidato('9001-01-01')).getByRole('button', { name: 'Ya está' })).toBeDisabled()
+
+    // La entrega (3.ª) sube al primer puesto
+    await u.click(within(listaParadas()[2]).getByRole('button', { name: 'Subir' }))
+    await u.click(within(listaParadas()[1]).getByRole('button', { name: 'Subir' }))
+    await u.click(screen.getByRole('button', { name: 'Guardar' }))
+
+    await waitFor(() => expect(tablas.salidas).toHaveLength(1))
+    expect(tablas.salidas[0]).toMatchObject({ tecnico_id: T1, estado: 'PREPARADA' })
+    await waitFor(() => expect(tablas.paradas).toHaveLength(3))
+    expect(tablas.paradas.map((p) => [p.orden, p.plan_id, p.accion, p.trabajo_id])).toEqual([
+      [1, '9001-03-01', 'ENTREGA', 11],                      // equipos por entregar del trabajo 11
+      [2, '9001-01-01', 'RECOGIDA', null],
+      [3, '9001-02-01', 'MANTENIMIENTO_CENTRO', null],      // el plan se mantiene en el centro
+    ])
+    expect(await screen.findByRole('heading', { name: /Salida 1/ })).toBeInTheDocument()
+  })
+
+  it('dos «Añadir» seguidos mientras se espera la respuesta: se quedan las dos paradas', async () => {
+    const tablas = tablasSalida()
+    const f = montar(tablas)
+    await screen.findByRole('heading', { name: /Nueva salida/ })
+    let soltar: () => void = () => {}
+    const espera = new Promise<void>((ok) => { soltar = ok })
+    const original = f.from.getMockImplementation()!
+    f.from.mockImplementation(((t: string) => {
+      if (t !== 'planes') return original(t)
+      const q = consultaFalsa(tablas.planes)
+      const then = q.then.bind(q)
+      q.then = ((ok, mal) => espera.then(() => then(ok, mal))) as typeof q.then
+      return q
+    }) as never)
+    const u = userEvent.setup()
+    await u.click(within(candidato('9001-01-01')).getByRole('button', { name: 'Añadir' }))
+    await u.click(within(candidato('9001-02-01')).getByRole('button', { name: 'Añadir' }))
+    soltar()
+    await waitFor(() => expect(listaParadas()).toHaveLength(2))
+    expect(listaParadas().map((li) => li.textContent)).toEqual([expect.stringContaining('9001-01-01'), expect.stringContaining('9001-02-01')])
+  })
+
+  it('mientras se está añadiendo una parada no se puede guardar; al terminar, se guarda con ella', async () => {
+    const tablas = tablasSalida()
+    const f = montar(tablas)
+    await screen.findByRole('heading', { name: /Nueva salida/ })
+    const u = userEvent.setup()
+    await u.click(within(candidato('9001-01-01')).getByRole('button', { name: 'Añadir' }))   // cambios guardables
+    let soltar: () => void = () => {}
+    const espera = new Promise<void>((ok) => { soltar = ok })
+    const original = f.from.getMockImplementation()!
+    f.from.mockImplementation(((t: string) => {
+      if (t !== 'planes') return original(t)
+      const q = consultaFalsa(tablas.planes)
+      const then = q.then.bind(q)
+      q.then = ((ok, mal) => espera.then(() => then(ok, mal))) as typeof q.then
+      return q
+    }) as never)
+    await u.click(within(candidato('9001-02-01')).getByRole('button', { name: 'Añadir' }))
+    expect(listaParadas()).toHaveLength(2)                                   // ya está en la lista
+    expect(screen.getByRole('button', { name: 'Guardar' })).toBeDisabled()   // pero aún no se puede guardar
+    soltar()
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Guardar' })).toBeEnabled())
+    await u.click(screen.getByRole('button', { name: 'Guardar' }))
+    await waitFor(() => expect(tablas.paradas).toHaveLength(2))
+    expect(tablas.paradas.map((p) => [p.plan_id, p.accion])).toEqual([['9001-01-01', 'RECOGIDA'], ['9001-02-01', 'MANTENIMIENTO_CENTRO']])
+  })
+
+  it('si la oficina cambia la acción mientras se consulta el plan, se respeta su elección', async () => {
+    const tablas = tablasSalida()
+    const f = montar(tablas)
+    await screen.findByRole('heading', { name: /Nueva salida/ })
+    let soltar: () => void = () => {}
+    const espera = new Promise<void>((ok) => { soltar = ok })
+    const original = f.from.getMockImplementation()!
+    f.from.mockImplementation(((t: string) => {
+      if (t !== 'planes') return original(t)
+      const q = consultaFalsa(tablas.planes)
+      const then = q.then.bind(q)
+      q.then = ((ok, mal) => espera.then(() => then(ok, mal))) as typeof q.then
+      return q
+    }) as never)
+    const u = userEvent.setup()
+    await u.click(within(candidato('9001-02-01')).getByRole('button', { name: 'Añadir' }))   // se propondría «en el centro»
+    await u.selectOptions(within(listaParadas()[0]).getByLabelText('Acción'), 'REPARACION')
+    soltar()
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Guardar' })).toBeEnabled())
+    expect(within(listaParadas()[0]).getByLabelText('Acción')).toHaveValue('REPARACION')
+  })
+
+  it('con varios técnicos, por defecto el de la última salida', async () => {
+    montar(tablasSalida({ tecnicos: 2, salidas: [{ id: 4, fecha: '2026-11-20', tecnico_id: T2, estado: 'CERRADA', notas: null }] }))
+    await screen.findByRole('heading', { name: /Nueva salida/ })
+    expect(screen.getByLabelText('Técnico')).toHaveValue(T2)
+  })
+
+  it('confirmar no marca nada como realizado: solo cambia el estado de la salida', async () => {
+    const tablas = tablasSalida({
+      salidas: [{ id: 7, fecha: '2026-12-03', tecnico_id: T1, estado: 'PREPARADA', notas: null }],
+      paradas: [{ id: 70, salida_id: 7, orden: 1, plan_id: '9001-03-01', trabajo_id: 11, accion: 'ENTREGA', confirmacion: 'PENDIENTE',
+        cita_hora: null, notas: null, planes: null }],
+    })
+    const trabajosAntes = JSON.stringify(tablas.trabajos)
+    const f = montar(tablas, '/salidas/7')
+    await userEvent.setup().click(await screen.findByRole('button', { name: 'Confirmar salida' }))
+    expect(await screen.findByRole('status')).toHaveTextContent('Salida confirmada')
+    expect(tablas.salidas[0].estado).toBe('CONFIRMADA')
+    expect(JSON.stringify(tablas.trabajos)).toBe(trabajosAntes)
+    expect(tablas.servicios).toHaveLength(0)
+    expect(f.rpc).not.toHaveBeenCalled()
+    const tablasTocadas = new Set(f.from.mock.calls.map(([t]) => t))
+    expect(tablasTocadas.has('servicios')).toBe(false)
+    expect(tablasTocadas.has('trabajos')).toBe(false)
+  })
+
+  it('una parada guardada no se puede quitar; una nueva sí', async () => {
+    const tablas = tablasSalida({
+      salidas: [{ id: 7, fecha: '2026-12-03', tecnico_id: T1, estado: 'PREPARADA', notas: null }],
+      paradas: [{ id: 70, salida_id: 7, orden: 1, plan_id: '9001-03-01', trabajo_id: null, accion: 'RECOGIDA', confirmacion: 'PENDIENTE', cita_hora: null, notas: null, planes: null }],
+    })
+    montar(tablas, '/salidas/7')
+    const u = userEvent.setup()
+    await screen.findByRole('heading', { name: /Salida 7/ })
+    expect(within(listaParadas()[0]).queryByRole('button', { name: 'Quitar' })).not.toBeInTheDocument()
+    await u.click(within(candidato('9001-01-01')).getByRole('button', { name: 'Añadir' }))
+    await waitFor(() => expect(listaParadas()).toHaveLength(2))
+    await u.click(within(listaParadas()[1]).getByRole('button', { name: 'Quitar' }))
+    expect(listaParadas()).toHaveLength(1)
+  })
+
+  it('sin técnico no se confirma', async () => {
+    const tablas = tablasSalida({
+      salidas: [{ id: 7, fecha: '2026-12-03', tecnico_id: null, estado: 'PREPARADA', notas: null }],
+      paradas: [{ id: 70, salida_id: 7, orden: 1, plan_id: '9001-03-01', trabajo_id: null, accion: 'RECOGIDA', confirmacion: 'PENDIENTE', cita_hora: null, notas: null, planes: null }],
+    })
+    montar(tablas, '/salidas/7')
+    expect(await screen.findByRole('button', { name: 'Confirmar salida' })).toBeDisabled()
+  })
+
+  it('una salida cerrada se ve pero no se cambia', async () => {
+    montar(tablasSalida({ salidas: [{ id: 8, fecha: '2026-11-01', tecnico_id: T1, estado: 'CERRADA', notas: null }] }), '/salidas/8')
+    await screen.findByRole('heading', { name: /Salida 8/ })
+    expect(screen.queryByRole('button', { name: 'Guardar' })).not.toBeInTheDocument()
+    expect(screen.getByLabelText('Fecha')).toBeDisabled()
+  })
+
+  it('el rol oficina también prepara salidas; el técnico no', async () => {
+    montar(tablasSalida(), '/salidas/nueva', 'oficina')
+    expect(await screen.findByRole('heading', { name: /Nueva salida/ })).toBeInTheDocument()
+    document.body.innerHTML = ''
+    montar(tablasSalida(), '/salidas/nueva', 'tecnico')
+    expect(await screen.findByRole('heading', { name: 'Solo para la oficina' })).toBeInTheDocument()
+  })
+
+  it('lista de salidas desde hoy, con su técnico', async () => {
+    const tablas = tablasSalida({ salidas: [
+      { id: 9, fecha: '2099-01-01', tecnico_id: T1, estado: 'PREPARADA', notas: null },
+      { id: 3, fecha: '2000-01-01', tecnico_id: T1, estado: 'CERRADA', notas: null },
+    ], paradas: [{ id: 90, salida_id: 9, orden: 1, plan_id: '9001-01-01' }] })
+    montar(tablas, '/salidas')
+    const filas = (await screen.findAllByRole('row')).slice(1)
+    expect(filas).toHaveLength(1)
+    expect(filas[0]).toHaveTextContent('Técnico ficticio uno')
+    expect(filas[0]).toHaveTextContent('Preparada')
+  })
+})

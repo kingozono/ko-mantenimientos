@@ -115,3 +115,24 @@ button.secundario { background: transparent; color: var(--color-marca); border: 
   .filtros label { flex: 1 1 45%; }
 }
 @media (max-width: 720px) { .lista td .valor { text-align: right; } }
+
+/* Preparar salida */
+.fila-campos { display: flex; flex-wrap: wrap; gap: 0.5rem; align-items: flex-end; }
+.fila-campos .crece { flex: 1; min-width: 200px; }
+.fila-campos select, .fila-campos input { font: inherit; min-height: 44px; padding: 0 0.5rem; border: 1px solid var(--color-borde); border-radius: var(--radio); background: #fff; }
+.paradas-edicion { list-style: none; padding: 0; margin: 0; display: flex; flex-direction: column; gap: 0.5rem; }
+.paradas-edicion li { display: flex; gap: 0.75rem; align-items: flex-start; background: #fff; border: 1px solid var(--color-borde); border-radius: var(--radio); padding: 0.6rem 0.75rem; }
+.parada-datos { flex: 1; display: flex; flex-direction: column; gap: 0.4rem; min-width: 0; }
+.parada-mover { display: flex; flex-direction: column; gap: 0.25rem; }
+.parada-mover button { min-width: 44px; padding: 0; }
+.candidato { display: flex; justify-content: space-between; align-items: center; gap: 0.75rem; }
+.editar-salida h2 { font-size: 1.05rem; margin: 1.25rem 0 0.5rem; }
+.campo { display: flex; flex-direction: column; gap: 0.3rem; font-weight: 600; font-size: 0.9rem; }
+.campo textarea, .campo input, .campo select { font: inherit; font-weight: 400; padding: 0 0.5rem; border: 1px solid var(--color-borde); border-radius: var(--radio); min-height: 44px; background: #fff; }
+.botones { display: flex; gap: 0.5rem; flex-wrap: wrap; margin: 0.75rem 0; }
+.paradas-edicion .parada-num { flex: none; width: 2rem; height: 2rem; border-radius: 999px; background: var(--color-marca); color: #fff; font-weight: 700; display: grid; place-items: center; }
+.historial { list-style: none; padding: 0; margin: 0; background: #fff; border: 1px solid var(--color-borde); border-radius: var(--radio); }
+.historial li { padding: 0.45rem 0.75rem; border-bottom: 1px solid var(--color-borde); }
+.historial li:last-child { border-bottom: 0; }
+.etiqueta { margin-left: 0.4rem; font-size: 0.75rem; font-weight: 700; padding: 0.05rem 0.4rem; border-radius: 999px; background: #eef0f2; display: inline-block; }
+a.boton { display: inline-flex; align-items: center; justify-content: center; text-decoration: none; }

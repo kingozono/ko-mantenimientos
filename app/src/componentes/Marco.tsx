@@ -12,6 +12,7 @@ export function Marco({ derecha, oficina = false, tecnico = false }: { derecha?:
           <NavLink to="/" end>Inicio</NavLink>
           {oficina && <NavLink to="/vencimientos">Vencimientos</NavLink>}
           {oficina && <NavLink to="/salidas">Salidas</NavLink>}
+          {oficina && <NavLink to="/llamadas">Llamadas</NavLink>}
           {tecnico && <NavLink to="/anotaciones">Anotaciones</NavLink>}
         </nav>
         <div className="cabecera-derecha">

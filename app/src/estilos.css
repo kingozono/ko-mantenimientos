@@ -164,3 +164,12 @@ a.boton { display: inline-flex; align-items: center; justify-content: center; te
 .datos-movil { margin: 0; display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap: 0.25rem 1rem; font-size: 0.9rem; }
 .datos-movil dt { color: var(--color-suave); font-size: 0.8rem; }
 .datos-movil dd { margin: 0; }
+/* Llamadas y aplazamientos */
+.llamadas h2 { font-size: 1.05rem; margin: 1.25rem 0 0.5rem; }
+.crece { flex: 1; min-width: 200px; }
+.botones.columna { flex-direction: column; margin: 0; }
+.llamadas .paradas-edicion li { justify-content: space-between; }
+.paradas-edicion li.aplazada { opacity: 0.75; }
+.parada-notas { background: #fafbfb; border-left: 3px solid var(--color-borde); padding: 0.3rem 0.6rem; }
+.enlace-aplazada { font-weight: 600; color: #1d4e9e; }
+.form-aplazar { display: flex; flex-wrap: wrap; gap: 0.5rem; align-items: flex-end; margin-top: 0.4rem; }

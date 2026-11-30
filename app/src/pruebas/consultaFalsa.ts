@@ -18,46 +18,51 @@ function valor(f: Fila, col: string): unknown {
 }
 
 export function consultaFalsa(filas: Fila[], error: string | null = null, estadoError = 400) {
-  let lista = [...filas]
+  // Como en supabase-js, nada se ejecuta hasta el `await`: filtros, altas y cambios se aplican entonces,
+  // sobre el estado de la tabla en ese momento (así un UPDATE … WHERE se comporta como en PostgreSQL
+  // aunque haya dos peticiones a la vez).
+  const pasos: ((l: Fila[]) => Fila[])[] = []
+  const filtro = (f: (x: Fila) => boolean) => { pasos.push((l) => l.filter(f)); return q }
   let unico: 'maybe' | 'single' | null = null
-  // Para update: qué cambiar; se aplica a las filas que queden tras los filtros, al hacer `await`.
+  let nuevas: Fila[] | null = null
   let cambios: Fila | null = null
   const q = {
     select: (_cols?: string) => q,
-    insert: (nuevas: Fila | Fila[]) => {
-      const arr = Array.isArray(nuevas) ? nuevas : [nuevas]
-      const max = filas.reduce((m, f) => Math.max(m, Number(f.id) || 0), 0)
-      lista = arr.map((n, i) => ({ id: max + i + 1, ...n }))
-      if (!error) filas.push(...lista)
-      return q
-    },
+    insert: (n: Fila | Fila[]) => { nuevas = Array.isArray(n) ? n : [n]; return q },
     update: (valores: Fila) => { cambios = valores; return q },
-    eq: (c: string, v: unknown) => { lista = lista.filter((f) => valor(f, c) === v || String(valor(f, c)) === String(v)); return q },
-    neq: (c: string, v: unknown) => { lista = lista.filter((f) => valor(f, c) !== v); return q },
-    in: (c: string, vs: unknown[]) => { const s = new Set(vs.map(String)); lista = lista.filter((f) => s.has(String(valor(f, c)))); return q },
-    gte: (c: string, v: unknown) => { lista = lista.filter((f) => String(valor(f, c)) >= String(v)); return q },
-    is: (c: string, v: unknown) => { lista = lista.filter((f) => (valor(f, c) ?? null) === v); return q },
+    eq: (c: string, v: unknown) => filtro((f) => valor(f, c) === v || String(valor(f, c)) === String(v)),
+    neq: (c: string, v: unknown) => filtro((f) => valor(f, c) !== v),
+    in: (c: string, vs: unknown[]) => { const s = new Set(vs.map(String)); return filtro((f) => s.has(String(valor(f, c)))) },
+    gte: (c: string, v: unknown) => filtro((f) => String(valor(f, c)) >= String(v)),
+    is: (c: string, v: unknown) => filtro((f) => (valor(f, c) ?? null) === v),
     order: (c: string, o: { ascending?: boolean } = {}) => {
       const asc = o.ascending ?? true
-      lista.sort((a, b) => {
+      pasos.push((l) => [...l].sort((a, b) => {
         const x = valor(a, c) as string | number, y = valor(b, c) as string | number
         return (x < y ? -1 : x > y ? 1 : 0) * (asc ? 1 : -1)
-      })
+      }))
       return q
     },
-    limit: (n: number) => { lista = lista.slice(0, n); return q },
-    range: (d: number, h: number) => { lista = lista.slice(d, h + 1); return q },
+    limit: (n: number) => { pasos.push((l) => l.slice(0, n)); return q },
+    range: (d: number, h: number) => { pasos.push((l) => l.slice(d, h + 1)); return q },
     maybeSingle: () => { unico = 'maybe'; return q },
     single: () => { unico = 'single'; return q },
     then<T>(ok: (r: Resultado) => T, mal?: (e: unknown) => T) {
       let r: Resultado
-      if (cambios && !error) {
-        for (const f of lista) Object.assign(f, cambios)
-      }
       if (error) r = { data: null, error: { message: error }, status: estadoError }
-      else if (unico === 'single' && lista.length !== 1) r = { data: null, error: { message: 'no rows' }, status: 406 }
-      else if (unico) r = { data: lista[0] ?? null, error: null, status: 200 }
-      else r = { data: lista, error: null, status: 200 }
+      else {
+        let lista: Fila[]
+        if (nuevas) {
+          const max = filas.reduce((m, f) => Math.max(m, Number(f.id) || 0), 0)
+          lista = nuevas.map((n, i) => ({ id: max + i + 1, ...n }))
+          filas.push(...lista)
+        } else lista = [...filas]
+        for (const p of pasos) lista = p(lista)
+        if (cambios) for (const f of lista) Object.assign(f, cambios)
+        if (unico === 'single' && lista.length !== 1) r = { data: null, error: { message: 'no rows' }, status: 406 }
+        else if (unico) r = { data: lista[0] ?? null, error: null, status: 200 }
+        else r = { data: lista, error: null, status: 200 }
+      }
       return Promise.resolve(r).then(ok, mal)
     },
   }

@@ -25,11 +25,6 @@ Fuente completa: Maestro v3.1 (aprobado el 30/11/2026), que se custodia fuera de
 | 30/11/2026 | IA y datos reales | Claude puede trabajar con los datos reales a través del conector de Supabase. Lo que salga de ellos (listados, diferencias, informes) no se copia a GitHub; si hay que guardarlo, va a S4 | «Las IA solo acceden a pruebas» y «datos reales nunca en chats» (traspaso §4) |
 | 30/11/2026 | Puerta antes del primer dato real | 1) acceso con usuario y contraseña, altas cerradas; 2) permisos por fila (RLS) funcionando y probados; 3) la web de pruebas sin acceso público. Sin las tres, no se carga nada | Puerta «auditoría y copia» antes de la fase 3 (se adelanta) |
 | 30/11/2026 | Google | Solo recibe direcciones, y solo cuando administración pide una ruta | — |
+| 30/11/2026 | Proyecto de los datos reales | Los datos reales se cargan en `ko-mantenimientos-pruebas` (organización «King-Ozono Pruebas», la única a la que llega el conector). `ko-mantenimientos` (producción) queda vacío y sin acceso de IA hasta el arranque real | Encargo #4 |
+| 30/11/2026 | Maestro y traspaso | No se publican en el repositorio (contienen nombres de personas, una referencia a un cliente real y rutas del servidor). Aquí solo va el resumen de reglas de `docs/maestro/README.md` | Encargo #4 |
 | 30/11/2026 | Organización de Supabase (C) | `ko-mantenimientos-pruebas` en una organización aparte, «King-Ozono Pruebas», para que el permiso del conector no alcance a producción | — |
-
-## Pendiente de confirmar
-
-| Tema | Propuesta | Estado |
-|---|---|---|
-| Proyecto donde se cargan los datos reales | En `ko-mantenimientos-pruebas` (organización aparte, la única a la que llega el conector). `ko-mantenimientos` (producción) queda vacío y sin IA hasta el arranque real | Propuesta 30/11, sin confirmar |
-| Copia del maestro en el repositorio | No se publica el maestro ni el traspaso (contienen nombres de personas, un código de cliente real y rutas del servidor). Las reglas de negocio se resumen en `docs/maestro/README.md` | Propuesta 30/11, sin confirmar |

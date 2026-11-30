@@ -156,7 +156,34 @@ revoke all on function public.fn_movil_enviar(uuid, text, jsonb, timestamptz, uu
 grant execute on function public.fn_movil_enviar(uuid, text, jsonb, timestamptz, uuid) to authenticated;
 
 -- ---------------------------------------------------------------------------
+-- Fila vigente de equipos: si la fila fue rectificada, su sustituta (siguiendo la cadena).
+-- ---------------------------------------------------------------------------
+create function public.fn_trabajo_equipo_vigente(p_id bigint)
+returns bigint
+language sql
+stable
+security invoker
+set search_path = ''
+as $$
+  with recursive cadena as (
+    select p_id as id, 0 as paso
+    union all
+    select r.sustituto_id, c.paso + 1
+    from cadena c
+    join public.rectificaciones r
+      on r.tabla = 'trabajo_equipos' and r.registro_id = c.id and r.sustituto_id is not null
+    where c.paso < 50
+  )
+  select c.id from cadena c order by c.paso desc limit 1;
+$$;
+
+revoke all on function public.fn_trabajo_equipo_vigente(bigint) from public, anon;
+grant execute on function public.fn_trabajo_equipo_vigente(bigint) to authenticated;
+
+-- ---------------------------------------------------------------------------
 -- La oficina decide: APLICAR (se ejecuta ahora la anotación del móvil) o DESCARTAR.
+-- Al aplicar: la fila de equipos rectificada se sustituye por su vigente y, si la oficina cerró el
+-- trabajo, se reabre solo para aplicar la anotación y se vuelve a cerrar con el mismo cierre.
 -- ---------------------------------------------------------------------------
 create function public.fn_conflicto_resolver(
   p_clave uuid, p_conflicto_id bigint, p_decision text, p_resolucion text,
@@ -172,6 +199,9 @@ declare
   v_conf   public.conflictos;
   v_ev     public.eventos;
   v_res    jsonb;
+  v_args   jsonb;
+  v_trab   public.trabajos;
+  v_reab   boolean := false;
 begin
   if exists (select 1 from public.eventos e where e.clave_operacion = p_clave) then
     return (select e.datos -> 'resultado' from public.eventos e where e.clave_operacion = p_clave);
@@ -197,9 +227,34 @@ begin
   select * into v_ev from public.eventos e where e.id = v_conf.evento_movil_id;
 
   if p_decision = 'APLICAR' then
+    v_args := coalesce(v_ev.datos -> 'args', '{}'::jsonb);
+    if v_args ? 'trabajo_equipo_id' then
+      v_args := jsonb_set(v_args, '{trabajo_equipo_id}',
+        to_jsonb(public.fn_trabajo_equipo_vigente((v_args ->> 'trabajo_equipo_id')::bigint)));
+    end if;
+    if v_ev.datos ->> 'operacion' = 'rectificar' and v_args ->> 'tabla' = 'trabajo_equipos' then
+      v_args := jsonb_set(v_args, '{registro_id}',
+        to_jsonb(public.fn_trabajo_equipo_vigente((v_args ->> 'registro_id')::bigint)));
+    end if;
+
+    select * into v_trab from public.trabajos t where t.id = v_conf.trabajo_id for update;
+    if v_trab.estado = 'CERRADO' then
+      if exists (select 1 from public.trabajos t2
+                 where t2.plan_id = v_trab.plan_id and t2.tipo = v_trab.tipo and t2.estado = 'ABIERTO') then
+        raise exception 'Hay otro trabajo abierto del mismo plan y tipo: no se puede aplicar sobre el cerrado';
+      end if;
+      update public.trabajos set estado = 'ABIERTO', cerrado_en = null where id = v_trab.id;
+      v_reab := true;
+    end if;
+
     -- Se aplica como anotación del técnico que la hizo, con una clave nueva.
-    v_res := public.fn_movil_ejecutar(gen_random_uuid(), v_ev.datos ->> 'operacion', v_ev.datos -> 'args',
-                                      v_ev.autor, 'MOVIL');
+    v_res := public.fn_movil_ejecutar(gen_random_uuid(), v_ev.datos ->> 'operacion', v_args, v_ev.autor, 'MOVIL');
+
+    if v_reab then
+      update public.trabajos
+         set estado = 'CERRADO', cerrado_en = v_trab.cerrado_en, cerrado_por = v_trab.cerrado_por
+       where id = v_trab.id;
+    end if;
   end if;
 
   update public.conflictos
@@ -209,7 +264,8 @@ begin
 
   perform public.fn_evento_registrar(
     p_clave, 'conflicto_resolver', 'conflictos', v_conf.id::text,
-    jsonb_build_object('decision', p_decision, 'resultado', v_res), p_origen, v_quien.autor);
+    jsonb_build_object('decision', p_decision, 'resultado', v_res, 'args_aplicados', v_args,
+                       'reabierto_para_aplicar', v_reab), p_origen, v_quien.autor);
   return v_res;
 end $$;
 

@@ -3,7 +3,7 @@
 -- anotaciones del móvil llevan una hora del dispositivo anterior o posterior.
 begin;
 create extension if not exists pgtap with schema extensions;
-select plan(20);
+select plan(24);
 
 insert into auth.users (id) values ('00000000-0000-0000-0000-00000000ad01'), ('00000000-0000-0000-0000-00000000ad03');
 insert into public.usuarios (id, nombre, rol) values
@@ -109,6 +109,42 @@ do $$ begin
 end $$;
 select is((select count(*)::int from public.servicios where trabajo_id = (select v from k where n='t2')), 0,
           '18. DESCARTAR: no se aplica nada');
+
+-- ===== P1 de Codex: conflicto sobre el mismo equipo rectificado → se aplica a su fila vigente =====
+-- E2 (ya en PARCIAL) lo rectifica la oficina; el técnico lo había terminado una hora antes
+do $$ begin
+  perform public.fn_rectificar('00000000-0000-0000-0000-0000000f0500', 'trabajo_equipos', (select v from k where n='e2'),
+    'Revisión de la oficina', 'EN_TALLER', '00000000-0000-0000-0000-00000000ad03');
+end $$;
+insert into k values ('c3', (public.fn_movil_enviar('00000000-0000-0000-0000-0000000f0501', 'trabajo_equipo_terminar',
+  jsonb_build_object('trabajo_equipo_id', (select v from k where n='e2'), 'fecha', '2026-12-05'),
+  now() - interval '1 hour', (select u from y)) ->> 'conflicto_id')::bigint);
+do $$ begin
+  perform public.fn_conflicto_resolver('00000000-0000-0000-0000-0000000f0502', (select v from k where n='c3'),
+    'APLICAR', 'El técnico sí lo terminó', '00000000-0000-0000-0000-00000000ad03');
+end $$;
+select is((select te.situacion || ' ' || te.terminado_en from public.trabajo_equipos te join public.equipos e on e.id = te.equipo_id
+            where e.numero_serie = 'B-002' and not te.anulado),
+          'TERMINADO 2026-12-05', '21. APLICAR sobre un equipo rectificado termina su fila vigente');
+
+-- ===== P1 de Codex: APLICAR sobre un trabajo que la oficina cerró =====
+insert into k values ('t3', public.fn_trabajo_abrir('00000000-0000-0000-0000-0000000f0600', '9001-01-02', 'MANTENIMIENTO',
+  'SIN_CANTIDAD', null, 'mantenimiento', '{}', (select u from y)));
+update public.trabajos set estado = 'CERRADO', cerrado_en = now(), cerrado_por = '00000000-0000-0000-0000-00000000ad03'
+ where id = (select v from k where n='t3');
+insert into k values ('c4', (public.fn_movil_enviar('00000000-0000-0000-0000-0000000f0601', 'trabajo_registrar_resultado',
+  jsonb_build_object('trabajo_id', (select v from k where n='t3'), 'fecha', '2026-12-06', 'completo', true),
+  now() - interval '1 hour', (select u from y)) ->> 'conflicto_id')::bigint);
+do $$ begin
+  perform public.fn_conflicto_resolver('00000000-0000-0000-0000-0000000f0602', (select v from k where n='c4'),
+    'APLICAR', 'El resultado del técnico es correcto', '00000000-0000-0000-0000-00000000ad03');
+end $$;
+select is((select resultado from public.servicios where trabajo_id = (select v from k where n='t3') and not anulado),
+          'REALIZADO', '22. APLICAR sobre un trabajo cerrado registra la anotación');
+select is((select estado || ' ' || (cerrado_en = now()) || ' ' || cerrado_por from public.trabajos where id = (select v from k where n='t3')),
+          'CERRADO true 00000000-0000-0000-0000-00000000ad03', '23. y el trabajo vuelve a quedar cerrado con su cierre original');
+select is((select (datos ->> 'reabierto_para_aplicar') from public.eventos where clave_operacion = '00000000-0000-0000-0000-0000000f0602'),
+          'true', '24. el historial anota que se reabrió solo para aplicar');
 
 select throws_ok($$ select public.fn_movil_enviar('00000000-0000-0000-0000-0000000f0400', 'borrar_todo', '{}', now()) $$,
   'P0001', 'Operación del móvil desconocida: borrar_todo', '19. solo se aceptan operaciones conocidas');

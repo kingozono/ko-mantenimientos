@@ -1,25 +1,42 @@
 # Estado · KO-MTO
 
-**Actualizado:** 30/11/2026 · **Fase actual:** fase 1 · Núcleo (reglas terminadas) y arranque de la fase 2 · Plan: `docs/PLAN.md` · Tablero: https://github.com/users/kingozono/projects/1
+**Actualizado:** 01/12/2026 · **Fase actual:** cierre de la fase 1 (falta ejecutar la primera carga real) y fase 2 en marcha · Plan: `docs/PLAN.md` · Tablero: https://github.com/users/kingozono/projects/1
 
 ## Hecho
 
-- Puesta en marcha: repositorio público, `main` protegida, Actions (`guardia-datos`, `pruebas-bd`), revisión de Codex, Supabase de pruebas con conector.
-- Reglas en SQL, aplicadas en ko-mantenimientos-pruebas: esquema (20 tablas, RLS), vencimientos, estados, prioridad (#1–#9), trabajos (#10), renovación (#11), rectificación (#13), albaranes del ERP y entrega (#14), conflictos oficina / móvil con la puerta única `fn_movil_enviar` (#34), fichero de pedidos para el ERP (#50), script de carga del Excel (#18).
+- Puesta en marcha: repositorio público, `main` protegida, Actions (`guardia-datos`, `pruebas-bd`, `pruebas-app`), revisión de Codex, Supabase de pruebas con conector.
+- Reglas en SQL, aplicadas en ko-mantenimientos-pruebas:
+  - esquema (20 tablas, RLS), vencimientos, estados y prioridad (#1–#9);
+  - trabajos (#10), renovación (#11), rectificación (#13), albaranes del ERP y entrega (#14);
+  - conflictos oficina / móvil (#34), fichero de pedidos (#50) y pedidos afectados (#51);
+  - una sola visita nueva por parada aplazada (#94).
+- Acceso: 3 roles (administración, oficina y técnico), permisos por fila y por tabla (#16, #17). Hay una cuenta de cada rol en pruebas.
+- Web publicada en Cloudflare Pages, detrás de Cloudflare Access: solo las cuentas autorizadas, con código por correo (#21, #22).
 - Casos de aceptación A (#15) y B (#12) con fecha simulada: en verde.
-- Web: esqueleto PWA (#22, parte local), inicio de sesión (#23) y pantalla de vencimientos (#24), integrados y **pendientes de que administración los pruebe**.
+- Carga del Excel (#18):
+  - exportación por lotes para el conector (#95);
+  - IDs sin ceros a la izquierda y «Dónde se hace» con los textos del Excel (#97).
+- Puerta #19 aprobada el 01/12/2026.
+- Primera carga (#20) preparada: fichero en una sola transacción entregado a administración. Cuadre previo con los mismos datos: vencimiento, estado y prioridad iguales que CONTROL en los 272 planes.
+- Pantallas integradas, **pendientes de que administración las pruebe** («me toca»): inicio de sesión (#23), vencimientos (#24), ficha del plan (#25), preparar salida (#26), llamadas y aplazamientos (#27), ruta del día (#28) y cola sin conexión (#32).
 
 ## Reparto de trabajo
 
-- **Cuenta personal**: programación de la web (pantallas, cola sin conexión). Solo abre PR; no toca migraciones, seguridad, workflows ni la guardia.
-- **Cuenta de trabajo**: base de datos, seguridad, revisión e integración, aplicación en Supabase.
+- **Cuenta personal**: toda la programación de la web (pantallas, lógica del navegador y diseño visual). Solo abre PR, como máximo 2 a la vez. No toca base de datos, migraciones, seguridad, workflows, guardia ni datos reales.
+- **Cuenta de trabajo**:
+  - integración de PR;
+  - base de datos y migraciones, aplicadas en Supabase;
+  - seguridad, Cloudflare y Actions;
+  - datos reales (carga y cuadre);
+  - este documento y preparar las decisiones.
 
 ## Te toca a ti (administración)
 
-1. Aprobar #16 y #17 (cuentas con contraseña y permisos por fila). Sin esto la app no ve datos.
-2. Confirmar cómo se cuentan los «días de retraso» de un albarán tardío (desde la entrega o desde el límite de 30 días).
-3. #21 Cloudflare con acceso restringido, para poder probar #23 y #24 en la vista previa.
-4. Puerta #19 antes de la primera carga real (#20).
+1. Ejecutar el fichero de la primera carga en el editor SQL de **ko-mantenimientos-pruebas** y avisar. Después, borrar el fichero y la consulta.
+2. Probar en incógnito las cuentas de oficina y de técnico (#21, #22, #23).
+3. Probar por tandas las pantallas marcadas «me toca».
+4. En GitHub, poner `pruebas-app` como comprobación obligatoria de `main`.
+5. Decidir sobre la copia nocturna (#35).
 
 ## Próximas fechas (estimadas)
 

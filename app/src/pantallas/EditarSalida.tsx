@@ -39,6 +39,9 @@ export function EditarSalida({ cliente }: { cliente: SupabaseClient }) {
   const [aviso, setAviso] = useState<string | null>(null)
   const [ocupado, setOcupado] = useState(false)
   const [cambios, setCambios] = useState(false)
+  // «Añadir» consulta el plan para proponer la acción: mientras haya alguna consulta en curso no se
+  // puede guardar ni confirmar (lo que se guarda tiene que incluir lo añadido).
+  const [anadiendo, setAnadiendo] = useState(0)
 
   useEffect(() => {
     let vivo = true
@@ -81,13 +84,21 @@ export function EditarSalida({ cliente }: { cliente: SupabaseClient }) {
     actualizar((s) => ({ ...s, paradas: s.paradas.map((x, j) => (j === i ? { ...x, ...p } : x)) }))
 
   async function anadir(planId: string, etiqueta: string, trabajoId: number | null) {
-    let donde: string | undefined
-    const r = await cliente.from('planes').select('donde_se_hace').eq('id', planId).maybeSingle()
-    if (!r.error) donde = (r.data as { donde_se_hace?: string } | null)?.donde_se_hace
+    // La parada entra YA en la lista (con la acción provisional) y después se ajusta su acción.
+    const clave = crypto.randomUUID()
     const nuevaParada: ParadaEdicion = {
-      plan_id: planId, trabajo_id: trabajoId, accion: accionPropuesta(donde, trabajoId), cita_hora: null, notas: null, etiqueta,
+      clave, plan_id: planId, trabajo_id: trabajoId, accion: accionPropuesta(undefined, trabajoId), cita_hora: null, notas: null, etiqueta,
     }
     actualizar((s) => ({ ...s, paradas: [...s.paradas, nuevaParada] }))
+    setAnadiendo((n) => n + 1)
+    try {
+      const r = await cliente.from('planes').select('donde_se_hace').eq('id', planId).maybeSingle()
+      const donde = r.error ? undefined : (r.data as { donde_se_hace?: string } | null)?.donde_se_hace
+      const accion = accionPropuesta(donde, trabajoId)
+      setSalida((s) => s && { ...s, paradas: s.paradas.map((p) => (p.clave === clave && !p.id ? { ...p, accion } : p)) })
+    } finally {
+      setAnadiendo((n) => n - 1)
+    }
   }
 
   async function guardar(): Promise<number | null> {
@@ -156,7 +167,7 @@ export function EditarSalida({ cliente }: { cliente: SupabaseClient }) {
       {salida.paradas.length === 0 ? <p className="suave">Añade paradas desde la lista de abajo.</p> : (
         <ol className="paradas-edicion">
           {salida.paradas.map((p, i) => (
-            <li key={p.id ?? `nueva-${i}-${p.plan_id}`} aria-label={`Parada ${i + 1}`}>
+            <li key={p.id ?? p.clave ?? `nueva-${i}-${p.plan_id}`} aria-label={`Parada ${i + 1}`}>
               <span className="parada-num" aria-hidden="true">{i + 1}</span>
               <div className="parada-datos">
                 <div>
@@ -192,10 +203,10 @@ export function EditarSalida({ cliente }: { cliente: SupabaseClient }) {
       {aviso && <p className="aviso-linea" role="status">{aviso}</p>}
       {editable && (
         <div className="botones">
-          <button onClick={() => void guardar()} disabled={ocupado || !cambios}>Guardar</button>
+          <button onClick={() => void guardar()} disabled={ocupado || !cambios || anadiendo > 0}>Guardar</button>
           {salida.estado === 'PREPARADA' && (
             <button className="secundario" onClick={() => void confirmar()}
-                    disabled={ocupado || salida.paradas.length === 0 || !salida.tecnico_id}>
+                    disabled={ocupado || anadiendo > 0 || salida.paradas.length === 0 || !salida.tecnico_id}>
               Confirmar salida
             </button>
           )}

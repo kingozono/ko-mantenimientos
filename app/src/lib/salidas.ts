@@ -17,6 +17,7 @@ export type Tecnico = { id: string; nombre: string }
 
 export type ParadaEdicion = {
   id?: number                 // sin id: aún no guardada (se puede quitar)
+  clave?: string              // solo en pantalla: identifica una parada recién añadida
   plan_id: string
   trabajo_id: number | null
   accion: Accion
@@ -110,8 +111,8 @@ export function mover<T>(lista: T[], i: number, paso: -1 | 1): T[] {
 }
 
 // Al reordenar, (salida_id, orden) es único y no se puede aplazar la comprobación: primero se
-// apartan las paradas guardadas a un orden provisional alto y después se ponen en su sitio.
-const APARTE = 1000
+// apartan las paradas guardadas a posiciones provisionales LIBRES (por encima del mayor orden que
+// haya ahora en la base de datos, sea cual sea la lista) y después se ponen en su sitio.
 
 /**
  * Guarda la salida y sus paradas en el orden de la lista. Devuelve el id de la salida.
@@ -140,8 +141,13 @@ export async function guardarSalida(
   const id = s.id
 
   const guardadas = s.paradas.filter((p) => p.id !== undefined)
-  for (const [n, p] of guardadas.entries()) {
-    comprobar(await cliente.from('paradas').update({ orden: APARTE + n + 1 }).eq('id', p.id!))
+  if (guardadas.length) {
+    const mayor = comprobar(await cliente.from('paradas').select('orden').eq('salida_id', id)
+      .order('orden', { ascending: false }).limit(1)) as { orden: number }[]
+    const base = Math.max(mayor[0]?.orden ?? 0, s.paradas.length)
+    for (const [n, p] of guardadas.entries()) {
+      comprobar(await cliente.from('paradas').update({ orden: base + n + 1 }).eq('id', p.id!))
+    }
   }
   for (const [i, p] of s.paradas.entries()) {
     const valores = { plan_id: p.plan_id, trabajo_id: p.trabajo_id, accion: p.accion, cita_hora: p.cita_hora || null,

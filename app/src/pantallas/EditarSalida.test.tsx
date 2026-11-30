@@ -70,6 +70,32 @@ describe('Preparar salida', () => {
     expect(listaParadas().map((li) => li.textContent)).toEqual([expect.stringContaining('9001-01-01'), expect.stringContaining('9001-02-01')])
   })
 
+  it('mientras se está añadiendo una parada no se puede guardar; al terminar, se guarda con ella', async () => {
+    const tablas = tablasSalida()
+    const f = montar(tablas)
+    await screen.findByRole('heading', { name: /Nueva salida/ })
+    const u = userEvent.setup()
+    await u.click(within(candidato('9001-01-01')).getByRole('button', { name: 'Añadir' }))   // cambios guardables
+    let soltar: () => void = () => {}
+    const espera = new Promise<void>((ok) => { soltar = ok })
+    const original = f.from.getMockImplementation()!
+    f.from.mockImplementation(((t: string) => {
+      if (t !== 'planes') return original(t)
+      const q = consultaFalsa(tablas.planes)
+      const then = q.then.bind(q)
+      q.then = ((ok, mal) => espera.then(() => then(ok, mal))) as typeof q.then
+      return q
+    }) as never)
+    await u.click(within(candidato('9001-02-01')).getByRole('button', { name: 'Añadir' }))
+    expect(listaParadas()).toHaveLength(2)                                   // ya está en la lista
+    expect(screen.getByRole('button', { name: 'Guardar' })).toBeDisabled()   // pero aún no se puede guardar
+    soltar()
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Guardar' })).toBeEnabled())
+    await u.click(screen.getByRole('button', { name: 'Guardar' }))
+    await waitFor(() => expect(tablas.paradas).toHaveLength(2))
+    expect(tablas.paradas.map((p) => [p.plan_id, p.accion])).toEqual([['9001-01-01', 'RECOGIDA'], ['9001-02-01', 'MANTENIMIENTO_CENTRO']])
+  })
+
   it('con varios técnicos, por defecto el de la última salida', async () => {
     montar(tablasSalida({ tecnicos: 2, salidas: [{ id: 4, fecha: '2026-11-20', tecnico_id: T2, estado: 'CERRADA', notas: null }] }))
     await screen.findByRole('heading', { name: /Nueva salida/ })

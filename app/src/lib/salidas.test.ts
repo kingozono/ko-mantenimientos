@@ -94,6 +94,44 @@ describe('guardarSalida', () => {
     expect(tablas.paradas.map((x) => [x.plan_id, x.orden])).toEqual([['9001-01-01', 1], ['9001-02-01', 2], ['9001-03-01', 3]])
   })
 
+  it('subir una nueva por delante, fallar a mitad y reintentar: nunca choca con el orden único', async () => {
+    // Base de datos que rechaza (como la real) dos paradas con el mismo orden y que falla una vez.
+    const tablas: Record<string, Record<string, unknown>[]> = {
+      salidas: [{ id: 1, fecha: '2026-12-03', tecnico_id: 'a', estado: 'PREPARADA', notas: null }],
+      paradas: [1, 2].map((n) => ({ id: n, salida_id: 1, orden: n, plan_id: `9001-0${n}-01`, trabajo_id: null, accion: 'RECOGIDA' })),
+    }
+    let llamadasUpdate = 0
+    let fallarEn = 4                       // 2 apartados + inserción de la nueva + ¡falla al colocar la siguiente!
+    const cliente = {
+      from: (t: string) => {
+        const q = consultaFalsa(tablas[t])
+        const update = q.update.bind(q)
+        const insert = q.insert.bind(q)
+        const choca = (orden: unknown, id?: unknown) =>
+          t === 'paradas' && tablas.paradas.some((p) => p.orden === orden && p.id !== id && p.salida_id === 1)
+        q.insert = ((f: Record<string, unknown>) => (choca(f.orden) ? consultaFalsa([], 'duplicate key', 409).insert(f) : insert(f))) as typeof q.insert
+        q.update = ((v: Record<string, unknown>) => {
+          llamadasUpdate++
+          if (t === 'paradas' && llamadasUpdate === fallarEn) { fallarEn = -1; return consultaFalsa([], 'TypeError: Failed to fetch', 0).update(v) }
+          const eq = q.eq.bind(q)
+          q.eq = ((c: string, x: unknown) => (t === 'paradas' && 'orden' in v && choca(v.orden, x)
+            ? consultaFalsa([], 'duplicate key', 409) : eq(c, x))) as typeof q.eq
+          return update(v)
+        }) as typeof q.update
+        return q
+      },
+    } as unknown as SupabaseClient
+    const g = (id: number) => ({ id, plan_id: `9001-0${id}-01`, trabajo_id: null, accion: 'RECOGIDA' as const, cita_hora: null, notas: null, etiqueta: '' })
+    let pantalla: SalidaEdicion = { id: 1, fecha: '2026-12-03', tecnico_id: 'a', estado: 'PREPARADA', notas: null,
+      paradas: [{ plan_id: '9001-09-01', trabajo_id: null, accion: 'RECOGIDA', cita_hora: null, notas: null, etiqueta: '' }, g(1), g(2)] }
+    await expect(guardarSalida(cliente, pantalla, (x) => { pantalla = x })).rejects.toThrow('Failed to fetch')
+    expect(pantalla.paradas[0].id).toBe(3)                     // la nueva quedó guardada con su id
+    await guardarSalida(cliente, pantalla, (x) => { pantalla = x })
+    expect(tablas.paradas.map((p) => [p.plan_id, p.orden]).sort((a, b) => Number(a[1]) - Number(b[1]))).toEqual([
+      ['9001-09-01', 1], ['9001-01-01', 2], ['9001-02-01', 3],
+    ])
+  })
+
   it('una salida en curso o cerrada no se cambia', async () => {
     const { cliente } = bd()
     await expect(guardarSalida(cliente, { id: 1, fecha: '2026-12-03', tecnico_id: 'a', estado: 'CERRADA', notas: null, paradas: [] }))

@@ -1,7 +1,8 @@
 // Cola sin conexión (#32): reglas de envío. Solo datos ficticios.
 import { describe, expect, it, vi } from 'vitest'
 import { AlmacenMemoria } from './almacen'
-import { clasificar, enviarPendientes, limpiarAntiguas, type EnviarRpc } from './envio'
+import { clasificar, enviarConSupabase, enviarPendientes, limpiarAntiguas, type EnviarRpc } from './envio'
+import type { SupabaseClient } from '@supabase/supabase-js'
 import type { Anotacion } from './tipos'
 
 const YO = 'usuario-tecnico'
@@ -130,6 +131,40 @@ describe('enviarPendientes', () => {
     await enviarPendientes(al, enviar, YO)
     expect(enviar).not.toHaveBeenCalled()
     expect((await al.todas())[0].estado).toBe('PENDIENTE')
+  })
+
+  it('si la cuenta cambia a mitad del lote, se para y lo demás sigue pendiente', async () => {
+    const al = await con(anotacion(), anotacion(), anotacion())
+    let cuenta = YO
+    const enviar = vi.fn<EnviarRpc>(async () => { cuenta = 'otra-cuenta'; return aplicada() })
+    const r = await enviarPendientes(al, enviar, YO, () => cuenta === YO)
+    expect(enviar).toHaveBeenCalledTimes(1)
+    expect(r).toMatchObject({ enviadas: 1, pendientes: 2, parada: 'CUENTA' })
+  })
+
+  it('enviarConSupabase no llama a fn_movil_enviar si la sesión del cliente es de otra cuenta', async () => {
+    const rpc = vi.fn()
+    const cliente = {
+      auth: { getSession: async () => ({ data: { session: { user: { id: 'otra-cuenta' } } } }) },
+      rpc,
+    } as unknown as SupabaseClient
+    const al = await con(anotacion(), anotacion())
+    const r = await enviarPendientes(al, enviarConSupabase(cliente), YO)
+    expect(rpc).not.toHaveBeenCalled()
+    expect(r).toMatchObject({ enviadas: 0, pendientes: 2, parada: 'CUENTA' })
+    expect((await al.todas()).every((x) => x.intentos === 0)).toBe(true)
+  })
+
+  it('enviarConSupabase llama con clave, operación, args y hora del dispositivo si la sesión es la suya', async () => {
+    const rpc = vi.fn(async () => ({ ...aplicada(), status: 200 }))
+    const cliente = {
+      auth: { getSession: async () => ({ data: { session: { user: { id: YO } } } }) },
+      rpc,
+    } as unknown as SupabaseClient
+    const a = anotacion()
+    await enviarPendientes(await con(a), enviarConSupabase(cliente), YO)
+    expect(rpc).toHaveBeenCalledWith('fn_movil_enviar',
+      { p_clave: a.clave, p_operacion: a.operacion, p_args: a.args, p_hecho_en: a.hecho_en })
   })
 
   it('respuesta sin la forma esperada: no se da por enviada', async () => {

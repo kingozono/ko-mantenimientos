@@ -9,7 +9,8 @@ import { IndicadorCola } from '../componentes/IndicadorCola'
 import { Anotaciones } from './Anotaciones'
 import { clienteFalso } from '../pruebas/clienteFalso'
 
-const TECNICO = '00000000-0000-4000-8000-000000000002'
+// El mismo usuario que tiene la sesión del cliente falso.
+const TECNICO = '00000000-0000-4000-8000-000000000001'
 const sinRed = { data: null, error: { message: 'TypeError: Failed to fetch', code: '' }, status: 0 }
 const aplicada = { data: { estado: 'APLICADA', resultado: 1, conflicto_id: null }, error: null, status: 200 }
 
@@ -24,6 +25,7 @@ function Anotar() {
 
 function montar(red: { hay: boolean }, llamadas: string[], usuarioId: string | null = TECNICO) {
   const f = clienteFalso({
+    sesionInicial: true,
     rpc: async (_fn, args) => {
       llamadas.push(String(args.p_clave))
       return red.hay ? aplicada : sinRed

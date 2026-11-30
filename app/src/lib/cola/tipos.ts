@@ -44,8 +44,11 @@ export type Anotacion = {
 
 export type RespuestaMovil = { estado: 'APLICADA' | 'CONFLICTO'; resultado: unknown; conflicto_id: number | null }
 
-/** Por qué se paró un envío: sin red (se reintenta solo) o sesión caducada (hay que volver a entrar). */
-export type MotivoParada = 'SIN_RED' | 'SESION' | null
+/**
+ * Por qué se paró un envío: sin red (se reintenta solo), sesión caducada (hay que volver a entrar)
+ * o la sesión ya no es de la cuenta que hizo las anotaciones (se mandarán cuando esa cuenta entre).
+ */
+export type MotivoParada = 'SIN_RED' | 'SESION' | 'CUENTA' | null
 
 export type ResumenEnvio = { enviadas: number; rechazadas: number; pendientes: number; parada: MotivoParada }
 

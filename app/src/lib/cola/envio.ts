@@ -13,10 +13,21 @@ type RespuestaRpc = { data: unknown; error: ErrorRpc; status?: number }
 
 export type EnviarRpc = (a: Anotacion, args: Record<string, unknown>) => Promise<RespuestaRpc>
 
-/** Llamada real a la puerta única del móvil. */
+/** Código propio: la sesión del cliente no es la de quien hizo la anotación. */
+export const CODIGO_OTRA_CUENTA = 'KO_OTRA_CUENTA'
+
+/**
+ * Llamada real a la puerta única del móvil. Justo antes de cada llamada se comprueba que la sesión
+ * del cliente es la de quien hizo la anotación: `fn_movil_enviar` toma el autor de auth.uid() y
+ * no puede saber de quién era en el móvil.
+ */
 export function enviarConSupabase(cliente: SupabaseClient): EnviarRpc {
   return async (a, args) => {
     try {
+      const { data: s } = await cliente.auth.getSession()
+      if (s.session?.user.id !== a.usuario_id) {
+        return { data: null, error: { message: 'La sesión es de otra cuenta', code: CODIGO_OTRA_CUENTA }, status: -1 }
+      }
       const r = await cliente.rpc('fn_movil_enviar', {
         p_clave: a.clave,
         p_operacion: a.operacion,
@@ -30,7 +41,7 @@ export function enviarConSupabase(cliente: SupabaseClient): EnviarRpc {
   }
 }
 
-export type Clase = 'OK' | 'SIN_RED' | 'SESION' | 'RECHAZO'
+export type Clase = 'OK' | 'SIN_RED' | 'SESION' | 'CUENTA' | 'RECHAZO'
 
 /** Clasifica la respuesta del servidor. */
 export function clasificar(r: RespuestaRpc): Clase {
@@ -38,6 +49,7 @@ export function clasificar(r: RespuestaRpc): Clase {
   const status = r.status ?? 0
   const code = r.error.code ?? ''
   const msg = (r.error.message ?? '').toLowerCase()
+  if (code === CODIGO_OTRA_CUENTA) return 'CUENTA'
   // Sin respuesta, cortes, tiempo agotado, servidor caído o saturado: transitorio.
   if (status === 0 || status === 408 || status === 429 || status >= 500 || msg.includes('failed to fetch')) {
     return 'SIN_RED'
@@ -82,8 +94,12 @@ function esRespuestaMovil(d: unknown): d is RespuestaMovil {
 /**
  * Envía las anotaciones pendientes del usuario, en orden. Devuelve un resumen.
  * Las de otros usuarios (mismo móvil, otra cuenta) no se tocan.
+ * `sigueSiendo` se consulta antes de cada envío: si la sesión ya no es de `usuarioId` (cerró sesión
+ * o entró otra cuenta a mitad del lote), se para y lo que queda sigue pendiente.
  */
-export async function enviarPendientes(almacen: Almacen, enviar: EnviarRpc, usuarioId: string): Promise<ResumenEnvio> {
+export async function enviarPendientes(
+  almacen: Almacen, enviar: EnviarRpc, usuarioId: string, sigueSiendo: () => boolean = () => true,
+): Promise<ResumenEnvio> {
   const todas = await almacen.todas()
   const porClave = new Map(todas.map((a) => [a.clave, a]))
   let enviadas = 0
@@ -103,9 +119,11 @@ export async function enviarPendientes(almacen: Almacen, enviar: EnviarRpc, usua
       continue
     }
 
-    a.intentos += 1
+    if (!sigueSiendo()) { parada = 'CUENTA'; break }
     const resp = await enviar(a, r.args)
     const clase = clasificar(resp)
+    if (clase === 'CUENTA') { parada = 'CUENTA'; break }   // no se llegó a enviar: nada cambia
+    a.intentos += 1
 
     if (clase === 'OK' && esRespuestaMovil(resp.data)) {
       a.estado = resp.data.estado === 'APLICADA' ? 'REGISTRADA' : 'CONFLICTO'

@@ -66,9 +66,11 @@ export function ProveedorCola({ cliente, usuarioId, almacen: almacenProp, enviar
       const usuario = usuarioRef.current
       if (!usuario) return
       const tarea = async () => {
+        // Puede haber cambiado la cuenta mientras se esperaba el turno (o el bloqueo entre pestañas).
+        if (usuarioRef.current !== usuario) return
         setEnviando(true)
         try {
-          const r = await enviarPendientes(almacen, enviar, usuario)
+          const r = await enviarPendientes(almacen, enviar, usuario, () => usuarioRef.current === usuario)
           setParada(r.parada)
           if (r.parada === 'SESION') caducada.current?.()
         } finally {

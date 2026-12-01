@@ -47,8 +47,8 @@ select is((select count(*)::int from l), 4, '1. dos trabajos → cabecera + lín
 select ok((select txt from f) like E'%\r\n' and (select txt from f) not like E'%\r\n\r\n'
           and position(E'\n' in replace((select txt from f), E'\r\n', '')) = 0,
   '2. fin de línea CRLF (y ningún salto suelto)');
-select is((select array_agg(cardinality(campos) order by ord) from l), array[21, 5, 21, 5],
-  '3. cabeceras de 21 campos y líneas de 5');
+select is((select array_agg(cardinality(campos) order by ord) from l), array[23, 5, 23, 5],
+  '3. cabeceras de 23 campos (con País y Zona, #117) y líneas de 5');
 select is((select array_agg(campos[1] order by ord) from l), array['1', '2', '1', '2'],
   '4. TIPO 1 en la cabecera y 2 en la línea');
 
@@ -58,7 +58,7 @@ select is((select campos[3] from l where ord = 1), 'Centro ficticio uno', '6. NO
 select is((select campos[4] from l where ord = 1), 'Calle Corregida 1', '7. DIRECCIÓN: la corrección vigente gana a la ficha');
 select is((select campos[5] from l where ord = 1), '00001', '8. CP: la corrección sustituida no cuenta');
 select is((select campos[7] from l where ord = 1), 'Bizkaia', '9. PROVINCIA de la ficha');
-select is((select campos[11] from l where ord = 1), 'centro01@example.com', '10. E-MAIL');
+select is((select campos[11] from l where ord = 1), '', '10. E-MAIL siempre vacío (#53: el ERP busca la dirección solo por NIF)');
 select is((select campos[12] from l where ord = 1), 'SAT 2026', '11. SPEDIDO = SAT [año del pedido]');
 select is((select array[campos[13], campos[14]] from l where ord = 1), array['1', '9001'],
   '12. ESDIRECCION = 1 y CODCLIENTE = código del cliente');

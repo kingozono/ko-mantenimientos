@@ -1,6 +1,9 @@
 // Pantalla del técnico: entrega (#31). Entregar al cliente los equipos terminados y registrar el
-// resultado del trabajo. Las dos cosas van por la cola del móvil y funcionan sin cobertura.
-// El ajuste de alcance (con motivo) necesita cobertura: no está en la cola.
+// resultado del trabajo. Las dos cosas van por la cola del móvil y funcionan sin cobertura: sin
+// cobertura se usa la copia del trabajo guardada en el móvil la última vez que se leyó, para que el
+// técnico elija QUÉ equipos entrega (la entrega siempre lleva sus id: nunca «todo lo terminado»).
+// El ajuste de alcance (con motivo) necesita cobertura: no está en la cola; va directo, pero con la
+// misma comprobación de cuenta y el mismo token fijado que la cola.
 import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react'
 import { Link, useParams } from 'react-router-dom'
 import type { SupabaseClient } from '@supabase/supabase-js'
@@ -9,11 +12,12 @@ import { TEXTO_ESTADO, type Anotacion } from '../lib/cola/tipos'
 import { useSesion } from '../lib/sesion'
 import { hoyEnEspana } from '../lib/salidas'
 import { TEXTO_SITUACION, resumenDetalle, TEXTO_NIVEL } from '../lib/recogida'
-import { cargarEntrega, nombreFilaEntrega, type TrabajoEntrega } from '../lib/entrega'
+import { cargarEntrega, guardarCopiaEntrega, leerCopiaEntrega, nombreFilaEntrega, type TrabajoEntrega } from '../lib/entrega'
+import { CODIGO_OTRA_CUENTA, rpcComoUsuario } from '../lib/cola/envio'
 
 type Estado =
   | { tipo: 'cargando' }
-  | { tipo: 'ok'; trabajo: TrabajoEntrega }
+  | { tipo: 'ok'; trabajo: TrabajoEntrega; copia: string | null }   // copia: hora de la lectura guardada
   | { tipo: 'no_existe' }
   | { tipo: 'sin_datos'; sinRed: boolean; mensaje: string }
 
@@ -59,15 +63,19 @@ function PantallaEntrega({ cliente, trabajoId, usuarioId }: { cliente: SupabaseC
       .then((t) => {
         if (!vivo) return
         setReflejadas(vistas)
-        setEstado(t ? { tipo: 'ok', trabajo: t } : { tipo: 'no_existe' })
+        if (t) guardarCopiaEntrega(usuarioId, t)
+        setEstado(t ? { tipo: 'ok', trabajo: t, copia: null } : { tipo: 'no_existe' })
       })
       .catch((e: Error) => {
         if (!vivo || silencioso) return
         const m = String(e?.message ?? e)
-        setEstado({ tipo: 'sin_datos', sinRed: esSinRed(m), mensaje: m })
+        const c = esSinRed(m) ? leerCopiaEntrega(usuarioId, trabajoId) : null
+        // Con la copia, lo ya confirmado se descuenta igual que tras una lectura: las de ahora no están en ella.
+        if (c) { setReflejadas(new Set()); setEstado({ tipo: 'ok', trabajo: c.trabajo, copia: c.leida_en }) }
+        else setEstado({ tipo: 'sin_datos', sinRed: esSinRed(m), mensaje: m })
       })
     return () => { vivo = false }
-  }, [cliente, trabajoId])
+  }, [cliente, trabajoId, usuarioId])
   useEffect(() => leer(), [leer])
 
   // Confirmada por el servidor después de leer: se vuelve a leer (sin «Cargando…»).
@@ -80,6 +88,7 @@ function PantallaEntrega({ cliente, trabajoId, usuarioId }: { cliente: SupabaseC
   if (estado.tipo === 'no_existe') return <section><h1>Trabajo {trabajoId}</h1><p>No existe o no es tuyo.</p></section>
 
   const trabajo = estado.tipo === 'ok' ? estado.trabajo : null
+  const copia = estado.tipo === 'ok' ? estado.copia : null
   const abierto = trabajo == null || trabajo.estado === 'ABIERTO'
   const etiqueta = trabajo ? `${trabajo.plan_id} · trabajo ${trabajoId}` : `trabajo ${trabajoId}`
   const sinReflejar = (a: Anotacion) => a.estado === 'PENDIENTE' || (a.estado === 'REGISTRADA' && !reflejadas.has(a.clave))
@@ -109,14 +118,13 @@ function PantallaEntrega({ cliente, trabajoId, usuarioId }: { cliente: SupabaseC
   }
 
   const entregar = () => {
-    // Todas las terminadas (o sin datos): SIN «filas». Un null JSON no vale: fn_movil_ejecutar hace
-    // jsonb_array_elements_text(a -> 'filas') y un escalar falla; la propiedad ausente da NULL de SQL.
-    const args: Record<string, unknown> = { trabajo_id: trabajoId, fecha: hoyEnEspana() }
-    if (trabajo && aEntregar.length < terminadas.length) args.filas = aEntregar.map((f) => f.id)
-    const n = trabajo ? aEntregar.reduce((s, f) => s + f.cantidad, 0) : null
+    // Siempre los id elegidos, aunque estén todos: sin «filas» el servidor entregaría todo lo que esté
+    // terminado AL RECIBIRLA, también lo que se termine entre la anotación y el envío.
+    if (!trabajo || aEntregar.length === 0) return Promise.resolve()
+    const n = aEntregar.reduce((s, f) => s + f.cantidad, 0)
     return hacer(
-      () => anotar('trabajo_entregar', args,
-        `Entrega${n != null ? ` (${n} ${n === 1 ? 'equipo' : 'equipos'})` : ' de lo terminado'} · ${etiqueta}`),
+      () => anotar('trabajo_entregar', { trabajo_id: trabajoId, fecha: hoyEnEspana(), filas: aEntregar.map((f) => f.id) },
+        `Entrega (${n} ${n === 1 ? 'equipo' : 'equipos'}) · ${etiqueta}`),
       'Entrega anotada. Se envía sola en cuanto haya cobertura.',
     )
   }
@@ -152,7 +160,14 @@ function PantallaEntrega({ cliente, trabajoId, usuarioId }: { cliente: SupabaseC
       {estado.tipo === 'sin_datos' && (
         <p className="aviso-linea" role="status">
           {estado.sinRed ? 'Sin conexión no se pueden leer los equipos del trabajo.' : `No se han podido leer los equipos del trabajo (${estado.mensaje}).`}
-          {' '}Puedes anotar la entrega de todo lo terminado: se envía sola en cuanto se pueda.
+          {' '}Para entregar hay que elegir los equipos: abre el trabajo una vez con cobertura y quedará guardado en este móvil.
+          {' '}<button className="secundario" onClick={() => { leer() }}>Reintentar</button>
+        </p>
+      )}
+      {copia && (
+        <p className="aviso-linea" role="status">
+          Sin conexión: equipos según la lectura de las {new Date(copia).toLocaleTimeString('es-ES', { hour: '2-digit', minute: '2-digit' })}.
+          {' '}Elige lo que entregas; se envía sola en cuanto haya cobertura.
           {' '}<button className="secundario" onClick={() => { leer() }}>Reintentar</button>
         </p>
       )}
@@ -197,12 +212,14 @@ function PantallaEntrega({ cliente, trabajoId, usuarioId }: { cliente: SupabaseC
         <h2>Entregar</h2>
         {entregaEnCurso ? (
           <p>{entregaEnCurso.descripcion.split(' · ')[0]} <span className={`estado ${CLASE[entregaEnCurso.estado]}`}>{TEXTO_ESTADO[entregaEnCurso.estado]}</span></p>
-        ) : trabajo && terminadas.length === 0 ? (
+        ) : !trabajo ? (
+          <p className="suave">Sin los datos del trabajo no se puede elegir qué entregas.</p>
+        ) : terminadas.length === 0 ? (
           <p className="suave">{trabajo.entregados > 0 ? 'Lo terminado ya está entregado.' : 'No hay equipos terminados que entregar.'}</p>
         ) : (
-          <button className="boton-grande" disabled={ocupado || !abierto || (trabajo != null && aEntregar.length === 0)}
+          <button className="boton-grande" disabled={ocupado || !abierto || aEntregar.length === 0}
                   onClick={() => void entregar()}>
-            {trabajo ? `Entregar ${aEntregar.reduce((s, f) => s + f.cantidad, 0)} de ${terminadas.reduce((s, f) => s + f.cantidad, 0)}` : 'Entregar todo lo terminado'}
+            {`Entregar ${aEntregar.reduce((s, f) => s + f.cantidad, 0)} de ${terminadas.reduce((s, f) => s + f.cantidad, 0)}`}
           </button>
         )}
       </div>
@@ -241,7 +258,7 @@ function PantallaEntrega({ cliente, trabajoId, usuarioId }: { cliente: SupabaseC
         )}
       </div>
 
-      {trabajo && abierto && (
+      {trabajo && abierto && !copia && (
         <AjusteAlcance cliente={cliente} trabajo={trabajo} usuarioId={usuarioId} alAjustar={() => { leer(true) }} />
       )}
     </section>
@@ -270,13 +287,17 @@ function AjusteAlcance({ cliente, trabajo, usuarioId, alAjustar }: {
     clave.current ??= crypto.randomUUID()
     setOcupado(true)
     setError(null)
-    const { error: e } = await cliente.rpc('fn_trabajo_alcance_ajustar', {
+    // Como la cola: solo con la sesión de quien abrió la pantalla y con su token fijado.
+    const { error: e, status } = await rpcComoUsuario(cliente, usuarioId, 'fn_trabajo_alcance_ajustar', {
       p_clave: clave.current, p_trabajo_id: trabajo.trabajo_id, p_cantidad: n, p_motivo: motivo.trim(),
       p_autor: usuarioId, p_origen: 'MOVIL',
     })
     setOcupado(false)
     if (e) {
-      setError(esSinRed(e.message) ? 'Sin conexión: el ajuste de alcance necesita cobertura. Inténtalo de nuevo con cobertura.' : e.message)
+      const m = e.message ?? ''
+      setError(e.code === CODIGO_OTRA_CUENTA
+        ? 'La sesión de este móvil es de otra cuenta: no se ha guardado el ajuste.'
+        : status === 0 || esSinRed(m) ? 'Sin conexión: el ajuste de alcance necesita cobertura. Inténtalo de nuevo con cobertura.' : m)
       return
     }
     clave.current = null

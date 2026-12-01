@@ -49,3 +49,33 @@ export function nombreFilaEntrega(f: TrabajoRecogida['filas'][number]): string {
   if (f.equipo_id == null) return `${f.cantidad} ${f.cantidad === 1 ? 'equipo' : 'equipos'} sin identificar`
   return `${f.modelo ?? 'Equipo'}${f.numero_serie ? ` · nº ${f.numero_serie}` : ''}`
 }
+
+// ----------------------------------------------------------------- copia en el móvil (sin cobertura)
+// Para entregar sin cobertura hay que elegir los equipos: se guardan los últimos trabajos leídos
+// (solo del mismo técnico) y se borran al cerrar sesión.
+const CLAVE = 'ko-mto-entrega'
+const MAX_COPIAS = 20
+type Copias = { usuarioId: string; trabajos: { leida_en: string; trabajo: TrabajoEntrega }[] }
+
+function leerCopias(usuarioId: string): Copias['trabajos'] {
+  try {
+    const x = JSON.parse(localStorage.getItem(CLAVE) ?? 'null') as Copias | null
+    return x && x.usuarioId === usuarioId && Array.isArray(x.trabajos) ? x.trabajos : []
+  } catch {
+    return []
+  }
+}
+
+export function guardarCopiaEntrega(usuarioId: string, trabajo: TrabajoEntrega, ahora = new Date()) {
+  const resto = leerCopias(usuarioId).filter((c) => c.trabajo.trabajo_id !== trabajo.trabajo_id)
+  const copias: Copias = { usuarioId, trabajos: [{ leida_en: ahora.toISOString(), trabajo }, ...resto].slice(0, MAX_COPIAS) }
+  try { localStorage.setItem(CLAVE, JSON.stringify(copias)) } catch { /* sin espacio: no pasa nada */ }
+}
+
+export function leerCopiaEntrega(usuarioId: string, trabajoId: number): { leida_en: string; trabajo: TrabajoEntrega } | null {
+  return leerCopias(usuarioId).find((c) => c.trabajo.trabajo_id === trabajoId) ?? null
+}
+
+export function borrarCopiaEntrega() {
+  try { localStorage.removeItem(CLAVE) } catch { /* nada */ }
+}

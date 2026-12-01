@@ -12,7 +12,7 @@ import type { Anotacion, MotivoParada, Referencia, RespuestaMovil, ResumenEnvio 
 import { enviarFoto } from './fotos'
 
 type ErrorRpc = { message?: string; code?: string; details?: string; hint?: string } | null
-type RespuestaRpc = { data: unknown; error: ErrorRpc; status?: number }
+export type RespuestaRpc = { data: unknown; error: ErrorRpc; status?: number }
 
 export type EnviarRpc = (a: Anotacion, args: Record<string, unknown>) => Promise<RespuestaRpc>
 
@@ -62,6 +62,26 @@ export function enviarConSupabase(cliente: SupabaseClient, almacen?: Almacen): E
     } catch (e) {
       return { data: null, error: { message: String((e as Error)?.message ?? e) }, status: 0 }
     }
+  }
+}
+
+/**
+ * Llamada directa (fuera de la cola), con la misma protección que la cola: solo si la sesión del
+ * móvil es la de `usuarioId` (usuario y `sub` del token), y con ESE token fijado en Authorization
+ * para que un cambio de cuenta entre comprobar y enviar no la haga con la otra cuenta.
+ */
+export async function rpcComoUsuario(cliente: SupabaseClient, usuarioId: string, fn: string,
+  args: Record<string, unknown>): Promise<RespuestaRpc> {
+  try {
+    const { data: s } = await cliente.auth.getSession()
+    const token = s.session?.access_token
+    if (!token || s.session?.user.id !== usuarioId || usuarioDelToken(token) !== usuarioId) {
+      return { data: null, error: { message: 'La sesión es de otra cuenta', code: CODIGO_OTRA_CUENTA }, status: -1 }
+    }
+    const r = await cliente.rpc(fn, args).setHeader('Authorization', `Bearer ${token}`)
+    return { data: r.data, error: r.error as ErrorRpc, status: r.status }
+  } catch (e) {
+    return { data: null, error: { message: String((e as Error)?.message ?? e) }, status: 0 }
   }
 }
 

@@ -3,6 +3,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { act, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { MemoryRouter } from 'react-router-dom'
+import { cleanup } from '@testing-library/react'
 import { App } from '../App'
 import { AlmacenMemoria } from '../lib/cola/almacen'
 import { clienteFalso } from '../pruebas/clienteFalso'
@@ -10,6 +11,7 @@ import { tablasEntrega } from '../pruebas/entregaFicticia'
 
 const configOk = { ok: true as const, url: 'https://ejemplo.supabase.co', clave: 'sb_publishable_ficticia' }
 const TECNICO = '00000000-0000-4000-8000-000000000001'
+const OTRA = '00000000-0000-4000-8000-000000000002'
 const sinRed = { data: null, error: { message: 'TypeError: Failed to fetch' }, status: 0 }
 type Rpc = (fn: string, args: Record<string, unknown>) => Promise<unknown>
 
@@ -31,14 +33,13 @@ const FECHA = expect.stringMatching(/^\d{4}-\d{2}-\d{2}$/)
 afterEach(() => { vi.restoreAllMocks() })
 
 describe('Entrega', () => {
-  it('entrega todo lo terminado (sin «filas»: la función entrega todas) y queda pendiente de enviar sin cobertura', async () => {
+  it('entrega todo lo terminado con los id de los equipos (nunca sin «filas») y queda pendiente sin cobertura', async () => {
     const { almacen } = montar(71)
     expect(await screen.findByText(/2 terminados · 0 entregados · 1 por terminar/)).toBeInTheDocument()
     expect(bloque(/Equipos/)).toHaveTextContent('Generador ficticio A · nº FIC-0003 · En taller')
     await userEvent.click(screen.getByRole('button', { name: 'Entregar 2 de 2' }))
     await waitFor(async () => expect(await anotadas(almacen)).toEqual([
-      ['trabajo_entregar', { trabajo_id: 71, fecha: FECHA }]]))
-    expect((await almacen.todas())[0].args).not.toHaveProperty('filas')   // ni siquiera null
+      ['trabajo_entregar', { trabajo_id: 71, fecha: FECHA, filas: [1, 2] }]]))
     expect(within(bloque(/^Entregar$/)).getByText('Pendiente de enviar')).toBeInTheDocument()
     expect(screen.queryByRole('checkbox')).toBeNull()                 // ya no se elige otra vez
   })
@@ -81,14 +82,59 @@ describe('Entrega', () => {
     expect(screen.queryByRole('form', { name: 'Registrar resultado' })).toBeNull()
   })
 
-  it('sin cobertura al leer: deja anotar la entrega de todo lo terminado, pero no el resultado ni el alcance', async () => {
+  it('un equipo que se termina entre la anotación y el envío no se entrega', async () => {
+    const tablas = tablasEntrega()
+    let red = false
+    const enviadas: Record<string, unknown>[] = []
+    montar(71, { tablas, rpc: async (fn, args) => {
+      if (fn !== 'fn_movil_enviar' || !red) return sinRed
+      enviadas.push(args)
+      // Como fn_trabajo_entregar: las filas indicadas que estén terminadas (sin filas, TODAS las terminadas).
+      const a = args.p_args as { filas?: number[] }
+      for (const f of tablas.trabajo_equipos) {
+        if (f.trabajo_id === 71 && f.situacion === 'TERMINADO' && (a.filas == null || a.filas.includes(f.id as number))) f.situacion = 'ENTREGADO'
+      }
+      return { data: { estado: 'APLICADA', resultado: 2, conflicto_id: null }, error: null, status: 200 }
+    } })
+    await userEvent.click(await screen.findByRole('button', { name: 'Entregar 2 de 2' }))
+    tablas.trabajo_equipos.find((f) => f.id === 3)!.situacion = 'TERMINADO'     // la oficina lo termina mientras tanto
+    red = true
+    await act(async () => { window.dispatchEvent(new Event('online')) })
+    await waitFor(() => expect(enviadas).toHaveLength(1))
+    expect((enviadas[0].p_args as { filas: number[] }).filas).toEqual([1, 2])
+    expect(tablas.trabajo_equipos.filter((f) => f.trabajo_id === 71).map((f) => [f.id, f.situacion]))
+      .toEqual([[1, 'ENTREGADO'], [2, 'ENTREGADO'], [3, 'TERMINADO']])
+  })
+
+  it('sin cobertura y sin copia en el móvil: no deja entregar a ciegas, ni registrar el resultado ni ajustar', async () => {
     const { almacen } = montar(71, { sinRed: true })
     expect(await screen.findByText(/Sin conexión no se pueden leer los equipos del trabajo\./)).toBeInTheDocument()
+    expect(screen.getByText('Sin los datos del trabajo no se puede elegir qué entregas.')).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /^Entregar/ })).toBeNull()
     expect(screen.queryByRole('form', { name: 'Registrar resultado' })).toBeNull()
     expect(screen.queryByRole('button', { name: 'Ajustar alcance' })).toBeNull()
-    await userEvent.click(screen.getByRole('button', { name: 'Entregar todo lo terminado' }))
+    expect(await almacen.todas()).toEqual([])
+  })
+
+  it('sin cobertura, con la copia de la última lectura: se eligen los equipos y van sus id', async () => {
+    montar(71)                                   // con cobertura: se guarda la copia en el móvil
+    await screen.findByText(/2 terminados/)
+    cleanup()                                    // (sin borrar localStorage)
+    const { almacen } = montar(71, { sinRed: true })
+    expect(await screen.findByText(/Sin conexión: equipos según la lectura de las/)).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Ajustar alcance' })).toBeNull()      // necesita cobertura
+    await userEvent.click(screen.getByRole('checkbox', { name: 'Generador ficticio A · nº FIC-0001' }))
+    await userEvent.click(screen.getByRole('button', { name: 'Entregar 1 de 2' }))
     await waitFor(async () => expect(await anotadas(almacen)).toEqual([
-      ['trabajo_entregar', { trabajo_id: 71, fecha: FECHA }]]))
+      ['trabajo_entregar', { trabajo_id: 71, fecha: FECHA, filas: [2] }]]))
+  })
+
+  it('sin elegir ningún equipo no se puede entregar', async () => {
+    montar(71)
+    await screen.findByText(/2 terminados/)
+    await userEvent.click(screen.getByRole('checkbox', { name: 'Generador ficticio A · nº FIC-0001' }))
+    await userEvent.click(screen.getByRole('checkbox', { name: 'Generador ficticio A · nº FIC-0002' }))
+    expect(screen.getByRole('button', { name: 'Entregar 0 de 2' })).toBeDisabled()
   })
 
   it('al confirmarse la entrega, vuelve a leer el trabajo', async () => {
@@ -111,7 +157,7 @@ describe('Entrega', () => {
   it('ajuste de alcance: con motivo, llamada directa (no por la cola) y misma clave al reintentar', async () => {
     const llamadas: Record<string, unknown>[] = []
     let falla = true
-    const { almacen } = montar(71, { rpc: async (fn, args) => {
+    const { almacen, f } = montar(71, { rpc: async (fn, args) => {
       if (fn !== 'fn_trabajo_alcance_ajustar') return sinRed
       llamadas.push(args)
       if (falla) { falla = false; return sinRed }
@@ -133,6 +179,39 @@ describe('Entrega', () => {
       p_motivo: 'Un equipo ficticio de más', p_autor: TECNICO, p_origen: 'MOVIL' })
     expect(llamadas[1].p_clave).toBe(llamadas[0].p_clave)
     expect(await almacen.todas()).toEqual([])
+    // Con el token de la cuenta comprobada fijado, como la cola.
+    const i = f.rpc.mock.calls.findIndex(([fn]) => fn === 'fn_trabajo_alcance_ajustar')
+    expect(f.cabeceras[i].Authorization).toBe(`Bearer x.${btoa(JSON.stringify({ sub: TECNICO }))}.y`)
+  })
+
+  it('ajuste de alcance: si la sesión ya es de otra cuenta, no se llama', async () => {
+    const { f } = montar(71, { rpc: async () => ({ data: 4, error: null, status: 200 }) })
+    await userEvent.click(await screen.findByRole('button', { name: 'Ajustar alcance' }))
+    const form = screen.getByRole('form', { name: 'Ajustar alcance' })
+    await userEvent.type(within(form).getByLabelText('Motivo (obligatorio)'), 'Motivo ficticio')
+    // Otra pestaña entra con otra cuenta justo antes de enviar: la sesión guardada ya es la otra.
+    f.auth.getSession.mockResolvedValueOnce({ data: { session: { user: { id: OTRA },
+      access_token: `x.${btoa(JSON.stringify({ sub: OTRA }))}.y` } }, error: null } as never)
+    await userEvent.click(within(form).getByRole('button', { name: 'Guardar ajuste' }))
+    expect(await within(bloque(/Alcance/)).findByRole('alert')).toHaveTextContent('La sesión de este móvil es de otra cuenta')
+    expect(f.rpc.mock.calls.filter(([fn]) => fn === 'fn_trabajo_alcance_ajustar')).toHaveLength(0)
+  })
+
+  it('ajuste de alcance: si la cuenta cambia durante la petición, va con el token de la cuenta comprobada', async () => {
+    let cambiar: (() => void) | null = null
+    const { f } = montar(71, { rpc: async (fn) => {
+      if (fn === 'fn_trabajo_alcance_ajustar') cambiar?.()       // la cuenta cambia con la petición en marcha
+      return { data: 4, error: null, status: 200 }
+    } })
+    await userEvent.click(await screen.findByRole('button', { name: 'Ajustar alcance' }))
+    const form = screen.getByRole('form', { name: 'Ajustar alcance' })
+    await userEvent.type(within(form).getByLabelText('Motivo (obligatorio)'), 'Motivo ficticio')
+    cambiar = () => { cambiar = null; f.cambiarCuenta(OTRA) }
+    await userEvent.click(within(form).getByRole('button', { name: 'Guardar ajuste' }))
+    await waitFor(() => expect(f.rpc.mock.calls.some(([fn]) => fn === 'fn_trabajo_alcance_ajustar')).toBe(true))
+    const i = f.rpc.mock.calls.findIndex(([fn]) => fn === 'fn_trabajo_alcance_ajustar')
+    expect(f.cabeceras[i].Authorization).toBe(`Bearer x.${btoa(JSON.stringify({ sub: TECNICO }))}.y`)
+    expect(f.rpc.mock.calls[i][1]).toMatchObject({ p_autor: TECNICO })
   })
 
   it('la oficina no la usa', async () => {

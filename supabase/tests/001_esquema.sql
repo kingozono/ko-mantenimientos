@@ -2,7 +2,7 @@
 -- Solo datos ficticios (cliente 9001).
 begin;
 create extension if not exists pgtap with schema extensions;
-select plan(32);
+select plan(33);
 
 -- 1. Existen las 20 tablas
 select tables_are(
@@ -10,12 +10,13 @@ select tables_are(
   array[
     'usuarios', 'zonas', 'clientes', 'centros', 'correcciones_centro', 'planes', 'equipos',
     'plan_equipos', 'trabajos', 'trabajo_alcance', 'trabajo_equipos', 'servicios', 'albaranes',
-    'salidas', 'paradas', 'rectificaciones', 'eventos', 'conflictos', 'fotos', 'pedidos_ficheros'
+    'salidas', 'paradas', 'rectificaciones', 'eventos', 'conflictos', 'fotos', 'pedidos_ficheros',
+    'avisos'
   ],
-  'el esquema public tiene exactamente las 20 tablas del modelo v3'
+  'el esquema public tiene exactamente las 20 tablas del modelo v3 más avisos (#113)'
 );
 
--- 2–21. RLS activado en cada tabla
+-- 2–22. RLS activado en cada tabla
 select ok(c.relrowsecurity, 'RLS activado en ' || c.relname)
 from pg_class c
 join pg_namespace n on n.oid = c.relnamespace

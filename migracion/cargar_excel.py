@@ -386,6 +386,22 @@ CP_HOJA = "Zonas_RUTA"
 CP_CABECERAS = {"cp": ["CP"], "codigo": ["CODIGO", "PROPUESTO"]}
 
 
+def codigo_zona(valor):
+    """(código normalizado o None, había algo). Corta en el primer espacio o «·» («31.01 · Navarra»)
+    y pasa los números de Excel a texto: 48 → «48», 48.1 → «48.10», 48.01 → «48.01»."""
+    if valor is None or (isinstance(valor, str) and not valor.strip()):
+        return None, False
+    if isinstance(valor, bool):
+        return None, True
+    if isinstance(valor, int):
+        t = f"{valor:02d}"
+    elif isinstance(valor, float):
+        t = f"{int(valor):02d}" if valor.is_integer() else f"{valor:05.2f}"
+    else:
+        t = re.split(r"[\s·]", str(valor).strip(), maxsplit=1)[0]
+    return (t, True) if ZONA_CODIGO.match(t) else (None, True)
+
+
 def estado_zona(texto_estado: str) -> str | None:
     t = normalizar(texto_estado)
     if not t:
@@ -425,16 +441,17 @@ def leer_zonas(wb, avisos) -> list[dict]:
         return []
     zonas: OrderedDict[str, dict] = OrderedDict()
     for n, fila in enumerate(ws.iter_rows(min_row=fila_cab + 1, values_only=True), start=fila_cab + 1):
-        cod = texto(fila[cols["codigo"]]) if cols["codigo"] < len(fila) else None
-        if not cod:
+        bruto = fila[cols["codigo"]] if cols["codigo"] < len(fila) else None
+        cod, habia = codigo_zona(bruto)
+        if not habia:
             continue
-        if not ZONA_CODIGO.match(cod):
-            avisos("ZONAS: código de zona con formato distinto de NN(.NN(.NN)) (fila omitida)", ARBOL_HOJA, n, None, cod)
+        if cod is None:
+            avisos("ZONAS: código de zona con formato distinto de NN(.NN(.NN)) (fila omitida)", ARBOL_HOJA, n, None, texto(bruto))
             continue
         if cod in zonas:
             avisos("ZONAS: código de zona repetido (se queda la primera fila)", ARBOL_HOJA, n, None, cod)
             continue
-        padre = texto(fila[cols["padre"]])
+        padre, _ = codigo_zona(fila[cols["padre"]])
         nivel, _ = a_entero(fila[cols["nivel"]])
         zonas[cod] = {"codigo": cod, "codigo_padre": padre, "nivel": nivel,
                       "nombre": texto(fila[cols["nombre"]]), "codigos_postales": []}
@@ -446,7 +463,7 @@ def leer_zonas(wb, avisos) -> list[dict]:
             avisos("ZONAS: cabeceras de CP no encontradas (zonas sin CP)", CP_HOJA)
         else:
             for fila in wcp.iter_rows(min_row=fc + 1, values_only=True):
-                cp, cod = texto(fila[cc["cp"]]), texto(fila[cc["codigo"]])
+                cp, (cod, _) = texto(fila[cc["cp"]]), codigo_zona(fila[cc["codigo"]])
                 if cp and cod in zonas and re.fullmatch(r"[0-9]{5}", cp.zfill(5)) \
                         and cp.zfill(5) not in zonas[cod]["codigos_postales"]:
                     zonas[cod]["codigos_postales"].append(cp.zfill(5))
@@ -520,10 +537,21 @@ def leer_control(wb, avisos):
             avisos("CONTROL: «Situación de la dirección» sin equivalencia (sin corrección)", H, n, pid,
                    normalizar(f.get(cols_bloque.get("situacion"))))
         cen["estado_direccion"] = estado_dir
-        # Zona del centro: la más precisa disponible (confirmada > propuesta > sector)
-        cen["zona_codigo"] = next((z for z in (texto(g("zona_confirmada")), texto(g("zona_propuesta")),
-                                               texto(g("sector"))) if z and ZONA_CODIGO.match(z)), None)
-        cen["zona_estado"] = estado_zona(g("estado_zona")) if cen["zona_codigo"] else None
+        # Zona del centro: la más precisa disponible (confirmada > propuesta > sector). Si una de
+        # mayor rango trae algo que no es un código válido, aviso y la zona queda «REVISAR».
+        zona, invalida = None, False
+        for campo in ("zona_confirmada", "zona_propuesta", "sector"):
+            cod_z, habia = codigo_zona(g(campo))
+            if cod_z:
+                zona = cod_z
+                break
+            if habia:
+                invalida = True
+                avisos(f"CONTROL: código de zona no válido en «{campo}» (la zona queda REVISAR)", H, n, pid,
+                       texto(g(campo)))
+        if zona:
+            cen["zona_codigo"] = zona
+            cen["zona_estado"] = "REVISAR" if invalida else estado_zona(g("estado_zona"))
         cen["procedencia"] = procedencia
         cen["correccion"] = correccion
         if (cod, num) not in centros:
@@ -677,10 +705,13 @@ def leer_excel(copia: Path, avisos) -> dict:
     # Una zona de centro que no está en el árbol no se carga (la carga de zonas la rechazaría).
     codigos = {z["codigo"] for z in zonas}
     for (cod, num), cen in centros.items():
-        if cen.get("zona_codigo") and cen["zona_codigo"] not in codigos:
-            avisos("CONTROL: zona del centro que no está en el árbol de zonas (queda sin zona)", CONTROL_HOJA,
-                   None, None, cen["zona_codigo"])
-            cen["zona_codigo"], cen["zona_estado"] = None, None
+        if "zona_codigo" in cen and (not zonas or cen["zona_codigo"] not in codigos):
+            if zonas:
+                avisos("CONTROL: zona del centro que no está en el árbol de zonas (no se toca su zona)",
+                       CONTROL_HOJA, None, None, cen["zona_codigo"])
+            # Sin información válida de zona: no se manda nada y la carga conserva la que tuviera.
+            cen.pop("zona_codigo", None)
+            cen.pop("zona_estado", None)
 
     return {
         "zonas": zonas,

@@ -121,6 +121,12 @@ with tempfile.TemporaryDirectory() as tmp:
               and cargar_excel.estado_zona("SOLO PROVINCIA - CP fuera") == "REVISAR"
               and cargar_excel.estado_zona(None) is None, "21. estado de la zona")
 
+    comprobar([cargar_excel.codigo_zona(v)[0] for v in (48.1, 48.01, 48, "31.01 · Navarra", "31.01 Navarra", "48.10.02")]
+              == ["48.10", "48.01", "48", "31.01", "31.01", "48.10.02"],
+              "22. códigos de zona: números de Excel y nombre detrás se normalizan")
+    comprobar(cargar_excel.codigo_zona("Navarra") == (None, True) and cargar_excel.codigo_zona(None) == (None, False),
+              "23. texto sin código: no válido (y se distingue de vacío)")
+
     ok = True
     for lote in lotes:
         ids = {p["id"] for p in lote["planes"]}

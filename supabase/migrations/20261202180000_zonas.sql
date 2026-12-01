@@ -55,11 +55,18 @@ begin
     raise exception 'Hay centros con una zona que no está en el árbol';
   end if;
 
+  -- Solo se toca la zona de los centros que traen un código. Un centro sin «zona_codigo» (formato
+  -- anterior, hoja de zonas ausente o código no válido) conserva la que tuviera. Quitar una zona
+  -- es explícito: «zona_quitar»: true.
   with src as (
-    select t.id, x.zona_codigo, x.zona_estado
-    from jsonb_to_recordset(v_centros) as x(codigo_erp text, numero text, zona_codigo text, zona_estado text)
+    select t.id,
+           case when x.zona_quitar then null else x.zona_codigo end as zona_codigo,
+           case when x.zona_quitar then null else coalesce(x.zona_estado, t.zona_estado) end as zona_estado
+    from jsonb_to_recordset(v_centros) as x(codigo_erp text, numero text, zona_codigo text, zona_estado text,
+                                            zona_quitar boolean)
     join public.clientes cl on cl.codigo_erp = x.codigo_erp
     join public.centros t on t.cliente_id = cl.id and t.numero = x.numero
+    where x.zona_codigo is not null or coalesce(x.zona_quitar, false)
   ), up as (
     update public.centros c set zona_codigo = s.zona_codigo, zona_estado = s.zona_estado
     from src s

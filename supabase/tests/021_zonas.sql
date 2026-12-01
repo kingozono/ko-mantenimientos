@@ -1,7 +1,7 @@
 -- Encargo #40 · Zonas y códigos postales. Solo datos ficticios (cliente 9001, zonas 99.x).
 begin;
 create extension if not exists pgtap with schema extensions;
-select plan(10);
+select plan(14);
 
 insert into public.clientes (codigo_erp, nombre) values ('9001', 'Cliente ficticio');
 insert into public.centros (cliente_id, numero, estado_direccion)
@@ -44,6 +44,18 @@ select is((select motivos from public.v_centros_revisar where numero = '04'), ar
   '8. con su motivo');
 select is((select planes from public.v_centros_revisar where numero = '02'), array['9001-02-01'],
   '9. y sus planes');
+-- Lotes sin información de zona (formato anterior, hoja ausente o código no válido): se conserva
+select is(migracion.fn_cargar_zonas(jsonb_build_object('centros', jsonb_build_array(
+    jsonb_build_object('codigo_erp', '9001', 'numero', '01'),
+    jsonb_build_object('codigo_erp', '9001', 'numero', '02', 'zona_codigo', null, 'zona_estado', null)))) -> 'centros',
+  '{"zona_actualizada": 0}'::jsonb, '11. un lote sin zona no toca nada');
+select is((select zona_codigo || ' ' || zona_estado from public.centros where numero = '01'), '99.01.01 CONFIRMADA',
+  '12. la zona confirmada se conserva');
+select is(migracion.fn_cargar_zonas(jsonb_build_object('centros', jsonb_build_array(
+    jsonb_build_object('codigo_erp', '9001', 'numero', '04', 'zona_quitar', true)))) -> 'centros',
+  '{"zona_actualizada": 1}'::jsonb, '13a. quitar una zona es explícito');
+select is((select zona_codigo from public.centros where numero = '04'), null, '13b. y la quita');
+
 select ok(not has_function_privilege('authenticated', 'migracion.fn_cargar_zonas(jsonb)', 'execute')
           and has_table_privilege('authenticated', 'public.v_centros_revisar', 'select')
           and not has_table_privilege('anon', 'public.v_centros_revisar', 'select'),

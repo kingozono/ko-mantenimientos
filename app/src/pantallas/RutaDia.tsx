@@ -1,7 +1,7 @@
 // Pantalla del técnico: ruta del día. Pensada para el móvil y una mano: tarjetas grandes, botones
 // de 48 px abajo de cada tarjeta y lo importante arriba (orden, acción, hora y cliente).
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { useSearchParams } from 'react-router-dom'
+import { Link, useSearchParams } from 'react-router-dom'
 import type { SupabaseClient } from '@supabase/supabase-js'
 import { cargarRuta, enlaceMapas, enlaceTelefono, guardarCopia, hoyEnEspana, leerCopia, type Accion, type Ruta } from '../lib/ruta'
 import { fechaCorta } from '../lib/vencimientos'
@@ -108,6 +108,9 @@ export function RutaDia({ cliente, usuarioId }: { cliente: SupabaseClient; usuar
                   </div>
                   {p.notas && <div className="parada-notas">{p.notas}</div>}
                   <div className="parada-botones">
+                    {p.accion === 'RECOGIDA' && p.trabajo_id != null && p.confirmacion !== 'APLAZADA' && (
+                      <Link className="boton" to={`/trabajos/${p.trabajo_id}/recogida`}>Registrar recogida</Link>
+                    )}
                     {mapa && <a className="boton" href={mapa} target="_blank" rel="noopener noreferrer">Cómo llegar</a>}
                     {tel && <a className="boton secundario" href={tel}>Llamar</a>}
                   </div>

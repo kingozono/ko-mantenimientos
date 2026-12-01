@@ -1,0 +1,365 @@
+// Pedidos para el ERP (#118): preparar los pedidos de los planes elegidos en Vencimientos (líneas con
+// el último precio como propuesta, editable) y lista de ficheros generados (descargar, marcar
+// importado, retirar o confirmar la revisión si un trabajo cambió después). Solo funciones de la base
+// de datos; sus mensajes de error se muestran tal cual.
+import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react'
+import { Link, useNavigate, useSearchParams } from 'react-router-dom'
+import type { SupabaseClient } from '@supabase/supabase-js'
+import type { Perfil } from '../lib/sesion'
+import { TituloSeccion } from '../componentes/ui/Seccion'
+import { Insignia, type TonoInsignia } from '../componentes/ui/Piezas'
+import { hoyEnEspana } from '../lib/fechas'
+import { ClaveGuardado, GuardadoPendiente, esRechazoDefinitivo, textoError } from '../lib/escritura'
+import {
+  DESCRIPCION_POR_DEFECTO, PAGINA_FICHEROS, TEXTO_ESTADO_FICHERO, aPedidos, cargarPreparacion, confirmarRevision, contenidoFichero,
+  contenidoParaImportar, nombreCopia, textoMotivo,
+  descargar, leerAfectados, leerFicheros, marcarImportado, preparar, retirar,
+  type Afectado, type Fichero, type PedidoBorrador,
+} from '../lib/pedidos'
+
+const fechaCorta = (d: string) => d.slice(0, 10).split('-').reverse().join('/')
+const fechaHora = (iso: string) => new Date(iso).toLocaleString('es-ES', { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' })
+type Borrador = { pedidos: PedidoBorrador[]; fecha: string }
+
+// ============================================================================ preparar
+
+export function PrepararPedidos({ cliente, perfil }: { cliente: SupabaseClient; perfil: Perfil }) {
+  const [params] = useSearchParams()
+  const planes = [...new Set((params.get('planes') ?? '').split(',').map((x) => x.trim()).filter(Boolean))]
+  // Una preparación sin confirmar (se perdió la respuesta) se recupera al volver: misma clave, no se
+  // duplica. Mientras siga sin confirmar, el formulario queda fijo: solo se puede repetir ese envío.
+  const [clave] = useState(() => new ClaveGuardado<Borrador>(`ko-mto-pedidos:${perfil.id}`, { bloquear: true }))
+  const pendiente = clave.pendiente()
+  const [pedidos, setPedidos] = useState<PedidoBorrador[] | null>(pendiente?.pedidos ?? null)
+  const [fecha, setFecha] = useState(pendiente?.fecha ?? hoyEnEspana())
+  const [sinConfirmar, setSinConfirmar] = useState(pendiente != null)
+  const [carga, setCarga] = useState<string | null>(null)
+  const [ocupado, setOcupado] = useState(false)
+  const [error, setError] = useState<string | null>(null)
+  const [hecho, setHecho] = useState<{ nombre: string; n: number; motivo: string | null } | null>(null)
+  const clavePlanes = planes.join(',')
+
+  const leer = useCallback(() => {
+    let vivo = true
+    setCarga(null)
+    cargarPreparacion(cliente, clavePlanes ? clavePlanes.split(',') : [])
+      .then((p) => { if (vivo) setPedidos(p) })
+      .catch((e: Error) => { if (vivo) setCarga(e.message) })
+    return () => { vivo = false }
+  }, [cliente, clavePlanes])
+  useEffect(() => { if (!sinConfirmar) return leer() }, [leer, sinConfirmar])
+
+  const cambiar = (i: number, f: (p: PedidoBorrador) => PedidoBorrador) =>
+    setPedidos((ps) => ps && ps.map((p, j) => (j === i ? f(p) : p)))
+  const cambiarLinea = (i: number, k: number, campo: 'referencia' | 'descripcion' | 'cantidad' | 'precio', v: string) =>
+    cambiar(i, (p) => ({ ...p, lineas: p.lineas.map((l, m) => (m === k
+      ? { ...l, [campo]: v, ...(campo === 'precio' || campo === 'referencia' ? { precioDe: null } : {}) } : l)) }))
+
+  async function generar(ev: FormEvent) {
+    ev.preventDefault()
+    setError(null)
+    if (!pedidos) return
+    const r0 = aPedidos(pedidos)
+    if ('error' in r0) { setError(r0.error); return }
+    if (!fecha) { setError('Falta la fecha del pedido.'); return }
+    let k: string
+    try {
+      k = clave.para(JSON.stringify([r0.pedidos, fecha]), { pedidos, fecha })
+    } catch (e) {
+      if (e instanceof GuardadoPendiente) { setSinConfirmar(true); setError(e.message); return }
+      throw e
+    }
+    setOcupado(true)
+    const r = await preparar(cliente, perfil.id, k, r0.pedidos, fecha)
+    setOcupado(false)
+    const fila = Array.isArray(r.data) ? r.data[0] as { fichero_id: number; nombre_fichero: string; contenido: unknown } | undefined : undefined
+    if (!r.error && fila) {
+      clave.olvidar()
+      setSinConfirmar(false)
+      // Un reintento devuelve los bytes guardados aunque, entretanto, el fichero se haya importado,
+      // retirado o afectado: antes de descargarlo para importar se comprueba que sigue vigente.
+      let motivo: string | null = null
+      try {
+        const v = await contenidoParaImportar(cliente, fila.fichero_id)
+        if ('bytes' in v) descargar(fila.nombre_fichero, v.bytes)
+        else motivo = v.motivo
+      } catch (e) {
+        motivo = `No se ha podido comprobar si sigue vigente (${(e as Error).message}). Descárgalo desde la lista.`
+      }
+      setHecho({ nombre: fila.nombre_fichero, n: pedidos.length, motivo })
+      return
+    }
+    if (r.error && esRechazoDefinitivo(r)) { clave.olvidar(); setSinConfirmar(false) } else setSinConfirmar(true)
+    setError(r.error ? textoError(r) : 'La base de datos no ha devuelto el fichero.')
+  }
+
+  if (hecho) {
+    return (
+      <section className="pedidos">
+        <TituloSeccion etiqueta="Pedidos para el ERP" titulo="Fichero generado" />
+        <p className="aviso-linea" role="status">
+          {hecho.n === 1 ? 'Se ha abierto 1 trabajo' : `Se han abierto ${hecho.n} trabajos`} y se ha generado {hecho.nombre}.
+          {hecho.motivo ? '' : ' Si no se ha descargado, descárgalo desde la lista.'}
+        </p>
+        {hecho.motivo && <p className="error" role="alert">No se ha descargado para importar: {hecho.motivo}</p>}
+        <p><Link className="boton" to="/pedidos">Ver ficheros de pedidos</Link> <Link className="boton secundario" to="/vencimientos">Volver a vencimientos</Link></p>
+      </section>
+    )
+  }
+
+  return (
+    <section className="pedidos">
+      <p className="suave pequeno"><Link to="/vencimientos">← Vencimientos</Link></p>
+      <TituloSeccion etiqueta="Pedidos para el ERP" titulo="Preparar pedidos"
+        sub="Un pedido por plan: se abre su trabajo y se genera el fichero para importar en el ERP. El precio propuesto es el del último pedido." />
+      {sinConfirmar && (
+        <p className="aviso-linea" role="status">
+          Hay una preparación sin confirmar (no llegó la respuesta). Los datos quedan fijos hasta saber si se hizo:
+          pulsa «Comprobar y generar». Si ya se hizo, no se repetirá y se descargará el mismo fichero.
+        </p>
+      )}
+      {carga && <p className="error" role="alert">No se han podido leer los planes: {carga}</p>}
+      {!carga && pedidos === null && <p className="suave">Cargando los planes y sus últimos precios…</p>}
+      {pedidos && pedidos.length === 0 && (
+        <p>No hay planes elegidos. Elígelos en <Link to="/vencimientos">Vencimientos</Link> con su casilla.</p>
+      )}
+      {pedidos && pedidos.length > 0 && (
+        <form onSubmit={(ev) => void generar(ev)} aria-label="Preparar pedidos">
+          <fieldset className="sin-marco" disabled={sinConfirmar || ocupado}>
+          <label className="campo fecha-pedido">Fecha del pedido
+            <input type="date" value={fecha} onChange={(e) => setFecha(e.target.value)} />
+          </label>
+          {pedidos.map((p, i) => (
+            <fieldset key={p.plan_id} className="bloque pedido" aria-label={`Pedido ${p.plan_id}`}>
+              <legend><span className="mono">{p.plan_id}</span> · {p.titulo || '—'}</legend>
+              <p className="suave pequeno">
+                {p.equipos != null ? `${p.equipos} ${p.equipos === 1 ? 'equipo previsto' : 'equipos previstos'}. ` : 'Sin cantidad prevista. '}
+                {p.propuesta === 'PLAN' ? 'Artículos y cantidades del último pedido del plan; precio, el último puesto al cliente. Revísalos.'
+                  : p.propuesta === 'CLIENTE' ? 'El plan nunca tuvo pedido: artículos que ha pedido el cliente. Pon la cantidad y quita las líneas que no van.'
+                  : 'Sin pedidos anteriores del cliente: pon la referencia, la cantidad y el precio.'}
+              </p>
+              <label className="campo su-pedido">Su pedido (opcional)
+                <input value={p.su_pedido} placeholder={`SAT ${fecha.slice(0, 4)}`} onChange={(e) => cambiar(i, (x) => ({ ...x, su_pedido: e.target.value }))} />
+              </label>
+              <table className="lineas-pedido">
+                <thead><tr><th>Referencia</th><th>Descripción</th><th className="num">Cantidad</th><th className="num">Precio unitario (€)</th><th><span className="solo-lector">Quitar</span></th></tr></thead>
+                <tbody>
+                  {p.lineas.map((l, k) => (
+                    <tr key={k}>
+                      <td><label><span className="etiqueta-movil" aria-hidden="true">Referencia</span><input aria-label={`Referencia, línea ${k + 1}`} value={l.referencia} onChange={(e) => cambiarLinea(i, k, 'referencia', e.target.value)} /></label></td>
+                      <td><label><span className="etiqueta-movil" aria-hidden="true">Descripción</span><input aria-label={`Descripción, línea ${k + 1}`} value={l.descripcion} onChange={(e) => cambiarLinea(i, k, 'descripcion', e.target.value)} /></label></td>
+                      <td className="num"><label><span className="etiqueta-movil" aria-hidden="true">Cantidad</span><input aria-label={`Cantidad, línea ${k + 1}`} inputMode="decimal" value={l.cantidad} onChange={(e) => cambiarLinea(i, k, 'cantidad', e.target.value)} /></label></td>
+                      <td className="num"><label><span className="etiqueta-movil" aria-hidden="true">Precio unitario (€)</span><input aria-label={`Precio unitario, línea ${k + 1}`} inputMode="decimal" value={l.precio} onChange={(e) => cambiarLinea(i, k, 'precio', e.target.value)} /></label>
+                        {l.precioDe && <span className="precio-de">Último precio: {l.precioDe.plan_id}{l.precioDe.fecha ? ` · ${fechaCorta(l.precioDe.fecha)}` : ''}</span>}
+                      </td>
+                      <td>
+                        <button type="button" className="secundario" disabled={p.lineas.length === 1}
+                          onClick={() => cambiar(i, (x) => ({ ...x, lineas: x.lineas.filter((_, m) => m !== k) }))}>Quitar</button>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+              <div className="botones">
+                <button type="button" className="secundario"
+                  onClick={() => cambiar(i, (x) => ({ ...x, lineas: [...x.lineas, { referencia: '', descripcion: DESCRIPCION_POR_DEFECTO, cantidad: '1', precio: '' }] }))}>
+                  Añadir línea
+                </button>
+                <button type="button" className="secundario" onClick={() => setPedidos((ps) => ps && ps.filter((_, j) => j !== i))}>Quitar este plan</button>
+              </div>
+            </fieldset>
+          ))}
+          </fieldset>
+          {error && <p className="error" role="alert">{error}</p>}
+          <div className="botones">
+            <button type="submit" disabled={ocupado}>
+              {ocupado ? 'Generando…' : sinConfirmar ? 'Comprobar y generar' : `Abrir trabajos y generar TXT (${pedidos.length})`}
+            </button>
+          </div>
+        </form>
+      )}
+    </section>
+  )
+}
+
+// ============================================================================ ficheros
+
+const TONO_FICHERO: Record<Fichero['estado'], TonoInsignia> = { GENERADO: 'aviso', IMPORTADO_LIDER: 'ok', ANULADO: 'neutra' }
+
+export function Pedidos({ cliente, perfil }: { cliente: SupabaseClient; perfil: Perfil }) {
+  const [datos, setDatos] = useState<{ ficheros: Fichero[]; afectados: Afectado[]; hayMas: boolean } | { error: string } | null>(null)
+  // Los pendientes y los afectados salen siempre; de los demás, los más recientes (y «ver más»).
+  const [limite, setLimite] = useState(PAGINA_FICHEROS)
+  const leer = useCallback(() => {
+    let vivo = true
+    leerAfectados(cliente)
+      .then(async (afectados) => {
+        const { ficheros, hayMas } = await leerFicheros(cliente, [...new Set(afectados.map((a) => a.fichero_id))], limite)
+        if (vivo) setDatos({ ficheros, afectados, hayMas })
+      })
+      .catch((e: Error) => { if (vivo) setDatos({ error: e.message }) })
+    return () => { vivo = false }
+  }, [cliente, limite])
+  useEffect(() => leer(), [leer])
+
+  return (
+    <section className="pedidos">
+      <div className="titulo-con-accion">
+        <TituloSeccion etiqueta="Pedidos para el ERP" titulo="Ficheros de pedidos"
+          sub="Se importan a mano en el ERP. Marca cada fichero como importado cuando lo hayas hecho." />
+        <Link className="boton secundario" to="/vencimientos">Preparar desde vencimientos</Link>
+      </div>
+      {datos === null ? <p className="suave">Cargando…</p>
+        : 'error' in datos ? <p className="error" role="alert">No se han podido leer los ficheros: {datos.error}</p>
+        : (
+          <>
+            {datos.afectados.length > 0 && (
+              <div className="bloque afectados" role="region" aria-label="Pedidos afectados">
+                <h2>Pedidos afectados por cambios</h2>
+                <ul>
+                  {datos.afectados.map((a) => (
+                    <li key={`${a.fichero_id}:${a.trabajo_id}:${a.cambio}`}>
+                      <strong>{a.accion}</strong>: {a.nombre_fichero} · trabajo {a.trabajo_id} (<span className="mono">{a.plan_id}</span>) · {a.cambio.toLowerCase()}
+                      {a.motivo ? ` (${a.motivo})` : ''}
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            )}
+            {datos.ficheros.length === 0 ? <p>Aún no hay ficheros de pedidos.</p> : (
+              <ul className="lista-ficheros">
+                {datos.ficheros.map((f) => (
+                  <FicheroItem key={f.id} f={f} cliente={cliente} perfil={perfil} alCambiar={leer}
+                    afectado={datos.afectados.find((a) => a.fichero_id === f.id) ?? null} />
+                ))}
+              </ul>
+            )}
+            {datos.hayMas && (
+              <p><button className="secundario" onClick={() => setLimite((n) => n + PAGINA_FICHEROS)}>Ver ficheros más antiguos</button></p>
+            )}
+          </>
+        )}
+    </section>
+  )
+}
+
+function FicheroItem({ f, cliente, perfil, alCambiar, afectado }: {
+  f: Fichero; cliente: SupabaseClient; perfil: Perfil; alCambiar: () => void; afectado: Afectado | null
+}) {
+  const [modo, setModo] = useState<'retirar' | 'revisar' | null>(null)
+  const [texto, setTexto] = useState('')
+  const [ocupado, setOcupado] = useState(false)
+  const [error, setError] = useState<string | null>(null)
+  const claves = useRef({ importado: new ClaveGuardado(), retirar: new ClaveGuardado(), revisar: new ClaveGuardado() })
+
+  async function hacer(cual: 'importado' | 'retirar' | 'revisar', huella: unknown[], llamar: (clave: string) => ReturnType<typeof retirar>) {
+    setOcupado(true)
+    setError(null)
+    const k = claves.current[cual]
+    const r = await llamar(k.para(JSON.stringify(huella)))
+    setOcupado(false)
+    if (!r.error) { k.olvidar(); setModo(null); setTexto(''); alCambiar(); return }
+    if (esRechazoDefinitivo(r)) k.olvidar()
+    setError(textoError(r))
+  }
+
+  // Si se puede importar lo dice la base de datos (v_pedidos_ficheros_importables), no la pantalla.
+  const vale = f.importable
+  /** Para importar: se comprueba en la base de datos que sigue siendo válido justo antes. */
+  async function bajarParaImportar() {
+    setError(null)
+    try {
+      const r = await contenidoParaImportar(cliente, f.id)
+      if ('bytes' in r) descargar(f.nombre_fichero, r.bytes)
+      else { setError(r.motivo); alCambiar() }
+    } catch (e) {
+      setError((e as Error).message)
+    }
+  }
+  /** Copia de consulta de un fichero retirado, importado o afectado: con otro nombre, no para importar. */
+  async function bajarCopia() {
+    setError(null)
+    try {
+      const b = await contenidoFichero(cliente, f.id)
+      if (b) descargar(nombreCopia(f.nombre_fichero), b)
+      else setError('El fichero no tiene contenido guardado.')
+    } catch (e) {
+      setError((e as Error).message)
+    }
+  }
+
+  const n = f.trabajo_ids?.length ?? 0
+  return (
+    <li className="fichero" aria-label={`Fichero ${f.nombre_fichero}`}>
+      <div className="fichero-cabeza">
+        <span className="mono">{f.nombre_fichero}</span>
+        <Insignia tono={TONO_FICHERO[f.estado]}>{TEXTO_ESTADO_FICHERO[f.estado]}</Insignia>
+        {afectado && <Insignia tono="error">{afectado.accion}</Insignia>}
+        {f.motivo === 'SUSTITUIDO' && <Insignia tono="neutra">Sustituido, no importar</Insignia>}
+      </div>
+      <div className="suave pequeno">
+        Generado el {fechaHora(f.generado_en)} · {n === 1 ? '1 pedido' : `${n} pedidos`}
+        {f.importado_en ? ` · importado el ${fechaHora(f.importado_en)}` : ''}
+      </div>
+      {f.estado === 'GENERADO' && afectado && (
+        <p className="error pequeno">No importes este fichero: {afectado.accion.toLowerCase()}.</p>
+      )}
+      {f.motivo === 'SUSTITUIDO' && (
+        <p className="error pequeno">Sustituido por {f.sustituido_por}: no lo importes (importa el nuevo).</p>
+      )}
+      {f.estado === 'GENERADO' && f.motivo === 'CON_AVISOS' && !afectado && (
+        <p className="error pequeno">{textoMotivo(f)}</p>
+      )}
+      {modo === null && (
+        <div className="botones">
+          {vale
+            ? <button className="secundario" onClick={() => void bajarParaImportar()}>Descargar para importar</button>
+            : <button className="secundario" onClick={() => void bajarCopia()}>Descargar copia (no importar)</button>}
+          {f.estado === 'GENERADO' && (
+            <button disabled={ocupado} onClick={() => void hacer('importado', [f.id], (c) => marcarImportado(cliente, perfil.id, c, f.id))}>
+              Marcar importado en el ERP
+            </button>
+          )}
+          {f.estado === 'GENERADO' && <button className="secundario" disabled={ocupado} onClick={() => setModo('retirar')}>Retirar</button>}
+          {f.estado === 'IMPORTADO_LIDER' && afectado && (
+            <button className="secundario" disabled={ocupado} onClick={() => setModo('revisar')}>Confirmar revisión en el ERP</button>
+          )}
+        </div>
+      )}
+      {modo !== null && (
+        <form aria-label={modo === 'retirar' ? 'Retirar fichero' : 'Confirmar revisión'} className="form-fichero"
+          onSubmit={(ev) => {
+            ev.preventDefault()
+            const t = texto.trim()
+            if (!t) return
+            if (modo === 'retirar') void hacer('retirar', [f.id, t], (c) => retirar(cliente, perfil.id, c, f.id, t))
+            else void hacer('revisar', [f.id, t], (c) => confirmarRevision(cliente, perfil.id, c, f.id, t))
+          }}>
+          <label className="campo">{modo === 'retirar' ? 'Motivo (obligatorio)' : 'Qué se hizo en el ERP (obligatorio)'}
+            <input value={texto} onChange={(e) => setTexto(e.target.value)} />
+          </label>
+          <div className="botones">
+            <button type="submit" disabled={ocupado || !texto.trim()}>{modo === 'retirar' ? 'Retirar' : 'Confirmar'}</button>
+            <button type="button" className="secundario" disabled={ocupado} onClick={() => { setModo(null); setTexto('') }}>Cancelar</button>
+          </div>
+        </form>
+      )}
+      {error && <p className="error" role="alert">{error}</p>}
+    </li>
+  )
+}
+
+/** Botón de Vencimientos: lleva a preparar los pedidos de los planes elegidos. */
+export function BotonPrepararPedidos({ planes, alLimpiar }: { planes: string[]; alLimpiar: () => void }) {
+  const navegar = useNavigate()
+  if (planes.length === 0) return null
+  return (
+    <div className="barra-pedidos" role="region" aria-label="Planes elegidos">
+      <span>{planes.length === 1 ? '1 plan elegido' : `${planes.length} planes elegidos`}</span>
+      <button onClick={() => navegar(`/pedidos/preparar?planes=${encodeURIComponent(planes.join(','))}`)}>
+        Preparar pedidos ({planes.length})
+      </button>
+      <button className="secundario" onClick={alLimpiar}>Quitar la selección</button>
+    </div>
+  )
+}

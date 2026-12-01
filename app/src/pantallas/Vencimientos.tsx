@@ -7,12 +7,16 @@ import {
 } from '../lib/vencimientos'
 import { TituloSeccion } from '../componentes/ui/Seccion'
 import { Cifras } from '../componentes/ui/Piezas'
+import { BotonPrepararPedidos } from './Pedidos'
 
 type Carga = { tipo: 'cargando' } | { tipo: 'error'; mensaje: string } | { tipo: 'lista'; filas: Fila[] }
 
 export function Vencimientos({ cliente }: { cliente: SupabaseClient }) {
   const [carga, setCarga] = useState<Carga>({ tipo: 'cargando' })
   const [intento, setIntento] = useState(0)
+  // Planes elegidos para preparar sus pedidos (#118); se mantienen al cambiar los filtros.
+  const [elegidos, setElegidos] = useState<ReadonlySet<string>>(new Set())
+  const elegir = (id: string, si: boolean) => setElegidos((e) => { const n = new Set(e); if (si) n.add(id); else n.delete(id); return n })
   // Los filtros van en la dirección (?estado=…&prioridad=…): se pueden guardar y compartir.
   const [params, setParams] = useSearchParams()
   const filtros: Filtros = {
@@ -63,6 +67,7 @@ export function Vencimientos({ cliente }: { cliente: SupabaseClient }) {
       </div>
 
       {carga.tipo === 'lista' && filas.length > 0 && <Cifras etiqueta="Resumen de vencimientos" datos={resumen} />}
+      <BotonPrepararPedidos planes={[...elegidos]} alLimpiar={() => setElegidos(new Set())} />
 
       <form className="filtros" role="search" onSubmit={(e) => e.preventDefault()}>
         <label>Estado
@@ -117,13 +122,17 @@ export function Vencimientos({ cliente }: { cliente: SupabaseClient }) {
             <table className="lista">
               <thead>
                 <tr>
-                  <th>Prioridad</th><th>Estado</th><th>Plan</th><th>Cliente · centro</th>
+                  <th><span className="solo-lector">Elegir</span></th><th>Prioridad</th><th>Estado</th><th>Plan</th><th>Cliente · centro</th>
                   <th>Población</th><th>Zona</th><th>Vence</th><th className="num">Días</th>
                 </tr>
               </thead>
               <tbody>
                 {visibles.map((x) => (
-                  <tr key={x.plan_id}>
+                  <tr key={x.plan_id} className={elegidos.has(x.plan_id) ? 'elegida' : undefined}>
+                    <td className="elegir">
+                      <input type="checkbox" aria-label={`Elegir ${x.plan_id}`} checked={elegidos.has(x.plan_id)}
+                        onChange={(e) => elegir(x.plan_id, e.target.checked)} />
+                    </td>
                     <td data-etiqueta="Prioridad">
                       <span className="valor">
                         {x.prioridad ? <span className={`prioridad p${x.prioridad.slice(1)}`}>{x.prioridad}</span> : <span className="suave">—</span>}

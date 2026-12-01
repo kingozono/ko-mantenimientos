@@ -2,7 +2,7 @@
 -- Solo datos ficticios (cliente 9001).
 begin;
 create extension if not exists pgtap with schema extensions;
-select plan(25);
+select plan(27);
 
 insert into auth.users (id) values ('00000000-0000-0000-0000-0000000027a1'), ('00000000-0000-0000-0000-0000000027a2'),
   ('00000000-0000-0000-0000-0000000027a3');
@@ -157,5 +157,15 @@ reset role;
 select is((select v from r where n = 'entrega_manda'), 'ENTREGADO:MANTENIMIENTO',
   '24. una entrega posterior anula el TERMINADO anterior de otro trabajo de taller');
 select is((select v from r where n = 'entrega_panel'), '0', '25. … y el panel ya no lo cuenta por entregar');
+-- La entrega la hizo un trabajo que ya se cerró y el otro trabajo de taller sigue con TERMINADO
+update public.trabajos set estado = 'CERRADO', cerrado_en = now() where id = (select id from t1);
+insert into r select 'cerrado_sit', (select situacion || ':' || trabajo_tipo from public.v_equipos_situacion where numero_serie = 'FIC-02-1');
+set local role authenticated;
+select pg_temp.como('00000000-0000-0000-0000-0000000027a1');
+insert into r select 'cerrado_panel', equipos_por_entregar::text from public.v_panel_oficina;
+reset role;
+select is((select v from r where n = 'cerrado_sit'), 'ENTREGADO:REPARACION',
+  '26. con el trabajo de la entrega ya cerrado, el equipo sale ENTREGADO');
+select is((select v from r where n = 'cerrado_panel'), '0', '27. … y no se cuenta por entregar');
 select * from finish();
 rollback;

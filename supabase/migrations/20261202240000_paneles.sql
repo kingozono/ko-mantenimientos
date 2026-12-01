@@ -51,7 +51,12 @@ begin
          case when u.visible then u.n end
   from (
     select distinct on (b.equipo_id)
-           b.equipo_id, b.plan_id, b.situacion, b.actualizado_en, b.terminado_en, b.entregado_en,
+           b.equipo_id, b.plan_id,
+           -- Estado de taller anterior a una entrega (de otro trabajo, aunque ya esté cerrado): el
+           -- equipo ya volvió al cliente, así que sale como ENTREGADO (revisión de #131).
+           case when b.fuera and b.ultima_entrega is not null and b.actualizado_en <= b.ultima_entrega
+                then 'ENTREGADO' else b.situacion end as situacion,
+           b.actualizado_en, b.terminado_en, b.entregado_en,
            b.donde_se_hace, b.trabajo_id, b.visible,
            -- Una entrega posterior deja sin valor los estados de taller anteriores de otro trabajo
            -- (revisión de #131). Solo ENTREGADO cuenta como entrega: TERMINADO en el CENTRO no.

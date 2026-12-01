@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from 'react'
 import { Link, useParams } from 'react-router-dom'
 import type { SupabaseClient } from '@supabase/supabase-js'
 import { AvisoConflictos } from '../componentes/AvisoConflictos'
+import { TituloSeccion } from '../componentes/ui/Seccion'
 import { claseEstado, fechaCorta } from '../lib/vencimientos'
 import { cargarFicha, fechaHora, nombreEvento, situacionFisica, titularVencimiento, type Ficha } from '../lib/ficha'
 
@@ -34,8 +35,8 @@ export function FichaPlan({ cliente }: { cliente: SupabaseClient }) {
   return (
     <section className="ficha">
       <p className="suave"><Link to="/vencimientos">← Vencimientos</Link></p>
-      <h1><span className="mono">{plan.id}</span> · {c?.clientes?.nombre ?? '—'}</h1>
-      <p className="suave">{[c?.nombre, c?.direccion, [c?.codigo_postal, c?.poblacion].filter(Boolean).join(' ')].filter(Boolean).join(' · ') || 'Sin dirección'}</p>
+      <TituloSeccion etiqueta="Ficha del plan" titulo={<><span className="mono">{plan.id}</span> · {c?.clientes?.nombre ?? '—'}</>}
+        sub={[c?.nombre, c?.direccion, [c?.codigo_postal, c?.poblacion].filter(Boolean).join(' ')].filter(Boolean).join(' · ') || 'Sin dirección'} />
 
       <AvisoConflictos conflictos={conflictos} cliente={cliente} alResolver={leer} />
 

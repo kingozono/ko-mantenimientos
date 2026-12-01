@@ -17,6 +17,8 @@ export function clienteFalso(opciones: {
   errorTabla?: string
   /** Sin cobertura: toda lectura falla como sin red (status 0). */
   sinRed?: boolean
+  /** Subida al depósito (Storage). Por defecto, guarda la ruta y responde bien; «ya existe» si se repite. */
+  subida?: (ruta: string, opciones: Record<string, unknown>) => Promise<{ data: unknown; error: unknown }>
   /** Respuesta de las funciones (rpc). Por defecto, fn_movil_enviar responde APLICADA. */
   rpc?: (fn: string, args: Record<string, unknown>) => Promise<{ data: unknown; error: unknown; status: number }>
 } = {}) {
@@ -93,5 +95,19 @@ export function clienteFalso(opciones: {
     }
     return b
   })
-  return { cliente: { auth, from, rpc } as unknown as SupabaseClient, auth, from, rpc, cabeceras, cambiarCuenta, retenerPerfiles }
+  // Depósito (Storage): como el real, no sobrescribe (upsert false) y dice «ya existe» (409).
+  const deposito = new Map<string, Blob>()
+  const subidas: { bucket: string; ruta: string; opciones: Record<string, unknown> }[] = []
+  const storage = {
+    from: (bucket: string) => ({
+      upload: vi.fn(async (ruta: string, cuerpo: Blob, opc: Record<string, unknown> = {}) => {
+        subidas.push({ bucket, ruta, opciones: opc })
+        if (opciones.subida) return opciones.subida(ruta, opc)
+        if (deposito.has(ruta)) return { data: null, error: { name: 'StorageApiError', message: 'The resource already exists', status: 400, statusCode: '409' } }
+        deposito.set(ruta, cuerpo)
+        return { data: { path: ruta }, error: null }
+      }),
+    }),
+  }
+  return { cliente: { auth, from, rpc, storage } as unknown as SupabaseClient, auth, from, rpc, cabeceras, cambiarCuenta, retenerPerfiles, deposito, subidas }
 }

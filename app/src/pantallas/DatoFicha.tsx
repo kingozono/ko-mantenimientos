@@ -13,6 +13,7 @@ import {
   type CampoCorreccion, type EntradaHistorial, type Fila, type Tabla,
 } from '../lib/datosMaestros'
 import { ClaveGuardado, GuardadoPendiente, esRechazoDefinitivo, textoError } from '../lib/escritura'
+import { codigoPropuesto } from '../lib/zonasArbol'
 
 const fechaHora = (iso: string) => new Date(iso).toLocaleString('es-ES', { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' })
 const textosDe = (tabla: Tabla, fila: Fila, alta = false) =>
@@ -282,12 +283,18 @@ export function DatoAlta({ cliente, perfil }: { cliente: SupabaseClient; perfil:
       </section>
     )
   }
-  return <Alta key={`${perfil.id}:${tabla}:${padre ?? ''}`} cliente={cliente} perfil={perfil} tabla={tabla} padre={padre} />
+  // Zonas (#136): «Nueva zona» desde el árbol propone el código de la rama abierta («99.01.»).
+  const zonaPadre = tabla === 'zonas' ? params.get('padre') : null
+  const inicial = zonaPadre ? { codigo: codigoPropuesto(zonaPadre) } : undefined
+  return <Alta key={`${perfil.id}:${tabla}:${padre ?? ''}:${zonaPadre ?? ''}`} cliente={cliente} perfil={perfil} tabla={tabla} padre={padre}
+    inicial={inicial} />
 }
 
 type Borrador = { textos: Record<string, string>; tocados: string[] }
 
-function Alta({ cliente, perfil, tabla, padre }: { cliente: SupabaseClient; perfil: Perfil; tabla: Tabla; padre: string | null }) {
+function Alta({ cliente, perfil, tabla, padre, inicial }: {
+  cliente: SupabaseClient; perfil: Perfil; tabla: Tabla; padre: string | null; inicial?: Record<string, string>
+}) {
   const navegar = useNavigate()
   const def = DEF[tabla]
   const colPadre = tabla === 'centros' ? 'cliente_id' : 'centro_id'
@@ -301,7 +308,7 @@ function Alta({ cliente, perfil, tabla, padre }: { cliente: SupabaseClient; perf
   const [clave] = useState(() => new ClaveGuardado<Borrador>(`ko-mto-alta:${perfil.id}:${tabla}:${padre ?? ''}`, { bloquear: true }))
   const pendiente = clave.pendiente()
   // Empieza con los valores por defecto de la tabla; solo se envía lo que la persona toca.
-  const [textos, setTextos] = useState<Record<string, string>>(() => pendiente?.textos ?? inicioAlta(campos))
+  const [textos, setTextos] = useState<Record<string, string>>(() => pendiente?.textos ?? { ...inicioAlta(campos), ...inicial })
   const [tocados, setTocados] = useState<ReadonlySet<string>>(() => new Set(pendiente?.tocados ?? []))
   const [sinConfirmar, setSinConfirmar] = useState(pendiente != null)
   const [ocupado, setOcupado] = useState(false)

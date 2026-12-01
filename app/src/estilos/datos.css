@@ -32,3 +32,24 @@
 .historial-dato { list-style: none; padding: 0; margin: 0; display: flex; flex-direction: column; gap: var(--esp-3); }
 .historial-dato > li { border-left: 3px solid var(--color-borde-fuerte); padding-left: var(--esp-3); }
 .historial-dato ul { margin: var(--esp-1) 0 0; padding-left: 1.1rem; }
+
+/* Zonas en árbol (#136): provincia → zona → subzona */
+.zonas-barra { display: flex; flex-wrap: wrap; gap: var(--esp-2) var(--esp-4); align-items: center; justify-content: space-between; margin-bottom: var(--esp-2); }
+.zonas-barra .botones { display: flex; flex-wrap: wrap; gap: var(--esp-2); }
+.arbol-zonas { list-style: none; margin: 0; padding: 0; }
+.arbol-zonas.raiz { background: var(--color-superficie); border: 1px solid var(--color-borde); border-radius: var(--radio-tarjeta); padding: var(--esp-2) 0; }
+.arbol-zonas .arbol-zonas { margin-left: 1.35rem; border-left: 1px solid var(--color-borde); }
+.nodo-zona { padding: 0 var(--esp-3); }
+.nodo-fila { display: flex; flex-wrap: wrap; align-items: center; gap: var(--esp-1) var(--esp-3); min-height: var(--toque); }
+.nodo-alternar {
+  flex: none; width: 2rem; height: 2rem; min-height: 0; padding: 0; display: inline-flex; align-items: center; justify-content: center;
+  background: transparent; color: var(--color-texto); border: 1px solid var(--color-borde); border-radius: var(--radio); font-size: 1rem;
+}
+.nodo-alternar[aria-expanded='true'] { color: var(--color-accion); border-color: var(--color-accion); }
+.nodo-hoja { flex: none; width: 2rem; }
+.nodo-enlace { font-weight: var(--peso-medio); }
+.nivel-1 > .nodo-fila .nodo-enlace { font-weight: var(--peso-titulo); }
+.nodo-cps { margin: 0 0 var(--esp-2) 2.75rem; color: var(--color-texto); }
+.nodo-zona mark { background: var(--color-aviso-fondo); color: inherit; padding: 0 0.1em; border-radius: 3px; }
+.nodo-zona.coincide > .nodo-fila .nodo-enlace { text-decoration-thickness: 2px; }
+@media (max-width: 640px) { .nodo-alternar, .nodo-hoja { width: var(--toque); } .nodo-alternar { height: var(--toque); } .nodo-cps { margin-left: 3.25rem; } }

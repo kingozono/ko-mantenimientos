@@ -41,3 +41,22 @@ export function tablasDatos() {
     usuarios: [{ id: OTRA, nombre: 'Administración ficticia', rol: 'administracion', activo: true }] as Record<string, unknown>[],
   }
 }
+
+/** Zonas ficticias para el árbol (#136): solo la provincia 99, sus zonas y subzonas (CP 0000x). */
+export function zonasArbolFicticias(): Record<string, unknown>[] {
+  const z = (codigo: string, nombre: string, cps: string[] = [], activo = true) => ({
+    codigo, nombre, codigo_padre: codigo.includes('.') ? codigo.slice(0, codigo.lastIndexOf('.')) : null,
+    nivel: codigo.split('.').length, codigos_postales: cps, activo,
+  })
+  return [
+    z('99.02', 'Zona ficticia Sur'),
+    z('99', 'Provincia ficticia'),
+    z('99.01', 'Zona ficticia Norte', ['00001']),
+    z('99.01.02', 'Subzona ficticia Ría', ['00003', '00004']),
+    z('99.01.01', 'Subzona ficticia Valle', ['00001', '00002']),
+    z('99.02.01', 'Subzona ficticia Costa', ['00009'], false),
+  ]
+}
+
+/** Datos maestros con el árbol de zonas ficticio (para ver la pantalla). */
+export const tablasZonasArbol = () => ({ ...tablasDatos(), zonas: zonasArbolFicticias() })

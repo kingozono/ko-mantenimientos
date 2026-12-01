@@ -9,9 +9,10 @@ import type { Perfil } from '../lib/sesion'
 import { TituloSeccion } from '../componentes/ui/Seccion'
 import { Insignia, type TonoInsignia } from '../componentes/ui/Piezas'
 import { hoyEnEspana } from '../lib/fechas'
-import { ClaveGuardado, esRechazoDefinitivo, textoError } from '../lib/escritura'
+import { ClaveGuardado, GuardadoPendiente, esRechazoDefinitivo, textoError } from '../lib/escritura'
 import {
   DESCRIPCION_POR_DEFECTO, TEXTO_ESTADO_FICHERO, aPedidos, bytesDeBytea, cargarPreparacion, confirmarRevision, contenidoFichero,
+  contenidoParaImportar, importable, nombreCopia,
   descargar, leerAfectados, leerFicheros, marcarImportado, preparar, retirar,
   type Afectado, type Fichero, type PedidoBorrador,
 } from '../lib/pedidos'
@@ -25,8 +26,9 @@ type Borrador = { pedidos: PedidoBorrador[]; fecha: string }
 export function PrepararPedidos({ cliente, perfil }: { cliente: SupabaseClient; perfil: Perfil }) {
   const [params] = useSearchParams()
   const planes = [...new Set((params.get('planes') ?? '').split(',').map((x) => x.trim()).filter(Boolean))]
-  // Una preparación sin confirmar (se perdió la respuesta) se recupera al volver: misma clave, no se duplica.
-  const [clave] = useState(() => new ClaveGuardado<Borrador>(`ko-mto-pedidos:${perfil.id}`))
+  // Una preparación sin confirmar (se perdió la respuesta) se recupera al volver: misma clave, no se
+  // duplica. Mientras siga sin confirmar, el formulario queda fijo: solo se puede repetir ese envío.
+  const [clave] = useState(() => new ClaveGuardado<Borrador>(`ko-mto-pedidos:${perfil.id}`, { bloquear: true }))
   const pendiente = clave.pendiente()
   const [pedidos, setPedidos] = useState<PedidoBorrador[] | null>(pendiente?.pedidos ?? null)
   const [fecha, setFecha] = useState(pendiente?.fecha ?? hoyEnEspana())
@@ -60,8 +62,15 @@ export function PrepararPedidos({ cliente, perfil }: { cliente: SupabaseClient; 
     const r0 = aPedidos(pedidos)
     if ('error' in r0) { setError(r0.error); return }
     if (!fecha) { setError('Falta la fecha del pedido.'); return }
+    let k: string
+    try {
+      k = clave.para(JSON.stringify([r0.pedidos, fecha]), { pedidos, fecha })
+    } catch (e) {
+      if (e instanceof GuardadoPendiente) { setSinConfirmar(true); setError(e.message); return }
+      throw e
+    }
     setOcupado(true)
-    const r = await preparar(cliente, perfil.id, clave.para(JSON.stringify([r0.pedidos, fecha]), { pedidos, fecha }), r0.pedidos, fecha)
+    const r = await preparar(cliente, perfil.id, k, r0.pedidos, fecha)
     setOcupado(false)
     const fila = Array.isArray(r.data) ? r.data[0] as { nombre_fichero: string; contenido: unknown } | undefined : undefined
     if (!r.error && fila) {
@@ -72,7 +81,7 @@ export function PrepararPedidos({ cliente, perfil }: { cliente: SupabaseClient; 
       setHecho({ nombre: fila.nombre_fichero, n: pedidos.length })
       return
     }
-    if (esRechazoDefinitivo(r)) { clave.olvidar(); setSinConfirmar(false) }
+    if (r.error && esRechazoDefinitivo(r)) { clave.olvidar(); setSinConfirmar(false) } else setSinConfirmar(true)
     setError(r.error ? textoError(r) : 'La base de datos no ha devuelto el fichero.')
   }
 
@@ -96,8 +105,8 @@ export function PrepararPedidos({ cliente, perfil }: { cliente: SupabaseClient; 
         sub="Un pedido por plan: se abre su trabajo y se genera el fichero para importar en el ERP. El precio propuesto es el del último pedido." />
       {sinConfirmar && (
         <p className="aviso-linea" role="status">
-          Hay una preparación sin confirmar (se perdió la respuesta). Vuelve a pulsar «Abrir trabajos y generar TXT»: si ya se hizo, no se repetirá.
-          {' '}<button type="button" className="secundario" onClick={() => { clave.olvidar(); setSinConfirmar(false); setPedidos(null) }}>Descartar y empezar con lo elegido</button>
+          Hay una preparación sin confirmar (no llegó la respuesta). Los datos quedan fijos hasta saber si se hizo:
+          pulsa «Comprobar y generar». Si ya se hizo, no se repetirá y se descargará el mismo fichero.
         </p>
       )}
       {carga && <p className="error" role="alert">No se han podido leer los planes: {carga}</p>}
@@ -107,6 +116,7 @@ export function PrepararPedidos({ cliente, perfil }: { cliente: SupabaseClient; 
       )}
       {pedidos && pedidos.length > 0 && (
         <form onSubmit={(ev) => void generar(ev)} aria-label="Preparar pedidos">
+          <fieldset className="sin-marco" disabled={sinConfirmar || ocupado}>
           <label className="campo fecha-pedido">Fecha del pedido
             <input type="date" value={fecha} onChange={(e) => setFecha(e.target.value)} />
           </label>
@@ -150,9 +160,12 @@ export function PrepararPedidos({ cliente, perfil }: { cliente: SupabaseClient; 
               </div>
             </fieldset>
           ))}
+          </fieldset>
           {error && <p className="error" role="alert">{error}</p>}
           <div className="botones">
-            <button type="submit" disabled={ocupado}>{ocupado ? 'Generando…' : `Abrir trabajos y generar TXT (${pedidos.length})`}</button>
+            <button type="submit" disabled={ocupado}>
+              {ocupado ? 'Generando…' : sinConfirmar ? 'Comprobar y generar' : `Abrir trabajos y generar TXT (${pedidos.length})`}
+            </button>
           </div>
         </form>
       )}
@@ -233,11 +246,24 @@ function FicheroItem({ f, cliente, perfil, alCambiar, afectado }: {
     setError(textoError(r))
   }
 
-  async function bajar() {
+  const vale = importable(f, afectado != null)
+  /** Para importar: se comprueba en la base de datos que sigue siendo válido justo antes. */
+  async function bajarParaImportar() {
+    setError(null)
+    try {
+      const r = await contenidoParaImportar(cliente, f.id)
+      if ('bytes' in r) descargar(f.nombre_fichero, r.bytes)
+      else { setError(r.motivo); alCambiar() }
+    } catch (e) {
+      setError((e as Error).message)
+    }
+  }
+  /** Copia de consulta de un fichero retirado, importado o afectado: con otro nombre, no para importar. */
+  async function bajarCopia() {
     setError(null)
     try {
       const b = await contenidoFichero(cliente, f.id)
-      if (b) descargar(f.nombre_fichero, b)
+      if (b) descargar(nombreCopia(f.nombre_fichero), b)
       else setError('El fichero no tiene contenido guardado.')
     } catch (e) {
       setError((e as Error).message)
@@ -256,9 +282,14 @@ function FicheroItem({ f, cliente, perfil, alCambiar, afectado }: {
         Generado el {fechaHora(f.generado_en)} · {n === 1 ? '1 pedido' : `${n} pedidos`}
         {f.importado_en ? ` · importado el ${fechaHora(f.importado_en)}` : ''}
       </div>
+      {f.estado === 'GENERADO' && afectado && (
+        <p className="error pequeno">No importes este fichero: {afectado.accion.toLowerCase()}.</p>
+      )}
       {modo === null && (
         <div className="botones">
-          <button className="secundario" onClick={() => void bajar()}>Descargar</button>
+          {vale
+            ? <button className="secundario" onClick={() => void bajarParaImportar()}>Descargar para importar</button>
+            : <button className="secundario" onClick={() => void bajarCopia()}>Descargar copia (no importar)</button>}
           {f.estado === 'GENERADO' && (
             <button disabled={ocupado} onClick={() => void hacer('importado', [f.id], (c) => marcarImportado(cliente, perfil.id, c, f.id))}>
               Marcar importado en el ERP

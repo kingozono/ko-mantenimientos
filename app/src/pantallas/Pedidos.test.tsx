@@ -195,8 +195,10 @@ describe('Preparar pedidos', () => {
 
     const { f } = montar('/pedidos/preparar?planes=9001-01-01', { rpc: rpcBD(false) })
     expect(await screen.findByText(/Hay una preparación sin confirmar/)).toBeInTheDocument()
-    expect(within(await pedido('9001-01-01')).getByLabelText('Precio unitario, línea 1')).toHaveValue('50')
-    await userEvent.click(screen.getByRole('button', { name: /Abrir trabajos/ }))
+    const precio = within(await pedido('9001-01-01')).getByLabelText('Precio unitario, línea 1')
+    expect(precio).toHaveValue('50')
+    expect(precio).toBeDisabled()                                   // fijo hasta saber si se hizo
+    await userEvent.click(screen.getByRole('button', { name: 'Comprobar y generar' }))
     expect(await screen.findByText(/se ha generado PEDIDOS_KO-MTO_20261202_00003.txt/)).toBeInTheDocument()
     expect(vistas.size).toBe(1)
     expect(llamadas(f, 'fn_pedidos_preparar')).toHaveLength(1)
@@ -213,9 +215,44 @@ describe('Ficheros de pedidos', () => {
     expect(f1).toHaveTextContent('Importado en el ERP')
     expect(f1).toHaveTextContent('REVISAR EN EL ERP')
     expect(screen.getByRole('region', { name: 'Pedidos afectados' })).toHaveTextContent('trabajo 61')
-    await userEvent.click(within(f2).getByRole('button', { name: 'Descargar' }))
+    await userEvent.click(within(f2).getByRole('button', { name: 'Descargar para importar' }))
     await waitFor(() => expect(descargas).toHaveLength(1))
+    expect(descargas[0].nombre).toBe('PEDIDOS_KO-MTO_20261130_00002.txt')
     expect(new Uint8Array(await descargas[0].blob.arrayBuffer())).toEqual(bytesDeBytea(CONTENIDO_HEX))
+    // El importado y afectado: solo una copia, con otro nombre.
+    expect(within(f1).queryByRole('button', { name: 'Descargar para importar' })).toBeNull()
+    await userEvent.click(within(f1).getByRole('button', { name: 'Descargar copia (no importar)' }))
+    await waitFor(() => expect(descargas).toHaveLength(2))
+    expect(descargas[1].nombre).toBe('NO-IMPORTAR_PEDIDOS_KO-MTO_20261120_00001.txt')
+  })
+
+  it('un fichero pendiente pero afectado (trabajo anulado) o retirado no se descarga para importar', async () => {
+    const tablas: Record<string, Record<string, unknown>[]> = { ...tablasPedidos(), v_vencimientos: VISTA, centros: CENTROS, zonas: ZONAS }
+    tablas.v_pedidos_afectados.push({ fichero_id: 2, nombre_fichero: 'PEDIDOS_KO-MTO_20261130_00002.txt', estado_fichero: 'GENERADO',
+      trabajo_id: 72, plan_id: '9001-02-01', cambio: 'TRABAJO ANULADO', cambiado_en: '2026-12-01T09:00:00Z', motivo: null,
+      accion: 'RETIRAR Y REGENERAR SIN ESE TRABAJO' })
+    tablas.pedidos_ficheros.push({ id: 3, nombre_fichero: 'PEDIDOS_KO-MTO_20261125_00003.txt', trabajo_ids: [65], estado: 'ANULADO',
+      generado_en: '2026-11-25T10:00:00Z', importado_en: null, contenido: CONTENIDO_HEX })
+    montar('/pedidos', { tablas })
+    const f2 = await screen.findByRole('listitem', { name: 'Fichero PEDIDOS_KO-MTO_20261130_00002.txt' })
+    expect(f2).toHaveTextContent('No importes este fichero: retirar y regenerar sin ese trabajo.')
+    expect(within(f2).queryByRole('button', { name: 'Descargar para importar' })).toBeNull()
+    const f3 = screen.getByRole('listitem', { name: 'Fichero PEDIDOS_KO-MTO_20261125_00003.txt' })
+    expect(f3).toHaveTextContent('Retirado')
+    expect(within(f3).queryByRole('button', { name: 'Descargar para importar' })).toBeNull()
+    await userEvent.click(within(f3).getByRole('button', { name: 'Descargar copia (no importar)' }))
+    await waitFor(() => expect(descargas).toHaveLength(1))
+    expect(descargas[0].nombre).toBe('NO-IMPORTAR_PEDIDOS_KO-MTO_20261125_00003.txt')
+  })
+
+  it('si otra sesión lo retiró después de cargar la lista, no se descarga para importar y se recarga', async () => {
+    const { tablas } = montar('/pedidos')
+    const f2 = await screen.findByRole('listitem', { name: 'Fichero PEDIDOS_KO-MTO_20261130_00002.txt' })
+    ;(tablas.pedidos_ficheros as Record<string, unknown>[]).find((x) => x.id === 2)!.estado = 'ANULADO'   // otra sesión
+    await userEvent.click(within(f2).getByRole('button', { name: 'Descargar para importar' }))
+    expect(await within(f2).findByRole('alert')).toHaveTextContent('El fichero ya está retirado: no vale para importar.')
+    expect(descargas).toHaveLength(0)
+    await waitFor(() => expect(within(screen.getByRole('listitem', { name: 'Fichero PEDIDOS_KO-MTO_20261130_00002.txt' })).getByText('Retirado')).toBeInTheDocument())
   })
 
   it('marcar importado en el ERP y retirar (con motivo)', async () => {

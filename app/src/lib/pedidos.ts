@@ -159,6 +159,31 @@ export async function contenidoFichero(cliente: SupabaseClient, id: number): Pro
   return bytesDeBytea(f?.contenido)
 }
 
+/** Un fichero solo vale para importar si está GENERADO (pendiente) y ningún cambio posterior lo afecta. */
+export function importable(f: Pick<Fichero, 'estado'>, afectado: boolean): boolean {
+  return f.estado === 'GENERADO' && !afectado
+}
+
+/**
+ * Contenido para IMPORTAR en el ERP: se vuelve a comprobar el estado vigente en la base de datos
+ * (otra sesión puede haberlo retirado o importado, o un trabajo puede haberse anulado después).
+ */
+export async function contenidoParaImportar(cliente: SupabaseClient, id: number):
+  Promise<{ bytes: Uint8Array } | { motivo: string }> {
+  const [f, afectados] = await Promise.all([
+    cliente.from('pedidos_ficheros').select('estado, contenido').eq('id', id).maybeSingle().then(comprobar),
+    cliente.from('v_pedidos_afectados').select('fichero_id, accion').eq('fichero_id', id).then(comprobar),
+  ]) as [{ estado: Fichero['estado']; contenido: unknown } | null, { accion: string }[] | null]
+  if (!f) return { motivo: 'El fichero ya no existe.' }
+  if (f.estado !== 'GENERADO') return { motivo: `El fichero ya está ${TEXTO_ESTADO_FICHERO[f.estado].toLowerCase()}: no vale para importar.` }
+  if ((afectados ?? []).length > 0) return { motivo: `No vale para importar: ${afectados![0].accion.toLowerCase()}.` }
+  const bytes = bytesDeBytea(f.contenido)
+  return bytes ? { bytes } : { motivo: 'El fichero no tiene contenido guardado.' }
+}
+
+/** Nombre de una copia que NO vale para importar (para que no se confunda con el bueno). */
+export const nombreCopia = (nombre: string) => `NO-IMPORTAR_${nombre}`
+
 export const marcarImportado = (cliente: SupabaseClient, usuarioId: string, clave: string, ficheroId: number) =>
   rpcComoUsuario(cliente, usuarioId, 'fn_pedidos_marcar_importado', { p_clave: clave, p_fichero_id: ficheroId })
 

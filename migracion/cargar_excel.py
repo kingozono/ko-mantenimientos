@@ -321,6 +321,59 @@ def buscar_direccion(cab, avisos):
     return None
 
 
+# Bloque de dirección (#39): columnas buscadas por su cabecera entre BB y BP.
+DIRECCION_BLOQUE = ("BB", "BP")
+DIRECCION_COLUMNAS = {
+    "situacion":     ["SITUACION", "DIRECCION"],
+    "ficha_dir":     ["DIRECCION", "FICHA", "LIDER"],
+    "ficha_cp":      ["CP", "FICHA"],
+    "ficha_pob":     ["POBLACION", "FICHA"],
+    "usa_dir":       ["DIRECCION", "USA"],
+    "usa_cp":        ["CP", "USA"],
+    "usa_pob":       ["POBLACION", "USA"],
+    "real_dir":      ["DIRECCION", "REAL"],
+    "real_cp":       ["CP", "REAL"],
+    "real_pob":      ["POBLACION", "REAL"],
+}
+# «Situación de la dirección» → (procedencia de la corrección, de qué columnas sale, estado_direccion)
+SITUACIONES_DIRECCION = [
+    ("CORREGIDA A MANO", "MANUAL", "real", "CONFIRMADA"),
+    ("ENVIO LIDER", "ENVIO_LIDER", "usa", "CONFIRMADA"),
+    ("FICHA CONFIRMADA", "FICHA", "ficha", "CONFIRMADA"),
+    ("FICHA POR CONFIRMAR", None, None, "POR CONFIRMAR"),
+    ("FICHA REVISAR", None, None, "REVISAR"),
+    ("SIN DIRECCION", None, None, "SIN DIRECCION"),
+]
+
+
+def buscar_bloque_direccion(cab, avisos) -> dict:
+    ini, fin = (letra_a_indice(x) for x in DIRECCION_BLOQUE)
+    cols = {}
+    for nombre, palabras in DIRECCION_COLUMNAS.items():
+        cand = [i for i in range(ini, fin + 1) if cabecera_coincide(cab.get(i), palabras)]
+        if len(cand) == 1:
+            cols[nombre] = cand[0]
+        else:
+            avisos("CONTROL: columna del bloque de dirección no encontrada o repetida (sin correcciones de ese tipo)",
+                   CONTROL_HOJA, CONTROL_FILA_CABECERAS, None, nombre)
+    return cols
+
+
+def leer_procedencia(f: dict, cols: dict):
+    """(procedencia, corrección {direccion, codigo_postal, poblacion}, estado_direccion, reconocida)."""
+    sit = normalizar(f.get(cols["situacion"])) if "situacion" in cols else ""
+    if not sit:
+        return None, None, None, True
+    for prefijo, procedencia, origen, estado in SITUACIONES_DIRECCION:
+        if sit.startswith(prefijo):
+            if procedencia is None:
+                return None, None, estado, True
+            g = lambda k: texto(f.get(cols[k])) if k in cols else None  # noqa: E731
+            corr = {"direccion": g(f"{origen}_dir"), "codigo_postal": g(f"{origen}_cp"), "poblacion": g(f"{origen}_pob")}
+            return procedencia, corr, estado, True
+    return None, None, None, False
+
+
 def fila_vacia(valores: dict) -> bool:
     return all(v is None or (isinstance(v, str) and not v.strip()) for v in valores.values())
 
@@ -331,6 +384,7 @@ def leer_control(wb, avisos):
     cab, filas = leer_filas(wb[CONTROL_HOJA], CONTROL_FILA_CABECERAS, CONTROL_PRIMERA_FILA)
     col = comprobar_cabeceras(CONTROL_HOJA, cab, CONTROL_COLUMNAS)
     col_dir = buscar_direccion(cab, avisos)
+    cols_bloque = buscar_bloque_direccion(cab, avisos)
 
     clientes: OrderedDict[str, dict] = OrderedDict()
     centros: OrderedDict[tuple, dict] = OrderedDict()
@@ -382,6 +436,13 @@ def leer_control(wb, avisos):
             "telefono": texto(g("telefono")),
             "contacto": texto(g("contacto")),
         }
+        procedencia, correccion, estado_dir, reconocida = leer_procedencia(f, cols_bloque)
+        if not reconocida:
+            avisos("CONTROL: «Situación de la dirección» sin equivalencia (sin corrección)", H, n, pid,
+                   normalizar(f.get(cols_bloque.get("situacion"))))
+        cen["estado_direccion"] = estado_dir
+        cen["procedencia"] = procedencia
+        cen["correccion"] = correccion
         if (cod, num) not in centros:
             centros[(cod, num)] = cen
         elif centros[(cod, num)] != cen:

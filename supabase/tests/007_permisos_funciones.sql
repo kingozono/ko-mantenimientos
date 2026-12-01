@@ -8,7 +8,7 @@ select plan(3);
 create temp table internas (nombre text);
 insert into internas values ('fn_evento_existente'), ('fn_evento_registrar'), ('fn_trabajo_abierto'), ('fn_autor_rol'),
   ('fn_movil_ejecutar'), ('fn_movil_trabajo'), ('fn_movil_conflicto'), ('fn_trabajo_equipo_vigente'),
-  ('fn_sellar_autor'), ('fn_autoria_inmutable'), ('fn_trabajo_asignar_tecnico'), ('fn_trabajo_sellar_anulacion');
+  ('fn_sellar_autor'), ('fn_autoria_inmutable'), ('fn_trabajo_asignar_tecnico'), ('fn_trabajo_sellar_anulacion'), ('fn_centro_registrar_correccion');
 
 select is(
   (select count(*)::int

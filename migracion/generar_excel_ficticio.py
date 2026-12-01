@@ -47,9 +47,12 @@ CAB_CONTROL = {
     "V": "Último servicio vigente", "W": "Periodicidad aplicada", "X": "Nivel de periodicidad",
     "Y": "Situación aplicada", "AB": "Cód. ERP", "AC": "Nombre comercial",
     "AH": "Último servicio histórico",
-    "BB": "Dirección ficha", "BC": "CP ficha", "BD": "Población ficha", "BE": "Provincia ficha",
-    "BJ": "Dirección que se usa", "BL": "Dónde se hace",
-    "BM": "Dirección real", "BN": "CP real", "BO": "Población real", "BP": "Quién la da",
+    "BB": "Dirección de la ficha (Líder)", "BC": "CP ficha", "BD": "Población ficha",
+    "BE": "Aviso sobre la ficha", "BF": "Dirección de la ficha confirmada (S)",
+    "BG": "Situación de la dirección", "BH": "Dirección que se usa", "BI": "CP que se usa",
+    "BJ": "Población que se usa", "BL": "Dónde se hace",
+    "BM": "Dirección real del centro (corrección)", "BN": "CP real", "BO": "Población real",
+    "BP": "Quién la da y cuándo",
 }
 CAB_REGISTRO = {
     "A": "ID plan", "B": "Cliente / centro", "C": "Fecha", "D": "Resultado", "E": "Tipo",
@@ -67,7 +70,9 @@ def plan(pid, centro, **k):
     fila = {
         "A": pid, "B": CLI, "C": centro, "AB": "9001", "AC": "Ficticio Comercial",
         "Q": "Municipio ficticio", "R": f"000{num}", "O": f"000 000 0{num}", "P": "Persona ficticia",
-        "BB": f"Calle Ficha {num}", "BJ": f"Calle Ficticia {num}", "BL": "TALLER",
+        "BB": f"Calle Ficha {num}", "BC": f"000{num}", "BD": "Municipio ficticio",
+        "BG": "ENVIO LIDER", "BH": f"Calle Ficticia {num}", "BI": f"000{num}", "BJ": "Municipio ficticio",
+        "BL": "TALLER",
         "W": 12, "M": 12, "X": "CONFIRMADO", "Y": "ACTIVO", "K": "ACTIVO",
         "E": "P4", "F": "AL DÍA", "G": None, "H": None,   # calculadas: la carga no las usa
     }
@@ -83,13 +88,17 @@ def filas_control(variante):
         # Mismo centro, otro plan; periodicidad como texto y fin de mes; nombre de centro distinto → aviso
         plan("9001-01-02", "Centro ficticio 01 (bis)", V="31/03/2026", W="6 meses", X="Estimado"),
         # Sin último servicio → FALTA FECHA; equipos sin cantidad
-        plan("9001-02-01", "Centro ficticio 02", V=None, S="Equipos de ozono", T=None, BL="CENTRO"),
+        plan("9001-02-01", "Centro ficticio 02", V=None, S="Equipos de ozono", T=None, BL="CENTRO",
+             BG="SIN DIRECCION - FUERA DE RUTA BAJA", BH=None, BI=None, BJ=None),
         # Baja
-        plan("9001-02-02", "Centro ficticio 02", V=D(2024, 5, 1), Y="BAJA", K="BAJA"),
+        plan("9001-02-02", "Centro ficticio 02", V=D(2024, 5, 1), Y="BAJA", K="BAJA",
+             BG="SIN DIRECCION - FUERA DE RUTA BAJA", BH=None, BI=None, BJ=None),
         # Programada en el pasado con PARCIAL en REGISTRO; reclama
-        plan("9001-03-01", "Centro ficticio 03", V=D(2025, 11, 1), I=D(2026, 11, 20), J="S"),
+        plan("9001-03-01", "Centro ficticio 03", V=D(2025, 11, 1), I=D(2026, 11, 20), J="S",
+             BG="CORREGIDA A MANO - REVISAR EN LIDER", BM="Calle Corregida 03", BN="00099", BH="Calle Corregida 03", BI="00099"),
         # Programada en el futuro; fecha como número de serie de Excel (46000 = 09/12/2025)
-        plan("9001-03-02", "Centro ficticio 03", V=46000, I=D(2026, 12, 20)),
+        plan("9001-03-02", "Centro ficticio 03", V=46000, I=D(2026, 12, 20),
+             BG="CORREGIDA A MANO - REVISAR EN LIDER", BM="Calle Corregida 03", BN="00099", BH="Calle Corregida 03", BI="00099"),
         # Con periodicidad confirmada en REGISTRO
         plan("9001-04-01", "Centro ficticio 04", V=D(2026, 6, 1), W=6 if variante == 2 else 12,
              X="DOCUMENTADO", AB=None),

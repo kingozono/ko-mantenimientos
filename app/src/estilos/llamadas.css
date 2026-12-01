@@ -1,7 +1,7 @@
 /* Llamadas y aplazamientos */
-.llamadas h2 { font-size: 1.05rem; margin: 1.25rem 0 0.5rem; }
+.llamadas h2 { font-size: 1.1rem; margin: 1.5rem 0 0.6rem; }
 .botones.columna { flex-direction: column; margin: 0; }
 .llamadas .paradas-edicion li { justify-content: space-between; }
 .paradas-edicion li.aplazada { opacity: 0.75; }
-.enlace-aplazada { font-weight: 600; color: #1d4e9e; }
+.enlace-aplazada { font-weight: var(--peso-titulo); color: var(--color-info); }
 .form-aplazar { display: flex; flex-wrap: wrap; gap: 0.5rem; align-items: flex-end; margin-top: 0.4rem; }

@@ -26,6 +26,16 @@ describe('Pantalla de vencimientos', () => {
     expect(screen.getAllByText('Reclama')).toHaveLength(1)
   })
 
+  it('cifras del resumen: vencidos, en 7 días, P1 y reclaman (de todos los planes, no de los filtrados)', async () => {
+    montar({}, '/vencimientos?estado=AL%20D%C3%8DA')
+    const resumen = await screen.findByLabelText('Resumen de vencimientos')
+    const cifra = (texto: string) => within(resumen).getByText(texto).nextElementSibling?.textContent
+    expect(cifra('Vencidos')).toBe('2')
+    expect(cifra('Vencen en 7 días')).toBe('0')
+    expect(cifra('Prioridad P1')).toBe('2')
+    expect(cifra('Reclaman')).toBe('1')
+  })
+
   it('filtra por estado, prioridad y zona; los filtros van en la dirección', async () => {
     montar({})
     await screen.findByText('6 planes')

@@ -4,9 +4,15 @@ import { Link } from 'react-router-dom'
 import type { SupabaseClient } from '@supabase/supabase-js'
 import { cargarTecnicos, hoyEnEspana, listarSalidas, type ResumenSalida, type Tecnico } from '../lib/salidas'
 import { fechaCorta } from '../lib/vencimientos'
+import { TituloSeccion } from '../componentes/ui/Seccion'
+import { Insignia, type TonoInsignia } from '../componentes/ui/Piezas'
 
 export const TEXTO_ESTADO_SALIDA: Record<string, string> = {
   PREPARADA: 'Preparada', CONFIRMADA: 'Confirmada', EN_CURSO: 'En curso', CERRADA: 'Cerrada', ANULADA: 'Anulada',
+}
+
+const TONO_ESTADO_SALIDA: Record<string, TonoInsignia> = {
+  PREPARADA: 'neutra', CONFIRMADA: 'info', EN_CURSO: 'aviso', CERRADA: 'ok', ANULADA: 'error',
 }
 
 export function Salidas({ cliente }: { cliente: SupabaseClient }) {
@@ -24,7 +30,7 @@ export function Salidas({ cliente }: { cliente: SupabaseClient }) {
   return (
     <section>
       <div className="titulo-con-accion">
-        <h1>Salidas</h1>
+        <TituloSeccion etiqueta="Rutas del técnico" titulo="Salidas" />
         <Link className="boton" to="/salidas/nueva">Nueva salida</Link>
       </div>
       {error && <p className="error" role="alert">No se han podido leer las salidas: {error}</p>}
@@ -37,9 +43,9 @@ export function Salidas({ cliente }: { cliente: SupabaseClient }) {
               <tr key={s.id}>
                 <td data-etiqueta="Fecha"><span className="valor">{fechaCorta(s.fecha)}</span></td>
                 <td data-etiqueta="Técnico"><span className="valor">{nombre(s.tecnico_id)}</span></td>
-                <td data-etiqueta="Estado"><span className="valor">{TEXTO_ESTADO_SALIDA[s.estado] ?? s.estado}</span></td>
+                <td data-etiqueta="Estado"><span className="valor"><Insignia tono={TONO_ESTADO_SALIDA[s.estado] ?? 'neutra'}>{TEXTO_ESTADO_SALIDA[s.estado] ?? s.estado}</Insignia></span></td>
                 <td data-etiqueta="Paradas" className="num"><span className="valor">{s.paradas}</span></td>
-                <td data-etiqueta=""><span className="valor"><Link to={`/salidas/${s.id}`}>Abrir</Link></span></td>
+                <td data-etiqueta=""><span className="valor"><Link className="enlace-ver" to={`/salidas/${s.id}`}>Abrir</Link></span></td>
               </tr>
             ))}
           </tbody>

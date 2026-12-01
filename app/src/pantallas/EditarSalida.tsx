@@ -10,6 +10,7 @@ import {
 } from '../lib/salidas'
 import { cargarVencimientos, filtrar, ordenar, SIN_FILTROS, type Fila } from '../lib/vencimientos'
 import { TEXTO_ESTADO_SALIDA } from './Salidas'
+import { TituloSeccion } from '../componentes/ui/Seccion'
 
 const ACCIONES: { valor: Accion; texto: string }[] = [
   { valor: 'RECOGIDA', texto: 'Recogida' },
@@ -147,7 +148,8 @@ export function EditarSalida({ cliente }: { cliente: SupabaseClient }) {
   return (
     <section className="editar-salida">
       <p className="suave"><Link to="/salidas">← Salidas</Link></p>
-      <h1>{nueva ? 'Nueva salida' : `Salida ${salida.id}`} <span className="etiqueta">{TEXTO_ESTADO_SALIDA[salida.estado]}</span></h1>
+      <TituloSeccion etiqueta="Preparar salida"
+        titulo={<>{nueva ? 'Nueva salida' : `Salida ${salida.id}`} <span className="etiqueta">{TEXTO_ESTADO_SALIDA[salida.estado]}</span></>} />
 
       <div className="fila-campos">
         <label className="campo">Fecha

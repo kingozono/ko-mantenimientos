@@ -1,0 +1,167 @@
+// Datos maestros (#109): lista por tabla y propuestas de corrección de dirección.
+// Oficina y administración la ven; solo administración da de alta, cambia y decide las propuestas.
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { Link, useSearchParams } from 'react-router-dom'
+import type { SupabaseClient } from '@supabase/supabase-js'
+import type { Perfil } from '../lib/sesion'
+import { TituloSeccion } from '../componentes/ui/Seccion'
+import { Insignia } from '../componentes/ui/Piezas'
+import {
+  DEF, ETIQUETA_CORRECCION, TABLAS_DATOS, decidir, esTabla, leerPropuestas, listar,
+  type Fila, type Propuesta, type Tabla,
+} from '../lib/datosMaestros'
+import { ClaveGuardado, esRechazoDefinitivo, textoError } from '../lib/escritura'
+
+const MAX_LISTA = 100
+const enlace = (t: Tabla, f: Fila) => `/datos/${t}/${encodeURIComponent(String(f[DEF[t].clave]))}`
+const fechaHora = (iso: string) => new Date(iso).toLocaleString('es-ES', { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' })
+
+function Pestanas({ activa }: { activa: Tabla | 'correcciones' }) {
+  return (
+    <nav className="pestanas" aria-label="Tablas">
+      {TABLAS_DATOS.map((t) => (
+        <Link key={t} to={`/datos?tabla=${t}`} aria-current={activa === t ? 'page' : undefined}>{DEF[t].etiqueta}</Link>
+      ))}
+      <Link to="/datos/correcciones" aria-current={activa === 'correcciones' ? 'page' : undefined}>Correcciones</Link>
+    </nav>
+  )
+}
+
+export function DatosLista({ cliente, perfil }: { cliente: SupabaseClient; perfil: Perfil }) {
+  const [params, setParams] = useSearchParams()
+  const p = params.get('tabla') ?? undefined
+  const tabla: Tabla = esTabla(p) ? p : 'clientes'
+  const buscar = params.get('q') ?? ''
+  const [estado, setEstado] = useState<{ tabla: Tabla; filas: Fila[] } | { tabla: Tabla; error: string } | null>(null)
+  const admin = perfil.rol === 'administracion'
+
+  useEffect(() => {
+    let vivo = true
+    setEstado(null)
+    listar(cliente, tabla)
+      .then((filas) => { if (vivo) setEstado({ tabla, filas }) })
+      .catch((e: Error) => { if (vivo) setEstado({ tabla, error: e.message }) })
+    return () => { vivo = false }
+  }, [cliente, tabla])
+
+  const encontradas = useMemo(() => {
+    if (!estado || 'error' in estado || estado.tabla !== tabla) return null
+    const q = buscar.trim().toLowerCase()
+    return q ? estado.filas.filter((f) => `${DEF[tabla].titulo(f)} ${DEF[tabla].detalle(f)}`.toLowerCase().includes(q)) : estado.filas
+  }, [estado, buscar, tabla])
+
+  return (
+    <section className="datos">
+      <TituloSeccion etiqueta="Datos maestros" titulo={DEF[tabla].etiqueta}
+        sub={admin ? 'Altas y cambios quedan en el historial de cada registro.' : 'Solo lectura. Las correcciones de dirección se proponen desde la ficha del centro.'} />
+      <Pestanas activa={tabla} />
+      <div className="datos-barra">
+        <label className="campo">Buscar
+          <input type="search" value={buscar} placeholder="Código, nombre, población…"
+            onChange={(e) => { const n = new URLSearchParams(params); if (e.target.value) n.set('q', e.target.value); else n.delete('q'); setParams(n, { replace: true }) }} />
+        </label>
+        {admin && (tabla === 'clientes' || tabla === 'zonas') && (
+          <Link className="boton" to={`/datos/${tabla}/nuevo`}>Nuevo {DEF[tabla].singular}</Link>
+        )}
+      </div>
+      {admin && (tabla === 'centros' || tabla === 'planes' || tabla === 'equipos') && (
+        <p className="suave pequeno">
+          {tabla === 'centros' ? 'Un centro nuevo se da de alta desde la ficha de su cliente.' : `Un ${DEF[tabla].singular} nuevo se da de alta desde la ficha de su centro.`}
+        </p>
+      )}
+      {!estado || estado.tabla !== tabla ? <p className="suave">Cargando…</p>
+        : 'error' in estado ? <p className="error" role="alert">No se han podido leer los datos: {estado.error}</p>
+        : encontradas && (
+          <>
+            <p className="suave pequeno" aria-live="polite">
+              {encontradas.length === 0 ? 'Ninguno coincide.'
+                : encontradas.length > MAX_LISTA ? `Mostrando ${MAX_LISTA} de ${encontradas.length}: afina la búsqueda.`
+                : `${encontradas.length} ${encontradas.length === 1 ? 'registro' : 'registros'}.`}
+            </p>
+            <ul className="lista-datos">
+              {encontradas.slice(0, MAX_LISTA).map((f) => (
+                <li key={String(f[DEF[tabla].clave])}>
+                  <Link to={enlace(tabla, f)}>{DEF[tabla].titulo(f) || '(sin nombre)'}</Link>
+                  {f.activo === false && <Insignia tono="neutra">De baja</Insignia>}
+                  <span className="suave pequeno">{DEF[tabla].detalle(f)}</span>
+                </li>
+              ))}
+            </ul>
+          </>
+        )}
+    </section>
+  )
+}
+
+/** Propuestas de corrección pendientes. Administración las acepta o rechaza. */
+export function Correcciones({ cliente, perfil }: { cliente: SupabaseClient; perfil: Perfil }) {
+  const [params] = useSearchParams()
+  const centro = params.get('centro') ? Number(params.get('centro')) : undefined
+  const admin = perfil.rol === 'administracion'
+  const [lista, setLista] = useState<Propuesta[] | { error: string } | null>(null)
+  const [aviso, setAviso] = useState<string | null>(null)
+  const [error, setError] = useState<string | null>(null)
+  const [ocupada, setOcupada] = useState<number | null>(null)
+  const claves = useRef(new Map<number, ClaveGuardado>())
+
+  const leer = useCallback(() => {
+    let vivo = true
+    leerPropuestas(cliente, centro)
+      .then((l) => { if (vivo) setLista(l) })
+      .catch((e: Error) => { if (vivo) setLista({ error: e.message }) })
+    return () => { vivo = false }
+  }, [cliente, centro])
+  useEffect(() => leer(), [leer])
+
+  async function decide(p: Propuesta, aceptar: boolean) {
+    const k = claves.current.get(p.id) ?? new ClaveGuardado()
+    claves.current.set(p.id, k)
+    setOcupada(p.id)
+    setError(null)
+    setAviso(null)
+    const r = await decidir(cliente, perfil.id, k.para(JSON.stringify([p.id, aceptar])), p.id, aceptar)
+    setOcupada(null)
+    if (!r.error) {
+      k.olvidar()
+      setAviso(`${aceptar ? 'Aceptada' : 'Rechazada'}: ${ETIQUETA_CORRECCION[p.campo]} de ${p.centro}.`)
+      leer()
+      return
+    }
+    if (esRechazoDefinitivo(r)) k.olvidar()
+    setError(textoError(r))
+    if (/ya está decidida/i.test(r.error.message ?? '')) leer()      // la decidió otra persona: se recarga
+  }
+
+  return (
+    <section className="datos">
+      <TituloSeccion etiqueta="Datos maestros" titulo="Correcciones propuestas"
+        sub={admin ? 'Al aceptarla, se aplica al centro y queda en su historial de direcciones.' : 'Solo administración las acepta o rechaza.'} />
+      <Pestanas activa="correcciones" />
+      {centro != null && <p className="suave">Solo las del centro {centro}. <Link to="/datos/correcciones">Ver todas</Link></p>}
+      {aviso && <p className="aviso-linea" role="status">{aviso}</p>}
+      {error && <p className="error" role="alert">{error}</p>}
+      {lista === null ? <p className="suave">Cargando…</p>
+        : 'error' in lista ? <p className="error" role="alert">No se han podido leer las propuestas: {lista.error}</p>
+        : lista.length === 0 ? <p>No hay propuestas pendientes.</p>
+        : (
+          <ul className="lista-datos lista-propuestas">
+            {lista.map((p) => (
+              <li key={p.id} aria-label={`Propuesta ${p.id}`}>
+                <div><Link to={`/datos/centros/${p.centro_id}`}>{p.centro}</Link> <span className="suave pequeno">{p.cliente}</span></div>
+                <div className="propuesta-cambio">
+                  <strong>{ETIQUETA_CORRECCION[p.campo]}</strong>: <span className="antes">{p.actual || '—'}</span> → <span className="despues">{p.valor || '(vacío)'}</span>
+                </div>
+                <div className="suave pequeno">Propuesta por {p.autor} el {fechaHora(p.creado_en)}</div>
+                {admin && (
+                  <div className="botones">
+                    <button disabled={ocupada != null} onClick={() => void decide(p, true)}>Aceptar</button>
+                    <button className="secundario" disabled={ocupada != null} onClick={() => void decide(p, false)}>Rechazar</button>
+                  </div>
+                )}
+              </li>
+            ))}
+          </ul>
+        )}
+    </section>
+  )
+}

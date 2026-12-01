@@ -1,0 +1,339 @@
+// Datos maestros (#109) con datos ficticios (solo cliente 9001): lista, edición con valores «antes», concurrencia,
+// reintento con la misma clave, alta, historial y correcciones de dirección.
+import { existsSync, readFileSync } from 'node:fs'
+import { dirname, join } from 'node:path'
+import { describe, expect, it } from 'vitest'
+import { cleanup, render, screen, waitFor, within } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
+import { MemoryRouter } from 'react-router-dom'
+import { App } from '../App'
+import { AlmacenMemoria } from '../lib/cola/almacen'
+import { clienteFalso } from '../pruebas/clienteFalso'
+import { YO, tablasDatos } from '../pruebas/datosFicticios'
+import { COLUMNAS, TABLAS_DATOS, diferencias, camposDe, aTexto } from '../lib/datosMaestros'
+
+const configOk = { ok: true as const, url: 'https://ejemplo.supabase.co', clave: 'sb_publishable_ficticia' }
+const TOKEN = `Bearer x.${btoa(JSON.stringify({ sub: YO }))}.y`
+const ok = (data: unknown) => ({ data, error: null, status: 200 })
+const sinRed = { data: null, error: { message: 'TypeError: Failed to fetch' }, status: 0 }
+type Rpc = (fn: string, args: Record<string, unknown>) => Promise<{ data: unknown; error: unknown; status: number }>
+
+function montar(ruta: string, opciones: { rol?: string; rpc?: Rpc; tablas?: ReturnType<typeof tablasDatos> } = {}) {
+  const tablas = opciones.tablas ?? tablasDatos()
+  const f = clienteFalso({ sesionInicial: true, tablas, rpc: opciones.rpc ?? (async () => ok(null)),
+    perfil: { nombre: 'Persona ficticia', rol: opciones.rol ?? 'administracion', activo: true } })
+  render(<MemoryRouter initialEntries={[ruta]}><App config={configOk} cliente={f.cliente} almacen={new AlmacenMemoria()} /></MemoryRouter>)
+  return { f, tablas }
+}
+const llamadas = (f: ReturnType<typeof clienteFalso>, fn: string) =>
+  f.rpc.mock.calls.map(([n, a], i) => ({ n, a, cab: f.cabeceras[i] })).filter((x) => x.n === fn)
+
+describe('Columnas editables', () => {
+  it('son las de fn_dato_columnas (migración de #108)', () => {
+    // Se busca la migración subiendo desde donde se lanzan las pruebas (app/ o la raíz del repositorio).
+    const rel = 'supabase/migrations/20261202190000_edicion_datos_maestros.sql'
+    let dir = process.cwd()
+    while (!existsSync(join(dir, rel)) && dirname(dir) !== dir) dir = dirname(dir)
+    const sql = readFileSync(join(dir, rel), 'utf8')
+    const lista = (s: string) => [...s.matchAll(/'([a-z_]+)'/g)].map((m) => m[1])
+    for (const t of TABLAS_DATOS) {
+      const m = sql.match(new RegExp(`when '${t}' then\\s+case when p_alta then array\\[([^\\]]*)\\] else '\\{\\}' end\\s+\\|\\| array\\[([^\\]]*)\\]`))
+      expect(m, t).not.toBeNull()
+      expect({ alta: lista(m![1]), edicion: lista(m![2]) }, t).toEqual(COLUMNAS[t])
+    }
+  })
+
+  it('«antes» lleva solo los campos cambiados, con el valor que se mostró', () => {
+    const fila = tablasDatos().centros[0]
+    const campos = camposDe('centros', false)
+    const textos = Object.fromEntries(campos.map((c) => [c.nombre, aTexto(c, fila[c.nombre])]))
+    expect(diferencias(campos, fila, textos)).toEqual({ cambios: {}, antes: {} })
+    expect(diferencias(campos, fila, { ...textos, telefono: '000000009', email: 'ficticio@example.com', activo: 'no' })).toEqual({
+      cambios: { telefono: '000000009', email: 'ficticio@example.com', activo: false },
+      antes: { telefono: '000000001', email: null, activo: true },
+    })
+    expect(diferencias(campos, fila, { ...textos, zona_codigo: '99-01' })).toEqual({ error: '«Zona»: formato NN, NN.NN o NN.NN.NN.' })
+  })
+})
+
+describe('Datos maestros', () => {
+  it('lista por tabla con búsqueda; administración ve «Nuevo cliente»', async () => {
+    montar('/datos?tabla=clientes')
+    expect(await screen.findByRole('link', { name: '9001 · Cliente ficticio 9001' })).toBeInTheDocument()
+    expect(screen.getByRole('link', { name: 'Nuevo cliente' })).toHaveAttribute('href', '/datos/clientes/nuevo')
+    await userEvent.click(screen.getByRole('link', { name: 'Centros' }))
+    expect(await screen.findByRole('link', { name: '9001-03 · Centro ficticio 03' })).toBeInTheDocument()
+    await userEvent.type(screen.getByLabelText('Buscar'), 'ficticio 02')
+    expect(screen.queryByRole('link', { name: '9001-03 · Centro ficticio 03' })).toBeNull()
+    expect(screen.getByRole('link', { name: '9001-02 · Centro ficticio 02' })).toBeInTheDocument()
+  })
+
+  it('oficina no ve «Nuevo cliente»', async () => {
+    montar('/datos?tabla=clientes', { rol: 'oficina' })
+    expect(await screen.findByRole('link', { name: '9001 · Cliente ficticio 9001' })).toBeInTheDocument()
+    expect(screen.queryByRole('link', { name: 'Nuevo cliente' })).toBeNull()
+  })
+
+  it('oficina: solo lectura (sin formulario ni altas) y puede proponer una corrección', async () => {
+    const { f } = montar('/datos/centros/1', { rol: 'oficina', rpc: async () => ok(9) })
+    expect(await screen.findByRole('heading', { name: '9001-01 · Centro ficticio 01' })).toBeInTheDocument()
+    expect(screen.queryByRole('form', { name: 'Editar centro' })).toBeNull()
+    expect(screen.queryByRole('link', { name: 'Nuevo plan' })).toBeNull()
+    expect(screen.getByText('Hay 1 propuesta pendiente en este centro.', { exact: false })).toBeInTheDocument()
+    const form = screen.getByRole('form', { name: 'Proponer corrección' })
+    await userEvent.selectOptions(within(form).getByLabelText('Campo'), 'telefono')
+    expect(within(form).getByText('Ahora: 000000001')).toBeInTheDocument()
+    await userEvent.type(within(form).getByLabelText('Valor correcto'), '000000009')
+    await userEvent.click(within(form).getByRole('button', { name: 'Proponer' }))
+    expect(await screen.findByText(/Propuesta enviada: Teléfono/)).toBeInTheDocument()
+    const [l] = llamadas(f, 'fn_correccion_proponer')
+    expect(l.a).toEqual({ p_clave: expect.any(String), p_centro_id: 1, p_campo: 'telefono', p_valor: '000000009' })
+    expect(l.cab.Authorization).toBe(TOKEN)
+  })
+
+  it('administración edita: manda solo lo cambiado y, en «antes», lo que vio al abrir', async () => {
+    const { f, tablas } = montar('/datos/centros/1', { rpc: async (fn, a) => {
+      if (fn === 'fn_dato_editar') Object.assign(tablas.centros[0], a.p_cambios)
+      return ok('1')
+    } })
+    const form = await screen.findByRole('form', { name: 'Editar centro' })
+    await userEvent.clear(within(form).getByLabelText('Teléfono'))
+    await userEvent.type(within(form).getByLabelText('Teléfono'), '000000009')
+    await userEvent.click(within(form).getByLabelText('Activo'))
+    await userEvent.click(within(form).getByRole('button', { name: 'Guardar cambios' }))
+    expect(await screen.findByText('Guardado.')).toBeInTheDocument()
+    const [l] = llamadas(f, 'fn_dato_editar')
+    expect(l.a).toEqual({ p_clave: expect.any(String), p_tabla: 'centros', p_registro: '1',
+      p_cambios: { telefono: '000000009', activo: false }, p_antes: { telefono: '000000001', activo: true } })
+    expect(l.cab.Authorization).toBe(TOKEN)
+    expect(within(await screen.findByRole('form', { name: 'Editar centro' })).getByLabelText('Teléfono')).toHaveValue('000000009')
+  })
+
+  it('reintento sin red: la misma clave; el siguiente guardado, otra', async () => {
+    let red = false
+    const { f, tablas } = montar('/datos/clientes/1', { rpc: async (fn, a) => {
+      if (fn !== 'fn_dato_editar') return ok(null)
+      if (!red) return sinRed
+      Object.assign(tablas.clientes[0], a.p_cambios)
+      return ok('1')
+    } })
+    const form = await screen.findByRole('form', { name: 'Editar cliente' })
+    await userEvent.type(within(form).getByLabelText('NIF'), 'X0000000X')
+    await userEvent.click(within(form).getByRole('button', { name: 'Guardar cambios' }))
+    expect(await screen.findByRole('alert')).toHaveTextContent('Sin conexión o sin respuesta segura')
+    red = true
+    await userEvent.click(within(form).getByRole('button', { name: 'Guardar cambios' }))
+    expect(await screen.findByText('Guardado.')).toBeInTheDocument()
+    const nuevo = await screen.findByRole('form', { name: 'Editar cliente' })
+    await userEvent.type(within(nuevo).getByLabelText('Notas'), 'Nota ficticia')
+    await userEvent.click(within(nuevo).getByRole('button', { name: 'Guardar cambios' }))
+    await waitFor(() => expect(llamadas(f, 'fn_dato_editar')).toHaveLength(3))
+    const [a, b, c] = llamadas(f, 'fn_dato_editar').map((x) => x.a)
+    expect(b.p_clave).toBe(a.p_clave)
+    expect(c.p_clave).not.toBe(a.p_clave)
+    expect(c).toMatchObject({ p_cambios: { notas: 'Nota ficticia' }, p_antes: { notas: null } })
+  })
+
+  it('si otra persona lo cambió (409), avisa y vuelve a cargar el registro', async () => {
+    const { tablas } = montar('/datos/planes/9001-01-01', { rpc: async (fn) => {
+      if (fn !== 'fn_dato_editar') return ok(null)
+      tablas.planes[0].periodicidad_meses = 6                    // la otra persona ya lo cambió
+      return { data: null, error: { message: 'Otra persona ha cambiado este dato desde que lo abriste: vuelve a cargarlo', code: '40001' }, status: 409 }
+    } })
+    const form = await screen.findByRole('form', { name: 'Editar plan' })
+    await userEvent.clear(within(form).getByLabelText('Periodicidad (meses)'))
+    await userEvent.type(within(form).getByLabelText('Periodicidad (meses)'), '24')
+    await userEvent.click(within(form).getByRole('button', { name: 'Guardar cambios' }))
+    expect(await screen.findByRole('alert')).toHaveTextContent('Otra persona ha cambiado este dato')
+    expect(within(screen.getByRole('form', { name: 'Editar plan' })).getByLabelText('Periodicidad (meses)')).toHaveValue(6)
+  })
+
+  it('alta de un centro desde la ficha del cliente: fn_dato_crear con su cliente y va a la ficha nueva', async () => {
+    const { f, tablas } = montar('/datos/clientes/1', { rpc: async (fn, a) => {
+      if (fn !== 'fn_dato_crear') return ok(null)
+      const d = a.p_datos as Record<string, unknown>
+      tablas.centros.push({ id: 4, ...d, clientes: { codigo_erp: '9001', nombre: 'Cliente ficticio 9001' } })
+      return ok('4')
+    } })
+    const centros = (await screen.findByRole('heading', { name: 'Centros' })).closest('.bloque') as HTMLElement
+    expect(within(centros).getByRole('link', { name: '9001-01 · Centro ficticio 01' })).toBeInTheDocument()
+    await userEvent.click(within(centros).getByRole('link', { name: 'Nuevo centro' }))
+    const form = await screen.findByRole('form', { name: 'Nuevo centro' })
+    await userEvent.type(within(form).getByLabelText(/Número del centro/), '4')
+    await userEvent.click(within(form).getByRole('button', { name: 'Dar de alta' }))
+    expect(await screen.findByRole('alert')).toHaveTextContent('«Número del centro»: formato 2 cifras.')
+    expect(llamadas(f, 'fn_dato_crear')).toHaveLength(0)
+    await userEvent.clear(within(form).getByLabelText(/Número del centro/))
+    await userEvent.type(within(form).getByLabelText(/Número del centro/), '04')
+    await userEvent.type(within(form).getByLabelText('Nombre'), 'Centro ficticio 04')
+    await userEvent.click(within(form).getByRole('button', { name: 'Dar de alta' }))
+    expect(await screen.findByRole('heading', { name: '9001-04 · Centro ficticio 04' })).toBeInTheDocument()
+    const [l] = llamadas(f, 'fn_dato_crear')
+    expect(l.a).toEqual({ p_clave: expect.any(String), p_tabla: 'centros',
+      p_datos: { numero: '04', nombre: 'Centro ficticio 04', cliente_id: 1 } })      // lo no tocado, no se envía
+    expect(l.cab.Authorization).toBe(TOKEN)
+  })
+
+  it('alta de un plan: el ID empieza por cliente y centro; reclama y validado empiezan sin marcar', async () => {
+    const { f } = montar('/datos/planes/nuevo?centro_id=1', { rpc: async () => ok('9001-01-02') })
+    const form = await screen.findByRole('form', { name: 'Nuevo plan' })
+    expect(within(form).getByLabelText(/ID del plan/)).toHaveValue('9001-01-')
+    expect(within(form).getByLabelText(/Situación/)).toHaveValue('ACTIVO')
+    expect(within(form).getByLabelText('Reclama')).not.toBeChecked()
+    expect(within(form).getByLabelText('Validado')).not.toBeChecked()
+    expect(within(form).getByLabelText('Activo')).toBeChecked()
+    await userEvent.type(within(form).getByLabelText(/ID del plan/), '02')
+    await userEvent.click(within(form).getByRole('button', { name: 'Dar de alta' }))
+    await waitFor(() => expect(llamadas(f, 'fn_dato_crear')).toHaveLength(1))
+    // Sin tocar nada más, solo el ID y el centro: la base de datos pone sus valores por defecto.
+    expect(llamadas(f, 'fn_dato_crear')[0].a.p_datos).toEqual({ id: '9001-01-02', centro_id: 1 })
+  })
+
+  it('alta: lo que se toca sí se envía (también una casilla)', async () => {
+    const { f } = montar('/datos/planes/nuevo?centro_id=1', { rpc: async () => ok('9001-01-03') })
+    const form = await screen.findByRole('form', { name: 'Nuevo plan' })
+    await userEvent.type(within(form).getByLabelText(/ID del plan/), '03')
+    await userEvent.click(within(form).getByLabelText('Reclama'))
+    await userEvent.selectOptions(within(form).getByLabelText(/Dónde se hace/), 'CENTRO')
+    await userEvent.click(within(form).getByRole('button', { name: 'Dar de alta' }))
+    await waitFor(() => expect(llamadas(f, 'fn_dato_crear')).toHaveLength(1))
+    expect(llamadas(f, 'fn_dato_crear')[0].a.p_datos).toEqual({ id: '9001-01-03', centro_id: 1, reclama: true, donde_se_hace: 'CENTRO' })
+  })
+
+  it('alta con respuesta dudosa (502, 504, sin respuesta): misma clave; con otros datos o tras un 400/403, otra', async () => {
+    const respuestas = [
+      { data: null, error: { message: 'Bad gateway' }, status: 502 },
+      { data: null, error: { message: 'Gateway timeout' }, status: 504 },
+      { data: null, error: { message: 'TypeError: Failed to fetch' }, status: 0 },
+      { data: null, error: { message: 'Bad gateway' }, status: 502 },                  // ya con otro modelo
+      { data: null, error: { message: 'Solo administración da de alta datos maestros', code: '42501' }, status: 403 },
+      { data: null, error: { message: 'El equipo ficticio no vale', code: 'P0001' }, status: 400 },
+      ok('777'),
+    ]
+    const { f, tablas } = montar('/datos/equipos/nuevo?centro_id=1', { rpc: async (fn, a) => {
+      if (fn !== 'fn_dato_crear') return ok(null)
+      const r = respuestas.shift()!
+      if (!r.error) tablas.equipos.push({ id: 777, ...(a.p_datos as object), centros: { nombre: 'Centro ficticio 01', numero: '01', clientes: { codigo_erp: '9001', nombre: 'Cliente ficticio 9001' } } })
+      return r
+    } })
+    const form = await screen.findByRole('form', { name: 'Nuevo equipo' })
+    await userEvent.type(within(form).getByLabelText('Modelo'), 'Generador ficticio Z')
+    const alta = within(form).getByRole('button', { name: 'Dar de alta' })
+    for (let i = 0; i < 3; i++) {
+      await userEvent.click(alta)
+      expect(await screen.findByRole('alert')).toHaveTextContent('puede que no se haya guardado')
+    }
+    await userEvent.type(within(form).getByLabelText('Modelo'), '2')                     // cambian los datos
+    await userEvent.click(alta)
+    await userEvent.click(alta)
+    expect(await screen.findByRole('alert')).toHaveTextContent('Solo administración da de alta datos maestros')
+    await userEvent.click(alta)
+    expect(await screen.findByRole('alert')).toHaveTextContent('El equipo ficticio no vale')     // tal cual
+    await userEvent.click(alta)
+    expect(await screen.findByRole('heading', { name: 'Generador ficticio Z2' })).toBeInTheDocument()
+    const k = llamadas(f, 'fn_dato_crear').map((x) => x.a.p_clave)
+    expect(k).toHaveLength(7)
+    expect(new Set(k.slice(0, 3)).size).toBe(1)          // 502, 504 y sin respuesta: la misma
+    expect(k[3]).not.toBe(k[0])                          // otros datos: otra
+    expect(k[4]).toBe(k[3])                              // tras el 502, la misma
+    expect(k[5]).not.toBe(k[4])                          // tras el 403: otra
+    expect(k[6]).not.toBe(k[5])                          // tras el 400: otra
+  })
+
+  it('alta aplicada con la respuesta perdida: al recargar la pantalla se recupera el borrador y no se duplica', async () => {
+    const vistas = new Map<string, string>()            // como fn_dato_reintento: clave ya usada → mismo resultado
+    const crearComoBD = (tablas: ReturnType<typeof tablasDatos>, perder: boolean) => async (fn: string, a: Record<string, unknown>) => {
+      if (fn !== 'fn_dato_crear') return ok(null)
+      const clave = String(a.p_clave)
+      if (!vistas.has(clave)) {
+        const id = String(800 + vistas.size)
+        vistas.set(clave, id)
+        tablas.equipos.push({ id: Number(id), ...(a.p_datos as object), centros: { nombre: 'Centro ficticio 01', numero: '01', clientes: { codigo_erp: '9001', nombre: 'Cliente ficticio 9001' } } })
+      }
+      return perder ? { data: null, error: { message: 'TypeError: Failed to fetch' }, status: 0 } : ok(vistas.get(clave))
+    }
+    const tablas = tablasDatos()
+    montar('/datos/equipos/nuevo?centro_id=1', { tablas, rpc: crearComoBD(tablas, true) })
+    let form = await screen.findByRole('form', { name: 'Nuevo equipo' })
+    await userEvent.type(within(form).getByLabelText('Modelo'), 'Generador ficticio Z')
+    await userEvent.click(within(form).getByRole('button', { name: 'Dar de alta' }))
+    expect(await screen.findByRole('alert')).toHaveTextContent('puede que no se haya guardado')
+    cleanup()                                           // se recarga la pantalla (el móvil conserva lo guardado)
+
+    const { f } = montar('/datos/equipos/nuevo?centro_id=1', { tablas, rpc: crearComoBD(tablas, false) })
+    form = await screen.findByRole('form', { name: 'Nuevo equipo' })
+    expect(within(form).getByLabelText('Modelo')).toHaveValue('Generador ficticio Z')
+    expect(screen.getByRole('status')).toHaveTextContent('Hay un alta sin confirmar')
+    await userEvent.click(within(form).getByRole('button', { name: 'Dar de alta' }))
+    expect(await screen.findByRole('heading', { name: 'Generador ficticio Z' })).toBeInTheDocument()
+    expect(tablas.equipos.filter((e) => e.modelo === 'Generador ficticio Z')).toHaveLength(1)
+    expect(vistas.size).toBe(1)
+    expect(llamadas(f, 'fn_dato_crear')).toHaveLength(1)
+    cleanup()
+    // Confirmada: la siguiente alta empieza limpia.
+    montar('/datos/equipos/nuevo?centro_id=1', { tablas })
+    expect(within(await screen.findByRole('form', { name: 'Nuevo equipo' })).getByLabelText('Modelo')).toHaveValue('')
+    expect(screen.queryByText(/Hay un alta sin confirmar/)).toBeNull()
+  })
+
+  it('el alta sin confirmar es de la cuenta: otra cuenta no la ve', async () => {
+    localStorage.setItem('ko-mto-alta:00000000-0000-4000-8000-000000000009:equipos:1',
+      JSON.stringify({ clave: '00000000-0000-4000-8000-0000000000aa', huella: '[]', borrador: { textos: { modelo: 'Ajeno' }, tocados: ['modelo'] } }))
+    montar('/datos/equipos/nuevo?centro_id=1')
+    expect(within(await screen.findByRole('form', { name: 'Nuevo equipo' })).getByLabelText('Modelo')).toHaveValue('')
+  })
+
+  it('alta sin su cliente o centro no se ofrece; oficina no da altas', async () => {
+    montar('/datos/equipos/nuevo')
+    expect(await screen.findByText('Da de alta el equipo desde la ficha de su centro.')).toBeInTheDocument()
+  })
+
+  it('oficina no puede dar altas', async () => {
+    montar('/datos/clientes/nuevo', { rol: 'oficina' })
+    expect(await screen.findByRole('heading', { name: 'Solo para administración' })).toBeInTheDocument()
+  })
+
+  it('historial: altas y cambios de la app, con el valor anterior y el nuevo', async () => {
+    montar('/datos/centros/1')
+    const h = (await screen.findByRole('heading', { name: 'Historial' })).closest('.bloque') as HTMLElement
+    await waitFor(() => expect(h).toHaveTextContent('Administración ficticia · Cambio'))
+    expect(h).toHaveTextContent('Teléfono: 000000000 → 000000001')
+    expect(h).not.toHaveTextContent('correccion')
+  })
+
+  it('correcciones: administración acepta; la lista se recarga', async () => {
+    const { f, tablas } = montar('/datos/correcciones', { rpc: async (fn, a) => {
+      if (fn === 'fn_correccion_decidir') tablas.correcciones_centro.find((c) => c.id === a.p_correccion_id)!.estado = a.p_aceptar ? 'ACEPTADA' : 'RECHAZADA'
+      return ok(7)
+    } })
+    const p = await screen.findByRole('listitem', { name: 'Propuesta 7' })
+    expect(p).toHaveTextContent('Dirección: Calle Ficticia 1 → Calle Corregida 1')
+    expect(p).toHaveTextContent('Propuesta por Administración ficticia')
+    await userEvent.click(within(p).getByRole('button', { name: 'Aceptar' }))
+    expect(await screen.findByText('No hay propuestas pendientes.')).toBeInTheDocument()
+    const [l] = llamadas(f, 'fn_correccion_decidir')
+    expect(l.a).toEqual({ p_clave: expect.any(String), p_correccion_id: 7, p_aceptar: true })
+    expect(l.cab.Authorization).toBe(TOKEN)
+  })
+
+  it('correcciones: si ya la decidió otra persona, lo dice y recarga', async () => {
+    const { tablas } = montar('/datos/correcciones', { rpc: async () => {
+      tablas.correcciones_centro[0].estado = 'RECHAZADA'
+      return { data: null, error: { message: 'La corrección no existe o ya está decidida' }, status: 400 }
+    } })
+    await userEvent.click(within(await screen.findByRole('listitem', { name: 'Propuesta 7' })).getByRole('button', { name: 'Rechazar' }))
+    expect(await screen.findByRole('alert')).toHaveTextContent('ya está decidida')
+    expect(await screen.findByText('No hay propuestas pendientes.')).toBeInTheDocument()
+  })
+
+  it('oficina ve las propuestas pero no decide', async () => {
+    montar('/datos/correcciones', { rol: 'oficina' })
+    const p = await screen.findByRole('listitem', { name: 'Propuesta 7' })
+    expect(within(p).queryByRole('button')).toBeNull()
+  })
+
+  it('el técnico no entra', async () => {
+    montar('/datos', { rol: 'tecnico' })
+    expect(await screen.findByRole('heading', { name: 'Solo para la oficina' })).toBeInTheDocument()
+  })
+})

@@ -1,0 +1,349 @@
+// Ficha de un dato maestro (#109): datos, alta y cambio (solo administración), registros que cuelgan
+// de él, propuestas de corrección (centros) e historial de altas y cambios.
+import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react'
+import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom'
+import type { SupabaseClient } from '@supabase/supabase-js'
+import type { Perfil } from '../lib/sesion'
+import { TituloSeccion } from '../componentes/ui/Seccion'
+import { Insignia } from '../componentes/ui/Piezas'
+import { CampoDato } from '../componentes/CampoDato'
+import {
+  CAMPOS_CORRECCION, DEF, ETIQUETA_CORRECCION, aTexto, camposDe, crear, datosAlta, diferencias, editar, inicioAlta,
+  esCambioAjeno, esTabla, leerHijos, leerHistorial, leerPropuestas, leerRegistro, mostrar, proponer,
+  type CampoCorreccion, type EntradaHistorial, type Fila, type Tabla,
+} from '../lib/datosMaestros'
+import { ClaveGuardado, esRechazoDefinitivo, textoError } from '../lib/escritura'
+
+const fechaHora = (iso: string) => new Date(iso).toLocaleString('es-ES', { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' })
+const textosDe = (tabla: Tabla, fila: Fila, alta = false) =>
+  Object.fromEntries(camposDe(tabla, alta).map((c) => [c.nombre, aTexto(c, fila[c.nombre])]))
+
+export function DatoFicha({ cliente, perfil }: { cliente: SupabaseClient; perfil: Perfil }) {
+  const { tabla, registro } = useParams()
+  if (!esTabla(tabla) || !registro) return <section><h1>Dato no válido</h1><p><Link to="/datos">Volver a los datos</Link></p></section>
+  // Una ficha por usuario y registro: al cambiar de registro (o de cuenta) no quedan borradores.
+  return <Ficha key={`${perfil.id}:${tabla}:${registro}`} cliente={cliente} perfil={perfil} tabla={tabla} registro={registro} />
+}
+
+type Carga = { tipo: 'cargando' } | { tipo: 'no_existe' } | { tipo: 'error'; mensaje: string } | { tipo: 'ok'; fila: Fila }
+
+function Ficha({ cliente, perfil, tabla, registro }: { cliente: SupabaseClient; perfil: Perfil; tabla: Tabla; registro: string }) {
+  const admin = perfil.rol === 'administracion'
+  const def = DEF[tabla]
+  const campos = camposDe(tabla, false)
+  const [carga, setCarga] = useState<Carga>({ tipo: 'cargando' })
+  const [textos, setTextos] = useState<Record<string, string>>({})
+  const [aviso, setAviso] = useState<string | null>(null)
+  const [error, setError] = useState<string | null>(null)
+  const [ocupado, setOcupado] = useState(false)
+  const [historial, setHistorial] = useState<EntradaHistorial[] | null>(null)
+  const [hijos, setHijos] = useState<{ tabla: Tabla; filas: Fila[] }[]>([])
+  const [pendientes, setPendientes] = useState(0)
+  const clave = useRef(new ClaveGuardado())
+
+  // Lee el registro y deja el formulario con sus valores: son los «antes» que se mandarán al guardar.
+  const leer = useCallback(async () => {
+    try {
+      const fila = await leerRegistro(cliente, tabla, registro)
+      if (!fila) { setCarga({ tipo: 'no_existe' }); return }
+      setCarga({ tipo: 'ok', fila })
+      setTextos(textosDe(tabla, fila))
+    } catch (e) {
+      setCarga({ tipo: 'error', mensaje: (e as Error).message })
+    }
+    leerHistorial(cliente, tabla, registro).then(setHistorial).catch(() => setHistorial([]))
+    leerHijos(cliente, tabla, registro).then(setHijos).catch(() => setHijos([]))
+    if (tabla === 'centros') leerPropuestas(cliente, Number(registro)).then((p) => setPendientes(p.length)).catch(() => setPendientes(0))
+  }, [cliente, tabla, registro])
+  useEffect(() => { void leer() }, [leer])
+
+  if (carga.tipo === 'cargando') return <p className="suave">Cargando…</p>
+  if (carga.tipo === 'no_existe') return <section><h1>No existe</h1><p><Link to={`/datos?tabla=${tabla}`}>Volver a {def.etiqueta.toLowerCase()}</Link></p></section>
+  if (carga.tipo === 'error') return <section><h1>{def.etiqueta}</h1><p className="error" role="alert">No se ha podido leer: {carga.mensaje}</p></section>
+  const original = carga.fila
+
+  async function guardar(ev: FormEvent) {
+    ev.preventDefault()
+    setAviso(null)
+    setError(null)
+    const d = diferencias(campos, original, textos)
+    if ('error' in d) { setError(d.error); return }
+    if (Object.keys(d.cambios).length === 0) { setAviso('No hay cambios que guardar.'); return }
+    setOcupado(true)
+    const k = clave.current.para(JSON.stringify([tabla, registro, d.cambios, d.antes]))
+    const r = await editar(cliente, perfil.id, k, tabla, registro, d.cambios, d.antes)
+    setOcupado(false)
+    if (!r.error) {
+      clave.current.olvidar()
+      setAviso('Guardado.')
+      await leer()
+      return
+    }
+    if (esCambioAjeno(r)) {
+      clave.current.olvidar()
+      await leer()
+      setError('Otra persona ha cambiado este dato desde que lo abriste. Se ha vuelto a cargar con sus valores actuales: revisa y vuelve a guardar.')
+      return
+    }
+    if (esRechazoDefinitivo(r)) clave.current.olvidar()
+    setError(textoError(r))
+  }
+
+  const hijo = (t: Tabla) => hijos.find((h) => h.tabla === t)?.filas ?? []
+  return (
+    <section className="datos ficha-dato">
+      <p className="suave pequeno"><Link to={`/datos?tabla=${tabla}`}>← {def.etiqueta}</Link></p>
+      <TituloSeccion etiqueta={def.singular} titulo={def.titulo(original) || registro} sub={def.detalle(original) || undefined} />
+      {original.activo === false && <p><Insignia tono="neutra">De baja</Insignia></p>}
+      {aviso && <p className="aviso-linea" role="status">{aviso}</p>}
+      {error && <p className="error" role="alert">{error}</p>}
+
+      <div className="bloque">
+        <h2>Datos</h2>
+        {admin ? (
+          <form onSubmit={(ev) => void guardar(ev)} aria-label={`Editar ${def.singular}`} className="form-dato">
+            {campos.map((c) => (
+              <CampoDato key={c.nombre} campo={c} valor={textos[c.nombre] ?? ''} desactivado={ocupado}
+                cambiar={(v) => setTextos((t) => ({ ...t, [c.nombre]: v }))} />
+            ))}
+            <div className="botones">
+              <button type="submit" disabled={ocupado}>{ocupado ? 'Guardando…' : 'Guardar cambios'}</button>
+              <button type="button" className="secundario" disabled={ocupado}
+                onClick={() => { setTextos(textosDe(tabla, original)); setError(null); setAviso(null) }}>Deshacer</button>
+            </div>
+            <p className="suave pequeno">Dar de baja: quita «{campos.find((c) => c.nombre === 'activo')?.etiqueta ?? 'Activo'}». Nada se borra.</p>
+          </form>
+        ) : (
+          <dl className="datos-lectura">
+            {DEF[tabla].campos.filter((c) => c.tipo !== 'referencia').map((c) => (
+              <div key={c.nombre}><dt>{c.etiqueta}</dt><dd>{mostrar(c, original[c.nombre])}</dd></div>
+            ))}
+          </dl>
+        )}
+      </div>
+
+      {tabla === 'clientes' && (
+        <Hijos titulo="Centros" tabla="centros" filas={hijo('centros')}
+          alta={admin ? `/datos/centros/nuevo?cliente_id=${encodeURIComponent(registro)}` : null} />
+      )}
+      {tabla === 'centros' && (
+        <>
+          <Hijos titulo="Planes" tabla="planes" filas={hijo('planes')}
+            alta={admin ? `/datos/planes/nuevo?centro_id=${encodeURIComponent(registro)}` : null} />
+          <Hijos titulo="Equipos" tabla="equipos" filas={hijo('equipos')}
+            alta={admin ? `/datos/equipos/nuevo?centro_id=${encodeURIComponent(registro)}` : null} />
+          <ProponerCorreccion cliente={cliente} perfil={perfil} centroId={Number(registro)} fila={original}
+            pendientes={pendientes} alProponer={() => setPendientes((n) => n + 1)} />
+        </>
+      )}
+
+      <div className="bloque">
+        <h2>Historial</h2>
+        {historial === null ? <p className="suave">Cargando…</p>
+          : historial.length === 0 ? <p className="suave">Sin altas ni cambios hechos desde la app.</p>
+          : (
+            <ol className="historial-dato">
+              {historial.map((h) => (
+                <li key={h.id}>
+                  <div className="suave pequeno">{fechaHora(h.cuando)} · {h.autor} · {h.tipo === 'dato_crear' ? 'Alta' : 'Cambio'}</div>
+                  {h.campos.length === 0 ? <div className="suave pequeno">Sin cambios en los valores.</div> : (
+                    <ul>
+                      {h.campos.map((c) => {
+                        const campo = DEF[tabla].campos.find((x) => x.nombre === c.campo)
+                        return (
+                          <li key={c.campo}>
+                            <strong>{campo?.etiqueta ?? c.campo}</strong>:{' '}
+                            {h.tipo === 'dato_crear' ? mostrar(campo, c.despues)
+                              : <><span className="antes">{mostrar(campo, c.antes)}</span> → <span className="despues">{mostrar(campo, c.despues)}</span></>}
+                          </li>
+                        )
+                      })}
+                    </ul>
+                  )}
+                </li>
+              ))}
+            </ol>
+          )}
+      </div>
+    </section>
+  )
+}
+
+function Hijos({ titulo, tabla, filas, alta }: { titulo: string; tabla: Tabla; filas: Fila[]; alta: string | null }) {
+  return (
+    <div className="bloque">
+      <h2>{titulo}</h2>
+      {filas.length === 0 ? <p className="suave">Ninguno.</p> : (
+        <ul className="lista-datos">
+          {filas.map((f) => (
+            <li key={String(f[DEF[tabla].clave])}>
+              <Link to={`/datos/${tabla}/${encodeURIComponent(String(f[DEF[tabla].clave]))}`}>{DEF[tabla].titulo(f) || '(sin nombre)'}</Link>
+              {f.activo === false && <Insignia tono="neutra">De baja</Insignia>}
+            </li>
+          ))}
+        </ul>
+      )}
+      {alta && <Link className="boton secundario" to={alta}>Nuevo {DEF[tabla].singular}</Link>}
+    </div>
+  )
+}
+
+/** Oficina (y administración) proponen correcciones de dirección y contacto; administración decide. */
+function ProponerCorreccion({ cliente, perfil, centroId, fila, pendientes, alProponer }: {
+  cliente: SupabaseClient; perfil: Perfil; centroId: number; fila: Fila; pendientes: number; alProponer: () => void
+}) {
+  const [campo, setCampo] = useState<CampoCorreccion>('direccion')
+  const [valor, setValor] = useState('')
+  const [ocupado, setOcupado] = useState(false)
+  const [aviso, setAviso] = useState<string | null>(null)
+  const [error, setError] = useState<string | null>(null)
+  const clave = useRef(new ClaveGuardado())
+
+  async function enviar(ev: FormEvent) {
+    ev.preventDefault()
+    setAviso(null)
+    setError(null)
+    setOcupado(true)
+    const r = await proponer(cliente, perfil.id, clave.current.para(JSON.stringify([centroId, campo, valor.trim()])), centroId, campo, valor.trim())
+    setOcupado(false)
+    if (!r.error) {
+      clave.current.olvidar()
+      setAviso(`Propuesta enviada: ${ETIQUETA_CORRECCION[campo]}. Administración la aceptará o rechazará.`)
+      setValor('')
+      alProponer()
+      return
+    }
+    if (esRechazoDefinitivo(r)) clave.current.olvidar()
+    setError(textoError(r))
+  }
+
+  return (
+    <div className="bloque">
+      <h2>Proponer corrección de dirección o contacto</h2>
+      {pendientes > 0 && (
+        <p className="suave">{pendientes === 1 ? 'Hay 1 propuesta pendiente' : `Hay ${pendientes} propuestas pendientes`} en este centro.{' '}
+          <Link to={`/datos/correcciones?centro=${centroId}`}>Ver</Link></p>
+      )}
+      <form onSubmit={(ev) => void enviar(ev)} aria-label="Proponer corrección" className="form-dato">
+        <label className="campo">Campo
+          <select value={campo} onChange={(e) => setCampo(e.target.value as CampoCorreccion)}>
+            {CAMPOS_CORRECCION.map((c) => <option key={c} value={c}>{ETIQUETA_CORRECCION[c]}</option>)}
+          </select>
+        </label>
+        <p className="suave pequeno">Ahora: {mostrar(undefined, fila[campo])}</p>
+        <label className="campo">Valor correcto
+          <input value={valor} onChange={(e) => setValor(e.target.value)} autoComplete="off" />
+        </label>
+        <div className="botones">
+          <button type="submit" disabled={ocupado || !valor.trim()}>{ocupado ? 'Enviando…' : 'Proponer'}</button>
+        </div>
+      </form>
+      {aviso && <p className="aviso-linea" role="status">{aviso}</p>}
+      {error && <p className="error" role="alert">{error}</p>}
+    </div>
+  )
+}
+
+/** Alta de un dato maestro (solo administración). Centros, planes y equipos, desde la ficha de quien cuelgan. */
+export function DatoAlta({ cliente, perfil }: { cliente: SupabaseClient; perfil: Perfil }) {
+  const { tabla } = useParams()
+  const [params] = useSearchParams()
+  if (!esTabla(tabla)) return <section><h1>Dato no válido</h1></section>
+  if (perfil.rol !== 'administracion') {
+    return <section><h1>Solo para administración</h1><p>Las altas de datos maestros las hace administración.</p></section>
+  }
+  const padre = tabla === 'centros' ? params.get('cliente_id') : tabla === 'planes' || tabla === 'equipos' ? params.get('centro_id') : null
+  if ((tabla === 'centros' || tabla === 'planes' || tabla === 'equipos') && !padre) {
+    return (
+      <section><h1>Nuevo {DEF[tabla].singular}</h1>
+        <p>{tabla === 'centros' ? 'Da de alta el centro desde la ficha de su cliente.' : `Da de alta el ${DEF[tabla].singular} desde la ficha de su centro.`}</p>
+        <p><Link to={`/datos?tabla=${tabla === 'centros' ? 'clientes' : 'centros'}`}>Ir a la lista</Link></p>
+      </section>
+    )
+  }
+  return <Alta key={`${perfil.id}:${tabla}:${padre ?? ''}`} cliente={cliente} perfil={perfil} tabla={tabla} padre={padre} />
+}
+
+type Borrador = { textos: Record<string, string>; tocados: string[] }
+
+function Alta({ cliente, perfil, tabla, padre }: { cliente: SupabaseClient; perfil: Perfil; tabla: Tabla; padre: string | null }) {
+  const navegar = useNavigate()
+  const def = DEF[tabla]
+  const colPadre = tabla === 'centros' ? 'cliente_id' : 'centro_id'
+  const tablaPadre: Tabla = tabla === 'centros' ? 'clientes' : 'centros'
+  const campos = camposDe(tabla, true).filter((c) => c.tipo !== 'referencia')
+  const [filaPadre, setFilaPadre] = useState<Fila | null | undefined>(padre ? undefined : null)
+  // La clave de un alta sin confirmar (y su borrador) se guarda por cuenta, tabla y padre: si se perdió
+  // la respuesta y se recarga la pantalla, se recupera y el reintento no duplica el alta.
+  const [clave] = useState(() => new ClaveGuardado<Borrador>(`ko-mto-alta:${perfil.id}:${tabla}:${padre ?? ''}`))
+  const pendiente = clave.pendiente()
+  // Empieza con los valores por defecto de la tabla; solo se envía lo que la persona toca.
+  const [textos, setTextos] = useState<Record<string, string>>(() => pendiente?.textos ?? inicioAlta(campos))
+  const [tocados, setTocados] = useState<ReadonlySet<string>>(() => new Set(pendiente?.tocados ?? []))
+  const [sinConfirmar, setSinConfirmar] = useState(pendiente != null)
+  const [ocupado, setOcupado] = useState(false)
+  const [error, setError] = useState<string | null>(null)
+
+  useEffect(() => {
+    if (!padre) return
+    let vivo = true
+    leerRegistro(cliente, tablaPadre, padre).then((f) => {
+      if (!vivo) return
+      setFilaPadre(f)
+      // ID del plan: empieza por el código del cliente y el número del centro (cccc-cc-).
+      const cod = (f?.clientes as Fila | null)?.codigo_erp
+      if (tabla === 'planes' && f && cod) setTextos((t) => (t.id ? t : { ...t, id: `${String(cod)}-${String(f.numero)}-` }))
+    }).catch(() => { if (vivo) setFilaPadre(null) })
+    return () => { vivo = false }
+  }, [cliente, padre, tabla, tablaPadre])
+
+  if (padre && filaPadre === undefined) return <p className="suave">Cargando…</p>
+  if (padre && filaPadre === null) return <section><h1>Nuevo {def.singular}</h1><p className="error">No existe el {DEF[tablaPadre].singular} {padre}.</p></section>
+
+  async function guardar(ev: FormEvent) {
+    ev.preventDefault()
+    setError(null)
+    const d = datosAlta(campos, textos, tocados)
+    if ('error' in d) { setError(d.error); return }
+    const datos: Fila = padre ? { ...d.datos, [colPadre]: Number(padre) } : d.datos
+    setOcupado(true)
+    const r = await crear(cliente, perfil.id, clave.para(JSON.stringify([tabla, datos]), { textos, tocados: [...tocados] }), tabla, datos)
+    setOcupado(false)
+    if (!r.error && r.data != null) {
+      clave.olvidar()
+      navegar(`/datos/${tabla}/${encodeURIComponent(String(r.data))}`)
+      return
+    }
+    if (esRechazoDefinitivo(r)) { clave.olvidar(); setSinConfirmar(false) }
+    setError(textoError(r))
+  }
+
+  return (
+    <section className="datos ficha-dato">
+      <p className="suave pequeno">
+        {filaPadre ? <Link to={`/datos/${tablaPadre}/${encodeURIComponent(String(padre))}`}>← {DEF[tablaPadre].titulo(filaPadre)}</Link>
+          : <Link to={`/datos?tabla=${tabla}`}>← {def.etiqueta}</Link>}
+      </p>
+      <TituloSeccion etiqueta="Alta" titulo={`Nuevo ${def.singular}`}
+        sub={filaPadre ? `De ${DEF[tablaPadre].singular} ${DEF[tablaPadre].titulo(filaPadre)}` : undefined} />
+      {sinConfirmar && !error && (
+        <p className="aviso-linea" role="status">
+          Hay un alta sin confirmar con estos datos (se perdió la respuesta). Vuelve a pulsar «Dar de alta»:
+          si ya se hizo, no se repetirá.
+        </p>
+      )}
+      {error && <p className="error" role="alert">{error}</p>}
+      <div className="bloque">
+        <form onSubmit={(ev) => void guardar(ev)} aria-label={`Nuevo ${def.singular}`} className="form-dato">
+          {campos.map((c) => (
+            <CampoDato key={c.nombre} campo={c} valor={textos[c.nombre] ?? ''} desactivado={ocupado}
+              cambiar={(v) => { setTextos((t) => ({ ...t, [c.nombre]: v })); setTocados((x) => new Set(x).add(c.nombre)) }} />
+          ))}
+          <div className="botones">
+            <button type="submit" disabled={ocupado}>{ocupado ? 'Guardando…' : 'Dar de alta'}</button>
+          </div>
+        </form>
+      </div>
+    </section>
+  )
+}

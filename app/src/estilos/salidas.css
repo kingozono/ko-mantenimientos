@@ -17,3 +17,6 @@
 .ruta-cifras { font-size: 1.125rem; font-weight: var(--peso-medio); color: var(--color-tinta); }
 .ruta-orden { margin: var(--esp-3) 0; padding-left: 1.6rem; display: flex; flex-direction: column; gap: var(--esp-2); }
 .ruta-orden li::marker { font-weight: var(--peso-titulo); color: var(--color-accion); }
+.ruta-tramos { margin-top: var(--esp-3); }
+.ruta-tramos .botones { display: flex; flex-wrap: wrap; gap: var(--esp-2); }
+.ruta-tramos .boton span { margin-left: 0.15rem; }

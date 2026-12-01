@@ -8,6 +8,7 @@ import { AlmacenMemoria } from '../lib/cola/almacen'
 import { clienteFalso } from '../pruebas/clienteFalso'
 import { parada, tablasRutaSalida } from '../pruebas/rutaSalidaFicticia'
 import { textoDistancia, textoDuracion } from '../lib/rutaSalida'
+import { enlacesMaps } from '../lib/rutaGoogle'
 
 const configOk = { ok: true as const, url: 'https://ejemplo.supabase.co', clave: 'sb_publishable_ficticia' }
 const TALLER = 'Calle Taller Ficticia 9, 00009 Municipio ficticio'
@@ -32,7 +33,8 @@ afterEach(() => localStorage.clear())
 
 describe('Ruta con Google', () => {
   it('con Google: orden, tiempo y km; a la función solo van id y direcciones', async () => {
-    const { f } = montar({ funciones: async () => ({ data: { origen: 'GOOGLE', orden: ['3', '1', '2'], duracion_segundos: 5100, distancia_metros: 63240 }, error: null }) })
+    const { f } = montar({ funciones: async (_n, o) => ({ data: { origen: 'GOOGLE', orden: ['3', '1', '2'], duracion_segundos: 5100, distancia_metros: 63240,
+      enlaces_maps: enlacesMaps(o.body as never, ['3', '1', '2']) }, error: null }) })
     await pedir()
     const lista = await screen.findByRole('list', { name: 'Orden de Google' })
     expect(screen.getByRole('heading', { name: 'Orden calculado por Google' })).toBeInTheDocument()
@@ -56,7 +58,7 @@ describe('Ruta con Google', () => {
 
   it('sin Google: aviso con el motivo, orden de la salida y «Abrir en Google Maps»; nunca como resultado de Google', async () => {
     montar({ funciones: async () => ({ data: { origen: 'SIN_GOOGLE', motivo: 'Cuota mensual de Google agotada: orden manual', orden: ['1', '2', '3'],
-      enlace_maps: 'https://www.google.com/maps/dir/?api=1&origin=x&destination=x&waypoints=a%7Cb%7Cc&travelmode=driving' }, error: null }) })
+      enlaces_maps: ['https://www.google.com/maps/dir/?api=1&origin=x&destination=x&waypoints=a%7Cb%7Cc&travelmode=driving'] }, error: null }) })
     await pedir()
     expect(await screen.findByRole('status')).toHaveTextContent('Sin Google. Cuota mensual de Google agotada: orden manual. Esto NO es un orden calculado por Google.')
     expect(screen.queryByRole('heading', { name: 'Orden calculado por Google' })).toBeNull()
@@ -64,6 +66,43 @@ describe('Ruta con Google', () => {
     expect(nombres(screen.getByRole('list', { name: 'Orden de la salida' }))).toEqual([
       'Cliente ficticio 9001 · Centro ficticio 01', 'Cliente ficticio 9001 · Centro ficticio 02', 'Cliente ficticio 9001 · Centro ficticio 03'])
     expect(screen.getByRole('link', { name: 'Abrir en Google Maps' })).toHaveAttribute('href', expect.stringContaining('waypoints=a%7Cb%7Cc'))
+  })
+
+  it('más de 3 paradas: un botón por tramo («Tramo 1», «Tramo 2»…), cada uno empieza donde acabó el anterior', async () => {
+    const t = tablasRutaSalida(7)
+    let enlaces: string[] = []
+    montar({ tablas: t, funciones: async (_n, o) => {
+      const orden = ['7', '6', '5', '4', '3', '2', '1']
+      enlaces = enlacesMaps(o.body as never, orden)
+      return { data: { origen: 'GOOGLE', orden, duracion_segundos: 7200, distancia_metros: 90000, enlaces_maps: enlaces }, error: null }
+    } })
+    await pedir()
+    const t1 = await screen.findByRole('link', { name: /^Tramo 1 \(salida → parada 4\)$/ })
+    const t2 = screen.getByRole('link', { name: /^Tramo 2 \(parada 4 → vuelta\)$/ })
+    expect(enlaces).toHaveLength(2)
+    expect(t1).toHaveAttribute('href', enlaces[0])
+    expect(t2).toHaveAttribute('href', enlaces[1])
+    // En el tramo 1 van las 3 primeras paradas (de Google) y acaba en la 4.ª, donde empieza el tramo 2.
+    const u1 = new URL(enlaces[0]); const u2 = new URL(enlaces[1])
+    expect(u1.searchParams.get('origin')).toBe(TALLER)
+    expect(u1.searchParams.get('waypoints')!.split('|')).toHaveLength(3)
+    expect(u1.searchParams.get('destination')).toBe(u2.searchParams.get('origin'))
+    expect(u1.searchParams.get('destination')).toContain('Calle Ficticia 4,')
+    expect(u2.searchParams.get('destination')).toBe(TALLER)
+    expect(screen.queryByRole('link', { name: 'Abrir en Google Maps' })).toBeNull()
+  })
+
+  it('sin Google también por tramos; un enlace que no es de Google Maps no se pone (se calcula aquí)', async () => {
+    montar({ tablas: tablasRutaSalida(5), funciones: async () => ({ data: { origen: 'SIN_GOOGLE', motivo: 'No hay clave de Google configurada: orden manual',
+      orden: ['1', '2', '3', '4', '5'], enlaces_maps: ['javascript:alert(1)', 'https://ejemplo.invalid/'] }, error: null }) })
+    await pedir()
+    await screen.findByRole('status')
+    const tramos = screen.getAllByRole('link', { name: /^Tramo \d/ })
+    expect(tramos).toHaveLength(2)
+    for (const a of tramos) expect(a.getAttribute('href')).toMatch(/^https:\/\/www\.google\.com\/maps\/dir\/\?/)
+    expect(new URL(tramos[0].getAttribute('href')!).searchParams.get('waypoints')).toBe(
+      ['Calle Ficticia 1, 00001 Municipio ficticio, Provincia ficticia', 'Calle Ficticia 2, 00002 Municipio ficticio, Provincia ficticia',
+        'Calle Ficticia 3, 00003 Municipio ficticio, Provincia ficticia'].join('|'))
   })
 
   it('más de 25 paradas: mensaje claro y no se llama a Google', async () => {
@@ -78,7 +117,7 @@ describe('Ruta con Google', () => {
     const t = tablasRutaSalida(25)
     t.paradas.push(parada(26, 26, { confirmacion: 'APLAZADA' }))
     const { f } = montar({ tablas: t, funciones: async (_n, o) => ({ data: { origen: 'SIN_GOOGLE', motivo: 'x',
-      orden: (o.body as { paradas: { id: string }[] }).paradas.map((p) => p.id), enlace_maps: 'https://www.google.com/maps/dir/?api=1' }, error: null }) })
+      orden: (o.body as { paradas: { id: string }[] }).paradas.map((p) => p.id), enlaces_maps: ['https://www.google.com/maps/dir/?api=1'] }, error: null }) })
     expect(await screen.findByText('Una parada aplazada no entra en la ruta.')).toBeInTheDocument()
     await pedir()
     await screen.findByRole('status')

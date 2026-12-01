@@ -6,7 +6,7 @@
 import type { SupabaseClient } from '@supabase/supabase-js'
 import type { Accion } from './salidas'
 import { lineaDireccion } from './ruta'
-import { MAX_PARADAS, enlaceMaps, motivoDireccionNoValida } from './rutaGoogle'
+import { MAX_INTERMEDIOS_ENLACE, MAX_PARADAS, enlacesMaps, motivoDireccionNoValida } from './rutaGoogle'
 
 export { MAX_PARADAS }
 
@@ -84,10 +84,33 @@ export function problemas(paradas: ParadaRutaSalida[]): Problema[] {
   })
 }
 
+/** Un tramo de Google Maps: como mucho 3 paradas intermedias (límite de Maps en el móvil). */
+export type Tramo = { enlace: string; desde: string; hasta: string }
+
 export type Resultado =
-  | { origen: 'GOOGLE'; orden: ParadaRutaSalida[]; duracion_segundos: number | null; distancia_metros: number | null; enlace_maps: string }
-  | { origen: 'SIN_GOOGLE'; motivo: string; orden: ParadaRutaSalida[]; enlace_maps: string }
+  | { origen: 'GOOGLE'; orden: ParadaRutaSalida[]; duracion_segundos: number | null; distancia_metros: number | null; tramos: Tramo[] }
+  | { origen: 'SIN_GOOGLE'; motivo: string; orden: ParadaRutaSalida[]; tramos: Tramo[] }
   | { error: string }
+
+/** Solo se enlaza a Google Maps (nunca a otra dirección que pudiera venir en la respuesta). */
+const esEnlaceMaps = (u: unknown): u is string => typeof u === 'string' && u.startsWith('https://www.google.com/maps/')
+
+/**
+ * Tramos de Maps con lo que se dice en cada botón. Los puntos son salida, paradas en orden y vuelta;
+ * cada tramo empieza donde acabó el anterior (como hace el servidor con `enlacesMaps`). Si el servidor
+ * no manda enlaces válidos, se calculan aquí con la misma regla.
+ */
+export function tramosMaps(enlaces: unknown, n: number, calcular: () => string[]): Tramo[] {
+  const lista = Array.isArray(enlaces) && enlaces.length > 0 && enlaces.every(esEnlaceMaps) ? enlaces : calcular()
+  const salto = MAX_INTERMEDIOS_ENLACE + 1
+  const nombre = (i: number) => (i === 0 ? 'salida' : i === n + 1 ? 'vuelta' : `parada ${i}`)
+  const cuadra = lista.length === Math.ceil((n + 1) / salto)
+  return lista.map((enlace, k) => ({
+    enlace,
+    desde: cuadra ? nombre(k * salto) : '',
+    hasta: cuadra ? nombre(Math.min((k + 1) * salto, n + 1)) : '',
+  }))
+}
 
 /** Mensaje del servidor tal cual (FunctionsHttpError trae la respuesta en `context`). */
 async function mensajeDe(error: unknown): Promise<string> {
@@ -118,19 +141,21 @@ export async function pedirRuta(cliente: SupabaseClient, origen: string, destino
     return { error: await mensajeDe(e) }
   }
   if (r.error) return { error: await mensajeDe(r.error) }
-  const d = r.data as { origen?: string; orden?: unknown; motivo?: string; enlace_maps?: string
+  const d = r.data as { origen?: string; orden?: unknown; motivo?: string
     duracion_segundos?: number | null; distancia_metros?: number | null } | null
   // El orden tiene que ser exactamente las paradas enviadas; si no, no se da por bueno.
   const porId = new Map(paradas.map((p) => [String(p.id), p]))
   const ids = Array.isArray(d?.orden) ? (d.orden as unknown[]).map(String) : []
   const orden = ids.map((id) => porId.get(id)).filter((p): p is ParadaRutaSalida => p != null)
   if (orden.length !== paradas.length || new Set(ids).size !== ids.length) return { error: 'La respuesta del servidor no trae el orden de todas las paradas.' }
-  const mapsCon = (o: ParadaRutaSalida[]) => enlaceMaps({ origen: body.origen, destino: body.destino, paradas: o.map((p) => ({ id: String(p.id), direccion: p.direccion })) })
+  const peticion = { origen: body.origen, destino: body.destino, paradas: body.paradas }
+  const tramos = tramosMaps((d as { enlaces_maps?: unknown } | null)?.enlaces_maps, orden.length,
+    () => enlacesMaps(peticion, orden.map((p) => String(p.id))))
   if (d?.origen === 'GOOGLE') {
-    return { origen: 'GOOGLE', orden, duracion_segundos: d.duracion_segundos ?? null, distancia_metros: d.distancia_metros ?? null, enlace_maps: mapsCon(orden) }
+    return { origen: 'GOOGLE', orden, duracion_segundos: d.duracion_segundos ?? null, distancia_metros: d.distancia_metros ?? null, tramos }
   }
   if (d?.origen === 'SIN_GOOGLE') {
-    return { origen: 'SIN_GOOGLE', motivo: d.motivo || 'Sin Google: orden manual', orden, enlace_maps: d.enlace_maps || mapsCon(orden) }
+    return { origen: 'SIN_GOOGLE', motivo: d.motivo || 'Sin Google: orden manual', orden, tramos }
   }
   return { error: 'Respuesta del servidor no reconocida.' }
 }

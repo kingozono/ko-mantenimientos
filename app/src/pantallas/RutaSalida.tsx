@@ -8,7 +8,7 @@ import { TituloSeccion } from '../componentes/ui/Seccion'
 import { fechaCorta } from '../lib/vencimientos'
 import {
   MAX_PARADAS, cargarSalidaRuta, guardarOrigen, origenGuardado, paradasDeRuta, pedirRuta, problemas,
-  textoDistancia, textoDuracion, type ParadaRutaSalida, type Resultado, type SalidaRuta,
+  textoDistancia, textoDuracion, type ParadaRutaSalida, type Resultado, type SalidaRuta, type Tramo,
 } from '../lib/rutaSalida'
 import { motivoDireccionNoValida } from '../lib/rutaGoogle'
 
@@ -28,6 +28,27 @@ function ListaParadas({ paradas, etiqueta }: { paradas: ParadaRutaSalida[]; etiq
         </li>
       ))}
     </ol>
+  )
+}
+
+/** Un botón por tramo de Google Maps (en el móvil, Maps admite como mucho 3 paradas intermedias). */
+function TramosMaps({ tramos }: { tramos: Tramo[] }) {
+  if (tramos.length === 0) return null
+  return (
+    <div className="ruta-tramos">
+      <p className="suave pequeno">
+        Abrir en Google Maps{tramos.length > 1 ? `, por tramos (en el móvil, Maps admite como mucho 3 paradas seguidas): abre el siguiente al acabar el anterior` : ''}.
+      </p>
+      <div className="botones">
+        {tramos.map((t, i) => (
+          <a key={i} className="boton secundario" href={t.enlace} target="_blank" rel="noopener noreferrer"
+             title={t.desde ? `De ${t.desde} a ${t.hasta}` : undefined}>
+            {tramos.length === 1 ? 'Abrir en Google Maps' : `Tramo ${i + 1}`}
+            {tramos.length > 1 && t.desde && <>{' '}<span className="suave pequeno">({t.desde} → {t.hasta})</span></>}
+          </a>
+        ))}
+      </div>
+    </div>
   )
 }
 
@@ -131,7 +152,7 @@ export function RutaSalida({ cliente }: { cliente: SupabaseClient }) {
           </p>
           <ListaParadas paradas={resultado.orden} etiqueta="Orden de Google" />
           <p className="suave pequeno">El orden de la salida no cambia: si te vale, ajústalo en la salida con ↑ ↓.</p>
-          <a className="boton secundario" href={resultado.enlace_maps} target="_blank" rel="noopener noreferrer">Abrir en Google Maps</a>
+          <TramosMaps tramos={resultado.tramos} />
         </div>
       )}
 
@@ -140,7 +161,7 @@ export function RutaSalida({ cliente }: { cliente: SupabaseClient }) {
           <p className="aviso-linea" role="status"><strong>Sin Google.</strong> {resultado.motivo}. Esto NO es un orden calculado por Google.</p>
           <h2>Orden de la salida (sin optimizar)</h2>
           <ListaParadas paradas={resultado.orden} etiqueta="Orden de la salida" />
-          <a className="boton secundario" href={resultado.enlace_maps} target="_blank" rel="noopener noreferrer">Abrir en Google Maps</a>
+          <TramosMaps tramos={resultado.tramos} />
         </div>
       )}
     </section>

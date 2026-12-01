@@ -1,0 +1,161 @@
+// Pedidos para el ERP (#118). La pantalla solo llama a funciones de la base de datos (#117, #50, #51):
+//   · fn_pedido_lineas_propuesta(p_plan_id)           líneas y precios del último pedido del plan
+//   · fn_pedidos_preparar(p_clave, p_pedidos, p_fecha) abre un trabajo por plan, guarda sus líneas y
+//     genera el fichero en una operación; devuelve fichero_id, nombre_fichero y contenido (bytes cp1252)
+//   · fn_pedidos_marcar_importado / fn_pedidos_retirar / fn_pedidos_confirmar_revision
+// Cantidades × 100 (centésimas) y precios en céntimos, como el fichero del ERP. Nada se escribe en el ERP.
+// Repositorio público: sin datos.
+import type { SupabaseClient } from '@supabase/supabase-js'
+import { rpcComoUsuario } from './cola/envio'
+
+export type Linea = { referencia: string; descripcion: string; cantidad: string; precio: string }
+export type PedidoBorrador = { plan_id: string; titulo: string; equipos: number | null; su_pedido: string; propuesta: boolean; lineas: Linea[] }
+
+export const DESCRIPCION_POR_DEFECTO = 'Mantenimiento equipos de ozono'
+
+function comprobar<T>(r: { data: T | null; error: { message: string } | null }): T {
+  if (r.error) throw new Error(r.error.message)
+  return r.data as T
+}
+
+// ----------------------------------------------------------------------------- números
+
+/** «1», «1,5», «1.50» → número (o null si no es un número). */
+function numero(texto: string): number | null {
+  const s = texto.trim().replace(/\s/g, '')
+  if (!/^\d+([.,]\d+)?$/.test(s)) return null
+  return Number(s.replace(',', '.'))
+}
+
+/** Cantidad del formulario → centésimas (× 100), mayor que 0; null si no vale. */
+export function aCentesimas(texto: string): number | null {
+  const n = numero(texto)
+  if (n == null) return null
+  const c = Math.round(n * 100)
+  return c > 0 ? c : null
+}
+
+/** Precio unitario en euros → céntimos (0 o más); null si no vale. */
+export function aCentimos(texto: string): number | null {
+  const n = numero(texto)
+  return n == null ? null : Math.round(n * 100)
+}
+
+const conComa = (n: number, decimales: number) => n.toFixed(decimales).replace('.', ',')
+/** Centésimas → «1», «1,5». */
+export const textoCantidad = (c: number) => (c % 100 === 0 ? String(c / 100) : conComa(c / 100, 2).replace(/0$/, ''))
+/** Céntimos → «12,50». */
+export const textoPrecio = (c: number) => conComa(c / 100, 2)
+
+// ----------------------------------------------------------------------------- preparación
+
+type PlanBD = { id: string; cantidad_prevista: number | null; descripcion_equipos: string | null;
+  centros: { nombre: string | null; clientes: { nombre: string; codigo_erp: string } | null } | null }
+type PropuestaBD = { orden: number; referencia: string; descripcion: string; cantidad_centesimas: number; pvp_centimos: number }
+
+/** Planes elegidos con su propuesta: las líneas y precios del último pedido; si no hay, una línea vacía. */
+export async function cargarPreparacion(cliente: SupabaseClient, planIds: string[]): Promise<PedidoBorrador[]> {
+  const planes = (comprobar(await cliente.from('planes')
+    .select('id, cantidad_prevista, descripcion_equipos, centros(nombre, clientes(nombre, codigo_erp))')
+    .in('id', planIds)) ?? []) as unknown as PlanBD[]
+  const porId = new Map(planes.map((p) => [p.id, p]))
+  const propuestas = await Promise.all(planIds.map(async (id) =>
+    (comprobar(await cliente.rpc('fn_pedido_lineas_propuesta', { p_plan_id: id })) ?? []) as PropuestaBD[]))
+  return planIds.filter((id) => porId.has(id)).map((id) => {
+    const p = porId.get(id)!
+    const prop = propuestas[planIds.indexOf(id)]
+    const titulo = [p.centros?.clientes?.nombre, p.centros?.nombre].filter(Boolean).join(' · ')
+    const lineas: Linea[] = prop.length > 0
+      ? [...prop].sort((a, b) => a.orden - b.orden).map((l) => ({
+          referencia: l.referencia, descripcion: l.descripcion,
+          cantidad: textoCantidad(l.cantidad_centesimas), precio: textoPrecio(l.pvp_centimos),
+        }))
+      : [{ referencia: '', descripcion: DESCRIPCION_POR_DEFECTO, cantidad: String(p.cantidad_prevista ?? 1), precio: '' }]
+    return { plan_id: id, titulo, equipos: p.cantidad_prevista, su_pedido: '', propuesta: prop.length > 0, lineas }
+  })
+}
+
+export type PedidoBD = { plan_id: string; su_pedido: string | null
+  lineas: { referencia: string; descripcion: string; cantidad_centesimas: number; pvp_centimos: number }[] }
+
+/** Comprueba lo que exige la base de datos y prepara `p_pedidos`. */
+export function aPedidos(borradores: PedidoBorrador[]): { pedidos: PedidoBD[] } | { error: string } {
+  if (borradores.length === 0) return { error: 'No hay planes elegidos.' }
+  const pedidos: PedidoBD[] = []
+  for (const b of borradores) {
+    if (b.lineas.length === 0) return { error: `El pedido de ${b.plan_id} necesita al menos una línea.` }
+    const lineas: PedidoBD['lineas'] = []
+    for (const [i, l] of b.lineas.entries()) {
+      const donde = `${b.plan_id}, línea ${i + 1}`
+      if (!l.referencia.trim()) return { error: `${donde}: falta la referencia del artículo.` }
+      const cantidad = aCentesimas(l.cantidad)
+      if (cantidad == null) return { error: `${donde}: la cantidad tiene que ser mayor que 0 (p. ej. 2 o 1,5).` }
+      const precio = aCentimos(l.precio)
+      if (precio == null) return { error: `${donde}: falta el precio unitario (en euros, p. ej. 45,00).` }
+      lineas.push({ referencia: l.referencia.trim(), descripcion: l.descripcion.trim(), cantidad_centesimas: cantidad, pvp_centimos: precio })
+    }
+    pedidos.push({ plan_id: b.plan_id, su_pedido: b.su_pedido.trim() || null, lineas })
+  }
+  return { pedidos }
+}
+
+export const preparar = (cliente: SupabaseClient, usuarioId: string, clave: string, pedidos: PedidoBD[], fecha: string) =>
+  rpcComoUsuario(cliente, usuarioId, 'fn_pedidos_preparar', { p_clave: clave, p_pedidos: pedidos, p_fecha: fecha })
+
+// ----------------------------------------------------------------------------- fichero
+
+/**
+ * Bytes de un `bytea` tal como lo devuelve la base de datos (PostgREST: texto «\x3b31…» en
+ * hexadecimal). Sin recodificar: el fichero va en cp1252, exactamente como lo generó la base de datos.
+ */
+export function bytesDeBytea(v: unknown): Uint8Array | null {
+  if (typeof v !== 'string' || !/^\\x([0-9a-fA-F]{2})*$/.test(v)) return null
+  const hex = v.slice(2)
+  const b = new Uint8Array(hex.length / 2)
+  for (let i = 0; i < b.length; i++) b[i] = parseInt(hex.slice(i * 2, i * 2 + 2), 16)
+  return b
+}
+
+/** Descarga el fichero (cp1252, tal cual). */
+export function descargar(nombre: string, bytes: Uint8Array) {
+  const url = URL.createObjectURL(new Blob([bytes as BlobPart], { type: 'text/plain;charset=windows-1252' }))
+  const a = document.createElement('a')
+  a.href = url
+  a.download = nombre
+  document.body.appendChild(a)
+  a.click()
+  a.remove()
+  setTimeout(() => URL.revokeObjectURL(url), 1000)
+}
+
+export type Fichero = { id: number; nombre_fichero: string; trabajo_ids: number[]; estado: 'GENERADO' | 'IMPORTADO_LIDER' | 'ANULADO'
+  generado_en: string; importado_en: string | null }
+export type Afectado = { fichero_id: number; nombre_fichero: string; estado_fichero: string; trabajo_id: number; plan_id: string
+  cambio: string; cambiado_en: string | null; motivo: string | null; accion: string }
+
+export async function leerFicheros(cliente: SupabaseClient): Promise<Fichero[]> {
+  return (comprobar(await cliente.from('pedidos_ficheros').select('id, nombre_fichero, trabajo_ids, estado, generado_en, importado_en')
+    .order('generado_en', { ascending: false }).limit(100)) ?? []) as Fichero[]
+}
+
+export async function leerAfectados(cliente: SupabaseClient): Promise<Afectado[]> {
+  return (comprobar(await cliente.from('v_pedidos_afectados').select('*').order('fichero_id')) ?? []) as Afectado[]
+}
+
+export async function contenidoFichero(cliente: SupabaseClient, id: number): Promise<Uint8Array | null> {
+  const f = comprobar(await cliente.from('pedidos_ficheros').select('contenido').eq('id', id).maybeSingle()) as { contenido: unknown } | null
+  return bytesDeBytea(f?.contenido)
+}
+
+export const marcarImportado = (cliente: SupabaseClient, usuarioId: string, clave: string, ficheroId: number) =>
+  rpcComoUsuario(cliente, usuarioId, 'fn_pedidos_marcar_importado', { p_clave: clave, p_fichero_id: ficheroId })
+
+export const retirar = (cliente: SupabaseClient, usuarioId: string, clave: string, ficheroId: number, motivo: string) =>
+  rpcComoUsuario(cliente, usuarioId, 'fn_pedidos_retirar', { p_clave: clave, p_fichero_id: ficheroId, p_motivo: motivo })
+
+export const confirmarRevision = (cliente: SupabaseClient, usuarioId: string, clave: string, ficheroId: number, nota: string) =>
+  rpcComoUsuario(cliente, usuarioId, 'fn_pedidos_confirmar_revision', { p_clave: clave, p_fichero_id: ficheroId, p_nota: nota })
+
+export const TEXTO_ESTADO_FICHERO: Record<Fichero['estado'], string> = {
+  GENERADO: 'Pendiente de importar', IMPORTADO_LIDER: 'Importado en el ERP', ANULADO: 'Retirado',
+}

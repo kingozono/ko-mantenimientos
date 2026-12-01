@@ -1,0 +1,214 @@
+// Preparar pedidos (#118) con datos ficticios 9001: elegir en Vencimientos, propuesta del último pedido,
+// p_pedidos exactos, descarga del TXT tal cual, errores de la base de datos tal cual, reintento sin
+// duplicar y lista de ficheros.
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { cleanup, render, screen, waitFor, within } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
+import { MemoryRouter } from 'react-router-dom'
+import { App } from '../App'
+import { AlmacenMemoria } from '../lib/cola/almacen'
+import { clienteFalso } from '../pruebas/clienteFalso'
+import { CONTENIDO_HEX, PROPUESTA_0101, tablasPedidos } from '../pruebas/pedidosFicticios'
+import { CENTROS, VISTA, ZONAS } from '../pruebas/vencimientosFicticios'
+import { aCentesimas, aCentimos, bytesDeBytea, textoCantidad } from '../lib/pedidos'
+import { hoyEnEspana } from '../lib/fechas'
+
+const configOk = { ok: true as const, url: 'https://ejemplo.supabase.co', clave: 'sb_publishable_ficticia' }
+const YO = '00000000-0000-4000-8000-000000000001'
+const TOKEN = `Bearer x.${btoa(JSON.stringify({ sub: YO }))}.y`
+const ok = (data: unknown) => ({ data, error: null, status: 200 })
+type Rpc = (fn: string, args: Record<string, unknown>) => Promise<{ data: unknown; error: unknown; status: number }>
+const FICHERO = { fichero_id: 3, nombre_fichero: 'PEDIDOS_KO-MTO_20261202_00003.txt', contenido: CONTENIDO_HEX }
+
+/** Como la base de datos: la propuesta por plan y preparar (devuelve el fichero). */
+const rpcBase = (extra?: Rpc): Rpc => async (fn, a) => {
+  if (fn === 'fn_pedido_lineas_propuesta') return ok(a.p_plan_id === '9001-01-01' ? PROPUESTA_0101 : [])
+  if (extra) return extra(fn, a)
+  if (fn === 'fn_pedidos_preparar') return ok([FICHERO])
+  return ok(1)
+}
+
+function montar(ruta: string, opciones: { rpc?: Rpc; rol?: string; tablas?: Record<string, unknown[]> } = {}) {
+  const tablas = opciones.tablas ?? { ...tablasPedidos(), v_vencimientos: VISTA, centros: CENTROS, zonas: ZONAS }
+  const f = clienteFalso({ sesionInicial: true, tablas, rpc: opciones.rpc ?? rpcBase(),
+    perfil: { nombre: 'Persona ficticia', rol: opciones.rol ?? 'oficina', activo: true } })
+  render(<MemoryRouter initialEntries={[ruta]}><App config={configOk} cliente={f.cliente} almacen={new AlmacenMemoria()} /></MemoryRouter>)
+  return { f, tablas }
+}
+const llamadas = (f: ReturnType<typeof clienteFalso>, fn: string) =>
+  f.rpc.mock.calls.map(([n, a], i) => ({ n, a, cab: f.cabeceras[i] })).filter((x) => x.n === fn)
+const pedido = (plan: string) => screen.findByRole('group', { name: new RegExp(`^Pedido ${plan}`) })
+
+let descargas: { nombre: string; blob: Blob }[] = []
+beforeEach(() => {
+  descargas = []
+  const blobs = new Map<string, Blob>()
+  URL.createObjectURL = vi.fn((b: Blob) => { const u = `blob:ficticio/${blobs.size}`; blobs.set(u, b); return u })
+  URL.revokeObjectURL = vi.fn()
+  vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(function (this: HTMLAnchorElement) {
+    descargas.push({ nombre: this.download, blob: blobs.get(this.href)! })
+  })
+})
+afterEach(() => { vi.restoreAllMocks() })
+
+describe('Números y fichero', () => {
+  it('cantidades × 100 y precios en céntimos; bytea tal cual', () => {
+    expect([aCentesimas('2'), aCentesimas('1,5'), aCentesimas('1.25'), aCentesimas('0'), aCentesimas('x')]).toEqual([200, 150, 125, null, null])
+    expect([aCentimos('45'), aCentimos('39,90'), aCentimos('0'), aCentimos('')]).toEqual([4500, 3990, 0, null])
+    expect([textoCantidad(200), textoCantidad(150), textoCantidad(125)]).toEqual(['2', '1,5', '1,25'])
+    expect([...bytesDeBytea(CONTENIDO_HEX)!].slice(-3)).toEqual([0xf1, 0x0d, 0x0a])        // «ñ» cp1252 y CRLF, sin recodificar
+    expect(bytesDeBytea('texto')).toBeNull()
+  })
+})
+
+describe('Preparar pedidos', () => {
+  it('en Vencimientos se eligen planes y «Preparar pedidos (N)» lleva a prepararlos', async () => {
+    montar('/vencimientos')
+    await userEvent.click(await screen.findByRole('checkbox', { name: 'Elegir 9001-01-01' }))
+    await userEvent.click(screen.getByRole('checkbox', { name: 'Elegir 9001-02-01' }))
+    expect(screen.getByRole('region', { name: 'Planes elegidos' })).toHaveTextContent('2 planes elegidos')
+    await userEvent.click(screen.getByRole('button', { name: 'Preparar pedidos (2)' }))
+    expect(await pedido('9001-01-01')).toBeInTheDocument()
+    expect(await pedido('9001-02-01')).toBeInTheDocument()
+  })
+
+  it('propone las líneas y precios del último pedido; sin pedido anterior, una línea por rellenar', async () => {
+    montar('/pedidos/preparar?planes=9001-01-01,9001-02-01')
+    const p1 = await pedido('9001-01-01')
+    expect(p1).toHaveTextContent('3 equipos previstos')
+    expect(within(p1).getByLabelText('Referencia, línea 1')).toHaveValue('FIC-MTO-A')
+    expect(within(p1).getByLabelText('Cantidad, línea 2')).toHaveValue('1,5')
+    expect(within(p1).getByLabelText('Precio unitario, línea 2')).toHaveValue('39,90')
+    const p2 = await pedido('9001-02-01')
+    expect(p2).toHaveTextContent('Sin pedido anterior')
+    expect(within(p2).getByLabelText('Referencia, línea 1')).toHaveValue('')
+    expect(within(p2).getByLabelText('Cantidad, línea 1')).toHaveValue('1')
+  })
+
+  it('genera: p_pedidos exactos (precio editado), abre trabajos y descarga el TXT tal cual', async () => {
+    const { f } = montar('/pedidos/preparar?planes=9001-01-01,9001-02-01')
+    const p1 = await pedido('9001-01-01')
+    await userEvent.clear(within(p1).getByLabelText('Precio unitario, línea 1'))
+    await userEvent.type(within(p1).getByLabelText('Precio unitario, línea 1'), '47,5')
+    await userEvent.type(within(p1).getByLabelText('Su pedido (opcional)'), 'PC-FICTICIO-1')
+    const p2 = await pedido('9001-02-01')
+    await userEvent.type(within(p2).getByLabelText('Referencia, línea 1'), 'FIC-MTO-C')
+    await userEvent.type(within(p2).getByLabelText('Precio unitario, línea 1'), '30')
+    await userEvent.click(screen.getByRole('button', { name: 'Abrir trabajos y generar TXT (2)' }))
+    expect(await screen.findByText(/Se han abierto 2 trabajos y se ha generado PEDIDOS_KO-MTO_20261202_00003.txt/)).toBeInTheDocument()
+    const [l] = llamadas(f, 'fn_pedidos_preparar')
+    expect(l.a).toEqual({ p_clave: expect.any(String), p_fecha: hoyEnEspana(), p_pedidos: [
+      { plan_id: '9001-01-01', su_pedido: 'PC-FICTICIO-1', lineas: [
+        { referencia: 'FIC-MTO-A', descripcion: 'Mantenimiento ficticio A', cantidad_centesimas: 200, pvp_centimos: 4750 },
+        { referencia: 'FIC-MTO-B', descripcion: 'Mantenimiento ficticio B', cantidad_centesimas: 150, pvp_centimos: 3990 }] },
+      { plan_id: '9001-02-01', su_pedido: null, lineas: [
+        { referencia: 'FIC-MTO-C', descripcion: 'Mantenimiento equipos de ozono', cantidad_centesimas: 100, pvp_centimos: 3000 }] },
+    ] })
+    expect(l.cab.Authorization).toBe(TOKEN)
+    expect(descargas).toHaveLength(1)
+    expect(descargas[0].nombre).toBe('PEDIDOS_KO-MTO_20261202_00003.txt')
+    expect(descargas[0].blob.type).toBe('text/plain;charset=windows-1252')
+    expect(new Uint8Array(await descargas[0].blob.arrayBuffer())).toEqual(bytesDeBytea(CONTENIDO_HEX))
+  })
+
+  it('sin referencia o sin precio no se envía; añadir y quitar líneas y planes', async () => {
+    const { f } = montar('/pedidos/preparar?planes=9001-01-01,9001-02-01')
+    await pedido('9001-02-01')
+    await userEvent.click(screen.getByRole('button', { name: /Abrir trabajos/ }))
+    expect(await screen.findByRole('alert')).toHaveTextContent('9001-02-01, línea 1: falta la referencia del artículo.')
+    const p2 = await pedido('9001-02-01')
+    await userEvent.type(within(p2).getByLabelText('Referencia, línea 1'), 'FIC-MTO-C')
+    await userEvent.click(screen.getByRole('button', { name: /Abrir trabajos/ }))
+    expect(await screen.findByRole('alert')).toHaveTextContent('9001-02-01, línea 1: falta el precio unitario')
+    await userEvent.click(within(p2).getByRole('button', { name: 'Quitar este plan' }))
+    const p1 = await pedido('9001-01-01')
+    await userEvent.click(within(p1).getByRole('button', { name: 'Añadir línea' }))
+    expect(within(p1).getByLabelText('Referencia, línea 3')).toHaveValue('')
+    within(p1).getAllByRole('button', { name: 'Quitar' }).at(-1)!.click()
+    await waitFor(() => expect(within(p1).queryByLabelText('Referencia, línea 3')).toBeNull())
+    expect(screen.getByRole('button', { name: 'Abrir trabajos y generar TXT (1)' })).toBeInTheDocument()
+    expect(llamadas(f, 'fn_pedidos_preparar')).toHaveLength(0)
+  })
+
+  it('un error de la base de datos se muestra tal cual', async () => {
+    const msg = 'El plan 9001-01-01 ya tiene un trabajo de mantenimiento abierto: prepara su pedido desde ese trabajo'
+    montar('/pedidos/preparar?planes=9001-01-01', { rpc: rpcBase(async () => ({ data: null, error: { message: msg, code: 'P0001' }, status: 400 })) })
+    await pedido('9001-01-01')
+    await userEvent.click(screen.getByRole('button', { name: /Abrir trabajos/ }))
+    expect(await screen.findByRole('alert')).toHaveTextContent(msg)
+    expect(descargas).toHaveLength(0)
+  })
+
+  it('respuesta perdida: al volver se recupera la preparación y el reintento lleva la misma clave', async () => {
+    const vistas = new Set<string>()
+    const rpcBD = (perder: boolean) => rpcBase(async (fn, a) => {
+      if (fn !== 'fn_pedidos_preparar') return ok(1)
+      vistas.add(String(a.p_clave))
+      return perder ? { data: null, error: { message: 'Gateway timeout' }, status: 504 } : ok([FICHERO])
+    })
+    montar('/pedidos/preparar?planes=9001-01-01', { rpc: rpcBD(true) })
+    const p1 = await pedido('9001-01-01')
+    await userEvent.clear(within(p1).getByLabelText('Precio unitario, línea 1'))
+    await userEvent.type(within(p1).getByLabelText('Precio unitario, línea 1'), '50')
+    await userEvent.click(screen.getByRole('button', { name: /Abrir trabajos/ }))
+    expect(await screen.findByRole('alert')).toHaveTextContent('puede que no se haya guardado')
+    cleanup()
+
+    const { f } = montar('/pedidos/preparar?planes=9001-01-01', { rpc: rpcBD(false) })
+    expect(await screen.findByText(/Hay una preparación sin confirmar/)).toBeInTheDocument()
+    expect(within(await pedido('9001-01-01')).getByLabelText('Precio unitario, línea 1')).toHaveValue('50')
+    await userEvent.click(screen.getByRole('button', { name: /Abrir trabajos/ }))
+    expect(await screen.findByText(/se ha generado PEDIDOS_KO-MTO_20261202_00003.txt/)).toBeInTheDocument()
+    expect(vistas.size).toBe(1)
+    expect(llamadas(f, 'fn_pedidos_preparar')).toHaveLength(1)
+  })
+})
+
+describe('Ficheros de pedidos', () => {
+  it('lista con su estado y el aviso de pedidos afectados; descarga tal cual', async () => {
+    montar('/pedidos')
+    const f2 = await screen.findByRole('listitem', { name: 'Fichero PEDIDOS_KO-MTO_20261130_00002.txt' })
+    expect(f2).toHaveTextContent('Pendiente de importar')
+    expect(f2).toHaveTextContent('2 pedidos')
+    const f1 = screen.getByRole('listitem', { name: 'Fichero PEDIDOS_KO-MTO_20261120_00001.txt' })
+    expect(f1).toHaveTextContent('Importado en el ERP')
+    expect(f1).toHaveTextContent('REVISAR EN EL ERP')
+    expect(screen.getByRole('region', { name: 'Pedidos afectados' })).toHaveTextContent('trabajo 61')
+    await userEvent.click(within(f2).getByRole('button', { name: 'Descargar' }))
+    await waitFor(() => expect(descargas).toHaveLength(1))
+    expect(new Uint8Array(await descargas[0].blob.arrayBuffer())).toEqual(bytesDeBytea(CONTENIDO_HEX))
+  })
+
+  it('marcar importado en el ERP y retirar (con motivo)', async () => {
+    const { f, tablas } = montar('/pedidos', { rpc: rpcBase(async (fn, a) => {
+      const fichero = (tablas.pedidos_ficheros as Record<string, unknown>[]).find((x) => x.id === a.p_fichero_id)!
+      if (fn === 'fn_pedidos_marcar_importado') fichero.estado = 'IMPORTADO_LIDER'
+      if (fn === 'fn_pedidos_retirar') fichero.estado = 'ANULADO'
+      return ok(a.p_fichero_id)
+    }) })
+    const f2 = await screen.findByRole('listitem', { name: 'Fichero PEDIDOS_KO-MTO_20261130_00002.txt' })
+    await userEvent.click(within(f2).getByRole('button', { name: 'Retirar' }))
+    expect(within(f2).getByRole('button', { name: 'Retirar' })).toBeDisabled()
+    await userEvent.click(within(f2).getByRole('button', { name: 'Cancelar' }))
+    await userEvent.click(within(f2).getByRole('button', { name: 'Marcar importado en el ERP' }))
+    await waitFor(() => expect(within(screen.getByRole('listitem', { name: 'Fichero PEDIDOS_KO-MTO_20261130_00002.txt' })).getByText('Importado en el ERP')).toBeInTheDocument())
+    const [l] = llamadas(f, 'fn_pedidos_marcar_importado')
+    expect(l.a).toEqual({ p_clave: expect.any(String), p_fichero_id: 2 })
+    expect(l.cab.Authorization).toBe(TOKEN)
+  })
+
+  it('confirmar la revisión en el ERP de un fichero importado y afectado (con nota)', async () => {
+    const { f } = montar('/pedidos')
+    const f1 = await screen.findByRole('listitem', { name: 'Fichero PEDIDOS_KO-MTO_20261120_00001.txt' })
+    await userEvent.click(within(f1).getByRole('button', { name: 'Confirmar revisión en el ERP' }))
+    await userEvent.type(within(f1).getByLabelText(/Qué se hizo en el ERP/), 'Pedido ficticio anulado en el ERP')
+    await userEvent.click(within(f1).getByRole('button', { name: 'Confirmar' }))
+    await waitFor(() => expect(llamadas(f, 'fn_pedidos_confirmar_revision')).toHaveLength(1))
+    expect(llamadas(f, 'fn_pedidos_confirmar_revision')[0].a).toEqual({ p_clave: expect.any(String), p_fichero_id: 1, p_nota: 'Pedido ficticio anulado en el ERP' })
+  })
+
+  it('el técnico no entra', async () => {
+    montar('/pedidos', { rol: 'tecnico' })
+    expect(await screen.findByRole('heading', { name: 'Solo para la oficina' })).toBeInTheDocument()
+  })
+})

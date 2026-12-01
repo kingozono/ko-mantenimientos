@@ -80,8 +80,11 @@ describe('Preparar pedidos', () => {
     expect(within(p1).getByLabelText('Referencia, línea 1')).toHaveValue('FIC-MTO-A')
     expect(within(p1).getByLabelText('Cantidad, línea 2')).toHaveValue('1,5')
     expect(within(p1).getByLabelText('Precio unitario, línea 2')).toHaveValue('39,90')
-    expect(p1).toHaveTextContent('Último precio: 9001-02-01 · 28/11/2026')        // de otro centro del cliente
-    expect(p1).toHaveTextContent('Último precio: 9001-01-01 · 15/11/2026')
+    expect(p1).toHaveTextContent('Último pedido: 9001-02-01 · 28/11/2026')        // de otro centro del cliente
+    expect(p1).toHaveTextContent('Último pedido: 9001-01-01 · 15/11/2026')
+    // Sin pedido de KO-MTO con ese artículo: precio del último albarán del ERP.
+    expect(within(p1).getByLabelText('Precio unitario, línea 3')).toHaveValue('12,50')
+    expect(p1).toHaveTextContent('Último albarán · 15/10/2026')
   })
 
   it('plan que nunca tuvo pedido: artículos del cliente con su precio y la cantidad por rellenar', async () => {
@@ -91,10 +94,10 @@ describe('Preparar pedidos', () => {
     expect(within(p2).getByLabelText('Referencia, línea 1')).toHaveValue('FIC-MTO-A')
     expect(within(p2).getByLabelText('Cantidad, línea 1')).toHaveValue('')
     expect(within(p2).getByLabelText('Precio unitario, línea 1')).toHaveValue('45,00')
-    expect(p2).toHaveTextContent('Último precio: 9001-02-01 · 28/11/2026')
+    expect(p2).toHaveTextContent('Último pedido: 9001-02-01 · 28/11/2026')
     // Si se cambia el precio a mano, ya no se dice de dónde sale.
     await userEvent.type(within(p2).getByLabelText('Precio unitario, línea 1'), '1')
-    expect(p2).not.toHaveTextContent('Último precio')
+    expect(p2).not.toHaveTextContent('Último pedido')
   })
 
   it('sin pedidos anteriores del cliente: una línea por rellenar', async () => {
@@ -120,7 +123,8 @@ describe('Preparar pedidos', () => {
     expect(l.a).toEqual({ p_clave: expect.any(String), p_fecha: hoyEnEspana(), p_pedidos: [
       { plan_id: '9001-01-01', su_pedido: 'PC-FICTICIO-1', lineas: [
         { referencia: 'FIC-MTO-A', descripcion: 'Mantenimiento ficticio A', cantidad_centesimas: 200, pvp_centimos: 4750 },
-        { referencia: 'FIC-MTO-B', descripcion: 'Mantenimiento ficticio B', cantidad_centesimas: 150, pvp_centimos: 3990 }] },
+        { referencia: 'FIC-MTO-B', descripcion: 'Mantenimiento ficticio B', cantidad_centesimas: 150, pvp_centimos: 3990 },
+        { referencia: 'FIC-MTO-C', descripcion: 'Mantenimiento ficticio C', cantidad_centesimas: 100, pvp_centimos: 1250 }] },
       { plan_id: '9001-02-01', su_pedido: null, lineas: [
         { referencia: 'FIC-MTO-A', descripcion: 'Mantenimiento ficticio A', cantidad_centesimas: 200, pvp_centimos: 4500 }] },
     ] })

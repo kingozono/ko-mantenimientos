@@ -12,7 +12,7 @@ import { hoyEnEspana } from '../lib/fechas'
 import { ClaveGuardado, GuardadoPendiente, esRechazoDefinitivo, textoError } from '../lib/escritura'
 import {
   DESCRIPCION_POR_DEFECTO, PAGINA_FICHEROS, TEXTO_ESTADO_FICHERO, aPedidos, cargarPreparacion, confirmarRevision, contenidoFichero,
-  contenidoParaImportar, nombreCopia, textoMotivo,
+  contenidoParaImportar, nombreCopia, textoMotivo, textoPrecioDe,
   descargar, leerAfectados, leerFicheros, marcarImportado, preparar, retirar,
   type Afectado, type Fichero, type PedidoBorrador,
 } from '../lib/pedidos'
@@ -111,7 +111,7 @@ export function PrepararPedidos({ cliente, perfil }: { cliente: SupabaseClient; 
     <section className="pedidos">
       <p className="suave pequeno"><Link to="/vencimientos">← Vencimientos</Link></p>
       <TituloSeccion etiqueta="Pedidos para el ERP" titulo="Preparar pedidos"
-        sub="Un pedido por plan: se abre su trabajo y se genera el fichero para importar en el ERP. El precio propuesto es el del último pedido." />
+        sub="Un pedido por plan: se abre su trabajo y se genera el fichero para importar en el ERP. El precio propuesto es el del último pedido de KO-MTO al cliente o, si no hay, el del último albarán del ERP." />
       {sinConfirmar && (
         <p className="aviso-linea" role="status">
           Hay una preparación sin confirmar (no llegó la respuesta). Los datos quedan fijos hasta saber si se hizo:
@@ -150,7 +150,7 @@ export function PrepararPedidos({ cliente, perfil }: { cliente: SupabaseClient; 
                       <td><label><span className="etiqueta-movil" aria-hidden="true">Descripción</span><input aria-label={`Descripción, línea ${k + 1}`} value={l.descripcion} onChange={(e) => cambiarLinea(i, k, 'descripcion', e.target.value)} /></label></td>
                       <td className="num"><label><span className="etiqueta-movil" aria-hidden="true">Cantidad</span><input aria-label={`Cantidad, línea ${k + 1}`} inputMode="decimal" value={l.cantidad} onChange={(e) => cambiarLinea(i, k, 'cantidad', e.target.value)} /></label></td>
                       <td className="num"><label><span className="etiqueta-movil" aria-hidden="true">Precio unitario (€)</span><input aria-label={`Precio unitario, línea ${k + 1}`} inputMode="decimal" value={l.precio} onChange={(e) => cambiarLinea(i, k, 'precio', e.target.value)} /></label>
-                        {l.precioDe && <span className="precio-de">Último precio: {l.precioDe.plan_id}{l.precioDe.fecha ? ` · ${fechaCorta(l.precioDe.fecha)}` : ''}</span>}
+                        {l.precioDe && <span className="precio-de">{textoPrecioDe(l.precioDe, fechaCorta)}</span>}
                       </td>
                       <td>
                         <button type="button" className="secundario" disabled={p.lineas.length === 1}

@@ -29,15 +29,18 @@ export function tablasPedidos() {
 /** Propuesta para 9001-01-01: artículos y cantidades de su último pedido; precio, el último del cliente. */
 export const PROPUESTA_0101 = [
   { orden: 1, referencia: 'FIC-MTO-A', descripcion: 'Mantenimiento ficticio A', cantidad_centesimas: 200, pvp_centimos: 4500,
-    origen: 'ULTIMO_PEDIDO_PLAN', precio_plan_id: '9001-02-01', precio_fecha: '2026-11-28' },
+    origen: 'ULTIMO_PEDIDO_PLAN', precio_plan_id: '9001-02-01', precio_fecha: '2026-11-28', precio_origen: 'PEDIDO' },
   { orden: 2, referencia: 'FIC-MTO-B', descripcion: 'Mantenimiento ficticio B', cantidad_centesimas: 150, pvp_centimos: 3990,
-    origen: 'ULTIMO_PEDIDO_PLAN', precio_plan_id: '9001-01-01', precio_fecha: '2026-11-15' },
+    origen: 'ULTIMO_PEDIDO_PLAN', precio_plan_id: '9001-01-01', precio_fecha: '2026-11-15', precio_origen: 'PEDIDO' },
+  // Sin pedido de KO-MTO con este artículo: el precio sale del último albarán del ERP (sin plan).
+  { orden: 3, referencia: 'FIC-MTO-C', descripcion: 'Mantenimiento ficticio C', cantidad_centesimas: 100, pvp_centimos: 1250,
+    origen: 'ULTIMO_PEDIDO_PLAN', precio_plan_id: null, precio_fecha: '2026-10-15', precio_origen: 'ALBARAN' },
 ]
 
 /** Propuesta para 9001-02-01 (nunca tuvo pedido): artículos del cliente, sin cantidad. */
 export const PROPUESTA_0201 = [
   { orden: 1, referencia: 'FIC-MTO-A', descripcion: 'Mantenimiento ficticio A', cantidad_centesimas: null, pvp_centimos: 4500,
-    origen: 'CLIENTE', precio_plan_id: '9001-02-01', precio_fecha: '2026-11-28' },
+    origen: 'CLIENTE', precio_plan_id: '9001-02-01', precio_fecha: '2026-11-28', precio_origen: 'PEDIDO' },
 ]
 
 type Fila = Record<string, unknown>

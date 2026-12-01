@@ -264,6 +264,8 @@ export function DatoAlta({ cliente, perfil }: { cliente: SupabaseClient; perfil:
   return <Alta key={`${perfil.id}:${tabla}:${padre ?? ''}`} cliente={cliente} perfil={perfil} tabla={tabla} padre={padre} />
 }
 
+type Borrador = { textos: Record<string, string>; tocados: string[] }
+
 function Alta({ cliente, perfil, tabla, padre }: { cliente: SupabaseClient; perfil: Perfil; tabla: Tabla; padre: string | null }) {
   const navegar = useNavigate()
   const def = DEF[tabla]
@@ -271,12 +273,16 @@ function Alta({ cliente, perfil, tabla, padre }: { cliente: SupabaseClient; perf
   const tablaPadre: Tabla = tabla === 'centros' ? 'clientes' : 'centros'
   const campos = camposDe(tabla, true).filter((c) => c.tipo !== 'referencia')
   const [filaPadre, setFilaPadre] = useState<Fila | null | undefined>(padre ? undefined : null)
+  // La clave de un alta sin confirmar (y su borrador) se guarda por cuenta, tabla y padre: si se perdió
+  // la respuesta y se recarga la pantalla, se recupera y el reintento no duplica el alta.
+  const [clave] = useState(() => new ClaveGuardado<Borrador>(`ko-mto-alta:${perfil.id}:${tabla}:${padre ?? ''}`))
+  const pendiente = clave.pendiente()
   // Empieza con los valores por defecto de la tabla; solo se envía lo que la persona toca.
-  const [textos, setTextos] = useState<Record<string, string>>(() => inicioAlta(campos))
-  const [tocados, setTocados] = useState<ReadonlySet<string>>(new Set())
+  const [textos, setTextos] = useState<Record<string, string>>(() => pendiente?.textos ?? inicioAlta(campos))
+  const [tocados, setTocados] = useState<ReadonlySet<string>>(() => new Set(pendiente?.tocados ?? []))
+  const [sinConfirmar, setSinConfirmar] = useState(pendiente != null)
   const [ocupado, setOcupado] = useState(false)
   const [error, setError] = useState<string | null>(null)
-  const clave = useRef(new ClaveGuardado())
 
   useEffect(() => {
     if (!padre) return
@@ -301,14 +307,14 @@ function Alta({ cliente, perfil, tabla, padre }: { cliente: SupabaseClient; perf
     if ('error' in d) { setError(d.error); return }
     const datos: Fila = padre ? { ...d.datos, [colPadre]: Number(padre) } : d.datos
     setOcupado(true)
-    const r = await crear(cliente, perfil.id, clave.current.para(JSON.stringify([tabla, datos])), tabla, datos)
+    const r = await crear(cliente, perfil.id, clave.para(JSON.stringify([tabla, datos]), { textos, tocados: [...tocados] }), tabla, datos)
     setOcupado(false)
     if (!r.error && r.data != null) {
-      clave.current.olvidar()
+      clave.olvidar()
       navegar(`/datos/${tabla}/${encodeURIComponent(String(r.data))}`)
       return
     }
-    if (esRechazoDefinitivo(r)) clave.current.olvidar()
+    if (esRechazoDefinitivo(r)) { clave.olvidar(); setSinConfirmar(false) }
     setError(textoError(r))
   }
 
@@ -320,6 +326,12 @@ function Alta({ cliente, perfil, tabla, padre }: { cliente: SupabaseClient; perf
       </p>
       <TituloSeccion etiqueta="Alta" titulo={`Nuevo ${def.singular}`}
         sub={filaPadre ? `De ${DEF[tablaPadre].singular} ${DEF[tablaPadre].titulo(filaPadre)}` : undefined} />
+      {sinConfirmar && !error && (
+        <p className="aviso-linea" role="status">
+          Hay un alta sin confirmar con estos datos (se perdió la respuesta). Vuelve a pulsar «Dar de alta»:
+          si ya se hizo, no se repetirá.
+        </p>
+      )}
       {error && <p className="error" role="alert">{error}</p>}
       <div className="bloque">
         <form onSubmit={(ev) => void guardar(ev)} aria-label={`Nuevo ${def.singular}`} className="form-dato">

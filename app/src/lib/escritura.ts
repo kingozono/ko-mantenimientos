@@ -5,15 +5,39 @@ import { clasificar } from './cola/envio'
 
 /**
  * Una clave nueva por cada guardado y la MISMA en los reintentos de ese guardado (mismos datos):
- * si la respuesta se perdió, el reintento no repite el cambio. Se olvida al terminar (bien o mal).
+ * si la respuesta se perdió, el reintento no repite el cambio. Se olvida al terminar (bien o con un
+ * rechazo claro).
+ *
+ * Con `persistir` (una clave de localStorage que incluya la cuenta), la clave pendiente y su borrador
+ * sobreviven a recargar o cerrar la pestaña: si la respuesta se perdió y la persona vuelve a abrir el
+ * formulario, se recupera el borrador y el reintento lleva la misma clave (no se duplica un alta).
  */
-export class ClaveGuardado {
-  private actual: { clave: string; huella: string } | null = null
-  para(huella: string): string {
-    if (this.actual?.huella !== huella) this.actual = { clave: crypto.randomUUID(), huella }
+export class ClaveGuardado<B = unknown> {
+  private actual: { clave: string; huella: string; borrador?: B } | null = null
+  constructor(private readonly persistir?: string) {
+    if (!persistir) return
+    try {
+      const x = JSON.parse(localStorage.getItem(persistir) ?? 'null') as { clave?: unknown; huella?: unknown; borrador?: B } | null
+      if (x && typeof x.clave === 'string' && typeof x.huella === 'string') this.actual = { clave: x.clave, huella: x.huella, borrador: x.borrador }
+    } catch { /* sin almacenamiento: solo en memoria */ }
+  }
+  para(huella: string, borrador?: B): string {
+    if (this.actual?.huella !== huella) this.actual = { clave: crypto.randomUUID(), huella, borrador }
+    if (this.persistir) {
+      try { localStorage.setItem(this.persistir, JSON.stringify(this.actual)) } catch { /* solo en memoria */ }
+    }
     return this.actual.clave
   }
-  olvidar() { this.actual = null }
+  /** Borrador de un guardado que quedó sin confirmar (para volver a mostrarlo), o null. */
+  pendiente(): B | null {
+    return this.actual?.borrador ?? null
+  }
+  olvidar() {
+    this.actual = null
+    if (this.persistir) {
+      try { localStorage.removeItem(this.persistir) } catch { /* nada */ }
+    }
+  }
 }
 
 type Respuesta = { data?: unknown; error: { message?: string; code?: string } | null; status?: number }

@@ -3,7 +3,7 @@
 import { existsSync, readFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { describe, expect, it } from 'vitest'
-import { render, screen, waitFor, within } from '@testing-library/react'
+import { cleanup, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { MemoryRouter } from 'react-router-dom'
 import { App } from '../App'
@@ -238,6 +238,49 @@ describe('Datos maestros', () => {
     expect(k[4]).toBe(k[3])                              // tras el 502, la misma
     expect(k[5]).not.toBe(k[4])                          // tras el 403: otra
     expect(k[6]).not.toBe(k[5])                          // tras el 400: otra
+  })
+
+  it('alta aplicada con la respuesta perdida: al recargar la pantalla se recupera el borrador y no se duplica', async () => {
+    const vistas = new Map<string, string>()            // como fn_dato_reintento: clave ya usada → mismo resultado
+    const crearComoBD = (tablas: ReturnType<typeof tablasDatos>, perder: boolean) => async (fn: string, a: Record<string, unknown>) => {
+      if (fn !== 'fn_dato_crear') return ok(null)
+      const clave = String(a.p_clave)
+      if (!vistas.has(clave)) {
+        const id = String(800 + vistas.size)
+        vistas.set(clave, id)
+        tablas.equipos.push({ id: Number(id), ...(a.p_datos as object), centros: { nombre: 'Centro ficticio 01', numero: '01', clientes: { codigo_erp: '9001', nombre: 'Cliente ficticio 9001' } } })
+      }
+      return perder ? { data: null, error: { message: 'TypeError: Failed to fetch' }, status: 0 } : ok(vistas.get(clave))
+    }
+    const tablas = tablasDatos()
+    montar('/datos/equipos/nuevo?centro_id=1', { tablas, rpc: crearComoBD(tablas, true) })
+    let form = await screen.findByRole('form', { name: 'Nuevo equipo' })
+    await userEvent.type(within(form).getByLabelText('Modelo'), 'Generador ficticio Z')
+    await userEvent.click(within(form).getByRole('button', { name: 'Dar de alta' }))
+    expect(await screen.findByRole('alert')).toHaveTextContent('puede que no se haya guardado')
+    cleanup()                                           // se recarga la pantalla (el móvil conserva lo guardado)
+
+    const { f } = montar('/datos/equipos/nuevo?centro_id=1', { tablas, rpc: crearComoBD(tablas, false) })
+    form = await screen.findByRole('form', { name: 'Nuevo equipo' })
+    expect(within(form).getByLabelText('Modelo')).toHaveValue('Generador ficticio Z')
+    expect(screen.getByRole('status')).toHaveTextContent('Hay un alta sin confirmar')
+    await userEvent.click(within(form).getByRole('button', { name: 'Dar de alta' }))
+    expect(await screen.findByRole('heading', { name: 'Generador ficticio Z' })).toBeInTheDocument()
+    expect(tablas.equipos.filter((e) => e.modelo === 'Generador ficticio Z')).toHaveLength(1)
+    expect(vistas.size).toBe(1)
+    expect(llamadas(f, 'fn_dato_crear')).toHaveLength(1)
+    cleanup()
+    // Confirmada: la siguiente alta empieza limpia.
+    montar('/datos/equipos/nuevo?centro_id=1', { tablas })
+    expect(within(await screen.findByRole('form', { name: 'Nuevo equipo' })).getByLabelText('Modelo')).toHaveValue('')
+    expect(screen.queryByText(/Hay un alta sin confirmar/)).toBeNull()
+  })
+
+  it('el alta sin confirmar es de la cuenta: otra cuenta no la ve', async () => {
+    localStorage.setItem('ko-mto-alta:00000000-0000-4000-8000-000000000009:equipos:1',
+      JSON.stringify({ clave: '00000000-0000-4000-8000-0000000000aa', huella: '[]', borrador: { textos: { modelo: 'Ajeno' }, tocados: ['modelo'] } }))
+    montar('/datos/equipos/nuevo?centro_id=1')
+    expect(within(await screen.findByRole('form', { name: 'Nuevo equipo' })).getByLabelText('Modelo')).toHaveValue('')
   })
 
   it('alta sin su cliente o centro no se ofrece; oficina no da altas', async () => {

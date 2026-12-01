@@ -1,7 +1,7 @@
 -- Encargo #113 · Avisos (llamadas recibidas). Solo datos ficticios (cliente 9001).
 begin;
 create extension if not exists pgtap with schema extensions;
-select plan(25);
+select plan(27);
 
 insert into auth.users (id) values ('00000000-0000-0000-0000-0000000024a1'), ('00000000-0000-0000-0000-0000000024a2'),
   ('00000000-0000-0000-0000-0000000024a3');
@@ -51,6 +51,10 @@ insert into k values ('rep_sin_plan', pg_temp.intentar(format($$select public.fn
   (select id from public.centros where numero = '01'))));
 insert into k values ('pre3', public.fn_aviso_registrar('00000000-0000-0000-0000-0000000024b7', 'PRESUPUESTO', '9001-03-01', null,
   null, null, 'Presupuesto de ampliación')::text);
+insert into k values ('inc_sin_plan', pg_temp.intentar(format($$select public.fn_aviso_registrar('00000000-0000-0000-0000-0000000024b8', 'INCIDENCIA', null, %s, null, null, 'x')$$,
+  (select id from public.centros where numero = '01'))));
+insert into k values ('ped_sin_plan', pg_temp.intentar(format($$select public.fn_aviso_registrar('00000000-0000-0000-0000-0000000024b9', 'PEDIDO_MANTENIMIENTO', null, %s, null, null, 'x')$$,
+  (select id from public.centros where numero = '01'))));
 insert into k values ('directo', pg_temp.intentar($$insert into public.avisos (tipo, centro_id, descripcion) select 'INCIDENCIA', id, 'x' from public.centros limit 1$$));
 reset role;
 
@@ -60,6 +64,10 @@ select is((select v from k where n = 'otra'), 'La clave 00000000-0000-0000-0000-
   '4. la misma clave con otro aviso se rechaza');
 select is((select v from k where n = 'mal_centro'), 'El plan 9001-01-01 no es de ese centro', '5. plan y centro tienen que cuadrar');
 select is((select v from k where n = 'rep_sin_plan'), 'Una reparación necesita el plan', '6. una reparación necesita plan');
+select is((select v from k where n = 'inc_sin_plan'), 'Una incidencia o un pedido de mantenimiento necesitan el plan',
+  '6b. una incidencia sin plan se rechaza (no tendría efecto en vencimientos)');
+select is((select v from k where n = 'ped_sin_plan'), 'Una incidencia o un pedido de mantenimiento necesitan el plan',
+  '6c. un pedido de mantenimiento sin plan se rechaza');
 select ok((select v from k where n = 'directo') like 'permission denied%', '7. nadie escribe directamente en avisos');
 
 -- Efectos

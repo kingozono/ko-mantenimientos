@@ -100,6 +100,10 @@ begin
     if p_tipo = 'REPARACION' then
       raise exception 'Una reparación necesita el plan';
     end if;
+    -- Una incidencia o un pedido de mantenimiento cuentan en vencimientos: sin plan no tendrían efecto.
+    if p_tipo in ('INCIDENCIA', 'PEDIDO_MANTENIMIENTO') then
+      raise exception 'Una incidencia o un pedido de mantenimiento necesitan el plan';
+    end if;
     select t.id into v_centro from public.centros t where t.id = p_centro_id;
     if v_centro is null then
       raise exception 'Hay que indicar el plan o el centro';

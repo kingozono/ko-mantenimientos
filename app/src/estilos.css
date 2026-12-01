@@ -166,9 +166,16 @@ button.secundario:hover, .boton.secundario:hover { background: var(--color-marca
 
 /* Listas, estados y prioridades (vencimientos, ficha, salidas, anotaciones) */
 .titulo-con-accion { display: flex; align-items: center; justify-content: space-between; gap: 1rem; }
-.lista { width: 100%; border-collapse: collapse; background: var(--color-superficie); border: 1px solid var(--color-borde); border-radius: var(--radio); }
-.lista th, .lista td { text-align: left; padding: 0.55rem 0.6rem; border-bottom: 1px solid var(--color-borde); vertical-align: middle; }
-.lista th { font-size: 0.8rem; text-transform: uppercase; letter-spacing: 0.03em; color: var(--color-suave); background: #fafbfb; }
+.lista {
+  width: 100%; border-collapse: separate; border-spacing: 0; background: var(--color-superficie);
+  border: 1px solid var(--color-borde); border-radius: var(--radio-tarjeta); overflow: hidden;
+}
+.lista th, .lista td { text-align: left; padding: 0.55rem 0.7rem; border-bottom: 1px solid var(--color-borde); vertical-align: middle; }
+.lista tbody tr:last-child td { border-bottom: 0; }
+.lista tbody tr:hover td { background: #fbfbfc; }
+.lista th { font-size: 0.75rem; font-weight: var(--peso-titulo); text-transform: uppercase; letter-spacing: 0.08em; color: var(--color-suave); background: var(--color-fondo); }
+.lista a { font-weight: var(--peso-titulo); text-decoration: none; }
+.lista a:hover { text-decoration: underline; }
 .lista .num { text-align: right; font-variant-numeric: tabular-nums; }
 .mono { font-variant-numeric: tabular-nums; white-space: nowrap; }
 .estado, .prioridad, .reclama { display: inline-block; padding: 0.1rem 0.5rem; border-radius: 999px; font-size: 0.8rem; font-weight: var(--peso-medio); white-space: nowrap; }
@@ -178,18 +185,23 @@ button.secundario:hover, .boton.secundario:hover { background: var(--color-marca
 .estado-azul { background: var(--color-info-fondo); color: var(--color-info); }
 .estado-gris { background: var(--color-neutro-fondo); color: var(--color-neutro); }
 .estado-naranja { background: #ffe9d9; color: #8a3b00; }
-.prioridad { background: var(--color-neutro-fondo); color: var(--color-texto); }
+/* Prioridades: de más a menos «rojo de marca»; siempre con su texto (P1…P4), no solo color */
+.prioridad { background: var(--color-neutro-fondo); color: var(--color-texto); border: 1px solid transparent; min-width: 2.2rem; text-align: center; }
 .prioridad.p1 { background: var(--color-accion-oscuro); color: #fff; }
-.prioridad.p2 { background: #f5a524; color: #1d2326; }
+.prioridad.p2 { background: var(--color-marca-palido); color: var(--color-accion-oscuro); border-color: var(--color-marca-palido-borde); }
+.prioridad.p3 { background: var(--color-neutro-fondo); color: var(--color-neutro); }
+.prioridad.p4 { background: var(--color-superficie); color: var(--color-suave); border-color: var(--color-borde); }
 .reclama { margin-left: 0.35rem; background: var(--color-error-fondo); color: var(--color-error); }
+.reclama::before { content: '! '; font-weight: var(--peso-titulo); }
 
 /* En el móvil, cada fila de una lista es una tarjeta */
 @media (max-width: 720px) {
   .lista, .lista tbody, .lista tr, .lista td { display: block; width: 100%; }
-  .lista { border: 0; background: transparent; }
+  .lista { border: 0; background: transparent; border-radius: 0; overflow: visible; }
   .lista thead { display: none; }
-  .lista tr { background: #fff; border: 1px solid var(--color-borde); border-radius: var(--radio); margin-bottom: 0.6rem; padding: 0.4rem 0.6rem; }
-  .lista td { border: 0; padding: 0.2rem 0; display: flex; justify-content: space-between; gap: 1rem; text-align: right; }
+  .lista tr { background: var(--color-superficie); border: 1px solid var(--color-borde); border-radius: var(--radio-tarjeta); margin-bottom: 0.6rem; padding: 0.5rem 0.8rem; }
+  .lista tbody tr:hover td { background: transparent; }
+  .lista td, .lista tbody tr:last-child td { border: 0; padding: 0.2rem 0; display: flex; justify-content: space-between; gap: 1rem; text-align: right; }
   .lista td::before { content: attr(data-etiqueta); color: var(--color-suave); font-size: 0.85rem; text-align: left; }
   .lista .num { text-align: right; }
 }
@@ -197,20 +209,20 @@ button.secundario:hover, .boton.secundario:hover { background: var(--color-marca
 
 /* Piezas compartidas por varias pantallas */
 .paradas-edicion { list-style: none; padding: 0; margin: 0; display: flex; flex-direction: column; gap: 0.5rem; }
-.paradas-edicion li { display: flex; gap: 0.75rem; align-items: flex-start; background: #fff; border: 1px solid var(--color-borde); border-radius: var(--radio); padding: 0.6rem 0.75rem; }
+.paradas-edicion li { display: flex; gap: 0.75rem; align-items: flex-start; background: var(--color-superficie); border: 1px solid var(--color-borde); border-radius: var(--radio-tarjeta); padding: 0.7rem 0.85rem; }
 .parada-datos { flex: 1; display: flex; flex-direction: column; gap: 0.4rem; min-width: 0; }
 .campo { display: flex; flex-direction: column; gap: 0.3rem; font-weight: var(--peso-medio); font-size: 0.9rem; }
 .campo textarea, .campo input, .campo select { font: inherit; font-weight: 400; padding: 0 0.5rem; border: 1px solid var(--color-borde-fuerte); border-radius: var(--radio); min-height: 44px; background: #fff; }
 .botones { display: flex; gap: 0.5rem; flex-wrap: wrap; margin: 0.75rem 0; }
 .paradas-edicion .parada-num { flex: none; width: 2rem; height: 2rem; border-radius: 999px; background: var(--color-accion); color: #fff; font-weight: var(--peso-medio); display: grid; place-items: center; }
-.historial { list-style: none; padding: 0; margin: 0; background: #fff; border: 1px solid var(--color-borde); border-radius: var(--radio); }
+.historial { list-style: none; padding: 0; margin: 0; background: var(--color-superficie); border: 1px solid var(--color-borde); border-radius: var(--radio-tarjeta); }
 .historial li { padding: 0.45rem 0.75rem; border-bottom: 1px solid var(--color-borde); }
 .historial li:last-child { border-bottom: 0; }
 .etiqueta { margin-left: 0.4rem; font-size: 0.75rem; font-weight: var(--peso-medio); padding: 0.05rem 0.4rem; border-radius: 999px; background: #eef0f2; text-decoration: none; display: inline-block; }
 .campo textarea { padding: 0.5rem; }
 a.boton { display: inline-flex; align-items: center; justify-content: center; text-decoration: none; }
 .crece { flex: 1; min-width: 200px; }
-.parada-notas { background: #fafbfb; border-left: 3px solid var(--color-borde); padding: 0.3rem 0.6rem; }
+.parada-notas { background: var(--color-fondo); border-left: 3px solid var(--color-borde-fuerte); padding: 0.3rem 0.6rem; border-radius: 0 var(--radio) var(--radio) 0; }
 
 .aviso-linea { background: var(--color-aviso-fondo); color: var(--color-aviso); padding: 0.5rem 0.75rem; border-radius: var(--radio); }
 .bloque { background: var(--color-superficie); border: 1px solid var(--color-borde); border-radius: var(--radio-tarjeta); padding: 0.75rem 1rem; }

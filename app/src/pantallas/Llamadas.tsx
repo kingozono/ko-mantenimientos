@@ -6,6 +6,7 @@ import type { SupabaseClient } from '@supabase/supabase-js'
 import { aplazar, cargarLlamadas, marcar, type ParadaLlamada, type SalidaLlamadas } from '../lib/llamadas'
 import { hoyEnEspana, sumarDias } from '../lib/fechas'
 import { fechaCorta } from '../lib/vencimientos'
+import { TituloSeccion } from '../componentes/ui/Seccion'
 
 const ACCION: Record<string, string> = {
   RECOGIDA: 'Recogida', ENTREGA: 'Entrega', MANTENIMIENTO_CENTRO: 'Mantenimiento en el centro', REPARACION: 'Reparación',
@@ -89,7 +90,7 @@ export function Llamadas({ cliente }: { cliente: SupabaseClient }) {
   return (
     <section className="llamadas">
       <div className="titulo-con-accion">
-        <h1>Llamadas</h1>
+        <TituloSeccion etiqueta="Confirmar visitas" titulo="Llamadas" />
         <label className="campo">Visitas del
           <input type="date" value={fecha} onChange={(e) => setParams(e.target.value ? { fecha: e.target.value } : {}, { replace: true })} />
         </label>

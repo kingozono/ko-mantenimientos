@@ -5,6 +5,8 @@ import {
   SIN_PRIORIDAD, SIN_ZONA, cargarVencimientos, claseEstado, fechaCorta, filtrar, opciones, ordenar,
   type Fila, type Filtros,
 } from '../lib/vencimientos'
+import { TituloSeccion } from '../componentes/ui/Seccion'
+import { Cifras } from '../componentes/ui/Piezas'
 
 type Carga = { tipo: 'cargando' } | { tipo: 'error'; mensaje: string } | { tipo: 'lista'; filas: Fila[] }
 
@@ -43,15 +45,24 @@ export function Vencimientos({ cliente }: { cliente: SupabaseClient }) {
     [filas, filtros.estado, filtros.prioridad, filtros.zona, filtros.texto],
   )
   const hayFiltros = Object.values(filtros).some(Boolean)
+  // Resumen de todos los planes que se ven (sin filtros): lo urgente de un vistazo.
+  const resumen = useMemo(() => [
+    { valor: filas.filter((x) => x.estado === 'VENCIDO').length, texto: 'Vencidos' },
+    { valor: filas.filter((x) => x.dias != null && x.dias >= 0 && x.dias <= 7).length, texto: 'Vencen en 7 días' },
+    { valor: filas.filter((x) => x.prioridad === 'P1').length, texto: 'Prioridad P1' },
+    { valor: filas.filter((x) => x.reclama).length, texto: 'Reclaman' },
+  ], [filas])
 
   return (
-    <section>
+    <section className="vencimientos">
       <div className="titulo-con-accion">
-        <h1>Vencimientos</h1>
+        <TituloSeccion etiqueta="Planes de mantenimiento" titulo="Vencimientos" />
         <button className="secundario" onClick={() => setIntento((n) => n + 1)} disabled={carga.tipo === 'cargando'}>
           Actualizar
         </button>
       </div>
+
+      {carga.tipo === 'lista' && filas.length > 0 && <Cifras etiqueta="Resumen de vencimientos" datos={resumen} />}
 
       <form className="filtros" role="search" onSubmit={(e) => e.preventDefault()}>
         <label>Estado

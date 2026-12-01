@@ -2,7 +2,7 @@
 -- Solo datos ficticios (cliente 9001).
 begin;
 create extension if not exists pgtap with schema extensions;
-select plan(27);
+select plan(28);
 
 insert into auth.users (id) values ('00000000-0000-0000-0000-0000000027a1'), ('00000000-0000-0000-0000-0000000027a2'),
   ('00000000-0000-0000-0000-0000000027a3');
@@ -167,5 +167,17 @@ reset role;
 select is((select v from r where n = 'cerrado_sit'), 'ENTREGADO:REPARACION',
   '26. con el trabajo de la entrega ya cerrado, el equipo sale ENTREGADO');
 select is((select v from r where n = 'cerrado_panel'), '0', '27. … y no se cuenta por entregar');
+-- Un plan dado de baja (baja lógica) no cuenta en las cifras del panel (revisión de #131)
+set local role authenticated;
+select pg_temp.como('00000000-0000-0000-0000-0000000027a1');
+insert into r select 'antes_baja', vencidos || '/' || planes_activos from public.v_panel_oficina;
+reset role;
+update public.planes set activo = false, baja_en = now() where id = '9001-01-01';
+set local role authenticated;
+select pg_temp.como('00000000-0000-0000-0000-0000000027a1');
+insert into r select 'tras_baja', vencidos || '/' || planes_activos from public.v_panel_oficina;
+reset role;
+select is((select v from r where n = 'antes_baja') || ' → ' || (select v from r where n = 'tras_baja'), '1/2 → 0/1',
+  '28. el plan dado de baja deja de contar como vencido y como activo');
 select * from finish();
 rollback;

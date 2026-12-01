@@ -201,6 +201,7 @@ with ven as (
     count(*) filter (where v.reclama)                                as reclaman,
     count(*) filter (where v.situacion = 'ACTIVO')                   as planes_activos
   from public.v_vencimientos v
+  where v.activo     -- los planes dados de baja no cuentan en el panel (revisión de #131)
 ),
 tra as (
   select

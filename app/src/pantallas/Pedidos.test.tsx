@@ -205,7 +205,43 @@ describe('Preparar pedidos', () => {
   })
 })
 
+describe('Preparar: vigencia del fichero devuelto', () => {
+  it('reintento tras perder la respuesta: si otra sesión ya lo importó, no se descarga para importar', async () => {
+    let perder = true
+    const { tablas } = montar('/pedidos/preparar?planes=9001-01-01', { rpc: rpcBase(async (fn) => {
+      if (fn !== 'fn_pedidos_preparar') return ok(1)
+      if (perder) { perder = false; return { data: null, error: { message: 'Gateway timeout' }, status: 504 } }
+      return ok([FICHERO])                       // la base de datos devuelve los bytes guardados
+    }) })
+    await pedido('9001-01-01')
+    await userEvent.click(screen.getByRole('button', { name: /Abrir trabajos/ }))
+    expect(await screen.findByRole('alert')).toHaveTextContent('puede que no se haya guardado')
+    ;(tablas.pedidos_ficheros as Record<string, unknown>[]).find((x) => x.id === 3)!.estado = 'IMPORTADO_LIDER'   // otra sesión
+    await userEvent.click(screen.getByRole('button', { name: 'Comprobar y generar' }))
+    expect(await screen.findByText(/se ha generado PEDIDOS_KO-MTO_20261202_00003.txt/)).toBeInTheDocument()
+    expect(screen.getByRole('alert')).toHaveTextContent('No se ha descargado para importar: El fichero ya está importado en el ERP')
+    expect(descargas).toHaveLength(0)
+  })
+})
+
 describe('Ficheros de pedidos', () => {
+  it('los pendientes y los afectados salen siempre, aunque haya más de cien más recientes; «ver más» para el resto', async () => {
+    const tablas: Record<string, Record<string, unknown>[]> = { ...tablasPedidos(), v_vencimientos: VISTA, centros: CENTROS, zonas: ZONAS }
+    for (let i = 0; i < 120; i++) {
+      const d = String(i).padStart(3, '0')
+      tablas.pedidos_ficheros.push({ id: 1000 + i, nombre_fichero: `PEDIDOS_KO-MTO_20261201_01${d}.txt`, trabajo_ids: [900 + i],
+        estado: 'IMPORTADO_LIDER', generado_en: `2026-12-01T10:${d.slice(1)}:00Z`, importado_en: '2026-12-01T12:00:00Z', contenido: CONTENIDO_HEX })
+    }
+    montar('/pedidos', { tablas })
+    expect(await screen.findByRole('listitem', { name: 'Fichero PEDIDOS_KO-MTO_20261130_00002.txt' })).toBeInTheDocument()   // pendiente
+    expect(screen.getByRole('listitem', { name: 'Fichero PEDIDOS_KO-MTO_20261120_00001.txt' })).toBeInTheDocument()        // afectado
+    expect(screen.getByRole('listitem', { name: 'Fichero PEDIDOS_KO-MTO_20261120_00001.txt' })).toHaveTextContent('REVISAR EN EL ERP')
+    expect(screen.queryByRole('listitem', { name: 'Fichero PEDIDOS_KO-MTO_20261201_01000.txt' })).toBeNull()               // de los más antiguos
+    await userEvent.click(screen.getByRole('button', { name: 'Ver ficheros más antiguos' }))
+    expect(await screen.findByRole('listitem', { name: 'Fichero PEDIDOS_KO-MTO_20261201_01000.txt' })).toBeInTheDocument()
+  })
+
+
   it('lista con su estado y el aviso de pedidos afectados; descarga tal cual', async () => {
     montar('/pedidos')
     const f2 = await screen.findByRole('listitem', { name: 'Fichero PEDIDOS_KO-MTO_20261130_00002.txt' })
@@ -231,18 +267,18 @@ describe('Ficheros de pedidos', () => {
     tablas.v_pedidos_afectados.push({ fichero_id: 2, nombre_fichero: 'PEDIDOS_KO-MTO_20261130_00002.txt', estado_fichero: 'GENERADO',
       trabajo_id: 72, plan_id: '9001-02-01', cambio: 'TRABAJO ANULADO', cambiado_en: '2026-12-01T09:00:00Z', motivo: null,
       accion: 'RETIRAR Y REGENERAR SIN ESE TRABAJO' })
-    tablas.pedidos_ficheros.push({ id: 3, nombre_fichero: 'PEDIDOS_KO-MTO_20261125_00003.txt', trabajo_ids: [65], estado: 'ANULADO',
+    tablas.pedidos_ficheros.push({ id: 4, nombre_fichero: 'PEDIDOS_KO-MTO_20261125_00004.txt', trabajo_ids: [65], estado: 'ANULADO',
       generado_en: '2026-11-25T10:00:00Z', importado_en: null, contenido: CONTENIDO_HEX })
     montar('/pedidos', { tablas })
     const f2 = await screen.findByRole('listitem', { name: 'Fichero PEDIDOS_KO-MTO_20261130_00002.txt' })
     expect(f2).toHaveTextContent('No importes este fichero: retirar y regenerar sin ese trabajo.')
     expect(within(f2).queryByRole('button', { name: 'Descargar para importar' })).toBeNull()
-    const f3 = screen.getByRole('listitem', { name: 'Fichero PEDIDOS_KO-MTO_20261125_00003.txt' })
+    const f3 = screen.getByRole('listitem', { name: 'Fichero PEDIDOS_KO-MTO_20261125_00004.txt' })
     expect(f3).toHaveTextContent('Retirado')
     expect(within(f3).queryByRole('button', { name: 'Descargar para importar' })).toBeNull()
     await userEvent.click(within(f3).getByRole('button', { name: 'Descargar copia (no importar)' }))
     await waitFor(() => expect(descargas).toHaveLength(1))
-    expect(descargas[0].nombre).toBe('NO-IMPORTAR_PEDIDOS_KO-MTO_20261125_00003.txt')
+    expect(descargas[0].nombre).toBe('NO-IMPORTAR_PEDIDOS_KO-MTO_20261125_00004.txt')
   })
 
   it('si otra sesión lo retiró después de cargar la lista, no se descarga para importar y se recarga', async () => {

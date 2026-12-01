@@ -13,6 +13,9 @@ export function tablasPedidos() {
     pedidos_ficheros: [
       { id: 2, nombre_fichero: 'PEDIDOS_KO-MTO_20261130_00002.txt', trabajo_ids: [71, 72], estado: 'GENERADO',
         generado_en: '2026-11-30T10:00:00Z', importado_en: null, contenido: CONTENIDO_HEX },
+      // El que devuelve fn_pedidos_preparar en las pruebas de preparar (ya registrado al generarlo).
+      { id: 3, nombre_fichero: 'PEDIDOS_KO-MTO_20261202_00003.txt', trabajo_ids: [81], estado: 'GENERADO',
+        generado_en: '2026-12-02T09:00:00Z', importado_en: null, contenido: CONTENIDO_HEX },
       { id: 1, nombre_fichero: 'PEDIDOS_KO-MTO_20261120_00001.txt', trabajo_ids: [61], estado: 'IMPORTADO_LIDER',
         generado_en: '2026-11-20T10:00:00Z', importado_en: '2026-11-21T10:00:00Z', contenido: CONTENIDO_HEX },
     ] as Record<string, unknown>[],

@@ -11,7 +11,7 @@ import { Insignia, type TonoInsignia } from '../componentes/ui/Piezas'
 import { hoyEnEspana } from '../lib/fechas'
 import { ClaveGuardado, GuardadoPendiente, esRechazoDefinitivo, textoError } from '../lib/escritura'
 import {
-  DESCRIPCION_POR_DEFECTO, TEXTO_ESTADO_FICHERO, aPedidos, bytesDeBytea, cargarPreparacion, confirmarRevision, contenidoFichero,
+  DESCRIPCION_POR_DEFECTO, PAGINA_FICHEROS, TEXTO_ESTADO_FICHERO, aPedidos, cargarPreparacion, confirmarRevision, contenidoFichero,
   contenidoParaImportar, importable, nombreCopia,
   descargar, leerAfectados, leerFicheros, marcarImportado, preparar, retirar,
   type Afectado, type Fichero, type PedidoBorrador,
@@ -36,7 +36,7 @@ export function PrepararPedidos({ cliente, perfil }: { cliente: SupabaseClient; 
   const [carga, setCarga] = useState<string | null>(null)
   const [ocupado, setOcupado] = useState(false)
   const [error, setError] = useState<string | null>(null)
-  const [hecho, setHecho] = useState<{ nombre: string; n: number } | null>(null)
+  const [hecho, setHecho] = useState<{ nombre: string; n: number; motivo: string | null } | null>(null)
   const clavePlanes = planes.join(',')
 
   const leer = useCallback(() => {
@@ -72,13 +72,21 @@ export function PrepararPedidos({ cliente, perfil }: { cliente: SupabaseClient; 
     setOcupado(true)
     const r = await preparar(cliente, perfil.id, k, r0.pedidos, fecha)
     setOcupado(false)
-    const fila = Array.isArray(r.data) ? r.data[0] as { nombre_fichero: string; contenido: unknown } | undefined : undefined
+    const fila = Array.isArray(r.data) ? r.data[0] as { fichero_id: number; nombre_fichero: string; contenido: unknown } | undefined : undefined
     if (!r.error && fila) {
       clave.olvidar()
       setSinConfirmar(false)
-      const bytes = bytesDeBytea(fila.contenido)
-      if (bytes) descargar(fila.nombre_fichero, bytes)
-      setHecho({ nombre: fila.nombre_fichero, n: pedidos.length })
+      // Un reintento devuelve los bytes guardados aunque, entretanto, el fichero se haya importado,
+      // retirado o afectado: antes de descargarlo para importar se comprueba que sigue vigente.
+      let motivo: string | null = null
+      try {
+        const v = await contenidoParaImportar(cliente, fila.fichero_id)
+        if ('bytes' in v) descargar(fila.nombre_fichero, v.bytes)
+        else motivo = v.motivo
+      } catch (e) {
+        motivo = `No se ha podido comprobar si sigue vigente (${(e as Error).message}). Descárgalo desde la lista.`
+      }
+      setHecho({ nombre: fila.nombre_fichero, n: pedidos.length, motivo })
       return
     }
     if (r.error && esRechazoDefinitivo(r)) { clave.olvidar(); setSinConfirmar(false) } else setSinConfirmar(true)
@@ -91,8 +99,9 @@ export function PrepararPedidos({ cliente, perfil }: { cliente: SupabaseClient; 
         <TituloSeccion etiqueta="Pedidos para el ERP" titulo="Fichero generado" />
         <p className="aviso-linea" role="status">
           {hecho.n === 1 ? 'Se ha abierto 1 trabajo' : `Se han abierto ${hecho.n} trabajos`} y se ha generado {hecho.nombre}.
-          {' '}Si no se ha descargado, descárgalo desde la lista.
+          {hecho.motivo ? '' : ' Si no se ha descargado, descárgalo desde la lista.'}
         </p>
+        {hecho.motivo && <p className="error" role="alert">No se ha descargado para importar: {hecho.motivo}</p>}
         <p><Link className="boton" to="/pedidos">Ver ficheros de pedidos</Link> <Link className="boton secundario" to="/vencimientos">Volver a vencimientos</Link></p>
       </section>
     )
@@ -178,14 +187,19 @@ export function PrepararPedidos({ cliente, perfil }: { cliente: SupabaseClient; 
 const TONO_FICHERO: Record<Fichero['estado'], TonoInsignia> = { GENERADO: 'aviso', IMPORTADO_LIDER: 'ok', ANULADO: 'neutra' }
 
 export function Pedidos({ cliente, perfil }: { cliente: SupabaseClient; perfil: Perfil }) {
-  const [datos, setDatos] = useState<{ ficheros: Fichero[]; afectados: Afectado[] } | { error: string } | null>(null)
+  const [datos, setDatos] = useState<{ ficheros: Fichero[]; afectados: Afectado[]; hayMas: boolean } | { error: string } | null>(null)
+  // Los pendientes y los afectados salen siempre; de los demás, los más recientes (y «ver más»).
+  const [limite, setLimite] = useState(PAGINA_FICHEROS)
   const leer = useCallback(() => {
     let vivo = true
-    Promise.all([leerFicheros(cliente), leerAfectados(cliente)])
-      .then(([ficheros, afectados]) => { if (vivo) setDatos({ ficheros, afectados }) })
+    leerAfectados(cliente)
+      .then(async (afectados) => {
+        const { ficheros, hayMas } = await leerFicheros(cliente, [...new Set(afectados.map((a) => a.fichero_id))], limite)
+        if (vivo) setDatos({ ficheros, afectados, hayMas })
+      })
       .catch((e: Error) => { if (vivo) setDatos({ error: e.message }) })
     return () => { vivo = false }
-  }, [cliente])
+  }, [cliente, limite])
   useEffect(() => leer(), [leer])
 
   return (
@@ -219,6 +233,9 @@ export function Pedidos({ cliente, perfil }: { cliente: SupabaseClient; perfil: 
                     afectado={datos.afectados.find((a) => a.fichero_id === f.id) ?? null} />
                 ))}
               </ul>
+            )}
+            {datos.hayMas && (
+              <p><button className="secundario" onClick={() => setLimite((n) => n + PAGINA_FICHEROS)}>Ver ficheros más antiguos</button></p>
             )}
           </>
         )}

@@ -145,9 +145,27 @@ export type Fichero = { id: number; nombre_fichero: string; trabajo_ids: number[
 export type Afectado = { fichero_id: number; nombre_fichero: string; estado_fichero: string; trabajo_id: number; plan_id: string
   cambio: string; cambiado_en: string | null; motivo: string | null; accion: string }
 
-export async function leerFicheros(cliente: SupabaseClient): Promise<Fichero[]> {
-  return (comprobar(await cliente.from('pedidos_ficheros').select('id, nombre_fichero, trabajo_ids, estado, generado_en, importado_en')
-    .order('generado_en', { ascending: false }).limit(100)) ?? []) as Fichero[]
+const COLUMNAS_FICHERO = 'id, nombre_fichero, trabajo_ids, estado, generado_en, importado_en'
+export const PAGINA_FICHEROS = 100
+
+/**
+ * Ficheros para la lista: TODOS los pendientes de importar y los afectados por cambios (tengan la
+ * antigüedad que tengan: necesitan una acción) y, además, los `limite` más recientes.
+ * Devuelve también si hay más antiguos que ver.
+ */
+export async function leerFicheros(cliente: SupabaseClient, afectados: number[] = [], limite = PAGINA_FICHEROS):
+  Promise<{ ficheros: Fichero[]; hayMas: boolean }> {
+  const [recientes, pendientes, conAviso] = await Promise.all([
+    cliente.from('pedidos_ficheros').select(COLUMNAS_FICHERO).order('generado_en', { ascending: false }).limit(limite + 1).then(comprobar),
+    cliente.from('pedidos_ficheros').select(COLUMNAS_FICHERO).eq('estado', 'GENERADO').order('generado_en', { ascending: false }).then(comprobar),
+    afectados.length === 0 ? Promise.resolve([])
+      : cliente.from('pedidos_ficheros').select(COLUMNAS_FICHERO).in('id', afectados).then(comprobar),
+  ]) as [Fichero[] | null, Fichero[] | null, Fichero[] | null]
+  const r = recientes ?? []
+  const todos = new Map<number, Fichero>()
+  for (const f of [...r.slice(0, limite), ...(pendientes ?? []), ...(conAviso ?? [])]) todos.set(f.id, f)
+  const ficheros = [...todos.values()].sort((a, b) => (a.generado_en < b.generado_en ? 1 : a.generado_en > b.generado_en ? -1 : b.id - a.id))
+  return { ficheros, hayMas: r.length > limite }
 }
 
 export async function leerAfectados(cliente: SupabaseClient): Promise<Afectado[]> {
@@ -175,7 +193,9 @@ export async function contenidoParaImportar(cliente: SupabaseClient, id: number)
     cliente.from('v_pedidos_afectados').select('fichero_id, accion').eq('fichero_id', id).then(comprobar),
   ]) as [{ estado: Fichero['estado']; contenido: unknown } | null, { accion: string }[] | null]
   if (!f) return { motivo: 'El fichero ya no existe.' }
-  if (f.estado !== 'GENERADO') return { motivo: `El fichero ya está ${TEXTO_ESTADO_FICHERO[f.estado].toLowerCase()}: no vale para importar.` }
+  if (f.estado !== 'GENERADO') {
+    return { motivo: `El fichero ya está ${f.estado === 'ANULADO' ? 'retirado' : 'importado en el ERP'}: no vale para importar.` }
+  }
   if ((afectados ?? []).length > 0) return { motivo: `No vale para importar: ${afectados![0].accion.toLowerCase()}.` }
   const bytes = bytesDeBytea(f.contenido)
   return bytes ? { bytes } : { motivo: 'El fichero no tiene contenido guardado.' }

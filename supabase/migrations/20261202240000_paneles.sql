@@ -5,49 +5,104 @@
 --   · v_equipos_situacion: por cada equipo, dónde está (en el cliente, recogido, en taller, terminado,
 --     entregado), qué le queda a su trabajo y cuándo vence su plan. Las filas de un trabajo sin
 --     equipo identificado (por cantidad) también salen, con su cantidad.
--- Las dos son security_invoker: cada perfil ve solo lo que ya le dejan ver los permisos de fila.
+-- Las dos son security_invoker: cada perfil ve solo lo que ya le dejan ver los permisos de fila. La
+-- ubicación física de un equipo identificado sale de fn_equipos_ubicacion (una por equipo, sin
+-- depender de qué trabajos ve el perfil).
 -- Repositorio público: sin datos.
 
 -- ---------------------------------------------------------------------------
--- 1. Dónde está cada equipo, qué queda y cuándo vence (#36)
+-- 1. Ubicación física de cada equipo identificado (revisión de #131)
+--    Un equipo puede estar en dos trabajos abiertos a la vez (un mantenimiento y una reparación del
+--    mismo plan). Su ubicación es UNA: manda el trabajo en el que está fuera del cliente (RECOGIDO,
+--    EN_TALLER, PARCIAL o TERMINADO); si en ninguno lo está, el último que lo movió.
+--    SECURITY DEFINER para que la ubicación no dependa de qué trabajos ve cada perfil: un técnico no
+--    ve el trabajo de otro técnico, pero el equipo no está «en el cliente» por eso. Solo devuelve la
+--    ubicación (sin datos del trabajo); el detalle del trabajo lo da la vista con los permisos de fila.
+-- ---------------------------------------------------------------------------
+create function public.fn_equipos_ubicacion()
+returns table (equipo_id bigint, plan_id text, situacion text, situacion_desde timestamptz,
+               terminado_en date, entregado_en date, trabajo_id bigint, trabajos_abiertos integer)
+language plpgsql
+stable
+security definer
+set search_path = ''
+as $$
+begin
+  if auth.uid() is not null and public.fn_mi_rol() is null then
+    return;                   -- cuenta sin perfil activo: nada
+  end if;
+  return query
+  select distinct on (te.equipo_id)
+         te.equipo_id, w.plan_id, te.situacion, te.actualizado_en, te.terminado_en, te.entregado_en, w.id,
+         (count(*) over (partition by te.equipo_id))::integer
+  from public.trabajo_equipos te
+  join public.trabajos w on w.id = te.trabajo_id
+  where w.estado = 'ABIERTO' and not te.anulado and te.equipo_id is not null
+  order by te.equipo_id,
+           (te.situacion in ('RECOGIDO', 'EN_TALLER', 'PARCIAL', 'TERMINADO')) desc,
+           te.actualizado_en desc, te.id desc;
+end;
+$$;
+revoke all on function public.fn_equipos_ubicacion() from public, anon;
+grant execute on function public.fn_equipos_ubicacion() to authenticated;
+
+-- ---------------------------------------------------------------------------
+-- 2. Dónde está cada equipo, qué queda y cuándo vence (#36)
+--    Una fila por equipo identificado (con su única ubicación) y una por cada fila sin identificar
+--    (por cantidad) de los trabajos abiertos que el perfil puede ver. El trabajo solo se muestra si
+--    el perfil puede verlo; si no, trabajo_id va vacío y trabajo_visible = false.
 -- ---------------------------------------------------------------------------
 create view public.v_equipos_situacion
 with (security_invoker = true)
 as
-with en_trabajo as (
-  -- Filas vigentes de los trabajos abiertos: aquí está el equipo ahora.
-  select te.id as fila_id, te.equipo_id, te.cantidad, te.situacion, te.terminado_en, te.entregado_en,
-         te.actualizado_en, w.id as trabajo_id, w.plan_id, w.tipo, w.donde_se_hace, w.tecnico_id
-  from public.trabajo_equipos te
-  join public.trabajos w on w.id = te.trabajo_id
-  where w.estado = 'ABIERTO' and not te.anulado
+with ub as (
+  select * from public.fn_equipos_ubicacion()
+),
+identificados as (
+  select e.id as equipo_id, e.modelo, e.numero_serie, 1 as cantidad,
+         coalesce(ub.situacion, 'EN_CLIENTE') as situacion, ub.situacion_desde,
+         ub.terminado_en, ub.entregado_en, ub.trabajo_id as trabajo_ubicacion,
+         coalesce(ub.trabajos_abiertos, 0) as trabajos_abiertos,
+         coalesce(ub.plan_id, pe.plan_id) as plan_id, e.donde_se_mantiene
+  from public.equipos e
+  left join ub on ub.equipo_id = e.id
+  left join lateral (
+    select x.plan_id from public.plan_equipos x
+    where x.equipo_id = e.id and x.baja_en is null
+    order by x.alta_en desc, x.id desc limit 1
+  ) pe on true
+  where (ub.equipo_id is not null) or (e.activo and pe.plan_id is not null)
 ),
 filas as (
-  select f.fila_id, f.equipo_id, f.cantidad, f.situacion, f.terminado_en, f.entregado_en,
-         f.actualizado_en as situacion_desde, f.trabajo_id, f.plan_id, f.tipo as trabajo_tipo,
-         f.donde_se_hace, f.tecnico_id
-  from en_trabajo f
+  select null::bigint as fila_id, i.equipo_id, i.modelo, i.numero_serie, i.cantidad, i.situacion,
+         i.situacion_desde, i.terminado_en, i.entregado_en, i.trabajos_abiertos, i.plan_id,
+         w.id as trabajo_id, (i.trabajo_ubicacion is null or w.id is not null) as trabajo_visible,
+         w.tipo as trabajo_tipo, coalesce(w.donde_se_hace, i.donde_se_mantiene) as donde_se_hace, w.tecnico_id
+  from identificados i
+  left join public.trabajos w on w.id = i.trabajo_ubicacion
   union all
-  -- Equipos de un plan vigente que no están en ningún trabajo abierto: en el cliente.
-  select null::bigint, e.id, 1, 'EN_CLIENTE', null::date, null::date, null::timestamptz,
-         null::bigint, pe.plan_id, null::text, e.donde_se_mantiene, null::uuid
-  from public.plan_equipos pe
-  join public.equipos e on e.id = pe.equipo_id
-  where pe.baja_en is null and e.activo
-    and not exists (select 1 from en_trabajo t where t.equipo_id = e.id)
+  -- Filas sin equipo identificado (por cantidad) de los trabajos abiertos visibles.
+  select te.id, null::bigint, null::text, null::text, te.cantidad, te.situacion,
+         te.actualizado_en, te.terminado_en, te.entregado_en, 1, w.plan_id,
+         w.id, true, w.tipo, w.donde_se_hace, w.tecnico_id
+  from public.trabajo_equipos te
+  join public.trabajos w on w.id = te.trabajo_id
+  where w.estado = 'ABIERTO' and not te.anulado and te.equipo_id is null
 )
 select
   f.fila_id,
   f.equipo_id,
-  e.modelo,
-  e.numero_serie,
+  f.modelo,
+  f.numero_serie,
   f.cantidad,
   f.situacion,
   f.situacion_desde,
   ((now() at time zone 'Europe/Madrid')::date - (f.situacion_desde at time zone 'Europe/Madrid')::date) as dias_en_situacion,
   f.terminado_en,
   f.entregado_en,
+  f.trabajos_abiertos,
   f.trabajo_id,
+  f.trabajo_visible,
   f.trabajo_tipo,
   f.donde_se_hace,
   f.tecnico_id,
@@ -71,17 +126,16 @@ from filas f
 join public.planes p   on p.id = f.plan_id
 join public.centros ce on ce.id = p.centro_id
 join public.clientes cl on cl.id = ce.cliente_id
-left join public.equipos e on e.id = f.equipo_id
 left join public.v_trabajos_progreso pr on pr.trabajo_id = f.trabajo_id
 left join public.v_vencimientos v on v.plan_id = f.plan_id;
 
 comment on view public.v_equipos_situacion is
-  'Las tres preguntas (#36): dónde está cada equipo (situación en su trabajo abierto o EN_CLIENTE), qué le queda a su trabajo y cuándo vence su plan.';
+  'Las tres preguntas (#36): dónde está cada equipo (una sola ubicación por equipo identificado), qué le queda a su trabajo y cuándo vence su plan.';
 revoke all on public.v_equipos_situacion from public, anon;
 grant select on public.v_equipos_situacion to authenticated;
 
 -- ---------------------------------------------------------------------------
--- 2. Cifras del panel de oficina (#49): una sola fila
+-- 3. Cifras del panel de oficina (#49): una sola fila
 -- ---------------------------------------------------------------------------
 create view public.v_panel_oficina
 with (security_invoker = true)

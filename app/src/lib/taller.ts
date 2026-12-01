@@ -1,0 +1,75 @@
+// Taller (#30): trabajos del técnico con equipos en el taller, aunque la salida esté cerrada.
+// El técnico termina equipos (todos o parte de un bloque), deja uno pendiente (parcial) o rectifica
+// uno que terminó, con motivo. Todo va por la cola del móvil (#32) y fn_movil_enviar
+// (trabajo_equipo_terminar, trabajo_equipo_situacion, rectificar): aquí solo se LEE.
+import type { SupabaseClient } from '@supabase/supabase-js'
+import { todas } from './vencimientos'
+import type { FilaEquipos, NivelDetalle, Situacion } from './recogida'
+
+/** En el taller: recogidas, en taller o paradas a medias; las terminadas se ven (para rectificar). */
+export const SITUACIONES_TALLER: Situacion[] = ['RECOGIDO', 'EN_TALLER', 'PARCIAL', 'TERMINADO']
+export const POR_HACER: Situacion[] = ['RECOGIDO', 'EN_TALLER', 'PARCIAL']
+
+export type FilaTaller = FilaEquipos & { trabajo_id: number; actualizado_por: string | null }
+
+export type TrabajoTaller = {
+  trabajo_id: number
+  plan_id: string
+  nivel_detalle: NivelDetalle
+  cliente: string
+  centro: string
+  filas: FilaTaller[]
+  porHacer: number              // unidades aún por terminar
+  terminados: number            // unidades terminadas (pendientes de entrega)
+}
+
+type FilaBD = { id: number; trabajo_id: number; equipo_id: number | null; cantidad: number; situacion: Situacion;
+  actualizado_por: string | null; anulado: boolean; equipos: { modelo: string | null; numero_serie: string | null } | null }
+
+function comprobar<T>(r: { data: T | null; error: { message: string } | null }): T {
+  if (r.error) throw new Error(r.error.message)
+  return r.data as T
+}
+
+export async function cargarTaller(cliente: SupabaseClient): Promise<TrabajoTaller[]> {
+  // Por RLS, el técnico solo ve las filas de sus trabajos (o de los sin asignar).
+  const filas = (await todas<FilaBD>(cliente, 'trabajo_equipos',
+    'id, trabajo_id, equipo_id, cantidad, situacion, actualizado_por, anulado, equipos(modelo, numero_serie)', 'id'))
+    .filter((f) => !f.anulado && SITUACIONES_TALLER.includes(f.situacion))
+  const ids = [...new Set(filas.map((f) => f.trabajo_id))]
+  if (ids.length === 0) return []
+  // Solo los trabajos que se hacen en el taller: en uno del centro el equipo nunca sale del cliente
+  // (su «terminado» no es una entrega pendiente).
+  const [progreso, enTaller] = await Promise.all([
+    cliente.from('v_trabajos_progreso').select('trabajo_id, plan_id, estado, nivel_detalle').in('trabajo_id', ids).then(comprobar),
+    cliente.from('trabajos').select('id, donde_se_hace').in('id', ids).eq('donde_se_hace', 'TALLER').then(comprobar),
+  ]) as [{ trabajo_id: number; plan_id: string; estado: string; nivel_detalle: NivelDetalle }[], { id: number; donde_se_hace: string }[]]
+  const taller = new Set((enTaller ?? []).filter((t) => t.donde_se_hace === 'TALLER').map((t) => t.id))
+  const abiertos = (progreso ?? []).filter((p) => p.estado === 'ABIERTO' && taller.has(p.trabajo_id))
+  const planes = abiertos.length === 0 ? [] : comprobar(await cliente.from('planes')
+    .select('id, centros(nombre, clientes(nombre))').in('id', [...new Set(abiertos.map((p) => p.plan_id))])) as unknown as
+    { id: string; centros: { nombre: string | null; clientes: { nombre: string } | null } | null }[]
+  const plan = new Map(planes.map((p) => [p.id, p]))
+
+  return abiertos.map((p) => {
+    const suyas = filas.filter((f) => f.trabajo_id === p.trabajo_id).map((f): FilaTaller => ({
+      id: f.id, trabajo_id: f.trabajo_id, equipo_id: f.equipo_id, cantidad: f.cantidad, situacion: f.situacion,
+      actualizado_por: f.actualizado_por, modelo: f.equipos?.modelo ?? null, numero_serie: f.equipos?.numero_serie ?? null,
+    }))
+    const c = plan.get(p.plan_id)?.centros
+    return {
+      trabajo_id: p.trabajo_id, plan_id: p.plan_id, nivel_detalle: p.nivel_detalle,
+      cliente: c?.clientes?.nombre ?? '', centro: c?.nombre ?? '', filas: suyas,
+      porHacer: suyas.filter((f) => POR_HACER.includes(f.situacion)).reduce((n, f) => n + f.cantidad, 0),
+      terminados: suyas.filter((f) => f.situacion === 'TERMINADO').reduce((n, f) => n + f.cantidad, 0),
+    }
+  })
+    // Lo que queda por hacer, primero; después, por plan.
+    .sort((a, b) => Number(b.porHacer > 0) - Number(a.porHacer > 0) || a.plan_id.localeCompare(b.plan_id) || a.trabajo_id - b.trabajo_id)
+}
+
+/** Nombre corto de una fila: el equipo identificado o el bloque sin identificar. */
+export function nombreFila(f: Pick<FilaEquipos, 'equipo_id' | 'modelo' | 'numero_serie' | 'cantidad'>): string {
+  if (f.equipo_id != null) return `${f.modelo ?? 'Equipo'}${f.numero_serie ? ` · nº ${f.numero_serie}` : ''}`
+  return f.cantidad === 1 ? '1 equipo sin identificar' : `${f.cantidad} equipos sin identificar`
+}

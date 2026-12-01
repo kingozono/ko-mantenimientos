@@ -4,7 +4,7 @@ create extension if not exists pgtap with schema extensions;
 select plan(17);
 
 insert into auth.users (id) values ('00000000-0000-0000-0000-0000000000d3');
-insert into public.usuarios (id, nombre, rol) values ('00000000-0000-0000-0000-0000000000d3', 'Oficina', 'oficina');
+insert into public.usuarios (id, nombre, rol) values ('00000000-0000-0000-0000-0000000000d3', 'Administración', 'administracion');
 
 -- Carga «del Excel» con tres situaciones: envío del ERP (01), corregida a mano (02) y sin dirección (03)
 create function pg_temp.carga(p_dir01 text, p_proc01 text default 'ENVIO_LIDER') returns jsonb language sql as $$
@@ -47,13 +47,15 @@ select is((pg_temp.carga('Calle Envío 01 bis') -> 'correcciones' ->> 'sustituid
 select is((select count(*)::int from public.correcciones_centro
             where centro_id = pg_temp.centro('01') and campo = 'direccion'), 2, '8. historial: la anterior se conserva');
 
--- La oficina corrige la dirección en la app (como authenticated)
+-- Administración corrige la dirección en la app (como authenticated; desde #108, con fn_dato_editar)
 create temp table k (n text primary key, v text);
 grant all on k to authenticated;
 set local role authenticated;
 select set_config('request.jwt.claims', '{"sub":"00000000-0000-0000-0000-0000000000d3","role":"authenticated"}', true);
-update public.centros set direccion = 'Calle Buena 01' where numero = '01';
-update public.centros set telefono = null where numero = '02';
+select public.fn_dato_editar('00000000-0000-0000-0000-00000000d301', 'centros', pg_temp.centro('01')::text,
+  '{"direccion": "Calle Buena 01"}', jsonb_build_object('direccion', (select direccion from public.centros where numero = '01')));
+select public.fn_dato_editar('00000000-0000-0000-0000-00000000d302', 'centros', pg_temp.centro('02')::text,
+  '{"telefono": null}', jsonb_build_object('telefono', (select telefono from public.centros where numero = '02')));
 reset role;
 select is((select procedencia || ':' || valor || ':' || autor::text from public.correcciones_centro
             where centro_id = pg_temp.centro('01') and campo = 'direccion' and estado = 'VIGENTE'),

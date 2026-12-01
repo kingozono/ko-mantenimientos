@@ -114,6 +114,9 @@ export function RutaDia({ cliente, usuarioId }: { cliente: SupabaseClient; usuar
                     {p.accion === 'RECOGIDA' && p.trabajo_id != null && p.confirmacion !== 'APLAZADA' && (
                       <Link className="boton" to={`/trabajos/${p.trabajo_id}/recogida`}><Icono nombre="furgoneta" />Registrar recogida</Link>
                     )}
+                    {p.accion === 'ENTREGA' && p.trabajo_id != null && p.confirmacion !== 'APLAZADA' && (
+                      <Link className="boton" to={`/trabajos/${p.trabajo_id}/entrega`}><Icono nombre="furgoneta" />Registrar entrega</Link>
+                    )}
                     {mapa && <a className="boton" href={mapa} target="_blank" rel="noopener noreferrer"><Icono nombre="ruta" />Cómo llegar</a>}
                     {tel && <a className="boton secundario" href={tel}><Icono nombre="telefono" />Llamar</a>}
                   </div>

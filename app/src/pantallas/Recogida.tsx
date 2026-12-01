@@ -8,6 +8,8 @@ import { TEXTO_ESTADO, type Anotacion } from '../lib/cola/tipos'
 import { useSesion } from '../lib/sesion'
 import { hoyEnEspana } from '../lib/salidas'
 import { FotosRegistro } from '../componentes/FotosRegistro'
+import { TituloSeccion } from '../componentes/ui/Seccion'
+import { Insignia, type TonoInsignia } from '../componentes/ui/Piezas'
 import { cargarTrabajo, resumenDetalle, TEXTO_NIVEL, TEXTO_SITUACION, yaRecogido, type TrabajoRecogida } from '../lib/recogida'
 
 type Estado =
@@ -15,6 +17,10 @@ type Estado =
   | { tipo: 'ok'; trabajo: TrabajoRecogida }
   | { tipo: 'no_existe' }
   | { tipo: 'sin_datos'; sinRed: boolean; mensaje: string }
+
+const TONO_SITUACION: Record<string, TonoInsignia> = {
+  EN_CLIENTE: 'neutra', RECOGIDO: 'info', EN_TALLER: 'info', PARCIAL: 'aviso', TERMINADO: 'ok', ENTREGADO: 'ok',
+}
 
 const CLASE: Record<Anotacion['estado'], string> = {
   PENDIENTE: 'estado-ambar',
@@ -127,13 +133,11 @@ function PantallaRecogida({ cliente, trabajoId }: { cliente: SupabaseClient; tra
 
   return (
     <section className="recogida">
-      <p><Link to="/anotaciones">Ver anotaciones</Link></p>
-      <h1>Recogida · trabajo {trabajoId}</h1>
-      {trabajo && (
-        <p className="suave">
-          <span className="mono">{trabajo.plan_id}</span> {trabajo.cliente}{trabajo.centro ? ` · ${trabajo.centro}` : ''}
-        </p>
-      )}
+      <div className="titulo-con-accion">
+        <TituloSeccion etiqueta="Recogida" titulo={`Trabajo ${trabajoId}`}
+          sub={trabajo ? <><span className="mono">{trabajo.plan_id}</span> · {trabajo.cliente}{trabajo.centro ? ` · ${trabajo.centro}` : ''}</> : undefined} />
+        <Link className="boton secundario" to="/anotaciones">Ver anotaciones</Link>
+      </div>
       {estado.tipo === 'sin_datos' && (
         <p className="aviso-linea" role="status">
           {estado.sinRed
@@ -149,15 +153,17 @@ function PantallaRecogida({ cliente, trabajoId }: { cliente: SupabaseClient; tra
       {trabajo && (
         <div className="bloque">
           <h2>Equipos</h2>
-          <p><span className="etiqueta">{TEXTO_NIVEL[trabajo.nivel_detalle]}</span> {resumenDetalle(trabajo)}</p>
+          <p className="resumen-detalle"><Insignia tono="marca">{TEXTO_NIVEL[trabajo.nivel_detalle]}</Insignia> <span>{resumenDetalle(trabajo)}</span></p>
           {trabajo.filas.length > 0 && (
             <ul className="lista-equipos">
               {trabajo.filas.map((f) => (
                 <li key={f.id}>
-                  {f.equipo_id != null
-                    ? <span>{f.modelo ?? 'Equipo'}{f.numero_serie ? ` · nº ${f.numero_serie}` : ''}</span>
-                    : <span>{f.cantidad} sin identificar</span>}
-                  <span className="suave"> · {TEXTO_SITUACION[f.situacion]}</span>
+                  <div className="equipo-cabeza">
+                    {f.equipo_id != null
+                      ? <span>{f.modelo ?? 'Equipo'}{f.numero_serie ? ` · nº ${f.numero_serie}` : ''}</span>
+                      : <span>{f.cantidad} sin identificar</span>}
+                    <Insignia tono={TONO_SITUACION[f.situacion] ?? 'neutra'}>{TEXTO_SITUACION[f.situacion]}</Insignia>
+                  </div>
                   <FotosRegistro tabla="trabajo_equipos" registroId={f.id}
                     descripcion={`Foto · ${f.equipo_id != null ? (f.modelo ?? 'Equipo') : `${f.cantidad} sin identificar`} · ${etiqueta}`} />
                 </li>

@@ -97,7 +97,7 @@ function PantallaTaller({ cliente, usuarioId }: { cliente: SupabaseClient; usuar
           <p className="suave">{t.cliente}{t.centro ? ` · ${t.centro}` : ''}</p>
           <p className="resumen-taller">
             {t.porHacer > 0 ? <Insignia tono="aviso">{t.porHacer} por terminar</Insignia> : <Insignia tono="ok">Todo terminado</Insignia>}
-            {t.terminados > 0 && <Insignia tono="neutra">{t.terminados} terminados, por entregar</Insignia>}
+            {t.terminados > 0 && <Insignia tono="neutra">{t.terminados === 1 ? "1 terminado" : `${t.terminados} terminados`}, por entregar</Insignia>}
           </p>
           <ul className="filas-taller">
             {t.filas.map((f) => (

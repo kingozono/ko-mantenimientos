@@ -1,6 +1,14 @@
 /* Entrega (técnico, móvil) */
+.entrega .bloque { margin: var(--esp-3) 0; padding: var(--esp-4); }
+/* Títulos de bloque como etiqueta, igual que la recogida. */
+.entrega .bloque h2 {
+  margin: 0 0 var(--esp-2); font-size: 0.8125rem; font-weight: var(--peso-titulo); letter-spacing: 0.1em;
+  text-transform: uppercase; color: var(--color-accion);
+}
+.entrega .bloque h2 .suave { text-transform: none; letter-spacing: 0; font-weight: var(--peso-normal); color: var(--color-suave); }
+.entrega .titulo-con-accion { align-items: flex-start; flex-wrap: wrap; }
 .lista-entrega { list-style: none; padding: 0; margin: 0.5rem 0; display: flex; flex-direction: column; gap: 0.4rem; }
-.fila-entrega { border-top: 1px solid var(--color-borde); padding-top: 0.5rem; }
+.fila-entrega { border-top: 1px solid var(--color-borde); padding-top: 0.5rem; display: flex; justify-content: space-between; align-items: center; gap: var(--esp-2); flex-wrap: wrap; color: var(--color-tinta); }
 .fila-entrega label { display: inline-flex; align-items: center; gap: 0.4rem; min-height: var(--toque); }
 .fila-entrega input[type='checkbox'] { width: 1.25rem; height: 1.25rem; }
 .form-entrega { display: flex; flex-direction: column; gap: 0.5rem; }

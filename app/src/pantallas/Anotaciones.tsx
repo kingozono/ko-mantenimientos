@@ -1,6 +1,8 @@
 // Lo que el técnico ha anotado en este móvil y si ya llegó a la oficina.
 import { useCola } from '../lib/cola/ProveedorCola'
 import { TEXTO_ESTADO, type Anotacion } from '../lib/cola/tipos'
+import { TituloSeccion } from '../componentes/ui/Seccion'
+import { Cifras } from '../componentes/ui/Piezas'
 
 const hora = (iso: string) =>
   new Date(iso).toLocaleString('es-ES', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' })
@@ -15,9 +17,9 @@ const CLASE: Record<Anotacion['estado'], string> = {
 export function Anotaciones() {
   const { anotaciones, pendientes, pendientesOtros, enviando, parada, enviarAhora } = useCola()
   return (
-    <section>
+    <section className="anotaciones">
       <div className="titulo-con-accion">
-        <h1>Anotaciones</h1>
+        <TituloSeccion etiqueta="Cola del móvil" titulo="Anotaciones" />
         <button onClick={() => void enviarAhora()} disabled={enviando || pendientes === 0}>
           {enviando ? 'Enviando…' : 'Enviar ahora'}
         </button>
@@ -33,12 +35,19 @@ export function Anotaciones() {
           En este móvil hay {pendientesOtros} anotación{pendientesOtros > 1 ? 'es' : ''} de otra cuenta. Se enviarán cuando esa persona entre.
         </p>
       )}
+      {anotaciones.length > 0 && (
+        <Cifras etiqueta="Resumen de las anotaciones" datos={[
+          { valor: anotaciones.filter((a) => a.estado === 'PENDIENTE').length, texto: 'Sin enviar' },
+          { valor: anotaciones.filter((a) => a.estado === 'REGISTRADA' || a.estado === 'CONFLICTO').length, texto: 'Enviadas' },
+          { valor: anotaciones.filter((a) => a.estado === 'RECHAZADA').length, texto: 'No aplicadas' },
+        ]} />
+      )}
       {anotaciones.length === 0 ? (
         <p>No hay anotaciones en este móvil.</p>
       ) : (
         <ul className="lista-anotaciones">
           {anotaciones.map((a) => (
-            <li key={a.clave}>
+            <li key={a.clave} className={`anotacion anotacion-${a.estado.toLowerCase()}`}>
               <div className="anotacion-cabeza">
                 <strong>{a.descripcion}</strong>
                 <span className={`estado ${CLASE[a.estado]}`}>{TEXTO_ESTADO[a.estado]}</span>

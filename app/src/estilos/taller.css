@@ -6,5 +6,5 @@
 .fila-taller { border-top: 1px solid var(--color-borde); padding-top: 0.6rem; }
 .fila-taller-cabeza { display: flex; justify-content: space-between; align-items: center; gap: 0.5rem; flex-wrap: wrap; }
 .fila-taller .botones { margin: 0.5rem 0 0; }
-.fila-taller .botones button { min-height: var(--toque-grande); flex: 1 1 140px; }
+.fila-taller .botones button { min-height: var(--toque-grande); flex: 1 1 140px; padding: 0 0.6rem; white-space: nowrap; }
 .form-taller { margin-top: 0.5rem; display: flex; flex-direction: column; gap: 0.4rem; }

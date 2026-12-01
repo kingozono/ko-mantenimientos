@@ -5,6 +5,9 @@ import { Link, useSearchParams } from 'react-router-dom'
 import type { SupabaseClient } from '@supabase/supabase-js'
 import { cargarRuta, enlaceMapas, enlaceTelefono, guardarCopia, hoyEnEspana, leerCopia, type Accion, type Ruta } from '../lib/ruta'
 import { fechaCorta } from '../lib/vencimientos'
+import { TituloSeccion } from '../componentes/ui/Seccion'
+import { Insignia, type TonoInsignia } from '../componentes/ui/Piezas'
+import { Icono } from '../componentes/ui/Icono'
 
 const ACCION: Record<Accion, string> = {
   RECOGIDA: 'Recogida',
@@ -12,10 +15,10 @@ const ACCION: Record<Accion, string> = {
   MANTENIMIENTO_CENTRO: 'Mantenimiento en el centro',
   REPARACION: 'Reparación',
 }
-const CONFIRMACION: Record<string, string> = {
-  CONFIRMADA: 'Confirmada',
-  SIN_RESPUESTA: 'Sin respuesta',
-  APLAZADA: 'Aplazada',
+const CONFIRMACION: Record<string, { texto: string; tono: TonoInsignia }> = {
+  CONFIRMADA: { texto: 'Confirmada', tono: 'ok' },
+  SIN_RESPUESTA: { texto: 'Sin respuesta', tono: 'aviso' },
+  APLAZADA: { texto: 'Aplazada', tono: 'neutra' },
 }
 
 // Cada estado lleva de quién y de qué día es: solo se pinta si coincide con el usuario y la fecha
@@ -61,7 +64,7 @@ export function RutaDia({ cliente, usuarioId }: { cliente: SupabaseClient; usuar
   if (estado.tipo === 'error') {
     return (
       <section>
-        <h1>Ruta del {fechaCorta(fecha)}</h1>
+        <TituloSeccion etiqueta="Tu ruta" titulo={`Ruta del ${fechaCorta(fecha)}`} />
         <p className="error" role="alert">No se ha podido leer la ruta: {estado.mensaje}</p>
         <button onClick={leer}>Reintentar</button>
       </section>
@@ -73,7 +76,7 @@ export function RutaDia({ cliente, usuarioId }: { cliente: SupabaseClient; usuar
   return (
     <section className="ruta">
       <div className="titulo-con-accion">
-        <h1>Ruta del {fechaCorta(fecha)}</h1>
+        <TituloSeccion etiqueta="Tu ruta" titulo={`Ruta del ${fechaCorta(fecha)}`} />
         <button className="secundario" onClick={leer}>Actualizar</button>
       </div>
       {copia && (
@@ -96,8 +99,8 @@ export function RutaDia({ cliente, usuarioId }: { cliente: SupabaseClient; usuar
                     <span className="parada-num" aria-hidden="true">{i + 1}</span>
                     <div>
                       <div className="parada-accion">
-                        {ACCION[p.accion]}{p.cita_hora ? ` · ${p.cita_hora.slice(0, 5)}` : ''}
-                        {CONFIRMACION[p.confirmacion] && <span className={`etiqueta conf-${p.confirmacion.toLowerCase()}`}>{CONFIRMACION[p.confirmacion]}</span>}
+                        <span>{ACCION[p.accion]}{p.cita_hora ? ` · ${p.cita_hora.slice(0, 5)}` : ''}</span>
+                        {CONFIRMACION[p.confirmacion] && <Insignia tono={CONFIRMACION[p.confirmacion].tono}>{CONFIRMACION[p.confirmacion].texto}</Insignia>}
                       </div>
                       <div className="parada-cliente">{p.cliente}{p.centro ? ` · ${p.centro}` : ''}</div>
                     </div>
@@ -109,13 +112,13 @@ export function RutaDia({ cliente, usuarioId }: { cliente: SupabaseClient; usuar
                   {p.notas && <div className="parada-notas">{p.notas}</div>}
                   <div className="parada-botones">
                     {p.accion === 'RECOGIDA' && p.trabajo_id != null && p.confirmacion !== 'APLAZADA' && (
-                      <Link className="boton" to={`/trabajos/${p.trabajo_id}/recogida`}>Registrar recogida</Link>
+                      <Link className="boton accion-visita" to={`/trabajos/${p.trabajo_id}/recogida`}><Icono nombre="furgoneta" />Registrar recogida</Link>
                     )}
                     {p.accion === 'ENTREGA' && p.trabajo_id != null && p.confirmacion !== 'APLAZADA' && (
-                      <Link className="boton" to={`/trabajos/${p.trabajo_id}/entrega`}>Registrar entrega</Link>
+                      <Link className="boton accion-visita" to={`/trabajos/${p.trabajo_id}/entrega`}><Icono nombre="furgoneta" />Registrar entrega</Link>
                     )}
-                    {mapa && <a className="boton" href={mapa} target="_blank" rel="noopener noreferrer">Cómo llegar</a>}
-                    {tel && <a className="boton secundario" href={tel}>Llamar</a>}
+                    {mapa && <a className="boton" href={mapa} target="_blank" rel="noopener noreferrer"><Icono nombre="ruta" />Cómo llegar</a>}
+                    {tel && <a className="boton secundario" href={tel}><Icono nombre="telefono" />Llamar</a>}
                   </div>
                 </li>
               )

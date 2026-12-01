@@ -14,6 +14,12 @@ import { hoyEnEspana } from '../lib/salidas'
 import { TEXTO_SITUACION, resumenDetalle, TEXTO_NIVEL } from '../lib/recogida'
 import { cargarEntrega, guardarCopiaEntrega, leerCopiaEntrega, nombreFilaEntrega, type TrabajoEntrega } from '../lib/entrega'
 import { CODIGO_OTRA_CUENTA, rpcComoUsuario } from '../lib/cola/envio'
+import { TituloSeccion } from '../componentes/ui/Seccion'
+import { Insignia, type TonoInsignia } from '../componentes/ui/Piezas'
+
+const TONO_SITUACION: Record<string, TonoInsignia> = {
+  EN_CLIENTE: 'neutra', RECOGIDO: 'info', EN_TALLER: 'info', PARCIAL: 'aviso', TERMINADO: 'ok', ENTREGADO: 'ok',
+}
 
 type Estado =
   | { tipo: 'cargando' }
@@ -151,13 +157,11 @@ function PantallaEntrega({ cliente, trabajoId, usuarioId }: { cliente: SupabaseC
 
   return (
     <section className="entrega">
-      <p><Link to="/anotaciones">Ver anotaciones</Link></p>
-      <h1>Entrega · trabajo {trabajoId}</h1>
-      {trabajo && (
-        <p className="suave">
-          <span className="mono">{trabajo.plan_id}</span> {trabajo.cliente}{trabajo.centro ? ` · ${trabajo.centro}` : ''}
-        </p>
-      )}
+      <div className="titulo-con-accion">
+        <TituloSeccion etiqueta="Entrega" titulo={`Trabajo ${trabajoId}`}
+          sub={trabajo ? <><span className="mono">{trabajo.plan_id}</span> · {trabajo.cliente}{trabajo.centro ? ` · ${trabajo.centro}` : ''}</> : undefined} />
+        <Link className="boton secundario" to="/anotaciones">Ver anotaciones</Link>
+      </div>
       {estado.tipo === 'sin_datos' && (
         <p className="aviso-linea" role="status">
           {estado.sinRed ? 'Sin conexión no se pueden leer los equipos del trabajo.' : `No se han podido leer los equipos del trabajo (${estado.mensaje}).`}
@@ -183,7 +187,7 @@ function PantallaEntrega({ cliente, trabajoId, usuarioId }: { cliente: SupabaseC
         <h2>Equipos</h2>
         {trabajo ? (
           <>
-            <p><span className="etiqueta">{TEXTO_NIVEL[trabajo.nivel_detalle]}</span> {resumenDetalle(trabajo)}</p>
+            <p className="resumen-detalle"><Insignia tono="marca">{TEXTO_NIVEL[trabajo.nivel_detalle]}</Insignia> <span>{resumenDetalle(trabajo)}</span></p>
             <p className="suave pequeno">{trabajo.terminados} terminados · {trabajo.entregados} entregados{trabajo.alcance != null ? ` · ${trabajo.pendientes} por terminar` : ''}</p>
             <ul className="lista-entrega">
               {trabajo.filas.map((f) => (
@@ -198,7 +202,7 @@ function PantallaEntrega({ cliente, trabajoId, usuarioId }: { cliente: SupabaseC
                       {' '}{nombreFilaEntrega(f)}
                     </label>
                   ) : <span>{nombreFilaEntrega(f)}</span>}
-                  <span className="suave"> · {TEXTO_SITUACION[f.situacion]}</span>
+                  <Insignia tono={TONO_SITUACION[f.situacion] ?? 'neutra'}>{TEXTO_SITUACION[f.situacion]}</Insignia>
                 </li>
               ))}
             </ul>

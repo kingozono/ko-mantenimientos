@@ -2,6 +2,8 @@ import { useCallback, useEffect, useState } from 'react'
 import { Link, useParams } from 'react-router-dom'
 import type { SupabaseClient } from '@supabase/supabase-js'
 import { AvisoConflictos } from '../componentes/AvisoConflictos'
+import { AvisosPlan } from '../componentes/AvisosPlan'
+import type { Perfil } from '../lib/sesion'
 import { TituloSeccion } from '../componentes/ui/Seccion'
 import { claseEstado, fechaCorta } from '../lib/vencimientos'
 import { cargarFicha, fechaHora, nombreEvento, situacionFisica, titularVencimiento, type Ficha } from '../lib/ficha'
@@ -12,7 +14,7 @@ const TEXTO_DETALLE: Record<string, string> = {
   IDENTIFICADOS: 'Equipos identificados', CANTIDAD: 'Por cantidad', MIXTO: 'Mixto', SIN_CANTIDAD: 'Sin cantidad',
 }
 
-export function FichaPlan({ cliente }: { cliente: SupabaseClient }) {
+export function FichaPlan({ cliente, perfil }: { cliente: SupabaseClient; perfil: Perfil }) {
   const { planId = '' } = useParams()
   const [carga, setCarga] = useState<Carga>({ tipo: 'cargando' })
 
@@ -39,6 +41,7 @@ export function FichaPlan({ cliente }: { cliente: SupabaseClient }) {
         sub={[c?.nombre, c?.direccion, [c?.codigo_postal, c?.poblacion].filter(Boolean).join(' ')].filter(Boolean).join(' · ') || 'Sin dirección'} />
 
       <AvisoConflictos conflictos={conflictos} cliente={cliente} alResolver={leer} />
+      <AvisosPlan cliente={cliente} perfil={perfil} planId={plan.id} alCambiar={leer} />
 
       <div className="resumen-plan">
         <div className="bloque">
@@ -46,7 +49,7 @@ export function FichaPlan({ cliente }: { cliente: SupabaseClient }) {
           <p className="titular">
             <span className={`estado ${claseEstado(venc?.estado ?? '—')}`}>{titularVencimiento(venc, plan.situacion)}</span>
             {venc?.prioridad && <span className={`prioridad p${venc.prioridad.slice(1)}`}>{venc.prioridad}</span>}
-            {plan.reclama && <span className="reclama">Reclama</span>}
+            {(venc?.reclama ?? plan.reclama) && <span className="reclama">Reclama</span>}
           </p>
           <ul className="datos">
             <li>Último servicio vigente: {fechaCorta(venc?.ultimo_servicio_vigente ?? null)}</li>

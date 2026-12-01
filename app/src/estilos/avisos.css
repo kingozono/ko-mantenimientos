@@ -1,0 +1,38 @@
+/* Avisos (#114): llamadas recibidas */
+.avisos .pestanas, .ficha .pestanas { display: flex; flex-wrap: wrap; gap: var(--esp-1); margin: var(--esp-4) 0 var(--esp-3); border-bottom: 1px solid var(--color-borde); }
+.avisos .pestanas a {
+  display: inline-flex; align-items: center; min-height: var(--toque); padding: 0 var(--esp-3); text-decoration: none;
+  color: var(--color-texto); border-bottom: 3px solid transparent; font-weight: var(--peso-medio);
+}
+.avisos .pestanas a[aria-current='page'] { color: var(--color-accion); border-bottom-color: var(--color-accion); }
+.avisos .filtro-tipo { max-width: 280px; margin-bottom: var(--esp-3); display: flex; flex-direction: column; gap: var(--esp-1); }
+.lista-avisos { list-style: none; padding: 0; margin: 0 0 var(--esp-3); display: flex; flex-direction: column; gap: var(--esp-2); }
+.lista-avisos .tarjeta-aviso {
+  background: var(--color-superficie); border: 1px solid var(--color-borde); border-left-width: 4px;
+  border-radius: var(--radio-tarjeta); padding: var(--esp-3) var(--esp-4); display: flex; flex-direction: column; gap: var(--esp-1);
+}
+.lista-avisos .tipo-incidencia { border-left-color: var(--color-error); }
+.lista-avisos .tipo-pedido_mantenimiento { border-left-color: var(--color-aviso); }
+.lista-avisos .tipo-reparacion { border-left-color: var(--color-info); }
+.lista-avisos .tipo-presupuesto { border-left-color: var(--color-borde-fuerte); }
+.aviso-cabeza { display: flex; gap: var(--esp-2); align-items: center; flex-wrap: wrap; }
+.aviso-descripcion { margin: var(--esp-1) 0; color: var(--color-tinta); }
+.aviso-resolucion { margin: var(--esp-1) 0 0; }
+.lista-avisos .botones { margin-top: var(--esp-2); }
+.form-aviso { display: flex; flex-direction: column; gap: var(--esp-3); margin-top: var(--esp-2); }
+.form-aviso .campo { display: flex; flex-direction: column; gap: var(--esp-1); }
+.form-aviso fieldset { border: 0; padding: 0; margin: 0; }
+.form-aviso legend { margin-bottom: var(--esp-1); font-weight: var(--peso-medio); }
+.form-aviso .fila-campos { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: var(--esp-3); }
+.destinos { list-style: none; padding: 0; margin: var(--esp-2) 0 0; display: flex; flex-direction: column; gap: var(--esp-1); max-height: 22rem; overflow: auto; }
+.destinos button { width: 100%; text-align: left; justify-content: flex-start; }
+.destino-elegido { display: flex; gap: var(--esp-3); align-items: center; flex-wrap: wrap; margin: 0; }
+.nuevo-aviso { margin: var(--esp-3) 0; padding: var(--esp-4); }
+.nuevo-aviso h2, .avisos-plan h2 {
+  margin: 0 0 var(--esp-2); font-size: 0.8125rem; font-weight: var(--peso-titulo); letter-spacing: 0.1em;
+  text-transform: uppercase; color: var(--color-accion);
+}
+.avisos-plan { margin: var(--esp-3) 0; }
+.avisos-plan details { margin-bottom: var(--esp-3); }
+.avisos-plan summary { cursor: pointer; min-height: var(--toque); display: flex; align-items: center; }
+.form-aviso fieldset.sin-marco { display: flex; flex-direction: column; gap: var(--esp-3); min-width: 0; }

@@ -24,6 +24,8 @@ export type Plan = {
 
 export type Vencimiento = {
   plan_id: string; estado: string; prioridad: string | null; vencimiento: string | null; dias: number | null
+  /** Del plan o por una incidencia abierta (#113). */
+  reclama?: boolean | null
   ultimo_servicio_vigente: string | null; periodicidad_aplicada: number | null; periodicidad_origen: string | null
 }
 

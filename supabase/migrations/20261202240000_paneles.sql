@@ -49,25 +49,27 @@ begin
          u.visible,
          case when u.visible then u.n end
   from (
-    select distinct on (te.equipo_id)
-           te.equipo_id, w.plan_id, te.situacion, te.actualizado_en, te.terminado_en, te.entregado_en,
-           w.donde_se_hace, w.id as trabajo_id,
-           -- Fuera del cliente: recogido o en taller, o parcial/terminado en un trabajo de TALLER
-           -- (en un trabajo en el CENTRO, terminado significa mantenido allí).
-           (te.situacion in ('RECOGIDO', 'EN_TALLER')
-            or (te.situacion in ('PARCIAL', 'TERMINADO') and w.donde_se_hace = 'TALLER')) as fuera,
-           -- Mismo criterio que tecnico_lee / fn_trabajo_es_mio: el suyo o uno sin técnico.
-           coalesce(auth.uid() is null or public.fn_es_oficina()
-                    or (public.fn_es_tecnico() and (w.tecnico_id is null or w.tecnico_id = auth.uid())),
-                    false) as visible,
-           (count(*) over (partition by te.equipo_id))::integer as n
-    from public.trabajo_equipos te
-    join public.trabajos w on w.id = te.trabajo_id
-    where w.estado = 'ABIERTO' and not te.anulado and te.equipo_id is not null
-    order by te.equipo_id,
+    select distinct on (b.equipo_id)
+           b.*,
+           -- Recuento solo de los trabajos abiertos que este perfil puede ver (revisión de #131):
+           -- no revela que existe un trabajo ajeno del mismo equipo.
+           (count(*) filter (where b.visible) over (partition by b.equipo_id))::integer as n
+    from (
+      select te.equipo_id, te.id as te_id, w.plan_id, te.situacion, te.actualizado_en, te.terminado_en,
+             te.entregado_en, w.donde_se_hace, w.id as trabajo_id,
+             -- Fuera del cliente: recogido o en taller, o parcial/terminado en un trabajo de TALLER
+             -- (en un trabajo en el CENTRO, terminado significa mantenido allí).
              (te.situacion in ('RECOGIDO', 'EN_TALLER')
-              or (te.situacion in ('PARCIAL', 'TERMINADO') and w.donde_se_hace = 'TALLER')) desc,
-             te.actualizado_en desc, te.id desc
+              or (te.situacion in ('PARCIAL', 'TERMINADO') and w.donde_se_hace = 'TALLER')) as fuera,
+             -- Mismo criterio que tecnico_lee / fn_trabajo_es_mio: el suyo o uno sin técnico.
+             coalesce(auth.uid() is null or public.fn_es_oficina()
+                      or (public.fn_es_tecnico() and (w.tecnico_id is null or w.tecnico_id = auth.uid())),
+                      false) as visible
+      from public.trabajo_equipos te
+      join public.trabajos w on w.id = te.trabajo_id
+      where w.estado = 'ABIERTO' and not te.anulado and te.equipo_id is not null
+    ) b
+    order by b.equipo_id, b.fuera desc, b.actualizado_en desc, b.te_id desc
   ) u;
 end;
 $$;

@@ -2,7 +2,7 @@
 -- Solo datos ficticios (cliente 9001).
 begin;
 create extension if not exists pgtap with schema extensions;
-select plan(22);
+select plan(23);
 
 insert into auth.users (id) values ('00000000-0000-0000-0000-0000000027a1'), ('00000000-0000-0000-0000-0000000027a2'),
   ('00000000-0000-0000-0000-0000000027a3');
@@ -74,6 +74,9 @@ insert into r select 'te3_datos', string_agg(concat_ws(':', situacion, coalesce(
   from public.fn_equipos_ubicacion() where not trabajo_visible;
 insert into r select 'te3_fn', string_agg(coalesce(trabajo_id::text, '-') || ':' || trabajo_visible::text, ',' order by equipo_id)
   from public.fn_equipos_ubicacion() where trabajo_id is distinct from (select id from t2);
+-- El técnico 3 tiene el trabajo que fija la ubicación de FIC-02-1; el del técnico 2 no lo ve: recuento 1
+insert into r select 'te3_n', (select trabajos_abiertos::text from public.fn_equipos_ubicacion()
+  where trabajo_id = (select id from t2));
 insert into r select 'te3_01', string_agg(numero_serie || ':' || situacion || ':' || trabajo_visible::text, ',' order by numero_serie)
   from public.v_equipos_situacion where numero_serie like 'FIC-01-%';
 reset role;
@@ -101,6 +104,8 @@ select is((select v from r where n = 'te3_fn'), '-:false,-:false',
   '17. llamada directa a la función: el técnico no recibe ids de trabajos ajenos');
 select is((select v from r where n = 'te3_datos'), 'EN_TALLER:-:-:-:-:-,EN_TALLER:-:-:-:-:-',
   '21. trabajo ajeno: solo la ubicación física, sin plan, fechas, lugar ni recuento');
+select is((select v from r where n = 'te3_n'), '1',
+  '23. el recuento solo cuenta los trabajos que ve quien consulta (oficina ve 2, el técnico 1)');
 select is((select v from r where n = 'te2_fn'), '2', '18. … y el técnico del trabajo sí recibe los suyos');
 select is((select count(*)::int from public.fn_equipos_ubicacion()), 3, '15. la ubicación sale una vez por equipo en trabajo abierto');
 select ok(has_table_privilege('authenticated', 'public.v_panel_oficina', 'select'), '6. authenticated lee el panel');

@@ -138,6 +138,13 @@ export function RutaSalida({ cliente }: { cliente: SupabaseClient }) {
           {errorForm && <p className="error" role="alert">{errorForm}</p>}
         </form>
       )}
+      {paradas.length > 0 && (
+        <p className="ruta-siguiente">
+          <Link className="boton secundario" to={`/pedidos/preparar?planes=${encodeURIComponent([...new Set(paradas.map((p) => p.plan_id))].join(','))}`}>
+            Preparar pedidos de esta salida ({new Set(paradas.map((p) => p.plan_id)).size})
+          </Link>
+        </p>
+      )}
       {aplazadas > 0 && <p className="suave pequeno">{aplazadas === 1 ? 'Una parada aplazada no entra' : `${aplazadas} paradas aplazadas no entran`} en la ruta.</p>}
 
       {resultado && 'error' in resultado && <p className="error" role="alert">{resultado.error}</p>}

@@ -20,3 +20,4 @@
 .ruta-tramos { margin-top: var(--esp-3); }
 .ruta-tramos .botones { display: flex; flex-wrap: wrap; gap: var(--esp-2); }
 .ruta-tramos .boton span { margin-left: 0.15rem; }
+.ruta-salida .ruta-siguiente { margin: var(--esp-3) 0; }

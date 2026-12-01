@@ -143,6 +143,40 @@ describe('Preparar salida', () => {
     expect(tablasTocadas.has('trabajos')).toBe(false)
   })
 
+  it('desde Vencimientos: elegir planes y «Preparar salida (N)» abre una salida nueva con esas paradas', async () => {
+    const tablas = tablasSalida()
+    montar(tablas, '/vencimientos', 'oficina')
+    const u = userEvent.setup()
+    await u.click(await screen.findByRole('checkbox', { name: 'Elegir 9001-01-01' }))
+    await u.click(screen.getByRole('checkbox', { name: 'Elegir 9001-02-01' }))
+    await u.click(screen.getByRole('button', { name: 'Preparar salida (2)' }))
+    expect(await screen.findByRole('heading', { name: /Nueva salida/ })).toBeInTheDocument()
+    await waitFor(() => expect(listaParadas()).toHaveLength(2))
+    expect(listaParadas().map((li) => li.textContent)).toEqual([expect.stringContaining('9001-01-01'), expect.stringContaining('9001-02-01')])
+    expect(tablas.salidas).toHaveLength(0)                                       // no se guarda sola: la oficina revisa
+    await u.click(screen.getByRole('button', { name: 'Guardar' }))
+    await waitFor(() => expect(tablas.salidas).toHaveLength(1))
+    expect(tablas.paradas.map((p) => p.plan_id)).toEqual(['9001-01-01', '9001-02-01'])
+  })
+
+  it('un plan elegido que no está en los vencimientos visibles se dice, y no se añade', async () => {
+    montar(tablasSalida(), '/salidas/nueva?planes=9001-01-01,9001-77-01', 'oficina')
+    await waitFor(() => expect(listaParadas()).toHaveLength(1))
+    expect(screen.getByRole('alert')).toHaveTextContent('No se han añadido este plan (no está en los vencimientos que puedes ver): 9001-77-01.')
+  })
+
+  it('salida guardada: «Preparar pedidos» lleva a los pedidos de sus planes', async () => {
+    const tablas = tablasSalida({
+      salidas: [{ id: 7, fecha: '2026-12-03', tecnico_id: T1, estado: 'PREPARADA', notas: null }],
+      paradas: [
+        { id: 70, salida_id: 7, orden: 1, plan_id: '9001-03-01', trabajo_id: null, accion: 'RECOGIDA', confirmacion: 'PENDIENTE', cita_hora: null, notas: null, planes: null },
+        { id: 71, salida_id: 7, orden: 2, plan_id: '9001-01-01', trabajo_id: null, accion: 'RECOGIDA', confirmacion: 'PENDIENTE', cita_hora: null, notas: null, planes: null },
+      ],
+    })
+    montar(tablas, '/salidas/7')
+    expect(await screen.findByRole('link', { name: 'Preparar pedidos' })).toHaveAttribute('href', `/pedidos/preparar?planes=${encodeURIComponent('9001-03-01,9001-01-01')}`)
+  })
+
   it('salida guardada: enlace a «Ruta con Google» (#47); en una nueva, no', async () => {
     const tablas = tablasSalida({
       salidas: [{ id: 7, fecha: '2026-12-03', tecnico_id: T1, estado: 'PREPARADA', notas: null }],

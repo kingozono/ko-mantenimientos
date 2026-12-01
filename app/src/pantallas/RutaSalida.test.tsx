@@ -52,6 +52,8 @@ describe('Ruta con Google', () => {
       { id: '2', direccion: 'Calle Ficticia 2, 00002 Municipio ficticio, Provincia ficticia' },
       { id: '3', direccion: 'Calle Ficticia 3, 00003 Municipio ficticio, Provincia ficticia' }] })
     expect(JSON.stringify(body)).not.toMatch(/Nota interna|Cliente ficticio|9001-/)
+    expect(screen.getByRole('link', { name: 'Preparar pedidos de esta salida (3)' })).toHaveAttribute('href',
+      `/pedidos/preparar?planes=${encodeURIComponent('9001-01-01,9001-02-01,9001-03-01')}`)
     // La dirección de salida se recuerda en este dispositivo.
     expect(localStorage.getItem('ko-mto-ruta-origen')).toBe(TALLER)
   })

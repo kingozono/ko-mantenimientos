@@ -81,7 +81,13 @@ export function Vencimientos({ cliente }: { cliente: SupabaseClient }) {
         <label>Zona
           <select value={filtros.zona} onChange={(e) => poner('zona', e.target.value)}>
             <option value="">Todas</option>
-            {op.zonas.map((z) => <option key={z.codigo} value={z.codigo}>{z.codigo}{z.nombre ? ` · ${z.nombre}` : ''}</option>)}
+            {/* Agrupado: la provincia entera (nivel 1) y, debajo, cada zona de nivel 2 (#110). */}
+            {op.provincias.map((p) => (
+              <optgroup key={p.codigo} label={`${p.codigo}${p.nombre ? ` · ${p.nombre}` : ''}`}>
+                <option value={p.codigo}>{p.codigo} · {p.nombre || 'Provincia'} (todas sus zonas)</option>
+                {p.zonas.map((z) => <option key={z.codigo} value={z.codigo}>{z.codigo}{z.nombre ? ` · ${z.nombre}` : ''}</option>)}
+              </optgroup>
+            ))}
             {op.hayZonaVacia && <option value={SIN_ZONA}>Sin zona</option>}
           </select>
         </label>

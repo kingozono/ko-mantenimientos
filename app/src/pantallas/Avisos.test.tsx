@@ -1,7 +1,7 @@
 // Avisos (#114) con datos ficticios 9001: lista, alta (plan o centro), reparación con plan, cierre con
 // resolución, presupuesto enviado y criterio de reintento de la clave.
 import { describe, expect, it } from 'vitest'
-import { render, screen, waitFor, within } from '@testing-library/react'
+import { cleanup, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { MemoryRouter } from 'react-router-dom'
 import { App } from '../App'
@@ -127,6 +127,32 @@ describe('Avisos', () => {
     const [a, b, c] = llamadas(f, 'fn_aviso_registrar').map((x) => x.a.p_clave)
     expect(b).toBe(a)
     expect(c).not.toBe(b)
+  })
+
+  it('aviso registrado con la respuesta perdida: al volver se recupera el borrador y no se duplica', async () => {
+    const vistas = new Set<string>()
+    const rpc = (perder: boolean): Rpc => async (fn, a) => {
+      if (fn !== 'fn_aviso_registrar') return ok(null)
+      vistas.add(String(a.p_clave))
+      return perder ? { data: null, error: { message: 'TypeError: Failed to fetch' }, status: 0 } : ok(12)
+    }
+    montar('/avisos?nuevo=1', { rpc: rpc(true) })
+    let form = await elegir('9001-01-01', /^9001-01-01 · /)
+    await userEvent.selectOptions(within(form).getByLabelText(/Tipo/), 'PEDIDO_MANTENIMIENTO')
+    await userEvent.type(within(form).getByLabelText(/Descripción/), 'Pide mantenimiento ficticio')
+    await userEvent.click(within(form).getByRole('button', { name: 'Registrar aviso' }))
+    expect(await within(form).findByRole('alert')).toHaveTextContent('puede que no se haya guardado')
+    cleanup()
+
+    const { f } = montar('/avisos?nuevo=1', { rpc: rpc(false) })
+    form = await screen.findByRole('form', { name: 'Nuevo aviso' })
+    expect(screen.getByText(/Hay un aviso sin confirmar/)).toBeInTheDocument()
+    expect(form).toHaveTextContent('Para: 9001-01-01')
+    expect(within(form).getByLabelText(/Descripción/)).toHaveValue('Pide mantenimiento ficticio')
+    await userEvent.click(within(form).getByRole('button', { name: 'Registrar aviso' }))
+    expect(await screen.findByText(/Aviso registrado: Pedido de mantenimiento/)).toBeInTheDocument()
+    expect(vistas.size).toBe(1)
+    expect(llamadas(f, 'fn_aviso_registrar')).toHaveLength(1)
   })
 
   it('cerrar exige resolución; al cerrar, la lista se recarga', async () => {

@@ -186,26 +186,32 @@ export function AvisoItem({ a, cliente, perfil, alCambiar, sinPlan = false }: {
 }
 
 /** Alta de un aviso: buscar plan o centro, tipo, quién llama, teléfono y descripción. */
+type BorradorAviso = NuevoAvisoDatos
+
 function NuevoAviso({ cliente, perfil, planInicial, alCancelar, alRegistrar }: {
   cliente: SupabaseClient; perfil: Perfil; planInicial: string | null; alCancelar: () => void; alRegistrar: (texto: string) => void
 }) {
+  // Un aviso sin confirmar (se perdió la respuesta) conserva su clave y su borrador por cuenta: al
+  // volver a abrir el formulario se recupera y el reintento no registra el aviso dos veces.
+  const [clave] = useState(() => new ClaveGuardado<BorradorAviso>(`ko-mto-aviso:${perfil.id}`))
+  const pendiente = clave.pendiente()
   const [destinos, setDestinos] = useState<Destino[] | { error: string } | null>(null)
   const [busca, setBusca] = useState(planInicial ?? '')
-  const [destino, setDestino] = useState<Destino | null>(null)
-  const [tipo, setTipo] = useState<TipoAviso | ''>('')
-  const [quien, setQuien] = useState('')
-  const [telefono, setTelefono] = useState('')
-  const [descripcion, setDescripcion] = useState('')
+  const [destino, setDestino] = useState<Destino | null>(pendiente?.destino ?? null)
+  const [tipo, setTipo] = useState<TipoAviso | ''>(pendiente?.tipo ?? '')
+  const [quien, setQuien] = useState(pendiente?.quien_llama ?? '')
+  const [telefono, setTelefono] = useState(pendiente?.telefono ?? '')
+  const [descripcion, setDescripcion] = useState(pendiente?.descripcion ?? '')
+  const [sinConfirmar, setSinConfirmar] = useState(pendiente != null)
   const [ocupado, setOcupado] = useState(false)
   const [error, setError] = useState<string | null>(null)
-  const clave = useRef(new ClaveGuardado())
 
   useEffect(() => {
     let vivo = true
     cargarDestinos(cliente).then((d) => {
       if (!vivo) return
       setDestinos(d)
-      if (planInicial) setDestino(d.find((x) => x.plan_id === planInicial) ?? null)
+      if (planInicial && !pendiente) setDestino(d.find((x) => x.plan_id === planInicial) ?? null)
     }).catch((e: Error) => { if (vivo) setDestinos({ error: e.message }) })
     return () => { vivo = false }
   }, [cliente, planInicial])
@@ -221,20 +227,25 @@ function NuevoAviso({ cliente, perfil, planInicial, alCancelar, alRegistrar }: {
     const a: NuevoAvisoDatos = { tipo, destino, quien_llama: quien, telefono, descripcion }
     setOcupado(true)
     const huella = JSON.stringify([a.tipo, a.destino.plan_id, a.destino.centro_id, quien.trim(), telefono.trim(), descripcion.trim()])
-    const r = await registrar(cliente, perfil.id, clave.current.para(huella), a)
+    const r = await registrar(cliente, perfil.id, clave.para(huella, a), a)
     setOcupado(false)
     if (!r.error) {
-      clave.current.olvidar()
+      clave.olvidar()
       alRegistrar(`Aviso registrado: ${TEXTO_TIPO[a.tipo]} · ${a.destino.plan_id ?? a.destino.texto}.`)
       return
     }
-    if (esRechazoDefinitivo(r)) clave.current.olvidar()
+    if (esRechazoDefinitivo(r)) { clave.olvidar(); setSinConfirmar(false) }
     setError(textoError(r))
   }
 
   return (
     <div className="bloque nuevo-aviso">
       <h2>Nuevo aviso</h2>
+      {sinConfirmar && !error && (
+        <p className="aviso-linea" role="status">
+          Hay un aviso sin confirmar con estos datos (se perdió la respuesta). Vuelve a pulsar «Registrar aviso»: si ya se registró, no se repetirá.
+        </p>
+      )}
       <form onSubmit={(ev) => void guardar(ev)} aria-label="Nuevo aviso" className="form-aviso">
         {destino ? (
           <p className="destino-elegido">

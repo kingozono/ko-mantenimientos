@@ -19,6 +19,8 @@ export function clienteFalso(opciones: {
   sinRed?: boolean
   /** Subida al depósito (Storage). Por defecto, guarda la ruta y responde bien; «ya existe» si se repite. */
   subida?: (ruta: string, opciones: Record<string, unknown>) => Promise<{ data: unknown; error: unknown }>
+  /** Cómo responde la renovación del token (refreshSession). Por defecto, renueva. */
+  renovar?: 'ok' | 'caducada' | 'sin_red'
   /** Respuesta de las funciones (rpc). Por defecto, fn_movil_enviar responde APLICADA. */
   rpc?: (fn: string, args: Record<string, unknown>) => Promise<{ data: unknown; error: unknown; status: number }>
 } = {}) {
@@ -33,6 +35,13 @@ export function clienteFalso(opciones: {
   const avisar = (ev: string) => oyentes.forEach((o) => o(ev, actual))
 
   const auth = {
+    refreshSession: vi.fn(async () => {
+      const modo = opciones.renovar ?? 'ok'
+      if (modo === 'sin_red') return { data: { session: null }, error: { name: 'AuthRetryableFetchError', status: 0, message: 'Failed to fetch' } }
+      if (modo === 'caducada' || !actual) return { data: { session: null }, error: { name: 'AuthApiError', status: 400, code: 'refresh_token_not_found', message: 'Invalid Refresh Token' } }
+      setTimeout(() => avisar('TOKEN_REFRESHED'), 0)
+      return { data: { session: actual }, error: null }
+    }),
     getSession: vi.fn(async () => ({ data: { session: actual }, error: null })),
     onAuthStateChange: vi.fn((o: Oyente) => {
       oyentes.push(o)
@@ -64,6 +73,8 @@ export function clienteFalso(opciones: {
     actual = { user: { id, email }, access_token: `x.${btoa(JSON.stringify({ sub: id }))}.y` }
     avisar('SIGNED_IN')
   }
+  // Supabase no pudo renovar la sesión por su cuenta (caducada o revocada): la borra y avisa.
+  const perderSesion = () => { actual = null; avisar('SIGNED_OUT') }
   // Lectura de perfiles en espera hasta que la prueba la suelte (consulta lenta).
   let espera: Promise<void> | null = null
   const retenerPerfiles = () => { let soltar!: () => void; espera = new Promise((r) => { soltar = r }); return () => { espera = null; soltar() } }
@@ -109,5 +120,5 @@ export function clienteFalso(opciones: {
       }),
     }),
   }
-  return { cliente: { auth, from, rpc, storage } as unknown as SupabaseClient, auth, from, rpc, cabeceras, cambiarCuenta, retenerPerfiles, deposito, subidas }
+  return { cliente: { auth, from, rpc, storage } as unknown as SupabaseClient, auth, from, rpc, cabeceras, cambiarCuenta, perderSesion, retenerPerfiles, deposito, subidas }
 }

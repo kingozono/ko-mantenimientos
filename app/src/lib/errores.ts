@@ -10,6 +10,7 @@ export const MENSAJES = {
   sinConfirmar: 'Esta cuenta aún no está activada. Pide a administración que la active.',
   sinPerfil: 'Tu cuenta no tiene acceso a KO-MTO. Pide el alta a administración.',
   faltanDatos: 'Escribe el email y la contraseña.',
+  caducada: 'Tu sesión ha caducado. Vuelve a entrar: lo que hayas anotado sigue guardado en el móvil y se enviará al entrar.',
   noSeCerro: 'No se ha podido cerrar la sesión en este dispositivo. Comprueba la conexión y vuelve a intentarlo.',
 } as const
 

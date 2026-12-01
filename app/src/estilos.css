@@ -115,6 +115,13 @@ button.secundario:hover, .boton.secundario:hover { background: var(--color-marca
 }
 .usuario { font-size: 0.9rem; color: var(--color-suave); }
 .error-flotante { position: fixed; top: 4.5rem; right: 1rem; left: 1rem; max-width: 420px; margin-left: auto; z-index: 10; }
+/* Cerrar sesión con anotaciones sin enviar (#33): tarjeta flotante con las dos salidas. */
+.confirmar-salir {
+  background: var(--color-superficie); border: 1px solid var(--color-borde-fuerte); border-radius: var(--radio-tarjeta);
+  padding: var(--esp-4); box-shadow: 0 6px 24px rgb(0 0 0 / 0.12); display: flex; flex-direction: column; gap: var(--esp-3);
+}
+.confirmar-salir p { margin: 0; }
+.confirmar-salir .botones { display: flex; flex-wrap: wrap; gap: var(--esp-2); }
 @media (max-width: 480px) { .usuario { display: none; } }
 
 /* ---------------------------------------------------------------------------------------------

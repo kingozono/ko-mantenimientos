@@ -1,9 +1,12 @@
 import { useState, type FormEvent } from 'react'
 import { useSesion } from '../lib/sesion'
+import { useCola } from '../lib/cola/ProveedorCola'
 import logo from '../assets/logo-king-ozono.png'
 
 export function Entrar({ aviso }: { aviso?: string }) {
   const { entrar } = useSesion()
+  // Sin sesión, todo lo pendiente del móvil cuenta como «de otra cuenta»: aquí se ve cuánto espera.
+  const { pendientesOtros } = useCola()
   const [email, setEmail] = useState('')
   const [contrasena, setContrasena] = useState('')
   const [ver, setVer] = useState(false)
@@ -28,6 +31,12 @@ export function Entrar({ aviso }: { aviso?: string }) {
         <img className="entrar-logo" src={logo} alt="King Ozono" width={175} height={44} />
         <h1>KO-MTO</h1>
         <p className="suave">Entra con tu email y tu contraseña.</p>
+        {pendientesOtros > 0 && (
+          <p className="aviso-linea" role="status">
+            {pendientesOtros === 1 ? 'Hay 1 anotación guardada' : `Hay ${pendientesOtros} anotaciones guardadas`} en este
+            dispositivo sin enviar. No se pierden: se enviarán cuando entre la cuenta que las hizo.
+          </p>
+        )}
         <label>
           Email
           <input type="email" inputMode="email" autoComplete="username" autoCapitalize="none"

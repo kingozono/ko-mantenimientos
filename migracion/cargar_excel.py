@@ -75,6 +75,10 @@ CONTROL_COLUMNAS = OrderedDict([
     ("periodicidad_aplicada", ("W",  ["PERIODICIDAD", "APLICADA"])),
     ("nivel_periodicidad",    ("X",  ["NIVEL"])),
     ("situacion_aplicada",    ("Y",  ["SITUACION", "APLICADA"])),
+    ("zona_confirmada",       ("AM", ["ZONA", "CONFIRMADA"])),
+    ("zona_propuesta",        ("AN", ["ZONA", "PROPUESTA"])),
+    ("sector",                ("AO", ["SECTOR", "CODIGO"])),
+    ("estado_zona",           ("AQ", ["ESTADO", "ZONA"])),
     ("codigo_erp",            ("AB", ["ERP"])),
     ("nombre_comercial",      ("AC", ["COMERCIAL"])),
     ("donde_se_hace",         ("BL", ["DONDE"])),
@@ -374,6 +378,81 @@ def leer_procedencia(f: dict, cols: dict):
     return None, None, None, False
 
 
+# Zonas (#40)
+ZONA_CODIGO = re.compile(r"^[0-9]{2}(\.[0-9]{2}){0,2}$")
+ARBOL_HOJA = "Arbol_zonas"
+ARBOL_CABECERAS = {"codigo": ["CODIGO"], "padre": ["CODIGO", "PADRE"], "nivel": ["NIVEL"], "nombre": ["NOMBRE"]}
+CP_HOJA = "Zonas_RUTA"
+CP_CABECERAS = {"cp": ["CP"], "codigo": ["CODIGO", "PROPUESTO"]}
+
+
+def estado_zona(texto_estado: str) -> str | None:
+    t = normalizar(texto_estado)
+    if not t:
+        return None
+    if t.startswith("CONFIRMADA"):
+        return "CONFIRMADA"
+    if t.startswith("PROPUESTA"):
+        return "PROPUESTA"
+    return "REVISAR"
+
+
+def _buscar_cabecera(ws, palabras_por_campo: dict, max_fila: int = 15):
+    """Fila de cabeceras (la primera que tiene todas) y columna de cada campo (la primera
+    coincidencia exacta de palabras; «Código» no se confunde con «Código padre»)."""
+    for i, fila in enumerate(ws.iter_rows(min_row=1, max_row=max_fila, values_only=True), start=1):
+        fichas = [set(normalizar(v).split()) for v in fila]
+        cols = {}
+        for campo, palabras in palabras_por_campo.items():
+            exactas = [j for j, f in enumerate(fichas) if f == set(palabras)]
+            amplias = [j for j, f in enumerate(fichas) if set(palabras) <= f]
+            cand = exactas or amplias
+            if cand:
+                cols[campo] = cand[0]
+        if len(cols) == len(palabras_por_campo):
+            return i, cols
+    return None, None
+
+
+def leer_zonas(wb, avisos) -> list[dict]:
+    if ARBOL_HOJA not in wb.sheetnames:
+        avisos(f"ZONAS: no existe la hoja {ARBOL_HOJA} (no se cargan zonas)", ARBOL_HOJA)
+        return []
+    ws = wb[ARBOL_HOJA]
+    fila_cab, cols = _buscar_cabecera(ws, ARBOL_CABECERAS)
+    if fila_cab is None:
+        avisos("ZONAS: cabeceras del árbol no encontradas (no se cargan zonas)", ARBOL_HOJA)
+        return []
+    zonas: OrderedDict[str, dict] = OrderedDict()
+    for n, fila in enumerate(ws.iter_rows(min_row=fila_cab + 1, values_only=True), start=fila_cab + 1):
+        cod = texto(fila[cols["codigo"]]) if cols["codigo"] < len(fila) else None
+        if not cod:
+            continue
+        if not ZONA_CODIGO.match(cod):
+            avisos("ZONAS: código de zona con formato distinto de NN(.NN(.NN)) (fila omitida)", ARBOL_HOJA, n, None, cod)
+            continue
+        if cod in zonas:
+            avisos("ZONAS: código de zona repetido (se queda la primera fila)", ARBOL_HOJA, n, None, cod)
+            continue
+        padre = texto(fila[cols["padre"]])
+        nivel, _ = a_entero(fila[cols["nivel"]])
+        zonas[cod] = {"codigo": cod, "codigo_padre": padre, "nivel": nivel,
+                      "nombre": texto(fila[cols["nombre"]]), "codigos_postales": []}
+    # Códigos postales de cada zona
+    if CP_HOJA in wb.sheetnames:
+        wcp = wb[CP_HOJA]
+        fc, cc = _buscar_cabecera(wcp, CP_CABECERAS)
+        if fc is None:
+            avisos("ZONAS: cabeceras de CP no encontradas (zonas sin CP)", CP_HOJA)
+        else:
+            for fila in wcp.iter_rows(min_row=fc + 1, values_only=True):
+                cp, cod = texto(fila[cc["cp"]]), texto(fila[cc["codigo"]])
+                if cp and cod in zonas and re.fullmatch(r"[0-9]{5}", cp.zfill(5)) \
+                        and cp.zfill(5) not in zonas[cod]["codigos_postales"]:
+                    zonas[cod]["codigos_postales"].append(cp.zfill(5))
+    return list(zonas.values())
+
+
 def fila_vacia(valores: dict) -> bool:
     return all(v is None or (isinstance(v, str) and not v.strip()) for v in valores.values())
 
@@ -441,6 +520,10 @@ def leer_control(wb, avisos):
             avisos("CONTROL: «Situación de la dirección» sin equivalencia (sin corrección)", H, n, pid,
                    normalizar(f.get(cols_bloque.get("situacion"))))
         cen["estado_direccion"] = estado_dir
+        # Zona del centro: la más precisa disponible (confirmada > propuesta > sector)
+        cen["zona_codigo"] = next((z for z in (texto(g("zona_confirmada")), texto(g("zona_propuesta")),
+                                               texto(g("sector"))) if z and ZONA_CODIGO.match(z)), None)
+        cen["zona_estado"] = estado_zona(g("estado_zona")) if cen["zona_codigo"] else None
         cen["procedencia"] = procedencia
         cen["correccion"] = correccion
         if (cod, num) not in centros:
@@ -575,6 +658,7 @@ def leer_excel(copia: Path, avisos) -> dict:
     try:
         clientes, centros, planes, ultimos = leer_control(wb, avisos)
         servicios = leer_registro(wb, planes, avisos)
+        zonas = leer_zonas(wb, avisos)
     finally:
         wb.close()
     if not planes:
@@ -590,7 +674,16 @@ def leer_excel(copia: Path, avisos) -> dict:
             "periodicidad_confirmada": None, "notas": NOTA_ULTIMO_SERVICIO, "fuente": "CONTROL",
         })
 
+    # Una zona de centro que no está en el árbol no se carga (la carga de zonas la rechazaría).
+    codigos = {z["codigo"] for z in zonas}
+    for (cod, num), cen in centros.items():
+        if cen.get("zona_codigo") and cen["zona_codigo"] not in codigos:
+            avisos("CONTROL: zona del centro que no está en el árbol de zonas (queda sin zona)", CONTROL_HOJA,
+                   None, None, cen["zona_codigo"])
+            cen["zona_codigo"], cen["zona_estado"] = None, None
+
     return {
+        "zonas": zonas,
         "clientes": list(clientes.values()),
         "centros": list(centros.values()),
         "planes": list(planes.values()),
@@ -630,8 +723,16 @@ def cargar_en_bd(datos: dict, aplicar: bool) -> dict:
     import psycopg
     with psycopg.connect(url, autocommit=False) as con:
         with con.cursor() as cur:
+            cur.execute("select migracion.fn_cargar_zonas(%s::jsonb)",
+                        (json.dumps({"zonas": datos.get("zonas", [])}, ensure_ascii=False),))
+            r_zonas = cur.fetchone()[0]
             cur.execute("select migracion.fn_cargar_excel(%s::jsonb)", (json.dumps(datos, ensure_ascii=False),))
             resultado = cur.fetchone()[0]
+            cur.execute("select migracion.fn_cargar_zonas(%s::jsonb)",
+                        (json.dumps({"centros": datos["centros"]}, ensure_ascii=False),))
+            r_centros = cur.fetchone()[0]
+            resultado["zonas"] = r_zonas["zonas"]
+            resultado["zona_de_centros"] = r_centros["centros"]
         if aplicar:
             con.commit()
         else:
@@ -680,6 +781,10 @@ def exportar_lotes(carpeta: Path, datos: dict, tam_lote: int) -> int:
     for i, lote in enumerate(lotes, 1):
         with open(carpeta / f"lote_{i:03d}.json", "x", encoding="utf-8") as f:
             json.dump(lote, f, ensure_ascii=False)
+    # Árbol de zonas aparte: se carga antes que los lotes con migracion.fn_cargar_zonas({"zonas": …});
+    # después, cada lote con fn_cargar_excel(lote) y fn_cargar_zonas({"centros": lote.centros}).
+    with open(carpeta / "zonas.json", "x", encoding="utf-8") as f:
+        json.dump({"zonas": datos.get("zonas", [])}, f, ensure_ascii=False)
     return len(lotes)
 
 
@@ -764,7 +869,7 @@ def main(argv=None) -> int:
         avisos = Avisos()
         datos = leer_excel(copia, avisos)
 
-        print(f"Leído (copia): {len(datos['planes'])} planes, {len(datos['centros'])} centros, "
+        print(f"Leído (copia): {len(datos['zonas'])} zonas, {len(datos['planes'])} planes, {len(datos['centros'])} centros, "
               f"{len(datos['clientes'])} clientes, {len(datos['servicios'])} servicios "
               f"({sum(s['fuente'] == 'REGISTRO' for s in datos['servicios'])} de REGISTRO, "
               f"{sum(s['fuente'] == 'CONTROL' for s in datos['servicios'])} últimos servicios de CONTROL)")

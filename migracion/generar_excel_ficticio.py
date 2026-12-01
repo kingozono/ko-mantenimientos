@@ -46,6 +46,8 @@ CAB_CONTROL = {
     "R": "CP", "S": "Equipos (último albarán)", "T": "Uds.", "U": "Importe previsto",
     "V": "Último servicio vigente", "W": "Periodicidad aplicada", "X": "Nivel de periodicidad",
     "Y": "Situación aplicada", "AB": "Cód. ERP", "AC": "Nombre comercial",
+    "AM": "Zona confirmada (código nivel 3)", "AN": "Zona propuesta (centro de servicio o CP)",
+    "AO": "Sector nivel 2 (código)", "AQ": "Estado de la zona",
     "AH": "Último servicio histórico",
     "BB": "Dirección de la ficha (Líder)", "BC": "CP ficha", "BD": "Población ficha",
     "BE": "Aviso sobre la ficha", "BF": "Dirección de la ficha confirmada (S)",
@@ -72,7 +74,7 @@ def plan(pid, centro, **k):
         "Q": "Municipio ficticio", "R": f"000{num}", "O": f"000 000 0{num}", "P": "Persona ficticia",
         "BB": f"Calle Ficha {num}", "BC": f"000{num}", "BD": "Municipio ficticio",
         "BG": "ENVIO LIDER", "BH": f"Calle Ficticia {num}", "BI": f"000{num}", "BJ": "Municipio ficticio",
-        "BL": "TALLER",
+        "BL": "TALLER", "AN": "99.01.01", "AO": "99.01", "AQ": "PROPUESTA - CENTRO LOCALIZADO",
         "W": 12, "M": 12, "X": "CONFIRMADO", "Y": "ACTIVO", "K": "ACTIVO",
         "E": "P4", "F": "AL DÍA", "G": None, "H": None,   # calculadas: la carga no las usa
     }
@@ -168,6 +170,17 @@ def generar(salida: Path, variante: int = 1):
         n += 1
 
     salida.parent.mkdir(parents=True, exist_ok=True)
+    # Árbol de zonas ficticio (#40): cabeceras en la fila 7, como el Excel
+    wz = wb["Arbol_zonas"]
+    escribir(wz, 7, {"A": "Código", "B": "Código padre", "C": "Nivel", "D": "Nombre"})
+    for i, (cod, padre, niv, nom) in enumerate([("99", None, 1, "Provincia ficticia"),
+                                                ("99.01", "99", 2, "Sector ficticio"),
+                                                ("99.01.01", "99.01", 3, "Zona ficticia")], start=8):
+        escribir(wz, i, {"A": cod, "B": padre, "C": niv, "D": nom})
+    wr = wb["Zonas_RUTA"]
+    escribir(wr, 7, {"A": "CP", "B": "Provincia", "D": "Código propuesto"})
+    escribir(wr, 8, {"A": "99001", "B": "Ficticia", "D": "99.01.01"})
+    escribir(wr, 9, {"A": 99002, "B": "Ficticia", "D": "99.01.01"})
     wb.save(salida)
 
 

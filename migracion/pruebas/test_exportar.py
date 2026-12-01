@@ -109,6 +109,18 @@ with tempfile.TemporaryDirectory() as tmp:
               "16. MIXTO queda TALLER (valor por defecto) con el valor del Excel en las notas")
     comprobar(leido[id_centro]["donde_se_hace"] == "CENTRO", "17. EN EL CENTRO se carga como CENTRO")
 
+    # Zonas (#40): árbol aparte en zonas.json, CP agrupados y zona de cada centro
+    zj = json.loads((tmp / "lotes" / "zonas.json").read_text(encoding="utf-8"))["zonas"]
+    comprobar([z["codigo"] for z in zj] == ["99", "99.01", "99.01.01"]
+              and zj[2]["codigos_postales"] == ["99001", "99002"],
+              "19. zonas.json: el árbol con sus CP (el CP numérico también, a 5 cifras)")
+    comprobar(all(c["zona_codigo"] == "99.01.01" and c["zona_estado"] == "PROPUESTA"
+                  for lote in lotes for c in lote["centros"]),
+              "20. cada centro con su zona más precisa y su estado")
+    comprobar(cargar_excel.estado_zona("CONFIRMADA") == "CONFIRMADA"
+              and cargar_excel.estado_zona("SOLO PROVINCIA - CP fuera") == "REVISAR"
+              and cargar_excel.estado_zona(None) is None, "21. estado de la zona")
+
     ok = True
     for lote in lotes:
         ids = {p["id"] for p in lote["planes"]}

@@ -36,6 +36,34 @@ describe('Pantalla de vencimientos', () => {
     expect(cifra('Reclaman')).toBe('1')
   })
 
+  it('zona: desplegable agrupado por provincia; elegir la provincia filtra todas sus zonas (árbol ficticio 99)', async () => {
+    const vista = [
+      { ...VISTA[0], plan_id: '9001-11-01', centro_id: 11 }, { ...VISTA[0], plan_id: '9001-12-01', centro_id: 12 },
+      { ...VISTA[0], plan_id: '9001-13-01', centro_id: 13 },
+    ]
+    const centros = [
+      { id: 11, nombre: 'Centro ficticio 11', poblacion: 'Municipio A', zona_codigo: '99.01.01', clientes: { nombre: 'Cliente ficticio' } },
+      { id: 12, nombre: 'Centro ficticio 12', poblacion: 'Municipio A', zona_codigo: '99.02', clientes: { nombre: 'Cliente ficticio' } },
+      { id: 13, nombre: 'Centro ficticio 13', poblacion: 'Municipio A', zona_codigo: null, clientes: { nombre: 'Cliente ficticio' } },
+    ]
+    const zonas = [{ codigo: '99', nombre: 'Provincia ficticia' }, { codigo: '99.01', nombre: 'Sector ficticio uno' },
+      { codigo: '99.02', nombre: 'Sector ficticio dos' }]
+    montar({ tablas: { v_vencimientos: vista, centros, zonas } })
+    await screen.findByText('3 planes')
+    const zona = screen.getByLabelText('Zona')
+    const grupo = within(zona).getByRole('group', { name: '99 · Provincia ficticia' })
+    expect(within(grupo).getAllByRole('option').map((o) => o.textContent)).toEqual(
+      ['99 · Provincia ficticia (todas sus zonas)', '99.01 · Sector ficticio uno', '99.02 · Sector ficticio dos'])
+    expect(within(zona).getByRole('option', { name: 'Sin zona' })).toBeInTheDocument()
+    const u = userEvent.setup()
+    await u.selectOptions(zona, '99')
+    expect(planesEnPantalla().sort()).toEqual(['9001-11-01', '9001-12-01'])
+    await u.selectOptions(zona, '99.02')
+    expect(planesEnPantalla()).toEqual(['9001-12-01'])
+    await u.selectOptions(zona, 'sin')
+    expect(planesEnPantalla()).toEqual(['9001-13-01'])
+  })
+
   it('filtra por estado, prioridad y zona; los filtros van en la dirección', async () => {
     montar({})
     await screen.findByText('6 planes')

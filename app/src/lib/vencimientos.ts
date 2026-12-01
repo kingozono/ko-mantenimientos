@@ -21,6 +21,8 @@ export type Fila = FilaVista & {
   poblacion: string
   zona: string       // código de nivel 2 (NN.NN) o '' si el centro no tiene zona
   zonaNombre: string
+  provincia: string  // código de nivel 1 (NN) o '' si el centro no tiene zona (#110)
+  provinciaNombre: string
 }
 
 export type Filtros = { estado: string; prioridad: string; zona: string; texto: string }
@@ -44,6 +46,17 @@ async function todas<T>(cliente: SupabaseClient, tabla: string, columnas: string
 type Centro = { id: number; nombre: string | null; poblacion: string | null; zona_codigo: string | null; clientes: { nombre: string } | null }
 type Zona = { codigo: string; nombre: string }
 
+/** Provincia (nivel 1, NN) a partir del código de cualquier nivel. */
+export function zonaNivel1(codigo: string | null): string {
+  const m = codigo?.match(/^\d{2}(?=\.|$)/)
+  return m ? m[0] : ''
+}
+
+/** Un filtro de zona de nivel 1 (NN) abarca todas las zonas de esa provincia. */
+export function esProvincia(filtro: string): boolean {
+  return /^\d{2}$/.test(filtro)
+}
+
 /** Zona de nivel 2 (NN.NN) a partir del código de cualquier nivel. */
 export function zonaNivel2(codigo: string | null): string {
   if (!codigo) return ''
@@ -57,6 +70,7 @@ export function unir(vista: FilaVista[], centros: Centro[], zonas: Zona[]): Fila
   return vista.map((v) => {
     const c = porCentro.get(v.centro_id)
     const zona = zonaNivel2(c?.zona_codigo ?? null)
+    const provincia = zonaNivel1(c?.zona_codigo ?? null)
     return {
       ...v,
       cliente: c?.clientes?.nombre ?? '',
@@ -64,6 +78,8 @@ export function unir(vista: FilaVista[], centros: Centro[], zonas: Zona[]): Fila
       poblacion: c?.poblacion ?? '',
       zona,
       zonaNombre: nombreZona.get(zona) ?? '',
+      provincia,
+      provinciaNombre: nombreZona.get(provincia) ?? '',
     }
   })
 }
@@ -87,7 +103,7 @@ export function filtrar(filas: Fila[], f: Filtros): Fila[] {
   return filas.filter((x) =>
     (!f.estado || x.estado === f.estado) &&
     (!f.prioridad || (f.prioridad === SIN_PRIORIDAD ? x.prioridad === null : x.prioridad === f.prioridad)) &&
-    (!f.zona || (f.zona === SIN_ZONA ? x.zona === '' : x.zona === f.zona)) &&
+    (!f.zona || (f.zona === SIN_ZONA ? x.zona === '' : esProvincia(f.zona) ? x.provincia === f.zona : x.zona === f.zona)) &&
     (!texto || normalizar(`${x.plan_id} ${x.cliente} ${x.centro} ${x.poblacion}`).includes(texto)),
   )
 }
@@ -103,11 +119,21 @@ export function opciones(filas: Fila[]) {
   const unico = (xs: string[]) => [...new Set(xs)].sort((a, b) => a.localeCompare(b, 'es'))
   const zonas = new Map<string, string>()
   for (const x of filas) if (x.zona) zonas.set(x.zona, x.zonaNombre)
+  // Agrupadas por provincia (nivel 1) para el desplegable: la provincia y debajo sus zonas de nivel 2.
+  const provincias = new Map<string, { codigo: string; nombre: string; zonas: { codigo: string; nombre: string }[] }>()
+  for (const x of filas) {
+    if (!x.provincia) continue
+    const p = provincias.get(x.provincia) ?? { codigo: x.provincia, nombre: x.provinciaNombre, zonas: [] }
+    if (x.zona !== x.provincia && !p.zonas.some((z) => z.codigo === x.zona)) p.zonas.push({ codigo: x.zona, nombre: x.zonaNombre })
+    provincias.set(x.provincia, p)
+  }
   return {
     estados: unico(filas.map((x) => x.estado)),
     prioridades: unico(filas.flatMap((x) => (x.prioridad ? [x.prioridad] : []))),
     hayPrioridadVacia: filas.some((x) => x.prioridad === null),
     zonas: [...zonas].sort(([a], [b]) => a.localeCompare(b)).map(([codigo, nombre]) => ({ codigo, nombre })),
+    provincias: [...provincias.values()].sort((a, b) => a.codigo.localeCompare(b.codigo))
+      .map((p) => ({ ...p, zonas: p.zonas.sort((a, b) => a.codigo.localeCompare(b.codigo)) })),
     hayZonaVacia: filas.some((x) => x.zona === ''),
   }
 }

@@ -165,14 +165,23 @@ tra as (
   where w.estado = 'ABIERTO'
 ),
 equ as (
+  -- Una sola ubicación por equipo identificado (fn_equipos_ubicacion, como v_equipos_situacion) y,
+  -- aparte, la suma de las filas sin identificar (por cantidad) de los trabajos abiertos visibles.
   select
-    coalesce(sum(te.cantidad) filter (where te.situacion = 'RECOGIDO'), 0)  as equipos_recogidos,
-    coalesce(sum(te.cantidad) filter (where te.situacion = 'EN_TALLER'), 0) as equipos_en_taller,
-    coalesce(sum(te.cantidad) filter (where te.situacion = 'PARCIAL'), 0)   as equipos_parciales,
-    coalesce(sum(te.cantidad) filter (where te.situacion = 'TERMINADO'), 0) as equipos_por_entregar
-  from public.trabajo_equipos te
-  join public.trabajos w on w.id = te.trabajo_id
-  where w.estado = 'ABIERTO' and not te.anulado
+    coalesce(sum(x.cantidad) filter (where x.situacion = 'RECOGIDO'), 0)  as equipos_recogidos,
+    coalesce(sum(x.cantidad) filter (where x.situacion = 'EN_TALLER'), 0) as equipos_en_taller,
+    coalesce(sum(x.cantidad) filter (where x.situacion = 'PARCIAL'), 0)   as equipos_parciales,
+    coalesce(sum(x.cantidad) filter (where x.situacion = 'TERMINADO'), 0) as equipos_por_entregar
+  from (
+    select 1 as cantidad, u.situacion
+    from public.fn_equipos_ubicacion() u
+    join public.equipos e on e.id = u.equipo_id
+    union all
+    select te.cantidad, te.situacion
+    from public.trabajo_equipos te
+    join public.trabajos w on w.id = te.trabajo_id
+    where w.estado = 'ABIERTO' and not te.anulado and te.equipo_id is null
+  ) x
 )
 select
   ven.p1, ven.p2, ven.p3, ven.p4,

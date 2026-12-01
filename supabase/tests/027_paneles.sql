@@ -2,7 +2,7 @@
 -- Solo datos ficticios (cliente 9001).
 begin;
 create extension if not exists pgtap with schema extensions;
-select plan(15);
+select plan(16);
 
 insert into auth.users (id) values ('00000000-0000-0000-0000-0000000027a1'), ('00000000-0000-0000-0000-0000000027a2'),
   ('00000000-0000-0000-0000-0000000027a3');
@@ -32,8 +32,7 @@ update public.trabajo_equipos set situacion = 'EN_TALLER'
 update public.trabajo_equipos set situacion = 'TERMINADO', terminado_en = current_date
  where id = (select max(id) from public.trabajo_equipos);
 
--- 9001-02-01: el mismo equipo en dos trabajos abiertos (revisión de #131): en el mantenimiento sigue
--- EN_CLIENTE y en la reparación está EN_TALLER. Su ubicación es una: EN_TALLER.
+-- 9001-02-01: el mismo equipo en dos trabajos abiertos (revisión de #131). Su ubicación es una.
 create temp table t1 as select public.fn_trabajo_abrir('00000000-0000-0000-0000-0000000027b2', '9001-02-01', 'MANTENIMIENTO', 'IDENTIFICADOS', 1, null,
   array(select e.id from public.equipos e where e.numero_serie = 'FIC-02-1'),
   '00000000-0000-0000-0000-0000000027a1', 'OFICINA') as id;
@@ -42,7 +41,8 @@ create temp table t2 as select public.fn_trabajo_abrir('00000000-0000-0000-0000-
   '00000000-0000-0000-0000-0000000027a1', 'OFICINA') as id;
 update public.trabajos set tecnico_id = '00000000-0000-0000-0000-0000000027a2' where id = (select id from t1);
 update public.trabajos set tecnico_id = '00000000-0000-0000-0000-0000000027a3' where id = (select id from t2);
-update public.trabajo_equipos set situacion = 'EN_TALLER' where trabajo_id = (select id from t2);
+-- Las dos filas del mismo equipo en EN_TALLER: el panel debe contarlo una vez.
+update public.trabajo_equipos set situacion = 'EN_TALLER' where trabajo_id in ((select id from t1), (select id from t2));
 
 create temp table r (n text primary key, v text);
 grant all on r to authenticated;
@@ -57,6 +57,7 @@ insert into r select 'sit', string_agg(numero_serie || ':' || situacion || ':' |
   from public.v_equipos_situacion;
 insert into r select 'panel', format('%s/%s/%s/%s/%s/%s/%s', p2, vencidos, planes_activos, trabajos_abiertos, equipos_en_taller, equipos_por_entregar, trabajos_sin_tecnico)
   from public.v_panel_oficina;
+insert into r select 'panel_dos', equipos_en_taller || '/' || equipos_por_entregar from public.v_panel_oficina;
 insert into r select 'filas_panel', count(*)::text from public.v_panel_oficina;
 insert into r select 'vence', (select vencimiento::text from public.v_equipos_situacion where numero_serie = 'FIC-02-2');
 select pg_temp.como('00000000-0000-0000-0000-0000000027a2');
@@ -86,6 +87,8 @@ select is((select v from r where n = 'te_otro'), 'EN_TALLER:-:false',
 select is((select v from r where n = 'te3_01'), 'FIC-01-1:EN_TALLER:false,FIC-01-2:TERMINADO:false',
   '13. otro técnico no ve el trabajo, pero tampoco ve los equipos como EN_CLIENTE');
 select ok(not has_function_privilege('anon', 'public.fn_equipos_ubicacion()', 'execute'), '14. anon no consulta ubicaciones');
+select is((select v from r where n = 'panel_dos'), '2/1',
+  '16. el panel cuenta una ubicación por equipo: el que está en dos trabajos cuenta una vez en taller');
 select is((select count(*)::int from public.fn_equipos_ubicacion()), 3, '15. la ubicación sale una vez por equipo en trabajo abierto');
 select ok(has_table_privilege('authenticated', 'public.v_panel_oficina', 'select'), '6. authenticated lee el panel');
 select ok(not has_table_privilege('anon', 'public.v_panel_oficina', 'select'), '7. anon no lee el panel');

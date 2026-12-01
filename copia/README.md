@@ -53,3 +53,25 @@ En este repositorio solo hay código. Ningún secreto, ningún dato.
   - la conexión va a `pg_dump` por las variables de entorno de libpq (`PGHOST`, `PGPASSWORD`…), no por la línea de órdenes;
   - 7-Zip solo acepta la clave por la línea de órdenes, así que durante unos segundos es visible para un administrador del propio servidor.
 - **Qué hay en `registro.log`:** solo la hora, el nombre del fichero, el tamaño y los errores. Ningún dato ni secreto.
+
+## Exportación semanal legible (encargo #54)
+
+Es una copia **para consultar** si la app cae. No sirve para restaurar: para eso está la copia nocturna. `exportar_semanal.ps1` deja cada semana, en una carpeta restringida de S4, una carpeta `semana_AAAA-MM-DD` con tres ficheros que se abren con Excel:
+
+| Fichero | Qué tiene |
+|---|---|
+| `vencimientos.csv` | Todos los planes con su vencimiento, estado, prioridad, dirección y contacto |
+| `salidas.csv` | Salidas de hoy a 21 días con sus paradas, en orden |
+| `servicios.csv` | Servicios de los últimos 24 meses |
+
+- Conserva las 8 últimas semanas. Nunca va a GitHub ni a Drive.
+- Las consultas están en `copia/consultas/`.
+- Usa la misma cadena de conexión que la copia nocturna: no hay que configurar nada más.
+
+**Instalación**, después de la copia nocturna:
+1. Copia `exportar_semanal.ps1` y la carpeta `consultas\` a `C:\KO-MTO\copia\`.
+2. Crea la carpeta de destino restringida, por ejemplo `…\APLICACION MANTENIMIENTO\EXPORTACION_SEMANAL_KO-MTO`. Usa la ruta local o la ruta UNC, no `Y:`.
+3. Crea una tarea programada semanal, por ejemplo los lunes a las 06:00, con el mismo usuario que la copia nocturna:
+   - programa: `powershell.exe`;
+   - argumentos: `-ExecutionPolicy Bypass -File C:\KO-MTO\copia\exportar_semanal.ps1 -Destino "RUTA\DE\EXPORTACION_SEMANAL_KO-MTO"`.
+4. **Prueba:** ejecuta la tarea a mano. En `C:\KO-MTO\copia\registro_exportacion.log` debe salir `OK  semana_… : salidas N, servicios N, vencimientos N`. Abre `vencimientos.csv` con doble clic: las tildes y las columnas tienen que verse bien.

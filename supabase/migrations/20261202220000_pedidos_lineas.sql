@@ -120,18 +120,40 @@ end;
 $$;
 
 -- ---------------------------------------------------------------------------
--- 3. Propuesta de líneas para un plan: las del último pedido de ese plan (mismo cliente y centro),
---    con su precio. Sin pedido anterior: ninguna (el historial de albaranes, #38, se añadirá aquí).
+-- 3. Propuesta de líneas para un plan: artículos y cantidades del último pedido del plan, con el
+--    último precio de cada artículo para el cliente (en cualquiera de sus planes). Sin pedido
+--    anterior: los artículos del cliente con su último precio. Albaranes del ERP: con #38.
 -- ---------------------------------------------------------------------------
 create function public.fn_pedido_lineas_propuesta(p_plan_id text)
 returns table (orden smallint, referencia text, descripcion text, cantidad_centesimas integer,
-               pvp_centimos integer, origen text, trabajo_id bigint)
+               pvp_centimos integer, origen text, precio_plan_id text, precio_fecha date)
 language sql
 stable
 security invoker
 set search_path = ''
 as $$
-  with ultimo as (
+  -- Artículos y cantidades: los del último pedido del plan. Precio: el último que se puso a ese
+  -- artículo para el mismo cliente, en cualquiera de sus planes (revisión de #124).
+  -- Si el plan no tiene pedido anterior: cada artículo pedido antes por el cliente, sin cantidad.
+  -- Segundo origen (líneas de albarán del ERP): cuando se cargue el historial (#38).
+  with cliente as (
+    select ce.cliente_id
+    from public.planes p join public.centros ce on ce.id = p.centro_id
+    where p.id = p_plan_id
+  ),
+  precios as (
+    select distinct on (upper(pl.referencia))
+           upper(pl.referencia) as ref, pl.referencia, pl.descripcion, pl.pvp_centimos,
+           w.plan_id, pl.creado_en::date as fecha
+    from public.pedido_lineas pl
+    join public.trabajos w  on w.id = pl.trabajo_id and w.estado <> 'ANULADO'
+    join public.planes p    on p.id = w.plan_id
+    join public.centros ce  on ce.id = p.centro_id
+    join cliente c          on c.cliente_id = ce.cliente_id
+    where not pl.anulada
+    order by upper(pl.referencia), pl.creado_en desc, pl.id desc
+  ),
+  ultimo as (
     select w.id
     from public.trabajos w
     where w.plan_id = p_plan_id and w.estado <> 'ANULADO'
@@ -139,11 +161,18 @@ as $$
     order by w.abierto_en desc, w.id desc
     limit 1
   )
-  select pl.orden, pl.referencia, pl.descripcion, pl.cantidad_centesimas, pl.pvp_centimos,
-         'ULTIMO_PEDIDO'::text, pl.trabajo_id
-  from public.pedido_lineas pl join ultimo u on u.id = pl.trabajo_id
+  select pl.orden, pl.referencia, pl.descripcion, pl.cantidad_centesimas,
+         coalesce(pr.pvp_centimos, pl.pvp_centimos), 'ULTIMO_PEDIDO_PLAN'::text, pr.plan_id, pr.fecha
+  from public.pedido_lineas pl
+  join ultimo u on u.id = pl.trabajo_id
+  left join precios pr on pr.ref = upper(pl.referencia)
   where not pl.anulada
-  order by pl.orden, pl.id;
+  union all
+  select (row_number() over (order by pr.ref))::smallint, pr.referencia, pr.descripcion, null::integer,
+         pr.pvp_centimos, 'CLIENTE'::text, pr.plan_id, pr.fecha
+  from precios pr
+  where not exists (select 1 from ultimo)
+  order by 1;
 $$;
 
 revoke all on function public.fn_pedido_lineas_guardar(uuid, bigint, jsonb, text, uuid, text) from public, anon;
@@ -341,10 +370,14 @@ declare
   v_trabajo  bigint;
   v_ids      bigint[] := '{}';
   v_cant     integer;
+  v_huella   text;
+  v_ev       public.eventos;
+  v_lote     uuid;
 begin
   if p_clave is null then
     raise exception 'Falta la clave de la operación';
   end if;
+  v_lote := md5(p_clave::text || '|lote')::uuid;
   select * into v_quien from public.fn_autor_rol(p_autor);
   if v_quien.rol is null or v_quien.rol not in ('administracion', 'oficina') then
     raise exception 'Solo oficina y administración preparan pedidos';
@@ -354,6 +387,25 @@ begin
   end if;
   if (select count(distinct x ->> 'plan_id') from jsonb_array_elements(p_pedidos) x) <> jsonb_array_length(p_pedidos) then
     raise exception 'Hay planes repetidos';
+  end if;
+
+  -- Reintento del lote: solo si es idéntico (autor, operación y huella de toda la petición).
+  -- La clave del lote se registra al final, en la misma transacción que el fichero; si p_clave ya
+  -- existe sin ella, se usó para otra operación. Nada se abre antes de esta comprobación.
+  v_huella := md5(jsonb_build_array('pedidos_preparar', p_pedidos, p_fecha)::text);
+  select * into v_ev from public.eventos e where e.clave_operacion = v_lote;
+  if found then
+    if v_ev.autor is distinct from v_quien.autor or v_ev.tipo is distinct from 'pedidos_preparar'
+       or v_ev.datos ->> 'peticion' is distinct from v_huella then
+      raise exception 'La clave % ya se usó con otros datos', p_clave;
+    end if;
+    select array_agg(x::bigint order by o) into v_ids
+    from jsonb_array_elements_text(v_ev.datos -> 'trabajo_ids') with ordinality as t(x, o);
+    return query select * from public.fn_pedidos_generar(p_clave, v_ids, p_fecha, '', 0, v_quien.autor);
+    return;
+  end if;
+  if exists (select 1 from public.eventos e where e.clave_operacion = p_clave) then
+    raise exception 'La clave % ya se usó con otros datos', p_clave;
   end if;
 
   -- Primero se comprueba todo; así un pedido mal no deja trabajos abiertos a medias ni errores técnicos.
@@ -394,6 +446,10 @@ begin
   end loop;
 
   return query select * from public.fn_pedidos_generar(p_clave, v_ids, p_fecha, '', 0, v_quien.autor);
+  perform public.fn_evento_registrar(
+    v_lote, 'pedidos_preparar', 'pedidos_ficheros', array_to_string(v_ids, ','),
+    jsonb_build_object('peticion', v_huella, 'trabajo_ids', to_jsonb(v_ids), 'fecha', p_fecha),
+    'OFICINA', v_quien.autor);
 end;
 $$;
 

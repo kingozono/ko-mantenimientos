@@ -33,7 +33,7 @@ export const SIN_ZONA = 'sin'
 const PAGINA = 1000
 
 /** Lee todas las filas de una tabla o vista, de 1000 en 1000 (límite de la API). */
-async function todas<T>(cliente: SupabaseClient, tabla: string, columnas: string, orden: string): Promise<T[]> {
+export async function todas<T>(cliente: SupabaseClient, tabla: string, columnas: string, orden: string): Promise<T[]> {
   const filas: T[] = []
   for (let desde = 0; ; desde += PAGINA) {
     const { data, error } = await cliente.from(tabla).select(columnas).order(orden).range(desde, desde + PAGINA - 1)

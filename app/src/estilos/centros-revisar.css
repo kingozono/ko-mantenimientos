@@ -1,0 +1,5 @@
+/* Centros a revisar (#40) */
+.centros-revisar .motivos, .centros-revisar .planes { display: inline-flex; flex-wrap: wrap; gap: 0.3rem; justify-content: flex-end; }
+@media (min-width: 721px) {
+  .centros-revisar .motivos, .centros-revisar .planes { justify-content: flex-start; }
+}

@@ -11,12 +11,12 @@ describe('registro de rutas', () => {
     const rutas = RUTAS.map((r) => r.ruta)
     expect(new Set(rutas).size).toBe(rutas.length)
     expect([...rutas].sort()).toEqual(
-      ['', 'anotaciones', 'llamadas', 'planes/:planId', 'ruta', 'salidas', 'salidas/:salidaId', 'salidas/nueva', 'trabajos/:trabajoId/recogida', 'vencimientos'])
+      ['', 'anotaciones', 'centros-revisar', 'llamadas', 'planes/:planId', 'ruta', 'salidas', 'salidas/:salidaId', 'salidas/nueva', 'trabajos/:trabajoId/recogida', 'vencimientos'])
   })
 
   it('el menú de cada rol, en orden', () => {
     const de = (rol: { oficina: boolean; tecnico: boolean }) => MENU.filter((m) => veEnlace(m.para, rol)).map((m) => m.texto)
-    expect(de({ oficina: true, tecnico: false })).toEqual(['Inicio', 'Vencimientos', 'Salidas', 'Llamadas'])
+    expect(de({ oficina: true, tecnico: false })).toEqual(['Inicio', 'Vencimientos', 'Salidas', 'Llamadas', 'Revisar'])
     expect(de({ oficina: false, tecnico: true })).toEqual(['Ruta', 'Anotaciones'])
     expect(MENU.find((m) => m.texto === 'Inicio')).toMatchObject({ a: '/', exacto: true })
   })
@@ -25,6 +25,6 @@ describe('registro de rutas', () => {
     render(<MemoryRouter><Marco oficina /></MemoryRouter>)
     const nav = screen.getByRole('navigation', { name: 'Principal' })
     expect(within(nav).getAllByRole('link').map((a) => [a.textContent, a.getAttribute('href')])).toEqual(
-      [['Inicio', '/'], ['Vencimientos', '/vencimientos'], ['Salidas', '/salidas'], ['Llamadas', '/llamadas']])
+      [['Inicio', '/'], ['Vencimientos', '/vencimientos'], ['Salidas', '/salidas'], ['Llamadas', '/llamadas'], ['Revisar', '/centros-revisar']])
   })
 })

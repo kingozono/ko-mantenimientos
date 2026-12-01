@@ -44,6 +44,19 @@ describe('Ruta del día', () => {
     expect(within(p2).getByRole('link', { name: 'Llamar' })).toHaveAttribute('href', 'tel:000000002')
   })
 
+  it('una recogida con trabajo lleva a su pantalla de recogida; sin trabajo, entregas y aplazadas, no', async () => {
+    const tablas = tablasRuta()
+    tablas.paradas.find((p) => p.id === 51)!.trabajo_id = 21
+    montar({ tablas })
+    await screen.findByRole('heading', { name: 'Ruta del 02/12/2026' })
+    const [p1, p2, p3] = paradas()
+    expect(within(p1).getByRole('link', { name: 'Registrar recogida' })).toHaveAttribute('href', '/trabajos/21/recogida')
+    expect(within(p2).queryByRole('link', { name: 'Registrar recogida' })).toBeNull()     // entrega
+    expect(within(p3).queryByRole('link', { name: 'Registrar recogida' })).toBeNull()     // aplazada
+    await userEvent.click(within(p1).getByRole('link', { name: 'Registrar recogida' }))
+    expect(await screen.findByRole('heading', { name: /trabajo 21/i })).toBeInTheDocument()   // ya en la pantalla de recogida
+  })
+
   it('sin salida ese día', async () => {
     montar({}, '/ruta?fecha=2026-12-10')
     expect(await screen.findByText('No tienes salida para este día.')).toBeInTheDocument()

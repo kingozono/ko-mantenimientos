@@ -1,0 +1,101 @@
+// Recogida e identificación (#29). El técnico registra que recoge lo del trabajo y, si quiere,
+// identifica equipos (modelo y número de serie). Las cuatro formas de detalle del trabajo
+// (DECISIONES: identificados, cantidad, mixto, sin cantidad; ninguna obligatoria) admiten la recogida;
+// identificar solo es posible mientras queden equipos sin identificar en el alcance.
+// Todo se anota en la cola del móvil (#32) y sale por fn_movil_enviar: aquí solo se LEE.
+import type { SupabaseClient } from '@supabase/supabase-js'
+
+export type NivelDetalle = 'IDENTIFICADOS' | 'CANTIDAD' | 'MIXTO' | 'SIN_CANTIDAD'
+export type Situacion = 'EN_CLIENTE' | 'RECOGIDO' | 'EN_TALLER' | 'TERMINADO' | 'PARCIAL' | 'ENTREGADO'
+
+export type FilaEquipos = {
+  id: number
+  equipo_id: number | null
+  cantidad: number
+  situacion: Situacion
+  modelo: string | null
+  numero_serie: string | null
+}
+
+export type TrabajoRecogida = {
+  trabajo_id: number
+  plan_id: string
+  estado: string
+  nivel_detalle: NivelDetalle
+  alcance: number | null
+  identificados: number
+  sin_identificar: number
+  cliente: string
+  centro: string
+  filas: FilaEquipos[]
+}
+
+export const TEXTO_NIVEL: Record<NivelDetalle, string> = {
+  IDENTIFICADOS: 'Equipos identificados',
+  CANTIDAD: 'Por cantidad',
+  MIXTO: 'Mixto',
+  SIN_CANTIDAD: 'Sin cantidad',
+}
+
+export const TEXTO_SITUACION: Record<Situacion, string> = {
+  EN_CLIENTE: 'En el cliente',
+  RECOGIDO: 'Recogido',
+  EN_TALLER: 'En taller',
+  TERMINADO: 'Terminado',
+  PARCIAL: 'Parcial',
+  ENTREGADO: 'Entregado',
+}
+
+function comprobar<T>(r: { data: T | null; error: { message: string } | null }): T {
+  if (r.error) throw new Error(r.error.message)
+  return r.data as T
+}
+
+/** Resumen de lo que hay en el trabajo, según su forma de detalle. */
+export function resumenDetalle(t: Pick<TrabajoRecogida, 'nivel_detalle' | 'alcance' | 'identificados' | 'sin_identificar'>): string {
+  const n = (x: number, uno: string, varios: string) => `${x} ${x === 1 ? uno : varios}`
+  switch (t.nivel_detalle) {
+    case 'IDENTIFICADOS': return n(t.identificados, 'equipo identificado', 'equipos identificados')
+    case 'CANTIDAD': return `${n(t.alcance ?? 0, 'equipo previsto', 'equipos previstos')}, ${t.sin_identificar} sin identificar`
+    case 'MIXTO': return `${n(t.identificados, 'identificado', 'identificados')} y ${t.sin_identificar} sin identificar (${t.alcance ?? 0} previstos)`
+    case 'SIN_CANTIDAD': return 'Sin cantidad prevista'
+  }
+}
+
+/** Ya recogido: hay filas y ninguna sigue en el cliente. (Sin filas —sin cantidad— no se sabe aquí.) */
+export function yaRecogido(t: Pick<TrabajoRecogida, 'filas'>): boolean {
+  return t.filas.length > 0 && t.filas.every((f) => f.situacion !== 'EN_CLIENTE')
+}
+
+export async function cargarTrabajo(cliente: SupabaseClient, trabajoId: number): Promise<TrabajoRecogida | null> {
+  const p = comprobar(await cliente.from('v_trabajos_progreso')
+    .select('trabajo_id, plan_id, estado, nivel_detalle, alcance_vigente, identificados, sin_identificar')
+    .eq('trabajo_id', trabajoId).maybeSingle()) as {
+      trabajo_id: number; plan_id: string; estado: string; nivel_detalle: NivelDetalle
+      alcance_vigente: number | null; identificados: number; sin_identificar: number
+    } | null
+  if (!p) return null
+  const [filas, plan] = await Promise.all([
+    cliente.from('trabajo_equipos').select('id, equipo_id, cantidad, situacion, equipos(modelo, numero_serie)')
+      .eq('trabajo_id', trabajoId).eq('anulado', false).order('id').then(comprobar),
+    cliente.from('planes').select('id, centros(nombre, clientes(nombre))').eq('id', p.plan_id).maybeSingle().then(comprobar),
+  ]) as unknown as [
+    { id: number; equipo_id: number | null; cantidad: number; situacion: Situacion; equipos: { modelo: string | null; numero_serie: string | null } | null }[],
+    { centros: { nombre: string | null; clientes: { nombre: string } | null } | null } | null,
+  ]
+  return {
+    trabajo_id: p.trabajo_id,
+    plan_id: p.plan_id,
+    estado: p.estado,
+    nivel_detalle: p.nivel_detalle,
+    alcance: p.alcance_vigente,
+    identificados: p.identificados,
+    sin_identificar: p.sin_identificar,
+    cliente: plan?.centros?.clientes?.nombre ?? '',
+    centro: plan?.centros?.nombre ?? '',
+    filas: (filas ?? []).map((f) => ({
+      id: f.id, equipo_id: f.equipo_id, cantidad: f.cantidad, situacion: f.situacion,
+      modelo: f.equipos?.modelo ?? null, numero_serie: f.equipos?.numero_serie ?? null,
+    })),
+  }
+}

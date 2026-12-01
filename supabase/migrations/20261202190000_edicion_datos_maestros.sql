@@ -122,6 +122,37 @@ as $$
 $$;
 revoke all on function public.fn_dato_columnas(text, boolean) from public, anon, authenticated;
 
+-- Reintento: la clave ya usada solo vale para la MISMA petición: mismo autor, misma operación y
+-- misma huella de datos. Si no, se rechaza (no se devuelve un éxito que no corresponde).
+create function public.fn_dato_reintento(p_clave uuid, p_tipo text, p_huella text)
+returns text
+language plpgsql
+stable
+security invoker
+set search_path = ''
+as $$
+declare
+  v public.eventos;
+begin
+  if auth.uid() is not null and public.fn_mi_rol() is null then
+    raise exception 'Usuario sin perfil activo';
+  end if;
+  if p_clave is null then
+    raise exception 'Falta la clave de la operación';
+  end if;
+  select * into v from public.eventos e where e.clave_operacion = p_clave;
+  if not found then
+    return null;
+  end if;
+  if (auth.uid() is not null and v.autor is distinct from auth.uid()) or v.tipo is distinct from p_tipo
+     or v.datos ->> 'peticion' is distinct from p_huella then
+    raise exception 'La clave % ya se usó con otros datos', p_clave;
+  end if;
+  return v.registro_id;
+end;
+$$;
+revoke all on function public.fn_dato_reintento(uuid, text, text) from public, anon, authenticated;
+
 -- ---------------------------------------------------------------------------
 -- 5. Alta de un dato maestro (solo administración)
 -- ---------------------------------------------------------------------------
@@ -143,8 +174,9 @@ declare
   v_fila    jsonb;
   v_id      text;
   v_partes  text[];
+  v_huella  text := md5(jsonb_build_array('dato_crear', p_tabla, p_datos)::text);
 begin
-  v_prev := public.fn_evento_existente(p_clave);
+  v_prev := public.fn_dato_reintento(p_clave, 'dato_crear', v_huella);
   if v_prev is not null then
     return v_prev;
   end if;
@@ -195,7 +227,7 @@ begin
   perform public.fn_evento_registrar(
     p_clave, 'dato_crear', p_tabla, v_id,
     jsonb_build_object('campos', (select jsonb_object_agg(c, jsonb_build_object('antes', null, 'despues', v_fila -> c))
-                                  from unnest(v_cols) c)),
+                                  from unnest(v_cols) c), 'peticion', v_huella),
     p_origen, v_quien.autor);
   return v_id;
 end;
@@ -227,8 +259,9 @@ declare
   v_nuevo    jsonb;
   v_cambian  text[];
   v_campos   jsonb;
+  v_huella   text := md5(jsonb_build_array('dato_editar', p_tabla, p_registro, p_cambios, p_antes)::text);
 begin
-  v_prev := public.fn_evento_existente(p_clave);
+  v_prev := public.fn_dato_reintento(p_clave, 'dato_editar', v_huella);
   if v_prev is not null then
     return v_prev;
   end if;
@@ -281,7 +314,7 @@ begin
   select coalesce(jsonb_object_agg(c, jsonb_build_object('antes', v_actual -> c, 'despues', v_nuevo -> c)), '{}')
     into v_campos from unnest(coalesce(v_cambian, '{}')) c;
   perform public.fn_evento_registrar(
-    p_clave, 'dato_editar', p_tabla, p_registro, jsonb_build_object('campos', v_campos), p_origen, v_quien.autor);
+    p_clave, 'dato_editar', p_tabla, p_registro, jsonb_build_object('campos', v_campos, 'peticion', v_huella), p_origen, v_quien.autor);
   return p_registro;
 end;
 $$;
@@ -302,8 +335,9 @@ declare
   v_prev  text;
   v_quien record;
   v_id    bigint;
+  v_huella text := md5(jsonb_build_array('correccion_proponer', p_centro_id, p_campo, p_valor)::text);
 begin
-  v_prev := public.fn_evento_existente(p_clave);
+  v_prev := public.fn_dato_reintento(p_clave, 'correccion_proponer', v_huella);
   if v_prev is not null then
     return v_prev::bigint;
   end if;
@@ -320,7 +354,7 @@ begin
   returning id into v_id;
   perform public.fn_evento_registrar(
     p_clave, 'correccion_proponer', 'correcciones_centro', v_id::text,
-    jsonb_build_object('centro_id', p_centro_id, 'campo', p_campo), p_origen, v_quien.autor);
+    jsonb_build_object('centro_id', p_centro_id, 'campo', p_campo, 'peticion', v_huella), p_origen, v_quien.autor);
   return v_id;
 end;
 $$;
@@ -339,8 +373,9 @@ declare
   v_quien record;
   v_cor   public.correcciones_centro;
   v_antes text;
+  v_huella text := md5(jsonb_build_array('correccion_decidir', p_correccion_id, p_aceptar)::text);
 begin
-  v_prev := public.fn_evento_existente(p_clave);
+  v_prev := public.fn_dato_reintento(p_clave, 'correccion_decidir', v_huella);
   if v_prev is not null then
     return v_prev::bigint;
   end if;
@@ -364,6 +399,13 @@ begin
     if v_antes is distinct from nullif(v_cor.valor, '') then
       execute format('update public.centros set %I = $1 where id = $2', v_cor.campo)
         using nullif(v_cor.valor, ''), v_cor.centro_id;
+    else
+      -- El centro ya tiene ese valor (p. ej. venía del Excel): se deja igualmente la confirmación
+      -- como corrección MANUAL VIGENTE con autor, para que una recarga no la pise.
+      update public.correcciones_centro set estado = 'SUSTITUIDA'
+       where centro_id = v_cor.centro_id and campo = v_cor.campo and estado = 'VIGENTE';
+      insert into public.correcciones_centro (centro_id, campo, valor, procedencia, autor)
+      values (v_cor.centro_id, v_cor.campo, v_cor.valor, 'MANUAL', v_quien.autor);
     end if;
   end if;
   update public.correcciones_centro set estado = case when p_aceptar then 'ACEPTADA' else 'RECHAZADA' end
@@ -372,7 +414,7 @@ begin
   perform public.fn_evento_registrar(
     p_clave, 'correccion_decidir', 'correcciones_centro', v_cor.id::text,
     jsonb_build_object('centro_id', v_cor.centro_id, 'campo', v_cor.campo, 'aceptada', p_aceptar,
-                       'antes', v_antes, 'despues', case when p_aceptar then v_cor.valor end),
+                       'antes', v_antes, 'despues', case when p_aceptar then v_cor.valor end, 'peticion', v_huella),
     p_origen, v_quien.autor);
   return v_cor.id;
 end;

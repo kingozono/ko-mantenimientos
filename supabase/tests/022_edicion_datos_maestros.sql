@@ -1,7 +1,7 @@
 -- Encargo #108 · Edición de datos maestros por administración. Solo datos ficticios (9001, zonas 99).
 begin;
 create extension if not exists pgtap with schema extensions;
-select plan(32);
+select plan(36);
 
 insert into auth.users (id) values
   ('00000000-0000-0000-0000-0000000000e1'), ('00000000-0000-0000-0000-0000000000e2'),
@@ -12,11 +12,12 @@ insert into public.usuarios (id, nombre, rol) values
   ('00000000-0000-0000-0000-0000000000e3', 'Técnico', 'tecnico');
 
 -- Carga «del Excel»: un cliente, dos centros, un plan con un servicio; árbol de zonas 99
-create function pg_temp.carga(p_nombre text, p_period smallint, p_notas text) returns jsonb language sql as $$
+create function pg_temp.carga(p_nombre text, p_period smallint, p_notas text, p_pob text default 'Municipio ficticio')
+  returns jsonb language sql as $$
   select migracion.fn_cargar_excel(jsonb_build_object(
     'clientes', jsonb_build_array(jsonb_build_object('codigo_erp', '9001', 'nombre', p_nombre)),
     'centros', jsonb_build_array(
-      jsonb_build_object('codigo_erp', '9001', 'numero', '01', 'nombre', 'Centro ficticio', 'poblacion', 'Municipio ficticio'),
+      jsonb_build_object('codigo_erp', '9001', 'numero', '01', 'nombre', 'Centro ficticio', 'poblacion', p_pob),
       jsonb_build_object('codigo_erp', '9001', 'numero', '02', 'nombre', 'Centro ficticio dos')),
     'planes', jsonb_build_array(jsonb_build_object('id', '9001-01-01', 'periodicidad_meses', p_period,
                                                   'nivel_detalle', 'SIN_CANTIDAD', 'notas', p_notas)),
@@ -117,6 +118,8 @@ insert into r values ('reintento', pg_temp.intentar($$select public.fn_dato_edit
 -- Un guardado nuevo con lo que se vio antes del cambio de B
 insert into r values ('viejo', pg_temp.intentar($$select public.fn_dato_editar('00000000-0000-0000-0000-00000000e113', 'planes',
   '9001-01-01', '{"notas": "Nota C"}', '{"notas": "Nota A"}')$$));
+insert into r values ('otra_peticion', pg_temp.intentar($$select public.fn_dato_editar('00000000-0000-0000-0000-00000000e111', 'planes',
+  '9001-02-05', '{"notas": "Nota A"}', '{"notas": null}')$$));
 insert into r values ('clave_id', pg_temp.intentar($$select public.fn_dato_editar('00000000-0000-0000-0000-00000000e114', 'planes',
   '9001-01-01', '{"id": "9001-01-09"}', '{"id": "9001-01-01"}')$$));
 insert into r values ('clave_cli', pg_temp.intentar($$select public.fn_dato_editar('00000000-0000-0000-0000-00000000e115', 'clientes',
@@ -131,6 +134,8 @@ select is((select v from r where n = 'reintento') || ' / ' || (select notas from
   'ok / Nota B', '13. el reintento con la misma clave no pisa una edición posterior');
 select is((select v from r where n = 'viejo'), 'Otra persona ha cambiado este dato desde que lo abriste: vuelve a cargarlo',
   '14. guardar sobre un valor que ya cambió: se rechaza');
+select is((select v from r where n = 'otra_peticion'), 'La clave 00000000-0000-0000-0000-00000000e111 ya se usó con otros datos',
+  '14b. la misma clave con otra petición se rechaza (no devuelve un éxito falso)');
 select ok((select v from r where n = 'clave_id') like 'Campos no permitidos en planes: id%', '15. el ID del plan no se cambia');
 select ok((select v from r where n = 'clave_cli') like 'Campos no permitidos en clientes: codigo_erp%', '16. el código ERP no se cambia');
 select ok((select v from r where n = 'plan_ajeno') like 'El plan 9001-01-05 no corresponde a su centro%',
@@ -156,11 +161,14 @@ select pg_temp.como('00000000-0000-0000-0000-0000000000e2');
 insert into r values ('prop', pg_temp.intentar(format($$select public.fn_correccion_proponer('00000000-0000-0000-0000-00000000e231', %s, 'telefono', '000 000 001')$$, pg_temp.centro('01'))));
 insert into r values ('tel_tras_prop', (select coalesce(telefono, '-') from public.centros where numero = '01'));
 insert into r values ('prop2', pg_temp.intentar(format($$select public.fn_correccion_proponer('00000000-0000-0000-0000-00000000e232', %s, 'direccion', 'Calle Propuesta 2')$$, pg_temp.centro('02'))));
+insert into r values ('prop3', pg_temp.intentar(format($$select public.fn_correccion_proponer('00000000-0000-0000-0000-00000000e236', %s, 'poblacion', 'Municipio ficticio')$$, pg_temp.centro('01'))));
 insert into r values ('of_decide', pg_temp.intentar($$select public.fn_correccion_decidir('00000000-0000-0000-0000-00000000e233',
   (select max(id) from public.correcciones_centro where estado = 'PROPUESTA'), true)$$));
 select pg_temp.como('00000000-0000-0000-0000-0000000000e1');
 insert into r values ('acepta', pg_temp.intentar($$select public.fn_correccion_decidir('00000000-0000-0000-0000-00000000e234',
   (select id from public.correcciones_centro where campo = 'telefono' and estado = 'PROPUESTA'), true)$$));
+insert into r values ('acepta_igual', pg_temp.intentar($$select public.fn_correccion_decidir('00000000-0000-0000-0000-00000000e237',
+  (select id from public.correcciones_centro where campo = 'poblacion' and estado = 'PROPUESTA'), true)$$));
 insert into r values ('rechaza', pg_temp.intentar($$select public.fn_correccion_decidir('00000000-0000-0000-0000-00000000e235',
   (select id from public.correcciones_centro where campo = 'direccion' and estado = 'PROPUESTA'), false)$$));
 reset role;
@@ -172,7 +180,9 @@ select is((select telefono from public.centros where numero = '01') || ' / ' ||
           (select procedencia || ' ' || estado from public.correcciones_centro where campo = 'telefono' and estado = 'VIGENTE'),
   '000 000 001 / MANUAL VIGENTE', '24. aceptada: se aplica al centro y queda vigente con historial');
 select is((select string_agg(estado, ',' order by id) from public.correcciones_centro where autor = '00000000-0000-0000-0000-0000000000e2'),
-  'ACEPTADA,RECHAZADA', '25. las propuestas quedan aceptada y rechazada');
+  'ACEPTADA,RECHAZADA,ACEPTADA', '25. las propuestas quedan aceptadas y rechazada');
+select is((select procedencia || ' ' || (autor is not null)::text from public.correcciones_centro where campo = 'poblacion' and estado = 'VIGENTE'),
+  'MANUAL true', '25b. aceptar un valor que el centro ya tenía deja igualmente la confirmación vigente');
 select is((select coalesce(direccion, '-') from public.centros where numero = '02'), '-', '26. rechazada: el centro no cambia');
 
 -- ===== Recarga del Excel: gana la app =====
@@ -185,6 +195,10 @@ select is((pg_temp.carga('Cliente ficticio', 12::smallint, 'Nota del Excel') -> 
   '{"nuevos": 0, "actualizados": 0}'::jsonb, '29. una fila sin otros cambios no cuenta como actualizada');
 select is((select telefono from public.centros where numero = '01'), '000 000 001',
   '30. la corrección aceptada tampoco se pisa');
+select is((pg_temp.carga('Cliente ficticio', 12::smallint, 'Nota del Excel', 'Otro municipio') -> 'correcciones' ->> 'respetadas_app')::int >= 1, true,
+  '30b. recarga con otra población: la recarga respeta la corrección');
+select is((select poblacion from public.centros where numero = '01'), 'Municipio ficticio',
+  '30c. la población confirmada al aceptar no se pisa');
 select is((pg_temp.zonas('Sector ficticio') ->> 'respetados_app')::int, 3,
   '31. recarga de zonas: respeta nombre de zona, zona y estado de zona del centro');
 select is((select nombre from public.zonas where codigo = '99.01') || ' / ' ||

@@ -1,16 +1,21 @@
 // Dónde viven las anotaciones en el móvil: IndexedDB (sobrevive a cerrar la app, al modo avión y a
 // reiniciar el teléfono). En las pruebas se puede usar el almacén en memoria.
-import type { Anotacion } from './tipos'
+import type { Anotacion, FotoGuardada } from './tipos'
 
 export interface Almacen {
   todas(): Promise<Anotacion[]>
   guardar(a: Anotacion): Promise<void>
   borrar(clave: string): Promise<void>
+  /** Fotos (#41): el fichero va aparte de la anotación, con la misma clave. */
+  guardarFoto(clave: string, foto: FotoGuardada): Promise<void>
+  leerFoto(clave: string): Promise<FotoGuardada | null>
+  borrarFoto(clave: string): Promise<void>
 }
 
 const BD = 'ko-mto'
-const VERSION = 1
+const VERSION = 2                     // 2: tabla de fotos (#41)
 const TABLA = 'anotaciones'
+const FOTOS = 'fotos'
 
 function pedir<T>(r: IDBRequest<T>): Promise<T> {
   return new Promise((ok, mal) => {
@@ -25,6 +30,7 @@ function abrir(fabrica: IDBFactory): Promise<IDBDatabase> {
     r.onupgradeneeded = () => {
       const bd = r.result
       if (!bd.objectStoreNames.contains(TABLA)) bd.createObjectStore(TABLA, { keyPath: 'clave' })
+      if (!bd.objectStoreNames.contains(FOTOS)) bd.createObjectStore(FOTOS)
     }
     r.onsuccess = () => ok(r.result)
     r.onerror = () => mal(r.error)
@@ -37,8 +43,8 @@ export class AlmacenIndexedDB implements Almacen {
   constructor(fabrica: IDBFactory = indexedDB) {
     this.bd = abrir(fabrica)
   }
-  private async tabla(modo: IDBTransactionMode) {
-    return (await this.bd).transaction(TABLA, modo).objectStore(TABLA)
+  private async tabla(modo: IDBTransactionMode, nombre = TABLA) {
+    return (await this.bd).transaction(nombre, modo).objectStore(nombre)
   }
   async todas() {
     const filas = await pedir((await this.tabla('readonly')).getAll() as IDBRequest<Anotacion[]>)
@@ -55,6 +61,20 @@ export class AlmacenIndexedDB implements Almacen {
   async borrar(clave: string) {
     await pedir((await this.tabla('readwrite')).delete(clave))
   }
+  async guardarFoto(clave: string, foto: FotoGuardada) {
+    const t = await this.tabla('readwrite', FOTOS)
+    await pedir(t.put(foto, clave))
+    await new Promise<void>((ok, mal) => {
+      t.transaction.oncomplete = () => ok()
+      t.transaction.onerror = () => mal(t.transaction.error)
+    })
+  }
+  async leerFoto(clave: string) {
+    return ((await pedir((await this.tabla('readonly', FOTOS)).get(clave))) as FotoGuardada | undefined) ?? null
+  }
+  async borrarFoto(clave: string) {
+    await pedir((await this.tabla('readwrite', FOTOS)).delete(clave))
+  }
 }
 
 export class AlmacenMemoria implements Almacen {
@@ -67,6 +87,16 @@ export class AlmacenMemoria implements Almacen {
   }
   async borrar(clave: string) {
     this.filas.delete(clave)
+  }
+  fotos = new Map<string, FotoGuardada>()
+  async guardarFoto(clave: string, foto: FotoGuardada) {
+    this.fotos.set(clave, foto)
+  }
+  async leerFoto(clave: string) {
+    return this.fotos.get(clave) ?? null
+  }
+  async borrarFoto(clave: string) {
+    this.fotos.delete(clave)
   }
 }
 

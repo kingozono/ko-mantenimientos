@@ -1,6 +1,6 @@
 // Recogida e identificación (#29) en pantalla, con trabajos ficticios de las cuatro formas de detalle.
 import { describe, expect, it } from 'vitest'
-import { render, screen, waitFor, within } from '@testing-library/react'
+import { act, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { MemoryRouter, useNavigate } from 'react-router-dom'
 import { App } from '../App'
@@ -22,6 +22,12 @@ function montar(trabajo: number, opciones: { rol?: string; sinRed?: boolean } = 
   if (opciones.sinRed) localStorage.setItem('ko-mto-perfil', JSON.stringify({ id: TECNICO, nombre: 'Técnico ficticio', rol: 'tecnico' }))
   render(<MemoryRouter initialEntries={[`/trabajos/${trabajo}/recogida`]}><App config={configOk} cliente={f.cliente} almacen={almacen} /></MemoryRouter>)
   return { almacen, f }
+}
+function montarCon(almacen: AlmacenMemoria, trabajo: number) {
+  const f = clienteFalso({ sesionInicial: true, tablas: tablasRecogida(),
+    perfil: { nombre: 'Técnico ficticio', rol: 'tecnico', activo: true }, rpc: async () => sinRed })
+  render(<MemoryRouter initialEntries={[`/trabajos/${trabajo}/recogida`]}><App config={configOk} cliente={f.cliente} almacen={almacen} /></MemoryRouter>)
+  return f
 }
 const bloque = (titulo: RegExp) => screen.getByRole('heading', { name: titulo }).closest('.bloque') as HTMLElement
 
@@ -193,6 +199,48 @@ describe('Recogida', () => {
     const [a] = await almacen.todas()
     expect(a.args).toEqual({ trabajo_id: 52, modelo: 'Modelo ficticio del B', numero_serie: null })
     expect(JSON.stringify(a)).not.toMatch(/del A|FIC-A/)
+  })
+
+  it('foto de la etiqueta: sin cobertura queda «Pendiente de enviar» en la cola; con cobertura, «Enviada»', async () => {
+    const tablas = tablasRecogida()
+    const almacen = new AlmacenMemoria()
+    let red = false
+    const registros: Record<string, unknown>[] = []
+    const f = clienteFalso({
+      sesionInicial: true, tablas, perfil: { nombre: 'Técnico ficticio', rol: 'tecnico', activo: true },
+      subida: async (ruta) => red ? { data: { path: ruta }, error: null } : { data: null, error: { message: 'Failed to fetch' } },
+      rpc: async (fn, args) => {
+        if (!red) return sinRed
+        if (fn === 'fn_foto_registrar') registros.push(args)
+        return { data: 31, error: null, status: 200 }
+      },
+    })
+    render(<MemoryRouter initialEntries={['/trabajos/53/recogida']}><App config={configOk} cliente={f.cliente} almacen={almacen} /></MemoryRouter>)
+    const fila = (await screen.findByText(/Generador ficticio B · nº FIC-0003/)).closest('li') as HTMLElement
+    const archivo = new File([new Uint8Array([0xff, 0xd8, 0xff, 0xd9])], 'etiqueta.jpg', { type: 'image/jpeg' })
+    await userEvent.upload(within(fila).getByLabelText('Foto de la etiqueta'), archivo)
+
+    expect(await within(fila).findByText('Pendiente de enviar')).toBeInTheDocument()
+    const [a] = (await almacen.todas()).filter((x) => x.operacion === 'foto_registrar')
+    expect(a).toMatchObject({ estado: 'PENDIENTE', args: { tabla: 'trabajo_equipos', registro_id: 4 } })
+    expect(a.descripcion).toBe('Foto · Generador ficticio B · 9001-03-01 · trabajo 53')
+    expect(await almacen.leerFoto(a.clave)).not.toBeNull()          // la foto está guardada en el móvil
+
+    red = true
+    await act(async () => { window.dispatchEvent(new Event('online')) })
+    expect(await within(fila).findByText('Enviada')).toBeInTheDocument()
+    expect(registros).toEqual([{ p_clave: a.clave, p_ruta: `trabajo_equipos/4/${a.clave}.jpg` }])
+    expect(await almacen.leerFoto(a.clave)).toBeNull()
+  })
+
+  it('una foto en un formato no admitido no entra en la cola y lo dice', async () => {
+    const almacen = new AlmacenMemoria()
+    montarCon(almacen, 52)
+    const fila = (await screen.findByText('3 sin identificar')).closest('li') as HTMLElement
+    const archivo = new File(['x'], 'etiqueta.gif', { type: 'image/gif' })
+    await userEvent.upload(within(fila).getByLabelText('Foto de la etiqueta'), archivo, { applyAccept: false })
+    expect(await within(fila).findByRole('alert')).toHaveTextContent('Formato de foto no admitido')
+    expect(await almacen.todas()).toEqual([])
   })
 
   it('la oficina no la usa (es del técnico)', async () => {

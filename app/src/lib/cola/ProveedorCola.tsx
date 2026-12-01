@@ -5,7 +5,8 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useRef, use
 import type { SupabaseClient } from '@supabase/supabase-js'
 import { AlmacenIndexedDB, pedirPersistencia, type Almacen } from './almacen'
 import { enviarConSupabase, enviarPendientes, limpiarAntiguas, type EnviarRpc } from './envio'
-import type { Anotacion, MotivoParada, Operacion } from './tipos'
+import type { Anotacion, MotivoParada, Operacion, TablaFoto } from './tipos'
+import { prepararFoto } from '../fotos'
 
 type ValorCola = {
   /** Anotaciones de este usuario en el móvil (las más recientes primero). */
@@ -16,6 +17,8 @@ type ValorCola = {
   enviando: boolean
   parada: MotivoParada
   anotar: (operacion: Operacion, args: Record<string, unknown>, descripcion: string) => Promise<string>
+  /** Foto (#41): se reduce, se guarda en el móvil y entra en la cola; se envía sola cuando hay red. */
+  anotarFoto: (tabla: TablaFoto, registroId: number, archivo: File, descripcion: string) => Promise<string>
   enviarAhora: () => Promise<void>
 }
 
@@ -48,7 +51,7 @@ type Props = {
 
 export function ProveedorCola({ cliente, usuarioId, almacen: almacenProp, enviar: enviarProp, intervaloMs = 20_000, alCaducarSesion, children }: Props) {
   const almacen = useMemo(() => almacenProp ?? new AlmacenIndexedDB(), [almacenProp])
-  const enviar = useMemo(() => enviarProp ?? enviarConSupabase(cliente), [enviarProp, cliente])
+  const enviar = useMemo(() => enviarProp ?? enviarConSupabase(cliente, almacen), [enviarProp, cliente, almacen])
   const [todas, setTodas] = useState<Anotacion[]>([])
   const [enviando, setEnviando] = useState(false)
   const [parada, setParada] = useState<MotivoParada>(null)
@@ -86,7 +89,10 @@ export function ProveedorCola({ cliente, usuarioId, almacen: almacenProp, enviar
     return cadena.current
   }, [almacen, enviar, releer])
 
-  const anotar = useCallback(async (operacion: Operacion, args: Record<string, unknown>, descripcion: string) => {
+  const crear = useCallback(async (
+    operacion: Operacion, args: Record<string, unknown>, descripcion: string,
+    foto?: Awaited<ReturnType<typeof prepararFoto>>,
+  ) => {
     const usuario = usuarioRef.current
     if (!usuario) throw new Error('Sin sesión no se puede anotar')
     const orden = siguienteOrden(await almacen.todas())
@@ -98,8 +104,11 @@ export function ProveedorCola({ cliente, usuarioId, almacen: almacenProp, enviar
     if (usuarioRef.current !== usuario || (data.session && data.session.user.id !== usuario)) {
       throw new Error('La sesión ha cambiado de cuenta: no se ha anotado. Vuelve a intentarlo.')
     }
+    const clave = crypto.randomUUID()
+    // La foto, antes que su anotación: el envío nunca ve una anotación de foto sin su fichero.
+    if (foto) await almacen.guardarFoto(clave, { datos: foto.datos, tipo: foto.tipo })
     const a: Anotacion = {
-      clave: crypto.randomUUID(),
+      clave,
       operacion,
       args,
       hecho_en: new Date().toISOString(),
@@ -108,12 +117,21 @@ export function ProveedorCola({ cliente, usuarioId, almacen: almacenProp, enviar
       orden,
       estado: 'PENDIENTE',
       intentos: 0,
+      ...(foto?.miniatura ? { miniatura: foto.miniatura } : {}),
     }
     await almacen.guardar(a)           // primero en el móvil; después, si hay red, al servidor
     await releer()
     void enviarAhora()
     return a.clave
   }, [almacen, releer, enviarAhora, cliente])
+
+  const anotar = useCallback((operacion: Operacion, args: Record<string, unknown>, descripcion: string) =>
+    crear(operacion, args, descripcion), [crear])
+
+  const anotarFoto = useCallback(async (tabla: TablaFoto, registroId: number, archivo: File, descripcion: string) => {
+    const foto = await prepararFoto(archivo)
+    return crear('foto_registrar', { tabla, registro_id: registroId }, descripcion, foto)
+  }, [crear])
 
   // Al abrir la app o cambiar de usuario: limpiar lo muy antiguo, pedir persistencia y enviar.
   useEffect(() => {
@@ -154,8 +172,9 @@ export function ProveedorCola({ cliente, usuarioId, almacen: almacenProp, enviar
     enviando,
     parada,
     anotar,
+    anotarFoto,
     enviarAhora,
-  }), [mias, pendientes, pendientesOtros, enviando, parada, anotar, enviarAhora])
+  }), [mias, pendientes, pendientesOtros, enviando, parada, anotar, anotarFoto, enviarAhora])
 
   return <Contexto.Provider value={valor}>{children}</Contexto.Provider>
 }

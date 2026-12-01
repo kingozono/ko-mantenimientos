@@ -1,5 +1,6 @@
 // Cola sin conexión del técnico (#32). Cada anotación se guarda en el móvil con su clave y su hora
-// y se envía SOLO por la puerta única `fn_movil_enviar(clave, operacion, args, hecho_en)`.
+// y se envía por la puerta única `fn_movil_enviar(clave, operacion, args, hecho_en)`. Excepción: las
+// fotos (#41), que se suben al depósito privado `fotos` y se registran con `fn_foto_registrar`.
 // Repositorio público: sin datos.
 
 /** Operaciones que acepta `fn_movil_ejecutar` (migración 20261130210000_conflictos.sql). */
@@ -12,6 +13,7 @@ export type Operacion =
   | 'trabajo_registrar_resultado'
   | 'trabajo_entregar'
   | 'rectificar'
+  | 'foto_registrar'                  // foto (#41): subida a Storage + fn_foto_registrar, no fn_movil_enviar
 
 /**
  * PENDIENTE   guardada en el móvil, sin confirmar por el servidor («pendiente de enviar»).
@@ -41,6 +43,21 @@ export type Anotacion = {
   enviada_en?: string                 // hora del servidor al confirmarla
   resultado?: unknown                 // lo que devolvió la operación (p. ej. id del trabajo)
   conflicto_id?: number | null
+  miniatura?: string                  // fotos: vista pequeña (data URL) para verla en el móvil
+}
+
+/** Tablas a las que se puede asociar una foto (las de `fn_foto_permitida`). */
+export type TablaFoto = 'trabajo_equipos' | 'servicios' | 'paradas' | 'equipos'
+
+/** La foto en sí, guardada en el móvil hasta que el servidor la registra. */
+export type FotoGuardada = { datos: ArrayBuffer; tipo: string }
+
+/** Estado de una foto para el técnico: pendiente o enviada (o no enviada, si el servidor la rechazó). */
+export const TEXTO_ESTADO_FOTO: Record<EstadoAnotacion, string> = {
+  PENDIENTE: 'Pendiente de enviar',
+  REGISTRADA: 'Enviada',
+  CONFLICTO: 'Enviada',
+  RECHAZADA: 'No enviada',
 }
 
 export type RespuestaMovil = { estado: 'APLICADA' | 'CONFLICTO'; resultado: unknown; conflicto_id: number | null }

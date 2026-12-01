@@ -1,0 +1,314 @@
+// Pantalla de oficina: avisos (#114), las llamadas recibidas de clientes. Separada de «Llamadas»
+// (confirmar visitas). Registrar, apuntar el envío de un presupuesto y cerrar con resolución: solo
+// con las funciones de la base de datos, con su clave y el mismo criterio de reintento que los datos
+// maestros (una clave por acción y la misma en sus reintentos).
+import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from 'react'
+import { Link, useSearchParams } from 'react-router-dom'
+import type { SupabaseClient } from '@supabase/supabase-js'
+import type { Perfil } from '../lib/sesion'
+import { TituloSeccion } from '../componentes/ui/Seccion'
+import { Insignia, type TonoInsignia } from '../componentes/ui/Piezas'
+import { hoyEnEspana } from '../lib/fechas'
+import { ClaveGuardado, GuardadoPendiente, esRechazoDefinitivo, textoError } from '../lib/escritura'
+import {
+  EFECTO_TIPO, TEXTO_TIPO, TIPOS_AVISO, antiguedad, buscarDestinos, cargarDestinos, cerrar, leerAvisos, presupuestoEnviado,
+  registrar, validarAviso, type Aviso, type Destino, type NuevoAviso as NuevoAvisoDatos, type TipoAviso,
+} from '../lib/avisos'
+
+export const TONO_TIPO: Record<TipoAviso, TonoInsignia> = {
+  INCIDENCIA: 'error', PEDIDO_MANTENIMIENTO: 'aviso', REPARACION: 'info', PRESUPUESTO: 'neutra',
+}
+const fechaCorta = (d: string) => d.split('-').reverse().join('/')
+const fechaHora = (iso: string) => new Date(iso).toLocaleString('es-ES', { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' })
+
+export function Avisos({ cliente, perfil }: { cliente: SupabaseClient; perfil: Perfil }) {
+  const [params, setParams] = useSearchParams()
+  const estado = params.get('estado') === 'cerrados' ? 'CERRADO' : 'ABIERTO'
+  const tipo = (TIPOS_AVISO as string[]).includes(params.get('tipo') ?? '') ? params.get('tipo') as TipoAviso : null
+  const nuevo = params.get('nuevo') === '1'
+  const [lista, setLista] = useState<{ de: string; avisos: Aviso[] } | { de: string; error: string } | null>(null)
+  const [aviso, setAviso] = useState<string | null>(null)
+
+  const leer = useCallback(() => {
+    let vivo = true
+    leerAvisos(cliente, estado)
+      .then((avisos) => { if (vivo) setLista({ de: estado, avisos }) })
+      .catch((e: Error) => { if (vivo) setLista({ de: estado, error: e.message }) })
+    return () => { vivo = false }
+  }, [cliente, estado])
+  useEffect(() => leer(), [leer])
+
+  const cambiar = (k: string, v: string | null) => {
+    const n = new URLSearchParams(params)
+    if (v) n.set(k, v); else n.delete(k)
+    setParams(n, { replace: true })
+  }
+  const visibles = lista && 'avisos' in lista && lista.de === estado ? lista.avisos.filter((a) => !tipo || a.tipo === tipo) : null
+
+  return (
+    <section className="avisos">
+      <div className="titulo-con-accion">
+        <TituloSeccion etiqueta="Llamadas recibidas" titulo="Avisos"
+          sub="Incidencias, pedidos de mantenimiento, reparaciones y presupuestos que piden los clientes." />
+        {!nuevo && <button onClick={() => { setAviso(null); cambiar('nuevo', '1') }}>Nuevo aviso</button>}
+      </div>
+      {aviso && <p className="aviso-linea" role="status">{aviso}</p>}
+      {nuevo && (
+        <NuevoAviso cliente={cliente} perfil={perfil} planInicial={params.get('plan')}
+          alCancelar={() => { const n = new URLSearchParams(params); n.delete('nuevo'); n.delete('plan'); setParams(n, { replace: true }) }}
+          alRegistrar={(texto) => {
+            setAviso(texto)
+            const n = new URLSearchParams(params); n.delete('nuevo'); n.delete('plan'); n.delete('estado'); setParams(n, { replace: true })
+            leer()
+          }} />
+      )}
+
+      <nav className="pestanas" aria-label="Estado de los avisos">
+        <Link to="/avisos" aria-current={estado === 'ABIERTO' ? 'page' : undefined}>Abiertos</Link>
+        <Link to="/avisos?estado=cerrados" aria-current={estado === 'CERRADO' ? 'page' : undefined}>Cerrados</Link>
+      </nav>
+      <label className="campo filtro-tipo">Tipo
+        <select value={tipo ?? ''} onChange={(e) => cambiar('tipo', e.target.value || null)}>
+          <option value="">Todos</option>
+          {TIPOS_AVISO.map((t) => <option key={t} value={t}>{TEXTO_TIPO[t]}</option>)}
+        </select>
+      </label>
+
+      {!lista || lista.de !== estado ? <p className="suave">Cargando los avisos…</p>
+        : 'error' in lista ? <p className="error" role="alert">No se han podido leer los avisos: {lista.error}</p>
+        : visibles!.length === 0 ? <p>{estado === 'ABIERTO' ? 'No hay avisos abiertos.' : 'No hay avisos cerrados.'}</p>
+        : (
+          <ul className="lista-avisos">
+            {visibles!.map((a) => <AvisoItem key={a.id} a={a} cliente={cliente} perfil={perfil} alCambiar={leer} />)}
+          </ul>
+        )}
+    </section>
+  )
+}
+
+/** Un aviso de la lista, con sus acciones si está abierto. */
+export function AvisoItem({ a, cliente, perfil, alCambiar, sinPlan = false }: {
+  a: Aviso; cliente: SupabaseClient; perfil: Perfil; alCambiar: () => void; sinPlan?: boolean
+}) {
+  const [modo, setModo] = useState<'cerrar' | 'presupuesto' | null>(null)
+  const [texto, setTexto] = useState('')
+  const [fecha, setFecha] = useState(hoyEnEspana())
+  const [ocupado, setOcupado] = useState(false)
+  const [error, setError] = useState<string | null>(null)
+  const claves = useRef({ cerrar: new ClaveGuardado(), presupuesto: new ClaveGuardado() })
+
+  async function hacer(cual: 'cerrar' | 'presupuesto', huella: unknown[],
+    llamar: (clave: string) => ReturnType<typeof cerrar>) {
+    setOcupado(true)
+    setError(null)
+    const k = claves.current[cual]
+    const r = await llamar(k.para(JSON.stringify(huella)))
+    setOcupado(false)
+    if (!r.error) { k.olvidar(); setModo(null); setTexto(''); alCambiar(); return }
+    if (esRechazoDefinitivo(r)) k.olvidar()
+    setError(textoError(r))
+    if (/ya está cerrado/i.test(r.error.message ?? '')) alCambiar()        // lo cerró otra persona
+  }
+
+  const enviarCierre = (ev: FormEvent) => {
+    ev.preventDefault()
+    const res = texto.trim()
+    if (!res) return
+    void hacer('cerrar', [a.id, res], (clave) => cerrar(cliente, perfil.id, clave, a.id, res))
+  }
+  const enviarPresupuesto = (ev: FormEvent) => {
+    ev.preventDefault()
+    if (!fecha) return
+    void hacer('presupuesto', [a.id, fecha], (clave) => presupuestoEnviado(cliente, perfil.id, clave, a.id, fecha))
+  }
+
+  const donde = `${a.cliente_codigo}-${a.centro_numero} · ${[a.cliente, a.centro, a.poblacion].filter(Boolean).join(' · ')}`
+  return (
+    <li className={`tarjeta-aviso tipo-${a.tipo.toLowerCase()}`} aria-label={`Aviso ${a.id}`}>
+      <div className="aviso-cabeza">
+        <Insignia tono={TONO_TIPO[a.tipo]}>{TEXTO_TIPO[a.tipo]}</Insignia>
+        <span className="suave pequeno">
+          {a.estado === 'ABIERTO' ? `Recibido ${antiguedad(a.dias_abierto)}` : `Cerrado el ${fechaHora(a.cerrado_en ?? a.recibido_en)}`}
+          {' · '}{fechaHora(a.recibido_en)}
+        </span>
+      </div>
+      {!sinPlan && (
+        <div className="aviso-donde">
+          {a.plan_id ? <Link className="mono" to={`/planes/${a.plan_id}`}>{a.plan_id}</Link> : <span className="suave">Sin plan</span>}
+          {' '}<span>{donde}</span>
+        </div>
+      )}
+      <p className="aviso-descripcion">{a.descripcion}</p>
+      <div className="suave pequeno">
+        {[a.quien_llama && `Llamó ${a.quien_llama}`, a.telefono].filter(Boolean).join(' · ') || 'Sin datos de quien llamó'}
+        {a.trabajo_id != null && <> · Trabajo de reparación {a.trabajo_id}</>}
+        {a.tipo === 'PRESUPUESTO' && <> · {a.presupuesto_enviado_en ? `Presupuesto enviado el ${fechaCorta(a.presupuesto_enviado_en)}` : 'Presupuesto sin enviar'}</>}
+      </div>
+      {a.estado === 'CERRADO' && a.resolucion && <p className="aviso-resolucion"><strong>Resolución:</strong> {a.resolucion}</p>}
+
+      {a.estado === 'ABIERTO' && modo === null && (
+        <div className="botones">
+          {a.tipo === 'PRESUPUESTO' && (
+            <button className="secundario" onClick={() => { setError(null); setModo('presupuesto') }}>
+              {a.presupuesto_enviado_en ? 'Cambiar fecha de envío' : 'Presupuesto enviado'}
+            </button>
+          )}
+          <button className="secundario" onClick={() => { setError(null); setModo('cerrar') }}>Cerrar aviso</button>
+        </div>
+      )}
+      {modo === 'cerrar' && (
+        <form onSubmit={enviarCierre} aria-label="Cerrar aviso" className="form-aviso">
+          <label className="campo">Resolución (obligatoria)
+            <textarea rows={2} value={texto} onChange={(e) => setTexto(e.target.value)} />
+          </label>
+          {(a.tipo === 'INCIDENCIA' || a.tipo === 'PEDIDO_MANTENIMIENTO') &&
+            <p className="suave pequeno">Al cerrarlo, el plan deja de estar en P1 por este aviso.</p>}
+          <div className="botones">
+            <button type="submit" disabled={ocupado || !texto.trim()}>{ocupado ? 'Cerrando…' : 'Cerrar aviso'}</button>
+            <button type="button" className="secundario" disabled={ocupado} onClick={() => setModo(null)}>Cancelar</button>
+          </div>
+        </form>
+      )}
+      {modo === 'presupuesto' && (
+        <form onSubmit={enviarPresupuesto} aria-label="Presupuesto enviado" className="form-aviso">
+          <label className="campo">Fecha de envío
+            <input type="date" value={fecha} onChange={(e) => setFecha(e.target.value)} />
+          </label>
+          <div className="botones">
+            <button type="submit" disabled={ocupado || !fecha}>{ocupado ? 'Guardando…' : 'Guardar'}</button>
+            <button type="button" className="secundario" disabled={ocupado} onClick={() => setModo(null)}>Cancelar</button>
+          </div>
+        </form>
+      )}
+      {error && <p className="error" role="alert">{error}</p>}
+    </li>
+  )
+}
+
+/** Alta de un aviso: buscar plan o centro, tipo, quién llama, teléfono y descripción. */
+type BorradorAviso = NuevoAvisoDatos
+
+function NuevoAviso({ cliente, perfil, planInicial, alCancelar, alRegistrar }: {
+  cliente: SupabaseClient; perfil: Perfil; planInicial: string | null; alCancelar: () => void; alRegistrar: (texto: string) => void
+}) {
+  // Un aviso sin confirmar (se perdió la respuesta) conserva su clave y su borrador por cuenta: al
+  // volver a abrir el formulario se recupera y el reintento no registra el aviso dos veces. Mientras
+  // siga sin confirmar, el formulario queda fijo: solo se puede repetir el mismo envío (cambiar una
+  // errata antes crearía un segundo aviso con otra clave).
+  const [clave] = useState(() => new ClaveGuardado<BorradorAviso>(`ko-mto-aviso:${perfil.id}`, { bloquear: true }))
+  const pendiente = clave.pendiente()
+  const [destinos, setDestinos] = useState<Destino[] | { error: string } | null>(null)
+  const [busca, setBusca] = useState(planInicial ?? '')
+  const [destino, setDestino] = useState<Destino | null>(pendiente?.destino ?? null)
+  const [tipo, setTipo] = useState<TipoAviso | ''>(pendiente?.tipo ?? '')
+  const [quien, setQuien] = useState(pendiente?.quien_llama ?? '')
+  const [telefono, setTelefono] = useState(pendiente?.telefono ?? '')
+  const [descripcion, setDescripcion] = useState(pendiente?.descripcion ?? '')
+  const [sinConfirmar, setSinConfirmar] = useState(pendiente != null)
+  const [ocupado, setOcupado] = useState(false)
+  const [error, setError] = useState<string | null>(null)
+
+  useEffect(() => {
+    let vivo = true
+    cargarDestinos(cliente).then((d) => {
+      if (!vivo) return
+      setDestinos(d)
+      if (planInicial && !pendiente) setDestino(d.find((x) => x.plan_id === planInicial) ?? null)
+    }).catch((e: Error) => { if (vivo) setDestinos({ error: e.message }) })
+    return () => { vivo = false }
+  }, [cliente, planInicial])
+
+  const encontrados = useMemo(() => (Array.isArray(destinos) ? buscarDestinos(destinos, busca) : []), [destinos, busca])
+
+  async function guardar(ev: FormEvent) {
+    ev.preventDefault()
+    setError(null)
+    // Sin confirmar: se repite EXACTAMENTE el envío pendiente (el formulario está fijo).
+    const datos = sinConfirmar && pendiente ? pendiente
+      : { tipo: tipo || undefined, destino: destino ?? undefined, quien_llama: quien, telefono, descripcion }
+    const mal = validarAviso(datos)
+    if (mal || !datos.tipo || !datos.destino) { setError(mal); return }
+    const a: NuevoAvisoDatos = { tipo: datos.tipo, destino: datos.destino, quien_llama: datos.quien_llama, telefono: datos.telefono, descripcion: datos.descripcion }
+    const huella = JSON.stringify([a.tipo, a.destino.plan_id, a.destino.centro_id, a.quien_llama.trim(), a.telefono.trim(), a.descripcion.trim()])
+    let k: string
+    try {
+      k = clave.para(huella, a)
+    } catch (e) {
+      if (e instanceof GuardadoPendiente) { setSinConfirmar(true); setError(e.message); return }
+      throw e
+    }
+    setOcupado(true)
+    const r = await registrar(cliente, perfil.id, k, a)
+    setOcupado(false)
+    if (!r.error) {
+      clave.olvidar()
+      alRegistrar(`Aviso registrado: ${TEXTO_TIPO[a.tipo]} · ${a.destino.plan_id ?? a.destino.texto}.`)
+      return
+    }
+    if (esRechazoDefinitivo(r)) { clave.olvidar(); setSinConfirmar(false) } else setSinConfirmar(true)
+    setError(textoError(r))
+  }
+
+  return (
+    <div className="bloque nuevo-aviso">
+      <h2>Nuevo aviso</h2>
+      {sinConfirmar && (
+        <p className="aviso-linea" role="status">
+          Hay un aviso sin confirmar con estos datos (no llegó la respuesta). Los datos quedan fijos hasta saber si se registró:
+          pulsa «Comprobar y registrar». Si ya se registró, no se repetirá; después podrás cerrarlo o registrar otro.
+        </p>
+      )}
+      <form onSubmit={(ev) => void guardar(ev)} aria-label="Nuevo aviso" className="form-aviso">
+        <fieldset className="sin-marco" disabled={sinConfirmar || ocupado}>
+        {destino ? (
+          <p className="destino-elegido">
+            <span><strong>Para:</strong> {destino.texto}</span>
+            <button type="button" className="secundario" disabled={ocupado} onClick={() => setDestino(null)}>Cambiar</button>
+          </p>
+        ) : (
+          <fieldset className="campo">
+            <legend>Plan o cliente (obligatorio)</legend>
+            <input type="search" aria-label="Buscar plan o cliente" value={busca} placeholder="ID del plan, cliente, centro o población"
+              onChange={(e) => setBusca(e.target.value)} autoComplete="off" />
+            {destinos === null ? <p className="suave pequeno">Cargando planes y centros…</p>
+              : 'error' in destinos ? <p className="error">No se han podido leer los planes: {destinos.error}</p>
+              : busca.trim() && encontrados.length === 0 ? <p className="suave pequeno">Ninguno coincide.</p>
+              : (
+                <ul className="destinos">
+                  {encontrados.map((d) => (
+                    <li key={`${d.plan_id ?? 'c'}:${d.centro_id}`}>
+                      <button type="button" className="secundario" onClick={() => setDestino(d)}>{d.texto}</button>
+                    </li>
+                  ))}
+                </ul>
+              )}
+          </fieldset>
+        )}
+        <label className="campo">Tipo (obligatorio)
+          <select value={tipo} onChange={(e) => setTipo(e.target.value as TipoAviso | '')}>
+            <option value="">Elige…</option>
+            {TIPOS_AVISO.map((t) => <option key={t} value={t}>{TEXTO_TIPO[t]}</option>)}
+          </select>
+        </label>
+        {tipo && <p className="suave pequeno">{EFECTO_TIPO[tipo]}</p>}
+        <div className="fila-campos">
+          <label className="campo">Quién llama
+            <input value={quien} onChange={(e) => setQuien(e.target.value)} autoComplete="off" />
+          </label>
+          <label className="campo">Teléfono
+            <input type="tel" value={telefono} onChange={(e) => setTelefono(e.target.value)} autoComplete="off" />
+          </label>
+        </div>
+        <label className="campo">Descripción (obligatoria)
+          <textarea rows={3} value={descripcion} onChange={(e) => setDescripcion(e.target.value)} />
+        </label>
+        </fieldset>
+        {error && <p className="error" role="alert">{error}</p>}
+        <div className="botones">
+          <button type="submit" disabled={ocupado}>{ocupado ? 'Guardando…' : sinConfirmar ? 'Comprobar y registrar' : 'Registrar aviso'}</button>
+          <button type="button" className="secundario" disabled={ocupado} onClick={alCancelar}>Cancelar</button>
+        </div>
+      </form>
+    </div>
+  )
+}

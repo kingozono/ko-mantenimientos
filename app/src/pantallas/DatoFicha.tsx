@@ -12,7 +12,7 @@ import {
   esCambioAjeno, esTabla, leerHijos, leerHistorial, leerPropuestas, leerRegistro, mostrar, proponer,
   type CampoCorreccion, type EntradaHistorial, type Fila, type Tabla,
 } from '../lib/datosMaestros'
-import { ClaveGuardado, esRechazoDefinitivo, textoError } from '../lib/escritura'
+import { ClaveGuardado, GuardadoPendiente, esRechazoDefinitivo, textoError } from '../lib/escritura'
 
 const fechaHora = (iso: string) => new Date(iso).toLocaleString('es-ES', { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' })
 const textosDe = (tabla: Tabla, fila: Fila, alta = false) =>
@@ -197,23 +197,43 @@ function ProponerCorreccion({ cliente, perfil, centroId, fila, pendientes, alPro
   const [ocupado, setOcupado] = useState(false)
   const [aviso, setAviso] = useState<string | null>(null)
   const [error, setError] = useState<string | null>(null)
-  const clave = useRef(new ClaveGuardado())
+  // Crea una propuesta: mientras una quede sin confirmar, el formulario queda fijo (otra clave con
+  // otros datos crearía una segunda propuesta).
+  const clave = useRef(new ClaveGuardado<{ campo: CampoCorreccion; valor: string }>(undefined, { bloquear: true }))
+  const [sinConfirmar, setSinConfirmar] = useState(false)
+  const fijo = sinConfirmar || ocupado
 
   async function enviar(ev: FormEvent) {
     ev.preventDefault()
     setAviso(null)
     setError(null)
+    // Sin confirmar: se repite el envío original (el guardado con su clave), no lo que muestre el formulario.
+    const envio = (sinConfirmar && clave.current.pendiente()) || { campo, valor: valor.trim() }
+    let k: string
+    try {
+      k = clave.current.para(JSON.stringify([centroId, envio.campo, envio.valor]), envio)
+    } catch (e) {
+      if (e instanceof GuardadoPendiente) {
+        const p = clave.current.pendiente()
+        if (p) { setCampo(p.campo); setValor(p.valor) }
+        setSinConfirmar(true)
+        setError(e.message)
+        return
+      }
+      throw e
+    }
     setOcupado(true)
-    const r = await proponer(cliente, perfil.id, clave.current.para(JSON.stringify([centroId, campo, valor.trim()])), centroId, campo, valor.trim())
+    const r = await proponer(cliente, perfil.id, k, centroId, envio.campo, envio.valor)
     setOcupado(false)
     if (!r.error) {
       clave.current.olvidar()
-      setAviso(`Propuesta enviada: ${ETIQUETA_CORRECCION[campo]}. Administración la aceptará o rechazará.`)
+      setSinConfirmar(false)
+      setAviso(`Propuesta enviada: ${ETIQUETA_CORRECCION[envio.campo]}. Administración la aceptará o rechazará.`)
       setValor('')
       alProponer()
       return
     }
-    if (esRechazoDefinitivo(r)) clave.current.olvidar()
+    if (esRechazoDefinitivo(r)) { clave.current.olvidar(); setSinConfirmar(false) } else setSinConfirmar(true)
     setError(textoError(r))
   }
 
@@ -226,16 +246,17 @@ function ProponerCorreccion({ cliente, perfil, centroId, fila, pendientes, alPro
       )}
       <form onSubmit={(ev) => void enviar(ev)} aria-label="Proponer corrección" className="form-dato">
         <label className="campo">Campo
-          <select value={campo} onChange={(e) => setCampo(e.target.value as CampoCorreccion)}>
+          <select value={campo} disabled={fijo} onChange={(e) => setCampo(e.target.value as CampoCorreccion)}>
             {CAMPOS_CORRECCION.map((c) => <option key={c} value={c}>{ETIQUETA_CORRECCION[c]}</option>)}
           </select>
         </label>
         <p className="suave pequeno">Ahora: {mostrar(undefined, fila[campo])}</p>
         <label className="campo">Valor correcto
-          <input value={valor} onChange={(e) => setValor(e.target.value)} autoComplete="off" />
+          <input value={valor} disabled={fijo} onChange={(e) => setValor(e.target.value)} autoComplete="off" />
         </label>
+        {sinConfirmar && <p className="suave pequeno">Sin confirmar: los datos quedan fijos hasta saber si la propuesta llegó.</p>}
         <div className="botones">
-          <button type="submit" disabled={ocupado || !valor.trim()}>{ocupado ? 'Enviando…' : 'Proponer'}</button>
+          <button type="submit" disabled={ocupado || !valor.trim()}>{ocupado ? 'Enviando…' : sinConfirmar ? 'Comprobar y proponer' : 'Proponer'}</button>
         </div>
       </form>
       {aviso && <p className="aviso-linea" role="status">{aviso}</p>}
@@ -275,7 +296,9 @@ function Alta({ cliente, perfil, tabla, padre }: { cliente: SupabaseClient; perf
   const [filaPadre, setFilaPadre] = useState<Fila | null | undefined>(padre ? undefined : null)
   // La clave de un alta sin confirmar (y su borrador) se guarda por cuenta, tabla y padre: si se perdió
   // la respuesta y se recarga la pantalla, se recupera y el reintento no duplica el alta.
-  const [clave] = useState(() => new ClaveGuardado<Borrador>(`ko-mto-alta:${perfil.id}:${tabla}:${padre ?? ''}`))
+  // Mientras siga sin confirmar, el formulario queda fijo: solo se puede repetir el mismo envío
+  // (corregir antes una errata daría otra clave y un segundo registro).
+  const [clave] = useState(() => new ClaveGuardado<Borrador>(`ko-mto-alta:${perfil.id}:${tabla}:${padre ?? ''}`, { bloquear: true }))
   const pendiente = clave.pendiente()
   // Empieza con los valores por defecto de la tabla; solo se envía lo que la persona toca.
   const [textos, setTextos] = useState<Record<string, string>>(() => pendiente?.textos ?? inicioAlta(campos))
@@ -306,15 +329,28 @@ function Alta({ cliente, perfil, tabla, padre }: { cliente: SupabaseClient; perf
     const d = datosAlta(campos, textos, tocados)
     if ('error' in d) { setError(d.error); return }
     const datos: Fila = padre ? { ...d.datos, [colPadre]: Number(padre) } : d.datos
+    let k: string
+    try {
+      k = clave.para(JSON.stringify([tabla, datos]), { textos, tocados: [...tocados] })
+    } catch (e) {
+      if (e instanceof GuardadoPendiente) {
+        const p = clave.pendiente()
+        if (p) { setTextos(p.textos); setTocados(new Set(p.tocados)) }
+        setSinConfirmar(true)
+        setError(e.message)
+        return
+      }
+      throw e
+    }
     setOcupado(true)
-    const r = await crear(cliente, perfil.id, clave.para(JSON.stringify([tabla, datos]), { textos, tocados: [...tocados] }), tabla, datos)
+    const r = await crear(cliente, perfil.id, k, tabla, datos)
     setOcupado(false)
     if (!r.error && r.data != null) {
       clave.olvidar()
       navegar(`/datos/${tabla}/${encodeURIComponent(String(r.data))}`)
       return
     }
-    if (esRechazoDefinitivo(r)) { clave.olvidar(); setSinConfirmar(false) }
+    if (esRechazoDefinitivo(r)) { clave.olvidar(); setSinConfirmar(false) } else setSinConfirmar(true)
     setError(textoError(r))
   }
 
@@ -326,21 +362,21 @@ function Alta({ cliente, perfil, tabla, padre }: { cliente: SupabaseClient; perf
       </p>
       <TituloSeccion etiqueta="Alta" titulo={`Nuevo ${def.singular}`}
         sub={filaPadre ? `De ${DEF[tablaPadre].singular} ${DEF[tablaPadre].titulo(filaPadre)}` : undefined} />
-      {sinConfirmar && !error && (
+      {sinConfirmar && (
         <p className="aviso-linea" role="status">
-          Hay un alta sin confirmar con estos datos (se perdió la respuesta). Vuelve a pulsar «Dar de alta»:
-          si ya se hizo, no se repetirá.
+          Hay un alta sin confirmar con estos datos (no llegó la respuesta). Los datos quedan fijos hasta saber si se hizo:
+          pulsa «Comprobar y dar de alta». Si ya se hizo, no se repetirá.
         </p>
       )}
       {error && <p className="error" role="alert">{error}</p>}
       <div className="bloque">
         <form onSubmit={(ev) => void guardar(ev)} aria-label={`Nuevo ${def.singular}`} className="form-dato">
           {campos.map((c) => (
-            <CampoDato key={c.nombre} campo={c} valor={textos[c.nombre] ?? ''} desactivado={ocupado}
+            <CampoDato key={c.nombre} campo={c} valor={textos[c.nombre] ?? ''} desactivado={ocupado || sinConfirmar}
               cambiar={(v) => { setTextos((t) => ({ ...t, [c.nombre]: v })); setTocados((x) => new Set(x).add(c.nombre)) }} />
           ))}
           <div className="botones">
-            <button type="submit" disabled={ocupado}>{ocupado ? 'Guardando…' : 'Dar de alta'}</button>
+            <button type="submit" disabled={ocupado}>{ocupado ? 'Guardando…' : sinConfirmar ? 'Comprobar y dar de alta' : 'Dar de alta'}</button>
           </div>
         </form>
       </div>

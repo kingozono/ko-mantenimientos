@@ -91,6 +91,46 @@ describe('Datos maestros', () => {
     expect(l.cab.Authorization).toBe(TOKEN)
   })
 
+  it('propuesta sin confirmar: los datos quedan fijos y el reintento lleva la misma clave', async () => {
+    let perder = true
+    const { f } = montar('/datos/centros/1', { rol: 'oficina', rpc: async (fn) => {
+      if (fn !== 'fn_correccion_proponer') return ok(null)
+      if (perder) { perder = false; return { data: null, error: { message: 'TypeError: Failed to fetch' }, status: 0 } }
+      return ok(9)
+    } })
+    const form = await screen.findByRole('form', { name: 'Proponer corrección' })
+    await userEvent.type(within(form).getByLabelText('Valor correcto'), 'Calle Corregida 1')
+    await userEvent.click(within(form).getByRole('button', { name: 'Proponer' }))
+    expect(await screen.findByRole('alert')).toHaveTextContent('puede que no se haya guardado')
+    expect(within(form).getByLabelText('Valor correcto')).toBeDisabled()
+    await userEvent.click(within(form).getByRole('button', { name: 'Comprobar y proponer' }))
+    expect(await screen.findByText(/Propuesta enviada/)).toBeInTheDocument()
+    const [a, b] = llamadas(f, 'fn_correccion_proponer').map((x) => x.a)
+    expect(b).toEqual(a)
+  })
+
+  it('propuesta: los campos se bloquean mientras se envía y el reintento repite el envío original', async () => {
+    let soltar!: (r: { data: unknown; error: unknown; status: number }) => void
+    let primera = true
+    const { f } = montar('/datos/centros/1', { rol: 'oficina', rpc: async (fn) => {
+      if (fn !== 'fn_correccion_proponer') return ok(null)
+      if (primera) { primera = false; return new Promise((r) => { soltar = r }) }
+      return ok(9)
+    } })
+    const form = await screen.findByRole('form', { name: 'Proponer corrección' })
+    await userEvent.type(within(form).getByLabelText('Valor correcto'), 'Calle Corregida 1')
+    await userEvent.click(within(form).getByRole('button', { name: 'Proponer' }))
+    await waitFor(() => expect(within(form).getByLabelText('Valor correcto')).toBeDisabled())     // en curso: fijo
+    expect(within(form).getByLabelText('Campo')).toBeDisabled()
+    soltar({ data: null, error: { message: 'Gateway timeout' }, status: 504 })
+    expect(await screen.findByRole('alert')).toHaveTextContent('puede que no se haya guardado')
+    await userEvent.click(within(form).getByRole('button', { name: 'Comprobar y proponer' }))
+    expect(await screen.findByText(/Propuesta enviada: Dirección/)).toBeInTheDocument()
+    const [a, b] = llamadas(f, 'fn_correccion_proponer').map((x) => x.a)
+    expect(b).toEqual(a)
+    expect(a).toMatchObject({ p_campo: 'direccion', p_valor: 'Calle Corregida 1' })
+  })
+
   it('administración edita: manda solo lo cambiado y, en «antes», lo que vio al abrir', async () => {
     const { f, tablas } = montar('/datos/centros/1', { rpc: async (fn, a) => {
       if (fn === 'fn_dato_editar') Object.assign(tablas.centros[0], a.p_cambios)
@@ -200,12 +240,11 @@ describe('Datos maestros', () => {
     expect(llamadas(f, 'fn_dato_crear')[0].a.p_datos).toEqual({ id: '9001-01-03', centro_id: 1, reclama: true, donde_se_hace: 'CENTRO' })
   })
 
-  it('alta con respuesta dudosa (502, 504, sin respuesta): misma clave; con otros datos o tras un 400/403, otra', async () => {
+  it('alta con respuesta dudosa (502, 504, sin respuesta): misma clave y datos fijos; tras un 400/403, se puede cambiar y va otra', async () => {
     const respuestas = [
       { data: null, error: { message: 'Bad gateway' }, status: 502 },
       { data: null, error: { message: 'Gateway timeout' }, status: 504 },
       { data: null, error: { message: 'TypeError: Failed to fetch' }, status: 0 },
-      { data: null, error: { message: 'Bad gateway' }, status: 502 },                  // ya con otro modelo
       { data: null, error: { message: 'Solo administración da de alta datos maestros', code: '42501' }, status: 403 },
       { data: null, error: { message: 'El equipo ficticio no vale', code: 'P0001' }, status: 400 },
       ok('777'),
@@ -218,26 +257,24 @@ describe('Datos maestros', () => {
     } })
     const form = await screen.findByRole('form', { name: 'Nuevo equipo' })
     await userEvent.type(within(form).getByLabelText('Modelo'), 'Generador ficticio Z')
-    const alta = within(form).getByRole('button', { name: 'Dar de alta' })
     for (let i = 0; i < 3; i++) {
-      await userEvent.click(alta)
+      await userEvent.click(within(form).getByRole('button', { name: /Dar de alta|Comprobar y dar de alta/ }))
       expect(await screen.findByRole('alert')).toHaveTextContent('puede que no se haya guardado')
+      expect(within(form).getByLabelText('Modelo')).toBeDisabled()                       // fijo: no se puede corregir aún
     }
-    await userEvent.type(within(form).getByLabelText('Modelo'), '2')                     // cambian los datos
-    await userEvent.click(alta)
-    await userEvent.click(alta)
-    expect(await screen.findByRole('alert')).toHaveTextContent('Solo administración da de alta datos maestros')
-    await userEvent.click(alta)
-    expect(await screen.findByRole('alert')).toHaveTextContent('El equipo ficticio no vale')     // tal cual
-    await userEvent.click(alta)
+    await userEvent.click(within(form).getByRole('button', { name: 'Comprobar y dar de alta' }))
+    expect(await screen.findByRole('alert')).toHaveTextContent('Solo administración da de alta datos maestros')   // tal cual
+    expect(within(form).getByLabelText('Modelo')).toBeEnabled()                           // rechazo claro: se puede cambiar
+    await userEvent.type(within(form).getByLabelText('Modelo'), '2')
+    await userEvent.click(within(form).getByRole('button', { name: 'Dar de alta' }))
+    expect(await screen.findByRole('alert')).toHaveTextContent('El equipo ficticio no vale')
+    await userEvent.click(within(form).getByRole('button', { name: 'Dar de alta' }))
     expect(await screen.findByRole('heading', { name: 'Generador ficticio Z2' })).toBeInTheDocument()
     const k = llamadas(f, 'fn_dato_crear').map((x) => x.a.p_clave)
-    expect(k).toHaveLength(7)
-    expect(new Set(k.slice(0, 3)).size).toBe(1)          // 502, 504 y sin respuesta: la misma
-    expect(k[3]).not.toBe(k[0])                          // otros datos: otra
-    expect(k[4]).toBe(k[3])                              // tras el 502, la misma
-    expect(k[5]).not.toBe(k[4])                          // tras el 403: otra
-    expect(k[6]).not.toBe(k[5])                          // tras el 400: otra
+    expect(k).toHaveLength(6)
+    expect(new Set(k.slice(0, 4)).size).toBe(1)          // 502, 504, sin respuesta y el reintento: la misma
+    expect(k[4]).not.toBe(k[3])                          // tras el 403 (y con otros datos): otra
+    expect(k[5]).not.toBe(k[4])                          // tras el 400: otra
   })
 
   it('alta aplicada con la respuesta perdida: al recargar la pantalla se recupera el borrador y no se duplica', async () => {
@@ -264,7 +301,8 @@ describe('Datos maestros', () => {
     form = await screen.findByRole('form', { name: 'Nuevo equipo' })
     expect(within(form).getByLabelText('Modelo')).toHaveValue('Generador ficticio Z')
     expect(screen.getByRole('status')).toHaveTextContent('Hay un alta sin confirmar')
-    await userEvent.click(within(form).getByRole('button', { name: 'Dar de alta' }))
+    expect(within(form).getByLabelText('Modelo')).toBeDisabled()
+    await userEvent.click(within(form).getByRole('button', { name: 'Comprobar y dar de alta' }))
     expect(await screen.findByRole('heading', { name: 'Generador ficticio Z' })).toBeInTheDocument()
     expect(tablas.equipos.filter((e) => e.modelo === 'Generador ficticio Z')).toHaveLength(1)
     expect(vistas.size).toBe(1)

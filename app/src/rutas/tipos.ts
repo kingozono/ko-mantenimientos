@@ -16,5 +16,9 @@ export type RutaPantalla = {
   ruta: string
   elemento: (c: ContextoRuta) => ReactNode
   /** Enlace en la cabecera; `orden` decide la posición (de menor a mayor). */
-  menu?: { texto: string; orden: number; para: ParaQuien; icono?: NombreIcono }
+  menu?: {
+    texto: string; orden: number; para: ParaQuien; icono?: NombreIcono
+    /** Nota breve de qué es la pantalla: se ve al pasar el ratón o al llegar con el teclado. */
+    ayuda?: string
+  }
 }

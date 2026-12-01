@@ -2,7 +2,7 @@
 -- Solo datos ficticios (cliente 9001).
 begin;
 create extension if not exists pgtap with schema extensions;
-select plan(34);
+select plan(35);
 
 -- 1. Existen las 20 tablas
 select tables_are(
@@ -11,9 +11,9 @@ select tables_are(
     'usuarios', 'zonas', 'clientes', 'centros', 'correcciones_centro', 'planes', 'equipos',
     'plan_equipos', 'trabajos', 'trabajo_alcance', 'trabajo_equipos', 'servicios', 'albaranes',
     'salidas', 'paradas', 'rectificaciones', 'eventos', 'conflictos', 'fotos', 'pedidos_ficheros',
-    'avisos', 'pedido_lineas'
+    'avisos', 'pedido_lineas', 'albaran_lineas_erp'
   ],
-  'el esquema public tiene exactamente las 20 tablas del modelo v3 más avisos (#113) y pedido_lineas (#117)'
+  'el esquema public tiene exactamente las 20 tablas del modelo v3 más avisos (#113), pedido_lineas (#117) y albaran_lineas_erp (#38)'
 );
 
 -- 2–23. RLS activado en cada tabla

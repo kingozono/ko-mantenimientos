@@ -52,6 +52,20 @@ button.secundario:hover, .boton.secundario:hover { background: var(--color-marca
 .cabecera nav a:hover { color: var(--color-accion); }
 .cabecera nav a.active { color: var(--color-accion); font-weight: var(--peso-medio); border-bottom-color: var(--color-accion); border-radius: var(--radio) var(--radio) 0 0; }
 .cabecera nav .icono { width: 20px; height: 20px; flex: none; }
+/* Nota breve de cada enlace del menú: con el ratón encima o con el foco del teclado; Escape la oculta. */
+.cabecera nav .menu-item { position: relative; display: flex; }
+.ayuda-menu {
+  position: absolute; top: calc(100% + 6px); left: 50%; transform: translateX(-50%); z-index: 20;
+  width: max-content; max-width: 260px; padding: 0.4rem 0.6rem; border-radius: var(--radio);
+  background: var(--color-tinta); color: #fff; font-size: 0.8125rem; font-weight: var(--peso-normal); line-height: 1.35;
+  white-space: normal; text-align: left; pointer-events: none; opacity: 0; visibility: hidden; transition: opacity 0.12s;
+}
+.menu-item:hover .ayuda-menu, .menu-item:focus-within .ayuda-menu { opacity: 1; visibility: visible; }
+.menu-item.sin-ayuda .ayuda-menu { opacity: 0; visibility: hidden; }
+/* Los dos últimos, alineados a la derecha para no salirse de la pantalla. */
+.cabecera nav .menu-item:last-child .ayuda-menu, .cabecera nav .menu-item:nth-last-child(2) .ayuda-menu { left: auto; right: 0; transform: none; }
+/* En pantallas táctiles (sin ratón) no se muestran: el foco de un toque la dejaría a la vista. */
+@media (hover: none) { .ayuda-menu { display: none; } }
 .cabecera-derecha { display: flex; align-items: center; gap: 0.75rem; }
 .cabecera-derecha button { background: var(--color-superficie); color: var(--color-accion); border-color: var(--color-borde-fuerte); }
 .cabecera-derecha button:hover { background: var(--color-marca-palido); border-color: var(--color-accion); }
@@ -64,6 +78,8 @@ button.secundario:hover, .boton.secundario:hover { background: var(--color-marca
     background: var(--color-superficie); border-top: 1px solid var(--color-borde);
     padding-bottom: env(safe-area-inset-bottom);
   }
+  .marco.tecnico .cabecera nav .menu-item { flex: 1; }
+  .marco.tecnico .cabecera nav .ayuda-menu { top: auto; bottom: calc(100% + 6px); }
   .marco.tecnico .cabecera nav a {
     flex: 1; flex-direction: column; justify-content: center; gap: 0.15rem;
     min-height: var(--alto-barra-inferior); font-size: 0.85rem; border-radius: 0;

@@ -173,7 +173,7 @@ as $$
     -- Pedidos de KO-MTO del cliente
     select upper(pl.referencia) as ref, pl.referencia, pl.descripcion, pl.pvp_centimos,
            w.plan_id, pl.creado_en::date as fecha, pl.creado_en as momento, 'PEDIDO'::text as precio_origen,
-           (p.centro_id = c.centro_id) as mismo_centro
+           (p.centro_id = c.centro_id) as mismo_centro, pl.id as id_linea
     from public.pedido_lineas pl
     join public.trabajos w  on w.id = pl.trabajo_id and w.estado <> 'ANULADO'
     join public.planes p    on p.id = w.plan_id
@@ -184,7 +184,7 @@ as $$
     -- Albaranes del ERP del cliente: precio unitario neto (PVP con su descuento)
     select upper(n.referencia), n.referencia, n.descripcion, n.neto_unitario,
            null::text, n.fecha, n.fecha::timestamptz, 'ALBARAN'::text,
-           (n.centro_id = c.centro_id)
+           (n.centro_id = c.centro_id), n.id
     from (
       select a.*, round(a.pvp_centimos::numeric * (10000 - a.dto_centesimas) / 10000)::integer as neto_unitario
       from public.albaran_lineas_erp a
@@ -197,7 +197,8 @@ as $$
     -- El precio fijado en un pedido de KO-MTO manda; el albarán solo si no hay pedido (#117).
     select distinct on (k.ref) k.*
     from candidatos k
-    order by k.ref, (k.precio_origen = 'PEDIDO') desc, k.fecha desc, k.momento desc
+    -- Desempate por la línea más reciente (las de un mismo lote comparten creado_en).
+    order by k.ref, (k.precio_origen = 'PEDIDO') desc, k.fecha desc, k.momento desc, k.id_linea desc
   ),
   ultimo as (
     select w.id

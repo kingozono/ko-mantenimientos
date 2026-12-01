@@ -2,7 +2,7 @@
 -- Solo datos ficticios (cliente 9001; una línea sin código de cliente para el caso «no está en KO-MTO»).
 begin;
 create extension if not exists pgtap with schema extensions;
-select plan(17);
+select plan(18);
 
 insert into auth.users (id) values ('00000000-0000-0000-0000-0000000028a1'), ('00000000-0000-0000-0000-0000000028a2');
 insert into public.usuarios (id, nombre, rol) values
@@ -11,7 +11,7 @@ insert into public.usuarios (id, nombre, rol) values
 insert into public.clientes (codigo_erp, nombre) values ('9001', 'Cliente ficticio');
 insert into public.centros (cliente_id, numero, nombre, direccion, codigo_postal)
 select id, n, 'Centro ficticio ' || n, d, cp from public.clientes,
-  (values ('01', 'Calle Ficticia, 1', '00001'), ('02', 'Avda. Inventada 2', '00002')) v(n, d, cp);
+  (values ('01', 'Calle Ficticia, 1', '00001'), ('02', 'Avda. Inventada 2', '00002'), ('03', 'Plaza Ficticia 3', '00003'), ('04', 'Plaza Ficticia 4', '00004')) v(n, d, cp);
 insert into public.planes (id, centro_id, periodicidad_meses, nivel_detalle)
 select '9001-' || numero || '-01', id, 12, 'SIN_CANTIDAD' from public.centros;
 
@@ -102,6 +102,18 @@ select is(pg_temp.intentar($$select migracion.fn_cargar_albaran_lineas(jsonb_bui
   pg_temp.l('9001', '2025-11-01', 'A/10', 'ART-3', '1.0', '10.0', '0.0', '10.0', '', '') || '{"aparicion": 1}'))$$),
   'Hay líneas repetidas con la misma aparición: revisa la numeración del lote',
   '17. una numeración de apariciones mal hecha se rechaza');
+
+-- Dos pedidos del mismo cliente en un lote (mismo creado_en): manda la última línea (revisión de #132)
+set local role authenticated;
+select set_config('request.jwt.claims', '{"sub":"00000000-0000-0000-0000-0000000028a1","role":"authenticated"}', true);
+create temp table g2 as select * from public.fn_pedidos_preparar('00000000-0000-0000-0000-0000000028b2',
+  '[{"plan_id":"9001-02-01","lineas":[{"referencia":"ART-5","cantidad_centesimas":100,"pvp_centimos":1000}]},
+    {"plan_id":"9001-03-01","lineas":[{"referencia":"ART-5","cantidad_centesimas":100,"pvp_centimos":2000}]}]',
+  current_date);
+create temp table p5 as select * from public.fn_pedido_lineas_propuesta('9001-04-01');
+reset role;
+select is((select pvp_centimos from p5 where referencia = 'ART-5'), 2000,
+  '18. empate de fecha dentro de un lote: manda la línea guardada la última');
 
 -- Permisos
 set local role authenticated;

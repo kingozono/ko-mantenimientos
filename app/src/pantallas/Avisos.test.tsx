@@ -162,10 +162,40 @@ describe('Avisos', () => {
     expect(screen.getByText(/Hay un aviso sin confirmar/)).toBeInTheDocument()
     expect(form).toHaveTextContent('Para: 9001-01-01')
     expect(within(form).getByLabelText(/Descripción/)).toHaveValue('Pide mantenimiento ficticio')
-    await userEvent.click(within(form).getByRole('button', { name: 'Registrar aviso' }))
+    expect(within(form).getByLabelText(/Descripción/)).toBeDisabled()                 // fijo hasta saber el resultado
+    await userEvent.click(within(form).getByRole('button', { name: 'Comprobar y registrar' }))
     expect(await screen.findByText(/Aviso registrado: Pedido de mantenimiento/)).toBeInTheDocument()
     expect(vistas.size).toBe(1)
     expect(llamadas(f, 'fn_aviso_registrar')).toHaveLength(1)
+  })
+
+  it('confirmado en el servidor con la respuesta perdida: no se puede corregir antes de comprobarlo, y no se duplica', async () => {
+    const registrados = new Map<string, number>()        // como la base de datos: clave → aviso
+    let perder = true
+    const { f } = montar('/avisos?nuevo=1', { rpc: async (fn, a) => {
+      if (fn !== 'fn_aviso_registrar') return ok(null)
+      const clave = String(a.p_clave)
+      if (!registrados.has(clave)) registrados.set(clave, 20 + registrados.size)
+      if (perder) { perder = false; return { data: null, error: { message: 'TypeError: Failed to fetch' }, status: 0 } }
+      return ok(registrados.get(clave))
+    } })
+    const form = await elegir('9001-01-01', /^9001-01-01 · /)
+    await userEvent.selectOptions(within(form).getByLabelText(/Tipo/), 'INCIDENCIA')
+    await userEvent.type(within(form).getByLabelText(/Descripción/), 'Averia ficticia')
+    await userEvent.click(within(form).getByRole('button', { name: 'Registrar aviso' }))
+    expect(await within(form).findByRole('alert')).toHaveTextContent('puede que no se haya guardado')
+    // Se quiere corregir la errata: el formulario está fijo hasta comprobar el envío pendiente.
+    const desc = within(form).getByLabelText(/Descripción/)
+    expect(desc).toBeDisabled()
+    await userEvent.type(desc, ' con tilde')
+    expect(desc).toHaveValue('Averia ficticia')
+    expect(form.querySelector('select')).toBeDisabled()
+    expect(within(form).getByRole('button', { name: 'Cambiar' })).toBeDisabled()
+    await userEvent.click(within(form).getByRole('button', { name: 'Comprobar y registrar' }))
+    expect(await screen.findByText(/Aviso registrado: Incidencia/)).toBeInTheDocument()
+    expect(registrados.size).toBe(1)                     // una sola incidencia
+    const [a1, a2] = llamadas(f, 'fn_aviso_registrar').map((x) => x.a)
+    expect(a2).toEqual(a1)                               // mismo envío: misma clave y mismos datos
   })
 
   it('cerrar exige resolución; al cerrar, la lista se recarga', async () => {

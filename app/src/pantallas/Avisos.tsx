@@ -9,7 +9,7 @@ import type { Perfil } from '../lib/sesion'
 import { TituloSeccion } from '../componentes/ui/Seccion'
 import { Insignia, type TonoInsignia } from '../componentes/ui/Piezas'
 import { hoyEnEspana } from '../lib/fechas'
-import { ClaveGuardado, esRechazoDefinitivo, textoError } from '../lib/escritura'
+import { ClaveGuardado, GuardadoPendiente, esRechazoDefinitivo, textoError } from '../lib/escritura'
 import {
   EFECTO_TIPO, TEXTO_TIPO, TIPOS_AVISO, antiguedad, buscarDestinos, cargarDestinos, cerrar, leerAvisos, presupuestoEnviado,
   registrar, validarAviso, type Aviso, type Destino, type NuevoAviso as NuevoAvisoDatos, type TipoAviso,
@@ -192,8 +192,10 @@ function NuevoAviso({ cliente, perfil, planInicial, alCancelar, alRegistrar }: {
   cliente: SupabaseClient; perfil: Perfil; planInicial: string | null; alCancelar: () => void; alRegistrar: (texto: string) => void
 }) {
   // Un aviso sin confirmar (se perdió la respuesta) conserva su clave y su borrador por cuenta: al
-  // volver a abrir el formulario se recupera y el reintento no registra el aviso dos veces.
-  const [clave] = useState(() => new ClaveGuardado<BorradorAviso>(`ko-mto-aviso:${perfil.id}`))
+  // volver a abrir el formulario se recupera y el reintento no registra el aviso dos veces. Mientras
+  // siga sin confirmar, el formulario queda fijo: solo se puede repetir el mismo envío (cambiar una
+  // errata antes crearía un segundo aviso con otra clave).
+  const [clave] = useState(() => new ClaveGuardado<BorradorAviso>(`ko-mto-aviso:${perfil.id}`, { bloquear: true }))
   const pendiente = clave.pendiente()
   const [destinos, setDestinos] = useState<Destino[] | { error: string } | null>(null)
   const [busca, setBusca] = useState(planInicial ?? '')
@@ -221,32 +223,43 @@ function NuevoAviso({ cliente, perfil, planInicial, alCancelar, alRegistrar }: {
   async function guardar(ev: FormEvent) {
     ev.preventDefault()
     setError(null)
-    const datos = { tipo: tipo || undefined, destino: destino ?? undefined, quien_llama: quien, telefono, descripcion }
+    // Sin confirmar: se repite EXACTAMENTE el envío pendiente (el formulario está fijo).
+    const datos = sinConfirmar && pendiente ? pendiente
+      : { tipo: tipo || undefined, destino: destino ?? undefined, quien_llama: quien, telefono, descripcion }
     const mal = validarAviso(datos)
-    if (mal || !tipo || !destino) { setError(mal); return }
-    const a: NuevoAvisoDatos = { tipo, destino, quien_llama: quien, telefono, descripcion }
+    if (mal || !datos.tipo || !datos.destino) { setError(mal); return }
+    const a: NuevoAvisoDatos = { tipo: datos.tipo, destino: datos.destino, quien_llama: datos.quien_llama, telefono: datos.telefono, descripcion: datos.descripcion }
+    const huella = JSON.stringify([a.tipo, a.destino.plan_id, a.destino.centro_id, a.quien_llama.trim(), a.telefono.trim(), a.descripcion.trim()])
+    let k: string
+    try {
+      k = clave.para(huella, a)
+    } catch (e) {
+      if (e instanceof GuardadoPendiente) { setSinConfirmar(true); setError(e.message); return }
+      throw e
+    }
     setOcupado(true)
-    const huella = JSON.stringify([a.tipo, a.destino.plan_id, a.destino.centro_id, quien.trim(), telefono.trim(), descripcion.trim()])
-    const r = await registrar(cliente, perfil.id, clave.para(huella, a), a)
+    const r = await registrar(cliente, perfil.id, k, a)
     setOcupado(false)
     if (!r.error) {
       clave.olvidar()
       alRegistrar(`Aviso registrado: ${TEXTO_TIPO[a.tipo]} · ${a.destino.plan_id ?? a.destino.texto}.`)
       return
     }
-    if (esRechazoDefinitivo(r)) { clave.olvidar(); setSinConfirmar(false) }
+    if (esRechazoDefinitivo(r)) { clave.olvidar(); setSinConfirmar(false) } else setSinConfirmar(true)
     setError(textoError(r))
   }
 
   return (
     <div className="bloque nuevo-aviso">
       <h2>Nuevo aviso</h2>
-      {sinConfirmar && !error && (
+      {sinConfirmar && (
         <p className="aviso-linea" role="status">
-          Hay un aviso sin confirmar con estos datos (se perdió la respuesta). Vuelve a pulsar «Registrar aviso»: si ya se registró, no se repetirá.
+          Hay un aviso sin confirmar con estos datos (no llegó la respuesta). Los datos quedan fijos hasta saber si se registró:
+          pulsa «Comprobar y registrar». Si ya se registró, no se repetirá; después podrás cerrarlo o registrar otro.
         </p>
       )}
       <form onSubmit={(ev) => void guardar(ev)} aria-label="Nuevo aviso" className="form-aviso">
+        <fieldset className="sin-marco" disabled={sinConfirmar || ocupado}>
         {destino ? (
           <p className="destino-elegido">
             <span><strong>Para:</strong> {destino.texto}</span>
@@ -289,9 +302,10 @@ function NuevoAviso({ cliente, perfil, planInicial, alCancelar, alRegistrar }: {
         <label className="campo">Descripción (obligatoria)
           <textarea rows={3} value={descripcion} onChange={(e) => setDescripcion(e.target.value)} />
         </label>
+        </fieldset>
         {error && <p className="error" role="alert">{error}</p>}
         <div className="botones">
-          <button type="submit" disabled={ocupado}>{ocupado ? 'Guardando…' : 'Registrar aviso'}</button>
+          <button type="submit" disabled={ocupado}>{ocupado ? 'Guardando…' : sinConfirmar ? 'Comprobar y registrar' : 'Registrar aviso'}</button>
           <button type="button" className="secundario" disabled={ocupado} onClick={alCancelar}>Cancelar</button>
         </div>
       </form>

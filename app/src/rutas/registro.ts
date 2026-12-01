@@ -1,5 +1,6 @@
 // Registro de rutas: recoge solo todos los ficheros app/src/rutas/*.tsx (ver tipos.ts).
 import type { RutaPantalla, ParaQuien } from './tipos'
+import type { NombreIcono } from '../componentes/ui/Icono'
 
 const modulos = import.meta.glob<{ rutas: RutaPantalla[] }>(['./*.tsx', '!./*.test.tsx'], { eager: true })
 
@@ -11,13 +12,13 @@ export const RUTAS: RutaPantalla[] = Object.entries(modulos)
     return m.rutas
   })
 
-export type EnlaceMenu = { texto: string; a: string; exacto: boolean; para: ParaQuien }
+export type EnlaceMenu = { texto: string; a: string; exacto: boolean; para: ParaQuien; icono?: NombreIcono }
 
 /** Enlaces de la cabecera, en su orden. */
 export const MENU: EnlaceMenu[] = RUTAS
   .filter((r) => r.menu)
   .sort((x, y) => x.menu!.orden - y.menu!.orden)
-  .map((r) => ({ texto: r.menu!.texto, a: `/${r.ruta}`, exacto: r.ruta === '', para: r.menu!.para }))
+  .map((r) => ({ texto: r.menu!.texto, a: `/${r.ruta}`, exacto: r.ruta === '', para: r.menu!.para, icono: r.menu!.icono }))
 
 export function veEnlace(para: ParaQuien, rol: { oficina: boolean; tecnico: boolean }): boolean {
   if (para === 'oficina') return rol.oficina

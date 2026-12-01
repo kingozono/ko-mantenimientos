@@ -1,0 +1,24 @@
+// Iconos de línea finos (trazo 1,75, 24×24), propios: sin librerías ni descargas. Siempre decorativos
+// (aria-hidden): el texto de al lado es el que se lee.
+export type NombreIcono = 'inicio' | 'ruta' | 'calendario' | 'furgoneta' | 'telefono' | 'nube' | 'documento' | 'aviso' | 'llave'
+
+const TRAZOS: Record<NombreIcono, string[]> = {
+  inicio: ['M3 10.5 12 3l9 7.5', 'M5 9.5V21h14V9.5', 'M10 21v-6h4v6'],
+  ruta: ['M6 19a2 2 0 1 0 0-4 2 2 0 0 0 0 4Z', 'M18 9a2 2 0 1 0 0-4 2 2 0 0 0 0 4Z', 'M8 17h7a3 3 0 0 0 0-6H9a3 3 0 0 1 0-6h7'],
+  calendario: ['M4 6h16v15H4z', 'M4 10h16', 'M8 3v4', 'M16 3v4', 'M8 14h3', 'M8 17h6'],
+  furgoneta: ['M2 7h11v10H2z', 'M13 10h4.5l3.5 3.5V17h-8', 'M6 19a2 2 0 1 0 0-4 2 2 0 0 0 0 4Z', 'M17 19a2 2 0 1 0 0-4 2 2 0 0 0 0 4Z'],
+  telefono: ['M5 4h4l2 5-2.5 1.5a11 11 0 0 0 5 5L15 13l5 2v4a1 1 0 0 1-1 1A16 16 0 0 1 4 5a1 1 0 0 1 1-1Z'],
+  nube: ['M7 18h10a4 4 0 0 0 .5-7.97A6 6 0 0 0 6.1 9.5 4.25 4.25 0 0 0 7 18Z', 'M12 11v5', 'M9.5 13.5 12 11l2.5 2.5'],
+  documento: ['M6 3h8l4 4v14H6z', 'M14 3v4h4', 'M9 12h6', 'M9 16h6'],
+  aviso: ['M12 3 2 20h20Z', 'M12 10v4', 'M12 17h.01'],
+  llave: ['M15 3a6 6 0 1 1-5.3 8.8L3 18.5V21h3v-2h2v-2h2l1.2-1.2A6 6 0 0 1 15 3Z', 'M16.5 7.5h.01'],
+}
+
+export function Icono({ nombre, className = 'icono' }: { nombre: NombreIcono; className?: string }) {
+  return (
+    <svg className={className} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.75}
+         strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" focusable="false">
+      {TRAZOS[nombre].map((d) => <path key={d} d={d} />)}
+    </svg>
+  )
+}

@@ -4,6 +4,7 @@
 import type { ReactNode } from 'react'
 import type { SupabaseClient } from '@supabase/supabase-js'
 import type { Perfil } from '../lib/sesion'
+import type { NombreIcono } from '../componentes/ui/Icono'
 
 export type ContextoRuta = { cliente: SupabaseClient; perfil: Perfil }
 
@@ -15,5 +16,5 @@ export type RutaPantalla = {
   ruta: string
   elemento: (c: ContextoRuta) => ReactNode
   /** Enlace en la cabecera; `orden` decide la posición (de menor a mayor). */
-  menu?: { texto: string; orden: number; para: ParaQuien }
+  menu?: { texto: string; orden: number; para: ParaQuien; icono?: NombreIcono }
 }

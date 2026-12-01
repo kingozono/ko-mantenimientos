@@ -9,7 +9,7 @@ import { Insignia } from '../componentes/ui/Piezas'
 import { CampoDato } from '../componentes/CampoDato'
 import {
   CAMPOS_CORRECCION, ClaveGuardado, DEF, ETIQUETA_CORRECCION, aTexto, camposDe, crear, datosAlta, diferencias, editar,
-  esCambioAjeno, esSinRed, esTabla, leerHijos, leerHistorial, leerPropuestas, leerRegistro, mostrar, proponer, textoError,
+  esCambioAjeno, esRechazoDefinitivo, esTabla, leerHijos, leerHistorial, leerPropuestas, leerRegistro, mostrar, proponer, textoError,
   type CampoCorreccion, type EntradaHistorial, type Fila, type Tabla,
 } from '../lib/datosMaestros'
 
@@ -17,6 +17,8 @@ import {
 const DEFECTO: Record<string, string> = {
   estado_direccion: 'POR CONFIRMAR', nivel_periodicidad: 'SIN CONFIRMAR', situacion: 'ACTIVO',
   nivel_detalle: 'SIN_CANTIDAD', donde_se_hace: 'TALLER', donde_se_mantiene: 'TALLER',
+  // Sí/no: como en la tabla, solo «activo» empieza marcado (reclama y validado, no: reclama da P1).
+  activo: 'si', reclama: 'no', validado: 'no',
 }
 const fechaHora = (iso: string) => new Date(iso).toLocaleString('es-ES', { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' })
 const textosDe = (tabla: Tabla, fila: Fila, alta = false) =>
@@ -89,7 +91,7 @@ function Ficha({ cliente, perfil, tabla, registro }: { cliente: SupabaseClient; 
       setError('Otra persona ha cambiado este dato desde que lo abriste. Se ha vuelto a cargar con sus valores actuales: revisa y vuelve a guardar.')
       return
     }
-    if (!esSinRed(r)) clave.current.olvidar()
+    if (esRechazoDefinitivo(r)) clave.current.olvidar()
     setError(textoError(r))
   }
 
@@ -217,7 +219,7 @@ function ProponerCorreccion({ cliente, perfil, centroId, fila, pendientes, alPro
       alProponer()
       return
     }
-    if (!esSinRed(r)) clave.current.olvidar()
+    if (esRechazoDefinitivo(r)) clave.current.olvidar()
     setError(textoError(r))
   }
 
@@ -276,7 +278,7 @@ function Alta({ cliente, perfil, tabla, padre }: { cliente: SupabaseClient; perf
   const campos = camposDe(tabla, true).filter((c) => c.tipo !== 'referencia')
   const [filaPadre, setFilaPadre] = useState<Fila | null | undefined>(padre ? undefined : null)
   const [textos, setTextos] = useState<Record<string, string>>(() =>
-    Object.fromEntries(campos.map((c) => [c.nombre, c.tipo === 'si_no' ? 'si' : DEFECTO[c.nombre] ?? ''])))
+    Object.fromEntries(campos.map((c) => [c.nombre, DEFECTO[c.nombre] ?? (c.tipo === 'si_no' ? 'no' : '')])))
   const [ocupado, setOcupado] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const clave = useRef(new ClaveGuardado())
@@ -311,7 +313,7 @@ function Alta({ cliente, perfil, tabla, padre }: { cliente: SupabaseClient; perf
       navegar(`/datos/${tabla}/${encodeURIComponent(String(r.data))}`)
       return
     }
-    if (!esSinRed(r)) clave.current.olvidar()
+    if (esRechazoDefinitivo(r)) clave.current.olvidar()
     setError(textoError(r))
   }
 

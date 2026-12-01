@@ -7,7 +7,7 @@ import type { Perfil } from '../lib/sesion'
 import { TituloSeccion } from '../componentes/ui/Seccion'
 import { Insignia } from '../componentes/ui/Piezas'
 import {
-  ClaveGuardado, DEF, ETIQUETA_CORRECCION, TABLAS_DATOS, decidir, esSinRed, esTabla, leerPropuestas, listar, textoError,
+  ClaveGuardado, DEF, ETIQUETA_CORRECCION, TABLAS_DATOS, decidir, esRechazoDefinitivo, esTabla, leerPropuestas, listar, textoError,
   type Fila, type Propuesta, type Tabla,
 } from '../lib/datosMaestros'
 
@@ -126,7 +126,7 @@ export function Correcciones({ cliente, perfil }: { cliente: SupabaseClient; per
       leer()
       return
     }
-    if (!esSinRed(r)) k.olvidar()
+    if (esRechazoDefinitivo(r)) k.olvidar()
     setError(textoError(r))
     if (/ya está decidida/i.test(r.error.message ?? '')) leer()      // la decidió otra persona: se recarga
   }

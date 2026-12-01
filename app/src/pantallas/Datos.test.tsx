@@ -1,4 +1,4 @@
-// Datos maestros (#109) con datos ficticios 9001: lista, edición con valores «antes», concurrencia,
+// Datos maestros (#109) con datos ficticios (solo cliente 9001): lista, edición con valores «antes», concurrencia,
 // reintento con la misma clave, alta, historial y correcciones de dirección.
 import { existsSync, readFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
@@ -57,13 +57,21 @@ describe('Columnas editables', () => {
 })
 
 describe('Datos maestros', () => {
-  it('lista por tabla con búsqueda; administración ve «Nuevo cliente», oficina no', async () => {
+  it('lista por tabla con búsqueda; administración ve «Nuevo cliente»', async () => {
     montar('/datos?tabla=clientes')
     expect(await screen.findByRole('link', { name: '9001 · Cliente ficticio 9001' })).toBeInTheDocument()
     expect(screen.getByRole('link', { name: 'Nuevo cliente' })).toHaveAttribute('href', '/datos/clientes/nuevo')
-    await userEvent.type(screen.getByLabelText('Buscar'), '9002')
-    expect(screen.queryByRole('link', { name: '9001 · Cliente ficticio 9001' })).toBeNull()
-    expect(screen.getByRole('link', { name: '9002 · Cliente ficticio 9002' })).toBeInTheDocument()
+    await userEvent.click(screen.getByRole('link', { name: 'Centros' }))
+    expect(await screen.findByRole('link', { name: '9001-03 · Centro ficticio 03' })).toBeInTheDocument()
+    await userEvent.type(screen.getByLabelText('Buscar'), 'ficticio 02')
+    expect(screen.queryByRole('link', { name: '9001-03 · Centro ficticio 03' })).toBeNull()
+    expect(screen.getByRole('link', { name: '9001-02 · Centro ficticio 02' })).toBeInTheDocument()
+  })
+
+  it('oficina no ve «Nuevo cliente»', async () => {
+    montar('/datos?tabla=clientes', { rol: 'oficina' })
+    expect(await screen.findByRole('link', { name: '9001 · Cliente ficticio 9001' })).toBeInTheDocument()
+    expect(screen.queryByRole('link', { name: 'Nuevo cliente' })).toBeNull()
   })
 
   it('oficina: solo lectura (sin formulario ni altas) y puede proponer una corrección', async () => {
@@ -112,7 +120,7 @@ describe('Datos maestros', () => {
     const form = await screen.findByRole('form', { name: 'Editar cliente' })
     await userEvent.type(within(form).getByLabelText('NIF'), 'X0000000X')
     await userEvent.click(within(form).getByRole('button', { name: 'Guardar cambios' }))
-    expect(await screen.findByRole('alert')).toHaveTextContent('Sin conexión: no se ha guardado')
+    expect(await screen.findByRole('alert')).toHaveTextContent('Sin conexión o sin respuesta segura')
     red = true
     await userEvent.click(within(form).getByRole('button', { name: 'Guardar cambios' }))
     expect(await screen.findByText('Guardado.')).toBeInTheDocument()
@@ -151,26 +159,60 @@ describe('Datos maestros', () => {
     expect(within(centros).getByRole('link', { name: '9001-01 · Centro ficticio 01' })).toBeInTheDocument()
     await userEvent.click(within(centros).getByRole('link', { name: 'Nuevo centro' }))
     const form = await screen.findByRole('form', { name: 'Nuevo centro' })
-    await userEvent.type(within(form).getByLabelText(/Número del centro/), '3')
+    await userEvent.type(within(form).getByLabelText(/Número del centro/), '4')
     await userEvent.click(within(form).getByRole('button', { name: 'Dar de alta' }))
     expect(await screen.findByRole('alert')).toHaveTextContent('«Número del centro»: formato 2 cifras.')
     expect(llamadas(f, 'fn_dato_crear')).toHaveLength(0)
     await userEvent.clear(within(form).getByLabelText(/Número del centro/))
-    await userEvent.type(within(form).getByLabelText(/Número del centro/), '03')
-    await userEvent.type(within(form).getByLabelText('Nombre'), 'Centro ficticio 03')
+    await userEvent.type(within(form).getByLabelText(/Número del centro/), '04')
+    await userEvent.type(within(form).getByLabelText('Nombre'), 'Centro ficticio 04')
     await userEvent.click(within(form).getByRole('button', { name: 'Dar de alta' }))
-    expect(await screen.findByRole('heading', { name: '9001-03 · Centro ficticio 03' })).toBeInTheDocument()
+    expect(await screen.findByRole('heading', { name: '9001-04 · Centro ficticio 04' })).toBeInTheDocument()
     const [l] = llamadas(f, 'fn_dato_crear')
     expect(l.a).toEqual({ p_clave: expect.any(String), p_tabla: 'centros',
-      p_datos: { numero: '03', nombre: 'Centro ficticio 03', estado_direccion: 'POR CONFIRMAR', activo: true, cliente_id: 1 } })
+      p_datos: { numero: '04', nombre: 'Centro ficticio 04', estado_direccion: 'POR CONFIRMAR', activo: true, cliente_id: 1 } })
     expect(l.cab.Authorization).toBe(TOKEN)
   })
 
-  it('alta de un plan: el ID empieza por cliente y centro', async () => {
-    montar('/datos/planes/nuevo?centro_id=1')
+  it('alta de un plan: el ID empieza por cliente y centro; reclama y validado empiezan sin marcar', async () => {
+    const { f } = montar('/datos/planes/nuevo?centro_id=1', { rpc: async () => ok('9001-01-02') })
     const form = await screen.findByRole('form', { name: 'Nuevo plan' })
     expect(within(form).getByLabelText(/ID del plan/)).toHaveValue('9001-01-')
     expect(within(form).getByLabelText(/Situación/)).toHaveValue('ACTIVO')
+    expect(within(form).getByLabelText('Reclama')).not.toBeChecked()
+    expect(within(form).getByLabelText('Validado')).not.toBeChecked()
+    expect(within(form).getByLabelText('Activo')).toBeChecked()
+    await userEvent.type(within(form).getByLabelText(/ID del plan/), '02')
+    await userEvent.click(within(form).getByRole('button', { name: 'Dar de alta' }))
+    await waitFor(() => expect(llamadas(f, 'fn_dato_crear')).toHaveLength(1))
+    expect(llamadas(f, 'fn_dato_crear')[0].a.p_datos).toEqual({ id: '9001-01-02', centro_id: 1, nivel_periodicidad: 'SIN CONFIRMAR',
+      situacion: 'ACTIVO', reclama: false, validado: false, nivel_detalle: 'SIN_CANTIDAD', donde_se_hace: 'TALLER', activo: true })
+  })
+
+  it('alta con respuesta incierta (502): el reintento lleva la misma clave; un rechazo de la base de datos, no', async () => {
+    const respuestas = [
+      { data: null, error: { message: 'Bad gateway' }, status: 502 },
+      { data: null, error: { message: 'El equipo ficticio no vale', code: 'P0001' }, status: 400 },
+      ok('777'),
+    ]
+    const { f, tablas } = montar('/datos/equipos/nuevo?centro_id=1', { rpc: async (fn, a) => {
+      if (fn !== 'fn_dato_crear') return ok(null)
+      const r = respuestas.shift()!
+      if (!r.error) tablas.equipos.push({ id: 777, ...(a.p_datos as object), centros: { nombre: 'Centro ficticio 01', numero: '01', clientes: { codigo_erp: '9001', nombre: 'Cliente ficticio 9001' } } })
+      return r
+    } })
+    const form = await screen.findByRole('form', { name: 'Nuevo equipo' })
+    await userEvent.type(within(form).getByLabelText('Modelo'), 'Generador ficticio Z')
+    const alta = within(form).getByRole('button', { name: 'Dar de alta' })
+    await userEvent.click(alta)
+    expect(await screen.findByRole('alert')).toHaveTextContent('puede que no se haya guardado')
+    await userEvent.click(alta)
+    expect(await screen.findByRole('alert')).toHaveTextContent('El equipo ficticio no vale')
+    await userEvent.click(alta)
+    expect(await screen.findByRole('heading', { name: 'Generador ficticio Z' })).toBeInTheDocument()
+    const [a, b, c] = llamadas(f, 'fn_dato_crear').map((x) => x.a.p_clave)
+    expect(b).toBe(a)                 // 502: no se sabe si se aplicó → misma clave
+    expect(c).not.toBe(b)             // rechazada con seguridad → la siguiente, nueva
   })
 
   it('alta sin su cliente o centro no se ofrece; oficina no da altas', async () => {

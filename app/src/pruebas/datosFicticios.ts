@@ -1,11 +1,11 @@
-// Datos maestros ficticios (clientes 9001 y 9002, zona 99) para las pantallas de edición (#109).
+// Datos maestros ficticios (solo el cliente 9001 y la zona 99) para las pantallas de edición (#109).
 // Sin datos reales.
 export const YO = '00000000-0000-4000-8000-000000000001'
 const OTRA = '00000000-0000-4000-8000-000000000003'
 const cli = (id: number, codigo_erp: string, nombre: string) => ({ id, codigo_erp, nombre, nombre_comercial: null, nif: null, notas: null, activo: true, baja_en: null })
 
 export function tablasDatos() {
-  const clientes = [cli(1, '9001', 'Cliente ficticio 9001'), cli(2, '9002', 'Cliente ficticio 9002')]
+  const clientes = [cli(1, '9001', 'Cliente ficticio 9001')]
   const centro = (id: number, cliente_id: number, numero: string, nombre: string, telefono: string | null) => ({
     id, cliente_id, numero, nombre, direccion: `Calle Ficticia ${id}`, codigo_postal: '00001', poblacion: 'Municipio ficticio',
     provincia: 'Provincia ficticia', zona_codigo: '99.01', zona_estado: 'CONFIRMADA', estado_direccion: 'CONFIRMADA',
@@ -15,7 +15,7 @@ export function tablasDatos() {
   return {
     clientes: clientes as Record<string, unknown>[],
     centros: [centro(1, 1, '01', 'Centro ficticio 01', '000000001'), centro(2, 1, '02', 'Centro ficticio 02', null),
-      centro(3, 2, '01', 'Centro ficticio 9002', null)] as Record<string, unknown>[],
+      centro(3, 1, '03', 'Centro ficticio 03', null)] as Record<string, unknown>[],
     planes: [
       { id: '9001-01-01', centro_id: 1, periodicidad_meses: 12, nivel_periodicidad: 'CONFIRMADO', situacion: 'ACTIVO', reclama: false,
         validado: true, fecha_programada: null, nivel_detalle: 'CANTIDAD', cantidad_prevista: 3, descripcion_equipos: 'Tres generadores ficticios',

@@ -294,6 +294,7 @@ function FicheroItem({ f, cliente, perfil, alCambiar, afectado }: {
         <span className="mono">{f.nombre_fichero}</span>
         <Insignia tono={TONO_FICHERO[f.estado]}>{TEXTO_ESTADO_FICHERO[f.estado]}</Insignia>
         {afectado && <Insignia tono="error">{afectado.accion}</Insignia>}
+        {f.estado === 'GENERADO' && f.sustituido_por && <Insignia tono="neutra">Sustituido, no importar</Insignia>}
       </div>
       <div className="suave pequeno">
         Generado el {fechaHora(f.generado_en)} · {n === 1 ? '1 pedido' : `${n} pedidos`}
@@ -301,6 +302,9 @@ function FicheroItem({ f, cliente, perfil, alCambiar, afectado }: {
       </div>
       {f.estado === 'GENERADO' && afectado && (
         <p className="error pequeno">No importes este fichero: {afectado.accion.toLowerCase()}.</p>
+      )}
+      {f.estado === 'GENERADO' && f.sustituido_por && (
+        <p className="error pequeno">Sustituido por {f.sustituido_por}: no lo importes (importa el nuevo).</p>
       )}
       {modo === null && (
         <div className="botones">

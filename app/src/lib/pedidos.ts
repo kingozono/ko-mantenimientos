@@ -141,7 +141,29 @@ export function descargar(nombre: string, bytes: Uint8Array) {
 }
 
 export type Fichero = { id: number; nombre_fichero: string; trabajo_ids: number[]; estado: 'GENERADO' | 'IMPORTADO_LIDER' | 'ANULADO'
-  generado_en: string; importado_en: string | null }
+  generado_en: string; importado_en: string | null
+  /** Un fichero posterior (GENERADO o IMPORTADO_LIDER) con alguno de sus trabajos: este ya no se importa. */
+  sustituido_por?: string | null }
+
+type FicheroMin = Pick<Fichero, 'id' | 'nombre_fichero' | 'trabajo_ids' | 'estado' | 'generado_en'>
+/** b es posterior a a (por hora de generación y, a igual hora, por id). */
+const posterior = (b: FicheroMin, a: FicheroMin) => b.generado_en > a.generado_en || (b.generado_en === a.generado_en && b.id > a.id)
+
+/**
+ * Fichero que sustituye a `f`: uno posterior, GENERADO o IMPORTADO_LIDER, que lleva alguno de sus
+ * trabajos (el pedido de ese trabajo ya va en el nuevo). Null si no lo hay.
+ */
+export function sustituidoPor(f: FicheroMin, otros: FicheroMin[]): FicheroMin | null {
+  const mios = new Set((f.trabajo_ids ?? []).map(Number))
+  return otros.find((o) => o.id !== f.id && (o.estado === 'GENERADO' || o.estado === 'IMPORTADO_LIDER') && posterior(o, f)
+    && (o.trabajo_ids ?? []).some((t) => mios.has(Number(t)))) ?? null
+}
+
+/** Ficheros vigentes (GENERADO o IMPORTADO_LIDER) generados desde `desde`, leídos de la base de datos. */
+async function vigentesDesde(cliente: SupabaseClient, desde: string): Promise<FicheroMin[]> {
+  return (comprobar(await cliente.from('pedidos_ficheros').select('id, nombre_fichero, trabajo_ids, estado, generado_en')
+    .in('estado', ['GENERADO', 'IMPORTADO_LIDER']).gte('generado_en', desde)) ?? []) as FicheroMin[]
+}
 export type Afectado = { fichero_id: number; nombre_fichero: string; estado_fichero: string; trabajo_id: number; plan_id: string
   cambio: string; cambiado_en: string | null; motivo: string | null; accion: string }
 
@@ -165,6 +187,13 @@ export async function leerFicheros(cliente: SupabaseClient, afectados: number[] 
   const todos = new Map<number, Fichero>()
   for (const f of [...r.slice(0, limite), ...(pendientes ?? []), ...(conAviso ?? [])]) todos.set(f.id, f)
   const ficheros = [...todos.values()].sort((a, b) => (a.generado_en < b.generado_en ? 1 : a.generado_en > b.generado_en ? -1 : b.id - a.id))
+  // Pendientes sustituidos por otro posterior con alguno de sus trabajos (se leen todos los posteriores).
+  const pend = ficheros.filter((f) => f.estado === 'GENERADO')
+  if (pend.length > 0) {
+    const desde = pend.reduce((m, f) => (f.generado_en < m ? f.generado_en : m), pend[0].generado_en)
+    const vigentes = await vigentesDesde(cliente, desde)
+    for (const f of pend) f.sustituido_por = sustituidoPor(f, vigentes)?.nombre_fichero ?? null
+  }
   return { ficheros, hayMas: r.length > limite }
 }
 
@@ -177,26 +206,32 @@ export async function contenidoFichero(cliente: SupabaseClient, id: number): Pro
   return bytesDeBytea(f?.contenido)
 }
 
-/** Un fichero solo vale para importar si está GENERADO (pendiente) y ningún cambio posterior lo afecta. */
-export function importable(f: Pick<Fichero, 'estado'>, afectado: boolean): boolean {
-  return f.estado === 'GENERADO' && !afectado
+/**
+ * Un fichero solo vale para importar si está GENERADO (pendiente), ningún cambio posterior lo afecta y
+ * ningún fichero posterior (GENERADO o IMPORTADO_LIDER) lleva alguno de sus trabajos.
+ */
+export function importable(f: Pick<Fichero, 'estado' | 'sustituido_por'>, afectado: boolean): boolean {
+  return f.estado === 'GENERADO' && !afectado && !f.sustituido_por
 }
 
 /**
- * Contenido para IMPORTAR en el ERP: se vuelve a comprobar el estado vigente en la base de datos
- * (otra sesión puede haberlo retirado o importado, o un trabajo puede haberse anulado después).
+ * Contenido para IMPORTAR en el ERP: se vuelve a comprobar todo en la base de datos, sin fiarse de lo
+ * que muestre la pantalla (otra sesión puede haberlo retirado, importado o sustituido por otro más
+ * nuevo con alguno de sus trabajos, o un trabajo puede haberse anulado después).
  */
 export async function contenidoParaImportar(cliente: SupabaseClient, id: number):
   Promise<{ bytes: Uint8Array } | { motivo: string }> {
   const [f, afectados] = await Promise.all([
-    cliente.from('pedidos_ficheros').select('estado, contenido').eq('id', id).maybeSingle().then(comprobar),
+    cliente.from('pedidos_ficheros').select('id, nombre_fichero, trabajo_ids, estado, generado_en, contenido').eq('id', id).maybeSingle().then(comprobar),
     cliente.from('v_pedidos_afectados').select('fichero_id, accion').eq('fichero_id', id).then(comprobar),
-  ]) as [{ estado: Fichero['estado']; contenido: unknown } | null, { accion: string }[] | null]
+  ]) as [(FicheroMin & { contenido: unknown }) | null, { accion: string }[] | null]
   if (!f) return { motivo: 'El fichero ya no existe.' }
   if (f.estado !== 'GENERADO') {
     return { motivo: `El fichero ya está ${f.estado === 'ANULADO' ? 'retirado' : 'importado en el ERP'}: no vale para importar.` }
   }
   if ((afectados ?? []).length > 0) return { motivo: `No vale para importar: ${afectados![0].accion.toLowerCase()}.` }
+  const nuevo = sustituidoPor(f, await vigentesDesde(cliente, f.generado_en))
+  if (nuevo) return { motivo: `Sustituido por ${nuevo.nombre_fichero}: no lo importes.` }
   const bytes = bytesDeBytea(f.contenido)
   return bytes ? { bytes } : { motivo: 'El fichero no tiene contenido guardado.' }
 }

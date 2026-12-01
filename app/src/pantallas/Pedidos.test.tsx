@@ -10,7 +10,7 @@ import { AlmacenMemoria } from '../lib/cola/almacen'
 import { clienteFalso } from '../pruebas/clienteFalso'
 import { CONTENIDO_HEX, PROPUESTA_0101, PROPUESTA_0201, tablasPedidos } from '../pruebas/pedidosFicticios'
 import { CENTROS, VISTA, ZONAS } from '../pruebas/vencimientosFicticios'
-import { aCentesimas, aCentimos, bytesDeBytea, textoCantidad } from '../lib/pedidos'
+import { aCentesimas, aCentimos, bytesDeBytea, sustituidoPor, textoCantidad } from '../lib/pedidos'
 import { hoyEnEspana } from '../lib/fechas'
 
 const configOk = { ok: true as const, url: 'https://ejemplo.supabase.co', clave: 'sb_publishable_ficticia' }
@@ -221,6 +221,47 @@ describe('Preparar: vigencia del fichero devuelto', () => {
     expect(await screen.findByText(/se ha generado PEDIDOS_KO-MTO_20261202_00003.txt/)).toBeInTheDocument()
     expect(screen.getByRole('alert')).toHaveTextContent('No se ha descargado para importar: El fichero ya está importado en el ERP')
     expect(descargas).toHaveLength(0)
+  })
+})
+
+describe('Ficheros sustituidos', () => {
+  const f = (id: number, estado: string, generado_en: string, trabajo_ids: number[]) =>
+    ({ id, nombre_fichero: `F${id}`, estado, generado_en, trabajo_ids }) as Parameters<typeof sustituidoPor>[0]
+
+  it('solo lo sustituye uno posterior, GENERADO o IMPORTADO_LIDER, que lleve alguno de sus trabajos', () => {
+    const viejo = f(2, 'GENERADO', '2026-11-30T10:00:00Z', [71, 72])
+    expect(sustituidoPor(viejo, [f(5, 'GENERADO', '2026-12-01T10:00:00Z', [72])])?.id).toBe(5)
+    expect(sustituidoPor(viejo, [f(5, 'IMPORTADO_LIDER', '2026-12-01T10:00:00Z', [71])])?.id).toBe(5)
+    expect(sustituidoPor(viejo, [f(5, 'ANULADO', '2026-12-01T10:00:00Z', [72])])).toBeNull()             // retirado: no cuenta
+    expect(sustituidoPor(viejo, [f(5, 'GENERADO', '2026-12-01T10:00:00Z', [73])])).toBeNull()            // otros trabajos
+    expect(sustituidoPor(viejo, [f(1, 'GENERADO', '2026-11-29T10:00:00Z', [72])])).toBeNull()            // anterior
+    expect(sustituidoPor(viejo, [f(3, 'GENERADO', '2026-11-30T10:00:00Z', [72])])?.id).toBe(3)           // misma hora, id mayor
+  })
+
+  it('en la lista: el antiguo sale como «sustituido, no importar» y solo da la copia; el nuevo se importa', async () => {
+    const tablas: Record<string, Record<string, unknown>[]> = { ...tablasPedidos(), v_vencimientos: VISTA, centros: CENTROS, zonas: ZONAS }
+    tablas.pedidos_ficheros.push({ id: 6, nombre_fichero: 'PEDIDOS_KO-MTO_20261201_00006.txt', trabajo_ids: [72], estado: 'GENERADO',
+      generado_en: '2026-12-01T11:00:00Z', importado_en: null, contenido: CONTENIDO_HEX })
+    montar('/pedidos', { tablas })
+    const viejo = await screen.findByRole('listitem', { name: 'Fichero PEDIDOS_KO-MTO_20261130_00002.txt' })
+    expect(viejo).toHaveTextContent('Sustituido, no importar')
+    expect(viejo).toHaveTextContent('Sustituido por PEDIDOS_KO-MTO_20261201_00006.txt: no lo importes')
+    expect(within(viejo).queryByRole('button', { name: 'Descargar para importar' })).toBeNull()
+    expect(within(viejo).getByRole('button', { name: 'Descargar copia (no importar)' })).toBeInTheDocument()
+    const nuevo = screen.getByRole('listitem', { name: 'Fichero PEDIDOS_KO-MTO_20261201_00006.txt' })
+    expect(within(nuevo).getByRole('button', { name: 'Descargar para importar' })).toBeInTheDocument()
+  })
+
+  it('al pedir la descarga se comprueba de nuevo: si otra sesión lo sustituyó después de cargar la lista, no se descarga', async () => {
+    const { tablas } = montar('/pedidos')
+    const viejo = await screen.findByRole('listitem', { name: 'Fichero PEDIDOS_KO-MTO_20261130_00002.txt' })
+    ;(tablas.pedidos_ficheros as Record<string, unknown>[]).push({ id: 7, nombre_fichero: 'PEDIDOS_KO-MTO_20261201_00007.txt',
+      trabajo_ids: [71], estado: 'IMPORTADO_LIDER', generado_en: '2026-12-01T12:00:00Z', importado_en: '2026-12-01T13:00:00Z', contenido: CONTENIDO_HEX })
+    await userEvent.click(within(viejo).getByRole('button', { name: 'Descargar para importar' }))
+    expect(await within(viejo).findByRole('alert')).toHaveTextContent('Sustituido por PEDIDOS_KO-MTO_20261201_00007.txt: no lo importes.')
+    expect(descargas).toHaveLength(0)
+    await waitFor(() => expect(screen.getByRole('listitem', { name: 'Fichero PEDIDOS_KO-MTO_20261130_00002.txt' }))
+      .toHaveTextContent('Sustituido, no importar'))
   })
 })
 

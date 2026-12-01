@@ -36,7 +36,8 @@ describe('Entrega', () => {
   it('entrega todo lo terminado con los id de los equipos (nunca sin «filas») y queda pendiente sin cobertura', async () => {
     const { almacen } = montar(71)
     expect(await screen.findByText(/2 terminados · 0 entregados · 1 por terminar/)).toBeInTheDocument()
-    expect(bloque(/Equipos/)).toHaveTextContent('Generador ficticio A · nº FIC-0003 · En taller')
+    const fila3 = within(bloque(/Equipos/)).getByText('Generador ficticio A · nº FIC-0003').closest('li') as HTMLElement
+    expect(within(fila3).getByText('En taller')).toBeInTheDocument()
     await userEvent.click(screen.getByRole('button', { name: 'Entregar 2 de 2' }))
     await waitFor(async () => expect(await anotadas(almacen)).toEqual([
       ['trabajo_entregar', { trabajo_id: 71, fecha: FECHA, filas: [1, 2] }]]))

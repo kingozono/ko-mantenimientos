@@ -149,7 +149,8 @@ select is((select count(*)::int from public.servicios where fecha = date '2020-0
 select ok((select creado_por is distinct from '00000000-0000-0000-0000-0000000000a2' from public.equipos where numero_serie = 'A-001'),
           '36. la autoría de alta no se puede cambiar');
 select is((select v from r where n = 'of_ve'), '1/2/4', '20. oficina: ve todos los trabajos, albaranes y cuentas');
-select is((select notas from public.planes where id = '9001-01-02'), 'oficina', '21. oficina: cambia planes');
+select is((select coalesce(notas, '-') from public.planes where id = '9001-01-02'), '-',
+          '21. oficina: no cambia planes (desde #108, solo administración edita datos maestros)');
 select is((select v from r where n = 'of_rect'), 'ok', '22. oficina: rectifica');
 select is((select nombre from public.usuarios where id = '00000000-0000-0000-0000-0000000000a2'), 'Técnico dos',
           '23. oficina: no cambia cuentas');

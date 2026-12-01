@@ -30,7 +30,7 @@ select is((select codigos_postales from public.zonas where codigo = '99.01.01'),
 select is(migracion.fn_cargar_zonas(jsonb_build_object('centros', pg_temp.centros())) -> 'centros',
   '{"zona_actualizada": 3}'::jsonb, '3. asigna la zona a los centros');
 select is(migracion.fn_cargar_zonas(jsonb_build_object('zonas', pg_temp.arbol(), 'centros', pg_temp.centros())),
-  '{"zonas": {"nuevas": 0, "actualizadas": 0}, "centros": {"zona_actualizada": 0}}'::jsonb,
+  '{"zonas": {"nuevas": 0, "actualizadas": 0}, "centros": {"zona_actualizada": 0}, "respetados_app": 0}'::jsonb,
   '4. repetir no cambia nada');
 select throws_ok($$ select migracion.fn_cargar_zonas(jsonb_build_object('zonas', jsonb_build_array(
     jsonb_build_object('codigo', '99.02', 'nombre', 'x', 'codigo_padre', '98', 'nivel', 2)))) $$,

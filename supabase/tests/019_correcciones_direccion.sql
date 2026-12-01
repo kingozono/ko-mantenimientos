@@ -4,7 +4,7 @@ create extension if not exists pgtap with schema extensions;
 select plan(17);
 
 insert into auth.users (id) values ('00000000-0000-0000-0000-0000000000d3');
-insert into public.usuarios (id, nombre, rol) values ('00000000-0000-0000-0000-0000000000d3', 'Oficina', 'oficina');
+insert into public.usuarios (id, nombre, rol) values ('00000000-0000-0000-0000-0000000000d3', 'Administración', 'administracion');
 
 -- Carga «del Excel» con tres situaciones: envío del ERP (01), corregida a mano (02) y sin dirección (03)
 create function pg_temp.carga(p_dir01 text, p_proc01 text default 'ENVIO_LIDER') returns jsonb language sql as $$
@@ -47,7 +47,7 @@ select is((pg_temp.carga('Calle Envío 01 bis') -> 'correcciones' ->> 'sustituid
 select is((select count(*)::int from public.correcciones_centro
             where centro_id = pg_temp.centro('01') and campo = 'direccion'), 2, '8. historial: la anterior se conserva');
 
--- La oficina corrige la dirección en la app (como authenticated)
+-- Administración corrige la dirección en la app (como authenticated; desde #108 solo administración)
 create temp table k (n text primary key, v text);
 grant all on k to authenticated;
 set local role authenticated;

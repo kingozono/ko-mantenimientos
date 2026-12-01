@@ -6,6 +6,8 @@
 --    si la exportación del ERP añade o quita una columna (dirección, población…), una recarga no
 --    duplica. Las huellas ya guardadas se recalculan con la misma fórmula, conservando su aparición.
 -- 3. El resumen cuenta aparte las líneas sin código que no se cargan.
+-- 4. Copias de una misma línea cargadas con formatos distintos: se marcan (duplicada_de), no se borran,
+--    y no cuentan en la propuesta de precio (revisión de #135).
 -- Repositorio público: sin datos.
 
 create function migracion.fn_albaran_linea_clave(
@@ -24,13 +26,67 @@ $$;
 revoke all on function migracion.fn_albaran_linea_clave(text, date, text, text, text, integer, integer, integer, integer)
   from public, anon, authenticated, service_role;
 
--- Huellas ya guardadas: misma fórmula, misma aparición (lo que va tras el último guion)
-update public.albaran_lineas_erp a
-   set huella = migracion.fn_albaran_linea_clave(c.codigo_erp, a.fecha, a.albaran, a.referencia, a.descripcion,
-                                                 a.cantidad_centesimas, a.pvp_centimos, a.dto_centesimas,
-                                                 a.neto_centimos) || '-' || substring(a.huella from '[^-]+$')
-  from public.clientes c
- where c.id = a.cliente_id;
+-- Huellas ya guardadas: misma fórmula, misma aparición (lo que va tras el último guion).
+-- Revisión de #135: si antes se cargó la misma línea con dos formatos de exportación distintos, las dos
+-- copias pasan a tener la misma huella. Criterio explícito: con la misma línea y la misma aparición se
+-- conserva la primera cargada (id menor); las otras no se borran (nada se borra): quedan marcadas con
+-- duplicada_de, con una huella propia, y se registra un evento. Así se conservan las apariciones
+-- legítimas (dos líneas iguales en un albarán siguen siendo dos: apariciones 1 y 2).
+alter table public.albaran_lineas_erp
+  add column duplicada_de bigint references public.albaran_lineas_erp (id);
+comment on column public.albaran_lineas_erp.duplicada_de is
+  'Copia de otra línea cargada antes con otro formato de exportación (#135): no cuenta como venta.';
+create index albaran_lineas_erp_duplicada_de_idx on public.albaran_lineas_erp (duplicada_de);
+
+create function migracion.fn_albaran_huellas_recalcular()
+returns jsonb
+language plpgsql
+security invoker
+set search_path = ''
+as $$
+declare
+  v_dup  bigint[];
+  v_cam  integer;
+begin
+  drop table if exists _h;
+  create temp table _h on commit drop as
+  select a.id,
+         migracion.fn_albaran_linea_clave(c.codigo_erp, a.fecha, a.albaran, a.referencia, a.descripcion,
+                                          a.cantidad_centesimas, a.pvp_centimos, a.dto_centesimas,
+                                          a.neto_centimos) as base,
+         substring(a.huella from '[^-]+$') as ap
+  from public.albaran_lineas_erp a
+  join public.clientes c on c.id = a.cliente_id
+  where a.duplicada_de is null;
+  alter table _h add column primera bigint;
+  update _h set primera = m.primera
+    from (select id, min(id) over (partition by base, ap) as primera from _h) m
+   where m.id = _h.id;
+
+  -- Primero las copias, para que dejen libre la huella de la primera
+  update public.albaran_lineas_erp a
+     set duplicada_de = h.primera, huella = h.base || '-' || h.ap || '-copia-' || a.id
+    from _h h
+   where h.id = a.id and h.primera <> a.id;
+  select array_agg(id order by id) into v_dup from _h where primera <> id;
+
+  update public.albaran_lineas_erp a
+     set huella = h.base || '-' || h.ap
+    from _h h
+   where h.id = a.id and h.primera = a.id and a.huella <> h.base || '-' || h.ap;
+  get diagnostics v_cam = row_count;
+
+  if v_dup is not null then
+    perform public.fn_evento_registrar(
+      gen_random_uuid(), 'albaran_lineas_duplicadas', 'albaran_lineas_erp', cardinality(v_dup)::text,
+      jsonb_build_object('ids', to_jsonb(v_dup), 'criterio', 'misma línea y aparición: se conserva la primera cargada'),
+      'MIGRACION', null);
+  end if;
+  return jsonb_build_object('huellas_recalculadas', v_cam, 'copias_marcadas', coalesce(cardinality(v_dup), 0));
+end $$;
+revoke all on function migracion.fn_albaran_huellas_recalcular() from public, anon, authenticated, service_role;
+
+select migracion.fn_albaran_huellas_recalcular();
 
 create or replace function migracion.fn_cargar_albaran_lineas(p_lineas jsonb)
 returns jsonb
@@ -135,3 +191,76 @@ end $$;
 
 
 revoke all on function migracion.fn_cargar_albaran_lineas(jsonb) from public, anon, authenticated, service_role;
+
+-- Propuesta de precio (#117): igual que antes, sin contar las copias marcadas (#135).
+create or replace function public.fn_pedido_lineas_propuesta(p_plan_id text)
+returns table (orden smallint, referencia text, descripcion text, cantidad_centesimas integer,
+               pvp_centimos integer, origen text, precio_plan_id text, precio_fecha date,
+               precio_origen text)
+language sql
+stable
+security invoker
+set search_path = ''
+as $$
+  with cliente as (
+    select ce.cliente_id, ce.id as centro_id
+    from public.planes p join public.centros ce on ce.id = p.centro_id
+    where p.id = p_plan_id
+  ),
+  candidatos as (
+    -- Pedidos de KO-MTO del cliente
+    select upper(pl.referencia) as ref, pl.referencia, pl.descripcion, pl.pvp_centimos,
+           w.plan_id, pl.creado_en::date as fecha, pl.creado_en as momento, 'PEDIDO'::text as precio_origen,
+           (p.centro_id = c.centro_id) as mismo_centro, pl.id as id_linea
+    from public.pedido_lineas pl
+    join public.trabajos w  on w.id = pl.trabajo_id and w.estado <> 'ANULADO'
+    join public.planes p    on p.id = w.plan_id
+    join public.centros ce  on ce.id = p.centro_id
+    join cliente c          on c.cliente_id = ce.cliente_id
+    where not pl.anulada
+    union all
+    -- Albaranes del ERP del cliente: precio unitario neto (PVP con su descuento)
+    select upper(n.referencia), n.referencia, n.descripcion, n.neto_unitario,
+           null::text, n.fecha, n.fecha::timestamptz, 'ALBARAN'::text,
+           (n.centro_id = c.centro_id), n.id
+    from (
+      select a.*, round(a.pvp_centimos::numeric * (10000 - a.dto_centesimas) / 10000)::integer as neto_unitario
+      from public.albaran_lineas_erp a
+      where a.cantidad_centesimas > 0 and a.duplicada_de is null   -- las copias (#135) no cuentan
+    ) n
+    join cliente c on c.cliente_id = n.cliente_id
+    where n.neto_unitario > 0          -- sin abonos, ceros ni líneas bonificadas al 100 %
+  ),
+  precios as (
+    -- El precio fijado en un pedido de KO-MTO manda; el albarán solo si no hay pedido (#117).
+    select distinct on (k.ref) k.*
+    from candidatos k
+    -- Desempate por la línea más reciente (las de un mismo lote comparten creado_en).
+    order by k.ref, (k.precio_origen = 'PEDIDO') desc, k.fecha desc, k.momento desc, k.id_linea desc
+  ),
+  ultimo as (
+    select w.id
+    from public.trabajos w
+    where w.plan_id = p_plan_id and w.estado <> 'ANULADO'
+      and exists (select 1 from public.pedido_lineas pl where pl.trabajo_id = w.id and not pl.anulada)
+    order by w.abierto_en desc, w.id desc
+    limit 1
+  )
+  select pl.orden, pl.referencia, pl.descripcion, pl.cantidad_centesimas,
+         coalesce(pr.pvp_centimos, pl.pvp_centimos), 'ULTIMO_PEDIDO_PLAN'::text, pr.plan_id, pr.fecha,
+         pr.precio_origen
+  from public.pedido_lineas pl
+  join ultimo u on u.id = pl.trabajo_id
+  left join precios pr on pr.ref = upper(pl.referencia)
+  where not pl.anulada
+  union all
+  select (row_number() over (order by (select bool_or(k.mismo_centro) from candidatos k where k.ref = pr.ref) desc,
+                                      pr.fecha desc, pr.ref))::smallint,
+         pr.referencia, pr.descripcion, null::integer, pr.pvp_centimos, 'CLIENTE'::text, pr.plan_id, pr.fecha,
+         pr.precio_origen
+  from precios pr
+  where not exists (select 1 from ultimo)
+  order by 1;
+$$;
+revoke all on function public.fn_pedido_lineas_propuesta(text) from public, anon;
+grant execute on function public.fn_pedido_lineas_propuesta(text) to authenticated;

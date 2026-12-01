@@ -109,11 +109,13 @@ function PantallaEntrega({ cliente, trabajoId, usuarioId }: { cliente: SupabaseC
   }
 
   const entregar = () => {
-    // Sin datos: todas las terminadas (filas null). Con datos: las marcadas; todas → null.
-    const filas = !trabajo || aEntregar.length === terminadas.length ? null : aEntregar.map((f) => f.id)
+    // Todas las terminadas (o sin datos): SIN «filas». Un null JSON no vale: fn_movil_ejecutar hace
+    // jsonb_array_elements_text(a -> 'filas') y un escalar falla; la propiedad ausente da NULL de SQL.
+    const args: Record<string, unknown> = { trabajo_id: trabajoId, fecha: hoyEnEspana() }
+    if (trabajo && aEntregar.length < terminadas.length) args.filas = aEntregar.map((f) => f.id)
     const n = trabajo ? aEntregar.reduce((s, f) => s + f.cantidad, 0) : null
     return hacer(
-      () => anotar('trabajo_entregar', { trabajo_id: trabajoId, fecha: hoyEnEspana(), filas },
+      () => anotar('trabajo_entregar', args,
         `Entrega${n != null ? ` (${n} ${n === 1 ? 'equipo' : 'equipos'})` : ' de lo terminado'} · ${etiqueta}`),
       'Entrega anotada. Se envía sola en cuanto haya cobertura.',
     )

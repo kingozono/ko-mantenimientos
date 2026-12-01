@@ -31,13 +31,14 @@ const FECHA = expect.stringMatching(/^\d{4}-\d{2}-\d{2}$/)
 afterEach(() => { vi.restoreAllMocks() })
 
 describe('Entrega', () => {
-  it('entrega todo lo terminado (filas null) y queda pendiente de enviar sin cobertura', async () => {
+  it('entrega todo lo terminado (sin «filas»: la función entrega todas) y queda pendiente de enviar sin cobertura', async () => {
     const { almacen } = montar(71)
     expect(await screen.findByText(/2 terminados · 0 entregados · 1 por terminar/)).toBeInTheDocument()
     expect(bloque(/Equipos/)).toHaveTextContent('Generador ficticio A · nº FIC-0003 · En taller')
     await userEvent.click(screen.getByRole('button', { name: 'Entregar 2 de 2' }))
     await waitFor(async () => expect(await anotadas(almacen)).toEqual([
-      ['trabajo_entregar', { trabajo_id: 71, fecha: FECHA, filas: null }]]))
+      ['trabajo_entregar', { trabajo_id: 71, fecha: FECHA }]]))
+    expect((await almacen.todas())[0].args).not.toHaveProperty('filas')   // ni siquiera null
     expect(within(bloque(/^Entregar$/)).getByText('Pendiente de enviar')).toBeInTheDocument()
     expect(screen.queryByRole('checkbox')).toBeNull()                 // ya no se elige otra vez
   })
@@ -87,7 +88,7 @@ describe('Entrega', () => {
     expect(screen.queryByRole('button', { name: 'Ajustar alcance' })).toBeNull()
     await userEvent.click(screen.getByRole('button', { name: 'Entregar todo lo terminado' }))
     await waitFor(async () => expect(await anotadas(almacen)).toEqual([
-      ['trabajo_entregar', { trabajo_id: 71, fecha: FECHA, filas: null }]]))
+      ['trabajo_entregar', { trabajo_id: 71, fecha: FECHA }]]))
   })
 
   it('al confirmarse la entrega, vuelve a leer el trabajo', async () => {

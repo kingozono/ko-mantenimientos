@@ -454,14 +454,19 @@ def leer_zonas(wb, avisos) -> list[dict]:
         padre, _ = codigo_zona(fila[cols["padre"]])
         nivel, _ = a_entero(fila[cols["nivel"]])
         zonas[cod] = {"codigo": cod, "codigo_padre": padre, "nivel": nivel,
-                      "nombre": texto(fila[cols["nombre"]]), "codigos_postales": []}
-    # Códigos postales de cada zona
-    if CP_HOJA in wb.sheetnames:
+                      "nombre": texto(fila[cols["nombre"]])}
+    # Códigos postales de cada zona (solo si la hoja se puede leer)
+    if CP_HOJA not in wb.sheetnames:
+        avisos(f"ZONAS: no existe la hoja {CP_HOJA} (se conservan los CP ya cargados)", CP_HOJA)
+    else:
         wcp = wb[CP_HOJA]
         fc, cc = _buscar_cabecera(wcp, CP_CABECERAS)
         if fc is None:
-            avisos("ZONAS: cabeceras de CP no encontradas (zonas sin CP)", CP_HOJA)
+            # Sin fuente de CP legible: no se manda «codigos_postales» y la carga conserva los que haya.
+            avisos("ZONAS: cabeceras de CP no encontradas (se conservan los CP ya cargados)", CP_HOJA)
         else:
+            for z in zonas.values():
+                z["codigos_postales"] = []
             for fila in wcp.iter_rows(min_row=fc + 1, values_only=True):
                 cp, (cod, _) = texto(fila[cc["cp"]]), codigo_zona(fila[cc["codigo"]])
                 if cp and cod in zonas and re.fullmatch(r"[0-9]{5}", cp.zfill(5)) \

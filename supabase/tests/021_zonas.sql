@@ -1,7 +1,7 @@
 -- Encargo #40 · Zonas y códigos postales. Solo datos ficticios (cliente 9001, zonas 99.x).
 begin;
 create extension if not exists pgtap with schema extensions;
-select plan(14);
+select plan(18);
 
 insert into public.clientes (codigo_erp, nombre) values ('9001', 'Cliente ficticio');
 insert into public.centros (cliente_id, numero, estado_direccion)
@@ -55,6 +55,22 @@ select is(migracion.fn_cargar_zonas(jsonb_build_object('centros', jsonb_build_ar
     jsonb_build_object('codigo_erp', '9001', 'numero', '04', 'zona_quitar', true)))) -> 'centros',
   '{"zona_actualizada": 1}'::jsonb, '13a. quitar una zona es explícito');
 select is((select zona_codigo from public.centros where numero = '04'), null, '13b. y la quita');
+
+-- Recarga parcial del árbol: sin «codigos_postales» se conservan; con lista vacía explícita se quitan
+select is(migracion.fn_cargar_zonas(jsonb_build_object('zonas', jsonb_build_array(
+    jsonb_build_object('codigo', '99', 'nombre', 'Provincia ficticia', 'codigo_padre', null, 'nivel', 1),
+    jsonb_build_object('codigo', '99.01', 'nombre', 'Sector ficticio', 'codigo_padre', '99', 'nivel', 2),
+    jsonb_build_object('codigo', '99.01.01', 'nombre', 'Zona ficticia', 'codigo_padre', '99.01', 'nivel', 3)))) -> 'zonas',
+  '{"nuevas": 0, "actualizadas": 0}'::jsonb, '14. árbol sin CP (hoja de CP no leída): no cambia nada');
+select is((select codigos_postales from public.zonas where codigo = '99.01.01'), array['99001', '99002'],
+  '15. los CP ya cargados se conservan');
+
+-- Cambio de zona sin estado: no hereda la confirmación anterior
+select is(migracion.fn_cargar_zonas(jsonb_build_object('centros', jsonb_build_array(
+    jsonb_build_object('codigo_erp', '9001', 'numero', '01', 'zona_codigo', '99.01')))) -> 'centros',
+  '{"zona_actualizada": 1}'::jsonb, '16. centro confirmado que cambia de zona sin estado');
+select is((select zona_codigo || ' ' || zona_estado from public.centros where numero = '01'), '99.01 REVISAR',
+  '17. la zona nueva queda REVISAR, no CONFIRMADA');
 
 select ok(not has_function_privilege('authenticated', 'migracion.fn_cargar_zonas(jsonb)', 'execute')
           and has_table_privilege('authenticated', 'public.v_centros_revisar', 'select')

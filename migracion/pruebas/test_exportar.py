@@ -127,6 +127,17 @@ with tempfile.TemporaryDirectory() as tmp:
     comprobar(cargar_excel.codigo_zona("Navarra") == (None, True) and cargar_excel.codigo_zona(None) == (None, False),
               "23. texto sin código: no válido (y se distingue de vacío)")
 
+    # Sin hoja de CP legible, las zonas no llevan «codigos_postales» (la carga conserva los que haya)
+    mod2 = tmp / "ficticio_sin_cp.xlsm"
+    wb2 = openpyxl.load_workbook(excel, keep_vba=True)
+    del wb2["Zonas_RUTA"]
+    wb2.save(mod2)
+    av2 = cargar_excel.Avisos()
+    zs = cargar_excel.leer_excel(mod2, av2)["zonas"]
+    comprobar(zs and all("codigos_postales" not in z for z in zs)
+              and any("se conservan los CP" in c for c in av2.resumen()),
+              "24. sin hoja de CP: las zonas no llevan CP y hay aviso")
+
     ok = True
     for lote in lotes:
         ids = {p["id"] for p in lote["planes"]}

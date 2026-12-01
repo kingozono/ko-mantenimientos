@@ -33,17 +33,25 @@ begin
 
   -- Padres antes que hijos
   for v_nivel in 1..3 loop
+    -- «codigos_postales» ausente o nulo = sin información: se conservan los CP que ya tenga la zona.
+    -- Una lista vacía explícita sí los quita.
     with src as (
-      select * from jsonb_to_recordset(v_zonas) as x(codigo text, nombre text, codigo_padre text, nivel smallint, codigos_postales text[])
+      select x.*, (z0 ? 'codigos_postales' and jsonb_typeof(z0 -> 'codigos_postales') = 'array') as trae_cp
+      from jsonb_array_elements(v_zonas) z0,
+           jsonb_to_record(z0) as x(codigo text, nombre text, codigo_padre text, nivel smallint, codigos_postales text[])
       where x.nivel = v_nivel
     ), up as (
       insert into public.zonas as z (codigo, nombre, codigo_padre, nivel, codigos_postales)
-      select codigo, coalesce(nullif(btrim(nombre), ''), codigo), codigo_padre, nivel, coalesce(codigos_postales, '{}') from src
+      select codigo, coalesce(nullif(btrim(nombre), ''), codigo), codigo_padre, nivel,
+             case when trae_cp then codigos_postales else '{}' end from src
       on conflict (codigo) do update
         set nombre = excluded.nombre, codigo_padre = excluded.codigo_padre, nivel = excluded.nivel,
-            codigos_postales = excluded.codigos_postales
+            codigos_postales = case when (select s.trae_cp from src s where s.codigo = excluded.codigo)
+                                    then excluded.codigos_postales else z.codigos_postales end
         where (z.nombre, z.codigo_padre, z.nivel, z.codigos_postales)
-              is distinct from (excluded.nombre, excluded.codigo_padre, excluded.nivel, excluded.codigos_postales)
+              is distinct from (excluded.nombre, excluded.codigo_padre, excluded.nivel,
+                                case when (select s.trae_cp from src s where s.codigo = excluded.codigo)
+                                     then excluded.codigos_postales else z.codigos_postales end)
       returning (xmax = 0) as nuevo
     )
     select count(*) filter (where nuevo), count(*) filter (where not nuevo) into v_n, v_m from up;
@@ -61,7 +69,11 @@ begin
   with src as (
     select t.id,
            case when x.zona_quitar then null else x.zona_codigo end as zona_codigo,
-           case when x.zona_quitar then null else coalesce(x.zona_estado, t.zona_estado) end as zona_estado
+           -- El estado previo solo se conserva si el código no cambia; una zona nueva sin estado queda REVISAR.
+           case when x.zona_quitar then null
+                when x.zona_estado is not null then x.zona_estado
+                when x.zona_codigo is not distinct from t.zona_codigo then t.zona_estado
+                else 'REVISAR' end as zona_estado
     from jsonb_to_recordset(v_centros) as x(codigo_erp text, numero text, zona_codigo text, zona_estado text,
                                             zona_quitar boolean)
     join public.clientes cl on cl.codigo_erp = x.codigo_erp

@@ -63,15 +63,16 @@ function PantallaEntrega({ cliente, trabajoId, usuarioId }: { cliente: SupabaseC
       .then((t) => {
         if (!vivo) return
         setReflejadas(vistas)
-        if (t) guardarCopiaEntrega(usuarioId, t)
+        if (t) guardarCopiaEntrega(usuarioId, t, vistas)
         setEstado(t ? { tipo: 'ok', trabajo: t, copia: null } : { tipo: 'no_existe' })
       })
       .catch((e: Error) => {
         if (!vivo || silencioso) return
         const m = String(e?.message ?? e)
         const c = esSinRed(m) ? leerCopiaEntrega(usuarioId, trabajoId) : null
-        // Con la copia, lo ya confirmado se descuenta igual que tras una lectura: las de ahora no están en ella.
-        if (c) { setReflejadas(new Set()); setEstado({ tipo: 'ok', trabajo: c.trabajo, copia: c.leida_en }) }
+        // Con la copia, lo que esa lectura ya incluía sigue contando como reflejado (si no, una entrega
+        // o un resultado ya confirmados se verían «en curso» y bloquearían la siguiente sin cobertura).
+        if (c) { setReflejadas(new Set(c.reflejadas)); setEstado({ tipo: 'ok', trabajo: c.trabajo, copia: c.leida_en }) }
         else setEstado({ tipo: 'sin_datos', sinRed: esSinRed(m), mensaje: m })
       })
     return () => { vivo = false }

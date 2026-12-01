@@ -15,8 +15,8 @@ const OTRA = '00000000-0000-4000-8000-000000000002'
 const sinRed = { data: null, error: { message: 'TypeError: Failed to fetch' }, status: 0 }
 type Rpc = (fn: string, args: Record<string, unknown>) => Promise<unknown>
 
-function montar(trabajo: number, opciones: { rol?: string; sinRed?: boolean; rpc?: Rpc; tablas?: ReturnType<typeof tablasEntrega> } = {}) {
-  const almacen = new AlmacenMemoria()
+function montar(trabajo: number, opciones: { rol?: string; sinRed?: boolean; rpc?: Rpc; tablas?: ReturnType<typeof tablasEntrega>; almacen?: AlmacenMemoria } = {}) {
+  const almacen = opciones.almacen ?? new AlmacenMemoria()
   const f = clienteFalso({
     sesionInicial: true, tablas: opciones.tablas ?? tablasEntrega(), sinRed: opciones.sinRed,
     perfil: { nombre: 'Técnico ficticio', rol: opciones.rol ?? 'tecnico', activo: true },
@@ -127,6 +127,26 @@ describe('Entrega', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Entregar 1 de 2' }))
     await waitFor(async () => expect(await anotadas(almacen)).toEqual([
       ['trabajo_entregar', { trabajo_id: 71, fecha: FECHA, filas: [2] }]]))
+  })
+
+  it('sin cobertura, con la copia: una entrega ya confirmada y reflejada en ella no bloquea la siguiente', async () => {
+    const almacen = new AlmacenMemoria()
+    const ahora = new Date().toISOString()
+    await almacen.guardar({ clave: '00000000-0000-4000-8000-0000000000e1', operacion: 'trabajo_entregar',
+      args: { trabajo_id: 71, fecha: '2026-11-30', filas: [1] }, hecho_en: ahora, usuario_id: TECNICO,
+      descripcion: 'Entrega (1 equipo) · 9001-01-01 · trabajo 71', orden: 1, estado: 'REGISTRADA', intentos: 1, enviada_en: ahora })
+    const tablas = tablasEntrega()
+    tablas.trabajo_equipos.find((f) => f.id === 1)!.situacion = 'ENTREGADO'        // ya reflejada en los datos
+    montar(71, { tablas, almacen })
+    expect(await screen.findByRole('button', { name: 'Entregar 1 de 1' })).toBeInTheDocument()
+    cleanup()
+    montar(71, { sinRed: true, almacen })
+    expect(await screen.findByText(/Sin conexión: equipos según la lectura de las/)).toBeInTheDocument()
+    await userEvent.click(screen.getByRole('button', { name: 'Entregar 1 de 1' }))
+    await waitFor(async () => expect((await almacen.todas()).map((a) => [a.estado, a.args])).toEqual([
+      ['REGISTRADA', { trabajo_id: 71, fecha: '2026-11-30', filas: [1] }],
+      ['PENDIENTE', { trabajo_id: 71, fecha: FECHA, filas: [2] }],
+    ]))
   })
 
   it('sin elegir ningún equipo no se puede entregar', async () => {

@@ -55,7 +55,9 @@ export function nombreFilaEntrega(f: TrabajoRecogida['filas'][number]): string {
 // (solo del mismo técnico) y se borran al cerrar sesión.
 const CLAVE = 'ko-mto-entrega'
 const MAX_COPIAS = 20
-type Copias = { usuarioId: string; trabajos: { leida_en: string; trabajo: TrabajoEntrega }[] }
+/** reflejadas: claves de anotaciones ya confirmadas que esa lectura incluye (no se muestran «en curso»). */
+export type CopiaEntrega = { leida_en: string; trabajo: TrabajoEntrega; reflejadas: string[] }
+type Copias = { usuarioId: string; trabajos: CopiaEntrega[] }
 
 function leerCopias(usuarioId: string): Copias['trabajos'] {
   try {
@@ -66,14 +68,16 @@ function leerCopias(usuarioId: string): Copias['trabajos'] {
   }
 }
 
-export function guardarCopiaEntrega(usuarioId: string, trabajo: TrabajoEntrega, ahora = new Date()) {
+export function guardarCopiaEntrega(usuarioId: string, trabajo: TrabajoEntrega, reflejadas: Iterable<string>, ahora = new Date()) {
   const resto = leerCopias(usuarioId).filter((c) => c.trabajo.trabajo_id !== trabajo.trabajo_id)
-  const copias: Copias = { usuarioId, trabajos: [{ leida_en: ahora.toISOString(), trabajo }, ...resto].slice(0, MAX_COPIAS) }
+  const nueva: CopiaEntrega = { leida_en: ahora.toISOString(), trabajo, reflejadas: [...reflejadas] }
+  const copias: Copias = { usuarioId, trabajos: [nueva, ...resto].slice(0, MAX_COPIAS) }
   try { localStorage.setItem(CLAVE, JSON.stringify(copias)) } catch { /* sin espacio: no pasa nada */ }
 }
 
-export function leerCopiaEntrega(usuarioId: string, trabajoId: number): { leida_en: string; trabajo: TrabajoEntrega } | null {
-  return leerCopias(usuarioId).find((c) => c.trabajo.trabajo_id === trabajoId) ?? null
+export function leerCopiaEntrega(usuarioId: string, trabajoId: number): CopiaEntrega | null {
+  const c = leerCopias(usuarioId).find((x) => x.trabajo.trabajo_id === trabajoId)
+  return c ? { ...c, reflejadas: Array.isArray(c.reflejadas) ? c.reflejadas : [] } : null
 }
 
 export function borrarCopiaEntrega() {

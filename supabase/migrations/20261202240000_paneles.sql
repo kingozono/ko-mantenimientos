@@ -21,7 +21,8 @@
 -- ---------------------------------------------------------------------------
 create function public.fn_equipos_ubicacion()
 returns table (equipo_id bigint, plan_id text, situacion text, situacion_desde timestamptz,
-               terminado_en date, entregado_en date, trabajo_id bigint, trabajos_abiertos integer)
+               terminado_en date, entregado_en date, donde_se_hace text, trabajo_id bigint,
+               trabajo_visible boolean, trabajos_abiertos integer)
 language plpgsql
 stable
 security definer
@@ -31,16 +32,28 @@ begin
   if auth.uid() is not null and public.fn_mi_rol() is null then
     return;                   -- cuenta sin perfil activo: nada
   end if;
+  -- El id del trabajo solo se da si el perfil puede verlo (oficina, o el técnico del trabajo);
+  -- la ubicación sí, para todos (revisión de #131).
   return query
-  select distinct on (te.equipo_id)
-         te.equipo_id, w.plan_id, te.situacion, te.actualizado_en, te.terminado_en, te.entregado_en, w.id,
-         (count(*) over (partition by te.equipo_id))::integer
-  from public.trabajo_equipos te
-  join public.trabajos w on w.id = te.trabajo_id
-  where w.estado = 'ABIERTO' and not te.anulado and te.equipo_id is not null
-  order by te.equipo_id,
-           (te.situacion in ('RECOGIDO', 'EN_TALLER', 'PARCIAL', 'TERMINADO')) desc,
-           te.actualizado_en desc, te.id desc;
+  select u.equipo_id, u.plan_id, u.situacion, u.actualizado_en, u.terminado_en, u.entregado_en,
+         u.donde_se_hace,
+         case when u.visible then u.trabajo_id end,
+         u.visible,
+         u.n
+  from (
+    select distinct on (te.equipo_id)
+           te.equipo_id, w.plan_id, te.situacion, te.actualizado_en, te.terminado_en, te.entregado_en,
+           w.donde_se_hace, w.id as trabajo_id,
+           (auth.uid() is null or public.fn_es_oficina()
+            or (public.fn_es_tecnico() and w.tecnico_id = auth.uid())) as visible,
+           (count(*) over (partition by te.equipo_id))::integer as n
+    from public.trabajo_equipos te
+    join public.trabajos w on w.id = te.trabajo_id
+    where w.estado = 'ABIERTO' and not te.anulado and te.equipo_id is not null
+    order by te.equipo_id,
+             (te.situacion in ('RECOGIDO', 'EN_TALLER', 'PARCIAL', 'TERMINADO')) desc,
+             te.actualizado_en desc, te.id desc
+  ) u;
 end;
 $$;
 revoke all on function public.fn_equipos_ubicacion() from public, anon;
@@ -62,8 +75,10 @@ identificados as (
   select e.id as equipo_id, e.modelo, e.numero_serie, 1 as cantidad,
          coalesce(ub.situacion, 'EN_CLIENTE') as situacion, ub.situacion_desde,
          ub.terminado_en, ub.entregado_en, ub.trabajo_id as trabajo_ubicacion,
+         coalesce(ub.trabajo_visible, true) as trabajo_visible,
          coalesce(ub.trabajos_abiertos, 0) as trabajos_abiertos,
-         coalesce(ub.plan_id, pe.plan_id) as plan_id, e.donde_se_mantiene
+         coalesce(ub.plan_id, pe.plan_id) as plan_id,
+         coalesce(ub.donde_se_hace, e.donde_se_mantiene) as donde_se_hace
   from public.equipos e
   left join ub on ub.equipo_id = e.id
   left join lateral (
@@ -76,8 +91,8 @@ identificados as (
 filas as (
   select null::bigint as fila_id, i.equipo_id, i.modelo, i.numero_serie, i.cantidad, i.situacion,
          i.situacion_desde, i.terminado_en, i.entregado_en, i.trabajos_abiertos, i.plan_id,
-         w.id as trabajo_id, (i.trabajo_ubicacion is null or w.id is not null) as trabajo_visible,
-         w.tipo as trabajo_tipo, coalesce(w.donde_se_hace, i.donde_se_mantiene) as donde_se_hace, w.tecnico_id
+         w.id as trabajo_id, i.trabajo_visible,
+         w.tipo as trabajo_tipo, i.donde_se_hace, w.tecnico_id
   from identificados i
   left join public.trabajos w on w.id = i.trabajo_ubicacion
   union all
@@ -171,13 +186,14 @@ equ as (
     coalesce(sum(x.cantidad) filter (where x.situacion = 'RECOGIDO'), 0)  as equipos_recogidos,
     coalesce(sum(x.cantidad) filter (where x.situacion = 'EN_TALLER'), 0) as equipos_en_taller,
     coalesce(sum(x.cantidad) filter (where x.situacion = 'PARCIAL'), 0)   as equipos_parciales,
-    coalesce(sum(x.cantidad) filter (where x.situacion = 'TERMINADO'), 0) as equipos_por_entregar
+    -- Por entregar: terminados en el taller; los mantenidos en el centro nunca salieron del cliente.
+    coalesce(sum(x.cantidad) filter (where x.situacion = 'TERMINADO' and x.donde_se_hace = 'TALLER'), 0) as equipos_por_entregar
   from (
-    select 1 as cantidad, u.situacion
+    select 1 as cantidad, u.situacion, u.donde_se_hace
     from public.fn_equipos_ubicacion() u
     join public.equipos e on e.id = u.equipo_id
     union all
-    select te.cantidad, te.situacion
+    select te.cantidad, te.situacion, w.donde_se_hace
     from public.trabajo_equipos te
     join public.trabajos w on w.id = te.trabajo_id
     where w.estado = 'ABIERTO' and not te.anulado and te.equipo_id is null

@@ -2,7 +2,7 @@
 -- Solo datos ficticios (cliente 9001).
 begin;
 create extension if not exists pgtap with schema extensions;
-select plan(16);
+select plan(19);
 
 insert into auth.users (id) values ('00000000-0000-0000-0000-0000000027a1'), ('00000000-0000-0000-0000-0000000027a2'),
   ('00000000-0000-0000-0000-0000000027a3');
@@ -46,6 +46,7 @@ update public.trabajo_equipos set situacion = 'EN_TALLER' where trabajo_id in ((
 
 create temp table r (n text primary key, v text);
 grant all on r to authenticated;
+grant select on t1, t2 to authenticated;
 create function pg_temp.como(p text) returns void language sql as
   $$ select set_config('request.jwt.claims', format('{"sub":"%s","role":"authenticated"}', p), true) $$;
 
@@ -65,7 +66,11 @@ insert into r select 'te_ve', coalesce(string_agg(numero_serie || ':' || situaci
   from public.v_equipos_situacion where trabajo_id is not null;
 insert into r select 'te_otro', (select situacion || ':' || coalesce(trabajo_id::text, '-') || ':' || trabajo_visible::text
   from public.v_equipos_situacion where numero_serie = 'FIC-02-1');
+insert into r select 'te2_fn', count(*)::text from public.fn_equipos_ubicacion()
+  where trabajo_id is not null and trabajo_visible and trabajo_id <> (select id from t2);
 select pg_temp.como('00000000-0000-0000-0000-0000000027a3');
+insert into r select 'te3_fn', string_agg(coalesce(trabajo_id::text, '-') || ':' || trabajo_visible::text, ',' order by equipo_id)
+  from public.fn_equipos_ubicacion() where trabajo_id is distinct from (select id from t2);
 insert into r select 'te3_01', string_agg(numero_serie || ':' || situacion || ':' || trabajo_visible::text, ',' order by numero_serie)
   from public.v_equipos_situacion where numero_serie like 'FIC-01-%';
 reset role;
@@ -89,6 +94,9 @@ select is((select v from r where n = 'te3_01'), 'FIC-01-1:EN_TALLER:false,FIC-01
 select ok(not has_function_privilege('anon', 'public.fn_equipos_ubicacion()', 'execute'), '14. anon no consulta ubicaciones');
 select is((select v from r where n = 'panel_dos'), '2/1',
   '16. el panel cuenta una ubicación por equipo: el que está en dos trabajos cuenta una vez en taller');
+select is((select v from r where n = 'te3_fn'), '-:false,-:false',
+  '17. llamada directa a la función: el técnico no recibe ids de trabajos ajenos');
+select is((select v from r where n = 'te2_fn'), '2', '18. … y el técnico del trabajo sí recibe los suyos');
 select is((select count(*)::int from public.fn_equipos_ubicacion()), 3, '15. la ubicación sale una vez por equipo en trabajo abierto');
 select ok(has_table_privilege('authenticated', 'public.v_panel_oficina', 'select'), '6. authenticated lee el panel');
 select ok(not has_table_privilege('anon', 'public.v_panel_oficina', 'select'), '7. anon no lee el panel');
@@ -98,5 +106,12 @@ select is((select reloptions::text from pg_class where oid = 'public.v_equipos_s
           || (select reloptions::text from pg_class where oid = 'public.v_panel_oficina'::regclass),
   '{security_invoker=true}{security_invoker=true}', '10. las dos vistas respetan los permisos de fila');
 
+-- Un equipo terminado en un trabajo hecho en el centro no está pendiente de entrega
+update public.trabajos set donde_se_hace = 'CENTRO' where plan_id = '9001-01-01';
+set local role authenticated;
+select pg_temp.como('00000000-0000-0000-0000-0000000027a1');
+insert into r select 'centro', equipos_en_taller || '/' || equipos_por_entregar from public.v_panel_oficina;
+reset role;
+select is((select v from r where n = 'centro'), '2/0', '19. por entregar no cuenta los terminados en el centro');
 select * from finish();
 rollback;

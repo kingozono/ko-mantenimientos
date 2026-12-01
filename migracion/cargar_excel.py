@@ -75,6 +75,10 @@ CONTROL_COLUMNAS = OrderedDict([
     ("periodicidad_aplicada", ("W",  ["PERIODICIDAD", "APLICADA"])),
     ("nivel_periodicidad",    ("X",  ["NIVEL"])),
     ("situacion_aplicada",    ("Y",  ["SITUACION", "APLICADA"])),
+    ("zona_confirmada",       ("AM", ["ZONA", "CONFIRMADA"])),
+    ("zona_propuesta",        ("AN", ["ZONA", "PROPUESTA"])),
+    ("sector",                ("AO", ["SECTOR", "CODIGO"])),
+    ("estado_zona",           ("AQ", ["ESTADO", "ZONA"])),
     ("codigo_erp",            ("AB", ["ERP"])),
     ("nombre_comercial",      ("AC", ["COMERCIAL"])),
     ("donde_se_hace",         ("BL", ["DONDE"])),
@@ -374,6 +378,120 @@ def leer_procedencia(f: dict, cols: dict):
     return None, None, None, False
 
 
+# Zonas (#40)
+ZONA_CODIGO = re.compile(r"^[0-9]{2}(\.[0-9]{2}){0,2}$")
+ARBOL_HOJA = "Arbol_zonas"
+ARBOL_CABECERAS = {"codigo": ["CODIGO"], "padre": ["CODIGO", "PADRE"], "nivel": ["NIVEL"], "nombre": ["NOMBRE"]}
+CP_HOJA = "Zonas_RUTA"
+CP_CABECERAS = {"cp": ["CP"], "codigo": ["CODIGO", "PROPUESTO"]}
+
+
+def codigo_zona(valor):
+    """(código normalizado o None, había algo). Corta en el primer espacio o «·» («31.01 · Navarra»)
+    y pasa los números de Excel a texto: 48 → «48», 48.1 → «48.10», 48.01 → «48.01»."""
+    if valor is None or (isinstance(valor, str) and not valor.strip()):
+        return None, False
+    if isinstance(valor, bool):
+        return None, True
+    if isinstance(valor, int):
+        t = f"{valor:02d}"
+    elif isinstance(valor, float):
+        t = f"{int(valor):02d}" if valor.is_integer() else f"{valor:05.2f}"
+    else:
+        t = re.split(r"[\s·]", str(valor).strip(), maxsplit=1)[0]
+    return (t, True) if ZONA_CODIGO.match(t) else (None, True)
+
+
+def estado_zona(texto_estado: str) -> str | None:
+    t = normalizar(texto_estado)
+    if not t:
+        return None
+    if t.startswith("CONFIRMADA"):
+        return "CONFIRMADA"
+    if t.startswith("PROPUESTA"):
+        return "PROPUESTA"
+    return "REVISAR"
+
+
+def _buscar_cabecera(ws, palabras_por_campo: dict, max_fila: int = 15):
+    """Fila de cabeceras (la primera que tiene todas) y columna de cada campo (la primera
+    coincidencia exacta de palabras; «Código» no se confunde con «Código padre»)."""
+    for i, fila in enumerate(ws.iter_rows(min_row=1, max_row=max_fila, values_only=True), start=1):
+        fichas = [set(normalizar(v).split()) for v in fila]
+        cols = {}
+        for campo, palabras in palabras_por_campo.items():
+            exactas = [j for j, f in enumerate(fichas) if f == set(palabras)]
+            amplias = [j for j, f in enumerate(fichas) if set(palabras) <= f]
+            cand = exactas or amplias
+            if cand:
+                cols[campo] = cand[0]
+        if len(cols) == len(palabras_por_campo):
+            return i, cols
+    return None, None
+
+
+def leer_zonas(wb, avisos) -> list[dict]:
+    if ARBOL_HOJA not in wb.sheetnames:
+        avisos(f"ZONAS: no existe la hoja {ARBOL_HOJA} (no se cargan zonas)", ARBOL_HOJA)
+        return []
+    ws = wb[ARBOL_HOJA]
+    fila_cab, cols = _buscar_cabecera(ws, ARBOL_CABECERAS)
+    if fila_cab is None:
+        avisos("ZONAS: cabeceras del árbol no encontradas (no se cargan zonas)", ARBOL_HOJA)
+        return []
+    zonas: OrderedDict[str, dict] = OrderedDict()
+    for n, fila in enumerate(ws.iter_rows(min_row=fila_cab + 1, values_only=True), start=fila_cab + 1):
+        bruto = fila[cols["codigo"]] if cols["codigo"] < len(fila) else None
+        cod, habia = codigo_zona(bruto)
+        if not habia:
+            continue
+        if cod is None:
+            avisos("ZONAS: código de zona con formato distinto de NN(.NN(.NN)) (fila omitida)", ARBOL_HOJA, n, None, texto(bruto))
+            continue
+        if cod in zonas:
+            avisos("ZONAS: código de zona repetido (se queda la primera fila)", ARBOL_HOJA, n, None, cod)
+            continue
+        padre, _ = codigo_zona(fila[cols["padre"]])
+        nivel, _ = a_entero(fila[cols["nivel"]])
+        zonas[cod] = {"codigo": cod, "codigo_padre": padre, "nivel": nivel,
+                      "nombre": texto(fila[cols["nombre"]])}
+    # Códigos postales de cada zona (solo si la hoja se puede leer)
+    if CP_HOJA not in wb.sheetnames:
+        avisos(f"ZONAS: no existe la hoja {CP_HOJA} (se conservan los CP ya cargados)", CP_HOJA)
+    else:
+        wcp = wb[CP_HOJA]
+        fc, cc = _buscar_cabecera(wcp, CP_CABECERAS)
+        if fc is None:
+            # Sin fuente de CP legible: no se manda «codigos_postales» y la carga conserva los que haya.
+            avisos("ZONAS: cabeceras de CP no encontradas (se conservan los CP ya cargados)", CP_HOJA)
+        else:
+            # Se validan todas las filas antes de mandar nada. Nunca se manda una lista vacía: una zona
+            # sin CP en la hoja conserva los que tenga. Con alguna fila rechazada no se carga ningún CP.
+            cps: dict[str, list[str]] = {}
+            rechazadas = 0
+            for n, fila in enumerate(wcp.iter_rows(min_row=fc + 1, values_only=True), start=fc + 1):
+                cp = texto(fila[cc["cp"]]) if cc["cp"] < len(fila) else None
+                bruto = fila[cc["codigo"]] if cc["codigo"] < len(fila) else None
+                cod, habia = codigo_zona(bruto)
+                if not habia:
+                    continue            # vacía, o CP sin zona propuesta: no asigna nada
+                cp5 = cp.zfill(5) if cp else None
+                if cod is None or cod not in zonas or not cp5 or not re.fullmatch(r"[0-9]{5}", cp5):
+                    rechazadas += 1
+                    avisos("ZONAS: fila de CP con código de zona desconocido o CP no válido", CP_HOJA, n, None,
+                           f"{texto(bruto)} / {cp}")
+                    continue
+                if cp5 not in cps.setdefault(cod, []):
+                    cps[cod].append(cp5)
+            if rechazadas:
+                avisos("ZONAS: hay filas de CP rechazadas: no se carga ningún CP (se conservan los ya cargados)",
+                       CP_HOJA)
+            else:
+                for cod, lista in cps.items():
+                    zonas[cod]["codigos_postales"] = lista
+    return list(zonas.values())
+
+
 def fila_vacia(valores: dict) -> bool:
     return all(v is None or (isinstance(v, str) and not v.strip()) for v in valores.values())
 
@@ -441,6 +559,21 @@ def leer_control(wb, avisos):
             avisos("CONTROL: «Situación de la dirección» sin equivalencia (sin corrección)", H, n, pid,
                    normalizar(f.get(cols_bloque.get("situacion"))))
         cen["estado_direccion"] = estado_dir
+        # Zona del centro: la más precisa disponible (confirmada > propuesta > sector). Si una de
+        # mayor rango trae algo que no es un código válido, aviso y la zona queda «REVISAR».
+        zona, invalida = None, False
+        for campo in ("zona_confirmada", "zona_propuesta", "sector"):
+            cod_z, habia = codigo_zona(g(campo))
+            if cod_z:
+                zona = cod_z
+                break
+            if habia:
+                invalida = True
+                avisos(f"CONTROL: código de zona no válido en «{campo}» (la zona queda REVISAR)", H, n, pid,
+                       texto(g(campo)))
+        if zona:
+            cen["zona_codigo"] = zona
+            cen["zona_estado"] = "REVISAR" if invalida else estado_zona(g("estado_zona"))
         cen["procedencia"] = procedencia
         cen["correccion"] = correccion
         if (cod, num) not in centros:
@@ -575,6 +708,7 @@ def leer_excel(copia: Path, avisos) -> dict:
     try:
         clientes, centros, planes, ultimos = leer_control(wb, avisos)
         servicios = leer_registro(wb, planes, avisos)
+        zonas = leer_zonas(wb, avisos)
     finally:
         wb.close()
     if not planes:
@@ -590,7 +724,19 @@ def leer_excel(copia: Path, avisos) -> dict:
             "periodicidad_confirmada": None, "notas": NOTA_ULTIMO_SERVICIO, "fuente": "CONTROL",
         })
 
+    # Una zona de centro que no está en el árbol no se carga (la carga de zonas la rechazaría).
+    codigos = {z["codigo"] for z in zonas}
+    for (cod, num), cen in centros.items():
+        if "zona_codigo" in cen and (not zonas or cen["zona_codigo"] not in codigos):
+            if zonas:
+                avisos("CONTROL: zona del centro que no está en el árbol de zonas (no se toca su zona)",
+                       CONTROL_HOJA, None, None, cen["zona_codigo"])
+            # Sin información válida de zona: no se manda nada y la carga conserva la que tuviera.
+            cen.pop("zona_codigo", None)
+            cen.pop("zona_estado", None)
+
     return {
+        "zonas": zonas,
         "clientes": list(clientes.values()),
         "centros": list(centros.values()),
         "planes": list(planes.values()),
@@ -630,8 +776,16 @@ def cargar_en_bd(datos: dict, aplicar: bool) -> dict:
     import psycopg
     with psycopg.connect(url, autocommit=False) as con:
         with con.cursor() as cur:
+            cur.execute("select migracion.fn_cargar_zonas(%s::jsonb)",
+                        (json.dumps({"zonas": datos.get("zonas", [])}, ensure_ascii=False),))
+            r_zonas = cur.fetchone()[0]
             cur.execute("select migracion.fn_cargar_excel(%s::jsonb)", (json.dumps(datos, ensure_ascii=False),))
             resultado = cur.fetchone()[0]
+            cur.execute("select migracion.fn_cargar_zonas(%s::jsonb)",
+                        (json.dumps({"centros": datos["centros"]}, ensure_ascii=False),))
+            r_centros = cur.fetchone()[0]
+            resultado["zonas"] = r_zonas["zonas"]
+            resultado["zona_de_centros"] = r_centros["centros"]
         if aplicar:
             con.commit()
         else:
@@ -680,6 +834,10 @@ def exportar_lotes(carpeta: Path, datos: dict, tam_lote: int) -> int:
     for i, lote in enumerate(lotes, 1):
         with open(carpeta / f"lote_{i:03d}.json", "x", encoding="utf-8") as f:
             json.dump(lote, f, ensure_ascii=False)
+    # Árbol de zonas aparte: se carga antes que los lotes con migracion.fn_cargar_zonas({"zonas": …});
+    # después, cada lote con fn_cargar_excel(lote) y fn_cargar_zonas({"centros": lote.centros}).
+    with open(carpeta / "zonas.json", "x", encoding="utf-8") as f:
+        json.dump({"zonas": datos.get("zonas", [])}, f, ensure_ascii=False)
     return len(lotes)
 
 
@@ -764,7 +922,7 @@ def main(argv=None) -> int:
         avisos = Avisos()
         datos = leer_excel(copia, avisos)
 
-        print(f"Leído (copia): {len(datos['planes'])} planes, {len(datos['centros'])} centros, "
+        print(f"Leído (copia): {len(datos['zonas'])} zonas, {len(datos['planes'])} planes, {len(datos['centros'])} centros, "
               f"{len(datos['clientes'])} clientes, {len(datos['servicios'])} servicios "
               f"({sum(s['fuente'] == 'REGISTRO' for s in datos['servicios'])} de REGISTRO, "
               f"{sum(s['fuente'] == 'CONTROL' for s in datos['servicios'])} últimos servicios de CONTROL)")

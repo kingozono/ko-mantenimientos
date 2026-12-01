@@ -92,9 +92,13 @@ export function ProveedorCola({ cliente, usuarioId, almacen: almacenProp, enviar
   const crear = useCallback(async (
     operacion: Operacion, args: Record<string, unknown>, descripcion: string,
     foto?: Awaited<ReturnType<typeof prepararFoto>>,
+    /** Cuenta que empezó la anotación (p. ej. antes de preparar una foto, que tarda): si ya no es la
+     *  de la sesión, no se guarda nada a nombre de nadie. */
+    usuarioEsperado?: string,
   ) => {
-    const usuario = usuarioRef.current
+    const usuario = usuarioEsperado ?? usuarioRef.current
     if (!usuario) throw new Error('Sin sesión no se puede anotar')
+    if (usuarioRef.current !== usuario) throw new Error('La sesión ha cambiado de cuenta: no se ha anotado. Vuelve a intentarlo.')
     const orden = siguienteOrden(await almacen.todas())
     // Antes de guardar: la cuenta sigue siendo la misma (en la app y en la sesión guardada de Supabase,
     // que otra pestaña puede haber cambiado). Si no, no se guarda nada a nombre de nadie.
@@ -129,8 +133,12 @@ export function ProveedorCola({ cliente, usuarioId, almacen: almacenProp, enviar
     crear(operacion, args, descripcion), [crear])
 
   const anotarFoto = useCallback(async (tabla: TablaFoto, registroId: number, archivo: File, descripcion: string) => {
+    // La cuenta se fija ANTES de preparar la foto (reducirla tarda): si mientras tanto otra pestaña
+    // cambia de cuenta, crear() lo detecta y no guarda la foto a nombre de la nueva.
+    const usuario = usuarioRef.current
+    if (!usuario) throw new Error('Sin sesión no se puede anotar')
     const foto = await prepararFoto(archivo)
-    return crear('foto_registrar', { tabla, registro_id: registroId }, descripcion, foto)
+    return crear('foto_registrar', { tabla, registro_id: registroId }, descripcion, foto, usuario)
   }, [crear])
 
   // Al abrir la app o cambiar de usuario: limpiar lo muy antiguo, pedir persistencia y enviar.

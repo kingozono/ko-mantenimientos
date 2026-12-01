@@ -1,0 +1,196 @@
+// Avisos (#114) con datos ficticios 9001: lista, alta (plan o centro), reparación con plan, cierre con
+// resolución, presupuesto enviado y criterio de reintento de la clave.
+import { describe, expect, it } from 'vitest'
+import { render, screen, waitFor, within } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
+import { MemoryRouter } from 'react-router-dom'
+import { App } from '../App'
+import { AlmacenMemoria } from '../lib/cola/almacen'
+import { clienteFalso } from '../pruebas/clienteFalso'
+import { tablasAvisos } from '../pruebas/avisosFicticios'
+import { tablasFicha } from '../pruebas/fichaFicticia'
+import { hoyEnEspana } from '../lib/fechas'
+
+const configOk = { ok: true as const, url: 'https://ejemplo.supabase.co', clave: 'sb_publishable_ficticia' }
+const YO = '00000000-0000-4000-8000-000000000001'
+const TOKEN = `Bearer x.${btoa(JSON.stringify({ sub: YO }))}.y`
+const ok = (data: unknown) => ({ data, error: null, status: 200 })
+type Rpc = (fn: string, args: Record<string, unknown>) => Promise<{ data: unknown; error: unknown; status: number }>
+
+function montar(ruta: string, opciones: { rol?: string; rpc?: Rpc; tablas?: ReturnType<typeof tablasAvisos> & Record<string, unknown[]> } = {}) {
+  const tablas = opciones.tablas ?? tablasAvisos()
+  const f = clienteFalso({ sesionInicial: true, tablas, rpc: opciones.rpc ?? (async () => ok(10)),
+    perfil: { nombre: 'Persona ficticia', rol: opciones.rol ?? 'oficina', activo: true } })
+  render(<MemoryRouter initialEntries={[ruta]}><App config={configOk} cliente={f.cliente} almacen={new AlmacenMemoria()} /></MemoryRouter>)
+  return { f, tablas }
+}
+const llamadas = (f: ReturnType<typeof clienteFalso>, fn: string) =>
+  f.rpc.mock.calls.map(([n, a], i) => ({ n, a, cab: f.cabeceras[i] })).filter((x) => x.n === fn)
+const aviso = (id: number) => screen.findByRole('listitem', { name: `Aviso ${id}` })
+
+async function elegir(texto: string, opcion: RegExp | string) {
+  const form = await screen.findByRole('form', { name: 'Nuevo aviso' })
+  await userEvent.type(within(form).getByLabelText('Buscar plan o cliente'), texto)
+  await userEvent.click(await within(form).findByRole('button', { name: opcion }))
+  return form
+}
+
+describe('Avisos', () => {
+  it('lista los abiertos con tipo, antigüedad y plan; filtra por tipo; los cerrados con su resolución', async () => {
+    montar('/avisos')
+    const a1 = await aviso(1)
+    expect(a1).toHaveTextContent('Incidencia')
+    expect(a1).toHaveTextContent('Recibido hace 3 días')
+    expect(within(a1).getByRole('link', { name: '9001-01-01' })).toHaveAttribute('href', '/planes/9001-01-01')
+    expect(a1).toHaveTextContent('Llamó Persona ficticia · 000000001')
+    expect(await aviso(2)).toHaveTextContent('Sin plan')
+    expect(await aviso(3)).toHaveTextContent('Trabajo de reparación 81')
+    expect(screen.queryByRole('listitem', { name: 'Aviso 4' })).toBeNull()
+    await userEvent.selectOptions(screen.getByLabelText('Tipo'), 'PRESUPUESTO')
+    expect(screen.queryByRole('listitem', { name: 'Aviso 1' })).toBeNull()
+    expect(await aviso(2)).toHaveTextContent('Presupuesto sin enviar')
+    await userEvent.click(screen.getByRole('link', { name: 'Cerrados' }))
+    await userEvent.selectOptions(screen.getByLabelText('Tipo'), '')
+    expect(await aviso(4)).toHaveTextContent('Resolución: Programado en una salida ficticia')
+    expect(within(await aviso(4)).queryByRole('button')).toBeNull()
+  })
+
+  it('nuevo aviso sobre un plan: fn_aviso_registrar con plan y centro, y la lista se recarga', async () => {
+    const { f, tablas } = montar('/avisos', { rpc: async (fn, a) => {
+      if (fn === 'fn_aviso_registrar') tablas.v_avisos.push({ ...tablas.v_avisos[0], id: 10, tipo: a.p_tipo, descripcion: a.p_descripcion, dias_abierto: 0 })
+      return ok(10)
+    } })
+    await userEvent.click(await screen.findByRole('button', { name: 'Nuevo aviso' }))
+    const form = await elegir('9001-01', /^9001-01-01 · /)
+    expect(form).toHaveTextContent('Para: 9001-01-01 · Cliente ficticio 9001 · Centro ficticio 01')
+    await userEvent.selectOptions(within(form).getByLabelText(/Tipo/), 'INCIDENCIA')
+    expect(form).toHaveTextContent('El plan pasa a «reclama» y a P1')
+    await userEvent.type(within(form).getByLabelText('Quién llama'), 'Persona ficticia')
+    await userEvent.type(within(form).getByLabelText(/Descripción/), 'Avería ficticia')
+    await userEvent.click(within(form).getByRole('button', { name: 'Registrar aviso' }))
+    expect(await screen.findByText('Aviso registrado: Incidencia · 9001-01-01.')).toBeInTheDocument()
+    expect(screen.queryByRole('form', { name: 'Nuevo aviso' })).toBeNull()
+    expect(await aviso(10)).toHaveTextContent('Avería ficticia')
+    const [l] = llamadas(f, 'fn_aviso_registrar')
+    expect(l.a).toEqual({ p_clave: expect.any(String), p_tipo: 'INCIDENCIA', p_plan_id: '9001-01-01', p_centro_id: 1,
+      p_quien_llama: 'Persona ficticia', p_telefono: null, p_descripcion: 'Avería ficticia' })
+    expect(l.cab.Authorization).toBe(TOKEN)
+  })
+
+  it('reparación: el plan es obligatorio (sobre un centro sin plan no se envía)', async () => {
+    const { f } = montar('/avisos?nuevo=1')
+    const form = await elegir('ficticio 02', /^Centro 9001-02 sin plan/)
+    await userEvent.selectOptions(within(form).getByLabelText(/Tipo/), 'REPARACION')
+    await userEvent.type(within(form).getByLabelText(/Descripción/), 'Reparación ficticia')
+    await userEvent.click(within(form).getByRole('button', { name: 'Registrar aviso' }))
+    expect(within(form).getByRole('alert')).toHaveTextContent('Una reparación necesita el plan')
+    expect(llamadas(f, 'fn_aviso_registrar')).toHaveLength(0)
+    // Un presupuesto sobre el centro sin plan, sí.
+    await userEvent.selectOptions(within(form).getByLabelText(/Tipo/), 'PRESUPUESTO')
+    await userEvent.click(within(form).getByRole('button', { name: 'Registrar aviso' }))
+    await waitFor(() => expect(llamadas(f, 'fn_aviso_registrar')).toHaveLength(1))
+    expect(llamadas(f, 'fn_aviso_registrar')[0].a).toMatchObject({ p_tipo: 'PRESUPUESTO', p_plan_id: null, p_centro_id: 2 })
+  })
+
+  it('sin descripción, sin tipo o sin destino no se envía', async () => {
+    const { f } = montar('/avisos?nuevo=1')
+    const form = await screen.findByRole('form', { name: 'Nuevo aviso' })
+    await userEvent.click(within(form).getByRole('button', { name: 'Registrar aviso' }))
+    expect(within(form).getByRole('alert')).toHaveTextContent('Elige el plan o el centro.')
+    await elegir('9001-01-01', /^9001-01-01 · /)
+    await userEvent.click(within(form).getByRole('button', { name: 'Registrar aviso' }))
+    expect(within(form).getByRole('alert')).toHaveTextContent('Elige el tipo de aviso.')
+    await userEvent.selectOptions(within(form).getByLabelText(/Tipo/), 'PEDIDO_MANTENIMIENTO')
+    await userEvent.type(within(form).getByLabelText(/Descripción/), '   ')
+    await userEvent.click(within(form).getByRole('button', { name: 'Registrar aviso' }))
+    expect(within(form).getByRole('alert')).toHaveTextContent('Falta la descripción.')
+    expect(llamadas(f, 'fn_aviso_registrar')).toHaveLength(0)
+  })
+
+  it('respuesta incierta (502): el reintento lleva la misma clave; tras un rechazo, otra', async () => {
+    const respuestas = [
+      { data: null, error: { message: 'Bad gateway' }, status: 502 },
+      { data: null, error: { message: 'El plan ficticio no existe', code: 'P0001' }, status: 400 },
+      ok(11),
+    ]
+    const { f } = montar('/avisos?nuevo=1', { rpc: async () => respuestas.shift()! })
+    const form = await elegir('9001-01-01', /^9001-01-01 · /)
+    await userEvent.selectOptions(within(form).getByLabelText(/Tipo/), 'INCIDENCIA')
+    await userEvent.type(within(form).getByLabelText(/Descripción/), 'Avería ficticia')
+    const boton = within(form).getByRole('button', { name: 'Registrar aviso' })
+    await userEvent.click(boton)
+    expect(await within(form).findByRole('alert')).toHaveTextContent('puede que no se haya guardado')
+    await userEvent.click(boton)
+    expect(await within(form).findByRole('alert')).toHaveTextContent('El plan ficticio no existe')
+    await userEvent.click(boton)
+    expect(await screen.findByText(/Aviso registrado/)).toBeInTheDocument()
+    const [a, b, c] = llamadas(f, 'fn_aviso_registrar').map((x) => x.a.p_clave)
+    expect(b).toBe(a)
+    expect(c).not.toBe(b)
+  })
+
+  it('cerrar exige resolución; al cerrar, la lista se recarga', async () => {
+    const { f, tablas } = montar('/avisos', { rpc: async (fn, a) => {
+      if (fn === 'fn_aviso_cerrar') Object.assign(tablas.v_avisos.find((x) => x.id === a.p_aviso_id)!, { estado: 'CERRADO', resolucion: a.p_resolucion })
+      return ok(a.p_aviso_id)
+    } })
+    const a1 = await aviso(1)
+    await userEvent.click(within(a1).getByRole('button', { name: 'Cerrar aviso' }))
+    const form = within(a1).getByRole('form', { name: 'Cerrar aviso' })
+    expect(form).toHaveTextContent('el plan deja de estar en P1')
+    expect(within(form).getByRole('button', { name: 'Cerrar aviso' })).toBeDisabled()
+    await userEvent.type(within(form).getByLabelText(/Resolución/), 'Visita ficticia programada')
+    await userEvent.click(within(form).getByRole('button', { name: 'Cerrar aviso' }))
+    await waitFor(() => expect(screen.queryByRole('listitem', { name: 'Aviso 1' })).toBeNull())
+    const [l] = llamadas(f, 'fn_aviso_cerrar')
+    expect(l.a).toEqual({ p_clave: expect.any(String), p_aviso_id: 1, p_resolucion: 'Visita ficticia programada' })
+    expect(l.cab.Authorization).toBe(TOKEN)
+  })
+
+  it('si ya lo cerró otra persona, lo dice y recarga', async () => {
+    const { tablas } = montar('/avisos', { rpc: async () => {
+      tablas.v_avisos[0].estado = 'CERRADO'
+      return { data: null, error: { message: 'El aviso ya está cerrado', code: 'P0001' }, status: 400 }
+    } })
+    const a1 = await aviso(1)
+    await userEvent.click(within(a1).getByRole('button', { name: 'Cerrar aviso' }))
+    await userEvent.type(within(a1).getByLabelText(/Resolución/), 'Resuelto')
+    await userEvent.click(within(within(a1).getByRole('form', { name: 'Cerrar aviso' })).getByRole('button', { name: 'Cerrar aviso' }))
+    await waitFor(() => expect(screen.queryByRole('listitem', { name: 'Aviso 1' })).toBeNull())
+  })
+
+  it('presupuesto enviado: con la fecha (por defecto, hoy)', async () => {
+    const { f } = montar('/avisos')
+    const a2 = await aviso(2)
+    expect(within(a2).queryByRole('button', { name: 'Presupuesto enviado' })).toBeInTheDocument()
+    expect(within(await aviso(1)).queryByRole('button', { name: 'Presupuesto enviado' })).toBeNull()
+    await userEvent.click(within(a2).getByRole('button', { name: 'Presupuesto enviado' }))
+    const form = within(a2).getByRole('form', { name: 'Presupuesto enviado' })
+    expect(within(form).getByLabelText('Fecha de envío')).toHaveValue(hoyEnEspana())
+    await userEvent.click(within(form).getByRole('button', { name: 'Guardar' }))
+    await waitFor(() => expect(llamadas(f, 'fn_aviso_presupuesto_enviado')).toHaveLength(1))
+    expect(llamadas(f, 'fn_aviso_presupuesto_enviado')[0].a).toEqual({ p_clave: expect.any(String), p_aviso_id: 2, p_fecha: hoyEnEspana() })
+  })
+
+  it('ficha del plan: sus avisos (abiertos con acciones, cerrados plegados) y «Nuevo aviso» con el plan elegido', async () => {
+    const avisos = tablasAvisos()
+    const tablas: Record<string, Record<string, unknown>[]> = { ...tablasFicha(), v_avisos: avisos.v_avisos, centros: avisos.centros }
+    Object.assign(tablas.v_vencimientos[0], { reclama: true, prioridad: 'P1' })     // por la incidencia abierta
+    Object.assign(tablas.planes[0], { centro_id: 1, activo: true })
+    montar('/planes/9001-01-01', { tablas: tablas as never })
+    const bloque = (await screen.findByRole('heading', { name: 'Avisos' })).closest('.bloque') as HTMLElement
+    await within(bloque).findByRole('listitem', { name: 'Aviso 1' })
+    expect(within(bloque).getByRole('listitem', { name: 'Aviso 3' })).toBeInTheDocument()
+    expect(within(bloque).queryByRole('listitem', { name: 'Aviso 2' })).toBeNull()          // es de otro centro, sin plan
+    expect(within(bloque).getByText('1 aviso cerrado')).toBeInTheDocument()
+    expect(screen.getAllByText('Reclama').length).toBeGreaterThan(0)
+    await userEvent.click(within(bloque).getByRole('link', { name: 'Nuevo aviso' }))
+    const form = await screen.findByRole('form', { name: 'Nuevo aviso' })
+    expect(await within(form).findByText(/9001-01-01 · Cliente ficticio 9001/)).toBeInTheDocument()
+  })
+
+  it('el técnico no entra', async () => {
+    montar('/avisos', { rol: 'tecnico' })
+    expect(await screen.findByRole('heading', { name: 'Solo para la oficina' })).toBeInTheDocument()
+  })
+})

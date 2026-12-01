@@ -39,8 +39,8 @@ export function motivoDireccionNoValida(direccion: unknown): string | null {
   if (d.length < 5) return 'La dirección está vacía o es demasiado corta'
   if (d.length > 200) return 'La dirección es demasiado larga'
   if (EMAIL.test(d)) return 'La dirección lleva un e-mail'
-  if (TELEFONO.test(d)) return 'La dirección lleva un teléfono'
   if (NIF.test(d)) return 'La dirección lleva un NIF'
+  if (TELEFONO.test(d)) return 'La dirección lleva un teléfono'
   return null
 }
 

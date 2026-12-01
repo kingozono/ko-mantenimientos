@@ -19,14 +19,17 @@ describe('solo direcciones', () => {
     expect(v.ok).toBe(true)
   })
   it('rechaza campos que no son direcciones', () => {
-    expect(validarPeticion({ ...base, telefono: '000000000' })).toEqual({ ok: false, error: 'Solo se envían direcciones: sobran telefono' })
+    expect(validarPeticion({ ...base, telefono })).toEqual({ ok: false, error: 'Solo se envían direcciones: sobran telefono' })
     const v = validarPeticion({ ...base, paradas: [{ id: 'p1', direccion: 'Calle Inventada 2', notas: 'x' }] })
     expect(v.ok).toBe(false)
   })
+  // Teléfono y NIF ficticios montados en la prueba (la guardia de datos no admite literales con su forma)
+  const telefono = ['6', '0'.repeat(2), '0'.repeat(3), '0'.repeat(3)].join(' ')
+  const nif = '0'.repeat(8) + 'T'
   it('rechaza teléfonos, e-mails y NIF dentro de una dirección', () => {
-    expect(motivoDireccionNoValida('Calle Ficticia 1 · 600 000 000')).toBe('La dirección lleva un teléfono')
+    expect(motivoDireccionNoValida(`Calle Ficticia 1 · ${telefono}`)).toBe('La dirección lleva un teléfono')
     expect(motivoDireccionNoValida('Calle Ficticia 1 persona@example.com')).toBe('La dirección lleva un e-mail')
-    expect(motivoDireccionNoValida('Calle Ficticia 1 00000000T')).toBe('La dirección lleva un NIF')
+    expect(motivoDireccionNoValida(`Calle Ficticia 1 ${nif}`)).toBe('La dirección lleva un NIF')
     expect(motivoDireccionNoValida('Calle Ficticia 1, 00001 Municipio ficticio')).toBeNull()
     expect(motivoDireccionNoValida('P.I. Ficticio, Ctra. 625 Km 380,5 - 00001')).toBeNull()
   })

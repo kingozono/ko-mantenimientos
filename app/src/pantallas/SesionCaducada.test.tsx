@@ -126,4 +126,32 @@ describe('Sesión caducada con anotaciones pendientes', () => {
     expect(f.auth.refreshSession).not.toHaveBeenCalled()
     expect(f.auth.signOut).not.toHaveBeenCalled()
   })
+
+  describe('otra pestaña cambia de cuenta mientras se renueva', () => {
+    const OTRA = '00000000-0000-4000-8000-000000000002'
+    const conOtra = { usuarios: [{ id: OTRA, nombre: 'Otro técnico ficticio', rol: 'tecnico', activo: true }] }
+
+    it('la renovación trae la sesión de la otra cuenta: no se la cierra y lo pendiente espera', async () => {
+      let f!: ReturnType<typeof clienteFalso>
+      const r = await montar({ tablas: conOtra, respuestas: [caducada], alRenovar: () => f.cambiarCuenta(OTRA) })
+      f = r.f
+      await waitFor(() => expect(f.auth.refreshSession).toHaveBeenCalledTimes(1))
+      await screen.findByText('Otro técnico ficticio', { exact: false })
+      expect(f.auth.signOut).not.toHaveBeenCalled()
+      expect(screen.queryByText(MENSAJES.caducada)).toBeNull()
+      expect(await r.estado()).toBe('PENDIENTE')
+      expect(r.enviosConClave()).toBe(1)                           // no se envía con la cuenta nueva
+    })
+
+    it('la renovación falla pero ya hay otra cuenta en el dispositivo: tampoco se cierra', async () => {
+      let f!: ReturnType<typeof clienteFalso>
+      const r = await montar({ tablas: conOtra, renovar: 'caducada', respuestas: [caducada], alRenovar: () => f.cambiarCuenta(OTRA) })
+      f = r.f
+      await waitFor(() => expect(f.auth.refreshSession).toHaveBeenCalledTimes(1))
+      await screen.findByText('Otro técnico ficticio', { exact: false })
+      expect(f.auth.signOut).not.toHaveBeenCalled()
+      expect(await r.estado()).toBe('PENDIENTE')
+      expect(r.enviosConClave()).toBe(1)
+    })
+  })
 })

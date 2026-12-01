@@ -21,6 +21,8 @@ export function clienteFalso(opciones: {
   subida?: (ruta: string, opciones: Record<string, unknown>) => Promise<{ data: unknown; error: unknown }>
   /** Cómo responde la renovación del token (refreshSession). Por defecto, renueva. */
   renovar?: 'ok' | 'caducada' | 'sin_red'
+  /** Se llama al empezar la renovación (p. ej. para que «otra pestaña» cambie de cuenta mientras tanto). */
+  alRenovar?: () => void
   /** Respuesta de las funciones (rpc). Por defecto, fn_movil_enviar responde APLICADA. */
   rpc?: (fn: string, args: Record<string, unknown>) => Promise<{ data: unknown; error: unknown; status: number }>
 } = {}) {
@@ -36,6 +38,7 @@ export function clienteFalso(opciones: {
 
   const auth = {
     refreshSession: vi.fn(async () => {
+      opciones.alRenovar?.()
       const modo = opciones.renovar ?? 'ok'
       if (modo === 'sin_red') return { data: { session: null }, error: { name: 'AuthRetryableFetchError', status: 0, message: 'Failed to fetch' } }
       if (modo === 'caducada' || !actual) return { data: { session: null }, error: { name: 'AuthApiError', status: 400, code: 'refresh_token_not_found', message: 'Invalid Refresh Token' } }

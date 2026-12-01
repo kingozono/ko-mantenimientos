@@ -178,19 +178,26 @@ export function ProveedorSesion({ cliente, children }: { cliente: SupabaseClient
   }, [cliente])
 
   const caducar = useCallback(async (usuarioId: string, permitirRenovar: boolean): Promise<ResultadoCaducar> => {
-    // Solo si la sesión del móvil sigue siendo la de esa cuenta: si otra pestaña ya entró con otra,
-    // no se la cierra (lo pendiente de la primera espera a que vuelva a entrar).
-    const actual = await cliente.auth.getSession().then((r) => r.data.session).catch(() => null)
+    // Solo se toca la sesión si la guardada en el dispositivo sigue siendo la de la cuenta que caducó:
+    // si otra pestaña ya entró con otra cuenta (antes o DURANTE la renovación), no se la cierra y lo
+    // pendiente de la primera espera a que vuelva a entrar.
+    const sesionActual = () => cliente.auth.getSession().then((r) => r.data.session).catch(() => null)
+    const actual = await sesionActual()
     if (actual && actual.user.id !== usuarioId) return 'fuera'
     if (actual && permitirRenovar) {
       try {
         const { data, error } = await cliente.auth.refreshSession()
         if (!error && data.session?.user.id === usuarioId) return 'renovada'
+        // La renovación trae la sesión de OTRA cuenta: esta recuperación ya no tiene nada que hacer.
+        if (!error && data.session && data.session.user.id !== usuarioId) return 'fuera'
         if (error && (error.name === 'AuthRetryableFetchError' || (error.status ?? 0) === 0 || (error.status ?? 0) >= 500)) return 'sin_red'
       } catch {
         return 'sin_red'
       }
     }
+    // Justo antes de cerrar, se vuelve a comprobar de quién es la sesión guardada.
+    const antes = await sesionActual()
+    if (antes && antes.user.id !== usuarioId) return 'fuera'
     saliendo.current = true
     setEstado({ tipo: 'fuera', aviso: MENSAJES.caducada })
     try {
@@ -201,7 +208,7 @@ export function ProveedorSesion({ cliente, children }: { cliente: SupabaseClient
     // Si el cierre local falló y la sesión sigue guardada, la pantalla pide entrar igual; al volver a
     // entrar se comprueba el perfil de nuevo (ver `entrar`). La marca se quita para no confundir una
     // pérdida posterior con un cierre a mano.
-    const sigue = await cliente.auth.getSession().then((r) => r.data.session).catch(() => null)
+    const sigue = await sesionActual()
     if (sigue) saliendo.current = false
     return 'fuera'
   }, [cliente])

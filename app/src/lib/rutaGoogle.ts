@@ -129,14 +129,27 @@ export function ordenDesdeGoogle(p: PeticionRuta, respuesta: unknown): RutaOptim
   }
 }
 
-/** Enlace de Google Maps con el orden manual (URL pública: sin API ni clave). */
-export function enlaceMaps(p: PeticionRuta): string {
-  const q = new URLSearchParams({
-    api: '1',
-    origin: p.origen,
-    destination: p.destino ?? p.origen,
-    waypoints: p.paradas.map((x) => x.direccion).join('|'),
-    travelmode: 'driving',
-  })
-  return `https://www.google.com/maps/dir/?${q.toString()}`
+/** Puntos intermedios que Google Maps admite en un enlace abierto en el móvil. */
+export const MAX_INTERMEDIOS_ENLACE = 3
+
+/**
+ * Enlaces de Google Maps para seguir la ruta en el orden dado (URL pública: sin API ni clave).
+ * En el móvil Google Maps solo admite 3 puntos intermedios por enlace, así que el recorrido
+ * se parte en tramos consecutivos: cada tramo empieza donde acabó el anterior y no se salta
+ * ninguna parada. `orden` son los id de las paradas; sin él, el orden de la petición.
+ */
+export function enlacesMaps(p: PeticionRuta, orden?: string[]): string[] {
+  const porId = new Map(p.paradas.map((x) => [x.id, x.direccion]))
+  const paradas = orden ? orden.map((id) => porId.get(id)!).filter((d) => d !== undefined) : p.paradas.map((x) => x.direccion)
+  const puntos = [p.origen, ...paradas, p.destino ?? p.origen]
+  const porTramo = MAX_INTERMEDIOS_ENLACE + 1 // saltos de un enlace: origen → 3 intermedios → destino
+  const enlaces: string[] = []
+  for (let i = 0; i < puntos.length - 1; i += porTramo) {
+    const tramo = puntos.slice(i, i + porTramo + 1)
+    const q = new URLSearchParams({ api: '1', origin: tramo[0], destination: tramo[tramo.length - 1], travelmode: 'driving' })
+    const intermedios = tramo.slice(1, -1)
+    if (intermedios.length) q.set('waypoints', intermedios.join('|'))
+    enlaces.push(`https://www.google.com/maps/dir/?${q.toString()}`)
+  }
+  return enlaces
 }

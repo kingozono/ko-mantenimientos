@@ -1,7 +1,7 @@
 // #47 · Reglas de rutas con Google. Solo datos ficticios.
 import { describe, expect, it } from 'vitest'
 import {
-  MAX_PARADAS, cuerpoGoogle, enlaceMaps, motivoDireccionNoValida, ordenDesdeGoogle, validarPeticion,
+  MAX_PARADAS, cuerpoGoogle, enlacesMaps, motivoDireccionNoValida, ordenDesdeGoogle, validarPeticion,
 } from './rutaGoogle'
 
 const base = {
@@ -67,7 +67,24 @@ describe('respuesta de Google', () => {
     expect(ordenDesdeGoogle(una, { routes: [{ duration: '600s' }] })?.orden).toEqual(['p1'])
   })
   it('el enlace a Maps lleva las paradas en el orden manual', () => {
-    const u = new URL(enlaceMaps(p))
-    expect(u.searchParams.get('waypoints')).toBe(base.paradas.map((x) => x.direccion).join('|'))
+    const e = enlacesMaps(p)
+    expect(e).toHaveLength(1)
+    expect(new URL(e[0]).searchParams.get('waypoints')).toBe(base.paradas.map((x) => x.direccion).join('|'))
+  })
+  it('cinco paradas sin cuota: dos tramos de 3 intermedios como máximo, sin saltarse ninguna', () => {
+    const cinco = { ...p, paradas: [1, 2, 3, 4, 5].map((n) => ({ id: `q${n}`, direccion: `Calle Ficticia ${n}, Ciudad` })) }
+    const e = enlacesMaps(cinco).map((x) => new URL(x).searchParams)
+    expect(e).toHaveLength(2)
+    for (const q of e) expect((q.get('waypoints') ?? '').split('|').filter(Boolean).length).toBeLessThanOrEqual(3)
+    expect(e[0].get('origin')).toBe(cinco.origen)
+    expect(e[1].get('origin')).toBe(e[0].get('destination'))
+    expect(e[1].get('destination')).toBe(cinco.destino ?? cinco.origen)
+    const recorrido = e.flatMap((q, i) => [...(i === 0 ? [q.get('origin')] : []), ...(q.get('waypoints') ?? '').split('|').filter(Boolean), q.get('destination')])
+    expect(recorrido).toEqual([cinco.origen, ...cinco.paradas.map((x) => x.direccion), cinco.destino ?? cinco.origen])
+  })
+  it('con el orden de Google, los enlaces siguen ese orden', () => {
+    const e = enlacesMaps(p, ['p3', 'p1', 'p2'])
+    const porId = new Map(p.paradas.map((x) => [x.id, x.direccion]))
+    expect(new URL(e[0]).searchParams.get('waypoints')).toBe(['p3', 'p1', 'p2'].map((id) => porId.get(id)).join('|'))
   })
 })

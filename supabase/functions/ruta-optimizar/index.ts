@@ -4,12 +4,14 @@
 // · A Google solo van direcciones (reglas en app/src/lib/rutaGoogle.ts, probadas con vitest).
 // · Cuota mensual en la base de datos (fn_ruta_cuota_consumir, tope 4.900): al llegar al tope, no se llama
 //   a Google. Ordenar paradas es «Compute Routes Pro»: 5.000 consultas gratis al mes.
-// · Sin Google (sin clave, sin cuota o con error) se devuelve origen 'SIN_GOOGLE', el orden manual y un
-//   enlace a Maps: nunca se presenta como resultado de Google.
+// · El contador lo sube solo el servidor (service_role) tras comprobar el rol: ninguna sesión consume cuota.
+// · Sin Google (sin clave, sin cuota o con error) se devuelve origen 'SIN_GOOGLE', el orden manual y
+//   enlaces a Maps: nunca se presenta como resultado de Google.
+// · enlaces_maps: tramos consecutivos de 3 paradas intermedias como máximo (límite de Maps en el móvil).
 // Repositorio público: sin datos ni claves.
 import { createClient } from 'npm:@supabase/supabase-js@2'
 import {
-  CAMPOS_GOOGLE, cuerpoGoogle, enlaceMaps, ordenDesdeGoogle, validarPeticion,
+  CAMPOS_GOOGLE, cuerpoGoogle, enlacesMaps, ordenDesdeGoogle, validarPeticion,
 } from '../../../app/src/lib/rutaGoogle.ts'
 
 const CORS = {
@@ -37,12 +39,16 @@ Deno.serve(async (req) => {
   const p = v.peticion
 
   const sinGoogle = (motivo: string) =>
-    json(200, { origen: 'SIN_GOOGLE', motivo, orden: p.paradas.map((x) => x.id), enlace_maps: enlaceMaps(p) })
+    json(200, { origen: 'SIN_GOOGLE', motivo, orden: p.paradas.map((x) => x.id), enlaces_maps: enlacesMaps(p) })
 
   const clave = Deno.env.get('GOOGLE_ROUTES_API_KEY')
   if (!clave) return sinGoogle('No hay clave de Google configurada: orden manual')
 
-  const { data: permitido, error: errCuota } = await sb.rpc('fn_ruta_cuota_consumir')
+  // El contador solo lo sube el servidor (service_role), ya comprobado el rol: ninguna sesión consume cuota.
+  const servidor = createClient(Deno.env.get('SUPABASE_URL')!, Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!, {
+    auth: { persistSession: false },
+  })
+  const { data: permitido, error: errCuota } = await servidor.rpc('fn_ruta_cuota_consumir')
   if (errCuota || permitido !== true) return sinGoogle('Cuota mensual de Google agotada: orden manual')
 
   let respuesta: Response
@@ -59,5 +65,5 @@ Deno.serve(async (req) => {
 
   const ruta = ordenDesdeGoogle(p, await respuesta.json().catch(() => null))
   if (!ruta) return sinGoogle('Respuesta de Google no válida: orden manual')
-  return json(200, { origen: 'GOOGLE', ...ruta })
+  return json(200, { origen: 'GOOGLE', ...ruta, enlaces_maps: enlacesMaps(p, ruta.orden) })
 })

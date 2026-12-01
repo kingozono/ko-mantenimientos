@@ -23,8 +23,16 @@ export function tablasPedidos() {
   }
 }
 
-/** Líneas del último pedido del plan 9001-01-01 (dos artículos ficticios). */
+/** Propuesta para 9001-01-01: artículos y cantidades de su último pedido; precio, el último del cliente. */
 export const PROPUESTA_0101 = [
-  { orden: 1, referencia: 'FIC-MTO-A', descripcion: 'Mantenimiento ficticio A', cantidad_centesimas: 200, pvp_centimos: 4500, origen: 'ULTIMO_PEDIDO', trabajo_id: 50 },
-  { orden: 2, referencia: 'FIC-MTO-B', descripcion: 'Mantenimiento ficticio B', cantidad_centesimas: 150, pvp_centimos: 3990, origen: 'ULTIMO_PEDIDO', trabajo_id: 50 },
+  { orden: 1, referencia: 'FIC-MTO-A', descripcion: 'Mantenimiento ficticio A', cantidad_centesimas: 200, pvp_centimos: 4500,
+    origen: 'ULTIMO_PEDIDO_PLAN', precio_plan_id: '9001-02-01', precio_fecha: '2026-11-28' },
+  { orden: 2, referencia: 'FIC-MTO-B', descripcion: 'Mantenimiento ficticio B', cantidad_centesimas: 150, pvp_centimos: 3990,
+    origen: 'ULTIMO_PEDIDO_PLAN', precio_plan_id: '9001-01-01', precio_fecha: '2026-11-15' },
+]
+
+/** Propuesta para 9001-02-01 (nunca tuvo pedido): artículos del cliente, sin cantidad. */
+export const PROPUESTA_0201 = [
+  { orden: 1, referencia: 'FIC-MTO-A', descripcion: 'Mantenimiento ficticio A', cantidad_centesimas: null, pvp_centimos: 4500,
+    origen: 'CLIENTE', precio_plan_id: '9001-02-01', precio_fecha: '2026-11-28' },
 ]

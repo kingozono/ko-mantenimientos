@@ -35,3 +35,4 @@
 .pedidos .afectados h2 { margin: 0 0 var(--esp-2); font-size: 0.8125rem; letter-spacing: 0.1em; text-transform: uppercase; color: var(--color-error); }
 .pedidos .afectados ul { margin: 0; padding-left: 1.1rem; }
 .solo-lector { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+.lineas-pedido .precio-de { display: block; font-size: 0.8rem; color: var(--color-suave); margin-top: 2px; text-align: right; }

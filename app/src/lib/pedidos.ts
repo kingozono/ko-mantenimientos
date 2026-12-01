@@ -1,5 +1,6 @@
 // Pedidos para el ERP (#118). La pantalla solo llama a funciones de la base de datos (#117, #50, #51):
-//   · fn_pedido_lineas_propuesta(p_plan_id)           líneas y precios del último pedido del plan
+//   · fn_pedido_lineas_propuesta(p_plan_id)           artículos del último pedido del plan (o, si nunca tuvo,
+//     los del cliente sin cantidad) con el último precio de ese artículo para el cliente y de dónde sale
 //   · fn_pedidos_preparar(p_clave, p_pedidos, p_fecha) abre un trabajo por plan, guarda sus líneas y
 //     genera el fichero en una operación; devuelve fichero_id, nombre_fichero y contenido (bytes cp1252)
 //   · fn_pedidos_marcar_importado / fn_pedidos_retirar / fn_pedidos_confirmar_revision
@@ -8,8 +9,11 @@
 import type { SupabaseClient } from '@supabase/supabase-js'
 import { rpcComoUsuario } from './cola/envio'
 
-export type Linea = { referencia: string; descripcion: string; cantidad: string; precio: string }
-export type PedidoBorrador = { plan_id: string; titulo: string; equipos: number | null; su_pedido: string; propuesta: boolean; lineas: Linea[] }
+/** precioDe: de dónde sale el precio propuesto (plan y fecha del último pedido con ese artículo para el cliente). */
+export type Linea = { referencia: string; descripcion: string; cantidad: string; precio: string; precioDe?: { plan_id: string; fecha: string | null } | null }
+/** propuesta: PLAN = artículos y cantidades del último pedido del plan; CLIENTE = artículos del cliente, sin cantidad. */
+export type OrigenPropuesta = 'PLAN' | 'CLIENTE' | null
+export type PedidoBorrador = { plan_id: string; titulo: string; equipos: number | null; su_pedido: string; propuesta: OrigenPropuesta; lineas: Linea[] }
 
 export const DESCRIPCION_POR_DEFECTO = 'Mantenimiento equipos de ozono'
 
@@ -51,9 +55,14 @@ export const textoPrecio = (c: number) => conComa(c / 100, 2)
 
 type PlanBD = { id: string; cantidad_prevista: number | null; descripcion_equipos: string | null;
   centros: { nombre: string | null; clientes: { nombre: string; codigo_erp: string } | null } | null }
-type PropuestaBD = { orden: number; referencia: string; descripcion: string; cantidad_centesimas: number; pvp_centimos: number }
+type PropuestaBD = { orden: number; referencia: string; descripcion: string; cantidad_centesimas: number | null; pvp_centimos: number | null
+  origen: 'ULTIMO_PEDIDO_PLAN' | 'CLIENTE'; precio_plan_id: string | null; precio_fecha: string | null }
 
-/** Planes elegidos con su propuesta: las líneas y precios del último pedido; si no hay, una línea vacía. */
+/**
+ * Planes elegidos con su propuesta: los artículos y cantidades del último pedido del plan o, si nunca
+ * tuvo, los artículos del cliente sin cantidad; el precio, el último de ese artículo para el cliente.
+ * Sin nada que proponer, una línea vacía.
+ */
 export async function cargarPreparacion(cliente: SupabaseClient, planIds: string[]): Promise<PedidoBorrador[]> {
   const planes = (comprobar(await cliente.from('planes')
     .select('id, cantidad_prevista, descripcion_equipos, centros(nombre, clientes(nombre, codigo_erp))')
@@ -68,10 +77,13 @@ export async function cargarPreparacion(cliente: SupabaseClient, planIds: string
     const lineas: Linea[] = prop.length > 0
       ? [...prop].sort((a, b) => a.orden - b.orden).map((l) => ({
           referencia: l.referencia, descripcion: l.descripcion,
-          cantidad: textoCantidad(l.cantidad_centesimas), precio: textoPrecio(l.pvp_centimos),
+          cantidad: l.cantidad_centesimas == null ? '' : textoCantidad(l.cantidad_centesimas),
+          precio: l.pvp_centimos == null ? '' : textoPrecio(l.pvp_centimos),
+          precioDe: l.precio_plan_id ? { plan_id: l.precio_plan_id, fecha: l.precio_fecha } : null,
         }))
       : [{ referencia: '', descripcion: DESCRIPCION_POR_DEFECTO, cantidad: String(p.cantidad_prevista ?? 1), precio: '' }]
-    return { plan_id: id, titulo, equipos: p.cantidad_prevista, su_pedido: '', propuesta: prop.length > 0, lineas }
+    const propuesta: OrigenPropuesta = prop.length === 0 ? null : prop.some((l) => l.origen === 'ULTIMO_PEDIDO_PLAN') ? 'PLAN' : 'CLIENTE'
+    return { plan_id: id, titulo, equipos: p.cantidad_prevista, su_pedido: '', propuesta, lineas }
   })
 }
 
@@ -89,7 +101,7 @@ export function aPedidos(borradores: PedidoBorrador[]): { pedidos: PedidoBD[] } 
       const donde = `${b.plan_id}, línea ${i + 1}`
       if (!l.referencia.trim()) return { error: `${donde}: falta la referencia del artículo.` }
       const cantidad = aCentesimas(l.cantidad)
-      if (cantidad == null) return { error: `${donde}: la cantidad tiene que ser mayor que 0 (p. ej. 2 o 1,5).` }
+      if (cantidad == null) return { error: `${donde}: la cantidad tiene que ser mayor que 0 (p. ej. 2 o 1,5); quita la línea si no va.` }
       const precio = aCentimos(l.precio)
       if (precio == null) return { error: `${donde}: falta el precio unitario (en euros, p. ej. 45,00).` }
       lineas.push({ referencia: l.referencia.trim(), descripcion: l.descripcion.trim(), cantidad_centesimas: cantidad, pvp_centimos: precio })

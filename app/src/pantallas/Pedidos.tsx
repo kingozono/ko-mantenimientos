@@ -13,9 +13,10 @@ import { ClaveGuardado, esRechazoDefinitivo, textoError } from '../lib/escritura
 import {
   DESCRIPCION_POR_DEFECTO, TEXTO_ESTADO_FICHERO, aPedidos, bytesDeBytea, cargarPreparacion, confirmarRevision, contenidoFichero,
   descargar, leerAfectados, leerFicheros, marcarImportado, preparar, retirar,
-  type Afectado, type Fichero, type Linea, type PedidoBorrador,
+  type Afectado, type Fichero, type PedidoBorrador,
 } from '../lib/pedidos'
 
+const fechaCorta = (d: string) => d.slice(0, 10).split('-').reverse().join('/')
 const fechaHora = (iso: string) => new Date(iso).toLocaleString('es-ES', { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' })
 type Borrador = { pedidos: PedidoBorrador[]; fecha: string }
 
@@ -48,8 +49,9 @@ export function PrepararPedidos({ cliente, perfil }: { cliente: SupabaseClient; 
 
   const cambiar = (i: number, f: (p: PedidoBorrador) => PedidoBorrador) =>
     setPedidos((ps) => ps && ps.map((p, j) => (j === i ? f(p) : p)))
-  const cambiarLinea = (i: number, k: number, campo: keyof Linea, v: string) =>
-    cambiar(i, (p) => ({ ...p, lineas: p.lineas.map((l, m) => (m === k ? { ...l, [campo]: v } : l)) }))
+  const cambiarLinea = (i: number, k: number, campo: 'referencia' | 'descripcion' | 'cantidad' | 'precio', v: string) =>
+    cambiar(i, (p) => ({ ...p, lineas: p.lineas.map((l, m) => (m === k
+      ? { ...l, [campo]: v, ...(campo === 'precio' || campo === 'referencia' ? { precioDe: null } : {}) } : l)) }))
 
   async function generar(ev: FormEvent) {
     ev.preventDefault()
@@ -113,7 +115,9 @@ export function PrepararPedidos({ cliente, perfil }: { cliente: SupabaseClient; 
               <legend><span className="mono">{p.plan_id}</span> · {p.titulo || '—'}</legend>
               <p className="suave pequeno">
                 {p.equipos != null ? `${p.equipos} ${p.equipos === 1 ? 'equipo previsto' : 'equipos previstos'}. ` : 'Sin cantidad prevista. '}
-                {p.propuesta ? 'Líneas y precios del último pedido: revísalos.' : 'Sin pedido anterior: pon la referencia y el precio.'}
+                {p.propuesta === 'PLAN' ? 'Artículos y cantidades del último pedido del plan; precio, el último puesto al cliente. Revísalos.'
+                  : p.propuesta === 'CLIENTE' ? 'El plan nunca tuvo pedido: artículos que ha pedido el cliente. Pon la cantidad y quita las líneas que no van.'
+                  : 'Sin pedidos anteriores del cliente: pon la referencia, la cantidad y el precio.'}
               </p>
               <label className="campo su-pedido">Su pedido (opcional)
                 <input value={p.su_pedido} placeholder={`SAT ${fecha.slice(0, 4)}`} onChange={(e) => cambiar(i, (x) => ({ ...x, su_pedido: e.target.value }))} />
@@ -126,7 +130,9 @@ export function PrepararPedidos({ cliente, perfil }: { cliente: SupabaseClient; 
                       <td><label><span className="etiqueta-movil" aria-hidden="true">Referencia</span><input aria-label={`Referencia, línea ${k + 1}`} value={l.referencia} onChange={(e) => cambiarLinea(i, k, 'referencia', e.target.value)} /></label></td>
                       <td><label><span className="etiqueta-movil" aria-hidden="true">Descripción</span><input aria-label={`Descripción, línea ${k + 1}`} value={l.descripcion} onChange={(e) => cambiarLinea(i, k, 'descripcion', e.target.value)} /></label></td>
                       <td className="num"><label><span className="etiqueta-movil" aria-hidden="true">Cantidad</span><input aria-label={`Cantidad, línea ${k + 1}`} inputMode="decimal" value={l.cantidad} onChange={(e) => cambiarLinea(i, k, 'cantidad', e.target.value)} /></label></td>
-                      <td className="num"><label><span className="etiqueta-movil" aria-hidden="true">Precio unitario (€)</span><input aria-label={`Precio unitario, línea ${k + 1}`} inputMode="decimal" value={l.precio} onChange={(e) => cambiarLinea(i, k, 'precio', e.target.value)} /></label></td>
+                      <td className="num"><label><span className="etiqueta-movil" aria-hidden="true">Precio unitario (€)</span><input aria-label={`Precio unitario, línea ${k + 1}`} inputMode="decimal" value={l.precio} onChange={(e) => cambiarLinea(i, k, 'precio', e.target.value)} /></label>
+                        {l.precioDe && <span className="precio-de">Último precio: {l.precioDe.plan_id}{l.precioDe.fecha ? ` · ${fechaCorta(l.precioDe.fecha)}` : ''}</span>}
+                      </td>
                       <td>
                         <button type="button" className="secundario" disabled={p.lineas.length === 1}
                           onClick={() => cambiar(i, (x) => ({ ...x, lineas: x.lineas.filter((_, m) => m !== k) }))}>Quitar</button>

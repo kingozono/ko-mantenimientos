@@ -8,7 +8,7 @@ import { MemoryRouter } from 'react-router-dom'
 import { App } from '../App'
 import { AlmacenMemoria } from '../lib/cola/almacen'
 import { clienteFalso } from '../pruebas/clienteFalso'
-import { CONTENIDO_HEX, PROPUESTA_0101, tablasPedidos } from '../pruebas/pedidosFicticios'
+import { CONTENIDO_HEX, PROPUESTA_0101, PROPUESTA_0201, tablasPedidos } from '../pruebas/pedidosFicticios'
 import { CENTROS, VISTA, ZONAS } from '../pruebas/vencimientosFicticios'
 import { aCentesimas, aCentimos, bytesDeBytea, textoCantidad } from '../lib/pedidos'
 import { hoyEnEspana } from '../lib/fechas'
@@ -22,7 +22,7 @@ const FICHERO = { fichero_id: 3, nombre_fichero: 'PEDIDOS_KO-MTO_20261202_00003.
 
 /** Como la base de datos: la propuesta por plan y preparar (devuelve el fichero). */
 const rpcBase = (extra?: Rpc): Rpc => async (fn, a) => {
-  if (fn === 'fn_pedido_lineas_propuesta') return ok(a.p_plan_id === '9001-01-01' ? PROPUESTA_0101 : [])
+  if (fn === 'fn_pedido_lineas_propuesta') return ok(a.p_plan_id === '9001-01-01' ? PROPUESTA_0101 : PROPUESTA_0201)
   if (extra) return extra(fn, a)
   if (fn === 'fn_pedidos_preparar') return ok([FICHERO])
   return ok(1)
@@ -72,17 +72,38 @@ describe('Preparar pedidos', () => {
     expect(await pedido('9001-02-01')).toBeInTheDocument()
   })
 
-  it('propone las líneas y precios del último pedido; sin pedido anterior, una línea por rellenar', async () => {
+  it('propone artículos y cantidades del último pedido del plan, con el último precio del cliente y de dónde sale', async () => {
     montar('/pedidos/preparar?planes=9001-01-01,9001-02-01')
     const p1 = await pedido('9001-01-01')
     expect(p1).toHaveTextContent('3 equipos previstos')
+    expect(p1).toHaveTextContent('Artículos y cantidades del último pedido del plan')
     expect(within(p1).getByLabelText('Referencia, línea 1')).toHaveValue('FIC-MTO-A')
     expect(within(p1).getByLabelText('Cantidad, línea 2')).toHaveValue('1,5')
     expect(within(p1).getByLabelText('Precio unitario, línea 2')).toHaveValue('39,90')
+    expect(p1).toHaveTextContent('Último precio: 9001-02-01 · 28/11/2026')        // de otro centro del cliente
+    expect(p1).toHaveTextContent('Último precio: 9001-01-01 · 15/11/2026')
+  })
+
+  it('plan que nunca tuvo pedido: artículos del cliente con su precio y la cantidad por rellenar', async () => {
+    montar('/pedidos/preparar?planes=9001-02-01')
     const p2 = await pedido('9001-02-01')
-    expect(p2).toHaveTextContent('Sin pedido anterior')
-    expect(within(p2).getByLabelText('Referencia, línea 1')).toHaveValue('')
-    expect(within(p2).getByLabelText('Cantidad, línea 1')).toHaveValue('1')
+    expect(p2).toHaveTextContent('El plan nunca tuvo pedido: artículos que ha pedido el cliente')
+    expect(within(p2).getByLabelText('Referencia, línea 1')).toHaveValue('FIC-MTO-A')
+    expect(within(p2).getByLabelText('Cantidad, línea 1')).toHaveValue('')
+    expect(within(p2).getByLabelText('Precio unitario, línea 1')).toHaveValue('45,00')
+    expect(p2).toHaveTextContent('Último precio: 9001-02-01 · 28/11/2026')
+    // Si se cambia el precio a mano, ya no se dice de dónde sale.
+    await userEvent.type(within(p2).getByLabelText('Precio unitario, línea 1'), '1')
+    expect(p2).not.toHaveTextContent('Último precio')
+  })
+
+  it('sin pedidos anteriores del cliente: una línea por rellenar', async () => {
+    montar('/pedidos/preparar?planes=9001-01-01', { rpc: async (fn) => ok(fn === 'fn_pedido_lineas_propuesta' ? [] : null) })
+    const p1 = await pedido('9001-01-01')
+    expect(p1).toHaveTextContent('Sin pedidos anteriores del cliente')
+    expect(within(p1).getByLabelText('Referencia, línea 1')).toHaveValue('')
+    expect(within(p1).getByLabelText('Cantidad, línea 1')).toHaveValue('3')
+    expect(within(p1).getByLabelText('Precio unitario, línea 1')).toHaveValue('')
   })
 
   it('genera: p_pedidos exactos (precio editado), abre trabajos y descarga el TXT tal cual', async () => {
@@ -92,8 +113,7 @@ describe('Preparar pedidos', () => {
     await userEvent.type(within(p1).getByLabelText('Precio unitario, línea 1'), '47,5')
     await userEvent.type(within(p1).getByLabelText('Su pedido (opcional)'), 'PC-FICTICIO-1')
     const p2 = await pedido('9001-02-01')
-    await userEvent.type(within(p2).getByLabelText('Referencia, línea 1'), 'FIC-MTO-C')
-    await userEvent.type(within(p2).getByLabelText('Precio unitario, línea 1'), '30')
+    await userEvent.type(within(p2).getByLabelText('Cantidad, línea 1'), '2')
     await userEvent.click(screen.getByRole('button', { name: 'Abrir trabajos y generar TXT (2)' }))
     expect(await screen.findByText(/Se han abierto 2 trabajos y se ha generado PEDIDOS_KO-MTO_20261202_00003.txt/)).toBeInTheDocument()
     const [l] = llamadas(f, 'fn_pedidos_preparar')
@@ -102,7 +122,7 @@ describe('Preparar pedidos', () => {
         { referencia: 'FIC-MTO-A', descripcion: 'Mantenimiento ficticio A', cantidad_centesimas: 200, pvp_centimos: 4750 },
         { referencia: 'FIC-MTO-B', descripcion: 'Mantenimiento ficticio B', cantidad_centesimas: 150, pvp_centimos: 3990 }] },
       { plan_id: '9001-02-01', su_pedido: null, lineas: [
-        { referencia: 'FIC-MTO-C', descripcion: 'Mantenimiento equipos de ozono', cantidad_centesimas: 100, pvp_centimos: 3000 }] },
+        { referencia: 'FIC-MTO-A', descripcion: 'Mantenimiento ficticio A', cantidad_centesimas: 200, pvp_centimos: 4500 }] },
     ] })
     expect(l.cab.Authorization).toBe(TOKEN)
     expect(descargas).toHaveLength(1)
@@ -111,23 +131,42 @@ describe('Preparar pedidos', () => {
     expect(new Uint8Array(await descargas[0].blob.arrayBuffer())).toEqual(bytesDeBytea(CONTENIDO_HEX))
   })
 
-  it('sin referencia o sin precio no se envía; añadir y quitar líneas y planes', async () => {
+  it('sin cantidad, sin referencia o sin precio no se envía; añadir y quitar líneas y planes', async () => {
     const { f } = montar('/pedidos/preparar?planes=9001-01-01,9001-02-01')
-    await pedido('9001-02-01')
-    await userEvent.click(screen.getByRole('button', { name: /Abrir trabajos/ }))
-    expect(await screen.findByRole('alert')).toHaveTextContent('9001-02-01, línea 1: falta la referencia del artículo.')
     const p2 = await pedido('9001-02-01')
-    await userEvent.type(within(p2).getByLabelText('Referencia, línea 1'), 'FIC-MTO-C')
     await userEvent.click(screen.getByRole('button', { name: /Abrir trabajos/ }))
-    expect(await screen.findByRole('alert')).toHaveTextContent('9001-02-01, línea 1: falta el precio unitario')
+    expect(await screen.findByRole('alert')).toHaveTextContent('9001-02-01, línea 1: la cantidad tiene que ser mayor que 0')
+    await userEvent.type(within(p2).getByLabelText('Cantidad, línea 1'), '1')
+    await userEvent.click(within(p2).getByRole('button', { name: 'Añadir línea' }))
+    await userEvent.click(screen.getByRole('button', { name: /Abrir trabajos/ }))
+    expect(await screen.findByRole('alert')).toHaveTextContent('9001-02-01, línea 2: falta la referencia del artículo.')
+    await userEvent.type(within(p2).getByLabelText('Referencia, línea 2'), 'FIC-MTO-C')
+    await userEvent.click(screen.getByRole('button', { name: /Abrir trabajos/ }))
+    expect(await screen.findByRole('alert')).toHaveTextContent('9001-02-01, línea 2: falta el precio unitario')
+    within(p2).getAllByRole('button', { name: 'Quitar' }).at(-1)!.click()
+    await waitFor(() => expect(within(p2).queryByLabelText('Referencia, línea 2')).toBeNull())
     await userEvent.click(within(p2).getByRole('button', { name: 'Quitar este plan' }))
-    const p1 = await pedido('9001-01-01')
-    await userEvent.click(within(p1).getByRole('button', { name: 'Añadir línea' }))
-    expect(within(p1).getByLabelText('Referencia, línea 3')).toHaveValue('')
-    within(p1).getAllByRole('button', { name: 'Quitar' }).at(-1)!.click()
-    await waitFor(() => expect(within(p1).queryByLabelText('Referencia, línea 3')).toBeNull())
     expect(screen.getByRole('button', { name: 'Abrir trabajos y generar TXT (1)' })).toBeInTheDocument()
     expect(llamadas(f, 'fn_pedidos_preparar')).toHaveLength(0)
+  })
+
+  it('los rechazos de la base de datos se muestran tal cual (y el siguiente intento lleva otra clave)', async () => {
+    const mensajes = [
+      'El plan 9001-01-01 ya tiene un trabajo de mantenimiento abierto: prepara su pedido desde ese trabajo',
+      'El pedido del plan 9001-01-01 necesita al menos una línea',
+      'La clave 00000000-0000-4000-8000-0000000000ab ya se usó con otros datos',
+    ]
+    let llamadasHechas = 0
+    const { f } = montar('/pedidos/preparar?planes=9001-01-01', { rpc: rpcBase(async () =>
+      ({ data: null, error: { message: mensajes[llamadasHechas++], code: 'P0001' }, status: 400 })) })
+    await pedido('9001-01-01')
+    for (const m of mensajes) {
+      await userEvent.click(screen.getByRole('button', { name: /Abrir trabajos/ }))
+      await waitFor(() => expect(screen.getByRole('alert')).toHaveTextContent(m))
+    }
+    const k = llamadas(f, 'fn_pedidos_preparar').map((x) => x.a.p_clave)
+    expect(new Set(k).size).toBe(3)                         // rechazo normal (400): clave nueva cada vez
+    expect(descargas).toHaveLength(0)
   })
 
   it('un error de la base de datos se muestra tal cual', async () => {

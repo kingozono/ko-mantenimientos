@@ -8,19 +8,12 @@ import { TituloSeccion } from '../componentes/ui/Seccion'
 import { Insignia } from '../componentes/ui/Piezas'
 import { CampoDato } from '../componentes/CampoDato'
 import {
-  CAMPOS_CORRECCION, DEF, ETIQUETA_CORRECCION, aTexto, camposDe, crear, datosAlta, diferencias, editar,
+  CAMPOS_CORRECCION, DEF, ETIQUETA_CORRECCION, aTexto, camposDe, crear, datosAlta, diferencias, editar, inicioAlta,
   esCambioAjeno, esTabla, leerHijos, leerHistorial, leerPropuestas, leerRegistro, mostrar, proponer,
   type CampoCorreccion, type EntradaHistorial, type Fila, type Tabla,
 } from '../lib/datosMaestros'
 import { ClaveGuardado, esRechazoDefinitivo, textoError } from '../lib/escritura'
 
-// Valores por defecto de la base de datos, para que el alta empiece igual que una fila nueva.
-const DEFECTO: Record<string, string> = {
-  estado_direccion: 'POR CONFIRMAR', nivel_periodicidad: 'SIN CONFIRMAR', situacion: 'ACTIVO',
-  nivel_detalle: 'SIN_CANTIDAD', donde_se_hace: 'TALLER', donde_se_mantiene: 'TALLER',
-  // Sí/no: como en la tabla, solo «activo» empieza marcado (reclama y validado, no: reclama da P1).
-  activo: 'si', reclama: 'no', validado: 'no',
-}
 const fechaHora = (iso: string) => new Date(iso).toLocaleString('es-ES', { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' })
 const textosDe = (tabla: Tabla, fila: Fila, alta = false) =>
   Object.fromEntries(camposDe(tabla, alta).map((c) => [c.nombre, aTexto(c, fila[c.nombre])]))
@@ -278,8 +271,9 @@ function Alta({ cliente, perfil, tabla, padre }: { cliente: SupabaseClient; perf
   const tablaPadre: Tabla = tabla === 'centros' ? 'clientes' : 'centros'
   const campos = camposDe(tabla, true).filter((c) => c.tipo !== 'referencia')
   const [filaPadre, setFilaPadre] = useState<Fila | null | undefined>(padre ? undefined : null)
-  const [textos, setTextos] = useState<Record<string, string>>(() =>
-    Object.fromEntries(campos.map((c) => [c.nombre, DEFECTO[c.nombre] ?? (c.tipo === 'si_no' ? 'no' : '')])))
+  // Empieza con los valores por defecto de la tabla; solo se envía lo que la persona toca.
+  const [textos, setTextos] = useState<Record<string, string>>(() => inicioAlta(campos))
+  const [tocados, setTocados] = useState<ReadonlySet<string>>(new Set())
   const [ocupado, setOcupado] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const clave = useRef(new ClaveGuardado())
@@ -303,7 +297,7 @@ function Alta({ cliente, perfil, tabla, padre }: { cliente: SupabaseClient; perf
   async function guardar(ev: FormEvent) {
     ev.preventDefault()
     setError(null)
-    const d = datosAlta(campos, textos)
+    const d = datosAlta(campos, textos, tocados)
     if ('error' in d) { setError(d.error); return }
     const datos: Fila = padre ? { ...d.datos, [colPadre]: Number(padre) } : d.datos
     setOcupado(true)
@@ -331,7 +325,7 @@ function Alta({ cliente, perfil, tabla, padre }: { cliente: SupabaseClient; perf
         <form onSubmit={(ev) => void guardar(ev)} aria-label={`Nuevo ${def.singular}`} className="form-dato">
           {campos.map((c) => (
             <CampoDato key={c.nombre} campo={c} valor={textos[c.nombre] ?? ''} desactivado={ocupado}
-              cambiar={(v) => setTextos((t) => ({ ...t, [c.nombre]: v }))} />
+              cambiar={(v) => { setTextos((t) => ({ ...t, [c.nombre]: v })); setTocados((x) => new Set(x).add(c.nombre)) }} />
           ))}
           <div className="botones">
             <button type="submit" disabled={ocupado}>{ocupado ? 'Guardando…' : 'Dar de alta'}</button>

@@ -170,7 +170,7 @@ describe('Datos maestros', () => {
     expect(await screen.findByRole('heading', { name: '9001-04 · Centro ficticio 04' })).toBeInTheDocument()
     const [l] = llamadas(f, 'fn_dato_crear')
     expect(l.a).toEqual({ p_clave: expect.any(String), p_tabla: 'centros',
-      p_datos: { numero: '04', nombre: 'Centro ficticio 04', estado_direccion: 'POR CONFIRMAR', activo: true, cliente_id: 1 } })
+      p_datos: { numero: '04', nombre: 'Centro ficticio 04', cliente_id: 1 } })      // lo no tocado, no se envía
     expect(l.cab.Authorization).toBe(TOKEN)
   })
 
@@ -185,13 +185,28 @@ describe('Datos maestros', () => {
     await userEvent.type(within(form).getByLabelText(/ID del plan/), '02')
     await userEvent.click(within(form).getByRole('button', { name: 'Dar de alta' }))
     await waitFor(() => expect(llamadas(f, 'fn_dato_crear')).toHaveLength(1))
-    expect(llamadas(f, 'fn_dato_crear')[0].a.p_datos).toEqual({ id: '9001-01-02', centro_id: 1, nivel_periodicidad: 'SIN CONFIRMAR',
-      situacion: 'ACTIVO', reclama: false, validado: false, nivel_detalle: 'SIN_CANTIDAD', donde_se_hace: 'TALLER', activo: true })
+    // Sin tocar nada más, solo el ID y el centro: la base de datos pone sus valores por defecto.
+    expect(llamadas(f, 'fn_dato_crear')[0].a.p_datos).toEqual({ id: '9001-01-02', centro_id: 1 })
   })
 
-  it('alta con respuesta incierta (502): el reintento lleva la misma clave; un rechazo de la base de datos, no', async () => {
+  it('alta: lo que se toca sí se envía (también una casilla)', async () => {
+    const { f } = montar('/datos/planes/nuevo?centro_id=1', { rpc: async () => ok('9001-01-03') })
+    const form = await screen.findByRole('form', { name: 'Nuevo plan' })
+    await userEvent.type(within(form).getByLabelText(/ID del plan/), '03')
+    await userEvent.click(within(form).getByLabelText('Reclama'))
+    await userEvent.selectOptions(within(form).getByLabelText(/Dónde se hace/), 'CENTRO')
+    await userEvent.click(within(form).getByRole('button', { name: 'Dar de alta' }))
+    await waitFor(() => expect(llamadas(f, 'fn_dato_crear')).toHaveLength(1))
+    expect(llamadas(f, 'fn_dato_crear')[0].a.p_datos).toEqual({ id: '9001-01-03', centro_id: 1, reclama: true, donde_se_hace: 'CENTRO' })
+  })
+
+  it('alta con respuesta dudosa (502, 504, sin respuesta): misma clave; con otros datos o tras un 400/403, otra', async () => {
     const respuestas = [
       { data: null, error: { message: 'Bad gateway' }, status: 502 },
+      { data: null, error: { message: 'Gateway timeout' }, status: 504 },
+      { data: null, error: { message: 'TypeError: Failed to fetch' }, status: 0 },
+      { data: null, error: { message: 'Bad gateway' }, status: 502 },                  // ya con otro modelo
+      { data: null, error: { message: 'Solo administración da de alta datos maestros', code: '42501' }, status: 403 },
       { data: null, error: { message: 'El equipo ficticio no vale', code: 'P0001' }, status: 400 },
       ok('777'),
     ]
@@ -204,15 +219,25 @@ describe('Datos maestros', () => {
     const form = await screen.findByRole('form', { name: 'Nuevo equipo' })
     await userEvent.type(within(form).getByLabelText('Modelo'), 'Generador ficticio Z')
     const alta = within(form).getByRole('button', { name: 'Dar de alta' })
+    for (let i = 0; i < 3; i++) {
+      await userEvent.click(alta)
+      expect(await screen.findByRole('alert')).toHaveTextContent('puede que no se haya guardado')
+    }
+    await userEvent.type(within(form).getByLabelText('Modelo'), '2')                     // cambian los datos
     await userEvent.click(alta)
-    expect(await screen.findByRole('alert')).toHaveTextContent('puede que no se haya guardado')
     await userEvent.click(alta)
-    expect(await screen.findByRole('alert')).toHaveTextContent('El equipo ficticio no vale')
+    expect(await screen.findByRole('alert')).toHaveTextContent('Solo administración da de alta datos maestros')
     await userEvent.click(alta)
-    expect(await screen.findByRole('heading', { name: 'Generador ficticio Z' })).toBeInTheDocument()
-    const [a, b, c] = llamadas(f, 'fn_dato_crear').map((x) => x.a.p_clave)
-    expect(b).toBe(a)                 // 502: no se sabe si se aplicó → misma clave
-    expect(c).not.toBe(b)             // rechazada con seguridad → la siguiente, nueva
+    expect(await screen.findByRole('alert')).toHaveTextContent('El equipo ficticio no vale')     // tal cual
+    await userEvent.click(alta)
+    expect(await screen.findByRole('heading', { name: 'Generador ficticio Z2' })).toBeInTheDocument()
+    const k = llamadas(f, 'fn_dato_crear').map((x) => x.a.p_clave)
+    expect(k).toHaveLength(7)
+    expect(new Set(k.slice(0, 3)).size).toBe(1)          // 502, 504 y sin respuesta: la misma
+    expect(k[3]).not.toBe(k[0])                          // otros datos: otra
+    expect(k[4]).toBe(k[3])                              // tras el 502, la misma
+    expect(k[5]).not.toBe(k[4])                          // tras el 403: otra
+    expect(k[6]).not.toBe(k[5])                          // tras el 400: otra
   })
 
   it('alta sin su cliente o centro no se ofrece; oficina no da altas', async () => {

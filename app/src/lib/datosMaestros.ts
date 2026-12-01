@@ -232,10 +232,29 @@ export function diferencias(campos: Campo[], original: Fila, textos: Record<stri
   return { cambios, antes }
 }
 
-/** Datos de un alta: los campos rellenos (y los obligatorios). */
-export function datosAlta(campos: Campo[], textos: Record<string, string>): { datos: Fila } | { error: string } {
+/**
+ * Valor con el que empieza cada campo del alta: el valor por defecto de la tabla (migración
+ * 20261130100000_esquema_v3.sql). En los sí/no, solo «activo» empieza marcado.
+ */
+export const DEFECTO_ALTA: Record<string, string> = {
+  estado_direccion: 'POR CONFIRMAR', nivel_periodicidad: 'SIN CONFIRMAR', situacion: 'ACTIVO',
+  nivel_detalle: 'SIN_CANTIDAD', donde_se_hace: 'TALLER', donde_se_mantiene: 'TALLER',
+  activo: 'si', reclama: 'no', validado: 'no',
+}
+
+export function inicioAlta(campos: Campo[]): Record<string, string> {
+  return Object.fromEntries(campos.map((c) => [c.nombre, DEFECTO_ALTA[c.nombre] ?? (c.tipo === 'si_no' ? 'no' : '')]))
+}
+
+/**
+ * Datos de un alta: los campos rellenos que la persona ha tocado y los obligatorios sin valor por
+ * defecto. Lo que no se toca no se envía: la base de datos pone su valor por defecto.
+ */
+export function datosAlta(campos: Campo[], textos: Record<string, string>, tocados: ReadonlySet<string>):
+  { datos: Fila } | { error: string } {
   const datos: Fila = {}
   for (const c of campos) {
+    if (!tocados.has(c.nombre) && DEFECTO_ALTA[c.nombre] !== undefined) continue
     const t = textos[c.nombre] ?? ''
     if (c.tipo !== 'si_no' && c.tipo !== 'lista' && t.trim() === '' && !c.obligatorio) continue
     if (c.tipo === 'lista' && t.trim() === '') continue

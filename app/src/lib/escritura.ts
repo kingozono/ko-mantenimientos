@@ -19,13 +19,14 @@ export class ClaveGuardado {
 type Respuesta = { data?: unknown; error: { message?: string; code?: string } | null; status?: number }
 
 /**
- * La base de datos rechazó la operación con seguridad (no se aplicó): se puede olvidar su clave. En
- * cualquier otro caso (sin red, 5xx, tiempo agotado, sesión caducada, otra cuenta) no se sabe o no
- * llegó: se conserva la clave y el siguiente intento con los mismos datos recupera el resultado si
- * ya se aplicó (misma clasificación que la cola).
+ * La base de datos rechazó la operación con seguridad (400: la función la rechazó; 403: sin
+ * permiso): no se aplicó y se puede olvidar su clave. En cualquier otro caso (sin respuesta, conexión
+ * cortada, 5xx como 502 o 504, tiempo agotado, sesión caducada, otra cuenta) no se sabe si se
+ * aplicó: se conserva la clave y volver a pulsar con los mismos datos recupera el resultado en vez
+ * de repetirlo. Con otros datos, la clave es otra (ClaveGuardado compara la huella).
  */
 export function esRechazoDefinitivo(r: Respuesta): boolean {
-  return clasificar({ data: r.data ?? null, error: r.error, status: r.status }) === 'RECHAZO'
+  return !!r.error && (r.status === 400 || r.status === 403)
 }
 
 /** Texto para la persona según la respuesta de una función de escritura. */

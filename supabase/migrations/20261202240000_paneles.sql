@@ -15,6 +15,7 @@
 --    Un equipo puede estar en dos trabajos abiertos a la vez (un mantenimiento y una reparación del
 --    mismo plan). Su ubicación es UNA: manda el trabajo en el que está fuera del cliente (RECOGIDO o
 --    EN_TALLER, o PARCIAL/TERMINADO en un trabajo de taller); si en ninguno, el último que lo movió.
+--    Una entrega posterior (ENTREGADO, en cualquier trabajo) anula los estados de taller anteriores.
 --    SECURITY DEFINER para que la ubicación no dependa de qué trabajos ve cada perfil: un técnico no
 --    ve el trabajo de otro técnico, pero el equipo no está «en el cliente» por eso. Solo devuelve la
 --    ubicación (sin datos del trabajo); el detalle del trabajo lo da la vista con los permisos de fila.
@@ -50,7 +51,11 @@ begin
          case when u.visible then u.n end
   from (
     select distinct on (b.equipo_id)
-           b.*,
+           b.equipo_id, b.plan_id, b.situacion, b.actualizado_en, b.terminado_en, b.entregado_en,
+           b.donde_se_hace, b.trabajo_id, b.visible,
+           -- Una entrega posterior deja sin valor los estados de taller anteriores de otro trabajo
+           -- (revisión de #131). Solo ENTREGADO cuenta como entrega: TERMINADO en el CENTRO no.
+           (b.fuera and (b.ultima_entrega is null or b.actualizado_en > b.ultima_entrega)) as fuera,
            -- Recuento solo de los trabajos abiertos que este perfil puede ver (revisión de #131):
            -- no revela que existe un trabajo ajeno del mismo equipo.
            (count(*) filter (where b.visible) over (partition by b.equipo_id))::integer as n
@@ -64,12 +69,17 @@ begin
              -- Mismo criterio que tecnico_lee / fn_trabajo_es_mio: el suyo o uno sin técnico.
              coalesce(auth.uid() is null or public.fn_es_oficina()
                       or (public.fn_es_tecnico() and (w.tecnico_id is null or w.tecnico_id = auth.uid())),
-                      false) as visible
+                      false) as visible,
+             -- Última entrega del equipo en cualquier trabajo (abierto o ya cerrado)
+             (select max(x.actualizado_en) from public.trabajo_equipos x
+               where x.equipo_id = te.equipo_id and not x.anulado and x.situacion = 'ENTREGADO') as ultima_entrega
       from public.trabajo_equipos te
       join public.trabajos w on w.id = te.trabajo_id
       where w.estado = 'ABIERTO' and not te.anulado and te.equipo_id is not null
     ) b
-    order by b.equipo_id, b.fuera desc, b.actualizado_en desc, b.te_id desc
+    order by b.equipo_id,
+             (b.fuera and (b.ultima_entrega is null or b.actualizado_en > b.ultima_entrega)) desc,
+             b.actualizado_en desc, b.te_id desc
   ) u;
 end;
 $$;

@@ -1,6 +1,16 @@
 /* Recogida e identificación (técnico, móvil) */
-.recogida .bloque { margin: 0.75rem 0; }
-.boton-grande { min-height: 48px; font-size: 1.05rem; width: 100%; }
-.lista-equipos { margin: 0.5rem 0 0; padding-left: 1.1rem; }
-.lista-equipos li { padding: 0.15rem 0; }
-.recogida form .campo { margin-top: 0.5rem; }
+.recogida .bloque { margin: var(--esp-3) 0; padding: var(--esp-4); }
+/* Títulos de bloque como etiqueta (igual que la ficha): rojo, pequeño, en mayúsculas. */
+.recogida .bloque h2 {
+  margin: 0 0 var(--esp-2); font-size: 0.8125rem; font-weight: var(--peso-titulo); letter-spacing: 0.1em;
+  text-transform: uppercase; color: var(--color-accion);
+}
+.recogida .bloque h2 .suave { text-transform: none; letter-spacing: 0; font-weight: var(--peso-normal); color: var(--color-suave); }
+.boton-grande { min-height: var(--toque-grande); font-size: 1.05rem; width: 100%; }
+.resumen-detalle { display: flex; gap: var(--esp-2); align-items: center; flex-wrap: wrap; margin: 0 0 var(--esp-2); }
+.lista-equipos { list-style: none; margin: var(--esp-2) 0 0; padding: 0; }
+.lista-equipos li { padding: var(--esp-3) 0; border-top: 1px solid var(--color-borde); }
+.equipo-cabeza { display: flex; justify-content: space-between; align-items: center; gap: var(--esp-2); flex-wrap: wrap; color: var(--color-tinta); font-weight: var(--peso-medio); }
+.lista-equipos .fotos-registro { margin-top: var(--esp-2); }
+.recogida form .campo { margin-top: var(--esp-2); }
+.recogida .titulo-con-accion { align-items: flex-start; flex-wrap: wrap; }

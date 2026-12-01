@@ -2,7 +2,7 @@
 -- Solo datos ficticios (cliente 9001).
 begin;
 create extension if not exists pgtap with schema extensions;
-select plan(19);
+select plan(20);
 
 insert into auth.users (id) values ('00000000-0000-0000-0000-0000000027a1'), ('00000000-0000-0000-0000-0000000027a2'),
   ('00000000-0000-0000-0000-0000000027a3');
@@ -105,6 +105,18 @@ select ok(not has_table_privilege('authenticated', 'public.v_equipos_situacion',
 select is((select reloptions::text from pg_class where oid = 'public.v_equipos_situacion'::regclass)
           || (select reloptions::text from pg_class where oid = 'public.v_panel_oficina'::regclass),
   '{security_invoker=true}{security_invoker=true}', '10. las dos vistas respetan los permisos de fila');
+
+-- Trabajo sin técnico: cualquier técnico lo ve (como tecnico_lee) y la función da su id
+update public.trabajos set tecnico_id = null where id = (select id from t2);
+set local role authenticated;
+select pg_temp.como('00000000-0000-0000-0000-0000000027a2');
+insert into r select 'sin_tec', (select coalesce(trabajo_id::text, '-') || ':' || trabajo_visible::text || ':' || coalesce(trabajo_tipo, '-')
+  from public.v_equipos_situacion where numero_serie = 'FIC-02-1')
+  || '/' || (select (trabajo_id = (select id from t2))::text || ':' || trabajo_visible::text
+  from public.fn_equipos_ubicacion() where trabajo_id is not distinct from (select id from t2));
+reset role;
+select is((select v from r where n = 'sin_tec'), (select id from t2)::text || ':true:REPARACION/true:true',
+  '20. un trabajo sin técnico es visible para el técnico: id, tipo y progreso');
 
 -- Un equipo terminado en un trabajo hecho en el centro no está pendiente de entrega
 update public.trabajos set donde_se_hace = 'CENTRO' where plan_id = '9001-01-01';

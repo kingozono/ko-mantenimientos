@@ -33,7 +33,9 @@ describe('Panel de oficina', () => {
     const t = await grupo('Trabajos y equipos')
     expect(within(t).getByRole('link', { name: /Equipos en el taller/ })).toHaveAttribute('href', '/equipos?situacion=EN_TALLER')
     expect(within(t).getByRole('link', { name: /Equipos por entregar/ })).toHaveAttribute('href', '/equipos?situacion=POR_ENTREGAR')
-    expect(within(t).getByRole('link', { name: /Trabajos sin técnico/ })).toHaveAttribute('href', '/equipos?sin_tecnico=1')
+    expect(within(t).getByRole('link', { name: /Trabajos sin técnico/ })).toHaveAttribute('href', '/trabajos?sin_tecnico=1')
+    expect(within(t).getByRole('link', { name: /Trabajos abiertos/ })).toHaveAttribute('href', '/trabajos')
+    expect(within(t).getByRole('link', { name: /Reparaciones abiertas/ })).toHaveAttribute('href', '/trabajos?tipo=REPARACION')
     const o = await grupo('Oficina')
     expect(within(o).getByRole('link', { name: /Avisos abiertos/ })).toHaveAttribute('href', '/avisos')
     expect(within(o).getByRole('link', { name: /sin importar/ })).toHaveAttribute('href', '/pedidos')
@@ -106,5 +108,48 @@ describe('Equipos: las tres preguntas', () => {
     const t = screen.getByText('Generador ficticio A · nº FIC-901').closest('tr') as HTMLElement
     expect(within(t).getByRole('link', { name: 'Trabajo 81' })).toHaveAttribute('href', '/taller')
     expect(within(t).queryByRole('link', { name: '9001-01-01' })).toBeNull()       // la ficha del plan es de la oficina
+    // Terminado en el centro: a la entrega, donde se registra el resultado (el taller no lo muestra).
+    const c = screen.getByText('Generador ficticio C · nº FIC-904').closest('tr') as HTMLElement
+    expect(within(c).getByRole('link', { name: 'Trabajo 81' })).toHaveAttribute('href', '/trabajos/81/entrega')
+  })
+
+  it('técnico: un equipo ya entregado de un trabajo abierto lleva a la entrega (resultado pendiente)', async () => {
+    const tablas = tablasPaneles()
+    tablas.v_equipos_situacion = tablas.v_equipos_situacion.map((x) => (x.equipo_id === 902 ? { ...x, situacion: 'ENTREGADO' } : x))
+    const f = clienteFalso({ sesionInicial: true, tablas, perfil: { nombre: 'Persona ficticia', rol: 'tecnico', activo: true } })
+    render(<MemoryRouter initialEntries={['/equipos']}><App config={configOk} cliente={f.cliente} almacen={new AlmacenMemoria()} /></MemoryRouter>)
+    const r = (await screen.findByText('Generador ficticio A · nº FIC-902')).closest('tr') as HTMLElement
+    expect(within(r).getByRole('link', { name: 'Trabajo 81' })).toHaveAttribute('href', '/trabajos/81/entrega')
+  })
+})
+
+describe('Trabajos abiertos (detalle de las cifras de trabajos)', () => {
+  const fila = (n: string) => screen.getByText(n).closest('tr') as HTMLElement
+  it('salen todos los abiertos, también el que no tiene equipos; cada uno a la ficha de su plan', async () => {
+    const f = montar('/trabajos')
+    expect(await screen.findByText('3 trabajos abiertos')).toBeInTheDocument()
+    expect(f.from).toHaveBeenCalledWith('trabajos')
+    const sinEquipos = fila('Mantenimiento 83')
+    expect(sinEquipos).toHaveTextContent('Sin cantidad prevista')
+    expect(sinEquipos).toHaveTextContent('En el centro')
+    expect(within(sinEquipos).getByRole('link', { name: '9001-02-01' })).toHaveAttribute('href', '/planes/9001-02-01')
+    expect(fila('Mantenimiento 81')).toHaveTextContent('Técnico ficticio')
+    expect(fila('Mantenimiento 81')).toHaveTextContent('2 de 3 por terminar · 1 por entregar')
+    expect(screen.queryByText('Mantenimiento 84')).toBeNull()                       // cerrado
+  })
+
+  it('desde el panel: reparaciones y sin técnico', async () => {
+    montar('/trabajos?tipo=REPARACION')
+    expect(await screen.findByText('1 de 3 trabajos abiertos')).toBeInTheDocument()
+    expect(screen.getByText('Reparación 82')).toBeInTheDocument()
+    await userEvent.selectOptions(screen.getByLabelText('Tipo'), '')
+    await userEvent.click(screen.getByRole('checkbox', { name: 'Solo sin técnico' }))
+    expect(screen.getByText('2 de 3 trabajos abiertos')).toBeInTheDocument()
+    expect(within(fila('Mantenimiento 83')).getByText('Sin técnico')).toBeInTheDocument()
+  })
+
+  it('el técnico no entra', async () => {
+    montar('/trabajos', 'tecnico')
+    expect(await screen.findByRole('heading', { name: 'Solo para la oficina' })).toBeInTheDocument()
   })
 })

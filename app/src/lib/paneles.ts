@@ -123,3 +123,49 @@ export function ordenarEquipos(filas: FilaEquipo[]): FilaEquipo[] {
   return [...filas].sort((a, b) => peso[a.situacion] - peso[b.situacion] || p(a) - p(b) || a.plan_id.localeCompare(b.plan_id)
     || (a.equipo_id ?? 0) - (b.equipo_id ?? 0))
 }
+
+// ----------------------------------------------------------------------------- trabajos abiertos
+
+/**
+ * Trabajos abiertos (detalle de las cifras de trabajos del panel). Se leen de `trabajos`, no de la
+ * vista de equipos: un trabajo sin equipos (sin cantidad) o que comparte equipos con otro trabajo
+ * abierto no sale allí, pero cuenta en el panel y hay que poder encontrarlo.
+ */
+export type TrabajoAbierto = {
+  id: number; plan_id: string; tipo: 'MANTENIMIENTO' | 'REPARACION'; donde_se_hace: 'TALLER' | 'CENTRO'
+  tecnico_id: string | null; tecnico: string | null; abierto_en: string; cliente: string; centro: string
+  alcance_vigente: number | null; pendientes: number | null; pendientes_entrega: number | null
+}
+
+type FilaTrabajo = { id: number; plan_id: string; tipo: TrabajoAbierto['tipo']; donde_se_hace: TrabajoAbierto['donde_se_hace']
+  tecnico_id: string | null; abierto_en: string
+  planes: { centros: { nombre: string | null; clientes: { nombre: string | null } | null } | null } | null }
+type Progreso = { trabajo_id: number; alcance_vigente: number | null; pendientes: number | null; pendientes_entrega: number | null }
+
+export async function leerTrabajosAbiertos(cliente: SupabaseClient): Promise<TrabajoAbierto[]> {
+  const [trabajos, progreso, usuarios] = await Promise.all([
+    cliente.from('trabajos').select('id, plan_id, tipo, donde_se_hace, tecnico_id, abierto_en, planes(centros(nombre, clientes(nombre)))')
+      .eq('estado', 'ABIERTO').order('abierto_en'),
+    cliente.from('v_trabajos_progreso').select('trabajo_id, alcance_vigente, pendientes, pendientes_entrega').eq('estado', 'ABIERTO'),
+    cliente.from('usuarios').select('id, nombre'),
+  ])
+  const t = (comprobar(trabajos) ?? []) as unknown as FilaTrabajo[]
+  const p = new Map(((comprobar(progreso) ?? []) as Progreso[]).map((x) => [x.trabajo_id, x]))
+  // Sin poder leer nombres, el trabajo sigue saliendo (con «Técnico asignado»).
+  const nombres = new Map(((usuarios.error ? [] : usuarios.data ?? []) as { id: string; nombre: string }[]).map((u) => [u.id, u.nombre]))
+  return t.map((x) => ({
+    id: x.id, plan_id: x.plan_id, tipo: x.tipo, donde_se_hace: x.donde_se_hace, tecnico_id: x.tecnico_id,
+    tecnico: x.tecnico_id ? nombres.get(x.tecnico_id) ?? 'Técnico asignado' : null, abierto_en: x.abierto_en,
+    cliente: x.planes?.centros?.clientes?.nombre ?? '', centro: x.planes?.centros?.nombre ?? '',
+    alcance_vigente: p.get(x.id)?.alcance_vigente ?? null, pendientes: p.get(x.id)?.pendientes ?? null,
+    pendientes_entrega: p.get(x.id)?.pendientes_entrega ?? null,
+  }))
+}
+
+export type FiltroTrabajos = { tipo: string; sinTecnico: boolean; texto: string }
+
+export function filtrarTrabajos(l: TrabajoAbierto[], f: FiltroTrabajos): TrabajoAbierto[] {
+  const q = f.texto.trim().toLowerCase()
+  return l.filter((x) => (!f.tipo || x.tipo === f.tipo) && (!f.sinTecnico || x.tecnico_id == null)
+    && (!q || [x.plan_id, x.cliente, x.centro, x.tecnico ?? ''].some((s) => s.toLowerCase().includes(q))))
+}

@@ -31,10 +31,11 @@ function grupos(): { titulo: string; cifras: Cifra[] }[] {
       { clave: 'reclaman', texto: 'Reclaman', a: venc('reclama=1') },
     ] },
     { titulo: 'Trabajos y equipos', cifras: [
-      { clave: 'trabajos_abiertos', texto: 'Trabajos abiertos', a: equipos('con_trabajo=1') },
-      { clave: 'mantenimientos_abiertos', texto: 'Mantenimientos abiertos', a: equipos('tipo=MANTENIMIENTO') },
-      { clave: 'reparaciones_abiertas', texto: 'Reparaciones abiertas', a: equipos('tipo=REPARACION') },
-      { clave: 'trabajos_sin_tecnico', texto: 'Trabajos sin técnico', a: equipos('sin_tecnico=1') },
+      // Los trabajos, a su lista (de `trabajos`): la vista de equipos no trae los que no tienen equipos.
+      { clave: 'trabajos_abiertos', texto: 'Trabajos abiertos', a: '/trabajos' },
+      { clave: 'mantenimientos_abiertos', texto: 'Mantenimientos abiertos', a: '/trabajos?tipo=MANTENIMIENTO' },
+      { clave: 'reparaciones_abiertas', texto: 'Reparaciones abiertas', a: '/trabajos?tipo=REPARACION' },
+      { clave: 'trabajos_sin_tecnico', texto: 'Trabajos sin técnico', a: '/trabajos?sin_tecnico=1' },
       { clave: 'equipos_recogidos', texto: 'Equipos recogidos', a: equipos('situacion=RECOGIDO') },
       { clave: 'equipos_en_taller', texto: 'Equipos en el taller', a: equipos('situacion=EN_TALLER') },
       { clave: 'equipos_parciales', texto: 'Equipos a medias', a: equipos('situacion=PARCIAL') },

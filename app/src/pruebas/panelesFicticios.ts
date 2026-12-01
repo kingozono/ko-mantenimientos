@@ -37,5 +37,23 @@ export function tablasPaneles() {
         alcance_vigente: null, trabajo_pendientes: null, trabajo_pendientes_entrega: null, centro: 'Centro ficticio 03', centro_numero: '03' }),
       { ...e(0, '', 'EN_TALLER'), equipo_id: null, modelo: null, numero_serie: null, fila_id: 77, cantidad: 2 },
     ] as Record<string, unknown>[],
+    // Trabajos abiertos: el 83 no tiene equipos (sin cantidad) y no sale en la vista de equipos.
+    trabajos: [
+      t(81, '9001-01-01', 'MANTENIMIENTO', '00000000-0000-4000-8000-000000000001', '2026-11-20T09:00:00Z'),
+      t(82, '9001-01-01', 'REPARACION', null, '2026-11-25T09:00:00Z'),
+      t(83, '9001-02-01', 'MANTENIMIENTO', null, '2026-11-28T09:00:00Z', 'CENTRO'),
+      { ...t(84, '9001-03-01', 'MANTENIMIENTO', null, '2026-10-01T09:00:00Z'), estado: 'CERRADO' },
+    ] as Record<string, unknown>[],
+    v_trabajos_progreso: [
+      { trabajo_id: 81, estado: 'ABIERTO', alcance_vigente: 3, pendientes: 2, pendientes_entrega: 1 },
+      { trabajo_id: 82, estado: 'ABIERTO', alcance_vigente: 1, pendientes: 1, pendientes_entrega: 0 },
+      { trabajo_id: 83, estado: 'ABIERTO', alcance_vigente: null, pendientes: 0, pendientes_entrega: 0 },
+    ] as Record<string, unknown>[],
+    usuarios: [{ id: '00000000-0000-4000-8000-000000000001', nombre: 'Técnico ficticio', rol: 'tecnico', activo: true }] as Record<string, unknown>[],
   }
+}
+
+function t(id: number, plan_id: string, tipo: string, tecnico_id: string | null, abierto_en: string, donde_se_hace = 'TALLER') {
+  return { id, plan_id, tipo, estado: 'ABIERTO', donde_se_hace, tecnico_id, abierto_en,
+    planes: { centros: { nombre: `Centro ficticio ${plan_id.slice(5, 7)}`, clientes: { nombre: 'Cliente ficticio 9001' } } } }
 }

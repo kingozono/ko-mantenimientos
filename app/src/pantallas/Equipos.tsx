@@ -31,7 +31,9 @@ function enlaceTrabajo(f: FilaEquipo, tecnico: boolean): string | null {
   if (!f.trabajo_visible || f.trabajo_id == null) return null
   if (!tecnico) return `/planes/${f.plan_id}`
   if (f.situacion === 'EN_CLIENTE') return `/trabajos/${f.trabajo_id}/recogida`
-  if (f.situacion === 'TERMINADO' && f.donde_se_hace === 'TALLER') return `/trabajos/${f.trabajo_id}/entrega`
+  // Terminado (en el taller o en el centro) o ya entregado: en la pantalla de entrega se entrega lo que
+  // falte y se registra el resultado del trabajo (el taller no muestra estos).
+  if (f.situacion === 'TERMINADO' || f.situacion === 'ENTREGADO') return `/trabajos/${f.trabajo_id}/entrega`
   return '/taller'
 }
 

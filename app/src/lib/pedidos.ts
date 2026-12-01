@@ -142,28 +142,27 @@ export function descargar(nombre: string, bytes: Uint8Array) {
 
 export type Fichero = { id: number; nombre_fichero: string; trabajo_ids: number[]; estado: 'GENERADO' | 'IMPORTADO_LIDER' | 'ANULADO'
   generado_en: string; importado_en: string | null
-  /** Un fichero posterior (GENERADO o IMPORTADO_LIDER) con alguno de sus trabajos: este ya no se importa. */
-  sustituido_por?: string | null }
+  /** De v_pedidos_ficheros_importables: la regla está en la base de datos, la pantalla no la calcula. */
+  importable: boolean
+  motivo: MotivoNoImportable | null
+  /** Fichero posterior que lleva alguno de sus trabajos (motivo SUSTITUIDO). */
+  sustituido_por: string | null }
 
-type FicheroMin = Pick<Fichero, 'id' | 'nombre_fichero' | 'trabajo_ids' | 'estado' | 'generado_en'>
-/** b es posterior a a (por hora de generación y, a igual hora, por id). */
-const posterior = (b: FicheroMin, a: FicheroMin) => b.generado_en > a.generado_en || (b.generado_en === a.generado_en && b.id > a.id)
+export type MotivoNoImportable = 'RETIRADO' | 'YA_IMPORTADO' | 'SUSTITUIDO' | 'CON_AVISOS'
+type Regla = { fichero_id: number; importable: boolean; motivo: MotivoNoImportable | null; sustituido_por: string | null }
+const COLUMNAS_REGLA = 'fichero_id, importable, motivo, sustituido_por'
 
-/**
- * Fichero que sustituye a `f`: uno posterior, GENERADO o IMPORTADO_LIDER, que lleva alguno de sus
- * trabajos (el pedido de ese trabajo ya va en el nuevo). Null si no lo hay.
- */
-export function sustituidoPor(f: FicheroMin, otros: FicheroMin[]): FicheroMin | null {
-  const mios = new Set((f.trabajo_ids ?? []).map(Number))
-  return otros.find((o) => o.id !== f.id && (o.estado === 'GENERADO' || o.estado === 'IMPORTADO_LIDER') && posterior(o, f)
-    && (o.trabajo_ids ?? []).some((t) => mios.has(Number(t)))) ?? null
+/** Por qué un fichero no vale para importar, en una frase. */
+export function textoMotivo(r: Pick<Regla, 'motivo' | 'sustituido_por'>): string {
+  switch (r.motivo) {
+    case 'RETIRADO': return 'El fichero ya está retirado: no vale para importar.'
+    case 'YA_IMPORTADO': return 'El fichero ya está importado en el ERP: no vale para importar.'
+    case 'SUSTITUIDO': return `Sustituido por ${r.sustituido_por ?? 'otro más nuevo'}: no lo importes.`
+    case 'CON_AVISOS': return 'Tiene avisos de cambios posteriores: no vale para importar.'
+    default: return 'No vale para importar.'
+  }
 }
 
-/** Ficheros vigentes (GENERADO o IMPORTADO_LIDER) generados desde `desde`, leídos de la base de datos. */
-async function vigentesDesde(cliente: SupabaseClient, desde: string): Promise<FicheroMin[]> {
-  return (comprobar(await cliente.from('pedidos_ficheros').select('id, nombre_fichero, trabajo_ids, estado, generado_en')
-    .in('estado', ['GENERADO', 'IMPORTADO_LIDER']).gte('generado_en', desde)) ?? []) as FicheroMin[]
-}
 export type Afectado = { fichero_id: number; nombre_fichero: string; estado_fichero: string; trabajo_id: number; plan_id: string
   cambio: string; cambiado_en: string | null; motivo: string | null; accion: string }
 
@@ -187,12 +186,15 @@ export async function leerFicheros(cliente: SupabaseClient, afectados: number[] 
   const todos = new Map<number, Fichero>()
   for (const f of [...r.slice(0, limite), ...(pendientes ?? []), ...(conAviso ?? [])]) todos.set(f.id, f)
   const ficheros = [...todos.values()].sort((a, b) => (a.generado_en < b.generado_en ? 1 : a.generado_en > b.generado_en ? -1 : b.id - a.id))
-  // Pendientes sustituidos por otro posterior con alguno de sus trabajos (se leen todos los posteriores).
-  const pend = ficheros.filter((f) => f.estado === 'GENERADO')
-  if (pend.length > 0) {
-    const desde = pend.reduce((m, f) => (f.generado_en < m ? f.generado_en : m), pend[0].generado_en)
-    const vigentes = await vigentesDesde(cliente, desde)
-    for (const f of pend) f.sustituido_por = sustituidoPor(f, vigentes)?.nombre_fichero ?? null
+  // Si se puede importar (y por qué no), de la vista. Un fichero sin fila en la vista no se importa.
+  const reglas = ficheros.length === 0 ? [] : (comprobar(await cliente.from('v_pedidos_ficheros_importables').select(COLUMNAS_REGLA)
+    .in('fichero_id', ficheros.map((f) => f.id))) ?? []) as Regla[]
+  const porId = new Map(reglas.map((x) => [Number(x.fichero_id), x]))
+  for (const f of ficheros) {
+    const x = porId.get(f.id)
+    f.importable = x?.importable === true
+    f.motivo = x?.motivo ?? null
+    f.sustituido_por = x?.sustituido_por ?? null
   }
   return { ficheros, hayMas: r.length > limite }
 }
@@ -207,32 +209,17 @@ export async function contenidoFichero(cliente: SupabaseClient, id: number): Pro
 }
 
 /**
- * Un fichero solo vale para importar si está GENERADO (pendiente), ningún cambio posterior lo afecta y
- * ningún fichero posterior (GENERADO o IMPORTADO_LIDER) lleva alguno de sus trabajos.
- */
-export function importable(f: Pick<Fichero, 'estado' | 'sustituido_por'>, afectado: boolean): boolean {
-  return f.estado === 'GENERADO' && !afectado && !f.sustituido_por
-}
-
-/**
- * Contenido para IMPORTAR en el ERP: se vuelve a comprobar todo en la base de datos, sin fiarse de lo
- * que muestre la pantalla (otra sesión puede haberlo retirado, importado o sustituido por otro más
- * nuevo con alguno de sus trabajos, o un trabajo puede haberse anulado después).
+ * Contenido para IMPORTAR en el ERP: al pedir la descarga se vuelve a leer la vista
+ * v_pedidos_ficheros_importables, sin fiarse de lo que muestre la pantalla (otra sesión puede haberlo
+ * retirado, importado o sustituido, o un trabajo puede haberse anulado después).
  */
 export async function contenidoParaImportar(cliente: SupabaseClient, id: number):
   Promise<{ bytes: Uint8Array } | { motivo: string }> {
-  const [f, afectados] = await Promise.all([
-    cliente.from('pedidos_ficheros').select('id, nombre_fichero, trabajo_ids, estado, generado_en, contenido').eq('id', id).maybeSingle().then(comprobar),
-    cliente.from('v_pedidos_afectados').select('fichero_id, accion').eq('fichero_id', id).then(comprobar),
-  ]) as [(FicheroMin & { contenido: unknown }) | null, { accion: string }[] | null]
-  if (!f) return { motivo: 'El fichero ya no existe.' }
-  if (f.estado !== 'GENERADO') {
-    return { motivo: `El fichero ya está ${f.estado === 'ANULADO' ? 'retirado' : 'importado en el ERP'}: no vale para importar.` }
-  }
-  if ((afectados ?? []).length > 0) return { motivo: `No vale para importar: ${afectados![0].accion.toLowerCase()}.` }
-  const nuevo = sustituidoPor(f, await vigentesDesde(cliente, f.generado_en))
-  if (nuevo) return { motivo: `Sustituido por ${nuevo.nombre_fichero}: no lo importes.` }
-  const bytes = bytesDeBytea(f.contenido)
+  const regla = comprobar(await cliente.from('v_pedidos_ficheros_importables').select(COLUMNAS_REGLA)
+    .eq('fichero_id', id).maybeSingle()) as Regla | null
+  if (!regla) return { motivo: 'El fichero ya no existe.' }
+  if (regla.importable !== true) return { motivo: textoMotivo(regla) }
+  const bytes = await contenidoFichero(cliente, id)
   return bytes ? { bytes } : { motivo: 'El fichero no tiene contenido guardado.' }
 }
 

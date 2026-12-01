@@ -12,7 +12,7 @@ import { hoyEnEspana } from '../lib/fechas'
 import { ClaveGuardado, GuardadoPendiente, esRechazoDefinitivo, textoError } from '../lib/escritura'
 import {
   DESCRIPCION_POR_DEFECTO, PAGINA_FICHEROS, TEXTO_ESTADO_FICHERO, aPedidos, cargarPreparacion, confirmarRevision, contenidoFichero,
-  contenidoParaImportar, importable, nombreCopia,
+  contenidoParaImportar, nombreCopia, textoMotivo,
   descargar, leerAfectados, leerFicheros, marcarImportado, preparar, retirar,
   type Afectado, type Fichero, type PedidoBorrador,
 } from '../lib/pedidos'
@@ -263,7 +263,8 @@ function FicheroItem({ f, cliente, perfil, alCambiar, afectado }: {
     setError(textoError(r))
   }
 
-  const vale = importable(f, afectado != null)
+  // Si se puede importar lo dice la base de datos (v_pedidos_ficheros_importables), no la pantalla.
+  const vale = f.importable
   /** Para importar: se comprueba en la base de datos que sigue siendo válido justo antes. */
   async function bajarParaImportar() {
     setError(null)
@@ -294,7 +295,7 @@ function FicheroItem({ f, cliente, perfil, alCambiar, afectado }: {
         <span className="mono">{f.nombre_fichero}</span>
         <Insignia tono={TONO_FICHERO[f.estado]}>{TEXTO_ESTADO_FICHERO[f.estado]}</Insignia>
         {afectado && <Insignia tono="error">{afectado.accion}</Insignia>}
-        {f.estado === 'GENERADO' && f.sustituido_por && <Insignia tono="neutra">Sustituido, no importar</Insignia>}
+        {f.motivo === 'SUSTITUIDO' && <Insignia tono="neutra">Sustituido, no importar</Insignia>}
       </div>
       <div className="suave pequeno">
         Generado el {fechaHora(f.generado_en)} · {n === 1 ? '1 pedido' : `${n} pedidos`}
@@ -303,8 +304,11 @@ function FicheroItem({ f, cliente, perfil, alCambiar, afectado }: {
       {f.estado === 'GENERADO' && afectado && (
         <p className="error pequeno">No importes este fichero: {afectado.accion.toLowerCase()}.</p>
       )}
-      {f.estado === 'GENERADO' && f.sustituido_por && (
+      {f.motivo === 'SUSTITUIDO' && (
         <p className="error pequeno">Sustituido por {f.sustituido_por}: no lo importes (importa el nuevo).</p>
+      )}
+      {f.estado === 'GENERADO' && f.motivo === 'CON_AVISOS' && !afectado && (
+        <p className="error pequeno">{textoMotivo(f)}</p>
       )}
       {modo === null && (
         <div className="botones">

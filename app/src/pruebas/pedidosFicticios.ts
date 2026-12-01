@@ -39,3 +39,33 @@ export const PROPUESTA_0201 = [
   { orden: 1, referencia: 'FIC-MTO-A', descripcion: 'Mantenimiento ficticio A', cantidad_centesimas: null, pvp_centimos: 4500,
     origen: 'CLIENTE', precio_plan_id: '9001-02-01', precio_fecha: '2026-11-28' },
 ]
+
+type Fila = Record<string, unknown>
+/**
+ * Doble de prueba de v_pedidos_ficheros_importables (#133): se calcula en cada lectura a partir de las
+ * tablas de la prueba (pedidos_ficheros y v_pedidos_afectados), para que los cambios «de otra sesión»
+ * se vean. La regla de verdad está en la base de datos y la prueban sus pruebas pgTAP; la pantalla
+ * solo lee la vista. Si la prueba ya trae la vista, se respeta tal cual.
+ */
+export function conVistaImportables<T extends Record<string, unknown[]>>(t: T): T {
+  if ('v_pedidos_ficheros_importables' in t) return t
+  Object.defineProperty(t, 'v_pedidos_ficheros_importables', {
+    enumerable: false,
+    get() {
+      const fs = (t.pedidos_ficheros ?? []) as Fila[]
+      const avisos = new Set(((t.v_pedidos_afectados ?? []) as Fila[]).map((a) => a.fichero_id))
+      return fs.map((f) => {
+        const mios = (f.trabajo_ids as number[]) ?? []
+        const s = fs.filter((o) => o.id !== f.id && (o.estado === 'GENERADO' || o.estado === 'IMPORTADO_LIDER')
+            && ((o.trabajo_ids as number[]) ?? []).some((x) => mios.includes(x))
+            && ((o.generado_en as string) > (f.generado_en as string) || (o.generado_en === f.generado_en && (o.id as number) > (f.id as number))))
+          .sort((a, b) => ((a.generado_en as string) < (b.generado_en as string) ? -1 : 1))[0]
+        const motivo = f.estado === 'ANULADO' ? 'RETIRADO' : f.estado === 'IMPORTADO_LIDER' ? 'YA_IMPORTADO'
+          : s ? 'SUSTITUIDO' : avisos.has(f.id) ? 'CON_AVISOS' : null
+        return { fichero_id: f.id, nombre_fichero: f.nombre_fichero, estado: f.estado, generado_en: f.generado_en, trabajo_ids: f.trabajo_ids,
+          importable: motivo === null, motivo, sustituido_por_id: s?.id ?? null, sustituido_por: s?.nombre_fichero ?? null }
+      })
+    },
+  })
+  return t
+}

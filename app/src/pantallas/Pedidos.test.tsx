@@ -8,9 +8,9 @@ import { MemoryRouter } from 'react-router-dom'
 import { App } from '../App'
 import { AlmacenMemoria } from '../lib/cola/almacen'
 import { clienteFalso } from '../pruebas/clienteFalso'
-import { CONTENIDO_HEX, PROPUESTA_0101, PROPUESTA_0201, tablasPedidos } from '../pruebas/pedidosFicticios'
+import { CONTENIDO_HEX, PROPUESTA_0101, PROPUESTA_0201, conVistaImportables, tablasPedidos } from '../pruebas/pedidosFicticios'
 import { CENTROS, VISTA, ZONAS } from '../pruebas/vencimientosFicticios'
-import { aCentesimas, aCentimos, bytesDeBytea, sustituidoPor, textoCantidad } from '../lib/pedidos'
+import { aCentesimas, aCentimos, bytesDeBytea, textoCantidad } from '../lib/pedidos'
 import { hoyEnEspana } from '../lib/fechas'
 
 const configOk = { ok: true as const, url: 'https://ejemplo.supabase.co', clave: 'sb_publishable_ficticia' }
@@ -29,7 +29,7 @@ const rpcBase = (extra?: Rpc): Rpc => async (fn, a) => {
 }
 
 function montar(ruta: string, opciones: { rpc?: Rpc; rol?: string; tablas?: Record<string, unknown[]> } = {}) {
-  const tablas = opciones.tablas ?? { ...tablasPedidos(), v_vencimientos: VISTA, centros: CENTROS, zonas: ZONAS }
+  const tablas = conVistaImportables(opciones.tablas ?? { ...tablasPedidos(), v_vencimientos: VISTA, centros: CENTROS, zonas: ZONAS })
   const f = clienteFalso({ sesionInicial: true, tablas, rpc: opciones.rpc ?? rpcBase(),
     perfil: { nombre: 'Persona ficticia', rol: opciones.rol ?? 'oficina', activo: true } })
   render(<MemoryRouter initialEntries={[ruta]}><App config={configOk} cliente={f.cliente} almacen={new AlmacenMemoria()} /></MemoryRouter>)
@@ -225,17 +225,34 @@ describe('Preparar: vigencia del fichero devuelto', () => {
 })
 
 describe('Ficheros sustituidos', () => {
-  const f = (id: number, estado: string, generado_en: string, trabajo_ids: number[]) =>
-    ({ id, nombre_fichero: `F${id}`, estado, generado_en, trabajo_ids }) as Parameters<typeof sustituidoPor>[0]
+  it('la pantalla no calcula la regla: hace lo que dice v_pedidos_ficheros_importables', async () => {
+    const tablas: Record<string, Record<string, unknown>[]> = { ...tablasPedidos(), v_vencimientos: VISTA, centros: CENTROS, zonas: ZONAS }
+    // La vista manda aunque, por las tablas, el 2 «parecería» importable y el 1 no.
+    tablas.v_pedidos_ficheros_importables = [
+      { fichero_id: 2, importable: false, motivo: 'SUSTITUIDO', sustituido_por_id: 9, sustituido_por: 'PEDIDOS_KO-MTO_20261201_00009.txt' },
+      { fichero_id: 3, importable: true, motivo: null, sustituido_por_id: null, sustituido_por: null },
+      { fichero_id: 1, importable: false, motivo: 'YA_IMPORTADO', sustituido_por_id: null, sustituido_por: null },
+    ]
+    const { f } = montar('/pedidos', { tablas })
+    const f2 = await screen.findByRole('listitem', { name: 'Fichero PEDIDOS_KO-MTO_20261130_00002.txt' })
+    expect(f.from).toHaveBeenCalledWith('v_pedidos_ficheros_importables')
+    expect(f2).toHaveTextContent('Sustituido por PEDIDOS_KO-MTO_20261201_00009.txt: no lo importes')
+    expect(within(f2).queryByRole('button', { name: 'Descargar para importar' })).toBeNull()
+    const f3 = screen.getByRole('listitem', { name: 'Fichero PEDIDOS_KO-MTO_20261202_00003.txt' })
+    // Al pedir la descarga se vuelve a leer la vista: si ya no es importable, no se descarga.
+    tablas.v_pedidos_ficheros_importables[1] = { fichero_id: 3, importable: false, motivo: 'CON_AVISOS', sustituido_por_id: null, sustituido_por: null }
+    await userEvent.click(within(f3).getByRole('button', { name: 'Descargar para importar' }))
+    expect(await within(f3).findByRole('alert')).toHaveTextContent('Tiene avisos de cambios posteriores: no vale para importar.')
+    expect(descargas).toHaveLength(0)
+  })
 
-  it('solo lo sustituye uno posterior, GENERADO o IMPORTADO_LIDER, que lleve alguno de sus trabajos', () => {
-    const viejo = f(2, 'GENERADO', '2026-11-30T10:00:00Z', [71, 72])
-    expect(sustituidoPor(viejo, [f(5, 'GENERADO', '2026-12-01T10:00:00Z', [72])])?.id).toBe(5)
-    expect(sustituidoPor(viejo, [f(5, 'IMPORTADO_LIDER', '2026-12-01T10:00:00Z', [71])])?.id).toBe(5)
-    expect(sustituidoPor(viejo, [f(5, 'ANULADO', '2026-12-01T10:00:00Z', [72])])).toBeNull()             // retirado: no cuenta
-    expect(sustituidoPor(viejo, [f(5, 'GENERADO', '2026-12-01T10:00:00Z', [73])])).toBeNull()            // otros trabajos
-    expect(sustituidoPor(viejo, [f(1, 'GENERADO', '2026-11-29T10:00:00Z', [72])])).toBeNull()            // anterior
-    expect(sustituidoPor(viejo, [f(3, 'GENERADO', '2026-11-30T10:00:00Z', [72])])?.id).toBe(3)           // misma hora, id mayor
+  it('un fichero que no sale en la vista no se ofrece para importar', async () => {
+    const tablas: Record<string, Record<string, unknown>[]> = { ...tablasPedidos(), v_vencimientos: VISTA, centros: CENTROS, zonas: ZONAS }
+    tablas.v_pedidos_ficheros_importables = []
+    montar('/pedidos', { tablas })
+    const f2 = await screen.findByRole('listitem', { name: 'Fichero PEDIDOS_KO-MTO_20261130_00002.txt' })
+    expect(within(f2).queryByRole('button', { name: 'Descargar para importar' })).toBeNull()
+    expect(within(f2).getByRole('button', { name: 'Descargar copia (no importar)' })).toBeInTheDocument()
   })
 
   it('en la lista: el antiguo sale como «sustituido, no importar» y solo da la copia; el nuevo se importa', async () => {

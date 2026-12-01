@@ -7,7 +7,7 @@ create temp table esperado (tabla text, escritura boolean);
 insert into esperado values
   ('zonas', true), ('clientes', true), ('centros', true), ('correcciones_centro', true), ('planes', true),
   ('equipos', true), ('plan_equipos', true), ('trabajos', true), ('salidas', true), ('paradas', true),
-  ('fotos', true), ('usuarios', true),
+  ('usuarios', true), ('fotos', false),
   ('trabajo_alcance', false), ('trabajo_equipos', false), ('servicios', false), ('albaranes', false),
   ('rectificaciones', false), ('eventos', false), ('conflictos', false), ('pedidos_ficheros', false);
 

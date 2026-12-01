@@ -2,12 +2,13 @@ import { useEffect, useMemo, useState } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
 import type { SupabaseClient } from '@supabase/supabase-js'
 import {
-  SIN_PRIORIDAD, SIN_ZONA, cargarVencimientos, claseEstado, fechaCorta, filtrar, opciones, ordenar,
+  SIN_PRIORIDAD, SIN_ZONA, listaDeParam, cargarVencimientos, claseEstado, fechaCorta, filtrar, opciones, ordenar,
   type Fila, type Filtros,
 } from '../lib/vencimientos'
 import { TituloSeccion } from '../componentes/ui/Seccion'
 import { Cifras } from '../componentes/ui/Piezas'
 import { BotonPrepararPedidos } from './Pedidos'
+import { SelectorMultiple } from '../componentes/ui/SelectorMultiple'
 import { CasillaTodo, conMayus, sinSeleccionarTexto, useSeleccionConRango } from '../componentes/ui/Casillas'
 
 type Carga = { tipo: 'cargando' } | { tipo: 'error'; mensaje: string } | { tipo: 'lista'; filas: Fila[] }
@@ -19,12 +20,14 @@ export function Vencimientos({ cliente }: { cliente: SupabaseClient }) {
   const [elegidos, setElegidos] = useState<ReadonlySet<string>>(new Set())
   // Los filtros van en la dirección (?estado=…&prioridad=…): se pueden guardar y compartir.
   const [params, setParams] = useSearchParams()
+  // Estado, prioridad y zona admiten varios valores: ?prioridad=P1,P2&zona=20.01,20.02
   const filtros: Filtros = {
-    estado: params.get('estado') ?? '',
-    prioridad: params.get('prioridad') ?? '',
-    zona: params.get('zona') ?? '',
+    estado: listaDeParam(params.get('estado')),
+    prioridad: listaDeParam(params.get('prioridad')),
+    zona: listaDeParam(params.get('zona')),
     texto: params.get('buscar') ?? '',
   }
+  const ponerLista = (clave: string, valores: string[]) => poner(clave, valores.join(','))
   const poner = (clave: string, valor: string) => {
     const p = new URLSearchParams(params)
     if (valor) p.set(clave, valor)
@@ -46,9 +49,9 @@ export function Vencimientos({ cliente }: { cliente: SupabaseClient }) {
   const visibles = useMemo(
     () => ordenar(filtrar(filas, filtros)),
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [filas, filtros.estado, filtros.prioridad, filtros.zona, filtros.texto],
+    [filas, params.get('estado'), params.get('prioridad'), params.get('zona'), filtros.texto],
   )
-  const hayFiltros = Object.values(filtros).some(Boolean)
+  const hayFiltros = filtros.estado.length + filtros.prioridad.length + filtros.zona.length > 0 || filtros.texto !== ''
   // Mayús + clic marca o desmarca el rango; la cabecera marca todo lo visible (con los filtros puestos).
   const idsVisibles = useMemo(() => visibles.map((x) => x.plan_id), [visibles])
   const seleccion = useSeleccionConRango(idsVisibles, elegidos, setElegidos)
@@ -73,32 +76,22 @@ export function Vencimientos({ cliente }: { cliente: SupabaseClient }) {
       <BotonPrepararPedidos planes={[...elegidos]} alLimpiar={() => setElegidos(new Set())} />
 
       <form className="filtros" role="search" onSubmit={(e) => e.preventDefault()}>
-        <label>Estado
-          <select value={filtros.estado} onChange={(e) => poner('estado', e.target.value)}>
-            <option value="">Todos</option>
-            {op.estados.map((x) => <option key={x} value={x}>{x}</option>)}
-          </select>
-        </label>
-        <label>Prioridad
-          <select value={filtros.prioridad} onChange={(e) => poner('prioridad', e.target.value)}>
-            <option value="">Todas</option>
-            {op.prioridades.map((x) => <option key={x} value={x}>{x}</option>)}
-            {op.hayPrioridadVacia && <option value={SIN_PRIORIDAD}>Sin prioridad</option>}
-          </select>
-        </label>
-        <label>Zona
-          <select value={filtros.zona} onChange={(e) => poner('zona', e.target.value)}>
-            <option value="">Todas</option>
-            {/* Agrupado: la provincia entera (nivel 1) y, debajo, cada zona de nivel 2 (#110). */}
-            {op.provincias.map((p) => (
-              <optgroup key={p.codigo} label={`${p.codigo}${p.nombre ? ` · ${p.nombre}` : ''}`}>
-                <option value={p.codigo}>{p.codigo} · {p.nombre || 'Provincia'} (todas sus zonas)</option>
-                {p.zonas.map((z) => <option key={z.codigo} value={z.codigo}>{z.codigo}{z.nombre ? ` · ${z.nombre}` : ''}</option>)}
-              </optgroup>
-            ))}
-            {op.hayZonaVacia && <option value={SIN_ZONA}>Sin zona</option>}
-          </select>
-        </label>
+        <SelectorMultiple etiqueta="Estado" unidad="estados" valores={filtros.estado} cambiar={(v) => ponerLista('estado', v)}
+          grupos={[{ opciones: op.estados.map((x) => ({ valor: x, texto: x })) }]} />
+        <SelectorMultiple etiqueta="Prioridad" unidad="prioridades" textoTodos="Todas" valores={filtros.prioridad}
+          cambiar={(v) => ponerLista('prioridad', v)}
+          grupos={[{ opciones: [...op.prioridades.map((x) => ({ valor: x, texto: x })),
+            ...(op.hayPrioridadVacia ? [{ valor: SIN_PRIORIDAD, texto: 'Sin prioridad' }] : [])] }]} />
+        {/* Agrupado: la provincia entera (nivel 1) y, debajo, cada zona de nivel 2 (#110). */}
+        <SelectorMultiple etiqueta="Zona" unidad="zonas" textoTodos="Todas" valores={filtros.zona} cambiar={(v) => ponerLista('zona', v)}
+          grupos={[
+            ...op.provincias.map((p) => ({
+              titulo: `${p.codigo}${p.nombre ? ` · ${p.nombre}` : ''}`,
+              opciones: [{ valor: p.codigo, texto: `${p.codigo} · ${p.nombre || 'Provincia'} (todas sus zonas)` },
+                ...p.zonas.map((z) => ({ valor: z.codigo, texto: `${z.codigo}${z.nombre ? ` · ${z.nombre}` : ''}` }))],
+            })),
+            ...(op.hayZonaVacia ? [{ opciones: [{ valor: SIN_ZONA, texto: 'Sin zona' }] }] : []),
+          ]} />
         <label className="buscar">Buscar
           <input type="search" placeholder="Plan, cliente, centro o población" value={filtros.texto}
                  onChange={(e) => poner('buscar', e.target.value)} />

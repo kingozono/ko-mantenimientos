@@ -12,3 +12,25 @@
   .vencimientos .cifras { gap: var(--esp-4); }
   .vencimientos .cifra { min-width: 40%; }
 }
+
+/* Filtros de selección múltiple (estado, prioridad, zona) */
+.selector-multiple { position: relative; display: flex; flex-direction: column; gap: 0.3rem; font-weight: var(--peso-medio); font-size: 0.9rem; }
+.selector-multiple-boton {
+  min-height: var(--toque); min-width: 9rem; padding: 0 2.2rem 0 0.75rem; text-align: left; font-weight: 400; font-size: 1rem;
+  background: var(--color-superficie) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='8'%3E%3Cpath d='M1 1l5 5 5-5' fill='none' stroke='%23333' stroke-width='1.6'/%3E%3C/svg%3E") no-repeat right 0.8rem center;
+  color: var(--color-tinta); border: 1px solid var(--color-borde-fuerte); border-radius: var(--radio); white-space: nowrap;
+}
+.selector-multiple-boton[aria-expanded='true'] { border-color: var(--color-accion); box-shadow: 0 0 0 2px color-mix(in srgb, var(--color-accion) 25%, transparent); }
+.selector-multiple-lista {
+  position: absolute; top: 100%; left: 0; z-index: 20; margin-top: 4px; min-width: 100%; width: max-content; max-width: min(28rem, 90vw);
+  max-height: 22rem; overflow: auto; padding: var(--esp-2) var(--esp-3); background: var(--color-superficie);
+  border: 1px solid var(--color-borde-fuerte); border-radius: var(--radio-tarjeta); box-shadow: 0 8px 24px rgb(0 0 0 / 0.14);
+  display: flex; flex-direction: column; gap: var(--esp-1); font-weight: 400;
+}
+.selector-multiple-lista fieldset { border: 0; margin: 0; padding: 0; }
+.selector-multiple-lista legend { font-size: 0.8rem; font-weight: var(--peso-titulo); color: var(--color-suave); padding: var(--esp-1) 0 0; }
+.selector-multiple-opcion { display: flex; align-items: center; gap: 0.5rem; min-height: 2.25rem; cursor: pointer; }
+.selector-multiple-opcion input { width: 1.1rem; height: 1.1rem; flex: none; }
+.selector-multiple-todos { align-self: flex-start; font-size: 0.9rem; background: none; border: 0; padding: 0; min-height: 2rem; color: var(--color-accion); text-decoration: underline; cursor: pointer; }
+.selector-multiple-todos:disabled { color: var(--color-suave); text-decoration: none; cursor: default; }
+.selector-multiple-cerrar { align-self: flex-end; margin-top: var(--esp-1); }

@@ -9,6 +9,7 @@
 import type { SupabaseClient } from '@supabase/supabase-js'
 import type { Almacen } from './almacen'
 import type { Anotacion, MotivoParada, Referencia, RespuestaMovil, ResumenEnvio } from './tipos'
+import { enviarFoto } from './fotos'
 
 type ErrorRpc = { message?: string; code?: string; details?: string; hint?: string } | null
 type RespuestaRpc = { data: unknown; error: ErrorRpc; status?: number }
@@ -39,7 +40,7 @@ export function usuarioDelToken(token: string): string | null {
  *     viene puesta, así que aunque la cuenta del cliente cambie entre comprobar y enviar, el
  *     servidor ve la cuenta comprobada (y, si ese token ya no vale, responde 401: no se escribe nada).
  */
-export function enviarConSupabase(cliente: SupabaseClient): EnviarRpc {
+export function enviarConSupabase(cliente: SupabaseClient, almacen?: Almacen): EnviarRpc {
   return async (a, args) => {
     try {
       const { data: s } = await cliente.auth.getSession()
@@ -47,6 +48,8 @@ export function enviarConSupabase(cliente: SupabaseClient): EnviarRpc {
       if (!token || s.session?.user.id !== a.usuario_id || usuarioDelToken(token) !== a.usuario_id) {
         return { data: null, error: { message: 'La sesión es de otra cuenta', code: CODIGO_OTRA_CUENTA }, status: -1 }
       }
+      // Fotos (#41): depósito + fn_foto_registrar, con el mismo token comprobado.
+      if (a.operacion === 'foto_registrar') return await enviarFoto(cliente, almacen, a, args, token)
       const r = await cliente
         .rpc('fn_movil_enviar', {
           p_clave: a.clave,
@@ -156,6 +159,7 @@ export async function enviarPendientes(
     a.intentos += 1
 
     if (clase === 'OK' && esRespuestaMovil(resp.data)) {
+      if (a.operacion === 'foto_registrar') await almacen.borrarFoto(a.clave).catch(() => undefined)  // ya está en el servidor
       a.duplicados = undefined
       a.estado = resp.data.estado === 'APLICADA' ? 'REGISTRADA' : 'CONFLICTO'
       a.resultado = resp.data.resultado
@@ -212,6 +216,7 @@ export async function limpiarAntiguas(almacen: Almacen, ahora = Date.now()): Pro
   for (const a of todas) {
     if (a.estado === 'REGISTRADA' && a.enviada_en && ahora - Date.parse(a.enviada_en) > TREINTA_DIAS && !referenciadas.has(a.clave)) {
       await almacen.borrar(a.clave)
+      await almacen.borrarFoto(a.clave).catch(() => undefined)
       n++
     }
   }

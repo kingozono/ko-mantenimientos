@@ -83,3 +83,49 @@ describe('anotar comprueba la cuenta al guardar', () => {
     await waitFor(async () => expect(await almacen.todas()).toHaveLength(2))
   })
 })
+
+function AnotarFoto({ archivo }: { archivo: File }) {
+  const { anotarFoto } = useCola()
+  const [r, setR] = useState('')
+  return (
+    <>
+      <button onClick={() => anotarFoto('trabajo_equipos', 4, archivo, 'Foto ficticia').then(() => setR('ok'), (e: Error) => setR(e.message))}>Foto</button>
+      <output>{r}</output>
+    </>
+  )
+}
+
+describe('anotarFoto con cambio de cuenta mientras se prepara la foto', () => {
+  it('la foto no se guarda a nombre de la cuenta nueva (ni la anotación ni el fichero)', async () => {
+    const f = clienteFalso({ sesionInicial: true, rpc: async () => sinRed })
+    const almacen = new AlmacenMemoria()
+    // Una foto cuya lectura tarda hasta que la prueba la suelte (como reducir una foto grande).
+    let soltar!: (b: ArrayBuffer) => void
+    const lenta = Object.assign(new File([new Uint8Array([0xff, 0xd8])], 'etiqueta.jpg', { type: 'image/jpeg' }),
+      { arrayBuffer: () => new Promise<ArrayBuffer>((ok) => { soltar = ok }) })
+    const { rerender } = render(<ProveedorCola cliente={f.cliente} usuarioId={A} almacen={almacen} intervaloMs={60_000}><AnotarFoto archivo={lenta} /></ProveedorCola>)
+    await userEvent.click(screen.getByRole('button', { name: 'Foto' }))
+    await waitFor(() => expect(soltar).toBeTypeOf('function'))
+
+    // Mientras se prepara, la sesión pasa a ser de B (otra pestaña).
+    f.cambiarCuenta(B)
+    rerender(<ProveedorCola cliente={f.cliente} usuarioId={B} almacen={almacen} intervaloMs={60_000}><AnotarFoto archivo={lenta} /></ProveedorCola>)
+    soltar(new Uint8Array([0xff, 0xd8]).buffer)
+
+    expect(await screen.findByText(/ha cambiado de cuenta/)).toBeInTheDocument()
+    expect(await almacen.todas()).toEqual([])
+    expect(almacen.fotos.size).toBe(0)
+  })
+
+  it('sin cambio de cuenta, la foto entra en la cola a nombre de quien la hizo', async () => {
+    const f = clienteFalso({ sesionInicial: true, rpc: async () => sinRed })
+    const almacen = new AlmacenMemoria()
+    const foto = new File([new Uint8Array([0xff, 0xd8])], 'etiqueta.jpg', { type: 'image/jpeg' })
+    render(<ProveedorCola cliente={f.cliente} usuarioId={A} almacen={almacen} intervaloMs={60_000}><AnotarFoto archivo={foto} /></ProveedorCola>)
+    await userEvent.click(screen.getByRole('button', { name: 'Foto' }))
+    expect(await screen.findByText('ok')).toBeInTheDocument()
+    const [a] = await almacen.todas()
+    expect(a).toMatchObject({ operacion: 'foto_registrar', usuario_id: A, args: { tabla: 'trabajo_equipos', registro_id: 4 } })
+    expect(almacen.fotos.has(a.clave)).toBe(true)
+  })
+})

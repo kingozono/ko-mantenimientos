@@ -7,6 +7,7 @@ import { useCola } from '../lib/cola/ProveedorCola'
 import { TEXTO_ESTADO, type Anotacion } from '../lib/cola/tipos'
 import { useSesion } from '../lib/sesion'
 import { hoyEnEspana } from '../lib/salidas'
+import { FotosRegistro } from '../componentes/FotosRegistro'
 import { cargarTrabajo, resumenDetalle, TEXTO_NIVEL, TEXTO_SITUACION, yaRecogido, type TrabajoRecogida } from '../lib/recogida'
 
 type Estado =
@@ -157,6 +158,8 @@ function PantallaRecogida({ cliente, trabajoId }: { cliente: SupabaseClient; tra
                     ? <span>{f.modelo ?? 'Equipo'}{f.numero_serie ? ` · nº ${f.numero_serie}` : ''}</span>
                     : <span>{f.cantidad} sin identificar</span>}
                   <span className="suave"> · {TEXTO_SITUACION[f.situacion]}</span>
+                  <FotosRegistro tabla="trabajo_equipos" registroId={f.id}
+                    descripcion={`Foto · ${f.equipo_id != null ? (f.modelo ?? 'Equipo') : `${f.cantidad} sin identificar`} · ${etiqueta}`} />
                 </li>
               ))}
             </ul>

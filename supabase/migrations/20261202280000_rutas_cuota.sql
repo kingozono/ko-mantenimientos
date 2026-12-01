@@ -1,7 +1,8 @@
 -- KO-MTO · Encargo #47 · Rutas con Google: cuota mensual.
--- La cuenta de Google permite 10.000 consultas al mes (decisión del 01/12/2026). La función del servidor
+-- Ordenar paradas (optimizeWaypointOrder) se factura en Google como «Compute Routes Pro», con 5.000
+-- consultas gratis al mes (las 10.000 son de las consultas básicas, sin ordenar). La función del servidor
 -- `ruta-optimizar` pide permiso aquí antes de cada consulta: si el mes ya llegó al tope, no llama a
--- Google y la pantalla ofrece el orden manual con enlace a Maps. Tope por defecto: 9.500 (margen).
+-- Google y la pantalla ofrece el orden manual con enlace a Maps. Tope por defecto: 4.500 (margen).
 -- Solo oficina y administración. Repositorio público: sin datos.
 
 create table public.rutas_consultas (
@@ -16,7 +17,7 @@ grant select on public.rutas_consultas to authenticated;
 create policy oficina_lee on public.rutas_consultas for select to authenticated
   using ((select public.fn_es_oficina()));
 
-create function public.fn_ruta_cuota_consumir(p_tope integer default 9500)
+create function public.fn_ruta_cuota_consumir(p_tope integer default 4500)
 returns boolean
 language plpgsql
 security definer
@@ -29,8 +30,8 @@ begin
   if not public.fn_es_oficina() then
     raise exception 'Solo oficina y administración piden rutas';
   end if;
-  if p_tope is null or p_tope < 0 or p_tope > 10000 then
-    raise exception 'Tope de consultas no válido (0 a 10.000)';
+  if p_tope is null or p_tope < 0 or p_tope > 5000 then
+    raise exception 'Tope de consultas no válido (0 a 5.000)';
   end if;
   if p_tope = 0 then
     return false;

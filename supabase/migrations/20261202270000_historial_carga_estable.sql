@@ -70,6 +70,20 @@ begin
    where h.id = a.id and h.primera <> a.id;
   select array_agg(id order by id) into v_dup from _h where primera <> id;
 
+  -- La primera cargada puede no tener centro (exportación sin dirección) y una copia sí: si las copias
+  -- aportan un único centro, la conservada lo recupera (revisión de #135). Con dos centros distintos,
+  -- no es inequívoco y se deja como está.
+  update public.albaran_lineas_erp a
+     set centro_id = k.centro_id
+    from (
+      select h.primera, min(c.centro_id) as centro_id
+      from _h h join public.albaran_lineas_erp c on c.id = h.id
+      where h.primera <> h.id and c.centro_id is not null
+      group by h.primera
+      having count(distinct c.centro_id) = 1
+    ) k
+   where a.id = k.primera and a.centro_id is null;
+
   update public.albaran_lineas_erp a
      set huella = h.base || '-' || h.ap
     from _h h
@@ -99,6 +113,7 @@ declare
   v_nuevas   integer;
   v_sin_cli  integer;
   v_sin_ref  integer;
+  v_centro   integer;
 begin
   if jsonb_typeof(p_lineas) is distinct from 'array' then
     raise exception 'Se espera una lista de líneas';
@@ -178,6 +193,12 @@ begin
   order by ord
   on conflict (huella) do nothing;
   get diagnostics v_nuevas = row_count;
+  -- Una recarga con dirección completa el centro de una línea ya cargada sin él (revisión de #135)
+  update public.albaran_lineas_erp a
+     set centro_id = l.centro_id
+    from _l l
+   where a.huella = l.huella and a.centro_id is null and l.centro_id is not null;
+  get diagnostics v_centro = row_count;
 
   return jsonb_build_object(
     'lineas', v_total,
@@ -185,6 +206,7 @@ begin
     'ya_cargadas', v_total - v_sin_cli - v_sin_ref - v_nuevas,
     'sin_cliente_en_ko_mto', v_sin_cli,
     'sin_codigo_no_cargadas', v_sin_ref,
+    'centro_completado', v_centro,
     'con_centro', (select count(*) from _l where cliente_id is not null and centro_id is not null)
   );
 end $$;

@@ -1,7 +1,7 @@
 -- #38 · Carga del historial: regla del 40000 y huella estable. Solo datos ficticios (cliente 9001).
 begin;
 create extension if not exists pgtap with schema extensions;
-select plan(11);
+select plan(14);
 
 insert into public.clientes (codigo_erp, nombre) values ('9001', 'Cliente ficticio');
 
@@ -50,5 +50,26 @@ select is((select count(*)::int from public.albaran_lineas_erp a
   '10. la copia (cargada después) apunta a la primera cargada; nada se borra');
 select is((select count(*)::int from public.eventos where tipo = 'albaran_lineas_duplicadas'), 1, '11. y queda un evento');
 
+-- Revisión de #135: la primera carga no traía dirección (sin centro) y la copia sí → recupera el centro
+insert into public.centros (cliente_id, numero, nombre, direccion, codigo_postal)
+select id, '01', 'Centro ficticio', 'Calle Ficticia 1', '00001' from public.clientes where codigo_erp = '9001';
+delete from public.albaran_lineas_erp;
+insert into public.albaran_lineas_erp (huella, cliente_id, centro_id, fecha, albaran, referencia, descripcion,
+                                       cantidad_centesimas, pvp_centimos, dto_centesimas, neto_centimos)
+select h, (select id from public.clientes where codigo_erp = '9001'), c, '2025-04-01', 'A/3', 'ART-3', 'Línea ficticia',
+       100, 5000, 0, 5000
+from (values ('sindir-1', null::bigint), ('condir-1', (select id from public.centros where numero = '01'))) v(h, c);
+select migracion.fn_albaran_huellas_recalcular();
+select is((select centro_id from public.albaran_lineas_erp where duplicada_de is null),
+  (select id from public.centros where numero = '01'), '12. la línea conservada recupera el centro único de su copia');
+
+-- Recarga: primero sin dirección y después con dirección → la línea ya cargada completa su centro
+delete from public.albaran_lineas_erp where duplicada_de is not null;
+delete from public.albaran_lineas_erp;
+insert into r select 'sin_dir', migracion.fn_cargar_albaran_lineas(jsonb_build_array(pg_temp.l('ART-4', 'Línea ficticia 4', '30.0') - 'direccion'));
+insert into r select 'con_dir', migracion.fn_cargar_albaran_lineas(jsonb_build_array(pg_temp.l('ART-4', 'Línea ficticia 4', '30.0')));
+select is((select (v -> 'nuevas')::text || '/' || (v -> 'centro_completado')::text from r where n = 'con_dir'), '0/1',
+  '13. la recarga con dirección no duplica y completa el centro');
+select is((select count(*)::int from public.albaran_lineas_erp where centro_id is not null), 1, '14. una sola línea, ya con su centro');
 select * from finish();
 rollback;

@@ -1,7 +1,7 @@
 -- #38 · Carga del historial: regla del 40000 y huella estable. Solo datos ficticios (cliente 9001).
 begin;
 create extension if not exists pgtap with schema extensions;
-select plan(14);
+select plan(17);
 
 insert into public.clientes (codigo_erp, nombre) values ('9001', 'Cliente ficticio');
 
@@ -33,13 +33,14 @@ select is((select count(*)::int from public.albaran_lineas_erp), 2, '6. siguen s
 -- Revisión de #135: dos cargas antiguas de la misma línea con formatos distintos (huellas antiguas
 -- distintas, las dos con aparición 1) y una línea repetida legítima (apariciones 1 y 2 del mismo formato).
 delete from public.albaran_lineas_erp;
+-- Carga A (ayer) con la línea dos veces; carga B (hoy) con la misma línea una vez.
 insert into public.albaran_lineas_erp (huella, cliente_id, fecha, albaran, referencia, descripcion,
-                                       cantidad_centesimas, pvp_centimos, dto_centesimas, neto_centimos)
+                                       cantidad_centesimas, pvp_centimos, dto_centesimas, neto_centimos, cargado_en)
 select h, (select id from public.clientes where codigo_erp = '9001'), '2025-03-01', 'A/2', 'ART-2', 'Línea ficticia',
-       100, 7000, 0, 7000
-from (values ('formatoA-1'), ('formatoB-1'), ('formatoA-2')) v(h);
+       100, 7000, 0, 7000, t
+from (values ('formatoA-1', now() - interval '1 day'), ('formatoB-1', now()), ('formatoA-2', now() - interval '1 day')) v(h, t);
 insert into r select 'rec', migracion.fn_albaran_huellas_recalcular();
-select is((select v from r where n = 'rec'), '{"copias_marcadas": 1, "huellas_recalculadas": 2}'::jsonb,
+select is((select v from r where n = 'rec'), '{"copias_marcadas": 1, "huellas_recalculadas": 2, "dudosas": 0}'::jsonb,
   '7. la migración no falla: una copia marcada y dos huellas recalculadas');
 select is((select count(*)::int from public.albaran_lineas_erp where duplicada_de is null), 2,
   '8. se conservan las dos apariciones legítimas');
@@ -55,10 +56,11 @@ insert into public.centros (cliente_id, numero, nombre, direccion, codigo_postal
 select id, '01', 'Centro ficticio', 'Calle Ficticia 1', '00001' from public.clientes where codigo_erp = '9001';
 delete from public.albaran_lineas_erp;
 insert into public.albaran_lineas_erp (huella, cliente_id, centro_id, fecha, albaran, referencia, descripcion,
-                                       cantidad_centesimas, pvp_centimos, dto_centesimas, neto_centimos)
+                                       cantidad_centesimas, pvp_centimos, dto_centesimas, neto_centimos, cargado_en)
 select h, (select id from public.clientes where codigo_erp = '9001'), c, '2025-04-01', 'A/3', 'ART-3', 'Línea ficticia',
-       100, 5000, 0, 5000
-from (values ('sindir-1', null::bigint), ('condir-1', (select id from public.centros where numero = '01'))) v(h, c);
+       100, 5000, 0, 5000, t
+from (values ('sindir-1', null::bigint, now() - interval '1 day'),
+             ('condir-1', (select id from public.centros where numero = '01'), now())) v(h, c, t);
 select migracion.fn_albaran_huellas_recalcular();
 select is((select centro_id from public.albaran_lineas_erp where duplicada_de is null),
   (select id from public.centros where numero = '01'), '12. la línea conservada recupera el centro único de su copia');
@@ -71,5 +73,28 @@ insert into r select 'con_dir', migracion.fn_cargar_albaran_lineas(jsonb_build_a
 select is((select (v -> 'nuevas')::text || '/' || (v -> 'centro_completado')::text from r where n = 'con_dir'), '0/1',
   '13. la recarga con dirección no duplica y completa el centro');
 select is((select count(*)::int from public.albaran_lineas_erp where centro_id is not null), 1, '14. una sola línea, ya con su centro');
+-- Revisión de #135: misma venta y distinta dirección (dos centros) en la MISMA carga: son dos líneas
+insert into public.centros (cliente_id, numero, nombre, direccion, codigo_postal)
+select id, '02', 'Centro ficticio 2', 'Calle Ficticia 2', '00001' from public.clientes where codigo_erp = '9001';
+delete from public.albaran_lineas_erp;
+insert into public.albaran_lineas_erp (huella, cliente_id, centro_id, fecha, albaran, referencia, descripcion,
+                                       cantidad_centesimas, pvp_centimos, dto_centesimas, neto_centimos, cargado_en)
+select h, (select id from public.clientes where codigo_erp = '9001'), (select id from public.centros where numero = n), '2025-05-01', 'A/5', 'ART-5',
+       'Línea ficticia', 100, 4000, 0, 4000, t
+from (values ('dirA-1', '01', now() - interval '2 days'), ('dirB-1', '02', now() - interval '2 days')) v(h, n, t);
+insert into r select 'misma_carga', migracion.fn_albaran_huellas_recalcular();
+select is((select (v -> 'copias_marcadas')::text from r where n = 'misma_carga') || '/' ||
+          (select count(distinct centro_id)::text from public.albaran_lineas_erp where duplicada_de is null), '0/2',
+  '15. en una misma carga no hay copias: se conservan las dos líneas con sus dos centros');
+-- La misma venta en otra carga con un centro distinto al de la conservada: dudosa, se conservan las dos
+insert into public.albaran_lineas_erp (huella, cliente_id, centro_id, fecha, albaran, referencia, descripcion,
+                                       cantidad_centesimas, pvp_centimos, dto_centesimas, neto_centimos, cargado_en)
+select 'otra-1', (select id from public.clientes where codigo_erp = '9001'), (select id from public.centros where numero = '02'),
+       '2025-05-01', 'A/5', 'ART-5', 'Línea ficticia', 100, 4000, 0, 4000, now();
+insert into r select 'dudosa', migracion.fn_albaran_huellas_recalcular();
+select is((select (v -> 'copias_marcadas')::text || '/' || (v -> 'dudosas')::text from r where n = 'dudosa'), '0/1',
+  '16. la misma venta en otra carga con un centro distinto no se da por copia: queda como dudosa');
+select is((select count(*)::int from public.albaran_lineas_erp where duplicada_de is null), 3,
+  '17. se conservan las tres líneas; nada se borra');
 select * from finish();
 rollback;

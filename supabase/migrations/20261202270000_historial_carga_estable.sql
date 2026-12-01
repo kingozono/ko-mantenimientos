@@ -26,12 +26,18 @@ $$;
 revoke all on function migracion.fn_albaran_linea_clave(text, date, text, text, text, integer, integer, integer, integer)
   from public, anon, authenticated, service_role;
 
--- Huellas ya guardadas: misma fórmula, misma aparición (lo que va tras el último guion).
--- Revisión de #135: si antes se cargó la misma línea con dos formatos de exportación distintos, las dos
--- copias pasan a tener la misma huella. Criterio explícito: con la misma línea y la misma aparición se
--- conserva la primera cargada (id menor); las otras no se borran (nada se borra): quedan marcadas con
--- duplicada_de, con una huella propia, y se registra un evento. Así se conservan las apariciones
--- legítimas (dos líneas iguales en un albarán siguen siendo dos: apariciones 1 y 2).
+-- Huellas ya guardadas: se recalculan con la nueva fórmula (revisión de #135).
+-- El sufijo antiguo no sirve como numeración: la carga anterior numeraba por todas las columnas
+-- recibidas, así que dos líneas legítimas con los mismos datos de venta y distinta dirección podían
+-- tener las dos aparición 1. Criterio explícito:
+--   · Dentro de una misma carga (mismo cargado_en), las líneas con los mismos datos de venta son
+--     líneas distintas: se numeran 1, 2, 3… por orden de carga. Nunca se marcan como copia.
+--   · Entre cargas distintas, la línea n de una carga y la línea n de otra son la misma venta cargada
+--     dos veces: se conserva la primera cargada (id menor) y las otras se marcan con duplicada_de
+--     (nada se borra) y un evento.
+--   · Caso dudoso: si las dos tienen centro y es distinto, no se da por copia; se conservan las dos
+--     (huella propia «-dudosa-id») y se cuentan en el evento para revisarlas.
+--   · Si la conservada no tiene centro y sus copias aportan uno único, lo recupera.
 alter table public.albaran_lineas_erp
   add column duplicada_de bigint references public.albaran_lineas_erp (id);
 comment on column public.albaran_lineas_erp.duplicada_de is
@@ -46,57 +52,73 @@ set search_path = ''
 as $$
 declare
   v_dup  bigint[];
+  v_dud  bigint[];
   v_cam  integer;
 begin
   drop table if exists _h;
   create temp table _h on commit drop as
-  select a.id,
+  select a.id, a.centro_id,
          migracion.fn_albaran_linea_clave(c.codigo_erp, a.fecha, a.albaran, a.referencia, a.descripcion,
                                           a.cantidad_centesimas, a.pvp_centimos, a.dto_centesimas,
                                           a.neto_centimos) as base,
-         substring(a.huella from '[^-]+$') as ap
+         a.cargado_en
   from public.albaran_lineas_erp a
   join public.clientes c on c.id = a.cliente_id
   where a.duplicada_de is null;
-  alter table _h add column primera bigint;
+  -- Aparición dentro de su carga
+  alter table _h add column ap bigint, add column primera bigint, add column tipo text;
+  update _h set ap = m.ap
+    from (select id, row_number() over (partition by base, cargado_en order by id) as ap from _h) m
+   where m.id = _h.id;
   update _h set primera = m.primera
     from (select id, min(id) over (partition by base, ap) as primera from _h) m
    where m.id = _h.id;
+  update _h set tipo = case
+      when _h.primera = _h.id then 'CONSERVADA'
+      when _h.centro_id is not null and k.centro_id is not null and _h.centro_id <> k.centro_id then 'DUDOSA'
+      else 'COPIA' end
+    from _h k
+   where k.id = _h.primera;
 
-  -- Primero las copias, para que dejen libre la huella de la primera
+  -- Primero las copias y las dudosas, para que dejen libre la huella de la conservada
   update public.albaran_lineas_erp a
      set duplicada_de = h.primera, huella = h.base || '-' || h.ap || '-copia-' || a.id
     from _h h
-   where h.id = a.id and h.primera <> a.id;
-  select array_agg(id order by id) into v_dup from _h where primera <> id;
+   where h.id = a.id and h.tipo = 'COPIA';
+  update public.albaran_lineas_erp a
+     set huella = h.base || '-' || h.ap || '-dudosa-' || a.id
+    from _h h
+   where h.id = a.id and h.tipo = 'DUDOSA' and a.huella <> h.base || '-' || h.ap || '-dudosa-' || a.id;
+  select array_agg(id order by id) filter (where tipo = 'COPIA'),
+         array_agg(id order by id) filter (where tipo = 'DUDOSA')
+    into v_dup, v_dud from _h;
 
-  -- La primera cargada puede no tener centro (exportación sin dirección) y una copia sí: si las copias
-  -- aportan un único centro, la conservada lo recupera (revisión de #135). Con dos centros distintos,
-  -- no es inequívoco y se deja como está.
   update public.albaran_lineas_erp a
      set centro_id = k.centro_id
     from (
-      select h.primera, min(c.centro_id) as centro_id
-      from _h h join public.albaran_lineas_erp c on c.id = h.id
-      where h.primera <> h.id and c.centro_id is not null
+      select h.primera, min(h.centro_id) as centro_id
+      from _h h
+      where h.tipo = 'COPIA' and h.centro_id is not null
       group by h.primera
-      having count(distinct c.centro_id) = 1
+      having count(distinct h.centro_id) = 1
     ) k
    where a.id = k.primera and a.centro_id is null;
 
   update public.albaran_lineas_erp a
      set huella = h.base || '-' || h.ap
     from _h h
-   where h.id = a.id and h.primera = a.id and a.huella <> h.base || '-' || h.ap;
+   where h.id = a.id and h.tipo = 'CONSERVADA' and a.huella <> h.base || '-' || h.ap;
   get diagnostics v_cam = row_count;
 
-  if v_dup is not null then
+  if v_dup is not null or v_dud is not null then
     perform public.fn_evento_registrar(
-      gen_random_uuid(), 'albaran_lineas_duplicadas', 'albaran_lineas_erp', cardinality(v_dup)::text,
-      jsonb_build_object('ids', to_jsonb(v_dup), 'criterio', 'misma línea y aparición: se conserva la primera cargada'),
+      gen_random_uuid(), 'albaran_lineas_duplicadas', 'albaran_lineas_erp', coalesce(cardinality(v_dup), 0)::text,
+      jsonb_build_object('copias', coalesce(to_jsonb(v_dup), '[]'::jsonb), 'dudosas', coalesce(to_jsonb(v_dud), '[]'::jsonb),
+                         'criterio', 'misma venta en cargas distintas: se conserva la primera cargada; con centros distintos, se conservan las dos'),
       'MIGRACION', null);
   end if;
-  return jsonb_build_object('huellas_recalculadas', v_cam, 'copias_marcadas', coalesce(cardinality(v_dup), 0));
+  return jsonb_build_object('huellas_recalculadas', v_cam, 'copias_marcadas', coalesce(cardinality(v_dup), 0),
+                            'dudosas', coalesce(cardinality(v_dud), 0));
 end $$;
 revoke all on function migracion.fn_albaran_huellas_recalcular() from public, anon, authenticated, service_role;
 

@@ -166,7 +166,15 @@ export function EditarSalida({ cliente }: { cliente: SupabaseClient }) {
         </label>
       </div>
 
-      <h2>Paradas ({salida.paradas.length})</h2>
+      <div className="titulo-con-accion">
+        <h2>Paradas ({salida.paradas.length})</h2>
+        {!nueva && salida.id != null && salida.paradas.some((p) => p.id !== undefined) && (
+          <Link className="boton secundario" to={`/salidas/${salida.id}/ruta`}
+                title={cambios ? 'La ruta usa las paradas guardadas: guarda antes los cambios' : 'Orden propuesto por Google, con tiempo y km'}>
+            Ruta con Google
+          </Link>
+        )}
+      </div>
       {salida.paradas.length === 0 ? <p className="suave">Añade paradas desde la lista de abajo.</p> : (
         <ol className="paradas-edicion">
           {salida.paradas.map((p, i) => (

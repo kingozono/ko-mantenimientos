@@ -1,0 +1,134 @@
+// Ruta de una salida con Google (#47): plan 9001 y direcciones inventadas.
+import { afterEach, describe, expect, it } from 'vitest'
+import { render, screen, within } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
+import { MemoryRouter } from 'react-router-dom'
+import { App } from '../App'
+import { AlmacenMemoria } from '../lib/cola/almacen'
+import { clienteFalso } from '../pruebas/clienteFalso'
+import { parada, tablasRutaSalida } from '../pruebas/rutaSalidaFicticia'
+import { textoDistancia, textoDuracion } from '../lib/rutaSalida'
+
+const configOk = { ok: true as const, url: 'https://ejemplo.supabase.co', clave: 'sb_publishable_ficticia' }
+const TALLER = 'Calle Taller Ficticia 9, 00009 Municipio ficticio'
+type Funcion = NonNullable<Parameters<typeof clienteFalso>[0]>['funciones']
+
+function montar(opciones: { tablas?: ReturnType<typeof tablasRutaSalida>; funciones?: Funcion; rol?: string; ruta?: string } = {}) {
+  const tablas = opciones.tablas ?? tablasRutaSalida()
+  const f = clienteFalso({ sesionInicial: true, tablas, funciones: opciones.funciones,
+    perfil: { nombre: 'Persona ficticia', rol: opciones.rol ?? 'oficina', activo: true } })
+  render(<MemoryRouter initialEntries={[opciones.ruta ?? '/salidas/7/ruta']}><App config={configOk} cliente={f.cliente} almacen={new AlmacenMemoria()} /></MemoryRouter>)
+  return { f, tablas }
+}
+async function pedir(origen = TALLER) {
+  const campo = await screen.findByLabelText('Salida desde')
+  await userEvent.clear(campo)
+  await userEvent.type(campo, origen)
+  await userEvent.click(screen.getByRole('button', { name: /^Ordenar \d+ parada/ }))
+}
+const nombres = (lista: HTMLElement) => within(lista).getAllByRole('listitem').map((li) => li.querySelector('strong')?.textContent)
+
+afterEach(() => localStorage.clear())
+
+describe('Ruta con Google', () => {
+  it('con Google: orden, tiempo y km; a la función solo van id y direcciones', async () => {
+    const { f } = montar({ funciones: async () => ({ data: { origen: 'GOOGLE', orden: ['3', '1', '2'], duracion_segundos: 5100, distancia_metros: 63240 }, error: null }) })
+    await pedir()
+    const lista = await screen.findByRole('list', { name: 'Orden de Google' })
+    expect(screen.getByRole('heading', { name: 'Orden calculado por Google' })).toBeInTheDocument()
+    expect(nombres(lista)).toEqual(['Cliente ficticio 9001 · Centro ficticio 03', 'Cliente ficticio 9001 · Centro ficticio 01', 'Cliente ficticio 9001 · Centro ficticio 02'])
+    expect(screen.getByText('Tiempo conduciendo: 1 h 25 min · Distancia: 63,2 km')).toBeInTheDocument()
+    const maps = screen.getByRole('link', { name: 'Abrir en Google Maps' })
+    expect(new URL(maps.getAttribute('href')!).searchParams.get('waypoints')).toBe(
+      ['Calle Ficticia 3, 00003 Municipio ficticio, Provincia ficticia', 'Calle Ficticia 1, 00001 Municipio ficticio, Provincia ficticia',
+        'Calle Ficticia 2, 00002 Municipio ficticio, Provincia ficticia'].join('|'))
+    expect(f.functions.invoke).toHaveBeenCalledTimes(1)
+    const [nombre, { body }] = f.functions.invoke.mock.calls[0] as [string, { body: Record<string, unknown> }]
+    expect(nombre).toBe('ruta-optimizar')
+    expect(body).toEqual({ origen: TALLER, paradas: [
+      { id: '1', direccion: 'Calle Ficticia 1, 00001 Municipio ficticio, Provincia ficticia' },
+      { id: '2', direccion: 'Calle Ficticia 2, 00002 Municipio ficticio, Provincia ficticia' },
+      { id: '3', direccion: 'Calle Ficticia 3, 00003 Municipio ficticio, Provincia ficticia' }] })
+    expect(JSON.stringify(body)).not.toMatch(/Nota interna|Cliente ficticio|9001-/)
+    // La dirección de salida se recuerda en este dispositivo.
+    expect(localStorage.getItem('ko-mto-ruta-origen')).toBe(TALLER)
+  })
+
+  it('sin Google: aviso con el motivo, orden de la salida y «Abrir en Google Maps»; nunca como resultado de Google', async () => {
+    montar({ funciones: async () => ({ data: { origen: 'SIN_GOOGLE', motivo: 'Cuota mensual de Google agotada: orden manual', orden: ['1', '2', '3'],
+      enlace_maps: 'https://www.google.com/maps/dir/?api=1&origin=x&destination=x&waypoints=a%7Cb%7Cc&travelmode=driving' }, error: null }) })
+    await pedir()
+    expect(await screen.findByRole('status')).toHaveTextContent('Sin Google. Cuota mensual de Google agotada: orden manual. Esto NO es un orden calculado por Google.')
+    expect(screen.queryByRole('heading', { name: 'Orden calculado por Google' })).toBeNull()
+    expect(screen.queryByText(/Tiempo conduciendo|Distancia/)).toBeNull()
+    expect(nombres(screen.getByRole('list', { name: 'Orden de la salida' }))).toEqual([
+      'Cliente ficticio 9001 · Centro ficticio 01', 'Cliente ficticio 9001 · Centro ficticio 02', 'Cliente ficticio 9001 · Centro ficticio 03'])
+    expect(screen.getByRole('link', { name: 'Abrir en Google Maps' })).toHaveAttribute('href', expect.stringContaining('waypoints=a%7Cb%7Cc'))
+  })
+
+  it('más de 25 paradas: mensaje claro y no se llama a Google', async () => {
+    const t = tablasRutaSalida(26)
+    const { f } = montar({ tablas: t })
+    expect(await screen.findByRole('alert')).toHaveTextContent('Esta salida tiene 26 paradas y Google ordena como mucho 25 por ruta.')
+    expect(screen.queryByRole('button', { name: /^Ordenar/ })).toBeNull()
+    expect(f.functions.invoke).not.toHaveBeenCalled()
+  })
+
+  it('25 paradas sí se pueden pedir; las aplazadas no cuentan ni se envían', async () => {
+    const t = tablasRutaSalida(25)
+    t.paradas.push(parada(26, 26, { confirmacion: 'APLAZADA' }))
+    const { f } = montar({ tablas: t, funciones: async (_n, o) => ({ data: { origen: 'SIN_GOOGLE', motivo: 'x',
+      orden: (o.body as { paradas: { id: string }[] }).paradas.map((p) => p.id), enlace_maps: 'https://www.google.com/maps/dir/?api=1' }, error: null }) })
+    expect(await screen.findByText('Una parada aplazada no entra en la ruta.')).toBeInTheDocument()
+    await pedir()
+    await screen.findByRole('status')
+    const body = (f.functions.invoke.mock.calls[0] as [string, { body: { paradas: { id: string }[] } }])[1].body
+    expect(body.paradas).toHaveLength(25)
+    expect(body.paradas.map((p) => p.id)).not.toContain('26')
+  })
+
+  it('una parada sin dirección válida: se dice cuál y no se pide', async () => {
+    const t = tablasRutaSalida()
+    ;(t.paradas[1].planes as { centros: Record<string, unknown> }).centros = { id: 2, nombre: 'Centro ficticio 02', direccion: null,
+      codigo_postal: null, poblacion: null, provincia: null, clientes: { nombre: 'Cliente ficticio 9001' } }
+    const { f } = montar({ tablas: t })
+    const a = await screen.findByRole('alert')
+    expect(a).toHaveTextContent('Parada 2 (Cliente ficticio 9001 · Centro ficticio 02): La dirección está vacía o es demasiado corta.')
+    expect(within(a).getByRole('link', { name: 'Ver la ficha del centro' })).toHaveAttribute('href', '/datos/centros/2')
+    expect(f.functions.invoke).not.toHaveBeenCalled()
+  })
+
+  it('la corrección de dirección vigente es la que se envía', async () => {
+    const t = tablasRutaSalida(1)
+    t.correcciones_centro.push({ centro_id: 1, campo: 'direccion', valor: 'Avenida Corregida Ficticia 5', estado: 'VIGENTE' })
+    const { f } = montar({ tablas: t, funciones: async () => ({ data: { origen: 'GOOGLE', orden: ['1'], duracion_segundos: 600, distancia_metros: null }, error: null }) })
+    await pedir()
+    await screen.findByRole('heading', { name: 'Orden calculado por Google' })
+    expect(screen.getByText('Tiempo conduciendo: 10 min')).toBeInTheDocument()
+    const body = (f.functions.invoke.mock.calls[0] as [string, { body: { paradas: { direccion: string }[] } }])[1].body
+    expect(body.paradas[0].direccion).toBe('Avenida Corregida Ficticia 5, 00001 Municipio ficticio, Provincia ficticia')
+  })
+
+  it('la dirección de salida tampoco puede llevar teléfono o email; el error del servidor se muestra tal cual', async () => {
+    const { f } = montar({ funciones: async () => ({ data: null, error: { name: 'FunctionsHttpError', message: 'Edge Function returned a non-2xx status code',
+      context: { status: 403, json: async () => ({ error: 'Solo oficina y administración piden rutas' }) } } }) })
+    await pedir('Calle Taller Ficticia 9 persona@example.com')
+    expect(await screen.findByRole('alert')).toHaveTextContent('Salida desde: La dirección lleva un e-mail')
+    expect(f.functions.invoke).not.toHaveBeenCalled()
+    await pedir()
+    expect(await screen.findByRole('alert')).toHaveTextContent('Solo oficina y administración piden rutas')
+  })
+
+  it('el técnico no entra', async () => {
+    montar({ rol: 'tecnico' })
+    expect(await screen.findByRole('heading', { name: 'Solo para la oficina' })).toBeInTheDocument()
+  })
+
+  it('textos de tiempo y distancia', () => {
+    expect(textoDuracion(3600)).toBe('1 h')
+    expect(textoDuracion(5100)).toBe('1 h 25 min')
+    expect(textoDuracion(null)).toBeNull()
+    expect(textoDistancia(63240)).toBe('63,2 km')
+    expect(textoDistancia(800)).toBe('0,8 km')
+  })
+})

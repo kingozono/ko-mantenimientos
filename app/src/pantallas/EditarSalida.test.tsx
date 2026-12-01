@@ -143,6 +143,21 @@ describe('Preparar salida', () => {
     expect(tablasTocadas.has('trabajos')).toBe(false)
   })
 
+  it('salida guardada: enlace a «Ruta con Google» (#47); en una nueva, no', async () => {
+    const tablas = tablasSalida({
+      salidas: [{ id: 7, fecha: '2026-12-03', tecnico_id: T1, estado: 'PREPARADA', notas: null }],
+      paradas: [{ id: 70, salida_id: 7, orden: 1, plan_id: '9001-03-01', trabajo_id: null, accion: 'RECOGIDA', confirmacion: 'PENDIENTE', cita_hora: null, notas: null, planes: null }],
+    })
+    montar(tablas, '/salidas/7')
+    expect(await screen.findByRole('link', { name: 'Ruta con Google' })).toHaveAttribute('href', '/salidas/7/ruta')
+  })
+
+  it('salida nueva: sin enlace a la ruta hasta guardarla', async () => {
+    montar(tablasSalida())
+    await screen.findByRole('heading', { name: /Nueva salida/ })
+    expect(screen.queryByRole('link', { name: 'Ruta con Google' })).toBeNull()
+  })
+
   it('una parada guardada no se puede quitar; una nueva sí', async () => {
     const tablas = tablasSalida({
       salidas: [{ id: 7, fecha: '2026-12-03', tecnico_id: T1, estado: 'PREPARADA', notas: null }],

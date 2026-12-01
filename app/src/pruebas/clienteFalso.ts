@@ -25,6 +25,8 @@ export function clienteFalso(opciones: {
   alRenovar?: () => void
   /** Respuesta de las funciones (rpc). Por defecto, fn_movil_enviar responde APLICADA. */
   rpc?: (fn: string, args: Record<string, unknown>) => Promise<{ data: unknown; error: unknown; status: number }>
+  /** Funciones del servidor (functions.invoke): devuelve { data, error } como supabase-js. */
+  funciones?: (nombre: string, opciones: { body?: unknown }) => Promise<{ data: unknown; error: unknown }>
 } = {}) {
   const { contrasenaBuena = 'buena', perfil = { nombre: 'Persona ficticia', rol: 'administracion', activo: true } } = opciones
   const sesion = {
@@ -123,5 +125,9 @@ export function clienteFalso(opciones: {
       }),
     }),
   }
-  return { cliente: { auth, from, rpc, storage } as unknown as SupabaseClient, auth, from, rpc, cabeceras, cambiarCuenta, perderSesion, retenerPerfiles, deposito, subidas }
+  const functions = {
+    invoke: vi.fn(async (nombre: string, o: { body?: unknown } = {}) =>
+      opciones.funciones ? opciones.funciones(nombre, o) : { data: null, error: { name: 'FunctionsFetchError', message: 'sin función' } }),
+  }
+  return { cliente: { auth, from, rpc, storage, functions } as unknown as SupabaseClient, functions, auth, from, rpc, cabeceras, cambiarCuenta, perderSesion, retenerPerfiles, deposito, subidas }
 }

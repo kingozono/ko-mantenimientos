@@ -20,14 +20,21 @@ export function tablasTaller() {
       fila(8, 61, 'EN_TALLER', { anulado: true }),                                  // anulada: no
       fila(9, 64, 'EN_TALLER', equipo(907, 'Generador ficticio D', null)),          // trabajo cerrado: no
       fila(10, 62, 'ENTREGADO', equipo(908, 'Generador ficticio B', null)),        // ya entregado: no
+      fila(11, 65, 'TERMINADO', equipo(909, 'Matainsectos ficticio E', null)),     // trabajo en el centro: no
+      fila(12, 65, 'EN_TALLER', equipo(910, 'Matainsectos ficticio E', null)),     // (ni aunque diga «en taller»)
     ] as Record<string, unknown>[],
     v_trabajos_progreso: [
       { trabajo_id: 61, plan_id: '9001-01-01', estado: 'ABIERTO', nivel_detalle: 'IDENTIFICADOS' },
       { trabajo_id: 62, plan_id: '9001-02-01', estado: 'ABIERTO', nivel_detalle: 'MIXTO' },
       { trabajo_id: 63, plan_id: '9001-03-01', estado: 'ABIERTO', nivel_detalle: 'IDENTIFICADOS' },
       { trabajo_id: 64, plan_id: '9001-04-01', estado: 'CERRADO', nivel_detalle: 'IDENTIFICADOS' },
+      { trabajo_id: 65, plan_id: '9001-05-01', estado: 'ABIERTO', nivel_detalle: 'IDENTIFICADOS' },
     ] as Record<string, unknown>[],
-    planes: [1, 2, 3, 4].map((n) => ({ id: `9001-0${n}-01`,
+    trabajos: [
+      ...[61, 62, 63, 64].map((id) => ({ id, donde_se_hace: 'TALLER' })),
+      { id: 65, donde_se_hace: 'CENTRO' },                                          // mantenimiento en el centro
+    ] as Record<string, unknown>[],
+    planes: [1, 2, 3, 4, 5].map((n) => ({ id: `9001-0${n}-01`,
       centros: { nombre: `Centro ficticio 0${n}`, clientes: { nombre: 'Cliente ficticio 9001' } } })) as Record<string, unknown>[],
   }
 }

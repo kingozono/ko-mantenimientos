@@ -38,10 +38,14 @@ export async function cargarTaller(cliente: SupabaseClient): Promise<TrabajoTall
     .filter((f) => !f.anulado && SITUACIONES_TALLER.includes(f.situacion))
   const ids = [...new Set(filas.map((f) => f.trabajo_id))]
   if (ids.length === 0) return []
-  const progreso = comprobar(await cliente.from('v_trabajos_progreso')
-    .select('trabajo_id, plan_id, estado, nivel_detalle').in('trabajo_id', ids)) as
-    { trabajo_id: number; plan_id: string; estado: string; nivel_detalle: NivelDetalle }[]
-  const abiertos = progreso.filter((p) => p.estado === 'ABIERTO')
+  // Solo los trabajos que se hacen en el taller: en uno del centro el equipo nunca sale del cliente
+  // (su «terminado» no es una entrega pendiente).
+  const [progreso, enTaller] = await Promise.all([
+    cliente.from('v_trabajos_progreso').select('trabajo_id, plan_id, estado, nivel_detalle').in('trabajo_id', ids).then(comprobar),
+    cliente.from('trabajos').select('id, donde_se_hace').in('id', ids).eq('donde_se_hace', 'TALLER').then(comprobar),
+  ]) as [{ trabajo_id: number; plan_id: string; estado: string; nivel_detalle: NivelDetalle }[], { id: number; donde_se_hace: string }[]]
+  const taller = new Set((enTaller ?? []).filter((t) => t.donde_se_hace === 'TALLER').map((t) => t.id))
+  const abiertos = (progreso ?? []).filter((p) => p.estado === 'ABIERTO' && taller.has(p.trabajo_id))
   const planes = abiertos.length === 0 ? [] : comprobar(await cliente.from('planes')
     .select('id, centros(nombre, clientes(nombre))').in('id', [...new Set(abiertos.map((p) => p.plan_id))])) as unknown as
     { id: string; centros: { nombre: string | null; clientes: { nombre: string } | null } | null }[]

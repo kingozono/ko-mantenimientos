@@ -33,7 +33,18 @@ describe('Taller', () => {
     expect(await screen.findByRole('article', { name: 'Trabajo 61' })).toHaveTextContent('2 por terminar')
     expect(trabajo(63)).toHaveTextContent('Todo terminado')
     expect(screen.queryByRole('article', { name: 'Trabajo 64' })).toBeNull()
+    expect(screen.queryByRole('article', { name: 'Trabajo 65' })).toBeNull()
     expect(trabajo(62)).toHaveTextContent('Cliente ficticio 9001 · Centro ficticio 02')
+  })
+
+  it('solo trabajos del taller: de dos abiertos, el que se hace en el centro no sale', async () => {
+    const tablas = tablasTaller()
+    tablas.trabajo_equipos = tablas.trabajo_equipos.filter((f) => f.trabajo_id === 61 || f.trabajo_id === 65)
+    const t = await cargarTaller(clienteFalso({ tablas }).cliente)
+    expect(t.map((x) => x.trabajo_id)).toEqual([61])
+    // Si el de 61 también pasara a hacerse en el centro, el taller queda vacío.
+    tablas.trabajos.find((x) => x.id === 61)!.donde_se_hace = 'CENTRO'
+    expect(await cargarTaller(clienteFalso({ tablas }).cliente)).toEqual([])
   })
 
   it('terminar uno y dejar otro pendiente: entran en la cola sin cobertura', async () => {

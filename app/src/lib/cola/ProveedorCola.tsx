@@ -3,7 +3,7 @@
 // mientras quede algo pendiente. Nunca dos envíos a la vez (ni entre pestañas).
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import type { SupabaseClient } from '@supabase/supabase-js'
-import { AlmacenIndexedDB, pedirPersistencia, type Almacen } from './almacen'
+import { AlmacenIndexedDB, pedirPersistencia, type Almacen, type AvisoAlmacen } from './almacen'
 import { enviarConSupabase, enviarPendientes, limpiarAntiguas, type EnviarRpc } from './envio'
 import type { Anotacion, MotivoParada, Operacion, TablaFoto } from './tipos'
 import { prepararFoto } from '../fotos'
@@ -50,7 +50,12 @@ type Props = {
 }
 
 export function ProveedorCola({ cliente, usuarioId, almacen: almacenProp, enviar: enviarProp, intervaloMs = 20_000, alCaducarSesion, children }: Props) {
-  const almacen = useMemo(() => almacenProp ?? new AlmacenIndexedDB(), [almacenProp])
+  const [avisoAlmacen, setAvisoAlmacen] = useState<AvisoAlmacen>(null)
+  const almacen = useMemo(() => almacenProp ?? new AlmacenIndexedDB(indexedDB, (a) => {
+    setAvisoAlmacen(a)
+    if (a === null) void releerRef.current?.()          // al desbloquearse, se ve lo guardado
+  }), [almacenProp])
+  const releerRef = useRef<(() => Promise<void>) | null>(null)
   const enviar = useMemo(() => enviarProp ?? enviarConSupabase(cliente, almacen), [enviarProp, cliente, almacen])
   const [todas, setTodas] = useState<Anotacion[]>([])
   const [enviando, setEnviando] = useState(false)
@@ -62,6 +67,7 @@ export function ProveedorCola({ cliente, usuarioId, almacen: almacenProp, enviar
   caducada.current = alCaducarSesion
 
   const releer = useCallback(async () => setTodas(await almacen.todas()), [almacen])
+  releerRef.current = releer
 
   const enviarAhora = useCallback((): Promise<void> => {
     // En cola detrás del envío anterior: nunca dos a la vez en esta pestaña.
@@ -184,5 +190,16 @@ export function ProveedorCola({ cliente, usuarioId, almacen: almacenProp, enviar
     enviarAhora,
   }), [mias, pendientes, pendientesOtros, enviando, parada, anotar, anotarFoto, enviarAhora])
 
-  return <Contexto.Provider value={valor}>{children}</Contexto.Provider>
+  return (
+    <Contexto.Provider value={valor}>
+      {avisoAlmacen && (
+        <p className="error error-flotante" role="alert">
+          {avisoAlmacen === 'bloqueada'
+            ? 'Hay otra pestaña de KO-MTO abierta con una versión anterior. Ciérrala o recárgala: hasta entonces lo que anotes espera y no se pierde.'
+            : 'Se ha abierto una versión nueva de KO-MTO en otra pestaña. Recarga esta para seguir anotando.'}
+        </p>
+      )}
+      {children}
+    </Contexto.Provider>
+  )
 }

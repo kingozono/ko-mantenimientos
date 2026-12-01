@@ -24,7 +24,18 @@ function pedir<T>(r: IDBRequest<T>): Promise<T> {
   })
 }
 
-function abrir(fabrica: IDBFactory): Promise<IDBDatabase> {
+/**
+ * Avisos del almacén para la pantalla:
+ *  - 'bloqueada': otra pestaña tiene abierta la base con una versión anterior de la app y no deja
+ *    actualizarla. Se espera (la apertura sigue en curso y termina sola al cerrar o recargar esa
+ *    pestaña); mientras tanto, lo anotado espera también.
+ *  - 'obsoleta': otra pestaña abrió una versión NUEVA de la app; esta cierra su conexión para no
+ *    bloquearla y hay que recargar.
+ *  - null: todo normal.
+ */
+export type AvisoAlmacen = 'bloqueada' | 'obsoleta' | null
+
+function abrir(fabrica: IDBFactory, alAviso?: (a: AvisoAlmacen) => void): Promise<IDBDatabase> {
   return new Promise((ok, mal) => {
     const r = fabrica.open(BD, VERSION)
     r.onupgradeneeded = () => {
@@ -32,19 +43,41 @@ function abrir(fabrica: IDBFactory): Promise<IDBDatabase> {
       if (!bd.objectStoreNames.contains(TABLA)) bd.createObjectStore(TABLA, { keyPath: 'clave' })
       if (!bd.objectStoreNames.contains(FOTOS)) bd.createObjectStore(FOTOS)
     }
-    r.onsuccess = () => ok(r.result)
+    r.onsuccess = () => { alAviso?.(null); ok(r.result) }
     r.onerror = () => mal(r.error)
-    r.onblocked = () => mal(new Error('La base de datos del móvil está bloqueada por otra pestaña'))
+    // No es un error: la apertura sigue en curso y termina cuando la otra pestaña suelta la base.
+    r.onblocked = () => alAviso?.('bloqueada')
   })
 }
 
 export class AlmacenIndexedDB implements Almacen {
-  private bd: Promise<IDBDatabase>
-  constructor(fabrica: IDBFactory = indexedDB) {
-    this.bd = abrir(fabrica)
+  private bd: Promise<IDBDatabase> | null = null
+  private readonly fabrica: IDBFactory
+  private readonly alAviso?: (a: AvisoAlmacen) => void
+  constructor(fabrica: IDBFactory = indexedDB, alAviso?: (a: AvisoAlmacen) => void) {
+    this.fabrica = fabrica
+    this.alAviso = alAviso
+    void this.conexion().catch(() => undefined)        // se abre ya; un fallo se reintenta al usarla
+  }
+  /** Conexión abierta (o en curso). Si falla o se cierra, la siguiente llamada vuelve a abrir. */
+  private conexion(): Promise<IDBDatabase> {
+    if (!this.bd) {
+      const p: Promise<IDBDatabase> = abrir(this.fabrica, this.alAviso).then((bd) => {
+        // Otra pestaña con una versión nueva quiere actualizar la base: soltarla para no bloquearla.
+        bd.onversionchange = () => {
+          bd.close()
+          if (this.bd === p) this.bd = null
+          this.alAviso?.('obsoleta')
+        }
+        return bd
+      })
+      p.catch(() => { if (this.bd === p) this.bd = null })
+      this.bd = p
+    }
+    return this.bd
   }
   private async tabla(modo: IDBTransactionMode, nombre = TABLA) {
-    return (await this.bd).transaction(nombre, modo).objectStore(nombre)
+    return (await this.conexion()).transaction(nombre, modo).objectStore(nombre)
   }
   async todas() {
     const filas = await pedir((await this.tabla('readonly')).getAll() as IDBRequest<Anotacion[]>)

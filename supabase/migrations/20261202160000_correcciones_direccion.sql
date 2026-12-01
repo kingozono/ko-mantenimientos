@@ -116,18 +116,26 @@ begin
     select cl.id as cliente_id, x.*
     from jsonb_to_recordset(v_centros) as x(
       codigo_erp text, numero text, nombre text, direccion text, codigo_postal text,
-      poblacion text, telefono text, contacto text, estado_direccion text)
+      poblacion text, telefono text, contacto text, estado_direccion text, procedencia text, correccion jsonb)
     join public.clientes cl on cl.codigo_erp = x.codigo_erp
+  ), raw2 as (
+    -- Si el Excel trae una corrección (MANUAL / ENVIO_LIDER / FICHA), sus valores son los que se usan
+    -- también en centros, para que la ficha y la ruta muestren lo mismo.
+    select r.*,
+      coalesce(case when r.procedencia is not null then nullif(btrim(r.correccion ->> 'direccion'), '') end, r.direccion) as dir_usa,
+      coalesce(case when r.procedencia is not null then nullif(btrim(r.correccion ->> 'codigo_postal'), '') end, r.codigo_postal) as cp_usa,
+      coalesce(case when r.procedencia is not null then nullif(btrim(r.correccion ->> 'poblacion'), '') end, r.poblacion) as pob_usa
+    from raw r
   ), src as (
     select r.cliente_id, r.numero, r.nombre,
-      case when migracion.fn_campo_protegido(t0.id, 'direccion')     then t0.direccion     else r.direccion end as direccion,
-      case when migracion.fn_campo_protegido(t0.id, 'codigo_postal') then t0.codigo_postal else r.codigo_postal end as codigo_postal,
-      case when migracion.fn_campo_protegido(t0.id, 'poblacion')     then t0.poblacion     else r.poblacion end as poblacion,
+      case when migracion.fn_campo_protegido(t0.id, 'direccion')     then t0.direccion     else r.dir_usa end as direccion,
+      case when migracion.fn_campo_protegido(t0.id, 'codigo_postal') then t0.codigo_postal else r.cp_usa end as codigo_postal,
+      case when migracion.fn_campo_protegido(t0.id, 'poblacion')     then t0.poblacion     else r.pob_usa end as poblacion,
       case when migracion.fn_campo_protegido(t0.id, 'telefono')      then t0.telefono      else r.telefono end as telefono,
       case when migracion.fn_campo_protegido(t0.id, 'contacto')      then t0.contacto      else r.contacto end as contacto,
       case when migracion.fn_campo_protegido(t0.id, 'direccion')     then t0.estado_direccion
            else coalesce(r.estado_direccion, t0.estado_direccion, 'POR CONFIRMAR') end as estado_direccion
-    from raw r
+    from raw2 r
     left join public.centros t0 on t0.cliente_id = r.cliente_id and t0.numero = r.numero
   ), up as (
     insert into public.centros as t

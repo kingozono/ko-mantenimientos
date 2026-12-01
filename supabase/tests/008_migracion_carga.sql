@@ -37,7 +37,7 @@ select is(migracion.fn_cargar_excel((select datos from carga where n = 1)),
   '{"clientes": {"nuevos": 1, "actualizados": 0}, "centros": {"nuevos": 2, "actualizados": 0},
     "planes": {"nuevos": 2, "actualizados": 0},
     "servicios": {"nuevos": 3, "sin_cambios": 0, "reactivados": 0, "anulados": 0},
-    "correcciones": {"nuevas": 0, "sustituidas": 0, "respetadas_app": 0}}\'::jsonb,
+    "correcciones": {"nuevas": 0, "sustituidas": 0, "respetadas_app": 0}}'::jsonb,
   '1. primera carga: 1 cliente, 2 centros, 2 planes, 3 servicios');
 select is((select count(*)::int from public.servicios where origen = 'MIGRACION'), 3,
   '2. los servicios se crean con origen MIGRACION');
@@ -51,7 +51,7 @@ select is(migracion.fn_cargar_excel((select datos from carga where n = 1)),
   '{"clientes": {"nuevos": 0, "actualizados": 0}, "centros": {"nuevos": 0, "actualizados": 0},
     "planes": {"nuevos": 0, "actualizados": 0},
     "servicios": {"nuevos": 0, "sin_cambios": 3, "reactivados": 0, "anulados": 0},
-    "correcciones": {"nuevas": 0, "sustituidas": 0, "respetadas_app": 0}}\'::jsonb,
+    "correcciones": {"nuevas": 0, "sustituidas": 0, "respetadas_app": 0}}'::jsonb,
   '5. repetir la carga: nada nuevo ni actualizado');
 select is((select count(*)::int from public.servicios), 3, '6. repetir no duplica servicios');
 select is((select count(*)::int from public.eventos), 3, '7. repetir no añade eventos');
@@ -76,7 +76,7 @@ select is(migracion.fn_cargar_excel((select datos from carga where n = 2)),
   '{"clientes": {"nuevos": 0, "actualizados": 1}, "centros": {"nuevos": 0, "actualizados": 1},
     "planes": {"nuevos": 0, "actualizados": 1},
     "servicios": {"nuevos": 1, "sin_cambios": 1, "reactivados": 0, "anulados": 2},
-    "correcciones": {"nuevas": 0, "sustituidas": 0, "respetadas_app": 0}}\'::jsonb,
+    "correcciones": {"nuevas": 0, "sustituidas": 0, "respetadas_app": 0}}'::jsonb,
   '8. carga con cambios: actualiza lo cambiado, crea 1 servicio y anula 2');
 select is((select count(*)::int from public.servicios where anulado), 2,
   '9. lo que ya no está en el Excel queda anulado (baja lógica), no borrado');

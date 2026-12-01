@@ -4,5 +4,5 @@ import type { RutaPantalla } from './tipos'
 
 export const rutas: RutaPantalla[] = [
   { ruta: 'ruta', elemento: ({ cliente }) => <SoloTecnico>{(id) => <RutaDia cliente={cliente} usuarioId={id} />}</SoloTecnico>,
-    menu: { texto: 'Ruta', orden: 20, para: 'tecnico', icono: 'ruta' } },
+    menu: { texto: 'Ruta', orden: 20, para: 'tecnico', icono: 'ruta', ayuda: 'Paradas del día: cómo llegar, llamar y registrar la recogida o la entrega' } },
 ]

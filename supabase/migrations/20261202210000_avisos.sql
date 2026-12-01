@@ -239,6 +239,36 @@ revoke all on public.v_avisos from public, anon;
 grant select on public.v_avisos to authenticated;
 
 -- ---------------------------------------------------------------------------
+-- 5 bis. Efecto de los avisos en vencimientos: solo indicadores por plan
+--    SECURITY DEFINER para que el cálculo no dependa de qué avisos deja ver RLS a cada perfil
+--    (revisión de #123). No devuelve ningún detalle del aviso. Una cuenta conectada necesita
+--    perfil activo; las conexiones de servidor (sin cuenta) lo usan para la vista y las cargas.
+-- ---------------------------------------------------------------------------
+create function public.fn_avisos_efecto(p_hoy date)
+returns table (plan_id text, incidencia boolean, p1 boolean)
+language plpgsql
+stable
+security definer
+set search_path = ''
+as $$
+begin
+  if auth.uid() is not null and public.fn_mi_rol() is null then
+    return;
+  end if;
+  return query
+  select v.plan_id,
+         bool_or(v.tipo = 'INCIDENCIA'),
+         bool_or(v.tipo in ('INCIDENCIA', 'PEDIDO_MANTENIMIENTO'))
+  from public.avisos v
+  where v.estado = 'ABIERTO' and v.plan_id is not null
+    and v.recibido_en::date <= p_hoy
+  group by v.plan_id;
+end;
+$$;
+revoke all on function public.fn_avisos_efecto(date) from public, anon;
+grant execute on function public.fn_avisos_efecto(date) to authenticated;
+
+-- ---------------------------------------------------------------------------
 -- 6. fn_vencimientos: los avisos abiertos cuentan en «reclama» y en la prioridad
 --    (mismo tipo devuelto; la vista v_vencimientos no cambia)
 -- ---------------------------------------------------------------------------
@@ -302,14 +332,10 @@ as $$
   ),
   -- Avisos abiertos (#113): una INCIDENCIA hace que el plan reclame; una INCIDENCIA o un
   -- PEDIDO_MANTENIMIENTO lo ponen en P1 mientras sigan abiertos. La reclamación del Excel se respeta.
+  -- Solo los indicadores, calculados sin los permisos de fila de avisos: así oficina y técnico
+  -- ven la misma prioridad para el mismo plan, y el técnico sigue sin ver el detalle del aviso.
   avisos_abiertos as (
-    select v.plan_id,
-           bool_or(v.tipo = 'INCIDENCIA') as incidencia,
-           bool_or(v.tipo in ('INCIDENCIA', 'PEDIDO_MANTENIMIENTO')) as p1
-    from public.avisos v
-    where v.estado = 'ABIERTO' and v.plan_id is not null
-      and v.recibido_en::date <= p_hoy
-    group by v.plan_id
+    select e.plan_id, e.incidencia, e.p1 from public.fn_avisos_efecto(p_hoy) e
   ),
   base as (
     select

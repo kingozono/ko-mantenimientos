@@ -1,7 +1,7 @@
 -- Encargo #113 · Avisos (llamadas recibidas). Solo datos ficticios (cliente 9001).
 begin;
 create extension if not exists pgtap with schema extensions;
-select plan(20);
+select plan(24);
 
 insert into auth.users (id) values ('00000000-0000-0000-0000-0000000024a1'), ('00000000-0000-0000-0000-0000000024a2'),
   ('00000000-0000-0000-0000-0000000024a3');
@@ -75,9 +75,29 @@ set local role authenticated;
 select pg_temp.como('00000000-0000-0000-0000-0000000024a2');
 insert into k values ('te_reg', pg_temp.intentar($$select public.fn_aviso_registrar('00000000-0000-0000-0000-0000000024c1', 'INCIDENCIA', '9001-01-01', null, null, null, 'x')$$));
 insert into k values ('te_ve', (select string_agg(tipo, ',') from public.avisos));
+insert into k values ('te_v1', pg_temp.v('9001-01-01'));
+insert into k values ('te_v2', pg_temp.v('9001-02-01'));
 reset role;
+-- La misma consulta como oficina
+set local role authenticated;
+select pg_temp.como('00000000-0000-0000-0000-0000000024a1');
+insert into k values ('of_v1', pg_temp.v('9001-01-01'));
+insert into k values ('of_v2', pg_temp.v('9001-02-01'));
+reset role;
+-- Sin perfil activo, el efecto no devuelve nada
+update public.usuarios set activo = false where id = '00000000-0000-0000-0000-0000000024a2';
+set local role authenticated;
+select pg_temp.como('00000000-0000-0000-0000-0000000024a2');
+insert into k values ('inactivo', (select count(*)::text from public.fn_avisos_efecto(current_date)));
+reset role;
+update public.usuarios set activo = true where id = '00000000-0000-0000-0000-0000000024a2';
 select is((select v from k where n = 'te_reg'), 'Solo oficina y administración registran avisos', '13. el técnico no registra avisos');
 select is((select v from k where n = 'te_ve'), 'REPARACION', '14. el técnico solo ve los avisos de sus trabajos');
+select is((select v from k where n = 'te_v1'), (select v from k where n = 'of_v1'),
+  '14b. incidencia sin trabajo: el técnico ve la misma prioridad que oficina');
+select is((select v from k where n = 'te_v1'), 'P1 true', '14c. … que es P1 y reclama');
+select is((select v from k where n = 'te_v2'), 'P1 false', '14d. pedido de mantenimiento sin trabajo: también P1 para el técnico');
+select is((select v from k where n = 'inactivo'), '0', '14e. sin perfil activo, el efecto de los avisos no devuelve nada');
 
 -- ===== Presupuesto enviado y cierre =====
 set local role authenticated;

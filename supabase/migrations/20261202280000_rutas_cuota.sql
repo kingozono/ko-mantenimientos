@@ -2,7 +2,7 @@
 -- Ordenar paradas (optimizeWaypointOrder) se factura en Google como «Compute Routes Pro», con 5.000
 -- consultas gratis al mes (las 10.000 son de las consultas básicas, sin ordenar). La función del servidor
 -- `ruta-optimizar` pide permiso aquí antes de cada consulta: si el mes ya llegó al tope, no llama a
--- Google y la pantalla ofrece el orden manual con enlace a Maps. Tope por defecto: 4.500 (margen).
+-- Google y la pantalla ofrece el orden manual con enlace a Maps. Tope por defecto: 4.900 (decisión de administración del 01/12/2026).
 -- Solo oficina y administración. Repositorio público: sin datos.
 
 create table public.rutas_consultas (
@@ -17,7 +17,7 @@ grant select on public.rutas_consultas to authenticated;
 create policy oficina_lee on public.rutas_consultas for select to authenticated
   using ((select public.fn_es_oficina()));
 
-create function public.fn_ruta_cuota_consumir(p_tope integer default 4500)
+create function public.fn_ruta_cuota_consumir(p_tope integer default 4900)
 returns boolean
 language plpgsql
 security definer

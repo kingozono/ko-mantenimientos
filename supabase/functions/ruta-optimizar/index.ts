@@ -2,7 +2,7 @@
 // · Solo oficina y administración (con su sesión). La clave de Google vive en el panel de secretos
 //   de Supabase (GOOGLE_ROUTES_API_KEY), nunca en el código ni en el navegador.
 // · A Google solo van direcciones (reglas en app/src/lib/rutaGoogle.ts, probadas con vitest).
-// · Cuota mensual en la base de datos (fn_ruta_cuota_consumir, tope 4.500): al llegar al tope, no se llama
+// · Cuota mensual en la base de datos (fn_ruta_cuota_consumir, tope 4.900): al llegar al tope, no se llama
 //   a Google. Ordenar paradas es «Compute Routes Pro»: 5.000 consultas gratis al mes.
 // · Sin Google (sin clave, sin cuota o con error) se devuelve origen 'SIN_GOOGLE', el orden manual y un
 //   enlace a Maps: nunca se presenta como resultado de Google.

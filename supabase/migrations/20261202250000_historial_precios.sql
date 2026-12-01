@@ -3,9 +3,9 @@
 -- albaran_lineas_erp con migracion.fn_cargar_albaran_lineas, solo desde el conector (como la carga
 -- del Excel). Cada línea queda unida a su cliente y, si la dirección de envío coincide con un único
 -- centro del cliente (código postal y dirección normalizada), a ese centro.
--- La propuesta de precio (fn_pedido_lineas_propuesta) toma, para cada artículo y cliente, el precio
--- más reciente entre los pedidos de KO-MTO y los albaranes del ERP. Del albarán se propone el precio
--- unitario neto (PVP con su descuento), que es lo que pagó el cliente.
+-- La propuesta de precio (fn_pedido_lineas_propuesta) toma, para cada artículo y cliente, el del
+-- último pedido de KO-MTO y, si no hay, el del último albarán del ERP. Del albarán se propone el
+-- precio unitario neto (PVP con su descuento), que es lo que pagó el cliente.
 -- Nada se borra: repetir la carga no duplica (huella por línea).
 -- Repositorio público: sin datos (los datos se cargan solo en Supabase, nunca aquí).
 
@@ -41,7 +41,10 @@ create policy oficina_lee on public.albaran_lineas_erp for select to authenticat
 -- ---------------------------------------------------------------------------
 -- 2. Carga (solo conector; ni la app ni service_role)
 --    p_lineas: [{cliente, fecha (AAAA-MM-DD), albaran, referencia, descripcion, cantidad, pvp, dto,
---               neto, direccion, cp, poblacion, provincia}, …] con números en formato 1234.56
+--               neto, direccion, cp, poblacion, provincia, aparicion}, …] con números en formato 1234.56
+--    aparicion: nº de veces que esa misma línea ha salido ya en la exportación COMPLETA (1, 2…),
+--    calculado antes de partirla en lotes. Así dos líneas idénticas de un albarán son dos aunque
+--    caigan en lotes distintos. Si falta, se numera dentro de la llamada (solo vale sin lotes).
 -- ---------------------------------------------------------------------------
 create function migracion.fn_normaliza_direccion(p text)
 returns text
@@ -82,7 +85,8 @@ begin
          round((x.l ->> 'neto')::numeric * 100)::integer           as neto_centimos,
          btrim(x.l ->> 'cp')                                       as cp,
          migracion.fn_normaliza_direccion(x.l ->> 'direccion')     as dir_norm,
-         md5(x.l::text)                                            as h
+         md5((x.l - 'aparicion')::text)                            as h,
+         (x.l ->> 'aparicion')::integer                            as aparicion
   from jsonb_array_elements(p_lineas) with ordinality as x(l, ord);
 
   -- Cliente por código del ERP (sin ceros a la izquierda, como en la carga del Excel)
@@ -109,9 +113,12 @@ begin
    where m.ord = _l.ord;
   -- Huella: la línea + cuántas veces ha salido ya igual en el fichero (dos líneas idénticas en un
   -- albarán son dos líneas)
-  update _l set huella = n.h || '-' || n.rn
-    from (select ord, h, row_number() over (partition by h order by ord) as rn from _l) n
+  update _l set huella = n.h || '-' || coalesce(n.aparicion, n.rn)
+    from (select ord, h, aparicion, row_number() over (partition by h order by ord) as rn from _l) n
    where n.ord = _l.ord;
+  if exists (select 1 from _l group by huella having count(*) > 1) then
+    raise exception 'Hay líneas repetidas con la misma aparición: revisa la numeración del lote';
+  end if;
 
   select count(*) into v_sin_cli from _l where cliente_id is null;
 
@@ -141,9 +148,9 @@ revoke all on function migracion.fn_cargar_albaran_lineas(jsonb) from public, an
 -- 3. Propuesta de líneas: segundo origen del precio (albaranes del ERP)
 --    Cambia el tipo devuelto (columna nueva precio_origen), así que se vuelve a crear.
 --    · Artículos y cantidades: los del último pedido del plan en KO-MTO.
---    · Precio de cada artículo: el más reciente para el cliente entre pedidos de KO-MTO
---      (precio_origen = 'PEDIDO', con el plan) y albaranes del ERP (precio_origen = 'ALBARAN',
---      precio unitario neto, solo líneas con cantidad y precio mayores que 0).
+--    · Precio de cada artículo: el del último pedido de KO-MTO del cliente (precio_origen = 'PEDIDO',
+--      con el plan); si no hay ninguno, el del último albarán del ERP (precio_origen = 'ALBARAN',
+--      precio unitario neto, solo líneas con cantidad y precio neto mayores que 0).
 --    · Sin pedido anterior en el plan: los artículos del cliente con su último precio, sin cantidad
 --      (origen = 'CLIENTE'); primero los del mismo centro.
 -- ---------------------------------------------------------------------------
@@ -175,18 +182,22 @@ as $$
     where not pl.anulada
     union all
     -- Albaranes del ERP del cliente: precio unitario neto (PVP con su descuento)
-    select upper(a.referencia), a.referencia, a.descripcion,
-           round(a.pvp_centimos * (10000 - a.dto_centesimas) / 10000.0)::integer,
-           null::text, a.fecha, a.fecha::timestamptz, 'ALBARAN'::text,
-           (a.centro_id = c.centro_id)
-    from public.albaran_lineas_erp a
-    join cliente c on c.cliente_id = a.cliente_id
-    where a.cantidad_centesimas > 0 and a.pvp_centimos > 0
+    select upper(n.referencia), n.referencia, n.descripcion, n.neto_unitario,
+           null::text, n.fecha, n.fecha::timestamptz, 'ALBARAN'::text,
+           (n.centro_id = c.centro_id)
+    from (
+      select a.*, round(a.pvp_centimos::numeric * (10000 - a.dto_centesimas) / 10000)::integer as neto_unitario
+      from public.albaran_lineas_erp a
+      where a.cantidad_centesimas > 0
+    ) n
+    join cliente c on c.cliente_id = n.cliente_id
+    where n.neto_unitario > 0          -- sin abonos, ceros ni líneas bonificadas al 100 %
   ),
   precios as (
+    -- El precio fijado en un pedido de KO-MTO manda; el albarán solo si no hay pedido (#117).
     select distinct on (k.ref) k.*
     from candidatos k
-    order by k.ref, k.fecha desc, k.momento desc
+    order by k.ref, (k.precio_origen = 'PEDIDO') desc, k.fecha desc, k.momento desc
   ),
   ultimo as (
     select w.id

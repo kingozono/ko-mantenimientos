@@ -6,8 +6,15 @@
 --   Nadie las cambia ni las borra (no hay políticas de update ni delete).
 -- · fn_foto_registrar(clave, ruta): idempotente por clave; la foto queda ENVIADA solo si el fichero
 --   ya está en el depósito (si no, error y el móvil lo reintenta).
+-- · public.fotos deja de admitir escritura directa desde la app (ni oficina): la única vía es
+--   fn_foto_registrar, que comprueba el fichero y deja el evento.
 -- Cambio de permisos (storage) autorizado por administración el 01/12/2026 («todos los permisos»).
 -- Repositorio público: sin datos.
+
+-- Sin escritura directa en public.fotos: ni insert ni update desde la app.
+revoke insert, update on public.fotos from authenticated;
+drop policy oficina_crea on public.fotos;
+drop policy oficina_cambia on public.fotos;
 
 insert into storage.buckets (id, name, public, file_size_limit, allowed_mime_types)
 values ('fotos', 'fotos', false, 8388608, array['image/jpeg', 'image/png', 'image/webp'])

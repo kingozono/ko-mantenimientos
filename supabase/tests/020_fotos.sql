@@ -2,7 +2,7 @@
 -- Solo datos ficticios (cliente 9001).
 begin;
 create extension if not exists pgtap with schema extensions;
-select plan(14);
+select plan(16);
 
 insert into auth.users (id) values
   ('00000000-0000-0000-0000-0000000000f1'), ('00000000-0000-0000-0000-0000000000f2'), ('00000000-0000-0000-0000-0000000000f3');
@@ -59,6 +59,10 @@ reset role;
 set local role authenticated;
 select set_config('request.jwt.claims', '{"sub":"00000000-0000-0000-0000-0000000000f3","role":"authenticated"}', true);
 insert into r values ('of_ve', (select count(*)::text from storage.objects where bucket_id = 'fotos'));
+insert into r values ('of_inserta', pg_temp.intentar($$insert into public.fotos (ruta_storage, tabla, registro_id, estado_envio, clave_operacion)
+  values ('trabajo_equipos/1/00000000-0000-0000-0000-00000000c0ff.jpg', 'trabajo_equipos', 1, 'ENVIADA', '00000000-0000-0000-0000-00000000c0ff')$$));
+insert into r values ('of_registra_sin_fichero', pg_temp.intentar(format($$select public.fn_foto_registrar('00000000-0000-0000-0000-00000000c0fe', %L)$$,
+  pg_temp.ruta('00000000-0000-0000-0000-00000000c0fe'))));
 reset role;
 
 select ok((select v from r where n = 't1_registra_antes') like 'La foto todavía no está subida%',
@@ -77,6 +81,10 @@ select is((select v from r where n = 't1_ve'), '1', '11. el técnico ve la foto 
 select ok((select v from r where n = 't2_sube') <> 'ok', '12. otro técnico no sube fotos a un trabajo ajeno');
 select is((select v from r where n = 't2_ve'), '0', '13. ni las ve');
 select is((select v from r where n = 'of_ve'), '1', '14. oficina ve todas');
+select ok((select v from r where n = 'of_inserta') <> 'ok', '15. oficina no puede escribir directamente en fotos');
+select ok((select v from r where n = 'of_registra_sin_fichero') like 'La foto todavía no está subida%'
+          and (select count(*)::int from public.fotos) = 1,
+          '16. oficina tampoco registra como ENVIADA una ruta sin fichero');
 
 select * from finish();
 rollback;

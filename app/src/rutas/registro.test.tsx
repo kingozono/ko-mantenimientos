@@ -11,7 +11,7 @@ describe('registro de rutas', () => {
     const rutas = RUTAS.map((r) => r.ruta)
     expect(new Set(rutas).size).toBe(rutas.length)
     expect([...rutas].sort()).toEqual(
-      ['', 'anotaciones', 'centros-revisar', 'llamadas', 'planes/:planId', 'ruta', 'salidas', 'salidas/:salidaId', 'salidas/nueva', 'trabajos/:trabajoId/recogida', 'vencimientos'])
+      ['', 'anotaciones', 'centros-revisar', 'llamadas', 'planes/:planId', 'ruta', 'salidas', 'salidas/:salidaId', 'salidas/nueva', 'trabajos/:trabajoId/entrega', 'trabajos/:trabajoId/recogida', 'vencimientos'])
   })
 
   it('el menú de cada rol, en orden', () => {

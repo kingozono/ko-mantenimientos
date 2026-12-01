@@ -1,0 +1,311 @@
+// Pantalla del técnico: entrega (#31). Entregar al cliente los equipos terminados y registrar el
+// resultado del trabajo. Las dos cosas van por la cola del móvil y funcionan sin cobertura.
+// El ajuste de alcance (con motivo) necesita cobertura: no está en la cola.
+import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react'
+import { Link, useParams } from 'react-router-dom'
+import type { SupabaseClient } from '@supabase/supabase-js'
+import { useCola } from '../lib/cola/ProveedorCola'
+import { TEXTO_ESTADO, type Anotacion } from '../lib/cola/tipos'
+import { useSesion } from '../lib/sesion'
+import { hoyEnEspana } from '../lib/salidas'
+import { TEXTO_SITUACION, resumenDetalle, TEXTO_NIVEL } from '../lib/recogida'
+import { cargarEntrega, nombreFilaEntrega, type TrabajoEntrega } from '../lib/entrega'
+
+type Estado =
+  | { tipo: 'cargando' }
+  | { tipo: 'ok'; trabajo: TrabajoEntrega }
+  | { tipo: 'no_existe' }
+  | { tipo: 'sin_datos'; sinRed: boolean; mensaje: string }
+
+const CLASE: Record<Anotacion['estado'], string> = {
+  PENDIENTE: 'estado-ambar', REGISTRADA: 'estado-verde', CONFLICTO: 'estado-azul', RECHAZADA: 'estado-rojo',
+}
+const esSinRed = (m: string) => /failed to fetch|networkerror|network request failed|load failed/i.test(m) || !navigator.onLine
+
+export function Entrega({ cliente }: { cliente: SupabaseClient }) {
+  const { estado: sesion } = useSesion()
+  const { trabajoId } = useParams()
+  if (sesion.tipo !== 'dentro' || sesion.perfil.rol !== 'tecnico') {
+    return <section><h1>Solo para el técnico</h1><p>Esta pantalla es del técnico.</p></section>
+  }
+  // Una pantalla por usuario y trabajo: al cambiar de trabajo o de cuenta se monta otra, sin borradores.
+  return <PantallaEntrega key={`${sesion.perfil.id}:${trabajoId}`} cliente={cliente}
+    trabajoId={Number(trabajoId)} usuarioId={sesion.perfil.id} />
+}
+
+function PantallaEntrega({ cliente, trabajoId, usuarioId }: { cliente: SupabaseClient; trabajoId: number; usuarioId: string }) {
+  const { anotaciones, anotar } = useCola()
+  const [estado, setEstado] = useState<Estado>({ tipo: 'cargando' })
+  const [aviso, setAviso] = useState<string | null>(null)
+  const [error, setError] = useState<string | null>(null)
+  const [ocupado, setOcupado] = useState(false)
+  // Filas terminadas que NO se entregan ahora (por defecto se entregan todas).
+  const [seQuedan, setSeQuedan] = useState<ReadonlySet<number>>(new Set())
+  const [completo, setCompleto] = useState<'' | 'si' | 'no'>('')
+  const [periodicidad, setPeriodicidad] = useState('')
+  const [notas, setNotas] = useState('')
+
+  const anotacionesRef = useRef(anotaciones)
+  anotacionesRef.current = anotaciones
+  const [reflejadas, setReflejadas] = useState<ReadonlySet<string>>(new Set())
+  const delTrabajo = anotaciones.filter((a) => Number(a.args.trabajo_id) === trabajoId)
+
+  const leer = useCallback((silencioso = false) => {
+    let vivo = true
+    const vistas = new Set(anotacionesRef.current
+      .filter((a) => Number(a.args.trabajo_id) === trabajoId && a.estado === 'REGISTRADA').map((a) => a.clave))
+    if (!silencioso) setEstado({ tipo: 'cargando' })
+    cargarEntrega(cliente, trabajoId)
+      .then((t) => {
+        if (!vivo) return
+        setReflejadas(vistas)
+        setEstado(t ? { tipo: 'ok', trabajo: t } : { tipo: 'no_existe' })
+      })
+      .catch((e: Error) => {
+        if (!vivo || silencioso) return
+        const m = String(e?.message ?? e)
+        setEstado({ tipo: 'sin_datos', sinRed: esSinRed(m), mensaje: m })
+      })
+    return () => { vivo = false }
+  }, [cliente, trabajoId])
+  useEffect(() => leer(), [leer])
+
+  // Confirmada por el servidor después de leer: se vuelve a leer (sin «Cargando…»).
+  const claveNuevas = delTrabajo.filter((a) => a.estado === 'REGISTRADA' && !reflejadas.has(a.clave)).map((a) => a.clave).join(',')
+  const hayDatos = estado.tipo === 'ok'
+  useEffect(() => { if (claveNuevas && hayDatos) return leer(true) }, [claveNuevas, hayDatos, leer])
+
+  if (!Number.isInteger(trabajoId) || trabajoId <= 0) return <section><h1>Trabajo no válido</h1></section>
+  if (estado.tipo === 'cargando') return <p className="suave">Cargando el trabajo…</p>
+  if (estado.tipo === 'no_existe') return <section><h1>Trabajo {trabajoId}</h1><p>No existe o no es tuyo.</p></section>
+
+  const trabajo = estado.tipo === 'ok' ? estado.trabajo : null
+  const abierto = trabajo == null || trabajo.estado === 'ABIERTO'
+  const etiqueta = trabajo ? `${trabajo.plan_id} · trabajo ${trabajoId}` : `trabajo ${trabajoId}`
+  const sinReflejar = (a: Anotacion) => a.estado === 'PENDIENTE' || (a.estado === 'REGISTRADA' && !reflejadas.has(a.clave))
+  const entregas = delTrabajo.filter((a) => a.operacion === 'trabajo_entregar')
+  const entregaEnCurso = entregas.find(sinReflejar)
+  const resultados = delTrabajo.filter((a) => a.operacion === 'trabajo_registrar_resultado')
+  const resultadoEnCurso = resultados.find(sinReflejar)
+  const rechazadas = delTrabajo.filter((a) => a.estado === 'RECHAZADA'
+    && (a.operacion === 'trabajo_entregar' || a.operacion === 'trabajo_registrar_resultado'))
+
+  const terminadas = trabajo ? trabajo.filas.filter((f) => f.situacion === 'TERMINADO') : []
+  const aEntregar = terminadas.filter((f) => !seQuedan.has(f.id))
+  const sinCantidad = trabajo != null && trabajo.alcance == null
+
+  async function hacer(f: () => Promise<unknown>, ok: string) {
+    setOcupado(true)
+    setError(null)
+    setAviso(null)
+    try {
+      await f()
+      setAviso(ok)
+    } catch (e) {
+      setError((e as Error).message)
+    } finally {
+      setOcupado(false)
+    }
+  }
+
+  const entregar = () => {
+    // Sin datos: todas las terminadas (filas null). Con datos: las marcadas; todas → null.
+    const filas = !trabajo || aEntregar.length === terminadas.length ? null : aEntregar.map((f) => f.id)
+    const n = trabajo ? aEntregar.reduce((s, f) => s + f.cantidad, 0) : null
+    return hacer(
+      () => anotar('trabajo_entregar', { trabajo_id: trabajoId, fecha: hoyEnEspana(), filas },
+        `Entrega${n != null ? ` (${n} ${n === 1 ? 'equipo' : 'equipos'})` : ' de lo terminado'} · ${etiqueta}`),
+      'Entrega anotada. Se envía sola en cuanto haya cobertura.',
+    )
+  }
+
+  const registrar = (ev: FormEvent) => {
+    ev.preventDefault()
+    if (sinCantidad && !completo) return
+    const p = periodicidad.trim()
+    const meses = p ? Number(p) : null
+    if (meses != null && (!Number.isInteger(meses) || meses < 1 || meses > 60)) { setError('La periodicidad va en meses, de 1 a 60.'); return }
+    const args: Record<string, unknown> = { trabajo_id: trabajoId, fecha: hoyEnEspana(), notas: notas.trim() || null }
+    // Con cantidad lo calcula el servidor con los equipos terminados; sin cantidad lo dice el técnico.
+    if (sinCantidad) args.completo = completo === 'si'
+    if (meses != null) args.periodicidad_confirmada = meses
+    const texto = sinCantidad ? (completo === 'si' ? 'completo' : 'parcial') : 'según los equipos'
+    void hacer(async () => {
+      await anotar('trabajo_registrar_resultado', args, `Resultado (${texto}) · ${etiqueta}`)
+      setNotas('')
+      setPeriodicidad('')
+      setCompleto('')
+    }, 'Resultado anotado. Se envía solo en cuanto haya cobertura.')
+  }
+
+  return (
+    <section className="entrega">
+      <p><Link to="/anotaciones">Ver anotaciones</Link></p>
+      <h1>Entrega · trabajo {trabajoId}</h1>
+      {trabajo && (
+        <p className="suave">
+          <span className="mono">{trabajo.plan_id}</span> {trabajo.cliente}{trabajo.centro ? ` · ${trabajo.centro}` : ''}
+        </p>
+      )}
+      {estado.tipo === 'sin_datos' && (
+        <p className="aviso-linea" role="status">
+          {estado.sinRed ? 'Sin conexión no se pueden leer los equipos del trabajo.' : `No se han podido leer los equipos del trabajo (${estado.mensaje}).`}
+          {' '}Puedes anotar la entrega de todo lo terminado: se envía sola en cuanto se pueda.
+          {' '}<button className="secundario" onClick={() => { leer() }}>Reintentar</button>
+        </p>
+      )}
+      {aviso && <p className="aviso-linea" role="status">{aviso}</p>}
+      {error && <p className="error" role="alert">{error}</p>}
+      {rechazadas.map((a) => (
+        <p key={a.clave} className="error pequeno">No se aplicó «{a.descripcion.split(' · ')[0]}»: {a.ultimo_error}</p>
+      ))}
+      {trabajo && !abierto && <p className="error">El trabajo está {trabajo.estado.toLowerCase()}: no admite anotaciones.</p>}
+
+      <div className="bloque">
+        <h2>Equipos</h2>
+        {trabajo ? (
+          <>
+            <p><span className="etiqueta">{TEXTO_NIVEL[trabajo.nivel_detalle]}</span> {resumenDetalle(trabajo)}</p>
+            <p className="suave pequeno">{trabajo.terminados} terminados · {trabajo.entregados} entregados{trabajo.alcance != null ? ` · ${trabajo.pendientes} por terminar` : ''}</p>
+            <ul className="lista-entrega">
+              {trabajo.filas.map((f) => (
+                <li key={f.id} className="fila-entrega">
+                  {f.situacion === 'TERMINADO' && !entregaEnCurso && abierto ? (
+                    <label>
+                      <input type="checkbox" checked={!seQuedan.has(f.id)} onChange={(e) => {
+                        const s = new Set(seQuedan)
+                        if (e.target.checked) s.delete(f.id); else s.add(f.id)
+                        setSeQuedan(s)
+                      }} />
+                      {' '}{nombreFilaEntrega(f)}
+                    </label>
+                  ) : <span>{nombreFilaEntrega(f)}</span>}
+                  <span className="suave"> · {TEXTO_SITUACION[f.situacion]}</span>
+                </li>
+              ))}
+            </ul>
+            {trabajo.filas.some((f) => f.situacion === 'RECOGIDO' || f.situacion === 'EN_TALLER' || f.situacion === 'PARCIAL') && (
+              <p className="suave pequeno">Los que no están terminados se terminan en el <Link to="/taller">taller</Link>.</p>
+            )}
+          </>
+        ) : <p className="suave">Sin los datos del trabajo no se ven los equipos.</p>}
+      </div>
+
+      <div className="bloque">
+        <h2>Entregar</h2>
+        {entregaEnCurso ? (
+          <p>{entregaEnCurso.descripcion.split(' · ')[0]} <span className={`estado ${CLASE[entregaEnCurso.estado]}`}>{TEXTO_ESTADO[entregaEnCurso.estado]}</span></p>
+        ) : trabajo && terminadas.length === 0 ? (
+          <p className="suave">{trabajo.entregados > 0 ? 'Lo terminado ya está entregado.' : 'No hay equipos terminados que entregar.'}</p>
+        ) : (
+          <button className="boton-grande" disabled={ocupado || !abierto || (trabajo != null && aEntregar.length === 0)}
+                  onClick={() => void entregar()}>
+            {trabajo ? `Entregar ${aEntregar.reduce((s, f) => s + f.cantidad, 0)} de ${terminadas.reduce((s, f) => s + f.cantidad, 0)}` : 'Entregar todo lo terminado'}
+          </button>
+        )}
+      </div>
+
+      <div className="bloque">
+        <h2>Resultado del trabajo</h2>
+        {resultadoEnCurso ? (
+          <p>{resultadoEnCurso.descripcion.split(' · ')[0]} <span className={`estado ${CLASE[resultadoEnCurso.estado]}`}>{TEXTO_ESTADO[resultadoEnCurso.estado]}</span></p>
+        ) : trabajo?.resultado === 'REALIZADO' ? (
+          <p>Ya está registrado como realizado.</p>
+        ) : !trabajo ? (
+          <p className="suave">Sin los datos del trabajo no se sabe si está completo. Regístralo al volver la cobertura.</p>
+        ) : (
+          <form onSubmit={registrar} aria-label="Registrar resultado" className="form-entrega">
+            {trabajo.resultado === 'PARCIAL' && <p className="suave pequeno">Ya hay un resultado parcial: si ahora está completo, regístralo de nuevo.</p>}
+            {sinCantidad ? (
+              <fieldset className="campo">
+                <legend>¿Está completo? (obligatorio: el trabajo no tiene cantidad)</legend>
+                <label><input type="radio" name="completo" checked={completo === 'si'} onChange={() => setCompleto('si')} /> Sí, completo</label>
+                <label><input type="radio" name="completo" checked={completo === 'no'} onChange={() => setCompleto('no')} /> No, queda parte</label>
+              </fieldset>
+            ) : (
+              <p>{trabajo.completo ? 'Completo: todos los equipos previstos están terminados.' : `Parcial: faltan ${trabajo.pendientes} por terminar.`}
+                <span className="suave pequeno"> Lo calcula el sistema con los equipos terminados.</span></p>
+            )}
+            <label className="campo">Periodicidad confirmada en meses (opcional)
+              <input type="number" inputMode="numeric" min={1} max={60} value={periodicidad} onChange={(e) => setPeriodicidad(e.target.value)} />
+            </label>
+            <label className="campo">Notas (opcional)
+              <input value={notas} onChange={(e) => setNotas(e.target.value)} />
+            </label>
+            <div className="botones">
+              <button type="submit" className="boton-grande" disabled={ocupado || !abierto || (sinCantidad && !completo)}>Registrar resultado</button>
+            </div>
+          </form>
+        )}
+      </div>
+
+      {trabajo && abierto && (
+        <AjusteAlcance cliente={cliente} trabajo={trabajo} usuarioId={usuarioId} alAjustar={() => { leer(true) }} />
+      )}
+    </section>
+  )
+}
+
+/** Ajuste de alcance con motivo. Solo con cobertura: llamada directa, fuera de la cola. */
+function AjusteAlcance({ cliente, trabajo, usuarioId, alAjustar }: {
+  cliente: SupabaseClient; trabajo: TrabajoEntrega; usuarioId: string; alAjustar: () => void
+}) {
+  const [abierto, setAbierto] = useState(false)
+  const [cantidad, setCantidad] = useState(String(trabajo.alcance ?? ''))
+  const [motivo, setMotivo] = useState('')
+  const [ocupado, setOcupado] = useState(false)
+  const [error, setError] = useState<string | null>(null)
+  const [hecho, setHecho] = useState<string | null>(null)
+  // La misma clave en los reintentos del mismo ajuste: el servidor no lo aplica dos veces.
+  const clave = useRef<string | null>(null)
+
+  async function enviar(ev: FormEvent) {
+    ev.preventDefault()
+    const n = Number(cantidad)
+    if (cantidad.trim() === '' || !Number.isInteger(n) || n < 0) { setError('La cantidad tiene que ser 0 o más.'); return }
+    if (!motivo.trim()) return
+    if (!navigator.onLine) { setError('Sin conexión: el ajuste de alcance necesita cobertura.'); return }
+    clave.current ??= crypto.randomUUID()
+    setOcupado(true)
+    setError(null)
+    const { error: e } = await cliente.rpc('fn_trabajo_alcance_ajustar', {
+      p_clave: clave.current, p_trabajo_id: trabajo.trabajo_id, p_cantidad: n, p_motivo: motivo.trim(),
+      p_autor: usuarioId, p_origen: 'MOVIL',
+    })
+    setOcupado(false)
+    if (e) {
+      setError(esSinRed(e.message) ? 'Sin conexión: el ajuste de alcance necesita cobertura. Inténtalo de nuevo con cobertura.' : e.message)
+      return
+    }
+    clave.current = null
+    setHecho(`Alcance ajustado a ${n}.`)
+    setAbierto(false)
+    setMotivo('')
+    alAjustar()
+  }
+
+  return (
+    <div className="bloque">
+      <h2>Alcance <span className="suave">(si hay equipos de más o de menos)</span></h2>
+      <p className="suave pequeno">Previstos: {trabajo.alcance ?? 'sin cantidad'}. El ajuste necesita cobertura y queda con su motivo.</p>
+      {hecho && <p className="aviso-linea" role="status">{hecho}</p>}
+      {!abierto ? (
+        <button className="secundario" onClick={() => { setAbierto(true); setHecho(null) }}>Ajustar alcance</button>
+      ) : (
+        <form onSubmit={(ev) => void enviar(ev)} aria-label="Ajustar alcance" className="form-entrega">
+          <label className="campo">Cantidad de equipos
+            <input type="number" inputMode="numeric" min={0} value={cantidad} onChange={(e) => { clave.current = null; setCantidad(e.target.value) }} />
+          </label>
+          <label className="campo">Motivo (obligatorio)
+            <input value={motivo} onChange={(e) => { clave.current = null; setMotivo(e.target.value) }} />
+          </label>
+          <div className="botones">
+            <button type="submit" disabled={ocupado || !motivo.trim()}>Guardar ajuste</button>
+            <button type="button" className="secundario" onClick={() => { setAbierto(false); setError(null) }}>Cancelar</button>
+          </div>
+        </form>
+      )}
+      {error && <p className="error" role="alert">{error}</p>}
+    </div>
+  )
+}

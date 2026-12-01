@@ -21,5 +21,8 @@
 .parada-cliente { font-weight: var(--peso-titulo); color: var(--color-tinta); font-size: 1.05rem; line-height: 1.3; }
 .parada-direccion { font-size: 1.05rem; color: var(--color-texto); }
 .parada-botones { display: grid; grid-template-columns: repeat(auto-fit, minmax(130px, 1fr)); gap: var(--esp-2); margin-top: var(--esp-2); }
-.parada-botones .boton { min-height: var(--toque-grande); font-size: 1.05rem; gap: 0.4rem; padding: 0 0.6rem; white-space: nowrap; }
+.parada-botones .boton { min-height: var(--toque-grande); font-size: 1.05rem; gap: 0.4rem; padding: 0.35rem 0.6rem; line-height: 1.2; text-align: center; }
 .parada-botones .icono { flex: none; width: 20px; height: 20px; }
+/* Registrar la visita (recogida o entrega) ocupa su propia fila: no se aprieta junto a «Cómo llegar»
+   y «Llamar». Con el texto ampliado, los botones parten el texto dentro antes que salirse. */
+.parada-botones .accion-visita { grid-column: 1 / -1; }

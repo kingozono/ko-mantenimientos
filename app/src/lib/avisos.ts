@@ -16,9 +16,12 @@ export const TEXTO_TIPO: Record<TipoAviso, string> = {
   INCIDENCIA: 'Incidencia', PEDIDO_MANTENIMIENTO: 'Pedido de mantenimiento', REPARACION: 'Reparación', PRESUPUESTO: 'Presupuesto',
 }
 /** Lo que pasa al registrarlo (para que oficina lo sepa antes de guardar). */
+/** Tipos que necesitan el plan (la base de datos los rechaza sobre un centro sin plan). */
+export const NECESITA_PLAN: TipoAviso[] = ['INCIDENCIA', 'PEDIDO_MANTENIMIENTO', 'REPARACION']
+
 export const EFECTO_TIPO: Record<TipoAviso, string> = {
-  INCIDENCIA: 'El plan pasa a «reclama» y a P1 mientras el aviso siga abierto.',
-  PEDIDO_MANTENIMIENTO: 'El plan pasa a P1 mientras el aviso siga abierto, aunque no esté vencido.',
+  INCIDENCIA: 'El plan pasa a «reclama» y a P1 mientras el aviso siga abierto. El plan es obligatorio.',
+  PEDIDO_MANTENIMIENTO: 'El plan pasa a P1 mientras el aviso siga abierto, aunque no esté vencido. El plan es obligatorio.',
   REPARACION: 'Se abre un trabajo de reparación en el plan. El plan es obligatorio.',
   PRESUPUESTO: 'Sin efecto en el plan. El presupuesto se hace en el ERP; aquí se apunta cuándo se envió.',
 }
@@ -104,6 +107,9 @@ export function validarAviso(a: Partial<NuevoAviso>): string | null {
   if (!a.destino) return 'Elige el plan o el centro.'
   if (!a.tipo) return 'Elige el tipo de aviso.'
   if (a.tipo === 'REPARACION' && !a.destino.plan_id) return 'Una reparación necesita el plan: elige un plan, no el centro.'
+  if (NECESITA_PLAN.includes(a.tipo) && !a.destino.plan_id) {
+    return 'Una incidencia o un pedido de mantenimiento necesitan el plan: elige un plan, no el centro.'
+  }
   if (!a.descripcion?.trim()) return 'Falta la descripción.'
   return null
 }

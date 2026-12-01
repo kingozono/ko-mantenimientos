@@ -77,6 +77,19 @@ describe('Avisos', () => {
     expect(l.cab.Authorization).toBe(TOKEN)
   })
 
+  it('incidencia y pedido de mantenimiento: el plan es obligatorio (sobre un centro sin plan no se envía)', async () => {
+    const { f } = montar('/avisos?nuevo=1')
+    const form = await elegir('ficticio 02', /^Centro 9001-02 sin plan/)
+    await userEvent.type(within(form).getByLabelText(/Descripción/), 'Avería ficticia')
+    for (const tipo of ['INCIDENCIA', 'PEDIDO_MANTENIMIENTO']) {
+      await userEvent.selectOptions(within(form).getByLabelText(/Tipo/), tipo)
+      expect(form).toHaveTextContent('El plan es obligatorio.')
+      await userEvent.click(within(form).getByRole('button', { name: 'Registrar aviso' }))
+      expect(within(form).getByRole('alert')).toHaveTextContent('Una incidencia o un pedido de mantenimiento necesitan el plan')
+    }
+    expect(llamadas(f, 'fn_aviso_registrar')).toHaveLength(0)
+  })
+
   it('reparación: el plan es obligatorio (sobre un centro sin plan no se envía)', async () => {
     const { f } = montar('/avisos?nuevo=1')
     const form = await elegir('ficticio 02', /^Centro 9001-02 sin plan/)

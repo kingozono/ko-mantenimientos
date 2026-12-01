@@ -127,6 +127,19 @@ with tempfile.TemporaryDirectory() as tmp:
     comprobar(cargar_excel.codigo_zona("Navarra") == (None, True) and cargar_excel.codigo_zona(None) == (None, False),
               "23. texto sin código: no válido (y se distingue de vacío)")
 
+    comprobar("codigos_postales" not in zj[0] and "codigos_postales" not in zj[1],
+              "25. una zona sin CP en la hoja no lleva lista (nunca se manda una lista vacía)")
+    # Cabeceras válidas y una fila rechazada: no se manda ningún CP y hay aviso
+    mod3 = tmp / "ficticio_cp_malo.xlsm"
+    wb3 = openpyxl.load_workbook(excel, keep_vba=True)
+    wb3["Zonas_RUTA"].cell(row=10, column=1, value="99003")
+    wb3["Zonas_RUTA"].cell(row=10, column=4, value="99.09.09")
+    wb3.save(mod3)
+    av3 = cargar_excel.Avisos()
+    zs3 = cargar_excel.leer_excel(mod3, av3)["zonas"]
+    comprobar(all("codigos_postales" not in z for z in zs3)
+              and any("no se carga ningún CP" in c for c in av3.resumen()),
+              "26. una fila de CP rechazada bloquea la carga de CP (se conservan los ya cargados)")
     # Sin hoja de CP legible, las zonas no llevan «codigos_postales» (la carga conserva los que haya)
     mod2 = tmp / "ficticio_sin_cp.xlsm"
     wb2 = openpyxl.load_workbook(excel, keep_vba=True)

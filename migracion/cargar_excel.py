@@ -465,13 +465,30 @@ def leer_zonas(wb, avisos) -> list[dict]:
             # Sin fuente de CP legible: no se manda «codigos_postales» y la carga conserva los que haya.
             avisos("ZONAS: cabeceras de CP no encontradas (se conservan los CP ya cargados)", CP_HOJA)
         else:
-            for z in zonas.values():
-                z["codigos_postales"] = []
-            for fila in wcp.iter_rows(min_row=fc + 1, values_only=True):
-                cp, (cod, _) = texto(fila[cc["cp"]]), codigo_zona(fila[cc["codigo"]])
-                if cp and cod in zonas and re.fullmatch(r"[0-9]{5}", cp.zfill(5)) \
-                        and cp.zfill(5) not in zonas[cod]["codigos_postales"]:
-                    zonas[cod]["codigos_postales"].append(cp.zfill(5))
+            # Se validan todas las filas antes de mandar nada. Nunca se manda una lista vacía: una zona
+            # sin CP en la hoja conserva los que tenga. Con alguna fila rechazada no se carga ningún CP.
+            cps: dict[str, list[str]] = {}
+            rechazadas = 0
+            for n, fila in enumerate(wcp.iter_rows(min_row=fc + 1, values_only=True), start=fc + 1):
+                cp = texto(fila[cc["cp"]]) if cc["cp"] < len(fila) else None
+                bruto = fila[cc["codigo"]] if cc["codigo"] < len(fila) else None
+                cod, habia = codigo_zona(bruto)
+                if not habia:
+                    continue            # vacía, o CP sin zona propuesta: no asigna nada
+                cp5 = cp.zfill(5) if cp else None
+                if cod is None or cod not in zonas or not cp5 or not re.fullmatch(r"[0-9]{5}", cp5):
+                    rechazadas += 1
+                    avisos("ZONAS: fila de CP con código de zona desconocido o CP no válido", CP_HOJA, n, None,
+                           f"{texto(bruto)} / {cp}")
+                    continue
+                if cp5 not in cps.setdefault(cod, []):
+                    cps[cod].append(cp5)
+            if rechazadas:
+                avisos("ZONAS: hay filas de CP rechazadas: no se carga ningún CP (se conservan los ya cargados)",
+                       CP_HOJA)
+            else:
+                for cod, lista in cps.items():
+                    zonas[cod]["codigos_postales"] = lista
     return list(zonas.values())
 
 

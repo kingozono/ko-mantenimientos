@@ -149,7 +149,12 @@ export function ProveedorSesion({ cliente, children }: { cliente: SupabaseClient
     if (!e || !contrasena) return MENSAJES.faltanDatos
     try {
       const { error } = await cliente.auth.signInWithPassword({ email: e, password: contrasena })
-      return error ? mensajeDeError(error) : null
+      if (error) return mensajeDeError(error)
+      // Se vuelve a comprobar el perfil aunque la cuenta sea la misma de la sesión que ya había (p. ej.
+      // tras una sesión caducada cuyo cierre local falló): sin esto, el efecto no se repetiría y se
+      // quedaría en la pantalla de entrar con la cola sin enviar.
+      setReintento((n) => n + 1)
+      return null
     } catch (err) {
       return mensajeDeError(err as Error)
     }
@@ -191,8 +196,13 @@ export function ProveedorSesion({ cliente, children }: { cliente: SupabaseClient
     try {
       await cliente.auth.signOut({ scope: 'local' })
     } catch {
-      // aunque falle, la pantalla ya pide entrar de nuevo
+      // se comprueba abajo
     }
+    // Si el cierre local falló y la sesión sigue guardada, la pantalla pide entrar igual; al volver a
+    // entrar se comprueba el perfil de nuevo (ver `entrar`). La marca se quita para no confundir una
+    // pérdida posterior con un cierre a mano.
+    const sigue = await cliente.auth.getSession().then((r) => r.data.session).catch(() => null)
+    if (sigue) saliendo.current = false
     return 'fuera'
   }, [cliente])
 

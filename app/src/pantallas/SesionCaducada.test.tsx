@@ -62,6 +62,17 @@ describe('Sesión caducada con anotaciones pendientes', () => {
     expect(enviosConClave()).toBe(2)
   })
 
+  it('si el cierre local falla y la sesión se queda, al volver a entrar con la misma cuenta se entra y se envía', async () => {
+    const { f, estado, enviosConClave } = await montar({ renovar: 'caducada', falloSalir: 'conserva', respuestas: [caducada, aplicada] })
+    expect(await screen.findByRole('alert')).toHaveTextContent(MENSAJES.caducada)
+    expect(f.auth.signOut).toHaveBeenCalledWith({ scope: 'local' })
+    expect(await estado()).toBe('PENDIENTE')
+    await entrarDeNuevo()
+    expect(await screen.findByRole('link', { name: /Anotaciones/ })).toBeInTheDocument()
+    await waitFor(async () => expect(await estado()).toBe('REGISTRADA'))
+    expect(enviosConClave()).toBe(2)
+  })
+
   it('si tras renovar vuelve a decir «caducada», no se renueva otra vez: se pide entrar', async () => {
     const { f, estado } = await montar({ respuestas: [caducada, caducada, aplicada] })
     expect(await screen.findByRole('alert')).toHaveTextContent(MENSAJES.caducada)

@@ -1,7 +1,7 @@
 -- Encargo #108 · Edición de datos maestros por administración. Solo datos ficticios (9001, zonas 99).
 begin;
 create extension if not exists pgtap with schema extensions;
-select plan(22);
+select plan(32);
 
 insert into auth.users (id) values
   ('00000000-0000-0000-0000-0000000000e1'), ('00000000-0000-0000-0000-0000000000e2'),
@@ -11,12 +11,13 @@ insert into public.usuarios (id, nombre, rol) values
   ('00000000-0000-0000-0000-0000000000e2', 'Oficina', 'oficina'),
   ('00000000-0000-0000-0000-0000000000e3', 'Técnico', 'tecnico');
 
--- Carga «del Excel»: un cliente, un centro, un plan con un servicio; árbol de zonas 99
+-- Carga «del Excel»: un cliente, dos centros, un plan con un servicio; árbol de zonas 99
 create function pg_temp.carga(p_nombre text, p_period smallint, p_notas text) returns jsonb language sql as $$
   select migracion.fn_cargar_excel(jsonb_build_object(
     'clientes', jsonb_build_array(jsonb_build_object('codigo_erp', '9001', 'nombre', p_nombre)),
-    'centros', jsonb_build_array(jsonb_build_object('codigo_erp', '9001', 'numero', '01', 'nombre', 'Centro ficticio',
-                                                   'poblacion', 'Municipio ficticio')),
+    'centros', jsonb_build_array(
+      jsonb_build_object('codigo_erp', '9001', 'numero', '01', 'nombre', 'Centro ficticio', 'poblacion', 'Municipio ficticio'),
+      jsonb_build_object('codigo_erp', '9001', 'numero', '02', 'nombre', 'Centro ficticio dos')),
     'planes', jsonb_build_array(jsonb_build_object('id', '9001-01-01', 'periodicidad_meses', p_period,
                                                   'nivel_detalle', 'SIN_CANTIDAD', 'notas', p_notas)),
     'servicios', jsonb_build_array(jsonb_build_object('clave', 'CONTROL.V|9001-01-01|2026-01-15', 'plan_id', '9001-01-01',
@@ -41,9 +42,16 @@ exception when others then
   return sqlerrm;
 end;
 $$;
+create function pg_temp.centro(p text) returns text language sql as
+  $$ select id::text from public.centros where numero = p $$;
+-- Editar un campo dando como «antes» lo que hay ahora
+create function pg_temp.editar(p_clave text, p_tabla text, p_id text, p_cambios jsonb) returns text language sql as $$
+  select pg_temp.intentar(format('select public.fn_dato_editar(%L, %L, %L, %L, %L)', p_clave, p_tabla, p_id, p_cambios,
+    (select jsonb_object_agg(k, (select to_jsonb(t) -> k from public.planes t where t.id = p_id))
+       from jsonb_object_keys(p_cambios) k)))
+$$;
 create temp table r (n text primary key, v text);
 grant all on r to authenticated;
-grant execute on function pg_temp.intentar(text) to authenticated;
 
 select is((pg_temp.carga('Cliente ficticio', 12::smallint, 'Nota del Excel') ->> 'respetados_app')::int, 0,
   '1. primera carga: nada que respetar');
@@ -51,75 +59,137 @@ select pg_temp.zonas('Sector ficticio');
 select is((select vencimiento from public.fn_vencimientos(date '2026-06-01') where plan_id = '9001-01-01'),
   date '2027-01-15', '2. vencimiento con periodicidad 12');
 
--- ===== Oficina y técnico: solo lectura =====
+-- ===== Oficina y técnico: no editan =====
 set local role authenticated;
 select pg_temp.como('00000000-0000-0000-0000-0000000000e2');
-insert into r values ('of_plan', pg_temp.intentar($$update public.planes set notas = 'oficina' where id = '9001-01-01'$$));
-insert into r values ('of_alta', pg_temp.intentar($$insert into public.zonas (codigo, nombre, codigo_padre, nivel) values ('99.02', 'x', '99', 2)$$));
+insert into r values ('of_dir', pg_temp.intentar($$update public.planes set notas = 'oficina' where id = '9001-01-01'$$));
+insert into r values ('of_fn', pg_temp.editar('00000000-0000-0000-0000-00000000e201', 'planes', '9001-01-01', '{"notas": "oficina"}'));
 select pg_temp.como('00000000-0000-0000-0000-0000000000e3');
-insert into r values ('te_cli', pg_temp.intentar($$update public.clientes set nombre = 'técnico' where codigo_erp = '9001'$$));
+insert into r values ('te_fn', pg_temp.intentar($$select public.fn_dato_crear('00000000-0000-0000-0000-00000000e301', 'zonas', '{"codigo": "99.02", "nombre": "x"}')$$));
 reset role;
-select is((select notas from public.planes where id = '9001-01-01'), 'Nota del Excel', '3. oficina: no cambia planes');
-select ok((select v from r where n = 'of_alta') like '%row-level security%', '4. oficina: no da de alta zonas');
-select is((select nombre from public.clientes where codigo_erp = '9001'), 'Cliente ficticio', '5. técnico: no cambia clientes');
+select ok((select v from r where n = 'of_dir') like 'permission denied%', '3. nadie escribe directamente en los datos maestros');
+select is((select v from r where n = 'of_fn'), 'Solo administración cambia datos maestros', '4. oficina: no cambia planes');
+select is((select v from r where n = 'te_fn'), 'Solo administración da de alta datos maestros', '5. técnico: no da de alta');
 
 -- ===== Administración edita =====
 set local role authenticated;
 select pg_temp.como('00000000-0000-0000-0000-0000000000e1');
-insert into r values ('ad_plan', pg_temp.intentar($$update public.planes set periodicidad_meses = 6, notas = 'Nota de la app' where id = '9001-01-01'$$));
-insert into r values ('ad_cli', pg_temp.intentar($$update public.clientes set nombre = 'Cliente ficticio editado' where codigo_erp = '9001'$$));
-insert into r values ('ad_cen', pg_temp.intentar($$update public.centros set zona_codigo = '99', zona_estado = 'CONFIRMADA' where numero = '01'$$));
-insert into r values ('ad_zona', pg_temp.intentar($$update public.zonas set nombre = 'Sector editado', codigos_postales = array['99001'] where codigo = '99.01'$$));
-insert into r values ('ad_equipo', pg_temp.intentar($$insert into public.equipos (centro_id, modelo) select id, 'MODELO-F' from public.centros where numero = '01'$$));
-insert into r values ('ad_igual', pg_temp.intentar($$update public.clientes set nombre = 'Cliente ficticio editado' where codigo_erp = '9001'$$));
-insert into r values ('ad_clave', pg_temp.intentar($$update public.planes set id = '9001-01-09' where id = '9001-01-01'$$));
-insert into r values ('ad_codigo', pg_temp.intentar($$update public.clientes set codigo_erp = '9009' where codigo_erp = '9001'$$));
-insert into r values ('ad_borra', pg_temp.intentar($$delete from public.planes where id = '9001-01-01'$$));
+insert into r values ('ad_plan', pg_temp.editar('00000000-0000-0000-0000-00000000e101', 'planes', '9001-01-01',
+  '{"periodicidad_meses": 6, "notas": "Nota de la app"}'));
+insert into r values ('ad_cli', pg_temp.intentar($$select public.fn_dato_editar('00000000-0000-0000-0000-00000000e102', 'clientes',
+  (select id::text from public.clientes where codigo_erp = '9001'), '{"nombre": "Cliente ficticio editado"}', '{"nombre": "Cliente ficticio"}')$$));
+insert into r values ('ad_cen', pg_temp.intentar(format($$select public.fn_dato_editar('00000000-0000-0000-0000-00000000e103', 'centros', %L,
+  '{"zona_codigo": "99", "zona_estado": "CONFIRMADA"}', '{"zona_codigo": "99.01", "zona_estado": "PROPUESTA"}')$$, pg_temp.centro('01'))));
+insert into r values ('ad_zona', pg_temp.intentar($$select public.fn_dato_editar('00000000-0000-0000-0000-00000000e104', 'zonas', '99.01',
+  '{"nombre": "Sector editado"}', '{"nombre": "Sector ficticio"}')$$));
+insert into r values ('ad_equipo', pg_temp.intentar(format($$select public.fn_dato_crear('00000000-0000-0000-0000-00000000e105', 'equipos',
+  '{"centro_id": %s, "modelo": "MODELO-F"}')$$, pg_temp.centro('01'))));
+insert into r values ('ad_pe', pg_temp.intentar($$select public.fn_dato_crear('00000000-0000-0000-0000-00000000e106', 'plan_equipos',
+  jsonb_build_object('plan_id', '9001-01-01', 'equipo_id', (select id from public.equipos where modelo = 'MODELO-F')))$$));
+insert into r values ('ad_subzona', pg_temp.intentar($$select public.fn_dato_crear('00000000-0000-0000-0000-00000000e107', 'zonas',
+  '{"codigo": "99.01.07", "nombre": "Subzona ficticia", "codigos_postales": ["99007"]}')$$));
 reset role;
 
-select is((select v from r where n like 'ad\_%' and n not in ('ad_clave', 'ad_codigo', 'ad_borra') and v <> 'ok'), null,
-  '6. administración: cambia planes, clientes, centros y zonas y da de alta equipos');
+select is((select string_agg(n || ': ' || v, '; ') from r where n like 'ad\_%' and v <> 'ok'), null,
+  '6. administración: cambia planes, clientes, centros y zonas y da de alta equipos, equipos del plan y zonas');
 select is((select periodicidad_meses || ' ' || notas from public.planes where id = '9001-01-01'), '6 Nota de la app',
   '7. el plan queda cambiado');
 select is((select vencimiento from public.fn_vencimientos(date '2026-06-01') where plan_id = '9001-01-01'),
   date '2026-07-15', '8. cambiar la periodicidad recalcula el vencimiento (sin tocar servicios)');
-select ok((select v from r where n = 'ad_clave') like 'No se puede cambiar id%', '9. el ID del plan no se cambia');
-select ok((select v from r where n = 'ad_codigo') like 'No se puede cambiar codigo_erp%', '10. el código ERP no se cambia');
-select ok((select v from r where n = 'ad_borra') like 'permission denied%', '11. nadie borra: solo baja lógica');
-
--- Historial
+select is((select nivel || ' ' || codigo_padre from public.zonas where codigo = '99.01.07'), '3 99.01',
+  '9. alta de zona: nivel y padre salen del código');
 select is((select datos -> 'campos' -> 'periodicidad_meses' from public.eventos
-            where tipo = 'DATO_EDITADO' and tabla = 'planes' and registro_id = '9001-01-01'),
-          '{"antes": 12, "despues": 6}'::jsonb, '12. evento con valor anterior y nuevo');
-select is((select autor::text || ' ' || origen from public.eventos where tipo = 'DATO_EDITADO' and tabla = 'planes'),
-  '00000000-0000-0000-0000-0000000000e1 OFICINA', '13. el evento lleva el autor');
-select is((select count(*)::int from public.eventos where tipo = 'DATO_EDITADO' and tabla = 'clientes'), 1,
-  '14. guardar sin cambios no crea evento');
-select is((select count(*)::int from public.eventos where tipo = 'DATO_CREADO' and tabla = 'equipos'), 1,
-  '15. el alta de un equipo queda en el historial');
+            where tipo = 'dato_editar' and tabla = 'planes' and registro_id = '9001-01-01'),
+          '{"antes": 12, "despues": 6}'::jsonb, '10. evento con valor anterior y nuevo');
+select is((select autor::text from public.eventos where clave_operacion = '00000000-0000-0000-0000-00000000e101'),
+  '00000000-0000-0000-0000-0000000000e1', '11. el evento lleva el autor');
+select is((select count(*)::int from public.eventos where tipo = 'dato_crear' and tabla in ('equipos', 'plan_equipos')), 2,
+  '12. las altas quedan en el historial');
 
--- Baja lógica
+-- ===== Reintentos y concurrencia =====
 set local role authenticated;
 select pg_temp.como('00000000-0000-0000-0000-0000000000e1');
-update public.equipos set activo = false where modelo = 'MODELO-F';
+-- A guarda «Nota A»; B guarda «Nota B» encima; llega el reintento de A con su misma clave
+select pg_temp.editar('00000000-0000-0000-0000-00000000e111', 'planes', '9001-01-01', '{"notas": "Nota A"}');
+select pg_temp.editar('00000000-0000-0000-0000-00000000e112', 'planes', '9001-01-01', '{"notas": "Nota B"}');
+insert into r values ('reintento', pg_temp.intentar($$select public.fn_dato_editar('00000000-0000-0000-0000-00000000e111', 'planes',
+  '9001-01-01', '{"notas": "Nota A"}', '{"notas": "Nota de la app"}')$$));
+-- Un guardado nuevo con lo que se vio antes del cambio de B
+insert into r values ('viejo', pg_temp.intentar($$select public.fn_dato_editar('00000000-0000-0000-0000-00000000e113', 'planes',
+  '9001-01-01', '{"notas": "Nota C"}', '{"notas": "Nota A"}')$$));
+insert into r values ('clave_id', pg_temp.intentar($$select public.fn_dato_editar('00000000-0000-0000-0000-00000000e114', 'planes',
+  '9001-01-01', '{"id": "9001-01-09"}', '{"id": "9001-01-01"}')$$));
+insert into r values ('clave_cli', pg_temp.intentar($$select public.fn_dato_editar('00000000-0000-0000-0000-00000000e115', 'clientes',
+  (select id::text from public.clientes where codigo_erp = '9001'), '{"codigo_erp": "XXXX"}', '{"codigo_erp": "9001"}')$$));
+insert into r values ('plan_ajeno', pg_temp.intentar(format($$select public.fn_dato_crear('00000000-0000-0000-0000-00000000e116', 'planes',
+  '{"id": "9001-01-05", "centro_id": %s, "periodicidad_meses": 12}')$$, pg_temp.centro('02'))));
+insert into r values ('plan_bueno', pg_temp.intentar(format($$select public.fn_dato_crear('00000000-0000-0000-0000-00000000e117', 'planes',
+  '{"id": "9001-02-05", "centro_id": %s, "periodicidad_meses": 12}')$$, pg_temp.centro('02'))));
+insert into r values ('borra', pg_temp.intentar($$delete from public.planes where id = '9001-01-01'$$));
 reset role;
-select ok((select baja_en is not null from public.equipos where modelo = 'MODELO-F'), '16. dar de baja pone la fecha de baja');
+select is((select v from r where n = 'reintento') || ' / ' || (select notas from public.planes where id = '9001-01-01'),
+  'ok / Nota B', '13. el reintento con la misma clave no pisa una edición posterior');
+select is((select v from r where n = 'viejo'), 'Otra persona ha cambiado este dato desde que lo abriste: vuelve a cargarlo',
+  '14. guardar sobre un valor que ya cambió: se rechaza');
+select ok((select v from r where n = 'clave_id') like 'Campos no permitidos en planes: id%', '15. el ID del plan no se cambia');
+select ok((select v from r where n = 'clave_cli') like 'Campos no permitidos en clientes: codigo_erp%', '16. el código ERP no se cambia');
+select ok((select v from r where n = 'plan_ajeno') like 'El plan 9001-01-05 no corresponde a su centro%',
+  '17. no se da de alta un plan con el ID de otro centro');
+select is((select v from r where n = 'plan_bueno'), 'ok', '18. alta de un plan en su centro');
+select ok((select v from r where n = 'borra') like 'permission denied%', '19. nadie borra: solo baja lógica');
+
+-- ===== Bajas =====
+set local role authenticated;
+select pg_temp.como('00000000-0000-0000-0000-0000000000e1');
+select public.fn_dato_editar('00000000-0000-0000-0000-00000000e121', 'equipos',
+  (select id::text from public.equipos where modelo = 'MODELO-F'), '{"activo": false}', '{"activo": true}');
+select public.fn_dato_editar('00000000-0000-0000-0000-00000000e122', 'plan_equipos',
+  (select id::text from public.plan_equipos), '{"baja_en": "2026-12-01"}', '{"baja_en": null}');
+reset role;
+select ok((select baja_en is not null from public.equipos where modelo = 'MODELO-F'), '20. dar de baja un equipo pone la fecha');
+select is((select datos -> 'campos' -> 'baja_en' from public.eventos where clave_operacion = '00000000-0000-0000-0000-00000000e122'),
+  '{"antes": null, "despues": "2026-12-01"}'::jsonb, '21. la baja de un equipo del plan queda en el historial');
+
+-- ===== Propuestas de corrección =====
+set local role authenticated;
+select pg_temp.como('00000000-0000-0000-0000-0000000000e2');
+insert into r values ('prop', pg_temp.intentar(format($$select public.fn_correccion_proponer('00000000-0000-0000-0000-00000000e231', %s, 'telefono', '000 000 001')$$, pg_temp.centro('01'))));
+insert into r values ('tel_tras_prop', (select coalesce(telefono, '-') from public.centros where numero = '01'));
+insert into r values ('prop2', pg_temp.intentar(format($$select public.fn_correccion_proponer('00000000-0000-0000-0000-00000000e232', %s, 'direccion', 'Calle Propuesta 2')$$, pg_temp.centro('02'))));
+insert into r values ('of_decide', pg_temp.intentar($$select public.fn_correccion_decidir('00000000-0000-0000-0000-00000000e233',
+  (select max(id) from public.correcciones_centro where estado = 'PROPUESTA'), true)$$));
+select pg_temp.como('00000000-0000-0000-0000-0000000000e1');
+insert into r values ('acepta', pg_temp.intentar($$select public.fn_correccion_decidir('00000000-0000-0000-0000-00000000e234',
+  (select id from public.correcciones_centro where campo = 'telefono' and estado = 'PROPUESTA'), true)$$));
+insert into r values ('rechaza', pg_temp.intentar($$select public.fn_correccion_decidir('00000000-0000-0000-0000-00000000e235',
+  (select id from public.correcciones_centro where campo = 'direccion' and estado = 'PROPUESTA'), false)$$));
+reset role;
+select is((select v from r where n = 'prop') || ' ' || (select v from r where n = 'tel_tras_prop'), 'ok -',
+  '22. oficina propone una corrección sin cambiar el centro');
+select is((select v from r where n = 'of_decide'), 'Solo administración acepta o rechaza correcciones',
+  '23. oficina no decide sus propuestas');
+select is((select telefono from public.centros where numero = '01') || ' / ' ||
+          (select procedencia || ' ' || estado from public.correcciones_centro where campo = 'telefono' and estado = 'VIGENTE'),
+  '000 000 001 / MANUAL VIGENTE', '24. aceptada: se aplica al centro y queda vigente con historial');
+select is((select string_agg(estado, ',' order by id) from public.correcciones_centro where autor = '00000000-0000-0000-0000-0000000000e2'),
+  'ACEPTADA,RECHAZADA', '25. las propuestas quedan aceptada y rechazada');
+select is((select coalesce(direccion, '-') from public.centros where numero = '02'), '-', '26. rechazada: el centro no cambia');
 
 -- ===== Recarga del Excel: gana la app =====
 select is((pg_temp.carga('Cliente ficticio', 12::smallint, 'Nota del Excel') ->> 'respetados_app')::int, 3,
-  '17. recarga: respeta 3 campos cambiados en la app (nombre, periodicidad, notas)');
+  '27. recarga: respeta 3 campos cambiados en la app (nombre, periodicidad, notas)');
 select is((select nombre from public.clientes where codigo_erp = '9001') || ' / ' ||
           (select periodicidad_meses || ' ' || notas from public.planes where id = '9001-01-01'),
-  'Cliente ficticio editado / 6 Nota de la app', '18. los valores de la app se conservan');
+  'Cliente ficticio editado / 6 Nota B', '28. los valores de la app se conservan');
 select is((pg_temp.carga('Cliente ficticio', 12::smallint, 'Nota del Excel') -> 'planes'),
-  '{"nuevos": 0, "actualizados": 0}'::jsonb, '19. una fila sin otros cambios no cuenta como actualizada');
-select is((pg_temp.carga('Cliente ficticio', 12::smallint, 'Nota del Excel') -> 'centros'),
-  '{"nuevos": 0, "actualizados": 0}'::jsonb, '20. el centro no se toca');
+  '{"nuevos": 0, "actualizados": 0}'::jsonb, '29. una fila sin otros cambios no cuenta como actualizada');
+select is((select telefono from public.centros where numero = '01'), '000 000 001',
+  '30. la corrección aceptada tampoco se pisa');
 select is((pg_temp.zonas('Sector ficticio') ->> 'respetados_app')::int, 3,
-  '21. recarga de zonas: respeta nombre de zona, zona y estado de zona del centro');
+  '31. recarga de zonas: respeta nombre de zona, zona y estado de zona del centro');
 select is((select nombre from public.zonas where codigo = '99.01') || ' / ' ||
           (select zona_codigo || ' ' || zona_estado from public.centros where numero = '01'),
-  'Sector editado / 99 CONFIRMADA', '22. zonas y zona del centro, como en la app');
+  'Sector editado / 99 CONFIRMADA', '32. zonas y zona del centro, como en la app');
 
 select * from finish();
 rollback;

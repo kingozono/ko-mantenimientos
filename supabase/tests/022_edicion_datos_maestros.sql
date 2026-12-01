@@ -55,7 +55,7 @@ grant all on r to authenticated;
 
 select is((pg_temp.carga('Cliente ficticio', 12::smallint, 'Nota del Excel') ->> 'respetados_app')::int, 0,
   '1. primera carga: nada que respetar');
-select pg_temp.zonas('Sector ficticio');
+insert into r values ('z1', pg_temp.zonas('Sector ficticio'));
 select is((select vencimiento from public.fn_vencimientos(date '2026-06-01') where plan_id = '9001-01-01'),
   date '2027-01-15', '2. vencimiento con periodicidad 12');
 
@@ -110,8 +110,8 @@ select is((select count(*)::int from public.eventos where tipo = 'dato_crear' an
 set local role authenticated;
 select pg_temp.como('00000000-0000-0000-0000-0000000000e1');
 -- A guarda «Nota A»; B guarda «Nota B» encima; llega el reintento de A con su misma clave
-select pg_temp.editar('00000000-0000-0000-0000-00000000e111', 'planes', '9001-01-01', '{"notas": "Nota A"}');
-select pg_temp.editar('00000000-0000-0000-0000-00000000e112', 'planes', '9001-01-01', '{"notas": "Nota B"}');
+insert into r values ('e111', pg_temp.editar('00000000-0000-0000-0000-00000000e111', 'planes', '9001-01-01', '{"notas": "Nota A"}'));
+insert into r values ('e112', pg_temp.editar('00000000-0000-0000-0000-00000000e112', 'planes', '9001-01-01', '{"notas": "Nota B"}'));
 insert into r values ('reintento', pg_temp.intentar($$select public.fn_dato_editar('00000000-0000-0000-0000-00000000e111', 'planes',
   '9001-01-01', '{"notas": "Nota A"}', '{"notas": "Nota de la app"}')$$));
 -- Un guardado nuevo con lo que se vio antes del cambio de B
@@ -141,10 +141,10 @@ select ok((select v from r where n = 'borra') like 'permission denied%', '19. na
 -- ===== Bajas =====
 set local role authenticated;
 select pg_temp.como('00000000-0000-0000-0000-0000000000e1');
-select public.fn_dato_editar('00000000-0000-0000-0000-00000000e121', 'equipos',
-  (select id::text from public.equipos where modelo = 'MODELO-F'), '{"activo": false}', '{"activo": true}');
-select public.fn_dato_editar('00000000-0000-0000-0000-00000000e122', 'plan_equipos',
-  (select id::text from public.plan_equipos), '{"baja_en": "2026-12-01"}', '{"baja_en": null}');
+insert into r values ('e121', public.fn_dato_editar('00000000-0000-0000-0000-00000000e121', 'equipos',
+  (select id::text from public.equipos where modelo = 'MODELO-F'), '{"activo": false}', '{"activo": true}'));
+insert into r values ('e122', public.fn_dato_editar('00000000-0000-0000-0000-00000000e122', 'plan_equipos',
+  (select id::text from public.plan_equipos), '{"baja_en": "2026-12-01"}', '{"baja_en": null}'));
 reset role;
 select ok((select baja_en is not null from public.equipos where modelo = 'MODELO-F'), '20. dar de baja un equipo pone la fecha');
 select is((select datos -> 'campos' -> 'baja_en' from public.eventos where clave_operacion = '00000000-0000-0000-0000-00000000e122'),

@@ -13,8 +13,8 @@
 -- ---------------------------------------------------------------------------
 -- 1. Ubicación física de cada equipo identificado (revisión de #131)
 --    Un equipo puede estar en dos trabajos abiertos a la vez (un mantenimiento y una reparación del
---    mismo plan). Su ubicación es UNA: manda el trabajo en el que está fuera del cliente (RECOGIDO,
---    EN_TALLER, PARCIAL o TERMINADO); si en ninguno lo está, el último que lo movió.
+--    mismo plan). Su ubicación es UNA: manda el trabajo en el que está fuera del cliente (RECOGIDO o
+--    EN_TALLER, o PARCIAL/TERMINADO en un trabajo de taller); si en ninguno, el último que lo movió.
 --    SECURITY DEFINER para que la ubicación no dependa de qué trabajos ve cada perfil: un técnico no
 --    ve el trabajo de otro técnico, pero el equipo no está «en el cliente» por eso. Solo devuelve la
 --    ubicación (sin datos del trabajo); el detalle del trabajo lo da la vista con los permisos de fila.
@@ -32,19 +32,30 @@ begin
   if auth.uid() is not null and public.fn_mi_rol() is null then
     return;                   -- cuenta sin perfil activo: nada
   end if;
-  -- El id del trabajo solo se da si el perfil puede verlo (oficina, su técnico o, si no tiene técnico,
-  -- cualquier técnico);
+  -- Los datos del trabajo (id, plan, fechas, lugar y recuento) solo si el perfil puede verlo (oficina,
+  -- su técnico o, si no tiene técnico, cualquier técnico); si no, solo la ubicación física;
   -- la ubicación sí, para todos (revisión de #131).
   return query
-  select u.equipo_id, u.plan_id, u.situacion, u.actualizado_en, u.terminado_en, u.entregado_en,
-         u.donde_se_hace,
+  select u.equipo_id,
+         case when u.visible then u.plan_id end,
+         -- Sin acceso al trabajo: solo la ubicación física (en el taller o en el cliente)
+         case when u.visible then u.situacion
+              when u.fuera then 'EN_TALLER' else 'EN_CLIENTE' end,
+         case when u.visible then u.actualizado_en end,
+         case when u.visible then u.terminado_en end,
+         case when u.visible then u.entregado_en end,
+         case when u.visible then u.donde_se_hace end,
          case when u.visible then u.trabajo_id end,
          u.visible,
-         u.n
+         case when u.visible then u.n end
   from (
     select distinct on (te.equipo_id)
            te.equipo_id, w.plan_id, te.situacion, te.actualizado_en, te.terminado_en, te.entregado_en,
            w.donde_se_hace, w.id as trabajo_id,
+           -- Fuera del cliente: recogido o en taller, o parcial/terminado en un trabajo de TALLER
+           -- (en un trabajo en el CENTRO, terminado significa mantenido allí).
+           (te.situacion in ('RECOGIDO', 'EN_TALLER')
+            or (te.situacion in ('PARCIAL', 'TERMINADO') and w.donde_se_hace = 'TALLER')) as fuera,
            -- Mismo criterio que tecnico_lee / fn_trabajo_es_mio: el suyo o uno sin técnico.
            coalesce(auth.uid() is null or public.fn_es_oficina()
                     or (public.fn_es_tecnico() and (w.tecnico_id is null or w.tecnico_id = auth.uid())),
@@ -54,7 +65,8 @@ begin
     join public.trabajos w on w.id = te.trabajo_id
     where w.estado = 'ABIERTO' and not te.anulado and te.equipo_id is not null
     order by te.equipo_id,
-             (te.situacion in ('RECOGIDO', 'EN_TALLER', 'PARCIAL', 'TERMINADO')) desc,
+             (te.situacion in ('RECOGIDO', 'EN_TALLER')
+              or (te.situacion in ('PARCIAL', 'TERMINADO') and w.donde_se_hace = 'TALLER')) desc,
              te.actualizado_en desc, te.id desc
   ) u;
 end;
@@ -79,7 +91,7 @@ identificados as (
          coalesce(ub.situacion, 'EN_CLIENTE') as situacion, ub.situacion_desde,
          ub.terminado_en, ub.entregado_en, ub.trabajo_id as trabajo_ubicacion,
          coalesce(ub.trabajo_visible, true) as trabajo_visible,   -- sin trabajo abierto: nada que ocultar
-         coalesce(ub.trabajos_abiertos, 0) as trabajos_abiertos,
+         coalesce(ub.trabajos_abiertos, case when ub.equipo_id is null then 0 end) as trabajos_abiertos,
          coalesce(ub.plan_id, pe.plan_id) as plan_id,
          coalesce(ub.donde_se_hace, e.donde_se_mantiene) as donde_se_hace
   from public.equipos e

@@ -2,7 +2,7 @@
 -- Solo datos ficticios (cliente 9001).
 begin;
 create extension if not exists pgtap with schema extensions;
-select plan(20);
+select plan(22);
 
 insert into auth.users (id) values ('00000000-0000-0000-0000-0000000027a1'), ('00000000-0000-0000-0000-0000000027a2'),
   ('00000000-0000-0000-0000-0000000027a3');
@@ -69,6 +69,9 @@ insert into r select 'te_otro', (select situacion || ':' || coalesce(trabajo_id:
 insert into r select 'te2_fn', count(*)::text from public.fn_equipos_ubicacion()
   where trabajo_id is not null and trabajo_visible and trabajo_id <> (select id from t2);
 select pg_temp.como('00000000-0000-0000-0000-0000000027a3');
+insert into r select 'te3_datos', string_agg(concat_ws(':', situacion, coalesce(plan_id, '-'), coalesce(situacion_desde::text, '-'),
+    coalesce(terminado_en::text, '-'), coalesce(donde_se_hace, '-'), coalesce(trabajos_abiertos::text, '-')), ',' order by equipo_id)
+  from public.fn_equipos_ubicacion() where not trabajo_visible;
 insert into r select 'te3_fn', string_agg(coalesce(trabajo_id::text, '-') || ':' || trabajo_visible::text, ',' order by equipo_id)
   from public.fn_equipos_ubicacion() where trabajo_id is distinct from (select id from t2);
 insert into r select 'te3_01', string_agg(numero_serie || ':' || situacion || ':' || trabajo_visible::text, ',' order by numero_serie)
@@ -89,13 +92,15 @@ select is((select v from r where n = 'dos'), '1:EN_TALLER:2:REPARACION',
   '11. un equipo en dos trabajos abiertos sale una vez, donde está de verdad (en taller, en la reparación)');
 select is((select v from r where n = 'te_otro'), 'EN_TALLER:-:false',
   '12. el técnico del mantenimiento ve que el equipo está en taller, sin ver la reparación de otro técnico');
-select is((select v from r where n = 'te3_01'), 'FIC-01-1:EN_TALLER:false,FIC-01-2:TERMINADO:false',
-  '13. otro técnico no ve el trabajo, pero tampoco ve los equipos como EN_CLIENTE');
+select is((select v from r where n = 'te3_01'), 'FIC-01-1:EN_TALLER:false,FIC-01-2:EN_TALLER:false',
+  '13. otro técnico no ve el trabajo: ve los equipos en el taller (ubicación física), no EN_CLIENTE');
 select ok(not has_function_privilege('anon', 'public.fn_equipos_ubicacion()', 'execute'), '14. anon no consulta ubicaciones');
 select is((select v from r where n = 'panel_dos'), '2/1',
   '16. el panel cuenta una ubicación por equipo: el que está en dos trabajos cuenta una vez en taller');
 select is((select v from r where n = 'te3_fn'), '-:false,-:false',
   '17. llamada directa a la función: el técnico no recibe ids de trabajos ajenos');
+select is((select v from r where n = 'te3_datos'), 'EN_TALLER:-:-:-:-:-,EN_TALLER:-:-:-:-:-',
+  '21. trabajo ajeno: solo la ubicación física, sin plan, fechas, lugar ni recuento');
 select is((select v from r where n = 'te2_fn'), '2', '18. … y el técnico del trabajo sí recibe los suyos');
 select is((select count(*)::int from public.fn_equipos_ubicacion()), 3, '15. la ubicación sale una vez por equipo en trabajo abierto');
 select ok(has_table_privilege('authenticated', 'public.v_panel_oficina', 'select'), '6. authenticated lee el panel');
@@ -118,12 +123,22 @@ reset role;
 select is((select v from r where n = 'sin_tec'), (select id from t2)::text || ':true:REPARACION/true:true',
   '20. un trabajo sin técnico es visible para el técnico: id, tipo y progreso');
 
+-- Reparación de taller terminada y mantenimiento en el centro terminado más tarde: manda el taller
+-- (sigue pendiente de entrega). Revisión de #131.
+update public.trabajo_equipos set situacion = 'TERMINADO', terminado_en = current_date where trabajo_id = (select id from t2);
+update public.trabajos set donde_se_hace = 'CENTRO' where id = (select id from t1);
+update public.trabajo_equipos set situacion = 'TERMINADO', terminado_en = current_date, actualizado_en = now() + interval '1 hour'
+ where trabajo_id = (select id from t1);
+insert into r select 'taller_manda', (select situacion || ':' || trabajo_tipo || ':' || donde_se_hace from public.v_equipos_situacion where numero_serie = 'FIC-02-1');
+select is((select v from r where n = 'taller_manda'), 'TERMINADO:REPARACION:TALLER',
+  '22. un mantenimiento en el centro no sustituye la ubicación de taller pendiente de entrega');
+
 -- Un equipo terminado en un trabajo hecho en el centro no está pendiente de entrega
 update public.trabajos set donde_se_hace = 'CENTRO' where plan_id = '9001-01-01';
 set local role authenticated;
 select pg_temp.como('00000000-0000-0000-0000-0000000027a1');
 insert into r select 'centro', equipos_en_taller || '/' || equipos_por_entregar from public.v_panel_oficina;
 reset role;
-select is((select v from r where n = 'centro'), '2/0', '19. por entregar no cuenta los terminados en el centro');
+select is((select v from r where n = 'centro'), '1/1', '19. por entregar: solo el terminado en la reparación de taller, no el del trabajo en el centro');
 select * from finish();
 rollback;

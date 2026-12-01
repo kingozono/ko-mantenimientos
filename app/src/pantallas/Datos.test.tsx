@@ -109,6 +109,28 @@ describe('Datos maestros', () => {
     expect(b).toEqual(a)
   })
 
+  it('propuesta: los campos se bloquean mientras se envía y el reintento repite el envío original', async () => {
+    let soltar!: (r: { data: unknown; error: unknown; status: number }) => void
+    let primera = true
+    const { f } = montar('/datos/centros/1', { rol: 'oficina', rpc: async (fn) => {
+      if (fn !== 'fn_correccion_proponer') return ok(null)
+      if (primera) { primera = false; return new Promise((r) => { soltar = r }) }
+      return ok(9)
+    } })
+    const form = await screen.findByRole('form', { name: 'Proponer corrección' })
+    await userEvent.type(within(form).getByLabelText('Valor correcto'), 'Calle Corregida 1')
+    await userEvent.click(within(form).getByRole('button', { name: 'Proponer' }))
+    await waitFor(() => expect(within(form).getByLabelText('Valor correcto')).toBeDisabled())     // en curso: fijo
+    expect(within(form).getByLabelText('Campo')).toBeDisabled()
+    soltar({ data: null, error: { message: 'Gateway timeout' }, status: 504 })
+    expect(await screen.findByRole('alert')).toHaveTextContent('puede que no se haya guardado')
+    await userEvent.click(within(form).getByRole('button', { name: 'Comprobar y proponer' }))
+    expect(await screen.findByText(/Propuesta enviada: Dirección/)).toBeInTheDocument()
+    const [a, b] = llamadas(f, 'fn_correccion_proponer').map((x) => x.a)
+    expect(b).toEqual(a)
+    expect(a).toMatchObject({ p_campo: 'direccion', p_valor: 'Calle Corregida 1' })
+  })
+
   it('administración edita: manda solo lo cambiado y, en «antes», lo que vio al abrir', async () => {
     const { f, tablas } = montar('/datos/centros/1', { rpc: async (fn, a) => {
       if (fn === 'fn_dato_editar') Object.assign(tablas.centros[0], a.p_cambios)

@@ -199,27 +199,36 @@ function ProponerCorreccion({ cliente, perfil, centroId, fila, pendientes, alPro
   const [error, setError] = useState<string | null>(null)
   // Crea una propuesta: mientras una quede sin confirmar, el formulario queda fijo (otra clave con
   // otros datos crearía una segunda propuesta).
-  const clave = useRef(new ClaveGuardado(undefined, { bloquear: true }))
+  const clave = useRef(new ClaveGuardado<{ campo: CampoCorreccion; valor: string }>(undefined, { bloquear: true }))
   const [sinConfirmar, setSinConfirmar] = useState(false)
+  const fijo = sinConfirmar || ocupado
 
   async function enviar(ev: FormEvent) {
     ev.preventDefault()
     setAviso(null)
     setError(null)
+    // Sin confirmar: se repite el envío original (el guardado con su clave), no lo que muestre el formulario.
+    const envio = (sinConfirmar && clave.current.pendiente()) || { campo, valor: valor.trim() }
     let k: string
     try {
-      k = clave.current.para(JSON.stringify([centroId, campo, valor.trim()]))
+      k = clave.current.para(JSON.stringify([centroId, envio.campo, envio.valor]), envio)
     } catch (e) {
-      if (e instanceof GuardadoPendiente) { setError(e.message); return }
+      if (e instanceof GuardadoPendiente) {
+        const p = clave.current.pendiente()
+        if (p) { setCampo(p.campo); setValor(p.valor) }
+        setSinConfirmar(true)
+        setError(e.message)
+        return
+      }
       throw e
     }
     setOcupado(true)
-    const r = await proponer(cliente, perfil.id, k, centroId, campo, valor.trim())
+    const r = await proponer(cliente, perfil.id, k, centroId, envio.campo, envio.valor)
     setOcupado(false)
     if (!r.error) {
       clave.current.olvidar()
       setSinConfirmar(false)
-      setAviso(`Propuesta enviada: ${ETIQUETA_CORRECCION[campo]}. Administración la aceptará o rechazará.`)
+      setAviso(`Propuesta enviada: ${ETIQUETA_CORRECCION[envio.campo]}. Administración la aceptará o rechazará.`)
       setValor('')
       alProponer()
       return
@@ -237,13 +246,13 @@ function ProponerCorreccion({ cliente, perfil, centroId, fila, pendientes, alPro
       )}
       <form onSubmit={(ev) => void enviar(ev)} aria-label="Proponer corrección" className="form-dato">
         <label className="campo">Campo
-          <select value={campo} disabled={sinConfirmar} onChange={(e) => setCampo(e.target.value as CampoCorreccion)}>
+          <select value={campo} disabled={fijo} onChange={(e) => setCampo(e.target.value as CampoCorreccion)}>
             {CAMPOS_CORRECCION.map((c) => <option key={c} value={c}>{ETIQUETA_CORRECCION[c]}</option>)}
           </select>
         </label>
         <p className="suave pequeno">Ahora: {mostrar(undefined, fila[campo])}</p>
         <label className="campo">Valor correcto
-          <input value={valor} disabled={sinConfirmar} onChange={(e) => setValor(e.target.value)} autoComplete="off" />
+          <input value={valor} disabled={fijo} onChange={(e) => setValor(e.target.value)} autoComplete="off" />
         </label>
         {sinConfirmar && <p className="suave pequeno">Sin confirmar: los datos quedan fijos hasta saber si la propuesta llegó.</p>}
         <div className="botones">
@@ -324,7 +333,13 @@ function Alta({ cliente, perfil, tabla, padre }: { cliente: SupabaseClient; perf
     try {
       k = clave.para(JSON.stringify([tabla, datos]), { textos, tocados: [...tocados] })
     } catch (e) {
-      if (e instanceof GuardadoPendiente) { setSinConfirmar(true); setError(e.message); return }
+      if (e instanceof GuardadoPendiente) {
+        const p = clave.pendiente()
+        if (p) { setTextos(p.textos); setTocados(new Set(p.tocados)) }
+        setSinConfirmar(true)
+        setError(e.message)
+        return
+      }
       throw e
     }
     setOcupado(true)

@@ -12,3 +12,5 @@
   .vencimientos .cifras { gap: var(--esp-4); }
   .vencimientos .cifra { min-width: 40%; }
 }
+.filtros .filtro-casilla { flex-direction: row; align-items: center; gap: 0.4rem; min-height: var(--toque); align-self: flex-end; }
+.filtros .filtro-casilla input { width: 1.2rem; height: 1.2rem; min-height: 0; }

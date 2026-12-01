@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
 import type { SupabaseClient } from '@supabase/supabase-js'
 import {
-  SIN_PRIORIDAD, SIN_ZONA, cargarVencimientos, claseEstado, fechaCorta, filtrar, opciones, ordenar,
+  POR_RESOLVER, SIN_PRIORIDAD, SIN_ZONA, cargarVencimientos, claseEstado, fechaCorta, filtrar, opciones, ordenar,
   type Fila, type Filtros,
 } from '../lib/vencimientos'
 import { TituloSeccion } from '../componentes/ui/Seccion'
@@ -24,6 +24,7 @@ export function Vencimientos({ cliente }: { cliente: SupabaseClient }) {
     prioridad: params.get('prioridad') ?? '',
     zona: params.get('zona') ?? '',
     texto: params.get('buscar') ?? '',
+    reclama: params.get('reclama') === '1',
   }
   const poner = (clave: string, valor: string) => {
     const p = new URLSearchParams(params)
@@ -46,7 +47,7 @@ export function Vencimientos({ cliente }: { cliente: SupabaseClient }) {
   const visibles = useMemo(
     () => ordenar(filtrar(filas, filtros)),
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [filas, filtros.estado, filtros.prioridad, filtros.zona, filtros.texto],
+    [filas, filtros.estado, filtros.prioridad, filtros.zona, filtros.texto, filtros.reclama],
   )
   const hayFiltros = Object.values(filtros).some(Boolean)
   // Resumen de todos los planes que se ven (sin filtros): lo urgente de un vistazo.
@@ -73,6 +74,7 @@ export function Vencimientos({ cliente }: { cliente: SupabaseClient }) {
         <label>Estado
           <select value={filtros.estado} onChange={(e) => poner('estado', e.target.value)}>
             <option value="">Todos</option>
+            <option value={POR_RESOLVER}>Por resolver (pendiente de resultado, reprogramar o completar)</option>
             {op.estados.map((x) => <option key={x} value={x}>{x}</option>)}
           </select>
         </label>
@@ -99,6 +101,10 @@ export function Vencimientos({ cliente }: { cliente: SupabaseClient }) {
         <label className="buscar">Buscar
           <input type="search" placeholder="Plan, cliente, centro o población" value={filtros.texto}
                  onChange={(e) => poner('buscar', e.target.value)} />
+        </label>
+        <label className="filtro-casilla">
+          <input type="checkbox" checked={!!filtros.reclama} onChange={(e) => poner('reclama', e.target.checked ? '1' : '')} />
+          Solo los que reclaman
         </label>
         {hayFiltros && (
           <button type="button" className="secundario" onClick={() => setParams(new URLSearchParams(), { replace: true })}>

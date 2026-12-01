@@ -9,7 +9,7 @@ import type { NombreIcono } from '../componentes/ui/Icono'
 export type ContextoRuta = { cliente: SupabaseClient; perfil: Perfil }
 
 /** Quién ve el enlace del menú. */
-export type ParaQuien = 'oficina' | 'tecnico' | 'no_tecnico'
+export type ParaQuien = 'oficina' | 'tecnico' | 'no_tecnico' | 'todos'
 
 export type RutaPantalla = {
   /** Ruta relativa a la raíz, sin barra inicial. '' es la de inicio (ruta índice). */

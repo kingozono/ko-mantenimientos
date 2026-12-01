@@ -25,8 +25,11 @@ export type Fila = FilaVista & {
   provinciaNombre: string
 }
 
-export type Filtros = { estado: string; prioridad: string; zona: string; texto: string }
+export type Filtros = { estado: string; prioridad: string; zona: string; texto: string; reclama?: boolean }
 export const SIN_FILTROS: Filtros = { estado: '', prioridad: '', zona: '', texto: '' }
+/** Estado «por resolver» (el del panel, #49): los tres estados que piden una decisión de la oficina. */
+export const POR_RESOLVER = 'POR_RESOLVER'
+export const ESTADOS_POR_RESOLVER = ['PENDIENTE DE RESULTADO', 'NO REALIZADO — REPROGRAMAR', 'PARCIAL — COMPLETAR']
 export const SIN_PRIORIDAD = 'sin'
 export const SIN_ZONA = 'sin'
 
@@ -101,7 +104,8 @@ function normalizar(s: string): string {
 export function filtrar(filas: Fila[], f: Filtros): Fila[] {
   const texto = normalizar(f.texto.trim())
   return filas.filter((x) =>
-    (!f.estado || x.estado === f.estado) &&
+    (!f.estado || (f.estado === POR_RESOLVER ? ESTADOS_POR_RESOLVER.includes(x.estado) : x.estado === f.estado)) &&
+    (!f.reclama || x.reclama) &&
     (!f.prioridad || (f.prioridad === SIN_PRIORIDAD ? x.prioridad === null : x.prioridad === f.prioridad)) &&
     (!f.zona || (f.zona === SIN_ZONA ? x.zona === '' : esProvincia(f.zona) ? x.provincia === f.zona : x.zona === f.zona)) &&
     (!texto || normalizar(`${x.plan_id} ${x.cliente} ${x.centro} ${x.poblacion}`).includes(texto)),

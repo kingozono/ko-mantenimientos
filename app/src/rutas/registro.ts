@@ -23,5 +23,6 @@ export const MENU: EnlaceMenu[] = RUTAS
 export function veEnlace(para: ParaQuien, rol: { oficina: boolean; tecnico: boolean }): boolean {
   if (para === 'oficina') return rol.oficina
   if (para === 'tecnico') return rol.tecnico
+  if (para === 'todos') return true
   return !rol.tecnico
 }

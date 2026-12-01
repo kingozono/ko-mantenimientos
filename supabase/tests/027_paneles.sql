@@ -1,0 +1,70 @@
+-- Encargos #49 y #36 · Vistas del panel de oficina y de la situación de cada equipo.
+-- Solo datos ficticios (cliente 9001).
+begin;
+create extension if not exists pgtap with schema extensions;
+select plan(10);
+
+insert into auth.users (id) values ('00000000-0000-0000-0000-0000000027a1'), ('00000000-0000-0000-0000-0000000027a2');
+insert into public.usuarios (id, nombre, rol) values
+  ('00000000-0000-0000-0000-0000000027a1', 'Oficina', 'oficina'),
+  ('00000000-0000-0000-0000-0000000027a2', 'Técnico', 'tecnico');
+insert into public.clientes (codigo_erp, nombre) values ('9001', 'Cliente ficticio');
+insert into public.centros (cliente_id, numero, nombre) select id, n, 'Centro ficticio ' || n from public.clientes, (values ('01'), ('02')) v(n);
+insert into public.planes (id, centro_id, periodicidad_meses, nivel_detalle, situacion)
+select '9001-' || numero || '-01', id, 12, 'SIN_CANTIDAD', 'ACTIVO' from public.centros;
+insert into public.equipos (centro_id, modelo, numero_serie)
+select c.id, 'Generador ficticio', 'FIC-' || c.numero || '-' || n from public.centros c, generate_series(1, 2) n;
+insert into public.plan_equipos (plan_id, equipo_id)
+select p.id, e.id from public.planes p join public.equipos e on e.centro_id = p.centro_id;
+-- 9001-01-01: vencido (último servicio hace más de un año); 9001-02-01: al día
+insert into public.servicios (plan_id, tipo, resultado, fecha) values
+  ('9001-01-01', 'MANTENIMIENTO', 'REALIZADO', current_date - 400),
+  ('9001-02-01', 'MANTENIMIENTO', 'REALIZADO', current_date - 30);
+-- Trabajo abierto en 9001-01-01 con sus dos equipos: uno en taller y otro terminado
+create temp table t0 as select public.fn_trabajo_abrir('00000000-0000-0000-0000-0000000027b1', '9001-01-01', 'MANTENIMIENTO', 'IDENTIFICADOS', 2, null,
+  array(select e.id from public.equipos e join public.centros c on c.id = e.centro_id where c.numero = '01' order by e.id),
+  '00000000-0000-0000-0000-0000000027a1', 'OFICINA');
+update public.trabajos set tecnico_id = '00000000-0000-0000-0000-0000000027a2';
+update public.trabajo_equipos set situacion = 'EN_TALLER'
+ where id = (select min(id) from public.trabajo_equipos);
+update public.trabajo_equipos set situacion = 'TERMINADO', terminado_en = current_date
+ where id = (select max(id) from public.trabajo_equipos);
+
+create temp table r (n text primary key, v text);
+grant all on r to authenticated;
+create function pg_temp.como(p text) returns void language sql as
+  $$ select set_config('request.jwt.claims', format('{"sub":"%s","role":"authenticated"}', p), true) $$;
+
+set local role authenticated;
+select pg_temp.como('00000000-0000-0000-0000-0000000027a1');
+insert into r select 'sit', string_agg(numero_serie || ':' || situacion || ':' || coalesce(trabajo_pendientes::text, '-') || ':' || coalesce(prioridad, '-'), ',' order by numero_serie)
+  from public.v_equipos_situacion;
+insert into r select 'panel', format('%s/%s/%s/%s/%s/%s/%s', p2, vencidos, planes_activos, trabajos_abiertos, equipos_en_taller, equipos_por_entregar, trabajos_sin_tecnico)
+  from public.v_panel_oficina;
+insert into r select 'filas_panel', count(*)::text from public.v_panel_oficina;
+insert into r select 'vence', (select vencimiento::text from public.v_equipos_situacion where numero_serie = 'FIC-02-1');
+select pg_temp.como('00000000-0000-0000-0000-0000000027a2');
+insert into r select 'te_ve', coalesce(string_agg(numero_serie || ':' || situacion, ',' order by numero_serie), '-')
+  from public.v_equipos_situacion where trabajo_id is not null;
+reset role;
+
+select is((select v from r where n = 'sit'),
+  'FIC-01-1:EN_TALLER:1:P2,FIC-01-2:TERMINADO:1:P2,FIC-02-1:EN_CLIENTE:-:-,FIC-02-2:EN_CLIENTE:-:-',
+  '1. cada equipo: dónde está, qué le queda a su trabajo y la prioridad de su plan (vencido sin confirmar: P2)');
+select is((select v from r where n = 'vence'), (current_date - 30 + interval '12 months')::date::text,
+  '2. … y cuándo vence (equipo en el cliente)');
+select is((select v from r where n = 'filas_panel'), '1', '3. el panel es una sola fila');
+select is((select v from r where n = 'panel'), '1/1/2/1/1/1/0',
+  '4. panel: P2 (vencido sin periodicidad confirmada), vencidos, planes activos, trabajos abiertos, en taller, por entregar y sin técnico');
+select is((select v from r where n = 'te_ve'), 'FIC-01-1:EN_TALLER,FIC-01-2:TERMINADO',
+  '5. el técnico ve los equipos de su trabajo');
+select ok(has_table_privilege('authenticated', 'public.v_panel_oficina', 'select'), '6. authenticated lee el panel');
+select ok(not has_table_privilege('anon', 'public.v_panel_oficina', 'select'), '7. anon no lee el panel');
+select ok(not has_table_privilege('anon', 'public.v_equipos_situacion', 'select'), '8. anon no lee la situación de equipos');
+select ok(not has_table_privilege('authenticated', 'public.v_equipos_situacion', 'insert'), '9. nadie escribe en la vista');
+select is((select reloptions::text from pg_class where oid = 'public.v_equipos_situacion'::regclass)
+          || (select reloptions::text from pg_class where oid = 'public.v_panel_oficina'::regclass),
+  '{security_invoker=true}{security_invoker=true}', '10. las dos vistas respetan los permisos de fila');
+
+select * from finish();
+rollback;

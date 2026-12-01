@@ -7,9 +7,10 @@ import type { Perfil } from '../lib/sesion'
 import { TituloSeccion } from '../componentes/ui/Seccion'
 import { Insignia } from '../componentes/ui/Piezas'
 import {
-  ClaveGuardado, DEF, ETIQUETA_CORRECCION, TABLAS_DATOS, decidir, esRechazoDefinitivo, esTabla, leerPropuestas, listar, textoError,
+  DEF, ETIQUETA_CORRECCION, TABLAS_DATOS, decidir, esTabla, leerPropuestas, listar,
   type Fila, type Propuesta, type Tabla,
 } from '../lib/datosMaestros'
+import { ClaveGuardado, esRechazoDefinitivo, textoError } from '../lib/escritura'
 
 const MAX_LISTA = 100
 const enlace = (t: Tabla, f: Fila) => `/datos/${t}/${encodeURIComponent(String(f[DEF[t].clave]))}`

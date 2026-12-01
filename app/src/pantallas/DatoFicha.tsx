@@ -8,10 +8,11 @@ import { TituloSeccion } from '../componentes/ui/Seccion'
 import { Insignia } from '../componentes/ui/Piezas'
 import { CampoDato } from '../componentes/CampoDato'
 import {
-  CAMPOS_CORRECCION, ClaveGuardado, DEF, ETIQUETA_CORRECCION, aTexto, camposDe, crear, datosAlta, diferencias, editar,
-  esCambioAjeno, esRechazoDefinitivo, esTabla, leerHijos, leerHistorial, leerPropuestas, leerRegistro, mostrar, proponer, textoError,
+  CAMPOS_CORRECCION, DEF, ETIQUETA_CORRECCION, aTexto, camposDe, crear, datosAlta, diferencias, editar,
+  esCambioAjeno, esTabla, leerHijos, leerHistorial, leerPropuestas, leerRegistro, mostrar, proponer,
   type CampoCorreccion, type EntradaHistorial, type Fila, type Tabla,
 } from '../lib/datosMaestros'
+import { ClaveGuardado, esRechazoDefinitivo, textoError } from '../lib/escritura'
 
 // Valores por defecto de la base de datos, para que el alta empiece igual que una fila nueva.
 const DEFECTO: Record<string, string> = {

@@ -1,0 +1,72 @@
+// Hoja de ruta en PDF (#48) con la ruta ficticia 9001.
+import { describe, expect, it } from 'vitest'
+import { inflateSync } from 'node:zlib'
+import { modeloHoja, nombreHoja, pdfHoja } from './hojaRuta'
+import type { Ruta } from './ruta'
+
+const parada = (n: number, extra: Partial<Ruta['paradas'][number]> = {}): Ruta['paradas'][number] => ({
+  id: n, salida_id: 5, orden: n, plan_id: `9001-0${n}-01`, trabajo_id: null, accion: 'RECOGIDA', confirmacion: 'PENDIENTE',
+  cita_hora: null, notas: null, cliente: 'Cliente ficticio 9001', centro: `Centro ficticio 0${n}`,
+  direccion: `Calle Ficticia ${n}, 0000${n} Municipio ficticio`, telefono: `000 000 00${n}`, contacto: 'Persona ficticia', equipos: null, ...extra,
+})
+const RUTA: Ruta = {
+  fecha: '2026-12-02', salidas: [{ id: 5, estado: 'CONFIRMADA', notas: null }], leida_en: '2026-12-02T06:55:00Z',
+  paradas: [
+    parada(1, { cita_hora: '09:00:00', confirmacion: 'CONFIRMADA', equipos: '2 generadores' }),
+    parada(2, { accion: 'ENTREGA', cita_hora: '12:30:00', notas: 'Dejar en recepción', telefono: null }),
+    parada(3, { accion: 'MANTENIMIENTO_CENTRO', confirmacion: 'APLAZADA', direccion: '' }),
+  ],
+}
+
+/** Texto de las páginas: se descomprimen los flujos del PDF y se juntan los (…) Tj. */
+async function textoPdf(b: Blob): Promise<string> {
+  const bytes = Buffer.from(await b.arrayBuffer())
+  const crudo = bytes.toString('latin1')
+  const partes: string[] = []
+  const re = /stream\r?\n/g
+  let m: RegExpExecArray | null
+  while ((m = re.exec(crudo))) {
+    const fin = crudo.indexOf('endstream', m.index)
+    try { partes.push(inflateSync(bytes.subarray(m.index + m[0].length, fin)).toString('latin1')) } catch { /* no comprimido */ }
+  }
+  return [...partes.join('\n').matchAll(/\(((?:\\.|[^\\)])*)\)\s*Tj/g)].map((x) => x[1].replace(/\\(.)/g, '$1')).join('\n')
+}
+
+describe('Hoja de ruta: contenido', () => {
+  it('misma numeración y orden que la pantalla, con citas, confirmación y equipos', () => {
+    const h = modeloHoja(RUTA, 'Técnico ficticio', false, new Date('2026-12-02T07:10:00Z'))
+    expect(h.titulo).toBe('Hoja de ruta · 02/12/2026')
+    expect(h.resumen).toBe('2 paradas (y 1 aplazada)')
+    expect(h.origen).toBe('Sacada de la app el 02/12/2026 a las 08:10.')
+    expect(h.paradas.map((p) => [p.numero, p.accion, p.hora, p.confirmacion])).toEqual([
+      [1, 'Recogida', '09:00', 'Confirmada'], [2, 'Entrega', '12:30', 'Sin confirmar'], [3, 'Mantenimiento en el centro', null, 'Aplazada: no ir'],
+    ])
+    expect(h.paradas[0]).toMatchObject({ cliente: 'Cliente ficticio 9001 · Centro ficticio 01', equipos: '2 generadores', resultados: ['Recogido', 'Parcial', 'No se pudo', 'Aplazada'] })
+    expect(h.paradas[1].resultados[0]).toBe('Entregado')
+    expect(h.paradas[2]).toMatchObject({ aplazada: true, direccion: 'Sin dirección: llama a la oficina' })
+    expect(nombreHoja('2026-12-02')).toBe('hoja-de-ruta-2026-12-02.pdf')
+  })
+
+  it('desde la copia sin conexión lo dice, con la hora de la copia', () => {
+    expect(modeloHoja(RUTA, 'Técnico ficticio', true).origen).toBe('Sin conexión: copia guardada a las 07:55. Puede no estar al día.')
+  })
+
+  it('el PDF lleva paradas, citas, direcciones, teléfonos, equipos, notas y los huecos del plan B', async () => {
+    const b = await pdfHoja(modeloHoja(RUTA, 'Técnico ficticio', false))
+    expect(b.type).toBe('application/pdf')
+    const t = await textoPdf(b)
+    for (const x of ['CITAS DEL DÍA', '1.  09:00  Recogida', '2.  12:30  Entrega', '3.  --:--  Mantenimiento en el centro (aplazada)',
+      'Cliente ficticio 9001 · Centro ficticio 01', 'Calle Ficticia 1, 00001 Municipio ficticio', 'Tel. 000 000 001 · Contacto: Persona ficticia',
+      'Plan 9001-01-01 · Equipos: 2 generadores', 'Nota: Dejar en recepción', 'CONFIRMADA', 'APLAZADA: NO IR',
+      'Llegada', 'Salida', 'Recogido', 'Entregado', 'Equipos (nº de serie)', 'Observaciones', 'Nombre y firma de quien atiende',
+      'página 1 de 1']) {
+      expect(t).toContain(x)
+    }
+  })
+
+  it('muchas paradas: pasa de página sin partir una parada', async () => {
+    const larga: Ruta = { ...RUTA, paradas: Array.from({ length: 9 }, (_, i) => parada(i + 1, { notas: 'Nota ficticia larga '.repeat(8) })) }
+    const t = await textoPdf(await pdfHoja(modeloHoja(larga, 'Técnico ficticio', false)))
+    expect(t).toMatch(/página 1 de [3-9]/)
+  })
+})

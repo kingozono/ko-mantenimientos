@@ -1,5 +1,5 @@
 // Ruta del día del técnico (#28) con datos ficticios.
-import { describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import { act, render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { MENSAJES } from '../lib/errores'
@@ -170,5 +170,45 @@ describe('Ruta del día al cambiar de cuenta', () => {
     expect(screen.getByText('Cargando la ruta…')).toBeInTheDocument()
     expect(screen.queryAllByRole('listitem')).toHaveLength(0)
     expect(screen.queryByText(/Calle Corregida 1/)).toBeNull()
+  })
+})
+
+describe('Hoja de ruta en PDF (#48)', () => {
+  afterEach(() => { vi.restoreAllMocks() })
+  function espiarDescarga() {
+    const descargas: { nombre: string; blob: Blob }[] = []
+    let ultimo: Blob | null = null
+    Object.assign(URL, { createObjectURL: (b: Blob) => { ultimo = b; return 'blob:ficticio' }, revokeObjectURL: () => {} })
+    vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(function (this: HTMLAnchorElement) {
+      descargas.push({ nombre: this.download, blob: ultimo! })
+    })
+    return descargas
+  }
+
+  it('desde la ruta del día se descarga el PDF con su fecha', async () => {
+    const descargas = espiarDescarga()
+    montar()
+    await userEvent.click(await screen.findByRole('button', { name: 'Hoja de ruta (PDF)' }))
+    await vi.waitFor(() => expect(descargas).toHaveLength(1))
+    expect(descargas[0].nombre).toBe('hoja-de-ruta-2026-12-02.pdf')
+    expect(descargas[0].blob.type).toBe('application/pdf')
+    expect(screen.getByRole('button', { name: 'Hoja de ruta (PDF)' })).toBeEnabled()
+  })
+
+  it('también sin cobertura, con la ruta guardada', async () => {
+    montar()
+    await screen.findByText('2 paradas (y 1 aplazada)')
+    document.body.innerHTML = ''
+    const descargas = espiarDescarga()
+    montar({ errorTabla: 'Failed to fetch' })
+    await screen.findByRole('status')
+    await userEvent.click(screen.getByRole('button', { name: 'Hoja de ruta (PDF)' }))
+    await vi.waitFor(() => expect(descargas).toHaveLength(1))
+  })
+
+  it('sin salida ese día no se ofrece', async () => {
+    montar({}, '/ruta?fecha=2026-12-10')
+    await screen.findByText('No tienes salida para este día.')
+    expect(screen.queryByRole('button', { name: 'Hoja de ruta (PDF)' })).toBeNull()
   })
 })

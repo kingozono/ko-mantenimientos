@@ -8,6 +8,7 @@ import {
 import { TituloSeccion } from '../componentes/ui/Seccion'
 import { Cifras } from '../componentes/ui/Piezas'
 import { BotonPrepararPedidos } from './Pedidos'
+import { CasillaTodo, conMayus, sinSeleccionarTexto, useSeleccionConRango } from '../componentes/ui/Casillas'
 
 type Carga = { tipo: 'cargando' } | { tipo: 'error'; mensaje: string } | { tipo: 'lista'; filas: Fila[] }
 
@@ -16,7 +17,6 @@ export function Vencimientos({ cliente }: { cliente: SupabaseClient }) {
   const [intento, setIntento] = useState(0)
   // Planes elegidos para preparar sus pedidos (#118); se mantienen al cambiar los filtros.
   const [elegidos, setElegidos] = useState<ReadonlySet<string>>(new Set())
-  const elegir = (id: string, si: boolean) => setElegidos((e) => { const n = new Set(e); if (si) n.add(id); else n.delete(id); return n })
   // Los filtros van en la dirección (?estado=…&prioridad=…): se pueden guardar y compartir.
   const [params, setParams] = useSearchParams()
   const filtros: Filtros = {
@@ -49,6 +49,9 @@ export function Vencimientos({ cliente }: { cliente: SupabaseClient }) {
     [filas, filtros.estado, filtros.prioridad, filtros.zona, filtros.texto],
   )
   const hayFiltros = Object.values(filtros).some(Boolean)
+  // Mayús + clic marca o desmarca el rango; la cabecera marca todo lo visible (con los filtros puestos).
+  const idsVisibles = useMemo(() => visibles.map((x) => x.plan_id), [visibles])
+  const seleccion = useSeleccionConRango(idsVisibles, elegidos, setElegidos)
   // Resumen de todos los planes que se ven (sin filtros): lo urgente de un vistazo.
   const resumen = useMemo(() => [
     { valor: filas.filter((x) => x.estado === 'VENCIDO').length, texto: 'Vencidos' },
@@ -122,7 +125,7 @@ export function Vencimientos({ cliente }: { cliente: SupabaseClient }) {
             <table className="lista">
               <thead>
                 <tr>
-                  <th><span className="solo-lector">Elegir</span></th><th>Prioridad</th><th>Estado</th><th>Plan</th><th>Cliente · centro</th>
+                  <th className="elegir"><CasillaTodo todas={seleccion.todas} algunas={seleccion.algunas} alCambiar={seleccion.marcarVisibles} /></th><th>Prioridad</th><th>Estado</th><th>Plan</th><th>Cliente · centro</th>
                   <th>Población</th><th>Zona</th><th>Vence</th><th className="num">Días</th>
                 </tr>
               </thead>
@@ -131,7 +134,8 @@ export function Vencimientos({ cliente }: { cliente: SupabaseClient }) {
                   <tr key={x.plan_id} className={elegidos.has(x.plan_id) ? 'elegida' : undefined}>
                     <td className="elegir">
                       <input type="checkbox" aria-label={`Elegir ${x.plan_id}`} checked={elegidos.has(x.plan_id)}
-                        onChange={(e) => elegir(x.plan_id, e.target.checked)} />
+                        title="Mayús + clic: marca o desmarca desde la última pulsada" onMouseDown={sinSeleccionarTexto}
+                        onChange={(e) => seleccion.pulsar(x.plan_id, e.target.checked, conMayus(e))} />
                     </td>
                     <td data-etiqueta="Prioridad">
                       <span className="valor">

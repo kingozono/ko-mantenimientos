@@ -97,4 +97,48 @@ describe('Pantalla de vencimientos', () => {
     expect(await screen.findByRole('heading', { name: 'Solo para la oficina' })).toBeInTheDocument()
     expect(screen.queryByRole('link', { name: 'Vencimientos' })).not.toBeInTheDocument()
   })
+
+  describe('casillas: Mayús + clic y «Marcar todo lo visible»', () => {
+    const casilla = (id: string) => screen.getByRole('checkbox', { name: `Elegir ${id}` })
+    const marcados = () => screen.getAllByRole('checkbox', { name: /^Elegir / }).filter((c) => (c as HTMLInputElement).checked)
+      .map((c) => c.getAttribute('aria-label')!.slice(7))
+
+    it('Mayús + clic marca el rango entre la última pulsada y esta; y lo desmarca igual', async () => {
+      montar({})
+      await screen.findByText('6 planes')
+      const u = userEvent.setup()
+      await u.click(casilla('9001-01-02'))
+      await u.keyboard('{Shift>}')
+      await u.click(casilla('9001-03-02'))
+      await u.keyboard('{/Shift}')
+      expect(marcados()).toEqual(['9001-01-02', '9001-03-01', '9001-01-01', '9001-03-02'])
+      expect(screen.getByText('4 planes elegidos')).toBeInTheDocument()
+      await u.keyboard('{Shift>}')
+      await u.click(casilla('9001-03-01'))                                   // desmarca de 9001-03-02 a 9001-03-01
+      await u.keyboard('{/Shift}')
+      expect(marcados()).toEqual(['9001-01-02'])
+      await u.click(casilla('9001-02-01'))                                   // sin Mayús, solo esa
+      expect(marcados()).toEqual(['9001-01-02', '9001-02-01'])
+    })
+
+    it('«Marcar todo lo visible» respeta los filtros y no toca lo oculto; a medias se ve', async () => {
+      montar({}, '/vencimientos?estado=VENCIDO')
+      await screen.findByText('2 de 6 planes')
+      const u = userEvent.setup()
+      const todo = () => screen.getByRole('checkbox', { name: 'Marcar todo lo visible' })
+      await u.click(todo())
+      expect(marcados()).toEqual(['9001-01-02', '9001-03-02'])
+      expect(todo()).toBeChecked()
+      await u.click(screen.getByRole('button', { name: 'Quitar filtros' }))
+      await screen.findByText('6 planes')
+      expect(marcados()).toEqual(['9001-01-02', '9001-03-02'])               // sin filtros, siguen esas dos
+      expect(todo()).not.toBeChecked()
+      expect(todo()).toHaveAttribute('aria-checked', 'mixed')
+      expect((todo() as HTMLInputElement).indeterminate).toBe(true)
+      await u.click(todo())
+      expect(marcados()).toHaveLength(6)
+      await u.click(todo())
+      expect(marcados()).toHaveLength(0)
+    })
+  })
 })

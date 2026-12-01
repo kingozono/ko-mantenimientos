@@ -45,6 +45,18 @@ describe('Entrega', () => {
     expect(screen.queryByRole('checkbox')).toBeNull()                 // ya no se elige otra vez
   })
 
+  it('«Todos los terminados» desmarca y vuelve a marcar todo lo que se entrega', async () => {
+    montar(71)
+    await screen.findByText(/2 terminados/)
+    const todos = screen.getByRole('checkbox', { name: 'Marcar todos los terminados' })
+    expect(todos).toBeChecked()
+    await userEvent.click(todos)
+    expect(screen.getByRole('checkbox', { name: 'Generador ficticio A · nº FIC-0001' })).not.toBeChecked()
+    expect(screen.getByRole('button', { name: 'Entregar 0 de 2' })).toBeDisabled()
+    await userEvent.click(todos)
+    expect(screen.getByRole('button', { name: 'Entregar 2 de 2' })).toBeEnabled()
+  })
+
   it('entrega solo las marcadas', async () => {
     const { almacen } = montar(71)
     await screen.findByText(/2 terminados/)

@@ -22,7 +22,16 @@ type ValorSesion = {
   entrar: (email: string, contrasena: string) => Promise<string | null>
   /** null si la sesión quedó cerrada en este dispositivo; si no, el motivo. */
   salir: () => Promise<string | null>
+  /**
+   * El servidor ha dicho que la sesión de `usuarioId` ya no vale (#33). Si se permite, primero se
+   * intenta renovar: 'renovada' → se sigue dentro y se reenvía; 'sin_red' → no se pudo ni preguntar,
+   * se sigue dentro y se reintenta. Si no, se sale SOLO de este dispositivo y la pantalla de entrar
+   * avisa de que caducó ('fuera'). Nada de lo anotado se pierde: está en la cola del móvil.
+   */
+  caducar: (usuarioId: string, permitirRenovar: boolean) => Promise<ResultadoCaducar>
 }
+
+export type ResultadoCaducar = 'renovada' | 'sin_red' | 'fuera'
 
 const Contexto = createContext<ValorSesion | null>(null)
 
@@ -75,6 +84,11 @@ export function ProveedorSesion({ cliente, children }: { cliente: SupabaseClient
   // Se sube al volver la cobertura si el perfil no se pudo comprobar: vuelve a leerlo.
   const [reintento, setReintento] = useState(0)
   const pendienteDeComprobar = useRef(false)
+  // Para distinguir «he cerrado sesión» (o la app la ha cerrado con su motivo) de «la sesión se ha
+  // perdido sola» (Supabase no pudo renovarla: caducada o revocada).
+  const saliendo = useRef(false)
+  const dentro = useRef(false)
+  dentro.current = estado.tipo === 'dentro'
 
   useEffect(() => {
     const alVolver = () => { if (pendienteDeComprobar.current) setReintento((n) => n + 1) }
@@ -95,7 +109,9 @@ export function ProveedorSesion({ cliente, children }: { cliente: SupabaseClient
   useEffect(() => {
     if (sesion === undefined) return
     if (!sesion) {
-      setEstado((e) => (e.tipo === 'fuera' ? e : { tipo: 'fuera' }))
+      const perdida = dentro.current && !saliendo.current
+      saliendo.current = false
+      setEstado((e) => (e.tipo === 'fuera' ? e : perdida ? { tipo: 'fuera', aviso: MENSAJES.caducada } : { tipo: 'fuera' }))
       return
     }
     // Cambio de cuenta (p. ej. desde otra pestaña): el perfil anterior deja de valer YA, antes de leer
@@ -117,8 +133,10 @@ export function ProveedorSesion({ cliente, children }: { cliente: SupabaseClient
       } else {
         pendienteDeComprobar.current = false
         borrarPerfilGuardado()
+        // El motivo, antes de cerrar: al cerrarse la sesión no se confunde con «caducada».
+        saliendo.current = true
+        setEstado({ tipo: 'fuera', aviso: MENSAJES.sinPerfil })
         await cliente.auth.signOut({ scope: 'local' })
-        if (vivo) setEstado({ tipo: 'fuera', aviso: MENSAJES.sinPerfil })
       }
     })
     return () => { vivo = false }
@@ -131,7 +149,12 @@ export function ProveedorSesion({ cliente, children }: { cliente: SupabaseClient
     if (!e || !contrasena) return MENSAJES.faltanDatos
     try {
       const { error } = await cliente.auth.signInWithPassword({ email: e, password: contrasena })
-      return error ? mensajeDeError(error) : null
+      if (error) return mensajeDeError(error)
+      // Se vuelve a comprobar el perfil aunque la cuenta sea la misma de la sesión que ya había (p. ej.
+      // tras una sesión caducada cuyo cierre local falló): sin esto, el efecto no se repetiría y se
+      // quedaría en la pantalla de entrar con la cola sin enviar.
+      setReintento((n) => n + 1)
+      return null
     } catch (err) {
       return mensajeDeError(err as Error)
     }
@@ -141,16 +164,53 @@ export function ProveedorSesion({ cliente, children }: { cliente: SupabaseClient
     // Solo este dispositivo: cerrar en el PC no saca al técnico de su móvil.
     // Supabase puede devolver un error (o fallar) sin borrar la sesión guardada: solo se da por
     // cerrada si de verdad ya no queda sesión en este dispositivo; si no, se dice y se sigue dentro.
+    saliendo.current = true
     try {
       await cliente.auth.signOut({ scope: 'local' })
     } catch {
       // se comprueba abajo
     }
     const { data } = await cliente.auth.getSession().catch(() => ({ data: { session: 'desconocida' } }))
-    if (data.session) return MENSAJES.noSeCerro
+    if (data.session) { saliendo.current = false; return MENSAJES.noSeCerro }
     borrarPerfilGuardado()
     setEstado({ tipo: 'fuera' })
     return null
+  }, [cliente])
+
+  const caducar = useCallback(async (usuarioId: string, permitirRenovar: boolean): Promise<ResultadoCaducar> => {
+    // Solo se toca la sesión si la guardada en el dispositivo sigue siendo la de la cuenta que caducó:
+    // si otra pestaña ya entró con otra cuenta (antes o DURANTE la renovación), no se la cierra y lo
+    // pendiente de la primera espera a que vuelva a entrar.
+    const sesionActual = () => cliente.auth.getSession().then((r) => r.data.session).catch(() => null)
+    const actual = await sesionActual()
+    if (actual && actual.user.id !== usuarioId) return 'fuera'
+    if (actual && permitirRenovar) {
+      try {
+        const { data, error } = await cliente.auth.refreshSession()
+        if (!error && data.session?.user.id === usuarioId) return 'renovada'
+        // La renovación trae la sesión de OTRA cuenta: esta recuperación ya no tiene nada que hacer.
+        if (!error && data.session && data.session.user.id !== usuarioId) return 'fuera'
+        if (error && (error.name === 'AuthRetryableFetchError' || (error.status ?? 0) === 0 || (error.status ?? 0) >= 500)) return 'sin_red'
+      } catch {
+        return 'sin_red'
+      }
+    }
+    // Justo antes de cerrar, se vuelve a comprobar de quién es la sesión guardada.
+    const antes = await sesionActual()
+    if (antes && antes.user.id !== usuarioId) return 'fuera'
+    saliendo.current = true
+    setEstado({ tipo: 'fuera', aviso: MENSAJES.caducada })
+    try {
+      await cliente.auth.signOut({ scope: 'local' })
+    } catch {
+      // se comprueba abajo
+    }
+    // Si el cierre local falló y la sesión sigue guardada, la pantalla pide entrar igual; al volver a
+    // entrar se comprueba el perfil de nuevo (ver `entrar`). La marca se quita para no confundir una
+    // pérdida posterior con un cierre a mano.
+    const sigue = await sesionActual()
+    if (sigue) saliendo.current = false
+    return 'fuera'
   }, [cliente])
 
   // Un perfil solo se expone si es el del usuario de la sesión ACTUAL. Cubre también el instante
@@ -159,5 +219,5 @@ export function ProveedorSesion({ cliente, children }: { cliente: SupabaseClient
     estado.tipo === 'dentro' && sesion !== undefined && sesion?.user.id !== estado.perfil.id
       ? (sesion ? { tipo: 'cargando' } : { tipo: 'fuera' })
       : estado
-  return <Contexto.Provider value={{ estado: visible, entrar, salir }}>{children}</Contexto.Provider>
+  return <Contexto.Provider value={{ estado: visible, entrar, salir, caducar }}>{children}</Contexto.Provider>
 }

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { SIN_FILTROS, SIN_PRIORIDAD, SIN_ZONA, fechaCorta, filtrar, opciones, ordenar, unir, zonaNivel2 } from './vencimientos'
+import { SIN_FILTROS, SIN_PRIORIDAD, SIN_ZONA, esProvincia, fechaCorta, filtrar, opciones, ordenar, unir, zonaNivel1, zonaNivel2, type FilaVista } from './vencimientos'
 import { CENTROS, VISTA, ZONAS } from '../pruebas/vencimientosFicticios'
 
 const filas = unir(VISTA, CENTROS, ZONAS)
@@ -41,5 +41,49 @@ describe('vencimientos', () => {
   it('fecha dd/mm/aaaa sin desfase horario', () => {
     expect(fechaCorta('2026-12-01')).toBe('01/12/2026')
     expect(fechaCorta(null)).toBe('—')
+  })
+
+  describe('filtro por provincia (nivel 1) o por zona (nivel 2) · árbol ficticio 99 (#110)', () => {
+    const v = (plan_id: string, centro_id: number): FilaVista => ({ plan_id, centro_id, situacion: 'ACTIVO', reclama: false,
+      vencimiento: '2027-01-01', dias: 30, estado: 'AL DÍA', prioridad: null, ultimo_servicio_vigente: '2026-01-01' })
+    const centro = (id: number, zona_codigo: string | null) =>
+      ({ id, nombre: `Centro ficticio ${id}`, poblacion: 'Municipio ficticio', zona_codigo, clientes: { nombre: 'Cliente ficticio' } })
+    const arbol = [
+      { codigo: '98', nombre: 'Otra provincia ficticia' }, { codigo: '98.01', nombre: 'Sector ficticio A' },
+      { codigo: '99', nombre: 'Provincia ficticia' }, { codigo: '99.01', nombre: 'Sector ficticio uno' },
+      { codigo: '99.01.01', nombre: 'Zona ficticia' }, { codigo: '99.02', nombre: 'Sector ficticio dos' },
+    ]
+    const filas99 = unir(
+      [v('9001-01-01', 1), v('9001-02-01', 2), v('9001-03-01', 3), v('9001-04-01', 4), v('9001-05-01', 5)],
+      [centro(1, '99.01.01'), centro(2, '99.02'), centro(3, '99'), centro(4, '98.01'), centro(5, null)], arbol)
+    const planes = (zona: string) => ids(filtrar(filas99, { ...SIN_FILTROS, zona }))
+
+    it('provincia y zona de nivel 2 a partir de cualquier nivel', () => {
+      expect(zonaNivel1('99.01.01')).toBe('99')
+      expect(zonaNivel1('99')).toBe('99')
+      expect(zonaNivel1(null)).toBe('')
+      expect(esProvincia('99')).toBe(true)
+      expect(esProvincia('99.01')).toBe(false)
+      expect(filas99[0]).toMatchObject({ zona: '99.01', zonaNombre: 'Sector ficticio uno', provincia: '99', provinciaNombre: 'Provincia ficticia' })
+    })
+    it('elegir la provincia filtra todas sus zonas (también un centro con solo el nivel 1)', () => {
+      expect(planes('99')).toEqual(['9001-01-01', '9001-02-01', '9001-03-01'])
+      expect(planes('98')).toEqual(['9001-04-01'])
+    })
+    it('elegir una zona de nivel 2 filtra solo esa', () => {
+      expect(planes('99.01')).toEqual(['9001-01-01'])
+      expect(planes('99.02')).toEqual(['9001-02-01'])
+    })
+    it('«Sin zona» se mantiene', () => {
+      expect(planes(SIN_ZONA)).toEqual(['9001-05-01'])
+    })
+    it('opciones agrupadas: cada provincia con sus zonas de nivel 2, en orden', () => {
+      expect(opciones(filas99).provincias).toEqual([
+        { codigo: '98', nombre: 'Otra provincia ficticia', zonas: [{ codigo: '98.01', nombre: 'Sector ficticio A' }] },
+        { codigo: '99', nombre: 'Provincia ficticia', zonas: [
+          { codigo: '99.01', nombre: 'Sector ficticio uno' }, { codigo: '99.02', nombre: 'Sector ficticio dos' }] },
+      ])
+      expect(opciones(filas99).hayZonaVacia).toBe(true)
+    })
   })
 })

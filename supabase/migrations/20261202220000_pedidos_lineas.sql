@@ -350,6 +350,78 @@ end $$;
 comment on function public.fn_pedidos_contenido(bigint[], date, text, integer) is
   'Texto del fichero de importación de pedidos del ERP: por trabajo, una cabecera (23 campos) y sus líneas (5 campos; las guardadas en pedido_lineas o, si no hay, una).';
 
+
+-- ---------------------------------------------------------------------------
+-- 4 bis. fn_pedidos_generar: igual que en 20261202110000_acceso_rls.sql, más dos bloqueos
+--    (revisión de #124): uno por clave y otro sobre los trabajos antes de leer sus líneas.
+-- ---------------------------------------------------------------------------
+create or replace function public.fn_pedidos_generar(
+  p_clave          uuid,
+  p_trabajo_ids    bigint[],
+  p_fecha          date,
+  p_referencia     text    default '',
+  p_pvp_centimos   integer default 0,
+  p_autor          uuid    default null
+)
+returns table (fichero_id bigint, nombre_fichero text, contenido bytea)
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  v_registro  text;
+  v_id        bigint;
+  v_ids       bigint[];
+  v_nombre    text;
+begin
+  if p_clave is null then
+    raise exception 'Falta la clave de la operación';
+  end if;
+  -- Solo la oficina genera ficheros de pedidos (con sesión manda el usuario de la sesión).
+  if auth.uid() is not null and not public.fn_es_oficina() then
+    raise exception 'Solo la oficina genera ficheros de pedidos';
+  end if;
+  -- Una petición por clave a la vez: un reintento simultáneo espera y recibe el mismo fichero.
+  perform pg_catalog.pg_advisory_xact_lock(pg_catalog.hashtextextended('pedidos_generar|' || p_clave::text, 0));
+
+  -- Repetir la misma operación devuelve el mismo fichero: los bytes guardados, sin recalcular.
+  select e.registro_id into v_registro
+  from public.eventos e where e.clave_operacion = p_clave;
+  if found then
+    if not exists (select 1 from public.eventos e where e.clave_operacion = p_clave and e.tipo = 'pedidos_generar'
+                   and (auth.uid() is null or e.autor = auth.uid())) then
+      raise exception 'La clave % ya se usó en otra operación', p_clave;
+    end if;
+    return query
+      select f.id, f.nombre_fichero, f.contenido
+      from public.pedidos_ficheros f where f.id = v_registro::bigint;
+    return;
+  end if;
+
+  select array_agg(distinct t order by t) into v_ids from unnest(p_trabajo_ids) t where t is not null;
+  -- Bloquea los trabajos (en orden de id) antes de leer sus líneas y hasta registrar el fichero:
+  -- quien guarde líneas a la vez (fn_pedido_lineas_guardar bloquea el mismo trabajo) espera y,
+  -- al continuar, ve el fichero vigente y se rechaza. Revisión de #124.
+  perform 1 from public.trabajos w where w.id = any (v_ids) order by w.id for update;
+  -- Valida y genera antes de registrar nada: si algo falla, no queda ningún fichero a medias.
+  contenido := public.fn_pedidos_fichero_cp1252(v_ids, p_fecha, p_referencia, p_pvp_centimos);
+
+  insert into public.pedidos_ficheros (nombre_fichero, trabajo_ids, generado_por, contenido)
+  values ('pendiente-' || p_clave::text, v_ids, p_autor, contenido)
+  returning id into v_id;
+  v_nombre := 'PEDIDOS_KO-MTO_' || to_char(p_fecha, 'YYYYMMDD') || '_' || lpad(v_id::text, 5, '0') || '.txt';
+  update public.pedidos_ficheros set nombre_fichero = v_nombre where id = v_id;
+
+  insert into public.eventos (clave_operacion, tipo, tabla, registro_id, datos, origen, autor)
+  values (p_clave, 'pedidos_generar', 'pedidos_ficheros', v_id::text,
+          jsonb_build_object('fecha', p_fecha, 'referencia', coalesce(p_referencia, ''),
+                             'pvp_centimos', p_pvp_centimos, 'trabajos', to_jsonb(v_ids)),
+          'OFICINA', p_autor);
+
+  fichero_id := v_id;
+  nombre_fichero := v_nombre;
+  return next;
+end $$;
 -- ---------------------------------------------------------------------------
 -- 5. Preparar pedidos: abrir trabajos, guardar líneas y generar el fichero en una operación
 --    p_pedidos: [{plan_id, su_pedido, lineas: [...]}, …]
@@ -388,6 +460,13 @@ begin
   if (select count(distinct x ->> 'plan_id') from jsonb_array_elements(p_pedidos) x) <> jsonb_array_length(p_pedidos) then
     raise exception 'Hay planes repetidos';
   end if;
+
+  -- Serializa: primero por clave del lote (un reintento simultáneo espera y recibe el mismo
+  -- fichero) y después por plan, en orden (dos lotes distintos con el mismo plan no chocan en el
+  -- índice de trabajos abiertos: el segundo ve el trabajo y recibe el mensaje claro). Revisión de #124.
+  perform pg_catalog.pg_advisory_xact_lock(pg_catalog.hashtextextended('pedidos_preparar|' || v_lote::text, 0));
+  perform pg_catalog.pg_advisory_xact_lock(pg_catalog.hashtextextended('pedidos_plan|' || t.plan, 0))
+  from (select distinct e ->> 'plan_id' as plan from jsonb_array_elements(p_pedidos) e order by 1) t;
 
   -- Reintento del lote: solo si es idéntico (autor, operación y huella de toda la petición).
   -- La clave del lote se registra al final, en la misma transacción que el fichero; si p_clave ya

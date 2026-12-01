@@ -1,0 +1,128 @@
+// Taller (#30) con datos ficticios: lista, terminar uno y dejar otro pendiente, bloques y rectificar.
+import { describe, expect, it } from 'vitest'
+import { act, render, screen, waitFor, within } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
+import { MemoryRouter } from 'react-router-dom'
+import { App } from '../App'
+import { AlmacenMemoria } from '../lib/cola/almacen'
+import { clienteFalso } from '../pruebas/clienteFalso'
+import { YO, tablasTaller } from '../pruebas/tallerFicticio'
+import { cargarTaller } from '../lib/taller'
+
+const configOk = { ok: true as const, url: 'https://ejemplo.supabase.co', clave: 'sb_publishable_ficticia' }
+const sinRed = { data: null, error: { message: 'TypeError: Failed to fetch' }, status: 0 }
+
+function montar(opciones: Parameters<typeof clienteFalso>[0] = {}, rol = 'tecnico') {
+  const almacen = new AlmacenMemoria()
+  const f = clienteFalso({ sesionInicial: true, tablas: tablasTaller(), rpc: async () => sinRed,
+    perfil: { nombre: 'Técnico ficticio', rol, activo: true }, ...opciones })
+  render(<MemoryRouter initialEntries={['/taller']}><App config={configOk} cliente={f.cliente} almacen={almacen} /></MemoryRouter>)
+  return { almacen, f }
+}
+const trabajo = (n: number) => screen.getByRole('article', { name: `Trabajo ${n}` })
+const fila = (t: HTMLElement, nombre: string) => within(t).getByRole('listitem', { name: nombre })
+const anotadas = async (almacen: AlmacenMemoria) => (await almacen.todas()).map((a) => [a.operacion, a.args])
+
+describe('Taller', () => {
+  it('lista los trabajos abiertos con equipos en el taller (sin los del cliente, anulados, entregados ni de trabajos cerrados)', async () => {
+    const t = await cargarTaller(clienteFalso({ tablas: tablasTaller() }).cliente)
+    expect(t.map((x) => [x.trabajo_id, x.filas.map((f) => f.id), x.porHacer, x.terminados])).toEqual([
+      [61, [1, 2], 2, 0], [62, [3, 4, 5], 3, 2], [63, [6], 0, 1],
+    ])
+    montar()
+    expect(await screen.findByRole('article', { name: 'Trabajo 61' })).toHaveTextContent('2 por terminar')
+    expect(trabajo(63)).toHaveTextContent('Todo terminado')
+    expect(screen.queryByRole('article', { name: 'Trabajo 64' })).toBeNull()
+    expect(screen.queryByRole('article', { name: 'Trabajo 65' })).toBeNull()
+    expect(trabajo(62)).toHaveTextContent('Cliente ficticio 9001 · Centro ficticio 02')
+  })
+
+  it('solo trabajos del taller: de dos abiertos, el que se hace en el centro no sale', async () => {
+    const tablas = tablasTaller()
+    tablas.trabajo_equipos = tablas.trabajo_equipos.filter((f) => f.trabajo_id === 61 || f.trabajo_id === 65)
+    const t = await cargarTaller(clienteFalso({ tablas }).cliente)
+    expect(t.map((x) => x.trabajo_id)).toEqual([61])
+    // Si el de 61 también pasara a hacerse en el centro, el taller queda vacío.
+    tablas.trabajos.find((x) => x.id === 61)!.donde_se_hace = 'CENTRO'
+    expect(await cargarTaller(clienteFalso({ tablas }).cliente)).toEqual([])
+  })
+
+  it('terminar uno y dejar otro pendiente: entran en la cola sin cobertura', async () => {
+    const { almacen } = montar()
+    const t = await screen.findByRole('article', { name: 'Trabajo 61' })
+    const u = userEvent.setup()
+    await u.click(within(fila(t, 'Generador ficticio A · nº FIC-0001')).getByRole('button', { name: 'Terminado' }))
+    const otra = fila(t, 'Generador ficticio A · nº FIC-0002')
+    await u.click(within(otra).getByRole('button', { name: 'Dejar pendiente' }))
+    await u.type(within(otra).getByLabelText('Qué falta (opcional)'), 'Espera una pieza ficticia')
+    await u.click(within(otra).getByRole('button', { name: 'Dejar pendiente' }))
+
+    await waitFor(async () => expect(await anotadas(almacen)).toEqual([
+      ['trabajo_equipo_terminar', { trabajo_equipo_id: 1, fecha: expect.stringMatching(/^\d{4}-\d{2}-\d{2}$/) }],
+      ['trabajo_equipo_situacion', { trabajo_equipo_id: 2, situacion: 'PARCIAL', nota: 'Espera una pieza ficticia' }],
+    ]))
+    // Cada fila muestra lo anotado, pendiente de enviar, y ya no ofrece otra acción.
+    expect(within(fila(t, 'Generador ficticio A · nº FIC-0001')).getByText('Pendiente de enviar')).toBeInTheDocument()
+    expect(within(otra).getByText('Pendiente de enviar')).toBeInTheDocument()
+    expect(within(otra).queryByRole('button')).toBeNull()
+  })
+
+  it('bloque sin identificar: terminar una parte (con su cantidad) o todo (sin cantidad)', async () => {
+    const { almacen } = montar()
+    const t = await screen.findByRole('article', { name: 'Trabajo 62' })
+    const u = userEvent.setup()
+    const bloque = fila(t, '3 equipos sin identificar')
+    await u.click(within(bloque).getByRole('button', { name: 'Terminado' }))
+    const cuantos = within(bloque).getByLabelText('Cuántos terminas (de 3)')
+    await u.clear(cuantos)
+    await u.type(cuantos, '2')
+    await u.click(within(bloque).getByRole('button', { name: 'Terminar' }))
+    await waitFor(async () => expect((await anotadas(almacen))[0]).toEqual(
+      ['trabajo_equipo_terminar', { trabajo_equipo_id: 3, fecha: expect.any(String), cantidad: 2 }]))
+  })
+
+  it('rectificar con motivo una fila que terminó él (las de otro técnico, no)', async () => {
+    const { almacen } = montar()
+    const t = await screen.findByRole('article', { name: 'Trabajo 62' })
+    const [mia, ajena] = within(t).getAllByRole('listitem', { name: 'Generador ficticio B' })
+    expect(within(ajena).queryByRole('button', { name: 'Rectificar' })).toBeNull()
+    const u = userEvent.setup()
+    await u.click(within(mia).getByRole('button', { name: 'Rectificar' }))
+    const enviar = within(mia).getByRole('button', { name: 'Rectificar' })
+    expect(enviar).toBeDisabled()                                   // sin motivo, no
+    await u.type(within(mia).getByLabelText('Motivo (obligatorio)'), 'Faltaba una prueba ficticia')
+    await u.click(enviar)
+    await waitFor(async () => expect(await anotadas(almacen)).toEqual([
+      ['rectificar', { tabla: 'trabajo_equipos', registro_id: 4, motivo: 'Faltaba una prueba ficticia', situacion: 'EN_TALLER' }]]))
+  })
+
+  it('al confirmarse lo anotado, vuelve a leer el taller', async () => {
+    const tablas = tablasTaller()
+    let red = false
+    const { f } = montar({ tablas, rpc: async (_fn, args) => {
+      if (!red) return sinRed
+      if (args.p_operacion === 'trabajo_equipo_terminar') (tablas.trabajo_equipos.find((x) => x.id === 1)!).situacion = 'TERMINADO'
+      return { data: { estado: 'APLICADA', resultado: 1, conflicto_id: null }, error: null, status: 200 }
+    } })
+    const t = await screen.findByRole('article', { name: 'Trabajo 61' })
+    await userEvent.click(within(fila(t, 'Generador ficticio A · nº FIC-0001')).getByRole('button', { name: 'Terminado' }))
+    const lecturas = () => f.from.mock.calls.filter(([x]) => x === 'trabajo_equipos').length
+    const antes = lecturas()
+    red = true
+    await act(async () => { window.dispatchEvent(new Event('online')) })
+    await waitFor(() => expect(lecturas()).toBeGreaterThan(antes))
+    expect(await within(trabajo(61)).findByText('1 por terminar')).toBeInTheDocument()
+  })
+
+  it('sin cobertura al leer: lo dice y deja reintentar', async () => {
+    localStorage.setItem('ko-mto-perfil', JSON.stringify({ id: YO, nombre: 'Técnico ficticio', rol: 'tecnico' }))
+    montar({ sinRed: true })
+    expect(await screen.findByText(/Sin conexión no se pueden leer los trabajos del taller/)).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Reintentar' })).toBeInTheDocument()
+  })
+
+  it('la oficina no la usa', async () => {
+    montar({}, 'oficina')
+    expect(await screen.findByRole('heading', { name: 'Solo para el técnico' })).toBeInTheDocument()
+  })
+})

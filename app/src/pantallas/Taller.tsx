@@ -1,0 +1,220 @@
+// Pantalla del técnico: taller (#30). Trabajos con equipos en el taller, aunque la salida esté cerrada.
+// Por cada fila: terminar (todo o parte de un bloque), dejar pendiente (parcial, con nota) o, si la
+// terminó él, rectificar con motivo. Todo entra en la cola del móvil y funciona sin cobertura.
+import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react'
+import { Link } from 'react-router-dom'
+import type { SupabaseClient } from '@supabase/supabase-js'
+import { useCola } from '../lib/cola/ProveedorCola'
+import { TEXTO_ESTADO, type Anotacion, type Operacion } from '../lib/cola/tipos'
+import { useSesion } from '../lib/sesion'
+import { hoyEnEspana } from '../lib/fechas'
+import { TEXTO_SITUACION } from '../lib/recogida'
+import { POR_HACER, cargarTaller, nombreFila, type FilaTaller, type TrabajoTaller } from '../lib/taller'
+import { TituloSeccion } from '../componentes/ui/Seccion'
+import { Insignia, type TonoInsignia } from '../componentes/ui/Piezas'
+
+type Estado =
+  | { tipo: 'cargando' }
+  | { tipo: 'ok'; trabajos: TrabajoTaller[] }
+  | { tipo: 'sin_datos'; sinRed: boolean; mensaje: string }
+
+const OPERACIONES: Operacion[] = ['trabajo_equipo_terminar', 'trabajo_equipo_situacion', 'rectificar']
+const TONO_SITUACION: Record<string, TonoInsignia> = { RECOGIDO: 'neutra', EN_TALLER: 'info', PARCIAL: 'aviso', TERMINADO: 'ok' }
+const CLASE: Record<Anotacion['estado'], string> = {
+  PENDIENTE: 'estado-ambar', REGISTRADA: 'estado-verde', CONFLICTO: 'estado-azul', RECHAZADA: 'estado-rojo',
+}
+
+/** Anotación del taller sobre una fila (terminar, situación o rectificar). */
+function filaDe(a: Anotacion): number | null {
+  if (!OPERACIONES.includes(a.operacion)) return null
+  const id = a.operacion === 'rectificar' ? a.args.registro_id : a.args.trabajo_equipo_id
+  return typeof id === 'number' ? id : null
+}
+
+export function Taller({ cliente }: { cliente: SupabaseClient }) {
+  const { estado: sesion } = useSesion()
+  if (sesion.tipo !== 'dentro' || sesion.perfil.rol !== 'tecnico') {
+    return <section><h1>Solo para el técnico</h1><p>Esta pantalla es del técnico.</p></section>
+  }
+  // Una pantalla por usuario: al cambiar de cuenta se monta otra (sin borradores ni datos de la anterior).
+  return <PantallaTaller key={sesion.perfil.id} cliente={cliente} usuarioId={sesion.perfil.id} />
+}
+
+function PantallaTaller({ cliente, usuarioId }: { cliente: SupabaseClient; usuarioId: string }) {
+  const { anotaciones } = useCola()
+  const [estado, setEstado] = useState<Estado>({ tipo: 'cargando' })
+  const anotacionesRef = useRef(anotaciones)
+  anotacionesRef.current = anotaciones
+  // Anotaciones del taller ya confirmadas cuando se leyó: esas ya están en los datos leídos.
+  const [reflejadas, setReflejadas] = useState<ReadonlySet<string>>(new Set())
+
+  const leer = useCallback((silencioso = false) => {
+    let vivo = true
+    const vistas = new Set(anotacionesRef.current.filter((a) => filaDe(a) != null && a.estado === 'REGISTRADA').map((a) => a.clave))
+    if (!silencioso) setEstado({ tipo: 'cargando' })
+    cargarTaller(cliente)
+      .then((trabajos) => { if (vivo) { setReflejadas(vistas); setEstado({ tipo: 'ok', trabajos }) } })
+      .catch((e: Error) => {
+        if (!vivo || silencioso) return
+        const m = String(e?.message ?? e)
+        setEstado({ tipo: 'sin_datos', sinRed: /failed to fetch|networkerror|network request failed|load failed/i.test(m) || !navigator.onLine, mensaje: m })
+      })
+    return () => { vivo = false }
+  }, [cliente])
+  useEffect(() => leer(), [leer])
+
+  // Confirmada por el servidor después de leer: se vuelve a leer (sin «Cargando…»).
+  const nuevas = anotaciones.filter((a) => filaDe(a) != null && a.estado === 'REGISTRADA' && !reflejadas.has(a.clave))
+    .map((a) => a.clave).join(',')
+  const hayDatos = estado.tipo === 'ok'
+  useEffect(() => { if (nuevas && hayDatos) return leer(true) }, [nuevas, hayDatos, leer])
+
+  /** Anotación aún no reflejada en los datos para esa fila (pendiente o confirmada después de leer). */
+  const enCurso = (filaId: number) => anotaciones.find((a) => filaDe(a) === filaId
+    && (a.estado === 'PENDIENTE' || (a.estado === 'REGISTRADA' && !reflejadas.has(a.clave))))
+  const rechazada = (filaId: number) => anotaciones.find((a) => filaDe(a) === filaId && a.estado === 'RECHAZADA')
+
+  return (
+    <section className="taller">
+      <div className="titulo-con-accion">
+        <TituloSeccion etiqueta="Trabajo en el taller" titulo="Taller" />
+        <button className="secundario" onClick={() => { leer() }} disabled={estado.tipo === 'cargando'}>Actualizar</button>
+      </div>
+      <p className="suave"><Link to="/anotaciones">Ver anotaciones</Link></p>
+
+      {estado.tipo === 'cargando' && <p className="suave">Cargando los trabajos del taller…</p>}
+      {estado.tipo === 'sin_datos' && (
+        <p className="aviso-linea" role="status">
+          {estado.sinRed ? 'Sin conexión no se pueden leer los trabajos del taller.' : `No se han podido leer los trabajos (${estado.mensaje}).`}
+          {' '}Lo que ya anotaste se envía solo en cuanto haya cobertura.
+          {' '}<button className="secundario" onClick={() => { leer() }}>Reintentar</button>
+        </p>
+      )}
+      {estado.tipo === 'ok' && estado.trabajos.length === 0 && <p>No tienes trabajos con equipos en el taller.</p>}
+      {estado.tipo === 'ok' && estado.trabajos.map((t) => (
+        <article key={t.trabajo_id} className="bloque trabajo-taller" aria-label={`Trabajo ${t.trabajo_id}`}>
+          <h2><span className="mono">{t.plan_id}</span> · trabajo {t.trabajo_id}</h2>
+          <p className="suave">{t.cliente}{t.centro ? ` · ${t.centro}` : ''}</p>
+          <p className="resumen-taller">
+            {t.porHacer > 0 ? <Insignia tono="aviso">{t.porHacer} por terminar</Insignia> : <Insignia tono="ok">Todo terminado</Insignia>}
+            {t.terminados > 0 && <Insignia tono="neutra">{t.terminados} terminados, por entregar</Insignia>}
+          </p>
+          <ul className="filas-taller">
+            {t.filas.map((f) => (
+              <FilaTallerItem key={f.id} fila={f} trabajo={t} usuarioId={usuarioId}
+                enCurso={enCurso(f.id)} rechazada={rechazada(f.id)} />
+            ))}
+          </ul>
+        </article>
+      ))}
+    </section>
+  )
+}
+
+function FilaTallerItem({ fila: f, trabajo: t, usuarioId, enCurso, rechazada }: {
+  fila: FilaTaller; trabajo: TrabajoTaller; usuarioId: string; enCurso?: Anotacion; rechazada?: Anotacion
+}) {
+  const { anotar } = useCola()
+  const [modo, setModo] = useState<'terminar' | 'parcial' | 'rectificar' | null>(null)
+  const [cantidad, setCantidad] = useState(String(f.cantidad))
+  const [texto, setTexto] = useState('')
+  const [ocupado, setOcupado] = useState(false)
+  const [error, setError] = useState<string | null>(null)
+  const nombre = nombreFila(f)
+  const etiqueta = `${nombre} · ${t.plan_id} · trabajo ${t.trabajo_id}`
+  const esBloque = f.equipo_id == null && f.cantidad > 1
+  const porHacer = POR_HACER.includes(f.situacion)
+
+  async function hacer(op: Operacion, args: Record<string, unknown>, desc: string) {
+    setOcupado(true)
+    setError(null)
+    try {
+      await anotar(op, args, desc)
+      setModo(null)
+      setTexto('')
+    } catch (e) {
+      setError((e as Error).message)
+    } finally {
+      setOcupado(false)
+    }
+  }
+
+  const terminar = (ev?: FormEvent) => {
+    ev?.preventDefault()
+    const n = esBloque ? Number(cantidad) : f.cantidad
+    if (!Number.isInteger(n) || n < 1 || n > f.cantidad) { setError(`Indica cuántos, de 1 a ${f.cantidad}.`); return }
+    const args: Record<string, unknown> = { trabajo_equipo_id: f.id, fecha: hoyEnEspana() }
+    if (esBloque && n < f.cantidad) args.cantidad = n
+    void hacer('trabajo_equipo_terminar', args, `Terminado${esBloque ? ` (${n} de ${f.cantidad})` : ''} · ${etiqueta}`)
+  }
+  const parcial = (ev: FormEvent) => {
+    ev.preventDefault()
+    void hacer('trabajo_equipo_situacion', { trabajo_equipo_id: f.id, situacion: 'PARCIAL', nota: texto.trim() || null },
+      `Pendiente (parcial) · ${etiqueta}`)
+  }
+  const rectificar = (ev: FormEvent) => {
+    ev.preventDefault()
+    if (!texto.trim()) return
+    void hacer('rectificar', { tabla: 'trabajo_equipos', registro_id: f.id, motivo: texto.trim(), situacion: 'EN_TALLER' },
+      `Rectificado · ${etiqueta}`)
+  }
+
+  return (
+    <li className="fila-taller" aria-label={nombre}>
+      <div className="fila-taller-cabeza">
+        <span>{nombre}</span>
+        <Insignia tono={TONO_SITUACION[f.situacion] ?? 'neutra'}>{TEXTO_SITUACION[f.situacion]}</Insignia>
+      </div>
+      {enCurso ? (
+        <p className="pequeno">{enCurso.descripcion.split(' · ')[0]} <span className={`estado ${CLASE[enCurso.estado]}`}>{TEXTO_ESTADO[enCurso.estado]}</span></p>
+      ) : (
+        <>
+          {rechazada && <p className="error pequeno">No se aplicó «{rechazada.descripcion.split(' · ')[0]}»: {rechazada.ultimo_error}</p>}
+          {modo === null && (
+            <div className="botones">
+              {porHacer && <button className="boton-grande" disabled={ocupado} onClick={() => (esBloque ? setModo('terminar') : terminar())}>Terminado</button>}
+              {porHacer && f.situacion !== 'PARCIAL' && <button className="secundario" disabled={ocupado} onClick={() => setModo('parcial')}>Dejar pendiente</button>}
+              {f.situacion === 'TERMINADO' && f.actualizado_por === usuarioId &&
+                <button className="secundario" disabled={ocupado} onClick={() => setModo('rectificar')}>Rectificar</button>}
+            </div>
+          )}
+          {modo === 'terminar' && (
+            <form onSubmit={terminar} aria-label="Terminar parte del bloque" className="form-taller">
+              <label className="campo">Cuántos terminas (de {f.cantidad})
+                <input type="number" inputMode="numeric" min={1} max={f.cantidad} value={cantidad} onChange={(e) => setCantidad(e.target.value)} />
+              </label>
+              <div className="botones">
+                <button type="submit" disabled={ocupado}>Terminar</button>
+                <button type="button" className="secundario" onClick={() => setModo(null)}>Cancelar</button>
+              </div>
+            </form>
+          )}
+          {modo === 'parcial' && (
+            <form onSubmit={parcial} aria-label="Dejar pendiente" className="form-taller">
+              <label className="campo">Qué falta (opcional)
+                <input value={texto} onChange={(e) => setTexto(e.target.value)} placeholder="Por ejemplo, espera una pieza" />
+              </label>
+              <div className="botones">
+                <button type="submit" disabled={ocupado}>Dejar pendiente</button>
+                <button type="button" className="secundario" onClick={() => setModo(null)}>Cancelar</button>
+              </div>
+            </form>
+          )}
+          {modo === 'rectificar' && (
+            <form onSubmit={rectificar} aria-label="Rectificar" className="form-taller">
+              <label className="campo">Motivo (obligatorio)
+                <input value={texto} onChange={(e) => setTexto(e.target.value)} />
+              </label>
+              <p className="suave pequeno">Vuelve a «en taller» y queda constancia del motivo.</p>
+              <div className="botones">
+                <button type="submit" disabled={ocupado || !texto.trim()}>Rectificar</button>
+                <button type="button" className="secundario" onClick={() => setModo(null)}>Cancelar</button>
+              </div>
+            </form>
+          )}
+          {error && <p className="error" role="alert">{error}</p>}
+        </>
+      )}
+    </li>
+  )
+}

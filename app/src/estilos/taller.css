@@ -1,0 +1,10 @@
+/* Taller (técnico, móvil) */
+.trabajo-taller { margin: 0.75rem 0; }
+.trabajo-taller h2 { font-size: 1.05rem; margin: 0 0 0.2rem; }
+.resumen-taller { display: flex; flex-wrap: wrap; gap: 0.4rem; margin: 0.5rem 0; }
+.filas-taller { list-style: none; padding: 0; margin: 0; display: flex; flex-direction: column; gap: 0.5rem; }
+.fila-taller { border-top: 1px solid var(--color-borde); padding-top: 0.6rem; }
+.fila-taller-cabeza { display: flex; justify-content: space-between; align-items: center; gap: 0.5rem; flex-wrap: wrap; }
+.fila-taller .botones { margin: 0.5rem 0 0; }
+.fila-taller .botones button { min-height: var(--toque-grande); flex: 1 1 140px; }
+.form-taller { margin-top: 0.5rem; display: flex; flex-direction: column; gap: 0.4rem; }

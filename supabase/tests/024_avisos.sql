@@ -1,7 +1,7 @@
 -- Encargo #113 · Avisos (llamadas recibidas). Solo datos ficticios (cliente 9001).
 begin;
 create extension if not exists pgtap with schema extensions;
-select plan(24);
+select plan(25);
 
 insert into auth.users (id) values ('00000000-0000-0000-0000-0000000024a1'), ('00000000-0000-0000-0000-0000000024a2'),
   ('00000000-0000-0000-0000-0000000024a3');
@@ -10,7 +10,7 @@ insert into public.usuarios (id, nombre, rol) values
   ('00000000-0000-0000-0000-0000000024a2', 'Técnico', 'tecnico'),
   ('00000000-0000-0000-0000-0000000024a3', 'Administración', 'administracion');
 insert into public.clientes (codigo_erp, nombre) values ('9001', 'Cliente ficticio');
-insert into public.centros (cliente_id, numero) select id, n from public.clientes, (values ('01'), ('02')) v(n);
+insert into public.centros (cliente_id, numero) select id, n from public.clientes, (values ('01'), ('02'), ('03')) v(n);
 insert into public.planes (id, centro_id, periodicidad_meses, nivel_detalle, situacion)
 select '9001-' || numero || '-01', id, 12, 'SIN_CANTIDAD', 'ACTIVO' from public.centros;
 -- Último servicio reciente: el plan está AL DÍA (sin prioridad)
@@ -49,11 +49,13 @@ insert into k values ('mal_centro', pg_temp.intentar(format($$select public.fn_a
   (select id from public.centros where numero = '02'))));
 insert into k values ('rep_sin_plan', pg_temp.intentar(format($$select public.fn_aviso_registrar('00000000-0000-0000-0000-0000000024b6', 'REPARACION', null, %s, null, null, 'x')$$,
   (select id from public.centros where numero = '01'))));
+insert into k values ('pre3', public.fn_aviso_registrar('00000000-0000-0000-0000-0000000024b7', 'PRESUPUESTO', '9001-03-01', null,
+  null, null, 'Presupuesto de ampliación')::text);
 insert into k values ('directo', pg_temp.intentar($$insert into public.avisos (tipo, centro_id, descripcion) select 'INCIDENCIA', id, 'x' from public.centros limit 1$$));
 reset role;
 
 select is((select v from k where n = 'inc2'), (select v from k where n = 'inc'), '2. reintento con la misma clave: mismo aviso');
-select is((select count(*)::int from public.avisos), 4, '3. cuatro avisos, sin duplicados');
+select is((select count(*)::int from public.avisos), 5, '3. cinco avisos, sin duplicados');
 select is((select v from k where n = 'otra'), 'La clave 00000000-0000-0000-0000-0000000024b1 ya se usó con otros datos',
   '4. la misma clave con otro aviso se rechaza');
 select is((select v from k where n = 'mal_centro'), 'El plan 9001-01-01 no es de ese centro', '5. plan y centro tienen que cuadrar');
@@ -77,6 +79,7 @@ insert into k values ('te_reg', pg_temp.intentar($$select public.fn_aviso_regist
 insert into k values ('te_ve', (select string_agg(tipo, ',') from public.avisos));
 insert into k values ('te_v1', pg_temp.v('9001-01-01'));
 insert into k values ('te_v2', pg_temp.v('9001-02-01'));
+insert into k values ('te_pre3', (select count(*)::text from public.fn_avisos_efecto(current_date) where plan_id = '9001-03-01'));
 reset role;
 -- La misma consulta como oficina
 set local role authenticated;
@@ -97,6 +100,8 @@ select is((select v from k where n = 'te_v1'), (select v from k where n = 'of_v1
   '14b. incidencia sin trabajo: el técnico ve la misma prioridad que oficina');
 select is((select v from k where n = 'te_v1'), 'P1 true', '14c. … que es P1 y reclama');
 select is((select v from k where n = 'te_v2'), 'P1 false', '14d. pedido de mantenimiento sin trabajo: también P1 para el técnico');
+select is((select v from k where n = 'te_pre3'), '0',
+  '14f. un plan cuyo único aviso es un presupuesto no aparece en el efecto (el técnico no sabe que existe)');
 select is((select v from k where n = 'inactivo'), '0', '14e. sin perfil activo, el efecto de los avisos no devuelve nada');
 
 -- ===== Presupuesto enviado y cierre =====
@@ -117,7 +122,7 @@ select is((select v from k where n = 'pre_mal'), 'El aviso no existe o no es de 
 select is(pg_temp.v('9001-01-01'), '- false', '17. al cerrar la incidencia se retira su efecto');
 select is((select v from k where n = 'c_otra_vez'), 'El aviso ya está cerrado', '18. un aviso cerrado no se vuelve a cerrar');
 select is((select v from k where n = 'c_sin'), 'Falta la resolución', '19. cerrar exige resolución');
-select is((select count(*)::int from public.eventos where tipo like 'aviso_%'), 6, '20. cada operación deja su evento');
+select is((select count(*)::int from public.eventos where tipo like 'aviso_%'), 7, '20. cada operación deja su evento');
 
 select * from finish();
 rollback;

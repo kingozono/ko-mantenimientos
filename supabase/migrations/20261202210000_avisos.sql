@@ -261,6 +261,7 @@ begin
          bool_or(v.tipo in ('INCIDENCIA', 'PEDIDO_MANTENIMIENTO'))
   from public.avisos v
   where v.estado = 'ABIERTO' and v.plan_id is not null
+    and v.tipo in ('INCIDENCIA', 'PEDIDO_MANTENIMIENTO')   -- solo los que tienen efecto: los demás no asoman
     and v.recibido_en::date <= p_hoy
   group by v.plan_id;
 end;

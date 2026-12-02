@@ -19,17 +19,17 @@ KO-MTO: app web de mantenimientos (Supabase + web en Cloudflare). Lee `docs/DECI
 - RLS activado en todas las tablas desde su creación.
 - Cada regla lleva pruebas pgTAP en `supabase/tests/`.
 
-## Flujo (desde el 30/11/2026: Claude integra y aplica)
+## Flujo (desde el 02/12/2026: la cuenta de trabajo integra y aplica)
 
 1. Encargo → rama → cambio + pruebas → PR (`Closes #n`).
-2. Esperar Actions (`guardia-datos`, `pruebas-bd`, `pruebas-app`) y la revisión de Codex del **último commit**.
-3. Si hay P0/P1: corregir, responder al comentario, resolver la conversación y pedir `@codex review`. Máximo 3 vueltas; si persiste, decisión para administración en 5 líneas con las dos posturas.
-4. **Claude integra** (squash) solo si se cumplen las cuatro condiciones:
+2. Esperar Actions (`guardia-datos`, `pruebas-bd`, `pruebas-app`) y la revisión del **último commit** por Claude personal en los PR de ChatGPT y por Codex en los de Claude.
+3. Si hay P0/P1: corregir, responder al comentario, resolver la conversación y pedir de nuevo la revisión independiente del último commit. Máximo 3 vueltas; si persiste, decisión para administración en 5 líneas con las dos posturas.
+4. **La cuenta de trabajo integra** (squash) solo si se cumplen las cuatro condiciones:
    - pruebas en verde;
-   - Codex revisó el último commit sin P0/P1;
+   - el revisor independiente correspondiente revisó el último commit sin P0/P1;
    - todas las conversaciones resueltas;
-   - el cambio no está en la lista de «Siempre con aprobado de administración».
-5. Tras integrar, si hay migraciones nuevas: **Claude las aplica en `ko-mantenimientos-pruebas`** con el conector (texto idéntico al del repositorio), pasa el asesor de seguridad y anota el resultado en el encargo.
+   - para cualquier cambio sujeto a «aprobado», consta el permiso expreso de administración.
+5. La cuenta de trabajo aplica cada migración integrada en `main` a producción, con texto idéntico, «aprobado» expreso para esa migración y copia del día confirmada. Después pasa el asesor de seguridad y registra el resultado. La IA no usa `ko-mantenimientos-pruebas`.
 6. Cierra el encargo con: qué se hizo, qué se probó y dónde, y qué falta. `docs/ESTADO.md` al día.
 
 ### Siempre con «aprobado» expreso de administración

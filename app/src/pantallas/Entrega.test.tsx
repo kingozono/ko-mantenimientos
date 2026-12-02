@@ -247,6 +247,13 @@ describe('Entrega', () => {
     expect(f.rpc.mock.calls[i][1]).toMatchObject({ p_autor: TECNICO })
   })
 
+  it('administración también la usa: entrega y registra el resultado igual que el técnico', async () => {
+    const { almacen } = montar(71, { rol: 'administracion' })
+    expect(await screen.findByText(/2 terminados · 0 entregados · 1 por terminar/)).toBeInTheDocument()
+    await userEvent.click(screen.getByRole('button', { name: 'Entregar 2 de 2' }))
+    await waitFor(async () => expect(await anotadas(almacen)).toEqual([['trabajo_entregar', { trabajo_id: 71, fecha: FECHA, filas: [1, 2] }]]))
+  })
+
   it('la oficina no la usa', async () => {
     montar(71, { rol: 'oficina' })
     expect(await screen.findByRole('heading', { name: 'Solo para el técnico' })).toBeInTheDocument()

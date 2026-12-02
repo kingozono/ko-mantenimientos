@@ -15,9 +15,11 @@ describe('registro de rutas', () => {
   })
 
   it('el menú de cada rol, en orden', () => {
-    const de = (rol: { oficina: boolean; tecnico: boolean }) => MENU.filter((m) => veEnlace(m.para, rol)).map((m) => m.texto)
+    const de = (rol: { oficina: boolean; tecnico: boolean; campo?: boolean }) => MENU.filter((m) => veEnlace(m.para, rol)).map((m) => m.texto)
     expect(de({ oficina: true, tecnico: false })).toEqual(['Inicio', 'Vencimientos', 'Salidas', 'Pedidos', 'Llamadas', 'Avisos', 'Revisar', 'Datos'])
     expect(de({ oficina: false, tecnico: true })).toEqual(['Ruta', 'Taller', 'Anotaciones'])
+    // Administración hace también el trabajo de campo: ve el Taller (la recogida y la entrega, desde la ficha y la salida).
+    expect(de({ oficina: true, tecnico: false, campo: true })).toEqual(['Inicio', 'Vencimientos', 'Salidas', 'Taller', 'Pedidos', 'Llamadas', 'Avisos', 'Revisar', 'Datos'])
     expect(MENU.find((m) => m.texto === 'Inicio')).toMatchObject({ a: '/', exacto: true })
   })
 

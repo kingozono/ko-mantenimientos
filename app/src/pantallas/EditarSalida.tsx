@@ -3,6 +3,7 @@
 // Confirmar solo cambia el estado de la salida: ningún trabajo queda «realizado».
 import { useEffect, useMemo, useState } from 'react'
 import { Link, useNavigate, useParams } from 'react-router-dom'
+import { haceDeTecnico, useSesion } from '../lib/sesion'
 import type { SupabaseClient } from '@supabase/supabase-js'
 import {
   accionPropuesta, cargarSalida, hoyEnEspana, cargarTecnicos, confirmarSalida, guardarSalida, mover, tecnicoPorDefecto, ultimoTecnico,
@@ -28,6 +29,8 @@ function manana(): string {
 }
 
 export function EditarSalida({ cliente }: { cliente: SupabaseClient }) {
+  const { estado: sesion } = useSesion()
+  const campo = sesion.tipo === 'dentro' && haceDeTecnico(sesion.perfil.rol)
   const { salidaId } = useParams()
   const navegar = useNavigate()
   const nueva = salidaId === undefined || salidaId === 'nueva'
@@ -177,6 +180,12 @@ export function EditarSalida({ cliente }: { cliente: SupabaseClient }) {
                   <strong className="mono">{p.plan_id}</strong> {p.etiqueta || etiquetaPlan(p.plan_id)}
                   {p.trabajo_id && <span className="suave"> · trabajo {p.trabajo_id}</span>}
                   {p.confirmacion && p.confirmacion !== 'PENDIENTE' && <span className="etiqueta">{p.confirmacion.replace('_', ' ').toLowerCase()}</span>}
+                  {/* Administración registra también lo del técnico (como «Registrar …» en su ruta). */}
+                  {campo && p.id !== undefined && p.trabajo_id != null && p.confirmacion !== 'APLAZADA' && (p.accion === 'RECOGIDA' || p.accion === 'ENTREGA') && (
+                    <>{' '}<Link className="enlace-registrar" to={`/trabajos/${p.trabajo_id}/${p.accion === 'RECOGIDA' ? 'recogida' : 'entrega'}`}>
+                      {p.accion === 'RECOGIDA' ? 'Registrar recogida' : 'Registrar entrega'}
+                    </Link></>
+                  )}
                 </div>
                 <div className="fila-campos">
                   <select aria-label="Acción" value={p.accion} disabled={!editable} onChange={(e) => cambiarParada(i, { accion: e.target.value as Accion, accionManual: true })}>

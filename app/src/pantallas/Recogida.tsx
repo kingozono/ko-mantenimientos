@@ -5,7 +5,7 @@ import { Link, useParams } from 'react-router-dom'
 import type { SupabaseClient } from '@supabase/supabase-js'
 import { useCola } from '../lib/cola/ProveedorCola'
 import { TEXTO_ESTADO, type Anotacion } from '../lib/cola/tipos'
-import { useSesion } from '../lib/sesion'
+import { haceDeTecnico, useSesion } from '../lib/sesion'
 import { hoyEnEspana } from '../lib/salidas'
 import { FotosRegistro } from '../componentes/FotosRegistro'
 import { TituloSeccion } from '../componentes/ui/Seccion'
@@ -32,8 +32,8 @@ const CLASE: Record<Anotacion['estado'], string> = {
 export function Recogida({ cliente }: { cliente: SupabaseClient }) {
   const { estado: sesion } = useSesion()
   const { trabajoId } = useParams()
-  if (sesion.tipo !== 'dentro' || sesion.perfil.rol !== 'tecnico') {
-    return <section><h1>Solo para el técnico</h1><p>Esta pantalla es del técnico.</p></section>
+  if (sesion.tipo !== 'dentro' || !haceDeTecnico(sesion.perfil.rol)) {
+    return <section><h1>Solo para el técnico</h1><p>Esta pantalla es del técnico (y de administración).</p></section>
   }
   // Una pantalla por usuario y trabajo: al cambiar de trabajo (o de cuenta) se monta otra, con el
   // borrador vacío, y las respuestas que lleguen de la anterior se descartan con ella.

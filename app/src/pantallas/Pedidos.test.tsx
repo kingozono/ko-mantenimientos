@@ -172,15 +172,15 @@ describe('Preparar pedidos', () => {
     montar('/pedidos/preparar?planes=9001-01-01,9001-02-01')
     const p1 = await pedido('9001-01-01')
     const p2 = await pedido('9001-02-01')
-    // 2 × 45,00 + 1,5 × 39,90 = 149,85
-    expect(within(p1).getByText('Importe total').parentElement).toHaveTextContent('Importe total 149,85 €')
+    // 2 × 45,00 + 1,5 × 39,90 + 1 × 12,50 = 162,35
+    expect(within(p1).getByText('Importe total').parentElement).toHaveTextContent('Importe total 162,35 €')
     // Línea sin cantidad: no suma y lo dice.
     expect(within(p2).getByText('Importe total').parentElement).toHaveTextContent('0,00 €Falta 1 línea por completar')
     await userEvent.type(within(p2).getByLabelText('Cantidad, línea 1'), '30')
     expect(within(p2).getByText('Importe total').parentElement).toHaveTextContent('Importe total 1.350,00 €')
     await userEvent.clear(within(p1).getByLabelText('Precio unitario, línea 1'))
     await userEvent.type(within(p1).getByLabelText('Precio unitario, línea 1'), '50')
-    expect(within(p1).getByText('Importe total').parentElement).toHaveTextContent('Importe total 159,85 €')
+    expect(within(p1).getByText('Importe total').parentElement).toHaveTextContent('Importe total 172,35 €')
   })
 
   it('los rechazos de la base de datos se muestran tal cual (y el siguiente intento lleva otra clave)', async () => {

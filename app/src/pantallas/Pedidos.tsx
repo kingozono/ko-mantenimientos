@@ -12,7 +12,7 @@ import { hoyEnEspana } from '../lib/fechas'
 import { ClaveGuardado, GuardadoPendiente, esRechazoDefinitivo, textoError } from '../lib/escritura'
 import {
   DESCRIPCION_POR_DEFECTO, PAGINA_FICHEROS, TEXTO_ESTADO_FICHERO, aPedidos, cargarPreparacion, confirmarRevision, contenidoFichero,
-  contenidoParaImportar, nombreCopia, textoMotivo,
+  contenidoParaImportar, nombreCopia, textoEuros, textoMotivo, totalPedido,
   descargar, leerAfectados, leerFicheros, marcarImportado, preparar, retirar,
   type Afectado, type Fichero, type PedidoBorrador,
 } from '../lib/pedidos'
@@ -166,6 +166,7 @@ export function PrepararPedidos({ cliente, perfil }: { cliente: SupabaseClient; 
                   Añadir línea
                 </button>
                 <button type="button" className="secundario" onClick={() => setPedidos((ps) => ps && ps.filter((_, j) => j !== i))}>Quitar este plan</button>
+                <TotalPedido lineas={p.lineas} />
               </div>
             </fieldset>
           ))}
@@ -179,6 +180,22 @@ export function PrepararPedidos({ cliente, perfil }: { cliente: SupabaseClient; 
         </form>
       )}
     </section>
+  )
+}
+
+/** Importe total del pedido, a la derecha de «Añadir línea» y «Quitar este plan», bajo la columna del precio. */
+function TotalPedido({ lineas }: { lineas: PedidoBorrador['lineas'] }) {
+  const { centimos, incompletas } = totalPedido(lineas)
+  return (
+    <p className="total-pedido" aria-live="polite">
+      <span className="total-pedido-etiqueta">Importe total</span>{' '}
+      <strong className="total-pedido-cifra">{textoEuros(centimos)}</strong>
+      {incompletas > 0 && (
+        <span className="total-pedido-falta">
+          {incompletas === 1 ? 'Falta 1 línea por completar' : `Faltan ${incompletas} líneas por completar`} (cantidad o precio)
+        </span>
+      )}
+    </p>
   )
 }
 

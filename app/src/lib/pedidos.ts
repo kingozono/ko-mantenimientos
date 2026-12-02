@@ -51,6 +51,28 @@ export const textoCantidad = (c: number) => (c % 100 === 0 ? String(c / 100) : c
 /** Céntimos → «12,50». */
 export const textoPrecio = (c: number) => conComa(c / 100, 2)
 
+/** Céntimos → «1.234,50 €» (con punto de miles siempre, también en cuatro cifras). */
+export function textoEuros(c: number): string {
+  const [entero, dec] = (Math.abs(c) / 100).toFixed(2).split('.')
+  return `${c < 0 ? '-' : ''}${entero.replace(/\B(?=(\d{3})+(?!\d))/g, '.')},${dec} €`
+}
+
+/**
+ * Importe total de un pedido en céntimos: suma de cantidad × precio unitario de cada línea (redondeada por línea).
+ * `incompletas` = líneas cuya cantidad o precio aún no es un número (no suman).
+ */
+export function totalPedido(lineas: { cantidad: string; precio: string }[]): { centimos: number; incompletas: number } {
+  let centimos = 0
+  let incompletas = 0
+  for (const l of lineas) {
+    const cant = aCentesimas(l.cantidad)
+    const precio = aCentimos(l.precio)
+    if (cant == null || precio == null) { incompletas++; continue }
+    centimos += Math.round((cant * precio) / 100)
+  }
+  return { centimos, incompletas }
+}
+
 // ----------------------------------------------------------------------------- preparación
 
 type PlanBD = { id: string; cantidad_prevista: number | null; descripcion_equipos: string | null;

@@ -37,3 +37,10 @@
 .solo-lector { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
 .lineas-pedido .precio-de { display: block; font-size: 0.8rem; color: var(--color-suave); margin-top: 2px; text-align: right; }
 .pedidos fieldset.sin-marco { border: 0; padding: 0; margin: 0; min-width: 0; }
+/* Importe total del pedido: a la derecha de la fila de botones, bajo el precio unitario */
+.pedidos .bloque.pedido > .botones { align-items: center; }
+.total-pedido { margin: 0 0 0 auto; text-align: right; display: flex; flex-wrap: wrap; align-items: baseline; justify-content: flex-end; gap: 0 var(--esp-2); }
+.total-pedido-etiqueta { font-size: 0.85rem; color: var(--color-suave); font-weight: var(--peso-medio); }
+.total-pedido-cifra { font-size: 1.15rem; color: var(--color-tinta); font-variant-numeric: tabular-nums; }
+.total-pedido-falta { flex-basis: 100%; font-size: 0.8rem; color: var(--color-aviso, var(--color-suave)); }
+@media (max-width: 720px) { .total-pedido { flex-basis: 100%; } }

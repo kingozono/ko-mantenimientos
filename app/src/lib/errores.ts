@@ -8,11 +8,25 @@ export const MENSAJES = {
   sinConexion: 'No hay conexión con el servidor. Comprueba la cobertura o el wifi e inténtalo de nuevo.',
   demasiados: 'Demasiados intentos seguidos. Espera un minuto y vuelve a probar.',
   sinConfirmar: 'Esta cuenta aún no está activada. Pide a administración que la active.',
-  sinPerfil: 'Tu cuenta no tiene acceso a KO-MTO. Pide el alta a administración.',
+  sinPerfil: 'Tu cuenta no tiene acceso a KO-MTO. Pídeselo a administración.',
+  googleCancelado: 'Has cancelado la entrada con Google.',
+  googleSinTerminar: 'No se ha podido terminar la entrada con Google. Vuelve a intentarlo desde este mismo navegador.',
   faltanDatos: 'Escribe el email y la contraseña.',
   caducada: 'Tu sesión ha caducado. Vuelve a entrar: lo que hayas anotado sigue guardado en el móvil y se enviará al entrar.',
   noSeCerro: 'No se ha podido cerrar la sesión en este dispositivo. Comprueba la conexión y vuelve a intentarlo.',
 } as const
+
+/**
+ * Error con el que vuelve Google/Supabase en la URL (?error=…&error_code=…&error_description=…).
+ * Con el registro libre desactivado, una cuenta de Google que administración no ha dado de alta vuelve
+ * con «signup disabled» / «Signups not allowed»: es lo mismo que no tener perfil.
+ */
+export function mensajeDeVueltaOAuth(error: string, codigo: string, descripcion: string): string {
+  const d = descripcion.toLowerCase()
+  if (codigo === 'signup_disabled' || d.includes('signup') || d.includes('not allowed') || codigo === 'user_banned') return MENSAJES.sinPerfil
+  if (error === 'access_denied') return MENSAJES.googleCancelado
+  return MENSAJES.googleSinTerminar
+}
 
 export function mensajeDeError(e: ErrorDeAuth): string {
   if (!e) return 'No se ha podido entrar. Inténtalo de nuevo.'

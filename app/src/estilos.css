@@ -271,3 +271,8 @@ label.boton { display: inline-flex; align-items: center; gap: 0.4rem; }
 .fotos-lista { list-style: none; padding: 0; margin: 0; display: flex; flex-wrap: wrap; gap: 0.5rem; }
 .fotos-lista li { display: flex; flex-direction: column; align-items: center; gap: 0.25rem; }
 .fotos-lista img, .foto-sin-miniatura { width: 56px; height: 56px; object-fit: cover; border-radius: var(--radio); border: 1px solid var(--color-borde); background: var(--color-fondo); display: grid; place-items: center; color: var(--color-suave); }
+
+/* Entrar con Google (#23): botón principal; email y contraseña debajo, como reserva */
+.entrar-google { width: 100%; }
+.separador-entrar { display: flex; align-items: center; gap: var(--esp-2); margin: var(--esp-2) 0 0; color: var(--color-suave); font-size: 0.875rem; }
+.separador-entrar::before, .separador-entrar::after { content: ''; flex: 1; border-top: 1px solid var(--color-borde); }

@@ -19,6 +19,10 @@ export function clienteFalso(opciones: {
   sinRed?: boolean
   /** Subida al depósito (Storage). Por defecto, guarda la ruta y responde bien; «ya existe» si se repite. */
   subida?: (ruta: string, opciones: Record<string, unknown>) => Promise<{ data: unknown; error: unknown }>
+  /** Vuelta de Google: cómo responde exchangeCodeForSession. Por defecto, entra con la sesión de prueba. */
+  canje?: 'ok' | { name?: string; code?: string; status?: number; message: string }
+  /** Respuesta de signInWithOAuth (por defecto, sin error: «se va a Google»). */
+  errorOAuth?: { name?: string; code?: string; status?: number; message: string }
   /** Cómo responde la renovación del token (refreshSession). Por defecto, renueva. */
   renovar?: 'ok' | 'caducada' | 'sin_red'
   /** Se llama al empezar la renovación (p. ej. para que «otra pestaña» cambie de cuenta mientras tanto). */
@@ -49,6 +53,14 @@ export function clienteFalso(opciones: {
     onAuthStateChange: vi.fn((o: Oyente) => {
       oyentes.push(o)
       return { data: { subscription: { unsubscribe: () => oyentes.splice(oyentes.indexOf(o), 1) } } }
+    }),
+    signInWithOAuth: vi.fn(async (_o: unknown) => ({ data: { provider: 'google', url: 'https://ejemplo.supabase.co/auth/v1/authorize' }, error: opciones.errorOAuth ?? null })),
+    exchangeCodeForSession: vi.fn(async (_code: string) => {
+      const c = opciones.canje ?? 'ok'
+      if (c !== 'ok') return { data: { session: null, user: null }, error: c }
+      actual = sesion
+      setTimeout(() => avisar('SIGNED_IN'), 0)
+      return { data: { session: sesion, user: sesion.user }, error: null }
     }),
     signInWithPassword: vi.fn(async ({ password }: { email: string; password: string }) => {
       if (opciones.errorEntrar) return { data: {}, error: opciones.errorEntrar }

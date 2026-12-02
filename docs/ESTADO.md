@@ -1,8 +1,14 @@
 # Estado · KO-MTO
 
-**Actualizado:** 01/12/2026 (tarde) · **Fase actual:** cierre de la fase 1 y fase 2 en marcha · Plan: `docs/PLAN.md` · Tablero: https://github.com/users/kingozono/projects/1
+**Actualizado:** 02/12/2026 · **Fase actual:** cierre de la fase 1 y fase 2 en marcha · Plan: `docs/PLAN.md` · Tablero: https://github.com/users/kingozono/projects/1
 
-## Hecho
+## Situación del 02/12
+
+- ChatGPT de trabajo implementa e integra. Claude personal revisa sus PR y desarrolla las pantallas. Codex revisa los PR de Claude.
+- Producción es el entorno de trabajo autorizado. La IA no usa el proyecto de pruebas. La asignación de entornos de Pages está pendiente de comprobación.
+- Integración pendiente por orden: #141 (comprobar Google y la URL de vuelta), #139 y #140. En #135 queda por corregir el P1 sobre líneas idénticas en distintos lotes. La copia nocturna en S4 sigue pendiente (#35).
+
+## Histórico hasta el 01/12
 
 - Puesta en marcha: repositorio público, `main` protegida, Actions (`guardia-datos`, `pruebas-bd`, `pruebas-app`), revisión de Codex, Supabase de pruebas con conector.
 - Reglas en SQL, aplicadas en ko-mantenimientos-pruebas:
@@ -37,8 +43,8 @@
 
 ## Reparto de trabajo
 
-- **Cuenta personal**: toda la programación de la web (pantallas, lógica del navegador y diseño visual). Solo abre PR, como máximo 2 a la vez. No toca base de datos, migraciones, seguridad, workflows, guardia ni datos reales.
-- **Cuenta de trabajo**:
+- **Claude personal**: toda la programación de la web (pantallas, lógica del navegador y diseño visual). Solo abre PR, como máximo 2 a la vez. No toca base de datos, migraciones, seguridad, workflows, guardia ni datos reales.
+- **ChatGPT de trabajo**:
   - integración de PR;
   - base de datos y migraciones, aplicadas en Supabase;
   - seguridad, Cloudflare y Actions;

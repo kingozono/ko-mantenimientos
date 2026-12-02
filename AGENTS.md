@@ -1,6 +1,6 @@
 # Reglas para Codex (revisor) · KO-MTO
 
-Codex revisa los PR; no escribe código en este repositorio. Las reglas completas están en `CLAUDE.md` y `docs/DECISIONES.md`.
+Codex revisa los PR de Claude. En los PR escritos por ChatGPT (cuenta de trabajo), Claude personal revisa el último commit. Los P0/P1 de Codex se atienden igualmente. Las reglas completas están en `CLAUDE.md` y `docs/DECISIONES.md`.
 
 ## Review guidelines
 

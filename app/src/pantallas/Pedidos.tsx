@@ -436,13 +436,16 @@ function FicheroItem({ f, cliente, perfil, alCambiar, afectado }: {
   )
 }
 
-/** Botón de Vencimientos: lleva a preparar los pedidos de los planes elegidos. */
+/** Barra de Vencimientos: con los planes elegidos, preparar una salida o sus pedidos. */
 export function BotonPrepararPedidos({ planes, alLimpiar }: { planes: string[]; alLimpiar: () => void }) {
   const navegar = useNavigate()
   if (planes.length === 0) return null
   return (
     <div className="barra-pedidos" role="region" aria-label="Planes elegidos">
       <span>{planes.length === 1 ? '1 plan elegido' : `${planes.length} planes elegidos`}</span>
+      <button onClick={() => navegar(`/salidas/nueva?planes=${encodeURIComponent(planes.join(','))}`)}>
+        Preparar salida ({planes.length})
+      </button>
       <button onClick={() => navegar(`/pedidos/preparar?planes=${encodeURIComponent(planes.join(','))}`)}>
         Preparar pedidos ({planes.length})
       </button>

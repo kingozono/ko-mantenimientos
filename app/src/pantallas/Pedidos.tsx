@@ -12,7 +12,8 @@ import { hoyEnEspana } from '../lib/fechas'
 import { ClaveGuardado, GuardadoPendiente, esRechazoDefinitivo, textoError } from '../lib/escritura'
 import {
   DESCRIPCION_POR_DEFECTO, PAGINA_FICHEROS, TEXTO_ESTADO_FICHERO, aPedidos, cargarPreparacion, confirmarRevision, contenidoFichero,
-  contenidoParaImportar, nombreCopia, textoMotivo,
+  contenidoParaImportar, importeLineas, leerDesglose, nombreCopia, situacionTrabajo, textoCantidad, textoEuros, textoMotivo, textoPrecio, totalPedido,
+  type PedidoDelFichero,
   descargar, leerAfectados, leerFicheros, marcarImportado, preparar, retirar,
   type Afectado, type Fichero, type PedidoBorrador,
 } from '../lib/pedidos'
@@ -166,6 +167,7 @@ export function PrepararPedidos({ cliente, perfil }: { cliente: SupabaseClient; 
                   Añadir línea
                 </button>
                 <button type="button" className="secundario" onClick={() => setPedidos((ps) => ps && ps.filter((_, j) => j !== i))}>Quitar este plan</button>
+                <TotalPedido lineas={p.lineas} />
               </div>
             </fieldset>
           ))}
@@ -182,7 +184,91 @@ export function PrepararPedidos({ cliente, perfil }: { cliente: SupabaseClient; 
   )
 }
 
+/** Importe total del pedido, a la derecha de «Añadir línea» y «Quitar este plan», bajo la columna del precio. */
+function TotalPedido({ lineas }: { lineas: PedidoBorrador['lineas'] }) {
+  const { centimos, incompletas } = totalPedido(lineas)
+  return (
+    <p className="total-pedido" aria-live="polite">
+      <span className="total-pedido-etiqueta">Importe total</span>{' '}
+      <strong className="total-pedido-cifra">{textoEuros(centimos)}</strong>
+      {incompletas > 0 && (
+        <span className="total-pedido-falta">
+          {incompletas === 1 ? 'Falta 1 línea por completar' : `Faltan ${incompletas} líneas por completar`} (cantidad o precio)
+        </span>
+      )}
+    </p>
+  )
+}
+
 // ============================================================================ ficheros
+
+const TONO_TRABAJO: Record<PedidoDelFichero['estado'], TonoInsignia> = { ABIERTO: 'aviso', CERRADO: 'ok', ANULADO: 'neutra' }
+
+/** Desglose de un fichero: cada pedido con su plan, «Su pedido», líneas, importe y en qué está su trabajo. */
+function DesgloseFichero({ cliente, trabajoIds }: { cliente: SupabaseClient; trabajoIds: number[] }) {
+  const [abierto, setAbierto] = useState(false)
+  const [datos, setDatos] = useState<PedidoDelFichero[] | { error: string } | null>(null)
+  const n = trabajoIds.length
+  const clave = trabajoIds.join(',')
+  useEffect(() => {
+    if (!abierto) return
+    let vivo = true
+    setDatos(null)
+    leerDesglose(cliente, clave.split(',').map(Number))
+      .then((d) => { if (vivo) setDatos(d) })
+      .catch((e: Error) => { if (vivo) setDatos({ error: e.message }) })
+    return () => { vivo = false }
+  }, [abierto, cliente, clave])
+
+  return (
+    <div className="desglose-fichero">
+      <button type="button" className="enlace-boton" aria-expanded={abierto} onClick={() => setAbierto((a) => !a)}>
+        {abierto ? 'Ocultar el desglose' : n === 1 ? 'Ver el pedido y su situación' : `Ver los ${n} pedidos y su situación`}
+      </button>
+      {abierto && datos === null && <p className="suave pequeno">Cargando…</p>}
+      {abierto && datos && 'error' in datos && <p className="error pequeno" role="alert">No se ha podido leer el desglose: {datos.error}</p>}
+      {abierto && Array.isArray(datos) && (
+        <ul className="pedidos-del-fichero">
+          {datos.map((p) => (
+            <li key={p.trabajo_id} aria-label={`Pedido ${p.plan_id}`}>
+              <div className="fichero-cabeza">
+                <Link className="mono" to={`/planes/${p.plan_id}`}>{p.plan_id}</Link>
+                <span>{p.titulo || '—'}</span>
+                <Insignia tono={TONO_TRABAJO[p.estado]}>{situacionTrabajo(p)}</Insignia>
+              </div>
+              <div className="suave pequeno">
+                Su pedido: {p.su_pedido || 'SAT'} · trabajo abierto el {fechaCorta(p.abierto_en)}
+                {p.cerrado_en ? ` · cerrado el ${fechaCorta(p.cerrado_en)}` : ''}
+              </div>
+              {p.lineas.length > 0 ? (
+                <table className="lineas-guardadas">
+                  <thead><tr><th>Referencia</th><th>Descripción</th><th className="num">Cantidad</th><th className="num">Precio unitario</th><th className="num">Importe</th></tr></thead>
+                  <tbody>
+                    {p.lineas.map((l, k) => (
+                      <tr key={k}>
+                        <td className="mono">{l.referencia}</td><td>{l.descripcion}</td>
+                        <td className="num">{textoCantidad(l.cantidad_centesimas)}</td>
+                        <td className="num">{textoPrecio(l.pvp_centimos)} €</td>
+                        <td className="num">{textoEuros(Math.round((l.cantidad_centesimas * l.pvp_centimos) / 100))}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                  <tfoot><tr><th colSpan={4} className="num">Importe total</th><td className="num"><strong>{textoEuros(importeLineas(p.lineas))}</strong></td></tr></tfoot>
+                </table>
+              ) : <p className="suave pequeno">Sin líneas guardadas.</p>}
+            </li>
+          ))}
+          {datos.length > 1 && (
+            <li className="total-fichero">
+              Total del fichero: <strong>{textoEuros(datos.filter((p) => p.estado !== 'ANULADO').reduce((s, p) => s + importeLineas(p.lineas), 0))}</strong>
+              {datos.some((p) => p.estado === 'ANULADO') && <span className="suave pequeno"> (sin los trabajos anulados)</span>}
+            </li>
+          )}
+        </ul>
+      )}
+    </div>
+  )
+}
 
 const TONO_FICHERO: Record<Fichero['estado'], TonoInsignia> = { GENERADO: 'aviso', IMPORTADO_LIDER: 'ok', ANULADO: 'neutra' }
 
@@ -301,6 +387,7 @@ function FicheroItem({ f, cliente, perfil, alCambiar, afectado }: {
         Generado el {fechaHora(f.generado_en)} · {n === 1 ? '1 pedido' : `${n} pedidos`}
         {f.importado_en ? ` · importado el ${fechaHora(f.importado_en)}` : ''}
       </div>
+      {n > 0 && <DesgloseFichero cliente={cliente} trabajoIds={f.trabajo_ids} />}
       {f.estado === 'GENERADO' && afectado && (
         <p className="error pequeno">No importes este fichero: {afectado.accion.toLowerCase()}.</p>
       )}

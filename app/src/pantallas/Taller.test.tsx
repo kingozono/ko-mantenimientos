@@ -121,6 +121,12 @@ describe('Taller', () => {
     expect(screen.getByRole('button', { name: 'Reintentar' })).toBeInTheDocument()
   })
 
+  it('administración también la usa y la ve en su menú', async () => {
+    montar({}, 'administracion')
+    expect(await screen.findByRole('article', { name: 'Trabajo 61' })).toBeInTheDocument()
+    expect(within(screen.getByRole('navigation', { name: 'Principal' })).getByRole('link', { name: 'Taller' })).toBeInTheDocument()
+  })
+
   it('la oficina no la usa', async () => {
     montar({}, 'oficina')
     expect(await screen.findByRole('heading', { name: 'Solo para el técnico' })).toBeInTheDocument()

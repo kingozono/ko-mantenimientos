@@ -243,6 +243,13 @@ describe('Recogida', () => {
     expect(await almacen.todas()).toEqual([])
   })
 
+  it('administración también la usa: registra la recogida igual que el técnico', async () => {
+    const { almacen } = montar(52, { rol: 'administracion' })
+    expect(await screen.findByText('3 equipos previstos, 3 sin identificar')).toBeInTheDocument()
+    await userEvent.click(screen.getByRole('button', { name: 'Registrar recogida' }))
+    await waitFor(async () => expect((await almacen.todas()).map((a) => a.operacion)).toEqual(['trabajo_recoger']))
+  })
+
   it('la oficina no la usa (es del técnico)', async () => {
     montar(52, { rol: 'oficina' })
     expect(await screen.findByRole('heading', { name: 'Solo para el técnico' })).toBeInTheDocument()

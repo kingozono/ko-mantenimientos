@@ -6,7 +6,7 @@ import { Link } from 'react-router-dom'
 import type { SupabaseClient } from '@supabase/supabase-js'
 import { useCola } from '../lib/cola/ProveedorCola'
 import { TEXTO_ESTADO, type Anotacion, type Operacion } from '../lib/cola/tipos'
-import { useSesion } from '../lib/sesion'
+import { haceDeTecnico, useSesion } from '../lib/sesion'
 import { hoyEnEspana } from '../lib/fechas'
 import { TEXTO_SITUACION } from '../lib/recogida'
 import { POR_HACER, cargarTaller, nombreFila, type FilaTaller, type TrabajoTaller } from '../lib/taller'
@@ -33,8 +33,8 @@ function filaDe(a: Anotacion): number | null {
 
 export function Taller({ cliente }: { cliente: SupabaseClient }) {
   const { estado: sesion } = useSesion()
-  if (sesion.tipo !== 'dentro' || sesion.perfil.rol !== 'tecnico') {
-    return <section><h1>Solo para el técnico</h1><p>Esta pantalla es del técnico.</p></section>
+  if (sesion.tipo !== 'dentro' || !haceDeTecnico(sesion.perfil.rol)) {
+    return <section><h1>Solo para el técnico</h1><p>Esta pantalla es del técnico (y de administración).</p></section>
   }
   // Una pantalla por usuario: al cambiar de cuenta se monta otra (sin borradores ni datos de la anterior).
   return <PantallaTaller key={sesion.perfil.id} cliente={cliente} usuarioId={sesion.perfil.id} />

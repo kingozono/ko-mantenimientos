@@ -4,7 +4,7 @@ import { useCola } from '../lib/cola/ProveedorCola'
 import { borrarCopia } from '../lib/ruta'
 import { borrarCopiaEntrega } from '../lib/entrega'
 
-const ETIQUETA_ROL: Record<Rol, string> = { administracion: 'Administración', oficina: 'Oficina', tecnico: 'Técnico' }
+const ETIQUETA_ROL: Record<Rol, string> = { administracion: 'Administrador', oficina: 'Oficina', tecnico: 'Técnico' }
 
 export function Usuario() {
   const { estado, salir } = useSesion()

@@ -9,13 +9,14 @@ import { Link, useParams } from 'react-router-dom'
 import type { SupabaseClient } from '@supabase/supabase-js'
 import { useCola } from '../lib/cola/ProveedorCola'
 import { TEXTO_ESTADO, type Anotacion } from '../lib/cola/tipos'
-import { useSesion } from '../lib/sesion'
+import { haceDeTecnico, useSesion } from '../lib/sesion'
 import { hoyEnEspana } from '../lib/salidas'
 import { TEXTO_SITUACION, resumenDetalle, TEXTO_NIVEL } from '../lib/recogida'
 import { cargarEntrega, guardarCopiaEntrega, leerCopiaEntrega, nombreFilaEntrega, type TrabajoEntrega } from '../lib/entrega'
 import { CODIGO_OTRA_CUENTA, rpcComoUsuario } from '../lib/cola/envio'
 import { TituloSeccion } from '../componentes/ui/Seccion'
 import { Insignia, type TonoInsignia } from '../componentes/ui/Piezas'
+import { CasillaTodo, conMayus, estadoTodas, marcarTodas, pulsarConRango, sinSeleccionarTexto } from '../componentes/ui/Casillas'
 
 const TONO_SITUACION: Record<string, TonoInsignia> = {
   EN_CLIENTE: 'neutra', RECOGIDO: 'info', EN_TALLER: 'info', PARCIAL: 'aviso', TERMINADO: 'ok', ENTREGADO: 'ok',
@@ -35,8 +36,8 @@ const esSinRed = (m: string) => /failed to fetch|networkerror|network request fa
 export function Entrega({ cliente }: { cliente: SupabaseClient }) {
   const { estado: sesion } = useSesion()
   const { trabajoId } = useParams()
-  if (sesion.tipo !== 'dentro' || sesion.perfil.rol !== 'tecnico') {
-    return <section><h1>Solo para el técnico</h1><p>Esta pantalla es del técnico.</p></section>
+  if (sesion.tipo !== 'dentro' || !haceDeTecnico(sesion.perfil.rol)) {
+    return <section><h1>Solo para el técnico</h1><p>Esta pantalla es del técnico (y de administración).</p></section>
   }
   // Una pantalla por usuario y trabajo: al cambiar de trabajo o de cuenta se monta otra, sin borradores.
   return <PantallaEntrega key={`${sesion.perfil.id}:${trabajoId}`} cliente={cliente}
@@ -51,6 +52,7 @@ function PantallaEntrega({ cliente, trabajoId, usuarioId }: { cliente: SupabaseC
   const [ocupado, setOcupado] = useState(false)
   // Filas terminadas que NO se entregan ahora (por defecto se entregan todas).
   const [seQuedan, setSeQuedan] = useState<ReadonlySet<number>>(new Set())
+  const ultimaPulsada = useRef<number | null>(null)
   const [completo, setCompleto] = useState<'' | 'si' | 'no'>('')
   const [periodicidad, setPeriodicidad] = useState('')
   const [notas, setNotas] = useState('')
@@ -107,6 +109,11 @@ function PantallaEntrega({ cliente, trabajoId, usuarioId }: { cliente: SupabaseC
     && (a.operacion === 'trabajo_entregar' || a.operacion === 'trabajo_registrar_resultado'))
 
   const terminadas = trabajo ? trabajo.filas.filter((f) => f.situacion === 'TERMINADO') : []
+  // Las casillas marcan lo que se entrega (= lo terminado que no «se queda»), con Mayús + clic y «todo».
+  const idsTerminadas = terminadas.map((f) => f.id)
+  const seEntregan = new Set(idsTerminadas.filter((id) => !seQuedan.has(id)))
+  const ponerEntregan = (s: Set<number>) => setSeQuedan(new Set(idsTerminadas.filter((id) => !s.has(id))))
+  const todasEntrega = estadoTodas(idsTerminadas, seEntregan)
   const aEntregar = terminadas.filter((f) => !seQuedan.has(f.id))
   const sinCantidad = trabajo != null && trabajo.alcance == null
 
@@ -189,16 +196,20 @@ function PantallaEntrega({ cliente, trabajoId, usuarioId }: { cliente: SupabaseC
           <>
             <p className="resumen-detalle"><Insignia tono="marca">{TEXTO_NIVEL[trabajo.nivel_detalle]}</Insignia> <span>{resumenDetalle(trabajo)}</span></p>
             <p className="suave pequeno">{trabajo.terminados} terminados · {trabajo.entregados} entregados{trabajo.alcance != null ? ` · ${trabajo.pendientes} por terminar` : ''}</p>
+            {terminadas.length > 1 && !entregaEnCurso && abierto && (
+              <label className="casilla-todo">
+                <CasillaTodo todas={todasEntrega.todas} algunas={todasEntrega.algunas} etiqueta="Marcar todos los terminados"
+                  alCambiar={(m) => { ultimaPulsada.current = null; ponerEntregan(marcarTodas(idsTerminadas, seEntregan, m)) }} />
+                {' '}Todos los terminados
+              </label>
+            )}
             <ul className="lista-entrega">
               {trabajo.filas.map((f) => (
                 <li key={f.id} className="fila-entrega">
                   {f.situacion === 'TERMINADO' && !entregaEnCurso && abierto ? (
                     <label>
-                      <input type="checkbox" checked={!seQuedan.has(f.id)} onChange={(e) => {
-                        const s = new Set(seQuedan)
-                        if (e.target.checked) s.delete(f.id); else s.add(f.id)
-                        setSeQuedan(s)
-                      }} />
+                      <input type="checkbox" checked={!seQuedan.has(f.id)} onMouseDown={sinSeleccionarTexto}
+                        onChange={(e) => ponerEntregan(pulsarConRango(idsTerminadas, seEntregan, ultimaPulsada, f.id, e.target.checked, conMayus(e)))} />
                       {' '}{nombreFilaEntrega(f)}
                     </label>
                   ) : <span>{nombreFilaEntrega(f)}</span>}

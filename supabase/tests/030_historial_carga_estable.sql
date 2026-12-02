@@ -1,7 +1,7 @@
 -- #38 · Carga del historial: regla del 40000 y huella estable. Solo datos ficticios (cliente 9001).
 begin;
 create extension if not exists pgtap with schema extensions;
-select plan(17);
+select plan(18);
 
 insert into public.clientes (codigo_erp, nombre) values ('9001', 'Cliente ficticio');
 
@@ -30,71 +30,71 @@ select is((select v -> 'ya_cargadas' from r where n = 'c1'), '0'::jsonb, '4. ya 
 select is((select v -> 'nuevas' from r where n = 'c2'), '0'::jsonb, '5. con otras columnas en la exportación no duplica');
 select is((select count(*)::int from public.albaran_lineas_erp), 2, '6. siguen siendo dos líneas');
 
--- Revisión de #135: dos cargas antiguas de la misma línea con formatos distintos (huellas antiguas
--- distintas, las dos con aparición 1) y una línea repetida legítima (apariciones 1 y 2 del mismo formato).
+-- Misma exportación en dos lotes ejecutados en transacciones distintas.
+-- Reconstruir las huellas del cargador anterior y sus dos marcas de transacción
+-- con fechas simuladas permite probar la migración dentro del rollback de pgTAP.
 delete from public.albaran_lineas_erp;
--- Carga A (ayer) con la línea dos veces; carga B (hoy) con la misma línea una vez.
 insert into public.albaran_lineas_erp (huella, cliente_id, fecha, albaran, referencia, descripcion,
-                                       cantidad_centesimas, pvp_centimos, dto_centesimas, neto_centimos, cargado_en)
-select h, (select id from public.clientes where codigo_erp = '9001'), '2025-03-01', 'A/2', 'ART-2', 'Línea ficticia',
-       100, 7000, 0, 7000, t
-from (values ('formatoA-1', now() - interval '1 day'), ('formatoB-1', now()), ('formatoA-2', now() - interval '1 day')) v(h, t);
-insert into r select 'rec', migracion.fn_albaran_huellas_recalcular();
-select is((select v from r where n = 'rec'), '{"copias_marcadas": 1, "huellas_recalculadas": 2, "dudosas": 0}'::jsonb,
-  '7. la migración no falla: una copia marcada y dos huellas recalculadas');
-select is((select count(*)::int from public.albaran_lineas_erp where duplicada_de is null), 2,
-  '8. se conservan las dos apariciones legítimas');
-select is((select string_agg(substring(huella from '[^-]+$'), ',' order by huella) from public.albaran_lineas_erp where duplicada_de is null),
-  '1,2', '9. con apariciones 1 y 2');
-select is((select count(*)::int from public.albaran_lineas_erp a
-           where a.duplicada_de = (select min(id) from public.albaran_lineas_erp)), 1,
-  '10. la copia (cargada después) apunta a la primera cargada; nada se borra');
-select is((select count(*)::int from public.eventos where tipo = 'albaran_lineas_duplicadas'), 1, '11. y queda un evento');
+                                      cantidad_centesimas, pvp_centimos, dto_centesimas, neto_centimos, cargado_en)
+select md5(pg_temp.l('ART-2', 'Línea ficticia', '70.0')::text) || '-' || lote.aparicion,
+       c.id, '2025-03-01', 'A/1', 'ART-2', 'Línea ficticia', 100, 7000, 0, 7000, lote.cargado_en
+from public.clientes c
+cross join (values (1, timestamptz '2025-03-02 09:00+00'),
+                   (2, timestamptz '2025-03-02 09:05+00')) lote(aparicion, cargado_en)
+where c.codigo_erp = '9001';
 
--- Revisión de #135: la primera carga no traía dirección (sin centro) y la copia sí → recupera el centro
+insert into r select 'dos_lotes', migracion.fn_albaran_huellas_recalcular();
+select is((select v from r where n = 'dos_lotes'), '{"huellas_recalculadas": 2, "dudosas": 0}'::jsonb,
+  '7. las dos líneas de una exportación se recalculan sin ambigüedad');
+select is((select string_agg(substring(huella from '[0-9]+$'), ',' order by cargado_en)
+           from public.albaran_lineas_erp where not huella_ambigua),
+  '1,2', '8. ambas líneas siguen activas y conservan sus apariciones globales');
+insert into r select 'reintento_1', migracion.fn_cargar_albaran_lineas(jsonb_build_array(
+  pg_temp.l('ART-2', 'Línea ficticia', '70.0') || '{"aparicion": 1}'));
+insert into r select 'reintento_2', migracion.fn_cargar_albaran_lineas(jsonb_build_array(
+  pg_temp.l('ART-2', 'Línea ficticia', '70.0') || '{"aparicion": 2}'));
+select is((select sum((v ->> 'nuevas')::int)::int from r where n in ('reintento_1', 'reintento_2')), 0,
+  '9. reintentar ambos lotes no inserta ninguna línea');
+select is((select count(*)::int from public.albaran_lineas_erp), 2, '10. quedan exactamente las dos líneas');
+
+-- Formatos distintos con apariciones 1 coincidentes y sin identificador de exportación.
 insert into public.centros (cliente_id, numero, nombre, direccion, codigo_postal)
 select id, '01', 'Centro ficticio', 'Calle Ficticia 1', '00001' from public.clientes where codigo_erp = '9001';
-delete from public.albaran_lineas_erp;
 insert into public.albaran_lineas_erp (huella, cliente_id, centro_id, fecha, albaran, referencia, descripcion,
-                                       cantidad_centesimas, pvp_centimos, dto_centesimas, neto_centimos, cargado_en)
-select h, (select id from public.clientes where codigo_erp = '9001'), c, '2025-04-01', 'A/3', 'ART-3', 'Línea ficticia',
-       100, 5000, 0, 5000, t
-from (values ('sindir-1', null::bigint, now() - interval '1 day'),
-             ('condir-1', (select id from public.centros where numero = '01'), now())) v(h, c, t);
-select migracion.fn_albaran_huellas_recalcular();
-select is((select centro_id from public.albaran_lineas_erp where duplicada_de is null),
-  (select id from public.centros where numero = '01'), '12. la línea conservada recupera el centro único de su copia');
+                                      cantidad_centesimas, pvp_centimos, dto_centesimas, neto_centimos)
+select 'otroformato-1', c.id, ce.id, '2025-03-01', 'A/1', 'ART-2', 'Línea ficticia', 100, 7000, 0, 7000
+from public.clientes c join public.centros ce on ce.cliente_id = c.id
+where c.codigo_erp = '9001';
+-- Simular que las dos primeras filas conservan sus huellas anteriores a la migración.
+update public.albaran_lineas_erp
+set huella = 'formatooriginal-' || substring(huella from '[0-9]+$')
+where centro_id is null;
+insert into r select 'ambigua', migracion.fn_albaran_huellas_recalcular();
+select is((select v -> 'dudosas' from r where n = 'ambigua'), '3'::jsonb,
+  '11. la coincidencia entre formatos queda señalada en todo el grupo');
+select is((select string_agg(substring(huella from '[0-9]+$'), ',' order by id)
+           from public.albaran_lineas_erp where huella_ambigua),
+  '1,2,3', '12. se conservan las tres líneas y la colisión se coloca después de las apariciones originales');
+select is((select count(*)::int from public.eventos where tipo = 'albaran_lineas_huella_ambigua'), 1,
+  '13. la ambigüedad queda registrada en un evento');
+select is(migracion.fn_albaran_huellas_recalcular(), '{"huellas_recalculadas": 0, "dudosas": 0}'::jsonb,
+  '14. repetir el recálculo mantiene las huellas y sus marcas');
+insert into r select 'ambigua_con_dir', migracion.fn_cargar_albaran_lineas(jsonb_build_array(
+  pg_temp.l('ART-2', 'Línea ficticia', '70.0') || '{"aparicion": 1}'));
+select is((select v -> 'centro_completado' from r where n = 'ambigua_con_dir'), '0'::jsonb,
+  '15. una recarga no reasigna el centro a una aparición ambigua');
+select is((select count(*)::int from public.albaran_lineas_erp where centro_id is not null), 1,
+  '16. se conserva el centro histórico sin atribuirlo a otra fila');
 
--- Recarga: primero sin dirección y después con dirección → la línea ya cargada completa su centro
-delete from public.albaran_lineas_erp where duplicada_de is not null;
-delete from public.albaran_lineas_erp;
-insert into r select 'sin_dir', migracion.fn_cargar_albaran_lineas(jsonb_build_array(pg_temp.l('ART-4', 'Línea ficticia 4', '30.0') - 'direccion'));
-insert into r select 'con_dir', migracion.fn_cargar_albaran_lineas(jsonb_build_array(pg_temp.l('ART-4', 'Línea ficticia 4', '30.0')));
-select is((select (v -> 'nuevas')::text || '/' || (v -> 'centro_completado')::text from r where n = 'con_dir'), '0/1',
-  '13. la recarga con dirección no duplica y completa el centro');
-select is((select count(*)::int from public.albaran_lineas_erp where centro_id is not null), 1, '14. una sola línea, ya con su centro');
--- Revisión de #135: misma venta y distinta dirección (dos centros) en la MISMA carga: son dos líneas
-insert into public.centros (cliente_id, numero, nombre, direccion, codigo_postal)
-select id, '02', 'Centro ficticio 2', 'Calle Ficticia 2', '00001' from public.clientes where codigo_erp = '9001';
-delete from public.albaran_lineas_erp;
-insert into public.albaran_lineas_erp (huella, cliente_id, centro_id, fecha, albaran, referencia, descripcion,
-                                       cantidad_centesimas, pvp_centimos, dto_centesimas, neto_centimos, cargado_en)
-select h, (select id from public.clientes where codigo_erp = '9001'), (select id from public.centros where numero = n), '2025-05-01', 'A/5', 'ART-5',
-       'Línea ficticia', 100, 4000, 0, 4000, t
-from (values ('dirA-1', '01', now() - interval '2 days'), ('dirB-1', '02', now() - interval '2 days')) v(h, n, t);
-insert into r select 'misma_carga', migracion.fn_albaran_huellas_recalcular();
-select is((select (v -> 'copias_marcadas')::text from r where n = 'misma_carga') || '/' ||
-          (select count(distinct centro_id)::text from public.albaran_lineas_erp where duplicada_de is null), '0/2',
-  '15. en una misma carga no hay copias: se conservan las dos líneas con sus dos centros');
--- La misma venta en otra carga con un centro distinto al de la conservada: dudosa, se conservan las dos
-insert into public.albaran_lineas_erp (huella, cliente_id, centro_id, fecha, albaran, referencia, descripcion,
-                                       cantidad_centesimas, pvp_centimos, dto_centesimas, neto_centimos, cargado_en)
-select 'otra-1', (select id from public.clientes where codigo_erp = '9001'), (select id from public.centros where numero = '02'),
-       '2025-05-01', 'A/5', 'ART-5', 'Línea ficticia', 100, 4000, 0, 4000, now();
-insert into r select 'dudosa', migracion.fn_albaran_huellas_recalcular();
-select is((select (v -> 'copias_marcadas')::text || '/' || (v -> 'dudosas')::text from r where n = 'dudosa'), '0/1',
-  '16. la misma venta en otra carga con un centro distinto no se da por copia: queda como dudosa');
-select is((select count(*)::int from public.albaran_lineas_erp where duplicada_de is null), 3,
-  '17. se conservan las tres líneas; nada se borra');
+-- Una recarga inequívoca sí completa el centro.
+insert into r select 'sin_dir', migracion.fn_cargar_albaran_lineas(jsonb_build_array(
+  pg_temp.l('ART-4', 'Línea ficticia 4', '30.0') - 'direccion'));
+insert into r select 'con_dir', migracion.fn_cargar_albaran_lineas(jsonb_build_array(
+  pg_temp.l('ART-4', 'Línea ficticia 4', '30.0')));
+select is((select (v ->> 'nuevas') || '/' || (v ->> 'centro_completado') from r where n = 'con_dir'), '0/1',
+  '17. la recarga inequívoca completa el centro sin duplicar la línea');
+select is((select count(*)::int from public.albaran_lineas_erp where referencia = 'ART-4' and centro_id is not null),
+  1, '18. la línea inequívoca queda vinculada a su centro');
+
 select * from finish();
 rollback;

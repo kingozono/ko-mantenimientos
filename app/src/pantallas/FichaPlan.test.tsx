@@ -1,6 +1,6 @@
 // Ficha del plan (#25) con datos ficticios.
 import { describe, expect, it } from 'vitest'
-import { render, screen, within } from '@testing-library/react'
+import { cleanup, render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { MemoryRouter } from 'react-router-dom'
 import { App } from '../App'
@@ -21,6 +21,20 @@ describe('Ficha del plan', () => {
     expect(await screen.findByText('AL DÍA · vence 01/03/2027')).toBeInTheDocument()
     expect(screen.getByText('2 equipos en taller, pendientes de entrega')).toBeInTheDocument()
     expect(screen.getByRole('heading', { name: /9001-01-01 · Cliente ficticio 9001/ })).toBeInTheDocument()
+  })
+
+  it('administración registra el trabajo de campo desde la ficha (solo en los trabajos abiertos); la oficina no', async () => {
+    montar()
+    const abierto = (await screen.findByText('11', { selector: '.valor' })).closest('tr') as HTMLElement
+    expect(within(abierto).getByRole('link', { name: 'Recogida' })).toHaveAttribute('href', '/trabajos/11/recogida')
+    expect(within(abierto).getByRole('link', { name: 'Taller' })).toHaveAttribute('href', '/taller')
+    expect(within(abierto).getByRole('link', { name: 'Entrega y resultado' })).toHaveAttribute('href', '/trabajos/11/entrega')
+    const cerrado = screen.getByText('3', { selector: '.valor.mono' }).closest('tr') as HTMLElement
+    expect(within(cerrado).queryByRole('link')).toBeNull()
+    cleanup()
+    montar({ perfil: { nombre: 'Persona ficticia', rol: 'oficina', activo: true } })
+    await screen.findByText('11', { selector: '.valor' })
+    expect(screen.queryByRole('link', { name: 'Entrega y resultado' })).toBeNull()
   })
 
   it('historial de servicios (con anulados marcados) y de eventos del plan y sus trabajos', async () => {

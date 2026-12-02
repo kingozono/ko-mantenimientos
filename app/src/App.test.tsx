@@ -60,7 +60,7 @@ describe('App', () => {
     montar(clienteFalso())
     await entrarCon('buena')
     expect(await screen.findByRole('heading', { name: 'Mantenimientos' })).toBeInTheDocument()
-    expect(screen.getByText('Persona ficticia · Administración')).toBeInTheDocument()
+    expect(screen.getByText('Persona ficticia · Administrador')).toBeInTheDocument()
   })
 
   it('rol oficina: la cabecera dice Oficina', async () => {

@@ -10,7 +10,7 @@ import { AlmacenMemoria } from '../lib/cola/almacen'
 import { clienteFalso } from '../pruebas/clienteFalso'
 import { CONTENIDO_HEX, PROPUESTA_0101, PROPUESTA_0201, conVistaImportables, tablasPedidos } from '../pruebas/pedidosFicticios'
 import { CENTROS, VISTA, ZONAS } from '../pruebas/vencimientosFicticios'
-import { aCentesimas, aCentimos, bytesDeBytea, textoCantidad } from '../lib/pedidos'
+import { aCentesimas, aCentimos, bytesDeBytea, situacionTrabajo, textoCantidad, textoEuros } from '../lib/pedidos'
 import { hoyEnEspana } from '../lib/fechas'
 
 const configOk = { ok: true as const, url: 'https://ejemplo.supabase.co', clave: 'sb_publishable_ficticia' }
@@ -52,6 +52,20 @@ beforeEach(() => {
 afterEach(() => { vi.restoreAllMocks() })
 
 describe('Números y fichero', () => {
+  it('importes con punto de miles y situación del trabajo en pocas palabras', () => {
+    expect([textoEuros(0), textoEuros(98550), textoEuros(123456789)]).toEqual(['0,00 €', '985,50 €', '1.234.567,89 €'])
+    const pr = (o: Partial<{ alcance_vigente: number | null; terminados: number; entregados: number; pendientes_entrega: number; completo: boolean }>) =>
+      ({ alcance_vigente: 4, terminados: 0, entregados: 0, pendientes_entrega: 0, completo: false, ...o })
+    expect(situacionTrabajo({ estado: 'ANULADO', progreso: null })).toBe('Trabajo anulado')
+    expect(situacionTrabajo({ estado: 'CERRADO', progreso: pr({}) })).toBe('Hecho: trabajo cerrado')
+    expect(situacionTrabajo({ estado: 'ABIERTO', progreso: null })).toBe('Abierto: sin equipos terminados todavía')
+    expect(situacionTrabajo({ estado: 'ABIERTO', progreso: pr({ terminados: 1 }) })).toBe('Abierto: 1 de 4 terminados')
+    expect(situacionTrabajo({ estado: 'ABIERTO', progreso: pr({ terminados: 4, pendientes_entrega: 4, completo: true }) }))
+      .toBe('Abierto: 4 de 4 terminados, 4 por entregar')
+    expect(situacionTrabajo({ estado: 'ABIERTO', progreso: pr({ terminados: 4, entregados: 4, completo: true }) }))
+      .toBe('Abierto: 4 de 4 entregados, falta cerrar')
+  })
+
   it('cantidades × 100 y precios en céntimos; bytea tal cual', () => {
     expect([aCentesimas('2'), aCentesimas('1,5'), aCentesimas('1.25'), aCentesimas('0'), aCentesimas('x')]).toEqual([200, 150, 125, null, null])
     expect([aCentimos('45'), aCentimos('39,90'), aCentimos('0'), aCentimos('')]).toEqual([4500, 3990, 0, null])
@@ -152,6 +166,21 @@ describe('Preparar pedidos', () => {
     await userEvent.click(within(p2).getByRole('button', { name: 'Quitar este plan' }))
     expect(screen.getByRole('button', { name: 'Abrir trabajos y generar TXT (1)' })).toBeInTheDocument()
     expect(llamadas(f, 'fn_pedidos_preparar')).toHaveLength(0)
+  })
+
+  it('importe total del pedido bajo el precio unitario: se recalcula al cambiar cantidades y precios', async () => {
+    montar('/pedidos/preparar?planes=9001-01-01,9001-02-01')
+    const p1 = await pedido('9001-01-01')
+    const p2 = await pedido('9001-02-01')
+    // 2 × 45,00 + 1,5 × 39,90 = 149,85
+    expect(within(p1).getByText('Importe total').parentElement).toHaveTextContent('Importe total 149,85 €')
+    // Línea sin cantidad: no suma y lo dice.
+    expect(within(p2).getByText('Importe total').parentElement).toHaveTextContent('0,00 €Falta 1 línea por completar')
+    await userEvent.type(within(p2).getByLabelText('Cantidad, línea 1'), '30')
+    expect(within(p2).getByText('Importe total').parentElement).toHaveTextContent('Importe total 1.350,00 €')
+    await userEvent.clear(within(p1).getByLabelText('Precio unitario, línea 1'))
+    await userEvent.type(within(p1).getByLabelText('Precio unitario, línea 1'), '50')
+    expect(within(p1).getByText('Importe total').parentElement).toHaveTextContent('Importe total 159,85 €')
   })
 
   it('los rechazos de la base de datos se muestran tal cual (y el siguiente intento lleva otra clave)', async () => {
@@ -303,6 +332,32 @@ describe('Ficheros de pedidos', () => {
     expect(await screen.findByRole('listitem', { name: 'Fichero PEDIDOS_KO-MTO_20261201_01000.txt' })).toBeInTheDocument()
   })
 
+
+  it('desglose de un fichero: cada pedido con su plan, líneas, importe y la situación de su trabajo', async () => {
+    montar('/pedidos')
+    const f2 = await screen.findByRole('listitem', { name: 'Fichero PEDIDOS_KO-MTO_20261130_00002.txt' })
+    const ver = within(f2).getByRole('button', { name: 'Ver los 2 pedidos y su situación' })
+    expect(ver).toHaveAttribute('aria-expanded', 'false')
+    await userEvent.click(ver)
+    const p1 = await within(f2).findByRole('listitem', { name: 'Pedido 9001-01-01' })
+    expect(within(p1).getByRole('link', { name: '9001-01-01' })).toHaveAttribute('href', '/planes/9001-01-01')
+    expect(p1).toHaveTextContent('Cliente ficticio 9001 · Centro ficticio 01')
+    expect(p1).toHaveTextContent('Abierto: 3 de 3 terminados, 2 por entregar')
+    expect(p1).toHaveTextContent('Su pedido: PC-FICTICIO-1')
+    const filas = within(p1).getAllByRole('row').map((r) => r.textContent)
+    expect(filas.slice(1)).toEqual([
+      'FIC-MTO-AMantenimiento ficticio A245,00 €90,00 €',
+      'FIC-MTO-BMantenimiento ficticio B1,539,90 €59,85 €',
+      'Importe total149,85 €'])
+    expect(p1).not.toHaveTextContent('Línea anulada')
+    const p2 = within(f2).getByRole('listitem', { name: 'Pedido 9001-02-01' })
+    expect(p2).toHaveTextContent('Abierto: sin equipos terminados todavía')
+    expect(p2).toHaveTextContent('Su pedido: SAT')
+    expect(p2).toHaveTextContent('Importe total1.350,00 €')
+    expect(f2).toHaveTextContent('Total del fichero: 1.499,85 €')
+    await userEvent.click(within(f2).getByRole('button', { name: 'Ocultar el desglose' }))
+    expect(within(f2).queryByRole('listitem', { name: 'Pedido 9001-01-01' })).toBeNull()
+  })
 
   it('lista con su estado y el aviso de pedidos afectados; descarga tal cual', async () => {
     montar('/pedidos')

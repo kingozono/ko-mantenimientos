@@ -74,8 +74,8 @@ export const DEF: Record<Tabla, Def> = {
     etiqueta: 'Clientes', singular: 'cliente', clave: 'id', orden: 'codigo_erp',
     select: 'id, codigo_erp, nombre, nombre_comercial, nif, notas, activo, baja_en',
     campos: [
-      { nombre: 'codigo_erp', etiqueta: 'Código del ERP', tipo: 'texto', obligatorio: true, patron: { re: /^\d{4}$/, texto: '4 cifras' } },
-      { nombre: 'nombre', etiqueta: 'Nombre', tipo: 'texto', obligatorio: true },
+      { nombre: 'codigo_erp', etiqueta: 'Código cliente (ERP)', tipo: 'texto', obligatorio: true, patron: { re: /^\d{4}$/, texto: '4 cifras' } },
+      { nombre: 'nombre', etiqueta: 'Razón social', tipo: 'texto', obligatorio: true },
       { nombre: 'nombre_comercial', etiqueta: 'Nombre comercial', tipo: 'texto' },
       { nombre: 'nif', etiqueta: 'NIF', tipo: 'texto' },
       { nombre: 'notas', etiqueta: 'Notas', tipo: 'largo' },

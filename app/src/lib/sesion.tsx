@@ -12,6 +12,15 @@ export function esOficina(rol: Rol): boolean {
   return rol === 'administracion' || rol === 'oficina'
 }
 
+/**
+ * Quien puede hacer el trabajo de campo (recogida, taller, entrega y resultado): el técnico y, mientras
+ * administración lo hace todo, también administración. La base de datos ya lo permite a cualquier perfil
+ * activo (fn_movil_enviar solo limita al técnico a sus trabajos); esto solo abre las pantallas.
+ */
+export function haceDeTecnico(rol: Rol): boolean {
+  return rol === 'tecnico' || rol === 'administracion'
+}
+
 export type EstadoSesion =
   | { tipo: 'cargando' }
   | { tipo: 'fuera'; aviso?: string }

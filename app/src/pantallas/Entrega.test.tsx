@@ -45,6 +45,18 @@ describe('Entrega', () => {
     expect(screen.queryByRole('checkbox')).toBeNull()                 // ya no se elige otra vez
   })
 
+  it('«Todos los terminados» desmarca y vuelve a marcar todo lo que se entrega', async () => {
+    montar(71)
+    await screen.findByText(/2 terminados/)
+    const todos = screen.getByRole('checkbox', { name: 'Marcar todos los terminados' })
+    expect(todos).toBeChecked()
+    await userEvent.click(todos)
+    expect(screen.getByRole('checkbox', { name: 'Generador ficticio A · nº FIC-0001' })).not.toBeChecked()
+    expect(screen.getByRole('button', { name: 'Entregar 0 de 2' })).toBeDisabled()
+    await userEvent.click(todos)
+    expect(screen.getByRole('button', { name: 'Entregar 2 de 2' })).toBeEnabled()
+  })
+
   it('entrega solo las marcadas', async () => {
     const { almacen } = montar(71)
     await screen.findByText(/2 terminados/)
@@ -233,6 +245,13 @@ describe('Entrega', () => {
     const i = f.rpc.mock.calls.findIndex(([fn]) => fn === 'fn_trabajo_alcance_ajustar')
     expect(f.cabeceras[i].Authorization).toBe(`Bearer x.${btoa(JSON.stringify({ sub: TECNICO }))}.y`)
     expect(f.rpc.mock.calls[i][1]).toMatchObject({ p_autor: TECNICO })
+  })
+
+  it('administración también la usa: entrega y registra el resultado igual que el técnico', async () => {
+    const { almacen } = montar(71, { rol: 'administracion' })
+    expect(await screen.findByText(/2 terminados · 0 entregados · 1 por terminar/)).toBeInTheDocument()
+    await userEvent.click(screen.getByRole('button', { name: 'Entregar 2 de 2' }))
+    await waitFor(async () => expect(await anotadas(almacen)).toEqual([['trabajo_entregar', { trabajo_id: 71, fecha: FECHA, filas: [1, 2] }]]))
   })
 
   it('la oficina no la usa', async () => {

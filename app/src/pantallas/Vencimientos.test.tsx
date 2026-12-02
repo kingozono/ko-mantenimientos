@@ -14,6 +14,13 @@ function montar(opciones: Parameters<typeof clienteFalso>[0], ruta = '/vencimien
   render(<MemoryRouter initialEntries={[ruta]}><App config={configOk} cliente={f.cliente} /></MemoryRouter>)
   return f
 }
+/** Abre el filtro de selección múltiple, marca (o desmarca) esas opciones y lo cierra. */
+async function marcar(u: ReturnType<typeof userEvent.setup>, etiqueta: string, ...opciones: string[]) {
+  await u.click(screen.getByRole('button', { name: new RegExp(`^${etiqueta}`) }))
+  const lista = screen.getByRole('group', { name: etiqueta })
+  for (const o of opciones) await u.click(within(lista).getByRole('checkbox', { name: o }))
+  await u.keyboard('{Escape}')
+}
 const planesEnPantalla = () =>
   screen.getAllByRole('row').slice(1).map((r) => within(r).getAllByRole('cell')[3].textContent)
 
@@ -50,17 +57,19 @@ describe('Pantalla de vencimientos', () => {
       { codigo: '99.02', nombre: 'Sector ficticio dos' }]
     montar({ tablas: { v_vencimientos: vista, centros, zonas } })
     await screen.findByText('3 planes')
-    const zona = screen.getByLabelText('Zona')
-    const grupo = within(zona).getByRole('group', { name: '99 · Provincia ficticia' })
-    expect(within(grupo).getAllByRole('option').map((o) => o.textContent)).toEqual(
-      ['99 · Provincia ficticia (todas sus zonas)', '99.01 · Sector ficticio uno', '99.02 · Sector ficticio dos'])
-    expect(within(zona).getByRole('option', { name: 'Sin zona' })).toBeInTheDocument()
     const u = userEvent.setup()
-    await u.selectOptions(zona, '99')
+    await u.click(screen.getByRole('button', { name: /^Zona/ }))
+    const lista = screen.getByRole('group', { name: 'Zona' })
+    const grupo = within(lista).getByRole('group', { name: '99 · Provincia ficticia' })
+    expect(within(grupo).getAllByRole('checkbox').map((o) => o.closest('label')!.textContent!.trim())).toEqual(
+      ['99 · Provincia ficticia (todas sus zonas)', '99.01 · Sector ficticio uno', '99.02 · Sector ficticio dos'])
+    expect(within(lista).getByRole('checkbox', { name: 'Sin zona' })).toBeInTheDocument()
+    await u.keyboard('{Escape}')
+    await marcar(u, 'Zona', '99 · Provincia ficticia (todas sus zonas)')
     expect(planesEnPantalla().sort()).toEqual(['9001-11-01', '9001-12-01'])
-    await u.selectOptions(zona, '99.02')
+    await marcar(u, 'Zona', '99 · Provincia ficticia (todas sus zonas)', '99.02 · Sector ficticio dos')
     expect(planesEnPantalla()).toEqual(['9001-12-01'])
-    await u.selectOptions(zona, 'sin')
+    await marcar(u, 'Zona', '99.02 · Sector ficticio dos', 'Sin zona')
     expect(planesEnPantalla()).toEqual(['9001-13-01'])
   })
 
@@ -68,18 +77,42 @@ describe('Pantalla de vencimientos', () => {
     montar({})
     await screen.findByText('6 planes')
     const u = userEvent.setup()
-    await u.selectOptions(screen.getByLabelText('Estado'), 'VENCIDO')
+    await marcar(u, 'Estado', 'VENCIDO')
     expect(screen.getByText('2 de 6 planes')).toBeInTheDocument()
-    await u.selectOptions(screen.getByLabelText('Zona'), '48.01')
+    await marcar(u, 'Zona', '48.01 · Zona ficticia uno')
     expect(planesEnPantalla()).toEqual(['9001-01-02'])
     await u.click(screen.getByRole('button', { name: 'Quitar filtros' }))
-    await u.selectOptions(screen.getByLabelText('Prioridad'), 'sin')
+    await marcar(u, 'Prioridad', 'Sin prioridad')
     expect(planesEnPantalla()).toEqual(['9001-02-02', '9001-02-01'])
   })
 
-  it('abre con los filtros de la dirección', async () => {
+  it('varios valores a la vez en cada filtro: P1 y P2, en dos zonas; el resumen y la dirección lo reflejan', async () => {
+    montar({})
+    await screen.findByText('6 planes')
+    const u = userEvent.setup()
+    await marcar(u, 'Prioridad', 'P1', 'P2')
+    expect(planesEnPantalla()).toEqual(['9001-01-02', '9001-03-01', '9001-01-01'])
+    expect(screen.getByRole('button', { name: /^Prioridad/ })).toHaveTextContent('P1, P2')
+    await marcar(u, 'Zona', '48.01 · Zona ficticia uno', 'Sin zona')
+    expect(planesEnPantalla()).toEqual(['9001-01-02', '9001-03-01', '9001-01-01'])
+    expect(screen.getByRole('button', { name: /^Zona/ })).toHaveTextContent('48.01, Sin zona')
+    await marcar(u, 'Estado', 'VENCIDO', 'PRÓXIMO', 'AL DÍA')
+    expect(screen.getByRole('button', { name: /^Estado/ })).toHaveTextContent('3 estados')
+    // «Todas (quitar este filtro)» deja la prioridad sin filtrar.
+    await u.click(screen.getByRole('button', { name: /^Prioridad/ }))
+    await u.click(screen.getByRole('button', { name: 'Todas (quitar este filtro)' }))
+    expect(screen.getByRole('button', { name: /^Prioridad/ })).toHaveTextContent('Todas')
+    expect(screen.getByRole('button', { name: /^Prioridad/ })).toHaveFocus()
+  })
+
+  it('abre con los filtros de la dirección (uno o varios valores)', async () => {
     montar({}, '/vencimientos?prioridad=P1')
     expect(await screen.findByText('2 de 6 planes')).toBeInTheDocument()
+  })
+
+  it('varios valores desde la dirección: ?prioridad=P1,P2', async () => {
+    montar({}, '/vencimientos?prioridad=P1,P2')
+    expect(await screen.findByText('3 de 6 planes')).toBeInTheDocument()
   })
 
   it('error de lectura: lo dice', async () => {
@@ -96,5 +129,49 @@ describe('Pantalla de vencimientos', () => {
     montar({ perfil: { nombre: 'Técnico ficticio', rol: 'tecnico', activo: true } })
     expect(await screen.findByRole('heading', { name: 'Solo para la oficina' })).toBeInTheDocument()
     expect(screen.queryByRole('link', { name: 'Vencimientos' })).not.toBeInTheDocument()
+  })
+
+  describe('casillas: Mayús + clic y «Marcar todo lo visible»', () => {
+    const casilla = (id: string) => screen.getByRole('checkbox', { name: `Elegir ${id}` })
+    const marcados = () => screen.getAllByRole('checkbox', { name: /^Elegir / }).filter((c) => (c as HTMLInputElement).checked)
+      .map((c) => c.getAttribute('aria-label')!.slice(7))
+
+    it('Mayús + clic marca el rango entre la última pulsada y esta; y lo desmarca igual', async () => {
+      montar({})
+      await screen.findByText('6 planes')
+      const u = userEvent.setup()
+      await u.click(casilla('9001-01-02'))
+      await u.keyboard('{Shift>}')
+      await u.click(casilla('9001-03-02'))
+      await u.keyboard('{/Shift}')
+      expect(marcados()).toEqual(['9001-01-02', '9001-03-01', '9001-01-01', '9001-03-02'])
+      expect(screen.getByText('4 planes elegidos')).toBeInTheDocument()
+      await u.keyboard('{Shift>}')
+      await u.click(casilla('9001-03-01'))                                   // desmarca de 9001-03-02 a 9001-03-01
+      await u.keyboard('{/Shift}')
+      expect(marcados()).toEqual(['9001-01-02'])
+      await u.click(casilla('9001-02-01'))                                   // sin Mayús, solo esa
+      expect(marcados()).toEqual(['9001-01-02', '9001-02-01'])
+    })
+
+    it('«Marcar todo lo visible» respeta los filtros y no toca lo oculto; a medias se ve', async () => {
+      montar({}, '/vencimientos?estado=VENCIDO')
+      await screen.findByText('2 de 6 planes')
+      const u = userEvent.setup()
+      const todo = () => screen.getByRole('checkbox', { name: 'Marcar todo lo visible' })
+      await u.click(todo())
+      expect(marcados()).toEqual(['9001-01-02', '9001-03-02'])
+      expect(todo()).toBeChecked()
+      await u.click(screen.getByRole('button', { name: 'Quitar filtros' }))
+      await screen.findByText('6 planes')
+      expect(marcados()).toEqual(['9001-01-02', '9001-03-02'])               // sin filtros, siguen esas dos
+      expect(todo()).not.toBeChecked()
+      expect(todo()).toHaveAttribute('aria-checked', 'mixed')
+      expect((todo() as HTMLInputElement).indeterminate).toBe(true)
+      await u.click(todo())
+      expect(marcados()).toHaveLength(6)
+      await u.click(todo())
+      expect(marcados()).toHaveLength(0)
+    })
   })
 })

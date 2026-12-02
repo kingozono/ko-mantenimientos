@@ -19,6 +19,21 @@ export function tablasPedidos() {
       { id: 1, nombre_fichero: 'PEDIDOS_KO-MTO_20261120_00001.txt', trabajo_ids: [61], estado: 'IMPORTADO_LIDER',
         generado_en: '2026-11-20T10:00:00Z', importado_en: '2026-11-21T10:00:00Z', contenido: CONTENIDO_HEX },
     ] as Record<string, unknown>[],
+    // Desglose del fichero 2 (trabajos 71 y 72): líneas vigentes (la anulada no sale) y progreso.
+    trabajos: [
+      { id: 71, plan_id: '9001-01-01', estado: 'ABIERTO', su_pedido: 'PC-FICTICIO-1', abierto_en: '2026-11-30T10:00:00Z', cerrado_en: null },
+      { id: 72, plan_id: '9001-02-01', estado: 'ABIERTO', su_pedido: null, abierto_en: '2026-11-30T10:00:00Z', cerrado_en: null },
+    ] as Record<string, unknown>[],
+    pedido_lineas: [
+      { trabajo_id: 72, orden: 1, referencia: 'FIC-MTO-A', descripcion: 'Mantenimiento ficticio A', cantidad_centesimas: 3000, pvp_centimos: 4500, anulada: false },
+      { trabajo_id: 71, orden: 2, referencia: 'FIC-MTO-B', descripcion: 'Mantenimiento ficticio B', cantidad_centesimas: 150, pvp_centimos: 3990, anulada: false },
+      { trabajo_id: 71, orden: 1, referencia: 'FIC-MTO-A', descripcion: 'Mantenimiento ficticio A', cantidad_centesimas: 200, pvp_centimos: 4500, anulada: false },
+      { trabajo_id: 71, orden: 1, referencia: 'FIC-VIEJA', descripcion: 'Línea anulada', cantidad_centesimas: 100, pvp_centimos: 100, anulada: true },
+    ] as Record<string, unknown>[],
+    v_trabajos_progreso: [
+      { trabajo_id: 71, alcance_vigente: 3, terminados: 3, entregados: 1, pendientes_entrega: 2, completo: true },
+      { trabajo_id: 72, alcance_vigente: null, terminados: 0, entregados: 0, pendientes_entrega: 0, completo: false },
+    ] as Record<string, unknown>[],
     v_pedidos_afectados: [
       { fichero_id: 1, nombre_fichero: 'PEDIDOS_KO-MTO_20261120_00001.txt', estado_fichero: 'IMPORTADO_LIDER', trabajo_id: 61,
         plan_id: '9001-01-01', cambio: 'TRABAJO ANULADO', cambiado_en: '2026-11-25T10:00:00Z', motivo: null, accion: 'REVISAR EN EL ERP' },

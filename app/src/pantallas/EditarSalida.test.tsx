@@ -1,6 +1,6 @@
 // Preparar salida (#26) con datos ficticios.
 import { describe, expect, it } from 'vitest'
-import { render, screen, waitFor, within } from '@testing-library/react'
+import { cleanup, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { MemoryRouter } from 'react-router-dom'
 import { consultaFalsa } from '../pruebas/consultaFalsa'
@@ -141,6 +141,20 @@ describe('Preparar salida', () => {
     const tablasTocadas = new Set(f.from.mock.calls.map(([t]) => t))
     expect(tablasTocadas.has('servicios')).toBe(false)
     expect(tablasTocadas.has('trabajos')).toBe(false)
+  })
+
+  it('administración registra la recogida o la entrega desde la parada guardada; la oficina no', async () => {
+    const tablas = () => tablasSalida({
+      salidas: [{ id: 7, fecha: '2026-12-03', tecnico_id: T1, estado: 'PREPARADA', notas: null }],
+      paradas: [{ id: 70, salida_id: 7, orden: 1, plan_id: '9001-03-01', trabajo_id: 11, accion: 'ENTREGA', confirmacion: 'PENDIENTE',
+        cita_hora: null, notas: null, planes: null }],
+    })
+    montar(tablas(), '/salidas/7')
+    expect(await screen.findByRole('link', { name: 'Registrar entrega' })).toHaveAttribute('href', '/trabajos/11/entrega')
+    cleanup()
+    montar(tablas(), '/salidas/7', 'oficina')
+    await screen.findByRole('button', { name: 'Confirmar salida' })
+    expect(screen.queryByRole('link', { name: 'Registrar entrega' })).toBeNull()
   })
 
   it('desde Vencimientos: elegir planes y «Preparar salida (N)» abre una salida nueva con esas paradas', async () => {

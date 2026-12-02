@@ -102,6 +102,7 @@ function Ficha({ cliente, perfil, tabla, registro }: { cliente: SupabaseClient; 
         <h2>Datos</h2>
         {admin ? (
           <form onSubmit={(ev) => void guardar(ev)} aria-label={`Editar ${def.singular}`} className="form-dato">
+            {campos.some((c) => c.obligatorio) && <p className="suave pequeno nota-obligatorio"><span className="obligatorio" aria-hidden="true">*</span> Obligatorio</p>}
             {campos.map((c) => (
               <CampoDato key={c.nombre} campo={c} valor={textos[c.nombre] ?? ''} desactivado={ocupado}
                 cambiar={(v) => setTextos((t) => ({ ...t, [c.nombre]: v }))} />
@@ -371,6 +372,7 @@ function Alta({ cliente, perfil, tabla, padre }: { cliente: SupabaseClient; perf
       {error && <p className="error" role="alert">{error}</p>}
       <div className="bloque">
         <form onSubmit={(ev) => void guardar(ev)} aria-label={`Nuevo ${def.singular}`} className="form-dato">
+            {campos.some((c) => c.obligatorio) && <p className="suave pequeno nota-obligatorio"><span className="obligatorio" aria-hidden="true">*</span> Obligatorio</p>}
           {campos.map((c) => (
             <CampoDato key={c.nombre} campo={c} valor={textos[c.nombre] ?? ''} desactivado={ocupado || sinConfirmar}
               cambiar={(v) => { setTextos((t) => ({ ...t, [c.nombre]: v })); setTocados((x) => new Set(x).add(c.nombre)) }} />

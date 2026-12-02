@@ -9,7 +9,7 @@ import type { Almacen } from './lib/cola/almacen'
 import { Entrar } from './pantallas/Entrar'
 import { NoEncontrada } from './pantallas/NoEncontrada'
 import { FaltaConfiguracion } from './pantallas/FaltaConfiguracion'
-import { ProveedorSesion, esOficina, useSesion } from './lib/sesion'
+import { ProveedorSesion, esOficina, haceDeTecnico, useSesion } from './lib/sesion'
 import type { Config } from './lib/config'
 import { RUTAS } from './rutas/registro'
 
@@ -35,7 +35,7 @@ function Rutas({ cliente }: { cliente: SupabaseClient }) {
   return (
     <Routes>
       <Route element={<Marco derecha={<><IndicadorCola /><Usuario /></>} oficina={esOficina(estado.perfil.rol)}
-                               tecnico={estado.perfil.rol === 'tecnico'} />}>
+                               tecnico={estado.perfil.rol === 'tecnico'} campo={haceDeTecnico(estado.perfil.rol)} />}>
         {/* Cada pantalla declara su ruta en app/src/rutas/<pantalla>.tsx (ver rutas/tipos.ts). */}
         {RUTAS.map((r) => r.ruta === ''
           ? <Route key="(inicio)" index element={r.elemento(contexto)} />

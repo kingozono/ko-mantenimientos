@@ -158,6 +158,9 @@ describe('Datos maestros', () => {
       return ok('1')
     } })
     const form = await screen.findByRole('form', { name: 'Editar cliente' })
+    // Ficha de cliente: «Razón social» (antes «Nombre»), obligatoria con asterisco.
+    expect(within(form).getByLabelText(/^Razón social/)).toBeInTheDocument()
+    expect(within(form).getByText('*', { selector: '.campo-etiqueta .obligatorio' })).toBeInTheDocument()
     await userEvent.type(within(form).getByLabelText('NIF'), 'X0000000X')
     await userEvent.click(within(form).getByRole('button', { name: 'Guardar cambios' }))
     expect(await screen.findByRole('alert')).toHaveTextContent('Sin conexión o sin respuesta segura')
@@ -373,5 +376,21 @@ describe('Datos maestros', () => {
   it('el técnico no entra', async () => {
     montar('/datos', { rol: 'tecnico' })
     expect(await screen.findByRole('heading', { name: 'Solo para la oficina' })).toBeInTheDocument()
+  })
+
+  it('alta de cliente: «Código cliente (ERP)» y «Razón social», con asterisco; la ayuda, debajo de su caja', async () => {
+    montar('/datos/clientes/nuevo')
+    const form = await screen.findByRole('form', { name: 'Nuevo cliente' })
+    const codigo = within(form).getByLabelText(/^Código cliente \(ERP\)/)
+    expect(within(form).getByLabelText(/^Razón social/)).toBeInTheDocument()
+    expect(within(form).queryByText(/Código del ERP/)).toBeNull()
+    const etiqueta = within(form).getByText('Código cliente (ERP)', { selector: '.campo-etiqueta' })
+    expect(etiqueta).toHaveTextContent('Código cliente (ERP) * (obligatorio)')         // «*» visible; el lector lee «obligatorio»
+    expect(within(etiqueta).getByText('*')).toHaveAttribute('aria-hidden', 'true')
+    // Orden dentro del campo: etiqueta, caja y, debajo, la ayuda.
+    const ayuda = within(form).getByText('Formato 4 cifras.')
+    expect(ayuda).toHaveClass('campo-ayuda')
+    expect(codigo.compareDocumentPosition(ayuda) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    expect(within(form).getByText('Obligatorio', { exact: false, selector: '.nota-obligatorio' })).toBeInTheDocument()
   })
 })

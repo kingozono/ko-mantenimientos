@@ -6,7 +6,7 @@ import { MENU, veEnlace, type EnlaceMenu } from '../rutas/registro'
 import { Icono } from './ui/Icono'
 import logo from '../assets/logo-king-ozono.png'
 
-export function Marco({ derecha, oficina = false, tecnico = false }: { derecha?: ReactNode; oficina?: boolean; tecnico?: boolean }) {
+export function Marco({ derecha, oficina = false, tecnico = false, campo = tecnico }: { derecha?: ReactNode; oficina?: boolean; tecnico?: boolean; campo?: boolean }) {
   return (
     <div className={`marco${tecnico ? ' tecnico' : ''}`}>
       <header className="cabecera">
@@ -16,7 +16,7 @@ export function Marco({ derecha, oficina = false, tecnico = false }: { derecha?:
         </span>
         <nav aria-label="Principal">
           {/* Los enlaces los declara cada pantalla en app/src/rutas/<pantalla>.tsx. */}
-          {MENU.filter((m) => veEnlace(m.para, { oficina, tecnico })).map((m) => <EnlaceMenuItem key={m.a} m={m} />)}
+          {MENU.filter((m) => veEnlace(m.para, { oficina, tecnico, campo })).map((m) => <EnlaceMenuItem key={m.a} m={m} />)}
         </nav>
         <div className="cabecera-derecha">
           <EstadoConexion />

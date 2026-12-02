@@ -1,8 +1,8 @@
 // Oficina: preparar una salida (#26). Técnico por defecto, paradas añadidas desde los vencimientos o
 // desde los trabajos con equipos por entregar, orden manual con ↑ ↓, y confirmar.
 // Confirmar solo cambia el estado de la salida: ningún trabajo queda «realizado».
-import { useEffect, useMemo, useState } from 'react'
-import { Link, useNavigate, useParams } from 'react-router-dom'
+import { useEffect, useMemo, useRef, useState } from 'react'
+import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import type { SupabaseClient } from '@supabase/supabase-js'
 import {
   accionPropuesta, cargarSalida, hoyEnEspana, cargarTecnicos, confirmarSalida, guardarSalida, mover, tecnicoPorDefecto, ultimoTecnico,
@@ -43,6 +43,12 @@ export function EditarSalida({ cliente }: { cliente: SupabaseClient }) {
   // «Añadir» consulta el plan para proponer la acción: mientras haya alguna consulta en curso no se
   // puede guardar ni confirmar (lo que se guarda tiene que incluir lo añadido).
   const [anadiendo, setAnadiendo] = useState(0)
+  // Desde Vencimientos («Preparar salida (N)»): los planes elegidos entran como paradas al abrir una
+  // salida nueva, una sola vez; la oficina revisa y guarda.
+  const [params] = useSearchParams()
+  const planesIniciales = nueva ? (params.get('planes') ?? '') : ''
+  const iniciales = useRef<string | null>(null)
+  const [noEncontrados, setNoEncontrados] = useState<string[]>([])
 
   useEffect(() => {
     let vivo = true
@@ -66,6 +72,21 @@ export function EditarSalida({ cliente }: { cliente: SupabaseClient }) {
     })().catch((e: Error) => vivo && setError(e.message))
     return () => { vivo = false }
   }, [cliente, nueva, salidaId])
+
+  useEffect(() => {
+    if (!salida || salida.id !== null || !planesIniciales || iniciales.current === planesIniciales) return
+    iniciales.current = planesIniciales
+    const ids = [...new Set(planesIniciales.split(',').map((x) => x.trim()).filter(Boolean))]
+    const porPlan = new Map(candidatos.map((c) => [c.plan_id, c]))
+    const faltan: string[] = []
+    for (const id of ids) {
+      const c = porPlan.get(id)
+      if (c) void anadir(c.plan_id, [c.cliente, c.centro].filter(Boolean).join(' · '), null)
+      else faltan.push(id)
+    }
+    setNoEncontrados(faltan)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [salida, candidatos, planesIniciales])
 
   const enSalida = useMemo(() => new Set(salida?.paradas.map((p) => `${p.plan_id}|${p.trabajo_id ?? ''}`)), [salida])
   const visibles = useMemo(() => filtrar(candidatos, { ...SIN_FILTROS, texto: buscar }).slice(0, 30), [candidatos, buscar])
@@ -166,7 +187,21 @@ export function EditarSalida({ cliente }: { cliente: SupabaseClient }) {
         </label>
       </div>
 
-      <h2>Paradas ({salida.paradas.length})</h2>
+      <div className="titulo-con-accion">
+        <h2>Paradas ({salida.paradas.length})</h2>
+        {!nueva && salida.id != null && salida.paradas.some((p) => p.id !== undefined) && (
+          <span className="botones">
+            <Link className="boton secundario" to={`/salidas/${salida.id}/ruta`}
+                  title={cambios ? 'La ruta usa las paradas guardadas: guarda antes los cambios' : 'Orden propuesto por Google, con tiempo y km'}>
+              Ruta con Google
+            </Link>
+            <Link className="boton secundario"
+                  to={`/pedidos/preparar?planes=${encodeURIComponent([...new Set(salida.paradas.map((p) => p.plan_id))].join(','))}`}>
+              Preparar pedidos
+            </Link>
+          </span>
+        )}
+      </div>
       {salida.paradas.length === 0 ? <p className="suave">Añade paradas desde la lista de abajo.</p> : (
         <ol className="paradas-edicion">
           {salida.paradas.map((p, i) => (
@@ -204,6 +239,12 @@ export function EditarSalida({ cliente }: { cliente: SupabaseClient }) {
 
       {error && <p className="error" role="alert">{error}</p>}
       {aviso && <p className="aviso-linea" role="status">{aviso}</p>}
+      {noEncontrados.length > 0 && (
+        <p className="error" role="alert">
+          No se han añadido {noEncontrados.length === 1 ? 'este plan' : 'estos planes'} (no está{noEncontrados.length === 1 ? '' : 'n'} en
+          los vencimientos que puedes ver): {noEncontrados.join(', ')}.
+        </p>
+      )}
       {editable && (
         <div className="botones">
           <button onClick={() => void guardar()} disabled={ocupado || !cambios || anadiendo > 0}>Guardar</button>

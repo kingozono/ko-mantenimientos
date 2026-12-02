@@ -86,7 +86,7 @@ insert into r values ('ad_zona', pg_temp.intentar($$select public.fn_dato_editar
 insert into r values ('ad_equipo', pg_temp.intentar(format($$select public.fn_dato_crear('00000000-0000-0000-0000-00000000e105', 'equipos',
   '{"centro_id": %s, "modelo": "MODELO-F"}')$$, pg_temp.centro('01'))));
 insert into r values ('ad_pe', pg_temp.intentar($$select public.fn_dato_crear('00000000-0000-0000-0000-00000000e106', 'plan_equipos',
-  jsonb_build_object('plan_id', '9001-01-01', 'equipo_id', (select id from public.equipos where modelo = 'MODELO-F')))$$));
+  jsonb_build_object('plan_id', '9001-01-01', 'alta_en', '2026-11-30', 'equipo_id', (select id from public.equipos where modelo = 'MODELO-F')))$$));
 insert into r values ('ad_subzona', pg_temp.intentar($$select public.fn_dato_crear('00000000-0000-0000-0000-00000000e107', 'zonas',
   '{"codigo": "99.01.07", "nombre": "Subzona ficticia", "codigos_postales": ["99007"]}')$$));
 reset role;

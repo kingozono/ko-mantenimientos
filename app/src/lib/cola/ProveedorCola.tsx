@@ -44,8 +44,12 @@ type Props = {
   almacen?: Almacen
   enviar?: EnviarRpc
   intervaloMs?: number
-  /** Aviso cuando el servidor dice que la sesión caducó. */
-  alCaducarSesion?: () => void
+  /**
+   * El servidor dice que la sesión de `usuario` caducó (#33). Recibe si se permite renovarla una vez y
+   * dice qué pasó: 'renovada' → se reenvía sin pedir entrar; 'sin_red' → se reintenta como sin red;
+   * 'fuera' → se pide entrar (lo pendiente sigue en el móvil y sale al volver a entrar).
+   */
+  alCaducarSesion?: (usuario: string, permitirRenovar: boolean) => Promise<'renovada' | 'sin_red' | 'fuera'>
   children: ReactNode
 }
 
@@ -65,15 +69,19 @@ export function ProveedorCola({ cliente, usuarioId, almacen: almacenProp, enviar
   usuarioRef.current = usuarioId
   const caducada = useRef(alCaducarSesion)
   caducada.current = alCaducarSesion
+  // Una sola renovación seguida: si tras renovar el servidor vuelve a decir «caducada», se pide entrar.
+  const renovaciones = useRef(0)
 
   const releer = useCallback(async () => setTodas(await almacen.todas()), [almacen])
   releerRef.current = releer
 
+  const enviarAhoraRef = useRef<(() => Promise<void>) | null>(null)
   const enviarAhora = useCallback((): Promise<void> => {
     // En cola detrás del envío anterior: nunca dos a la vez en esta pestaña.
     cadena.current = cadena.current.then(async () => {
       const usuario = usuarioRef.current
       if (!usuario) return
+      let otraVez = false
       const tarea = async () => {
         // Puede haber cambiado la cuenta mientras se esperaba el turno (o el bloqueo entre pestañas).
         if (usuarioRef.current !== usuario) return
@@ -81,7 +89,14 @@ export function ProveedorCola({ cliente, usuarioId, almacen: almacenProp, enviar
         try {
           const r = await enviarPendientes(almacen, enviar, usuario, () => usuarioRef.current === usuario)
           setParada(r.parada)
-          if (r.parada === 'SESION') caducada.current?.()
+          if (r.parada !== 'SESION') renovaciones.current = 0
+          else if (caducada.current) {
+            const permitir = renovaciones.current === 0
+            renovaciones.current += 1
+            const res = await caducada.current(usuario, permitir)
+            if (res === 'renovada') { setParada(null); otraVez = true }
+            else if (res === 'sin_red') { renovaciones.current = 0; setParada('SIN_RED') }
+          }
         } finally {
           setEnviando(false)
           await releer()
@@ -91,9 +106,12 @@ export function ProveedorCola({ cliente, usuarioId, almacen: almacenProp, enviar
       const locks = (navigator as Navigator & { locks?: LockManager }).locks
       if (locks?.request) await locks.request('ko-mto-cola', tarea)
       else await tarea()
+      // Sesión renovada: se reenvía lo pendiente (detrás, en la misma cadena).
+      if (otraVez && usuarioRef.current === usuario) queueMicrotask(() => void enviarAhoraRef.current?.())
     }).catch(() => { /* un fallo de almacenamiento no debe romper la cadena */ })
     return cadena.current
   }, [almacen, enviar, releer])
+  enviarAhoraRef.current = enviarAhora
 
   const crear = useCallback(async (
     operacion: Operacion, args: Record<string, unknown>, descripcion: string,
@@ -153,6 +171,7 @@ export function ProveedorCola({ cliente, usuarioId, almacen: almacenProp, enviar
       await limpiarAntiguas(almacen).catch(() => 0)
       await releer()
       void pedirPersistencia()
+      renovaciones.current = 0                 // otra entrada: vuelve a poder renovar una vez
       if (usuarioId) void enviarAhora()
     })()
   }, [almacen, usuarioId, releer, enviarAhora])

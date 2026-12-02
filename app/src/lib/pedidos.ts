@@ -221,6 +221,70 @@ export async function leerFicheros(cliente: SupabaseClient, afectados: number[] 
   return { ficheros, hayMas: r.length > limite }
 }
 
+// ----------------------------------------------------------------------------- desglose de un fichero
+
+export type LineaPedido = { referencia: string; descripcion: string; cantidad_centesimas: number; pvp_centimos: number }
+export type Progreso = { alcance_vigente: number | null; terminados: number; entregados: number; pendientes_entrega: number; completo: boolean }
+export type PedidoDelFichero = {
+  trabajo_id: number; plan_id: string; titulo: string; su_pedido: string | null
+  estado: 'ABIERTO' | 'CERRADO' | 'ANULADO'; abierto_en: string; cerrado_en: string | null
+  lineas: LineaPedido[]; progreso: Progreso | null
+}
+
+/**
+ * Pedidos de un fichero: un trabajo por pedido, con su plan, «Su pedido», sus líneas vigentes y en qué
+ * situación está el trabajo (v_trabajos_progreso). Solo lectura; en el orden en que van en el fichero.
+ */
+export async function leerDesglose(cliente: SupabaseClient, trabajoIds: number[]): Promise<PedidoDelFichero[]> {
+  if (trabajoIds.length === 0) return []
+  const [trabajos, lineas, progreso] = await Promise.all([
+    cliente.from('trabajos').select('id, plan_id, estado, su_pedido, abierto_en, cerrado_en').in('id', trabajoIds).then(comprobar),
+    cliente.from('pedido_lineas').select('trabajo_id, orden, referencia, descripcion, cantidad_centesimas, pvp_centimos')
+      .in('trabajo_id', trabajoIds).eq('anulada', false).order('orden').then(comprobar),
+    cliente.from('v_trabajos_progreso').select('trabajo_id, alcance_vigente, terminados, entregados, pendientes_entrega, completo')
+      .in('trabajo_id', trabajoIds).then(comprobar),
+  ]) as [
+    { id: number; plan_id: string; estado: PedidoDelFichero['estado']; su_pedido: string | null; abierto_en: string; cerrado_en: string | null }[] | null,
+    (LineaPedido & { trabajo_id: number; orden: number })[] | null,
+    (Progreso & { trabajo_id: number })[] | null,
+  ]
+  const ts = trabajos ?? []
+  const planIds = [...new Set(ts.map((t) => t.plan_id))]
+  const planes = planIds.length === 0 ? [] : (comprobar(await cliente.from('planes')
+    .select('id, centros(nombre, clientes(nombre))').in('id', planIds)) ?? []) as unknown as
+    { id: string; centros: { nombre: string | null; clientes: { nombre: string | null } | null } | null }[]
+  const titulo = new Map(planes.map((p) => [p.id, [p.centros?.clientes?.nombre, p.centros?.nombre].filter(Boolean).join(' · ')]))
+  const porTrabajo = new Map(ts.map((t) => [Number(t.id), t]))
+  return trabajoIds.filter((id) => porTrabajo.has(id)).map((id) => {
+    const t = porTrabajo.get(id)!
+    const pr = (progreso ?? []).find((x) => Number(x.trabajo_id) === id)
+    return {
+      trabajo_id: id, plan_id: t.plan_id, titulo: titulo.get(t.plan_id) ?? '', su_pedido: t.su_pedido,
+      estado: t.estado, abierto_en: t.abierto_en, cerrado_en: t.cerrado_en,
+      lineas: (lineas ?? []).filter((l) => Number(l.trabajo_id) === id).sort((a, b) => a.orden - b.orden)
+        .map(({ referencia, descripcion, cantidad_centesimas, pvp_centimos }) => ({ referencia, descripcion, cantidad_centesimas, pvp_centimos })),
+      progreso: pr ? { alcance_vigente: pr.alcance_vigente, terminados: pr.terminados, entregados: pr.entregados,
+        pendientes_entrega: pr.pendientes_entrega, completo: pr.completo } : null,
+    }
+  })
+}
+
+/** Importe de las líneas guardadas, en céntimos (cantidad en centésimas × precio en céntimos). */
+export const importeLineas = (ls: LineaPedido[]) => ls.reduce((s, l) => s + Math.round((l.cantidad_centesimas * l.pvp_centimos) / 100), 0)
+
+/** En qué está el trabajo del pedido, en pocas palabras. */
+export function situacionTrabajo(p: Pick<PedidoDelFichero, 'estado' | 'progreso'>): string {
+  if (p.estado === 'ANULADO') return 'Trabajo anulado'
+  if (p.estado === 'CERRADO') return 'Hecho: trabajo cerrado'
+  const pr = p.progreso
+  const total = pr?.alcance_vigente ?? null
+  if (!pr || (pr.terminados === 0 && pr.entregados === 0)) return 'Abierto: sin equipos terminados todavía'
+  const de = total != null ? ` de ${total}` : ''
+  if (pr.completo && pr.pendientes_entrega === 0) return `Abierto: ${pr.entregados}${de} entregados, falta cerrar`
+  if (pr.pendientes_entrega > 0) return `Abierto: ${pr.terminados}${de} terminados, ${pr.pendientes_entrega} por entregar`
+  return `Abierto: ${pr.terminados}${de} terminados`
+}
+
 export async function leerAfectados(cliente: SupabaseClient): Promise<Afectado[]> {
   return (comprobar(await cliente.from('v_pedidos_afectados').select('*').order('fichero_id')) ?? []) as Afectado[]
 }

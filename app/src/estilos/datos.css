@@ -21,9 +21,17 @@
   margin: 0 0 var(--esp-3); font-size: 0.8125rem; font-weight: var(--peso-titulo); letter-spacing: 0.1em;
   text-transform: uppercase; color: var(--color-accion);
 }
-.form-dato { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: var(--esp-3) var(--esp-4); }
+.form-dato { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: var(--esp-3) var(--esp-4); align-items: start; }
 .form-dato .botones, .form-dato > p { grid-column: 1 / -1; }
-.form-dato .campo { display: flex; flex-direction: column; gap: var(--esp-1); }
+.form-dato .campo { display: flex; flex-direction: column; gap: var(--esp-1); min-width: 0; }
+/* Alineación: la etiqueta ocupa siempre una línea (la caja empieza a la misma altura en toda la fila);
+   la ayuda va debajo de la caja y solo alarga su propia celda. */
+.form-dato .campo-etiqueta { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; line-height: 1.4; }
+.form-dato .campo-ayuda { line-height: 1.35; }
+.obligatorio { color: var(--color-accion); font-weight: var(--peso-titulo); }
+.form-dato > .nota-obligatorio { margin: 0; }
+/* Las casillas sí/no se alinean con las cajas, no con las etiquetas. */
+.form-dato .campo-si-no { padding-top: calc(0.9rem * 1.4 + var(--esp-1)); }
 .campo-si-no { flex-direction: row !important; align-items: center; min-height: var(--toque); }
 .campo-si-no input { width: 1.25rem; height: 1.25rem; }
 .datos-lectura { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: var(--esp-3) var(--esp-4); margin: 0; }
@@ -32,6 +40,7 @@
 .historial-dato { list-style: none; padding: 0; margin: 0; display: flex; flex-direction: column; gap: var(--esp-3); }
 .historial-dato > li { border-left: 3px solid var(--color-borde-fuerte); padding-left: var(--esp-3); }
 .historial-dato ul { margin: var(--esp-1) 0 0; padding-left: 1.1rem; }
+@media (max-width: 560px) { .form-dato .campo-si-no { padding-top: 0; } }
 
 /* Zonas en árbol (#136): provincia → zona → subzona */
 .zonas-barra { display: flex; flex-wrap: wrap; gap: var(--esp-2) var(--esp-4); align-items: center; justify-content: space-between; margin-bottom: var(--esp-2); }

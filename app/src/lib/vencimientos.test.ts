@@ -21,15 +21,18 @@ describe('vencimientos', () => {
     expect(ids(ordenar(filas))).toEqual(['9001-01-02', '9001-03-01', '9001-01-01', '9001-03-02', '9001-02-02', '9001-02-01'])
   })
   it('filtra por estado, prioridad (también «sin») y zona (también «sin»)', () => {
-    expect(ids(filtrar(filas, { ...SIN_FILTROS, estado: 'VENCIDO' }))).toEqual(['9001-01-02', '9001-03-02'])
-    expect(ids(filtrar(filas, { ...SIN_FILTROS, prioridad: 'P1' }))).toEqual(['9001-01-02', '9001-03-01'])
-    expect(ids(filtrar(filas, { ...SIN_FILTROS, prioridad: SIN_PRIORIDAD }))).toEqual(['9001-02-01', '9001-02-02'])
-    expect(ids(filtrar(filas, { ...SIN_FILTROS, zona: '48.01' }))).toEqual(['9001-01-01', '9001-01-02'])
-    expect(ids(filtrar(filas, { ...SIN_FILTROS, zona: SIN_ZONA }))).toEqual(['9001-03-01', '9001-03-02'])
+    expect(ids(filtrar(filas, { ...SIN_FILTROS, estado: ['VENCIDO'] }))).toEqual(['9001-01-02', '9001-03-02'])
+    expect(ids(filtrar(filas, { ...SIN_FILTROS, prioridad: ['P1'] }))).toEqual(['9001-01-02', '9001-03-01'])
+    expect(ids(filtrar(filas, { ...SIN_FILTROS, prioridad: [SIN_PRIORIDAD] }))).toEqual(['9001-02-01', '9001-02-02'])
+    expect(ids(filtrar(filas, { ...SIN_FILTROS, zona: ['48.01'] }))).toEqual(['9001-01-01', '9001-01-02'])
+    expect(ids(filtrar(filas, { ...SIN_FILTROS, zona: [SIN_ZONA] }))).toEqual(['9001-03-01', '9001-03-02'])
   })
   it('filtros combinados y búsqueda sin acentos', () => {
-    expect(ids(filtrar(filas, { ...SIN_FILTROS, estado: 'VENCIDO', zona: '48.01' }))).toEqual(['9001-01-02'])
+    expect(ids(filtrar(filas, { ...SIN_FILTROS, estado: ['VENCIDO'], zona: ['48.01'] }))).toEqual(['9001-01-02'])
     expect(ids(filtrar(filas, { ...SIN_FILTROS, texto: 'municipio n' }))).toEqual(['9001-03-01', '9001-03-02'])
+    // Varios valores a la vez: cualquiera de ellos (dentro de un filtro) y todos los filtros a la vez.
+    expect(ids(filtrar(filas, { ...SIN_FILTROS, prioridad: ['P1', 'P2'] }))).toEqual(['9001-01-01', '9001-01-02', '9001-03-01'])
+    expect(ids(filtrar(filas, { ...SIN_FILTROS, prioridad: ['P1', SIN_PRIORIDAD], zona: ['48.01', SIN_ZONA] }))).toEqual(['9001-01-02', '9001-03-01'])
   })
   it('opciones de los filtros salen de los datos', () => {
     const o = opciones(filas)
@@ -56,7 +59,7 @@ describe('vencimientos', () => {
     const filas99 = unir(
       [v('9001-01-01', 1), v('9001-02-01', 2), v('9001-03-01', 3), v('9001-04-01', 4), v('9001-05-01', 5)],
       [centro(1, '99.01.01'), centro(2, '99.02'), centro(3, '99'), centro(4, '98.01'), centro(5, null)], arbol)
-    const planes = (zona: string) => ids(filtrar(filas99, { ...SIN_FILTROS, zona }))
+    const planes = (zona: string) => ids(filtrar(filas99, { ...SIN_FILTROS, zona: [zona] }))
 
     it('provincia y zona de nivel 2 a partir de cualquier nivel', () => {
       expect(zonaNivel1('99.01.01')).toBe('99')

@@ -6,8 +6,15 @@ export function CampoDato({ campo: c, valor, cambiar, desactivado }: {
   campo: Campo; valor: string; cambiar: (v: string) => void; desactivado?: boolean
 }) {
   const id = useId()
-  const etiqueta = <>{c.etiqueta}{c.obligatorio && <span className="suave"> (obligatorio)</span>}</>
-  const ayuda = c.ayuda || c.patron ? <span className="suave pequeno">{c.ayuda ?? `Formato ${c.patron!.texto}.`}</span> : null
+  // Etiqueta en una sola línea (todas las cajas a la misma altura); «obligatorio» es un asterisco que el
+  // lector de pantalla lee entero. La ayuda va debajo de la caja, sin mover las demás.
+  const etiqueta = (
+    <span className="campo-etiqueta" title={c.etiqueta}>
+      {c.etiqueta}
+      {c.obligatorio && <><span className="obligatorio" aria-hidden="true"> *</span><span className="solo-lector"> (obligatorio)</span></>}
+    </span>
+  )
+  const ayuda = c.ayuda || c.patron ? <span className="campo-ayuda suave pequeno">{c.ayuda ?? `Formato ${c.patron!.texto}.`}</span> : null
   if (c.tipo === 'si_no') {
     return (
       <label className="campo campo-si-no">

@@ -20,7 +20,8 @@ export const MENU: EnlaceMenu[] = RUTAS
   .sort((x, y) => x.menu!.orden - y.menu!.orden)
   .map((r) => ({ texto: r.menu!.texto, a: `/${r.ruta}`, exacto: r.ruta === '', para: r.menu!.para, icono: r.menu!.icono, ayuda: r.menu!.ayuda }))
 
-export function veEnlace(para: ParaQuien, rol: { oficina: boolean; tecnico: boolean }): boolean {
+export function veEnlace(para: ParaQuien, rol: { oficina: boolean; tecnico: boolean; campo?: boolean }): boolean {
+  if (para === 'campo') return rol.campo ?? rol.tecnico
   if (para === 'oficina') return rol.oficina
   if (para === 'tecnico') return rol.tecnico
   return !rol.tecnico

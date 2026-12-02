@@ -90,12 +90,13 @@ describe('Sesión caducada con anotaciones pendientes', () => {
 
   it('Supabase pierde la sesión por su cuenta: la pantalla de entrar dice que caducó y lo pendiente espera', async () => {
     const { f, estado, enviosConClave } = await montar({ respuestas: [{ data: null, error: { message: 'TypeError: Failed to fetch' }, status: 0 } as never] })
-    await screen.findByText('Recogida ficticia 9001-01-01')
+    // Tiempos holgados: con toda la batería en marcha, el reenvío tras volver a entrar puede pasar de 1 s.
+    await screen.findByText('Recogida ficticia 9001-01-01', undefined, { timeout: 3000 })
     f.perderSesion()
-    expect(await screen.findByRole('alert')).toHaveTextContent(MENSAJES.caducada)
+    expect(await screen.findByRole('alert', undefined, { timeout: 3000 })).toHaveTextContent(MENSAJES.caducada)
     expect(await estado()).toBe('PENDIENTE')
     await entrarDeNuevo()
-    await waitFor(async () => expect(await estado()).toBe('REGISTRADA'))
+    await waitFor(async () => expect(await estado()).toBe('REGISTRADA'), { timeout: 4000 })
     expect(enviosConClave()).toBe(2)
   })
 

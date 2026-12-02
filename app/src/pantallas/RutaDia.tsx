@@ -8,6 +8,7 @@ import { fechaCorta } from '../lib/vencimientos'
 import { TituloSeccion } from '../componentes/ui/Seccion'
 import { Insignia, type TonoInsignia } from '../componentes/ui/Piezas'
 import { Icono } from '../componentes/ui/Icono'
+import { descargarPdf, modeloHoja, nombreHoja, pdfHoja } from '../lib/hojaRuta'
 
 const ACCION: Record<Accion, string> = {
   RECOGIDA: 'Recogida',
@@ -29,7 +30,7 @@ type Estado =
   | { tipo: 'ok'; de: De; ruta: Ruta; copia: boolean }
   | { tipo: 'error'; de: De; mensaje: string }
 
-export function RutaDia({ cliente, usuarioId }: { cliente: SupabaseClient; usuarioId: string }) {
+export function RutaDia({ cliente, usuarioId, tecnico = '' }: { cliente: SupabaseClient; usuarioId: string; tecnico?: string }) {
   const [params] = useSearchParams()
   const fecha = params.get('fecha') ?? hoyEnEspana()
   const [estado, setEstado] = useState<Estado>({ tipo: 'cargando' })
@@ -59,6 +60,18 @@ export function RutaDia({ cliente, usuarioId }: { cliente: SupabaseClient; usuar
   }, [cliente, usuarioId, fecha])
   useEffect(() => { leer() }, [leer])
 
+  // Hoja de ruta en PDF (#48): con lo que hay en pantalla, también si es la copia sin conexión.
+  const [hoja, setHoja] = useState<{ tipo: 'libre' } | { tipo: 'generando' } | { tipo: 'error'; mensaje: string }>({ tipo: 'libre' })
+  const sacarHoja = async (ruta: Ruta, copia: boolean) => {
+    setHoja({ tipo: 'generando' })
+    try {
+      descargarPdf(await pdfHoja(modeloHoja(ruta, tecnico, copia)), nombreHoja(ruta.fecha))
+      setHoja({ tipo: 'libre' })
+    } catch (e) {
+      setHoja({ tipo: 'error', mensaje: e instanceof Error ? e.message : String(e) })
+    }
+  }
+
   const esActual = estado.tipo !== 'cargando' && estado.de.usuarioId === usuarioId && estado.de.fecha === fecha
   if (estado.tipo === 'cargando' || !esActual) return <p className="suave">Cargando la ruta…</p>
   if (estado.tipo === 'error') {
@@ -77,8 +90,17 @@ export function RutaDia({ cliente, usuarioId }: { cliente: SupabaseClient; usuar
     <section className="ruta">
       <div className="titulo-con-accion">
         <TituloSeccion etiqueta="Tu ruta" titulo={`Ruta del ${fechaCorta(fecha)}`} />
-        <button className="secundario" onClick={leer}>Actualizar</button>
+        <div className="ruta-acciones">
+          {ruta.paradas.length > 0 && (
+            <button className="secundario" onClick={() => sacarHoja(ruta, copia)} disabled={hoja.tipo === 'generando'}
+                    title="PDF para imprimir: paradas, citas y equipos, con huecos para anotar si la app falla">
+              <Icono nombre="documento" />{hoja.tipo === 'generando' ? 'Preparando…' : 'Hoja de ruta (PDF)'}
+            </button>
+          )}
+          <button className="secundario" onClick={leer}>Actualizar</button>
+        </div>
       </div>
+      {hoja.tipo === 'error' && <p className="error" role="alert">No se ha podido preparar la hoja de ruta: {hoja.mensaje}</p>}
       {copia && (
         <p className="aviso-linea" role="status">
           Sin conexión: es la ruta guardada a las {new Date(ruta.leida_en).toLocaleTimeString('es-ES', { hour: '2-digit', minute: '2-digit' })}.

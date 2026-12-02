@@ -26,3 +26,9 @@
 /* Registrar la visita (recogida o entrega) ocupa su propia fila: no se aprieta junto a «Cómo llegar»
    y «Llamar». Con el texto ampliado, los botones parten el texto dentro antes que salirse. */
 .parada-botones .accion-visita { grid-column: 1 / -1; }
+
+/* Hoja de ruta en PDF junto a «Actualizar» */
+.ruta .titulo-con-accion { align-items: flex-start; flex-wrap: wrap; gap: var(--esp-2); }
+.ruta-acciones { display: flex; flex-wrap: wrap; gap: var(--esp-2); }
+.ruta-acciones button { display: inline-flex; align-items: center; gap: 0.4rem; }
+.ruta-acciones .icono { width: 18px; height: 18px; flex: none; }

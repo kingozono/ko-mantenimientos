@@ -15,9 +15,13 @@ import { RUTAS } from './rutas/registro'
 
 /** La cola vive siempre (también sin sesión, para no perder nada); solo envía con sesión. */
 function ConCola({ cliente, almacen, children }: { cliente: SupabaseClient; almacen?: Almacen; children: ReactNode }) {
-  const { estado } = useSesion()
+  const { estado, caducar } = useSesion()
   const usuarioId = estado.tipo === 'dentro' ? estado.perfil.id : null
-  return <ProveedorCola cliente={cliente} usuarioId={usuarioId} almacen={almacen}>{children}</ProveedorCola>
+  return (
+    <ProveedorCola cliente={cliente} usuarioId={usuarioId} almacen={almacen} alCaducarSesion={caducar}>
+      {children}
+    </ProveedorCola>
+  )
 }
 
 function Rutas({ cliente }: { cliente: SupabaseClient }) {

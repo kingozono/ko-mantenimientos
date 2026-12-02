@@ -2,7 +2,7 @@
 // Sin perfil activo no se entra: se cierra la sesión (las altas las da administración).
 import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from 'react'
 import type { Session, SupabaseClient } from '@supabase/supabase-js'
-import { MENSAJES, mensajeDeError } from './errores'
+import { MENSAJES, mensajeDeError, mensajeDeVueltaOAuth } from './errores'
 
 export type Rol = 'administracion' | 'oficina' | 'tecnico'
 export type Perfil = { id: string; email: string; nombre: string; rol: Rol }
@@ -20,9 +20,20 @@ export type EstadoSesion =
 type ValorSesion = {
   estado: EstadoSesion
   entrar: (email: string, contrasena: string) => Promise<string | null>
+  /** Entrar con la cuenta de Google Workspace (@kingozono.com). null si se va a Google; si no, el motivo. */
+  entrarConGoogle: () => Promise<string | null>
   /** null si la sesión quedó cerrada en este dispositivo; si no, el motivo. */
   salir: () => Promise<string | null>
+  /**
+   * El servidor ha dicho que la sesión de `usuarioId` ya no vale (#33). Si se permite, primero se
+   * intenta renovar: 'renovada' → se sigue dentro y se reenvía; 'sin_red' → no se pudo ni preguntar,
+   * se sigue dentro y se reintenta. Si no, se sale SOLO de este dispositivo y la pantalla de entrar
+   * avisa de que caducó ('fuera'). Nada de lo anotado se pierde: está en la cola del móvil.
+   */
+  caducar: (usuarioId: string, permitirRenovar: boolean) => Promise<ResultadoCaducar>
 }
+
+export type ResultadoCaducar = 'renovada' | 'sin_red' | 'fuera'
 
 const Contexto = createContext<ValorSesion | null>(null)
 
@@ -65,6 +76,43 @@ function leerPerfilGuardado(sesion: Session): Perfil | null {
     return null
   }
 }
+/** Dominio de Google Workspace que se propone a Google (solo es una pista: lo que manda es el cliente
+ *  OAuth «Interno» y que la cuenta esté dada de alta en Supabase, con el registro libre desactivado). */
+export const DOMINIO_GOOGLE = 'kingozono.com'
+const PARAMETROS_VUELTA = ['code', 'state', 'error', 'error_code', 'error_description']
+
+/**
+ * Vuelta de Google: si la URL trae `?code=…`, se canjea por la sesión (PKCE: solo vale en el navegador
+ * que empezó la entrada); si trae `?error=…`, se traduce. En los dos casos se limpia la URL para que
+ * recargar no repita nada. Devuelve el aviso para la pantalla de entrar, o null.
+ */
+async function recogerVueltaOAuth(cliente: SupabaseClient): Promise<string | null> {
+  if (typeof window === 'undefined') return null
+  const url = new URL(window.location.href)
+  const q = url.searchParams
+  // Supabase puede devolver el error en la query o en el fragmento (#error=…).
+  const h = new URLSearchParams(url.hash.startsWith('#') ? url.hash.slice(1) : '')
+  const code = q.get('code')
+  const error = q.get('error') ?? h.get('error')
+  const codigoError = q.get('error_code') ?? h.get('error_code') ?? ''
+  const descripcion = q.get('error_description') ?? h.get('error_description') ?? ''
+  if (!code && !error) return null
+  for (const k of PARAMETROS_VUELTA) q.delete(k)
+  if (h.get('error')) url.hash = ''
+  window.history.replaceState(window.history.state, '', url.pathname + (q.toString() ? `?${q}` : '') + url.hash)
+  if (error) return mensajeDeVueltaOAuth(error, codigoError, descripcion)
+  try {
+    const { error: e } = await cliente.auth.exchangeCodeForSession(code!)
+    if (!e) return null
+    const d = (e.message ?? '').toLowerCase()
+    if (e.code === 'signup_disabled' || d.includes('signup') || e.code === 'user_banned') return MENSAJES.sinPerfil
+    if (e.name === 'AuthRetryableFetchError' || d.includes('fetch')) return MENSAJES.sinConexion
+    return MENSAJES.googleSinTerminar
+  } catch {
+    return MENSAJES.googleSinTerminar
+  }
+}
+
 function borrarPerfilGuardado() {
   try { localStorage.removeItem(CLAVE_PERFIL) } catch { /* nada */ }
 }
@@ -75,6 +123,11 @@ export function ProveedorSesion({ cliente, children }: { cliente: SupabaseClient
   // Se sube al volver la cobertura si el perfil no se pudo comprobar: vuelve a leerlo.
   const [reintento, setReintento] = useState(0)
   const pendienteDeComprobar = useRef(false)
+  // Para distinguir «he cerrado sesión» (o la app la ha cerrado con su motivo) de «la sesión se ha
+  // perdido sola» (Supabase no pudo renovarla: caducada o revocada).
+  const saliendo = useRef(false)
+  const dentro = useRef(false)
+  dentro.current = estado.tipo === 'dentro'
 
   useEffect(() => {
     const alVolver = () => { if (pendienteDeComprobar.current) setReintento((n) => n + 1) }
@@ -86,8 +139,15 @@ export function ProveedorSesion({ cliente, children }: { cliente: SupabaseClient
   // (No se llama a Supabase dentro del aviso: se hace en el efecto de abajo.)
   useEffect(() => {
     let vivo = true
-    cliente.auth.getSession().then(({ data }) => { if (vivo) setSesion(data.session) })
     const { data } = cliente.auth.onAuthStateChange((_evento, s) => { if (vivo) setSesion(s) })
+    // Primero se recoge la vuelta de Google (si la hay); después, la sesión guardada.
+    void (async () => {
+      const aviso = await recogerVueltaOAuth(cliente)
+      if (!vivo) return
+      if (aviso) setEstado({ tipo: 'fuera', aviso })
+      const { data: d } = await cliente.auth.getSession()
+      if (vivo) setSesion(d.session)
+    })()
     return () => { vivo = false; data.subscription.unsubscribe() }
   }, [cliente])
 
@@ -95,7 +155,9 @@ export function ProveedorSesion({ cliente, children }: { cliente: SupabaseClient
   useEffect(() => {
     if (sesion === undefined) return
     if (!sesion) {
-      setEstado((e) => (e.tipo === 'fuera' ? e : { tipo: 'fuera' }))
+      const perdida = dentro.current && !saliendo.current
+      saliendo.current = false
+      setEstado((e) => (e.tipo === 'fuera' ? e : perdida ? { tipo: 'fuera', aviso: MENSAJES.caducada } : { tipo: 'fuera' }))
       return
     }
     // Cambio de cuenta (p. ej. desde otra pestaña): el perfil anterior deja de valer YA, antes de leer
@@ -117,8 +179,10 @@ export function ProveedorSesion({ cliente, children }: { cliente: SupabaseClient
       } else {
         pendienteDeComprobar.current = false
         borrarPerfilGuardado()
+        // El motivo, antes de cerrar: al cerrarse la sesión no se confunde con «caducada».
+        saliendo.current = true
+        setEstado({ tipo: 'fuera', aviso: MENSAJES.sinPerfil })
         await cliente.auth.signOut({ scope: 'local' })
-        if (vivo) setEstado({ tipo: 'fuera', aviso: MENSAJES.sinPerfil })
       }
     })
     return () => { vivo = false }
@@ -131,9 +195,26 @@ export function ProveedorSesion({ cliente, children }: { cliente: SupabaseClient
     if (!e || !contrasena) return MENSAJES.faltanDatos
     try {
       const { error } = await cliente.auth.signInWithPassword({ email: e, password: contrasena })
-      return error ? mensajeDeError(error) : null
+      if (error) return mensajeDeError(error)
+      // Se vuelve a comprobar el perfil aunque la cuenta sea la misma de la sesión que ya había (p. ej.
+      // tras una sesión caducada cuyo cierre local falló): sin esto, el efecto no se repetiría y se
+      // quedaría en la pantalla de entrar con la cola sin enviar.
+      setReintento((n) => n + 1)
+      return null
     } catch (err) {
       return mensajeDeError(err as Error)
+    }
+  }, [cliente])
+
+  const entrarConGoogle = useCallback(async (): Promise<string | null> => {
+    try {
+      const { error } = await cliente.auth.signInWithOAuth({
+        provider: 'google',
+        options: { redirectTo: window.location.origin, queryParams: { hd: DOMINIO_GOOGLE, prompt: 'select_account' } },
+      })
+      return error ? mensajeDeError(error) : null
+    } catch (e) {
+      return mensajeDeError(e as Error)
     }
   }, [cliente])
 
@@ -141,16 +222,53 @@ export function ProveedorSesion({ cliente, children }: { cliente: SupabaseClient
     // Solo este dispositivo: cerrar en el PC no saca al técnico de su móvil.
     // Supabase puede devolver un error (o fallar) sin borrar la sesión guardada: solo se da por
     // cerrada si de verdad ya no queda sesión en este dispositivo; si no, se dice y se sigue dentro.
+    saliendo.current = true
     try {
       await cliente.auth.signOut({ scope: 'local' })
     } catch {
       // se comprueba abajo
     }
     const { data } = await cliente.auth.getSession().catch(() => ({ data: { session: 'desconocida' } }))
-    if (data.session) return MENSAJES.noSeCerro
+    if (data.session) { saliendo.current = false; return MENSAJES.noSeCerro }
     borrarPerfilGuardado()
     setEstado({ tipo: 'fuera' })
     return null
+  }, [cliente])
+
+  const caducar = useCallback(async (usuarioId: string, permitirRenovar: boolean): Promise<ResultadoCaducar> => {
+    // Solo se toca la sesión si la guardada en el dispositivo sigue siendo la de la cuenta que caducó:
+    // si otra pestaña ya entró con otra cuenta (antes o DURANTE la renovación), no se la cierra y lo
+    // pendiente de la primera espera a que vuelva a entrar.
+    const sesionActual = () => cliente.auth.getSession().then((r) => r.data.session).catch(() => null)
+    const actual = await sesionActual()
+    if (actual && actual.user.id !== usuarioId) return 'fuera'
+    if (actual && permitirRenovar) {
+      try {
+        const { data, error } = await cliente.auth.refreshSession()
+        if (!error && data.session?.user.id === usuarioId) return 'renovada'
+        // La renovación trae la sesión de OTRA cuenta: esta recuperación ya no tiene nada que hacer.
+        if (!error && data.session && data.session.user.id !== usuarioId) return 'fuera'
+        if (error && (error.name === 'AuthRetryableFetchError' || (error.status ?? 0) === 0 || (error.status ?? 0) >= 500)) return 'sin_red'
+      } catch {
+        return 'sin_red'
+      }
+    }
+    // Justo antes de cerrar, se vuelve a comprobar de quién es la sesión guardada.
+    const antes = await sesionActual()
+    if (antes && antes.user.id !== usuarioId) return 'fuera'
+    saliendo.current = true
+    setEstado({ tipo: 'fuera', aviso: MENSAJES.caducada })
+    try {
+      await cliente.auth.signOut({ scope: 'local' })
+    } catch {
+      // se comprueba abajo
+    }
+    // Si el cierre local falló y la sesión sigue guardada, la pantalla pide entrar igual; al volver a
+    // entrar se comprueba el perfil de nuevo (ver `entrar`). La marca se quita para no confundir una
+    // pérdida posterior con un cierre a mano.
+    const sigue = await sesionActual()
+    if (sigue) saliendo.current = false
+    return 'fuera'
   }, [cliente])
 
   // Un perfil solo se expone si es el del usuario de la sesión ACTUAL. Cubre también el instante
@@ -159,5 +277,5 @@ export function ProveedorSesion({ cliente, children }: { cliente: SupabaseClient
     estado.tipo === 'dentro' && sesion !== undefined && sesion?.user.id !== estado.perfil.id
       ? (sesion ? { tipo: 'cargando' } : { tipo: 'fuera' })
       : estado
-  return <Contexto.Provider value={{ estado: visible, entrar, salir }}>{children}</Contexto.Provider>
+  return <Contexto.Provider value={{ estado: visible, entrar, entrarConGoogle, salir, caducar }}>{children}</Contexto.Provider>
 }

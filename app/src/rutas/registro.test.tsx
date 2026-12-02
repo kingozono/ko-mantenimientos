@@ -11,12 +11,12 @@ describe('registro de rutas', () => {
     const rutas = RUTAS.map((r) => r.ruta)
     expect(new Set(rutas).size).toBe(rutas.length)
     expect([...rutas].sort()).toEqual(
-      ['', 'anotaciones', 'avisos', 'centros-revisar', 'datos', 'datos/:tabla/:registro', 'datos/:tabla/nuevo', 'datos/correcciones', 'llamadas', 'planes/:planId', 'ruta', 'salidas', 'salidas/:salidaId', 'salidas/nueva', 'taller', 'trabajos/:trabajoId/entrega', 'trabajos/:trabajoId/recogida', 'vencimientos'])
+      ['', 'anotaciones', 'avisos', 'centros-revisar', 'datos', 'datos/:tabla/:registro', 'datos/:tabla/nuevo', 'datos/correcciones', 'llamadas', 'pedidos', 'pedidos/preparar', 'planes/:planId', 'ruta', 'salidas', 'salidas/:salidaId', 'salidas/:salidaId/ruta', 'salidas/nueva', 'taller', 'trabajos/:trabajoId/entrega', 'trabajos/:trabajoId/recogida', 'vencimientos'])
   })
 
   it('el menú de cada rol, en orden', () => {
     const de = (rol: { oficina: boolean; tecnico: boolean }) => MENU.filter((m) => veEnlace(m.para, rol)).map((m) => m.texto)
-    expect(de({ oficina: true, tecnico: false })).toEqual(['Inicio', 'Vencimientos', 'Salidas', 'Llamadas', 'Avisos', 'Revisar', 'Datos'])
+    expect(de({ oficina: true, tecnico: false })).toEqual(['Inicio', 'Vencimientos', 'Salidas', 'Pedidos', 'Llamadas', 'Avisos', 'Revisar', 'Datos'])
     expect(de({ oficina: false, tecnico: true })).toEqual(['Ruta', 'Taller', 'Anotaciones'])
     expect(MENU.find((m) => m.texto === 'Inicio')).toMatchObject({ a: '/', exacto: true })
   })
@@ -25,7 +25,7 @@ describe('registro de rutas', () => {
     render(<MemoryRouter><Marco oficina /></MemoryRouter>)
     const nav = screen.getByRole('navigation', { name: 'Principal' })
     expect(within(nav).getAllByRole('link').map((a) => [a.textContent, a.getAttribute('href')])).toEqual(
-      [['Inicio', '/'], ['Vencimientos', '/vencimientos'], ['Salidas', '/salidas'], ['Llamadas', '/llamadas'], ['Avisos', '/avisos'], ['Revisar', '/centros-revisar'], ['Datos', '/datos']])
+      [['Inicio', '/'], ['Vencimientos', '/vencimientos'], ['Salidas', '/salidas'], ['Pedidos', '/pedidos'], ['Llamadas', '/llamadas'], ['Avisos', '/avisos'], ['Revisar', '/centros-revisar'], ['Datos', '/datos']])
   })
 
   it('cada enlace del menú lleva su nota breve, como descripción accesible (ratón y teclado)', () => {

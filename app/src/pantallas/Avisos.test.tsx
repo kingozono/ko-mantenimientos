@@ -69,7 +69,7 @@ describe('Avisos', () => {
     await userEvent.type(within(form).getByLabelText(/Descripción/), 'Avería ficticia')
     await userEvent.click(within(form).getByRole('button', { name: 'Registrar aviso' }))
     expect(await screen.findByText('Aviso registrado: Incidencia · 9001-01-01.')).toBeInTheDocument()
-    expect(screen.queryByRole('form', { name: 'Nuevo aviso' })).toBeNull()
+    await waitFor(() => expect(screen.queryByRole('form', { name: 'Nuevo aviso' })).toBeNull())   // la dirección cambia en una transición
     expect(await aviso(10)).toHaveTextContent('Avería ficticia')
     const [l] = llamadas(f, 'fn_aviso_registrar')
     expect(l.a).toEqual({ p_clave: expect.any(String), p_tipo: 'INCIDENCIA', p_plan_id: '9001-01-01', p_centro_id: 1,

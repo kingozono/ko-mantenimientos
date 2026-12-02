@@ -15,7 +15,7 @@ function montar(opciones: Parameters<typeof clienteFalso>[0], ruta = '/vencimien
   return f
 }
 const planesEnPantalla = () =>
-  screen.getAllByRole('row').slice(1).map((r) => within(r).getAllByRole('cell')[2].textContent)
+  screen.getAllByRole('row').slice(1).map((r) => within(r).getAllByRole('cell')[3].textContent)
 
 describe('Pantalla de vencimientos', () => {
   it('lista los planes ordenados por prioridad y días, leyendo la vista', async () => {

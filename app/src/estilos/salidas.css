@@ -8,3 +8,16 @@
 .parada-mover button { min-width: 44px; padding: 0; }
 .candidato { display: flex; justify-content: space-between; align-items: center; gap: 0.75rem; }
 .editar-salida h2 { font-size: 1.1rem; margin: 1.5rem 0 0.6rem; }
+
+/* Ruta con Google (#47) */
+.ruta-salida .ruta-form { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: var(--esp-3) var(--esp-4); padding: var(--esp-4); }
+.ruta-salida .ruta-form .botones, .ruta-salida .ruta-form > p { grid-column: 1 / -1; }
+.ruta-salida .ruta-resultado { padding: var(--esp-4); margin-top: var(--esp-3); }
+.ruta-salida .ruta-resultado h2 { margin-top: 0; }
+.ruta-cifras { font-size: 1.125rem; font-weight: var(--peso-medio); color: var(--color-tinta); }
+.ruta-orden { margin: var(--esp-3) 0; padding-left: 1.6rem; display: flex; flex-direction: column; gap: var(--esp-2); }
+.ruta-orden li::marker { font-weight: var(--peso-titulo); color: var(--color-accion); }
+.ruta-tramos { margin-top: var(--esp-3); }
+.ruta-tramos .botones { display: flex; flex-wrap: wrap; gap: var(--esp-2); }
+.ruta-tramos .boton span { margin-left: 0.15rem; }
+.ruta-salida .ruta-siguiente { margin: var(--esp-3) 0; }

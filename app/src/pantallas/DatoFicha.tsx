@@ -10,7 +10,7 @@ import { CampoDato } from '../componentes/CampoDato'
 import {
   CAMPOS_CORRECCION, DEF, ETIQUETA_CORRECCION, aTexto, camposDe, crear, datosAlta, diferencias, editar, inicioAlta,
   esCambioAjeno, esTabla, leerHijos, leerHistorial, leerPropuestas, leerRegistro, listar, mostrar, proponer,
-  type CampoCorreccion, type EntradaHistorial, type Fila, type Tabla,
+  type Campo, type CampoCorreccion, type EntradaHistorial, type Fila, type Tabla,
 } from '../lib/datosMaestros'
 import { ClaveGuardado, GuardadoPendiente, esRechazoDefinitivo, textoError } from '../lib/escritura'
 import { codigoPropuesto } from '../lib/zonasArbol'
@@ -28,10 +28,24 @@ export function DatoFicha({ cliente, perfil }: { cliente: SupabaseClient; perfil
 
 type Carga = { tipo: 'cargando' } | { tipo: 'no_existe' } | { tipo: 'error'; mensaje: string } | { tipo: 'ok'; fila: Fila }
 
+/** En equipos, el campo «Modelo» sugiere los modelos activos del catálogo (#152). */
+function useCamposConModelos(cliente: SupabaseClient, tabla: Tabla, base: Campo[]): Campo[] {
+  const [modelos, setModelos] = useState<string[]>([])
+  useEffect(() => {
+    if (tabla !== 'equipos') return
+    let vivo = true
+    listar(cliente, 'modelos_equipos')
+      .then((f) => { if (vivo) setModelos(f.filter((m) => m.activo !== false).map((m) => String(m.nombre))) })
+      .catch(() => { /* sin sugerencias se escribe igual */ })
+    return () => { vivo = false }
+  }, [cliente, tabla])
+  return modelos.length ? base.map((c) => (c.nombre === 'modelo' ? { ...c, sugerencias: modelos } : c)) : base
+}
+
 function Ficha({ cliente, perfil, tabla, registro }: { cliente: SupabaseClient; perfil: Perfil; tabla: Tabla; registro: string }) {
   const admin = perfil.rol === 'administracion'
   const def = DEF[tabla]
-  const campos = camposDe(tabla, false)
+  const campos = useCamposConModelos(cliente, tabla, camposDe(tabla, false))
   const [carga, setCarga] = useState<Carga>({ tipo: 'cargando' })
   const [textos, setTextos] = useState<Record<string, string>>({})
   const [aviso, setAviso] = useState<string | null>(null)
@@ -358,7 +372,7 @@ function Alta({ cliente, perfil, tabla, padre, inicial }: {
   const def = DEF[tabla]
   const colPadre = tabla === 'centros' ? 'cliente_id' : 'centro_id'
   const tablaPadre: Tabla = tabla === 'centros' ? 'clientes' : 'centros'
-  const campos = camposDe(tabla, true).filter((c) => c.tipo !== 'referencia')
+  const campos = useCamposConModelos(cliente, tabla, camposDe(tabla, true).filter((c) => c.tipo !== 'referencia'))
   const [filaPadre, setFilaPadre] = useState<Fila | null | undefined>(padre ? undefined : null)
   // La clave de un alta sin confirmar (y su borrador) se guarda por cuenta, tabla y padre: si se perdió
   // la respuesta y se recarga la pantalla, se recupera y el reintento no duplica el alta.

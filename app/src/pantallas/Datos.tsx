@@ -61,7 +61,7 @@ export function DatosLista({ cliente, perfil }: { cliente: SupabaseClient; perfi
           <input type="search" value={buscar} placeholder={tabla === 'zonas' ? 'Código, nombre o CP…' : 'Código, nombre, población…'}
             onChange={(e) => { const n = new URLSearchParams(params); if (e.target.value) n.set('q', e.target.value); else n.delete('q'); setParams(n, { replace: true }) }} />
         </label>
-        {admin && (tabla === 'clientes' || tabla === 'planes' || tabla === 'equipos') && (
+        {admin && (tabla === 'clientes' || tabla === 'planes' || tabla === 'equipos' || tabla === 'modelos_equipos') && (
           <Link className="boton" to={`/datos/${tabla}/nuevo`}>Nuevo {DEF[tabla].singular}</Link>
         )}
       </div>

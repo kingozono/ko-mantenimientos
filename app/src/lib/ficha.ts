@@ -217,6 +217,7 @@ const NOMBRE_EVENTO: Record<string, string> = {
   pedidos_generar: 'Pedido para el ERP',
   MIGRACION_SERVICIO: 'Servicio cargado del Excel',
   MIGRACION_SERVICIO_ANULADO: 'Servicio del Excel anulado',
+  servicio_historico_guardar: 'Servicio histórico guardado',
 }
 export const nombreEvento = (tipo: string) => NOMBRE_EVENTO[tipo] ?? tipo
 

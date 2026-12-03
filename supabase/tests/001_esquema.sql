@@ -2,18 +2,19 @@
 -- Solo datos ficticios (cliente 9001).
 begin;
 create extension if not exists pgtap with schema extensions;
-select plan(37);
+select plan(39);
 
--- 1. Existen las 20 tablas
+-- 1. Todas las tablas del esquema
 select tables_are(
   'public',
   array[
     'usuarios', 'zonas', 'clientes', 'centros', 'correcciones_centro', 'planes', 'equipos',
     'plan_equipos', 'trabajos', 'trabajo_alcance', 'trabajo_equipos', 'servicios', 'albaranes',
     'salidas', 'paradas', 'rectificaciones', 'eventos', 'conflictos', 'fotos', 'pedidos_ficheros',
-    'avisos', 'pedido_lineas', 'albaran_lineas_erp', 'rutas_consultas', 'pedido_borradores'
+    'avisos', 'pedido_lineas', 'albaran_lineas_erp', 'rutas_consultas', 'pedido_borradores',
+    'modelos_equipos', 'equipos_revision'
   ],
-  'el esquema public contiene exactamente las tablas previstas, incluida pedido_borradores (#162)'
+  'el esquema public contiene exactamente las tablas previstas'
 );
 
 -- 2–23. RLS activado en cada tabla

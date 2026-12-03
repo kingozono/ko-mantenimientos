@@ -164,43 +164,26 @@ returns bigint language sql stable security invoker set search_path = '' as $$
   select id from cadena where siguiente is null;
 $$;
 
-revoke all on function public.fn_equipos_bloquear(), public.fn_equipo_modelo(text),
+revoke all on function public.fn_equipo_normalizar(text), public.fn_equipos_bloquear(), public.fn_equipo_modelo(text),
   public.fn_equipos_validar_identidad(), public.fn_equipo_revision_sin_identidad() from public, anon, authenticated;
 revoke all on function public.fn_equipos_para_recogida(bigint), public.fn_equipo_id_vigente(bigint) from public, anon;
 grant execute on function public.fn_equipos_para_recogida(bigint), public.fn_equipo_id_vigente(bigint) to authenticated;
 
 -- Catálogo editable por administración mediante la misma escritura auditada de datos maestros.
-create or replace function public.fn_dato_columnas(p_tabla text, p_alta boolean)
-returns text[]
-language sql
-immutable
-security invoker
-set search_path = ''
-as $$
-  select case p_tabla
-    when 'clientes' then
-      case when p_alta then array['codigo_erp'] else '{}' end
-      || array['nombre', 'nombre_comercial', 'nif', 'notas', 'activo']
-    when 'centros' then
-      case when p_alta then array['cliente_id', 'numero'] else '{}' end
-      || array['nombre', 'direccion', 'codigo_postal', 'poblacion', 'provincia', 'zona_codigo', 'zona_estado',
-               'estado_direccion', 'contacto', 'telefono', 'email', 'activo']
-    when 'planes' then
-      case when p_alta then array['id', 'centro_id'] else '{}' end
-      || array['periodicidad_meses', 'nivel_periodicidad', 'situacion', 'reclama', 'validado', 'fecha_programada',
-               'nivel_detalle', 'cantidad_prevista', 'descripcion_equipos', 'donde_se_hace', 'notas', 'activo']
-    when 'equipos' then
-      case when p_alta then array['centro_id'] else '{}' end
-      || array['modelo', 'modelo_id', 'numero_serie', 'donde_se_mantiene', 'minutos_estimados', 'activo']
-    when 'modelos_equipos' then
-      array['nombre', 'activo']
-    when 'zonas' then
-      case when p_alta then array['codigo'] else '{}' end
-      || array['nombre', 'codigos_postales', 'activo']
-    when 'plan_equipos' then
-      case when p_alta then array['plan_id', 'equipo_id', 'alta_en'] else '{}' end
-      || array['baja_en']
-  end
+do $$
+declare
+  v_def text := pg_get_functiondef('public.fn_dato_columnas(text,boolean)'::regprocedure);
+begin
+  if position('''modelo'', ''numero_serie''' in v_def) = 0
+    or position('    when ''zonas'' then' in v_def) = 0 then
+    raise exception 'La lista de datos maestros cambió. Revisa las columnas de equipos';
+  end if;
+  v_def := replace(v_def, '''modelo'', ''numero_serie''', '''modelo'', ''modelo_id'', ''numero_serie''');
+  execute replace(v_def, '    when ''zonas'' then',
+    E'    when ''modelos_equipos'' then
+      array[''nombre'', ''activo'']
+    when ''zonas'' then');
+end;
 $$;
 
 
@@ -280,9 +263,11 @@ begin
   end if;
 
   if v_equipo.centro_id is distinct from v_centro then
-    if exists (select 1 from public.trabajo_equipos te join public.trabajos t on t.id = te.trabajo_id
-      where te.equipo_id = v_equipo.id and not te.anulado and t.estado = 'ABIERTO'
-        and te.situacion in ('RECOGIDO', 'EN_TALLER', 'PARCIAL', 'TERMINADO')) then
+    if exists (
+      select 1 from public.fn_equipos_ubicacion() u
+      where u.equipo_id = v_equipo.id and (u.situacion in ('RECOGIDO', 'EN_TALLER')
+        or (u.situacion in ('PARCIAL', 'TERMINADO') and u.donde_se_hace = 'TALLER'))
+    ) then
       raise exception 'El equipo está fuera del centro en otro trabajo abierto. Administración debe revisar el movimiento';
     end if;
     v_centro_anterior := v_equipo.centro_id;

@@ -1,7 +1,7 @@
 -- #152: equipos ficticios, reintentos y movimiento con fecha simulada.
 begin;
 create extension if not exists pgtap with schema extensions;
-select plan(19);
+select plan(20);
 
 insert into auth.users(id) values ('00000000-0000-0000-0000-00000000aa01'), ('00000000-0000-0000-0000-00000000aa02');
 insert into public.usuarios(id, nombre, rol) values
@@ -38,6 +38,15 @@ insert into claves values ('sin_serie', public.fn_trabajo_identificar(gen_random
  (select v from claves where n='primero'), 'M FICTICIO'));
 select is((select tipo from public.equipos_revision where equipo_id = (select v from claves where n='sin_serie')),
  'SIN_IDENTIDAD', 'El equipo sin serie se deja para revisar');
+
+-- Un equipo terminado en el centro sigue físicamente en el cliente aunque el trabajo quede abierto.
+update public.trabajos set donde_se_hace = 'CENTRO' where id = (select v from claves where n='primero');
+update public.trabajo_equipos set situacion = 'TERMINADO', terminado_en = date '2026-12-03',
+ actualizado_en = now() + interval '1 second'
+where trabajo_id = (select v from claves where n='primero') and equipo_id = (select v from claves where n='equipo');
+select is((select donde_se_hace || '/' || situacion from public.fn_equipos_ubicacion()
+ where equipo_id = (select v from claves where n='equipo')), 'CENTRO/TERMINADO',
+ 'El equipo terminado en el centro sigue allí aunque el trabajo siga abierto');
 
 update public.trabajos set tecnico_id = '00000000-0000-0000-0000-00000000aa01'
 where id = (select v from claves where n='segundo');

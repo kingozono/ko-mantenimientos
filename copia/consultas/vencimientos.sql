@@ -1,9 +1,10 @@
 -- KO-MTO · #54 · Exportación semanal: vencimientos con datos de contacto (sin datos en el repositorio).
-select v.plan_id                    as "ID plan",
+-- «ID plan» (y el CP) van como ="…": así Excel no los convierte en fecha ni quita los ceros a la izquierda.
+select '="' || v.plan_id || '"'       as "ID plan",
        cl.nombre                    as "Cliente",
        ce.nombre                    as "Centro",
        ce.direccion                 as "Dirección",
-       ce.codigo_postal             as "CP",
+       case when ce.codigo_postal is null or ce.codigo_postal = '' then '' else '="' || ce.codigo_postal || '"' end as "CP",
        ce.poblacion                 as "Población",
        ce.telefono                  as "Teléfono",
        ce.contacto                  as "Contacto",

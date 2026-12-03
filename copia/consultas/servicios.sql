@@ -1,5 +1,6 @@
 -- KO-MTO · #54 · Exportación semanal: servicios de los últimos 24 meses (sin datos en el repositorio).
-select s.plan_id                   as "ID plan",
+-- «ID plan» va como ="…": así Excel no los convierte en fecha ni le cambia el formato.
+select '="' || s.plan_id || '"'       as "ID plan",
        to_char(s.fecha, 'DD/MM/YYYY') as "Fecha",
        s.tipo                      as "Tipo",
        s.resultado                 as "Resultado",

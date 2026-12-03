@@ -16,6 +16,25 @@ function montar(opciones: Parameters<typeof clienteFalso>[0] = {}, ruta = '/plan
 }
 
 describe('Ficha del plan', () => {
+  it.each(['administracion', 'oficina', 'tecnico'] as const)('acciones de historial para %s', async (rol) => {
+    montar({ perfil: { nombre: 'Persona ficticia', rol, activo: true } })
+    if (rol === 'tecnico') await screen.findByRole('heading', { name: 'Solo para la oficina' })
+    else await screen.findByRole('heading', { name: 'Historial de servicios' })
+
+    const editar = screen.queryByRole('link', { name: 'Editar plan' })
+    const rectificar = screen.queryByRole('button', { name: 'Rectificar servicio' })
+    const registrar = screen.queryByRole('button', { name: 'Registrar servicio anterior' })
+    if (rol === 'administracion') {
+      expect(editar).toHaveAttribute('href', '/datos/planes/9001-01-01')
+      expect(rectificar).toBeInTheDocument()
+      expect(registrar).toBeInTheDocument()
+    } else {
+      expect(editar).toBeNull()
+      expect(rectificar).toBeNull()
+      expect(registrar).toBeNull()
+    }
+  })
+
   it('vencimiento y situación física a la vez', async () => {
     montar()
     expect(await screen.findByText('AL DÍA · vence 01/03/2027')).toBeInTheDocument()

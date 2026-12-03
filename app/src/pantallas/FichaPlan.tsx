@@ -121,7 +121,6 @@ export function FichaPlan({ cliente, perfil }: { cliente: SupabaseClient; perfil
       )}
 
       <h2>Historial de servicios</h2>
-      {admin && <ServicioHistorico cliente={cliente} planId={plan.id} alGuardar={leer} />}
       {servicios.length === 0 ? <p className="suave">Sin servicios.</p> : (
         <ul className="historial">
           {servicios.map((s) => (
@@ -138,6 +137,7 @@ export function FichaPlan({ cliente, perfil }: { cliente: SupabaseClient; perfil
           ))}
         </ul>
       )}
+      {admin && <ServicioHistorico cliente={cliente} planId={plan.id} alGuardar={leer} />}
 
       <h2>Eventos</h2>
       {eventos.length === 0 ? <p className="suave">Sin eventos.</p> : (

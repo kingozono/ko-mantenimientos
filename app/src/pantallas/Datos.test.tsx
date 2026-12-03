@@ -390,7 +390,7 @@ describe('Datos maestros', () => {
         { id: 1, nombre: 'Generador ficticio A', activo: true }, { id: 2, nombre: 'Generador antiguo', activo: false }] }
       montar('/datos?tabla=modelos_equipos', { tablas })
       expect(await screen.findByRole('link', { name: 'Nuevo modelo' })).toHaveAttribute('href', '/datos/modelos_equipos/nuevo')
-      expect(screen.getByText('Generador antiguo')).toBeInTheDocument()
+      expect(await screen.findByText('Generador antiguo')).toBeInTheDocument()
       cleanup()
       montar('/datos/equipos/501', { tablas })
       const form = await screen.findByRole('form', { name: 'Editar equipo' })

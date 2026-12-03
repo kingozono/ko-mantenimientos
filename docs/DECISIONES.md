@@ -8,6 +8,7 @@ Fuente completa: Maestro v3.1 (aprobado el 30/11/2026), que se custodia fuera de
 
 | Fecha | Tema | Decisión | Sustituye a |
 |---|---|---|---|
+| 03/12/2026 | Pedidos · quién hace cada operación (#154) | 1) Preparar el borrador del pedido (líneas y cantidades): administración, oficina y técnico. 2) Fijar o cambiar el precio: administración y oficina. 3) Generar el pedido y el TXT (abre el trabajo): administración y oficina. 4) Marcar el pedido como importado en Líder: administración. 5) Rectificar o retirar un pedido después de generar el TXT: administración. Ámbito del técnico: solo planes de trabajos asignados a él o sin asignar. | — |
 | 02/12/2026 | Reparto de IA | ChatGPT de trabajo implementa la base de datos, integra y aplica. Claude personal programa las pantallas y revisa los PR de ChatGPT. Codex revisa los de Claude. | Integración y aplicación (30/11) |
 | 02/12/2026 | Entornos | se trabaja con producción; ko-mantenimientos-pruebas sigue existiendo y la IA no lo usa. Ambos proyectos pertenecen a King-Ozono. La IA puede leer producción. Cada migración integrada exige aprobado individual y copia del día confirmada. Nunca se modifican datos a mano ni se introduce 9001 en producción. Las pruebas automáticas usan Postgres temporal en Actions. | Proyecto de los datos reales (30/11), Organización de Supabase (C) (30/11) |
 | 02/12/2026 | Trabajo de campo | Administración puede hacer recogida, taller, entrega y resultado igual que el técnico. Oficina queda excluida. El cambio corresponde a la app. | — |

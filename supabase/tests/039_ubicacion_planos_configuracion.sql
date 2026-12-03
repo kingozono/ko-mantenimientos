@@ -43,21 +43,7 @@ select lives_ok($$ insert into public.equipos_configuraciones(equipo_id,consigna
 select is((select e.numero_serie from public.equipos_configuraciones c join public.equipos e on e.id=c.equipo_id),
  'F-01','La configuración corresponde al equipo elegido');
 reset role;
-select is((select retirado_por from public.centros_planos where id='00000000-0000-0000-0000-00000000ad10'),
- '00000000-0000-0000-0000-00000000ad02'::uuid,'La retirada guarda el autor que sustituyo el plano');
-select is((select activado_por from public.centros_planos where id='00000000-0000-0000-0000-00000000ad11'),
- '00000000-0000-0000-0000-00000000ad02'::uuid,'La activacion guarda su autor');
-select is((select count(*) from public.eventos where tabla='centros_planos'
- and tipo in ('plano_retirar','plano_activar') and autor='00000000-0000-0000-0000-00000000ad02'),
- 2::bigint,'Retirada y activacion registran eventos con autor');
-select is((select datos ->> 'sustituido_por' from public.eventos
- where tabla='centros_planos' and registro_id='00000000-0000-0000-0000-00000000ad10'
- and tipo='plano_retirar'), '00000000-0000-0000-0000-00000000ad11',
- 'El evento de retirada identifica el plano sustituto');
-select is((select datos ->> 'sustituye_a' from public.eventos
- where tabla='centros_planos' and registro_id='00000000-0000-0000-0000-00000000ad11'
- and tipo='plano_activar'), '00000000-0000-0000-0000-00000000ad10',
- 'El evento de activacion identifica el plano sustituido');
+
 
 select set_config('request.jwt.claims','{"sub":"00000000-0000-0000-0000-00000000ad03","role":"authenticated"}',true);
 set local role authenticated;
@@ -109,6 +95,21 @@ select is((select count(*) from storage.objects where bucket_id='planos-centros'
 select throws_ok($$ select public.fn_plano_activar('00000000-0000-0000-0000-00000000ad11',6::smallint) $$,
  'P0001','La posición del plano debe estar entre 1 y 5','Solo existen cinco posiciones vigentes por centro');
 reset role;
+select is((select retirado_por from public.centros_planos where id='00000000-0000-0000-0000-00000000ad10'),
+ '00000000-0000-0000-0000-00000000ad02'::uuid,'La retirada guarda el autor que sustituyo el plano');
+select is((select activado_por from public.centros_planos where id='00000000-0000-0000-0000-00000000ad11'),
+ '00000000-0000-0000-0000-00000000ad02'::uuid,'La activacion guarda su autor');
+select is((select count(*) from public.eventos where tabla='centros_planos'
+ and tipo in ('plano_retirar','plano_activar') and autor='00000000-0000-0000-0000-00000000ad02'),
+ 2::bigint,'Retirada y activacion registran eventos con autor');
+select is((select datos ->> 'sustituido_por' from public.eventos
+ where tabla='centros_planos' and registro_id='00000000-0000-0000-0000-00000000ad10'
+ and tipo='plano_retirar'), '00000000-0000-0000-0000-00000000ad11',
+ 'El evento de retirada identifica el plano sustituto');
+select is((select datos ->> 'sustituye_a' from public.eventos
+ where tabla='centros_planos' and registro_id='00000000-0000-0000-0000-00000000ad11'
+ and tipo='plano_activar'), '00000000-0000-0000-0000-00000000ad10',
+ 'El evento de activacion identifica el plano sustituido');
 
 select set_config('request.jwt.claims','{"sub":"00000000-0000-0000-0000-00000000ad03","role":"authenticated"}',true);
 set local role authenticated;

@@ -157,6 +157,25 @@ describe('Ruta del día', () => {
     expect(await screen.findByText('Ruta de Ana técnica ficticia')).toBeInTheDocument()
     await waitFor(() => expect(screen.queryAllByRole('listitem').filter((li) => li.classList.contains('parada'))).toHaveLength(0))
   })
+
+  it('dónde están los equipos y planos vigentes del centro (#153)', async () => {
+    const tablas = tablasRuta()
+    const ps = tablas.paradas as { id: number; planes: { centros: Record<string, unknown> } }[]
+    ps.find((p) => p.id === 52)!.planes.centros.ubicacion_equipos = 'Sótano, sala de máquinas'
+    const conPlanos = { ...tablas, centros_planos: [
+      { id: '00000000-0000-4000-8000-0000000000c1', centro_id: 2, nombre: 'Planta ficticia', posicion: 1,
+        creado_en: '2026-12-01T10:00:00Z', activado_en: '2026-12-01T10:05:00Z', retirado_en: null },
+      { id: '00000000-0000-4000-8000-0000000000c2', centro_id: 2, nombre: 'Retirado', posicion: 2,
+        creado_en: '2026-12-01T10:00:00Z', activado_en: '2026-12-01T10:05:00Z', retirado_en: '2026-12-02T10:00:00Z' },
+    ] }
+    montar({ tablas: conPlanos })
+    await screen.findByRole('heading', { name: 'Ruta del 02/12/2026' })
+    const [, p2] = paradas()
+    expect(p2).toHaveTextContent('Dónde están los equipos: Sótano, sala de máquinas')
+    const planos = await within(p2).findByLabelText('Planos de la parada 2')
+    expect(within(planos).getByRole('button', { name: 'Ver plano Planta ficticia' })).toBeInTheDocument()
+    expect(within(planos).queryByText(/Retirado/)).toBeNull()
+  })
 })
 
 describe('Ruta del día al cambiar de cuenta', () => {

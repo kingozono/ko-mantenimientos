@@ -95,9 +95,9 @@ select throws_ok($$ select public.fn_rectificar('00000000-0000-0000-0000-0000000
   'Solo puedes rectificar tus registros mientras el trabajo está abierto', 'El técnico no rectifica después del cierre');
 
 select pg_temp.como('00000000-0000-0000-0000-0000000032a3');
-select lives_ok($ select * from public.fn_pedidos_preparar('00000000-0000-0000-0000-0000000032c7',
+select lives_ok($pedido$ select * from public.fn_pedidos_preparar('00000000-0000-0000-0000-0000000032c7',
   '[{"plan_id":"9001-01-01","lineas":[{"referencia":"ART-1","cantidad_centesimas":200,"pvp_centimos":1000}]}]',
-  date '2027-12-01') $, 'El mismo plan admite el siguiente pedido tras el cierre');
+  date '2027-12-01') $pedido$, 'El mismo plan admite el siguiente pedido tras el cierre');
 select public.fn_trabajo_registrar_resultado('00000000-0000-0000-0000-0000000032c8', pg_temp.id('centro'),
   date '2026-12-01', true);
 select is(public.fn_trabajo_cerrar('00000000-0000-0000-0000-0000000032c9', pg_temp.id('centro')),

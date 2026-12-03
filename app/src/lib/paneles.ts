@@ -1,0 +1,171 @@
+// Paneles (#49 y #36). Solo leen las vistas de la base de datos (#131), que ya calculan todo:
+//   · v_panel_oficina      una fila con las cifras clave (cada número respeta lo que el perfil ve)
+//   · v_equipos_situacion  una fila por equipo: dónde está, qué le queda a su trabajo y cuándo vence
+// Aquí no se recalcula nada: solo se filtra y se dice adónde lleva cada cifra.
+// Repositorio público: sin datos.
+import type { SupabaseClient } from '@supabase/supabase-js'
+import { todas } from './vencimientos'
+
+export type Panel = {
+  p1: number; p2: number; p3: number; p4: number
+  vencidos: number; proximos: number; falta_fecha: number; por_resolver: number; reclaman: number; planes_activos: number
+  trabajos_abiertos: number; mantenimientos_abiertos: number; reparaciones_abiertas: number; trabajos_sin_tecnico: number
+  equipos_recogidos: number; equipos_en_taller: number; equipos_parciales: number; equipos_por_entregar: number
+  avisos_abiertos: number; ficheros_sin_importar: number; pedidos_afectados: number; conflictos_abiertos: number; centros_revisar: number
+}
+
+function comprobar<T>(r: { data: T | null; error: { message: string } | null }): T {
+  if (r.error) throw new Error(r.error.message)
+  return r.data as T
+}
+
+/** La fila del panel (o null si la vista no devuelve ninguna). */
+export async function leerPanel(cliente: SupabaseClient): Promise<Panel | null> {
+  const filas = (comprobar(await cliente.from('v_panel_oficina').select('*').limit(1)) ?? []) as Panel[]
+  return filas[0] ?? null
+}
+
+/** Planes con un conflicto por decidir (para ir a su ficha desde el panel). */
+export async function leerConflictos(cliente: SupabaseClient): Promise<{ plan_id: string; n: number }[]> {
+  const filas = (comprobar(await cliente.from('v_conflictos_abiertos').select('plan_id').order('plan_id')) ?? []) as { plan_id: string }[]
+  const n = new Map<string, number>()
+  for (const f of filas) n.set(f.plan_id, (n.get(f.plan_id) ?? 0) + 1)
+  return [...n.entries()].map(([plan_id, k]) => ({ plan_id, n: k }))
+}
+
+// ----------------------------------------------------------------------------- situación de los equipos
+
+export type Situacion = 'EN_CLIENTE' | 'RECOGIDO' | 'EN_TALLER' | 'PARCIAL' | 'TERMINADO' | 'ENTREGADO'
+
+export type FilaEquipo = {
+  fila_id: number | null
+  equipo_id: number | null
+  modelo: string | null
+  numero_serie: string | null
+  cantidad: number
+  situacion: Situacion
+  situacion_desde: string | null
+  dias_en_situacion: number | null
+  terminado_en: string | null
+  entregado_en: string | null
+  trabajos_abiertos: number | null
+  trabajo_id: number | null
+  /** false: el perfil no puede ver ese trabajo; solo se sabe si el equipo está en el taller o en el cliente. */
+  trabajo_visible: boolean
+  trabajo_tipo: 'MANTENIMIENTO' | 'REPARACION' | null
+  donde_se_hace: 'TALLER' | 'CENTRO' | null
+  tecnico_id: string | null
+  plan_id: string
+  centro_id: number
+  cliente_codigo: string
+  cliente: string
+  centro_numero: string
+  centro: string | null
+  poblacion: string | null
+  zona_codigo: string | null
+  alcance_vigente: number | null
+  trabajo_terminados: number | null
+  trabajo_pendientes: number | null
+  trabajo_pendientes_entrega: number | null
+  vencimiento: string | null
+  dias_vencimiento: number | null
+  estado_plan: string | null
+  prioridad: string | null
+}
+
+export function leerEquipos(cliente: SupabaseClient): Promise<FilaEquipo[]> {
+  return todas<FilaEquipo>(cliente, 'v_equipos_situacion', '*', 'plan_id')
+}
+
+/** Dónde está, dicho para la oficina. Sin acceso al trabajo, solo «En el taller» o «En el cliente». */
+export function textoDonde(f: Pick<FilaEquipo, 'situacion' | 'donde_se_hace' | 'trabajo_visible'>): string {
+  if (!f.trabajo_visible) return f.situacion === 'EN_CLIENTE' ? 'En el cliente' : 'En el taller'
+  switch (f.situacion) {
+    case 'EN_CLIENTE': return 'En el cliente'
+    case 'RECOGIDO': return 'Recogido, de camino al taller'
+    case 'EN_TALLER': return 'En el taller'
+    case 'PARCIAL': return 'En el taller, a medias'
+    case 'TERMINADO': return f.donde_se_hace === 'CENTRO' ? 'Mantenido en el centro' : 'Terminado en el taller, por entregar'
+    case 'ENTREGADO': return 'Entregado'
+  }
+}
+
+/** Filtros de la pantalla (van en la dirección, para que el panel pueda llevar a cada cifra). */
+export type FiltroEquipos = {
+  /** situación o «POR_ENTREGAR» (terminado en el taller) */
+  situacion: string
+  tipo: string
+  sinTecnico: boolean
+  conTrabajo: boolean
+  texto: string
+}
+export const POR_ENTREGAR = 'POR_ENTREGAR'
+
+const normalizar = (s: string) => s.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase()
+
+export function filtrarEquipos(filas: FilaEquipo[], f: FiltroEquipos): FilaEquipo[] {
+  const t = normalizar(f.texto.trim())
+  return filas.filter((x) =>
+    (!f.situacion || (f.situacion === POR_ENTREGAR
+      ? x.trabajo_visible && x.situacion === 'TERMINADO' && x.donde_se_hace === 'TALLER'
+      : x.situacion === f.situacion)) &&
+    (!f.tipo || (x.trabajo_visible && x.trabajo_tipo === f.tipo)) &&
+    (!f.sinTecnico || (x.trabajo_visible && x.trabajo_id != null && x.tecnico_id == null)) &&
+    (!f.conTrabajo || (x.trabajo_visible && x.trabajo_id != null)) &&
+    (!t || normalizar(`${x.plan_id} ${x.cliente} ${x.centro ?? ''} ${x.poblacion ?? ''} ${x.modelo ?? ''} ${x.numero_serie ?? ''}`).includes(t)),
+  )
+}
+
+/** Orden: primero lo que está fuera del cliente (lo que más se pregunta), después por prioridad y plan. */
+export function ordenarEquipos(filas: FilaEquipo[]): FilaEquipo[] {
+  const peso: Record<Situacion, number> = { RECOGIDO: 0, EN_TALLER: 1, PARCIAL: 2, TERMINADO: 3, EN_CLIENTE: 4, ENTREGADO: 5 }
+  const p = (x: FilaEquipo) => (x.prioridad ? Number(x.prioridad.slice(1)) : 9)
+  return [...filas].sort((a, b) => peso[a.situacion] - peso[b.situacion] || p(a) - p(b) || a.plan_id.localeCompare(b.plan_id)
+    || (a.equipo_id ?? 0) - (b.equipo_id ?? 0))
+}
+
+// ----------------------------------------------------------------------------- trabajos abiertos
+
+/**
+ * Trabajos abiertos (detalle de las cifras de trabajos del panel). Se leen de `trabajos`, no de la
+ * vista de equipos: un trabajo sin equipos (sin cantidad) o que comparte equipos con otro trabajo
+ * abierto no sale allí, pero cuenta en el panel y hay que poder encontrarlo.
+ */
+export type TrabajoAbierto = {
+  id: number; plan_id: string; tipo: 'MANTENIMIENTO' | 'REPARACION'; donde_se_hace: 'TALLER' | 'CENTRO'
+  tecnico_id: string | null; tecnico: string | null; abierto_en: string; cliente: string; centro: string
+  alcance_vigente: number | null; pendientes: number | null; pendientes_entrega: number | null
+}
+
+type FilaTrabajo = { id: number; plan_id: string; tipo: TrabajoAbierto['tipo']; donde_se_hace: TrabajoAbierto['donde_se_hace']
+  tecnico_id: string | null; abierto_en: string
+  planes: { centros: { nombre: string | null; clientes: { nombre: string | null } | null } | null } | null }
+type Progreso = { trabajo_id: number; alcance_vigente: number | null; pendientes: number | null; pendientes_entrega: number | null }
+
+export async function leerTrabajosAbiertos(cliente: SupabaseClient): Promise<TrabajoAbierto[]> {
+  const [trabajos, progreso, usuarios] = await Promise.all([
+    cliente.from('trabajos').select('id, plan_id, tipo, donde_se_hace, tecnico_id, abierto_en, planes(centros(nombre, clientes(nombre)))')
+      .eq('estado', 'ABIERTO').order('abierto_en'),
+    cliente.from('v_trabajos_progreso').select('trabajo_id, alcance_vigente, pendientes, pendientes_entrega').eq('estado', 'ABIERTO'),
+    cliente.from('usuarios').select('id, nombre'),
+  ])
+  const t = (comprobar(trabajos) ?? []) as unknown as FilaTrabajo[]
+  const p = new Map(((comprobar(progreso) ?? []) as Progreso[]).map((x) => [x.trabajo_id, x]))
+  // Sin poder leer nombres, el trabajo sigue saliendo (con «Técnico asignado»).
+  const nombres = new Map(((usuarios.error ? [] : usuarios.data ?? []) as { id: string; nombre: string }[]).map((u) => [u.id, u.nombre]))
+  return t.map((x) => ({
+    id: x.id, plan_id: x.plan_id, tipo: x.tipo, donde_se_hace: x.donde_se_hace, tecnico_id: x.tecnico_id,
+    tecnico: x.tecnico_id ? nombres.get(x.tecnico_id) ?? 'Técnico asignado' : null, abierto_en: x.abierto_en,
+    cliente: x.planes?.centros?.clientes?.nombre ?? '', centro: x.planes?.centros?.nombre ?? '',
+    alcance_vigente: p.get(x.id)?.alcance_vigente ?? null, pendientes: p.get(x.id)?.pendientes ?? null,
+    pendientes_entrega: p.get(x.id)?.pendientes_entrega ?? null,
+  }))
+}
+
+export type FiltroTrabajos = { tipo: string; sinTecnico: boolean; texto: string }
+
+export function filtrarTrabajos(l: TrabajoAbierto[], f: FiltroTrabajos): TrabajoAbierto[] {
+  const q = f.texto.trim().toLowerCase()
+  return l.filter((x) => (!f.tipo || x.tipo === f.tipo) && (!f.sinTecnico || x.tecnico_id == null)
+    && (!q || [x.plan_id, x.cliente, x.centro, x.tecnico ?? ''].some((s) => s.toLowerCase().includes(q))))
+}

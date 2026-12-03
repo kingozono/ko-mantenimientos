@@ -26,8 +26,11 @@ export type Fila = FilaVista & {
 }
 
 /** Estado, prioridad y zona admiten varios valores a la vez (vacío = todos). */
-export type Filtros = { estado: string[]; prioridad: string[]; zona: string[]; texto: string }
+export type Filtros = { estado: string[]; prioridad: string[]; zona: string[]; texto: string; reclama?: boolean }
 export const SIN_FILTROS: Filtros = { estado: [], prioridad: [], zona: [], texto: '' }
+/** Estado «por resolver» (el del panel, #49): los tres estados que piden una decisión de la oficina. */
+export const POR_RESOLVER = 'POR_RESOLVER'
+export const ESTADOS_POR_RESOLVER = ['PENDIENTE DE RESULTADO', 'NO REALIZADO — REPROGRAMAR', 'PARCIAL — COMPLETAR']
 
 /** Valores de un filtro en la dirección: `?prioridad=P1,P2` (también vale uno solo, como antes). */
 export const listaDeParam = (v: string | null): string[] => (v ?? '').split(',').map((x) => x.trim()).filter(Boolean)
@@ -106,7 +109,8 @@ export function filtrar(filas: Fila[], f: Filtros): Fila[] {
   const texto = normalizar(f.texto.trim())
   const zonaCumple = (x: Fila, z: string) => (z === SIN_ZONA ? x.zona === '' : esProvincia(z) ? x.provincia === z : x.zona === z)
   return filas.filter((x) =>
-    (f.estado.length === 0 || f.estado.includes(x.estado)) &&
+    (f.estado.length === 0 || f.estado.some((e) => (e === POR_RESOLVER ? ESTADOS_POR_RESOLVER.includes(x.estado) : x.estado === e))) &&
+    (!f.reclama || x.reclama) &&
     (f.prioridad.length === 0 || f.prioridad.some((p) => (p === SIN_PRIORIDAD ? x.prioridad === null : x.prioridad === p))) &&
     (f.zona.length === 0 || f.zona.some((z) => zonaCumple(x, z))) &&
     (!texto || normalizar(`${x.plan_id} ${x.cliente} ${x.centro} ${x.poblacion}`).includes(texto)),

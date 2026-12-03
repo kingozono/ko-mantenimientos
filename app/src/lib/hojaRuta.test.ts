@@ -7,7 +7,7 @@ import type { Ruta } from './ruta'
 const parada = (n: number, extra: Partial<Ruta['paradas'][number]> = {}): Ruta['paradas'][number] => ({
   id: n, salida_id: 5, orden: n, plan_id: `9001-0${n}-01`, trabajo_id: null, accion: 'RECOGIDA', confirmacion: 'PENDIENTE',
   cita_hora: null, notas: null, cliente: 'Cliente ficticio 9001', centro: `Centro ficticio 0${n}`,
-  direccion: `Calle Ficticia ${n}, 0000${n} Municipio ficticio`, telefono: `000 000 00${n}`, contacto: 'Persona ficticia', equipos: null, ...extra,
+  direccion: `Calle Ficticia ${n}, 0000${n} Municipio ficticio`, telefono: `000 000 00${n}`, telefono_movil: null, contacto: 'Persona ficticia', equipos: null, ...extra,
 })
 const RUTA: Ruta = {
   fecha: '2026-12-02', salidas: [{ id: 5, estado: 'CONFIRMADA', notas: null }], leida_en: '2026-12-02T06:55:00Z',
@@ -68,5 +68,11 @@ describe('Hoja de ruta: contenido', () => {
     const larga: Ruta = { ...RUTA, paradas: Array.from({ length: 9 }, (_, i) => parada(i + 1, { notas: 'Nota ficticia larga '.repeat(8) })) }
     const t = await textoPdf(await pdfHoja(modeloHoja(larga, 'Técnico ficticio', false)))
     expect(t).toMatch(/página 1 de [3-9]/)
+  })
+
+  it('el móvil del centro (#170) va junto al teléfono en el PDF', async () => {
+    const conMovil: Ruta = { ...RUTA, paradas: RUTA.paradas.map((p) => (p.id === 1 ? { ...p, telefono_movil: '600 000 001' } : p)) }
+    const t = await textoPdf(await pdfHoja(modeloHoja(conMovil, 'Técnico ficticio', false)))
+    expect(t).toContain('Tel. 000 000 001 · Móvil 600 000 001 · Contacto: Persona ficticia')
   })
 })

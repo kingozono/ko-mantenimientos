@@ -20,6 +20,8 @@ export type ParadaLlamada = {
   cliente: string
   centro: string
   telefono: string | null
+  /** Móvil del centro (#170). */
+  telefono_movil: string | null
   contacto: string | null
   /** Si viene de un aplazamiento: fecha de la visita original. */
   viene_de: string | null
@@ -31,8 +33,8 @@ export type ParadaLlamada = {
 
 export type SalidaLlamadas = { id: number; fecha: string; tecnico_id: string | null; estado: string; paradas: ParadaLlamada[] }
 
-type FilaParada = Omit<ParadaLlamada, 'cliente' | 'centro' | 'telefono' | 'contacto' | 'viene_de' | 'aplazada_a' | 'otras_aplazadas'> & {
-  planes: { centros: { id: number; nombre: string | null; telefono: string | null; contacto: string | null; clientes: { nombre: string } | null } | null } | null
+type FilaParada = Omit<ParadaLlamada, 'cliente' | 'centro' | 'telefono' | 'telefono_movil' | 'contacto' | 'viene_de' | 'aplazada_a' | 'otras_aplazadas'> & {
+  planes: { centros: { id: number; nombre: string | null; telefono: string | null; telefono_movil?: string | null; contacto: string | null; clientes: { nombre: string } | null } | null } | null
 }
 
 function comprobar<T>(r: { data: T | null; error: { message: string } | null }): T {
@@ -41,7 +43,7 @@ function comprobar<T>(r: { data: T | null; error: { message: string } | null }):
 }
 
 const COLUMNAS = 'id, salida_id, orden, plan_id, trabajo_id, accion, confirmacion, cita_hora, notas, parada_origen_id, ' +
-  'planes(centros(id, nombre, telefono, contacto, clientes(nombre)))'
+  'planes(centros(id, nombre, telefono, telefono_movil, contacto, clientes(nombre)))'
 
 export async function cargarLlamadas(cliente: SupabaseClient, fecha: string): Promise<SalidaLlamadas[]> {
   const salidas = comprobar(await cliente.from('salidas').select('id, fecha, tecnico_id, estado')
@@ -80,6 +82,7 @@ export async function cargarLlamadas(cliente: SupabaseClient, fecha: string): Pr
       ...resto,
       cliente: c?.clientes?.nombre ?? '', centro: c?.nombre ?? '',
       telefono: corregido(c?.id, 'telefono') ?? c?.telefono ?? null,
+      telefono_movil: corregido(c?.id, 'telefono_movil') ?? c?.telefono_movil ?? null,
       contacto: corregido(c?.id, 'contacto') ?? c?.contacto ?? null,
       viene_de: madre ? fechas.get(madre.salida_id) ?? null : null,
       aplazada_a: suyas[0] ?? null,

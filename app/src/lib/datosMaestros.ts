@@ -25,7 +25,7 @@ export const COLUMNAS: Record<Tabla, { alta: string[]; edicion: string[] }> = {
   centros: {
     alta: ['cliente_id', 'numero'],
     edicion: ['nombre', 'direccion', 'codigo_postal', 'poblacion', 'provincia', 'zona_codigo', 'zona_estado',
-      'estado_direccion', 'contacto', 'telefono', 'email', 'activo'],
+      'estado_direccion', 'contacto', 'telefono', 'email', 'activo', 'telefono_movil'],
   },
   planes: {
     alta: ['id', 'centro_id'],
@@ -44,6 +44,7 @@ export const COLUMNAS: Record<Tabla, { alta: string[]; edicion: string[] }> = {
 export const COLUMNAS_POSTERIORES: { migracion: string; tabla: Tabla; columnas: string[] }[] = [
   { migracion: '20261203190000_identidad_equipos.sql', tabla: 'equipos', columnas: ['modelo_id'] },
   { migracion: '20261203190000_identidad_equipos.sql', tabla: 'modelos_equipos', columnas: ['nombre', 'activo'] },
+  { migracion: '20261203191000_telefono_movil_centros.sql', tabla: 'centros', columnas: ['telefono_movil'] },
 ]
 
 export type TipoCampo = 'texto' | 'largo' | 'entero' | 'si_no' | 'fecha' | 'opciones' | 'lista' | 'referencia'
@@ -97,7 +98,7 @@ export const DEF: Record<Tabla, Def> = {
   centros: {
     etiqueta: 'Centros', singular: 'centro', clave: 'id', orden: 'id',
     select: 'id, cliente_id, numero, nombre, direccion, codigo_postal, poblacion, provincia, zona_codigo, zona_estado, '
-      + 'estado_direccion, contacto, telefono, email, activo, baja_en, clientes(codigo_erp, nombre)',
+      + 'estado_direccion, contacto, telefono, telefono_movil, email, activo, baja_en, clientes(codigo_erp, nombre)',
     campos: [
       { nombre: 'cliente_id', etiqueta: 'Cliente', tipo: 'referencia', obligatorio: true },
       { nombre: 'numero', etiqueta: 'Número del centro', tipo: 'texto', obligatorio: true, patron: { re: /^\d{2}$/, texto: '2 cifras' } },
@@ -112,6 +113,7 @@ export const DEF: Record<Tabla, Def> = {
         opciones: ['CONFIRMADA', 'POR CONFIRMAR', 'REVISAR', 'SIN DIRECCION'] },
       { nombre: 'contacto', etiqueta: 'Contacto', tipo: 'texto' },
       { nombre: 'telefono', etiqueta: 'Teléfono', tipo: 'texto' },
+      { nombre: 'telefono_movil', etiqueta: 'Tel. móvil', tipo: 'texto', patron: { re: /^.{0,30}$/s, texto: 'hasta 30 caracteres' } },
       { nombre: 'email', etiqueta: 'Email', tipo: 'texto' },
       { nombre: 'activo', etiqueta: 'Activo', tipo: 'si_no' },
     ],
@@ -349,11 +351,11 @@ export const editar = (cliente: SupabaseClient, usuarioId: string, clave: string
 
 // ----------------------------------------------------------------------------- correcciones de dirección
 
-export const CAMPOS_CORRECCION = ['direccion', 'codigo_postal', 'poblacion', 'provincia', 'contacto', 'telefono', 'email'] as const
+export const CAMPOS_CORRECCION = ['direccion', 'codigo_postal', 'poblacion', 'provincia', 'contacto', 'telefono', 'telefono_movil', 'email'] as const
 export type CampoCorreccion = (typeof CAMPOS_CORRECCION)[number]
 export const ETIQUETA_CORRECCION: Record<CampoCorreccion, string> = {
   direccion: 'Dirección', codigo_postal: 'Código postal', poblacion: 'Población', provincia: 'Provincia',
-  contacto: 'Contacto', telefono: 'Teléfono', email: 'Email',
+  contacto: 'Contacto', telefono: 'Teléfono', telefono_movil: 'Tel. móvil', email: 'Email',
 }
 
 export type Propuesta = {
@@ -370,7 +372,7 @@ export async function leerPropuestas(cliente: SupabaseClient, centroId?: number)
     { id: number; centro_id: number; campo: CampoCorreccion; valor: string; autor: string | null; creado_en: string }[]
   if (filas.length === 0) return []
   const [centros, usuarios] = await Promise.all([
-    cliente.from('centros').select('id, numero, nombre, direccion, codigo_postal, poblacion, provincia, contacto, telefono, email, clientes(codigo_erp, nombre)')
+    cliente.from('centros').select('id, numero, nombre, direccion, codigo_postal, poblacion, provincia, contacto, telefono, telefono_movil, email, clientes(codigo_erp, nombre)')
       .in('id', [...new Set(filas.map((f) => f.centro_id))]).then(comprobar),
     cliente.from('usuarios').select('id, nombre').in('id', [...new Set(filas.map((f) => f.autor).filter(Boolean))]).then(comprobar),
   ]) as [Fila[] | null, { id: string; nombre: string }[] | null]

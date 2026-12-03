@@ -8,6 +8,7 @@ import { TituloSeccion } from '../componentes/ui/Seccion'
 import { Insignia } from '../componentes/ui/Piezas'
 import { CampoDato } from '../componentes/CampoDato'
 import { PlanosCentro } from '../componentes/PlanosCentro'
+import { ConfiguracionEquipo } from '../componentes/ConfiguracionEquipo'
 import {
   CAMPOS_CORRECCION, DEF, ETIQUETA_CORRECCION, aTexto, camposDe, crear, datosAlta, diferencias, editar, inicioAlta,
   esCambioAjeno, esTabla, leerHijos, leerHistorial, leerPropuestas, textoBaja, leerRegistro, listar, mostrar, proponer,
@@ -164,6 +165,8 @@ function Ficha({ cliente, perfil, tabla, registro }: { cliente: SupabaseClient; 
             pendientes={pendientes} alProponer={() => setPendientes((n) => n + 1)} />
         </>
       )}
+
+      {tabla === 'equipos' && <ConfiguracionEquipo cliente={cliente} equipoId={Number(registro)} admin={admin} />}
 
       <div className="bloque">
         <h2>Historial</h2>

@@ -209,6 +209,7 @@ const NOMBRE_EVENTO: Record<string, string> = {
   trabajo_alcance_ajustar: 'Ajuste del alcance',
   trabajo_registrar_resultado: 'Resultado registrado',
   trabajo_entregar: 'Entrega',
+  trabajo_cerrar: 'Trabajo cerrado',
   rectificar: 'Rectificación',
   movil_en_conflicto: 'Anotación del móvil en conflicto',
   conflicto_resolver: 'Conflicto resuelto',

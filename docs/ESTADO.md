@@ -9,11 +9,11 @@
 - Integrados en main: #124 (líneas de pedido), #127 (corrección de dirección), #135 (carga estable de albaranes), #139 (rutas), #140 (paneles), #141 (acceso con Google), #142 (flujo de trabajo), #143 (ajustes de oficina), #144 (origen del precio), #145 (hoja de ruta en PDF), #146 (zonas en árbol) y #148 (disparo manual de pruebas).
 - Disparo manual de `pruebas` en `main`: las tres comprobaciones en verde (ejecución #283 de Actions; resultado en #147).
 - Copia nocturna cifrada #35 instalada el 03/12, con dos copias correctas y tarea diaria a las 03:00. Restauración aislada #43 pendiente.
-- Encargos abiertos: #151 (cierre de trabajos, urgente), #152 (equipos por centro sin duplicados), #153 (ubicación y planos de equipos por centro) y #154 (permisos de pedidos aprobados; implementación pendiente).
+- Siguen abiertos #152 (equipos por centro sin duplicados) y #153 (ubicación y planos de equipos por centro). #151 (cierre de trabajos) y #154 (decisión sobre permisos de pedidos) están cerrados.
 
 - Integrados por squash: #163 (edición del plan y servicios históricos), #164 (permisos de pedidos) y #160 (orden de vencimientos). Guardia, pruebas de BD y pruebas de app en verde en Actions #309, #310 y #304, respectivamente. Pantallas por probar por administración.
 - Producción: aplicadas las migraciones de #163 y #164 con copia del día confirmada en #35. El asesor y las comprobaciones de permisos están registrados en #161 y #162. En el historial de Supabase los nombres conservan la fecha de Git y las versiones corresponden a la ejecución.
-- P2 en #165. Los ajustes de la pantalla Borradores de pedidos corresponden a Claude personal. La edición directa con `fn_pedido_lineas_guardar` modifica las líneas del pedido, pero no actualiza la revisión ni el contenido de un borrador existente. Para editar un borrador se usa `fn_pedido_borrador_guardar`.
+- #166 integrado y migración de mejoras de revisión aplicada en producción. La verificación consta en #165. Integrados los ajustes de la pantalla Borradores de pedidos (#167). La edición directa con `fn_pedido_lineas_guardar` modifica las líneas del pedido, pero no actualiza la revisión ni el contenido de un borrador existente. Para editar un borrador se usa `fn_pedido_borrador_guardar`.
 
 - Exportación semanal: #150 integrado. El ID de plan y el CP conservan su formato al abrir los ficheros en Excel. Pendiente comprobar la exportación en S4.
 

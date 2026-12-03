@@ -95,6 +95,22 @@ describe('Datos → Zonas en árbol', () => {
     expect(screen.getByText('Ninguna zona coincide.')).toBeInTheDocument()
   })
 
+  it('lo cerrado a mano no esconde una búsqueda nueva; dentro de la misma búsqueda se puede cerrar', async () => {
+    montar()
+    await userEvent.click(await screen.findByRole('button', { name: /^Abrir 99 / }))
+    const q = screen.getByLabelText('Buscar')
+    await userEvent.click(boton(/^Cerrar 99 /))              // cerrado a mano
+    await userEvent.click(boton(/^Cerrar todo$/))
+    await userEvent.type(q, '00004')
+    // La búsqueda nueva abre sus antepasados aunque antes se cerraran a mano.
+    expect(within(screen.getByRole('listitem', { name: 'Subzona 99.01.02' })).getByText('00004', { selector: 'mark' })).toBeInTheDocument()
+    expect(boton(/^Cerrar 99 /)).toHaveAttribute('aria-expanded', 'true')
+    // Dentro de la misma búsqueda, cerrar una rama sigue funcionando.
+    await userEvent.click(boton(/^Cerrar 99 /))
+    expect(boton(/^Abrir 99 /)).toHaveAttribute('aria-expanded', 'false')
+    expect(screen.queryByRole('listitem', { name: 'Subzona 99.01.02' })).toBeNull()
+  })
+
   it('«Nueva zona» propone como padre la rama abierta y el alta empieza por su código', async () => {
     montar()
     await screen.findByRole('link', { name: '99 · Provincia ficticia' })

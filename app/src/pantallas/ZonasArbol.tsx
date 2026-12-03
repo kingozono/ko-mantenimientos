@@ -9,6 +9,7 @@ import type { Fila } from '../lib/datosMaestros'
 import { admiteHijos, arbolZonas, buscar, recorrer, type Coincidencia, type NodoZona } from '../lib/zonasArbol'
 
 const NIVEL: Record<number, string> = { 1: 'Provincia', 2: 'Zona', 3: 'Subzona' }
+const SIN_CAMBIOS: ReadonlyMap<string, boolean> = new Map()
 const ficha = (codigo: string) => `/datos/zonas/${encodeURIComponent(codigo)}`
 
 /** Resalta en `texto` la parte que coincide con `q` (sin distinguir mayúsculas ni tildes). */
@@ -30,8 +31,13 @@ export function ArbolZonas({ filas, q, admin }: { filas: Fila[]; q: string; admi
   const porCodigo = useMemo(() => new Map(todas.map((n) => [n.codigo, n])), [todas])
   const buscando = q.trim() !== ''
   const busqueda = useMemo(() => (buscando ? buscar(raices, q) : null), [raices, q, buscando])
-  // Lo que la persona ha abierto o cerrado a mano manda sobre lo que abre la búsqueda.
-  const [aMano, setAMano] = useState<Map<string, boolean>>(new Map())
+  // Lo que la persona ha abierto o cerrado a mano manda sobre lo que abre la búsqueda, pero solo
+  // dentro de la misma búsqueda: al cambiar el texto se olvida y la búsqueda nueva abre sus ramas.
+  const clave = q.trim()
+  const [manual, setManual] = useState<{ q: string; m: Map<string, boolean> }>(() => ({ q: clave, m: new Map() }))
+  const aMano = manual.q === clave ? manual.m : SIN_CAMBIOS
+  const setAMano = (f: (m: Map<string, boolean>) => Map<string, boolean>) =>
+    setManual((prev) => ({ q: clave, m: f(prev.q === clave ? prev.m : new Map()) }))
   // Última rama abierta: padre propuesto para «Nueva zona».
   const [ultima, setUltima] = useState<string | null>(null)
 
@@ -43,7 +49,7 @@ export function ArbolZonas({ filas, q, admin }: { filas: Fila[]; q: string; admi
     else if (ultima && (ultima === n.codigo || ultima.startsWith(`${n.codigo}.`))) setUltima(n.padre && abierta(n.padre) ? n.padre : null)
   }
   const todo = (abrir: boolean) => {
-    setAMano(new Map(todas.filter((n) => n.hijos.length).map((n) => [n.codigo, abrir])))
+    setAMano(() => new Map(todas.filter((n) => n.hijos.length).map((n) => [n.codigo, abrir])))
     if (!abrir) setUltima(null)
   }
 

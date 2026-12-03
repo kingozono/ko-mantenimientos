@@ -1,0 +1,155 @@
+// Paneles (#49 y #36) con datos ficticios 9001: cifras que llevan a su pantalla y situación de equipos.
+import { describe, expect, it } from 'vitest'
+import { render, screen, within } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
+import { MemoryRouter } from 'react-router-dom'
+import { App } from '../App'
+import { AlmacenMemoria } from '../lib/cola/almacen'
+import { clienteFalso } from '../pruebas/clienteFalso'
+import { tablasPaneles } from '../pruebas/panelesFicticios'
+import { CENTROS, VISTA, ZONAS } from '../pruebas/vencimientosFicticios'
+
+const configOk = { ok: true as const, url: 'https://ejemplo.supabase.co', clave: 'sb_publishable_ficticia' }
+
+function montar(ruta: string, rol = 'oficina') {
+  const f = clienteFalso({ sesionInicial: true, tablas: { ...tablasPaneles(), v_vencimientos: VISTA, centros: CENTROS, zonas: ZONAS },
+    perfil: { nombre: 'Persona ficticia', rol, activo: true } })
+  render(<MemoryRouter initialEntries={[ruta]}><App config={configOk} cliente={f.cliente} almacen={new AlmacenMemoria()} /></MemoryRouter>)
+  return f
+}
+const grupo = (n: string) => screen.findByRole('group', { name: n })
+const fila = (texto: string) => screen.getByText(texto, { exact: false }).closest('tr') as HTMLElement
+
+describe('Panel de oficina', () => {
+  it('cada cifra lleva a su pantalla (y los ceros se ven, apagados)', async () => {
+    const f = montar('/')
+    const v = await grupo('Vencimientos')
+    expect(f.from).toHaveBeenCalledWith('v_panel_oficina')
+    expect(within(v).getByRole('link', { name: /^3\s*Prioridad P1/ })).toHaveAttribute('href', '/vencimientos?prioridad=P1')
+    expect(within(v).getByRole('link', { name: /Vencidos/ })).toHaveAttribute('href', '/vencimientos?estado=VENCIDO')
+    expect(within(v).getByRole('link', { name: /Por resolver/ })).toHaveAttribute('href', '/vencimientos?estado=POR_RESOLVER')
+    expect(within(v).getByRole('link', { name: /Reclaman/ })).toHaveAttribute('href', '/vencimientos?reclama=1')
+    expect(within(v).getByRole('link', { name: /Prioridad P4/ }).closest('li')).toHaveClass('cero')
+    const t = await grupo('Trabajos y equipos')
+    expect(within(t).getByRole('link', { name: /Equipos en el taller/ })).toHaveAttribute('href', '/equipos?situacion=EN_TALLER')
+    expect(within(t).getByRole('link', { name: /Equipos por entregar/ })).toHaveAttribute('href', '/equipos?situacion=POR_ENTREGAR')
+    expect(within(t).getByRole('link', { name: /Trabajos sin técnico/ })).toHaveAttribute('href', '/trabajos?sin_tecnico=1')
+    expect(within(t).getByRole('link', { name: /Trabajos abiertos/ })).toHaveAttribute('href', '/trabajos')
+    expect(within(t).getByRole('link', { name: /Reparaciones abiertas/ })).toHaveAttribute('href', '/trabajos?tipo=REPARACION')
+    const o = await grupo('Oficina')
+    expect(within(o).getByRole('link', { name: /Avisos abiertos/ })).toHaveAttribute('href', '/avisos')
+    expect(within(o).getByRole('link', { name: /sin importar/ })).toHaveAttribute('href', '/pedidos')
+    expect(within(o).getByRole('link', { name: /Centros por revisar/ })).toHaveAttribute('href', '/centros-revisar')
+    expect(within(o).getByRole('link', { name: /Conflictos por decidir/ })).toHaveAttribute('href', '#conflictos')
+    // Los conflictos llevan a la ficha de cada plan.
+    expect(screen.getByRole('link', { name: '9001-02-01' })).toHaveAttribute('href', '/planes/9001-02-01')
+    expect(screen.getByText(/2 conflictos: se decide en su ficha/)).toBeInTheDocument()
+  })
+
+  it('desde el panel, «Por resolver» y «Reclaman» filtran Vencimientos', async () => {
+    montar('/')
+    await userEvent.click(within(await grupo('Vencimientos')).getByRole('link', { name: /Reclaman/ }))
+    expect(await screen.findByRole('checkbox', { name: 'Solo los que reclaman' })).toBeChecked()
+    expect(await screen.findByText(/de 6 planes/)).toBeInTheDocument()
+  })
+
+  it('sin fila en la vista: todo a cero, sin fallar', async () => {
+    const f = clienteFalso({ sesionInicial: true, tablas: {}, perfil: { nombre: 'Persona ficticia', rol: 'oficina', activo: true } })
+    render(<MemoryRouter initialEntries={['/']}><App config={configOk} cliente={f.cliente} almacen={new AlmacenMemoria()} /></MemoryRouter>)
+    expect(within(await grupo('Vencimientos')).getByRole('link', { name: /^0\s*Prioridad P1/ })).toBeInTheDocument()
+  })
+})
+
+describe('Equipos: las tres preguntas', () => {
+  it('dónde está, qué queda y cuándo vence; lo de fuera del cliente, primero', async () => {
+    const f = montar('/equipos')
+    await screen.findByText('Generador ficticio B · nº FIC-903')
+    expect(f.from).toHaveBeenCalledWith('v_equipos_situacion')
+    const r = fila('Generador ficticio B · nº FIC-903')
+    expect(r).toHaveTextContent('Recogido, de camino al taller')
+    expect(within(r).getByRole('link', { name: 'Reparación 82' })).toHaveAttribute('href', '/planes/9001-01-01')
+    const t = fila('Generador ficticio A · nº FIC-902')
+    expect(t).toHaveTextContent('Terminado en el taller, por entregar')
+    expect(t).toHaveTextContent('2 por terminar · 1 por entregar')
+    expect(t).toHaveTextContent('P2')
+    expect(t).toHaveTextContent('20/12/2026')
+    expect(fila('Generador ficticio C · nº FIC-904')).toHaveTextContent('Mantenido en el centro')
+    expect(fila('2 equipos sin identificar')).toHaveTextContent('En el taller')
+    const filas = screen.getAllByRole('row').slice(1).map((x) => within(x).getAllByRole('cell')[0].textContent)
+    expect(filas[0]).toBe('Generador ficticio B · nº FIC-903')                       // recogido, primero
+    expect(filas.at(-1)).toBe('Generador ficticio E · nº FIC-906')                   // en el cliente, al final
+  })
+
+  it('si el trabajo no es visible: solo «En el taller», sin enlace ni detalle del trabajo', async () => {
+    montar('/equipos')
+    const r = await screen.findByText('Generador ficticio D · nº FIC-905')
+    const tr = r.closest('tr') as HTMLElement
+    expect(within(tr).getByText('En el taller')).toBeInTheDocument()
+    expect(within(tr).queryByRole('link', { name: /Trabajo|Reparación/ })).toBeNull()
+    expect(within(tr).getAllByRole('cell')[2]).toHaveTextContent('—')
+    expect(tr).not.toHaveTextContent('desde hace')
+  })
+
+  it('filtros desde el panel: en el taller, por entregar, sin técnico, reparación', async () => {
+    montar('/equipos?situacion=POR_ENTREGAR')
+    expect(await screen.findByText('1 de 7 filas')).toBeInTheDocument()
+    expect(screen.getByText('Generador ficticio A · nº FIC-902')).toBeInTheDocument()
+    await userEvent.selectOptions(screen.getByLabelText('Dónde está'), 'EN_TALLER')
+    expect(screen.getByText('3 de 7 filas')).toBeInTheDocument()                   // 901, 905 (no visible) y 2 sin identificar
+    await userEvent.selectOptions(screen.getByLabelText('Dónde está'), '')
+    await userEvent.selectOptions(screen.getByLabelText('Trabajo'), 'REPARACION')
+    expect(screen.getByText('1 de 7 filas')).toBeInTheDocument()
+  })
+
+  it('el técnico también la ve; el trabajo le lleva a su pantalla según el momento', async () => {
+    montar('/equipos', 'tecnico')
+    const r = (await screen.findByText('Generador ficticio A · nº FIC-902')).closest('tr') as HTMLElement
+    expect(within(r).getByRole('link', { name: 'Trabajo 81' })).toHaveAttribute('href', '/trabajos/81/entrega')
+    const t = screen.getByText('Generador ficticio A · nº FIC-901').closest('tr') as HTMLElement
+    expect(within(t).getByRole('link', { name: 'Trabajo 81' })).toHaveAttribute('href', '/taller')
+    expect(within(t).queryByRole('link', { name: '9001-01-01' })).toBeNull()       // la ficha del plan es de la oficina
+    // Terminado en el centro: a la entrega, donde se registra el resultado (el taller no lo muestra).
+    const c = screen.getByText('Generador ficticio C · nº FIC-904').closest('tr') as HTMLElement
+    expect(within(c).getByRole('link', { name: 'Trabajo 81' })).toHaveAttribute('href', '/trabajos/81/entrega')
+  })
+
+  it('técnico: un equipo ya entregado de un trabajo abierto lleva a la entrega (resultado pendiente)', async () => {
+    const tablas = tablasPaneles()
+    tablas.v_equipos_situacion = tablas.v_equipos_situacion.map((x) => (x.equipo_id === 902 ? { ...x, situacion: 'ENTREGADO' } : x))
+    const f = clienteFalso({ sesionInicial: true, tablas, perfil: { nombre: 'Persona ficticia', rol: 'tecnico', activo: true } })
+    render(<MemoryRouter initialEntries={['/equipos']}><App config={configOk} cliente={f.cliente} almacen={new AlmacenMemoria()} /></MemoryRouter>)
+    const r = (await screen.findByText('Generador ficticio A · nº FIC-902')).closest('tr') as HTMLElement
+    expect(within(r).getByRole('link', { name: 'Trabajo 81' })).toHaveAttribute('href', '/trabajos/81/entrega')
+  })
+})
+
+describe('Trabajos abiertos (detalle de las cifras de trabajos)', () => {
+  const fila = (n: string) => screen.getByText(n).closest('tr') as HTMLElement
+  it('salen todos los abiertos, también el que no tiene equipos; cada uno a la ficha de su plan', async () => {
+    const f = montar('/trabajos')
+    expect(await screen.findByText('3 trabajos abiertos')).toBeInTheDocument()
+    expect(f.from).toHaveBeenCalledWith('trabajos')
+    const sinEquipos = fila('Mantenimiento 83')
+    expect(sinEquipos).toHaveTextContent('Sin cantidad prevista')
+    expect(sinEquipos).toHaveTextContent('En el centro')
+    expect(within(sinEquipos).getByRole('link', { name: '9001-02-01' })).toHaveAttribute('href', '/planes/9001-02-01')
+    expect(fila('Mantenimiento 81')).toHaveTextContent('Técnico ficticio')
+    expect(fila('Mantenimiento 81')).toHaveTextContent('2 de 3 por terminar · 1 por entregar')
+    expect(screen.queryByText('Mantenimiento 84')).toBeNull()                       // cerrado
+  })
+
+  it('desde el panel: reparaciones y sin técnico', async () => {
+    montar('/trabajos?tipo=REPARACION')
+    expect(await screen.findByText('1 de 3 trabajos abiertos')).toBeInTheDocument()
+    expect(screen.getByText('Reparación 82')).toBeInTheDocument()
+    await userEvent.selectOptions(screen.getByLabelText('Tipo'), '')
+    await userEvent.click(screen.getByRole('checkbox', { name: 'Solo sin técnico' }))
+    expect(screen.getByText('2 de 3 trabajos abiertos')).toBeInTheDocument()
+    expect(within(fila('Mantenimiento 83')).getByText('Sin técnico')).toBeInTheDocument()
+  })
+
+  it('el técnico no entra', async () => {
+    montar('/trabajos', 'tecnico')
+    expect(await screen.findByRole('heading', { name: 'Solo para la oficina' })).toBeInTheDocument()
+  })
+})

@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
 import type { SupabaseClient } from '@supabase/supabase-js'
 import {
-  SIN_PRIORIDAD, SIN_ZONA, listaDeParam, cargarVencimientos, claseEstado, fechaCorta, filtrar, opciones, ordenar,
+  POR_RESOLVER, SIN_PRIORIDAD, SIN_ZONA, listaDeParam, cargarVencimientos, claseEstado, fechaCorta, filtrar, opciones, ordenar,
   type Fila, type Filtros,
 } from '../lib/vencimientos'
 import { TituloSeccion } from '../componentes/ui/Seccion'
@@ -26,6 +26,7 @@ export function Vencimientos({ cliente }: { cliente: SupabaseClient }) {
     prioridad: listaDeParam(params.get('prioridad')),
     zona: listaDeParam(params.get('zona')),
     texto: params.get('buscar') ?? '',
+    reclama: params.get('reclama') === '1',
   }
   const ponerLista = (clave: string, valores: string[]) => poner(clave, valores.join(','))
   const poner = (clave: string, valor: string) => {
@@ -49,9 +50,9 @@ export function Vencimientos({ cliente }: { cliente: SupabaseClient }) {
   const visibles = useMemo(
     () => ordenar(filtrar(filas, filtros)),
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [filas, params.get('estado'), params.get('prioridad'), params.get('zona'), filtros.texto],
+    [filas, params.get('estado'), params.get('prioridad'), params.get('zona'), filtros.texto, filtros.reclama],
   )
-  const hayFiltros = filtros.estado.length + filtros.prioridad.length + filtros.zona.length > 0 || filtros.texto !== ''
+  const hayFiltros = filtros.estado.length + filtros.prioridad.length + filtros.zona.length > 0 || filtros.texto !== '' || !!filtros.reclama
   // Mayús + clic marca o desmarca el rango; la cabecera marca todo lo visible (con los filtros puestos).
   const idsVisibles = useMemo(() => visibles.map((x) => x.plan_id), [visibles])
   const seleccion = useSeleccionConRango(idsVisibles, elegidos, setElegidos)
@@ -77,7 +78,8 @@ export function Vencimientos({ cliente }: { cliente: SupabaseClient }) {
 
       <form className="filtros" role="search" onSubmit={(e) => e.preventDefault()}>
         <SelectorMultiple etiqueta="Estado" unidad="estados" valores={filtros.estado} cambiar={(v) => ponerLista('estado', v)}
-          grupos={[{ opciones: op.estados.map((x) => ({ valor: x, texto: x })) }]} />
+          grupos={[{ opciones: [{ valor: POR_RESOLVER, texto: 'Por resolver (pendiente de resultado, reprogramar o completar)' },
+            ...op.estados.map((x) => ({ valor: x, texto: x }))] }]} />
         <SelectorMultiple etiqueta="Prioridad" unidad="prioridades" textoTodos="Todas" valores={filtros.prioridad}
           cambiar={(v) => ponerLista('prioridad', v)}
           grupos={[{ opciones: [...op.prioridades.map((x) => ({ valor: x, texto: x })),
@@ -95,6 +97,10 @@ export function Vencimientos({ cliente }: { cliente: SupabaseClient }) {
         <label className="buscar">Buscar
           <input type="search" placeholder="Plan, cliente, centro o población" value={filtros.texto}
                  onChange={(e) => poner('buscar', e.target.value)} />
+        </label>
+        <label className="filtro-casilla">
+          <input type="checkbox" checked={!!filtros.reclama} onChange={(e) => poner('reclama', e.target.checked ? '1' : '')} />
+          Solo los que reclaman
         </label>
         {hayFiltros && (
           <button type="button" className="secundario" onClick={() => setParams(new URLSearchParams(), { replace: true })}>

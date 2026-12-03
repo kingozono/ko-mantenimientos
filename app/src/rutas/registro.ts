@@ -24,5 +24,6 @@ export function veEnlace(para: ParaQuien, rol: { oficina: boolean; tecnico: bool
   if (para === 'campo') return rol.campo ?? rol.tecnico
   if (para === 'oficina') return rol.oficina
   if (para === 'tecnico') return rol.tecnico
+  if (para === 'todos') return true
   return !rol.tecnico
 }

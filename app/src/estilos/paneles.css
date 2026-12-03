@@ -1,0 +1,18 @@
+/* Panel de oficina (#49) y situación de los equipos (#36) */
+.panel-oficina .grupo-panel { margin: var(--esp-3) 0; padding: var(--esp-4); }
+.panel-oficina .grupo-panel h2 {
+  margin: 0 0 var(--esp-3); font-size: 0.8125rem; font-weight: var(--peso-titulo); letter-spacing: 0.1em;
+  text-transform: uppercase; color: var(--color-accion);
+}
+.cifras-panel { list-style: none; padding: 0; margin: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: var(--esp-2); }
+.cifra-panel {
+  display: flex; flex-direction: column; gap: 0.2rem; height: 100%; padding: var(--esp-3); border-radius: var(--radio);
+  border: 1px solid var(--color-borde); background: var(--color-superficie); color: var(--color-texto); text-decoration: none;
+}
+a.cifra-panel:hover, a.cifra-panel:focus-visible { border-color: var(--color-accion); background: var(--color-marca-palido); }
+.cifra-panel .cifra-valor { font-size: 2rem; line-height: 1; font-weight: var(--peso-fino); color: var(--color-marca); font-variant-numeric: tabular-nums; }
+.cifra-panel .cifra-texto { font-size: 0.9rem; color: var(--color-tinta); }
+.cifra-panel .cifra-ayuda { font-size: 0.78rem; color: var(--color-suave); }
+.cifras-panel li.cero .cifra-valor { color: var(--color-suave); }
+.lista-conflictos { margin: 0; padding-left: 1.1rem; }
+.equipos-situacion .filtros { align-items: flex-end; }

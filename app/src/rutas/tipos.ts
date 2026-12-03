@@ -10,7 +10,7 @@ export type ContextoRuta = { cliente: SupabaseClient; perfil: Perfil }
 
 /** Quién ve el enlace del menú. */
 /** 'campo': técnico y administración (trabajo de campo, ver haceDeTecnico). */
-export type ParaQuien = 'oficina' | 'tecnico' | 'no_tecnico' | 'campo'
+export type ParaQuien = 'oficina' | 'tecnico' | 'no_tecnico' | 'todos' | 'campo'
 
 export type RutaPantalla = {
   /** Ruta relativa a la raíz, sin barra inicial. '' es la de inicio (ruta índice). */

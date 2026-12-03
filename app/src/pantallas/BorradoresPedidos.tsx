@@ -1,17 +1,33 @@
+// Borradores de pedidos (#162, pulido en #165): el técnico prepara referencias y cantidades de sus
+// trabajos abiertos (asignados a él o sin asignar); oficina y administración ponen el precio y
+// generan el pedido y el TXT. La base de datos impone el contrato (fn_pedido_borrador_*).
+// Repositorio público: sin datos.
 import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { Link, useParams } from 'react-router-dom'
 import type { SupabaseClient } from '@supabase/supabase-js'
 import type { Perfil } from '../lib/sesion'
 import { TituloSeccion } from '../componentes/ui/Seccion'
+import { Insignia } from '../componentes/ui/Piezas'
 import { hoyEnEspana } from '../lib/fechas'
-import { ClaveGuardado } from '../lib/escritura'
-import { aCentesimas, aCentimos, textoCantidad, textoPrecio } from '../lib/pedidos'
+import { rpcComoUsuario } from '../lib/cola/envio'
+import { ClaveGuardado, GuardadoPendiente, esRechazoDefinitivo, textoError } from '../lib/escritura'
+import { DESCRIPCION_POR_DEFECTO, aCentesimas, aCentimos, textoCantidad, textoPrecio } from '../lib/pedidos'
+import { TotalPedido } from './Pedidos'
 
-type TrabajoPedido = { id: number; plan_id: string }
+type Centro = { nombre: string | null; poblacion: string | null; clientes: { nombre: string } | null }
+type TrabajoLista = { id: number; plan_id: string; tipo: string | null; planes: { centros: Centro | null } | null }
 type LineaBD = { referencia: string; descripcion: string; cantidad_centesimas: number; pvp_centimos: number | null }
 type BorradorBD = { plan_id: string; revision: number; bloqueado: boolean; lineas: LineaBD[] }
 type Linea = { referencia: string; descripcion: string; cantidad: string; precio: string }
-const LINEA_VACIA: Linea = { referencia: '', descripcion: '', cantidad: '1', precio: '' }
+const lineaNueva = (): Linea => ({ referencia: '', descripcion: DESCRIPCION_POR_DEFECTO, cantidad: '1', precio: '' })
+const CAMBIADO = 'El borrador ha cambiado'
+
+/** «Cliente · centro, población» del trabajo, o '' si la base de datos no lo da. */
+export function textoCentro(c: Centro | null | undefined): string {
+  if (!c) return ''
+  const centro = [c.nombre, c.poblacion].filter(Boolean).join(', ')
+  return [c.clientes?.nombre, centro].filter(Boolean).join(' · ')
+}
 
 export function BorradoresPedidos({ cliente, perfil }: { cliente: SupabaseClient; perfil: Perfil }) {
   const { trabajoId } = useParams()
@@ -20,33 +36,54 @@ export function BorradoresPedidos({ cliente, perfil }: { cliente: SupabaseClient
 }
 
 function ListaBorradores({ cliente, perfil }: { cliente: SupabaseClient; perfil: Perfil }) {
-  const [trabajos, setTrabajos] = useState<TrabajoPedido[] | null>(null)
+  const tecnico = perfil.rol === 'tecnico'
+  const [trabajos, setTrabajos] = useState<TrabajoLista[] | null>(null)
   const [error, setError] = useState('')
   useEffect(() => {
     let vivo = true
-    const consulta = cliente.from('trabajos').select('id, plan_id').eq('estado', 'ABIERTO').order('id', { ascending: false })
-    if (perfil.rol === 'tecnico') consulta.or(`tecnico_id.is.null,tecnico_id.eq.${perfil.id}`)
-    void consulta.then(({ data, error: fallo }) => {
-      if (vivo && fallo) setError(fallo.message)
-      else if (vivo) setTrabajos(data ?? [])
+    // Al técnico la base de datos (RLS de trabajos) solo le da los suyos y los que no tienen técnico.
+    void cliente.from('trabajos')
+      .select('id, plan_id, tipo, planes(centros(nombre, poblacion, clientes(nombre)))')
+      .eq('estado', 'ABIERTO').order('plan_id').then(({ data, error: fallo }) => {
+      if (!vivo) return
+      if (fallo) setError(fallo.message)
+      else setTrabajos((data ?? []) as unknown as TrabajoLista[])
     })
     return () => { vivo = false }
-  }, [cliente, perfil.id, perfil.rol])
+  }, [cliente])
+
   return (
-    <section className="pedidos">
-      <TituloSeccion etiqueta="Pedidos para Líder" titulo="Borradores de pedidos" />
-      {perfil.rol !== 'tecnico' && <p><Link to="/pedidos">Ficheros de pedidos</Link></p>}
-      {error ? <p role="alert">{error}</p> : trabajos === null ? <p>Cargando.</p> : trabajos.length === 0
-        ? <p>No hay trabajos abiertos disponibles.</p>
-        : <ul>{trabajos.map((t) => (
-          <li key={t.id}><Link to={`/pedidos/borradores/${t.id}`}>Trabajo {t.id} · {t.plan_id}</Link></li>
-        ))}</ul>}
+    <section className="pedidos borradores">
+      <TituloSeccion etiqueta="Pedidos para Líder" titulo="Borradores de pedidos"
+        sub={tecnico ? 'Tus trabajos abiertos y los que no tienen técnico: pon referencias y cantidades. El precio lo pone la oficina.'
+          : 'Trabajos abiertos: revisa las líneas, pon el precio y genera el pedido y el TXT.'} />
+      {!tecnico && <p><Link to="/pedidos">Ficheros de pedidos</Link></p>}
+      {error ? <p className="error" role="alert">No se han podido leer los trabajos: {error}</p>
+        : trabajos === null ? <p className="suave">Cargando…</p>
+        : trabajos.length === 0 ? <p>No hay trabajos abiertos a tu alcance.</p>
+        : (
+          <ul className="lista-borradores">
+            {trabajos.map((t) => {
+              const donde = textoCentro(t.planes?.centros)
+              return (
+                <li key={t.id}>
+                  <Link to={`/pedidos/borradores/${t.id}`}>
+                    <span className="mono">{t.plan_id}</span>
+                    {donde && <span> · {donde}</span>}
+                  </Link>
+                  <span className="suave pequeno">Trabajo {t.id}{t.tipo ? ` · ${t.tipo.toLowerCase()}` : ''}</span>
+                </li>
+              )
+            })}
+          </ul>
+        )}
     </section>
   )
 }
 
 function BorradorTrabajo({ cliente, perfil, id }: { cliente: SupabaseClient; perfil: Perfil; id: number }) {
   const tecnico = perfil.rol === 'tecnico'
+  const [recarga, setRecarga] = useState(0)
   const [borrador, setBorrador] = useState<BorradorBD>()
   const [lineas, setLineas] = useState<Linea[]>([])
   const [ocupado, setOcupado] = useState(false)
@@ -54,7 +91,8 @@ function BorradorTrabajo({ cliente, perfil, id }: { cliente: SupabaseClient; per
   const [error, setError] = useState('')
   const [aviso, setAviso] = useState('')
   const [fecha, setFecha] = useState(hoyEnEspana)
-  const claves = useRef({ guardar: new ClaveGuardado(), generar: new ClaveGuardado() })
+  // Guardar cambia el borrador (la revisión va en la huella); generar crea un fichero: bloquea.
+  const claves = useRef({ guardar: new ClaveGuardado(), generar: new ClaveGuardado(undefined, { bloquear: true }) })
 
   useEffect(() => {
     let vivo = true
@@ -63,27 +101,32 @@ function BorradorTrabajo({ cliente, perfil, id }: { cliente: SupabaseClient; per
       if (fallo) { setError(fallo.message); return }
       const datos = data as BorradorBD
       setBorrador(datos)
+      setCambios(false)
+      setError('')
       setLineas(datos.lineas.length ? datos.lineas.map((l) => ({
-        referencia: l.referencia, descripcion: l.descripcion, cantidad: textoCantidad(l.cantidad_centesimas),
+        referencia: l.referencia, descripcion: l.descripcion ?? '', cantidad: textoCantidad(l.cantidad_centesimas),
         precio: l.pvp_centimos == null ? '' : textoPrecio(l.pvp_centimos),
-      })) : [LINEA_VACIA])
+      })) : [lineaNueva()])
     })
     return () => { vivo = false }
-  }, [cliente, id])
+  }, [cliente, id, recarga])
 
   function editar(siguientes: Linea[]) {
     setCambios(true)
+    setAviso('')
     setLineas(siguientes)
   }
+  const cambiarLinea = (i: number, campo: keyof Linea, valor: string) =>
+    editar(lineas.map((l, j) => (j === i ? { ...l, [campo]: valor } : l)))
 
   async function guardar(ev: FormEvent) {
     ev.preventDefault()
     if (!borrador || ocupado) return
     const filas = lineas.map((l) => ({ referencia: l.referencia.trim(), descripcion: l.descripcion.trim(),
       cantidad_centesimas: aCentesimas(l.cantidad), pvp_centimos: tecnico ? null : aCentimos(l.precio) }))
-    if (filas.some((l, i) => !l.referencia || l.cantidad_centesimas == null
+    if (filas.some((l, i) => !l.referencia || l.cantidad_centesimas == null || l.cantidad_centesimas <= 0
       || (!tecnico && lineas[i].precio.trim() !== '' && l.pvp_centimos == null))) {
-      setError('Comprueba la referencia, la cantidad y el precio si lo has introducido.')
+      setError('Cada línea necesita referencia y una cantidad mayor que 0; el precio, si lo pones, en euros (por ejemplo 12,50).')
       return
     }
     const clave = claves.current.guardar
@@ -91,13 +134,17 @@ function BorradorTrabajo({ cliente, perfil, id }: { cliente: SupabaseClient; per
     setOcupado(true)
     setError('')
     setAviso('')
-    const { data, error: fallo } = await cliente.rpc('fn_pedido_borrador_guardar', {
+    const r = await rpcComoUsuario(cliente, perfil.id, 'fn_pedido_borrador_guardar', {
       p_clave: k, p_trabajo_id: id, p_revision: borrador.revision, p_lineas: filas,
     })
     setOcupado(false)
-    if (fallo) { setError(fallo.message); return }
+    if (r.error) {
+      if (esRechazoDefinitivo(r)) clave.olvidar()
+      setError(textoError(r))
+      return
+    }
     clave.olvidar()
-    setBorrador({ ...borrador, revision: Number(data) })
+    setBorrador({ ...borrador, revision: Number(r.data) })
     setCambios(false)
     setAviso('Borrador guardado.')
   }
@@ -105,58 +152,113 @@ function BorradorTrabajo({ cliente, perfil, id }: { cliente: SupabaseClient; per
   async function generar() {
     if (!borrador || ocupado || tecnico || cambios || !fecha) return
     const clave = claves.current.generar
-    const k = clave.para(JSON.stringify([id, borrador.revision, fecha]))
+    let k: string
+    try {
+      k = clave.para(JSON.stringify([id, borrador.revision, fecha]))
+    } catch (e) {
+      if (e instanceof GuardadoPendiente) { setError(e.message); return }
+      throw e
+    }
     setOcupado(true)
     setError('')
     setAviso('')
-    const { error: fallo } = await cliente.rpc('fn_pedido_borrador_generar', {
+    const r = await rpcComoUsuario(cliente, perfil.id, 'fn_pedido_borrador_generar', {
       p_clave: k, p_trabajo_id: id, p_revision: borrador.revision, p_fecha: fecha,
     })
     setOcupado(false)
-    if (fallo) { setError(fallo.message); return }
+    if (r.error) {
+      if (esRechazoDefinitivo(r)) clave.olvidar()
+      setError(textoError(r))
+      return
+    }
     clave.olvidar()
     setBorrador({ ...borrador, bloqueado: true })
-    setAviso('TXT generado. Puedes descargarlo en Ficheros de pedidos.')
+    setAviso('Pedido y TXT generados. Descárgalo en Ficheros de pedidos.')
   }
 
+  const sinPrecio = lineas.filter((l) => aCentimos(l.precio) == null).length
+  const pendienteGenerar = claves.current.generar.hayPendiente()
+
   return (
-    <section className="pedidos">
-      <p><Link to="/pedidos/borradores">Borradores de pedidos</Link></p>
-      <TituloSeccion etiqueta="Pedidos para Líder" titulo={`Trabajo ${id}`} sub={borrador?.plan_id} />
-      {error && <p className="error" role="alert">{error}</p>}
-      {aviso && <p role="status">{aviso}</p>}
-      {!borrador && !error && <p>Cargando.</p>}
+    <section className="pedidos borradores">
+      <p><Link to="/pedidos/borradores">← Borradores de pedidos</Link></p>
+      <TituloSeccion etiqueta="Borrador de pedido" titulo={<span className="mono">{borrador?.plan_id ?? '…'}</span>}
+        sub={`Trabajo ${id}`} />
+      {!borrador && !error && <p className="suave">Cargando…</p>}
+      {borrador?.bloqueado && (
+        <p><Insignia tono="ok" icono="pedido">En un fichero de pedidos</Insignia>{' '}
+          <span className="suave">Ya no se puede cambiar. Para corregirlo, administración retira el fichero.</span></p>
+      )}
       {borrador && (
         <form aria-label="Borrador de pedido" onSubmit={(ev) => void guardar(ev)}>
-          <fieldset disabled={ocupado || borrador.bloqueado}>
-            {lineas.map((linea, i) => (
-              <fieldset key={i}>
-                <legend>Línea {i + 1}</legend>
-                {(['referencia', 'descripcion', 'cantidad', ...(tecnico ? [] : ['precio'])] as (keyof Linea)[]).map((campo) => (
-                  <label key={campo} className="campo">
-                    {{ referencia: 'Referencia', descripcion: 'Descripción', cantidad: 'Cantidad', precio: 'Precio unitario (€)' }[campo]}
-                    <input value={linea[campo]} onChange={(ev) =>
-                      editar(lineas.map((l, j) => j === i ? { ...l, [campo]: ev.target.value } : l))} />
-                  </label>
+          <fieldset className="sin-marco" disabled={ocupado || borrador.bloqueado || pendienteGenerar}>
+            <table className="lineas-pedido">
+              <thead><tr>
+                <th>Referencia</th><th>Descripción</th><th className="num">Cantidad</th>
+                {!tecnico && <th className="num">Precio unitario (€)</th>}
+                <th><span className="solo-lector">Quitar</span></th>
+              </tr></thead>
+              <tbody>
+                {lineas.map((l, i) => (
+                  <tr key={i}>
+                    <td><label><span className="etiqueta-movil" aria-hidden="true">Referencia</span>
+                      <input aria-label={`Referencia, línea ${i + 1}`} value={l.referencia} autoCapitalize="characters"
+                        onChange={(e) => cambiarLinea(i, 'referencia', e.target.value)} /></label></td>
+                    <td><label><span className="etiqueta-movil" aria-hidden="true">Descripción</span>
+                      <input aria-label={`Descripción, línea ${i + 1}`} value={l.descripcion}
+                        onChange={(e) => cambiarLinea(i, 'descripcion', e.target.value)} /></label></td>
+                    <td className="num"><label><span className="etiqueta-movil" aria-hidden="true">Cantidad</span>
+                      <input aria-label={`Cantidad, línea ${i + 1}`} inputMode="decimal" value={l.cantidad}
+                        onChange={(e) => cambiarLinea(i, 'cantidad', e.target.value)} /></label></td>
+                    {!tecnico && (
+                      <td className="num"><label><span className="etiqueta-movil" aria-hidden="true">Precio unitario (€)</span>
+                        <input aria-label={`Precio unitario, línea ${i + 1}`} inputMode="decimal" value={l.precio}
+                          onChange={(e) => cambiarLinea(i, 'precio', e.target.value)} /></label></td>
+                    )}
+                    <td>
+                      <button type="button" className="secundario" disabled={lineas.length === 1}
+                        onClick={() => editar(lineas.filter((_, j) => j !== i))}>Quitar</button>
+                    </td>
+                  </tr>
                 ))}
-                <button type="button" className="secundario" disabled={lineas.length < 2}
-                  onClick={() => editar(lineas.filter((_, j) => j !== i))}>Quitar línea</button>
-              </fieldset>
-            ))}
+              </tbody>
+            </table>
             <div className="botones">
-              <button type="button" className="secundario" onClick={() => editar([...lineas, LINEA_VACIA])}>Añadir línea</button>
-              <button type="submit">Guardar borrador</button>
+              <button type="button" className="secundario" onClick={() => editar([...lineas, lineaNueva()])}>Añadir línea</button>
+              <button type="submit">{ocupado ? 'Guardando…' : 'Guardar borrador'}</button>
+              {!tecnico && <TotalPedido lineas={lineas} />}
             </div>
-            {!tecnico && borrador.revision > 0 && (
-              <div className="botones">
-                <label className="campo">Fecha del pedido<input type="date" value={fecha} onChange={(ev) => setFecha(ev.target.value)} /></label>
-                <button type="button" disabled={cambios || !fecha}
-                  onClick={() => void generar()}>Generar TXT</button>
-              </div>
-            )}
+            {tecnico && <p className="suave pequeno">Si cambias la cantidad de una referencia, se conserva el precio que ya tuviera.</p>}
           </fieldset>
+
+          {!tecnico && !borrador.bloqueado && (
+            <fieldset className="bloque pedido">
+              <legend>Generar el pedido y el TXT</legend>
+              <label className="campo fecha-pedido">Fecha del pedido
+                <input type="date" value={fecha} disabled={ocupado || pendienteGenerar} onChange={(e) => setFecha(e.target.value)} />
+              </label>
+              {borrador.revision === 0 || cambios ? <p className="suave pequeno">Guarda el borrador antes de generar.</p>
+                : sinPrecio > 0 ? <p className="suave pequeno">{sinPrecio === 1 ? 'Falta el precio de 1 línea' : `Falta el precio de ${sinPrecio} líneas`}: ponlo y guarda.</p>
+                : null}
+              <div className="botones">
+                <button type="button" disabled={ocupado || borrador.revision === 0 || cambios || sinPrecio > 0 || !fecha}
+                  onClick={() => void generar()}>Generar pedido y TXT</button>
+              </div>
+            </fieldset>
+          )}
         </form>
       )}
+      {error && (
+        <div className="error" role="alert">
+          <p>{error}</p>
+          {error.startsWith(CAMBIADO) && (
+            <button type="button" className="secundario" onClick={() => setRecarga((n) => n + 1)}>
+              Volver a cargar (se pierden tus cambios sin guardar)
+            </button>
+          )}
+        </div>
+      )}
+      {aviso && <p role="status">{aviso}</p>}
       {!tecnico && borrador?.bloqueado && <p><Link to="/pedidos">Ver ficheros de pedidos</Link></p>}
     </section>
   )

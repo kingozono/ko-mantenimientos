@@ -66,3 +66,9 @@
 .cerrar-trabajo-confirmar { display: flex; flex-direction: column; gap: var(--esp-2); max-width: 22rem; padding: var(--esp-2) 0; }
 .cerrar-trabajo-confirmar label { display: flex; flex-direction: column; gap: var(--esp-1); font-size: 0.9rem; }
 .cerrar-trabajo-confirmar .botones { margin: 0; }
+/* Borradores de pedidos (#162, #165): lista de trabajos tocable en el móvil */
+.lista-borradores { list-style: none; padding: 0; margin: 0; display: flex; flex-direction: column; gap: var(--esp-2); }
+.lista-borradores li { background: var(--color-superficie); border: 1px solid var(--color-borde); border-radius: var(--radio-tarjeta);
+  padding: var(--esp-2) var(--esp-4); display: flex; flex-direction: column; gap: 2px; }
+.lista-borradores a { min-height: var(--toque); display: flex; align-items: center; flex-wrap: wrap; font-weight: var(--peso-medio); }
+.borradores .error p { margin: 0 0 var(--esp-2); }

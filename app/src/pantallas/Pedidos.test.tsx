@@ -449,23 +449,102 @@ describe('Ficheros de pedidos', () => {
     expect(await screen.findByRole('heading', { name: 'Solo para la oficina' })).toBeInTheDocument()
   })
 
-  it('el técnico guarda cantidades del borrador sin enviar un precio', async () => {
-    const { f } = montar('/pedidos/borradores/1', { rol: 'tecnico', rpc: async (fn) => {
-      if (fn === 'fn_pedido_borrador_abrir') return ok({
-        plan_id: '9001-01-01', revision: 1, bloqueado: false,
-        lineas: [{ referencia: 'ART-1', descripcion: 'Servicio ficticio', cantidad_centesimas: 100, pvp_centimos: 1250 }],
-      })
-      return ok(2)
-    } })
-    const cantidad = await screen.findByLabelText('Cantidad')
-    await userEvent.clear(cantidad)
-    await userEvent.type(cantidad, '2')
-    expect(screen.queryByLabelText('Precio unitario (€)')).not.toBeInTheDocument()
-    expect(screen.queryByRole('button', { name: 'Generar TXT' })).not.toBeInTheDocument()
-    await userEvent.click(screen.getByRole('button', { name: 'Guardar borrador' }))
-    expect(await screen.findByRole('status')).toHaveTextContent('Borrador guardado')
-    expect(llamadas(f, 'fn_pedido_borrador_guardar')[0].a.p_lineas).toEqual([
-      { referencia: 'ART-1', descripcion: 'Servicio ficticio', cantidad_centesimas: 200, pvp_centimos: null },
-    ])
+  describe('borradores de pedidos (#162, #165)', () => {
+    const BORRADOR = {
+      plan_id: '9001-01-01', revision: 1, bloqueado: false,
+      lineas: [{ referencia: 'ART-1', descripcion: 'Servicio ficticio', cantidad_centesimas: 100, pvp_centimos: 1250 }],
+    }
+    const trabajos = [{ id: 7, plan_id: '9001-01-01', tipo: 'MANTENIMIENTO', estado: 'ABIERTO', tecnico_id: null,
+      planes: { centros: { nombre: 'Centro ficticio 01', poblacion: 'Municipio A', clientes: { nombre: 'Cliente ficticio' } } } }]
+
+    it('lista: plan con cliente y centro, enlace al borrador', async () => {
+      montar('/pedidos/borradores', { rol: 'tecnico', tablas: { trabajos } })
+      const enlace = await screen.findByRole('link', { name: /9001-01-01/ })
+      expect(enlace).toHaveTextContent('9001-01-01 · Cliente ficticio · Centro ficticio 01, Municipio A')
+      expect(enlace).toHaveAttribute('href', '/pedidos/borradores/7')
+    })
+
+    it('el técnico guarda cantidades sin enviar precio y no ve precio ni generar', async () => {
+      const { f } = montar('/pedidos/borradores/1', { rol: 'tecnico', rpc: async (fn) => {
+        if (fn === 'fn_pedido_borrador_abrir') return ok(BORRADOR)
+        return ok(2)
+      } })
+      const cantidad = await screen.findByLabelText('Cantidad, línea 1')
+      await userEvent.clear(cantidad)
+      await userEvent.type(cantidad, '2')
+      expect(screen.queryByLabelText('Precio unitario, línea 1')).not.toBeInTheDocument()
+      expect(screen.queryByRole('button', { name: 'Generar pedido y TXT' })).not.toBeInTheDocument()
+      await userEvent.click(screen.getByRole('button', { name: 'Guardar borrador' }))
+      expect(await screen.findByRole('status')).toHaveTextContent('Borrador guardado')
+      const g = llamadas(f, 'fn_pedido_borrador_guardar')
+      expect(g[0].a.p_lineas).toEqual([
+        { referencia: 'ART-1', descripcion: 'Servicio ficticio', cantidad_centesimas: 200, pvp_centimos: null },
+      ])
+      expect(g[0].a.p_revision).toBe(1)
+      expect(g[0].cab).toEqual({ Authorization: TOKEN })   // escritura con la sesión de quien la hace
+    })
+
+    it('oficina: generar pide guardar antes y precio en todas las líneas; el reintento lleva la misma clave', async () => {
+      let fallos = 1
+      let rev = 1
+      const { f } = montar('/pedidos/borradores/1', { rpc: async (fn) => {
+        if (fn === 'fn_pedido_borrador_abrir') return ok(BORRADOR)
+        if (fn === 'fn_pedido_borrador_guardar') return ok(++rev)
+        if (fn === 'fn_pedido_borrador_generar') {
+          if (fallos-- > 0) return { data: null, error: { message: 'Failed to fetch' }, status: 0 }
+          return ok([FICHERO])
+        }
+        return ok(1)
+      } })
+      const generar = await screen.findByRole('button', { name: 'Generar pedido y TXT' })
+      expect(generar).toBeEnabled()
+      await userEvent.click(screen.getByRole('button', { name: 'Añadir línea' }))
+      expect(screen.getByRole('button', { name: 'Generar pedido y TXT' })).toBeDisabled()
+      expect(screen.getByText('Guarda el borrador antes de generar.')).toBeInTheDocument()
+      await userEvent.type(screen.getByLabelText('Referencia, línea 2'), 'ART-2')
+      await userEvent.click(screen.getByRole('button', { name: 'Guardar borrador' }))
+      expect(await screen.findByText(/Falta el precio de 1 línea/)).toBeInTheDocument()
+      expect(screen.getByRole('button', { name: 'Generar pedido y TXT' })).toBeDisabled()
+      await userEvent.type(screen.getByLabelText('Precio unitario, línea 2'), '3,5')
+      await userEvent.click(screen.getByRole('button', { name: 'Guardar borrador' }))
+      await waitFor(() => expect(llamadas(f, 'fn_pedido_borrador_guardar')).toHaveLength(2))
+      expect(llamadas(f, 'fn_pedido_borrador_guardar')[1].a.p_lineas).toEqual([
+        { referencia: 'ART-1', descripcion: 'Servicio ficticio', cantidad_centesimas: 100, pvp_centimos: 1250 },
+        { referencia: 'ART-2', descripcion: 'Mantenimiento equipos de ozono', cantidad_centesimas: 100, pvp_centimos: 350 },
+      ])
+      await waitFor(() => expect(screen.getByRole('button', { name: 'Generar pedido y TXT' })).toBeEnabled())
+      await userEvent.click(screen.getByRole('button', { name: 'Generar pedido y TXT' }))
+      expect(await screen.findByRole('alert')).toHaveTextContent('Sin conexión')
+      await userEvent.click(screen.getByRole('button', { name: 'Generar pedido y TXT' }))
+      expect(await screen.findByRole('status')).toHaveTextContent('Pedido y TXT generados')
+      const gen = llamadas(f, 'fn_pedido_borrador_generar')
+      expect(gen).toHaveLength(2)
+      expect(gen[1].a.p_clave).toBe(gen[0].a.p_clave)
+      expect(gen[1].a.p_revision).toBe(3)
+      expect(screen.getByText('En un fichero de pedidos')).toBeInTheDocument()
+    })
+
+    it('si otro cambió el borrador, ofrece volver a cargarlo', async () => {
+      let rev = 1
+      const { f } = montar('/pedidos/borradores/1', { rol: 'tecnico', rpc: async (fn) => {
+        if (fn === 'fn_pedido_borrador_abrir') return ok({ ...BORRADOR, revision: rev })
+        rev = 2
+        return { data: null, error: { message: 'El borrador ha cambiado. Vuelve a abrirlo antes de guardar' }, status: 400 }
+      } })
+      await userEvent.type(await screen.findByLabelText('Cantidad, línea 1'), '0')
+      await userEvent.click(screen.getByRole('button', { name: 'Guardar borrador' }))
+      expect(await screen.findByRole('alert')).toHaveTextContent('El borrador ha cambiado')
+      await userEvent.click(screen.getByRole('button', { name: /Volver a cargar/ }))
+      await waitFor(() => expect(llamadas(f, 'fn_pedido_borrador_abrir')).toHaveLength(2))
+      await waitFor(() => expect(screen.queryByRole('alert')).not.toBeInTheDocument())
+      expect(screen.getByLabelText('Cantidad, línea 1')).toHaveValue('1')
+    })
+
+    it('un trabajo ya en un fichero se ve pero no se edita', async () => {
+      montar('/pedidos/borradores/1', { rpc: async () => ok({ ...BORRADOR, bloqueado: true }) })
+      expect(await screen.findByText('En un fichero de pedidos')).toBeInTheDocument()
+      expect(screen.getByLabelText('Cantidad, línea 1')).toBeDisabled()
+      expect(screen.queryByRole('button', { name: 'Generar pedido y TXT' })).not.toBeInTheDocument()
+    })
   })
 })

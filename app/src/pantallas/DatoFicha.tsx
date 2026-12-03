@@ -9,7 +9,7 @@ import { Insignia } from '../componentes/ui/Piezas'
 import { CampoDato } from '../componentes/CampoDato'
 import {
   CAMPOS_CORRECCION, DEF, ETIQUETA_CORRECCION, aTexto, camposDe, crear, datosAlta, diferencias, editar, inicioAlta,
-  esCambioAjeno, esTabla, leerHijos, leerHistorial, leerPropuestas, leerRegistro, mostrar, proponer,
+  esCambioAjeno, esTabla, leerHijos, leerHistorial, leerPropuestas, leerRegistro, listar, mostrar, proponer,
   type CampoCorreccion, type EntradaHistorial, type Fila, type Tabla,
 } from '../lib/datosMaestros'
 import { ClaveGuardado, GuardadoPendiente, esRechazoDefinitivo, textoError } from '../lib/escritura'
@@ -276,11 +276,13 @@ export function DatoAlta({ cliente, perfil }: { cliente: SupabaseClient; perfil:
     return <section><h1>Solo para administración</h1><p>Las altas de datos maestros las hace administración.</p></section>
   }
   const padre = tabla === 'centros' ? params.get('cliente_id') : tabla === 'planes' || tabla === 'equipos' ? params.get('centro_id') : null
-  if ((tabla === 'centros' || tabla === 'planes' || tabla === 'equipos') && !padre) {
+  // Planes y equipos (#171): sin centro, primero se elige el centro.
+  if ((tabla === 'planes' || tabla === 'equipos') && !padre) return <ElegirCentro cliente={cliente} tabla={tabla} />
+  if (tabla === 'centros' && !padre) {
     return (
       <section><h1>Nuevo {DEF[tabla].singular}</h1>
-        <p>{tabla === 'centros' ? 'Da de alta el centro desde la ficha de su cliente.' : `Da de alta el ${DEF[tabla].singular} desde la ficha de su centro.`}</p>
-        <p><Link to={`/datos?tabla=${tabla === 'centros' ? 'clientes' : 'centros'}`}>Ir a la lista</Link></p>
+        <p>Da de alta el centro desde la ficha de su cliente.</p>
+        <p><Link to="/datos?tabla=clientes">Ir a la lista</Link></p>
       </section>
     )
   }
@@ -292,6 +294,62 @@ export function DatoAlta({ cliente, perfil }: { cliente: SupabaseClient; perfil:
 }
 
 type Borrador = { textos: Record<string, string>; tocados: string[] }
+
+const sinAcentos = (t: string) => t.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase()
+const MAX_CENTROS = 50
+
+/** Primer paso del alta de un plan o un equipo desde su pestaña (#171): buscar y elegir el centro. */
+function ElegirCentro({ cliente, tabla }: { cliente: SupabaseClient; tabla: 'planes' | 'equipos' }) {
+  const [centros, setCentros] = useState<Fila[] | null>(null)
+  const [error, setError] = useState('')
+  const [q, setQ] = useState('')
+  useEffect(() => {
+    let vivo = true
+    listar(cliente, 'centros').then((f) => { if (vivo) setCentros(f.filter((c) => c.activo !== false)) })
+      .catch((e: Error) => { if (vivo) setError(e.message) })
+    return () => { vivo = false }
+  }, [cliente])
+  const texto = sinAcentos(q.trim())
+  const encontrados = (centros ?? []).filter((c) => !texto || sinAcentos(`${DEF.centros.titulo(c)} ${DEF.centros.detalle(c)}`).includes(texto))
+  return (
+    <section className="datos ficha-dato">
+      <p className="suave pequeno"><Link to={`/datos?tabla=${tabla}`}>← {DEF[tabla].etiqueta}</Link></p>
+      <TituloSeccion etiqueta="Alta" titulo={`Nuevo ${DEF[tabla].singular}`} sub="Primero, el centro donde está." />
+      <label className="campo">Buscar el centro
+        <input type="search" value={q} autoFocus placeholder="Código del cliente, cliente, centro o población"
+          onChange={(e) => setQ(e.target.value)} />
+      </label>
+      {error ? <p className="error" role="alert">No se han podido leer los centros: {error}</p>
+        : centros === null ? <p className="suave">Cargando…</p>
+        : encontrados.length === 0 ? <p>Ningún centro activo coincide.</p>
+        : (
+          <>
+            {encontrados.length > MAX_CENTROS && (
+              <p className="suave pequeno">{MAX_CENTROS} de {encontrados.length}: escribe más para afinar.</p>
+            )}
+            <ul className="lista-datos" aria-label="Centros">
+              {encontrados.slice(0, MAX_CENTROS).map((c) => (
+                <li key={String(c.id)}>
+                  <Link to={`/datos/${tabla}/nuevo?centro_id=${encodeURIComponent(String(c.id))}`}>{DEF.centros.titulo(c)}</Link>
+                  <span className="suave pequeno"> · {DEF.centros.detalle(c)}</span>
+                </li>
+              ))}
+            </ul>
+          </>
+        )}
+    </section>
+  )
+}
+
+/** Número de serie para comparar: solo letras y cifras, en mayúsculas («fic 0001» = «FIC-0001»). */
+const serieComparable = (s: unknown) => String(s ?? '').toUpperCase().replace(/[^0-9A-Z]/g, '')
+
+/** Equipos activos del centro con ese número de serie (aviso; la regla definitiva es #152). */
+function mismaSerie(equipos: Fila[], serie: string): Fila[] {
+  const s = serieComparable(serie)
+  if (!s) return []
+  return equipos.filter((e) => e.activo !== false && serieComparable(e.numero_serie) === s)
+}
 
 function Alta({ cliente, perfil, tabla, padre, inicial }: {
   cliente: SupabaseClient; perfil: Perfil; tabla: Tabla; padre: string | null; inicial?: Record<string, string>
@@ -314,6 +372,16 @@ function Alta({ cliente, perfil, tabla, padre, inicial }: {
   const [sinConfirmar, setSinConfirmar] = useState(pendiente != null)
   const [ocupado, setOcupado] = useState(false)
   const [error, setError] = useState<string | null>(null)
+  const [equiposCentro, setEquiposCentro] = useState<Fila[]>([])
+
+  useEffect(() => {
+    if (tabla !== 'equipos' || !padre) return
+    let vivo = true
+    leerHijos(cliente, 'centros', padre)
+      .then((hijos) => { if (vivo) setEquiposCentro(hijos.find((h) => h.tabla === 'equipos')?.filas ?? []) })
+      .catch(() => { /* el aviso es una ayuda: sin él, el alta sigue */ })
+    return () => { vivo = false }
+  }, [cliente, padre, tabla])
 
   useEffect(() => {
     if (!padre) return
@@ -330,6 +398,8 @@ function Alta({ cliente, perfil, tabla, padre, inicial }: {
 
   if (padre && filaPadre === undefined) return <p className="suave">Cargando…</p>
   if (padre && filaPadre === null) return <section><h1>Nuevo {def.singular}</h1><p className="error">No existe el {DEF[tablaPadre].singular} {padre}.</p></section>
+
+  const repetidos = tabla === 'equipos' ? mismaSerie(equiposCentro, textos.numero_serie ?? '') : []
 
   async function guardar(ev: FormEvent) {
     ev.preventDefault()
@@ -384,6 +454,14 @@ function Alta({ cliente, perfil, tabla, padre, inicial }: {
             <CampoDato key={c.nombre} campo={c} valor={textos[c.nombre] ?? ''} desactivado={ocupado || sinConfirmar}
               cambiar={(v) => { setTextos((t) => ({ ...t, [c.nombre]: v })); setTocados((x) => new Set(x).add(c.nombre)) }} />
           ))}
+          {repetidos.length > 0 && (
+            <p className="aviso-linea" role="status">
+              En este centro ya hay {repetidos.length === 1 ? 'un equipo activo' : `${repetidos.length} equipos activos`} con ese número de serie:{' '}
+              {repetidos.map((e, i) => (
+                <span key={String(e.id)}>{i > 0 && ', '}<Link to={`/datos/equipos/${encodeURIComponent(String(e.id))}`}>{DEF.equipos.titulo(e)}</Link></span>
+              ))}. Comprueba que no es el mismo antes de darlo de alta.
+            </p>
+          )}
           <div className="botones">
             <button type="submit" disabled={ocupado}>{ocupado ? 'Guardando…' : sinConfirmar ? 'Comprobar y dar de alta' : 'Dar de alta'}</button>
           </div>

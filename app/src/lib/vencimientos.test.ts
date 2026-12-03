@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { SIN_FILTROS, SIN_PRIORIDAD, SIN_ZONA, esProvincia, fechaCorta, filtrar, opciones, ordenar, unir, zonaNivel1, zonaNivel2, type FilaVista } from './vencimientos'
+import { SIN_FILTROS, SIN_PRIORIDAD, SIN_ZONA, esProvincia, fechaCorta, filtrar, opciones, ordenDeParam, ordenar, unir, zonaNivel1, zonaNivel2, type FilaVista } from './vencimientos'
 import { CENTROS, VISTA, ZONAS } from '../pruebas/vencimientosFicticios'
 
 const filas = unir(VISTA, CENTROS, ZONAS)
@@ -19,6 +19,36 @@ describe('vencimientos', () => {
   })
   it('orden: prioridad (P1 primero, sin prioridad al final) y después días', () => {
     expect(ids(ordenar(filas))).toEqual(['9001-01-02', '9001-03-01', '9001-01-01', '9001-03-02', '9001-02-02', '9001-02-01'])
+  })
+  describe('ordenar por vencimiento o por zona de nivel 2 (#159)', () => {
+    // Además de las seis filas: un empate de fecha en 48.01 y un centro con solo provincia (sin nivel 2).
+    const extra = unir([
+      { ...VISTA[0], plan_id: '9001-04-01', centro_id: 4, vencimiento: '2026-12-15', prioridad: 'P3' },
+      { ...VISTA[0], plan_id: '9001-05-01', centro_id: 5, vencimiento: '2026-10-01', prioridad: 'P1' },
+    ], [
+      { id: 4, nombre: 'Centro ficticio 04', poblacion: 'Municipio A', zona_codigo: '48.01', clientes: { nombre: 'Cliente ficticio' } },
+      { id: 5, nombre: 'Centro ficticio 05', poblacion: 'Municipio A', zona_codigo: '48', clientes: { nombre: 'Cliente ficticio' } },
+    ], ZONAS)
+    const todas = [...extra, ...filas]
+
+    it('vencimiento: el más antiguo primero sin mirar la prioridad; empate por plan; sin fecha al final', () => {
+      expect(ids(ordenar(todas, 'vencimiento'))).toEqual(
+        ['9001-01-02', '9001-05-01', '9001-03-01', '9001-03-02', '9001-01-01', '9001-04-01', '9001-02-02', '9001-02-01'])
+    })
+    it('zona: NN.NN ascendente (la subzona 48.01.02 cuenta como 48.01), vencimiento dentro, sin zona de nivel 2 al final', () => {
+      expect(ids(ordenar(todas, 'zona'))).toEqual(
+        ['9001-01-02', '9001-01-01', '9001-04-01', '9001-02-02', '9001-02-01', '9001-05-01', '9001-03-01', '9001-03-02'])
+    })
+    it('el resultado no depende del orden de llegada (desempate estable por plan)', () => {
+      for (const o of ['prioridad', 'vencimiento', 'zona'] as const)
+        expect(ids(ordenar([...todas].reverse(), o))).toEqual(ids(ordenar(todas, o)))
+    })
+    it('sin orden o con uno desconocido en la dirección: por prioridad, como siempre', () => {
+      expect(ordenDeParam(null)).toBe('prioridad')
+      expect(ordenDeParam('otro')).toBe('prioridad')
+      expect(ordenDeParam('zona')).toBe('zona')
+      expect(ids(ordenar(filas))).toEqual(ids(ordenar(filas, 'prioridad')))
+    })
   })
   it('filtra por estado, prioridad (también «sin») y zona (también «sin»)', () => {
     expect(ids(filtrar(filas, { ...SIN_FILTROS, estado: ['VENCIDO'] }))).toEqual(['9001-01-02', '9001-03-02'])

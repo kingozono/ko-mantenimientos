@@ -33,6 +33,33 @@ describe('Pantalla de vencimientos', () => {
     expect(screen.getAllByText('Reclama')).toHaveLength(1)
   })
 
+  it('ordenar por zona o vencimiento conserva los filtros y los planes marcados (#159)', async () => {
+    montar({}, '/vencimientos?prioridad=P1,P3,sin')
+    expect(await screen.findByText('5 de 6 planes')).toBeInTheDocument()
+    const u = userEvent.setup()
+    await u.click(screen.getByRole('checkbox', { name: 'Elegir 9001-02-02' }))
+    await u.selectOptions(screen.getByLabelText('Ordenar por'), 'zona')
+    expect(screen.getByText('5 de 6 planes')).toBeInTheDocument()
+    expect(planesEnPantalla()).toEqual(['9001-01-02', '9001-02-02', '9001-02-01', '9001-03-01', '9001-03-02'])
+    expect(screen.getByRole('checkbox', { name: 'Elegir 9001-02-02' })).toBeChecked()
+    // Quitar filtros no quita el orden.
+    await u.click(screen.getByRole('button', { name: 'Quitar filtros' }))
+    expect(await screen.findByText('6 planes')).toBeInTheDocument()
+    expect(planesEnPantalla()).toEqual(['9001-01-02', '9001-01-01', '9001-02-02', '9001-02-01', '9001-03-01', '9001-03-02'])
+    await u.selectOptions(screen.getByLabelText('Ordenar por'), 'vencimiento')
+    expect(planesEnPantalla()).toEqual(['9001-01-02', '9001-03-01', '9001-03-02', '9001-01-01', '9001-02-02', '9001-02-01'])
+    expect(screen.getByRole('checkbox', { name: 'Elegir 9001-02-02' })).toBeChecked()
+    await u.selectOptions(screen.getByLabelText('Ordenar por'), 'prioridad')
+    expect(planesEnPantalla()).toEqual(['9001-01-02', '9001-03-01', '9001-01-01', '9001-03-02', '9001-02-02', '9001-02-01'])
+  })
+
+  it('el orden se lee de la dirección (?orden=vencimiento)', async () => {
+    montar({}, '/vencimientos?orden=vencimiento')
+    expect(await screen.findByText('6 planes')).toBeInTheDocument()
+    expect(screen.getByLabelText('Ordenar por')).toHaveValue('vencimiento')
+    expect(planesEnPantalla()).toEqual(['9001-01-02', '9001-03-01', '9001-03-02', '9001-01-01', '9001-02-02', '9001-02-01'])
+  })
+
   it('cifras del resumen: vencidos, en 7 días, P1 y reclaman (de todos los planes, no de los filtrados)', async () => {
     montar({}, '/vencimientos?estado=AL%20D%C3%8DA')
     const resumen = await screen.findByLabelText('Resumen de vencimientos')

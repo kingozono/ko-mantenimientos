@@ -117,11 +117,33 @@ export function filtrar(filas: Fila[], f: Filtros): Fila[] {
   )
 }
 
-/** Orden: prioridad (P1 primero, sin prioridad al final), después días (menos días primero) y plan. */
-export function ordenar(filas: Fila[]): Fila[] {
+/** Órdenes del listado (#159): prioridad (el de siempre), vencimiento o zona de nivel 2. */
+export type Orden = 'prioridad' | 'vencimiento' | 'zona'
+export const ORDENES: { valor: Orden; texto: string }[] = [
+  { valor: 'prioridad', texto: 'Prioridad' },
+  { valor: 'vencimiento', texto: 'Vencimiento (más antiguo primero)' },
+  { valor: 'zona', texto: 'Zona y vencimiento' },
+]
+export const ordenDeParam = (v: string | null): Orden => (v === 'vencimiento' || v === 'zona' ? v : 'prioridad')
+
+/** Zona de nivel 2 (NN.NN) de la fila, o '' si el centro no la tiene (sin zona o solo provincia). */
+const zona2 = (x: Fila) => (/^\d{2}\.\d{2}$/.test(x.zona) ? x.zona : '')
+/** Compara dos textos dejando los vacíos al final. */
+const vaciosAlFinal = (a: string, b: string) => (a === b ? 0 : !a ? 1 : !b ? -1 : a < b ? -1 : 1)
+
+/**
+ * prioridad: P1 primero (sin prioridad al final), después días (menos días primero) y plan.
+ * vencimiento: fecha ascendente sin mirar la prioridad; sin fecha al final; empate por plan.
+ * zona: zona de nivel 2 ascendente (sin zona al final) y dentro, por vencimiento; empate por plan.
+ */
+export function ordenar(filas: Fila[], orden: Orden = 'prioridad'): Fila[] {
+  const plan = (a: Fila, b: Fila) => a.plan_id.localeCompare(b.plan_id)
+  const venc = (a: Fila, b: Fila) => vaciosAlFinal(a.vencimiento ?? '', b.vencimiento ?? '')
+  if (orden === 'vencimiento') return [...filas].sort((a, b) => venc(a, b) || plan(a, b))
+  if (orden === 'zona') return [...filas].sort((a, b) => vaciosAlFinal(zona2(a), zona2(b)) || venc(a, b) || plan(a, b))
   const p = (x: Fila) => (x.prioridad ? Number(x.prioridad.slice(1)) : 99)
   const d = (x: Fila) => (x.dias ?? Number.POSITIVE_INFINITY)
-  return [...filas].sort((a, b) => p(a) - p(b) || d(a) - d(b) || a.plan_id.localeCompare(b.plan_id))
+  return [...filas].sort((a, b) => p(a) - p(b) || d(a) - d(b) || plan(a, b))
 }
 
 export function opciones(filas: Fila[]) {

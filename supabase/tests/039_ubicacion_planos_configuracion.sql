@@ -101,7 +101,7 @@ select is((select activado_por from public.centros_planos where id='00000000-000
  '00000000-0000-0000-0000-00000000ad02'::uuid,'La activacion guarda su autor');
 select is((select count(*) from public.eventos where tabla='centros_planos'
  and tipo in ('plano_retirar','plano_activar') and autor='00000000-0000-0000-0000-00000000ad02'),
- 2::bigint,'Retirada y activacion registran eventos con autor');
+ 3::bigint,'Las activaciones y retiradas registran eventos con autor');
 select is((select datos ->> 'sustituido_por' from public.eventos
  where tabla='centros_planos' and registro_id='00000000-0000-0000-0000-00000000ad10'
  and tipo='plano_retirar'), '00000000-0000-0000-0000-00000000ad11',

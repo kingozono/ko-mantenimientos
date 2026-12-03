@@ -10,7 +10,10 @@ import { hoyEnEspana } from '../lib/salidas'
 import { FotosRegistro } from '../componentes/FotosRegistro'
 import { TituloSeccion } from '../componentes/ui/Seccion'
 import { Insignia, type TonoInsignia } from '../componentes/ui/Piezas'
-import { cargarTrabajo, resumenDetalle, TEXTO_NIVEL, TEXTO_SITUACION, yaRecogido, type TrabajoRecogida } from '../lib/recogida'
+import {
+  cargarAyudaIdentificar, cargarTrabajo, modeloDe, normalizar, resumenDetalle, TEXTO_NIVEL, TEXTO_SITUACION, yaRecogido,
+  type AyudaIdentificar, type EquipoConocido, type TrabajoRecogida,
+} from '../lib/recogida'
 
 type Estado =
   | { tipo: 'cargando' }
@@ -75,6 +78,16 @@ function PantallaRecogida({ cliente, trabajoId }: { cliente: SupabaseClient; tra
   }, [cliente, trabajoId])
   useEffect(() => leer(), [leer])
 
+  // Equipos conocidos y catálogo (#152): se releen con cada lectura del trabajo; si fallan, se teclea.
+  const [ayuda, setAyuda] = useState<AyudaIdentificar>({ conocidos: [], modelos: [] })
+  const lecturaTrabajo = estado.tipo === 'ok' ? estado.trabajo : null
+  useEffect(() => {
+    if (!lecturaTrabajo) return
+    let vivo = true
+    cargarAyudaIdentificar(cliente, trabajoId).then((a) => { if (vivo) setAyuda(a) }).catch(() => { /* se teclea */ })
+    return () => { vivo = false }
+  }, [cliente, trabajoId, lecturaTrabajo])
+
   const delTrabajo = anotaciones.filter((a) => Number(a.args.trabajo_id) === trabajoId)
   // Confirmada por el servidor después de la última lectura: se vuelve a leer el trabajo.
   const nuevasConfirmadas = delTrabajo.filter((a) => a.estado === 'REGISTRADA' && !reflejadas.has(a.clave))
@@ -118,14 +131,36 @@ function PantallaRecogida({ cliente, trabajoId }: { cliente: SupabaseClient; tra
     'Recogida anotada. Se envía sola en cuanto haya cobertura.',
   )
 
+  // Lo ya elegido en este móvil y aún no reflejado no se vuelve a ofrecer.
+  const elegidos = new Set(identificaciones.filter((a) => a.estado !== 'RECHAZADA' && a.estado !== 'CONFLICTO' && a.args.equipo_id != null)
+    .map((a) => Number(a.args.equipo_id)))
+  const disponibles = ayuda.conocidos.filter((e) => !elegidos.has(e.equipo_id))
+  const modelos = ayuda.modelos
+  const modeloElegido = modeloDe(modelos, modelo)
+  // Lo tecleado coincide con un equipo de la lista: se identifica ese, sin duplicar.
+  const yaConocido = modeloElegido && normalizar(serie)
+    ? disponibles.find((e) => e.modelo_id === modeloElegido.id && normalizar(e.numero_serie) === normalizar(serie))
+    : undefined
+  const texto = (m: string | null, s: string | null) => `${m ?? 'Equipo'}${s ? ` · nº ${s}` : ''}`
+
+  const esEste = (e: EquipoConocido) => hacer(
+    () => anotar('trabajo_identificar',
+      { trabajo_id: trabajoId, equipo_id: e.equipo_id, modelo: e.modelo, numero_serie: e.numero_serie },
+      `Equipo identificado · ${texto(e.modelo, e.numero_serie)} · ${etiqueta}`),
+    'Equipo anotado.',
+  )
+
   const identificar = (ev: FormEvent) => {
     ev.preventDefault()
     const m = modelo.trim()
     if (!m) return
+    if (yaConocido) { void esEste(yaConocido); setModelo(''); setSerie(''); return }
     const s = serie.trim()
+    const nombre = modeloElegido?.nombre ?? m
     void hacer(async () => {
-      await anotar('trabajo_identificar', { trabajo_id: trabajoId, modelo: m, numero_serie: s || null },
-        `Equipo identificado · ${m}${s ? ` · ${s}` : ''} · ${etiqueta}`)
+      await anotar('trabajo_identificar',
+        { trabajo_id: trabajoId, modelo: nombre, numero_serie: s || null, ...(modeloElegido ? { modelo_id: modeloElegido.id } : {}) },
+        `Equipo identificado · ${texto(nombre, s || null)} · ${etiqueta}`)
       setModelo('')
       setSerie('')
     }, 'Equipo anotado.')
@@ -191,18 +226,52 @@ function PantallaRecogida({ cliente, trabajoId }: { cliente: SupabaseClient; tra
         {!trabajo ? (
           <p className="suave">Sin los datos del trabajo no se sabe si quedan equipos por identificar. Hazlo al volver la cobertura.</p>
         ) : porIdentificar > 0 && trabajo.estado === 'ABIERTO' ? (
-          <form onSubmit={identificar} aria-label="Identificar equipo">
+          <>
             <p className="suave">Quedan {porIdentificar} sin identificar. El número de serie es opcional.</p>
-            <label className="campo">Modelo
-              <input value={modelo} onChange={(e) => setModelo(e.target.value)} autoComplete="off" />
-            </label>
-            <label className="campo">Número de serie
-              <input value={serie} onChange={(e) => setSerie(e.target.value)} autoComplete="off" />
-            </label>
-            <div className="botones">
-              <button type="submit" className="boton-grande" disabled={ocupado || !modelo.trim()}>Anotar equipo</button>
-            </div>
-          </form>
+            {disponibles.length > 0 && (
+              <div className="conocidos">
+                <h3>¿Es uno de estos?</h3>
+                <ul className="lista-conocidos" aria-label="Equipos conocidos del centro">
+                  {disponibles.map((e) => (
+                    <li key={e.equipo_id}>
+                      <span>{texto(e.modelo, e.numero_serie)}{' '}
+                        {e.del_plan ? <Insignia tono="info">Del plan</Insignia> : <span className="suave pequeno">en el centro</span>}</span>
+                      <button type="button" className="secundario" disabled={ocupado}
+                        aria-label={`Es este: ${texto(e.modelo, e.numero_serie)}`} onClick={() => void esEste(e)}>Es este</button>
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            )}
+            <form onSubmit={identificar} aria-label="Identificar equipo">
+              <h3>{disponibles.length > 0 ? 'Otro equipo' : 'Equipo'}</h3>
+              <label className="campo">Modelo
+                <input value={modelo} onChange={(e) => setModelo(e.target.value)} autoComplete="off"
+                  list={modelos.length > 0 ? 'modelos-recogida' : undefined} />
+              </label>
+              {modelos.length > 0 && (
+                <datalist id="modelos-recogida">{modelos.map((m) => <option key={m.id} value={m.nombre} />)}</datalist>
+              )}
+              <label className="campo">Número de serie
+                <input value={serie} onChange={(e) => setSerie(e.target.value)} autoComplete="off" autoCapitalize="characters" />
+              </label>
+              {yaConocido ? (
+                <p className="aviso-linea" role="status">Es {texto(yaConocido.modelo, yaConocido.numero_serie)}, de la lista: se anota ese, sin duplicarlo.</p>
+              ) : modelo.trim() && (
+                <>
+                  {modelos.length > 0 && !modeloElegido && (
+                    <p className="aviso-linea" role="status">Ese modelo no está en la lista: se dará de alta y lo revisará administración. Si es uno de la lista, elígelo.</p>
+                  )}
+                  {!serie.trim() && (
+                    <p className="suave pequeno">Sin número de serie, administración lo revisará para no duplicarlo.</p>
+                  )}
+                </>
+              )}
+              <div className="botones">
+                <button type="submit" className="boton-grande" disabled={ocupado || !modelo.trim()}>Anotar equipo</button>
+              </div>
+            </form>
+          </>
         ) : (
           <p className="suave">
             No quedan equipos sin identificar en este trabajo.
@@ -215,7 +284,7 @@ function PantallaRecogida({ cliente, trabajoId }: { cliente: SupabaseClient; tra
             {identificaciones.map((a) => (
               <li key={a.clave}>
                 <div className="anotacion-cabeza">
-                  <span>{String(a.args.modelo)}{a.args.numero_serie ? ` · nº ${String(a.args.numero_serie)}` : ''}</span>
+                  <span>{String(a.args.modelo ?? 'Equipo')}{a.args.numero_serie ? ` · nº ${String(a.args.numero_serie)}` : ''}</span>
                   <span className={`estado ${CLASE[a.estado]}`}>{TEXTO_ESTADO[a.estado]}</span>
                 </div>
               </li>

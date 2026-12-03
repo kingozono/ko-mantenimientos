@@ -6,7 +6,8 @@
 
 - ChatGPT de trabajo implementa e integra. Claude personal revisa sus PR y desarrolla las pantallas. Codex revisa los PR de Claude.
 - Producción es el entorno de trabajo autorizado. La IA no usa el proyecto de pruebas. La asignación de entornos de Pages está pendiente de comprobación.
-- Integrados en main: #135 (carga estable de albaranes), #139 (rutas), #140 (paneles), #141 (acceso con Google), #142 (flujo de trabajo), #144 (origen del precio), #146 (zonas en árbol) y #148 (disparo manual de pruebas).
+- Integrados en main: #124 (líneas de pedido), #127 (corrección de dirección), #135 (carga estable de albaranes), #139 (rutas), #140 (paneles), #141 (acceso con Google), #142 (flujo de trabajo), #143 (ajustes de oficina), #144 (origen del precio), #145 (hoja de ruta en PDF), #146 (zonas en árbol) y #148 (disparo manual de pruebas).
+- Disparo manual de `pruebas` en `main`: las tres comprobaciones en verde (ejecución #283 de Actions; resultado en #147).
 - Copia nocturna cifrada #35 instalada el 03/12, con dos copias correctas y tarea diaria a las 03:00. Restauración aislada #43 pendiente.
 - Encargos por abrir: cierre de trabajos (urgente), equipos por centro sin duplicados (fase 1, base de datos), ubicación y planos de equipos por centro, y decisión sobre el rol en la gestión de pedidos del técnico.
 
@@ -37,10 +38,8 @@
 
 | Encargo | Qué | Dónde está |
 |---|---|---|
-| #117 | Pedidos con líneas por artículo, «Su pedido» y precio propuesto | PR #124, esperando revisión de Codex |
-| #126 | Corrección de dirección también sin sesión (pendiente de #108) | PR #127, esperando revisión de Codex |
 | #114 | Pantalla de avisos | Cuenta personal: PR a punto de abrirse |
-| #118 | Pantalla de preparar pedidos | Cuenta personal, en local; espera a #124 |
+| #118 | Pantalla de preparar pedidos | Cuenta personal; #124 integrado |
 | #38 | Historial de albaranes (para proponer precios) | Falta la exportación del ERP con la columna «Envío» |
 
 ## Reparto de trabajo

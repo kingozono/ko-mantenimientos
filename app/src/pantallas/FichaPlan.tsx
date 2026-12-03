@@ -3,7 +3,8 @@ import { Link, useParams } from 'react-router-dom'
 import type { SupabaseClient } from '@supabase/supabase-js'
 import { AvisoConflictos } from '../componentes/AvisoConflictos'
 import { AvisosPlan } from '../componentes/AvisosPlan'
-import { haceDeTecnico, type Perfil } from '../lib/sesion'
+import { esOficina, haceDeTecnico, type Perfil } from '../lib/sesion'
+import { CerrarTrabajo } from '../componentes/CerrarTrabajo'
 import { TituloSeccion } from '../componentes/ui/Seccion'
 import { claseEstado, fechaCorta } from '../lib/vencimientos'
 import { cargarFicha, fechaHora, nombreEvento, situacionFisica, titularVencimiento, type Ficha } from '../lib/ficha'
@@ -16,6 +17,7 @@ const TEXTO_DETALLE: Record<string, string> = {
 
 export function FichaPlan({ cliente, perfil }: { cliente: SupabaseClient; perfil: Perfil }) {
   const campo = haceDeTecnico(perfil.rol)
+  const oficina = esOficina(perfil.rol)
   const { planId = '' } = useParams()
   const [carga, setCarga] = useState<Carga>({ tipo: 'cargando' })
 
@@ -78,7 +80,7 @@ export function FichaPlan({ cliente, perfil }: { cliente: SupabaseClient; perfil
         <>
           <h2>Trabajos</h2>
           <table className="lista">
-            <thead><tr><th>Trabajo</th><th>Tipo</th><th>Estado</th><th className="num">Alcance</th><th className="num">Terminados</th><th className="num">Pend. entrega</th><th className="num">Entregados</th>{campo && <th><span className="solo-lector">Registrar</span></th>}</tr></thead>
+            <thead><tr><th>Trabajo</th><th>Tipo</th><th>Estado</th><th className="num">Alcance</th><th className="num">Terminados</th><th className="num">Pend. entrega</th><th className="num">Entregados</th>{campo && <th><span className="solo-lector">Registrar</span></th>}{oficina && <th><span className="solo-lector">Cerrar</span></th>}</tr></thead>
             <tbody>
               {trabajos.map((t) => (
                 <tr key={t.trabajo_id}>
@@ -99,6 +101,11 @@ export function FichaPlan({ cliente, perfil }: { cliente: SupabaseClient; perfil
                           <Link className="boton secundario" to={`/trabajos/${t.trabajo_id}/entrega`}>Entrega y resultado</Link>
                         </span>
                       )}
+                    </td>
+                  )}
+                  {oficina && (
+                    <td className="acciones-trabajo">
+                      <CerrarTrabajo cliente={cliente} usuarioId={perfil.id} trabajo={t} alCerrar={() => { leer() }} />
                     </td>
                   )}
                 </tr>

@@ -61,3 +61,8 @@
 .acciones-trabajo .botones { margin: 0; flex-wrap: nowrap; }
 .acciones-trabajo .boton { min-height: 2.25rem; padding: 0 0.75rem; font-size: 0.9rem; white-space: nowrap; }
 .enlace-registrar { font-weight: var(--peso-medio); margin-left: var(--esp-2); }
+/* Cerrar trabajo (#151) */
+.cerrar-trabajo { display: inline-flex; flex-direction: column; gap: var(--esp-1); max-width: 16rem; }
+.cerrar-trabajo-confirmar { display: flex; flex-direction: column; gap: var(--esp-2); max-width: 22rem; padding: var(--esp-2) 0; }
+.cerrar-trabajo-confirmar label { display: flex; flex-direction: column; gap: var(--esp-1); font-size: 0.9rem; }
+.cerrar-trabajo-confirmar .botones { margin: 0; }

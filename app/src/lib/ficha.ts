@@ -35,6 +35,9 @@ export type Progreso = {
   donde_se_hace?: 'TALLER' | 'CENTRO'
   alcance_vigente: number | null; terminados: number; pendientes: number; pendientes_entrega: number; entregados: number
   completo: boolean
+  /** Cierre del trabajo (#151): solo existen cuando la base de datos ya los da; si no, no se ofrece cerrar. */
+  se_puede_cerrar?: boolean | null
+  motivo_no_cerrable?: string | null
 }
 
 export type EquipoTrabajo = {

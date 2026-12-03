@@ -1,6 +1,6 @@
 // Paneles (#49 y #36) con datos ficticios 9001: cifras que llevan a su pantalla y situación de equipos.
 import { describe, expect, it } from 'vitest'
-import { render, screen, within } from '@testing-library/react'
+import { cleanup, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { MemoryRouter } from 'react-router-dom'
 import { App } from '../App'
@@ -151,5 +151,24 @@ describe('Trabajos abiertos (detalle de las cifras de trabajos)', () => {
   it('el técnico no entra', async () => {
     montar('/trabajos', 'tecnico')
     expect(await screen.findByRole('heading', { name: 'Solo para la oficina' })).toBeInTheDocument()
+  })
+
+  it('cerrar (#151): sin el dato de la base de datos no hay columna ni filtro; con él, «Listos para cerrar» y el botón', async () => {
+    montar('/trabajos')
+    await screen.findByText('3 trabajos abiertos')
+    expect(screen.queryByLabelText(/Listos para cerrar/)).toBeNull()
+    expect(screen.queryByRole('button', { name: 'Cerrar trabajo' })).toBeNull()
+    cleanup()
+    const tablas = { ...tablasPaneles(), v_vencimientos: VISTA, centros: CENTROS, zonas: ZONAS }
+    tablas.v_trabajos_progreso = tablas.v_trabajos_progreso.map((x) => ({ ...x,
+      se_puede_cerrar: x.trabajo_id === 83, motivo_no_cerrable: x.trabajo_id === 83 ? null : 'Falta registrar el resultado REALIZADO' }))
+    const f = clienteFalso({ sesionInicial: true, tablas, perfil: { nombre: 'Persona ficticia', rol: 'oficina', activo: true },
+      rpc: async () => ({ data: 83, error: null, status: 200 }) })
+    render(<MemoryRouter initialEntries={['/trabajos']}><App config={configOk} cliente={f.cliente} almacen={new AlmacenMemoria()} /></MemoryRouter>)
+    await userEvent.click(await screen.findByLabelText('Listos para cerrar (1)'))
+    expect(screen.getByText('1 de 3 trabajos abiertos')).toBeInTheDocument()
+    await userEvent.click(screen.getByRole('button', { name: 'Cerrar trabajo' }))
+    await userEvent.click(screen.getByRole('button', { name: 'Confirmar cierre' }))
+    await waitFor(() => expect(f.rpc).toHaveBeenCalledWith('fn_trabajo_cerrar', expect.objectContaining({ p_trabajo_id: 83, p_notas: null })))
   })
 })

@@ -16,3 +16,5 @@ a.cifra-panel:hover, a.cifra-panel:focus-visible { border-color: var(--color-acc
 .cifras-panel li.cero .cifra-valor { color: var(--color-suave); }
 .lista-conflictos { margin: 0; padding-left: 1.1rem; }
 .equipos-situacion .filtros { align-items: flex-end; }
+/* Trabajos arriba y equipos debajo, en el mismo bloque, separados por una línea fina */
+.cifras-panel.fila-siguiente { margin-top: var(--esp-3); padding-top: var(--esp-3); border-top: 1px solid var(--color-borde); }

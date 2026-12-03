@@ -4,6 +4,6 @@ import type { RutaPantalla } from './tipos'
 // Las tres preguntas (#36): oficina y técnico (cada uno ve lo que le dejan los permisos de fila).
 export const rutas: RutaPantalla[] = [
   { ruta: 'equipos', elemento: ({ cliente, perfil }) => <Equipos cliente={cliente} perfil={perfil} />,
-    menu: { texto: 'Equipos', orden: 35, para: 'todos', icono: 'equipo',
+    menu: { texto: 'Equipos', orden: 60, para: 'todos', icono: 'equipo',
       ayuda: 'Dónde está cada equipo, qué le queda a su trabajo y cuándo vence su plan' } },
 ]

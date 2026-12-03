@@ -68,7 +68,7 @@ describe('Sesión caducada con anotaciones pendientes', () => {
     expect(f.auth.signOut).toHaveBeenCalledWith({ scope: 'local' })
     expect(await estado()).toBe('PENDIENTE')
     await entrarDeNuevo()
-    expect(await screen.findByRole('link', { name: /Anotaciones/ })).toBeInTheDocument()
+    expect(await screen.findByRole('link', { name: /Enviado/ })).toBeInTheDocument()
     await waitFor(async () => expect(await estado()).toBe('REGISTRADA'))
     expect(enviosConClave()).toBe(2)
   })

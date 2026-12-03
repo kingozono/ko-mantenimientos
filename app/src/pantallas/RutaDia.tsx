@@ -30,7 +30,9 @@ type Estado =
   | { tipo: 'ok'; de: De; ruta: Ruta; copia: boolean }
   | { tipo: 'error'; de: De; mensaje: string }
 
-export function RutaDia({ cliente, usuarioId, tecnico = '' }: { cliente: SupabaseClient; usuarioId: string; tecnico?: string }) {
+export function RutaDia({ cliente, usuarioId, tecnico = '', etiqueta = 'Tu ruta' }: {
+  cliente: SupabaseClient; usuarioId: string; tecnico?: string; etiqueta?: string
+}) {
   const [params] = useSearchParams()
   const fecha = params.get('fecha') ?? hoyEnEspana()
   const [estado, setEstado] = useState<Estado>({ tipo: 'cargando' })
@@ -77,7 +79,7 @@ export function RutaDia({ cliente, usuarioId, tecnico = '' }: { cliente: Supabas
   if (estado.tipo === 'error') {
     return (
       <section>
-        <TituloSeccion etiqueta="Tu ruta" titulo={`Ruta del ${fechaCorta(fecha)}`} />
+        <TituloSeccion etiqueta={etiqueta} titulo={`Ruta del ${fechaCorta(fecha)}`} />
         <p className="error" role="alert">No se ha podido leer la ruta: {estado.mensaje}</p>
         <button onClick={leer}>Reintentar</button>
       </section>
@@ -89,7 +91,7 @@ export function RutaDia({ cliente, usuarioId, tecnico = '' }: { cliente: Supabas
   return (
     <section className="ruta">
       <div className="titulo-con-accion">
-        <TituloSeccion etiqueta="Tu ruta" titulo={`Ruta del ${fechaCorta(fecha)}`} />
+        <TituloSeccion etiqueta={etiqueta} titulo={`Ruta del ${fechaCorta(fecha)}`} />
         <div className="ruta-acciones">
           {ruta.paradas.length > 0 && (
             <button className="secundario" onClick={() => sacarHoja(ruta, copia)} disabled={hoja.tipo === 'generando'}

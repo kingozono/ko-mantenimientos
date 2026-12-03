@@ -1,13 +1,13 @@
 // Ruta del día del técnico (#28) con datos ficticios.
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { act, render, screen, within } from '@testing-library/react'
+import { act, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { MENSAJES } from '../lib/errores'
 import { consultaFalsa } from '../pruebas/consultaFalsa'
 import { MemoryRouter } from 'react-router-dom'
 import { App } from '../App'
 import { clienteFalso } from '../pruebas/clienteFalso'
-import { tablasRuta } from '../pruebas/rutaFicticia'
+import { TECNICO, tablasRuta } from '../pruebas/rutaFicticia'
 import { RutaDia } from './RutaDia'
 
 const configOk = { ok: true as const, url: 'https://ejemplo.supabase.co', clave: 'sb_publishable_ficticia' }
@@ -103,7 +103,7 @@ describe('Ruta del día', () => {
     const opciones = { sesionInicial: true, tablas: tablasRuta(), sinRed: true, perfil: { nombre: 'Técnico ficticio', rol: 'tecnico', activo: false } }
     const f = clienteFalso(opciones)
     render(<MemoryRouter initialEntries={['/ruta?fecha=2026-12-02']}><App config={configOk} cliente={f.cliente} /></MemoryRouter>)
-    expect(await screen.findByRole('link', { name: 'Ruta' })).toBeInTheDocument()   // dentro con el perfil guardado
+    expect(await screen.findByRole('link', { name: 'Ruta del día' })).toBeInTheDocument()   // dentro con el perfil guardado
     opciones.sinRed = false
     act(() => { window.dispatchEvent(new Event('online')) })
     expect(await screen.findByText(MENSAJES.sinPerfil)).toBeInTheDocument()
@@ -135,12 +135,27 @@ describe('Ruta del día', () => {
   it('el técnico entra directamente en su ruta', async () => {
     montar({}, '/')
     expect(await screen.findByRole('heading', { name: /^Ruta del / })).toBeInTheDocument()
-    expect(screen.getByRole('link', { name: 'Ruta' })).toBeInTheDocument()
+    expect(screen.getByRole('link', { name: 'Ruta del día' })).toBeInTheDocument()
   })
 
   it('la oficina no ve la pantalla del técnico', async () => {
-    montar({ perfil: { nombre: 'Persona ficticia', rol: 'administracion', activo: true } })
+    montar({ perfil: { nombre: 'Persona ficticia', rol: 'oficina', activo: true } })
     expect(await screen.findByRole('heading', { name: 'Solo para el técnico' })).toBeInTheDocument()
+  })
+
+  it('administración elige el técnico y ve su ruta (trabajo de campo)', async () => {
+    const OTRO = '00000000-0000-4000-8000-0000000000ff'
+    const usuarios = [
+      { id: OTRO, nombre: 'Ana técnica ficticia', rol: 'tecnico', activo: true },
+      { id: TECNICO, nombre: 'Técnico ficticio', rol: 'tecnico', activo: true },
+    ]
+    montar({ perfil: { nombre: 'Administración ficticia', rol: 'administracion', activo: true },
+      tablas: { ...tablasRuta(), usuarios } }, `/ruta?fecha=2026-12-02&tecnico=${TECNICO}`)
+    expect(await screen.findByText('Ruta de Técnico ficticio')).toBeInTheDocument()
+    expect(paradas()).toHaveLength(3)
+    await userEvent.selectOptions(screen.getByLabelText('Técnico'), OTRO)
+    expect(await screen.findByText('Ruta de Ana técnica ficticia')).toBeInTheDocument()
+    await waitFor(() => expect(screen.queryAllByRole('listitem').filter((li) => li.classList.contains('parada'))).toHaveLength(0))
   })
 })
 

@@ -409,7 +409,7 @@ describe('Ficheros de pedidos', () => {
   })
 
   it('marcar importado en el ERP y retirar (con motivo)', async () => {
-    const { f, tablas } = montar('/pedidos', { rpc: rpcBase(async (fn, a) => {
+    const { f, tablas } = montar('/pedidos', { rol: 'administracion', rpc: rpcBase(async (fn, a) => {
       const fichero = (tablas.pedidos_ficheros as Record<string, unknown>[]).find((x) => x.id === a.p_fichero_id)!
       if (fn === 'fn_pedidos_marcar_importado') fichero.estado = 'IMPORTADO_LIDER'
       if (fn === 'fn_pedidos_retirar') fichero.estado = 'ANULADO'
@@ -427,7 +427,7 @@ describe('Ficheros de pedidos', () => {
   })
 
   it('confirmar la revisión en el ERP de un fichero importado y afectado (con nota)', async () => {
-    const { f } = montar('/pedidos')
+    const { f } = montar('/pedidos', { rol: 'administracion' })
     const f1 = await screen.findByRole('listitem', { name: 'Fichero PEDIDOS_KO-MTO_20261120_00001.txt' })
     await userEvent.click(within(f1).getByRole('button', { name: 'Confirmar revisión en el ERP' }))
     await userEvent.type(within(f1).getByLabelText(/Qué se hizo en el ERP/), 'Pedido ficticio anulado en el ERP')
@@ -436,8 +436,36 @@ describe('Ficheros de pedidos', () => {
     expect(llamadas(f, 'fn_pedidos_confirmar_revision')[0].a).toEqual({ p_clave: expect.any(String), p_fichero_id: 1, p_nota: 'Pedido ficticio anulado en el ERP' })
   })
 
+  it('oficina puede descargar pero no gestionar el estado del fichero', async () => {
+    montar('/pedidos', { rol: 'oficina' })
+    expect((await screen.findAllByRole('button', { name: 'Descargar para importar' })).length).toBeGreaterThan(0)
+    expect(screen.queryByRole('button', { name: 'Marcar importado en el ERP' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Retirar' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Confirmar revisión en el ERP' })).not.toBeInTheDocument()
+  })
+
   it('el técnico no entra', async () => {
     montar('/pedidos', { rol: 'tecnico' })
     expect(await screen.findByRole('heading', { name: 'Solo para la oficina' })).toBeInTheDocument()
+  })
+
+  it('el técnico guarda cantidades del borrador sin enviar un precio', async () => {
+    const { f } = montar('/pedidos/borradores/1', { rol: 'tecnico', rpc: async (fn) => {
+      if (fn === 'fn_pedido_borrador_abrir') return ok({
+        plan_id: '9001-01-01', revision: 1, bloqueado: false,
+        lineas: [{ referencia: 'ART-1', descripcion: 'Servicio ficticio', cantidad_centesimas: 100, pvp_centimos: 1250 }],
+      })
+      return ok(2)
+    } })
+    const cantidad = await screen.findByLabelText('Cantidad')
+    await userEvent.clear(cantidad)
+    await userEvent.type(cantidad, '2')
+    expect(screen.queryByLabelText('Precio unitario (€)')).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Generar TXT' })).not.toBeInTheDocument()
+    await userEvent.click(screen.getByRole('button', { name: 'Guardar borrador' }))
+    expect(await screen.findByRole('status')).toHaveTextContent('Borrador guardado')
+    expect(llamadas(f, 'fn_pedido_borrador_guardar')[0].a.p_lineas).toEqual([
+      { referencia: 'ART-1', descripcion: 'Servicio ficticio', cantidad_centesimas: 200, pvp_centimos: null },
+    ])
   })
 })

@@ -11,15 +11,15 @@ describe('registro de rutas', () => {
     const rutas = RUTAS.map((r) => r.ruta)
     expect(new Set(rutas).size).toBe(rutas.length)
     expect([...rutas].sort()).toEqual(
-      ['', 'anotaciones', 'avisos', 'centros-revisar', 'datos', 'datos/:tabla/:registro', 'datos/:tabla/nuevo', 'datos/correcciones', 'equipos', 'llamadas', 'pedidos', 'pedidos/preparar', 'planes/:planId', 'ruta', 'salidas', 'salidas/:salidaId', 'salidas/:salidaId/ruta', 'salidas/nueva', 'taller', 'trabajos', 'trabajos/:trabajoId/entrega', 'trabajos/:trabajoId/recogida', 'vencimientos'])
+      ['', 'anotaciones', 'avisos', 'centros-revisar', 'datos', 'datos/:tabla/:registro', 'datos/:tabla/nuevo', 'datos/correcciones', 'equipos', 'llamadas', 'pedidos', 'pedidos/borradores', 'pedidos/borradores/:trabajoId', 'pedidos/preparar', 'planes/:planId', 'ruta', 'salidas', 'salidas/:salidaId', 'salidas/:salidaId/ruta', 'salidas/nueva', 'taller', 'trabajos', 'trabajos/:trabajoId/entrega', 'trabajos/:trabajoId/recogida', 'vencimientos'])
   })
 
   it('el menú de cada rol, en orden', () => {
     const de = (rol: { oficina: boolean; tecnico: boolean; campo?: boolean }) => MENU.filter((m) => veEnlace(m.para, rol)).map((m) => m.texto)
-    expect(de({ oficina: true, tecnico: false })).toEqual(['Inicio', 'Vencimientos', 'Equipos', 'Salidas', 'Pedidos', 'Llamadas', 'Avisos', 'Revisar', 'Datos'])
-    expect(de({ oficina: false, tecnico: true })).toEqual(['Ruta', 'Equipos', 'Taller', 'Anotaciones'])
+    expect(de({ oficina: true, tecnico: false })).toEqual(['Inicio', 'Vencimientos', 'Equipos', 'Salidas', 'Pedidos para Líder', 'Llamadas', 'Avisos', 'Revisar', 'Datos'])
+    expect(de({ oficina: false, tecnico: true })).toEqual(['Ruta', 'Equipos', 'Taller', 'Borradores de pedidos', 'Anotaciones'])
     // Administración hace también el trabajo de campo: ve el Taller (la recogida y la entrega, desde la ficha y la salida).
-    expect(de({ oficina: true, tecnico: false, campo: true })).toEqual(['Inicio', 'Vencimientos', 'Equipos', 'Salidas', 'Taller', 'Pedidos', 'Llamadas', 'Avisos', 'Revisar', 'Datos'])
+    expect(de({ oficina: true, tecnico: false, campo: true })).toEqual(['Inicio', 'Vencimientos', 'Equipos', 'Salidas', 'Taller', 'Pedidos para Líder', 'Llamadas', 'Avisos', 'Revisar', 'Datos'])
     expect(MENU.find((m) => m.texto === 'Inicio')).toMatchObject({ a: '/', exacto: true })
   })
 
@@ -27,7 +27,7 @@ describe('registro de rutas', () => {
     render(<MemoryRouter><Marco oficina /></MemoryRouter>)
     const nav = screen.getByRole('navigation', { name: 'Principal' })
     expect(within(nav).getAllByRole('link').map((a) => [a.textContent, a.getAttribute('href')])).toEqual(
-      [['Inicio', '/'], ['Vencimientos', '/vencimientos'], ['Equipos', '/equipos'], ['Salidas', '/salidas'], ['Pedidos', '/pedidos'], ['Llamadas', '/llamadas'], ['Avisos', '/avisos'], ['Revisar', '/centros-revisar'], ['Datos', '/datos']])
+      [['Inicio', '/'], ['Vencimientos', '/vencimientos'], ['Equipos', '/equipos'], ['Salidas', '/salidas'], ['Pedidos para Líder', '/pedidos'], ['Llamadas', '/llamadas'], ['Avisos', '/avisos'], ['Revisar', '/centros-revisar'], ['Datos', '/datos']])
   })
 
   it('cada enlace del menú lleva su nota breve, como descripción accesible (ratón y teclado)', () => {

@@ -53,7 +53,7 @@ select is((select count(*)::int from public.v_pedidos_afectados), 0, '5. regener
 -- B se importa en el ERP y luego se ajusta el alcance del trabajo 1
 select throws_ok($$ select public.fn_pedidos_marcar_importado('00000000-0000-0000-0000-00000000e040', (select v from k where n='fb'),
   now() + interval '2 hours', '00000000-0000-0000-0000-0000000000c1') $$,
-  'P0001', 'Solo la oficina marca ficheros de pedidos como importados', '6. el técnico no marca importaciones');
+  'P0001', 'Solo administración puede realizar esta operación del pedido', '6. el técnico no marca importaciones');
 select throws_ok($$ select public.fn_pedidos_marcar_importado('00000000-0000-0000-0000-00000000e041', (select v from k where n='fb'),
   now()) $$,
   'P0001', 'La fecha de importación no puede ser anterior a la de generación', '7. no se importa antes de generar');

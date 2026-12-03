@@ -9,7 +9,7 @@ insert into auth.users (id) values ('00000000-0000-0000-0000-0000000025a1'), ('0
 insert into public.usuarios (id, nombre, rol) values
   ('00000000-0000-0000-0000-0000000025a1', 'Oficina', 'oficina'),
   ('00000000-0000-0000-0000-0000000025a2', 'Técnico', 'tecnico'),
-  ('00000000-0000-0000-0000-0000000025a3', 'Otra oficina', 'oficina');
+  ('00000000-0000-0000-0000-0000000025a3', 'Administración', 'administracion');
 insert into public.zonas (codigo, nombre, codigo_padre, nivel) values
   ('99', 'Provincia ficticia', null, 1), ('99.01', 'Zona ficticia', '99', 2), ('99.01.01', 'Subzona ficticia', '99.01', 3);
 insert into public.clientes (codigo_erp, nombre) values ('9001', 'Cliente ficticio');
@@ -128,8 +128,9 @@ select is((select v from k where n = 'otro_autor'), 'La clave 00000000-0000-0000
 -- El 9001-02-01 (mismo cliente) recibe después un precio nuevo de ART-1.
 update public.pedido_lineas set creado_en = creado_en - interval '1 day';
 set local role authenticated;
-select pg_temp.como('00000000-0000-0000-0000-0000000025a1');
+select pg_temp.como('00000000-0000-0000-0000-0000000025a3');
 select public.fn_pedidos_retirar('00000000-0000-0000-0000-0000000025d1', (select fichero_id from g), 'Prueba de precio');
+select pg_temp.como('00000000-0000-0000-0000-0000000025a1');
 select public.fn_pedido_lineas_guardar('00000000-0000-0000-0000-0000000025d2',
   (select id from public.trabajos where plan_id = '9001-02-01'),
   '[{"referencia":"art-1","descripcion":"Mantenimiento modelo A","cantidad_centesimas":150,"pvp_centimos":5500}]');

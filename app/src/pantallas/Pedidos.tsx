@@ -293,7 +293,10 @@ export function Pedidos({ cliente, perfil }: { cliente: SupabaseClient; perfil: 
       <div className="titulo-con-accion">
         <TituloSeccion etiqueta="Pedidos para el ERP" titulo="Ficheros de pedidos"
           sub="Se importan a mano en el ERP. Marca cada fichero como importado cuando lo hayas hecho." />
-        <Link className="boton secundario" to="/vencimientos">Preparar desde vencimientos</Link>
+        <div className="botones">
+          <Link className="boton secundario" to="/pedidos/borradores">Borradores de trabajos</Link>
+          <Link className="boton secundario" to="/vencimientos">Preparar desde vencimientos</Link>
+        </div>
       </div>
       {datos === null ? <p className="suave">Cargando…</p>
         : 'error' in datos ? <p className="error" role="alert">No se han podido leer los ficheros: {datos.error}</p>
@@ -332,6 +335,7 @@ export function Pedidos({ cliente, perfil }: { cliente: SupabaseClient; perfil: 
 function FicheroItem({ f, cliente, perfil, alCambiar, afectado }: {
   f: Fichero; cliente: SupabaseClient; perfil: Perfil; alCambiar: () => void; afectado: Afectado | null
 }) {
+  const admin = perfil.rol === 'administracion'
   const [modo, setModo] = useState<'retirar' | 'revisar' | null>(null)
   const [texto, setTexto] = useState('')
   const [ocupado, setOcupado] = useState(false)
@@ -402,13 +406,13 @@ function FicheroItem({ f, cliente, perfil, alCambiar, afectado }: {
           {vale
             ? <button className="secundario" onClick={() => void bajarParaImportar()}>Descargar para importar</button>
             : <button className="secundario" onClick={() => void bajarCopia()}>Descargar copia (no importar)</button>}
-          {f.estado === 'GENERADO' && (
+          {admin && f.estado === 'GENERADO' && (
             <button disabled={ocupado} onClick={() => void hacer('importado', [f.id], (c) => marcarImportado(cliente, perfil.id, c, f.id))}>
               Marcar importado en el ERP
             </button>
           )}
-          {f.estado === 'GENERADO' && <button className="secundario" disabled={ocupado} onClick={() => setModo('retirar')}>Retirar</button>}
-          {f.estado === 'IMPORTADO_LIDER' && afectado && (
+          {admin && f.estado === 'GENERADO' && <button className="secundario" disabled={ocupado} onClick={() => setModo('retirar')}>Retirar</button>}
+          {admin && f.estado === 'IMPORTADO_LIDER' && afectado && (
             <button className="secundario" disabled={ocupado} onClick={() => setModo('revisar')}>Confirmar revisión en el ERP</button>
           )}
         </div>

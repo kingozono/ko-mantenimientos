@@ -88,9 +88,8 @@ export function Vencimientos({ cliente }: { cliente: SupabaseClient }) {
         <SelectorMultiple etiqueta="Zona" unidad="zonas" textoTodos="Todas" valores={filtros.zona} cambiar={(v) => ponerLista('zona', v)}
           grupos={[
             ...op.provincias.map((p) => ({
-              titulo: `${p.codigo}${p.nombre ? ` · ${p.nombre}` : ''}`,
-              opciones: [{ valor: p.codigo, texto: `${p.codigo} · ${p.nombre || 'Provincia'} (todas sus zonas)` },
-                ...p.zonas.map((z) => ({ valor: z.codigo, texto: `${z.codigo}${z.nombre ? ` · ${z.nombre}` : ''}` }))],
+              opcionPrincipal: { valor: p.codigo, texto: `${p.codigo}${p.nombre ? ` · ${p.nombre}` : ''}` },
+              opciones: p.zonas.map((z) => ({ valor: z.codigo, texto: `${z.codigo}${z.nombre ? ` · ${z.nombre}` : ''}` })),
             })),
             ...(op.hayZonaVacia ? [{ opciones: [{ valor: SIN_ZONA, texto: 'Sin zona' }] }] : []),
           ]} />

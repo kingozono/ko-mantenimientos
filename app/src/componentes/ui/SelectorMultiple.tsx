@@ -4,7 +4,7 @@
 import { useEffect, useId, useRef, useState } from 'react'
 
 export type OpcionMultiple = { valor: string; texto: string }
-export type GrupoMultiple = { titulo?: string; opciones: OpcionMultiple[] }
+export type GrupoMultiple = { opcionPrincipal?: OpcionMultiple; opciones: OpcionMultiple[] }
 
 export function SelectorMultiple({ etiqueta, grupos, valores, cambiar, textoTodos = 'Todos', unidad }: {
   etiqueta: string
@@ -21,7 +21,11 @@ export function SelectorMultiple({ etiqueta, grupos, valores, cambiar, textoTodo
   const boton = useRef<HTMLButtonElement>(null)
   const idEtiqueta = useId()
   const idLista = useId()
-  const todas = grupos.flatMap((g) => g.opciones)
+  const gruposConOpciones = grupos.map((g) => ({
+    ...g,
+    opciones: g.opcionPrincipal ? [g.opcionPrincipal, ...g.opciones] : g.opciones,
+  }))
+  const todas = gruposConOpciones.flatMap((g) => g.opciones)
   const marcados = new Set(valores)
   const textoDe = (v: string) => todas.find((o) => o.valor === v)?.texto ?? v
   // Resumen corto: el código si el texto lleva «código · nombre».
@@ -60,13 +64,14 @@ export function SelectorMultiple({ etiqueta, grupos, valores, cambiar, textoTodo
                   onClick={() => { cambiar([]); setAbierto(false); boton.current?.focus() }}>
             {textoTodos} (quitar este filtro)
           </button>
-          {grupos.map((g, i) => (
-            <fieldset key={g.titulo ?? i}>
-              {g.titulo && <legend>{g.titulo}</legend>}
+          {gruposConOpciones.map((g, i) => (
+            <fieldset key={g.opcionPrincipal?.valor ?? i}
+                      className={g.opcionPrincipal ? 'selector-multiple-jerarquia' : undefined}
+                      aria-labelledby={g.opcionPrincipal ? `${idLista}-grupo-${i}` : undefined}>
               {g.opciones.map((o) => (
                 <label key={o.valor} className="selector-multiple-opcion">
                   <input type="checkbox" checked={marcados.has(o.valor)} onChange={(e) => alternar(o.valor, e.target.checked)} />
-                  {' '}{o.texto}
+                  <span id={o === g.opcionPrincipal ? `${idLista}-grupo-${i}` : undefined}>{o.texto}</span>
                 </label>
               ))}
             </fieldset>

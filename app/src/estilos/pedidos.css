@@ -81,3 +81,9 @@
 .lista-planos { list-style: none; padding: 0; margin: 0 0 var(--esp-3); display: flex; flex-direction: column; gap: var(--esp-2); }
 .lista-planos li { display: flex; flex-wrap: wrap; align-items: center; gap: var(--esp-2); }
 .subir-plano h3 { font-size: 0.95rem; margin: var(--esp-3) 0 var(--esp-2); }
+/* Configuración y mediciones (#153) */
+.fila-campos { display: flex; flex-wrap: wrap; gap: var(--esp-2); }
+.fila-campos .campo { flex: 1 1 140px; }
+.intervencion-equipo { margin-top: var(--esp-2); padding: var(--esp-3); border: 1px dashed var(--color-borde); border-radius: var(--radio); }
+.form-configuracion h3 { font-size: 0.95rem; margin: var(--esp-3) 0 var(--esp-2); }
+.lista-mediciones, .historial-configuracion { margin: var(--esp-2) 0; padding-left: 1.1rem; font-size: 0.9rem; }

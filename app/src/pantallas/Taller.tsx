@@ -4,6 +4,7 @@
 import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react'
 import { Link } from 'react-router-dom'
 import type { SupabaseClient } from '@supabase/supabase-js'
+import { IntervencionEquipo } from '../componentes/ConfiguracionEquipo'
 import { useCola } from '../lib/cola/ProveedorCola'
 import { TEXTO_ESTADO, type Anotacion, type Operacion } from '../lib/cola/tipos'
 import { haceDeTecnico, useSesion } from '../lib/sesion'
@@ -101,7 +102,7 @@ function PantallaTaller({ cliente, usuarioId }: { cliente: SupabaseClient; usuar
           </p>
           <ul className="filas-taller">
             {t.filas.map((f) => (
-              <FilaTallerItem key={f.id} fila={f} trabajo={t} usuarioId={usuarioId}
+              <FilaTallerItem key={f.id} cliente={cliente} fila={f} trabajo={t} usuarioId={usuarioId}
                 enCurso={enCurso(f.id)} rechazada={rechazada(f.id)} />
             ))}
           </ul>
@@ -111,8 +112,8 @@ function PantallaTaller({ cliente, usuarioId }: { cliente: SupabaseClient; usuar
   )
 }
 
-function FilaTallerItem({ fila: f, trabajo: t, usuarioId, enCurso, rechazada }: {
-  fila: FilaTaller; trabajo: TrabajoTaller; usuarioId: string; enCurso?: Anotacion; rechazada?: Anotacion
+function FilaTallerItem({ cliente, fila: f, trabajo: t, usuarioId, enCurso, rechazada }: {
+  cliente: SupabaseClient; fila: FilaTaller; trabajo: TrabajoTaller; usuarioId: string; enCurso?: Anotacion; rechazada?: Anotacion
 }) {
   const { anotar } = useCola()
   const [modo, setModo] = useState<'terminar' | 'parcial' | 'rectificar' | null>(null)
@@ -215,6 +216,7 @@ function FilaTallerItem({ fila: f, trabajo: t, usuarioId, enCurso, rechazada }: 
           {error && <p className="error" role="alert">{error}</p>}
         </>
       )}
+      {f.equipo_id != null && <IntervencionEquipo cliente={cliente} equipoId={f.equipo_id} trabajoEquipoId={f.id} nombre={nombre} />}
     </li>
   )
 }

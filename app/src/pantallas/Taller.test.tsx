@@ -64,7 +64,7 @@ describe('Taller', () => {
     // Cada fila muestra lo anotado, pendiente de enviar, y ya no ofrece otra acción.
     expect(within(fila(t, 'Generador ficticio A · nº FIC-0001')).getByText('Pendiente de enviar')).toBeInTheDocument()
     expect(within(otra).getByText('Pendiente de enviar')).toBeInTheDocument()
-    expect(within(otra).queryByRole('button')).toBeNull()
+    expect(within(otra).queryByRole('button', { name: /Terminado|Dejar pendiente|Rectificar/ })).toBeNull()
   })
 
   it('bloque sin identificar: terminar una parte (con su cantidad) o todo (sin cantidad)', async () => {

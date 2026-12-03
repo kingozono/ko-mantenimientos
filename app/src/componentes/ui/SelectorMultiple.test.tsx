@@ -9,8 +9,7 @@ function Prueba({ inicial = [] as string[] }) {
   return (
     <>
       <SelectorMultiple etiqueta="Zona" unidad="zonas" textoTodos="Todas" valores={v} cambiar={setV}
-        grupos={[{ titulo: '99 · Provincia ficticia', opciones: [
-          { valor: '99', texto: '99 · Provincia ficticia (todas sus zonas)' },
+        grupos={[{ opcionPrincipal: { valor: '99', texto: '99 · Provincia ficticia' }, opciones: [
           { valor: '99.01', texto: '99.01 · Sector ficticio uno' },
           { valor: '99.02', texto: '99.02 · Sector ficticio dos' }] },
           { opciones: [{ valor: 'sin', texto: 'Sin zona' }] }]} />

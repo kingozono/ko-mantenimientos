@@ -10,8 +10,8 @@ import type { SupabaseClient } from '@supabase/supabase-js'
 import { rpcComoUsuario } from './cola/envio'
 import { todas } from './vencimientos'
 
-export type Tabla = 'clientes' | 'centros' | 'planes' | 'equipos' | 'zonas'
-export const TABLAS_DATOS: Tabla[] = ['clientes', 'centros', 'planes', 'equipos', 'zonas']
+export type Tabla = 'clientes' | 'centros' | 'planes' | 'equipos' | 'modelos_equipos' | 'zonas'
+export const TABLAS_DATOS: Tabla[] = ['clientes', 'centros', 'planes', 'equipos', 'modelos_equipos', 'zonas']
 export type Fila = Record<string, unknown>
 
 /**
@@ -24,17 +24,29 @@ export const COLUMNAS: Record<Tabla, { alta: string[]; edicion: string[] }> = {
   clientes: { alta: ['codigo_erp'], edicion: ['nombre', 'nombre_comercial', 'nif', 'notas', 'activo'] },
   centros: {
     alta: ['cliente_id', 'numero'],
-    edicion: ['nombre', 'direccion', 'codigo_postal', 'poblacion', 'provincia', 'zona_codigo', 'zona_estado',
-      'estado_direccion', 'contacto', 'telefono', 'email', 'activo'],
+    edicion: ['nombre', 'direccion', 'codigo_postal', 'poblacion', 'provincia', 'zona_codigo', 'zona_estado', 'ubicacion_equipos',
+      'estado_direccion', 'contacto', 'telefono', 'email', 'activo', 'telefono_movil'],
   },
   planes: {
     alta: ['id', 'centro_id'],
     edicion: ['periodicidad_meses', 'nivel_periodicidad', 'situacion', 'reclama', 'validado', 'fecha_programada',
       'nivel_detalle', 'cantidad_prevista', 'descripcion_equipos', 'donde_se_hace', 'notas', 'activo'],
   },
-  equipos: { alta: ['centro_id'], edicion: ['modelo', 'numero_serie', 'donde_se_mantiene', 'minutos_estimados', 'activo'] },
+  // `modelo_id`: #178 (20261203190000_identidad_equipos.sql). El formulario usa el texto del modelo,
+  // con el catálogo como sugerencias; la base de datos lo asocia (o lo da de alta) en el catálogo.
+  equipos: { alta: ['centro_id'], edicion: ['modelo', 'modelo_id', 'numero_serie', 'donde_se_mantiene', 'minutos_estimados', 'activo'] },
+  // Catálogo de modelos (#178).
+  modelos_equipos: { alta: [], edicion: ['nombre', 'activo'] },
   zonas: { alta: ['codigo'], edicion: ['nombre', 'codigos_postales', 'activo'] },
 }
+
+/** Columnas añadidas a `fn_dato_columnas` por migraciones posteriores a #108 (la prueba las comprueba aparte). */
+export const COLUMNAS_POSTERIORES: { migracion: string; tabla: Tabla; columnas: string[] }[] = [
+  { migracion: '20261203190000_identidad_equipos.sql', tabla: 'equipos', columnas: ['modelo_id'] },
+  { migracion: '20261203190000_identidad_equipos.sql', tabla: 'modelos_equipos', columnas: ['nombre', 'activo'] },
+  { migracion: '20261203191000_telefono_movil_centros.sql', tabla: 'centros', columnas: ['telefono_movil'] },
+  { migracion: '20261203203000_ubicacion_planos_configuracion.sql', tabla: 'centros', columnas: ['ubicacion_equipos'] },
+]
 
 export type TipoCampo = 'texto' | 'largo' | 'entero' | 'si_no' | 'fecha' | 'opciones' | 'lista' | 'referencia'
 export type Campo = {
@@ -87,7 +99,7 @@ export const DEF: Record<Tabla, Def> = {
   centros: {
     etiqueta: 'Centros', singular: 'centro', clave: 'id', orden: 'id',
     select: 'id, cliente_id, numero, nombre, direccion, codigo_postal, poblacion, provincia, zona_codigo, zona_estado, '
-      + 'estado_direccion, contacto, telefono, email, activo, baja_en, clientes(codigo_erp, nombre)',
+      + 'ubicacion_equipos, estado_direccion, contacto, telefono, telefono_movil, email, activo, baja_en, clientes(codigo_erp, nombre)',
     campos: [
       { nombre: 'cliente_id', etiqueta: 'Cliente', tipo: 'referencia', obligatorio: true },
       { nombre: 'numero', etiqueta: 'Número del centro', tipo: 'texto', obligatorio: true, patron: { re: /^\d{2}$/, texto: '2 cifras' } },
@@ -98,10 +110,13 @@ export const DEF: Record<Tabla, Def> = {
       { nombre: 'provincia', etiqueta: 'Provincia', tipo: 'texto' },
       { nombre: 'zona_codigo', etiqueta: 'Zona', tipo: 'texto', patron: { re: /^\d{2}(\.\d{2}){0,2}$/, texto: 'NN, NN.NN o NN.NN.NN' } },
       { nombre: 'zona_estado', etiqueta: 'Estado de la zona', tipo: 'opciones', opciones: ['CONFIRMADA', 'PROPUESTA', 'REVISAR'] },
+      { nombre: 'ubicacion_equipos', etiqueta: 'Dónde están los equipos', tipo: 'largo',
+        patron: { re: /^[\s\S]{0,1000}$/, texto: 'hasta 1.000 caracteres' }, ayuda: 'Para que el técnico los encuentre: planta, sala, armario…' },
       { nombre: 'estado_direccion', etiqueta: 'Estado de la dirección', tipo: 'opciones', obligatorio: true,
         opciones: ['CONFIRMADA', 'POR CONFIRMAR', 'REVISAR', 'SIN DIRECCION'] },
       { nombre: 'contacto', etiqueta: 'Contacto', tipo: 'texto' },
       { nombre: 'telefono', etiqueta: 'Teléfono', tipo: 'texto' },
+      { nombre: 'telefono_movil', etiqueta: 'Tel. móvil', tipo: 'texto', patron: { re: /^.{0,30}$/s, texto: 'hasta 30 caracteres' } },
       { nombre: 'email', etiqueta: 'Email', tipo: 'texto' },
       { nombre: 'activo', etiqueta: 'Activo', tipo: 'si_no' },
     ],
@@ -152,6 +167,17 @@ export const DEF: Record<Tabla, Def> = {
     ],
     titulo: (f) => unir(f.modelo ?? 'Equipo', f.numero_serie ? `nº ${txt(f.numero_serie)}` : ''),
     detalle: (f) => unir(anidado(f, 'centros', 'clientes', 'nombre'), anidado(f, 'centros', 'nombre'), f.activo === false ? 'De baja' : ''),
+  },
+  modelos_equipos: {
+    etiqueta: 'Modelos', singular: 'modelo', clave: 'id', orden: 'nombre',
+    select: 'id, nombre, activo',
+    campos: [
+      { nombre: 'nombre', etiqueta: 'Nombre del modelo', tipo: 'texto', obligatorio: true,
+        ayuda: 'Se compara sin mayúsculas, espacios ni signos: «Gen-100» y «gen 100» son el mismo modelo.' },
+      { nombre: 'activo', etiqueta: 'Activo', tipo: 'si_no' },
+    ],
+    titulo: (f) => txt(f.nombre),
+    detalle: (f) => (f.activo === false ? 'De baja' : ''),
   },
   zonas: {
     etiqueta: 'Zonas', singular: 'zona', clave: 'codigo', orden: 'codigo',
@@ -328,11 +354,11 @@ export const editar = (cliente: SupabaseClient, usuarioId: string, clave: string
 
 // ----------------------------------------------------------------------------- correcciones de dirección
 
-export const CAMPOS_CORRECCION = ['direccion', 'codigo_postal', 'poblacion', 'provincia', 'contacto', 'telefono', 'email'] as const
+export const CAMPOS_CORRECCION = ['direccion', 'codigo_postal', 'poblacion', 'provincia', 'contacto', 'telefono', 'telefono_movil', 'email'] as const
 export type CampoCorreccion = (typeof CAMPOS_CORRECCION)[number]
 export const ETIQUETA_CORRECCION: Record<CampoCorreccion, string> = {
   direccion: 'Dirección', codigo_postal: 'Código postal', poblacion: 'Población', provincia: 'Provincia',
-  contacto: 'Contacto', telefono: 'Teléfono', email: 'Email',
+  contacto: 'Contacto', telefono: 'Teléfono', telefono_movil: 'Tel. móvil', email: 'Email',
 }
 
 export type Propuesta = {
@@ -349,7 +375,7 @@ export async function leerPropuestas(cliente: SupabaseClient, centroId?: number)
     { id: number; centro_id: number; campo: CampoCorreccion; valor: string; autor: string | null; creado_en: string }[]
   if (filas.length === 0) return []
   const [centros, usuarios] = await Promise.all([
-    cliente.from('centros').select('id, numero, nombre, direccion, codigo_postal, poblacion, provincia, contacto, telefono, email, clientes(codigo_erp, nombre)')
+    cliente.from('centros').select('id, numero, nombre, direccion, codigo_postal, poblacion, provincia, contacto, telefono, telefono_movil, email, clientes(codigo_erp, nombre)')
       .in('id', [...new Set(filas.map((f) => f.centro_id))]).then(comprobar),
     cliente.from('usuarios').select('id, nombre').in('id', [...new Set(filas.map((f) => f.autor).filter(Boolean))]).then(comprobar),
   ]) as [Fila[] | null, { id: string; nombre: string }[] | null]

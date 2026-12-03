@@ -18,7 +18,7 @@ export type Plan = {
   notas: string | null
   centros: {
     nombre: string | null; direccion: string | null; codigo_postal: string | null; poblacion: string | null
-    telefono: string | null; contacto: string | null; clientes: { nombre: string; codigo_erp: string } | null
+    telefono: string | null; telefono_movil?: string | null; ubicacion_equipos?: string | null; contacto: string | null; clientes: { nombre: string; codigo_erp: string } | null
   } | null
 }
 
@@ -78,7 +78,7 @@ function comprobar<T>(r: { data: T | null; error: { message: string } | null }):
 
 export async function cargarFicha(cliente: SupabaseClient, planId: string): Promise<Ficha | null> {
   const plan = comprobar(await cliente.from('planes')
-    .select('*, centros(nombre, direccion, codigo_postal, poblacion, telefono, contacto, clientes(nombre, codigo_erp))')
+    .select('*, centros(nombre, direccion, codigo_postal, poblacion, telefono, telefono_movil, ubicacion_equipos, contacto, clientes(nombre, codigo_erp))')
     .eq('id', planId).maybeSingle()) as Plan | null
   if (!plan) return null
 

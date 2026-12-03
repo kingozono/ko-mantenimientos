@@ -10,7 +10,7 @@ import { App } from '../App'
 import { AlmacenMemoria } from '../lib/cola/almacen'
 import { clienteFalso } from '../pruebas/clienteFalso'
 import { YO, tablasDatos } from '../pruebas/datosFicticios'
-import { COLUMNAS, TABLAS_DATOS, diferencias, camposDe, aTexto } from '../lib/datosMaestros'
+import { COLUMNAS, COLUMNAS_POSTERIORES, TABLAS_DATOS, diferencias, camposDe, aTexto } from '../lib/datosMaestros'
 
 const configOk = { ok: true as const, url: 'https://ejemplo.supabase.co', clave: 'sb_publishable_ficticia' }
 const TOKEN = `Bearer x.${btoa(JSON.stringify({ sub: YO }))}.y`
@@ -36,10 +36,18 @@ describe('Columnas editables', () => {
     while (!existsSync(join(dir, rel)) && dirname(dir) !== dir) dir = dirname(dir)
     const sql = readFileSync(join(dir, rel), 'utf8')
     const lista = (s: string) => [...s.matchAll(/'([a-z_]+)'/g)].map((m) => m[1])
+    // Lo añadido después (#178…): fuera de la comparación con #108 y comprobado en su migración.
+    const posteriores = (t: string) => COLUMNAS_POSTERIORES.filter((p) => p.tabla === t).flatMap((p) => p.columnas)
     for (const t of TABLAS_DATOS) {
+      const extra = posteriores(t)
       const m = sql.match(new RegExp(`when '${t}' then\\s+case when p_alta then array\\[([^\\]]*)\\] else '\\{\\}' end\\s+\\|\\| array\\[([^\\]]*)\\]`))
-      expect(m, t).not.toBeNull()
-      expect({ alta: lista(m![1]), edicion: lista(m![2]) }, t).toEqual(COLUMNAS[t])
+      if (!m) { expect(extra.length, t).toBeGreaterThan(0); continue }
+      expect({ alta: lista(m[1]), edicion: lista(m[2]) }, t)
+        .toEqual({ alta: COLUMNAS[t].alta, edicion: COLUMNAS[t].edicion.filter((c) => !extra.includes(c)) })
+    }
+    for (const p of COLUMNAS_POSTERIORES) {
+      const mig = readFileSync(join(dir, 'supabase/migrations', p.migracion), 'utf8')
+      for (const c of p.columnas) expect(mig, `${p.tabla}.${c}`).toContain(`''${c}''`)
     }
   })
 
@@ -373,6 +381,32 @@ describe('Datos maestros', () => {
       expect(screen.queryByText(/ya hay un equipo activo con ese número de serie/)).toBeNull()
       await userEvent.click(within(form).getByRole('button', { name: 'Dar de alta' }))
       await waitFor(() => expect(llamadas(f, 'fn_dato_crear')).toHaveLength(1))
+    })
+  })
+
+  it('centro: campo «Tel. móvil» (#170), que se edita y se puede proponer como corrección', async () => {
+    const { f } = montar('/datos/centros/1')
+    const form = await screen.findByRole('form', { name: 'Editar centro' })
+    await userEvent.type(within(form).getByLabelText(/Tel\. móvil/), '000 000 101')
+    await userEvent.click(within(form).getByRole('button', { name: 'Guardar cambios' }))
+    await waitFor(() => expect(llamadas(f, 'fn_dato_editar')).toHaveLength(1))
+    expect(llamadas(f, 'fn_dato_editar')[0].a).toMatchObject({ p_tabla: 'centros', p_cambios: { telefono_movil: '000 000 101' } })
+  })
+
+  describe('catálogo de modelos (#152)', () => {
+    it('pestaña Modelos con alta para administración; el modelo del equipo sugiere los del catálogo', async () => {
+      const tablas = { ...tablasDatos(), modelos_equipos: [
+        { id: 1, nombre: 'Generador ficticio A', activo: true }, { id: 2, nombre: 'Generador antiguo', activo: false }] }
+      montar('/datos?tabla=modelos_equipos', { tablas })
+      expect(await screen.findByRole('link', { name: 'Nuevo modelo' })).toHaveAttribute('href', '/datos/modelos_equipos/nuevo')
+      expect(await screen.findByText('Generador antiguo')).toBeInTheDocument()
+      cleanup()
+      montar('/datos/equipos/501', { tablas })
+      const form = await screen.findByRole('form', { name: 'Editar equipo' })
+      const modelo = within(form).getByLabelText(/Modelo/)
+      await waitFor(() => expect(modelo).toHaveAttribute('list'))
+      const lista = document.getElementById(modelo.getAttribute('list')!)!
+      expect([...lista.querySelectorAll('option')].map((o) => o.getAttribute('value'))).toEqual(['Generador ficticio A'])
     })
   })
 

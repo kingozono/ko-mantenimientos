@@ -3,6 +3,7 @@ import { useEffect, useMemo, useState } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
 import type { SupabaseClient } from '@supabase/supabase-js'
 import { TituloSeccion } from '../componentes/ui/Seccion'
+import { PestanasRevisar } from './EquiposRevisar'
 import { Insignia, type TonoInsignia } from '../componentes/ui/Piezas'
 import {
   TEXTO_ESTADO_DIRECCION, TEXTO_ESTADO_ZONA, cargarCentrosRevisar, filtrarPorMotivo, motivosPresentes, textoMotivo,
@@ -36,6 +37,7 @@ export function CentrosRevisar({ cliente }: { cliente: SupabaseClient }) {
 
   return (
     <section className="centros-revisar">
+      <PestanasRevisar />
       <div className="titulo-con-accion">
         <TituloSeccion etiqueta="Direcciones y zonas" titulo="Centros a revisar"
           sub="Centros activos con la dirección o la zona por revisar. Solo consulta." />

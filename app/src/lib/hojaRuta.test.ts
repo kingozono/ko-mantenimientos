@@ -75,4 +75,10 @@ describe('Hoja de ruta: contenido', () => {
     const t = await textoPdf(await pdfHoja(modeloHoja(conMovil, 'Técnico ficticio', false)))
     expect(t).toContain('Tel. 000 000 001 · Móvil 000 000 101 · Contacto: Persona ficticia')
   })
+
+  it('dónde están los equipos (#153) va en el PDF, en una línea', async () => {
+    const con: Ruta = { ...RUTA, paradas: RUTA.paradas.map((p) => (p.id === 1 ? { ...p, ubicacion_equipos: 'Sótano\nsala 2' } : p)) }
+    const t = await textoPdf(await pdfHoja(modeloHoja(con, 'Técnico ficticio', false)))
+    expect(t).toContain('Dónde están: Sótano · sala 2')
+  })
 })

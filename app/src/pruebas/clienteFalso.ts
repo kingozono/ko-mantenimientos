@@ -135,6 +135,7 @@ export function clienteFalso(opciones: {
         deposito.set(ruta, cuerpo)
         return { data: { path: ruta }, error: null }
       }),
+      createSignedUrl: vi.fn(async (ruta: string) => ({ data: { signedUrl: `https://firmado.invalid/${bucket}/${ruta}` }, error: null })),
     }),
   }
   const functions = {

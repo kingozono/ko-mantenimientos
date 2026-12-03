@@ -47,6 +47,7 @@ export function FichaPlan({ cliente, perfil }: { cliente: SupabaseClient; perfil
         sub={[c?.nombre, c?.direccion, [c?.codigo_postal, c?.poblacion].filter(Boolean).join(' ')].filter(Boolean).join(' · ') || 'Sin dirección'} />
 
       <ContactoCentro telefono={c?.telefono ?? null} movil={c?.telefono_movil ?? null} contacto={c?.contacto ?? null} />
+      {c?.ubicacion_equipos && <p className="ubicacion-equipos"><strong>Dónde están los equipos:</strong> {c.ubicacion_equipos}</p>}
       {admin && (
         <p><Link className="boton secundario" to={`/datos/planes/${encodeURIComponent(plan.id)}`}>Editar plan</Link></p>
       )}

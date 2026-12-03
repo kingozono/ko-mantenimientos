@@ -36,6 +36,7 @@ export type ParadaHoja = {
   telefono: string | null
   telefono_movil?: string | null
   contacto: string | null
+  ubicacion_equipos?: string | null
   plan_id: string
   equipos: string | null
   notas: string | null
@@ -75,7 +76,7 @@ export function modeloHoja(ruta: Ruta, tecnico: string, copia: boolean, ahora = 
       aplazada: p.confirmacion === 'APLAZADA',
       cliente: [p.cliente, p.centro].filter(Boolean).join(' · '),
       direccion: p.direccion || 'Sin dirección: llama a la oficina',
-      telefono: p.telefono, telefono_movil: p.telefono_movil, contacto: p.contacto, plan_id: p.plan_id, equipos: p.equipos, notas: p.notas,
+      telefono: p.telefono, telefono_movil: p.telefono_movil, contacto: p.contacto, ubicacion_equipos: p.ubicacion_equipos, plan_id: p.plan_id, equipos: p.equipos, notas: p.notas,
       resultados: RESULTADOS[p.accion],
     })),
   }
@@ -145,6 +146,7 @@ function lineasDetalle(p: ParadaHoja): string[] {
     [p.telefono && `Tel. ${p.telefono}`, p.telefono_movil && `Móvil ${p.telefono_movil}`, p.contacto && `Contacto: ${p.contacto}`]
       .filter(Boolean).join(' · '),
     `Plan ${p.plan_id}${p.equipos ? ` · Equipos: ${p.equipos}` : ''}`,
+    p.ubicacion_equipos ? `Dónde están: ${p.ubicacion_equipos.replace(/\s*\n\s*/g, ' · ')}` : '',
   ].filter(Boolean)
 }
 

@@ -15,6 +15,7 @@ declare
   v_renovacion date;
   v_id bigint;
   v_motivo text := trim(coalesce(p_motivo, ''));
+  v_huella text := md5(jsonb_build_array(p_plan_id, p_fecha, v_motivo, p_servicio_id)::text);
 begin
   select * into v_quien from public.fn_autor_rol(null);
   if v_quien.rol is distinct from 'administracion' then
@@ -26,8 +27,7 @@ begin
   end if;
 
   perform pg_catalog.pg_advisory_xact_lock(pg_catalog.hashtextextended(p_clave::text, 0));
-  perform pg_catalog.set_config('komto.operacion', 'servicio_historico_guardar', true);
-  v_previo := public.fn_evento_existente(p_clave);
+  v_previo := public.fn_dato_reintento(p_clave, 'servicio_historico_guardar', v_huella);
   if v_previo is not null then
     return v_previo::bigint;
   end if;
@@ -45,8 +45,11 @@ begin
     end if;
   end if;
 
-  if p_servicio_id is null or v_servicio.fecha_renovacion is not null then
+  if p_servicio_id is null or (v_servicio.trabajo_id is null and v_servicio.fecha_renovacion is not null) then
     v_renovacion := p_fecha;
+  else
+    -- En un trabajo, la renovación sigue vinculada al último equipo terminado.
+    v_renovacion := v_servicio.fecha_renovacion;
   end if;
 
   if (p_servicio_id is null or v_servicio.tipo = 'MANTENIMIENTO' and v_servicio.resultado = 'REALIZADO')
@@ -73,7 +76,7 @@ begin
   perform public.fn_evento_registrar(p_clave, 'servicio_historico_guardar', 'servicios', v_id::text,
     jsonb_build_object('plan_id', p_plan_id, 'motivo', v_motivo,
       'fecha_anterior', v_servicio.fecha, 'fecha_nueva', p_fecha,
-      'renovacion_anterior', v_servicio.fecha_renovacion, 'renovacion_nueva', v_renovacion),
+      'renovacion_anterior', v_servicio.fecha_renovacion, 'renovacion_nueva', v_renovacion, 'peticion', v_huella),
     'OFICINA', v_quien.autor);
   return v_id;
 end;

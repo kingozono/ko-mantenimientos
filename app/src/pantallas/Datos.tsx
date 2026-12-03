@@ -11,6 +11,7 @@ import {
   type Fila, type Propuesta, type Tabla,
 } from '../lib/datosMaestros'
 import { ClaveGuardado, esRechazoDefinitivo, textoError } from '../lib/escritura'
+import { ArbolZonas } from './ZonasArbol'
 
 const MAX_LISTA = 100
 const enlace = (t: Tabla, f: Fila) => `/datos/${t}/${encodeURIComponent(String(f[DEF[t].clave]))}`
@@ -57,10 +58,10 @@ export function DatosLista({ cliente, perfil }: { cliente: SupabaseClient; perfi
       <Pestanas activa={tabla} />
       <div className="datos-barra">
         <label className="campo">Buscar
-          <input type="search" value={buscar} placeholder="Código, nombre, población…"
+          <input type="search" value={buscar} placeholder={tabla === 'zonas' ? 'Código, nombre o CP…' : 'Código, nombre, población…'}
             onChange={(e) => { const n = new URLSearchParams(params); if (e.target.value) n.set('q', e.target.value); else n.delete('q'); setParams(n, { replace: true }) }} />
         </label>
-        {admin && (tabla === 'clientes' || tabla === 'zonas') && (
+        {admin && tabla === 'clientes' && (
           <Link className="boton" to={`/datos/${tabla}/nuevo`}>Nuevo {DEF[tabla].singular}</Link>
         )}
       </div>
@@ -71,6 +72,8 @@ export function DatosLista({ cliente, perfil }: { cliente: SupabaseClient; perfi
       )}
       {!estado || estado.tabla !== tabla ? <p className="suave">Cargando…</p>
         : 'error' in estado ? <p className="error" role="alert">No se han podido leer los datos: {estado.error}</p>
+        // Zonas (#136): árbol con todas las zonas, sin límite de «100 de N».
+        : tabla === 'zonas' ? <ArbolZonas filas={estado.filas} q={buscar} admin={admin} />
         : encontradas && (
           <>
             <p className="suave pequeno" aria-live="polite">

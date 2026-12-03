@@ -69,10 +69,7 @@ select ok((select not public and file_size_limit=8388608 and
  allowed_mime_types=array['application/pdf','image/png','image/jpeg'] from storage.buckets where id='planos-centros'),
  'El depósito es privado y limita los archivos a 8 MB en los tres formatos aprobados');
 
--- Permisos de la API de Storage en el entorno de pruebas.
-alter table storage.objects enable row level security;
-grant usage on schema storage to authenticated;
-grant select,insert on storage.objects to authenticated;
+-- Se comprueban las políticas con los permisos nativos de Storage.
 select set_config('request.jwt.claims','{"sub":"00000000-0000-0000-0000-00000000ad02","role":"authenticated"}',true);
 set local role authenticated;
 select lives_ok($$ insert into public.centros_planos(id,centro_id,nombre)

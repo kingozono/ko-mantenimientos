@@ -9,8 +9,19 @@
 import type { SupabaseClient } from '@supabase/supabase-js'
 import { rpcComoUsuario } from './cola/envio'
 
-/** precioDe: de dónde sale el precio propuesto (plan y fecha del último pedido con ese artículo para el cliente). */
-export type Linea = { referencia: string; descripcion: string; cantidad: string; precio: string; precioDe?: { plan_id: string; fecha: string | null } | null }
+/**
+ * precioDe: de dónde sale el precio propuesto. 'PEDIDO': último pedido de KO-MTO del cliente con ese
+ * artículo (plan y fecha); 'ALBARAN': último albarán del ERP (precio neto; sin plan).
+ */
+export type PrecioDe = { origen: 'PEDIDO' | 'ALBARAN' | null; plan_id: string | null; fecha: string | null }
+export type Linea = { referencia: string; descripcion: string; cantidad: string; precio: string; precioDe?: PrecioDe | null }
+
+/** «Último pedido: 9001-01-01 · 02/12/2026» o «Último albarán · 15/10/2026». */
+export function textoPrecioDe(d: PrecioDe, fecha: (iso: string) => string): string {
+  const f = d.fecha ? ` · ${fecha(d.fecha)}` : ''
+  if (d.origen === 'ALBARAN') return `Último albarán${f}`
+  return `Último pedido${d.plan_id ? `: ${d.plan_id}` : ''}${f}`
+}
 /** propuesta: PLAN = artículos y cantidades del último pedido del plan; CLIENTE = artículos del cliente, sin cantidad. */
 export type OrigenPropuesta = 'PLAN' | 'CLIENTE' | null
 export type PedidoBorrador = { plan_id: string; titulo: string; equipos: number | null; su_pedido: string; propuesta: OrigenPropuesta; lineas: Linea[] }
@@ -78,7 +89,8 @@ export function totalPedido(lineas: { cantidad: string; precio: string }[]): { c
 type PlanBD = { id: string; cantidad_prevista: number | null; descripcion_equipos: string | null;
   centros: { nombre: string | null; clientes: { nombre: string; codigo_erp: string } | null } | null }
 type PropuestaBD = { orden: number; referencia: string; descripcion: string; cantidad_centesimas: number | null; pvp_centimos: number | null
-  origen: 'ULTIMO_PEDIDO_PLAN' | 'CLIENTE'; precio_plan_id: string | null; precio_fecha: string | null }
+  origen: 'ULTIMO_PEDIDO_PLAN' | 'CLIENTE'; precio_plan_id: string | null; precio_fecha: string | null
+  precio_origen?: 'PEDIDO' | 'ALBARAN' | null }
 
 /**
  * Planes elegidos con su propuesta: los artículos y cantidades del último pedido del plan o, si nunca
@@ -101,7 +113,8 @@ export async function cargarPreparacion(cliente: SupabaseClient, planIds: string
           referencia: l.referencia, descripcion: l.descripcion,
           cantidad: l.cantidad_centesimas == null ? '' : textoCantidad(l.cantidad_centesimas),
           precio: l.pvp_centimos == null ? '' : textoPrecio(l.pvp_centimos),
-          precioDe: l.precio_plan_id ? { plan_id: l.precio_plan_id, fecha: l.precio_fecha } : null,
+          precioDe: l.precio_origen || l.precio_plan_id
+            ? { origen: l.precio_origen ?? (l.precio_plan_id ? 'PEDIDO' : null), plan_id: l.precio_plan_id, fecha: l.precio_fecha } : null,
         }))
       : [{ referencia: '', descripcion: DESCRIPCION_POR_DEFECTO, cantidad: String(p.cantidad_prevista ?? 1), precio: '' }]
     const propuesta: OrigenPropuesta = prop.length === 0 ? null : prop.some((l) => l.origen === 'ULTIMO_PEDIDO_PLAN') ? 'PLAN' : 'CLIENTE'

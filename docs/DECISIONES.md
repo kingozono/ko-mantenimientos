@@ -8,6 +8,7 @@ Fuente completa: Maestro v3.1 (aprobado el 30/11/2026), que se custodia fuera de
 
 | Fecha | Tema | Decisión | Sustituye a |
 |---|---|---|---|
+| 03/12/2026 | Pedidos · perfiles y exportación (#154) | Administración, oficina y técnico pueden consultar, preparar y generar pedidos en KO-MTO y editarlos antes de generar el TXT. El técnico actúa sobre sus trabajos abiertos, asignados a él o sin asignar. Administración fija el precio, genera el TXT, lo importa en Líder y rectifica los pedidos tras generar el fichero. | — |
 | 02/12/2026 | Reparto de IA | ChatGPT de trabajo implementa la base de datos, integra y aplica. Claude personal programa las pantallas y revisa los PR de ChatGPT. Codex revisa los de Claude. | Integración y aplicación (30/11) |
 | 02/12/2026 | Entornos | se trabaja con producción; ko-mantenimientos-pruebas sigue existiendo y la IA no lo usa. Ambos proyectos pertenecen a King-Ozono. La IA puede leer producción. Cada migración integrada exige aprobado individual y copia del día confirmada. Nunca se modifican datos a mano ni se introduce 9001 en producción. Las pruebas automáticas usan Postgres temporal en Actions. | Proyecto de los datos reales (30/11), Organización de Supabase (C) (30/11) |
 | 02/12/2026 | Trabajo de campo | Administración puede hacer recogida, taller, entrega y resultado igual que el técnico. Oficina queda excluida. El cambio corresponde a la app. | — |

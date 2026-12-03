@@ -36,6 +36,12 @@ describe('Panel de oficina', () => {
     expect(within(t).getByRole('link', { name: /Trabajos sin técnico/ })).toHaveAttribute('href', '/trabajos?sin_tecnico=1')
     expect(within(t).getByRole('link', { name: /Trabajos abiertos/ })).toHaveAttribute('href', '/trabajos')
     expect(within(t).getByRole('link', { name: /Reparaciones abiertas/ })).toHaveAttribute('href', '/trabajos?tipo=REPARACION')
+    // Mismo bloque: primera fila, los trabajos; debajo, tras una línea fina, los equipos.
+    const [trabajos, equiposFila] = within(t).getAllByRole('list')
+    expect(within(trabajos).getAllByRole('link').map((a) => a.textContent?.replace(/^\d+/, ''))).toEqual(
+      ['Trabajos abiertos', 'Mantenimientos abiertos', 'Reparaciones abiertas', 'Trabajos sin técnico'])
+    expect(equiposFila).toHaveClass('fila-siguiente')
+    expect(within(equiposFila).getAllByRole('link').every((a) => /Equipos/.test(a.textContent ?? ''))).toBe(true)
     const o = await grupo('Oficina')
     expect(within(o).getByRole('link', { name: /Avisos abiertos/ })).toHaveAttribute('href', '/avisos')
     expect(within(o).getByRole('link', { name: /sin importar/ })).toHaveAttribute('href', '/pedidos')

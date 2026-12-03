@@ -7,7 +7,7 @@ import type { RutaPantalla } from './tipos'
 // decide las correcciones (la base de datos lo exige igualmente).
 export const rutas: RutaPantalla[] = [
   { ruta: 'datos', elemento: ({ cliente, perfil }) => <SoloOficina><DatosLista cliente={cliente} perfil={perfil} /></SoloOficina>,
-    menu: { texto: 'Datos', orden: 57, para: 'oficina', icono: 'documento', ayuda: 'Clientes, centros, planes, equipos y zonas, y las correcciones de dirección' } },
+    menu: { texto: 'Datos', orden: 75, para: 'oficina', icono: 'documento', ayuda: 'Clientes, centros, planes, equipos y zonas, y las correcciones de dirección' } },
   { ruta: 'datos/correcciones', elemento: ({ cliente, perfil }) => <SoloOficina><Correcciones cliente={cliente} perfil={perfil} /></SoloOficina> },
   { ruta: 'datos/:tabla/nuevo', elemento: ({ cliente, perfil }) => <SoloOficina><DatoAlta cliente={cliente} perfil={perfil} /></SoloOficina> },
   { ruta: 'datos/:tabla/:registro', elemento: ({ cliente, perfil }) => <SoloOficina><DatoFicha cliente={cliente} perfil={perfil} /></SoloOficina> },

@@ -156,7 +156,7 @@ describe('Pantalla de vencimientos', () => {
   it('el técnico no ve la pantalla ni el enlace', async () => {
     montar({ perfil: { nombre: 'Técnico ficticio', rol: 'tecnico', activo: true } })
     expect(await screen.findByRole('heading', { name: 'Solo para la oficina' })).toBeInTheDocument()
-    expect(screen.queryByRole('link', { name: 'Vencimientos' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('link', { name: 'Qué toca' })).not.toBeInTheDocument()
   })
 
   describe('casillas: Mayús + clic y «Marcar todo lo visible»', () => {

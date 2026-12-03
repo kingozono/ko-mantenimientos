@@ -185,7 +185,7 @@ export function PrepararPedidos({ cliente, perfil }: { cliente: SupabaseClient; 
 }
 
 /** Importe total del pedido, a la derecha de «Añadir línea» y «Quitar este plan», bajo la columna del precio. */
-function TotalPedido({ lineas }: { lineas: PedidoBorrador['lineas'] }) {
+export function TotalPedido({ lineas }: { lineas: { cantidad: string; precio: string }[] }) {
   const { centimos, incompletas } = totalPedido(lineas)
   return (
     <p className="total-pedido" aria-live="polite">

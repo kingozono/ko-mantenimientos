@@ -9,6 +9,8 @@ import { TituloSeccion } from '../componentes/ui/Seccion'
 import { Insignia, type TonoInsignia } from '../componentes/ui/Piezas'
 import { Icono } from '../componentes/ui/Icono'
 import { descargarPdf, modeloHoja, nombreHoja, pdfHoja } from '../lib/hojaRuta'
+import { leerPlanosVigentes, type Plano } from '../lib/planos'
+import { VerPlano } from '../componentes/PlanosCentro'
 
 const ACCION: Record<Accion, string> = {
   RECOGIDA: 'Recogida',
@@ -61,6 +63,19 @@ export function RutaDia({ cliente, usuarioId, tecnico = '', etiqueta = 'Tu ruta'
       })
   }, [cliente, usuarioId, fecha])
   useEffect(() => { leer() }, [leer])
+
+  // Planos vigentes de los centros de la ruta (#153): necesitan conexión; si no, no se muestran.
+  const [planos, setPlanos] = useState<Map<number, Plano[]>>(new Map())
+  const centrosRuta = estado.tipo === 'ok' && !estado.copia
+    ? [...new Set(estado.ruta.paradas.map((p) => p.centro_id).filter((c): c is number => c != null))].sort((a, b) => a - b).join(',')
+    : ''
+  useEffect(() => {
+    if (!centrosRuta) return
+    let vivo = true
+    leerPlanosVigentes(cliente, centrosRuta.split(',').map(Number))
+      .then((m) => { if (vivo) setPlanos(m) }).catch(() => { /* sin planos */ })
+    return () => { vivo = false }
+  }, [cliente, centrosRuta])
 
   // Hoja de ruta en PDF (#48): con lo que hay en pantalla, también si es la copia sin conexión.
   const [hoja, setHoja] = useState<{ tipo: 'libre' } | { tipo: 'generando' } | { tipo: 'error'; mensaje: string }>({ tipo: 'libre' })
@@ -117,6 +132,7 @@ export function RutaDia({ cliente, usuarioId, tecnico = '', etiqueta = 'Tu ruta'
             {ruta.paradas.map((p, i) => {
               const mapa = enlaceMapas(p.direccion)
               const tel = enlaceTelefono(p.telefono)
+              const movil = enlaceTelefono(p.telefono_movil)
               return (
                 <li key={p.id} className={`parada${p.confirmacion === 'APLAZADA' ? ' aplazada' : ''}`} aria-label={`Parada ${i + 1}`}>
                   <div className="parada-cabeza">
@@ -133,7 +149,14 @@ export function RutaDia({ cliente, usuarioId, tecnico = '', etiqueta = 'Tu ruta'
                   <div className="suave pequeno">
                     <span className="mono">{p.plan_id}</span>{p.equipos ? ` · ${p.equipos}` : ''}{p.contacto ? ` · ${p.contacto}` : ''}
                   </div>
+                  {p.ubicacion_equipos && <div className="parada-ubicacion"><strong>Dónde están los equipos:</strong> {p.ubicacion_equipos}</div>}
                   {p.notas && <div className="parada-notas">{p.notas}</div>}
+                  {p.centro_id != null && (planos.get(p.centro_id)?.length ?? 0) > 0 && (
+                    <div className="parada-planos" aria-label={`Planos de la parada ${i + 1}`}>
+                      <span className="suave pequeno">Planos:</span>{' '}
+                      {planos.get(p.centro_id)!.map((pl) => <VerPlano key={pl.id} cliente={cliente} plano={pl} />)}
+                    </div>
+                  )}
                   <div className="parada-botones">
                     {p.accion === 'RECOGIDA' && p.trabajo_id != null && p.confirmacion !== 'APLAZADA' && (
                       <Link className="boton accion-visita" to={`/trabajos/${p.trabajo_id}/recogida`}><Icono nombre="furgoneta" />Registrar recogida</Link>
@@ -143,6 +166,7 @@ export function RutaDia({ cliente, usuarioId, tecnico = '', etiqueta = 'Tu ruta'
                     )}
                     {mapa && <a className="boton" href={mapa} target="_blank" rel="noopener noreferrer"><Icono nombre="ruta" />Cómo llegar</a>}
                     {tel && <a className="boton secundario" href={tel}><Icono nombre="telefono" />Llamar</a>}
+                    {movil && <a className="boton secundario" href={movil}><Icono nombre="telefono" />{tel ? 'Llamar al móvil' : 'Llamar'}</a>}
                   </div>
                 </li>
               )

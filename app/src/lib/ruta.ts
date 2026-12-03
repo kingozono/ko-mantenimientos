@@ -21,8 +21,13 @@ export type Parada = {
   centro: string
   direccion: string
   telefono: string | null
+  /** Móvil del centro (#170). */
+  telefono_movil: string | null
   contacto: string | null
   equipos: string | null
+  /** Centro (para sus planos) y dónde están los equipos dentro de él (#153). */
+  centro_id?: number | null
+  ubicacion_equipos?: string | null
 }
 
 export type Ruta = {
@@ -39,7 +44,9 @@ type FilaParada = {
     descripcion_equipos: string | null
     centros: {
       id: number; nombre: string | null; direccion: string | null; codigo_postal: string | null; poblacion: string | null
-      provincia: string | null; telefono: string | null; contacto: string | null; clientes: { nombre: string } | null
+      provincia: string | null; telefono: string | null; telefono_movil?: string | null; contacto: string | null
+      ubicacion_equipos?: string | null
+      clientes: { nombre: string } | null
     } | null
   } | null
 }
@@ -78,7 +85,7 @@ export async function cargarRuta(cliente: SupabaseClient, tecnicoId: string, fec
 
   const filas = comprobar(await cliente.from('paradas')
     .select('id, salida_id, orden, plan_id, trabajo_id, accion, confirmacion, cita_hora, notas, ' +
-      'planes(descripcion_equipos, centros(id, nombre, direccion, codigo_postal, poblacion, provincia, telefono, contacto, clientes(nombre)))')
+      'planes(descripcion_equipos, centros(id, nombre, direccion, codigo_postal, poblacion, provincia, telefono, telefono_movil, contacto, ubicacion_equipos, clientes(nombre)))')
     .in('salida_id', salidas.map((s) => s.id)).order('salida_id').order('orden')) as unknown as FilaParada[]
 
   const centros = [...new Set(filas.map((f) => f.planes?.centros?.id).filter((x): x is number => x != null))]
@@ -93,7 +100,7 @@ export async function cargarRuta(cliente: SupabaseClient, tecnicoId: string, fec
   const paradas = filas
     .map((f): Parada => {
       const c = f.planes?.centros
-      const valor = (campo: 'direccion' | 'codigo_postal' | 'poblacion' | 'provincia' | 'telefono' | 'contacto') =>
+      const valor = (campo: 'direccion' | 'codigo_postal' | 'poblacion' | 'provincia' | 'telefono' | 'telefono_movil' | 'contacto') =>
         corregido(c?.id, campo) ?? c?.[campo] ?? null
       return {
         id: f.id, salida_id: f.salida_id, orden: f.orden, plan_id: f.plan_id, trabajo_id: f.trabajo_id, accion: f.accion,
@@ -101,7 +108,8 @@ export async function cargarRuta(cliente: SupabaseClient, tecnicoId: string, fec
         cliente: c?.clientes?.nombre ?? '', centro: c?.nombre ?? '',
         direccion: lineaDireccion({ direccion: valor('direccion'), codigo_postal: valor('codigo_postal'),
           poblacion: valor('poblacion'), provincia: valor('provincia') }),
-        telefono: valor('telefono'), contacto: valor('contacto'), equipos: f.planes?.descripcion_equipos ?? null,
+        telefono: valor('telefono'), telefono_movil: valor('telefono_movil'), contacto: valor('contacto'),
+        centro_id: c?.id ?? null, ubicacion_equipos: c?.ubicacion_equipos ?? null, equipos: f.planes?.descripcion_equipos ?? null,
       }
     })
     .sort((a, b) => (ordenSalida.get(a.salida_id)! - ordenSalida.get(b.salida_id)!) || a.orden - b.orden)

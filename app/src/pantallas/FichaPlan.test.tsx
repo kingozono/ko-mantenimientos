@@ -203,4 +203,22 @@ describe('Ficha del plan', () => {
       expect(await screen.findByText('11', { selector: '.valor' })).toBeInTheDocument()
     })
   })
+
+  it('teléfono, móvil (#170) y contacto del centro, con enlace para llamar', async () => {
+    const tablas = tablasFicha()
+    Object.assign((tablas.planes[0] as { centros: Record<string, unknown> }).centros,
+      { telefono: '000 000 001', telefono_movil: '000 000 101', contacto: 'Persona ficticia' })
+    montar({ tablas })
+    expect(await screen.findByRole('link', { name: 'Móvil 000 000 101' })).toHaveAttribute('href', 'tel:000000101')
+    expect(screen.getByRole('link', { name: 'Tel. 000 000 001' })).toHaveAttribute('href', 'tel:000000001')
+    expect(screen.getByText(/Contacto: Persona ficticia/)).toBeInTheDocument()
+  })
+
+  it('dónde están los equipos del centro (#153)', async () => {
+    const tablas = tablasFicha()
+    Object.assign((tablas.planes[0] as { centros: Record<string, unknown> }).centros, { ubicacion_equipos: 'Planta 1, cuarto técnico' })
+    montar({ tablas })
+    expect(await screen.findByText('Planta 1, cuarto técnico')).toBeInTheDocument()
+    expect(screen.getByText('Dónde están los equipos:')).toBeInTheDocument()
+  })
 })

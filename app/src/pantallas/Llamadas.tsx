@@ -107,6 +107,7 @@ export function Llamadas({ cliente }: { cliente: SupabaseClient }) {
             {s.paradas.map((p) => {
               const conf = CONFIRMACION[p.confirmacion] ?? CONFIRMACION.PENDIENTE
               const tel = telefono(p.telefono)
+              const movil = telefono(p.telefono_movil)
               const aplazada = p.confirmacion === 'APLAZADA'
               const sinVisitaNueva = aplazada && !p.aplazada_a
               return (
@@ -118,7 +119,9 @@ export function Llamadas({ cliente }: { cliente: SupabaseClient }) {
                     </div>
                     <div><span className="mono">{p.plan_id}</span> {p.cliente}{p.centro ? ` · ${p.centro}` : ''}</div>
                     <div className="suave">
-                      {tel ? <a href={tel}>{p.telefono}</a> : 'Sin teléfono'}{p.contacto ? ` · ${p.contacto}` : ''}
+                      {tel ? <a href={tel}>{p.telefono}</a> : !movil && 'Sin teléfono'}
+                      {movil && <>{tel ? ' · ' : ''}<a href={movil}>Móvil {p.telefono_movil}</a></>}
+                      {p.contacto ? ` · ${p.contacto}` : ''}
                     </div>
                     {p.viene_de && <div className="enlace-aplazada">Aplazada desde el {fechaCorta(p.viene_de)}</div>}
                     {p.aplazada_a && <div className="enlace-aplazada">Aplazada al {fechaCorta(p.aplazada_a.fecha)} (salida {p.aplazada_a.salida_id})</div>}

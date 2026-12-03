@@ -17,7 +17,7 @@
 
 /* Filtros de selección múltiple (estado, prioridad, zona) */
 .selector-multiple { position: relative; display: flex; flex-direction: column; gap: 0.3rem; font-weight: var(--peso-medio); font-size: 0.9rem; }
-.selector-multiple-boton {
+.selector-multiple > .selector-multiple-boton {
   min-height: var(--toque); min-width: 9rem; width: 100%; padding: 0 2.2rem 0 0.75rem; text-align: left; font-weight: 400; font-size: 1rem;
   background: var(--color-superficie) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='8'%3E%3Cpath d='M1 1l5 5 5-5' fill='none' stroke='%23333' stroke-width='1.6'/%3E%3C/svg%3E") no-repeat right 0.8rem center;
   color: var(--color-tinta); border: 1px solid var(--color-borde-fuerte); border-radius: var(--radio);

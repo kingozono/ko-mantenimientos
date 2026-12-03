@@ -122,6 +122,8 @@ create table public.centros_planos (
   nombre text not null check (char_length(btrim(nombre)) between 1 and 255),
   posicion smallint check (posicion between 1 and 5),
   autor uuid not null default auth.uid() references public.usuarios(id),
+  activado_por uuid references public.usuarios(id),
+  retirado_por uuid references public.usuarios(id),
   creado_en timestamptz not null default now(),
   activado_en timestamptz,
   retirado_en timestamptz,
@@ -163,8 +165,15 @@ create function public.fn_plano_activar(p_id uuid, p_posicion smallint)
 returns void language plpgsql security definer set search_path = '' as $$
 declare
   v_plano public.centros_planos;
+  v_anterior public.centros_planos;
+  v_quien record;
+  v_ahora timestamptz := now();
 begin
   if not public.fn_es_oficina() then raise exception 'Perfil sin permiso para gestionar planos'; end if;
+  select * into v_quien from public.fn_autor_rol(null);
+  if v_quien.rol is null or v_quien.rol not in ('administracion', 'oficina') then
+    raise exception 'Perfil sin permiso para gestionar planos';
+  end if;
   if p_posicion is null or p_posicion not between 1 and 5 then
     raise exception 'La posición del plano debe estar entre 1 y 5';
   end if;
@@ -181,9 +190,28 @@ begin
     select 1 from storage.objects o where o.bucket_id = 'planos-centros' and o.name = p_id::text
   ) then raise exception 'Falta subir el archivo del plano'; end if;
 
-  update public.centros_planos set retirado_en = now()
-  where centro_id = v_plano.centro_id and posicion = p_posicion and retirado_en is null;
-  update public.centros_planos set posicion = p_posicion, activado_en = now() where id = p_id;
+  select * into v_anterior from public.centros_planos
+  where centro_id = v_plano.centro_id and posicion = p_posicion
+    and retirado_en is null and id <> p_id
+  for update;
+  if found then
+    update public.centros_planos
+      set retirado_en = v_ahora, retirado_por = v_quien.autor
+      where id = v_anterior.id;
+    perform public.fn_evento_registrar(
+      gen_random_uuid(), 'plano_retirar', 'centros_planos', v_anterior.id::text,
+      jsonb_build_object('centro_id', v_plano.centro_id, 'posicion', p_posicion,
+        'retirado_en', v_ahora, 'sustituido_por', p_id),
+      'OFICINA', v_quien.autor);
+  end if;
+  update public.centros_planos
+    set posicion = p_posicion, activado_en = v_ahora, activado_por = v_quien.autor
+    where id = p_id;
+  perform public.fn_evento_registrar(
+    gen_random_uuid(), 'plano_activar', 'centros_planos', p_id::text,
+    jsonb_build_object('centro_id', v_plano.centro_id, 'posicion', p_posicion,
+      'activado_en', v_ahora, 'sustituye_a', v_anterior.id),
+    'OFICINA', v_quien.autor);
 end;
 $$;
 revoke all on function public.fn_plano_activar(uuid, smallint) from public, anon, authenticated;

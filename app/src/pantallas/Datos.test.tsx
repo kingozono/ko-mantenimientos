@@ -329,6 +329,43 @@ describe('Datos maestros', () => {
     expect(await screen.findByText('Da de alta el equipo desde la ficha de su centro.')).toBeInTheDocument()
   })
 
+  describe('baja heredada del centro o del cliente (#173)', () => {
+    it('el plan de un centro de baja se rotula «De baja por su centro» en la lista y en su ficha', async () => {
+      const tablas = tablasDatos()
+      const plan = tablas.planes[0] as Record<string, unknown>
+      plan.centros = { ...(plan.centros as Record<string, unknown>), activo: false }
+      montar('/datos?tabla=planes', { tablas })
+      expect(await screen.findByText(/De baja por su centro/)).toBeInTheDocument()
+      cleanup()
+      montar(`/datos/planes/${String(plan.id)}`, { tablas })
+      expect(await screen.findByText('De baja por su centro')).toBeInTheDocument()
+    })
+
+    it('el plan de un cliente de baja: «De baja por su cliente»; la baja propia manda', async () => {
+      const tablas = tablasDatos()
+      const plan = tablas.planes[0] as Record<string, unknown>
+      const centro = plan.centros as Record<string, unknown>
+      plan.centros = { ...centro, activo: true, clientes: { ...(centro.clientes as Record<string, unknown>), activo: false } }
+      montar(`/datos/planes/${String(plan.id)}`, { tablas })
+      expect(await screen.findByText('De baja por su cliente')).toBeInTheDocument()
+      cleanup()
+      plan.activo = false
+      montar(`/datos/planes/${String(plan.id)}`, { tablas })
+      expect(await screen.findByText('De baja')).toBeInTheDocument()
+      expect(screen.queryByText('De baja por su cliente')).toBeNull()
+    })
+
+    it('al quitar «Activo» de un centro avisa de cuántos planes dejan de salir en Vencimientos', async () => {
+      montar('/datos/centros/1')
+      const form = await screen.findByRole('form', { name: 'Editar centro' })
+      expect(screen.queryByText(/dejan? de salir en Vencimientos/)).toBeNull()
+      await userEvent.click(within(form).getByLabelText('Activo'))
+      expect(await within(form).findByText(/su plan deja de salir en Vencimientos/)).toBeInTheDocument()
+      await userEvent.click(within(form).getByLabelText('Activo'))
+      expect(within(form).queryByText(/de salir en Vencimientos/)).toBeNull()
+    })
+  })
+
   it('oficina no puede dar altas', async () => {
     montar('/datos/clientes/nuevo', { rol: 'oficina' })
     expect(await screen.findByRole('heading', { name: 'Solo para administración' })).toBeInTheDocument()

@@ -11,6 +11,10 @@
 - Copia nocturna cifrada #35 instalada el 03/12, con dos copias correctas y tarea diaria a las 03:00. Restauración aislada #43 pendiente.
 - Encargos abiertos: #151 (cierre de trabajos, urgente), #152 (equipos por centro sin duplicados), #153 (ubicación y planos de equipos por centro) y #154 (permisos de pedidos aprobados; implementación pendiente).
 
+- Integrados por squash: #163 (edición del plan y servicios históricos), #164 (permisos de pedidos) y #160 (orden de vencimientos). Guardia, pruebas de BD y pruebas de app en verde en Actions #309, #310 y #304, respectivamente. Pantallas por probar por administración.
+- Producción: aplicadas las migraciones de #163 y #164 con copia del día confirmada en #35. El asesor y las comprobaciones de permisos están registrados en #161 y #162. En el historial de Supabase los nombres conservan la fecha de Git y las versiones corresponden a la ejecución.
+- P2 en #165. Los ajustes de la pantalla Borradores de pedidos corresponden a Claude personal. La edición directa con `fn_pedido_lineas_guardar` modifica las líneas del pedido, pero no actualiza la revisión ni el contenido de un borrador existente. Para editar un borrador se usa `fn_pedido_borrador_guardar`.
+
 - Exportación semanal: #150 integrado. El ID de plan y el CP conservan su formato al abrir los ficheros en Excel. Pendiente comprobar la exportación en S4.
 
 ## Histórico hasta el 01/12

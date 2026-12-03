@@ -1,6 +1,6 @@
 begin;
 create extension if not exists pgtap with schema extensions;
-select plan(10);
+select plan(12);
 
 insert into auth.users (id) values
   ('00000000-0000-0000-0000-0000000033a1'),
@@ -37,6 +37,10 @@ select is((select vencimiento from public.fn_vencimientos(date '2024-12-03') whe
   date '2025-11-27', 'Recalcula el vencimiento');
 select is((select datos->>'fecha_anterior' from public.eventos where tipo = 'servicio_historico_guardar'),
   '2024-01-29', 'El evento conserva la fecha anterior');
+select is((select datos->>'fecha_nueva' from public.eventos where tipo = 'servicio_historico_guardar'),
+  '2024-11-27', 'El evento conserva la fecha corregida');
+select is((select count(*) from public.rectificaciones where tabla = 'servicios'), 0::bigint,
+  'Cambiar la fecha de un servicio vigente no registra una anulación');
 
 select lives_ok($$ select public.fn_servicio_historico_guardar(
   '00000000-0000-0000-0000-0000000033b3', '9001-01-01', date '2024-12-01', 'Servicio documentado') $$,

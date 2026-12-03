@@ -131,13 +131,13 @@ export function FichaPlan({ cliente, perfil }: { cliente: SupabaseClient; perfil
               {s.revisar && <span className="etiqueta">Revisar</span>}
               {s.notas && <div className="suave pequeno">{s.notas}</div>}
               {admin && !s.anulado && (
-                <ServicioHistorico cliente={cliente} planId={plan.id} servicio={s} alGuardar={leer} />
+                <ServicioHistorico cliente={cliente} usuarioId={perfil.id} planId={plan.id} servicio={s} alGuardar={leer} />
               )}
             </li>
           ))}
         </ul>
       )}
-      {admin && <ServicioHistorico cliente={cliente} planId={plan.id} alGuardar={leer} />}
+      {admin && <ServicioHistorico cliente={cliente} usuarioId={perfil.id} planId={plan.id} alGuardar={leer} />}
 
       <h2>Eventos</h2>
       {eventos.length === 0 ? <p className="suave">Sin eventos.</p> : (

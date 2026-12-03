@@ -207,9 +207,9 @@ describe('Ficha del plan', () => {
   it('teléfono, móvil (#170) y contacto del centro, con enlace para llamar', async () => {
     const tablas = tablasFicha()
     Object.assign((tablas.planes[0] as { centros: Record<string, unknown> }).centros,
-      { telefono: '000 000 001', telefono_movil: '600 000 001', contacto: 'Persona ficticia' })
+      { telefono: '000 000 001', telefono_movil: '000 000 101', contacto: 'Persona ficticia' })
     montar({ tablas })
-    expect(await screen.findByRole('link', { name: 'Móvil 600 000 001' })).toHaveAttribute('href', 'tel:600000001')
+    expect(await screen.findByRole('link', { name: 'Móvil 000 000 101' })).toHaveAttribute('href', 'tel:000000101')
     expect(screen.getByRole('link', { name: 'Tel. 000 000 001' })).toHaveAttribute('href', 'tel:000000001')
     expect(screen.getByText(/Contacto: Persona ficticia/)).toBeInTheDocument()
   })

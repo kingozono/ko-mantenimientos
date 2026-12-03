@@ -230,14 +230,14 @@ describe('Hoja de ruta en PDF (#48)', () => {
   it('móvil del centro (#170): «Llamar al móvil» junto al fijo, o «Llamar» si no hay fijo', async () => {
     const tablas = tablasRuta()
     const ps = tablas.paradas as { id: number; planes: { centros: Record<string, unknown> } }[]
-    ps.find((p) => p.id === 52)!.planes.centros.telefono_movil = '600 000 002'
-    ps.find((p) => p.id === 51)!.planes.centros.telefono_movil = '600 000 001'   // esta no tiene fijo
+    ps.find((p) => p.id === 52)!.planes.centros.telefono_movil = '000 000 102'
+    ps.find((p) => p.id === 51)!.planes.centros.telefono_movil = '000 000 101'   // esta no tiene fijo
     montar({ tablas })
     await screen.findByRole('heading', { name: 'Ruta del 02/12/2026' })
     const [p1, p2] = paradas()
-    expect(within(p1).getByRole('link', { name: 'Llamar' })).toHaveAttribute('href', 'tel:600000001')
+    expect(within(p1).getByRole('link', { name: 'Llamar' })).toHaveAttribute('href', 'tel:000000101')
     expect(within(p1).queryByRole('link', { name: 'Llamar al móvil' })).toBeNull()
     expect(within(p2).getByRole('link', { name: 'Llamar' })).toHaveAttribute('href', 'tel:000000002')
-    expect(within(p2).getByRole('link', { name: 'Llamar al móvil' })).toHaveAttribute('href', 'tel:600000002')
+    expect(within(p2).getByRole('link', { name: 'Llamar al móvil' })).toHaveAttribute('href', 'tel:000000102')
   })
 })

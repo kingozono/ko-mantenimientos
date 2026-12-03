@@ -76,14 +76,14 @@ describe('Llamadas', () => {
   it('móvil del centro (#170): enlace para llamar, también con la corrección vigente y sin fijo', async () => {
     const tablas = tablasLlamadas()
     const p = tablas.paradas as { planes: { centros: Record<string, unknown> } }[]
-    p[1].planes.centros.telefono_movil = '600 000 002'
-    p[2].planes.centros.telefono_movil = '600 000 003'          // sin fijo
-    tablas.correcciones_centro.push({ centro_id: 2, campo: 'telefono_movil', valor: '600 000 022', estado: 'VIGENTE' })
+    p[1].planes.centros.telefono_movil = '000 000 102'
+    p[2].planes.centros.telefono_movil = '000 000 103'          // sin fijo
+    tablas.correcciones_centro.push({ centro_id: 2, campo: 'telefono_movil', valor: '000 000 122', estado: 'VIGENTE' })
     montar(tablas)
     await screen.findByRole('listitem', { name: 'Parada 9001-02-01' })
-    expect(within(parada('9001-02-01')).getByRole('link', { name: 'Móvil 600 000 022' })).toHaveAttribute('href', 'tel:600000022')
+    expect(within(parada('9001-02-01')).getByRole('link', { name: 'Móvil 000 000 122' })).toHaveAttribute('href', 'tel:000000122')
     expect(within(parada('9001-02-01')).getByRole('link', { name: '000 000 002' })).toBeInTheDocument()
-    expect(within(parada('9001-03-01')).getByRole('link', { name: 'Móvil 600 000 003' })).toHaveAttribute('href', 'tel:600000003')
+    expect(within(parada('9001-03-01')).getByRole('link', { name: 'Móvil 000 000 103' })).toHaveAttribute('href', 'tel:000000103')
     expect(within(parada('9001-03-01')).queryByText('Sin teléfono')).toBeNull()
   })
 })

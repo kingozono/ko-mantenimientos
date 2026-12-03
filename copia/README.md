@@ -64,6 +64,7 @@ Es una copia **para consultar** si la app cae. No sirve para restaurar: para eso
 | `salidas.csv` | Salidas de hoy a 21 días con sus paradas, en orden |
 | `servicios.csv` | Servicios de los últimos 24 meses |
 
+- «ID plan» y el CP salen como `="…"`: Excel los muestra tal cual, sin convertir el plan en fecha ni quitar los ceros del CP. Si se copian a otra hoja, pegar como valores.
 - Conserva las 8 últimas semanas. Nunca va a GitHub ni a Drive.
 - Las consultas están en `copia/consultas/`.
 - Usa la misma cadena de conexión que la copia nocturna: no hay que configurar nada más.

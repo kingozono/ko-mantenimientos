@@ -1,10 +1,11 @@
 -- KO-MTO · #54 · Exportación semanal: salidas de hoy a 21 días con sus paradas (sin datos en el repositorio).
+-- «ID plan» va como ="…": así Excel no los convierte en fecha ni le cambia el formato.
 select to_char(sa.fecha, 'DD/MM/YYYY') as "Fecha",
        sa.id                        as "Salida",
        sa.estado                    as "Estado salida",
        u.nombre                     as "Técnico",
        pa.orden                     as "Orden",
-       pa.plan_id                   as "ID plan",
+       '="' || pa.plan_id || '"'      as "ID plan",
        cl.nombre                    as "Cliente",
        ce.direccion                 as "Dirección",
        ce.poblacion                 as "Población",

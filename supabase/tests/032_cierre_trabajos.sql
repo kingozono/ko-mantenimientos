@@ -13,10 +13,10 @@ insert into public.usuarios (id, nombre, rol) values
   ('00000000-0000-0000-0000-0000000032a3', 'Administración', 'administracion');
 insert into public.clientes (codigo_erp, nombre) values ('9001', 'Cliente ficticio');
 insert into public.centros (cliente_id, numero) select id, '01' from public.clientes;
-insert into public.planes (id, centro_id, periodicidad_meses, nivel_detalle, donde_se_hace)
-select '9001-01-01', id, 12, 'CANTIDAD', 'TALLER' from public.centros
+insert into public.planes (id, centro_id, periodicidad_meses, nivel_detalle, cantidad_prevista, donde_se_hace)
+select '9001-01-01', id, 12, 'CANTIDAD', 2, 'TALLER' from public.centros
 union all
-select '9001-01-02', id, 12, 'CANTIDAD', 'CENTRO' from public.centros;
+select '9001-01-02', id, 12, 'CANTIDAD', 1, 'CENTRO' from public.centros;
 
 create temp table casos (nombre text primary key, id bigint not null);
 grant select, insert on casos to authenticated;
@@ -95,8 +95,9 @@ select throws_ok($$ select public.fn_rectificar('00000000-0000-0000-0000-0000000
   'Solo puedes rectificar tus registros mientras el trabajo está abierto', 'El técnico no rectifica después del cierre');
 
 select pg_temp.como('00000000-0000-0000-0000-0000000032a3');
-select lives_ok($$ select public.fn_trabajo_abrir('00000000-0000-0000-0000-0000000032c7', '9001-01-01',
-  'MANTENIMIENTO', 'CANTIDAD', 2) $$, 'El mismo plan admite el siguiente trabajo tras el cierre');
+select lives_ok($ select * from public.fn_pedidos_preparar('00000000-0000-0000-0000-0000000032c7',
+  '[{"plan_id":"9001-01-01","lineas":[{"referencia":"ART-1","cantidad_centesimas":200,"pvp_centimos":1000}]}]',
+  date '2027-12-01') $, 'El mismo plan admite el siguiente pedido tras el cierre');
 select public.fn_trabajo_registrar_resultado('00000000-0000-0000-0000-0000000032c8', pg_temp.id('centro'),
   date '2026-12-01', true);
 select is(public.fn_trabajo_cerrar('00000000-0000-0000-0000-0000000032c9', pg_temp.id('centro')),

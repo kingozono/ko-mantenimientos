@@ -12,7 +12,7 @@ export function ServicioHistorico({ cliente, usuarioId, planId, servicio, alGuar
   alGuardar: () => void
 }) {
   const [abierto, setAbierto] = useState(false)
-  const [fecha, setFecha] = useState(servicio?.fecha ?? '')
+  const [fecha, setFecha] = useState('')
   const [motivo, setMotivo] = useState('')
   const clave = useRef(new ClaveGuardado(undefined, { bloquear: true }))
   const [ocupado, setOcupado] = useState(false)
@@ -34,8 +34,6 @@ export function ServicioHistorico({ cliente, usuarioId, planId, servicio, alGuar
         return
       }
       clave.current.olvidar()
-      setFecha(servicio?.fecha ?? '')
-      setMotivo('')
       setAbierto(false)
       alGuardar()
     } catch (e) {
@@ -45,7 +43,14 @@ export function ServicioHistorico({ cliente, usuarioId, planId, servicio, alGuar
     }
   }
 
-  if (!abierto) return <button type="button" className="secundario" onClick={() => setAbierto(true)}>{etiqueta}</button>
+  function abrir() {
+    setFecha(servicio?.fecha ?? '')
+    setMotivo('')
+    setError(undefined)
+    setAbierto(true)
+  }
+
+  if (!abierto) return <button type="button" className="secundario" onClick={abrir}>{etiqueta}</button>
   return (
     <form className="form-dato" aria-label={etiqueta} onSubmit={(ev) => void guardar(ev)}>
       <label className="campo">Fecha real del servicio

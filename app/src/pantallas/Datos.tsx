@@ -61,14 +61,12 @@ export function DatosLista({ cliente, perfil }: { cliente: SupabaseClient; perfi
           <input type="search" value={buscar} placeholder={tabla === 'zonas' ? 'Código, nombre o CP…' : 'Código, nombre, población…'}
             onChange={(e) => { const n = new URLSearchParams(params); if (e.target.value) n.set('q', e.target.value); else n.delete('q'); setParams(n, { replace: true }) }} />
         </label>
-        {admin && tabla === 'clientes' && (
+        {admin && (tabla === 'clientes' || tabla === 'planes' || tabla === 'equipos') && (
           <Link className="boton" to={`/datos/${tabla}/nuevo`}>Nuevo {DEF[tabla].singular}</Link>
         )}
       </div>
-      {admin && (tabla === 'centros' || tabla === 'planes' || tabla === 'equipos') && (
-        <p className="suave pequeno">
-          {tabla === 'centros' ? 'Un centro nuevo se da de alta desde la ficha de su cliente.' : `Un ${DEF[tabla].singular} nuevo se da de alta desde la ficha de su centro.`}
-        </p>
+      {admin && tabla === 'centros' && (
+        <p className="suave pequeno">Un centro nuevo se da de alta desde la ficha de su cliente.</p>
       )}
       {!estado || estado.tabla !== tabla ? <p className="suave">Cargando…</p>
         : 'error' in estado ? <p className="error" role="alert">No se han podido leer los datos: {estado.error}</p>

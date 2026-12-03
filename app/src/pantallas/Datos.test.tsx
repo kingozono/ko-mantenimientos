@@ -324,9 +324,56 @@ describe('Datos maestros', () => {
     expect(within(await screen.findByRole('form', { name: 'Nuevo equipo' })).getByLabelText('Modelo')).toHaveValue('')
   })
 
-  it('alta sin su cliente o centro no se ofrece; oficina no da altas', async () => {
-    montar('/datos/equipos/nuevo')
-    expect(await screen.findByText('Da de alta el equipo desde la ficha de su centro.')).toBeInTheDocument()
+  it('alta de un centro sin su cliente no se ofrece', async () => {
+    montar('/datos/centros/nuevo')
+    expect(await screen.findByText('Da de alta el centro desde la ficha de su cliente.')).toBeInTheDocument()
+  })
+
+  describe('alta de equipos y planes desde su pestaña (#171)', () => {
+    it('administración ve «Nuevo equipo» y «Nuevo plan»; oficina no', async () => {
+      montar('/datos?tabla=equipos')
+      expect(await screen.findByRole('link', { name: 'Nuevo equipo' })).toHaveAttribute('href', '/datos/equipos/nuevo')
+      cleanup()
+      montar('/datos?tabla=planes')
+      expect(await screen.findByRole('link', { name: 'Nuevo plan' })).toHaveAttribute('href', '/datos/planes/nuevo')
+      cleanup()
+      montar('/datos?tabla=equipos', { rol: 'oficina' })
+      await screen.findByRole('heading', { name: 'Equipos' })
+      expect(screen.queryByRole('link', { name: 'Nuevo equipo' })).toBeNull()
+    })
+
+    it('primero se busca y elige el centro; después, el alta con el centro fijado', async () => {
+      const { f } = montar('/datos/equipos/nuevo', { rpc: async () => ok(502) })
+      const buscar = await screen.findByLabelText('Buscar el centro')
+      const centros = await screen.findByRole('list', { name: 'Centros' })
+      expect(within(centros).getAllByRole('link').length).toBeGreaterThan(0)
+      await userEvent.type(buscar, 'centro ficticio 01')
+      const enlace = within(screen.getByRole('list', { name: 'Centros' })).getByRole('link', { name: /9001-01/ })
+      expect(enlace).toHaveAttribute('href', '/datos/equipos/nuevo?centro_id=1')
+      await userEvent.type(buscar, ' sin coincidencias')
+      expect(screen.getByText('Ningún centro activo coincide.')).toBeInTheDocument()
+      await userEvent.clear(buscar)
+      await userEvent.type(buscar, 'ficticio 01')
+      await userEvent.click(within(screen.getByRole('list', { name: 'Centros' })).getByRole('link', { name: /9001-01/ }))
+      const form = await screen.findByRole('form', { name: 'Nuevo equipo' })
+      await userEvent.type(within(form).getByLabelText(/Modelo/), 'Generador ficticio B')
+      await userEvent.click(within(form).getByRole('button', { name: 'Dar de alta' }))
+      await waitFor(() => expect(llamadas(f, 'fn_dato_crear')).toHaveLength(1))
+      expect(llamadas(f, 'fn_dato_crear')[0].a).toMatchObject({ p_tabla: 'equipos', p_datos: { centro_id: 1, modelo: 'Generador ficticio B' } })
+    })
+
+    it('avisa (sin bloquear) si el centro ya tiene un equipo activo con ese número de serie', async () => {
+      const { f } = montar('/datos/equipos/nuevo?centro_id=1', { rpc: async () => ok(503) })
+      const form = await screen.findByRole('form', { name: 'Nuevo equipo' })
+      await userEvent.type(within(form).getByLabelText(/Número de serie/), 'fic 0001')
+      expect(await screen.findByText(/ya hay un equipo activo con ese número de serie/)).toBeInTheDocument()
+      expect(screen.getByRole('link', { name: /Generador ficticio A/ })).toHaveAttribute('href', '/datos/equipos/501')
+      await userEvent.clear(within(form).getByLabelText(/Número de serie/))
+      await userEvent.type(within(form).getByLabelText(/Número de serie/), 'FIC-0002')
+      expect(screen.queryByText(/ya hay un equipo activo con ese número de serie/)).toBeNull()
+      await userEvent.click(within(form).getByRole('button', { name: 'Dar de alta' }))
+      await waitFor(() => expect(llamadas(f, 'fn_dato_crear')).toHaveLength(1))
+    })
   })
 
   it('oficina no puede dar altas', async () => {

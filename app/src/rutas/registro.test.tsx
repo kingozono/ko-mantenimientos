@@ -16,12 +16,12 @@ describe('registro de rutas', () => {
 
   it('el menú de cada rol, en orden', () => {
     const de = (rol: { oficina: boolean; tecnico: boolean; campo?: boolean }) => MENU.filter((m) => veEnlace(m.para, rol)).map((m) => m.texto)
-    // En el orden del proceso: qué toca → avisos → pedido → salida → confirmar → ruta → taller; después, consulta y datos.
-    expect(de({ oficina: true, tecnico: false })).toEqual(['Inicio', 'Qué toca', 'Avisos', 'Pedidos', 'Salidas', 'Confirmar visitas', 'Equipos', 'Revisar', 'Datos'])
+    // En el orden del proceso: qué toca → avisos → pedido → confirmar visitas → salida → ruta → taller; después, consulta y datos.
+    expect(de({ oficina: true, tecnico: false })).toEqual(['Inicio', 'Qué toca', 'Avisos', 'Pedidos', 'Confirmar visitas', 'Salidas', 'Equipos', 'Revisar', 'Datos'])
     expect(de({ oficina: false, tecnico: true })).toEqual(['Ruta del día', 'Taller', 'Equipos', 'Pedidos', 'Enviado'])
     // Administración ve todo, también lo del técnico: ruta del día, taller y lo enviado desde su móvil.
     expect(de({ oficina: true, tecnico: false, campo: true })).toEqual(
-      ['Inicio', 'Qué toca', 'Avisos', 'Pedidos', 'Salidas', 'Confirmar visitas', 'Ruta del día', 'Taller', 'Equipos', 'Revisar', 'Datos', 'Enviado'])
+      ['Inicio', 'Qué toca', 'Avisos', 'Pedidos', 'Confirmar visitas', 'Salidas', 'Ruta del día', 'Taller', 'Equipos', 'Revisar', 'Datos', 'Enviado'])
     expect(MENU.find((m) => m.texto === 'Inicio')).toMatchObject({ a: '/', exacto: true })
   })
 
@@ -29,7 +29,7 @@ describe('registro de rutas', () => {
     render(<MemoryRouter><Marco oficina /></MemoryRouter>)
     const nav = screen.getByRole('navigation', { name: 'Principal' })
     expect(within(nav).getAllByRole('link').map((a) => [a.textContent, a.getAttribute('href')])).toEqual(
-      [['Inicio', '/'], ['Qué toca', '/vencimientos'], ['Avisos', '/avisos'], ['Pedidos', '/pedidos'], ['Salidas', '/salidas'], ['Confirmar visitas', '/llamadas'], ['Equipos', '/equipos'], ['Revisar', '/centros-revisar'], ['Datos', '/datos']])
+      [['Inicio', '/'], ['Qué toca', '/vencimientos'], ['Avisos', '/avisos'], ['Pedidos', '/pedidos'], ['Confirmar visitas', '/llamadas'], ['Salidas', '/salidas'], ['Equipos', '/equipos'], ['Revisar', '/centros-revisar'], ['Datos', '/datos']])
   })
 
   it('cada enlace del menú lleva su nota breve, como descripción accesible (ratón y teclado)', () => {

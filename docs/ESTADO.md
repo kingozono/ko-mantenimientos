@@ -1,12 +1,14 @@
 # Estado · KO-MTO
 
-**Actualizado:** 02/12/2026 · **Fase actual:** cierre de la fase 1 y fase 2 en marcha · Plan: `docs/PLAN.md` · Tablero: https://github.com/users/kingozono/projects/1
+**Actualizado:** 03/12/2026 · **Fase actual:** cierre de la fase 1 y fase 2 en marcha · Plan: `docs/PLAN.md` · Tablero: https://github.com/users/kingozono/projects/1
 
-## Situación del 02/12
+## Situación del 03/12
 
 - ChatGPT de trabajo implementa e integra. Claude personal revisa sus PR y desarrolla las pantallas. Codex revisa los PR de Claude.
 - Producción es el entorno de trabajo autorizado. La IA no usa el proyecto de pruebas. La asignación de entornos de Pages está pendiente de comprobación.
-- Integración pendiente por orden: #141 (comprobar Google y la URL de vuelta), #139 y #140. En #135 queda por corregir el P1 sobre líneas idénticas en distintos lotes. La copia nocturna en S4 sigue pendiente (#35).
+- Integrados en main: #135 (carga estable de albaranes), #139 (rutas), #140 (paneles), #141 (acceso con Google), #142 (flujo de trabajo), #144 (origen del precio), #146 (zonas en árbol) y #148 (disparo manual de pruebas).
+- Copia nocturna cifrada #35 instalada el 03/12, con dos copias correctas y tarea diaria a las 03:00. Restauración aislada #43 pendiente.
+- Encargos por abrir: cierre de trabajos (urgente), equipos por centro sin duplicados (fase 1, base de datos), ubicación y planos de equipos por centro, y decisión sobre el rol en la gestión de pedidos del técnico.
 
 ## Histórico hasta el 01/12
 
@@ -58,7 +60,7 @@
 3. Soporte del ERP: preguntar por la serie de los pedidos importados (entran en la serie 1; deben ir en la 2). Dar el visto bueno para cerrar #53.
 4. Borrar en el ERP el pedido de prueba y los TXT de prueba.
 5. En GitHub, poner `pruebas-app` como comprobación obligatoria de `main`.
-6. Copia nocturna (#35, decidida el 01/12: tarea en S4): instalarla en el servidor siguiendo `copia/README.md` (#100) y hacer una prueba de restauración.
+6. Completar la prueba de restauración aislada (#43).
 
 ## Próximas fechas (estimadas)
 

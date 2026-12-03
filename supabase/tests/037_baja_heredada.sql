@@ -1,7 +1,7 @@
 -- #173: baja efectiva y reactivación con datos ficticios 9001.
 begin;
 create extension if not exists pgtap with schema extensions;
-select plan(14);
+select plan(19);
 
 insert into auth.users(id) values ('00000000-0000-0000-0000-00000000ab01');
 insert into public.usuarios(id,nombre,rol)
@@ -36,6 +36,25 @@ select throws_ok($$ insert into public.paradas(salida_id,plan_id,orden,accion)
  'El plan 9001-01-01 está de baja por el plan, su centro o su cliente', 'No se incorpora el plan a una salida');
 select lives_ok($$ update public.paradas set plan_id=plan_id, confirmacion='CONFIRMADA' $$,
  'Se puede continuar con una parada existente');
+insert into public.salidas(fecha) values (date '2026-12-04'), (date '2026-12-05');
+select lives_ok($$ insert into public.paradas(salida_id,plan_id,trabajo_id,orden,accion)
+ select s.id,t.plan_id,t.id,2,'ENTREGA' from public.salidas s cross join public.trabajos t
+ where s.fecha = date '2026-12-04' $$, 'Se puede programar la entrega del trabajo abierto');
+select lives_ok($$ insert into public.paradas(salida_id,plan_id,parada_origen_id,orden,accion)
+ select s.id,p.plan_id,p.id,1,p.accion from public.salidas s cross join public.paradas p
+ where s.fecha = date '2026-12-05' and p.orden=1 $$, 'Se puede aplazar una parada existente');
+select lives_ok($$ update public.paradas
+ set salida_id=(select id from public.salidas where fecha=date '2026-12-04')
+ where salida_id=(select id from public.salidas where fecha=date '2026-12-03') $$,
+ 'La parada existente se puede trasladar a otra salida');
+insert into public.paradas(salida_id,plan_id,orden,accion)
+select id,'9001-02-01',3,'RECOGIDA' from public.salidas where fecha=date '2026-12-04';
+select throws_ok($$ update public.paradas set plan_id='9001-01-01'
+ where plan_id='9001-02-01' $$, 'P0001', null, 'Cambiar a un plan de baja no se admite');
+select throws_ok($$ insert into public.paradas(salida_id,plan_id,parada_origen_id,orden,accion)
+ select s.id,'9001-01-01',p.id,4,'RECOGIDA' from public.salidas s cross join public.paradas p
+ where s.fecha=date '2026-12-05' and p.plan_id='9001-02-01' $$, 'P0001', null,
+ 'El origen de otro plan no permite incorporar un plan de baja');
 update public.centros set activo=true where numero='01';
 select is((select count(*) from public.v_vencimientos), 2::bigint, 'Al reactivar el centro reaparece el plan');
 

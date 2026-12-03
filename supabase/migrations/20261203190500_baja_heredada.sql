@@ -227,13 +227,22 @@ $$;
 revoke all on function public.fn_plan_exigir_activo(text) from public, anon, authenticated;
 
 -- Salidas se escribe también desde la API de tablas. Validar aquí cubre todos los clientes.
--- Las paradas ya existentes pueden editarse o completarse sin reasignar su plan o salida.
+-- Cambiar de salida, aplazar una parada o continuar un trabajo abierto conserva el plan.
 create function public.fn_parada_exigir_plan_activo()
 returns trigger language plpgsql security definer set search_path = '' as $$
 begin
-  if tg_op = 'INSERT' or new.plan_id is distinct from old.plan_id or new.salida_id is distinct from old.salida_id then
-    perform public.fn_plan_exigir_activo(new.plan_id);
+  if tg_op = 'UPDATE' then
+    if new.plan_id is not distinct from old.plan_id then return new; end if;
+  elsif exists (
+    select 1 from public.trabajos t
+    where t.id = new.trabajo_id and t.plan_id = new.plan_id and t.estado = 'ABIERTO'
+  ) or exists (
+    select 1 from public.paradas p
+    where p.id = new.parada_origen_id and p.plan_id = new.plan_id
+  ) then
+    return new;
   end if;
+  perform public.fn_plan_exigir_activo(new.plan_id);
   return new;
 end;
 $$;

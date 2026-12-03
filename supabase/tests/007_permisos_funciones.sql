@@ -15,6 +15,8 @@ insert into internas values ('fn_evento_existente'), ('fn_evento_registrar'), ('
   -- Solo del servidor (service_role): la función ruta-optimizar consume la cuota de Google (#47)
   ('fn_ruta_cuota_consumir');
 
+insert into internas values ('fn_plan_exigir_activo'), ('fn_parada_exigir_plan_activo');
+
 select is(
   (select count(*)::int
    from pg_proc p join pg_namespace n on n.oid = p.pronamespace

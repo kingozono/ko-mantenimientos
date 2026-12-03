@@ -9,7 +9,9 @@
 - Integrados en main: #124 (líneas de pedido), #127 (corrección de dirección), #135 (carga estable de albaranes), #139 (rutas), #140 (paneles), #141 (acceso con Google), #142 (flujo de trabajo), #143 (ajustes de oficina), #144 (origen del precio), #145 (hoja de ruta en PDF), #146 (zonas en árbol) y #148 (disparo manual de pruebas).
 - Disparo manual de `pruebas` en `main`: las tres comprobaciones en verde (ejecución #283 de Actions; resultado en #147).
 - Copia nocturna cifrada #35 instalada el 03/12, con dos copias correctas y tarea diaria a las 03:00. Restauración aislada #43 pendiente.
-- Encargos por abrir: cierre de trabajos (urgente), equipos por centro sin duplicados (fase 1, base de datos), ubicación y planos de equipos por centro, y decisión sobre el rol en la gestión de pedidos del técnico.
+- Encargos abiertos: #151 (cierre de trabajos, urgente), #152 (equipos por centro sin duplicados), #153 (ubicación y planos de equipos por centro) y #154 (rol en la gestión de pedidos).
+
+- Exportación semanal: #150 integrado. El ID de plan y el CP conservan su formato al abrir los ficheros en Excel. Pendiente comprobar la exportación en S4.
 
 ## Histórico hasta el 01/12
 
@@ -34,17 +36,17 @@
 - Fichero de pedidos para el ERP (#50, #51): formato de 23 campos acordado con el soporte del ERP (NIF del centro, e-mail vacío, País ES y Zona de 2 niveles, S/Pedido y S/Referencia = plan). Probado con importaciones reales en el ERP.
 - Pantallas integradas, **pendientes de que administración las pruebe** («me toca»): inicio de sesión (#23), vencimientos (#24), ficha del plan (#25), preparar salida (#26), llamadas y aplazamientos (#27), ruta del día (#28), recogida (#29), taller (#30), entrega (#31), cola sin conexión (#32), datos maestros (#109) y filtro por provincia o zona (#110). Diseño nuevo aplicado (3 entregas, la última con #125).
 
+Las pantallas de avisos (#114) y preparación de pedidos (#118) están integradas.
+
 ## En curso
 
 | Encargo | Qué | Dónde está |
 |---|---|---|
-| #114 | Pantalla de avisos | Cuenta personal: PR a punto de abrirse |
-| #118 | Pantalla de preparar pedidos | Cuenta personal; #124 integrado |
 | #38 | Historial de albaranes (para proponer precios) | Falta la exportación del ERP con la columna «Envío» |
 
 ## Reparto de trabajo
 
-- **Claude personal**: toda la programación de la web (pantallas, lógica del navegador y diseño visual). Solo abre PR, como máximo 2 a la vez. No toca base de datos, migraciones, seguridad, workflows, guardia ni datos reales.
+- **Claude personal**: toda la programación de la web (pantallas, lógica del navegador y diseño visual). Abre los PR en cuanto están listos, sin esperar autorización previa (decisión de administración del 02/12). No toca base de datos, migraciones, seguridad, workflows, guardia ni datos reales.
 - **ChatGPT de trabajo**:
   - integración de PR;
   - base de datos y migraciones, aplicadas en Supabase;

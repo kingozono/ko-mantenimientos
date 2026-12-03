@@ -135,18 +135,22 @@ export type TrabajoAbierto = {
   id: number; plan_id: string; tipo: 'MANTENIMIENTO' | 'REPARACION'; donde_se_hace: 'TALLER' | 'CENTRO'
   tecnico_id: string | null; tecnico: string | null; abierto_en: string; cliente: string; centro: string
   alcance_vigente: number | null; pendientes: number | null; pendientes_entrega: number | null
+  /** Cierre (#151): solo existen cuando la base de datos ya los da. */
+  se_puede_cerrar?: boolean | null; motivo_no_cerrable?: string | null
 }
 
 type FilaTrabajo = { id: number; plan_id: string; tipo: TrabajoAbierto['tipo']; donde_se_hace: TrabajoAbierto['donde_se_hace']
   tecnico_id: string | null; abierto_en: string
   planes: { centros: { nombre: string | null; clientes: { nombre: string | null } | null } | null } | null }
-type Progreso = { trabajo_id: number; alcance_vigente: number | null; pendientes: number | null; pendientes_entrega: number | null }
+type Progreso = { trabajo_id: number; alcance_vigente: number | null; pendientes: number | null; pendientes_entrega: number | null
+  se_puede_cerrar?: boolean | null; motivo_no_cerrable?: string | null }
 
 export async function leerTrabajosAbiertos(cliente: SupabaseClient): Promise<TrabajoAbierto[]> {
   const [trabajos, progreso, usuarios] = await Promise.all([
     cliente.from('trabajos').select('id, plan_id, tipo, donde_se_hace, tecnico_id, abierto_en, planes(centros(nombre, clientes(nombre)))')
       .eq('estado', 'ABIERTO').order('abierto_en'),
-    cliente.from('v_trabajos_progreso').select('trabajo_id, alcance_vigente, pendientes, pendientes_entrega').eq('estado', 'ABIERTO'),
+    // '*': las columnas del cierre (#151) llegan cuando la base de datos las tenga, sin romper antes.
+    cliente.from('v_trabajos_progreso').select('*').eq('estado', 'ABIERTO'),
     cliente.from('usuarios').select('id, nombre'),
   ])
   const t = (comprobar(trabajos) ?? []) as unknown as FilaTrabajo[]
@@ -159,13 +163,14 @@ export async function leerTrabajosAbiertos(cliente: SupabaseClient): Promise<Tra
     cliente: x.planes?.centros?.clientes?.nombre ?? '', centro: x.planes?.centros?.nombre ?? '',
     alcance_vigente: p.get(x.id)?.alcance_vigente ?? null, pendientes: p.get(x.id)?.pendientes ?? null,
     pendientes_entrega: p.get(x.id)?.pendientes_entrega ?? null,
+    ...('se_puede_cerrar' in (p.get(x.id) ?? {}) ? { se_puede_cerrar: p.get(x.id)!.se_puede_cerrar, motivo_no_cerrable: p.get(x.id)!.motivo_no_cerrable ?? null } : {}),
   }))
 }
 
-export type FiltroTrabajos = { tipo: string; sinTecnico: boolean; texto: string }
+export type FiltroTrabajos = { tipo: string; sinTecnico: boolean; texto: string; listos?: boolean }
 
 export function filtrarTrabajos(l: TrabajoAbierto[], f: FiltroTrabajos): TrabajoAbierto[] {
   const q = f.texto.trim().toLowerCase()
-  return l.filter((x) => (!f.tipo || x.tipo === f.tipo) && (!f.sinTecnico || x.tecnico_id == null)
+  return l.filter((x) => (!f.tipo || x.tipo === f.tipo) && (!f.sinTecnico || x.tecnico_id == null) && (!f.listos || x.se_puede_cerrar === true)
     && (!q || [x.plan_id, x.cliente, x.centro, x.tecnico ?? ''].some((s) => s.toLowerCase().includes(q))))
 }

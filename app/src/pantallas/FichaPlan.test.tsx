@@ -144,4 +144,44 @@ describe('Ficha del plan', () => {
     montar({ perfil: { nombre: 'Técnico ficticio', rol: 'tecnico', activo: true } })
     expect(await screen.findByRole('heading', { name: 'Solo para la oficina' })).toBeInTheDocument()
   })
+
+  describe('cerrar el trabajo (#151)', () => {
+    const conCierre = (sePuede: boolean | undefined, motivo: string | null = null) => {
+      const t = tablasFicha()
+      if (sePuede !== undefined) t.v_trabajos_progreso = t.v_trabajos_progreso.map((x) => ({ ...x, se_puede_cerrar: x.estado === 'ABIERTO' ? sePuede : null, motivo_no_cerrable: x.estado === 'ABIERTO' ? motivo : null }))
+      return t
+    }
+    const fila = async (id: string) => (await screen.findByText(id, { selector: '.valor' })).closest('tr') as HTMLElement
+
+    it('sin el dato de la base de datos (migración sin aplicar) no se ofrece cerrar', async () => {
+      montar({ tablas: conCierre(undefined) })
+      expect(within(await fila('11')).queryByRole('button', { name: 'Cerrar trabajo' })).toBeNull()
+    })
+
+    it('si no se puede, el botón sale deshabilitado con el motivo que da la base de datos', async () => {
+      montar({ tablas: conCierre(false, 'Quedan 2 equipos por entregar') })
+      const f11 = await fila('11')
+      expect(within(f11).getByRole('button', { name: 'Cerrar trabajo' })).toBeDisabled()
+      expect(f11).toHaveTextContent('Quedan 2 equipos por entregar')
+      expect(within(await fila('3')).queryByRole('button', { name: 'Cerrar trabajo' })).toBeNull()   // ya cerrado
+    })
+
+    it('oficina confirma y cierra: fn_trabajo_cerrar con clave, trabajo y nota; un reintento lleva la misma clave', async () => {
+      const respuestas = [{ data: null, error: { message: 'Failed to fetch' }, status: 0 }, { data: 11, error: null, status: 200 }]
+      const f = montar({ tablas: conCierre(true), perfil: { nombre: 'Persona ficticia', rol: 'oficina', activo: true },
+        rpc: async () => respuestas.shift()! })
+      await userEvent.click(within(await fila('11')).getByRole('button', { name: 'Cerrar trabajo' }))
+      const form = screen.getByRole('form', { name: 'Cerrar el trabajo 11' })
+      await userEvent.type(within(form).getByLabelText(/Nota/), 'Todo entregado')
+      await userEvent.click(within(form).getByRole('button', { name: 'Confirmar cierre' }))
+      expect(await within(form).findByRole('alert')).toHaveTextContent('puede que no se haya guardado')
+      await userEvent.click(within(form).getByRole('button', { name: 'Confirmar cierre' }))
+      const llamadas = f.rpc.mock.calls.filter(([n]) => n === 'fn_trabajo_cerrar').map(([, a]) => a as Record<string, unknown>)
+      expect(llamadas).toHaveLength(2)
+      expect(llamadas[0]).toMatchObject({ p_trabajo_id: 11, p_notas: 'Todo entregado' })
+      expect(llamadas[1].p_clave).toBe(llamadas[0].p_clave)
+      // Tras cerrar se recarga la ficha.
+      expect(await screen.findByText('11', { selector: '.valor' })).toBeInTheDocument()
+    })
+  })
 })

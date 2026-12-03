@@ -5,6 +5,7 @@ import { AvisoConflictos } from '../componentes/AvisoConflictos'
 import { AvisosPlan } from '../componentes/AvisosPlan'
 import { esOficina, haceDeTecnico, type Perfil } from '../lib/sesion'
 import { CerrarTrabajo } from '../componentes/CerrarTrabajo'
+import { ServicioHistorico } from '../componentes/ServicioHistorico'
 import { TituloSeccion } from '../componentes/ui/Seccion'
 import { claseEstado, fechaCorta } from '../lib/vencimientos'
 import { cargarFicha, fechaHora, nombreEvento, situacionFisica, titularVencimiento, type Ficha } from '../lib/ficha'
@@ -18,6 +19,7 @@ const TEXTO_DETALLE: Record<string, string> = {
 export function FichaPlan({ cliente, perfil }: { cliente: SupabaseClient; perfil: Perfil }) {
   const campo = haceDeTecnico(perfil.rol)
   const oficina = esOficina(perfil.rol)
+  const admin = perfil.rol === 'administracion'
   const { planId = '' } = useParams()
   const [carga, setCarga] = useState<Carga>({ tipo: 'cargando' })
 
@@ -43,6 +45,9 @@ export function FichaPlan({ cliente, perfil }: { cliente: SupabaseClient; perfil
       <TituloSeccion etiqueta="Ficha del plan" titulo={<><span className="mono">{plan.id}</span> · {c?.clientes?.nombre ?? '—'}</>}
         sub={[c?.nombre, c?.direccion, [c?.codigo_postal, c?.poblacion].filter(Boolean).join(' ')].filter(Boolean).join(' · ') || 'Sin dirección'} />
 
+      {admin && (
+        <p><Link className="boton secundario" to={`/datos/planes/${encodeURIComponent(plan.id)}`}>Editar plan</Link></p>
+      )}
       <AvisoConflictos conflictos={conflictos} cliente={cliente} alResolver={leer} />
       <AvisosPlan cliente={cliente} perfil={perfil} planId={plan.id} alCambiar={leer} />
 
@@ -125,10 +130,14 @@ export function FichaPlan({ cliente, perfil }: { cliente: SupabaseClient; perfil
               {s.anulado && <span className="etiqueta">Anulado</span>}
               {s.revisar && <span className="etiqueta">Revisar</span>}
               {s.notas && <div className="suave pequeno">{s.notas}</div>}
+              {admin && !s.anulado && (
+                <ServicioHistorico cliente={cliente} planId={plan.id} servicio={s} alGuardar={leer} />
+              )}
             </li>
           ))}
         </ul>
       )}
+      {admin && <ServicioHistorico cliente={cliente} planId={plan.id} alGuardar={leer} />}
 
       <h2>Eventos</h2>
       {eventos.length === 0 ? <p className="suave">Sin eventos.</p> : (
@@ -137,6 +146,12 @@ export function FichaPlan({ cliente, perfil }: { cliente: SupabaseClient; perfil
             <li key={e.id}>
               <span className="mono">{fechaHora(e.ocurrido_en)}</span> · {nombreEvento(e.tipo)}
               <span className="suave"> · {e.origen === 'MOVIL' ? 'móvil' : e.origen.toLowerCase()}</span>
+              {e.tipo === 'servicio_historico_guardar' && (
+                <div className="suave pequeno">
+                  {e.datos.fecha_anterior ? `${fechaCorta(String(e.datos.fecha_anterior))} → ` : ''}
+                  {fechaCorta(String(e.datos.fecha_nueva))} · {String(e.datos.motivo)}
+                </div>
+              )}
             </li>
           ))}
         </ul>

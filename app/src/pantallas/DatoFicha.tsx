@@ -9,7 +9,7 @@ import { Insignia } from '../componentes/ui/Piezas'
 import { CampoDato } from '../componentes/CampoDato'
 import {
   CAMPOS_CORRECCION, DEF, ETIQUETA_CORRECCION, aTexto, camposDe, crear, datosAlta, diferencias, editar, inicioAlta,
-  esCambioAjeno, esTabla, leerHijos, leerHistorial, leerPropuestas, leerRegistro, listar, mostrar, proponer,
+  esCambioAjeno, esTabla, leerHijos, leerHistorial, leerPropuestas, textoBaja, leerRegistro, listar, mostrar, proponer,
   type CampoCorreccion, type EntradaHistorial, type Fila, type Tabla,
 } from '../lib/datosMaestros'
 import { ClaveGuardado, GuardadoPendiente, esRechazoDefinitivo, textoError } from '../lib/escritura'
@@ -91,11 +91,20 @@ function Ficha({ cliente, perfil, tabla, registro }: { cliente: SupabaseClient; 
   }
 
   const hijo = (t: Tabla) => hijos.find((h) => h.tabla === t)?.filas ?? []
+  // Al dar de baja un centro o un cliente, sus planes dejan de salir en Vencimientos (#173).
+  const activos = (t: Tabla) => hijo(t).filter((f) => f.activo !== false).length
+  const bajaNueva = original.activo !== false && textos.activo === 'no'
+    ? tabla === 'centros'
+      ? `Al guardar, ${activos('planes') === 1 ? 'su plan deja' : `sus ${activos('planes')} planes dejan`} de salir en Vencimientos (los planes no cambian: vuelven si reactivas el centro).`
+      : tabla === 'clientes'
+        ? `Al guardar, los planes de ${activos('centros') === 1 ? 'su centro activo dejan' : `sus ${activos('centros')} centros activos dejan`} de salir en Vencimientos (no cambian: vuelven si reactivas el cliente).`
+        : tabla === 'planes' ? 'Al guardar, el plan deja de salir en Vencimientos.' : null
+    : null
   return (
     <section className="datos ficha-dato">
       <p className="suave pequeno"><Link to={`/datos?tabla=${tabla}`}>← {def.etiqueta}</Link></p>
       <TituloSeccion etiqueta={def.singular} titulo={def.titulo(original) || registro} sub={def.detalle(original) || undefined} />
-      {original.activo === false && <p><Insignia tono="neutra">De baja</Insignia></p>}
+      {textoBaja(tabla, original) && <p><Insignia tono="neutra">{textoBaja(tabla, original)}</Insignia></p>}
       {aviso && <p className="aviso-linea" role="status">{aviso}</p>}
       {error && <p className="error" role="alert">{error}</p>}
 
@@ -108,6 +117,7 @@ function Ficha({ cliente, perfil, tabla, registro }: { cliente: SupabaseClient; 
               <CampoDato key={c.nombre} campo={c} valor={textos[c.nombre] ?? ''} desactivado={ocupado}
                 cambiar={(v) => setTextos((t) => ({ ...t, [c.nombre]: v }))} />
             ))}
+            {bajaNueva && <p className="aviso-linea" role="status">{bajaNueva}</p>}
             <div className="botones">
               <button type="submit" disabled={ocupado}>{ocupado ? 'Guardando…' : 'Guardar cambios'}</button>
               <button type="button" className="secundario" disabled={ocupado}

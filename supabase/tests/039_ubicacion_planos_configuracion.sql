@@ -1,7 +1,7 @@
 -- #153: perfiles ficticios, equipos y centros del cliente 9001.
 begin;
 create extension if not exists pgtap with schema extensions;
-select plan(32);
+select plan(41);
 
 insert into auth.users(id) values ('00000000-0000-0000-0000-00000000ad01'),
  ('00000000-0000-0000-0000-00000000ad02'), ('00000000-0000-0000-0000-00000000ad03'),
@@ -111,6 +111,26 @@ select is((select datos ->> 'sustituye_a' from public.eventos
  and tipo='plano_activar'), '00000000-0000-0000-0000-00000000ad10',
  'El evento de activacion identifica el plano sustituido');
 
+select ok(not has_column_privilege('authenticated','public.centros_planos','retirado_en','UPDATE'),
+ 'La retirada no está permitida mediante UPDATE directo');
+select throws_ok($$ update public.centros_planos set retirado_en=now() where id='00000000-0000-0000-0000-00000000ad11' $$,
+ '42501',null,'UPDATE directo de retirada es rechazado');
+select lives_ok($$ select public.fn_plano_retirar('00000000-0000-0000-0000-00000000ad20',
+ '00000000-0000-0000-0000-00000000ad11','Retirada solicitada') $$,
+ 'Oficina retira el plano mediante la función');
+select lives_ok($$ select public.fn_plano_retirar('00000000-0000-0000-0000-00000000ad20',
+ '00000000-0000-0000-0000-00000000ad11','Retirada solicitada') $$,
+ 'El reintento con la misma clave no duplica la retirada');
+select throws_ok($$ select public.fn_plano_retirar('00000000-0000-0000-0000-00000000ad22',
+ '00000000-0000-0000-0000-00000000ad11','   ') $$,
+ 'P0001','El motivo de retirada es obligatorio','La retirada exige un motivo no vacío');
+select is((select retirado_por from public.centros_planos where id='00000000-0000-0000-0000-00000000ad11'),
+ '00000000-0000-0000-0000-00000000ad02'::uuid,'La retirada registra el autor');
+select is((select count(*) from public.eventos where clave_operacion='00000000-0000-0000-0000-00000000ad20'),
+ 1::bigint,'El reintento deja un solo evento');
+select is((select datos ->> 'motivo' from public.eventos where clave_operacion='00000000-0000-0000-0000-00000000ad20'),
+ 'Retirada solicitada','El evento registra el motivo');
+
 select set_config('request.jwt.claims','{"sub":"00000000-0000-0000-0000-00000000ad03","role":"authenticated"}',true);
 set local role authenticated;
 select is((select count(*) from public.centros_planos),1::bigint,'El técnico ve el plano vigente de su visita');
@@ -118,6 +138,9 @@ select is((select count(*) from storage.objects where bucket_id='planos-centros'
  'El técnico solo puede descargar el plano vigente');
 select throws_ok($$ select public.fn_plano_activar('00000000-0000-0000-0000-00000000ad11',1::smallint) $$,
  'P0001','Perfil sin permiso para gestionar planos','El técnico no gestiona planos');
+select throws_ok($$ select public.fn_plano_retirar('00000000-0000-0000-0000-00000000ad21',
+ '00000000-0000-0000-0000-00000000ad11','Intento técnico') $$,
+ 'P0001','Perfil sin permiso para gestionar planos','El técnico no retira planos');
 reset role;
 
 select set_config('request.jwt.claims','{"sub":"00000000-0000-0000-0000-00000000ad04","role":"authenticated"}',true);

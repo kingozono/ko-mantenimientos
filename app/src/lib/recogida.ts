@@ -30,6 +30,32 @@ export type TrabajoRecogida = {
   filas: FilaEquipos[]
 }
 
+/**
+ * Ayuda para identificar sin duplicar (#152): equipos que la app ya conoce en el centro (los del plan
+ * primero) y catálogo de modelos activos. Se lee aparte: si tarda o falla, se teclea como antes.
+ */
+export type AyudaIdentificar = { conocidos: EquipoConocido[]; modelos: Modelo[] }
+const lista = <T,>(x: unknown): T[] => (Array.isArray(x) ? x as T[] : [])
+export async function cargarAyudaIdentificar(cliente: SupabaseClient, trabajoId: number): Promise<AyudaIdentificar> {
+  const [conocidos, modelos] = await Promise.all([
+    cliente.rpc('fn_equipos_para_recogida', { p_trabajo_id: trabajoId }).then(comprobar),
+    cliente.from('modelos_equipos').select('id, nombre').eq('activo', true).order('nombre').then(comprobar),
+  ])
+  return { conocidos: lista<EquipoConocido>(conocidos), modelos: lista<Modelo>(modelos) }
+}
+
+export type EquipoConocido = { equipo_id: number; modelo_id: number | null; modelo: string | null; numero_serie: string | null; del_plan: boolean }
+export type Modelo = { id: number; nombre: string }
+
+/** Igual que `fn_equipo_normalizar` en la base de datos: solo A–Z y 0–9, en mayúsculas. */
+export const normalizar = (t: string | null | undefined) => (t ?? '').toUpperCase().replace(/[^A-Z0-9]/g, '')
+
+/** Modelo del catálogo que corresponde a lo escrito (sin distinguir mayúsculas, espacios ni signos). */
+export function modeloDe(modelos: Modelo[], texto: string): Modelo | undefined {
+  const n = normalizar(texto)
+  return n ? modelos.find((m) => normalizar(m.nombre) === n) : undefined
+}
+
 export const TEXTO_NIVEL: Record<NivelDetalle, string> = {
   IDENTIFICADOS: 'Equipos identificados',
   CANTIDAD: 'Por cantidad',

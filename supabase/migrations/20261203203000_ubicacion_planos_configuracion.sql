@@ -136,7 +136,7 @@ create unique index centros_planos_posicion_vigente_idx on public.centros_planos
 alter table public.centros_planos enable row level security;
 revoke all on public.centros_planos from public, anon, authenticated;
 grant select on public.centros_planos to authenticated;
-grant insert (id, centro_id, nombre), update (retirado_en) on public.centros_planos to authenticated;
+grant insert (id, centro_id, nombre) on public.centros_planos to authenticated;
 create policy centros_planos_lee on public.centros_planos for select to authenticated
   using ((select public.fn_es_oficina()) or (
     activado_en is not null and retirado_en is null and exists (
@@ -145,9 +145,6 @@ create policy centros_planos_lee on public.centros_planos for select to authenti
         and public.fn_trabajo_es_mio(t.id))));
 create policy centros_planos_reserva on public.centros_planos for insert to authenticated
   with check ((select public.fn_es_oficina()) and autor = (select auth.uid()));
-create policy centros_planos_retira on public.centros_planos for update to authenticated
-  using ((select public.fn_es_oficina()) and retirado_en is null)
-  with check ((select public.fn_es_oficina()) and retirado_en is not null);
 
 insert into storage.buckets(id, name, public, file_size_limit, allowed_mime_types)
 values ('planos-centros', 'planos-centros', false, 8388608,
@@ -216,3 +213,43 @@ end;
 $$;
 revoke all on function public.fn_plano_activar(uuid, smallint) from public, anon, authenticated;
 grant execute on function public.fn_plano_activar(uuid, smallint) to authenticated;
+
+create function public.fn_plano_retirar(p_clave uuid, p_id uuid, p_motivo text)
+returns void language plpgsql security definer set search_path = '' as $$
+declare
+  v_quien record;
+  v_plano public.centros_planos;
+  v_evento public.eventos;
+  v_ahora timestamptz := now();
+begin
+  select * into v_quien from public.fn_autor_rol(null);
+  if v_quien.rol is null or v_quien.rol not in ('administracion', 'oficina') then
+    raise exception 'Perfil sin permiso para gestionar planos';
+  end if;
+  if p_clave is null then raise exception 'Falta la clave de la operación'; end if;
+  if p_motivo is null or btrim(p_motivo) = '' then raise exception 'El motivo de retirada es obligatorio'; end if;
+
+  perform pg_catalog.pg_advisory_xact_lock(pg_catalog.hashtextextended('plano_retirar|' || p_clave::text, 0));
+  select * into v_evento from public.eventos where clave_operacion = p_clave;
+  if found then
+    if v_evento.tipo is distinct from 'plano_retirar'
+       or v_evento.tabla is distinct from 'centros_planos'
+       or v_evento.registro_id is distinct from p_id::text
+       or v_evento.datos ->> 'motivo' is distinct from btrim(p_motivo)
+       or v_evento.autor is distinct from v_quien.autor then
+      raise exception 'La clave ya se usó con otros datos';
+    end if;
+    return;
+  end if;
+
+  select * into v_plano from public.centros_planos where id = p_id for update;
+  if not found then raise exception 'El plano no existe'; end if;
+  if v_plano.retirado_en is not null then raise exception 'El plano ya está retirado'; end if;
+  update public.centros_planos set retirado_en = v_ahora, retirado_por = v_quien.autor where id = p_id;
+  perform public.fn_evento_registrar(p_clave, 'plano_retirar', 'centros_planos', p_id::text,
+    jsonb_build_object('centro_id', v_plano.centro_id, 'posicion', v_plano.posicion,
+      'retirado_en', v_ahora, 'motivo', btrim(p_motivo)), 'OFICINA', v_quien.autor);
+end;
+$$;
+revoke all on function public.fn_plano_retirar(uuid, uuid, text) from public, anon, authenticated;
+grant execute on function public.fn_plano_retirar(uuid, uuid, text) to authenticated;

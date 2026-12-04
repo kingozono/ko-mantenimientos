@@ -79,6 +79,20 @@ const txt = (v: unknown) => (v == null ? '' : String(v))
 const unir = (...p: unknown[]) => p.map(txt).filter(Boolean).join(' · ')
 const anidado = (f: Fila, ...ruta: string[]) => ruta.reduce<unknown>((v, k) => (v as Fila | null)?.[k] ?? null, f)
 
+/**
+ * Baja de un centro o un plan, también la heredada (#173): un plan cuenta como activo solo si lo
+ * están el plan, su centro y su cliente. La regla la aplica la base de datos; aquí solo se rotula.
+ */
+export function textoBaja(tabla: Tabla, f: Fila): string {
+  if (f.activo === false) return 'De baja'
+  if (tabla === 'planes') {
+    if (anidado(f, 'centros', 'activo') === false) return 'De baja por su centro'
+    if (anidado(f, 'centros', 'clientes', 'activo') === false) return 'De baja por su cliente'
+  }
+  if (tabla === 'centros' && anidado(f, 'clientes', 'activo') === false) return 'De baja por su cliente'
+  return ''
+}
+
 export const DEF: Record<Tabla, Def> = {
   clientes: {
     etiqueta: 'Clientes', singular: 'cliente', clave: 'id', orden: 'codigo_erp',
@@ -97,7 +111,7 @@ export const DEF: Record<Tabla, Def> = {
   centros: {
     etiqueta: 'Centros', singular: 'centro', clave: 'id', orden: 'id',
     select: 'id, cliente_id, numero, nombre, direccion, codigo_postal, poblacion, provincia, zona_codigo, zona_estado, '
-      + 'estado_direccion, contacto, telefono, email, activo, baja_en, clientes(codigo_erp, nombre)',
+      + 'estado_direccion, contacto, telefono, email, activo, baja_en, clientes(codigo_erp, nombre, activo)',
     campos: [
       { nombre: 'cliente_id', etiqueta: 'Cliente', tipo: 'referencia', obligatorio: true },
       { nombre: 'numero', etiqueta: 'Número del centro', tipo: 'texto', obligatorio: true, patron: { re: /^\d{2}$/, texto: '2 cifras' } },
@@ -116,13 +130,13 @@ export const DEF: Record<Tabla, Def> = {
       { nombre: 'activo', etiqueta: 'Activo', tipo: 'si_no' },
     ],
     titulo: (f) => unir(`${txt(anidado(f, 'clientes', 'codigo_erp'))}-${txt(f.numero)}`, f.nombre ?? anidado(f, 'clientes', 'nombre')),
-    detalle: (f) => unir(anidado(f, 'clientes', 'nombre'), f.poblacion, f.activo === false ? 'De baja' : ''),
+    detalle: (f) => unir(anidado(f, 'clientes', 'nombre'), f.poblacion, textoBaja('centros', f)),
   },
   planes: {
     etiqueta: 'Planes', singular: 'plan', clave: 'id', orden: 'id',
     select: 'id, centro_id, periodicidad_meses, nivel_periodicidad, situacion, reclama, validado, fecha_programada, '
       + 'nivel_detalle, cantidad_prevista, descripcion_equipos, donde_se_hace, notas, activo, baja_en, '
-      + 'centros(nombre, clientes(nombre))',
+      + 'centros(nombre, activo, clientes(nombre, activo))',
     campos: [
       { nombre: 'id', etiqueta: 'ID del plan', tipo: 'texto', obligatorio: true,
         patron: { re: /^\d{4}-\d{2}-\d{2}$/, texto: 'cccc-cc-pp' }, ayuda: 'Empieza por el código del cliente y el número del centro.' },
@@ -146,7 +160,7 @@ export const DEF: Record<Tabla, Def> = {
     ],
     titulo: (f) => txt(f.id),
     detalle: (f) => unir(anidado(f, 'centros', 'clientes', 'nombre'), anidado(f, 'centros', 'nombre'), f.situacion,
-      f.activo === false ? 'De baja' : ''),
+      textoBaja('planes', f)),
   },
   equipos: {
     etiqueta: 'Equipos', singular: 'equipo', clave: 'id', orden: 'id',

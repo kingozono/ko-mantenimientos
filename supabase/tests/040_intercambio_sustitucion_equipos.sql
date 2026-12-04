@@ -63,6 +63,7 @@ select lives_ok($$ select public.fn_movil_enviar('00000000-0000-0000-0000-000000
  'equipo_retirado_id',(select id from public.equipos where numero_serie='FIC-RET-A'),'modelo','Modelo ficticio B',
  'numero_serie','FIC-ALMACEN','fecha','2026-12-03'),timestamptz '2026-12-03 10:00:00+01') $$,
  'El intercambio móvil desde almacén se aplica');
+reset role;
 select is((select centro_id from public.equipos where numero_serie='FIC-RET-A'),null::bigint,'El equipo retirado vuelve al almacén');
 select is((select centro_id from public.equipos where numero_serie='FIC-ALMACEN'),(select id from public.centros where numero='01'),'El equipo dejado entra en el centro');
 select is((select pe.baja_en from public.plan_equipos pe join public.equipos e on e.id=pe.equipo_id where e.numero_serie='FIC-RET-A'),date '2026-12-03','Se da de baja el vínculo del retirado');
@@ -143,6 +144,7 @@ select is((select fecha_renovacion from public.servicios where trabajo_id=(selec
  null::date,'La sustitución por incidencia no renueva el plan');
 
 select set_config('request.jwt.claims','{"sub":"00000000-0000-0000-0000-00000000ac02","role":"authenticated"}',true);
+set local role authenticated;
 select is((select count(*) from public.equipos where centro_id is null),0::bigint,'El técnico no enumera equipos del almacén');
 select set_config('request.jwt.claims','{"sub":"00000000-0000-0000-0000-00000000ac03","role":"authenticated"}',true);
 select throws_ok($$ select public.fn_movil_enviar('00000000-0000-0000-0000-00000000ac14','trabajo_equipo_sustituir',

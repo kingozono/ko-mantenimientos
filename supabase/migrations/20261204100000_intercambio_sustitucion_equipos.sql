@@ -249,7 +249,7 @@ grant execute on function public.fn_trabajo_equipo_sustituir(uuid,bigint,bigint,
 
 -- Extiende el resolvedor de destino para permitir que la puerta móvil valide ambas operaciones.
 create or replace function public.fn_movil_trabajo(p_operacion text, p_args jsonb)
-returns bigint language plpgsql stable security invoker set search_path = '' as $
+returns bigint language plpgsql stable security invoker set search_path = '' as $fn_resolver$
 declare v_destino bigint;
 begin
   case p_operacion
@@ -275,7 +275,7 @@ begin
   end if;
   return v_destino;
 end;
-$;
+$fn_resolver$;
 
 create or replace function public.fn_movil_ejecutar(
   p_clave uuid, p_operacion text, p_args jsonb, p_autor uuid, p_origen text

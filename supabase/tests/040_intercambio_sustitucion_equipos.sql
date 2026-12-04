@@ -57,7 +57,6 @@ from public.trabajos t join public.equipos e on
   (t.plan_id='9001-02-04' and e.numero_serie='FIC-RET-D');
 
 select set_config('request.jwt.claims','{"sub":"00000000-0000-0000-0000-00000000ac02","role":"authenticated"}',true);
-set local role authenticated;
 select lives_ok($$ select public.fn_movil_enviar('00000000-0000-0000-0000-00000000ac10','trabajo_equipo_intercambiar',
  jsonb_build_object('trabajo_id',(select id from public.trabajos where plan_id='9001-01-01'),
  'trabajo_equipo_id',(select te.id from public.trabajo_equipos te join public.equipos e on e.id=te.equipo_id where e.numero_serie='FIC-RET-A'),

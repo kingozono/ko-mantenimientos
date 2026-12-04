@@ -8,6 +8,7 @@ select plan(3);
 create temp table internas (nombre text);
 insert into internas values ('fn_equipo_normalizar'), ('fn_equipos_bloquear'), ('fn_equipo_modelo'),
   ('fn_equipos_validar_identidad'), ('fn_equipo_revision_sin_identidad');
+insert into internas values ('fn_equipo_colocar_en_centro');
 insert into internas values ('fn_evento_existente'), ('fn_evento_registrar'), ('fn_trabajo_abierto'), ('fn_autor_rol'),
   ('fn_movil_ejecutar'), ('fn_movil_trabajo'), ('fn_movil_conflicto'), ('fn_trabajo_equipo_vigente'),
   ('fn_sellar_autor'), ('fn_autoria_inmutable'), ('fn_trabajo_asignar_tecnico'), ('fn_trabajo_sellar_anulacion'), ('fn_centro_registrar_correccion'),

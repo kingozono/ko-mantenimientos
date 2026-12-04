@@ -7,6 +7,8 @@
 .parada-mover { display: flex; flex-direction: column; gap: 0.25rem; }
 .parada-mover button { min-width: 44px; padding: 0; }
 .candidato { display: flex; justify-content: space-between; align-items: center; gap: 0.75rem; }
+.grupo-candidatos + .grupo-candidatos { margin-top: 0.9rem; }
+.grupo-candidatos h3 { font-size: 0.95rem; margin: 0 0 0.35rem; }
 .editar-salida h2 { font-size: 1.1rem; margin: 1.5rem 0 0.6rem; }
 
 /* Ruta con Google (#47) */

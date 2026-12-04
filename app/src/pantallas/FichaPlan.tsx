@@ -8,6 +8,7 @@ import { CerrarTrabajo } from '../componentes/CerrarTrabajo'
 import { ServicioHistorico } from '../componentes/ServicioHistorico'
 import { TituloSeccion } from '../componentes/ui/Seccion'
 import { claseEstado, fechaCorta } from '../lib/vencimientos'
+import { enlaceTelefono } from '../lib/ruta'
 import { cargarFicha, fechaHora, nombreEvento, situacionFisica, titularVencimiento, type Ficha } from '../lib/ficha'
 
 type Carga = { tipo: 'cargando' } | { tipo: 'error'; mensaje: string } | { tipo: 'no' } | { tipo: 'ok'; ficha: Ficha }
@@ -45,6 +46,7 @@ export function FichaPlan({ cliente, perfil }: { cliente: SupabaseClient; perfil
       <TituloSeccion etiqueta="Ficha del plan" titulo={<><span className="mono">{plan.id}</span> · {c?.clientes?.nombre ?? '—'}</>}
         sub={[c?.nombre, c?.direccion, [c?.codigo_postal, c?.poblacion].filter(Boolean).join(' ')].filter(Boolean).join(' · ') || 'Sin dirección'} />
 
+      <ContactoCentro telefono={c?.telefono ?? null} movil={c?.telefono_movil ?? null} contacto={c?.contacto ?? null} />
       {admin && (
         <p><Link className="boton secundario" to={`/datos/planes/${encodeURIComponent(plan.id)}`}>Editar plan</Link></p>
       )}
@@ -157,5 +159,20 @@ export function FichaPlan({ cliente, perfil }: { cliente: SupabaseClient; perfil
         </ul>
       )}
     </section>
+  )
+}
+
+/** Teléfono, móvil (#170) y contacto del centro, con enlace para llamar. */
+function ContactoCentro({ telefono, movil, contacto }: { telefono: string | null; movil: string | null; contacto: string | null }) {
+  const partes = [
+    telefono && { texto: `Tel. ${telefono}`, a: enlaceTelefono(telefono) },
+    movil && { texto: `Móvil ${movil}`, a: enlaceTelefono(movil) },
+  ].filter(Boolean) as { texto: string; a: string | null }[]
+  if (!partes.length && !contacto) return null
+  return (
+    <p className="contacto-centro">
+      {partes.map((p, i) => <span key={p.texto}>{i > 0 && ' · '}{p.a ? <a href={p.a}>{p.texto}</a> : p.texto}</span>)}
+      {contacto && <span>{partes.length ? ' · ' : ''}Contacto: {contacto}</span>}
+    </p>
   )
 }

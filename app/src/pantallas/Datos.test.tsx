@@ -384,6 +384,15 @@ describe('Datos maestros', () => {
     })
   })
 
+  it('centro: campo «Tel. móvil» (#170), que se edita y se puede proponer como corrección', async () => {
+    const { f } = montar('/datos/centros/1')
+    const form = await screen.findByRole('form', { name: 'Editar centro' })
+    await userEvent.type(within(form).getByLabelText(/Tel\. móvil/), '000 000 101')
+    await userEvent.click(within(form).getByRole('button', { name: 'Guardar cambios' }))
+    await waitFor(() => expect(llamadas(f, 'fn_dato_editar')).toHaveLength(1))
+    expect(llamadas(f, 'fn_dato_editar')[0].a).toMatchObject({ p_tabla: 'centros', p_cambios: { telefono_movil: '000 000 101' } })
+  })
+
   describe('catálogo de modelos (#152)', () => {
     it('pestaña Modelos con alta para administración; el modelo del equipo sugiere los del catálogo', async () => {
       const tablas = { ...tablasDatos(), modelos_equipos: [

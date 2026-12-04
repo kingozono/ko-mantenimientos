@@ -117,6 +117,7 @@ export function RutaDia({ cliente, usuarioId, tecnico = '', etiqueta = 'Tu ruta'
             {ruta.paradas.map((p, i) => {
               const mapa = enlaceMapas(p.direccion)
               const tel = enlaceTelefono(p.telefono)
+              const movil = enlaceTelefono(p.telefono_movil)
               return (
                 <li key={p.id} className={`parada${p.confirmacion === 'APLAZADA' ? ' aplazada' : ''}`} aria-label={`Parada ${i + 1}`}>
                   <div className="parada-cabeza">
@@ -143,6 +144,7 @@ export function RutaDia({ cliente, usuarioId, tecnico = '', etiqueta = 'Tu ruta'
                     )}
                     {mapa && <a className="boton" href={mapa} target="_blank" rel="noopener noreferrer"><Icono nombre="ruta" />Cómo llegar</a>}
                     {tel && <a className="boton secundario" href={tel}><Icono nombre="telefono" />Llamar</a>}
+                    {movil && <a className="boton secundario" href={movil}><Icono nombre="telefono" />{tel ? 'Llamar al móvil' : 'Llamar'}</a>}
                   </div>
                 </li>
               )

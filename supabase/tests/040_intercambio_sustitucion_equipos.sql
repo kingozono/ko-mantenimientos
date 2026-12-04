@@ -5,7 +5,7 @@ select plan(32);
 
 select ok(not (select attnotnull from pg_attribute where attrelid='public.equipos'::regclass and attname='centro_id'),
  'equipos.centro_id admite NULL para representar el almacén');
-select ok(has_column('public','trabajo_equipos','retirado_equipo_id'),
+select has_column('public','trabajo_equipos','retirado_equipo_id',
  'El trabajo conserva el equipo retirado en un intercambio');
 
 insert into auth.users(id) values

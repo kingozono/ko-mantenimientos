@@ -111,25 +111,6 @@ select is((select datos ->> 'sustituye_a' from public.eventos
  and tipo='plano_activar'), '00000000-0000-0000-0000-00000000ad10',
  'El evento de activacion identifica el plano sustituido');
 
-select ok(not has_column_privilege('authenticated','public.centros_planos','retirado_en','UPDATE'),
- 'La retirada no está permitida mediante UPDATE directo');
-select throws_ok($$ update public.centros_planos set retirado_en=now() where id='00000000-0000-0000-0000-00000000ad11' $$,
- '42501',null,'UPDATE directo de retirada es rechazado');
-select lives_ok($$ select public.fn_plano_retirar('00000000-0000-0000-0000-00000000ad20',
- '00000000-0000-0000-0000-00000000ad11','Retirada solicitada') $$,
- 'Oficina retira el plano mediante la función');
-select lives_ok($$ select public.fn_plano_retirar('00000000-0000-0000-0000-00000000ad20',
- '00000000-0000-0000-0000-00000000ad11','Retirada solicitada') $$,
- 'El reintento con la misma clave no duplica la retirada');
-select throws_ok($$ select public.fn_plano_retirar('00000000-0000-0000-0000-00000000ad22',
- '00000000-0000-0000-0000-00000000ad11','   ') $$,
- 'P0001','El motivo de retirada es obligatorio','La retirada exige un motivo no vacío');
-select is((select retirado_por from public.centros_planos where id='00000000-0000-0000-0000-00000000ad11'),
- '00000000-0000-0000-0000-00000000ad02'::uuid,'La retirada registra el autor');
-select is((select count(*) from public.eventos where clave_operacion='00000000-0000-0000-0000-00000000ad20'),
- 1::bigint,'El reintento deja un solo evento');
-select is((select datos ->> 'motivo' from public.eventos where clave_operacion='00000000-0000-0000-0000-00000000ad20'),
- 'Retirada solicitada','El evento registra el motivo');
 
 select set_config('request.jwt.claims','{"sub":"00000000-0000-0000-0000-00000000ad03","role":"authenticated"}',true);
 set local role authenticated;
@@ -152,6 +133,29 @@ reset role;
 update public.trabajos set tecnico_id=null where plan_id='9001-01-01';
 set local role authenticated;
 select is((select count(*) from public.centros_planos),1::bigint,'El técnico ve el plano de un trabajo abierto sin asignar');
+reset role;
+
+select set_config('request.jwt.claims','{"sub":"00000000-0000-0000-0000-00000000ad02","role":"authenticated"}',true);
+set local role authenticated;
+select ok(not has_column_privilege('authenticated','public.centros_planos','retirado_en','UPDATE'),
+ 'La retirada no está permitida mediante UPDATE directo');
+select throws_ok($$ update public.centros_planos set retirado_en=now() where id='00000000-0000-0000-0000-00000000ad11' $$,
+ '42501',null,'UPDATE directo de retirada es rechazado');
+select lives_ok($$ select public.fn_plano_retirar('00000000-0000-0000-0000-00000000ad20',
+ '00000000-0000-0000-0000-00000000ad11','Retirada solicitada') $$,
+ 'Oficina retira el plano mediante la función');
+select lives_ok($$ select public.fn_plano_retirar('00000000-0000-0000-0000-00000000ad20',
+ '00000000-0000-0000-0000-00000000ad11','Retirada solicitada') $$,
+ 'El reintento con la misma clave no duplica la retirada');
+select throws_ok($$ select public.fn_plano_retirar('00000000-0000-0000-0000-00000000ad22',
+ '00000000-0000-0000-0000-00000000ad11','   ') $$,
+ 'P0001','El motivo de retirada es obligatorio','La retirada exige un motivo no vacío');
+select is((select retirado_por from public.centros_planos where id='00000000-0000-0000-0000-00000000ad11'),
+ '00000000-0000-0000-0000-00000000ad02'::uuid,'La retirada registra el autor');
+select is((select count(*) from public.eventos where clave_operacion='00000000-0000-0000-0000-00000000ad20'),
+ 1::bigint,'El reintento deja un solo evento');
+select is((select datos ->> 'motivo' from public.eventos where clave_operacion='00000000-0000-0000-0000-00000000ad20'),
+ 'Retirada solicitada','El evento registra el motivo');
 reset role;
 
 select * from finish();

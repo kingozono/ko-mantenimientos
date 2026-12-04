@@ -1,10 +1,10 @@
 /* Avisos (#114): llamadas recibidas */
-.avisos .pestanas, .ficha .pestanas { display: flex; flex-wrap: wrap; gap: var(--esp-1); margin: var(--esp-4) 0 var(--esp-3); border-bottom: 1px solid var(--color-borde); }
-.avisos .pestanas a {
+.avisos .pestanas, .ficha .pestanas, .centros-revisar .pestanas, .equipos-revisar .pestanas { display: flex; flex-wrap: wrap; gap: var(--esp-1); margin: var(--esp-4) 0 var(--esp-3); border-bottom: 1px solid var(--color-borde); }
+.avisos .pestanas a, .centros-revisar .pestanas a, .equipos-revisar .pestanas a {
   display: inline-flex; align-items: center; min-height: var(--toque); padding: 0 var(--esp-3); text-decoration: none;
   color: var(--color-texto); border-bottom: 3px solid transparent; font-weight: var(--peso-medio);
 }
-.avisos .pestanas a[aria-current='page'] { color: var(--color-accion); border-bottom-color: var(--color-accion); }
+.avisos .pestanas a[aria-current='page'], .centros-revisar .pestanas a[aria-current='page'], .equipos-revisar .pestanas a[aria-current='page'] { color: var(--color-accion); border-bottom-color: var(--color-accion); }
 .avisos .filtro-tipo { max-width: 280px; margin-bottom: var(--esp-3); display: flex; flex-direction: column; gap: var(--esp-1); }
 .lista-avisos { list-style: none; padding: 0; margin: 0 0 var(--esp-3); display: flex; flex-direction: column; gap: var(--esp-2); }
 .lista-avisos .tarjeta-aviso {

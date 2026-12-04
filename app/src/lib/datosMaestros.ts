@@ -10,8 +10,8 @@ import type { SupabaseClient } from '@supabase/supabase-js'
 import { rpcComoUsuario } from './cola/envio'
 import { todas } from './vencimientos'
 
-export type Tabla = 'clientes' | 'centros' | 'planes' | 'equipos' | 'zonas'
-export const TABLAS_DATOS: Tabla[] = ['clientes', 'centros', 'planes', 'equipos', 'zonas']
+export type Tabla = 'clientes' | 'centros' | 'planes' | 'equipos' | 'modelos_equipos' | 'zonas'
+export const TABLAS_DATOS: Tabla[] = ['clientes', 'centros', 'planes', 'equipos', 'modelos_equipos', 'zonas']
 export type Fila = Record<string, unknown>
 
 /**
@@ -32,9 +32,19 @@ export const COLUMNAS: Record<Tabla, { alta: string[]; edicion: string[] }> = {
     edicion: ['periodicidad_meses', 'nivel_periodicidad', 'situacion', 'reclama', 'validado', 'fecha_programada',
       'nivel_detalle', 'cantidad_prevista', 'descripcion_equipos', 'donde_se_hace', 'notas', 'activo'],
   },
-  equipos: { alta: ['centro_id'], edicion: ['modelo', 'numero_serie', 'donde_se_mantiene', 'minutos_estimados', 'activo'] },
+  // `modelo_id`: #178 (20261203190000_identidad_equipos.sql). El formulario usa el texto del modelo,
+  // con el catálogo como sugerencias; la base de datos lo asocia (o lo da de alta) en el catálogo.
+  equipos: { alta: ['centro_id'], edicion: ['modelo', 'modelo_id', 'numero_serie', 'donde_se_mantiene', 'minutos_estimados', 'activo'] },
+  // Catálogo de modelos (#178).
+  modelos_equipos: { alta: [], edicion: ['nombre', 'activo'] },
   zonas: { alta: ['codigo'], edicion: ['nombre', 'codigos_postales', 'activo'] },
 }
+
+/** Columnas añadidas a `fn_dato_columnas` por migraciones posteriores a #108 (la prueba las comprueba aparte). */
+export const COLUMNAS_POSTERIORES: { migracion: string; tabla: Tabla; columnas: string[] }[] = [
+  { migracion: '20261203190000_identidad_equipos.sql', tabla: 'equipos', columnas: ['modelo_id'] },
+  { migracion: '20261203190000_identidad_equipos.sql', tabla: 'modelos_equipos', columnas: ['nombre', 'activo'] },
+]
 
 export type TipoCampo = 'texto' | 'largo' | 'entero' | 'si_no' | 'fecha' | 'opciones' | 'lista' | 'referencia'
 export type Campo = {
@@ -166,6 +176,17 @@ export const DEF: Record<Tabla, Def> = {
     ],
     titulo: (f) => unir(f.modelo ?? 'Equipo', f.numero_serie ? `nº ${txt(f.numero_serie)}` : ''),
     detalle: (f) => unir(anidado(f, 'centros', 'clientes', 'nombre'), anidado(f, 'centros', 'nombre'), f.activo === false ? 'De baja' : ''),
+  },
+  modelos_equipos: {
+    etiqueta: 'Modelos', singular: 'modelo', clave: 'id', orden: 'nombre',
+    select: 'id, nombre, activo',
+    campos: [
+      { nombre: 'nombre', etiqueta: 'Nombre del modelo', tipo: 'texto', obligatorio: true,
+        ayuda: 'Se compara sin mayúsculas, espacios ni signos: «Gen-100» y «gen 100» son el mismo modelo.' },
+      { nombre: 'activo', etiqueta: 'Activo', tipo: 'si_no' },
+    ],
+    titulo: (f) => txt(f.nombre),
+    detalle: (f) => (f.activo === false ? 'De baja' : ''),
   },
   zonas: {
     etiqueta: 'Zonas', singular: 'zona', clave: 'codigo', orden: 'codigo',

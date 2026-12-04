@@ -35,8 +35,8 @@ insert into public.equipos(centro_id,modelo,numero_serie) values
  (null,'Modelo ficticio B','FIC-ALMACEN'),
  ((select id from public.centros where numero='01'),'Modelo ficticio B','FIC-OTRO-CENTRO'),
  (null,'Modelo ficticio B','FIC-ALMACEN-AJENO');
-insert into public.plan_equipos(plan_id,equipo_id)
-select p.plan_id,e.id from (values
+insert into public.plan_equipos(plan_id,equipo_id,alta_en)
+select p.plan_id,e.id,date '2026-12-01' from (values
  ('9001-01-01','FIC-RET-A'),('9001-02-02','FIC-RET-B'),('9001-02-02','FIC-MIX-B'),
  ('9001-01-03','FIC-RET-C'),('9001-02-04','FIC-RET-D')) p(plan_id,serie)
 join public.equipos e on e.numero_serie=p.serie;

@@ -50,7 +50,7 @@ describe('Recogida', () => {
     expect(await screen.findByText('1 identificado y 2 sin identificar (3 previstos)')).toBeInTheDocument()
     expect(screen.getByText(/Generador ficticio B · nº FIC-0003/)).toBeInTheDocument()
     const form = screen.getByRole('form', { name: 'Identificar equipo' })
-    expect(within(form).getByText('Quedan 2 sin identificar. El número de serie es opcional.')).toBeInTheDocument()
+    expect(screen.getByText('Quedan 2 sin identificar. El número de serie es opcional.')).toBeInTheDocument()
     const boton = within(form).getByRole('button', { name: 'Anotar equipo' })
     expect(boton).toBeDisabled()
 
@@ -253,5 +253,71 @@ describe('Recogida', () => {
   it('la oficina no la usa (es del técnico)', async () => {
     montar(52, { rol: 'oficina' })
     expect(await screen.findByRole('heading', { name: 'Solo para el técnico' })).toBeInTheDocument()
+  })
+})
+
+
+describe('identificar sin duplicar: equipos conocidos y catálogo de modelos (#152)', () => {
+  const CONOCIDOS = [
+    { equipo_id: 911, modelo_id: 1, modelo: 'Generador ficticio A', numero_serie: 'FIC-0011', del_plan: true },
+    { equipo_id: 912, modelo_id: 2, modelo: 'Generador ficticio B', numero_serie: null, del_plan: false },
+  ]
+  function montarAyuda(trabajo = 52) {
+    const almacen = new AlmacenMemoria()
+    const tablas = { ...tablasRecogida(), modelos_equipos: [
+      { id: 1, nombre: 'Generador ficticio A', activo: true }, { id: 2, nombre: 'Generador ficticio B', activo: true }] }
+    const f = clienteFalso({
+      sesionInicial: true, tablas, perfil: { nombre: 'Técnico ficticio', rol: 'tecnico', activo: true },
+      // Lectura de los conocidos: responde; el envío de la cola: sin cobertura (queda pendiente).
+      rpc: async (fn) => (fn === 'fn_equipos_para_recogida' ? { data: CONOCIDOS, error: null, status: 200 } : sinRed),
+    })
+    render(<MemoryRouter initialEntries={[`/trabajos/${trabajo}/recogida`]}><App config={configOk} cliente={f.cliente} almacen={almacen} /></MemoryRouter>)
+    return { almacen, f }
+  }
+  const identificaciones = async (almacen: AlmacenMemoria) =>
+    (await almacen.todas()).filter((a) => a.operacion === 'trabajo_identificar').map((a) => a.args)
+
+  it('«Es este» anota el equipo conocido sin teclear y deja de ofrecerlo', async () => {
+    const { almacen } = montarAyuda()
+    const lista = await screen.findByRole('list', { name: 'Equipos conocidos del centro' })
+    expect(within(lista).getByText(/Generador ficticio A · nº FIC-0011/)).toBeInTheDocument()
+    expect(within(lista).getByText('Del plan')).toBeInTheDocument()
+    await userEvent.click(within(lista).getByRole('button', { name: 'Es este: Generador ficticio A · nº FIC-0011' }))
+    await waitFor(async () => expect(await identificaciones(almacen)).toEqual([
+      { trabajo_id: 52, equipo_id: 911, modelo: 'Generador ficticio A', numero_serie: 'FIC-0011' },
+    ]))
+    expect(within(screen.getByRole('list', { name: 'Equipos conocidos del centro' })).queryByText(/FIC-0011/)).toBeNull()
+  })
+
+  it('si lo tecleado es un equipo de la lista, se anota ese (sin duplicar)', async () => {
+    const { almacen } = montarAyuda()
+    const form = await screen.findByRole('form', { name: 'Identificar equipo' })
+    await screen.findByRole('list', { name: 'Equipos conocidos del centro' })
+    await userEvent.type(within(form).getByLabelText('Modelo'), 'generador ficticio a')
+    await userEvent.type(within(form).getByLabelText('Número de serie'), 'fic 0011')
+    expect(within(form).getByText(/de la lista: se anota ese, sin duplicarlo/)).toBeInTheDocument()
+    await userEvent.click(within(form).getByRole('button', { name: 'Anotar equipo' }))
+    await waitFor(async () => expect(await identificaciones(almacen)).toEqual([
+      { trabajo_id: 52, equipo_id: 911, modelo: 'Generador ficticio A', numero_serie: 'FIC-0011' },
+    ]))
+  })
+
+  it('equipo nuevo: el modelo del catálogo va con su id; uno que no está avisa de que se revisará', async () => {
+    const { almacen } = montarAyuda()
+    const form = await screen.findByRole('form', { name: 'Identificar equipo' })
+    await screen.findByRole('list', { name: 'Equipos conocidos del centro' })
+    await userEvent.type(within(form).getByLabelText('Modelo'), 'GENERADOR FICTICIO B')
+    expect(within(form).queryByText(/no está en la lista/)).toBeNull()
+    expect(within(form).getByText(/Sin número de serie, administración lo revisará/)).toBeInTheDocument()
+    await userEvent.type(within(form).getByLabelText('Número de serie'), 'FIC-0099')
+    await userEvent.click(within(form).getByRole('button', { name: 'Anotar equipo' }))
+    await waitFor(async () => expect(await identificaciones(almacen)).toHaveLength(1))
+    await userEvent.type(within(form).getByLabelText('Modelo'), 'Generdor ficticio Z')
+    expect(within(form).getByText(/Ese modelo no está en la lista: se dará de alta y lo revisará administración/)).toBeInTheDocument()
+    await userEvent.click(within(form).getByRole('button', { name: 'Anotar equipo' }))
+    await waitFor(async () => expect(await identificaciones(almacen)).toEqual([
+      { trabajo_id: 52, modelo: 'Generador ficticio B', numero_serie: 'FIC-0099', modelo_id: 2 },
+      { trabajo_id: 52, modelo: 'Generdor ficticio Z', numero_serie: null },
+    ]))
   })
 })

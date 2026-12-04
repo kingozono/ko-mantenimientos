@@ -34,7 +34,7 @@ function comprobar<T>(r: { data: T | null; error: { message: string } | null }):
 export async function cargarTaller(cliente: SupabaseClient): Promise<TrabajoTaller[]> {
   // Por RLS, el técnico solo ve las filas de sus trabajos (o de los sin asignar).
   const filas = (await todas<FilaBD>(cliente, 'trabajo_equipos',
-    'id, trabajo_id, equipo_id, cantidad, situacion, actualizado_por, anulado, equipos(modelo, numero_serie)', 'id'))
+    'id, trabajo_id, equipo_id, cantidad, situacion, actualizado_por, anulado, equipos!trabajo_equipos_equipo_id_fkey(modelo, numero_serie)', 'id'))
     .filter((f) => !f.anulado && SITUACIONES_TALLER.includes(f.situacion))
   const ids = [...new Set(filas.map((f) => f.trabajo_id))]
   if (ids.length === 0) return []

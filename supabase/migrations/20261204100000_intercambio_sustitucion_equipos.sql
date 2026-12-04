@@ -24,7 +24,7 @@ create policy tecnico_lee on public.plan_equipos for select to authenticated
 create function public.fn_equipo_colocar_en_centro(
   p_centro_id bigint, p_plan_id text, p_trabajo_id bigint, p_modelo text,
   p_modelo_id bigint, p_numero_serie text, p_fecha date, p_autor uuid, p_origen text,
-  out equipo_id bigint, out centro_anterior_id bigint, out movimiento_id bigint
+  out equipo_colocado_id bigint, out centro_anterior_id bigint, out movimiento_id bigint
 )
 returns record language plpgsql security definer set search_path = '' as $$
 declare
@@ -76,26 +76,26 @@ begin
       centro_anterior_id := v_equipo.centro_id;
       update public.equipos set centro_id = p_centro_id where id = v_equipo.id;
       with bajas as (
-        update public.plan_equipos set baja_en = greatest(alta_en, p_fecha)
-        where equipo_id = v_equipo.id and baja_en is null returning id
+        update public.plan_equipos pe set baja_en = greatest(pe.alta_en, p_fecha)
+        where pe.equipo_id = v_equipo.id and pe.baja_en is null returning pe.id
       ) select coalesce(array_agg(id), '{}') into v_vinculos from bajas;
     end if;
   end if;
 
-  equipo_id := v_equipo.id;
+  equipo_colocado_id := v_equipo.id;
   insert into public.plan_equipos(plan_id, equipo_id, alta_en)
-  values (p_plan_id, equipo_id, p_fecha)
+  values (p_plan_id, equipo_colocado_id, p_fecha)
   on conflict (plan_id, equipo_id) where baja_en is null do nothing
   returning id into v_vinculo;
   if v_vinculo is null then
     select pe.id into v_vinculo from public.plan_equipos pe
-      where pe.plan_id = p_plan_id and pe.equipo_id = equipo_id and pe.baja_en is null;
+      where pe.plan_id = p_plan_id and pe.equipo_id = equipo_colocado_id and pe.baja_en is null;
   end if;
 
   if centro_anterior_id is not null then
     insert into public.equipos_revision
       (tipo, equipo_id, centro_anterior_id, centro_nuevo_id, trabajo_id, vinculos_anteriores, vinculo_nuevo_id)
-    values ('MOVIMIENTO', equipo_id, centro_anterior_id, p_centro_id, p_trabajo_id,
+    values ('MOVIMIENTO', equipo_colocado_id, centro_anterior_id, p_centro_id, p_trabajo_id,
       coalesce(v_vinculos, '{}'), v_vinculo)
     returning id into movimiento_id;
   end if;
@@ -145,7 +145,7 @@ begin
         and pe.plan_id=v_trabajo.plan_id and pe.baja_en is null) then
     raise exception 'El equipo retirado ya no pertenece al centro y plan';
   end if;
-  select c.equipo_id, c.centro_anterior_id, c.movimiento_id
+  select c.equipo_colocado_id, c.centro_anterior_id, c.movimiento_id
     into v_nuevo, v_centro_anterior, v_movimiento
     from public.fn_equipo_colocar_en_centro(v_centro, v_trabajo.plan_id, p_trabajo_id,
       p_modelo, p_modelo_id, p_numero_serie, p_fecha, v_quien.autor, p_origen) c;
@@ -218,7 +218,7 @@ begin
         and pe.plan_id=v_trabajo.plan_id and pe.baja_en is null) then
     raise exception 'El equipo averiado ya no pertenece al centro y plan';
   end if;
-  select c.equipo_id, c.centro_anterior_id, c.movimiento_id
+  select c.equipo_colocado_id, c.centro_anterior_id, c.movimiento_id
     into v_nuevo, v_centro_anterior, v_movimiento
     from public.fn_equipo_colocar_en_centro(v_centro, v_trabajo.plan_id, p_trabajo_id,
       p_modelo, p_modelo_id, p_numero_serie, v_fecha, v_quien.autor, p_origen) c;
@@ -246,6 +246,36 @@ revoke all on function public.fn_trabajo_equipo_sustituir(uuid,bigint,bigint,big
   from public, anon;
 grant execute on function public.fn_trabajo_equipo_sustituir(uuid,bigint,bigint,bigint,text,text,uuid,text,bigint)
   to authenticated;
+
+-- Extiende el resolvedor de destino para permitir que la puerta móvil valide ambas operaciones.
+create or replace function public.fn_movil_trabajo(p_operacion text, p_args jsonb)
+returns bigint language plpgsql stable security invoker set search_path = '' as $
+declare v_destino bigint;
+begin
+  case p_operacion
+    when 'trabajo_abrir' then return null;
+    when 'trabajo_recoger', 'trabajo_identificar', 'trabajo_registrar_resultado', 'trabajo_entregar',
+         'trabajo_equipo_intercambiar', 'trabajo_equipo_sustituir' then
+      return (p_args ->> 'trabajo_id')::bigint;
+    when 'trabajo_equipo_terminar', 'trabajo_equipo_situacion' then
+      select te.trabajo_id into v_destino from public.trabajo_equipos te
+       where te.id = (p_args ->> 'trabajo_equipo_id')::bigint;
+    when 'rectificar' then
+      if p_args ->> 'tabla' = 'trabajo_equipos' then
+        select te.trabajo_id into v_destino from public.trabajo_equipos te
+         where te.id = (p_args ->> 'registro_id')::bigint;
+      elsif p_args ->> 'tabla' = 'servicios' then
+        select sv.trabajo_id into v_destino from public.servicios sv
+         where sv.id = (p_args ->> 'registro_id')::bigint;
+      end if;
+    else raise exception 'Operación del móvil desconocida: %', coalesce(p_operacion, '?');
+  end case;
+  if p_args ? 'trabajo_id' and (p_args ->> 'trabajo_id')::bigint is distinct from v_destino then
+    raise exception 'Argumentos incompatibles: el trabajo indicado no es el del registro';
+  end if;
+  return v_destino;
+end;
+$;
 
 create or replace function public.fn_movil_ejecutar(
   p_clave uuid, p_operacion text, p_args jsonb, p_autor uuid, p_origen text

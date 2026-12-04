@@ -54,9 +54,10 @@ select is((select count(*)::int from public.pedidos_ficheros), 1, '2. un solo fi
 select is((select fichero_id from g2), (select fichero_id from g), '3. reintento con la misma clave: el mismo fichero');
 select is((select contenido from g2), (select contenido from g), '4. … con los mismos bytes');
 select is((select count(*)::int from public.pedido_lineas where not anulada), 4, '5. reintento: no duplica líneas');
-select is((select array_agg(campos[1] order by ord) from l), array['1','2','2','1','2','1','2'],
-  '6. por trabajo: cabecera y sus líneas (2, 1 y 1)');
-select is((select array_agg(cardinality(campos) order by ord) from l), array[23,5,5,23,5,23,5], '7. cabeceras de 23 campos, líneas de 5');
+select is((select array_agg(campos[1] || ':' || coalesce(campos[24], '') order by ord) from l),
+  array['1:2','2:','2:','1:2','2:','1:2','2:'],
+  '6. por trabajo: tipo y serie 2 en cada cabecera; sus líneas (2, 1 y 1)');
+select is((select array_agg(cardinality(campos) order by ord) from l), array[24,5,5,24,5,24,5], '7. cabeceras de 24 campos, líneas de 5');
 select is((select linea from l where ord = 2), '2;ART-1;Mantenimiento modelo A;200;5000', '8. línea: referencia, descripción, cantidad × 100 y PVP × 100');
 select is((select linea from l where ord = 3), '2;ART-2;Mantenimiento modelo B;900;4250', '9. segunda línea del mismo pedido');
 select is((select campos[3] from l where ord = 7), 'Mantenimiento con punto y coma', '10. descripción sin «;»');

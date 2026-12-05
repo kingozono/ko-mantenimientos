@@ -70,6 +70,18 @@ describe('Hoja de ruta: contenido', () => {
     expect(t).toMatch(/página 1 de [3-9]/)
   })
 
+  it('una parada con textos de 1.000 caracteres cabe en su página y se recorta con aviso (#188)', async () => {
+    const largo = (t: string) => `${t} ficticio `.repeat(120).slice(0, 1000)
+    const extrema: Ruta = {
+      ...RUTA,
+      paradas: [parada(1, { notas: largo('Nota'), ubicacion_equipos: largo('Ubicación'), horario: largo('Horario'), comentario_tecnico: largo('Comentario') })],
+    }
+    const t = await textoPdf(await pdfHoja(modeloHoja(extrema, 'Técnico ficticio', false)))
+    expect(t).toContain('página 1 de 1')
+    expect(t).toContain('Nombre y firma de quien atiende')
+    expect(t).toContain('(el resto, en la app)')
+  })
+
   it('el móvil del centro (#170) va junto al teléfono en el PDF', async () => {
     const conMovil: Ruta = { ...RUTA, paradas: RUTA.paradas.map((p) => (p.id === 1 ? { ...p, telefono_movil: '000 000 101' } : p)) }
     const t = await textoPdf(await pdfHoja(modeloHoja(conMovil, 'Técnico ficticio', false)))

@@ -154,12 +154,29 @@ function lineasDetalle(p: ParadaHoja): string[] {
   ].filter(Boolean)
 }
 
-function altoParada(doc: Doc, p: ParadaHoja): number {
+/** Tope de líneas por parada: una parada con textos largos (hasta 1.000 caracteres por campo) nunca debe pasar de una página. */
+const MAX_LINEAS_DETALLE = 26
+const MAX_LINEAS_NOTA = 6
+
+function recortar(lineas: string[], max: number): string[] {
+  if (lineas.length <= max) return lineas
+  return [...lineas.slice(0, max - 1), `${lineas[max - 1].slice(0, 70).trimEnd()}… (el resto, en la app)`]
+}
+
+function lineasParada(doc: Doc, p: ParadaHoja): { detalle: string[]; nota: string[] } {
   doc.setFontSize(10)
-  let alto = 8 + 5.5
-  for (const l of lineasDetalle(p)) alto += (doc.splitTextToSize(l, UTIL - 10) as string[]).length * 4.4
-  if (p.notas) alto += (doc.splitTextToSize(`Nota: ${p.notas}`, UTIL - 10) as string[]).length * 4.4
-  return alto + (p.aplazada ? 4 : 36)
+  const ajustar = (t: string) => doc.splitTextToSize(t, UTIL - 17) as string[]
+  return {
+    detalle: recortar(lineasDetalle(p).flatMap(ajustar), MAX_LINEAS_DETALLE),
+    nota: p.notas ? recortar(ajustar(`Nota: ${p.notas}`), MAX_LINEAS_NOTA) : [],
+  }
+}
+
+function altoParada(doc: Doc, p: ParadaHoja): number {
+  const { detalle, nota } = lineasParada(doc, p)
+  doc.setFontSize(10)
+  const cliente = (doc.splitTextToSize(p.cliente, UTIL - 17) as string[]).length
+  return 8 + 5.5 + (cliente - 1) * 4.4 + (detalle.length + nota.length) * 4.4 + (p.aplazada ? 4 : 36)
 }
 
 function parada(doc: Doc, p: ParadaHoja, y0: number): number {
@@ -179,8 +196,9 @@ function parada(doc: Doc, p: ParadaHoja, y0: number): number {
   texto(doc, conf, M + UTIL - 4 - doc.getTextWidth(conf), y + 0.8, { tam: 9, negrita: true, color: p.aplazada ? ROJO : GRIS })
   y += 6
   y += texto(doc, p.cliente, x + 9, y, { tam: 10, negrita: true, ancho: UTIL - 17 })
-  for (const l of lineasDetalle(p)) y += texto(doc, l, x + 9, y, { tam: 10, ancho: UTIL - 17 })
-  if (p.notas) y += texto(doc, `Nota: ${p.notas}`, x + 9, y, { tam: 10, ancho: UTIL - 17, color: ROJO })
+  const { detalle, nota } = lineasParada(doc, p)
+  for (const l of detalle) y += texto(doc, l, x + 9, y, { tam: 10 })
+  for (const l of nota) y += texto(doc, l, x + 9, y, { tam: 10, color: ROJO })
   if (p.aplazada) return y0 + alto
 
   // Huecos para el plan B: horas, resultado (casillas), equipos y observaciones, firma.

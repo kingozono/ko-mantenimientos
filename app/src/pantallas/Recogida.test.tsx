@@ -1,6 +1,6 @@
 // Recogida e identificación (#29) en pantalla, con trabajos ficticios de las cuatro formas de detalle.
 import { describe, expect, it } from 'vitest'
-import { act, render, screen, waitFor, within } from '@testing-library/react'
+import { act, cleanup, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { MemoryRouter, useNavigate } from 'react-router-dom'
 import { App } from '../App'
@@ -319,5 +319,127 @@ describe('identificar sin duplicar: equipos conocidos y catálogo de modelos (#1
       { trabajo_id: 52, modelo: 'Generador ficticio B', numero_serie: 'FIC-0099', modelo_id: 2 },
       { trabajo_id: 52, modelo: 'Generdor ficticio Z', numero_serie: null },
     ]))
+  })
+})
+
+describe('intercambio en la visita y sustitución en incidencia (#177)', () => {
+  const MODELOS = [{ id: 1, nombre: 'Generador ficticio A', activo: true }, { id: 2, nombre: 'Generador ficticio B', activo: true }]
+  function montarCambio(trabajo: number, opciones: { rpc?: (fn: string, args: Record<string, unknown>) => Promise<{ data: unknown; error: unknown; status: number }> } = {}) {
+    const almacen = new AlmacenMemoria()
+    const f = clienteFalso({
+      sesionInicial: true, tablas: { ...tablasRecogida(), modelos_equipos: MODELOS },
+      perfil: { nombre: 'Técnico ficticio', rol: 'tecnico', activo: true },
+      rpc: opciones.rpc ?? (async (fn) => (fn === 'fn_equipos_para_recogida' ? { data: [], error: null, status: 200 } : sinRed)),
+    })
+    render(<MemoryRouter initialEntries={[`/trabajos/${trabajo}/recogida`]}><App config={configOk} cliente={f.cliente} almacen={almacen} /></MemoryRouter>)
+    return { almacen, f }
+  }
+
+  it('mantenimiento: «Intercambiar equipo» anota retirado y dejado (modelo del catálogo + serie) en la cola', async () => {
+    const { almacen } = montarCambio(56)
+    await screen.findByText('2 equipos identificados')
+    expect(screen.queryByRole('button', { name: /^Sustituir equipo/ })).toBeNull()
+    await userEvent.click(await screen.findByRole('button', { name: 'Intercambiar equipo: Generador ficticio A · nº FIC-0004' }))
+    const form = screen.getByRole('form', { name: 'Intercambiar equipo: Generador ficticio A · nº FIC-0004' })
+    const enviar = within(form).getByRole('button', { name: 'Anotar intercambio' })
+    expect(enviar).toBeDisabled()                       // modelo y serie obligatorios
+    await userEvent.type(within(form).getByLabelText('Modelo del equipo que dejas'), 'generador ficticio b')
+    expect(enviar).toBeDisabled()
+    await userEvent.type(within(form).getByLabelText('Número de serie del que dejas'), 'FIC-0099')
+    await userEvent.click(enviar)
+    await waitFor(async () => expect(await almacen.todas()).toHaveLength(1))
+    const [a] = await almacen.todas()
+    expect(a).toMatchObject({ operacion: 'trabajo_equipo_intercambiar', estado: 'PENDIENTE' })
+    expect(a.args).toMatchObject({
+      trabajo_id: 56, trabajo_equipo_id: 7, equipo_retirado_id: 904, modelo: 'Generador ficticio B', modelo_id: 2, numero_serie: 'FIC-0099' })
+    expect(String(a.args.fecha)).toMatch(/^\d{4}-\d{2}-\d{2}$/)
+    // La fila ya no se vuelve a ofrecer (queda anotada) y la otra sigue disponible.
+    expect(await screen.findByText('Intercambio')).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Intercambiar equipo: Generador ficticio A · nº FIC-0004' })).toBeNull()
+    expect(screen.getByRole('button', { name: 'Intercambiar equipo: Generador ficticio A · nº FIC-0005' })).toBeInTheDocument()
+  })
+
+  it('un trabajo puede mezclar: intercambiar una unidad no impide recoger el resto', async () => {
+    const { almacen } = montarCambio(56)
+    await userEvent.click(await screen.findByRole('button', { name: 'Intercambiar equipo: Generador ficticio A · nº FIC-0004' }))
+    const form = screen.getByRole('form', { name: /^Intercambiar equipo/ })
+    await userEvent.type(within(form).getByLabelText('Modelo del equipo que dejas'), 'Generador ficticio B')
+    await userEvent.type(within(form).getByLabelText('Número de serie del que dejas'), 'FIC-0098')
+    await userEvent.click(within(form).getByRole('button', { name: 'Anotar intercambio' }))
+    await userEvent.click(await screen.findByRole('button', { name: 'Registrar recogida' }))
+    await waitFor(async () => expect((await almacen.todas()).map((a) => a.operacion).sort())
+      .toEqual(['trabajo_equipo_intercambiar', 'trabajo_recoger']))
+  })
+
+  it('un modelo que no está en la lista se avisa y se manda por nombre (sin modelo_id)', async () => {
+    const { almacen } = montarCambio(56)
+    await userEvent.click(await screen.findByRole('button', { name: 'Intercambiar equipo: Generador ficticio A · nº FIC-0005' }))
+    const form = screen.getByRole('form', { name: /^Intercambiar equipo/ })
+    await userEvent.type(within(form).getByLabelText('Modelo del equipo que dejas'), 'Generador ficticio Nuevo')
+    expect(within(form).getByText(/Ese modelo no está en la lista/)).toBeInTheDocument()
+    await userEvent.type(within(form).getByLabelText('Número de serie del que dejas'), 'FIC-0077')
+    await userEvent.click(within(form).getByRole('button', { name: 'Anotar intercambio' }))
+    await waitFor(async () => expect((await almacen.todas())[0]?.args).toMatchObject({ modelo: 'Generador ficticio Nuevo', numero_serie: 'FIC-0077' }))
+    expect((await almacen.todas())[0].args).not.toHaveProperty('modelo_id')
+  })
+
+  it('sin cobertura, abriendo un trabajo ya leído antes: sale la copia y se anota el intercambio (#197)', async () => {
+    montar(56)                                   // con cobertura: se guarda la copia en el móvil
+    await screen.findByText('2 equipos identificados')
+    cleanup()                                    // (sin borrar localStorage)
+    const { almacen } = montar(56, { sinRed: true })
+    expect(await screen.findByText(/Sin conexión: equipos según la lectura de las/)).toBeInTheDocument()
+    await userEvent.click(await screen.findByRole('button', { name: 'Intercambiar equipo: Generador ficticio A · nº FIC-0004' }))
+    const form = screen.getByRole('form', { name: 'Intercambiar equipo: Generador ficticio A · nº FIC-0004' })
+    await userEvent.type(within(form).getByLabelText('Modelo del equipo que dejas'), 'Generador ficticio B')
+    await userEvent.type(within(form).getByLabelText('Número de serie del que dejas'), 'FIC-0091')
+    await userEvent.click(within(form).getByRole('button', { name: 'Anotar intercambio' }))
+    await waitFor(async () => expect(await almacen.todas()).toHaveLength(1))
+    const [a] = await almacen.todas()
+    expect(a).toMatchObject({ operacion: 'trabajo_equipo_intercambiar', estado: 'PENDIENTE' })
+    expect(a.args).toMatchObject({ trabajo_id: 56, numero_serie: 'FIC-0091' })
+  })
+
+  it('sin cobertura y sin copia (trabajo nunca leído): solo deja anotar la recogida, sin formulario de cambio', async () => {
+    montar(56, { sinRed: true })
+    expect(await screen.findByText(/Sin conexión no se pueden leer los equipos del trabajo\./)).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /^Intercambiar equipo/ })).toBeNull()
+  })
+
+  it('reparación (incidencia): «Sustituir equipo», sin fecha de visita, y no ofrece intercambiar', async () => {
+    const { almacen } = montarCambio(57)
+    await screen.findByText('1 equipo identificado')
+    expect(screen.queryByRole('button', { name: /^Intercambiar equipo/ })).toBeNull()
+    await userEvent.click(screen.getByRole('button', { name: 'Sustituir equipo: Generador ficticio B · nº FIC-0006' }))
+    const form = screen.getByRole('form', { name: 'Sustituir equipo: Generador ficticio B · nº FIC-0006' })
+    expect(within(form).getByText(/No cuenta como mantenimiento/)).toBeInTheDocument()
+    await userEvent.type(within(form).getByLabelText('Modelo del equipo que dejas'), 'Generador ficticio A')
+    await userEvent.type(within(form).getByLabelText('Número de serie del que dejas'), 'FIC-0090')
+    await userEvent.click(within(form).getByRole('button', { name: 'Anotar sustitución' }))
+    await waitFor(async () => expect(await almacen.todas()).toHaveLength(1))
+    const [a] = await almacen.todas()
+    expect(a.operacion).toBe('trabajo_equipo_sustituir')
+    expect(a.args).toEqual({
+      trabajo_id: 57, trabajo_equipo_id: 9, equipo_retirado_id: 906, modelo: 'Generador ficticio A', modelo_id: 1, numero_serie: 'FIC-0090' })
+  })
+
+  it('intercambio ya hecho: muestra el retirado (al almacén) y no vuelve a ofrecer cambiar esa fila', async () => {
+    montarCambio(58)
+    expect(await screen.findByTestId('equipo-retirado')).toHaveTextContent('retirado Generador ficticio A · nº FIC-0007, que va al almacén')
+    expect(screen.queryByRole('button', { name: /^Intercambiar equipo/ })).toBeNull()
+  })
+
+  it('si el servidor rechaza la operación, lo dice y deja repetirla', async () => {
+    const { almacen } = montarCambio(56, { rpc: async (fn) => (fn === 'fn_equipos_para_recogida'
+      ? { data: [], error: null, status: 200 }
+      : { data: null, error: { message: 'El equipo dejado ya pertenece al plan', code: 'P0001' }, status: 400 }) })
+    await userEvent.click(await screen.findByRole('button', { name: 'Intercambiar equipo: Generador ficticio A · nº FIC-0004' }))
+    const form = screen.getByRole('form', { name: /^Intercambiar equipo/ })
+    await userEvent.type(within(form).getByLabelText('Modelo del equipo que dejas'), 'Generador ficticio B')
+    await userEvent.type(within(form).getByLabelText('Número de serie del que dejas'), 'FIC-0004')
+    await userEvent.click(within(form).getByRole('button', { name: 'Anotar intercambio' }))
+    await waitFor(async () => expect((await almacen.todas())[0]?.estado).toBe('RECHAZADA'))
+    expect(await screen.findByText(/No se aplicó «Intercambio»/)).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Intercambiar equipo: Generador ficticio A · nº FIC-0004' })).toBeInTheDocument()
   })
 })

@@ -8,6 +8,7 @@ import type { Perfil } from '../lib/sesion'
 import { TituloSeccion } from '../componentes/ui/Seccion'
 import { Insignia, type TonoInsignia } from '../componentes/ui/Piezas'
 import { claseEstado, fechaCorta } from '../lib/vencimientos'
+import { leerMovimientos, textosMovimiento, type Movimientos } from '../lib/movimientosEquipos'
 import {
   POR_ENTREGAR, filtrarEquipos, leerEquipos, ordenarEquipos, textoDonde, type FilaEquipo, type FiltroEquipos, type Situacion,
 } from '../lib/paneles'
@@ -56,11 +57,13 @@ export function Equipos({ cliente, perfil }: { cliente: SupabaseClient; perfil: 
   const [filas, setFilas] = useState<FilaEquipo[] | { error: string } | null>(null)
   const [intento, setIntento] = useState(0)
   const tecnico = perfil.rol === 'tecnico'
+  const [movimientos, setMovimientos] = useState<Movimientos | null>(null)
 
   useEffect(() => {
     let vivo = true
     setFilas(null)
     leerEquipos(cliente).then((f) => { if (vivo) setFilas(f) }).catch((e: Error) => { if (vivo) setFilas({ error: e.message }) })
+    leerMovimientos(cliente).then((m) => { if (vivo) setMovimientos(m) })
     return () => { vivo = false }
   }, [cliente, intento])
 
@@ -117,7 +120,12 @@ export function Equipos({ cliente, perfil }: { cliente: SupabaseClient; perfil: 
                     const enlace = enlaceTrabajo(f, tecnico)
                     return (
                       <tr key={f.equipo_id != null ? `e${f.equipo_id}` : `f${f.fila_id}`}>
-                        <td data-etiqueta="Equipo"><span className="valor">{nombreEquipo(f)}</span></td>
+                        <td data-etiqueta="Equipo">
+                          <span className="valor">{nombreEquipo(f)}</span>
+                          {f.equipo_id != null && movimientos && textosMovimiento(f.equipo_id, movimientos).map((t) => (
+                            <span key={t} className="suave pequeno movimiento-equipo"><br />{t}</span>
+                          ))}
+                        </td>
                         <td data-etiqueta="Dónde está">
                           <span className="valor">
                             <Insignia tono={f.trabajo_visible ? TONO[f.situacion] : 'neutra'}>{textoDonde(f)}</Insignia>

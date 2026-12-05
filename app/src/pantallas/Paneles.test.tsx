@@ -86,6 +86,29 @@ describe('Equipos: las tres preguntas', () => {
     expect(filas.at(-1)).toBe('Generador ficticio E · nº FIC-906')                   // en el cliente, al final
   })
 
+  it('muestra el intercambio y la sustitución: qué entra, qué sale, fecha y autor (#177)', async () => {
+    const tablas = { ...tablasPaneles(), v_vencimientos: VISTA, centros: CENTROS, zonas: ZONAS,
+      usuarios: [{ id: 'u-1', nombre: 'Técnico ficticio' }],
+      equipos: [{ id: 902, modelo: 'Generador ficticio A', numero_serie: 'FIC-902' }, { id: 904, modelo: 'Generador ficticio C', numero_serie: 'FIC-904' }],
+      eventos: [
+        { tipo: 'trabajo_equipo_intercambiar', ocurrido_en: '2026-12-05T10:00:00Z', autor: 'u-1',
+          datos: { equipo_dejado_id: 904, retirado_equipo_id: 902, fecha_visita: '2026-12-05' } },
+        { tipo: 'trabajo_equipo_sustituir', ocurrido_en: '2026-12-04T10:00:00Z', autor: null,
+          datos: { equipo_dejado_id: 906, equipo_averiado_id: 901 } },
+      ] }
+    const f = clienteFalso({ sesionInicial: true, tablas, perfil: { nombre: 'Persona ficticia', rol: 'oficina', activo: true } })
+    render(<MemoryRouter initialEntries={['/equipos']}><App config={configOk} cliente={f.cliente} almacen={new AlmacenMemoria()} /></MemoryRouter>)
+    await screen.findByText('Generador ficticio C · nº FIC-904', { selector: '.valor' })
+    const filaDe = (n: string) => screen.getAllByRole('row').find((x) => within(x).queryByText(n, { selector: '.valor' })) as HTMLElement
+    await waitFor(() => expect(filaDe('Generador ficticio C · nº FIC-904'))
+      .toHaveTextContent('Entró en el intercambio del 05/12/2026: sale Generador ficticio A · nº FIC-902, que va al almacén · por Técnico ficticio'))
+    expect(filaDe('Generador ficticio A · nº FIC-902'))
+      .toHaveTextContent('Retirado en el intercambio del 05/12/2026, al almacén: entró Generador ficticio C · nº FIC-904 · por Técnico ficticio')
+    expect(filaDe('Generador ficticio E · nº FIC-906'))
+      .toHaveTextContent('Entró en la sustitución del 04/12/2026')
+    expect(filaDe('Generador ficticio E · nº FIC-906')).toHaveTextContent('por usuario no identificado')
+  })
+
   it('si el trabajo no es visible: solo «En el taller», sin enlace ni detalle del trabajo', async () => {
     montar('/equipos')
     const r = await screen.findByText('Generador ficticio D · nº FIC-905')

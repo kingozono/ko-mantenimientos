@@ -15,11 +15,16 @@ export type FilaEquipos = {
   situacion: Situacion
   modelo: string | null
   numero_serie: string | null
+  /** Intercambio hecho (#177): el equipo que se retiró y se llevó al almacén (la fila ya es del que se dejó). */
+  retirado_equipo_id?: number | null
+  retirado_modelo?: string | null
+  retirado_numero_serie?: string | null
 }
 
 export type TrabajoRecogida = {
   trabajo_id: number
   plan_id: string
+  tipo: 'MANTENIMIENTO' | 'REPARACION'
   estado: string
   nivel_detalle: NivelDetalle
   alcance: number | null
@@ -95,23 +100,26 @@ export function yaRecogido(t: Pick<TrabajoRecogida, 'filas'>): boolean {
 
 export async function cargarTrabajo(cliente: SupabaseClient, trabajoId: number): Promise<TrabajoRecogida | null> {
   const p = comprobar(await cliente.from('v_trabajos_progreso')
-    .select('trabajo_id, plan_id, estado, nivel_detalle, alcance_vigente, identificados, sin_identificar')
+    .select('trabajo_id, plan_id, tipo, estado, nivel_detalle, alcance_vigente, identificados, sin_identificar')
     .eq('trabajo_id', trabajoId).maybeSingle()) as {
-      trabajo_id: number; plan_id: string; estado: string; nivel_detalle: NivelDetalle
+      trabajo_id: number; plan_id: string; tipo?: 'MANTENIMIENTO' | 'REPARACION'; estado: string; nivel_detalle: NivelDetalle
       alcance_vigente: number | null; identificados: number; sin_identificar: number
     } | null
   if (!p) return null
   const [filas, plan] = await Promise.all([
-    cliente.from('trabajo_equipos').select('id, equipo_id, cantidad, situacion, equipos!trabajo_equipos_equipo_id_fkey(modelo, numero_serie)')
+    cliente.from('trabajo_equipos').select('id, equipo_id, cantidad, situacion, retirado_equipo_id, equipos!trabajo_equipos_equipo_id_fkey(modelo, numero_serie), retirado:equipos!trabajo_equipos_retirado_equipo_id_fkey(modelo, numero_serie)')
       .eq('trabajo_id', trabajoId).eq('anulado', false).order('id').then(comprobar),
     cliente.from('planes').select('id, centros(nombre, clientes(nombre))').eq('id', p.plan_id).maybeSingle().then(comprobar),
   ]) as unknown as [
-    { id: number; equipo_id: number | null; cantidad: number; situacion: Situacion; equipos: { modelo: string | null; numero_serie: string | null } | null }[],
+    { id: number; equipo_id: number | null; cantidad: number; situacion: Situacion; retirado_equipo_id?: number | null
+      equipos: { modelo: string | null; numero_serie: string | null } | null
+      retirado?: { modelo: string | null; numero_serie: string | null } | null }[],
     { centros: { nombre: string | null; clientes: { nombre: string } | null } | null } | null,
   ]
   return {
     trabajo_id: p.trabajo_id,
     plan_id: p.plan_id,
+    tipo: p.tipo === 'REPARACION' ? 'REPARACION' : 'MANTENIMIENTO',
     estado: p.estado,
     nivel_detalle: p.nivel_detalle,
     alcance: p.alcance_vigente,
@@ -122,6 +130,41 @@ export async function cargarTrabajo(cliente: SupabaseClient, trabajoId: number):
     filas: (filas ?? []).map((f) => ({
       id: f.id, equipo_id: f.equipo_id, cantidad: f.cantidad, situacion: f.situacion,
       modelo: f.equipos?.modelo ?? null, numero_serie: f.equipos?.numero_serie ?? null,
+      retirado_equipo_id: f.retirado_equipo_id ?? null,
+      retirado_modelo: f.retirado?.modelo ?? null, retirado_numero_serie: f.retirado?.numero_serie ?? null,
     })),
   }
+}
+
+// ----------------------------------------------------------------- copia en el móvil (sin cobertura)
+// Para anotar un intercambio o una sustitución sin cobertura hay que elegir la fila del equipo: se guardan
+// los últimos trabajos leídos (solo del mismo técnico) y se borran al cerrar sesión.
+const CLAVE_COPIA = 'ko-mto-recogida'
+const MAX_COPIAS = 20
+/** reflejadas: claves de anotaciones ya confirmadas que esa lectura incluye. */
+export type CopiaRecogida = { leida_en: string; trabajo: TrabajoRecogida; reflejadas: string[] }
+type Copias = { usuarioId: string; trabajos: CopiaRecogida[] }
+
+function leerCopias(usuarioId: string): CopiaRecogida[] {
+  try {
+    const x = JSON.parse(localStorage.getItem(CLAVE_COPIA) ?? 'null') as Copias | null
+    return x && x.usuarioId === usuarioId && Array.isArray(x.trabajos) ? x.trabajos : []
+  } catch {
+    return []
+  }
+}
+
+export function guardarCopiaRecogida(usuarioId: string, trabajo: TrabajoRecogida, reflejadas: Iterable<string>, ahora = new Date()) {
+  const resto = leerCopias(usuarioId).filter((c) => c.trabajo.trabajo_id !== trabajo.trabajo_id)
+  const copias: Copias = { usuarioId, trabajos: [{ leida_en: ahora.toISOString(), trabajo, reflejadas: [...reflejadas] }, ...resto].slice(0, MAX_COPIAS) }
+  try { localStorage.setItem(CLAVE_COPIA, JSON.stringify(copias)) } catch { /* sin espacio: no pasa nada */ }
+}
+
+export function leerCopiaRecogida(usuarioId: string, trabajoId: number): CopiaRecogida | null {
+  const c = leerCopias(usuarioId).find((x) => x.trabajo.trabajo_id === trabajoId)
+  return c ? { ...c, reflejadas: Array.isArray(c.reflejadas) ? c.reflejadas : [] } : null
+}
+
+export function borrarCopiaRecogida() {
+  try { localStorage.removeItem(CLAVE_COPIA) } catch { /* nada */ }
 }

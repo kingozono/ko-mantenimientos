@@ -9,7 +9,7 @@ import { ServicioHistorico } from '../componentes/ServicioHistorico'
 import { TituloSeccion } from '../componentes/ui/Seccion'
 import { claseEstado, fechaCorta } from '../lib/vencimientos'
 import { enlaceTelefono } from '../lib/ruta'
-import { cargarFicha, fechaHora, nombreEvento, situacionFisica, titularVencimiento, type Ficha } from '../lib/ficha'
+import { cargarFicha, ES_CAMBIO_EQUIPO, fechaHora, nombreEvento, textoCambioEquipo, situacionFisica, titularVencimiento, type Ficha } from '../lib/ficha'
 
 type Carga = { tipo: 'cargando' } | { tipo: 'error'; mensaje: string } | { tipo: 'no' } | { tipo: 'ok'; ficha: Ficha }
 
@@ -38,7 +38,7 @@ export function FichaPlan({ cliente, perfil }: { cliente: SupabaseClient; perfil
   if (carga.tipo === 'error') return <p className="error" role="alert">No se ha podido leer el plan: {carga.mensaje}</p>
   if (carga.tipo === 'no') return <section><h1>Plan {planId}</h1><p>No existe o no tienes permiso para verlo.</p></section>
 
-  const { plan, venc, trabajos, equipos, servicios, eventos, conflictos, comentarioAdministracion } = carga.ficha
+  const { plan, venc, trabajos, equipos, servicios, eventos, conflictos, equiposMovidos, autoresMovidos, comentarioAdministracion } = carga.ficha
   const c = plan.centros
   return (
     <section className="ficha">
@@ -154,6 +154,7 @@ export function FichaPlan({ cliente, perfil }: { cliente: SupabaseClient; perfil
             <li key={e.id}>
               <span className="mono">{fechaHora(e.ocurrido_en)}</span> · {nombreEvento(e.tipo)}
               <span className="suave"> · {e.origen === 'MOVIL' ? 'móvil' : e.origen.toLowerCase()}</span>
+              {ES_CAMBIO_EQUIPO(e.tipo) && <div className="suave pequeno">{textoCambioEquipo(e, equiposMovidos, autoresMovidos)}</div>}
               {e.tipo === 'servicio_historico_guardar' && (
                 <div className="suave pequeno">
                   {e.datos.fecha_anterior ? `${fechaCorta(String(e.datos.fecha_anterior))} → ` : ''}

@@ -21,11 +21,11 @@ export type Fila = Record<string, unknown>
  * zona) solo van en el alta.
  */
 export const COLUMNAS: Record<Tabla, { alta: string[]; edicion: string[] }> = {
-  clientes: { alta: ['codigo_erp'], edicion: ['nombre', 'nombre_comercial', 'nif', 'notas', 'activo'] },
+  clientes: { alta: ['codigo_erp'], edicion: ['nombre', 'nombre_comercial', 'nif', 'notas', 'activo', 'tipo'] },
   centros: {
     alta: ['cliente_id', 'numero'],
     edicion: ['nombre', 'direccion', 'codigo_postal', 'poblacion', 'provincia', 'zona_codigo', 'zona_estado', 'ubicacion_equipos',
-      'estado_direccion', 'contacto', 'telefono', 'email', 'activo', 'telefono_movil'],
+      'estado_direccion', 'contacto', 'telefono', 'email', 'activo', 'telefono_movil', 'horario', 'comentario_tecnico'],
   },
   planes: {
     alta: ['id', 'centro_id'],
@@ -46,6 +46,8 @@ export const COLUMNAS_POSTERIORES: { migracion: string; tabla: Tabla; columnas: 
   { migracion: '20261203190000_identidad_equipos.sql', tabla: 'modelos_equipos', columnas: ['nombre', 'activo'] },
   { migracion: '20261203191000_telefono_movil_centros.sql', tabla: 'centros', columnas: ['telefono_movil'] },
   { migracion: '20261203203000_ubicacion_planos_configuracion.sql', tabla: 'centros', columnas: ['ubicacion_equipos'] },
+  { migracion: '20261205210000_centros_notas_clientes_tipo.sql', tabla: 'clientes', columnas: ['tipo'] },
+  { migracion: '20261205210000_centros_notas_clientes_tipo.sql', tabla: 'centros', columnas: ['horario', 'comentario_tecnico'] },
 ]
 
 export type TipoCampo = 'texto' | 'largo' | 'entero' | 'si_no' | 'fecha' | 'opciones' | 'lista' | 'referencia'
@@ -62,6 +64,10 @@ export type Campo = {
   min?: number
   max?: number
   ayuda?: string
+  /** Cómo se rotula cada opción (si no, se muestra tal cual). */
+  etiquetasOpciones?: Record<string, string>
+  /** Obligatorio solo en el alta (los datos que ya existen pueden seguir sin él). */
+  obligatorioAlta?: boolean
 }
 
 type Def = {
@@ -75,6 +81,10 @@ type Def = {
   titulo: (f: Fila) => string
   detalle: (f: Fila) => string
 }
+
+/** Tipo de cliente (#188): nulo = «Sin indicar» hasta que administración lo revise. */
+export const TIPOS_CLIENTE: Record<string, string> = { PARTICULAR: 'Particular', EMPRESA: 'Empresa' }
+export const textoTipoCliente = (v: unknown) => (v == null || v === '' ? 'Sin indicar' : TIPOS_CLIENTE[String(v)] ?? String(v))
 
 const si = (v: unknown) => (v === true ? 'Sí' : v === false ? 'No' : '')
 const txt = (v: unknown) => (v == null ? '' : String(v))
@@ -98,22 +108,24 @@ export function textoBaja(tabla: Tabla, f: Fila): string {
 export const DEF: Record<Tabla, Def> = {
   clientes: {
     etiqueta: 'Clientes', singular: 'cliente', clave: 'id', orden: 'codigo_erp',
-    select: 'id, codigo_erp, nombre, nombre_comercial, nif, notas, activo, baja_en',
+    select: 'id, codigo_erp, nombre, nombre_comercial, nif, notas, tipo, activo, baja_en',
     campos: [
       { nombre: 'codigo_erp', etiqueta: 'Código cliente (ERP)', tipo: 'texto', obligatorio: true, patron: { re: /^\d{4}$/, texto: '4 cifras' } },
       { nombre: 'nombre', etiqueta: 'Razón social', tipo: 'texto', obligatorio: true },
       { nombre: 'nombre_comercial', etiqueta: 'Nombre comercial', tipo: 'texto' },
       { nombre: 'nif', etiqueta: 'NIF', tipo: 'texto' },
+      { nombre: 'tipo', etiqueta: 'Particular o Empresa', tipo: 'opciones', opciones: ['PARTICULAR', 'EMPRESA'], etiquetasOpciones: TIPOS_CLIENTE,
+        obligatorioAlta: true, ayuda: 'Los clientes que ya existían quedan «Sin indicar» hasta revisarlos.' },
       { nombre: 'notas', etiqueta: 'Notas', tipo: 'largo' },
       { nombre: 'activo', etiqueta: 'Activo', tipo: 'si_no' },
     ],
     titulo: (f) => unir(f.codigo_erp, f.nombre),
-    detalle: (f) => unir(f.nombre_comercial, f.activo === false ? 'De baja' : ''),
+    detalle: (f) => unir(f.nombre_comercial, textoTipoCliente(f.tipo), f.activo === false ? 'De baja' : ''),
   },
   centros: {
     etiqueta: 'Centros', singular: 'centro', clave: 'id', orden: 'id',
     select: 'id, cliente_id, numero, nombre, direccion, codigo_postal, poblacion, provincia, zona_codigo, zona_estado, '
-      + 'ubicacion_equipos, estado_direccion, contacto, telefono, telefono_movil, email, activo, baja_en, clientes(codigo_erp, nombre, activo)',
+      + 'ubicacion_equipos, horario, comentario_tecnico, estado_direccion, contacto, telefono, telefono_movil, email, activo, baja_en, clientes(codigo_erp, nombre, activo)',
     campos: [
       { nombre: 'cliente_id', etiqueta: 'Cliente', tipo: 'referencia', obligatorio: true },
       { nombre: 'numero', etiqueta: 'Número del centro', tipo: 'texto', obligatorio: true, patron: { re: /^\d{2}$/, texto: '2 cifras' } },
@@ -216,7 +228,7 @@ export function esTabla(t: string | undefined): t is Tabla {
 /** Campos del formulario: en el alta, los de alta y edición; al editar, solo los de edición. */
 export function camposDe(tabla: Tabla, alta: boolean): Campo[] {
   const cols = new Set(alta ? [...COLUMNAS[tabla].alta, ...COLUMNAS[tabla].edicion] : COLUMNAS[tabla].edicion)
-  return DEF[tabla].campos.filter((c) => cols.has(c.nombre))
+  return DEF[tabla].campos.filter((c) => cols.has(c.nombre)).map((c) => (alta && c.obligatorioAlta ? { ...c, obligatorio: true } : c))
 }
 
 // ----------------------------------------------------------------------------- valores del formulario
@@ -414,8 +426,9 @@ export const decidir = (cliente: SupabaseClient, usuarioId: string, clave: strin
 
 /** Texto de un valor para mostrarlo (historial, lecturas). */
 export function mostrar(c: Campo | undefined, v: unknown): string {
+  if ((v == null || v === '') && c?.nombre === 'tipo') return 'Sin indicar'
   if (v == null || v === '') return '—'
   if (typeof v === 'boolean' || c?.tipo === 'si_no') return si(v)
   if (Array.isArray(v)) return v.length ? v.join(', ') : '—'
-  return String(v)
+  return c?.etiquetasOpciones?.[String(v)] ?? String(v)
 }

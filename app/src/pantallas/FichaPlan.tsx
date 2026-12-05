@@ -38,7 +38,7 @@ export function FichaPlan({ cliente, perfil }: { cliente: SupabaseClient; perfil
   if (carga.tipo === 'error') return <p className="error" role="alert">No se ha podido leer el plan: {carga.mensaje}</p>
   if (carga.tipo === 'no') return <section><h1>Plan {planId}</h1><p>No existe o no tienes permiso para verlo.</p></section>
 
-  const { plan, venc, trabajos, equipos, servicios, eventos, conflictos } = carga.ficha
+  const { plan, venc, trabajos, equipos, servicios, eventos, conflictos, comentarioAdministracion } = carga.ficha
   const c = plan.centros
   return (
     <section className="ficha">
@@ -48,6 +48,11 @@ export function FichaPlan({ cliente, perfil }: { cliente: SupabaseClient; perfil
 
       <ContactoCentro telefono={c?.telefono ?? null} movil={c?.telefono_movil ?? null} contacto={c?.contacto ?? null} />
       {c?.ubicacion_equipos && <p className="ubicacion-equipos"><strong>Dónde están los equipos:</strong> {c.ubicacion_equipos}</p>}
+      {c?.horario && <p className="horario-centro"><strong>Horario:</strong> {c.horario}</p>}
+      {c?.comentario_tecnico && <p className="comentario-centro"><strong>Comentario para el técnico:</strong> {c.comentario_tecnico}</p>}
+      {oficina && comentarioAdministracion && (
+        <p className="comentario-centro"><strong>Comentario para administración:</strong> {comentarioAdministracion}</p>
+      )}
       {admin && (
         <p><Link className="boton secundario" to={`/datos/planes/${encodeURIComponent(plan.id)}`}>Editar plan</Link></p>
       )}

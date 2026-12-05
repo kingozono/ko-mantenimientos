@@ -33,6 +33,8 @@ export function DatosLista({ cliente, perfil }: { cliente: SupabaseClient; perfi
   const p = params.get('tabla') ?? undefined
   const tabla: Tabla = esTabla(p) ? p : 'clientes'
   const buscar = params.get('q') ?? ''
+  // Filtro de clientes por tipo (#188): «Sin indicar» para ir completando los que ya existían.
+  const tipo = tabla === 'clientes' ? params.get('tipo') ?? '' : ''
   const [estado, setEstado] = useState<{ tabla: Tabla; filas: Fila[] } | { tabla: Tabla; error: string } | null>(null)
   const admin = perfil.rol === 'administracion'
 
@@ -48,8 +50,9 @@ export function DatosLista({ cliente, perfil }: { cliente: SupabaseClient; perfi
   const encontradas = useMemo(() => {
     if (!estado || 'error' in estado || estado.tabla !== tabla) return null
     const q = buscar.trim().toLowerCase()
-    return q ? estado.filas.filter((f) => `${DEF[tabla].titulo(f)} ${DEF[tabla].detalle(f)}`.toLowerCase().includes(q)) : estado.filas
-  }, [estado, buscar, tabla])
+    const porTipo = tipo ? estado.filas.filter((f) => (tipo === 'SIN' ? !f.tipo : f.tipo === tipo)) : estado.filas
+    return q ? porTipo.filter((f) => `${DEF[tabla].titulo(f)} ${DEF[tabla].detalle(f)}`.toLowerCase().includes(q)) : porTipo
+  }, [estado, buscar, tabla, tipo])
 
   return (
     <section className="datos">
@@ -61,6 +64,16 @@ export function DatosLista({ cliente, perfil }: { cliente: SupabaseClient; perfi
           <input type="search" value={buscar} placeholder={tabla === 'zonas' ? 'Código, nombre o CP…' : 'Código, nombre, población…'}
             onChange={(e) => { const n = new URLSearchParams(params); if (e.target.value) n.set('q', e.target.value); else n.delete('q'); setParams(n, { replace: true }) }} />
         </label>
+        {tabla === 'clientes' && (
+          <label className="campo">Tipo
+            <select value={tipo} onChange={(e) => { const n = new URLSearchParams(params); if (e.target.value) n.set('tipo', e.target.value); else n.delete('tipo'); setParams(n, { replace: true }) }}>
+              <option value="">Todos</option>
+              <option value="SIN">Sin indicar</option>
+              <option value="PARTICULAR">Particular</option>
+              <option value="EMPRESA">Empresa</option>
+            </select>
+          </label>
+        )}
         {admin && (tabla === 'clientes' || tabla === 'planes' || tabla === 'equipos' || tabla === 'modelos_equipos') && (
           <Link className="boton" to={`/datos/${tabla}/nuevo`}>Nuevo {DEF[tabla].singular}</Link>
         )}

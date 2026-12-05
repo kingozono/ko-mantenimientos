@@ -2,6 +2,7 @@
 // conflictos abiertos. Todo se lee de la base de datos (vistas y tablas); aquí solo se junta y
 // se redacta. Repositorio público: sin datos.
 import type { SupabaseClient } from '@supabase/supabase-js'
+import { leerComentariosAdmin } from './notasCentro'
 import { fechaCorta } from './vencimientos'
 
 export type Plan = {
@@ -17,7 +18,9 @@ export type Plan = {
   donde_se_hace: string
   notas: string | null
   centros: {
+    id?: number
     nombre: string | null; direccion: string | null; codigo_postal: string | null; poblacion: string | null
+    horario?: string | null; comentario_tecnico?: string | null
     telefono: string | null; telefono_movil?: string | null; ubicacion_equipos?: string | null; contacto: string | null; clientes: { nombre: string; codigo_erp: string } | null
   } | null
 }
@@ -69,6 +72,8 @@ export type Ficha = {
   servicios: Servicio[]
   eventos: Evento[]
   conflictos: Conflicto[]
+  /** Comentario del centro para administración (#188): la base de datos solo lo devuelve a oficina y administración. */
+  comentarioAdministracion?: string | null
 }
 
 function comprobar<T>(r: { data: T | null; error: { message: string } | null }): T {
@@ -78,7 +83,7 @@ function comprobar<T>(r: { data: T | null; error: { message: string } | null }):
 
 export async function cargarFicha(cliente: SupabaseClient, planId: string): Promise<Ficha | null> {
   const plan = comprobar(await cliente.from('planes')
-    .select('*, centros(nombre, direccion, codigo_postal, poblacion, telefono, telefono_movil, ubicacion_equipos, contacto, clientes(nombre, codigo_erp))')
+    .select('*, centros(id, nombre, direccion, codigo_postal, poblacion, horario, comentario_tecnico, telefono, telefono_movil, ubicacion_equipos, contacto, clientes(nombre, codigo_erp))')
     .eq('id', planId).maybeSingle()) as Plan | null
   if (!plan) return null
 
@@ -98,6 +103,8 @@ export async function cargarFicha(cliente: SupabaseClient, planId: string): Prom
     const porId = new Map((donde ?? []).map((d) => [d.id, d.donde_se_hace]))
     for (const t of progreso) t.donde_se_hace = porId.get(t.trabajo_id) ?? 'TALLER'
   }
+  const centroId = plan.centros?.id
+  const comentarioAdministracion = centroId != null ? (await leerComentariosAdmin(cliente, [centroId])).get(centroId) ?? null : null
   const abiertos = progreso.filter((t) => t.estado === 'ABIERTO').map((t) => t.trabajo_id)
 
   const [equipos, evTrabajo, evDatos] = ids.length
@@ -126,6 +133,7 @@ export async function cargarFicha(cliente: SupabaseClient, planId: string): Prom
     servicios: (servicios ?? []) as Servicio[],
     eventos,
     conflictos: (conflictos ?? []) as Conflicto[],
+    comentarioAdministracion,
   }
 }
 

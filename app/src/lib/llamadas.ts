@@ -3,6 +3,7 @@
 // parada NUEVA enlazada a la original (parada_origen_id); la original queda visible como aplazada y
 // las demás paradas no se tocan. La oficina edita directamente salidas y paradas (datos maestros).
 import type { SupabaseClient } from '@supabase/supabase-js'
+import { leerComentariosAdmin } from './notasCentro'
 
 export type Confirmacion = 'PENDIENTE' | 'CONFIRMADA' | 'SIN_RESPUESTA' | 'APLAZADA'
 
@@ -23,6 +24,10 @@ export type ParadaLlamada = {
   /** Móvil del centro (#170). */
   telefono_movil: string | null
   contacto: string | null
+  /** Horario y comentarios del centro (#188). El de administración solo lo devuelve la base de datos a oficina y administración. */
+  horario: string | null
+  comentario_tecnico: string | null
+  comentario_administracion: string | null
   /** Si viene de un aplazamiento: fecha de la visita original. */
   viene_de: string | null
   /** Si se aplazó: fecha (y salida) de la visita nueva. */
@@ -33,8 +38,10 @@ export type ParadaLlamada = {
 
 export type SalidaLlamadas = { id: number; fecha: string; tecnico_id: string | null; estado: string; paradas: ParadaLlamada[] }
 
-type FilaParada = Omit<ParadaLlamada, 'cliente' | 'centro' | 'telefono' | 'telefono_movil' | 'contacto' | 'viene_de' | 'aplazada_a' | 'otras_aplazadas'> & {
-  planes: { centros: { id: number; nombre: string | null; telefono: string | null; telefono_movil?: string | null; contacto: string | null; clientes: { nombre: string } | null } | null } | null
+type FilaParada = Omit<ParadaLlamada, 'cliente' | 'centro' | 'telefono' | 'telefono_movil' | 'contacto' | 'horario' | 'comentario_tecnico'
+  | 'comentario_administracion' | 'viene_de' | 'aplazada_a' | 'otras_aplazadas'> & {
+  planes: { centros: { id: number; nombre: string | null; telefono: string | null; telefono_movil?: string | null; contacto: string | null
+    horario?: string | null; comentario_tecnico?: string | null; clientes: { nombre: string } | null } | null } | null
 }
 
 function comprobar<T>(r: { data: T | null; error: { message: string } | null }): T {
@@ -43,7 +50,7 @@ function comprobar<T>(r: { data: T | null; error: { message: string } | null }):
 }
 
 const COLUMNAS = 'id, salida_id, orden, plan_id, trabajo_id, accion, confirmacion, cita_hora, notas, parada_origen_id, ' +
-  'planes(centros(id, nombre, telefono, telefono_movil, contacto, clientes(nombre)))'
+  'planes(centros(id, nombre, telefono, telefono_movil, contacto, horario, comentario_tecnico, clientes(nombre)))'
 
 export async function cargarLlamadas(cliente: SupabaseClient, fecha: string): Promise<SalidaLlamadas[]> {
   const salidas = comprobar(await cliente.from('salidas').select('id, fecha, tecnico_id, estado')
@@ -71,6 +78,7 @@ export async function cargarLlamadas(cliente: SupabaseClient, fecha: string): Pr
         { centro_id: number; campo: string; valor: string }[]
     : []
   const corregido = (c: number | undefined, campo: string) => correcciones.find((x) => x.centro_id === c && x.campo === campo)?.valor
+  const comentariosAdmin = await leerComentariosAdmin(cliente, centros)
 
   const paradas = filas.map((f): ParadaLlamada => {
     const c = f.planes?.centros
@@ -84,6 +92,8 @@ export async function cargarLlamadas(cliente: SupabaseClient, fecha: string): Pr
       telefono: corregido(c?.id, 'telefono') ?? c?.telefono ?? null,
       telefono_movil: corregido(c?.id, 'telefono_movil') ?? c?.telefono_movil ?? null,
       contacto: corregido(c?.id, 'contacto') ?? c?.contacto ?? null,
+      horario: c?.horario ?? null, comentario_tecnico: c?.comentario_tecnico ?? null,
+      comentario_administracion: c?.id != null ? comentariosAdmin.get(c.id) ?? null : null,
       viene_de: madre ? fechas.get(madre.salida_id) ?? null : null,
       aplazada_a: suyas[0] ?? null,
       otras_aplazadas: suyas.slice(1),

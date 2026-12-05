@@ -1,7 +1,7 @@
 -- #188: horario y comentarios del centro; tipo de cliente. Datos ficticios del cliente 9001.
 begin;
 create extension if not exists pgtap with schema extensions;
-select plan(30);
+select plan(32);
 insert into auth.users(id) values ('00000000-0000-0000-0000-00000000ac01'), ('00000000-0000-0000-0000-00000000ac02'),
   ('00000000-0000-0000-0000-00000000ac03');
 insert into public.usuarios(id,nombre,rol) values
@@ -44,6 +44,11 @@ select is((select comentario_tecnico from public.centros where numero='01'), nul
 select is((select horario from public.centros where numero='01'), 'L-V 8:00-14:00', 'Lo que no se envía no cambia');
 select throws_ok($$ select public.fn_centro_notas_guardar('00000000-0000-4000-8000-0000000000a3',
   (select id from public.centros where numero='01')) $$, 'P0001', 'No hay nada que guardar', 'Sin campos no hay operación');
+-- Una llamada sin cambios también deja usada su clave
+select lives_ok($$ select public.fn_centro_notas_guardar('00000000-0000-4000-8000-0000000000a9',
+  (select id from public.centros where numero='01'), 'L-V 8:00-14:00') $$, 'Una llamada sin cambios no falla');
+select throws_ok($$ select public.fn_centro_notas_guardar('00000000-0000-4000-8000-0000000000a9',
+  (select id from public.centros where numero='01'), 'HORARIO DISTINTO') $$, 'P0001', null, 'La clave de una llamada sin cambios no admite otros datos');
 select throws_ok($$ select public.fn_centro_notas_guardar('00000000-0000-4000-8000-0000000000a4',
   (select id from public.centros where numero='01'), repeat('X',1001)) $$, '23514', null, 'El horario no pasa de 1.000 caracteres');
 select throws_ok($$ select public.fn_centro_notas_guardar('00000000-0000-4000-8000-0000000000a5',
@@ -71,15 +76,22 @@ set local role authenticated;
 select lives_ok($$ select public.fn_dato_editar(gen_random_uuid(),'centros',
  (select id::text from public.centros where numero='01'),
  '{"horario":"Cerrado en agosto"}','{"horario":"L-V 8:00-14:00"}') $$, 'Administración edita el horario desde datos maestros');
-select throws_ok($$ select public.fn_dato_crear(gen_random_uuid(),'clientes', '{"codigo_erp":"9002","nombre":"Cliente ficticio dos"}') $$,
+-- El alta se prueba con el mismo código ficticio 9001: se retira antes la fila inicial (la prueba es una transacción).
+reset role;
+delete from public.centros_notas_oficina;
+delete from public.centros where cliente_id = (select id from public.clientes where codigo_erp='9001');
+delete from public.clientes where codigo_erp='9001';
+select set_config('request.jwt.claims','{"sub":"00000000-0000-0000-0000-00000000ac01","role":"authenticated"}',true);
+set local role authenticated;
+select throws_ok($$ select public.fn_dato_crear(gen_random_uuid(),'clientes', '{"codigo_erp":"9001","nombre":"Cliente ficticio"}') $$,
   'P0001', 'Indica si el cliente es Particular o Empresa', 'El alta de un cliente exige el tipo');
 select lives_ok($$ select public.fn_dato_crear(gen_random_uuid(),'clientes',
- '{"codigo_erp":"9002","nombre":"Cliente ficticio dos","tipo":"EMPRESA"}') $$, 'El alta con tipo se admite');
+ '{"codigo_erp":"9001","nombre":"Cliente ficticio","tipo":"EMPRESA"}') $$, 'El alta con tipo se admite');
 select lives_ok($$ select public.fn_dato_editar(gen_random_uuid(),'clientes',
- (select id::text from public.clientes where codigo_erp='9002'), '{"tipo":"PARTICULAR"}', '{"tipo":"EMPRESA"}') $$,
+ (select id::text from public.clientes where codigo_erp='9001'), '{"tipo":"PARTICULAR"}', '{"tipo":"EMPRESA"}') $$,
  'Se puede cambiar el tipo');
 select throws_ok($$ select public.fn_dato_editar(gen_random_uuid(),'clientes',
- (select id::text from public.clientes where codigo_erp='9002'), '{"tipo":"OTRO"}', '{"tipo":"PARTICULAR"}') $$,
+ (select id::text from public.clientes where codigo_erp='9001'), '{"tipo":"OTRO"}', '{"tipo":"PARTICULAR"}') $$,
  '23514', null, 'Un tipo distinto de Particular o Empresa se rechaza');
 reset role;
 

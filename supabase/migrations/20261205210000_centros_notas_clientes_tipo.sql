@@ -91,7 +91,7 @@ begin
   if v_admin is distinct from v_notas.comentario_administracion then
     v_campos := v_campos || jsonb_build_object('comentario_administracion', jsonb_build_object('antes', v_notas.comentario_administracion, 'despues', v_admin));
   end if;
-  if v_campos = '{}'::jsonb then return; end if;      -- sin cambios: nada que registrar
+  -- Sin cambios también se registra el evento (campos vacíos): la clave queda usada y no admite otros datos.
 
   if v_campos ? 'horario' or v_campos ? 'comentario_tecnico' then
     update public.centros set horario = v_horario, comentario_tecnico = v_tecnico where id = p_centro_id;

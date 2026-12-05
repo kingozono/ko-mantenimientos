@@ -79,7 +79,8 @@ describe('Hoja de ruta: contenido', () => {
     const t = await textoPdf(await pdfHoja(modeloHoja(extrema, 'Técnico ficticio', false)))
     expect(t).toContain('página 1 de 1')
     expect(t).toContain('Nombre y firma de quien atiende')
-    expect(t).toContain('(el resto, en la app)')
+    // Cada campo recortado lo indica en su propia última línea (ubicación, horario, comentario y nota).
+    expect(t.split('(el resto, en la app)').length - 1).toBeGreaterThanOrEqual(4)
     // Ningún campo largo deja sin sitio a los demás: los tres figuran siempre.
     for (const x of ['Dónde están:', 'Horario:', 'Comentario:']) expect(t).toContain(x)
   })

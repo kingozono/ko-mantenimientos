@@ -10,7 +10,7 @@ import { T1, T2, tablasSalida } from '../pruebas/salidaFicticia'
 
 const configOk = { ok: true as const, url: 'https://ejemplo.supabase.co', clave: 'sb_publishable_ficticia' }
 
-function montar(tablas: ReturnType<typeof tablasSalida>, ruta = '/salidas/nueva', rol = 'administracion') {
+function montar(tablas: Omit<ReturnType<typeof tablasSalida>, 'centros' | 'v_vencimientos'> & { centros: Record<string, unknown>[]; v_vencimientos: Record<string, unknown>[] }, ruta = '/salidas/nueva', rol = 'administracion') {
   const f = clienteFalso({ sesionInicial: true, tablas, perfil: { nombre: 'Persona ficticia', rol, activo: true } })
   render(<MemoryRouter initialEntries={[ruta]}><App config={configOk} cliente={f.cliente} /></MemoryRouter>)
   return f
@@ -255,5 +255,62 @@ describe('Preparar salida', () => {
     expect(filas).toHaveLength(1)
     expect(filas[0]).toHaveTextContent('Técnico ficticio uno')
     expect(filas[0]).toHaveTextContent('Preparada')
+  })
+})
+
+describe('Añadir planes: primero la misma zona, después P1 (#189)', () => {
+  const venc = (plan_id: string, centro_id: number, prioridad: string | null) => ({
+    plan_id, centro_id, situacion: 'ACTIVO', reclama: false, vencimiento: null, dias: 5, estado: 'PRÓXIMO', prioridad, ultimo_servicio_vigente: null,
+  })
+  function tablasZonas() {
+    const t = tablasSalida()
+    return {
+      ...t,
+      v_vencimientos: [
+        venc('9001-01-01', 1, 'P2'), venc('9001-01-02', 1, null), venc('9001-02-01', 2, 'P1'),
+        venc('9001-03-01', 3, null), venc('9001-03-02', 3, 'P1'),
+      ],
+      centros: [
+        { id: 1, nombre: 'Centro ficticio 01', poblacion: 'Municipio ficticio', zona_codigo: '99.01', clientes: { nombre: 'Cliente ficticio 9001' } },
+        { id: 2, nombre: 'Centro ficticio 02', poblacion: 'Municipio ficticio', zona_codigo: '99.02', clientes: { nombre: 'Cliente ficticio 9001' } },
+        { id: 3, nombre: 'Centro ficticio 03', poblacion: 'Municipio ficticio', zona_codigo: null, clientes: { nombre: 'Cliente ficticio 9001' } },
+      ],
+    }
+  }
+  const planesDe = (grupo: string) => within(screen.getByRole('region', { name: grupo })).getAllByText(/^9001-\d\d-\d\d$/).map((x) => x.textContent)
+  const titulos = () => screen.getAllByRole('heading', { level: 3 }).map((h) => h.textContent)
+
+  it('sin paradas: primero los P1 y después el resto, cada grupo en su orden', async () => {
+    montar(tablasZonas())
+    await screen.findByRole('region', { name: 'Prioridad P1' })
+    expect(titulos()).toEqual(['Prioridad P1', 'Otros planes'])
+    expect(planesDe('Prioridad P1').sort()).toEqual(['9001-02-01', '9001-03-02'])
+    expect(planesDe('Otros planes').sort()).toEqual(['9001-01-01', '9001-01-02', '9001-03-01'])
+  })
+
+  it('con una parada: primero los planes de su zona, luego los P1 y luego los demás, sin perder ninguno', async () => {
+    montar(tablasZonas())
+    const u = userEvent.setup()
+    await screen.findByRole('region', { name: 'Prioridad P1' })
+    await u.click(within(candidato('9001-01-01')).getByRole('button', { name: 'Añadir' }))
+    await waitFor(() => expect(titulos()).toEqual(['Misma zona', 'Prioridad P1', 'Otros planes']))
+    expect(planesDe('Misma zona').sort()).toEqual(['9001-01-01', '9001-01-02'])
+    expect(planesDe('Prioridad P1').sort()).toEqual(['9001-02-01', '9001-03-02'])
+    expect(planesDe('Otros planes')).toEqual(['9001-03-01'])
+  })
+
+  it('la búsqueda filtra todos los grupos', async () => {
+    montar(tablasZonas())
+    const u = userEvent.setup()
+    await screen.findByRole('region', { name: 'Prioridad P1' })
+    await u.click(within(candidato('9001-01-01')).getByRole('button', { name: 'Añadir' }))
+    await waitFor(() => expect(titulos()).toContain('Misma zona'))
+    await u.type(screen.getByLabelText('Buscar'), '9001-0')
+    expect(planesDe('Misma zona')).toHaveLength(2)
+    await u.clear(screen.getByLabelText('Buscar'))
+    await u.type(screen.getByLabelText('Buscar'), '9001-03')
+    await waitFor(() => expect(titulos()).toEqual(['Prioridad P1', 'Otros planes']))
+    expect(planesDe('Prioridad P1')).toEqual(['9001-03-02'])
+    expect(planesDe('Otros planes')).toEqual(['9001-03-01'])
   })
 })

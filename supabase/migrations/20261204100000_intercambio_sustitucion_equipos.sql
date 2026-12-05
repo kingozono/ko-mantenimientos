@@ -9,10 +9,20 @@ alter table public.trabajo_equipos
     retirado_equipo_id is null or (equipo_id is not null and retirado_equipo_id <> equipo_id)
   );
 
--- Un técnico no consulta los equipos del almacén ni las relaciones históricas que apunten a ellos.
+-- Un técnico no enumera el almacén (centro_id is null). Solo ve un equipo en almacén cuando
+-- aparece, como equipo o como retirado, en una fila no anulada de un trabajo suyo o sin asignar:
+-- así sigue viendo el averiado o el retirado de su propia visita (taller y recogida lo leen).
 drop policy tecnico_lee on public.equipos;
 create policy tecnico_lee on public.equipos for select to authenticated
-  using ((select public.fn_es_tecnico()) and centro_id is not null);
+  using ((select public.fn_es_tecnico()) and (
+    centro_id is not null
+    or exists (
+      select 1 from public.trabajo_equipos te
+      where (te.equipo_id = equipos.id or te.retirado_equipo_id = equipos.id)
+        and not te.anulado
+        and public.fn_trabajo_es_mio(te.trabajo_id)
+    )
+  ));
 drop policy tecnico_lee on public.plan_equipos;
 create policy tecnico_lee on public.plan_equipos for select to authenticated
   using ((select public.fn_es_tecnico()) and exists (

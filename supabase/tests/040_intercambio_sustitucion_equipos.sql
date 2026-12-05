@@ -1,7 +1,7 @@
 -- #177: intercambio en visita y sustitución por incidencia; solo datos ficticios 9001.
 begin;
 create extension if not exists pgtap with schema extensions;
-select plan(32);
+select plan(34);
 
 select ok(not (select attnotnull from pg_attribute where attrelid='public.equipos'::regclass and attname='centro_id'),
  'equipos.centro_id admite NULL para representar el almacén');
@@ -145,8 +145,14 @@ select is((select fecha_renovacion from public.servicios where trabajo_id=(selec
 
 select set_config('request.jwt.claims','{"sub":"00000000-0000-0000-0000-00000000ac02","role":"authenticated"}',true);
 set local role authenticated;
-select is((select count(*) from public.equipos where centro_id is null),0::bigint,'El técnico no enumera equipos del almacén');
+select is((select count(*) from public.equipos e where e.centro_id is null and not exists (
+ select 1 from public.trabajo_equipos te where te.equipo_id=e.id or te.retirado_equipo_id=e.id)),0::bigint,
+ 'El técnico no enumera equipos del almacén ajenos a sus trabajos');
+select is((select count(*) from public.equipos where numero_serie='FIC-RET-D'),1::bigint,
+ 'El técnico asignado ve el averiado de su reparación aunque esté en el almacén');
 select set_config('request.jwt.claims','{"sub":"00000000-0000-0000-0000-00000000ac03","role":"authenticated"}',true);
+select is((select count(*) from public.equipos where numero_serie='FIC-RET-D'),0::bigint,
+ 'Otro técnico no ve el averiado de un trabajo asignado a otro');
 select throws_ok($$ select public.fn_movil_enviar('00000000-0000-0000-0000-00000000ac14','trabajo_equipo_sustituir',
  jsonb_build_object('trabajo_id',(select id from public.trabajos where plan_id='9001-02-04'),
  'trabajo_equipo_id',(select id from public.trabajo_equipos where trabajo_id=(select id from public.trabajos where plan_id='9001-02-04')),

@@ -102,7 +102,7 @@ export async function cargarTrabajo(cliente: SupabaseClient, trabajoId: number):
     } | null
   if (!p) return null
   const [filas, plan] = await Promise.all([
-    cliente.from('trabajo_equipos').select('id, equipo_id, cantidad, situacion, equipos(modelo, numero_serie)')
+    cliente.from('trabajo_equipos').select('id, equipo_id, cantidad, situacion, equipos!trabajo_equipos_equipo_id_fkey(modelo, numero_serie)')
       .eq('trabajo_id', trabajoId).eq('anulado', false).order('id').then(comprobar),
     cliente.from('planes').select('id, centros(nombre, clientes(nombre))').eq('id', p.plan_id).maybeSingle().then(comprobar),
   ]) as unknown as [

@@ -3,6 +3,8 @@
 # y publica el estado `dictamen` sobre el último commit del PR:
 #   success = APROBABLE sobre ese SHA · failure = NO APROBABLE · pending = falta dictamen sobre ese SHA.
 # No usa secretos, no descarga ni ejecuta código del PR y no llama a ningún servicio externo.
+# El trabajo se llama «calcular-dictamen» a propósito: el único nombre `dictamen` es el ESTADO que publica,
+# para que el ruleset exija ese estado y no el verde del propio trabajo.
 # Limitación conocida: no puede comprobar QUIÉN escribió el dictamen (las cuentas comparten usuario);
 # la independencia del revisor sigue siendo una regla del flujo, no de este estado.
 name: dictamen
@@ -25,7 +27,8 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  dictamen:
+  calcular-dictamen:
+    name: calcular-dictamen
     # issue_comment también salta en incidencias normales: solo interesa si es un PR.
     if: github.event_name != 'issue_comment' || github.event.issue.pull_request
     runs-on: ubuntu-latest

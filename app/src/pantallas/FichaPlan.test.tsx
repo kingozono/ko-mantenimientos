@@ -251,3 +251,22 @@ describe('Ficha del plan · intercambio y sustitución (#177)', () => {
       .toBeInTheDocument()
   })
 })
+
+describe('Horario y comentarios del centro en la ficha del plan (#188)', () => {
+  function conNotas() {
+    const t = tablasFicha()
+    Object.assign((t.planes[0] as { centros: object }).centros, { id: 1, horario: 'L-V 8:00-14:00', comentario_tecnico: 'Llamar al llegar' })
+    return { ...t, centros_notas_oficina: [{ centro_id: 1, comentario_administracion: 'Cliente con pago pendiente ficticio' }] } as unknown as ReturnType<typeof tablasFicha>
+  }
+  it.each(['oficina', 'administracion'] as const)('%s ve el horario y los dos comentarios', async (rol) => {
+    montar({ perfil: { nombre: 'Persona ficticia', rol, activo: true }, tablas: conNotas() })
+    expect(await screen.findByText('L-V 8:00-14:00')).toBeInTheDocument()
+    expect(screen.getByText('Llamar al llegar')).toBeInTheDocument()
+    expect(screen.getByText('Cliente con pago pendiente ficticio')).toBeInTheDocument()
+  })
+  it('el técnico no entra en la ficha del plan ni se le muestra el comentario de administración', async () => {
+    montar({ perfil: { nombre: 'Persona ficticia', rol: 'tecnico', activo: true }, tablas: conNotas() })
+    await screen.findByRole('heading', { name: 'Solo para la oficina' })
+    expect(document.body).not.toHaveTextContent('Cliente con pago pendiente ficticio')
+  })
+})

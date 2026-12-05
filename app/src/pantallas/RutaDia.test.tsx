@@ -178,6 +178,23 @@ describe('Ruta del día', () => {
   })
 })
 
+describe('Horario y comentarios del centro en la ruta (#188)', () => {
+  it('el técnico ve el horario y el comentario para el técnico, y nunca el de administración', async () => {
+    const tablas = tablasRuta()
+    const ps = tablas.paradas as { id: number; planes: { centros: Record<string, unknown> } }[]
+    Object.assign(ps.find((p) => p.id === 52)!.planes.centros, { horario: 'L-V 8:00-14:00', comentario_tecnico: 'Llamar al llegar',
+      comentario_administracion: 'SECRETO ADMINISTRACION' })
+    const conNotas = { ...tablas, centros_notas_oficina: [{ centro_id: 2, comentario_administracion: 'SECRETO ADMINISTRACION' }] }
+    montar({ tablas: conNotas })
+    await screen.findByRole('heading', { name: 'Ruta del 02/12/2026' })
+    const [p1, p2] = paradas()
+    expect(p2).toHaveTextContent('Horario: L-V 8:00-14:00')
+    expect(p2).toHaveTextContent('Comentario: Llamar al llegar')
+    expect(p1).not.toHaveTextContent('Horario:')
+    expect(document.body).not.toHaveTextContent('SECRETO ADMINISTRACION')
+  })
+})
+
 describe('Ruta del día al cambiar de cuenta', () => {
   it('con la carga del otro técnico pendiente, no queda a la vista la ruta anterior', async () => {
     const A = '00000000-0000-4000-8000-000000000001'

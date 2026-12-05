@@ -86,4 +86,18 @@ describe('Llamadas', () => {
     expect(within(parada('9001-03-01')).getByRole('link', { name: 'Móvil 000 000 103' })).toHaveAttribute('href', 'tel:000000103')
     expect(within(parada('9001-03-01')).queryByText('Sin teléfono')).toBeNull()
   })
+
+  it('horario y comentarios del centro (#188) a la vista al llamar, también el de administración', async () => {
+    const tablas = { ...tablasLlamadas(), centros_notas_oficina: [{ centro_id: 1, comentario_administracion: 'Cliente con pago pendiente ficticio' }] }
+    Object.assign((tablas.paradas[0] as { planes: { centros: object } }).planes.centros,
+      { horario: 'L-V 8:00-14:00', comentario_tecnico: 'Llamar al llegar' })
+    montar(tablas)
+    await screen.findByText('3 por llamar o sin respuesta.')
+    const p = parada('9001-01-01')
+    expect(p).toHaveTextContent('Horario: L-V 8:00-14:00')
+    expect(p).toHaveTextContent('Comentario para el técnico: Llamar al llegar')
+    expect(p).toHaveTextContent('Comentario para administración: Cliente con pago pendiente ficticio')
+    expect(parada('9001-02-01')).not.toHaveTextContent('Horario:')
+    expect(parada('9001-02-01')).not.toHaveTextContent('Comentario')
+  })
 })

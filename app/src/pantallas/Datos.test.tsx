@@ -513,3 +513,80 @@ describe('Datos maestros', () => {
   })
 
 })
+
+describe('Tipo de cliente y notas del centro (#188)', () => {
+  it('el alta de un cliente exige Particular o Empresa y lo envía', async () => {
+    const { f } = montar('/datos/clientes/nuevo', { rpc: async (fn) => ok(fn === 'fn_dato_crear' ? '2' : null) })
+    const form = await screen.findByRole('form', { name: 'Nuevo cliente' })
+    await userEvent.type(within(form).getByLabelText(/Código cliente/), '9001')
+    await userEvent.type(within(form).getByLabelText(/Razón social/), 'Cliente ficticio nuevo')
+    await userEvent.click(within(form).getByRole('button', { name: 'Dar de alta' }))
+    expect(await screen.findByRole('alert')).toHaveTextContent('«Particular o Empresa» es obligatorio.')
+    expect(llamadas(f, 'fn_dato_crear')).toHaveLength(0)
+    await userEvent.selectOptions(within(form).getByLabelText(/Particular o Empresa/), 'EMPRESA')
+    await userEvent.click(within(form).getByRole('button', { name: 'Dar de alta' }))
+    await waitFor(() => expect(llamadas(f, 'fn_dato_crear')).toHaveLength(1))
+    expect(llamadas(f, 'fn_dato_crear')[0].a).toMatchObject({ p_tabla: 'clientes',
+      p_datos: { codigo_erp: '9001', nombre: 'Cliente ficticio nuevo', tipo: 'EMPRESA' } })
+  })
+
+  it('un cliente que ya existía se edita sin tener que indicar el tipo; se ve «Sin indicar»', async () => {
+    const { f } = montar('/datos/clientes/1', { rpc: async () => ok(null) })
+    const form = await screen.findByRole('form', { name: 'Editar cliente' })
+    expect(within(form).getByLabelText(/Particular o Empresa/)).toHaveValue('')
+    expect(within(form).getByRole('option', { name: 'Sin indicar' })).toBeInTheDocument()
+    await userEvent.type(within(form).getByLabelText('Nombre comercial'), 'Comercial ficticio')
+    await userEvent.click(within(form).getByRole('button', { name: 'Guardar cambios' }))
+    await waitFor(() => expect(llamadas(f, 'fn_dato_editar')).toHaveLength(1))
+    expect(llamadas(f, 'fn_dato_editar')[0].a).toMatchObject({ p_cambios: { nombre_comercial: 'Comercial ficticio' } })
+  })
+
+  it('el filtro «Sin indicar» deja solo los clientes sin tipo', async () => {
+    const tablas = tablasDatos()
+    tablas.clientes.push({ id: 2, codigo_erp: '9001', nombre: 'Cliente ficticio con tipo', nombre_comercial: null, nif: null, notas: null,
+      tipo: 'EMPRESA', activo: true, baja_en: null })
+    montar('/datos?tabla=clientes', { tablas })
+    expect(await screen.findByRole('link', { name: '9001 · Cliente ficticio con tipo' })).toBeInTheDocument()
+    expect(screen.getByRole('link', { name: '9001 · Cliente ficticio 9001' })).toHaveTextContent('Cliente ficticio 9001')
+    await userEvent.selectOptions(screen.getByLabelText('Tipo'), 'SIN')
+    expect(screen.queryByRole('link', { name: '9001 · Cliente ficticio con tipo' })).toBeNull()
+    expect(screen.getByRole('link', { name: '9001 · Cliente ficticio 9001' })).toBeInTheDocument()
+    await userEvent.selectOptions(screen.getByLabelText('Tipo'), 'EMPRESA')
+    expect(screen.getByRole('link', { name: '9001 · Cliente ficticio con tipo' })).toBeInTheDocument()
+    expect(screen.queryByRole('link', { name: '9001 · Cliente ficticio 9001' })).toBeNull()
+  })
+
+  for (const rol of ['oficina', 'administracion']) {
+    it(`${rol} guarda horario y comentarios del centro con fn_centro_notas_guardar (solo lo cambiado)`, async () => {
+      const tablas = { ...tablasDatos(), centros_notas_oficina: [{ centro_id: 1, comentario_administracion: 'Aviso interno ficticio' }] }
+      tablas.centros[0] = { ...tablas.centros[0], horario: 'L-V 8:00-14:00', comentario_tecnico: null }
+      const { f } = montar('/datos/centros/1', { rol, tablas: tablas as ReturnType<typeof tablasDatos>, rpc: async () => ok(null) })
+      const form = await screen.findByRole('form', { name: 'Horario y comentarios del centro' })
+      await waitFor(() => expect(within(form).getByLabelText(/^Comentario para administración/)).toHaveValue('Aviso interno ficticio'))
+      expect(within(form).getByLabelText(/^Horario/)).toHaveValue('L-V 8:00-14:00')
+      await userEvent.type(within(form).getByLabelText(/^Comentario para el técnico/), 'Llamar al llegar')
+      await userEvent.click(within(form).getByRole('button', { name: 'Guardar horario y comentarios' }))
+      await waitFor(() => expect(llamadas(f, 'fn_centro_notas_guardar')).toHaveLength(1))
+      const [l] = llamadas(f, 'fn_centro_notas_guardar')
+      expect(l.a).toEqual({ p_clave: expect.any(String), p_centro_id: 1, p_horario: null,
+        p_comentario_tecnico: 'Llamar al llegar', p_comentario_administracion: null })
+      expect(l.cab.Authorization).toBe(TOKEN)
+      expect(await screen.findByText('Guardado.')).toBeInTheDocument()
+    })
+  }
+
+  it('borrar un texto envía vacío; pasarse de largo se avisa sin enviar', async () => {
+    const tablas = { ...tablasDatos(), centros_notas_oficina: [] as Record<string, unknown>[] }
+    tablas.centros[0] = { ...tablas.centros[0], horario: 'L-V 8:00-14:00' }
+    const { f } = montar('/datos/centros/1', { rol: 'oficina', tablas: tablas as ReturnType<typeof tablasDatos>, rpc: async () => ok(null) })
+    const form = await screen.findByRole('form', { name: 'Horario y comentarios del centro' })
+    await userEvent.clear(within(form).getByLabelText(/^Horario/))
+    await userEvent.click(within(form).getByRole('button', { name: 'Guardar horario y comentarios' }))
+    await waitFor(() => expect(llamadas(f, 'fn_centro_notas_guardar')).toHaveLength(1))
+    expect(llamadas(f, 'fn_centro_notas_guardar')[0].a).toMatchObject({ p_horario: '', p_comentario_tecnico: null })
+    const largo = within(form).getByLabelText(/^Comentario para administración/)
+    await userEvent.click(largo)
+    await userEvent.paste('x'.repeat(2001))
+    expect((largo as HTMLTextAreaElement).value.length).toBeLessThanOrEqual(2000)   // el campo no admite más
+  })
+})

@@ -70,6 +70,21 @@ describe('Hoja de ruta: contenido', () => {
     expect(t).toMatch(/página 1 de [3-9]/)
   })
 
+  it('una parada con textos de 1.000 caracteres cabe en su página y se recorta con aviso (#188)', async () => {
+    const largo = (t: string) => `${t} ficticio `.repeat(120).slice(0, 1000)
+    const extrema: Ruta = {
+      ...RUTA,
+      paradas: [parada(1, { notas: largo('Nota'), ubicacion_equipos: largo('Ubicación'), horario: largo('Horario'), comentario_tecnico: largo('Comentario') })],
+    }
+    const t = await textoPdf(await pdfHoja(modeloHoja(extrema, 'Técnico ficticio', false)))
+    expect(t).toContain('página 1 de 1')
+    expect(t).toContain('Nombre y firma de quien atiende')
+    // Cada campo recortado lo indica en su propia última línea (ubicación, horario, comentario y nota).
+    expect(t.split('(el resto, en la app)').length - 1).toBeGreaterThanOrEqual(4)
+    // Ningún campo largo deja sin sitio a los demás: los tres figuran siempre.
+    for (const x of ['Dónde están:', 'Horario:', 'Comentario:']) expect(t).toContain(x)
+  })
+
   it('el móvil del centro (#170) va junto al teléfono en el PDF', async () => {
     const conMovil: Ruta = { ...RUTA, paradas: RUTA.paradas.map((p) => (p.id === 1 ? { ...p, telefono_movil: '000 000 101' } : p)) }
     const t = await textoPdf(await pdfHoja(modeloHoja(conMovil, 'Técnico ficticio', false)))
@@ -80,5 +95,16 @@ describe('Hoja de ruta: contenido', () => {
     const con: Ruta = { ...RUTA, paradas: RUTA.paradas.map((p) => (p.id === 1 ? { ...p, ubicacion_equipos: 'Sótano\nsala 2' } : p)) }
     const t = await textoPdf(await pdfHoja(modeloHoja(con, 'Técnico ficticio', false)))
     expect(t).toContain('Dónde están: Sótano · sala 2')
+  })
+
+  it('horario y comentario para el técnico (#188) van en el PDF; sin ellos, no hay líneas', async () => {
+    const con: Ruta = { ...RUTA, paradas: RUTA.paradas.map((p) => (p.id === 1 ? { ...p, horario: 'L-V 8:00-14:00\ncerrado en agosto',
+      comentario_tecnico: 'Llamar al llegar' } : p)) }
+    const t = await textoPdf(await pdfHoja(modeloHoja(con, 'Técnico ficticio', false)))
+    expect(t).toContain('Horario: L-V 8:00-14:00 · cerrado en agosto')
+    expect(t).toContain('Comentario: Llamar al llegar')
+    const sin = await textoPdf(await pdfHoja(modeloHoja(RUTA, 'Técnico ficticio', false)))
+    expect(sin).not.toContain('Horario:')
+    expect(sin).not.toContain('Comentario:')
   })
 })

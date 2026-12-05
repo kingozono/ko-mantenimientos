@@ -7,6 +7,7 @@ import type { Perfil } from '../lib/sesion'
 import { TituloSeccion } from '../componentes/ui/Seccion'
 import { Insignia } from '../componentes/ui/Piezas'
 import { CampoDato } from '../componentes/CampoDato'
+import { NotasCentroBloque } from '../componentes/NotasCentro'
 import { PlanosCentro } from '../componentes/PlanosCentro'
 import { ConfiguracionEquipo } from '../componentes/ConfiguracionEquipo'
 import {
@@ -160,6 +161,7 @@ function Ficha({ cliente, perfil, tabla, registro }: { cliente: SupabaseClient; 
             alta={admin ? `/datos/planes/nuevo?centro_id=${encodeURIComponent(registro)}` : null} />
           <Hijos titulo="Equipos" tabla="equipos" filas={hijo('equipos')}
             alta={admin ? `/datos/equipos/nuevo?centro_id=${encodeURIComponent(registro)}` : null} />
+          <NotasCentroBloque cliente={cliente} perfil={perfil} centroId={Number(registro)} fila={original} alGuardar={() => void leer()} />
           <PlanosCentro cliente={cliente} perfil={perfil} centroId={Number(registro)} />
           <ProponerCorreccion cliente={cliente} perfil={perfil} centroId={Number(registro)} fila={original}
             pendientes={pendientes} alProponer={() => setPendientes((n) => n + 1)} />

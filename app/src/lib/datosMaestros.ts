@@ -24,7 +24,7 @@ export const COLUMNAS: Record<Tabla, { alta: string[]; edicion: string[] }> = {
   clientes: { alta: ['codigo_erp'], edicion: ['nombre', 'nombre_comercial', 'nif', 'notas', 'activo'] },
   centros: {
     alta: ['cliente_id', 'numero'],
-    edicion: ['nombre', 'direccion', 'codigo_postal', 'poblacion', 'provincia', 'zona_codigo', 'zona_estado',
+    edicion: ['nombre', 'direccion', 'codigo_postal', 'poblacion', 'provincia', 'zona_codigo', 'zona_estado', 'ubicacion_equipos',
       'estado_direccion', 'contacto', 'telefono', 'email', 'activo', 'telefono_movil'],
   },
   planes: {
@@ -45,6 +45,7 @@ export const COLUMNAS_POSTERIORES: { migracion: string; tabla: Tabla; columnas: 
   { migracion: '20261203190000_identidad_equipos.sql', tabla: 'equipos', columnas: ['modelo_id'] },
   { migracion: '20261203190000_identidad_equipos.sql', tabla: 'modelos_equipos', columnas: ['nombre', 'activo'] },
   { migracion: '20261203191000_telefono_movil_centros.sql', tabla: 'centros', columnas: ['telefono_movil'] },
+  { migracion: '20261203203000_ubicacion_planos_configuracion.sql', tabla: 'centros', columnas: ['ubicacion_equipos'] },
 ]
 
 export type TipoCampo = 'texto' | 'largo' | 'entero' | 'si_no' | 'fecha' | 'opciones' | 'lista' | 'referencia'
@@ -112,7 +113,7 @@ export const DEF: Record<Tabla, Def> = {
   centros: {
     etiqueta: 'Centros', singular: 'centro', clave: 'id', orden: 'id',
     select: 'id, cliente_id, numero, nombre, direccion, codigo_postal, poblacion, provincia, zona_codigo, zona_estado, '
-      + 'estado_direccion, contacto, telefono, telefono_movil, email, activo, baja_en, clientes(codigo_erp, nombre, activo)',
+      + 'ubicacion_equipos, estado_direccion, contacto, telefono, telefono_movil, email, activo, baja_en, clientes(codigo_erp, nombre, activo)',
     campos: [
       { nombre: 'cliente_id', etiqueta: 'Cliente', tipo: 'referencia', obligatorio: true },
       { nombre: 'numero', etiqueta: 'Número del centro', tipo: 'texto', obligatorio: true, patron: { re: /^\d{2}$/, texto: '2 cifras' } },
@@ -123,6 +124,8 @@ export const DEF: Record<Tabla, Def> = {
       { nombre: 'provincia', etiqueta: 'Provincia', tipo: 'texto' },
       { nombre: 'zona_codigo', etiqueta: 'Zona', tipo: 'texto', patron: { re: /^\d{2}(\.\d{2}){0,2}$/, texto: 'NN, NN.NN o NN.NN.NN' } },
       { nombre: 'zona_estado', etiqueta: 'Estado de la zona', tipo: 'opciones', opciones: ['CONFIRMADA', 'PROPUESTA', 'REVISAR'] },
+      { nombre: 'ubicacion_equipos', etiqueta: 'Dónde están los equipos', tipo: 'largo',
+        patron: { re: /^[\s\S]{0,1000}$/, texto: 'hasta 1.000 caracteres' }, ayuda: 'Para que el técnico los encuentre: planta, sala, armario…' },
       { nombre: 'estado_direccion', etiqueta: 'Estado de la dirección', tipo: 'opciones', obligatorio: true,
         opciones: ['CONFIRMADA', 'POR CONFIRMAR', 'REVISAR', 'SIN DIRECCION'] },
       { nombre: 'contacto', etiqueta: 'Contacto', tipo: 'texto' },

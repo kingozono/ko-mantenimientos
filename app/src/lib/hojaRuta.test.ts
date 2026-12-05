@@ -80,6 +80,8 @@ describe('Hoja de ruta: contenido', () => {
     expect(t).toContain('página 1 de 1')
     expect(t).toContain('Nombre y firma de quien atiende')
     expect(t).toContain('(el resto, en la app)')
+    // Ningún campo largo deja sin sitio a los demás: los tres figuran siempre.
+    for (const x of ['Dónde están:', 'Horario:', 'Comentario:']) expect(t).toContain(x)
   })
 
   it('el móvil del centro (#170) va junto al teléfono en el PDF', async () => {

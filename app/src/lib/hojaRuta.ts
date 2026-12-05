@@ -155,7 +155,7 @@ function lineasDetalle(p: ParadaHoja): string[] {
 }
 
 /** Tope de líneas por parada: una parada con textos largos (hasta 1.000 caracteres por campo) nunca debe pasar de una página. */
-const MAX_LINEAS_DETALLE = 26
+const MAX_LINEAS_CAMPO = 6 // por campo: ninguno deja sin sitio a los demás (ubicación, horario y comentario siempre salen)
 const MAX_LINEAS_NOTA = 6
 
 function recortar(lineas: string[], max: number): string[] {
@@ -167,7 +167,7 @@ function lineasParada(doc: Doc, p: ParadaHoja): { detalle: string[]; nota: strin
   doc.setFontSize(10)
   const ajustar = (t: string) => doc.splitTextToSize(t, UTIL - 17) as string[]
   return {
-    detalle: recortar(lineasDetalle(p).flatMap(ajustar), MAX_LINEAS_DETALLE),
+    detalle: lineasDetalle(p).flatMap((l) => recortar(ajustar(l), MAX_LINEAS_CAMPO)),
     nota: p.notas ? recortar(ajustar(`Nota: ${p.notas}`), MAX_LINEAS_NOTA) : [],
   }
 }

@@ -1,7 +1,7 @@
 -- #188: horario y comentarios del centro; tipo de cliente. Datos ficticios del cliente 9001.
 begin;
 create extension if not exists pgtap with schema extensions;
-select plan(32);
+select plan(36);
 insert into auth.users(id) values ('00000000-0000-0000-0000-00000000ac01'), ('00000000-0000-0000-0000-00000000ac02'),
   ('00000000-0000-0000-0000-00000000ac03');
 insert into public.usuarios(id,nombre,rol) values
@@ -76,6 +76,16 @@ set local role authenticated;
 select lives_ok($$ select public.fn_dato_editar(gen_random_uuid(),'centros',
  (select id::text from public.centros where numero='01'),
  '{"horario":"Cerrado en agosto"}','{"horario":"L-V 8:00-14:00"}') $$, 'Administración edita el horario desde datos maestros');
+-- Administración también guarda los tres campos con fn_centro_notas_guardar
+select lives_ok($$ select public.fn_centro_notas_guardar('00000000-0000-4000-8000-0000000000b1',
+  (select id from public.centros where numero='01'), 'Horario de administración', 'Comentario técnico de administración',
+  'Comentario de administración') $$, 'Administración guarda horario y comentarios con fn_centro_notas_guardar');
+select is((select horario from public.centros where numero='01'), 'Horario de administración', 'Administración guarda el horario');
+select is((select comentario_tecnico from public.centros where numero='01'), 'Comentario técnico de administración',
+  'Administración guarda el comentario para el técnico');
+select is((select comentario_administracion from public.centros_notas_oficina), 'Comentario de administración',
+  'Administración guarda el comentario para administración');
+
 -- El alta se prueba con el mismo código ficticio 9001: se retira antes la fila inicial (la prueba es una transacción).
 reset role;
 delete from public.centros_notas_oficina;

@@ -1,0 +1,66 @@
+# KO-MTO · Estado «dictamen» de cada PR.
+# Lee el comentario `Dictamen sobre <SHA completo>: APROBABLE | NO APROBABLE` (formato de AGENTS.md)
+# y publica el estado `dictamen` sobre el último commit del PR:
+#   success = APROBABLE sobre ese SHA · failure = NO APROBABLE · pending = falta dictamen sobre ese SHA.
+# No usa secretos, no descarga ni ejecuta código del PR y no llama a ningún servicio externo.
+# El trabajo se llama «calcular-dictamen» a propósito: el único nombre `dictamen` es el ESTADO que publica,
+# para que el ruleset exija ese estado y no el verde del propio trabajo.
+# Solo cuentan los dictámenes publicados por las cuentas de AUTORES_DICTAMEN (repositorio público: un comentario
+# de un tercero no puede dar el estado en verde). Un dictamen descartado o borrado deja de contar al recalcular.
+# Limitación conocida: las cuentas del equipo comparten usuario de GitHub, así que el estado no puede distinguir
+# quién de ellas lo escribió; la independencia del revisor sigue siendo una regla del flujo, no de este estado.
+name: dictamen
+
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
+  pull_request_review:
+    types: [submitted, edited, dismissed]
+  issue_comment:
+    types: [created, edited, deleted]
+
+permissions:
+  contents: read
+  pull-requests: read
+  statuses: write
+
+concurrency:
+  group: dictamen-${{ github.event.pull_request.number || github.event.issue.number }}
+  cancel-in-progress: true
+
+jobs:
+  calcular-dictamen:
+    name: calcular-dictamen
+    # issue_comment también salta en incidencias normales: solo interesa si es un PR.
+    if: github.event_name != 'issue_comment' || github.event.issue.pull_request
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Estado del dictamen sobre el último commit
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          PR: ${{ github.event.pull_request.number || github.event.issue.number }}
+          AUTORES_DICTAMEN: '["kingozono","chatgpt-codex-connector[bot]"]'
+        run: |
+          set -euo pipefail
+          HEAD=$(gh api "repos/$REPO/pulls/$PR" -q .head.sha)
+          # Los textos de los comentarios son datos no fiables: solo pasan por jq, nunca por la shell.
+          {
+            gh api --paginate "repos/$REPO/issues/$PR/comments" -q '.[] | {t: .updated_at, u: .user.login, b: .body}'
+            gh api --paginate "repos/$REPO/pulls/$PR/reviews" -q '.[] | select((.body // "") != "" and .state != "DISMISSED") | {t: .submitted_at, u: .user.login, b: .body}'
+          } | jq -s '.' > textos.json
+          V=$(jq -r --arg head "$HEAD" --argjson autores "$AUTORES_DICTAMEN" '
+            [ .[] | select(.u as $u | $autores | index($u)) | .t as $t | (.b | split("\n")[])
+              | select(test("^Dictamen sobre [0-9a-f]{40}: (NO APROBABLE|APROBABLE)\\s*$"))
+              | { t: $t,
+                  sha: capture("^Dictamen sobre (?<s>[0-9a-f]{40}):").s,
+                  v: (if test(": NO APROBABLE") then "NO APROBABLE" else "APROBABLE" end) } ]
+            | map(select(.sha == $head)) | sort_by(.t) | last // empty | .v' textos.json)
+          case "$V" in
+            "APROBABLE")    STATE=success; DESC="Dictamen APROBABLE sobre el último commit" ;;
+            "NO APROBABLE") STATE=failure; DESC="Dictamen NO APROBABLE sobre el último commit" ;;
+            *)              STATE=pending; DESC="Falta el dictamen sobre el último commit" ;;
+          esac
+          gh api "repos/$REPO/statuses/$HEAD" -f state="$STATE" -f context=dictamen -f description="$DESC" >/dev/null
+          echo "PR #$PR · commit $HEAD · dictamen: ${V:-ninguno} · estado: $STATE"

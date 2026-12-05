@@ -3,6 +3,7 @@ import { useSesion, type Rol } from '../lib/sesion'
 import { useCola } from '../lib/cola/ProveedorCola'
 import { borrarCopia } from '../lib/ruta'
 import { borrarCopiaEntrega } from '../lib/entrega'
+import { borrarCopiaRecogida } from '../lib/recogida'
 
 const ETIQUETA_ROL: Record<Rol, string> = { administracion: 'Administrador', oficina: 'Oficina', tecnico: 'Técnico' }
 
@@ -27,6 +28,7 @@ export function Usuario() {
     else {                      // lo guardado para ir sin cobertura no se queda en el móvil
       borrarCopia()
       borrarCopiaEntrega()
+      borrarCopiaRecogida()
     }
   }
 

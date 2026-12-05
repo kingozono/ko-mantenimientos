@@ -135,3 +135,36 @@ export async function cargarTrabajo(cliente: SupabaseClient, trabajoId: number):
     })),
   }
 }
+
+// ----------------------------------------------------------------- copia en el móvil (sin cobertura)
+// Para anotar un intercambio o una sustitución sin cobertura hay que elegir la fila del equipo: se guardan
+// los últimos trabajos leídos (solo del mismo técnico) y se borran al cerrar sesión.
+const CLAVE_COPIA = 'ko-mto-recogida'
+const MAX_COPIAS = 20
+/** reflejadas: claves de anotaciones ya confirmadas que esa lectura incluye. */
+export type CopiaRecogida = { leida_en: string; trabajo: TrabajoRecogida; reflejadas: string[] }
+type Copias = { usuarioId: string; trabajos: CopiaRecogida[] }
+
+function leerCopias(usuarioId: string): CopiaRecogida[] {
+  try {
+    const x = JSON.parse(localStorage.getItem(CLAVE_COPIA) ?? 'null') as Copias | null
+    return x && x.usuarioId === usuarioId && Array.isArray(x.trabajos) ? x.trabajos : []
+  } catch {
+    return []
+  }
+}
+
+export function guardarCopiaRecogida(usuarioId: string, trabajo: TrabajoRecogida, reflejadas: Iterable<string>, ahora = new Date()) {
+  const resto = leerCopias(usuarioId).filter((c) => c.trabajo.trabajo_id !== trabajo.trabajo_id)
+  const copias: Copias = { usuarioId, trabajos: [{ leida_en: ahora.toISOString(), trabajo, reflejadas: [...reflejadas] }, ...resto].slice(0, MAX_COPIAS) }
+  try { localStorage.setItem(CLAVE_COPIA, JSON.stringify(copias)) } catch { /* sin espacio: no pasa nada */ }
+}
+
+export function leerCopiaRecogida(usuarioId: string, trabajoId: number): CopiaRecogida | null {
+  const c = leerCopias(usuarioId).find((x) => x.trabajo.trabajo_id === trabajoId)
+  return c ? { ...c, reflejadas: Array.isArray(c.reflejadas) ? c.reflejadas : [] } : null
+}
+
+export function borrarCopiaRecogida() {
+  try { localStorage.removeItem(CLAVE_COPIA) } catch { /* nada */ }
+}

@@ -13,13 +13,13 @@ import { FotosRegistro } from '../componentes/FotosRegistro'
 import { TituloSeccion } from '../componentes/ui/Seccion'
 import { Insignia, type TonoInsignia } from '../componentes/ui/Piezas'
 import {
-  cargarAyudaIdentificar, cargarTrabajo, modeloDe, normalizar, resumenDetalle, TEXTO_NIVEL, TEXTO_SITUACION, yaRecogido,
+  cargarAyudaIdentificar, cargarTrabajo, guardarCopiaRecogida, leerCopiaRecogida, modeloDe, normalizar, resumenDetalle, TEXTO_NIVEL, TEXTO_SITUACION, yaRecogido,
   type AyudaIdentificar, type EquipoConocido, type TrabajoRecogida,
 } from '../lib/recogida'
 
 type Estado =
   | { tipo: 'cargando' }
-  | { tipo: 'ok'; trabajo: TrabajoRecogida }
+  | { tipo: 'ok'; trabajo: TrabajoRecogida; copia: string | null }   // copia: hora de la lectura guardada
   | { tipo: 'no_existe' }
   | { tipo: 'sin_datos'; sinRed: boolean; mensaje: string }
 
@@ -42,10 +42,12 @@ export function Recogida({ cliente }: { cliente: SupabaseClient }) {
   }
   // Una pantalla por usuario y trabajo: al cambiar de trabajo (o de cuenta) se monta otra, con el
   // borrador vacío, y las respuestas que lleguen de la anterior se descartan con ella.
-  return <PantallaRecogida key={`${sesion.perfil.id}:${trabajoId}`} cliente={cliente} trabajoId={Number(trabajoId)} />
+  return <PantallaRecogida key={`${sesion.perfil.id}:${trabajoId}`} cliente={cliente} trabajoId={Number(trabajoId)} usuarioId={sesion.perfil.id} />
 }
 
-function PantallaRecogida({ cliente, trabajoId }: { cliente: SupabaseClient; trabajoId: number }) {
+const esSinRed = (m: string) => /failed to fetch|networkerror|network request failed|load failed/i.test(m) || !navigator.onLine
+
+function PantallaRecogida({ cliente, trabajoId, usuarioId }: { cliente: SupabaseClient; trabajoId: number; usuarioId: string }) {
   const { anotaciones, anotar } = useCola()
   const [estado, setEstado] = useState<Estado>({ tipo: 'cargando' })
   const [aviso, setAviso] = useState<string | null>(null)
@@ -69,15 +71,20 @@ function PantallaRecogida({ cliente, trabajoId }: { cliente: SupabaseClient; tra
       .then((t) => {
         if (!vivo) return
         setReflejadas(vistas)
-        setEstado(t ? { tipo: 'ok', trabajo: t } : { tipo: 'no_existe' })
+        if (t) guardarCopiaRecogida(usuarioId, t, vistas)
+        setEstado(t ? { tipo: 'ok', trabajo: t, copia: null } : { tipo: 'no_existe' })
       })
       .catch((e: Error) => {
         if (!vivo || silencioso) return     // una relectura que falla deja lo que había
         const m = String(e?.message ?? e)
-        setEstado({ tipo: 'sin_datos', sinRed: /failed to fetch|networkerror|network request failed|load failed/i.test(m) || !navigator.onLine, mensaje: m })
+        // Sin cobertura se usa la copia del trabajo leída antes en este móvil: permite anotar intercambios y
+        // sustituciones. Lo que esa lectura ya incluía sigue contando como reflejado.
+        const c = esSinRed(m) ? leerCopiaRecogida(usuarioId, trabajoId) : null
+        if (c) { setReflejadas(new Set(c.reflejadas)); setEstado({ tipo: 'ok', trabajo: c.trabajo, copia: c.leida_en }) }
+        else setEstado({ tipo: 'sin_datos', sinRed: esSinRed(m), mensaje: m })
       })
     return () => { vivo = false }
-  }, [cliente, trabajoId])
+  }, [cliente, trabajoId, usuarioId])
   useEffect(() => leer(), [leer])
 
   // Equipos conocidos y catálogo (#152): se releen con cada lectura del trabajo; si fallan, se teclea.
@@ -106,6 +113,7 @@ function PantallaRecogida({ cliente, trabajoId }: { cliente: SupabaseClient; tra
   }
 
   const trabajo = estado.tipo === 'ok' ? estado.trabajo : null
+  const copia = estado.tipo === 'ok' ? estado.copia : null
   const recogida = delTrabajo.find((a) => a.operacion === 'trabajo_recoger' && a.estado !== 'RECHAZADA')
   const identificaciones = delTrabajo.filter((a) => a.operacion === 'trabajo_identificar')
   // Intercambio / sustitución anotados en este móvil (#177). Hasta que el servidor los confirma y se
@@ -186,6 +194,13 @@ function PantallaRecogida({ cliente, trabajoId }: { cliente: SupabaseClient; tra
             ? 'Sin conexión no se pueden leer los equipos del trabajo.'
             : `No se han podido leer los equipos del trabajo (${estado.mensaje}).`}
           {' '}Puedes anotar la recogida igualmente: se envía sola en cuanto se pueda.
+          {' '}<button className="secundario" onClick={() => { leer() }}>Reintentar</button>
+        </p>
+      )}
+      {copia && (
+        <p className="aviso-linea" role="status">
+          Sin conexión: equipos según la lectura de las {new Date(copia).toLocaleTimeString('es-ES', { hour: '2-digit', minute: '2-digit' })}.
+          {' '}Puedes anotar igualmente: se envía sola en cuanto se pueda.
           {' '}<button className="secundario" onClick={() => { leer() }}>Reintentar</button>
         </p>
       )}

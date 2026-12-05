@@ -1,6 +1,6 @@
 // Recogida e identificación (#29) en pantalla, con trabajos ficticios de las cuatro formas de detalle.
 import { describe, expect, it } from 'vitest'
-import { act, render, screen, waitFor, within } from '@testing-library/react'
+import { act, cleanup, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { MemoryRouter, useNavigate } from 'react-router-dom'
 import { App } from '../App'
@@ -381,6 +381,29 @@ describe('intercambio en la visita y sustitución en incidencia (#177)', () => {
     await userEvent.click(within(form).getByRole('button', { name: 'Anotar intercambio' }))
     await waitFor(async () => expect((await almacen.todas())[0]?.args).toMatchObject({ modelo: 'Generador ficticio Nuevo', numero_serie: 'FIC-0077' }))
     expect((await almacen.todas())[0].args).not.toHaveProperty('modelo_id')
+  })
+
+  it('sin cobertura, abriendo un trabajo ya leído antes: sale la copia y se anota el intercambio (#197)', async () => {
+    montar(56)                                   // con cobertura: se guarda la copia en el móvil
+    await screen.findByText('2 equipos identificados')
+    cleanup()                                    // (sin borrar localStorage)
+    const { almacen } = montar(56, { sinRed: true })
+    expect(await screen.findByText(/Sin conexión: equipos según la lectura de las/)).toBeInTheDocument()
+    await userEvent.click(await screen.findByRole('button', { name: 'Intercambiar equipo: Generador ficticio A · nº FIC-0004' }))
+    const form = screen.getByRole('form', { name: 'Intercambiar equipo: Generador ficticio A · nº FIC-0004' })
+    await userEvent.type(within(form).getByLabelText('Modelo del equipo que dejas'), 'Generador ficticio B')
+    await userEvent.type(within(form).getByLabelText('Número de serie del que dejas'), 'FIC-0091')
+    await userEvent.click(within(form).getByRole('button', { name: 'Anotar intercambio' }))
+    await waitFor(async () => expect(await almacen.todas()).toHaveLength(1))
+    const [a] = await almacen.todas()
+    expect(a).toMatchObject({ operacion: 'trabajo_equipo_intercambiar', estado: 'PENDIENTE' })
+    expect(a.args).toMatchObject({ trabajo_id: 56, numero_serie: 'FIC-0091' })
+  })
+
+  it('sin cobertura y sin copia (trabajo nunca leído): solo deja anotar la recogida, sin formulario de cambio', async () => {
+    montar(56, { sinRed: true })
+    expect(await screen.findByText(/Sin conexión no se pueden leer los equipos del trabajo\./)).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /^Intercambiar equipo/ })).toBeNull()
   })
 
   it('reparación (incidencia): «Sustituir equipo», sin fecha de visita, y no ofrece intercambiar', async () => {

@@ -259,58 +259,70 @@ describe('Preparar salida', () => {
 })
 
 describe('Añadir planes: primero la misma zona, después P1 (#189)', () => {
-  const venc = (plan_id: string, centro_id: number, prioridad: string | null) => ({
-    plan_id, centro_id, situacion: 'ACTIVO', reclama: false, vencimiento: null, dias: 5, estado: 'PRÓXIMO', prioridad, ultimo_servicio_vigente: null,
+  // Orden actual de la lista (ordenar): prioridad, después días y después plan. Sin conocerlo, el orden dentro de
+  // cada grupo no se puede comprobar: por eso los días no siguen el orden de los planes.
+  //   P1: 04-01 (1 día), 02-01 (30) · P2: 03-01 (3), 01-01 (10) · P3: 02-02 (2) · sin prioridad: 01-02 (5), 04-02 (50)
+  const venc = (plan_id: string, centro_id: number, prioridad: string | null, dias: number) => ({
+    plan_id, centro_id, situacion: 'ACTIVO', reclama: false, vencimiento: null, dias, estado: 'PRÓXIMO', prioridad, ultimo_servicio_vigente: null,
   })
+  const ZONA: Record<number, string | null> = { 1: '99.01', 2: '99.02', 3: '99.03', 4: null }
   function tablasZonas() {
     const t = tablasSalida()
+    const vista = [
+      venc('9001-01-01', 1, 'P2', 10), venc('9001-01-02', 1, null, 5), venc('9001-02-01', 2, 'P1', 30), venc('9001-02-02', 2, 'P3', 2),
+      venc('9001-03-01', 3, 'P2', 3), venc('9001-04-01', 4, 'P1', 1), venc('9001-04-02', 4, null, 50),
+    ]
     return {
       ...t,
-      v_vencimientos: [
-        venc('9001-01-01', 1, 'P2'), venc('9001-01-02', 1, null), venc('9001-02-01', 2, 'P1'),
-        venc('9001-03-01', 3, null), venc('9001-03-02', 3, 'P1'),
-      ],
-      centros: [
-        { id: 1, nombre: 'Centro ficticio 01', poblacion: 'Municipio ficticio', zona_codigo: '99.01', clientes: { nombre: 'Cliente ficticio 9001' } },
-        { id: 2, nombre: 'Centro ficticio 02', poblacion: 'Municipio ficticio', zona_codigo: '99.02', clientes: { nombre: 'Cliente ficticio 9001' } },
-        { id: 3, nombre: 'Centro ficticio 03', poblacion: 'Municipio ficticio', zona_codigo: null, clientes: { nombre: 'Cliente ficticio 9001' } },
-      ],
+      v_vencimientos: vista,
+      centros: [1, 2, 3, 4].map((id) => ({ id, nombre: `Centro ficticio 0${id}`, poblacion: 'Municipio ficticio', zona_codigo: ZONA[id],
+        clientes: { nombre: 'Cliente ficticio 9001' } })),
+      planes: vista.map((v) => ({ id: v.plan_id, donde_se_hace: 'TALLER' })),
+      v_trabajos_progreso: [], trabajos: [],
     }
   }
   const planesDe = (grupo: string) => within(screen.getByRole('region', { name: grupo })).getAllByText(/^9001-\d\d-\d\d$/).map((x) => x.textContent)
   const titulos = () => screen.getAllByRole('heading', { level: 3 }).map((h) => h.textContent)
 
-  it('sin paradas: primero los P1 y después el resto, cada grupo en su orden', async () => {
+  it('sin paradas: primero los P1 y después el resto, cada grupo en el orden actual', async () => {
     montar(tablasZonas())
     await screen.findByRole('region', { name: 'Prioridad P1' })
     expect(titulos()).toEqual(['Prioridad P1', 'Otros planes'])
-    expect(planesDe('Prioridad P1').sort()).toEqual(['9001-02-01', '9001-03-02'])
-    expect(planesDe('Otros planes').sort()).toEqual(['9001-01-01', '9001-01-02', '9001-03-01'])
+    expect(planesDe('Prioridad P1')).toEqual(['9001-04-01', '9001-02-01'])
+    expect(planesDe('Otros planes')).toEqual(['9001-03-01', '9001-01-01', '9001-02-02', '9001-01-02', '9001-04-02'])
   })
 
-  it('con una parada: primero los planes de su zona, luego los P1 y luego los demás, sin perder ninguno', async () => {
+  it('con paradas de dos zonas: la misma zona es la unión de ambas; cada grupo conserva el orden actual y no se pierde ningún plan', async () => {
     montar(tablasZonas())
     const u = userEvent.setup()
     await screen.findByRole('region', { name: 'Prioridad P1' })
+    // Una parada (zona 99.01): solo sus planes van primero.
     await u.click(within(candidato('9001-01-01')).getByRole('button', { name: 'Añadir' }))
     await waitFor(() => expect(titulos()).toEqual(['Misma zona', 'Prioridad P1', 'Otros planes']))
-    expect(planesDe('Misma zona').sort()).toEqual(['9001-01-01', '9001-01-02'])
-    expect(planesDe('Prioridad P1').sort()).toEqual(['9001-02-01', '9001-03-02'])
-    expect(planesDe('Otros planes')).toEqual(['9001-03-01'])
+    expect(planesDe('Misma zona')).toEqual(['9001-01-01', '9001-01-02'])
+    expect(planesDe('Prioridad P1')).toEqual(['9001-04-01', '9001-02-01'])
+    expect(planesDe('Otros planes')).toEqual(['9001-03-01', '9001-02-02', '9001-04-02'])
+    // Otra parada de otra zona (99.03): la misma zona pasa a ser la de las dos paradas.
+    await u.click(within(candidato('9001-03-01')).getByRole('button', { name: 'Añadir' }))
+    await waitFor(() => expect(planesDe('Misma zona')).toEqual(['9001-03-01', '9001-01-01', '9001-01-02']))
+    expect(planesDe('Prioridad P1')).toEqual(['9001-04-01', '9001-02-01'])
+    expect(planesDe('Otros planes')).toEqual(['9001-02-02', '9001-04-02'])
+    const todos = [...planesDe('Misma zona'), ...planesDe('Prioridad P1'), ...planesDe('Otros planes')]
+    expect(todos.sort()).toEqual(['9001-01-01', '9001-01-02', '9001-02-01', '9001-02-02', '9001-03-01', '9001-04-01', '9001-04-02'])
   })
 
-  it('la búsqueda filtra todos los grupos', async () => {
+  it('la búsqueda filtra todos los grupos conservando el orden', async () => {
     montar(tablasZonas())
     const u = userEvent.setup()
     await screen.findByRole('region', { name: 'Prioridad P1' })
     await u.click(within(candidato('9001-01-01')).getByRole('button', { name: 'Añadir' }))
     await waitFor(() => expect(titulos()).toContain('Misma zona'))
     await u.type(screen.getByLabelText('Buscar'), '9001-0')
-    expect(planesDe('Misma zona')).toHaveLength(2)
+    expect(planesDe('Misma zona')).toEqual(['9001-01-01', '9001-01-02'])
     await u.clear(screen.getByLabelText('Buscar'))
-    await u.type(screen.getByLabelText('Buscar'), '9001-03')
+    await u.type(screen.getByLabelText('Buscar'), '9001-02')
     await waitFor(() => expect(titulos()).toEqual(['Prioridad P1', 'Otros planes']))
-    expect(planesDe('Prioridad P1')).toEqual(['9001-03-02'])
-    expect(planesDe('Otros planes')).toEqual(['9001-03-01'])
+    expect(planesDe('Prioridad P1')).toEqual(['9001-02-01'])
+    expect(planesDe('Otros planes')).toEqual(['9001-02-02'])
   })
 })

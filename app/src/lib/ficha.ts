@@ -51,7 +51,7 @@ export type Servicio = {
 
 export type Evento = {
   id: number; tipo: string; tabla: string | null; registro_id: string | null; datos: Record<string, unknown>
-  origen: string; ocurrido_en: string; registrado_en: string
+  origen: string; ocurrido_en: string; registrado_en: string; autor?: string | null
 }
 
 export type Conflicto = {
@@ -71,6 +71,8 @@ export type Ficha = {
   conflictos: Conflicto[]
   /** Nombre de los equipos que aparecen en intercambios y sustituciones (#177), por id. */
   equiposMovidos: Record<number, string>
+  /** Nombre de quien hizo cada intercambio o sustitución, por id de usuario (#177). */
+  autoresMovidos: Record<string, string>
 }
 
 function comprobar<T>(r: { data: T | null; error: { message: string } | null }): T {
@@ -120,7 +122,7 @@ export async function cargarFicha(cliente: SupabaseClient, planId: string): Prom
   }
   const eventos = [...porId.values()].sort((a, b) => b.ocurrido_en.localeCompare(a.ocurrido_en))
 
-  const equiposMovidos = await nombresMovidos(cliente, eventos)
+  const { equipos: equiposMovidos, autores: autoresMovidos } = await nombresMovidos(cliente, eventos)
 
   return {
     plan,
@@ -131,35 +133,46 @@ export async function cargarFicha(cliente: SupabaseClient, planId: string): Prom
     eventos,
     conflictos: (conflictos ?? []) as Conflicto[],
     equiposMovidos,
+    autoresMovidos,
   }
 }
 
 export const ES_CAMBIO_EQUIPO = (tipo: string) => tipo === 'trabajo_equipo_intercambiar' || tipo === 'trabajo_equipo_sustituir'
 
-/** Nombres (modelo y serie) de los equipos de los eventos de intercambio y sustitución. Si no se leen, se omiten. */
-async function nombresMovidos(cliente: SupabaseClient, eventos: Evento[]): Promise<Record<number, string>> {
+/** Nombres de los equipos y de los autores de los eventos de intercambio y sustitución. Si no se leen, se omiten. */
+async function nombresMovidos(cliente: SupabaseClient, eventos: Evento[]):
+  Promise<{ equipos: Record<number, string>; autores: Record<string, string> }> {
   const ids = new Set<number>()
+  const autores = new Set<string>()
   for (const e of eventos) {
     if (!ES_CAMBIO_EQUIPO(e.tipo)) continue
+    if (e.autor) autores.add(e.autor)
     for (const k of ['retirado_equipo_id', 'equipo_averiado_id', 'equipo_dejado_id']) {
       const v = Number(e.datos?.[k])
       if (Number.isInteger(v) && v > 0) ids.add(v)
     }
   }
-  if (ids.size === 0) return {}
-  const r = await cliente.from('equipos').select('id, modelo, numero_serie').in('id', [...ids])
-  if (r.error || !Array.isArray(r.data)) return {}
-  return Object.fromEntries((r.data as { id: number; modelo: string | null; numero_serie: string | null }[])
-    .map((q) => [q.id, `${q.modelo ?? 'Equipo'}${q.numero_serie ? ` · nº ${q.numero_serie}` : ''}`]))
+  if (ids.size === 0 && autores.size === 0) return { equipos: {}, autores: {} }
+  const [eq, us] = await Promise.all([
+    ids.size ? cliente.from('equipos').select('id, modelo, numero_serie').in('id', [...ids]) : Promise.resolve({ data: [], error: null }),
+    autores.size ? cliente.from('usuarios').select('id, nombre').in('id', [...autores]) : Promise.resolve({ data: [], error: null }),
+  ])
+  const equipos = eq.error || !Array.isArray(eq.data) ? {} : Object.fromEntries(
+    (eq.data as { id: number; modelo: string | null; numero_serie: string | null }[])
+      .map((q) => [q.id, `${q.modelo ?? 'Equipo'}${q.numero_serie ? ` · nº ${q.numero_serie}` : ''}`]))
+  const nombres = us.error || !Array.isArray(us.data) ? {} : Object.fromEntries(
+    (us.data as { id: string; nombre: string }[]).map((u) => [u.id, u.nombre]))
+  return { equipos, autores: nombres }
 }
 
 /** Frase del movimiento de un evento de intercambio o sustitución: qué sale y qué entra. */
-export function textoCambioEquipo(e: Evento, nombres: Record<number, string>): string {
+export function textoCambioEquipo(e: Evento, nombres: Record<number, string>, autores: Record<string, string> = {}): string {
+  const quien = ` · por ${(e.autor && autores[e.autor]) || 'usuario no identificado'}`
   const n = (k: string) => { const id = Number(e.datos?.[k]); return nombres[id] ?? (Number.isInteger(id) && id > 0 ? `equipo ${id}` : '—') }
   if (e.tipo === 'trabajo_equipo_intercambiar') {
-    return `Entra ${n('equipo_dejado_id')} · sale ${n('retirado_equipo_id')} (al almacén) · el mantenimiento cuenta el ${fechaCorta(String(e.datos?.fecha_visita ?? ''))}`
+    return `Entra ${n('equipo_dejado_id')} · sale ${n('retirado_equipo_id')} (al almacén) · el mantenimiento cuenta el ${fechaCorta(String(e.datos?.fecha_visita ?? ''))}${quien}`
   }
-  return `Entra ${n('equipo_dejado_id')} · sale ${n('equipo_averiado_id')} (a reparación) · no renueva el plan`
+  return `Entra ${n('equipo_dejado_id')} · sale ${n('equipo_averiado_id')} (a reparación) · no renueva el plan${quien}`
 }
 
 /**

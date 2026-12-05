@@ -1,7 +1,7 @@
 -- #177: intercambio en visita y sustitución por incidencia; solo datos ficticios 9001.
 begin;
 create extension if not exists pgtap with schema extensions;
-select plan(34);
+select plan(38);
 
 select ok(not (select attnotnull from pg_attribute where attrelid='public.equipos'::regclass and attname='centro_id'),
  'equipos.centro_id admite NULL para representar el almacén');
@@ -131,6 +131,11 @@ select is((select equipo_id from public.trabajo_equipos where trabajo_id=(select
 select is((select situacion from public.trabajo_equipos where trabajo_id=(select id from public.trabajos where plan_id='9001-02-04')),
  'EN_TALLER','El averiado pasa a reparación en el taller');
 select is((select donde_se_hace from public.trabajos where plan_id='9001-02-04'),'TALLER','La reparación queda ubicada en el taller');
+select is((select centro_id from public.equipos where numero_serie='FIC-INCIDENCIA'),
+ (select pl.centro_id from public.planes pl where pl.id='9001-02-04'),'El equipo dejado queda en el centro del plan');
+select ok(exists(select 1 from public.plan_equipos pe join public.equipos e on e.id=pe.equipo_id
+ where pe.plan_id='9001-02-04' and e.numero_serie='FIC-INCIDENCIA' and pe.baja_en is null),
+ 'El equipo dejado queda vinculado al plan con vínculo vigente');
 select lives_ok($$ select public.fn_trabajo_equipo_terminar(gen_random_uuid(),
  (select id from public.trabajo_equipos where trabajo_id=(select id from public.trabajos where plan_id='9001-02-04')),date '2026-12-03') $$,
  'Se termina la reparación del equipo averiado');
@@ -142,6 +147,11 @@ select lives_ok($$ select public.fn_trabajo_registrar_resultado(gen_random_uuid(
  'Se puede cerrar la reparación');
 select is((select fecha_renovacion from public.servicios where trabajo_id=(select id from public.trabajos where plan_id='9001-02-04')),
  null::date,'La sustitución por incidencia no renueva el plan');
+select is((select centro_id from public.equipos where numero_serie='FIC-RET-D'),null::bigint,
+ 'Tras terminar y entregar, el averiado sigue en el almacén');
+select ok(not exists(select 1 from public.plan_equipos pe join public.equipos e on e.id=pe.equipo_id
+ where pe.plan_id='9001-02-04' and e.numero_serie='FIC-RET-D' and pe.baja_en is null),
+ 'Tras terminar y entregar, el averiado no conserva vínculo vigente con el plan');
 
 select set_config('request.jwt.claims','{"sub":"00000000-0000-0000-0000-00000000ac02","role":"authenticated"}',true);
 set local role authenticated;

@@ -47,10 +47,11 @@ select is((select count(*)::int from l), 4, '1. dos trabajos → cabecera + lín
 select ok((select txt from f) like E'%\r\n' and (select txt from f) not like E'%\r\n\r\n'
           and position(E'\n' in replace((select txt from f), E'\r\n', '')) = 0,
   '2. fin de línea CRLF (y ningún salto suelto)');
-select is((select array_agg(cardinality(campos) order by ord) from l), array[23, 5, 23, 5],
-  '3. cabeceras de 23 campos (con País y Zona, #117) y líneas de 5');
-select is((select array_agg(campos[1] order by ord) from l), array['1', '2', '1', '2'],
-  '4. TIPO 1 en la cabecera y 2 en la línea');
+select is((select array_agg(cardinality(campos) order by ord) from l), array[24, 5, 24, 5],
+  '3. cabeceras de 24 campos (con País, Zona y serie, #191) y líneas de 5');
+select is((select array_agg(campos[1] || ':' || coalesce(campos[24], '') order by ord) from l),
+  array['1:2', '2:', '1:2', '2:'],
+  '4. TIPO 1 en la cabecera y 2 en la línea; campo 24 fija la serie de servicios 2');
 
 -- 5–15. Cabecera del trabajo 1 (va primero: orden por trabajo)
 select is((select campos[2] from l where ord = 1), 'C9001X01', '5. NIF de la dirección C{cliente}X{nn}');

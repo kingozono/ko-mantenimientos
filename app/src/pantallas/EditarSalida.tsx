@@ -92,7 +92,22 @@ export function EditarSalida({ cliente }: { cliente: SupabaseClient }) {
   }, [salida, candidatos, planesIniciales])
 
   const enSalida = useMemo(() => new Set(salida?.paradas.map((p) => `${p.plan_id}|${p.trabajo_id ?? ''}`)), [salida])
-  const visibles = useMemo(() => filtrar(candidatos, { ...SIN_FILTROS, texto: buscar }).slice(0, 30), [candidatos, buscar])
+  const zonasSalida = useMemo(() => {
+    const zonaPorPlan = new Map(candidatos.map((c) => [c.plan_id, c.zona]))
+    return new Set((salida?.paradas ?? []).map((p) => zonaPorPlan.get(p.plan_id) ?? '').filter(Boolean))
+  }, [salida, candidatos])
+  const gruposVisibles = useMemo(() => {
+    const filtrados = filtrar(candidatos, { ...SIN_FILTROS, texto: buscar })
+    const grupo = (c: Fila) => c.zona && zonasSalida.has(c.zona) ? 0 : c.prioridad === 'P1' ? 1 : 2
+    const ordenados = filtrados.map((plan, indice) => ({ plan, indice }))
+      .sort((a, b) => grupo(a.plan) - grupo(b.plan) || a.indice - b.indice)
+      .slice(0, 30).map(({ plan }) => plan)
+    return [
+      { titulo: 'Misma zona', planes: ordenados.filter((c) => grupo(c) === 0) },
+      { titulo: 'Prioridad P1', planes: ordenados.filter((c) => grupo(c) === 1) },
+      { titulo: 'Otros planes', planes: ordenados.filter((c) => grupo(c) === 2) },
+    ].filter((g) => g.planes.length > 0)
+  }, [candidatos, buscar, zonasSalida])
 
   if (error && !salida) return <p className="error" role="alert">{error}</p>
   if (!salida) return <p className="suave">Cargando…</p>
@@ -288,21 +303,28 @@ export function EditarSalida({ cliente }: { cliente: SupabaseClient }) {
           <label className="campo">Buscar
             <input type="search" placeholder="Plan, cliente, centro o población" value={buscar} onChange={(e) => setBuscar(e.target.value)} />
           </label>
-          <ul className="historial">
-            {visibles.map((c) => (
-              <li key={c.plan_id} className="candidato">
-                <span>
-                  {c.prioridad && <span className={`prioridad p${c.prioridad.slice(1)}`}>{c.prioridad}</span>}{' '}
-                  <strong className="mono">{c.plan_id}</strong> {c.cliente}{c.centro ? ` · ${c.centro}` : ''}
-                  <span className="suave"> · {c.estado}{c.poblacion ? ` · ${c.poblacion}` : ''}</span>
-                </span>
-                <button className="secundario" disabled={enSalida.has(`${c.plan_id}|`)}
-                        onClick={() => void anadir(c.plan_id, [c.cliente, c.centro].filter(Boolean).join(' · '), null)}>
-                  {enSalida.has(`${c.plan_id}|`) ? 'Ya está' : 'Añadir'}
-                </button>
-              </li>
+          <div className="grupos-candidatos">
+            {gruposVisibles.map((grupo) => (
+              <section key={grupo.titulo} className="grupo-candidatos" aria-label={grupo.titulo}>
+                <h3>{grupo.titulo}</h3>
+                <ul className="historial">
+                  {grupo.planes.map((c) => (
+                    <li key={c.plan_id} className="candidato">
+                      <span>
+                        {c.prioridad && <span className={`prioridad p${c.prioridad.slice(1)}`}>{c.prioridad}</span>}{' '}
+                        <strong className="mono">{c.plan_id}</strong> {c.cliente}{c.centro ? ` · ${c.centro}` : ''}
+                        <span className="suave"> · {c.estado}{c.poblacion ? ` · ${c.poblacion}` : ''}</span>
+                      </span>
+                      <button className="secundario" disabled={enSalida.has(`${c.plan_id}|`)}
+                              onClick={() => void anadir(c.plan_id, [c.cliente, c.centro].filter(Boolean).join(' · '), null)}>
+                        {enSalida.has(`${c.plan_id}|`) ? 'Ya está' : 'Añadir'}
+                      </button>
+                    </li>
+                  ))}
+                </ul>
+              </section>
             ))}
-          </ul>
+          </div>
         </>
       )}
     </section>

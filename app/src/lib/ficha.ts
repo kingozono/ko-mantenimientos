@@ -69,6 +69,8 @@ export type Ficha = {
   servicios: Servicio[]
   eventos: Evento[]
   conflictos: Conflicto[]
+  /** Nombre de los equipos que aparecen en intercambios y sustituciones (#177), por id. */
+  equiposMovidos: Record<number, string>
 }
 
 function comprobar<T>(r: { data: T | null; error: { message: string } | null }): T {
@@ -118,6 +120,8 @@ export async function cargarFicha(cliente: SupabaseClient, planId: string): Prom
   }
   const eventos = [...porId.values()].sort((a, b) => b.ocurrido_en.localeCompare(a.ocurrido_en))
 
+  const equiposMovidos = await nombresMovidos(cliente, eventos)
+
   return {
     plan,
     venc: (venc as Vencimiento | null) ?? null,
@@ -126,7 +130,36 @@ export async function cargarFicha(cliente: SupabaseClient, planId: string): Prom
     servicios: (servicios ?? []) as Servicio[],
     eventos,
     conflictos: (conflictos ?? []) as Conflicto[],
+    equiposMovidos,
   }
+}
+
+export const ES_CAMBIO_EQUIPO = (tipo: string) => tipo === 'trabajo_equipo_intercambiar' || tipo === 'trabajo_equipo_sustituir'
+
+/** Nombres (modelo y serie) de los equipos de los eventos de intercambio y sustitución. Si no se leen, se omiten. */
+async function nombresMovidos(cliente: SupabaseClient, eventos: Evento[]): Promise<Record<number, string>> {
+  const ids = new Set<number>()
+  for (const e of eventos) {
+    if (!ES_CAMBIO_EQUIPO(e.tipo)) continue
+    for (const k of ['retirado_equipo_id', 'equipo_averiado_id', 'equipo_dejado_id']) {
+      const v = Number(e.datos?.[k])
+      if (Number.isInteger(v) && v > 0) ids.add(v)
+    }
+  }
+  if (ids.size === 0) return {}
+  const r = await cliente.from('equipos').select('id, modelo, numero_serie').in('id', [...ids])
+  if (r.error || !Array.isArray(r.data)) return {}
+  return Object.fromEntries((r.data as { id: number; modelo: string | null; numero_serie: string | null }[])
+    .map((q) => [q.id, `${q.modelo ?? 'Equipo'}${q.numero_serie ? ` · nº ${q.numero_serie}` : ''}`]))
+}
+
+/** Frase del movimiento de un evento de intercambio o sustitución: qué sale y qué entra. */
+export function textoCambioEquipo(e: Evento, nombres: Record<number, string>): string {
+  const n = (k: string) => { const id = Number(e.datos?.[k]); return nombres[id] ?? (Number.isInteger(id) && id > 0 ? `equipo ${id}` : '—') }
+  if (e.tipo === 'trabajo_equipo_intercambiar') {
+    return `Entra ${n('equipo_dejado_id')} · sale ${n('retirado_equipo_id')} (al almacén) · el mantenimiento cuenta el ${fechaCorta(String(e.datos?.fecha_visita ?? ''))}`
+  }
+  return `Entra ${n('equipo_dejado_id')} · sale ${n('equipo_averiado_id')} (a reparación) · no renueva el plan`
 }
 
 /**
@@ -209,6 +242,8 @@ const NOMBRE_EVENTO: Record<string, string> = {
   trabajo_alcance_ajustar: 'Ajuste del alcance',
   trabajo_registrar_resultado: 'Resultado registrado',
   trabajo_entregar: 'Entrega',
+  trabajo_equipo_intercambiar: 'Intercambio de equipo en la visita',
+  trabajo_equipo_sustituir: 'Sustitución de equipo en la incidencia',
   trabajo_cerrar: 'Trabajo cerrado',
   rectificar: 'Rectificación',
   movil_en_conflicto: 'Anotación del móvil en conflicto',
@@ -229,6 +264,8 @@ const NOMBRE_OPERACION: Record<string, string> = {
   trabajo_equipo_situacion: 'cambiar la situación de un equipo',
   trabajo_registrar_resultado: 'registrar el resultado',
   trabajo_entregar: 'registrar la entrega',
+  trabajo_equipo_intercambiar: 'intercambiar un equipo',
+  trabajo_equipo_sustituir: 'sustituir un equipo',
   rectificar: 'rectificar',
 }
 export const nombreOperacion = (op: string | null) => (op ? NOMBRE_OPERACION[op] ?? op : '?')

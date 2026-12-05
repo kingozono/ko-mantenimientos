@@ -222,3 +222,31 @@ describe('Ficha del plan', () => {
     expect(screen.getByText('Dónde están los equipos:')).toBeInTheDocument()
   })
 })
+
+describe('Ficha del plan · intercambio y sustitución (#177)', () => {
+  it('el historial dice qué equipo entra y cuál sale, y de qué día cuenta el mantenimiento', async () => {
+    const t = tablasFicha()
+    montar({ perfil: { nombre: 'Persona ficticia', rol: 'oficina', activo: true }, tablas: {
+      ...t,
+      equipos: [
+        { id: 901, modelo: 'Generador ficticio A', numero_serie: 'FIC-0001' },
+        { id: 902, modelo: 'Generador ficticio B', numero_serie: 'FIC-0002' },
+        { id: 903, modelo: 'Generador ficticio A', numero_serie: 'FIC-0003' },
+      ],
+      eventos: [...t.eventos,
+        { id: 301, tipo: 'trabajo_equipo_intercambiar', tabla: 'trabajo_equipos', registro_id: '21', origen: 'MOVIL',
+          datos: { trabajo_id: 11, plan_id: '9001-01-01', retirado_equipo_id: 901, equipo_dejado_id: 902, fecha_visita: '2026-12-05' },
+          ocurrido_en: '2026-12-05T09:00:00Z', registrado_en: '2026-12-05T09:00:00Z' },
+        { id: 302, tipo: 'trabajo_equipo_sustituir', tabla: 'trabajo_equipos', registro_id: '21', origen: 'MOVIL',
+          datos: { trabajo_id: 11, plan_id: '9001-01-01', equipo_averiado_id: 901, equipo_dejado_id: 903, renueva_plan: false },
+          ocurrido_en: '2026-12-05T10:00:00Z', registrado_en: '2026-12-05T10:00:00Z' },
+      ] } })
+    await screen.findByRole('heading', { name: 'Eventos' })
+    expect(screen.getByText(/Intercambio de equipo en la visita/)).toBeInTheDocument()
+    expect(screen.getByText('Entra Generador ficticio B · nº FIC-0002 · sale Generador ficticio A · nº FIC-0001 (al almacén) · el mantenimiento cuenta el 05/12/2026'))
+      .toBeInTheDocument()
+    expect(screen.getByText(/Sustitución de equipo en la incidencia/)).toBeInTheDocument()
+    expect(screen.getByText('Entra Generador ficticio A · nº FIC-0003 · sale Generador ficticio A · nº FIC-0001 (a reparación) · no renueva el plan'))
+      .toBeInTheDocument()
+  })
+})

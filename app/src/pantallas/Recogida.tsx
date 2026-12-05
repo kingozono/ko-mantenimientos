@@ -7,6 +7,7 @@ import { useCola } from '../lib/cola/ProveedorCola'
 import { TEXTO_ESTADO, type Anotacion } from '../lib/cola/tipos'
 import { haceDeTecnico, useSesion } from '../lib/sesion'
 import { hoyEnEspana } from '../lib/salidas'
+import { CambiarEquipo } from '../componentes/CambiarEquipo'
 import { IntervencionEquipo } from '../componentes/ConfiguracionEquipo'
 import { FotosRegistro } from '../componentes/FotosRegistro'
 import { TituloSeccion } from '../componentes/ui/Seccion'
@@ -107,6 +108,11 @@ function PantallaRecogida({ cliente, trabajoId }: { cliente: SupabaseClient; tra
   const trabajo = estado.tipo === 'ok' ? estado.trabajo : null
   const recogida = delTrabajo.find((a) => a.operacion === 'trabajo_recoger' && a.estado !== 'RECHAZADA')
   const identificaciones = delTrabajo.filter((a) => a.operacion === 'trabajo_identificar')
+  // Intercambio / sustitución anotados en este móvil (#177). Hasta que el servidor los confirma y se
+  // relee el trabajo, la fila no se vuelve a ofrecer. Una rechazada sí: se explica y se puede repetir.
+  const cambios = delTrabajo.filter((a) => a.operacion === 'trabajo_equipo_intercambiar' || a.operacion === 'trabajo_equipo_sustituir')
+  const cambioDe = (filaId: number) => cambios.find((a) => Number(a.args.trabajo_equipo_id) === filaId && a.estado !== 'RECHAZADA')
+  const rechazoDe = (filaId: number) => cambios.find((a) => Number(a.args.trabajo_equipo_id) === filaId && a.estado === 'RECHAZADA')
   // Se descuentan las que aún no están en los datos leídos: las pendientes de enviar y las confirmadas
   // después de leer (hasta que llega la relectura). Las de conflicto o rechazadas no identificaron nada.
   const sinReflejar = identificaciones.filter((a) => a.estado === 'PENDIENTE' || (a.estado === 'REGISTRADA' && !reflejadas.has(a.clave)))
@@ -202,6 +208,26 @@ function PantallaRecogida({ cliente, trabajoId }: { cliente: SupabaseClient; tra
                   </div>
                   <FotosRegistro tabla="trabajo_equipos" registroId={f.id}
                     descripcion={`Foto · ${f.equipo_id != null ? (f.modelo ?? 'Equipo') : `${f.cantidad} sin identificar`} · ${etiqueta}`} />
+                  {f.retirado_equipo_id != null && (
+                    <p className="pequeno" data-testid="equipo-retirado">
+                      Intercambiado: retirado {texto(f.retirado_modelo ?? null, f.retirado_numero_serie ?? null)}, que va al almacén.
+                    </p>
+                  )}
+                  {cambioDe(f.id) && (
+                    <p className="pequeno">
+                      {cambioDe(f.id)!.descripcion.split(' · ')[0]}{' '}
+                      <span className={`estado ${CLASE[cambioDe(f.id)!.estado]}`}>{TEXTO_ESTADO[cambioDe(f.id)!.estado]}</span>
+                    </p>
+                  )}
+                  {rechazoDe(f.id) && !cambioDe(f.id) && (
+                    <p className="error pequeno">No se aplicó «{rechazoDe(f.id)!.descripcion.split(' · ')[0]}»: {rechazoDe(f.id)!.ultimo_error}</p>
+                  )}
+                  {f.equipo_id != null && trabajo.estado === 'ABIERTO' && !cambioDe(f.id) && f.retirado_equipo_id == null
+                    && f.situacion === 'EN_CLIENTE' && (
+                    <CambiarEquipo tipo={trabajo.tipo === 'REPARACION' ? 'sustituir' : 'intercambiar'}
+                      trabajoId={trabajoId} filaId={f.id} retiradoId={f.equipo_id}
+                      nombre={texto(f.modelo, f.numero_serie)} etiqueta={etiqueta} modelos={modelos} desactivado={ocupado} />
+                  )}
                   {f.equipo_id != null && trabajo.estado === 'ABIERTO' && (
                     <IntervencionEquipo cliente={cliente} equipoId={f.equipo_id} trabajoEquipoId={f.id}
                       nombre={`${f.modelo ?? 'Equipo'}${f.numero_serie ? ` · nº ${f.numero_serie}` : ''}`} />

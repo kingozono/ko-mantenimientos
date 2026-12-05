@@ -37,6 +37,8 @@ export type ParadaHoja = {
   telefono_movil?: string | null
   contacto: string | null
   ubicacion_equipos?: string | null
+  horario?: string | null
+  comentario_tecnico?: string | null
   plan_id: string
   equipos: string | null
   notas: string | null
@@ -76,7 +78,7 @@ export function modeloHoja(ruta: Ruta, tecnico: string, copia: boolean, ahora = 
       aplazada: p.confirmacion === 'APLAZADA',
       cliente: [p.cliente, p.centro].filter(Boolean).join(' · '),
       direccion: p.direccion || 'Sin dirección: llama a la oficina',
-      telefono: p.telefono, telefono_movil: p.telefono_movil, contacto: p.contacto, ubicacion_equipos: p.ubicacion_equipos, plan_id: p.plan_id, equipos: p.equipos, notas: p.notas,
+      telefono: p.telefono, telefono_movil: p.telefono_movil, contacto: p.contacto, ubicacion_equipos: p.ubicacion_equipos, horario: p.horario, comentario_tecnico: p.comentario_tecnico, plan_id: p.plan_id, equipos: p.equipos, notas: p.notas,
       resultados: RESULTADOS[p.accion],
     })),
   }
@@ -147,6 +149,8 @@ function lineasDetalle(p: ParadaHoja): string[] {
       .filter(Boolean).join(' · '),
     `Plan ${p.plan_id}${p.equipos ? ` · Equipos: ${p.equipos}` : ''}`,
     p.ubicacion_equipos ? `Dónde están: ${p.ubicacion_equipos.replace(/\s*\n\s*/g, ' · ')}` : '',
+    p.horario ? `Horario: ${p.horario.replace(/\s*\n\s*/g, ' · ')}` : '',
+    p.comentario_tecnico ? `Comentario: ${p.comentario_tecnico.replace(/\s*\n\s*/g, ' · ')}` : '',
   ].filter(Boolean)
 }
 

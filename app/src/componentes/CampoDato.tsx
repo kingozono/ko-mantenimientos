@@ -27,9 +27,9 @@ export function CampoDato({ campo: c, valor, cambiar, desactivado }: {
     return (
       <label className="campo">{etiqueta}
         <select value={valor} disabled={desactivado} onChange={(e) => cambiar(e.target.value)}>
-          {!c.obligatorio && <option value="">—</option>}
+          {!c.obligatorio && <option value="">{c.nombre === 'tipo' ? 'Sin indicar' : '—'}</option>}
           {c.obligatorio && !c.opciones!.includes(valor) && <option value="">Elige…</option>}
-          {c.opciones!.map((o) => <option key={o} value={o}>{o}</option>)}
+          {c.opciones!.map((o) => <option key={o} value={o}>{c.etiquetasOpciones?.[o] ?? o}</option>)}
         </select>
       </label>
     )

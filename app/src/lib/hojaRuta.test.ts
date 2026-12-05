@@ -81,4 +81,15 @@ describe('Hoja de ruta: contenido', () => {
     const t = await textoPdf(await pdfHoja(modeloHoja(con, 'Técnico ficticio', false)))
     expect(t).toContain('Dónde están: Sótano · sala 2')
   })
+
+  it('horario y comentario para el técnico (#188) van en el PDF; sin ellos, no hay líneas', async () => {
+    const con: Ruta = { ...RUTA, paradas: RUTA.paradas.map((p) => (p.id === 1 ? { ...p, horario: 'L-V 8:00-14:00\ncerrado en agosto',
+      comentario_tecnico: 'Llamar al llegar' } : p)) }
+    const t = await textoPdf(await pdfHoja(modeloHoja(con, 'Técnico ficticio', false)))
+    expect(t).toContain('Horario: L-V 8:00-14:00 · cerrado en agosto')
+    expect(t).toContain('Comentario: Llamar al llegar')
+    const sin = await textoPdf(await pdfHoja(modeloHoja(RUTA, 'Técnico ficticio', false)))
+    expect(sin).not.toContain('Horario:')
+    expect(sin).not.toContain('Comentario:')
+  })
 })

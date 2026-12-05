@@ -150,6 +150,8 @@ export function RutaDia({ cliente, usuarioId, tecnico = '', etiqueta = 'Tu ruta'
                     <span className="mono">{p.plan_id}</span>{p.equipos ? ` · ${p.equipos}` : ''}{p.contacto ? ` · ${p.contacto}` : ''}
                   </div>
                   {p.ubicacion_equipos && <div className="parada-ubicacion"><strong>Dónde están los equipos:</strong> {p.ubicacion_equipos}</div>}
+                  {p.horario && <div className="parada-horario"><strong>Horario:</strong> {p.horario}</div>}
+                  {p.comentario_tecnico && <div className="parada-comentario"><strong>Comentario:</strong> {p.comentario_tecnico}</div>}
                   {p.notas && <div className="parada-notas">{p.notas}</div>}
                   {p.centro_id != null && (planos.get(p.centro_id)?.length ?? 0) > 0 && (
                     <div className="parada-planos" aria-label={`Planos de la parada ${i + 1}`}>

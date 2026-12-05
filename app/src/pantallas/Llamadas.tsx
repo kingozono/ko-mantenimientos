@@ -123,6 +123,9 @@ export function Llamadas({ cliente }: { cliente: SupabaseClient }) {
                       {movil && <>{tel ? ' · ' : ''}<a href={movil}>Móvil {p.telefono_movil}</a></>}
                       {p.contacto ? ` · ${p.contacto}` : ''}
                     </div>
+                    {p.horario && <div className="parada-horario"><strong>Horario:</strong> {p.horario}</div>}
+                    {p.comentario_tecnico && <div className="parada-comentario"><strong>Comentario para el técnico:</strong> {p.comentario_tecnico}</div>}
+                    {p.comentario_administracion && <div className="parada-comentario"><strong>Comentario para administración:</strong> {p.comentario_administracion}</div>}
                     {p.viene_de && <div className="enlace-aplazada">Aplazada desde el {fechaCorta(p.viene_de)}</div>}
                     {p.aplazada_a && <div className="enlace-aplazada">Aplazada al {fechaCorta(p.aplazada_a.fecha)} (salida {p.aplazada_a.salida_id})</div>}
                     {p.otras_aplazadas.length > 0 && (

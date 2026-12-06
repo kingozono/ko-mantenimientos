@@ -12,6 +12,7 @@ import {
 import { cargarVencimientos, filtrar, ordenar, SIN_FILTROS, type Fila } from '../lib/vencimientos'
 import { TEXTO_ESTADO_SALIDA } from './Salidas'
 import { TituloSeccion } from '../componentes/ui/Seccion'
+import { textoPedido, textoVisita, usePedidosHechos } from '../lib/pedidoParada'
 
 const ACCIONES: { valor: Accion; texto: string }[] = [
   { valor: 'RECOGIDA', texto: 'Recogida' },
@@ -91,6 +92,8 @@ export function EditarSalida({ cliente }: { cliente: SupabaseClient }) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [salida, candidatos, planesIniciales])
 
+  // Marcas «pedido hecho / sin pedido» (#204): solo informan, no bloquean.
+  const pedidos = usePedidosHechos(cliente, salida?.paradas ?? [])
   const enSalida = useMemo(() => new Set(salida?.paradas.map((p) => `${p.plan_id}|${p.trabajo_id ?? ''}`)), [salida])
   const zonasSalida = useMemo(() => {
     const zonaPorPlan = new Map(candidatos.map((c) => [c.plan_id, c.zona]))
@@ -229,7 +232,8 @@ export function EditarSalida({ cliente }: { cliente: SupabaseClient }) {
                 <div>
                   <strong className="mono">{p.plan_id}</strong> {p.etiqueta || etiquetaPlan(p.plan_id)}
                   {p.trabajo_id && <span className="suave"> · trabajo {p.trabajo_id}</span>}
-                  {p.confirmacion && p.confirmacion !== 'PENDIENTE' && <span className="etiqueta">{p.confirmacion.replace('_', ' ').toLowerCase()}</span>}
+                  {p.id !== undefined && <>{' '}<span className={`estado ${textoVisita(p.confirmacion).clase}`}>{textoVisita(p.confirmacion).texto}</span></>}
+                  {(() => { const m = textoPedido(pedidos, p); return m && <>{' '}<span className={`estado ${m.clase}`}>{m.texto}</span></> })()}
                   {/* Administración registra también lo del técnico (como «Registrar …» en su ruta). */}
                   {campo && p.id !== undefined && p.trabajo_id != null && p.confirmacion !== 'APLAZADA' && (p.accion === 'RECOGIDA' || p.accion === 'ENTREGA') && (
                     <>{' '}<Link className="enlace-registrar" to={`/trabajos/${p.trabajo_id}/${p.accion === 'RECOGIDA' ? 'recogida' : 'entrega'}`}>

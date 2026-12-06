@@ -33,6 +33,7 @@ export function consultaFalsa(filas: Fila[], error: string | null = null, estado
     eq: (c: string, v: unknown) => filtro((f) => valor(f, c) === v || String(valor(f, c)) === String(v)),
     neq: (c: string, v: unknown) => filtro((f) => valor(f, c) !== v),
     in: (c: string, vs: unknown[]) => { const s = new Set(vs.map(String)); return filtro((f) => s.has(String(valor(f, c)))) },
+    overlaps: (c: string, vs: unknown[]) => { const q2 = new Set(vs.map(String)); return filtro((f) => Array.isArray(f[c]) && (f[c] as unknown[]).some((x) => q2.has(String(x)))) },
     gte: (c: string, v: unknown) => filtro((f) => String(valor(f, c)) >= String(v)),
     is: (c: string, v: unknown) => filtro((f) => (valor(f, c) ?? null) === v),
     order: (c: string, o: { ascending?: boolean } = {}) => {

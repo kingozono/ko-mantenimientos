@@ -1,10 +1,11 @@
 import { useState, type FormEvent } from 'react'
 import { useSesion } from '../lib/sesion'
 import { useCola } from '../lib/cola/ProveedorCola'
+import { MENSAJES } from '../lib/errores'
 import logo from '../assets/logo-king-ozono.png'
 
 export function Entrar({ aviso }: { aviso?: string }) {
-  const { entrar, entrarConGoogle } = useSesion()
+  const { entrar, entrarConGoogle, pedirRecuperacion } = useSesion()
   const [aGoogle, setAGoogle] = useState(false)
   // Sin sesión, todo lo pendiente del móvil cuenta como «de otra cuenta»: aquí se ve cuánto espera.
   const { pendientesOtros } = useCola()
@@ -12,6 +13,9 @@ export function Entrar({ aviso }: { aviso?: string }) {
   const [contrasena, setContrasena] = useState('')
   const [ver, setVer] = useState(false)
   const [enviando, setEnviando] = useState(false)
+  // «He olvidado mi contraseña» (#206): pide el email y manda el enlace.
+  const [recuperar, setRecuperar] = useState(false)
+  const [enviado, setEnviado] = useState(false)
   // Dónde se enseña el error: el aviso y lo de Google, arriba; lo del email y la contraseña, en su formulario.
   const [error, setError] = useState<{ texto: string; de: 'arriba' | 'email' } | null>(aviso ? { texto: aviso, de: 'arriba' } : null)
 
@@ -27,12 +31,49 @@ export function Entrar({ aviso }: { aviso?: string }) {
     }
   }
 
+  async function pedirEnlace(ev: FormEvent) {
+    ev.preventDefault()
+    setEnviando(true)
+    setError(null)
+    const fallo = await pedirRecuperacion(email)
+    setEnviando(false)
+    if (fallo) setError({ texto: fallo, de: 'email' })
+    else setEnviado(true)
+  }
+
+  function abrirRecuperar(abrir: boolean) {
+    setRecuperar(abrir); setEnviado(false); setError(null)
+  }
+
   async function conGoogle() {
     setAGoogle(true)
     setError(null)
     const fallo = await entrarConGoogle()
     // Sin fallo, el navegador se va a Google; si falla, se queda aquí con el motivo.
     if (fallo) { setError({ texto: fallo, de: 'arriba' }); setAGoogle(false) }
+  }
+
+  if (recuperar) {
+    return (
+      <main className="centrado">
+        <form className="tarjeta formulario" onSubmit={pedirEnlace} noValidate>
+          <img className="entrar-logo" src={logo} alt="King Ozono" width={175} height={44} />
+          <h1>He olvidado mi contraseña</h1>
+          <p className="suave">Escribe tu email y te mandamos un enlace para elegir una contraseña nueva.</p>
+          <label>
+            Email
+            <input type="email" inputMode="email" autoComplete="username" autoCapitalize="none"
+                   spellCheck={false} value={email} onChange={(e) => setEmail(e.target.value)} required />
+          </label>
+          {enviado && <p className="aviso-linea" role="status">{MENSAJES.recuperacionEnviada}</p>}
+          {error?.de === 'email' && <p className="error" role="alert">{error.texto}</p>}
+          <button type="submit" className="secundario" disabled={enviando}>
+            {enviando ? 'Enviando…' : enviado ? 'Enviar de nuevo' : 'Enviar enlace'}
+          </button>
+          <button type="button" className="enlace-boton" onClick={() => abrirRecuperar(false)}>Volver a entrar</button>
+        </form>
+      </main>
+    )
   }
 
   return (
@@ -70,6 +111,7 @@ export function Entrar({ aviso }: { aviso?: string }) {
         </label>
         {error?.de === 'email' && <p className="error" role="alert">{error.texto}</p>}
         <button type="submit" className="secundario" disabled={enviando || aGoogle}>{enviando ? 'Entrando…' : 'Entrar'}</button>
+        <button type="button" className="enlace-boton" onClick={() => abrirRecuperar(true)}>He olvidado mi contraseña</button>
         <p className="suave pequeno">¿Sin cuenta o sin contraseña? Las da administración.</p>
       </form>
     </main>

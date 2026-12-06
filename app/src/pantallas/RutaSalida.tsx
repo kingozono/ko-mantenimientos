@@ -13,7 +13,7 @@ import {
 import { motivoDireccionNoValida } from '../lib/rutaGoogle'
 
 const ACCION: Record<string, string> = {
-  RECOGIDA: 'Recogida', ENTREGA: 'Entrega', MANTENIMIENTO_CENTRO: 'Mantenimiento en el centro', REPARACION: 'Reparación',
+  RECOGIDA: 'Recogida', ENTREGA: 'Entrega', MANTENIMIENTO_CENTRO: 'Mantenimiento en el centro', REPARACION: 'Reparación', PRESUPUESTO: 'Presupuesto',
 }
 
 function ListaParadas({ paradas, etiqueta }: { paradas: ParadaRutaSalida[]; etiqueta: string }) {

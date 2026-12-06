@@ -20,6 +20,7 @@ const ACCIONES: { valor: Accion; texto: string }[] = [
   { valor: 'ENTREGA', texto: 'Entrega' },
   { valor: 'MANTENIMIENTO_CENTRO', texto: 'Mantenimiento en el centro' },
   { valor: 'REPARACION', texto: 'Reparación' },
+  { valor: 'PRESUPUESTO', texto: 'Presupuesto' },
 ]
 
 type Entrega = { trabajo_id: number; plan_id: string; pendientes_entrega: number }
@@ -37,7 +38,7 @@ const visitaDeAviso = (a: Aviso) => a.estado === 'ABIERTO' && (a.tipo === 'INCID
 export function paradaDeAviso(a: Aviso): { accion?: Accion; notas: string } {
   const texto = a.descripcion.trim().slice(0, 200)
   if (a.tipo === 'REPARACION') return { accion: 'REPARACION', notas: texto ? `Reparación: ${texto}` : 'Reparación' }
-  if (a.tipo === 'PRESUPUESTO') return { accion: 'REPARACION', notas: texto ? `Presupuestar: ${texto}` : 'Presupuestar' }
+  if (a.tipo === 'PRESUPUESTO') return { accion: 'PRESUPUESTO', notas: texto ? `Presupuestar: ${texto}` : 'Presupuestar' }
   return { notas: texto ? `Incidencia: ${texto}` : 'Incidencia' }
 }
 

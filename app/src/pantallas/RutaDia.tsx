@@ -17,6 +17,7 @@ const ACCION: Record<Accion, string> = {
   ENTREGA: 'Entrega',
   MANTENIMIENTO_CENTRO: 'Mantenimiento en el centro',
   REPARACION: 'Reparación',
+  PRESUPUESTO: 'Presupuesto',
 }
 const CONFIRMACION: Record<string, { texto: string; tono: TonoInsignia }> = {
   CONFIRMADA: { texto: 'Confirmada', tono: 'ok' },

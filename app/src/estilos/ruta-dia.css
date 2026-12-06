@@ -32,3 +32,6 @@
 .ruta-acciones { display: flex; flex-wrap: wrap; gap: var(--esp-2); }
 .ruta-acciones button { display: inline-flex; align-items: center; gap: 0.4rem; }
 .ruta-acciones .icono { width: 18px; height: 18px; flex: none; }
+
+.ruta-dia-selector { display: flex; flex-wrap: wrap; gap: .5rem; align-items: center; margin: .5rem 0 1rem; }
+.ruta-dia-selector input[type="date"] { min-height: 44px; }

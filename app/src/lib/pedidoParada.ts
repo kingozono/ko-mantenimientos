@@ -1,6 +1,7 @@
 // Marcas por parada (#204): «visita confirmada / sin confirmar» y «pedido hecho / sin pedido».
 // El pedido se puede hacer antes o después de llamar (decisión 06/12/2026): ninguna marca bloquea nada.
-// Solo lectura: «pedido hecho» = el trabajo de la parada (o el trabajo abierto del plan) tiene líneas de pedido sin anular.
+// Solo lectura: «pedido hecho» = el trabajo de la parada (o el trabajo abierto del plan) tiene líneas de pedido sin
+// anular Y va en un fichero vigente (GENERADO o IMPORTADO_LIDER): un fichero retirado (ANULADO) no cuenta.
 import { useEffect, useMemo, useState } from 'react'
 import type { SupabaseClient } from '@supabase/supabase-js'
 
@@ -36,7 +37,13 @@ export async function leerPedidosHechos(cliente: SupabaseClient, paradas: Parada
   if (ids.length === 0) return SIN_PEDIDOS
   const lineas = await cliente.from('pedido_lineas').select('trabajo_id').in('trabajo_id', ids).eq('anulada', false)
   if (lineas.error) throw new Error(lineas.error.message)
-  const con = new Set(((lineas.data ?? []) as { trabajo_id: number }[]).map((l) => Number(l.trabajo_id)))
+  const conLineas = [...new Set(((lineas.data ?? []) as { trabajo_id: number }[]).map((l) => Number(l.trabajo_id)))]
+  if (conLineas.length === 0) return SIN_PEDIDOS
+  const ficheros = await cliente.from('v_pedidos_ficheros_importables').select('trabajo_ids')
+    .in('estado', ['GENERADO', 'IMPORTADO_LIDER']).overlaps('trabajo_ids', conLineas)
+  if (ficheros.error) throw new Error(ficheros.error.message)
+  const enFichero = new Set(((ficheros.data ?? []) as { trabajo_ids: number[] }[]).flatMap((f) => f.trabajo_ids.map(Number)))
+  const con = new Set(conLineas.filter((id) => enFichero.has(id)))
   return {
     trabajos: new Set(directos.filter((id) => con.has(id))),
     planes: new Set([...trabajoDePlan].filter(([id]) => con.has(Number(id))).map(([, plan]) => plan)),

@@ -28,12 +28,33 @@ describe('Marcas de pedido en Confirmar visitas', () => {
       { id: 1, trabajo_id: 501, anulada: false },
       { id: 2, trabajo_id: 502, anulada: true },
     ]
+    tablas.v_pedidos_ficheros_importables = [{ fichero_id: 1, estado: 'GENERADO', trabajo_ids: [501, 502] }]
     montar('/llamadas?fecha=2026-12-03', tablas)
     await screen.findByRole('listitem', { name: 'Parada 9001-01-01' })
     expect(await within(parada('9001-01-01')).findByText('Pedido hecho')).toBeInTheDocument()
     expect(within(parada('9001-02-01')).getByText('Sin pedido')).toBeInTheDocument()
     expect(within(parada('9001-01-01')).getByRole('button', { name: 'Confirmada' })).toBeEnabled()
     expect(within(parada('9001-02-01')).getByRole('button', { name: 'Confirmada' })).toBeEnabled()
+  })
+
+  it('con el fichero retirado (ANULADO), el pedido ya no cuenta como hecho; importado o generado sí', async () => {
+    const tablas = tablasLlamadas() as Record<string, unknown[]>
+    // 9001-01-01 y 9001-03-01 sin trabajo en la parada (se usa el trabajo abierto del plan); 9001-02-01 lleva el trabajo 7.
+    tablas.trabajos = [
+      { id: 501, plan_id: '9001-01-01', estado: 'ABIERTO' },
+      { id: 503, plan_id: '9001-03-01', estado: 'ABIERTO' },
+    ]
+    tablas.pedido_lineas = [501, 7, 503].map((t, i) => ({ id: i + 1, trabajo_id: t, anulada: false }))
+    tablas.v_pedidos_ficheros_importables = [
+      { fichero_id: 1, estado: 'ANULADO', trabajo_ids: [501] },
+      { fichero_id: 2, estado: 'IMPORTADO_LIDER', trabajo_ids: [7] },
+      { fichero_id: 3, estado: 'GENERADO', trabajo_ids: [503] },
+    ]
+    montar('/llamadas?fecha=2026-12-03', tablas)
+    await screen.findByRole('listitem', { name: 'Parada 9001-01-01' })
+    expect(await within(parada('9001-02-01')).findByText('Pedido hecho')).toBeInTheDocument()
+    expect(within(parada('9001-01-01')).getByText('Sin pedido')).toBeInTheDocument()
+    expect(within(parada('9001-03-01')).getByText('Pedido hecho')).toBeInTheDocument()
   })
 
   it('si no se pueden leer los pedidos, no se muestra ninguna marca de pedido y la pantalla sigue', async () => {

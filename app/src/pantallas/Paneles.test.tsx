@@ -67,7 +67,7 @@ describe('Panel de oficina', () => {
 })
 
 describe('Equipos: las tres preguntas', () => {
-  it('dónde está, qué queda y cuándo vence; lo de fuera del cliente, primero', async () => {
+  it('dónde está, qué queda y cuándo vence; orden del proceso: en el cliente, recogido, en el taller, por entregar, terminado en el centro', async () => {
     const f = montar('/equipos')
     await screen.findByText('Generador ficticio B · nº FIC-903')
     expect(f.from).toHaveBeenCalledWith('v_equipos_situacion')
@@ -82,8 +82,12 @@ describe('Equipos: las tres preguntas', () => {
     expect(fila('Generador ficticio C · nº FIC-904')).toHaveTextContent('Mantenido en el centro')
     expect(fila('2 equipos sin identificar')).toHaveTextContent('En el taller')
     const filas = screen.getAllByRole('row').slice(1).map((x) => within(x).getAllByRole('cell')[0].textContent)
-    expect(filas[0]).toBe('Generador ficticio B · nº FIC-903')                       // recogido, primero
-    expect(filas.at(-1)).toBe('Generador ficticio E · nº FIC-906')                   // en el cliente, al final
+    const pos = (t: string) => filas.indexOf(t)
+    expect(filas[0]).toBe('Generador ficticio E · nº FIC-906')                       // en el cliente, primero
+    expect(pos('Generador ficticio E · nº FIC-906')).toBeLessThan(pos('Generador ficticio B · nº FIC-903'))   // luego recogido
+    expect(pos('Generador ficticio B · nº FIC-903')).toBeLessThan(pos('2 equipos sin identificar'))          // luego en el taller
+    expect(pos('2 equipos sin identificar')).toBeLessThan(pos('Generador ficticio A · nº FIC-902'))          // luego por entregar
+    expect(pos('Generador ficticio A · nº FIC-902')).toBeLessThan(pos('Generador ficticio C · nº FIC-904'))  // luego terminado en el centro
   })
 
   it('muestra el intercambio y la sustitución: qué entra, qué sale, fecha y autor (#177)', async () => {
@@ -199,5 +203,14 @@ describe('Trabajos abiertos (detalle de las cifras de trabajos)', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Cerrar trabajo' }))
     await userEvent.click(screen.getByRole('button', { name: 'Confirmar cierre' }))
     await waitFor(() => expect(f.rpc).toHaveBeenCalledWith('fn_trabajo_cerrar', expect.objectContaining({ p_trabajo_id: 83, p_notas: null })))
+  })
+})
+
+describe('Equipos: desplegable «Dónde está» en el orden del proceso', () => {
+  it('En el cliente, recogidos, en el taller, a medias, por entregar, terminados y entregados', async () => {
+    montar('/equipos')
+    await screen.findByText('Generador ficticio B · nº FIC-903')
+    const opciones = within(screen.getByLabelText('Dónde está')).getAllByRole('option').map((o) => o.textContent)
+    expect(opciones).toEqual(['Todos', 'En el cliente', 'Recogidos', 'En el taller', 'A medias', 'Por entregar', 'Terminados (taller o centro)', 'Entregados'])
   })
 })

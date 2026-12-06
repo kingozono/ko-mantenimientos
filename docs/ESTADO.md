@@ -9,6 +9,8 @@
 - Contraseña olvidada (#206): validada por administración el 06/12; redirecciones de Supabase Auth comprobadas.
 - Decisión 06/12: normalmente se llama y después se hace el pedido, pero se puede hacer antes sin bloqueo; cada parada muestra visita y pedido.
 - **Migración aplicada:** `20261206140000_cierre_salida.sql` (#222) se aplicó en producción el 06/12 a las 16:26 con aprobado expreso y copia del día; verificada en solo lectura y sin avisos nuevos del asesor. El botón «Cerrar salida» ya funciona; **falta la prueba funcional de administración** con una salida con recogidas.
+- **Migración aplicada (2):** `20261206170000_parada_presupuesto.sql` (#228) se aplicó el 06/12 a las 18:07 con aprobado expreso; la acción «Presupuesto» ya aparece en Salidas; falta la prueba completa de administración.
+- **Pruebas en el móvil:** guion corto en `docs/pruebas/PILOTO_ANDROID.md` (#37, #30, #41).
 - **#43:** el procedimiento y la consulta de verificación están integrados; la restauración aislada **no se ha hecho** y no está validada.
 - **#153:** implementación terminada (#181, #185, #186); queda la prueba funcional de permisos de planos, configuración y mediciones por administración.
 - Pendiente de que administración lo pruebe: tablero (#221), marcas de pedido y visita (#208), avisos a salida (#210), #30.

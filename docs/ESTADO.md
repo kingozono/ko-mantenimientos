@@ -1,6 +1,16 @@
 # Estado · KO-MTO
 
-**Actualizado:** 03/12/2026 · **Fase actual:** cierre de la fase 1 y fase 2 en marcha · Plan: `docs/PLAN.md` · Tablero: https://github.com/users/kingozono/projects/1
+**Actualizado:** 06/12/2026 · **Fase actual:** cierre de la fase 1 y fase 2 en marcha · Plan: `docs/PLAN.md` · Tablero: https://github.com/users/kingozono/projects/1
+
+## Situación del 06/12
+
+- Desde el 02/12 la cuenta de trabajo integra y aplica. Revisión independiente: Codex en los PR de Claude; si Codex agota su cupo, dictamen de Chat sobre el último commit.
+- Integrados desde el 03/12: #198 (Recogida con copia sin conexión), #199 (notas y horario del centro; migración aplicada en producción), #200, #201 (hoja de ruta en PDF con recortes visibles), #203, #205 (decisión: orden del pedido y la llamada), #207 (contraseña olvidada), #208 (marcas «visita confirmada / pedido hecho»), #210 (avisos a salida).
+- Contraseña olvidada (#206): validada por administración el 06/12; redirecciones de Supabase Auth comprobadas.
+- Decisión 06/12: normalmente se llama y después se hace el pedido, pero se puede hacer antes sin bloqueo; cada parada muestra visita y pedido.
+- Pendiente de que administración lo pruebe: marcas de pedido y visita (#208), avisos a salida (#210), #30.
+- Aplazado: #45 (cuenta de pago de Google), pruebas de #188 y #197 hasta tener un intercambio real.
+- Pendiente de decisión con aprobado: acción propia «Presupuesto» en la parada (cambio de esquema); regla de GitHub para exigir el check `dictamen` y la resolución de conversaciones.
 
 ## Situación del 03/12
 

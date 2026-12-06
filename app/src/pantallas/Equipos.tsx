@@ -1,10 +1,12 @@
 // Las tres preguntas (#36): dónde está cada equipo, qué le queda a su trabajo y cuándo vence su plan,
 // sin llamar al taller. Solo lee `v_equipos_situacion` (#131). Si el perfil no puede ver el trabajo
 // (trabajo_visible = false), solo se dice si el equipo está en el taller o en el cliente, sin enlace.
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
 import type { SupabaseClient } from '@supabase/supabase-js'
-import type { Perfil } from '../lib/sesion'
+import { haceDeTecnico, type Perfil } from '../lib/sesion'
+import { useCola } from '../lib/cola/ProveedorCola'
+import { hoyEnEspana } from '../lib/fechas'
 import { TituloSeccion } from '../componentes/ui/Seccion'
 import { Insignia, type TonoInsignia } from '../componentes/ui/Piezas'
 import { claseEstado, fechaCorta } from '../lib/vencimientos'
@@ -26,6 +28,39 @@ const MAX = 300
 const nombreEquipo = (f: FilaEquipo) => (f.equipo_id != null
   ? `${f.modelo ?? 'Equipo'}${f.numero_serie ? ` · nº ${f.numero_serie}` : ''}`
   : `${f.cantidad} ${f.cantidad === 1 ? 'equipo sin identificar' : 'equipos sin identificar'}`)
+
+/** Equipos que se pueden terminar desde aquí: en camino, en el taller o a medias, con trabajo visible. */
+const SE_TERMINA: Situacion[] = ['RECOGIDO', 'EN_TALLER', 'PARCIAL']
+export const sePuedeTerminar = (f: FilaEquipo) => f.trabajo_visible && f.fila_id != null && f.trabajo_id != null && SE_TERMINA.includes(f.situacion)
+
+/** «Marcar terminado»: termina toda la fila con la fecha elegida (hoy por defecto) por la cola de anotaciones. */
+function AccionTerminar({ fila: f }: { fila: FilaEquipo }) {
+  const { anotar } = useCola()
+  const [abierto, setAbierto] = useState(false)
+  const [fecha, setFecha] = useState(hoyEnEspana())
+  const [ocupado, setOcupado] = useState(false)
+  const [hecho, setHecho] = useState(false)
+  const [error, setError] = useState<string | null>(null)
+  if (hecho) return <span className="suave pequeno" role="status">Anotado: terminado el {fechaCorta(fecha)}</span>
+  if (!abierto) return <button type="button" className="secundario" onClick={() => setAbierto(true)}>Marcar terminado</button>
+  const confirmar = async () => {
+    if (!fecha || fecha > hoyEnEspana()) { setError('La fecha no puede ser futura.'); return }
+    setOcupado(true); setError(null)
+    try {
+      await anotar('trabajo_equipo_terminar', { trabajo_equipo_id: f.fila_id, fecha },
+        `Terminado · ${nombreEquipo(f)} · ${f.plan_id} · trabajo ${f.trabajo_id}`)
+      setHecho(true)
+    } catch (e) { setError((e as Error).message) } finally { setOcupado(false) }
+  }
+  return (
+    <span className="acciones-fila">
+      <label>Terminado el <input type="date" value={fecha} max={hoyEnEspana()} onChange={(e) => setFecha(e.target.value)} /></label>
+      {' '}<button type="button" disabled={ocupado} onClick={() => { void confirmar() }}>Confirmar</button>
+      {' '}<button type="button" className="secundario" disabled={ocupado} onClick={() => setAbierto(false)}>Cancelar</button>
+      {error && <span className="error pequeno" role="alert"> {error}</span>}
+    </span>
+  )
+}
 
 /** Adónde lleva el trabajo: la oficina, a la ficha del plan; el técnico, a su pantalla según el momento. */
 function enlaceTrabajo(f: FilaEquipo, tecnico: boolean): string | null {
@@ -57,6 +92,12 @@ export function Equipos({ cliente, perfil }: { cliente: SupabaseClient; perfil: 
   const [filas, setFilas] = useState<FilaEquipo[] | { error: string } | null>(null)
   const [intento, setIntento] = useState(0)
   const tecnico = perfil.rol === 'tecnico'
+  const puedeAnotar = haceDeTecnico(perfil.rol)
+  const { anotaciones } = useCola()
+  // Cuando la cola confirma una anotación, se vuelve a leer: la fila cambia sola de situación.
+  const registradas = anotaciones.filter((a) => a.operacion === 'trabajo_equipo_terminar' && a.estado === 'REGISTRADA').length
+  const vistas = useRef(registradas)
+  useEffect(() => { if (registradas !== vistas.current) { vistas.current = registradas; setIntento((i) => i + 1) } }, [registradas])
   const [movimientos, setMovimientos] = useState<Movimientos | null>(null)
 
   useEffect(() => {
@@ -113,7 +154,7 @@ export function Equipos({ cliente, perfil }: { cliente: SupabaseClient; perfil: 
             {visibles.length === 0 ? <p>{filas.length === 0 ? 'No hay equipos que puedas ver.' : 'Ningún equipo cumple los filtros.'}</p> : (
               <table className="lista">
                 <thead>
-                  <tr><th>Equipo</th><th>Dónde está</th><th>Qué queda</th><th>Cuándo vence</th><th>Plan · cliente</th></tr>
+                  <tr><th>Equipo</th><th>Dónde está</th><th>Qué queda</th><th>Cuándo vence</th><th>Plan · cliente</th>{puedeAnotar && <th><span className="solo-lector">Acción</span></th>}</tr>
                 </thead>
                 <tbody>
                   {visibles.slice(0, MAX).map((f) => {
@@ -148,6 +189,7 @@ export function Equipos({ cliente, perfil }: { cliente: SupabaseClient; perfil: 
                             {' '}{f.cliente}{f.centro ? <span className="suave"> · {f.centro}</span> : null}
                           </span>
                         </td>
+                        {puedeAnotar && <td data-etiqueta="Acción">{sePuedeTerminar(f) ? <AccionTerminar fila={f} /> : null}</td>}
                       </tr>
                     )
                   })}

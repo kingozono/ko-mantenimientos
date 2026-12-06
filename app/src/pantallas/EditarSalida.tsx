@@ -126,6 +126,8 @@ export function EditarSalida({ cliente }: { cliente: SupabaseClient }) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [avisos, salida, avisoInicial])
 
+  // Planes que ya tienen alguna parada (con o sin trabajo): para no duplicar un aviso sobre un plan ya presente.
+  const planesEnSalida = useMemo(() => new Set(salida?.paradas.map((p) => p.plan_id)), [salida])
   const enSalida = useMemo(() => new Set(salida?.paradas.map((p) => `${p.plan_id}|${p.trabajo_id ?? ''}`)), [salida])
   const zonasSalida = useMemo(() => {
     const zonaPorPlan = new Map(candidatos.map((c) => [c.plan_id, c.zona]))
@@ -348,8 +350,8 @@ export function EditarSalida({ cliente }: { cliente: SupabaseClient }) {
                       {[a.cliente, a.centro].filter(Boolean).join(' · ')}
                       {a.descripcion && <span className="suave"> · {a.descripcion.slice(0, 80)}</span>}
                     </span>
-                    <button className="secundario" disabled={!a.plan_id || enSalida.has(`${a.plan_id}|`)} onClick={() => anadirAviso(a)}>
-                      {!a.plan_id ? 'Sin plan' : enSalida.has(`${a.plan_id}|`) ? 'Ya está' : 'Añadir'}
+                    <button className="secundario" disabled={!a.plan_id || planesEnSalida.has(a.plan_id)} onClick={() => anadirAviso(a)}>
+                      {!a.plan_id ? 'Sin plan' : planesEnSalida.has(a.plan_id) ? 'Ya está' : 'Añadir'}
                     </button>
                   </li>
                 ))}

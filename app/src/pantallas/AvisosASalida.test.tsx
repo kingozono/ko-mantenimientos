@@ -53,6 +53,16 @@ describe('Avisos abiertos en Preparar salida', () => {
     expect(within(paradas()[0]).getByLabelText('Acción')).toHaveValue('RECOGIDA')
   })
 
+  it('un plan que ya está en la salida con un trabajo (p. ej. una entrega) también cuenta como presente', async () => {
+    const base = tablasSalida({ salidas: [{ id: 40, fecha: '2026-12-10', tecnico_id: T1, estado: 'PREPARADA', notas: null }],
+      paradas: [{ id: 400, salida_id: 40, orden: 1, plan_id: '9001-01-01', trabajo_id: 7, accion: 'ENTREGA', cita_hora: null, notas: null, confirmacion: 'PENDIENTE' }] })
+    montar('/salidas/40', 'oficina', base as never)
+    await screen.findByRole('heading', { name: 'Avisos abiertos' })
+    expect(within(aviso('generador ficticio')).getByRole('button', { name: 'Ya está' })).toBeDisabled()
+    expect(within(aviso('Reparación ficticia')).getByRole('button', { name: 'Ya está' })).toBeDisabled()
+    expect(paradas()).toHaveLength(1)
+  })
+
   it('desde Avisos: «Preparar salida con este aviso» abre una salida nueva con ese aviso ya añadido, una sola vez', async () => {
     montar('/salidas/nueva?aviso=3')
     await screen.findByRole('heading', { name: 'Avisos abiertos' })

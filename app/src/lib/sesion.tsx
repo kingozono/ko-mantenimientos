@@ -2,7 +2,7 @@
 // Sin perfil activo no se entra: se cierra la sesión (las altas las da administración).
 import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from 'react'
 import type { Session, SupabaseClient } from '@supabase/supabase-js'
-import { MENSAJES, mensajeDeError, mensajeDeVueltaOAuth } from './errores'
+import { MENSAJES, mensajeDeCambioContrasena, mensajeDeError, mensajeDeRecuperacion, mensajeDeVueltaOAuth } from './errores'
 
 export type Rol = 'administracion' | 'oficina' | 'tecnico'
 export type Perfil = { id: string; email: string; nombre: string; rol: Rol }
@@ -31,6 +31,12 @@ type ValorSesion = {
   entrar: (email: string, contrasena: string) => Promise<string | null>
   /** Entrar con la cuenta de Google Workspace (@kingozono.com). null si se va a Google; si no, el motivo. */
   entrarConGoogle: () => Promise<string | null>
+  /** Se ha abierto el enlace de «He olvidado mi contraseña»: toca elegir la contraseña nueva (#206). */
+  recuperando: boolean
+  /** Pide el correo con el enlace. null si se envió (el mismo mensaje exista o no la cuenta); si no, el motivo. */
+  pedirRecuperacion: (email: string) => Promise<string | null>
+  /** Guarda la contraseña nueva. null si quedó guardada y se sigue dentro; si no, el motivo. */
+  cambiarContrasena: (nueva: string) => Promise<string | null>
   /** null si la sesión quedó cerrada en este dispositivo; si no, el motivo. */
   salir: () => Promise<string | null>
   /**
@@ -136,6 +142,8 @@ export function ProveedorSesion({ cliente, children }: { cliente: SupabaseClient
   // perdido sola» (Supabase no pudo renovarla: caducada o revocada).
   const saliendo = useRef(false)
   const dentro = useRef(false)
+  // Enlace de recuperación abierto y contraseña nueva aún sin guardar (#206).
+  const [recuperando, setRecuperando] = useState(false)
   dentro.current = estado.tipo === 'dentro'
 
   useEffect(() => {
@@ -148,7 +156,12 @@ export function ProveedorSesion({ cliente, children }: { cliente: SupabaseClient
   // (No se llama a Supabase dentro del aviso: se hace en el efecto de abajo.)
   useEffect(() => {
     let vivo = true
-    const { data } = cliente.auth.onAuthStateChange((_evento, s) => { if (vivo) setSesion(s) })
+    const { data } = cliente.auth.onAuthStateChange((evento, s) => {
+      if (!vivo) return
+      if (evento === 'PASSWORD_RECOVERY') setRecuperando(true)
+      if (evento === 'SIGNED_OUT') setRecuperando(false)
+      setSesion(s)
+    })
     // Primero se recoge la vuelta de Google (si la hay); después, la sesión guardada.
     void (async () => {
       const aviso = await recogerVueltaOAuth(cliente)
@@ -227,6 +240,28 @@ export function ProveedorSesion({ cliente, children }: { cliente: SupabaseClient
     }
   }, [cliente])
 
+  const pedirRecuperacion = useCallback(async (email: string): Promise<string | null> => {
+    const e = email.trim()
+    if (!e) return MENSAJES.faltaEmail
+    try {
+      const { error } = await cliente.auth.resetPasswordForEmail(e, { redirectTo: window.location.origin })
+      return error ? mensajeDeRecuperacion(error) : null
+    } catch (err) {
+      return mensajeDeRecuperacion(err as Error)
+    }
+  }, [cliente])
+
+  const cambiarContrasena = useCallback(async (nueva: string): Promise<string | null> => {
+    try {
+      const { error } = await cliente.auth.updateUser({ password: nueva })
+      if (error) return mensajeDeCambioContrasena(error)
+      setRecuperando(false)
+      return null
+    } catch (err) {
+      return mensajeDeCambioContrasena(err as Error)
+    }
+  }, [cliente])
+
   const salir = useCallback(async () => {
     // Solo este dispositivo: cerrar en el PC no saca al técnico de su móvil.
     // Supabase puede devolver un error (o fallar) sin borrar la sesión guardada: solo se da por
@@ -240,6 +275,7 @@ export function ProveedorSesion({ cliente, children }: { cliente: SupabaseClient
     const { data } = await cliente.auth.getSession().catch(() => ({ data: { session: 'desconocida' } }))
     if (data.session) { saliendo.current = false; return MENSAJES.noSeCerro }
     borrarPerfilGuardado()
+    setRecuperando(false)
     setEstado({ tipo: 'fuera' })
     return null
   }, [cliente])
@@ -286,5 +322,5 @@ export function ProveedorSesion({ cliente, children }: { cliente: SupabaseClient
     estado.tipo === 'dentro' && sesion !== undefined && sesion?.user.id !== estado.perfil.id
       ? (sesion ? { tipo: 'cargando' } : { tipo: 'fuera' })
       : estado
-  return <Contexto.Provider value={{ estado: visible, entrar, entrarConGoogle, salir, caducar }}>{children}</Contexto.Provider>
+  return <Contexto.Provider value={{ estado: visible, entrar, entrarConGoogle, recuperando, pedirRecuperacion, cambiarContrasena, salir, caducar }}>{children}</Contexto.Provider>
 }

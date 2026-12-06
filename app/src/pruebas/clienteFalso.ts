@@ -23,6 +23,8 @@ export function clienteFalso(opciones: {
   canje?: 'ok' | { name?: string; code?: string; status?: number; message: string }
   /** Respuesta de signInWithOAuth (por defecto, sin error: «se va a Google»). */
   errorOAuth?: { name?: string; code?: string; status?: number; message: string }
+  /** Recuperación de contraseña (#206): la vuelta del enlace es de recuperación; errores de pedirla y de guardarla. */
+  recuperacion?: { vuelta?: boolean; errorPedir?: { name?: string; code?: string; status?: number; message: string }; errorGuardar?: { name?: string; code?: string; status?: number; message: string } }
   /** Cómo responde la renovación del token (refreshSession). Por defecto, renueva. */
   renovar?: 'ok' | 'caducada' | 'sin_red'
   /** Se llama al empezar la renovación (p. ej. para que «otra pestaña» cambie de cuenta mientras tanto). */
@@ -61,9 +63,11 @@ export function clienteFalso(opciones: {
       const c = opciones.canje ?? 'ok'
       if (c !== 'ok') return { data: { session: null, user: null }, error: c }
       actual = sesion
-      setTimeout(() => avisar('SIGNED_IN'), 0)
+      setTimeout(() => avisar(opciones.recuperacion?.vuelta ? 'PASSWORD_RECOVERY' : 'SIGNED_IN'), 0)
       return { data: { session: sesion, user: sesion.user }, error: null }
     }),
+    resetPasswordForEmail: vi.fn(async (_email: string, _o?: unknown) => ({ data: {}, error: opciones.recuperacion?.errorPedir ?? null })),
+    updateUser: vi.fn(async (_a: { password: string }) => ({ data: { user: actual ? sesion.user : null }, error: opciones.recuperacion?.errorGuardar ?? null })),
     signInWithPassword: vi.fn(async ({ password }: { email: string; password: string }) => {
       if (opciones.errorEntrar) return { data: {}, error: opciones.errorEntrar }
       if (password !== contrasenaBuena) {

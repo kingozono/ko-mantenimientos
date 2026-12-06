@@ -89,8 +89,8 @@ describe('paradaDeAviso', () => {
   const a = (tipo: Aviso['tipo'], descripcion: string) => ({ tipo, descripcion }) as Aviso
   it('reparación y presupuesto → Reparación; incidencia → la propuesta del plan', () => {
     expect(paradaDeAviso(a('REPARACION', 'x'))).toEqual({ accion: 'REPARACION', notas: 'Reparación: x' })
-    expect(paradaDeAviso(a('PRESUPUESTO', 'y'))).toEqual({ accion: 'REPARACION', notas: 'Presupuestar: y' })
+    expect(paradaDeAviso(a('PRESUPUESTO', 'y'))).toEqual({ accion: 'PRESUPUESTO', notas: 'Presupuestar: y' })
     expect(paradaDeAviso(a('INCIDENCIA', 'z'))).toEqual({ notas: 'Incidencia: z' })
-    expect(paradaDeAviso(a('PRESUPUESTO', '  '))).toEqual({ accion: 'REPARACION', notas: 'Presupuestar' })
+    expect(paradaDeAviso(a('PRESUPUESTO', '  '))).toEqual({ accion: 'PRESUPUESTO', notas: 'Presupuestar' })
   })
 })

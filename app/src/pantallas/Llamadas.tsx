@@ -10,7 +10,7 @@ import { TituloSeccion } from '../componentes/ui/Seccion'
 import { textoPedido, usePedidosHechos } from '../lib/pedidoParada'
 
 const ACCION: Record<string, string> = {
-  RECOGIDA: 'Recogida', ENTREGA: 'Entrega', MANTENIMIENTO_CENTRO: 'Mantenimiento en el centro', REPARACION: 'Reparación',
+  RECOGIDA: 'Recogida', ENTREGA: 'Entrega', MANTENIMIENTO_CENTRO: 'Mantenimiento en el centro', REPARACION: 'Reparación', PRESUPUESTO: 'Presupuesto',
 }
 const CONFIRMACION: Record<string, { texto: string; clase: string }> = {
   PENDIENTE: { texto: 'Por llamar', clase: 'estado-gris' },

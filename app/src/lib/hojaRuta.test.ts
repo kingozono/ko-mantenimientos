@@ -47,6 +47,12 @@ describe('Hoja de ruta: contenido', () => {
     expect(nombreHoja('2026-12-02')).toBe('hoja-de-ruta-2026-12-02.pdf')
   })
 
+  it('parada de presupuesto: etiqueta propia y sus resultados (Visitado, No se pudo, Aplazada)', () => {
+    const m = modeloHoja({ ...RUTA, paradas: [parada(1, { accion: 'PRESUPUESTO' })] }, 'Técnico ficticio', false, new Date('2026-12-02T07:10:00Z'))
+    expect(m.paradas[0].accion).toBe('Presupuesto')
+    expect(m.paradas[0].resultados).toEqual(['Visitado', 'No se pudo', 'Aplazada'])
+  })
+
   it('desde la copia sin conexión lo dice, con la hora de la copia', () => {
     expect(modeloHoja(RUTA, 'Técnico ficticio', true).origen).toBe('Sin conexión: copia guardada a las 07:55. Puede no estar al día.')
   })

@@ -10,6 +10,7 @@ export const ACCION_HOJA: Record<Accion, string> = {
   ENTREGA: 'Entrega',
   MANTENIMIENTO_CENTRO: 'Mantenimiento en el centro',
   REPARACION: 'Reparación',
+  PRESUPUESTO: 'Presupuesto',
 }
 const CONFIRMACION: Record<Parada['confirmacion'], string> = {
   PENDIENTE: 'Sin confirmar',
@@ -23,6 +24,7 @@ const RESULTADOS: Record<Accion, string[]> = {
   ENTREGA: ['Entregado', 'Parcial', 'No se pudo', 'Aplazada'],
   MANTENIMIENTO_CENTRO: ['Hecho', 'Parcial', 'No se pudo', 'Aplazada'],
   REPARACION: ['Recogido', 'Parcial', 'No se pudo', 'Aplazada'],
+  PRESUPUESTO: ['Visitado', 'No se pudo', 'Aplazada'],
 }
 
 export type ParadaHoja = {

@@ -51,10 +51,13 @@ begin
      and (t.id = p.trabajo_id or (p.trabajo_id is null and t.plan_id = p.plan_id))
    where p.salida_id = p_salida_id and p.accion = 'RECOGIDA' and p.confirmacion <> 'APLAZADA';
 
-  update public.trabajo_equipos te
-     set situacion = 'EN_TALLER', actualizado_por = v_quien.autor, actualizado_en = now()
-   where te.trabajo_id = any (v_trabajos) and not te.anulado and te.situacion = 'RECOGIDO';
-  get diagnostics v_n = row_count;
+  with llegados as (
+    update public.trabajo_equipos te
+       set situacion = 'EN_TALLER', actualizado_por = v_quien.autor, actualizado_en = now()
+     where te.trabajo_id = any (v_trabajos) and not te.anulado and te.situacion = 'RECOGIDO'
+     returning coalesce(te.cantidad, 1) as cantidad
+  )
+  select coalesce(sum(cantidad), 0)::integer into v_n from llegados;
 
   update public.salidas set estado = 'CERRADA' where id = p_salida_id;
 

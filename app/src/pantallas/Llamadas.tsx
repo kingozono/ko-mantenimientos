@@ -7,6 +7,7 @@ import { aplazar, cargarLlamadas, marcar, type ParadaLlamada, type SalidaLlamada
 import { hoyEnEspana, sumarDias } from '../lib/fechas'
 import { fechaCorta } from '../lib/vencimientos'
 import { TituloSeccion } from '../componentes/ui/Seccion'
+import { textoPedido, usePedidosHechos } from '../lib/pedidoParada'
 
 const ACCION: Record<string, string> = {
   RECOGIDA: 'Recogida', ENTREGA: 'Entrega', MANTENIMIENTO_CENTRO: 'Mantenimiento en el centro', REPARACION: 'Reparación',
@@ -85,6 +86,8 @@ export function Llamadas({ cliente }: { cliente: SupabaseClient }) {
   }
 
   const todas = salidas?.flatMap((s) => s.paradas) ?? []
+  // Pedido hecho o sin hacer: se puede hacer antes o después de llamar; solo se avisa.
+  const pedidos = usePedidosHechos(cliente, todas)
   const porLlamar = todas.filter((p) => p.confirmacion === 'PENDIENTE' || p.confirmacion === 'SIN_RESPUESTA').length
 
   return (
@@ -116,6 +119,7 @@ export function Llamadas({ cliente }: { cliente: SupabaseClient }) {
                     <div>
                       <strong>{p.orden}. {ACCION[p.accion] ?? p.accion}{p.cita_hora ? ` · ${p.cita_hora.slice(0, 5)}` : ''}</strong>{' '}
                       <span className={`estado ${conf.clase}`}>{conf.texto}</span>
+                      {(() => { const m = textoPedido(pedidos, p); return m && <>{' '}<span className={`estado ${m.clase}`}>{m.texto}</span></> })()}
                     </div>
                     <div><span className="mono">{p.plan_id}</span> {p.cliente}{p.centro ? ` · ${p.centro}` : ''}</div>
                     <div className="suave">

@@ -7,6 +7,7 @@ import { IndicadorCola } from './componentes/IndicadorCola'
 import { ProveedorCola } from './lib/cola/ProveedorCola'
 import type { Almacen } from './lib/cola/almacen'
 import { Entrar } from './pantallas/Entrar'
+import { ContrasenaNueva } from './pantallas/ContrasenaNueva'
 import { NoEncontrada } from './pantallas/NoEncontrada'
 import { FaltaConfiguracion } from './pantallas/FaltaConfiguracion'
 import { ProveedorSesion, esOficina, haceDeTecnico, useSesion } from './lib/sesion'
@@ -25,7 +26,9 @@ function ConCola({ cliente, almacen, children }: { cliente: SupabaseClient; alma
 }
 
 function Rutas({ cliente }: { cliente: SupabaseClient }) {
-  const { estado } = useSesion()
+  const { estado, recuperando } = useSesion()
+  // Con el enlace de recuperación abierto, lo único que se ve es elegir la contraseña nueva.
+  if (recuperando) return <ContrasenaNueva />
   if (estado.tipo === 'cargando') {
     return <main className="centrado"><p className="suave">Cargando…</p></main>
   }

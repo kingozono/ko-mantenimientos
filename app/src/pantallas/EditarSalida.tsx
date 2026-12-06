@@ -12,6 +12,7 @@ import {
 import { cargarVencimientos, filtrar, ordenar, SIN_FILTROS, type Fila } from '../lib/vencimientos'
 import { TEXTO_ESTADO_SALIDA } from './Salidas'
 import { TituloSeccion } from '../componentes/ui/Seccion'
+import { leerAvisos, TEXTO_TIPO, type Aviso } from '../lib/avisos'
 import { textoPedido, textoVisita, usePedidosHechos } from '../lib/pedidoParada'
 
 const ACCIONES: { valor: Accion; texto: string }[] = [
@@ -27,6 +28,17 @@ function manana(): string {
   const [a, m, d] = hoyEnEspana().split('-').map(Number)
   const f = new Date(Date.UTC(a, m - 1, d + 1))
   return f.toISOString().slice(0, 10)
+}
+
+/** Avisos que piden una visita: incidencia, reparación y presupuesto (el pedido de mantenimiento ya sale por vencimientos). */
+const visitaDeAviso = (a: Aviso) => a.estado === 'ABIERTO' && (a.tipo === 'INCIDENCIA' || a.tipo === 'REPARACION' || a.tipo === 'PRESUPUESTO')
+
+/** Acción y nota con que entra un aviso como parada. Reparación y presupuesto van como «Reparación» (no hay acción propia de presupuesto). */
+export function paradaDeAviso(a: Aviso): { accion?: Accion; notas: string } {
+  const texto = a.descripcion.trim().slice(0, 200)
+  if (a.tipo === 'REPARACION') return { accion: 'REPARACION', notas: texto ? `Reparación: ${texto}` : 'Reparación' }
+  if (a.tipo === 'PRESUPUESTO') return { accion: 'REPARACION', notas: texto ? `Presupuestar: ${texto}` : 'Presupuestar' }
+  return { notas: texto ? `Incidencia: ${texto}` : 'Incidencia' }
 }
 
 export function EditarSalida({ cliente }: { cliente: SupabaseClient }) {
@@ -53,6 +65,10 @@ export function EditarSalida({ cliente }: { cliente: SupabaseClient }) {
   const planesIniciales = nueva ? (params.get('planes') ?? '') : ''
   const iniciales = useRef<string | null>(null)
   const [noEncontrados, setNoEncontrados] = useState<string[]>([])
+  // Avisos abiertos que piden una visita (#209): incidencia, reparación y presupuesto.
+  const [avisos, setAvisos] = useState<Aviso[]>([])
+  const avisoInicial = nueva ? Number(params.get('aviso')) || 0 : 0
+  const avisoAnadido = useRef(false)
 
   useEffect(() => {
     let vivo = true
@@ -73,6 +89,8 @@ export function EditarSalida({ cliente }: { cliente: SupabaseClient }) {
       setCandidatos(ordenar(venc))
       setEntregas(progreso.filter((p) => p.pendientes_entrega > 0))
       setSalida(s)
+      // Los avisos son una ayuda: si no se pueden leer, la pantalla sigue sin ellos.
+      leerAvisos(cliente, 'ABIERTO').then((a) => vivo && setAvisos(a.filter(visitaDeAviso))).catch(() => undefined)
     })().catch((e: Error) => vivo && setError(e.message))
     return () => { vivo = false }
   }, [cliente, nueva, salidaId])
@@ -94,6 +112,20 @@ export function EditarSalida({ cliente }: { cliente: SupabaseClient }) {
 
   // Marcas «pedido hecho / sin pedido» (#204): solo informan, no bloquean.
   const pedidos = usePedidosHechos(cliente, salida?.paradas ?? [])
+  function anadirAviso(a: Aviso) {
+    if (!a.plan_id) return
+    void anadir(a.plan_id, [a.cliente, a.centro].filter(Boolean).join(' · '), null, paradaDeAviso(a))
+  }
+  // Desde Avisos («Preparar salida con este aviso»): entra una sola vez al abrir una salida nueva.
+  useEffect(() => {
+    if (!avisoInicial || avisoAnadido.current || !salida || salida.id !== null) return
+    const a = avisos.find((x) => x.id === avisoInicial)
+    if (!a) return
+    avisoAnadido.current = true
+    anadirAviso(a)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [avisos, salida, avisoInicial])
+
   const enSalida = useMemo(() => new Set(salida?.paradas.map((p) => `${p.plan_id}|${p.trabajo_id ?? ''}`)), [salida])
   const zonasSalida = useMemo(() => {
     const zonaPorPlan = new Map(candidatos.map((c) => [c.plan_id, c.zona]))
@@ -126,11 +158,12 @@ export function EditarSalida({ cliente }: { cliente: SupabaseClient }) {
   const cambiarParada = (i: number, p: Partial<ParadaEdicion>) =>
     actualizar((s) => ({ ...s, paradas: s.paradas.map((x, j) => (j === i ? { ...x, ...p } : x)) }))
 
-  async function anadir(planId: string, etiqueta: string, trabajoId: number | null) {
+  async function anadir(planId: string, etiqueta: string, trabajoId: number | null, deAviso?: { accion?: Accion; notas: string }) {
     // La parada entra YA en la lista (con la acción provisional) y después se ajusta su acción.
     const clave = crypto.randomUUID()
     const nuevaParada: ParadaEdicion = {
-      clave, plan_id: planId, trabajo_id: trabajoId, accion: accionPropuesta(undefined, trabajoId), cita_hora: null, notas: null, etiqueta,
+      clave, plan_id: planId, trabajo_id: trabajoId, accion: deAviso?.accion ?? accionPropuesta(undefined, trabajoId), cita_hora: null,
+      notas: deAviso?.notas ?? null, accionManual: deAviso?.accion ? true : undefined, etiqueta,
     }
     actualizar((s) => ({ ...s, paradas: [...s.paradas, nuevaParada] }))
     setAnadiendo((n) => n + 1)
@@ -297,6 +330,26 @@ export function EditarSalida({ cliente }: { cliente: SupabaseClient }) {
                     <button className="secundario" disabled={enSalida.has(`${t.plan_id}|${t.trabajo_id}`)}
                             onClick={() => void anadir(t.plan_id, etiquetaPlan(t.plan_id), t.trabajo_id)}>
                       {enSalida.has(`${t.plan_id}|${t.trabajo_id}`) ? 'Ya está' : 'Añadir entrega'}
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            </>
+          )}
+          {avisos.length > 0 && (
+            <>
+              <h2>Avisos abiertos</h2>
+              <ul className="historial">
+                {avisos.map((a) => (
+                  <li key={a.id} className="candidato">
+                    <span>
+                      <strong>{TEXTO_TIPO[a.tipo]}</strong>{' '}
+                      {a.plan_id ? <span className="mono">{a.plan_id}</span> : <span className="suave">Sin plan</span>}{' '}
+                      {[a.cliente, a.centro].filter(Boolean).join(' · ')}
+                      {a.descripcion && <span className="suave"> · {a.descripcion.slice(0, 80)}</span>}
+                    </span>
+                    <button className="secundario" disabled={!a.plan_id || enSalida.has(`${a.plan_id}|`)} onClick={() => anadirAviso(a)}>
+                      {!a.plan_id ? 'Sin plan' : enSalida.has(`${a.plan_id}|`) ? 'Ya está' : 'Añadir'}
                     </button>
                   </li>
                 ))}

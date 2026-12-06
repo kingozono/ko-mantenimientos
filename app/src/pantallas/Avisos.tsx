@@ -153,6 +153,9 @@ export function AvisoItem({ a, cliente, perfil, alCambiar, sinPlan = false }: {
               {a.presupuesto_enviado_en ? 'Cambiar fecha de envío' : 'Presupuesto enviado'}
             </button>
           )}
+          {a.plan_id && a.tipo !== 'PEDIDO_MANTENIMIENTO' && (
+            <Link className="boton secundario" to={`/salidas/nueva?aviso=${a.id}`}>Preparar salida con este aviso</Link>
+          )}
           <button className="secundario" onClick={() => { setError(null); setModo('cerrar') }}>Cerrar aviso</button>
         </div>
       )}

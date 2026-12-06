@@ -9,6 +9,7 @@ import { useCola } from '../lib/cola/ProveedorCola'
 import { hoyEnEspana } from '../lib/fechas'
 import { TituloSeccion } from '../componentes/ui/Seccion'
 import { Insignia, type TonoInsignia } from '../componentes/ui/Piezas'
+import { TableroTaller } from './TableroTaller'
 import { claseEstado, fechaCorta } from '../lib/vencimientos'
 import { leerMovimientos, textosMovimiento, type Movimientos } from '../lib/movimientosEquipos'
 import {
@@ -96,6 +97,8 @@ export function Equipos({ cliente, perfil }: { cliente: SupabaseClient; perfil: 
     situacion: params.get('situacion') ?? '', tipo: params.get('tipo') ?? '',
     sinTecnico: params.get('sin_tecnico') === '1', conTrabajo: params.get('con_trabajo') === '1', texto: params.get('buscar') ?? '',
   }
+  const tablero = params.get('vista') === 'tablero'
+  const zona = params.get('zona') ?? ''
   const poner = (k: string, v: string) => { const n = new URLSearchParams(params); if (v) n.set(k, v); else n.delete(k); setParams(n, { replace: true }) }
   const [filas, setFilas] = useState<FilaEquipo[] | { error: string } | null>(null)
   const [intento, setIntento] = useState(0)
@@ -119,14 +122,18 @@ export function Equipos({ cliente, perfil }: { cliente: SupabaseClient; perfil: 
   const visibles = useMemo(() => (Array.isArray(filas) ? ordenarEquipos(filtrarEquipos(filas, filtro)) : []),
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [filas, filtro.situacion, filtro.tipo, filtro.sinTecnico, filtro.conTrabajo, filtro.texto])
-  const hayFiltros = !!(filtro.situacion || filtro.tipo || filtro.sinTecnico || filtro.conTrabajo || filtro.texto)
+  const hayFiltros = !!(zona || filtro.situacion || filtro.tipo || filtro.sinTecnico || filtro.conTrabajo || filtro.texto)
 
   return (
     <section className="equipos-situacion">
       <div className="titulo-con-accion">
         <TituloSeccion etiqueta="Las tres preguntas" titulo="Equipos"
           sub="Dónde está cada equipo, qué le queda a su trabajo y cuándo vence su plan." />
-        <button className="secundario" onClick={() => setIntento((n) => n + 1)} disabled={filas === null}>Actualizar</button>
+        <span className="acciones-titulo">
+          <button type="button" className={tablero ? 'secundario' : ''} aria-pressed={!tablero} onClick={() => poner('vista', '')}>Lista</button>
+          {' '}<button type="button" className={tablero ? '' : 'secundario'} aria-pressed={tablero} onClick={() => poner('vista', 'tablero')}>Tablero</button>
+          {' '}<button className="secundario" onClick={() => setIntento((n) => n + 1)} disabled={filas === null}>Actualizar</button>
+        </span>
       </div>
       <form className="filtros" role="search" onSubmit={(e) => e.preventDefault()}>
         <label>Dónde está
@@ -142,6 +149,14 @@ export function Equipos({ cliente, perfil }: { cliente: SupabaseClient; perfil: 
             <option value="REPARACION">Reparación</option>
           </select>
         </label>
+        {tablero && Array.isArray(filas) && (
+          <label>Zona
+            <select value={zona} onChange={(e) => poner('zona', e.target.value)}>
+              <option value="">Todas</option>
+              {[...new Set(filas.map((x) => x.zona_codigo).filter((z): z is string => !!z))].sort().map((z) => <option key={z} value={z}>{z}</option>)}
+            </select>
+          </label>
+        )}
         <label className="buscar">Buscar
           <input type="search" placeholder="Plan, cliente, centro, población, modelo o nº de serie" value={filtro.texto}
             onChange={(e) => poner('buscar', e.target.value)} />
@@ -153,6 +168,7 @@ export function Equipos({ cliente, perfil }: { cliente: SupabaseClient; perfil: 
 
       {filas === null ? <p className="suave">Cargando los equipos…</p>
         : !Array.isArray(filas) ? <p className="error" role="alert">No se han podido leer los equipos: {filas.error}</p>
+        : tablero ? <TableroTaller filas={visibles} zona={zona} tecnico={tecnico} />
         : (
           <>
             <p className="suave" aria-live="polite">

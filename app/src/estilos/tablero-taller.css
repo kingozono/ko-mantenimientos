@@ -1,0 +1,8 @@
+/* Tablero del taller: columnas por situación dentro de Equipos */
+.tablero-taller { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: var(--esp-3); align-items: start; }
+.tablero-taller .columna-tablero { background: var(--color-fondo); border: 1px solid var(--color-borde); border-radius: var(--radio-tarjeta); padding: var(--esp-3); }
+.tablero-taller .columna-tablero h2 { font-size: 1rem; margin: 0 0 var(--esp-3); display: flex; align-items: center; justify-content: space-between; gap: var(--esp-2); }
+.tablero-taller ul { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--esp-2); }
+.tablero-taller .tarjeta-tablero { background: #fff; border: 1px solid var(--color-borde); border-radius: var(--radio); padding: var(--esp-2) var(--esp-3); }
+.tablero-taller .tarjeta-tablero p { margin: 0 0 var(--esp-1); }
+@media (max-width: 900px) { .tablero-taller { grid-template-columns: 1fr; } }

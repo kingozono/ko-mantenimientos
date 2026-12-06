@@ -8,11 +8,11 @@ Qué cubre ya la prueba automática (no sustituye a probar en el móvil):
 | Escenario | Automática | En el móvil |
 |---|---|---|
 | Modo avión con app cerrada | cola sin red y reenvío (`ColaSinRed`, `cola/*`) | pendiente |
-| Sesión caducada | la cola espera y no pierde lo anotado | pendiente |
-| Conflicto con la oficina | se guarda y decide la oficina | pendiente |
-| Aplazamiento enlazado | pgTAP de paradas | pendiente |
+| Sesión caducada | `SesionCaducada`, `cola/envio` | pendiente |
+| Conflicto con la oficina | pgTAP 014 (conflictos) | pendiente |
+| Aplazamiento enlazado | pgTAP 018 (paradas y su origen) | pendiente |
 | Retomar desde el taller (#30) | lista y terminar (`TerminarDesdeEquipos`) | pendiente |
-| Rectificar con motivo (#30) | `fn_rectificar` | pendiente |
+| Rectificar con motivo (#30) | pgTAP 011 (rectificación) | pendiente |
 | Foto sin cobertura (#41) | reintento sin duplicar (`cola/fotos`) | pendiente |
 
 ## Pruebas

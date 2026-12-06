@@ -5,10 +5,13 @@
 ## Situación del 06/12
 
 - Desde el 02/12 la cuenta de trabajo integra y aplica. Desde el 06/12 el revisor independiente es ChatGPT personal (dictamen sobre el último commit); Codex queda de apoyo no vinculante (decisión de administración, 06/12).
-- Integrados el 06/12: #214 (historial de Salidas), #216 (orden de Equipos) y #218 (Marcar terminado desde Equipos). Integrados desde el 03/12: #198 (Recogida con copia sin conexión), #199 (notas y horario del centro; migración aplicada en producción), #200, #201 (hoja de ruta en PDF con recortes visibles), #203, #205 (decisión: orden del pedido y la llamada), #207 (contraseña olvidada), #208 (marcas «visita confirmada / pedido hecho»), #210 (avisos a salida).
+- Integrados el 06/12: #214 (historial de Salidas), #216 (orden de Equipos), #218 (Marcar terminado desde Equipos), #221 (tablero del taller en Equipos), #223 (cerrar salida y llegada al taller) y #224 (consulta de verificación de restauración). Integrados desde el 03/12: #198 (Recogida con copia sin conexión), #199 (notas y horario del centro; migración aplicada en producción), #200, #201 (hoja de ruta en PDF con recortes visibles), #203, #205 (decisión: orden del pedido y la llamada), #207 (contraseña olvidada), #208 (marcas «visita confirmada / pedido hecho»), #210 (avisos a salida).
 - Contraseña olvidada (#206): validada por administración el 06/12; redirecciones de Supabase Auth comprobadas.
 - Decisión 06/12: normalmente se llama y después se hace el pedido, pero se puede hacer antes sin bloqueo; cada parada muestra visita y pedido.
-- Pendiente de que administración lo pruebe: marcas de pedido y visita (#208), avisos a salida (#210), #30.
+- **Migración pendiente de aprobado:** `20261206140000_cierre_salida.sql` (#222) está integrada pero **no aplicada en producción**; el botón «Cerrar salida» no funciona hasta entonces.
+- **#43:** el procedimiento y la consulta de verificación están integrados; la restauración aislada **no se ha hecho** y no está validada.
+- **#153:** implementación terminada (#181, #185, #186); queda la prueba funcional de permisos de planos, configuración y mediciones por administración.
+- Pendiente de que administración lo pruebe: tablero (#221), marcas de pedido y visita (#208), avisos a salida (#210), #30.
 - Aplazado: #45 (cuenta de pago de Google), pruebas de #188 y #197 hasta tener un intercambio real.
 - Pendiente de decisión con aprobado: acción propia «Presupuesto» en la parada (cambio de esquema); regla de GitHub para exigir el check `dictamen` y la resolución de conversaciones.
 

@@ -13,11 +13,12 @@ import { hoyEnEspana } from '../lib/fechas'
 const configOk = { ok: true as const, url: 'https://ejemplo.supabase.co', clave: 'sb_publishable_ficticia' }
 const sinRed = { data: null, error: { message: 'TypeError: Failed to fetch' }, status: 0 }
 
-function montar(rol: string) {
+function montar(rol: string, buscables = true) {
   const almacen = new AlmacenMemoria()
   const p = tablasPaneles()
-  p.v_equipos_situacion = p.v_equipos_situacion.map((r, i) => ({ ...r, fila_id: r.fila_id ?? 100 + i }))
-  const f = clienteFalso({ sesionInicial: true, tablas: { ...p, v_vencimientos: VISTA, centros: CENTROS, zonas: ZONAS }, rpc: async () => sinRed,
+  // Contrato real de la vista: fila_id solo en los bloques sin identificar; en los identificados es null.
+  const trabajo_equipos = !buscables ? [] : [{ id: 501, trabajo_id: 82, equipo_id: 903, anulado: false }, { id: 502, trabajo_id: 81, equipo_id: 901, anulado: false }]
+  const f = clienteFalso({ sesionInicial: true, tablas: { ...p, trabajo_equipos, v_vencimientos: VISTA, centros: CENTROS, zonas: ZONAS }, rpc: async () => sinRed,
     perfil: { nombre: 'Persona ficticia', rol, activo: true } })
   render(<MemoryRouter initialEntries={['/equipos']}><App config={configOk} cliente={f.cliente} almacen={almacen} /></MemoryRouter>)
   return { almacen }
@@ -51,9 +52,30 @@ describe('Equipos · Marcar terminado', () => {
     expect(within(r).getByLabelText('Terminado el')).toHaveValue(hoyEnEspana())
     await u.click(within(r).getByRole('button', { name: 'Confirmar' }))
     await waitFor(async () => expect((await almacen.todas()).map((a) => [a.operacion, a.args])).toEqual([
-      ['trabajo_equipo_terminar', { trabajo_equipo_id: 102, fecha: hoyEnEspana() }],
+      ['trabajo_equipo_terminar', { trabajo_equipo_id: 501, fecha: hoyEnEspana() }],
     ]))
     expect(await within(r).findByRole('status')).toHaveTextContent('Anotado: terminado el')
+  })
+
+  it('un bloque sin identificar usa la fila que da la vista, sin buscarla', async () => {
+    const { almacen } = montar('administracion')
+    await screen.findByText('Generador ficticio B · nº FIC-903')
+    const u = userEvent.setup()
+    const r = screen.getByText('2 equipos sin identificar').closest('tr') as HTMLElement
+    await u.click(within(r).getByRole('button', { name: 'Marcar terminado' }))
+    await u.click(within(r).getByRole('button', { name: 'Confirmar' }))
+    await waitFor(async () => expect((await almacen.todas()).map((a) => a.args)).toEqual([{ trabajo_equipo_id: 77, fecha: hoyEnEspana() }]))
+  })
+
+  it('si no encuentra la fila del equipo en su trabajo, no anota y lo dice', async () => {
+    const { almacen } = montar('administracion', false)
+    await screen.findByText('Generador ficticio B · nº FIC-903')
+    const u = userEvent.setup()
+    const r = fila('Generador ficticio B · nº FIC-903')
+    await u.click(within(r).getByRole('button', { name: 'Marcar terminado' }))
+    await u.click(within(r).getByRole('button', { name: 'Confirmar' }))
+    expect(await within(r).findByRole('alert')).toHaveTextContent('No se encuentra la fila de este equipo')
+    expect(await almacen.todas()).toEqual([])
   })
 
   it('cancelar no anota nada', async () => {

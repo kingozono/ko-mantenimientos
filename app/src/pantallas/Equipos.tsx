@@ -31,10 +31,10 @@ const nombreEquipo = (f: FilaEquipo) => (f.equipo_id != null
 
 /** Equipos que se pueden terminar desde aquí: en camino, en el taller o a medias, con trabajo visible. */
 const SE_TERMINA: Situacion[] = ['RECOGIDO', 'EN_TALLER', 'PARCIAL']
-export const sePuedeTerminar = (f: FilaEquipo) => f.trabajo_visible && f.fila_id != null && f.trabajo_id != null && SE_TERMINA.includes(f.situacion)
+export const sePuedeTerminar = (f: FilaEquipo) => f.trabajo_visible && f.trabajo_id != null && (f.fila_id != null || f.equipo_id != null) && SE_TERMINA.includes(f.situacion)
 
 /** «Marcar terminado»: termina toda la fila con la fecha elegida (hoy por defecto) por la cola de anotaciones. */
-function AccionTerminar({ fila: f }: { fila: FilaEquipo }) {
+function AccionTerminar({ cliente, fila: f }: { cliente: SupabaseClient; fila: FilaEquipo }) {
   const { anotar } = useCola()
   const [abierto, setAbierto] = useState(false)
   const [fecha, setFecha] = useState(hoyEnEspana())
@@ -47,7 +47,15 @@ function AccionTerminar({ fila: f }: { fila: FilaEquipo }) {
     if (!fecha || fecha > hoyEnEspana()) { setError('La fecha no puede ser futura.'); return }
     setOcupado(true); setError(null)
     try {
-      await anotar('trabajo_equipo_terminar', { trabajo_equipo_id: f.fila_id, fecha },
+      // La vista da fila_id solo en los bloques sin identificar; en un equipo identificado se busca su fila en el trabajo.
+      let filaId = f.fila_id
+      if (filaId == null) {
+        const r = await cliente.from('trabajo_equipos').select('id').eq('trabajo_id', f.trabajo_id).eq('equipo_id', f.equipo_id).eq('anulado', false)
+        const filas = (r.data ?? []) as { id: number }[]
+        if (r.error || filas.length !== 1) throw new Error('No se encuentra la fila de este equipo en su trabajo. Vuelve a intentarlo o termínalo en Taller.')
+        filaId = filas[0].id
+      }
+      await anotar('trabajo_equipo_terminar', { trabajo_equipo_id: filaId, fecha },
         `Terminado · ${nombreEquipo(f)} · ${f.plan_id} · trabajo ${f.trabajo_id}`)
       setHecho(true)
     } catch (e) { setError((e as Error).message) } finally { setOcupado(false) }
@@ -189,7 +197,7 @@ export function Equipos({ cliente, perfil }: { cliente: SupabaseClient; perfil: 
                             {' '}{f.cliente}{f.centro ? <span className="suave"> · {f.centro}</span> : null}
                           </span>
                         </td>
-                        {puedeAnotar && <td data-etiqueta="Acción">{sePuedeTerminar(f) ? <AccionTerminar fila={f} /> : null}</td>}
+                        {puedeAnotar && <td data-etiqueta="Acción">{sePuedeTerminar(f) ? <AccionTerminar cliente={cliente} fila={f} /> : null}</td>}
                       </tr>
                     )
                   })}

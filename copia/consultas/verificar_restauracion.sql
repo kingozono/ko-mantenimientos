@@ -24,7 +24,7 @@ select max(registrado_en) as ultimo_evento from public.eventos;
 select rol, count(*) filter (where activo) as activos from public.usuarios group by rol order by 1;
 select count(*) as cuentas_auth_sin_perfil from auth.users u where not exists (select 1 from public.usuarios p where p.id = u.id);
 
-\echo '5. Permisos: el técnico solo ve sus trabajos (ajenos visibles debe ser 0)'
+\echo '5. Permisos: el técnico solo ve sus trabajos (ajenos = asignados a otro técnico; deben ser 0; los sin asignar sí los ve)'
 do $$
 declare v_tec uuid; v_propios int; v_visibles int; v_ajenos int;
 begin
@@ -33,7 +33,7 @@ begin
   select count(*) into v_propios from public.trabajos where tecnico_id = v_tec;
   perform set_config('request.jwt.claims', json_build_object('sub', v_tec, 'role', 'authenticated')::text, true);
   set local role authenticated;
-  select count(*), count(*) filter (where tecnico_id is distinct from v_tec) into v_visibles, v_ajenos from public.trabajos;
+  select count(*), count(*) filter (where tecnico_id is not null and tecnico_id <> v_tec) into v_visibles, v_ajenos from public.trabajos;
   reset role;
   raise notice 'Técnico: trabajos propios=%, visibles=%, ajenos visibles=% (debe ser 0)', v_propios, v_visibles, v_ajenos;
 end $$;

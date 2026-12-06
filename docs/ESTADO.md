@@ -4,8 +4,8 @@
 
 ## Situación del 06/12
 
-- Desde el 02/12 la cuenta de trabajo integra y aplica. Revisión independiente: Codex en los PR de Claude; si Codex agota su cupo, dictamen de Chat sobre el último commit.
-- Integrados desde el 03/12: #198 (Recogida con copia sin conexión), #199 (notas y horario del centro; migración aplicada en producción), #200, #201 (hoja de ruta en PDF con recortes visibles), #203, #205 (decisión: orden del pedido y la llamada), #207 (contraseña olvidada), #208 (marcas «visita confirmada / pedido hecho»), #210 (avisos a salida).
+- Desde el 02/12 la cuenta de trabajo integra y aplica. Desde el 06/12 el revisor independiente es ChatGPT personal (dictamen sobre el último commit); Codex queda de apoyo no vinculante (decisión de administración, 06/12).
+- Integrados el 06/12: #214 (historial de Salidas), #216 (orden de Equipos) y #218 (Marcar terminado desde Equipos). Integrados desde el 03/12: #198 (Recogida con copia sin conexión), #199 (notas y horario del centro; migración aplicada en producción), #200, #201 (hoja de ruta en PDF con recortes visibles), #203, #205 (decisión: orden del pedido y la llamada), #207 (contraseña olvidada), #208 (marcas «visita confirmada / pedido hecho»), #210 (avisos a salida).
 - Contraseña olvidada (#206): validada por administración el 06/12; redirecciones de Supabase Auth comprobadas.
 - Decisión 06/12: normalmente se llama y después se hace el pedido, pero se puede hacer antes sin bloqueo; cada parada muestra visita y pedido.
 - Pendiente de que administración lo pruebe: marcas de pedido y visita (#208), avisos a salida (#210), #30.
@@ -58,15 +58,12 @@ Las pantallas de avisos (#114) y preparación de pedidos (#118) están integrada
 |---|---|---|
 | #38 | Historial de albaranes (para proponer precios) | Falta la exportación del ERP con la columna «Envío» |
 
-## Reparto de trabajo
+## Reparto de trabajo (desde el 06/12/2026)
 
-- **Claude personal**: toda la programación de la web (pantallas, lógica del navegador y diseño visual). Abre los PR en cuanto están listos, sin esperar autorización previa (decisión de administración del 02/12). No toca base de datos, migraciones, seguridad, workflows, guardia ni datos reales.
-- **ChatGPT de trabajo**:
-  - integración de PR;
-  - base de datos y migraciones, aplicadas en Supabase;
-  - seguridad, Cloudflare y Actions;
-  - datos reales (carga y cuadre);
-  - este documento y preparar las decisiones.
+- **Claude de trabajo**: implementa, corrige, integra por squash cuando se cumplen las condiciones de `CLAUDE.md` y aplica las migraciones autorizadas (cada una con su «aprobado» y la copia del día).
+- **ChatGPT personal**: revisor independiente; publica `Dictamen sobre <SHA completo>: APROBABLE` o `NO APROBABLE` en el PR.
+- **Codex**: revisor de apoyo no vinculante (P0/P1 que se atienden igualmente).
+- **Administración**: decide, aprueba lo que exige «aprobado» y prueba las pantallas por tandas.
 
 ## Te toca a ti (administración)
 

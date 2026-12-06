@@ -17,9 +17,9 @@ const TONO: Record<Situacion, TonoInsignia> = {
   EN_CLIENTE: 'neutra', RECOGIDO: 'info', EN_TALLER: 'info', PARCIAL: 'aviso', TERMINADO: 'ok', ENTREGADO: 'ok',
 }
 const SITUACIONES: { valor: string; texto: string }[] = [
-  { valor: 'RECOGIDO', texto: 'Recogidos' }, { valor: 'EN_TALLER', texto: 'En el taller' }, { valor: 'PARCIAL', texto: 'A medias' },
-  { valor: POR_ENTREGAR, texto: 'Por entregar' }, { valor: 'TERMINADO', texto: 'Terminados (taller o centro)' },
-  { valor: 'EN_CLIENTE', texto: 'En el cliente' }, { valor: 'ENTREGADO', texto: 'Entregados' },
+  { valor: 'EN_CLIENTE', texto: 'En el cliente' }, { valor: 'RECOGIDO', texto: 'Recogidos' }, { valor: 'EN_TALLER', texto: 'En el taller' },
+  { valor: 'PARCIAL', texto: 'A medias' }, { valor: POR_ENTREGAR, texto: 'Por entregar' },
+  { valor: 'TERMINADO', texto: 'Terminados (taller o centro)' }, { valor: 'ENTREGADO', texto: 'Entregados' },
 ]
 const MAX = 300
 

@@ -6,7 +6,8 @@ import type { SupabaseClient } from '@supabase/supabase-js'
 // (lib/ruta.ts la reexporta: una sola copia.)
 export type Accion = 'RECOGIDA' | 'ENTREGA' | 'MANTENIMIENTO_CENTRO' | 'REPARACION'
 
-export { hoyEnEspana } from './fechas'
+import { hoyEnEspana } from './fechas'
+export { hoyEnEspana }
 
 export type EstadoSalida = 'PREPARADA' | 'CONFIRMADA' | 'EN_CURSO' | 'CERRADA' | 'ANULADA'
 
@@ -62,9 +63,16 @@ export async function ultimoTecnico(cliente: SupabaseClient): Promise<string | n
   return r[0]?.tecnico_id ?? null
 }
 
-export async function listarSalidas(cliente: SupabaseClient, desde: string): Promise<ResumenSalida[]> {
-  const salidas = comprobar(await cliente.from('salidas').select('id, fecha, tecnico_id, estado')
-    .gte('fecha', desde).neq('estado', 'ANULADA').order('fecha').order('id')) as Omit<ResumenSalida, 'paradas'>[]
+export type FiltroSalidas = { desde: string; hasta?: string; anuladas?: boolean }
+
+/** Salidas entre dos fechas (inclusive). Por defecto, sin las anuladas; las futuras de la más próxima a la más lejana y el pasado de la más reciente a la más antigua. */
+export async function listarSalidas(cliente: SupabaseClient, filtro: string | FiltroSalidas): Promise<ResumenSalida[]> {
+  const f: FiltroSalidas = typeof filtro === 'string' ? { desde: filtro } : filtro
+  let q = cliente.from('salidas').select('id, fecha, tecnico_id, estado').gte('fecha', f.desde)
+  if (f.hasta) q = q.lte('fecha', f.hasta)
+  if (!f.anuladas) q = q.neq('estado', 'ANULADA')
+  const descendente = f.desde < hoyEnEspana()
+  const salidas = comprobar(await q.order('fecha', { ascending: !descendente }).order('id', { ascending: !descendente })) as Omit<ResumenSalida, 'paradas'>[]
   if (salidas.length === 0) return []
   const paradas = comprobar(await cliente.from('paradas').select('salida_id').in('salida_id', salidas.map((s) => s.id))) as { salida_id: number }[]
   return salidas.map((s) => ({ ...s, paradas: paradas.filter((p) => p.salida_id === s.id).length }))

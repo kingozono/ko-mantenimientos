@@ -1,7 +1,7 @@
 // Oficina: llamadas del día anterior (#27). Marcar cada visita como confirmada, sin respuesta o
 // aplazada; la aplazada se reprograma enlazada y sigue visible. Las demás conservan su cita.
 import { useCallback, useEffect, useState } from 'react'
-import { useSearchParams } from 'react-router-dom'
+import { Link, useSearchParams } from 'react-router-dom'
 import type { SupabaseClient } from '@supabase/supabase-js'
 import { aplazar, cargarLlamadas, marcar, type ParadaLlamada, type SalidaLlamadas } from '../lib/llamadas'
 import { hoyEnEspana, sumarDias } from '../lib/fechas'
@@ -101,7 +101,9 @@ export function Llamadas({ cliente }: { cliente: SupabaseClient }) {
       {error && <p className="error" role="alert">{error}</p>}
       {aviso && <p className="aviso-linea" role="status">{aviso}</p>}
       {salidas === null && !error && <p className="suave">Cargando…</p>}
-      {salidas && salidas.length === 0 && <p>No hay salidas el {fechaCorta(fecha)}.</p>}
+      {salidas && salidas.length === 0 && (
+        <p>No hay salidas el {fechaCorta(fecha)}. <Link to={`/salidas?desde=${fecha}&hasta=${fecha}`}>Ver salidas de esa fecha</Link></p>
+      )}
       {salidas && salidas.length > 0 && <p className="suave">{porLlamar === 0 ? 'Todas las visitas están confirmadas o aplazadas.' : `${porLlamar} por llamar o sin respuesta.`}</p>}
       {salidas?.map((s) => (
         <div key={s.id} className="bloque-salida">

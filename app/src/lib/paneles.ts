@@ -116,11 +116,19 @@ export function filtrarEquipos(filas: FilaEquipo[], f: FiltroEquipos): FilaEquip
   )
 }
 
-/** Orden: primero lo que está fuera del cliente (lo que más se pregunta), después por prioridad y plan. */
+/**
+ * Orden por el avance del proceso (decisión 06/12/2026): en el cliente, recogidos, en el taller, a medias,
+ * por entregar (terminado en el taller), terminado en el centro y, el último, entregados.
+ * Dentro de cada situación, por prioridad y plan.
+ */
+export function pesoSituacion(x: Pick<FilaEquipo, 'situacion' | 'donde_se_hace'>): number {
+  if (x.situacion === 'TERMINADO') return x.donde_se_hace === 'TALLER' ? 4 : 5
+  const peso: Record<Exclude<Situacion, 'TERMINADO'>, number> = { EN_CLIENTE: 0, RECOGIDO: 1, EN_TALLER: 2, PARCIAL: 3, ENTREGADO: 6 }
+  return peso[x.situacion]
+}
 export function ordenarEquipos(filas: FilaEquipo[]): FilaEquipo[] {
-  const peso: Record<Situacion, number> = { RECOGIDO: 0, EN_TALLER: 1, PARCIAL: 2, TERMINADO: 3, EN_CLIENTE: 4, ENTREGADO: 5 }
   const p = (x: FilaEquipo) => (x.prioridad ? Number(x.prioridad.slice(1)) : 9)
-  return [...filas].sort((a, b) => peso[a.situacion] - peso[b.situacion] || p(a) - p(b) || a.plan_id.localeCompare(b.plan_id)
+  return [...filas].sort((a, b) => pesoSituacion(a) - pesoSituacion(b) || p(a) - p(b) || a.plan_id.localeCompare(b.plan_id)
     || (a.equipo_id ?? 0) - (b.equipo_id ?? 0))
 }
 

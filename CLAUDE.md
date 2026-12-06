@@ -22,11 +22,11 @@ KO-MTO: app web de mantenimientos (Supabase + web en Cloudflare). Lee `docs/DECI
 ## Flujo (desde el 02/12/2026: la cuenta de trabajo integra y aplica)
 
 1. Encargo → rama → cambio + pruebas → PR (`Closes #n`).
-2. Esperar Actions (`guardia-datos`, `pruebas-bd`, `pruebas-app`) y la revisión del **último commit** por Claude personal en los PR de ChatGPT y por Codex en los de Claude.
+2. Esperar Actions (`guardia-datos`, `pruebas-bd`, `pruebas-app`) y el dictamen del revisor independiente sobre el **último commit**: desde el 06/12/2026 es **ChatGPT personal**, que publica `Dictamen sobre <SHA completo>: APROBABLE` o `NO APROBABLE`. Cuando un PR está listo, se deja en él el encargo, el SHA completo y las comprobaciones hechas. Durante la transición, la revisión de ChatGPT de trabajo sigue activa hasta comprobar el primer dictamen publicado desde la cuenta personal; después queda un único flujo de revisión.
 3. Si hay P0/P1: corregir, responder al comentario, resolver la conversación y pedir de nuevo la revisión independiente del último commit. Máximo 3 vueltas; si persiste, decisión para administración en 5 líneas con las dos posturas.
 4. **La cuenta de trabajo integra** (squash) solo si se cumplen las cuatro condiciones:
    - pruebas en verde;
-   - el revisor independiente correspondiente revisó el último commit sin P0/P1;
+   - el revisor independiente (ChatGPT personal) publicó APROBABLE sobre el último commit, sin P0/P1;
    - todas las conversaciones resueltas;
    - para cualquier cambio sujeto a «aprobado», consta el permiso expreso de administración.
 5. La cuenta de trabajo aplica cada migración integrada en `main` a producción, con texto idéntico, «aprobado» expreso para esa migración y copia del día confirmada. Después pasa el asesor de seguridad y registra el resultado. La IA no usa `ko-mantenimientos-pruebas`.

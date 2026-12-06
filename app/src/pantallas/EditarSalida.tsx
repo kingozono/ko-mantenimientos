@@ -6,7 +6,7 @@ import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import { haceDeTecnico, useSesion } from '../lib/sesion'
 import type { SupabaseClient } from '@supabase/supabase-js'
 import {
-  accionPropuesta, cargarSalida, hoyEnEspana, cargarTecnicos, confirmarSalida, guardarSalida, mover, tecnicoPorDefecto, ultimoTecnico,
+  accionPropuesta, cargarSalida, hoyEnEspana, cargarTecnicos, cerrarSalida, confirmarSalida, guardarSalida, mover, tecnicoPorDefecto, ultimoTecnico,
   type Accion, type ParadaEdicion, type SalidaEdicion, type Tecnico,
 } from '../lib/salidas'
 import { cargarVencimientos, filtrar, ordenar, SIN_FILTROS, type Fila } from '../lib/vencimientos'
@@ -217,6 +217,24 @@ export function EditarSalida({ cliente }: { cliente: SupabaseClient }) {
     }
   }
 
+  async function cerrar() {
+    if (salida!.id === null) return
+    setOcupado(true)
+    setError(null)
+    try {
+      const n = await cerrarSalida(cliente, salida!.id)
+      const leida = await cargarSalida(cliente, salida!.id)
+      if (leida) setSalida(leida)
+      setAviso(n > 0
+        ? `Salida cerrada. ${n === 1 ? 'Ha llegado 1 equipo' : `Han llegado ${n} equipos`} al taller.`
+        : 'Salida cerrada. No había equipos recogidos que llegaran al taller.')
+    } catch (e) {
+      setError(`No se ha podido cerrar: ${(e as Error).message}`)
+    } finally {
+      setOcupado(false)
+    }
+  }
+
   const etiquetaPlan = (planId: string) => {
     const c = candidatos.find((x) => x.plan_id === planId)
     return c ? [c.cliente, c.centro].filter(Boolean).join(' · ') : ''
@@ -315,6 +333,12 @@ export function EditarSalida({ cliente }: { cliente: SupabaseClient }) {
             <button className="secundario" onClick={() => void confirmar()}
                     disabled={ocupado || anadiendo > 0 || salida.paradas.length === 0 || !salida.tecnico_id}>
               Confirmar salida
+            </button>
+          )}
+          {salida.estado === 'CONFIRMADA' && salida.id !== null && (
+            <button className="secundario" onClick={() => void cerrar()} disabled={ocupado || anadiendo > 0 || cambios}
+                    title="Cierra la salida y los equipos recogidos llegan al taller">
+              Cerrar salida
             </button>
           )}
         </div>

@@ -173,3 +173,13 @@ export async function guardarSalida(
 export async function confirmarSalida(cliente: SupabaseClient, id: number): Promise<void> {
   comprobar(await cliente.from('salidas').update({ estado: 'CONFIRMADA' }).eq('id', id).eq('estado', 'PREPARADA'))
 }
+
+/**
+ * Cerrar la salida (decisión 06/12/2026): la salida pasa a CERRADA y los equipos recogidos de sus paradas de
+ * recogida llegan solos al taller. Lo hace la base de datos en una sola operación (fn_salida_cerrar); devuelve
+ * cuántos equipos han llegado. Con la misma clave, repetir no cambia nada.
+ */
+export async function cerrarSalida(cliente: SupabaseClient, id: number, clave: string = crypto.randomUUID()): Promise<number> {
+  const r = await cliente.rpc('fn_salida_cerrar', { p_clave: clave, p_salida_id: id })
+  return Number(comprobar(r) ?? 0)
+}

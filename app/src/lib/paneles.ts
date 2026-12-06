@@ -3,6 +3,7 @@
 //   · v_equipos_situacion  una fila por equipo: dónde está, qué le queda a su trabajo y cuándo vence
 // Aquí no se recalcula nada: solo se filtra y se dice adónde lleva cada cifra.
 // Repositorio público: sin datos.
+import { hoyEnEspana } from './fechas'
 import type { SupabaseClient } from '@supabase/supabase-js'
 import { todas } from './vencimientos'
 
@@ -74,10 +75,31 @@ export type FilaEquipo = {
 }
 
 export function leerEquipos(cliente: SupabaseClient): Promise<FilaEquipo[]> {
-  return todas<FilaEquipo>(cliente, 'v_equipos_situacion', '*', 'plan_id')
+  // Los días de un equipo terminado cuentan desde que se terminó, no desde la última edición del registro.
+  return todas<FilaEquipo>(cliente, 'v_equipos_situacion', '*', 'plan_id').then((filas) => {
+    const hoy = hoyEnEspana()
+    return filas.map((f) => {
+      const d = f.situacion === 'TERMINADO' ? desdeCuando(f, hoy) : null
+      return d ? { ...f, dias_en_situacion: d.dias } : f
+    })
+  })
 }
 
 /** Dónde está, dicho para la oficina. Sin acceso al trabajo, solo «En el taller» o «En el cliente». */
+/**
+ * Desde cuándo está el equipo así. Terminado: la fecha en que se terminó (no la de la última edición del registro);
+ * si no, la de la situación. Devuelve días y fecha AAAA-MM-DD, en hora de España.
+ */
+export function desdeCuando(f: Pick<FilaEquipo, 'situacion' | 'terminado_en' | 'situacion_desde' | 'dias_en_situacion'>, hoy: string): { dias: number; fecha: string } | null {
+  const bruta = f.situacion === 'TERMINADO' && f.terminado_en ? f.terminado_en : f.situacion_desde
+  if (!bruta) return f.dias_en_situacion != null ? { dias: f.dias_en_situacion, fecha: '' } : null
+  const fecha = bruta.length > 10
+    ? new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/Madrid', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date(bruta))
+    : bruta
+  const ms = (x: string) => { const [a, m, d] = x.split('-').map(Number); return Date.UTC(a, m - 1, d) }
+  return { dias: Math.max(0, Math.round((ms(hoy) - ms(fecha)) / 86400000)), fecha }
+}
+
 export function textoDonde(f: Pick<FilaEquipo, 'situacion' | 'donde_se_hace' | 'trabajo_visible'>): string {
   if (!f.trabajo_visible) return f.situacion === 'EN_CLIENTE' ? 'En el cliente' : 'En el taller'
   switch (f.situacion) {

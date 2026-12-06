@@ -13,7 +13,7 @@ import { TableroTaller } from './TableroTaller'
 import { claseEstado, fechaCorta } from '../lib/vencimientos'
 import { leerMovimientos, textosMovimiento, type Movimientos } from '../lib/movimientosEquipos'
 import {
-  POR_ENTREGAR, filtrarEquipos, leerEquipos, ordenarEquipos, textoDonde, type FilaEquipo, type FiltroEquipos, type Situacion,
+  POR_ENTREGAR, desdeCuando, filtrarEquipos, leerEquipos, ordenarEquipos, textoDonde, type FilaEquipo, type FiltroEquipos, type Situacion,
 } from '../lib/paneles'
 
 const TONO: Record<Situacion, TonoInsignia> = {
@@ -119,6 +119,7 @@ export function Equipos({ cliente, perfil }: { cliente: SupabaseClient; perfil: 
     return () => { vivo = false }
   }, [cliente, intento])
 
+  const hoy = hoyEnEspana()
   const visibles = useMemo(() => (Array.isArray(filas) ? ordenarEquipos(filtrarEquipos(filas, filtro)) : []),
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [filas, filtro.situacion, filtro.tipo, filtro.sinTecnico, filtro.conTrabajo, filtro.texto])
@@ -193,10 +194,17 @@ export function Equipos({ cliente, perfil }: { cliente: SupabaseClient; perfil: 
                         </td>
                         <td data-etiqueta="Dónde está">
                           <span className="valor">
+                            {(() => {
+                              const desde = f.trabajo_visible && f.situacion !== 'EN_CLIENTE' ? desdeCuando(f, hoy) : null
+                              return (
+                                <>
+                                  {enlace && <Link to={enlace}>{f.trabajo_tipo === 'REPARACION' ? 'Reparación' : 'Trabajo'} {f.trabajo_id}</Link>}
+                                  {desde && <span className="suave pequeno"> desde hace {desde.dias === 1 ? '1 día' : `${desde.dias} días`}{desde.fecha ? ` (${fechaCorta(desde.fecha)})` : ''}</span>}
+                                  {(enlace || desde) && <br />}
+                                </>
+                              )
+                            })()}
                             <Insignia tono={f.trabajo_visible ? TONO[f.situacion] : 'neutra'}>{textoDonde(f)}</Insignia>
-                            {f.trabajo_visible && f.dias_en_situacion != null && f.situacion !== 'EN_CLIENTE' &&
-                              <span className="suave pequeno"> desde hace {f.dias_en_situacion === 1 ? '1 día' : `${f.dias_en_situacion} días`}</span>}
-                            {enlace && <> · <Link to={enlace}>{f.trabajo_tipo === 'REPARACION' ? 'Reparación' : 'Trabajo'} {f.trabajo_id}</Link></>}
                           </span>
                         </td>
                         <td data-etiqueta="Qué queda"><span className="valor">{queQueda(f)}</span></td>

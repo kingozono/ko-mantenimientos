@@ -176,20 +176,21 @@ export function borrarCopiaRecogida() {
 }
 
 // ----------------------------------------------------------------- recibir en taller (#238)
-// Reutiliza la operación existente `trabajo_equipo_situacion` (fn_trabajo_equipo_situacion): pasa la fila a
-// EN_TALLER con nota y evento, idempotente por clave. Sin migración. Una fila que ya no está RECOGIDA no la
-// vuelve a mover el cierre de salida (solo mueve RECOGIDO), así que no hay doble llegada.
+// Operación propia `trabajo_recibir` (fn_trabajo_recibir, paso 2): pasa a EN_TALLER una fila EN_CLIENTE o
+// RECOGIDO con el ORIGEN de la entrada como dato y notas; de un bloque se puede recibir solo una parte.
+// Idempotente por clave y en la cola del móvil. El cierre de salida solo mueve RECOGIDO: no hay doble llegada.
 
 export const SE_RECIBE: Situacion[] = ['EN_CLIENTE', 'RECOGIDO']
 
-/** Cómo ha llegado el equipo: solo texto de la nota del evento (no es un campo ni una regla nueva). */
-export const COMO_LLEGA = ['Lo trae el técnico', 'Lo trae el cliente', 'Mensajería'] as const
-export type ComoLlega = (typeof COMO_LLEGA)[number]
-
-export function notaRecepcion(como: ComoLlega, notas: string): string {
-  const n = notas.trim()
-  return `Recibido en taller · ${como}${n ? ` · ${n}` : ''}`
-}
+/** Origen de la entrada (decisión de administración 07/12/2026). «Otro» exige nota. */
+export type OrigenEntrada = 'CLIENTE_EN_PERSONA' | 'MENSAJERIA_CLIENTE' | 'RECOGIDA_AGENCIA' | 'TECNICO' | 'OTRO'
+export const ORIGENES_ENTRADA: { valor: OrigenEntrada; texto: string }[] = [
+  { valor: 'CLIENTE_EN_PERSONA', texto: 'Lo entrega el cliente en persona' },
+  { valor: 'MENSAJERIA_CLIENTE', texto: 'Mensajería del cliente' },
+  { valor: 'RECOGIDA_AGENCIA', texto: 'Recogida pedida a nuestra agencia' },
+  { valor: 'TECNICO', texto: 'Lo trae el técnico' },
+  { valor: 'OTRO', texto: 'Otro' },
+]
 
 /** ¿Se ofrece «Recibir en taller» en esta fila? Trabajo abierto de taller y fila aún sin llegar. */
 export function seOfreceRecibir(t: Pick<TrabajoRecogida, 'estado' | 'donde_se_hace'>, f: Pick<FilaEquipos, 'situacion'>): boolean {

@@ -19,6 +19,8 @@ const TEXTO_DETALLE: Record<string, string> = {
 
 export function FichaPlan({ cliente, perfil }: { cliente: SupabaseClient; perfil: Perfil }) {
   const campo = haceDeTecnico(perfil.rol)
+  // La oficina recibe equipos en el taller (decisión 07/12/2026, #238), sin el resto del trabajo de campo.
+  const soloRecibe = perfil.rol === 'oficina'
   const oficina = esOficina(perfil.rol)
   const admin = perfil.rol === 'administracion'
   const { planId = '' } = useParams()
@@ -93,7 +95,7 @@ export function FichaPlan({ cliente, perfil }: { cliente: SupabaseClient; perfil
         <>
           <h2>Trabajos</h2>
           <table className="lista">
-            <thead><tr><th>Trabajo</th><th>Tipo</th><th>Estado</th><th className="num">Alcance</th><th className="num">Terminados</th><th className="num">Pend. entrega</th><th className="num">Entregados</th>{campo && <th><span className="solo-lector">Registrar</span></th>}{oficina && <th><span className="solo-lector">Cerrar</span></th>}</tr></thead>
+            <thead><tr><th>Trabajo</th><th>Tipo</th><th>Estado</th><th className="num">Alcance</th><th className="num">Terminados</th><th className="num">Pend. entrega</th><th className="num">Entregados</th>{(campo || soloRecibe) && <th><span className="solo-lector">Registrar</span></th>}{oficina && <th><span className="solo-lector">Cerrar</span></th>}</tr></thead>
             <tbody>
               {trabajos.map((t) => (
                 <tr key={t.trabajo_id}>
@@ -104,6 +106,15 @@ export function FichaPlan({ cliente, perfil }: { cliente: SupabaseClient; perfil
                   <td data-etiqueta="Terminados" className="num"><span className="valor">{t.terminados}</span></td>
                   <td data-etiqueta="Pend. entrega" className="num"><span className="valor">{t.pendientes_entrega}</span></td>
                   <td data-etiqueta="Entregados" className="num"><span className="valor">{t.entregados}</span></td>
+                  {soloRecibe && (
+                    <td className="acciones-trabajo">
+                      {t.estado === 'ABIERTO' && (
+                        <span className="botones">
+                          <Link className="boton secundario" to={`/trabajos/${t.trabajo_id}/recogida`}>Recibir en taller</Link>
+                        </span>
+                      )}
+                    </td>
+                  )}
                   {campo && (
                     <td className="acciones-trabajo">
                       {/* Administración hace también el trabajo de campo (lo mismo que el técnico desde su ruta). */}

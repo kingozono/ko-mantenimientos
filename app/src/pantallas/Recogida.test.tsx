@@ -250,9 +250,15 @@ describe('Recogida', () => {
     await waitFor(async () => expect((await almacen.todas()).map((a) => a.operacion)).toEqual(['trabajo_recoger']))
   })
 
-  it('la oficina no la usa (es del técnico)', async () => {
-    montar(52, { rol: 'oficina' })
-    expect(await screen.findByRole('heading', { name: 'Solo para el técnico' })).toBeInTheDocument()
+  it('la oficina entra solo para recibir en el taller (#238): no recoge, no identifica, no cambia equipos', async () => {
+    const { almacen } = montar(52, { rol: 'oficina' })
+    await userEvent.click(await screen.findByRole('button', { name: 'Recibir en taller: 3 sin identificar' }))
+    expect(screen.queryByRole('button', { name: 'Registrar recogida' })).toBeNull()
+    expect(screen.queryByRole('heading', { name: /Identificar equipos/ })).toBeNull()
+    const form = screen.getByRole('form', { name: 'Recibir en taller: 3 sin identificar' })
+    await userEvent.click(within(form).getByLabelText('Lo entrega el cliente en persona'))
+    await userEvent.click(within(form).getByRole('button', { name: 'Recibir en taller' }))
+    await waitFor(async () => expect((await almacen.todas()).map((a) => a.operacion)).toEqual(['trabajo_recibir']))
   })
 })
 
@@ -443,20 +449,21 @@ describe('intercambio en la visita y sustitución en incidencia (#177)', () => {
     expect(screen.getByRole('button', { name: 'Intercambiar equipo: Generador ficticio A · nº FIC-0004' })).toBeInTheDocument()
   })
   describe('#238 · Recibir en taller', () => {
-    it('equipo que llega por mensajería: anota EN_TALLER con cómo llega y notas en la cola, y deja de ofrecerlo', async () => {
+    it('mensajería del cliente: anota «trabajo_recibir» con origen y notas en la cola, y deja de ofrecerlo', async () => {
       const { almacen } = montar(51)
       await userEvent.click(await screen.findByRole('button', { name: 'Recibir en taller: Generador ficticio A · nº FIC-0001' }))
       const form = screen.getByRole('form', { name: 'Recibir en taller: Generador ficticio A · nº FIC-0001' })
-      expect(within(form).getByLabelText('Lo trae el cliente')).toBeChecked()          // sin recoger: por defecto, el cliente
-      await userEvent.click(within(form).getByLabelText('Mensajería'))
-      await userEvent.type(within(form).getByLabelText('Notas (opcional)'), 'Caja ficticia')
+      expect(within(form).getByRole('button', { name: 'Recibir en taller' })).toBeDisabled()     // sin origen
+      expect(within(form).queryByLabelText(/Cuántos han llegado/)).toBeNull()                    // identificado: uno
+      await userEvent.click(within(form).getByLabelText('Mensajería del cliente'))
+      await userEvent.type(within(form).getByLabelText(/Notas/), 'Caja ficticia')
       await userEvent.click(within(form).getByRole('button', { name: 'Recibir en taller' }))
       await waitFor(async () => expect(await almacen.todas()).toHaveLength(1))
       const [a] = await almacen.todas()
-      expect(a).toMatchObject({ operacion: 'trabajo_equipo_situacion', estado: 'PENDIENTE' })
-      expect(a.args).toEqual({ trabajo_id: 51, trabajo_equipo_id: 1, situacion: 'EN_TALLER', nota: 'Recibido en taller · Mensajería · Caja ficticia' })
+      expect(a).toMatchObject({ operacion: 'trabajo_recibir', estado: 'PENDIENTE' })
+      expect(a.args).toEqual({ trabajo_id: 51, trabajo_equipo_id: 1, cantidad: null, origen_entrada: 'MENSAJERIA_CLIENTE', notas: 'Caja ficticia' })
       expect(screen.queryByRole('button', { name: 'Recibir en taller: Generador ficticio A · nº FIC-0001' })).toBeNull()
-      expect(screen.getByRole('button', { name: 'Recibir en taller: Generador ficticio A' })).toBeInTheDocument()   // la otra fila sigue
+      expect(screen.getByRole('button', { name: 'Recibir en taller: Generador ficticio A' })).toBeInTheDocument()
     })
 
     it('recogido que llega antes de cerrar la salida: por defecto «Lo trae el técnico»', async () => {
@@ -466,13 +473,23 @@ describe('intercambio en la visita y sustitución en incidencia (#177)', () => {
       expect(within(form).getByLabelText('Lo trae el técnico')).toBeChecked()
       await userEvent.click(within(form).getByRole('button', { name: 'Recibir en taller' }))
       await waitFor(async () => expect(await almacen.todas()).toHaveLength(1))
-      expect((await almacen.todas())[0].args).toMatchObject({ trabajo_equipo_id: 6, nota: 'Recibido en taller · Lo trae el técnico' })
+      expect((await almacen.todas())[0].args).toMatchObject({ trabajo_equipo_id: 6, cantidad: null, origen_entrada: 'TECNICO' })
     })
 
-    it('bloque sin identificar: avisa de que se recibe entero y cómo recibir solo una parte', async () => {
-      montar(52)
+    it('bloque: se reciben solo los que llegan (2 de 3); «Otro» exige nota; cantidad fuera de rango no vale', async () => {
+      const { almacen } = montar(52)
       await userEvent.click(await screen.findByRole('button', { name: 'Recibir en taller: 3 sin identificar' }))
-      expect(screen.getByText(/Se reciben los 3 a la vez\. Si solo llega una parte, identifica antes/)).toBeInTheDocument()
+      const form = screen.getByRole('form', { name: 'Recibir en taller: 3 sin identificar' })
+      await userEvent.click(within(form).getByLabelText('Otro'))
+      expect(within(form).getByRole('button', { name: 'Recibir en taller' })).toBeDisabled()
+      await userEvent.click(within(form).getByLabelText('Recogida pedida a nuestra agencia'))
+      const cuantos = within(form).getByLabelText(/Cuántos han llegado/)
+      await userEvent.clear(cuantos); await userEvent.type(cuantos, '4')
+      expect(within(form).getByRole('button', { name: 'Recibir en taller' })).toBeDisabled()
+      await userEvent.clear(cuantos); await userEvent.type(cuantos, '2')
+      await userEvent.click(within(form).getByRole('button', { name: 'Recibir en taller' }))
+      await waitFor(async () => expect(await almacen.todas()).toHaveLength(1))
+      expect((await almacen.todas())[0].args).toMatchObject({ trabajo_equipo_id: 3, cantidad: 2, origen_entrada: 'RECOGIDA_AGENCIA' })
     })
 
     it('no se ofrece en un trabajo que se hace en el centro ni en filas ya entregadas', async () => {
@@ -494,7 +511,7 @@ describe('intercambio en la visita y sustitución en incidencia (#177)', () => {
       await userEvent.click(screen.getByRole('button', { name: 'Recibir en taller: 1 sin identificar' }))
       await userEvent.click(within(screen.getByRole('form', { name: 'Recibir en taller: 1 sin identificar' })).getByRole('button', { name: 'Recibir en taller' }))
       await waitFor(async () => expect(await almacen.todas()).toHaveLength(1))
-      expect((await almacen.todas())[0]).toMatchObject({ operacion: 'trabajo_equipo_situacion', estado: 'PENDIENTE' })
+      expect((await almacen.todas())[0]).toMatchObject({ operacion: 'trabajo_recibir', estado: 'PENDIENTE' })
     })
   })
 })

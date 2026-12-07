@@ -13,9 +13,9 @@ import { FotosRegistro } from '../componentes/FotosRegistro'
 import { TituloSeccion } from '../componentes/ui/Seccion'
 import { Insignia, type TonoInsignia } from '../componentes/ui/Piezas'
 import {
-  cargarAyudaIdentificar, cargarTrabajo, COMO_LLEGA, guardarCopiaRecogida, leerCopiaRecogida, modeloDe, normalizar, notaRecepcion, resumenDetalle,
+  cargarAyudaIdentificar, cargarTrabajo, guardarCopiaRecogida, leerCopiaRecogida, modeloDe, normalizar, ORIGENES_ENTRADA, resumenDetalle,
   seOfreceRecibir, TEXTO_NIVEL, TEXTO_SITUACION, yaRecogido,
-  type AyudaIdentificar, type ComoLlega, type EquipoConocido, type TrabajoRecogida,
+  type AyudaIdentificar, type EquipoConocido, type OrigenEntrada, type TrabajoRecogida,
 } from '../lib/recogida'
 
 type Estado =
@@ -38,17 +38,23 @@ const CLASE: Record<Anotacion['estado'], string> = {
 export function Recogida({ cliente }: { cliente: SupabaseClient }) {
   const { estado: sesion } = useSesion()
   const { trabajoId } = useParams()
-  if (sesion.tipo !== 'dentro' || !haceDeTecnico(sesion.perfil.rol)) {
+  // La oficina también entra, pero solo para recibir equipos en el taller (decisión 07/12/2026, #238).
+  if (sesion.tipo !== 'dentro' || !(haceDeTecnico(sesion.perfil.rol) || sesion.perfil.rol === 'oficina')) {
     return <section><h1>Solo para el técnico</h1><p>Esta pantalla es del técnico (y de administración).</p></section>
   }
   // Una pantalla por usuario y trabajo: al cambiar de trabajo (o de cuenta) se monta otra, con el
   // borrador vacío, y las respuestas que lleguen de la anterior se descartan con ella.
-  return <PantallaRecogida key={`${sesion.perfil.id}:${trabajoId}`} cliente={cliente} trabajoId={Number(trabajoId)} usuarioId={sesion.perfil.id} />
+  return <PantallaRecogida key={`${sesion.perfil.id}:${trabajoId}`} cliente={cliente} trabajoId={Number(trabajoId)} usuarioId={sesion.perfil.id}
+    soloRecibir={!haceDeTecnico(sesion.perfil.rol)} />
 }
 
 const esSinRed = (m: string) => /failed to fetch|networkerror|network request failed|load failed/i.test(m) || !navigator.onLine
 
-function PantallaRecogida({ cliente, trabajoId, usuarioId }: { cliente: SupabaseClient; trabajoId: number; usuarioId: string }) {
+function PantallaRecogida({ cliente, trabajoId, usuarioId, soloRecibir = false }: {
+  cliente: SupabaseClient; trabajoId: number; usuarioId: string
+  /** Oficina: solo ve los equipos y «Recibir en taller» (no recoge, no identifica, no cambia equipos). */
+  soloRecibir?: boolean
+}) {
   const { anotaciones, anotar } = useCola()
   const [estado, setEstado] = useState<Estado>({ tipo: 'cargando' })
   const [aviso, setAviso] = useState<string | null>(null)
@@ -124,7 +130,8 @@ function PantallaRecogida({ cliente, trabajoId, usuarioId }: { cliente: Supabase
   const rechazoDe = (filaId: number) => cambios.find((a) => Number(a.args.trabajo_equipo_id) === filaId && a.estado === 'RECHAZADA')
   // Recepciones en el taller (#238) anotadas en este móvil: mientras no estén en los datos leídos, la fila
   // no se vuelve a ofrecer. Una rechazada se explica y se puede repetir.
-  const recepciones = delTrabajo.filter((a) => a.operacion === 'trabajo_equipo_situacion' && a.args.situacion === 'EN_TALLER')
+  const recepciones = delTrabajo.filter((a) => a.operacion === 'trabajo_recibir'
+    || (a.operacion === 'trabajo_equipo_situacion' && a.args.situacion === 'EN_TALLER'))
   const recepcionDe = (filaId: number) => recepciones.find((a) => Number(a.args.trabajo_equipo_id) === filaId
     && (a.estado === 'PENDIENTE' || a.estado === 'CONFLICTO' || (a.estado === 'REGISTRADA' && !reflejadas.has(a.clave))))
   const recepcionRechazada = (filaId: number) => recepciones.find((a) => Number(a.args.trabajo_equipo_id) === filaId && a.estado === 'RECHAZADA')
@@ -228,8 +235,10 @@ function PantallaRecogida({ cliente, trabajoId, usuarioId }: { cliente: Supabase
                       : <span>{f.cantidad} sin identificar</span>}
                     <Insignia tono={TONO_SITUACION[f.situacion] ?? 'neutra'}>{TEXTO_SITUACION[f.situacion]}</Insignia>
                   </div>
-                  <FotosRegistro tabla="trabajo_equipos" registroId={f.id}
-                    descripcion={`Foto · ${f.equipo_id != null ? (f.modelo ?? 'Equipo') : `${f.cantidad} sin identificar`} · ${etiqueta}`} />
+                  {!soloRecibir && (
+                    <FotosRegistro tabla="trabajo_equipos" registroId={f.id}
+                      descripcion={`Foto · ${f.equipo_id != null ? (f.modelo ?? 'Equipo') : `${f.cantidad} sin identificar`} · ${etiqueta}`} />
+                  )}
                   {f.retirado_equipo_id != null && (
                     <p className="pequeno" data-testid="equipo-retirado">
                       Intercambiado: retirado {texto(f.retirado_modelo ?? null, f.retirado_numero_serie ?? null)}, que va al almacén.
@@ -244,7 +253,7 @@ function PantallaRecogida({ cliente, trabajoId, usuarioId }: { cliente: Supabase
                   {rechazoDe(f.id) && !cambioDe(f.id) && (
                     <p className="error pequeno">No se aplicó «{rechazoDe(f.id)!.descripcion.split(' · ')[0]}»: {rechazoDe(f.id)!.ultimo_error}</p>
                   )}
-                  {f.equipo_id != null && trabajo.estado === 'ABIERTO' && !cambioDe(f.id) && f.retirado_equipo_id == null
+                  {!soloRecibir && f.equipo_id != null && trabajo.estado === 'ABIERTO' && !cambioDe(f.id) && f.retirado_equipo_id == null
                     && f.situacion === 'EN_CLIENTE' && (
                     <CambiarEquipo tipo={trabajo.tipo === 'REPARACION' ? 'sustituir' : 'intercambiar'}
                       trabajoId={trabajoId} filaId={f.id} retiradoId={f.equipo_id}
@@ -263,13 +272,13 @@ function PantallaRecogida({ cliente, trabajoId, usuarioId }: { cliente: Supabase
                     <RecibirEnTaller nombre={f.equipo_id != null ? texto(f.modelo, f.numero_serie) : `${f.cantidad} sin identificar`}
                       bloque={f.equipo_id == null && f.cantidad > 1 ? f.cantidad : null} recogido={f.situacion === 'RECOGIDO'}
                       desactivado={ocupado}
-                      alRecibir={(como, notas) => hacer(
-                        () => anotar('trabajo_equipo_situacion',
-                          { trabajo_id: trabajoId, trabajo_equipo_id: f.id, situacion: 'EN_TALLER', nota: notaRecepcion(como, notas) },
-                          `Recibido en taller · ${f.equipo_id != null ? texto(f.modelo, f.numero_serie) : `${f.cantidad} sin identificar`} · ${etiqueta}`),
+                      alRecibir={(origen, cantidad, notas) => hacer(
+                        () => anotar('trabajo_recibir',
+                          { trabajo_id: trabajoId, trabajo_equipo_id: f.id, cantidad, origen_entrada: origen, notas: notas || null },
+                          `Recibido en taller${cantidad != null && cantidad < f.cantidad ? ` (${cantidad} de ${f.cantidad})` : ''} · ${f.equipo_id != null ? texto(f.modelo, f.numero_serie) : `${f.cantidad} sin identificar`} · ${etiqueta}`),
                         'Recepción anotada. Se envía sola en cuanto haya cobertura.')} />
                   )}
-                  {f.equipo_id != null && trabajo.estado === 'ABIERTO' && (
+                  {!soloRecibir && f.equipo_id != null && trabajo.estado === 'ABIERTO' && (
                     <IntervencionEquipo cliente={cliente} equipoId={f.equipo_id} trabajoEquipoId={f.id}
                       nombre={`${f.modelo ?? 'Equipo'}${f.numero_serie ? ` · nº ${f.numero_serie}` : ''}`} />
                   )}
@@ -281,6 +290,7 @@ function PantallaRecogida({ cliente, trabajoId, usuarioId }: { cliente: Supabase
         </div>
       )}
 
+      {!soloRecibir && (<>
       <div className="bloque">
         <h2>Recogida</h2>
         {recogida ? (
@@ -364,40 +374,49 @@ function PantallaRecogida({ cliente, trabajoId, usuarioId }: { cliente: Supabase
           </ul>
         )}
       </div>
+      </>)}
     </section>
   )
 }
 
-/** «Recibir en taller» (#238): el equipo llega al taller sin esperar al cierre de la salida, o sin salida
- *  (lo trae el cliente o llega por mensajería). Cómo llega va en la nota del evento. */
+/** «Recibir en taller» (#238): el equipo llega al taller sin esperar al cierre de la salida, o sin salida.
+ *  Origen de la entrada (dato propio; «Otro» con nota) y, en un bloque, cuántos llegan. */
 function RecibirEnTaller({ nombre, bloque, recogido, desactivado, alRecibir }: {
   nombre: string; bloque: number | null; recogido: boolean; desactivado: boolean
-  alRecibir: (como: ComoLlega, notas: string) => Promise<unknown>
+  alRecibir: (origen: OrigenEntrada, cantidad: number | null, notas: string) => Promise<unknown>
 }) {
   const [abierto, setAbierto] = useState(false)
-  const [como, setComo] = useState<ComoLlega>(recogido ? 'Lo trae el técnico' : 'Lo trae el cliente')
+  const [origen, setOrigen] = useState<OrigenEntrada | ''>(recogido ? 'TECNICO' : '')
+  const [cantidad, setCantidad] = useState(bloque != null ? String(bloque) : '')
   const [notas, setNotas] = useState('')
+  const n = bloque != null ? Number(cantidad) : null
+  const cantidadMal = bloque != null && (!Number.isInteger(n) || n! < 1 || n! > bloque)
+  const falta = !origen ? 'Elige cómo ha llegado.' : origen === 'OTRO' && !notas.trim() ? 'Con «Otro» hay que escribir una nota.'
+    : cantidadMal ? `La cantidad tiene que estar entre 1 y ${bloque}.` : null
   if (!abierto) {
     return <button type="button" className="secundario" disabled={desactivado} onClick={() => setAbierto(true)}
                    aria-label={`Recibir en taller: ${nombre}`}>Recibir en taller</button>
   }
   return (
     <form className="form-recibir" aria-label={`Recibir en taller: ${nombre}`}
-          onSubmit={(e) => { e.preventDefault(); void alRecibir(como, notas).then(() => setAbierto(false)) }}>
+          onSubmit={(e) => { e.preventDefault(); if (falta || !origen) return; void alRecibir(origen, bloque != null && n! < bloque ? n : null, notas.trim()).then(() => setAbierto(false)) }}>
       <fieldset className="campo">
         <legend>¿Cómo ha llegado?</legend>
-        {COMO_LLEGA.map((c) => (
-          <label key={c}><input type="radio" name="como-llega" checked={como === c} onChange={() => setComo(c)} /> {c}</label>
+        {ORIGENES_ENTRADA.map((o) => (
+          <label key={o.valor}><input type="radio" name="origen-entrada" checked={origen === o.valor} onChange={() => setOrigen(o.valor)} /> {o.texto}</label>
         ))}
       </fieldset>
-      <label className="campo">Notas (opcional)
+      {bloque != null && (
+        <label className="campo">¿Cuántos han llegado? (de {bloque})
+          <input type="number" inputMode="numeric" min={1} max={bloque} value={cantidad} onChange={(e) => setCantidad(e.target.value)} />
+        </label>
+      )}
+      <label className="campo">Notas{origen === 'OTRO' ? ' (obligatorias)' : ' (opcional)'}
         <input value={notas} onChange={(e) => setNotas(e.target.value)} />
       </label>
-      {bloque != null && (
-        <p className="suave pequeno">Se reciben los {bloque} a la vez. Si solo llega una parte, identifica antes los que llegan y recíbelos uno a uno.</p>
-      )}
+      {origen && falta && <p className="suave pequeno" role="status">{falta}</p>}
       <div className="botones">
-        <button type="submit" className="boton-grande" disabled={desactivado}>Recibir en taller</button>
+        <button type="submit" className="boton-grande" disabled={desactivado || !!falta}>Recibir en taller</button>
         <button type="button" className="secundario" onClick={() => setAbierto(false)}>Cancelar</button>
       </div>
     </form>

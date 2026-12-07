@@ -23,8 +23,26 @@ function sinClaveDeServicio(): Plugin {
   }
 }
 
+// Versión de la compilación (#253): commit (Cloudflare Pages da CF_PAGES_COMMIT_SHA) y fecha y hora de Madrid.
+// Va dentro del JavaScript (__APP_VERSION__) y en /version.json, que la app pide sin caché para saber si hay otra.
+const COMMIT = process.env.CF_PAGES_COMMIT_SHA || process.env.GITHUB_SHA || 'local'
+const FECHA = new Date().toLocaleString('es-ES', { timeZone: 'Europe/Madrid', day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' }).replace(',', '')
+const VERSION = `${COMMIT}@${FECHA}`
+
+function ficheroVersion(): Plugin {
+  return {
+    name: 'ko-mto-version',
+    apply: 'build',
+    generateBundle() {
+      this.emitFile({ type: 'asset', fileName: 'version.json', source: JSON.stringify({ version: VERSION }) })
+    },
+  }
+}
+
 export default defineConfig({
+  define: { __APP_VERSION__: JSON.stringify(VERSION) },
   plugins: [
+    ficheroVersion(),
     sinClaveDeServicio(),
     react(),
     VitePWA({
@@ -53,6 +71,8 @@ export default defineConfig({
         // del navegador: no hay runtimeCaching. La cola sin conexión es otro encargo (#32).
         globPatterns: ['**/*.{html,js,css,svg,png,webmanifest,woff2}'],
         navigateFallback: '/index.html',
+        // version.json no se guarda ni se sirve desde la copia: siempre se pide a la web.
+        navigateFallbackDenylist: [/^\/version\.json/],
         cleanupOutdatedCaches: true,
       },
     }),

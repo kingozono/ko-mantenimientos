@@ -31,7 +31,33 @@ export type Parada = {
   /** Horario del centro y comentario para el técnico (#188). El comentario para administración no viaja aquí. */
   horario?: string | null
   comentario_tecnico?: string | null
+  /** Recogida y entrega (#236): trabajos ABIERTOS del plan que este usuario puede ver (RLS), leídos con
+   *  conexión y guardados con la copia. Sin el campo (copia antigua) no se sabe: no se resuelve por plan. */
+  trabajos?: TrabajoParada[]
 }
+
+export type TrabajoParada = { id: number; tipo: 'MANTENIMIENTO' | 'REPARACION' }
+
+/** A qué trabajo lleva el botón de recogida o entrega de una parada (#236). Nunca se elige uno
+ *  al azar: con varios abiertos, el técnico elige; con el enlazado cerrado o ajeno, no hay botón. */
+export type TrabajoResuelto =
+  | { tipo: 'uno'; id: number }
+  | { tipo: 'varios'; trabajos: TrabajoParada[] }
+  | { tipo: 'ninguno' }
+  | { tipo: 'enlazado_no_valido' }
+  | { tipo: 'sin_datos' }
+
+export function trabajoDeParada(p: Pick<Parada, 'trabajo_id' | 'trabajos'>): TrabajoResuelto {
+  if (p.trabajos === undefined) return p.trabajo_id != null ? { tipo: 'uno', id: p.trabajo_id } : { tipo: 'sin_datos' }
+  if (p.trabajo_id != null) {
+    return p.trabajos.some((t) => t.id === p.trabajo_id) ? { tipo: 'uno', id: p.trabajo_id } : { tipo: 'enlazado_no_valido' }
+  }
+  if (p.trabajos.length === 1) return { tipo: 'uno', id: p.trabajos[0].id }
+  return p.trabajos.length === 0 ? { tipo: 'ninguno' } : { tipo: 'varios', trabajos: p.trabajos }
+}
+
+/** Acciones de parada que llevan a una pantalla de un trabajo. */
+const CON_TRABAJO: Accion[] = ['RECOGIDA', 'ENTREGA']
 
 export type Ruta = {
   fecha: string
@@ -100,6 +126,16 @@ export async function cargarRuta(cliente: SupabaseClient, tecnicoId: string, fec
   const corregido = (centro: number | undefined, campo: string) =>
     correcciones.find((c) => c.centro_id === centro && c.campo === campo)?.valor
 
+  // Trabajos abiertos de los planes con recogida o entrega (#236). La consulta pasa por los permisos de
+  // la sesión: el técnico solo recibe los suyos o sin asignar; nunca uno cerrado.
+  const planesConTrabajo = [...new Set(filas.filter((f) => CON_TRABAJO.includes(f.accion)).map((f) => f.plan_id))]
+  const abiertos = planesConTrabajo.length
+    ? comprobar(await cliente.from('trabajos').select('id, plan_id, tipo')
+        .in('plan_id', planesConTrabajo).eq('estado', 'ABIERTO').order('id')) as (TrabajoParada & { plan_id: string })[]
+    : []
+  const trabajosDe = (plan: string): TrabajoParada[] =>
+    abiertos.filter((t) => t.plan_id === plan).map((t) => ({ id: Number(t.id), tipo: t.tipo }))
+
   const ordenSalida = new Map(salidas.map((s, i) => [s.id, i]))
   const paradas = filas
     .map((f): Parada => {
@@ -115,6 +151,7 @@ export async function cargarRuta(cliente: SupabaseClient, tecnicoId: string, fec
         telefono: valor('telefono'), telefono_movil: valor('telefono_movil'), contacto: valor('contacto'),
         centro_id: c?.id ?? null, ubicacion_equipos: c?.ubicacion_equipos ?? null,
         horario: c?.horario ?? null, comentario_tecnico: c?.comentario_tecnico ?? null, equipos: f.planes?.descripcion_equipos ?? null,
+        ...(CON_TRABAJO.includes(f.accion) ? { trabajos: trabajosDe(f.plan_id) } : {}),
       }
     })
     .sort((a, b) => (ordenSalida.get(a.salida_id)! - ordenSalida.get(b.salida_id)!) || a.orden - b.orden)

@@ -4,7 +4,7 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
 import type { SupabaseClient } from '@supabase/supabase-js'
 import { sumarDias } from '../lib/fechas'
-import { cargarRuta, enlaceMapas, enlaceTelefono, guardarCopia, hoyEnEspana, leerCopia, type Accion, type Ruta } from '../lib/ruta'
+import { cargarRuta, enlaceMapas, enlaceTelefono, guardarCopia, hoyEnEspana, leerCopia, trabajoDeParada, type Accion, type Parada, type Ruta } from '../lib/ruta'
 import { fechaCorta } from '../lib/vencimientos'
 import { TituloSeccion } from '../componentes/ui/Seccion'
 import { Insignia, type TonoInsignia } from '../componentes/ui/Piezas'
@@ -173,11 +173,8 @@ export function RutaDia({ cliente, usuarioId, tecnico = '', etiqueta = 'Tu ruta'
                     </div>
                   )}
                   <div className="parada-botones">
-                    {p.accion === 'RECOGIDA' && p.trabajo_id != null && p.confirmacion !== 'APLAZADA' && (
-                      <Link className="boton accion-visita" to={`/trabajos/${p.trabajo_id}/recogida`}><Icono nombre="furgoneta" />Registrar recogida</Link>
-                    )}
-                    {p.accion === 'ENTREGA' && p.trabajo_id != null && p.confirmacion !== 'APLAZADA' && (
-                      <Link className="boton accion-visita" to={`/trabajos/${p.trabajo_id}/entrega`}><Icono nombre="furgoneta" />Registrar entrega</Link>
+                    {(p.accion === 'RECOGIDA' || p.accion === 'ENTREGA') && p.confirmacion !== 'APLAZADA' && (
+                      <BotonesTrabajo parada={p} />
                     )}
                     {mapa && <a className="boton" href={mapa} target="_blank" rel="noopener noreferrer"><Icono nombre="ruta" />Cómo llegar</a>}
                     {tel && <a className="boton secundario" href={tel}><Icono nombre="telefono" />Llamar</a>}
@@ -191,4 +188,36 @@ export function RutaDia({ cliente, usuarioId, tecnico = '', etiqueta = 'Tu ruta'
       )}
     </section>
   )
+}
+
+const TIPO_TRABAJO: Record<string, string> = { MANTENIMIENTO: 'mantenimiento', REPARACION: 'reparación' }
+
+/** Botón «Registrar recogida/entrega» (#236). Si la parada no tiene trabajo enlazado se usa el trabajo
+ *  abierto del plan; con varios, elige el técnico; con ninguno, o con el enlazado ya cerrado, solo un aviso. */
+function BotonesTrabajo({ parada: p }: { parada: Parada }) {
+  const recogida = p.accion === 'RECOGIDA'
+  const texto = recogida ? 'Registrar recogida' : 'Registrar entrega'
+  const ruta = (id: number) => `/trabajos/${id}/${recogida ? 'recogida' : 'entrega'}`
+  const r = trabajoDeParada(p)
+  switch (r.tipo) {
+    case 'uno':
+      return <Link className="boton accion-visita" to={ruta(r.id)}><Icono nombre="furgoneta" />{texto}</Link>
+    case 'varios':
+      return (
+        <div className="parada-elegir-trabajo" role="group" aria-label={`Elegir trabajo para ${texto.toLowerCase()}`}>
+          <p className="aviso-linea">Hay {r.trabajos.length} trabajos abiertos de este plan: elige el correcto.</p>
+          {r.trabajos.map((t) => (
+            <Link key={t.id} className="boton accion-visita" to={ruta(t.id)}>
+              <Icono nombre="furgoneta" />{`${texto} · trabajo ${t.id} (${TIPO_TRABAJO[t.tipo] ?? t.tipo})`}
+            </Link>
+          ))}
+        </div>
+      )
+    case 'ninguno':
+      return <p className="aviso-linea">No hay ningún trabajo abierto de este plan para ti: avisa a la oficina.</p>
+    case 'enlazado_no_valido':
+      return <p className="aviso-linea">El trabajo de esta parada ya no está abierto o no es tuyo: avisa a la oficina.</p>
+    case 'sin_datos':
+      return <p className="aviso-linea">Actualiza la ruta con cobertura para {recogida ? 'registrar la recogida' : 'registrar la entrega'}.</p>
+  }
 }

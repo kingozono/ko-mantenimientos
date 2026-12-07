@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { enlaceMapas, enlaceTelefono, hoyEnEspana, lineaDireccion } from './ruta'
+import { enlaceMapas, enlaceTelefono, hoyEnEspana, lineaDireccion, trabajoDeParada } from './ruta'
 
 describe('ruta', () => {
   it('hoy en España aunque en UTC aún sea ayer', () => {
@@ -21,5 +21,22 @@ describe('ruta', () => {
     expect(enlaceTelefono('000 000 001')).toBe('tel:000000001')
     expect(enlaceTelefono(null)).toBeNull()
     expect(enlaceTelefono('—')).toBeNull()
+  })
+})
+
+describe('trabajoDeParada (#236)', () => {
+  const t = (id: number) => ({ id, tipo: 'MANTENIMIENTO' as const })
+  it('enlazado y abierto → ese; enlazado y no abierto/visible → no válido', () => {
+    expect(trabajoDeParada({ trabajo_id: 5, trabajos: [t(5), t(6)] })).toEqual({ tipo: 'uno', id: 5 })
+    expect(trabajoDeParada({ trabajo_id: 5, trabajos: [t(6)] })).toEqual({ tipo: 'enlazado_no_valido' })
+  })
+  it('sin enlazar: uno → ese; ninguno → ninguno; varios → varios (no elige)', () => {
+    expect(trabajoDeParada({ trabajo_id: null, trabajos: [t(6)] })).toEqual({ tipo: 'uno', id: 6 })
+    expect(trabajoDeParada({ trabajo_id: null, trabajos: [] })).toEqual({ tipo: 'ninguno' })
+    expect(trabajoDeParada({ trabajo_id: null, trabajos: [t(6), t(7)] })).toEqual({ tipo: 'varios', trabajos: [t(6), t(7)] })
+  })
+  it('copia antigua sin la lista: solo el enlazado; sin enlazar, pide actualizar con cobertura', () => {
+    expect(trabajoDeParada({ trabajo_id: 5 })).toEqual({ tipo: 'uno', id: 5 })
+    expect(trabajoDeParada({ trabajo_id: null })).toEqual({ tipo: 'sin_datos' })
   })
 })

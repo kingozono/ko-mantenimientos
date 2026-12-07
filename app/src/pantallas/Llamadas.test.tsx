@@ -32,18 +32,43 @@ describe('Llamadas', () => {
 
   it('aplazar: queda enlazada y visible; las demás conservan su cita', async () => {
     const tablas = tablasLlamadas()
-    montar(tablas)
+    const f = montar(tablas)
     const u = userEvent.setup()
     await screen.findByText('3 por llamar o sin respuesta.')
     await u.click(within(parada('9001-02-01')).getByRole('button', { name: 'Aplazar' }))
     const form = screen.getByRole('form', { name: 'Aplazar parada 9001-02-01' })
     await u.type(within(form).getByLabelText('Nueva fecha'), '2026-12-10')
+    // #235: sin motivo no se puede guardar; «Otro» exige nota.
+    expect(within(form).getByRole('button', { name: 'Guardar aplazamiento' })).toBeDisabled()
+    await u.click(within(form).getByRole('radio', { name: 'Otro motivo' }))
+    expect(within(form).getByRole('button', { name: 'Guardar aplazamiento' })).toBeDisabled()
+    await u.click(within(form).getByRole('radio', { name: 'El cliente pide posponer' }))
+    await u.type(within(form).getByLabelText(/Notas del motivo/), 'Nota ficticia')
     await u.click(within(form).getByRole('button', { name: 'Guardar aplazamiento' }))
+    await waitFor(() => expect(f.rpc).toHaveBeenCalledWith('fn_parada_posponer',
+      expect.objectContaining({ p_parada_id: 12, p_motivo: 'CLIENTE_SOLICITA', p_notas: 'Nota ficticia' })))
     expect(await screen.findByRole('status')).toHaveTextContent('Visita aplazada al 10/12/2026')
     expect(await within(parada('9001-02-01')).findByText('Aplazada al 10/12/2026 (salida 2)')).toBeInTheDocument()
     expect(within(parada('9001-02-01')).queryByRole('button', { name: 'Confirmada' })).not.toBeInTheDocument()
     expect(tablas.paradas.filter((p) => p.id !== 12 && p.parada_origen_id == null).map((p) => [p.id, p.cita_hora, p.confirmacion]))
       .toEqual([[11, '09:00:00', 'PENDIENTE'], [13, null, 'PENDIENTE'], [21, null, 'PENDIENTE']])
+  })
+
+  it('#235: pospuesta por el técnico (con motivo) y sin fecha: lo dice y solo pide la nueva fecha', async () => {
+    const tablas = tablasLlamadas()
+    Object.assign(tablas.paradas[0], { confirmacion: 'APLAZADA', aplazada_motivo: 'CENTRO_CERRADO', aplazada_notas: 'Vacaciones ficticias' })
+    const f = montar(tablas)
+    await screen.findByRole('listitem', { name: 'Parada 9001-01-01' })
+    const li = parada('9001-01-01')
+    expect(li).toHaveTextContent('Pospuesta: Centro cerrado · Vacaciones ficticias')
+    expect(li).toHaveTextContent('Pospuesta sin nueva fecha: pon la nueva fecha.')
+    await userEvent.click(within(li).getByRole('button', { name: 'Poner nueva fecha' }))
+    expect(within(li).queryByRole('radio', { name: 'Centro cerrado' })).toBeNull()
+    await userEvent.type(within(li).getByLabelText('Nueva fecha'), '2026-12-10')
+    await userEvent.click(within(li).getByRole('button', { name: 'Guardar aplazamiento' }))
+    expect(await screen.findByRole('status')).toHaveTextContent('Visita aplazada al 10/12/2026')
+    expect(tablas.paradas.filter((p) => p.parada_origen_id === 11)).toHaveLength(1)
+    expect(f.rpc.mock.calls.map(([fn]) => fn)).not.toContain('fn_parada_posponer')
   })
 
   it('aplazada sin visita nueva: lo avisa y deja completarla', async () => {
@@ -53,6 +78,7 @@ describe('Llamadas', () => {
     await screen.findByRole('listitem', { name: 'Parada 9001-01-01' })
     const li = parada('9001-01-01')
     expect(li).toHaveTextContent('Aplazada sin visita nueva')
+    expect(within(li).queryByRole('radio', { name: 'Centro cerrado' })).toBeNull()
     expect(within(li).queryByRole('button', { name: 'Confirmada' })).toBeNull()
     await userEvent.click(within(li).getByRole('button', { name: 'Aplazar' }))
     await userEvent.type(within(li).getByLabelText('Nueva fecha'), '2026-12-10')

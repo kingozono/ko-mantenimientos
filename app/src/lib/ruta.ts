@@ -34,6 +34,9 @@ export type Parada = {
   /** Recogida y entrega (#236): trabajos ABIERTOS del plan que este usuario puede ver (RLS), leídos con
    *  conexión y guardados con la copia. Sin el campo (copia antigua) no se sabe: no se resuelve por plan. */
   trabajos?: TrabajoParada[]
+  /** Aplazamiento con motivo (#235). */
+  aplazada_motivo?: string | null
+  aplazada_notas?: string | null
 }
 
 export type TrabajoParada = { id: number; tipo: 'MANTENIMIENTO' | 'REPARACION' }
@@ -69,6 +72,7 @@ export type Ruta = {
 type FilaParada = {
   id: number; salida_id: number; orden: number; plan_id: string; trabajo_id: number | null; accion: Accion
   confirmacion: Parada['confirmacion']; cita_hora: string | null; notas: string | null
+  aplazada_motivo?: string | null; aplazada_notas?: string | null
   planes: {
     descripcion_equipos: string | null
     centros: {
@@ -114,7 +118,7 @@ export async function cargarRuta(cliente: SupabaseClient, tecnicoId: string, fec
   if (salidas.length === 0) return { fecha, salidas, paradas: [], leida_en: new Date().toISOString() }
 
   const filas = comprobar(await cliente.from('paradas')
-    .select('id, salida_id, orden, plan_id, trabajo_id, accion, confirmacion, cita_hora, notas, ' +
+    .select('id, salida_id, orden, plan_id, trabajo_id, accion, confirmacion, cita_hora, notas, aplazada_motivo, aplazada_notas, ' +
       'planes(descripcion_equipos, centros(id, nombre, direccion, codigo_postal, poblacion, provincia, telefono, telefono_movil, contacto, ubicacion_equipos, horario, comentario_tecnico, clientes(nombre)))')
     .in('salida_id', salidas.map((s) => s.id)).order('salida_id').order('orden')) as unknown as FilaParada[]
 
@@ -145,6 +149,7 @@ export async function cargarRuta(cliente: SupabaseClient, tecnicoId: string, fec
       return {
         id: f.id, salida_id: f.salida_id, orden: f.orden, plan_id: f.plan_id, trabajo_id: f.trabajo_id, accion: f.accion,
         confirmacion: f.confirmacion, cita_hora: f.cita_hora, notas: f.notas,
+        aplazada_motivo: f.aplazada_motivo ?? null, aplazada_notas: f.aplazada_notas ?? null,
         cliente: c?.clientes?.nombre ?? '', centro: c?.nombre ?? '',
         direccion: lineaDireccion({ direccion: valor('direccion'), codigo_postal: valor('codigo_postal'),
           poblacion: valor('poblacion'), provincia: valor('provincia') }),

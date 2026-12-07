@@ -12,6 +12,10 @@ import { Icono } from '../componentes/ui/Icono'
 import { descargarPdf, modeloHoja, nombreHoja, pdfHoja } from '../lib/hojaRuta'
 import { leerPlanosVigentes, type Plano } from '../lib/planos'
 import { VerPlano } from '../componentes/PlanosCentro'
+import { useColaSiHay } from '../lib/cola/ProveedorCola'
+import { TEXTO_ESTADO } from '../lib/cola/tipos'
+import { FormPosponer } from '../componentes/FormPosponer'
+import { lineaAplazamiento } from '../lib/posponer'
 
 const ACCION: Record<Accion, string> = {
   RECOGIDA: 'Recogida',
@@ -38,6 +42,12 @@ export function RutaDia({ cliente, usuarioId, tecnico = '', etiqueta = 'Tu ruta'
   cliente: SupabaseClient; usuarioId: string; tecnico?: string; etiqueta?: string
 }) {
   const [params, setParams] = useSearchParams()
+  // Sin cola (pantalla montada sola) no se ofrece posponer.
+  const cola = useColaSiHay()
+  const anotaciones = cola?.anotaciones ?? []
+  // Posponer (#235): qué parada tiene el formulario abierto y el error de la última anotación.
+  const [posponiendo, setPosponiendo] = useState<number | null>(null)
+  const [errorPosponer, setErrorPosponer] = useState<string | null>(null)
   const fecha = params.get('fecha') ?? hoyEnEspana()
   const [estado, setEstado] = useState<Estado>({ tipo: 'cargando' })
   const irA = (f: string) => { if (/^\d{4}-\d{2}-\d{2}$/.test(f)) setParams(f === hoyEnEspana() ? {} : { fecha: f }) }
@@ -166,6 +176,36 @@ export function RutaDia({ cliente, usuarioId, tecnico = '', etiqueta = 'Tu ruta'
                   {p.horario && <div className="parada-horario"><strong>Horario:</strong> {p.horario}</div>}
                   {p.comentario_tecnico && <div className="parada-comentario"><strong>Comentario:</strong> {p.comentario_tecnico}</div>}
                   {p.notas && <div className="parada-notas">{p.notas}</div>}
+                  {lineaAplazamiento(p) && <div className="parada-aplazada">{lineaAplazamiento(p)}</div>}
+                  {(() => {
+                    // Posponer (#235): anotado en este móvil (también sin conexión) y aún no reflejado en la ruta leída.
+                    const a = anotaciones.find((x) => x.operacion === 'parada_posponer' && Number(x.args.parada_id) === p.id && x.estado !== 'RECHAZADA')
+                    const rechazada = anotaciones.find((x) => x.operacion === 'parada_posponer' && Number(x.args.parada_id) === p.id && x.estado === 'RECHAZADA')
+                    const salidaAbierta = !['CERRADA', 'ANULADA'].includes(ruta.salidas.find((s) => s.id === p.salida_id)?.estado ?? '')
+                    if (a && p.confirmacion !== 'APLAZADA') return <p className="pequeno">Pospuesta <span className="estado estado-ambar">{TEXTO_ESTADO[a.estado]}</span></p>
+                    if (p.confirmacion === 'APLAZADA' || !salidaAbierta || !cola) return null
+                    if (posponiendo === p.id) {
+                      return (
+                        <FormPosponer etiqueta={`Posponer parada ${i + 1}`}
+                          onCancelar={() => setPosponiendo(null)}
+                          onPosponer={async (motivo, notas) => {
+                            setErrorPosponer(null)
+                            try {
+                              await cola.anotar('parada_posponer', { parada_id: p.id, motivo, notas: notas || null }, `Pospuesta · ${p.plan_id}`)
+                              setPosponiendo(null)
+                            } catch (e) { setErrorPosponer((e as Error).message) }
+                          }} />
+                      )
+                    }
+                    return (
+                      <>
+                        {rechazada && <p className="error pequeno">No se aplicó «Pospuesta»: {rechazada.ultimo_error}</p>}
+                        <button type="button" className="secundario" aria-label={`Posponer parada ${i + 1}`}
+                                onClick={() => { setErrorPosponer(null); setPosponiendo(p.id) }}>Posponer</button>
+                      </>
+                    )
+                  })()}
+                  {posponiendo === p.id && errorPosponer && <p className="error pequeno" role="alert">{errorPosponer}</p>}
                   {p.centro_id != null && (planos.get(p.centro_id)?.length ?? 0) > 0 && (
                     <div className="parada-planos" aria-label={`Planos de la parada ${i + 1}`}>
                       <span className="suave pequeno">Planos:</span>{' '}

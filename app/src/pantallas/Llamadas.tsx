@@ -3,7 +3,10 @@
 import { useCallback, useEffect, useState } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
 import type { SupabaseClient } from '@supabase/supabase-js'
-import { aplazar, cargarLlamadas, marcar, type ParadaLlamada, type SalidaLlamadas } from '../lib/llamadas'
+import { cargarLlamadas, marcar, posponerYAplazar, type ParadaLlamada, type SalidaLlamadas } from '../lib/llamadas'
+import { faltaEnPosponer, lineaAplazamiento, MOTIVOS, type MotivoAplazamiento } from '../lib/posponer'
+import { useSesion } from '../lib/sesion'
+import { rpcComoUsuario } from '../lib/cola/envio'
 import { hoyEnEspana, sumarDias } from '../lib/fechas'
 import { fechaCorta } from '../lib/vencimientos'
 import { TituloSeccion } from '../componentes/ui/Seccion'
@@ -24,21 +27,48 @@ function telefono(t: string | null) {
   return n.length >= 6 ? `tel:${n}` : null
 }
 
+type DatosAplazar = { fecha: string; cita_hora: string | null; notas: string | null; motivo: { motivo: MotivoAplazamiento; notas: string | null } | null }
+
 function FormAplazar({ p, onAplazar, onCancelar }: {
-  p: ParadaLlamada; onAplazar: (f: { fecha: string; cita_hora: string | null; notas: string | null }) => Promise<void>; onCancelar: () => void
+  p: ParadaLlamada; onAplazar: (f: DatosAplazar) => Promise<void>; onCancelar: () => void
 }) {
   const [fecha, setFecha] = useState('')
   const [hora, setHora] = useState(p.cita_hora?.slice(0, 5) ?? '')
   const [notas, setNotas] = useState('')
+  // #235: si aún no está aplazada, hay que decir el motivo («Otro» con nota). Si ya lo está (p. ej. la pospuso
+  // el técnico), solo falta la nueva fecha.
+  const pideMotivo = p.confirmacion !== 'APLAZADA'
+  const [motivo, setMotivo] = useState<MotivoAplazamiento | ''>('')
+  const [notaMotivo, setNotaMotivo] = useState('')
+  const falta = pideMotivo ? faltaEnPosponer(motivo, notaMotivo) : null
   const [enviando, setEnviando] = useState(false)
   return (
     <form className="form-aplazar" aria-label={`Aplazar parada ${p.plan_id}`}
-          onSubmit={async (e) => { e.preventDefault(); setEnviando(true); await onAplazar({ fecha, cita_hora: hora || null, notas: notas || null }); setEnviando(false) }}>
+          onSubmit={async (e) => {
+            e.preventDefault(); setEnviando(true)
+            await onAplazar({ fecha, cita_hora: hora || null, notas: notas || null,
+              motivo: pideMotivo && motivo ? { motivo, notas: notaMotivo.trim() || null } : null })
+            setEnviando(false)
+          }}>
+      {pideMotivo && (
+        <>
+          <fieldset className="campo">
+            <legend>Motivo</legend>
+            {MOTIVOS.map((m) => (
+              <label key={m.valor}><input type="radio" name={`motivo-${p.id}`} checked={motivo === m.valor} onChange={() => setMotivo(m.valor)} /> {m.texto}</label>
+            ))}
+          </fieldset>
+          <label className="campo crece">Notas del motivo{motivo === 'OTRO' ? ' (obligatorias)' : ' (opcional)'}
+            <input value={notaMotivo} onChange={(e) => setNotaMotivo(e.target.value)} />
+          </label>
+        </>
+      )}
       <label className="campo">Nueva fecha<input type="date" required value={fecha} onChange={(e) => setFecha(e.target.value)} /></label>
       <label className="campo">Hora<input type="time" value={hora} onChange={(e) => setHora(e.target.value)} /></label>
-      <label className="campo crece">Nota<input value={notas} onChange={(e) => setNotas(e.target.value)} placeholder="Motivo o aviso para el técnico" /></label>
+      <label className="campo crece">Nota<input value={notas} onChange={(e) => setNotas(e.target.value)} placeholder="Aviso para el técnico en la nueva visita" /></label>
+      {pideMotivo && motivo && falta && <p className="suave pequeno" role="status">{falta}</p>}
       <div className="botones">
-        <button type="submit" disabled={enviando || !fecha}>Guardar aplazamiento</button>
+        <button type="submit" disabled={enviando || !fecha || !!falta}>Guardar aplazamiento</button>
         <button type="button" className="secundario" onClick={onCancelar}>Cancelar</button>
       </div>
     </form>
@@ -46,6 +76,8 @@ function FormAplazar({ p, onAplazar, onCancelar }: {
 }
 
 export function Llamadas({ cliente }: { cliente: SupabaseClient }) {
+  const { estado: sesion } = useSesion()
+  const usuarioId = sesion.tipo === 'dentro' ? sesion.perfil.id : ''
   const [params, setParams] = useSearchParams()
   const fecha = params.get('fecha') ?? sumarDias(hoyEnEspana(), 1)
   const [salidas, setSalidas] = useState<SalidaLlamadas[] | null>(null)
@@ -139,18 +171,22 @@ export function Llamadas({ cliente }: { cliente: SupabaseClient }) {
                         Tiene más de una visita nueva: {p.otras_aplazadas.map((o) => `${fechaCorta(o.fecha)} (salida ${o.salida_id})`).join(', ')}. Revísalas en Salidas.
                       </div>
                     )}
+                    {lineaAplazamiento(p) && <div className="parada-aplazada">{lineaAplazamiento(p)}</div>}
                     {sinVisitaNueva && aplazando !== p.id && (
-                      <div className="aviso">Aplazada sin visita nueva: un intento anterior no terminó. Vuelve a aplazarla.</div>
+                      <div className="aviso">{p.aplazada_motivo
+                        ? 'Pospuesta sin nueva fecha: pon la nueva fecha.'
+                        : 'Aplazada sin visita nueva: un intento anterior no terminó. Vuelve a aplazarla.'}</div>
                     )}
                     {p.notas && <div className="parada-notas">{p.notas}</div>}
                     {aplazando === p.id && (
                       <FormAplazar p={p} onCancelar={() => setAplazando(null)}
-                        onAplazar={(f) => hacer(p.id, () => aplazar(cliente, p, s.tecnico_id, f), `Visita aplazada al ${fechaCorta(f.fecha)}.`)} />
+                        onAplazar={(f) => hacer(p.id, () => posponerYAplazar(cliente, p, s.tecnico_id, f.motivo, f,
+                          (fn, args) => rpcComoUsuario(cliente, usuarioId, fn, args), crypto.randomUUID()), `Visita aplazada al ${fechaCorta(f.fecha)}.`)} />
                     )}
                   </div>
                   {sinVisitaNueva && aplazando !== p.id && (
                     <div className="botones columna">
-                      <button disabled={ocupado === p.id} onClick={() => setAplazando(p.id)}>Aplazar</button>
+                      <button disabled={ocupado === p.id} onClick={() => setAplazando(p.id)}>{p.aplazada_motivo ? 'Poner nueva fecha' : 'Aplazar'}</button>
                     </div>
                   )}
                   {!aplazada && aplazando !== p.id && (

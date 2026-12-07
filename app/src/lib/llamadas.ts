@@ -18,6 +18,9 @@ export type ParadaLlamada = {
   cita_hora: string | null
   notas: string | null
   parada_origen_id: number | null
+  /** Aplazamiento con motivo (#235). */
+  aplazada_motivo?: string | null
+  aplazada_notas?: string | null
   cliente: string
   centro: string
   telefono: string | null
@@ -49,7 +52,7 @@ function comprobar<T>(r: { data: T | null; error: { message: string } | null }):
   return (r.data ?? []) as T
 }
 
-const COLUMNAS = 'id, salida_id, orden, plan_id, trabajo_id, accion, confirmacion, cita_hora, notas, parada_origen_id, ' +
+const COLUMNAS = 'id, salida_id, orden, plan_id, trabajo_id, accion, confirmacion, cita_hora, notas, parada_origen_id, aplazada_motivo, aplazada_notas, ' +
   'planes(centros(id, nombre, telefono, telefono_movil, contacto, horario, comentario_tecnico, clientes(nombre)))'
 
 export async function cargarLlamadas(cliente: SupabaseClient, fecha: string): Promise<SalidaLlamadas[]> {
@@ -236,4 +239,29 @@ export async function aplazar(
     }
     throw e
   }
+}
+
+/**
+ * Posponer con motivo desde el PC (#235): primero `fn_parada_posponer` (motivo, notas, autor y evento) y
+ * después la reprogramación enlazada de siempre, que encuentra la parada ya aplazada y sin visita nueva y
+ * la completa. Si la parada ya estaba aplazada (p. ej., la pospuso el técnico desde el móvil), solo se
+ * pone la nueva fecha.
+ */
+export async function posponerYAplazar(
+  cliente: SupabaseClient, original: ParadaLlamada, tecnicoId: string | null,
+  motivo: { motivo: string; notas: string | null } | null,
+  nueva: { fecha: string; cita_hora: string | null; notas: string | null },
+  rpc: (fn: string, args: Record<string, unknown>) => Promise<{ error: { message?: string } | null }>,
+  clave: string,
+): Promise<{ salida_id: number; parada_id: number }> {
+  if (!nueva.fecha) throw new Error('Falta la nueva fecha')
+  let base = original
+  if (original.confirmacion !== 'APLAZADA') {
+    if (!motivo) throw new Error('Elige el motivo')
+    const r = await rpc('fn_parada_posponer', { p_clave: clave, p_parada_id: original.id, p_motivo: motivo.motivo, p_notas: motivo.notas })
+    // Si la respuesta de un intento anterior se perdió, la parada ya está aplazada: se sigue con la fecha.
+    if (r.error && !(r.error.message ?? '').includes('ya está aplazada')) throw new Error(r.error.message ?? 'No se ha podido posponer')
+    base = { ...original, confirmacion: 'APLAZADA', aplazada_a: null, aplazada_motivo: motivo.motivo, aplazada_notas: motivo.notas }
+  }
+  return aplazar(cliente, base, tecnicoId, nueva)
 }

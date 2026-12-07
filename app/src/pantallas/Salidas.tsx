@@ -9,7 +9,7 @@ import { TituloSeccion } from '../componentes/ui/Seccion'
 import { Insignia, type TonoInsignia } from '../componentes/ui/Piezas'
 
 export const TEXTO_ESTADO_SALIDA: Record<string, string> = {
-  PREPARADA: 'Preparada', CONFIRMADA: 'Confirmada', EN_CURSO: 'En curso', CERRADA: 'Cerrada', ANULADA: 'Anulada',
+  PREPARADA: 'Preparada', CONFIRMADA: 'Decidida', EN_CURSO: 'En curso', CERRADA: 'Cerrada', ANULADA: 'Anulada',
 }
 
 const TONO_ESTADO_SALIDA: Record<string, TonoInsignia> = {

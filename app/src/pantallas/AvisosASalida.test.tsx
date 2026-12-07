@@ -37,7 +37,7 @@ describe('Avisos abiertos en Preparar salida', () => {
     // Mismo plan: la incidencia del mismo plan ya no se puede duplicar
     expect(within(aviso('generador ficticio')).getByRole('button', { name: 'Ya está' })).toBeDisabled()
 
-    await u.click(screen.getByRole('button', { name: 'Guardar' }))
+    await u.click(screen.getByRole('button', { name: 'Preparar salida' }))
     await waitFor(() => expect(tablas.paradas).toHaveLength(1))
     expect(tablas.paradas[0]).toMatchObject({ plan_id: '9001-01-01', accion: 'REPARACION', notas: 'Reparación: Reparación ficticia' })
     expect(tablas.salidas[0]).toMatchObject({ tecnico_id: T1 })

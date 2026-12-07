@@ -210,9 +210,9 @@ export function EditarSalida({ cliente }: { cliente: SupabaseClient }) {
       await confirmarSalida(cliente, id)
       const leida = await cargarSalida(cliente, id)
       if (leida) setSalida(leida)
-      setAviso('Salida confirmada. Los trabajos no cambian: se registran cuando el técnico los hace.')
+      setAviso('Salida decidida. Los trabajos no cambian: se registran cuando el técnico los hace.')
     } catch (e) {
-      setError(`No se ha podido confirmar: ${(e as Error).message}`)
+      setError(`No se ha podido dejar decidida la salida: ${(e as Error).message}`)
     } finally {
       setOcupado(false)
     }
@@ -329,11 +329,13 @@ export function EditarSalida({ cliente }: { cliente: SupabaseClient }) {
       )}
       {editable && (
         <div className="botones">
-          <button onClick={() => void guardar()} disabled={ocupado || !cambios || anadiendo > 0}>Guardar</button>
+          <button onClick={() => void guardar()} disabled={ocupado || !cambios || anadiendo > 0}>
+            {nueva || salida.estado === 'PREPARADA' ? 'Preparar salida' : 'Guardar'}
+          </button>
           {salida.estado === 'PREPARADA' && (
             <button className="secundario" onClick={() => void confirmar()}
                     disabled={ocupado || anadiendo > 0 || salida.paradas.length === 0 || !salida.tecnico_id}>
-              Confirmar salida
+              Salida decidida
             </button>
           )}
           {salida.estado === 'CONFIRMADA' && salida.id !== null && (

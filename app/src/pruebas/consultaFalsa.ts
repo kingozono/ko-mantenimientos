@@ -6,7 +6,7 @@
 // lo que la pantalla necesita. Admite columnas JSON tipo `datos->>plan_id`. Sin datos reales.
 
 type Fila = Record<string, unknown>
-type Resultado = { data: unknown; error: { message: string } | null; status: number }
+type Resultado = { data: unknown; error: { message: string; code?: string } | null; status: number }
 
 function valor(f: Fila, col: string): unknown {
   const m = col.match(/^(\w+)->>(\w+)$/)
@@ -17,7 +17,7 @@ function valor(f: Fila, col: string): unknown {
   return f[col]
 }
 
-export function consultaFalsa(filas: Fila[], error: string | null = null, estadoError = 400) {
+export function consultaFalsa(filas: Fila[], error: string | { message: string; code: string } | null = null, estadoError = 400) {
   // Como en supabase-js, nada se ejecuta hasta el `await`: filtros, altas y cambios se aplican entonces,
   // sobre el estado de la tabla en ese momento (así un UPDATE … WHERE se comporta como en PostgreSQL
   // aunque haya dos peticiones a la vez).
@@ -51,7 +51,7 @@ export function consultaFalsa(filas: Fila[], error: string | null = null, estado
     single: () => { unico = 'single'; return q },
     then<T>(ok: (r: Resultado) => T, mal?: (e: unknown) => T) {
       let r: Resultado
-      if (error) r = { data: null, error: { message: error }, status: estadoError }
+      if (error) r = { data: null, error: typeof error === 'string' ? { message: error } : error, status: estadoError }
       else {
         let lista: Fila[]
         if (nuevas) {

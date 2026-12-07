@@ -3,6 +3,7 @@
 // parada NUEVA enlazada a la original (parada_origen_id); la original queda visible como aplazada y
 // las demás paradas no se tocan. La oficina edita directamente salidas y paradas (datos maestros).
 import type { SupabaseClient } from '@supabase/supabase-js'
+import { faltanColumnasPosponer } from './posponer'
 import { leerComentariosAdmin } from './notasCentro'
 
 export type Confirmacion = 'PENDIENTE' | 'CONFIRMADA' | 'SIN_RESPUESTA' | 'APLAZADA'
@@ -21,6 +22,7 @@ export type ParadaLlamada = {
   /** Aplazamiento con motivo (#235). */
   aplazada_motivo?: string | null
   aplazada_notas?: string | null
+  posponerDisponible?: boolean
   cliente: string
   centro: string
   telefono: string | null
@@ -52,15 +54,19 @@ function comprobar<T>(r: { data: T | null; error: { message: string } | null }):
   return (r.data ?? []) as T
 }
 
-const COLUMNAS = 'id, salida_id, orden, plan_id, trabajo_id, accion, confirmacion, cita_hora, notas, parada_origen_id, aplazada_motivo, aplazada_notas, ' +
+const columnas = (conMotivo: boolean) => 'id, salida_id, orden, plan_id, trabajo_id, accion, confirmacion, cita_hora, notas, parada_origen_id, ' +
+  (conMotivo ? 'aplazada_motivo, aplazada_notas, ' : '') +
   'planes(centros(id, nombre, telefono, telefono_movil, contacto, horario, comentario_tecnico, clientes(nombre)))'
 
 export async function cargarLlamadas(cliente: SupabaseClient, fecha: string): Promise<SalidaLlamadas[]> {
   const salidas = comprobar(await cliente.from('salidas').select('id, fecha, tecnico_id, estado')
     .eq('fecha', fecha).neq('estado', 'ANULADA').order('id')) as Omit<SalidaLlamadas, 'paradas'>[]
   if (salidas.length === 0) return []
-  const filas = comprobar(await cliente.from('paradas').select(COLUMNAS)
-    .in('salida_id', salidas.map((s) => s.id)).order('orden')) as unknown as FilaParada[]
+  const leerParadas = (conMotivo: boolean) => cliente.from('paradas').select(columnas(conMotivo))
+    .in('salida_id', salidas.map((s) => s.id)).order('orden')
+  const conMotivo = await leerParadas(true)
+  const posponerDisponible = !faltanColumnasPosponer(conMotivo.error)
+  const filas = comprobar(posponerDisponible ? conMotivo : await leerParadas(false)) as unknown as FilaParada[]
   const ids = filas.map((f) => f.id)
 
   // Enlaces: de dónde viene cada parada aplazada y a dónde se aplazó cada una.
@@ -91,6 +97,7 @@ export async function cargarLlamadas(cliente: SupabaseClient, fecha: string): Pr
     const { planes: _p, ...resto } = f
     return {
       ...resto,
+      posponerDisponible,
       cliente: c?.clientes?.nombre ?? '', centro: c?.nombre ?? '',
       telefono: corregido(c?.id, 'telefono') ?? c?.telefono ?? null,
       telefono_movil: corregido(c?.id, 'telefono_movil') ?? c?.telefono_movil ?? null,
@@ -255,6 +262,7 @@ export async function posponerYAplazar(
   clave: string,
 ): Promise<{ salida_id: number; parada_id: number }> {
   if (!nueva.fecha) throw new Error('Falta la nueva fecha')
+  if (original.posponerDisponible === false) return aplazar(cliente, original, tecnicoId, nueva)
   let base = original
   if (original.confirmacion !== 'APLAZADA') {
     if (!motivo) throw new Error('Elige el motivo')

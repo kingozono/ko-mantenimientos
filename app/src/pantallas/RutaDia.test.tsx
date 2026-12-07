@@ -119,6 +119,28 @@ describe('Ruta del día', () => {
     expect(within(p1).getByText('Salida cerrada: no hay nada que registrar aquí.')).toBeInTheDocument()
   })
 
+  it('#235: sin migración, la ruta conserva la recogida pero no ofrece la acción nueva', async () => {
+    montar({ paradasSinMotivo: true })
+    await screen.findByRole('heading', { name: 'Ruta del 02/12/2026' })
+    expect(within(paradas()[0]).getByRole('link', { name: 'Registrar recogida' })).toBeVisible()
+    expect(screen.queryByRole('button', { name: /Posponer parada/ })).toBeNull()
+  })
+
+  it('#235: si el servidor rechaza posponer, vuelve el enlace y se muestra el error', async () => {
+    const almacen = new AlmacenMemoria()
+    const f = clienteFalso({ sesionInicial: true, perfil: tecnico, tablas: tablasRuta(), rpc: async () => ({
+      data: null, error: { code: 'P0001', message: 'Parada no disponible' }, status: 400,
+    }) })
+    render(<MemoryRouter initialEntries={['/ruta?fecha=2026-12-02']}><App config={configOk} cliente={f.cliente} almacen={almacen} /></MemoryRouter>)
+    await screen.findByRole('heading', { name: 'Ruta del 02/12/2026' })
+    await userEvent.click(within(paradas()[0]).getByRole('button', { name: 'Posponer parada 1' }))
+    const form = screen.getByRole('form', { name: 'Posponer parada 1' })
+    await userEvent.click(within(form).getByRole('radio', { name: 'Centro cerrado' }))
+    await userEvent.click(within(form).getByRole('button', { name: 'Posponer' }))
+    expect(await within(paradas()[0]).findByText(/No se aplicó/)).toBeVisible()
+    expect(within(paradas()[0]).getByRole('link', { name: 'Registrar recogida' })).toBeVisible()
+  })
+
   it('#235: posponer una parada con motivo y notas: entra en la cola (también sin conexión) y no se ofrece otra vez', async () => {
     const almacen = new AlmacenMemoria()
     const f = clienteFalso({ sesionInicial: true, perfil: tecnico, tablas: tablasRuta(), rpc: async () => ({ data: null, error: { message: 'TypeError: Failed to fetch' }, status: 0 }) })
@@ -136,6 +158,8 @@ describe('Ruta del día', () => {
     await waitFor(async () => expect((await almacen.todas()).map((a) => [a.operacion, a.args, a.estado])).toEqual([
       ['parada_posponer', { parada_id: 51, motivo: 'CENTRO_CERRADO', notas: 'Vacaciones ficticias' }, 'PENDIENTE']]))
     expect(await within(paradas()[0]).findByText(/Pospuesta/)).toBeInTheDocument()
+    expect(within(paradas()[0]).queryByRole('link', { name: 'Registrar recogida' })).toBeNull()
+    expect(within(paradas()[1]).getByRole('link', { name: 'Registrar entrega' })).toBeVisible()
     expect(within(paradas()[0]).queryByRole('button', { name: 'Posponer parada 1' })).toBeNull()
   })
 

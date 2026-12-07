@@ -37,7 +37,7 @@ function FormAplazar({ p, onAplazar, onCancelar }: {
   const [notas, setNotas] = useState('')
   // #235: si aún no está aplazada, hay que decir el motivo («Otro» con nota). Si ya lo está (p. ej. la pospuso
   // el técnico), solo falta la nueva fecha.
-  const pideMotivo = p.confirmacion !== 'APLAZADA'
+  const pideMotivo = p.confirmacion !== 'APLAZADA' && p.posponerDisponible !== false
   const [motivo, setMotivo] = useState<MotivoAplazamiento | ''>('')
   const [notaMotivo, setNotaMotivo] = useState('')
   const falta = pideMotivo ? faltaEnPosponer(motivo, notaMotivo) : null

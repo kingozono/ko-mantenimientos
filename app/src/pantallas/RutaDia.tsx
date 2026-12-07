@@ -124,7 +124,13 @@ export function RutaDia({ cliente, usuarioId, tecnico = '', etiqueta = 'Tu ruta'
   }
 
   const { ruta, copia } = estado
-  const activas = ruta.paradas.filter((p) => p.confirmacion !== 'APLAZADA')
+  // La cola va de más reciente a más antigua: un rechazo posterior no se oculta por un intento anterior.
+  const anotacionPosponer = (id: number) => anotaciones.find((x) => x.operacion === 'parada_posponer' && Number(x.args.parada_id) === id)
+  const aplazadaEfectiva = (p: Parada) => {
+    const a = anotacionPosponer(p.id)
+    return p.confirmacion === 'APLAZADA' || (a != null && a.estado !== 'RECHAZADA')
+  }
+  const activas = ruta.paradas.filter((p) => !aplazadaEfectiva(p))
   return (
     <section className="ruta">
       <div className="titulo-con-accion">
@@ -153,11 +159,12 @@ export function RutaDia({ cliente, usuarioId, tecnico = '', etiqueta = 'Tu ruta'
           <p className="suave">{activas.length === 1 ? '1 parada' : `${activas.length} paradas`}{activas.length !== ruta.paradas.length ? ` (y ${ruta.paradas.length - activas.length} aplazada)` : ''}</p>
           <ol className="paradas">
             {ruta.paradas.map((p, i) => {
+              const aplazada = aplazadaEfectiva(p)
               const mapa = enlaceMapas(p.direccion)
               const tel = enlaceTelefono(p.telefono)
               const movil = enlaceTelefono(p.telefono_movil)
               return (
-                <li key={p.id} className={`parada${p.confirmacion === 'APLAZADA' ? ' aplazada' : ''}`} aria-label={`Parada ${i + 1}`}>
+                <li key={p.id} className={`parada${aplazada ? ' aplazada' : ''}`} aria-label={`Parada ${i + 1}`}>
                   <div className="parada-cabeza">
                     <span className="parada-num" aria-hidden="true">{i + 1}</span>
                     <div>
@@ -179,11 +186,11 @@ export function RutaDia({ cliente, usuarioId, tecnico = '', etiqueta = 'Tu ruta'
                   {lineaAplazamiento(p) && <div className="parada-aplazada">{lineaAplazamiento(p)}</div>}
                   {(() => {
                     // Posponer (#235): anotado en este móvil (también sin conexión) y aún no reflejado en la ruta leída.
-                    const a = anotaciones.find((x) => x.operacion === 'parada_posponer' && Number(x.args.parada_id) === p.id && x.estado !== 'RECHAZADA')
-                    const rechazada = anotaciones.find((x) => x.operacion === 'parada_posponer' && Number(x.args.parada_id) === p.id && x.estado === 'RECHAZADA')
+                    const a = anotacionPosponer(p.id)
+                    const rechazada = a?.estado === 'RECHAZADA' ? a : null
                     const salidaAbierta = !['CERRADA', 'ANULADA'].includes(ruta.salidas.find((s) => s.id === p.salida_id)?.estado ?? '')
-                    if (a && p.confirmacion !== 'APLAZADA') return <p className="pequeno">Pospuesta <span className="estado estado-ambar">{TEXTO_ESTADO[a.estado]}</span></p>
-                    if (p.confirmacion === 'APLAZADA' || !salidaAbierta || !cola) return null
+                    if (a && aplazada && p.confirmacion !== 'APLAZADA') return <p className="pequeno">Pospuesta <span className="estado estado-ambar">{TEXTO_ESTADO[a.estado]}</span></p>
+                    if (p.confirmacion === 'APLAZADA' || !salidaAbierta || !cola || !ruta.posponerDisponible) return null
                     if (posponiendo === p.id) {
                       return (
                         <FormPosponer etiqueta={`Posponer parada ${i + 1}`}
@@ -213,7 +220,7 @@ export function RutaDia({ cliente, usuarioId, tecnico = '', etiqueta = 'Tu ruta'
                     </div>
                   )}
                   <div className="parada-botones">
-                    {(p.accion === 'RECOGIDA' || p.accion === 'ENTREGA') && p.confirmacion !== 'APLAZADA' && (
+                    {(p.accion === 'RECOGIDA' || p.accion === 'ENTREGA') && !aplazada && (
                       ruta.salidas.find((s) => s.id === p.salida_id)?.estado === 'CERRADA'
                         ? <p className="suave pequeno">Salida cerrada: no hay nada que registrar aquí.</p>
                         : <BotonesTrabajo parada={p} />

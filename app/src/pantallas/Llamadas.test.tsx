@@ -9,8 +9,8 @@ import { tablasLlamadas } from '../pruebas/llamadasFicticias'
 
 const configOk = { ok: true as const, url: 'https://ejemplo.supabase.co', clave: 'sb_publishable_ficticia' }
 
-function montar(tablas = tablasLlamadas(), rol = 'oficina') {
-  const f = clienteFalso({ sesionInicial: true, tablas, perfil: { nombre: 'Persona ficticia', rol, activo: true } })
+function montar(tablas = tablasLlamadas(), rol = 'oficina', paradasSinMotivo = false) {
+  const f = clienteFalso({ sesionInicial: true, tablas, paradasSinMotivo, perfil: { nombre: 'Persona ficticia', rol, activo: true } })
   render(<MemoryRouter initialEntries={['/llamadas?fecha=2026-12-03']}><App config={configOk} cliente={f.cliente} /></MemoryRouter>)
   return f
 }
@@ -28,6 +28,19 @@ describe('Llamadas', () => {
     await u.click(within(parada('9001-02-01')).getByRole('button', { name: 'Sin respuesta' }))
     await waitFor(() => expect(tablas.paradas[1].confirmacion).toBe('SIN_RESPUESTA'))
     expect(tablas.paradas[0].confirmacion).toBe('CONFIRMADA')
+  })
+
+  it('#235: sin migración, oficina conserva el aplazamiento anterior y no llama a la función nueva', async () => {
+    const f = montar(tablasLlamadas(), 'oficina', true)
+    const u = userEvent.setup()
+    await screen.findByText('3 por llamar o sin respuesta.')
+    await u.click(within(parada('9001-02-01')).getByRole('button', { name: 'Aplazar' }))
+    const form = screen.getByRole('form', { name: 'Aplazar parada 9001-02-01' })
+    expect(within(form).queryByRole('group', { name: 'Motivo' })).toBeNull()
+    await u.type(within(form).getByLabelText('Nueva fecha'), '2026-12-10')
+    await u.click(within(form).getByRole('button', { name: 'Guardar aplazamiento' }))
+    expect(await screen.findByRole('status')).toHaveTextContent('Visita aplazada al 10/12/2026')
+    expect(f.rpc.mock.calls.map(([fn]) => fn)).not.toContain('fn_parada_posponer')
   })
 
   it('aplazar: queda enlazada y visible; las demás conservan su cita', async () => {

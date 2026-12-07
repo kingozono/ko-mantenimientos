@@ -15,6 +15,7 @@ export function clienteFalso(opciones: {
   sesionInicial?: boolean
   tablas?: Record<string, unknown[]>
   errorTabla?: string
+  paradasSinMotivo?: boolean
   /** Sin cobertura: toda lectura falla como sin red (status 0). */
   sinRed?: boolean
   /** Subida al depósito (Storage). Por defecto, guarda la ruta y responde bien; «ya existe» si se repite. */
@@ -104,7 +105,16 @@ export function clienteFalso(opciones: {
   // usuarios: el perfil de quien entra. Resto: tablas en memoria (ver consultaFalsa.ts).
   const from = vi.fn((tabla: string) => {
     if (opciones.sinRed) return consultaFalsa([], 'TypeError: Failed to fetch', 0)
-    if (tabla !== 'usuarios') return consultaFalsa((opciones.tablas?.[tabla] ?? []) as Record<string, unknown>[], opciones.errorTabla ?? null)
+    if (tabla !== 'usuarios') {
+      const filas = (opciones.tablas?.[tabla] ?? []) as Record<string, unknown>[]
+      const q = consultaFalsa(filas, opciones.errorTabla ?? null)
+      if (tabla === 'paradas' && opciones.paradasSinMotivo) {
+        const select = q.select
+        q.select = (columnas) => columnas?.includes('aplazada_motivo')
+          ? consultaFalsa([], { code: '42703', message: 'column paradas.aplazada_motivo does not exist' }) : select(columnas)
+      }
+      return q
+    }
     const q = perfiles()
     const esperar = espera
     if (!esperar) return q

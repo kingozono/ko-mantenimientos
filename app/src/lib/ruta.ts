@@ -4,6 +4,7 @@
 // La última ruta leída se guarda en el móvil para verla sin cobertura; se borra al cerrar sesión.
 import type { SupabaseClient } from '@supabase/supabase-js'
 
+import { faltanColumnasPosponer } from './posponer'
 import type { Accion } from './salidas'
 export type { Accion }
 
@@ -67,6 +68,7 @@ export type Ruta = {
   salidas: { id: number; estado: string; notas: string | null }[]
   paradas: Parada[]
   leida_en: string
+  posponerDisponible?: boolean
 }
 
 type FilaParada = {
@@ -117,10 +119,14 @@ export async function cargarRuta(cliente: SupabaseClient, tecnicoId: string, fec
     .eq('tecnico_id', tecnicoId).eq('fecha', fecha).neq('estado', 'ANULADA').order('id')) as Ruta['salidas']
   if (salidas.length === 0) return { fecha, salidas, paradas: [], leida_en: new Date().toISOString() }
 
-  const filas = comprobar(await cliente.from('paradas')
-    .select('id, salida_id, orden, plan_id, trabajo_id, accion, confirmacion, cita_hora, notas, aplazada_motivo, aplazada_notas, ' +
+  const leerParadas = (conMotivo: boolean) => cliente.from('paradas')
+    .select('id, salida_id, orden, plan_id, trabajo_id, accion, confirmacion, cita_hora, notas, ' +
+      (conMotivo ? 'aplazada_motivo, aplazada_notas, ' : '') +
       'planes(descripcion_equipos, centros(id, nombre, direccion, codigo_postal, poblacion, provincia, telefono, telefono_movil, contacto, ubicacion_equipos, horario, comentario_tecnico, clientes(nombre)))')
-    .in('salida_id', salidas.map((s) => s.id)).order('salida_id').order('orden')) as unknown as FilaParada[]
+    .in('salida_id', salidas.map((s) => s.id)).order('salida_id').order('orden')
+  const conMotivo = await leerParadas(true)
+  const posponerDisponible = !faltanColumnasPosponer(conMotivo.error)
+  const filas = comprobar(posponerDisponible ? conMotivo : await leerParadas(false)) as unknown as FilaParada[]
 
   const centros = [...new Set(filas.map((f) => f.planes?.centros?.id).filter((x): x is number => x != null))]
   const correcciones = centros.length
@@ -161,7 +167,7 @@ export async function cargarRuta(cliente: SupabaseClient, tecnicoId: string, fec
     })
     .sort((a, b) => (ordenSalida.get(a.salida_id)! - ordenSalida.get(b.salida_id)!) || a.orden - b.orden)
 
-  return { fecha, salidas, paradas, leida_en: new Date().toISOString() }
+  return { fecha, salidas, paradas, leida_en: new Date().toISOString(), posponerDisponible }
 }
 
 // ----------------------------------------------------------------- copia en el móvil (sin cobertura)

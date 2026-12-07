@@ -33,6 +33,9 @@ export type TrabajoRecogida = {
   cliente: string
   centro: string
   filas: FilaEquipos[]
+  /** Dónde se hace el trabajo (#238): solo en uno de TALLER se ofrece «Recibir en taller». Sin el dato
+   *  (copia antigua o sin permiso de lectura) no se ofrece. */
+  donde_se_hace?: 'TALLER' | 'CENTRO' | null
 }
 
 /**
@@ -106,15 +109,17 @@ export async function cargarTrabajo(cliente: SupabaseClient, trabajoId: number):
       alcance_vigente: number | null; identificados: number; sin_identificar: number
     } | null
   if (!p) return null
-  const [filas, plan] = await Promise.all([
+  const [filas, plan, donde] = await Promise.all([
     cliente.from('trabajo_equipos').select('id, equipo_id, cantidad, situacion, retirado_equipo_id, equipos!trabajo_equipos_equipo_id_fkey(modelo, numero_serie), retirado:equipos!trabajo_equipos_retirado_equipo_id_fkey(modelo, numero_serie)')
       .eq('trabajo_id', trabajoId).eq('anulado', false).order('id').then(comprobar),
     cliente.from('planes').select('id, centros(nombre, clientes(nombre))').eq('id', p.plan_id).maybeSingle().then(comprobar),
+    cliente.from('trabajos').select('donde_se_hace').eq('id', trabajoId).maybeSingle().then(comprobar),
   ]) as unknown as [
     { id: number; equipo_id: number | null; cantidad: number; situacion: Situacion; retirado_equipo_id?: number | null
       equipos: { modelo: string | null; numero_serie: string | null } | null
       retirado?: { modelo: string | null; numero_serie: string | null } | null }[],
     { centros: { nombre: string | null; clientes: { nombre: string } | null } | null } | null,
+    { donde_se_hace: 'TALLER' | 'CENTRO' } | null,
   ]
   return {
     trabajo_id: p.trabajo_id,
@@ -127,6 +132,7 @@ export async function cargarTrabajo(cliente: SupabaseClient, trabajoId: number):
     sin_identificar: p.sin_identificar,
     cliente: plan?.centros?.clientes?.nombre ?? '',
     centro: plan?.centros?.nombre ?? '',
+    donde_se_hace: donde?.donde_se_hace ?? null,
     filas: (filas ?? []).map((f) => ({
       id: f.id, equipo_id: f.equipo_id, cantidad: f.cantidad, situacion: f.situacion,
       modelo: f.equipos?.modelo ?? null, numero_serie: f.equipos?.numero_serie ?? null,
@@ -167,4 +173,25 @@ export function leerCopiaRecogida(usuarioId: string, trabajoId: number): CopiaRe
 
 export function borrarCopiaRecogida() {
   try { localStorage.removeItem(CLAVE_COPIA) } catch { /* nada */ }
+}
+
+// ----------------------------------------------------------------- recibir en taller (#238)
+// Reutiliza la operación existente `trabajo_equipo_situacion` (fn_trabajo_equipo_situacion): pasa la fila a
+// EN_TALLER con nota y evento, idempotente por clave. Sin migración. Una fila que ya no está RECOGIDA no la
+// vuelve a mover el cierre de salida (solo mueve RECOGIDO), así que no hay doble llegada.
+
+export const SE_RECIBE: Situacion[] = ['EN_CLIENTE', 'RECOGIDO']
+
+/** Cómo ha llegado el equipo: solo texto de la nota del evento (no es un campo ni una regla nueva). */
+export const COMO_LLEGA = ['Lo trae el técnico', 'Lo trae el cliente', 'Mensajería'] as const
+export type ComoLlega = (typeof COMO_LLEGA)[number]
+
+export function notaRecepcion(como: ComoLlega, notas: string): string {
+  const n = notas.trim()
+  return `Recibido en taller · ${como}${n ? ` · ${n}` : ''}`
+}
+
+/** ¿Se ofrece «Recibir en taller» en esta fila? Trabajo abierto de taller y fila aún sin llegar. */
+export function seOfreceRecibir(t: Pick<TrabajoRecogida, 'estado' | 'donde_se_hace'>, f: Pick<FilaEquipos, 'situacion'>): boolean {
+  return t.estado === 'ABIERTO' && t.donde_se_hace === 'TALLER' && SE_RECIBE.includes(f.situacion)
 }

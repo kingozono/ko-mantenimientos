@@ -131,6 +131,13 @@ describe('Taller', () => {
     expect(await screen.findByRole('heading', { name: /trabajo 63/i })).toBeInTheDocument()   // ya en la pantalla de entrega
   })
 
+  it('#238: con equipos recogidos, «Recibir en taller» lleva a la pantalla del trabajo', async () => {
+    montar()
+    await screen.findByRole('article', { name: 'Trabajo 61' })
+    expect(within(trabajo(61)).getByRole('link', { name: 'Recibir en taller trabajo 61' })).toHaveAttribute('href', '/trabajos/61/recogida')
+    expect(within(trabajo(63)).queryByRole('link', { name: /Recibir en taller/ })).toBeNull()
+  })
+
   it('#237: administración también ve «Entregar»', async () => {
     montar({}, 'administracion')
     expect(await screen.findByRole('article', { name: 'Trabajo 62' })).toBeInTheDocument()

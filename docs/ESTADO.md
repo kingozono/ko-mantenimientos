@@ -1,6 +1,15 @@
 # Estado · KO-MTO
 
-**Actualizado:** 06/12/2026 · **Fase actual:** cierre de la fase 1 y fase 2 en marcha · Plan: `docs/PLAN.md` · Tablero: https://github.com/users/kingozono/projects/1
+**Actualizado:** 07/12/2026 · **Fase actual:** cierre de la fase 1 y fase 2 en marcha · Plan: `docs/PLAN.md` · Tablero: https://github.com/users/kingozono/projects/1
+
+## Situación del 07/12
+
+- **Integrados (squash, dictamen APROBABLE de ChatGPT personal, tres pruebas en verde):** #241 → #236 (Ruta del día: el botón de recogida/entrega usa el trabajo abierto del plan si la parada no tiene trabajo; con varios, elige el técnico; sin ninguno o con el enlazado cerrado, aviso) y #242 → #237 (Taller: botón «Entregar» con equipos terminados). Sin migraciones. **Pendiente la prueba real de administración** de ambos (no validados).
+- **Abiertos, esperando dictamen:** #240 (decisión «color en el nombre del modelo», encargo #243) y #244 (#238 paso 1: «Recibir en taller» sin migración, reutiliza `trabajo_equipo_situacion`).
+- **Modelos de equipos:** catálogo de 9 modelos murales en BLANCO y NEGRO dado de alta en producción (decisión 07/12). Pendiente la comprobación funcional de administración (equipo asociado al modelo con color, identidad modelo + serie).
+- **Prueba real en producción:** primer trabajo de taller con equipos identificados desde el móvil (modelo + serie) después de llegar al taller, y servicio en Taller en curso. Cierre de salidas con llegada automática al taller (#222) probado por administración.
+- **Diagnóstico:** el resultado «Realizado» de las entregas del 07/12 no fue automático: el técnico pulsó «Registrar resultado» después de entregar (eventos separados `trabajo_entregar` y `trabajo_registrar_resultado`). No es un defecto; el texto del botón se aclara en #246.
+- **Encargos preparados (sin construir):** #245 (mantenimiento en el centro desde la ruta), #246 (texto de «Registrar resultado»), #247 (fecha de entrega anterior), #248 (identificar desde Taller). #235 y #238 (paso 2) con especificación y preguntas a administración. #239 en espera.
 
 ## Situación del 06/12
 

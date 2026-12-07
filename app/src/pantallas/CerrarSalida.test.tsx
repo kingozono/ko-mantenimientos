@@ -20,7 +20,7 @@ function montar(estado: string, rpc?: (fn: string, args: Record<string, unknown>
 describe('Cerrar salida', () => {
   it('solo una salida confirmada tiene el botón', async () => {
     montar('PREPARADA')
-    await screen.findByRole('button', { name: 'Confirmar salida' })
+    await screen.findByRole('button', { name: 'Salida decidida' })
     expect(screen.queryByRole('button', { name: 'Cerrar salida' })).toBeNull()
   })
 

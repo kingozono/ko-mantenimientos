@@ -13,8 +13,9 @@ import { FotosRegistro } from '../componentes/FotosRegistro'
 import { TituloSeccion } from '../componentes/ui/Seccion'
 import { Insignia, type TonoInsignia } from '../componentes/ui/Piezas'
 import {
-  cargarAyudaIdentificar, cargarTrabajo, guardarCopiaRecogida, leerCopiaRecogida, modeloDe, normalizar, resumenDetalle, TEXTO_NIVEL, TEXTO_SITUACION, yaRecogido,
-  type AyudaIdentificar, type EquipoConocido, type TrabajoRecogida,
+  cargarAyudaIdentificar, cargarTrabajo, COMO_LLEGA, guardarCopiaRecogida, leerCopiaRecogida, modeloDe, normalizar, notaRecepcion, resumenDetalle,
+  seOfreceRecibir, TEXTO_NIVEL, TEXTO_SITUACION, yaRecogido,
+  type AyudaIdentificar, type ComoLlega, type EquipoConocido, type TrabajoRecogida,
 } from '../lib/recogida'
 
 type Estado =
@@ -121,6 +122,12 @@ function PantallaRecogida({ cliente, trabajoId, usuarioId }: { cliente: Supabase
   const cambios = delTrabajo.filter((a) => a.operacion === 'trabajo_equipo_intercambiar' || a.operacion === 'trabajo_equipo_sustituir')
   const cambioDe = (filaId: number) => cambios.find((a) => Number(a.args.trabajo_equipo_id) === filaId && a.estado !== 'RECHAZADA')
   const rechazoDe = (filaId: number) => cambios.find((a) => Number(a.args.trabajo_equipo_id) === filaId && a.estado === 'RECHAZADA')
+  // Recepciones en el taller (#238) anotadas en este móvil: mientras no estén en los datos leídos, la fila
+  // no se vuelve a ofrecer. Una rechazada se explica y se puede repetir.
+  const recepciones = delTrabajo.filter((a) => a.operacion === 'trabajo_equipo_situacion' && a.args.situacion === 'EN_TALLER')
+  const recepcionDe = (filaId: number) => recepciones.find((a) => Number(a.args.trabajo_equipo_id) === filaId
+    && (a.estado === 'PENDIENTE' || a.estado === 'CONFLICTO' || (a.estado === 'REGISTRADA' && !reflejadas.has(a.clave))))
+  const recepcionRechazada = (filaId: number) => recepciones.find((a) => Number(a.args.trabajo_equipo_id) === filaId && a.estado === 'RECHAZADA')
   // Se descuentan las que aún no están en los datos leídos: las pendientes de enviar y las confirmadas
   // después de leer (hasta que llega la relectura). Las de conflicto o rechazadas no identificaron nada.
   const sinReflejar = identificaciones.filter((a) => a.estado === 'PENDIENTE' || (a.estado === 'REGISTRADA' && !reflejadas.has(a.clave)))
@@ -243,6 +250,25 @@ function PantallaRecogida({ cliente, trabajoId, usuarioId }: { cliente: Supabase
                       trabajoId={trabajoId} filaId={f.id} retiradoId={f.equipo_id}
                       nombre={texto(f.modelo, f.numero_serie)} etiqueta={etiqueta} modelos={modelos} desactivado={ocupado} />
                   )}
+                  {recepcionDe(f.id) && (
+                    <p className="pequeno">
+                      Recibido en taller{' '}
+                      <span className={`estado ${CLASE[recepcionDe(f.id)!.estado]}`}>{TEXTO_ESTADO[recepcionDe(f.id)!.estado]}</span>
+                    </p>
+                  )}
+                  {recepcionRechazada(f.id) && !recepcionDe(f.id) && (
+                    <p className="error pequeno">No se aplicó «Recibido en taller»: {recepcionRechazada(f.id)!.ultimo_error}</p>
+                  )}
+                  {seOfreceRecibir(trabajo, f) && !recepcionDe(f.id) && !cambioDe(f.id) && (
+                    <RecibirEnTaller nombre={f.equipo_id != null ? texto(f.modelo, f.numero_serie) : `${f.cantidad} sin identificar`}
+                      bloque={f.equipo_id == null && f.cantidad > 1 ? f.cantidad : null} recogido={f.situacion === 'RECOGIDO'}
+                      desactivado={ocupado}
+                      alRecibir={(como, notas) => hacer(
+                        () => anotar('trabajo_equipo_situacion',
+                          { trabajo_id: trabajoId, trabajo_equipo_id: f.id, situacion: 'EN_TALLER', nota: notaRecepcion(como, notas) },
+                          `Recibido en taller · ${f.equipo_id != null ? texto(f.modelo, f.numero_serie) : `${f.cantidad} sin identificar`} · ${etiqueta}`),
+                        'Recepción anotada. Se envía sola en cuanto haya cobertura.')} />
+                  )}
                   {f.equipo_id != null && trabajo.estado === 'ABIERTO' && (
                     <IntervencionEquipo cliente={cliente} equipoId={f.equipo_id} trabajoEquipoId={f.id}
                       nombre={`${f.modelo ?? 'Equipo'}${f.numero_serie ? ` · nº ${f.numero_serie}` : ''}`} />
@@ -339,5 +365,41 @@ function PantallaRecogida({ cliente, trabajoId, usuarioId }: { cliente: Supabase
         )}
       </div>
     </section>
+  )
+}
+
+/** «Recibir en taller» (#238): el equipo llega al taller sin esperar al cierre de la salida, o sin salida
+ *  (lo trae el cliente o llega por mensajería). Cómo llega va en la nota del evento. */
+function RecibirEnTaller({ nombre, bloque, recogido, desactivado, alRecibir }: {
+  nombre: string; bloque: number | null; recogido: boolean; desactivado: boolean
+  alRecibir: (como: ComoLlega, notas: string) => Promise<unknown>
+}) {
+  const [abierto, setAbierto] = useState(false)
+  const [como, setComo] = useState<ComoLlega>(recogido ? 'Lo trae el técnico' : 'Lo trae el cliente')
+  const [notas, setNotas] = useState('')
+  if (!abierto) {
+    return <button type="button" className="secundario" disabled={desactivado} onClick={() => setAbierto(true)}
+                   aria-label={`Recibir en taller: ${nombre}`}>Recibir en taller</button>
+  }
+  return (
+    <form className="form-recibir" aria-label={`Recibir en taller: ${nombre}`}
+          onSubmit={(e) => { e.preventDefault(); void alRecibir(como, notas).then(() => setAbierto(false)) }}>
+      <fieldset className="campo">
+        <legend>¿Cómo ha llegado?</legend>
+        {COMO_LLEGA.map((c) => (
+          <label key={c}><input type="radio" name="como-llega" checked={como === c} onChange={() => setComo(c)} /> {c}</label>
+        ))}
+      </fieldset>
+      <label className="campo">Notas (opcional)
+        <input value={notas} onChange={(e) => setNotas(e.target.value)} />
+      </label>
+      {bloque != null && (
+        <p className="suave pequeno">Se reciben los {bloque} a la vez. Si solo llega una parte, identifica antes los que llegan y recíbelos uno a uno.</p>
+      )}
+      <div className="botones">
+        <button type="submit" className="boton-grande" disabled={desactivado}>Recibir en taller</button>
+        <button type="button" className="secundario" onClick={() => setAbierto(false)}>Cancelar</button>
+      </div>
+    </form>
   )
 }

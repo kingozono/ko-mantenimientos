@@ -40,5 +40,7 @@ export function tablasRecogida() {
       fila(10, 58, 908, 1, 'ENTREGADO', 'Generador ficticio A', 'FIC-0008', { id: 907, modelo: 'Generador ficticio A', serie: 'FIC-0007' }),
     ] as Record<string, unknown>[],
     planes: [1, 2, 3, 4, 5, 6, 7, 8].map(plan) as Record<string, unknown>[],
+    // Dónde se hace cada trabajo (#238): todos en el taller salvo el 54.
+    trabajos: [51, 52, 53, 54, 55, 56, 57, 58].map((id) => ({ id, donde_se_hace: id === 54 ? 'CENTRO' : 'TALLER' })) as Record<string, unknown>[],
   }
 }

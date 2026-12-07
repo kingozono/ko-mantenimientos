@@ -13,6 +13,8 @@ export type TrabajoEntrega = TrabajoRecogida & {
   pendientes_entrega: number
   entregados: number
   completo: boolean
+  /** Día en que se terminó el último equipo (#246): desde él se renueva el vencimiento si el servicio queda realizado. */
+  fecha_ultimo_terminado?: string | null
   /** Servicio vigente del trabajo, si ya hay uno (REALIZADO manda sobre PARCIAL). */
   resultado: ResultadoServicio | null
 }
@@ -25,11 +27,11 @@ function comprobar<T>(r: { data: T | null; error: { message: string } | null }):
 export async function cargarEntrega(cliente: SupabaseClient, trabajoId: number): Promise<TrabajoEntrega | null> {
   const [t, p, servicios] = await Promise.all([
     cargarTrabajo(cliente, trabajoId),
-    cliente.from('v_trabajos_progreso').select('terminados, pendientes, pendientes_entrega, entregados, completo')
+    cliente.from('v_trabajos_progreso').select('terminados, pendientes, pendientes_entrega, entregados, completo, fecha_ultimo_terminado')
       .eq('trabajo_id', trabajoId).maybeSingle().then(comprobar),
     cliente.from('servicios').select('id, resultado').eq('trabajo_id', trabajoId).eq('anulado', false).then(comprobar),
   ]) as [TrabajoRecogida | null,
-    { terminados: number; pendientes: number; pendientes_entrega: number; entregados: number; completo: boolean | null } | null,
+    { terminados: number; pendientes: number; pendientes_entrega: number; entregados: number; completo: boolean | null; fecha_ultimo_terminado?: string | null } | null,
     { id: number; resultado: string }[] | null]
   if (!t || !p) return null
   const res = (servicios ?? []).map((s) => s.resultado)
@@ -40,6 +42,7 @@ export async function cargarEntrega(cliente: SupabaseClient, trabajoId: number):
     pendientes_entrega: p.pendientes_entrega ?? 0,
     entregados: p.entregados ?? 0,
     completo: p.completo === true,
+    fecha_ultimo_terminado: p.fecha_ultimo_terminado ?? null,
     resultado: res.includes('REALIZADO') ? 'REALIZADO' : res.includes('PARCIAL') ? 'PARCIAL' : null,
   }
 }
@@ -82,4 +85,20 @@ export function leerCopiaEntrega(usuarioId: string, trabajoId: number): CopiaEnt
 
 export function borrarCopiaEntrega() {
   try { localStorage.removeItem(CLAVE) } catch { /* nada */ }
+}
+
+/**
+ * Texto del botón y de la línea de «Resultado del trabajo» (#246): dice qué va a pasar antes de pulsar.
+ * `completo` = lo calcula el sistema (con cantidad) o lo ha dicho el técnico (sin cantidad); null = aún no.
+ */
+export function textoResultado(t: Pick<TrabajoEntrega, 'tipo' | 'pendientes' | 'fecha_ultimo_terminado'>, completo: boolean | null): { boton: string; linea: string } {
+  if (completo === null) return { boton: 'Registrar resultado', linea: 'Indica si está completo.' }
+  if (!completo) {
+    const faltan = t.pendientes > 0 ? `: ${t.pendientes === 1 ? 'falta 1' : `faltan ${t.pendientes}`} por terminar` : ''
+    return { boton: 'Anotar servicio parcial', linea: `No renueva el vencimiento del plan${faltan}.` }
+  }
+  if (t.tipo === 'REPARACION') return { boton: 'Dar el servicio por realizado', linea: 'Es una reparación: no cambia el vencimiento del plan.' }
+  const f = t.fecha_ultimo_terminado
+  const dia = f ? ` (${f.slice(8, 10)}/${f.slice(5, 7)}/${f.slice(0, 4)})` : ''
+  return { boton: 'Dar el servicio por realizado', linea: `Renueva el vencimiento del plan desde el día en que se terminó el último equipo${dia}.` }
 }

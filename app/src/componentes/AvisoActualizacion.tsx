@@ -27,7 +27,8 @@ export function AvisoActualizacion({ pedir = (u: string, i: RequestInit) => fetc
   }, [updateServiceWorker, recargar])
 
   const mirar = useCallback(async () => {
-    if (!navigator.onLine) return
+    // En el servidor de desarrollo no hay version.json (solo se genera al compilar).
+    if (!navigator.onLine || import.meta.env.DEV && import.meta.env.MODE !== 'test') return
     registro.current?.update().catch(() => { /* lo cubre version.json */ })
     const c = await comprobarVersion(pedir)
     setSinAcceso(c.tipo === 'sin_acceso')

@@ -11,14 +11,13 @@
   - #259 → #246: el botón del resultado dice si da el servicio por realizado y renueva.
   - #260 → #248: «Identificar equipos» desde Taller.
   - #262: decisiones del 07/12 en `DECISIONES.md` (posponer, recibir en taller, mantenimiento en el centro, fecha de entrega, historial de entregados, averías).
-- **Acceso:** la sesión de Cloudflare Access dura 1 mes en las dos aplicaciones (cambio hecho por administración). Si un móvil ve una versión antigua, la causa habitual era la sesión caducada más la caché de la app; #254 lo evita en adelante.
-- **PR abiertos con correcciones tras los dictámenes (los lleva Dot):** #263 → #235 (posponer parada), #264 → #238 paso 2 (recibir en taller), #265 → #247 (fecha de entrega y entregas por oficina), #267 → #266 (franja «Ver como» en el móvil) y #268 → #245 (mantenimiento en el centro). Falta el dictamen sobre el último commit de cada uno.
-- **PR abierto (Claude):** #269 → #261, historial de equipos entregados en pantalla aparte (solo lectura, sin migración).
-- **Migraciones pendientes, ninguna aplicada en producción:**
-  - `20261207150000_parada_posponer.sql` (#263) y `20261207160000_recibir_taller.sql` (#264): con «aprobado» de administración. Se aplican en ese orden cuando su PR tenga APROBABLE sobre el último commit y esté integrado en `main`. Copia de S4 del 07/12 confirmada a las 03:00.
-  - `20261207170000_entrega_fecha.sql` (#265) y `20261207180000_mantenimiento_centro.sql` (#268): **necesitan su propio «aprobado»**.
-  - El origen «Lo trae el técnico» en la recepción (#264) no queda aprobado por haberse aprobado la migración: lo confirma administración.
-- **Pruebas funcionales pendientes de administración (no validadas):** se suman #246, #248, #252 (también en el móvil, con #266), #253 y #255 a las de la mañana.
+- **PR abiertos con correcciones tras los dictámenes:** #263 → #235 (posponer parada), #264 → #238 paso 2 (recibir en taller), #265 → #247 (fecha de entrega y entregas por oficina), #267 → #266 (franja «Ver como» en el móvil) y #268 → #245 (mantenimiento en el centro). Falta el dictamen sobre el último commit de cada uno.
+- **PR integrado (Claude):** #269 → #261, historial de equipos entregados en pantalla aparte (solo lectura, sin migración).
+- **Migraciones, ninguna aplicada en producción. Estado de autorización por separado:**
+  - #263 (`20261207150000_parada_posponer.sql`): con «aprobado» de administración.
+  - #264 (`20261207160000_recibir_taller.sql`): la versión revisada está **pendiente** de autorización. El origen «Lo trae el técnico» tampoco está aprobado.
+  - #265 (`20261207170000_entrega_fecha.sql`) y #268 (`20261207180000_mantenimiento_centro.sql`): pendientes de autorización.
+- **Pruebas funcionales pendientes de administración (no validadas):** se suman #246, #248, #252 (también en el móvil, con #266), #253, #255 y #261 a las de la mañana.
 
 ## Situación del 07/12 (mañana)
 
@@ -90,8 +89,7 @@ Las pantallas de avisos (#114) y preparación de pedidos (#118) están integrada
 | Encargo | Qué | Dónde está |
 |---|---|---|
 | #38 | Historial de albaranes (para proponer precios) | Falta la exportación del ERP con la columna «Envío» |
-| #235, #238 (paso 2), #245, #247, #266 | Posponer, recibir en taller, centro, fecha de entrega, franja «Ver como» | PR #263, #264, #268, #265 y #267 (Dot), esperando dictamen |
-| #261 | Historial de equipos entregados | PR #269 (Claude), esperando pruebas y dictamen |
+| #235, #238 (paso 2), #245, #247, #266 | Posponer, recibir en taller, centro, fecha de entrega, franja «Ver como» | PR #263, #264, #268, #265 y #267, esperando dictamen |
 | #239 | Averías y facturación | En espera (criterios decididos el 07/12) |
 
 ## Reparto de trabajo (desde el 06/12/2026)
@@ -99,7 +97,6 @@ Las pantallas de avisos (#114) y preparación de pedidos (#118) están integrada
 - **Claude de trabajo**: implementa, corrige, integra por squash cuando se cumplen las condiciones de `CLAUDE.md` y aplica las migraciones autorizadas (cada una con su «aprobado» y la copia del día).
 - **ChatGPT personal**: revisor independiente; publica `Dictamen sobre <SHA completo>: APROBABLE` o `NO APROBABLE` en el PR.
 - **Codex**: revisor de apoyo no vinculante (P0/P1 que se atienden igualmente).
-- **Dot** (desde el 07/12, con la cuenta kingozono): implementa las correcciones de #263, #264, #265, #267 y #268. Claude no toca esas ramas; Dot no toca las de Claude.
 - **Administración**: decide, aprueba lo que exige «aprobado» y prueba las pantallas por tandas.
 
 ## Te toca a ti (administración)

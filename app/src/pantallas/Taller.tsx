@@ -1,6 +1,7 @@
 // Pantalla del técnico: taller (#30). Trabajos con equipos en el taller, aunque la salida esté cerrada.
 // Por cada fila: terminar (todo o parte de un bloque), dejar pendiente (parcial, con nota) o, si la
 // terminó él, rectificar con motivo. Todo entra en la cola del móvil y funciona sin cobertura.
+// Con equipos terminados, «Entregar» abre la pantalla de entrega del trabajo (#237).
 import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react'
 import { Link } from 'react-router-dom'
 import type { SupabaseClient } from '@supabase/supabase-js'
@@ -100,6 +101,14 @@ function PantallaTaller({ cliente, usuarioId }: { cliente: SupabaseClient; usuar
             {t.porHacer > 0 ? <Insignia tono="aviso">{t.porHacer} por terminar</Insignia> : <Insignia tono="ok">Todo terminado</Insignia>}
             {t.terminados > 0 && <Insignia tono="neutra">{t.terminados === 1 ? "1 terminado" : `${t.terminados} terminados`}, por entregar</Insignia>}
           </p>
+          {/* #237: entrega fuera de una salida (el cliente recoge, entrega suelta). Reutiliza la pantalla de
+              entrega, con su entrega parcial por casillas y su cola; aquí no se anota nada. */}
+          {t.terminados > 0 && (
+            <div className="botones">
+              <Link className="boton" to={`/trabajos/${t.trabajo_id}/entrega`}
+                    aria-label={`Entregar trabajo ${t.trabajo_id}`}>Entregar</Link>
+            </div>
+          )}
           <ul className="filas-taller">
             {t.filas.map((f) => (
               <FilaTallerItem key={f.id} cliente={cliente} fila={f} trabajo={t} usuarioId={usuarioId}

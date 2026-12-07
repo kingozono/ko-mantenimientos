@@ -5,6 +5,7 @@ import userEvent from '@testing-library/user-event'
 import { MemoryRouter } from 'react-router-dom'
 import { App } from '../App'
 import { AlmacenMemoria } from '../lib/cola/almacen'
+import type { Anotacion } from '../lib/cola/tipos'
 import { clienteFalso } from '../pruebas/clienteFalso'
 import { tablasEntrega } from '../pruebas/entregaFicticia'
 
@@ -12,8 +13,7 @@ const configOk = { ok: true as const, url: 'https://ejemplo.supabase.co', clave:
 const sinRed = { data: null, error: { message: 'TypeError: Failed to fetch' }, status: 0 }
 const FECHA = expect.stringMatching(/^\d{4}-\d{2}-\d{2}$/)
 
-function montar(trabajo: number, ruta = `/trabajos/${trabajo}/centro`, rol = 'tecnico', sinFilas = false, sinMigracion = false) {
-  const almacen = new AlmacenMemoria()
+function montar(trabajo: number, ruta = `/trabajos/${trabajo}/centro`, rol = 'tecnico', sinFilas = false, sinMigracion = false, almacen = new AlmacenMemoria()) {
   const tablas = tablasEntrega()
   // 71: dos equipos sin hacer (el 3 y el 2, que se pone en el cliente).
   ;(tablas.trabajo_equipos.find((f) => f.id === 2) as Record<string, unknown>).situacion = 'EN_CLIENTE'
@@ -63,6 +63,36 @@ describe('Mantenimiento en el centro (#245)', () => {
     await waitFor(async () => expect(await anotadas(almacen)).toEqual([
       ['trabajo_no_realizado', { trabajo_id: 71, fecha: FECHA, notas: 'Centro cerrado · Vacaciones ficticias' }],
       ['parada_posponer', { parada_id: 53, motivo: 'CENTRO_CERRADO', notas: 'Vacaciones ficticias' }]]))
+  })
+
+  it.each([
+    { paso: 'parada_posponer', boton: 'Reintentar solo el aplazamiento' },
+    { paso: 'trabajo_no_realizado', boton: 'Reintentar solo «No realizado»' },
+  ] as const)('si se rechaza $paso, reintenta solo ese paso', async ({ paso, boton }) => {
+    const almacen = new AlmacenMemoria()
+    const originales = [
+      { operacion: 'trabajo_no_realizado', args: { trabajo_id: 71, fecha: '2026-12-07', notas: 'Centro cerrado · ficticio' } },
+      { operacion: 'parada_posponer', args: { parada_id: 53, motivo: 'CENTRO_CERRADO', notas: 'Ficticio' } },
+    ] as const
+    for (const [i, a] of originales.entries()) {
+      const estado = a.operacion === paso ? 'RECHAZADA' : 'REGISTRADA'
+      const anotacion: Anotacion = {
+        ...a, estado, clave: `original-${i}`, usuario_id: '00000000-0000-4000-8000-000000000001',
+        hecho_en: new Date().toISOString(), orden: i + 1, descripcion: a.operacion, intentos: 1,
+        ...(estado === 'RECHAZADA' ? { ultimo_error: 'Rechazo ficticio' } : {}),
+      }
+      await almacen.guardar(anotacion)
+    }
+    montar(71, '/trabajos/71/centro?parada=53', 'tecnico', false, false, almacen)
+    const reintentar = await screen.findByRole('button', { name: boton })
+    await waitFor(() => expect(reintentar).toBeEnabled())
+    expect(screen.getByText(/Rechazo ficticio/)).toBeInTheDocument()
+    await userEvent.click(reintentar)
+    await waitFor(async () => {
+      const nuevas = (await anotadas(almacen)).slice(2)
+      expect(nuevas).toEqual([[paso, originales.find((a) => a.operacion === paso)?.args]])
+    })
+    expect(screen.queryByRole('button', { name: boton })).not.toBeInTheDocument()
   })
 
   it.each([

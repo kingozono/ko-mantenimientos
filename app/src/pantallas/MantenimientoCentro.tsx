@@ -126,6 +126,15 @@ function Pantalla({ cliente, trabajoId, usuarioId }: { cliente: SupabaseClient; 
   const noRealizadoAqui = delTrabajo.find((a) => a.operacion === 'trabajo_no_realizado' && a.estado !== 'RECHAZADA')
   const rechazadas = [...delTrabajo, ...aplazamientos].filter((a) => a.estado === 'RECHAZADA')
   const paradaAplazadaAqui = aplazamientos.find((a) => a.estado !== 'RECHAZADA')
+  // Un rechazo es terminal en la cola. La recuperación crea una anotación nueva solo
+  // para el paso rechazado, conservando sus argumentos y sin reenviar el paso registrado.
+  const ultimaRechazada = (filas: Anotacion[]) =>
+    filas.filter((a) => a.estado === 'RECHAZADA').reduce<Anotacion | undefined>(
+      (ultima, a) => !ultima || a.orden > ultima.orden ? a : ultima, undefined)
+  const recuperarAplazamiento = noRealizadoAqui?.estado === 'REGISTRADA' && !paradaAplazadaAqui
+    ? ultimaRechazada(aplazamientos) : undefined
+  const recuperarNoRealizado = paradaAplazadaAqui?.estado === 'REGISTRADA' && !noRealizadoAqui
+    ? ultimaRechazada(delTrabajo.filter((a) => a.operacion === 'trabajo_no_realizado')) : undefined
 
   async function hacer(f: () => Promise<unknown>, ok: string) {
     setOcupado(true); setError(null); setAviso(null)
@@ -212,10 +221,27 @@ function Pantalla({ cliente, trabajoId, usuarioId }: { cliente: SupabaseClient; 
 
       <div className="bloque">
         <h2>No se ha podido hacer</h2>
-        {noRealizadoAqui ? (
+        {recuperarNoRealizado ? (
+          <>
+            <p>Aplazamiento registrado. Falta anotar «No realizado».</p>
+            <button type="button" className="secundario"
+              disabled={ocupado || !abierto || !noRealizadoDisponible || !!resultadoAqui || trabajo.resultado === 'REALIZADO'}
+              onClick={() => void hacer(() => anotar(recuperarNoRealizado.operacion, recuperarNoRealizado.args,
+                recuperarNoRealizado.descripcion), '«No realizado» anotado de nuevo; no se ha repetido el aplazamiento.')}>
+              Reintentar solo «No realizado»
+            </button>
+          </>
+        ) : noRealizadoAqui ? (
           <>
             <p>«No realizado» anotado <span className={`estado ${CLASE[noRealizadoAqui.estado]}`}>{TEXTO_ESTADO[noRealizadoAqui.estado]}</span></p>
             {paradaAplazadaAqui && <p>Aplazamiento <span className={`estado ${CLASE[paradaAplazadaAqui.estado]}`}>{TEXTO_ESTADO[paradaAplazadaAqui.estado]}</span></p>}
+            {recuperarAplazamiento && (
+              <button type="button" className="secundario" disabled={ocupado || !noRealizadoDisponible}
+                onClick={() => void hacer(() => anotar(recuperarAplazamiento.operacion, recuperarAplazamiento.args,
+                  recuperarAplazamiento.descripcion), 'Aplazamiento anotado de nuevo; no se ha repetido «No realizado».')}>
+                Reintentar solo el aplazamiento
+              </button>
+            )}
           </>
         ) : !noRealizadoDisponible ? (
           <p className="suave pequeno">«No realizado» aún no está disponible. Con cobertura, vuelve a abrir esta pantalla para comprobarlo.</p>
@@ -227,9 +253,9 @@ function Pantalla({ cliente, trabajoId, usuarioId }: { cliente: SupabaseClient; 
               const texto = `${textoMotivo(motivo)}${notas ? ` · ${notas}` : ''}`
               await anotar('trabajo_no_realizado', { trabajo_id: trabajoId, fecha: hoyEnEspana(), notas: texto }, `No realizado · ${etiqueta}`)
               // Y además se pospone la parada de la ruta, con el mismo motivo (#235).
-              if (paradaId) await anotar('parada_posponer', { parada_id: paradaId, motivo, notas: notas || null }, `Pospuesta · ${trabajo.plan_id}`)
+              if (paradaId && !paradaAplazadaAqui) await anotar('parada_posponer', { parada_id: paradaId, motivo, notas: notas || null }, `Pospuesta · ${trabajo.plan_id}`)
               setNoRealizado(false)
-            }, paradaId ? '«No realizado» y aplazamiento anotados. La oficina pondrá la nueva fecha cuando se apliquen.' : '«No realizado» anotado.')} />
+            }, paradaId && !paradaAplazadaAqui ? '«No realizado» y aplazamiento anotados. La oficina pondrá la nueva fecha cuando se apliquen.' : '«No realizado» anotado.')} />
         )}
       </div>
     </section>

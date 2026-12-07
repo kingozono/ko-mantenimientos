@@ -8,13 +8,14 @@ import { borrarCopiaRecogida } from '../lib/recogida'
 const ETIQUETA_ROL: Record<Rol, string> = { administracion: 'Administrador', oficina: 'Oficina', tecnico: 'Técnico' }
 
 export function Usuario() {
-  const { estado, salir } = useSesion()
+  const { estado, salir, cambiarVista } = useSesion()
   const [cerrando, setCerrando] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [confirmar, setConfirmar] = useState(false)
   const { pendientes } = useCola()
   if (estado.tipo !== 'dentro') return null
-  const { nombre, rol } = estado.perfil
+  const { nombre, rol, rolReal } = estado.perfil
+  const esAdmin = (rolReal ?? rol) === 'administracion'
 
   async function cerrar(confirmado = false) {
     // Con anotaciones sin enviar se avisa antes: no se pierden, pero no saldrán hasta volver a entrar.
@@ -34,7 +35,23 @@ export function Usuario() {
 
   return (
     <>
-      <span className="usuario">{nombre} · {ETIQUETA_ROL[rol]}</span>
+      <span className="usuario">{nombre} · {ETIQUETA_ROL[rolReal ?? rol]}</span>
+      {esAdmin && (
+        <label className="selector-vista">
+          <span className="suave pequeno">Ver como</span>
+          <select aria-label="Ver la app como" value={rol} onChange={(e) => cambiarVista(e.target.value as Rol)}>
+            <option value="administracion">Administración</option>
+            <option value="oficina">Oficina</option>
+            <option value="tecnico">Técnico</option>
+          </select>
+        </label>
+      )}
+      {rolReal && (
+        <div className="franja-vista" role="status">
+          Estás viendo la app como <strong>{ETIQUETA_ROL[rol]}</strong>: solo lectura, no se guarda ningún cambio.
+          <button className="secundario" onClick={() => cambiarVista('administracion')}>Volver a mi vista</button>
+        </div>
+      )}
       <button onClick={() => void cerrar()} disabled={cerrando || confirmar}>{cerrando ? 'Cerrando…' : 'Cerrar sesión'}</button>
       {error && <p className="error error-flotante" role="alert">{error}</p>}
       {confirmar && (

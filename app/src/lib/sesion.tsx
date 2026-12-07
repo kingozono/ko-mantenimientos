@@ -5,7 +5,11 @@ import type { Session, SupabaseClient } from '@supabase/supabase-js'
 import { MENSAJES, mensajeDeCambioContrasena, mensajeDeError, mensajeDeRecuperacion, mensajeDeVueltaOAuth } from './errores'
 
 export type Rol = 'administracion' | 'oficina' | 'tecnico'
-export type Perfil = { id: string; email: string; nombre: string; rol: Rol }
+export type Perfil = {
+  id: string; email: string; nombre: string; rol: Rol
+  /** Solo con una vista prestada (#252): el rol real es administración y `rol` es la vista elegida. */
+  rolReal?: Rol
+}
 
 /** Administración y oficina usan las pantallas de la oficina. */
 export function esOficina(rol: Rol): boolean {
@@ -46,11 +50,37 @@ type ValorSesion = {
    * avisa de que caducó ('fuera'). Nada de lo anotado se pierde: está en la cola del móvil.
    */
   caducar: (usuarioId: string, permitirRenovar: boolean) => Promise<ResultadoCaducar>
+  /**
+   * Vista por perfil (#252, opción A): administración ve el menú y las pantallas de oficina o técnico.
+   * Solo cambia lo que se muestra: la sesión y los permisos de la base de datos siguen siendo los de
+   * administración y todo lo que se haga queda con su autor real. Fuera de administración no hace nada.
+   */
+  cambiarVista: (vista: Rol) => void
 }
 
 export type ResultadoCaducar = 'renovada' | 'sin_red' | 'fuera'
 
 const Contexto = createContext<ValorSesion | null>(null)
+
+const CLAVE_VISTA = 'ko-mto-vista'
+function leerVista(usuarioId: string): Rol | null {
+  try {
+    const x = JSON.parse(localStorage.getItem(CLAVE_VISTA) ?? 'null') as { usuarioId: string; vista: Rol } | null
+    return x && x.usuarioId === usuarioId && (x.vista === 'oficina' || x.vista === 'tecnico') ? x.vista : null
+  } catch { return null }
+}
+function guardarVista(usuarioId: string, vista: Rol) {
+  try {
+    if (vista === 'administracion') localStorage.removeItem(CLAVE_VISTA)
+    else localStorage.setItem(CLAVE_VISTA, JSON.stringify({ usuarioId, vista }))
+  } catch { /* nada */ }
+}
+
+/** Perfil que ven las pantallas: con una vista prestada, el rol de la vista y el real aparte. */
+export function perfilConVista(p: Perfil, vista: Rol | null): Perfil {
+  if (p.rol !== 'administracion' || !vista || vista === 'administracion') return p
+  return { ...p, rol: vista, rolReal: 'administracion' }
+}
 
 export function useSesion(): ValorSesion {
   const v = useContext(Contexto)
@@ -267,6 +297,7 @@ export function ProveedorSesion({ cliente, children }: { cliente: SupabaseClient
     // Supabase puede devolver un error (o fallar) sin borrar la sesión guardada: solo se da por
     // cerrada si de verdad ya no queda sesión en este dispositivo; si no, se dice y se sigue dentro.
     saliendo.current = true
+    try { localStorage.removeItem(CLAVE_VISTA) } catch { /* nada */ }
     try {
       await cliente.auth.signOut({ scope: 'local' })
     } catch {
@@ -322,5 +353,15 @@ export function ProveedorSesion({ cliente, children }: { cliente: SupabaseClient
     estado.tipo === 'dentro' && sesion !== undefined && sesion?.user.id !== estado.perfil.id
       ? (sesion ? { tipo: 'cargando' } : { tipo: 'fuera' })
       : estado
-  return <Contexto.Provider value={{ estado: visible, entrar, entrarConGoogle, recuperando, pedirRecuperacion, cambiarContrasena, salir, caducar }}>{children}</Contexto.Provider>
+  // Vista prestada (#252): se recuerda por usuario en este navegador; al cerrar sesión se borra.
+  const idDentro = visible.tipo === 'dentro' ? visible.perfil.id : null
+  const [vista, setVista] = useState<Rol | null>(null)
+  useEffect(() => { setVista(idDentro ? leerVista(idDentro) : null) }, [idDentro])
+  const cambiarVista = useCallback((v: Rol) => {
+    if (estado.tipo !== 'dentro' || estado.perfil.rol !== 'administracion') return
+    guardarVista(estado.perfil.id, v)
+    setVista(v === 'administracion' ? null : v)
+  }, [estado])
+  const expuesto: EstadoSesion = visible.tipo === 'dentro' ? { tipo: 'dentro', perfil: perfilConVista(visible.perfil, vista) } : visible
+  return <Contexto.Provider value={{ estado: expuesto, entrar, entrarConGoogle, recuperando, pedirRecuperacion, cambiarContrasena, salir, caducar, cambiarVista }}>{children}</Contexto.Provider>
 }

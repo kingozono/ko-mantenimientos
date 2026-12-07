@@ -1,4 +1,4 @@
-import type { ReactNode } from 'react'
+import { useMemo, type ReactNode } from 'react'
 import { Route, Routes } from 'react-router-dom'
 import type { SupabaseClient } from '@supabase/supabase-js'
 import { Marco } from './componentes/Marco'
@@ -13,13 +13,17 @@ import { FaltaConfiguracion } from './pantallas/FaltaConfiguracion'
 import { ProveedorSesion, esOficina, haceDeTecnico, useSesion } from './lib/sesion'
 import type { Config } from './lib/config'
 import { RUTAS } from './rutas/registro'
+import { clienteSoloLectura, MENSAJE_SOLO_LECTURA } from './lib/soloLectura'
 
 /** La cola vive siempre (también sin sesión, para no perder nada); solo envía con sesión. */
 function ConCola({ cliente, almacen, children }: { cliente: SupabaseClient; almacen?: Almacen; children: ReactNode }) {
   const { estado, caducar } = useSesion()
   const usuarioId = estado.tipo === 'dentro' ? estado.perfil.id : null
+  // Vista prestada (#252): no se anota nada (la cola existente se sigue enviando con la sesión real).
+  const prestada = estado.tipo === 'dentro' && estado.perfil.rolReal != null
   return (
-    <ProveedorCola cliente={cliente} usuarioId={usuarioId} almacen={almacen} alCaducarSesion={caducar}>
+    <ProveedorCola cliente={cliente} usuarioId={usuarioId} almacen={almacen} alCaducarSesion={caducar}
+                   soloLectura={prestada ? MENSAJE_SOLO_LECTURA : null}>
       {children}
     </ProveedorCola>
   )
@@ -27,6 +31,9 @@ function ConCola({ cliente, almacen, children }: { cliente: SupabaseClient; alma
 
 function Rutas({ cliente }: { cliente: SupabaseClient }) {
   const { estado, recuperando } = useSesion()
+  // Vista prestada (#252): las pantallas reciben un cliente de solo lectura.
+  const prestada = estado.tipo === 'dentro' && estado.perfil.rolReal != null
+  const clientePantallas = useMemo(() => (prestada ? clienteSoloLectura(cliente) : cliente), [prestada, cliente])
   // Con el enlace de recuperación abierto, lo único que se ve es elegir la contraseña nueva.
   if (recuperando) return <ContrasenaNueva />
   if (estado.tipo === 'cargando') {
@@ -34,7 +41,7 @@ function Rutas({ cliente }: { cliente: SupabaseClient }) {
   }
   // Sin sesión, cualquier dirección lleva a la pantalla de entrar.
   if (estado.tipo === 'fuera') return <Entrar key={estado.aviso ?? ''} aviso={estado.aviso} />
-  const contexto = { cliente, perfil: estado.perfil }
+  const contexto = { cliente: clientePantallas, perfil: estado.perfil }
   return (
     <Routes>
       <Route element={<Marco derecha={<><IndicadorCola /><Usuario /></>} oficina={esOficina(estado.perfil.rol)}

@@ -5,6 +5,9 @@ import userEvent from '@testing-library/user-event'
 import { MemoryRouter } from 'react-router-dom'
 import { cleanup } from '@testing-library/react'
 import { App } from '../App'
+import { textoErrorFecha } from './Entrega'
+import { hoyEnEspana } from '../lib/salidas'
+import { sumarDias } from '../lib/fechas'
 import { AlmacenMemoria } from '../lib/cola/almacen'
 import { clienteFalso } from '../pruebas/clienteFalso'
 import { tablasEntrega } from '../pruebas/entregaFicticia'
@@ -254,8 +257,34 @@ describe('Entrega', () => {
     await waitFor(async () => expect(await anotadas(almacen)).toEqual([['trabajo_entregar', { trabajo_id: 71, fecha: FECHA, filas: [1, 2] }]]))
   })
 
-  it('la oficina no la usa', async () => {
-    montar(71, { rol: 'oficina' })
-    expect(await screen.findByRole('heading', { name: 'Solo para el técnico' })).toBeInTheDocument()
+  it('#247: la oficina registra entregas, pero no el resultado ni el alcance', async () => {
+    const { almacen } = montar(71, { rol: 'oficina' })
+    await userEvent.click(await screen.findByRole('button', { name: 'Entregar 2 de 2' }))
+    await waitFor(async () => expect((await almacen.todas()).map((a) => a.operacion)).toEqual(['trabajo_entregar']))
+    expect(screen.queryByRole('heading', { name: 'Resultado del trabajo' })).toBeNull()
+    expect(screen.queryByRole('heading', { name: /Alcance/ })).toBeNull()
+  })
+
+  it('#247: fecha de entrega anterior a hoy, viaja en la cola; futura o de hace más de 30 días, no', async () => {
+    const { almacen } = montar(71)
+    const fecha = await screen.findByLabelText('Fecha de entrega')
+    const hoy = hoyEnEspana()
+    const hace10 = sumarDias(hoy, -10)
+    await userEvent.clear(fecha); await userEvent.type(fecha, sumarDias(hoy, 1))
+    expect(screen.getByRole('alert')).toHaveTextContent('no puede ser posterior a hoy')
+    expect(screen.getByRole('button', { name: 'Entregar 2 de 2' })).toBeDisabled()
+    await userEvent.clear(fecha); await userEvent.type(fecha, sumarDias(hoy, -31))
+    expect(screen.getByRole('alert')).toHaveTextContent('Solo administración')
+    await userEvent.clear(fecha); await userEvent.type(fecha, hace10)
+    await userEvent.click(screen.getByRole('button', { name: 'Entregar 2 de 2' }))
+    await waitFor(async () => expect((await almacen.todas())[0]?.args).toMatchObject({ trabajo_id: 71, fecha: hace10 }))
+  })
+
+  it('#247: límites de la fecha (administración sin límite hacia atrás)', () => {
+    expect(textoErrorFecha('2026-12-08', '2026-12-07', true)).toMatch(/posterior a hoy/)
+    expect(textoErrorFecha('2026-11-07', '2026-12-07', false)).toBeNull()                 // justo 30 días
+    expect(textoErrorFecha('2026-11-06', '2026-12-07', false)).toMatch(/Solo administración/)
+    expect(textoErrorFecha('2025-01-01', '2026-12-07', true)).toBeNull()
+    expect(textoErrorFecha('', '2026-12-07', true)).toMatch(/Pon la fecha/)
   })
 })

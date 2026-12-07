@@ -11,6 +11,7 @@ import { useCola } from '../lib/cola/ProveedorCola'
 import { TEXTO_ESTADO, type Anotacion } from '../lib/cola/tipos'
 import { haceDeTecnico, useSesion } from '../lib/sesion'
 import { hoyEnEspana } from '../lib/salidas'
+import { sumarDias } from '../lib/fechas'
 import { TEXTO_SITUACION, resumenDetalle, TEXTO_NIVEL } from '../lib/recogida'
 import { cargarEntrega, guardarCopiaEntrega, leerCopiaEntrega, nombreFilaEntrega, type TrabajoEntrega } from '../lib/entrega'
 import { CODIGO_OTRA_CUENTA, rpcComoUsuario } from '../lib/cola/envio'
@@ -36,15 +37,23 @@ const esSinRed = (m: string) => /failed to fetch|networkerror|network request fa
 export function Entrega({ cliente }: { cliente: SupabaseClient }) {
   const { estado: sesion } = useSesion()
   const { trabajoId } = useParams()
-  if (sesion.tipo !== 'dentro' || !haceDeTecnico(sesion.perfil.rol)) {
+  // La oficina también registra entregas (decisión 07/12/2026, #247): solo la entrega, no el resultado.
+  if (sesion.tipo !== 'dentro' || !(haceDeTecnico(sesion.perfil.rol) || sesion.perfil.rol === 'oficina')) {
     return <section><h1>Solo para el técnico</h1><p>Esta pantalla es del técnico (y de administración).</p></section>
   }
   // Una pantalla por usuario y trabajo: al cambiar de trabajo o de cuenta se monta otra, sin borradores.
   return <PantallaEntrega key={`${sesion.perfil.id}:${trabajoId}`} cliente={cliente}
-    trabajoId={Number(trabajoId)} usuarioId={sesion.perfil.id} />
+    trabajoId={Number(trabajoId)} usuarioId={sesion.perfil.id}
+    soloEntregar={!haceDeTecnico(sesion.perfil.rol)} admin={sesion.perfil.rol === 'administracion'} />
 }
 
-function PantallaEntrega({ cliente, trabajoId, usuarioId }: { cliente: SupabaseClient; trabajoId: number; usuarioId: string }) {
+function PantallaEntrega({ cliente, trabajoId, usuarioId, soloEntregar = false, admin = false }: {
+  cliente: SupabaseClient; trabajoId: number; usuarioId: string
+  /** Oficina: solo entregar (sin resultado ni ajuste de alcance). */
+  soloEntregar?: boolean
+  /** Administración: sin límite de días hacia atrás en la fecha de entrega. */
+  admin?: boolean
+}) {
   const { anotaciones, anotar } = useCola()
   const [estado, setEstado] = useState<Estado>({ tipo: 'cargando' })
   const [aviso, setAviso] = useState<string | null>(null)
@@ -56,6 +65,9 @@ function PantallaEntrega({ cliente, trabajoId, usuarioId }: { cliente: SupabaseC
   const [completo, setCompleto] = useState<'' | 'si' | 'no'>('')
   const [periodicidad, setPeriodicidad] = useState('')
   const [notas, setNotas] = useState('')
+  // Fecha de entrega (#247): hoy por defecto; hasta 30 días atrás (administración sin límite); nunca futura.
+  const [fechaEntrega, setFechaEntrega] = useState(hoyEnEspana)
+  const errorFecha = textoErrorFecha(fechaEntrega, hoyEnEspana(), admin)
 
   const anotacionesRef = useRef(anotaciones)
   anotacionesRef.current = anotaciones
@@ -137,8 +149,8 @@ function PantallaEntrega({ cliente, trabajoId, usuarioId }: { cliente: SupabaseC
     if (!trabajo || aEntregar.length === 0) return Promise.resolve()
     const n = aEntregar.reduce((s, f) => s + f.cantidad, 0)
     return hacer(
-      () => anotar('trabajo_entregar', { trabajo_id: trabajoId, fecha: hoyEnEspana(), filas: aEntregar.map((f) => f.id) },
-        `Entrega (${n} ${n === 1 ? 'equipo' : 'equipos'}) · ${etiqueta}`),
+      () => anotar('trabajo_entregar', { trabajo_id: trabajoId, fecha: fechaEntrega, filas: aEntregar.map((f) => f.id) },
+        `Entrega (${n} ${n === 1 ? 'equipo' : 'equipos'}${fechaEntrega !== hoyEnEspana() ? `, ${fechaCortaIso(fechaEntrega)}` : ''}) · ${etiqueta}`),
       'Entrega anotada. Se envía sola en cuanto haya cobertura.',
     )
   }
@@ -233,13 +245,21 @@ function PantallaEntrega({ cliente, trabajoId, usuarioId }: { cliente: SupabaseC
         ) : terminadas.length === 0 ? (
           <p className="suave">{trabajo.entregados > 0 ? 'Lo terminado ya está entregado.' : 'No hay equipos terminados que entregar.'}</p>
         ) : (
-          <button className="boton-grande" disabled={ocupado || !abierto || aEntregar.length === 0}
+          <>
+          <label className="campo">Fecha de entrega
+            <input type="date" value={fechaEntrega} max={hoyEnEspana()} min={admin ? undefined : sumarDias(hoyEnEspana(), -30)}
+                   onChange={(e) => setFechaEntrega(e.target.value)} />
+          </label>
+          {errorFecha && <p className="error pequeno" role="alert">{errorFecha}</p>}
+          <button className="boton-grande" disabled={ocupado || !abierto || aEntregar.length === 0 || !!errorFecha}
                   onClick={() => void entregar()}>
             {`Entregar ${aEntregar.reduce((s, f) => s + f.cantidad, 0)} de ${terminadas.reduce((s, f) => s + f.cantidad, 0)}`}
           </button>
+          </>
         )}
       </div>
 
+      {!soloEntregar && (
       <div className="bloque">
         <h2>Resultado del trabajo</h2>
         {resultadoEnCurso ? (
@@ -273,8 +293,9 @@ function PantallaEntrega({ cliente, trabajoId, usuarioId }: { cliente: SupabaseC
           </form>
         )}
       </div>
+      )}
 
-      {trabajo && abierto && !copia && (
+      {!soloEntregar && trabajo && abierto && !copia && (
         <AjusteAlcance cliente={cliente} trabajo={trabajo} usuarioId={usuarioId} alAjustar={() => { leer(true) }} />
       )}
     </section>
@@ -347,4 +368,17 @@ function AjusteAlcance({ cliente, trabajo, usuarioId, alAjustar }: {
       {error && <p className="error" role="alert">{error}</p>}
     </div>
   )
+}
+
+/** «08/12/2026» a partir de «2026-12-08». */
+function fechaCortaIso(f: string): string {
+  return `${f.slice(8, 10)}/${f.slice(5, 7)}/${f.slice(0, 4)}`
+}
+
+/** Fecha de entrega válida (#247): no futura; hasta 30 días atrás salvo administración. null si vale. */
+export function textoErrorFecha(fecha: string, hoy: string, admin: boolean): string | null {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(fecha)) return 'Pon la fecha de entrega.'
+  if (fecha > hoy) return 'La fecha de entrega no puede ser posterior a hoy.'
+  if (!admin && fecha < sumarDias(hoy, -30)) return 'Solo administración puede poner una entrega de hace más de 30 días.'
+  return null
 }

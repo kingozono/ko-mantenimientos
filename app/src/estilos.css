@@ -276,3 +276,5 @@ label.boton { display: inline-flex; align-items: center; gap: 0.4rem; }
 .entrar-google { width: 100%; }
 .separador-entrar { display: flex; align-items: center; gap: var(--esp-2); margin: var(--esp-2) 0 0; color: var(--color-suave); font-size: 0.875rem; }
 .separador-entrar::before, .separador-entrar::after { content: ''; flex: 1; border-top: 1px solid var(--color-borde); }
+/* Versión de la app (#253): para saber qué versión tiene cada dispositivo. */
+.version-app { text-align: center; margin: 2rem 0 1rem; opacity: 0.7; }

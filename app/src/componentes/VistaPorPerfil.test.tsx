@@ -114,10 +114,31 @@ describe('Vista por perfil (#252)', () => {
 })
 
 describe('franja de la vista prestada (#266)', () => {
-  it('no tapa la cabecera: la página deja hueco a la franja fija', async () => {
+  it('está en el flujo antes de la cabecera; «Volver» sigue disponible fuera del estado anunciado', async () => {
+    montar('administracion')
+    const selector = await screen.findByRole('combobox', { name: 'Ver la app como' })
+    await userEvent.selectOptions(selector, 'tecnico')
+    const franja = screen.getByRole('status').parentElement!
+    const volver = within(franja).getByRole('button', { name: 'Volver a mi vista' })
+    const navegacion = screen.getByRole('navigation', { name: 'Principal' })
+    const cabecera = navegacion.closest('header')!
+    expect(franja.nextElementSibling).toBe(cabecera)
+    expect(cabecera).toContainElement(selector)
+    const enlaceTaller = within(navegacion).getByRole('link', { name: 'Taller' })
+    expect(enlaceTaller).toBeVisible()
+    await userEvent.click(enlaceTaller)
+    expect(enlaceTaller).toHaveAttribute('aria-current', 'page')
+
+    // jsdom no maqueta: protege la condición que permite a la franja crecer en vez de superponerse.
     const { readFileSync } = await import('node:fs')
-    const css = readFileSync('src/estilos.css', 'utf8')         // vitest corre desde app/
-    expect(css).toMatch(/body:has\(\.franja-vista\)\s*\{\s*padding-top:\s*2\.6rem;\s*\}/)
-    expect(css).toMatch(/\.franja-vista\s*\{[^}]*min-height:\s*2\.6rem/)
+    const css = readFileSync('src/estilos.css', 'utf8')
+    const regla = css.match(/\.franja-vista\s*\{([^}]*)\}/)?.[1]
+    expect(regla).toMatch(/flex-wrap:\s*wrap/)
+    expect(regla).not.toMatch(/position:\s*(fixed|absolute)/)
+    expect(css).not.toMatch(/body:has\(\.franja-vista\)/)
+
+    await userEvent.click(volver)
+    expect(franja).not.toBeInTheDocument()
+    expect(selector).toHaveValue('administracion')
   })
 })

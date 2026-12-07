@@ -50,10 +50,12 @@ type Props = {
    * 'fuera' → se pide entrar (lo pendiente sigue en el móvil y sale al volver a entrar).
    */
   alCaducarSesion?: (usuario: string, permitirRenovar: boolean) => Promise<'renovada' | 'sin_red' | 'fuera'>
+  /** Vista prestada de administración (#252): no se anota nada; anotar falla con este mensaje. */
+  soloLectura?: string | null
   children: ReactNode
 }
 
-export function ProveedorCola({ cliente, usuarioId, almacen: almacenProp, enviar: enviarProp, intervaloMs = 20_000, alCaducarSesion, children }: Props) {
+export function ProveedorCola({ cliente, usuarioId, almacen: almacenProp, enviar: enviarProp, intervaloMs = 20_000, alCaducarSesion, soloLectura = null, children }: Props) {
   const [avisoAlmacen, setAvisoAlmacen] = useState<AvisoAlmacen>(null)
   const almacen = useMemo(() => almacenProp ?? new AlmacenIndexedDB(indexedDB, (a) => {
     setAvisoAlmacen(a)
@@ -153,17 +155,20 @@ export function ProveedorCola({ cliente, usuarioId, almacen: almacenProp, enviar
     return a.clave
   }, [almacen, releer, enviarAhora, cliente])
 
-  const anotar = useCallback((operacion: Operacion, args: Record<string, unknown>, descripcion: string) =>
-    crear(operacion, args, descripcion), [crear])
+  const anotar = useCallback(async (operacion: Operacion, args: Record<string, unknown>, descripcion: string) => {
+    if (soloLectura) throw new Error(soloLectura)
+    return crear(operacion, args, descripcion)
+  }, [crear, soloLectura])
 
   const anotarFoto = useCallback(async (tabla: TablaFoto, registroId: number, archivo: File, descripcion: string) => {
+    if (soloLectura) throw new Error(soloLectura)
     // La cuenta se fija ANTES de preparar la foto (reducirla tarda): si mientras tanto otra pestaña
     // cambia de cuenta, crear() lo detecta y no guarda la foto a nombre de la nueva.
     const usuario = usuarioRef.current
     if (!usuario) throw new Error('Sin sesión no se puede anotar')
     const foto = await prepararFoto(archivo)
     return crear('foto_registrar', { tabla, registro_id: registroId }, descripcion, foto, usuario)
-  }, [crear])
+  }, [crear, soloLectura])
 
   // Al abrir la app o cambiar de usuario: limpiar lo muy antiguo, pedir persistencia y enviar.
   useEffect(() => {

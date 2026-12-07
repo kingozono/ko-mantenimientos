@@ -48,7 +48,7 @@ export function Usuario() {
       )}
       {rolReal && (
         <div className="franja-vista" role="status">
-          Estás viendo la app como <strong>{ETIQUETA_ROL[rol]}</strong> (menú y pantallas; los datos y lo que hagas siguen siendo de administración).
+          Estás viendo la app como <strong>{ETIQUETA_ROL[rol]}</strong>: solo lectura, no se guarda ningún cambio.
           <button className="secundario" onClick={() => cambiarVista('administracion')}>Volver a mi vista</button>
         </div>
       )}

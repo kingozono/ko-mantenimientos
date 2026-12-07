@@ -279,9 +279,12 @@ label.boton { display: inline-flex; align-items: center; gap: 0.4rem; }
 /* Vista por perfil de administración (#252). */
 .selector-vista { display: inline-flex; align-items: center; gap: 0.35rem; }
 .selector-vista select { padding: 0.2rem 0.4rem; }
+/* #266: la franja va antes de la cabecera y ocupa su altura real, aunque el texto o el botón salten de línea. */
 .franja-vista {
-  position: fixed; top: 0; left: 0; right: 0; z-index: 7; display: flex; gap: 0.75rem; align-items: center; justify-content: center;
-  flex-wrap: wrap; padding: 0.35rem 1rem; background: var(--color-aviso-fondo); color: var(--color-aviso); font-size: 0.9rem;
+  display: flex; gap: 0.35rem 0.75rem; align-items: center; justify-content: center; flex-wrap: wrap;
+  padding: 0.35rem 1rem; padding-top: max(0.35rem, env(safe-area-inset-top));
+  background: var(--color-aviso-fondo); color: var(--color-aviso); font-size: 0.9rem; text-align: center;
 }
+.franja-vista + .cabecera { padding-top: 0.4rem; }
 /* Versión de la app (#253): para saber qué versión tiene cada dispositivo. */
 .version-app { text-align: center; margin: 2rem 0 1rem; opacity: 0.7; }

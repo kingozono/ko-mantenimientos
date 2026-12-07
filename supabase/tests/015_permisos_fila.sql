@@ -2,6 +2,8 @@
 -- Se entra como cada rol con «set local role» y la sesión simulada en request.jwt.claims; el resultado
 -- se guarda en una tabla temporal y se comprueba después como postgres. Solo datos ficticios (9001).
 begin;
+-- Fechas fijas de diciembre de 2026: «hoy» para la fecha de entrega (#247).
+do $$ begin perform set_config('komto.hoy_pruebas', '2026-12-31', true); end $$;
 create extension if not exists pgtap with schema extensions;
 select plan(51);
 

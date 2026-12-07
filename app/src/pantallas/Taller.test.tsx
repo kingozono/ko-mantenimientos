@@ -138,6 +138,16 @@ describe('Taller', () => {
     expect(within(trabajo(63)).queryByRole('link', { name: /Recibir en taller/ })).toBeNull()
   })
 
+  it('#248: con equipos sin identificar, «Identificar equipos» lleva a la pantalla del trabajo; sin ellos, no sale', async () => {
+    montar()
+    await screen.findByRole('article', { name: 'Trabajo 61' })
+    expect(within(trabajo(62)).getByRole('link', { name: 'Identificar equipos trabajo 62' })).toHaveAttribute('href', '/trabajos/62/recogida')
+    expect(within(trabajo(61)).queryByRole('link', { name: /Identificar equipos/ })).toBeNull()
+    expect(within(trabajo(63)).queryByRole('link', { name: /Identificar equipos/ })).toBeNull()
+    await userEvent.click(within(trabajo(62)).getByRole('link', { name: 'Identificar equipos trabajo 62' }))
+    expect(await screen.findByRole('heading', { name: /Trabajo 62/ })).toBeInTheDocument()
+  })
+
   it('#237: administración también ve «Entregar»', async () => {
     montar({}, 'administracion')
     expect(await screen.findByRole('article', { name: 'Trabajo 62' })).toBeInTheDocument()

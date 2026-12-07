@@ -10,6 +10,7 @@ const progreso = (id: number, n: number, nivel: string, alcance: number | null, 
     identificados: p.identificados ?? 0, sin_identificar: p.sin ?? 0, terminados, entregados,
     pendientes_entrega: terminados - entregados, pendientes: Math.max((alcance ?? 0) - terminados, 0),
     completo: alcance != null && alcance > 0 && terminados >= alcance,
+    fecha_ultimo_terminado: terminados > 0 ? '2026-12-04' : null,
   }
 }
 const fila = (id: number, trabajo: number, equipo: number | null, cantidad: number, situacion: string,

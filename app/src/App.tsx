@@ -2,7 +2,7 @@ import { useMemo, type ReactNode } from 'react'
 import { Route, Routes } from 'react-router-dom'
 import type { SupabaseClient } from '@supabase/supabase-js'
 import { Marco } from './componentes/Marco'
-import { Usuario } from './componentes/Usuario'
+import { FranjaVista, Usuario } from './componentes/Usuario'
 import { IndicadorCola } from './componentes/IndicadorCola'
 import { ProveedorCola } from './lib/cola/ProveedorCola'
 import type { Almacen } from './lib/cola/almacen'
@@ -44,7 +44,7 @@ function Rutas({ cliente }: { cliente: SupabaseClient }) {
   const contexto = { cliente: clientePantallas, perfil: estado.perfil }
   return (
     <Routes>
-      <Route element={<Marco derecha={<><IndicadorCola /><Usuario /></>} oficina={esOficina(estado.perfil.rol)}
+      <Route element={<Marco franja={<FranjaVista />} derecha={<><IndicadorCola /><Usuario /></>} oficina={esOficina(estado.perfil.rol)}
                                tecnico={estado.perfil.rol === 'tecnico'} campo={haceDeTecnico(estado.perfil.rol)} />}>
         {/* Cada pantalla declara su ruta en app/src/rutas/<pantalla>.tsx (ver rutas/tipos.ts). */}
         {RUTAS.map((r) => r.ruta === ''

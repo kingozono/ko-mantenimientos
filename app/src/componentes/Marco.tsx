@@ -6,9 +6,10 @@ import { MENU, veEnlace, type EnlaceMenu } from '../rutas/registro'
 import { Icono } from './ui/Icono'
 import logo from '../assets/logo-king-ozono.png'
 
-export function Marco({ derecha, oficina = false, tecnico = false, campo = tecnico }: { derecha?: ReactNode; oficina?: boolean; tecnico?: boolean; campo?: boolean }) {
+export function Marco({ franja, derecha, oficina = false, tecnico = false, campo = tecnico }: { franja?: ReactNode; derecha?: ReactNode; oficina?: boolean; tecnico?: boolean; campo?: boolean }) {
   return (
     <div className={`marco${tecnico ? ' tecnico' : ''}`}>
+      {franja}
       <header className="cabecera">
         <span className="marca">
           <img src={logo} alt="King Ozono" width={135} height={34} />

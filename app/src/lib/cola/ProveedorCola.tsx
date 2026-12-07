@@ -30,6 +30,11 @@ export function useCola(): ValorCola {
   return v
 }
 
+/** Como useCola, pero sin cola (pantalla montada sola) devuelve null en lugar de fallar. */
+export function useColaSiHay(): ValorCola | null {
+  return useContext(Contexto)
+}
+
 let ultimoOrden = 0
 function siguienteOrden(existentes: Anotacion[]): number {
   const max = existentes.reduce((m, a) => Math.max(m, a.orden), 0)

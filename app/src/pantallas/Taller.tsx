@@ -103,8 +103,13 @@ function PantallaTaller({ cliente, usuarioId }: { cliente: SupabaseClient; usuar
           </p>
           {/* #237: entrega fuera de una salida (el cliente recoge, entrega suelta). Reutiliza la pantalla de
               entrega, con su entrega parcial por casillas y su cola; aquí no se anota nada. */}
-          {(t.terminados > 0 || t.filas.some((f) => f.situacion === 'RECOGIDO')) && (
+          {(t.terminados > 0 || t.filas.some((f) => f.situacion === 'RECOGIDO') || t.filas.some((f) => f.equipo_id == null)) && (
             <div className="botones">
+              {/* #248: con equipos sin identificar, identificarlos en la pantalla del trabajo (misma lógica, sin duplicar). */}
+              {t.filas.some((f) => f.equipo_id == null) && (
+                <Link className="boton secundario" to={`/trabajos/${t.trabajo_id}/recogida`}
+                      aria-label={`Identificar equipos trabajo ${t.trabajo_id}`}>Identificar equipos</Link>
+              )}
               {/* #238: recogidos que ya han llegado, sin esperar al cierre de la salida: se anota en la pantalla del trabajo. */}
               {t.filas.some((f) => f.situacion === 'RECOGIDO') && (
                 <Link className="boton secundario" to={`/trabajos/${t.trabajo_id}/recogida`}

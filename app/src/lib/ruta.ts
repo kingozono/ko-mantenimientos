@@ -4,6 +4,7 @@
 // La última ruta leída se guarda en el móvil para verla sin cobertura; se borra al cerrar sesión.
 import type { SupabaseClient } from '@supabase/supabase-js'
 
+import { faltanColumnasPosponer } from './posponer'
 import type { Accion } from './salidas'
 export type { Accion }
 
@@ -34,6 +35,9 @@ export type Parada = {
   /** Recogida y entrega (#236): trabajos ABIERTOS del plan que este usuario puede ver (RLS), leídos con
    *  conexión y guardados con la copia. Sin el campo (copia antigua) no se sabe: no se resuelve por plan. */
   trabajos?: TrabajoParada[]
+  /** Aplazamiento con motivo (#235). */
+  aplazada_motivo?: string | null
+  aplazada_notas?: string | null
 }
 
 export type TrabajoParada = { id: number; tipo: 'MANTENIMIENTO' | 'REPARACION' }
@@ -64,11 +68,13 @@ export type Ruta = {
   salidas: { id: number; estado: string; notas: string | null }[]
   paradas: Parada[]
   leida_en: string
+  posponerDisponible?: boolean
 }
 
 type FilaParada = {
   id: number; salida_id: number; orden: number; plan_id: string; trabajo_id: number | null; accion: Accion
   confirmacion: Parada['confirmacion']; cita_hora: string | null; notas: string | null
+  aplazada_motivo?: string | null; aplazada_notas?: string | null
   planes: {
     descripcion_equipos: string | null
     centros: {
@@ -113,10 +119,14 @@ export async function cargarRuta(cliente: SupabaseClient, tecnicoId: string, fec
     .eq('tecnico_id', tecnicoId).eq('fecha', fecha).neq('estado', 'ANULADA').order('id')) as Ruta['salidas']
   if (salidas.length === 0) return { fecha, salidas, paradas: [], leida_en: new Date().toISOString() }
 
-  const filas = comprobar(await cliente.from('paradas')
+  const leerParadas = (conMotivo: boolean) => cliente.from('paradas')
     .select('id, salida_id, orden, plan_id, trabajo_id, accion, confirmacion, cita_hora, notas, ' +
+      (conMotivo ? 'aplazada_motivo, aplazada_notas, ' : '') +
       'planes(descripcion_equipos, centros(id, nombre, direccion, codigo_postal, poblacion, provincia, telefono, telefono_movil, contacto, ubicacion_equipos, horario, comentario_tecnico, clientes(nombre)))')
-    .in('salida_id', salidas.map((s) => s.id)).order('salida_id').order('orden')) as unknown as FilaParada[]
+    .in('salida_id', salidas.map((s) => s.id)).order('salida_id').order('orden')
+  const conMotivo = await leerParadas(true)
+  const posponerDisponible = !faltanColumnasPosponer(conMotivo.error)
+  const filas = comprobar(posponerDisponible ? conMotivo : await leerParadas(false)) as unknown as FilaParada[]
 
   const centros = [...new Set(filas.map((f) => f.planes?.centros?.id).filter((x): x is number => x != null))]
   const correcciones = centros.length
@@ -145,6 +155,7 @@ export async function cargarRuta(cliente: SupabaseClient, tecnicoId: string, fec
       return {
         id: f.id, salida_id: f.salida_id, orden: f.orden, plan_id: f.plan_id, trabajo_id: f.trabajo_id, accion: f.accion,
         confirmacion: f.confirmacion, cita_hora: f.cita_hora, notas: f.notas,
+        aplazada_motivo: f.aplazada_motivo ?? null, aplazada_notas: f.aplazada_notas ?? null,
         cliente: c?.clientes?.nombre ?? '', centro: c?.nombre ?? '',
         direccion: lineaDireccion({ direccion: valor('direccion'), codigo_postal: valor('codigo_postal'),
           poblacion: valor('poblacion'), provincia: valor('provincia') }),
@@ -156,7 +167,7 @@ export async function cargarRuta(cliente: SupabaseClient, tecnicoId: string, fec
     })
     .sort((a, b) => (ordenSalida.get(a.salida_id)! - ordenSalida.get(b.salida_id)!) || a.orden - b.orden)
 
-  return { fecha, salidas, paradas, leida_en: new Date().toISOString() }
+  return { fecha, salidas, paradas, leida_en: new Date().toISOString(), posponerDisponible }
 }
 
 // ----------------------------------------------------------------- copia en el móvil (sin cobertura)

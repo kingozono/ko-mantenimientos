@@ -5,9 +5,13 @@ import userEvent from '@testing-library/user-event'
 import { MemoryRouter } from 'react-router-dom'
 import { cleanup } from '@testing-library/react'
 import { App } from '../App'
+import { textoErrorFecha } from './Entrega'
+import { hoyEnEspana } from '../lib/salidas'
+import { sumarDias } from '../lib/fechas'
 import { AlmacenMemoria } from '../lib/cola/almacen'
 import { clienteFalso } from '../pruebas/clienteFalso'
 import { tablasEntrega } from '../pruebas/entregaFicticia'
+import { tablasPaneles } from '../pruebas/panelesFicticios'
 
 const configOk = { ok: true as const, url: 'https://ejemplo.supabase.co', clave: 'sb_publishable_ficticia' }
 const TECNICO = '00000000-0000-4000-8000-000000000001'
@@ -33,6 +37,25 @@ const FECHA = expect.stringMatching(/^\d{4}-\d{2}-\d{2}$/)
 afterEach(() => { vi.restoreAllMocks() })
 
 describe('Entrega', () => {
+  it.each(['/equipos?situacion=POR_ENTREGAR', '/equipos?vista=tablero'])('oficina entra desde %s y solo registra la entrega', async (ruta) => {
+    const terminados = tablasPaneles().v_equipos_situacion.filter((f) => f.situacion === 'TERMINADO' && f.donde_se_hace === 'TALLER')
+    const tablas = { ...tablasEntrega(), v_equipos_situacion: terminados.map((f) => ({ ...f, trabajo_id: 71 })) }
+    const almacen = new AlmacenMemoria()
+    const f = clienteFalso({ sesionInicial: true, perfil: { nombre: 'Persona ficticia', rol: 'oficina', activo: true }, tablas,
+      rpc: async () => sinRed })
+    render(<MemoryRouter initialEntries={[ruta]}><App config={configOk} cliente={f.cliente} almacen={almacen} /></MemoryRouter>)
+
+    const entrada = await screen.findByRole('link', { name: 'Entregar trabajo 71' })
+    expect(entrada).toHaveAttribute('href', '/trabajos/71/entrega')
+    await userEvent.click(entrada)
+    expect(await screen.findByLabelText('Fecha de entrega')).toBeInTheDocument()
+    expect(screen.queryByRole('heading', { name: 'Resultado del trabajo' })).toBeNull()
+    expect(screen.queryByRole('button', { name: /Ajustar|Rectificar/ })).toBeNull()
+    await userEvent.click(screen.getByRole('button', { name: 'Entregar 2 de 2' }))
+    await waitFor(async () => expect(await anotadas(almacen)).toEqual([
+      ['trabajo_entregar', { trabajo_id: 71, fecha: FECHA, filas: [1, 2] }]]))
+  })
+
   it('entrega todo lo terminado con los id de los equipos (nunca sin «filas») y queda pendiente sin cobertura', async () => {
     const { almacen } = montar(71)
     expect(await screen.findByText(/2 terminados · 0 entregados · 1 por terminar/)).toBeInTheDocument()
@@ -70,9 +93,10 @@ describe('Entrega', () => {
     const { almacen } = montar(72)
     const form = await screen.findByRole('form', { name: 'Registrar resultado' })
     expect(form).toHaveTextContent('Completo: todos los equipos previstos están terminados.')
+    expect(form).toHaveTextContent('Renueva el vencimiento del plan desde el día en que se terminó el último equipo (04/12/2026).')
     await userEvent.type(within(form).getByLabelText('Periodicidad confirmada en meses (opcional)'), '6')
     await userEvent.type(within(form).getByLabelText('Notas (opcional)'), 'Nota ficticia')
-    await userEvent.click(within(form).getByRole('button', { name: 'Registrar resultado' }))
+    await userEvent.click(within(form).getByRole('button', { name: 'Dar el servicio por realizado' }))
     await waitFor(async () => expect(await anotadas(almacen)).toEqual([
       ['trabajo_registrar_resultado', { trabajo_id: 72, fecha: FECHA, notas: 'Nota ficticia', periodicidad_confirmada: 6 }]]))
   })
@@ -80,10 +104,13 @@ describe('Entrega', () => {
   it('sin cantidad, hay que decir si está completo', async () => {
     const { almacen } = montar(73)
     const form = await screen.findByRole('form', { name: 'Registrar resultado' })
-    const boton = within(form).getByRole('button', { name: 'Registrar resultado' })
-    expect(boton).toBeDisabled()
+    expect(within(form).getByRole('button', { name: 'Registrar resultado' })).toBeDisabled()
+    expect(form).toHaveTextContent('Indica si está completo.')
+    await userEvent.click(within(form).getByRole('radio', { name: 'Sí, completo' }))
+    expect(within(form).getByRole('button', { name: 'Dar el servicio por realizado' })).toBeEnabled()
     await userEvent.click(within(form).getByRole('radio', { name: 'No, queda parte' }))
-    await userEvent.click(boton)
+    expect(form).toHaveTextContent('No renueva el vencimiento del plan.')
+    await userEvent.click(within(form).getByRole('button', { name: 'Anotar servicio parcial' }))
     await waitFor(async () => expect(await anotadas(almacen)).toEqual([
       ['trabajo_registrar_resultado', { trabajo_id: 73, fecha: FECHA, notas: null, completo: false }]]))
   })
@@ -254,8 +281,34 @@ describe('Entrega', () => {
     await waitFor(async () => expect(await anotadas(almacen)).toEqual([['trabajo_entregar', { trabajo_id: 71, fecha: FECHA, filas: [1, 2] }]]))
   })
 
-  it('la oficina no la usa', async () => {
-    montar(71, { rol: 'oficina' })
-    expect(await screen.findByRole('heading', { name: 'Solo para el técnico' })).toBeInTheDocument()
+  it('#247: la oficina registra entregas, pero no el resultado ni el alcance', async () => {
+    const { almacen } = montar(71, { rol: 'oficina' })
+    await userEvent.click(await screen.findByRole('button', { name: 'Entregar 2 de 2' }))
+    await waitFor(async () => expect((await almacen.todas()).map((a) => a.operacion)).toEqual(['trabajo_entregar']))
+    expect(screen.queryByRole('heading', { name: 'Resultado del trabajo' })).toBeNull()
+    expect(screen.queryByRole('heading', { name: /Alcance/ })).toBeNull()
+  })
+
+  it('#247: fecha de entrega anterior a hoy, viaja en la cola; futura o de hace más de 30 días, no', async () => {
+    const { almacen } = montar(71)
+    const fecha = await screen.findByLabelText('Fecha de entrega')
+    const hoy = hoyEnEspana()
+    const hace10 = sumarDias(hoy, -10)
+    await userEvent.clear(fecha); await userEvent.type(fecha, sumarDias(hoy, 1))
+    expect(screen.getByRole('alert')).toHaveTextContent('no puede ser posterior a hoy')
+    expect(screen.getByRole('button', { name: 'Entregar 2 de 2' })).toBeDisabled()
+    await userEvent.clear(fecha); await userEvent.type(fecha, sumarDias(hoy, -31))
+    expect(screen.getByRole('alert')).toHaveTextContent('Solo administración')
+    await userEvent.clear(fecha); await userEvent.type(fecha, hace10)
+    await userEvent.click(screen.getByRole('button', { name: 'Entregar 2 de 2' }))
+    await waitFor(async () => expect((await almacen.todas())[0]?.args).toMatchObject({ trabajo_id: 71, fecha: hace10 }))
+  })
+
+  it('#247: límites de la fecha (administración sin límite hacia atrás)', () => {
+    expect(textoErrorFecha('2026-12-08', '2026-12-07', true)).toMatch(/posterior a hoy/)
+    expect(textoErrorFecha('2026-11-07', '2026-12-07', false)).toBeNull()                 // justo 30 días
+    expect(textoErrorFecha('2026-11-06', '2026-12-07', false)).toMatch(/Solo administración/)
+    expect(textoErrorFecha('2025-01-01', '2026-12-07', true)).toBeNull()
+    expect(textoErrorFecha('', '2026-12-07', true)).toMatch(/Pon la fecha/)
   })
 })

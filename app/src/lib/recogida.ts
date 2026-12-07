@@ -148,7 +148,7 @@ export async function cargarTrabajo(cliente: SupabaseClient, trabajoId: number):
 const CLAVE_COPIA = 'ko-mto-recogida'
 const MAX_COPIAS = 20
 /** reflejadas: claves de anotaciones ya confirmadas que esa lectura incluye. */
-export type CopiaRecogida = { leida_en: string; trabajo: TrabajoRecogida; reflejadas: string[] }
+export type CopiaRecogida = { leida_en: string; trabajo: TrabajoRecogida; reflejadas: string[]; recepcionAmpliada?: boolean }
 type Copias = { usuarioId: string; trabajos: CopiaRecogida[] }
 
 function leerCopias(usuarioId: string): CopiaRecogida[] {
@@ -160,9 +160,9 @@ function leerCopias(usuarioId: string): CopiaRecogida[] {
   }
 }
 
-export function guardarCopiaRecogida(usuarioId: string, trabajo: TrabajoRecogida, reflejadas: Iterable<string>, ahora = new Date()) {
+export function guardarCopiaRecogida(usuarioId: string, trabajo: TrabajoRecogida, reflejadas: Iterable<string>, ahora = new Date(), recepcionAmpliada = false) {
   const resto = leerCopias(usuarioId).filter((c) => c.trabajo.trabajo_id !== trabajo.trabajo_id)
-  const copias: Copias = { usuarioId, trabajos: [{ leida_en: ahora.toISOString(), trabajo, reflejadas: [...reflejadas] }, ...resto].slice(0, MAX_COPIAS) }
+  const copias: Copias = { usuarioId, trabajos: [{ leida_en: ahora.toISOString(), trabajo, reflejadas: [...reflejadas], recepcionAmpliada }, ...resto].slice(0, MAX_COPIAS) }
   try { localStorage.setItem(CLAVE_COPIA, JSON.stringify(copias)) } catch { /* sin espacio: no pasa nada */ }
 }
 
@@ -180,15 +180,33 @@ export function borrarCopiaRecogida() {
 // RECOGIDO con el ORIGEN de la entrada como dato y notas; de un bloque se puede recibir solo una parte.
 // Idempotente por clave y en la cola del móvil. El cierre de salida solo mueve RECOGIDO: no hay doble llegada.
 
+// Confirmar el contrato nuevo sin llamar nunca a una operación que pueda escribir.
+export async function admiteRecepcionAmpliada(cliente: SupabaseClient): Promise<boolean> {
+  try {
+    const { data, error } = await cliente.rpc('fn_capacidad_trabajo_recibir', {}, { get: true })
+    return !error && data === true
+  } catch {
+    return false
+  }
+}
+
+// Mientras no se haya aplicado la migración se conserva íntegro el paso 1.
+export const COMO_LLEGA = ['Lo trae el técnico', 'Lo trae el cliente', 'Mensajería'] as const
+export type ComoLlega = (typeof COMO_LLEGA)[number]
+
+export function notaRecepcion(como: ComoLlega, notas: string): string {
+  const n = notas.trim()
+  return `Recibido en taller · ${como}${n ? ` · ${n}` : ''}`
+}
+
 export const SE_RECIBE: Situacion[] = ['EN_CLIENTE', 'RECOGIDO']
 
 /** Origen de la entrada (decisión de administración 07/12/2026). «Otro» exige nota. */
-export type OrigenEntrada = 'CLIENTE_EN_PERSONA' | 'MENSAJERIA_CLIENTE' | 'RECOGIDA_AGENCIA' | 'TECNICO' | 'OTRO'
+export type OrigenEntrada = 'CLIENTE_EN_PERSONA' | 'MENSAJERIA_CLIENTE' | 'RECOGIDA_AGENCIA' | 'OTRO'
 export const ORIGENES_ENTRADA: { valor: OrigenEntrada; texto: string }[] = [
   { valor: 'CLIENTE_EN_PERSONA', texto: 'Lo entrega el cliente en persona' },
   { valor: 'MENSAJERIA_CLIENTE', texto: 'Mensajería del cliente' },
   { valor: 'RECOGIDA_AGENCIA', texto: 'Recogida pedida a nuestra agencia' },
-  { valor: 'TECNICO', texto: 'Lo trae el técnico' },
   { valor: 'OTRO', texto: 'Otro' },
 ]
 

@@ -12,12 +12,16 @@ const configOk = { ok: true as const, url: 'https://ejemplo.supabase.co', clave:
 const TECNICO = '00000000-0000-4000-8000-000000000001'
 const sinRed = { data: null, error: { message: 'TypeError: Failed to fetch' }, status: 0 }
 
-function montar(trabajo: number, opciones: { rol?: string; sinRed?: boolean } = {}) {
+function montar(trabajo: number, opciones: { rol?: string; sinRed?: boolean; servidorAnterior?: boolean } = {}) {
   const almacen = new AlmacenMemoria()
   const f = clienteFalso({
     sesionInicial: true, tablas: tablasRecogida(), sinRed: opciones.sinRed,
     perfil: { nombre: 'Técnico ficticio', rol: opciones.rol ?? 'tecnico', activo: true },
-    rpc: async () => sinRed,                    // sin cobertura para enviar: todo queda pendiente
+    rpc: async (fn) => {
+      if (fn !== 'fn_capacidad_trabajo_recibir' || opciones.sinRed) return sinRed
+      if (opciones.servidorAnterior) return { data: null, error: { code: 'PGRST202', message: 'Función no encontrada' }, status: 404 }
+      return { data: true, error: null, status: 200 }
+    },
   })
   if (opciones.sinRed) localStorage.setItem('ko-mto-perfil', JSON.stringify({ id: TECNICO, nombre: 'Técnico ficticio', rol: 'tecnico' }))
   render(<MemoryRouter initialEntries={[`/trabajos/${trabajo}/recogida`]}><App config={configOk} cliente={f.cliente} almacen={almacen} /></MemoryRouter>)
@@ -122,7 +126,8 @@ describe('Recogida', () => {
     const f = clienteFalso({
       sesionInicial: true, tablas, perfil: { nombre: 'Técnico ficticio', rol: 'tecnico', activo: true },
       // El servidor identifica el equipo (como fn_trabajo_identificar) y confirma cuando la prueba lo suelta.
-      rpc: async (_fn, args) => {
+      rpc: async (fn, args) => {
+        if (fn === 'fn_capacidad_trabajo_recibir') return { data: false, error: null, status: 200 }
         await espera
         if (args.p_operacion === 'trabajo_identificar') {
           Object.assign(tablas.v_trabajos_progreso.find((t) => t.trabajo_id === 52)!, { identificados: 1, sin_identificar: 2 })
@@ -153,8 +158,9 @@ describe('Recogida', () => {
     const almacen = new AlmacenMemoria()
     const f = clienteFalso({
       sesionInicial: true, tablas, perfil: { nombre: 'Técnico ficticio', rol: 'tecnico', activo: true },
-      rpc: async () => {
-        Object.assign(tablas.v_trabajos_progreso.find((t) => t.trabajo_id === 52)!, { identificados: 1, sin_identificar: 0 })
+      rpc: async (fn, args) => {
+        if (fn === 'fn_capacidad_trabajo_recibir') return { data: false, error: null, status: 200 }
+        if (args.p_operacion === 'trabajo_identificar') Object.assign(tablas.v_trabajos_progreso.find((t) => t.trabajo_id === 52)!, { identificados: 1, sin_identificar: 0 })
         return { data: { estado: 'APLICADA', resultado: 905, conflicto_id: null }, error: null, status: 200 }
       },
     })
@@ -466,14 +472,16 @@ describe('intercambio en la visita y sustitución en incidencia (#177)', () => {
       expect(screen.getByRole('button', { name: 'Recibir en taller: Generador ficticio A' })).toBeInTheDocument()
     })
 
-    it('recogido que llega antes de cerrar la salida: por defecto «Lo trae el técnico»', async () => {
+    it('recogido que llega antes de cerrar la salida: pide un origen aprobado sin preseleccionar', async () => {
       const { almacen } = montar(55)
       await userEvent.click(await screen.findByRole('button', { name: 'Recibir en taller: 1 sin identificar' }))
       const form = screen.getByRole('form', { name: 'Recibir en taller: 1 sin identificar' })
-      expect(within(form).getByLabelText('Lo trae el técnico')).toBeChecked()
+      expect(within(form).queryByLabelText('Lo trae el técnico')).toBeNull()
+      expect(within(form).getByRole('button', { name: 'Recibir en taller' })).toBeDisabled()
+      await userEvent.click(within(form).getByLabelText('Recogida pedida a nuestra agencia'))
       await userEvent.click(within(form).getByRole('button', { name: 'Recibir en taller' }))
       await waitFor(async () => expect(await almacen.todas()).toHaveLength(1))
-      expect((await almacen.todas())[0].args).toMatchObject({ trabajo_equipo_id: 6, cantidad: null, origen_entrada: 'TECNICO' })
+      expect((await almacen.todas())[0].args).toMatchObject({ trabajo_equipo_id: 6, cantidad: null, origen_entrada: 'RECOGIDA_AGENCIA' })
     })
 
     it('bloque: se reciben solo los que llegan (2 de 3); «Otro» exige nota; cantidad fuera de rango no vale', async () => {
@@ -490,6 +498,41 @@ describe('intercambio en la visita y sustitución en incidencia (#177)', () => {
       await userEvent.click(within(form).getByRole('button', { name: 'Recibir en taller' }))
       await waitFor(async () => expect(await almacen.todas()).toHaveLength(1))
       expect((await almacen.todas())[0].args).toMatchObject({ trabajo_equipo_id: 3, cantidad: 2, origen_entrada: 'RECOGIDA_AGENCIA' })
+    })
+
+    it('la comprobación todavía pendiente no bloquea la recogida ni la identificación', async () => {
+      const almacen = new AlmacenMemoria()
+      const f = clienteFalso({ sesionInicial: true, tablas: tablasRecogida(),
+        perfil: { nombre: 'Técnico ficticio', rol: 'tecnico', activo: true },
+        rpc: async (fn) => fn === 'fn_capacidad_trabajo_recibir' ? new Promise(() => {}) : sinRed })
+      render(<MemoryRouter initialEntries={['/trabajos/52/recogida']}><App config={configOk} cliente={f.cliente} almacen={almacen} /></MemoryRouter>)
+      expect(await screen.findByRole('form', { name: 'Identificar equipo' })).toBeInTheDocument()
+      expect(screen.queryByRole('button', { name: /^Recibir en taller/ })).toBeNull()
+      await userEvent.click(screen.getByRole('button', { name: 'Registrar recogida' }))
+      await waitFor(async () => expect((await almacen.todas()).map((a) => a.operacion)).toEqual(['trabajo_recoger']))
+    })
+
+    it('antes de la migración conserva la recepción del bloque entero por el paso 1', async () => {
+      const { almacen, f } = montar(52, { servidorAnterior: true })
+      await userEvent.click(await screen.findByRole('button', { name: 'Recibir en taller: 3 sin identificar' }))
+      const form = screen.getByRole('form', { name: 'Recibir en taller: 3 sin identificar' })
+      expect(within(form).queryByLabelText(/Cuántos han llegado/)).toBeNull()
+      expect(within(form).getByText(/Se reciben los 3 a la vez/)).toBeInTheDocument()
+      await userEvent.click(within(form).getByLabelText('Mensajería'))
+      await userEvent.click(within(form).getByRole('button', { name: 'Recibir en taller' }))
+      await waitFor(async () => expect(await almacen.todas()).toHaveLength(1))
+      const [a] = await almacen.todas()
+      expect(a).toMatchObject({ operacion: 'trabajo_equipo_situacion', args: {
+        trabajo_id: 52, trabajo_equipo_id: 3, situacion: 'EN_TALLER', nota: 'Recibido en taller · Mensajería',
+      } })
+      expect(f.rpc.mock.calls.map(([fn]) => fn)).not.toContain('fn_trabajo_recibir')
+    })
+
+    it('antes de la migración no admite acceso directo de oficina a la recepción', async () => {
+      const { almacen } = montar(52, { rol: 'oficina', servidorAnterior: true })
+      expect(await screen.findByRole('heading', { name: 'Recepción en taller no disponible' })).toBeInTheDocument()
+      expect(screen.queryByRole('button', { name: /^Recibir en taller/ })).toBeNull()
+      expect(await almacen.todas()).toHaveLength(0)
     })
 
     it('no se ofrece en un trabajo que se hace en el centro ni en filas ya entregadas', async () => {
@@ -509,7 +552,9 @@ describe('intercambio en la visita y sustitución en incidencia (#177)', () => {
       const { almacen } = montar(55, { sinRed: true })
       expect(await screen.findByText(/Sin conexión: equipos según la lectura de las/)).toBeInTheDocument()
       await userEvent.click(screen.getByRole('button', { name: 'Recibir en taller: 1 sin identificar' }))
-      await userEvent.click(within(screen.getByRole('form', { name: 'Recibir en taller: 1 sin identificar' })).getByRole('button', { name: 'Recibir en taller' }))
+      const form = screen.getByRole('form', { name: 'Recibir en taller: 1 sin identificar' })
+      await userEvent.click(within(form).getByLabelText('Lo entrega el cliente en persona'))
+      await userEvent.click(within(form).getByRole('button', { name: 'Recibir en taller' }))
       await waitFor(async () => expect(await almacen.todas()).toHaveLength(1))
       expect((await almacen.todas())[0]).toMatchObject({ operacion: 'trabajo_recibir', estado: 'PENDIENTE' })
     })

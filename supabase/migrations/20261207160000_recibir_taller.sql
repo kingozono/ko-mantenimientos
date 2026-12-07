@@ -1,7 +1,7 @@
 -- Recibir equipos en el taller, paso 2 (#238, decisión de administración 07/12/2026).
 -- Operación propia «trabajo_recibir»: pasa a EN_TALLER una fila EN_CLIENTE o RECOGIDO de un trabajo abierto
 -- de taller, con el ORIGEN de la entrada como dato (entregado en persona por el cliente, mensajería del cliente,
--- recogida solicitada por nuestra agencia, lo trae el técnico, otro; «otro» con nota) y notas. De un bloque sin
+-- recogida solicitada por nuestra agencia, otro; «otro» con nota) y notas. De un bloque sin
 -- identificar se puede recibir solo una parte: la fila se divide, como al terminar una parte (#30).
 -- Pueden recibir el técnico (sus trabajos o sin asignar), la oficina y administración. El cierre de salida sigue
 -- moviendo solo filas RECOGIDO: una fila ya recibida no vuelve a moverse. No toca servicios ni vencimientos.
@@ -31,7 +31,7 @@ begin
   select * into v_quien from public.fn_autor_rol(p_autor);
   if v_quien.rol is null then raise exception 'Usuario sin perfil activo'; end if;
   if p_origen_entrada is null or p_origen_entrada not in
-     ('CLIENTE_EN_PERSONA', 'MENSAJERIA_CLIENTE', 'RECOGIDA_AGENCIA', 'TECNICO', 'OTRO') then
+     ('CLIENTE_EN_PERSONA', 'MENSAJERIA_CLIENTE', 'RECOGIDA_AGENCIA', 'OTRO') then
     raise exception 'Origen de la entrada no válido: %', coalesce(p_origen_entrada, '(vacío)');
   end if;
   if p_origen_entrada = 'OTRO' and v_notas is null then
@@ -139,3 +139,12 @@ begin
   end case;
 end;
 $$;
+
+
+-- Detecta esta migración desde la app sin invocar funciones de escritura, incluso con datos ficticios.
+-- La app antigua no la necesita; si aún no existe, la app nueva conserva la recepción del paso 1.
+create function public.fn_capacidad_trabajo_recibir()
+returns boolean language sql stable security invoker set search_path = ''
+as $$ select true $$;
+revoke all on function public.fn_capacidad_trabajo_recibir() from public, anon;
+grant execute on function public.fn_capacidad_trabajo_recibir() to authenticated;

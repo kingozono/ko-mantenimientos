@@ -1,6 +1,6 @@
 // Pantalla del técnico: recogida e identificación (#29). Pensada para el móvil: botones grandes y
 // lo importante arriba. Funciona sin cobertura: la recogida se anota en la cola y sale sola.
-import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react'
+import { useCallback, useEffect, useId, useRef, useState, type FormEvent } from 'react'
 import { Link, useParams } from 'react-router-dom'
 import type { SupabaseClient } from '@supabase/supabase-js'
 import { useCola } from '../lib/cola/ProveedorCola'
@@ -13,14 +13,14 @@ import { FotosRegistro } from '../componentes/FotosRegistro'
 import { TituloSeccion } from '../componentes/ui/Seccion'
 import { Insignia, type TonoInsignia } from '../componentes/ui/Piezas'
 import {
-  cargarAyudaIdentificar, cargarTrabajo, guardarCopiaRecogida, leerCopiaRecogida, modeloDe, normalizar, ORIGENES_ENTRADA, resumenDetalle,
+  admiteRecepcionAmpliada, cargarAyudaIdentificar, cargarTrabajo, COMO_LLEGA, notaRecepcion, guardarCopiaRecogida, leerCopiaRecogida, modeloDe, normalizar, ORIGENES_ENTRADA, resumenDetalle,
   seOfreceRecibir, TEXTO_NIVEL, TEXTO_SITUACION, yaRecogido,
-  type AyudaIdentificar, type EquipoConocido, type OrigenEntrada, type TrabajoRecogida,
+  type AyudaIdentificar, type ComoLlega, type EquipoConocido, type OrigenEntrada, type TrabajoRecogida,
 } from '../lib/recogida'
 
 type Estado =
   | { tipo: 'cargando' }
-  | { tipo: 'ok'; trabajo: TrabajoRecogida; copia: string | null }   // copia: hora de la lectura guardada
+  | { tipo: 'ok'; trabajo: TrabajoRecogida; copia: string | null; recepcionAmpliada: boolean | null }   // copia: hora de la lectura guardada
   | { tipo: 'no_existe' }
   | { tipo: 'sin_datos'; sinRed: boolean; mensaje: string }
 
@@ -74,12 +74,27 @@ function PantallaRecogida({ cliente, trabajoId, usuarioId, soloRecibir = false }
     const vistas = new Set(anotacionesRef.current
       .filter((a) => Number(a.args.trabajo_id) === trabajoId && a.estado === 'REGISTRADA').map((a) => a.clave))
     if (!silencioso) setEstado({ tipo: 'cargando' })
+    const admite = admiteRecepcionAmpliada(cliente)
     cargarTrabajo(cliente, trabajoId)
       .then((t) => {
         if (!vivo) return
         setReflejadas(vistas)
-        if (t) guardarCopiaRecogida(usuarioId, t, vistas)
-        setEstado(t ? { tipo: 'ok', trabajo: t, copia: null } : { tipo: 'no_existe' })
+        if (!t) {
+          setEstado({ tipo: 'no_existe' })
+          return
+        }
+        const leida = new Date()
+        // El resto de Recogida no espera a la comprobación de la capacidad nueva.
+        guardarCopiaRecogida(usuarioId, t, vistas, leida)
+        setEstado((prev) => ({
+          tipo: 'ok', trabajo: t, copia: null,
+          recepcionAmpliada: silencioso && prev.tipo === 'ok' ? prev.recepcionAmpliada : null,
+        }))
+        void admite.then((recepcionAmpliada) => {
+          if (!vivo) return
+          guardarCopiaRecogida(usuarioId, t, vistas, leida, recepcionAmpliada)
+          setEstado((prev) => prev.tipo === 'ok' && prev.trabajo === t ? { ...prev, recepcionAmpliada } : prev)
+        })
       })
       .catch((e: Error) => {
         if (!vivo || silencioso) return     // una relectura que falla deja lo que había
@@ -87,7 +102,7 @@ function PantallaRecogida({ cliente, trabajoId, usuarioId, soloRecibir = false }
         // Sin cobertura se usa la copia del trabajo leída antes en este móvil: permite anotar intercambios y
         // sustituciones. Lo que esa lectura ya incluía sigue contando como reflejado.
         const c = esSinRed(m) ? leerCopiaRecogida(usuarioId, trabajoId) : null
-        if (c) { setReflejadas(new Set(c.reflejadas)); setEstado({ tipo: 'ok', trabajo: c.trabajo, copia: c.leida_en }) }
+        if (c) { setReflejadas(new Set(c.reflejadas)); setEstado({ tipo: 'ok', trabajo: c.trabajo, copia: c.leida_en, recepcionAmpliada: c.recepcionAmpliada === true }) }
         else setEstado({ tipo: 'sin_datos', sinRed: esSinRed(m), mensaje: m })
       })
     return () => { vivo = false }
@@ -119,8 +134,18 @@ function PantallaRecogida({ cliente, trabajoId, usuarioId, soloRecibir = false }
     return <section><h1>Trabajo {trabajoId}</h1><p>No existe o no es tuyo.</p></section>
   }
 
+  if (soloRecibir && estado.tipo === 'ok' && estado.recepcionAmpliada === null) return <p className="suave">Comprobando la recepción en taller…</p>
+
+  if (soloRecibir && (estado.tipo !== 'ok' || !estado.recepcionAmpliada)) {
+    return <section><h1>Recepción en taller no disponible</h1>
+      <p>La recepción por oficina requiere que la base de datos admita la nueva operación.</p>
+      <button type="button" onClick={() => { leer() }}>Reintentar</button>
+    </section>
+  }
+
   const trabajo = estado.tipo === 'ok' ? estado.trabajo : null
   const copia = estado.tipo === 'ok' ? estado.copia : null
+  const recepcionAmpliada = estado.tipo === 'ok' ? estado.recepcionAmpliada : null
   const recogida = delTrabajo.find((a) => a.operacion === 'trabajo_recoger' && a.estado !== 'RECHAZADA')
   const identificaciones = delTrabajo.filter((a) => a.operacion === 'trabajo_identificar')
   // Intercambio / sustitución anotados en este móvil (#177). Hasta que el servidor los confirma y se
@@ -268,15 +293,22 @@ function PantallaRecogida({ cliente, trabajoId, usuarioId, soloRecibir = false }
                   {recepcionRechazada(f.id) && !recepcionDe(f.id) && (
                     <p className="error pequeno">No se aplicó «Recibido en taller»: {recepcionRechazada(f.id)!.ultimo_error}</p>
                   )}
-                  {seOfreceRecibir(trabajo, f) && !recepcionDe(f.id) && !cambioDe(f.id) && (
-                    <RecibirEnTaller nombre={f.equipo_id != null ? texto(f.modelo, f.numero_serie) : `${f.cantidad} sin identificar`}
-                      bloque={f.equipo_id == null && f.cantidad > 1 ? f.cantidad : null} recogido={f.situacion === 'RECOGIDO'}
+                  {recepcionAmpliada !== null && seOfreceRecibir(trabajo, f) && !recepcionDe(f.id) && !cambioDe(f.id) && (
+                    recepcionAmpliada ? <RecibirEnTaller nombre={f.equipo_id != null ? texto(f.modelo, f.numero_serie) : `${f.cantidad} sin identificar`}
+                      bloque={f.equipo_id == null && f.cantidad > 1 ? f.cantidad : null}
                       desactivado={ocupado}
                       alRecibir={(origen, cantidad, notas) => hacer(
                         () => anotar('trabajo_recibir',
                           { trabajo_id: trabajoId, trabajo_equipo_id: f.id, cantidad, origen_entrada: origen, notas: notas || null },
                           `Recibido en taller${cantidad != null && cantidad < f.cantidad ? ` (${cantidad} de ${f.cantidad})` : ''} · ${f.equipo_id != null ? texto(f.modelo, f.numero_serie) : `${f.cantidad} sin identificar`} · ${etiqueta}`),
                         'Recepción anotada. Se envía sola en cuanto haya cobertura.')} />
+                      : <RecibirEnTallerAnterior nombre={f.equipo_id != null ? texto(f.modelo, f.numero_serie) : `${f.cantidad} sin identificar`}
+                          bloque={f.equipo_id == null && f.cantidad > 1 ? f.cantidad : null} recogido={f.situacion === 'RECOGIDO'}
+                          desactivado={ocupado} alRecibir={(como, notas) => hacer(
+                            () => anotar('trabajo_equipo_situacion',
+                              { trabajo_id: trabajoId, trabajo_equipo_id: f.id, situacion: 'EN_TALLER', nota: notaRecepcion(como, notas) },
+                              `Recibido en taller · ${f.equipo_id != null ? texto(f.modelo, f.numero_serie) : `${f.cantidad} sin identificar`} · ${etiqueta}`),
+                            'Recepción anotada. Se envía sola en cuanto haya cobertura.')} />
                   )}
                   {!soloRecibir && f.equipo_id != null && trabajo.estado === 'ABIERTO' && (
                     <IntervencionEquipo cliente={cliente} equipoId={f.equipo_id} trabajoEquipoId={f.id}
@@ -379,14 +411,50 @@ function PantallaRecogida({ cliente, trabajoId, usuarioId, soloRecibir = false }
   )
 }
 
+function RecibirEnTallerAnterior({ nombre, bloque, recogido, desactivado, alRecibir }: {
+  nombre: string; bloque: number | null; recogido: boolean; desactivado: boolean
+  alRecibir: (como: ComoLlega, notas: string) => Promise<unknown>
+}) {
+  const id = useId()
+  const [abierto, setAbierto] = useState(false)
+  const [como, setComo] = useState<ComoLlega>(recogido ? 'Lo trae el técnico' : 'Lo trae el cliente')
+  const [notas, setNotas] = useState('')
+  if (!abierto) {
+    return <button type="button" className="secundario" disabled={desactivado} onClick={() => setAbierto(true)}
+                   aria-label={`Recibir en taller: ${nombre}`}>Recibir en taller</button>
+  }
+  return (
+    <form className="form-recibir" aria-label={`Recibir en taller: ${nombre}`}
+          onSubmit={(e) => { e.preventDefault(); void alRecibir(como, notas).then(() => setAbierto(false)) }}>
+      <fieldset className="campo">
+        <legend>¿Cómo ha llegado?</legend>
+        {COMO_LLEGA.map((c) => (
+          <label key={c}><input type="radio" name={id} checked={como === c} onChange={() => setComo(c)} /> {c}</label>
+        ))}
+      </fieldset>
+      <label className="campo">Notas (opcional)
+        <input value={notas} onChange={(e) => setNotas(e.target.value)} />
+      </label>
+      {bloque != null && (
+        <p className="suave pequeno">Se reciben los {bloque} a la vez. Si solo llega una parte, identifica antes los que llegan y recíbelos uno a uno.</p>
+      )}
+      <div className="botones">
+        <button type="submit" className="boton-grande" disabled={desactivado}>Recibir en taller</button>
+        <button type="button" className="secundario" onClick={() => setAbierto(false)}>Cancelar</button>
+      </div>
+    </form>
+  )
+}
+
 /** «Recibir en taller» (#238): el equipo llega al taller sin esperar al cierre de la salida, o sin salida.
  *  Origen de la entrada (dato propio; «Otro» con nota) y, en un bloque, cuántos llegan. */
-function RecibirEnTaller({ nombre, bloque, recogido, desactivado, alRecibir }: {
-  nombre: string; bloque: number | null; recogido: boolean; desactivado: boolean
+function RecibirEnTaller({ nombre, bloque, desactivado, alRecibir }: {
+  nombre: string; bloque: number | null; desactivado: boolean
   alRecibir: (origen: OrigenEntrada, cantidad: number | null, notas: string) => Promise<unknown>
 }) {
   const [abierto, setAbierto] = useState(false)
-  const [origen, setOrigen] = useState<OrigenEntrada | ''>(recogido ? 'TECNICO' : '')
+  const id = useId()
+  const [origen, setOrigen] = useState<OrigenEntrada | ''>('')
   const [cantidad, setCantidad] = useState(bloque != null ? String(bloque) : '')
   const [notas, setNotas] = useState('')
   const n = bloque != null ? Number(cantidad) : null
@@ -403,7 +471,7 @@ function RecibirEnTaller({ nombre, bloque, recogido, desactivado, alRecibir }: {
       <fieldset className="campo">
         <legend>¿Cómo ha llegado?</legend>
         {ORIGENES_ENTRADA.map((o) => (
-          <label key={o.valor}><input type="radio" name="origen-entrada" checked={origen === o.valor} onChange={() => setOrigen(o.valor)} /> {o.texto}</label>
+          <label key={o.valor}><input type="radio" name={id} checked={origen === o.valor} onChange={() => setOrigen(o.valor)} /> {o.texto}</label>
         ))}
       </fieldset>
       {bloque != null && (

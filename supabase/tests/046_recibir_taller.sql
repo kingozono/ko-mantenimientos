@@ -2,7 +2,7 @@
 -- Solo datos ficticios 9001.
 begin;
 create extension if not exists pgtap with schema extensions;
-select plan(17);
+select plan(20);
 insert into auth.users(id) values ('00000000-0000-0000-0000-00000000b001'), ('00000000-0000-0000-0000-00000000b002'),
   ('00000000-0000-0000-0000-00000000b003');
 insert into public.usuarios(id,nombre,rol) values
@@ -53,7 +53,7 @@ select throws_ok($$ select public.fn_trabajo_recibir('00000000-0000-4000-8000-00
 
 -- 12. Un técnico no recibe en un trabajo asignado a otro
 select throws_ok($$ select public.fn_trabajo_recibir('00000000-0000-4000-8000-0000000004b5', (select v from k where n='f02'), null,
-  'TECNICO', null, '00000000-0000-0000-0000-00000000b002', 'MOVIL') $$, 'P0001', null, '12. no en el trabajo de otro técnico');
+  'MENSAJERIA_CLIENTE', null, '00000000-0000-0000-0000-00000000b002', 'MOVIL') $$, 'P0001', null, '12. no en el trabajo de otro técnico');
 
 -- 13. En un trabajo del centro no se recibe en el taller
 select throws_ok($$ select public.fn_trabajo_recibir('00000000-0000-4000-8000-0000000004b6', (select v from k where n='f03'), null,
@@ -72,5 +72,11 @@ select throws_ok($$ select public.fn_trabajo_recibir('00000000-0000-4000-8000-00
 -- 17. anon no puede llamarla
 select ok(not has_function_privilege('anon', 'public.fn_trabajo_recibir(uuid, bigint, integer, text, text, uuid, text)', 'execute'),
   '17. anon no puede recibir');
+select ok(public.fn_capacidad_trabajo_recibir(), '18. capacidad disponible tras completar la migración');
+select ok(has_function_privilege('authenticated', 'public.fn_capacidad_trabajo_recibir()', 'execute')
+  and not has_function_privilege('anon', 'public.fn_capacidad_trabajo_recibir()', 'execute'), '19. solo con sesión se consulta la capacidad');
+select throws_ok($$ select public.fn_trabajo_recibir('00000000-0000-4000-8000-0000000004b0', (select v from k where n='f02'), null,
+  'TECNICO', null, '00000000-0000-0000-0000-00000000b001') $$, 'P0001', 'Origen de la entrada no válido: TECNICO',
+  '20. no se añade un quinto origen sin aprobar');
 select * from finish();
 rollback;

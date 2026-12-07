@@ -51,13 +51,21 @@ describe('Ficha del plan', () => {
     const cerrado = screen.getByText('3', { selector: '.valor.mono' }).closest('tr') as HTMLElement
     expect(within(cerrado).queryByRole('link')).toBeNull()
     cleanup()
-    montar({ perfil: { nombre: 'Persona ficticia', rol: 'oficina', activo: true } })
-    await screen.findByText('11', { selector: '.valor' })
+    montar({ perfil: { nombre: 'Persona ficticia', rol: 'oficina', activo: true },
+      rpc: async () => ({ data: true, error: null, status: 200 }) })
+    await screen.findByRole('link', { name: 'Recibir en taller' })
     expect(screen.queryByRole('link', { name: 'Entrega y resultado' })).toBeNull()
     // #238: la oficina sí recibe equipos en el taller (solo en trabajos abiertos).
     const abiertoOficina = screen.getByText('11', { selector: '.valor' }).closest('tr') as HTMLElement
     expect(within(abiertoOficina).getByRole('link', { name: 'Recibir en taller' })).toHaveAttribute('href', '/trabajos/11/recogida')
     expect(within(screen.getByText('3', { selector: '.valor.mono' }).closest('tr') as HTMLElement).queryByRole('link')).toBeNull()
+  })
+
+  it('antes de la migración la oficina no tiene enlace de recepción', async () => {
+    montar({ perfil: { nombre: 'Persona ficticia', rol: 'oficina', activo: true },
+      rpc: async () => ({ data: null, error: { code: 'PGRST202' }, status: 404 }) })
+    await screen.findByText('11', { selector: '.valor' })
+    expect(screen.queryByRole('link', { name: 'Recibir en taller' })).toBeNull()
   })
 
   it('historial de servicios (con anulados marcados) y de eventos del plan y sus trabajos', async () => {
@@ -192,7 +200,7 @@ describe('Ficha del plan', () => {
     it('oficina confirma y cierra: fn_trabajo_cerrar con clave, trabajo y nota; un reintento lleva la misma clave', async () => {
       const respuestas = [{ data: null, error: { message: 'Failed to fetch' }, status: 0 }, { data: 11, error: null, status: 200 }]
       const f = montar({ tablas: conCierre(true), perfil: { nombre: 'Persona ficticia', rol: 'oficina', activo: true },
-        rpc: async () => respuestas.shift()! })
+        rpc: async (fn) => fn === 'fn_trabajo_cerrar' ? respuestas.shift()! : { data: null, error: { code: 'PGRST202' }, status: 404 } })
       await userEvent.click(within(await fila('11')).getByRole('button', { name: 'Cerrar trabajo' }))
       const form = screen.getByRole('form', { name: 'Cerrar el trabajo 11' })
       await userEvent.type(within(form).getByLabelText(/Nota/), 'Todo entregado')

@@ -8,6 +8,7 @@ import { CerrarTrabajo } from '../componentes/CerrarTrabajo'
 import { ServicioHistorico } from '../componentes/ServicioHistorico'
 import { TituloSeccion } from '../componentes/ui/Seccion'
 import { claseEstado, fechaCorta } from '../lib/vencimientos'
+import { admiteRecepcionAmpliada } from '../lib/recogida'
 import { enlaceTelefono } from '../lib/ruta'
 import { cargarFicha, ES_CAMBIO_EQUIPO, fechaHora, nombreEvento, textoCambioEquipo, situacionFisica, titularVencimiento, type Ficha } from '../lib/ficha'
 
@@ -20,7 +21,16 @@ const TEXTO_DETALLE: Record<string, string> = {
 export function FichaPlan({ cliente, perfil }: { cliente: SupabaseClient; perfil: Perfil }) {
   const campo = haceDeTecnico(perfil.rol)
   // La oficina recibe equipos en el taller (decisión 07/12/2026, #238), sin el resto del trabajo de campo.
-  const soloRecibe = perfil.rol === 'oficina'
+  const [recepcion, setRecepcion] = useState<{ usuario: string; disponible: boolean } | null>(null)
+  const soloRecibe = perfil.rol === 'oficina' && recepcion?.usuario === perfil.id && recepcion.disponible
+  useEffect(() => {
+    if (perfil.rol !== 'oficina') return
+    let vivo = true
+    admiteRecepcionAmpliada(cliente).then((disponible) => {
+      if (vivo) setRecepcion({ usuario: perfil.id, disponible })
+    })
+    return () => { vivo = false }
+  }, [cliente, perfil.id, perfil.rol])
   const oficina = esOficina(perfil.rol)
   const admin = perfil.rol === 'administracion'
   const { planId = '' } = useParams()

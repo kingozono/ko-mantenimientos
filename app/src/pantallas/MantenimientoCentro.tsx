@@ -220,7 +220,7 @@ function Pantalla({ cliente, trabajoId, usuarioId }: { cliente: SupabaseClient; 
         ) : !noRealizadoDisponible ? (
           <p className="suave pequeno">«No realizado» aún no está disponible. Con cobertura, vuelve a abrir esta pantalla para comprobarlo.</p>
         ) : !noRealizado ? (
-          <button className="secundario" disabled={ocupado || !abierto || !!resultadoAqui} onClick={() => setNoRealizado(true)}>No realizado</button>
+          <button className="secundario" disabled={ocupado || !abierto || !!resultadoAqui || trabajo.resultado === 'REALIZADO'} onClick={() => setNoRealizado(true)}>No realizado</button>
         ) : (
           <FormPosponer etiqueta="No realizado" textoBoton="Anotar «No realizado»" onCancelar={() => setNoRealizado(false)}
             onPosponer={(motivo, notas) => hacer(async () => {

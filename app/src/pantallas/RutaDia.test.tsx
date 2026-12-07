@@ -107,6 +107,17 @@ describe('Ruta del día', () => {
     expect(within(paradas()[0]).getByRole('link', { name: 'Registrar recogida' })).toHaveAttribute('href', '/trabajos/21/recogida')
   })
 
+  it('salida cerrada: no ofrece registrar recogida ni entrega aunque haya trabajo abierto del plan', async () => {
+    const tablas = tablasRuta()
+    tablas.salidas.find((s) => s.id === 5)!.estado = 'CERRADA'
+    montar({ tablas })
+    await screen.findByRole('heading', { name: 'Ruta del 02/12/2026' })
+    const [p1, p2] = paradas()
+    expect(within(p1).queryByRole('link', { name: /Registrar/ })).toBeNull()
+    expect(within(p2).queryByRole('link', { name: /Registrar/ })).toBeNull()
+    expect(within(p1).getByText('Salida cerrada: no hay nada que registrar aquí.')).toBeInTheDocument()
+  })
+
   it('sin salida ese día', async () => {
     montar({}, '/ruta?fecha=2026-12-10')
     expect(await screen.findByText('No tienes salida para este día.')).toBeInTheDocument()

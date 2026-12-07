@@ -174,7 +174,9 @@ export function RutaDia({ cliente, usuarioId, tecnico = '', etiqueta = 'Tu ruta'
                   )}
                   <div className="parada-botones">
                     {(p.accion === 'RECOGIDA' || p.accion === 'ENTREGA') && p.confirmacion !== 'APLAZADA' && (
-                      <BotonesTrabajo parada={p} />
+                      ruta.salidas.find((s) => s.id === p.salida_id)?.estado === 'CERRADA'
+                        ? <p className="suave pequeno">Salida cerrada: no hay nada que registrar aquí.</p>
+                        : <BotonesTrabajo parada={p} />
                     )}
                     {mapa && <a className="boton" href={mapa} target="_blank" rel="noopener noreferrer"><Icono nombre="ruta" />Cómo llegar</a>}
                     {tel && <a className="boton secundario" href={tel}><Icono nombre="telefono" />Llamar</a>}

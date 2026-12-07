@@ -15,6 +15,8 @@ export type Operacion =
   | 'trabajo_equipo_intercambiar'     // visita de mantenimiento: se retira uno y se deja otro (#177)
   | 'trabajo_equipo_sustituir'         // incidencia: el averiado va a reparación y se deja otro (#177)
   | 'rectificar'
+  | 'trabajo_no_realizado'            // mantenimiento en el centro que no se pudo hacer (#245)
+  | 'parada_posponer'                 // posponer una parada con motivo y notas (#235)
   | 'foto_registrar'                  // foto (#41): subida a Storage + fn_foto_registrar, no fn_movil_enviar
 
 /**

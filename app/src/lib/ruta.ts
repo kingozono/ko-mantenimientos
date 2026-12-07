@@ -57,7 +57,7 @@ export function trabajoDeParada(p: Pick<Parada, 'trabajo_id' | 'trabajos'>): Tra
 }
 
 /** Acciones de parada que llevan a una pantalla de un trabajo. */
-const CON_TRABAJO: Accion[] = ['RECOGIDA', 'ENTREGA']
+const CON_TRABAJO: Accion[] = ['RECOGIDA', 'ENTREGA', 'MANTENIMIENTO_CENTRO']
 
 export type Ruta = {
   fecha: string

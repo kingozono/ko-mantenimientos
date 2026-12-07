@@ -2,7 +2,7 @@
 begin;
 create extension if not exists pgtap with schema extensions;
 do $$ begin perform set_config('komto.hoy_pruebas', '2026-12-07', true); end $$;
-select plan(10);
+select plan(17);
 insert into auth.users(id) values ('00000000-0000-0000-0000-00000000d001'), ('00000000-0000-0000-0000-00000000d002'),
   ('00000000-0000-0000-0000-00000000d003');
 insert into public.usuarios(id,nombre,rol) values
@@ -48,5 +48,38 @@ select ok(public.fn_trabajo_no_realizado('00000000-0000-4000-8000-0000000006d5',
   date '2026-12-07', 'Cliente ausente', '00000000-0000-0000-0000-00000000d003', 'MOVIL') is not null, '9. tras un parcial, sí');
 select ok(not has_function_privilege('anon', 'public.fn_trabajo_no_realizado(uuid, bigint, date, text, uuid, text)', 'execute'),
   '10. anon no puede');
+-- 11. El segundo envío desde la pantalla de centro no pertenece a un trabajo.
+select is(public.fn_movil_trabajo('parada_posponer',
+  jsonb_build_object('parada_id', 9211, 'motivo', 'CENTRO_CERRADO', 'notas', 'Centro ficticio')),
+  null::bigint, '11. el aplazamiento usa parada_id y no trabajo_id');
+
+-- 12-14. Integración con la migración anterior #263. Esta rama no contiene esa migración:
+-- en el PR aislado, se marca como omitida; al probar la base integrada se ejecuta la cola real.
+create function pg_temp.comprobar_aplazamiento_centro() returns setof text
+language plpgsql as $$
+begin
+  if to_regprocedure('public.fn_parada_posponer(uuid,bigint,text,text,uuid,text)') is null then
+    return query select skip('Falta la migración previa #263 para probar ambas operaciones juntas', 3);
+    return;
+  end if;
+  insert into public.salidas(id,fecha,estado,tecnico_id) overriding system value values
+    (9201, date '2026-12-07', 'CONFIRMADA', '00000000-0000-0000-0000-00000000d002');
+  insert into public.paradas(id,salida_id,plan_id,orden,accion,confirmacion) overriding system value values
+    (9211, 9201, '9001-01-01', 1, 'MANTENIMIENTO_CENTRO', 'CONFIRMADA');
+  return next is(public.fn_movil_enviar('00000000-0000-4000-8000-0000000006d6', 'parada_posponer',
+    jsonb_build_object('parada_id', 9211, 'motivo', 'CENTRO_CERRADO', 'notas', 'Centro ficticio'),
+    now(), '00000000-0000-0000-0000-00000000d002') ->> 'estado', 'APLICADA', '12. se aplica el segundo envío');
+  return next is((select confirmacion from public.paradas where id=9211), 'APLAZADA', '13. la parada queda aplazada');
+  return next is((select resultado || '|' || coalesce(fecha_renovacion::text,'-') from public.servicios
+    where trabajo_id=(select id from t where plan_id='9001-01-01')),
+    'NO REALIZADO|-', '14. queda un solo servicio sin renovar');
+end $$;
+select * from pg_temp.comprobar_aplazamiento_centro();
+select ok(public.fn_mantenimiento_centro_disponible(false), '15. el flujo sin parada no depende de #263');
+select is(public.fn_mantenimiento_centro_disponible(true),
+  to_regprocedure('public.fn_parada_posponer(uuid,bigint,text,text,uuid,text)') is not null,
+  '16. el flujo desde Ruta solo se habilita con la migración de aplazamiento');
+select ok(not has_function_privilege('anon', 'public.fn_mantenimiento_centro_disponible(boolean)', 'execute'),
+  '17. anon no puede consultar esta capacidad');
 select * from finish();
 rollback;

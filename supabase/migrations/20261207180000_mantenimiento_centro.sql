@@ -54,6 +54,17 @@ end $$;
 revoke all on function public.fn_trabajo_no_realizado(uuid, bigint, date, text, uuid, text) from public, anon;
 grant execute on function public.fn_trabajo_no_realizado(uuid, bigint, date, text, uuid, text) to authenticated;
 
+-- Permite que la app active el botón solo después de aplicar esta migración.
+-- La variante de Ruta exige también la operación de aplazar de #235.
+create function public.fn_mantenimiento_centro_disponible(p_desde_ruta boolean)
+returns boolean language sql stable security invoker set search_path = '' as $$
+  select case when p_desde_ruta is false then true
+    when p_desde_ruta is true then pg_catalog.to_regprocedure('public.fn_parada_posponer(uuid,bigint,text,text,uuid,text)') is not null
+    else false end;
+$$;
+revoke all on function public.fn_mantenimiento_centro_disponible(boolean) from public, anon;
+grant execute on function public.fn_mantenimiento_centro_disponible(boolean) to authenticated;
+
 -- Cola del móvil: operación «trabajo_no_realizado» sobre su trabajo (con detección de conflictos de trabajo).
 -- Estas dos funciones se reescriben enteras e incluyen también «parada_posponer» (#235, 20261207150000) y
 -- «trabajo_recibir» (#238, 20261207160000): esta migración va DESPUÉS de esas dos.

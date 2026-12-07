@@ -17,7 +17,9 @@ import { TituloSeccion } from '../componentes/ui/Seccion'
 import { Insignia } from '../componentes/ui/Piezas'
 
 const HECHAS = ['TERMINADO', 'ENTREGADO']
-const OPERACIONES = ['trabajo_equipo_terminar', 'trabajo_registrar_resultado', 'trabajo_no_realizado', 'parada_posponer']
+const OPERACIONES = ['trabajo_equipo_terminar', 'trabajo_registrar_resultado', 'trabajo_no_realizado']
+const anotacionDelTrabajo = (a: Anotacion, trabajoId: number) =>
+  OPERACIONES.includes(a.operacion) && Number(a.args.trabajo_id) === trabajoId
 const CLASE: Record<Anotacion['estado'], string> = {
   PENDIENTE: 'estado-ambar', REGISTRADA: 'estado-verde', CONFLICTO: 'estado-azul', RECHAZADA: 'estado-rojo',
 }
@@ -44,13 +46,42 @@ function Pantalla({ cliente, trabajoId, usuarioId }: { cliente: SupabaseClient; 
   const [error, setError] = useState<string | null>(null)
   const [ocupado, setOcupado] = useState(false)
   const [noRealizado, setNoRealizado] = useState(false)
+  const [completoManual, setCompletoManual] = useState<'si' | 'no' | ''>('')
   const anotacionesRef = useRef(anotaciones)
   anotacionesRef.current = anotaciones
   const [reflejadas, setReflejadas] = useState<ReadonlySet<string>>(new Set())
 
+  // El frontend puede adelantarse a la migración. No se debe encolar una operación que la BD
+  // todavía no conoce. Si ya la confirmó, conserva esa confirmación para trabajar sin cobertura.
+  const [noRealizadoDisponible, setNoRealizadoDisponible] = useState(false)
+  const desdeRuta = paradaId !== null
+  useEffect(() => {
+    let activa = true
+    const clave = `komto:capacidad:no-realizado:${usuarioId}:${desdeRuta ? 'ruta' : 'trabajo'}`
+    const antesConfirmada = () => {
+      try { return localStorage.getItem(clave) === '1' } catch { return false }
+    }
+    const comprobar = async () => {
+      try {
+        const { data, error } = await cliente.rpc('fn_mantenimiento_centro_disponible', { p_desde_ruta: desdeRuta })
+        if (!activa) return
+        const disponible = error ? esSinRed(error.message) && antesConfirmada() : data === true
+        if (!error || !esSinRed(error.message)) {
+          try { if (disponible) localStorage.setItem(clave, '1'); else localStorage.removeItem(clave) } catch { /* sin almacenamiento */ }
+        }
+        setNoRealizadoDisponible(disponible)
+      } catch (e) {
+        if (activa) setNoRealizadoDisponible(esSinRed(String(e)) && antesConfirmada())
+      }
+    }
+    void comprobar()
+    window.addEventListener('online', comprobar)
+    return () => { activa = false; window.removeEventListener('online', comprobar) }
+  }, [cliente, usuarioId, desdeRuta])
+
   const leer = useCallback((silencioso = false) => {
     let vivo = true
-    const vistas = new Set(anotacionesRef.current.filter((a) => Number(a.args.trabajo_id) === trabajoId && a.estado === 'REGISTRADA').map((a) => a.clave))
+    const vistas = new Set(anotacionesRef.current.filter((a) => anotacionDelTrabajo(a, trabajoId) && a.estado === 'REGISTRADA').map((a) => a.clave))
     if (!silencioso) setEstado({ tipo: 'cargando' })
     cargarEntrega(cliente, trabajoId).then((t) => {
       if (!vivo) return
@@ -69,7 +100,8 @@ function Pantalla({ cliente, trabajoId, usuarioId }: { cliente: SupabaseClient; 
   useEffect(() => leer(), [leer])
 
   // Las anotaciones de este trabajo (las que llevan trabajo_id en sus datos).
-  const delTrabajo = anotaciones.filter((a) => OPERACIONES.includes(a.operacion) && Number(a.args.trabajo_id) === trabajoId)
+  const delTrabajo = anotaciones.filter((a) => anotacionDelTrabajo(a, trabajoId))
+  const aplazamientos = anotaciones.filter((a) => paradaId != null && a.operacion === 'parada_posponer' && Number(a.args.parada_id) === paradaId)
   const nuevas = delTrabajo.filter((a) => a.estado === 'REGISTRADA' && !reflejadas.has(a.clave)).map((a) => a.clave).join(',')
   const hayDatos = estado.tipo === 'ok'
   useEffect(() => { if (nuevas && hayDatos) return leer(true) }, [nuevas, hayDatos, leer])
@@ -87,9 +119,13 @@ function Pantalla({ cliente, trabajoId, usuarioId }: { cliente: SupabaseClient; 
   const terminadaAqui = (filaId: number) => delTrabajo.find((a) => a.operacion === 'trabajo_equipo_terminar'
     && Number(a.args.trabajo_equipo_id) === filaId && a.estado !== 'RECHAZADA' && !(a.estado === 'REGISTRADA' && reflejadas.has(a.clave)))
   const pendientes = trabajo.filas.filter((f) => !HECHAS.includes(f.situacion) && !terminadaAqui(f.id))
-  const resultadoAqui = delTrabajo.find((a) => a.operacion === 'trabajo_registrar_resultado' && a.estado !== 'RECHAZADA')
+  const resultadoAqui = delTrabajo.find((a) => a.operacion === 'trabajo_registrar_resultado'
+    && a.estado !== 'RECHAZADA' && !(a.estado === 'REGISTRADA' && reflejadas.has(a.clave)))
+  const sinCantidad = trabajo.nivel_detalle === 'SIN_CANTIDAD'
+  const esCompleto = sinCantidad ? completoManual === 'si' : pendientes.length === 0
   const noRealizadoAqui = delTrabajo.find((a) => a.operacion === 'trabajo_no_realizado' && a.estado !== 'RECHAZADA')
-  const rechazadas = delTrabajo.filter((a) => a.estado === 'RECHAZADA')
+  const rechazadas = [...delTrabajo, ...aplazamientos].filter((a) => a.estado === 'RECHAZADA')
+  const paradaAplazadaAqui = aplazamientos.find((a) => a.estado !== 'RECHAZADA')
 
   async function hacer(f: () => Promise<unknown>, ok: string) {
     setOcupado(true); setError(null); setAviso(null)
@@ -147,13 +183,28 @@ function Pantalla({ cliente, trabajoId, usuarioId }: { cliente: SupabaseClient; 
           <p>Ya está registrado como realizado.</p>
         ) : (
           <>
-            <p className="suave pequeno">{pendientes.length === 0
-              ? 'Todo hecho: el servicio queda realizado y renueva el vencimiento del plan.'
-              : `Quedan ${pendientes.length} por hacer: el servicio quedará como parcial.`}</p>
-            <button className="boton-grande" disabled={ocupado || !abierto || (trabajo.nivel_detalle === 'SIN_CANTIDAD' && trabajo.filas.length === 0)}
-              onClick={() => void hacer(() => anotar('trabajo_registrar_resultado', { trabajo_id: trabajoId, fecha: hoyEnEspana(), notas: null },
-                `Resultado · ${etiqueta}`), 'Resultado anotado. Se envía solo en cuanto haya cobertura.')}>
-              {pendientes.length === 0 ? 'Dar el servicio por realizado' : 'Anotar servicio parcial'}
+            {sinCantidad && (
+              <fieldset disabled={ocupado || !abierto}>
+                <legend>¿Está completo el servicio?</legend>
+                <label><input type="radio" name="completo-centro" checked={completoManual === 'si'}
+                  onChange={() => setCompletoManual('si')} /> Sí, completo</label>
+                {' '}
+                <label><input type="radio" name="completo-centro" checked={completoManual === 'no'}
+                  onChange={() => setCompletoManual('no')} /> No, queda parte</label>
+              </fieldset>
+            )}
+            <p className="suave pequeno">{sinCantidad && !completoManual
+              ? 'Indica si el servicio está completo.'
+              : esCompleto
+                ? 'Todo hecho: el servicio queda realizado y renueva el vencimiento del plan.'
+                : sinCantidad ? 'El servicio quedará como parcial.' : `Quedan ${pendientes.length} por hacer: el servicio quedará como parcial.`}</p>
+            <button className="boton-grande" disabled={ocupado || !abierto || (sinCantidad && !completoManual)}
+              onClick={() => void hacer(async () => {
+                await anotar('trabajo_registrar_resultado', { trabajo_id: trabajoId, fecha: hoyEnEspana(), notas: null,
+                  ...(sinCantidad ? { completo: esCompleto } : {}) }, `Resultado · ${etiqueta}`)
+                setCompletoManual('')
+              }, 'Resultado anotado. Se envía solo en cuanto haya cobertura.')}>
+              {sinCantidad && !completoManual ? 'Registrar resultado' : esCompleto ? 'Dar el servicio por realizado' : 'Anotar servicio parcial'}
             </button>
           </>
         )}
@@ -162,7 +213,12 @@ function Pantalla({ cliente, trabajoId, usuarioId }: { cliente: SupabaseClient; 
       <div className="bloque">
         <h2>No se ha podido hacer</h2>
         {noRealizadoAqui ? (
-          <p>«No realizado» anotado <span className={`estado ${CLASE[noRealizadoAqui.estado]}`}>{TEXTO_ESTADO[noRealizadoAqui.estado]}</span></p>
+          <>
+            <p>«No realizado» anotado <span className={`estado ${CLASE[noRealizadoAqui.estado]}`}>{TEXTO_ESTADO[noRealizadoAqui.estado]}</span></p>
+            {paradaAplazadaAqui && <p>Aplazamiento <span className={`estado ${CLASE[paradaAplazadaAqui.estado]}`}>{TEXTO_ESTADO[paradaAplazadaAqui.estado]}</span></p>}
+          </>
+        ) : !noRealizadoDisponible ? (
+          <p className="suave pequeno">«No realizado» aún no está disponible. Con cobertura, vuelve a abrir esta pantalla para comprobarlo.</p>
         ) : !noRealizado ? (
           <button className="secundario" disabled={ocupado || !abierto || !!resultadoAqui} onClick={() => setNoRealizado(true)}>No realizado</button>
         ) : (
@@ -171,9 +227,9 @@ function Pantalla({ cliente, trabajoId, usuarioId }: { cliente: SupabaseClient; 
               const texto = `${textoMotivo(motivo)}${notas ? ` · ${notas}` : ''}`
               await anotar('trabajo_no_realizado', { trabajo_id: trabajoId, fecha: hoyEnEspana(), notas: texto }, `No realizado · ${etiqueta}`)
               // Y además se pospone la parada de la ruta, con el mismo motivo (#235).
-              if (paradaId) await anotar('parada_posponer', { parada_id: paradaId, motivo, notas: notas || null, trabajo_id: trabajoId }, `Pospuesta · ${trabajo.plan_id}`)
+              if (paradaId) await anotar('parada_posponer', { parada_id: paradaId, motivo, notas: notas || null }, `Pospuesta · ${trabajo.plan_id}`)
               setNoRealizado(false)
-            }, paradaId ? '«No realizado» anotado y parada pospuesta. La oficina pondrá la nueva fecha.' : '«No realizado» anotado.')} />
+            }, paradaId ? '«No realizado» y aplazamiento anotados. La oficina pondrá la nueva fecha cuando se apliquen.' : '«No realizado» anotado.')} />
         )}
       </div>
     </section>

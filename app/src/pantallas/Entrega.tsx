@@ -12,7 +12,7 @@ import { TEXTO_ESTADO, type Anotacion } from '../lib/cola/tipos'
 import { haceDeTecnico, useSesion } from '../lib/sesion'
 import { hoyEnEspana } from '../lib/salidas'
 import { TEXTO_SITUACION, resumenDetalle, TEXTO_NIVEL } from '../lib/recogida'
-import { cargarEntrega, guardarCopiaEntrega, leerCopiaEntrega, nombreFilaEntrega, type TrabajoEntrega } from '../lib/entrega'
+import { cargarEntrega, guardarCopiaEntrega, leerCopiaEntrega, nombreFilaEntrega, textoResultado, type TrabajoEntrega } from '../lib/entrega'
 import { CODIGO_OTRA_CUENTA, rpcComoUsuario } from '../lib/cola/envio'
 import { TituloSeccion } from '../componentes/ui/Seccion'
 import { Insignia, type TonoInsignia } from '../componentes/ui/Piezas'
@@ -267,9 +267,18 @@ function PantallaEntrega({ cliente, trabajoId, usuarioId }: { cliente: SupabaseC
             <label className="campo">Notas (opcional)
               <input value={notas} onChange={(e) => setNotas(e.target.value)} />
             </label>
-            <div className="botones">
-              <button type="submit" className="boton-grande" disabled={ocupado || !abierto || (sinCantidad && !completo)}>Registrar resultado</button>
-            </div>
+            {(() => {
+              // #246: el botón dice lo que va a pasar (realizado y renovación, o parcial).
+              const t = textoResultado(trabajo, sinCantidad ? (completo === 'si' ? true : completo === 'no' ? false : null) : trabajo.completo)
+              return (
+                <>
+                  <p className="suave pequeno" data-testid="efecto-resultado">{t.linea}</p>
+                  <div className="botones">
+                    <button type="submit" className="boton-grande" disabled={ocupado || !abierto || (sinCantidad && !completo)}>{t.boton}</button>
+                  </div>
+                </>
+              )
+            })()}
           </form>
         )}
       </div>

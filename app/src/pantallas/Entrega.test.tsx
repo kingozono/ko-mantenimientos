@@ -70,9 +70,10 @@ describe('Entrega', () => {
     const { almacen } = montar(72)
     const form = await screen.findByRole('form', { name: 'Registrar resultado' })
     expect(form).toHaveTextContent('Completo: todos los equipos previstos están terminados.')
+    expect(form).toHaveTextContent('Renueva el vencimiento del plan desde el día en que se terminó el último equipo (04/12/2026).')
     await userEvent.type(within(form).getByLabelText('Periodicidad confirmada en meses (opcional)'), '6')
     await userEvent.type(within(form).getByLabelText('Notas (opcional)'), 'Nota ficticia')
-    await userEvent.click(within(form).getByRole('button', { name: 'Registrar resultado' }))
+    await userEvent.click(within(form).getByRole('button', { name: 'Dar el servicio por realizado' }))
     await waitFor(async () => expect(await anotadas(almacen)).toEqual([
       ['trabajo_registrar_resultado', { trabajo_id: 72, fecha: FECHA, notas: 'Nota ficticia', periodicidad_confirmada: 6 }]]))
   })
@@ -80,10 +81,13 @@ describe('Entrega', () => {
   it('sin cantidad, hay que decir si está completo', async () => {
     const { almacen } = montar(73)
     const form = await screen.findByRole('form', { name: 'Registrar resultado' })
-    const boton = within(form).getByRole('button', { name: 'Registrar resultado' })
-    expect(boton).toBeDisabled()
+    expect(within(form).getByRole('button', { name: 'Registrar resultado' })).toBeDisabled()
+    expect(form).toHaveTextContent('Indica si está completo.')
+    await userEvent.click(within(form).getByRole('radio', { name: 'Sí, completo' }))
+    expect(within(form).getByRole('button', { name: 'Dar el servicio por realizado' })).toBeEnabled()
     await userEvent.click(within(form).getByRole('radio', { name: 'No, queda parte' }))
-    await userEvent.click(boton)
+    expect(form).toHaveTextContent('No renueva el vencimiento del plan.')
+    await userEvent.click(within(form).getByRole('button', { name: 'Anotar servicio parcial' }))
     await waitFor(async () => expect(await anotadas(almacen)).toEqual([
       ['trabajo_registrar_resultado', { trabajo_id: 73, fecha: FECHA, notas: null, completo: false }]]))
   })

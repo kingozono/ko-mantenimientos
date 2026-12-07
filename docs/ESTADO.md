@@ -1,8 +1,26 @@
 # Estado · KO-MTO
 
-**Actualizado:** 07/12/2026 · **Fase actual:** cierre de la fase 1 y fase 2 en marcha · Plan: `docs/PLAN.md` · Tablero: https://github.com/users/kingozono/projects/1
+**Actualizado:** 07/12/2026 (tarde) · **Fase actual:** cierre de la fase 1 y fase 2 en marcha · Plan: `docs/PLAN.md` · Tablero: https://github.com/users/kingozono/projects/1
 
-## Situación del 07/12
+## Situación del 07/12 (tarde)
+
+- **Integrados (squash, dictamen APROBABLE, tres pruebas en verde), sin migraciones:**
+  - #254 → #253: la app se actualiza sola (aviso de versión nueva; recarga automática solo si no se está usando).
+  - #256 → #255: sin botones de registro en salidas cerradas.
+  - #257 → #252: administración puede «Ver como» oficina o técnico, en solo lectura.
+  - #259 → #246: el botón del resultado dice si da el servicio por realizado y renueva.
+  - #260 → #248: «Identificar equipos» desde Taller.
+  - #262: decisiones del 07/12 en `DECISIONES.md` (posponer, recibir en taller, mantenimiento en el centro, fecha de entrega, historial de entregados, averías).
+- **Acceso:** la sesión de Cloudflare Access dura 1 mes en las dos aplicaciones (cambio hecho por administración). Si un móvil ve una versión antigua, la causa habitual era la sesión caducada más la caché de la app; #254 lo evita en adelante.
+- **PR abiertos con correcciones tras los dictámenes (los lleva Dot):** #263 → #235 (posponer parada), #264 → #238 paso 2 (recibir en taller), #265 → #247 (fecha de entrega y entregas por oficina), #267 → #266 (franja «Ver como» en el móvil) y #268 → #245 (mantenimiento en el centro). Falta el dictamen sobre el último commit de cada uno.
+- **PR abierto (Claude):** #269 → #261, historial de equipos entregados en pantalla aparte (solo lectura, sin migración).
+- **Migraciones pendientes, ninguna aplicada en producción:**
+  - `20261207150000_parada_posponer.sql` (#263) y `20261207160000_recibir_taller.sql` (#264): con «aprobado» de administración. Se aplican en ese orden cuando su PR tenga APROBABLE sobre el último commit y esté integrado en `main`. Copia de S4 del 07/12 confirmada a las 03:00.
+  - `20261207170000_entrega_fecha.sql` (#265) y `20261207180000_mantenimiento_centro.sql` (#268): **necesitan su propio «aprobado»**.
+  - El origen «Lo trae el técnico» en la recepción (#264) no queda aprobado por haberse aprobado la migración: lo confirma administración.
+- **Pruebas funcionales pendientes de administración (no validadas):** se suman #246, #248, #252 (también en el móvil, con #266), #253 y #255 a las de la mañana.
+
+## Situación del 07/12 (mañana)
 
 - **Integrados (squash, dictamen APROBABLE de ChatGPT personal, tres pruebas en verde):** #241 → #236 (Ruta del día: el botón de recogida/entrega usa el trabajo abierto del plan si la parada no tiene trabajo; con varios, elige el técnico; sin ninguno o con el enlazado cerrado, aviso) y #242 → #237 (Taller: botón «Entregar» con equipos terminados). Sin migraciones. **Pendiente la prueba real de administración** de ambos (no validados).
 - **Integrados después (squash, dictamen APROBABLE, tres pruebas en verde):** #240 → #243 (decisión «color en el nombre del modelo» en `DECISIONES.md`) y #244 → #238 paso 1 («Recibir en taller» sin migración, reutiliza `trabajo_equipo_situacion`; pgTAP 044). #238 sigue abierto por el paso 2 (decisiones de administración).
@@ -72,12 +90,16 @@ Las pantallas de avisos (#114) y preparación de pedidos (#118) están integrada
 | Encargo | Qué | Dónde está |
 |---|---|---|
 | #38 | Historial de albaranes (para proponer precios) | Falta la exportación del ERP con la columna «Envío» |
+| #235, #238 (paso 2), #245, #247, #266 | Posponer, recibir en taller, centro, fecha de entrega, franja «Ver como» | PR #263, #264, #268, #265 y #267 (Dot), esperando dictamen |
+| #261 | Historial de equipos entregados | PR #269 (Claude), esperando pruebas y dictamen |
+| #239 | Averías y facturación | En espera (criterios decididos el 07/12) |
 
 ## Reparto de trabajo (desde el 06/12/2026)
 
 - **Claude de trabajo**: implementa, corrige, integra por squash cuando se cumplen las condiciones de `CLAUDE.md` y aplica las migraciones autorizadas (cada una con su «aprobado» y la copia del día).
 - **ChatGPT personal**: revisor independiente; publica `Dictamen sobre <SHA completo>: APROBABLE` o `NO APROBABLE` en el PR.
 - **Codex**: revisor de apoyo no vinculante (P0/P1 que se atienden igualmente).
+- **Dot** (desde el 07/12, con la cuenta kingozono): implementa las correcciones de #263, #264, #265, #267 y #268. Claude no toca esas ramas; Dot no toca las de Claude.
 - **Administración**: decide, aprueba lo que exige «aprobado» y prueba las pantallas por tandas.
 
 ## Te toca a ti (administración)

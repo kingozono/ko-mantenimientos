@@ -2,7 +2,7 @@
 //
 // Cada compilación lleva su versión (commit y fecha) y publica /version.json con la misma. La app lo pide
 // SIN caché al abrir, al volver a la pestaña y cada cierto tiempo: si la versión publicada es otra, se
-// actualiza sola en cuanto es seguro (nadie escribiendo). Así no depende solo de que el service worker se
+// actualiza sola solo si nadie ha tocado la página desde que se abrió; si no, lo avisa y espera a que se pida. Así no depende solo de que el service worker se
 // entere, que fallaba en silencio cuando la sesión de Cloudflare Access había caducado.
 // La cola de anotaciones (IndexedDB) NUNCA se toca: solo se borran las copias de la app (Cache Storage).
 
@@ -35,13 +35,18 @@ export async function comprobarVersion(pedir: Pedir, actual = VERSION_APP): Prom
   }
 }
 
-/** ¿Se puede recargar ya sin perder nada? No si la persona está escribiendo en un campo. */
-export function esMomentoSeguro(doc: Pick<Document, 'activeElement' | 'visibilityState'> = document): boolean {
-  if (doc.visibilityState === 'hidden') return true
-  const a = doc.activeElement as HTMLElement | null
-  if (!a) return true
-  const etiqueta = a.tagName
-  return !(etiqueta === 'INPUT' || etiqueta === 'TEXTAREA' || etiqueta === 'SELECT' || a.isContentEditable)
+/**
+ * ¿Se puede recargar sin perder nada? Solo si nadie ha tocado la página desde que se abrió (ni teclear, ni
+ * pulsar, ni elegir). Quitar el foco o cambiar de pestaña NO demuestra que lo editado esté guardado
+ * (dictamen del PR #254): en cuanto hay cualquier interacción, la actualización espera a que la persona la
+ * pida («Actualizar ahora») o a la próxima vez que se abra la app.
+ */
+export function vigilarInteraccion(doc: Pick<Document, 'addEventListener' | 'removeEventListener'> = document): { tocada: () => boolean; parar: () => void } {
+  let tocada = false
+  const marcar = () => { tocada = true }
+  const eventos = ['pointerdown', 'keydown', 'input', 'change', 'touchstart'] as const
+  for (const e of eventos) doc.addEventListener(e, marcar, { capture: true, passive: true })
+  return { tocada: () => tocada, parar: () => { for (const e of eventos) doc.removeEventListener(e, marcar, { capture: true }) } }
 }
 
 /** Borra las copias de la app del navegador (no la cola de anotaciones) y quita el service worker. */

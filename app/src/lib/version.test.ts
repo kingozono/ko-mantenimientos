@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { comprobarVersion, esMomentoSeguro, textoVersion } from './version'
+import { comprobarVersion, textoVersion, vigilarInteraccion } from './version'
 
 const resp = (o: { ok?: boolean; type?: ResponseType; tipo?: string; json?: unknown }) => async () => ({
   ok: o.ok ?? true, type: o.type ?? 'basic',
@@ -24,15 +24,18 @@ describe('versión de la app (#253)', () => {
     expect(init).toMatchObject({ cache: 'no-store', redirect: 'manual' })
   })
 
-  it('momento seguro: no mientras se escribe en un campo; sí con la pestaña oculta', () => {
-    const input = document.createElement('input')
-    document.body.appendChild(input)
-    input.focus()
-    expect(esMomentoSeguro(document)).toBe(false)
-    expect(esMomentoSeguro({ activeElement: input, visibilityState: 'hidden' })).toBe(true)
-    input.blur()
-    expect(esMomentoSeguro(document)).toBe(true)
-    input.remove()
+  it('interacción: teclear, pulsar o elegir marcan la página como tocada (el foco no cuenta)', () => {
+    for (const ev of ['keydown', 'pointerdown', 'input', 'change']) {
+      const v = vigilarInteraccion(document)
+      expect(v.tocada()).toBe(false)
+      const input = document.createElement('input')
+      document.body.appendChild(input)
+      input.focus(); input.blur()                       // solo el foco: no cuenta
+      expect(v.tocada()).toBe(false)
+      input.dispatchEvent(new Event(ev, { bubbles: true }))
+      expect(v.tocada()).toBe(true)
+      v.parar(); input.remove()
+    }
   })
 
   it('texto corto de la versión', () => {

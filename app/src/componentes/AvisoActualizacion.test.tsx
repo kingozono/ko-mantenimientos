@@ -13,17 +13,41 @@ describe('AvisoActualizacion (#253)', () => {
     await waitFor(() => expect(recargar).toHaveBeenCalledTimes(1))
   })
 
-  it('si alguien está escribiendo, avisa y espera a que salga del campo', async () => {
+  it('formulario modificado y sin guardar: aunque quite el foco o cambie de pestaña, NO se recarga sola', async () => {
     const recargar = vi.fn()
     const input = document.createElement('input')
     document.body.appendChild(input)
-    input.focus()
-    render(<AvisoActualizacion pedir={publicada('otra@07/12 14:00')} recargar={recargar} />)
-    expect(await screen.findByText(/se instala sola al terminar lo que estás escribiendo/)).toBeInTheDocument()
+    let soltar: () => void = () => {}
+    const espera = new Promise<void>((r) => { soltar = r })
+    const pedir = async () => { await espera; return publicada('otra@07/12 14:00')() }
+    const { unmount } = render(<AvisoActualizacion pedir={pedir} recargar={recargar} />)
+    // Se edita (sin guardar) y se quita el foco ANTES de que llegue la comprobación de versión.
+    await act(async () => { input.focus(); input.dispatchEvent(new Event('input', { bubbles: true })); input.blur() })
+    await act(async () => { soltar() })
+    expect(await screen.findByText(/Guarda lo que estés haciendo y pulsa «Actualizar ahora»/)).toBeInTheDocument()
+    await act(async () => {
+      Object.defineProperty(document, 'visibilityState', { value: 'hidden', configurable: true })
+      document.dispatchEvent(new Event('visibilitychange'))
+      Object.defineProperty(document, 'visibilityState', { value: 'visible', configurable: true })
+      document.dispatchEvent(new Event('visibilitychange'))
+      await new Promise((r) => setTimeout(r, 50))
+    })
     expect(recargar).not.toHaveBeenCalled()
-    await act(async () => { input.blur() })
+    // Solo cuando la persona lo pide.
+    await act(async () => { screen.getByRole('button', { name: 'Actualizar ahora' }).click() })
     await waitFor(() => expect(recargar).toHaveBeenCalledTimes(1))
-    input.remove()
+    unmount(); input.remove()
+  })
+
+  it('un clic (p. ej. añadir una parada) también cuenta como cambio sin guardar', async () => {
+    const recargar = vi.fn()
+    const boton = document.createElement('button')
+    document.body.appendChild(boton)
+    render(<AvisoActualizacion pedir={publicada('otra@07/12 14:00')} recargar={recargar} />)
+    await act(async () => { boton.dispatchEvent(new Event('pointerdown', { bubbles: true })) })
+    expect(await screen.findByRole('button', { name: 'Actualizar ahora' })).toBeInTheDocument()
+    expect(recargar).not.toHaveBeenCalled()
+    boton.remove()
   })
 
   it('misma versión: no hace nada y muestra la versión', async () => {

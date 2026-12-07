@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
 import type { SupabaseClient } from '@supabase/supabase-js'
+import { sumarDias } from '../lib/fechas'
 import { cargarRuta, enlaceMapas, enlaceTelefono, guardarCopia, hoyEnEspana, leerCopia, type Accion, type Ruta } from '../lib/ruta'
 import { fechaCorta } from '../lib/vencimientos'
 import { TituloSeccion } from '../componentes/ui/Seccion'
@@ -36,9 +37,18 @@ type Estado =
 export function RutaDia({ cliente, usuarioId, tecnico = '', etiqueta = 'Tu ruta' }: {
   cliente: SupabaseClient; usuarioId: string; tecnico?: string; etiqueta?: string
 }) {
-  const [params] = useSearchParams()
+  const [params, setParams] = useSearchParams()
   const fecha = params.get('fecha') ?? hoyEnEspana()
   const [estado, setEstado] = useState<Estado>({ tipo: 'cargando' })
+  const irA = (f: string) => { if (/^\d{4}-\d{2}-\d{2}$/.test(f)) setParams(f === hoyEnEspana() ? {} : { fecha: f }) }
+  const selector = (
+    <div className="ruta-dia-selector" role="group" aria-label="Día de la ruta">
+      <button className="secundario" onClick={() => irA(sumarDias(fecha, -1))}>← Día anterior</button>
+      <input type="date" aria-label="Fecha de la ruta" value={fecha} onChange={(e) => irA(e.target.value)} />
+      <button className="secundario" onClick={() => irA(sumarDias(fecha, 1))}>Día siguiente →</button>
+      {fecha !== hoyEnEspana() && <button className="secundario" onClick={() => irA(hoyEnEspana())}>Hoy</button>}
+    </div>
+  )
 
   // Cada lectura lleva su número. Al salir de la pantalla (p. ej. al cerrar sesión) se invalidan
   // todas: una respuesta que llegue tarde no vuelve a guardar la ruta en el móvil ni la pinta.
@@ -96,6 +106,7 @@ export function RutaDia({ cliente, usuarioId, tecnico = '', etiqueta = 'Tu ruta'
     return (
       <section>
         <TituloSeccion etiqueta={etiqueta} titulo={`Ruta del ${fechaCorta(fecha)}`} />
+        {selector}
         <p className="error" role="alert">No se ha podido leer la ruta: {estado.mensaje}</p>
         <button onClick={leer}>Reintentar</button>
       </section>
@@ -118,6 +129,7 @@ export function RutaDia({ cliente, usuarioId, tecnico = '', etiqueta = 'Tu ruta'
           <button className="secundario" onClick={leer}>Actualizar</button>
         </div>
       </div>
+      {selector}
       {hoja.tipo === 'error' && <p className="error" role="alert">No se ha podido preparar la hoja de ruta: {hoja.mensaje}</p>}
       {copia && (
         <p className="aviso-linea" role="status">

@@ -121,6 +121,22 @@ describe('Taller', () => {
     expect(screen.getByRole('button', { name: 'Reintentar' })).toBeInTheDocument()
   })
 
+  it('#237: «Entregar» solo en los trabajos con equipos terminados y lleva a su pantalla de entrega', async () => {
+    montar()
+    await screen.findByRole('article', { name: 'Trabajo 61' })
+    expect(within(trabajo(61)).queryByRole('link', { name: /Entregar/ })).toBeNull()          // nada terminado
+    expect(within(trabajo(62)).getByRole('link', { name: 'Entregar trabajo 62' })).toHaveAttribute('href', '/trabajos/62/entrega')
+    expect(within(trabajo(63)).getByRole('link', { name: 'Entregar trabajo 63' })).toHaveAttribute('href', '/trabajos/63/entrega')
+    await userEvent.click(within(trabajo(63)).getByRole('link', { name: 'Entregar trabajo 63' }))
+    expect(await screen.findByRole('heading', { name: /trabajo 63/i })).toBeInTheDocument()   // ya en la pantalla de entrega
+  })
+
+  it('#237: administración también ve «Entregar»', async () => {
+    montar({}, 'administracion')
+    expect(await screen.findByRole('article', { name: 'Trabajo 62' })).toBeInTheDocument()
+    expect(within(trabajo(62)).getByRole('link', { name: 'Entregar trabajo 62' })).toBeInTheDocument()
+  })
+
   it('administración también la usa y la ve en su menú', async () => {
     montar({}, 'administracion')
     expect(await screen.findByRole('article', { name: 'Trabajo 61' })).toBeInTheDocument()

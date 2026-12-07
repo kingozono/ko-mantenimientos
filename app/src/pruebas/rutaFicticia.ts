@@ -25,6 +25,12 @@ export function tablasRuta(fecha = '2026-12-02') {
       { id: 61, salida_id: 6, orden: 1, plan_id: '9001-04-01', trabajo_id: null, accion: 'RECOGIDA', confirmacion: 'PENDIENTE',
         cita_hora: null, notas: null, planes: { descripcion_equipos: null, centros: centro(4) } },
     ],
+    // Trabajos de los planes de la ruta (#236). La consulta real pasa por RLS; aquí solo se filtra por estado.
+    trabajos: [
+      { id: 11, plan_id: '9001-02-01', tipo: 'MANTENIMIENTO', estado: 'ABIERTO' },
+      { id: 21, plan_id: '9001-01-01', tipo: 'MANTENIMIENTO', estado: 'ABIERTO' },
+      { id: 19, plan_id: '9001-01-01', tipo: 'MANTENIMIENTO', estado: 'CERRADO' },
+    ] as { id: number; plan_id: string; tipo: string; estado: string }[],
     correcciones_centro: [
       { centro_id: 1, campo: 'direccion', valor: 'Calle Corregida 1', estado: 'VIGENTE' },
       { centro_id: 1, campo: 'codigo_postal', valor: '99999', estado: 'SUSTITUIDA' },

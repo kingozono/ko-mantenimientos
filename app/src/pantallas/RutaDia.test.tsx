@@ -59,6 +59,54 @@ describe('Ruta del día', () => {
     expect(await screen.findByRole('heading', { name: /trabajo 21/i })).toBeInTheDocument()   // ya en la pantalla de recogida
   })
 
+  it('#236: parada sin trabajo enlazado y un solo trabajo abierto del plan → botón a ese trabajo (no al cerrado)', async () => {
+    montar()                                                   // la parada 51 no tiene trabajo_id; el 19 del plan está cerrado
+    await screen.findByRole('heading', { name: 'Ruta del 02/12/2026' })
+    const [p1] = paradas()
+    expect(within(p1).getByRole('link', { name: 'Registrar recogida' })).toHaveAttribute('href', '/trabajos/21/recogida')
+  })
+
+  it('#236: varios trabajos abiertos del plan → no elige solo: un botón por trabajo y aviso', async () => {
+    const tablas = tablasRuta()
+    tablas.trabajos.push({ id: 22, plan_id: '9001-01-01', tipo: 'REPARACION', estado: 'ABIERTO' })
+    montar({ tablas })
+    await screen.findByRole('heading', { name: 'Ruta del 02/12/2026' })
+    const [p1] = paradas()
+    expect(within(p1).queryByRole('link', { name: 'Registrar recogida' })).toBeNull()
+    expect(within(p1).getByText('Hay 2 trabajos abiertos de este plan: elige el correcto.')).toBeInTheDocument()
+    expect(within(p1).getByRole('link', { name: 'Registrar recogida · trabajo 21 (mantenimiento)' })).toHaveAttribute('href', '/trabajos/21/recogida')
+    expect(within(p1).getByRole('link', { name: 'Registrar recogida · trabajo 22 (reparación)' })).toHaveAttribute('href', '/trabajos/22/recogida')
+  })
+
+  it('#236: sin trabajo abierto del plan → aviso y ningún botón', async () => {
+    const tablas = tablasRuta()
+    tablas.trabajos = tablas.trabajos.filter((t) => t.plan_id !== '9001-01-01')
+    montar({ tablas })
+    await screen.findByRole('heading', { name: 'Ruta del 02/12/2026' })
+    const [p1] = paradas()
+    expect(within(p1).queryByRole('link', { name: /Registrar/ })).toBeNull()
+    expect(within(p1).getByText('No hay ningún trabajo abierto de este plan para ti: avisa a la oficina.')).toBeInTheDocument()
+  })
+
+  it('#236: trabajo enlazado ya cerrado o ajeno → no lleva a él aunque haya otro abierto del plan', async () => {
+    const tablas = tablasRuta()
+    tablas.paradas.find((p) => p.id === 51)!.trabajo_id = 19   // cerrado
+    montar({ tablas })
+    await screen.findByRole('heading', { name: 'Ruta del 02/12/2026' })
+    const [p1] = paradas()
+    expect(within(p1).queryByRole('link', { name: /Registrar/ })).toBeNull()
+    expect(within(p1).getByText('El trabajo de esta parada ya no está abierto o no es tuyo: avisa a la oficina.')).toBeInTheDocument()
+  })
+
+  it('#236: sin cobertura, la copia guardada conserva el trabajo resuelto por plan', async () => {
+    montar()
+    await screen.findByText('2 paradas (y 1 aplazada)')
+    document.body.innerHTML = ''
+    montar({ errorTabla: 'Failed to fetch' })
+    expect(await screen.findByRole('status')).toHaveTextContent('Sin conexión: es la ruta guardada')
+    expect(within(paradas()[0]).getByRole('link', { name: 'Registrar recogida' })).toHaveAttribute('href', '/trabajos/21/recogida')
+  })
+
   it('sin salida ese día', async () => {
     montar({}, '/ruta?fecha=2026-12-10')
     expect(await screen.findByText('No tienes salida para este día.')).toBeInTheDocument()

@@ -280,8 +280,10 @@ label.boton { display: inline-flex; align-items: center; gap: 0.4rem; }
 .selector-vista { display: inline-flex; align-items: center; gap: 0.35rem; }
 .selector-vista select { padding: 0.2rem 0.4rem; }
 .franja-vista {
-  position: fixed; top: 0; left: 0; right: 0; z-index: 7; display: flex; gap: 0.75rem; align-items: center; justify-content: center;
+  position: fixed; top: 0; left: 0; right: 0; z-index: 7; min-height: 2.6rem; box-sizing: border-box; display: flex; gap: 0.75rem; align-items: center; justify-content: center;
   flex-wrap: wrap; padding: 0.35rem 1rem; background: var(--color-aviso-fondo); color: var(--color-aviso); font-size: 0.9rem;
 }
+/* #266: con la franja a la vista, la página baja lo que ocupa la franja: no tapa la cabecera ni el menú. */
+body:has(.franja-vista) { padding-top: 2.6rem; }
 /* Versión de la app (#253): para saber qué versión tiene cada dispositivo. */
 .version-app { text-align: center; margin: 2rem 0 1rem; opacity: 0.7; }

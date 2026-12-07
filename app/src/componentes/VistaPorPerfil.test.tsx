@@ -112,3 +112,12 @@ describe('Vista por perfil (#252)', () => {
     })
   })
 })
+
+describe('franja de la vista prestada (#266)', () => {
+  it('no tapa la cabecera: la página deja hueco a la franja fija', async () => {
+    const { readFileSync } = await import('node:fs')
+    const css = readFileSync('src/estilos.css', 'utf8')         // vitest corre desde app/
+    expect(css).toMatch(/body:has\(\.franja-vista\)\s*\{\s*padding-top:\s*2\.6rem;\s*\}/)
+    expect(css).toMatch(/\.franja-vista\s*\{[^}]*min-height:\s*2\.6rem/)
+  })
+})

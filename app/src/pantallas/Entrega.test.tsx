@@ -11,6 +11,7 @@ import { sumarDias } from '../lib/fechas'
 import { AlmacenMemoria } from '../lib/cola/almacen'
 import { clienteFalso } from '../pruebas/clienteFalso'
 import { tablasEntrega } from '../pruebas/entregaFicticia'
+import { tablasPaneles } from '../pruebas/panelesFicticios'
 
 const configOk = { ok: true as const, url: 'https://ejemplo.supabase.co', clave: 'sb_publishable_ficticia' }
 const TECNICO = '00000000-0000-4000-8000-000000000001'
@@ -36,6 +37,25 @@ const FECHA = expect.stringMatching(/^\d{4}-\d{2}-\d{2}$/)
 afterEach(() => { vi.restoreAllMocks() })
 
 describe('Entrega', () => {
+  it.each(['/equipos?situacion=POR_ENTREGAR', '/equipos?vista=tablero'])('oficina entra desde %s y solo registra la entrega', async (ruta) => {
+    const terminados = tablasPaneles().v_equipos_situacion.filter((f) => f.situacion === 'TERMINADO' && f.donde_se_hace === 'TALLER')
+    const tablas = { ...tablasEntrega(), v_equipos_situacion: terminados.map((f) => ({ ...f, trabajo_id: 71 })) }
+    const almacen = new AlmacenMemoria()
+    const f = clienteFalso({ sesionInicial: true, perfil: { nombre: 'Persona ficticia', rol: 'oficina', activo: true }, tablas,
+      rpc: async () => sinRed })
+    render(<MemoryRouter initialEntries={[ruta]}><App config={configOk} cliente={f.cliente} almacen={almacen} /></MemoryRouter>)
+
+    const entrada = await screen.findByRole('link', { name: 'Entregar trabajo 71' })
+    expect(entrada).toHaveAttribute('href', '/trabajos/71/entrega')
+    await userEvent.click(entrada)
+    expect(await screen.findByLabelText('Fecha de entrega')).toBeInTheDocument()
+    expect(screen.queryByRole('heading', { name: 'Resultado del trabajo' })).toBeNull()
+    expect(screen.queryByRole('button', { name: /Ajustar|Rectificar/ })).toBeNull()
+    await userEvent.click(screen.getByRole('button', { name: 'Entregar 2 de 2' }))
+    await waitFor(async () => expect(await anotadas(almacen)).toEqual([
+      ['trabajo_entregar', { trabajo_id: 71, fecha: FECHA, filas: [1, 2] }]]))
+  })
+
   it('entrega todo lo terminado con los id de los equipos (nunca sin «filas») y queda pendiente sin cobertura', async () => {
     const { almacen } = montar(71)
     expect(await screen.findByText(/2 terminados · 0 entregados · 1 por terminar/)).toBeInTheDocument()

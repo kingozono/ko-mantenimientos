@@ -27,7 +27,7 @@ insert into k select 't1', id from public.trabajos where plan_id='9001-01-01';
 select is(public.fn_movil_enviar('00000000-0000-4000-8000-0000000002e1', 'trabajo_equipo_situacion',
   jsonb_build_object('trabajo_id', (select v from k where n='t1'), 'trabajo_equipo_id', (select v from k where n='f1'),
     'situacion', 'EN_TALLER', 'nota', 'Recibido en taller · Lo trae el cliente'),
-  now(), '00000000-0000-0000-0000-00000000ae02') ->> 'estado', 'REGISTRADA', '1. EN_CLIENTE se recibe en el taller');
+  now(), '00000000-0000-0000-0000-00000000ae02') ->> 'estado', 'APLICADA', '1. EN_CLIENTE se recibe en el taller');
 select is((select situacion from public.trabajo_equipos where id=(select v from k where n='f1')), 'EN_TALLER', '2. la fila queda EN_TALLER');
 select is((select datos->>'nota' from public.eventos where tipo='trabajo_equipo_situacion' and registro_id=(select v from k where n='f1')::text),
   'Recibido en taller · Lo trae el cliente', '3. el evento guarda cómo llegó');
@@ -49,7 +49,7 @@ select throws_ok($$ select public.fn_movil_enviar('00000000-0000-4000-8000-00000
 -- 6-8. Recogido que llega antes del cierre: se recibe y el cierre posterior no lo mueve otra vez
 select is(public.fn_movil_enviar('00000000-0000-4000-8000-0000000002e3', 'trabajo_equipo_situacion',
   jsonb_build_object('trabajo_equipo_id', (select v from k where n='f2'), 'situacion', 'EN_TALLER', 'nota', 'Recibido en taller · Lo trae el técnico'),
-  now(), '00000000-0000-0000-0000-00000000ae02') ->> 'estado', 'REGISTRADA', '6. RECOGIDO se recibe antes del cierre');
+  now(), '00000000-0000-0000-0000-00000000ae02') ->> 'estado', 'APLICADA', '6. RECOGIDO se recibe antes del cierre');
 select set_config('request.jwt.claims','{"sub":"00000000-0000-0000-0000-00000000ae01","role":"authenticated"}',true);
 set local role authenticated;
 select is(public.fn_salida_cerrar('00000000-0000-4000-8000-0000000002e4', 9101), 0, '7. el cierre ya no mueve equipos (no hay doble llegada)');

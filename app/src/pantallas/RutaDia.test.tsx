@@ -9,6 +9,7 @@ import { App } from '../App'
 import { clienteFalso } from '../pruebas/clienteFalso'
 import { TECNICO, tablasRuta } from '../pruebas/rutaFicticia'
 import { RutaDia } from './RutaDia'
+import { AlmacenMemoria } from '../lib/cola/almacen'
 
 const configOk = { ok: true as const, url: 'https://ejemplo.supabase.co', clave: 'sb_publishable_ficticia' }
 const tecnico = { nombre: 'Técnico ficticio', rol: 'tecnico', activo: true }
@@ -125,6 +126,65 @@ describe('Ruta del día', () => {
     montar({ tablas })
     await screen.findByRole('heading', { name: 'Ruta del 02/12/2026' })
     expect(within(paradas()[2]).getByRole('link', { name: 'Registrar mantenimiento' })).toHaveAttribute('href', '/trabajos/31/centro?parada=53')
+  })
+
+  it('#235: sin migración, la ruta conserva la recogida pero no ofrece la acción nueva', async () => {
+    montar({ paradasSinMotivo: true })
+    await screen.findByRole('heading', { name: 'Ruta del 02/12/2026' })
+    expect(within(paradas()[0]).getByRole('link', { name: 'Registrar recogida' })).toBeVisible()
+    expect(screen.queryByRole('button', { name: /Posponer parada/ })).toBeNull()
+  })
+
+  it('#235: si el servidor rechaza posponer, vuelve el enlace y se muestra el error', async () => {
+    const almacen = new AlmacenMemoria()
+    const f = clienteFalso({ sesionInicial: true, perfil: tecnico, tablas: tablasRuta(), rpc: async () => ({
+      data: null, error: { code: 'P0001', message: 'Parada no disponible' }, status: 400,
+    }) })
+    render(<MemoryRouter initialEntries={['/ruta?fecha=2026-12-02']}><App config={configOk} cliente={f.cliente} almacen={almacen} /></MemoryRouter>)
+    await screen.findByRole('heading', { name: 'Ruta del 02/12/2026' })
+    await userEvent.click(within(paradas()[0]).getByRole('button', { name: 'Posponer parada 1' }))
+    const form = screen.getByRole('form', { name: 'Posponer parada 1' })
+    await userEvent.click(within(form).getByRole('radio', { name: 'Centro cerrado' }))
+    await userEvent.click(within(form).getByRole('button', { name: 'Posponer' }))
+    expect(await within(paradas()[0]).findByText(/No se aplicó/)).toBeVisible()
+    expect(within(paradas()[0]).getByRole('link', { name: 'Registrar recogida' })).toBeVisible()
+  })
+
+  it('#235: posponer una parada con motivo y notas: entra en la cola (también sin conexión) y no se ofrece otra vez', async () => {
+    const almacen = new AlmacenMemoria()
+    const f = clienteFalso({ sesionInicial: true, perfil: tecnico, tablas: tablasRuta(), rpc: async () => ({ data: null, error: { message: 'TypeError: Failed to fetch' }, status: 0 }) })
+    render(<MemoryRouter initialEntries={['/ruta?fecha=2026-12-02']}><App config={configOk} cliente={f.cliente} almacen={almacen} /></MemoryRouter>)
+    await screen.findByRole('heading', { name: 'Ruta del 02/12/2026' })
+    const u = userEvent.setup()
+    await u.click(within(paradas()[0]).getByRole('button', { name: 'Posponer parada 1' }))
+    const form = screen.getByRole('form', { name: 'Posponer parada 1' })
+    expect(within(form).getByRole('button', { name: 'Posponer' })).toBeDisabled()          // sin motivo
+    await u.click(within(form).getByRole('radio', { name: 'Otro motivo' }))
+    expect(within(form).getByRole('button', { name: 'Posponer' })).toBeDisabled()          // «Otro» sin nota
+    await u.click(within(form).getByRole('radio', { name: 'Centro cerrado' }))
+    await u.type(within(form).getByLabelText(/Notas/), 'Vacaciones ficticias')
+    await u.click(within(form).getByRole('button', { name: 'Posponer' }))
+    await waitFor(async () => expect((await almacen.todas()).map((a) => [a.operacion, a.args, a.estado])).toEqual([
+      ['parada_posponer', { parada_id: 51, motivo: 'CENTRO_CERRADO', notas: 'Vacaciones ficticias' }, 'PENDIENTE']]))
+    expect(await within(paradas()[0]).findByText(/Pospuesta/)).toBeInTheDocument()
+    expect(within(paradas()[0]).queryByRole('link', { name: 'Registrar recogida' })).toBeNull()
+    expect(within(paradas()[1]).getByRole('link', { name: 'Registrar entrega' })).toBeVisible()
+    expect(within(paradas()[0]).queryByRole('button', { name: 'Posponer parada 1' })).toBeNull()
+  })
+
+  it('#235: una parada aplazada muestra el motivo y no ofrece posponer; en una salida cerrada tampoco', async () => {
+    const tablas = tablasRuta()
+    Object.assign(tablas.paradas.find((p) => p.id === 53)!, { aplazada_motivo: 'CLIENTE_SOLICITA', aplazada_notas: 'Nota ficticia' })
+    montar({ tablas })
+    await screen.findByRole('heading', { name: 'Ruta del 02/12/2026' })
+    expect(paradas()[2]).toHaveTextContent('Pospuesta: El cliente pide posponer · Nota ficticia')
+    expect(within(paradas()[2]).queryByRole('button', { name: /Posponer/ })).toBeNull()
+    document.body.innerHTML = ''
+    const t2 = tablasRuta()
+    t2.salidas.find((s) => s.id === 5)!.estado = 'CERRADA'
+    montar({ tablas: t2 })
+    await screen.findByRole('heading', { name: 'Ruta del 02/12/2026' })
+    expect(screen.queryByRole('button', { name: /Posponer/ })).toBeNull()
   })
 
   it('sin salida ese día', async () => {

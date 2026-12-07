@@ -1,5 +1,7 @@
 -- Encargo #14 · Albaranes del ERP: vinculación (maestro §5). Solo datos ficticios (cliente 9001).
 begin;
+-- Fechas fijas de diciembre de 2026: «hoy» para la fecha de entrega (#247).
+do $$ begin perform set_config('komto.hoy_pruebas', '2026-12-31', true); end $$;
 create extension if not exists pgtap with schema extensions;
 select plan(36);
 

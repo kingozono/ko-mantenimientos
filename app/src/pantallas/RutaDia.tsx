@@ -12,6 +12,10 @@ import { Icono } from '../componentes/ui/Icono'
 import { descargarPdf, modeloHoja, nombreHoja, pdfHoja } from '../lib/hojaRuta'
 import { leerPlanosVigentes, type Plano } from '../lib/planos'
 import { VerPlano } from '../componentes/PlanosCentro'
+import { useColaSiHay } from '../lib/cola/ProveedorCola'
+import { TEXTO_ESTADO } from '../lib/cola/tipos'
+import { FormPosponer } from '../componentes/FormPosponer'
+import { lineaAplazamiento } from '../lib/posponer'
 
 const ACCION: Record<Accion, string> = {
   RECOGIDA: 'Recogida',
@@ -38,6 +42,12 @@ export function RutaDia({ cliente, usuarioId, tecnico = '', etiqueta = 'Tu ruta'
   cliente: SupabaseClient; usuarioId: string; tecnico?: string; etiqueta?: string
 }) {
   const [params, setParams] = useSearchParams()
+  // Sin cola (pantalla montada sola) no se ofrece posponer.
+  const cola = useColaSiHay()
+  const anotaciones = cola?.anotaciones ?? []
+  // Posponer (#235): qué parada tiene el formulario abierto y el error de la última anotación.
+  const [posponiendo, setPosponiendo] = useState<number | null>(null)
+  const [errorPosponer, setErrorPosponer] = useState<string | null>(null)
   const fecha = params.get('fecha') ?? hoyEnEspana()
   const [estado, setEstado] = useState<Estado>({ tipo: 'cargando' })
   const irA = (f: string) => { if (/^\d{4}-\d{2}-\d{2}$/.test(f)) setParams(f === hoyEnEspana() ? {} : { fecha: f }) }
@@ -114,7 +124,13 @@ export function RutaDia({ cliente, usuarioId, tecnico = '', etiqueta = 'Tu ruta'
   }
 
   const { ruta, copia } = estado
-  const activas = ruta.paradas.filter((p) => p.confirmacion !== 'APLAZADA')
+  // La cola va de más reciente a más antigua: un rechazo posterior no se oculta por un intento anterior.
+  const anotacionPosponer = (id: number) => anotaciones.find((x) => x.operacion === 'parada_posponer' && Number(x.args.parada_id) === id)
+  const aplazadaEfectiva = (p: Parada) => {
+    const a = anotacionPosponer(p.id)
+    return p.confirmacion === 'APLAZADA' || (a != null && a.estado !== 'RECHAZADA')
+  }
+  const activas = ruta.paradas.filter((p) => !aplazadaEfectiva(p))
   return (
     <section className="ruta">
       <div className="titulo-con-accion">
@@ -143,11 +159,12 @@ export function RutaDia({ cliente, usuarioId, tecnico = '', etiqueta = 'Tu ruta'
           <p className="suave">{activas.length === 1 ? '1 parada' : `${activas.length} paradas`}{activas.length !== ruta.paradas.length ? ` (y ${ruta.paradas.length - activas.length} aplazada)` : ''}</p>
           <ol className="paradas">
             {ruta.paradas.map((p, i) => {
+              const aplazada = aplazadaEfectiva(p)
               const mapa = enlaceMapas(p.direccion)
               const tel = enlaceTelefono(p.telefono)
               const movil = enlaceTelefono(p.telefono_movil)
               return (
-                <li key={p.id} className={`parada${p.confirmacion === 'APLAZADA' ? ' aplazada' : ''}`} aria-label={`Parada ${i + 1}`}>
+                <li key={p.id} className={`parada${aplazada ? ' aplazada' : ''}`} aria-label={`Parada ${i + 1}`}>
                   <div className="parada-cabeza">
                     <span className="parada-num" aria-hidden="true">{i + 1}</span>
                     <div>
@@ -166,6 +183,36 @@ export function RutaDia({ cliente, usuarioId, tecnico = '', etiqueta = 'Tu ruta'
                   {p.horario && <div className="parada-horario"><strong>Horario:</strong> {p.horario}</div>}
                   {p.comentario_tecnico && <div className="parada-comentario"><strong>Comentario:</strong> {p.comentario_tecnico}</div>}
                   {p.notas && <div className="parada-notas">{p.notas}</div>}
+                  {lineaAplazamiento(p) && <div className="parada-aplazada">{lineaAplazamiento(p)}</div>}
+                  {(() => {
+                    // Posponer (#235): anotado en este móvil (también sin conexión) y aún no reflejado en la ruta leída.
+                    const a = anotacionPosponer(p.id)
+                    const rechazada = a?.estado === 'RECHAZADA' ? a : null
+                    const salidaAbierta = !['CERRADA', 'ANULADA'].includes(ruta.salidas.find((s) => s.id === p.salida_id)?.estado ?? '')
+                    if (a && aplazada && p.confirmacion !== 'APLAZADA') return <p className="pequeno">Pospuesta <span className="estado estado-ambar">{TEXTO_ESTADO[a.estado]}</span></p>
+                    if (p.confirmacion === 'APLAZADA' || !salidaAbierta || !cola || !ruta.posponerDisponible) return null
+                    if (posponiendo === p.id) {
+                      return (
+                        <FormPosponer etiqueta={`Posponer parada ${i + 1}`}
+                          onCancelar={() => setPosponiendo(null)}
+                          onPosponer={async (motivo, notas) => {
+                            setErrorPosponer(null)
+                            try {
+                              await cola.anotar('parada_posponer', { parada_id: p.id, motivo, notas: notas || null }, `Pospuesta · ${p.plan_id}`)
+                              setPosponiendo(null)
+                            } catch (e) { setErrorPosponer((e as Error).message) }
+                          }} />
+                      )
+                    }
+                    return (
+                      <>
+                        {rechazada && <p className="error pequeno">No se aplicó «Pospuesta»: {rechazada.ultimo_error}</p>}
+                        <button type="button" className="secundario" aria-label={`Posponer parada ${i + 1}`}
+                                onClick={() => { setErrorPosponer(null); setPosponiendo(p.id) }}>Posponer</button>
+                      </>
+                    )
+                  })()}
+                  {posponiendo === p.id && errorPosponer && <p className="error pequeno" role="alert">{errorPosponer}</p>}
                   {p.centro_id != null && (planos.get(p.centro_id)?.length ?? 0) > 0 && (
                     <div className="parada-planos" aria-label={`Planos de la parada ${i + 1}`}>
                       <span className="suave pequeno">Planos:</span>{' '}
@@ -173,7 +220,7 @@ export function RutaDia({ cliente, usuarioId, tecnico = '', etiqueta = 'Tu ruta'
                     </div>
                   )}
                   <div className="parada-botones">
-                    {(p.accion === 'RECOGIDA' || p.accion === 'ENTREGA' || p.accion === 'MANTENIMIENTO_CENTRO') && p.confirmacion !== 'APLAZADA' && (
+                    {(p.accion === 'RECOGIDA' || p.accion === 'ENTREGA' || p.accion === 'MANTENIMIENTO_CENTRO') && !aplazada && (
                       ruta.salidas.find((s) => s.id === p.salida_id)?.estado === 'CERRADA'
                         ? <p className="suave pequeno">Salida cerrada: no hay nada que registrar aquí.</p>
                         : <BotonesTrabajo parada={p} />

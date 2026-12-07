@@ -25,3 +25,8 @@ export function lineaAplazamiento(p: { aplazada_motivo?: string | null; aplazada
   if (!p.aplazada_motivo) return null
   return `Pospuesta: ${textoMotivo(p.aplazada_motivo)}${p.aplazada_notas ? ` · ${p.aplazada_notas}` : ''}`
 }
+
+/** Solo la ausencia de las columnas de #235 indica la versión anterior; no oculta otros errores. */
+export function faltanColumnasPosponer(error: { code?: string; message: string } | null): boolean {
+  return error?.code === '42703' && /\baplazada_(motivo|notas)\b/.test(error.message)
+}

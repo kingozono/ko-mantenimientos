@@ -7,6 +7,18 @@ import { borrarCopiaRecogida } from '../lib/recogida'
 
 const ETIQUETA_ROL: Record<Rol, string> = { administracion: 'Administrador', oficina: 'Oficina', tecnico: 'Técnico' }
 
+export function FranjaVista() {
+  const { estado, cambiarVista } = useSesion()
+  if (estado.tipo !== 'dentro' || !estado.perfil.rolReal) return null
+
+  return (
+    <div className="franja-vista">
+      <span role="status">Estás viendo la app como <strong>{ETIQUETA_ROL[estado.perfil.rol]}</strong>: solo lectura, no se guarda ningún cambio.</span>
+      <button className="secundario" onClick={() => cambiarVista('administracion')}>Volver a mi vista</button>
+    </div>
+  )
+}
+
 export function Usuario() {
   const { estado, salir, cambiarVista } = useSesion()
   const [cerrando, setCerrando] = useState(false)
@@ -45,12 +57,6 @@ export function Usuario() {
             <option value="tecnico">Técnico</option>
           </select>
         </label>
-      )}
-      {rolReal && (
-        <div className="franja-vista" role="status">
-          Estás viendo la app como <strong>{ETIQUETA_ROL[rol]}</strong>: solo lectura, no se guarda ningún cambio.
-          <button className="secundario" onClick={() => cambiarVista('administracion')}>Volver a mi vista</button>
-        </div>
       )}
       <button onClick={() => void cerrar()} disabled={cerrando || confirmar}>{cerrando ? 'Cerrando…' : 'Cerrar sesión'}</button>
       {error && <p className="error error-flotante" role="alert">{error}</p>}

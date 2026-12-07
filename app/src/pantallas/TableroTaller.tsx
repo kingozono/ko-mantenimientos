@@ -47,7 +47,7 @@ export function tarjetas(filas: FilaEquipo[]): Tarjeta[] {
   return [...mapa.values()].sort((a, b) => (b.dias ?? -1) - (a.dias ?? -1) || a.plan_id.localeCompare(b.plan_id) || a.trabajo_id - b.trabajo_id)
 }
 
-export function TableroTaller({ filas, zona, tecnico }: { filas: FilaEquipo[]; zona: string; tecnico: boolean }) {
+export function TableroTaller({ filas, zona, tecnico, oficina }: { filas: FilaEquipo[]; zona: string; tecnico: boolean; oficina: boolean }) {
   const todas = tarjetas(filas).filter((t) => !zona || t.zona === zona)
   if (todas.length === 0) return <p>No hay trabajos en marcha con esos filtros.</p>
   return (
@@ -72,6 +72,7 @@ export function TableroTaller({ filas, zona, tecnico }: { filas: FilaEquipo[]; z
                       {t.zona ? <> · <Insignia tono="neutra">{t.zona}</Insignia></> : null}
                       {t.trabajo_tipo === 'REPARACION' ? <> · <Insignia tono="aviso">Reparación</Insignia></> : null}
                     </p>
+                    {oficina && col.clave === 'entregar' && <Link to={`/trabajos/${t.trabajo_id}/entrega`}>Entregar trabajo {t.trabajo_id}</Link>}
                   </li>
                 ))}
               </ul>

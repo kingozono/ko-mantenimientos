@@ -71,9 +71,14 @@ function AccionTerminar({ cliente, fila: f }: { cliente: SupabaseClient; fila: F
   )
 }
 
-/** Adónde lleva el trabajo: la oficina, a la ficha del plan; el técnico, a su pantalla según el momento. */
-function enlaceTrabajo(f: FilaEquipo, tecnico: boolean): string | null {
+/** La oficina registra entregas pendientes de taller desde Equipos (#247). */
+const entregaOficina = (f: FilaEquipo, oficina: boolean) => oficina && f.trabajo_visible && f.trabajo_id != null
+  && f.situacion === 'TERMINADO' && f.donde_se_hace === 'TALLER'
+
+/** Adónde lleva el trabajo: el técnico, a su pantalla; la oficina, al plan salvo para entregar. */
+function enlaceTrabajo(f: FilaEquipo, tecnico: boolean, entregar: boolean): string | null {
   if (!f.trabajo_visible || f.trabajo_id == null) return null
+  if (entregar) return `/trabajos/${f.trabajo_id}/entrega`
   if (!tecnico) return `/planes/${f.plan_id}`
   if (f.situacion === 'EN_CLIENTE') return `/trabajos/${f.trabajo_id}/recogida`
   // Terminado (en el taller o en el centro) o ya entregado: en la pantalla de entrega se entrega lo que
@@ -103,6 +108,7 @@ export function Equipos({ cliente, perfil }: { cliente: SupabaseClient; perfil: 
   const [filas, setFilas] = useState<FilaEquipo[] | { error: string } | null>(null)
   const [intento, setIntento] = useState(0)
   const tecnico = perfil.rol === 'tecnico'
+  const oficina = perfil.rol === 'oficina'
   const puedeAnotar = haceDeTecnico(perfil.rol)
   const { anotaciones } = useCola()
   // Cuando la cola confirma una anotación, se vuelve a leer: la fila cambia sola de situación.
@@ -169,7 +175,7 @@ export function Equipos({ cliente, perfil }: { cliente: SupabaseClient; perfil: 
 
       {filas === null ? <p className="suave">Cargando los equipos…</p>
         : !Array.isArray(filas) ? <p className="error" role="alert">No se han podido leer los equipos: {filas.error}</p>
-        : tablero ? <TableroTaller filas={visibles} zona={zona} tecnico={tecnico} />
+        : tablero ? <TableroTaller filas={visibles} zona={zona} tecnico={tecnico} oficina={oficina} />
         : (
           <>
             <p className="suave" aria-live="polite">
@@ -183,7 +189,8 @@ export function Equipos({ cliente, perfil }: { cliente: SupabaseClient; perfil: 
                 </thead>
                 <tbody>
                   {visibles.slice(0, MAX).map((f) => {
-                    const enlace = enlaceTrabajo(f, tecnico)
+                    const entregar = entregaOficina(f, oficina)
+                    const enlace = enlaceTrabajo(f, tecnico, entregar)
                     return (
                       <tr key={f.equipo_id != null ? `e${f.equipo_id}` : `f${f.fila_id}`}>
                         <td data-etiqueta="Equipo">
@@ -198,7 +205,7 @@ export function Equipos({ cliente, perfil }: { cliente: SupabaseClient; perfil: 
                               const desde = f.trabajo_visible && f.situacion !== 'EN_CLIENTE' ? desdeCuando(f, hoy) : null
                               return (
                                 <>
-                                  {enlace && <Link to={enlace}>{f.trabajo_tipo === 'REPARACION' ? 'Reparación' : 'Trabajo'} {f.trabajo_id}</Link>}
+                                  {enlace && <Link to={enlace}>{entregar ? 'Entregar trabajo' : f.trabajo_tipo === 'REPARACION' ? 'Reparación' : 'Trabajo'} {f.trabajo_id}</Link>}
                                   {desde && <span className="suave pequeno"> desde hace {desde.dias === 1 ? '1 día' : `${desde.dias} días`}{desde.fecha ? ` (${fechaCorta(desde.fecha)})` : ''}</span>}
                                   {(enlace || desde) && <br />}
                                 </>

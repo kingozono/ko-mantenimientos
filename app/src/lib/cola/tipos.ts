@@ -17,6 +17,7 @@ export type Operacion =
   | 'rectificar'
   | 'trabajo_no_realizado'            // mantenimiento en el centro que no se pudo hacer (#245)
   | 'parada_posponer'                 // posponer una parada con motivo y notas (#235)
+  | 'trabajo_recibir'                 // recibir en el taller con origen y, en bloques, una parte (#238)
   | 'foto_registrar'                  // foto (#41): subida a Storage + fn_foto_registrar, no fn_movil_enviar
 
 /**

@@ -2,6 +2,8 @@
 -- Plan ficticio 9001-01-01, anual, vence el 15/12/2026; E1 (CAP-600, A-001) y E2 (CAP-300, B-002).
 -- Solo datos ficticios.
 begin;
+-- Fechas fijas de diciembre de 2026: «hoy» para la fecha de entrega (#247).
+do $$ begin perform set_config('komto.hoy_pruebas', '2026-12-31', true); end $$;
 create extension if not exists pgtap with schema extensions;
 select plan(22);
 

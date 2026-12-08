@@ -24,7 +24,7 @@ export type FilaEntregada = {
 
 export const COLUMNAS_ENTREGADOS = 'id, trabajo_id, equipo_id, cantidad, terminado_en, entregado_en, '
   + 'trabajos!inner(id, tipo, estado, plan_id, planes(centros(numero, nombre, poblacion, clientes(codigo_erp, nombre)))), '
-  + 'equipos(modelo, numero_serie)'
+  + 'equipos!trabajo_equipos_equipo_id_fkey(modelo, numero_serie)'
 
 const PAGINA = 1000
 

@@ -1,7 +1,9 @@
 # Cabeceras de seguridad para Cloudflare Pages (se aplican al desplegar; en local no hacen nada).
 # connect-src: solo la propia web y Supabase (API y Realtime).
+# 'wasm-unsafe-eval' y frame-ancestors 'self' (#271, aprobado por administración el 08/12/2026): el simulador del
+# técnico ejecuta Postgres (WebAssembly) en el navegador y muestra la app dentro de un marco de la propia web.
 /*
-  Content-Security-Policy: default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data: blob:; font-src 'self'; connect-src 'self' https://*.supabase.co wss://*.supabase.co; manifest-src 'self'; worker-src 'self'; frame-ancestors 'none'; base-uri 'self'; form-action 'self'
+  Content-Security-Policy: default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self'; img-src 'self' data: blob:; font-src 'self'; connect-src 'self' https://*.supabase.co wss://*.supabase.co; manifest-src 'self'; worker-src 'self'; frame-ancestors 'self'; base-uri 'self'; form-action 'self'
   X-Content-Type-Options: nosniff
   Referrer-Policy: no-referrer
   Permissions-Policy: camera=(self), geolocation=(self), microphone=()

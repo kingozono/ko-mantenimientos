@@ -464,6 +464,52 @@ describe('Ficheros de pedidos', () => {
       expect(enlace).toHaveAttribute('href', '/pedidos/borradores/7')
     })
 
+    describe('estado del borrador y textos del técnico (#251)', () => {
+      const tres = [7, 8, 9].map((id, i) => ({ ...trabajos[0], id, plan_id: `9001-01-0${i + 1}` }))
+      const ESTADOS = [{ trabajo_id: 7, revision: 0, bloqueado: false }, { trabajo_id: 8, revision: 2, bloqueado: false },
+        { trabajo_id: 9, revision: 1, bloqueado: true }]
+      const conEstados: Rpc = async (fn) => (fn === 'fn_pedido_borradores_estado' ? ok(ESTADOS) : ok(1))
+      const fila = async (plan: string) => (await screen.findByRole('link', { name: new RegExp(plan) })).closest('li')!
+
+      it('el técnico ve «Materiales y cargos», que no es pedido ni factura, y el estado real de cada trabajo', async () => {
+        const { f } = montar('/pedidos/borradores', { rol: 'tecnico', tablas: { trabajos: tres }, rpc: conEstados })
+        expect(await screen.findByRole('heading', { name: 'Materiales y cargos' })).toBeInTheDocument()
+        expect(screen.getByText(/no estás generando un pedido ni una factura/)).toBeInTheDocument()
+        expect(screen.queryByRole('link', { name: 'Ficheros de pedidos' })).not.toBeInTheDocument()
+        expect(await fila('9001-01-01')).toHaveTextContent('Sin borrador guardado')
+        expect(await fila('9001-01-02')).toHaveTextContent('Borrador guardado')
+        expect(await fila('9001-01-03')).toHaveTextContent('Pedido generado')
+        // Una sola lectura del estado para toda la lista (sin una llamada por trabajo).
+        expect(llamadas(f, 'fn_pedido_borradores_estado')).toHaveLength(1)
+        expect(llamadas(f, 'fn_pedido_borrador_abrir')).toHaveLength(0)
+      })
+
+      it('la oficina filtra los que tienen borrador guardado pendiente', async () => {
+        montar('/pedidos/borradores', { tablas: { trabajos: tres }, rpc: conEstados })
+        expect(await screen.findByRole('heading', { name: 'Borradores de pedidos' })).toBeInTheDocument()
+        await userEvent.click(await screen.findByRole('link', { name: 'Con borrador guardado (1)' }))
+        expect(await screen.findByRole('link', { name: /9001-01-02/ })).toBeInTheDocument()
+        expect(screen.queryByRole('link', { name: /9001-01-01/ })).not.toBeInTheDocument()
+        expect(screen.queryByRole('link', { name: /9001-01-03/ })).not.toBeInTheDocument()
+        await userEvent.click(screen.getByRole('link', { name: 'Todos (3)' }))
+        expect(await screen.findByRole('link', { name: /9001-01-01/ })).toBeInTheDocument()
+      })
+
+      it('si la base de datos no da el estado, no se inventa: lista sin estado y sin filtros', async () => {
+        montar('/pedidos/borradores', { rol: 'tecnico', tablas: { trabajos: tres }, rpc: async (fn) =>
+          fn === 'fn_pedido_borradores_estado' ? { data: null, error: { message: 'no existe la función' }, status: 404 } : ok(1) })
+        expect(await fila('9001-01-02')).not.toHaveTextContent(/borrador guardado|Pedido generado/i)
+        expect(screen.queryByRole('navigation', { name: 'Estado del borrador' })).not.toBeInTheDocument()
+      })
+
+      it('en el borrador del técnico se ve su estado y la vuelta a «Materiales y cargos»', async () => {
+        montar('/pedidos/borradores/1', { rol: 'tecnico', rpc: async (fn) =>
+          fn === 'fn_pedido_borrador_abrir' ? ok({ ...BORRADOR, revision: 0 }) : ok(1) })
+        expect(await screen.findByText('Sin borrador guardado')).toBeInTheDocument()
+        expect(screen.getByRole('link', { name: '← Materiales y cargos' })).toHaveAttribute('href', '/pedidos/borradores')
+      })
+    })
+
     it('el técnico guarda cantidades sin enviar precio y no ve precio ni generar', async () => {
       const { f } = montar('/pedidos/borradores/1', { rol: 'tecnico', rpc: async (fn) => {
         if (fn === 'fn_pedido_borrador_abrir') return ok(BORRADOR)

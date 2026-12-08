@@ -18,7 +18,7 @@ describe('registro de rutas', () => {
     const de = (rol: { oficina: boolean; tecnico: boolean; campo?: boolean }) => MENU.filter((m) => veEnlace(m.para, rol)).map((m) => m.texto)
     // En el orden del proceso: qué toca → avisos → pedido → confirmar visitas → salida → ruta → taller; después, consulta y datos.
     expect(de({ oficina: true, tecnico: false })).toEqual(['Inicio', 'Qué toca', 'Avisos', 'Pedidos', 'Confirmar visitas', 'Salidas', 'Equipos', 'Entregados', 'Revisar', 'Datos'])
-    expect(de({ oficina: false, tecnico: true })).toEqual(['Ruta del día', 'Taller', 'Equipos', 'Pedidos', 'Enviado'])
+    expect(de({ oficina: false, tecnico: true })).toEqual(['Ruta del día', 'Taller', 'Equipos', 'Materiales y cargos', 'Enviado'])
     // Administración ve todo, también lo del técnico: ruta del día, taller y lo enviado desde su móvil.
     expect(de({ oficina: true, tecnico: false, campo: true })).toEqual(
       ['Inicio', 'Qué toca', 'Avisos', 'Pedidos', 'Confirmar visitas', 'Salidas', 'Ruta del día', 'Taller', 'Equipos', 'Entregados', 'Revisar', 'Datos', 'Enviado'])

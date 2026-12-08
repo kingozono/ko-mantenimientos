@@ -1,9 +1,11 @@
 // Borradores de pedidos (#162, pulido en #165): el técnico prepara referencias y cantidades de sus
 // trabajos abiertos (asignados a él o sin asignar); oficina y administración ponen el precio y
 // generan el pedido y el TXT. La base de datos impone el contrato (fn_pedido_borrador_*).
-// Repositorio público: sin datos.
+// #251: para el técnico se llama «Materiales y cargos» y cada trabajo muestra el estado real de su
+// borrador (fn_pedido_borradores_estado): sin borrador guardado, guardado o pedido generado.
+// Un borrador no es un presupuesto ni una factura. Repositorio público: sin datos.
 import { useEffect, useRef, useState, type FormEvent } from 'react'
-import { Link, useParams } from 'react-router-dom'
+import { Link, useParams, useSearchParams } from 'react-router-dom'
 import type { SupabaseClient } from '@supabase/supabase-js'
 import type { Perfil } from '../lib/sesion'
 import { TituloSeccion } from '../componentes/ui/Seccion'
@@ -22,6 +24,34 @@ type Linea = { referencia: string; descripcion: string; cantidad: string; precio
 const lineaNueva = (): Linea => ({ referencia: '', descripcion: DESCRIPCION_POR_DEFECTO, cantidad: '1', precio: '' })
 const CAMBIADO = 'El borrador ha cambiado'
 
+/** Textos del técnico (#251): prepara conceptos para que administración los revise. */
+export const TITULO_TECNICO = 'Materiales y cargos'
+export const SUB_TECNICO = 'Prepara referencias y cantidades para revisión de administración; no estás generando un pedido ni una factura.'
+
+export type EstadoBorrador = 'SIN_BORRADOR' | 'GUARDADO' | 'GENERADO'
+type FilaEstado = { trabajo_id: number; revision: number; bloqueado: boolean }
+export const TEXTO_ESTADO: Record<EstadoBorrador, string> = {
+  SIN_BORRADOR: 'Sin borrador guardado', GUARDADO: 'Borrador guardado', GENERADO: 'Pedido generado',
+}
+const TONO_ESTADO = { SIN_BORRADOR: 'neutra', GUARDADO: 'aviso', GENERADO: 'ok' } as const
+const FILTROS: { valor: EstadoBorrador | null; texto: string }[] = [
+  { valor: null, texto: 'Todos' }, { valor: 'GUARDADO', texto: 'Con borrador guardado' },
+  { valor: 'SIN_BORRADOR', texto: 'Sin borrador' }, { valor: 'GENERADO', texto: 'Pedido generado' },
+]
+
+/** Estado del borrador según la base de datos. En un fichero vigente manda «Pedido generado». */
+export function estadoBorrador(f: { revision: number; bloqueado: boolean }): EstadoBorrador {
+  if (f.bloqueado) return 'GENERADO'
+  return f.revision > 0 ? 'GUARDADO' : 'SIN_BORRADOR'
+}
+
+/** Lee los estados de una vez. Si la base de datos no los da (p. ej. sin la migración), null: no se infiere nada. */
+async function leerEstados(cliente: SupabaseClient): Promise<Map<number, EstadoBorrador> | null> {
+  const { data, error } = await cliente.rpc('fn_pedido_borradores_estado')
+  if (error || !Array.isArray(data)) return null
+  return new Map((data as FilaEstado[]).map((f) => [Number(f.trabajo_id), estadoBorrador(f)]))
+}
+
 /** «Cliente · centro, población» del trabajo, o '' si la base de datos no lo da. */
 export function textoCentro(c: Centro | null | undefined): string {
   if (!c) return ''
@@ -37,7 +67,9 @@ export function BorradoresPedidos({ cliente, perfil }: { cliente: SupabaseClient
 
 function ListaBorradores({ cliente, perfil }: { cliente: SupabaseClient; perfil: Perfil }) {
   const tecnico = perfil.rol === 'tecnico'
+  const [params] = useSearchParams()
   const [trabajos, setTrabajos] = useState<TrabajoLista[] | null>(null)
+  const [estados, setEstados] = useState<Map<number, EstadoBorrador> | null>(null)
   const [error, setError] = useState('')
   useEffect(() => {
     let vivo = true
@@ -49,22 +81,41 @@ function ListaBorradores({ cliente, perfil }: { cliente: SupabaseClient; perfil:
       if (fallo) setError(fallo.message)
       else setTrabajos((data ?? []) as unknown as TrabajoLista[])
     })
+    // El estado del borrador va aparte y en una sola lectura: si falla, la lista se ve igual, sin estado.
+    void leerEstados(cliente).then((m) => { if (vivo) setEstados(m) })
     return () => { vivo = false }
   }, [cliente])
 
+  const filtro = FILTROS.find((x) => x.valor === params.get('estado'))?.valor ?? null
+  const estadoDe = (t: TrabajoLista) => estados?.get(t.id)
+  const visibles = trabajos && estados && filtro ? trabajos.filter((t) => estadoDe(t) === filtro) : trabajos
+  const cuenta = (v: EstadoBorrador | null) => (trabajos ?? []).filter((t) => v === null || estadoDe(t) === v).length
+
   return (
     <section className="pedidos borradores">
-      <TituloSeccion etiqueta="Pedidos para Líder" titulo="Borradores de pedidos"
-        sub={tecnico ? 'Tus trabajos abiertos y los que no tienen técnico: pon referencias y cantidades. El precio lo pone la oficina.'
-          : 'Trabajos abiertos: revisa las líneas, pon el precio y genera el pedido y el TXT.'} />
+      {tecnico
+        ? <TituloSeccion etiqueta="Para revisión de administración" titulo={TITULO_TECNICO} sub={SUB_TECNICO} />
+        : <TituloSeccion etiqueta="Pedidos para Líder" titulo="Borradores de pedidos"
+            sub="Trabajos abiertos: revisa las líneas, pon el precio y genera el pedido y el TXT. Un borrador no es un presupuesto." />}
+      {tecnico && <p className="suave pequeno">Tus trabajos abiertos y los que no tienen técnico. El precio lo pone la oficina.</p>}
       {!tecnico && <p><Link to="/pedidos">Ficheros de pedidos</Link></p>}
+      {trabajos && trabajos.length > 0 && estados && (
+        <nav className="pestanas" aria-label="Estado del borrador">
+          {FILTROS.map((x) => (
+            <Link key={x.texto} to={x.valor ? `/pedidos/borradores?estado=${x.valor}` : '/pedidos/borradores'} replace
+              aria-current={filtro === x.valor ? 'page' : undefined}>{x.texto} ({cuenta(x.valor)})</Link>
+          ))}
+        </nav>
+      )}
       {error ? <p className="error" role="alert">No se han podido leer los trabajos: {error}</p>
-        : trabajos === null ? <p className="suave">Cargando…</p>
+        : trabajos === null || visibles === null ? <p className="suave">Cargando…</p>
         : trabajos.length === 0 ? <p>No hay trabajos abiertos a tu alcance.</p>
+        : visibles.length === 0 ? <p>No hay trabajos con ese estado.</p>
         : (
           <ul className="lista-borradores">
-            {trabajos.map((t) => {
+            {visibles.map((t) => {
               const donde = textoCentro(t.planes?.centros)
+              const estado = estadoDe(t)
               return (
                 <li key={t.id}>
                   <Link to={`/pedidos/borradores/${t.id}`}>
@@ -72,6 +123,7 @@ function ListaBorradores({ cliente, perfil }: { cliente: SupabaseClient; perfil:
                     {donde && <span> · {donde}</span>}
                   </Link>
                   <span className="suave pequeno">Trabajo {t.id}{t.tipo ? ` · ${t.tipo.toLowerCase()}` : ''}</span>
+                  {estado && <Insignia tono={TONO_ESTADO[estado]}>{TEXTO_ESTADO[estado]}</Insignia>}
                 </li>
               )
             })}
@@ -181,9 +233,12 @@ function BorradorTrabajo({ cliente, perfil, id }: { cliente: SupabaseClient; per
 
   return (
     <section className="pedidos borradores">
-      <p><Link to="/pedidos/borradores">← Borradores de pedidos</Link></p>
-      <TituloSeccion etiqueta="Borrador de pedido" titulo={<span className="mono">{borrador?.plan_id ?? '…'}</span>}
-        sub={`Trabajo ${id}`} />
+      <p><Link to="/pedidos/borradores">{tecnico ? `← ${TITULO_TECNICO}` : '← Borradores de pedidos'}</Link></p>
+      <TituloSeccion etiqueta={tecnico ? TITULO_TECNICO : 'Borrador de pedido'} titulo={<span className="mono">{borrador?.plan_id ?? '…'}</span>}
+        sub={tecnico ? `Trabajo ${id} · ${SUB_TECNICO}` : `Trabajo ${id}`} />
+      {borrador && !borrador.bloqueado && (
+        <p><Insignia tono={TONO_ESTADO[estadoBorrador(borrador)]}>{TEXTO_ESTADO[estadoBorrador(borrador)]}</Insignia></p>
+      )}
       {!borrador && !error && <p className="suave">Cargando…</p>}
       {borrador?.bloqueado && (
         <p><Insignia tono="ok" icono="pedido">En un fichero de pedidos</Insignia>{' '}

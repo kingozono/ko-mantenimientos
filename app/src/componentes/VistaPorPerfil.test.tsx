@@ -27,7 +27,7 @@ describe('Vista por perfil (#252)', () => {
     expect(menu()).toContain('Taller')
 
     await userEvent.selectOptions(selector, 'tecnico')
-    expect(menu()).toEqual(['Ruta del día', 'Taller', 'Equipos', 'Pedidos', 'Enviado'])
+    expect(menu()).toEqual(['Ruta del día', 'Taller', 'Equipos', 'Materiales y cargos', 'Enviado'])
     expect(screen.getByRole('status')).toHaveTextContent('Estás viendo la app como Técnico: solo lectura')
     expect(screen.getByText(/Persona ficticia · Administrador/)).toBeInTheDocument()     // el rol real no cambia
 

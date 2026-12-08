@@ -10,7 +10,8 @@ export const rutas: RutaPantalla[] = [
       ayuda: 'Preparar los pedidos para el ERP y los ficheros generados: descargar, marcar importado o retirar' } },
   { ruta: 'pedidos/preparar', elemento: ({ cliente, perfil }) => <SoloOficina><PrepararPedidos cliente={cliente} perfil={perfil} /></SoloOficina> },
   { ruta: 'pedidos/borradores', elemento: ({ cliente, perfil }) => <BorradoresPedidos cliente={cliente} perfil={perfil} />,
-    menu: { texto: 'Pedidos', orden: 65, para: 'tecnico', icono: 'pedido',
-      ayuda: 'Preparar referencias y cantidades para los trabajos a tu alcance' } },
+    // #251: el técnico prepara conceptos para revisión; no genera pedidos ni facturas.
+    menu: { texto: 'Materiales y cargos', orden: 65, para: 'tecnico', icono: 'pedido',
+      ayuda: 'Preparar referencias y cantidades para que administración las revise (no es un pedido ni una factura)' } },
   { ruta: 'pedidos/borradores/:trabajoId', elemento: ({ cliente, perfil }) => <BorradoresPedidos cliente={cliente} perfil={perfil} /> },
 ]

@@ -87,3 +87,10 @@ describe('Equipos entregados (#261)', () => {
     expect(within(filas()[1]).queryByRole('link', { name: '9001-01-01' })).toBeNull()
   })
 })
+
+describe('Equipos entregados · consulta (#261)', () => {
+  it('indica la relación con equipos: trabajo_equipos tiene dos (equipo_id y retirado_equipo_id) y sin ella el servidor la rechaza por ambigua', async () => {
+    const { COLUMNAS_ENTREGADOS } = await import('../lib/entregados')
+    expect(COLUMNAS_ENTREGADOS).toContain('equipos!trabajo_equipos_equipo_id_fkey(modelo, numero_serie)')
+  })
+})

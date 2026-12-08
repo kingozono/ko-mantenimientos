@@ -30,7 +30,7 @@ Solo para **administración**: «Simular móvil» (junto a «Ver como») abre `/
 | Ninguna petición fuera de la propia web | Sí: 0 en todos los recorridos | Pendiente |
 | Reiniciar y repetir; volver con un clic | Pruebas automáticas del panel | Pendiente |
 | Mantenimiento en el centro, «No realizado» | Llega con #268 (aún sin integrar) | Pendiente |
-| Recibir en taller con origen y recepción parcial | Llega con #264 (aún sin integrar) | Pendiente |
+| Recibir en taller con origen y recepción parcial | Incluido (#264 integrado); no recorrido | Pendiente |
 | Identificar equipos, intercambio, sustitución, fotos, pedidos del técnico | No recorrido | Pendiente |
 | Rechazo del servidor (anotación «No aplicada») | No recorrido | Pendiente |
 | Comparar con un Android real a 320 y 360 px | No es posible desde aquí | Pendiente |

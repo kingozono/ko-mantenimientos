@@ -8,7 +8,7 @@ export type MensajePanel = { tipo: 'red'; conectado: boolean }
 /** Del marco al panel. */
 export type MensajeMarco =
   | { tipo: 'listo'; migraciones: number; ultima: string }
-  | { tipo: 'estado'; peticiones: number; bloqueadas: number }
+  | { tipo: 'estado'; peticiones: number; bloqueadas: number; conectado: boolean }
   | { tipo: 'error'; mensaje: string }
 
 /** Solo dentro de un marco de la propia web y con el nombre que pone el panel. */

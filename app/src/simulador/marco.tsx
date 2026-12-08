@@ -41,10 +41,11 @@ async function arrancar() {
       if (e.data?.tipo === 'red') {
         estado.conectado = e.data.conectado
         window.dispatchEvent(new Event(e.data.conectado ? 'online' : 'offline'))
+        avisar({ tipo: 'estado', peticiones: peticiones.length, bloqueadas: estado.bloqueadas.length, conectado: estado.conectado })
       }
     })
     // Cada segundo, al panel: cuántas peticiones ha atendido la base simulada y cuántas cortó el aislamiento.
-    setInterval(() => avisar({ tipo: 'estado', peticiones: peticiones.length, bloqueadas: estado.bloqueadas.length }), 1000)
+    setInterval(() => avisar({ tipo: 'estado', peticiones: peticiones.length, bloqueadas: estado.bloqueadas.length, conectado: estado.conectado }), 1000)
     raiz.textContent = ''
     createRoot(raiz).render(
       <StrictMode>

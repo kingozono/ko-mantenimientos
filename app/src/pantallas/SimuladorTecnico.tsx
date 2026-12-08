@@ -14,16 +14,25 @@ export function SimuladorTecnico({ perfil }: { perfil: Perfil }) {
   const [ancho, setAncho] = useState<(typeof ANCHOS)[number]>(360)
   const [conectado, setConectado] = useState(true)
   const [reinicio, setReinicio] = useState(0)
-  const [estado, setEstado] = useState<{ listo?: { migraciones: number; ultima: string }; peticiones: number; bloqueadas: number; error?: string }>({ peticiones: 0, bloqueadas: 0 })
+  const [estado, setEstado] = useState<{ listo?: { migraciones: number; ultima: string }; peticiones: number; bloqueadas: number; conectadoMarco?: boolean; error?: string }>({ peticiones: 0, bloqueadas: 0 })
   const marco = useRef<HTMLIFrameElement>(null)
+  // La cobertura elegida manda: se reenvía al marco cuando termina de arrancar (también tras reiniciar),
+  // porque los mandos se pueden tocar mientras la base de prueba se prepara.
+  const conectadoElegido = useRef(true)
+  const mandarRed = (v: boolean) => {
+    const m: MensajePanel = { tipo: 'red', conectado: v }
+    marco.current?.contentWindow?.postMessage(m, window.location.origin)
+  }
   const esAdmin = (perfil.rolReal ?? perfil.rol) === 'administracion'
 
   useEffect(() => {
     const oir = (e: MessageEvent<MensajeMarco>) => {
       if (e.origin !== window.location.origin || e.source !== marco.current?.contentWindow) return
       const m = e.data
-      if (m?.tipo === 'listo') setEstado((s) => ({ ...s, listo: { migraciones: m.migraciones, ultima: m.ultima }, error: undefined }))
-      else if (m?.tipo === 'estado') setEstado((s) => ({ ...s, peticiones: m.peticiones, bloqueadas: m.bloqueadas }))
+      if (m?.tipo === 'listo') {
+        setEstado((s) => ({ ...s, listo: { migraciones: m.migraciones, ultima: m.ultima }, error: undefined }))
+        mandarRed(conectadoElegido.current)
+      } else if (m?.tipo === 'estado') setEstado((s) => ({ ...s, peticiones: m.peticiones, bloqueadas: m.bloqueadas, conectadoMarco: m.conectado }))
       else if (m?.tipo === 'error') setEstado((s) => ({ ...s, error: m.mensaje }))
     }
     window.addEventListener('message', oir)
@@ -32,10 +41,10 @@ export function SimuladorTecnico({ perfil }: { perfil: Perfil }) {
 
   function cambiarRed(v: boolean) {
     setConectado(v)
-    const m: MensajePanel = { tipo: 'red', conectado: v }
-    marco.current?.contentWindow?.postMessage(m, window.location.origin)
+    conectadoElegido.current = v
+    mandarRed(v)
   }
-  function reiniciar() { setConectado(true); setEstado({ peticiones: 0, bloqueadas: 0 }); setReinicio((n) => n + 1) }
+  function reiniciar() { setConectado(true); conectadoElegido.current = true; setEstado({ peticiones: 0, bloqueadas: 0 }); setReinicio((n) => n + 1) }
 
   if (!esAdmin) return <p role="alert">Solo administración puede simular el móvil del técnico.</p>
 
@@ -64,6 +73,8 @@ export function SimuladorTecnico({ perfil }: { perfil: Perfil }) {
             <dt>Base de prueba</dt>
             <dd>{estado.error ? <span className="error">{estado.error}</span>
               : estado.listo ? `${estado.listo.migraciones} migraciones (última: ${estado.listo.ultima})` : 'Preparando…'}</dd>
+            <dt>Cobertura en el móvil</dt>
+            <dd>{estado.conectadoMarco === undefined ? '—' : estado.conectadoMarco ? 'Con cobertura' : 'Sin cobertura'}</dd>
             <dt>Peticiones atendidas en el navegador</dt><dd>{estado.peticiones}</dd>
             <dt>Peticiones a otros sitios cortadas</dt><dd>{estado.bloqueadas}</dd>
           </dl>

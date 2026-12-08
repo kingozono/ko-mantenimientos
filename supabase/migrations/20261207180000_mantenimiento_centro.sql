@@ -28,6 +28,10 @@ begin
     raise exception 'Solo el técnico y administración registran que no se pudo hacer el servicio';
   end if;
   v_trabajo := public.fn_trabajo_abierto(p_trabajo_id);
+  -- Solo el flujo «Mantenimiento en el centro»: ni reparaciones ni trabajos de taller (también por RPC directa).
+  if v_trabajo.tipo is distinct from 'MANTENIMIENTO' or v_trabajo.donde_se_hace is distinct from 'CENTRO' then
+    raise exception 'El trabajo % no es un mantenimiento en el centro: «No realizado» no se aplica', v_trabajo.id;
+  end if;
   if v_quien.rol = 'tecnico' and v_trabajo.tecnico_id is not null and v_trabajo.tecnico_id <> v_quien.autor then
     raise exception 'El trabajo % no es tuyo', v_trabajo.id;
   end if;

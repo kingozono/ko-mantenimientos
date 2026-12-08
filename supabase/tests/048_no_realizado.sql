@@ -2,7 +2,7 @@
 begin;
 create extension if not exists pgtap with schema extensions;
 do $$ begin perform set_config('komto.hoy_pruebas', '2026-12-07', true); end $$;
-select plan(17);
+select plan(19);
 insert into auth.users(id) values ('00000000-0000-0000-0000-00000000d001'), ('00000000-0000-0000-0000-00000000d002'),
   ('00000000-0000-0000-0000-00000000d003');
 insert into public.usuarios(id,nombre,rol) values
@@ -10,12 +10,14 @@ insert into public.usuarios(id,nombre,rol) values
  ('00000000-0000-0000-0000-00000000d002','Técnico ficticio','tecnico'),
  ('00000000-0000-0000-0000-00000000d003','Otro técnico ficticio','tecnico');
 insert into public.clientes(codigo_erp,nombre) values ('9001','Cliente ficticio');
-insert into public.centros(cliente_id,numero) select id,n from public.clientes cross join (values ('01'),('02')) x(n);
+insert into public.centros(cliente_id,numero) select id,n from public.clientes cross join (values ('01'),('02'),('03'),('04')) x(n);
 insert into public.planes(id,centro_id,periodicidad_meses,nivel_detalle,cantidad_prevista)
 select '9001-'||c.numero||'-01',c.id,12,'CANTIDAD',2 from public.centros c;
 insert into public.trabajos(plan_id,tipo,donde_se_hace,tecnico_id) values
  ('9001-01-01','MANTENIMIENTO','CENTRO',null),
- ('9001-02-01','MANTENIMIENTO','CENTRO','00000000-0000-0000-0000-00000000d003');
+ ('9001-02-01','MANTENIMIENTO','CENTRO','00000000-0000-0000-0000-00000000d003'),
+ ('9001-03-01','REPARACION','CENTRO',null),
+ ('9001-04-01','MANTENIMIENTO','TALLER',null);
 create temp table t as select plan_id, id from public.trabajos;
 
 -- 1-4. El técnico, desde el móvil: no se pudo hacer (centro cerrado)
@@ -81,5 +83,15 @@ select is(public.fn_mantenimiento_centro_disponible(true),
   '16. el flujo desde Ruta solo se habilita con la migración de aplazamiento');
 select ok(not has_function_privilege('anon', 'public.fn_mantenimiento_centro_disponible(boolean)', 'execute'),
   '17. anon no puede consultar esta capacidad');
+-- 18-19. Solo «Mantenimiento en el centro»: ni reparación ni mantenimiento de taller, aunque se llame por RPC directa
+select throws_ok($$ select public.fn_trabajo_no_realizado('00000000-0000-4000-8000-0000000006e1', (select id from t where plan_id='9001-03-01'),
+  date '2026-12-07', null, '00000000-0000-0000-0000-00000000d002', 'MOVIL') $$, 'P0001',
+  format('El trabajo %s no es un mantenimiento en el centro: «No realizado» no se aplica', (select id from t where plan_id='9001-03-01')),
+  '18. una reparación no admite «No realizado»');
+select throws_ok($$ select public.fn_trabajo_no_realizado('00000000-0000-4000-8000-0000000006e2', (select id from t where plan_id='9001-04-01'),
+  date '2026-12-07', null, '00000000-0000-0000-0000-00000000d002', 'MOVIL') $$, 'P0001',
+  format('El trabajo %s no es un mantenimiento en el centro: «No realizado» no se aplica', (select id from t where plan_id='9001-04-01')),
+  '19. un mantenimiento de taller no admite «No realizado»');
+
 select * from finish();
 rollback;

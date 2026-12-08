@@ -3,7 +3,7 @@
 // operación de siempre) o, si no se ha podido hacer, «No realizado» + posponer la parada con su motivo (#235).
 // Todo va por la cola del móvil y funciona sin cobertura con la copia del trabajo. Repositorio público: sin datos.
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { useParams, useSearchParams } from 'react-router-dom'
+import { Link, useParams, useSearchParams } from 'react-router-dom'
 import type { SupabaseClient } from '@supabase/supabase-js'
 import { useCola } from '../lib/cola/ProveedorCola'
 import { TEXTO_ESTADO, type Anotacion } from '../lib/cola/tipos'
@@ -113,6 +113,17 @@ function Pantalla({ cliente, trabajoId, usuarioId }: { cliente: SupabaseClient; 
     return <section><h1>Trabajo {trabajoId}</h1><p className="aviso-linea" role="status">No se ha podido leer el trabajo ({estado.mensaje}). <button className="secundario" onClick={() => { leer() }}>Reintentar</button></p></section>
   }
   const { trabajo, copia } = estado
+  // Solo «Mantenimiento en el centro» (#245): una reparación o un trabajo de taller abierto por URL no ofrece
+  // nada aquí (el servidor también lo rechaza). Sin el dato del lugar, tampoco.
+  if (trabajo.tipo !== 'MANTENIMIENTO' || trabajo.donde_se_hace !== 'CENTRO') {
+    return (
+      <section>
+        <h1>Trabajo {trabajoId}</h1>
+        <p role="alert">Este trabajo no es un mantenimiento en el centro: aquí no se registra nada.</p>
+        <Link to="/ruta" className="boton secundario">Volver a la ruta</Link>
+      </section>
+    )
+  }
   const abierto = trabajo.estado === 'ABIERTO'
   const etiqueta = `${trabajo.plan_id} · trabajo ${trabajoId}`
   // Una fila con «Hecho» ya anotado (y no rechazado) no se ofrece otra vez hasta releer.

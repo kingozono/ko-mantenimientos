@@ -13,8 +13,12 @@ const configOk = { ok: true as const, url: 'https://ejemplo.supabase.co', clave:
 const sinRed = { data: null, error: { message: 'TypeError: Failed to fetch' }, status: 0 }
 const FECHA = expect.stringMatching(/^\d{4}-\d{2}-\d{2}$/)
 
-function montar(trabajo: number, ruta = `/trabajos/${trabajo}/centro`, rol = 'tecnico', sinFilas = false, sinMigracion = false, almacen = new AlmacenMemoria()) {
-  const tablas = tablasEntrega()
+function montar(trabajo: number, ruta = `/trabajos/${trabajo}/centro`, rol = 'tecnico', sinFilas = false, sinMigracion = false, almacen = new AlmacenMemoria(),
+  lugar: 'CENTRO' | 'TALLER' = 'CENTRO', tipo: 'MANTENIMIENTO' | 'REPARACION' = 'MANTENIMIENTO') {
+  const tablas = tablasEntrega() as ReturnType<typeof tablasEntrega> & { trabajos?: Record<string, unknown>[] }
+  // Mantenimientos en el centro, salvo que la prueba diga otra cosa (#245: solo ese flujo).
+  tablas.trabajos = [71, 72, 73, 74].map((id) => ({ id, donde_se_hace: lugar }))
+  for (const p of tablas.v_trabajos_progreso) p.tipo = tipo
   // 71: dos equipos sin hacer (el 3 y el 2, que se pone en el cliente).
   ;(tablas.trabajo_equipos.find((f) => f.id === 2) as Record<string, unknown>).situacion = 'EN_CLIENTE'
   if (sinFilas) tablas.trabajo_equipos = tablas.trabajo_equipos.filter((f) => f.trabajo_id !== trabajo)
@@ -30,6 +34,17 @@ function montar(trabajo: number, ruta = `/trabajos/${trabajo}/centro`, rol = 'te
 const anotadas = async (a: AlmacenMemoria) => (await a.todas()).map((x) => [x.operacion, x.args])
 
 describe('Mantenimiento en el centro (#245)', () => {
+  it('por URL, una reparación o un mantenimiento de taller no ofrecen nada (el servidor también lo rechaza)', async () => {
+    montar(72, undefined, 'tecnico', false, false, new AlmacenMemoria(), 'CENTRO', 'REPARACION')
+    expect(await screen.findByRole('alert')).toHaveTextContent('no es un mantenimiento en el centro')
+    expect(screen.queryByRole('button', { name: /Hecho|No realizado|Dar el servicio/ })).toBeNull()
+    document.body.innerHTML = ''
+    montar(72, undefined, 'tecnico', false, false, new AlmacenMemoria(), 'TALLER')
+    expect(await screen.findByRole('alert')).toHaveTextContent('no es un mantenimiento en el centro')
+    expect(screen.getByRole('link', { name: 'Volver a la ruta' })).toHaveAttribute('href', '/ruta')
+    expect(screen.queryByRole('button', { name: /Hecho|No realizado|Dar el servicio/ })).toBeNull()
+  })
+
   it('uno a uno: «Hecho» anota terminar ese equipo en la cola', async () => {
     const almacen = montar(71)
     await userEvent.click(await screen.findByRole('button', { name: 'Hecho: Generador ficticio A · nº FIC-0003' }))

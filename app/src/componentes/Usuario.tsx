@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import { Link } from 'react-router-dom'
 import { useSesion, type Rol } from '../lib/sesion'
 import { useCola } from '../lib/cola/ProveedorCola'
 import { borrarCopia } from '../lib/ruta'
@@ -58,6 +59,7 @@ export function Usuario() {
           </select>
         </label>
       )}
+      {esAdmin && <Link className="boton secundario" to="/simular-tecnico">Simular móvil</Link>}
       <button onClick={() => void cerrar()} disabled={cerrando || confirmar}>{cerrando ? 'Cerrando…' : 'Cerrar sesión'}</button>
       {error && <p className="error error-flotante" role="alert">{error}</p>}
       {confirmar && (

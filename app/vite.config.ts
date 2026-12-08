@@ -70,14 +70,30 @@ export default defineConfig({
         // Solo la app (HTML, JS, CSS, iconos). Los datos de Supabase NUNCA se guardan en la caché
         // del navegador: no hay runtimeCaching. La cola sin conexión es otro encargo (#32).
         globPatterns: ['**/*.{html,js,css,svg,png,webmanifest,woff2}'],
+        // El simulador del técnico (#271) es solo de administración y pesa (Postgres en el navegador):
+        // no se guarda en la caché de los móviles ni la página del marco cae en index.html.
+        globIgnores: ['**/marco-simulador.html', '**/assets/simulador-*', '**/*.wasm', '**/*.data'],
         navigateFallback: '/index.html',
         // version.json no se guarda ni se sirve desde la copia: siempre se pide a la web.
-        navigateFallbackDenylist: [/^\/version\.json/],
+        navigateFallbackDenylist: [/^\/version\.json/, /^\/marco-simulador/],
         cleanupOutdatedCaches: true,
       },
     }),
   ],
-  server: { port: 5173, strictPort: true },
+  server: { port: 5173, strictPort: true, fs: { allow: ['..'] } },   // el simulador lee ../supabase/migrations
+  // Simulador del técnico (#271): segunda página (el marco del móvil). PGlite no se preempaqueta (lleva su wasm).
+  optimizeDeps: { exclude: ['@electric-sql/pglite'] },
+  build: {
+    rollupOptions: {
+      input: { main: new URL('./index.html', import.meta.url).pathname, simulador: new URL('./marco-simulador.html', import.meta.url).pathname },
+      output: {
+        // Solo los trozos que son ENTEROS del simulador llevan el prefijo (y quedan fuera de la caché de los móviles).
+        chunkFileNames: (c) => (c.moduleIds.some((m) => /\/src\/simulador\/|@electric-sql\/pglite|\/supabase\/migrations\//.test(m)) && c.moduleIds.every((m) => m.startsWith('\0') || /\/src\/simulador\/|@electric-sql\/pglite|\/supabase\/migrations\//.test(m))
+          ? 'assets/simulador-[name]-[hash].js' : 'assets/[name]-[hash].js'),
+        entryFileNames: (c) => (c.name === 'simulador' ? 'assets/simulador-[name]-[hash].js' : 'assets/[name]-[hash].js'),
+      },
+    },
+  },
   test: {
     environment: 'jsdom',
     setupFiles: ['./src/pruebas/preparar.ts'],

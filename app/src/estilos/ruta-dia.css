@@ -35,3 +35,6 @@
 
 .ruta-dia-selector { display: flex; flex-wrap: wrap; gap: .5rem; align-items: center; margin: .5rem 0 1rem; }
 .ruta-dia-selector input[type="date"] { min-height: 44px; }
+
+/* #283: parada con recogida o entrega ya registrada: lo hecho y «Registrar más» / «Ver o corregir». */
+.parada-registrada { display: inline-flex; align-items: center; flex-wrap: wrap; gap: 0.5rem; }

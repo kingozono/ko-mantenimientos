@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { enlaceMapas, enlaceTelefono, hoyEnEspana, lineaDireccion, trabajoDeParada } from './ruta'
+import { enlaceMapas, enlaceTelefono, estadoRegistroParada, hoyEnEspana, lineaDireccion, textoRegistroParada, trabajoDeParada } from './ruta'
 
 describe('ruta', () => {
   it('hoy en España aunque en UTC aún sea ayer', () => {
@@ -38,5 +38,23 @@ describe('trabajoDeParada (#236)', () => {
   it('copia antigua sin la lista: solo el enlazado; sin enlazar, pide actualizar con cobertura', () => {
     expect(trabajoDeParada({ trabajo_id: 5 })).toEqual({ tipo: 'uno', id: 5 })
     expect(trabajoDeParada({ trabajo_id: null })).toEqual({ tipo: 'sin_datos' })
+  })
+})
+
+describe('estadoRegistroParada (#283)', () => {
+  const pr = (recogidos: number, entregados: number, por_entregar: number, previstos: number | null) => ({ recogidos, entregados, por_entregar, previstos })
+  it('nada, anotada sin enviar, a medias, completa y sin cantidad prevista', () => {
+    expect(estadoRegistroParada('RECOGIDA', undefined, false)).toEqual({ tipo: 'nada' })
+    expect(estadoRegistroParada('RECOGIDA', pr(0, 0, 0, 3), true)).toEqual({ tipo: 'anotada' })
+    expect(estadoRegistroParada('RECOGIDA', pr(2, 0, 0, 3), false)).toEqual({ tipo: 'registrada', hechos: 2, de: 3, completa: false })
+    expect(estadoRegistroParada('RECOGIDA', pr(4, 0, 0, 3), false)).toEqual({ tipo: 'registrada', hechos: 4, de: 4, completa: true })
+    expect(estadoRegistroParada('RECOGIDA', pr(2, 0, 0, null), false)).toEqual({ tipo: 'registrada', hechos: 2, de: null, completa: false })
+    expect(estadoRegistroParada('ENTREGA', pr(3, 1, 2, 3), false)).toEqual({ tipo: 'registrada', hechos: 1, de: 3, completa: false })
+    expect(estadoRegistroParada('ENTREGA', pr(3, 3, 0, 3), false)).toEqual({ tipo: 'registrada', hechos: 3, de: 3, completa: true })
+  })
+  it('textos', () => {
+    expect(textoRegistroParada('RECOGIDA', { tipo: 'registrada', hechos: 2, de: 3, completa: false })).toBe('Recogida registrada (2 de 3)')
+    expect(textoRegistroParada('RECOGIDA', { tipo: 'registrada', hechos: 1, de: null, completa: false })).toBe('Recogida registrada (1 equipo)')
+    expect(textoRegistroParada('ENTREGA', { tipo: 'anotada' })).toBe('Entrega anotada · pendiente de enviar')
   })
 })

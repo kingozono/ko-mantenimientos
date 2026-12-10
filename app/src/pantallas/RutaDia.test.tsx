@@ -60,6 +60,41 @@ describe('Ruta del día', () => {
     expect(await screen.findByRole('heading', { name: /trabajo 21/i })).toBeInTheDocument()   // ya en la pantalla de recogida
   })
 
+  describe('#283: lo ya registrado en la parada (opción B)', () => {
+    const conProgreso = (equipos: { trabajo_id: number; cantidad: number; situacion: string }[], alcance: Record<number, number | null>) => {
+      const tablas = tablasRuta() as ReturnType<typeof tablasRuta> & Record<string, unknown[]>
+      tablas.trabajo_equipos = equipos.map((e, i) => ({ id: 900 + i, anulado: false, ...e }))
+      tablas.v_trabajos_progreso = Object.entries(alcance).map(([id, a]) => ({ trabajo_id: Number(id), alcance_vigente: a }))
+      return tablas
+    }
+
+    it('recogida a medias: «Recogida registrada (2 de 3)» y «Registrar más», sin el botón de siempre', async () => {
+      montar({ tablas: conProgreso([{ trabajo_id: 21, cantidad: 2, situacion: 'RECOGIDO' }, { trabajo_id: 21, cantidad: 1, situacion: 'EN_CLIENTE' }], { 21: 3 }) })
+      await screen.findByRole('heading', { name: 'Ruta del 02/12/2026' })
+      const [p1] = paradas()
+      expect(within(p1).getByText('Recogida registrada (2 de 3)')).toBeInTheDocument()
+      expect(within(p1).getByRole('link', { name: 'Registrar más' })).toHaveAttribute('href', '/trabajos/21/recogida')
+      expect(within(p1).queryByRole('link', { name: 'Registrar recogida' })).toBeNull()
+    })
+
+    it('recogida completa: «Ver o corregir»; sin nada registrado, el botón de siempre', async () => {
+      montar({ tablas: conProgreso([{ trabajo_id: 21, cantidad: 3, situacion: 'EN_TALLER' }], { 21: 3 }) })
+      await screen.findByRole('heading', { name: 'Ruta del 02/12/2026' })
+      const [p1, p2] = paradas()
+      expect(within(p1).getByText('Recogida registrada (3 de 3)')).toBeInTheDocument()
+      expect(within(p1).getByRole('link', { name: 'Ver o corregir' })).toHaveAttribute('href', '/trabajos/21/recogida')
+      expect(within(p2).getByRole('link', { name: 'Registrar entrega' })).toBeInTheDocument()     // la entrega no tiene nada aún
+    })
+
+    it('entrega a medias: «Entrega registrada (1 de 2)» y «Registrar más»', async () => {
+      montar({ tablas: conProgreso([{ trabajo_id: 11, cantidad: 1, situacion: 'ENTREGADO' }, { trabajo_id: 11, cantidad: 1, situacion: 'TERMINADO' }], { 11: 2 }) })
+      await screen.findByRole('heading', { name: 'Ruta del 02/12/2026' })
+      const [, p2] = paradas()
+      expect(within(p2).getByText('Entrega registrada (1 de 2)')).toBeInTheDocument()
+      expect(within(p2).getByRole('link', { name: 'Registrar más' })).toHaveAttribute('href', '/trabajos/11/entrega')
+    })
+  })
+
   it('#236: parada sin trabajo enlazado y un solo trabajo abierto del plan → botón a ese trabajo (no al cerrado)', async () => {
     montar()                                                   // la parada 51 no tiene trabajo_id; el 19 del plan está cerrado
     await screen.findByRole('heading', { name: 'Ruta del 02/12/2026' })

@@ -120,6 +120,8 @@ insert into k values ('t2', public.fn_trabajo_abrir('00000000-0000-0000-0000-000
   'IDENTIFICADOS', null, null, array[(select id from public.equipos where numero_serie = 'R-001')],
   '00000000-0000-0000-0000-00000000aa01'));
 do $$ declare u uuid := (select u from y); begin
+  -- 10/12/2026: en un trabajo de taller, el equipo se recoge antes de terminarlo.
+  perform public.fn_trabajo_recoger('00000000-0000-0000-0000-0000000c0409', (select v from k where n='t2'), date '2026-12-04', u);
   perform public.fn_trabajo_equipo_terminar('00000000-0000-0000-0000-0000000c0402',
     (select id from public.trabajo_equipos where trabajo_id = (select v from k where n='t2')), date '2026-12-04', null, u);
 end $$;
@@ -137,6 +139,7 @@ insert into k values ('t3', public.fn_trabajo_abrir('00000000-0000-0000-0000-000
   array[(select id from public.equipos where numero_serie = 'M-001'), (select id from public.equipos where numero_serie = 'M-002'),
         (select id from public.equipos where numero_serie = 'M-003')]));
 do $$ begin
+  perform public.fn_trabajo_recoger('00000000-0000-0000-0000-0000000c0509', (select v from k where n='t3'), date '2026-12-04');
   perform public.fn_trabajo_equipo_terminar('00000000-0000-0000-0000-0000000c0502',
     (select te.id from public.trabajo_equipos te join public.equipos e on e.id = te.equipo_id where e.numero_serie = 'M-001'), date '2026-12-04');
   perform public.fn_trabajo_equipo_terminar('00000000-0000-0000-0000-0000000c0503',

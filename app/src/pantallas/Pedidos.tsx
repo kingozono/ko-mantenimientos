@@ -112,7 +112,7 @@ export function PrepararPedidos({ cliente, perfil }: { cliente: SupabaseClient; 
     <section className="pedidos">
       <p className="suave pequeno"><Link to="/vencimientos">← Vencimientos</Link></p>
       <TituloSeccion etiqueta="Pedidos para el ERP" titulo="Preparar pedidos"
-        sub="Un pedido por plan: se abre su trabajo y se genera el fichero para importar en el ERP. El precio propuesto es el del último pedido de KO-MTO al cliente o, si no hay, el del último albarán del ERP." />
+        sub="Un pedido por plan: se abre su trabajo y se genera el fichero para importar en el ERP. El precio propuesto es neto (con el descuento del cliente): el del último pedido de KO-MTO al cliente o, si no hay, el neto del último albarán del ERP." />
       {sinConfirmar && (
         <p className="aviso-linea" role="status">
           Hay una preparación sin confirmar (no llegó la respuesta). Los datos quedan fijos hasta saber si se hizo:
@@ -143,14 +143,14 @@ export function PrepararPedidos({ cliente, perfil }: { cliente: SupabaseClient; 
                 <input value={p.su_pedido} placeholder={`SAT ${fecha.slice(0, 4)}`} onChange={(e) => cambiar(i, (x) => ({ ...x, su_pedido: e.target.value }))} />
               </label>
               <table className="lineas-pedido">
-                <thead><tr><th>Referencia</th><th>Descripción</th><th className="num">Cantidad</th><th className="num">Precio unitario (€)</th><th><span className="solo-lector">Quitar</span></th></tr></thead>
+                <thead><tr><th>Referencia</th><th>Descripción</th><th className="num">Cantidad</th><th className="num">Precio neto unitario (€)</th><th><span className="solo-lector">Quitar</span></th></tr></thead>
                 <tbody>
                   {p.lineas.map((l, k) => (
                     <tr key={k}>
                       <td><label><span className="etiqueta-movil" aria-hidden="true">Referencia</span><input aria-label={`Referencia, línea ${k + 1}`} value={l.referencia} onChange={(e) => cambiarLinea(i, k, 'referencia', e.target.value)} /></label></td>
                       <td><label><span className="etiqueta-movil" aria-hidden="true">Descripción</span><input aria-label={`Descripción, línea ${k + 1}`} value={l.descripcion} onChange={(e) => cambiarLinea(i, k, 'descripcion', e.target.value)} /></label></td>
                       <td className="num"><label><span className="etiqueta-movil" aria-hidden="true">Cantidad</span><input aria-label={`Cantidad, línea ${k + 1}`} inputMode="decimal" value={l.cantidad} onChange={(e) => cambiarLinea(i, k, 'cantidad', e.target.value)} /></label></td>
-                      <td className="num"><label><span className="etiqueta-movil" aria-hidden="true">Precio unitario (€)</span><input aria-label={`Precio unitario, línea ${k + 1}`} inputMode="decimal" value={l.precio} onChange={(e) => cambiarLinea(i, k, 'precio', e.target.value)} /></label>
+                      <td className="num"><label><span className="etiqueta-movil" aria-hidden="true">Precio neto unitario (€)</span><input aria-label={`Precio neto unitario, línea ${k + 1}`} inputMode="decimal" value={l.precio} onChange={(e) => cambiarLinea(i, k, 'precio', e.target.value)} /></label>
                         {l.precioDe && <span className="precio-de">{textoPrecioDe(l.precioDe, fechaCorta)}</span>}
                       </td>
                       <td>
@@ -242,7 +242,7 @@ function DesgloseFichero({ cliente, trabajoIds }: { cliente: SupabaseClient; tra
               </div>
               {p.lineas.length > 0 ? (
                 <table className="lineas-guardadas">
-                  <thead><tr><th>Referencia</th><th>Descripción</th><th className="num">Cantidad</th><th className="num">Precio unitario</th><th className="num">Importe</th></tr></thead>
+                  <thead><tr><th>Referencia</th><th>Descripción</th><th className="num">Cantidad</th><th className="num">Precio neto unitario</th><th className="num">Importe</th></tr></thead>
                   <tbody>
                     {p.lineas.map((l, k) => (
                       <tr key={k}>

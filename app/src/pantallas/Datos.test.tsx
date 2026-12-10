@@ -210,6 +210,12 @@ describe('Datos maestros', () => {
     expect(within(centros).getByRole('link', { name: '9001-01 · Centro ficticio 01' })).toBeInTheDocument()
     await userEvent.click(within(centros).getByRole('link', { name: 'Nuevo centro' }))
     const form = await screen.findByRole('form', { name: 'Nuevo centro' })
+    // #278: propone el siguiente número del cliente (tiene 01, 02 y 03).
+    await waitFor(() => expect(within(form).getByLabelText(/Número del centro/)).toHaveValue('04'))
+    await userEvent.clear(within(form).getByLabelText(/Número del centro/))
+    await userEvent.type(within(form).getByLabelText(/Número del centro/), '02')
+    expect(within(form).getByRole('status')).toHaveTextContent('Este cliente ya tiene un centro con el número 02')
+    await userEvent.clear(within(form).getByLabelText(/Número del centro/))
     await userEvent.type(within(form).getByLabelText(/Número del centro/), '4')
     await userEvent.click(within(form).getByRole('button', { name: 'Dar de alta' }))
     expect(await screen.findByRole('alert')).toHaveTextContent('«Número del centro»: formato 2 cifras.')

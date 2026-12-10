@@ -93,11 +93,11 @@ describe('Preparar pedidos', () => {
     expect(p1).toHaveTextContent('Artículos y cantidades del último pedido del plan')
     expect(within(p1).getByLabelText('Referencia, línea 1')).toHaveValue('FIC-MTO-A')
     expect(within(p1).getByLabelText('Cantidad, línea 2')).toHaveValue('1,5')
-    expect(within(p1).getByLabelText('Precio unitario, línea 2')).toHaveValue('39,90')
+    expect(within(p1).getByLabelText('Precio neto unitario, línea 2')).toHaveValue('39,90')
     expect(p1).toHaveTextContent('Último pedido: 9001-02-01 · 28/11/2026')        // de otro centro del cliente
     expect(p1).toHaveTextContent('Último pedido: 9001-01-01 · 15/11/2026')
     // Sin pedido de KO-MTO con ese artículo: precio del último albarán del ERP.
-    expect(within(p1).getByLabelText('Precio unitario, línea 3')).toHaveValue('12,50')
+    expect(within(p1).getByLabelText('Precio neto unitario, línea 3')).toHaveValue('12,50')
     expect(p1).toHaveTextContent('Último albarán · 15/10/2026')
   })
 
@@ -107,10 +107,10 @@ describe('Preparar pedidos', () => {
     expect(p2).toHaveTextContent('El plan nunca tuvo pedido: artículos que ha pedido el cliente')
     expect(within(p2).getByLabelText('Referencia, línea 1')).toHaveValue('FIC-MTO-A')
     expect(within(p2).getByLabelText('Cantidad, línea 1')).toHaveValue('')
-    expect(within(p2).getByLabelText('Precio unitario, línea 1')).toHaveValue('45,00')
+    expect(within(p2).getByLabelText('Precio neto unitario, línea 1')).toHaveValue('45,00')
     expect(p2).toHaveTextContent('Último pedido: 9001-02-01 · 28/11/2026')
     // Si se cambia el precio a mano, ya no se dice de dónde sale.
-    await userEvent.type(within(p2).getByLabelText('Precio unitario, línea 1'), '1')
+    await userEvent.type(within(p2).getByLabelText('Precio neto unitario, línea 1'), '1')
     expect(p2).not.toHaveTextContent('Último pedido')
   })
 
@@ -120,14 +120,14 @@ describe('Preparar pedidos', () => {
     expect(p1).toHaveTextContent('Sin pedidos anteriores del cliente')
     expect(within(p1).getByLabelText('Referencia, línea 1')).toHaveValue('')
     expect(within(p1).getByLabelText('Cantidad, línea 1')).toHaveValue('3')
-    expect(within(p1).getByLabelText('Precio unitario, línea 1')).toHaveValue('')
+    expect(within(p1).getByLabelText('Precio neto unitario, línea 1')).toHaveValue('')
   })
 
   it('genera: p_pedidos exactos (precio editado), abre trabajos y descarga el TXT tal cual', async () => {
     const { f } = montar('/pedidos/preparar?planes=9001-01-01,9001-02-01')
     const p1 = await pedido('9001-01-01')
-    await userEvent.clear(within(p1).getByLabelText('Precio unitario, línea 1'))
-    await userEvent.type(within(p1).getByLabelText('Precio unitario, línea 1'), '47,5')
+    await userEvent.clear(within(p1).getByLabelText('Precio neto unitario, línea 1'))
+    await userEvent.type(within(p1).getByLabelText('Precio neto unitario, línea 1'), '47,5')
     await userEvent.type(within(p1).getByLabelText('Su pedido (opcional)'), 'PC-FICTICIO-1')
     const p2 = await pedido('9001-02-01')
     await userEvent.type(within(p2).getByLabelText('Cantidad, línea 1'), '2')
@@ -178,8 +178,8 @@ describe('Preparar pedidos', () => {
     expect(within(p2).getByText('Importe total').parentElement).toHaveTextContent('0,00 €Falta 1 línea por completar')
     await userEvent.type(within(p2).getByLabelText('Cantidad, línea 1'), '30')
     expect(within(p2).getByText('Importe total').parentElement).toHaveTextContent('Importe total 1.350,00 €')
-    await userEvent.clear(within(p1).getByLabelText('Precio unitario, línea 1'))
-    await userEvent.type(within(p1).getByLabelText('Precio unitario, línea 1'), '50')
+    await userEvent.clear(within(p1).getByLabelText('Precio neto unitario, línea 1'))
+    await userEvent.type(within(p1).getByLabelText('Precio neto unitario, línea 1'), '50')
     expect(within(p1).getByText('Importe total').parentElement).toHaveTextContent('Importe total 172,35 €')
   })
 
@@ -220,15 +220,15 @@ describe('Preparar pedidos', () => {
     })
     montar('/pedidos/preparar?planes=9001-01-01', { rpc: rpcBD(true) })
     const p1 = await pedido('9001-01-01')
-    await userEvent.clear(within(p1).getByLabelText('Precio unitario, línea 1'))
-    await userEvent.type(within(p1).getByLabelText('Precio unitario, línea 1'), '50')
+    await userEvent.clear(within(p1).getByLabelText('Precio neto unitario, línea 1'))
+    await userEvent.type(within(p1).getByLabelText('Precio neto unitario, línea 1'), '50')
     await userEvent.click(screen.getByRole('button', { name: /Abrir trabajos/ }))
     expect(await screen.findByRole('alert')).toHaveTextContent('puede que no se haya guardado')
     cleanup()
 
     const { f } = montar('/pedidos/preparar?planes=9001-01-01', { rpc: rpcBD(false) })
     expect(await screen.findByText(/Hay una preparación sin confirmar/)).toBeInTheDocument()
-    const precio = within(await pedido('9001-01-01')).getByLabelText('Precio unitario, línea 1')
+    const precio = within(await pedido('9001-01-01')).getByLabelText('Precio neto unitario, línea 1')
     expect(precio).toHaveValue('50')
     expect(precio).toBeDisabled()                                   // fijo hasta saber si se hizo
     await userEvent.click(screen.getByRole('button', { name: 'Comprobar y generar' }))
@@ -518,7 +518,7 @@ describe('Ficheros de pedidos', () => {
       const cantidad = await screen.findByLabelText('Cantidad, línea 1')
       await userEvent.clear(cantidad)
       await userEvent.type(cantidad, '2')
-      expect(screen.queryByLabelText('Precio unitario, línea 1')).not.toBeInTheDocument()
+      expect(screen.queryByLabelText('Precio neto unitario, línea 1')).not.toBeInTheDocument()
       expect(screen.queryByRole('button', { name: 'Generar pedido y TXT' })).not.toBeInTheDocument()
       await userEvent.click(screen.getByRole('button', { name: 'Guardar borrador' }))
       expect(await screen.findByRole('status')).toHaveTextContent('Borrador guardado')
@@ -551,7 +551,7 @@ describe('Ficheros de pedidos', () => {
       await userEvent.click(screen.getByRole('button', { name: 'Guardar borrador' }))
       expect(await screen.findByText(/Falta el precio de 1 línea/)).toBeInTheDocument()
       expect(screen.getByRole('button', { name: 'Generar pedido y TXT' })).toBeDisabled()
-      await userEvent.type(screen.getByLabelText('Precio unitario, línea 2'), '3,5')
+      await userEvent.type(screen.getByLabelText('Precio neto unitario, línea 2'), '3,5')
       await userEvent.click(screen.getByRole('button', { name: 'Guardar borrador' }))
       await waitFor(() => expect(llamadas(f, 'fn_pedido_borrador_guardar')).toHaveLength(2))
       expect(llamadas(f, 'fn_pedido_borrador_guardar')[1].a.p_lineas).toEqual([

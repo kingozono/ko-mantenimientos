@@ -75,7 +75,7 @@ describe('Vista por perfil (#252)', () => {
       render(<MemoryRouter initialEntries={['/pedidos/borradores/71']}><App config={configOk} cliente={f.cliente} /></MemoryRouter>)
       await userEvent.selectOptions(await screen.findByRole('combobox', { name: 'Ver la app como' }), 'tecnico')
       const cantidad = await screen.findByLabelText('Cantidad, línea 1')
-      expect(screen.queryByLabelText('Precio unitario, línea 1')).toBeNull()        // la vista de técnico no ve precios
+      expect(screen.queryByLabelText('Precio neto unitario, línea 1')).toBeNull()        // la vista de técnico no ve precios
       await userEvent.clear(cantidad)
       await userEvent.type(cantidad, '2')
       await userEvent.click(screen.getByRole('button', { name: 'Guardar borrador' }))

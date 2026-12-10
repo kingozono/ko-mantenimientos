@@ -38,6 +38,9 @@ export type Parada = {
   /** Aplazamiento con motivo (#235). */
   aplazada_motivo?: string | null
   aplazada_notas?: string | null
+  /** Visita cancelada por la oficina (#297): sigue en la ruta, en gris, con su motivo. */
+  cancelada_en?: string | null
+  cancelada_motivo?: string | null
 }
 
 export type TrabajoParada = { id: number; tipo: 'MANTENIMIENTO' | 'REPARACION'; progreso?: ProgresoParada }
@@ -100,12 +103,16 @@ export type Ruta = {
   paradas: Parada[]
   leida_en: string
   posponerDisponible?: boolean
+  /** #297: paradas que el servidor deja mover en cada salida en curso, en su orden actual (fn_salida_movibles).
+   *  Sin el campo (versión anterior o sin permiso) no se ofrece «Reordenar». */
+  movibles?: Record<number, number[]>
 }
 
 type FilaParada = {
   id: number; salida_id: number; orden: number; plan_id: string; trabajo_id: number | null; accion: Accion
   confirmacion: Parada['confirmacion']; cita_hora: string | null; notas: string | null
   aplazada_motivo?: string | null; aplazada_notas?: string | null
+  cancelada_en?: string | null; cancelada_motivo?: string | null
   planes: {
     descripcion_equipos: string | null
     centros: {
@@ -150,12 +157,15 @@ export async function cargarRuta(cliente: SupabaseClient, tecnicoId: string, fec
     .eq('tecnico_id', tecnicoId).eq('fecha', fecha).neq('estado', 'ANULADA').order('id')) as Ruta['salidas']
   if (salidas.length === 0) return { fecha, salidas, paradas: [], leida_en: new Date().toISOString() }
 
-  const leerParadas = (conMotivo: boolean) => cliente.from('paradas')
+  const leerParadas = (conMotivo: boolean, conCancelada = false) => cliente.from('paradas')
     .select('id, salida_id, orden, plan_id, trabajo_id, accion, confirmacion, cita_hora, notas, ' +
       (conMotivo ? 'aplazada_motivo, aplazada_notas, ' : '') +
+      (conCancelada ? 'cancelada_en, cancelada_motivo, ' : '') +
       'planes(descripcion_equipos, centros(id, nombre, direccion, codigo_postal, poblacion, provincia, telefono, telefono_movil, contacto, ubicacion_equipos, horario, comentario_tecnico, clientes(nombre)))')
     .in('salida_id', salidas.map((s) => s.id)).order('salida_id').order('orden')
-  const conMotivo = await leerParadas(true)
+  // #297: con las columnas de cancelación; si la base aún no las tiene, como antes (y lo mismo con #235).
+  const completa = await leerParadas(true, true)
+  const conMotivo = faltanColumnasCancelacion(completa.error) ? await leerParadas(true) : completa
   const posponerDisponible = !faltanColumnasPosponer(conMotivo.error)
   const filas = comprobar(posponerDisponible ? conMotivo : await leerParadas(false)) as unknown as FilaParada[]
 
@@ -192,6 +202,7 @@ export async function cargarRuta(cliente: SupabaseClient, tecnicoId: string, fec
         id: f.id, salida_id: f.salida_id, orden: f.orden, plan_id: f.plan_id, trabajo_id: f.trabajo_id, accion: f.accion,
         confirmacion: f.confirmacion, cita_hora: f.cita_hora, notas: f.notas,
         aplazada_motivo: f.aplazada_motivo ?? null, aplazada_notas: f.aplazada_notas ?? null,
+        cancelada_en: f.cancelada_en ?? null, cancelada_motivo: f.cancelada_motivo ?? null,
         cliente: c?.clientes?.nombre ?? '', centro: c?.nombre ?? '',
         direccion: lineaDireccion({ direccion: valor('direccion'), codigo_postal: valor('codigo_postal'),
           poblacion: valor('poblacion'), provincia: valor('provincia') }),
@@ -203,7 +214,31 @@ export async function cargarRuta(cliente: SupabaseClient, tecnicoId: string, fec
     })
     .sort((a, b) => (ordenSalida.get(a.salida_id)! - ordenSalida.get(b.salida_id)!) || a.orden - b.orden)
 
-  return { fecha, salidas, paradas, leida_en: new Date().toISOString(), posponerDisponible }
+  const movibles = await leerMovibles(cliente, salidas)
+  return { fecha, salidas, paradas, leida_en: new Date().toISOString(), posponerDisponible, ...(movibles ? { movibles } : {}) }
+}
+
+/** Solo la ausencia de las columnas de #297 indica la versión anterior; no oculta otros errores. */
+export function faltanColumnasCancelacion(error: { code?: string; message: string } | null): boolean {
+  return error?.code === '42703' && /\bcancelada_(en|motivo)\b/.test(error.message)
+}
+
+/** #297: qué paradas deja mover el servidor en cada salida en curso. Es una ayuda: si falla (función aún no
+ *  aplicada, sin cobertura…), no se ofrece «Reordenar» y la ruta sale como antes. */
+async function leerMovibles(cliente: SupabaseClient, salidas: Ruta['salidas']): Promise<Record<number, number[]> | null> {
+  const enCurso = salidas.filter((s) => s.estado === 'CONFIRMADA' || s.estado === 'EN_CURSO')
+  if (enCurso.length === 0) return null
+  try {
+    const m: Record<number, number[]> = {}
+    for (const s of enCurso) {
+      const r = await cliente.rpc('fn_salida_movibles', { p_salida_id: s.id })
+      if (r.error || !Array.isArray(r.data)) return null
+      m[s.id] = (r.data as (number | string)[]).map(Number)
+    }
+    return m
+  } catch {
+    return null
+  }
 }
 
 async function leerProgresos(cliente: SupabaseClient, ids: number[]): Promise<Map<number, ProgresoParada>> {

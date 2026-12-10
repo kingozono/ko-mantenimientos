@@ -6,7 +6,7 @@ import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import { haceDeTecnico, useSesion } from '../lib/sesion'
 import type { SupabaseClient } from '@supabase/supabase-js'
 import {
-  accionPropuesta, cargarSalida, hoyEnEspana, cargarTecnicos, cerrarSalida, confirmarSalida, faltaEnParada, guardarSalida, leerParadasSinRegistrar, mover, tecnicoPorDefecto, ultimoTecnico,
+  accionPropuesta, cambiarHora, cancelarVisita, cargarSalida, hoyEnEspana, cargarTecnicos, cerrarSalida, confirmarSalida, faltaEnParada, guardarSalida, leerCambiables, leerParadasSinRegistrar, mover, tecnicoPorDefecto, ultimoTecnico,
   type Accion, type ParadaEdicion, type SalidaEdicion, type Tecnico,
 } from '../lib/salidas'
 import { cargarVencimientos, filtrar, ordenar, SIN_FILTROS, type Fila } from '../lib/vencimientos'
@@ -73,6 +73,9 @@ export function EditarSalida({ cliente }: { cliente: SupabaseClient }) {
   const [avisos, setAvisos] = useState<Aviso[]>([])
   const avisoInicial = nueva ? Number(params.get('aviso')) || 0 : 0
   const avisoAnadido = useRef(false)
+  // #297: en una salida en curso, «Más» → «Cambiar cita» o «Cancelar visita» en las paradas no empezadas.
+  const [cambiables, setCambiables] = useState<Set<number> | null>(null)
+  const [cambio, setCambio] = useState<{ parada: number; tipo: 'menu' | 'hora' | 'cancelar'; clave: string; hora: string; motivo: string; error?: string } | null>(null)
 
   useEffect(() => {
     let vivo = true
@@ -93,6 +96,7 @@ export function EditarSalida({ cliente }: { cliente: SupabaseClient }) {
       setCandidatos(ordenar(venc))
       setEntregas(progreso.filter((p) => p.pendientes_entrega > 0))
       setSalida(s)
+      if (s.id != null && s.estado === 'CONFIRMADA') leerCambiables(cliente, s.id).then((c) => vivo && setCambiables(c)).catch(() => undefined)
       // Los avisos son una ayuda: si no se pueden leer, la pantalla sigue sin ellos.
       leerAvisos(cliente, 'ABIERTO').then((a) => vivo && setAvisos(a.filter(visitaDeAviso))).catch(() => undefined)
     })().catch((e: Error) => vivo && setError(e.message))
@@ -253,6 +257,24 @@ export function EditarSalida({ cliente }: { cliente: SupabaseClient }) {
     }
   }
 
+  async function aplicarCambio() {
+    if (!cambio || salida!.id === null) return
+    setOcupado(true)
+    try {
+      if (cambio.tipo === 'hora') await cambiarHora(cliente, cambio.clave, cambio.parada, cambio.hora, cambio.motivo)
+      else await cancelarVisita(cliente, cambio.clave, cambio.parada, cambio.motivo)
+      const [leida, c] = await Promise.all([cargarSalida(cliente, salida!.id), leerCambiables(cliente, salida!.id)])
+      if (leida) setSalida(leida)
+      setCambiables(c)
+      setAviso(cambio.tipo === 'hora' ? 'Hora cambiada. El técnico lo verá al actualizar su ruta.' : 'Visita cancelada. El técnico la verá cancelada al actualizar su ruta.')
+      setCambio(null)
+    } catch (e) {
+      setCambio((c) => c && { ...c, error: (e as Error).message })
+    } finally {
+      setOcupado(false)
+    }
+  }
+
   const etiquetaPlan = (planId: string) => {
     const c = candidatos.find((x) => x.plan_id === planId)
     return c ? [c.cliente, c.centro].filter(Boolean).join(' · ') : ''
@@ -317,6 +339,7 @@ export function EditarSalida({ cliente }: { cliente: SupabaseClient }) {
                   {p.trabajo_id && <span className="suave"> · trabajo {p.trabajo_id}</span>}
                   {p.id !== undefined && <>{' '}<span className={`estado ${textoVisita(p.confirmacion).clase}`}>{textoVisita(p.confirmacion).texto}</span></>}
                   {(() => { const m = textoPedido(pedidos, p); return m && <>{' '}<span className={`estado ${m.clase}`}>{m.texto}</span></> })()}
+                  {p.cancelada && <>{' '}<span className="estado estado-gris">Cancelada{p.cancelada_motivo ? `: ${p.cancelada_motivo}` : ''}</span></>}
                   {/* Administración registra también lo del técnico (como «Registrar …» en su ruta). */}
                   {campo && p.id !== undefined && p.trabajo_id != null && p.confirmacion !== 'APLAZADA' && (p.accion === 'RECOGIDA' || p.accion === 'ENTREGA') && (
                     <>{' '}<Link className="enlace-registrar" to={`/trabajos/${p.trabajo_id}/${p.accion === 'RECOGIDA' ? 'recogida' : 'entrega'}`}>
@@ -325,14 +348,22 @@ export function EditarSalida({ cliente }: { cliente: SupabaseClient }) {
                   )}
                 </div>
                 <div className="fila-campos">
-                  <select aria-label="Acción" value={p.accion} disabled={!editable} onChange={(e) => cambiarParada(i, { accion: e.target.value as Accion, accionManual: true })}>
+                  <select aria-label="Acción" value={p.accion} disabled={!editable || p.cancelada} onChange={(e) => cambiarParada(i, { accion: e.target.value as Accion, accionManual: true })}>
                     {ACCIONES.map((a) => <option key={a.valor} value={a.valor}>{a.texto}</option>)}
                   </select>
-                  <input aria-label="Hora" type="time" value={p.cita_hora ?? ''} disabled={!editable}
+                  <input aria-label="Hora" type="time" value={p.cita_hora ?? ''}
+                         disabled={!editable || p.cancelada || (salida.estado === 'CONFIRMADA' && p.id !== undefined && cambiables !== null)}
+                         title={salida.estado === 'CONFIRMADA' && p.id !== undefined && cambiables !== null ? 'Salida en curso: usa «Más» › «Cambiar cita»' : undefined}
                          onChange={(e) => cambiarParada(i, { cita_hora: e.target.value || null })} />
-                  <input aria-label="Notas de la parada" placeholder="Notas" value={p.notas ?? ''} disabled={!editable}
+                  <input aria-label="Notas de la parada" placeholder="Notas" value={p.notas ?? ''} disabled={!editable || p.cancelada}
                          onChange={(e) => cambiarParada(i, { notas: e.target.value })} />
                 </div>
+                {p.id !== undefined && cambiables?.has(p.id) && salida.estado === 'CONFIRMADA' && !cambios && (
+                  <MenuCambio parada={p} n={i + 1} fecha={salida.fecha} cambio={cambio?.parada === p.id ? cambio : null} ocupado={ocupado}
+                              abrir={(tipo) => setCambio({ parada: p.id!, tipo, clave: crypto.randomUUID(), hora: p.cita_hora ?? '', motivo: '' })}
+                              editar={(c) => setCambio((x) => x && { ...x, ...c, error: undefined })}
+                              cerrar={() => setCambio(null)} aplicar={() => void aplicarCambio()} />
+                )}
               </div>
               {editable && (
                 <div className="parada-mover">
@@ -466,3 +497,66 @@ export function EditarSalida({ cliente }: { cliente: SupabaseClient }) {
     </section>
   )
 }
+
+/** #297: menú secundario de una parada en una salida en curso. «Cambiar cita»: hoy, otra hora (misma parada y
+ *  mismo pedido) u otro día (la reprogramación enlazada de siempre, en «Confirmar visitas»). «Cancelar visita»:
+ *  con motivo; la parada se queda en la salida como cancelada. */
+function MenuCambio({ parada: p, n, fecha, cambio, ocupado, abrir, editar, cerrar, aplicar }: {
+  parada: ParadaEdicion; n: number; fecha: string; ocupado: boolean
+  cambio: { tipo: 'menu' | 'hora' | 'cancelar'; hora: string; motivo: string; error?: string } | null
+  abrir: (tipo: 'menu' | 'hora' | 'cancelar') => void
+  editar: (c: { tipo?: 'menu' | 'hora' | 'cancelar'; hora?: string; motivo?: string }) => void
+  cerrar: () => void; aplicar: () => void
+}) {
+  if (!cambio) {
+    return (
+      <div className="parada-mas">
+        <button type="button" className="secundario discreto" aria-haspopup="true" aria-expanded="false"
+                aria-label={`Más acciones de la parada ${n}`} onClick={() => abrir('menu')}>Más…</button>
+      </div>
+    )
+  }
+  if (cambio.tipo === 'menu') {
+    return (
+      <div className="parada-mas" role="group" aria-label={`Más acciones de la parada ${n}`}>
+        <button type="button" className="secundario discreto" aria-expanded="true" onClick={cerrar}>Cerrar</button>
+        <button type="button" className="secundario" onClick={() => editar({ tipo: 'hora' })}>Cambiar cita</button>
+        <button type="button" className="secundario" onClick={() => editar({ tipo: 'cancelar' })}>Cancelar visita</button>
+      </div>
+    )
+  }
+  const hora = cambio.tipo === 'hora'
+  return (
+    <form className="parada-cambio" aria-label={hora ? `Cambiar cita de la parada ${n}` : `Cancelar visita de la parada ${n}`}
+          onSubmit={(e) => { e.preventDefault(); aplicar() }}>
+      {hora ? (
+        <>
+          <p className="suave pequeno">Mismo día ({fechaLarga(fecha)}): cambia solo la hora; la parada y su pedido se quedan.
+            Para <strong>otro día</strong>, pospónla en <Link to={`/llamadas?fecha=${fecha}`}>Confirmar visitas</Link>: crea la visita enlazada y reutiliza el pedido.</p>
+          <label className="campo">Nueva hora
+            <input type="time" required value={cambio.hora.slice(0, 5)} onChange={(e) => editar({ hora: e.target.value })} />
+          </label>
+          <label className="campo crece">Motivo (opcional)
+            <input value={cambio.motivo} onChange={(e) => editar({ motivo: e.target.value })} />
+          </label>
+        </>
+      ) : (
+        <>
+          <p className="suave pequeno">La visita se queda en la salida como cancelada. No se borra el trabajo ni se anula el pedido o el contrato.</p>
+          <label className="campo crece">Motivo de la cancelación
+            <input required value={cambio.motivo} onChange={(e) => editar({ motivo: e.target.value })} />
+          </label>
+        </>
+      )}
+      {cambio.error && <p className="error" role="alert">{cambio.error}</p>}
+      <div className="botones">
+        <button type="submit" disabled={ocupado || (hora ? !/^\d{2}:\d{2}/.test(cambio.hora) || cambio.hora.slice(0, 5) === (p.cita_hora ?? '').slice(0, 5) : !cambio.motivo.trim())}>
+          {hora ? 'Guardar la hora' : 'Cancelar visita'}
+        </button>
+        <button type="button" className="secundario" onClick={cerrar} disabled={ocupado}>Volver</button>
+      </div>
+    </form>
+  )
+}
+
+const fechaLarga = (f: string) => f.split('-').reverse().join('/')

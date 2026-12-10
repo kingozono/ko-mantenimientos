@@ -2,6 +2,7 @@
 // crear la salida, añadir paradas, ordenarlas, poner técnico y confirmarla.
 // Confirmar SOLO cambia el estado de la salida: no toca trabajos ni servicios (nada queda «realizado»).
 import type { SupabaseClient } from '@supabase/supabase-js'
+import { faltanColumnasCancelacion } from './ruta'
 
 // (lib/ruta.ts la reexporta: una sola copia.)
 export type Accion = 'RECOGIDA' | 'ENTREGA' | 'MANTENIMIENTO_CENTRO' | 'REPARACION' | 'PRESUPUESTO'
@@ -24,6 +25,8 @@ export type ParadaEdicion = {
   notas: string | null
   confirmacion?: string
   etiqueta: string            // «Cliente · Centro» para la pantalla
+  cancelada_motivo?: string | null  // #297: visita cancelada por la oficina (con motivo); no cuenta como pendiente
+  cancelada?: boolean
 }
 
 export type SalidaEdicion = {
@@ -81,6 +84,7 @@ export async function listarSalidas(cliente: SupabaseClient, filtro: string | Fi
 type FilaParada = {
   id: number; plan_id: string; trabajo_id: number | null; accion: Accion; cita_hora: string | null; notas: string | null
   confirmacion: string; orden: number
+  cancelada_en?: string | null; cancelada_motivo?: string | null
   planes: { centros: { nombre: string | null; clientes: { nombre: string } | null } | null } | null
 }
 
@@ -88,14 +92,19 @@ export async function cargarSalida(cliente: SupabaseClient, id: number): Promise
   const s = comprobar(await cliente.from('salidas').select('id, fecha, tecnico_id, estado, notas').eq('id', id).maybeSingle()) as
     Omit<SalidaEdicion, 'paradas'> | null
   if (!s) return null
-  const filas = comprobar(await cliente.from('paradas')
-    .select('id, plan_id, trabajo_id, accion, cita_hora, notas, confirmacion, orden, planes(centros(nombre, clientes(nombre)))')
-    .eq('salida_id', id).order('orden')) as unknown as FilaParada[]
+  // #297: con la cancelación; si la base aún no tiene esas columnas, como antes.
+  const leer = (conCancelada: boolean) => cliente.from('paradas')
+    .select('id, plan_id, trabajo_id, accion, cita_hora, notas, confirmacion, orden, ' + (conCancelada ? 'cancelada_en, cancelada_motivo, ' : '') +
+      'planes(centros(nombre, clientes(nombre)))')
+    .eq('salida_id', id).order('orden')
+  const conCancelada = await leer(true)
+  const filas = comprobar(faltanColumnasCancelacion(conCancelada.error) ? await leer(false) : conCancelada) as unknown as FilaParada[]
   return {
     ...s,
     paradas: filas.sort((a, b) => a.orden - b.orden).map((f) => ({
       id: f.id, plan_id: f.plan_id, trabajo_id: f.trabajo_id, accion: f.accion, cita_hora: f.cita_hora?.slice(0, 5) ?? null,
       notas: f.notas, confirmacion: f.confirmacion,
+      ...(f.cancelada_en ? { cancelada: true, cancelada_motivo: f.cancelada_motivo ?? null } : {}),
       etiqueta: [f.planes?.centros?.clientes?.nombre, f.planes?.centros?.nombre].filter(Boolean).join(' · '),
     })),
   }
@@ -189,7 +198,7 @@ type FilaServicio = { trabajo_id: number | null; anulado?: boolean }
  *  · mantenimiento en el centro, reparación y presupuesto: ningún servicio (resultado) vigente de su trabajo. */
 export function paradasSinRegistrar(paradas: ParadaEdicion[], equipos: FilaEquipo[], servicios: FilaServicio[]): ParadaEdicion[] {
   return paradas.filter((p) => {
-    if (p.id === undefined || p.confirmacion === 'APLAZADA') return false
+    if (p.id === undefined || p.confirmacion === 'APLAZADA' || p.cancelada) return false   // #297: cancelada no queda pendiente
     if (p.trabajo_id == null) return true
     const suyas = equipos.filter((f) => f.trabajo_id === p.trabajo_id && !f.anulado)
     if (p.accion === 'RECOGIDA') return suyas.length === 0 || suyas.some((f) => f.situacion === 'EN_CLIENTE')
@@ -222,4 +231,29 @@ export async function leerParadasSinRegistrar(cliente: SupabaseClient, paradas: 
 export async function cerrarSalida(cliente: SupabaseClient, id: number, clave: string = crypto.randomUUID()): Promise<number> {
   const r = await cliente.rpc('fn_salida_cerrar', { p_clave: clave, p_salida_id: id })
   return Number(comprobar(r) ?? 0)
+}
+
+// ----------------------------------------------------------------- #297: cambios en una salida en curso (oficina)
+
+/** Paradas que se pueden cambiar o cancelar (las mismas que se pueden mover: ni empezadas, ni aplazadas, ni
+ *  canceladas). null si no se sabe (función aún no aplicada o error): entonces no se ofrecen las acciones. */
+export async function leerCambiables(cliente: SupabaseClient, salidaId: number): Promise<Set<number> | null> {
+  try {
+    const r = await cliente.rpc('fn_salida_movibles', { p_salida_id: salidaId })
+    return r.error || !Array.isArray(r.data) ? null : new Set((r.data as (number | string)[]).map(Number))
+  } catch {
+    return null
+  }
+}
+
+/** Misma parada y mismo pedido: solo cambia la hora (con motivo opcional y evento antes/después). */
+export async function cambiarHora(cliente: SupabaseClient, clave: string, paradaId: number, hora: string, motivo: string): Promise<void> {
+  if (!/^\d{2}:\d{2}$/.test(hora)) throw new Error('Pon la nueva hora')
+  comprobar(await cliente.rpc('fn_parada_cambiar_hora', { p_clave: clave, p_parada_id: paradaId, p_cita_hora: hora, p_motivo: motivo.trim() || null }))
+}
+
+/** Cancela la visita con motivo; la parada queda en la salida como cancelada. No toca trabajo, pedido ni contrato. */
+export async function cancelarVisita(cliente: SupabaseClient, clave: string, paradaId: number, motivo: string): Promise<void> {
+  if (!motivo.trim()) throw new Error('Escribe el motivo de la cancelación')
+  comprobar(await cliente.rpc('fn_parada_cancelar', { p_clave: clave, p_parada_id: paradaId, p_motivo: motivo.trim() }))
 }

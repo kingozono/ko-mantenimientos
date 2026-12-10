@@ -43,3 +43,24 @@
 
 /* #283: parada con recogida o entrega ya registrada: lo hecho y «Registrar más» / «Ver o corregir». */
 .parada-registrada { display: inline-flex; align-items: center; flex-wrap: wrap; gap: 0.5rem; }
+
+/* #297 · cambios en una ruta en marcha */
+.ruta-actualizada { margin: 0; }
+.parada.siguiente { border-color: var(--color-info); box-shadow: 0 0 0 1px var(--color-info); }
+.parada.cancelada { background: var(--color-fondo); border-style: dashed; border-color: var(--color-borde-fuerte); }
+.parada.cancelada .parada-num { background: var(--color-neutro-fondo); color: var(--color-neutro); }
+.parada.cancelada .parada-cliente, .parada.cancelada .parada-direccion { text-decoration: line-through; }
+.parada-cancelada { font-weight: var(--peso-titulo); color: var(--color-texto); }
+.aviso-cambios { background: var(--color-aviso-fondo); color: var(--color-aviso); padding: 0.75rem; border-radius: var(--radio); }
+.aviso-cambios ul { margin: 0.25rem 0 0.5rem; padding-left: 1.25rem; }
+.paradas.reordenar { list-style: none; padding: 0; display: grid; gap: 0.5rem; }
+.parada-orden { display: grid; grid-template-columns: auto 1fr; gap: 0.5rem 0.75rem; align-items: center;
+  padding: 0.75rem; border: 1px solid var(--color-borde); border-radius: var(--radio); background: var(--color-superficie); }
+.parada-orden.fija { background: var(--color-fondo); border-style: dashed; }
+.parada-orden-datos { display: grid; min-width: 0; }
+.parada-orden-flechas, .parada-orden > .insignia { grid-column: 1 / -1; }
+.parada-orden-flechas { display: grid; grid-template-columns: 1fr 1fr; gap: 0.5rem; }
+.parada-orden-flechas button { min-height: 44px; }
+/* Sin barra fija: «Guardar orden» va al final de la lista, en el flujo normal (no se monta sobre la barra inferior). */
+.ruta .botones-orden { margin-top: var(--esp-3); }
+.ruta .botones-orden button { min-height: 48px; }

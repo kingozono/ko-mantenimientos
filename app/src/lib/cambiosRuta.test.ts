@@ -1,6 +1,6 @@
 // Cambios en una ruta en marcha (#297): lógica del móvil con datos ficticios.
 import { describe, expect, it } from 'vitest'
-import { cambiosEntreRutas, lineaActualizacion, mover, movibles, siguienteParada, situacionParada } from './cambiosRuta'
+import { aplicarOrden, cambiosEntreRutas, lineaActualizacion, mover, movibles, siguienteParada, situacionParada, textoCambio } from './cambiosRuta'
 import type { Parada } from './ruta'
 
 const p = (id: number, orden: number, extra: Partial<Parada & { cancelada_en: string | null; cancelada_motivo: string | null }> = {}) => ({
@@ -45,6 +45,22 @@ describe('cambios en una ruta en marcha (#297)', () => {
   })
   it('línea de actualización: con cobertura dice la hora; sin ella, que es la copia, y los cambios propios pendientes', () => {
     expect(lineaActualizacion('2026-12-11T08:15:00Z', false, 0)).toBe('Actualizada a las 09:15')
-    expect(lineaActualizacion('2026-12-11T08:15:00Z', true, 2)).toBe('Sin cobertura: copia guardada en el móvil (leída a las 09:15) · 2 cambios tuyos pendientes de enviar')
+    expect(lineaActualizacion('2026-12-11T08:15:00Z', true, 2)).toBe('Sin conexión: es la ruta guardada a las 09:15, no la de la oficina ahora · 2 cambios tuyos pendientes de enviar')
+  })
+})
+
+describe('aplicarOrden y textoCambio (#297)', () => {
+  it('las movibles ocupan los puestos que tenían; la fija no se mueve', () => {
+    const lista = [p(1, 1), p(2, 2), p(3, 3), p(4, 4)]
+    expect(aplicarOrden(lista, [4, 3, 2]).map((x) => x.id)).toEqual([1, 4, 3, 2])
+    expect(aplicarOrden(lista, [4, 2]).map((x) => x.id)).toEqual([1, 4, 3, 2])
+    expect(aplicarOrden(lista, [4, 4]).map((x) => x.id)).toEqual([1, 2, 3, 4])   // no es permutación: tal cual
+  })
+  it('textos del aviso al técnico', () => {
+    const n = (id: number) => `Parada ${id}`
+    expect(textoCambio({ tipo: 'HORA', parada_id: 2, antes: '10:00:00', despues: '11:30:00' }, n)).toBe('Parada 2: hora 10:00 → 11:30')
+    expect(textoCambio({ tipo: 'HORA', parada_id: 2, antes: null, despues: '11:30:00' }, n)).toBe('Parada 2: hora sin hora → 11:30')
+    expect(textoCambio({ tipo: 'CANCELADA', parada_id: 3, motivo: 'Cierre ficticio' }, n)).toBe('Parada 3: cancelada (Cierre ficticio)')
+    expect(textoCambio({ tipo: 'ORDEN' }, n)).toBe('Ha cambiado el orden de las paradas')
   })
 })

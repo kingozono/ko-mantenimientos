@@ -33,31 +33,30 @@ Encargo aprobado por administración el 10/12/2026. Es independiente de #283. Re
 
 ## App
 
-1. **`lib/cambiosRuta.ts`** (hecho, con pruebas):
-   - `situacionParada`: cancelada y aplazada **no** cuentan como hechas;
-   - `siguienteParada` («Siguiente», según el orden vigente);
-   - `movibles` y `mover` (Subir/Bajar);
-   - `cambiosEntreRutas` (qué cambió: hora, cancelada, nueva, quitada, orden);
-   - `lineaActualizacion` («Actualizada a las HH:MM», o «Sin cobertura: copia guardada…» más los cambios propios pendientes).
-2. **`lib/ruta.ts`** (pendiente): leer `cancelada_en` y `cancelada_motivo`, con la misma salvaguarda de columnas que en #235. Comparar la ruta nueva con la copia guardada para el aviso «qué cambió».
-3. **Ruta del día del técnico** (pendiente):
-   - etiqueta «Siguiente» y la línea de actualización;
-   - aviso de cambios de la oficina (se cierra al leerlo);
-   - «Reordenar» (secundario) muestra flechas Subir/Bajar con `aria-label` («Subir parada 3») solo en las movibles, y un único «Guardar orden» que anota `salida_reordenar` en la cola;
-   - una cancelada se ve tachada y gris con su motivo, sin botones de registrar.
-4. **Salida en el PC** (pendiente):
-   - en cada parada no empezada, un menú secundario «Más» con «Cambiar cita» (hora de hoy → `fn_parada_cambiar_hora`; otro día → reprogramación enlazada) y «Cancelar visita» (motivo obligatorio);
-   - las canceladas no cuentan como pendientes en «Fin de salida» (#279) ni como hechas.
+1. **`lib/cambiosRuta.ts`** (con pruebas): `situacionParada`, `siguienteParada`, `movibles`, `mover`, `aplicarOrden` (las movibles ocupan los puestos que tenían), `cambiosEntreRutas`, `textoCambio` y `lineaActualizacion` («Actualizada a las HH:MM» o «Sin conexión: es la ruta guardada a las HH:MM, no la de la oficina ahora», más los cambios propios pendientes).
+2. **`lib/ruta.ts`**: lee `cancelada_en` y `cancelada_motivo` con salvaguarda de columnas (como #235) y, por salida en curso, `fn_salida_movibles`. Si la función no existe o falla, no se ofrece «Reordenar» y la ruta sale como antes. Las movibles viajan con la copia del móvil.
+3. **Ruta del día del técnico** (`RutaDia.tsx`):
+   - insignia «Siguiente» en la primera pendiente según el orden vigente (o el pendiente de enviar); aplazada y cancelada no cuentan;
+   - línea de actualización; aviso «La oficina ha cambiado tu ruta» (hora, cancelada, nueva, quitada, orden) al comparar con la copia anterior, que se cierra con «Entendido»; un orden enviado desde el propio móvil no se avisa como cambio de la oficina;
+   - «Reordenar» (secundario) abre una lista con «↑ Subir» y «↓ Bajar» (44 px, `aria-label` «Subir parada N (cliente)») solo en las movibles; lo fijo muestra por qué («Empezada», «Aplazada», «Cancelada»). Un único «Guardar orden», deshabilitado sin cambios, que anota `salida_reordenar` con el orden visto. Lo aplazado, cancelado o empezado en este móvil (anotado hoy) se descuenta del orden visto, porque la cola lo envía antes;
+   - un orden pendiente se ve aplicado y se dice; si el servidor lo rechaza, se muestra el motivo y la ruta queda en el orden de la oficina;
+   - cancelada: gris, discontinua, cliente y dirección tachados, insignia «Cancelada» y «Cancelada por la oficina: motivo. No hay que ir.»; sin registrar, posponer ni «Cómo llegar» (sí «Llamar»).
+4. **Salida en el PC** (`EditarSalida.tsx`, salida CONFIRMADA):
+   - «Más…» discreto (44 px, `aria-label` «Más acciones de la parada N») solo en las paradas que devuelve `fn_salida_movibles`; desaparece con cambios sin guardar;
+   - «Cambiar cita»: mismo día → nueva hora y motivo opcional (`fn_parada_cambiar_hora`); otro día → enlace a «Confirmar visitas» de esa fecha (reprogramación enlazada de siempre);
+   - «Cancelar visita»: motivo obligatorio (`fn_parada_cancelar`); la parada queda con «Cancelada: motivo» y sus campos bloqueados;
+   - **cambio de comportamiento a revisar:** con la salida en curso y la función disponible, la hora de una parada guardada ya no se edita directamente (iría sin rastro ni comprobación de «empezada»): se usa «Cambiar cita». En una salida preparada todo sigue igual;
+   - «Fin de salida» (#279) no cuenta la cancelada como pendiente.
 
 ## Aceptación y pruebas
 
 | Caso de aceptación | Dónde se prueba | Estado |
 |---|---|---|
-| Reordenar tres pendientes sin mover la hecha; «Siguiente» | pgTAP 052 (1–7); `cambiosRuta.test.ts` | Base de datos y lógica: hecho. Pantalla: pendiente |
-| Cambio de hora de hoy con la misma parada y el pedido intacto | pgTAP 052 (12–13) | Base de datos: hecho. Pantalla: pendiente |
-| Cancelación que no cuenta como hecha y no borra el trabajo | pgTAP 052 (14–16); `cambiosRuta.test.ts` | Base de datos y lógica: hecho. Pantalla: pendiente |
-| Cambio de día sin duplicar el pedido | Reprogramación existente (`llamadas.test.ts`) | Pendiente de recorrido integrado |
-| Técnico sin cobertura y cambio simultáneo de la oficina; aviso al reconectar | pgTAP 052 (8: orden visto antiguo → rechazo; 18: cancelada no se pospone); `cambiosEntreRutas` | Base de datos y lógica: hecho. Pantalla: pendiente |
+| Reordenar tres pendientes sin mover la hecha; «Siguiente» | pgTAP 052 (1–7); `cambiosRuta.test.ts`; `RutaDia.test.tsx`; Playwright local | Hecho |
+| Cambio de hora de hoy con la misma parada y el pedido intacto | pgTAP 052 (12–13); `CambiosRutaOficina.test.tsx`; Playwright local | Hecho |
+| Cancelación que no cuenta como hecha y no borra el trabajo | pgTAP 052 (14–16); `cambiosRuta.test.ts`; `CambiosRutaOficina.test.tsx`; `RutaDia.test.tsx`; Playwright local | Hecho |
+| Cambio de día sin duplicar el pedido | Reprogramación existente (`llamadas.test.ts`); enlace desde «Cambiar cita» | Enlace hecho; recorrido completo en la vista previa, pendiente |
+| Técnico sin cobertura y cambio simultáneo de la oficina; aviso al reconectar | pgTAP 052 (8, 18); `RutaDia.test.tsx`; Playwright local | Hecho |
 | Roles: otro técnico no reordena; el técnico no cambia horas ni cancela | pgTAP 052 (10–11) | Hecho |
 | Cola del móvil | pgTAP 052 (20) | Hecho |
-| Móvil 360–412 px, teclado, etiquetas visibles y accesibles | vitest y Playwright local | Pendiente, con la pantalla |
+| Móvil 360–412 px, teclado, etiquetas visibles y accesibles | vitest y Playwright local (360, 412 y 1000 px) | Hecho en local; falta Gemini y administración |

@@ -495,3 +495,105 @@ describe('Hoja de ruta en PDF (#48)', () => {
     await waitFor(() => expect(screen.queryByRole('button', { name: 'Hoy' })).toBeNull())
   })
 })
+
+describe('#297: cambios en una ruta en marcha (técnico)', () => {
+  const movibles = (ids: number[], enviar: () => { data: unknown; error: unknown; status: number }) =>
+    async (fn: string) => fn === 'fn_salida_movibles' ? { data: ids, error: null, status: 200 } : enviar()
+  const sinRed = () => ({ data: null, error: { message: 'TypeError: Failed to fetch' }, status: 0 })
+  const montarCon = (rpc: NonNullable<NonNullable<Parameters<typeof clienteFalso>[0]>['rpc']>, tablas = tablasRuta()) => {
+    const almacen = new AlmacenMemoria()
+    const f = clienteFalso({ sesionInicial: true, perfil: tecnico, tablas, rpc })
+    const r = render(<MemoryRouter initialEntries={['/ruta?fecha=2026-12-02']}><App config={configOk} cliente={f.cliente} almacen={almacen} /></MemoryRouter>)
+    return { almacen, f, r }
+  }
+
+  it('«Siguiente» es la primera pendiente; la aplazada no cuenta', async () => {
+    localStorage.clear()
+    montarCon(movibles([51, 52], sinRed))
+    await screen.findByRole('heading', { name: 'Ruta del 02/12/2026' })
+    const [p1, p2, p3] = paradas()
+    expect(within(p1).getByText('Siguiente')).toBeVisible()
+    expect(within(p2).queryByText('Siguiente')).toBeNull()
+    expect(within(p3).queryByText('Siguiente')).toBeNull()
+    expect(screen.getByText(/^Actualizada a las \d\d:\d\d$/)).toBeInTheDocument()
+  })
+
+  it('reordenar sin cobertura: flechas accesibles, un solo «Guardar orden», a la cola con el orden visto; se ve aplicado y pendiente', async () => {
+    localStorage.clear()
+    const { almacen } = montarCon(movibles([51, 52], sinRed))
+    await screen.findByRole('heading', { name: 'Ruta del 02/12/2026' })
+    const u = userEvent.setup()
+    await u.click(screen.getByRole('button', { name: 'Reordenar' }))
+    const lista = screen.getByRole('list', { name: 'Nuevo orden de las paradas' })
+    expect(within(lista).getByText('Aplazada')).toBeVisible()                                 // la aplazada no se mueve
+    expect(within(lista).getByRole('button', { name: /^Subir parada 1/ })).toBeDisabled()
+    expect(screen.getByRole('button', { name: 'Guardar orden' })).toBeDisabled()              // sin cambios
+    await u.click(within(lista).getByRole('button', { name: /^Bajar parada 1/ }))
+    await u.click(screen.getByRole('button', { name: 'Guardar orden' }))
+    await waitFor(async () => expect((await almacen.todas()).map((a) => [a.operacion, a.args, a.estado])).toEqual([
+      ['salida_reordenar', { salida_id: 5, antes: [51, 52], nuevo: [52, 51] }, 'PENDIENTE']]))
+    const [p1, p2] = paradas()
+    expect(p1).toHaveTextContent('Entrega · 12:30')
+    expect(p2).toHaveTextContent('Recogida · 09:00')
+    expect(within(p1).getByText('Siguiente')).toBeVisible()
+    expect(screen.getByText('Orden nuevo anotado · pendiente de enviar.')).toBeVisible()
+    expect(screen.getByText(/1 cambio tuyo pendiente de enviar/)).toBeInTheDocument()
+  })
+
+  it('si la oficina cambió la ruta, el servidor rechaza el orden y el técnico lo ve; la ruta queda en el orden de la oficina', async () => {
+    localStorage.clear()
+    montarCon(movibles([51, 52], () => ({ data: null, error: { code: 'P0001', message: 'La ruta ha cambiado desde que la abriste: actualízala y vuelve a ordenar' }, status: 400 })))
+    await screen.findByRole('heading', { name: 'Ruta del 02/12/2026' })
+    const u = userEvent.setup()
+    await u.click(screen.getByRole('button', { name: 'Reordenar' }))
+    await u.click(screen.getByRole('button', { name: /^Bajar parada 1/ }))
+    await u.click(screen.getByRole('button', { name: 'Guardar orden' }))
+    expect(await screen.findByText(/No se aplicó tu orden nuevo: La ruta ha cambiado/)).toBeVisible()
+    expect(paradas()[0]).toHaveTextContent('Recogida · 09:00')
+    await u.click(screen.getByRole('button', { name: 'Entendido' }))
+    expect(screen.queryByText(/No se aplicó tu orden nuevo/)).toBeNull()
+  })
+
+  it('sin la función del servidor (versión anterior) no se ofrece «Reordenar»', async () => {
+    localStorage.clear()
+    montarCon(async (fn: string) => fn === 'fn_salida_movibles'
+      ? { data: null, error: { code: 'PGRST202', message: 'Could not find the function' }, status: 404 } : sinRed())
+    await screen.findByRole('heading', { name: 'Ruta del 02/12/2026' })
+    expect(screen.queryByRole('button', { name: 'Reordenar' })).toBeNull()
+  })
+
+  it('visita cancelada: se ve en gris con su motivo, sin registrar ni ir; no cuenta como hecha ni como siguiente', async () => {
+    localStorage.clear()
+    const tablas = tablasRuta()
+    Object.assign(tablas.paradas.find((p) => p.id === 51)!, { cancelada_en: '2026-12-02T08:00:00Z', cancelada_motivo: 'Cierre ficticio' })
+    montarCon(movibles([52], sinRed), tablas)
+    await screen.findByRole('heading', { name: 'Ruta del 02/12/2026' })
+    const [p1, p2] = paradas()
+    expect(p1).toHaveClass('cancelada')
+    expect(within(p1).getByText('Cancelada')).toBeVisible()
+    expect(p1).toHaveTextContent('Cancelada por la oficina: Cierre ficticio. No hay que ir.')
+    expect(within(p1).queryByRole('link', { name: /Registrar/ })).toBeNull()
+    expect(within(p1).queryByRole('link', { name: 'Cómo llegar' })).toBeNull()
+    expect(within(p1).queryByRole('button', { name: /Posponer/ })).toBeNull()
+    expect(within(p2).getByText('Siguiente')).toBeVisible()
+    expect(screen.getByText('1 parada (y 1 aplazada, 1 cancelada)')).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Reordenar' })).toBeNull()                    // solo queda una movible
+  })
+
+  it('al actualizar, avisa de lo que cambió la oficina (hora y cancelación) hasta que se lee', async () => {
+    localStorage.clear()
+    const primera = montarCon(movibles([51, 52], sinRed))
+    await screen.findByRole('heading', { name: 'Ruta del 02/12/2026' })
+    primera.r.unmount()
+    const tablas = tablasRuta()
+    tablas.paradas.find((p) => p.id === 52)!.cita_hora = '13:15:00'
+    Object.assign(tablas.paradas.find((p) => p.id === 51)!, { cancelada_en: '2026-12-02T08:00:00Z', cancelada_motivo: 'Cierre ficticio' })
+    montarCon(movibles([52], sinRed), tablas)
+    const aviso = await screen.findByText('La oficina ha cambiado tu ruta:')
+    const caja = aviso.closest('.aviso-cambios') as HTMLElement
+    expect(caja).toHaveTextContent('Parada 2 · Cliente ficticio 9001: hora 12:30 → 13:15')
+    expect(caja).toHaveTextContent('Parada 1 · Cliente ficticio 9001: cancelada (Cierre ficticio)')
+    await userEvent.click(within(caja).getByRole('button', { name: 'Entendido' }))
+    expect(screen.queryByText('La oficina ha cambiado tu ruta:')).toBeNull()
+  })
+})

@@ -67,6 +67,31 @@ export function cambiosEntreRutas(anterior: Pick<Ruta, 'paradas'>, nueva: Pick<R
  *  que se recibió una actualización de la oficina si no se ha podido leer. */
 export function lineaActualizacion(leidaEn: string, copia: boolean, pendientes: number): string {
   const h = new Intl.DateTimeFormat('es-ES', { hour: '2-digit', minute: '2-digit', timeZone: 'Europe/Madrid' }).format(new Date(leidaEn))
-  const base = copia ? `Sin cobertura: copia guardada en el móvil (leída a las ${h})` : `Actualizada a las ${h}`
+  const base = copia ? `Sin conexión: es la ruta guardada a las ${h}, no la de la oficina ahora` : `Actualizada a las ${h}`
   return pendientes > 0 ? `${base} · ${pendientes === 1 ? '1 cambio tuyo pendiente de enviar' : `${pendientes} cambios tuyos pendientes de enviar`}` : base
+}
+
+/** Coloca las paradas movibles en el orden `nuevo`, ocupando los puestos que tenían (las fijas no se mueven).
+ *  Si `nuevo` no es una permutación de las movibles presentes, devuelve la lista tal cual (lo decide el servidor). */
+export function aplicarOrden<P extends { id: number; orden: number }>(paradas: P[], nuevo: number[]): P[] {
+  const lista = [...paradas].sort((a, b) => a.orden - b.orden)
+  const set = new Set(nuevo)
+  const huecos = lista.map((p, i) => (set.has(p.id) ? i : -1)).filter((i) => i >= 0)
+  if (huecos.length !== nuevo.length || new Set(nuevo).size !== nuevo.length) return lista
+  const porId = new Map(lista.map((p) => [p.id, p]))
+  const r = [...lista]
+  huecos.forEach((h, k) => { r[h] = porId.get(nuevo[k])! })
+  return r
+}
+
+/** Texto de un cambio para el aviso al técnico. `nombre` da «Parada 3 · Cliente» de una parada. */
+export function textoCambio(c: CambioRuta, nombre: (id: number) => string): string {
+  const hora = (x: string | null) => (x ? x.slice(0, 5) : 'sin hora')
+  switch (c.tipo) {
+    case 'HORA': return `${nombre(c.parada_id)}: hora ${hora(c.antes)} → ${hora(c.despues)}`
+    case 'CANCELADA': return `${nombre(c.parada_id)}: cancelada${c.motivo ? ` (${c.motivo})` : ''}`
+    case 'NUEVA': return `${nombre(c.parada_id)}: parada nueva`
+    case 'QUITADA': return 'Se ha quitado una parada de tu ruta'
+    case 'ORDEN': return 'Ha cambiado el orden de las paradas'
+  }
 }

@@ -3,6 +3,8 @@
 import { useCallback, useEffect, useId, useRef, useState, type FormEvent } from 'react'
 import { Link, useParams } from 'react-router-dom'
 import type { SupabaseClient } from '@supabase/supabase-js'
+import { CampoSerie } from '../componentes/CampoSerie'
+import { esPegatina, serieAEnviar, textoSerie } from '../lib/pegatina'
 import { useCola } from '../lib/cola/ProveedorCola'
 import { TEXTO_ESTADO, type Anotacion } from '../lib/cola/tipos'
 import { haceDeTecnico, useSesion } from '../lib/sesion'
@@ -61,6 +63,7 @@ function PantallaRecogida({ cliente, trabajoId, usuarioId, soloRecibir = false }
   const [error, setError] = useState<string | null>(null)
   const [modelo, setModelo] = useState('')
   const [serie, setSerie] = useState('')
+  const [pegatina, setPegatina] = useState(false)   // #282
   const [ocupado, setOcupado] = useState(false)
 
   // Anotaciones de este trabajo ya confirmadas por el servidor cuando se leyó el trabajo: esas ya
@@ -192,10 +195,12 @@ function PantallaRecogida({ cliente, trabajoId, usuarioId, soloRecibir = false }
   const modelos = ayuda.modelos
   const modeloElegido = modeloDe(modelos, modelo)
   // Lo tecleado coincide con un equipo de la lista: se identifica ese, sin duplicar.
-  const yaConocido = modeloElegido && normalizar(serie)
-    ? disponibles.find((e) => e.modelo_id === modeloElegido.id && normalizar(e.numero_serie) === normalizar(serie))
+  const serieFinal = serieAEnviar(serie, pegatina)
+  const serieValor = 'valor' in serieFinal ? serieFinal.valor : ''
+  const yaConocido = modeloElegido && normalizar(serieValor)
+    ? disponibles.find((e) => e.modelo_id === modeloElegido.id && normalizar(e.numero_serie) === normalizar(serieValor))
     : undefined
-  const texto = (m: string | null, s: string | null) => `${m ?? 'Equipo'}${s ? ` · nº ${s}` : ''}`
+  const texto = (m: string | null, s: string | null) => `${m ?? 'Equipo'}${s ? ` · ${esPegatina(s) ? textoSerie(s) : `nº ${s}`}` : ''}`
 
   const esEste = (e: EquipoConocido) => hacer(
     () => anotar('trabajo_identificar',
@@ -208,8 +213,9 @@ function PantallaRecogida({ cliente, trabajoId, usuarioId, soloRecibir = false }
     ev.preventDefault()
     const m = modelo.trim()
     if (!m) return
-    if (yaConocido) { void esEste(yaConocido); setModelo(''); setSerie(''); return }
-    const s = serie.trim()
+    if ('error' in serieFinal) return
+    if (yaConocido) { void esEste(yaConocido); setModelo(''); setSerie(''); setPegatina(false); return }
+    const s = serieValor
     const nombre = modeloElegido?.nombre ?? m
     void hacer(async () => {
       await anotar('trabajo_identificar',
@@ -217,6 +223,7 @@ function PantallaRecogida({ cliente, trabajoId, usuarioId, soloRecibir = false }
         `Equipo identificado · ${texto(nombre, s || null)} · ${etiqueta}`)
       setModelo('')
       setSerie('')
+      setPegatina(false)
     }, 'Equipo anotado.')
   }
 
@@ -366,9 +373,7 @@ function PantallaRecogida({ cliente, trabajoId, usuarioId, soloRecibir = false }
               {modelos.length > 0 && (
                 <datalist id="modelos-recogida">{modelos.map((m) => <option key={m.id} value={m.nombre} />)}</datalist>
               )}
-              <label className="campo">Número de serie
-                <input value={serie} onChange={(e) => setSerie(e.target.value)} autoComplete="off" autoCapitalize="characters" />
-              </label>
+              <CampoSerie etiqueta="Número de serie" serie={serie} alCambiarSerie={setSerie} pegatina={pegatina} alCambiarPegatina={setPegatina} />
               {yaConocido ? (
                 <p className="aviso-linea" role="status">Es {texto(yaConocido.modelo, yaConocido.numero_serie)}, de la lista: se anota ese, sin duplicarlo.</p>
               ) : modelo.trim() && (
@@ -382,7 +387,7 @@ function PantallaRecogida({ cliente, trabajoId, usuarioId, soloRecibir = false }
                 </>
               )}
               <div className="botones">
-                <button type="submit" className="boton-grande" disabled={ocupado || !modelo.trim()}>Anotar equipo</button>
+                <button type="submit" className="boton-grande" disabled={ocupado || !modelo.trim() || 'error' in serieFinal}>Anotar equipo</button>
               </div>
             </form>
           </>

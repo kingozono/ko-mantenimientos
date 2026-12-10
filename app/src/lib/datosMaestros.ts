@@ -186,7 +186,10 @@ export const DEF: Record<Tabla, Def> = {
     campos: [
       { nombre: 'centro_id', etiqueta: 'Centro', tipo: 'referencia', obligatorio: true },
       { nombre: 'modelo', etiqueta: 'Modelo', tipo: 'texto' },
-      { nombre: 'numero_serie', etiqueta: 'Número de serie', tipo: 'texto' },
+      { nombre: 'numero_serie', etiqueta: 'Número de serie', tipo: 'texto',
+        // #282: la pegatina del taller se escribe KO- y sus 5 cifras (la base de datos exige ese formato y que sea única).
+        patron: { re: /^(?![Kk][Oo])|^KO-\d{5}$/, texto: 'si es la pegatina del taller, KO- y 5 cifras (KO-00001)' },
+        ayuda: 'Sin número de fábrica legible: la pegatina del taller, como KO-00001.' },
       { nombre: 'donde_se_mantiene', etiqueta: 'Dónde se mantiene', tipo: 'opciones', obligatorio: true, opciones: ['TALLER', 'CENTRO'] },
       { nombre: 'minutos_estimados', etiqueta: 'Minutos estimados', tipo: 'entero', min: 1 },
       { nombre: 'activo', etiqueta: 'Activo', tipo: 'si_no' },

@@ -6,7 +6,7 @@ import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import { haceDeTecnico, useSesion } from '../lib/sesion'
 import type { SupabaseClient } from '@supabase/supabase-js'
 import {
-  accionPropuesta, cargarSalida, hoyEnEspana, cargarTecnicos, cerrarSalida, confirmarSalida, guardarSalida, leerParadasSinRegistrar, mover, tecnicoPorDefecto, ultimoTecnico,
+  accionPropuesta, cargarSalida, hoyEnEspana, cargarTecnicos, cerrarSalida, confirmarSalida, faltaEnParada, guardarSalida, leerParadasSinRegistrar, mover, tecnicoPorDefecto, ultimoTecnico,
   type Accion, type ParadaEdicion, type SalidaEdicion, type Tecnico,
 } from '../lib/salidas'
 import { cargarVencimientos, filtrar, ordenar, SIN_FILTROS, type Fila } from '../lib/vencimientos'
@@ -153,12 +153,13 @@ export function EditarSalida({ cliente }: { cliente: SupabaseClient }) {
   if (error && !salida) return <p className="error" role="alert">{error}</p>
   if (!salida) return <p className="suave">Cargando…</p>
   // Mientras se guarda no se puede tocar nada: lo que se ve es lo que se está guardando.
-  const editable = (salida.estado === 'PREPARADA' || salida.estado === 'CONFIRMADA') && !ocupado
+  // Mientras se confirma el fin de salida no se edita nada (#279): lo confirmado es lo guardado.
+  const editable = (salida.estado === 'PREPARADA' || salida.estado === 'CONFIRMADA') && !ocupado && porConfirmar === null
 
   // Siempre sobre el estado más reciente (setter funcional): dos «Añadir» seguidos, o un cambio de
   // fecha mientras se espera una respuesta, no se pisan.
   const actualizar = (f: (s: SalidaEdicion) => SalidaEdicion) => {
-    setSalida((s) => (s ? f(s) : s)); setCambios(true); setAviso(null)
+    setSalida((s) => (s ? f(s) : s)); setCambios(true); setAviso(null); setPorConfirmar(null)
   }
   const cambiar = (c: Partial<SalidaEdicion>) => actualizar((s) => ({ ...s, ...c }))
   const cambiarParada = (i: number, p: Partial<ParadaEdicion>) =>
@@ -222,7 +223,7 @@ export function EditarSalida({ cliente }: { cliente: SupabaseClient }) {
   }
 
   async function pedirCierre() {
-    if (salida!.id === null) return
+    if (salida!.id === null || cambios) return
     setOcupado(true)
     setError(null)
     const pendientes = await leerParadasSinRegistrar(cliente, salida!.paradas).catch(() => null)
@@ -234,6 +235,8 @@ export function EditarSalida({ cliente }: { cliente: SupabaseClient }) {
   async function cerrar() {
     if (salida!.id === null) return
     setPorConfirmar(null)
+    // Nunca se termina una salida con cambios sin guardar: lo que llega al servidor sería otra salida.
+    if (cambios) { setError('Guarda antes los cambios de la salida.'); return }
     setOcupado(true)
     setError(null)
     try {
@@ -379,16 +382,16 @@ export function EditarSalida({ cliente }: { cliente: SupabaseClient }) {
             ? <p>No se ha podido comprobar si quedan paradas sin registrar. ¿Terminar la salida igualmente?</p>
             : (
               <>
-                <p>{porConfirmar.pendientes.length === 1 ? 'Queda 1 parada sin registrar' : `Quedan ${porConfirmar.pendientes.length} paradas sin registrar`}. Si terminas la salida, solo llegan al taller los equipos ya recogidos.</p>
+                <p>{porConfirmar.pendientes.length === 1 ? 'Queda 1 parada sin registrar' : `Quedan ${porConfirmar.pendientes.length} paradas sin registrar`}. Si terminas la salida, solo llegan al taller los equipos ya recogidos; lo que falte se registra después.</p>
                 <ul>
                   {porConfirmar.pendientes.map((p) => (
-                    <li key={p.id}><span className="mono">{p.plan_id}</span> {p.etiqueta || etiquetaPlan(p.plan_id)} · {p.accion === 'RECOGIDA' ? 'recogida' : 'entrega'} sin registrar</li>
+                    <li key={p.id}><span className="mono">{p.plan_id}</span> {p.etiqueta || etiquetaPlan(p.plan_id)} · {faltaEnParada(p)}</li>
                   ))}
                 </ul>
               </>
             )}
           <div className="botones">
-            <button onClick={() => void cerrar()} disabled={ocupado}>Terminar igualmente</button>
+            <button onClick={() => void cerrar()} disabled={ocupado || cambios}>Terminar igualmente</button>
             <button className="secundario" onClick={() => setPorConfirmar(null)} disabled={ocupado}>Volver</button>
           </div>
         </div>

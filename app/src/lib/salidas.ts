@@ -179,27 +179,44 @@ export async function confirmarSalida(cliente: SupabaseClient, id: number): Prom
  * recogida llegan solos al taller. Lo hace la base de datos en una sola operación (fn_salida_cerrar); devuelve
  * cuántos equipos han llegado. Con la misma clave, repetir no cambia nada.
  */
-/** Parada que sigue sin registrar al terminar la salida (#279). Solo se comprueban recogidas y entregas
- *  con trabajo: una recogida con algún equipo aún en el cliente (o sin ninguno registrado) y una entrega
- *  con algún equipo terminado sin entregar. Una parada aplazada no cuenta. */
-export function paradasSinRegistrar(paradas: ParadaEdicion[], filas: { trabajo_id: number; situacion: string; anulado?: boolean }[]): ParadaEdicion[] {
+type FilaEquipo = { trabajo_id: number; situacion: string; anulado?: boolean }
+type FilaServicio = { trabajo_id: number | null; anulado?: boolean }
+
+/** Paradas sin registrar al terminar la salida (#279). Ninguna parada aplazada cuenta. Del resto:
+ *  · sin trabajo enlazado: no consta nada registrado;
+ *  · recogida: algún equipo todavía en el cliente, o ninguno registrado;
+ *  · entrega: algún equipo terminado (o parcial) sin entregar;
+ *  · mantenimiento en el centro, reparación y presupuesto: ningún servicio (resultado) vigente de su trabajo. */
+export function paradasSinRegistrar(paradas: ParadaEdicion[], equipos: FilaEquipo[], servicios: FilaServicio[]): ParadaEdicion[] {
   return paradas.filter((p) => {
-    if (p.id === undefined || p.trabajo_id == null || p.confirmacion === 'APLAZADA') return false
-    const suyas = filas.filter((f) => f.trabajo_id === p.trabajo_id && !f.anulado)
+    if (p.id === undefined || p.confirmacion === 'APLAZADA') return false
+    if (p.trabajo_id == null) return true
+    const suyas = equipos.filter((f) => f.trabajo_id === p.trabajo_id && !f.anulado)
     if (p.accion === 'RECOGIDA') return suyas.length === 0 || suyas.some((f) => f.situacion === 'EN_CLIENTE')
     if (p.accion === 'ENTREGA') return suyas.some((f) => f.situacion === 'TERMINADO' || f.situacion === 'PARCIAL')
-    return false
+    return !servicios.some((s) => s.trabajo_id === p.trabajo_id && !s.anulado)
   })
 }
 
-/** Lee la situación de los equipos de los trabajos de las paradas y devuelve las que siguen sin registrar.
- *  Si no se puede leer, null: la pantalla pide confirmar igualmente, sin lista. */
+/** Qué falta en una parada sin registrar, para el aviso. */
+export function faltaEnParada(p: Pick<ParadaEdicion, 'accion' | 'trabajo_id'>): string {
+  if (p.trabajo_id == null) return 'sin trabajo enlazado: no consta nada registrado'
+  if (p.accion === 'RECOGIDA') return 'recogida sin registrar'
+  if (p.accion === 'ENTREGA') return 'entrega sin registrar'
+  return 'resultado sin registrar'
+}
+
+/** Lee la situación de los equipos y los servicios de los trabajos de las paradas y devuelve las que siguen
+ *  sin registrar. Si no se puede leer, null: la pantalla pide confirmar igualmente, sin lista. */
 export async function leerParadasSinRegistrar(cliente: SupabaseClient, paradas: ParadaEdicion[]): Promise<ParadaEdicion[] | null> {
   const ids = [...new Set(paradas.map((p) => p.trabajo_id).filter((x): x is number => x != null))]
-  if (ids.length === 0) return []
-  const { data, error } = await cliente.from('trabajo_equipos').select('trabajo_id, situacion, anulado').in('trabajo_id', ids)
-  if (error || !Array.isArray(data)) return null
-  return paradasSinRegistrar(paradas, data as { trabajo_id: number; situacion: string; anulado?: boolean }[])
+  if (ids.length === 0) return paradasSinRegistrar(paradas, [], [])
+  const [e, sv] = await Promise.all([
+    cliente.from('trabajo_equipos').select('trabajo_id, situacion, anulado').in('trabajo_id', ids),
+    cliente.from('servicios').select('trabajo_id, anulado').in('trabajo_id', ids),
+  ])
+  if (e.error || sv.error || !Array.isArray(e.data) || !Array.isArray(sv.data)) return null
+  return paradasSinRegistrar(paradas, e.data as FilaEquipo[], sv.data as FilaServicio[])
 }
 
 export async function cerrarSalida(cliente: SupabaseClient, id: number, clave: string = crypto.randomUUID()): Promise<number> {

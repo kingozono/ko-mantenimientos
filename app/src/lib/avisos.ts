@@ -3,6 +3,7 @@
 //   · fn_aviso_registrar(p_clave, p_tipo, p_plan_id, p_centro_id, p_quien_llama, p_telefono, p_descripcion)
 //   · fn_aviso_presupuesto_enviado(p_clave, p_aviso_id, p_fecha)
 //   · fn_aviso_cerrar(p_clave, p_aviso_id, p_resolucion)
+//   · fn_aviso_editar(p_clave, p_aviso_id, p_cambios) (#299): solo lo que cambia
 // Efectos (los pone la base de datos): una incidencia abierta hace que el plan reclame y quede en P1;
 // un pedido de mantenimiento abierto, P1; una reparación abre un trabajo de reparación.
 // Repositorio público: sin datos.
@@ -129,6 +130,54 @@ export const presupuestoEnviado = (cliente: SupabaseClient, usuarioId: string, c
 
 export const cerrar = (cliente: SupabaseClient, usuarioId: string, clave: string, avisoId: number, resolucion: string) =>
   rpcComoUsuario(cliente, usuarioId, 'fn_aviso_cerrar', { p_clave: clave, p_aviso_id: avisoId, p_resolucion: resolucion })
+
+// ----------------------------------------------------------------- #299: editar un aviso (oficina y administración)
+
+/** Tipos a los que puede pasar un aviso abierto (una reparación no cambia de tipo: ya abrió un trabajo). */
+export const TIPOS_EDITABLES: TipoAviso[] = ['INCIDENCIA', 'PEDIDO_MANTENIMIENTO', 'PRESUPUESTO']
+
+export type BorradorEdicion = {
+  tipo: TipoAviso; destino: { plan_id: string | null; centro_id: number }; quien_llama: string; telefono: string
+  descripcion: string; resolucion: string
+}
+export type CambiosAviso = Partial<{
+  tipo: TipoAviso; plan_id: string | null; centro_id: number; quien_llama: string | null; telefono: string | null
+  descripcion: string; resolucion: string
+}>
+
+/** ¿Se puede cambiar el tipo y el plan? Solo abierto y nunca una reparación (decisión del 10/12/2026). */
+export const tipoYPlanEditables = (a: Pick<Aviso, 'estado' | 'tipo'>) => a.estado === 'ABIERTO' && a.tipo !== 'REPARACION'
+
+/** Solo lo que cambia (recortado); vacío si no cambia nada. */
+export function cambiosAviso(a: Aviso, b: BorradorEdicion): CambiosAviso {
+  const c: CambiosAviso = {}
+  const t = (x: string) => x.trim() || null
+  if (t(b.quien_llama) !== (a.quien_llama ?? null)) c.quien_llama = t(b.quien_llama)
+  if (t(b.telefono) !== (a.telefono ?? null)) c.telefono = t(b.telefono)
+  if (b.descripcion.trim() !== a.descripcion) c.descripcion = b.descripcion.trim()
+  if (a.estado === 'CERRADO' && b.resolucion.trim() !== (a.resolucion ?? '')) c.resolucion = b.resolucion.trim()
+  if (tipoYPlanEditables(a)) {
+    if (b.tipo !== a.tipo) c.tipo = b.tipo
+    if (b.destino.plan_id !== a.plan_id) c.plan_id = b.destino.plan_id
+    if (b.destino.plan_id === null && b.destino.centro_id !== a.centro_id) c.centro_id = b.destino.centro_id
+  }
+  return c
+}
+
+/** Lo que exige la base de datos, antes de enviar. */
+export function validarEdicion(a: Aviso, b: BorradorEdicion): string | null {
+  if (!b.descripcion.trim()) return 'Falta la descripción.'
+  if (a.estado === 'CERRADO' && !b.resolucion.trim()) return 'Falta la resolución.'
+  if (tipoYPlanEditables(a) && NECESITA_PLAN.includes(b.tipo) && !b.destino.plan_id) {
+    return 'Una incidencia o un pedido de mantenimiento necesitan el plan: elige un plan, no el centro.'
+  }
+  if (tipoYPlanEditables(a) && b.tipo !== 'PRESUPUESTO' && a.presupuesto_enviado_en) return 'El presupuesto ya consta como enviado: no cambia de tipo.'
+  if (Object.keys(cambiosAviso(a, b)).length === 0) return 'No has cambiado nada.'
+  return null
+}
+
+export const editar = (cliente: SupabaseClient, usuarioId: string, clave: string, avisoId: number, cambios: CambiosAviso) =>
+  rpcComoUsuario(cliente, usuarioId, 'fn_aviso_editar', { p_clave: clave, p_aviso_id: avisoId, p_cambios: cambios })
 
 /** «hoy», «ayer», «hace N días». */
 export function antiguedad(dias: number): string {

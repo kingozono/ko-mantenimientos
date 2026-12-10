@@ -2,18 +2,20 @@
 .panel-oficina .grupo-panel { margin: var(--esp-3) 0; padding: var(--esp-4); }
 .panel-oficina .grupo-panel h2 {
   margin: 0 0 var(--esp-3); font-size: 0.8125rem; font-weight: var(--peso-titulo); letter-spacing: 0.1em;
-  text-transform: uppercase; color: var(--color-accion);
+  text-transform: uppercase; color: var(--color-suave);
 }
-.cifras-panel { list-style: none; padding: 0; margin: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: var(--esp-2); }
+.cifras-panel { list-style: none; padding: 0; margin: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)); gap: var(--esp-3); }
 .cifra-panel {
-  display: flex; flex-direction: column; gap: 0.2rem; height: 100%; padding: var(--esp-3); border-radius: var(--radio);
+  display: flex; flex-direction: column; gap: 0.3rem; height: 100%; padding: 1.1rem 1.25rem; border-radius: var(--radio-tarjeta);
   border: 1px solid var(--color-borde); background: var(--color-superficie); color: var(--color-texto); text-decoration: none;
 }
-a.cifra-panel:hover, a.cifra-panel:focus-visible { border-color: var(--color-accion); background: var(--color-marca-palido); }
-.cifra-panel .cifra-valor { font-size: 2rem; line-height: 1; font-weight: var(--peso-fino); color: var(--color-marca); font-variant-numeric: tabular-nums; }
+a.cifra-panel:hover, a.cifra-panel:focus-visible { border-color: var(--color-accion); background: var(--color-accion-palido); }
+.cifra-panel .cifra-valor { font-size: 2.5rem; line-height: 1; font-weight: var(--peso-fino); color: var(--color-tinta); font-variant-numeric: tabular-nums; }
 .cifra-panel .cifra-texto { font-size: 0.9rem; color: var(--color-tinta); }
 .cifra-panel .cifra-ayuda { font-size: 0.78rem; color: var(--color-suave); }
 .cifras-panel li.cero .cifra-valor { color: var(--color-suave); }
+/* #288: lo vencido y la prioridad P1, en rojo de marca (con su texto al lado: nunca solo el color). */
+.cifras-panel li.cifra-vencidos:not(.cero) .cifra-valor, .cifras-panel li.cifra-p1:not(.cero) .cifra-valor { color: var(--color-marca); }
 .lista-conflictos { margin: 0; padding-left: 1.1rem; }
 .equipos-situacion .filtros { align-items: flex-end; }
 /* Trabajos arriba y equipos debajo, en el mismo bloque, separados por una línea fina */

@@ -13,3 +13,11 @@
 .lista-equipos .fotos-registro { margin-top: var(--esp-2); }
 .recogida form .campo { margin-top: var(--esp-2); }
 .recogida .titulo-con-accion { align-items: flex-start; flex-wrap: wrap; }
+
+/* #288: en el móvil del técnico, el bloque de registrar la recogida queda fijo encima de la barra inferior. */
+@media (max-width: 720px) {
+  .marco.tecnico .recogida .bloque-registrar {
+    position: sticky; bottom: calc(var(--alto-barra-inferior) + env(safe-area-inset-bottom) + 0.5rem); z-index: 4;
+    box-shadow: 0 -2px 16px rgb(43 42 44 / 0.10);
+  }
+}

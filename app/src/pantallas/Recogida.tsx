@@ -331,18 +331,6 @@ function PantallaRecogida({ cliente, trabajoId, usuarioId, soloRecibir = false }
 
       {!soloRecibir && (<>
       <div className="bloque">
-        <h2>Recogida</h2>
-        {recogida ? (
-          <p>Recogida anotada <span className={`estado ${CLASE[recogida.estado]}`}>{TEXTO_ESTADO[recogida.estado]}</span></p>
-        ) : trabajo && yaRecogido(trabajo) ? (
-          <p>Ya está recogido.</p>
-        ) : (
-          <button className="boton-grande" disabled={ocupado || (trabajo != null && trabajo.estado !== 'ABIERTO')}
-                  onClick={() => void recoger()}>Registrar recogida</button>
-        )}
-      </div>
-
-      <div className="bloque">
         <h2>Identificar equipos <span className="suave">(opcional)</span></h2>
         {!trabajo ? (
           <p className="suave">Sin los datos del trabajo no se sabe si quedan equipos por identificar. Hazlo al volver la cobertura.</p>
@@ -387,7 +375,7 @@ function PantallaRecogida({ cliente, trabajoId, usuarioId, soloRecibir = false }
                 </>
               )}
               <div className="botones">
-                <button type="submit" className="boton-grande" disabled={ocupado || !modelo.trim() || 'error' in serieFinal}>Anotar equipo</button>
+                <button type="submit" className="boton-grande secundario" disabled={ocupado || !modelo.trim() || 'error' in serieFinal}>Anotar equipo</button>
               </div>
             </form>
           </>
@@ -411,6 +399,19 @@ function PantallaRecogida({ cliente, trabajoId, usuarioId, soloRecibir = false }
           </ul>
         )}
       </div>
+      {/* #288: al final y fijo abajo en el móvil, para tenerlo a mano mientras se identifican equipos. */}
+      <div className="bloque bloque-registrar">
+        <h2>Recogida</h2>
+        {recogida ? (
+          <p>Recogida anotada <span className={`estado ${CLASE[recogida.estado]}`}>{TEXTO_ESTADO[recogida.estado]}</span></p>
+        ) : trabajo && yaRecogido(trabajo) ? (
+          <p>Ya está recogido.</p>
+        ) : (
+          <button className="boton-grande" disabled={ocupado || (trabajo != null && trabajo.estado !== 'ABIERTO')}
+                  onClick={() => void recoger()}>Registrar recogida</button>
+        )}
+      </div>
+
       </>)}
     </section>
   )

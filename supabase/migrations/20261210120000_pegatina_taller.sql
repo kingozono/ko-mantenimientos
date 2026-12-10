@@ -14,16 +14,13 @@ alter table public.equipos
 create unique index equipos_pegatina_unica on public.equipos (numero_serie)
   where numero_serie ~ '^KO-[0-9]{5}$';
 
--- Aviso claro antes del índice: qué equipo ya lleva esa pegatina.
+-- Aviso claro antes del índice, genérico: no dice nada del otro equipo (ni su id, ni su centro, ni su cliente).
 create function public.fn_equipo_pegatina_unica()
 returns trigger language plpgsql security definer set search_path = '' as $$
-declare v_otro bigint;
 begin
-  if new.numero_serie ~ '^KO-[0-9]{5}$' and (tg_op = 'INSERT' or new.numero_serie is distinct from old.numero_serie) then
-    select e.id into v_otro from public.equipos e where e.numero_serie = new.numero_serie and e.id <> new.id limit 1;
-    if v_otro is not null then
-      raise exception 'La pegatina % ya está en otro equipo (equipo %)', substr(new.numero_serie, 4), v_otro;
-    end if;
+  if new.numero_serie ~ '^KO-[0-9]{5}$' and (tg_op = 'INSERT' or new.numero_serie is distinct from old.numero_serie)
+     and exists (select 1 from public.equipos e where e.numero_serie = new.numero_serie and e.id <> new.id) then
+    raise exception 'Esa pegatina ya está en otro equipo. Comprueba el número o usa otra pegatina.';
   end if;
   return new;
 end $$;

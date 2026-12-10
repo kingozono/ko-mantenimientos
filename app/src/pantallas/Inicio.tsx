@@ -86,7 +86,7 @@ export function Inicio({ cliente }: { cliente: SupabaseClient }) {
                     const contenido = <><span className="cifra-valor">{n}</span><span className="cifra-texto">{c.texto}</span>
                       {c.ayuda && <span className="cifra-ayuda">{c.ayuda}</span>}</>
                     return (
-                      <li key={c.clave} className={n === 0 ? 'cero' : undefined}>
+                      <li key={c.clave} className={`cifra-${c.clave}${n === 0 ? ' cero' : ''}`}>
                         {c.a === null ? <div className="cifra-panel">{contenido}</div>
                           : c.a.startsWith('#') ? <a className="cifra-panel" href={c.a}>{contenido}</a>
                           : <Link className="cifra-panel" to={c.a}>{contenido}</Link>}

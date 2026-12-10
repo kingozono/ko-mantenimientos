@@ -1,6 +1,6 @@
 // Las rutas y el menú salen de los ficheros de app/src/rutas: mismas rutas y mismo menú que antes,
 // en el mismo orden y para los mismos roles.
-import { describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import { fireEvent, render, screen, within } from '@testing-library/react'
 import { MemoryRouter } from 'react-router-dom'
 import { MENU, RUTAS, veEnlace } from './registro'
@@ -55,5 +55,36 @@ describe('registro de rutas', () => {
     const nav = screen.getByRole('navigation', { name: 'Principal' })
     expect(within(nav).getByRole('link', { name: 'Taller' }))
       .toHaveAccessibleDescription('Equipos en el taller: terminar, dejar pendiente o rectificar')
+  })
+
+  describe('menú lateral del PC (#288)', () => {
+    afterEach(() => { vi.unstubAllGlobals() })
+    const comoPc = (pc: boolean) => vi.stubGlobal('matchMedia', (q: string) => ({ matches: pc && q.includes('1024'), media: q, addEventListener() {}, removeEventListener() {} }))
+
+    it('con ≥1024 px la nota sale en posición fija junto al enlace (no la recorta el menú), con ratón y con Tab; Escape la oculta', () => {
+      comoPc(true)
+      render(<MemoryRouter><Marco oficina /></MemoryRouter>)
+      const nav = screen.getByRole('navigation', { name: 'Principal' })
+      const salidas = within(nav).getByRole('link', { name: 'Salidas' })
+      const nota = document.getElementById(salidas.getAttribute('aria-describedby')!)!
+      expect(nota.style.position).toBe('')
+      fireEvent.mouseEnter(salidas.parentElement!)
+      expect(nota.style.position).toBe('fixed')
+      expect(nota.textContent).toBe('Preparar la salida del técnico: paradas, citas y equipos')
+      const datos = within(nav).getByRole('link', { name: 'Datos' })
+      const notaDatos = document.getElementById(datos.getAttribute('aria-describedby')!)!
+      fireEvent.focus(datos)
+      expect(notaDatos.style.position).toBe('fixed')
+      fireEvent.keyDown(datos, { key: 'Escape' })
+      expect(datos.parentElement).toHaveClass('sin-ayuda')
+    })
+
+    it('por debajo de 1024 px la nota sigue en su sitio de siempre', () => {
+      comoPc(false)
+      render(<MemoryRouter><Marco oficina /></MemoryRouter>)
+      const salidas = within(screen.getByRole('navigation', { name: 'Principal' })).getByRole('link', { name: 'Salidas' })
+      fireEvent.mouseEnter(salidas.parentElement!)
+      expect(document.getElementById(salidas.getAttribute('aria-describedby')!)!.style.position).toBe('')
+    })
   })
 })

@@ -9,6 +9,7 @@
   - #268 → #245 (mantenimiento en el centro): pruebas en verde, espera el dictamen sobre su último commit. Su migración `20261207180000_mantenimiento_centro.sql` se aplica cuando esté en `main`, con «aprobado mantenimiento_centro» y la copia del día confirmada.
   - #275 → #251 («Materiales y cargos» del técnico y estado real del borrador): pruebas en verde, espera el dictamen. Su migración `20261208110000_borradores_estado.sql` (solo una función de lectura) necesita su propio «aprobado».
   - #277: reparto de IA en `CLAUDE.md` y `DECISIONES.md` (necesita «aprobado»).
+- **Aspecto nuevo (#288, integrado con #289; Claude de trabajo por excepción autorizada):** acciones en azul y botón principal con degradado, rojo solo para logo, vencido, P1/P2 y avisos; menú lateral en PC; cifras en tarjetas; en el móvil del técnico, un botón principal grande por pantalla y «Registrar recogida» fijo abajo. Pendiente de probar por administración (`me-toca`). Logo con su proporción real: #290. Destacar la «parada actual» en la ruta, cuando se decida #283.
 - **Pedido TXT y serie:** el TXT ya lleva la serie 2 en el campo 24. Si un pedido entra en la serie 1, el fallo está en el importador del ERP, no en la app.
 - **Encargos nuevos pedidos por administración (10/12):** número correlativo al dar de alta un centro; «Cerrar salida» pasa a «Fin de salida · regreso al taller» con confirmación si quedan paradas sin registrar; comprobar en «Preparar pedidos» que el precio propuesto es neto (decisión del 01/12); fecha de «Preparar salida» (mañana por defecto) con aviso claro o permitir hoy. Para decidir: etiqueta propia «KO-0001…» para equipos sin número de serie legible; la parada sigue ofreciendo «Registrar recogida» después de registrarla.
 
@@ -132,7 +133,7 @@ Las pantallas de avisos (#114) y preparación de pedidos (#118) están integrada
 ## Te toca a ti (administración)
 
 1. Probar en incógnito las cuentas de oficina y de técnico (#21, #22, #23).
-2. Probar por tandas las pantallas marcadas «me toca».
+2. Probar por tandas las pantallas marcadas «me toca». Ahora, sobre todo, el aspecto nuevo (#288) en PC y en el móvil del técnico, y que el botón azul se lea bien al sol.
 3. Soporte del ERP: preguntar por la serie de los pedidos importados (entran en la serie 1; deben ir en la 2). Dar el visto bueno para cerrar #53.
 4. Borrar en el ERP el pedido de prueba y los TXT de prueba.
 5. En GitHub, poner `pruebas-app` como comprobación obligatoria de `main`.

@@ -139,6 +139,7 @@ insert into k values ('t3', public.fn_trabajo_abrir('00000000-0000-0000-0000-000
   array[(select id from public.equipos where numero_serie = 'M-001'), (select id from public.equipos where numero_serie = 'M-002'),
         (select id from public.equipos where numero_serie = 'M-003')]));
 do $$ begin
+  perform public.fn_trabajo_recoger('00000000-0000-0000-0000-0000000c0509', (select v from k where n='t3'), date '2026-12-04');
   perform public.fn_trabajo_equipo_terminar('00000000-0000-0000-0000-0000000c0502',
     (select te.id from public.trabajo_equipos te join public.equipos e on e.id = te.equipo_id where e.numero_serie = 'M-001'), date '2026-12-04');
   perform public.fn_trabajo_equipo_terminar('00000000-0000-0000-0000-0000000c0503',

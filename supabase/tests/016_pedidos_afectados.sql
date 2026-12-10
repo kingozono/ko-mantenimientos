@@ -26,6 +26,8 @@ select is((select count(*)::int from public.v_pedidos_afectados), 0, '1. sin cam
 
 -- Se rectifica un equipo del trabajo 1 («ahora», después de generar)
 do $$ begin
+  -- 10/12/2026: en un trabajo de taller, el equipo se recoge antes de terminarlo.
+  perform public.fn_trabajo_recoger('00000000-0000-0000-0000-00000000e029', (select v from k where n='t1'), date '2026-12-02');
   perform public.fn_trabajo_equipo_terminar('00000000-0000-0000-0000-00000000e020',
     (select id from public.trabajo_equipos where trabajo_id = (select v from k where n='t1')), date '2026-12-02', 1);
   perform public.fn_rectificar('00000000-0000-0000-0000-00000000e021', 'trabajo_equipos',

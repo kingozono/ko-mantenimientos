@@ -21,17 +21,19 @@ KO-MTO: app web de mantenimientos (Supabase + web en Cloudflare). Lee `docs/DECI
 
 ## Flujo (desde el 10/12/2026: Claude personal implementa, integra y aplica)
 
-Reparto: **Claude personal** implementa, integra y aplica; **Dot (ChatGPT personal)** es el revisor independiente; **Gemini** hace las pruebas en la app y en el simulador; Claude de trabajo está en pausa. Codex sigue como revisor de apoyo no vinculante (`AGENTS.md`).
+Reparto: **Claude personal** implementa, integra y aplica; **Dot (ChatGPT personal)** es el revisor independiente habitual (con revisor alternativo si contribuyó al PR, paso 2); **Gemini** hace las pruebas en la app y en el simulador; Claude de trabajo está en pausa. Codex sigue como revisor de apoyo no vinculante (`AGENTS.md`).
 
 1. Encargo → comentario «lo coge la cuenta personal» → rama → cambio + pruebas → PR (`Closes #n`).
-2. Esperar Actions (`guardia-datos`, `pruebas-bd`, `pruebas-app`) y el dictamen del revisor independiente, **Dot (ChatGPT personal)**, sobre el **último commit**: publica `Dictamen sobre <SHA completo>: APROBABLE` o `NO APROBABLE`. Cuando un PR está listo, se deja en él el encargo, el SHA completo, las comprobaciones hechas y una «Guía de prueba para Gemini».
+2. Esperar Actions (`guardia-datos`, `pruebas-bd`, `pruebas-app`) y el dictamen del revisor independiente sobre el **último commit**, publicado como `Dictamen sobre <SHA completo>: APROBABLE` o `NO APROBABLE`. Cuando un PR está listo, se deja en él el encargo, el SHA completo, las comprobaciones hechas y una «Guía de prueba para Gemini».
+   - **Revisor habitual:** Dot (ChatGPT personal).
+   - **Revisor alternativo:** si Dot ha contribuido al PR (código, texto o una propuesta incorporada, más allá de señalar hallazgos), dictamina otra persona u otra sesión de IA que no haya contribuido a ese PR, designada por administración en el propio PR. Su dictamen, con el mismo formato y sobre el último commit, cuenta igual que el de Dot para integrar y para aplicar migraciones; ninguna otra condición cambia.
 3. Si hay P0/P1: corregir, responder al comentario, resolver la conversación y pedir de nuevo la revisión independiente del último commit. Máximo 3 vueltas; si persiste, decisión para administración en 5 líneas con las dos posturas.
 4. **Claude personal integra** (squash) solo si se cumplen las cuatro condiciones:
    - pruebas en verde;
-   - Dot publicó APROBABLE sobre el último commit, sin P0/P1;
+   - el revisor independiente que corresponde (Dot, o el alternativo si Dot contribuyó al PR) publicó APROBABLE sobre el último commit, sin P0/P1;
    - todas las conversaciones resueltas;
    - para cualquier cambio sujeto a «aprobado», consta el permiso expreso de administración.
-5. **Claude personal aplica** cada migración en producción solo con las cuatro cosas: el PR integrado en `main`, el APROBABLE de Dot sobre el último commit, el «aprobado» expreso de administración para esa migración y la copia del día confirmada. Texto idéntico al de `main`. Después pasa el asesor de seguridad y anota el resultado en el encargo. La IA no usa `ko-mantenimientos-pruebas`.
+5. **Claude personal aplica** cada migración en producción solo con las cuatro cosas: el PR integrado en `main`, el APROBABLE del revisor independiente que corresponde sobre el último commit, el «aprobado» expreso de administración para esa migración y la copia del día confirmada. Texto idéntico al de `main`. Después pasa el asesor de seguridad y anota el resultado en el encargo. La IA no usa `ko-mantenimientos-pruebas`.
 6. **Gemini** prueba en la vista previa o en el simulador con la guía del PR y deja el resultado; no dice «validado».
 7. Cierra el encargo con: qué se hizo, qué se probó y dónde, y qué falta. `docs/ESTADO.md` al día.
 

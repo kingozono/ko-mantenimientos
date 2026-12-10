@@ -4,7 +4,7 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
 import type { SupabaseClient } from '@supabase/supabase-js'
 import { sumarDias } from '../lib/fechas'
-import { cargarRuta, enlaceMapas, enlaceTelefono, guardarCopia, hoyEnEspana, leerCopia, trabajoDeParada, type Accion, type Parada, type Ruta } from '../lib/ruta'
+import { cargarRuta, enlaceMapas, enlaceTelefono, guardarCopia, hoyEnEspana, leerCopia, progresoParada, trabajoDeParada, type Accion, type Parada, type Ruta } from '../lib/ruta'
 import { fechaCorta } from '../lib/vencimientos'
 import { TituloSeccion } from '../componentes/ui/Seccion'
 import { Insignia, type TonoInsignia } from '../componentes/ui/Piezas'
@@ -131,6 +131,13 @@ export function RutaDia({ cliente, usuarioId, tecnico = '', etiqueta = 'Tu ruta'
     return p.confirmacion === 'APLAZADA' || (a != null && a.estado !== 'RECHAZADA')
   }
   const activas = ruta.paradas.filter((p) => !aplazadaEfectiva(p))
+  // #283: hecha = recogida o entrega registrada entera; la «siguiente» es la primera activa sin hacer de una salida abierta.
+  const hecha = (p: Parada) => {
+    const r = trabajoDeParada(p)
+    return r.tipo === 'uno' && progresoParada(p.accion, p.trabajos?.find((t) => t.id === r.id))?.completa === true
+  }
+  const salidaAbiertaDe = (p: Parada) => !['CERRADA', 'ANULADA'].includes(ruta.salidas.find((s) => s.id === p.salida_id)?.estado ?? '')
+  const siguiente = ruta.paradas.find((p) => !aplazadaEfectiva(p) && !hecha(p) && salidaAbiertaDe(p))?.id ?? null
   return (
     <section className="ruta">
       <div className="titulo-con-accion">
@@ -164,11 +171,13 @@ export function RutaDia({ cliente, usuarioId, tecnico = '', etiqueta = 'Tu ruta'
               const tel = enlaceTelefono(p.telefono)
               const movil = enlaceTelefono(p.telefono_movil)
               return (
-                <li key={p.id} className={`parada${aplazada ? ' aplazada' : ''}`} aria-label={`Parada ${i + 1}`}>
+                <li key={p.id} className={`parada${aplazada ? ' aplazada' : ''}${hecha(p) ? ' hecha' : ''}${p.id === siguiente ? ' siguiente' : ''}`}
+                    aria-label={`Parada ${i + 1}`} aria-current={p.id === siguiente ? 'step' : undefined}>
                   <div className="parada-cabeza">
                     <span className="parada-num" aria-hidden="true">{i + 1}</span>
                     <div>
                       <div className="parada-accion">
+                        {p.id === siguiente && <span className="parada-siguiente">Siguiente</span>}
                         <span>{ACCION[p.accion]}{p.cita_hora ? ` · ${p.cita_hora.slice(0, 5)}` : ''}</span>
                         {CONFIRMACION[p.confirmacion] && <Insignia tono={CONFIRMACION[p.confirmacion].tono}>{CONFIRMACION[p.confirmacion].texto}</Insignia>}
                       </div>
@@ -251,8 +260,19 @@ function BotonesTrabajo({ parada: p }: { parada: Parada }) {
   const ruta = (id: number) => centro ? `/trabajos/${id}/centro?parada=${p.id}` : `/trabajos/${id}/${recogida ? 'recogida' : 'entrega'}`
   const r = trabajoDeParada(p)
   switch (r.tipo) {
-    case 'uno':
-      return <Link className="boton accion-visita" to={ruta(r.id)}><Icono nombre="furgoneta" />{texto}</Link>
+    case 'uno': {
+      // #283 (opción B): lo ya registrado se ve en la parada y el botón sigue, porque a veces va en dos tandas.
+      const prog = progresoParada(p.accion, p.trabajos?.find((t) => t.id === r.id))
+      if (!prog) return <Link className="boton accion-visita" to={ruta(r.id)}><Icono nombre="furgoneta" />{texto}</Link>
+      return (
+        <>
+          <p className={`parada-progreso${prog.completa ? ' completa' : ''}`} role="status">{prog.texto}</p>
+          <Link className={`boton accion-visita${prog.completa ? ' secundario' : ''}`} to={ruta(r.id)}>
+            <Icono nombre="furgoneta" />{prog.completa ? 'Ver o corregir' : 'Registrar más'}
+          </Link>
+        </>
+      )
+    }
     case 'varios':
       return (
         <div className="parada-elegir-trabajo" role="group" aria-label={`Elegir trabajo para ${texto.toLowerCase()}`}>

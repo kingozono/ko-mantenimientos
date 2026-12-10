@@ -40,3 +40,17 @@ describe('trabajoDeParada (#236)', () => {
     expect(trabajoDeParada({ trabajo_id: null })).toEqual({ tipo: 'sin_datos' })
   })
 })
+
+describe('progresoParada (#283, opción B)', () => {
+  it('recogida y entrega, con y sin total; nada si no hay nada registrado o no hay datos', async () => {
+    const { progresoParada } = await import('./ruta')
+    const t = { id: 1, tipo: 'MANTENIMIENTO' as const }
+    expect(progresoParada('RECOGIDA', { ...t, total: 3, recogidos: 2, entregados: 0 })).toEqual({ texto: 'Recogida registrada (2 de 3)', completa: false })
+    expect(progresoParada('RECOGIDA', { ...t, total: 2, recogidos: 2, entregados: 0 })).toEqual({ texto: 'Recogida registrada (2 de 2)', completa: true })
+    expect(progresoParada('ENTREGA', { ...t, total: 3, recogidos: 3, entregados: 1 })).toEqual({ texto: 'Entrega registrada (1 de 3)', completa: false })
+    expect(progresoParada('RECOGIDA', { ...t, total: null, recogidos: 1, entregados: 0 })).toEqual({ texto: 'Recogida registrada (1)', completa: false })
+    expect(progresoParada('RECOGIDA', { ...t, total: 3, recogidos: 0, entregados: 0 })).toBeNull()
+    expect(progresoParada('RECOGIDA', t)).toBeNull()
+    expect(progresoParada('MANTENIMIENTO_CENTRO', { ...t, total: 3, recogidos: 3, entregados: 3 })).toBeNull()
+  })
+})

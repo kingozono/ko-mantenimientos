@@ -67,6 +67,46 @@ describe('Ruta del día', () => {
     expect(within(p1).getByRole('link', { name: 'Registrar recogida' })).toHaveAttribute('href', '/trabajos/21/recogida')
   })
 
+  it('#283 (opción B): con parte recogida, la parada lo dice y sigue ofreciendo registrar más; es la siguiente', async () => {
+    montar({ tablas: { ...tablasRuta(),
+      trabajo_equipos: [
+        { trabajo_id: 21, cantidad: 1, situacion: 'RECOGIDO', anulado: false },
+        { trabajo_id: 21, cantidad: 1, situacion: 'EN_TALLER', anulado: false },
+        { trabajo_id: 21, cantidad: 1, situacion: 'EN_CLIENTE', anulado: false },
+      ],
+      v_trabajos_progreso: [{ trabajo_id: 21, alcance_vigente: 3 }] } })
+    await screen.findByRole('heading', { name: 'Ruta del 02/12/2026' })
+    const [p1] = paradas()
+    expect(within(p1).getByRole('status')).toHaveTextContent('Recogida registrada (2 de 3)')
+    expect(within(p1).getByRole('link', { name: 'Registrar más' })).toHaveAttribute('href', '/trabajos/21/recogida')
+    expect(p1).toHaveClass('siguiente')
+    expect(p1).toHaveAttribute('aria-current', 'step')
+  })
+
+  it('#283: recogida entera → parada hecha («Ver o corregir») y la siguiente pasa a la próxima sin hacer', async () => {
+    montar({ tablas: { ...tablasRuta(),
+      trabajo_equipos: [
+        { trabajo_id: 21, cantidad: 2, situacion: 'EN_TALLER', anulado: false },
+        { trabajo_id: 21, cantidad: 1, situacion: 'EN_CLIENTE', anulado: true },
+      ],
+      v_trabajos_progreso: [{ trabajo_id: 21, alcance_vigente: 2 }] } })
+    await screen.findByRole('heading', { name: 'Ruta del 02/12/2026' })
+    const [p1, p2] = paradas()
+    expect(within(p1).getByRole('status')).toHaveTextContent('Recogida registrada (2 de 2)')
+    expect(within(p1).getByRole('link', { name: 'Ver o corregir' })).toHaveAttribute('href', '/trabajos/21/recogida')
+    expect(p1).toHaveClass('hecha')
+    expect(p1).not.toHaveClass('siguiente')
+    expect(p2).toHaveClass('siguiente')
+  })
+
+  it('#283: sin nada registrado, el botón de siempre', async () => {
+    montar({ tablas: { ...tablasRuta(), trabajo_equipos: [{ trabajo_id: 21, cantidad: 3, situacion: 'EN_CLIENTE', anulado: false }] } })
+    await screen.findByRole('heading', { name: 'Ruta del 02/12/2026' })
+    const [p1] = paradas()
+    expect(within(p1).getByRole('link', { name: 'Registrar recogida' })).toBeInTheDocument()
+    expect(within(p1).queryByText(/Recogida registrada/)).toBeNull()
+  })
+
   it('#236: varios trabajos abiertos del plan → no elige solo: un botón por trabajo y aviso', async () => {
     const tablas = tablasRuta()
     tablas.trabajos.push({ id: 22, plan_id: '9001-01-01', tipo: 'REPARACION', estado: 'ABIERTO' })

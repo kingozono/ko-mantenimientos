@@ -40,7 +40,22 @@ export type Parada = {
   aplazada_notas?: string | null
 }
 
-export type TrabajoParada = { id: number; tipo: 'MANTENIMIENTO' | 'REPARACION' }
+export type TrabajoParada = {
+  id: number; tipo: 'MANTENIMIENTO' | 'REPARACION'
+  /** Progreso (#283, opción B): equipos del trabajo (alcance o, sin él, los anotados), cuántos ya no están en
+   *  el cliente (recogidos o más allá) y cuántos entregados. Sin el dato (copia antigua o fallo de lectura), no se muestra. */
+  total?: number | null; recogidos?: number; entregados?: number
+}
+
+/** Línea de progreso de una parada de recogida o entrega (#283, opción B), o null si no hay nada registrado. */
+export function progresoParada(accion: Accion, t: TrabajoParada | undefined): { texto: string; completa: boolean } | null {
+  if (!t || t.recogidos === undefined) return null
+  const hechos = accion === 'ENTREGA' ? (t.entregados ?? 0) : accion === 'RECOGIDA' ? t.recogidos : null
+  if (hechos === null || hechos <= 0) return null
+  const total = t.total ?? null
+  const que = accion === 'ENTREGA' ? 'Entrega registrada' : 'Recogida registrada'
+  return { texto: total ? `${que} (${hechos} de ${total})` : `${que} (${hechos})`, completa: total != null && hechos >= total }
+}
 
 /** A qué trabajo lleva el botón de recogida o entrega de una parada (#236). Nunca se elige uno
  *  al azar: con varios abiertos, el técnico elige; con el enlazado cerrado o ajeno, no hay botón. */
@@ -143,8 +158,9 @@ export async function cargarRuta(cliente: SupabaseClient, tecnicoId: string, fec
     ? comprobar(await cliente.from('trabajos').select('id, plan_id, tipo')
         .in('plan_id', planesConTrabajo).eq('estado', 'ABIERTO').order('id')) as (TrabajoParada & { plan_id: string })[]
     : []
+  const progreso = await leerProgreso(cliente, abiertos.map((t) => Number(t.id)))
   const trabajosDe = (plan: string): TrabajoParada[] =>
-    abiertos.filter((t) => t.plan_id === plan).map((t) => ({ id: Number(t.id), tipo: t.tipo }))
+    abiertos.filter((t) => t.plan_id === plan).map((t) => ({ id: Number(t.id), tipo: t.tipo, ...(progreso.get(Number(t.id)) ?? {}) }))
 
   const ordenSalida = new Map(salidas.map((s, i) => [s.id, i]))
   const paradas = filas
@@ -168,6 +184,30 @@ export async function cargarRuta(cliente: SupabaseClient, tecnicoId: string, fec
     .sort((a, b) => (ordenSalida.get(a.salida_id)! - ordenSalida.get(b.salida_id)!) || a.orden - b.orden)
 
   return { fecha, salidas, paradas, leida_en: new Date().toISOString(), posponerDisponible }
+}
+
+/** Progreso de recogida y entrega de los trabajos abiertos (#283). Si la lectura falla, la ruta sigue sin él. */
+async function leerProgreso(cliente: SupabaseClient, ids: number[]): Promise<Map<number, Pick<TrabajoParada, 'total' | 'recogidos' | 'entregados'>>> {
+  const res = new Map<number, Pick<TrabajoParada, 'total' | 'recogidos' | 'entregados'>>()
+  if (!ids.length) return res
+  try {
+    const [equipos, alcance] = await Promise.all([
+      cliente.from('trabajo_equipos').select('trabajo_id, cantidad, situacion').in('trabajo_id', ids).eq('anulado', false).then(comprobar),
+      cliente.from('v_trabajos_progreso').select('trabajo_id, alcance_vigente').in('trabajo_id', ids).then(comprobar),
+    ]) as unknown as [{ trabajo_id: number; cantidad: number | null; situacion: string }[], { trabajo_id: number; alcance_vigente: number | null }[]]
+    for (const id of ids) {
+      const filas = (equipos ?? []).filter((e) => Number(e.trabajo_id) === id)
+      const suma = (f: typeof filas) => f.reduce((n, e) => n + (Number(e.cantidad) || 1), 0)
+      const anotados = suma(filas)
+      const alc = (alcance ?? []).find((a) => Number(a.trabajo_id) === id)?.alcance_vigente ?? null
+      res.set(id, {
+        total: alc ?? (anotados || null),
+        recogidos: suma(filas.filter((e) => e.situacion !== 'EN_CLIENTE')),
+        entregados: suma(filas.filter((e) => e.situacion === 'ENTREGADO')),
+      })
+    }
+  } catch { /* sin progreso: la parada se ve como antes */ }
+  return res
 }
 
 // ----------------------------------------------------------------- copia en el móvil (sin cobertura)

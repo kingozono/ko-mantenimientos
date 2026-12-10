@@ -40,3 +40,13 @@
 
 .ruta-dia-selector { display: flex; flex-wrap: wrap; gap: .5rem; align-items: center; margin: .5rem 0 1rem; }
 .ruta-dia-selector input[type="date"] { min-height: 44px; }
+
+/* #283 (opción B) y #288: lo registrado se ve en la parada; la hecha, discreta con check; la siguiente, destacada. */
+.parada-progreso { margin: 0; padding: 0.5rem 0.75rem; border-radius: 10px; background: var(--color-aviso-fondo); color: var(--color-aviso); font-weight: var(--peso-titulo); }
+.parada-progreso.completa { background: var(--color-ok-fondo); color: var(--color-ok); }
+.parada-progreso.completa::before { content: '✓ '; }
+.parada.hecha { background: var(--color-fondo); }
+.parada.hecha .parada-num { background: var(--color-ok); }
+.parada.siguiente { border: 2px solid var(--color-accion); box-shadow: 0 6px 20px rgb(43 42 44 / 0.08); }
+.parada.siguiente .parada-num { background: var(--color-accion); }
+.parada-siguiente { display: inline-block; padding: 0.1rem 0.5rem; border-radius: 999px; background: var(--color-accion); color: #fff; letter-spacing: 0.06em; }

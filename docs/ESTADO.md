@@ -1,6 +1,16 @@
 # Estado · KO-MTO
 
-**Actualizado:** 08/12/2026 · **Fase actual:** cierre de la fase 1 y fase 2 en marcha · Plan: `docs/PLAN.md` · Tablero: https://github.com/users/kingozono/projects/1
+**Actualizado:** 10/12/2026 · **Fase actual:** cierre de la fase 1 y fase 2 en marcha · Plan: `docs/PLAN.md` · Tablero: https://github.com/users/kingozono/projects/1
+
+## Situación del 10/12
+
+- **Reparto de IA (decisión de administración del 10/12):** Claude personal implementa, integra (squash) y aplica las migraciones; Dot (ChatGPT personal) es el revisor independiente; Gemini prueba en la app y en el simulador; Claude de trabajo, en pausa. El cambio de la sección «Flujo» de `CLAUDE.md` y la fila de `DECISIONES.md` van en el PR #277, que necesita «aprobado» para integrarse.
+- **PR abiertos:**
+  - #268 → #245 (mantenimiento en el centro): pruebas en verde, espera el dictamen sobre su último commit. Su migración `20261207180000_mantenimiento_centro.sql` se aplica cuando esté en `main`, con «aprobado mantenimiento_centro» y la copia del día confirmada.
+  - #275 → #251 («Materiales y cargos» del técnico y estado real del borrador): pruebas en verde, espera el dictamen. Su migración `20261208110000_borradores_estado.sql` (solo una función de lectura) necesita su propio «aprobado».
+  - #277: reparto de IA en `CLAUDE.md` y `DECISIONES.md` (necesita «aprobado»).
+- **Pedido TXT y serie:** el TXT ya lleva la serie 2 en el campo 24. Si un pedido entra en la serie 1, el fallo está en el importador del ERP, no en la app.
+- **Encargos nuevos pedidos por administración (10/12):** número correlativo al dar de alta un centro; «Cerrar salida» pasa a «Fin de salida · regreso al taller» con confirmación si quedan paradas sin registrar; comprobar en «Preparar pedidos» que el precio propuesto es neto (decisión del 01/12); fecha de «Preparar salida» (mañana por defecto) con aviso claro o permitir hoy. Para decidir: etiqueta propia «KO-0001…» para equipos sin número de serie legible; la parada sigue ofreciendo «Registrar recogida» después de registrarla.
 
 ## Situación del 08/12
 
@@ -14,11 +24,10 @@
   - `20261207160000_recibir_taller.sql` (08/12). Orígenes: cliente en persona, mensajería del cliente, recogida de nuestra agencia, otro. «Lo trae el técnico» no está incluido.
   - `20261207170000_entrega_fecha.sql` (08/12).
   - **Pendiente:** `20261207180000_mantenimiento_centro.sql`. Se aplica cuando #268 esté en `main` y administración escriba «aprobado mantenimiento_centro» con la copia del día confirmada.
-- **Reparto de IA (desde el 08/12):** Claude personal programa todos los encargos. Claude de trabajo apoya: integra, aplica lo autorizado, mantiene `ESTADO.md` y `DECISIONES.md` y cierra encargos; no programa encargos nuevos. Gemini revisa y prueba. La sección «Flujo» de `CLAUDE.md` todavía nombra a ChatGPT personal como revisor: cambiarla necesita «aprobado» de administración.
+- **Reparto de IA del 08/12 (provisional, sustituido el 10/12):** Claude personal programaba; Claude de trabajo integraba y aplicaba; ChatGPT personal dictaminaba; Gemini probaba.
 - **Pruebas funcionales pendientes de administración (no validadas):**
   - Del 07–08/12: #235 posponer (ruta del móvil y «Confirmar visitas»), #238 recibir en taller (completo y parcial, técnico y oficina), #247 fecha de entrega (ayer; más de 30 días como oficina y como administración) y entregas por oficina desde Equipos, #261 «Entregados», #266 franja «Ver como» en el móvil, #271 simulador (y comparación con un Android real a 320/360 px), y #245 cuando se integre.
   - Anteriores: #236, #237, #243, #246, #248, #252, #253, #255, #153 mediciones, #228 «Presupuesto» en la ruta, piloto Android #37/#30/#41.
-- **Observación para decidir:** después de registrar una recogida, la parada de la ruta sigue ofreciendo «Registrar recogida» (también en producción). Si es un fallo, hace falta un encargo.
 
 ## Situación del 07/12 (tarde)
 
@@ -108,13 +117,16 @@ Las pantallas de avisos (#114) y preparación de pedidos (#118) están integrada
 |---|---|---|
 | #38 | Historial de albaranes (para proponer precios) | Falta la exportación del ERP con la columna «Envío» |
 | #245 | Mantenimiento en el centro desde la ruta | PR #268, esperando dictamen; después, migración con «aprobado» |
+| #251 | «Materiales y cargos» del técnico y estado del borrador | PR #275, esperando dictamen; después, migración con «aprobado» |
 | #239 | Averías y facturación | En espera (criterios decididos el 07/12) |
 
-## Reparto de trabajo (desde el 08/12/2026)
+## Reparto de trabajo (desde el 10/12/2026)
 
-- **Claude personal**: programa todos los encargos (cambio + pruebas + PR) y corrige los P0/P1 de los dictámenes.
-- **Claude de trabajo**: apoyo. Integra por squash cuando se cumplen las condiciones de `CLAUDE.md`, aplica las migraciones autorizadas (cada una con su «aprobado» y la copia del día), mantiene `ESTADO.md` y `DECISIONES.md` y cierra encargos. No programa encargos nuevos. Un conflicto que no sea trivial se deja comentado en el PR para Claude personal.
-- **Gemini**: revisa y prueba. La sección «Flujo» de `CLAUDE.md` todavía nombra a ChatGPT personal como revisor: pendiente de cambio con «aprobado».
+- **Claude personal**: implementa todos los encargos (cambio + pruebas + PR), corrige los P0/P1, integra por squash cuando se cumplen las condiciones de `CLAUDE.md` y aplica las migraciones en producción (cada una con el PR en `main`, APROBABLE sobre el último commit, «aprobado» expreso y copia del día; después, asesor de seguridad anotado en el encargo).
+- **Dot (ChatGPT personal)**: revisor independiente; publica `Dictamen sobre <SHA completo>: APROBABLE` o `NO APROBABLE` en el PR.
+- **Gemini**: pruebas en la vista previa y en el simulador con la «Guía de prueba para Gemini» de cada PR; no dictamina ni dice «validado».
+- **Codex**: revisor de apoyo no vinculante.
+- **Claude de trabajo**: en pausa.
 - **Administración**: decide, aprueba lo que exige «aprobado» y prueba las pantallas por tandas.
 
 ## Te toca a ti (administración)

@@ -90,6 +90,10 @@ button.secundario:hover, .boton.secundario:hover { background: var(--color-marca
   .marco.tecnico .contenido { padding-bottom: calc(var(--alto-barra-inferior) + 1rem + env(safe-area-inset-bottom)); }
   .marco.tecnico .cabecera-derecha { margin-left: auto; }
   .marco:not(.tecnico) .cabecera nav { margin-left: 0; width: 100%; overflow-x: auto; flex-wrap: nowrap; order: 3; }
+  /* #286: en administración y oficina, «Ver como», «Simular móvil» y «Cerrar sesión» pasan a otra línea
+     antes que salirse de la pantalla (a 360 px medían 368 px y la página quedaba más ancha que el móvil). */
+  .marco:not(.tecnico) .cabecera-derecha { flex-wrap: wrap; row-gap: 0.4rem; min-width: 0; max-width: 100%; margin-left: auto; justify-content: flex-end; }
+  .marco:not(.tecnico) .cabecera-derecha select { max-width: 10rem; }
   .marca-app { display: none; }
 }
 
@@ -227,6 +231,8 @@ button.secundario:hover, .boton.secundario:hover { background: var(--color-marca
   .lista td, .lista tbody tr:last-child td { border: 0; padding: 0.2rem 0; display: flex; justify-content: space-between; gap: 1rem; text-align: right; }
   .lista td::before { content: attr(data-etiqueta); color: var(--color-suave); font-size: 0.85rem; text-align: left; }
   .lista .num { text-align: right; }
+  /* #286: «Abrir» y demás enlaces de una tarjeta con un blanco táctil de 44 px (antes 58 × 22 px). */
+  .lista .enlace-ver { display: inline-flex; align-items: center; justify-content: flex-end; min-height: 44px; min-width: 44px; padding: 0 0.25rem 0 0.75rem; }
 }
 @media (max-width: 720px) { .lista td .valor { text-align: right; } }
 

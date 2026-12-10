@@ -220,7 +220,7 @@ export function RutaDia({ cliente, usuarioId, tecnico = '', etiqueta = 'Tu ruta'
                     </div>
                   )}
                   <div className="parada-botones">
-                    {(p.accion === 'RECOGIDA' || p.accion === 'ENTREGA') && !aplazada && (
+                    {(p.accion === 'RECOGIDA' || p.accion === 'ENTREGA' || p.accion === 'MANTENIMIENTO_CENTRO') && !aplazada && (
                       ruta.salidas.find((s) => s.id === p.salida_id)?.estado === 'CERRADA'
                         ? <p className="suave pequeno">Salida cerrada: no hay nada que registrar aquí.</p>
                         : <BotonesTrabajo parada={p} />
@@ -245,8 +245,10 @@ const TIPO_TRABAJO: Record<string, string> = { MANTENIMIENTO: 'mantenimiento', R
  *  abierto del plan; con varios, elige el técnico; con ninguno, o con el enlazado ya cerrado, solo un aviso. */
 function BotonesTrabajo({ parada: p }: { parada: Parada }) {
   const recogida = p.accion === 'RECOGIDA'
-  const texto = recogida ? 'Registrar recogida' : 'Registrar entrega'
-  const ruta = (id: number) => `/trabajos/${id}/${recogida ? 'recogida' : 'entrega'}`
+  const centro = p.accion === 'MANTENIMIENTO_CENTRO'
+  const texto = centro ? 'Registrar mantenimiento' : recogida ? 'Registrar recogida' : 'Registrar entrega'
+  // #245: en el centro, la pantalla del mantenimiento sabe de qué parada viene (para posponerla si no se hace).
+  const ruta = (id: number) => centro ? `/trabajos/${id}/centro?parada=${p.id}` : `/trabajos/${id}/${recogida ? 'recogida' : 'entrega'}`
   const r = trabajoDeParada(p)
   switch (r.tipo) {
     case 'uno':
@@ -267,6 +269,6 @@ function BotonesTrabajo({ parada: p }: { parada: Parada }) {
     case 'enlazado_no_valido':
       return <p className="aviso-linea">El trabajo de esta parada ya no está abierto o no es tuyo: avisa a la oficina.</p>
     case 'sin_datos':
-      return <p className="aviso-linea">Actualiza la ruta con cobertura para {recogida ? 'registrar la recogida' : 'registrar la entrega'}.</p>
+      return <p className="aviso-linea">Actualiza la ruta con cobertura para {texto.toLowerCase()}.</p>
   }
 }

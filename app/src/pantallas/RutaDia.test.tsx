@@ -119,6 +119,15 @@ describe('Ruta del día', () => {
     expect(within(p1).getByText('Salida cerrada: no hay nada que registrar aquí.')).toBeInTheDocument()
   })
 
+  it('#245: parada de mantenimiento en el centro → «Registrar mantenimiento» a su pantalla, con la parada', async () => {
+    const tablas = tablasRuta()
+    tablas.paradas.find((p) => p.id === 53)!.confirmacion = 'CONFIRMADA'
+    tablas.trabajos.push({ id: 31, plan_id: '9001-03-01', tipo: 'MANTENIMIENTO', estado: 'ABIERTO' })
+    montar({ tablas })
+    await screen.findByRole('heading', { name: 'Ruta del 02/12/2026' })
+    expect(within(paradas()[2]).getByRole('link', { name: 'Registrar mantenimiento' })).toHaveAttribute('href', '/trabajos/31/centro?parada=53')
+  })
+
   it('#235: sin migración, la ruta conserva la recogida pero no ofrece la acción nueva', async () => {
     montar({ paradasSinMotivo: true })
     await screen.findByRole('heading', { name: 'Ruta del 02/12/2026' })

@@ -302,6 +302,14 @@ export function inicioAlta(campos: Campo[]): Record<string, string> {
  * Datos de un alta: los campos rellenos que la persona ha tocado y los obligatorios sin valor por
  * defecto. Lo que no se toca no se envía: la base de datos pone su valor por defecto.
  */
+/** Número del centro siguiente del cliente (#278): el mayor + 1, con 2 cifras; '01' si no tiene ninguno.
+ *  Cuentan también los centros de baja (no se reutilizan números). null si ya llega a 99. */
+export function siguienteNumeroCentro(numeros: unknown[]): string | null {
+  const n = numeros.map((x) => String(x ?? '')).filter((x) => /^\d+$/.test(x)).map(Number)
+  const siguiente = (n.length ? Math.max(...n) : 0) + 1
+  return siguiente > 99 ? null : String(siguiente).padStart(2, '0')
+}
+
 export function datosAlta(campos: Campo[], textos: Record<string, string>, tocados: ReadonlySet<string>):
   { datos: Fila } | { error: string } {
   const datos: Fila = {}

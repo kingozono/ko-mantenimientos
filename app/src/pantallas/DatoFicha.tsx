@@ -14,6 +14,7 @@ import {
   CAMPOS_CORRECCION, DEF, ETIQUETA_CORRECCION, aTexto, camposDe, crear, datosAlta, diferencias, editar, inicioAlta,
   esCambioAjeno, esTabla, leerHijos, leerHistorial, leerPropuestas, textoBaja, leerRegistro, listar, mostrar, proponer,
   type Campo, type CampoCorreccion, type EntradaHistorial, type Fila, type Tabla,
+  siguienteNumeroCentro,
 } from '../lib/datosMaestros'
 import { ClaveGuardado, GuardadoPendiente, esRechazoDefinitivo, textoError } from '../lib/escritura'
 import { codigoPropuesto } from '../lib/zonasArbol'
@@ -404,6 +405,24 @@ function Alta({ cliente, perfil, tabla, padre, inicial }: {
   const [ocupado, setOcupado] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [equiposCentro, setEquiposCentro] = useState<Fila[]>([])
+  // #278: números de los centros del cliente (también los de baja) para proponer el siguiente.
+  const [numerosCliente, setNumerosCliente] = useState<string[] | null>(null)
+
+  useEffect(() => {
+    if (tabla !== 'centros' || !padre) return
+    let vivo = true
+    leerHijos(cliente, 'clientes', padre).then((hijos) => {
+      if (!vivo) return
+      const nums = (hijos.find((h) => h.tabla === 'centros')?.filas ?? []).map((f) => String(f.numero ?? ''))
+      setNumerosCliente(nums)
+      const sig = siguienteNumeroCentro(nums)
+      if (sig) {
+        setTextos((t) => (t.numero ? t : { ...t, numero: sig }))
+        setTocados((t) => new Set([...t, 'numero']))
+      }
+    }).catch(() => { /* la propuesta es una ayuda: sin ella, el número se escribe a mano */ })
+    return () => { vivo = false }
+  }, [cliente, padre, tabla])
 
   useEffect(() => {
     if (tabla !== 'equipos' || !padre) return
@@ -431,6 +450,8 @@ function Alta({ cliente, perfil, tabla, padre, inicial }: {
   if (padre && filaPadre === null) return <section><h1>Nuevo {def.singular}</h1><p className="error">No existe el {DEF[tablaPadre].singular} {padre}.</p></section>
 
   const repetidos = tabla === 'equipos' ? mismaSerie(equiposCentro, textos.numero_serie ?? '') : []
+  const numeroUsado = tabla === 'centros' && numerosCliente !== null && !!textos.numero && numerosCliente.includes(textos.numero.trim())
+  const sinNumeros = tabla === 'centros' && numerosCliente !== null && siguienteNumeroCentro(numerosCliente) === null
 
   async function guardar(ev: FormEvent) {
     ev.preventDefault()
@@ -492,6 +513,12 @@ function Alta({ cliente, perfil, tabla, padre, inicial }: {
                 <span key={String(e.id)}>{i > 0 && ', '}<Link to={`/datos/equipos/${encodeURIComponent(String(e.id))}`}>{DEF.equipos.titulo(e)}</Link></span>
               ))}. Comprueba que no es el mismo antes de darlo de alta.
             </p>
+          )}
+          {numeroUsado && (
+            <p className="aviso-linea" role="status">Este cliente ya tiene un centro con el número {textos.numero.trim()}. Usa otro: la base de datos no admite repetidos.</p>
+          )}
+          {sinNumeros && !textos.numero && (
+            <p className="aviso-linea" role="status">Este cliente ya llega al centro 99: no quedan números de 2 cifras.</p>
           )}
           <div className="botones">
             <button type="submit" disabled={ocupado}>{ocupado ? 'Guardando…' : sinConfirmar ? 'Comprobar y dar de alta' : 'Dar de alta'}</button>

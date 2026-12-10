@@ -195,7 +195,7 @@ function BorradorTrabajo({ cliente, perfil, id }: { cliente: SupabaseClient; per
             <table className="lineas-pedido">
               <thead><tr>
                 <th>Referencia</th><th>Descripción</th><th className="num">Cantidad</th>
-                {!tecnico && <th className="num">Precio unitario (€)</th>}
+                {!tecnico && <th className="num">Precio neto unitario (€)</th>}
                 <th><span className="solo-lector">Quitar</span></th>
               </tr></thead>
               <tbody>
@@ -211,8 +211,8 @@ function BorradorTrabajo({ cliente, perfil, id }: { cliente: SupabaseClient; per
                       <input aria-label={`Cantidad, línea ${i + 1}`} inputMode="decimal" value={l.cantidad}
                         onChange={(e) => cambiarLinea(i, 'cantidad', e.target.value)} /></label></td>
                     {!tecnico && (
-                      <td className="num"><label><span className="etiqueta-movil" aria-hidden="true">Precio unitario (€)</span>
-                        <input aria-label={`Precio unitario, línea ${i + 1}`} inputMode="decimal" value={l.precio}
+                      <td className="num"><label><span className="etiqueta-movil" aria-hidden="true">Precio neto unitario (€)</span>
+                        <input aria-label={`Precio neto unitario, línea ${i + 1}`} inputMode="decimal" value={l.precio}
                           onChange={(e) => cambiarLinea(i, 'precio', e.target.value)} /></label></td>
                     )}
                     <td>

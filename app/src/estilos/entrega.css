@@ -1,9 +1,8 @@
 /* Entrega (técnico, móvil) */
-.entrega .bloque { margin: var(--esp-3) 0; padding: var(--esp-4); }
+.entrega .bloque { margin: var(--esp-3) 0; padding: 1.1rem; border-radius: 18px; }
 /* Títulos de bloque como etiqueta, igual que la recogida. */
 .entrega .bloque h2 {
-  margin: 0 0 var(--esp-2); font-size: 0.8125rem; font-weight: var(--peso-titulo); letter-spacing: 0.1em;
-  text-transform: uppercase; color: var(--color-accion);
+  margin: 0 0 var(--esp-2); font-size: 1.05rem; font-weight: var(--peso-titulo); color: var(--color-tinta);
 }
 .entrega .bloque h2 .suave { text-transform: none; letter-spacing: 0; font-weight: var(--peso-normal); color: var(--color-suave); }
 .entrega .titulo-con-accion { align-items: flex-start; flex-wrap: wrap; }

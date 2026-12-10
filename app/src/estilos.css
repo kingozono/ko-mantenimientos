@@ -15,17 +15,18 @@ h1 { font-size: 1.5rem; margin: 0 0 0.75rem; }
 strong, b, th { font-weight: var(--peso-titulo); }
 a { color: var(--color-accion); }
 
-/* Botones: principal rojo con texto blanco; secundario blanco con borde y texto rojo */
+/* Botones (#288): principal azul con degradado sutil y borde algo más oscuro; secundario blanco con borde
+   gris y texto en tinta. */
 button, .boton {
-  font: inherit; font-weight: var(--peso-medio);
+  font: inherit; font-weight: var(--peso-titulo);
   min-height: var(--toque); padding: 0 1.1rem;
-  border: 1px solid var(--color-accion); border-radius: var(--radio);
-  background: var(--color-accion); color: #fff; cursor: pointer;
+  border: 1px solid var(--boton-borde); border-radius: var(--radio);
+  background: var(--boton-fondo); color: #fff; cursor: pointer;
 }
-button:hover, .boton:hover { background: var(--color-accion-oscuro); border-color: var(--color-accion-oscuro); }
+button:hover, .boton:hover { background: var(--boton-fondo-hover); border-color: var(--boton-borde); }
 button:disabled { opacity: 0.6; cursor: default; }
-button.secundario, .boton.secundario { background: var(--color-superficie); color: var(--color-accion); border-color: var(--color-borde-fuerte); }
-button.secundario:hover, .boton.secundario:hover { background: var(--color-marca-palido); border-color: var(--color-accion); }
+button.secundario, .boton.secundario { background: var(--color-superficie); color: var(--color-tinta); border-color: var(--color-boton-secundario-borde); }
+button.secundario:hover, .boton.secundario:hover { background: var(--color-fondo); border-color: var(--color-borde-fuerte); }
 :focus-visible { outline: 3px solid var(--color-accion); outline-offset: 2px; }
 /* Enlace «Ver… →» */
 .enlace-ver { color: var(--color-accion); font-weight: var(--peso-medio); text-decoration: none; }
@@ -40,7 +41,7 @@ button.secundario:hover, .boton.secundario:hover { background: var(--color-marca
   background: var(--color-superficie); color: var(--color-texto); border-bottom: 1px solid var(--color-borde);
 }
 .marca { display: flex; align-items: center; gap: 0.6rem; text-decoration: none; color: var(--color-texto); }
-.marca img { height: 34px; width: auto; display: block; }
+.marca img { height: 34px; width: auto; max-width: 100%; object-fit: contain; display: block; flex: none; }
 .marca-app { font-weight: var(--peso-medio); font-size: 0.8rem; letter-spacing: 0.08em; color: var(--color-suave);
   border-left: 1px solid var(--color-borde); padding-left: 0.6rem; }
 .cabecera nav { display: flex; gap: 0.1rem; margin-left: auto; flex-wrap: wrap; }
@@ -50,7 +51,7 @@ button.secundario:hover, .boton.secundario:hover { background: var(--color-marca
   border-bottom: 2px solid transparent;
 }
 .cabecera nav a:hover { color: var(--color-accion); }
-.cabecera nav a.active { color: var(--color-accion); font-weight: var(--peso-medio); border-bottom-color: var(--color-accion); border-radius: var(--radio) var(--radio) 0 0; }
+.cabecera nav a.active { color: var(--color-accion); background: var(--color-accion-palido); font-weight: var(--peso-titulo); border-bottom-color: var(--color-accion); border-radius: var(--radio) var(--radio) 0 0; }
 .cabecera nav .icono { width: 20px; height: 20px; flex: none; }
 /* Nota breve de cada enlace del menú: con el ratón encima o con el foco del teclado; Escape la oculta. */
 .cabecera nav .menu-item { position: relative; display: flex; }
@@ -67,8 +68,8 @@ button.secundario:hover, .boton.secundario:hover { background: var(--color-marca
 /* En pantallas táctiles (sin ratón) no se muestran: el foco de un toque la dejaría a la vista. */
 @media (hover: none) { .ayuda-menu { display: none; } }
 .cabecera-derecha { display: flex; align-items: center; gap: 0.75rem; }
-.cabecera-derecha button { background: var(--color-superficie); color: var(--color-accion); border-color: var(--color-borde-fuerte); }
-.cabecera-derecha button:hover { background: var(--color-marca-palido); border-color: var(--color-accion); }
+.cabecera-derecha button { background: var(--color-superficie); color: var(--color-tinta); border-color: var(--color-boton-secundario-borde); }
+.cabecera-derecha button:hover { background: var(--color-fondo); border-color: var(--color-borde-fuerte); }
 .contenido { flex: 1; width: 100%; max-width: 1200px; margin: 0 auto; padding: 1rem; }
 
 /* Técnico en el móvil: menú en una barra inferior con botones grandes */
@@ -85,7 +86,7 @@ button.secundario:hover, .boton.secundario:hover { background: var(--color-marca
     min-height: var(--alto-barra-inferior); font-size: 0.85rem; border-radius: 0;
     border-bottom: 0; border-top: 3px solid transparent;
   }
-  .marco.tecnico .cabecera nav a.active { border-top-color: var(--color-accion); border-radius: 0; }
+  .marco.tecnico .cabecera nav a.active { background: transparent; border-top-color: var(--color-accion); border-radius: 0; }
   .marco.tecnico .cabecera nav .icono { width: 24px; height: 24px; }
   .marco.tecnico .contenido { padding-bottom: calc(var(--alto-barra-inferior) + 1rem + env(safe-area-inset-bottom)); }
   .marco.tecnico .cabecera-derecha { margin-left: auto; }
@@ -133,11 +134,11 @@ button.secundario:hover, .boton.secundario:hover { background: var(--color-marca
    --------------------------------------------------------------------------------------------- */
 .seccion-titulo { margin: 0 0 var(--esp-4); }
 .seccion-etiqueta {
-  display: block; color: var(--color-accion); font-size: 0.8125rem; font-weight: var(--peso-titulo);
+  display: block; color: var(--color-suave); font-size: 0.8125rem; font-weight: var(--peso-titulo);
   letter-spacing: 0.1em; text-transform: uppercase; margin-bottom: 0.2rem;
 }
 .seccion-titulo h1, .seccion-titulo h2 {
-  margin: 0; padding-left: 0.75rem; border-left: 4px solid var(--color-marca); line-height: 1.2;
+  margin: 0; line-height: 1.2; letter-spacing: -0.01em;
 }
 .seccion-titulo h1 { font-size: 1.6rem; }
 .seccion-titulo h2 { font-size: 1.25rem; }
@@ -150,7 +151,7 @@ button.secundario:hover, .boton.secundario:hover { background: var(--color-marca
 }
 .tarjeta-ko-icono {
   flex: none; width: 44px; height: 44px; border-radius: 12px; display: grid; place-items: center;
-  background: var(--color-marca-palido); color: var(--color-accion);
+  background: var(--color-accion-palido); color: var(--color-accion);
 }
 .tarjeta-ko-icono .icono { width: 22px; height: 22px; }
 .tarjeta-ko h3 { margin: 0; font-size: 1.05rem; }
@@ -161,7 +162,7 @@ button.secundario:hover, .boton.secundario:hover { background: var(--color-marca
   padding: 0.1rem 0.55rem; border-radius: 999px; font-size: 0.78rem; font-weight: var(--peso-medio);
   border: 1px solid var(--color-borde); background: var(--color-superficie); color: var(--color-texto);
 }
-.insignia-marca { border-color: var(--color-marca-palido-borde); background: var(--color-marca-palido); color: var(--color-accion-oscuro); }
+.insignia-marca { border-color: var(--color-marca-palido-borde); background: var(--color-marca-palido); color: var(--color-marca-oscuro); }
 .insignia-ok { border-color: transparent; background: var(--color-ok-fondo); color: var(--color-ok); }
 .insignia-aviso { border-color: transparent; background: var(--color-aviso-fondo); color: var(--color-aviso); }
 .insignia-error { border-color: transparent; background: var(--color-error-fondo); color: var(--color-error); }
@@ -171,7 +172,7 @@ button.secundario:hover, .boton.secundario:hover { background: var(--color-marca
 .cifras { display: flex; flex-wrap: wrap; gap: var(--esp-5); margin: var(--esp-3) 0 var(--esp-4); }
 .cifra { display: flex; flex-direction: column; min-width: 6.5rem; }
 .cifra-valor {
-  font-size: 2.5rem; line-height: 1; font-weight: var(--peso-fino); color: var(--color-marca); letter-spacing: -0.01em;
+  font-size: 2.5rem; line-height: 1; font-weight: var(--peso-fino); color: var(--color-tinta); letter-spacing: -0.01em;
   font-variant-numeric: tabular-nums;
 }
 .cifra-texto { margin-top: 0.3rem; color: var(--color-texto); font-size: 0.9rem; }
@@ -183,12 +184,14 @@ button.secundario:hover, .boton.secundario:hover { background: var(--color-marca
 }
 .destacado h2, .destacado h3, .destacado p { color: #fff; margin: 0; }
 .destacado .crece { flex: 1; min-width: 200px; }
-.destacado .boton, .destacado button { background: #fff; color: var(--color-accion-oscuro); border-color: #fff; }
+.destacado .boton, .destacado button { background: #fff; color: var(--color-marca-oscuro); border-color: #fff; }
 .destacado .boton:hover, .destacado button:hover { background: var(--color-marca-palido); }
 
 /* Inicio de sesión: tarjeta con el logo */
-.entrar-logo { display: block; height: 44px; width: auto; margin: 0 0 var(--esp-4); }
-.tarjeta.formulario h1 { font-size: 1.35rem; padding-left: 0.75rem; border-left: 4px solid var(--color-marca); }
+/* #290: el logo con su proporción real (PNG 480 × 93). En la tarjeta de entrar, que es un flex en columna,
+   sin align-self se estiraba a todo el ancho. */
+.entrar-logo { display: block; align-self: flex-start; height: 44px; width: auto; max-width: 100%; object-fit: contain; margin: 0 0 var(--esp-4); }
+.tarjeta.formulario h1 { font-size: 1.35rem; }
 
 
 /* Listas, estados y prioridades (vencimientos, ficha, salidas, anotaciones) */
@@ -197,10 +200,10 @@ button.secundario:hover, .boton.secundario:hover { background: var(--color-marca
   width: 100%; border-collapse: separate; border-spacing: 0; background: var(--color-superficie);
   border: 1px solid var(--color-borde); border-radius: var(--radio-tarjeta); overflow: hidden;
 }
-.lista th, .lista td { text-align: left; padding: 0.55rem 0.7rem; border-bottom: 1px solid var(--color-borde); vertical-align: middle; }
+.lista th, .lista td { text-align: left; padding: 0.75rem 1rem; border-bottom: 1px solid #efeef0; vertical-align: middle; }
 .lista tbody tr:last-child td { border-bottom: 0; }
 .lista tbody tr:hover td { background: #fbfbfc; }
-.lista th { font-size: 0.75rem; font-weight: var(--peso-titulo); text-transform: uppercase; letter-spacing: 0.08em; color: var(--color-suave); background: var(--color-fondo); }
+.lista th { font-size: 0.75rem; font-weight: var(--peso-titulo); text-transform: uppercase; letter-spacing: 0.06em; color: var(--color-suave); background: var(--color-superficie); border-bottom-color: var(--color-borde); }
 .lista a { font-weight: var(--peso-titulo); text-decoration: none; }
 .lista a:hover { text-decoration: underline; }
 .lista .num { text-align: right; font-variant-numeric: tabular-nums; }
@@ -214,8 +217,8 @@ button.secundario:hover, .boton.secundario:hover { background: var(--color-marca
 .estado-naranja { background: #ffe9d9; color: #8a3b00; }
 /* Prioridades: de más a menos «rojo de marca»; siempre con su texto (P1…P4), no solo color */
 .prioridad { background: var(--color-neutro-fondo); color: var(--color-texto); border: 1px solid transparent; min-width: 2.2rem; text-align: center; }
-.prioridad.p1 { background: var(--color-accion-oscuro); color: #fff; }
-.prioridad.p2 { background: var(--color-marca-palido); color: var(--color-accion-oscuro); border-color: var(--color-marca-palido-borde); }
+.prioridad.p1 { background: var(--color-marca-oscuro); color: #fff; }
+.prioridad.p2 { background: var(--color-marca-palido); color: var(--color-marca-oscuro); border-color: var(--color-marca-palido-borde); }
 .prioridad.p3 { background: var(--color-neutro-fondo); color: var(--color-neutro); }
 .prioridad.p4 { background: var(--color-superficie); color: var(--color-suave); border-color: var(--color-borde); }
 .reclama { margin-left: 0.35rem; background: var(--color-error-fondo); color: var(--color-error); }
@@ -243,7 +246,7 @@ button.secundario:hover, .boton.secundario:hover { background: var(--color-marca
 .campo { display: flex; flex-direction: column; gap: 0.3rem; font-weight: var(--peso-medio); font-size: 0.9rem; }
 .campo textarea, .campo input, .campo select { font: inherit; font-weight: 400; padding: 0 0.5rem; border: 1px solid var(--color-borde-fuerte); border-radius: var(--radio); min-height: 44px; background: #fff; }
 .botones { display: flex; gap: 0.5rem; flex-wrap: wrap; margin: 0.75rem 0; }
-.paradas-edicion .parada-num { flex: none; width: 2rem; height: 2rem; border-radius: 999px; background: var(--color-accion); color: #fff; font-weight: var(--peso-medio); display: grid; place-items: center; }
+.paradas-edicion .parada-num { flex: none; width: 2rem; height: 2rem; border-radius: 999px; background: var(--color-tinta); color: #fff; font-weight: var(--peso-medio); display: grid; place-items: center; }
 .historial { list-style: none; padding: 0; margin: 0; background: var(--color-superficie); border: 1px solid var(--color-borde); border-radius: var(--radio-tarjeta); }
 .historial li { padding: 0.45rem 0.75rem; border-bottom: 1px solid var(--color-borde); }
 .historial li:last-child { border-bottom: 0; }
@@ -254,7 +257,7 @@ a.boton { display: inline-flex; align-items: center; justify-content: center; te
 .parada-notas { background: var(--color-fondo); border-left: 3px solid var(--color-borde-fuerte); padding: 0.3rem 0.6rem; border-radius: 0 var(--radio) var(--radio) 0; }
 
 .aviso-linea { background: var(--color-aviso-fondo); color: var(--color-aviso); padding: 0.5rem 0.75rem; border-radius: var(--radio); }
-.bloque { background: var(--color-superficie); border: 1px solid var(--color-borde); border-radius: var(--radio-tarjeta); padding: 0.75rem 1rem; }
+.bloque { background: var(--color-superficie); border: 1px solid var(--color-borde); border-radius: var(--radio-tarjeta); padding: 1rem 1.25rem; }
 .bloque h2 { margin-top: 0; }
 
 /* Cola de anotaciones: indicador de la cabecera */
@@ -294,3 +297,41 @@ label.boton { display: inline-flex; align-items: center; gap: 0.4rem; }
 .franja-vista + .cabecera { padding-top: 0.4rem; }
 /* Versión de la app (#253): para saber qué versión tiene cada dispositivo. */
 .version-app { text-align: center; margin: 2rem 0 1rem; opacity: 0.7; }
+
+/* PC (#288): menú lateral fijo a la izquierda. La franja de «Ver como» ocupa todo el ancho arriba. Por debajo
+   de 1024 px se queda la cabecera superior de siempre (y en el móvil del técnico, la barra inferior). */
+@media (min-width: 1024px) {
+  .marco { display: grid; grid-template-columns: 248px minmax(0, 1fr); grid-template-rows: auto 1fr; }
+  .marco > .franja-vista { grid-column: 1 / -1; grid-row: 1; }
+  .marco > .cabecera {
+    grid-column: 1; grid-row: 2; position: sticky; top: 0; align-self: start; height: 100dvh; overflow-y: auto;
+    flex-direction: column; align-items: stretch; flex-wrap: nowrap; gap: var(--esp-5);
+    padding: 1.5rem 1rem; border-bottom: 0; border-right: 1px solid var(--color-borde);
+  }
+  .marco > .contenido { grid-column: 2; grid-row: 2; max-width: 1280px; margin: 0; padding: 2rem 2.5rem 3rem; }
+  .marca { flex-direction: column; align-items: flex-start; gap: 0.4rem; padding: 0 0.5rem; }
+  .marca img { height: 32px; }
+  .marca-app { border-left: 0; padding-left: 0; font-size: 0.6875rem; font-weight: var(--peso-titulo); letter-spacing: 0.14em; }
+  .cabecera nav { flex-direction: column; flex-wrap: nowrap; margin-left: 0; gap: 2px; }
+  .cabecera nav .menu-item { display: block; }
+  .cabecera nav a { width: 100%; min-height: 40px; gap: 0.75rem; padding: 0 0.75rem; border-radius: 10px; border-bottom: 0; font-size: 0.875rem; font-weight: var(--peso-medio); }
+  .cabecera nav a:hover { background: var(--color-fondo); color: var(--color-tinta); }
+  .cabecera nav a.active { border-radius: 10px; background: var(--color-accion-palido); color: var(--color-accion); }
+  .cabecera nav .icono { width: 18px; height: 18px; }
+  .cabecera nav .menu-item .ayuda-menu,
+  .cabecera nav .menu-item:last-child .ayuda-menu, .cabecera nav .menu-item:nth-last-child(2) .ayuda-menu {
+    top: 50%; left: calc(100% + 8px); right: auto; transform: translateY(-50%);
+  }
+  .cabecera-derecha {
+    margin-top: auto; flex-direction: column; align-items: stretch; gap: var(--esp-2);
+    padding: var(--esp-3); border: 1px solid var(--color-borde); border-radius: 12px;
+  }
+  .cabecera-derecha .usuario { display: block; font-weight: var(--peso-titulo); color: var(--color-tinta); }
+  .cabecera-derecha .selector-vista select { flex: 1; min-width: 0; }
+}
+
+/* #288: en el móvil, campos de 50 px y letra de 16 px (Android no amplía la página al tocarlos). */
+@media (max-width: 720px) {
+  .campo input, .campo select { min-height: 50px; font-size: 16px; border-radius: 12px; padding: 0 0.75rem; }
+  .campo textarea { font-size: 16px; border-radius: 12px; }
+}

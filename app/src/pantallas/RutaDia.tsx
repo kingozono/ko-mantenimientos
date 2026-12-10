@@ -85,6 +85,20 @@ export function RutaDia({ cliente, usuarioId, tecnico = '', etiqueta = 'Tu ruta'
   }, [cliente, usuarioId, fecha])
   useEffect(() => { leer() }, [leer])
 
+  // #291: cuando una recogida o entrega anotada en este móvil queda registrada en el servidor, se vuelve a
+  // leer la ruta: el progreso pasa a contarla (una sola vez) y desaparece el aviso de «pendiente de enviar».
+  const enviadasRuta = anotaciones
+    .filter((x) => (x.operacion === 'trabajo_recoger' || x.operacion === 'trabajo_entregar' || x.operacion === 'trabajo_identificar')
+      && (x.estado === 'REGISTRADA' || x.estado === 'CONFLICTO'))
+    .map((x) => x.clave).sort().join(',')
+  const enviadasAntes = useRef(enviadasRuta)
+  useEffect(() => {
+    if (enviadasAntes.current === enviadasRuta) return
+    const nuevas = enviadasRuta.split(',').some((c) => c && !enviadasAntes.current.split(',').includes(c))
+    enviadasAntes.current = enviadasRuta
+    if (nuevas) leer()
+  }, [enviadasRuta, leer])
+
   // Planos vigentes de los centros de la ruta (#153): necesitan conexión; si no, no se muestran.
   const [planos, setPlanos] = useState<Map<number, Plano[]>>(new Map())
   const centrosRuta = estado.tipo === 'ok' && !estado.copia
@@ -228,7 +242,7 @@ export function RutaDia({ cliente, usuarioId, tecnico = '', etiqueta = 'Tu ruta'
                         ? <p className="suave pequeno">Salida cerrada: no hay nada que registrar aquí.</p>
                         : <BotonesTrabajo parada={p} anotadas={anotadasDeTrabajo} />
                     )}
-                    {mapa && <a className="boton" href={mapa} target="_blank" rel="noopener noreferrer"><Icono nombre="ruta" />Cómo llegar</a>}
+                    {mapa && <a className="boton secundario" href={mapa} target="_blank" rel="noopener noreferrer"><Icono nombre="ruta" />Cómo llegar</a>}
                     {tel && <a className="boton secundario" href={tel}><Icono nombre="telefono" />Llamar</a>}
                     {movil && <a className="boton secundario" href={movil}><Icono nombre="telefono" />{tel ? 'Llamar al móvil' : 'Llamar'}</a>}
                   </div>
@@ -263,7 +277,7 @@ function BotonesTrabajo({ parada: p, anotadas }: { parada: Parada; anotadas: (tr
     if (e.tipo === 'nada') return <Link key={id} className="boton accion-visita" to={ruta(id)}><Icono nombre="furgoneta" />{etiqueta}</Link>
     return (
       <span key={id} className="parada-registrada">
-        <Insignia tono={e.tipo === 'anotada' ? 'aviso' : 'ok'}>{textoRegistroParada(accion, e)}{sufijo}</Insignia>
+        <Insignia tono={e.tipo === 'anotada' || e.pendiente ? 'aviso' : 'ok'}>{textoRegistroParada(accion, e)}{sufijo}</Insignia>
         <Link className="boton secundario" to={ruta(id)}>{e.tipo === 'registrada' && e.completa ? 'Ver o corregir' : 'Registrar más'}</Link>
       </span>
     )

@@ -48,11 +48,12 @@ export type ProgresoParada = { recogidos: number; entregados: number; por_entreg
 
 /** Qué muestra una parada de recogida o entrega (#283, decisión de administración 10/12/2026: opción B).
  *  Nada registrado → el botón de siempre. Algo registrado → «Recogida registrada (N de M)» y «Registrar más»;
- *  todo registrado → «Ver o corregir». Una anotación en la cola sin enviar → «anotada · pendiente de enviar». */
+ *  todo registrado → «Ver o corregir». Una anotación en la cola sin enviar → «anotada · pendiente de enviar»;
+ *  si además ya había algo confirmado, se ven las dos cosas: lo confirmado (sin contar lo pendiente) y el aviso. */
 export type EstadoRegistroParada =
   | { tipo: 'nada' }
   | { tipo: 'anotada' }
-  | { tipo: 'registrada'; hechos: number; de: number | null; completa: boolean }
+  | { tipo: 'registrada'; hechos: number; de: number | null; completa: boolean; pendiente: boolean }
 
 export function estadoRegistroParada(accion: 'RECOGIDA' | 'ENTREGA', progreso: ProgresoParada | undefined, anotadaSinEnviar: boolean): EstadoRegistroParada {
   const hechos = progreso ? (accion === 'RECOGIDA' ? progreso.recogidos : progreso.entregados) : 0
@@ -60,14 +61,16 @@ export function estadoRegistroParada(accion: 'RECOGIDA' | 'ENTREGA', progreso: P
   const de = accion === 'RECOGIDA'
     ? (progreso!.previstos != null ? Math.max(progreso!.previstos, hechos) : null)
     : hechos + progreso!.por_entregar
-  return { tipo: 'registrada', hechos, de, completa: de != null && hechos >= de }
+  // Lo pendiente de enviar NO se cuenta como confirmado: solo se avisa (P1 de #291).
+  return { tipo: 'registrada', hechos, de, completa: !anotadaSinEnviar && de != null && hechos >= de, pendiente: anotadaSinEnviar }
 }
 
 export function textoRegistroParada(accion: 'RECOGIDA' | 'ENTREGA', e: Extract<EstadoRegistroParada, { tipo: 'registrada' | 'anotada' }>): string {
   const que = accion === 'RECOGIDA' ? 'Recogida' : 'Entrega'
   if (e.tipo === 'anotada') return `${que} anotada · pendiente de enviar`
   const n = (x: number) => `${x} ${x === 1 ? 'equipo' : 'equipos'}`
-  return `${que} registrada (${e.de != null ? `${e.hechos} de ${e.de}` : n(e.hechos)})`
+  const base = `${que} registrada (${e.de != null ? `${e.hechos} de ${e.de}` : n(e.hechos)})`
+  return e.pendiente ? `${base} · otra ${que.toLowerCase()} anotada, pendiente de enviar` : base
 }
 
 /** A qué trabajo lleva el botón de recogida o entrega de una parada (#236). Nunca se elige uno

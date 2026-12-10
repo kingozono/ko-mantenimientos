@@ -1,8 +1,8 @@
 /* Ficha del plan */
 .ficha h2 { font-size: 1.1rem; margin: 1.5rem 0 0.6rem; }
-.resumen-plan { display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 1rem; }
+.resumen-plan { display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 1.25rem; }
 /* Dentro de un bloque, el título sin margen arriba (la regla común .bloque h2 pierde frente a .ficha h2). */
-.ficha .bloque h2 { margin-top: 0; font-size: 0.8125rem; font-weight: var(--peso-titulo); letter-spacing: 0.1em; text-transform: uppercase; color: var(--color-accion); }
+.ficha .bloque h2 { margin-top: 0; font-size: 1.05rem; font-weight: var(--peso-titulo); color: var(--color-tinta); }
 .titular { display: flex; gap: 0.4rem; flex-wrap: wrap; align-items: center; margin: 0 0 0.5rem; }
 .titular .estado { font-size: 1rem; }
 .datos { margin: 0; padding-left: 1.1rem; }
@@ -17,3 +17,8 @@
 .datos-movil { margin: 0; display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap: 0.25rem 1rem; font-size: 0.9rem; }
 .datos-movil dt { color: var(--color-suave); font-size: 0.8rem; }
 .datos-movil dd { margin: 0; }
+
+/* #288: historial y eventos como línea de tiempo (sin caja), con un punto por línea. */
+.ficha .historial { background: transparent; border: 0; border-left: 2px solid var(--color-borde); border-radius: 0; margin-left: 0.4rem; padding-left: 0.25rem; }
+.ficha .historial li { position: relative; border-bottom: 0; padding: 0.5rem 0 0.5rem 1rem; }
+.ficha .historial li::before { content: ''; position: absolute; left: -0.6rem; top: 0.95rem; width: 0.6rem; height: 0.6rem; border-radius: 50%; background: var(--color-superficie); border: 2px solid var(--color-borde-fuerte); }

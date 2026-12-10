@@ -86,6 +86,46 @@ describe('Ruta del día', () => {
       expect(within(p2).getByRole('link', { name: 'Registrar entrega' })).toBeInTheDocument()     // la entrega no tiene nada aún
     })
 
+    // P1 de #291: 1 de 2 confirmado y el segundo registro en la cola. Se ven las dos cosas; al sincronizar,
+    // una sola confirmación (2 de 2) y se retira el aviso. Recogida y entrega.
+    for (const caso of [
+      { accion: 'entrega', trabajo: 11, operacion: 'trabajo_entregar' as const, antes: 'ENTREGADO', despues: 'ENTREGADO', resto: 'TERMINADO', i: 1,
+        confirmado: 'Entrega registrada (1 de 2)', aviso: 'otra entrega anotada, pendiente de enviar', final: 'Entrega registrada (2 de 2)' },
+      { accion: 'recogida', trabajo: 21, operacion: 'trabajo_recoger' as const, antes: 'RECOGIDO', despues: 'RECOGIDO', resto: 'EN_CLIENTE', i: 0,
+        confirmado: 'Recogida registrada (1 de 2)', aviso: 'otra recogida anotada, pendiente de enviar', final: 'Recogida registrada (2 de 2)' },
+    ]) {
+      it(`${caso.accion}: 1 de 2 confirmado + otro en la cola → progreso y pendiente; al sincronizar, 2 de 2 y sin aviso`, async () => {
+        const tablas = conProgreso([{ trabajo_id: caso.trabajo, cantidad: 1, situacion: caso.antes },
+          { trabajo_id: caso.trabajo, cantidad: 1, situacion: caso.resto }], { [caso.trabajo]: 2 })
+        const almacen = new AlmacenMemoria()
+        await almacen.guardar({ clave: '00000000-0000-4000-8000-0000000002a1', operacion: caso.operacion,
+          args: { trabajo_id: caso.trabajo, fecha: '2026-12-02' }, hecho_en: '2026-12-02T10:00:00Z', usuario_id: '00000000-0000-4000-8000-000000000001',
+          descripcion: `ficticia · ${caso.accion}`, orden: 1, estado: 'PENDIENTE', intentos: 0 })
+        let conRed = false
+        const f = clienteFalso({ sesionInicial: true, perfil: tecnico, tablas, rpc: async (fn) => {
+          if (fn !== 'fn_movil_enviar') return { data: null, error: null, status: 200 }
+          if (!conRed) return { data: null, error: { message: 'TypeError: Failed to fetch' }, status: 0 }
+          // El servidor aplica la anotación: el segundo equipo pasa a la situación de la acción.
+          ;(tablas.trabajo_equipos[1] as { situacion: string }).situacion = caso.despues
+          return { data: { estado: 'APLICADA', resultado: 1, conflicto_id: null }, error: null, status: 200 }
+        } })
+        render(<MemoryRouter initialEntries={['/ruta?fecha=2026-12-02']}><App config={configOk} cliente={f.cliente} almacen={almacen} /></MemoryRouter>)
+        await screen.findByRole('heading', { name: 'Ruta del 02/12/2026' })
+        const parada = () => paradas()[caso.i]
+        const estado = await within(parada()).findByText(new RegExp(caso.confirmado.replace(/[()]/g, '\\$&')))
+        expect(estado).toHaveTextContent(`${caso.confirmado} · ${caso.aviso}`)
+        expect(within(parada()).getByRole('link', { name: 'Registrar más' })).toBeInTheDocument()
+        // Vuelve la red: la cola envía, la anotación queda registrada y la ruta se vuelve a leer.
+        conRed = true
+        await act(async () => { window.dispatchEvent(new Event('online')) })
+        await waitFor(() => expect(within(parada()).getByText(caso.final)).toBeInTheDocument())
+        expect(within(parada()).queryByText(new RegExp(caso.aviso))).toBeNull()
+        expect(within(parada()).getAllByText(/registrada \(/)).toHaveLength(1)                  // una sola confirmación
+        expect(within(parada()).getByRole('link', { name: 'Ver o corregir' })).toBeInTheDocument()
+        expect((await almacen.todas()).map((a) => a.estado)).toEqual(['REGISTRADA'])
+      })
+    }
+
     it('entrega a medias: «Entrega registrada (1 de 2)» y «Registrar más»', async () => {
       montar({ tablas: conProgreso([{ trabajo_id: 11, cantidad: 1, situacion: 'ENTREGADO' }, { trabajo_id: 11, cantidad: 1, situacion: 'TERMINADO' }], { 11: 2 }) })
       await screen.findByRole('heading', { name: 'Ruta del 02/12/2026' })

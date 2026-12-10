@@ -1,7 +1,7 @@
 /* Pedidos para el ERP (#118) */
 .vencimientos .elegir { width: 2.5rem; }
 .vencimientos .elegir input { width: 1.25rem; height: 1.25rem; }
-.vencimientos tr.elegida { background: var(--color-marca-palido); }
+.vencimientos tr.elegida { background: var(--color-accion-palido); }
 .barra-pedidos {
   position: sticky; top: 0; z-index: 2; display: flex; gap: var(--esp-3); align-items: center; flex-wrap: wrap;
   background: var(--color-superficie); border: 1px solid var(--color-marca-palido-borde); border-radius: var(--radio-tarjeta);

@@ -6,11 +6,12 @@
   border: 1px solid var(--color-borde-fuerte); border-radius: var(--radio); background: var(--color-superficie);
 }
 .filtros .buscar { flex: 1; min-width: 200px; }
-.vencimientos .cifras { border-top: 1px solid var(--color-borde); border-bottom: 1px solid var(--color-borde); padding: var(--esp-3) 0; margin: 0 0 var(--esp-3); }
+/* #288: las cifras de la lista, en tarjetas como en Inicio. */
+.vencimientos .cifras { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: var(--esp-3); margin: 0 0 var(--esp-4); }
+.vencimientos .cifra { min-width: 0; background: var(--color-superficie); border: 1px solid var(--color-borde); border-radius: var(--radio-tarjeta); padding: 1rem 1.25rem; }
 @media (max-width: 720px) {
   .filtros > label { flex: 1 1 45%; }
-  .vencimientos .cifras { gap: var(--esp-4); }
-  .vencimientos .cifra { min-width: 40%; }
+  .vencimientos .cifras { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
 .filtros .filtro-casilla { flex-direction: row; align-items: center; gap: 0.4rem; min-height: var(--toque); align-self: flex-end; }
 .filtros .filtro-casilla input { width: 1.2rem; height: 1.2rem; min-height: 0; }
@@ -23,7 +24,7 @@
   color: var(--color-tinta); border: 1px solid var(--color-borde-fuerte); border-radius: var(--radio);
   overflow: hidden; white-space: nowrap; text-overflow: ellipsis;
 }
-.selector-multiple-boton:hover { background-color: var(--color-marca-palido); border-color: var(--color-accion); }
+.selector-multiple-boton:hover { background-color: var(--color-accion-palido); border-color: var(--color-accion); }
 .selector-multiple-boton[aria-expanded='true'] { background-color: var(--color-superficie); border-color: var(--color-accion); box-shadow: 0 0 0 2px color-mix(in srgb, var(--color-accion) 25%, transparent); }
 .selector-multiple-lista {
   position: absolute; top: 100%; left: 0; z-index: 20; margin-top: 4px; min-width: 100%; width: max-content; max-width: min(28rem, 90vw);
@@ -42,7 +43,7 @@
 .selector-multiple-jerarquia > .selector-multiple-opcion + .selector-multiple-opcion { margin-left: var(--esp-5); }
 .selector-multiple-opcion input { width: 1.125rem; height: 1.125rem; margin: 0.15rem 0 0; accent-color: var(--color-accion); }
 .selector-multiple-opcion:hover, .selector-multiple-opcion:focus-within { background: var(--color-fondo); }
-.selector-multiple-opcion:has(input:checked) { background: var(--color-marca-palido); color: var(--color-tinta); font-weight: var(--peso-titulo); }
+.selector-multiple-opcion:has(input:checked) { background: var(--color-accion-palido); color: var(--color-tinta); font-weight: var(--peso-titulo); }
 .selector-multiple-todos { align-self: flex-start; font-size: 0.9rem; background: none; border: 0; padding: 0; min-height: 2rem; color: var(--color-accion); text-decoration: underline; cursor: pointer; }
 .selector-multiple-todos:hover:not(:disabled) { background: none; border-color: transparent; color: var(--color-accion-oscuro); }
 .selector-multiple-todos:disabled, .selector-multiple-todos:disabled:hover { background: none; border-color: transparent; color: var(--color-suave); text-decoration: none; cursor: default; }

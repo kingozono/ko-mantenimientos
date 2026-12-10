@@ -1,15 +1,27 @@
 /* KO-MTO · tokens de diseño (colores, tipografía, espaciados y radios). ÚNICO sitio con valores:
    el resto de los estilos usa estas variables. Copiados de la web de King-Ozono 2027 (su :root y sus
    estilos calculados), adaptados a una herramienta de trabajo (tablas densas en PC, tarjetas
-   grandes en el móvil). Contraste AA comprobado (texto normal ≥ 4,5:1; grande y gráficos ≥ 3:1). */
+   grandes en el móvil). Contraste AA comprobado (texto normal ≥ 4,5:1; grande y gráficos ≥ 3:1), salvo la
+   parte alta del degradado del botón principal (ver --boton-fondo). */
 :root {
-  /* Marca (web: --red, --red-dark, --red-tint). #D3123E da 5,35:1 sobre blanco: sirve para texto,
-     enlaces, botones con texto blanco, barras, iconos y cifras. */
+  /* Marca (web: --red, --red-dark, --red-tint). #D3123E da 5,35:1 sobre blanco. Desde #288 el rojo queda
+     para el logo, lo vencido, la prioridad alta y los avisos importantes; las acciones van en azul. */
   --color-marca: #d3123e;
-  --color-accion: #d3123e;            /* botones principales, enlaces, opción activa */
-  --color-accion-oscuro: #ad0b31;     /* hover / pulsado; insignias sobre tinte (6,4:1) */
-  --color-marca-palido: #fdecf0;      /* fondo de iconos y destacados suaves */
+  --color-marca-oscuro: #ad0b31;      /* texto rojo sobre tinte (6,4:1) */
+  --color-marca-palido: #fdecf0;      /* fondo de lo vencido o urgente */
   --color-marca-palido-borde: #f6c3cf; /* solo decorativo */
+
+  /* Acción (#288): enlaces, opción activa, selección y foco en azul (#2563EB: 5,2:1 sobre blanco). */
+  --color-accion: #2563eb;
+  --color-accion-oscuro: #1d4ed8;     /* hover / pulsado (6,7:1) */
+  --color-accion-palido: #eaf1fe;     /* fondo de la opción activa o elegida */
+  /* Botón principal: copia del botón «Verify» de Cloudflare aprobada por administración (10/12/2026).
+     Ojo: el texto blanco sobre la parte alta (#5D9CFF) no llega a 4,5:1; aceptado por administración,
+     a vigilar al sol en el móvil (#288). */
+  --boton-fondo: linear-gradient(180deg, #5d9cff 0%, #0f70ff 100%);
+  --boton-fondo-hover: linear-gradient(180deg, #4a8df5 0%, #0a62e6 100%);
+  --boton-borde: #045ede;
+  --color-boton-secundario-borde: #d9d8db;
   --degradado-destacado: linear-gradient(135deg, #d3123e 0%, #ad0b31 100%);   /* texto blanco ≥ 5,3:1 */
 
   /* Texto y superficies (web: --ink, --text, --muted, --line, --soft) */
@@ -49,7 +61,7 @@
   --esp-4: 1rem;
   --esp-5: 1.5rem;
   --radio: 8px;                       /* campos, botones, insignias de tabla */
-  --radio-tarjeta: 14px;              /* tarjetas y bloques (web: --rad) */
+  --radio-tarjeta: 16px;              /* tarjetas y bloques (web: --rad) */
   --toque: 44px;                      /* altura mínima de un control */
   --toque-grande: 52px;               /* botones del técnico en el móvil */
   --alto-barra-inferior: 64px;

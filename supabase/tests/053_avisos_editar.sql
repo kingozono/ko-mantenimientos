@@ -1,7 +1,7 @@
 -- Encargo #299 · Editar avisos (oficina y administración). Solo datos ficticios (cliente 9001).
 begin;
 create extension if not exists pgtap with schema extensions;
-select plan(24);
+select plan(26);
 
 insert into auth.users (id) values ('00000000-0000-0000-0000-0000000053a1'), ('00000000-0000-0000-0000-0000000053a2'),
   ('00000000-0000-0000-0000-0000000053a3'), ('00000000-0000-0000-0000-0000000053a4');
@@ -22,8 +22,10 @@ create function pg_temp.como(p text) returns void language sql as
   $$ select set_config('request.jwt.claims', format('{"sub":"%s","role":"authenticated"}', p), true) $$;
 create function pg_temp.intentar(p_sql text) returns text language plpgsql as $$
 begin execute p_sql; return 'ok'; exception when others then return sqlerrm; end $$;
+-- Fecha simulada fija (no current_date): el resultado no depende del día en que corra la prueba.
+-- Los avisos se fechan antes de ella (abajo) y el último servicio (01/10/2026, 12 meses) deja el plan AL DÍA.
 create function pg_temp.prio(p_plan text) returns text language sql as $$
-  select coalesce(prioridad, '-') || ' ' || reclama::text from public.fn_vencimientos(current_date) where plan_id = p_plan $$;
+  select coalesce(prioridad, '-') || ' ' || reclama::text from public.fn_vencimientos(date '2026-12-15') where plan_id = p_plan $$;
 create function pg_temp.ed(p_clave text, p_aviso text, p_cambios text) returns text language sql as $$
   select pg_temp.intentar(format('select public.fn_aviso_editar(%L, %s, %L::jsonb)', p_clave, (select v from k where n = p_aviso), p_cambios)) $$;
 
@@ -38,6 +40,13 @@ insert into k values ('pre', public.fn_aviso_registrar('00000000-0000-0000-0000-
 insert into k values ('cer', public.fn_aviso_registrar('00000000-0000-0000-0000-0000000053b4', 'INCIDENCIA', '9001-03-01', null,
   null, null, 'Olor')::text);
 select public.fn_aviso_cerrar('00000000-0000-0000-0000-0000000053b5', (select v from k where n = 'cer')::bigint, 'Revisado');
+-- Recepción fija, anterior a la fecha simulada.
+reset role;
+update public.avisos set recibido_en = timestamptz '2026-12-10 10:00:00+01';
+set local role authenticated;
+select pg_temp.como('00000000-0000-0000-0000-0000000053a1');
+insert into k values ('p1_sin_avisos', (select coalesce(prioridad, '-') || ' ' || reclama::text
+  from public.fn_vencimientos(date '2026-12-15') v where v.plan_id = '9001-03-01'));
 insert into k values ('p1_antes', pg_temp.prio('9001-01-01'));
 
 -- ===== Textos =====
@@ -107,5 +116,9 @@ select matches((select v from k where n = 'sin_perfil'), 'sin perfil|Solo oficin
 select is((select (datos -> 'antes')::text || ' → ' || (datos -> 'despues')::text from public.eventos where clave_operacion = '00000000-0000-0000-0000-0000000053e1'),
   '{"tipo": "INCIDENCIA"} → {"tipo": "PEDIDO_MANTENIMIENTO"}', '24. el evento guarda antes y después solo de lo que cambió');
 
+select ok((select count(*) = 4 and bool_and(recibido_en = timestamptz '2026-12-10 10:00:00+01') from public.avisos),
+  '25. fixture: todos los avisos recibidos el 10/12/2026, antes de la fecha simulada');
+select is((select v from k where n = 'p1_sin_avisos'), '- false',
+  '26. fixture: con la fecha simulada fija, un plan sin avisos con efecto (solo cerrado o sin plan) está AL DÍA: sin prioridad ni reclamación');
 select * from finish();
 rollback;

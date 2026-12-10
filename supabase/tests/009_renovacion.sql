@@ -69,6 +69,8 @@ select is(public.fn_trabajo_registrar_resultado('00000000-0000-0000-0000-0000000
 insert into k values ('rep', public.fn_trabajo_abrir('00000000-0000-0000-0000-0000000a2001', '9001-01-02', 'REPARACION',
   'IDENTIFICADOS', null, null, array[(select id from public.equipos where numero_serie = 'R-001')]));
 do $$ begin
+  -- 10/12/2026: en un trabajo de taller, el equipo se recoge antes de terminarlo.
+  perform public.fn_trabajo_recoger('00000000-0000-0000-0000-0000000a2009', (select v from k where n='rep'), date '2026-12-04');
   perform public.fn_trabajo_equipo_terminar('00000000-0000-0000-0000-0000000a2002',
     (select id from public.trabajo_equipos where trabajo_id = (select v from k where n='rep')), date '2026-12-04');
   perform public.fn_trabajo_registrar_resultado('00000000-0000-0000-0000-0000000a2003', (select v from k where n='rep'), date '2026-12-04');
@@ -97,6 +99,7 @@ insert into k values ('rp', public.fn_trabajo_abrir('00000000-0000-0000-0000-000
   'IDENTIFICADOS', null, null,
   array[(select id from public.equipos where numero_serie = 'R-002'), (select id from public.equipos where numero_serie = 'R-003')]));
 do $$ begin
+  perform public.fn_trabajo_recoger('00000000-0000-0000-0000-0000000a4009', (select v from k where n='rp'), date '2026-12-04');
   perform public.fn_trabajo_equipo_terminar('00000000-0000-0000-0000-0000000a4002',
     (select te.id from public.trabajo_equipos te join public.equipos e on e.id = te.equipo_id where e.numero_serie = 'R-002'), date '2026-12-04');
   perform public.fn_trabajo_registrar_resultado('00000000-0000-0000-0000-0000000a4003', (select v from k where n='rp'), date '2026-12-04');

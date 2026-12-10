@@ -4,7 +4,7 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
 import type { SupabaseClient } from '@supabase/supabase-js'
 import { sumarDias } from '../lib/fechas'
-import { cargarRuta, enlaceMapas, enlaceTelefono, guardarCopia, hoyEnEspana, leerCopia, trabajoDeParada, type Accion, type Parada, type Ruta } from '../lib/ruta'
+import { cargarRuta, enlaceMapas, enlaceTelefono, estadoRegistroParada, guardarCopia, hoyEnEspana, leerCopia, textoRegistroParada, trabajoDeParada, type Accion, type Parada, type Ruta, type TrabajoParada } from '../lib/ruta'
 import { fechaCorta } from '../lib/vencimientos'
 import { TituloSeccion } from '../componentes/ui/Seccion'
 import { Insignia, type TonoInsignia } from '../componentes/ui/Piezas'
@@ -85,6 +85,20 @@ export function RutaDia({ cliente, usuarioId, tecnico = '', etiqueta = 'Tu ruta'
   }, [cliente, usuarioId, fecha])
   useEffect(() => { leer() }, [leer])
 
+  // #291: cuando una recogida o entrega anotada en este móvil queda registrada en el servidor, se vuelve a
+  // leer la ruta: el progreso pasa a contarla (una sola vez) y desaparece el aviso de «pendiente de enviar».
+  const enviadasRuta = anotaciones
+    .filter((x) => (x.operacion === 'trabajo_recoger' || x.operacion === 'trabajo_entregar' || x.operacion === 'trabajo_identificar')
+      && (x.estado === 'REGISTRADA' || x.estado === 'CONFLICTO'))
+    .map((x) => x.clave).sort().join(',')
+  const enviadasAntes = useRef(enviadasRuta)
+  useEffect(() => {
+    if (enviadasAntes.current === enviadasRuta) return
+    const nuevas = enviadasRuta.split(',').some((c) => c && !enviadasAntes.current.split(',').includes(c))
+    enviadasAntes.current = enviadasRuta
+    if (nuevas) leer()
+  }, [enviadasRuta, leer])
+
   // Planos vigentes de los centros de la ruta (#153): necesitan conexión; si no, no se muestran.
   const [planos, setPlanos] = useState<Map<number, Plano[]>>(new Map())
   const centrosRuta = estado.tipo === 'ok' && !estado.copia
@@ -126,6 +140,9 @@ export function RutaDia({ cliente, usuarioId, tecnico = '', etiqueta = 'Tu ruta'
   const { ruta, copia } = estado
   // La cola va de más reciente a más antigua: un rechazo posterior no se oculta por un intento anterior.
   const anotacionPosponer = (id: number) => anotaciones.find((x) => x.operacion === 'parada_posponer' && Number(x.args.parada_id) === id)
+  // #283: recogida o entrega anotada en este móvil y aún sin enviar (la ruta leída no la refleja todavía).
+  const anotadasDeTrabajo = (trabajoId: number, operacion: string) =>
+    anotaciones.some((x) => x.operacion === operacion && Number(x.args.trabajo_id) === trabajoId && x.estado === 'PENDIENTE')
   const aplazadaEfectiva = (p: Parada) => {
     const a = anotacionPosponer(p.id)
     return p.confirmacion === 'APLAZADA' || (a != null && a.estado !== 'RECHAZADA')
@@ -223,7 +240,7 @@ export function RutaDia({ cliente, usuarioId, tecnico = '', etiqueta = 'Tu ruta'
                     {(p.accion === 'RECOGIDA' || p.accion === 'ENTREGA' || p.accion === 'MANTENIMIENTO_CENTRO') && !aplazada && (
                       ruta.salidas.find((s) => s.id === p.salida_id)?.estado === 'CERRADA'
                         ? <p className="suave pequeno">Salida cerrada: no hay nada que registrar aquí.</p>
-                        : <BotonesTrabajo parada={p} />
+                        : <BotonesTrabajo parada={p} anotadas={anotadasDeTrabajo} />
                     )}
                     {mapa && <a className="boton secundario" href={mapa} target="_blank" rel="noopener noreferrer"><Icono nombre="ruta" />Cómo llegar</a>}
                     {tel && <a className="boton secundario" href={tel}><Icono nombre="telefono" />Llamar</a>}
@@ -242,26 +259,37 @@ export function RutaDia({ cliente, usuarioId, tecnico = '', etiqueta = 'Tu ruta'
 const TIPO_TRABAJO: Record<string, string> = { MANTENIMIENTO: 'mantenimiento', REPARACION: 'reparación' }
 
 /** Botón «Registrar recogida/entrega» (#236). Si la parada no tiene trabajo enlazado se usa el trabajo
- *  abierto del plan; con varios, elige el técnico; con ninguno, o con el enlazado ya cerrado, solo un aviso. */
-function BotonesTrabajo({ parada: p }: { parada: Parada }) {
-  const recogida = p.accion === 'RECOGIDA'
+ *  abierto del plan; con varios, elige el técnico; con ninguno, o con el enlazado ya cerrado, solo un aviso.
+ *  También «Registrar mantenimiento» en el centro (#245). #283 (opción B): si ya hay algo registrado, lo dice («Recogida registrada (2 de 3)») y ofrece
+ *  «Registrar más» o, si está todo, «Ver o corregir»; una anotación sin enviar se dice «pendiente de enviar». */
+function BotonesTrabajo({ parada: p, anotadas }: { parada: Parada; anotadas: (trabajoId: number, operacion: string) => boolean }) {
   const centro = p.accion === 'MANTENIMIENTO_CENTRO'
+  const recogida = p.accion === 'RECOGIDA'
+  const accion = recogida ? 'RECOGIDA' : 'ENTREGA'
   const texto = centro ? 'Registrar mantenimiento' : recogida ? 'Registrar recogida' : 'Registrar entrega'
   // #245: en el centro, la pantalla del mantenimiento sabe de qué parada viene (para posponerla si no se hace).
   const ruta = (id: number) => centro ? `/trabajos/${id}/centro?parada=${p.id}` : `/trabajos/${id}/${recogida ? 'recogida' : 'entrega'}`
   const r = trabajoDeParada(p)
+  const deTrabajo = (id: number) => p.trabajos?.find((t: TrabajoParada) => t.id === id)
+  const boton = (id: number, etiqueta: string, sufijo = '') => {
+    // El mantenimiento en el centro tiene su propia pantalla con su estado (#245): aquí, el botón de siempre.
+    const e = centro ? { tipo: 'nada' as const } : estadoRegistroParada(accion, deTrabajo(id)?.progreso, anotadas(id, recogida ? 'trabajo_recoger' : 'trabajo_entregar'))
+    if (e.tipo === 'nada') return <Link key={id} className="boton accion-visita" to={ruta(id)}><Icono nombre="furgoneta" />{etiqueta}</Link>
+    return (
+      <span key={id} className="parada-registrada">
+        <Insignia tono={e.tipo === 'anotada' || e.pendiente ? 'aviso' : 'ok'}>{textoRegistroParada(accion, e)}{sufijo}</Insignia>
+        <Link className="boton secundario" to={ruta(id)}>{e.tipo === 'registrada' && e.completa ? 'Ver o corregir' : 'Registrar más'}</Link>
+      </span>
+    )
+  }
   switch (r.tipo) {
     case 'uno':
-      return <Link className="boton accion-visita" to={ruta(r.id)}><Icono nombre="furgoneta" />{texto}</Link>
+      return boton(r.id, texto)
     case 'varios':
       return (
         <div className="parada-elegir-trabajo" role="group" aria-label={`Elegir trabajo para ${texto.toLowerCase()}`}>
           <p className="aviso-linea">Hay {r.trabajos.length} trabajos abiertos de este plan: elige el correcto.</p>
-          {r.trabajos.map((t) => (
-            <Link key={t.id} className="boton accion-visita" to={ruta(t.id)}>
-              <Icono nombre="furgoneta" />{`${texto} · trabajo ${t.id} (${TIPO_TRABAJO[t.tipo] ?? t.tipo})`}
-            </Link>
-          ))}
+          {r.trabajos.map((t) => boton(t.id, `${texto} · trabajo ${t.id} (${TIPO_TRABAJO[t.tipo] ?? t.tipo})`, ` · trabajo ${t.id}`))}
         </div>
       )
     case 'ninguno':

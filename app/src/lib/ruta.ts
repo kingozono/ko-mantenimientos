@@ -40,7 +40,38 @@ export type Parada = {
   aplazada_notas?: string | null
 }
 
-export type TrabajoParada = { id: number; tipo: 'MANTENIMIENTO' | 'REPARACION' }
+export type TrabajoParada = { id: number; tipo: 'MANTENIMIENTO' | 'REPARACION'; progreso?: ProgresoParada }
+
+/** Lo ya registrado del trabajo, en unidades (#283), leído con la ruta: recogidos (fuera del cliente),
+ *  entregados, por entregar (terminados sin entregar) y previstos (alcance; null si no se sabe). */
+export type ProgresoParada = { recogidos: number; entregados: number; por_entregar: number; previstos: number | null }
+
+/** Qué muestra una parada de recogida o entrega (#283, decisión de administración 10/12/2026: opción B).
+ *  Nada registrado → el botón de siempre. Algo registrado → «Recogida registrada (N de M)» y «Registrar más»;
+ *  todo registrado → «Ver o corregir». Una anotación en la cola sin enviar → «anotada · pendiente de enviar»;
+ *  si además ya había algo confirmado, se ven las dos cosas: lo confirmado (sin contar lo pendiente) y el aviso. */
+export type EstadoRegistroParada =
+  | { tipo: 'nada' }
+  | { tipo: 'anotada' }
+  | { tipo: 'registrada'; hechos: number; de: number | null; completa: boolean; pendiente: boolean }
+
+export function estadoRegistroParada(accion: 'RECOGIDA' | 'ENTREGA', progreso: ProgresoParada | undefined, anotadaSinEnviar: boolean): EstadoRegistroParada {
+  const hechos = progreso ? (accion === 'RECOGIDA' ? progreso.recogidos : progreso.entregados) : 0
+  if (hechos === 0) return anotadaSinEnviar ? { tipo: 'anotada' } : { tipo: 'nada' }
+  const de = accion === 'RECOGIDA'
+    ? (progreso!.previstos != null ? Math.max(progreso!.previstos, hechos) : null)
+    : hechos + progreso!.por_entregar
+  // Lo pendiente de enviar NO se cuenta como confirmado: solo se avisa (P1 de #291).
+  return { tipo: 'registrada', hechos, de, completa: !anotadaSinEnviar && de != null && hechos >= de, pendiente: anotadaSinEnviar }
+}
+
+export function textoRegistroParada(accion: 'RECOGIDA' | 'ENTREGA', e: Extract<EstadoRegistroParada, { tipo: 'registrada' | 'anotada' }>): string {
+  const que = accion === 'RECOGIDA' ? 'Recogida' : 'Entrega'
+  if (e.tipo === 'anotada') return `${que} anotada · pendiente de enviar`
+  const n = (x: number) => `${x} ${x === 1 ? 'equipo' : 'equipos'}`
+  const base = `${que} registrada (${e.de != null ? `${e.hechos} de ${e.de}` : n(e.hechos)})`
+  return e.pendiente ? `${base} · otra ${que.toLowerCase()} anotada, pendiente de enviar` : base
+}
 
 /** A qué trabajo lleva el botón de recogida o entrega de una parada (#236). Nunca se elige uno
  *  al azar: con varios abiertos, el técnico elige; con el enlazado cerrado o ajeno, no hay botón. */
@@ -143,8 +174,13 @@ export async function cargarRuta(cliente: SupabaseClient, tecnicoId: string, fec
     ? comprobar(await cliente.from('trabajos').select('id, plan_id, tipo')
         .in('plan_id', planesConTrabajo).eq('estado', 'ABIERTO').order('id')) as (TrabajoParada & { plan_id: string })[]
     : []
+  // Lo ya registrado de cada trabajo (#283). Es una ayuda: si no se puede leer, la parada sale como antes.
+  const progresos = await leerProgresos(cliente, abiertos.map((t) => Number(t.id)))
   const trabajosDe = (plan: string): TrabajoParada[] =>
-    abiertos.filter((t) => t.plan_id === plan).map((t) => ({ id: Number(t.id), tipo: t.tipo }))
+    abiertos.filter((t) => t.plan_id === plan).map((t) => {
+      const progreso = progresos.get(Number(t.id))
+      return { id: Number(t.id), tipo: t.tipo, ...(progreso ? { progreso } : {}) }
+    })
 
   const ordenSalida = new Map(salidas.map((s, i) => [s.id, i]))
   const paradas = filas
@@ -168,6 +204,29 @@ export async function cargarRuta(cliente: SupabaseClient, tecnicoId: string, fec
     .sort((a, b) => (ordenSalida.get(a.salida_id)! - ordenSalida.get(b.salida_id)!) || a.orden - b.orden)
 
   return { fecha, salidas, paradas, leida_en: new Date().toISOString(), posponerDisponible }
+}
+
+async function leerProgresos(cliente: SupabaseClient, ids: number[]): Promise<Map<number, ProgresoParada>> {
+  const m = new Map<number, ProgresoParada>()
+  if (ids.length === 0) return m
+  try {
+    const [eq, pr] = await Promise.all([
+      cliente.from('trabajo_equipos').select('trabajo_id, cantidad, situacion').in('trabajo_id', ids).eq('anulado', false),
+      cliente.from('v_trabajos_progreso').select('trabajo_id, alcance_vigente').in('trabajo_id', ids),
+    ])
+    if (eq.error || !Array.isArray(eq.data)) return m
+    const previstos = new Map(((Array.isArray(pr.data) && !pr.error ? pr.data : []) as { trabajo_id: number; alcance_vigente: number | null }[])
+      .map((x) => [Number(x.trabajo_id), x.alcance_vigente]))
+    for (const id of ids) m.set(id, { recogidos: 0, entregados: 0, por_entregar: 0, previstos: previstos.get(id) ?? null })
+    for (const f of eq.data as { trabajo_id: number; cantidad: number | null; situacion: string }[]) {
+      const p = m.get(Number(f.trabajo_id)); if (!p) continue
+      const n = Number(f.cantidad ?? 1)
+      if (f.situacion !== 'EN_CLIENTE') p.recogidos += n
+      if (f.situacion === 'ENTREGADO') p.entregados += n
+      if (f.situacion === 'TERMINADO' || f.situacion === 'PARCIAL') p.por_entregar += n
+    }
+  } catch { /* sin el progreso, la parada sale como antes */ }
+  return m
 }
 
 // ----------------------------------------------------------------- copia en el móvil (sin cobertura)

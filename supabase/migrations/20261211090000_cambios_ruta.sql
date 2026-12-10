@@ -1,0 +1,268 @@
+-- Cambios en una ruta en marcha (#297, encargo aprobado por administración el 10/12/2026). Repositorio público: sin datos.
+-- Técnico: reordenar las paradas PENDIENTES de su salida en curso (lo iniciado, aplazado o cancelado no se mueve).
+-- Oficina y administración: cambiar la hora de una visita de hoy (misma parada, mismo pedido) o cancelarla con
+-- motivo (queda visible como cancelada; no toca trabajo, pedido, contrato, equipos, servicios ni vencimientos).
+-- Otro día: se sigue usando la reprogramación enlazada de siempre (#27, #94).
+-- Sin sobrescrituras silenciosas: reordenar exige el orden que vio quien reordena; una visita cancelada no se
+-- reactiva ni se pospone (tampoco desde una anotación antigua del móvil). Todo deja evento con actor, momento,
+-- antes/después y motivo. Sin cambios en permisos de tablas.
+
+alter table public.paradas
+  add column cancelada_en     timestamptz,
+  add column cancelada_por    uuid references public.usuarios (id),
+  add column cancelada_motivo text,
+  add constraint paradas_cancelada_con_motivo check (
+    (cancelada_en is null and cancelada_motivo is null and cancelada_por is null)
+    or (cancelada_en is not null and length(btrim(coalesce(cancelada_motivo, ''))) > 0));
+create index paradas_cancelada_por_idx on public.paradas (cancelada_por);
+
+-- Una visita cancelada no se reactiva ni cambia (ni por función ni por escritura directa de la oficina).
+create function public.fn_parada_cancelada_fija()
+returns trigger language plpgsql set search_path = '' as $$
+begin
+  if old.cancelada_en is not null and (
+       new.cancelada_en is null or new.confirmacion is distinct from old.confirmacion
+       or new.cita_hora is distinct from old.cita_hora or new.salida_id is distinct from old.salida_id) then
+    raise exception 'La visita está cancelada: no se puede reactivar, posponer ni cambiar';
+  end if;
+  return new;
+end $$;
+create trigger paradas_cancelada_fija before update on public.paradas
+  for each row execute function public.fn_parada_cancelada_fija();
+
+-- Parada ya iniciada: su trabajo tiene algún registro de campo desde el día de su salida (recogida, identificación,
+-- entrega, terminar, resultado, no realizado, recibir, intercambio o sustitución). Una iniciada no se mueve,
+-- no cambia de hora y no se cancela.
+create function public.fn_parada_iniciada(p_parada_id bigint)
+returns boolean language sql stable security definer set search_path = '' as $$
+  select exists (
+    select 1 from public.paradas p join public.salidas s on s.id = p.salida_id
+    join public.eventos e on (e.datos ->> 'trabajo_id' = p.trabajo_id::text
+                               or (e.tabla = 'trabajos' and e.registro_id = p.trabajo_id::text))
+    where p.id = p_parada_id and p.trabajo_id is not null
+      and e.tipo in ('trabajo_recoger', 'trabajo_identificar', 'trabajo_entregar', 'trabajo_equipo_terminar',
+                     'trabajo_registrar_resultado', 'trabajo_no_realizado', 'trabajo_recibir',
+                     'trabajo_equipo_intercambiar', 'trabajo_equipo_sustituir')
+      and e.registrado_en >= (s.fecha::timestamp at time zone 'Europe/Madrid'));
+$$;
+
+-- Paradas que se pueden mover en una salida, en su orden actual (la app las pide para ofrecer «Reordenar»).
+-- El técnico solo las de sus salidas; oficina y administración, las de cualquiera.
+create function public.fn_salida_movibles(p_salida_id bigint)
+returns bigint[] language plpgsql stable security definer set search_path = '' as $$
+declare v_quien record; v_tecnico uuid;
+begin
+  select * into v_quien from public.fn_autor_rol(null);
+  if v_quien.rol is null then raise exception 'Usuario sin perfil activo'; end if;
+  select s.tecnico_id into v_tecnico from public.salidas s where s.id = p_salida_id;
+  if v_quien.rol = 'tecnico' and v_tecnico is distinct from v_quien.autor then raise exception 'La salida no es tuya'; end if;
+  return (select coalesce(array_agg(p.id order by p.orden), '{}') from public.paradas p
+          where p.salida_id = p_salida_id and p.confirmacion <> 'APLAZADA' and p.cancelada_en is null
+            and not public.fn_parada_iniciada(p.id));
+end $$;
+
+create function public.fn_salida_reordenar(
+  p_clave uuid, p_salida_id bigint, p_antes bigint[], p_nuevo bigint[],
+  p_autor uuid default null, p_origen text default 'OFICINA'
+)
+returns bigint
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  v_prev    text;
+  v_quien   record;
+  v_salida  public.salidas;
+  v_actual  bigint[];
+  v_huecos  smallint[];
+begin
+  if p_clave is null then raise exception 'Falta la clave de la operación'; end if;
+  v_prev := public.fn_evento_existente(p_clave);
+  if v_prev is not null then return v_prev::bigint; end if;
+  select * into v_quien from public.fn_autor_rol(p_autor);
+  if v_quien.rol is null then raise exception 'Usuario sin perfil activo'; end if;
+  select * into v_salida from public.salidas where id = p_salida_id for update;
+  if not found then raise exception 'La salida % no existe', p_salida_id; end if;
+  if v_salida.estado not in ('CONFIRMADA', 'EN_CURSO') then
+    raise exception 'Solo se reordena una salida en curso';
+  end if;
+  if v_quien.rol = 'tecnico' and v_salida.tecnico_id is distinct from v_quien.autor then
+    raise exception 'La salida no es tuya';
+  end if;
+  select coalesce(array_agg(p.id order by p.orden), '{}') into v_actual from public.paradas p
+   where p.salida_id = p_salida_id and p.confirmacion <> 'APLAZADA' and p.cancelada_en is null
+     and not public.fn_parada_iniciada(p.id);
+  -- Sin sobrescribir en silencio: el orden que vio quien reordena tiene que seguir siendo el actual.
+  if coalesce(p_antes, '{}') is distinct from v_actual then
+    raise exception 'La ruta ha cambiado desde que la abriste: actualízala y vuelve a ordenar';
+  end if;
+  if p_nuevo is null or cardinality(p_nuevo) <> cardinality(v_actual)
+     or (select array_agg(x order by x) from unnest(p_nuevo) x) is distinct from (select array_agg(x order by x) from unnest(v_actual) x) then
+    raise exception 'El nuevo orden tiene que llevar las mismas paradas pendientes, cada una una vez';
+  end if;
+
+  -- Las movibles se reparten los mismos puestos que ocupaban; las fijas no cambian de puesto.
+  select array_agg(p.orden order by p.orden) into v_huecos from public.paradas p where p.id = any(v_actual);
+  update public.paradas set orden = orden + 16000 where id = any(v_actual);   -- evita choques con unique(salida_id, orden)
+  update public.paradas p set orden = v_huecos[n.pos]
+    from unnest(p_nuevo) with ordinality as n(id, pos) where p.id = n.id;
+
+  perform public.fn_evento_registrar(
+    p_clave, 'salida_reordenar', 'salidas', p_salida_id::text,
+    jsonb_build_object('antes', to_jsonb(v_actual), 'despues', to_jsonb(p_nuevo)),
+    case when p_origen = 'MOVIL' then 'MOVIL' else 'OFICINA' end, v_quien.autor);
+  return p_salida_id;
+end $$;
+
+-- Comprobaciones comunes de oficina y administración sobre una visita de una salida en curso.
+create function public.fn_parada_para_cambiar(p_parada_id bigint, p_rol text)
+returns public.paradas language plpgsql security definer set search_path = '' as $$
+declare v_parada public.paradas; v_salida public.salidas;
+begin
+  if p_rol is null or p_rol not in ('oficina', 'administracion') then
+    raise exception 'Solo oficina y administración cambian o cancelan una visita';
+  end if;
+  select * into v_parada from public.paradas where id = p_parada_id for update;
+  if not found then raise exception 'La parada % no existe', p_parada_id; end if;
+  select * into v_salida from public.salidas where id = v_parada.salida_id for update;
+  if v_salida.estado not in ('CONFIRMADA', 'EN_CURSO') then
+    raise exception 'Solo en una salida en curso';
+  end if;
+  if v_parada.cancelada_en is not null then raise exception 'La visita ya está cancelada'; end if;
+  if v_parada.confirmacion = 'APLAZADA' then raise exception 'La visita está aplazada: usa la reprogramación'; end if;
+  if public.fn_parada_iniciada(v_parada.id) then
+    raise exception 'La visita ya se ha empezado a registrar: no se cambia ni se cancela';
+  end if;
+  return v_parada;
+end $$;
+
+create function public.fn_parada_cambiar_hora(
+  p_clave uuid, p_parada_id bigint, p_cita_hora time, p_motivo text default null,
+  p_autor uuid default null, p_origen text default 'OFICINA'
+)
+returns bigint
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare v_prev text; v_quien record; v_parada public.paradas;
+begin
+  if p_clave is null then raise exception 'Falta la clave de la operación'; end if;
+  v_prev := public.fn_evento_existente(p_clave);
+  if v_prev is not null then return v_prev::bigint; end if;
+  select * into v_quien from public.fn_autor_rol(p_autor);
+  v_parada := public.fn_parada_para_cambiar(p_parada_id, v_quien.rol);
+  if p_cita_hora is not distinct from v_parada.cita_hora then raise exception 'La hora es la misma'; end if;
+  -- Misma parada (mismo id, mismo trabajo y mismo pedido): solo cambia la hora.
+  update public.paradas set cita_hora = p_cita_hora where id = v_parada.id;
+  perform public.fn_evento_registrar(
+    p_clave, 'parada_cambiar_hora', 'paradas', v_parada.id::text,
+    jsonb_build_object('salida_id', v_parada.salida_id, 'plan_id', v_parada.plan_id,
+                       'antes', v_parada.cita_hora, 'despues', p_cita_hora, 'motivo', nullif(btrim(coalesce(p_motivo, '')), '')),
+    case when p_origen = 'MOVIL' then 'MOVIL' else 'OFICINA' end, v_quien.autor);
+  return v_parada.id;
+end $$;
+
+create function public.fn_parada_cancelar(
+  p_clave uuid, p_parada_id bigint, p_motivo text,
+  p_autor uuid default null, p_origen text default 'OFICINA'
+)
+returns bigint
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare v_prev text; v_quien record; v_parada public.paradas; v_motivo text := nullif(btrim(coalesce(p_motivo, '')), '');
+begin
+  if p_clave is null then raise exception 'Falta la clave de la operación'; end if;
+  v_prev := public.fn_evento_existente(p_clave);
+  if v_prev is not null then return v_prev::bigint; end if;
+  select * into v_quien from public.fn_autor_rol(p_autor);
+  if v_motivo is null then raise exception 'Para cancelar una visita hay que escribir el motivo'; end if;
+  v_parada := public.fn_parada_para_cambiar(p_parada_id, v_quien.rol);
+  -- Solo la parada: no se tocan trabajo, pedido, contrato, equipos, servicios ni vencimientos.
+  update public.paradas
+     set cancelada_en = coalesce(nullif(current_setting('komto.hecho_en', true), '')::timestamptz, now()),
+         cancelada_por = v_quien.autor, cancelada_motivo = v_motivo
+   where id = v_parada.id;
+  perform public.fn_evento_registrar(
+    p_clave, 'parada_cancelar', 'paradas', v_parada.id::text,
+    jsonb_build_object('salida_id', v_parada.salida_id, 'plan_id', v_parada.plan_id, 'trabajo_id', v_parada.trabajo_id,
+                       'motivo', v_motivo, 'confirmacion_anterior', v_parada.confirmacion, 'cita_hora', v_parada.cita_hora),
+    case when p_origen = 'MOVIL' then 'MOVIL' else 'OFICINA' end, v_quien.autor);
+  return v_parada.id;
+end $$;
+
+revoke all on function public.fn_parada_cancelada_fija(), public.fn_parada_para_cambiar(bigint, text),
+  public.fn_parada_iniciada(bigint) from public, anon, authenticated;
+revoke all on function public.fn_salida_movibles(bigint),
+  public.fn_salida_reordenar(uuid, bigint, bigint[], bigint[], uuid, text),
+  public.fn_parada_cambiar_hora(uuid, bigint, time, text, uuid, text),
+  public.fn_parada_cancelar(uuid, bigint, text, uuid, text) from public, anon;
+grant execute on function public.fn_salida_movibles(bigint),
+  public.fn_salida_reordenar(uuid, bigint, bigint[], bigint[], uuid, text),
+  public.fn_parada_cambiar_hora(uuid, bigint, time, text, uuid, text),
+  public.fn_parada_cancelar(uuid, bigint, text, uuid, text) to authenticated;
+
+-- Cola del móvil: el técnico reordena también sin cobertura («salida_reordenar»). Al reconectar, si la oficina
+-- cambió la ruta, la propia función lo rechaza (orden visto ≠ actual) y el técnico lo ve en «Enviado».
+-- Estas dos funciones se reescriben enteras con su texto vigente (20261207180000_mantenimiento_centro) + la operación.
+create or replace function public.fn_movil_trabajo(p_operacion text, p_args jsonb)
+returns bigint language plpgsql stable security invoker set search_path = '' as $fn_resolver$
+declare v_destino bigint;
+begin
+  case p_operacion
+    when 'trabajo_abrir', 'parada_posponer', 'salida_reordenar' then return null;
+    when 'trabajo_recoger', 'trabajo_identificar', 'trabajo_registrar_resultado', 'trabajo_entregar',
+         'trabajo_equipo_intercambiar', 'trabajo_equipo_sustituir', 'trabajo_no_realizado' then
+      return (p_args ->> 'trabajo_id')::bigint;
+    when 'trabajo_equipo_terminar', 'trabajo_equipo_situacion', 'trabajo_recibir' then
+      select te.trabajo_id into v_destino from public.trabajo_equipos te
+       where te.id = (p_args ->> 'trabajo_equipo_id')::bigint;
+    when 'rectificar' then
+      if p_args ->> 'tabla' = 'trabajo_equipos' then
+        select te.trabajo_id into v_destino from public.trabajo_equipos te
+         where te.id = (p_args ->> 'registro_id')::bigint;
+      elsif p_args ->> 'tabla' = 'servicios' then
+        select sv.trabajo_id into v_destino from public.servicios sv
+         where sv.id = (p_args ->> 'registro_id')::bigint;
+      end if;
+    else raise exception 'Operación del móvil desconocida: %', coalesce(p_operacion, '?');
+  end case;
+  if p_args ? 'trabajo_id' and (p_args ->> 'trabajo_id')::bigint is distinct from v_destino then
+    raise exception 'Argumentos incompatibles: el trabajo indicado no es el del registro';
+  end if;
+  return v_destino;
+end;
+$fn_resolver$;
+
+
+create or replace function public.fn_movil_ejecutar(
+  p_clave uuid, p_operacion text, p_args jsonb, p_autor uuid, p_origen text
+)
+returns jsonb language plpgsql security invoker set search_path = '' as $$
+declare a jsonb := coalesce(p_args, '{}'::jsonb);
+begin
+  case p_operacion
+    when 'trabajo_abrir' then return to_jsonb(public.fn_trabajo_abrir(p_clave,a->>'plan_id',a->>'tipo',a->>'nivel_detalle',
+      (a->>'cantidad')::integer,a->>'descripcion',coalesce((select array_agg(x::bigint) from jsonb_array_elements_text(a->'equipos') x),'{}'),p_autor,p_origen));
+    when 'trabajo_recoger' then return to_jsonb(public.fn_trabajo_recoger(p_clave,(a->>'trabajo_id')::bigint,(a->>'fecha')::date,p_autor,p_origen));
+    when 'trabajo_identificar' then return to_jsonb(public.fn_trabajo_identificar(p_clave,(a->>'trabajo_id')::bigint,a->>'modelo',a->>'numero_serie',p_autor,p_origen,(a->>'equipo_id')::bigint,(a->>'modelo_id')::bigint));
+    when 'trabajo_equipo_terminar' then return to_jsonb(public.fn_trabajo_equipo_terminar(p_clave,(a->>'trabajo_equipo_id')::bigint,(a->>'fecha')::date,(a->>'cantidad')::integer,p_autor,p_origen));
+    when 'trabajo_equipo_situacion' then perform public.fn_trabajo_equipo_situacion(p_clave,(a->>'trabajo_equipo_id')::bigint,a->>'situacion',a->>'nota',p_autor,p_origen); return null;
+    when 'trabajo_registrar_resultado' then return to_jsonb(public.fn_trabajo_registrar_resultado(p_clave,(a->>'trabajo_id')::bigint,(a->>'fecha')::date,(a->>'completo')::boolean,(a->>'periodicidad_confirmada')::smallint,a->>'notas',p_autor,p_origen));
+    when 'trabajo_entregar' then return to_jsonb(public.fn_trabajo_entregar(p_clave,(a->>'trabajo_id')::bigint,(a->>'fecha')::date,(select array_agg(x::bigint) from jsonb_array_elements_text(a->'filas') x),p_autor,p_origen));
+    when 'trabajo_equipo_intercambiar' then return to_jsonb(public.fn_trabajo_equipo_intercambiar(p_clave,(a->>'trabajo_id')::bigint,(a->>'trabajo_equipo_id')::bigint,(a->>'equipo_retirado_id')::bigint,a->>'modelo',a->>'numero_serie',(a->>'fecha')::date,p_autor,p_origen,(a->>'modelo_id')::bigint));
+    when 'trabajo_equipo_sustituir' then return to_jsonb(public.fn_trabajo_equipo_sustituir(p_clave,(a->>'trabajo_id')::bigint,(a->>'trabajo_equipo_id')::bigint,(a->>'equipo_retirado_id')::bigint,a->>'modelo',a->>'numero_serie',p_autor,p_origen,(a->>'modelo_id')::bigint));
+    when 'rectificar' then return to_jsonb(public.fn_rectificar(p_clave,a->>'tabla',(a->>'registro_id')::bigint,a->>'motivo',coalesce(a->>'situacion','EN_TALLER'),p_autor,p_origen));
+    when 'parada_posponer' then return to_jsonb(public.fn_parada_posponer(p_clave,(a->>'parada_id')::bigint,a->>'motivo',a->>'notas',p_autor,p_origen));
+    when 'trabajo_recibir' then return to_jsonb(public.fn_trabajo_recibir(p_clave,(a->>'trabajo_equipo_id')::bigint,(a->>'cantidad')::integer,a->>'origen_entrada',a->>'notas',p_autor,p_origen));
+    when 'trabajo_no_realizado' then return to_jsonb(public.fn_trabajo_no_realizado(p_clave,(a->>'trabajo_id')::bigint,(a->>'fecha')::date,a->>'notas',p_autor,p_origen));
+    when 'salida_reordenar' then return to_jsonb(public.fn_salida_reordenar(p_clave,(a->>'salida_id')::bigint,
+      (select array_agg(x::bigint order by o) from jsonb_array_elements_text(a->'antes') with ordinality t(x, o)),
+      (select array_agg(x::bigint order by o) from jsonb_array_elements_text(a->'nuevo') with ordinality t(x, o)),p_autor,p_origen));
+    else raise exception 'Operación del móvil desconocida: %', coalesce(p_operacion,'?');
+  end case;
+end;
+$$;

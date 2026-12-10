@@ -6,11 +6,12 @@
   border: 1px solid var(--color-borde-fuerte); border-radius: var(--radio); background: var(--color-superficie);
 }
 .filtros .buscar { flex: 1; min-width: 200px; }
-.vencimientos .cifras { border-top: 1px solid var(--color-borde); border-bottom: 1px solid var(--color-borde); padding: var(--esp-3) 0; margin: 0 0 var(--esp-3); }
+/* #288: las cifras de la lista, en tarjetas como en Inicio. */
+.vencimientos .cifras { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: var(--esp-3); margin: 0 0 var(--esp-4); }
+.vencimientos .cifra { min-width: 0; background: var(--color-superficie); border: 1px solid var(--color-borde); border-radius: var(--radio-tarjeta); padding: 1rem 1.25rem; }
 @media (max-width: 720px) {
   .filtros > label { flex: 1 1 45%; }
-  .vencimientos .cifras { gap: var(--esp-4); }
-  .vencimientos .cifra { min-width: 40%; }
+  .vencimientos .cifras { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
 .filtros .filtro-casilla { flex-direction: row; align-items: center; gap: 0.4rem; min-height: var(--toque); align-self: flex-end; }
 .filtros .filtro-casilla input { width: 1.2rem; height: 1.2rem; min-height: 0; }

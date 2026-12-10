@@ -1,12 +1,11 @@
 /* Recogida e identificación (técnico, móvil) */
-.recogida .bloque { margin: var(--esp-3) 0; padding: var(--esp-4); }
+.recogida .bloque { margin: var(--esp-3) 0; padding: 1.1rem; border-radius: 18px; }
 /* Títulos de bloque como etiqueta (igual que la ficha): rojo, pequeño, en mayúsculas. */
 .recogida .bloque h2 {
-  margin: 0 0 var(--esp-2); font-size: 0.8125rem; font-weight: var(--peso-titulo); letter-spacing: 0.1em;
-  text-transform: uppercase; color: var(--color-accion);
+  margin: 0 0 var(--esp-2); font-size: 1.05rem; font-weight: var(--peso-titulo); color: var(--color-tinta);
 }
 .recogida .bloque h2 .suave { text-transform: none; letter-spacing: 0; font-weight: var(--peso-normal); color: var(--color-suave); }
-.boton-grande { min-height: var(--toque-grande); font-size: 1.05rem; width: 100%; }
+.boton-grande { min-height: 56px; font-size: 1.1rem; width: 100%; }
 .resumen-detalle { display: flex; gap: var(--esp-2); align-items: center; flex-wrap: wrap; margin: 0 0 var(--esp-2); }
 .lista-equipos { list-style: none; margin: var(--esp-2) 0 0; padding: 0; }
 .lista-equipos li { padding: var(--esp-3) 0; border-top: 1px solid var(--color-borde); }

@@ -382,7 +382,7 @@ function PantallaRecogida({ cliente, trabajoId, usuarioId, soloRecibir = false }
                 </>
               )}
               <div className="botones">
-                <button type="submit" className="boton-grande" disabled={ocupado || !modelo.trim()}>Anotar equipo</button>
+                <button type="submit" className="boton-grande secundario" disabled={ocupado || !modelo.trim()}>Anotar equipo</button>
               </div>
             </form>
           </>

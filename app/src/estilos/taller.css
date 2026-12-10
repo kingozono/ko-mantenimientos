@@ -1,10 +1,12 @@
 /* Taller (técnico, móvil) */
-.trabajo-taller { margin: 0.75rem 0; }
+.trabajo-taller { margin: 0.75rem 0; border-radius: 18px; padding: 1.1rem; }
 .trabajo-taller h2 { font-size: 1.05rem; margin: 0 0 0.2rem; }
 .resumen-taller { display: flex; flex-wrap: wrap; gap: 0.4rem; margin: 0.5rem 0; }
-.filas-taller { list-style: none; padding: 0; margin: 0; display: flex; flex-direction: column; gap: 0.5rem; }
-.fila-taller { border-top: 1px solid var(--color-borde); padding-top: 0.6rem; }
+.filas-taller { list-style: none; padding: 0; margin: 0.5rem 0 0; display: flex; flex-direction: column; gap: 0.6rem; }
+/* #288: cada equipo en su propia tarjeta; «Terminado» (principal) a la derecha, el resto como secundarios. */
+.fila-taller { border: 1px solid var(--color-borde); border-radius: 14px; padding: 0.85rem; background: var(--color-superficie); }
 .fila-taller-cabeza { display: flex; justify-content: space-between; align-items: center; gap: 0.5rem; flex-wrap: wrap; }
 .fila-taller .botones { margin: 0.5rem 0 0; }
-.fila-taller .botones button { min-height: var(--toque-grande); flex: 1 1 140px; padding: 0 0.6rem; white-space: nowrap; }
+.fila-taller .botones button { min-height: 48px; flex: 1 1 140px; padding: 0 0.6rem; white-space: nowrap; }
+.fila-taller .botones .boton-grande { order: 2; width: auto; min-height: 48px; font-size: 1rem; }
 .form-taller { margin-top: 0.5rem; display: flex; flex-direction: column; gap: 0.4rem; }

@@ -327,3 +327,9 @@ label.boton { display: inline-flex; align-items: center; gap: 0.4rem; }
   .cabecera-derecha .usuario { display: block; font-weight: var(--peso-titulo); color: var(--color-tinta); }
   .cabecera-derecha .selector-vista select { flex: 1; min-width: 0; }
 }
+
+/* #288: en el móvil, campos de 50 px y letra de 16 px (Android no amplía la página al tocarlos). */
+@media (max-width: 720px) {
+  .campo input, .campo select { min-height: 50px; font-size: 16px; border-radius: 12px; padding: 0 0.75rem; }
+  .campo textarea { font-size: 16px; border-radius: 12px; }
+}

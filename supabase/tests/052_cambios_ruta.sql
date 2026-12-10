@@ -1,7 +1,7 @@
 -- Cambios en una ruta en marcha (#297): integridad, roles y cola del móvil. Solo datos ficticios 9001.
 begin;
 create extension if not exists pgtap with schema extensions;
-select plan(20);
+select plan(27);
 
 insert into auth.users (id) values
   ('00000000-0000-0000-0000-0000000052a1'), ('00000000-0000-0000-0000-0000000052a2'),
@@ -32,6 +32,31 @@ select public.fn_trabajo_recoger('00000000-0000-0000-0000-000000052011', (select
 -- Pedido del trabajo de la parada 3 (para comprobar que un cambio de hora no lo toca).
 insert into public.pedido_lineas (trabajo_id, referencia, descripcion, cantidad_centesimas, pvp_centimos)
 values ((select v from k where n = 't3'), 'ART-1', 'Servicio ficticio', 100, 1000);
+
+-- ===== Segunda salida (P1 del dictamen): una parada REALIZADA entre tres pendientes =====
+-- q2 se completa de verdad: recogida, último equipo terminado y resultado registrado (servicio realizado).
+insert into public.planes (id, centro_id, periodicidad_meses)
+select '9001-01-' || lpad((5 + n)::text, 2, '0'), id, 12 from public.centros cross join generate_series(1, 4) n;
+insert into k select 'u' || g.i, public.fn_trabajo_abrir(('00000000-0000-0000-0000-00000005270' || g.i)::uuid, '9001-01-' || lpad((5 + g.i)::text, 2, '0'),
+  'MANTENIMIENTO', 'CANTIDAD', 1, null, '{}', '00000000-0000-0000-0000-0000000052a2') from generate_series(1, 4) g(i);
+insert into public.salidas (fecha, tecnico_id, estado) values ((now() at time zone 'Europe/Madrid')::date, '00000000-0000-0000-0000-0000000052a3', 'CONFIRMADA');
+insert into k select 's2', max(id) from public.salidas;
+insert into public.paradas (salida_id, plan_id, trabajo_id, orden, accion, confirmacion)
+select (select k.v from k where k.n = 's2'), '9001-01-' || lpad((5 + g.i)::text, 2, '0'), (select k.v from k where k.n = 'u' || g.i), g.i * 10, 'RECOGIDA', 'CONFIRMADA'
+from generate_series(1, 4) g(i);
+insert into k select 'q' || (p.orden / 10), p.id from public.paradas p where p.salida_id = (select k2.v from k k2 where k2.n = 's2');
+select public.fn_trabajo_recoger('00000000-0000-0000-0000-000000052611', (select v from k where n = 'u2'), (now() at time zone 'Europe/Madrid')::date,
+  '00000000-0000-0000-0000-0000000052a3');
+select public.fn_trabajo_equipo_terminar('00000000-0000-0000-0000-000000052612',
+  (select te.id from public.trabajo_equipos te where te.trabajo_id = (select v from k where n = 'u2')), (now() at time zone 'Europe/Madrid')::date,
+  null, '00000000-0000-0000-0000-0000000052a2');
+select public.fn_trabajo_registrar_resultado('00000000-0000-0000-0000-000000052613', (select v from k where n = 'u2'),
+  (now() at time zone 'Europe/Madrid')::date, true, null, null, '00000000-0000-0000-0000-0000000052a2');
+create function pg_temp.q(variadic xs int[]) returns bigint[] language sql as $$
+  select array_agg((select k.v from k where k.n = 'q' || u.x) order by u.o) from unnest(xs) with ordinality u(x, o) $$;
+create function pg_temp.orden2() returns text language sql as $$
+  select string_agg(k.n || '@' || p.orden, ',' order by p.orden) from public.paradas p join k on k.v = p.id and k.n like 'q%'
+  where p.salida_id = (select v from k where n = 's2') $$;
 
 create function pg_temp.como(p uuid) returns void language sql as $$
   select set_config('request.jwt.claims', format('{"sub":"%s","role":"authenticated"}', p), true) $$;
@@ -96,5 +121,21 @@ select is(public.fn_salida_movibles((select v from k where n = 's')), pg_temp.li
 select is((public.fn_movil_enviar('00000000-0000-0000-0000-000000052302', 'salida_reordenar',
   jsonb_build_object('salida_id', (select v from k where n = 's'), 'antes', to_jsonb(pg_temp.lista(5, 3, 2)), 'nuevo', to_jsonb(pg_temp.lista(2, 3, 5))),
   now()) ->> 'estado'), 'APLICADA', 'Reordenar también va por la cola del móvil');
+-- ===== Una parada REALIZADA no se mueve al reordenar tres pendientes =====
+select pg_temp.como('00000000-0000-0000-0000-0000000052a3');
+select is((select count(*)::int from public.servicios where trabajo_id = (select v from k where n = 'u2') and resultado = 'REALIZADO'), 1,
+  'La parada q2 está realizada de verdad (servicio REALIZADO de su trabajo)');
+select is(public.fn_salida_movibles((select v from k where n = 's2')), pg_temp.q(1, 3, 4),
+  'Movibles: las tres pendientes; la realizada (q2) queda fuera');
+select throws_ok($$ select public.fn_salida_reordenar('00000000-0000-0000-0000-000000052621', (select v from k where n = 's2'),
+  pg_temp.q(1, 2, 3, 4), pg_temp.q(2, 4, 3, 1)) $$, 'P0001', 'La ruta ha cambiado desde que la abriste: actualízala y vuelve a ordenar',
+  'Un orden que incluye la realizada se rechaza');
+select lives_ok($$ select public.fn_salida_reordenar('00000000-0000-0000-0000-000000052622', (select v from k where n = 's2'),
+  pg_temp.q(1, 3, 4), pg_temp.q(4, 3, 1)) $$, 'El técnico reordena las tres pendientes');
+select is(pg_temp.orden2(), 'q4@10,q2@20,q3@30,q1@40', 'La realizada conserva su puesto y su orden (20); las pendientes ocupan sus huecos');
+select is(public.fn_salida_movibles((select v from k where n = 's2')), pg_temp.q(4, 3, 1), 'Tras reordenar, la realizada sigue fuera');
+select pg_temp.como('00000000-0000-0000-0000-0000000052a2');
+select throws_ok($$ select public.fn_parada_cancelar('00000000-0000-0000-0000-000000052623', (select v from k where n = 'q2'), 'Prueba') $$,
+  'P0001', 'La visita ya se ha empezado a registrar: no se cambia ni se cancela', 'La realizada tampoco se cancela ni cambia de hora');
 select * from finish();
 rollback;

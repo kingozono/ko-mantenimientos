@@ -41,7 +41,7 @@ button.secundario:hover, .boton.secundario:hover { background: var(--color-fondo
   background: var(--color-superficie); color: var(--color-texto); border-bottom: 1px solid var(--color-borde);
 }
 .marca { display: flex; align-items: center; gap: 0.6rem; text-decoration: none; color: var(--color-texto); }
-.marca img { height: 34px; width: auto; display: block; }
+.marca img { height: 34px; width: auto; max-width: 100%; object-fit: contain; display: block; flex: none; }
 .marca-app { font-weight: var(--peso-medio); font-size: 0.8rem; letter-spacing: 0.08em; color: var(--color-suave);
   border-left: 1px solid var(--color-borde); padding-left: 0.6rem; }
 .cabecera nav { display: flex; gap: 0.1rem; margin-left: auto; flex-wrap: wrap; }
@@ -188,7 +188,9 @@ button.secundario:hover, .boton.secundario:hover { background: var(--color-fondo
 .destacado .boton:hover, .destacado button:hover { background: var(--color-marca-palido); }
 
 /* Inicio de sesión: tarjeta con el logo */
-.entrar-logo { display: block; height: 44px; width: auto; margin: 0 0 var(--esp-4); }
+/* #290: el logo con su proporción real (PNG 480 × 93). En la tarjeta de entrar, que es un flex en columna,
+   sin align-self se estiraba a todo el ancho. */
+.entrar-logo { display: block; align-self: flex-start; height: 44px; width: auto; max-width: 100%; object-fit: contain; margin: 0 0 var(--esp-4); }
 .tarjeta.formulario h1 { font-size: 1.35rem; }
 
 

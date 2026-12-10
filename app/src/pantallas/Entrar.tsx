@@ -57,7 +57,7 @@ export function Entrar({ aviso }: { aviso?: string }) {
     return (
       <main className="centrado">
         <form className="tarjeta formulario" onSubmit={pedirEnlace} noValidate>
-          <img className="entrar-logo" src={logo} alt="King Ozono" width={175} height={44} />
+          <img className="entrar-logo" src={logo} alt="King Ozono" width={227} height={44} />
           <h1>He olvidado mi contraseña</h1>
           <p className="suave">Escribe tu email y te mandamos un enlace para elegir una contraseña nueva.</p>
           <label>
@@ -79,7 +79,7 @@ export function Entrar({ aviso }: { aviso?: string }) {
   return (
     <main className="centrado">
       <form className="tarjeta formulario" onSubmit={enviar} noValidate>
-        <img className="entrar-logo" src={logo} alt="King Ozono" width={175} height={44} />
+        <img className="entrar-logo" src={logo} alt="King Ozono" width={227} height={44} />
         <h1>KO-MTO</h1>
         <p className="suave">Entra con tu cuenta de Google de King Ozono (@kingozono.com).</p>
         {pendientesOtros > 0 && (

@@ -12,7 +12,7 @@ export function Marco({ franja, derecha, oficina = false, tecnico = false, campo
       {franja}
       <header className="cabecera">
         <span className="marca">
-          <img src={logo} alt="King Ozono" width={135} height={34} />
+          <img src={logo} alt="King Ozono" width={175} height={34} />
           <span className="marca-app">KO-MTO</span>
         </span>
         <nav aria-label="Principal">

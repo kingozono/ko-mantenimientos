@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import type { SupabaseClient } from '@supabase/supabase-js'
-import { accionPropuesta, guardarSalida, mover, tecnicoPorDefecto, type SalidaEdicion } from './salidas'
+import { accionPropuesta, guardarSalida, faltaEnParada, mover, paradasSinRegistrar, tecnicoPorDefecto, type SalidaEdicion } from './salidas'
+import { textoFechaSalida } from './fechas'
 import { consultaFalsa } from '../pruebas/consultaFalsa'
 
 describe('tecnicoPorDefecto', () => {
@@ -136,5 +137,45 @@ describe('guardarSalida', () => {
     const { cliente } = bd()
     await expect(guardarSalida(cliente, { id: 1, fecha: '2026-12-03', tecnico_id: 'a', estado: 'CERRADA', notas: null, paradas: [] }))
       .rejects.toThrow('Esta salida ya no se puede cambiar')
+  })
+})
+
+describe('paradasSinRegistrar (#279)', () => {
+  type A = 'RECOGIDA' | 'ENTREGA' | 'MANTENIMIENTO_CENTRO' | 'REPARACION' | 'PRESUPUESTO'
+  const p = (id: number, accion: A, trabajo_id: number | null, confirmacion = 'PENDIENTE') =>
+    ({ id, plan_id: `9001-01-0${id}`, trabajo_id, accion, cita_hora: null, notas: null, confirmacion, etiqueta: '' })
+  const equipos = [
+    { trabajo_id: 2, situacion: 'RECOGIDO' }, { trabajo_id: 3, situacion: 'EN_CLIENTE' }, { trabajo_id: 3, situacion: 'RECOGIDO' },
+    { trabajo_id: 4, situacion: 'TERMINADO' }, { trabajo_id: 5, situacion: 'ENTREGADO' }, { trabajo_id: 6, situacion: 'EN_CLIENTE', anulado: true },
+  ]
+  const servicios = [{ trabajo_id: 21 }, { trabajo_id: 22, anulado: true }, { trabajo_id: 24 }]
+
+  it('recogidas y entregas según la situación de sus equipos', () => {
+    const r = paradasSinRegistrar([p(1, 'RECOGIDA', 1), p(2, 'RECOGIDA', 2), p(3, 'RECOGIDA', 3), p(4, 'ENTREGA', 4), p(5, 'ENTREGA', 5),
+      p(6, 'RECOGIDA', 6)], equipos, servicios)
+    expect(r.map((x) => x.id)).toEqual([1, 3, 4, 6])
+  })
+
+  it('mantenimiento en el centro, reparación y presupuesto: pendientes sin servicio vigente; registrado no cuenta', () => {
+    const r = paradasSinRegistrar([p(1, 'MANTENIMIENTO_CENTRO', 21), p(2, 'MANTENIMIENTO_CENTRO', 22), p(3, 'REPARACION', 23),
+      p(4, 'PRESUPUESTO', 24), p(5, 'PRESUPUESTO', 25)], equipos, servicios)
+    expect(r.map((x) => x.id)).toEqual([2, 3, 5])
+  })
+
+  it('una parada aplazada nunca cuenta; sin trabajo enlazado sí; una sin guardar no', () => {
+    const r = paradasSinRegistrar([p(1, 'MANTENIMIENTO_CENTRO', 23, 'APLAZADA'), p(2, 'RECOGIDA', 3, 'APLAZADA'),
+      p(3, 'RECOGIDA', null), { ...p(4, 'ENTREGA', 4), id: undefined }], equipos, servicios)
+    expect(r.map((x) => x.id)).toEqual([3])
+    expect(faltaEnParada(r[0])).toBe('sin trabajo enlazado: no consta nada registrado')
+    expect(faltaEnParada(p(9, 'REPARACION', 23))).toBe('resultado sin registrar')
+  })
+})
+
+describe('textoFechaSalida (#281)', () => {
+  it('hoy, mañana, otra fecha y pasada, con día de la semana', () => {
+    expect(textoFechaSalida('2026-12-10', '2026-12-10')).toBe('Salida para hoy jue 10/12')
+    expect(textoFechaSalida('2026-12-11', '2026-12-10')).toBe('Salida para mañana vie 11/12')
+    expect(textoFechaSalida('2027-01-04', '2026-12-10')).toBe('Salida para el lun 04/01')
+    expect(textoFechaSalida('2026-12-09', '2026-12-10')).toBe('Salida para el mié 09/12 (ya pasada)')
   })
 })

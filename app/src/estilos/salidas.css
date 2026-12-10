@@ -23,3 +23,14 @@
 .ruta-tramos .botones { display: flex; flex-wrap: wrap; gap: var(--esp-2); }
 .ruta-tramos .boton span { margin-left: 0.15rem; }
 .ruta-salida .ruta-siguiente { margin: var(--esp-3) 0; }
+
+/* #281: fecha de la salida dicha claro, con «Hoy» y «Mañana» a mano. */
+.fecha-salida { display: flex; flex-direction: column; gap: 0.35rem; justify-content: flex-end; }
+.fecha-salida-texto { color: var(--color-aviso); }
+.fecha-salida .botones { display: flex; gap: 0.5rem; flex-wrap: wrap; }
+.fecha-salida button[aria-pressed='true'] { outline: 2px solid currentColor; outline-offset: 1px; }
+
+/* #279: confirmación de «Fin de salida» con paradas sin registrar. */
+.aviso-confirmar { background: var(--color-aviso-fondo); color: var(--color-aviso); padding: 0.75rem 1rem; border-radius: var(--radio); margin: 0.75rem 0; }
+.aviso-confirmar ul { margin: 0.5rem 0; padding-left: 1.25rem; }
+.aviso-confirmar .botones { display: flex; gap: 0.5rem; flex-wrap: wrap; }

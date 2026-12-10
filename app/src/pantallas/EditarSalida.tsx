@@ -6,11 +6,12 @@ import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import { haceDeTecnico, useSesion } from '../lib/sesion'
 import type { SupabaseClient } from '@supabase/supabase-js'
 import {
-  accionPropuesta, cargarSalida, hoyEnEspana, cargarTecnicos, cerrarSalida, confirmarSalida, guardarSalida, mover, tecnicoPorDefecto, ultimoTecnico,
+  accionPropuesta, cargarSalida, hoyEnEspana, cargarTecnicos, cerrarSalida, confirmarSalida, guardarSalida, leerParadasSinRegistrar, mover, tecnicoPorDefecto, ultimoTecnico,
   type Accion, type ParadaEdicion, type SalidaEdicion, type Tecnico,
 } from '../lib/salidas'
 import { cargarVencimientos, filtrar, ordenar, SIN_FILTROS, type Fila } from '../lib/vencimientos'
 import { TEXTO_ESTADO_SALIDA } from './Salidas'
+import { sumarDias, textoFechaSalida } from '../lib/fechas'
 import { TituloSeccion } from '../componentes/ui/Seccion'
 import { leerAvisos, TEXTO_TIPO, type Aviso } from '../lib/avisos'
 import { textoPedido, textoVisita, usePedidosHechos } from '../lib/pedidoParada'
@@ -55,6 +56,8 @@ export function EditarSalida({ cliente }: { cliente: SupabaseClient }) {
   const [buscar, setBuscar] = useState('')
   const [error, setError] = useState<string | null>(null)
   const [aviso, setAviso] = useState<string | null>(null)
+  // #279: antes de terminar la salida, si quedan recogidas o entregas sin registrar, se pide confirmación.
+  const [porConfirmar, setPorConfirmar] = useState<{ pendientes: ParadaEdicion[] | null } | null>(null)
   const [ocupado, setOcupado] = useState(false)
   const [cambios, setCambios] = useState(false)
   // «Añadir» consulta el plan para proponer la acción: mientras haya alguna consulta en curso no se
@@ -218,8 +221,19 @@ export function EditarSalida({ cliente }: { cliente: SupabaseClient }) {
     }
   }
 
+  async function pedirCierre() {
+    if (salida!.id === null) return
+    setOcupado(true)
+    setError(null)
+    const pendientes = await leerParadasSinRegistrar(cliente, salida!.paradas).catch(() => null)
+    setOcupado(false)
+    if (pendientes !== null && pendientes.length === 0) return cerrar()
+    setPorConfirmar({ pendientes })
+  }
+
   async function cerrar() {
     if (salida!.id === null) return
+    setPorConfirmar(null)
     setOcupado(true)
     setError(null)
     try {
@@ -227,10 +241,10 @@ export function EditarSalida({ cliente }: { cliente: SupabaseClient }) {
       const leida = await cargarSalida(cliente, salida!.id)
       if (leida) setSalida(leida)
       setAviso(n > 0
-        ? `Salida cerrada. ${n === 1 ? 'Ha llegado 1 equipo' : `Han llegado ${n} equipos`} al taller.`
-        : 'Salida cerrada. No había equipos recogidos que llegaran al taller.')
+        ? `Fin de salida. ${n === 1 ? 'Ha llegado 1 equipo' : `Han llegado ${n} equipos`} al taller.`
+        : 'Fin de salida. No había equipos recogidos que llegaran al taller.')
     } catch (e) {
-      setError(`No se ha podido cerrar: ${(e as Error).message}`)
+      setError(`No se ha podido terminar la salida: ${(e as Error).message}`)
     } finally {
       setOcupado(false)
     }
@@ -251,6 +265,18 @@ export function EditarSalida({ cliente }: { cliente: SupabaseClient }) {
         <label className="campo">Fecha
           <input type="date" value={salida.fecha} disabled={!editable} onChange={(e) => cambiar({ fecha: e.target.value })} />
         </label>
+        {/* #281: la fecha por defecto es mañana; se dice claro y se cambia con un toque. */}
+        <div className="campo fecha-salida">
+          <strong className="fecha-salida-texto" aria-live="polite">{textoFechaSalida(salida.fecha, hoyEnEspana())}</strong>
+          {editable && (
+            <span className="botones">
+              <button type="button" className="secundario" aria-pressed={salida.fecha === hoyEnEspana()}
+                      onClick={() => cambiar({ fecha: hoyEnEspana() })}>Hoy</button>
+              <button type="button" className="secundario" aria-pressed={salida.fecha === sumarDias(hoyEnEspana(), 1)}
+                      onClick={() => cambiar({ fecha: sumarDias(hoyEnEspana(), 1) })}>Mañana</button>
+            </span>
+          )}
+        </div>
         <label className="campo">Técnico
           <select value={salida.tecnico_id ?? ''} disabled={!editable} onChange={(e) => cambiar({ tecnico_id: e.target.value || null })}>
             <option value="">Sin técnico</option>
@@ -339,11 +365,32 @@ export function EditarSalida({ cliente }: { cliente: SupabaseClient }) {
             </button>
           )}
           {salida.estado === 'CONFIRMADA' && salida.id !== null && (
-            <button className="secundario" onClick={() => void cerrar()} disabled={ocupado || anadiendo > 0 || cambios}
-                    title="Cierra la salida y los equipos recogidos llegan al taller">
-              Cerrar salida
+            <button className="secundario" onClick={() => void pedirCierre()} disabled={ocupado || anadiendo > 0 || cambios || porConfirmar !== null}
+                    title="Termina la salida: los equipos recogidos pasan al taller">
+              Fin de salida · regreso al taller
             </button>
           )}
+        </div>
+      )}
+
+      {porConfirmar && (
+        <div className="aviso-confirmar" role="alertdialog" aria-label="Confirmar fin de salida">
+          {porConfirmar.pendientes === null
+            ? <p>No se ha podido comprobar si quedan paradas sin registrar. ¿Terminar la salida igualmente?</p>
+            : (
+              <>
+                <p>{porConfirmar.pendientes.length === 1 ? 'Queda 1 parada sin registrar' : `Quedan ${porConfirmar.pendientes.length} paradas sin registrar`}. Si terminas la salida, solo llegan al taller los equipos ya recogidos.</p>
+                <ul>
+                  {porConfirmar.pendientes.map((p) => (
+                    <li key={p.id}><span className="mono">{p.plan_id}</span> {p.etiqueta || etiquetaPlan(p.plan_id)} · {p.accion === 'RECOGIDA' ? 'recogida' : 'entrega'} sin registrar</li>
+                  ))}
+                </ul>
+              </>
+            )}
+          <div className="botones">
+            <button onClick={() => void cerrar()} disabled={ocupado}>Terminar igualmente</button>
+            <button className="secundario" onClick={() => setPorConfirmar(null)} disabled={ocupado}>Volver</button>
+          </div>
         </div>
       )}
 

@@ -7,6 +7,7 @@ import { consultaFalsa } from '../pruebas/consultaFalsa'
 import { App } from '../App'
 import { clienteFalso } from '../pruebas/clienteFalso'
 import { T1, T2, tablasSalida } from '../pruebas/salidaFicticia'
+import { hoyEnEspana, sumarDias, textoFechaSalida } from '../lib/fechas'
 
 const configOk = { ok: true as const, url: 'https://ejemplo.supabase.co', clave: 'sb_publishable_ficticia' }
 
@@ -19,6 +20,23 @@ const listaParadas = () => screen.getAllByRole('listitem').filter((li) => li.get
 const candidato = (plan: string) => screen.getAllByRole('listitem').find((li) => li.classList.contains('candidato') && li.textContent?.includes(plan) && !li.textContent.includes('por entregar'))!
 
 describe('Preparar salida', () => {
+  it('nueva salida: la fecha es mañana y se dice claro; «Hoy» la cambia y se guarda (#281)', async () => {
+    const tablas = tablasSalida()
+    montar(tablas)
+    const u = userEvent.setup()
+    const hoy = hoyEnEspana(), manana = sumarDias(hoy, 1)
+    expect(await screen.findByText(textoFechaSalida(manana, hoy))).toBeInTheDocument()
+    expect(screen.getByLabelText('Fecha')).toHaveValue(manana)
+    expect(screen.getByRole('button', { name: 'Mañana' })).toHaveAttribute('aria-pressed', 'true')
+    await u.click(screen.getByRole('button', { name: 'Hoy' }))
+    expect(screen.getByLabelText('Fecha')).toHaveValue(hoy)
+    expect(screen.getByText(textoFechaSalida(hoy, hoy))).toHaveTextContent(/^Salida para hoy /)
+    await u.click(within(candidato('9001-01-01')).getByRole('button', { name: 'Añadir' }))
+    await u.click(screen.getByRole('button', { name: 'Preparar salida' }))
+    await waitFor(() => expect(tablas.salidas).toHaveLength(1))
+    expect((tablas.salidas[0] as { fecha: string }).fecha).toBe(hoy)
+  })
+
   it('nueva salida: técnico por defecto, añadir y ordenar paradas, guardar', async () => {
     const tablas = tablasSalida()
     montar(tablas)

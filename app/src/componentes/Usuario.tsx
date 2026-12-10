@@ -3,6 +3,7 @@ import { Link } from 'react-router-dom'
 import { useSesion, type Rol } from '../lib/sesion'
 import { useCola } from '../lib/cola/ProveedorCola'
 import { borrarCopia } from '../lib/ruta'
+import { Icono } from './ui/Icono'
 import { borrarCopiaEntrega } from '../lib/entrega'
 import { borrarCopiaRecogida } from '../lib/recogida'
 
@@ -60,7 +61,10 @@ export function Usuario() {
         </label>
       )}
       {esAdmin && <Link className="boton secundario" to="/simular-tecnico">Simular móvil</Link>}
-      <button onClick={() => void cerrar()} disabled={cerrando || confirmar}>{cerrando ? 'Cerrando…' : 'Cerrar sesión'}</button>
+      {/* #303: en el móvil del técnico se ve solo el icono (en la misma fila que el logo); se anuncia igual. */}
+      <button className="cerrar-sesion" onClick={() => void cerrar()} disabled={cerrando || confirmar} title="Cerrar sesión">
+        <Icono nombre="salir" /><span className="texto-cerrar-sesion">{cerrando ? 'Cerrando…' : 'Cerrar sesión'}</span>
+      </button>
       {error && <p className="error error-flotante" role="alert">{error}</p>}
       {confirmar && (
         <div className="error-flotante confirmar-salir" role="alertdialog" aria-label="Cerrar sesión con anotaciones sin enviar">

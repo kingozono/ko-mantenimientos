@@ -69,6 +69,8 @@ button.secundario:hover, .boton.secundario:hover { background: var(--color-fondo
 @media (hover: none) { .ayuda-menu { display: none; } }
 .cabecera-derecha { display: flex; align-items: center; gap: 0.75rem; }
 .cabecera-derecha button { background: var(--color-superficie); color: var(--color-tinta); border-color: var(--color-boton-secundario-borde); }
+.cabecera-derecha .cerrar-sesion { display: inline-flex; align-items: center; gap: 0.4rem; }
+.cabecera-derecha .cerrar-sesion .icono { width: 18px; height: 18px; flex: none; }
 .cabecera-derecha button:hover { background: var(--color-fondo); border-color: var(--color-borde-fuerte); }
 .contenido { flex: 1; width: 100%; max-width: 1200px; margin: 0 auto; padding: 1rem; }
 
@@ -105,6 +107,19 @@ button.secundario:hover, .boton.secundario:hover { background: var(--color-fondo
   .marco.tecnico .cabecera nav .icono { width: 24px; height: 24px; }
   .marco.tecnico .contenido { padding-bottom: calc(var(--barra-inferior-total) + 1rem); }
   .marco.tecnico .cabecera-derecha { margin-left: auto; }
+  /* #303: logo a la izquierda y «Cerrar sesión» compacto a la derecha, en la MISMA fila. El logo puede encoger
+     (conserva su proporción) antes que bajar el botón; el botón no es más alto que el logo (34 px) y su zona
+     táctil llega a 44 × 44 px sin hacer crecer la cabecera. */
+  .marco.tecnico .cabecera { flex-wrap: nowrap; gap: 0.75rem; }
+  .marco.tecnico .marca { flex: 0 1 auto; min-width: 0; }
+  .marco.tecnico .marca img { width: 175px; max-width: 100%; height: auto; max-height: 34px; }
+  .marco.tecnico .cabecera-derecha { flex: none; gap: 0.5rem; }
+  .marco.tecnico .cabecera-derecha .sin-conexion { white-space: nowrap; }
+  .marco.tecnico .cerrar-sesion { position: relative; width: 34px; height: 34px; min-height: 0; padding: 0; display: inline-grid; place-items: center; }
+  .marco.tecnico .cerrar-sesion::after { content: ''; position: absolute; inset: -5px; }
+  .marco.tecnico .cerrar-sesion .icono { width: 20px; height: 20px; }
+  .marco.tecnico .cerrar-sesion:focus-visible { outline: 3px solid var(--color-accion); outline-offset: 2px; }
+  .marco.tecnico .texto-cerrar-sesion { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
   .marco:not(.tecnico) .cabecera nav { margin-left: 0; width: 100%; overflow-x: auto; flex-wrap: nowrap; order: 3; }
   /* #286: en administración y oficina, «Ver como», «Simular móvil» y «Cerrar sesión» pasan a otra línea
      antes que salirse de la pantalla (a 360 px medían 368 px y la página quedaba más ancha que el móvil). */

@@ -211,15 +211,15 @@ describe('Pantalla de vencimientos', () => {
       trabajo_equipos: [{ trabajo_id: 9, situacion: 'EN_TALLER', cantidad: 4, anulado: false },
                         { trabajo_id: 9, situacion: 'RECOGIDO', cantidad: 1, anulado: false },
                         { trabajo_id: 9, situacion: 'EN_CLIENTE', cantidad: 2, anulado: true }],
-      paradas: [{ plan_id: '9001-01-02', confirmacion: 'CONFIRMADA', salidas: { fecha: '2026-12-12', estado: 'CONFIRMADA' } },
-                { plan_id: '9001-01-02', confirmacion: 'APLAZADA', salidas: { fecha: '2026-12-10', estado: 'CONFIRMADA' } },
-                { plan_id: '9001-01-02', confirmacion: 'CONFIRMADA', salidas: { fecha: '2026-12-09', estado: 'CERRADA' } }],
+      paradas: [{ plan_id: '9001-01-02', trabajo_id: 9, confirmacion: 'CONFIRMADA', salidas: { fecha: '2026-12-12', estado: 'CONFIRMADA' } },
+                { plan_id: '9001-01-02', trabajo_id: 9, confirmacion: 'APLAZADA', salidas: { fecha: '2026-12-10', estado: 'CONFIRMADA' } },
+                { plan_id: '9001-01-02', trabajo_id: 9, confirmacion: 'CONFIRMADA', salidas: { fecha: '2026-12-09', estado: 'CERRADA' } }],
     }
     montar({ tablas: extra } as never)
     const u = userEvent.setup()
     const fila = (await screen.findAllByRole('row')).find((r) => r.textContent?.includes('9001-01-02'))!
     expect(within(fila).getByText('Trabajo en marcha')).toBeVisible()
-    expect(fila).toHaveTextContent('Mantenimiento 9 · 4 en el taller · 1 recogido, de camino al taller · En salida del 12/12')
+    expect(fila).toHaveTextContent('Mantenimiento 9: 4 en el taller, 1 recogido, de camino al taller, en salida del 12/12')
     expect(screen.getAllByText('Trabajo en marcha')).toHaveLength(1)                 // el trabajo cerrado no cuenta
     expect(planesEnPantalla()).toContain('9001-01-02')
     await u.click(screen.getByRole('checkbox', { name: 'Ocultar los que tienen trabajo en marcha (1)' }))
@@ -232,6 +232,27 @@ describe('Pantalla de vencimientos', () => {
     await screen.findAllByRole('row')
     expect(screen.queryByText('Trabajo en marcha')).toBeNull()
     expect(screen.queryByRole('checkbox', { name: /Ocultar los que tienen trabajo en marcha/ })).toBeNull()
+  })
+
+  it('#311 (P1 sobre bea6c8f): la salida se atribuye al trabajo ENLAZADO a la parada, no a otro del mismo plan', async () => {
+    const extra = {
+      ...tablas,
+      trabajos: [{ id: 9, plan_id: '9001-01-02', tipo: 'MANTENIMIENTO', donde_se_hace: 'TALLER', estado: 'ABIERTO' },
+                 { id: 10, plan_id: '9001-01-02', tipo: 'REPARACION', donde_se_hace: 'TALLER', estado: 'ABIERTO' },
+                 { id: 11, plan_id: '9001-02-01', tipo: 'MANTENIMIENTO', donde_se_hace: 'TALLER', estado: 'ABIERTO' }],
+      trabajo_equipos: [{ trabajo_id: 9, situacion: 'EN_TALLER', cantidad: 4, anulado: false },
+                        { trabajo_id: 10, situacion: 'EN_CLIENTE', cantidad: 1, anulado: false }],
+      // Solo la reparación (10) tiene parada; el plan 9001-02-01 tiene una parada SIN trabajo enlazado.
+      paradas: [{ plan_id: '9001-01-02', trabajo_id: 10, confirmacion: 'CONFIRMADA', salidas: { fecha: '2026-12-12', estado: 'CONFIRMADA' } },
+                { plan_id: '9001-02-01', trabajo_id: null, confirmacion: 'CONFIRMADA', salidas: { fecha: '2026-12-13', estado: 'PREPARADA' } }],
+    }
+    montar({ tablas: extra } as never)
+    const filas = await screen.findAllByRole('row')
+    const f1 = filas.find((r) => r.textContent?.includes('9001-01-02'))!
+    expect(f1).toHaveTextContent('Mantenimiento 9: 4 en el taller; Reparación 10: 1 en el cliente, en salida del 12/12')
+    expect(f1).not.toHaveTextContent(/Mantenimiento 9: [^;]*en salida/)            // el mantenimiento NO tiene salida
+    const f2 = filas.find((r) => r.textContent?.includes('9001-02-01'))!
+    expect(f2).toHaveTextContent('Mantenimiento 11; visita del plan en salida del 13/12, sin trabajo enlazado')
   })
 })
 

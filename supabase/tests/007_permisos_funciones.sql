@@ -18,6 +18,7 @@ insert into internas values ('fn_evento_existente'), ('fn_evento_registrar'), ('
   ('fn_ruta_cuota_consumir');
 
 insert into internas values ('fn_plan_exigir_activo'), ('fn_parada_exigir_plan_activo');
+insert into internas values ('fn_tecnico_activo_o_nulo');   -- #306
 
 select is(
   (select count(*)::int

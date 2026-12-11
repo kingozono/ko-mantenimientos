@@ -9,6 +9,8 @@ import { Insignia } from '../componentes/ui/Piezas'
 import { filtrarTrabajos, leerTrabajosAbiertos, type TrabajoAbierto } from '../lib/paneles'
 import { CerrarTrabajo } from '../componentes/CerrarTrabajo'
 import { useSesion } from '../lib/sesion'
+import { AsignarTecnico } from '../componentes/Tecnicos'
+import { leerPredeterminado, leerTecnicosActivos, type Tecnico } from '../lib/tecnicos'
 
 const TIPO = { MANTENIMIENTO: 'Mantenimiento', REPARACION: 'Reparación' } as const
 const fecha = (iso: string) => new Date(iso).toLocaleDateString('es-ES', { day: '2-digit', month: '2-digit', year: 'numeric', timeZone: 'Europe/Madrid' })
@@ -38,6 +40,14 @@ export function Trabajos({ cliente }: { cliente: SupabaseClient }) {
     leerTrabajosAbiertos(cliente).then((l) => vivo && setEstado(l)).catch((e: Error) => vivo && setEstado({ error: e.message }))
     return () => { vivo = false }
   }, [cliente, recarga])
+  // #306: asignar trabajos abiertos sin técnico (solo si la base ya lo admite).
+  const [tecnicos, setTecnicos] = useState<Tecnico[] | null>(null)
+  useEffect(() => {
+    let vivo = true
+    Promise.all([leerPredeterminado(cliente), leerTecnicosActivos(cliente)])
+      .then(([pred, ts]) => { if (vivo && pred !== undefined) setTecnicos(ts) }).catch(() => undefined)
+    return () => { vivo = false }
+  }, [cliente])
   const lista = Array.isArray(estado) ? estado : []
   // eslint-disable-next-line react-hooks/exhaustive-deps
   const visibles = useMemo(() => filtrarTrabajos(lista, filtro), [estado, filtro.tipo, filtro.sinTecnico, filtro.texto, filtro.listos])
@@ -83,7 +93,12 @@ export function Trabajos({ cliente }: { cliente: SupabaseClient }) {
                     <tr key={t.id}>
                       <td>{TIPO[t.tipo]} {t.id}<div className="suave pequeno">{t.donde_se_hace === 'CENTRO' ? 'En el centro' : 'En el taller'}</div></td>
                       <td><Link to={`/planes/${t.plan_id}`} className="mono">{t.plan_id}</Link><div className="suave pequeno">{[t.cliente, t.centro].filter(Boolean).join(' · ')}</div></td>
-                      <td>{t.tecnico ?? <Insignia tono="aviso">Sin técnico</Insignia>}</td>
+                      <td>{t.tecnico ?? <>
+                        <Insignia tono="aviso">Sin técnico</Insignia>
+                        {tecnicos && tecnicos.length > 0 && usuarioId && (
+                          <AsignarTecnico cliente={cliente} usuarioId={usuarioId} trabajoId={t.id} tecnicos={tecnicos} alAsignar={() => setRecarga((n) => n + 1)} />
+                        )}
+                      </>}</td>
                       <td>{progreso(t)}</td>
                       <td>{fecha(t.abierto_en)}</td>
                       {hayCierre && (

@@ -335,3 +335,9 @@ label.boton { display: inline-flex; align-items: center; gap: 0.4rem; }
   .campo input, .campo select { min-height: 50px; font-size: 16px; border-radius: 12px; padding: 0 0.75rem; }
   .campo textarea { font-size: 16px; border-radius: 12px; }
 }
+
+/* #306 · técnico habitual, predeterminado y asignar */
+.cambiar-tecnico { display: flex; flex-wrap: wrap; align-items: flex-end; gap: var(--esp-2); }
+.cambiar-tecnico > p { flex-basis: 100%; margin: 0; }
+.cambiar-tecnico button, .cambiar-tecnico select { min-height: 44px; }
+.tecnico-plan, .tecnico-predeterminado { margin: var(--esp-3) 0; }

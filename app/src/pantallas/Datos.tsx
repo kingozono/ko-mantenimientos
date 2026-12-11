@@ -12,6 +12,7 @@ import {
 } from '../lib/datosMaestros'
 import { ClaveGuardado, esRechazoDefinitivo, textoError } from '../lib/escritura'
 import { ArbolZonas } from './ZonasArbol'
+import { TecnicoPredeterminado } from '../componentes/Tecnicos'
 
 const MAX_LISTA = 100
 const enlace = (t: Tabla, f: Fila) => `/datos/${t}/${encodeURIComponent(String(f[DEF[t].clave]))}`
@@ -59,6 +60,7 @@ export function DatosLista({ cliente, perfil }: { cliente: SupabaseClient; perfi
       <TituloSeccion etiqueta="Datos maestros" titulo={DEF[tabla].etiqueta}
         sub={admin ? 'Altas y cambios quedan en el historial de cada registro.' : 'Solo lectura. Las correcciones de dirección se proponen desde la ficha del centro.'} />
       <Pestanas activa={tabla} />
+      {tabla === 'planes' && <TecnicoPredeterminado cliente={cliente} perfil={perfil} />}
       <div className="datos-barra">
         <label className="campo">Buscar
           <input type="search" value={buscar} placeholder={tabla === 'zonas' ? 'Código, nombre o CP…' : 'Código, nombre, población…'}

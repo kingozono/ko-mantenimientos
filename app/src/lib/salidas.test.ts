@@ -10,6 +10,8 @@ describe('tecnicoPorDefecto', () => {
   it('si hay varios, el de la última salida', () => expect(tecnicoPorDefecto([t('a'), t('b')], 'b')).toBe('b'))
   it('si la última era de alguien que ya no está activo, el primero', () => expect(tecnicoPorDefecto([t('a'), t('b')], 'x')).toBe('a'))
   it('sin técnicos, ninguno', () => expect(tecnicoPorDefecto([], 'x')).toBeNull())
+  it('#306: el predeterminado activo manda sobre la última salida', () => expect(tecnicoPorDefecto([t('a'), t('b')], 'b', 'a')).toBe('a'))
+  it('#306: un predeterminado que ya no está activo no cuenta', () => expect(tecnicoPorDefecto([t('a'), t('b')], 'b', 'x')).toBe('b'))
 })
 
 describe('accionPropuesta', () => {

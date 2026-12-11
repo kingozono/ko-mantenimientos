@@ -4,6 +4,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import { haceDeTecnico, useSesion } from '../lib/sesion'
+import { leerPredeterminado } from '../lib/tecnicos'
 import type { SupabaseClient } from '@supabase/supabase-js'
 import {
   accionPropuesta, cargarSalida, hoyEnEspana, cargarTecnicos, cerrarSalida, confirmarSalida, faltaEnParada, guardarSalida, leerParadasSinRegistrar, mover, tecnicoPorDefecto, ultimoTecnico,
@@ -77,15 +78,17 @@ export function EditarSalida({ cliente }: { cliente: SupabaseClient }) {
   useEffect(() => {
     let vivo = true
     ;(async () => {
-      const [ts, ultimo, venc, progreso] = await Promise.all([
+      const [ts, ultimo, venc, progreso, pred] = await Promise.all([
         cargarTecnicos(cliente),
         ultimoTecnico(cliente),
         cargarVencimientos(cliente),
         cliente.from('v_trabajos_progreso').select('trabajo_id, plan_id, pendientes_entrega').eq('estado', 'ABIERTO')
           .then((r) => { if (r.error) throw new Error(r.error.message); return (r.data ?? []) as Entrega[] }),
+        // #306: predeterminado de la empresa (si la base aún no lo tiene, o falla, la regla de siempre).
+        nueva ? leerPredeterminado(cliente).catch(() => undefined) : Promise.resolve(undefined),
       ])
       const s = nueva
-        ? { id: null, fecha: manana(), tecnico_id: tecnicoPorDefecto(ts, ultimo), estado: 'PREPARADA' as const, notas: null, paradas: [] }
+        ? { id: null, fecha: manana(), tecnico_id: tecnicoPorDefecto(ts, ultimo, pred ?? null), estado: 'PREPARADA' as const, notas: null, paradas: [] }
         : await cargarSalida(cliente, Number(salidaId))
       if (!vivo) return
       if (!s) { setError('Esa salida no existe o no tienes permiso para verla.'); return }

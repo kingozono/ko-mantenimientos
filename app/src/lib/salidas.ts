@@ -47,11 +47,13 @@ export async function cargarTecnicos(cliente: SupabaseClient): Promise<Tecnico[]
 }
 
 /**
- * Técnico por defecto: si solo hay uno activo, ese. Si hay varios, el de la última salida preparada
- * (sigue siendo quien suele salir) y, si no, el primero por nombre.
+ * Técnico por defecto: el predeterminado de la empresa si está activo (#306). Si no, si solo hay uno activo,
+ * ese. Si hay varios, el de la última salida preparada (sigue siendo quien suele salir) y, si no, el primero
+ * por nombre. Siempre se puede cambiar en el selector.
  */
-export function tecnicoPorDefecto(tecnicos: Tecnico[], ultimaSalidaTecnico: string | null): string | null {
+export function tecnicoPorDefecto(tecnicos: Tecnico[], ultimaSalidaTecnico: string | null, predeterminado: string | null = null): string | null {
   if (tecnicos.length === 0) return null
+  if (predeterminado && tecnicos.some((t) => t.id === predeterminado)) return predeterminado
   if (tecnicos.length === 1) return tecnicos[0].id
   if (ultimaSalidaTecnico && tecnicos.some((t) => t.id === ultimaSalidaTecnico)) return ultimaSalidaTecnico
   return tecnicos[0].id

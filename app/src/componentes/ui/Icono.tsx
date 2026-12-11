@@ -1,6 +1,6 @@
 // Iconos de línea finos (trazo 1,75, 24×24), propios: sin librerías ni descargas. Siempre decorativos
 // (aria-hidden): el texto de al lado es el que se lee.
-export type NombreIcono = 'inicio' | 'ruta' | 'calendario' | 'furgoneta' | 'telefono' | 'nube' | 'documento' | 'aviso' | 'llave' | 'camara' | 'campana' | 'pedido' | 'equipo'
+export type NombreIcono = 'inicio' | 'ruta' | 'calendario' | 'furgoneta' | 'telefono' | 'nube' | 'documento' | 'aviso' | 'llave' | 'camara' | 'campana' | 'pedido' | 'equipo' | 'salir'
 
 const TRAZOS: Record<NombreIcono, string[]> = {
   inicio: ['M3 10.5 12 3l9 7.5', 'M5 9.5V21h14V9.5', 'M10 21v-6h4v6'],
@@ -15,6 +15,7 @@ const TRAZOS: Record<NombreIcono, string[]> = {
   campana: ['M6 16v-5a6 6 0 0 1 12 0v5l1.5 2h-15Z', 'M10 20.5a2 2 0 0 0 4 0'],
   pedido: ['M9 3h6v3H9z', 'M7 4.5H5V21h14V4.5h-2', 'M9 11h6', 'M9 15h6', 'M9 19h3'],
   equipo: ['M3 7.5 12 3l9 4.5-9 4.5Z', 'M3 7.5v9L12 21l9-4.5v-9', 'M12 12v9'],
+  salir: ['M10 4H5v16h5', 'M14 8l4 4-4 4', 'M18 12H9'],
   llave: ['M15 3a6 6 0 1 1-5.3 8.8L3 18.5V21h3v-2h2v-2h2l1.2-1.2A6 6 0 0 1 15 3Z', 'M16.5 7.5h.01'],
 }
 

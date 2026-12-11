@@ -139,9 +139,15 @@ export function PrepararPedidos({ cliente, perfil }: { cliente: SupabaseClient; 
                   : p.propuesta === 'CLIENTE' ? 'El plan nunca tuvo pedido: artículos que ha pedido el cliente. Pon la cantidad y quita las líneas que no van.'
                   : 'Sin pedidos anteriores del cliente: pon la referencia, la cantidad y el precio.'}
               </p>
-              <label className="campo su-pedido">Su pedido (opcional)
-                <input value={p.su_pedido} placeholder={`SAT ${fecha.slice(0, 4)}`} onChange={(e) => cambiar(i, (x) => ({ ...x, su_pedido: e.target.value }))} />
-              </label>
+              <div className="referencias-pedido">
+                {/* #316 (opción A): S/Referencia = ID del plan (decisión del 01/12/2026); se ve, pero no se cambia. */}
+                <label className="campo su-referencia">Su referencia
+                  <input value={p.plan_id} readOnly aria-readonly="true" title="Va siempre el ID del plan" />
+                </label>
+                <label className="campo su-pedido">Su pedido (opcional)
+                  <input value={p.su_pedido} placeholder={`SAT ${fecha.slice(0, 4)}`} onChange={(e) => cambiar(i, (x) => ({ ...x, su_pedido: e.target.value }))} />
+                </label>
+              </div>
               <table className="lineas-pedido">
                 <thead><tr><th>Referencia</th><th>Descripción</th><th className="num">Cantidad</th><th className="num">Precio neto unitario (€)</th><th><span className="solo-lector">Quitar</span></th></tr></thead>
                 <tbody>
@@ -154,8 +160,11 @@ export function PrepararPedidos({ cliente, perfil }: { cliente: SupabaseClient; 
                         {l.precioDe && <span className="precio-de">{textoPrecioDe(l.precioDe, fechaCorta)}</span>}
                       </td>
                       <td>
-                        <button type="button" className="secundario" disabled={p.lineas.length === 1}
-                          onClick={() => cambiar(i, (x) => ({ ...x, lineas: x.lineas.filter((_, m) => m !== k) }))}>Quitar</button>
+                        <button type="button" className="quitar-linea" disabled={p.lineas.length === 1}
+                          aria-label={`Quitar la línea ${k + 1}`} title="Quitar esta línea"
+                          onClick={() => cambiar(i, (x) => ({ ...x, lineas: x.lineas.filter((_, m) => m !== k) }))}>
+                          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18" /></svg>
+                        </button>
                       </td>
                     </tr>
                   ))}

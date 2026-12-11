@@ -11,8 +11,9 @@ import { Insignia, type TonoInsignia } from '../componentes/ui/Piezas'
 import { hoyEnEspana } from '../lib/fechas'
 import { ClaveGuardado, GuardadoPendiente, esRechazoDefinitivo, textoError } from '../lib/escritura'
 import {
-  EFECTO_TIPO, TEXTO_TIPO, TIPOS_AVISO, antiguedad, buscarDestinos, cargarDestinos, cerrar, leerAvisos, presupuestoEnviado,
-  registrar, validarAviso, type Aviso, type Destino, type NuevoAviso as NuevoAvisoDatos, type TipoAviso,
+  EFECTO_TIPO, TEXTO_TIPO, TIPOS_AVISO, TIPOS_EDITABLES, antiguedad, buscarDestinos, cambiosAviso, cargarDestinos, cerrar, editar, leerAvisos,
+  presupuestoEnviado, registrar, tipoYPlanEditables, validarAviso, validarEdicion,
+  type Aviso, type BorradorEdicion, type Destino, type NuevoAviso as NuevoAvisoDatos, type TipoAviso,
 } from '../lib/avisos'
 
 export const TONO_TIPO: Record<TipoAviso, TonoInsignia> = {
@@ -90,14 +91,16 @@ export function Avisos({ cliente, perfil }: { cliente: SupabaseClient; perfil: P
 export function AvisoItem({ a, cliente, perfil, alCambiar, sinPlan = false }: {
   a: Aviso; cliente: SupabaseClient; perfil: Perfil; alCambiar: () => void; sinPlan?: boolean
 }) {
-  const [modo, setModo] = useState<'cerrar' | 'presupuesto' | null>(null)
+  const [modo, setModo] = useState<'cerrar' | 'presupuesto' | 'editar' | null>(null)
+  // #299: oficina y administración corrigen un aviso (textos siempre; tipo y plan solo abierto y no en reparación).
+  const puedeEditar = perfil.rol === 'oficina' || perfil.rol === 'administracion'
   const [texto, setTexto] = useState('')
   const [fecha, setFecha] = useState(hoyEnEspana())
   const [ocupado, setOcupado] = useState(false)
   const [error, setError] = useState<string | null>(null)
-  const claves = useRef({ cerrar: new ClaveGuardado(), presupuesto: new ClaveGuardado() })
+  const claves = useRef({ cerrar: new ClaveGuardado(), presupuesto: new ClaveGuardado(), editar: new ClaveGuardado() })
 
-  async function hacer(cual: 'cerrar' | 'presupuesto', huella: unknown[],
+  async function hacer(cual: 'cerrar' | 'presupuesto' | 'editar', huella: unknown[],
     llamar: (clave: string) => ReturnType<typeof cerrar>) {
     setOcupado(true)
     setError(null)
@@ -146,8 +149,14 @@ export function AvisoItem({ a, cliente, perfil, alCambiar, sinPlan = false }: {
       </div>
       {a.estado === 'CERRADO' && a.resolucion && <p className="aviso-resolucion"><strong>Resolución:</strong> {a.resolucion}</p>}
 
+      {a.estado === 'CERRADO' && modo === null && puedeEditar && (
+        <div className="botones">
+          <button className="secundario discreto" aria-label={`Editar aviso ${a.id}`} onClick={() => { setError(null); setModo('editar') }}>Editar</button>
+        </div>
+      )}
       {a.estado === 'ABIERTO' && modo === null && (
         <div className="botones">
+          {puedeEditar && <button className="secundario discreto" aria-label={`Editar aviso ${a.id}`} onClick={() => { setError(null); setModo('editar') }}>Editar</button>}
           {a.tipo === 'PRESUPUESTO' && (
             <button className="secundario" onClick={() => { setError(null); setModo('presupuesto') }}>
               {a.presupuesto_enviado_en ? 'Cambiar fecha de envío' : 'Presupuesto enviado'}
@@ -183,7 +192,17 @@ export function AvisoItem({ a, cliente, perfil, alCambiar, sinPlan = false }: {
           </div>
         </form>
       )}
-      {error && <p className="error" role="alert">{error}</p>}
+      {modo === 'editar' && (
+        <EditarAviso a={a} cliente={cliente} ocupado={ocupado} error={error}
+          alCancelar={() => { setError(null); setModo(null) }}
+          alGuardar={(b) => {
+            const mal = validarEdicion(a, b)
+            if (mal) { setError(mal); return }
+            const c = cambiosAviso(a, b)
+            void hacer('editar', [a.id, c], (clave) => editar(cliente, perfil.id, clave, a.id, c))
+          }} />
+      )}
+      {error && modo !== 'editar' && <p className="error" role="alert">{error}</p>}
     </li>
   )
 }
@@ -313,5 +332,99 @@ function NuevoAviso({ cliente, perfil, planInicial, alCancelar, alRegistrar }: {
         </div>
       </form>
     </div>
+  )
+}
+
+/** #299: corregir un aviso. Tipo y plan solo con el aviso abierto y nunca en una reparación. */
+function EditarAviso({ a, cliente, ocupado, error, alCancelar, alGuardar }: {
+  a: Aviso; cliente: SupabaseClient; ocupado: boolean; error: string | null
+  alCancelar: () => void; alGuardar: (b: BorradorEdicion) => void
+}) {
+  const conTipo = tipoYPlanEditables(a)
+  const [b, setB] = useState<BorradorEdicion>({
+    tipo: a.tipo, destino: { plan_id: a.plan_id, centro_id: a.centro_id }, quien_llama: a.quien_llama ?? '',
+    telefono: a.telefono ?? '', descripcion: a.descripcion, resolucion: a.resolucion ?? '',
+  })
+  const [textoDestino, setTextoDestino] = useState(a.plan_id ?? `${a.cliente_codigo}-${a.centro_numero} · ${[a.cliente, a.centro].filter(Boolean).join(' · ')}`)
+  const [eligiendo, setEligiendo] = useState(false)
+  const [destinos, setDestinos] = useState<Destino[] | { error: string } | null>(null)
+  const [busca, setBusca] = useState('')
+  useEffect(() => {
+    if (!eligiendo || destinos) return
+    let vivo = true
+    cargarDestinos(cliente).then((d) => { if (vivo) setDestinos(d) }).catch((e: Error) => { if (vivo) setDestinos({ error: e.message }) })
+    return () => { vivo = false }
+  }, [eligiendo, destinos, cliente])
+  const encontrados = useMemo(() => (Array.isArray(destinos) ? buscarDestinos(destinos, busca) : []), [destinos, busca])
+  const pon = (c: Partial<BorradorEdicion>) => setB((x) => ({ ...x, ...c }))
+  const sinCambios = Object.keys(cambiosAviso(a, b)).length === 0
+
+  return (
+    <form className="form-aviso" aria-label={`Editar aviso ${a.id}`} onSubmit={(ev) => { ev.preventDefault(); alGuardar(b) }}>
+      <fieldset className="sin-marco" disabled={ocupado}>
+        {conTipo ? (
+          <>
+            <label className="campo">Tipo
+              <select value={b.tipo} onChange={(e) => pon({ tipo: e.target.value as TipoAviso })}>
+                {TIPOS_EDITABLES.map((t) => <option key={t} value={t}>{TEXTO_TIPO[t]}</option>)}
+              </select>
+            </label>
+            {b.tipo !== a.tipo && <p className="suave pequeno">{EFECTO_TIPO[b.tipo]}</p>}
+            {eligiendo ? (
+              <fieldset className="campo">
+                <legend>Plan o cliente</legend>
+                <input type="search" aria-label="Buscar plan o cliente" value={busca} placeholder="ID del plan, cliente, centro o población"
+                  onChange={(e) => setBusca(e.target.value)} autoComplete="off" />
+                {destinos === null ? <p className="suave pequeno">Cargando planes y centros…</p>
+                  : 'error' in destinos ? <p className="error">No se han podido leer los planes: {destinos.error}</p>
+                  : busca.trim() && encontrados.length === 0 ? <p className="suave pequeno">Ninguno coincide.</p>
+                  : (
+                    <ul className="destinos">
+                      {encontrados.map((d) => (
+                        <li key={`${d.plan_id ?? 'c'}:${d.centro_id}`}>
+                          <button type="button" className="secundario"
+                                  onClick={() => { pon({ destino: { plan_id: d.plan_id, centro_id: d.centro_id } }); setTextoDestino(d.texto); setEligiendo(false) }}>{d.texto}</button>
+                        </li>
+                      ))}
+                    </ul>
+                  )}
+                <button type="button" className="secundario" onClick={() => setEligiendo(false)}>Dejar el que estaba</button>
+              </fieldset>
+            ) : (
+              <p className="destino-elegido">
+                <span><strong>Para:</strong> {textoDestino}</span>
+                <button type="button" className="secundario" onClick={() => setEligiendo(true)}>Cambiar plan</button>
+              </p>
+            )}
+          </>
+        ) : (
+          <p className="suave pequeno">
+            {a.estado === 'CERRADO' ? 'Aviso cerrado: se corrigen los datos y la resolución; el tipo y el plan ya no cambian.'
+              : 'Una reparación no cambia de tipo ni de plan: ya abrió su trabajo. Si está mal, ciérrala y gestiona el trabajo.'}
+          </p>
+        )}
+        <div className="fila-campos">
+          <label className="campo">Quién llama
+            <input value={b.quien_llama} onChange={(e) => pon({ quien_llama: e.target.value })} autoComplete="off" />
+          </label>
+          <label className="campo">Teléfono
+            <input type="tel" value={b.telefono} onChange={(e) => pon({ telefono: e.target.value })} autoComplete="off" />
+          </label>
+        </div>
+        <label className="campo">Descripción (obligatoria)
+          <textarea rows={3} value={b.descripcion} onChange={(e) => pon({ descripcion: e.target.value })} />
+        </label>
+        {a.estado === 'CERRADO' && (
+          <label className="campo">Resolución (obligatoria)
+            <textarea rows={2} value={b.resolucion} onChange={(e) => pon({ resolucion: e.target.value })} />
+          </label>
+        )}
+      </fieldset>
+      {error && <p className="error" role="alert">{error}</p>}
+      <div className="botones">
+        <button type="submit" disabled={ocupado || sinCambios}>{ocupado ? 'Guardando…' : 'Guardar cambios'}</button>
+        <button type="button" className="secundario" disabled={ocupado} onClick={alCancelar}>Cancelar</button>
+      </div>
+    </form>
   )
 }

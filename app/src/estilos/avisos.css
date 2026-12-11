@@ -36,3 +36,6 @@
 .avisos-plan details { margin-bottom: var(--esp-3); }
 .avisos-plan summary { cursor: pointer; min-height: var(--toque); display: flex; align-items: center; }
 .form-aviso fieldset.sin-marco { display: flex; flex-direction: column; gap: var(--esp-3); min-width: 0; }
+
+/* #299 · «Editar» discreto en cada aviso */
+.tarjeta-aviso button.discreto { border-color: transparent; text-decoration: underline; text-underline-offset: 3px; min-height: 44px; }

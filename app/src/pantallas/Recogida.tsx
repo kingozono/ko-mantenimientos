@@ -197,9 +197,13 @@ function PantallaRecogida({ cliente, trabajoId, usuarioId, soloRecibir = false }
   // Lo tecleado coincide con un equipo de la lista: se identifica ese, sin duplicar.
   const serieFinal = serieAEnviar(serie, pegatina)
   const serieValor = 'valor' in serieFinal ? serieFinal.valor : ''
-  const yaConocido = modeloElegido && normalizar(serieValor)
-    ? disponibles.find((e) => e.modelo_id === modeloElegido.id && normalizar(e.numero_serie) === normalizar(serieValor))
-    : undefined
+  // Una pegatina del taller (KO-nnnnn) es ÚNICA en toda la empresa (#282): su identidad es la pegatina sola, sin el
+  // modelo. Un número de fábrica, en cambio, solo identifica junto con su modelo.
+  const yaConocido = esPegatina(serieValor)
+    ? disponibles.find((e) => e.numero_serie === serieValor)
+    : modeloElegido && normalizar(serieValor)
+      ? disponibles.find((e) => e.modelo_id === modeloElegido.id && normalizar(e.numero_serie) === normalizar(serieValor))
+      : undefined
   const texto = (m: string | null, s: string | null) => `${m ?? 'Equipo'}${s ? ` · ${esPegatina(s) ? textoSerie(s) : `nº ${s}`}` : ''}`
 
   const esEste = (e: EquipoConocido) => hacer(
@@ -212,8 +216,9 @@ function PantallaRecogida({ cliente, trabajoId, usuarioId, soloRecibir = false }
   const identificar = (ev: FormEvent) => {
     ev.preventDefault()
     const m = modelo.trim()
-    if (!m) return
     if ('error' in serieFinal) return
+    // Con una pegatina ya conocida basta con ella: se anota ese equipo aunque el modelo elegido sea otro o esté vacío.
+    if (!m && !yaConocido) return
     if (yaConocido) { void esEste(yaConocido); setModelo(''); setSerie(''); setPegatina(false); return }
     const s = serieValor
     const nombre = modeloElegido?.nombre ?? m
@@ -375,7 +380,7 @@ function PantallaRecogida({ cliente, trabajoId, usuarioId, soloRecibir = false }
                 </>
               )}
               <div className="botones">
-                <button type="submit" className="boton-grande secundario" disabled={ocupado || !modelo.trim() || 'error' in serieFinal}>Anotar equipo</button>
+                <button type="submit" className="boton-grande secundario" disabled={ocupado || (!modelo.trim() && !yaConocido) || 'error' in serieFinal}>Anotar equipo</button>
               </div>
             </form>
           </>

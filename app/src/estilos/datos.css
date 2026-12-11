@@ -62,3 +62,5 @@
 .nodo-zona mark { background: var(--color-aviso-fondo); color: inherit; padding: 0 0.1em; border-radius: 3px; }
 .nodo-zona.coincide > .nodo-fila .nodo-enlace { text-decoration-thickness: 2px; }
 @media (max-width: 640px) { .nodo-alternar, .nodo-hoja { width: var(--toque); } .nodo-alternar { height: var(--toque); } .nodo-cps { margin-left: 3.25rem; } }
+.lista-trabajos-plan { list-style: none; padding: 0; margin: 0 0 var(--esp-2); display: flex; flex-direction: column; gap: var(--esp-2); }
+.trabajos-del-plan details { margin-bottom: var(--esp-2); }

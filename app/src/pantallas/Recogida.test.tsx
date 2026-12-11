@@ -365,6 +365,40 @@ describe('intercambio en la visita y sustitución en incidencia (#177)', () => {
     expect(within(form).getByLabelText(/Es la pegatina del taller/)).not.toBeChecked()      // el formulario queda limpio
   })
 
+  it('#282: una pegatina ya conocida se reconoce SOLA, aunque el modelo elegido sea otro o esté vacío (única en toda la empresa)', async () => {
+    const conocidos = [{ equipo_id: 900, modelo_id: 1, modelo: 'Generador ficticio A', numero_serie: 'KO-00001', del_plan: true }]
+    const { almacen } = montarCambio(53, { rpc: async (fn) => (fn === 'fn_equipos_para_recogida' ? { data: conocidos, error: null, status: 200 } : sinRed) })
+    const form = await screen.findByRole('form', { name: 'Identificar equipo' })
+    await userEvent.type(within(form).getByLabelText('Modelo'), 'Generador ficticio B')           // otro modelo
+    await userEvent.click(within(form).getByLabelText(/Es la pegatina del taller/))
+    await userEvent.type(within(form).getByLabelText('Número de serie'), '00001')
+    expect(within(form).getByRole('status')).toHaveTextContent('Es Generador ficticio A · pegatina 00001, de la lista: se anota ese, sin duplicarlo.')
+    await userEvent.click(within(form).getByRole('button', { name: 'Anotar equipo' }))
+    await waitFor(async () => expect((await almacen.todas()).filter((a) => a.operacion === 'trabajo_identificar')).toHaveLength(1))
+    const [a] = (await almacen.todas()).filter((x) => x.operacion === 'trabajo_identificar')
+    expect(a.args).toMatchObject({ trabajo_id: 53, equipo_id: 900, numero_serie: 'KO-00001' })   // el equipo existente, no uno nuevo
+  })
+
+  it('#282: con la pegatina conocida y el modelo vacío también se anota ese equipo', async () => {
+    const conocidos = [{ equipo_id: 900, modelo_id: 1, modelo: 'Generador ficticio A', numero_serie: 'KO-00001', del_plan: true }]
+    const { almacen } = montarCambio(53, { rpc: async (fn) => (fn === 'fn_equipos_para_recogida' ? { data: conocidos, error: null, status: 200 } : sinRed) })
+    const form = await screen.findByRole('form', { name: 'Identificar equipo' })
+    await userEvent.click(within(form).getByLabelText(/Es la pegatina del taller/))
+    await userEvent.type(within(form).getByLabelText('Número de serie'), '00001')
+    await userEvent.click(within(form).getByRole('button', { name: 'Anotar equipo' }))
+    await waitFor(async () => expect((await almacen.todas()).filter((a) => a.operacion === 'trabajo_identificar')).toHaveLength(1))
+    expect((await almacen.todas()).find((x) => x.operacion === 'trabajo_identificar')!.args).toMatchObject({ equipo_id: 900 })
+  })
+
+  it('#282: un número de fábrica sigue necesitando el mismo modelo para reconocerse', async () => {
+    const conocidos = [{ equipo_id: 901, modelo_id: 1, modelo: 'Generador ficticio A', numero_serie: 'FIC-0001', del_plan: true }]
+    montarCambio(53, { rpc: async (fn) => (fn === 'fn_equipos_para_recogida' ? { data: conocidos, error: null, status: 200 } : sinRed) })
+    const form = await screen.findByRole('form', { name: 'Identificar equipo' })
+    await userEvent.type(within(form).getByLabelText('Modelo'), 'Generador ficticio B')
+    await userEvent.type(within(form).getByLabelText('Número de serie'), 'FIC-0001')
+    expect(within(form).queryByText(/de la lista: se anota ese/)).toBeNull()
+  })
+
   it('#282: en un intercambio, la pegatina del que dejas también va como KO-', async () => {
     const { almacen } = montarCambio(56)
     await userEvent.click(await screen.findByRole('button', { name: 'Intercambiar equipo: Generador ficticio A · nº FIC-0004' }))

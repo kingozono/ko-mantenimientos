@@ -12,6 +12,8 @@ insert into internas values ('fn_equipo_colocar_en_centro');
 insert into internas values ('fn_equipo_exigir_intervencion');
 -- #297: disparador de la visita cancelada y ayudas internas de los cambios de ruta.
 insert into internas values ('fn_parada_cancelada_fija'), ('fn_parada_para_cambiar'), ('fn_parada_iniciada'), ('fn_evento_enlazar_parada');
+-- #282: disparador de la pegatina del taller (no se ejecuta a mano).
+insert into internas values ('fn_equipo_pegatina_unica');
 insert into internas values ('fn_evento_existente'), ('fn_evento_registrar'), ('fn_trabajo_abierto'), ('fn_autor_rol'),
   ('fn_movil_ejecutar'), ('fn_movil_trabajo'), ('fn_movil_conflicto'), ('fn_trabajo_equipo_vigente'),
   ('fn_sellar_autor'), ('fn_autoria_inmutable'), ('fn_trabajo_asignar_tecnico'), ('fn_trabajo_sellar_anulacion'), ('fn_centro_registrar_correccion'),

@@ -10,6 +10,7 @@ import { CampoDato } from '../componentes/CampoDato'
 import { NotasCentroBloque } from '../componentes/NotasCentro'
 import { PlanosCentro } from '../componentes/PlanosCentro'
 import { ConfiguracionEquipo } from '../componentes/ConfiguracionEquipo'
+import { TrabajosDelPlan } from '../componentes/TrabajosDelPlan'
 import {
   CAMPOS_CORRECCION, DEF, ETIQUETA_CORRECCION, aTexto, camposDe, crear, datosAlta, diferencias, editar, inicioAlta,
   esCambioAjeno, esTabla, leerHijos, leerHistorial, leerPropuestas, textoBaja, leerRegistro, listar, mostrar, proponer,
@@ -170,6 +171,8 @@ function Ficha({ cliente, perfil, tabla, registro }: { cliente: SupabaseClient; 
       )}
 
       {tabla === 'equipos' && <ConfiguracionEquipo cliente={cliente} equipoId={Number(registro)} admin={admin} />}
+
+      {tabla === 'planes' && <TrabajosDelPlan cliente={cliente} planId={registro} />}
 
       <div className="bloque">
         <h2>Historial</h2>

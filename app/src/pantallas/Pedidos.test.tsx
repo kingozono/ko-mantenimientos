@@ -161,7 +161,7 @@ describe('Preparar pedidos', () => {
     await userEvent.type(within(p2).getByLabelText('Referencia, línea 2'), 'FIC-MTO-C')
     await userEvent.click(screen.getByRole('button', { name: /Abrir trabajos/ }))
     expect(await screen.findByRole('alert')).toHaveTextContent('9001-02-01, línea 2: falta el precio unitario')
-    within(p2).getAllByRole('button', { name: 'Quitar' }).at(-1)!.click()
+    within(p2).getAllByRole('button', { name: /^Quitar la línea/ }).at(-1)!.click()
     await waitFor(() => expect(within(p2).queryByLabelText('Referencia, línea 2')).toBeNull())
     await userEvent.click(within(p2).getByRole('button', { name: 'Quitar este plan' }))
     expect(screen.getByRole('button', { name: 'Abrir trabajos y generar TXT (1)' })).toBeInTheDocument()

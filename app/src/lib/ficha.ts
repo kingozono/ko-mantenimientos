@@ -16,6 +16,8 @@ export type Plan = {
   cantidad_prevista: number | null
   descripcion_equipos: string | null
   donde_se_hace: string
+  /** Tipo de SAT habitual (#325); `undefined` si la base aún no tiene la columna. */
+  modalidad_sat?: string | null
   notas: string | null
   centros: {
     id?: number

@@ -19,7 +19,7 @@ export function tablasDatos() {
     planes: [
       { id: '9001-01-01', centro_id: 1, periodicidad_meses: 12, nivel_periodicidad: 'CONFIRMADO', situacion: 'ACTIVO', reclama: false,
         validado: true, fecha_programada: null, nivel_detalle: 'CANTIDAD', cantidad_prevista: 3, descripcion_equipos: 'Tres generadores ficticios',
-        donde_se_hace: 'TALLER', notas: null, activo: true, baja_en: null, centros: { nombre: 'Centro ficticio 01', clientes: { nombre: 'Cliente ficticio 9001' } } },
+        donde_se_hace: 'TALLER', modalidad_sat: null, notas: null, activo: true, baja_en: null, centros: { nombre: 'Centro ficticio 01', clientes: { nombre: 'Cliente ficticio 9001' } } },
     ] as Record<string, unknown>[],
     equipos: [
       { id: 501, centro_id: 1, modelo: 'Generador ficticio A', numero_serie: 'FIC-0001', donde_se_mantiene: 'TALLER', minutos_estimados: 30,

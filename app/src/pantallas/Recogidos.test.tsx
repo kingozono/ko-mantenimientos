@@ -29,14 +29,18 @@ function tablas() {
       ev(3, 7, '2026-12-09T09:00:00Z', { fecha: '2026-12-09', filas: 2 }),
       // 23:30 en España del 11/12 es 22:30Z: cuenta como 11/12, no 12/12. Y 00:30 del 09/12 en España es 23:30Z del 08/12.
       ev(4, 7, '2026-12-08T23:30:00Z', { fecha: '2026-12-09', filas: 1, equipos: [{ fila: 12, equipo_id: 71, cantidad: 1 }] }),
+      ev(7, 8, '2026-12-08T10:00:00Z', { fecha: '2026-12-08', filas: 1, equipos: [{ fila: 13, equipo_id: null, cantidad: 3 }] }),
       // Otros eventos no son recogidas.
       { id: 5, tipo: 'trabajo_entregar', registro_id: '5', datos: {}, autor: TEC, ocurrido_en: '2026-12-11T10:00:00Z', registrado_en: '2026-12-11T10:00:00Z' },
       // Fuera de fechas.
       ev(6, 5, '2026-10-01T08:00:00Z', { fecha: '2026-10-01', filas: 1, equipos: [] }),
     ],
-    trabajos: [trabajo(5, '9001-01-01'), trabajo(6, '9001-02-01', { estado: 'CERRADO', tipo: 'REPARACION' }), trabajo(7, '9001-03-01')],
+    trabajos: [trabajo(5, '9001-01-01'), trabajo(6, '9001-02-01', { estado: 'CERRADO', tipo: 'REPARACION' }), trabajo(7, '9001-03-01'), trabajo(8, '9001-04-01')],
     usuarios: [{ id: TEC, nombre: 'Técnico ficticio' }],
-    trabajo_equipos: [{ id: 10, situacion: 'EN_TALLER' }, { id: 11, situacion: 'ENTREGADO' }, { id: 12, situacion: 'RECOGIDO' }],
+    trabajo_equipos: [{ id: 10, situacion: 'EN_TALLER', cantidad: 1, anulado: false }, { id: 11, situacion: 'ENTREGADO', cantidad: 3, anulado: false },
+      { id: 12, situacion: 'RECOGIDO', cantidad: 1, anulado: false },
+      // Bloque de 3 recogido el 08/12; luego se recibió 1 en el taller: la fila original se quedó con 2 (P1 sobre e5d8f78).
+      { id: 13, situacion: 'RECOGIDO', cantidad: 2, anulado: false }, { id: 14, situacion: 'EN_TALLER', cantidad: 1, anulado: false }],
     equipos: [{ id: 70, modelo: 'MODELO FICTICIO', numero_serie: 'F-0001' }, { id: 71, modelo: 'MODELO FICTICIO', numero_serie: 'KO-00001' }],
   }
 }
@@ -88,14 +92,23 @@ describe('Equipos recogidos (#324)', () => {
     expect(screen.getByText('00:30')).toBeInTheDocument()
   })
 
+  it('un bloque dividido después (1 de 3 recibido en taller) sigue contando 3 y no se le atribuye la situación de una parte', async () => {
+    montar('/recogidos?desde=2026-12-08&hasta=2026-12-08')
+    expect(await screen.findByText(/1 recogida · 3 equipos/)).toBeInTheDocument()
+    const [fila] = filas()
+    expect(within(fila).getByText(/3 equipos sin identificar/)).toBeInTheDocument()
+    expect(within(fila).getByText('Ahora: repartido (ver «Equipos»)')).toBeInTheDocument()
+    expect(within(fila).queryByText('Ahora: Recogido')).toBeNull()
+  })
+
   it('«Hoy» pone las dos fechas en hoy; la búsqueda filtra por nº de serie y por técnico', async () => {
     montar('/recogidos?desde=2026-12-08&hasta=2026-12-11')
-    expect(await screen.findByText(/4 recogidas/)).toBeInTheDocument()
+    expect(await screen.findByText(/5 recogidas/)).toBeInTheDocument()
     await userEvent.type(screen.getByRole('searchbox'), 'ko-00001')
-    expect(await screen.findByText(/1 recogida · 1 equipo .* \(de 4 sin el filtro de búsqueda\)/)).toBeInTheDocument()
+    expect(await screen.findByText(/1 recogida · 1 equipo .* \(de 5 sin el filtro de búsqueda\)/)).toBeInTheDocument()
     await userEvent.clear(screen.getByRole('searchbox'))
     await userEvent.type(screen.getByRole('searchbox'), 'tecnico ficticio')
-    expect(await screen.findByText(/^4 recogidas/)).toBeInTheDocument()
+    expect(await screen.findByText(/^5 recogidas/)).toBeInTheDocument()
     await userEvent.click(screen.getByRole('button', { name: 'Hoy' }))
     expect(screen.getByLabelText(/Recogidos desde/)).toHaveValue(screen.getByLabelText(/hasta/).getAttribute('value'))
   })

@@ -17,7 +17,11 @@ export type Recogida = {
   autor: string | null
   autor_nombre: string | null
   filas: number
-  /** null: evento anterior al detalle (#324). */
+  /**
+   * null: evento anterior al detalle (#324). `situacion` es la de ahora de esa fila, solo si sigue entera (misma
+   * cantidad y sin anular); si se dividió después (parte recibida en taller, parte identificada), es REPARTIDO:
+   * no se atribuye la situación de una parte a todo lo recogido.
+   */
   equipos: (EquipoRecogido & { modelo: string | null; numero_serie: string | null; situacion: string | null })[] | null
   trabajo: {
     tipo: 'MANTENIMIENTO' | 'REPARACION'
@@ -29,6 +33,8 @@ export type Recogida = {
 }
 
 const ZONA = 'Europe/Madrid'
+/** La fila recogida se dividió después: sus partes están en situaciones distintas (ver «Equipos»). */
+export const REPARTIDO = 'REPARTIDO'
 const PAGINA = 1000
 
 /** Día (AAAA-MM-DD) en España de un instante. */
@@ -69,14 +75,19 @@ export async function leerRecogidos(cliente: SupabaseClient, desde: string, hast
   const [trabajos, usuarios, filas, equipos] = await Promise.all([
     cliente.from('trabajos').select('id, tipo, estado, plan_id, planes(centros(numero, nombre, poblacion, clientes(codigo_erp, nombre)))').in('id', trabajoIds).then(comprobar),
     autores.length ? cliente.from('usuarios').select('id, nombre').in('id', autores).then(comprobar) : Promise.resolve([]),
-    filasIds.length ? cliente.from('trabajo_equipos').select('id, situacion').in('id', filasIds).then(comprobar) : Promise.resolve([]),
+    filasIds.length ? cliente.from('trabajo_equipos').select('id, situacion, cantidad, anulado').in('id', filasIds).then(comprobar) : Promise.resolve([]),
     equipoIds.length ? cliente.from('equipos').select('id, modelo, numero_serie').in('id', equipoIds).then(comprobar) : Promise.resolve([]),
   ])
   type T = { id: number; tipo: 'MANTENIMIENTO' | 'REPARACION'; estado: 'ABIERTO' | 'CERRADO' | 'ANULADO'; plan_id: string
     planes: { centros: { numero: string; nombre: string | null; poblacion: string | null; clientes: { codigo_erp: string; nombre: string } | null } | null } | null }
   const porTrabajo = new Map((trabajos as unknown as T[]).map((t) => [t.id, t]))
   const nombres = new Map((usuarios as { id: string; nombre: string }[]).map((u) => [u.id, u.nombre]))
-  const situacion = new Map((filas as { id: number; situacion: string }[]).map((f) => [f.id, f.situacion]))
+  const filaAhora = new Map((filas as { id: number; situacion: string; cantidad: number; anulado: boolean }[]).map((f) => [f.id, f]))
+  const situacionAhora = (q: EquipoRecogido): string | null => {
+    const f = filaAhora.get(q.fila)
+    if (!f || f.anulado) return null
+    return f.cantidad === q.cantidad ? f.situacion : REPARTIDO
+  }
   const porEquipo = new Map((equipos as { id: number; modelo: string | null; numero_serie: string | null }[]).map((q) => [q.id, q]))
 
   return enRango.map((e): Recogida => {
@@ -88,7 +99,7 @@ export async function leerRecogidos(cliente: SupabaseClient, desde: string, hast
       filas: e.datos?.filas ?? 0,
       equipos: Array.isArray(e.datos?.equipos)
         ? e.datos!.equipos!.map((q) => ({ ...q, modelo: q.equipo_id != null ? porEquipo.get(q.equipo_id)?.modelo ?? null : null,
-          numero_serie: q.equipo_id != null ? porEquipo.get(q.equipo_id)?.numero_serie ?? null : null, situacion: situacion.get(q.fila) ?? null }))
+          numero_serie: q.equipo_id != null ? porEquipo.get(q.equipo_id)?.numero_serie ?? null : null, situacion: situacionAhora(q) }))
         : null,
       trabajo: t ? {
         tipo: t.tipo, estado: t.estado, plan_id: t.plan_id,

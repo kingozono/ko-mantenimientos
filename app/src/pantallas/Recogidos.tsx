@@ -11,7 +11,7 @@ import { TEXTO_SITUACION } from '../lib/recogida'
 import { TituloSeccion } from '../componentes/ui/Seccion'
 import { Insignia } from '../componentes/ui/Piezas'
 import {
-  diaEnEspana, filtrarRecogidos, horaEnEspana, leerRecogidos, llegoMasTarde, totalRecogido, type Recogida,
+  REPARTIDO, diaEnEspana, filtrarRecogidos, horaEnEspana, leerRecogidos, llegoMasTarde, totalRecogido, type Recogida,
 } from '../lib/recogidos'
 
 const MAX = 500
@@ -104,7 +104,8 @@ export function Recogidos({ cliente, perfil }: { cliente: SupabaseClient; perfil
                                   <li key={q.fila}>
                                     {q.equipo_id != null ? [q.modelo, q.numero_serie && `nº ${q.numero_serie}`].filter(Boolean).join(' · ') || `Equipo ${q.equipo_id}`
                                       : plural(q.cantidad, 'equipo sin identificar', 'equipos sin identificar')}
-                                    {q.situacion && <> <Insignia tono="neutra">Ahora: {TEXTO_SITUACION[q.situacion as keyof typeof TEXTO_SITUACION] ?? q.situacion}</Insignia></>}
+                                    {q.situacion && <> <Insignia tono="neutra">{q.situacion === REPARTIDO ? 'Ahora: repartido (ver «Equipos»)'
+                                      : `Ahora: ${TEXTO_SITUACION[q.situacion as keyof typeof TEXTO_SITUACION] ?? q.situacion}`}</Insignia></>}
                                   </li>
                                 ))}
                               </ul>

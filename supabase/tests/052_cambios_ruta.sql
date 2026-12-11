@@ -322,15 +322,15 @@ insert into public.salidas (fecha, tecnico_id, estado) values ((now() at time zo
 insert into k select 's7', max(id) from public.salidas;
 insert into public.paradas (salida_id, plan_id, trabajo_id, orden, accion, confirmacion)
 values ((select v from k where n = 's7'), '9001-01-19', null, 10, 'RECOGIDA', 'CONFIRMADA');
-insert into k select 'x1', p.id from public.paradas p where p.salida_id = (select k2.v from k k2 where k2.n = 's7');
+insert into k select 'otra1', p.id from public.paradas p where p.salida_id = (select k2.v from k k2 where k2.n = 's7');
 set local role authenticated;
 select pg_temp.como('00000000-0000-0000-0000-0000000052a3');
 select is(public.fn_movil_enviar('00000000-0000-0000-0000-000000052c11', 'trabajo_recoger',
   jsonb_build_object('trabajo_id', (select v from k where n = 'yo'), 'fecha', (now() at time zone 'Europe/Madrid')::date,
-                     'parada_id', (select v from k where n = 'x1')), now(), '00000000-0000-0000-0000-0000000052a3') ->> 'estado',
+                     'parada_id', (select v from k where n = 'otra1')), now(), '00000000-0000-0000-0000-0000000052a3') ->> 'estado',
   'APLICADA', '55. La recogida se aplica aunque indique una visita de la ruta de otro técnico');
 reset role;
-select ok((select trabajo_id is null from public.paradas where id = (select v from k where n = 'x1')),
+select ok((select trabajo_id is null from public.paradas where id = (select v from k where n = 'otra1')),
   '56. La visita de la ruta del otro técnico NO queda enlazada (ni por visita ni por plan)');
 select * from finish();
 rollback;

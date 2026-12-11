@@ -158,7 +158,7 @@ describe('Preparar salida', () => {
     expect(f.rpc).not.toHaveBeenCalled()
     const tablasTocadas = new Set(f.from.mock.calls.map(([t]) => t))
     expect(tablasTocadas.has('servicios')).toBe(false)
-    expect(tablasTocadas.has('trabajos')).toBe(false)
+    // «trabajos» se LEE para el aviso de técnico (#306); no cambia (comprobado arriba con su copia).
   })
 
   it('administración registra la recogida o la entrega desde la parada guardada; la oficina no', async () => {
@@ -195,6 +195,37 @@ describe('Preparar salida', () => {
     montar(tablasSalida(), '/salidas/nueva?planes=9001-01-01,9001-77-01', 'oficina')
     await waitFor(() => expect(listaParadas()).toHaveLength(1))
     expect(screen.getByRole('alert')).toHaveTextContent('No se han añadido este plan (no está en los vencimientos que puedes ver): 9001-77-01.')
+  })
+
+  it('#306: por parada, avisa si el técnico de la salida no es el habitual del plan o el ya asignado al trabajo, sin reasignar nada', async () => {
+    const tablas = tablasSalida({
+      tecnicos: 2,
+      salidas: [{ id: 7, fecha: '2026-12-03', tecnico_id: T1, estado: 'PREPARADA', notas: null }],
+      paradas: [
+        { id: 70, salida_id: 7, orden: 1, plan_id: '9001-03-01', trabajo_id: 11, accion: 'RECOGIDA', confirmacion: 'PENDIENTE', cita_hora: null, notas: null, planes: null },
+        { id: 71, salida_id: 7, orden: 2, plan_id: '9001-01-01', trabajo_id: null, accion: 'RECOGIDA', confirmacion: 'PENDIENTE', cita_hora: null, notas: null, planes: null },
+        { id: 72, salida_id: 7, orden: 3, plan_id: '9001-02-01', trabajo_id: null, accion: 'RECOGIDA', confirmacion: 'PENDIENTE', cita_hora: null, notas: null, planes: null },
+      ],
+    })
+    tablas.planes = [
+      { id: '9001-01-01', donde_se_hace: 'TALLER', tecnico_habitual_id: T2 } as never,
+      { id: '9001-02-01', donde_se_hace: 'CENTRO', tecnico_habitual_id: T1 } as never,
+      { id: '9001-03-01', donde_se_hace: 'TALLER', tecnico_habitual_id: null } as never,
+    ]
+    tablas.trabajos = [{ id: 11, plan_id: '9001-03-01', estado: 'ABIERTO', tecnico_id: T2 } as never, { id: 12, plan_id: '9001-01-01', estado: 'ABIERTO', tecnico_id: null } as never]
+    const antes = JSON.stringify([tablas.trabajos, tablas.planes, tablas.salidas])
+    montar(tablas, '/salidas/7')
+    await waitFor(() => expect(listaParadas()).toHaveLength(3))
+    const [p1, p2, p3] = listaParadas()
+    expect(await within(p1).findByText(/Trabajo asignado a otro técnico: Técnico ficticio dos/)).toBeInTheDocument()   // trabajo enlazado
+    expect(within(p2).getByText(/Técnico habitual del plan: Técnico ficticio dos/)).toBeInTheDocument()                 // habitual distinto
+    expect(within(p3).queryByRole('note')).toBeNull()                                                                    // habitual = salida
+    // Solo aviso: no se escribe en trabajos, planes ni en la salida.
+    expect(JSON.stringify([tablas.trabajos, tablas.planes, tablas.salidas])).toBe(antes)
+    await userEvent.selectOptions(screen.getByLabelText('Técnico'), T2)
+    await waitFor(() => expect(within(listaParadas()[0]).queryByRole('note')).toBeNull())
+    expect(within(listaParadas()[1]).queryByRole('note')).toBeNull()
+    expect(within(listaParadas()[2]).getByText(/Técnico habitual del plan: Técnico ficticio uno/)).toBeInTheDocument()
   })
 
   it('salida guardada: «Preparar pedidos» lleva a los pedidos de sus planes', async () => {

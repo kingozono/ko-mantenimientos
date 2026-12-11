@@ -7,7 +7,7 @@ import { haceDeTecnico, useSesion } from '../lib/sesion'
 import { leerPredeterminado } from '../lib/tecnicos'
 import type { SupabaseClient } from '@supabase/supabase-js'
 import {
-  accionPropuesta, cargarSalida, hoyEnEspana, cargarTecnicos, cerrarSalida, confirmarSalida, faltaEnParada, guardarSalida, leerParadasSinRegistrar, mover, tecnicoPorDefecto, motivoTecnicoPorDefecto, ultimoTecnico,
+  accionPropuesta, cargarSalida, hoyEnEspana, cargarTecnicos, cerrarSalida, confirmarSalida, faltaEnParada, guardarSalida, leerTecnicosDeParadas, avisosTecnicoParada, type TecnicosDeParadas, leerParadasSinRegistrar, mover, tecnicoPorDefecto, motivoTecnicoPorDefecto, ultimoTecnico,
   type Accion, type ParadaEdicion, type SalidaEdicion, type Tecnico,
 } from '../lib/salidas'
 import { cargarVencimientos, filtrar, ordenar, SIN_FILTROS, type Fila } from '../lib/vencimientos'
@@ -135,6 +135,18 @@ export function EditarSalida({ cliente }: { cliente: SupabaseClient }) {
     anadirAviso(a)
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [avisos, salida, avisoInicial])
+
+  // #306: técnico habitual y técnico del trabajo de cada parada, para avisar si no es el de la salida (sin reasignar).
+  const [tecnicosParadas, setTecnicosParadas] = useState<TecnicosDeParadas>({ habitual: {}, delTrabajo: {} })
+  const clavesParadas = salida?.paradas.map((p) => `${p.plan_id}:${p.trabajo_id ?? ''}`).join(',') ?? ''
+  useEffect(() => {
+    if (!salida || !salida.paradas.length) { setTecnicosParadas({ habitual: {}, delTrabajo: {} }); return }
+    let vivo = true
+    leerTecnicosDeParadas(cliente, salida.paradas).then((d) => { if (vivo) setTecnicosParadas(d) }).catch(() => { /* solo aviso: sin datos, sin aviso */ })
+    return () => { vivo = false }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [cliente, clavesParadas])
+  const nombreTecnico = (id: string) => tecnicos.find((t) => t.id === id)?.nombre ?? 'otro técnico (no activo)'
 
   // Planes que ya tienen alguna parada (con o sin trabajo): para no duplicar un aviso sobre un plan ya presente.
   const planesEnSalida = useMemo(() => new Set(salida?.paradas.map((p) => p.plan_id)), [salida])
@@ -333,6 +345,9 @@ export function EditarSalida({ cliente }: { cliente: SupabaseClient }) {
                       {p.accion === 'RECOGIDA' ? 'Registrar recogida' : 'Registrar entrega'}
                     </Link></>
                   )}
+                  {salida.estado !== 'CERRADA' && avisosTecnicoParada(p, salida.tecnico_id, tecnicosParadas, nombreTecnico).map((a) => (
+                    <p key={a} className="aviso-tecnico pequeno" role="note">{a}. No se cambia nada: decide si mantener la salida así.</p>
+                  ))}
                 </div>
                 <div className="fila-campos">
                   <select aria-label="Acción" value={p.accion} disabled={!editable} onChange={(e) => cambiarParada(i, { accion: e.target.value as Accion, accionManual: true })}>

@@ -8,12 +8,21 @@
   padding: var(--esp-2) var(--esp-4); margin: 0 0 var(--esp-3);
 }
 .barra-pedidos span { font-weight: var(--peso-medio); color: var(--color-tinta); }
-.pedidos .fecha-pedido, .pedidos .su-pedido { display: flex; flex-direction: column; gap: var(--esp-1); max-width: 260px; }
+.pedidos .fecha-pedido, .pedidos .su-pedido, .pedidos .su-referencia { display: flex; flex-direction: column; gap: var(--esp-1); max-width: 260px; }
+/* #316: «Su referencia» (solo lectura: el ID del plan) a la izquierda de «Su pedido». */
+.referencias-pedido { display: flex; flex-wrap: wrap; gap: var(--esp-3); align-items: flex-end; }
+.pedidos .su-referencia { max-width: 180px; }
+.pedidos .su-referencia input { background: var(--color-fondo); color: var(--color-tinta); font-variant-numeric: tabular-nums; }
 .pedidos .bloque.pedido { margin: var(--esp-3) 0; padding: var(--esp-4); }
 .pedidos .bloque.pedido legend { font-weight: var(--peso-titulo); color: var(--color-tinta); padding: 0 var(--esp-1); }
-.lineas-pedido { width: 100%; border-collapse: collapse; margin: var(--esp-3) 0; }
+.lineas-pedido { width: 100%; border-collapse: collapse; margin: var(--esp-5) 0 var(--esp-3); table-layout: fixed; }
+/* PC: Referencia, Cantidad y Precio estrechos y Descripción ancha; la «x» de quitar, cuadrada. */
+.lineas-pedido th:nth-child(1) { width: 8rem; }
+.lineas-pedido th:nth-child(3) { width: 7rem; }
+.lineas-pedido th:nth-child(4) { width: 11rem; }
+.lineas-pedido th:nth-child(5) { width: 3.5rem; }
 .lineas-pedido th { text-align: left; font-size: 0.85rem; color: var(--color-suave); font-weight: var(--peso-medio); padding: 0 var(--esp-1) var(--esp-1); }
-.lineas-pedido td { padding: var(--esp-1); vertical-align: middle; }
+.lineas-pedido td { padding: var(--esp-1); vertical-align: top; } /* arriba: la nota del precio no descuadra la línea */
 .lineas-pedido input { width: 100%; min-height: var(--toque); font: inherit; padding: 0 var(--esp-2);
   border: 1px solid var(--color-borde-fuerte); border-radius: var(--radio); background: var(--color-superficie); }
 .lineas-pedido .num input { text-align: right; }
@@ -42,7 +51,12 @@
 .pedidos .afectados h2 { margin: 0 0 var(--esp-2); font-size: 0.8125rem; letter-spacing: 0.1em; text-transform: uppercase; color: var(--color-error); }
 .pedidos .afectados ul { margin: 0; padding-left: 1.1rem; }
 .solo-lector { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
-.lineas-pedido .precio-de { display: block; font-size: 0.8rem; color: var(--color-suave); margin-top: 2px; text-align: right; }
+.lineas-pedido .precio-de { display: block; font-size: 0.8rem; color: var(--color-suave); margin-top: 2px; text-align: right; line-height: 1.3; }
+/* Quitar línea: recuadro con «x» en rojo. */
+.lineas-pedido .quitar-linea { width: 44px; min-width: 44px; min-height: 44px; padding: 0; display: inline-grid; place-items: center;
+  background: var(--color-superficie); color: var(--color-marca); border: 1px solid var(--color-marca); border-radius: var(--radio); }
+.lineas-pedido .quitar-linea:hover { background: var(--color-marca-palido); border-color: var(--color-marca-oscuro); color: var(--color-marca-oscuro); }
+.lineas-pedido .quitar-linea:disabled { color: var(--color-suave); border-color: var(--color-borde-fuerte); background: var(--color-superficie); }
 .pedidos fieldset.sin-marco { border: 0; padding: 0; margin: 0; min-width: 0; }
 /* Importe total del pedido: a la derecha de la fila de botones, bajo el precio unitario */
 .pedidos .bloque.pedido > .botones { align-items: center; }

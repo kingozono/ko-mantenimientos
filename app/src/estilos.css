@@ -374,3 +374,7 @@ label.boton { display: inline-flex; align-items: center; gap: 0.4rem; }
 
 /* #306 · por qué se propone el técnico de una salida nueva */
 .motivo-tecnico { flex-basis: 100%; margin: 0; }
+
+/* #311 · plan con trabajo en marcha (en «Planes Mto») */
+.vencimientos .en-marcha { display: block; margin-top: 0.25rem; }
+.aviso-tecnico { margin: 0.25rem 0 0; color: var(--color-aviso, #8a5300); }

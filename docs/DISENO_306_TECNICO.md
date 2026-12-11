@@ -83,3 +83,10 @@ Encargo de administración del 11/12/2026. Este documento recoge **dónde se asi
 4. **Preparar salida:** ¿el predeterminado manda sobre «el de la última salida»? Propuesta: **sí**, y si falta, la regla actual.
 
 Después de aplicar la migración (con aprobado y copia del día), administración configura los valores reales **en privado**, desde la pantalla. No se escriben en el repositorio.
+
+## Cuarta vuelta (autorizada por administración, 11/12/2026): aviso por parada en «Preparar salida»
+
+- En cada parada, si el técnico de la salida **no es el ya asignado al trabajo**, se avisa: «Trabajo asignado a otro técnico: …». El trabajo es el enlazado o, si la parada no tiene, el único abierto del plan.
+- Si el técnico de la salida **no es el habitual del plan**, se avisa: «Técnico habitual del plan: …». No se repite si coincide con el del trabajo.
+- Solo es un aviso: **no se reasigna nada** (ni trabajo, ni plan, ni salida). Desaparece al elegir en la salida el técnico que coincide. En salidas cerradas no se muestra.
+- Pruebas con dos técnicos ficticios en `EditarSalida.test.tsx` y `salidas.test.ts`.

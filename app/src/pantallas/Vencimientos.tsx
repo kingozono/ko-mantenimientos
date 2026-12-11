@@ -6,7 +6,8 @@ import {
   type Fila, type Filtros,
 } from '../lib/vencimientos'
 import { TituloSeccion } from '../componentes/ui/Seccion'
-import { Cifras } from '../componentes/ui/Piezas'
+import { Cifras, Insignia } from '../componentes/ui/Piezas'
+import { leerEnMarcha, textoEnMarcha, type EnMarcha } from '../lib/enMarcha'
 import { BotonPrepararPedidos } from './Pedidos'
 import { SelectorMultiple } from '../componentes/ui/SelectorMultiple'
 import { CasillaTodo, conMayus, sinSeleccionarTexto, useSeleccionConRango } from '../componentes/ui/Casillas'
@@ -16,6 +17,8 @@ type Carga = { tipo: 'cargando' } | { tipo: 'error'; mensaje: string } | { tipo:
 export function Vencimientos({ cliente }: { cliente: SupabaseClient }) {
   const [carga, setCarga] = useState<Carga>({ tipo: 'cargando' })
   const [intento, setIntento] = useState(0)
+  // #311: planes con un trabajo en marcha (qué trabajo, dónde están los equipos, salida). Ayuda: si falla, no sale.
+  const [enMarcha, setEnMarcha] = useState<Map<string, EnMarcha>>(new Map())
   // Planes elegidos para preparar sus pedidos (#118); se mantienen al cambiar los filtros.
   const [elegidos, setElegidos] = useState<ReadonlySet<string>>(new Set())
   // Los filtros van en la dirección (?estado=…&prioridad=…): se pueden guardar y compartir.
@@ -44,17 +47,19 @@ export function Vencimientos({ cliente }: { cliente: SupabaseClient }) {
     cargarVencimientos(cliente)
       .then((filas) => vivo && setCarga({ tipo: 'lista', filas }))
       .catch((e: Error) => vivo && setCarga({ tipo: 'error', mensaje: e.message }))
+    leerEnMarcha(cliente).then((m) => vivo && setEnMarcha(m))
     return () => { vivo = false }
   }, [cliente, intento])
+  const ocultarEnMarcha = params.get('en_marcha') === 'ocultar'
 
   const filas = carga.tipo === 'lista' ? carga.filas : []
   const op = useMemo(() => opciones(filas), [filas])
   const visibles = useMemo(
-    () => ordenar(filtrar(filas, filtros), orden),
+    () => ordenar(filtrar(filas, filtros), orden).filter((x) => !ocultarEnMarcha || !enMarcha.has(x.plan_id)),
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [filas, orden, params.get('estado'), params.get('prioridad'), params.get('zona'), filtros.texto, filtros.reclama],
+    [filas, orden, params.get('estado'), params.get('prioridad'), params.get('zona'), filtros.texto, filtros.reclama, ocultarEnMarcha, enMarcha],
   )
-  const hayFiltros = filtros.estado.length + filtros.prioridad.length + filtros.zona.length > 0 || filtros.texto !== '' || !!filtros.reclama
+  const hayFiltros = filtros.estado.length + filtros.prioridad.length + filtros.zona.length > 0 || filtros.texto !== '' || !!filtros.reclama || ocultarEnMarcha
   // Mayús + clic marca o desmarca el rango; la cabecera marca todo lo visible (con los filtros puestos).
   const idsVisibles = useMemo(() => visibles.map((x) => x.plan_id), [visibles])
   const seleccion = useSeleccionConRango(idsVisibles, elegidos, setElegidos)
@@ -108,6 +113,12 @@ export function Vencimientos({ cliente }: { cliente: SupabaseClient }) {
           <input type="checkbox" checked={!!filtros.reclama} onChange={(e) => poner('reclama', e.target.checked ? '1' : '')} />
           Solo los que reclaman
         </label>
+        {enMarcha.size > 0 && (
+          <label className="filtro-casilla">
+            <input type="checkbox" checked={ocultarEnMarcha} onChange={(e) => poner('en_marcha', e.target.checked ? 'ocultar' : '')} />
+            Ocultar los que tienen trabajo en marcha ({enMarcha.size})
+          </label>
+        )}
         {hayFiltros && (
           <button type="button" className="secundario" onClick={() => setParams(new URLSearchParams(orden === 'prioridad' ? {} : { orden }), { replace: true })}>
             Quitar filtros
@@ -150,7 +161,10 @@ export function Vencimientos({ cliente }: { cliente: SupabaseClient }) {
                     </td>
                     <td data-etiqueta="Estado"><span className="valor"><span className={`estado ${claseEstado(x.estado)}`}>{x.estado}</span></span></td>
                     <td data-etiqueta="Plan" className="mono"><span className="valor"><Link to={`/planes/${x.plan_id}`}>{x.plan_id}</Link></span></td>
-                    <td data-etiqueta="Cliente · centro"><span className="valor">{x.cliente}{x.centro ? <span className="suave"> · {x.centro}</span> : null}</span></td>
+                    <td data-etiqueta="Cliente · centro"><span className="valor">{x.cliente}{x.centro ? <span className="suave"> · {x.centro}</span> : null}
+                      {enMarcha.has(x.plan_id) && (
+                        <span className="en-marcha"><Insignia tono="info">Trabajo en marcha</Insignia> <span className="pequeno">{textoEnMarcha(enMarcha.get(x.plan_id)!)}</span></span>
+                      )}</span></td>
                     <td data-etiqueta="Población"><span className="valor">{x.poblacion || '—'}</span></td>
                     <td data-etiqueta="Zona"><span className="valor">{x.zona || '—'}</span></td>
                     <td data-etiqueta="Vence"><span className="valor">{fechaCorta(x.vencimiento)}</span></td>

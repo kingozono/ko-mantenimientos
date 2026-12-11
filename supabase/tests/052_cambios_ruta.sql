@@ -1,7 +1,7 @@
 -- Cambios en una ruta en marcha (#297): integridad, roles y cola del móvil. Solo datos ficticios 9001.
 begin;
 create extension if not exists pgtap with schema extensions;
-select plan(56);
+select plan(57);
 
 insert into auth.users (id) values
   ('00000000-0000-0000-0000-0000000052a1'), ('00000000-0000-0000-0000-0000000052a2'),
@@ -332,5 +332,7 @@ select is(public.fn_movil_enviar('00000000-0000-0000-0000-000000052c11', 'trabaj
 reset role;
 select ok((select trabajo_id is null from public.paradas where id = (select v from k where n = 'otra1')),
   '56. La visita de la ruta del otro técnico NO queda enlazada (ni por visita ni por plan)');
+select ok((select not (datos ? 'parada_id') from public.eventos where clave_operacion = '00000000-0000-0000-0000-000000052c11'),
+  '57. El evento NO guarda la visita ajena (la referencia no autorizada se descarta)');
 select * from finish();
 rollback;

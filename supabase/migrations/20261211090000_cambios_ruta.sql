@@ -327,8 +327,17 @@ create or replace function public.fn_movil_ejecutar(
 returns jsonb language plpgsql security invoker set search_path = '' as $$
 declare a jsonb := coalesce(p_args, '{}'::jsonb);
 begin
-  -- #310: la visita desde la que se hizo la operación (opcional) pasa a los datos del evento.
-  perform set_config('komto.parada_id', case when a ->> 'parada_id' ~ '^[0-9]+$' then a ->> 'parada_id' else '' end, true);
+  -- #310: la visita desde la que se hizo la operación (opcional) pasa a los datos del evento, SOLO si es de una salida
+  -- de quien registra (o si registra oficina/administración). Una visita ajena no se guarda (P1 sobre 2335fa5).
+  perform set_config('komto.parada_id', coalesce((
+    select p.id::text
+      from public.paradas p
+      join public.salidas s on s.id = p.salida_id
+     where a ->> 'parada_id' ~ '^[0-9]+$'
+       and p.id = (a ->> 'parada_id')::bigint
+       and (s.tecnico_id = p_autor
+            or exists (select 1 from public.usuarios u
+                        where u.id = p_autor and u.activo and u.rol in ('administracion', 'oficina')))), ''), true);
   case p_operacion
     when 'trabajo_abrir' then return to_jsonb(public.fn_trabajo_abrir(p_clave,a->>'plan_id',a->>'tipo',a->>'nivel_detalle',
       (a->>'cantidad')::integer,a->>'descripcion',coalesce((select array_agg(x::bigint) from jsonb_array_elements_text(a->'equipos') x),'{}'),p_autor,p_origen));

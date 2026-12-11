@@ -406,3 +406,84 @@ describe('#320 · justificante de la entrega', () => {
     expect(screen.getByRole('button', { name: 'Reintentar' })).toBeInTheDocument()
   })
 })
+
+// #322: falla SOLO el guardado local del justificante después de anotar la entrega (p. ej. sin espacio en el móvil).
+describe('#322 · recuperar el justificante de una entrega ya anotada', () => {
+  const ctx = { setTransform: vi.fn(), fillRect: vi.fn(), beginPath: vi.fn(), moveTo: vi.fn(), lineTo: vi.fn(), stroke: vi.fn(), save: vi.fn(), restore: vi.fn() }
+  class AlmacenSinEspacio extends AlmacenMemoria {
+    fallos = 1
+    async guardarFoto(clave: string, foto: Parameters<AlmacenMemoria['guardarFoto']>[1]) {
+      if (this.fallos-- > 0) throw new Error('Sin espacio ficticio')
+      return super.guardarFoto(clave, foto)
+    }
+  }
+  const firmar = () => {
+    const c = screen.getByRole('img', { name: 'Firma del cliente (con el dedo)' })
+    fireEvent.pointerDown(c, { clientX: 5, clientY: 5, pointerId: 1 })
+    fireEvent.pointerMove(c, { clientX: 30, clientY: 20, pointerId: 1 })
+    fireEvent.pointerUp(c, { pointerId: 1 })
+  }
+  const conCanvas = () => {
+    vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(ctx as unknown as CanvasRenderingContext2D)
+    vi.spyOn(HTMLCanvasElement.prototype, 'toBlob').mockImplementation(function (cb: BlobCallback) { cb(new Blob(['png ficticio'], { type: 'image/png' })) })
+  }
+
+  it('la entrega queda una vez; se vuelve a firmar y se anota solo el justificante, enlazado a esa entrega', async () => {
+    conCanvas()
+    const almacen = new AlmacenSinEspacio()
+    montar(71, { almacen })
+    await screen.findByText(/2 terminados/)
+    await userEvent.click(screen.getByRole('button', { name: 'Entregar 2 de 2' }))
+    firmar()
+    await userEvent.click(screen.getByRole('button', { name: 'Confirmar entrega' }))
+    expect(await screen.findByText(/La entrega ha quedado anotada, pero no se ha podido guardar el justificante/)).toBeInTheDocument()
+    expect((await almacen.todas()).map((a) => a.operacion)).toEqual(['trabajo_entregar'])
+    const falta = screen.getByRole('heading', { name: 'Falta el justificante' }).closest('section') as HTMLElement
+    expect(within(falta).getByText(/La entrega de 2 equipos está anotada, pero sin justificante/)).toBeInTheDocument()
+    await userEvent.click(within(falta).getByRole('button', { name: 'Firmar el justificante' }))
+    expect(within(falta).getByRole('list', { name: 'Equipos del justificante' })).toHaveTextContent('FIC-0001')
+    firmar()
+    await userEvent.click(within(falta).getByRole('button', { name: 'Guardar justificante' }))
+    await waitFor(async () => expect(await almacen.todas()).toHaveLength(2))
+    const [e, j] = await almacen.todas()
+    expect(e.operacion).toBe('trabajo_entregar')
+    expect(j).toMatchObject({ operacion: 'justificante_registrar',
+      args: { operacion: e.clave, tipo: 'ENTREGA', filas: [1, 2], cantidad: 2, firmado: true, depende: { $resultado: e.clave } } })
+    expect(await almacen.leerFoto(j.clave)).toMatchObject({ tipo: 'image/png' })
+    expect(await screen.findByText(/Justificante firmado anotado/)).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Firmar el justificante' })).toBeNull()
+  })
+
+  it('sigue ofreciéndose al volver a la pantalla, y se puede resolver con «Sin firma» y motivo', async () => {
+    conCanvas()
+    const almacen = new AlmacenSinEspacio()
+    montar(71, { almacen })
+    await screen.findByText(/2 terminados/)
+    await userEvent.click(screen.getByRole('button', { name: 'Entregar 2 de 2' }))
+    firmar()
+    await userEvent.click(screen.getByRole('button', { name: 'Confirmar entrega' }))
+    await screen.findByText(/no se ha podido guardar el justificante/)
+    cleanup()
+    montar(71, { almacen })
+    await userEvent.click(await screen.findByRole('button', { name: 'Firmar el justificante' }))
+    await userEvent.click(screen.getByRole('button', { name: 'Sin firma' }))
+    await userEvent.click(screen.getByRole('radio', { name: 'No quiere firmar' }))
+    await userEvent.click(screen.getByRole('button', { name: 'Guardar justificante' }))
+    await waitFor(async () => expect(await almacen.todas()).toHaveLength(2))
+    const [e, j] = await almacen.todas()
+    expect(j.args).toMatchObject({ operacion: e.clave, firmado: false, motivo: 'No quiere firmar' })
+    expect((await almacen.todas()).filter((a) => a.operacion === 'trabajo_entregar')).toHaveLength(1)
+  })
+
+  it('sin cobertura NO es este caso: entrega y justificante quedan en la cola y no se pide volver a firmar', async () => {
+    conCanvas()
+    const almacen = new AlmacenMemoria()
+    montar(71, { almacen })
+    await screen.findByText(/2 terminados/)
+    await userEvent.click(screen.getByRole('button', { name: 'Entregar 2 de 2' }))
+    firmar()
+    await userEvent.click(screen.getByRole('button', { name: 'Confirmar entrega' }))
+    await waitFor(async () => expect((await almacen.todas()).map((a) => a.operacion)).toEqual(['trabajo_entregar', 'justificante_registrar']))
+    expect(screen.queryByRole('heading', { name: 'Falta el justificante' })).toBeNull()
+  })
+})

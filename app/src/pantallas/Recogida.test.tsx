@@ -675,3 +675,46 @@ describe('#320 · justificante de la recogida', () => {
     expect(await screen.findByText(/Recogida anotada con la firma del cliente/)).toBeInTheDocument()
   })
 })
+
+// #322: falla SOLO el guardado local del justificante después de anotar la recogida.
+describe('#322 · recuperar el justificante de una recogida ya anotada', () => {
+  const ctx = { setTransform: vi.fn(), fillRect: vi.fn(), beginPath: vi.fn(), moveTo: vi.fn(), lineTo: vi.fn(), stroke: vi.fn(), save: vi.fn(), restore: vi.fn() }
+  afterEach(() => { vi.restoreAllMocks() })
+  class AlmacenSinEspacio extends AlmacenMemoria {
+    fallos = 1
+    async guardarFoto(clave: string, foto: Parameters<AlmacenMemoria['guardarFoto']>[1]) {
+      if (this.fallos-- > 0) throw new Error('Sin espacio ficticio')
+      return super.guardarFoto(clave, foto)
+    }
+  }
+  const firmar = () => {
+    const c = screen.getByRole('img', { name: 'Firma del cliente (con el dedo)' })
+    fireEvent.pointerDown(c, { clientX: 5, clientY: 5, pointerId: 1 })
+    fireEvent.pointerMove(c, { clientX: 30, clientY: 20, pointerId: 1 })
+    fireEvent.pointerUp(c, { pointerId: 1 })
+  }
+
+  it('la recogida queda una vez; se vuelve a firmar y se anota solo el justificante, enlazado a esa recogida', async () => {
+    vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(ctx as unknown as CanvasRenderingContext2D)
+    vi.spyOn(HTMLCanvasElement.prototype, 'toBlob').mockImplementation(function (cb: BlobCallback) { cb(new Blob(['png ficticio'], { type: 'image/png' })) })
+    const almacen = new AlmacenSinEspacio()
+    montarCon(almacen, 53)
+    expect(await screen.findByText('1 identificado y 2 sin identificar (3 previstos)')).toBeInTheDocument()
+    await userEvent.click(screen.getByRole('button', { name: 'Registrar recogida' }))
+    firmar()
+    await userEvent.click(screen.getByRole('button', { name: 'Confirmar recogida' }))
+    expect(await screen.findByText(/La recogida ha quedado anotada, pero no se ha podido guardar el justificante/)).toBeInTheDocument()
+    expect((await almacen.todas()).map((a) => a.operacion)).toEqual(['trabajo_recoger'])
+    expect(screen.queryByRole('button', { name: 'Registrar recogida' })).toBeNull()        // no se puede repetir la recogida
+    const falta = screen.getByRole('heading', { name: 'Falta el justificante' }).closest('section') as HTMLElement
+    await userEvent.click(within(falta).getByRole('button', { name: 'Firmar el justificante' }))
+    expect(within(falta).getByText('3 equipos:')).toBeInTheDocument()
+    firmar()
+    await userEvent.click(within(falta).getByRole('button', { name: 'Guardar justificante' }))
+    await waitFor(async () => expect(await almacen.todas()).toHaveLength(2))
+    const [r, j] = await almacen.todas()
+    expect(j).toMatchObject({ operacion: 'justificante_registrar', args: { operacion: r.clave, tipo: 'RECOGIDA', cantidad: 3, firmado: true } })
+    expect(j.orden).toBeGreaterThan(r.orden)
+    expect(await almacen.leerFoto(j.clave)).toMatchObject({ tipo: 'image/png' })
+  })
+})

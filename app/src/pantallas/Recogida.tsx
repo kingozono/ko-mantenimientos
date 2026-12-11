@@ -14,6 +14,8 @@ import { IntervencionEquipo } from '../componentes/ConfiguracionEquipo'
 import { FotosRegistro } from '../componentes/FotosRegistro'
 import { FirmaCliente, type LineaJustificante, type ResultadoFirma } from '../componentes/FirmaCliente'
 import { JustificantesTrabajo } from '../componentes/JustificantesTrabajo'
+import { RecuperarJustificante } from '../componentes/RecuperarJustificante'
+import { marcarPendiente, quitarPendiente, textoFalloJustificante } from '../lib/cola/justificantePendiente'
 import { TituloSeccion } from '../componentes/ui/Seccion'
 import { Insignia, type TonoInsignia } from '../componentes/ui/Piezas'
 import {
@@ -206,9 +208,14 @@ function PantallaRecogida({ cliente, trabajoId, usuarioId, soloRecibir = false }
   const recogerConJustificante = ({ firma, motivo, cantidad }: ResultadoFirma) => hacer(async () => {
     const op = await anotar('trabajo_recoger', { trabajo_id: trabajoId, fecha: hoyEnEspana() }, `Recogida · ${etiqueta}`)
     setFirmando(false)
-    await anotarJustificante({ operacion: op, trabajo_id: trabajoId, tipo: 'RECOGIDA',
-      filas: trabajo ? trabajo.filas.map((f) => f.id) : [], cantidad, motivo },
-    firma, `Justificante de recogida (${firma ? 'firmado' : 'sin firma'}) · ${etiqueta}`)
+    const datos = { operacion: op, trabajo_id: trabajoId, tipo: 'RECOGIDA' as const,
+      filas: trabajo ? trabajo.filas.map((f) => f.id) : [], cantidad }
+    // #322: si falla solo el guardado del justificante, queda constancia para volver a firmar sin repetir la recogida.
+    marcarPendiente({ datos, lineas: lineasRecogida, etiqueta })
+    try {
+      await anotarJustificante({ ...datos, motivo }, firma, `Justificante de recogida (${firma ? 'firmado' : 'sin firma'}) · ${etiqueta}`)
+    } catch (e) { throw new Error(textoFalloJustificante('RECOGIDA', e)) }
+    quitarPendiente(op)
   }, `Recogida anotada${firma ? ' con la firma del cliente' : ' sin firma'}. Se envía sola en cuanto haya cobertura.`)
 
   // Lo ya elegido en este móvil y aún no reflejado no se vuelve a ofrecer.
@@ -442,6 +449,7 @@ function PantallaRecogida({ cliente, trabajoId, usuarioId, soloRecibir = false }
                   onClick={() => (trabajo ? setFirmando(true) : void recoger())}>Registrar recogida</button>
         )}
       </div>
+      <RecuperarJustificante trabajoId={trabajoId} />
       {trabajo && <JustificantesTrabajo cliente={cliente} trabajoId={trabajoId} />}
 
       </>)}

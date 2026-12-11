@@ -9,6 +9,8 @@ import { Link, useParams } from 'react-router-dom'
 import type { SupabaseClient } from '@supabase/supabase-js'
 import { FirmaCliente, type ResultadoFirma } from '../componentes/FirmaCliente'
 import { JustificantesTrabajo } from '../componentes/JustificantesTrabajo'
+import { RecuperarJustificante } from '../componentes/RecuperarJustificante'
+import { marcarPendiente, quitarPendiente, textoFalloJustificante } from '../lib/cola/justificantePendiente'
 import { useCola } from '../lib/cola/ProveedorCola'
 import { TEXTO_ESTADO, type Anotacion } from '../lib/cola/tipos'
 import { haceDeTecnico, useSesion } from '../lib/sesion'
@@ -155,8 +157,13 @@ function PantallaEntrega({ cliente, trabajoId, usuarioId, soloEntregar = false, 
       const op = await anotar('trabajo_entregar', { trabajo_id: trabajoId, fecha: fechaEntrega, filas },
         `Entrega (${n} ${n === 1 ? 'equipo' : 'equipos'}${fechaEntrega !== hoyEnEspana() ? `, ${fechaCortaIso(fechaEntrega)}` : ''}) · ${etiqueta}`)
       setFirmando(false)
-      await anotarJustificante({ operacion: op, trabajo_id: trabajoId, tipo: 'ENTREGA', filas, cantidad: n, motivo },
-        firma, `Justificante de entrega (${firma ? 'firmado' : 'sin firma'}) · ${etiqueta}`)
+      const datos = { operacion: op, trabajo_id: trabajoId, tipo: 'ENTREGA' as const, filas, cantidad: n }
+      // #322: si falla solo el guardado del justificante, queda constancia para volver a firmar sin repetir la entrega.
+      marcarPendiente({ datos, lineas: aEntregar.map((f) => ({ texto: nombreFilaEntrega(f), cantidad: 1 })), etiqueta })
+      try {
+        await anotarJustificante({ ...datos, motivo }, firma, `Justificante de entrega (${firma ? 'firmado' : 'sin firma'}) · ${etiqueta}`)
+      } catch (e) { throw new Error(textoFalloJustificante('ENTREGA', e)) }
+      quitarPendiente(op)
     }, `Entrega anotada${firma ? ' con la firma del cliente' : ' sin firma'}. Se envía sola en cuanto haya cobertura.`)
   }
 
@@ -319,6 +326,7 @@ function PantallaEntrega({ cliente, trabajoId, usuarioId, soloEntregar = false, 
       {!soloEntregar && trabajo && abierto && !copia && (
         <AjusteAlcance cliente={cliente} trabajo={trabajo} usuarioId={usuarioId} alAjustar={() => { leer(true) }} />
       )}
+      <RecuperarJustificante trabajoId={trabajoId} />
       {trabajo && <JustificantesTrabajo cliente={cliente} trabajoId={trabajoId} />}
     </section>
   )

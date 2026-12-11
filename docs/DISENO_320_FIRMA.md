@@ -21,3 +21,8 @@ Repositorio público: sin datos reales.
 
 ## Consulta
 - Bloque **Justificantes** en Recogida y Entrega: fecha, firmado o motivo, equipos registrados, aviso si el número que vio el cliente no coincide, y «Ver firma».
+
+## Si falla solo el guardado del justificante (#322, revisión del 12/12)
+- Si la recogida o la entrega se anota y después falla el guardado local de su justificante (por ejemplo, el móvil sin espacio), la operación queda en la cola **una sola vez**. El móvil guarda constancia de que falta el justificante de esa operación (su clave) y lo que vio el cliente.
+- En la pantalla de recogida o de entrega aparece **«Falta el justificante»** con «Firmar el justificante». El cliente vuelve a firmar, o el técnico elige «Sin firma» con motivo, y se anota **solo** el justificante, enlazado a la operación ya anotada. La operación no se repite, y el aviso sigue aunque se salga de la pantalla.
+- Esto no es la pérdida de cobertura. Sin red, la operación y el justificante ya están en la cola y se envían solos, cada uno una vez.

@@ -270,6 +270,7 @@ select pg_temp.como('00000000-0000-0000-0000-0000000052a2');
 select lives_ok($$ select public.fn_parada_cancelar('00000000-0000-0000-0000-000000052a21', (select v from k where n = 'z2'), 'Cita duplicada ficticia') $$,
   'z2 se puede cancelar: no hereda el registro de otra visita');
 -- ===== Sexta salida (postura B, #310): dos citas del mismo plan; la operación dice desde qué visita se hizo =====
+reset role;   -- los datos ficticios se crean como propietario; las operaciones, como el técnico (abajo)
 insert into public.planes (id, centro_id, periodicidad_meses) select '9001-01-18', id, 12 from public.centros;
 insert into k select 'yh', public.fn_trabajo_abrir('00000000-0000-0000-0000-000000052b01', '9001-01-18', 'MANTENIMIENTO', 'CANTIDAD', 1,
   null, '{}', '00000000-0000-0000-0000-0000000052a2');
@@ -279,6 +280,7 @@ insert into public.paradas (salida_id, plan_id, trabajo_id, orden, accion, confi
 values ((select v from k where n = 's6'), '9001-01-18', null, 10, 'RECOGIDA', 'CONFIRMADA'),
        ((select v from k where n = 's6'), '9001-01-18', null, 20, 'RECOGIDA', 'CONFIRMADA');
 insert into k select 'w' || (p.orden / 10), p.id from public.paradas p where p.salida_id = (select k2.v from k k2 where k2.n = 's6');
+set local role authenticated;
 select pg_temp.como('00000000-0000-0000-0000-0000000052a3');
 select is(public.fn_movil_enviar('00000000-0000-0000-0000-000000052b11', 'trabajo_recoger',
   jsonb_build_object('trabajo_id', (select v from k where n = 'yh'), 'fecha', (now() at time zone 'Europe/Madrid')::date,

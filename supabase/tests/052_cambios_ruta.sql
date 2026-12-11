@@ -286,12 +286,14 @@ select is(public.fn_movil_enviar('00000000-0000-0000-0000-000000052b11', 'trabaj
   jsonb_build_object('trabajo_id', (select v from k where n = 'yh'), 'fecha', (now() at time zone 'Europe/Madrid')::date,
                      'parada_id', (select v from k where n = 'w2')), now(), '00000000-0000-0000-0000-0000000052a3') ->> 'estado',
   'APLICADA', '45. La recogida desde la cola, con la visita de la ruta, se aplica');
+reset role;   -- comprobaciones sobre las tablas, como propietario
 select is((select trabajo_id from public.paradas where id = (select v from k where n = 'w2')), (select v from k where n = 'yh'),
   '46. w2 (la visita desde la que se registró) queda enlazada a su trabajo');
 select ok((select trabajo_id is null from public.paradas where id = (select v from k where n = 'w1')),
   '47. w1 (la otra cita del mismo plan) sigue sin trabajo');
 select is((select datos ->> 'parada_id' from public.eventos where clave_operacion = '00000000-0000-0000-0000-000000052b11'),
   (select v from k where n = 'w2')::text, '48. El evento guarda la visita (parada_id)');
+set local role authenticated;
 select is(public.fn_salida_movibles((select v from k where n = 's6')), array[(select v from k where n = 'w1')],
   '49. Movibles: solo w1; w2 (registrada) queda fija');
 select pg_temp.como('00000000-0000-0000-0000-0000000052a2');

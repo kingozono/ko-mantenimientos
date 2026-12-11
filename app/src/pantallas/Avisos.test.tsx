@@ -171,6 +171,37 @@ describe('Avisos', () => {
     expect(llamadas(f, 'fn_aviso_registrar')).toHaveLength(1)
   })
 
+  it('#306 (P1 sobre 5703a71): un aviso pendiente guardado por la versión anterior se recupera con su clave y no se duplica', async () => {
+    const vistas: string[] = []
+    const rpc = (perder: boolean): Rpc => async (fn, a) => {
+      if (fn !== 'fn_aviso_registrar') return ok(null)
+      vistas.push(String(a.p_clave))
+      return perder ? { data: null, error: { message: 'TypeError: Failed to fetch' }, status: 0 } : ok(12)
+    }
+    montar('/avisos?nuevo=1', { rpc: rpc(true) })
+    const form = await elegir('9001-01-01', /^9001-01-01 · /)
+    await userEvent.selectOptions(within(form).getByLabelText(/Tipo/), 'INCIDENCIA')
+    await userEvent.type(within(form).getByLabelText(/Descripción/), 'Averia ficticia')
+    await userEvent.click(within(form).getByRole('button', { name: 'Registrar aviso' }))
+    expect(await within(form).findByRole('alert')).toHaveTextContent('puede que no se haya guardado')
+    cleanup()
+    // Lo que dejaba guardado la versión anterior (sin técnico): huella de 6 datos y borrador sin «tecnico_id».
+    const k = Object.keys(localStorage).find((x) => x.startsWith('ko-mto-aviso:'))!
+    const guardado = JSON.parse(localStorage.getItem(k)!) as { clave: string; borrador: Record<string, unknown> & { destino: { plan_id: string; centro_id: number } } }
+    const { tecnico_id: _sinTecnico, ...borradorAnterior } = guardado.borrador
+    const b = borradorAnterior as typeof guardado.borrador
+    localStorage.setItem(k, JSON.stringify({ clave: guardado.clave, borrador: borradorAnterior,
+      huella: JSON.stringify([b.tipo, b.destino.plan_id, b.destino.centro_id, String(b.quien_llama).trim(), String(b.telefono).trim(), String(b.descripcion).trim()]) }))
+
+    const { f } = montar('/avisos?nuevo=1', { rpc: rpc(false) })
+    const form2 = await screen.findByRole('form', { name: 'Nuevo aviso' })
+    expect(screen.getByText(/Hay un aviso sin confirmar/)).toBeInTheDocument()
+    await userEvent.click(within(form2).getByRole('button', { name: 'Comprobar y registrar' }))
+    expect(await screen.findByText(/Aviso registrado: Incidencia/)).toBeInTheDocument()
+    expect(new Set(vistas)).toEqual(new Set([guardado.clave]))        // la MISMA clave: no se duplica
+    expect(llamadas(f, 'fn_aviso_registrar')[0].a).not.toHaveProperty('p_tecnico_id')
+  })
+
   it('confirmado en el servidor con la respuesta perdida: no se puede corregir antes de comprobarlo, y no se duplica', async () => {
     const registrados = new Map<string, number>()        // como la base de datos: clave → aviso
     let perder = true

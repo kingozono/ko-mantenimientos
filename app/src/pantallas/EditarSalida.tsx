@@ -7,7 +7,7 @@ import { haceDeTecnico, useSesion } from '../lib/sesion'
 import { leerPredeterminado } from '../lib/tecnicos'
 import type { SupabaseClient } from '@supabase/supabase-js'
 import {
-  accionPropuesta, cargarSalida, hoyEnEspana, cargarTecnicos, cerrarSalida, confirmarSalida, faltaEnParada, guardarSalida, leerParadasSinRegistrar, mover, tecnicoPorDefecto, ultimoTecnico,
+  accionPropuesta, cargarSalida, hoyEnEspana, cargarTecnicos, cerrarSalida, confirmarSalida, faltaEnParada, guardarSalida, leerParadasSinRegistrar, mover, tecnicoPorDefecto, motivoTecnicoPorDefecto, ultimoTecnico,
   type Accion, type ParadaEdicion, type SalidaEdicion, type Tecnico,
 } from '../lib/salidas'
 import { cargarVencimientos, filtrar, ordenar, SIN_FILTROS, type Fila } from '../lib/vencimientos'
@@ -52,6 +52,8 @@ export function EditarSalida({ cliente }: { cliente: SupabaseClient }) {
   const nueva = salidaId === undefined || salidaId === 'nueva'
   const [salida, setSalida] = useState<SalidaEdicion | null>(null)
   const [tecnicos, setTecnicos] = useState<Tecnico[]>([])
+  // #306: por qué se propone el técnico de una salida nueva (predeterminado o la regla de siempre).
+  const [motivoTecnico, setMotivoTecnico] = useState<{ texto: string; tecnico: string | null } | null>(null)
   const [candidatos, setCandidatos] = useState<Fila[]>([])
   const [entregas, setEntregas] = useState<Entrega[]>([])
   const [buscar, setBuscar] = useState('')
@@ -93,6 +95,7 @@ export function EditarSalida({ cliente }: { cliente: SupabaseClient }) {
       if (!vivo) return
       if (!s) { setError('Esa salida no existe o no tienes permiso para verla.'); return }
       setTecnicos(ts)
+      if (nueva) setMotivoTecnico({ texto: motivoTecnicoPorDefecto(ts, ultimo, pred), tecnico: s.tecnico_id })
       setCandidatos(ordenar(venc))
       setEntregas(progreso.filter((p) => p.pendientes_entrega > 0))
       setSalida(s)
@@ -284,11 +287,15 @@ export function EditarSalida({ cliente }: { cliente: SupabaseClient }) {
           )}
         </div>
         <label className="campo">Técnico
-          <select value={salida.tecnico_id ?? ''} disabled={!editable} onChange={(e) => cambiar({ tecnico_id: e.target.value || null })}>
+          <select value={salida.tecnico_id ?? ''} disabled={!editable} onChange={(e) => cambiar({ tecnico_id: e.target.value || null })}
+                  aria-describedby={motivoTecnico && motivoTecnico.tecnico === salida.tecnico_id ? 'motivo-tecnico' : undefined}>
             <option value="">Sin técnico</option>
             {tecnicos.map((t) => <option key={t.id} value={t.id}>{t.nombre}</option>)}
           </select>
         </label>
+        {motivoTecnico && motivoTecnico.tecnico === salida.tecnico_id && (
+          <p id="motivo-tecnico" className="suave pequeno motivo-tecnico">{motivoTecnico.texto}</p>
+        )}
         <label className="campo crece">Notas
           <input value={salida.notas ?? ''} disabled={!editable} onChange={(e) => cambiar({ notas: e.target.value })} />
         </label>

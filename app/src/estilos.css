@@ -371,3 +371,6 @@ label.boton { display: inline-flex; align-items: center; gap: 0.4rem; }
 .cambiar-tecnico > p { flex-basis: 100%; margin: 0; }
 .cambiar-tecnico button, .cambiar-tecnico select { min-height: 44px; }
 .tecnico-plan, .tecnico-predeterminado { margin: var(--esp-3) 0; }
+
+/* #306 · por qué se propone el técnico de una salida nueva */
+.motivo-tecnico { flex-basis: 100%; margin: 0; }

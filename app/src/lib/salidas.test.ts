@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { SupabaseClient } from '@supabase/supabase-js'
-import { accionPropuesta, guardarSalida, faltaEnParada, mover, paradasSinRegistrar, tecnicoPorDefecto, type SalidaEdicion } from './salidas'
+import { accionPropuesta, guardarSalida, faltaEnParada, motivoTecnicoPorDefecto, mover, paradasSinRegistrar, tecnicoPorDefecto, type SalidaEdicion } from './salidas'
 import { textoFechaSalida } from './fechas'
 import { consultaFalsa } from '../pruebas/consultaFalsa'
 
@@ -12,6 +12,14 @@ describe('tecnicoPorDefecto', () => {
   it('sin técnicos, ninguno', () => expect(tecnicoPorDefecto([], 'x')).toBeNull())
   it('#306: el predeterminado activo manda sobre la última salida', () => expect(tecnicoPorDefecto([t('a'), t('b')], 'b', 'a')).toBe('a'))
   it('#306: un predeterminado que ya no está activo no cuenta', () => expect(tecnicoPorDefecto([t('a'), t('b')], 'b', 'x')).toBe('b'))
+  it('#306: dice por qué se propone (P1 sobre 4ce045f)', () => {
+    expect(motivoTecnicoPorDefecto([t('a'), t('b')], 'b', 'a')).toBe('Propuesto: técnico predeterminado de la empresa.')
+    expect(motivoTecnicoPorDefecto([t('a'), t('b')], 'b', 'x')).toBe('El técnico predeterminado de la empresa no está activo: se propone el técnico de la última salida. Puedes cambiarlo.')
+    expect(motivoTecnicoPorDefecto([t('a'), t('b')], 'b', null)).toBe('Sin técnico predeterminado configurado: se propone el técnico de la última salida. Puedes cambiarlo.')
+    expect(motivoTecnicoPorDefecto([t('a'), t('b')], null, null)).toBe('Sin técnico predeterminado configurado: se propone el primer técnico activo por nombre. Puedes cambiarlo.')
+    expect(motivoTecnicoPorDefecto([t('a')], null, null)).toBe('Sin técnico predeterminado configurado: se propone el único técnico activo. Puedes cambiarlo.')
+    expect(motivoTecnicoPorDefecto([t('a'), t('b')], 'b', undefined)).toBe('Se propone el técnico de la última salida. Puedes cambiarlo.')
+  })
 })
 
 describe('accionPropuesta', () => {

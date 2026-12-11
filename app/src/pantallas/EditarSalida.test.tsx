@@ -343,4 +343,25 @@ describe('Añadir planes: primero la misma zona, después P1 (#189)', () => {
     expect(planesDe('Prioridad P1')).toEqual(['9001-02-01'])
     expect(planesDe('Otros planes')).toEqual(['9001-02-02'])
   })
+
+  it('#306 (P1 sobre 4ce045f): sin predeterminado activo se propone el de la última salida y se dice por qué', async () => {
+    const previa = [{ id: 3, fecha: '2026-12-01', tecnico_id: T2, estado: 'CERRADA', notas: null }]
+    for (const [pred, texto] of [
+      [null, 'Sin técnico predeterminado configurado: se propone el técnico de la última salida. Puedes cambiarlo.'],
+      ['baja', 'El técnico predeterminado de la empresa no está activo: se propone el técnico de la última salida. Puedes cambiarlo.'],
+      [T1, 'Propuesto: técnico predeterminado de la empresa.'],
+    ] as const) {
+      const tablas = { ...tablasSalida({ tecnicos: 2, salidas: previa }), ajustes_empresa: [{ id: true, tecnico_predeterminado_id: pred }] }
+      montar(tablas as never)
+      const sel = await screen.findByLabelText(/^Técnico/)
+      await waitFor(() => expect(sel).toHaveValue(pred === T1 ? T1 : T2))
+      expect(sel).toHaveAccessibleDescription(texto)
+      expect(screen.getByText(texto)).toBeVisible()
+      // Al cambiar a mano, el motivo ya no aplica y deja de mostrarse.
+      await userEvent.selectOptions(sel, pred === T1 ? T2 : T1)
+      expect(screen.queryByText(texto)).toBeNull()
+      cleanup()
+    }
+  })
 })
+

@@ -59,6 +59,21 @@ export function tecnicoPorDefecto(tecnicos: Tecnico[], ultimaSalidaTecnico: stri
   return tecnicos[0].id
 }
 
+/**
+ * Por qué se propone ese técnico (#306): se muestra bajo el selector de una salida nueva. `predeterminado`:
+ * el configurado (null si no hay; `undefined` si la base aún no lo admite).
+ */
+export function motivoTecnicoPorDefecto(tecnicos: Tecnico[], ultimaSalidaTecnico: string | null, predeterminado: string | null | undefined): string {
+  if (tecnicos.length === 0) return 'No hay técnicos activos.'
+  if (predeterminado && tecnicos.some((t) => t.id === predeterminado)) return 'Propuesto: técnico predeterminado de la empresa.'
+  const antes = predeterminado ? 'El técnico predeterminado de la empresa no está activo: ' : predeterminado === null ? 'Sin técnico predeterminado configurado: ' : ''
+  const regla = tecnicos.length === 1 ? 'se propone el único técnico activo.'
+    : ultimaSalidaTecnico && tecnicos.some((t) => t.id === ultimaSalidaTecnico) ? 'se propone el técnico de la última salida.'
+    : 'se propone el primer técnico activo por nombre.'
+  const texto = antes + regla
+  return texto.charAt(0).toUpperCase() + texto.slice(1) + ' Puedes cambiarlo.'
+}
+
 export async function ultimoTecnico(cliente: SupabaseClient): Promise<string | null> {
   const r = comprobar(await cliente.from('salidas').select('tecnico_id').neq('estado', 'ANULADA')
     .order('id', { ascending: false }).limit(1)) as { tecnico_id: string | null }[]

@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
 import type { SupabaseClient } from '@supabase/supabase-js'
 import {
-  ORDENES, POR_RESOLVER, SIN_PRIORIDAD, SIN_ZONA, listaDeParam, ordenDeParam, cargarVencimientos, claseEstado, fechaCorta, filtrar, opciones, ordenar,
+  ORDENES, POR_RESOLVER, SAT_SIN_DEFINIR, SIN_PRIORIDAD, SIN_ZONA, listaDeParam, ordenDeParam, cargarVencimientos, claseEstado, fechaCorta, filtrar, opciones, ordenar,
   type Fila, type Filtros,
 } from '../lib/vencimientos'
 import { TituloSeccion } from '../componentes/ui/Seccion'
@@ -10,6 +10,7 @@ import { Cifras, Insignia } from '../componentes/ui/Piezas'
 import { leerEnMarcha, textoEnMarcha, type EnMarcha } from '../lib/enMarcha'
 import { BotonPrepararPedidos } from './Pedidos'
 import { SelectorMultiple } from '../componentes/ui/SelectorMultiple'
+import { MODALIDADES_SAT, SIN_DEFINIR, TEXTO_MODALIDAD_SAT } from '../lib/modalidadSat'
 import { CasillaTodo, conMayus, sinSeleccionarTexto, useSeleccionConRango } from '../componentes/ui/Casillas'
 
 type Carga = { tipo: 'cargando' } | { tipo: 'error'; mensaje: string } | { tipo: 'lista'; filas: Fila[] }
@@ -30,6 +31,7 @@ export function Vencimientos({ cliente }: { cliente: SupabaseClient }) {
     zona: listaDeParam(params.get('zona')),
     texto: params.get('buscar') ?? '',
     reclama: params.get('reclama') === '1',
+    sat: params.get('sat') ?? '',
   }
   // El orden va también en la dirección (?orden=vencimiento|zona); sin él, por prioridad (#159).
   const orden = ordenDeParam(params.get('orden'))
@@ -53,13 +55,15 @@ export function Vencimientos({ cliente }: { cliente: SupabaseClient }) {
   const ocultarEnMarcha = params.get('en_marcha') === 'ocultar'
 
   const filas = carga.tipo === 'lista' ? carga.filas : []
+  // #326: el filtro «Tipo de SAT» solo si la base ya guarda la modalidad del plan (#325).
+  const hayModalidad = filas.some((x) => x.modalidad_sat !== undefined)
   const op = useMemo(() => opciones(filas), [filas])
   const visibles = useMemo(
     () => ordenar(filtrar(filas, filtros), orden).filter((x) => !ocultarEnMarcha || !enMarcha.has(x.plan_id)),
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [filas, orden, params.get('estado'), params.get('prioridad'), params.get('zona'), filtros.texto, filtros.reclama, ocultarEnMarcha, enMarcha],
+    [filas, orden, params.get('estado'), params.get('prioridad'), params.get('zona'), filtros.texto, filtros.reclama, filtros.sat, ocultarEnMarcha, enMarcha],
   )
-  const hayFiltros = filtros.estado.length + filtros.prioridad.length + filtros.zona.length > 0 || filtros.texto !== '' || !!filtros.reclama || ocultarEnMarcha
+  const hayFiltros = filtros.estado.length + filtros.prioridad.length + filtros.zona.length > 0 || filtros.texto !== '' || !!filtros.reclama || !!filtros.sat || ocultarEnMarcha
   // Mayús + clic marca o desmarca el rango; la cabecera marca todo lo visible (con los filtros puestos).
   const idsVisibles = useMemo(() => visibles.map((x) => x.plan_id), [visibles])
   const seleccion = useSeleccionConRango(idsVisibles, elegidos, setElegidos)
@@ -100,6 +104,15 @@ export function Vencimientos({ cliente }: { cliente: SupabaseClient }) {
             })),
             ...(op.hayZonaVacia ? [{ opciones: [{ valor: SIN_ZONA, texto: 'Sin zona' }] }] : []),
           ]} />
+        {hayModalidad && (
+          <label className="tipo-sat">Tipo de SAT
+            <select value={filtros.sat} onChange={(e) => poner('sat', e.target.value)}>
+              <option value="">Todos</option>
+              {MODALIDADES_SAT.map((m) => <option key={m} value={m}>{TEXTO_MODALIDAD_SAT[m]}</option>)}
+              <option value={SAT_SIN_DEFINIR}>{SIN_DEFINIR}</option>
+            </select>
+          </label>
+        )}
         <label className="buscar">Buscar
           <input type="search" placeholder="Plan, cliente, centro o población" value={filtros.texto}
                  onChange={(e) => poner('buscar', e.target.value)} />
@@ -109,16 +122,19 @@ export function Vencimientos({ cliente }: { cliente: SupabaseClient }) {
             {ORDENES.map((o) => <option key={o.valor} value={o.valor}>{o.texto}</option>)}
           </select>
         </label>
-        <label className="filtro-casilla">
-          <input type="checkbox" checked={!!filtros.reclama} onChange={(e) => poner('reclama', e.target.checked ? '1' : '')} />
-          Solo los que reclaman
-        </label>
-        {enMarcha.size > 0 && (
+        {/* #326: las dos casillas juntas en su propia línea: primero «Ocultar…», a su derecha «Solo los que reclaman». */}
+        <div className="filtros-casillas">
+          {enMarcha.size > 0 && (
+            <label className="filtro-casilla">
+              <input type="checkbox" checked={ocultarEnMarcha} onChange={(e) => poner('en_marcha', e.target.checked ? 'ocultar' : '')} />
+              Ocultar los que tienen trabajo en marcha ({enMarcha.size})
+            </label>
+          )}
           <label className="filtro-casilla">
-            <input type="checkbox" checked={ocultarEnMarcha} onChange={(e) => poner('en_marcha', e.target.checked ? 'ocultar' : '')} />
-            Ocultar los que tienen trabajo en marcha ({enMarcha.size})
+            <input type="checkbox" checked={!!filtros.reclama} onChange={(e) => poner('reclama', e.target.checked ? '1' : '')} />
+            Solo los que reclaman
           </label>
-        )}
+        </div>
         {hayFiltros && (
           <button type="button" className="secundario" onClick={() => setParams(new URLSearchParams(orden === 'prioridad' ? {} : { orden }), { replace: true })}>
             Quitar filtros

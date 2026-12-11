@@ -23,10 +23,12 @@ export type Fila = FilaVista & {
   zonaNombre: string
   provincia: string  // código de nivel 1 (NN) o '' si el centro no tiene zona (#110)
   provinciaNombre: string
+  /** Tipo de SAT habitual del plan (#325/#326); null = sin definir; undefined = la base aún no lo tiene. */
+  modalidad_sat?: string | null
 }
 
 /** Estado, prioridad y zona admiten varios valores a la vez (vacío = todos). */
-export type Filtros = { estado: string[]; prioridad: string[]; zona: string[]; texto: string; reclama?: boolean }
+export type Filtros = { estado: string[]; prioridad: string[]; zona: string[]; texto: string; reclama?: boolean; sat?: string }
 export const SIN_FILTROS: Filtros = { estado: [], prioridad: [], zona: [], texto: '' }
 /** Estado «por resolver» (el del panel, #49): los tres estados que piden una decisión de la oficina. */
 export const POR_RESOLVER = 'POR_RESOLVER'
@@ -36,6 +38,8 @@ export const ESTADOS_POR_RESOLVER = ['PENDIENTE DE RESULTADO', 'NO REALIZADO —
 export const listaDeParam = (v: string | null): string[] => (v ?? '').split(',').map((x) => x.trim()).filter(Boolean)
 export const SIN_PRIORIDAD = 'sin'
 export const SIN_ZONA = 'sin'
+/** Filtro «Tipo de SAT» (#326): `?sat=RUTA_TALLER`, o `?sat=sin` para los planes sin definir. */
+export const SAT_SIN_DEFINIR = 'sin'
 
 const PAGINA = 1000
 
@@ -71,7 +75,7 @@ export function zonaNivel2(codigo: string | null): string {
   return m ? m[0] : codigo
 }
 
-export function unir(vista: FilaVista[], centros: Centro[], zonas: Zona[]): Fila[] {
+export function unir(vista: FilaVista[], centros: Centro[], zonas: Zona[], modalidades?: Map<string, string | null>): Fila[] {
   const porCentro = new Map(centros.map((c) => [c.id, c]))
   const nombreZona = new Map(zonas.map((z) => [z.codigo, z.nombre]))
   return vista.map((v) => {
@@ -87,18 +91,37 @@ export function unir(vista: FilaVista[], centros: Centro[], zonas: Zona[]): Fila
       zonaNombre: nombreZona.get(zona) ?? '',
       provincia,
       provinciaNombre: nombreZona.get(provincia) ?? '',
+      ...(modalidades ? { modalidad_sat: modalidades.get(v.plan_id) ?? null } : {}),
     }
   })
 }
 
+/**
+ * Tipo de SAT de cada plan (#325), de la tabla `planes` (la vista de vencimientos no lo trae). `undefined` si la
+ * base aún no tiene la columna: entonces no se ofrece el filtro.
+ */
+export async function leerModalidades(cliente: SupabaseClient): Promise<Map<string, string | null> | undefined> {
+  const m = new Map<string, string | null>()
+  for (let desde = 0; ; desde += PAGINA) {
+    const { data, error } = await cliente.from('planes').select('id, modalidad_sat').order('id').range(desde, desde + PAGINA - 1)
+    if (error) {
+      if (error.code === '42703' || /modalidad_sat/.test(error.message ?? '')) return undefined
+      throw new Error(error.message)
+    }
+    for (const f of (data ?? []) as { id: string; modalidad_sat: string | null }[]) m.set(f.id, f.modalidad_sat ?? null)
+    if (!data || data.length < PAGINA) return m
+  }
+}
+
 export async function cargarVencimientos(cliente: SupabaseClient): Promise<Fila[]> {
-  const [vista, centros, zonas] = await Promise.all([
+  const [vista, centros, zonas, modalidades] = await Promise.all([
     todas<FilaVista>(cliente, 'v_vencimientos',
       'plan_id, centro_id, situacion, reclama, vencimiento, dias, estado, prioridad, ultimo_servicio_vigente', 'plan_id'),
     todas<Centro>(cliente, 'centros', 'id, nombre, poblacion, zona_codigo, clientes(nombre)', 'id'),
     todas<Zona>(cliente, 'zonas', 'codigo, nombre', 'codigo'),
+    leerModalidades(cliente),
   ])
-  return unir(vista, centros, zonas)
+  return unir(vista, centros, zonas, modalidades)
 }
 
 function normalizar(s: string): string {
@@ -111,6 +134,8 @@ export function filtrar(filas: Fila[], f: Filtros): Fila[] {
   return filas.filter((x) =>
     (f.estado.length === 0 || f.estado.some((e) => (e === POR_RESOLVER ? ESTADOS_POR_RESOLVER.includes(x.estado) : x.estado === e))) &&
     (!f.reclama || x.reclama) &&
+    // Sin la columna en la base (modalidad_sat undefined), un ?sat= guardado en la dirección no filtra nada (P1 sobre 9a8567a).
+    (!f.sat || x.modalidad_sat === undefined || (f.sat === SAT_SIN_DEFINIR ? x.modalidad_sat === null : x.modalidad_sat === f.sat)) &&
     (f.prioridad.length === 0 || f.prioridad.some((p) => (p === SIN_PRIORIDAD ? x.prioridad === null : x.prioridad === p))) &&
     (f.zona.length === 0 || f.zona.some((z) => zonaCumple(x, z))) &&
     (!texto || normalizar(`${x.plan_id} ${x.cliente} ${x.centro} ${x.poblacion}`).includes(texto)),

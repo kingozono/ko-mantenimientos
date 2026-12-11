@@ -52,6 +52,29 @@ returns boolean language sql stable security definer set search_path = '' as $$
       and e.registrado_en >= (s.fecha::timestamp at time zone 'Europe/Madrid'));
 $$;
 
+-- #310 (postura B): el evento guarda la visita desde la que se hizo la operación, si la operación la trae
+-- (`komto.parada_id`, que fija fn_movil_ejecutar para cada operación de la cola). Igual que antes en todo lo demás.
+create or replace function public.fn_evento_registrar(
+  p_clave uuid, p_tipo text, p_tabla text, p_registro text,
+  p_datos jsonb, p_origen text, p_autor uuid
+)
+returns void
+language sql
+security invoker
+set search_path = ''
+as $$
+  insert into public.eventos (clave_operacion, tipo, tabla, registro_id, datos, origen, autor, ocurrido_en)
+  values (p_clave, p_tipo, p_tabla, p_registro,
+          coalesce(p_datos, '{}'::jsonb)
+            || case when coalesce(current_setting('komto.parada_id', true), '') ~ '^[0-9]+$'
+                         and not (coalesce(p_datos, '{}'::jsonb) ? 'parada_id')
+                    then jsonb_build_object('parada_id', current_setting('komto.parada_id', true)::bigint)
+                    else '{}'::jsonb end,
+          p_origen, p_autor,
+          coalesce(nullif(current_setting('komto.hecho_en', true), '')::timestamptz, now()));
+$$;
+revoke all on function public.fn_evento_registrar(uuid, text, text, text, jsonb, text, uuid) from public, anon, authenticated;
+
 -- Enlaza la visita sin trabajo a SU trabajo al registrarse en campo. Candidatas: las paradas de ese plan, sin
 -- trabajo enlazado, ni aplazadas ni canceladas, en salidas confirmadas o en curso cuyo día ya ha llegado.
 -- Solo si hay EXACTAMENTE UNA candidata se sabe que el registro es de esa visita y se enlaza. Con dos o más
@@ -71,6 +94,19 @@ begin
   if v_trabajo is null then return null; end if;
   select w.plan_id into v_plan from public.trabajos w where w.id = v_trabajo;
   if v_plan is null then return null; end if;
+  -- Postura B (#310): si el registro dice desde qué visita se hizo (`parada_id`, lo manda la pantalla de campo
+  -- al entrar desde la ruta), se enlaza EXACTAMENTE esa, si es del mismo plan, sigue sin trabajo y está activa.
+  -- Con dos citas del mismo plan, la registrada queda protegida y la otra sigue libre.
+  if new.datos ->> 'parada_id' ~ '^[0-9]+$' then
+    update public.paradas p set trabajo_id = v_trabajo
+      from public.salidas s
+     where p.id = (new.datos ->> 'parada_id')::bigint and s.id = p.salida_id
+       and p.plan_id = v_plan and p.trabajo_id is null
+       and p.confirmacion <> 'APLAZADA' and p.cancelada_en is null
+       and s.estado in ('CONFIRMADA', 'EN_CURSO')
+       and (s.fecha::timestamp at time zone 'Europe/Madrid') <= new.registrado_en;
+    if found then return null; end if;
+  end if;
   select array_agg(p.id) into v_paradas
     from public.paradas p join public.salidas s on s.id = p.salida_id
    where p.plan_id = v_plan and p.trabajo_id is null
@@ -284,6 +320,8 @@ create or replace function public.fn_movil_ejecutar(
 returns jsonb language plpgsql security invoker set search_path = '' as $$
 declare a jsonb := coalesce(p_args, '{}'::jsonb);
 begin
+  -- #310: la visita desde la que se hizo la operación (opcional) pasa a los datos del evento.
+  perform set_config('komto.parada_id', case when a ->> 'parada_id' ~ '^[0-9]+$' then a ->> 'parada_id' else '' end, true);
   case p_operacion
     when 'trabajo_abrir' then return to_jsonb(public.fn_trabajo_abrir(p_clave,a->>'plan_id',a->>'tipo',a->>'nivel_detalle',
       (a->>'cantidad')::integer,a->>'descripcion',coalesce((select array_agg(x::bigint) from jsonb_array_elements_text(a->'equipos') x),'{}'),p_autor,p_origen));

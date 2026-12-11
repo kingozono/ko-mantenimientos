@@ -1,7 +1,7 @@
 -- Cambios en una ruta en marcha (#297): integridad, roles y cola del móvil. Solo datos ficticios 9001.
 begin;
 create extension if not exists pgtap with schema extensions;
-select plan(44);
+select plan(51);
 
 insert into auth.users (id) values
   ('00000000-0000-0000-0000-0000000052a1'), ('00000000-0000-0000-0000-0000000052a2'),
@@ -269,5 +269,33 @@ select is(public.fn_salida_movibles((select v from k where n = 's5')), pg_temp.z
 select pg_temp.como('00000000-0000-0000-0000-0000000052a2');
 select lives_ok($$ select public.fn_parada_cancelar('00000000-0000-0000-0000-000000052a21', (select v from k where n = 'z2'), 'Cita duplicada ficticia') $$,
   'z2 se puede cancelar: no hereda el registro de otra visita');
+-- ===== Sexta salida (postura B, #310): dos citas del mismo plan; la operación dice desde qué visita se hizo =====
+insert into public.planes (id, centro_id, periodicidad_meses) select '9001-01-18', id, 12 from public.centros;
+insert into k select 'yh', public.fn_trabajo_abrir('00000000-0000-0000-0000-000000052b01', '9001-01-18', 'MANTENIMIENTO', 'CANTIDAD', 1,
+  null, '{}', '00000000-0000-0000-0000-0000000052a2');
+insert into public.salidas (fecha, tecnico_id, estado) values ((now() at time zone 'Europe/Madrid')::date, '00000000-0000-0000-0000-0000000052a3', 'CONFIRMADA');
+insert into k select 's6', max(id) from public.salidas;
+insert into public.paradas (salida_id, plan_id, trabajo_id, orden, accion, confirmacion)
+values ((select v from k where n = 's6'), '9001-01-18', null, 10, 'RECOGIDA', 'CONFIRMADA'),
+       ((select v from k where n = 's6'), '9001-01-18', null, 20, 'RECOGIDA', 'CONFIRMADA');
+insert into k select 'w' || (p.orden / 10), p.id from public.paradas p where p.salida_id = (select k2.v from k k2 where k2.n = 's6');
+select pg_temp.como('00000000-0000-0000-0000-0000000052a3');
+select is(public.fn_movil_enviar('00000000-0000-0000-0000-000000052b11', 'trabajo_recoger',
+  jsonb_build_object('trabajo_id', (select v from k where n = 'yh'), 'fecha', (now() at time zone 'Europe/Madrid')::date,
+                     'parada_id', (select v from k where n = 'w2')), now(), '00000000-0000-0000-0000-0000000052a3') ->> 'estado',
+  'APLICADA', '45. La recogida desde la cola, con la visita de la ruta, se aplica');
+select is((select trabajo_id from public.paradas where id = (select v from k where n = 'w2')), (select v from k where n = 'yh'),
+  '46. w2 (la visita desde la que se registró) queda enlazada a su trabajo');
+select ok((select trabajo_id is null from public.paradas where id = (select v from k where n = 'w1')),
+  '47. w1 (la otra cita del mismo plan) sigue sin trabajo');
+select is((select datos ->> 'parada_id' from public.eventos where clave_operacion = '00000000-0000-0000-0000-000000052b11'),
+  (select v from k where n = 'w2')::text, '48. El evento guarda la visita (parada_id)');
+select is(public.fn_salida_movibles((select v from k where n = 's6')), array[(select v from k where n = 'w1')],
+  '49. Movibles: solo w1; w2 (registrada) queda fija');
+select pg_temp.como('00000000-0000-0000-0000-0000000052a2');
+select throws_ok($$ select public.fn_parada_cancelar('00000000-0000-0000-0000-000000052b21', (select v from k where n = 'w2'), 'Prueba') $$,
+  'P0001', 'La visita ya se ha empezado a registrar: no se cambia ni se cancela', '50. w2 (registrada) no se cancela');
+select lives_ok($$ select public.fn_parada_cancelar('00000000-0000-0000-0000-000000052b22', (select v from k where n = 'w1'), 'Cita duplicada ficticia') $$,
+  '51. w1 (pendiente) sí se cancela');
 select * from finish();
 rollback;

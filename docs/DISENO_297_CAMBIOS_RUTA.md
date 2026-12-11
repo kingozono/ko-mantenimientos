@@ -62,3 +62,10 @@ Encargo aprobado por administración el 10/12/2026. Es independiente de #283. Re
 | Roles: otro técnico no reordena; el técnico no cambia horas ni cancela | pgTAP 052 (10–11) | Hecho |
 | Cola del móvil | pgTAP 052 (20) | Hecho |
 | Móvil 360–412 px, teclado, etiquetas visibles y accesibles | vitest y Playwright local (360, 412 y 1000 px) | Hecho en local; falta Gemini y administración |
+
+## Postura B (decisión de administración, 11/12/2026): la operación dice desde qué visita se hizo
+
+- La ruta abre «Registrar recogida» y «Registrar entrega» con `?parada=<id>`, y esas pantallas envían `parada_id` (opcional) en `trabajo_recoger`, `trabajo_identificar` y `trabajo_entregar`.
+- `fn_movil_ejecutar` lo deja en `komto.parada_id` para esa operación y `fn_evento_registrar` lo guarda en los datos del evento.
+- `eventos_enlazar_parada` enlaza **exactamente esa visita** si es del mismo plan, sigue sin trabajo, no está aplazada ni cancelada y su salida está confirmada o en curso desde su día. Con dos citas del mismo plan, la registrada queda fija y la otra sigue libre.
+- Sin `parada_id` (operaciones antiguas o entradas sin ruta), la regla anterior se mantiene: solo se enlaza si hay una única candidata.

@@ -268,7 +268,7 @@ function BotonesTrabajo({ parada: p, anotadas }: { parada: Parada; anotadas: (tr
   const accion = recogida ? 'RECOGIDA' : 'ENTREGA'
   const texto = centro ? 'Registrar mantenimiento' : recogida ? 'Registrar recogida' : 'Registrar entrega'
   // #245: en el centro, la pantalla del mantenimiento sabe de qué parada viene (para posponerla si no se hace).
-  const ruta = (id: number) => centro ? `/trabajos/${id}/centro?parada=${p.id}` : `/trabajos/${id}/${recogida ? 'recogida' : 'entrega'}`
+  const ruta = (id: number) => centro ? `/trabajos/${id}/centro?parada=${p.id}` : `/trabajos/${id}/${recogida ? 'recogida' : 'entrega'}?parada=${p.id}`
   const r = trabajoDeParada(p)
   const deTrabajo = (id: number) => p.trabajos?.find((t: TrabajoParada) => t.id === id)
   const boton = (id: number, etiqueta: string, sufijo = '') => {

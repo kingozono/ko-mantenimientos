@@ -5,7 +5,7 @@
 // El ajuste de alcance (con motivo) necesita cobertura: no está en la cola; va directo, pero con la
 // misma comprobación de cuenta y el mismo token fijado que la cola.
 import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react'
-import { Link, useParams } from 'react-router-dom'
+import { Link, useParams, useSearchParams } from 'react-router-dom'
 import type { SupabaseClient } from '@supabase/supabase-js'
 import { useCola } from '../lib/cola/ProveedorCola'
 import { TEXTO_ESTADO, type Anotacion } from '../lib/cola/tipos'
@@ -54,6 +54,8 @@ function PantallaEntrega({ cliente, trabajoId, usuarioId, soloEntregar = false, 
   /** Administración: sin límite de días hacia atrás en la fecha de entrega. */
   admin?: boolean
 }) {
+  const [params] = useSearchParams()
+  const paradaId = Number(params.get('parada')) || null   // #310: visita de la ruta desde la que se entra
   const { anotaciones, anotar } = useCola()
   const [estado, setEstado] = useState<Estado>({ tipo: 'cargando' })
   const [aviso, setAviso] = useState<string | null>(null)
@@ -149,7 +151,7 @@ function PantallaEntrega({ cliente, trabajoId, usuarioId, soloEntregar = false, 
     if (!trabajo || aEntregar.length === 0) return Promise.resolve()
     const n = aEntregar.reduce((s, f) => s + f.cantidad, 0)
     return hacer(
-      () => anotar('trabajo_entregar', { trabajo_id: trabajoId, fecha: fechaEntrega, filas: aEntregar.map((f) => f.id) },
+      () => anotar('trabajo_entregar', { trabajo_id: trabajoId, fecha: fechaEntrega, filas: aEntregar.map((f) => f.id), ...(paradaId ? { parada_id: paradaId } : {}) },
         `Entrega (${n} ${n === 1 ? 'equipo' : 'equipos'}${fechaEntrega !== hoyEnEspana() ? `, ${fechaCortaIso(fechaEntrega)}` : ''}) · ${etiqueta}`),
       'Entrega anotada. Se envía sola en cuanto haya cobertura.',
     )

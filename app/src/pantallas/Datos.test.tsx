@@ -9,6 +9,7 @@ import { MemoryRouter } from 'react-router-dom'
 import { App } from '../App'
 import { AlmacenMemoria } from '../lib/cola/almacen'
 import { clienteFalso } from '../pruebas/clienteFalso'
+import { consultaFalsa } from '../pruebas/consultaFalsa'
 import { YO, tablasDatos } from '../pruebas/datosFicticios'
 import { COLUMNAS, COLUMNAS_POSTERIORES, TABLAS_DATOS, diferencias, camposDe, aTexto } from '../lib/datosMaestros'
 
@@ -536,6 +537,20 @@ describe('Tipo de cliente y notas del centro (#188)', () => {
       p_datos: { codigo_erp: '9001', nombre: 'Cliente ficticio nuevo', tipo: 'EMPRESA' } })
   })
 
+  it('Tipo de SAT del plan (#325): «Sin definir» de partida, las cinco modalidades y se guarda con fn_dato_editar', async () => {
+    const { f } = montar('/datos/planes/9001-01-01')
+    const form = await screen.findByRole('form', { name: 'Editar plan' })
+    const sel = within(form).getByLabelText(/Tipo de SAT/) as HTMLSelectElement
+    expect(sel).toHaveValue('')
+    expect([...sel.options].map((o) => o.textContent)).toEqual(
+      ['Sin definir', 'SAT Ruta Centro', 'SAT Ruta Taller', 'SAT Mensajería', 'SAT Taller', 'SAT Remoto'])
+    await userEvent.selectOptions(sel, 'SAT Mensajería')
+    await userEvent.click(within(form).getByRole('button', { name: 'Guardar cambios' }))
+    await waitFor(() => expect(llamadas(f, 'fn_dato_editar')).toHaveLength(1))
+    expect(llamadas(f, 'fn_dato_editar')[0].a).toMatchObject({ p_tabla: 'planes', p_registro: '9001-01-01',
+      p_cambios: { modalidad_sat: 'MENSAJERIA' }, p_antes: { modalidad_sat: null } })
+  })
+
   it('un cliente que ya existía se edita sin tener que indicar el tipo; se ve «Sin indicar»', async () => {
     const { f } = montar('/datos/clientes/1', { rpc: async () => ok(null) })
     const form = await screen.findByRole('form', { name: 'Editar cliente' })
@@ -596,3 +611,62 @@ describe('Tipo de cliente y notas del centro (#188)', () => {
     expect((largo as HTMLTextAreaElement).value.length).toBeLessThanOrEqual(2000)   // el campo no admite más
   })
 })
+
+describe('#315 · Editar plan: trabajos del plan (solo lectura)', () => {
+  const trabajos = [
+    { id: 41, plan_id: '9001-01-01', tipo: 'MANTENIMIENTO', estado: 'ABIERTO', donde_se_hace: 'TALLER', abierto_en: '2026-12-02T09:00:00Z', cerrado_en: null },
+    { id: 31, plan_id: '9001-01-01', tipo: 'REPARACION', estado: 'CERRADO', donde_se_hace: 'TALLER', abierto_en: '2026-10-01T09:00:00Z', cerrado_en: '2026-10-20T09:00:00Z' },
+    { id: 51, plan_id: '9001-02-01', tipo: 'MANTENIMIENTO', estado: 'ABIERTO', donde_se_hace: 'TALLER', abierto_en: '2026-12-02T09:00:00Z', cerrado_en: null },
+  ]
+  const conTrabajos = (t = trabajos) => ({ ...tablasDatos(), trabajos: t,
+    v_trabajos_progreso: [{ trabajo_id: 41, plan_id: '9001-01-01', alcance_vigente: 3, pendientes: 2, pendientes_entrega: 1 }] }) as unknown as ReturnType<typeof tablasDatos>
+
+  it('abiertos primero (con cómo va); los cerrados, aparte; enlace a la ficha operativa en otra pestaña', async () => {
+    montar('/datos/planes/9001-01-01', { tablas: conTrabajos() })
+    const bloque = await screen.findByRole('region', { name: 'Trabajos del plan' })
+    const abiertos = await within(bloque).findByRole('list', { name: 'Trabajos abiertos' })
+    expect(within(abiertos).getAllByRole('listitem')).toHaveLength(1)
+    expect(abiertos).toHaveTextContent('Mantenimiento 41 · Abierto')
+    expect(abiertos).toHaveTextContent('2 de 3 por terminar · 1 por entregar')
+    expect(bloque).not.toHaveTextContent('Mantenimiento 51')                         // otro plan
+    expect(within(bloque).getByText('Ver cerrados o anulados (1)')).toBeVisible()
+    expect(within(bloque).getByRole('list', { name: 'Trabajos cerrados o anulados', hidden: true })).toHaveTextContent('Reparación 31 · Cerrado')
+    const enlace = within(bloque).getByRole('link', { name: /Abrir la ficha operativa del plan/ })
+    expect(enlace).toHaveAttribute('href', '/planes/9001-01-01')
+    expect(enlace).toHaveAttribute('target', '_blank')
+    // Va antes del historial.
+    const historial = screen.getByRole('heading', { name: 'Historial' })
+    expect(bloque.compareDocumentPosition(historial) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+  })
+
+  it('sin trabajos, o sin abiertos, lo dice; un fallo de lectura se distingue y se puede reintentar', async () => {
+    montar('/datos/planes/9001-01-01', { tablas: conTrabajos([]) })
+    expect(await screen.findByText('Este plan no tiene trabajos.')).toBeVisible()
+    cleanup()
+    montar('/datos/planes/9001-01-01', { tablas: conTrabajos([trabajos[1]]) })
+    expect(await screen.findByText('No hay trabajos abiertos.')).toBeVisible()
+    cleanup()
+    const tablas = conTrabajos() as unknown as Record<string, unknown[]>
+    const f = clienteFalso({ sesionInicial: true, tablas, perfil: { nombre: 'Persona ficticia', rol: 'oficina', activo: true } } as never)
+    const desde = f.cliente.from.bind(f.cliente)
+    ;(f.cliente as unknown as { from: (t: string) => unknown }).from = (t: string) =>
+      t === 'trabajos' ? consultaFalsa([], 'Fallo ficticio de lectura') : desde(t)
+    render(<MemoryRouter initialEntries={['/datos/planes/9001-01-01']}><App config={configOk} cliente={f.cliente} almacen={new AlmacenMemoria()} /></MemoryRouter>)
+    const bloque = await screen.findByRole('region', { name: 'Trabajos del plan' })
+    expect(await within(bloque).findByRole('alert')).toHaveTextContent('No se han podido leer los trabajos')
+    expect(within(bloque).queryByText('Este plan no tiene trabajos.')).toBeNull()
+    expect(within(bloque).getByRole('button', { name: 'Reintentar' })).toBeVisible()
+  })
+
+  it('consultar los trabajos no pierde una edición en curso', async () => {
+    montar('/datos/planes/9001-01-01', { tablas: conTrabajos() })
+    const form = await screen.findByRole('form', { name: 'Editar plan' })
+    const campo = within(form).getByLabelText('Periodicidad (meses)')
+    await userEvent.clear(campo); await userEvent.type(campo, '24')
+    const bloque = screen.getByRole('region', { name: 'Trabajos del plan' })
+    await userEvent.click(await within(bloque).findByText('Ver cerrados o anulados (1)'))
+    expect(within(screen.getByRole('form', { name: 'Editar plan' })).getByLabelText('Periodicidad (meses)')).toHaveValue(24)
+    expect(within(bloque).getByRole('list', { name: 'Trabajos cerrados o anulados' })).toBeVisible()
+  })
+})
+

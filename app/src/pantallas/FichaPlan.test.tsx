@@ -35,6 +35,20 @@ describe('Ficha del plan', () => {
     }
   })
 
+  it('Tipo de SAT (#325): su nombre comercial, «Sin definir» si no tiene y nada si la base aún no lo tiene', async () => {
+    const t = tablasFicha(); (t.planes[0] as Record<string, unknown>).modalidad_sat = 'RUTA_TALLER'
+    montar({ tablas: t })
+    expect(await screen.findByText('Tipo de SAT: SAT Ruta Taller')).toBeInTheDocument()
+    cleanup()
+    const t2 = tablasFicha(); (t2.planes[0] as Record<string, unknown>).modalidad_sat = null
+    montar({ tablas: t2 })
+    expect(await screen.findByText('Tipo de SAT: Sin definir')).toBeInTheDocument()
+    cleanup()
+    montar()
+    await screen.findByText('AL DÍA · vence 01/03/2027')
+    expect(screen.queryByText(/Tipo de SAT/)).toBeNull()
+  })
+
   it('vencimiento y situación física a la vez', async () => {
     montar()
     expect(await screen.findByText('AL DÍA · vence 01/03/2027')).toBeInTheDocument()
@@ -108,7 +122,7 @@ describe('Ficha del plan', () => {
 
   it('si el servidor rechaza la decisión, no se aplicó nada: se puede decidir otra cosa con clave nueva', async () => {
     const llamadas: Record<string, unknown>[] = []
-    montar({ rpc: async (_fn, a) => { llamadas.push(a); return { data: null, error: { message: 'El conflicto ya está resuelto' }, status: 400 } } })
+    montar({ rpc: async (fn, a) => { if (fn === 'fn_tecnico_para_plan') return { data: null, error: { code: 'PGRST202', message: 'sin #306' }, status: 404 }; llamadas.push(a); return { data: null, error: { message: 'El conflicto ya está resuelto' }, status: 400 } } })
     const aviso = await screen.findByRole('region', { name: 'Conflictos abiertos' })
     const u = userEvent.setup()
     await u.type(within(aviso).getByLabelText('Explicación (obligatoria)'), 'No procede')
@@ -124,7 +138,8 @@ describe('Ficha del plan', () => {
     const llamadas: Record<string, unknown>[] = []
     const f = montar({
       tablas,
-      rpc: async (_fn, a) => {
+      rpc: async (fn, a) => {
+        if (fn === 'fn_tecnico_para_plan') return { data: null, error: { code: 'PGRST202', message: 'sin #306' }, status: 404 }   // ayuda de #306, aparte
         llamadas.push(a)
         if (llamadas.length === 1) return { data: null, error: { message: 'TypeError: Failed to fetch' }, status: 0 }
         tablas.v_conflictos_abiertos.splice(0)       // el servidor ya lo había aplicado: devuelve lo mismo
@@ -143,7 +158,7 @@ describe('Ficha del plan', () => {
     expect(llamadas[1]).toEqual(llamadas[0])                  // misma clave, decisión y explicación
     expect(await screen.findByText('AL DÍA · vence 01/03/2027')).toBeInTheDocument()
     expect(screen.queryByRole('region', { name: 'Conflictos abiertos' })).not.toBeInTheDocument()
-    expect(f.rpc).toHaveBeenCalledTimes(2)
+    expect(f.rpc.mock.calls.filter((c) => c[0] !== 'fn_tecnico_para_plan')).toHaveLength(2)   // sin la ayuda de #306
   })
 
   it('sin conflictos no hay aviso', async () => {

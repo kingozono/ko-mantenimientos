@@ -9,6 +9,7 @@ import type { Perfil } from '../lib/sesion'
 import { TituloSeccion } from '../componentes/ui/Seccion'
 import { Insignia, type TonoInsignia } from '../componentes/ui/Piezas'
 import { hoyEnEspana } from '../lib/fechas'
+import { TecnicoAlAbrir } from '../componentes/Tecnicos'
 import { ClaveGuardado, GuardadoPendiente, esRechazoDefinitivo, textoError } from '../lib/escritura'
 import {
   DESCRIPCION_POR_DEFECTO, PAGINA_FICHEROS, TEXTO_ESTADO_FICHERO, aPedidos, cargarPreparacion, confirmarRevision, contenidoFichero,
@@ -20,7 +21,7 @@ import {
 
 const fechaCorta = (d: string) => d.slice(0, 10).split('-').reverse().join('/')
 const fechaHora = (iso: string) => new Date(iso).toLocaleString('es-ES', { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' })
-type Borrador = { pedidos: PedidoBorrador[]; fecha: string }
+type Borrador = { pedidos: PedidoBorrador[]; fecha: string; tecnico?: string }
 
 // ============================================================================ preparar
 
@@ -33,6 +34,8 @@ export function PrepararPedidos({ cliente, perfil }: { cliente: SupabaseClient; 
   const pendiente = clave.pendiente()
   const [pedidos, setPedidos] = useState<PedidoBorrador[] | null>(pendiente?.pedidos ?? null)
   const [fecha, setFecha] = useState(pendiente?.fecha ?? hoyEnEspana())
+  // #306: técnico para los trabajos que se abren (vacío = automático, según cada plan).
+  const [tecnico, setTecnico] = useState(pendiente?.tecnico ?? '')
   const [sinConfirmar, setSinConfirmar] = useState(pendiente != null)
   const [carga, setCarga] = useState<string | null>(null)
   const [ocupado, setOcupado] = useState(false)
@@ -60,12 +63,13 @@ export function PrepararPedidos({ cliente, perfil }: { cliente: SupabaseClient; 
     ev.preventDefault()
     setError(null)
     if (!pedidos) return
-    const r0 = aPedidos(pedidos)
-    if ('error' in r0) { setError(r0.error); return }
+    const r1 = aPedidos(pedidos)
+    if ('error' in r1) { setError(r1.error); return }
+    const r0 = tecnico ? { pedidos: r1.pedidos.map((p) => ({ ...p, tecnico_id: tecnico })) } : r1
     if (!fecha) { setError('Falta la fecha del pedido.'); return }
     let k: string
     try {
-      k = clave.para(JSON.stringify([r0.pedidos, fecha]), { pedidos, fecha })
+      k = clave.para(JSON.stringify([r0.pedidos, fecha]), { pedidos, fecha, ...(tecnico ? { tecnico } : {}) })
     } catch (e) {
       if (e instanceof GuardadoPendiente) { setSinConfirmar(true); setError(e.message); return }
       throw e
@@ -139,9 +143,15 @@ export function PrepararPedidos({ cliente, perfil }: { cliente: SupabaseClient; 
                   : p.propuesta === 'CLIENTE' ? 'El plan nunca tuvo pedido: artículos que ha pedido el cliente. Pon la cantidad y quita las líneas que no van.'
                   : 'Sin pedidos anteriores del cliente: pon la referencia, la cantidad y el precio.'}
               </p>
-              <label className="campo su-pedido">Su pedido (opcional)
-                <input value={p.su_pedido} placeholder={`SAT ${fecha.slice(0, 4)}`} onChange={(e) => cambiar(i, (x) => ({ ...x, su_pedido: e.target.value }))} />
-              </label>
+              <div className="referencias-pedido">
+                {/* #316 (opción A): S/Referencia = ID del plan (decisión del 01/12/2026); se ve, pero no se cambia. */}
+                <label className="campo su-referencia">Su referencia
+                  <input value={p.plan_id} readOnly aria-readonly="true" title="Va siempre el ID del plan" />
+                </label>
+                <label className="campo su-pedido">Su pedido (opcional)
+                  <input value={p.su_pedido} placeholder={`SAT ${fecha.slice(0, 4)}`} onChange={(e) => cambiar(i, (x) => ({ ...x, su_pedido: e.target.value }))} />
+                </label>
+              </div>
               <table className="lineas-pedido">
                 <thead><tr><th>Referencia</th><th>Descripción</th><th className="num">Cantidad</th><th className="num">Precio neto unitario (€)</th><th><span className="solo-lector">Quitar</span></th></tr></thead>
                 <tbody>
@@ -154,8 +164,11 @@ export function PrepararPedidos({ cliente, perfil }: { cliente: SupabaseClient; 
                         {l.precioDe && <span className="precio-de">{textoPrecioDe(l.precioDe, fechaCorta)}</span>}
                       </td>
                       <td>
-                        <button type="button" className="secundario" disabled={p.lineas.length === 1}
-                          onClick={() => cambiar(i, (x) => ({ ...x, lineas: x.lineas.filter((_, m) => m !== k) }))}>Quitar</button>
+                        <button type="button" className="quitar-linea" disabled={p.lineas.length === 1}
+                          aria-label={`Quitar la línea ${k + 1}`} title="Quitar esta línea"
+                          onClick={() => cambiar(i, (x) => ({ ...x, lineas: x.lineas.filter((_, m) => m !== k) }))}>
+                          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18" /></svg>
+                        </button>
                       </td>
                     </tr>
                   ))}
@@ -172,6 +185,8 @@ export function PrepararPedidos({ cliente, perfil }: { cliente: SupabaseClient; 
             </fieldset>
           ))}
           </fieldset>
+          <TecnicoAlAbrir cliente={cliente} planId={pedidos.length === 1 ? pedidos[0].plan_id : null} valor={tecnico} cambiar={setTecnico}
+            deshabilitado={sinConfirmar || ocupado} />
           {error && <p className="error" role="alert">{error}</p>}
           <div className="botones">
             <button type="submit" disabled={ocupado}>

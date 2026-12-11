@@ -16,6 +16,8 @@ export function clienteFalso(opciones: {
   tablas?: Record<string, unknown[]>
   errorTabla?: string
   paradasSinMotivo?: boolean
+  /** Base sin esa columna todavía (migración sin aplicar): leerla da el error 42703. */
+  sinColumna?: { tabla: string; columna: string }
   /** Sin cobertura: toda lectura falla como sin red (status 0). */
   sinRed?: boolean
   /** Subida al depósito (Storage). Por defecto, guarda la ruta y responde bien; «ya existe» si se repite. */
@@ -112,6 +114,12 @@ export function clienteFalso(opciones: {
         const select = q.select
         q.select = (columnas) => columnas?.includes('aplazada_motivo')
           ? consultaFalsa([], { code: '42703', message: 'column paradas.aplazada_motivo does not exist' }) : select(columnas)
+      }
+      const sin = opciones.sinColumna
+      if (sin && tabla === sin.tabla) {
+        const select = q.select
+        q.select = (columnas) => columnas?.includes(sin.columna)
+          ? consultaFalsa([], { code: '42703', message: `column ${sin.tabla}.${sin.columna} does not exist` }) : select(columnas)
       }
       return q
     }

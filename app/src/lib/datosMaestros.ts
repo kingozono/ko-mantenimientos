@@ -7,6 +7,7 @@
 // persona lo cambió entretanto, la función no guarda nada y responde «Otra persona ha cambiado…».
 // Repositorio público: sin datos.
 import type { SupabaseClient } from '@supabase/supabase-js'
+import { MODALIDADES_SAT, SIN_DEFINIR, TEXTO_MODALIDAD_SAT } from './modalidadSat'
 import { rpcComoUsuario } from './cola/envio'
 import { todas } from './vencimientos'
 
@@ -30,7 +31,7 @@ export const COLUMNAS: Record<Tabla, { alta: string[]; edicion: string[] }> = {
   planes: {
     alta: ['id', 'centro_id'],
     edicion: ['periodicidad_meses', 'nivel_periodicidad', 'situacion', 'reclama', 'validado', 'fecha_programada',
-      'nivel_detalle', 'cantidad_prevista', 'descripcion_equipos', 'donde_se_hace', 'notas', 'activo'],
+      'nivel_detalle', 'cantidad_prevista', 'descripcion_equipos', 'donde_se_hace', 'notas', 'activo', 'modalidad_sat'],
   },
   // `modelo_id`: #178 (20261203190000_identidad_equipos.sql). El formulario usa el texto del modelo,
   // con el catálogo como sugerencias; la base de datos lo asocia (o lo da de alta) en el catálogo.
@@ -48,6 +49,7 @@ export const COLUMNAS_POSTERIORES: { migracion: string; tabla: Tabla; columnas: 
   { migracion: '20261203203000_ubicacion_planos_configuracion.sql', tabla: 'centros', columnas: ['ubicacion_equipos'] },
   { migracion: '20261205210000_centros_notas_clientes_tipo.sql', tabla: 'clientes', columnas: ['tipo'] },
   { migracion: '20261205210000_centros_notas_clientes_tipo.sql', tabla: 'centros', columnas: ['horario', 'comentario_tecnico'] },
+  { migracion: '20261211160000_planes_modalidad_sat.sql', tabla: 'planes', columnas: ['modalidad_sat'] },
 ]
 
 export type TipoCampo = 'texto' | 'largo' | 'entero' | 'si_no' | 'fecha' | 'opciones' | 'lista' | 'referencia'
@@ -68,6 +70,8 @@ export type Campo = {
   etiquetasOpciones?: Record<string, string>
   /** Obligatorio solo en el alta (los datos que ya existen pueden seguir sin él). */
   obligatorioAlta?: boolean
+  /** Cómo se rotula el valor vacío de un campo no obligatorio (si no, «—»). */
+  vacio?: string
 }
 
 type Def = {
@@ -115,7 +119,7 @@ export const DEF: Record<Tabla, Def> = {
       { nombre: 'nombre_comercial', etiqueta: 'Nombre comercial', tipo: 'texto' },
       { nombre: 'nif', etiqueta: 'NIF', tipo: 'texto' },
       { nombre: 'tipo', etiqueta: 'Particular o Empresa', tipo: 'opciones', opciones: ['PARTICULAR', 'EMPRESA'], etiquetasOpciones: TIPOS_CLIENTE,
-        obligatorioAlta: true, ayuda: 'Los clientes que ya existían quedan «Sin indicar» hasta revisarlos.' },
+        obligatorioAlta: true, vacio: 'Sin indicar', ayuda: 'Los clientes que ya existían quedan «Sin indicar» hasta revisarlos.' },
       { nombre: 'notas', etiqueta: 'Notas', tipo: 'largo' },
       { nombre: 'activo', etiqueta: 'Activo', tipo: 'si_no' },
     ],
@@ -152,7 +156,7 @@ export const DEF: Record<Tabla, Def> = {
   planes: {
     etiqueta: 'Planes', singular: 'plan', clave: 'id', orden: 'id',
     select: 'id, centro_id, periodicidad_meses, nivel_periodicidad, situacion, reclama, validado, fecha_programada, '
-      + 'nivel_detalle, cantidad_prevista, descripcion_equipos, donde_se_hace, notas, activo, baja_en, '
+      + 'nivel_detalle, cantidad_prevista, descripcion_equipos, donde_se_hace, modalidad_sat, notas, activo, baja_en, '
       + 'centros(nombre, activo, clientes(nombre, activo))',
     campos: [
       { nombre: 'id', etiqueta: 'ID del plan', tipo: 'texto', obligatorio: true,
@@ -172,6 +176,8 @@ export const DEF: Record<Tabla, Def> = {
         ayuda: 'Obligatoria si el detalle es «CANTIDAD» o «MIXTO».' },
       { nombre: 'descripcion_equipos', etiqueta: 'Descripción de los equipos', tipo: 'texto' },
       { nombre: 'donde_se_hace', etiqueta: 'Dónde se hace', tipo: 'opciones', obligatorio: true, opciones: ['TALLER', 'CENTRO'] },
+      { nombre: 'modalidad_sat', etiqueta: 'Tipo de SAT', tipo: 'opciones', opciones: [...MODALIDADES_SAT], etiquetasOpciones: TEXTO_MODALIDAD_SAT,
+        vacio: SIN_DEFINIR, ayuda: 'Modalidad habitual del plan. No cambia los trabajos ni «Dónde se hace». Los planes que ya existían quedan «Sin definir».' },
       { nombre: 'notas', etiqueta: 'Notas', tipo: 'largo' },
       { nombre: 'activo', etiqueta: 'Activo', tipo: 'si_no' },
     ],
@@ -186,7 +192,10 @@ export const DEF: Record<Tabla, Def> = {
     campos: [
       { nombre: 'centro_id', etiqueta: 'Centro', tipo: 'referencia', obligatorio: true },
       { nombre: 'modelo', etiqueta: 'Modelo', tipo: 'texto' },
-      { nombre: 'numero_serie', etiqueta: 'Número de serie', tipo: 'texto' },
+      { nombre: 'numero_serie', etiqueta: 'Número de serie', tipo: 'texto',
+        // #282: la pegatina del taller se escribe KO- y sus 5 cifras (la base de datos exige ese formato y que sea única).
+        patron: { re: /^(?![Kk][Oo])|^KO-\d{5}$/, texto: 'si es la pegatina del taller, KO- y 5 cifras (KO-00001)' },
+        ayuda: 'Sin número de fábrica legible: la pegatina del taller, como KO-00001.' },
       { nombre: 'donde_se_mantiene', etiqueta: 'Dónde se mantiene', tipo: 'opciones', obligatorio: true, opciones: ['TALLER', 'CENTRO'] },
       { nombre: 'minutos_estimados', etiqueta: 'Minutos estimados', tipo: 'entero', min: 1 },
       { nombre: 'activo', etiqueta: 'Activo', tipo: 'si_no' },
@@ -434,7 +443,7 @@ export const decidir = (cliente: SupabaseClient, usuarioId: string, clave: strin
 
 /** Texto de un valor para mostrarlo (historial, lecturas). */
 export function mostrar(c: Campo | undefined, v: unknown): string {
-  if ((v == null || v === '') && c?.nombre === 'tipo') return 'Sin indicar'
+  if ((v == null || v === '') && c?.vacio) return c.vacio
   if (v == null || v === '') return '—'
   if (typeof v === 'boolean' || c?.tipo === 'si_no') return si(v)
   if (Array.isArray(v)) return v.length ? v.join(', ') : '—'

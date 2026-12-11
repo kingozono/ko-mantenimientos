@@ -23,6 +23,8 @@ const FICHERO = { fichero_id: 3, nombre_fichero: 'PEDIDOS_KO-MTO_20261202_00003.
 /** Como la base de datos: la propuesta por plan y preparar (devuelve el fichero). */
 const rpcBase = (extra?: Rpc): Rpc => async (fn, a) => {
   if (fn === 'fn_pedido_lineas_propuesta') return ok(a.p_plan_id === '9001-01-01' ? PROPUESTA_0101 : PROPUESTA_0201)
+  // Ayuda de #306 (técnico al abrir): en estas pruebas, como si la base no la tuviera. Se prueba en Tecnicos.test.tsx.
+  if (fn === 'fn_tecnico_para_plan') return { data: null, error: { code: 'PGRST202', message: 'sin #306' }, status: 404 }
   if (extra) return extra(fn, a)
   if (fn === 'fn_pedidos_preparar') return ok([FICHERO])
   return ok(1)
@@ -128,6 +130,10 @@ describe('Preparar pedidos', () => {
     const p1 = await pedido('9001-01-01')
     await userEvent.clear(within(p1).getByLabelText('Precio neto unitario, línea 1'))
     await userEvent.type(within(p1).getByLabelText('Precio neto unitario, línea 1'), '47,5')
+    // #316 (opción A): «Su referencia» muestra el ID del plan y no se puede cambiar.
+    const suRef = within(p1).getByLabelText('Su referencia') as HTMLInputElement
+    expect(suRef.value).toMatch(/^9001-/)
+    expect(suRef).toHaveAttribute('readonly')
     await userEvent.type(within(p1).getByLabelText('Su pedido (opcional)'), 'PC-FICTICIO-1')
     const p2 = await pedido('9001-02-01')
     await userEvent.type(within(p2).getByLabelText('Cantidad, línea 1'), '2')
@@ -161,7 +167,7 @@ describe('Preparar pedidos', () => {
     await userEvent.type(within(p2).getByLabelText('Referencia, línea 2'), 'FIC-MTO-C')
     await userEvent.click(screen.getByRole('button', { name: /Abrir trabajos/ }))
     expect(await screen.findByRole('alert')).toHaveTextContent('9001-02-01, línea 2: falta el precio unitario')
-    within(p2).getAllByRole('button', { name: 'Quitar' }).at(-1)!.click()
+    within(p2).getAllByRole('button', { name: /^Quitar la línea/ }).at(-1)!.click()
     await waitFor(() => expect(within(p2).queryByLabelText('Referencia, línea 2')).toBeNull())
     await userEvent.click(within(p2).getByRole('button', { name: 'Quitar este plan' }))
     expect(screen.getByRole('button', { name: 'Abrir trabajos y generar TXT (1)' })).toBeInTheDocument()
@@ -593,4 +599,21 @@ describe('Ficheros de pedidos', () => {
       expect(screen.queryByRole('button', { name: 'Generar pedido y TXT' })).not.toBeInTheDocument()
     })
   })
+
+  it('#306: con un técnico elegido, cada pedido lo lleva; en «Automático» no se envía', async () => {
+    const tablas = { ...tablasPedidos(), v_vencimientos: VISTA, centros: CENTROS, zonas: ZONAS,
+      usuarios: [{ id: '00000000-0000-4000-8000-0000000000a1', nombre: 'Técnico ficticio A', rol: 'tecnico', activo: true },
+                 { id: '00000000-0000-4000-8000-0000000000b2', nombre: 'Técnico ficticio B', rol: 'tecnico', activo: true }] }
+    const { f } = montar('/pedidos/preparar?planes=9001-01-01', { tablas, rpc: async (fn, a) => fn === 'fn_tecnico_para_plan'
+      ? ok([{ tecnico_id: '00000000-0000-4000-8000-0000000000a1', origen: 'UNICO_ACTIVO' }]) : rpcBase()(fn, a) })
+    const u = userEvent.setup()
+    const sel = await screen.findByLabelText('Técnico del trabajo')
+    expect(within(sel).getAllByRole('option')[0]).toHaveTextContent('Automático: Técnico ficticio A')
+    await u.selectOptions(sel, '00000000-0000-4000-8000-0000000000b2')
+    await u.click(screen.getByRole('button', { name: /Abrir trabajos y generar TXT/ }))
+    await waitFor(() => expect(llamadas(f, 'fn_pedidos_preparar')).toHaveLength(1))
+    expect((llamadas(f, 'fn_pedidos_preparar')[0].a.p_pedidos as { tecnico_id?: string }[]).map((p) => p.tecnico_id))
+      .toEqual(['00000000-0000-4000-8000-0000000000b2'])
+  })
 })
+

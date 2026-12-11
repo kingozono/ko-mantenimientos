@@ -1,6 +1,19 @@
 # Estado · KO-MTO
 
-**Actualizado:** 10/12/2026 · **Fase actual:** cierre de la fase 1 y fase 2 en marcha · Plan: `docs/PLAN.md` · Tablero: https://github.com/users/kingozono/projects/1
+**Actualizado:** 11/12/2026 · **Fase actual:** cierre de la fase 1 y fase 2 en marcha · Plan: `docs/PLAN.md` · Tablero: https://github.com/users/kingozono/projects/1
+
+## Situación del 11/12
+
+- **Reparto:** desde la tarde del 11/12, Claude de trabajo retoma lo de Claude personal (implementa, integra y aplica), con la autorización general de administración para avanzar sin consulta. Las migraciones en producción siguen necesitando su «aprobado <nombre>» y la copia del día.
+- **Integrados (squash, APROBABLE sobre el último commit, pruebas en verde):** #292 → #282 (pegatina KO-nnnnn), #307 → #300/#303 (barra y cabecera del técnico), #309 → #306 (técnico predeterminado de la salida), #328 → #324 (el evento de recogida guarda qué se recogió), #329 → #324 (pantalla «Recogidos»), #330 → #325 (columna «Tipo de SAT» del plan).
+- **PR abiertos:**
+  - #310 → #297 (cambios de ruta, postura B): corregido el último P1 (no se guarda una visita ajena). **Pasado el máximo de tres vueltas: hace falta que administración escriba en el PR «autorizo otra vuelta en #310» o elija la postura A.**
+  - #331 → #325 (selector «Tipo de SAT»): APROBABLE; **no se integra hasta aplicar `20261211160000_planes_modalidad_sat`**.
+  - #332 → #326 (filtro «Tipo de SAT» en Vencimientos y casillas juntas): apilado sobre #331; corregido el P1, espera dictamen.
+  - #333 → #323 (alta de equipos desde la ficha del plan): espera dictamen.
+  - #322 → #320 (firma del cliente): espera dictamen.
+- **Migraciones en `main` sin aplicar en producción** (cada una con su «aprobado» y la copia del día): `20261210120000_pegatina_taller`, `20261210130000_terminar_solo_fuera_del_cliente`, `20261211110000_tecnico_predeterminado`, `20261211150000_recogida_detalle`, `20261211160000_planes_modalidad_sat`. La de #310 (`20261211090000_cambios_ruta`), cuando se integre y sin ninguna salida en curso.
+- **Para probar (me toca), no validado:** #282, #300/#303, #306, #324 y, cuando se integren, #325, #326 y #323.
 
 ## Situación del 10/12
 

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { render, screen, within } from '@testing-library/react'
+import { cleanup, render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { MemoryRouter } from 'react-router-dom'
 import { App } from '../App'
@@ -225,6 +225,82 @@ describe('Pantalla de vencimientos', () => {
     await u.click(screen.getByRole('checkbox', { name: 'Ocultar los que tienen trabajo en marcha (1)' }))
     expect(planesEnPantalla()).not.toContain('9001-01-02')
     expect(planesEnPantalla().length).toBeGreaterThan(0)
+  })
+
+  describe('Tipo de SAT (#326)', () => {
+    const conSat = {
+      ...tablas,
+      planes: [{ id: '9001-01-02', modalidad_sat: 'RUTA_TALLER' }, { id: '9001-03-01', modalidad_sat: 'RUTA_CENTRO' },
+               { id: '9001-03-02', modalidad_sat: 'TALLER' }, { id: '9001-02-01', modalidad_sat: 'MENSAJERIA' },
+               { id: '9001-01-01', modalidad_sat: null }, { id: '9001-02-02', modalidad_sat: null }],
+    }
+    it('«Todos» por defecto; cada modalidad filtra solo sus planes (Ruta Taller ≠ Ruta Centro, Mensajería ≠ Taller) y va en la dirección', async () => {
+      montar({ tablas: conSat } as never)
+      expect(await screen.findByText('6 planes')).toBeInTheDocument()
+      const sel = screen.getByLabelText('Tipo de SAT') as HTMLSelectElement
+      expect(sel).toHaveValue('')
+      expect([...sel.options].map((o) => o.textContent)).toEqual(
+        ['Todos', 'SAT Ruta Centro', 'SAT Ruta Taller', 'SAT Mensajería', 'SAT Taller', 'SAT Remoto', 'Sin definir'])
+      const u = userEvent.setup()
+      await u.selectOptions(sel, 'SAT Ruta Taller')
+      expect(planesEnPantalla()).toEqual(['9001-01-02'])
+      await u.selectOptions(sel, 'SAT Ruta Centro')
+      expect(planesEnPantalla()).toEqual(['9001-03-01'])
+      await u.selectOptions(sel, 'SAT Mensajería')
+      expect(planesEnPantalla()).toEqual(['9001-02-01'])
+      await u.selectOptions(sel, 'SAT Taller')
+      expect(planesEnPantalla()).toEqual(['9001-03-02'])
+      await u.selectOptions(sel, 'SAT Remoto')
+      expect(screen.getByText('Ningún plan cumple los filtros.')).toBeInTheDocument()
+      await u.selectOptions(sel, 'Sin definir')
+      expect(planesEnPantalla().sort()).toEqual(['9001-01-01', '9001-02-02'])
+      await u.click(screen.getByRole('button', { name: 'Quitar filtros' }))
+      expect(await screen.findByText('6 planes')).toBeInTheDocument()
+    })
+
+    it('se combina con prioridad y reclaman desde la dirección; el resumen no cambia', async () => {
+      montar({ tablas: conSat } as never, '/vencimientos?sat=RUTA_CENTRO&prioridad=P1&reclama=1')
+      expect(await screen.findByText('1 de 6 planes')).toBeInTheDocument()
+      expect(planesEnPantalla()).toEqual(['9001-03-01'])
+      expect(screen.getByLabelText('Tipo de SAT')).toHaveValue('RUTA_CENTRO')
+      // El resumen es de todos los planes, no de los filtrados: siguen 2 P1.
+      expect(screen.getByLabelText('Resumen de vencimientos')).toHaveTextContent(/2\s*Prioridad P1|Prioridad P1\s*2/)
+      cleanupYMontar('/vencimientos?sat=sin&prioridad=P1')
+      expect(await screen.findByText('Ningún plan cumple los filtros.')).toBeInTheDocument()
+    })
+
+    it('si la base aún no guarda la modalidad, no hay filtro y la lista sale igual', async () => {
+      montar({ tablas: conSat, sinColumna: { tabla: 'planes', columna: 'modalidad_sat' } } as never)
+      expect(await screen.findByText('6 planes')).toBeInTheDocument()
+      expect(screen.queryByLabelText('Tipo de SAT')).toBeNull()
+    })
+
+    it('sin la columna, un «?sat=» que quedó en la dirección no vacía la lista (P1 sobre 9a8567a)', async () => {
+      for (const sat of ['RUTA_TALLER', 'sin']) {
+        montar({ tablas: conSat, sinColumna: { tabla: 'planes', columna: 'modalidad_sat' } } as never, `/vencimientos?sat=${sat}`)
+        expect(await screen.findByText('6 planes')).toBeInTheDocument()
+        expect(planesEnPantalla()).toHaveLength(6)
+        expect(screen.queryByLabelText('Tipo de SAT')).toBeNull()
+        cleanup()
+      }
+    })
+
+    function cleanupYMontar(ruta: string) { cleanup(); montar({ tablas: conSat } as never, ruta) }
+  })
+
+  it('#326: «Solo los que reclaman» va en la línea de casillas, a la derecha de «Ocultar los que tienen trabajo en marcha»', async () => {
+    const extra = { ...tablas, trabajos: [{ id: 9, plan_id: '9001-01-02', tipo: 'MANTENIMIENTO', donde_se_hace: 'TALLER', estado: 'ABIERTO' }],
+      trabajo_equipos: [{ trabajo_id: 9, situacion: 'EN_TALLER', cantidad: 1, anulado: false }] }
+    montar({ tablas: extra } as never)
+    const ocultar = await screen.findByRole('checkbox', { name: 'Ocultar los que tienen trabajo en marcha (1)' })
+    const reclaman = screen.getByRole('checkbox', { name: 'Solo los que reclaman' })
+    const linea = ocultar.closest('.filtros-casillas')!
+    expect(linea).toBe(reclaman.closest('.filtros-casillas'))
+    expect([...linea.querySelectorAll('input')]).toEqual([ocultar, reclaman])
+    const u = userEvent.setup()
+    await u.click(ocultar)
+    await u.click(reclaman)
+    expect(planesEnPantalla()).toEqual(['9001-03-01'])
   })
 
   it('#311: si no se pueden leer los trabajos, el listado sale como siempre, sin indicador', async () => {

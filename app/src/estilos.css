@@ -366,5 +366,18 @@ label.boton { display: inline-flex; align-items: center; gap: 0.4rem; }
   .campo textarea { font-size: 16px; border-radius: 12px; }
 }
 
+/* #306 · técnico habitual, predeterminado y asignar */
+.cambiar-tecnico { display: flex; flex-wrap: wrap; align-items: flex-end; gap: var(--esp-2); }
+.cambiar-tecnico > p { flex-basis: 100%; margin: 0; }
+.cambiar-tecnico button, .cambiar-tecnico select { min-height: 44px; }
+.tecnico-plan, .tecnico-predeterminado { margin: var(--esp-3) 0; }
+
+/* #306 · por qué se propone el técnico de una salida nueva */
+.motivo-tecnico { flex-basis: 100%; margin: 0; }
+
+/* Casilla con su texto (#282: «Es la pegatina del taller»), con blanco táctil cómodo. */
+.casilla { display: flex; align-items: center; gap: 0.5rem; min-height: 44px; margin: 0.25rem 0 0.5rem; }
+.casilla input[type='checkbox'] { width: 1.25rem; height: 1.25rem; flex: none; }
 /* #311 · plan con trabajo en marcha (en «Planes Mto») */
 .vencimientos .en-marcha { display: block; margin-top: 0.25rem; }
+.aviso-tecnico { margin: 0.25rem 0 0; color: var(--color-aviso, #8a5300); }

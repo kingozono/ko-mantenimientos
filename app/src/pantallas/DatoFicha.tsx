@@ -475,6 +475,7 @@ function Alta({ cliente, perfil, tabla, padre, inicial, volver }: {
   if (padre && filaPadre === undefined) return <p className="suave">Cargando…</p>
   if (padre && filaPadre === null) return <section><h1>Nuevo {def.singular}</h1><p className="error">No existe el {DEF[tablaPadre].singular} {padre}.</p></section>
 
+  const nombrePlan = volver ? decodeURIComponent(volver.slice('/datos/planes/'.length)) : null
   const repetidos = tabla === 'equipos' ? mismaSerie(equiposCentro, textos.numero_serie ?? '') : []
   const numeroUsado = tabla === 'centros' && numerosCliente !== null && !!textos.numero && numerosCliente.includes(textos.numero.trim())
   const sinNumeros = tabla === 'centros' && numerosCliente !== null && siguienteNumeroCentro(numerosCliente) === null
@@ -482,6 +483,7 @@ function Alta({ cliente, perfil, tabla, padre, inicial, volver }: {
   async function guardar(ev: FormEvent) {
     ev.preventDefault()
     setError(null)
+    if (ocupado) return
     const d = datosAlta(campos, textos, tocados)
     if ('error' in d) { setError(d.error); return }
     const datos: Fila = padre ? { ...d.datos, [colPadre]: Number(padre) } : d.datos
@@ -513,7 +515,7 @@ function Alta({ cliente, perfil, tabla, padre, inicial, volver }: {
   return (
     <section className="datos ficha-dato">
       <p className="suave pequeno">
-        {volver ? <Link to={volver}>← Plan {decodeURIComponent(volver.slice('/datos/planes/'.length))}</Link>
+        {volver ? (ocupado ? <span>Plan {nombrePlan}</span> : <Link to={volver}>← Plan {nombrePlan}</Link>)
           : filaPadre ? <Link to={`/datos/${tablaPadre}/${encodeURIComponent(String(padre))}`}>← {DEF[tablaPadre].titulo(filaPadre)}</Link>
           : <Link to={`/datos?tabla=${tabla}`}>← {def.etiqueta}</Link>}
       </p>
@@ -523,6 +525,7 @@ function Alta({ cliente, perfil, tabla, padre, inicial, volver }: {
         <p className="aviso-linea" role="status">
           Hay un alta sin confirmar con estos datos (no llegó la respuesta). Los datos quedan fijos hasta saber si se hizo:
           pulsa «Comprobar y dar de alta». Si ya se hizo, no se repetirá.
+          {volver && ' Volver al plan no cancela el envío. Puedes volver a esta alta para comprobarlo.'}
         </p>
       )}
       {error && <p className="error" role="alert">{error}</p>}
@@ -537,7 +540,8 @@ function Alta({ cliente, perfil, tabla, padre, inicial, volver }: {
             <p className="aviso-linea" role="status">
               En este centro ya hay {repetidos.length === 1 ? 'un equipo activo' : `${repetidos.length} equipos activos`} con ese número de serie:{' '}
               {repetidos.map((e, i) => (
-                <span key={String(e.id)}>{i > 0 && ', '}<Link to={`/datos/equipos/${encodeURIComponent(String(e.id))}`}>{DEF.equipos.titulo(e)}</Link></span>
+                <span key={String(e.id)}>{i > 0 && ', '}{volver && ocupado ? DEF.equipos.titulo(e)
+                  : <Link to={`/datos/equipos/${encodeURIComponent(String(e.id))}`}>{DEF.equipos.titulo(e)}</Link>}</span>
               ))}. Comprueba que no es el mismo antes de darlo de alta.
             </p>
           )}
@@ -549,7 +553,8 @@ function Alta({ cliente, perfil, tabla, padre, inicial, volver }: {
           )}
           <div className="botones">
             <button type="submit" disabled={ocupado}>{ocupado ? 'Guardando…' : sinConfirmar ? 'Comprobar y dar de alta' : 'Dar de alta'}</button>
-            {volver && <Link className="boton secundario" to={volver}>Cancelar</Link>}
+            {volver && (ocupado ? <button type="button" className="boton secundario" disabled>Volver al plan</button>
+              : <Link className="boton secundario" to={volver}>{sinConfirmar ? 'Volver al plan' : 'Cancelar'}</Link>)}
           </div>
         </form>
       </div>

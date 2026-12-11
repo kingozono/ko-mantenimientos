@@ -5,6 +5,8 @@ import { cleanup, render, screen, waitFor, within } from '@testing-library/react
 import userEvent from '@testing-library/user-event'
 import { MemoryRouter } from 'react-router-dom'
 import { App } from '../App'
+import { AvisoItem } from './Avisos'
+import type { Aviso } from '../lib/avisos'
 import { AlmacenMemoria } from '../lib/cola/almacen'
 import { clienteFalso } from '../pruebas/clienteFalso'
 import { tablasAvisos } from '../pruebas/avisosFicticios'
@@ -52,7 +54,7 @@ describe('Avisos', () => {
     await userEvent.click(screen.getByRole('link', { name: 'Cerrados' }))
     await userEvent.selectOptions(screen.getByLabelText('Tipo'), '')
     expect(await aviso(4)).toHaveTextContent('Resolución: Programado en una salida ficticia')
-    expect(within(await aviso(4)).queryByRole('button')).toBeNull()
+    expect(within(await aviso(4)).getAllByRole('button').map((b) => b.textContent)).toEqual(['Editar'])   // #299: solo corregir
   })
 
   it('nuevo aviso sobre un plan: fn_aviso_registrar con plan y centro, y la lista se recarga', async () => {
@@ -261,5 +263,90 @@ describe('Avisos', () => {
   it('el técnico no entra', async () => {
     montar('/avisos', { rol: 'tecnico' })
     expect(await screen.findByRole('heading', { name: 'Solo para la oficina' })).toBeInTheDocument()
+  })
+})
+
+describe('#299 · editar avisos (oficina y administración)', () => {
+  it('oficina corrige textos de un aviso abierto: solo se envía lo que cambia, recortado', async () => {
+    const { f } = montar('/avisos')
+    const u = userEvent.setup()
+    await u.click(within(await aviso(1)).getByRole('button', { name: 'Editar aviso 1' }))
+    const form = screen.getByRole('form', { name: 'Editar aviso 1' })
+    expect(within(form).getByRole('button', { name: 'Guardar cambios' })).toBeDisabled()        // sin cambios
+    await u.clear(within(form).getByLabelText('Teléfono'))
+    await u.type(within(form).getByLabelText(/Descripción/), ' (corregida) ')
+    await u.click(within(form).getByRole('button', { name: 'Guardar cambios' }))
+    await waitFor(() => expect(llamadas(f, 'fn_aviso_editar')).toHaveLength(1))
+    const { a, cab } = llamadas(f, 'fn_aviso_editar')[0]
+    expect(a.p_aviso_id).toBe(1)
+    expect(Object.keys(a.p_cambios as object).sort()).toEqual(['descripcion', 'telefono'])
+    expect((a.p_cambios as { telefono: unknown }).telefono).toBeNull()
+    expect((a.p_cambios as { descripcion: string }).descripcion).toMatch(/\(corregida\)$/)
+    expect(a.p_clave).toMatch(/^[0-9a-f-]{36}$/)
+    expect(cab).toBeDefined()
+    await waitFor(() => expect(screen.queryByRole('form', { name: 'Editar aviso 1' })).toBeNull())
+  })
+
+  it('cambiar el tipo con el aviso abierto: avisa del efecto y lo envía; no ofrece reparación', async () => {
+    const { f } = montar('/avisos')
+    const u = userEvent.setup()
+    await u.click(within(await aviso(1)).getByRole('button', { name: 'Editar aviso 1' }))
+    const form = screen.getByRole('form', { name: 'Editar aviso 1' })
+    const tipo = within(form).getByLabelText('Tipo')
+    expect(within(tipo).queryByRole('option', { name: 'Reparación' })).toBeNull()
+    await u.selectOptions(tipo, 'PEDIDO_MANTENIMIENTO')
+    expect(form).toHaveTextContent('El plan pasa a P1 mientras el aviso siga abierto')
+    await u.click(within(form).getByRole('button', { name: 'Guardar cambios' }))
+    await waitFor(() => expect(llamadas(f, 'fn_aviso_editar')[0]?.a.p_cambios).toEqual({ tipo: 'PEDIDO_MANTENIMIENTO' }))
+  })
+
+  it('una incidencia no puede quedarse sin plan: se avisa antes de enviar', async () => {
+    const { f } = montar('/avisos')
+    const u = userEvent.setup()
+    await u.click(within(await aviso(2)).getByRole('button', { name: 'Editar aviso 2' }))   // presupuesto sobre el centro
+    const form = screen.getByRole('form', { name: 'Editar aviso 2' })
+    await u.selectOptions(within(form).getByLabelText('Tipo'), 'INCIDENCIA')
+    await u.click(within(form).getByRole('button', { name: 'Guardar cambios' }))
+    expect(within(form).getByRole('alert')).toHaveTextContent('necesitan el plan')
+    expect(llamadas(f, 'fn_aviso_editar')).toHaveLength(0)
+  })
+
+  it('una reparación y un aviso cerrado: sin tipo ni plan; el cerrado corrige también la resolución', async () => {
+    const { f } = montar('/avisos')
+    const u = userEvent.setup()
+    await u.click(within(await aviso(3)).getByRole('button', { name: 'Editar aviso 3' }))
+    const rep = screen.getByRole('form', { name: 'Editar aviso 3' })
+    expect(within(rep).queryByLabelText('Tipo')).toBeNull()
+    expect(rep).toHaveTextContent('Una reparación no cambia de tipo ni de plan')
+    await u.click(within(rep).getByRole('button', { name: 'Cancelar' }))
+    await u.click(screen.getByRole('link', { name: 'Cerrados' }))
+    await u.click(within(await aviso(4)).getByRole('button', { name: 'Editar aviso 4' }))
+    const cer = screen.getByRole('form', { name: 'Editar aviso 4' })
+    expect(within(cer).queryByLabelText('Tipo')).toBeNull()
+    const res = within(cer).getByLabelText(/Resolución/)
+    await u.clear(res); await u.type(res, 'Resolución ficticia corregida')
+    await u.click(within(cer).getByRole('button', { name: 'Guardar cambios' }))
+    await waitFor(() => expect(llamadas(f, 'fn_aviso_editar')[0]?.a.p_cambios).toEqual({ resolucion: 'Resolución ficticia corregida' }))
+  })
+
+  it('si el servidor lo rechaza, se ve el motivo y el formulario sigue abierto', async () => {
+    montar('/avisos', { rpc: async (fn) => fn === 'fn_aviso_editar'
+      ? { data: null, error: { code: 'P0001', message: 'El presupuesto ya consta como enviado: no cambia de tipo' }, status: 400 } : ok(10) })
+    const u = userEvent.setup()
+    await u.click(within(await aviso(1)).getByRole('button', { name: 'Editar aviso 1' }))
+    const form = screen.getByRole('form', { name: 'Editar aviso 1' })
+    await u.type(within(form).getByLabelText('Quién llama'), ' bis')
+    await u.click(within(form).getByRole('button', { name: 'Guardar cambios' }))
+    expect(await within(form).findByRole('alert')).toHaveTextContent('ya consta como enviado')
+  })
+
+  it('el técnico no ve «Editar» (solo oficina y administración)', () => {
+    const a = tablasAvisos().v_avisos[0] as unknown as Aviso
+    const f = clienteFalso({ sesionInicial: true })
+    for (const rol of ['tecnico', 'oficina', 'administracion']) {
+      render(<MemoryRouter><ul><AvisoItem a={a} cliente={f.cliente} perfil={{ id: YO, nombre: 'Persona ficticia', rol, activo: true } as never} alCambiar={() => undefined} /></ul></MemoryRouter>)
+      expect(screen.queryAllByRole('button', { name: `Editar aviso ${a.id}` })).toHaveLength(rol === 'tecnico' ? 0 : 1)
+      cleanup()
+    }
   })
 })

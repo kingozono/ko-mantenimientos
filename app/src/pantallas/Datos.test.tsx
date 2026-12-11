@@ -537,6 +537,20 @@ describe('Tipo de cliente y notas del centro (#188)', () => {
       p_datos: { codigo_erp: '9001', nombre: 'Cliente ficticio nuevo', tipo: 'EMPRESA' } })
   })
 
+  it('Tipo de SAT del plan (#325): «Sin definir» de partida, las cinco modalidades y se guarda con fn_dato_editar', async () => {
+    const { f } = montar('/datos/planes/9001-01-01')
+    const form = await screen.findByRole('form', { name: 'Editar plan' })
+    const sel = within(form).getByLabelText(/Tipo de SAT/) as HTMLSelectElement
+    expect(sel).toHaveValue('')
+    expect([...sel.options].map((o) => o.textContent)).toEqual(
+      ['Sin definir', 'SAT Ruta Centro', 'SAT Ruta Taller', 'SAT Mensajería', 'SAT Taller', 'SAT Remoto'])
+    await userEvent.selectOptions(sel, 'SAT Mensajería')
+    await userEvent.click(within(form).getByRole('button', { name: 'Guardar cambios' }))
+    await waitFor(() => expect(llamadas(f, 'fn_dato_editar')).toHaveLength(1))
+    expect(llamadas(f, 'fn_dato_editar')[0].a).toMatchObject({ p_tabla: 'planes', p_registro: '9001-01-01',
+      p_cambios: { modalidad_sat: 'MENSAJERIA' }, p_antes: { modalidad_sat: null } })
+  })
+
   it('un cliente que ya existía se edita sin tener que indicar el tipo; se ve «Sin indicar»', async () => {
     const { f } = montar('/datos/clientes/1', { rpc: async () => ok(null) })
     const form = await screen.findByRole('form', { name: 'Editar cliente' })

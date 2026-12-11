@@ -33,13 +33,20 @@ create trigger paradas_cancelada_fija before update on public.paradas
 -- Parada ya iniciada: su trabajo tiene algún registro de campo desde el día de su salida (recogida, identificación,
 -- entrega, terminar, resultado, no realizado, recibir, intercambio o sustitución). Una iniciada no se mueve,
 -- no cambia de hora y no se cancela.
--- Su trabajo es el enlazado en la parada o, si la parada no tiene trabajo enlazado (visita añadida desde el plan),
--- cualquier trabajo de su plan: es el mismo criterio con el que la app elige el trabajo de la parada (#236).
+-- Su trabajo es el enlazado en la parada. Si la parada no tiene trabajo enlazado (visita añadida desde el plan),
+-- el mismo que elige la app (#236): los trabajos ABIERTOS de su plan. Si ya no queda ninguno abierto, los que
+-- se cerraron desde el día de la salida (la visita empezada o terminada sigue protegida al cerrar su trabajo).
+-- Un trabajo del plan cerrado antes, u otro cerrado si ya hay uno abierto, no bloquea la visita pendiente.
 create function public.fn_parada_iniciada(p_parada_id bigint)
 returns boolean language sql stable security definer set search_path = '' as $$
   select exists (
     select 1 from public.paradas p join public.salidas s on s.id = p.salida_id
-    join public.trabajos w on (w.id = p.trabajo_id or (p.trabajo_id is null and w.plan_id = p.plan_id))
+    join public.trabajos w on (
+      w.id = p.trabajo_id
+      or (p.trabajo_id is null and w.plan_id = p.plan_id and (
+            w.estado = 'ABIERTO'
+            or (w.cerrado_en >= (s.fecha::timestamp at time zone 'Europe/Madrid')
+                and not exists (select 1 from public.trabajos w2 where w2.plan_id = p.plan_id and w2.estado = 'ABIERTO')))))
     join public.eventos e on (e.datos ->> 'trabajo_id' = w.id::text
                                or (e.tabla = 'trabajos' and e.registro_id = w.id::text))
     where p.id = p_parada_id

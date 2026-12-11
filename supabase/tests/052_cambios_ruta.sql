@@ -1,7 +1,7 @@
 -- Cambios en una ruta en marcha (#297): integridad, roles y cola del móvil. Solo datos ficticios 9001.
 begin;
 create extension if not exists pgtap with schema extensions;
-select plan(32);
+select plan(38);
 
 insert into auth.users (id) values
   ('00000000-0000-0000-0000-0000000052a1'), ('00000000-0000-0000-0000-0000000052a2'),
@@ -74,6 +74,38 @@ select public.fn_trabajo_recoger('00000000-0000-0000-0000-000000052811', (select
   '00000000-0000-0000-0000-0000000052a3');
 create function pg_temp.r(variadic xs int[]) returns bigint[] language sql as $$
   select array_agg((select k.v from k where k.n = 'r' || u.x) order by u.o) from unnest(xs) with ordinality u(x, o) $$;
+
+-- ===== Cuarta salida (P1 sobre 0440eec): visitas sin trabajo enlazado y trabajos cerrados del mismo plan =====
+-- x1 (plan 13): el trabajo ANTERIOR del plan tuvo registros hoy y ya está cerrado; hay otro trabajo ABIERTO sin
+--     empezar, que es el de la visita: la visita sigue pendiente y se puede mover, cambiar de hora y cancelar.
+-- x2 (plan 14): su único trabajo tuvo la recogida hoy y después se cerró, sin otro abierto: la visita está hecha.
+-- x3 (plan 15): pendiente, para poder reordenar.
+insert into public.planes (id, centro_id, periodicidad_meses)
+select '9001-01-' || (12 + n), id, 12 from public.centros cross join generate_series(1, 3) n;
+insert into k select 'ya', public.fn_trabajo_abrir('00000000-0000-0000-0000-000000052901', '9001-01-13', 'MANTENIMIENTO', 'CANTIDAD', 1,
+  null, '{}', '00000000-0000-0000-0000-0000000052a2');
+insert into k select 'yc', public.fn_trabajo_abrir('00000000-0000-0000-0000-000000052902', '9001-01-14', 'MANTENIMIENTO', 'CANTIDAD', 1,
+  null, '{}', '00000000-0000-0000-0000-0000000052a2');
+select public.fn_trabajo_recoger('00000000-0000-0000-0000-000000052911', (select v from k where n = 'ya'), (now() at time zone 'Europe/Madrid')::date,
+  '00000000-0000-0000-0000-0000000052a3');
+select public.fn_trabajo_recoger('00000000-0000-0000-0000-000000052912', (select v from k where n = 'yc'), (now() at time zone 'Europe/Madrid')::date,
+  '00000000-0000-0000-0000-0000000052a3');
+-- Cierre ficticio de los dos (fixture directo: el cierre normal exige resultado y entrega).
+update public.trabajos set estado = 'CERRADO', cerrado_en = now() where id in ((select v from k where n = 'ya'), (select v from k where n = 'yc'));
+insert into k select 'fx', count(*) from public.eventos e where e.tipo = 'trabajo_recoger'
+  and (e.datos ->> 'trabajo_id' = (select v from k where n = 'ya')::text or (e.tabla = 'trabajos' and e.registro_id = (select v from k where n = 'ya')::text));
+insert into k select 'yb', public.fn_trabajo_abrir('00000000-0000-0000-0000-000000052903', '9001-01-13', 'MANTENIMIENTO', 'CANTIDAD', 1,
+  null, '{}', '00000000-0000-0000-0000-0000000052a2');
+insert into k select 'yd', public.fn_trabajo_abrir('00000000-0000-0000-0000-000000052904', '9001-01-15', 'MANTENIMIENTO', 'CANTIDAD', 1,
+  null, '{}', '00000000-0000-0000-0000-0000000052a2');
+insert into public.salidas (fecha, tecnico_id, estado) values ((now() at time zone 'Europe/Madrid')::date, '00000000-0000-0000-0000-0000000052a3', 'CONFIRMADA');
+insert into k select 's4', max(id) from public.salidas;
+insert into public.paradas (salida_id, plan_id, trabajo_id, orden, accion, confirmacion)
+select (select k.v from k where k.n = 's4'), '9001-01-' || (12 + g.i), null, g.i * 10, 'RECOGIDA', 'CONFIRMADA'
+from generate_series(1, 3) g(i);
+insert into k select 'x' || (p.orden / 10), p.id from public.paradas p where p.salida_id = (select k2.v from k k2 where k2.n = 's4');
+create function pg_temp.x(variadic xs int[]) returns bigint[] language sql as $$
+  select array_agg((select k.v from k where k.n = 'x' || u.x) order by u.o) from unnest(xs) with ordinality u(x, o) $$;
 
 create function pg_temp.como(p uuid) returns void language sql as $$
   select set_config('request.jwt.claims', format('{"sub":"%s","role":"authenticated"}', p), true) $$;
@@ -168,5 +200,23 @@ select throws_ok($$ select public.fn_parada_cancelar('00000000-0000-0000-0000-00
   'P0001', 'La visita ya se ha empezado a registrar: no se cambia ni se cancela', 'r2 tampoco se cancela');
 select lives_ok($$ select public.fn_parada_cancelar('00000000-0000-0000-0000-000000052823', (select v from k where n = 'r1'), 'Cierre ficticio') $$,
   'r1 (su plan sin registros) sí se cancela');
+-- ===== Trabajo anterior del plan cerrado y otro abierto sin empezar: la visita NO queda bloqueada =====
+select pg_temp.como('00000000-0000-0000-0000-0000000052a3');
+select ok((select estado from public.trabajos where id = (select v from k where n = 'ya')) = 'CERRADO'
+          and (select estado from public.trabajos where id = (select v from k where n = 'yb')) = 'ABIERTO'
+          and (select v from k where n = 'fx') = 1,
+  'Fixture: en el plan de x1, el trabajo anterior tuvo la recogida hoy y está cerrado; el abierto no tiene registros');
+select is(public.fn_salida_movibles((select v from k where n = 's4')), pg_temp.x(1, 3),
+  'Movibles: x1 (su trabajo abierto no ha empezado) y x3; x2 no (su trabajo se registró hoy y se cerró)');
+select lives_ok($$ select public.fn_salida_reordenar('00000000-0000-0000-0000-000000052921', (select v from k where n = 's4'),
+  pg_temp.x(1, 3), pg_temp.x(3, 1)) $$, 'x1 se reordena');
+select pg_temp.como('00000000-0000-0000-0000-0000000052a2');
+select lives_ok($$ select public.fn_parada_cambiar_hora('00000000-0000-0000-0000-000000052922', (select v from k where n = 'x1'), '12:00', null) $$,
+  'x1 cambia de hora');
+select lives_ok($$ select public.fn_parada_cancelar('00000000-0000-0000-0000-000000052923', (select v from k where n = 'x1'), 'Cierre ficticio') $$,
+  'x1 se cancela');
+-- ===== Visita empezada cuyo trabajo ya se cerró: sigue protegida =====
+select throws_ok($$ select public.fn_parada_cancelar('00000000-0000-0000-0000-000000052924', (select v from k where n = 'x2'), 'Prueba') $$,
+  'P0001', 'La visita ya se ha empezado a registrar: no se cambia ni se cancela', 'x2 (registrada y con su trabajo cerrado) no se cancela ni cambia');
 select * from finish();
 rollback;

@@ -275,6 +275,16 @@ describe('Pantalla de vencimientos', () => {
       expect(screen.queryByLabelText('Tipo de SAT')).toBeNull()
     })
 
+    it('sin la columna, un «?sat=» que quedó en la dirección no vacía la lista (P1 sobre 9a8567a)', async () => {
+      for (const sat of ['RUTA_TALLER', 'sin']) {
+        montar({ tablas: conSat, sinColumna: { tabla: 'planes', columna: 'modalidad_sat' } } as never, `/vencimientos?sat=${sat}`)
+        expect(await screen.findByText('6 planes')).toBeInTheDocument()
+        expect(planesEnPantalla()).toHaveLength(6)
+        expect(screen.queryByLabelText('Tipo de SAT')).toBeNull()
+        cleanup()
+      }
+    })
+
     function cleanupYMontar(ruta: string) { cleanup(); montar({ tablas: conSat } as never, ruta) }
   })
 

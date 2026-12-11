@@ -134,7 +134,8 @@ export function filtrar(filas: Fila[], f: Filtros): Fila[] {
   return filas.filter((x) =>
     (f.estado.length === 0 || f.estado.some((e) => (e === POR_RESOLVER ? ESTADOS_POR_RESOLVER.includes(x.estado) : x.estado === e))) &&
     (!f.reclama || x.reclama) &&
-    (!f.sat || (f.sat === SAT_SIN_DEFINIR ? x.modalidad_sat == null : x.modalidad_sat === f.sat)) &&
+    // Sin la columna en la base (modalidad_sat undefined), un ?sat= guardado en la dirección no filtra nada (P1 sobre 9a8567a).
+    (!f.sat || x.modalidad_sat === undefined || (f.sat === SAT_SIN_DEFINIR ? x.modalidad_sat === null : x.modalidad_sat === f.sat)) &&
     (f.prioridad.length === 0 || f.prioridad.some((p) => (p === SIN_PRIORIDAD ? x.prioridad === null : x.prioridad === p))) &&
     (f.zona.length === 0 || f.zona.some((z) => zonaCumple(x, z))) &&
     (!texto || normalizar(`${x.plan_id} ${x.cliente} ${x.centro} ${x.poblacion}`).includes(texto)),

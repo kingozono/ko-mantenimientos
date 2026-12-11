@@ -1,21 +1,25 @@
 // Marco común: cabecera con navegación y contenido. Sirve igual en PC y en Android.
-import { useState, type CSSProperties, type ReactNode } from 'react'
-import { NavLink, Outlet } from 'react-router-dom'
+import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react'
+import { NavLink, Outlet, useLocation } from 'react-router-dom'
 import { EstadoConexion } from './EstadoConexion'
 import { MENU, veEnlace, type EnlaceMenu } from '../rutas/registro'
 import { Icono } from './ui/Icono'
 import logo from '../assets/logo-king-ozono.png'
 
 export function Marco({ franja, derecha, oficina = false, tecnico = false, campo = tecnico }: { franja?: ReactNode; derecha?: ReactNode; oficina?: boolean; tecnico?: boolean; campo?: boolean }) {
+  const marco = useRef<HTMLDivElement>(null)
+  const nav = useRef<HTMLElement>(null)
+  const { pathname } = useLocation()
+  useBarraInferior(tecnico, marco, nav, pathname)
   return (
-    <div className={`marco${tecnico ? ' tecnico' : ''}`}>
+    <div ref={marco} className={`marco${tecnico ? ' tecnico' : ''}`}>
       {franja}
       <header className="cabecera">
         <span className="marca">
           <img src={logo} alt="King Ozono" width={175} height={34} />
           <span className="marca-app">KO-MTO</span>
         </span>
-        <nav aria-label="Principal">
+        <nav ref={nav} aria-label="Principal">
           {/* Los enlaces los declara cada pantalla en app/src/rutas/<pantalla>.tsx. */}
           {MENU.filter((m) => veEnlace(m.para, { oficina, tecnico, campo })).map((m) => <EnlaceMenuItem key={m.a} m={m} />)}
         </nav>
@@ -29,6 +33,49 @@ export function Marco({ franja, derecha, oficina = false, tecnico = false, campo
       </main>
     </div>
   )
+}
+
+/**
+ * #300: en el móvil del técnico, la barra inferior es fija y su fila se desplaza de lado. Se mide su alto real
+ * (con el área segura del sistema) y se deja en `--alto-barra-medida` para que el contenido y los botones fijos
+ * se aparten exactamente eso (#289). Al cambiar de pantalla, la opción activa se trae a la vista dentro de la fila.
+ */
+function useBarraInferior(tecnico: boolean, marco: React.RefObject<HTMLDivElement | null>, nav: React.RefObject<HTMLElement | null>, pathname: string) {
+  useEffect(() => {
+    const m = marco.current, n = nav.current
+    if (!tecnico || !m || !n) return
+    const medir = () => {
+      if (getComputedStyle(n).position === 'fixed') m.style.setProperty('--alto-barra-medida', `${Math.ceil(n.getBoundingClientRect().height)}px`)
+      else m.style.removeProperty('--alto-barra-medida')
+    }
+    medir()
+    if (typeof ResizeObserver !== 'function') { window.addEventListener('resize', medir); return () => window.removeEventListener('resize', medir) }
+    const ro = new ResizeObserver(medir)
+    ro.observe(n)
+    window.addEventListener('resize', medir)
+    return () => { ro.disconnect(); window.removeEventListener('resize', medir) }
+  }, [tecnico, marco, nav])
+  useEffect(() => {
+    const n = nav.current
+    if (!tecnico || !n) return
+    // La opción con el foco de teclado se ve entera, aunque esté al final de la fila.
+    const alFoco = (e: FocusEvent) => { if (e.target instanceof HTMLElement && e.target.matches('a')) traerALaVista(n, e.target) }
+    n.addEventListener('focusin', alFoco)
+    return () => n.removeEventListener('focusin', alFoco)
+  }, [tecnico, nav])
+  useEffect(() => {
+    const n = nav.current
+    const activo = n?.querySelector<HTMLElement>('a.active')
+    if (tecnico && n && activo) traerALaVista(n, activo)
+  }, [tecnico, nav, pathname])
+}
+
+/** Desplaza la fila (no la página) lo justo para que la opción se vea entera. Solo con la barra fija del móvil. */
+function traerALaVista(n: HTMLElement, el: HTMLElement) {
+  if (getComputedStyle(n).position !== 'fixed') return
+  const a = el.getBoundingClientRect(), b = n.getBoundingClientRect()
+  if (a.left < b.left) n.scrollLeft -= b.left - a.left + 16
+  else if (a.right > b.right) n.scrollLeft += a.right - b.right + 16
 }
 
 /**

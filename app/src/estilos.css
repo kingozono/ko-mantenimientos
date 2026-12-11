@@ -69,27 +69,57 @@ button.secundario:hover, .boton.secundario:hover { background: var(--color-fondo
 @media (hover: none) { .ayuda-menu { display: none; } }
 .cabecera-derecha { display: flex; align-items: center; gap: 0.75rem; }
 .cabecera-derecha button { background: var(--color-superficie); color: var(--color-tinta); border-color: var(--color-boton-secundario-borde); }
+.cabecera-derecha .cerrar-sesion { display: inline-flex; align-items: center; gap: 0.4rem; }
+.cabecera-derecha .cerrar-sesion .icono { width: 18px; height: 18px; flex: none; }
 .cabecera-derecha button:hover { background: var(--color-fondo); border-color: var(--color-borde-fuerte); }
 .contenido { flex: 1; width: 100%; max-width: 1200px; margin: 0 auto; padding: 1rem; }
 
 /* Técnico en el móvil: menú en una barra inferior con botones grandes */
 @media (max-width: 720px) {
+  /* #300: la barra queda fija y SOLO su fila de opciones se desplaza de lado (la página no). Alto real de la barra
+     (con el área segura) en una sola variable: la mide el Marco (--alto-barra-medida) y, sin medida, se calcula.
+     El contenido y los botones fijos (p. ej. «Registrar recogida») se apartan exactamente eso: no hace falta
+     subir capas (z-index) ni hay franja en la que un toque caiga en la barra (#289). */
+  .marco.tecnico { --barra-inferior-total: var(--alto-barra-medida, calc(var(--alto-barra-inferior) + env(safe-area-inset-bottom))); }
   .marco.tecnico .cabecera nav {
     position: fixed; left: 0; right: 0; bottom: 0; z-index: 5; margin: 0; gap: 0; flex-wrap: nowrap;
-    background: var(--color-superficie); border-top: 1px solid var(--color-borde);
-    padding-bottom: env(safe-area-inset-bottom);
+    border-top: 1px solid var(--color-borde); padding-bottom: env(safe-area-inset-bottom);
+    overflow-x: auto; overflow-y: hidden; overscroll-behavior-x: contain; scrollbar-width: none;
+    /* Pista discreta de que hay más: sombra en el lado al que se puede desplazar (desaparece al llegar al final). */
+    background:
+      linear-gradient(to right, var(--color-superficie) 40%, rgb(255 255 255 / 0)) left center / 28px 100% no-repeat local,
+      linear-gradient(to left, var(--color-superficie) 40%, rgb(255 255 255 / 0)) right center / 28px 100% no-repeat local,
+      linear-gradient(to right, rgb(15 23 42 / 0.22), rgb(15 23 42 / 0)) left center / 12px 100% no-repeat scroll,
+      linear-gradient(to left, rgb(15 23 42 / 0.22), rgb(15 23 42 / 0)) right center / 12px 100% no-repeat scroll,
+      var(--color-superficie);
   }
-  .marco.tecnico .cabecera nav .menu-item { flex: 1; }
-  .marco.tecnico .cabecera nav .ayuda-menu { top: auto; bottom: calc(100% + 6px); }
+  .marco.tecnico .cabecera nav::-webkit-scrollbar { display: none; }
+  .marco.tecnico .cabecera nav .menu-item { flex: 1 0 auto; }
+  /* En la barra no hay ratón: la nota no se pinta (se sigue anunciando por aria-describedby) y no ensancha la fila. */
+  .marco.tecnico .cabecera nav .ayuda-menu { display: none; }
   .marco.tecnico .cabecera nav a {
     flex: 1; flex-direction: column; justify-content: center; gap: 0.15rem;
-    min-height: var(--alto-barra-inferior); font-size: 0.85rem; border-radius: 0;
-    border-bottom: 0; border-top: 3px solid transparent;
+    height: var(--alto-barra-inferior); min-width: 76px; padding: 0 0.7rem; white-space: nowrap;
+    font-size: 0.85rem; border-radius: 0; border-bottom: 0; border-top: 3px solid transparent; background: transparent;
   }
+  .marco.tecnico .cabecera nav a:focus-visible { outline: 3px solid var(--color-accion); outline-offset: -3px; }
   .marco.tecnico .cabecera nav a.active { background: transparent; border-top-color: var(--color-accion); border-radius: 0; }
   .marco.tecnico .cabecera nav .icono { width: 24px; height: 24px; }
-  .marco.tecnico .contenido { padding-bottom: calc(var(--alto-barra-inferior) + 1rem + env(safe-area-inset-bottom)); }
+  .marco.tecnico .contenido { padding-bottom: calc(var(--barra-inferior-total) + 1rem); }
   .marco.tecnico .cabecera-derecha { margin-left: auto; }
+  /* #303: logo a la izquierda y «Cerrar sesión» compacto a la derecha, en la MISMA fila. El logo puede encoger
+     (conserva su proporción) antes que bajar el botón; el botón no es más alto que el logo (34 px) y su zona
+     táctil llega a 44 × 44 px sin hacer crecer la cabecera. */
+  .marco.tecnico .cabecera { flex-wrap: nowrap; gap: 0.75rem; }
+  .marco.tecnico .marca { flex: 0 1 auto; min-width: 0; }
+  .marco.tecnico .marca img { width: 175px; max-width: 100%; height: auto; max-height: 34px; }
+  .marco.tecnico .cabecera-derecha { flex: none; gap: 0.5rem; }
+  .marco.tecnico .cabecera-derecha .sin-conexion { white-space: nowrap; }
+  .marco.tecnico .cerrar-sesion { position: relative; width: 34px; height: 34px; min-height: 0; padding: 0; display: inline-grid; place-items: center; }
+  .marco.tecnico .cerrar-sesion::after { content: ''; position: absolute; inset: -5px; }
+  .marco.tecnico .cerrar-sesion .icono { width: 20px; height: 20px; }
+  .marco.tecnico .cerrar-sesion:focus-visible { outline: 3px solid var(--color-accion); outline-offset: 2px; }
+  .marco.tecnico .texto-cerrar-sesion { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
   .marco:not(.tecnico) .cabecera nav { margin-left: 0; width: 100%; overflow-x: auto; flex-wrap: nowrap; order: 3; }
   /* #286: en administración y oficina, «Ver como», «Simular móvil» y «Cerrar sesión» pasan a otra línea
      antes que salirse de la pantalla (a 360 px medían 368 px y la página quedaba más ancha que el móvil). */

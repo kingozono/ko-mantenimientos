@@ -21,8 +21,15 @@
 .lineas-pedido .etiqueta-movil { display: none; }
 @media (max-width: 720px) {
   .lineas-pedido thead { display: none; }
-  .lineas-pedido tr { display: grid; grid-template-columns: 1fr 1fr; gap: var(--esp-1); padding: var(--esp-2) 0; border-top: 1px solid var(--color-borde); }
-  .lineas-pedido td:nth-child(2) { grid-column: 1 / -1; }
+  /* #305: Referencia y Descripción a lo ancho (legibles). Debajo, en UNA fila: Cantidad estrecha, Precio (oficina)
+     y «Quitar», todos alineados por el campo (abajo), no por su etiqueta. El campo de cantidad solo se estrecha a la
+     vista: admite el mismo valor que antes (sin límite de longitud nuevo) y sigue con el teclado numérico. */
+  .lineas-pedido tr { display: grid; grid-template-columns: minmax(5rem, 6rem) minmax(0, 1fr) auto; align-items: end;
+    gap: var(--esp-1) var(--esp-2); padding: var(--esp-2) 0; border-top: 1px solid var(--color-borde); }
+  .lineas-pedido td { padding: 0; min-width: 0; }
+  .lineas-pedido td:nth-child(1), .lineas-pedido td:nth-child(2) { grid-column: 1 / -1; }
+  .lineas-pedido td:last-child { grid-column: 3; justify-self: end; }
+  .lineas-pedido td:last-child button { min-width: 44px; }
   .lineas-pedido .etiqueta-movil { display: block; font-size: 0.85rem; color: var(--color-suave); margin-bottom: var(--esp-1); }
 }
 .lista-ficheros { list-style: none; padding: 0; margin: 0; display: flex; flex-direction: column; gap: var(--esp-2); }

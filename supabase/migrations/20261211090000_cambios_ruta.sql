@@ -105,7 +105,9 @@ begin
        and p.confirmacion <> 'APLAZADA' and p.cancelada_en is null
        and s.estado in ('CONFIRMADA', 'EN_CURSO')
        and (s.fecha::timestamp at time zone 'Europe/Madrid') <= new.registrado_en;
-    if found then return null; end if;
+    -- Con visita explícita NUNCA se busca por coincidencia de plan: si ya estaba enlazada (segundo registro desde la
+    -- misma visita) o no es válida, no se enlaza ninguna otra (P1 sobre 66a710c).
+    return null;
   end if;
   select array_agg(p.id) into v_paradas
     from public.paradas p join public.salidas s on s.id = p.salida_id

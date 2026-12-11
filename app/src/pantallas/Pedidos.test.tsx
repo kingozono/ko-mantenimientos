@@ -128,6 +128,10 @@ describe('Preparar pedidos', () => {
     const p1 = await pedido('9001-01-01')
     await userEvent.clear(within(p1).getByLabelText('Precio neto unitario, línea 1'))
     await userEvent.type(within(p1).getByLabelText('Precio neto unitario, línea 1'), '47,5')
+    // #316 (opción A): «Su referencia» muestra el ID del plan y no se puede cambiar.
+    const suRef = within(p1).getByLabelText('Su referencia') as HTMLInputElement
+    expect(suRef.value).toMatch(/^9001-/)
+    expect(suRef).toHaveAttribute('readonly')
     await userEvent.type(within(p1).getByLabelText('Su pedido (opcional)'), 'PC-FICTICIO-1')
     const p2 = await pedido('9001-02-01')
     await userEvent.type(within(p2).getByLabelText('Cantidad, línea 1'), '2')
@@ -161,7 +165,7 @@ describe('Preparar pedidos', () => {
     await userEvent.type(within(p2).getByLabelText('Referencia, línea 2'), 'FIC-MTO-C')
     await userEvent.click(screen.getByRole('button', { name: /Abrir trabajos/ }))
     expect(await screen.findByRole('alert')).toHaveTextContent('9001-02-01, línea 2: falta el precio unitario')
-    within(p2).getAllByRole('button', { name: 'Quitar' }).at(-1)!.click()
+    within(p2).getAllByRole('button', { name: /^Quitar la línea/ }).at(-1)!.click()
     await waitFor(() => expect(within(p2).queryByLabelText('Referencia, línea 2')).toBeNull())
     await userEvent.click(within(p2).getByRole('button', { name: 'Quitar este plan' }))
     expect(screen.getByRole('button', { name: 'Abrir trabajos y generar TXT (1)' })).toBeInTheDocument()

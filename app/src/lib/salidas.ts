@@ -47,14 +47,31 @@ export async function cargarTecnicos(cliente: SupabaseClient): Promise<Tecnico[]
 }
 
 /**
- * Técnico por defecto: si solo hay uno activo, ese. Si hay varios, el de la última salida preparada
- * (sigue siendo quien suele salir) y, si no, el primero por nombre.
+ * Técnico por defecto: el predeterminado de la empresa si está activo (#306). Si no, si solo hay uno activo,
+ * ese. Si hay varios, el de la última salida preparada (sigue siendo quien suele salir) y, si no, el primero
+ * por nombre. Siempre se puede cambiar en el selector.
  */
-export function tecnicoPorDefecto(tecnicos: Tecnico[], ultimaSalidaTecnico: string | null): string | null {
+export function tecnicoPorDefecto(tecnicos: Tecnico[], ultimaSalidaTecnico: string | null, predeterminado: string | null = null): string | null {
   if (tecnicos.length === 0) return null
+  if (predeterminado && tecnicos.some((t) => t.id === predeterminado)) return predeterminado
   if (tecnicos.length === 1) return tecnicos[0].id
   if (ultimaSalidaTecnico && tecnicos.some((t) => t.id === ultimaSalidaTecnico)) return ultimaSalidaTecnico
   return tecnicos[0].id
+}
+
+/**
+ * Por qué se propone ese técnico (#306): se muestra bajo el selector de una salida nueva. `predeterminado`:
+ * el configurado (null si no hay; `undefined` si la base aún no lo admite).
+ */
+export function motivoTecnicoPorDefecto(tecnicos: Tecnico[], ultimaSalidaTecnico: string | null, predeterminado: string | null | undefined): string {
+  if (tecnicos.length === 0) return 'No hay técnicos activos.'
+  if (predeterminado && tecnicos.some((t) => t.id === predeterminado)) return 'Propuesto: técnico predeterminado de la empresa.'
+  const antes = predeterminado ? 'El técnico predeterminado de la empresa no está activo: ' : predeterminado === null ? 'Sin técnico predeterminado configurado: ' : ''
+  const regla = tecnicos.length === 1 ? 'se propone el único técnico activo.'
+    : ultimaSalidaTecnico && tecnicos.some((t) => t.id === ultimaSalidaTecnico) ? 'se propone el técnico de la última salida.'
+    : 'se propone el primer técnico activo por nombre.'
+  const texto = antes + regla
+  return texto.charAt(0).toUpperCase() + texto.slice(1) + ' Puedes cambiarlo.'
 }
 
 export async function ultimoTecnico(cliente: SupabaseClient): Promise<string | null> {
@@ -222,4 +239,45 @@ export async function leerParadasSinRegistrar(cliente: SupabaseClient, paradas: 
 export async function cerrarSalida(cliente: SupabaseClient, id: number, clave: string = crypto.randomUUID()): Promise<number> {
   const r = await cliente.rpc('fn_salida_cerrar', { p_clave: clave, p_salida_id: id })
   return Number(comprobar(r) ?? 0)
+}
+
+// ── #306: diferencias de técnico por parada (solo aviso; nunca reasigna nada) ──────────────────────────────
+export type TecnicosDeParadas = { habitual: Record<string, string | null>; delTrabajo: Record<string, string | null> }
+
+/**
+ * Técnico habitual de cada plan y técnico ya asignado al trabajo de cada parada: el enlazado o, si la parada aún
+ * no tiene trabajo, el abierto del plan. Para avisar en «Preparar salida» si no coinciden con el de la salida.
+ */
+export async function leerTecnicosDeParadas(cliente: SupabaseClient, paradas: Pick<ParadaEdicion, 'plan_id' | 'trabajo_id'>[]): Promise<TecnicosDeParadas> {
+  const planes = [...new Set(paradas.map((p) => p.plan_id))]
+  if (!planes.length) return { habitual: {}, delTrabajo: {} }
+  const [pl, tr] = await Promise.all([
+    cliente.from('planes').select('id, tecnico_habitual_id').in('id', planes),
+    cliente.from('trabajos').select('id, plan_id, tecnico_id, estado').in('plan_id', planes),
+  ])
+  const filasPlan = comprobar(pl) as { id: string; tecnico_habitual_id: string | null }[]
+  const filasTrabajo = comprobar(tr) as { id: number; plan_id: string; tecnico_id: string | null; estado: string }[]
+  const habitual: Record<string, string | null> = {}
+  for (const f of filasPlan) habitual[f.id] = f.tecnico_habitual_id
+  const delTrabajo: Record<string, string | null> = {}
+  for (const p of paradas) {
+    const t = p.trabajo_id != null
+      ? filasTrabajo.find((w) => w.id === p.trabajo_id)
+      : filasTrabajo.filter((w) => w.plan_id === p.plan_id && w.estado === 'ABIERTO').length === 1
+        ? filasTrabajo.find((w) => w.plan_id === p.plan_id && w.estado === 'ABIERTO') : undefined
+    delTrabajo[`${p.plan_id}:${p.trabajo_id ?? ''}`] = t?.tecnico_id ?? null
+  }
+  return { habitual, delTrabajo }
+}
+
+/** Avisos de una parada si el técnico de la salida no es el habitual del plan o el ya asignado al trabajo. */
+export function avisosTecnicoParada(p: Pick<ParadaEdicion, 'plan_id' | 'trabajo_id'>, tecnicoSalida: string | null,
+  datos: TecnicosDeParadas, nombre: (id: string) => string): string[] {
+  if (!tecnicoSalida) return []
+  const avisos: string[] = []
+  const delTrabajo = datos.delTrabajo[`${p.plan_id}:${p.trabajo_id ?? ''}`]
+  if (delTrabajo && delTrabajo !== tecnicoSalida) avisos.push(`Trabajo asignado a otro técnico: ${nombre(delTrabajo)}`)
+  const habitual = datos.habitual[p.plan_id]
+  if (habitual && habitual !== tecnicoSalida && habitual !== delTrabajo) avisos.push(`Técnico habitual del plan: ${nombre(habitual)}`)
+  return avisos
 }

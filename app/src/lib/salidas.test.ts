@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { SupabaseClient } from '@supabase/supabase-js'
-import { accionPropuesta, guardarSalida, faltaEnParada, mover, paradasSinRegistrar, tecnicoPorDefecto, type SalidaEdicion } from './salidas'
+import { accionPropuesta, avisosTecnicoParada, guardarSalida, faltaEnParada, motivoTecnicoPorDefecto, mover, paradasSinRegistrar, tecnicoPorDefecto, type SalidaEdicion } from './salidas'
 import { textoFechaSalida } from './fechas'
 import { consultaFalsa } from '../pruebas/consultaFalsa'
 
@@ -10,6 +10,16 @@ describe('tecnicoPorDefecto', () => {
   it('si hay varios, el de la última salida', () => expect(tecnicoPorDefecto([t('a'), t('b')], 'b')).toBe('b'))
   it('si la última era de alguien que ya no está activo, el primero', () => expect(tecnicoPorDefecto([t('a'), t('b')], 'x')).toBe('a'))
   it('sin técnicos, ninguno', () => expect(tecnicoPorDefecto([], 'x')).toBeNull())
+  it('#306: el predeterminado activo manda sobre la última salida', () => expect(tecnicoPorDefecto([t('a'), t('b')], 'b', 'a')).toBe('a'))
+  it('#306: un predeterminado que ya no está activo no cuenta', () => expect(tecnicoPorDefecto([t('a'), t('b')], 'b', 'x')).toBe('b'))
+  it('#306: dice por qué se propone (P1 sobre 4ce045f)', () => {
+    expect(motivoTecnicoPorDefecto([t('a'), t('b')], 'b', 'a')).toBe('Propuesto: técnico predeterminado de la empresa.')
+    expect(motivoTecnicoPorDefecto([t('a'), t('b')], 'b', 'x')).toBe('El técnico predeterminado de la empresa no está activo: se propone el técnico de la última salida. Puedes cambiarlo.')
+    expect(motivoTecnicoPorDefecto([t('a'), t('b')], 'b', null)).toBe('Sin técnico predeterminado configurado: se propone el técnico de la última salida. Puedes cambiarlo.')
+    expect(motivoTecnicoPorDefecto([t('a'), t('b')], null, null)).toBe('Sin técnico predeterminado configurado: se propone el primer técnico activo por nombre. Puedes cambiarlo.')
+    expect(motivoTecnicoPorDefecto([t('a')], null, null)).toBe('Sin técnico predeterminado configurado: se propone el único técnico activo. Puedes cambiarlo.')
+    expect(motivoTecnicoPorDefecto([t('a'), t('b')], 'b', undefined)).toBe('Se propone el técnico de la última salida. Puedes cambiarlo.')
+  })
 })
 
 describe('accionPropuesta', () => {
@@ -177,5 +187,15 @@ describe('textoFechaSalida (#281)', () => {
     expect(textoFechaSalida('2026-12-11', '2026-12-10')).toBe('Salida para mañana vie 11/12')
     expect(textoFechaSalida('2027-01-04', '2026-12-10')).toBe('Salida para el lun 04/01')
     expect(textoFechaSalida('2026-12-09', '2026-12-10')).toBe('Salida para el mié 09/12 (ya pasada)')
+  })
+})
+
+describe('avisosTecnicoParada (#306)', () => {
+  const datos = { habitual: { A: 'h', B: 's' }, delTrabajo: { 'A:1': 'otro', 'B:': null } }
+  const nombre = (id: string) => `[${id}]`
+  it('trabajo de otro técnico y habitual distinto; nada si coinciden o no hay técnico en la salida', () => {
+    expect(avisosTecnicoParada({ plan_id: 'A', trabajo_id: 1 }, 's', datos, nombre)).toEqual(['Trabajo asignado a otro técnico: [otro]', 'Técnico habitual del plan: [h]'])
+    expect(avisosTecnicoParada({ plan_id: 'B', trabajo_id: null }, 's', datos, nombre)).toEqual([])
+    expect(avisosTecnicoParada({ plan_id: 'A', trabajo_id: 1 }, null, datos, nombre)).toEqual([])
   })
 })

@@ -4,9 +4,10 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import { haceDeTecnico, useSesion } from '../lib/sesion'
+import { leerPredeterminado } from '../lib/tecnicos'
 import type { SupabaseClient } from '@supabase/supabase-js'
 import {
-  accionPropuesta, cargarSalida, hoyEnEspana, cargarTecnicos, cerrarSalida, confirmarSalida, faltaEnParada, guardarSalida, leerParadasSinRegistrar, mover, tecnicoPorDefecto, ultimoTecnico,
+  accionPropuesta, cargarSalida, hoyEnEspana, cargarTecnicos, cerrarSalida, confirmarSalida, faltaEnParada, guardarSalida, leerTecnicosDeParadas, avisosTecnicoParada, type TecnicosDeParadas, leerParadasSinRegistrar, mover, tecnicoPorDefecto, motivoTecnicoPorDefecto, ultimoTecnico,
   type Accion, type ParadaEdicion, type SalidaEdicion, type Tecnico,
 } from '../lib/salidas'
 import { cargarVencimientos, filtrar, ordenar, SIN_FILTROS, type Fila } from '../lib/vencimientos'
@@ -51,6 +52,8 @@ export function EditarSalida({ cliente }: { cliente: SupabaseClient }) {
   const nueva = salidaId === undefined || salidaId === 'nueva'
   const [salida, setSalida] = useState<SalidaEdicion | null>(null)
   const [tecnicos, setTecnicos] = useState<Tecnico[]>([])
+  // #306: por qué se propone el técnico de una salida nueva (predeterminado o la regla de siempre).
+  const [motivoTecnico, setMotivoTecnico] = useState<{ texto: string; tecnico: string | null } | null>(null)
   const [candidatos, setCandidatos] = useState<Fila[]>([])
   const [entregas, setEntregas] = useState<Entrega[]>([])
   const [buscar, setBuscar] = useState('')
@@ -77,19 +80,22 @@ export function EditarSalida({ cliente }: { cliente: SupabaseClient }) {
   useEffect(() => {
     let vivo = true
     ;(async () => {
-      const [ts, ultimo, venc, progreso] = await Promise.all([
+      const [ts, ultimo, venc, progreso, pred] = await Promise.all([
         cargarTecnicos(cliente),
         ultimoTecnico(cliente),
         cargarVencimientos(cliente),
         cliente.from('v_trabajos_progreso').select('trabajo_id, plan_id, pendientes_entrega').eq('estado', 'ABIERTO')
           .then((r) => { if (r.error) throw new Error(r.error.message); return (r.data ?? []) as Entrega[] }),
+        // #306: predeterminado de la empresa (si la base aún no lo tiene, o falla, la regla de siempre).
+        nueva ? leerPredeterminado(cliente).catch(() => undefined) : Promise.resolve(undefined),
       ])
       const s = nueva
-        ? { id: null, fecha: manana(), tecnico_id: tecnicoPorDefecto(ts, ultimo), estado: 'PREPARADA' as const, notas: null, paradas: [] }
+        ? { id: null, fecha: manana(), tecnico_id: tecnicoPorDefecto(ts, ultimo, pred ?? null), estado: 'PREPARADA' as const, notas: null, paradas: [] }
         : await cargarSalida(cliente, Number(salidaId))
       if (!vivo) return
       if (!s) { setError('Esa salida no existe o no tienes permiso para verla.'); return }
       setTecnicos(ts)
+      if (nueva) setMotivoTecnico({ texto: motivoTecnicoPorDefecto(ts, ultimo, pred), tecnico: s.tecnico_id })
       setCandidatos(ordenar(venc))
       setEntregas(progreso.filter((p) => p.pendientes_entrega > 0))
       setSalida(s)
@@ -129,6 +135,18 @@ export function EditarSalida({ cliente }: { cliente: SupabaseClient }) {
     anadirAviso(a)
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [avisos, salida, avisoInicial])
+
+  // #306: técnico habitual y técnico del trabajo de cada parada, para avisar si no es el de la salida (sin reasignar).
+  const [tecnicosParadas, setTecnicosParadas] = useState<TecnicosDeParadas>({ habitual: {}, delTrabajo: {} })
+  const clavesParadas = salida?.paradas.map((p) => `${p.plan_id}:${p.trabajo_id ?? ''}`).join(',') ?? ''
+  useEffect(() => {
+    if (!salida || !salida.paradas.length) { setTecnicosParadas({ habitual: {}, delTrabajo: {} }); return }
+    let vivo = true
+    leerTecnicosDeParadas(cliente, salida.paradas).then((d) => { if (vivo) setTecnicosParadas(d) }).catch(() => { /* solo aviso: sin datos, sin aviso */ })
+    return () => { vivo = false }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [cliente, clavesParadas])
+  const nombreTecnico = (id: string) => tecnicos.find((t) => t.id === id)?.nombre ?? 'otro técnico (no activo)'
 
   // Planes que ya tienen alguna parada (con o sin trabajo): para no duplicar un aviso sobre un plan ya presente.
   const planesEnSalida = useMemo(() => new Set(salida?.paradas.map((p) => p.plan_id)), [salida])
@@ -281,11 +299,15 @@ export function EditarSalida({ cliente }: { cliente: SupabaseClient }) {
           )}
         </div>
         <label className="campo">Técnico
-          <select value={salida.tecnico_id ?? ''} disabled={!editable} onChange={(e) => cambiar({ tecnico_id: e.target.value || null })}>
+          <select value={salida.tecnico_id ?? ''} disabled={!editable} onChange={(e) => cambiar({ tecnico_id: e.target.value || null })}
+                  aria-describedby={motivoTecnico && motivoTecnico.tecnico === salida.tecnico_id ? 'motivo-tecnico' : undefined}>
             <option value="">Sin técnico</option>
             {tecnicos.map((t) => <option key={t.id} value={t.id}>{t.nombre}</option>)}
           </select>
         </label>
+        {motivoTecnico && motivoTecnico.tecnico === salida.tecnico_id && (
+          <p id="motivo-tecnico" className="suave pequeno motivo-tecnico">{motivoTecnico.texto}</p>
+        )}
         <label className="campo crece">Notas
           <input value={salida.notas ?? ''} disabled={!editable} onChange={(e) => cambiar({ notas: e.target.value })} />
         </label>
@@ -323,6 +345,9 @@ export function EditarSalida({ cliente }: { cliente: SupabaseClient }) {
                       {p.accion === 'RECOGIDA' ? 'Registrar recogida' : 'Registrar entrega'}
                     </Link></>
                   )}
+                  {salida.estado !== 'CERRADA' && avisosTecnicoParada(p, salida.tecnico_id, tecnicosParadas, nombreTecnico).map((a) => (
+                    <p key={a} className="aviso-tecnico pequeno" role="note">{a}. No se cambia nada: decide si mantener la salida así.</p>
+                  ))}
                 </div>
                 <div className="fila-campos">
                   <select aria-label="Acción" value={p.accion} disabled={!editable} onChange={(e) => cambiarParada(i, { accion: e.target.value as Accion, accionManual: true })}>

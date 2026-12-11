@@ -3,6 +3,7 @@ import { Link, useParams } from 'react-router-dom'
 import type { SupabaseClient } from '@supabase/supabase-js'
 import { AvisoConflictos } from '../componentes/AvisoConflictos'
 import { AvisosPlan } from '../componentes/AvisosPlan'
+import { TecnicoHabitual } from '../componentes/Tecnicos'
 import { esOficina, haceDeTecnico, type Perfil } from '../lib/sesion'
 import { CerrarTrabajo } from '../componentes/CerrarTrabajo'
 import { ServicioHistorico } from '../componentes/ServicioHistorico'
@@ -70,6 +71,7 @@ export function FichaPlan({ cliente, perfil }: { cliente: SupabaseClient; perfil
       )}
       <AvisoConflictos conflictos={conflictos} cliente={cliente} alResolver={leer} />
       <AvisosPlan cliente={cliente} perfil={perfil} planId={plan.id} alCambiar={leer} />
+      {oficina && <TecnicoHabitual cliente={cliente} perfil={perfil} planId={plan.id} />}
 
       <div className="resumen-plan">
         <div className="bloque">

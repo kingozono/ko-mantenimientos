@@ -254,7 +254,9 @@ function NuevoAviso({ cliente, perfil, planInicial, alCancelar, alRegistrar }: {
     if (mal || !datos.tipo || !datos.destino) { setError(mal); return }
     const a: NuevoAvisoDatos = { tipo: datos.tipo, destino: datos.destino, quien_llama: datos.quien_llama, telefono: datos.telefono, descripcion: datos.descripcion,
       tecnico_id: datos.tipo === 'REPARACION' ? datos.tecnico_id ?? null : null }
-    const huella = JSON.stringify([a.tipo, a.destino.plan_id, a.destino.centro_id, a.quien_llama.trim(), a.telefono.trim(), a.descripcion.trim(), a.tecnico_id ?? null])
+    // Sin técnico elegido, la huella es la de siempre: un aviso pendiente de antes de #306 se recupera con su clave.
+    const huella = JSON.stringify([a.tipo, a.destino.plan_id, a.destino.centro_id, a.quien_llama.trim(), a.telefono.trim(), a.descripcion.trim(),
+      ...(a.tecnico_id ? [a.tecnico_id] : [])])
     let k: string
     try {
       k = clave.para(huella, a)

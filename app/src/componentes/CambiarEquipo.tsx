@@ -5,6 +5,8 @@
 //   · Sustitución (trabajo de reparación, incidencia): el averiado queda en la reparación y NO renueva el plan.
 // Repositorio público: sin datos reales.
 import { useState, type FormEvent } from 'react'
+import { CampoSerie } from './CampoSerie'
+import { serieAEnviar } from '../lib/pegatina'
 import { useCola } from '../lib/cola/ProveedorCola'
 import { hoyEnEspana } from '../lib/fechas'
 import { modeloDe, type Modelo } from '../lib/recogida'
@@ -42,17 +44,20 @@ export function CambiarEquipo({ tipo, trabajoId, filaId, retiradoId, nombre, eti
   const [abierto, setAbierto] = useState(false)
   const [modelo, setModelo] = useState('')
   const [serie, setSerie] = useState('')
+  const [pegatina, setPegatina] = useState(false)   // #282
   const [ocupado, setOcupado] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const elegido = modeloDe(modelos, modelo)
   const listaId = `modelos-cambio-${filaId}`
 
-  const cerrar = () => { setAbierto(false); setModelo(''); setSerie(''); setError(null) }
+  const cerrar = () => { setAbierto(false); setModelo(''); setSerie(''); setPegatina(false); setError(null) }
 
   async function enviar(ev: FormEvent) {
     ev.preventDefault()
     const m = modelo.trim()
-    const s = serie.trim()
+    const r = serieAEnviar(serie, pegatina)
+    if ('error' in r) { setError(r.error); return }
+    const s = r.valor
     if (!m || !s) { setError('Indica el modelo y el número de serie del equipo que dejas.'); return }
     setOcupado(true)
     setError(null)
@@ -88,9 +93,7 @@ export function CambiarEquipo({ tipo, trabajoId, filaId, retiradoId, nombre, eti
         <input value={modelo} onChange={(e) => setModelo(e.target.value)} autoComplete="off" list={modelos.length > 0 ? listaId : undefined} />
       </label>
       {modelos.length > 0 && <datalist id={listaId}>{modelos.map((m) => <option key={m.id} value={m.nombre} />)}</datalist>}
-      <label className="campo">Número de serie del que dejas
-        <input value={serie} onChange={(e) => setSerie(e.target.value)} autoComplete="off" autoCapitalize="characters" />
-      </label>
+      <CampoSerie etiqueta="Número de serie del que dejas" serie={serie} alCambiarSerie={setSerie} pegatina={pegatina} alCambiarPegatina={setPegatina} />
       <p className="suave pequeno">{t.nota}</p>
       {modelos.length > 0 && modelo.trim() && !elegido && (
         <p className="aviso-linea" role="status">Ese modelo no está en la lista: se dará de alta y lo revisará administración. Si es uno de la lista, elígelo.</p>

@@ -119,7 +119,12 @@ begin
    where p.plan_id = v_plan and p.trabajo_id is null
      and p.confirmacion <> 'APLAZADA' and p.cancelada_en is null
      and s.estado in ('CONFIRMADA', 'EN_CURSO')
-     and (s.fecha::timestamp at time zone 'Europe/Madrid') <= new.registrado_en;
+     and (s.fecha::timestamp at time zone 'Europe/Madrid') <= new.registrado_en
+     -- Tampoco por plan se enlaza la visita de la ruta de otro técnico (P1 sobre 746a4a1): solo las salidas de
+     -- quien registra, salvo que registre oficina/administración (o un proceso sin autor).
+     and (new.autor is null or s.tecnico_id = new.autor
+          or exists (select 1 from public.usuarios u
+                      where u.id = new.autor and u.activo and u.rol in ('administracion', 'oficina')));
   if coalesce(array_length(v_paradas, 1), 0) = 1 then
     update public.paradas set trabajo_id = v_trabajo where id = v_paradas[1] and trabajo_id is null;
   end if;

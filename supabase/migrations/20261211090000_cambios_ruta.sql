@@ -104,7 +104,12 @@ begin
        and p.plan_id = v_plan and p.trabajo_id is null
        and p.confirmacion <> 'APLAZADA' and p.cancelada_en is null
        and s.estado in ('CONFIRMADA', 'EN_CURSO')
-       and (s.fecha::timestamp at time zone 'Europe/Madrid') <= new.registrado_en;
+       and (s.fecha::timestamp at time zone 'Europe/Madrid') <= new.registrado_en
+       -- Solo una visita de la ruta de quien registra (o si registra oficina/administración): un técnico no enlaza
+       -- una parada de la salida de otro técnico (P1 sobre e60091b).
+       and (s.tecnico_id = new.autor
+            or exists (select 1 from public.usuarios u
+                        where u.id = new.autor and u.activo and u.rol in ('administracion', 'oficina')));
     -- Con visita explícita NUNCA se busca por coincidencia de plan: si ya estaba enlazada (segundo registro desde la
     -- misma visita) o no es válida, no se enlaza ninguna otra (P1 sobre 66a710c).
     return null;

@@ -7,6 +7,8 @@
 import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react'
 import { Link, useParams } from 'react-router-dom'
 import type { SupabaseClient } from '@supabase/supabase-js'
+import { FirmaCliente, type ResultadoFirma } from '../componentes/FirmaCliente'
+import { JustificantesTrabajo } from '../componentes/JustificantesTrabajo'
 import { useCola } from '../lib/cola/ProveedorCola'
 import { TEXTO_ESTADO, type Anotacion } from '../lib/cola/tipos'
 import { haceDeTecnico, useSesion } from '../lib/sesion'
@@ -54,7 +56,8 @@ function PantallaEntrega({ cliente, trabajoId, usuarioId, soloEntregar = false, 
   /** Administración: sin límite de días hacia atrás en la fecha de entrega. */
   admin?: boolean
 }) {
-  const { anotaciones, anotar } = useCola()
+  const { anotaciones, anotar, anotarJustificante } = useCola()
+  const [firmando, setFirmando] = useState(false)
   const [estado, setEstado] = useState<Estado>({ tipo: 'cargando' })
   const [aviso, setAviso] = useState<string | null>(null)
   const [error, setError] = useState<string | null>(null)
@@ -143,16 +146,18 @@ function PantallaEntrega({ cliente, trabajoId, usuarioId, soloEntregar = false, 
     }
   }
 
-  const entregar = () => {
-    // Siempre los id elegidos, aunque estén todos: sin «filas» el servidor entregaría todo lo que esté
-    // terminado AL RECIBIRLA, también lo que se termine entre la anotación y el envío.
+  // Justificante (#320): con firma o «Sin firma», de ESTA entrega (sus filas): una parcial tiene el suyo.
+  const entregarConJustificante = ({ firma, motivo }: ResultadoFirma) => {
     if (!trabajo || aEntregar.length === 0) return Promise.resolve()
+    const filas = aEntregar.map((f) => f.id)
     const n = aEntregar.reduce((s, f) => s + f.cantidad, 0)
-    return hacer(
-      () => anotar('trabajo_entregar', { trabajo_id: trabajoId, fecha: fechaEntrega, filas: aEntregar.map((f) => f.id) },
-        `Entrega (${n} ${n === 1 ? 'equipo' : 'equipos'}${fechaEntrega !== hoyEnEspana() ? `, ${fechaCortaIso(fechaEntrega)}` : ''}) · ${etiqueta}`),
-      'Entrega anotada. Se envía sola en cuanto haya cobertura.',
-    )
+    return hacer(async () => {
+      const op = await anotar('trabajo_entregar', { trabajo_id: trabajoId, fecha: fechaEntrega, filas },
+        `Entrega (${n} ${n === 1 ? 'equipo' : 'equipos'}${fechaEntrega !== hoyEnEspana() ? `, ${fechaCortaIso(fechaEntrega)}` : ''}) · ${etiqueta}`)
+      setFirmando(false)
+      await anotarJustificante({ operacion: op, trabajo_id: trabajoId, tipo: 'ENTREGA', filas, cantidad: n, motivo },
+        firma, `Justificante de entrega (${firma ? 'firmado' : 'sin firma'}) · ${etiqueta}`)
+    }, `Entrega anotada${firma ? ' con la firma del cliente' : ' sin firma'}. Se envía sola en cuanto haya cobertura.`)
   }
 
   const registrar = (ev: FormEvent) => {
@@ -251,10 +256,17 @@ function PantallaEntrega({ cliente, trabajoId, usuarioId, soloEntregar = false, 
                    onChange={(e) => setFechaEntrega(e.target.value)} />
           </label>
           {errorFecha && <p className="error pequeno" role="alert">{errorFecha}</p>}
+          {firmando ? (
+            <FirmaCliente titulo="Justificante de entrega" cantidad={aEntregar.reduce((s, f) => s + f.cantidad, 0)}
+              lineas={aEntregar.map((f) => ({ texto: nombreFilaEntrega(f), cantidad: 1 }))}
+              botonConfirmar="Confirmar entrega" desactivado={ocupado || !abierto || !!errorFecha}
+              alConfirmar={entregarConJustificante} alCancelar={() => setFirmando(false)} />
+          ) : (
           <button className="boton-grande" disabled={ocupado || !abierto || aEntregar.length === 0 || !!errorFecha}
-                  onClick={() => void entregar()}>
+                  onClick={() => setFirmando(true)}>
             {`Entregar ${aEntregar.reduce((s, f) => s + f.cantidad, 0)} de ${terminadas.reduce((s, f) => s + f.cantidad, 0)}`}
           </button>
+          )}
           </>
         )}
       </div>
@@ -307,6 +319,7 @@ function PantallaEntrega({ cliente, trabajoId, usuarioId, soloEntregar = false, 
       {!soloEntregar && trabajo && abierto && !copia && (
         <AjusteAlcance cliente={cliente} trabajo={trabajo} usuarioId={usuarioId} alAjustar={() => { leer(true) }} />
       )}
+      {trabajo && <JustificantesTrabajo cliente={cliente} trabajoId={trabajoId} />}
     </section>
   )
 }

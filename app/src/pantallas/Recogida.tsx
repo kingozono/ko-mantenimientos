@@ -10,6 +10,8 @@ import { hoyEnEspana } from '../lib/salidas'
 import { CambiarEquipo } from '../componentes/CambiarEquipo'
 import { IntervencionEquipo } from '../componentes/ConfiguracionEquipo'
 import { FotosRegistro } from '../componentes/FotosRegistro'
+import { FirmaCliente, type LineaJustificante, type ResultadoFirma } from '../componentes/FirmaCliente'
+import { JustificantesTrabajo } from '../componentes/JustificantesTrabajo'
 import { TituloSeccion } from '../componentes/ui/Seccion'
 import { Insignia, type TonoInsignia } from '../componentes/ui/Piezas'
 import {
@@ -55,7 +57,8 @@ function PantallaRecogida({ cliente, trabajoId, usuarioId, soloRecibir = false }
   /** Oficina: solo ve los equipos y «Recibir en taller» (no recoge, no identifica, no cambia equipos). */
   soloRecibir?: boolean
 }) {
-  const { anotaciones, anotar } = useCola()
+  const { anotaciones, anotar, anotarJustificante } = useCola()
+  const [firmando, setFirmando] = useState(false)
   const [estado, setEstado] = useState<Estado>({ tipo: 'cargando' })
   const [aviso, setAviso] = useState<string | null>(null)
   const [error, setError] = useState<string | null>(null)
@@ -180,10 +183,30 @@ function PantallaRecogida({ cliente, trabajoId, usuarioId, soloRecibir = false }
     }
   }
 
+  const texto = (m: string | null, s: string | null) => `${m ?? 'Equipo'}${s ? ` · nº ${s}` : ''}`
+
   const recoger = () => hacer(
     () => anotar('trabajo_recoger', { trabajo_id: trabajoId, fecha: hoyEnEspana() }, `Recogida · ${etiqueta}`),
     'Recogida anotada. Se envía sola en cuanto haya cobertura.',
   )
+
+  // Justificante (#320): lo que ve el cliente al firmar. Los identificados (también los anotados ahora en este
+  // móvil) y, si quedan, los sin identificar. Total: las unidades del trabajo (o el alcance si no hay filas); si
+  // no se sabe (sin cantidad prevista), lo escribe el técnico. Sin datos del trabajo (sin cobertura y sin copia)
+  // no hay nada que enseñar al cliente: la recogida se anota como antes, sin justificante.
+  const lineasRecogida: LineaJustificante[] = trabajo ? [
+    ...trabajo.filas.filter((f) => f.equipo_id != null).map((f) => ({ texto: texto(f.modelo, f.numero_serie), cantidad: f.cantidad })),
+    ...sinReflejar.map((a) => ({ texto: texto(a.args.modelo as string | null, (a.args.numero_serie as string | null) ?? null), cantidad: 1 })),
+    ...(porIdentificar > 0 ? [{ texto: 'Sin identificar', cantidad: porIdentificar }] : []),
+  ] : []
+  const unidadesRecogida = trabajo ? (trabajo.filas.reduce((n, f) => n + f.cantidad, 0) || trabajo.alcance || 0) : 0
+  const recogerConJustificante = ({ firma, motivo, cantidad }: ResultadoFirma) => hacer(async () => {
+    const op = await anotar('trabajo_recoger', { trabajo_id: trabajoId, fecha: hoyEnEspana() }, `Recogida · ${etiqueta}`)
+    setFirmando(false)
+    await anotarJustificante({ operacion: op, trabajo_id: trabajoId, tipo: 'RECOGIDA',
+      filas: trabajo ? trabajo.filas.map((f) => f.id) : [], cantidad, motivo },
+    firma, `Justificante de recogida (${firma ? 'firmado' : 'sin firma'}) · ${etiqueta}`)
+  }, `Recogida anotada${firma ? ' con la firma del cliente' : ' sin firma'}. Se envía sola en cuanto haya cobertura.`)
 
   // Lo ya elegido en este móvil y aún no reflejado no se vuelve a ofrecer.
   const elegidos = new Set(identificaciones.filter((a) => a.estado !== 'RECHAZADA' && a.estado !== 'CONFLICTO' && a.args.equipo_id != null)
@@ -195,7 +218,6 @@ function PantallaRecogida({ cliente, trabajoId, usuarioId, soloRecibir = false }
   const yaConocido = modeloElegido && normalizar(serie)
     ? disponibles.find((e) => e.modelo_id === modeloElegido.id && normalizar(e.numero_serie) === normalizar(serie))
     : undefined
-  const texto = (m: string | null, s: string | null) => `${m ?? 'Equipo'}${s ? ` · nº ${s}` : ''}`
 
   const esEste = (e: EquipoConocido) => hacer(
     () => anotar('trabajo_identificar',
@@ -395,17 +417,22 @@ function PantallaRecogida({ cliente, trabajoId, usuarioId, soloRecibir = false }
         )}
       </div>
       {/* #288: al final y fijo abajo en el móvil, para tenerlo a mano mientras se identifican equipos. */}
-      <div className="bloque bloque-registrar">
+      <div className={`bloque bloque-registrar${firmando ? ' firmando' : ''}`}>
         <h2>Recogida</h2>
-        {recogida ? (
+        {firmando && !recogida && trabajo ? (
+          <FirmaCliente titulo="Justificante de recogida" lineas={lineasRecogida} cantidad={unidadesRecogida}
+            botonConfirmar="Confirmar recogida" desactivado={ocupado}
+            alConfirmar={recogerConJustificante} alCancelar={() => setFirmando(false)} />
+        ) : recogida ? (
           <p>Recogida anotada <span className={`estado ${CLASE[recogida.estado]}`}>{TEXTO_ESTADO[recogida.estado]}</span></p>
         ) : trabajo && yaRecogido(trabajo) ? (
           <p>Ya está recogido.</p>
         ) : (
           <button className="boton-grande" disabled={ocupado || (trabajo != null && trabajo.estado !== 'ABIERTO')}
-                  onClick={() => void recoger()}>Registrar recogida</button>
+                  onClick={() => (trabajo ? setFirmando(true) : void recoger())}>Registrar recogida</button>
         )}
       </div>
+      {trabajo && <JustificantesTrabajo cliente={cliente} trabajoId={trabajoId} />}
 
       </>)}
     </section>

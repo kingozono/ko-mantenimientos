@@ -19,6 +19,7 @@ export type Operacion =
   | 'parada_posponer'                 // posponer una parada con motivo y notas (#235)
   | 'trabajo_recibir'                 // recibir en el taller con origen y, en bloques, una parte (#238)
   | 'foto_registrar'                  // foto (#41): subida a Storage + fn_foto_registrar, no fn_movil_enviar
+  | 'justificante_registrar'          // firma del cliente o «Sin firma» de una recogida o entrega (#320): depósito «firmas» + fn_justificante_registrar
 
 /**
  * PENDIENTE   guardada en el móvil, sin confirmar por el servidor («pendiente de enviar»).
@@ -80,4 +81,18 @@ export const TEXTO_ESTADO: Record<EstadoAnotacion, string> = {
   REGISTRADA: 'Registrada',
   CONFLICTO: 'Registrada · la oficina la revisará',
   RECHAZADA: 'No aplicada',
+}
+
+/**
+ * Justificante de una recogida o entrega (#320), anotado justo después de esa operación.
+ * `operacion` es la CLAVE de la anotación de recogida o entrega; `filas`, las filas que vio el cliente
+ * (en una entrega, las entregadas); `cantidad`, las unidades que vio; `motivo`, solo en «Sin firma».
+ */
+export type DatosJustificante = {
+  operacion: string
+  trabajo_id: number
+  tipo: 'RECOGIDA' | 'ENTREGA'
+  filas: number[]
+  cantidad: number
+  motivo?: string | null
 }

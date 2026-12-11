@@ -1,0 +1,109 @@
+// Justificantes de un trabajo (#320): uno por recogida o entrega, con firma del cliente o «Sin firma» y su motivo,
+// la fecha y los equipos que acredita. Solo lo ven quienes ven el trabajo (técnico del trabajo, oficina y
+// administración: RLS); la firma se descarga del depósito privado, sin enlaces públicos.
+// También enseña los de este móvil que aún no han llegado (pendiente de envío / no enviado). Repositorio público: sin datos.
+import { useCallback, useEffect, useRef, useState } from 'react'
+import type { SupabaseClient } from '@supabase/supabase-js'
+import { useColaSiHay } from '../lib/cola/ProveedorCola'
+import { TEXTO_ESTADO_FOTO } from '../lib/cola/tipos'
+
+type EquipoJ = { id: number; equipo_id: number | null; modelo: string | null; numero_serie: string | null; cantidad: number }
+type Justificante = { id: number; tipo: 'RECOGIDA' | 'ENTREGA'; fecha: string; firmado: boolean; ruta_storage: string | null
+  motivo_sin_firma: string | null; cantidad_firmada: number; equipos: EquipoJ[]; operacion_clave: string }
+type Carga = { tipo: 'cargando' } | { tipo: 'sin_tabla' } | { tipo: 'error'; mensaje: string } | { tipo: 'ok'; lista: Justificante[] }
+
+const TIPO = { RECOGIDA: 'Recogida', ENTREGA: 'Entrega' } as const
+const fechaCorta = (f: string) => { const [a, m, d] = f.slice(0, 10).split('-'); return `${d}/${m}/${a}` }
+const textoEquipo = (e: EquipoJ) => `${e.modelo ?? (e.equipo_id ? 'Equipo' : 'Sin identificar')}${e.numero_serie ? ` · nº ${e.numero_serie}` : ''}${e.cantidad > 1 ? ` × ${e.cantidad}` : ''}`
+
+export function JustificantesTrabajo({ cliente, trabajoId }: { cliente: SupabaseClient; trabajoId: number }) {
+  const cola = useColaSiHay()
+  const [carga, setCarga] = useState<Carga>({ tipo: 'cargando' })
+  const [firmas, setFirmas] = useState<Record<number, string | { error: string }>>({})
+
+  const leer = useCallback(() => {
+    let vivo = true
+    setCarga({ tipo: 'cargando' })
+    cliente.from('justificantes')
+      .select('id, tipo, fecha, firmado, ruta_storage, motivo_sin_firma, cantidad_firmada, equipos, operacion_clave')
+      .eq('trabajo_id', trabajoId).order('id')
+      .then(({ data, error }) => {
+        if (!vivo) return
+        if (error) {
+          // Sin la migración aplicada todavía: no hay justificantes que enseñar, sin alarma.
+          if (/PGRST205|42P01/.test(`${error.code ?? ''}`) || /does not exist|could not find the table/i.test(error.message)) setCarga({ tipo: 'sin_tabla' })
+          else setCarga({ tipo: 'error', mensaje: error.message })
+          return
+        }
+        setCarga({ tipo: 'ok', lista: (data ?? []) as Justificante[] })
+      }, (e: Error) => vivo && setCarga({ tipo: 'error', mensaje: e.message }))
+    return () => { vivo = false }
+  }, [cliente, trabajoId])
+  // Cuando un justificante de este móvil llega al servidor, se vuelve a leer la lista (pasa de «en este móvil» a registrado).
+  const llegados = (cola?.anotaciones ?? []).filter((a) => a.operacion === 'justificante_registrar'
+    && Number(a.args.trabajo_id) === trabajoId && a.estado === 'REGISTRADA').length
+  useEffect(() => leer(), [leer, llegados])
+
+  // Las URL de las firmas descargadas se liberan al salir.
+  const urls = useRef<string[]>([])
+  useEffect(() => () => { urls.current.forEach((u) => URL.revokeObjectURL?.(u)) }, [])
+
+  async function verFirma(j: Justificante) {
+    if (!j.ruta_storage) return
+    const { data, error } = await cliente.storage.from('firmas').download(j.ruta_storage)
+    if (error || !data) { setFirmas((f) => ({ ...f, [j.id]: { error: error?.message ?? 'No se ha podido descargar' } })); return }
+    const url = URL.createObjectURL(data)
+    urls.current.push(url)
+    setFirmas((f) => ({ ...f, [j.id]: url }))
+  }
+
+  const enServidor = carga.tipo === 'ok' ? new Set(carga.lista.map((j) => j.operacion_clave)) : new Set<string>()
+  const locales = (cola?.anotaciones ?? []).filter((a) => a.operacion === 'justificante_registrar'
+    && Number(a.args.trabajo_id) === trabajoId && a.estado !== 'REGISTRADA' && !enServidor.has(String(a.args.operacion)))
+
+  if (carga.tipo === 'sin_tabla' && locales.length === 0) return null
+  return (
+    <section className="bloque justificantes" aria-labelledby={`justificantes-${trabajoId}`}>
+      <h2 id={`justificantes-${trabajoId}`}>Justificantes</h2>
+      {locales.length > 0 && (
+        <ul className="lista-justificantes" aria-label="Justificantes en este móvil">
+          {locales.map((a) => (
+            <li key={a.clave}>
+              <strong>{a.args.tipo === 'ENTREGA' ? 'Entrega' : 'Recogida'}</strong> · {a.args.firmado ? 'firmado' : `sin firma (${String(a.args.motivo ?? '')})`}
+              {' '}<span className={`insignia ${a.estado === 'RECHAZADA' ? 'insignia-error' : 'insignia-aviso'}`}>{TEXTO_ESTADO_FOTO[a.estado]}</span>
+              {a.estado === 'RECHAZADA' && a.ultimo_error && <div className="error pequeno">{a.ultimo_error}</div>}
+            </li>
+          ))}
+        </ul>
+      )}
+      {carga.tipo === 'cargando' && <p className="suave">Cargando…</p>}
+      {carga.tipo === 'error' && (
+        <p className="error" role="alert">No se han podido leer los justificantes: {carga.mensaje}{' '}
+          <button type="button" className="secundario" onClick={() => leer()}>Reintentar</button></p>
+      )}
+      {carga.tipo === 'ok' && carga.lista.length === 0 && locales.length === 0 && <p className="suave">Todavía no hay justificantes de este trabajo.</p>}
+      {carga.tipo === 'ok' && carga.lista.length > 0 && (
+        <ul className="lista-justificantes" aria-label="Justificantes registrados">
+          {carga.lista.map((j) => {
+            const suma = j.equipos.reduce((s, e) => s + (e.cantidad ?? 1), 0)
+            const firma = firmas[j.id]
+            return (
+              <li key={j.id}>
+                <strong>{TIPO[j.tipo]} del {fechaCorta(j.fecha)}</strong> · {j.firmado ? 'firmado por el cliente' : <>sin firma: {j.motivo_sin_firma}</>}
+                <div className="suave pequeno">{j.equipos.map(textoEquipo).join('; ') || 'Sin equipos'}</div>
+                {suma !== j.cantidad_firmada && (
+                  <p className="aviso pequeno">El cliente vio {j.cantidad_firmada} {j.cantidad_firmada === 1 ? 'equipo' : 'equipos'}; constan {suma} en el registro.</p>
+                )}
+                {j.firmado && (firma == null
+                  ? <button type="button" className="secundario" onClick={() => void verFirma(j)}>Ver firma</button>
+                  : typeof firma === 'string'
+                    ? <img className="firma-imagen" src={firma} alt={`Firma del cliente · ${TIPO[j.tipo].toLowerCase()} del ${fechaCorta(j.fecha)}`} />
+                    : <p className="error pequeno" role="alert">No se ha podido ver la firma: {firma.error}</p>)}
+              </li>
+            )
+          })}
+        </ul>
+      )}
+    </section>
+  )
+}

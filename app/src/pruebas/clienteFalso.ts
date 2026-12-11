@@ -150,6 +150,8 @@ export function clienteFalso(opciones: {
         return { data: { path: ruta }, error: null }
       }),
       createSignedUrl: vi.fn(async (ruta: string) => ({ data: { signedUrl: `https://firmado.invalid/${bucket}/${ruta}` }, error: null })),
+      download: vi.fn(async (ruta: string) => deposito.has(ruta) ? { data: deposito.get(ruta) as Blob, error: null }
+        : { data: null, error: { name: 'StorageApiError', message: 'Object not found' } }),
     }),
   }
   const functions = {

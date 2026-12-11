@@ -365,3 +365,6 @@ label.boton { display: inline-flex; align-items: center; gap: 0.4rem; }
   .campo input, .campo select { min-height: 50px; font-size: 16px; border-radius: 12px; padding: 0 0.75rem; }
   .campo textarea { font-size: 16px; border-radius: 12px; }
 }
+
+/* #311 · plan con trabajo en marcha (en «Planes Mto») */
+.vencimientos .en-marcha { display: block; margin-top: 0.25rem; }

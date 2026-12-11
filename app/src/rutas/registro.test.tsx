@@ -17,11 +17,11 @@ describe('registro de rutas', () => {
   it('el menú de cada rol, en orden', () => {
     const de = (rol: { oficina: boolean; tecnico: boolean; campo?: boolean }) => MENU.filter((m) => veEnlace(m.para, rol)).map((m) => m.texto)
     // En el orden del proceso: qué toca → avisos → pedido → confirmar visitas → salida → ruta → taller; después, consulta y datos.
-    expect(de({ oficina: true, tecnico: false })).toEqual(['Inicio', 'Qué toca', 'Avisos', 'Pedidos', 'Confirmar visitas', 'Salidas', 'Equipos', 'Entregados', 'Revisar', 'Datos'])
+    expect(de({ oficina: true, tecnico: false })).toEqual(['Inicio', 'Planes Mto', 'Avisos', 'Pedidos', 'Confirmar visitas', 'Salidas', 'Equipos', 'Entregados', 'Revisar', 'Datos'])
     expect(de({ oficina: false, tecnico: true })).toEqual(['Ruta del día', 'Taller', 'Equipos', 'Materiales y cargos', 'Enviado'])
     // Administración ve todo, también lo del técnico: ruta del día, taller y lo enviado desde su móvil.
     expect(de({ oficina: true, tecnico: false, campo: true })).toEqual(
-      ['Inicio', 'Qué toca', 'Avisos', 'Pedidos', 'Confirmar visitas', 'Salidas', 'Ruta del día', 'Taller', 'Equipos', 'Entregados', 'Revisar', 'Datos', 'Enviado'])
+      ['Inicio', 'Planes Mto', 'Avisos', 'Pedidos', 'Confirmar visitas', 'Salidas', 'Ruta del día', 'Taller', 'Equipos', 'Entregados', 'Revisar', 'Datos', 'Enviado'])
     expect(MENU.find((m) => m.texto === 'Inicio')).toMatchObject({ a: '/', exacto: true })
   })
 
@@ -29,7 +29,7 @@ describe('registro de rutas', () => {
     render(<MemoryRouter><Marco oficina /></MemoryRouter>)
     const nav = screen.getByRole('navigation', { name: 'Principal' })
     expect(within(nav).getAllByRole('link').map((a) => [a.textContent, a.getAttribute('href')])).toEqual(
-      [['Inicio', '/'], ['Qué toca', '/vencimientos'], ['Avisos', '/avisos'], ['Pedidos', '/pedidos'], ['Confirmar visitas', '/llamadas'], ['Salidas', '/salidas'], ['Equipos', '/equipos'], ['Entregados', '/entregados'], ['Revisar', '/centros-revisar'], ['Datos', '/datos']])
+      [['Inicio', '/'], ['Planes Mto', '/vencimientos'], ['Avisos', '/avisos'], ['Pedidos', '/pedidos'], ['Confirmar visitas', '/llamadas'], ['Salidas', '/salidas'], ['Equipos', '/equipos'], ['Entregados', '/entregados'], ['Revisar', '/centros-revisar'], ['Datos', '/datos']])
   })
 
   it('cada enlace del menú lleva su nota breve, como descripción accesible (ratón y teclado)', () => {

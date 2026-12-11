@@ -66,11 +66,15 @@ Encargo de administración del 11/12/2026. Este documento recoge **dónde se asi
     - Datos › Planes: «Técnico predeterminado de la empresa», que solo cambia administración;
     - Trabajos: «Asignar técnico» en los abiertos sin técnico;
     - Preparar salida: el predeterminado primero.
-- **Pendiente, sin implementar aún** (se puede añadir si administración lo quiere):
-  - elegir otro técnico en el momento de crear el trabajo, en Pedidos y en el aviso de reparación (hoy se ve a quién irá en la ficha del plan y se puede asignar en Trabajos si quedó sin técnico);
-  - el aviso «Trabajo asignado a otro técnico» en las paradas de una salida.
-
-  Con un solo técnico activo, ninguno de los dos cambia nada.
+- **Corrección tras el dictamen sobre 5d30a64:**
+  - La previsión (`fn_tecnico_para_plan`) solo la consultan oficina y administración, con los mismos permisos que la ficha del plan. El técnico y quien no tiene perfil la reciben rechazada.
+  - La asignación automática usa una función interna, `fn_tecnico_previsto`, que no depende de quién abre el trabajo.
+  - **Elección explícita al abrir**, con el selector «Técnico del trabajo»:
+    - en **Pedidos**, va un `tecnico_id` en cada pedido de `fn_pedidos_preparar`;
+    - en el **aviso de reparación**, va `p_tecnico_id` en `fn_aviso_registrar`;
+    - la elección manda (origen `ELEGIDO`), tiene que ser un técnico activo y una incidencia no la admite;
+    - en «Automático» no se envía nada y se aplica la regla, incluido el único técnico activo.
+- **Pendiente:** el aviso «Trabajo asignado a otro técnico» en las paradas de una salida. Con un solo técnico activo, no cambia nada.
 
 ### Preguntas que se hicieron
 1. **Trabajos que abre el propio técnico (T3):** ¿siguen asignados a él aunque el plan tenga otro técnico habitual? Propuesta: **sí**, como ahora.

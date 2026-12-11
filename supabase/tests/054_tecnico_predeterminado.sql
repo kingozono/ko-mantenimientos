@@ -1,7 +1,7 @@
 -- Encargo #306 · Técnico habitual y predeterminado. Solo usuarios y datos ficticios (cliente 9001).
 begin;
 create extension if not exists pgtap with schema extensions;
-select plan(24);
+select plan(33);
 
 insert into auth.users (id) values ('00000000-0000-0000-0000-0000000054a1'), ('00000000-0000-0000-0000-0000000054a2'),
   ('00000000-0000-0000-0000-0000000054a3'), ('00000000-0000-0000-0000-0000000054a4'), ('00000000-0000-0000-0000-0000000054a5');
@@ -15,6 +15,8 @@ insert into public.clientes (codigo_erp, nombre) values ('9001', 'Cliente fictic
 insert into public.centros (cliente_id, numero) select id, '01' from public.clientes;
 insert into public.planes (id, centro_id, periodicidad_meses)
 select '9001-01-' || lpad(n::text, 2, '0'), c.id, 12 from public.centros c cross join generate_series(1, 9) n;
+insert into public.planes (id, centro_id, periodicidad_meses)
+select '9001-01-' || (10 + n), c.id, 12 from public.centros c cross join generate_series(1, 6) n;
 
 create temp table k (n text primary key, v text);
 grant all on k to authenticated;
@@ -27,6 +29,13 @@ create function pg_temp.abrir(p_clave text, p_plan text) returns bigint language
 create function pg_temp.tec(p_trabajo text) returns text language sql security definer as $$
   select coalesce(right(t.tecnico_id::text, 2), '-') || ' ' || coalesce(t.tecnico_origen, '-')
   from public.trabajos t where t.id = (select v from k where n = p_trabajo)::bigint $$;
+create function pg_temp.tecp(p_plan text) returns text language sql security definer as $$
+  select coalesce(right(t.tecnico_id::text, 2), '-') || ' ' || coalesce(t.tecnico_origen, '-')
+  from public.trabajos t where t.plan_id = p_plan and t.estado = 'ABIERTO' $$;
+create function pg_temp.pedido(p_plan text, p_tecnico text default null) returns jsonb language sql as $$
+  select jsonb_build_array(jsonb_build_object('plan_id', p_plan, 'lineas', jsonb_build_array(
+    jsonb_build_object('referencia', 'ART-1', 'descripcion', 'Mantenimiento ficticio', 'cantidad_centesimas', 100, 'pvp_centimos', 1000)))
+    || case when p_tecnico is null then '{}'::jsonb else jsonb_build_object('tecnico_id', p_tecnico) end) $$;
 create function pg_temp.ofi() returns void language sql as $$ select pg_temp.como('00000000-0000-0000-0000-0000000054a1') $$;
 create function pg_temp.adm() returns void language sql as $$ select pg_temp.como('00000000-0000-0000-0000-0000000054a2') $$;
 
@@ -87,6 +96,37 @@ select pg_temp.adm();
 insert into k values ('quitar_pred', pg_temp.intentar($$ select public.fn_ajuste_tecnico_predeterminado('00000000-0000-0000-0000-000000054c11', null) $$));
 select pg_temp.ofi();
 insert into k values ('w7', pg_temp.abrir('00000000-0000-0000-0000-000000054b07', '9001-01-07')::text);
+
+-- ===== P1 sobre 5d30a64 · la previsión, solo para quien ve la ficha del plan (oficina y administración) =====
+reset role;
+update public.usuarios set activo = true where id = '00000000-0000-0000-0000-0000000054a3';   -- dos técnicos activos otra vez
+insert into auth.users (id) values ('00000000-0000-0000-0000-0000000054a6');                   -- sin perfil
+set local role authenticated;
+select pg_temp.como('00000000-0000-0000-0000-0000000054a4');
+insert into k values ('prev_tec', pg_temp.intentar($$ select public.fn_tecnico_para_plan('9001-01-11') $$));
+select pg_temp.como('00000000-0000-0000-0000-0000000054a6');
+insert into k values ('prev_sin', pg_temp.intentar($$ select public.fn_tecnico_para_plan('9001-01-11') $$));
+select pg_temp.ofi();
+insert into k values ('prev_ofi', pg_temp.intentar($$ select public.fn_tecnico_para_plan('9001-01-11') $$));
+
+-- ===== Elección explícita al abrir: Pedidos y aviso de reparación =====
+insert into k values ('ped_inactivo', pg_temp.intentar($$ select * from public.fn_pedidos_preparar('00000000-0000-0000-0000-000000054d01',
+  pg_temp.pedido('9001-01-11', '00000000-0000-0000-0000-0000000054a5'), date '2026-12-11') $$));
+insert into k values ('ped_elegido', pg_temp.intentar($$ select * from public.fn_pedidos_preparar('00000000-0000-0000-0000-000000054d02',
+  pg_temp.pedido('9001-01-12', '00000000-0000-0000-0000-0000000054a3'), date '2026-12-11') $$));
+insert into k values ('rep_elegido', pg_temp.intentar($$ select public.fn_aviso_registrar('00000000-0000-0000-0000-000000054d03', 'REPARACION',
+  '9001-01-13', null, null, null, 'No enciende', null, 'OFICINA', '00000000-0000-0000-0000-0000000054a3') $$));
+insert into k values ('inc_tecnico', pg_temp.intentar($$ select public.fn_aviso_registrar('00000000-0000-0000-0000-000000054d04', 'INCIDENCIA',
+  '9001-01-14', null, null, null, 'Hace ruido', null, 'OFICINA', '00000000-0000-0000-0000-0000000054a3') $$));
+-- Sin elegir y con UN solo técnico activo: automático, por los dos caminos.
+reset role;
+update public.usuarios set activo = false where id = '00000000-0000-0000-0000-0000000054a3';
+set local role authenticated;
+select pg_temp.ofi();
+insert into k values ('ped_auto', pg_temp.intentar($$ select * from public.fn_pedidos_preparar('00000000-0000-0000-0000-000000054d05',
+  pg_temp.pedido('9001-01-15'), date '2026-12-11') $$));
+insert into k values ('rep_auto', pg_temp.intentar($$ select public.fn_aviso_registrar('00000000-0000-0000-0000-000000054d06', 'REPARACION',
+  '9001-01-16', null, null, null, 'No enciende') $$));
 reset role;
 
 select is((select v from k where n = 'prev_ninguno'), 'NINGUNO', '1. dos técnicos activos y nada configurado: el plan no tiene técnico propuesto (w1 queda sin técnico)');
@@ -115,6 +155,17 @@ select is((select v from k where n = 'quitar_pred'), 'ok', '22. administración 
 select is(pg_temp.tec('w7'), 'a4 UNICO_ACTIVO', '23. un único técnico activo y sin predeterminado: ese, sin configurar nada');
 select is(pg_temp.tec('w2') || ' / ' || pg_temp.tec('w3'), 'a4 PREDETERMINADO / a3 HABITUAL',
   '24. nada retroactivo: quitar el predeterminado o desactivar al habitual no cambia los trabajos ya abiertos (y w1 seguía sin técnico hasta asignarlo, prueba 17)');
+
+select is((select v from k where n = 'prev_tec'), 'Solo oficina y administración consultan el técnico previsto', '25. el técnico no consulta la previsión');
+select is((select v from k where n = 'prev_sin'), 'Solo oficina y administración consultan el técnico previsto', '26. sin perfil activo, tampoco');
+select is((select v from k where n = 'prev_ofi'), 'ok', '27. la oficina sí (la asignación automática no depende de esto: pruebas 8, 11 y 23)');
+select is((select v from k where n = 'ped_inactivo') || ' / ' || coalesce(pg_temp.tecp('9001-01-11'), 'ningún trabajo'), 'Elige un técnico activo / ningún trabajo',
+  '28. Pedidos con un técnico inactivo: se rechaza y no abre nada') ;
+select is(pg_temp.tecp('9001-01-12'), 'a3 ELEGIDO', '29. Pedidos con técnico elegido: manda sobre la regla automática');
+select is(pg_temp.tecp('9001-01-13'), 'a3 ELEGIDO', '30. aviso de reparación con técnico elegido');
+select is((select v from k where n = 'inc_tecnico'), 'Solo una reparación abre trabajo: no se elige técnico', '31. una incidencia no lleva técnico');
+select is(pg_temp.tecp('9001-01-15'), 'a4 UNICO_ACTIVO', '32. Pedidos sin elegir, con un único técnico activo: ese, automático');
+select is(pg_temp.tecp('9001-01-16'), 'a4 UNICO_ACTIVO', '33. aviso de reparación sin elegir, con un único técnico activo: ese, automático');
 
 select * from finish();
 rollback;

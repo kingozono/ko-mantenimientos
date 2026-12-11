@@ -9,6 +9,7 @@ import type { Perfil } from '../lib/sesion'
 import { TituloSeccion } from '../componentes/ui/Seccion'
 import { Insignia, type TonoInsignia } from '../componentes/ui/Piezas'
 import { hoyEnEspana } from '../lib/fechas'
+import { TecnicoAlAbrir } from '../componentes/Tecnicos'
 import { ClaveGuardado, GuardadoPendiente, esRechazoDefinitivo, textoError } from '../lib/escritura'
 import {
   DESCRIPCION_POR_DEFECTO, PAGINA_FICHEROS, TEXTO_ESTADO_FICHERO, aPedidos, cargarPreparacion, confirmarRevision, contenidoFichero,
@@ -20,7 +21,7 @@ import {
 
 const fechaCorta = (d: string) => d.slice(0, 10).split('-').reverse().join('/')
 const fechaHora = (iso: string) => new Date(iso).toLocaleString('es-ES', { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' })
-type Borrador = { pedidos: PedidoBorrador[]; fecha: string }
+type Borrador = { pedidos: PedidoBorrador[]; fecha: string; tecnico?: string }
 
 // ============================================================================ preparar
 
@@ -33,6 +34,8 @@ export function PrepararPedidos({ cliente, perfil }: { cliente: SupabaseClient; 
   const pendiente = clave.pendiente()
   const [pedidos, setPedidos] = useState<PedidoBorrador[] | null>(pendiente?.pedidos ?? null)
   const [fecha, setFecha] = useState(pendiente?.fecha ?? hoyEnEspana())
+  // #306: técnico para los trabajos que se abren (vacío = automático, según cada plan).
+  const [tecnico, setTecnico] = useState(pendiente?.tecnico ?? '')
   const [sinConfirmar, setSinConfirmar] = useState(pendiente != null)
   const [carga, setCarga] = useState<string | null>(null)
   const [ocupado, setOcupado] = useState(false)
@@ -60,12 +63,13 @@ export function PrepararPedidos({ cliente, perfil }: { cliente: SupabaseClient; 
     ev.preventDefault()
     setError(null)
     if (!pedidos) return
-    const r0 = aPedidos(pedidos)
-    if ('error' in r0) { setError(r0.error); return }
+    const r1 = aPedidos(pedidos)
+    if ('error' in r1) { setError(r1.error); return }
+    const r0 = tecnico ? { pedidos: r1.pedidos.map((p) => ({ ...p, tecnico_id: tecnico })) } : r1
     if (!fecha) { setError('Falta la fecha del pedido.'); return }
     let k: string
     try {
-      k = clave.para(JSON.stringify([r0.pedidos, fecha]), { pedidos, fecha })
+      k = clave.para(JSON.stringify([r0.pedidos, fecha]), { pedidos, fecha, ...(tecnico ? { tecnico } : {}) })
     } catch (e) {
       if (e instanceof GuardadoPendiente) { setSinConfirmar(true); setError(e.message); return }
       throw e
@@ -172,6 +176,8 @@ export function PrepararPedidos({ cliente, perfil }: { cliente: SupabaseClient; 
             </fieldset>
           ))}
           </fieldset>
+          <TecnicoAlAbrir cliente={cliente} planId={pedidos.length === 1 ? pedidos[0].plan_id : null} valor={tecnico} cambiar={setTecnico}
+            deshabilitado={sinConfirmar || ocupado} />
           {error && <p className="error" role="alert">{error}</p>}
           <div className="botones">
             <button type="submit" disabled={ocupado}>

@@ -27,13 +27,14 @@ alter table public.planes add column tecnico_habitual_id uuid references public.
 create index planes_tecnico_habitual_id_idx on public.planes (tecnico_habitual_id);
 
 alter table public.trabajos add column tecnico_origen text
-  check (tecnico_origen in ('PROPIO', 'HABITUAL', 'PREDETERMINADO', 'UNICO_ACTIVO', 'ASIGNADO'));
+  check (tecnico_origen in ('PROPIO', 'ELEGIDO', 'HABITUAL', 'PREDETERMINADO', 'UNICO_ACTIVO', 'ASIGNADO'));
 comment on column public.trabajos.tecnico_origen is
   'De dónde salió el técnico del trabajo (#306). Nulo en los trabajos anteriores y en los que quedan sin técnico.';
 
 -- ---------------------------------------------------------------------------- Técnico que se usará en un plan
--- Lo consultan la app (para mostrar «se asignará a…») y el disparador al abrir un trabajo.
-create function public.fn_tecnico_para_plan(p_plan_id text, out tecnico_id uuid, out origen text)
+-- Interna: la usa el disparador al abrir un trabajo (sin comprobar quién llama: la asignación automática no
+-- depende del perfil de quien abre). La app consulta la previsión con fn_tecnico_para_plan (más abajo).
+create function public.fn_tecnico_previsto(p_plan_id text, out tecnico_id uuid, out origen text)
 language plpgsql stable security definer set search_path = '' as $$
 declare v uuid; n int;
 begin
@@ -50,6 +51,20 @@ begin
     if n = 1 then tecnico_id := v; origen := 'UNICO_ACTIVO'; return; end if;
   end if;
   tecnico_id := null; origen := 'NINGUNO';
+end $$;
+revoke all on function public.fn_tecnico_previsto(text) from public, anon, authenticated;
+
+-- Previsión para la app (ficha del plan, Pedidos, aviso de reparación): mismos permisos que la ficha del plan,
+-- solo oficina y administración (P1 sobre 5d30a64). El técnico y quien no tiene perfil activo no la consultan.
+create function public.fn_tecnico_para_plan(p_plan_id text, out tecnico_id uuid, out origen text)
+language plpgsql stable security definer set search_path = '' as $$
+declare r record;
+begin
+  if auth.uid() is not null and not public.fn_es_oficina() then
+    raise exception 'Solo oficina y administración consultan el técnico previsto';
+  end if;
+  select * into r from public.fn_tecnico_previsto(p_plan_id);
+  tecnico_id := r.tecnico_id; origen := r.origen;
 end $$;
 revoke all on function public.fn_tecnico_para_plan(text) from public, anon;
 grant execute on function public.fn_tecnico_para_plan(text) to authenticated;
@@ -73,7 +88,7 @@ begin
     end if;
   end if;
   if new.tecnico_id is null then
-    select * into r from public.fn_tecnico_para_plan(new.plan_id);
+    select * into r from public.fn_tecnico_previsto(new.plan_id);
     if r.tecnico_id is not null then
       new.tecnico_id := r.tecnico_id;
       new.tecnico_origen := r.origen;
@@ -159,3 +174,218 @@ begin
 end $$;
 revoke all on function public.fn_trabajo_asignar(uuid, bigint, uuid, uuid, text) from public, anon;
 grant execute on function public.fn_trabajo_asignar(uuid, bigint, uuid, uuid, text) to authenticated;
+
+-- ---------------------------------------------------------------------------- Elección explícita al abrir
+-- Pedidos (fn_pedidos_preparar, «tecnico_id» en cada pedido) y aviso de reparación (fn_aviso_registrar,
+-- p_tecnico_id): si la oficina elige un técnico, manda sobre la regla automática (P1 sobre 5d30a64). Sin elegir,
+-- se queda la automática (habitual, predeterminado o único técnico activo). Interna.
+create function public.fn_trabajo_poner_elegido(p_trabajo_id bigint, p_tecnico_id uuid) returns void
+language plpgsql security definer set search_path = '' as $$
+begin
+  if p_tecnico_id is null then return; end if;
+  perform public.fn_tecnico_activo_o_nulo(p_tecnico_id);
+  update public.trabajos set tecnico_id = p_tecnico_id, tecnico_origen = 'ELEGIDO'
+   where id = p_trabajo_id and tecnico_id is distinct from p_tecnico_id;
+end $$;
+revoke all on function public.fn_trabajo_poner_elegido(bigint, uuid) from public, anon, authenticated;
+
+-- Aviso de reparación con técnico elegido. Mismo cuerpo que en 20261202210000_avisos.sql más p_tecnico_id
+-- (al final y opcional: las llamadas de siempre siguen valiendo). La huella solo cambia si se elige técnico.
+drop function public.fn_aviso_registrar(uuid, text, text, bigint, text, text, text, uuid, text);
+create function public.fn_aviso_registrar(
+  p_clave uuid, p_tipo text, p_plan_id text, p_centro_id bigint, p_quien_llama text, p_telefono text,
+  p_descripcion text, p_autor uuid default null, p_origen text default 'OFICINA', p_tecnico_id uuid default null
+)
+returns bigint
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  v_prev    text;
+  v_quien   record;
+  v_centro  bigint;
+  v_trabajo bigint;
+  v_id      bigint;
+  v_huella  text := md5((jsonb_build_array('aviso_registrar', p_tipo, p_plan_id, p_centro_id, p_quien_llama,
+                                           p_telefono, p_descripcion)
+                         || case when p_tecnico_id is null then '[]'::jsonb else jsonb_build_array(p_tecnico_id) end)::text);
+begin
+  v_prev := public.fn_dato_reintento(p_clave, 'aviso_registrar', v_huella);
+  if v_prev is not null then
+    return v_prev::bigint;
+  end if;
+  select * into v_quien from public.fn_autor_rol(p_autor);
+  if v_quien.rol is null or v_quien.rol not in ('administracion', 'oficina') then
+    raise exception 'Solo oficina y administración registran avisos';
+  end if;
+  if p_tipo is null or p_tipo not in ('INCIDENCIA', 'PEDIDO_MANTENIMIENTO', 'REPARACION', 'PRESUPUESTO') then
+    raise exception 'Tipo de aviso desconocido: %', coalesce(p_tipo, '?');
+  end if;
+  if nullif(btrim(p_descripcion), '') is null then
+    raise exception 'Falta la descripción del aviso';
+  end if;
+  if p_tecnico_id is not null then
+    if p_tipo <> 'REPARACION' then
+      raise exception 'Solo una reparación abre trabajo: no se elige técnico';
+    end if;
+    perform public.fn_tecnico_activo_o_nulo(p_tecnico_id);
+  end if;
+
+  if p_plan_id is not null then
+    select p.centro_id into v_centro from public.planes p where p.id = p_plan_id;
+    if not found then
+      raise exception 'El plan % no existe', p_plan_id;
+    end if;
+    if p_centro_id is not null and p_centro_id <> v_centro then
+      raise exception 'El plan % no es de ese centro', p_plan_id;
+    end if;
+  else
+    if p_tipo = 'REPARACION' then
+      raise exception 'Una reparación necesita el plan';
+    end if;
+    -- Una incidencia o un pedido de mantenimiento cuentan en vencimientos: sin plan no tendrían efecto.
+    if p_tipo in ('INCIDENCIA', 'PEDIDO_MANTENIMIENTO') then
+      raise exception 'Una incidencia o un pedido de mantenimiento necesitan el plan';
+    end if;
+    select t.id into v_centro from public.centros t where t.id = p_centro_id;
+    if v_centro is null then
+      raise exception 'Hay que indicar el plan o el centro';
+    end if;
+  end if;
+
+  -- Reparación: abre el trabajo (con su propia clave, derivada de la del aviso: un reintento no duplica).
+  if p_tipo = 'REPARACION' then
+    v_trabajo := public.fn_trabajo_abrir(md5(p_clave::text || '|trabajo')::uuid, p_plan_id, 'REPARACION',
+                                         'SIN_CANTIDAD', null, btrim(p_descripcion), '{}', v_quien.autor, p_origen);
+    perform public.fn_trabajo_poner_elegido(v_trabajo, p_tecnico_id);
+  end if;
+
+  insert into public.avisos (tipo, centro_id, plan_id, quien_llama, telefono, descripcion, trabajo_id, autor)
+  values (p_tipo, v_centro, p_plan_id, nullif(btrim(p_quien_llama), ''), nullif(btrim(p_telefono), ''),
+          btrim(p_descripcion), v_trabajo, v_quien.autor)
+  returning id into v_id;
+
+  perform public.fn_evento_registrar(
+    p_clave, 'aviso_registrar', 'avisos', v_id::text,
+    jsonb_build_object('tipo', p_tipo, 'plan_id', p_plan_id, 'centro_id', v_centro, 'trabajo_id', v_trabajo,
+                       'tecnico_elegido', p_tecnico_id, 'peticion', v_huella),
+    p_origen, v_quien.autor);
+  return v_id;
+end;
+$$;
+revoke all on function public.fn_aviso_registrar(uuid, text, text, bigint, text, text, text, uuid, text, uuid) from public, anon;
+grant execute on function public.fn_aviso_registrar(uuid, text, text, bigint, text, text, text, uuid, text, uuid) to authenticated;
+
+-- Pedidos con técnico elegido por pedido («tecnico_id», opcional). Mismo cuerpo que en
+-- 20261203190500_baja_heredada.sql más esas dos líneas; la firma y los permisos no cambian. La huella del lote
+-- ya incluye p_pedidos (y con él el técnico elegido).
+create or replace function public.fn_pedidos_preparar(
+  p_clave uuid, p_pedidos jsonb, p_fecha date, p_autor uuid default null
+)
+returns table (fichero_id bigint, nombre_fichero text, contenido bytea)
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  v_quien    record;
+  v_p        jsonb;
+  v_plan     text;
+  v_trabajo  bigint;
+  v_ids      bigint[] := '{}';
+  v_cant     integer;
+  v_huella   text;
+  v_ev       public.eventos;
+  v_lote     uuid;
+begin
+  if p_clave is null then
+    raise exception 'Falta la clave de la operación';
+  end if;
+  v_lote := md5(p_clave::text || '|lote')::uuid;
+  select * into v_quien from public.fn_autor_rol(p_autor);
+  if v_quien.rol is null or v_quien.rol not in ('administracion', 'oficina') then
+    raise exception 'Solo oficina y administración preparan pedidos';
+  end if;
+  if jsonb_typeof(p_pedidos) is distinct from 'array' or jsonb_array_length(p_pedidos) = 0 then
+    raise exception 'No hay pedidos que preparar';
+  end if;
+  if (select count(distinct x ->> 'plan_id') from jsonb_array_elements(p_pedidos) x) <> jsonb_array_length(p_pedidos) then
+    raise exception 'Hay planes repetidos';
+  end if;
+
+  -- Serializa: primero por clave del lote (un reintento simultáneo espera y recibe el mismo
+  -- fichero) y después por plan, en orden (dos lotes distintos con el mismo plan no chocan en el
+  -- índice de trabajos abiertos: el segundo ve el trabajo y recibe el mensaje claro). Revisión de #124.
+  perform pg_catalog.pg_advisory_xact_lock(pg_catalog.hashtextextended('pedidos_preparar|' || v_lote::text, 0));
+  perform pg_catalog.pg_advisory_xact_lock(pg_catalog.hashtextextended('pedidos_plan|' || t.plan, 0))
+  from (select distinct e ->> 'plan_id' as plan from jsonb_array_elements(p_pedidos) e order by 1) t;
+
+  -- Reintento del lote: solo si es idéntico (autor, operación y huella de toda la petición).
+  -- La clave del lote se registra al final, en la misma transacción que el fichero; si p_clave ya
+  -- existe sin ella, se usó para otra operación. Nada se abre antes de esta comprobación.
+  v_huella := md5(jsonb_build_array('pedidos_preparar', p_pedidos, p_fecha)::text);
+  select * into v_ev from public.eventos e where e.clave_operacion = v_lote;
+  if found then
+    if v_ev.autor is distinct from v_quien.autor or v_ev.tipo is distinct from 'pedidos_preparar'
+       or v_ev.datos ->> 'peticion' is distinct from v_huella then
+      raise exception 'La clave % ya se usó con otros datos', p_clave;
+    end if;
+    select array_agg(x::bigint order by o) into v_ids
+    from jsonb_array_elements_text(v_ev.datos -> 'trabajo_ids') with ordinality as t(x, o);
+    return query select * from public.fn_pedidos_generar(p_clave, v_ids, p_fecha, '', 0, v_quien.autor);
+    return;
+  end if;
+  if exists (select 1 from public.eventos e where e.clave_operacion = p_clave) then
+    raise exception 'La clave % ya se usó con otros datos', p_clave;
+  end if;
+
+  -- Primero se comprueba todo; así un pedido mal no deja trabajos abiertos a medias ni errores técnicos.
+  for v_p in select x from jsonb_array_elements(p_pedidos) x loop
+    v_plan := v_p ->> 'plan_id';
+    perform public.fn_plan_exigir_activo(v_plan);
+    -- #306: técnico elegido para el trabajo de este pedido (opcional): tiene que ser un técnico activo.
+    perform public.fn_tecnico_activo_o_nulo(nullif(v_p ->> 'tecnico_id', '')::uuid);
+    if jsonb_typeof(v_p -> 'lineas') is distinct from 'array' or jsonb_array_length(v_p -> 'lineas') = 0 then
+      raise exception 'El pedido del plan % necesita al menos una línea', coalesce(v_plan, '?');
+    end if;
+    if exists (
+      select 1 from jsonb_to_recordset(v_p -> 'lineas') as x(referencia text, cantidad_centesimas integer, pvp_centimos integer)
+      where nullif(btrim(x.referencia), '') is null or x.cantidad_centesimas is null or x.cantidad_centesimas <= 0
+         or x.pvp_centimos is null or x.pvp_centimos < 0
+    ) then
+      raise exception 'Cada línea necesita referencia, cantidad mayor que 0 y precio (0 o más)';
+    end if;
+    if not exists (select 1 from public.eventos e
+                   where e.clave_operacion = md5(p_clave::text || '|trabajo|' || coalesce(v_plan, ''))::uuid)
+       and exists (select 1 from public.trabajos w
+                   where w.plan_id = v_plan and w.tipo = 'MANTENIMIENTO' and w.estado = 'ABIERTO') then
+      raise exception 'El plan % ya tiene un trabajo de mantenimiento abierto: prepara su pedido desde ese trabajo', v_plan;
+    end if;
+  end loop;
+
+  for v_p in select x from jsonb_array_elements(p_pedidos) x loop
+    v_plan := v_p ->> 'plan_id';
+    -- Alcance: la suma de unidades de las líneas, si son enteras; si no, sin cantidad.
+    select case when bool_and(l.cantidad_centesimas % 100 = 0) then sum(l.cantidad_centesimas) / 100 end
+      into v_cant
+    from jsonb_to_recordset(coalesce(v_p -> 'lineas', '[]')) as l(cantidad_centesimas integer);
+    v_trabajo := public.fn_trabajo_abrir(
+      md5(p_clave::text || '|trabajo|' || coalesce(v_plan, ''))::uuid, v_plan, 'MANTENIMIENTO',
+      case when v_cant is null then 'SIN_CANTIDAD' else 'CANTIDAD' end, v_cant::integer, null, '{}',
+      v_quien.autor, 'OFICINA');
+    perform public.fn_trabajo_poner_elegido(v_trabajo, nullif(v_p ->> 'tecnico_id', '')::uuid);
+    perform public.fn_pedido_lineas_guardar(
+      md5(p_clave::text || '|lineas|' || coalesce(v_plan, ''))::uuid, v_trabajo, v_p -> 'lineas',
+      v_p ->> 'su_pedido', v_quien.autor, 'OFICINA');
+    v_ids := v_ids || v_trabajo;
+  end loop;
+
+  return query select * from public.fn_pedidos_generar(p_clave, v_ids, p_fecha, '', 0, v_quien.autor);
+  perform public.fn_evento_registrar(
+    v_lote, 'pedidos_preparar', 'pedidos_ficheros', array_to_string(v_ids, ','),
+    jsonb_build_object('peticion', v_huella, 'trabajo_ids', to_jsonb(v_ids), 'fecha', p_fecha),
+    'OFICINA', v_quien.autor);
+end;
+$$;
+

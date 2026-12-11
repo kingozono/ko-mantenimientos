@@ -101,7 +101,9 @@ export function buscarDestinos(destinos: Destino[], texto: string, max = 20): De
   return destinos.filter((d) => palabras.every((p) => d.busqueda.includes(p))).slice(0, max)
 }
 
-export type NuevoAviso = { tipo: TipoAviso; destino: Destino; quien_llama: string; telefono: string; descripcion: string }
+export type NuevoAviso = { tipo: TipoAviso; destino: Destino; quien_llama: string; telefono: string; descripcion: string
+  /** #306: técnico elegido para el trabajo de una reparación (si no, el automático). */
+  tecnico_id?: string | null }
 
 /** Comprueba lo que exige la base de datos antes de enviar. */
 export function validarAviso(a: Partial<NuevoAviso>): string | null {
@@ -119,6 +121,8 @@ export function argsRegistrar(clave: string, a: NuevoAviso) {
   return {
     p_clave: clave, p_tipo: a.tipo, p_plan_id: a.destino.plan_id, p_centro_id: a.destino.centro_id,
     p_quien_llama: a.quien_llama.trim() || null, p_telefono: a.telefono.trim() || null, p_descripcion: a.descripcion.trim(),
+    // Solo si se elige: así las bases sin #306 siguen recibiendo la llamada de siempre.
+    ...(a.tipo === 'REPARACION' && a.tecnico_id ? { p_tecnico_id: a.tecnico_id } : {}),
   }
 }
 

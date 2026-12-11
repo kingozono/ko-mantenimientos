@@ -3,7 +3,8 @@ import { describe, expect, it } from 'vitest'
 import { render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { clienteFalso } from '../pruebas/clienteFalso'
-import { AsignarTecnico, TecnicoHabitual, TecnicoPredeterminado } from './Tecnicos'
+import { AsignarTecnico, TecnicoAlAbrir, TecnicoHabitual, TecnicoPredeterminado } from './Tecnicos'
+import { argsRegistrar } from '../lib/avisos'
 import type { Perfil } from '../lib/sesion'
 
 const YO = '00000000-0000-4000-8000-000000000001'
@@ -85,5 +86,29 @@ describe('#306 · técnico del plan, predeterminado y asignación', () => {
       <TecnicoPredeterminado cliente={f.cliente} perfil={perfil('administracion')} /></>)
     await new Promise((r) => setTimeout(r, 50))
     expect(container).toBeEmptyDOMElement()
+  })
+
+  it('al abrir un trabajo: «Automático» dice a quién irá y se puede elegir otro técnico activo', async () => {
+    const { f } = montar({ tecnicos: [TA, TB], prevision: { tecnico_id: TA, origen: 'HABITUAL' } })
+    let elegido = ''
+    render(<TecnicoAlAbrir cliente={f.cliente} planId="9001-01-01" valor="" cambiar={(v) => { elegido = v }} />)
+    const sel = await screen.findByLabelText('Técnico del trabajo')
+    expect(within(sel).getAllByRole('option').map((o) => o.textContent)).toEqual(['Automático: Técnico ficticio A', 'Técnico ficticio A', 'Técnico ficticio B'])
+    await userEvent.selectOptions(sel, TB)
+    expect(elegido).toBe(TB)
+  })
+
+  it('al abrir sin la parte de #306 en la base: no se muestra el selector', async () => {
+    const { f } = montar({ sinBase: true })
+    const { container } = render(<TecnicoAlAbrir cliente={f.cliente} planId="9001-01-01" valor="" cambiar={() => undefined} />)
+    await new Promise((r) => setTimeout(r, 50))
+    expect(container).toBeEmptyDOMElement()
+  })
+
+  it('aviso: el técnico elegido solo se envía en una reparación (si no, la llamada de siempre)', () => {
+    const base = { destino: { plan_id: '9001-01-01', centro_id: 1, texto: '' }, quien_llama: '', telefono: '', descripcion: 'No enciende' } as never
+    expect(argsRegistrar('k', { ...(base as object), tipo: 'REPARACION', tecnico_id: TB } as never)).toMatchObject({ p_tecnico_id: TB })
+    expect(argsRegistrar('k', { ...(base as object), tipo: 'REPARACION', tecnico_id: null } as never)).not.toHaveProperty('p_tecnico_id')
+    expect(argsRegistrar('k', { ...(base as object), tipo: 'INCIDENCIA', tecnico_id: TB } as never)).not.toHaveProperty('p_tecnico_id')
   })
 })

@@ -9,6 +9,7 @@ import type { Perfil } from '../lib/sesion'
 import { TituloSeccion } from '../componentes/ui/Seccion'
 import { Insignia, type TonoInsignia } from '../componentes/ui/Piezas'
 import { hoyEnEspana } from '../lib/fechas'
+import { TecnicoAlAbrir } from '../componentes/Tecnicos'
 import { ClaveGuardado, GuardadoPendiente, esRechazoDefinitivo, textoError } from '../lib/escritura'
 import {
   EFECTO_TIPO, TEXTO_TIPO, TIPOS_AVISO, TIPOS_EDITABLES, antiguedad, buscarDestinos, cambiosAviso, cargarDestinos, cerrar, editar, leerAvisos,
@@ -226,6 +227,7 @@ function NuevoAviso({ cliente, perfil, planInicial, alCancelar, alRegistrar }: {
   const [quien, setQuien] = useState(pendiente?.quien_llama ?? '')
   const [telefono, setTelefono] = useState(pendiente?.telefono ?? '')
   const [descripcion, setDescripcion] = useState(pendiente?.descripcion ?? '')
+  const [tecnicoElegido, setTecnicoElegido] = useState(pendiente?.tecnico_id ?? '')
   const [sinConfirmar, setSinConfirmar] = useState(pendiente != null)
   const [ocupado, setOcupado] = useState(false)
   const [error, setError] = useState<string | null>(null)
@@ -247,11 +249,12 @@ function NuevoAviso({ cliente, perfil, planInicial, alCancelar, alRegistrar }: {
     setError(null)
     // Sin confirmar: se repite EXACTAMENTE el envío pendiente (el formulario está fijo).
     const datos = sinConfirmar && pendiente ? pendiente
-      : { tipo: tipo || undefined, destino: destino ?? undefined, quien_llama: quien, telefono, descripcion }
+      : { tipo: tipo || undefined, destino: destino ?? undefined, quien_llama: quien, telefono, descripcion, tecnico_id: tecnicoElegido || null }
     const mal = validarAviso(datos)
     if (mal || !datos.tipo || !datos.destino) { setError(mal); return }
-    const a: NuevoAvisoDatos = { tipo: datos.tipo, destino: datos.destino, quien_llama: datos.quien_llama, telefono: datos.telefono, descripcion: datos.descripcion }
-    const huella = JSON.stringify([a.tipo, a.destino.plan_id, a.destino.centro_id, a.quien_llama.trim(), a.telefono.trim(), a.descripcion.trim()])
+    const a: NuevoAvisoDatos = { tipo: datos.tipo, destino: datos.destino, quien_llama: datos.quien_llama, telefono: datos.telefono, descripcion: datos.descripcion,
+      tecnico_id: datos.tipo === 'REPARACION' ? datos.tecnico_id ?? null : null }
+    const huella = JSON.stringify([a.tipo, a.destino.plan_id, a.destino.centro_id, a.quien_llama.trim(), a.telefono.trim(), a.descripcion.trim(), a.tecnico_id ?? null])
     let k: string
     try {
       k = clave.para(huella, a)
@@ -313,6 +316,9 @@ function NuevoAviso({ cliente, perfil, planInicial, alCancelar, alRegistrar }: {
           </select>
         </label>
         {tipo && <p className="suave pequeno">{EFECTO_TIPO[tipo]}</p>}
+        {tipo === 'REPARACION' && destino?.plan_id && (
+          <TecnicoAlAbrir cliente={cliente} planId={destino.plan_id} valor={tecnicoElegido} cambiar={setTecnicoElegido} deshabilitado={sinConfirmar} />
+        )}
         <div className="fila-campos">
           <label className="campo">Quién llama
             <input value={quien} onChange={(e) => setQuien(e.target.value)} autoComplete="off" />

@@ -115,3 +115,36 @@ export function AsignarTecnico({ cliente, usuarioId, trabajoId, tecnicos, alAsig
       guardar={(clave, t) => asignarTrabajo(cliente, usuarioId, clave, trabajoId, t!)} alGuardar={alAsignar} />
   )
 }
+
+/**
+ * Al abrir un trabajo (Pedidos, aviso de reparación): «Automático» (la regla: habitual, predeterminado o único
+ * técnico activo, y a quién irá) o un técnico activo elegido, que manda sobre la regla. Sin la parte de #306 en
+ * la base de datos, no se muestra y no se envía nada.
+ */
+export function TecnicoAlAbrir({ cliente, planId, valor, cambiar, deshabilitado }: {
+  cliente: SupabaseClient; planId: string | null; valor: string; cambiar: (v: string) => void; deshabilitado?: boolean
+}) {
+  const [d, setD] = useState<{ tecnicos: Tecnico[]; prev: Prevision | null } | null>(null)
+  useEffect(() => {
+    let vivo = true
+    Promise.all([leerTecnicosActivos(cliente), planId ? preverTecnico(cliente, planId) : leerPredeterminado(cliente)])
+      .then(([tecnicos, x]) => {
+        if (!vivo || x === undefined) return
+        setD({ tecnicos, prev: planId ? (x as Prevision) : null })
+      })
+      .catch(() => undefined)
+    return () => { vivo = false }
+  }, [cliente, planId])
+  if (!d) return null
+  const auto = d.prev
+    ? (d.prev.tecnico_id ? `Automático: ${d.tecnicos.find((t) => t.id === d.prev!.tecnico_id)?.nombre ?? 'técnico asignado'}` : 'Automático: sin técnico')
+    : 'Automático (según cada plan)'
+  return (
+    <label className="campo tecnico-al-abrir">Técnico del trabajo
+      <select value={valor} onChange={(e) => cambiar(e.target.value)} disabled={deshabilitado}>
+        <option value="">{auto}</option>
+        {d.tecnicos.map((t) => <option key={t.id} value={t.id}>{t.nombre}</option>)}
+      </select>
+    </label>
+  )
+}

@@ -123,6 +123,8 @@ export async function cargarPreparacion(cliente: SupabaseClient, planIds: string
 }
 
 export type PedidoBD = { plan_id: string; su_pedido: string | null
+  /** #306: técnico elegido para el trabajo (si no se envía, el automático). */
+  tecnico_id?: string
   lineas: { referencia: string; descripcion: string; cantidad_centesimas: number; pvp_centimos: number }[] }
 
 /** Comprueba lo que exige la base de datos y prepara `p_pedidos`. */

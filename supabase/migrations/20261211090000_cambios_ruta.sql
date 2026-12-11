@@ -52,12 +52,14 @@ returns boolean language sql stable security definer set search_path = '' as $$
       and e.registrado_en >= (s.fecha::timestamp at time zone 'Europe/Madrid'));
 $$;
 
--- Enlaza la visita sin trabajo a SU trabajo al registrarse en campo: las paradas de ese plan, sin trabajo
--- enlazado, ni aplazadas ni canceladas, en salidas confirmadas o en curso cuyo día ya ha llegado. Solo rellena
--- un hueco (trabajo_id nulo): no cambia ningún enlace existente. Interna.
+-- Enlaza la visita sin trabajo a SU trabajo al registrarse en campo. Candidatas: las paradas de ese plan, sin
+-- trabajo enlazado, ni aplazadas ni canceladas, en salidas confirmadas o en curso cuyo día ya ha llegado.
+-- Solo si hay EXACTAMENTE UNA candidata se sabe que el registro es de esa visita y se enlaza. Con dos o más
+-- (dos citas activas del mismo plan) es ambiguo: no se enlaza ninguna por coincidencia de plan (P1 sobre
+-- 28ad2dd). Solo rellena un hueco (trabajo_id nulo): no cambia ningún enlace existente. Interna.
 create function public.fn_evento_enlazar_parada()
 returns trigger language plpgsql security definer set search_path = '' as $$
-declare v_trabajo bigint; v_plan text;
+declare v_trabajo bigint; v_plan text; v_paradas bigint[];
 begin
   if new.tipo not in ('trabajo_recoger', 'trabajo_identificar', 'trabajo_entregar', 'trabajo_equipo_terminar',
                       'trabajo_registrar_resultado', 'trabajo_no_realizado', 'trabajo_recibir',
@@ -69,12 +71,15 @@ begin
   if v_trabajo is null then return null; end if;
   select w.plan_id into v_plan from public.trabajos w where w.id = v_trabajo;
   if v_plan is null then return null; end if;
-  update public.paradas p set trabajo_id = v_trabajo
-    from public.salidas s
-   where s.id = p.salida_id and p.plan_id = v_plan and p.trabajo_id is null
+  select array_agg(p.id) into v_paradas
+    from public.paradas p join public.salidas s on s.id = p.salida_id
+   where p.plan_id = v_plan and p.trabajo_id is null
      and p.confirmacion <> 'APLAZADA' and p.cancelada_en is null
      and s.estado in ('CONFIRMADA', 'EN_CURSO')
      and (s.fecha::timestamp at time zone 'Europe/Madrid') <= new.registrado_en;
+  if coalesce(array_length(v_paradas, 1), 0) = 1 then
+    update public.paradas set trabajo_id = v_trabajo where id = v_paradas[1] and trabajo_id is null;
+  end if;
   return null;
 end $$;
 revoke all on function public.fn_evento_enlazar_parada() from public, anon, authenticated;

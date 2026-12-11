@@ -1,7 +1,7 @@
 -- Cambios en una ruta en marcha (#297): integridad, roles y cola del móvil. Solo datos ficticios 9001.
 begin;
 create extension if not exists pgtap with schema extensions;
-select plan(40);
+select plan(44);
 
 insert into auth.users (id) values
   ('00000000-0000-0000-0000-0000000052a1'), ('00000000-0000-0000-0000-0000000052a2'),
@@ -116,6 +116,30 @@ values ((select v from k where n = 's4'), '9001-01-13', null, 10, 'RECOGIDA', 'C
 insert into k select 'x' || (p.orden / 10), p.id from public.paradas p where p.salida_id = (select k2.v from k k2 where k2.n = 's4');
 create function pg_temp.x(variadic xs int[]) returns bigint[] language sql as $$
   select array_agg((select k.v from k where k.n = 'x' || u.x) order by u.o) from unnest(xs) with ordinality u(x, o) $$;
+
+-- ===== Quinta salida (P1 sobre 28ad2dd): DOS visitas activas del mismo plan, sin trabajo, antes de registrar =====
+-- z1 y z2 (plan 16) existen ya en la salida (dos citas del mismo plan) cuando el técnico registra la recogida de un
+-- trabajo del plan (yf). Es ambiguo de cuál de las dos es: no se enlaza ninguna por coincidencia de plan.
+-- z3 (plan 17): una sola visita sin trabajo; se registra su trabajo (yg) y sí se enlaza (no ambiguo).
+insert into public.planes (id, centro_id, periodicidad_meses)
+select '9001-01-' || (15 + n), id, 12 from public.centros cross join generate_series(1, 2) n;
+insert into k select 'yf', public.fn_trabajo_abrir('00000000-0000-0000-0000-000000052a01', '9001-01-16', 'MANTENIMIENTO', 'CANTIDAD', 1,
+  null, '{}', '00000000-0000-0000-0000-0000000052a2');
+insert into k select 'yg', public.fn_trabajo_abrir('00000000-0000-0000-0000-000000052a02', '9001-01-17', 'MANTENIMIENTO', 'CANTIDAD', 1,
+  null, '{}', '00000000-0000-0000-0000-0000000052a2');
+insert into public.salidas (fecha, tecnico_id, estado) values ((now() at time zone 'Europe/Madrid')::date, '00000000-0000-0000-0000-0000000052a3', 'CONFIRMADA');
+insert into k select 's5', max(id) from public.salidas;
+insert into public.paradas (salida_id, plan_id, trabajo_id, orden, accion, confirmacion)
+values ((select v from k where n = 's5'), '9001-01-16', null, 10, 'RECOGIDA', 'CONFIRMADA'),
+       ((select v from k where n = 's5'), '9001-01-16', null, 20, 'RECOGIDA', 'CONFIRMADA'),
+       ((select v from k where n = 's5'), '9001-01-17', null, 30, 'RECOGIDA', 'CONFIRMADA');
+insert into k select 'z' || (p.orden / 10), p.id from public.paradas p where p.salida_id = (select k2.v from k k2 where k2.n = 's5');
+select public.fn_trabajo_recoger('00000000-0000-0000-0000-000000052a11', (select v from k where n = 'yf'), (now() at time zone 'Europe/Madrid')::date,
+  '00000000-0000-0000-0000-0000000052a3');
+select public.fn_trabajo_recoger('00000000-0000-0000-0000-000000052a12', (select v from k where n = 'yg'), (now() at time zone 'Europe/Madrid')::date,
+  '00000000-0000-0000-0000-0000000052a3');
+create function pg_temp.z(variadic xs int[]) returns bigint[] language sql as $$
+  select array_agg((select k.v from k where k.n = 'z' || u.x) order by u.o) from unnest(xs) with ordinality u(x, o) $$;
 
 create function pg_temp.como(p uuid) returns void language sql as $$
   select set_config('request.jwt.claims', format('{"sub":"%s","role":"authenticated"}', p), true) $$;
@@ -234,5 +258,16 @@ select throws_ok($$ select public.fn_parada_cancelar('00000000-0000-0000-0000-00
   'P0001', 'La visita ya se ha empezado a registrar: no se cambia ni se cancela', 'x2 (registrada, trabajo cerrado y otro abierto) no se cancela ni cambia');
 select lives_ok($$ select public.fn_parada_cancelar('00000000-0000-0000-0000-000000052925', (select v from k where n = 'x4'), 'Cierre ficticio') $$,
   'x4 (visita nueva del plan 14) sí se cancela: no hereda la actividad de yc');
+-- ===== Dos citas activas del mismo plan existentes antes de registrar: ninguna se enlaza por coincidencia =====
+select pg_temp.como('00000000-0000-0000-0000-0000000052a3');
+select ok((select bool_and(trabajo_id is null) from public.paradas where id in ((select v from k where n = 'z1'), (select v from k where n = 'z2'))),
+  'z1 y z2 (dos visitas activas del mismo plan) siguen sin trabajo enlazado tras registrar un trabajo del plan');
+select is((select trabajo_id from public.paradas where id = (select v from k where n = 'z3')), (select v from k where n = 'yg'),
+  'z3 (única visita activa de su plan) sí queda enlazada a su trabajo');
+select is(public.fn_salida_movibles((select v from k where n = 's5')), pg_temp.z(1, 2),
+  'Movibles: z1 y z2 (ninguna queda indebidamente iniciada); z3 no (enlazada y registrada)');
+select pg_temp.como('00000000-0000-0000-0000-0000000052a2');
+select lives_ok($$ select public.fn_parada_cancelar('00000000-0000-0000-0000-000000052a21', (select v from k where n = 'z2'), 'Cita duplicada ficticia') $$,
+  'z2 se puede cancelar: no hereda el registro de otra visita');
 select * from finish();
 rollback;

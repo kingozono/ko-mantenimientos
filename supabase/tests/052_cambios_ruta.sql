@@ -1,7 +1,7 @@
 -- Cambios en una ruta en marcha (#297): integridad, roles y cola del móvil. Solo datos ficticios 9001.
 begin;
 create extension if not exists pgtap with schema extensions;
-select plan(38);
+select plan(40);
 
 insert into auth.users (id) values
   ('00000000-0000-0000-0000-0000000052a1'), ('00000000-0000-0000-0000-0000000052a2'),
@@ -75,10 +75,12 @@ select public.fn_trabajo_recoger('00000000-0000-0000-0000-000000052811', (select
 create function pg_temp.r(variadic xs int[]) returns bigint[] language sql as $$
   select array_agg((select k.v from k where k.n = 'r' || u.x) order by u.o) from unnest(xs) with ordinality u(x, o) $$;
 
--- ===== Cuarta salida (P1 sobre 0440eec): visitas sin trabajo enlazado y trabajos cerrados del mismo plan =====
--- x1 (plan 13): el trabajo ANTERIOR del plan tuvo registros hoy y ya está cerrado; hay otro trabajo ABIERTO sin
---     empezar, que es el de la visita: la visita sigue pendiente y se puede mover, cambiar de hora y cancelar.
--- x2 (plan 14): su único trabajo tuvo la recogida hoy y después se cerró, sin otro abierto: la visita está hecha.
+-- ===== Cuarta salida (P1 sobre 0440eec y 6bb0b91): visitas sin trabajo enlazado y trabajos cerrados del plan =====
+-- x2 (plan 14): la visita YA EXISTE cuando el técnico registra la recogida de su trabajo (yc); después yc se cierra y
+--     se abre OTRO trabajo del mismo plan (ye). La visita sigue fija: quedó enlazada a yc al registrar.
+-- x1 (plan 13): el trabajo anterior del plan (ya) tuvo la recogida hoy y se cerró ANTES de existir la visita; hay otro
+--     abierto sin empezar (yb). La visita, nueva, no hereda esa actividad: se mueve, cambia de hora y se cancela.
+-- x4 (plan 14): visita NUEVA para el trabajo nuevo (ye), creada después: tampoco hereda la actividad de yc.
 -- x3 (plan 15): pendiente, para poder reordenar.
 insert into public.planes (id, centro_id, periodicidad_meses)
 select '9001-01-' || (12 + n), id, 12 from public.centros cross join generate_series(1, 3) n;
@@ -86,23 +88,31 @@ insert into k select 'ya', public.fn_trabajo_abrir('00000000-0000-0000-0000-0000
   null, '{}', '00000000-0000-0000-0000-0000000052a2');
 insert into k select 'yc', public.fn_trabajo_abrir('00000000-0000-0000-0000-000000052902', '9001-01-14', 'MANTENIMIENTO', 'CANTIDAD', 1,
   null, '{}', '00000000-0000-0000-0000-0000000052a2');
-select public.fn_trabajo_recoger('00000000-0000-0000-0000-000000052911', (select v from k where n = 'ya'), (now() at time zone 'Europe/Madrid')::date,
-  '00000000-0000-0000-0000-0000000052a3');
-select public.fn_trabajo_recoger('00000000-0000-0000-0000-000000052912', (select v from k where n = 'yc'), (now() at time zone 'Europe/Madrid')::date,
-  '00000000-0000-0000-0000-0000000052a3');
--- Cierre ficticio de los dos (fixture directo: el cierre normal exige resultado y entrega).
-update public.trabajos set estado = 'CERRADO', cerrado_en = now() where id in ((select v from k where n = 'ya'), (select v from k where n = 'yc'));
-insert into k select 'fx', count(*) from public.eventos e where e.tipo = 'trabajo_recoger'
-  and (e.datos ->> 'trabajo_id' = (select v from k where n = 'ya')::text or (e.tabla = 'trabajos' and e.registro_id = (select v from k where n = 'ya')::text));
-insert into k select 'yb', public.fn_trabajo_abrir('00000000-0000-0000-0000-000000052903', '9001-01-13', 'MANTENIMIENTO', 'CANTIDAD', 1,
-  null, '{}', '00000000-0000-0000-0000-0000000052a2');
 insert into k select 'yd', public.fn_trabajo_abrir('00000000-0000-0000-0000-000000052904', '9001-01-15', 'MANTENIMIENTO', 'CANTIDAD', 1,
   null, '{}', '00000000-0000-0000-0000-0000000052a2');
+-- Actividad del trabajo anterior del plan 13 (ya) ANTES de que exista la salida: se cierra.
+select public.fn_trabajo_recoger('00000000-0000-0000-0000-000000052911', (select v from k where n = 'ya'), (now() at time zone 'Europe/Madrid')::date,
+  '00000000-0000-0000-0000-0000000052a3');
+insert into k select 'fx', count(*) from public.eventos e where e.tipo = 'trabajo_recoger'
+  and (e.datos ->> 'trabajo_id' = (select v from k where n = 'ya')::text or (e.tabla = 'trabajos' and e.registro_id = (select v from k where n = 'ya')::text));
+update public.trabajos set estado = 'CERRADO', cerrado_en = now() where id = (select v from k where n = 'ya');   -- cierre ficticio (fixture)
+insert into k select 'yb', public.fn_trabajo_abrir('00000000-0000-0000-0000-000000052903', '9001-01-13', 'MANTENIMIENTO', 'CANTIDAD', 1,
+  null, '{}', '00000000-0000-0000-0000-0000000052a2');
+-- La salida con x2 y x3 (sin trabajo enlazado); DESPUÉS el técnico registra la recogida de yc y se cierra.
 insert into public.salidas (fecha, tecnico_id, estado) values ((now() at time zone 'Europe/Madrid')::date, '00000000-0000-0000-0000-0000000052a3', 'CONFIRMADA');
 insert into k select 's4', max(id) from public.salidas;
 insert into public.paradas (salida_id, plan_id, trabajo_id, orden, accion, confirmacion)
-select (select k.v from k where k.n = 's4'), '9001-01-' || (12 + g.i), null, g.i * 10, 'RECOGIDA', 'CONFIRMADA'
-from generate_series(1, 3) g(i);
+values ((select v from k where n = 's4'), '9001-01-14', null, 20, 'RECOGIDA', 'CONFIRMADA'),
+       ((select v from k where n = 's4'), '9001-01-15', null, 30, 'RECOGIDA', 'CONFIRMADA');
+select public.fn_trabajo_recoger('00000000-0000-0000-0000-000000052912', (select v from k where n = 'yc'), (now() at time zone 'Europe/Madrid')::date,
+  '00000000-0000-0000-0000-0000000052a3');
+update public.trabajos set estado = 'CERRADO', cerrado_en = now() where id = (select v from k where n = 'yc');   -- cierre ficticio (fixture)
+-- Otro trabajo del mismo plan 14, abierto el mismo día, y las visitas NUEVAS (x1 del plan 13; x4 del plan 14).
+insert into k select 'ye', public.fn_trabajo_abrir('00000000-0000-0000-0000-000000052905', '9001-01-14', 'MANTENIMIENTO', 'CANTIDAD', 1,
+  null, '{}', '00000000-0000-0000-0000-0000000052a2');
+insert into public.paradas (salida_id, plan_id, trabajo_id, orden, accion, confirmacion)
+values ((select v from k where n = 's4'), '9001-01-13', null, 10, 'RECOGIDA', 'CONFIRMADA'),
+       ((select v from k where n = 's4'), '9001-01-14', null, 40, 'RECOGIDA', 'CONFIRMADA');
 insert into k select 'x' || (p.orden / 10), p.id from public.paradas p where p.salida_id = (select k2.v from k k2 where k2.n = 's4');
 create function pg_temp.x(variadic xs int[]) returns bigint[] language sql as $$
   select array_agg((select k.v from k where k.n = 'x' || u.x) order by u.o) from unnest(xs) with ordinality u(x, o) $$;
@@ -188,8 +198,8 @@ select throws_ok($$ select public.fn_parada_cancelar('00000000-0000-0000-0000-00
   'P0001', 'La visita ya se ha empezado a registrar: no se cambia ni se cancela', 'La realizada tampoco se cancela ni cambia de hora');
 -- ===== Visita añadida desde el plan (sin trabajo enlazado) con su trabajo ya registrado: también fija =====
 select pg_temp.como('00000000-0000-0000-0000-0000000052a3');
-select ok((select trabajo_id is null from public.paradas where id = (select v from k where n = 'r2')),
-  'La parada r2 no tiene trabajo enlazado (añadida desde el plan)');
+select is((select trabajo_id from public.paradas where id = (select v from k where n = 'r2')), (select v from k where n = 'v2'),
+  'La parada r2 se añadió sin trabajo enlazado y quedó enlazada al trabajo de su plan al registrar la recogida');
 select is(public.fn_salida_movibles((select v from k where n = 's3')), pg_temp.r(1, 3),
   'Movibles: r1 y r3; r2 queda fuera porque el trabajo de su plan ya tiene la recogida de hoy');
 select throws_ok($$ select public.fn_salida_reordenar('00000000-0000-0000-0000-000000052821', (select v from k where n = 's3'),
@@ -200,23 +210,29 @@ select throws_ok($$ select public.fn_parada_cancelar('00000000-0000-0000-0000-00
   'P0001', 'La visita ya se ha empezado a registrar: no se cambia ni se cancela', 'r2 tampoco se cancela');
 select lives_ok($$ select public.fn_parada_cancelar('00000000-0000-0000-0000-000000052823', (select v from k where n = 'r1'), 'Cierre ficticio') $$,
   'r1 (su plan sin registros) sí se cancela');
--- ===== Trabajo anterior del plan cerrado y otro abierto sin empezar: la visita NO queda bloqueada =====
+-- ===== Trabajo anterior del plan cerrado y otro abierto sin empezar: la visita nueva NO queda bloqueada =====
 select pg_temp.como('00000000-0000-0000-0000-0000000052a3');
 select ok((select estado from public.trabajos where id = (select v from k where n = 'ya')) = 'CERRADO'
           and (select estado from public.trabajos where id = (select v from k where n = 'yb')) = 'ABIERTO'
           and (select v from k where n = 'fx') = 1,
   'Fixture: en el plan de x1, el trabajo anterior tuvo la recogida hoy y está cerrado; el abierto no tiene registros');
-select is(public.fn_salida_movibles((select v from k where n = 's4')), pg_temp.x(1, 3),
-  'Movibles: x1 (su trabajo abierto no ha empezado) y x3; x2 no (su trabajo se registró hoy y se cerró)');
+select ok((select trabajo_id from public.paradas where id = (select v from k where n = 'x2')) = (select v from k where n = 'yc')
+          and (select trabajo_id is null from public.paradas where id = (select v from k where n = 'x4'))
+          and (select estado from public.trabajos where id = (select v from k where n = 'ye')) = 'ABIERTO',
+  'x2 quedó enlazada a su trabajo (yc) al registrar; x4, nueva, sigue sin enlazar; el plan 14 tiene otro trabajo abierto (ye)');
+select is(public.fn_salida_movibles((select v from k where n = 's4')), pg_temp.x(1, 3, 4),
+  'Movibles: x1 y x4 (visitas nuevas, no heredan la actividad anterior) y x3; x2 no (empezada, aunque su trabajo se cerró y hay otro abierto)');
 select lives_ok($$ select public.fn_salida_reordenar('00000000-0000-0000-0000-000000052921', (select v from k where n = 's4'),
-  pg_temp.x(1, 3), pg_temp.x(3, 1)) $$, 'x1 se reordena');
+  pg_temp.x(1, 3, 4), pg_temp.x(4, 3, 1)) $$, 'x1 se reordena');
 select pg_temp.como('00000000-0000-0000-0000-0000000052a2');
 select lives_ok($$ select public.fn_parada_cambiar_hora('00000000-0000-0000-0000-000000052922', (select v from k where n = 'x1'), '12:00', null) $$,
   'x1 cambia de hora');
 select lives_ok($$ select public.fn_parada_cancelar('00000000-0000-0000-0000-000000052923', (select v from k where n = 'x1'), 'Cierre ficticio') $$,
   'x1 se cancela');
--- ===== Visita empezada cuyo trabajo ya se cerró: sigue protegida =====
+-- ===== Visita empezada cuyo trabajo ya se cerró y con otro trabajo abierto del plan: sigue protegida =====
 select throws_ok($$ select public.fn_parada_cancelar('00000000-0000-0000-0000-000000052924', (select v from k where n = 'x2'), 'Prueba') $$,
-  'P0001', 'La visita ya se ha empezado a registrar: no se cambia ni se cancela', 'x2 (registrada y con su trabajo cerrado) no se cancela ni cambia');
+  'P0001', 'La visita ya se ha empezado a registrar: no se cambia ni se cancela', 'x2 (registrada, trabajo cerrado y otro abierto) no se cancela ni cambia');
+select lives_ok($$ select public.fn_parada_cancelar('00000000-0000-0000-0000-000000052925', (select v from k where n = 'x4'), 'Cierre ficticio') $$,
+  'x4 (visita nueva del plan 14) sí se cancela: no hereda la actividad de yc');
 select * from finish();
 rollback;

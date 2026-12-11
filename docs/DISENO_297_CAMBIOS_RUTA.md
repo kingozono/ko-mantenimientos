@@ -54,7 +54,7 @@ Encargo aprobado por administración el 10/12/2026. Es independiente de #283. Re
 
 | Caso de aceptación | Dónde se prueba | Estado |
 |---|---|---|
-| Reordenar tres pendientes sin mover la hecha; «Siguiente» | pgTAP 052 (1–7 con una empezada; 21–27 con una realizada de verdad: recogida, último equipo terminado y resultado; 28–32 con una visita añadida desde el plan, sin trabajo enlazado, cuyo trabajo ya tiene registros; 33–38: trabajo anterior del plan cerrado y otro abierto sin empezar (la visita sigue libre) y trabajo registrado y cerrado (la visita sigue protegida)); `cambiosRuta.test.ts`; `RutaDia.test.tsx`; Playwright local | Hecho |
+| Reordenar tres pendientes sin mover la hecha; «Siguiente» | pgTAP 052 (1–7 con una empezada; 21–27 con una realizada de verdad: recogida, último equipo terminado y resultado; 28–32 con una visita añadida desde el plan, sin trabajo enlazado, cuyo trabajo ya tiene registros; 33–40: la visita sin trabajo enlazado queda enlazada a su trabajo al primer registro de campo; sigue fija aunque se cierre su trabajo y se abra otro del plan, y una visita nueva no hereda la actividad anterior); `cambiosRuta.test.ts`; `RutaDia.test.tsx`; Playwright local | Hecho |
 | Cambio de hora de hoy con la misma parada y el pedido intacto | pgTAP 052 (12–13); `CambiosRutaOficina.test.tsx`; Playwright local | Hecho |
 | Cancelación que no cuenta como hecha y no borra el trabajo | pgTAP 052 (14–16); `cambiosRuta.test.ts`; `CambiosRutaOficina.test.tsx`; `RutaDia.test.tsx`; Playwright local | Hecho |
 | Cambio de día sin duplicar el pedido | Reprogramación existente (`llamadas.test.ts`); enlace desde «Cambiar cita» | Enlace hecho; recorrido completo en la vista previa, pendiente |

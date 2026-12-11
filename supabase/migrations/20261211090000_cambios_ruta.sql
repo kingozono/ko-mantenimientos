@@ -33,28 +33,53 @@ create trigger paradas_cancelada_fija before update on public.paradas
 -- Parada ya iniciada: su trabajo tiene algún registro de campo desde el día de su salida (recogida, identificación,
 -- entrega, terminar, resultado, no realizado, recibir, intercambio o sustitución). Una iniciada no se mueve,
 -- no cambia de hora y no se cancela.
--- Su trabajo es el enlazado en la parada. Si la parada no tiene trabajo enlazado (visita añadida desde el plan),
--- el mismo que elige la app (#236): los trabajos ABIERTOS de su plan. Si ya no queda ninguno abierto, los que
--- se cerraron desde el día de la salida (la visita empezada o terminada sigue protegida al cerrar su trabajo).
--- Un trabajo del plan cerrado antes, u otro cerrado si ya hay uno abierto, no bloquea la visita pendiente.
+-- Cuenta SOLO el trabajo ENLAZADO a la parada. Una visita añadida desde el plan, sin trabajo enlazado, queda
+-- enlazada al trabajo en el momento del primer registro de campo de ese plan mientras la visita está en una
+-- salida en curso (disparador `eventos_enlazar_parada`, más abajo). Así:
+--   · la visita empezada sigue fija aunque se cierre su trabajo y se abra otro del mismo plan;
+--   · una visita nueva (creada después) no hereda la actividad del trabajo anterior;
+--   · un trabajo anterior del plan, con registros antes de que existiera la visita, no la bloquea.
 create function public.fn_parada_iniciada(p_parada_id bigint)
 returns boolean language sql stable security definer set search_path = '' as $$
   select exists (
     select 1 from public.paradas p join public.salidas s on s.id = p.salida_id
-    join public.trabajos w on (
-      w.id = p.trabajo_id
-      or (p.trabajo_id is null and w.plan_id = p.plan_id and (
-            w.estado = 'ABIERTO'
-            or (w.cerrado_en >= (s.fecha::timestamp at time zone 'Europe/Madrid')
-                and not exists (select 1 from public.trabajos w2 where w2.plan_id = p.plan_id and w2.estado = 'ABIERTO')))))
-    join public.eventos e on (e.datos ->> 'trabajo_id' = w.id::text
-                               or (e.tabla = 'trabajos' and e.registro_id = w.id::text))
-    where p.id = p_parada_id
+    join public.eventos e on (e.datos ->> 'trabajo_id' = p.trabajo_id::text
+                               or (e.tabla = 'trabajos' and e.registro_id = p.trabajo_id::text))
+    where p.id = p_parada_id and p.trabajo_id is not null
       and e.tipo in ('trabajo_recoger', 'trabajo_identificar', 'trabajo_entregar', 'trabajo_equipo_terminar',
                      'trabajo_registrar_resultado', 'trabajo_no_realizado', 'trabajo_recibir',
                      'trabajo_equipo_intercambiar', 'trabajo_equipo_sustituir')
       and e.registrado_en >= (s.fecha::timestamp at time zone 'Europe/Madrid'));
 $$;
+
+-- Enlaza la visita sin trabajo a SU trabajo al registrarse en campo: las paradas de ese plan, sin trabajo
+-- enlazado, ni aplazadas ni canceladas, en salidas confirmadas o en curso cuyo día ya ha llegado. Solo rellena
+-- un hueco (trabajo_id nulo): no cambia ningún enlace existente. Interna.
+create function public.fn_evento_enlazar_parada()
+returns trigger language plpgsql security definer set search_path = '' as $$
+declare v_trabajo bigint; v_plan text;
+begin
+  if new.tipo not in ('trabajo_recoger', 'trabajo_identificar', 'trabajo_entregar', 'trabajo_equipo_terminar',
+                      'trabajo_registrar_resultado', 'trabajo_no_realizado', 'trabajo_recibir',
+                      'trabajo_equipo_intercambiar', 'trabajo_equipo_sustituir') then
+    return null;
+  end if;
+  v_trabajo := coalesce(case when new.datos ->> 'trabajo_id' ~ '^[0-9]+$' then (new.datos ->> 'trabajo_id')::bigint end,
+                        case when new.tabla = 'trabajos' and new.registro_id ~ '^[0-9]+$' then new.registro_id::bigint end);
+  if v_trabajo is null then return null; end if;
+  select w.plan_id into v_plan from public.trabajos w where w.id = v_trabajo;
+  if v_plan is null then return null; end if;
+  update public.paradas p set trabajo_id = v_trabajo
+    from public.salidas s
+   where s.id = p.salida_id and p.plan_id = v_plan and p.trabajo_id is null
+     and p.confirmacion <> 'APLAZADA' and p.cancelada_en is null
+     and s.estado in ('CONFIRMADA', 'EN_CURSO')
+     and (s.fecha::timestamp at time zone 'Europe/Madrid') <= new.registrado_en;
+  return null;
+end $$;
+revoke all on function public.fn_evento_enlazar_parada() from public, anon, authenticated;
+create trigger eventos_enlazar_parada after insert on public.eventos
+  for each row execute function public.fn_evento_enlazar_parada();
 
 -- Paradas que se pueden mover en una salida, en su orden actual (la app las pide para ofrecer «Reordenar»).
 -- El técnico solo las de sus salidas; oficina y administración, las de cualquiera.

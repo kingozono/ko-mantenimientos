@@ -156,7 +156,7 @@ describe('Pantalla de vencimientos', () => {
   it('el técnico no ve la pantalla ni el enlace', async () => {
     montar({ perfil: { nombre: 'Técnico ficticio', rol: 'tecnico', activo: true } })
     expect(await screen.findByRole('heading', { name: 'Solo para la oficina' })).toBeInTheDocument()
-    expect(screen.queryByRole('link', { name: 'Qué toca' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('link', { name: 'Planes Mto' })).not.toBeInTheDocument()
   })
 
   describe('casillas: Mayús + clic y «Marcar todo lo visible»', () => {
@@ -202,4 +202,36 @@ describe('Pantalla de vencimientos', () => {
       expect(marcados()).toHaveLength(0)
     })
   })
+
+  it('#311: indica el trabajo en marcha, dónde están los equipos y la salida; se pueden ocultar', async () => {
+    const extra = {
+      ...tablas,
+      trabajos: [{ id: 9, plan_id: '9001-01-02', tipo: 'MANTENIMIENTO', donde_se_hace: 'TALLER', estado: 'ABIERTO' },
+                 { id: 8, plan_id: '9001-02-01', tipo: 'MANTENIMIENTO', donde_se_hace: 'TALLER', estado: 'CERRADO' }],
+      trabajo_equipos: [{ trabajo_id: 9, situacion: 'EN_TALLER', cantidad: 4, anulado: false },
+                        { trabajo_id: 9, situacion: 'RECOGIDO', cantidad: 1, anulado: false },
+                        { trabajo_id: 9, situacion: 'EN_CLIENTE', cantidad: 2, anulado: true }],
+      paradas: [{ plan_id: '9001-01-02', confirmacion: 'CONFIRMADA', salidas: { fecha: '2026-12-12', estado: 'CONFIRMADA' } },
+                { plan_id: '9001-01-02', confirmacion: 'APLAZADA', salidas: { fecha: '2026-12-10', estado: 'CONFIRMADA' } },
+                { plan_id: '9001-01-02', confirmacion: 'CONFIRMADA', salidas: { fecha: '2026-12-09', estado: 'CERRADA' } }],
+    }
+    montar({ tablas: extra } as never)
+    const u = userEvent.setup()
+    const fila = (await screen.findAllByRole('row')).find((r) => r.textContent?.includes('9001-01-02'))!
+    expect(within(fila).getByText('Trabajo en marcha')).toBeVisible()
+    expect(fila).toHaveTextContent('Mantenimiento 9 · 4 en el taller · 1 recogido, de camino al taller · En salida del 12/12')
+    expect(screen.getAllByText('Trabajo en marcha')).toHaveLength(1)                 // el trabajo cerrado no cuenta
+    expect(planesEnPantalla()).toContain('9001-01-02')
+    await u.click(screen.getByRole('checkbox', { name: 'Ocultar los que tienen trabajo en marcha (1)' }))
+    expect(planesEnPantalla()).not.toContain('9001-01-02')
+    expect(planesEnPantalla().length).toBeGreaterThan(0)
+  })
+
+  it('#311: si no se pueden leer los trabajos, el listado sale como siempre, sin indicador', async () => {
+    montar({})
+    await screen.findAllByRole('row')
+    expect(screen.queryByText('Trabajo en marcha')).toBeNull()
+    expect(screen.queryByRole('checkbox', { name: /Ocultar los que tienen trabajo en marcha/ })).toBeNull()
+  })
 })
+

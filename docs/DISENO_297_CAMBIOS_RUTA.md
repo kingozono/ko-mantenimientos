@@ -69,3 +69,12 @@ Encargo aprobado por administración el 10/12/2026. Es independiente de #283. Re
 - `fn_movil_ejecutar` lo deja en `komto.parada_id` para esa operación y `fn_evento_registrar` lo guarda en los datos del evento.
 - `eventos_enlazar_parada` enlaza **exactamente esa visita** si es del mismo plan, sigue sin trabajo, no está aplazada ni cancelada y su salida está confirmada o en curso desde su día. Con dos citas del mismo plan, la registrada queda fija y la otra sigue libre.
 - Sin `parada_id` (operaciones antiguas o entradas sin ruta), la regla anterior se mantiene: solo se enlaza si hay una única candidata.
+
+## Límite conocido aceptado (postura A, decisión de administración del 12/12/2026)
+
+Administración decide integrar con este límite documentado, sin más vueltas en #310:
+- **Registros con la visita indicada:** recogida, identificación y entrega abiertas desde la ruta (`?parada=`) enlazan exactamente esa visita, solo de la ruta de quien registra.
+- **Registros sin visita indicada** (mantenimiento en el centro, resultado, «no realizado», recibir en taller y operaciones antiguas de la cola) siguen la regla del plan: se enlaza solo si hay **una única** candidata de la ruta de quien registra.
+- **Caso límite:** dos citas activas del **mismo plan en la misma ruta**, con un mantenimiento en el centro u otro registro sin visita indicada. Es ambiguo y **no se enlaza ninguna**. La cita realizada no queda protegida (sigue pudiendo moverse o cancelarse) y la otra sigue pendiente.
+- **Qué hace la oficina:** antes de mover o cancelar una de esas dos citas, comprueba en el trabajo cuál se hizo, y la ajusta a mano si hace falta. Es un caso poco frecuente.
+- **Corrección prevista:** enviar también `parada_id` desde «Mantenimiento en el centro» y las demás pantallas de campo, en el siguiente cambio de la Ruta del día (parte B, junto con #301). No se aplica en este PR.

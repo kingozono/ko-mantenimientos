@@ -3,7 +3,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { act, fireEvent, render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { MemoryRouter } from 'react-router-dom'
+import { MemoryRouter, useNavigate } from 'react-router-dom'
 import { MENU, RUTAS, veEnlace } from './registro'
 import { Marco } from '../componentes/Marco'
 
@@ -94,6 +94,52 @@ describe('registro de rutas', () => {
     await userEvent.keyboard('{Enter}')                      // navega: cambia la ruta con el foco en Confirmar visitas
     expect(confirmar.parentElement).toHaveClass('sin-ayuda')
     expect(document.activeElement).toBe(confirmar)
+  })
+
+  it('#353/#354: Atrás y Adelante (navegación POP) no dejan la nota del enlace que conserva el foco', async () => {
+    let ir: ((n: number) => void) | null = null
+    function Historial() { const navegar = useNavigate(); ir = (n) => navegar(n); return null }
+    render(<MemoryRouter initialEntries={['/', '/salidas', '/llamadas']} initialIndex={2}><Historial /><Marco oficina /></MemoryRouter>)
+    const nav = screen.getByRole('navigation', { name: 'Principal' })
+    const avisos = within(nav).getByRole('link', { name: 'Avisos' })
+    const ruta = () => within(nav).getByRole('link', { name: 'Salidas' }).getAttribute('aria-current')
+    act(() => avisos.focus())                                 // llega con Tab: se ve su nota
+    expect(avisos.parentElement).not.toHaveClass('sin-ayuda')
+    act(() => ir!(-1))                                        // Atrás
+    expect(ruta()).toBe('page')                               // ya está en /salidas
+    expect(avisos.parentElement).toHaveClass('sin-ayuda')
+    expect(document.activeElement).toBe(avisos)               // no se quita el foco
+    act(() => { avisos.blur(); avisos.focus() })              // vuelve a llegar con Tab: se ve otra vez
+    expect(avisos.parentElement).not.toHaveClass('sin-ayuda')
+    act(() => ir!(1))                                         // Adelante
+    expect(ruta()).toBeNull()                                 // otra vez en /llamadas
+    expect(avisos.parentElement).toHaveClass('sin-ayuda')
+    expect(document.activeElement).toBe(avisos)
+    // Con el ratón encima de otro enlace al ir Atrás: tampoco queda; vuelve al entrar otra vez el ratón
+    const confirmar = within(nav).getByRole('link', { name: 'Confirmar visitas' }).parentElement as HTMLElement
+    fireEvent.mouseEnter(confirmar)
+    expect(confirmar).not.toHaveClass('sin-ayuda')
+    act(() => ir!(-1))
+    expect(confirmar).toHaveClass('sin-ayuda')
+    fireEvent.mouseLeave(confirmar); fireEvent.mouseEnter(confirmar)
+    expect(confirmar).not.toHaveClass('sin-ayuda')
+  })
+
+  it('#354: Escape con el ratón sobre otro enlace oculta también esa nota, sin mover el foco', () => {
+    render(<MemoryRouter><Marco oficina /></MemoryRouter>)
+    const nav = screen.getByRole('navigation', { name: 'Principal' })
+    const pedidos = within(nav).getByRole('link', { name: 'Pedidos' })
+    const salidas = within(nav).getByRole('link', { name: 'Salidas' }).parentElement as HTMLElement
+    act(() => pedidos.focus())
+    fireEvent.mouseEnter(salidas)                             // ratón sobre Salidas: solo su nota
+    expect(salidas).not.toHaveClass('sin-ayuda')
+    expect(pedidos.parentElement).toHaveClass('sin-ayuda')
+    fireEvent.keyDown(pedidos, { key: 'Escape' })
+    expect(salidas).toHaveClass('sin-ayuda')
+    expect(pedidos.parentElement).toHaveClass('sin-ayuda')
+    expect(document.activeElement).toBe(pedidos)
+    fireEvent.mouseLeave(salidas); fireEvent.mouseEnter(salidas)   // vuelve a entrar el ratón: se ve
+    expect(salidas).not.toHaveClass('sin-ayuda')
   })
 
   it('también en el menú del técnico', () => {

@@ -83,7 +83,8 @@ const EVENTO_AYUDA = 'ko-ayuda-menu'
 
 /**
  * Enlace del menú con su nota breve: aparece al pasar el ratón y al llegar con el teclado (foco), se
- * anuncia como descripción del enlace (aria-describedby) y se oculta con Escape. No tapa el enlace.
+ * anuncia como descripción del enlace (aria-describedby) y se oculta con Escape (todas las notas a la vista, también
+ * la del enlace con el ratón encima). No tapa el enlace.
  * #353: al activarlo (clic o Enter) la nota se oculta aunque el enlace conserve el foco, y no vuelve hasta que
  * el ratón vuelva a entrar o se llegue con Tab; tampoco queda la de la página anterior al cambiar de página.
  */
@@ -116,7 +117,10 @@ function EnlaceMenuItem({ m }: { m: EnlaceMenu }) {
       <NavLink to={m.a} end={m.exacto} aria-describedby={m.ayuda ? id : undefined}
         onFocus={(e) => mostrar(e.currentTarget.parentElement ?? e.currentTarget)}
         onClick={() => setOculta(true)}
-        onKeyDown={(e) => { if (e.key === 'Escape') setOculta(true) }} onBlur={() => setOculta(false)}>
+        onKeyDown={(e) => {
+          // Escape oculta la nota del enlace con foco y también la del enlace con el ratón encima (#354), sin mover el foco
+          if (e.key === 'Escape') { setOculta(true); window.dispatchEvent(new CustomEvent(EVENTO_AYUDA, { detail: '' })) }
+        }} onBlur={() => setOculta(false)}>
         {m.icono && <Icono nombre={m.icono} />}{m.texto}
       </NavLink>
       {m.ayuda && <span role="tooltip" id={id} className="ayuda-menu" style={pos}>{m.ayuda}</span>}

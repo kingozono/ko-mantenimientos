@@ -5,6 +5,7 @@
 // No es la agenda de disponibilidad del técnico (#327). Repositorio público: sin datos.
 import type { SupabaseClient } from '@supabase/supabase-js'
 import { ESTADOS_POR_RESOLVER, type Fila } from './vencimientos'
+import { editar } from './datosMaestros'
 
 export type TipoFecha = 'PROGRAMADA' | 'ESTIMADA' | 'PROYECCION'
 
@@ -33,6 +34,12 @@ export type Visita = {
   equipos: number | null
   /** Importe neto previsto. Hoy siempre null: no hay una tarifa fiable por servicio (ver `importeConocido`). */
   importe: number | null
+  /** Vencimiento oficial del plan (para avisar si se mueve más allá). */
+  vencimiento: string | null
+  /** Fecha programada actual del plan (el «antes» al moverla). */
+  programada: string | null
+  /** #345: solo la próxima visita de cada plan se mueve (con la fecha programada); las proyecciones, en la Parte 2. */
+  movible: boolean
 }
 
 export type Indicadores = {
@@ -115,6 +122,7 @@ export function construirAgenda(filas: FilaAgenda[], anio: number, hoy: string):
     const visita = (fecha: string, t: TipoFecha): Visita => ({
       plan_id: f.plan_id, centro_id: f.centro_id, cliente: f.cliente, centro: f.centro, zona: f.zona, zonaNombre: f.zonaNombre,
       fecha, tipo: t, equipos: f.cantidad_prevista ?? null, importe: importeConocido(f),
+      vencimiento: f.vencimiento ?? null, programada: f.fecha_programada ?? null, movible: t !== 'PROYECCION',
     })
     const fechas: [string, TipoFecha][] = [[base, tipo]]
     // Proyección: solo con periodicidad conocida. Desde la última renovación si es el vencimiento oficial (misma
@@ -162,4 +170,70 @@ export function textoImporte(i: Indicadores): string {
   if (i.visitas === 0) return '—'
   if (i.importe == null) return `Sin estimación (${i.sinImporte} sin importe)`
   return i.sinImporte > 0 ? `${euros.format(i.importe)} (parcial: ${i.sinImporte} sin importe)` : euros.format(i.importe)
+}
+
+// ----------------------------------------------------------------------------- #345 · mover visitas de mes
+
+/** La fecha nueva queda después del vencimiento oficial: se avisa en rojo, pero se deja (decisión de administración). */
+export const pasaDelVencimiento = (v: Pick<Visita, 'vencimiento'>, fecha: string) => v.vencimiento != null && fecha > v.vencimiento
+
+/**
+ * Mueve la próxima visita de un plan: guarda la fecha nueva como fecha programada con `fn_dato_editar`
+ * (solo administración; deja evento con autor y fecha y comprueba que nadie la cambió entre medias con `antes`).
+ * No toca el vencimiento oficial ni los partes.
+ */
+export function moverVisita(cliente: SupabaseClient, usuarioId: string, clave: string, v: Pick<Visita, 'plan_id' | 'programada'>, fecha: string) {
+  return editar(cliente, usuarioId, clave, 'planes', v.plan_id, { fecha_programada: fecha }, { fecha_programada: v.programada })
+}
+
+export type Sugerencia = {
+  zona: string
+  zonaNombre: string
+  /** Mes de origen y de destino (0 = enero). */
+  desde: number
+  a: number
+  /** Visitas que se moverían (solo las movibles del mes de origen). */
+  visitas: Visita[]
+  /** Visitas de la zona que ya hay en el mes de destino. */
+  enDestino: number
+  /** Fecha propuesta: la de la visita de la zona más cercana en el mes de destino, para hacer una sola salida. */
+  fecha: string
+}
+
+/**
+ * Sugerencias para juntar salidas de una misma zona en meses seguidos (mes anterior o siguiente). Solo propone:
+ * mover lo es de administración. Se propone llevar las visitas del mes con menos visitas de la zona al vecino con
+ * más; si empatan, al anterior (adelantar no deja el plan fuera de plazo). Nunca a una fecha anterior a hoy.
+ */
+export function sugerencias(agenda: Agenda, hoy: string): Sugerencia[] {
+  const porZona = new Map<string, { nombre: string; meses: Visita[][] }>()
+  agenda.meses.forEach((vs, m) => {
+    for (const v of vs) {
+      if (!v.zona) continue
+      const z = porZona.get(v.zona) ?? { nombre: v.zonaNombre, meses: Array.from({ length: 12 }, () => []) }
+      z.meses[m].push(v)
+      porZona.set(v.zona, z)
+    }
+  })
+  const res: Sugerencia[] = []
+  for (const [zona, { nombre, meses }] of [...porZona].sort(([a], [b]) => a.localeCompare(b))) {
+    const fuentes = new Set<number>()   // meses que se vacían: no reciben
+    const destinos = new Set<number>()  // meses que reciben: no se vacían
+    for (let m = 0; m < 12; m++) {
+      const movibles = meses[m].filter((v) => v.movible)
+      if (movibles.length === 0 || destinos.has(m)) continue
+      const candidatos = [m - 1, m + 1].filter((x) => x >= 0 && x < 12 && meses[x].length > 0 && !fuentes.has(x))
+        .filter((x) => meses[x].length > meses[m].length || (meses[x].length === meses[m].length && x < m))
+        .sort((a, b) => meses[b].length - meses[a].length || a - b)
+      const a = candidatos[0]
+      if (a == null) continue
+      const futuras = meses[a].map((v) => v.fecha).filter((f) => f >= hoy).sort()
+      if (futuras.length === 0) continue
+      const fecha = a < m ? futuras[futuras.length - 1] : futuras[0]   // la más cercana al mes de origen
+      res.push({ zona, zonaNombre: nombre, desde: m, a, visitas: movibles, enDestino: meses[a].length, fecha })
+      fuentes.add(m)
+      destinos.add(a)
+    }
+  }
+  return res
 }

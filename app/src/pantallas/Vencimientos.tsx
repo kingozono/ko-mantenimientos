@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
 import type { SupabaseClient } from '@supabase/supabase-js'
+import type { Perfil } from '../lib/sesion'
 import {
   ORDENES, POR_RESOLVER, SAT_SIN_DEFINIR, SIN_PRIORIDAD, SIN_ZONA, listaDeParam, ordenDeParam, cargarVencimientos, claseEstado, fechaCorta, filtrar, opciones, ordenar,
   type Fila, type Filtros,
@@ -17,7 +18,7 @@ import { CasillaTodo, conMayus, sinSeleccionarTexto, useSeleccionConRango } from
 
 type Carga = { tipo: 'cargando' } | { tipo: 'error'; mensaje: string } | { tipo: 'lista'; filas: Fila[] }
 
-export function Vencimientos({ cliente }: { cliente: SupabaseClient }) {
+export function Vencimientos({ cliente, perfil }: { cliente: SupabaseClient; perfil?: Perfil }) {
   const [carga, setCarga] = useState<Carga>({ tipo: 'cargando' })
   const [intento, setIntento] = useState(0)
   // #311: planes con un trabajo en marcha (qué trabajo, dónde están los equipos, salida). Ayuda: si falla, no sale.
@@ -68,6 +69,14 @@ export function Vencimientos({ cliente }: { cliente: SupabaseClient }) {
     leerEnMarcha(cliente).then((m) => vivo && setEnMarcha(m))
     return () => { vivo = false }
   }, [cliente, intento])
+  // #345: tras mover una visita, se recargan los vencimientos sin vaciar la pantalla (la agenda sigue abierta).
+  const [refresco, setRefresco] = useState(0)
+  useEffect(() => {
+    if (refresco === 0) return
+    let vivo = true
+    cargarVencimientos(cliente).then((filas) => vivo && setCarga({ tipo: 'lista', filas })).catch(() => { /* se queda lo que había */ })
+    return () => { vivo = false }
+  }, [cliente, refresco])
   const ocultarEnMarcha = params.get('en_marcha') === 'ocultar'
 
   const filas = carga.tipo === 'lista' ? carga.filas : []
@@ -189,7 +198,8 @@ export function Vencimientos({ cliente }: { cliente: SupabaseClient }) {
             {visibles.length === filas.length ? `${filas.length} planes` : `${visibles.length} de ${filas.length} planes`} en la agenda de {anio}
           </p>
           <AgendaPlanes cliente={cliente} filas={visibles} anio={anio} hoy={hoy} vista={vista} periodo={periodo}
-            alElegir={(p) => ponerVarios({ periodo: p == null ? '' : String(p) })} />
+            alElegir={(p) => ponerVarios({ periodo: p == null ? '' : String(p) })}
+            mover={perfil?.rol === 'administracion' ? { usuarioId: perfil.id, alMover: () => setRefresco((n) => n + 1) } : undefined} />
         </>
       )}
       {carga.tipo === 'lista' && vista === 'lista' && (

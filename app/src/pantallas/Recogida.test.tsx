@@ -4,6 +4,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testi
 import userEvent from '@testing-library/user-event'
 import { MemoryRouter, useNavigate } from 'react-router-dom'
 import { App } from '../App'
+import { TEXTO_RECOGIDA_MANTENIMIENTO } from '../componentes/FirmaCliente'
 import { AlmacenMemoria } from '../lib/cola/almacen'
 import { clienteFalso } from '../pruebas/clienteFalso'
 import { tablasRecogida } from '../pruebas/recogidaFicticia'
@@ -779,12 +780,44 @@ describe('#322 · recuperar el justificante de una recogida ya anotada', () => {
     const falta = screen.getByRole('heading', { name: 'Falta el justificante' }).closest('section') as HTMLElement
     await userEvent.click(within(falta).getByRole('button', { name: 'Firmar el justificante' }))
     expect(within(falta).getByText('3 equipos:')).toBeInTheDocument()
+    // P1 sobre 7654c85: al volver a firmar se enseña el MISMO texto que vio el cliente (el de la recogida de un mantenimiento)
+    expect(within(falta).getByText(TEXTO_RECOGIDA_MANTENIMIENTO)).toBeInTheDocument()
+    expect(within(falta).queryByText(/no es la aceptación de un presupuesto/)).toBeNull()
     firmar()
     await userEvent.click(within(falta).getByRole('button', { name: 'Guardar justificante' }))
     await waitFor(async () => expect(await almacen.todas()).toHaveLength(2))
     const [r, j] = await almacen.todas()
     expect(j).toMatchObject({ operacion: 'justificante_registrar', args: { operacion: r.clave, tipo: 'RECOGIDA', cantidad: 3, firmado: true } })
+    expect((await almacen.todas()).filter((a) => a.operacion === 'trabajo_recoger')).toHaveLength(1)   // una sola recogida
     expect(j.orden).toBeGreaterThan(r.orden)
     expect(await almacen.leerFoto(j.clave)).toMatchObject({ tipo: 'image/png' })
+  })
+
+  it('P1 sobre 7654c85: un pendiente antiguo sin texto sigue siendo recuperable y enseña el texto general (sin suponer aceptación)', async () => {
+    vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(ctx as unknown as CanvasRenderingContext2D)
+    vi.spyOn(HTMLCanvasElement.prototype, 'toBlob').mockImplementation(function (cb: BlobCallback) { cb(new Blob(['png ficticio'], { type: 'image/png' })) })
+    const almacen = new AlmacenSinEspacio()
+    montarCon(almacen, 53)
+    expect(await screen.findByText('1 identificado y 2 sin identificar (3 previstos)')).toBeInTheDocument()
+    await userEvent.click(screen.getByRole('button', { name: 'Registrar recogida' }))
+    firmar()
+    await userEvent.click(screen.getByRole('button', { name: 'Confirmar recogida' }))
+    expect(await screen.findByText(/no se ha podido guardar el justificante/)).toBeInTheDocument()
+    // Se simula un pendiente guardado por una versión anterior (sin el campo «texto»)
+    const r = (await almacen.todas())[0]
+    const clave = `ko-mto-justificante-pendiente:${r.clave}`
+    const antiguo = JSON.parse(localStorage.getItem(clave)!) as Record<string, unknown>
+    delete antiguo.texto
+    localStorage.setItem(clave, JSON.stringify(antiguo))
+    cleanup()
+    montarCon(almacen, 53)
+    const falta = (await screen.findByRole('heading', { name: 'Falta el justificante' })).closest('section') as HTMLElement
+    await userEvent.click(within(falta).getByRole('button', { name: 'Firmar el justificante' }))
+    expect(within(falta).getByText(/La firma acredita esta recogida de estos equipos; no es la aceptación de un presupuesto\./)).toBeInTheDocument()
+    expect(within(falta).queryByText(TEXTO_RECOGIDA_MANTENIMIENTO)).toBeNull()
+    firmar()
+    await userEvent.click(within(falta).getByRole('button', { name: 'Guardar justificante' }))
+    await waitFor(async () => expect((await almacen.todas()).filter((a) => a.operacion === 'justificante_registrar')).toHaveLength(1))
+    expect((await almacen.todas()).filter((a) => a.operacion === 'trabajo_recoger')).toHaveLength(1)
   })
 })

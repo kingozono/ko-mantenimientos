@@ -67,7 +67,7 @@ function PantallaRecogida({ cliente, trabajoId, usuarioId, soloRecibir = false }
   // Se enseña y se guarda exactamente esa. Administración (12/12): la firma es para dar buena imagen, no debe bloquear:
   // si mientras firma cambia lo que se recogería, se avisa y se puede confirmar igual (queda lo que vio el cliente)
   // o pedir una firma nueva. Las diferencias con el registro se ven después en «Justificantes».
-  const [foto, setFoto] = useState<{ lineas: LineaJustificante[]; unidades: number; filas: number[]; huella: string; vez: number } | null>(null)
+  const [foto, setFoto] = useState<{ lineas: LineaJustificante[]; unidades: number; filas: number[]; huella: string; vez: number; texto?: string } | null>(null)
   const [estado, setEstado] = useState<Estado>({ tipo: 'cargando' })
   const [aviso, setAviso] = useState<string | null>(null)
   const [error, setError] = useState<string | null>(null)
@@ -213,7 +213,10 @@ function PantallaRecogida({ cliente, trabajoId, usuarioId, soloRecibir = false }
   const unidadesRecogida = trabajo ? (trabajo.filas.reduce((n, f) => n + f.cantidad, 0) || trabajo.alcance || 0) : 0
   const filasRecogida = trabajo ? trabajo.filas.map((f) => f.id) : []
   const huellaRecogida = JSON.stringify([lineasRecogida, unidadesRecogida, filasRecogida])
-  const fijarFoto = () => setFoto((f) => ({ lineas: lineasRecogida, unidades: unidadesRecogida, filas: filasRecogida, huella: huellaRecogida, vez: (f?.vez ?? 0) + 1 }))
+  // El texto que se enseña también queda fijado en la instantánea (y en el pendiente, si falla guardar el justificante).
+  const textoRecogida = trabajo?.tipo === 'MANTENIMIENTO' ? TEXTO_RECOGIDA_MANTENIMIENTO : undefined
+  const fijarFoto = () => setFoto((f) => ({ lineas: lineasRecogida, unidades: unidadesRecogida, filas: filasRecogida, huella: huellaRecogida,
+    vez: (f?.vez ?? 0) + 1, texto: textoRecogida }))
   const fotoCaducada = firmando && foto != null && foto.huella !== huellaRecogida
   const recogerConJustificante = ({ firma, motivo, cantidad }: ResultadoFirma) => hacer(async () => {
     if (!foto) throw new Error('No hay lista fijada para la firma: vuelve a pulsar «Registrar recogida».')
@@ -221,7 +224,7 @@ function PantallaRecogida({ cliente, trabajoId, usuarioId, soloRecibir = false }
     setFirmando(false)
     const datos = { operacion: op, trabajo_id: trabajoId, tipo: 'RECOGIDA' as const, filas: foto.filas, cantidad }
     // #322: si falla solo el guardado del justificante, queda constancia para volver a firmar sin repetir la recogida.
-    marcarPendiente({ datos, lineas: foto.lineas, etiqueta })
+    marcarPendiente({ datos, lineas: foto.lineas, etiqueta, ...(foto.texto ? { texto: foto.texto } : {}) })
     try {
       await anotarJustificante({ ...datos, motivo, vistos: foto.lineas }, firma, `Justificante de recogida (${firma ? 'firmado' : 'sin firma'}) · ${etiqueta}`)
     } catch (e) { throw new Error(textoFalloJustificante('RECOGIDA', e)) }
@@ -456,7 +459,7 @@ function PantallaRecogida({ cliente, trabajoId, usuarioId, soloRecibir = false }
             )}
             <FirmaCliente key={foto.vez} titulo="Justificante de recogida" lineas={foto.lineas} cantidad={foto.unidades}
               botonConfirmar="Confirmar recogida" desactivado={ocupado}
-              texto={trabajo.tipo === 'MANTENIMIENTO' ? TEXTO_RECOGIDA_MANTENIMIENTO : undefined}
+              texto={foto.texto}
               alConfirmar={recogerConJustificante} alCancelar={() => { setFirmando(false); setFoto(null) }} />
           </>
         ) : recogida ? (

@@ -39,6 +39,7 @@ export function RecuperarJustificante({ trabajoId }: { trabajoId: number }) {
         return abierto === p.datos.operacion ? (
           <FirmaCliente key={p.datos.operacion} titulo={`Justificante de ${entrega ? 'entrega' : 'recogida'}`}
             lineas={p.lineas} cantidad={p.datos.cantidad} botonConfirmar="Guardar justificante" desactivado={ocupado}
+            texto={p.texto}
             alConfirmar={(r) => guardar(p, r)} alCancelar={() => setAbierto(null)} />
         ) : (
           <p key={p.datos.operacion}>

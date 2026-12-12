@@ -11,6 +11,12 @@ export type JustificantePendiente = {
   datos: DatosJustificante
   lineas: LineaJustificante[]
   etiqueta: string
+  /**
+   * Texto exacto que vio el cliente al firmar, si no era el general (P1 de «Revisión Firma 322» sobre 7654c85). Al volver
+   * a firmar se enseña ese mismo, sin recalcularlo. Los pendientes anteriores no lo llevan: se usa el general y no se
+   * supone ninguna aceptación.
+   */
+  texto?: string
 }
 
 const PREFIJO = 'ko-mto-justificante-pendiente:'
@@ -18,7 +24,10 @@ const PREFIJO = 'ko-mto-justificante-pendiente:'
 function leer(clave: string): JustificantePendiente | null {
   try {
     const v = localStorage.getItem(PREFIJO + clave)
-    return v ? (JSON.parse(v) as JustificantePendiente) : null
+    if (!v) return null
+    const p = JSON.parse(v) as JustificantePendiente
+    if (p.texto !== undefined && typeof p.texto !== 'string') delete p.texto
+    return p
   } catch { return null }
 }
 

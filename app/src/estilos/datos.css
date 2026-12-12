@@ -64,3 +64,30 @@
 @media (max-width: 640px) { .nodo-alternar, .nodo-hoja { width: var(--toque); } .nodo-alternar { height: var(--toque); } .nodo-cps { margin-left: 3.25rem; } }
 .lista-trabajos-plan { list-style: none; padding: 0; margin: 0 0 var(--esp-2); display: flex; flex-direction: column; gap: var(--esp-2); }
 .trabajos-del-plan details { margin-bottom: var(--esp-2); }
+
+/* #340 · Ficha del plan (solo la edición de planes): grupos en orden lógico, casillas juntas y Notas a todo el ancho. */
+.form-dato.form-plan { display: flex; flex-direction: column; gap: var(--esp-4); }
+.form-plan .grupo-plan { border: 0; margin: 0; padding: 0; min-width: 0; width: 100%; box-sizing: border-box; display: grid; gap: var(--esp-3) var(--esp-4); align-items: start; }
+.form-plan .grupo-plan > legend {
+  padding: 0; margin-bottom: var(--esp-2); font-size: 0.75rem; font-weight: var(--peso-titulo); letter-spacing: 0.08em;
+  text-transform: uppercase; color: var(--color-suave);
+}
+.form-plan .grupo-planificacion { grid-template-columns: minmax(12rem, 2fr) minmax(8rem, 1fr) minmax(12rem, 2fr) minmax(9.5rem, 1fr); }
+.form-plan .grupo-estado { display: flex; flex-wrap: wrap; align-items: center; gap: var(--esp-2) var(--esp-5); }
+.form-plan .grupo-estado .campo-si-no { padding-top: 0; gap: var(--esp-2); }
+.form-plan .grupo-estado .nota-baja { margin: 0; flex-basis: 100%; }
+.form-plan .grupo-servicio { grid-template-columns: repeat(2, minmax(12rem, 1fr)); }
+.form-plan .grupo-equipos { grid-template-columns: minmax(12rem, 1.5fr) minmax(8rem, 10rem) minmax(16rem, 3fr); }
+.form-plan .grupo-notas { grid-template-columns: 1fr; }
+.form-plan .grupo-notas textarea { width: 100%; resize: vertical; min-height: calc(4 * 1.55em + 1rem); }
+/* La ayuda de «Unidades previstas» se lee entera aunque la caja sea estrecha. */
+.form-plan .grupo-equipos .campo-ayuda { white-space: normal; }
+@media (max-width: 1100px) {
+  .form-plan .grupo-planificacion { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .form-plan .grupo-equipos { grid-template-columns: minmax(0, 1.5fr) minmax(0, 1fr); }
+  .form-plan .grupo-equipos > .campo:last-child { grid-column: 1 / -1; }
+}
+@media (max-width: 560px) {
+  .form-plan .grupo-planificacion, .form-plan .grupo-servicio, .form-plan .grupo-equipos { grid-template-columns: minmax(0, 1fr); }
+  .form-plan .grupo-estado { gap: var(--esp-1) var(--esp-4); }
+}

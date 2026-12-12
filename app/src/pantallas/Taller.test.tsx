@@ -1,5 +1,5 @@
 // Taller (#30) con datos ficticios: lista, terminar uno y dejar otro pendiente, bloques y rectificar.
-import { describe, expect, it } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { act, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { MemoryRouter } from 'react-router-dom'
@@ -166,6 +166,9 @@ describe('Taller', () => {
   })
 
   describe('#349 · líneas compactas en PC y ayuda de conexión', () => {
+    // PC: ≥1024 px (lib/pantalla.ts)
+    beforeEach(() => { vi.stubGlobal('matchMedia', (q: string) => ({ matches: q.includes('1024'), media: q, addEventListener() {}, removeEventListener() {} })) })
+    afterEach(() => { vi.unstubAllGlobals() })
     it('modelo y serie en negrita; sin serie, solo el modelo; bloque «N equipos sin identificar»; estado visible', async () => {
       montar()
       const t61 = await screen.findByRole('article', { name: 'Trabajo 61' })
@@ -209,6 +212,32 @@ describe('Taller', () => {
       await u.click(within(f1).getByRole('button', { name: 'Dejar pendiente' }))
       expect(within(f1).getByRole('form', { name: 'Dejar pendiente' })).toBeInTheDocument()
       expect(within(f1).getByRole('button', { name: /Mediciones y ajustes/ })).toBeInTheDocument()
+    })
+  })
+
+  describe('#349 P1 · en el móvil del técnico (360 px) el Taller no cambia', () => {
+    beforeEach(() => { vi.stubGlobal('matchMedia', (q: string) => ({ matches: false, media: q, addEventListener() {}, removeEventListener() {} })) })
+    afterEach(() => { vi.unstubAllGlobals() })
+
+    it('nombre sin negrita, «Terminado» antes que «Dejar pendiente» y «Mediciones y ajustes» aparte, como antes', async () => {
+      montar()
+      const f1 = fila(await screen.findByRole('article', { name: 'Trabajo 61' }), 'Generador ficticio A · nº FIC-0001')
+      expect(within(f1).getByText('Generador ficticio A · nº FIC-0001').tagName).toBe('SPAN')
+      expect(f1).not.toHaveClass('fila-taller-pc')
+      expect(f1.querySelector('.acciones-fila-taller')).toBeNull()
+      expect(within(f1).getAllByRole('button').map((b) => b.textContent)).toEqual(['Terminado', 'Dejar pendiente', 'Mediciones y ajustes'])
+      const bloque = fila(trabajo(62), '3 equipos sin identificar')
+      expect(within(bloque).getAllByRole('button').map((b) => b.textContent)).toEqual(['Terminado', 'Dejar pendiente'])
+    })
+
+    it('el panel sigue con «Necesitan conexión.» y sin la ayuda nueva', async () => {
+      montar()
+      const f1 = fila(await screen.findByRole('article', { name: 'Trabajo 61' }), 'Generador ficticio A · nº FIC-0001')
+      await userEvent.click(within(f1).getByRole('button', { name: /Mediciones y ajustes/ }))
+      const panel = within(f1).getByRole('group', { name: /Mediciones y ajustes de/ })
+      expect(within(panel).getByText(/Necesitan conexión/)).toBeInTheDocument()
+      expect(within(panel).queryByText(/requiere conexión/)).toBeNull()
+      expect(within(f1).queryByRole('button', { name: /^Mediciones y ajustes de/ })).toBeNull()   // el botón deja paso al panel, como antes
     })
   })
 })

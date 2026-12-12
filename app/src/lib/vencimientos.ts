@@ -32,11 +32,30 @@ export type Fila = FilaVista & {
 }
 
 /** Estado, prioridad y zona admiten varios valores a la vez (vacío = todos). */
-export type Filtros = { estado: string[]; prioridad: string[]; zona: string[]; texto: string; reclama?: boolean; sat?: string }
+export type Filtros = {
+  estado: string[]; prioridad: string[]; zona: string[]; texto: string; reclama?: boolean; sat?: string
+  /** #344: vencen de hoy a `dias` días inclusive, sin los vencidos (`?dias=7`). */
+  dias?: number
+}
 export const SIN_FILTROS: Filtros = { estado: [], prioridad: [], zona: [], texto: '' }
 /** Estado «por resolver» (el del panel, #49): los tres estados que piden una decisión de la oficina. */
 export const POR_RESOLVER = 'POR_RESOLVER'
 export const ESTADOS_POR_RESOLVER = ['PENDIENTE DE RESULTADO', 'NO REALIZADO — REPROGRAMAR', 'PARCIAL — COMPLETAR']
+
+/**
+ * #344: las cuatro cifras de arriba de Vencimientos (y las que coinciden en el panel de Inicio). Cada una lleva a la
+ * Lista con un solo filtro, el mismo con el que se cuenta: así la tarjeta y la lista enseñan los mismos planes.
+ */
+export const INDICADORES = [
+  { clave: 'vencidos', texto: 'Vencidos', consulta: 'estado=VENCIDO', filtro: { estado: ['VENCIDO'] } },
+  { clave: 'vencen7', texto: 'Vencen en 7 días', consulta: 'dias=7', filtro: { dias: 7 } },
+  { clave: 'p1', texto: 'Prioridad P1', consulta: 'prioridad=P1', filtro: { prioridad: ['P1'] } },
+  { clave: 'reclaman', texto: 'Reclaman', consulta: 'reclama=1', filtro: { reclama: true } },
+] as const satisfies readonly { clave: string; texto: string; consulta: string; filtro: Partial<Filtros> }[]
+export type ClaveIndicador = (typeof INDICADORES)[number]['clave']
+export const consultaIndicador = (clave: ClaveIndicador) => INDICADORES.find((i) => i.clave === clave)!.consulta
+/** `?dias=` válido (1 a 365) o undefined. */
+export const diasDeParam = (v: string | null): number | undefined => (v && /^\d{1,3}$/.test(v) && Number(v) >= 1 && Number(v) <= 365 ? Number(v) : undefined)
 
 /** Valores de un filtro en la dirección: `?prioridad=P1,P2` (también vale uno solo, como antes). */
 export const listaDeParam = (v: string | null): string[] => (v ?? '').split(',').map((x) => x.trim()).filter(Boolean)
@@ -138,6 +157,7 @@ export function filtrar(filas: Fila[], f: Filtros): Fila[] {
   return filas.filter((x) =>
     (f.estado.length === 0 || f.estado.some((e) => (e === POR_RESOLVER ? ESTADOS_POR_RESOLVER.includes(x.estado) : x.estado === e))) &&
     (!f.reclama || x.reclama) &&
+    (f.dias == null || (x.dias != null && x.dias >= 0 && x.dias <= f.dias && x.estado !== 'VENCIDO')) &&
     // Sin la columna en la base (modalidad_sat undefined), un ?sat= guardado en la dirección no filtra nada (P1 sobre 9a8567a).
     (!f.sat || x.modalidad_sat === undefined || (f.sat === SAT_SIN_DEFINIR ? x.modalidad_sat === null : x.modalidad_sat === f.sat)) &&
     (f.prioridad.length === 0 || f.prioridad.some((p) => (p === SIN_PRIORIDAD ? x.prioridad === null : x.prioridad === p))) &&

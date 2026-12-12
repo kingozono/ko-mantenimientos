@@ -5,7 +5,7 @@ import { Link } from 'react-router-dom'
 import type { SupabaseClient } from '@supabase/supabase-js'
 import { TituloSeccion } from '../componentes/ui/Seccion'
 import { leerConflictos, leerPanel, POR_ENTREGAR, type Panel } from '../lib/paneles'
-import { POR_RESOLVER } from '../lib/vencimientos'
+import { POR_RESOLVER, consultaIndicador } from '../lib/vencimientos'
 import { RUTAS } from '../rutas/registro'
 
 type Cifra = { clave: keyof Panel; texto: string; a: string | null; ayuda?: string }
@@ -22,16 +22,16 @@ function grupos(): { titulo: string; filas: Cifra[][] }[] {
   const hay = (ruta: string) => RUTAS.some((r) => r.ruta === ruta)
   return [
     { titulo: 'Vencimientos', filas: [[
-      { clave: 'p1', texto: 'Prioridad P1', a: venc('prioridad=P1') },
+      { clave: 'p1', texto: 'Prioridad P1', a: venc(consultaIndicador('p1')) },
       { clave: 'p2', texto: 'Prioridad P2', a: venc('prioridad=P2') },
       { clave: 'p3', texto: 'Prioridad P3', a: venc('prioridad=P3') },
       { clave: 'p4', texto: 'Prioridad P4', a: venc('prioridad=P4') },
-      { clave: 'vencidos', texto: 'Vencidos', a: venc('estado=VENCIDO') },
+      { clave: 'vencidos', texto: 'Vencidos', a: venc(consultaIndicador('vencidos')) },
       { clave: 'proximos', texto: 'Próximos (45 días)', a: venc(`estado=${encodeURIComponent('PRÓXIMO')}`) },
       { clave: 'por_resolver', texto: 'Por resolver', a: venc(`estado=${POR_RESOLVER}`),
         ayuda: 'Pendiente de resultado, reprogramar o completar' },
       { clave: 'falta_fecha', texto: 'Falta fecha', a: venc(`estado=${encodeURIComponent('FALTA FECHA')}`) },
-      { clave: 'reclaman', texto: 'Reclaman', a: venc('reclama=1') },
+      { clave: 'reclaman', texto: 'Reclaman', a: venc(consultaIndicador('reclaman')) },
     ]] },
     { titulo: 'Trabajos y equipos', filas: [[
       // Los trabajos, a su lista (de `trabajos`): la vista de equipos no trae los que no tienen equipos.

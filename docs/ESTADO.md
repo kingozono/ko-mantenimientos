@@ -4,7 +4,7 @@
 
 ## Situación del 12/12
 
-- **Producción (11/12 noche, con «aprobado» de administración y copia del día):** aplicadas `pegatina_taller`, `terminar_solo_fuera_del_cliente`, `tecnico_predeterminado`, `recogida_detalle` y `planes_modalidad_sat`. Comprobación en solo lectura correcta; el asesor de seguridad no da ningún tipo de aviso nuevo.
+- **Producción (11/12 noche, con «aprobado» de administración y copia del día):** aplicadas `pegatina_taller`, `terminar_solo_fuera_del_cliente`, `tecnico_predeterminado`, `recogida_detalle` y `planes_modalidad_sat`. En aquel momento se comprobó en solo lectura y el asesor de seguridad no dio ningún tipo de aviso nuevo. **No se ha vuelto a comprobar el 12/12**; desde entonces no se ha aplicado ninguna migración más.
 - **Integrados (squash, APROBABLE sobre el último commit, pruebas en verde):**
   - #331 → #325 (selector «Tipo de SAT»);
   - #332 → #326 (filtro «Tipo de SAT» en Vencimientos);
@@ -19,7 +19,11 @@
   | #322 → #320 (firma del cliente) | `b0d54385ef9adf2ab55d4f137d0d138b3d4855b8` | las tres en verde | **NO APROBABLE** («Revisión Firma 322», 12/12 01:19 UTC); además, aviso de bloqueo por superar las tres rondas | En la recogida, la lista que firma el cliente sale de datos que pueden cambiar mientras firma: hay que fijar una instantánea al empezar la firma, como ya se hace en la entrega | **Administración:** si se autoriza otra vuelta. Ni Claude de trabajo ni Dot pueden dictaminar este PR. Bloquea #319 y #318 |
 
   Ninguna de las dos migraciones (`20261211090000_cambios_ruta` y `20261211130000_justificantes`) está aplicada ni autorizada.
-- **A la espera de administración:** #280 (comprobar en el ERP si el precio neto se vuelve a descontar) y #41 (validación en Android).
+- **Integrados el resto del 12/12 (comprobado en `main`, `ba3a313`), todos sin migración:** #343 y #350 (#339), #342 (#340), #341 (#337), #346 (#345, parte 1), #348 (#344), #352 (#349), #354 (#353) y #356 (#355). El detalle va en el PR #357 (reparto de IA, pendiente de dictamen), para no repetirlo aquí.
+- **Pendiente con migración y «aprobado»** (sin preparar ni aplicar): la parte 2 de #345 (mover cualquier visita del año) y la foto oficial de #339 (propuesta en `docs/DISENO_339_FOTO_ETIQUETA.md`).
+- **Solo análisis:** #347 (menú «Trabajos»: análisis y 4 preguntas en el encargo) y #351 (técnicos desde Datos y versión para otras empresas, mejora posterior).
+- **A la espera de administración:** #280 (comprobar en el ERP si el precio neto se vuelve a descontar), #41 (validación en Android de la segunda entrega de fotos) y las 7 decisiones de #327.
+- **Reportado por administración, no comprobado por la IA:** la prueba en Android del flujo «Usar foto / Repetir» de #343, superada (12/12). Solo consta su aviso en el chat; no hay registro en el encargo.
 - **Pruebas locales de Claude de trabajo (12/12, opción A).** **No son la validación de administración.**
   - **Entorno:** app compilada de `main` contra Postgres en memoria (PGlite) con todas las migraciones y datos ficticios 9001. No es la vista previa ni producción: la vista previa está detrás de Cloudflare Access y usa la base de producción.
   - **#325 Tipo de SAT:** OK (selector, opciones, guardado con evento, ficha del plan, técnico sin acceso).
@@ -27,7 +31,7 @@
   - **#323 Alta de equipos desde el plan:** OK (centro ya puesto, aviso de serie repetida, alta única sin vínculo al plan, «Cancelar»).
   - **#324 Recogidos:** OK (hora de España, equipos, «repartido», búsqueda, técnico solo lo suyo).
   - **Sin comprobar:** la vista previa real, un móvil físico y las modalidades sin datos en el escenario. Detalle en el comentario de QA de cada encargo.
-- **Para probar (me toca), no validado por administración:** #282, #300/#303, #306, #323, #324, #325 y #326.
+- **Para probar (me toca), no validado por administración:** #282, #300/#303, #306, #323, #324, #325, #326 y, de lo integrado el 12/12, #337, #339 (galería en la ficha del equipo), #340, #344, #345 (parte 1), #349 (Taller en PC), #353 y #355. Administración avisó en el chat de que la ficha del plan (#340) y la Agenda Planes (#337) se ven bien, pero eso no se ha anotado como validación en los encargos.
 
 ## Situación del 11/12
 

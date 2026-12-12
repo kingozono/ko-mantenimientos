@@ -401,6 +401,17 @@ export async function crearClienteSimulado(db: PGlite, op: OpcionesSimulador) {
           return { data: null, error: { name: 'StorageApiError', message: error.message, status: 400, statusCode: error.code === '23505' ? '409' : '403' } }
         }
       },
+      // Descarga (#320, firmas): solo si quien la pide puede ver el objeto (las mismas políticas de lectura).
+      download: async (ruta: string) => {
+        peticiones.push(`download ${bucket}`)
+        if (op.sinRed()) return { data: null, error: { name: 'StorageUnknownError', message: 'Failed to fetch', status: 0 } }
+        const f = ficheros.get(`${bucket}/${ruta}`)
+        try {
+          const r = await comoUsuario((tx) => tx.query(`select 1 from storage.objects where bucket_id = $1 and name = $2`, [bucket, ruta]))
+          if (f && (r as { rows: unknown[] }).rows.length > 0) return { data: f, error: null }
+        } catch { /* sin permiso: como no encontrado */ }
+        return { data: null, error: { name: 'StorageApiError', message: 'Object not found', status: 404 } }
+      },
       createSignedUrl: async (ruta: string) => {
         const f = ficheros.get(`${bucket}/${ruta}`)
         return f ? { data: { signedUrl: URL.createObjectURL(f) }, error: null } : { data: null, error: { name: 'StorageApiError', message: 'Object not found', status: 404 } }

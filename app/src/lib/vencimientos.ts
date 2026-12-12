@@ -13,6 +13,10 @@ export type FilaVista = {
   estado: string
   prioridad: string | null
   ultimo_servicio_vigente: string | null
+  /** Para la Agenda Planes (#337): periodicidad aplicada y su origen, y si el plan está de alta de verdad. */
+  periodicidad_aplicada?: number | null
+  periodicidad_origen?: string | null
+  activo_efectivo?: boolean | null
 }
 
 export type Fila = FilaVista & {
@@ -116,7 +120,7 @@ export async function leerModalidades(cliente: SupabaseClient): Promise<Map<stri
 export async function cargarVencimientos(cliente: SupabaseClient): Promise<Fila[]> {
   const [vista, centros, zonas, modalidades] = await Promise.all([
     todas<FilaVista>(cliente, 'v_vencimientos',
-      'plan_id, centro_id, situacion, reclama, vencimiento, dias, estado, prioridad, ultimo_servicio_vigente', 'plan_id'),
+      'plan_id, centro_id, situacion, reclama, vencimiento, dias, estado, prioridad, ultimo_servicio_vigente, periodicidad_aplicada, periodicidad_origen, activo_efectivo', 'plan_id'),
     todas<Centro>(cliente, 'centros', 'id, nombre, poblacion, zona_codigo, clientes(nombre)', 'id'),
     todas<Zona>(cliente, 'zonas', 'codigo, nombre', 'codigo'),
     leerModalidades(cliente),

@@ -1,7 +1,8 @@
 // Las rutas y el menú salen de los ficheros de app/src/rutas: mismas rutas y mismo menú que antes,
 // en el mismo orden y para los mismos roles.
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { fireEvent, render, screen, within } from '@testing-library/react'
+import { act, fireEvent, render, screen, within } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
 import { MemoryRouter } from 'react-router-dom'
 import { MENU, RUTAS, veEnlace } from './registro'
 import { Marco } from '../componentes/Marco'
@@ -48,6 +49,51 @@ describe('registro de rutas', () => {
     expect(salidas.parentElement).toHaveClass('sin-ayuda')
     fireEvent.blur(salidas)
     expect(salidas.parentElement).not.toHaveClass('sin-ayuda')
+  })
+
+  it('#353: al activar un enlace se oculta su nota aunque conserve el foco; vuelve con el ratón o con Tab; nunca dos a la vez', async () => {
+    render(<MemoryRouter><Marco oficina /></MemoryRouter>)
+    const nav = screen.getByRole('navigation', { name: 'Principal' })
+    const item = (t: string) => within(nav).getByRole('link', { name: t }).parentElement as HTMLElement
+    const salidas = within(nav).getByRole('link', { name: 'Salidas' })
+    // Ratón sobre «Salidas» y clic: el enlace conserva el foco, pero su nota se oculta
+    fireEvent.mouseEnter(item('Salidas'))
+    expect(item('Salidas')).not.toHaveClass('sin-ayuda')
+    act(() => salidas.focus())
+    fireEvent.click(salidas)
+    expect(document.activeElement).toBe(salidas)
+    expect(item('Salidas')).toHaveClass('sin-ayuda')
+    // Ratón a «Confirmar visitas»: la de Confirmar visitas se ve y la de Salidas sigue oculta (ya no quedan dos)
+    fireEvent.mouseLeave(item('Salidas'))
+    fireEvent.mouseEnter(item('Confirmar visitas'))
+    expect(item('Salidas')).toHaveClass('sin-ayuda')
+    expect(item('Confirmar visitas')).not.toHaveClass('sin-ayuda')
+    // Volver con el ratón a «Salidas»: su nota vuelve y la de Confirmar visitas se esconde
+    fireEvent.mouseEnter(item('Salidas'))
+    expect(item('Salidas')).not.toHaveClass('sin-ayuda')
+    expect(item('Confirmar visitas')).toHaveClass('sin-ayuda')
+    // Clic en el enlace ya activo: también se oculta
+    fireEvent.click(salidas)
+    expect(item('Salidas')).toHaveClass('sin-ayuda')
+    // Con teclado: llegar a Avisos la muestra (y esconde las demás); Escape la oculta sin mover el foco
+    const avisos = within(nav).getByRole('link', { name: 'Avisos' })
+    act(() => avisos.focus())
+    expect(item('Avisos')).not.toHaveClass('sin-ayuda')
+    fireEvent.keyDown(avisos, { key: 'Escape' })
+    expect(item('Avisos')).toHaveClass('sin-ayuda')
+    expect(document.activeElement).toBe(avisos)
+    expect(avisos).toHaveAccessibleDescription(/Llamadas que recibimos del cliente/)
+  })
+
+  it('#353: al cambiar de página no queda la nota del enlace que conserva el foco', async () => {
+    render(<MemoryRouter initialEntries={['/']}><Marco oficina /></MemoryRouter>)
+    const nav = screen.getByRole('navigation', { name: 'Principal' })
+    const confirmar = within(nav).getByRole('link', { name: 'Confirmar visitas' })
+    act(() => confirmar.focus())
+    expect(confirmar.parentElement).not.toHaveClass('sin-ayuda')
+    await userEvent.keyboard('{Enter}')                      // navega: cambia la ruta con el foco en Confirmar visitas
+    expect(confirmar.parentElement).toHaveClass('sin-ayuda')
+    expect(document.activeElement).toBe(confirmar)
   })
 
   it('también en el menú del técnico', () => {

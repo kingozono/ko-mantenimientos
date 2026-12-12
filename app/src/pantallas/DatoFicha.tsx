@@ -10,6 +10,7 @@ import { CampoDato } from '../componentes/CampoDato'
 import { NotasCentroBloque } from '../componentes/NotasCentro'
 import { PlanosCentro } from '../componentes/PlanosCentro'
 import { ConfiguracionEquipo } from '../componentes/ConfiguracionEquipo'
+import { FotosEquipo } from '../componentes/FotosEquipo'
 import { TrabajosDelPlan } from '../componentes/TrabajosDelPlan'
 import {
   CAMPOS_CORRECCION, DEF, ETIQUETA_CORRECCION, aTexto, camposDe, crear, datosAlta, diferencias, editar, inicioAlta,
@@ -190,6 +191,8 @@ function Ficha({ cliente, perfil, tabla, registro }: { cliente: SupabaseClient; 
       )}
 
       {tabla === 'equipos' && <ConfiguracionEquipo cliente={cliente} equipoId={Number(registro)} admin={admin} />}
+      {/* #339: fotos de la etiqueta, solo lectura (la foto oficial necesita migración y «aprobado»). */}
+      {tabla === 'equipos' && <FotosEquipo cliente={cliente} equipoId={Number(registro)} />}
 
       {tabla === 'planes' && original.centro_id != null && (
         <Hijos titulo="Equipos del centro" tabla="equipos" filas={equiposCentro}

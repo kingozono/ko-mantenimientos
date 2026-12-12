@@ -809,3 +809,41 @@ describe('#315 · Editar plan: trabajos del plan (solo lectura)', () => {
   })
 })
 
+
+describe('#339 · Ficha del equipo: fotos de la etiqueta (solo lectura)', () => {
+  const U = '00000000-0000-4000-8000-0000000000'
+  const foto = (id: number, tabla: string, registro: number, creado: string) => ({
+    id, tabla, registro_id: registro, creado_en: creado, estado_envio: 'ENVIADA', ruta_storage: `${tabla}/${registro}/${U}${String(id).padStart(2, '0')}.jpg`,
+  })
+  const conFotos = () => {
+    const t = tablasDatos() as Record<string, Record<string, unknown>[]>
+    t.equipos.push({ ...t.equipos[0], id: 502, modelo: 'Generador ficticio B', numero_serie: 'FIC-0002' })
+    t.trabajo_equipos = [{ id: 4, trabajo_id: 53, equipo_id: 501 }, { id: 6, trabajo_id: 55, equipo_id: 502 }]
+    t.fotos = [
+      foto(1, 'trabajo_equipos', 4, '2026-12-01T09:00:00Z'),
+      foto(2, 'equipos', 501, '2026-12-05T09:00:00Z'),
+      foto(3, 'trabajo_equipos', 6, '2026-12-09T09:00:00Z'),   // de otro equipo (502)
+    ]
+    return t
+  }
+
+  it.each(['administracion', 'oficina'])('%s ve en la ficha solo las fotos de ese equipo, sin botones de foto oficial', async (rol) => {
+    montar('/datos/equipos/501', { tablas: conFotos() as never, rol })
+    const lista = await screen.findByRole('list', { name: 'Fotos de la etiqueta' })
+    const filas = within(lista).getAllByRole('listitem')
+    expect(filas).toHaveLength(2)
+    expect(filas[0]).toHaveTextContent('desde la ficha')
+    expect(filas[0]).toHaveTextContent('Última foto')
+    expect(filas[1]).toHaveTextContent('trabajo 53')
+    expect(screen.queryByText(/trabajo 55/)).toBeNull()
+    expect(screen.queryByRole('button', { name: /oficial|Sustituir|Retirar|Borrar/i })).toBeNull()
+    expect(screen.queryByLabelText('Foto de la etiqueta')).toBeNull()        // aquí no se captura
+  })
+
+  it('el equipo sin fotos lo dice claro', async () => {
+    const t = conFotos(); t.fotos = t.fotos.filter((f) => f.registro_id !== 501 && f.registro_id !== 4)
+    montar('/datos/equipos/501', { tablas: t as never })
+    expect(await screen.findByText('Sin fotos enviadas de este equipo.')).toBeInTheDocument()
+    expect(screen.getByRole('heading', { name: 'Fotos de la etiqueta' })).toBeInTheDocument()
+  })
+})

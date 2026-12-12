@@ -31,3 +31,8 @@ Repositorio público: sin datos reales.
 - Al firmar, el móvil guarda con el justificante la lista que vio el cliente (texto y cantidad de cada línea). Se envía tal cual en `p_vistos` y el servidor la guarda en `justificantes.equipos_vistos` sin recalcularla.
 - Así no cambia aunque la ficha del trabajo cambie antes de sincronizar, por ejemplo con una recogida sin cobertura en la que mientras tanto se identifica o se añade otro equipo.
 - El campo `equipos` sigue siendo el registro del servidor en el momento de registrar. En «Justificantes» se ven las dos cosas: «Lo que vio el cliente» y «En el registro».
+
+## Identidad de los equipos y selección fija (revisión del 12/12 sobre 5bfaf38)
+- **Recogida:** si el móvil manda las filas que enseñó al cliente, el registro (`equipos`) es **exactamente esa selección**, aunque la ficha haya cambiado antes de sincronizar (filas anuladas o sustituidas). Solo las anotaciones anteriores, sin filas, toman las filas vigentes.
+- **Lo que vio el cliente** (`equipos_vistos`) guarda también el `equipo_id` de cada equipo identificado. En «Justificantes» aparece un aviso si un equipo que vio el cliente no está en el registro (sustitución), aunque la cantidad coincida.
+- **Entrega:** al abrir la firma, la selección queda fija: no se pueden marcar ni desmarcar equipos ni cambiar la fecha. El justificante lleva exactamente lo enseñado. Si algún equipo enseñado deja de estar terminado mientras se firma, no se puede confirmar. «Cancelar» devuelve las casillas.

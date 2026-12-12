@@ -671,7 +671,8 @@ describe('#320 · justificante de la recogida', () => {
     expect(j).toMatchObject({ operacion: 'justificante_registrar', descripcion: 'Justificante de recogida (firmado) · 9001-03-01 · trabajo 53',
       args: { operacion: r.clave, trabajo_id: 53, tipo: 'RECOGIDA', cantidad: 3, firmado: true } })
     // Revisión de 7efbf50: viaja exactamente lo que vio el cliente (no lo que haya en la ficha al sincronizar).
-    expect(j.args.vistos).toEqual([{ texto: 'Generador ficticio B · nº FIC-0003', cantidad: 1 }, { texto: 'Sin identificar', cantidad: 2 }])
+    expect(j.args.vistos).toMatchObject([{ texto: 'Generador ficticio B · nº FIC-0003', cantidad: 1 }, { texto: 'Sin identificar', cantidad: 2 }])
+    expect((j.args.vistos as { equipo_id?: number }[])[0].equipo_id).toEqual(expect.any(Number))
     expect(j.orden).toBeGreaterThan(r.orden)
     expect(await almacen.leerFoto(j.clave)).toMatchObject({ tipo: 'image/png' })
     expect(await screen.findByText(/Recogida anotada con la firma del cliente/)).toBeInTheDocument()

@@ -4,7 +4,8 @@
 // La firma acredita esa recogida o entrega, no un presupuesto ni el cierre del plan. Repositorio público: sin datos.
 import { useEffect, useId, useRef, useState, type PointerEvent as EventoPuntero } from 'react'
 
-export type LineaJustificante = { texto: string; cantidad: number }
+/** Línea que ve el cliente. `equipo_id`, si el equipo está identificado: sirve para comprobar después que el registro es ese mismo equipo. */
+export type LineaJustificante = { texto: string; cantidad: number; equipo_id?: number | null }
 export type ResultadoFirma = { firma: Blob | null; motivo: string | null; cantidad: number }
 
 export const MOTIVOS_SIN_FIRMA = ['El cliente no está', 'No quiere firmar', 'No puede firmar'] as const

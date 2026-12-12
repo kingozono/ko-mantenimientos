@@ -356,7 +356,7 @@ describe('#320 · justificante de la entrega', () => {
     expect(e).toMatchObject({ operacion: 'trabajo_entregar', args: { trabajo_id: 71, filas: [1] } })
     expect(j).toMatchObject({ operacion: 'justificante_registrar', estado: 'PENDIENTE',
       args: { operacion: e.clave, trabajo_id: 71, tipo: 'ENTREGA', filas: [1], cantidad: 1, firmado: true, motivo: null, depende: { $resultado: e.clave },
-        vistos: [{ texto: 'Generador ficticio A · nº FIC-0001', cantidad: 1 }] } })
+        vistos: [{ texto: 'Generador ficticio A · nº FIC-0001', cantidad: 1, equipo_id: 901 }] } })
     expect(await almacen.leerFoto(j.clave)).toMatchObject({ tipo: 'image/png' })
     const lista = await screen.findByRole('list', { name: 'Justificantes en este móvil' })
     expect(lista).toHaveTextContent('Entrega · firmado')
@@ -367,10 +367,11 @@ describe('#320 · justificante de la entrega', () => {
     const tablas = { ...tablasEntrega(), justificantes: [
       { id: 1, trabajo_id: 71, tipo: 'ENTREGA', fecha: '2026-12-10', firmado: true, ruta_storage: '71/00000000-0000-4000-8000-0000000000b1.png',
         motivo_sin_firma: null, cantidad_firmada: 1, operacion_clave: 'a1',
+        equipos_vistos: [{ texto: 'Generador ficticio A · nº FIC-0002', cantidad: 1, equipo_id: 12 }],
         equipos: [{ id: 1, equipo_id: 11, modelo: 'Generador ficticio A', numero_serie: 'FIC-0001', cantidad: 1 }] },
       { id: 2, trabajo_id: 71, tipo: 'RECOGIDA', fecha: '2026-12-01', firmado: false, ruta_storage: null,
         motivo_sin_firma: 'El cliente no está', cantidad_firmada: 3, operacion_clave: 'a2',
-        equipos_vistos: [{ texto: 'Generador ficticio A · nº FIC-0001', cantidad: 1 }, { texto: 'Sin identificar', cantidad: 2 }],
+        equipos_vistos: [{ texto: 'Generador ficticio A · nº FIC-0001', cantidad: 1, equipo_id: 11 }, { texto: 'Sin identificar', cantidad: 2 }],
         equipos: [{ id: 1, equipo_id: 11, modelo: 'Generador ficticio A', numero_serie: 'FIC-0001', cantidad: 1 },
                   { id: 2, equipo_id: 12, modelo: 'Generador ficticio A', numero_serie: 'FIC-0002', cantidad: 1 }] },
       { id: 3, trabajo_id: 99, tipo: 'ENTREGA', fecha: '2026-12-10', firmado: false, ruta_storage: null, motivo_sin_firma: 'Otro trabajo',
@@ -388,7 +389,9 @@ describe('#320 · justificante de la entrega', () => {
     // Revisión de 7efbf50: lo que vio el cliente al firmar, tal cual, aparte del registro actual.
     expect(recogida).toHaveTextContent('Lo que vio el cliente: Generador ficticio A · nº FIC-0001; Sin identificar × 2')
     expect(recogida).toHaveTextContent('En el registro: Generador ficticio A · nº FIC-0001')
-    expect(entrega).not.toHaveTextContent('Lo que vio el cliente')
+    // Identidad: en la entrega el cliente vio otro equipo (12) que el del registro (11), con la misma cantidad
+    expect(entrega).toHaveTextContent('Los equipos identificados del registro no son los mismos que vio el cliente al firmar.')
+    expect(recogida).not.toHaveTextContent('no son los mismos')
     expect(lista).not.toHaveTextContent('Otro trabajo')
     expect(within(recogida).queryByRole('button', { name: 'Ver firma' })).toBeNull()
     f.deposito.set('71/00000000-0000-4000-8000-0000000000b1.png', new Blob(['png'], { type: 'image/png' }))
@@ -491,5 +494,44 @@ describe('#322 · recuperar el justificante de una entrega ya anotada', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Confirmar entrega' }))
     await waitFor(async () => expect((await almacen.todas()).map((a) => a.operacion)).toEqual(['trabajo_entregar', 'justificante_registrar']))
     expect(screen.queryByRole('heading', { name: 'Falta el justificante' })).toBeNull()
+  })
+})
+
+// #322 (revisión de 5bfaf38): mientras el cliente firma, la selección de equipos queda fija.
+describe('#322 · selección fija mientras se firma', () => {
+  const ctx = { setTransform: vi.fn(), fillRect: vi.fn(), beginPath: vi.fn(), moveTo: vi.fn(), lineTo: vi.fn(), stroke: vi.fn(), save: vi.fn(), restore: vi.fn() }
+  it('no se pueden marcar o desmarcar equipos ni cambiar la fecha; el justificante lleva exactamente lo enseñado', async () => {
+    vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(ctx as unknown as CanvasRenderingContext2D)
+    vi.spyOn(HTMLCanvasElement.prototype, 'toBlob').mockImplementation(function (cb: BlobCallback) { cb(new Blob(['png ficticio'], { type: 'image/png' })) })
+    const { almacen } = montar(71)
+    await screen.findByText(/2 terminados/)
+    await userEvent.click(screen.getByRole('checkbox', { name: 'Generador ficticio A · nº FIC-0002' }))
+    await userEvent.click(screen.getByRole('button', { name: 'Entregar 1 de 2' }))
+    // Ya no hay casillas: la selección enseñada al cliente no se puede tocar
+    expect(screen.queryByRole('checkbox', { name: /FIC-000/ })).toBeNull()
+    expect(screen.queryByRole('checkbox', { name: 'Marcar todos los terminados' })).toBeNull()
+    expect(screen.getByLabelText('Fecha de entrega')).toBeDisabled()
+    expect(screen.getByText(/la selección de equipos queda fija/)).toBeInTheDocument()
+    const panel = screen.getByRole('group', { name: 'Justificante de entrega' })
+    expect(within(panel).getByRole('list', { name: 'Equipos del justificante' })).toHaveTextContent('FIC-0001')
+    expect(within(panel).getByRole('list', { name: 'Equipos del justificante' })).not.toHaveTextContent('FIC-0002')
+    const c = screen.getByRole('img', { name: 'Firma del cliente (con el dedo)' })
+    fireEvent.pointerDown(c, { clientX: 5, clientY: 5, pointerId: 1 })
+    fireEvent.pointerUp(c, { pointerId: 1 })
+    await userEvent.click(within(panel).getByRole('button', { name: 'Confirmar entrega' }))
+    await waitFor(async () => expect(await almacen.todas()).toHaveLength(2))
+    const [e, j] = await almacen.todas()
+    expect(e.args.filas).toEqual([1])
+    expect(j.args).toMatchObject({ filas: [1], cantidad: 1 })
+    // Al cancelar se vuelve a poder elegir
+  })
+
+  it('«Cancelar» devuelve las casillas para cambiar la selección', async () => {
+    montar(71)
+    await screen.findByText(/2 terminados/)
+    await userEvent.click(screen.getByRole('button', { name: 'Entregar 2 de 2' }))
+    expect(screen.queryByRole('checkbox', { name: /FIC-0001/ })).toBeNull()
+    await userEvent.click(within(screen.getByRole('group', { name: 'Justificante de entrega' })).getByRole('button', { name: 'Cancelar' }))
+    expect(screen.getByRole('checkbox', { name: 'Generador ficticio A · nº FIC-0001' })).toBeEnabled()
   })
 })

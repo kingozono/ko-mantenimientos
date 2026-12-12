@@ -11,7 +11,7 @@ type EquipoJ = { id: number; equipo_id: number | null; modelo: string | null; nu
 type Justificante = { id: number; tipo: 'RECOGIDA' | 'ENTREGA'; fecha: string; firmado: boolean; ruta_storage: string | null
   motivo_sin_firma: string | null; cantidad_firmada: number; equipos: EquipoJ[]; operacion_clave: string
   /** Lo que vio el cliente al firmar (revisión de 7efbf50); vacío en justificantes sin esa lista. */
-  equipos_vistos?: { texto: string; cantidad: number }[] }
+  equipos_vistos?: { texto: string; cantidad: number; equipo_id?: number | null }[] }
 type Carga = { tipo: 'cargando' } | { tipo: 'sin_tabla' } | { tipo: 'error'; mensaje: string } | { tipo: 'ok'; lista: Justificante[] }
 
 const TIPO = { RECOGIDA: 'Recogida', ENTREGA: 'Entrega' } as const
@@ -96,6 +96,15 @@ export function JustificantesTrabajo({ cliente, trabajoId }: { cliente: Supabase
                   <div className="pequeno">Lo que vio el cliente: {j.equipos_vistos.map((v) => `${v.texto}${v.cantidad > 1 ? ` × ${v.cantidad}` : ''}`).join('; ')}</div>
                 )}
                 <div className="suave pequeno">{j.equipos_vistos?.length ? 'En el registro: ' : ''}{j.equipos.map(textoEquipo).join('; ') || 'Sin equipos'}</div>
+                {(() => {
+                  // Identidad (revisión de 5bfaf38): los equipos identificados que vio el cliente frente a los del registro.
+                  const vistos = new Set((j.equipos_vistos ?? []).map((v) => v.equipo_id).filter((x): x is number => x != null))
+                  const registro = new Set(j.equipos.map((e) => e.equipo_id).filter((x): x is number => x != null))
+                  // Un equipo identificado que vio el cliente y no está en el registro = sustitución. (Que el registro tenga
+                  // además equipos identificados después, de los que el cliente vio «sin identificar», es normal.)
+                  const distintos = [...vistos].some((x) => !registro.has(x))
+                  return distintos ? <p className="aviso pequeno">Los equipos identificados del registro no son los mismos que vio el cliente al firmar.</p> : null
+                })()}
                 {suma !== j.cantidad_firmada && (
                   <p className="aviso pequeno">El cliente vio {j.cantidad_firmada} {j.cantidad_firmada === 1 ? 'equipo' : 'equipos'}; constan {suma} en el registro.</p>
                 )}

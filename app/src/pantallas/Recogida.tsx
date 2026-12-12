@@ -200,8 +200,9 @@ function PantallaRecogida({ cliente, trabajoId, usuarioId, soloRecibir = false }
   // no se sabe (sin cantidad prevista), lo escribe el técnico. Sin datos del trabajo (sin cobertura y sin copia)
   // no hay nada que enseñar al cliente: la recogida se anota como antes, sin justificante.
   const lineasRecogida: LineaJustificante[] = trabajo ? [
-    ...trabajo.filas.filter((f) => f.equipo_id != null).map((f) => ({ texto: texto(f.modelo, f.numero_serie), cantidad: f.cantidad })),
-    ...sinReflejar.map((a) => ({ texto: texto(a.args.modelo as string | null, (a.args.numero_serie as string | null) ?? null), cantidad: 1 })),
+    ...trabajo.filas.filter((f) => f.equipo_id != null).map((f) => ({ texto: texto(f.modelo, f.numero_serie), cantidad: f.cantidad, equipo_id: f.equipo_id })),
+    ...sinReflejar.map((a) => ({ texto: texto(a.args.modelo as string | null, (a.args.numero_serie as string | null) ?? null), cantidad: 1,
+      equipo_id: a.args.equipo_id != null ? Number(a.args.equipo_id) : null })),
     ...(porIdentificar > 0 ? [{ texto: 'Sin identificar', cantidad: porIdentificar }] : []),
   ] : []
   const unidadesRecogida = trabajo ? (trabajo.filas.reduce((n, f) => n + f.cantidad, 0) || trabajo.alcance || 0) : 0

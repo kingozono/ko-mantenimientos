@@ -96,5 +96,5 @@ export type DatosJustificante = {
   cantidad: number
   motivo?: string | null
   /** Lo que vio el cliente al firmar (texto y cantidad de cada línea), tal cual: el servidor lo guarda sin recalcularlo. */
-  vistos?: { texto: string; cantidad: number }[]
+  vistos?: { texto: string; cantidad: number; equipo_id?: number | null }[]
 }

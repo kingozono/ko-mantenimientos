@@ -203,10 +203,14 @@ begin
   if jsonb_array_length(coalesce(p_vistos, '[]')) > 500 or exists (
        select 1 from jsonb_array_elements(coalesce(p_vistos, '[]')) x
         where jsonb_typeof(x) <> 'object' or length(btrim(coalesce(x ->> 'texto', ''))) not between 1 and 200
-           or coalesce(x ->> 'cantidad', '') !~ '^[0-9]{1,4}$' or (x ->> 'cantidad')::integer <= 0) then
+           or coalesce(x ->> 'cantidad', '') !~ '^[0-9]{1,4}$' or (x ->> 'cantidad')::integer <= 0
+           or (x ? 'equipo_id' and jsonb_typeof(x -> 'equipo_id') <> 'null' and coalesce(x ->> 'equipo_id', '') !~ '^[1-9][0-9]{0,17}$')) then
     raise exception 'La lista de equipos que vio el cliente no es válida';
   end if;
-  select coalesce(jsonb_agg(jsonb_build_object('texto', btrim(x ->> 'texto'), 'cantidad', (x ->> 'cantidad')::integer) order by o), '[]')
+  select coalesce(jsonb_agg(jsonb_build_object('texto', btrim(x ->> 'texto'), 'cantidad', (x ->> 'cantidad')::integer)
+                            || case when x ->> 'equipo_id' ~ '^[1-9][0-9]{0,17}$'
+                                    then jsonb_build_object('equipo_id', (x ->> 'equipo_id')::bigint) else '{}'::jsonb end
+                            order by o), '[]')
     into v_vistos from jsonb_array_elements(coalesce(p_vistos, '[]')) with ordinality as t(x, o);
 
   select * into v_quien from public.fn_autor_rol(p_autor);
@@ -278,8 +282,10 @@ begin
                   and (te.anulado or te.situacion <> 'ENTREGADO' or te.entregado_en is distinct from v_fecha)) then
       raise exception 'Los equipos del justificante no coinciden con los de esa entrega';
     end if;
-  else
-    -- Recogida: las filas vigentes del trabajo en este momento (lo recogido), aunque el móvil no las tuviera todas.
+  elsif cardinality(v_filas) = 0 then
+    -- Recogida sin filas del móvil (anotaciones anteriores): las filas vigentes del trabajo en este momento.
+    -- Con filas del móvil se guardan EXACTAMENTE esas (las que se enseñaron al firmar), aunque la ficha haya cambiado
+    -- antes de sincronizar (P1 de revisión sobre 5bfaf38); ya se ha comprobado que son de este trabajo.
     select coalesce(array_agg(te.id order by te.id), '{}') into v_filas
       from public.trabajo_equipos te where te.trabajo_id = v_trabajo and not te.anulado;
   end if;

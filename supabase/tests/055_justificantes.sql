@@ -3,7 +3,7 @@
 begin;
 create extension if not exists pgtap with schema extensions;
 do $$ begin perform set_config('komto.hoy_pruebas', '2026-12-20', true); end $$;
-select plan(27);
+select plan(31);
 
 insert into auth.users(id) values ('00000000-0000-0000-0000-00000000d001'), ('00000000-0000-0000-0000-00000000d002'),
   ('00000000-0000-0000-0000-00000000d003'), ('00000000-0000-0000-0000-00000000d004');
@@ -148,8 +148,39 @@ select ok(not has_table_privilege('authenticated', 'public.justificantes', 'inse
           and not has_table_privilege('authenticated', 'public.justificantes', 'delete'),
   '24. nadie escribe directamente (solo fn_justificante_registrar), ni cambia ni borra');
 select ok(not has_table_privilege('anon', 'public.justificantes', 'select'), '25. anónimos, nada');
-select ok(not has_function_privilege('anon', 'public.fn_justificante_registrar(uuid, uuid, bigint[], integer, text, text, uuid, text)', 'execute'),
+select ok(not has_function_privilege('anon', 'public.fn_justificante_registrar(uuid, uuid, bigint[], integer, text, text, uuid, text, jsonb)', 'execute'),
   '26. anónimos no registran justificantes');
+
+-- 28-31 (revisión de 7efbf50): lo que vio el cliente al firmar se guarda tal cual, aunque la ficha cambie antes de
+-- sincronizar (recogida anotada sin cobertura; mientras, se añade otra fila al trabajo).
+reset role;
+insert into public.planes(id, centro_id, periodicidad_meses, nivel_detalle)
+select '9001-01-02', c.id, 12, 'IDENTIFICADOS' from public.centros c;
+insert into public.trabajos(plan_id, tipo, tecnico_id) values ('9001-01-02', 'MANTENIMIENTO', '00000000-0000-0000-0000-00000000d003');
+insert into k select 'tv', max(id)::text from public.trabajos;
+insert into public.trabajo_equipos(trabajo_id, equipo_id, cantidad)
+select pg_temp.k('tv')::bigint, min(e.id), 1 from public.equipos e;
+select public.fn_trabajo_recoger('00000000-0000-4000-8000-00000000e010', pg_temp.k('tv')::bigint, date '2026-12-20',
+  '00000000-0000-0000-0000-00000000d003', 'MOVIL');
+-- La ficha cambia antes de que llegue el justificante: aparece otra fila en el trabajo.
+insert into public.trabajo_equipos(trabajo_id, equipo_id, cantidad, situacion)
+select pg_temp.k('tv')::bigint, max(e.id), 1, 'RECOGIDO' from public.equipos e;
+insert into k select 'jv', public.fn_justificante_registrar('00000000-0000-4000-8000-00000000f020', '00000000-0000-4000-8000-00000000e010',
+  null, 1, null, 'El cliente no está', '00000000-0000-0000-0000-00000000d003', 'MOVIL',
+  '[{"texto": "MODELO-FICTICIO · nº F-001", "cantidad": 1}]'::jsonb)::text;
+select is((select equipos_vistos from public.justificantes where id = pg_temp.k('jv')::bigint),
+  '[{"texto": "MODELO-FICTICIO · nº F-001", "cantidad": 1}]'::jsonb,
+  '28. se guarda exactamente lo que vio el cliente (1 equipo), aunque la ficha haya cambiado');
+select is((select cantidad_firmada || '/' || jsonb_array_length(equipos) from public.justificantes where id = pg_temp.k('jv')::bigint), '1/2',
+  '29. el registro del servidor sigue aparte (2 filas ahora) y no sustituye a lo que vio el cliente');
+select throws_ok($$ select public.fn_justificante_registrar('00000000-0000-4000-8000-00000000f020', '00000000-0000-4000-8000-00000000e010',
+  null, 1, null, 'El cliente no está', '00000000-0000-0000-0000-00000000d003', 'MOVIL',
+  '[{"texto": "Otro equipo", "cantidad": 1}]'::jsonb) $$, 'P0001', null,
+  '30. la misma clave con otra lista de lo visto: no');
+select throws_ok($$ select public.fn_justificante_registrar('00000000-0000-4000-8000-00000000f021', '00000000-0000-4000-8000-00000000e010',
+  null, 1, null, 'El cliente no está', '00000000-0000-0000-0000-00000000d003', 'MOVIL',
+  '[{"texto": "", "cantidad": 0}]'::jsonb) $$, 'P0001', 'La lista de equipos que vio el cliente no es válida',
+  '31. una lista mal formada se rechaza');
 
 select * from finish();
 rollback;

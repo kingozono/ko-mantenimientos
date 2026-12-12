@@ -9,7 +9,9 @@ import { TEXTO_ESTADO_FOTO } from '../lib/cola/tipos'
 
 type EquipoJ = { id: number; equipo_id: number | null; modelo: string | null; numero_serie: string | null; cantidad: number }
 type Justificante = { id: number; tipo: 'RECOGIDA' | 'ENTREGA'; fecha: string; firmado: boolean; ruta_storage: string | null
-  motivo_sin_firma: string | null; cantidad_firmada: number; equipos: EquipoJ[]; operacion_clave: string }
+  motivo_sin_firma: string | null; cantidad_firmada: number; equipos: EquipoJ[]; operacion_clave: string
+  /** Lo que vio el cliente al firmar (revisión de 7efbf50); vacío en justificantes sin esa lista. */
+  equipos_vistos?: { texto: string; cantidad: number }[] }
 type Carga = { tipo: 'cargando' } | { tipo: 'sin_tabla' } | { tipo: 'error'; mensaje: string } | { tipo: 'ok'; lista: Justificante[] }
 
 const TIPO = { RECOGIDA: 'Recogida', ENTREGA: 'Entrega' } as const
@@ -25,7 +27,7 @@ export function JustificantesTrabajo({ cliente, trabajoId }: { cliente: Supabase
     let vivo = true
     setCarga({ tipo: 'cargando' })
     cliente.from('justificantes')
-      .select('id, tipo, fecha, firmado, ruta_storage, motivo_sin_firma, cantidad_firmada, equipos, operacion_clave')
+      .select('id, tipo, fecha, firmado, ruta_storage, motivo_sin_firma, cantidad_firmada, equipos, equipos_vistos, operacion_clave')
       .eq('trabajo_id', trabajoId).order('id')
       .then(({ data, error }) => {
         if (!vivo) return
@@ -90,7 +92,10 @@ export function JustificantesTrabajo({ cliente, trabajoId }: { cliente: Supabase
             return (
               <li key={j.id}>
                 <strong>{TIPO[j.tipo]} del {fechaCorta(j.fecha)}</strong> · {j.firmado ? 'firmado por el cliente' : <>sin firma: {j.motivo_sin_firma}</>}
-                <div className="suave pequeno">{j.equipos.map(textoEquipo).join('; ') || 'Sin equipos'}</div>
+                {j.equipos_vistos && j.equipos_vistos.length > 0 && (
+                  <div className="pequeno">Lo que vio el cliente: {j.equipos_vistos.map((v) => `${v.texto}${v.cantidad > 1 ? ` × ${v.cantidad}` : ''}`).join('; ')}</div>
+                )}
+                <div className="suave pequeno">{j.equipos_vistos?.length ? 'En el registro: ' : ''}{j.equipos.map(textoEquipo).join('; ') || 'Sin equipos'}</div>
                 {suma !== j.cantidad_firmada && (
                   <p className="aviso pequeno">El cliente vio {j.cantidad_firmada} {j.cantidad_firmada === 1 ? 'equipo' : 'equipos'}; constan {suma} en el registro.</p>
                 )}

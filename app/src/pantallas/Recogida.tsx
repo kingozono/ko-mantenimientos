@@ -213,7 +213,7 @@ function PantallaRecogida({ cliente, trabajoId, usuarioId, soloRecibir = false }
     // #322: si falla solo el guardado del justificante, queda constancia para volver a firmar sin repetir la recogida.
     marcarPendiente({ datos, lineas: lineasRecogida, etiqueta })
     try {
-      await anotarJustificante({ ...datos, motivo }, firma, `Justificante de recogida (${firma ? 'firmado' : 'sin firma'}) · ${etiqueta}`)
+      await anotarJustificante({ ...datos, motivo, vistos: lineasRecogida }, firma, `Justificante de recogida (${firma ? 'firmado' : 'sin firma'}) · ${etiqueta}`)
     } catch (e) { throw new Error(textoFalloJustificante('RECOGIDA', e)) }
     quitarPendiente(op)
   }, `Recogida anotada${firma ? ' con la firma del cliente' : ' sin firma'}. Se envía sola en cuanto haya cobertura.`)

@@ -43,6 +43,8 @@ export async function enviarJustificante(
     p_cantidad: args.cantidad,
     p_ruta: ruta,
     p_motivo: ruta ? null : (args.motivo ?? null),
+    // Lo que vio el cliente al firmar (revisión de 7efbf50): se manda tal cual se anotó, aunque la ficha cambie.
+    ...(Array.isArray(args.vistos) ? { p_vistos: args.vistos } : {}),
   }).setHeader('Authorization', auth.Authorization)
   if (r.error && /todav[ií]a no est[aá] (registrada|subida)/i.test(r.error.message)) {
     return { data: null, error: { message: 'Aún no consta en el servidor: se reintentará' }, status: 0 }

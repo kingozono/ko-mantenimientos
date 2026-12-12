@@ -19,7 +19,7 @@ export function RecuperarJustificante({ trabajoId }: { trabajoId: number }) {
     setOcupado(true); setError(null)
     try {
       const entrega = p.datos.tipo === 'ENTREGA'
-      await anotarJustificante({ ...p.datos, cantidad: cantidad || p.datos.cantidad, motivo }, firma,
+      await anotarJustificante({ ...p.datos, cantidad: cantidad || p.datos.cantidad, motivo, vistos: p.lineas }, firma,
         `Justificante de ${entrega ? 'entrega' : 'recogida'} (${firma ? 'firmado' : 'sin firma'}) · ${p.etiqueta}`)
       quitarPendiente(p.datos.operacion)
       setAbierto(null)

@@ -159,9 +159,10 @@ function PantallaEntrega({ cliente, trabajoId, usuarioId, soloEntregar = false, 
       setFirmando(false)
       const datos = { operacion: op, trabajo_id: trabajoId, tipo: 'ENTREGA' as const, filas, cantidad: n }
       // #322: si falla solo el guardado del justificante, queda constancia para volver a firmar sin repetir la entrega.
-      marcarPendiente({ datos, lineas: aEntregar.map((f) => ({ texto: nombreFilaEntrega(f), cantidad: 1 })), etiqueta })
+      const vistos = aEntregar.map((f) => ({ texto: nombreFilaEntrega(f), cantidad: 1 }))
+      marcarPendiente({ datos, lineas: vistos, etiqueta })
       try {
-        await anotarJustificante({ ...datos, motivo }, firma, `Justificante de entrega (${firma ? 'firmado' : 'sin firma'}) · ${etiqueta}`)
+        await anotarJustificante({ ...datos, motivo, vistos }, firma, `Justificante de entrega (${firma ? 'firmado' : 'sin firma'}) · ${etiqueta}`)
       } catch (e) { throw new Error(textoFalloJustificante('ENTREGA', e)) }
       quitarPendiente(op)
     }, `Entrega anotada${firma ? ' con la firma del cliente' : ' sin firma'}. Se envía sola en cuanto haya cobertura.`)

@@ -355,7 +355,8 @@ describe('#320 · justificante de la entrega', () => {
     const [e, j] = await almacen.todas()
     expect(e).toMatchObject({ operacion: 'trabajo_entregar', args: { trabajo_id: 71, filas: [1] } })
     expect(j).toMatchObject({ operacion: 'justificante_registrar', estado: 'PENDIENTE',
-      args: { operacion: e.clave, trabajo_id: 71, tipo: 'ENTREGA', filas: [1], cantidad: 1, firmado: true, motivo: null, depende: { $resultado: e.clave } } })
+      args: { operacion: e.clave, trabajo_id: 71, tipo: 'ENTREGA', filas: [1], cantidad: 1, firmado: true, motivo: null, depende: { $resultado: e.clave },
+        vistos: [{ texto: 'Generador ficticio A · nº FIC-0001', cantidad: 1 }] } })
     expect(await almacen.leerFoto(j.clave)).toMatchObject({ tipo: 'image/png' })
     const lista = await screen.findByRole('list', { name: 'Justificantes en este móvil' })
     expect(lista).toHaveTextContent('Entrega · firmado')
@@ -369,6 +370,7 @@ describe('#320 · justificante de la entrega', () => {
         equipos: [{ id: 1, equipo_id: 11, modelo: 'Generador ficticio A', numero_serie: 'FIC-0001', cantidad: 1 }] },
       { id: 2, trabajo_id: 71, tipo: 'RECOGIDA', fecha: '2026-12-01', firmado: false, ruta_storage: null,
         motivo_sin_firma: 'El cliente no está', cantidad_firmada: 3, operacion_clave: 'a2',
+        equipos_vistos: [{ texto: 'Generador ficticio A · nº FIC-0001', cantidad: 1 }, { texto: 'Sin identificar', cantidad: 2 }],
         equipos: [{ id: 1, equipo_id: 11, modelo: 'Generador ficticio A', numero_serie: 'FIC-0001', cantidad: 1 },
                   { id: 2, equipo_id: 12, modelo: 'Generador ficticio A', numero_serie: 'FIC-0002', cantidad: 1 }] },
       { id: 3, trabajo_id: 99, tipo: 'ENTREGA', fecha: '2026-12-10', firmado: false, ruta_storage: null, motivo_sin_firma: 'Otro trabajo',
@@ -383,6 +385,10 @@ describe('#320 · justificante de la entrega', () => {
     expect(entrega).toHaveTextContent('Generador ficticio A · nº FIC-0001')
     expect(recogida).toHaveTextContent('Recogida del 01/12/2026 · sin firma: El cliente no está')
     expect(recogida).toHaveTextContent('El cliente vio 3 equipos; constan 2 en el registro.')
+    // Revisión de 7efbf50: lo que vio el cliente al firmar, tal cual, aparte del registro actual.
+    expect(recogida).toHaveTextContent('Lo que vio el cliente: Generador ficticio A · nº FIC-0001; Sin identificar × 2')
+    expect(recogida).toHaveTextContent('En el registro: Generador ficticio A · nº FIC-0001')
+    expect(entrega).not.toHaveTextContent('Lo que vio el cliente')
     expect(lista).not.toHaveTextContent('Otro trabajo')
     expect(within(recogida).queryByRole('button', { name: 'Ver firma' })).toBeNull()
     f.deposito.set('71/00000000-0000-4000-8000-0000000000b1.png', new Blob(['png'], { type: 'image/png' }))

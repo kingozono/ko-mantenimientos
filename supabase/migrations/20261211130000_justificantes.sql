@@ -23,6 +23,9 @@ create table public.justificantes (
   motivo_sin_firma  text,
   cantidad_firmada  integer not null check (cantidad_firmada > 0),   -- lo que vio el cliente al firmar
   equipos           jsonb not null default '[]',             -- filas registradas: id, equipo, modelo, serie, cantidad
+  -- Lo que vio el cliente al firmar, tal cual lo mostró el móvil (texto y cantidad de cada línea). No cambia aunque
+  -- la ficha del trabajo cambie antes de sincronizar (P1 de revisión sobre 7efbf50).
+  equipos_vistos    jsonb not null default '[]' check (jsonb_typeof(equipos_vistos) = 'array'),
   creado_por        uuid not null references public.usuarios (id),
   creado_en         timestamptz not null default now(),
   check ((firmado and ruta_storage is not null and motivo_sin_firma is null)
@@ -173,7 +176,8 @@ end $$;
 create function public.fn_justificante_registrar(
   p_clave uuid, p_operacion uuid, p_filas bigint[], p_cantidad integer,
   p_ruta text default null, p_motivo text default null,
-  p_autor uuid default null, p_origen text default 'MOVIL'
+  p_autor uuid default null, p_origen text default 'MOVIL',
+  p_vistos jsonb default null
 )
 returns bigint
 language plpgsql
@@ -190,7 +194,21 @@ declare
   v_filas   bigint[];
   v_equipos jsonb;
   v_motivo  text := nullif(trim(coalesce(p_motivo, '')), '');
+  v_vistos  jsonb;
 begin
+  -- Lo que vio el cliente: lista de {texto, cantidad} (máx. 500 líneas, texto de 1 a 200 caracteres, cantidad > 0).
+  if p_vistos is not null and jsonb_typeof(p_vistos) <> 'array' then
+    raise exception 'La lista de equipos que vio el cliente no es válida';
+  end if;
+  if jsonb_array_length(coalesce(p_vistos, '[]')) > 500 or exists (
+       select 1 from jsonb_array_elements(coalesce(p_vistos, '[]')) x
+        where jsonb_typeof(x) <> 'object' or length(btrim(coalesce(x ->> 'texto', ''))) not between 1 and 200
+           or coalesce(x ->> 'cantidad', '') !~ '^[0-9]{1,4}$' or (x ->> 'cantidad')::integer <= 0) then
+    raise exception 'La lista de equipos que vio el cliente no es válida';
+  end if;
+  select coalesce(jsonb_agg(jsonb_build_object('texto', btrim(x ->> 'texto'), 'cantidad', (x ->> 'cantidad')::integer) order by o), '[]')
+    into v_vistos from jsonb_array_elements(coalesce(p_vistos, '[]')) with ordinality as t(x, o);
+
   select * into v_quien from public.fn_autor_rol(p_autor);
   if v_quien.autor is null then
     raise exception 'Hace falta una sesión para registrar el justificante';
@@ -200,7 +218,8 @@ begin
   select * into v_j from public.justificantes j where j.clave_operacion = p_clave;
   if found then
     if v_j.operacion_clave is distinct from p_operacion or v_j.ruta_storage is distinct from p_ruta
-       or v_j.motivo_sin_firma is distinct from v_motivo or v_j.creado_por is distinct from v_quien.autor then
+       or v_j.motivo_sin_firma is distinct from v_motivo or v_j.creado_por is distinct from v_quien.autor
+       or v_j.equipos_vistos is distinct from v_vistos then
       raise exception 'La clave % ya se usó con otros datos', p_clave;
     end if;
     return v_j.id;
@@ -281,9 +300,9 @@ begin
   end if;
 
   insert into public.justificantes (clave_operacion, operacion_clave, tipo, trabajo_id, fecha, firmado, ruta_storage,
-                                    motivo_sin_firma, cantidad_firmada, equipos, creado_por)
+                                    motivo_sin_firma, cantidad_firmada, equipos, equipos_vistos, creado_por)
   values (p_clave, p_operacion, v_tipo, v_trabajo, v_fecha, p_ruta is not null, p_ruta, v_motivo, p_cantidad,
-          v_equipos, v_quien.autor)
+          v_equipos, v_vistos, v_quien.autor)
   returning * into v_j;
 
   perform public.fn_evento_registrar(
@@ -293,5 +312,5 @@ begin
   return v_j.id;
 end $$;
 
-revoke all on function public.fn_justificante_registrar(uuid, uuid, bigint[], integer, text, text, uuid, text) from public, anon;
-grant execute on function public.fn_justificante_registrar(uuid, uuid, bigint[], integer, text, text, uuid, text) to authenticated;
+revoke all on function public.fn_justificante_registrar(uuid, uuid, bigint[], integer, text, text, uuid, text, jsonb) from public, anon;
+grant execute on function public.fn_justificante_registrar(uuid, uuid, bigint[], integer, text, text, uuid, text, jsonb) to authenticated;

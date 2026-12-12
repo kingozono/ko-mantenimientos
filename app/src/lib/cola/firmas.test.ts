@@ -50,6 +50,17 @@ describe('justificantes en la cola (#320)', () => {
     expect((await almacen.todas()).map((a) => a.estado)).toEqual(['REGISTRADA', 'REGISTRADA'])
   })
 
+  it('manda tal cual lo que vio el cliente (p_vistos), aunque la ficha haya cambiado desde la firma', async () => {
+    const llamadas: Record<string, unknown>[] = []
+    const vistos = [{ texto: 'Generador ficticio A · nº FIC-0001', cantidad: 1 }, { texto: 'Sin identificar', cantidad: 2 }]
+    const { almacen, enviar } = await preparar([entrega({ estado: 'REGISTRADA', resultado: 1 }),
+      justificante(false, { args: { ...justificante(false).args, vistos } })], {
+      rpc: async (_fn, args) => { llamadas.push(args); return ok(7) },
+    })
+    expect(await enviarPendientes(almacen, enviar, U)).toMatchObject({ enviadas: 1 })
+    expect(llamadas[0]).toMatchObject({ p_clave: J, p_vistos: vistos })
+  })
+
   it('sin firma: no sube nada y manda el motivo', async () => {
     const llamadas: Record<string, unknown>[] = []
     const { almacen, f, enviar } = await preparar([entrega({ estado: 'REGISTRADA', resultado: 1 }), justificante(false)], {

@@ -26,3 +26,8 @@ Repositorio público: sin datos reales.
 - Si la recogida o la entrega se anota y después falla el guardado local de su justificante (por ejemplo, el móvil sin espacio), la operación queda en la cola **una sola vez**. El móvil guarda constancia de que falta el justificante de esa operación (su clave) y lo que vio el cliente.
 - En la pantalla de recogida o de entrega aparece **«Falta el justificante»** con «Firmar el justificante». El cliente vuelve a firmar, o el técnico elige «Sin firma» con motivo, y se anota **solo** el justificante, enlazado a la operación ya anotada. La operación no se repite, y el aviso sigue aunque se salga de la pantalla.
 - Esto no es la pérdida de cobertura. Sin red, la operación y el justificante ya están en la cola y se envían solos, cada uno una vez.
+
+## Lo que vio el cliente se guarda tal cual (revisión del 12/12 sobre 7efbf50)
+- Al firmar, el móvil guarda con el justificante la lista que vio el cliente (texto y cantidad de cada línea). Se envía tal cual en `p_vistos` y el servidor la guarda en `justificantes.equipos_vistos` sin recalcularla.
+- Así no cambia aunque la ficha del trabajo cambie antes de sincronizar, por ejemplo con una recogida sin cobertura en la que mientras tanto se identifica o se añade otro equipo.
+- El campo `equipos` sigue siendo el registro del servidor en el momento de registrar. En «Justificantes» se ven las dos cosas: «Lo que vio el cliente» y «En el registro».

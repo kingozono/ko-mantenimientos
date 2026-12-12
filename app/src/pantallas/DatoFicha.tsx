@@ -58,6 +58,8 @@ function Ficha({ cliente, perfil, tabla, registro }: { cliente: SupabaseClient; 
   const [ocupado, setOcupado] = useState(false)
   const [historial, setHistorial] = useState<EntradaHistorial[] | null>(null)
   const [hijos, setHijos] = useState<{ tabla: Tabla; filas: Fila[] }[]>([])
+  // #323: en la ficha de un plan, los equipos de su centro (con alta directa).
+  const [equiposCentro, setEquiposCentro] = useState<Fila[]>([])
   const [pendientes, setPendientes] = useState(0)
   const clave = useRef(new ClaveGuardado())
 
@@ -68,6 +70,11 @@ function Ficha({ cliente, perfil, tabla, registro }: { cliente: SupabaseClient; 
       if (!fila) { setCarga({ tipo: 'no_existe' }); return }
       setCarga({ tipo: 'ok', fila })
       setTextos(textosDe(tabla, fila))
+      if (tabla === 'planes' && fila.centro_id != null) {
+        leerHijos(cliente, 'centros', String(fila.centro_id))
+          .then((h) => setEquiposCentro(h.find((x) => x.tabla === 'equipos')?.filas ?? []))
+          .catch(() => setEquiposCentro([]))
+      }
     } catch (e) {
       setCarga({ tipo: 'error', mensaje: (e as Error).message })
     }
@@ -172,6 +179,11 @@ function Ficha({ cliente, perfil, tabla, registro }: { cliente: SupabaseClient; 
 
       {tabla === 'equipos' && <ConfiguracionEquipo cliente={cliente} equipoId={Number(registro)} admin={admin} />}
 
+      {tabla === 'planes' && original.centro_id != null && (
+        <Hijos titulo="Equipos del centro" tabla="equipos" filas={equiposCentro}
+          nota="El alta deja el equipo en el centro de este plan (no lo vincula al plan). «Descripción de los equipos» y «Unidades previstas» no crean equipos."
+          alta={admin ? `/datos/equipos/nuevo?centro_id=${encodeURIComponent(String(original.centro_id))}&volver=${encodeURIComponent(`/datos/planes/${registro}`)}` : null} />
+      )}
       {tabla === 'planes' && <TrabajosDelPlan cliente={cliente} planId={registro} />}
 
       <div className="bloque">
@@ -206,10 +218,11 @@ function Ficha({ cliente, perfil, tabla, registro }: { cliente: SupabaseClient; 
   )
 }
 
-function Hijos({ titulo, tabla, filas, alta }: { titulo: string; tabla: Tabla; filas: Fila[]; alta: string | null }) {
+function Hijos({ titulo, tabla, filas, alta, nota }: { titulo: string; tabla: Tabla; filas: Fila[]; alta: string | null; nota?: string }) {
   return (
     <div className="bloque">
       <h2>{titulo}</h2>
+      {nota && <p className="suave pequeno">{nota}</p>}
       {filas.length === 0 ? <p className="suave">Ninguno.</p> : (
         <ul className="lista-datos">
           {filas.map((f) => (
@@ -324,8 +337,18 @@ export function DatoAlta({ cliente, perfil }: { cliente: SupabaseClient; perfil:
   // Zonas (#136): «Nueva zona» desde el árbol propone el código de la rama abierta («99.01.»).
   const zonaPadre = tabla === 'zonas' ? params.get('padre') : null
   const inicial = zonaPadre ? { codigo: codigoPropuesto(zonaPadre) } : undefined
+  // #323: alta de un equipo desde la ficha de un plan: al terminar (o al volver), a esa ficha. Solo rutas de fichas de plan.
+  const volver = tabla === 'equipos' ? volverSeguro(params.get('volver')) : null
   return <Alta key={`${perfil.id}:${tabla}:${padre ?? ''}:${zonaPadre ?? ''}`} cliente={cliente} perfil={perfil} tabla={tabla} padre={padre}
-    inicial={inicial} />
+    inicial={inicial} volver={volver} />
+}
+
+/** Solo se vuelve a una ficha de plan de Datos (`/datos/planes/<id>`); cualquier otra cosa se ignora. */
+export function volverSeguro(v: string | null): string | null {
+  if (!v) return null
+  const m = /^\/datos\/planes\/([^/?#\\]+)$/.exec(v)
+  if (!m) return null
+  try { return `/datos/planes/${encodeURIComponent(decodeURIComponent(m[1]))}` } catch { return null }
 }
 
 type Borrador = { textos: Record<string, string>; tocados: string[] }
@@ -386,8 +409,8 @@ function mismaSerie(equipos: Fila[], serie: string): Fila[] {
   return equipos.filter((e) => e.activo !== false && serieComparable(e.numero_serie) === s)
 }
 
-function Alta({ cliente, perfil, tabla, padre, inicial }: {
-  cliente: SupabaseClient; perfil: Perfil; tabla: Tabla; padre: string | null; inicial?: Record<string, string>
+function Alta({ cliente, perfil, tabla, padre, inicial, volver }: {
+  cliente: SupabaseClient; perfil: Perfil; tabla: Tabla; padre: string | null; inicial?: Record<string, string>; volver?: string | null
 }) {
   const navegar = useNavigate()
   const def = DEF[tabla]
@@ -452,6 +475,7 @@ function Alta({ cliente, perfil, tabla, padre, inicial }: {
   if (padre && filaPadre === undefined) return <p className="suave">Cargando…</p>
   if (padre && filaPadre === null) return <section><h1>Nuevo {def.singular}</h1><p className="error">No existe el {DEF[tablaPadre].singular} {padre}.</p></section>
 
+  const nombrePlan = volver ? decodeURIComponent(volver.slice('/datos/planes/'.length)) : null
   const repetidos = tabla === 'equipos' ? mismaSerie(equiposCentro, textos.numero_serie ?? '') : []
   const numeroUsado = tabla === 'centros' && numerosCliente !== null && !!textos.numero && numerosCliente.includes(textos.numero.trim())
   const sinNumeros = tabla === 'centros' && numerosCliente !== null && siguienteNumeroCentro(numerosCliente) === null
@@ -459,6 +483,7 @@ function Alta({ cliente, perfil, tabla, padre, inicial }: {
   async function guardar(ev: FormEvent) {
     ev.preventDefault()
     setError(null)
+    if (ocupado) return
     const d = datosAlta(campos, textos, tocados)
     if ('error' in d) { setError(d.error); return }
     const datos: Fila = padre ? { ...d.datos, [colPadre]: Number(padre) } : d.datos
@@ -480,7 +505,7 @@ function Alta({ cliente, perfil, tabla, padre, inicial }: {
     setOcupado(false)
     if (!r.error && r.data != null) {
       clave.olvidar()
-      navegar(`/datos/${tabla}/${encodeURIComponent(String(r.data))}`)
+      navegar(volver ?? `/datos/${tabla}/${encodeURIComponent(String(r.data))}`)
       return
     }
     if (esRechazoDefinitivo(r)) { clave.olvidar(); setSinConfirmar(false) } else setSinConfirmar(true)
@@ -490,7 +515,8 @@ function Alta({ cliente, perfil, tabla, padre, inicial }: {
   return (
     <section className="datos ficha-dato">
       <p className="suave pequeno">
-        {filaPadre ? <Link to={`/datos/${tablaPadre}/${encodeURIComponent(String(padre))}`}>← {DEF[tablaPadre].titulo(filaPadre)}</Link>
+        {volver ? (ocupado ? <span>Plan {nombrePlan}</span> : <Link to={volver}>← Plan {nombrePlan}</Link>)
+          : filaPadre ? <Link to={`/datos/${tablaPadre}/${encodeURIComponent(String(padre))}`}>← {DEF[tablaPadre].titulo(filaPadre)}</Link>
           : <Link to={`/datos?tabla=${tabla}`}>← {def.etiqueta}</Link>}
       </p>
       <TituloSeccion etiqueta="Alta" titulo={`Nuevo ${def.singular}`}
@@ -499,6 +525,7 @@ function Alta({ cliente, perfil, tabla, padre, inicial }: {
         <p className="aviso-linea" role="status">
           Hay un alta sin confirmar con estos datos (no llegó la respuesta). Los datos quedan fijos hasta saber si se hizo:
           pulsa «Comprobar y dar de alta». Si ya se hizo, no se repetirá.
+          {volver && ' Volver al plan no cancela el envío. Puedes volver a esta alta para comprobarlo.'}
         </p>
       )}
       {error && <p className="error" role="alert">{error}</p>}
@@ -513,7 +540,8 @@ function Alta({ cliente, perfil, tabla, padre, inicial }: {
             <p className="aviso-linea" role="status">
               En este centro ya hay {repetidos.length === 1 ? 'un equipo activo' : `${repetidos.length} equipos activos`} con ese número de serie:{' '}
               {repetidos.map((e, i) => (
-                <span key={String(e.id)}>{i > 0 && ', '}<Link to={`/datos/equipos/${encodeURIComponent(String(e.id))}`}>{DEF.equipos.titulo(e)}</Link></span>
+                <span key={String(e.id)}>{i > 0 && ', '}{volver && ocupado ? DEF.equipos.titulo(e)
+                  : <Link to={`/datos/equipos/${encodeURIComponent(String(e.id))}`}>{DEF.equipos.titulo(e)}</Link>}</span>
               ))}. Comprueba que no es el mismo antes de darlo de alta.
             </p>
           )}
@@ -525,6 +553,8 @@ function Alta({ cliente, perfil, tabla, padre, inicial }: {
           )}
           <div className="botones">
             <button type="submit" disabled={ocupado}>{ocupado ? 'Guardando…' : sinConfirmar ? 'Comprobar y dar de alta' : 'Dar de alta'}</button>
+            {volver && (ocupado ? <button type="button" className="boton secundario" disabled>Volver al plan</button>
+              : <Link className="boton secundario" to={volver}>{sinConfirmar ? 'Volver al plan' : 'Cancelar'}</Link>)}
           </div>
         </form>
       </div>

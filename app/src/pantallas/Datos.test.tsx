@@ -7,6 +7,7 @@ import { cleanup, render, screen, waitFor, within } from '@testing-library/react
 import userEvent from '@testing-library/user-event'
 import { MemoryRouter } from 'react-router-dom'
 import { App } from '../App'
+import { volverSeguro } from './DatoFicha'
 import { AlmacenMemoria } from '../lib/cola/almacen'
 import { clienteFalso } from '../pruebas/clienteFalso'
 import { consultaFalsa } from '../pruebas/consultaFalsa'
@@ -337,6 +338,109 @@ describe('Datos maestros', () => {
       JSON.stringify({ clave: '00000000-0000-4000-8000-0000000000aa', huella: '[]', borrador: { textos: { modelo: 'Ajeno' }, tocados: ['modelo'] } }))
     montar('/datos/equipos/nuevo?centro_id=1')
     expect(within(await screen.findByRole('form', { name: 'Nuevo equipo' })).getByLabelText('Modelo')).toHaveValue('')
+  })
+
+  describe('Alta de equipos desde la ficha del plan (#323)', () => {
+    const crear = (tablas: ReturnType<typeof tablasDatos>) => async (fn: string, a: Record<string, unknown>) => {
+      if (fn !== 'fn_dato_crear') return ok(null)
+      tablas.equipos.push({ id: 901, ...(a.p_datos as object), activo: true, centros: { nombre: 'Centro ficticio 01', numero: '01', clientes: { codigo_erp: '9001', nombre: 'Cliente ficticio 9001' } } })
+      return ok('901')
+    }
+
+    it('administración ve los equipos del centro y «Nuevo equipo» con el centro del plan y la vuelta a la ficha', async () => {
+      montar('/datos/planes/9001-01-01')
+      const bloque = (await screen.findByRole('heading', { name: 'Equipos del centro' })).parentElement!
+      expect(within(bloque).getByRole('link', { name: /Generador ficticio A/ })).toBeInTheDocument()
+      expect(within(bloque).getByText(/no lo vincula al plan/)).toBeInTheDocument()
+      expect(within(bloque).getByRole('link', { name: 'Nuevo equipo' }))
+        .toHaveAttribute('href', '/datos/equipos/nuevo?centro_id=1&volver=%2Fdatos%2Fplanes%2F9001-01-01')
+    })
+
+    it('oficina ve los equipos, pero no «Nuevo equipo»', async () => {
+      montar('/datos/planes/9001-01-01', { rol: 'oficina' })
+      const bloque = (await screen.findByRole('heading', { name: 'Equipos del centro' })).parentElement!
+      expect(within(bloque).queryByRole('link', { name: 'Nuevo equipo' })).toBeNull()
+    })
+
+    it('alta: centro preseleccionado (sin buscarlo), avisa de serie repetida y vuelve a la ficha del plan con el equipo nuevo', async () => {
+      const tablas = tablasDatos()
+      const { f } = montar('/datos/planes/9001-01-01', { tablas, rpc: crear(tablas) })
+      await userEvent.click(await screen.findByRole('link', { name: 'Nuevo equipo' }))
+      const form = await screen.findByRole('form', { name: 'Nuevo equipo' })
+      expect(screen.queryByLabelText('Buscar el centro')).toBeNull()
+      expect(screen.getByRole('link', { name: '← Plan 9001-01-01' })).toHaveAttribute('href', '/datos/planes/9001-01-01')
+      await userEvent.type(within(form).getByLabelText('Modelo'), 'Generador ficticio Z')
+      await userEvent.type(within(form).getByLabelText(/Número de serie/), 'fic 0001')
+      expect(screen.getByText(/ya hay un equipo activo con ese número de serie/)).toBeInTheDocument()
+      await userEvent.clear(within(form).getByLabelText(/Número de serie/))
+      await userEvent.type(within(form).getByLabelText(/Número de serie/), 'FIC-0002')
+      await userEvent.click(within(form).getByRole('button', { name: 'Dar de alta' }))
+      const bloque = (await screen.findByRole('heading', { name: 'Equipos del centro' })).parentElement!
+      expect(await within(bloque).findByRole('link', { name: /Generador ficticio Z/ })).toBeInTheDocument()
+      expect(llamadas(f, 'fn_dato_crear')).toHaveLength(1)
+      expect(llamadas(f, 'fn_dato_crear')[0].a).toMatchObject({ p_tabla: 'equipos', p_datos: { centro_id: 1, modelo: 'Generador ficticio Z' } })
+      expect(llamadas(f, 'fn_dato_editar')).toHaveLength(0)            // el plan no se toca
+    })
+
+    it('cancelar vuelve a la ficha del plan sin dar de alta', async () => {
+      const { f } = montar('/datos/equipos/nuevo?centro_id=1&volver=%2Fdatos%2Fplanes%2F9001-01-01')
+      await screen.findByRole('form', { name: 'Nuevo equipo' })
+      await userEvent.click(screen.getByRole('link', { name: 'Cancelar' }))
+      expect(await screen.findByRole('heading', { name: 'Equipos del centro' })).toBeInTheDocument()
+      expect(llamadas(f, 'fn_dato_crear')).toHaveLength(0)
+    })
+
+    it('no se puede salir por los controles del alta mientras se guarda; tras un rechazo definitivo se puede cancelar', async () => {
+      let responder!: (r: Awaited<ReturnType<Rpc>>) => void
+      const { f } = montar('/datos/equipos/nuevo?centro_id=1&volver=%2Fdatos%2Fplanes%2F9001-01-01', {
+        rpc: async (fn) => fn === 'fn_dato_crear' ? new Promise((r) => { responder = r }) : ok(null),
+      })
+      const form = await screen.findByRole('form', { name: 'Nuevo equipo' })
+      await userEvent.type(within(form).getByLabelText('Modelo'), 'Generador ficticio Z')
+      await userEvent.click(within(form).getByRole('button', { name: 'Dar de alta' }))
+      await waitFor(() => expect(llamadas(f, 'fn_dato_crear')).toHaveLength(1))
+      expect(screen.queryByRole('link', { name: '← Plan 9001-01-01' })).toBeNull()
+      expect(screen.queryByRole('link', { name: 'Cancelar' })).toBeNull()
+      expect(within(form).getByRole('button', { name: 'Volver al plan' })).toBeDisabled()
+      responder({ data: null, error: { message: 'El equipo ficticio no vale', code: 'P0001' }, status: 400 })
+      await userEvent.click(await screen.findByRole('link', { name: 'Cancelar' }))
+      expect(await screen.findByRole('heading', { name: 'Equipos del centro' })).toBeInTheDocument()
+      expect(llamadas(f, 'fn_dato_crear')).toHaveLength(1)
+    })
+
+    it('si la respuesta no llega, volver no cancela el alta y se puede comprobar con la misma clave', async () => {
+      const tablas = tablasDatos()
+      const { f } = montar('/datos/planes/9001-01-01', { tablas, rpc: async (fn, a) => {
+        if (fn !== 'fn_dato_crear') return ok(null)
+        if (!tablas.equipos.some((e) => e.id === 901)) {
+          await crear(tablas)(fn, a)
+          return sinRed
+        }
+        return ok('901')
+      } })
+      await userEvent.click(await screen.findByRole('link', { name: 'Nuevo equipo' }))
+      const form = await screen.findByRole('form', { name: 'Nuevo equipo' })
+      await userEvent.type(within(form).getByLabelText('Modelo'), 'Generador ficticio Z')
+      await userEvent.click(within(form).getByRole('button', { name: 'Dar de alta' }))
+      expect(await screen.findByText(/Volver al plan no cancela el envío/)).toBeInTheDocument()
+      expect(screen.queryByRole('link', { name: 'Cancelar' })).toBeNull()
+      await userEvent.click(screen.getByRole('link', { name: 'Volver al plan' }))
+      await userEvent.click(await screen.findByRole('link', { name: 'Nuevo equipo' }))
+      await userEvent.click(await screen.findByRole('button', { name: 'Comprobar y dar de alta' }))
+      expect(await screen.findByRole('link', { name: /Generador ficticio Z/ })).toBeInTheDocument()
+      const [primera, segunda] = llamadas(f, 'fn_dato_crear')
+      expect(segunda.a.p_clave).toBe(primera.a.p_clave)
+      expect(tablas.equipos.filter((e) => e.id === 901)).toHaveLength(1)
+    })
+
+    it('«volver» solo acepta fichas de plan', () => {
+      expect(volverSeguro('/datos/planes/9001-01-01')).toBe('/datos/planes/9001-01-01')
+      expect(volverSeguro('https://ejemplo.invalid/x')).toBeNull()
+      expect(volverSeguro('//ejemplo.invalid')).toBeNull()
+      expect(volverSeguro('/datos/clientes/1')).toBeNull()
+      expect(volverSeguro('/datos/planes/%E0%A4%A')).toBeNull()
+      expect(volverSeguro(null)).toBeNull()
+    })
   })
 
   it('alta de un centro sin su cliente no se ofrece', async () => {

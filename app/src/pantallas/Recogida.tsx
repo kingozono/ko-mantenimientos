@@ -12,7 +12,7 @@ import { hoyEnEspana } from '../lib/salidas'
 import { CambiarEquipo } from '../componentes/CambiarEquipo'
 import { IntervencionEquipo } from '../componentes/ConfiguracionEquipo'
 import { FotosRegistro } from '../componentes/FotosRegistro'
-import { FirmaCliente, type LineaJustificante, type ResultadoFirma } from '../componentes/FirmaCliente'
+import { FirmaCliente, TEXTO_RECOGIDA_MANTENIMIENTO, type LineaJustificante, type ResultadoFirma } from '../componentes/FirmaCliente'
 import { JustificantesTrabajo } from '../componentes/JustificantesTrabajo'
 import { RecuperarJustificante } from '../componentes/RecuperarJustificante'
 import { marcarPendiente, quitarPendiente, textoFalloJustificante } from '../lib/cola/justificantePendiente'
@@ -456,6 +456,7 @@ function PantallaRecogida({ cliente, trabajoId, usuarioId, soloRecibir = false }
             )}
             <FirmaCliente key={foto.vez} titulo="Justificante de recogida" lineas={foto.lineas} cantidad={foto.unidades}
               botonConfirmar="Confirmar recogida" desactivado={ocupado}
+              texto={trabajo.tipo === 'MANTENIMIENTO' ? TEXTO_RECOGIDA_MANTENIMIENTO : undefined}
               alConfirmar={recogerConJustificante} alCancelar={() => { setFirmando(false); setFoto(null) }} />
           </>
         ) : recogida ? (

@@ -37,3 +37,5 @@
 
 /* Historial de recogidas (#324): equipos de cada recogida, uno por línea. */
 .recogidos-equipos { list-style: none; padding: 0; margin: 0; display: flex; flex-direction: column; gap: 0.25rem; }
+/* Texto que acepta el cliente al firmar (decisión del 13/12): legible, no en letra pequeña. */
+.firma-cliente .texto-firma { margin: 0; font-size: 0.95rem; line-height: 1.4; }

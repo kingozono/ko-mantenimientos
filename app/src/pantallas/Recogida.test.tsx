@@ -655,6 +655,8 @@ describe('#320 · justificante de la recogida', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Registrar recogida' }))
     const panel = screen.getByRole('group', { name: 'Justificante de recogida' })
     expect(within(panel).getByText('3 equipos:')).toBeInTheDocument()
+    // Decisión del 13/12: en la recogida de un mantenimiento, el cliente ve lo que acepta al firmar
+    expect(within(panel).getByText('Con su firma, el cliente confirma la recogida de los equipos indicados y acepta el pedido de renovación de su plan de mantenimiento. Los equipos podrán sustituirse por otros revisados equivalentes.')).toBeInTheDocument()
     expect(within(panel).getByRole('list', { name: 'Equipos del justificante' })).toHaveTextContent('Generador ficticio B · nº FIC-0003Sin identificar × 2')
     // Cancelar no anota nada
     await userEvent.click(within(panel).getByRole('button', { name: 'Cancelar' }))

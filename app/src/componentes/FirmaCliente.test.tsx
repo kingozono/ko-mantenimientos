@@ -2,7 +2,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { fireEvent, render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { FirmaCliente } from './FirmaCliente'
+import { FirmaCliente, TEXTO_RECOGIDA_MANTENIMIENTO } from './FirmaCliente'
 
 const ctx = { setTransform: vi.fn(), fillRect: vi.fn(), beginPath: vi.fn(), moveTo: vi.fn(), lineTo: vi.fn(), stroke: vi.fn(),
   save: vi.fn(), restore: vi.fn(), fillStyle: '', lineWidth: 0, lineCap: '', lineJoin: '', strokeStyle: '' }
@@ -79,5 +79,18 @@ describe('FirmaCliente (#320)', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Cancelar' }))
     expect(alCancelar).toHaveBeenCalled()
     expect(alConfirmar).not.toHaveBeenCalled()
+  })
+})
+
+describe('FirmaCliente · texto que acepta el cliente (decisión del 13/12)', () => {
+  it('sin texto propio, el general («no es la aceptación de un presupuesto»); con texto, ese, visible antes de firmar', () => {
+    const { unmount } = render(<FirmaCliente titulo="Justificante de entrega" lineas={[]} cantidad={1} botonConfirmar="Confirmar entrega"
+      alConfirmar={() => {}} alCancelar={() => {}} />)
+    expect(screen.getByText(/La firma acredita esta entrega de estos equipos; no es la aceptación de un presupuesto\./)).toBeInTheDocument()
+    unmount()
+    render(<FirmaCliente titulo="Justificante de recogida" lineas={[]} cantidad={1} botonConfirmar="Confirmar recogida"
+      texto={TEXTO_RECOGIDA_MANTENIMIENTO} alConfirmar={() => {}} alCancelar={() => {}} />)
+    expect(screen.getByText(TEXTO_RECOGIDA_MANTENIMIENTO)).toHaveClass('texto-firma')
+    expect(screen.queryByText(/no es la aceptación de un presupuesto/)).toBeNull()
   })
 })

@@ -10,3 +10,12 @@
 .fila-taller .botones button { min-height: 48px; flex: 1 1 140px; padding: 0 0.6rem; white-space: nowrap; }
 .fila-taller .botones .boton-grande { order: 2; width: auto; min-height: 48px; font-size: 1rem; }
 .form-taller { margin-top: 0.5rem; display: flex; flex-direction: column; gap: 0.4rem; }
+/* #349 · Taller en PC (≥1024 px; el marcado `.fila-taller-pc` solo se pinta en PC, ver lib/pantalla.ts): modelo y serie
+   en negrita; una sola fila de acciones (Mediciones a la izquierda, Dejar pendiente y Terminado a la derecha, misma altura,
+   sin ocupar toda la fila). En el móvil del técnico, el marcado y los estilos de siempre. */
+.fila-taller-pc .nombre-equipo { font-weight: var(--peso-titulo, 600); }
+.fila-taller-pc .acciones-fila-taller { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem; }
+.fila-taller-pc .acciones-fila-taller button { flex: 0 0 auto; min-height: 44px; padding: 0 1rem; }
+.fila-taller-pc .acciones-fila-taller .boton-grande { order: 0; width: auto; min-height: 44px; font-size: 1rem; }
+.fila-taller-pc .acciones-fila-taller .separador-acciones { display: block; flex: 1 1 auto; }
+.ayuda-conexion { margin: 0 0 0.5rem; font-size: 0.875rem; color: var(--color-suave); }

@@ -115,3 +115,48 @@ describe('fecha programada pasada (P1 de revisión sobre bfb0844)', () => {
     expect(a.meses.flat().map((v) => `${v.fecha}:${v.tipo}`)).toEqual([`${HOY}:PROGRAMADA`])
   })
 })
+
+// #345 · mover visitas y sugerencias por zona, con datos ficticios 9001
+import { pasaDelVencimiento, sugerencias } from './agendaPlanes'
+
+describe('#345 · visitas movibles y aviso de vencimiento', () => {
+  const a = construirAgenda([
+    fila('9001-02-01', { vencimiento: '2026-04-30', ultimo_servicio_vigente: '2026-01-31', periodicidad_aplicada: 3, periodicidad_origen: 'PLAN' }),
+  ], 2026, HOY)
+  it('la próxima visita se mueve; las proyecciones no (Parte 2)', () => {
+    const todas = a.meses.flat()
+    expect(todas.map((v) => [v.fecha, v.movible])).toEqual([
+      ['2026-04-30', true], ['2026-07-31', false], ['2026-10-31', false],
+    ])
+    expect(todas[0].vencimiento).toBe('2026-04-30')
+  })
+  it('pasa del vencimiento solo si la fecha nueva es posterior', () => {
+    expect(pasaDelVencimiento({ vencimiento: '2026-04-30' }, '2026-04-30')).toBe(false)
+    expect(pasaDelVencimiento({ vencimiento: '2026-04-30' }, '2026-05-01')).toBe(true)
+    expect(pasaDelVencimiento({ vencimiento: null }, '2030-01-01')).toBe(false)
+  })
+})
+
+describe('#345 · sugerencias para juntar salidas por zona', () => {
+  const z = (plan: string, venc: string, zona = '20.01', extra: Partial<FilaAgenda> = {}) =>
+    fila(plan, { vencimiento: venc, ultimo_servicio_vigente: null, zona, ...extra })
+  it('lleva la visita suelta al mes vecino con más visitas de la zona, el día de la más cercana', () => {
+    const a = construirAgenda([
+      z('9001-01-01', '2026-05-06'), z('9001-01-02', '2026-05-20'), z('9001-01-03', '2026-06-03'),
+      z('9001-02-01', '2026-09-10', '20.02'),
+    ], 2026, HOY)
+    expect(sugerencias(a, HOY).map((s) => [s.zona, s.desde, s.a, s.visitas.map((v) => v.plan_id), s.fecha, s.enDestino]))
+      .toEqual([['20.01', 5, 4, ['9001-01-03'], '2026-05-20', 2]])
+  })
+  it('con empate, al mes anterior (adelantar); un mes que recibe no se vacía', () => {
+    const a = construirAgenda([z('9001-01-01', '2026-05-06'), z('9001-01-02', '2026-06-03'), z('9001-01-03', '2026-07-01')], 2026, HOY)
+    expect(sugerencias(a, HOY).map((s) => [s.desde, s.a, s.fecha])).toEqual([[5, 4, '2026-05-06']])
+  })
+  it('sin zona, meses no seguidos o solo proyecciones: nada', () => {
+    const a = construirAgenda([
+      z('9001-01-01', '2026-05-06', ''), z('9001-01-02', '2026-06-03', ''),
+      z('9001-02-01', '2026-05-06', '20.03'), z('9001-02-02', '2026-08-03', '20.03'),
+    ], 2026, HOY)
+    expect(sugerencias(a, HOY)).toEqual([])
+  })
+})

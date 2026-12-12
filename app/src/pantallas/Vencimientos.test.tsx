@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { cleanup, render, screen, within } from '@testing-library/react'
+import { cleanup, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { MemoryRouter } from 'react-router-dom'
 import { App } from '../App'
@@ -393,5 +393,99 @@ describe('#337 · Agenda Planes: vistas Meses y Trimestres', () => {
     expect(screen.getByRole('region', { name: 'Planes de T2 2027' })).toHaveTextContent('Sin planes previstos.')
     await u.click(screen.getByRole('button', { name: 'Quitar filtros' }))
     expect(screen.getByRole('list', { name: 'Trimestres de 2027' })).toBeInTheDocument()   // se conservan vista y año
+  })
+})
+
+describe('#345 · Agenda Planes: mover visitas y sugerencias por zona', () => {
+  beforeEach(() => { vi.useFakeTimers({ toFake: ['Date'] }); vi.setSystemTime(new Date('2026-12-12T10:00:00Z')) })
+  afterEach(() => { vi.useRealTimers() })
+  type Plan = { id: string; fecha_programada: string | null; cantidad_prevista: number | null }
+  const conPlanes = (planes: Plan[], centros = CENTROS) => ({ ...tablas, centros, planes })
+  const editarPlanes = (planes: Plan[]) => async (fn: string, a: Record<string, unknown>) => {
+    if (fn === 'fn_dato_editar') Object.assign(planes.find((p) => p.id === a.p_registro)!, a.p_cambios as object)
+    return { data: '1', error: null, status: 200 }
+  }
+  const editadas = (f: ReturnType<typeof clienteFalso>) =>
+    f.rpc.mock.calls.filter(([n]) => n === 'fn_dato_editar').map(([, a]) => a as Record<string, unknown>)
+
+  it('administración mueve la próxima visita: aviso en rojo si pasa del vencimiento, guarda la fecha programada y la agenda se actualiza', async () => {
+    const planes: Plan[] = [{ id: '9001-01-01', fecha_programada: '2027-01-10', cantidad_prevista: 2 }, { id: '9001-02-02', fecha_programada: null, cantidad_prevista: 1 }]
+    const f = montar({ tablas: conPlanes(planes), rpc: editarPlanes(planes) } as never, '/vencimientos?vista=meses&anio=2027&periodo=4')
+    const desglose = await screen.findByRole('region', { name: 'Planes de Mayo 2027' })
+    const u = userEvent.setup()
+    await u.click(within(desglose).getByRole('button', { name: 'Mover 9001-02-02 a otro día' }))
+    const grupo = within(desglose).getByRole('group', { name: 'Mover 9001-02-02' })
+    const fecha = within(grupo).getByLabelText('Nueva fecha')
+    await u.clear(fecha); await u.type(fecha, '2027-06-15')
+    expect(within(grupo).getByRole('alert')).toHaveTextContent('Pasa del vencimiento (01/05/2027)')
+    await u.click(within(grupo).getByRole('button', { name: 'Guardar' }))
+    const meses = screen.getByRole('list', { name: 'Meses de 2027' })
+    await waitFor(() => expect(within(meses).getAllByRole('button')[5]).toHaveTextContent(/Visitas\s*1/))
+    expect(within(meses).getAllByRole('button')[4]).toHaveTextContent('Sin planes previstos')
+    expect(editadas(f)).toEqual([{ p_clave: expect.any(String), p_tabla: 'planes', p_registro: '9001-02-02',
+      p_cambios: { fecha_programada: '2027-06-15' }, p_antes: { fecha_programada: null } }])
+  })
+
+  it('las proyecciones no se mueven todavía y una fecha anterior a hoy no se puede guardar', async () => {
+    const planes: Plan[] = [{ id: '9001-02-02', fecha_programada: null, cantidad_prevista: 1 }]
+    montar({ tablas: conPlanes(planes), rpc: editarPlanes(planes) } as never, '/vencimientos?vista=meses&anio=2027&periodo=4')
+    const desglose = await screen.findByRole('region', { name: 'Planes de Mayo 2027' })
+    const u = userEvent.setup()
+    await u.click(within(desglose).getByRole('button', { name: 'Mover 9001-02-02 a otro día' }))
+    const grupo = within(desglose).getByRole('group', { name: 'Mover 9001-02-02' })
+    await u.clear(within(grupo).getByLabelText('Nueva fecha')); await u.type(within(grupo).getByLabelText('Nueva fecha'), '2026-12-01')
+    expect(within(grupo).getByText('No puede ser anterior a hoy.')).toBeInTheDocument()
+    expect(within(grupo).getByRole('button', { name: 'Guardar' })).toBeDisabled()
+  })
+
+  it('sugerencia por zona: lleva la visita suelta al mes vecino de la misma zona y solo se mueve al pulsar «Mover»', async () => {
+    const planes: Plan[] = [{ id: '9001-01-01', fecha_programada: '2027-04-20', cantidad_prevista: 2 }, { id: '9001-02-02', fecha_programada: null, cantidad_prevista: 1 }]
+    const centros = CENTROS.map((c) => (c.id === 2 ? { ...c, zona_codigo: '48.01.02' } : c))
+    const f = montar({ tablas: conPlanes(planes, centros), rpc: editarPlanes(planes) } as never, '/vencimientos?vista=meses&anio=2027')
+    const u = userEvent.setup()
+    await u.click(await screen.findByText(/Sugerencias para juntar salidas por zona \(1\)/))
+    const sug = screen.getByRole('list', { name: 'Sugerencias por zona' })
+    expect(sug).toHaveTextContent('mover 1 visita de mayo a abril (allí ya hay 1), el 20/04/2027. Planes: 9001-02-02.')
+    expect(editadas(f)).toEqual([])
+    await u.click(within(sug).getByRole('button', { name: 'Mover' }))
+    await waitFor(() => expect(editadas(f)).toHaveLength(1))
+    expect(editadas(f)[0]).toMatchObject({ p_registro: '9001-02-02', p_cambios: { fecha_programada: '2027-04-20' } })
+    await waitFor(() => expect(within(screen.getByRole('list', { name: 'Meses de 2027' })).getAllByRole('button')[3]).toHaveTextContent(/Visitas\s*2/))
+  })
+
+  it('P1: guardado parcial de una sugerencia con dos visitas; se actualiza, lo dice y el reintento solo manda lo pendiente', async () => {
+    const planes: Plan[] = [
+      { id: '9001-01-01', fecha_programada: '2027-04-05', cantidad_prevista: 1 }, { id: '9001-01-02', fecha_programada: '2027-04-06', cantidad_prevista: 1 },
+      { id: '9001-02-01', fecha_programada: '2027-04-07', cantidad_prevista: 1 }, { id: '9001-02-02', fecha_programada: null, cantidad_prevista: 1 },
+      { id: '9001-03-01', fecha_programada: '2027-05-10', cantidad_prevista: 1 }, { id: '9001-03-02', fecha_programada: null, cantidad_prevista: 1 },
+    ]
+    const centros = CENTROS.map((c) => ({ ...c, zona_codigo: '48.01.02' }))
+    let fallar = true
+    const f = montar({ tablas: conPlanes(planes, centros), rpc: async (fn: string, a: Record<string, unknown>) => {
+      if (fn === 'fn_dato_editar' && a.p_registro === '9001-03-01' && fallar) { fallar = false; return { data: null, error: { message: 'Error ficticio del servidor' }, status: 500 } }
+      return editarPlanes(planes)(fn, a)
+    } } as never, '/vencimientos?vista=meses&anio=2027')
+    const u = userEvent.setup()
+    await u.click(await screen.findByText(/Sugerencias para juntar salidas por zona \(1\)/))
+    const sug = screen.getByRole('list', { name: 'Sugerencias por zona' })
+    expect(sug).toHaveTextContent('mover 2 visitas de mayo a abril (allí ya hay 3), el 07/04/2027. Planes: 9001-02-02, 9001-03-01.')
+    await u.click(within(sug).getByRole('button', { name: 'Mover' }))
+    expect(await within(sug).findByText(/^Movidas: 9001-02-02\. Sin mover: 9001-03-01\. 9001-03-01: .* solo se reintenta lo pendiente\.$/)).toHaveAttribute('role', 'alert')
+    // La agenda refleja lo ya movido: abril 4, mayo 1
+    const meses = screen.getByRole('list', { name: 'Meses de 2027' })
+    await waitFor(() => expect(within(meses).getAllByRole('button')[3]).toHaveTextContent(/Visitas\s*4/))
+    await waitFor(() => expect(sug).toHaveTextContent('Planes: 9001-03-01.'))
+    await u.click(within(sug).getByRole('button', { name: 'Mover' }))
+    await waitFor(() => expect(within(meses).getAllByRole('button')[3]).toHaveTextContent(/Visitas\s*5/))
+    expect(editadas(f).map((a) => a.p_registro)).toEqual(['9001-02-02', '9001-03-01', '9001-03-01'])
+    expect(planes.find((p) => p.id === '9001-02-02')!.fecha_programada).toBe('2027-04-07')
+  })
+
+  it('oficina ve la agenda sin «Mover a…» ni sugerencias', async () => {
+    const planes: Plan[] = [{ id: '9001-02-02', fecha_programada: null, cantidad_prevista: 1 }]
+    montar({ tablas: conPlanes(planes), perfil: { nombre: 'Oficina ficticia', rol: 'oficina', activo: true } } as never, '/vencimientos?vista=meses&anio=2027&periodo=4')
+    const desglose = await screen.findByRole('region', { name: 'Planes de Mayo 2027' })
+    expect(within(desglose).queryByRole('button', { name: /Mover/ })).toBeNull()
+    expect(screen.queryByText(/Sugerencias para juntar/)).toBeNull()
   })
 })

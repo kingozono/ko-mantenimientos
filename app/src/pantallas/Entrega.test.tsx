@@ -390,7 +390,7 @@ describe('#320 · justificante de la entrega', () => {
     expect(recogida).toHaveTextContent('Lo que vio el cliente: Generador ficticio A · nº FIC-0001; Sin identificar × 2')
     expect(recogida).toHaveTextContent('En el registro: Generador ficticio A · nº FIC-0001')
     // Identidad: en la entrega el cliente vio otro equipo (12) que el del registro (11), con la misma cantidad
-    expect(entrega).toHaveTextContent('Los equipos identificados del registro no son los mismos que vio el cliente al firmar.')
+    expect(entrega).toHaveTextContent('los equipos identificados del registro no son los mismos que vio el cliente al firmar')
     expect(recogida).not.toHaveTextContent('no son los mismos')
     expect(lista).not.toHaveTextContent('Otro trabajo')
     expect(within(recogida).queryByRole('button', { name: 'Ver firma' })).toBeNull()

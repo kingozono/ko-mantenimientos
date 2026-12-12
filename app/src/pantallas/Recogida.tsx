@@ -64,7 +64,9 @@ function PantallaRecogida({ cliente, trabajoId, usuarioId, soloRecibir = false }
   const { anotaciones, anotar, anotarJustificante } = useCola()
   const [firmando, setFirmando] = useState(false)
   // P1 de «Revisión Firma 322» sobre b0d5438: lo que firma el cliente es una instantánea fijada al empezar la firma.
-  // Se enseña y se guarda exactamente esa; si mientras firma cambia lo que se recogería, se pide una firma nueva.
+  // Se enseña y se guarda exactamente esa. Administración (12/12): la firma es para dar buena imagen, no debe bloquear:
+  // si mientras firma cambia lo que se recogería, se avisa y se puede confirmar igual (queda lo que vio el cliente)
+  // o pedir una firma nueva. Las diferencias con el registro se ven después en «Justificantes».
   const [foto, setFoto] = useState<{ lineas: LineaJustificante[]; unidades: number; filas: number[]; huella: string; vez: number } | null>(null)
   const [estado, setEstado] = useState<Estado>({ tipo: 'cargando' })
   const [aviso, setAviso] = useState<string | null>(null)
@@ -215,7 +217,6 @@ function PantallaRecogida({ cliente, trabajoId, usuarioId, soloRecibir = false }
   const fotoCaducada = firmando && foto != null && foto.huella !== huellaRecogida
   const recogerConJustificante = ({ firma, motivo, cantidad }: ResultadoFirma) => hacer(async () => {
     if (!foto) throw new Error('No hay lista fijada para la firma: vuelve a pulsar «Registrar recogida».')
-    if (foto.huella !== huellaRecogida) throw new Error('La lista de equipos ha cambiado mientras el cliente firmaba: hay que pedir una firma nueva.')
     const op = await anotar('trabajo_recoger', { trabajo_id: trabajoId, fecha: hoyEnEspana() }, `Recogida · ${etiqueta}`)
     setFirmando(false)
     const datos = { operacion: op, trabajo_id: trabajoId, tipo: 'RECOGIDA' as const, filas: foto.filas, cantidad }
@@ -448,13 +449,13 @@ function PantallaRecogida({ cliente, trabajoId, usuarioId, soloRecibir = false }
         {firmando && !recogida && trabajo && foto ? (
           <>
             {fotoCaducada && (
-              <div className="aviso-linea" role="alert">
-                <p>La lista de equipos ha cambiado mientras el cliente firmaba. Esta firma ya no vale: hay que pedir una firma nueva con la lista actual.</p>
+              <div className="aviso-linea" role="status">
+                <p>La lista de equipos ha cambiado mientras el cliente firmaba. Si confirmas, el justificante guarda lo que vio el cliente; si prefieres, pide una firma nueva con la lista actual.</p>
                 <button type="button" className="secundario" onClick={fijarFoto}>Pedir firma nueva con la lista actual</button>
               </div>
             )}
             <FirmaCliente key={foto.vez} titulo="Justificante de recogida" lineas={foto.lineas} cantidad={foto.unidades}
-              botonConfirmar="Confirmar recogida" desactivado={ocupado || fotoCaducada}
+              botonConfirmar="Confirmar recogida" desactivado={ocupado}
               alConfirmar={recogerConJustificante} alCancelar={() => { setFirmando(false); setFoto(null) }} />
           </>
         ) : recogida ? (

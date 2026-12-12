@@ -678,44 +678,69 @@ describe('#320 · justificante de la recogida', () => {
     expect(await screen.findByText(/Recogida anotada con la firma del cliente/)).toBeInTheDocument()
   })
 
-  it('P1 sobre b0d5438: la lista se fija al empezar la firma; si cambia mientras se firma, esa firma no vale y se pide otra', async () => {
+  it('P1 sobre b0d5438: la lista se fija al empezar la firma; si cambia mientras se firma, avisa sin bloquear y guarda lo que vio el cliente', async () => {
     vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(ctx as unknown as CanvasRenderingContext2D)
     vi.spyOn(HTMLCanvasElement.prototype, 'toBlob').mockImplementation(function (cb: BlobCallback) { cb(new Blob(['png ficticio'], { type: 'image/png' })) })
-    const { almacen } = montar(53)
-    expect(await screen.findByText('1 identificado y 2 sin identificar (3 previstos)')).toBeInTheDocument()
-    await userEvent.click(screen.getByRole('button', { name: 'Registrar recogida' }))
     const firmar = () => {
       const c = screen.getByRole('img', { name: 'Firma del cliente (con el dedo)' })
       fireEvent.pointerDown(c, { clientX: 5, clientY: 5, pointerId: 1 })
       fireEvent.pointerMove(c, { clientX: 30, clientY: 20, pointerId: 1 })
       fireEvent.pointerUp(c, { pointerId: 1 })
     }
+    const identificarOtro = async (modelo: string, serie: string) => {
+      const form = screen.getByRole('form', { name: 'Identificar equipo' })
+      await userEvent.type(within(form).getByLabelText('Modelo'), modelo)
+      await userEvent.type(within(form).getByLabelText('Número de serie'), serie)
+      await userEvent.click(within(form).getByRole('button', { name: 'Anotar equipo' }))
+    }
+    const panel = () => screen.getByRole('group', { name: 'Justificante de recogida' })
+    const vistos = async () => ((await almacen.todas()).find((a) => a.operacion === 'justificante_registrar')!.args.vistos as { texto: string; cantidad: number }[])
+      .map((v) => [v.texto, v.cantidad])
+    const { almacen } = montar(53)
+    expect(await screen.findByText('1 identificado y 2 sin identificar (3 previstos)')).toBeInTheDocument()
+    await userEvent.click(screen.getByRole('button', { name: 'Registrar recogida' }))
     firmar()
-    // Mientras el cliente firma, se identifica un equipo más en este móvil: cambia lo que se recogería
+    await identificarOtro('Generador ficticio C', 'FIC-0009')          // cambia la lista mientras se firma
+    // Se sigue enseñando la instantánea; aviso informativo, sin bloquear
+    expect(within(panel()).getByRole('list', { name: 'Equipos del justificante' })).toHaveTextContent('Generador ficticio B · nº FIC-0003Sin identificar × 2')
+    expect(await screen.findByText(/La lista de equipos ha cambiado mientras el cliente firmaba/)).toBeInTheDocument()
+    expect(within(panel()).getByRole('button', { name: 'Confirmar recogida' })).toBeEnabled()
+    await userEvent.click(within(panel()).getByRole('button', { name: 'Confirmar recogida' }))
+    await waitFor(async () => expect((await almacen.todas()).filter((a) => a.operacion === 'justificante_registrar')).toHaveLength(1))
+    // El justificante guarda exactamente lo que vio el cliente (no la lista nueva)
+    expect(await vistos()).toEqual([['Generador ficticio B · nº FIC-0003', 1], ['Sin identificar', 2]])
+    expect((await almacen.todas()).filter((a) => a.operacion === 'trabajo_recoger')).toHaveLength(1)
+  })
+
+  it('P1 sobre b0d5438: «Pedir firma nueva» enseña y guarda la lista actual, con el trazo borrado', async () => {
+    vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(ctx as unknown as CanvasRenderingContext2D)
+    vi.spyOn(HTMLCanvasElement.prototype, 'toBlob').mockImplementation(function (cb: BlobCallback) { cb(new Blob(['png ficticio'], { type: 'image/png' })) })
+    const firmar = () => {
+      const c = screen.getByRole('img', { name: 'Firma del cliente (con el dedo)' })
+      fireEvent.pointerDown(c, { clientX: 5, clientY: 5, pointerId: 1 })
+      fireEvent.pointerMove(c, { clientX: 30, clientY: 20, pointerId: 1 })
+      fireEvent.pointerUp(c, { pointerId: 1 })
+    }
+    const { almacen } = montar(53)
+    expect(await screen.findByText('1 identificado y 2 sin identificar (3 previstos)')).toBeInTheDocument()
+    await userEvent.click(screen.getByRole('button', { name: 'Registrar recogida' }))
+    firmar()
     const form = screen.getByRole('form', { name: 'Identificar equipo' })
     await userEvent.type(within(form).getByLabelText('Modelo'), 'Generador ficticio C')
     await userEvent.type(within(form).getByLabelText('Número de serie'), 'FIC-0009')
     await userEvent.click(within(form).getByRole('button', { name: 'Anotar equipo' }))
-    const panel = () => screen.getByRole('group', { name: 'Justificante de recogida' })
-    // Lo que se enseña sigue siendo la instantánea; la firma ya no vale y no se puede confirmar
-    expect(within(panel()).getByRole('list', { name: 'Equipos del justificante' })).toHaveTextContent('Generador ficticio B · nº FIC-0003Sin identificar × 2')
-    expect(await screen.findByText(/La lista de equipos ha cambiado mientras el cliente firmaba/)).toBeInTheDocument()
-    expect(within(panel()).getByRole('button', { name: 'Confirmar recogida' })).toBeDisabled()
-    expect((await almacen.todas()).filter((a) => a.operacion === 'trabajo_recoger' || a.operacion === 'justificante_registrar')).toEqual([])
-    // Firma nueva con la lista actual: se enseña y se guarda exactamente esa
-    await userEvent.click(screen.getByRole('button', { name: 'Pedir firma nueva con la lista actual' }))
-    expect(screen.queryByText(/La lista de equipos ha cambiado/)).toBeNull()
-    expect(within(panel()).getByRole('list', { name: 'Equipos del justificante' }))
+    await userEvent.click(await screen.findByRole('button', { name: 'Pedir firma nueva con la lista actual' }))
+    const panel = screen.getByRole('group', { name: 'Justificante de recogida' })
+    expect(within(panel).getByRole('list', { name: 'Equipos del justificante' }))
       .toHaveTextContent('Generador ficticio B · nº FIC-0003Generador ficticio C · nº FIC-0009Sin identificar')
-    expect(within(panel()).getByRole('button', { name: 'Confirmar recogida' })).toBeDisabled()   // el trazo anterior se borró
+    expect(within(panel).getByRole('button', { name: 'Confirmar recogida' })).toBeDisabled()     // trazo borrado
     firmar()
-    await userEvent.click(within(panel()).getByRole('button', { name: 'Confirmar recogida' }))
+    await userEvent.click(within(panel).getByRole('button', { name: 'Confirmar recogida' }))
     await waitFor(async () => expect((await almacen.todas()).filter((a) => a.operacion === 'justificante_registrar')).toHaveLength(1))
     const j = (await almacen.todas()).find((a) => a.operacion === 'justificante_registrar')!
     expect((j.args.vistos as { texto: string; cantidad: number }[]).map((v) => [v.texto, v.cantidad])).toEqual([
       ['Generador ficticio B · nº FIC-0003', 1], ['Generador ficticio C · nº FIC-0009', 1], ['Sin identificar', 1],
     ])
-    expect((await almacen.todas()).filter((a) => a.operacion === 'trabajo_recoger')).toHaveLength(1)
   })
 })
 

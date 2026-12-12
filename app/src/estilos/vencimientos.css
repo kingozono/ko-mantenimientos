@@ -63,3 +63,24 @@
   .vencimientos .selector-multiple:nth-child(2) .selector-multiple-lista { left: 50%; transform: translateX(-50%); }
   .vencimientos .selector-multiple:nth-child(3) .selector-multiple-lista { left: auto; right: 0; }
 }
+
+/* #337 · Agenda Planes: tarjetas por mes o trimestre y su desglose. */
+.selector-vista { display: flex; flex-wrap: wrap; gap: 0.5rem 1rem; align-items: end; margin: 0.75rem 0; }
+.selector-vista .segmentado { display: inline-flex; border: 1px solid var(--color-borde-fuerte); border-radius: 0.5rem; overflow: hidden; }
+.selector-vista .segmentado button { border: 0; border-radius: 0; min-height: var(--toque); padding: 0 1rem; background: transparent; color: inherit; }
+.selector-vista .segmentado button[aria-pressed="true"] { background: var(--color-accion-oscuro); color: #fff; }
+.agenda-tarjetas { list-style: none; padding: 0; margin: 0.75rem 0; display: grid; gap: 0.75rem; grid-template-columns: repeat(auto-fill, minmax(11rem, 1fr)); }
+.agenda-tarjetas.trimestres { grid-template-columns: repeat(auto-fill, minmax(14rem, 1fr)); }
+.agenda-tarjeta { width: 100%; height: 100%; text-align: left; display: flex; flex-direction: column; gap: 0.4rem; padding: 0.75rem;
+  border: 1px solid var(--color-borde-fuerte); border-radius: 0.6rem; background: var(--color-superficie); color: inherit; }
+.agenda-tarjeta.elegida { outline: 3px solid var(--color-accion); outline-offset: 1px; }
+.agenda-tarjeta .agenda-periodo { font-weight: var(--peso-titulo); font-size: 1.05rem; }
+.agenda-tarjeta dl { margin: 0; display: grid; gap: 0.15rem; font-size: 0.875rem; }
+.agenda-tarjeta dl div { display: flex; justify-content: space-between; gap: 0.5rem; }
+.agenda-tarjeta dd { margin: 0; text-align: right; font-weight: var(--peso-titulo); }
+.agenda-tarjeta:hover, .agenda-tarjeta:active { background: var(--color-accion-palido); color: var(--color-texto); border-color: var(--color-accion); }
+.agenda-tarjeta.elegida { background: var(--color-accion-palido); color: var(--color-texto); border-color: var(--color-accion); }
+.agenda-tarjeta:focus-visible { outline: 3px solid var(--color-accion-oscuro); outline-offset: 2px; }
+.agenda-tarjeta .suave { color: var(--color-suave); }
+.agenda-tarjeta dl div.importe { flex-direction: column; gap: 0; }
+.agenda-tarjeta dl div.importe dd { text-align: left; font-weight: var(--peso-normal); }

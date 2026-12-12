@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { cleanup, render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { MemoryRouter } from 'react-router-dom'
@@ -156,7 +156,7 @@ describe('Pantalla de vencimientos', () => {
   it('el técnico no ve la pantalla ni el enlace', async () => {
     montar({ perfil: { nombre: 'Técnico ficticio', rol: 'tecnico', activo: true } })
     expect(await screen.findByRole('heading', { name: 'Solo para la oficina' })).toBeInTheDocument()
-    expect(screen.queryByRole('link', { name: 'Planes Mto' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('link', { name: 'Agenda Planes' })).not.toBeInTheDocument()
   })
 
   describe('casillas: Mayús + clic y «Marcar todo lo visible»', () => {
@@ -332,3 +332,66 @@ describe('Pantalla de vencimientos', () => {
   })
 })
 
+
+describe('#337 · Agenda Planes: vistas Meses y Trimestres', () => {
+  beforeEach(() => { vi.useFakeTimers({ toFake: ['Date'] }); vi.setSystemTime(new Date('2026-12-12T10:00:00Z')) })
+  afterEach(() => { vi.useRealTimers() })
+  const conPlanes = {
+    ...tablas,
+    planes: [
+      { id: '9001-01-01', fecha_programada: '2027-01-10', cantidad_prevista: 2 },  // programada: enero, no diciembre
+      { id: '9001-02-02', fecha_programada: null, cantidad_prevista: null },        // estimada (mayo), sin unidades
+    ],
+  }
+
+  it('menú «Agenda Planes»; Lista por defecto; Meses muestra 12 tarjetas con indicadores y desglose con enlaces', async () => {
+    montar({ tablas: conPlanes } as never)
+    expect(await screen.findByText('6 planes')).toBeInTheDocument()
+    expect(screen.getByRole('link', { name: 'Agenda Planes' })).toHaveAttribute('href', '/vencimientos')
+    expect(screen.getByRole('button', { name: 'Lista' })).toHaveAttribute('aria-pressed', 'true')
+    const u = userEvent.setup()
+    await u.click(screen.getByRole('button', { name: 'Meses' }))
+    await u.selectOptions(await screen.findByLabelText('Año'), '2027')
+    const meses = await screen.findByRole('list', { name: 'Meses de 2027' })
+    const tarjetas = within(meses).getAllByRole('button')
+    expect(tarjetas).toHaveLength(12)
+    expect(tarjetas[0]).toHaveTextContent('Enero')
+    expect(tarjetas[0]).toHaveTextContent(/Centros\s*1/)
+    expect(tarjetas[0]).toHaveTextContent(/Equipos\s*2/)
+    expect(tarjetas[0]).toHaveTextContent(/Importe previsto\s*Sin estimación \(1 sin importe\)/)
+    expect(tarjetas[1]).toHaveTextContent('Sin planes previstos')
+    expect(tarjetas[4]).toHaveTextContent(/Equipos\s*0 \(parcial\)/)
+    // Avisos: los vencidos no se arrastran y hay uno sin fecha
+    expect(screen.getByRole('note')).toHaveTextContent(/3 planes vencidos/)
+    expect(screen.getByRole('note')).toHaveTextContent(/1 sin fecha/)
+    await u.click(tarjetas[0])
+    expect(tarjetas[0]).toHaveAttribute('aria-expanded', 'true')
+    const desglose = screen.getByRole('region', { name: 'Planes de Enero 2027' })
+    expect(within(desglose).getByRole('link', { name: '9001-01-01' })).toHaveAttribute('href', '/planes/9001-01-01')
+    expect(within(desglose).getByText('Programada')).toBeInTheDocument()
+    expect(within(desglose).getByText('Sin importe')).toBeInTheDocument()
+    await u.click(within(desglose).getByRole('button', { name: 'Cerrar' }))
+    expect(screen.queryByRole('region', { name: /Planes de/ })).toBeNull()
+    expect(screen.getByLabelText('Año')).toHaveValue('2027')                 // se conserva el año y la vista
+  })
+
+  it('Trimestres: 4 tarjetas, T2 con el estimado de mayo; con teclado; los filtros se aplican también a la agenda', async () => {
+    montar({ tablas: conPlanes } as never, '/vencimientos?vista=trimestres&anio=2027')
+    const trimestres = await screen.findByRole('list', { name: 'Trimestres de 2027' })
+    const t = within(trimestres).getAllByRole('button')
+    expect(t.map((b) => b.textContent?.slice(0, 2))).toEqual(['T1', 'T2', 'T3', 'T4'])
+    expect(t[2]).toHaveTextContent('Sin planes previstos')
+    t[1].focus()
+    const u = userEvent.setup()
+    await u.keyboard('{Enter}')
+    const desglose = screen.getByRole('region', { name: 'Planes de T2 2027' })
+    expect(within(desglose).getByRole('link', { name: '9001-02-02' })).toBeInTheDocument()
+    expect(within(desglose).getByText('Estimada (vencimiento)')).toBeInTheDocument()
+    // Filtro de búsqueda compartido: los indicadores y la lista coinciden con lo filtrado
+    await u.type(screen.getByRole('searchbox'), '9001-01-01')
+    expect(within(screen.getByRole('list', { name: 'Trimestres de 2027' })).getAllByRole('button')[1]).toHaveTextContent('Sin planes previstos')
+    expect(screen.getByRole('region', { name: 'Planes de T2 2027' })).toHaveTextContent('Sin planes previstos.')
+    await u.click(screen.getByRole('button', { name: 'Quitar filtros' }))
+    expect(screen.getByRole('list', { name: 'Trimestres de 2027' })).toBeInTheDocument()   // se conservan vista y año
+  })
+})

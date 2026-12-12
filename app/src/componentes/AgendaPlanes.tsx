@@ -173,28 +173,40 @@ function MoverVisita({ cliente, visita, hoy, mover, alTerminar }: { cliente: Sup
   )
 }
 
-/** Guarda una o varias visitas en la misma fecha, una a una; para en el primer error. */
+/**
+ * Guarda una o varias visitas en la misma fecha, una a una; para en el primer error. Si ya se movió alguna
+ * (P1 de revisión sobre 4ee8e7d), la agenda se recarga, el aviso separa lo movido de lo pendiente y el
+ * reintento salta lo ya movido (no se vuelve a mandar con su fecha anterior).
+ */
 function useMover(cliente: SupabaseClient, mover: Mover) {
   const claves = useRef(new Map<string, ClaveGuardado>())
+  const hechas = useRef(new Set<string>())        // plan|fecha ya guardados por este control
   const [ocupado, setOcupado] = useState(false)
   const [error, setError] = useState<string | null>(null)
   async function guardar(visitas: Visita[], fecha: string): Promise<boolean> {
     setOcupado(true); setError(null)
+    const movidas = visitas.filter((v) => hechas.current.has(`${v.plan_id}|${fecha}`) || v.programada === fecha).map((v) => v.plan_id)
+    const parcial = (fallo: Visita, motivo: string) => {
+      const pendientes = visitas.filter((v) => !movidas.includes(v.plan_id)).map((v) => v.plan_id)
+      setError(movidas.length === 0 ? `${fallo.plan_id}: ${motivo}`
+        : `Movidas: ${movidas.join(', ')}. Sin mover: ${pendientes.join(', ')}. ${fallo.plan_id}: ${motivo} Al volver a pulsar, solo se reintenta lo pendiente.`)
+      if (movidas.length > 0) mover.alMover()   // la agenda refleja lo que sí se movió
+    }
     try {
       for (const v of visitas) {
-        if (v.programada === fecha) continue
+        if (movidas.includes(v.plan_id)) continue
         const clave = claves.current.get(v.plan_id) ?? new ClaveGuardado()
         claves.current.set(v.plan_id, clave)
         const r = await moverVisita(cliente, mover.usuarioId, clave.para(JSON.stringify([v.plan_id, fecha, v.programada])), v, fecha)
-        if (!r.error) { clave.olvidar(); continue }
+        if (!r.error) { clave.olvidar(); hechas.current.add(`${v.plan_id}|${fecha}`); movidas.push(v.plan_id); continue }
         if (esCambioAjeno(r)) {
           clave.olvidar()
-          setError(`Otra persona ha cambiado la fecha de ${v.plan_id}: se ha vuelto a cargar; revisa y vuelve a moverla.`)
+          parcial(v, 'otra persona ha cambiado su fecha; se ha vuelto a cargar, revisa y vuelve a moverla')
           mover.alMover()
           return false
         }
         if (esRechazoDefinitivo(r)) clave.olvidar()
-        setError(`${v.plan_id}: ${textoError(r)}`)
+        parcial(v, textoError(r))
         return false
       }
       mover.alMover()
@@ -226,7 +238,8 @@ function Sugerencias({ cliente, agenda, hoy, mover }: { cliente: SupabaseClient;
   )
 }
 
-const claveSugerencia = (s: Sugerencia) => `${s.zona}|${s.desde}|${s.a}|${s.visitas.map((v) => v.plan_id).join(',')}`
+// Sin la lista de planes: tras un guardado parcial la sugerencia se recalcula con lo pendiente y conserva su aviso.
+const claveSugerencia = (s: Sugerencia) => `${s.zona}|${s.desde}|${s.a}`
 
 function FilaSugerencia({ cliente, s, mover, alIgnorar }: { cliente: SupabaseClient; s: Sugerencia; mover: Mover; alIgnorar: () => void }) {
   const { guardar, ocupado, error } = useMover(cliente, mover)

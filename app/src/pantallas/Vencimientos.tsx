@@ -6,6 +6,8 @@ import {
   type Fila, type Filtros,
 } from '../lib/vencimientos'
 import { TituloSeccion } from '../componentes/ui/Seccion'
+import { AgendaPlanes } from '../componentes/AgendaPlanes'
+import { hoyEnEspana } from '../lib/fechas'
 import { Cifras, Insignia } from '../componentes/ui/Piezas'
 import { leerEnMarcha, textoEnMarcha, type EnMarcha } from '../lib/enMarcha'
 import { BotonPrepararPedidos } from './Pedidos'
@@ -35,6 +37,20 @@ export function Vencimientos({ cliente }: { cliente: SupabaseClient }) {
   }
   // El orden va también en la dirección (?orden=vencimiento|zona); sin él, por prioridad (#159).
   const orden = ordenDeParam(params.get('orden'))
+  // #337 · Agenda Planes: vista (Lista | Meses | Trimestres), año y periodo desplegado, en la dirección.
+  const hoy = hoyEnEspana()
+  const anioActual = Number(hoy.slice(0, 4))
+  const vista: 'lista' | 'meses' | 'trimestres' = params.get('vista') === 'meses' ? 'meses' : params.get('vista') === 'trimestres' ? 'trimestres' : 'lista'
+  const anioParam = Number(params.get('anio'))
+  const anio = Number.isInteger(anioParam) && anioParam >= 2000 && anioParam <= 2100 ? anioParam : anioActual
+  const periodoParam = params.get('periodo')
+  const periodo = periodoParam != null && /^\d{1,2}$/.test(periodoParam) ? Number(periodoParam) : null
+  const ponerVarios = (cambios: Record<string, string>) => {
+    const p = new URLSearchParams(params)
+    for (const [k, v] of Object.entries(cambios)) { if (v) p.set(k, v); else p.delete(k) }
+    setParams(p, { replace: true })
+  }
+  const aniosElegibles = [...new Set([anioActual - 1, anioActual, anioActual + 1, anioActual + 2, anio])].sort((a, b) => a - b)
   const ponerLista = (clave: string, valores: string[]) => poner(clave, valores.join(','))
   const poner = (clave: string, valor: string) => {
     const p = new URLSearchParams(params)
@@ -78,7 +94,7 @@ export function Vencimientos({ cliente }: { cliente: SupabaseClient }) {
   return (
     <section className="vencimientos">
       <div className="titulo-con-accion">
-        <TituloSeccion etiqueta="Planes de mantenimiento" titulo="Vencimientos" />
+        <TituloSeccion etiqueta="Agenda Planes" titulo="Vencimientos" />
         <button className="secundario" onClick={() => setIntento((n) => n + 1)} disabled={carga.tipo === 'cargando'}>
           Actualizar
         </button>
@@ -136,17 +152,47 @@ export function Vencimientos({ cliente }: { cliente: SupabaseClient }) {
           </label>
         </div>
         {hayFiltros && (
-          <button type="button" className="secundario" onClick={() => setParams(new URLSearchParams(orden === 'prioridad' ? {} : { orden }), { replace: true })}>
+          <button type="button" className="secundario" onClick={() => {
+            // Quita los filtros, pero conserva el orden y la vista de la Agenda (vista, año y periodo, #337).
+            const p = new URLSearchParams()
+            if (orden !== 'prioridad') p.set('orden', orden)
+            for (const k of ['vista', 'anio', 'periodo']) { const v = params.get(k); if (v) p.set(k, v) }
+            setParams(p, { replace: true })
+          }}>
             Quitar filtros
           </button>
         )}
       </form>
 
+      <div className="selector-vista">
+        <div className="segmentado" role="group" aria-label="Vista">
+          {([['lista', 'Lista'], ['meses', 'Meses'], ['trimestres', 'Trimestres']] as const).map(([v, t]) => (
+            <button key={v} type="button" aria-pressed={vista === v} onClick={() => ponerVarios({ vista: v === 'lista' ? '' : v, periodo: '' })}>{t}</button>
+          ))}
+        </div>
+        {vista !== 'lista' && (
+          <label className="campo">Año
+            <select value={anio} onChange={(e) => ponerVarios({ anio: Number(e.target.value) === anioActual ? '' : e.target.value, periodo: '' })}>
+              {aniosElegibles.map((a) => <option key={a} value={a}>{a}</option>)}
+            </select>
+          </label>
+        )}
+      </div>
+
       {carga.tipo === 'cargando' && <p className="suave">Cargando…</p>}
       {carga.tipo === 'error' && (
         <p className="error" role="alert">No se han podido leer los vencimientos: {carga.mensaje}</p>
       )}
-      {carga.tipo === 'lista' && (
+      {carga.tipo === 'lista' && vista !== 'lista' && (
+        <>
+          <p className="suave" aria-live="polite">
+            {visibles.length === filas.length ? `${filas.length} planes` : `${visibles.length} de ${filas.length} planes`} en la agenda de {anio}
+          </p>
+          <AgendaPlanes cliente={cliente} filas={visibles} anio={anio} hoy={hoy} vista={vista} periodo={periodo}
+            alElegir={(p) => ponerVarios({ periodo: p == null ? '' : String(p) })} />
+        </>
+      )}
+      {carga.tipo === 'lista' && vista === 'lista' && (
         <>
           <p className="suave" aria-live="polite">
             {visibles.length === filas.length ? `${filas.length} planes` : `${visibles.length} de ${filas.length} planes`}

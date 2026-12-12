@@ -1,0 +1,87 @@
+// Agenda Planes (#337), con datos ficticios 9001.
+import { describe, expect, it } from 'vitest'
+import { construirAgenda, indicadores, sumarMeses, textoImporte, visitasTrimestre, type FilaAgenda } from './agendaPlanes'
+
+const HOY = '2026-03-10'
+const fila = (plan: string, extra: Partial<FilaAgenda> = {}): FilaAgenda => ({
+  plan_id: plan, centro_id: 1, situacion: 'ACTIVO', reclama: false, vencimiento: null, dias: null, estado: 'AL DÍA', prioridad: 'P4',
+  ultimo_servicio_vigente: null, cliente: 'Cliente ficticio', centro: 'Centro ficticio', poblacion: 'Pueblo ficticio', zona: '48.01',
+  zonaNombre: 'Zona ficticia', provincia: '48', provinciaNombre: 'Provincia ficticia', fecha_programada: null, cantidad_prevista: 2,
+  periodicidad_aplicada: 12, periodicidad_origen: 'POR DEFECTO (12)', activo_efectivo: true, ...extra,
+})
+
+describe('sumarMeses (igual que Postgres: fin de mes ajustado)', () => {
+  it('31/01 + 1 = 28/02; 31/01 + 2 = 31/03; 29/02/2028 + 12 = 28/02/2029; diciembre + 1 = enero del año siguiente', () => {
+    expect(sumarMeses('2026-01-31', 1)).toBe('2026-02-28')
+    expect(sumarMeses('2026-01-31', 2)).toBe('2026-03-31')
+    expect(sumarMeses('2028-02-29', 12)).toBe('2029-02-28')
+    expect(sumarMeses('2026-12-15', 1)).toBe('2027-01-15')
+  })
+})
+
+describe('construirAgenda', () => {
+  const filas: FilaAgenda[] = [
+    // Mismo centro (1) y zona en abril y mayo (mismo trimestre): en T2 cuenta 1 centro y 1 zona
+    fila('9001-01-01', { vencimiento: '2026-04-10', ultimo_servicio_vigente: '2025-04-10' }),
+    fila('9001-01-02', { vencimiento: '2026-05-20', ultimo_servicio_vigente: '2025-05-20', cantidad_prevista: 3 }),
+    // Trimestral con periodicidad conocida: vencimiento oficial + proyecciones desde la última renovación
+    fila('9001-02-01', { centro_id: 2, zona: '48.02', vencimiento: '2026-04-30', ultimo_servicio_vigente: '2026-01-31',
+      periodicidad_aplicada: 3, periodicidad_origen: 'PLAN', cantidad_prevista: null }),
+    // Con fecha programada: una sola visita (no se duplica con su vencimiento)
+    fila('9001-03-01', { centro_id: 3, zona: '', vencimiento: '2026-06-01', fecha_programada: '2026-06-15', ultimo_servicio_vigente: '2025-06-01' }),
+    // Vencido: aviso aparte, no se arrastra
+    fila('9001-04-01', { centro_id: 4, vencimiento: '2026-02-01', estado: 'VENCIDO', ultimo_servicio_vigente: '2025-02-01' }),
+    // Sin fecha
+    fila('9001-05-01', { centro_id: 5 }),
+    // Cruce diciembre–enero, mensual conocido
+    fila('9001-06-01', { centro_id: 6, vencimiento: '2026-12-15', ultimo_servicio_vigente: '2026-11-15', periodicidad_aplicada: 1, periodicidad_origen: 'SERVICIO' }),
+    // De baja: fuera
+    fila('9001-07-01', { centro_id: 7, vencimiento: '2026-05-01', activo_efectivo: false }),
+  ]
+  const a = construirAgenda(filas, 2026, HOY)
+  const planes = (m: number) => a.meses[m].map((v) => `${v.plan_id}:${v.fecha}:${v.tipo}`)
+
+  it('coloca cada visita en su mes; programada sin duplicar; enero, febrero y marzo vacíos (lo vencido no se arrastra)', () => {
+    expect(planes(0)).toEqual([]); expect(planes(1)).toEqual([]); expect(planes(2)).toEqual([])
+    expect(planes(3)).toEqual(['9001-01-01:2026-04-10:ESTIMADA', '9001-02-01:2026-04-30:ESTIMADA'])
+    expect(planes(4)).toEqual(['9001-01-02:2026-05-20:ESTIMADA'])
+    expect(planes(5)).toEqual(['9001-03-01:2026-06-15:PROGRAMADA'])
+    expect(a.atrasados.map((f) => f.plan_id)).toEqual(['9001-04-01'])
+    expect(a.sinFecha.map((f) => f.plan_id)).toEqual(['9001-05-01'])
+    expect(a.meses.flat().some((v) => v.plan_id === '9001-07-01')).toBe(false)
+  })
+
+  it('proyecta el trimestral con la suma de la base de datos (31/01 + 6 = 31/07; + 9 = 31/10) y marca la proyección', () => {
+    expect(planes(6)).toContain('9001-02-01:2026-07-31:PROYECCION')
+    expect(planes(9)).toContain('9001-02-01:2026-10-31:PROYECCION')
+    expect(a.meses.flat().filter((v) => v.plan_id === '9001-02-01')).toHaveLength(3)
+  })
+
+  it('sin periodicidad conocida («POR DEFECTO (12)») no proyecta', () => {
+    expect(a.meses.flat().filter((v) => v.plan_id === '9001-01-01')).toHaveLength(1)
+  })
+
+  it('cruce diciembre–enero: en 2026 solo diciembre; en 2027 la proyección cae en enero y los siguientes meses', () => {
+    expect(planes(11)).toEqual(['9001-06-01:2026-12-15:ESTIMADA'])
+    const b = construirAgenda(filas, 2027, HOY)
+    const de = (m: number) => b.meses[m].filter((v) => v.plan_id === '9001-06-01').map((v) => `${v.fecha}:${v.tipo}`)
+    expect(de(0)).toEqual(['2027-01-15:PROYECCION'])
+    expect(de(11)).toEqual(['2027-12-15:PROYECCION'])
+  })
+
+  it('trimestre: centros y zonas deduplicados entre meses (no se suman); sin zona aparte; equipos parciales', () => {
+    const t2 = indicadores(visitasTrimestre(a, 1))
+    expect(t2).toMatchObject({ visitas: 4, centros: 3, zonas: 2, centrosSinZona: 1, equipos: 7, equiposParcial: true })
+    // Abril (centros 1 y 2) + mayo (centro 1) sumarían 3; juntos son 2 centros distintos
+    expect(indicadores(a.meses[3]).centros + indicadores(a.meses[4]).centros).toBe(3)
+    expect(indicadores([...a.meses[3], ...a.meses[4]]).centros).toBe(2)
+  })
+
+  it('importe: sin tarifa fiable, «Sin estimación (N sin importe)», nunca 0 €; periodo vacío, «—»', () => {
+    const t2 = indicadores(visitasTrimestre(a, 1))
+    expect(t2.importe).toBeNull()
+    expect(textoImporte(t2)).toBe('Sin estimación (4 sin importe)')
+    expect(textoImporte(indicadores([]))).toBe('—')
+    expect(textoImporte({ ...t2, importe: 100, sinImporte: 1 })).toMatch(/100,00\s€ \(parcial: 1 sin importe\)/)
+  })
+})

@@ -51,9 +51,9 @@ describe('Ruta del día', () => {
     montar({ tablas })
     await screen.findByRole('heading', { name: 'Ruta del 02/12/2026' })
     const [p1, p2, p3] = paradas()
-    expect(within(p1).getByRole('link', { name: 'Registrar recogida' })).toHaveAttribute('href', '/trabajos/21/recogida')
+    expect(within(p1).getByRole('link', { name: 'Registrar recogida' })).toHaveAttribute('href', '/trabajos/21/recogida?parada=51')
     expect(within(p2).queryByRole('link', { name: 'Registrar recogida' })).toBeNull()     // entrega
-    expect(within(p2).getByRole('link', { name: 'Registrar entrega' })).toHaveAttribute('href', '/trabajos/11/entrega')
+    expect(within(p2).getByRole('link', { name: 'Registrar entrega' })).toHaveAttribute('href', '/trabajos/11/entrega?parada=52')
     expect(within(p1).queryByRole('link', { name: 'Registrar entrega' })).toBeNull()
     expect(within(p3).queryByRole('link', { name: 'Registrar recogida' })).toBeNull()     // aplazada
     await userEvent.click(within(p1).getByRole('link', { name: 'Registrar recogida' }))
@@ -73,7 +73,7 @@ describe('Ruta del día', () => {
       await screen.findByRole('heading', { name: 'Ruta del 02/12/2026' })
       const [p1] = paradas()
       expect(within(p1).getByText('Recogida registrada (2 de 3)')).toBeInTheDocument()
-      expect(within(p1).getByRole('link', { name: 'Registrar más' })).toHaveAttribute('href', '/trabajos/21/recogida')
+      expect(within(p1).getByRole('link', { name: 'Registrar más' })).toHaveAttribute('href', '/trabajos/21/recogida?parada=51')
       expect(within(p1).queryByRole('link', { name: 'Registrar recogida' })).toBeNull()
     })
 
@@ -82,7 +82,7 @@ describe('Ruta del día', () => {
       await screen.findByRole('heading', { name: 'Ruta del 02/12/2026' })
       const [p1, p2] = paradas()
       expect(within(p1).getByText('Recogida registrada (3 de 3)')).toBeInTheDocument()
-      expect(within(p1).getByRole('link', { name: 'Ver o corregir' })).toHaveAttribute('href', '/trabajos/21/recogida')
+      expect(within(p1).getByRole('link', { name: 'Ver o corregir' })).toHaveAttribute('href', '/trabajos/21/recogida?parada=51')
       expect(within(p2).getByRole('link', { name: 'Registrar entrega' })).toBeInTheDocument()     // la entrega no tiene nada aún
     })
 
@@ -131,7 +131,7 @@ describe('Ruta del día', () => {
       await screen.findByRole('heading', { name: 'Ruta del 02/12/2026' })
       const [, p2] = paradas()
       expect(within(p2).getByText('Entrega registrada (1 de 2)')).toBeInTheDocument()
-      expect(within(p2).getByRole('link', { name: 'Registrar más' })).toHaveAttribute('href', '/trabajos/11/entrega')
+      expect(within(p2).getByRole('link', { name: 'Registrar más' })).toHaveAttribute('href', '/trabajos/11/entrega?parada=52')
     })
   })
 
@@ -139,7 +139,7 @@ describe('Ruta del día', () => {
     montar()                                                   // la parada 51 no tiene trabajo_id; el 19 del plan está cerrado
     await screen.findByRole('heading', { name: 'Ruta del 02/12/2026' })
     const [p1] = paradas()
-    expect(within(p1).getByRole('link', { name: 'Registrar recogida' })).toHaveAttribute('href', '/trabajos/21/recogida')
+    expect(within(p1).getByRole('link', { name: 'Registrar recogida' })).toHaveAttribute('href', '/trabajos/21/recogida?parada=51')
   })
 
   it('#236: varios trabajos abiertos del plan → no elige solo: un botón por trabajo y aviso', async () => {
@@ -150,8 +150,8 @@ describe('Ruta del día', () => {
     const [p1] = paradas()
     expect(within(p1).queryByRole('link', { name: 'Registrar recogida' })).toBeNull()
     expect(within(p1).getByText('Hay 2 trabajos abiertos de este plan: elige el correcto.')).toBeInTheDocument()
-    expect(within(p1).getByRole('link', { name: 'Registrar recogida · trabajo 21 (mantenimiento)' })).toHaveAttribute('href', '/trabajos/21/recogida')
-    expect(within(p1).getByRole('link', { name: 'Registrar recogida · trabajo 22 (reparación)' })).toHaveAttribute('href', '/trabajos/22/recogida')
+    expect(within(p1).getByRole('link', { name: 'Registrar recogida · trabajo 21 (mantenimiento)' })).toHaveAttribute('href', '/trabajos/21/recogida?parada=51')
+    expect(within(p1).getByRole('link', { name: 'Registrar recogida · trabajo 22 (reparación)' })).toHaveAttribute('href', '/trabajos/22/recogida?parada=51')
   })
 
   it('#236: sin trabajo abierto del plan → aviso y ningún botón', async () => {
@@ -180,7 +180,7 @@ describe('Ruta del día', () => {
     document.body.innerHTML = ''
     montar({ errorTabla: 'Failed to fetch' })
     expect(await screen.findByRole('status')).toHaveTextContent('Sin conexión: es la ruta guardada')
-    expect(within(paradas()[0]).getByRole('link', { name: 'Registrar recogida' })).toHaveAttribute('href', '/trabajos/21/recogida')
+    expect(within(paradas()[0]).getByRole('link', { name: 'Registrar recogida' })).toHaveAttribute('href', '/trabajos/21/recogida?parada=51')
   })
 
   it('salida cerrada: no ofrece registrar recogida ni entrega aunque haya trabajo abierto del plan', async () => {

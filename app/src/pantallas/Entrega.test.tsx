@@ -19,7 +19,7 @@ const OTRA = '00000000-0000-4000-8000-000000000002'
 const sinRed = { data: null, error: { message: 'TypeError: Failed to fetch' }, status: 0 }
 type Rpc = (fn: string, args: Record<string, unknown>) => Promise<unknown>
 
-function montar(trabajo: number, opciones: { rol?: string; sinRed?: boolean; rpc?: Rpc; tablas?: ReturnType<typeof tablasEntrega>; almacen?: AlmacenMemoria } = {}) {
+function montar(trabajo: number, opciones: { rol?: string; sinRed?: boolean; rpc?: Rpc; tablas?: ReturnType<typeof tablasEntrega>; almacen?: AlmacenMemoria; query?: string } = {}) {
   const almacen = opciones.almacen ?? new AlmacenMemoria()
   const f = clienteFalso({
     sesionInicial: true, tablas: opciones.tablas ?? tablasEntrega(), sinRed: opciones.sinRed,
@@ -27,7 +27,7 @@ function montar(trabajo: number, opciones: { rol?: string; sinRed?: boolean; rpc
     rpc: (opciones.rpc ?? (async () => sinRed)) as never,
   })
   if (opciones.sinRed) localStorage.setItem('ko-mto-perfil', JSON.stringify({ id: TECNICO, nombre: 'Técnico ficticio', rol: 'tecnico' }))
-  render(<MemoryRouter initialEntries={[`/trabajos/${trabajo}/entrega`]}><App config={configOk} cliente={f.cliente} almacen={almacen} /></MemoryRouter>)
+  render(<MemoryRouter initialEntries={[`/trabajos/${trabajo}/entrega${opciones.query ?? ''}`]}><App config={configOk} cliente={f.cliente} almacen={almacen} /></MemoryRouter>)
   return { almacen, f }
 }
 const bloque = (titulo: RegExp) => screen.getByRole('heading', { name: titulo }).closest('.bloque') as HTMLElement
@@ -54,6 +54,14 @@ describe('Entrega', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Entregar 2 de 2' }))
     await waitFor(async () => expect(await anotadas(almacen)).toEqual([
       ['trabajo_entregar', { trabajo_id: 71, fecha: FECHA, filas: [1, 2] }]]))
+  })
+
+  it('#310: entrando desde una parada de la ruta, la entrega dice desde qué visita se hizo (parada_id)', async () => {
+    const { almacen } = montar(71, { query: '?parada=78' })
+    await screen.findByText(/2 terminados · 0 entregados · 1 por terminar/)
+    await userEvent.click(screen.getByRole('button', { name: 'Entregar 2 de 2' }))
+    await waitFor(async () => expect(await anotadas(almacen)).toEqual([
+      ['trabajo_entregar', { trabajo_id: 71, fecha: FECHA, filas: [1, 2], parada_id: 78 }]]))
   })
 
   it('entrega todo lo terminado con los id de los equipos (nunca sin «filas») y queda pendiente sin cobertura', async () => {

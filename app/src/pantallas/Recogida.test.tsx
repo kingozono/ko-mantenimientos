@@ -12,7 +12,7 @@ const configOk = { ok: true as const, url: 'https://ejemplo.supabase.co', clave:
 const TECNICO = '00000000-0000-4000-8000-000000000001'
 const sinRed = { data: null, error: { message: 'TypeError: Failed to fetch' }, status: 0 }
 
-function montar(trabajo: number, opciones: { rol?: string; sinRed?: boolean; servidorAnterior?: boolean } = {}) {
+function montar(trabajo: number, opciones: { rol?: string; sinRed?: boolean; servidorAnterior?: boolean; query?: string } = {}) {
   const almacen = new AlmacenMemoria()
   const f = clienteFalso({
     sesionInicial: true, tablas: tablasRecogida(), sinRed: opciones.sinRed,
@@ -24,7 +24,7 @@ function montar(trabajo: number, opciones: { rol?: string; sinRed?: boolean; ser
     },
   })
   if (opciones.sinRed) localStorage.setItem('ko-mto-perfil', JSON.stringify({ id: TECNICO, nombre: 'Técnico ficticio', rol: 'tecnico' }))
-  render(<MemoryRouter initialEntries={[`/trabajos/${trabajo}/recogida`]}><App config={configOk} cliente={f.cliente} almacen={almacen} /></MemoryRouter>)
+  render(<MemoryRouter initialEntries={[`/trabajos/${trabajo}/recogida${opciones.query ?? ''}`]}><App config={configOk} cliente={f.cliente} almacen={almacen} /></MemoryRouter>)
   return { almacen, f }
 }
 function montarCon(almacen: AlmacenMemoria, trabajo: number) {
@@ -36,6 +36,23 @@ function montarCon(almacen: AlmacenMemoria, trabajo: number) {
 const bloque = (titulo: RegExp) => screen.getByRole('heading', { name: titulo }).closest('.bloque') as HTMLElement
 
 describe('Recogida', () => {
+  it('#310: entrando desde una parada de la ruta, la recogida dice desde qué visita se hizo (parada_id)', async () => {
+    const { almacen } = montar(52, { query: '?parada=77' })
+    expect(await screen.findByText('3 equipos previstos, 3 sin identificar')).toBeInTheDocument()
+    await userEvent.click(screen.getByRole('button', { name: 'Registrar recogida' }))
+    await waitFor(async () => expect(await almacen.todas()).toHaveLength(1))
+    const [a] = await almacen.todas()
+    expect(a.args).toMatchObject({ trabajo_id: 52, parada_id: 77 })
+  })
+
+  it('#310: sin parada en la dirección, la recogida no inventa ninguna', async () => {
+    const { almacen } = montar(52)
+    await screen.findByText('3 equipos previstos, 3 sin identificar')
+    await userEvent.click(screen.getByRole('button', { name: 'Registrar recogida' }))
+    await waitFor(async () => expect(await almacen.todas()).toHaveLength(1))
+    expect((await almacen.todas())[0].args).not.toHaveProperty('parada_id')
+  })
+
   it('por cantidad: registrar la recogida la anota en la cola (pendiente de enviar) y no deja repetirla', async () => {
     const { almacen } = montar(52)
     expect(await screen.findByText('3 equipos previstos, 3 sin identificar')).toBeInTheDocument()

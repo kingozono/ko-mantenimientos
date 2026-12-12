@@ -1,7 +1,7 @@
 // Pantalla del técnico: recogida e identificación (#29). Pensada para el móvil: botones grandes y
 // lo importante arriba. Funciona sin cobertura: la recogida se anota en la cola y sale sola.
 import { useCallback, useEffect, useId, useRef, useState, type FormEvent } from 'react'
-import { Link, useParams } from 'react-router-dom'
+import { Link, useParams, useSearchParams } from 'react-router-dom'
 import type { SupabaseClient } from '@supabase/supabase-js'
 import { CampoSerie } from '../componentes/CampoSerie'
 import { esPegatina, serieAEnviar, textoSerie } from '../lib/pegatina'
@@ -57,6 +57,8 @@ function PantallaRecogida({ cliente, trabajoId, usuarioId, soloRecibir = false }
   /** Oficina: solo ve los equipos y «Recibir en taller» (no recoge, no identifica, no cambia equipos). */
   soloRecibir?: boolean
 }) {
+  const [params] = useSearchParams()
+  const paradaId = Number(params.get('parada')) || null   // #310: visita de la ruta desde la que se entra
   const { anotaciones, anotar } = useCola()
   const [estado, setEstado] = useState<Estado>({ tipo: 'cargando' })
   const [aviso, setAviso] = useState<string | null>(null)
@@ -183,8 +185,11 @@ function PantallaRecogida({ cliente, trabajoId, usuarioId, soloRecibir = false }
     }
   }
 
+  // #310 (postura B): si se llega desde una parada de la ruta, la operación dice desde qué visita se hizo, y la
+  // base de datos enlaza exactamente esa (con dos citas del mismo plan, protege la registrada y deja la otra libre).
+  const conParada = paradaId ? { parada_id: paradaId } : {}
   const recoger = () => hacer(
-    () => anotar('trabajo_recoger', { trabajo_id: trabajoId, fecha: hoyEnEspana() }, `Recogida · ${etiqueta}`),
+    () => anotar('trabajo_recoger', { trabajo_id: trabajoId, fecha: hoyEnEspana(), ...conParada }, `Recogida · ${etiqueta}`),
     'Recogida anotada. Se envía sola en cuanto haya cobertura.',
   )
 
@@ -208,7 +213,7 @@ function PantallaRecogida({ cliente, trabajoId, usuarioId, soloRecibir = false }
 
   const esEste = (e: EquipoConocido) => hacer(
     () => anotar('trabajo_identificar',
-      { trabajo_id: trabajoId, equipo_id: e.equipo_id, modelo: e.modelo, numero_serie: e.numero_serie },
+      { trabajo_id: trabajoId, equipo_id: e.equipo_id, modelo: e.modelo, numero_serie: e.numero_serie, ...conParada },
       `Equipo identificado · ${texto(e.modelo, e.numero_serie)} · ${etiqueta}`),
     'Equipo anotado.',
   )
@@ -224,7 +229,7 @@ function PantallaRecogida({ cliente, trabajoId, usuarioId, soloRecibir = false }
     const nombre = modeloElegido?.nombre ?? m
     void hacer(async () => {
       await anotar('trabajo_identificar',
-        { trabajo_id: trabajoId, modelo: nombre, numero_serie: s || null, ...(modeloElegido ? { modelo_id: modeloElegido.id } : {}) },
+        { trabajo_id: trabajoId, modelo: nombre, numero_serie: s || null, ...(modeloElegido ? { modelo_id: modeloElegido.id } : {}), ...conParada },
         `Equipo identificado · ${texto(nombre, s || null)} · ${etiqueta}`)
       setModelo('')
       setSerie('')

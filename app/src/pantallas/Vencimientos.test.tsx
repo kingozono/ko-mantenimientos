@@ -489,3 +489,73 @@ describe('#345 · Agenda Planes: mover visitas y sugerencias por zona', () => {
     expect(screen.queryByText(/Sugerencias para juntar/)).toBeNull()
   })
 })
+
+describe('#344 · fila compacta y cifras que llevan a la Lista filtrada', () => {
+  // Datos ficticios: días respecto a hoy ya calculados como los da v_vencimientos.
+  const vista = [
+    { ...VISTA[0], plan_id: '9001-21-01', centro_id: 1, dias: 0, estado: 'PRÓXIMO', prioridad: 'P2' },
+    { ...VISTA[0], plan_id: '9001-21-02', centro_id: 1, dias: 7, estado: 'PRÓXIMO', prioridad: 'P2' },
+    { ...VISTA[0], plan_id: '9001-21-03', centro_id: 2, dias: 8, estado: 'PRÓXIMO', prioridad: 'P3' },
+    { ...VISTA[0], plan_id: '9001-21-04', centro_id: 2, dias: -1, estado: 'VENCIDO', prioridad: 'P1' },
+    { ...VISTA[0], plan_id: '9001-21-05', centro_id: 3, dias: 3, estado: 'VENCIDO', prioridad: 'P1', reclama: true },
+    { ...VISTA[0], plan_id: '9001-21-06', centro_id: 3, dias: 2, estado: 'PENDIENTE DE RESULTADO', prioridad: null },
+  ]
+  const tablasD = { ...tablas, v_vencimientos: vista }
+  const cifra = (texto: string) => within(screen.getByRole('list', { name: 'Resumen de vencimientos' })).getByRole('link', { name: new RegExp(`^${texto}`) })
+
+  it('«Vencen en 7 días»: de hoy a 7 inclusive y sin vencidos; desde Meses pasa a Lista, quita filtros previos y se puede quitar', async () => {
+    montar({ tablas: tablasD } as never, '/vencimientos?vista=meses&anio=2027&buscar=9001-21-03&en_marcha=ocultar&zona=48.02')
+    await screen.findByRole('list', { name: 'Resumen de vencimientos' })
+    expect(cifra('Vencen en 7 días')).toHaveTextContent(/Vencen en 7 días\s*3/)
+    const u = userEvent.setup()
+    await u.click(cifra('Vencen en 7 días'))
+    expect(screen.getByRole('button', { name: 'Lista' })).toHaveAttribute('aria-pressed', 'true')
+    expect(screen.queryByLabelText('Año')).toBeNull()
+    expect(planesEnPantalla()).toEqual(expect.arrayContaining(['9001-21-01', '9001-21-02', '9001-21-06']))
+    expect(planesEnPantalla()).toHaveLength(3)
+    expect(screen.getByRole('searchbox')).toHaveValue('')
+    expect(cifra('Vencen en 7 días')).toHaveAttribute('aria-current', 'true')
+    expect(screen.getByRole('status')).toHaveTextContent('Solo los que vencen de hoy a 7 días (sin los vencidos).')
+    await u.click(screen.getByRole('button', { name: 'Quitar este filtro' }))
+    expect(planesEnPantalla()).toHaveLength(6)
+    expect(cifra('Vencen en 7 días')).not.toHaveAttribute('aria-current')
+  })
+
+  it('Vencidos, P1 y Reclaman: cada una enseña los planes que cuenta; con teclado', async () => {
+    montar({ tablas: tablasD } as never, '/vencimientos?vista=trimestres&prioridad=P3')
+    await screen.findByRole('list', { name: 'Resumen de vencimientos' })
+    const u = userEvent.setup()
+    for (const [texto, n, planes] of [
+      ['Vencidos', 2, ['9001-21-04', '9001-21-05']],
+      ['Prioridad P1', 2, ['9001-21-04', '9001-21-05']],
+      ['Reclaman', 1, ['9001-21-05']],
+    ] as const) {
+      expect(cifra(texto)).toHaveTextContent(new RegExp(`${texto}\\s*${n}`))
+      cifra(texto).focus()
+      await u.keyboard('{Enter}')
+      expect(screen.getByRole('button', { name: 'Lista' })).toHaveAttribute('aria-pressed', 'true')
+      expect([...planesEnPantalla()].sort()).toEqual([...planes])
+      expect(cifra(texto)).toHaveAttribute('aria-current', 'true')
+    }
+    // Reclaman deja marcada la casilla, que sigue filtrando igual
+    const casilla = screen.getByRole('checkbox', { name: 'Solo los que reclaman' })
+    expect(casilla).toBeChecked()
+    await u.click(casilla)
+    expect(planesEnPantalla()).toHaveLength(6)
+  })
+
+  it('fila compacta: vista, año (solo en Meses y Trimestres) y las dos casillas juntas; el panel de Inicio usa los mismos enlaces', async () => {
+    montar({ tablas: tablasD } as never, '/vencimientos?vista=meses')
+    await screen.findByRole('list', { name: 'Resumen de vencimientos' })
+    const fila = screen.getByRole('group', { name: 'Vista' }).closest('.fila-vista') as HTMLElement
+    expect(within(fila).getByLabelText('Año')).toBeInTheDocument()
+    expect(within(fila).getByRole('checkbox', { name: 'Solo los que reclaman' })).toBeInTheDocument()
+    const u = userEvent.setup()
+    await u.click(within(fila).getByRole('checkbox', { name: 'Solo los que reclaman' }))
+    expect(screen.getByText(/1 de 6 planes en la agenda/)).toBeInTheDocument()
+    await u.click(within(fila).getByRole('button', { name: 'Lista' }))
+    expect(within(fila).queryByLabelText('Año')).toBeNull()
+    expect(within(fila).getByRole('checkbox', { name: 'Solo los que reclaman' })).toBeChecked()
+    expect(planesEnPantalla()).toEqual(['9001-21-05'])
+  })
+})

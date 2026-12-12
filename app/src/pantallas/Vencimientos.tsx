@@ -3,13 +3,13 @@ import { Link, useSearchParams } from 'react-router-dom'
 import type { SupabaseClient } from '@supabase/supabase-js'
 import type { Perfil } from '../lib/sesion'
 import {
-  ORDENES, POR_RESOLVER, SAT_SIN_DEFINIR, SIN_PRIORIDAD, SIN_ZONA, listaDeParam, ordenDeParam, cargarVencimientos, claseEstado, fechaCorta, filtrar, opciones, ordenar,
+  INDICADORES, ORDENES, POR_RESOLVER, SIN_FILTROS, diasDeParam, SAT_SIN_DEFINIR, SIN_PRIORIDAD, SIN_ZONA, listaDeParam, ordenDeParam, cargarVencimientos, claseEstado, fechaCorta, filtrar, opciones, ordenar,
   type Fila, type Filtros,
 } from '../lib/vencimientos'
 import { TituloSeccion } from '../componentes/ui/Seccion'
 import { AgendaPlanes } from '../componentes/AgendaPlanes'
 import { hoyEnEspana } from '../lib/fechas'
-import { Cifras, Insignia } from '../componentes/ui/Piezas'
+import { Insignia } from '../componentes/ui/Piezas'
 import { leerEnMarcha, textoEnMarcha, type EnMarcha } from '../lib/enMarcha'
 import { BotonPrepararPedidos } from './Pedidos'
 import { SelectorMultiple } from '../componentes/ui/SelectorMultiple'
@@ -35,6 +35,7 @@ export function Vencimientos({ cliente, perfil }: { cliente: SupabaseClient; per
     texto: params.get('buscar') ?? '',
     reclama: params.get('reclama') === '1',
     sat: params.get('sat') ?? '',
+    dias: diasDeParam(params.get('dias')),
   }
   // El orden va también en la dirección (?orden=vencimiento|zona); sin él, por prioridad (#159).
   const orden = ordenDeParam(params.get('orden'))
@@ -86,19 +87,20 @@ export function Vencimientos({ cliente, perfil }: { cliente: SupabaseClient; per
   const visibles = useMemo(
     () => ordenar(filtrar(filas, filtros), orden).filter((x) => !ocultarEnMarcha || !enMarcha.has(x.plan_id)),
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [filas, orden, params.get('estado'), params.get('prioridad'), params.get('zona'), filtros.texto, filtros.reclama, filtros.sat, ocultarEnMarcha, enMarcha],
+    [filas, orden, params.get('estado'), params.get('prioridad'), params.get('zona'), filtros.texto, filtros.reclama, filtros.sat, filtros.dias, ocultarEnMarcha, enMarcha],
   )
-  const hayFiltros = filtros.estado.length + filtros.prioridad.length + filtros.zona.length > 0 || filtros.texto !== '' || !!filtros.reclama || !!filtros.sat || ocultarEnMarcha
+  const hayFiltros = filtros.estado.length + filtros.prioridad.length + filtros.zona.length > 0 || filtros.texto !== '' || !!filtros.reclama || !!filtros.sat || filtros.dias != null || ocultarEnMarcha
   // Mayús + clic marca o desmarca el rango; la cabecera marca todo lo visible (con los filtros puestos).
   const idsVisibles = useMemo(() => visibles.map((x) => x.plan_id), [visibles])
   const seleccion = useSeleccionConRango(idsVisibles, elegidos, setElegidos)
-  // Resumen de todos los planes que se ven (sin filtros): lo urgente de un vistazo.
-  const resumen = useMemo(() => [
-    { valor: filas.filter((x) => x.estado === 'VENCIDO').length, texto: 'Vencidos' },
-    { valor: filas.filter((x) => x.dias != null && x.dias >= 0 && x.dias <= 7).length, texto: 'Vencen en 7 días' },
-    { valor: filas.filter((x) => x.prioridad === 'P1').length, texto: 'Prioridad P1' },
-    { valor: filas.filter((x) => x.reclama).length, texto: 'Reclaman' },
-  ], [filas])
+  // Resumen de todos los planes que se ven (sin filtros): lo urgente de un vistazo. #344: cada cifra lleva a la Lista
+  // con solo su filtro (los demás se quitan para que no la contradigan) y se cuenta con ese mismo filtro.
+  const resumen = useMemo(() => INDICADORES.map((i) => ({ ...i, valor: filtrar(filas, { ...SIN_FILTROS, ...i.filtro }).length })), [filas])
+  const enlaceIndicador = (consulta: string) => `/vencimientos?${consulta}${orden !== 'prioridad' ? `&orden=${orden}` : ''}`
+  const indicadorActivo = (consulta: string) => {
+    const p = new URLSearchParams(params); p.delete('orden')
+    return vista === 'lista' && p.toString() === consulta
+  }
 
   return (
     <section className="vencimientos">
@@ -109,7 +111,19 @@ export function Vencimientos({ cliente, perfil }: { cliente: SupabaseClient; per
         </button>
       </div>
 
-      {carga.tipo === 'lista' && filas.length > 0 && <Cifras etiqueta="Resumen de vencimientos" datos={resumen} />}
+      {carga.tipo === 'lista' && filas.length > 0 && (
+        <ul className="cifras resumen-vencimientos" aria-label="Resumen de vencimientos">
+          {resumen.map((c) => (
+            <li key={c.clave}>
+              <Link className={`cifra cifra-${c.clave}${c.valor === 0 ? ' cero' : ''}`} to={enlaceIndicador(c.consulta)}
+                aria-current={indicadorActivo(c.consulta) ? 'true' : undefined} title={`Ver en la lista: ${c.texto.toLowerCase()}`}>
+                <span className="cifra-texto">{c.texto}</span>
+                <span className="cifra-valor">{c.valor}</span>
+              </Link>
+            </li>
+          ))}
+        </ul>
+      )}
       <BotonPrepararPedidos planes={[...elegidos]} alLimpiar={() => setElegidos(new Set())} />
 
       <form className="filtros" role="search" onSubmit={(e) => e.preventDefault()}>
@@ -147,19 +161,12 @@ export function Vencimientos({ cliente, perfil }: { cliente: SupabaseClient; per
             {ORDENES.map((o) => <option key={o.valor} value={o.valor}>{o.texto}</option>)}
           </select>
         </label>
-        {/* #326: las dos casillas juntas en su propia línea: primero «Ocultar…», a su derecha «Solo los que reclaman». */}
-        <div className="filtros-casillas">
-          {enMarcha.size > 0 && (
-            <label className="filtro-casilla">
-              <input type="checkbox" checked={ocultarEnMarcha} onChange={(e) => poner('en_marcha', e.target.checked ? 'ocultar' : '')} />
-              Ocultar los que tienen trabajo en marcha ({enMarcha.size})
-            </label>
-          )}
-          <label className="filtro-casilla">
-            <input type="checkbox" checked={!!filtros.reclama} onChange={(e) => poner('reclama', e.target.checked ? '1' : '')} />
-            Solo los que reclaman
-          </label>
-        </div>
+        {filtros.dias != null && (
+          <p className="filtro-activo" role="status">
+            Solo los que vencen de hoy a {filtros.dias} {filtros.dias === 1 ? 'día' : 'días'} (sin los vencidos).
+            <button type="button" className="secundario" onClick={() => poner('dias', '')}>Quitar este filtro</button>
+          </p>
+        )}
         {hayFiltros && (
           <button type="button" className="secundario" onClick={() => {
             // Quita los filtros, pero conserva el orden y la vista de la Agenda (vista, año y periodo, #337).
@@ -173,19 +180,35 @@ export function Vencimientos({ cliente, perfil }: { cliente: SupabaseClient; per
         )}
       </form>
 
-      <div className="selector-vista">
-        <div className="segmentado" role="group" aria-label="Vista">
-          {([['lista', 'Lista'], ['meses', 'Meses'], ['trimestres', 'Trimestres']] as const).map(([v, t]) => (
-            <button key={v} type="button" aria-pressed={vista === v} onClick={() => ponerVarios({ vista: v === 'lista' ? '' : v, periodo: '' })}>{t}</button>
-          ))}
+      {/* #344: vista, año y las dos casillas en una sola fila si caben; si no, saltan de línea sin recortar. */}
+      <div className="fila-vista">
+        <div className="selector-vista">
+          <div className="segmentado" role="group" aria-label="Vista">
+            {([['lista', 'Lista'], ['meses', 'Meses'], ['trimestres', 'Trimestres']] as const).map(([v, t]) => (
+              <button key={v} type="button" aria-pressed={vista === v} onClick={() => ponerVarios({ vista: v === 'lista' ? '' : v, periodo: '' })}>{t}</button>
+            ))}
+          </div>
+          {vista !== 'lista' && (
+            <label className="campo">Año
+              <select value={anio} onChange={(e) => ponerVarios({ anio: Number(e.target.value) === anioActual ? '' : e.target.value, periodo: '' })}>
+                {aniosElegibles.map((a) => <option key={a} value={a}>{a}</option>)}
+              </select>
+            </label>
+          )}
         </div>
-        {vista !== 'lista' && (
-          <label className="campo">Año
-            <select value={anio} onChange={(e) => ponerVarios({ anio: Number(e.target.value) === anioActual ? '' : e.target.value, periodo: '' })}>
-              {aniosElegibles.map((a) => <option key={a} value={a}>{a}</option>)}
-            </select>
+        {/* #326: primero «Ocultar…», a su derecha «Solo los que reclaman». */}
+        <div className="filtros-casillas">
+          {enMarcha.size > 0 && (
+            <label className="filtro-casilla">
+              <input type="checkbox" checked={ocultarEnMarcha} onChange={(e) => poner('en_marcha', e.target.checked ? 'ocultar' : '')} />
+              Ocultar los que tienen trabajo en marcha ({enMarcha.size})
+            </label>
+          )}
+          <label className="filtro-casilla">
+            <input type="checkbox" checked={!!filtros.reclama} onChange={(e) => poner('reclama', e.target.checked ? '1' : '')} />
+            Solo los que reclaman
           </label>
-        )}
+        </div>
       </div>
 
       {carga.tipo === 'cargando' && <p className="suave">Cargando…</p>}

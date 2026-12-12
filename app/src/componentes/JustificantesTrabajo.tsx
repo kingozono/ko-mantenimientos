@@ -103,10 +103,10 @@ export function JustificantesTrabajo({ cliente, trabajoId }: { cliente: Supabase
                   // Un equipo identificado que vio el cliente y no está en el registro = sustitución. (Que el registro tenga
                   // además equipos identificados después, de los que el cliente vio «sin identificar», es normal.)
                   const distintos = [...vistos].some((x) => !registro.has(x))
-                  return distintos ? <p className="aviso pequeno">Los equipos identificados del registro no son los mismos que vio el cliente al firmar.</p> : null
+                  return distintos ? <p className="aviso-linea pequeno">Los equipos identificados del registro no son los mismos que vio el cliente al firmar.</p> : null
                 })()}
                 {suma !== j.cantidad_firmada && (
-                  <p className="aviso pequeno">El cliente vio {j.cantidad_firmada} {j.cantidad_firmada === 1 ? 'equipo' : 'equipos'}; constan {suma} en el registro.</p>
+                  <p className="aviso-linea pequeno">El cliente vio {j.cantidad_firmada} {j.cantidad_firmada === 1 ? 'equipo' : 'equipos'}; constan {suma} en el registro.</p>
                 )}
                 {j.firmado && (firma == null
                   ? <button type="button" className="secundario" onClick={() => void verFirma(j)}>Ver firma</button>

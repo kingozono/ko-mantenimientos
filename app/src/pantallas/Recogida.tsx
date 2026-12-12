@@ -63,6 +63,9 @@ function PantallaRecogida({ cliente, trabajoId, usuarioId, soloRecibir = false }
 }) {
   const { anotaciones, anotar, anotarJustificante } = useCola()
   const [firmando, setFirmando] = useState(false)
+  // P1 de «Revisión Firma 322» sobre b0d5438: lo que firma el cliente es una instantánea fijada al empezar la firma.
+  // Se enseña y se guarda exactamente esa; si mientras firma cambia lo que se recogería, se pide una firma nueva.
+  const [foto, setFoto] = useState<{ lineas: LineaJustificante[]; unidades: number; filas: number[]; huella: string; vez: number } | null>(null)
   const [estado, setEstado] = useState<Estado>({ tipo: 'cargando' })
   const [aviso, setAviso] = useState<string | null>(null)
   const [error, setError] = useState<string | null>(null)
@@ -206,15 +209,20 @@ function PantallaRecogida({ cliente, trabajoId, usuarioId, soloRecibir = false }
     ...(porIdentificar > 0 ? [{ texto: 'Sin identificar', cantidad: porIdentificar }] : []),
   ] : []
   const unidadesRecogida = trabajo ? (trabajo.filas.reduce((n, f) => n + f.cantidad, 0) || trabajo.alcance || 0) : 0
+  const filasRecogida = trabajo ? trabajo.filas.map((f) => f.id) : []
+  const huellaRecogida = JSON.stringify([lineasRecogida, unidadesRecogida, filasRecogida])
+  const fijarFoto = () => setFoto((f) => ({ lineas: lineasRecogida, unidades: unidadesRecogida, filas: filasRecogida, huella: huellaRecogida, vez: (f?.vez ?? 0) + 1 }))
+  const fotoCaducada = firmando && foto != null && foto.huella !== huellaRecogida
   const recogerConJustificante = ({ firma, motivo, cantidad }: ResultadoFirma) => hacer(async () => {
+    if (!foto) throw new Error('No hay lista fijada para la firma: vuelve a pulsar «Registrar recogida».')
+    if (foto.huella !== huellaRecogida) throw new Error('La lista de equipos ha cambiado mientras el cliente firmaba: hay que pedir una firma nueva.')
     const op = await anotar('trabajo_recoger', { trabajo_id: trabajoId, fecha: hoyEnEspana() }, `Recogida · ${etiqueta}`)
     setFirmando(false)
-    const datos = { operacion: op, trabajo_id: trabajoId, tipo: 'RECOGIDA' as const,
-      filas: trabajo ? trabajo.filas.map((f) => f.id) : [], cantidad }
+    const datos = { operacion: op, trabajo_id: trabajoId, tipo: 'RECOGIDA' as const, filas: foto.filas, cantidad }
     // #322: si falla solo el guardado del justificante, queda constancia para volver a firmar sin repetir la recogida.
-    marcarPendiente({ datos, lineas: lineasRecogida, etiqueta })
+    marcarPendiente({ datos, lineas: foto.lineas, etiqueta })
     try {
-      await anotarJustificante({ ...datos, motivo, vistos: lineasRecogida }, firma, `Justificante de recogida (${firma ? 'firmado' : 'sin firma'}) · ${etiqueta}`)
+      await anotarJustificante({ ...datos, motivo, vistos: foto.lineas }, firma, `Justificante de recogida (${firma ? 'firmado' : 'sin firma'}) · ${etiqueta}`)
     } catch (e) { throw new Error(textoFalloJustificante('RECOGIDA', e)) }
     quitarPendiente(op)
   }, `Recogida anotada${firma ? ' con la firma del cliente' : ' sin firma'}. Se envía sola en cuanto haya cobertura.`)
@@ -437,17 +445,25 @@ function PantallaRecogida({ cliente, trabajoId, usuarioId, soloRecibir = false }
       {/* #288: al final y fijo abajo en el móvil, para tenerlo a mano mientras se identifican equipos. */}
       <div className={`bloque bloque-registrar${firmando ? ' firmando' : ''}`}>
         <h2>Recogida</h2>
-        {firmando && !recogida && trabajo ? (
-          <FirmaCliente titulo="Justificante de recogida" lineas={lineasRecogida} cantidad={unidadesRecogida}
-            botonConfirmar="Confirmar recogida" desactivado={ocupado}
-            alConfirmar={recogerConJustificante} alCancelar={() => setFirmando(false)} />
+        {firmando && !recogida && trabajo && foto ? (
+          <>
+            {fotoCaducada && (
+              <div className="aviso-linea" role="alert">
+                <p>La lista de equipos ha cambiado mientras el cliente firmaba. Esta firma ya no vale: hay que pedir una firma nueva con la lista actual.</p>
+                <button type="button" className="secundario" onClick={fijarFoto}>Pedir firma nueva con la lista actual</button>
+              </div>
+            )}
+            <FirmaCliente key={foto.vez} titulo="Justificante de recogida" lineas={foto.lineas} cantidad={foto.unidades}
+              botonConfirmar="Confirmar recogida" desactivado={ocupado || fotoCaducada}
+              alConfirmar={recogerConJustificante} alCancelar={() => { setFirmando(false); setFoto(null) }} />
+          </>
         ) : recogida ? (
           <p>Recogida anotada <span className={`estado ${CLASE[recogida.estado]}`}>{TEXTO_ESTADO[recogida.estado]}</span></p>
         ) : trabajo && yaRecogido(trabajo) ? (
           <p>Ya está recogido.</p>
         ) : (
           <button className="boton-grande" disabled={ocupado || (trabajo != null && trabajo.estado !== 'ABIERTO')}
-                  onClick={() => (trabajo ? setFirmando(true) : void recoger())}>Registrar recogida</button>
+                  onClick={() => { if (trabajo) { fijarFoto(); setFirmando(true) } else void recoger() }}>Registrar recogida</button>
         )}
       </div>
       <RecuperarJustificante trabajoId={trabajoId} />

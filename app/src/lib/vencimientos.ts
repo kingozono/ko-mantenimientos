@@ -54,6 +54,28 @@ export const INDICADORES = [
 ] as const satisfies readonly { clave: string; texto: string; consulta: string; filtro: Partial<Filtros> }[]
 export type ClaveIndicador = (typeof INDICADORES)[number]['clave']
 export const consultaIndicador = (clave: ClaveIndicador) => INDICADORES.find((i) => i.clave === clave)!.consulta
+/**
+ * #355: en PC, las tarjetas «Vencen en…» y «Prioridad» tienen un selector. Plazo: de hoy al último día inclusive, sin
+ * vencidos (el mismo `?dias=`). Prioridad: acumulada (P1; P1+P2; P1+P2+P3), el mismo `?prioridad=` del listado.
+ */
+export const PLAZOS_TARJETA = [
+  { dias: 7, opcion: '1 semana' }, { dias: 14, opcion: '2 semanas' }, { dias: 30, opcion: '1 mes (30 días)' },
+] as const
+export type PlazoTarjeta = (typeof PLAZOS_TARJETA)[number]['dias']
+export const PRIORIDADES_TARJETA = [
+  { valores: ['P1'], opcion: 'P1' }, { valores: ['P1', 'P2'], opcion: 'P1 + P2' }, { valores: ['P1', 'P2', 'P3'], opcion: 'P1 + P2 + P3' },
+] as const
+/** Tarjeta de plazo: texto, consulta del listado y filtro con el que se cuenta (los mismos). */
+export function tarjetaPlazo(dias: number) {
+  return { clave: 'vencen7' as const, texto: `Vencen en ${dias} días`, consulta: `dias=${dias}`, filtro: { dias } as Partial<Filtros> }
+}
+/** Tarjeta de prioridad acumulada (n = 1, 2 o 3). */
+export function tarjetaPrioridad(n: number) {
+  const valores = PRIORIDADES_TARJETA[Math.min(Math.max(n, 1), 3) - 1].valores
+  return { clave: 'p1' as const, texto: `Prioridad ${valores.join(' + ')}`, consulta: new URLSearchParams({ prioridad: valores.join(',') }).toString(),
+    filtro: { prioridad: [...valores] } as Partial<Filtros> }
+}
+
 /** `?dias=` válido (1 a 365) o undefined. */
 export const diasDeParam = (v: string | null): number | undefined => (v && /^\d{1,3}$/.test(v) && Number(v) >= 1 && Number(v) <= 365 ? Number(v) : undefined)
 

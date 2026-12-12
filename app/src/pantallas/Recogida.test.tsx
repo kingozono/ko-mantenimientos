@@ -225,6 +225,10 @@ describe('Recogida', () => {
     const fila = (await screen.findByText(/Generador ficticio B · nº FIC-0003/)).closest('li') as HTMLElement
     const archivo = new File([new Uint8Array([0xff, 0xd8, 0xff, 0xd9])], 'etiqueta.jpg', { type: 'image/jpeg' })
     await userEvent.upload(within(fila).getByLabelText('Foto de la etiqueta'), archivo)
+    // #339: antes de enviarla, «Usar foto» o «Repetir»; hasta entonces no entra en la cola
+    expect(within(fila).getByRole('group', { name: 'Foto sin enviar' })).toBeInTheDocument()
+    expect((await almacen.todas()).filter((x) => x.operacion === 'foto_registrar')).toEqual([])
+    await userEvent.click(within(fila).getByRole('button', { name: 'Usar foto' }))
 
     expect(await within(fila).findByText('Pendiente de enviar')).toBeInTheDocument()
     const [a] = (await almacen.todas()).filter((x) => x.operacion === 'foto_registrar')
@@ -237,6 +241,25 @@ describe('Recogida', () => {
     expect(await within(fila).findByText('Enviada')).toBeInTheDocument()
     expect(registros).toEqual([{ p_clave: a.clave, p_ruta: `trabajo_equipos/4/${a.clave}.jpg` }])
     expect(await almacen.leerFoto(a.clave)).toBeNull()
+  })
+
+  it('#339: «Repetir» cambia la foto antes de enviarla y «Descartar» no deja nada en la cola', async () => {
+    const almacen = new AlmacenMemoria()
+    montarCon(almacen, 52)
+    const fila = (await screen.findByText('3 sin identificar')).closest('li') as HTMLElement
+    const primera = new File([new Uint8Array([0xff, 0xd8, 0xff, 0xd9])], 'borrosa.jpg', { type: 'image/jpeg' })
+    const segunda = new File([new Uint8Array([0xff, 0xd8, 0xff, 0xd9])], 'buena.jpg', { type: 'image/jpeg' })
+    await userEvent.upload(within(fila).getByLabelText('Foto de la etiqueta'), primera)
+    await userEvent.upload(within(fila).getByLabelText('Repetir'), segunda)
+    expect(await almacen.todas()).toEqual([])
+    await userEvent.click(within(fila).getByRole('button', { name: 'Usar foto' }))
+    await waitFor(async () => expect((await almacen.todas()).filter((x) => x.operacion === 'foto_registrar')).toHaveLength(1))
+    expect(within(fila).queryByRole('group', { name: 'Foto sin enviar' })).toBeNull()
+
+    await userEvent.upload(within(fila).getByLabelText('Foto de la etiqueta'), primera)
+    await userEvent.click(within(fila).getByRole('button', { name: 'Descartar' }))
+    expect(within(fila).queryByRole('group', { name: 'Foto sin enviar' })).toBeNull()
+    expect((await almacen.todas()).filter((x) => x.operacion === 'foto_registrar')).toHaveLength(1)
   })
 
   it('una foto en un formato no admitido no entra en la cola y lo dice', async () => {

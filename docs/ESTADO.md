@@ -5,13 +5,29 @@
 ## Situación del 12/12
 
 - **Producción (11/12 noche, con «aprobado» de administración y copia del día):** aplicadas `pegatina_taller`, `terminar_solo_fuera_del_cliente`, `tecnico_predeterminado`, `recogida_detalle` y `planes_modalidad_sat`. Comprobación en solo lectura correcta; el asesor de seguridad no da ningún tipo de aviso nuevo.
-- **Integrados (squash, APROBABLE sobre el último commit, pruebas en verde):** #331 → #325 (selector «Tipo de SAT»), #332 → #326 (filtro «Tipo de SAT» en Vencimientos), #333 → #323 (alta de equipos desde la ficha del plan; revisor designado «Revisión Alta 333»), #334 (`ESTADO.md`).
-- **PR abiertos:**
-  - #310 → #297 (cambios de ruta): NO APROBABLE; superado el máximo de vueltas. **Decide administración.** Bloquea #301 y #304, que van en la misma rama de Ruta del día.
-  - #322 → #320 (firma del cliente): NO APROBABLE sobre `5bfaf385`. Quedan dos P1: en la recogida, los equipos del registro se recalculan al sincronizar (se pide comprobar que son los mismos que se mostraron); en la entrega, la selección no queda fija mientras se firma. Ni Claude de trabajo ni Dot pueden dictaminar este PR. **Decide administración** si se abre otra vuelta. Bloquea #319 y #318.
-  - #336 → #327 (estudio de agenda SAT, solo documento): APROBABLE. Al ser un encargo con etiqueta `decisión`, **se integra con el «aprobado» de administración**. Google Calendar queda descartado para el piloto por la política vigente.
+- **Integrados (squash, APROBABLE sobre el último commit, pruebas en verde):**
+  - #331 → #325 (selector «Tipo de SAT»);
+  - #332 → #326 (filtro «Tipo de SAT» en Vencimientos);
+  - #333 → #323 (alta de equipos desde la ficha del plan; revisor designado «Revisión Alta 333»);
+  - #334 (`ESTADO.md` del 11/12);
+  - **#336 → #327** (estudio de agenda SAT, solo documento), integrado el 12/12 a la 01:02 UTC como `8f539c18420a9b14b3a76e6f16267e6fde62113c`, con el «aprobado» de administración. Google Calendar queda descartado para el piloto por la política vigente. Siguiente paso de #327: las 7 decisiones de administración del apartado 12 del estudio.
+- **PR abiertos y bloqueados** (decide administración; Claude de trabajo no abre otra vuelta sin su indicación):
+
+  | PR | SHA vigente | Comprobaciones | Último dictamen | Motivo | Siguiente responsable |
+  |---|---|---|---|---|---|
+  | #310 → #297 (cambios de ruta) | `d60776a1f9fe0111d19731924fb687f7d4c8d879` | las tres en verde | **NO APROBABLE** («Revisión Ruta 310», 12/12 01:18 UTC) | Administración eligió la postura A (límite conocido documentado). El revisor señala que el comportamiento va más allá del límite descrito: si la cita atendida ya está enlazada, la otra cita del mismo plan puede quedar enlazada y bloqueada | **Administración:** ajustar la descripción del límite o el comportamiento, y si se autoriza otra vuelta. Bloquea #301 y #304 |
+  | #322 → #320 (firma del cliente) | `b0d54385ef9adf2ab55d4f137d0d138b3d4855b8` | las tres en verde | **NO APROBABLE** («Revisión Firma 322», 12/12 01:19 UTC); además, aviso de bloqueo por superar las tres rondas | En la recogida, la lista que firma el cliente sale de datos que pueden cambiar mientras firma: hay que fijar una instantánea al empezar la firma, como ya se hace en la entrega | **Administración:** si se autoriza otra vuelta. Ni Claude de trabajo ni Dot pueden dictaminar este PR. Bloquea #319 y #318 |
+
+  Ninguna de las dos migraciones (`20261211090000_cambios_ruta` y `20261211130000_justificantes`) está aplicada ni autorizada.
 - **A la espera de administración:** #280 (comprobar en el ERP si el precio neto se vuelve a descontar) y #41 (validación en Android).
-- **Para probar (me toca), no validado:** #282, #300/#303, #306, #323, #324, #325 y #326.
+- **Pruebas locales de Claude de trabajo (12/12, opción A).** **No son la validación de administración.**
+  - **Entorno:** app compilada de `main` contra Postgres en memoria (PGlite) con todas las migraciones y datos ficticios 9001. No es la vista previa ni producción: la vista previa está detrás de Cloudflare Access y usa la base de producción.
+  - **#325 Tipo de SAT:** OK (selector, opciones, guardado con evento, ficha del plan, técnico sin acceso).
+  - **#326 Vencimientos:** OK (filtro por modalidad, «Sin definir», «Todos», casillas juntas, sin desbordamiento a 1280, 360 y 320 px).
+  - **#323 Alta de equipos desde el plan:** OK (centro ya puesto, aviso de serie repetida, alta única sin vínculo al plan, «Cancelar»).
+  - **#324 Recogidos:** OK (hora de España, equipos, «repartido», búsqueda, técnico solo lo suyo).
+  - **Sin comprobar:** la vista previa real, un móvil físico y las modalidades sin datos en el escenario. Detalle en el comentario de QA de cada encargo.
+- **Para probar (me toca), no validado por administración:** #282, #300/#303, #306, #323, #324, #325 y #326.
 
 ## Situación del 11/12
 

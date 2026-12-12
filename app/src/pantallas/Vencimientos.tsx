@@ -99,12 +99,18 @@ export function Vencimientos({ cliente, perfil }: { cliente: SupabaseClient; per
   // #355: en PC, plazo y prioridad de las dos tarjetas se eligen con un selector (sin navegar); empiezan por lo que diga
   // la dirección si es una de las opciones (así, al volver de la Lista, la tarjeta sigue igual). En el móvil, 7 días y P1.
   const pc = usePc()
-  const [plazo, setPlazo] = useState<number>(() => {
-    const d = Number(params.get('dias')); return PLAZOS_TARJETA.some((x) => x.dias === d) ? d : 7
-  })
-  const [nivelPrio, setNivelPrio] = useState<number>(() => {
-    const i = PRIORIDADES_TARJETA.findIndex((x) => x.valores.join(',') === params.get('prioridad')); return i >= 0 ? i + 1 : 1
-  })
+  const diasUrl = params.get('dias')
+  const prioridadUrl = params.get('prioridad')
+  const plazoDeUrl = () => { const d = Number(diasUrl); return PLAZOS_TARJETA.some((x) => x.dias === d) ? d : 7 }
+  const nivelDeUrl = () => { const i = PRIORIDADES_TARJETA.findIndex((x) => x.valores.join(',') === prioridadUrl); return i >= 0 ? i + 1 : 1 }
+  const [plazo, setPlazo] = useState<number>(plazoDeUrl)
+  const [nivelPrio, setNivelPrio] = useState<number>(nivelDeUrl)
+  // P1 de revisión sobre 3d6ce77: si la dirección cambia (Atrás/Adelante, un enlace, quitar filtros), el selector vuelve a
+  // lo que diga ella (sin parámetro: 7 días y P1). Cambiar el selector no navega, así que el ajuste local se conserva.
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  useEffect(() => { setPlazo(plazoDeUrl()) }, [diasUrl])
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  useEffect(() => { setNivelPrio(nivelDeUrl()) }, [prioridadUrl])
   const resumen = useMemo(() => INDICADORES.map((i) => {
     const t = i.clave === 'vencen7' ? tarjetaPlazo(pc ? plazo : 7) : i.clave === 'p1' ? tarjetaPrioridad(pc ? nivelPrio : 1) : i
     return { ...t, valor: filtrar(filas, { ...SIN_FILTROS, ...t.filtro }).length }

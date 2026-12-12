@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { cleanup, render, screen, waitFor, within } from '@testing-library/react'
+import { act, cleanup, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { MemoryRouter } from 'react-router-dom'
+import { MemoryRouter, useNavigate } from 'react-router-dom'
 import { App } from '../App'
 import { clienteFalso } from '../pruebas/clienteFalso'
 import { CENTROS, VISTA, ZONAS } from '../pruebas/vencimientosFicticios'
@@ -621,6 +621,73 @@ describe('#355 · selectores de plazo y prioridad en las tarjetas (PC)', () => {
     expect(valor(cifra(/^Vencidos/))).toBe(2)
     expect(cifra(/^Reclaman/)).toHaveAttribute('href', '/vencimientos?reclama=1')
     expect(screen.getAllByRole('combobox', { name: /Plazo|Prioridades que cuenta/ })).toHaveLength(2)
+  })
+
+  // P1 de revisión sobre 3d6ce77: Atrás/Adelante vuelven a poner selector, cifra y Lista según la dirección recuperada.
+  function montarConHistorial(ruta: string) {
+    let ir: ((n: number) => void) | null = null
+    function Historial() { const navegar = useNavigate(); ir = (n) => navegar(n); return null }
+    const f = clienteFalso({ sesionInicial: true, tablas: tablasD } as never)
+    render(<MemoryRouter initialEntries={[ruta]}><Historial /><App config={configOk} cliente={f.cliente} /></MemoryRouter>)
+    return (n: number) => act(() => ir!(n))
+  }
+  const lista = () => [...planesEnPantalla()].sort()
+  const P = (...n: string[]) => n.map((x) => `9001-31-${x}`)
+
+  it('plazo: ?dias=7 → elegir 30 (sin navegar) → pulsar la tarjeta → Atrás vuelve a 7 → Adelante a 30; y a la dirección sin parámetro', async () => {
+    const ir = montarConHistorial('/vencimientos')
+    await screen.findByRole('list', { name: 'Resumen de vencimientos' })
+    const u = userEvent.setup()
+    await u.click(cifra(/^Vencen en/))                                      // /vencimientos?dias=7
+    expect(lista()).toEqual(P('01', '02'))
+    await u.selectOptions(screen.getByLabelText('Plazo de «Vencen en»'), '1 mes (30 días)')
+    expect(cifra(/^Vencen en/)).toHaveTextContent(/Vencen en 30 días\s*6/)
+    expect(lista()).toEqual(P('01', '02'))                                  // no ha navegado: la Lista sigue en 7
+    await u.type(screen.getByRole('searchbox'), '9001')                    // otro filtro: se conserva el ajuste local
+    expect(screen.getByLabelText('Plazo de «Vencen en»')).toHaveValue('30')
+    await u.clear(screen.getByRole('searchbox'))
+    await u.click(cifra(/^Vencen en/))                                      // /vencimientos?dias=30
+    expect(lista()).toEqual(P('01', '02', '03', '04', '05', '06'))
+    ir(-1)                                                                  // Atrás: ?dias=7
+    expect(screen.getByLabelText('Plazo de «Vencen en»')).toHaveValue('7')
+    expect(cifra(/^Vencen en/)).toHaveTextContent(/Vencen en 7 días\s*2/)
+    expect(cifra(/^Vencen en/)).toHaveAttribute('aria-current', 'true')
+    expect(lista()).toEqual(P('01', '02'))
+    ir(1)                                                                   // Adelante: ?dias=30
+    expect(screen.getByLabelText('Plazo de «Vencen en»')).toHaveValue('30')
+    expect(cifra(/^Vencen en/)).toHaveTextContent(/Vencen en 30 días\s*6/)
+    expect(lista()).toEqual(P('01', '02', '03', '04', '05', '06'))
+    ir(-1); ir(-1)                                                          // hasta la dirección sin parámetro
+    expect(screen.getByLabelText('Plazo de «Vencen en»')).toHaveValue('7')
+    expect(cifra(/^Vencen en/)).toHaveTextContent(/Vencen en 7 días\s*2/)
+    expect(cifra(/^Vencen en/)).not.toHaveAttribute('aria-current')
+    expect(lista()).toHaveLength(9)                                         // sin filtro: todos
+  })
+
+  it('prioridad acumulada: elegir P1 + P2 y pulsar → Atrás a la dirección sin parámetro (P1) → Adelante (P1 + P2)', async () => {
+    const ir = montarConHistorial('/vencimientos')
+    await screen.findByRole('list', { name: 'Resumen de vencimientos' })
+    const u = userEvent.setup()
+    await u.selectOptions(screen.getByLabelText('Prioridades que cuenta'), 'P1 + P2')
+    expect(lista()).toHaveLength(9)                                         // sin navegar
+    await u.click(cifra(/^Prioridad/))                                      // ?prioridad=P1,P2
+    expect(lista()).toEqual(P('01', '02', '06', '07', '08'))
+    await u.selectOptions(screen.getByLabelText('Prioridades que cuenta'), 'P1 + P2 + P3')
+    await u.click(cifra(/^Prioridad/))                                      // ?prioridad=P1,P2,P3
+    expect(lista()).toEqual(P('01', '02', '03', '06', '07', '08', '09'))
+    ir(-1)                                                                  // Atrás: P1,P2
+    expect(screen.getByLabelText('Prioridades que cuenta')).toHaveValue('2')
+    expect(cifra(/^Prioridad/)).toHaveTextContent(/Prioridad P1 \+ P2\s*5/)
+    expect(lista()).toEqual(P('01', '02', '06', '07', '08'))
+    ir(-1)                                                                  // Atrás: sin parámetro
+    expect(screen.getByLabelText('Prioridades que cuenta')).toHaveValue('1')
+    expect(cifra(/^Prioridad/)).toHaveTextContent(/Prioridad P1\s*3/)
+    expect(lista()).toHaveLength(9)
+    ir(1)                                                                   // Adelante: P1,P2
+    expect(screen.getByLabelText('Prioridades que cuenta')).toHaveValue('2')
+    expect(cifra(/^Prioridad/)).toHaveTextContent(/Prioridad P1 \+ P2\s*5/)
+    expect(cifra(/^Prioridad/)).toHaveAttribute('aria-current', 'true')
+    expect(lista()).toEqual(P('01', '02', '06', '07', '08'))
   })
 
   it('en el móvil no hay selectores: 7 días y P1, como antes', async () => {

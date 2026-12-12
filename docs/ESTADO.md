@@ -1,6 +1,17 @@
 # Estado · KO-MTO
 
-**Actualizado:** 11/12/2026 · **Fase actual:** cierre de la fase 1 y fase 2 en marcha · Plan: `docs/PLAN.md` · Tablero: https://github.com/users/kingozono/projects/1
+**Actualizado:** 12/12/2026 · **Fase actual:** cierre de la fase 1 y fase 2 en marcha · Plan: `docs/PLAN.md` · Tablero: https://github.com/users/kingozono/projects/1
+
+## Situación del 12/12
+
+- **Producción (11/12 noche, con «aprobado» de administración y copia del día):** aplicadas `pegatina_taller`, `terminar_solo_fuera_del_cliente`, `tecnico_predeterminado`, `recogida_detalle` y `planes_modalidad_sat`. Comprobación en solo lectura correcta; el asesor de seguridad no da ningún tipo de aviso nuevo.
+- **Integrados (squash, APROBABLE sobre el último commit, pruebas en verde):** #331 → #325 (selector «Tipo de SAT»), #332 → #326 (filtro «Tipo de SAT» en Vencimientos), #333 → #323 (alta de equipos desde la ficha del plan; revisor designado «Revisión Alta 333»), #334 (`ESTADO.md`).
+- **PR abiertos:**
+  - #310 → #297 (cambios de ruta): NO APROBABLE; superado el máximo de vueltas. **Decide administración.** Bloquea #301 y #304, que van en la misma rama de Ruta del día.
+  - #322 → #320 (firma del cliente): NO APROBABLE sobre `5bfaf385`. Quedan dos P1: en la recogida, los equipos del registro se recalculan al sincronizar (se pide comprobar que son los mismos que se mostraron); en la entrega, la selección no queda fija mientras se firma. Ni Claude de trabajo ni Dot pueden dictaminar este PR. **Decide administración** si se abre otra vuelta. Bloquea #319 y #318.
+  - #336 → #327 (estudio de agenda SAT, solo documento): APROBABLE. Al ser un encargo con etiqueta `decisión`, **se integra con el «aprobado» de administración**. Google Calendar queda descartado para el piloto por la política vigente.
+- **A la espera de administración:** #280 (comprobar en el ERP si el precio neto se vuelve a descontar) y #41 (validación en Android).
+- **Para probar (me toca), no validado:** #282, #300/#303, #306, #323, #324, #325 y #326.
 
 ## Situación del 11/12
 

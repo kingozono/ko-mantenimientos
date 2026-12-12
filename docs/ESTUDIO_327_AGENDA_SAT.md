@@ -2,7 +2,7 @@
 
 **Estado:** borrador de estudio para administración (12/12/2026). **No autoriza desarrollo, migraciones ni escrituras en producción.** Cada decisión marcada **[D]** la toma administración.
 
-**Autor:** Claude de trabajo, desde `main` del 12/12. Las cifras de producción salen de recuentos de solo lectura y se dan redondeadas, sin datos de clientes.
+**Autor:** Claude de trabajo, desde `main` del 12/12. Revisado el 12/12 con las fuentes oficiales de Google (§7). Las cifras de producción salen de recuentos de solo lectura y se dan redondeadas, sin datos de clientes.
 
 **Convenciones:**
 - ✅ existe · 🟡 parcial · ❌ no existe.
@@ -13,9 +13,9 @@
 ## 1. Resumen en cinco líneas
 
 1. Hoy KO-MTO sabe **qué** hay que hacer (vencimientos, P1–P4, trabajos, Taller) y **en qué orden** visitar (Salidas + Google Routes). No sabe **cuándo puede** Yamil: no hay jornada, ausencias, bloques de fabricación ni duraciones fiables.
-2. Propuesta: una **agenda propia dentro de KO-MTO**, como única fuente de verdad, sobre la infraestructura actual (Supabase + Cloudflare). No tiene licencias nuevas y el coste incremental es prácticamente nulo con el volumen actual.
+2. Propuesta: una **agenda propia dentro de KO-MTO**, como única fuente de verdad, sobre la infraestructura actual (Supabase + Cloudflare). No necesita licencias nuevas; el esfuerzo de desarrollo se estima después de aprobar el estudio.
 3. La agenda se basa en **bloques**: jornada, fabricación, taller, ausencia, salida y margen. Una regla de base de datos impide reservar dos veces a la misma persona. La planificación automática solo **propone**: administración aprueba.
-4. **Google Calendar**, como mucho, como **copia de solo lectura** de lo aprobado, en una fase posterior y opcional. Nunca como fuente de verdad ni con datos de clientes por defecto.
+4. **Google Calendar** es opcional y queda sujeto a una autorización posterior: como mucho, una **copia de solo lectura** de lo aprobado en un calendario propio de la app, nunca como fuente de verdad ni con datos de clientes. Coste de cuota en §7.
 5. Antes de cualquier planificador hacen falta **datos que hoy no existen**: horario y ausencias de Yamil, duración por tipo de actuación y calidad de direcciones y zonas. Las fases 1 y 2 se ocupan de eso.
 
 ---
@@ -118,25 +118,39 @@
 
 ## 7. Agenda: interna frente a Google Calendar
 
+**Base propuesta: agenda interna (A).** Google Calendar es **opcional y queda sujeto a una autorización posterior de administración**. Este estudio no lo implanta ni cambia ninguna regla de seguridad.
+
 | Criterio | A · Agenda interna (KO-MTO) | B · Leer ocupación de Google (FreeBusy) | C · Volcar lo aprobado a Google (una dirección) | D · Sincronización en las dos direcciones |
 |---|---|---|---|---|
 | Fuente de verdad | KO-MTO | KO-MTO + Google | KO-MTO | Ambas (conflictos) |
-| Coste de licencia | 0 € | 0 € (Workspace actual) | 0 € | 0 € |
-| Coste incremental | ~0 (BD y páginas actuales) | Cuota API gratuita amplia; desarrollo OAuth | Ídem | Alto mantenimiento |
-| Seguridad y RGPD | Igual que hoy (RLS) | Credenciales OAuth y alcance de calendario | Datos a Google: **sin datos de cliente** (título genérico + enlace) **[D]** | Riesgo mayor |
-| Sin cobertura (móvil) | Copia local como hoy | No aplica | No aplica | Complejo |
-| Duplicados | Uno solo | — | Clave del bloque como id del evento | Difícil |
-| Recomendación | **Sí, fase 2** | Opcional, si Yamil usa su Google para lo personal **[D]** | Opcional, fase 6 | **No** |
+| Sin cobertura (móvil) | Copia local, como hoy | No aplica | No aplica | Complejo |
+| Duplicados | Uno solo | — | La clave del bloque como id del evento | Difícil |
+| Permiso de Google necesario | Ninguno | `calendar.freebusy` | El más acotado que sirva: `calendar.app.created` (calendario propio de la app) o `calendar.events.owned` | `calendar.events` o más |
+| Privacidad | Igual que hoy (RLS) | Solo ocupado/libre | Sin datos de cliente en el evento **[D]** | Riesgo mayor |
+| Recomendación | **Sí, fase 2** | Opcional **[D]** | Opcional, fase 6 **[D]** | **No** |
 
-**Supuestos a verificar antes de B o C:**
-- condiciones de Google Workspace en el EEE;
-- quién autoriza la cuenta (OAuth de la cuenta de empresa, no la personal);
-- dónde se guardan los tokens (en el panel de secretos, nunca en el repositorio);
-- límites de la API Calendar.
+### Costes por separado
 
-No se da por hecho que sean gratis sin comprobarlo en la consola de la cuenta.
+| Concepto | Comprobado | Sin verificar (sin cifra) |
+|---|---|---|
+| **Cuota de la API de Calendar** | Se cobra según el nivel del proyecto (detalle debajo de esta tabla) | Si el proyecto de Google Cloud de la empresa está en el nivel estándar |
+| **Licencia** | La empresa ya tiene Google Workspace con Calendar | — |
+| **Implantación** (B o C) | Hace falta OAuth con permisos acotados; una app pública con ciertos permisos debe pasar una verificación | Horas de desarrollo y si hace falta verificar la app: depende de que sea interna (solo la cuenta de la empresa) o pública |
+| **Mantenimiento** (B o C) | Reintentos con espera creciente (*backoff*) ante 403/429 `usageLimits`; puede haber límites operativos, por ejemplo con escrituras rápidas en un mismo calendario | Horas al año: no se estima hasta decidir si se hace |
+| **Agenda interna (A)** | Usa la base y las páginas actuales | Esfuerzo de desarrollo: se estima tras aprobar el estudio |
 
----
+**Cuota de la API de Calendar** ([cuotas de Calendar](https://developers.google.com/workspace/calendar/api/guides/quotas), [precios de las API](https://developers.google.com/workspace/guides/quota-pricing); consultadas el 12/12/2026):
+- **Nivel estándar:** es el nivel por defecto y su uso no genera cargos.
+- **Límites:** 10.000 peticiones por minuto y proyecto, y 600 por minuto y usuario. Con un solo técnico y unas pocas citas al día, el uso previsto queda muy por debajo.
+- **Nivel ampliado (de pago):** a partir del 1/4/2027, Calendar solo se cobra por encima de una franja diaria gratuita. Solo hace falta para pedir más cuota que la estándar.
+
+**Permisos** ([permisos de Calendar](https://developers.google.com/workspace/calendar/api/auth)): la guía recomienda el permiso más acotado posible. Para la opción C bastaría un calendario propio de la app (`calendar.app.created`), sin acceso a los demás calendarios del usuario. La clasificación de sensibilidad de cada permiso no figura en esa página: se comprueba en la pantalla de consentimiento antes de decidir.
+
+**Antes de autorizar B o C [D]:**
+- comprobar las condiciones de Workspace en el EEE;
+- decidir la cuenta (OAuth de la cuenta de empresa, no personal);
+- guardar los tokens solo en el panel de secretos, nunca en el repositorio;
+- contenido mínimo del evento: título genérico y enlace a KO-MTO, sin nombre, dirección ni teléfono del cliente.
 
 ## 8. Experiencia de uso para administración
 
@@ -151,7 +165,8 @@ No se da por hecho que sean gratis sin comprobarlo en la consola de la cuenta.
 
 ## 9. Factores económicos
 
-- Coste de software: **0 €** en las opciones A y C. Google Routes, dentro del tramo gratuito con el tope actual de 4.900 al mes.
+- Coste de licencias: **ninguno nuevo** en A ni en C. La API de Calendar no genera cargos en el nivel estándar (ver §7). La implantación y el mantenimiento de C son horas de desarrollo **sin cifrar** hasta que se autorice.
+- Google Routes (ya en uso): con el tope actual de 4.900 consultas al mes, decidido el 01/12/2026 para quedarse en la franja gratuita de ordenar paradas (#47).
 - Métricas propuestas una vez haya datos: km/día (estimados por Routes), % de horas productivas frente a viaje, servicios por día, P1 atendidos en plazo y días de atraso medio.
 - La economía **ordena entre propuestas válidas**; nunca deja un P1 vencido para ahorrar kilómetros.
 

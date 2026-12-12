@@ -164,4 +164,51 @@ describe('Taller', () => {
     montar({}, 'oficina')
     expect(await screen.findByRole('heading', { name: 'Solo para el técnico' })).toBeInTheDocument()
   })
+
+  describe('#349 · líneas compactas en PC y ayuda de conexión', () => {
+    it('modelo y serie en negrita; sin serie, solo el modelo; bloque «N equipos sin identificar»; estado visible', async () => {
+      montar()
+      const t61 = await screen.findByRole('article', { name: 'Trabajo 61' })
+      const conSerie = fila(t61, 'Generador ficticio A · nº FIC-0001')
+      expect(within(conSerie).getByText('Generador ficticio A · nº FIC-0001').tagName).toBe('STRONG')
+      expect(within(conSerie).getByText('En taller')).toBeInTheDocument()
+      const t62 = trabajo(62)
+      expect(within(fila(t62, '3 equipos sin identificar')).getByText('3 equipos sin identificar').tagName).toBe('STRONG')
+      expect(within(t62).getAllByRole('listitem', { name: 'Generador ficticio B' })[0]).toHaveTextContent('Terminado')
+    })
+
+    it('una fila de acciones: Mediciones y ajustes, Dejar pendiente y Terminado, en ese orden (también con el teclado)', async () => {
+      montar()
+      const f1 = fila(await screen.findByRole('article', { name: 'Trabajo 61' }), 'Generador ficticio A · nº FIC-0001')
+      const acciones = f1.querySelector('.acciones-fila-taller') as HTMLElement
+      expect(within(acciones).getAllByRole('button').map((b) => b.textContent)).toEqual(['Mediciones y ajustes', 'Dejar pendiente', 'Terminado'])
+      const u = userEvent.setup()
+      within(acciones).getByRole('button', { name: /Mediciones y ajustes/ }).focus()
+      await u.tab(); expect(document.activeElement).toHaveTextContent('Dejar pendiente')
+      await u.tab(); expect(document.activeElement).toHaveTextContent('Terminado')
+      // Bloque sin identificar: sin «Mediciones y ajustes» (no hay equipo), el resto igual
+      const bloque = fila(trabajo(62), '3 equipos sin identificar')
+      expect(within(bloque).getAllByRole('button').map((b) => b.textContent)).toEqual(['Dejar pendiente', 'Terminado'])
+      // Terminado por otro técnico: sin botones de estado, solo Mediciones y ajustes
+      const ajeno = within(trabajo(62)).getAllByRole('listitem', { name: 'Generador ficticio B' })[1]
+      expect(within(ajeno).getAllByRole('button').map((b) => b.textContent)).toEqual(['Mediciones y ajustes'])
+    })
+
+    it('el panel se abre debajo con la ayuda fija de conexión (no es un error) y se cierra; «Dejar pendiente» abre su formulario debajo', async () => {
+      montar()
+      const f1 = fila(await screen.findByRole('article', { name: 'Trabajo 61' }), 'Generador ficticio A · nº FIC-0001')
+      const u = userEvent.setup()
+      const boton = within(f1).getByRole('button', { name: /Mediciones y ajustes/ })
+      await u.click(boton)
+      expect(boton).toHaveAttribute('aria-expanded', 'true')
+      const panel = within(f1).getByRole('group', { name: /Mediciones y ajustes de/ })
+      expect(within(panel).getByText('Guardar mediciones y anotar ajustes requiere conexión.')).not.toHaveAttribute('role')
+      expect(within(panel).queryByText(/Necesitan conexión/)).toBeNull()
+      await u.click(within(panel).getByRole('button', { name: 'Cerrar' }))
+      expect(within(f1).queryByRole('group', { name: /Mediciones y ajustes de/ })).toBeNull()
+      await u.click(within(f1).getByRole('button', { name: 'Dejar pendiente' }))
+      expect(within(f1).getByRole('form', { name: 'Dejar pendiente' })).toBeInTheDocument()
+      expect(within(f1).getByRole('button', { name: /Mediciones y ajustes/ })).toBeInTheDocument()
+    })
+  })
 })

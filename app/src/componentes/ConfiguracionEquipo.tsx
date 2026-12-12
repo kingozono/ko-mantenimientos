@@ -106,10 +106,18 @@ const ahoraLocal = () => {
 }
 
 /** Taller y recogida: mediciones y cambios de configuración en esta intervención. */
-export function IntervencionEquipo({ cliente, equipoId, trabajoEquipoId, nombre }: {
-  cliente: SupabaseClient; equipoId: number; trabajoEquipoId: number; nombre: string
+/**
+ * `control` (#349, Taller en PC): la pantalla pone ella el botón «Mediciones y ajustes» en su fila de acciones y aquí
+ * solo se despliega el panel, con una ayuda fija sobre la conexión. Sin `control` (Recogida, móvil) queda como estaba.
+ */
+export type ControlIntervencion = { abierto: boolean; alCambiar: (abierto: boolean) => void; ayudaConexion: string }
+
+export function IntervencionEquipo({ cliente, equipoId, trabajoEquipoId, nombre, control }: {
+  cliente: SupabaseClient; equipoId: number; trabajoEquipoId: number; nombre: string; control?: ControlIntervencion
 }) {
-  const [abierto, setAbierto] = useState(false)
+  const [abiertoPropio, setAbiertoPropio] = useState(false)
+  const abierto = control ? control.abierto : abiertoPropio
+  const setAbierto = control ? control.alCambiar : setAbiertoPropio
   const [ref, setRef] = useState<Configuracion | null | undefined>(undefined)
   const [mediciones, setMediciones] = useState<Medicion[]>([])
   const [error, setError] = useState('')
@@ -158,11 +166,13 @@ export function IntervencionEquipo({ cliente, equipoId, trabajoEquipoId, nombre 
   }
 
   if (!abierto) {
+    if (control) return null
     return <button type="button" className="secundario" onClick={() => setAbierto(true)} aria-label={`Mediciones y ajustes de ${nombre}`}>Mediciones y ajustes</button>
   }
   const unidad = magnitud(mag)!.unidad
   return (
     <div className="intervencion-equipo" aria-label={`Mediciones y ajustes de ${nombre}`} role="group">
+      {control && <p className="ayuda-conexion">{control.ayudaConexion}</p>}
       <p className="pequeno">{ref === undefined ? 'Cargando la referencia…'
         : ref ? <><strong>Referencia:</strong> {textoConfiguracion(ref)}</> : 'Sin configuración de referencia.'}</p>
       {mediciones.length > 0 && (
@@ -202,7 +212,7 @@ export function IntervencionEquipo({ cliente, equipoId, trabajoEquipoId, nombre 
         }} />
       {aviso && <p role="status">{aviso}</p>}
       {error && <p className="error" role="alert">{error}</p>}
-      <p className="suave pequeno">Necesitan conexión. <button type="button" className="secundario" onClick={() => setAbierto(false)}>Cerrar</button></p>
+      <p className="suave pequeno">{!control && 'Necesitan conexión. '}<button type="button" className="secundario" onClick={() => setAbierto(false)}>Cerrar</button></p>
     </div>
   )
 }

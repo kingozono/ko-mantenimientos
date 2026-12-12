@@ -133,6 +133,9 @@ function PantallaTaller({ cliente, usuarioId }: { cliente: SupabaseClient; usuar
   )
 }
 
+/** #349: ayuda fija (no es un estado de desconexión): estas dos cosas no van por la cola del móvil. */
+export const AYUDA_CONEXION = 'Guardar mediciones y anotar ajustes requiere conexión.'
+
 function FilaTallerItem({ cliente, fila: f, trabajo: t, usuarioId, enCurso, rechazada }: {
   cliente: SupabaseClient; fila: FilaTaller; trabajo: TrabajoTaller; usuarioId: string; enCurso?: Anotacion; rechazada?: Anotacion
 }) {
@@ -142,6 +145,7 @@ function FilaTallerItem({ cliente, fila: f, trabajo: t, usuarioId, enCurso, rech
   const [texto, setTexto] = useState('')
   const [ocupado, setOcupado] = useState(false)
   const [error, setError] = useState<string | null>(null)
+  const [medicionesAbiertas, setMedicionesAbiertas] = useState(false)
   const nombre = nombreFila(f)
   const etiqueta = `${nombre} · ${t.plan_id} · trabajo ${t.trabajo_id}`
   const esBloque = f.equipo_id == null && f.cantidad > 1
@@ -184,22 +188,34 @@ function FilaTallerItem({ cliente, fila: f, trabajo: t, usuarioId, enCurso, rech
   return (
     <li className="fila-taller" aria-label={nombre}>
       <div className="fila-taller-cabeza">
-        <span>{nombre}</span>
+        <strong className="nombre-equipo">{nombre}</strong>
         <Insignia tono={TONO_SITUACION[f.situacion] ?? 'neutra'}>{TEXTO_SITUACION[f.situacion]}</Insignia>
       </div>
-      {enCurso ? (
+      {enCurso && (
         <p className="pequeno">{enCurso.descripcion.split(' · ')[0]} <span className={`estado ${CLASE[enCurso.estado]}`}>{TEXTO_ESTADO[enCurso.estado]}</span></p>
-      ) : (
-        <>
-          {rechazada && <p className="error pequeno">No se aplicó «{rechazada.descripcion.split(' · ')[0]}»: {rechazada.ultimo_error}</p>}
-          {modo === null && (
-            <div className="botones">
-              {porHacer && <button className="boton-grande" disabled={ocupado} onClick={() => (esBloque ? setModo('terminar') : terminar())}>Terminado</button>}
+      )}
+      {!enCurso && rechazada && <p className="error pequeno">No se aplicó «{rechazada.descripcion.split(' · ')[0]}»: {rechazada.ultimo_error}</p>}
+      {/* #349: una sola fila de acciones: «Mediciones y ajustes» a la izquierda; «Dejar pendiente» y «Terminado» a la derecha.
+          Las mismas condiciones de antes para cada botón; el orden de tabulación sigue el visual. */}
+      {(f.equipo_id != null || (!enCurso && modo === null)) && (
+        <div className="botones acciones-fila-taller">
+          {f.equipo_id != null && (
+            <button type="button" className="secundario" aria-expanded={medicionesAbiertas} aria-label={`Mediciones y ajustes de ${nombre}`}
+              onClick={() => setMedicionesAbiertas((x) => !x)}>Mediciones y ajustes</button>
+          )}
+          <span className="separador-acciones" aria-hidden="true" />
+          {!enCurso && modo === null && (
+            <>
               {porHacer && f.situacion !== 'PARCIAL' && <button className="secundario" disabled={ocupado} onClick={() => setModo('parcial')}>Dejar pendiente</button>}
+              {porHacer && <button className="boton-grande" disabled={ocupado} onClick={() => (esBloque ? setModo('terminar') : terminar())}>Terminado</button>}
               {f.situacion === 'TERMINADO' && f.actualizado_por === usuarioId &&
                 <button className="secundario" disabled={ocupado} onClick={() => setModo('rectificar')}>Rectificar</button>}
-            </div>
+            </>
           )}
+        </div>
+      )}
+      {!enCurso && (
+        <>
           {modo === 'terminar' && (
             <form onSubmit={terminar} aria-label="Terminar parte del bloque" className="form-taller">
               <label className="campo">Cuántos terminas (de {f.cantidad})
@@ -237,7 +253,10 @@ function FilaTallerItem({ cliente, fila: f, trabajo: t, usuarioId, enCurso, rech
           {error && <p className="error" role="alert">{error}</p>}
         </>
       )}
-      {f.equipo_id != null && <IntervencionEquipo cliente={cliente} equipoId={f.equipo_id} trabajoEquipoId={f.id} nombre={nombre} />}
+      {f.equipo_id != null && (
+        <IntervencionEquipo cliente={cliente} equipoId={f.equipo_id} trabajoEquipoId={f.id} nombre={nombre}
+          control={{ abierto: medicionesAbiertas, alCambiar: setMedicionesAbiertas, ayudaConexion: AYUDA_CONEXION }} />
+      )}
     </li>
   )
 }

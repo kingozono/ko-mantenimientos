@@ -15,7 +15,7 @@
 1. Hoy KO-MTO sabe **qué** hay que hacer (vencimientos, P1–P4, trabajos, Taller) y **en qué orden** visitar (Salidas + Google Routes). No sabe **cuándo puede** Yamil: no hay jornada, ausencias, bloques de fabricación ni duraciones fiables.
 2. Propuesta: una **agenda propia dentro de KO-MTO**, como única fuente de verdad, sobre la infraestructura actual (Supabase + Cloudflare). No necesita licencias nuevas; el esfuerzo de desarrollo se estima después de aprobar el estudio.
 3. La agenda se basa en **bloques**: jornada, fabricación, taller, ausencia, salida y margen. Una regla de base de datos impide reservar dos veces a la misma persona. La planificación automática solo **propone**: administración aprueba.
-4. **Google Calendar** es opcional y queda sujeto a una autorización posterior: como mucho, una **copia de solo lectura** de lo aprobado en un calendario propio de la app, nunca como fuente de verdad ni con datos de clientes. Coste de cuota en §7.
+4. **Google Calendar no se integra.** La política vigente de `CLAUDE.md` («Google: solo direcciones, solo al pedir una ruta») no lo permite, así que las opciones B y C quedan **descartadas para el piloto** (§7).
 5. Antes de cualquier planificador hacen falta **datos que hoy no existen**: horario y ausencias de Yamil, duración por tipo de actuación y calidad de direcciones y zonas. Las fases 1 y 2 se ocupan de eso.
 
 ---
@@ -43,7 +43,7 @@
 | Jornada, turnos, descansos y ausencias del técnico | ❌ | — | Hay que crearlo (fase 2) |
 | Festivos | ❌ | — | Tabla de festivos (Bizkaia y nacionales) **[D]** |
 | Agenda o calendario | ❌ | — | — |
-| Integración con Google Calendar | ❌ | — | La empresa usa Google Workspace (Calendar incluido en su licencia) |
+| Integración con Google Calendar | ❌ | — | No permitida por la política actual (`CLAUDE.md`: Google solo para direcciones) |
 
 **Volumen actual (orden de magnitud):** unos 270 planes activos, 1 técnico activo, pocas salidas reales todavía (piloto) y muy pocas citas con hora. Cualquier algoritmo cabe en el navegador o en una función SQL, sin infraestructura nueva.
 
@@ -118,7 +118,13 @@
 
 ## 7. Agenda: interna frente a Google Calendar
 
-**Base propuesta: agenda interna (A).** Google Calendar es **opcional y queda sujeto a una autorización posterior de administración**. Este estudio no lo implanta ni cambia ninguna regla de seguridad.
+**Base propuesta: agenda interna (A).**
+
+> **La política actual no permite integrar Google Calendar.** `CLAUDE.md` (Límites) solo permite usar Google para direcciones y solo al pedir una ruta. Por eso **B y C quedan descartadas para el piloto**, y D lo está en cualquier caso. Solo podrían reconsiderarse con **las dos** condiciones siguientes:
+> 1. una **aprobación expresa de administración para cambiar esa política**;
+> 2. una **revisión previa** de qué datos se comparten con Google, cuánto tiempo los conserva Google y cómo se revoca el acceso y se borran los datos.
+>
+> Este estudio no cambia la política ni inicia ninguna integración. El análisis de B y C que sigue es solo informativo, por si algún día se plantea ese cambio.
 
 | Criterio | A · Agenda interna (KO-MTO) | B · Leer ocupación de Google (FreeBusy) | C · Volcar lo aprobado a Google (una dirección) | D · Sincronización en las dos direcciones |
 |---|---|---|---|---|
@@ -127,7 +133,7 @@
 | Duplicados | Uno solo | — | La clave del bloque como id del evento | Difícil |
 | Permiso de Google necesario | Ninguno | `calendar.freebusy` | El más acotado que sirva: `calendar.app.created` (calendario propio de la app) o `calendar.events.owned` | `calendar.events` o más |
 | Privacidad | Igual que hoy (RLS) | Solo ocupado/libre | Sin datos de cliente en el evento **[D]** | Riesgo mayor |
-| Recomendación | **Sí, fase 2** | Opcional **[D]** | Opcional, fase 6 **[D]** | **No** |
+| Recomendación | **Sí, fase 2** | **Descartada para el piloto** (no permitida por la política actual) | **Descartada para el piloto** (no permitida por la política actual) | **No** |
 
 ### Costes por separado
 
@@ -146,7 +152,7 @@
 
 **Permisos** ([permisos de Calendar](https://developers.google.com/workspace/calendar/api/auth)): la guía recomienda el permiso más acotado posible. Para la opción C bastaría un calendario propio de la app (`calendar.app.created`), sin acceso a los demás calendarios del usuario. La clasificación de sensibilidad de cada permiso no figura en esa página: se comprueba en la pantalla de consentimiento antes de decidir.
 
-**Antes de autorizar B o C [D]:**
+**Solo si administración aprobara antes el cambio de política, habría que revisar como mínimo:**
 - comprobar las condiciones de Workspace en el EEE;
 - decidir la cuenta (OAuth de la cuenta de empresa, no personal);
 - guardar los tokens solo en el panel de secretos, nunca en el repositorio;
@@ -165,7 +171,7 @@
 
 ## 9. Factores económicos
 
-- Coste de licencias: **ninguno nuevo** en A ni en C. La API de Calendar no genera cargos en el nivel estándar (ver §7). La implantación y el mantenimiento de C son horas de desarrollo **sin cifrar** hasta que se autorice.
+- Coste de licencias de la agenda interna (A): **ninguno nuevo**. Calendar (B y C) queda descartado por la política actual (§7); sus costes en §7 son solo informativos.
 - Google Routes (ya en uso): con el tope actual de 4.900 consultas al mes, decidido el 01/12/2026 para quedarse en la franja gratuita de ordenar paradas (#47).
 - Métricas propuestas una vez haya datos: km/día (estimados por Routes), % de horas productivas frente a viaje, servicios por día, P1 atendidos en plazo y días de atraso medio.
 - La economía **ordena entre propuestas válidas**; nunca deja un P1 vencido para ahorrar kilómetros.
@@ -220,7 +226,7 @@
 | 3 | Duraciones medidas a partir de `eventos` (solo lectura) | No | Comparar estimada frente a medida |
 | 4 | **Propuesta sugerida sin escritura** (algoritmo §6) | No | Piloto en paralelo, 2–4 semanas, frente a la planificación manual |
 | 5 | Aceptar propuesta → crear salidas (flujo actual) + versión | Sí, con «aprobado» | Sin duplicados; idempotencia |
-| 6 | Opcional: copia a Google Calendar de lo aprobado (solo lectura) | Externa | Revisión de privacidad |
+| 6 | **Fuera del plan actual.** Copia a Google Calendar: solo si se aprueba antes un cambio de política y se revisan los datos compartidos, la conservación y la revocación | — | — |
 | 7 | Varios técnicos (el modelo ya lleva `tecnico_id` en cada bloque) | — | — |
 
 **Riesgos:**
@@ -231,7 +237,7 @@
 
 ---
 
-## 12. Decisiones que faltan **[D]** (lo único que bloquea la fase 2)
+## 12. Decisiones que faltan **[D]** (lo único que bloquea la fase 2; son 7, la 7 no aplica)
 
 1. Jornada real de Yamil (días, horas y descanso) y quién da de alta sus ausencias.
 2. Festivos que aplican (calendario laboral de Bizkaia y nacionales).
@@ -239,7 +245,7 @@
 4. Fabricación: ¿un encargo puede partirse en varios bloques? ¿Puede romper una salida ya confirmada?
 5. Salidas largas (Asturias): ¿se permite pasar de la jornada o dormir fuera, y con qué regla?
 6. Citas: ¿basta con una hora o hace falta una ventana desde–hasta?
-7. Google Calendar: ¿se quiere la copia de lo aprobado (fase 6)? ¿Con qué cuenta? Sin datos de clientes en el evento.
+7. ~~Google Calendar~~: **no es una decisión pendiente para el piloto.** La política actual no lo permite (§7); cambiarla sería una decisión aparte.
 8. Pesos de las preferencias (urgencia frente a zona frente a kilómetros).
 
 ---

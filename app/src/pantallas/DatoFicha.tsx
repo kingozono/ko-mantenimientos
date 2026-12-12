@@ -137,9 +137,21 @@ function Ficha({ cliente, perfil, tabla, registro }: { cliente: SupabaseClient; 
       <div className="bloque">
         <h2>Datos</h2>
         {admin ? (
-          <form onSubmit={(ev) => void guardar(ev)} aria-label={`Editar ${def.singular}`} className="form-dato">
+          <form onSubmit={(ev) => void guardar(ev)} aria-label={`Editar ${def.singular}`} className={tabla === 'planes' ? 'form-dato form-plan' : 'form-dato'}>
             {campos.some((c) => c.obligatorio) && <p className="suave pequeno nota-obligatorio"><span className="obligatorio" aria-hidden="true">*</span> Obligatorio</p>}
-            {campos.map((c) => (
+            {tabla === 'planes' ? (
+              // #340: la ficha del plan, en grupos con orden lógico (mismo orden de tabulación que se ve).
+              gruposPlan(campos).map((g) => (
+                <fieldset key={g.clase} className={`grupo-plan ${g.clase}`}>
+                  <legend>{g.titulo}</legend>
+                  {g.campos.map((c) => (
+                    <CampoDato key={c.nombre} campo={c} valor={textos[c.nombre] ?? ''} desactivado={ocupado} filas={c.tipo === 'largo' ? 4 : undefined}
+                      cambiar={(v) => setTextos((t) => ({ ...t, [c.nombre]: v }))} />
+                  ))}
+                  {g.clase === 'grupo-estado' && <p className="suave pequeno nota-baja">Dar de baja: quita «Activo». Nada se borra.</p>}
+                </fieldset>
+              ))
+            ) : campos.map((c) => (
               <CampoDato key={c.nombre} campo={c} valor={textos[c.nombre] ?? ''} desactivado={ocupado}
                 cambiar={(v) => setTextos((t) => ({ ...t, [c.nombre]: v }))} />
             ))}
@@ -149,7 +161,7 @@ function Ficha({ cliente, perfil, tabla, registro }: { cliente: SupabaseClient; 
               <button type="button" className="secundario" disabled={ocupado}
                 onClick={() => { setTextos(textosDe(tabla, original)); setError(null); setAviso(null) }}>Deshacer</button>
             </div>
-            <p className="suave pequeno">Dar de baja: quita «{campos.find((c) => c.nombre === 'activo')?.etiqueta ?? 'Activo'}». Nada se borra.</p>
+            {tabla !== 'planes' && <p className="suave pequeno">Dar de baja: quita «{campos.find((c) => c.nombre === 'activo')?.etiqueta ?? 'Activo'}». Nada se borra.</p>}
           </form>
         ) : (
           <dl className="datos-lectura">
@@ -560,4 +572,20 @@ function Alta({ cliente, perfil, tabla, padre, inicial, volver }: {
       </div>
     </section>
   )
+}
+
+/** #340: grupos de la ficha del plan (solo la edición de planes). Un campo editable que no esté aquí va al final. */
+const GRUPOS_PLAN: { titulo: string; clase: string; campos: string[] }[] = [
+  { titulo: 'Planificación', clase: 'grupo-planificacion', campos: ['situacion', 'periodicidad_meses', 'nivel_periodicidad', 'fecha_programada'] },
+  { titulo: 'Estado', clase: 'grupo-estado', campos: ['activo', 'reclama', 'validado'] },
+  { titulo: 'Servicio', clase: 'grupo-servicio', campos: ['modalidad_sat', 'donde_se_hace'] },
+  { titulo: 'Equipos previstos', clase: 'grupo-equipos', campos: ['nivel_detalle', 'cantidad_prevista', 'descripcion_equipos'] },
+  { titulo: 'Notas', clase: 'grupo-notas', campos: ['notas'] },
+]
+export function gruposPlan(campos: Campo[]) {
+  const por = new Map(campos.map((c) => [c.nombre, c]))
+  const usados = new Set(GRUPOS_PLAN.flatMap((g) => g.campos))
+  const grupos = GRUPOS_PLAN.map((g) => ({ ...g, campos: g.campos.map((n) => por.get(n)).filter((c): c is Campo => !!c) })).filter((g) => g.campos.length > 0)
+  const resto = campos.filter((c) => !usados.has(c.nombre))
+  return resto.length ? [...grupos, { titulo: 'Otros datos', clase: 'grupo-otros', campos: resto }] : grupos
 }

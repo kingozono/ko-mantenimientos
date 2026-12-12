@@ -641,6 +641,41 @@ describe('Tipo de cliente y notas del centro (#188)', () => {
       p_datos: { codigo_erp: '9001', nombre: 'Cliente ficticio nuevo', tipo: 'EMPRESA' } })
   })
 
+  it('#340 · ficha del plan: grupos en orden lógico, casillas juntas, Notas al final con 4 líneas; guardar y deshacer siguen igual', async () => {
+    const { f } = montar('/datos/planes/9001-01-01')
+    const form = await screen.findByRole('form', { name: 'Editar plan' })
+    const grupos = within(form).getAllByRole('group').map((g) => g.querySelector('legend')?.textContent)
+    expect(grupos).toEqual(['Planificación', 'Estado', 'Servicio', 'Equipos previstos', 'Notas'])
+    const nombres = (g: string) => [...within(form).getByRole('group', { name: g }).querySelectorAll('input, select, textarea')]
+    expect(within(form).getByRole('group', { name: 'Estado' })).toHaveTextContent(/Activo.*Reclama.*Validado.*Dar de baja: quita «Activo». Nada se borra./)
+    expect(nombres('Estado')).toHaveLength(3)
+    expect(within(form).getByRole('group', { name: 'Servicio' })).toHaveTextContent(/Tipo de SAT.*Dónde se hace/)
+    expect(within(form).getByRole('group', { name: 'Equipos previstos' })).toHaveTextContent(/Detalle de los equipos.*Unidades previstas.*Obligatoria si el detalle.*Descripción de los equipos/)
+    const notas = within(within(form).getByRole('group', { name: 'Notas' })).getByRole('textbox')
+    expect(notas).toHaveAttribute('rows', '4')
+    // Orden de tabulación = orden visible: el último control antes de los botones es Notas
+    const controles = [...form.querySelectorAll('input, select, textarea')]
+    expect(controles[controles.length - 1]).toBe(notas)
+    expect(controles.indexOf(within(form).getByLabelText(/Situación/))).toBe(0)
+    // Sin cambios en el guardado: tocar Reclama y deshacer
+    const reclama = within(form).getByRole('checkbox', { name: 'Reclama' })
+    const antes = (reclama as HTMLInputElement).checked
+    await userEvent.click(reclama)
+    await userEvent.click(within(form).getByRole('button', { name: 'Deshacer' }))
+    expect((reclama as HTMLInputElement).checked).toBe(antes)
+    await userEvent.type(notas, 'Nota ficticia')
+    await userEvent.click(within(form).getByRole('button', { name: 'Guardar cambios' }))
+    await waitFor(() => expect(llamadas(f, 'fn_dato_editar')).toHaveLength(1))
+    expect(llamadas(f, 'fn_dato_editar')[0].a).toMatchObject({ p_tabla: 'planes', p_cambios: { notas: 'Nota ficticia' } })
+  })
+
+  it('#340 · las demás fichas (p. ej. centro) siguen con el formulario de siempre', async () => {
+    montar('/datos/centros/1')
+    const form = await screen.findByRole('form', { name: 'Editar centro' })
+    expect(within(form).queryAllByRole('group')).toHaveLength(0)
+    expect(within(form).getByText(/Dar de baja: quita/)).toBeInTheDocument()
+  })
+
   it('Tipo de SAT del plan (#325): «Sin definir» de partida, las cinco modalidades y se guarda con fn_dato_editar', async () => {
     const { f } = montar('/datos/planes/9001-01-01')
     const form = await screen.findByRole('form', { name: 'Editar plan' })

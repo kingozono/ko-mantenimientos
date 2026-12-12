@@ -3,13 +3,14 @@ import { Link, useSearchParams } from 'react-router-dom'
 import type { SupabaseClient } from '@supabase/supabase-js'
 import type { Perfil } from '../lib/sesion'
 import {
-  INDICADORES, ORDENES, POR_RESOLVER, SIN_FILTROS, diasDeParam, SAT_SIN_DEFINIR, SIN_PRIORIDAD, SIN_ZONA, listaDeParam, ordenDeParam, cargarVencimientos, claseEstado, fechaCorta, filtrar, opciones, ordenar,
+  INDICADORES, ORDENES, PLAZOS_TARJETA, PRIORIDADES_TARJETA, tarjetaPlazo, tarjetaPrioridad, POR_RESOLVER, SIN_FILTROS, diasDeParam, SAT_SIN_DEFINIR, SIN_PRIORIDAD, SIN_ZONA, listaDeParam, ordenDeParam, cargarVencimientos, claseEstado, fechaCorta, filtrar, opciones, ordenar,
   type Fila, type Filtros,
 } from '../lib/vencimientos'
 import { TituloSeccion } from '../componentes/ui/Seccion'
 import { AgendaPlanes } from '../componentes/AgendaPlanes'
 import { hoyEnEspana } from '../lib/fechas'
 import { Insignia } from '../componentes/ui/Piezas'
+import { usePc } from '../lib/pantalla'
 import { leerEnMarcha, textoEnMarcha, type EnMarcha } from '../lib/enMarcha'
 import { BotonPrepararPedidos } from './Pedidos'
 import { SelectorMultiple } from '../componentes/ui/SelectorMultiple'
@@ -95,7 +96,25 @@ export function Vencimientos({ cliente, perfil }: { cliente: SupabaseClient; per
   const seleccion = useSeleccionConRango(idsVisibles, elegidos, setElegidos)
   // Resumen de todos los planes que se ven (sin filtros): lo urgente de un vistazo. #344: cada cifra lleva a la Lista
   // con solo su filtro (los demás se quitan para que no la contradigan) y se cuenta con ese mismo filtro.
-  const resumen = useMemo(() => INDICADORES.map((i) => ({ ...i, valor: filtrar(filas, { ...SIN_FILTROS, ...i.filtro }).length })), [filas])
+  // #355: en PC, plazo y prioridad de las dos tarjetas se eligen con un selector (sin navegar); empiezan por lo que diga
+  // la dirección si es una de las opciones (así, al volver de la Lista, la tarjeta sigue igual). En el móvil, 7 días y P1.
+  const pc = usePc()
+  const diasUrl = params.get('dias')
+  const prioridadUrl = params.get('prioridad')
+  const plazoDeUrl = () => { const d = Number(diasUrl); return PLAZOS_TARJETA.some((x) => x.dias === d) ? d : 7 }
+  const nivelDeUrl = () => { const i = PRIORIDADES_TARJETA.findIndex((x) => x.valores.join(',') === prioridadUrl); return i >= 0 ? i + 1 : 1 }
+  const [plazo, setPlazo] = useState<number>(plazoDeUrl)
+  const [nivelPrio, setNivelPrio] = useState<number>(nivelDeUrl)
+  // P1 de revisión sobre 3d6ce77: si la dirección cambia (Atrás/Adelante, un enlace, quitar filtros), el selector vuelve a
+  // lo que diga ella (sin parámetro: 7 días y P1). Cambiar el selector no navega, así que el ajuste local se conserva.
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  useEffect(() => { setPlazo(plazoDeUrl()) }, [diasUrl])
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  useEffect(() => { setNivelPrio(nivelDeUrl()) }, [prioridadUrl])
+  const resumen = useMemo(() => INDICADORES.map((i) => {
+    const t = i.clave === 'vencen7' ? tarjetaPlazo(pc ? plazo : 7) : i.clave === 'p1' ? tarjetaPrioridad(pc ? nivelPrio : 1) : i
+    return { ...t, valor: filtrar(filas, { ...SIN_FILTROS, ...t.filtro }).length }
+  }), [filas, pc, plazo, nivelPrio])
   const enlaceIndicador = (consulta: string) => `/vencimientos?${consulta}${orden !== 'prioridad' ? `&orden=${orden}` : ''}`
   const indicadorActivo = (consulta: string) => {
     const p = new URLSearchParams(params); p.delete('orden')
@@ -114,12 +133,23 @@ export function Vencimientos({ cliente, perfil }: { cliente: SupabaseClient; per
       {carga.tipo === 'lista' && filas.length > 0 && (
         <ul className="cifras resumen-vencimientos" aria-label="Resumen de vencimientos">
           {resumen.map((c) => (
-            <li key={c.clave}>
+            <li key={c.clave} className={pc && (c.clave === 'vencen7' || c.clave === 'p1') ? 'con-selector' : undefined}>
               <Link className={`cifra cifra-${c.clave}${c.valor === 0 ? ' cero' : ''}`} to={enlaceIndicador(c.consulta)}
                 aria-current={indicadorActivo(c.consulta) ? 'true' : undefined} title={`Ver en la lista: ${c.texto.toLowerCase()}`}>
                 <span className="cifra-texto">{c.texto}</span>
                 <span className="cifra-valor">{c.valor}</span>
               </Link>
+              {/* #355: el selector va fuera del enlace (no se anida un control en un enlace) y no navega. */}
+              {pc && c.clave === 'vencen7' && (
+                <select className="selector-tarjeta" aria-label="Plazo de «Vencen en»" value={plazo} onChange={(e) => setPlazo(Number(e.target.value))}>
+                  {PLAZOS_TARJETA.map((x) => <option key={x.dias} value={x.dias}>{x.opcion}</option>)}
+                </select>
+              )}
+              {pc && c.clave === 'p1' && (
+                <select className="selector-tarjeta" aria-label="Prioridades que cuenta" value={nivelPrio} onChange={(e) => setNivelPrio(Number(e.target.value))}>
+                  {PRIORIDADES_TARJETA.map((x, n) => <option key={x.opcion} value={n + 1}>{x.opcion}</option>)}
+                </select>
+              )}
             </li>
           ))}
         </ul>

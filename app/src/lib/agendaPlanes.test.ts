@@ -85,3 +85,33 @@ describe('construirAgenda', () => {
     expect(textoImporte({ ...t2, importe: 100, sinImporte: 1 })).toMatch(/100,00\s€ \(parcial: 1 sin importe\)/)
   })
 })
+
+describe('fecha programada pasada (P1 de revisión sobre bfb0844)', () => {
+  it('ya atendida (estado oficial AL DÍA): no oculta el próximo vencimiento oficial, que se usa sin recalcular', () => {
+    const f = fila('9001-08-01', { fecha_programada: '2026-02-20', estado: 'AL DÍA', ultimo_servicio_vigente: '2026-02-22', vencimiento: '2027-02-22' })
+    const a = construirAgenda([f], 2027, HOY)
+    expect(a.atrasados).toEqual([])
+    expect(a.meses[1].map((v) => `${v.plan_id}:${v.fecha}:${v.tipo}`)).toEqual(['9001-08-01:2027-02-22:ESTIMADA'])
+  })
+
+  it('ya atendida con el vencimiento en este año: va a su mes como estimada', () => {
+    const f = fila('9001-08-02', { fecha_programada: '2026-01-15', estado: 'PRÓXIMO', ultimo_servicio_vigente: '2025-04-01', vencimiento: '2026-04-01' })
+    const a = construirAgenda([f], 2026, HOY)
+    expect(a.meses[3].map((v) => `${v.fecha}:${v.tipo}`)).toEqual(['2026-04-01:ESTIMADA'])
+    expect(a.atrasados).toEqual([])
+  })
+
+  it.each(['PENDIENTE DE RESULTADO', 'NO REALIZADO — REPROGRAMAR', 'PARCIAL — COMPLETAR'])(
+    'aún pendiente (%s): atrasado, no se arrastra a un mes futuro aunque haya vencimiento futuro', (estado) => {
+      const f = fila('9001-08-03', { fecha_programada: '2026-02-20', estado, ultimo_servicio_vigente: '2025-09-01', vencimiento: '2026-09-01' })
+      const a = construirAgenda([f], 2026, HOY)
+      expect(a.atrasados.map((x) => x.plan_id)).toEqual(['9001-08-03'])
+      expect(a.meses.flat()).toEqual([])
+    })
+
+  it('programada de hoy o futura: es la próxima visita (programada), aunque el vencimiento sea otro', () => {
+    const f = fila('9001-08-04', { fecha_programada: HOY, estado: 'PROGRAMADO', vencimiento: '2026-08-01', ultimo_servicio_vigente: '2025-08-01' })
+    const a = construirAgenda([f], 2026, HOY)
+    expect(a.meses.flat().map((v) => `${v.fecha}:${v.tipo}`)).toEqual([`${HOY}:PROGRAMADA`])
+  })
+})

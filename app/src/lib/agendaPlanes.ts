@@ -1,10 +1,10 @@
 // Agenda Planes (#337): previsión anual del trabajo recurrente por meses y trimestres. Solo lectura y sin
-// recalcular nada oficial: la fecha sale de la fecha programada del plan o, si no hay, del vencimiento oficial de
+// recalcular nada oficial: la fecha sale de la fecha programada del plan si sigue pendiente o, si no, del vencimiento oficial de
 // `v_vencimientos`. Las siguientes visitas del año solo se proyectan si la periodicidad es conocida (no la de
 // «POR DEFECTO (12)»), con la misma suma de meses que la base de datos (fin de mes ajustado: 31/01 + 1 mes = 28/02).
 // No es la agenda de disponibilidad del técnico (#327). Repositorio público: sin datos.
 import type { SupabaseClient } from '@supabase/supabase-js'
-import type { Fila } from './vencimientos'
+import { ESTADOS_POR_RESOLVER, type Fila } from './vencimientos'
 
 export type TipoFecha = 'PROGRAMADA' | 'ESTIMADA' | 'PROYECCION'
 
@@ -102,10 +102,16 @@ export function construirAgenda(filas: FilaAgenda[], anio: number, hoy: string):
   const hasta = `${anio}-12-31`
   for (const f of filas) {
     if (f.activo_efectivo === false) continue            // de baja: no hay previsión
-    const base = f.fecha_programada ?? f.vencimiento
+    // La fecha programada vale solo si sigue siendo una actuación pendiente (P1 de revisión sobre bfb0844):
+    //  · futura (o de hoy): es la próxima visita;
+    //  · pasada y el estado oficial dice que sigue pendiente (pendiente de resultado, no realizado o parcial): atrasado,
+    //    no se arrastra a un mes futuro;
+    //  · pasada y ya atendida (cualquier otro estado oficial): se usa el vencimiento oficial tal cual, sin recalcularlo.
+    const programadaPendiente = f.fecha_programada != null && (f.fecha_programada >= hoy || ESTADOS_POR_RESOLVER.includes(f.estado))
+    const base = programadaPendiente ? f.fecha_programada : f.vencimiento
     if (!base) { sinFecha.push(f); continue }
     if (base < hoy) { atrasados.push(f); continue }       // no se arrastra a un mes futuro
-    const tipo: TipoFecha = f.fecha_programada ? 'PROGRAMADA' : 'ESTIMADA'
+    const tipo: TipoFecha = programadaPendiente ? 'PROGRAMADA' : 'ESTIMADA'
     const visita = (fecha: string, t: TipoFecha): Visita => ({
       plan_id: f.plan_id, centro_id: f.centro_id, cliente: f.cliente, centro: f.centro, zona: f.zona, zonaNombre: f.zonaNombre,
       fecha, tipo: t, equipos: f.cantidad_prevista ?? null, importe: importeConocido(f),

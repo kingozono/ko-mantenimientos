@@ -1,7 +1,7 @@
 // Fotos de etiqueta en la ficha del equipo (#339): solo lectura. La más reciente se señala como
 // «Última foto», que NO es la foto oficial: marcar, sustituir o retirar la oficial necesita la
 // migración propuesta (docs/DISENO_339_FOTO_ETIQUETA.md) y el «aprobado» de administración.
-// Pendiente de montar en DatoFicha cuando se integre #342 (para no solapar el formulario compartido).
+// Se ve en Datos → Equipos → ficha (DatoFicha), para oficina y administración (RLS `oficina_lee`).
 // Repositorio público: sin datos.
 import { useEffect, useState } from 'react'
 import type { SupabaseClient } from '@supabase/supabase-js'

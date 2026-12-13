@@ -398,12 +398,20 @@ describe('#320 · justificante de la entrega', () => {
                   { id: 2, equipo_id: 12, modelo: 'Generador ficticio A', numero_serie: 'FIC-0002', cantidad: 1 }] },
       { id: 3, trabajo_id: 99, tipo: 'ENTREGA', fecha: '2026-12-10', firmado: false, ruta_storage: null, motivo_sin_firma: 'Otro trabajo',
         cantidad_firmada: 1, operacion_clave: 'a3', equipos: [] },
+      // #322 (dictamen R13 sobre f517ffe): recogida con lo que movió de verdad (su evento): se compara con eso.
+      { id: 4, trabajo_id: 71, tipo: 'RECOGIDA', fecha: '2026-12-11', firmado: false, ruta_storage: null,
+        motivo_sin_firma: 'El cliente no está', cantidad_firmada: 3, operacion_clave: 'a4',
+        equipos_vistos: [{ texto: 'Sin identificar', cantidad: 3 }],
+        equipos: [{ id: 3, equipo_id: null, modelo: null, numero_serie: null, cantidad: 3 }],
+        equipos_movidos: [{ fila: 3, equipo_id: null, cantidad: 2 }] },
     ] } as unknown as ReturnType<typeof tablasEntrega>
     const crear = vi.fn(() => 'blob:ficticio')
     Object.assign(URL, { createObjectURL: crear, revokeObjectURL: vi.fn() })
     const { f } = montar(71, { tablas })
     const lista = await screen.findByRole('list', { name: 'Justificantes registrados' })
-    const [entrega, recogida] = within(lista).getAllByRole('listitem')
+    const [entrega, recogida, recogidaMovida] = within(lista).getAllByRole('listitem')
+    // Lo que movió la recogida manda sobre el registro actual; solo informa (no bloquea nada).
+    expect(recogidaMovida).toHaveTextContent('El cliente vio 3 equipos; la recogida movió 2.')
     expect(entrega).toHaveTextContent('Entrega del 10/12/2026 · firmado por el cliente')
     expect(entrega).toHaveTextContent('Generador ficticio A · nº FIC-0001')
     expect(recogida).toHaveTextContent('Recogida del 01/12/2026 · sin firma: El cliente no está')

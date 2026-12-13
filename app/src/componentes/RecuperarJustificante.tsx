@@ -4,7 +4,7 @@
 import { useState } from 'react'
 import { useCola } from '../lib/cola/ProveedorCola'
 import { pendientesDelTrabajo, quitarPendiente, type JustificantePendiente } from '../lib/cola/justificantePendiente'
-import { FirmaCliente, type ResultadoFirma } from './FirmaCliente'
+import { FirmaCliente, textoAcreditado, type ResultadoFirma } from './FirmaCliente'
 
 export function RecuperarJustificante({ trabajoId }: { trabajoId: number }) {
   const { anotaciones, anotarJustificante } = useCola()
@@ -19,7 +19,11 @@ export function RecuperarJustificante({ trabajoId }: { trabajoId: number }) {
     setOcupado(true); setError(null)
     try {
       const entrega = p.datos.tipo === 'ENTREGA'
-      await anotarJustificante({ ...p.datos, cantidad: cantidad || p.datos.cantidad, motivo, vistos: p.lineas }, firma,
+      // #322 (dictamen R13 sobre f517ffe, P1): se guarda el texto que se acaba de enseñar en esta nueva firma (el de la
+      // instantánea, o el general si la anotación no lo traía): no se atribuye otro texto ni se da por aceptado antes.
+      const titulo = `Justificante de ${entrega ? 'entrega' : 'recogida'}`
+      await anotarJustificante({ ...p.datos, cantidad: cantidad || p.datos.cantidad, motivo, vistos: p.lineas,
+        texto: textoAcreditado(titulo, p.texto) }, firma,
         `Justificante de ${entrega ? 'entrega' : 'recogida'} (${firma ? 'firmado' : 'sin firma'}) · ${p.etiqueta}`)
       quitarPendiente(p.datos.operacion)
       setAbierto(null)

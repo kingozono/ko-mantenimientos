@@ -218,14 +218,23 @@ function PantallaRecogida({ cliente, trabajoId, usuarioId, soloRecibir = false }
   // móvil) y, si quedan, los sin identificar. Total: las unidades del trabajo (o el alcance si no hay filas); si
   // no se sabe (sin cantidad prevista), lo escribe el técnico. Sin datos del trabajo (sin cobertura y sin copia)
   // no hay nada que enseñar al cliente: la recogida se anota como antes, sin justificante.
+  // #322 (dictamen R13 sobre f517ffe, P0): el cliente firma SOLO lo que se lleva esta recogida, lo que sigue en el
+  // cliente (las mismas filas que la selección). Lo ya recogido en una recogida anterior no se vuelve a acreditar.
+  // Sin filas en el trabajo (alcance sin desglosar): como antes, el alcance y los sin identificar.
+  const conFilas = trabajo != null && trabajo.filas.length > 0
+  const enCliente = trabajo ? trabajo.filas.filter((f) => f.situacion === 'EN_CLIENTE') : []
+  const anonimosEnCliente = enCliente.filter((f) => f.equipo_id == null).reduce((n, f) => n + f.cantidad, 0)
+  // Las identificaciones de este móvil aún no reflejadas son de unidades sin identificar que siguen en el cliente.
+  const identificadasAqui = conFilas ? sinReflejar.slice(0, anonimosEnCliente) : sinReflejar
+  const sinIdentificarRecogida = conFilas ? anonimosEnCliente - identificadasAqui.length : porIdentificar
   const lineasRecogida: LineaJustificante[] = trabajo ? [
-    ...trabajo.filas.filter((f) => f.equipo_id != null).map((f) => ({ texto: texto(f.modelo, f.numero_serie), cantidad: f.cantidad, equipo_id: f.equipo_id })),
-    ...sinReflejar.map((a) => ({ texto: texto(a.args.modelo as string | null, (a.args.numero_serie as string | null) ?? null), cantidad: 1,
+    ...enCliente.filter((f) => f.equipo_id != null).map((f) => ({ texto: texto(f.modelo, f.numero_serie), cantidad: f.cantidad, equipo_id: f.equipo_id })),
+    ...identificadasAqui.map((a) => ({ texto: texto(a.args.modelo as string | null, (a.args.numero_serie as string | null) ?? null), cantidad: 1,
       equipo_id: a.args.equipo_id != null ? Number(a.args.equipo_id) : null })),
-    ...(porIdentificar > 0 ? [{ texto: 'Sin identificar', cantidad: porIdentificar }] : []),
+    ...(sinIdentificarRecogida > 0 ? [{ texto: 'Sin identificar', cantidad: sinIdentificarRecogida }] : []),
   ] : []
-  const unidadesRecogida = trabajo ? (trabajo.filas.reduce((n, f) => n + f.cantidad, 0) || trabajo.alcance || 0) : 0
-  const filasRecogida = trabajo ? trabajo.filas.map((f) => f.id) : []
+  const unidadesRecogida = trabajo ? (conFilas ? enCliente.reduce((n, f) => n + f.cantidad, 0) : trabajo.alcance || 0) : 0
+  const filasRecogida = enCliente.map((f) => f.id)
   const huellaRecogida = JSON.stringify([lineasRecogida, unidadesRecogida, filasRecogida])
   // El texto que se enseña también queda fijado en la instantánea (y en el pendiente, si falla guardar el justificante).
   const textoRecogida = trabajo?.tipo === 'MANTENIMIENTO' ? TEXTO_RECOGIDA_MANTENIMIENTO : undefined

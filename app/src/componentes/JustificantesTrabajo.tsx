@@ -11,7 +11,9 @@ type EquipoJ = { id: number; equipo_id: number | null; modelo: string | null; nu
 type Justificante = { id: number; tipo: 'RECOGIDA' | 'ENTREGA'; fecha: string; firmado: boolean; ruta_storage: string | null
   motivo_sin_firma: string | null; cantidad_firmada: number; equipos: EquipoJ[]; operacion_clave: string
   /** Lo que vio el cliente al firmar (revisión de 7efbf50); vacío en justificantes sin esa lista. */
-  equipos_vistos?: { texto: string; cantidad: number; equipo_id?: number | null }[] }
+  equipos_vistos?: { texto: string; cantidad: number; equipo_id?: number | null }[]
+  /** #322: lo que movió de verdad la recogida (su evento); null en entregas y en recogidas anteriores. */
+  equipos_movidos?: { fila: number; equipo_id: number | null; cantidad: number }[] | null }
 type Carga = { tipo: 'cargando' } | { tipo: 'sin_tabla' } | { tipo: 'error'; mensaje: string } | { tipo: 'ok'; lista: Justificante[] }
 
 const TIPO = { RECOGIDA: 'Recogida', ENTREGA: 'Entrega' } as const
@@ -27,7 +29,7 @@ export function JustificantesTrabajo({ cliente, trabajoId }: { cliente: Supabase
     let vivo = true
     setCarga({ tipo: 'cargando' })
     cliente.from('justificantes')
-      .select('id, tipo, fecha, firmado, ruta_storage, motivo_sin_firma, cantidad_firmada, equipos, equipos_vistos, operacion_clave')
+      .select('id, tipo, fecha, firmado, ruta_storage, motivo_sin_firma, cantidad_firmada, equipos, equipos_vistos, equipos_movidos, operacion_clave')
       .eq('trabajo_id', trabajoId).order('id')
       .then(({ data, error }) => {
         if (!vivo) return
@@ -87,7 +89,10 @@ export function JustificantesTrabajo({ cliente, trabajoId }: { cliente: Supabase
       {carga.tipo === 'ok' && carga.lista.length > 0 && (
         <ul className="lista-justificantes" aria-label="Justificantes registrados">
           {carga.lista.map((j) => {
-            const suma = j.equipos.reduce((s, e) => s + (e.cantidad ?? 1), 0)
+            // #322 (dictamen R13 sobre f517ffe): en una recogida se compara con lo que movió de verdad (su evento);
+            // si no consta (recogidas anteriores, entregas), con el registro. Solo informa: no bloquea nada.
+            const movidos = Array.isArray(j.equipos_movidos) && j.equipos_movidos.length > 0 ? j.equipos_movidos : null
+            const suma = movidos ? movidos.reduce((s, e) => s + (e.cantidad ?? 1), 0) : j.equipos.reduce((s, e) => s + (e.cantidad ?? 1), 0)
             const firma = firmas[j.id]
             return (
               <li key={j.id}>
@@ -106,7 +111,7 @@ export function JustificantesTrabajo({ cliente, trabajoId }: { cliente: Supabase
                   return distintos ? <p className="aviso-linea pequeno">Para información: los equipos identificados del registro no son los mismos que vio el cliente al firmar (por ejemplo, se entregó un equipo revisado equivalente).</p> : null
                 })()}
                 {suma !== j.cantidad_firmada && (
-                  <p className="aviso-linea pequeno">El cliente vio {j.cantidad_firmada} {j.cantidad_firmada === 1 ? 'equipo' : 'equipos'}; constan {suma} en el registro.</p>
+                  <p className="aviso-linea pequeno">El cliente vio {j.cantidad_firmada} {j.cantidad_firmada === 1 ? 'equipo' : 'equipos'}; {movidos ? `la recogida movió ${suma}` : `constan ${suma} en el registro`}.</p>
                 )}
                 {j.firmado && (firma == null
                   ? <button type="button" className="secundario" onClick={() => void verFirma(j)}>Ver firma</button>

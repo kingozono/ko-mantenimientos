@@ -866,6 +866,8 @@ describe('#322 · recuperar el justificante de una recogida ya anotada', () => {
     await waitFor(async () => expect(await almacen.todas()).toHaveLength(2))
     const [r, j] = await almacen.todas()
     expect(j).toMatchObject({ operacion: 'justificante_registrar', args: { operacion: r.clave, tipo: 'RECOGIDA', cantidad: 3, firmado: true } })
+    // Dictamen R13 sobre f517ffe (P1): el texto que se enseñó en la nueva firma llega al registro.
+    expect(j.args.texto).toBe(TEXTO_RECOGIDA_MANTENIMIENTO)
     expect((await almacen.todas()).filter((a) => a.operacion === 'trabajo_recoger')).toHaveLength(1)   // una sola recogida
     expect(j.orden).toBeGreaterThan(r.orden)
     expect(await almacen.leerFoto(j.clave)).toMatchObject({ tipo: 'image/png' })
@@ -897,5 +899,33 @@ describe('#322 · recuperar el justificante de una recogida ya anotada', () => {
     await userEvent.click(within(falta).getByRole('button', { name: 'Guardar justificante' }))
     await waitFor(async () => expect((await almacen.todas()).filter((a) => a.operacion === 'justificante_registrar')).toHaveLength(1))
     expect((await almacen.todas()).filter((a) => a.operacion === 'trabajo_recoger')).toHaveLength(1)
+    // Se guarda el texto general que se acaba de enseñar, no la cláusula de mantenimiento (sin aceptación supuesta).
+    const j = (await almacen.todas()).find((a) => a.operacion === 'justificante_registrar')!
+    expect(j.args.texto).toBe('La firma acredita esta recogida de estos equipos; no es la aceptación de un presupuesto.')
+  })
+})
+
+describe('#322 · dictamen R13 sobre f517ffe (P0): la firma acredita solo lo que se lleva ESTA recogida', () => {
+  it('segunda recogida: el cliente ve y firma solo lo que sigue en el cliente, no lo ya recogido', async () => {
+    const almacen = new AlmacenMemoria()
+    const tablas = tablasRecogida()
+    // Una recogida anterior ya se llevó el equipo identificado (fila 4); quedan 2 sin identificar en el cliente (fila 5).
+    tablas.trabajo_equipos.find((x) => x.id === 4)!.situacion = 'RECOGIDO'
+    const f = clienteFalso({ sesionInicial: true, tablas, perfil: { nombre: 'Técnico ficticio', rol: 'tecnico', activo: true },
+      rpc: async () => sinRed })
+    render(<MemoryRouter initialEntries={['/trabajos/53/recogida']}><App config={configOk} cliente={f.cliente} almacen={almacen} /></MemoryRouter>)
+    await userEvent.click(await screen.findByRole('button', { name: 'Registrar recogida' }))
+    const panel = screen.getByRole('group', { name: 'Justificante de recogida' })
+    expect(within(panel).getByRole('list', { name: 'Equipos del justificante' })).toHaveTextContent('Sin identificar × 2')
+    expect(within(panel).getByRole('list', { name: 'Equipos del justificante' })).not.toHaveTextContent('Generador ficticio B')
+    await userEvent.click(within(panel).getByRole('button', { name: 'Sin firma' }))
+    await userEvent.click(screen.getByRole('radio', { name: 'El cliente no está' }))
+    await userEvent.click(screen.getByRole('button', { name: 'Confirmar recogida' }))
+    await waitFor(async () => expect((await almacen.todas()).filter((a) => a.operacion === 'justificante_registrar')).toHaveLength(1))
+    const r = (await almacen.todas()).find((a) => a.operacion === 'trabajo_recoger')!
+    const j = (await almacen.todas()).find((a) => a.operacion === 'justificante_registrar')!
+    expect(r.args.filas).toEqual([{ fila: 5, cantidad: 2, equipo: null }])
+    expect(j.args).toMatchObject({ operacion: r.clave, filas: [5], cantidad: 2 })
+    expect((j.args.vistos as { texto: string; cantidad: number }[]).map((v) => [v.texto, v.cantidad])).toEqual([['Sin identificar', 2]])
   })
 })

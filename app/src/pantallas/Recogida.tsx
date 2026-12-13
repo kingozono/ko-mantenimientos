@@ -183,8 +183,14 @@ function PantallaRecogida({ cliente, trabajoId, usuarioId, soloRecibir = false }
     }
   }
 
+  // P0-04 (auditoría 13/12, #358): la recogida dice qué filas vio el técnico en el cliente (y con qué cantidad). El
+  // servidor recoge solo esas; si al llegar ya no coinciden (ampliación, reducción, división), queda para la oficina.
+  // Sin datos del trabajo (sin cobertura y sin copia) va como antes, sin selección.
+  const seleccionRecogida = trabajo
+    ? { filas: trabajo.filas.filter((f) => f.situacion === 'EN_CLIENTE').map((f) => ({ fila: f.id, cantidad: f.cantidad })) }
+    : {}
   const recoger = () => hacer(
-    () => anotar('trabajo_recoger', { trabajo_id: trabajoId, fecha: hoyEnEspana() }, `Recogida · ${etiqueta}`),
+    () => anotar('trabajo_recoger', { trabajo_id: trabajoId, fecha: hoyEnEspana(), ...seleccionRecogida }, `Recogida · ${etiqueta}`),
     'Recogida anotada. Se envía sola en cuanto haya cobertura.',
   )
 

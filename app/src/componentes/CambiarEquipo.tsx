@@ -1,3 +1,6 @@
+import type { Repuesto } from './PrepararIntercambio'
+import { normalizar } from '../lib/recogida'
+import { esPegatina } from '../lib/pegatina'
 // Intercambiar o sustituir un equipo en la visita (#177). El técnico elige el equipo que se retira
 // (la fila del trabajo) e indica el que deja: modelo del catálogo + número de serie. Todo va a la
 // cola del móvil y sale solo con cobertura; el reintento no duplica (clave de operación).
@@ -5,6 +8,8 @@
 //   · Sustitución (trabajo de reparación, incidencia): el averiado queda en la reparación y NO renueva el plan.
 // Repositorio público: sin datos reales.
 import { useState, type FormEvent } from 'react'
+import { FirmaCliente, CONJUNTA, type ResultadoFirma } from './FirmaCliente'
+import { marcarPendiente, quitarPendiente, textoFalloJustificante } from '../lib/cola/justificantePendiente'
 import { CampoSerie } from './CampoSerie'
 import { serieAEnviar } from '../lib/pegatina'
 import { useCola } from '../lib/cola/ProveedorCola'
@@ -29,7 +34,13 @@ const TEXTO: Record<TipoCambio, {
   },
 }
 
-export function CambiarEquipo({ tipo, trabajoId, filaId, retiradoId, nombre, etiqueta, modelos, desactivado }: {
+export function CambiarEquipo({ tipo, trabajoId, filaId, retiradoId, nombre, etiqueta, modelos, desactivado, firmaDisponible, paradaId, preparados, alUsar, modeloRetirado, serieRetirada }: {
+  preparados?: Repuesto[]
+  alUsar?: (serie: string) => void
+  modeloRetirado?: string | null
+  serieRetirada?: string | null
+  firmaDisponible?: boolean
+  paradaId?: number | null
   tipo: TipoCambio
   trabajoId: number
   filaId: number
@@ -39,7 +50,7 @@ export function CambiarEquipo({ tipo, trabajoId, filaId, retiradoId, nombre, eti
   modelos: Modelo[]
   desactivado?: boolean
 }) {
-  const { anotar } = useCola()
+  const { anotar, anotarJustificante } = useCola()
   const t = TEXTO[tipo]
   const [abierto, setAbierto] = useState(false)
   const [modelo, setModelo] = useState('')
@@ -50,7 +61,8 @@ export function CambiarEquipo({ tipo, trabajoId, filaId, retiradoId, nombre, eti
   const elegido = modeloDe(modelos, modelo)
   const listaId = `modelos-cambio-${filaId}`
 
-  const cerrar = () => { setAbierto(false); setModelo(''); setSerie(''); setPegatina(false); setError(null) }
+  const [pendiente, setPendiente] = useState<{args: Record<string,unknown>; deja: string; retira: string} | null>(null)
+  const cerrar = () => { setPendiente(null); setAbierto(false); setModelo(''); setSerie(''); setPegatina(false); setError(null) }
 
   async function enviar(ev: FormEvent) {
     ev.preventDefault()
@@ -59,18 +71,46 @@ export function CambiarEquipo({ tipo, trabajoId, filaId, retiradoId, nombre, eti
     if ('error' in r) { setError(r.error); return }
     const s = r.valor
     if (!m || !s) { setError('Indica el modelo y el número de serie del equipo que dejas.'); return }
+    if (tipo === 'intercambiar' && (!normalizar(s) || !normalizar(m) || (normalizar(s) === normalizar(serieRetirada) && (esPegatina(s) || normalizar(m) === normalizar(modeloRetirado))))) {
+      setError('Comprueba el modelo y la serie. El equipo de intercambio debe ser diferente del retirado.')
+      return
+    }
+    setError(null)
+    const nombreModelo = elegido?.nombre ?? m
+    const args: Record<string, unknown> = {
+      trabajo_id: trabajoId, trabajo_equipo_id: filaId, equipo_retirado_id: retiradoId,
+      modelo: nombreModelo, numero_serie: s,
+      ...(elegido ? { modelo_id: elegido.id } : {}),
+      ...(tipo === 'intercambiar' ? { fecha: hoyEnEspana() } : {}),
+    }
+    const datos = { args: { ...args, ...(paradaId ? { parada_id: paradaId } : {}) }, deja: nombreModelo + ' · nº ' + s, retira: nombre }
+    if (tipo === 'intercambiar' && firmaDisponible) {
+      if (datos.deja.length > 190 || nombre.length > 190) { setError('El modelo o serie es demasiado largo para el justificante.'); return }
+      setPendiente(datos)
+    } else await registrar(datos)
+  }
+
+  function lineas(d: NonNullable<typeof pendiente>) {
+    return [{ texto: 'Retira · ' + d.retira, cantidad: 1, equipo_id: retiradoId }, { texto: 'Deja · ' + d.deja, cantidad: 1 }]
+  }
+
+  async function registrar(d: NonNullable<typeof pendiente>, resultado?: ResultadoFirma) {
     setOcupado(true)
     setError(null)
     try {
-      const nombreModelo = elegido?.nombre ?? m
-      const args: Record<string, unknown> = {
-        trabajo_id: trabajoId, trabajo_equipo_id: filaId, equipo_retirado_id: retiradoId,
-        modelo: nombreModelo, numero_serie: s,
-        ...(elegido ? { modelo_id: elegido.id } : {}),
-        ...(tipo === 'intercambiar' ? { fecha: hoyEnEspana() } : {}),
-      }
-      await anotar(t.operacion, args, `${t.accion} · deja ${nombreModelo} · nº ${s} · retira ${nombre} · ${etiqueta}`)
+      const op = await anotar(t.operacion, d.args, `${t.accion} · deja ${d.deja} · retira ${d.retira} · ${etiqueta}`)
+      if (tipo === 'intercambiar') alUsar?.(String(d.args.numero_serie))
       cerrar()
+      if (resultado) {
+        const { firma, motivo, textoFirmado } = resultado
+        const datos = { operacion: op, trabajo_id: trabajoId, tipo: 'INTERCAMBIO' as const, filas: [filaId], cantidad: 1 }
+        const vistos = lineas(d)
+        marcarPendiente({ datos, lineas: vistos, etiqueta, texto: CONJUNTA })
+        try {
+          await anotarJustificante({ ...datos, motivo, vistos, texto: firma ? textoFirmado : undefined }, firma, 'Justificante de intercambio · ' + etiqueta)
+          quitarPendiente(op)
+        } catch (e) { throw new Error(textoFalloJustificante('INTERCAMBIO', e)) }
+      }
     } catch (e) {
       setError((e as Error).message)
     } finally {
@@ -78,6 +118,12 @@ export function CambiarEquipo({ tipo, trabajoId, filaId, retiradoId, nombre, eti
     }
   }
 
+  if (pendiente) return <>
+    <FirmaCliente titulo="Intercambio en una visita" modalidad="intercambio" texto={CONJUNTA}
+      lineas={lineas(pendiente)} cantidad={1} botonConfirmar="Confirmar intercambio" desactivado={ocupado || desactivado}
+      alConfirmar={r => registrar(pendiente, r)} alCancelar={() => setPendiente(null)} />
+    {error && <p role="alert">{error}</p>}
+  </>
   if (!abierto) {
     return (
       <div className="botones">
@@ -89,6 +135,10 @@ export function CambiarEquipo({ tipo, trabajoId, filaId, retiradoId, nombre, eti
   return (
     <form onSubmit={(ev) => void enviar(ev)} aria-label={`${t.formulario}: ${nombre}`} className="form-cambio-equipo">
       <p className="suave pequeno">Retiras: {nombre}</p>
+      {tipo === 'intercambiar' && preparados?.map(r =>
+        <button type="button" key={r.serie} className="secundario" onClick={() => {
+          setModelo(r.modelo); setPegatina(esPegatina(r.serie)); setSerie(esPegatina(r.serie) ? r.serie.slice(3) : r.serie); setError(null)
+        }}>Usar {r.modelo} · {r.serie}</button>)}
       <label className="campo">Modelo del equipo que dejas
         <input value={modelo} onChange={(e) => setModelo(e.target.value)} autoComplete="off" list={modelos.length > 0 ? listaId : undefined} />
       </label>

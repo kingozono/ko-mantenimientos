@@ -3,7 +3,7 @@ begin;
 -- Fechas fijas de diciembre de 2026: «hoy» para la fecha de entrega (#247).
 do $$ begin perform set_config('komto.hoy_pruebas', '2026-12-31', true); end $$;
 create extension if not exists pgtap with schema extensions;
-select plan(38);
+select plan(43);
 
 select ok(not (select attnotnull from pg_attribute where attrelid='public.equipos'::regclass and attname='centro_id'),
  'equipos.centro_id admite NULL para representar el almacén');
@@ -66,6 +66,24 @@ select lives_ok($$ select public.fn_movil_enviar('00000000-0000-0000-0000-000000
  'numero_serie','FIC-ALMACEN','fecha','2026-12-03'),timestamptz '2026-12-03 10:00:00+01') $$,
  'El intercambio móvil desde almacén se aplica');
 reset role;
+
+-- Justificante conjunto de la visita, con equipos ficticios.
+select throws_ok($$update public.planes set politica_intercambio='CONTRATO' where id='9001-01-01'$$,
+ '23514',null,'El contrato exige referencia');
+select ok('politica_intercambio'=any(public.fn_dato_columnas('planes',false)), 'Política editable desde datos maestros');
+create function pg_temp.justificar_cambio() returns bigint language sql as $$
+  select public.fn_justificante_registrar('00000000-0000-4000-8000-00000000ac99',
+    '00000000-0000-0000-0000-00000000ac10',array[te.id],1,
+    p_motivo=>'No puede firmar · Autorización previa: SAT-9001',
+    p_vistos=> jsonb_build_array(jsonb_build_object('texto','Retira · FIC-RET-A','cantidad',1,'equipo_id',te.retirado_equipo_id),
+    jsonb_build_object('texto','Deja · FIC-ALMACEN','cantidad',1)))
+    from public.trabajo_equipos te join public.equipos e on e.id=te.equipo_id where e.numero_serie='FIC-ALMACEN'
+$$;
+select lives_ok('select pg_temp.justificar_cambio()', 'Admite un justificante de intercambio');
+select lives_ok('select pg_temp.justificar_cambio()', 'Admite reintento sin duplicar la operación');
+select is((select count(*) from public.justificantes where tipo='INTERCAMBIO' and fecha='2026-12-03' and not firmado
+ and texto_aceptado is null and equipos->0->>'retirado_equipo_id'=equipos_vistos->0->>'equipo_id'
+ and equipos->0->>'numero_serie'='FIC-ALMACEN'),1::bigint,'Una visita y dos identidades sin atribuir una firma');
 select is((select centro_id from public.equipos where numero_serie='FIC-RET-A'),null::bigint,'El equipo retirado vuelve al almacén');
 select is((select centro_id from public.equipos where numero_serie='FIC-ALMACEN'),(select id from public.centros where numero='01'),'El equipo dejado entra en el centro');
 select is((select pe.baja_en from public.plan_equipos pe join public.equipos e on e.id=pe.equipo_id where e.numero_serie='FIC-RET-A'),date '2026-12-03','Se da de baja el vínculo del retirado');

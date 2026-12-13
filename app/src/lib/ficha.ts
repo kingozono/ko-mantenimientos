@@ -17,6 +17,8 @@ export type Plan = {
   descripcion_equipos: string | null
   donde_se_hace: string
   /** Tipo de SAT habitual (#325); `undefined` si la base aún no tiene la columna. */
+  politica_intercambio?: 'CONTRATO' | 'NO_AUTORIZADO' | 'POR_VISITA' | null
+  referencia_intercambio?: string | null
   modalidad_sat?: string | null
   notas: string | null
   centros: {

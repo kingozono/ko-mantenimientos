@@ -1,3 +1,5 @@
+> Actualización SAT Ruta en [FIRMA_SAT_RUTA.md](FIRMA_SAT_RUTA.md). Este documento conserva los antecedentes de #320.
+
 # #320 · Firma del cliente al recoger y al entregar (justificante)
 
 Repositorio público: sin datos reales.

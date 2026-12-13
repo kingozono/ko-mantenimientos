@@ -21,7 +21,7 @@ export type FilaEquipos = {
   retirado_numero_serie?: string | null
 }
 
-export type TrabajoRecogida = {
+export type TrabajoRecogida = import('./intercambioSat').PoliticaSat & {
   trabajo_id: number
   plan_id: string
   tipo: 'MANTENIMIENTO' | 'REPARACION'
@@ -109,19 +109,23 @@ export async function cargarTrabajo(cliente: SupabaseClient, trabajoId: number):
       alcance_vigente: number | null; identificados: number; sin_identificar: number
     } | null
   if (!p) return null
-  const [filas, plan, donde] = await Promise.all([
+  const [filas, plan, donde, politica] = await Promise.all([
     cliente.from('trabajo_equipos').select('id, equipo_id, cantidad, situacion, retirado_equipo_id, equipos!trabajo_equipos_equipo_id_fkey(modelo, numero_serie), retirado:equipos!trabajo_equipos_retirado_equipo_id_fkey(modelo, numero_serie)')
       .eq('trabajo_id', trabajoId).eq('anulado', false).order('id').then(comprobar),
     cliente.from('planes').select('id, centros(nombre, clientes(nombre))').eq('id', p.plan_id).maybeSingle().then(comprobar),
     cliente.from('trabajos').select('donde_se_hace').eq('id', trabajoId).maybeSingle().then(comprobar),
+    cliente.from('planes').select('politica_intercambio, referencia_intercambio').eq('id', p.plan_id).maybeSingle()
+      .then(({data,error}) => error ? null : data, () => null),
   ]) as unknown as [
     { id: number; equipo_id: number | null; cantidad: number; situacion: Situacion; retirado_equipo_id?: number | null
       equipos: { modelo: string | null; numero_serie: string | null } | null
       retirado?: { modelo: string | null; numero_serie: string | null } | null }[],
     { centros: { nombre: string | null; clientes: { nombre: string } | null } | null } | null,
-    { donde_se_hace: 'TALLER' | 'CENTRO' } | null,
+    { donde_se_hace: 'TALLER' | 'CENTRO' } | null, import('./intercambioSat').PoliticaSat | null,
   ]
   return {
+    politica_intercambio: politica?.politica_intercambio,
+    referencia_intercambio: politica?.referencia_intercambio,
     trabajo_id: p.trabajo_id,
     plan_id: p.plan_id,
     tipo: p.tipo === 'REPARACION' ? 'REPARACION' : 'MANTENIMIENTO',

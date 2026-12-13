@@ -5,7 +5,7 @@
 // El ajuste de alcance (con motivo) necesita cobertura: no está en la cola; va directo, pero con la
 // misma comprobación de cuenta y el mismo token fijado que la cola.
 import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react'
-import { Link, useParams } from 'react-router-dom'
+import { Link, useParams, useSearchParams } from 'react-router-dom'
 import type { SupabaseClient } from '@supabase/supabase-js'
 import { FirmaCliente, textoAcreditado, type ResultadoFirma } from '../componentes/FirmaCliente'
 import { useFirmaDisponible } from '../lib/firmaDisponible'
@@ -59,6 +59,8 @@ function PantallaEntrega({ cliente, trabajoId, usuarioId, soloEntregar = false, 
   /** Administración: sin límite de días hacia atrás en la fecha de entrega. */
   admin?: boolean
 }) {
+  const [params] = useSearchParams()
+  const paradaId = Number(params.get('parada')) || null   // #310: visita de la ruta desde la que se entra
   const { anotaciones, anotar, anotarJustificante } = useCola()
   const firmaDisponible = useFirmaDisponible(cliente)   // #322: sin servidor compatible no se ofrece la firma
   const [firmando, setFirmando] = useState(false)
@@ -162,7 +164,7 @@ function PantallaEntrega({ cliente, trabajoId, usuarioId, soloEntregar = false, 
     const filas = sel.map((f) => f.id)
     const n = sel.reduce((s, f) => s + f.cantidad, 0)
     return hacer(async () => {
-      const op = await anotar('trabajo_entregar', { trabajo_id: trabajoId, fecha: fechaEntrega, filas },
+      const op = await anotar('trabajo_entregar', { trabajo_id: trabajoId, fecha: fechaEntrega, filas, ...(paradaId ? { parada_id: paradaId } : {}) },
         `Entrega (${n} ${n === 1 ? 'equipo' : 'equipos'}${fechaEntrega !== hoyEnEspana() ? `, ${fechaCortaIso(fechaEntrega)}` : ''}) · ${etiqueta}`)
       setFirmando(false)
       const datos = { operacion: op, trabajo_id: trabajoId, tipo: 'ENTREGA' as const, filas, cantidad: n }
@@ -181,7 +183,7 @@ function PantallaEntrega({ cliente, trabajoId, usuarioId, soloEntregar = false, 
     if (!trabajo || aEntregar.length === 0) return Promise.resolve()
     const n = aEntregar.reduce((s, f) => s + f.cantidad, 0)
     return hacer(
-      () => anotar('trabajo_entregar', { trabajo_id: trabajoId, fecha: fechaEntrega, filas: aEntregar.map((f) => f.id) },
+      () => anotar('trabajo_entregar', { trabajo_id: trabajoId, fecha: fechaEntrega, filas: aEntregar.map((f) => f.id), ...(paradaId ? { parada_id: paradaId } : {}) },
         `Entrega (${n} ${n === 1 ? 'equipo' : 'equipos'}${fechaEntrega !== hoyEnEspana() ? `, ${fechaCortaIso(fechaEntrega)}` : ''}) · ${etiqueta}`),
       'Entrega anotada. Se envía sola en cuanto haya cobertura.',
     )

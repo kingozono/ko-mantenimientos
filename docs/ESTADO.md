@@ -44,7 +44,7 @@
   - #332 → #326 (filtro «Tipo de SAT» en Vencimientos y casillas juntas): apilado sobre #331; corregido el P1, espera dictamen.
   - #333 → #323 (alta de equipos desde la ficha del plan): espera dictamen.
   - #322 → #320 (firma del cliente): espera dictamen.
-- **Migraciones en `main` sin aplicar en producción** (cada una con su «aprobado» y la copia del día): `20261210120000_pegatina_taller`, `20261210130000_terminar_solo_fuera_del_cliente`, `20261211110000_tecnico_predeterminado`, `20261211150000_recogida_detalle`, `20261211160000_planes_modalidad_sat`. La de #310 (`20261211090000_cambios_ruta`), cuando se integre y sin ninguna salida en curso.
+- **Migraciones en `main` sin aplicar en producción** (cada una con su «aprobado» y la copia del día): `20261210120000_pegatina_taller`, `20261210130000_terminar_solo_fuera_del_cliente`, `20261211110000_tecnico_predeterminado`, `20261211150000_recogida_detalle`, `20261211160000_planes_modalidad_sat`. La de #310 (`20261213070000_cambios_ruta`, antes `20261211090000`), cuando se integre y sin ninguna salida en curso.
 - **Para probar (me toca), no validado:** #282, #300/#303, #306, #324 y, cuando se integren, #325, #326 y #323.
 
 ## Situación del 10/12
@@ -72,7 +72,7 @@
   - **Pendiente:** `20261207180000_mantenimiento_centro.sql`. Se aplica cuando #268 esté en `main` y administración escriba «aprobado mantenimiento_centro» con la copia del día confirmada.
 - **Reparto de IA del 08/12 (provisional, sustituido el 10/12):** Claude personal programaba; Claude de trabajo integraba y aplicaba; ChatGPT personal dictaminaba; Gemini probaba.
 - **Pruebas funcionales pendientes de administración (no validadas):**
-  - Del 07–08/12: #235 posponer (ruta del móvil y «Confirmar visitas»), #238 recibir en taller (completo y parcial, técnico y oficina), #247 fecha de entrega (ayer; más de 30 días como oficina y como administración) y entregas por oficina desde Equipos, #261 «Entregados», #266 franja «Ver como» en el móvil, #271 simulador (y comparación con un Android real a 320/360 px), y #245 cuando se integre.
+  - Del 07–08/12: #235 posponer (ruta del móvil y «Confirmar visitas»), #238 recibir en taller (completo y parcial, técnico y oficina), #247 fecha de entrega (ayer; más de 30 días como oficina y como administración) y entregas por oficina desde Equipos, #261 «Entregados», #266 franja «Ver como» en el móvil, #271 simulador (retirado el 13/12, #376), y #245 cuando se integre.
   - Anteriores: #236, #237, #243, #246, #248, #252, #253, #255, #153 mediciones, #228 «Presupuesto» en la ruta, piloto Android #37/#30/#41.
 
 ## Situación del 07/12 (tarde)

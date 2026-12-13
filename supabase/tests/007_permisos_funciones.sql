@@ -10,6 +10,8 @@ insert into internas values ('fn_equipo_normalizar'), ('fn_equipos_bloquear'), (
   ('fn_equipos_validar_identidad'), ('fn_equipo_revision_sin_identidad');
 insert into internas values ('fn_equipo_colocar_en_centro');
 insert into internas values ('fn_equipo_exigir_intervencion');
+-- #297: disparador de la visita cancelada y ayudas internas de los cambios de ruta.
+insert into internas values ('fn_parada_cancelada_fija'), ('fn_parada_para_cambiar'), ('fn_parada_iniciada'), ('fn_evento_enlazar_parada');
 -- #282: disparador de la pegatina del taller (no se ejecuta a mano).
 insert into internas values ('fn_equipo_pegatina_unica');
 insert into internas values ('fn_evento_existente'), ('fn_evento_registrar'), ('fn_trabajo_abierto'), ('fn_autor_rol'),
@@ -23,6 +25,8 @@ insert into internas values ('fn_plan_exigir_activo'), ('fn_parada_exigir_plan_a
 insert into internas values ('fn_tecnico_activo_o_nulo'), ('fn_tecnico_previsto'), ('fn_trabajo_poner_elegido');   -- #306
 -- #358 (auditoría P0-04): la valida fn_movil_enviar, no se ejecuta a mano.
 insert into internas values ('fn_recogida_seleccion_valida');
+-- #361 (auditoría P0-03): disparador del registro de pegatinas.
+insert into internas values ('fn_equipo_pegatina_registrar');
 -- #359 (auditoría P0-05): procedencia de la recogida de cada fila, la usa el cierre.
 insert into internas values ('fn_recogida_fila_de_salida');
 -- #358 seguimiento: disparadores de la procedencia de las identificaciones.

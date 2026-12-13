@@ -1,7 +1,7 @@
 -- Cambios en una ruta en marcha (#297): integridad, roles y cola del móvil. Solo datos ficticios 9001.
 begin;
 create extension if not exists pgtap with schema extensions;
-select plan(57);
+select plan(60);
 
 insert into auth.users (id) values
   ('00000000-0000-0000-0000-0000000052a1'), ('00000000-0000-0000-0000-0000000052a2'),
@@ -305,6 +305,21 @@ select ok((select trabajo_id is null from public.paradas where id = (select v fr
   '53. Tras el segundo registro desde w2, w1 sigue sin trabajo');
 select is((select trabajo_id from public.paradas where id = (select v from k where n = 'w2')), (select v from k where n = 'yh'),
   '54. w2 sigue enlazada a su trabajo');
+-- P1 de R13 sobre d60776a: un registro SIN visita indicada (recibir en el taller, mantenimiento en el centro, operación
+-- antigua de la cola) de ese mismo trabajo, con w2 ya enlazada, no enlaza la otra cita (antes w1 era la única candidata).
+set local role authenticated;
+select pg_temp.como('00000000-0000-0000-0000-0000000052a3');
+select is(public.fn_movil_enviar('00000000-0000-0000-0000-000000052b13', 'trabajo_recibir',
+  jsonb_build_object('trabajo_id', (select v from k where n = 'yh'),
+    'trabajo_equipo_id', (select te.id from public.trabajo_equipos te where te.trabajo_id = (select v from k where n = 'yh') and not te.anulado
+                           order by te.id limit 1),
+    'cantidad', null, 'origen_entrada', 'CLIENTE_EN_PERSONA', 'notas', null), now(), '00000000-0000-0000-0000-0000000052a3') ->> 'estado',
+  'APLICADA', '58. Un registro del mismo trabajo sin visita indicada se aplica');
+reset role;
+select ok((select trabajo_id is null from public.paradas where id = (select v from k where n = 'w1')),
+  '59. Con w2 ya enlazada a su trabajo, w1 (la otra cita) no se enlaza: sigue libre e independiente');
+select is((select count(*)::int from public.eventos where clave_operacion = '00000000-0000-0000-0000-000000052b13'), 1,
+  '60. El registro queda en el historial');
 set local role authenticated;
 select is(public.fn_salida_movibles((select v from k where n = 's6')), array[(select v from k where n = 'w1')],
   '49. Movibles: solo w1; w2 (registrada) queda fija');

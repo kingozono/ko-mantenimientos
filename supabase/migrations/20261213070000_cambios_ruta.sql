@@ -114,6 +114,12 @@ begin
     -- misma visita) o no es válida, no se enlaza ninguna otra (P1 sobre 66a710c).
     return null;
   end if;
+  -- Sin visita indicada (P1 de R13 sobre d60776a): si el trabajo ya tiene su visita enlazada (la que se registró desde
+  -- la ruta), no se enlaza OTRA cita del mismo plan: la otra sigue libre e independiente (postura A).
+  if exists (select 1 from public.paradas p
+              where p.trabajo_id = v_trabajo and p.cancelada_en is null and p.confirmacion <> 'APLAZADA') then
+    return null;
+  end if;
   select array_agg(p.id) into v_paradas
     from public.paradas p join public.salidas s on s.id = p.salida_id
    where p.plan_id = v_plan and p.trabajo_id is null
@@ -295,7 +301,9 @@ grant execute on function public.fn_salida_movibles(bigint),
 
 -- Cola del móvil: el técnico reordena también sin cobertura («salida_reordenar»). Al reconectar, si la oficina
 -- cambió la ruta, la propia función lo rechaza (orden visto ≠ actual) y el técnico lo ve en «Enviado».
--- Estas dos funciones se reescriben enteras con su texto vigente (20261207180000_mantenimiento_centro) + la operación.
+-- Estas dos funciones se reescriben enteras con su texto vigente + la operación: fn_movil_trabajo desde
+-- 20261207180000_mantenimiento_centro y fn_movil_ejecutar desde 20261213010000_auditoria_recogida_entrega (#358).
+-- La migración va después de las de la auditoría del 13/12 (antes 20261211090000) para no deshacerlas ni que la pisen.
 create or replace function public.fn_movil_trabajo(p_operacion text, p_args jsonb)
 returns bigint language plpgsql stable security invoker set search_path = '' as $fn_resolver$
 declare v_destino bigint;
@@ -346,12 +354,17 @@ begin
   case p_operacion
     when 'trabajo_abrir' then return to_jsonb(public.fn_trabajo_abrir(p_clave,a->>'plan_id',a->>'tipo',a->>'nivel_detalle',
       (a->>'cantidad')::integer,a->>'descripcion',coalesce((select array_agg(x::bigint) from jsonb_array_elements_text(a->'equipos') x),'{}'),p_autor,p_origen));
-    when 'trabajo_recoger' then return to_jsonb(public.fn_trabajo_recoger(p_clave,(a->>'trabajo_id')::bigint,(a->>'fecha')::date,p_autor,p_origen));
+    when 'trabajo_recoger' then return to_jsonb(public.fn_trabajo_recoger(p_clave,(a->>'trabajo_id')::bigint,(a->>'fecha')::date,p_autor,p_origen,
+      case when a ? 'filas' then a->'filas' end));
     when 'trabajo_identificar' then return to_jsonb(public.fn_trabajo_identificar(p_clave,(a->>'trabajo_id')::bigint,a->>'modelo',a->>'numero_serie',p_autor,p_origen,(a->>'equipo_id')::bigint,(a->>'modelo_id')::bigint));
     when 'trabajo_equipo_terminar' then return to_jsonb(public.fn_trabajo_equipo_terminar(p_clave,(a->>'trabajo_equipo_id')::bigint,(a->>'fecha')::date,(a->>'cantidad')::integer,p_autor,p_origen));
     when 'trabajo_equipo_situacion' then perform public.fn_trabajo_equipo_situacion(p_clave,(a->>'trabajo_equipo_id')::bigint,a->>'situacion',a->>'nota',p_autor,p_origen); return null;
     when 'trabajo_registrar_resultado' then return to_jsonb(public.fn_trabajo_registrar_resultado(p_clave,(a->>'trabajo_id')::bigint,(a->>'fecha')::date,(a->>'completo')::boolean,(a->>'periodicidad_confirmada')::smallint,a->>'notas',p_autor,p_origen));
-    when 'trabajo_entregar' then return to_jsonb(public.fn_trabajo_entregar(p_clave,(a->>'trabajo_id')::bigint,(a->>'fecha')::date,(select array_agg(x::bigint) from jsonb_array_elements_text(a->'filas') x),p_autor,p_origen));
+    when 'trabajo_entregar' then
+      if jsonb_typeof(a->'filas') is distinct from 'array' or jsonb_array_length(a->'filas') = 0 then
+        raise exception 'La entrega no indica qué equipos se entregan: no se ha entregado nada. Vuelve a registrarla eligiendo los equipos';
+      end if;
+      return to_jsonb(public.fn_trabajo_entregar(p_clave,(a->>'trabajo_id')::bigint,(a->>'fecha')::date,(select array_agg(x::bigint) from jsonb_array_elements_text(a->'filas') x),p_autor,p_origen));
     when 'trabajo_equipo_intercambiar' then return to_jsonb(public.fn_trabajo_equipo_intercambiar(p_clave,(a->>'trabajo_id')::bigint,(a->>'trabajo_equipo_id')::bigint,(a->>'equipo_retirado_id')::bigint,a->>'modelo',a->>'numero_serie',(a->>'fecha')::date,p_autor,p_origen,(a->>'modelo_id')::bigint));
     when 'trabajo_equipo_sustituir' then return to_jsonb(public.fn_trabajo_equipo_sustituir(p_clave,(a->>'trabajo_id')::bigint,(a->>'trabajo_equipo_id')::bigint,(a->>'equipo_retirado_id')::bigint,a->>'modelo',a->>'numero_serie',p_autor,p_origen,(a->>'modelo_id')::bigint));
     when 'rectificar' then return to_jsonb(public.fn_rectificar(p_clave,a->>'tabla',(a->>'registro_id')::bigint,a->>'motivo',coalesce(a->>'situacion','EN_TALLER'),p_autor,p_origen));

@@ -140,7 +140,7 @@ describe('Ruta del día', () => {
       const p2 = () => paradas()[1]
       expect(await within(p2()).findByText('Entrega registrada (1 de 2) · otra entrega anotada, pendiente de enviar')).toBeInTheDocument()
       expect(within(p2()).queryByRole('link', { name: 'Registrar más' })).toBeNull()
-      expect(within(p2()).getByRole('link', { name: 'Ver la entrega anotada' })).toHaveAttribute('href', '/trabajos/11/entrega')
+      expect(within(p2()).getByRole('link', { name: 'Ver la entrega anotada' })).toHaveAttribute('href', '/trabajos/11/entrega?parada=52')   // #310: con la visita
       expect(within(p2()).getByRole('link', { name: 'Lo que falta sigue en el taller' })).toHaveAttribute('href', '/taller')
       expect((await almacen.todas()).map((a) => a.estado)).toEqual(['PENDIENTE'])          // la anotación se conserva
     })

@@ -17,7 +17,7 @@ Encargo aprobado por administración el 10/12/2026. Es independiente de #283. Re
   - Solo hay un botón principal por pantalla («Guardar orden»).
   - Blanco táctil de al menos 44 px, etiquetas visibles y nombres accesibles. No hace falta arrastrar.
 
-## Base de datos (migración `20261211090000_cambios_ruta.sql`)
+## Base de datos (migración `20261213070000_cambios_ruta.sql`, antes `20261211090000`: va después de las de la auditoría del 13/12)
 
 | Pieza | Qué hace | Quién |
 |---|---|---|
@@ -76,5 +76,6 @@ Administración decide integrar con este límite documentado, sin más vueltas e
 - **Registros con la visita indicada:** recogida, identificación y entrega abiertas desde la ruta (`?parada=`) enlazan exactamente esa visita, solo de la ruta de quien registra.
 - **Registros sin visita indicada** (mantenimiento en el centro, resultado, «no realizado», recibir en taller y operaciones antiguas de la cola) siguen la regla del plan: se enlaza solo si hay **una única** candidata de la ruta de quien registra.
 - **Caso límite:** dos citas activas del **mismo plan en la misma ruta**, con un mantenimiento en el centro u otro registro sin visita indicada. Es ambiguo y **no se enlaza ninguna**. La cita realizada no queda protegida (sigue pudiendo moverse o cancelarse) y la otra sigue pendiente.
+- **Si la visita ya está enlazada** (se registró desde la ruta): un registro posterior sin visita indicada del mismo trabajo no enlaza la otra cita del plan; la otra sigue libre e independiente (P1 de R13 sobre `d60776a`, pgTAP 052 58–60).
 - **Qué hace la oficina:** antes de mover o cancelar una de esas dos citas, comprueba en el trabajo cuál se hizo, y la ajusta a mano si hace falta. Es un caso poco frecuente.
 - **Corrección prevista:** enviar también `parada_id` desde «Mantenimiento en el centro» y las demás pantallas de campo, en el siguiente cambio de la Ruta del día (parte B, junto con #301). No se aplica en este PR.

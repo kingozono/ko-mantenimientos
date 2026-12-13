@@ -44,7 +44,7 @@
   - #332 → #326 (filtro «Tipo de SAT» en Vencimientos y casillas juntas): apilado sobre #331; corregido el P1, espera dictamen.
   - #333 → #323 (alta de equipos desde la ficha del plan): espera dictamen.
   - #322 → #320 (firma del cliente): espera dictamen.
-- **Migraciones en `main` sin aplicar en producción** (cada una con su «aprobado» y la copia del día): `20261210120000_pegatina_taller`, `20261210130000_terminar_solo_fuera_del_cliente`, `20261211110000_tecnico_predeterminado`, `20261211150000_recogida_detalle`, `20261211160000_planes_modalidad_sat`. La de #310 (`20261211090000_cambios_ruta`), cuando se integre y sin ninguna salida en curso.
+- **Migraciones en `main` sin aplicar en producción** (cada una con su «aprobado» y la copia del día): `20261210120000_pegatina_taller`, `20261210130000_terminar_solo_fuera_del_cliente`, `20261211110000_tecnico_predeterminado`, `20261211150000_recogida_detalle`, `20261211160000_planes_modalidad_sat`. La de #310 (`20261213070000_cambios_ruta`, antes `20261211090000`), cuando se integre y sin ninguna salida en curso.
 - **Para probar (me toca), no validado:** #282, #300/#303, #306, #324 y, cuando se integren, #325, #326 y #323.
 
 ## Situación del 10/12

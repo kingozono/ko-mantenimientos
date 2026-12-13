@@ -70,7 +70,7 @@ function PantallaRecogida({ cliente, trabajoId, usuarioId, soloRecibir = false }
   // si mientras firma cambia lo que se recogería, se avisa y se puede confirmar igual (queda lo que vio el cliente)
   // o pedir una firma nueva. Las diferencias con el registro se ven después en «Justificantes».
   const [foto, setFoto] = useState<{ lineas: LineaJustificante[]; unidades: number; filas: number[]; huella: string; vez: number; texto?: string
-    seleccion?: { fila: number; cantidad: number }[] } | null>(null)
+    seleccion?: { fila: number; cantidad: number; equipo: number | null }[] } | null>(null)
   const [estado, setEstado] = useState<Estado>({ tipo: 'cargando' })
   const [aviso, setAviso] = useState<string | null>(null)
   const [error, setError] = useState<string | null>(null)
@@ -162,7 +162,12 @@ function PantallaRecogida({ cliente, trabajoId, usuarioId, soloRecibir = false }
   const trabajo = estado.tipo === 'ok' ? estado.trabajo : null
   const copia = estado.tipo === 'ok' ? estado.copia : null
   const recepcionAmpliada = estado.tipo === 'ok' ? estado.recepcionAmpliada : null
-  const recogida = delTrabajo.find((a) => a.operacion === 'trabajo_recoger' && a.estado !== 'RECHAZADA')
+  // #362 (P1-04): una recogida ya registrada y reflejada en los datos leídos no impide otra (quedan equipos en el
+  // cliente: una segunda recogida legítima). Solo la que aún está en camino (pendiente, en conflicto o confirmada
+  // pero sin releer) deja de ofrecer el botón, para no anotarla dos veces.
+  const recogidas = delTrabajo.filter((a) => a.operacion === 'trabajo_recoger' && a.estado !== 'RECHAZADA')
+  const recogida = recogidas.find((a) => a.estado === 'PENDIENTE' || a.estado === 'CONFLICTO' || (a.estado === 'REGISTRADA' && !reflejadas.has(a.clave)))
+    ?? (trabajo && !yaRecogido(trabajo) && trabajo.filas.some((f) => f.situacion === 'EN_CLIENTE') ? undefined : recogidas[0])
   const identificaciones = delTrabajo.filter((a) => a.operacion === 'trabajo_identificar')
   // Intercambio / sustitución anotados en este móvil (#177). Hasta que el servidor los confirma y se
   // relee el trabajo, la fila no se vuelve a ofrecer. Una rechazada sí: se explica y se puede repetir.
@@ -200,7 +205,7 @@ function PantallaRecogida({ cliente, trabajoId, usuarioId, soloRecibir = false }
   // servidor recoge solo esas; si al llegar ya no coinciden (ampliación, reducción, división), queda para la oficina.
   // Sin datos del trabajo (sin cobertura y sin copia) va como antes, sin selección.
   const seleccionRecogida = trabajo
-    ? { filas: trabajo.filas.filter((f) => f.situacion === 'EN_CLIENTE').map((f) => ({ fila: f.id, cantidad: f.cantidad })) }
+    ? { filas: trabajo.filas.filter((f) => f.situacion === 'EN_CLIENTE').map((f) => ({ fila: f.id, cantidad: f.cantidad, equipo: f.equipo_id ?? null })) }
     : {}
   const texto = (m: string | null, s: string | null) => `${m ?? 'Equipo'}${s ? ` · ${esPegatina(s) ? textoSerie(s) : `nº ${s}`}` : ''}`
 

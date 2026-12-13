@@ -278,7 +278,13 @@ function BotonesTrabajo({ parada: p, anotadas }: { parada: Parada; anotadas: (tr
     return (
       <span key={id} className="parada-registrada">
         <Insignia tono={e.tipo === 'anotada' || e.pendiente ? 'aviso' : 'ok'}>{textoRegistroParada(accion, e)}{sufijo}</Insignia>
-        <Link className="boton secundario" to={ruta(id)}>{e.tipo === 'registrada' && e.completa ? 'Ver o corregir' : 'Registrar más'}</Link>
+        {e.tipo === 'taller' || (e.tipo === 'registrada' && e.soloTaller) ? (
+          <>
+            {/* Con una entrega en camino se conserva el acceso a su estado, sin ofrecer registrar más (#362). */}
+            {e.pendiente && <Link className="boton secundario" to={ruta(id)}>Ver la entrega anotada</Link>}
+            <Link className="boton secundario" to="/taller">Lo que falta sigue en el taller</Link>
+          </>
+        ) : <Link className="boton secundario" to={ruta(id)}>{e.tipo === 'registrada' && e.completa ? 'Ver o corregir' : 'Registrar más'}</Link>}
       </span>
     )
   }

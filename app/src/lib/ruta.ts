@@ -44,7 +44,9 @@ export type TrabajoParada = { id: number; tipo: 'MANTENIMIENTO' | 'REPARACION'; 
 
 /** Lo ya registrado del trabajo, en unidades (#283), leído con la ruta: recogidos (fuera del cliente),
  *  entregados, por entregar (terminados sin entregar) y previstos (alcance; null si no se sabe). */
-export type ProgresoParada = { recogidos: number; entregados: number; por_entregar: number; previstos: number | null }
+export type ProgresoParada = { recogidos: number; entregados: number; por_entregar: number; previstos: number | null
+  /** #362 (P1-05): unidades aún en el taller sin terminar (recogidas, en taller, a medias): no se pueden entregar. */
+  en_taller?: number }
 
 /** Qué muestra una parada de recogida o entrega (#283, decisión de administración 10/12/2026: opción B).
  *  Nada registrado → el botón de siempre. Algo registrado → «Recogida registrada (N de M)» y «Registrar más»;
@@ -53,21 +55,31 @@ export type ProgresoParada = { recogidos: number; entregados: number; por_entreg
 export type EstadoRegistroParada =
   | { tipo: 'nada' }
   | { tipo: 'anotada' }
-  | { tipo: 'registrada'; hechos: number; de: number | null; completa: boolean; pendiente: boolean }
+  | { tipo: 'registrada'; hechos: number; de: number | null; completa: boolean; pendiente: boolean; soloTaller?: boolean }
+  /** #362 (P1-05): entrega sin nada terminado y con trabajo aún en el taller (con o sin una entrega anotada en camino). */
+  | { tipo: 'taller'; pendiente: boolean }
 
 export function estadoRegistroParada(accion: 'RECOGIDA' | 'ENTREGA', progreso: ProgresoParada | undefined, anotadaSinEnviar: boolean): EstadoRegistroParada {
   const hechos = progreso ? (accion === 'RECOGIDA' ? progreso.recogidos : progreso.entregados) : 0
-  if (hechos === 0) return anotadaSinEnviar ? { tipo: 'anotada' } : { tipo: 'nada' }
+  // #362 (P1-05, dictamen R13 sobre 39e2bf9): en una entrega sin nada terminado y con trabajo en el taller no hay nada
+  // que entregar: nunca se ofrece «Registrar más», haya o no una entrega anotada en camino (su aviso se conserva).
+  const soloTaller = accion === 'ENTREGA' && !!progreso && progreso.por_entregar === 0 && (progreso.en_taller ?? 0) > 0
+  if (hechos === 0) {
+    if (soloTaller) return { tipo: 'taller', pendiente: anotadaSinEnviar }
+    return anotadaSinEnviar ? { tipo: 'anotada' } : { tipo: 'nada' }
+  }
   const de = accion === 'RECOGIDA'
     ? (progreso!.previstos != null ? Math.max(progreso!.previstos, hechos) : null)
-    : hechos + progreso!.por_entregar
+    : hechos + progreso!.por_entregar + (progreso!.en_taller ?? 0)
   // Lo pendiente de enviar NO se cuenta como confirmado: solo se avisa (P1 de #291).
-  return { tipo: 'registrada', hechos, de, completa: !anotadaSinEnviar && de != null && hechos >= de, pendiente: anotadaSinEnviar }
+  return { tipo: 'registrada', hechos, de, completa: !anotadaSinEnviar && de != null && hechos >= de, pendiente: anotadaSinEnviar,
+    ...(soloTaller ? { soloTaller } : {}) }
 }
 
-export function textoRegistroParada(accion: 'RECOGIDA' | 'ENTREGA', e: Extract<EstadoRegistroParada, { tipo: 'registrada' | 'anotada' }>): string {
+export function textoRegistroParada(accion: 'RECOGIDA' | 'ENTREGA', e: Extract<EstadoRegistroParada, { tipo: 'registrada' | 'anotada' | 'taller' }>): string {
   const que = accion === 'RECOGIDA' ? 'Recogida' : 'Entrega'
   if (e.tipo === 'anotada') return `${que} anotada · pendiente de enviar`
+  if (e.tipo === 'taller') return `Nada terminado para entregar todavía${e.pendiente ? ' · una entrega anotada, pendiente de enviar' : ''}`
   const n = (x: number) => `${x} ${x === 1 ? 'equipo' : 'equipos'}`
   const base = `${que} registrada (${e.de != null ? `${e.hechos} de ${e.de}` : n(e.hechos)})`
   return e.pendiente ? `${base} · otra ${que.toLowerCase()} anotada, pendiente de enviar` : base
@@ -217,13 +229,15 @@ async function leerProgresos(cliente: SupabaseClient, ids: number[]): Promise<Ma
     if (eq.error || !Array.isArray(eq.data)) return m
     const previstos = new Map(((Array.isArray(pr.data) && !pr.error ? pr.data : []) as { trabajo_id: number; alcance_vigente: number | null }[])
       .map((x) => [Number(x.trabajo_id), x.alcance_vigente]))
-    for (const id of ids) m.set(id, { recogidos: 0, entregados: 0, por_entregar: 0, previstos: previstos.get(id) ?? null })
+    for (const id of ids) m.set(id, { recogidos: 0, entregados: 0, por_entregar: 0, en_taller: 0, previstos: previstos.get(id) ?? null })
     for (const f of eq.data as { trabajo_id: number; cantidad: number | null; situacion: string }[]) {
       const p = m.get(Number(f.trabajo_id)); if (!p) continue
       const n = Number(f.cantidad ?? 1)
       if (f.situacion !== 'EN_CLIENTE') p.recogidos += n
       if (f.situacion === 'ENTREGADO') p.entregados += n
-      if (f.situacion === 'TERMINADO' || f.situacion === 'PARCIAL') p.por_entregar += n
+      // Por entregar = lo que la pantalla de entrega deja elegir (TERMINADO); lo demás del taller, aparte (#362).
+      if (f.situacion === 'TERMINADO') p.por_entregar += n
+      if (f.situacion === 'RECOGIDO' || f.situacion === 'EN_TALLER' || f.situacion === 'PARCIAL') p.en_taller = (p.en_taller ?? 0) + n
     }
   } catch { /* sin el progreso, la parada sale como antes */ }
   return m

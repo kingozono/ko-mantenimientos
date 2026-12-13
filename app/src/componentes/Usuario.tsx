@@ -1,5 +1,4 @@
 import { useState } from 'react'
-import { Link } from 'react-router-dom'
 import { useSesion, type Rol } from '../lib/sesion'
 import { useCola } from '../lib/cola/ProveedorCola'
 import { borrarCopia } from '../lib/ruta'
@@ -60,7 +59,6 @@ export function Usuario() {
           </select>
         </label>
       )}
-      {esAdmin && <Link className="boton secundario" to="/simular-tecnico">Simular móvil</Link>}
       {/* #303: en el móvil del técnico se ve solo el icono (en la misma fila que el logo); se anuncia igual. */}
       <button className="cerrar-sesion" onClick={() => void cerrar()} disabled={cerrando || confirmar} title="Cerrar sesión">
         <Icono nombre="salir" /><span className="texto-cerrar-sesion">{cerrando ? 'Cerrando…' : 'Cerrar sesión'}</span>

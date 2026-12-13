@@ -56,24 +56,30 @@ export type EstadoRegistroParada =
   | { tipo: 'nada' }
   | { tipo: 'anotada' }
   | { tipo: 'registrada'; hechos: number; de: number | null; completa: boolean; pendiente: boolean; soloTaller?: boolean }
+  /** #362 (P1-05): entrega sin nada terminado y con trabajo aún en el taller (con o sin una entrega anotada en camino). */
+  | { tipo: 'taller'; pendiente: boolean }
 
 export function estadoRegistroParada(accion: 'RECOGIDA' | 'ENTREGA', progreso: ProgresoParada | undefined, anotadaSinEnviar: boolean): EstadoRegistroParada {
   const hechos = progreso ? (accion === 'RECOGIDA' ? progreso.recogidos : progreso.entregados) : 0
-  if (hechos === 0) return anotadaSinEnviar ? { tipo: 'anotada' } : { tipo: 'nada' }
+  // #362 (P1-05, dictamen R13 sobre 39e2bf9): en una entrega sin nada terminado y con trabajo en el taller no hay nada
+  // que entregar: nunca se ofrece «Registrar más», haya o no una entrega anotada en camino (su aviso se conserva).
+  const soloTaller = accion === 'ENTREGA' && !!progreso && progreso.por_entregar === 0 && (progreso.en_taller ?? 0) > 0
+  if (hechos === 0) {
+    if (soloTaller) return { tipo: 'taller', pendiente: anotadaSinEnviar }
+    return anotadaSinEnviar ? { tipo: 'anotada' } : { tipo: 'nada' }
+  }
   const de = accion === 'RECOGIDA'
     ? (progreso!.previstos != null ? Math.max(progreso!.previstos, hechos) : null)
     : hechos + progreso!.por_entregar + (progreso!.en_taller ?? 0)
-  // #362 (P1-05): en una entrega, si no queda nada terminado y sí trabajo en el taller, no se ofrece «Registrar más»
-  // (en la entrega no habría nada que elegir): lo que falta se termina antes en el taller.
-  const soloTaller = accion === 'ENTREGA' && !anotadaSinEnviar && progreso!.por_entregar === 0 && (progreso!.en_taller ?? 0) > 0
   // Lo pendiente de enviar NO se cuenta como confirmado: solo se avisa (P1 de #291).
   return { tipo: 'registrada', hechos, de, completa: !anotadaSinEnviar && de != null && hechos >= de, pendiente: anotadaSinEnviar,
     ...(soloTaller ? { soloTaller } : {}) }
 }
 
-export function textoRegistroParada(accion: 'RECOGIDA' | 'ENTREGA', e: Extract<EstadoRegistroParada, { tipo: 'registrada' | 'anotada' }>): string {
+export function textoRegistroParada(accion: 'RECOGIDA' | 'ENTREGA', e: Extract<EstadoRegistroParada, { tipo: 'registrada' | 'anotada' | 'taller' }>): string {
   const que = accion === 'RECOGIDA' ? 'Recogida' : 'Entrega'
   if (e.tipo === 'anotada') return `${que} anotada · pendiente de enviar`
+  if (e.tipo === 'taller') return `Nada terminado para entregar todavía${e.pendiente ? ' · una entrega anotada, pendiente de enviar' : ''}`
   const n = (x: number) => `${x} ${x === 1 ? 'equipo' : 'equipos'}`
   const base = `${que} registrada (${e.de != null ? `${e.hechos} de ${e.de}` : n(e.hechos)})`
   return e.pendiente ? `${base} · otra ${que.toLowerCase()} anotada, pendiente de enviar` : base

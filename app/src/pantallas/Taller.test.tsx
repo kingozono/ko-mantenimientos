@@ -1,6 +1,6 @@
 // Taller (#30) con datos ficticios: lista, terminar uno y dejar otro pendiente, bloques y rectificar.
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { act, render, screen, waitFor, within } from '@testing-library/react'
+import { act, cleanup, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { MemoryRouter } from 'react-router-dom'
 import { App } from '../App'
@@ -136,6 +136,18 @@ describe('Taller', () => {
     await screen.findByRole('article', { name: 'Trabajo 61' })
     expect(within(trabajo(61)).getByRole('link', { name: 'Recibir en taller trabajo 61' })).toHaveAttribute('href', '/trabajos/61/recogida')
     expect(within(trabajo(63)).queryByRole('link', { name: /Recibir en taller/ })).toBeNull()
+  })
+
+  it('#359 (P1-02): un recogido sin salida en curso avisa de confirmar la llegada; sin la vista, nada cambia', async () => {
+    const tablas = { ...tablasTaller(), v_recogidos_sin_salida: [{ trabajo_id: 61, tras_cierre: true }] }
+    montar({ tablas })
+    await screen.findByRole('article', { name: 'Trabajo 61' })
+    expect(within(trabajo(61)).getByText('Recogido después de cerrar la salida: confirma que ha llegado')).toBeInTheDocument()
+    expect(within(trabajo(61)).getByRole('link', { name: 'Recibir en taller trabajo 61' })).toBeInTheDocument()
+    cleanup()
+    montar()
+    await screen.findByRole('article', { name: 'Trabajo 61' })
+    expect(within(trabajo(61)).queryByText(/confirma que ha llegado/)).toBeNull()
   })
 
   it('#248: con equipos sin identificar, «Identificar equipos» lleva a la pantalla del trabajo; sin ellos, no sale', async () => {

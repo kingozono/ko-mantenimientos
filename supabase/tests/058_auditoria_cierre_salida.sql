@@ -1,0 +1,98 @@
+-- Auditoría 13/12, #359 (P0-05 y P1-02): cerrar una salida no mueve equipos de otra; lo recogido sin salida
+-- en curso queda a la vista para confirmar la llegada. Solo datos ficticios 9001.
+begin;
+create extension if not exists pgtap with schema extensions;
+select plan(20);
+insert into auth.users(id) values ('00000000-0000-0000-0000-000000058a01'), ('00000000-0000-0000-0000-000000058a02'),
+  ('00000000-0000-0000-0000-000000058a03');
+insert into public.usuarios(id,nombre,rol) values
+ ('00000000-0000-0000-0000-000000058a01','Oficina ficticia','oficina'),
+ ('00000000-0000-0000-0000-000000058a02','Técnico ficticio A','tecnico'),
+ ('00000000-0000-0000-0000-000000058a03','Técnico ficticio B','tecnico');
+insert into public.clientes(codigo_erp,nombre) values ('9001','Cliente ficticio');
+insert into public.centros(cliente_id,numero) select id,n from public.clientes cross join (values ('01'),('02'),('03'),('04')) x(n);
+insert into public.planes(id,centro_id,periodicidad_meses,nivel_detalle,cantidad_prevista)
+select '9001-'||c.numero||'-01',c.id,12,'CANTIDAD',1 from public.centros c;
+-- Plan 01: mantenimiento y reparación a la vez, cada uno con 1 equipo recogido.
+-- Plan 02: un mantenimiento recogido, con dos salidas sin trabajo asignado (ambigüedad).
+-- Plan 03: recogido sin ninguna salida (taller directo). Plan 04: se recogerá después de cerrar su salida.
+insert into public.trabajos(plan_id,tipo) values ('9001-01-01','MANTENIMIENTO'),('9001-01-01','REPARACION'),
+  ('9001-02-01','MANTENIMIENTO'),('9001-03-01','MANTENIMIENTO'),('9001-04-01','MANTENIMIENTO');
+insert into public.trabajo_equipos(trabajo_id,cantidad,situacion)
+select t.id,1,case when t.plan_id='9001-04-01' then 'EN_CLIENTE' else 'RECOGIDO' end from public.trabajos t;
+create temp table k(n text primary key, v bigint);
+insert into k select 'mant', id from public.trabajos where plan_id='9001-01-01' and tipo='MANTENIMIENTO';
+insert into k select 'rep',  id from public.trabajos where plan_id='9001-01-01' and tipo='REPARACION';
+insert into k select 'p2',   id from public.trabajos where plan_id='9001-02-01';
+insert into k select 'p4',   id from public.trabajos where plan_id='9001-04-01';
+create temp view sit as
+select t.plan_id, t.tipo, te.situacion from public.trabajo_equipos te join public.trabajos t on t.id=te.trabajo_id;
+grant select on sit, k to authenticated;
+
+-- Mismo día, dos técnicos: A sin trabajo asignado (plan 01), B con la reparación vinculada (en curso).
+insert into public.salidas(id,fecha,estado,tecnico_id) overriding system value values
+ (9201,date '2026-12-04','CONFIRMADA','00000000-0000-0000-0000-000000058a02'),
+ (9202,date '2026-12-04','EN_CURSO','00000000-0000-0000-0000-000000058a03'),
+ (9203,date '2026-12-04','CONFIRMADA','00000000-0000-0000-0000-000000058a02'),
+ (9204,date '2026-12-05','CONFIRMADA','00000000-0000-0000-0000-000000058a03'),
+ (9205,date '2026-12-03','ANULADA',null),
+ (9206,date '2026-12-06','CONFIRMADA',null),
+ (9207,date '2026-12-07','PREPARADA',null);
+insert into public.paradas(salida_id,plan_id,trabajo_id,orden,accion,confirmacion) values
+ (9201,'9001-01-01',null,1,'RECOGIDA','CONFIRMADA'),
+ (9202,'9001-01-01',(select v from k where n='rep'),1,'RECOGIDA','CONFIRMADA'),
+ (9203,'9001-02-01',null,1,'RECOGIDA','CONFIRMADA'),
+ (9204,'9001-02-01',null,1,'RECOGIDA','CONFIRMADA'),
+ -- Una salida anulada y una parada aplazada no reclaman nada.
+ (9205,'9001-01-01',null,1,'RECOGIDA','CONFIRMADA'),
+ (9207,'9001-01-01',(select v from k where n='mant'),1,'RECOGIDA','APLAZADA'),
+ (9206,'9001-04-01',null,1,'RECOGIDA','CONFIRMADA');
+
+select set_config('request.jwt.claims','{"sub":"00000000-0000-0000-0000-000000058a01","role":"authenticated"}',true);
+set local role authenticated;
+
+-- 1-5. P0-05 (caso de la auditoría): cerrar A solo trae el mantenimiento; la reparación de B sigue intacta.
+select is(public.fn_salida_cerrar('00000000-0000-4000-8000-000000058b01', 9201), 1, '1. cerrar A trae 1 equipo, no 2');
+select is((select situacion from sit where plan_id='9001-01-01' and tipo='MANTENIMIENTO'), 'EN_TALLER', '2. el mantenimiento de A llega al taller');
+select is((select situacion from sit where plan_id='9001-01-01' and tipo='REPARACION'), 'RECOGIDO', '3. la reparación de B no se mueve');
+select is((select datos->'sin_resolver' from public.eventos where tipo='salida_cerrar' and registro_id='9201'),
+  jsonb_build_array((select v from k where n='rep')), '4. el evento deja constancia del trabajo que reclamaba otra salida');
+select is(public.fn_salida_cerrar('00000000-0000-4000-8000-000000058b02', 9202), 1, '5. cerrar B trae su reparación');
+select is((select situacion from sit where plan_id='9001-01-01' and tipo='REPARACION'), 'EN_TALLER', '6. la reparación llega al cerrar B');
+
+-- 7-10. Dos salidas (días distintos) sin trabajo para el mismo plan: la primera no decide por la otra.
+select is(public.fn_salida_cerrar('00000000-0000-4000-8000-000000058b03', 9203), 0, '7. ambigüedad: no se mueve nada');
+select is((select situacion from sit where plan_id='9001-02-01'), 'RECOGIDO', '8. sigue recogido, de camino');
+select is((select datos->'sin_resolver' from public.eventos where tipo='salida_cerrar' and registro_id='9203'),
+  jsonb_build_array((select v from k where n='p2')), '9. y queda escrito como sin resolver');
+select is(public.fn_salida_cerrar('00000000-0000-4000-8000-000000058b04', 9204), 1, '10. al cerrar la otra salida, llega');
+
+-- 11. Reintento con la misma clave: devuelve lo mismo, sin otro evento.
+select is(public.fn_salida_cerrar('00000000-0000-4000-8000-000000058b01', 9201), 1, '11. el reintento devuelve lo mismo');
+reset role;
+select is((select count(*)::int from public.eventos where tipo='salida_cerrar'), 4, '12. un evento por cierre, sin duplicados');
+
+-- 13-20. P1-02: lo recogido sin salida en curso se ve para confirmar la llegada.
+select is((select count(*)::int from public.v_recogidos_sin_salida where plan_id='9001-03-01' and not tras_cierre), 1,
+  '13. recogido sin ninguna salida: a la vista');
+-- Cerrar la salida del plan 04 con su equipo aún en el cliente (cero equipos); la recogida llega después.
+set local role authenticated;
+select is(public.fn_salida_cerrar('00000000-0000-4000-8000-000000058b05', 9206), 0, '14. la salida se cierra con cero equipos');
+reset role;
+select is(public.fn_movil_enviar('00000000-0000-4000-8000-000000058c01', 'trabajo_recoger',
+  jsonb_build_object('trabajo_id', (select v from k where n='p4'), 'fecha', '2026-12-06'),
+  now(), '00000000-0000-0000-0000-000000058a02') ->> 'estado', 'APLICADA', '15. la recogida tardía se acepta (no se pierde)');
+select is((select situacion from sit where plan_id='9001-04-01'), 'RECOGIDO', '16. queda recogida, no llega sola al taller');
+select is((select tras_cierre from public.v_recogidos_sin_salida where plan_id='9001-04-01'), true,
+  '17. a la vista, marcada como recogida tras el cierre');
+select is((select count(*)::int from public.v_recogidos_sin_salida where plan_id in ('9001-01-01','9001-02-01')), 0,
+  '18. lo que ya llegó no aparece');
+-- Confirmar la llegada física con la operación existente: deja de aparecer.
+select is(public.fn_movil_enviar('00000000-0000-4000-8000-000000058c02', 'trabajo_equipo_situacion',
+  jsonb_build_object('trabajo_id', (select v from k where n='p4'),
+    'trabajo_equipo_id', (select te.id from public.trabajo_equipos te where te.trabajo_id=(select v from k where n='p4')),
+    'situacion', 'EN_TALLER', 'nota', 'Recibido en taller'),
+  now(), '00000000-0000-0000-0000-000000058a02') ->> 'estado', 'APLICADA', '19. el taller confirma la llegada');
+select is((select count(*)::int from public.v_recogidos_sin_salida where plan_id='9001-04-01'), 0, '20. y deja de aparecer');
+select * from finish();
+rollback;

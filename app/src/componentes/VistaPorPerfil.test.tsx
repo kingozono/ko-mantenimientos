@@ -33,7 +33,7 @@ describe('Vista por perfil (#252)', () => {
 
     await userEvent.selectOptions(screen.getByRole('combobox', { name: 'Ver la app como' }), 'oficina')
     expect(menu()).not.toContain('Ruta del día')
-    expect(menu()).toContain('Taller')            // #374: la oficina ve el tablero del taller
+    expect(menu()).not.toContain('Taller')        // #374: sin PC, la oficina conserva el menú anterior
     expect(menu()).toContain('Datos')
 
     await userEvent.click(screen.getByRole('button', { name: 'Volver a mi vista' }))

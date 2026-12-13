@@ -43,7 +43,7 @@ export function Taller({ cliente }: { cliente: SupabaseClient }) {
   if (sesion.tipo !== 'dentro') return <section><h1>Solo para el técnico</h1><p>Esta pantalla es del técnico (y de administración).</p></section>
   const rol: Rol = sesion.perfil.rol
   // #374 (PC B-2): la oficina ve el tablero del taller (el mismo de Equipos, solo lectura) y entrega desde «Por entregar».
-  if (rol === 'oficina') return <TallerTablero cliente={cliente} rol={rol} params={params} setParams={setParams} />
+  if (rol === 'oficina' && pc) return <TallerTablero cliente={cliente} rol={rol} params={params} setParams={setParams} />
   if (!haceDeTecnico(rol)) {
     return <section><h1>Solo para el técnico</h1><p>Esta pantalla es del técnico (y de administración).</p></section>
   }

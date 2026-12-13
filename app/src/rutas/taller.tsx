@@ -5,5 +5,5 @@ import type { RutaPantalla } from './tipos'
 // La propia pantalla decide qué ve cada perfil (y se monta de nuevo por usuario).
 export const rutas: RutaPantalla[] = [
   { ruta: 'taller', elemento: ({ cliente }) => <Taller cliente={cliente} />,
-    menu: { grupo: 'operativa', texto: 'Taller', orden: 55, para: 'todos', icono: 'llave', ayuda: 'Equipos en el taller: terminar, dejar pendiente o rectificar' } },
+    menu: { grupo: 'operativa', texto: 'Taller', orden: 55, para: 'campo_o_oficina_pc', icono: 'llave', ayuda: 'Equipos en el taller: terminar, dejar pendiente o rectificar' } },
 ]

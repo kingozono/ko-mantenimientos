@@ -4,12 +4,14 @@ import { NavLink, Outlet, useLocation } from 'react-router-dom'
 import { EstadoConexion } from './EstadoConexion'
 import { GRUPOS_MENU, MENU, veEnlace, type EnlaceMenu } from '../rutas/registro'
 import { Icono } from './ui/Icono'
+import { usePc } from '../lib/pantalla'
 import logo from '../assets/logo-king-ozono.png'
 
 export function Marco({ franja, derecha, oficina = false, tecnico = false, campo = tecnico }: { franja?: ReactNode; derecha?: ReactNode; oficina?: boolean; tecnico?: boolean; campo?: boolean }) {
   const marco = useRef<HTMLDivElement>(null)
   const nav = useRef<HTMLElement>(null)
   const { pathname } = useLocation()
+  const pc = usePc()
   useBarraInferior(tecnico, marco, nav, pathname)
   return (
     <div ref={marco} className={`marco${tecnico ? ' tecnico' : ''}`}>
@@ -21,7 +23,7 @@ export function Marco({ franja, derecha, oficina = false, tecnico = false, campo
         </span>
         <nav ref={nav} aria-label="Principal">
           {/* Los enlaces los declara cada pantalla en app/src/rutas/<pantalla>.tsx. */}
-          {MENU.filter((m) => veEnlace(m.para, { oficina, tecnico, campo })).map((m, i, lista) => (
+          {MENU.filter((m) => veEnlace(m.para, { oficina, tecnico, campo, pc })).map((m, i, lista) => (
             <EnlaceConApartado key={m.a} m={m} anterior={lista[i - 1]} tecnico={tecnico} />
           ))}
         </nav>

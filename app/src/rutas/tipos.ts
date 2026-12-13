@@ -10,7 +10,7 @@ export type ContextoRuta = { cliente: SupabaseClient; perfil: Perfil }
 
 /** Quién ve el enlace del menú. */
 /** 'campo': técnico y administración (trabajo de campo, ver haceDeTecnico). */
-export type ParaQuien = 'oficina' | 'tecnico' | 'no_tecnico' | 'todos' | 'campo'
+export type ParaQuien = 'oficina' | 'tecnico' | 'no_tecnico' | 'todos' | 'campo' | 'campo_o_oficina_pc'
 
 /** #374 (PC B-2): apartados del menú lateral del PC, en este orden. */
 export type GrupoMenu = 'planificacion' | 'operativa' | 'administracion'

@@ -2,7 +2,7 @@
 // Tres recorridos: Trabajos abiertos desde el menú; localizar un equipo por serie o pegatina; Taller → Por entregar.
 // Cada uno con oficina y con administración. Repositorio público: sin datos reales.
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { render, screen, waitFor, within } from '@testing-library/react'
+import { act, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { MemoryRouter } from 'react-router-dom'
 import { App } from '../App'
@@ -96,6 +96,58 @@ describe('#374 · PC B-2 (oficina y administración)', () => {
     expect(await screen.findByRole('heading', { name: 'Taller' })).toBeInTheDocument()
     expect(screen.queryByRole('group', { name: 'Tablero del taller' })).toBeNull()
   })
+})
+
+describe('#374 · cambio de anchura (matchMedia simulado)', () => {
+  afterEach(() => { vi.unstubAllGlobals() })
+
+  for (const rol of ['oficina', 'administracion', 'tecnico'] as const) {
+    it(`${rol} · PC → móvil → PC conserva su vista de Taller`, async () => {
+      let pc = true
+      const oyentes = new Set<() => void>()
+      vi.stubGlobal('matchMedia', (q: string) => ({
+        matches: pc && q.includes('1024'), media: q,
+        addEventListener: (_evento: string, aviso: () => void) => { oyentes.add(aviso) },
+        removeEventListener: (_evento: string, aviso: () => void) => { oyentes.delete(aviso) },
+      }))
+      const cambiar = (anchoPc: boolean) => act(() => {
+        pc = anchoPc
+        for (const aviso of [...oyentes]) aviso()
+      })
+      montar('/taller?vista=tablero&columna=entregar', rol)
+      const nav = await menu()
+      const tablero = () => screen.queryByRole('group', { name: 'Tablero del taller' })
+      const enlace = () => within(nav).queryByRole('link', { name: 'Taller' })
+      const vistas = () => screen.queryByRole('group', { name: 'Vista del taller' })
+      if (rol !== 'tecnico') {
+        expect(await screen.findByRole('group', { name: 'Tablero del taller' })).toBeInTheDocument()
+      } else {
+        expect(await screen.findByRole('heading', { name: 'Taller' })).toBeInTheDocument()
+        expect(tablero()).toBeNull()
+      }
+      expect(enlace()).toBeInTheDocument()
+      cambiar(false)
+      expect(tablero()).toBeNull()
+      expect(vistas()).toBeNull()
+      expect(screen.queryByRole('button', { name: /^Por entregar/ })).toBeNull()
+      if (rol === 'oficina') {
+        expect(enlace()).toBeNull()
+        expect(screen.getByRole('heading', { name: 'Solo para el técnico' })).toBeInTheDocument()
+      } else {
+        expect(enlace()).toBeInTheDocument()
+        expect(screen.getByRole('heading', { name: 'Taller' })).toBeInTheDocument()
+      }
+      cambiar(true)
+      expect(enlace()).toBeInTheDocument()
+      if (rol !== 'tecnico') {
+        expect(await screen.findByRole('group', { name: 'Tablero del taller' })).toBeInTheDocument()
+        expect(screen.getByRole('button', { name: /^Por entregar/ })).toHaveAttribute('aria-pressed', 'true')
+      } else {
+        expect(tablero()).toBeNull()
+        expect(vistas()).toBeNull()
+      }
+    })
+  }
 })
 
 describe('#374 · buscar por serie o pegatina', () => {

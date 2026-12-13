@@ -172,10 +172,11 @@ describe('Taller', () => {
     expect(within(screen.getByRole('navigation', { name: 'Principal' })).getByRole('link', { name: 'Taller' })).toBeInTheDocument()
   })
 
-  it('#374: la oficina no hace el trabajo del taller: ve el tablero (solo lectura)', async () => {
+  it('#374: oficina sin PC conserva el acceso anterior, incluso por URL directa', async () => {
     montar({}, 'oficina')
-    expect(await screen.findByRole('heading', { name: 'Taller' })).toBeInTheDocument()
-    expect(screen.queryByRole('heading', { name: 'Solo para el técnico' })).toBeNull()
+    expect(await screen.findByRole('heading', { name: 'Solo para el técnico' })).toBeInTheDocument()
+    expect(screen.queryByRole('group', { name: 'Tablero del taller' })).toBeNull()
+    expect(within(screen.getByRole('navigation', { name: 'Principal' })).queryByRole('link', { name: 'Taller' })).toBeNull()
     expect(screen.queryByRole('article', { name: 'Trabajo 61' })).toBeNull()
   })
 

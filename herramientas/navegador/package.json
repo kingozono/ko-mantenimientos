@@ -1,0 +1,8 @@
+{
+  "name": "ko-mto-recorridos-navegador",
+  "private": true,
+  "type": "module",
+  "description": "Recorridos de KO-MTO en Chrome/Chromium real contra el arnés local con datos ficticios 9001.",
+  "scripts": { "recorridos": "node recorridos_pc_b2.mjs" },
+  "dependencies": { "playwright-core": "1.66.0" }
+}

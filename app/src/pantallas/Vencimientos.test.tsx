@@ -1,7 +1,7 @@
-import { describe, expect, it } from 'vitest'
-import { cleanup, render, screen, within } from '@testing-library/react'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { act, cleanup, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { MemoryRouter } from 'react-router-dom'
+import { MemoryRouter, useNavigate } from 'react-router-dom'
 import { App } from '../App'
 import { clienteFalso } from '../pruebas/clienteFalso'
 import { CENTROS, VISTA, ZONAS } from '../pruebas/vencimientosFicticios'
@@ -156,7 +156,7 @@ describe('Pantalla de vencimientos', () => {
   it('el técnico no ve la pantalla ni el enlace', async () => {
     montar({ perfil: { nombre: 'Técnico ficticio', rol: 'tecnico', activo: true } })
     expect(await screen.findByRole('heading', { name: 'Solo para la oficina' })).toBeInTheDocument()
-    expect(screen.queryByRole('link', { name: 'Planes Mto' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('link', { name: 'Agenda Planes' })).not.toBeInTheDocument()
   })
 
   describe('casillas: Mayús + clic y «Marcar todo lo visible»', () => {
@@ -332,3 +332,371 @@ describe('Pantalla de vencimientos', () => {
   })
 })
 
+
+describe('#337 · Agenda Planes: vistas Meses y Trimestres', () => {
+  beforeEach(() => { vi.useFakeTimers({ toFake: ['Date'] }); vi.setSystemTime(new Date('2026-12-12T10:00:00Z')) })
+  afterEach(() => { vi.useRealTimers() })
+  const conPlanes = {
+    ...tablas,
+    planes: [
+      { id: '9001-01-01', fecha_programada: '2027-01-10', cantidad_prevista: 2 },  // programada: enero, no diciembre
+      { id: '9001-02-02', fecha_programada: null, cantidad_prevista: null },        // estimada (mayo), sin unidades
+    ],
+  }
+
+  it('menú «Agenda Planes»; Lista por defecto; Meses muestra 12 tarjetas con indicadores y desglose con enlaces', async () => {
+    montar({ tablas: conPlanes } as never)
+    expect(await screen.findByText('6 planes')).toBeInTheDocument()
+    expect(screen.getByRole('link', { name: 'Agenda Planes' })).toHaveAttribute('href', '/vencimientos')
+    expect(screen.getByRole('button', { name: 'Lista' })).toHaveAttribute('aria-pressed', 'true')
+    const u = userEvent.setup()
+    await u.click(screen.getByRole('button', { name: 'Meses' }))
+    await u.selectOptions(await screen.findByLabelText('Año'), '2027')
+    const meses = await screen.findByRole('list', { name: 'Meses de 2027' })
+    const tarjetas = within(meses).getAllByRole('button')
+    expect(tarjetas).toHaveLength(12)
+    expect(tarjetas[0]).toHaveTextContent('Enero')
+    expect(tarjetas[0]).toHaveTextContent(/Centros\s*1/)
+    expect(tarjetas[0]).toHaveTextContent(/Equipos\s*2/)
+    expect(tarjetas[0]).toHaveTextContent(/Importe previsto\s*Sin estimación \(1 sin importe\)/)
+    expect(tarjetas[1]).toHaveTextContent('Sin planes previstos')
+    expect(tarjetas[4]).toHaveTextContent(/Equipos\s*0 \(parcial\)/)
+    // Avisos: los vencidos no se arrastran y hay uno sin fecha
+    expect(screen.getByRole('note')).toHaveTextContent(/3 planes vencidos/)
+    expect(screen.getByRole('note')).toHaveTextContent(/1 sin fecha/)
+    await u.click(tarjetas[0])
+    expect(tarjetas[0]).toHaveAttribute('aria-expanded', 'true')
+    const desglose = screen.getByRole('region', { name: 'Planes de Enero 2027' })
+    expect(within(desglose).getByRole('link', { name: '9001-01-01' })).toHaveAttribute('href', '/planes/9001-01-01')
+    expect(within(desglose).getByText('Programada')).toBeInTheDocument()
+    expect(within(desglose).getByText('Sin importe')).toBeInTheDocument()
+    await u.click(within(desglose).getByRole('button', { name: 'Cerrar' }))
+    expect(screen.queryByRole('region', { name: /Planes de/ })).toBeNull()
+    expect(screen.getByLabelText('Año')).toHaveValue('2027')                 // se conserva el año y la vista
+  })
+
+  it('Trimestres: 4 tarjetas, T2 con el estimado de mayo; con teclado; los filtros se aplican también a la agenda', async () => {
+    montar({ tablas: conPlanes } as never, '/vencimientos?vista=trimestres&anio=2027')
+    const trimestres = await screen.findByRole('list', { name: 'Trimestres de 2027' })
+    const t = within(trimestres).getAllByRole('button')
+    expect(t.map((b) => b.textContent?.slice(0, 2))).toEqual(['T1', 'T2', 'T3', 'T4'])
+    expect(t[2]).toHaveTextContent('Sin planes previstos')
+    t[1].focus()
+    const u = userEvent.setup()
+    await u.keyboard('{Enter}')
+    const desglose = screen.getByRole('region', { name: 'Planes de T2 2027' })
+    expect(within(desglose).getByRole('link', { name: '9001-02-02' })).toBeInTheDocument()
+    expect(within(desglose).getByText('Estimada (vencimiento)')).toBeInTheDocument()
+    // Filtro de búsqueda compartido: los indicadores y la lista coinciden con lo filtrado
+    await u.type(screen.getByRole('searchbox'), '9001-01-01')
+    expect(within(screen.getByRole('list', { name: 'Trimestres de 2027' })).getAllByRole('button')[1]).toHaveTextContent('Sin planes previstos')
+    expect(screen.getByRole('region', { name: 'Planes de T2 2027' })).toHaveTextContent('Sin planes previstos.')
+    await u.click(screen.getByRole('button', { name: 'Quitar filtros' }))
+    expect(screen.getByRole('list', { name: 'Trimestres de 2027' })).toBeInTheDocument()   // se conservan vista y año
+  })
+})
+
+describe('#345 · Agenda Planes: mover visitas y sugerencias por zona', () => {
+  beforeEach(() => { vi.useFakeTimers({ toFake: ['Date'] }); vi.setSystemTime(new Date('2026-12-12T10:00:00Z')) })
+  afterEach(() => { vi.useRealTimers() })
+  type Plan = { id: string; fecha_programada: string | null; cantidad_prevista: number | null }
+  const conPlanes = (planes: Plan[], centros = CENTROS) => ({ ...tablas, centros, planes })
+  const editarPlanes = (planes: Plan[]) => async (fn: string, a: Record<string, unknown>) => {
+    if (fn === 'fn_dato_editar') Object.assign(planes.find((p) => p.id === a.p_registro)!, a.p_cambios as object)
+    return { data: '1', error: null, status: 200 }
+  }
+  const editadas = (f: ReturnType<typeof clienteFalso>) =>
+    f.rpc.mock.calls.filter(([n]) => n === 'fn_dato_editar').map(([, a]) => a as Record<string, unknown>)
+
+  it('administración mueve la próxima visita: aviso en rojo si pasa del vencimiento, guarda la fecha programada y la agenda se actualiza', async () => {
+    const planes: Plan[] = [{ id: '9001-01-01', fecha_programada: '2027-01-10', cantidad_prevista: 2 }, { id: '9001-02-02', fecha_programada: null, cantidad_prevista: 1 }]
+    const f = montar({ tablas: conPlanes(planes), rpc: editarPlanes(planes) } as never, '/vencimientos?vista=meses&anio=2027&periodo=4')
+    const desglose = await screen.findByRole('region', { name: 'Planes de Mayo 2027' })
+    const u = userEvent.setup()
+    await u.click(within(desglose).getByRole('button', { name: 'Mover 9001-02-02 a otro día' }))
+    const grupo = within(desglose).getByRole('group', { name: 'Mover 9001-02-02' })
+    const fecha = within(grupo).getByLabelText('Nueva fecha')
+    await u.clear(fecha); await u.type(fecha, '2027-06-15')
+    expect(within(grupo).getByRole('alert')).toHaveTextContent('Pasa del vencimiento (01/05/2027)')
+    await u.click(within(grupo).getByRole('button', { name: 'Guardar' }))
+    const meses = screen.getByRole('list', { name: 'Meses de 2027' })
+    await waitFor(() => expect(within(meses).getAllByRole('button')[5]).toHaveTextContent(/Visitas\s*1/))
+    expect(within(meses).getAllByRole('button')[4]).toHaveTextContent('Sin planes previstos')
+    expect(editadas(f)).toEqual([{ p_clave: expect.any(String), p_tabla: 'planes', p_registro: '9001-02-02',
+      p_cambios: { fecha_programada: '2027-06-15' }, p_antes: { fecha_programada: null } }])
+  })
+
+  it('las proyecciones no se mueven todavía y una fecha anterior a hoy no se puede guardar', async () => {
+    const planes: Plan[] = [{ id: '9001-02-02', fecha_programada: null, cantidad_prevista: 1 }]
+    montar({ tablas: conPlanes(planes), rpc: editarPlanes(planes) } as never, '/vencimientos?vista=meses&anio=2027&periodo=4')
+    const desglose = await screen.findByRole('region', { name: 'Planes de Mayo 2027' })
+    const u = userEvent.setup()
+    await u.click(within(desglose).getByRole('button', { name: 'Mover 9001-02-02 a otro día' }))
+    const grupo = within(desglose).getByRole('group', { name: 'Mover 9001-02-02' })
+    await u.clear(within(grupo).getByLabelText('Nueva fecha')); await u.type(within(grupo).getByLabelText('Nueva fecha'), '2026-12-01')
+    expect(within(grupo).getByText('No puede ser anterior a hoy.')).toBeInTheDocument()
+    expect(within(grupo).getByRole('button', { name: 'Guardar' })).toBeDisabled()
+  })
+
+  it('sugerencia por zona: lleva la visita suelta al mes vecino de la misma zona y solo se mueve al pulsar «Mover»', async () => {
+    const planes: Plan[] = [{ id: '9001-01-01', fecha_programada: '2027-04-20', cantidad_prevista: 2 }, { id: '9001-02-02', fecha_programada: null, cantidad_prevista: 1 }]
+    const centros = CENTROS.map((c) => (c.id === 2 ? { ...c, zona_codigo: '48.01.02' } : c))
+    const f = montar({ tablas: conPlanes(planes, centros), rpc: editarPlanes(planes) } as never, '/vencimientos?vista=meses&anio=2027')
+    const u = userEvent.setup()
+    await u.click(await screen.findByText(/Sugerencias para juntar salidas por zona \(1\)/))
+    const sug = screen.getByRole('list', { name: 'Sugerencias por zona' })
+    expect(sug).toHaveTextContent('mover 1 visita de mayo a abril (allí ya hay 1), el 20/04/2027. Planes: 9001-02-02.')
+    expect(editadas(f)).toEqual([])
+    await u.click(within(sug).getByRole('button', { name: 'Mover' }))
+    await waitFor(() => expect(editadas(f)).toHaveLength(1))
+    expect(editadas(f)[0]).toMatchObject({ p_registro: '9001-02-02', p_cambios: { fecha_programada: '2027-04-20' } })
+    await waitFor(() => expect(within(screen.getByRole('list', { name: 'Meses de 2027' })).getAllByRole('button')[3]).toHaveTextContent(/Visitas\s*2/))
+  })
+
+  it('P1: guardado parcial de una sugerencia con dos visitas; se actualiza, lo dice y el reintento solo manda lo pendiente', async () => {
+    const planes: Plan[] = [
+      { id: '9001-01-01', fecha_programada: '2027-04-05', cantidad_prevista: 1 }, { id: '9001-01-02', fecha_programada: '2027-04-06', cantidad_prevista: 1 },
+      { id: '9001-02-01', fecha_programada: '2027-04-07', cantidad_prevista: 1 }, { id: '9001-02-02', fecha_programada: null, cantidad_prevista: 1 },
+      { id: '9001-03-01', fecha_programada: '2027-05-10', cantidad_prevista: 1 }, { id: '9001-03-02', fecha_programada: null, cantidad_prevista: 1 },
+    ]
+    const centros = CENTROS.map((c) => ({ ...c, zona_codigo: '48.01.02' }))
+    let fallar = true
+    const f = montar({ tablas: conPlanes(planes, centros), rpc: async (fn: string, a: Record<string, unknown>) => {
+      if (fn === 'fn_dato_editar' && a.p_registro === '9001-03-01' && fallar) { fallar = false; return { data: null, error: { message: 'Error ficticio del servidor' }, status: 500 } }
+      return editarPlanes(planes)(fn, a)
+    } } as never, '/vencimientos?vista=meses&anio=2027')
+    const u = userEvent.setup()
+    await u.click(await screen.findByText(/Sugerencias para juntar salidas por zona \(1\)/))
+    const sug = screen.getByRole('list', { name: 'Sugerencias por zona' })
+    expect(sug).toHaveTextContent('mover 2 visitas de mayo a abril (allí ya hay 3), el 07/04/2027. Planes: 9001-02-02, 9001-03-01.')
+    await u.click(within(sug).getByRole('button', { name: 'Mover' }))
+    expect(await within(sug).findByText(/^Movidas: 9001-02-02\. Sin mover: 9001-03-01\. 9001-03-01: .* solo se reintenta lo pendiente\.$/)).toHaveAttribute('role', 'alert')
+    // La agenda refleja lo ya movido: abril 4, mayo 1
+    const meses = screen.getByRole('list', { name: 'Meses de 2027' })
+    await waitFor(() => expect(within(meses).getAllByRole('button')[3]).toHaveTextContent(/Visitas\s*4/))
+    await waitFor(() => expect(sug).toHaveTextContent('Planes: 9001-03-01.'))
+    await u.click(within(sug).getByRole('button', { name: 'Mover' }))
+    await waitFor(() => expect(within(meses).getAllByRole('button')[3]).toHaveTextContent(/Visitas\s*5/))
+    expect(editadas(f).map((a) => a.p_registro)).toEqual(['9001-02-02', '9001-03-01', '9001-03-01'])
+    expect(planes.find((p) => p.id === '9001-02-02')!.fecha_programada).toBe('2027-04-07')
+  })
+
+  it('oficina ve la agenda sin «Mover a…» ni sugerencias', async () => {
+    const planes: Plan[] = [{ id: '9001-02-02', fecha_programada: null, cantidad_prevista: 1 }]
+    montar({ tablas: conPlanes(planes), perfil: { nombre: 'Oficina ficticia', rol: 'oficina', activo: true } } as never, '/vencimientos?vista=meses&anio=2027&periodo=4')
+    const desglose = await screen.findByRole('region', { name: 'Planes de Mayo 2027' })
+    expect(within(desglose).queryByRole('button', { name: /Mover/ })).toBeNull()
+    expect(screen.queryByText(/Sugerencias para juntar/)).toBeNull()
+  })
+})
+
+describe('#344 · fila compacta y cifras que llevan a la Lista filtrada', () => {
+  // Datos ficticios: días respecto a hoy ya calculados como los da v_vencimientos.
+  const vista = [
+    { ...VISTA[0], plan_id: '9001-21-01', centro_id: 1, dias: 0, estado: 'PRÓXIMO', prioridad: 'P2' },
+    { ...VISTA[0], plan_id: '9001-21-02', centro_id: 1, dias: 7, estado: 'PRÓXIMO', prioridad: 'P2' },
+    { ...VISTA[0], plan_id: '9001-21-03', centro_id: 2, dias: 8, estado: 'PRÓXIMO', prioridad: 'P3' },
+    { ...VISTA[0], plan_id: '9001-21-04', centro_id: 2, dias: -1, estado: 'VENCIDO', prioridad: 'P1' },
+    { ...VISTA[0], plan_id: '9001-21-05', centro_id: 3, dias: 3, estado: 'VENCIDO', prioridad: 'P1', reclama: true },
+    { ...VISTA[0], plan_id: '9001-21-06', centro_id: 3, dias: 2, estado: 'PENDIENTE DE RESULTADO', prioridad: null },
+  ]
+  const tablasD = { ...tablas, v_vencimientos: vista }
+  const cifra = (texto: string) => within(screen.getByRole('list', { name: 'Resumen de vencimientos' })).getByRole('link', { name: new RegExp(`^${texto}`) })
+
+  it('«Vencen en 7 días»: de hoy a 7 inclusive y sin vencidos; desde Meses pasa a Lista, quita filtros previos y se puede quitar', async () => {
+    montar({ tablas: tablasD } as never, '/vencimientos?vista=meses&anio=2027&buscar=9001-21-03&en_marcha=ocultar&zona=48.02')
+    await screen.findByRole('list', { name: 'Resumen de vencimientos' })
+    expect(cifra('Vencen en 7 días')).toHaveTextContent(/Vencen en 7 días\s*3/)
+    const u = userEvent.setup()
+    await u.click(cifra('Vencen en 7 días'))
+    expect(screen.getByRole('button', { name: 'Lista' })).toHaveAttribute('aria-pressed', 'true')
+    expect(screen.queryByLabelText('Año')).toBeNull()
+    expect(planesEnPantalla()).toEqual(expect.arrayContaining(['9001-21-01', '9001-21-02', '9001-21-06']))
+    expect(planesEnPantalla()).toHaveLength(3)
+    expect(screen.getByRole('searchbox')).toHaveValue('')
+    expect(cifra('Vencen en 7 días')).toHaveAttribute('aria-current', 'true')
+    expect(screen.getByRole('status')).toHaveTextContent('Solo los que vencen de hoy a 7 días (sin los vencidos).')
+    await u.click(screen.getByRole('button', { name: 'Quitar este filtro' }))
+    expect(planesEnPantalla()).toHaveLength(6)
+    expect(cifra('Vencen en 7 días')).not.toHaveAttribute('aria-current')
+  })
+
+  it('Vencidos, P1 y Reclaman: cada una enseña los planes que cuenta; con teclado', async () => {
+    montar({ tablas: tablasD } as never, '/vencimientos?vista=trimestres&prioridad=P3')
+    await screen.findByRole('list', { name: 'Resumen de vencimientos' })
+    const u = userEvent.setup()
+    for (const [texto, n, planes] of [
+      ['Vencidos', 2, ['9001-21-04', '9001-21-05']],
+      ['Prioridad P1', 2, ['9001-21-04', '9001-21-05']],
+      ['Reclaman', 1, ['9001-21-05']],
+    ] as const) {
+      expect(cifra(texto)).toHaveTextContent(new RegExp(`${texto}\\s*${n}`))
+      cifra(texto).focus()
+      await u.keyboard('{Enter}')
+      expect(screen.getByRole('button', { name: 'Lista' })).toHaveAttribute('aria-pressed', 'true')
+      expect([...planesEnPantalla()].sort()).toEqual([...planes])
+      expect(cifra(texto)).toHaveAttribute('aria-current', 'true')
+    }
+    // Reclaman deja marcada la casilla, que sigue filtrando igual
+    const casilla = screen.getByRole('checkbox', { name: 'Solo los que reclaman' })
+    expect(casilla).toBeChecked()
+    await u.click(casilla)
+    expect(planesEnPantalla()).toHaveLength(6)
+  })
+
+  it('fila compacta: vista, año (solo en Meses y Trimestres) y las dos casillas juntas; el panel de Inicio usa los mismos enlaces', async () => {
+    montar({ tablas: tablasD } as never, '/vencimientos?vista=meses')
+    await screen.findByRole('list', { name: 'Resumen de vencimientos' })
+    const fila = screen.getByRole('group', { name: 'Vista' }).closest('.fila-vista') as HTMLElement
+    expect(within(fila).getByLabelText('Año')).toBeInTheDocument()
+    expect(within(fila).getByRole('checkbox', { name: 'Solo los que reclaman' })).toBeInTheDocument()
+    const u = userEvent.setup()
+    await u.click(within(fila).getByRole('checkbox', { name: 'Solo los que reclaman' }))
+    expect(screen.getByText(/1 de 6 planes en la agenda/)).toBeInTheDocument()
+    await u.click(within(fila).getByRole('button', { name: 'Lista' }))
+    expect(within(fila).queryByLabelText('Año')).toBeNull()
+    expect(within(fila).getByRole('checkbox', { name: 'Solo los que reclaman' })).toBeChecked()
+    expect(planesEnPantalla()).toEqual(['9001-21-05'])
+  })
+})
+
+describe('#355 · selectores de plazo y prioridad en las tarjetas (PC)', () => {
+  beforeEach(() => { vi.stubGlobal('matchMedia', (q: string) => ({ matches: q.includes('1024'), media: q, addEventListener() {}, removeEventListener() {} })) })
+  afterEach(() => { vi.unstubAllGlobals() })
+  // Límites de días y prioridades ficticios (días ya calculados como los da v_vencimientos)
+  const d = (n: number, dias: number, prioridad: string | null, estado = 'PRÓXIMO') =>
+    ({ ...VISTA[0], plan_id: `9001-31-${String(n).padStart(2, '0')}`, centro_id: 1, dias, prioridad, estado })
+  const vista = [
+    d(1, 0, 'P1'), d(2, 7, 'P2'), d(3, 8, 'P3'), d(4, 14, 'P4'), d(5, 15, null), d(6, 30, 'P2'), d(7, 31, 'P1'),
+    d(8, -1, 'P1', 'VENCIDO'), d(9, 5, 'P3', 'VENCIDO'),
+  ]
+  const tablasD = { ...tablas, v_vencimientos: vista }
+  const cifra = (re: RegExp) => within(screen.getByRole('list', { name: 'Resumen de vencimientos' })).getByRole('link', { name: re })
+  const valor = (el: HTMLElement) => Number(el.querySelector('.cifra-valor')!.textContent)
+
+  it.each([
+    ['1 semana', 7, ['01', '02']], ['2 semanas', 14, ['01', '02', '03', '04']], ['1 mes (30 días)', 30, ['01', '02', '03', '04', '05', '06']],
+  ] as const)('plazo «%s»: de hoy a %i días inclusive, sin vencidos; recalcula sin navegar y la Lista enseña lo mismo', async (opcion, dias, planes) => {
+    montar({ tablas: tablasD } as never, '/vencimientos?vista=meses&anio=2027')
+    await screen.findByRole('list', { name: 'Resumen de vencimientos' })
+    const u = userEvent.setup()
+    await u.selectOptions(screen.getByLabelText('Plazo de «Vencen en»'), opcion)
+    const tarjeta = cifra(/^Vencen en/)
+    expect(tarjeta).toHaveTextContent(`Vencen en ${dias} días`)
+    expect(valor(tarjeta)).toBe(planes.length)
+    expect(screen.getByRole('button', { name: 'Meses' })).toHaveAttribute('aria-pressed', 'true')   // no ha navegado
+    await u.click(tarjeta)
+    expect(screen.getByRole('button', { name: 'Lista' })).toHaveAttribute('aria-pressed', 'true')
+    expect([...planesEnPantalla()].sort()).toEqual(planes.map((n) => `9001-31-${n}`))
+    expect(cifra(/^Vencen en/)).toHaveAttribute('aria-current', 'true')
+    expect(screen.getByLabelText('Plazo de «Vencen en»')).toHaveValue(String(dias))              // se conserva
+  })
+
+  it.each([
+    ['P1', 1, ['01', '07', '08']], ['P1 + P2', 2, ['01', '02', '06', '07', '08']], ['P1 + P2 + P3', 3, ['01', '02', '03', '06', '07', '08', '09']],
+  ] as const)('prioridad «%s»: acumulada, sin P4 ni sin prioridad; la Lista enseña lo mismo (con teclado)', async (opcion, _n, planes) => {
+    montar({ tablas: tablasD } as never)
+    await screen.findByRole('list', { name: 'Resumen de vencimientos' })
+    const u = userEvent.setup()
+    await u.selectOptions(screen.getByLabelText('Prioridades que cuenta'), opcion)
+    const tarjeta = cifra(/^Prioridad/)
+    expect(tarjeta).toHaveTextContent(`Prioridad ${opcion}`)
+    expect(valor(tarjeta)).toBe(planes.length)
+    tarjeta.focus()
+    await u.keyboard('{Enter}')
+    expect([...planesEnPantalla()].sort()).toEqual(planes.map((n) => `9001-31-${n}`))
+    expect(cifra(/^Prioridad/)).toHaveAttribute('aria-current', 'true')
+  })
+
+  it('el selector no está dentro del enlace; con Tab se llega del enlace a su selector; Vencidos y Reclaman siguen igual', async () => {
+    montar({ tablas: tablasD } as never)
+    await screen.findByRole('list', { name: 'Resumen de vencimientos' })
+    const plazo = screen.getByLabelText('Plazo de «Vencen en»')
+    expect(plazo.closest('a')).toBeNull()
+    cifra(/^Vencen en/).focus()
+    const u = userEvent.setup()
+    await u.tab()
+    expect(document.activeElement).toBe(plazo)
+    expect(cifra(/^Vencidos/)).toHaveAttribute('href', '/vencimientos?estado=VENCIDO')
+    expect(valor(cifra(/^Vencidos/))).toBe(2)
+    expect(cifra(/^Reclaman/)).toHaveAttribute('href', '/vencimientos?reclama=1')
+    expect(screen.getAllByRole('combobox', { name: /Plazo|Prioridades que cuenta/ })).toHaveLength(2)
+  })
+
+  // P1 de revisión sobre 3d6ce77: Atrás/Adelante vuelven a poner selector, cifra y Lista según la dirección recuperada.
+  function montarConHistorial(ruta: string) {
+    let ir: ((n: number) => void) | null = null
+    function Historial() { const navegar = useNavigate(); ir = (n) => navegar(n); return null }
+    const f = clienteFalso({ sesionInicial: true, tablas: tablasD } as never)
+    render(<MemoryRouter initialEntries={[ruta]}><Historial /><App config={configOk} cliente={f.cliente} /></MemoryRouter>)
+    return (n: number) => act(() => ir!(n))
+  }
+  const lista = () => [...planesEnPantalla()].sort()
+  const P = (...n: string[]) => n.map((x) => `9001-31-${x}`)
+
+  it('plazo: ?dias=7 → elegir 30 (sin navegar) → pulsar la tarjeta → Atrás vuelve a 7 → Adelante a 30; y a la dirección sin parámetro', async () => {
+    const ir = montarConHistorial('/vencimientos')
+    await screen.findByRole('list', { name: 'Resumen de vencimientos' })
+    const u = userEvent.setup()
+    await u.click(cifra(/^Vencen en/))                                      // /vencimientos?dias=7
+    expect(lista()).toEqual(P('01', '02'))
+    await u.selectOptions(screen.getByLabelText('Plazo de «Vencen en»'), '1 mes (30 días)')
+    expect(cifra(/^Vencen en/)).toHaveTextContent(/Vencen en 30 días\s*6/)
+    expect(lista()).toEqual(P('01', '02'))                                  // no ha navegado: la Lista sigue en 7
+    await u.type(screen.getByRole('searchbox'), '9001')                    // otro filtro: se conserva el ajuste local
+    expect(screen.getByLabelText('Plazo de «Vencen en»')).toHaveValue('30')
+    await u.clear(screen.getByRole('searchbox'))
+    await u.click(cifra(/^Vencen en/))                                      // /vencimientos?dias=30
+    expect(lista()).toEqual(P('01', '02', '03', '04', '05', '06'))
+    ir(-1)                                                                  // Atrás: ?dias=7
+    expect(screen.getByLabelText('Plazo de «Vencen en»')).toHaveValue('7')
+    expect(cifra(/^Vencen en/)).toHaveTextContent(/Vencen en 7 días\s*2/)
+    expect(cifra(/^Vencen en/)).toHaveAttribute('aria-current', 'true')
+    expect(lista()).toEqual(P('01', '02'))
+    ir(1)                                                                   // Adelante: ?dias=30
+    expect(screen.getByLabelText('Plazo de «Vencen en»')).toHaveValue('30')
+    expect(cifra(/^Vencen en/)).toHaveTextContent(/Vencen en 30 días\s*6/)
+    expect(lista()).toEqual(P('01', '02', '03', '04', '05', '06'))
+    ir(-1); ir(-1)                                                          // hasta la dirección sin parámetro
+    expect(screen.getByLabelText('Plazo de «Vencen en»')).toHaveValue('7')
+    expect(cifra(/^Vencen en/)).toHaveTextContent(/Vencen en 7 días\s*2/)
+    expect(cifra(/^Vencen en/)).not.toHaveAttribute('aria-current')
+    expect(lista()).toHaveLength(9)                                         // sin filtro: todos
+  })
+
+  it('prioridad acumulada: elegir P1 + P2 y pulsar → Atrás a la dirección sin parámetro (P1) → Adelante (P1 + P2)', async () => {
+    const ir = montarConHistorial('/vencimientos')
+    await screen.findByRole('list', { name: 'Resumen de vencimientos' })
+    const u = userEvent.setup()
+    await u.selectOptions(screen.getByLabelText('Prioridades que cuenta'), 'P1 + P2')
+    expect(lista()).toHaveLength(9)                                         // sin navegar
+    await u.click(cifra(/^Prioridad/))                                      // ?prioridad=P1,P2
+    expect(lista()).toEqual(P('01', '02', '06', '07', '08'))
+    await u.selectOptions(screen.getByLabelText('Prioridades que cuenta'), 'P1 + P2 + P3')
+    await u.click(cifra(/^Prioridad/))                                      // ?prioridad=P1,P2,P3
+    expect(lista()).toEqual(P('01', '02', '03', '06', '07', '08', '09'))
+    ir(-1)                                                                  // Atrás: P1,P2
+    expect(screen.getByLabelText('Prioridades que cuenta')).toHaveValue('2')
+    expect(cifra(/^Prioridad/)).toHaveTextContent(/Prioridad P1 \+ P2\s*5/)
+    expect(lista()).toEqual(P('01', '02', '06', '07', '08'))
+    ir(-1)                                                                  // Atrás: sin parámetro
+    expect(screen.getByLabelText('Prioridades que cuenta')).toHaveValue('1')
+    expect(cifra(/^Prioridad/)).toHaveTextContent(/Prioridad P1\s*3/)
+    expect(lista()).toHaveLength(9)
+    ir(1)                                                                   // Adelante: P1,P2
+    expect(screen.getByLabelText('Prioridades que cuenta')).toHaveValue('2')
+    expect(cifra(/^Prioridad/)).toHaveTextContent(/Prioridad P1 \+ P2\s*5/)
+    expect(cifra(/^Prioridad/)).toHaveAttribute('aria-current', 'true')
+    expect(lista()).toEqual(P('01', '02', '06', '07', '08'))
+  })
+
+  it('en el móvil no hay selectores: 7 días y P1, como antes', async () => {
+    vi.stubGlobal('matchMedia', (q: string) => ({ matches: false, media: q, addEventListener() {}, removeEventListener() {} }))
+    montar({ tablas: tablasD } as never)
+    await screen.findByRole('list', { name: 'Resumen de vencimientos' })
+    expect(screen.queryByLabelText('Plazo de «Vencen en»')).toBeNull()
+    expect(screen.queryByLabelText('Prioridades que cuenta')).toBeNull()
+    expect(cifra(/^Vencen en/)).toHaveTextContent(/Vencen en 7 días\s*2/)
+    expect(cifra(/^Prioridad/)).toHaveTextContent(/Prioridad P1\s*3/)
+  })
+})

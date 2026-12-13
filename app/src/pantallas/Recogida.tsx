@@ -12,7 +12,8 @@ import { hoyEnEspana } from '../lib/salidas'
 import { CambiarEquipo } from '../componentes/CambiarEquipo'
 import { IntervencionEquipo } from '../componentes/ConfiguracionEquipo'
 import { FotosRegistro } from '../componentes/FotosRegistro'
-import { FirmaCliente, TEXTO_RECOGIDA_MANTENIMIENTO, type LineaJustificante, type ResultadoFirma } from '../componentes/FirmaCliente'
+import { FirmaCliente, TEXTO_RECOGIDA_MANTENIMIENTO, textoAcreditado, type LineaJustificante, type ResultadoFirma } from '../componentes/FirmaCliente'
+import { useFirmaDisponible } from '../lib/firmaDisponible'
 import { JustificantesTrabajo } from '../componentes/JustificantesTrabajo'
 import { RecuperarJustificante } from '../componentes/RecuperarJustificante'
 import { marcarPendiente, quitarPendiente, textoFalloJustificante } from '../lib/cola/justificantePendiente'
@@ -62,12 +63,14 @@ function PantallaRecogida({ cliente, trabajoId, usuarioId, soloRecibir = false }
   soloRecibir?: boolean
 }) {
   const { anotaciones, anotar, anotarJustificante } = useCola()
+  const firmaDisponible = useFirmaDisponible(cliente)   // #322: sin servidor compatible no se ofrece la firma
   const [firmando, setFirmando] = useState(false)
   // P1 de «Revisión Firma 322» sobre b0d5438: lo que firma el cliente es una instantánea fijada al empezar la firma.
   // Se enseña y se guarda exactamente esa. Administración (12/12): la firma es para dar buena imagen, no debe bloquear:
   // si mientras firma cambia lo que se recogería, se avisa y se puede confirmar igual (queda lo que vio el cliente)
   // o pedir una firma nueva. Las diferencias con el registro se ven después en «Justificantes».
-  const [foto, setFoto] = useState<{ lineas: LineaJustificante[]; unidades: number; filas: number[]; huella: string; vez: number; texto?: string } | null>(null)
+  const [foto, setFoto] = useState<{ lineas: LineaJustificante[]; unidades: number; filas: number[]; huella: string; vez: number; texto?: string
+    seleccion?: { fila: number; cantidad: number }[] } | null>(null)
   const [estado, setEstado] = useState<Estado>({ tipo: 'cargando' })
   const [aviso, setAviso] = useState<string | null>(null)
   const [error, setError] = useState<string | null>(null)
@@ -193,10 +196,16 @@ function PantallaRecogida({ cliente, trabajoId, usuarioId, soloRecibir = false }
     }
   }
 
+  // P0-04 (auditoría 13/12, #358): la recogida dice qué filas vio el técnico en el cliente (y con qué cantidad). El
+  // servidor recoge solo esas; si al llegar ya no coinciden (ampliación, reducción, división), queda para la oficina.
+  // Sin datos del trabajo (sin cobertura y sin copia) va como antes, sin selección.
+  const seleccionRecogida = trabajo
+    ? { filas: trabajo.filas.filter((f) => f.situacion === 'EN_CLIENTE').map((f) => ({ fila: f.id, cantidad: f.cantidad })) }
+    : {}
   const texto = (m: string | null, s: string | null) => `${m ?? 'Equipo'}${s ? ` · ${esPegatina(s) ? textoSerie(s) : `nº ${s}`}` : ''}`
 
   const recoger = () => hacer(
-    () => anotar('trabajo_recoger', { trabajo_id: trabajoId, fecha: hoyEnEspana() }, `Recogida · ${etiqueta}`),
+    () => anotar('trabajo_recoger', { trabajo_id: trabajoId, fecha: hoyEnEspana(), ...seleccionRecogida }, `Recogida · ${etiqueta}`),
     'Recogida anotada. Se envía sola en cuanto haya cobertura.',
   )
 
@@ -216,17 +225,19 @@ function PantallaRecogida({ cliente, trabajoId, usuarioId, soloRecibir = false }
   // El texto que se enseña también queda fijado en la instantánea (y en el pendiente, si falla guardar el justificante).
   const textoRecogida = trabajo?.tipo === 'MANTENIMIENTO' ? TEXTO_RECOGIDA_MANTENIMIENTO : undefined
   const fijarFoto = () => setFoto((f) => ({ lineas: lineasRecogida, unidades: unidadesRecogida, filas: filasRecogida, huella: huellaRecogida,
-    vez: (f?.vez ?? 0) + 1, texto: textoRecogida }))
+    vez: (f?.vez ?? 0) + 1, texto: textoRecogida, ...('filas' in seleccionRecogida ? { seleccion: seleccionRecogida.filas } : {}) }))
   const fotoCaducada = firmando && foto != null && foto.huella !== huellaRecogida
   const recogerConJustificante = ({ firma, motivo, cantidad }: ResultadoFirma) => hacer(async () => {
     if (!foto) throw new Error('No hay lista fijada para la firma: vuelve a pulsar «Registrar recogida».')
-    const op = await anotar('trabajo_recoger', { trabajo_id: trabajoId, fecha: hoyEnEspana() }, `Recogida · ${etiqueta}`)
+    // P0-04 (#358): la selección es la de la instantánea que vio el cliente, la misma que lista el justificante.
+    const op = await anotar('trabajo_recoger', { trabajo_id: trabajoId, fecha: hoyEnEspana(), ...(foto.seleccion ? { filas: foto.seleccion } : {}) },
+      `Recogida · ${etiqueta}`)
     setFirmando(false)
     const datos = { operacion: op, trabajo_id: trabajoId, tipo: 'RECOGIDA' as const, filas: foto.filas, cantidad }
     // #322: si falla solo el guardado del justificante, queda constancia para volver a firmar sin repetir la recogida.
     marcarPendiente({ datos, lineas: foto.lineas, etiqueta, ...(foto.texto ? { texto: foto.texto } : {}) })
     try {
-      await anotarJustificante({ ...datos, motivo, vistos: foto.lineas }, firma, `Justificante de recogida (${firma ? 'firmado' : 'sin firma'}) · ${etiqueta}`)
+      await anotarJustificante({ ...datos, motivo, vistos: foto.lineas, texto: textoAcreditado('Justificante de recogida', foto.texto) }, firma, `Justificante de recogida (${firma ? 'firmado' : 'sin firma'}) · ${etiqueta}`)
     } catch (e) { throw new Error(textoFalloJustificante('RECOGIDA', e)) }
     quitarPendiente(op)
   }, `Recogida anotada${firma ? ' con la firma del cliente' : ' sin firma'}. Se envía sola en cuanto haya cobertura.`)
@@ -468,7 +479,7 @@ function PantallaRecogida({ cliente, trabajoId, usuarioId, soloRecibir = false }
           <p>Ya está recogido.</p>
         ) : (
           <button className="boton-grande" disabled={ocupado || (trabajo != null && trabajo.estado !== 'ABIERTO')}
-                  onClick={() => { if (trabajo) { fijarFoto(); setFirmando(true) } else void recoger() }}>Registrar recogida</button>
+                  onClick={() => { if (trabajo && firmaDisponible) { fijarFoto(); setFirmando(true) } else void recoger() }}>Registrar recogida</button>
         )}
       </div>
       <RecuperarJustificante trabajoId={trabajoId} />

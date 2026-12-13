@@ -62,7 +62,7 @@ describe('Recogida', () => {
     await waitFor(async () => expect(await ops(almacen)).toHaveLength(1))
     const [a] = await ops(almacen)
     expect(a).toMatchObject({ operacion: 'trabajo_recoger', usuario_id: TECNICO, descripcion: 'Recogida · 9001-02-01 · trabajo 52' })
-    expect(a.args).toMatchObject({ trabajo_id: 52 })
+    expect(a.args).toMatchObject({ trabajo_id: 52, filas: [{ fila: 3, cantidad: 3 }] })
     expect(String(a.args.fecha)).toMatch(/^\d{4}-\d{2}-\d{2}$/)
     expect(await within(bloque(/^Recogida$/)).findByText('Pendiente de enviar')).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: 'Registrar recogida' })).toBeNull()
@@ -124,6 +124,31 @@ describe('Recogida', () => {
     await registrarRecogida()
     await waitFor(async () => expect((await ops(almacen))[0]).toMatchObject({
       operacion: 'trabajo_recoger', estado: 'PENDIENTE', descripcion: 'Recogida · trabajo 52' }))
+    // Sin datos del trabajo no hay selección: el servidor la trata como antes (#358).
+    expect((await almacen.todas())[0].args).not.toHaveProperty('filas')
+  })
+
+  it('#322: si el servidor aún no guarda justificantes, no se pide firma y la recogida se anota como siempre', async () => {
+    const almacen = new AlmacenMemoria()
+    const f = clienteFalso({ sesionInicial: true, tablas: tablasRecogida(), firma: false,
+      perfil: { nombre: 'Técnico ficticio', rol: 'tecnico', activo: true }, rpc: async () => sinRed })
+    render(<MemoryRouter initialEntries={['/trabajos/53/recogida']}><App config={configOk} cliente={f.cliente} almacen={almacen} /></MemoryRouter>)
+    await screen.findByRole('button', { name: 'Registrar recogida' })
+    await waitFor(() => expect(f.rpc.mock.calls.some(([fn]) => fn === 'fn_capacidad_justificantes')).toBe(true))
+    await userEvent.click(screen.getByRole('button', { name: 'Registrar recogida' }))
+    expect(screen.queryByRole('img', { name: 'Firma del cliente (con el dedo)' })).toBeNull()
+    await waitFor(async () => expect(await almacen.todas()).toHaveLength(1))
+    const [a] = await almacen.todas()
+    expect(a).toMatchObject({ operacion: 'trabajo_recoger', args: { trabajo_id: 53, filas: [{ fila: 4, cantidad: 1 }, { fila: 5, cantidad: 2 }] } })
+  })
+
+  it('#358 (P0-04): la recogida lleva las filas que el técnico ve en el cliente, con su cantidad', async () => {
+    const { almacen } = montar(53)
+    await registrarRecogida()
+    await waitFor(async () => expect(await ops(almacen)).toHaveLength(1))
+    const [a] = await ops(almacen)
+    // Con justificante (#320/#322): la selección es la de la instantánea que vio el cliente.
+    expect(a.args.filas).toEqual([{ fila: 4, cantidad: 1 }, { fila: 5, cantidad: 2 }])
   })
 
   it('otro error al leer (no de red): dice el motivo y también deja anotar la recogida', async () => {
@@ -244,6 +269,10 @@ describe('Recogida', () => {
     const fila = (await screen.findByText(/Generador ficticio B · nº FIC-0003/)).closest('li') as HTMLElement
     const archivo = new File([new Uint8Array([0xff, 0xd8, 0xff, 0xd9])], 'etiqueta.jpg', { type: 'image/jpeg' })
     await userEvent.upload(within(fila).getByLabelText('Foto de la etiqueta'), archivo)
+    // #339: antes de enviarla, «Usar foto» o «Repetir»; hasta entonces no entra en la cola
+    expect(within(fila).getByRole('group', { name: 'Foto sin enviar' })).toBeInTheDocument()
+    expect((await almacen.todas()).filter((x) => x.operacion === 'foto_registrar')).toEqual([])
+    await userEvent.click(within(fila).getByRole('button', { name: 'Usar foto' }))
 
     expect(await within(fila).findByText('Pendiente de enviar')).toBeInTheDocument()
     const [a] = (await ops(almacen)).filter((x) => x.operacion === 'foto_registrar')
@@ -256,6 +285,25 @@ describe('Recogida', () => {
     expect(await within(fila).findByText('Enviada')).toBeInTheDocument()
     expect(registros).toEqual([{ p_clave: a.clave, p_ruta: `trabajo_equipos/4/${a.clave}.jpg` }])
     expect(await almacen.leerFoto(a.clave)).toBeNull()
+  })
+
+  it('#339: «Repetir» cambia la foto antes de enviarla y «Descartar» no deja nada en la cola', async () => {
+    const almacen = new AlmacenMemoria()
+    montarCon(almacen, 52)
+    const fila = (await screen.findByText('3 sin identificar')).closest('li') as HTMLElement
+    const primera = new File([new Uint8Array([0xff, 0xd8, 0xff, 0xd9])], 'borrosa.jpg', { type: 'image/jpeg' })
+    const segunda = new File([new Uint8Array([0xff, 0xd8, 0xff, 0xd9])], 'buena.jpg', { type: 'image/jpeg' })
+    await userEvent.upload(within(fila).getByLabelText('Foto de la etiqueta'), primera)
+    await userEvent.upload(within(fila).getByLabelText('Repetir'), segunda)
+    expect(await almacen.todas()).toEqual([])
+    await userEvent.click(within(fila).getByRole('button', { name: 'Usar foto' }))
+    await waitFor(async () => expect((await almacen.todas()).filter((x) => x.operacion === 'foto_registrar')).toHaveLength(1))
+    expect(within(fila).queryByRole('group', { name: 'Foto sin enviar' })).toBeNull()
+
+    await userEvent.upload(within(fila).getByLabelText('Foto de la etiqueta'), primera)
+    await userEvent.click(within(fila).getByRole('button', { name: 'Descartar' }))
+    expect(within(fila).queryByRole('group', { name: 'Foto sin enviar' })).toBeNull()
+    expect((await almacen.todas()).filter((x) => x.operacion === 'foto_registrar')).toHaveLength(1)
   })
 
   it('una foto en un formato no admitido no entra en la cola y lo dice', async () => {
@@ -676,6 +724,9 @@ describe('#320 · justificante de la recogida', () => {
     // Revisión de 7efbf50: viaja exactamente lo que vio el cliente (no lo que haya en la ficha al sincronizar).
     expect(j.args.vistos).toMatchObject([{ texto: 'Generador ficticio B · nº FIC-0003', cantidad: 1 }, { texto: 'Sin identificar', cantidad: 2 }])
     expect((j.args.vistos as { equipo_id?: number }[])[0].equipo_id).toEqual(expect.any(Number))
+    // #322: el texto exacto que vio y aceptó el cliente viaja con el justificante.
+    expect(typeof j.args.texto).toBe('string')
+    expect(String(j.args.texto)).toMatch(/^(Con su firma|La firma acredita)/)
     expect(j.orden).toBeGreaterThan(r.orden)
     expect(await almacen.leerFoto(j.clave)).toMatchObject({ tipo: 'image/png' })
     expect(await screen.findByText(/Recogida anotada con la firma del cliente/)).toBeInTheDocument()

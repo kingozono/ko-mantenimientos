@@ -36,3 +36,9 @@ Repositorio público: sin datos reales.
 - **Recogida:** si el móvil manda las filas que enseñó al cliente, el registro (`equipos`) es **exactamente esa selección**, aunque la ficha haya cambiado antes de sincronizar (filas anuladas o sustituidas). Solo las anotaciones anteriores, sin filas, toman las filas vigentes.
 - **Lo que vio el cliente** (`equipos_vistos`) guarda también el `equipo_id` de cada equipo identificado. En «Justificantes» aparece un aviso si un equipo que vio el cliente no está en el registro (sustitución), aunque la cantidad coincida.
 - **Entrega:** al abrir la firma, la selección queda fija: no se pueden marcar ni desmarcar equipos ni cambiar la fecha. El justificante lleva exactamente lo enseñado. Si algún equipo enseñado deja de estar terminado mientras se firma, no se puede confirmar. «Cancelar» devuelve las casillas.
+
+## Vuelta del 13/12 (Adenda 01 y auditoría)
+- **Solo con servidor compatible.** El móvil pregunta `fn_capacidad_justificantes` (solo lectura). Si el servidor aún no la tiene, no se ofrece la firma y la recogida o la entrega se anotan como siempre. La respuesta buena se recuerda en el dispositivo para poder firmar sin cobertura.
+- **Texto aceptado.** El justificante guarda el texto exacto que se enseñó (`texto_aceptado`). Una repetición con otro texto se rechaza.
+- **Coherencia con la recogida (#358).** La recogida firmada envía la selección de la instantánea que vio el cliente. El justificante guarda además lo que movió de verdad la recogida (`equipos_movidos`), para cruzarlo con lo firmado.
+- La migración pasa a `20261213050000_justificantes.sql`, después de las de la auditoría.

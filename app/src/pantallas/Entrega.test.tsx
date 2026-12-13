@@ -20,10 +20,10 @@ const OTRA = '00000000-0000-4000-8000-000000000002'
 const sinRed = { data: null, error: { message: 'TypeError: Failed to fetch' }, status: 0 }
 type Rpc = (fn: string, args: Record<string, unknown>) => Promise<unknown>
 
-function montar(trabajo: number, opciones: { rol?: string; sinRed?: boolean; rpc?: Rpc; tablas?: ReturnType<typeof tablasEntrega>; almacen?: AlmacenMemoria } = {}) {
+function montar(trabajo: number, opciones: { rol?: string; sinRed?: boolean; rpc?: Rpc; tablas?: ReturnType<typeof tablasEntrega>; almacen?: AlmacenMemoria; firma?: boolean } = {}) {
   const almacen = opciones.almacen ?? new AlmacenMemoria()
   const f = clienteFalso({
-    sesionInicial: true, tablas: opciones.tablas ?? tablasEntrega(), sinRed: opciones.sinRed,
+    sesionInicial: true, tablas: opciones.tablas ?? tablasEntrega(), sinRed: opciones.sinRed, firma: opciones.firma,
     perfil: { nombre: 'Técnico ficticio', rol: opciones.rol ?? 'tecnico', activo: true },
     rpc: (opciones.rpc ?? (async () => sinRed)) as never,
   })
@@ -101,6 +101,16 @@ describe('Entrega', () => {
     await entregarSinFirma('Entregar 1 de 2')
     await waitFor(async () => expect(await anotadas(almacen)).toEqual([
       ['trabajo_entregar', { trabajo_id: 71, fecha: FECHA, filas: [1] }]]))
+  })
+
+  it('#322: si el servidor aún no guarda justificantes, la entrega se anota como siempre, con sus filas', async () => {
+    const { almacen, f } = montar(71, { firma: false })
+    const boton = await screen.findByRole('button', { name: /^Entregar / })
+    await waitFor(() => expect(f.rpc.mock.calls.some(([fn]) => fn === 'fn_capacidad_justificantes')).toBe(true))
+    await userEvent.click(boton)
+    expect(screen.queryByRole('img', { name: 'Firma del cliente (con el dedo)' })).toBeNull()
+    await waitFor(async () => expect((await almacen.todas()).map((a) => a.operacion)).toEqual(['trabajo_entregar']))
+    expect((await almacen.todas())[0].args).toMatchObject({ trabajo_id: 71, filas: [1, 2] })
   })
 
   it('con cantidad, el resultado lo calcula el servidor: no se envía «completo»', async () => {

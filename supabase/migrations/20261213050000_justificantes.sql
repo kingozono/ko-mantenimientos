@@ -9,6 +9,10 @@
 --   depósito es privado y solo deja ver a esos perfiles. Nadie cambia ni borra (sin update ni delete).
 -- · No toca vencimientos ni pedidos. fn_trabajo_entregar solo añade a su evento las filas entregadas ('ids').
 -- Permisos nuevos (depósito y tabla nuevos): requiere el «aprobado» de administración para producción.
+-- · #322 (Adenda 01): guarda el TEXTO exacto que se enseñó y aceptó el cliente (texto_aceptado). Las anotaciones
+--   anteriores que no lo traen quedan sin texto (se sabe que vieron el texto general de entonces).
+-- · fn_capacidad_justificantes: el móvil solo ofrece la firma si el servidor ya tiene todo esto; si no, la
+--   recogida y la entrega se anotan como siempre.
 -- Repositorio público: sin datos.
 
 create table public.justificantes (
@@ -26,6 +30,10 @@ create table public.justificantes (
   -- Lo que vio el cliente al firmar, tal cual lo mostró el móvil (texto y cantidad de cada línea). No cambia aunque
   -- la ficha del trabajo cambie antes de sincronizar (P1 de revisión sobre 7efbf50).
   equipos_vistos    jsonb not null default '[]' check (jsonb_typeof(equipos_vistos) = 'array'),
+  -- #322: el texto que vio y aceptó el cliente, tal cual (sin él: anotación anterior a este dato).
+  -- #322: lo que movió de verdad la recogida (su evento), para cruzarlo con lo firmado. Null: entrega o anterior.
+  equipos_movidos   jsonb,
+  texto_aceptado    text check (texto_aceptado is null or length(texto_aceptado) between 1 and 2000),
   creado_por        uuid not null references public.usuarios (id),
   creado_en         timestamptz not null default now(),
   check ((firmado and ruta_storage is not null and motivo_sin_firma is null)
@@ -177,7 +185,7 @@ create function public.fn_justificante_registrar(
   p_clave uuid, p_operacion uuid, p_filas bigint[], p_cantidad integer,
   p_ruta text default null, p_motivo text default null,
   p_autor uuid default null, p_origen text default 'MOVIL',
-  p_vistos jsonb default null
+  p_vistos jsonb default null, p_texto text default null
 )
 returns bigint
 language plpgsql
@@ -196,6 +204,9 @@ declare
   v_motivo  text := nullif(trim(coalesce(p_motivo, '')), '');
   v_vistos  jsonb;
 begin
+  if p_texto is not null and length(btrim(p_texto)) > 2000 then
+    raise exception 'El texto del justificante es demasiado largo';
+  end if;
   -- Lo que vio el cliente: lista de {texto, cantidad} (máx. 500 líneas, texto de 1 a 200 caracteres, cantidad > 0).
   if p_vistos is not null and jsonb_typeof(p_vistos) <> 'array' then
     raise exception 'La lista de equipos que vio el cliente no es válida';
@@ -223,7 +234,8 @@ begin
   if found then
     if v_j.operacion_clave is distinct from p_operacion or v_j.ruta_storage is distinct from p_ruta
        or v_j.motivo_sin_firma is distinct from v_motivo or v_j.creado_por is distinct from v_quien.autor
-       or v_j.equipos_vistos is distinct from v_vistos then
+       or v_j.equipos_vistos is distinct from v_vistos
+       or v_j.texto_aceptado is distinct from nullif(btrim(p_texto), '') then
       raise exception 'La clave % ya se usó con otros datos', p_clave;
     end if;
     return v_j.id;
@@ -306,9 +318,9 @@ begin
   end if;
 
   insert into public.justificantes (clave_operacion, operacion_clave, tipo, trabajo_id, fecha, firmado, ruta_storage,
-                                    motivo_sin_firma, cantidad_firmada, equipos, equipos_vistos, creado_por)
+                                    motivo_sin_firma, cantidad_firmada, equipos, equipos_vistos, equipos_movidos, texto_aceptado, creado_por)
   values (p_clave, p_operacion, v_tipo, v_trabajo, v_fecha, p_ruta is not null, p_ruta, v_motivo, p_cantidad,
-          v_equipos, v_vistos, v_quien.autor)
+          v_equipos, v_vistos, case when v_tipo = 'RECOGIDA' then v_ev.datos -> 'equipos' end, nullif(btrim(p_texto), ''), v_quien.autor)
   returning * into v_j;
 
   perform public.fn_evento_registrar(
@@ -318,5 +330,12 @@ begin
   return v_j.id;
 end $$;
 
-revoke all on function public.fn_justificante_registrar(uuid, uuid, bigint[], integer, text, text, uuid, text, jsonb) from public, anon;
-grant execute on function public.fn_justificante_registrar(uuid, uuid, bigint[], integer, text, text, uuid, text, jsonb) to authenticated;
+revoke all on function public.fn_justificante_registrar(uuid, uuid, bigint[], integer, text, text, uuid, text, jsonb, text) from public, anon;
+grant execute on function public.fn_justificante_registrar(uuid, uuid, bigint[], integer, text, text, uuid, text, jsonb, text) to authenticated;
+
+-- #322: el móvil pregunta si el servidor guarda justificantes, sin llamar a nada que escriba.
+create function public.fn_capacidad_justificantes()
+returns boolean language sql stable security invoker set search_path = ''
+as $$ select true $$;
+revoke all on function public.fn_capacidad_justificantes() from public, anon;
+grant execute on function public.fn_capacidad_justificantes() to authenticated;

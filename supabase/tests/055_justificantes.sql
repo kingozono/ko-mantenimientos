@@ -148,7 +148,7 @@ select ok(not has_table_privilege('authenticated', 'public.justificantes', 'inse
           and not has_table_privilege('authenticated', 'public.justificantes', 'delete'),
   '24. nadie escribe directamente (solo fn_justificante_registrar), ni cambia ni borra');
 select ok(not has_table_privilege('anon', 'public.justificantes', 'select'), '25. anónimos, nada');
-select ok(not has_function_privilege('anon', 'public.fn_justificante_registrar(uuid, uuid, bigint[], integer, text, text, uuid, text, jsonb)', 'execute'),
+select ok(not has_function_privilege('anon', 'public.fn_justificante_registrar(uuid, uuid, bigint[], integer, text, text, uuid, text, jsonb, text)', 'execute'),
   '26. anónimos no registran justificantes');
 
 -- 28-31 (revisión de 7efbf50): lo que vio el cliente al firmar se guarda tal cual, aunque la ficha cambie antes de

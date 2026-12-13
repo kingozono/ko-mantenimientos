@@ -14,6 +14,7 @@ import { TEXTO_SITUACION } from '../lib/recogida'
 import { POR_HACER, cargarTaller, nombreFila, type FilaTaller, type TrabajoTaller } from '../lib/taller'
 import { TituloSeccion } from '../componentes/ui/Seccion'
 import { Insignia, type TonoInsignia } from '../componentes/ui/Piezas'
+import { usePc } from '../lib/pantalla'
 
 type Estado =
   | { tipo: 'cargando' }
@@ -133,6 +134,9 @@ function PantallaTaller({ cliente, usuarioId }: { cliente: SupabaseClient; usuar
   )
 }
 
+/** #349: ayuda fija (no es un estado de desconexión): estas dos cosas no van por la cola del móvil. */
+export const AYUDA_CONEXION = 'Guardar mediciones y anotar ajustes requiere conexión.'
+
 function FilaTallerItem({ cliente, fila: f, trabajo: t, usuarioId, enCurso, rechazada }: {
   cliente: SupabaseClient; fila: FilaTaller; trabajo: TrabajoTaller; usuarioId: string; enCurso?: Anotacion; rechazada?: Anotacion
 }) {
@@ -142,6 +146,8 @@ function FilaTallerItem({ cliente, fila: f, trabajo: t, usuarioId, enCurso, rech
   const [texto, setTexto] = useState('')
   const [ocupado, setOcupado] = useState(false)
   const [error, setError] = useState<string | null>(null)
+  const [medicionesAbiertas, setMedicionesAbiertas] = useState(false)
+  const pc = usePc()
   const nombre = nombreFila(f)
   const etiqueta = `${nombre} · ${t.plan_id} · trabajo ${t.trabajo_id}`
   const esBloque = f.equipo_id == null && f.cantidad > 1
@@ -181,63 +187,110 @@ function FilaTallerItem({ cliente, fila: f, trabajo: t, usuarioId, enCurso, rech
       `Rectificado · ${etiqueta}`)
   }
 
+  // Formularios que se abren desde los botones: iguales en PC y en el móvil.
+  const formularios = (
+    <>
+      {modo === 'terminar' && (
+        <form onSubmit={terminar} aria-label="Terminar parte del bloque" className="form-taller">
+          <label className="campo">Cuántos terminas (de {f.cantidad})
+            <input type="number" inputMode="numeric" min={1} max={f.cantidad} value={cantidad} onChange={(e) => setCantidad(e.target.value)} />
+          </label>
+          <div className="botones">
+            <button type="submit" disabled={ocupado}>Terminar</button>
+            <button type="button" className="secundario" onClick={() => setModo(null)}>Cancelar</button>
+          </div>
+        </form>
+      )}
+      {modo === 'parcial' && (
+        <form onSubmit={parcial} aria-label="Dejar pendiente" className="form-taller">
+          <label className="campo">Qué falta (opcional)
+            <input value={texto} onChange={(e) => setTexto(e.target.value)} placeholder="Por ejemplo, espera una pieza" />
+          </label>
+          <div className="botones">
+            <button type="submit" disabled={ocupado}>Dejar pendiente</button>
+            <button type="button" className="secundario" onClick={() => setModo(null)}>Cancelar</button>
+          </div>
+        </form>
+      )}
+      {modo === 'rectificar' && (
+        <form onSubmit={rectificar} aria-label="Rectificar" className="form-taller">
+          <label className="campo">Motivo (obligatorio)
+            <input value={texto} onChange={(e) => setTexto(e.target.value)} />
+          </label>
+          <p className="suave pequeno">Vuelve a «en taller» y queda constancia del motivo.</p>
+          <div className="botones">
+            <button type="submit" disabled={ocupado || !texto.trim()}>Rectificar</button>
+            <button type="button" className="secundario" onClick={() => setModo(null)}>Cancelar</button>
+          </div>
+        </form>
+      )}
+      {error && <p className="error" role="alert">{error}</p>}
+    </>
+  )
+  const enCursoTexto = enCurso && (
+    <p className="pequeno">{enCurso.descripcion.split(' · ')[0]} <span className={`estado ${CLASE[enCurso.estado]}`}>{TEXTO_ESTADO[enCurso.estado]}</span></p>
+  )
+  const rechazadaTexto = rechazada && <p className="error pequeno">No se aplicó «{rechazada.descripcion.split(' · ')[0]}»: {rechazada.ultimo_error}</p>
+
+  if (!pc) {
+    // Móvil del técnico (y pantallas estrechas): exactamente como antes de #349 (P1 de revisión sobre d70a730).
+    return (
+      <li className="fila-taller" aria-label={nombre}>
+        <div className="fila-taller-cabeza">
+          <span>{nombre}</span>
+          <Insignia tono={TONO_SITUACION[f.situacion] ?? 'neutra'}>{TEXTO_SITUACION[f.situacion]}</Insignia>
+        </div>
+        {enCurso ? enCursoTexto : (
+          <>
+            {rechazadaTexto}
+            {modo === null && (
+              <div className="botones">
+                {porHacer && <button className="boton-grande" disabled={ocupado} onClick={() => (esBloque ? setModo('terminar') : terminar())}>Terminado</button>}
+                {porHacer && f.situacion !== 'PARCIAL' && <button className="secundario" disabled={ocupado} onClick={() => setModo('parcial')}>Dejar pendiente</button>}
+                {f.situacion === 'TERMINADO' && f.actualizado_por === usuarioId &&
+                  <button className="secundario" disabled={ocupado} onClick={() => setModo('rectificar')}>Rectificar</button>}
+              </div>
+            )}
+            {formularios}
+          </>
+        )}
+        {f.equipo_id != null && <IntervencionEquipo cliente={cliente} equipoId={f.equipo_id} trabajoEquipoId={f.id} nombre={nombre} />}
+      </li>
+    )
+  }
+
+  // #349 · PC (≥1024 px): modelo y serie en negrita; una sola fila de acciones (Mediciones a la izquierda, Dejar
+  // pendiente y Terminado a la derecha), con las mismas condiciones para cada botón; orden de tabulación = visual.
   return (
-    <li className="fila-taller" aria-label={nombre}>
+    <li className="fila-taller fila-taller-pc" aria-label={nombre}>
       <div className="fila-taller-cabeza">
-        <span>{nombre}</span>
+        <strong className="nombre-equipo">{nombre}</strong>
         <Insignia tono={TONO_SITUACION[f.situacion] ?? 'neutra'}>{TEXTO_SITUACION[f.situacion]}</Insignia>
       </div>
-      {enCurso ? (
-        <p className="pequeno">{enCurso.descripcion.split(' · ')[0]} <span className={`estado ${CLASE[enCurso.estado]}`}>{TEXTO_ESTADO[enCurso.estado]}</span></p>
-      ) : (
-        <>
-          {rechazada && <p className="error pequeno">No se aplicó «{rechazada.descripcion.split(' · ')[0]}»: {rechazada.ultimo_error}</p>}
-          {modo === null && (
-            <div className="botones">
-              {porHacer && <button className="boton-grande" disabled={ocupado} onClick={() => (esBloque ? setModo('terminar') : terminar())}>Terminado</button>}
+      {enCursoTexto}
+      {!enCurso && rechazadaTexto}
+      {(f.equipo_id != null || (!enCurso && modo === null)) && (
+        <div className="botones acciones-fila-taller">
+          {f.equipo_id != null && (
+            <button type="button" className="secundario" aria-expanded={medicionesAbiertas} aria-label={`Mediciones y ajustes de ${nombre}`}
+              onClick={() => setMedicionesAbiertas((x) => !x)}>Mediciones y ajustes</button>
+          )}
+          <span className="separador-acciones" aria-hidden="true" />
+          {!enCurso && modo === null && (
+            <>
               {porHacer && f.situacion !== 'PARCIAL' && <button className="secundario" disabled={ocupado} onClick={() => setModo('parcial')}>Dejar pendiente</button>}
+              {porHacer && <button className="boton-grande" disabled={ocupado} onClick={() => (esBloque ? setModo('terminar') : terminar())}>Terminado</button>}
               {f.situacion === 'TERMINADO' && f.actualizado_por === usuarioId &&
                 <button className="secundario" disabled={ocupado} onClick={() => setModo('rectificar')}>Rectificar</button>}
-            </div>
+            </>
           )}
-          {modo === 'terminar' && (
-            <form onSubmit={terminar} aria-label="Terminar parte del bloque" className="form-taller">
-              <label className="campo">Cuántos terminas (de {f.cantidad})
-                <input type="number" inputMode="numeric" min={1} max={f.cantidad} value={cantidad} onChange={(e) => setCantidad(e.target.value)} />
-              </label>
-              <div className="botones">
-                <button type="submit" disabled={ocupado}>Terminar</button>
-                <button type="button" className="secundario" onClick={() => setModo(null)}>Cancelar</button>
-              </div>
-            </form>
-          )}
-          {modo === 'parcial' && (
-            <form onSubmit={parcial} aria-label="Dejar pendiente" className="form-taller">
-              <label className="campo">Qué falta (opcional)
-                <input value={texto} onChange={(e) => setTexto(e.target.value)} placeholder="Por ejemplo, espera una pieza" />
-              </label>
-              <div className="botones">
-                <button type="submit" disabled={ocupado}>Dejar pendiente</button>
-                <button type="button" className="secundario" onClick={() => setModo(null)}>Cancelar</button>
-              </div>
-            </form>
-          )}
-          {modo === 'rectificar' && (
-            <form onSubmit={rectificar} aria-label="Rectificar" className="form-taller">
-              <label className="campo">Motivo (obligatorio)
-                <input value={texto} onChange={(e) => setTexto(e.target.value)} />
-              </label>
-              <p className="suave pequeno">Vuelve a «en taller» y queda constancia del motivo.</p>
-              <div className="botones">
-                <button type="submit" disabled={ocupado || !texto.trim()}>Rectificar</button>
-                <button type="button" className="secundario" onClick={() => setModo(null)}>Cancelar</button>
-              </div>
-            </form>
-          )}
-          {error && <p className="error" role="alert">{error}</p>}
-        </>
+        </div>
       )}
-      {f.equipo_id != null && <IntervencionEquipo cliente={cliente} equipoId={f.equipo_id} trabajoEquipoId={f.id} nombre={nombre} />}
+      {!enCurso && formularios}
+      {f.equipo_id != null && (
+        <IntervencionEquipo cliente={cliente} equipoId={f.equipo_id} trabajoEquipoId={f.id} nombre={nombre}
+          control={{ abierto: medicionesAbiertas, alCambiar: setMedicionesAbiertas, ayudaConexion: AYUDA_CONEXION }} />
+      )}
     </li>
   )
 }

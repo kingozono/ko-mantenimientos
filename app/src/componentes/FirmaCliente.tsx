@@ -20,6 +20,11 @@ export function lienzoAPng(lienzo: HTMLCanvasElement): Promise<Blob | null> {
 /** Texto que acepta el cliente al firmar la recogida de un mantenimiento (decisión de administración del 13/12/2026). */
 export const TEXTO_RECOGIDA_MANTENIMIENTO = 'Con su firma, el cliente confirma la recogida de los equipos indicados y acepta el pedido de renovación de su plan de mantenimiento. Los equipos podrán sustituirse por otros revisados equivalentes.'
 
+/** #322: el texto que se enseña al cliente al firmar (el mismo que se guarda en el justificante). */
+export function textoAcreditado(titulo: string, texto?: string): string {
+  return texto ?? `La firma acredita esta ${titulo.toLowerCase().includes('entrega') ? 'entrega' : 'recogida'} de estos equipos; no es la aceptación de un presupuesto.`
+}
+
 export function FirmaCliente({ titulo, lineas, cantidad, botonConfirmar, desactivado = false, texto, alConfirmar, alCancelar }: {
   titulo: string
   /** Lo que acredita la firma, visible antes de firmar. Sin él, el texto general de la recogida o la entrega. */
@@ -118,7 +123,7 @@ export function FirmaCliente({ titulo, lineas, cantidad, botonConfirmar, desacti
       {lineas.length > 0 && <ul className="firma-equipos" aria-label="Equipos del justificante">
         {lineas.map((l, i) => <li key={i}>{l.texto}{l.cantidad > 1 ? ` × ${l.cantidad}` : ''}</li>)}
       </ul>}
-      <p className={texto ? 'texto-firma' : 'suave pequeno'}>{texto ?? `La firma acredita esta ${titulo.toLowerCase().includes('entrega') ? 'entrega' : 'recogida'} de estos equipos; no es la aceptación de un presupuesto.`}</p>
+      <p className={texto ? 'texto-firma' : 'suave pequeno'}>{textoAcreditado(titulo, texto)}</p>
 
       {!sinFirma ? (
         <>

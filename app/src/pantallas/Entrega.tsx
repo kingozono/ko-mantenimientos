@@ -7,7 +7,8 @@
 import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react'
 import { Link, useParams } from 'react-router-dom'
 import type { SupabaseClient } from '@supabase/supabase-js'
-import { FirmaCliente, type ResultadoFirma } from '../componentes/FirmaCliente'
+import { FirmaCliente, textoAcreditado, type ResultadoFirma } from '../componentes/FirmaCliente'
+import { useFirmaDisponible } from '../lib/firmaDisponible'
 import { JustificantesTrabajo } from '../componentes/JustificantesTrabajo'
 import { RecuperarJustificante } from '../componentes/RecuperarJustificante'
 import { marcarPendiente, quitarPendiente, textoFalloJustificante } from '../lib/cola/justificantePendiente'
@@ -59,6 +60,7 @@ function PantallaEntrega({ cliente, trabajoId, usuarioId, soloEntregar = false, 
   admin?: boolean
 }) {
   const { anotaciones, anotar, anotarJustificante } = useCola()
+  const firmaDisponible = useFirmaDisponible(cliente)   // #322: sin servidor compatible no se ofrece la firma
   const [firmando, setFirmando] = useState(false)
   // #322: lo que se enseña al cliente queda FIJO al abrir la firma: no se cambia la selección mientras firma.
   const [firmaSel, setFirmaSel] = useState<TrabajoEntrega['filas']>([])
@@ -168,10 +170,21 @@ function PantallaEntrega({ cliente, trabajoId, usuarioId, soloEntregar = false, 
       const vistos = sel.map((f) => ({ texto: nombreFilaEntrega(f), cantidad: 1, equipo_id: f.equipo_id }))
       marcarPendiente({ datos, lineas: vistos, etiqueta })
       try {
-        await anotarJustificante({ ...datos, motivo, vistos }, firma, `Justificante de entrega (${firma ? 'firmado' : 'sin firma'}) · ${etiqueta}`)
+        await anotarJustificante({ ...datos, motivo, vistos, texto: textoAcreditado('Justificante de entrega') }, firma, `Justificante de entrega (${firma ? 'firmado' : 'sin firma'}) · ${etiqueta}`)
       } catch (e) { throw new Error(textoFalloJustificante('ENTREGA', e)) }
       quitarPendiente(op)
     }, `Entrega anotada${firma ? ' con la firma del cliente' : ' sin firma'}. Se envía sola en cuanto haya cobertura.`)
+  }
+
+  // #322: sin firma disponible en el servidor, la entrega se anota como siempre (siempre con las filas elegidas).
+  const entregarSinJustificante = () => {
+    if (!trabajo || aEntregar.length === 0) return Promise.resolve()
+    const n = aEntregar.reduce((s, f) => s + f.cantidad, 0)
+    return hacer(
+      () => anotar('trabajo_entregar', { trabajo_id: trabajoId, fecha: fechaEntrega, filas: aEntregar.map((f) => f.id) },
+        `Entrega (${n} ${n === 1 ? 'equipo' : 'equipos'}${fechaEntrega !== hoyEnEspana() ? `, ${fechaCortaIso(fechaEntrega)}` : ''}) · ${etiqueta}`),
+      'Entrega anotada. Se envía sola en cuanto haya cobertura.',
+    )
   }
 
   const registrar = (ev: FormEvent) => {
@@ -281,7 +294,7 @@ function PantallaEntrega({ cliente, trabajoId, usuarioId, soloEntregar = false, 
             </>
           ) : (
           <button className="boton-grande" disabled={ocupado || !abierto || aEntregar.length === 0 || !!errorFecha}
-                  onClick={() => { setFirmaSel(aEntregar); setFirmando(true) }}>
+                  onClick={() => { if (firmaDisponible) { setFirmaSel(aEntregar); setFirmando(true) } else void entregarSinJustificante() }}>
             {`Entregar ${aEntregar.reduce((s, f) => s + f.cantidad, 0)} de ${terminadas.reduce((s, f) => s + f.cantidad, 0)}`}
           </button>
           )}

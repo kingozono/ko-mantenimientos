@@ -7,18 +7,24 @@ import type { SupabaseClient } from '@supabase/supabase-js'
 import { useColaSiHay } from '../lib/cola/ProveedorCola'
 import { TEXTO_ESTADO_FOTO } from '../lib/cola/tipos'
 
-type EquipoJ = { id: number; equipo_id: number | null; modelo: string | null; numero_serie: string | null; cantidad: number }
+type EquipoJ = { id: number; equipo_id: number | null; modelo: string | null; numero_serie: string | null; cantidad: number
+  /** #322: en una entrega, si es el mismo equipo recogido, un equivalente revisado o no consta. */
+  entrega?: 'MISMO' | 'EQUIVALENTE' | 'SIN_CONSTANCIA'; recogido_equipo_id?: number | null }
 type Justificante = { id: number; tipo: 'RECOGIDA' | 'ENTREGA'; fecha: string; firmado: boolean; ruta_storage: string | null
   motivo_sin_firma: string | null; cantidad_firmada: number; equipos: EquipoJ[]; operacion_clave: string
   /** Lo que vio el cliente al firmar (revisión de 7efbf50); vacío en justificantes sin esa lista. */
   equipos_vistos?: { texto: string; cantidad: number; equipo_id?: number | null }[]
   /** #322: lo que movió de verdad la recogida (su evento); null en entregas y en recogidas anteriores. */
-  equipos_movidos?: { fila: number; equipo_id: number | null; cantidad: number }[] | null }
+  equipos_movidos?: { fila: number; equipo_id: number | null; cantidad: number }[] | null
+  /** #322: qué acredita ese acto de firma (recogida: TRASLADO y, en mantenimiento con el texto aceptado, ENCARGO; entrega: DEVOLUCION). */
+  acredita?: ('TRASLADO' | 'ENCARGO' | 'DEVOLUCION')[] }
 type Carga = { tipo: 'cargando' } | { tipo: 'sin_tabla' } | { tipo: 'error'; mensaje: string } | { tipo: 'ok'; lista: Justificante[] }
 
 const TIPO = { RECOGIDA: 'Recogida', ENTREGA: 'Entrega' } as const
 const fechaCorta = (f: string) => { const [a, m, d] = f.slice(0, 10).split('-'); return `${d}/${m}/${a}` }
-const textoEquipo = (e: EquipoJ) => `${e.modelo ?? (e.equipo_id ? 'Equipo' : 'Sin identificar')}${e.numero_serie ? ` · nº ${e.numero_serie}` : ''}${e.cantidad > 1 ? ` × ${e.cantidad}` : ''}`
+const ENTREGA_LINEA = { MISMO: 'el mismo equipo recogido', EQUIVALENTE: 'equivalente revisado', SIN_CONSTANCIA: 'sin constancia del equipo recogido' } as const
+const ACREDITA = { TRASLADO: 'traslado de los equipos', ENCARGO: 'encargo de renovación (texto aceptado)', DEVOLUCION: 'devolución' } as const
+const textoEquipo = (e: EquipoJ) => `${e.modelo ?? (e.equipo_id ? 'Equipo' : 'Sin identificar')}${e.numero_serie ? ` · nº ${e.numero_serie}` : ''}${e.cantidad > 1 ? ` × ${e.cantidad}` : ''}${e.entrega ? ` (${ENTREGA_LINEA[e.entrega]})` : ''}`
 
 export function JustificantesTrabajo({ cliente, trabajoId }: { cliente: SupabaseClient; trabajoId: number }) {
   const cola = useColaSiHay()
@@ -29,7 +35,7 @@ export function JustificantesTrabajo({ cliente, trabajoId }: { cliente: Supabase
     let vivo = true
     setCarga({ tipo: 'cargando' })
     cliente.from('justificantes')
-      .select('id, tipo, fecha, firmado, ruta_storage, motivo_sin_firma, cantidad_firmada, equipos, equipos_vistos, equipos_movidos, operacion_clave')
+      .select('id, tipo, fecha, firmado, ruta_storage, motivo_sin_firma, cantidad_firmada, equipos, equipos_vistos, equipos_movidos, acredita, operacion_clave')
       .eq('trabajo_id', trabajoId).order('id')
       .then(({ data, error }) => {
         if (!vivo) return
@@ -97,6 +103,9 @@ export function JustificantesTrabajo({ cliente, trabajoId }: { cliente: Supabase
             return (
               <li key={j.id}>
                 <strong>{TIPO[j.tipo]} del {fechaCorta(j.fecha)}</strong> · {j.firmado ? 'firmado por el cliente' : <>sin firma: {j.motivo_sin_firma}</>}
+                {j.acredita && j.acredita.length > 0 && (
+                  <div className="suave pequeno">Acredita: {j.acredita.map((a) => ACREDITA[a]).join(' y ')}</div>
+                )}
                 {j.equipos_vistos && j.equipos_vistos.length > 0 && (
                   <div className="pequeno">Lo que vio el cliente: {j.equipos_vistos.map((v) => `${v.texto}${v.cantidad > 1 ? ` × ${v.cantidad}` : ''}`).join('; ')}</div>
                 )}

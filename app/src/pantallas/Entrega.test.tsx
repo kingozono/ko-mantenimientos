@@ -396,11 +396,11 @@ describe('#320 · justificante de la entrega', () => {
   it('consulta: fecha, firma o motivo y los equipos registrados; avisa si no coinciden; la firma se ve sin enlace público', async () => {
     const tablas = { ...tablasEntrega(), justificantes: [
       { id: 1, trabajo_id: 71, tipo: 'ENTREGA', fecha: '2026-12-10', firmado: true, ruta_storage: '71/00000000-0000-4000-8000-0000000000b1.png',
-        motivo_sin_firma: null, cantidad_firmada: 1, operacion_clave: 'a1',
+        motivo_sin_firma: null, cantidad_firmada: 1, operacion_clave: 'a1', acredita: ['DEVOLUCION'],
         equipos_vistos: [{ texto: 'Generador ficticio A · nº FIC-0002', cantidad: 1, equipo_id: 12 }],
-        equipos: [{ id: 1, equipo_id: 11, modelo: 'Generador ficticio A', numero_serie: 'FIC-0001', cantidad: 1 }] },
+        equipos: [{ id: 1, equipo_id: 11, modelo: 'Generador ficticio A', numero_serie: 'FIC-0001', cantidad: 1, entrega: 'EQUIVALENTE', recogido_equipo_id: 12 }] },
       { id: 2, trabajo_id: 71, tipo: 'RECOGIDA', fecha: '2026-12-01', firmado: false, ruta_storage: null,
-        motivo_sin_firma: 'El cliente no está', cantidad_firmada: 3, operacion_clave: 'a2',
+        motivo_sin_firma: 'El cliente no está', cantidad_firmada: 3, operacion_clave: 'a2', acredita: ['TRASLADO', 'ENCARGO'],
         equipos_vistos: [{ texto: 'Generador ficticio A · nº FIC-0001', cantidad: 1, equipo_id: 11 }, { texto: 'Sin identificar', cantidad: 2 }],
         equipos: [{ id: 1, equipo_id: 11, modelo: 'Generador ficticio A', numero_serie: 'FIC-0001', cantidad: 1 },
                   { id: 2, equipo_id: 12, modelo: 'Generador ficticio A', numero_serie: 'FIC-0002', cantidad: 1 }] },
@@ -435,6 +435,11 @@ describe('#320 · justificante de la entrega', () => {
     // Lo que movió la recogida manda sobre el registro actual; solo informa (no bloquea nada).
     expect(recogidaMovida).toHaveTextContent('El cliente vio 3 equipos; la recogida movió 2.')
     expect(entrega).toHaveTextContent('Entrega del 10/12/2026 · firmado por el cliente')
+    // #322 (turno de Dot, 14/12): qué acredita cada firma y la unidad real entregada.
+    expect(entrega).toHaveTextContent('Acredita: devolución')
+    expect(entrega).toHaveTextContent('Generador ficticio A · nº FIC-0001 (equivalente revisado)')
+    expect(recogida).toHaveTextContent('Acredita: traslado de los equipos y encargo de renovación (texto aceptado)')
+    expect(recogidaMovida).not.toHaveTextContent('Acredita')
     expect(entrega).toHaveTextContent('Generador ficticio A · nº FIC-0001')
     expect(recogida).toHaveTextContent('Recogida del 01/12/2026 · sin firma: El cliente no está')
     expect(recogida).toHaveTextContent('El cliente vio 3 equipos; constan 2 en el registro.')

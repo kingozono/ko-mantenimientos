@@ -40,6 +40,11 @@ create table public.justificantes (
   -- #322: lo que movió de verdad la recogida (su evento), para cruzarlo con lo firmado. Null: entrega o anterior.
   equipos_movidos   jsonb,
   texto_aceptado    text check (texto_aceptado is null or length(texto_aceptado) between 1 and 2000),
+  -- #322 (turno de Dot, 14/12): qué acredita ese acto de firma, sin textos nuevos. Recogida: TRASLADO (autoriza llevarse
+  -- los equipos indicados) y, solo si es un mantenimiento con el texto aprobado aceptado, ENCARGO (el pedido de
+  -- renovación de ese texto). Entrega: DEVOLUCION; cada línea dice si es el MISMO equipo recogido o un EQUIVALENTE.
+  acredita          text[] not null default '{}'
+                    check (acredita <@ array['TRASLADO', 'ENCARGO', 'DEVOLUCION']::text[]),
   creado_por        uuid not null references public.usuarios (id),
   creado_en         timestamptz not null default now(),
   check ((firmado and ruta_storage is not null and motivo_sin_firma is null)
@@ -209,6 +214,7 @@ declare
   v_equipos jsonb;
   v_motivo  text := nullif(trim(coalesce(p_motivo, '')), '');
   v_vistos  jsonb;
+  v_acredita text[];
 begin
   if p_texto is not null and length(btrim(p_texto)) > 2000 then
     raise exception 'El texto del justificante es demasiado largo';
@@ -321,11 +327,38 @@ begin
       from public.trabajo_equipos te where te.trabajo_id = v_trabajo and not te.anulado;
   end if;
 
+  -- La unidad real de cada línea (equipo, modelo y serie). En una entrega, además, si es el MISMO equipo que se recogió
+  -- en esa fila (según el evento de su recogida) o un EQUIVALENTE revisado (otro equipo, o la fila tiene un equipo
+  -- retirado por intercambio o sustitución, #177); sin unidad identificada o sin constancia de lo recogido: SIN_CONSTANCIA.
   select coalesce(jsonb_agg(jsonb_build_object('id', te.id, 'equipo_id', te.equipo_id, 'modelo', e.modelo,
-                                                'numero_serie', e.numero_serie, 'cantidad', te.cantidad) order by te.id), '[]')
+                                                'numero_serie', e.numero_serie, 'cantidad', te.cantidad)
+                            || case when v_tipo = 'ENTREGA' then jsonb_build_object(
+                                 'entrega', case when te.equipo_id is null then 'SIN_CONSTANCIA'
+                                                 when r.recogido is not null and r.recogido = te.equipo_id then 'MISMO'
+                                                 when r.recogido is not null or te.retirado_equipo_id is not null then 'EQUIVALENTE'
+                                                 else 'SIN_CONSTANCIA' end,
+                                 'recogido_equipo_id', case when te.equipo_id is not null
+                                                             and coalesce(r.recogido, te.retirado_equipo_id) is distinct from te.equipo_id
+                                                            then coalesce(r.recogido, te.retirado_equipo_id) end)
+                                    else '{}'::jsonb end
+                            order by te.id), '[]')
     into v_equipos
-    from public.trabajo_equipos te left join public.equipos e on e.id = te.equipo_id
+    from public.trabajo_equipos te
+    left join public.equipos e on e.id = te.equipo_id
+    left join lateral (
+      select (x ->> 'equipo_id')::bigint as recogido
+        from public.eventos ev, jsonb_array_elements(case when jsonb_typeof(ev.datos -> 'equipos') = 'array'
+                                                          then ev.datos -> 'equipos' else '[]'::jsonb end) x
+       where ev.tipo = 'trabajo_recoger' and ev.tabla = 'trabajos' and ev.registro_id = te.trabajo_id::text
+         and x ->> 'fila' ~ '^[0-9]{1,18}$' and (x ->> 'fila')::bigint = te.id
+         and x ->> 'equipo_id' ~ '^[0-9]{1,18}$'
+       order by ev.id desc limit 1) r on true
    where te.id = any (v_filas);
+  v_acredita := case when v_tipo = 'ENTREGA' then array['DEVOLUCION']
+                     when nullif(btrim(p_texto), '') is not null
+                          and exists (select 1 from public.trabajos t where t.id = v_trabajo and t.tipo = 'MANTENIMIENTO')
+                       then array['TRASLADO', 'ENCARGO']
+                     else array['TRASLADO'] end;
 
   if p_ruta is not null then
     if p_ruta <> (v_trabajo::text || '/' || p_clave::text || '.png') then
@@ -337,9 +370,9 @@ begin
   end if;
 
   insert into public.justificantes (clave_operacion, operacion_clave, tipo, trabajo_id, fecha, firmado, ruta_storage,
-                                    motivo_sin_firma, cantidad_firmada, equipos, equipos_vistos, equipos_movidos, texto_aceptado, creado_por)
+                                    motivo_sin_firma, cantidad_firmada, equipos, equipos_vistos, equipos_movidos, texto_aceptado, acredita, creado_por)
   values (p_clave, p_operacion, v_tipo, v_trabajo, v_fecha, p_ruta is not null, p_ruta, v_motivo, p_cantidad,
-          v_equipos, v_vistos, case when v_tipo = 'RECOGIDA' then v_ev.datos -> 'equipos' end, nullif(btrim(p_texto), ''), v_quien.autor)
+          v_equipos, v_vistos, case when v_tipo = 'RECOGIDA' then v_ev.datos -> 'equipos' end, nullif(btrim(p_texto), ''), v_acredita, v_quien.autor)
   returning * into v_j;
 
   perform public.fn_evento_registrar(

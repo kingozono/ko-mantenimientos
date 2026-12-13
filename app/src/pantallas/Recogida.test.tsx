@@ -116,6 +116,48 @@ describe('Recogida', () => {
     expect(ids).toEqual([3, 12])
   })
 
+  it('#361 (revisión sobre 86e30ee): con una recepción parcial pendiente no se identifica; tras sincronizar y releer, sí, con la ubicación exacta', async () => {
+    const tablas = tablasRecogida()
+    const almacen = new AlmacenMemoria()
+    let soltar!: () => void
+    const espera = new Promise<void>((r) => { soltar = r })
+    const f = clienteFalso({
+      sesionInicial: true, tablas, perfil: { nombre: 'Técnico ficticio', rol: 'tecnico', activo: true },
+      rpc: async (fn, args) => {
+        if (fn === 'fn_capacidad_trabajo_recibir') return { data: true, error: null, status: 200 }
+        await espera
+        // El servidor recibe 1 de las 3 del bloque (como fn_trabajo_recibir): el bloque se divide.
+        if (args.p_operacion === 'trabajo_recibir') {
+          const b = tablas.trabajo_equipos.find((x) => x.id === 3)!
+          tablas.trabajo_equipos = tablas.trabajo_equipos.map((x) => x.id === 3 ? { ...x, cantidad: 2 } : x)
+            .concat([{ ...b, id: 13, cantidad: 1, situacion: 'EN_TALLER' }])
+        }
+        return { data: { estado: 'APLICADA', resultado: 13, conflicto_id: null }, error: null, status: 200 }
+      },
+    })
+    render(<MemoryRouter initialEntries={['/trabajos/52/recogida']}><App config={configOk} cliente={f.cliente} almacen={almacen} /></MemoryRouter>)
+    await userEvent.click(await screen.findByRole('button', { name: 'Recibir en taller: 3 sin identificar' }))
+    const recibir = screen.getByRole('form', { name: 'Recibir en taller: 3 sin identificar' })
+    await userEvent.click(within(recibir).getByLabelText('Lo entrega el cliente en persona'))
+    const cuantos = within(recibir).getByLabelText(/Cuántos han llegado/)
+    await userEvent.clear(cuantos)
+    await userEvent.type(cuantos, '1')
+    await userEvent.click(within(recibir).getByRole('button', { name: 'Recibir en taller' }))
+    // Pendiente: la recepción queda anotada y no se ofrece identificar sobre una lista incierta.
+    await waitFor(async () => expect((await almacen.todas())[0]).toMatchObject({ operacion: 'trabajo_recibir', estado: 'PENDIENTE' }))
+    expect(await screen.findByText(/podrás identificar en cuanto se envíe y se actualice la lista/)).toBeInTheDocument()
+    expect(screen.queryByRole('form', { name: 'Identificar equipo' })).toBeNull()
+    // Se sincroniza y se relee: vuelve identificar, con la ubicación y el recuento exactos.
+    soltar()
+    await waitFor(async () => expect((await almacen.todas())[0].estado).toBe('REGISTRADA'))
+    expect(await screen.findByRole('form', { name: 'Identificar equipo' })).toBeInTheDocument()
+    expect(screen.queryByText(/podrás identificar en cuanto se envíe/)).toBeNull()
+    expect(screen.getByRole('radio', { name: '2 equipos · en el cliente' })).toBeInTheDocument()
+    expect(screen.getByRole('radio', { name: '1 equipo · en el taller' })).toBeInTheDocument()
+    expect(screen.getAllByRole('radio', { name: /equipos? · / })).toHaveLength(2)
+    expect((await almacen.todas()).map((a) => a.operacion)).toEqual(['trabajo_recibir'])   // nada se identificó mientras tanto
+  })
+
   it('identificados: se recoge; no hay nada por identificar', async () => {
     const { almacen } = montar(51)
     expect(await screen.findByText('2 equipos identificados')).toBeInTheDocument()

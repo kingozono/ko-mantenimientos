@@ -181,6 +181,10 @@ function PantallaRecogida({ cliente, trabajoId, usuarioId, soloRecibir = false }
     .filter((f) => f.equipo_id == null && f.situacion !== 'ENTREGADO')
     .map((f) => ({ ...f, cantidad: f.cantidad - (usadas.get(f.id) ?? 0) }))
     .filter((f) => f.cantidad > 0) : []
+  // #361 (revisión de Astra sobre 86e30ee): con una recepción en el taller de un bloque sin identificar aún pendiente
+  // (sin enviar, en conflicto o enviada pero sin releer), la lista de bloques puede haber cambiado: no se identifica
+  // hasta que se envíe y se actualice. La recepción anotada no se toca.
+  const recepcionIncierta = trabajo ? trabajo.filas.some((f) => f.equipo_id == null && recepcionDe(f.id) != null) : false
   const filaIdentificar = bloques.length === 1 ? bloques[0].id
     : bloques.some((f) => f.id === filaElegida) ? filaElegida : null
   const conFila = filaIdentificar != null ? { trabajo_equipo_id: filaIdentificar } : {}
@@ -230,7 +234,7 @@ function PantallaRecogida({ cliente, trabajoId, usuarioId, soloRecibir = false }
       : undefined
   const texto = (m: string | null, s: string | null) => `${m ?? 'Equipo'}${s ? ` · ${esPegatina(s) ? textoSerie(s) : `nº ${s}`}` : ''}`
 
-  const esEste = (e: EquipoConocido) => faltaFila ? Promise.resolve() : hacer(
+  const esEste = (e: EquipoConocido) => faltaFila || recepcionIncierta ? Promise.resolve() : hacer(
     () => anotar('trabajo_identificar',
       { trabajo_id: trabajoId, equipo_id: e.equipo_id, modelo: e.modelo, numero_serie: e.numero_serie, ...conFila },
       `Equipo identificado · ${texto(e.modelo, e.numero_serie)} · ${etiqueta}`),
@@ -243,7 +247,7 @@ function PantallaRecogida({ cliente, trabajoId, usuarioId, soloRecibir = false }
     if ('error' in serieFinal) return
     // Con una pegatina ya conocida basta con ella: se anota ese equipo aunque el modelo elegido sea otro o esté vacío.
     if (!m && !yaConocido) return
-    if (faltaFila) return
+    if (faltaFila || recepcionIncierta) return
     if (yaConocido) { void esEste(yaConocido); setModelo(''); setSerie(''); setPegatina(false); setFilaElegida(null); return }
     const s = serieValor
     const nombre = modeloElegido?.nombre ?? m
@@ -365,6 +369,11 @@ function PantallaRecogida({ cliente, trabajoId, usuarioId, soloRecibir = false }
         <h2>Identificar equipos <span className="suave">(opcional)</span></h2>
         {!trabajo ? (
           <p className="suave">Sin los datos del trabajo no se sabe si quedan equipos por identificar. Hazlo al volver la cobertura.</p>
+        ) : porIdentificar > 0 && trabajo.estado === 'ABIERTO' && recepcionIncierta ? (
+          <p className="aviso-linea" role="status">
+            Hay una recepción en el taller de equipos sin identificar que aún no se ha enviado o actualizado. Para no identificar
+            sobre una lista que puede haber cambiado, podrás identificar en cuanto se envíe y se actualice la lista.
+          </p>
         ) : porIdentificar > 0 && trabajo.estado === 'ABIERTO' ? (
           <>
             <p className="suave">Quedan {porIdentificar} sin identificar. El número de serie es opcional.</p>

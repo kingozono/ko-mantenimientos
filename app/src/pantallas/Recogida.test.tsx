@@ -60,7 +60,7 @@ describe('Recogida', () => {
     await waitFor(async () => expect(await almacen.todas()).toHaveLength(1))
     const [a] = await almacen.todas()
     expect(a).toMatchObject({ operacion: 'trabajo_recoger', usuario_id: TECNICO, descripcion: 'Recogida · 9001-02-01 · trabajo 52' })
-    expect(a.args).toMatchObject({ trabajo_id: 52 })
+    expect(a.args).toMatchObject({ trabajo_id: 52, filas: [{ fila: 3, cantidad: 3, equipo: null }] })
     expect(String(a.args.fecha)).toMatch(/^\d{4}-\d{2}-\d{2}$/)
     expect(await within(bloque(/^Recogida$/)).findByText('Pendiente de enviar')).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: 'Registrar recogida' })).toBeNull()
@@ -122,6 +122,17 @@ describe('Recogida', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Registrar recogida' }))
     await waitFor(async () => expect((await almacen.todas())[0]).toMatchObject({
       operacion: 'trabajo_recoger', estado: 'PENDIENTE', descripcion: 'Recogida · trabajo 52' }))
+    // Sin datos del trabajo no hay selección: el servidor la trata como antes (#358).
+    expect((await almacen.todas())[0].args).not.toHaveProperty('filas')
+  })
+
+  it('#358 (P0-04): la recogida lleva las filas que el técnico ve en el cliente, con su cantidad', async () => {
+    const { almacen } = montar(53)
+    await screen.findByRole('button', { name: 'Registrar recogida' })
+    await userEvent.click(screen.getByRole('button', { name: 'Registrar recogida' }))
+    await waitFor(async () => expect(await almacen.todas()).toHaveLength(1))
+    const [a] = await almacen.todas()
+    expect(a.args.filas).toEqual([{ fila: 4, cantidad: 1, equipo: 903 }, { fila: 5, cantidad: 2, equipo: null }])
   })
 
   it('otro error al leer (no de red): dice el motivo y también deja anotar la recogida', async () => {
@@ -167,6 +178,29 @@ describe('Recogida', () => {
     expect(await screen.findByText('Quedan 2 sin identificar. El número de serie es opcional.')).toBeInTheDocument()
     expect(screen.queryByText(/Quedan 3/)).toBeNull()
     expect(screen.queryByText(/Quedan 1/)).toBeNull()
+  })
+
+  it('#362 (P1-04): tras una recogida confirmada que deja equipos en el cliente, se puede registrar otra', async () => {
+    const tablas = tablasRecogida()
+    const almacen = new AlmacenMemoria()
+    const f = clienteFalso({
+      sesionInicial: true, tablas, perfil: { nombre: 'Técnico ficticio', rol: 'tecnico', activo: true },
+      rpc: async (fn, args) => {
+        if (fn === 'fn_capacidad_trabajo_recibir') return { data: false, error: null, status: 200 }
+        // El servidor recoge solo la fila identificada (la otra queda en el cliente, p. ej. no estaba).
+        if (args.p_operacion === 'trabajo_recoger') tablas.trabajo_equipos.find((x) => x.id === 4)!.situacion = 'RECOGIDO'
+        return { data: { estado: 'APLICADA', resultado: 1, conflicto_id: null }, error: null, status: 200 }
+      },
+    })
+    render(<MemoryRouter initialEntries={['/trabajos/53/recogida']}><App config={configOk} cliente={f.cliente} almacen={almacen} /></MemoryRouter>)
+    await userEvent.click(await screen.findByRole('button', { name: 'Registrar recogida' }))
+    await waitFor(async () => expect((await almacen.todas())[0]?.estado).toBe('REGISTRADA'))
+    // Releída tras confirmarse: queda un bloque en el cliente y vuelve el botón (sin repetir la primera).
+    expect(await screen.findByRole('button', { name: 'Registrar recogida' })).toBeEnabled()
+    await userEvent.click(screen.getByRole('button', { name: 'Registrar recogida' }))
+    await waitFor(async () => expect((await almacen.todas()).filter((a) => a.operacion === 'trabajo_recoger')).toHaveLength(2))
+    const [, segunda] = (await almacen.todas()).filter((a) => a.operacion === 'trabajo_recoger')
+    expect(segunda.args.filas).toEqual([{ fila: 5, cantidad: 2, equipo: null }])
   })
 
   it('con un solo equipo sin identificar: tras anotarlo y confirmarse, desaparece el formulario', async () => {
@@ -242,6 +276,10 @@ describe('Recogida', () => {
     const fila = (await screen.findByText(/Generador ficticio B · nº FIC-0003/)).closest('li') as HTMLElement
     const archivo = new File([new Uint8Array([0xff, 0xd8, 0xff, 0xd9])], 'etiqueta.jpg', { type: 'image/jpeg' })
     await userEvent.upload(within(fila).getByLabelText('Foto de la etiqueta'), archivo)
+    // #339: antes de enviarla, «Usar foto» o «Repetir»; hasta entonces no entra en la cola
+    expect(within(fila).getByRole('group', { name: 'Foto sin enviar' })).toBeInTheDocument()
+    expect((await almacen.todas()).filter((x) => x.operacion === 'foto_registrar')).toEqual([])
+    await userEvent.click(within(fila).getByRole('button', { name: 'Usar foto' }))
 
     expect(await within(fila).findByText('Pendiente de enviar')).toBeInTheDocument()
     const [a] = (await almacen.todas()).filter((x) => x.operacion === 'foto_registrar')
@@ -254,6 +292,25 @@ describe('Recogida', () => {
     expect(await within(fila).findByText('Enviada')).toBeInTheDocument()
     expect(registros).toEqual([{ p_clave: a.clave, p_ruta: `trabajo_equipos/4/${a.clave}.jpg` }])
     expect(await almacen.leerFoto(a.clave)).toBeNull()
+  })
+
+  it('#339: «Repetir» cambia la foto antes de enviarla y «Descartar» no deja nada en la cola', async () => {
+    const almacen = new AlmacenMemoria()
+    montarCon(almacen, 52)
+    const fila = (await screen.findByText('3 sin identificar')).closest('li') as HTMLElement
+    const primera = new File([new Uint8Array([0xff, 0xd8, 0xff, 0xd9])], 'borrosa.jpg', { type: 'image/jpeg' })
+    const segunda = new File([new Uint8Array([0xff, 0xd8, 0xff, 0xd9])], 'buena.jpg', { type: 'image/jpeg' })
+    await userEvent.upload(within(fila).getByLabelText('Foto de la etiqueta'), primera)
+    await userEvent.upload(within(fila).getByLabelText('Repetir'), segunda)
+    expect(await almacen.todas()).toEqual([])
+    await userEvent.click(within(fila).getByRole('button', { name: 'Usar foto' }))
+    await waitFor(async () => expect((await almacen.todas()).filter((x) => x.operacion === 'foto_registrar')).toHaveLength(1))
+    expect(within(fila).queryByRole('group', { name: 'Foto sin enviar' })).toBeNull()
+
+    await userEvent.upload(within(fila).getByLabelText('Foto de la etiqueta'), primera)
+    await userEvent.click(within(fila).getByRole('button', { name: 'Descartar' }))
+    expect(within(fila).queryByRole('group', { name: 'Foto sin enviar' })).toBeNull()
+    expect((await almacen.todas()).filter((x) => x.operacion === 'foto_registrar')).toHaveLength(1)
   })
 
   it('una foto en un formato no admitido no entra en la cola y lo dice', async () => {

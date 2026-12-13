@@ -4,6 +4,7 @@ import type { SupabaseClient } from '@supabase/supabase-js'
 import { AvisoConflictos } from '../componentes/AvisoConflictos'
 import { AvisosPlan } from '../componentes/AvisosPlan'
 import { TecnicoHabitual } from '../componentes/Tecnicos'
+import { textoModalidadSat } from '../lib/modalidadSat'
 import { esOficina, haceDeTecnico, type Perfil } from '../lib/sesion'
 import { CerrarTrabajo } from '../componentes/CerrarTrabajo'
 import { ServicioHistorico } from '../componentes/ServicioHistorico'
@@ -99,6 +100,7 @@ export function FichaPlan({ cliente, perfil }: { cliente: SupabaseClient; perfil
               {plan.cantidad_prevista != null ? ` · ${plan.cantidad_prevista} previstos` : ''}
               {plan.descripcion_equipos ? ` · ${plan.descripcion_equipos}` : ''}</li>
             <li>Mantenimiento en {plan.donde_se_hace === 'CENTRO' ? 'el centro del cliente' : 'taller'}</li>
+            {plan.modalidad_sat !== undefined && <li>Tipo de SAT: {textoModalidadSat(plan.modalidad_sat)}</li>}
           </ul>
         </div>
       </div>

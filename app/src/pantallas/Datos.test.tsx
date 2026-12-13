@@ -7,6 +7,7 @@ import { cleanup, render, screen, waitFor, within } from '@testing-library/react
 import userEvent from '@testing-library/user-event'
 import { MemoryRouter } from 'react-router-dom'
 import { App } from '../App'
+import { volverSeguro } from './DatoFicha'
 import { AlmacenMemoria } from '../lib/cola/almacen'
 import { clienteFalso } from '../pruebas/clienteFalso'
 import { consultaFalsa } from '../pruebas/consultaFalsa'
@@ -339,6 +340,109 @@ describe('Datos maestros', () => {
     expect(within(await screen.findByRole('form', { name: 'Nuevo equipo' })).getByLabelText('Modelo')).toHaveValue('')
   })
 
+  describe('Alta de equipos desde la ficha del plan (#323)', () => {
+    const crear = (tablas: ReturnType<typeof tablasDatos>) => async (fn: string, a: Record<string, unknown>) => {
+      if (fn !== 'fn_dato_crear') return ok(null)
+      tablas.equipos.push({ id: 901, ...(a.p_datos as object), activo: true, centros: { nombre: 'Centro ficticio 01', numero: '01', clientes: { codigo_erp: '9001', nombre: 'Cliente ficticio 9001' } } })
+      return ok('901')
+    }
+
+    it('administración ve los equipos del centro y «Nuevo equipo» con el centro del plan y la vuelta a la ficha', async () => {
+      montar('/datos/planes/9001-01-01')
+      const bloque = (await screen.findByRole('heading', { name: 'Equipos del centro' })).parentElement!
+      expect(within(bloque).getByRole('link', { name: /Generador ficticio A/ })).toBeInTheDocument()
+      expect(within(bloque).getByText(/no lo vincula al plan/)).toBeInTheDocument()
+      expect(within(bloque).getByRole('link', { name: 'Nuevo equipo' }))
+        .toHaveAttribute('href', '/datos/equipos/nuevo?centro_id=1&volver=%2Fdatos%2Fplanes%2F9001-01-01')
+    })
+
+    it('oficina ve los equipos, pero no «Nuevo equipo»', async () => {
+      montar('/datos/planes/9001-01-01', { rol: 'oficina' })
+      const bloque = (await screen.findByRole('heading', { name: 'Equipos del centro' })).parentElement!
+      expect(within(bloque).queryByRole('link', { name: 'Nuevo equipo' })).toBeNull()
+    })
+
+    it('alta: centro preseleccionado (sin buscarlo), avisa de serie repetida y vuelve a la ficha del plan con el equipo nuevo', async () => {
+      const tablas = tablasDatos()
+      const { f } = montar('/datos/planes/9001-01-01', { tablas, rpc: crear(tablas) })
+      await userEvent.click(await screen.findByRole('link', { name: 'Nuevo equipo' }))
+      const form = await screen.findByRole('form', { name: 'Nuevo equipo' })
+      expect(screen.queryByLabelText('Buscar el centro')).toBeNull()
+      expect(screen.getByRole('link', { name: '← Plan 9001-01-01' })).toHaveAttribute('href', '/datos/planes/9001-01-01')
+      await userEvent.type(within(form).getByLabelText('Modelo'), 'Generador ficticio Z')
+      await userEvent.type(within(form).getByLabelText(/Número de serie/), 'fic 0001')
+      expect(screen.getByText(/ya hay un equipo activo con ese número de serie/)).toBeInTheDocument()
+      await userEvent.clear(within(form).getByLabelText(/Número de serie/))
+      await userEvent.type(within(form).getByLabelText(/Número de serie/), 'FIC-0002')
+      await userEvent.click(within(form).getByRole('button', { name: 'Dar de alta' }))
+      const bloque = (await screen.findByRole('heading', { name: 'Equipos del centro' })).parentElement!
+      expect(await within(bloque).findByRole('link', { name: /Generador ficticio Z/ })).toBeInTheDocument()
+      expect(llamadas(f, 'fn_dato_crear')).toHaveLength(1)
+      expect(llamadas(f, 'fn_dato_crear')[0].a).toMatchObject({ p_tabla: 'equipos', p_datos: { centro_id: 1, modelo: 'Generador ficticio Z' } })
+      expect(llamadas(f, 'fn_dato_editar')).toHaveLength(0)            // el plan no se toca
+    })
+
+    it('cancelar vuelve a la ficha del plan sin dar de alta', async () => {
+      const { f } = montar('/datos/equipos/nuevo?centro_id=1&volver=%2Fdatos%2Fplanes%2F9001-01-01')
+      await screen.findByRole('form', { name: 'Nuevo equipo' })
+      await userEvent.click(screen.getByRole('link', { name: 'Cancelar' }))
+      expect(await screen.findByRole('heading', { name: 'Equipos del centro' })).toBeInTheDocument()
+      expect(llamadas(f, 'fn_dato_crear')).toHaveLength(0)
+    })
+
+    it('no se puede salir por los controles del alta mientras se guarda; tras un rechazo definitivo se puede cancelar', async () => {
+      let responder!: (r: Awaited<ReturnType<Rpc>>) => void
+      const { f } = montar('/datos/equipos/nuevo?centro_id=1&volver=%2Fdatos%2Fplanes%2F9001-01-01', {
+        rpc: async (fn) => fn === 'fn_dato_crear' ? new Promise((r) => { responder = r }) : ok(null),
+      })
+      const form = await screen.findByRole('form', { name: 'Nuevo equipo' })
+      await userEvent.type(within(form).getByLabelText('Modelo'), 'Generador ficticio Z')
+      await userEvent.click(within(form).getByRole('button', { name: 'Dar de alta' }))
+      await waitFor(() => expect(llamadas(f, 'fn_dato_crear')).toHaveLength(1))
+      expect(screen.queryByRole('link', { name: '← Plan 9001-01-01' })).toBeNull()
+      expect(screen.queryByRole('link', { name: 'Cancelar' })).toBeNull()
+      expect(within(form).getByRole('button', { name: 'Volver al plan' })).toBeDisabled()
+      responder({ data: null, error: { message: 'El equipo ficticio no vale', code: 'P0001' }, status: 400 })
+      await userEvent.click(await screen.findByRole('link', { name: 'Cancelar' }))
+      expect(await screen.findByRole('heading', { name: 'Equipos del centro' })).toBeInTheDocument()
+      expect(llamadas(f, 'fn_dato_crear')).toHaveLength(1)
+    })
+
+    it('si la respuesta no llega, volver no cancela el alta y se puede comprobar con la misma clave', async () => {
+      const tablas = tablasDatos()
+      const { f } = montar('/datos/planes/9001-01-01', { tablas, rpc: async (fn, a) => {
+        if (fn !== 'fn_dato_crear') return ok(null)
+        if (!tablas.equipos.some((e) => e.id === 901)) {
+          await crear(tablas)(fn, a)
+          return sinRed
+        }
+        return ok('901')
+      } })
+      await userEvent.click(await screen.findByRole('link', { name: 'Nuevo equipo' }))
+      const form = await screen.findByRole('form', { name: 'Nuevo equipo' })
+      await userEvent.type(within(form).getByLabelText('Modelo'), 'Generador ficticio Z')
+      await userEvent.click(within(form).getByRole('button', { name: 'Dar de alta' }))
+      expect(await screen.findByText(/Volver al plan no cancela el envío/)).toBeInTheDocument()
+      expect(screen.queryByRole('link', { name: 'Cancelar' })).toBeNull()
+      await userEvent.click(screen.getByRole('link', { name: 'Volver al plan' }))
+      await userEvent.click(await screen.findByRole('link', { name: 'Nuevo equipo' }))
+      await userEvent.click(await screen.findByRole('button', { name: 'Comprobar y dar de alta' }))
+      expect(await screen.findByRole('link', { name: /Generador ficticio Z/ })).toBeInTheDocument()
+      const [primera, segunda] = llamadas(f, 'fn_dato_crear')
+      expect(segunda.a.p_clave).toBe(primera.a.p_clave)
+      expect(tablas.equipos.filter((e) => e.id === 901)).toHaveLength(1)
+    })
+
+    it('«volver» solo acepta fichas de plan', () => {
+      expect(volverSeguro('/datos/planes/9001-01-01')).toBe('/datos/planes/9001-01-01')
+      expect(volverSeguro('https://ejemplo.invalid/x')).toBeNull()
+      expect(volverSeguro('//ejemplo.invalid')).toBeNull()
+      expect(volverSeguro('/datos/clientes/1')).toBeNull()
+      expect(volverSeguro('/datos/planes/%E0%A4%A')).toBeNull()
+      expect(volverSeguro(null)).toBeNull()
+    })
+  })
+
   it('alta de un centro sin su cliente no se ofrece', async () => {
     montar('/datos/centros/nuevo')
     expect(await screen.findByText('Da de alta el centro desde la ficha de su cliente.')).toBeInTheDocument()
@@ -537,6 +641,55 @@ describe('Tipo de cliente y notas del centro (#188)', () => {
       p_datos: { codigo_erp: '9001', nombre: 'Cliente ficticio nuevo', tipo: 'EMPRESA' } })
   })
 
+  it('#340 · ficha del plan: grupos en orden lógico, casillas juntas, Notas al final con 4 líneas; guardar y deshacer siguen igual', async () => {
+    const { f } = montar('/datos/planes/9001-01-01')
+    const form = await screen.findByRole('form', { name: 'Editar plan' })
+    const grupos = within(form).getAllByRole('group').map((g) => g.querySelector('legend')?.textContent)
+    expect(grupos).toEqual(['Planificación', 'Estado', 'Servicio', 'Equipos previstos', 'Notas'])
+    const nombres = (g: string) => [...within(form).getByRole('group', { name: g }).querySelectorAll('input, select, textarea')]
+    expect(within(form).getByRole('group', { name: 'Estado' })).toHaveTextContent(/Activo.*Reclama.*Validado.*Dar de baja: quita «Activo». Nada se borra./)
+    expect(nombres('Estado')).toHaveLength(3)
+    expect(within(form).getByRole('group', { name: 'Servicio' })).toHaveTextContent(/Tipo de SAT.*Dónde se hace/)
+    expect(within(form).getByRole('group', { name: 'Equipos previstos' })).toHaveTextContent(/Detalle de los equipos.*Unidades previstas.*Obligatoria si el detalle.*Descripción de los equipos/)
+    const notas = within(within(form).getByRole('group', { name: 'Notas' })).getByRole('textbox')
+    expect(notas).toHaveAttribute('rows', '4')
+    // Orden de tabulación = orden visible: el último control antes de los botones es Notas
+    const controles = [...form.querySelectorAll('input, select, textarea')]
+    expect(controles[controles.length - 1]).toBe(notas)
+    expect(controles.indexOf(within(form).getByLabelText(/Situación/))).toBe(0)
+    // Sin cambios en el guardado: tocar Reclama y deshacer
+    const reclama = within(form).getByRole('checkbox', { name: 'Reclama' })
+    const antes = (reclama as HTMLInputElement).checked
+    await userEvent.click(reclama)
+    await userEvent.click(within(form).getByRole('button', { name: 'Deshacer' }))
+    expect((reclama as HTMLInputElement).checked).toBe(antes)
+    await userEvent.type(notas, 'Nota ficticia')
+    await userEvent.click(within(form).getByRole('button', { name: 'Guardar cambios' }))
+    await waitFor(() => expect(llamadas(f, 'fn_dato_editar')).toHaveLength(1))
+    expect(llamadas(f, 'fn_dato_editar')[0].a).toMatchObject({ p_tabla: 'planes', p_cambios: { notas: 'Nota ficticia' } })
+  })
+
+  it('#340 · las demás fichas (p. ej. centro) siguen con el formulario de siempre', async () => {
+    montar('/datos/centros/1')
+    const form = await screen.findByRole('form', { name: 'Editar centro' })
+    expect(within(form).queryAllByRole('group')).toHaveLength(0)
+    expect(within(form).getByText(/Dar de baja: quita/)).toBeInTheDocument()
+  })
+
+  it('Tipo de SAT del plan (#325): «Sin definir» de partida, las cinco modalidades y se guarda con fn_dato_editar', async () => {
+    const { f } = montar('/datos/planes/9001-01-01')
+    const form = await screen.findByRole('form', { name: 'Editar plan' })
+    const sel = within(form).getByLabelText(/Tipo de SAT/) as HTMLSelectElement
+    expect(sel).toHaveValue('')
+    expect([...sel.options].map((o) => o.textContent)).toEqual(
+      ['Sin definir', 'SAT Ruta Centro', 'SAT Ruta Taller', 'SAT Mensajería', 'SAT Taller', 'SAT Remoto'])
+    await userEvent.selectOptions(sel, 'SAT Mensajería')
+    await userEvent.click(within(form).getByRole('button', { name: 'Guardar cambios' }))
+    await waitFor(() => expect(llamadas(f, 'fn_dato_editar')).toHaveLength(1))
+    expect(llamadas(f, 'fn_dato_editar')[0].a).toMatchObject({ p_tabla: 'planes', p_registro: '9001-01-01',
+      p_cambios: { modalidad_sat: 'MENSAJERIA' }, p_antes: { modalidad_sat: null } })
+  })
+
   it('un cliente que ya existía se edita sin tener que indicar el tipo; se ve «Sin indicar»', async () => {
     const { f } = montar('/datos/clientes/1', { rpc: async () => ok(null) })
     const form = await screen.findByRole('form', { name: 'Editar cliente' })
@@ -656,3 +809,41 @@ describe('#315 · Editar plan: trabajos del plan (solo lectura)', () => {
   })
 })
 
+
+describe('#339 · Ficha del equipo: fotos de la etiqueta (solo lectura)', () => {
+  const U = '00000000-0000-4000-8000-0000000000'
+  const foto = (id: number, tabla: string, registro: number, creado: string) => ({
+    id, tabla, registro_id: registro, creado_en: creado, estado_envio: 'ENVIADA', ruta_storage: `${tabla}/${registro}/${U}${String(id).padStart(2, '0')}.jpg`,
+  })
+  const conFotos = () => {
+    const t = tablasDatos() as Record<string, Record<string, unknown>[]>
+    t.equipos.push({ ...t.equipos[0], id: 502, modelo: 'Generador ficticio B', numero_serie: 'FIC-0002' })
+    t.trabajo_equipos = [{ id: 4, trabajo_id: 53, equipo_id: 501 }, { id: 6, trabajo_id: 55, equipo_id: 502 }]
+    t.fotos = [
+      foto(1, 'trabajo_equipos', 4, '2026-12-01T09:00:00Z'),
+      foto(2, 'equipos', 501, '2026-12-05T09:00:00Z'),
+      foto(3, 'trabajo_equipos', 6, '2026-12-09T09:00:00Z'),   // de otro equipo (502)
+    ]
+    return t
+  }
+
+  it.each(['administracion', 'oficina'])('%s ve en la ficha solo las fotos de ese equipo, sin botones de foto oficial', async (rol) => {
+    montar('/datos/equipos/501', { tablas: conFotos() as never, rol })
+    const lista = await screen.findByRole('list', { name: 'Fotos de la etiqueta' })
+    const filas = within(lista).getAllByRole('listitem')
+    expect(filas).toHaveLength(2)
+    expect(filas[0]).toHaveTextContent('desde la ficha')
+    expect(filas[0]).toHaveTextContent('Última foto')
+    expect(filas[1]).toHaveTextContent('trabajo 53')
+    expect(screen.queryByText(/trabajo 55/)).toBeNull()
+    expect(screen.queryByRole('button', { name: /oficial|Sustituir|Retirar|Borrar/i })).toBeNull()
+    expect(screen.queryByLabelText('Foto de la etiqueta')).toBeNull()        // aquí no se captura
+  })
+
+  it('el equipo sin fotos lo dice claro', async () => {
+    const t = conFotos(); t.fotos = t.fotos.filter((f) => f.registro_id !== 501 && f.registro_id !== 4)
+    montar('/datos/equipos/501', { tablas: t as never })
+    expect(await screen.findByText('Sin fotos enviadas de este equipo.')).toBeInTheDocument()
+    expect(screen.getByRole('heading', { name: 'Fotos de la etiqueta' })).toBeInTheDocument()
+  })
+})

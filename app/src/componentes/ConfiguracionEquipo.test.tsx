@@ -82,6 +82,9 @@ describe('Mediciones y ajustes en una intervención', () => {
     const { tablas } = montar(1)
     await userEvent.click(screen.getByRole('button', { name: 'Mediciones y ajustes de Generador ficticio A' }))
     expect(await screen.findByText(/Consigna 2,5 g\/h/)).toBeInTheDocument()
+    // #349: fuera del Taller (Recogida, móvil) el texto y la distribución siguen como antes
+    expect(screen.getByText(/Necesitan conexión/)).toBeInTheDocument()
+    expect(screen.queryByText(/requiere conexión/)).toBeNull()
     const form = screen.getByRole('form', { name: 'Nueva medición' })
     await userEvent.selectOptions(within(form).getByLabelText('Qué se mide'), 'OZONO_AGUA')
     expect(within(form).getByLabelText('Valor (mg/L)')).toBeInTheDocument()

@@ -1,8 +1,9 @@
 // Las rutas y el menú salen de los ficheros de app/src/rutas: mismas rutas y mismo menú que antes,
 // en el mismo orden y para los mismos roles.
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { fireEvent, render, screen, within } from '@testing-library/react'
-import { MemoryRouter } from 'react-router-dom'
+import { act, fireEvent, render, screen, within } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
+import { MemoryRouter, useNavigate } from 'react-router-dom'
 import { MENU, RUTAS, veEnlace } from './registro'
 import { Marco } from '../componentes/Marco'
 
@@ -11,17 +12,17 @@ describe('registro de rutas', () => {
     const rutas = RUTAS.map((r) => r.ruta)
     expect(new Set(rutas).size).toBe(rutas.length)
     expect([...rutas].sort()).toEqual(
-      ['', 'anotaciones', 'avisos', 'centros-revisar', 'datos', 'datos/:tabla/:registro', 'datos/:tabla/nuevo', 'datos/correcciones', 'entregados', 'equipos', 'equipos-revisar', 'llamadas', 'pedidos', 'pedidos/borradores', 'pedidos/borradores/:trabajoId', 'pedidos/preparar', 'planes/:planId', 'ruta', 'salidas', 'salidas/:salidaId', 'salidas/:salidaId/ruta', 'salidas/nueva', 'simular-tecnico', 'taller', 'trabajos', 'trabajos/:trabajoId/centro', 'trabajos/:trabajoId/entrega', 'trabajos/:trabajoId/recogida', 'vencimientos'])
+      ['', 'anotaciones', 'avisos', 'centros-revisar', 'datos', 'datos/:tabla/:registro', 'datos/:tabla/nuevo', 'datos/correcciones', 'entregados', 'equipos', 'equipos-revisar', 'llamadas', 'pedidos', 'pedidos/borradores', 'pedidos/borradores/:trabajoId', 'pedidos/preparar', 'planes/:planId', 'recogidos', 'ruta', 'salidas', 'salidas/:salidaId', 'salidas/:salidaId/ruta', 'salidas/nueva', 'simular-tecnico', 'taller', 'trabajos', 'trabajos/:trabajoId/centro', 'trabajos/:trabajoId/entrega', 'trabajos/:trabajoId/recogida', 'vencimientos'])
   })
 
   it('el menú de cada rol, en orden', () => {
     const de = (rol: { oficina: boolean; tecnico: boolean; campo?: boolean }) => MENU.filter((m) => veEnlace(m.para, rol)).map((m) => m.texto)
     // En el orden del proceso: qué toca → avisos → pedido → confirmar visitas → salida → ruta → taller; después, consulta y datos.
-    expect(de({ oficina: true, tecnico: false })).toEqual(['Inicio', 'Planes Mto', 'Avisos', 'Pedidos', 'Confirmar visitas', 'Salidas', 'Equipos', 'Entregados', 'Revisar', 'Datos'])
+    expect(de({ oficina: true, tecnico: false })).toEqual(['Inicio', 'Agenda Planes', 'Avisos', 'Pedidos', 'Confirmar visitas', 'Salidas', 'Equipos', 'Recogidos', 'Entregados', 'Revisar', 'Datos'])
     expect(de({ oficina: false, tecnico: true })).toEqual(['Ruta del día', 'Taller', 'Equipos', 'Materiales y cargos', 'Enviado'])
     // Administración ve todo, también lo del técnico: ruta del día, taller y lo enviado desde su móvil.
     expect(de({ oficina: true, tecnico: false, campo: true })).toEqual(
-      ['Inicio', 'Planes Mto', 'Avisos', 'Pedidos', 'Confirmar visitas', 'Salidas', 'Ruta del día', 'Taller', 'Equipos', 'Entregados', 'Revisar', 'Datos', 'Enviado'])
+      ['Inicio', 'Agenda Planes', 'Avisos', 'Pedidos', 'Confirmar visitas', 'Salidas', 'Ruta del día', 'Taller', 'Equipos', 'Recogidos', 'Entregados', 'Revisar', 'Datos', 'Enviado'])
     expect(MENU.find((m) => m.texto === 'Inicio')).toMatchObject({ a: '/', exacto: true })
   })
 
@@ -29,7 +30,7 @@ describe('registro de rutas', () => {
     render(<MemoryRouter><Marco oficina /></MemoryRouter>)
     const nav = screen.getByRole('navigation', { name: 'Principal' })
     expect(within(nav).getAllByRole('link').map((a) => [a.textContent, a.getAttribute('href')])).toEqual(
-      [['Inicio', '/'], ['Planes Mto', '/vencimientos'], ['Avisos', '/avisos'], ['Pedidos', '/pedidos'], ['Confirmar visitas', '/llamadas'], ['Salidas', '/salidas'], ['Equipos', '/equipos'], ['Entregados', '/entregados'], ['Revisar', '/centros-revisar'], ['Datos', '/datos']])
+      [['Inicio', '/'], ['Agenda Planes', '/vencimientos'], ['Avisos', '/avisos'], ['Pedidos', '/pedidos'], ['Confirmar visitas', '/llamadas'], ['Salidas', '/salidas'], ['Equipos', '/equipos'], ['Recogidos', '/recogidos'], ['Entregados', '/entregados'], ['Revisar', '/centros-revisar'], ['Datos', '/datos']])
   })
 
   it('cada enlace del menú lleva su nota breve, como descripción accesible (ratón y teclado)', () => {
@@ -48,6 +49,97 @@ describe('registro de rutas', () => {
     expect(salidas.parentElement).toHaveClass('sin-ayuda')
     fireEvent.blur(salidas)
     expect(salidas.parentElement).not.toHaveClass('sin-ayuda')
+  })
+
+  it('#353: al activar un enlace se oculta su nota aunque conserve el foco; vuelve con el ratón o con Tab; nunca dos a la vez', async () => {
+    render(<MemoryRouter><Marco oficina /></MemoryRouter>)
+    const nav = screen.getByRole('navigation', { name: 'Principal' })
+    const item = (t: string) => within(nav).getByRole('link', { name: t }).parentElement as HTMLElement
+    const salidas = within(nav).getByRole('link', { name: 'Salidas' })
+    // Ratón sobre «Salidas» y clic: el enlace conserva el foco, pero su nota se oculta
+    fireEvent.mouseEnter(item('Salidas'))
+    expect(item('Salidas')).not.toHaveClass('sin-ayuda')
+    act(() => salidas.focus())
+    fireEvent.click(salidas)
+    expect(document.activeElement).toBe(salidas)
+    expect(item('Salidas')).toHaveClass('sin-ayuda')
+    // Ratón a «Confirmar visitas»: la de Confirmar visitas se ve y la de Salidas sigue oculta (ya no quedan dos)
+    fireEvent.mouseLeave(item('Salidas'))
+    fireEvent.mouseEnter(item('Confirmar visitas'))
+    expect(item('Salidas')).toHaveClass('sin-ayuda')
+    expect(item('Confirmar visitas')).not.toHaveClass('sin-ayuda')
+    // Volver con el ratón a «Salidas»: su nota vuelve y la de Confirmar visitas se esconde
+    fireEvent.mouseEnter(item('Salidas'))
+    expect(item('Salidas')).not.toHaveClass('sin-ayuda')
+    expect(item('Confirmar visitas')).toHaveClass('sin-ayuda')
+    // Clic en el enlace ya activo: también se oculta
+    fireEvent.click(salidas)
+    expect(item('Salidas')).toHaveClass('sin-ayuda')
+    // Con teclado: llegar a Avisos la muestra (y esconde las demás); Escape la oculta sin mover el foco
+    const avisos = within(nav).getByRole('link', { name: 'Avisos' })
+    act(() => avisos.focus())
+    expect(item('Avisos')).not.toHaveClass('sin-ayuda')
+    fireEvent.keyDown(avisos, { key: 'Escape' })
+    expect(item('Avisos')).toHaveClass('sin-ayuda')
+    expect(document.activeElement).toBe(avisos)
+    expect(avisos).toHaveAccessibleDescription(/Llamadas que recibimos del cliente/)
+  })
+
+  it('#353: al cambiar de página no queda la nota del enlace que conserva el foco', async () => {
+    render(<MemoryRouter initialEntries={['/']}><Marco oficina /></MemoryRouter>)
+    const nav = screen.getByRole('navigation', { name: 'Principal' })
+    const confirmar = within(nav).getByRole('link', { name: 'Confirmar visitas' })
+    act(() => confirmar.focus())
+    expect(confirmar.parentElement).not.toHaveClass('sin-ayuda')
+    await userEvent.keyboard('{Enter}')                      // navega: cambia la ruta con el foco en Confirmar visitas
+    expect(confirmar.parentElement).toHaveClass('sin-ayuda')
+    expect(document.activeElement).toBe(confirmar)
+  })
+
+  it('#353/#354: Atrás y Adelante (navegación POP) no dejan la nota del enlace que conserva el foco', async () => {
+    let ir: ((n: number) => void) | null = null
+    function Historial() { const navegar = useNavigate(); ir = (n) => navegar(n); return null }
+    render(<MemoryRouter initialEntries={['/', '/salidas', '/llamadas']} initialIndex={2}><Historial /><Marco oficina /></MemoryRouter>)
+    const nav = screen.getByRole('navigation', { name: 'Principal' })
+    const avisos = within(nav).getByRole('link', { name: 'Avisos' })
+    const ruta = () => within(nav).getByRole('link', { name: 'Salidas' }).getAttribute('aria-current')
+    act(() => avisos.focus())                                 // llega con Tab: se ve su nota
+    expect(avisos.parentElement).not.toHaveClass('sin-ayuda')
+    act(() => ir!(-1))                                        // Atrás
+    expect(ruta()).toBe('page')                               // ya está en /salidas
+    expect(avisos.parentElement).toHaveClass('sin-ayuda')
+    expect(document.activeElement).toBe(avisos)               // no se quita el foco
+    act(() => { avisos.blur(); avisos.focus() })              // vuelve a llegar con Tab: se ve otra vez
+    expect(avisos.parentElement).not.toHaveClass('sin-ayuda')
+    act(() => ir!(1))                                         // Adelante
+    expect(ruta()).toBeNull()                                 // otra vez en /llamadas
+    expect(avisos.parentElement).toHaveClass('sin-ayuda')
+    expect(document.activeElement).toBe(avisos)
+    // Con el ratón encima de otro enlace al ir Atrás: tampoco queda; vuelve al entrar otra vez el ratón
+    const confirmar = within(nav).getByRole('link', { name: 'Confirmar visitas' }).parentElement as HTMLElement
+    fireEvent.mouseEnter(confirmar)
+    expect(confirmar).not.toHaveClass('sin-ayuda')
+    act(() => ir!(-1))
+    expect(confirmar).toHaveClass('sin-ayuda')
+    fireEvent.mouseLeave(confirmar); fireEvent.mouseEnter(confirmar)
+    expect(confirmar).not.toHaveClass('sin-ayuda')
+  })
+
+  it('#354: Escape con el ratón sobre otro enlace oculta también esa nota, sin mover el foco', () => {
+    render(<MemoryRouter><Marco oficina /></MemoryRouter>)
+    const nav = screen.getByRole('navigation', { name: 'Principal' })
+    const pedidos = within(nav).getByRole('link', { name: 'Pedidos' })
+    const salidas = within(nav).getByRole('link', { name: 'Salidas' }).parentElement as HTMLElement
+    act(() => pedidos.focus())
+    fireEvent.mouseEnter(salidas)                             // ratón sobre Salidas: solo su nota
+    expect(salidas).not.toHaveClass('sin-ayuda')
+    expect(pedidos.parentElement).toHaveClass('sin-ayuda')
+    fireEvent.keyDown(pedidos, { key: 'Escape' })
+    expect(salidas).toHaveClass('sin-ayuda')
+    expect(pedidos.parentElement).toHaveClass('sin-ayuda')
+    expect(document.activeElement).toBe(pedidos)
+    fireEvent.mouseLeave(salidas); fireEvent.mouseEnter(salidas)   // vuelve a entrar el ratón: se ve
+    expect(salidas).not.toHaveClass('sin-ayuda')
   })
 
   it('también en el menú del técnico', () => {

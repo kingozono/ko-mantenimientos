@@ -62,8 +62,9 @@ select is((select motivo || ' | ' || operacion_movil || ' | ' || (datos_movil ->
              from public.v_conflictos_abiertos where conflicto_id = (select v from k where n='c')),
           'RECTIFICADO | trabajo_equipo_situacion | PARCIAL | E1 no estaba terminado',
           '8. la oficina ve las dos actuaciones');
+-- #362 (P1-03): el reenvío es el MISMO contenido (con otro contenido, la misma clave se rechaza: prueba 062).
 select is(public.fn_movil_enviar('00000000-0000-0000-0000-0000000f0101', 'trabajo_equipo_situacion',
-            jsonb_build_object('trabajo_equipo_id', (select v from k where n='e2'), 'situacion', 'PARCIAL'),
+            jsonb_build_object('trabajo_equipo_id', (select v from k where n='e2'), 'situacion', 'PARCIAL', 'nota', 'espera una pieza'),
             now() - interval '1 hour', (select u from y)),
           jsonb_build_object('estado', 'CONFLICTO', 'resultado', null, 'conflicto_id', (select v from k where n='c')),
           '9. reenviarla devuelve el mismo conflicto');

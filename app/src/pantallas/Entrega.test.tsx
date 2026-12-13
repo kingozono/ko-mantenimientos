@@ -109,6 +109,18 @@ describe('Entrega', () => {
       ['trabajo_registrar_resultado', { trabajo_id: 72, fecha: FECHA, notas: 'Nota ficticia', periodicidad_confirmada: 6 }]]))
   })
 
+  it('#360 (P1-01): en una reparación no se ofrece ni se envía periodicidad', async () => {
+    const tablas = tablasEntrega()
+    tablas.v_trabajos_progreso = tablas.v_trabajos_progreso.map((p) => p.trabajo_id === 72 ? { ...p, tipo: 'REPARACION' } : p)
+    const { almacen } = montar(72, { tablas })
+    const form = await screen.findByRole('form', { name: 'Registrar resultado' })
+    expect(form).toHaveTextContent('Es una reparación: no cambia el vencimiento del plan.')
+    expect(within(form).queryByLabelText('Periodicidad confirmada en meses (opcional)')).toBeNull()
+    await userEvent.click(within(form).getByRole('button', { name: 'Dar el servicio por realizado' }))
+    await waitFor(async () => expect(await anotadas(almacen)).toEqual([
+      ['trabajo_registrar_resultado', { trabajo_id: 72, fecha: FECHA, notas: null }]]))
+  })
+
   it('sin cantidad, hay que decir si está completo', async () => {
     const { almacen } = montar(73)
     const form = await screen.findByRole('form', { name: 'Registrar resultado' })

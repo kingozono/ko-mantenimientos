@@ -1,6 +1,51 @@
 # Estado · KO-MTO
 
-**Actualizado:** 10/12/2026 · **Fase actual:** cierre de la fase 1 y fase 2 en marcha · Plan: `docs/PLAN.md` · Tablero: https://github.com/users/kingozono/projects/1
+**Actualizado:** 12/12/2026 · **Fase actual:** cierre de la fase 1 y fase 2 en marcha · Plan: `docs/PLAN.md` · Tablero: https://github.com/users/kingozono/projects/1
+
+## Situación del 12/12
+
+- **Reparto de IA (decisión de administración del 12/12, hasta nuevo aviso):** Claude de trabajo implementa, integra (squash) y aplica las migraciones; Dot (ChatGPT personal) es el revisor independiente; Gemini prueba; Claude personal, en pausa. Queda resuelta la discrepancia entre `CLAUDE.md`, `docs/DECISIONES.md` y este documento que señalaron los dictámenes de #354 y #356.
+- **Producción (11/12 noche, con «aprobado» de administración y copia del día):** aplicadas `pegatina_taller`, `terminar_solo_fuera_del_cliente`, `tecnico_predeterminado`, `recogida_detalle` y `planes_modalidad_sat`. En aquel momento se comprobó en solo lectura y el asesor de seguridad no dio ningún tipo de aviso nuevo. **No se ha vuelto a comprobar el 12/12**; desde entonces no se ha aplicado ninguna migración más.
+- **Integrados (squash, APROBABLE sobre el último commit, pruebas en verde):**
+  - #331 → #325 (selector «Tipo de SAT»);
+  - #332 → #326 (filtro «Tipo de SAT» en Vencimientos);
+  - #333 → #323 (alta de equipos desde la ficha del plan; revisor designado «Revisión Alta 333»);
+  - #334 (`ESTADO.md` del 11/12);
+  - **#336 → #327** (estudio de agenda SAT, solo documento), integrado el 12/12 a la 01:02 UTC como `8f539c18420a9b14b3a76e6f16267e6fde62113c`, con el «aprobado» de administración. Google Calendar queda descartado para el piloto por la política vigente. Siguiente paso de #327: las 7 decisiones de administración del apartado 12 del estudio.
+- **PR abiertos y bloqueados** (decide administración; Claude de trabajo no abre otra vuelta sin su indicación):
+
+  | PR | SHA vigente | Comprobaciones | Último dictamen | Motivo | Siguiente responsable |
+  |---|---|---|---|---|---|
+  | #310 → #297 (cambios de ruta) | `d60776a1f9fe0111d19731924fb687f7d4c8d879` | las tres en verde | **NO APROBABLE** («Revisión Ruta 310», 12/12 01:18 UTC) | Administración eligió la postura A (límite conocido documentado). El revisor señala que el comportamiento va más allá del límite descrito: si la cita atendida ya está enlazada, la otra cita del mismo plan puede quedar enlazada y bloqueada | **Administración:** ajustar la descripción del límite o el comportamiento, y si se autoriza otra vuelta. Bloquea #301 y #304 |
+  | #322 → #320 (firma del cliente) | `b0d54385ef9adf2ab55d4f137d0d138b3d4855b8` | las tres en verde | **NO APROBABLE** («Revisión Firma 322», 12/12 01:19 UTC); además, aviso de bloqueo por superar las tres rondas | En la recogida, la lista que firma el cliente sale de datos que pueden cambiar mientras firma: hay que fijar una instantánea al empezar la firma, como ya se hace en la entrega | **Administración:** si se autoriza otra vuelta. Ni Claude de trabajo ni Dot pueden dictaminar este PR. Bloquea #319 y #318 |
+
+  Ninguna de las dos migraciones (`20261211090000_cambios_ruta` y `20261211130000_justificantes`) está aplicada ni autorizada.
+- **Integrados el resto del 12/12 (comprobado en `main`, `ba3a313`), todos sin migración:** #343 y #350 (#339), #342 (#340), #341 (#337), #346 (#345, parte 1), #348 (#344), #352 (#349), #354 (#353) y #356 (#355). El detalle va en el PR #357 (reparto de IA, pendiente de dictamen), para no repetirlo aquí.
+- **Pendiente con migración y «aprobado»** (sin preparar ni aplicar): la parte 2 de #345 (mover cualquier visita del año) y la foto oficial de #339 (propuesta en `docs/DISENO_339_FOTO_ETIQUETA.md`).
+- **Solo análisis:** #347 (menú «Trabajos»: análisis y 4 preguntas en el encargo) y #351 (técnicos desde Datos y versión para otras empresas, mejora posterior).
+- **A la espera de administración:** #280 (comprobar en el ERP si el precio neto se vuelve a descontar), #41 (validación en Android de la segunda entrega de fotos) y las 7 decisiones de #327.
+- **Reportado por administración, no comprobado por la IA:** la prueba en Android del flujo «Usar foto / Repetir» de #343, superada (12/12). Solo consta su aviso en el chat; no hay registro en el encargo.
+- **Pruebas locales de Claude de trabajo (12/12, opción A).** **No son la validación de administración.**
+  - **Entorno:** app compilada de `main` contra Postgres en memoria (PGlite) con todas las migraciones y datos ficticios 9001. No es la vista previa ni producción: la vista previa está detrás de Cloudflare Access y usa la base de producción.
+  - **#325 Tipo de SAT:** OK (selector, opciones, guardado con evento, ficha del plan, técnico sin acceso).
+  - **#326 Vencimientos:** OK (filtro por modalidad, «Sin definir», «Todos», casillas juntas, sin desbordamiento a 1280, 360 y 320 px).
+  - **#323 Alta de equipos desde el plan:** OK (centro ya puesto, aviso de serie repetida, alta única sin vínculo al plan, «Cancelar»).
+  - **#324 Recogidos:** OK (hora de España, equipos, «repartido», búsqueda, técnico solo lo suyo).
+  - **Sin comprobar:** la vista previa real, un móvil físico y las modalidades sin datos en el escenario. Detalle en el comentario de QA de cada encargo.
+- **Para probar (me toca), no validado por administración:** #282, #300/#303, #306, #323, #324, #325, #326 y, de lo integrado el 12/12, #337, #339 (galería en la ficha del equipo), #340, #344, #345 (parte 1), #349 (Taller en PC), #353 y #355. Administración avisó en el chat de que la ficha del plan (#340) y la Agenda Planes (#337) se ven bien, pero eso no se ha anotado como validación en los encargos.
+
+## Situación del 11/12
+
+- **Reparto:** desde la tarde del 11/12, Claude de trabajo retoma lo de Claude personal (implementa, integra y aplica), con la autorización general de administración para avanzar sin consulta. Las migraciones en producción siguen necesitando su «aprobado <nombre>» y la copia del día.
+- **Integrados (squash, APROBABLE sobre el último commit, pruebas en verde):** #292 → #282 (pegatina KO-nnnnn), #307 → #300/#303 (barra y cabecera del técnico), #309 → #306 (técnico predeterminado de la salida), #328 → #324 (el evento de recogida guarda qué se recogió), #329 → #324 (pantalla «Recogidos»), #330 → #325 (columna «Tipo de SAT» del plan).
+- **PR abiertos:**
+  - #310 → #297 (cambios de ruta, postura B): corregido el último P1 (no se guarda una visita ajena). **Pasado el máximo de tres vueltas: hace falta que administración escriba en el PR «autorizo otra vuelta en #310» o elija la postura A.**
+  - #331 → #325 (selector «Tipo de SAT»): APROBABLE; **no se integra hasta aplicar `20261211160000_planes_modalidad_sat`**.
+  - #332 → #326 (filtro «Tipo de SAT» en Vencimientos y casillas juntas): apilado sobre #331; corregido el P1, espera dictamen.
+  - #333 → #323 (alta de equipos desde la ficha del plan): espera dictamen.
+  - #322 → #320 (firma del cliente): espera dictamen.
+- **Migraciones en `main` sin aplicar en producción** (cada una con su «aprobado» y la copia del día): `20261210120000_pegatina_taller`, `20261210130000_terminar_solo_fuera_del_cliente`, `20261211110000_tecnico_predeterminado`, `20261211150000_recogida_detalle`, `20261211160000_planes_modalidad_sat`. La de #310 (`20261211090000_cambios_ruta`), cuando se integre y sin ninguna salida en curso.
+- **Para probar (me toca), no validado:** #282, #300/#303, #306, #324 y, cuando se integren, #325, #326 y #323.
 
 ## Situación del 10/12
 
@@ -121,13 +166,13 @@ Las pantallas de avisos (#114) y preparación de pedidos (#118) están integrada
 | #251 | «Materiales y cargos» del técnico y estado del borrador | PR #275, esperando dictamen; después, migración con «aprobado» |
 | #239 | Averías y facturación | En espera (criterios decididos el 07/12) |
 
-## Reparto de trabajo (desde el 10/12/2026)
+## Reparto de trabajo (desde el 12/12/2026, hasta nuevo aviso)
 
-- **Claude personal**: implementa todos los encargos (cambio + pruebas + PR), corrige los P0/P1, integra por squash cuando se cumplen las condiciones de `CLAUDE.md` y aplica las migraciones en producción (cada una con el PR en `main`, APROBABLE sobre el último commit, «aprobado» expreso y copia del día; después, asesor de seguridad anotado en el encargo).
+- **Claude de trabajo**: implementa todos los encargos (cambio + pruebas + PR), corrige los P0/P1, integra por squash cuando se cumplen las condiciones de `CLAUDE.md` y aplica las migraciones en producción (cada una con el PR en `main`, APROBABLE sobre el último commit, «aprobado» expreso y copia del día; después, asesor de seguridad anotado en el encargo).
 - **Dot (ChatGPT personal)**: revisor independiente; publica `Dictamen sobre <SHA completo>: APROBABLE` o `NO APROBABLE` en el PR.
 - **Gemini**: pruebas en la vista previa y en el simulador con la «Guía de prueba para Gemini» de cada PR; no dictamina ni dice «validado».
 - **Codex**: revisor de apoyo no vinculante.
-- **Claude de trabajo**: en pausa.
+- **Claude personal**: en pausa.
 - **Administración**: decide, aprueba lo que exige «aprobado» y prueba las pantallas por tandas.
 
 ## Te toca a ti (administración)

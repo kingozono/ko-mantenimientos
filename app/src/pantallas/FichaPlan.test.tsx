@@ -35,6 +35,20 @@ describe('Ficha del plan', () => {
     }
   })
 
+  it('Tipo de SAT (#325): su nombre comercial, «Sin definir» si no tiene y nada si la base aún no lo tiene', async () => {
+    const t = tablasFicha(); (t.planes[0] as Record<string, unknown>).modalidad_sat = 'RUTA_TALLER'
+    montar({ tablas: t })
+    expect(await screen.findByText('Tipo de SAT: SAT Ruta Taller')).toBeInTheDocument()
+    cleanup()
+    const t2 = tablasFicha(); (t2.planes[0] as Record<string, unknown>).modalidad_sat = null
+    montar({ tablas: t2 })
+    expect(await screen.findByText('Tipo de SAT: Sin definir')).toBeInTheDocument()
+    cleanup()
+    montar()
+    await screen.findByText('AL DÍA · vence 01/03/2027')
+    expect(screen.queryByText(/Tipo de SAT/)).toBeNull()
+  })
+
   it('vencimiento y situación física a la vez', async () => {
     montar()
     expect(await screen.findByText('AL DÍA · vence 01/03/2027')).toBeInTheDocument()

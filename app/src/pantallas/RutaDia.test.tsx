@@ -126,6 +126,35 @@ describe('Ruta del día', () => {
       })
     }
 
+    it('#362 (dictamen R13): 1 entregado, otro a medias y la entrega en la cola → aviso, acceso a su estado y taller; sin «Registrar más»', async () => {
+      // El servidor ya aplicó la entrega del único terminado pero se perdió la respuesta: la cola sigue PENDIENTE.
+      const tablas = conProgreso([{ trabajo_id: 11, cantidad: 1, situacion: 'ENTREGADO' }, { trabajo_id: 11, cantidad: 1, situacion: 'PARCIAL' }], { 11: 2 })
+      const almacen = new AlmacenMemoria()
+      await almacen.guardar({ clave: '00000000-0000-4000-8000-0000000002b1', operacion: 'trabajo_entregar',
+        args: { trabajo_id: 11, fecha: '2026-12-02', filas: [1] }, hecho_en: '2026-12-02T10:00:00Z', usuario_id: '00000000-0000-4000-8000-000000000001',
+        descripcion: 'ficticia · entrega', orden: 1, estado: 'PENDIENTE', intentos: 0 })
+      const f = clienteFalso({ sesionInicial: true, perfil: tecnico, tablas, rpc: async (fn) => fn !== 'fn_movil_enviar'
+        ? { data: null, error: null, status: 200 } : { data: null, error: { message: 'TypeError: Failed to fetch' }, status: 0 } })
+      render(<MemoryRouter initialEntries={['/ruta?fecha=2026-12-02']}><App config={configOk} cliente={f.cliente} almacen={almacen} /></MemoryRouter>)
+      await screen.findByRole('heading', { name: 'Ruta del 02/12/2026' })
+      const p2 = () => paradas()[1]
+      expect(await within(p2()).findByText('Entrega registrada (1 de 2) · otra entrega anotada, pendiente de enviar')).toBeInTheDocument()
+      expect(within(p2()).queryByRole('link', { name: 'Registrar más' })).toBeNull()
+      expect(within(p2()).getByRole('link', { name: 'Ver la entrega anotada' })).toHaveAttribute('href', '/trabajos/11/entrega')
+      expect(within(p2()).getByRole('link', { name: 'Lo que falta sigue en el taller' })).toHaveAttribute('href', '/taller')
+      expect((await almacen.todas()).map((a) => a.estado)).toEqual(['PENDIENTE'])          // la anotación se conserva
+    })
+
+    it('#362 (dictamen R13): nada entregado y solo trabajo a medias → no se ofrece entregar, se deriva al taller', async () => {
+      montar({ tablas: conProgreso([{ trabajo_id: 11, cantidad: 2, situacion: 'PARCIAL' }], { 11: 2 }) })
+      await screen.findByRole('heading', { name: 'Ruta del 02/12/2026' })
+      const [, p2] = paradas()
+      expect(within(p2).getByText('Nada terminado para entregar todavía')).toBeInTheDocument()
+      expect(within(p2).queryByRole('link', { name: 'Registrar más' })).toBeNull()
+      expect(within(p2).queryByRole('link', { name: 'Ver la entrega anotada' })).toBeNull()
+      expect(within(p2).getByRole('link', { name: 'Lo que falta sigue en el taller' })).toHaveAttribute('href', '/taller')
+    })
+
     it('entrega a medias: «Entrega registrada (1 de 2)» y «Registrar más»', async () => {
       montar({ tablas: conProgreso([{ trabajo_id: 11, cantidad: 1, situacion: 'ENTREGADO' }, { trabajo_id: 11, cantidad: 1, situacion: 'TERMINADO' }], { 11: 2 }) })
       await screen.findByRole('heading', { name: 'Ruta del 02/12/2026' })

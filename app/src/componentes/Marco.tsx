@@ -78,14 +78,28 @@ function traerALaVista(n: HTMLElement, el: HTMLElement) {
   else if (a.right > b.right) n.scrollLeft += a.right - b.right + 16
 }
 
+/** #353: aviso entre los enlaces del menú: cuando uno enseña su nota, los demás esconden la suya (nunca dos a la vez). */
+const EVENTO_AYUDA = 'ko-ayuda-menu'
+
 /**
  * Enlace del menú con su nota breve: aparece al pasar el ratón y al llegar con el teclado (foco), se
- * anuncia como descripción del enlace (aria-describedby) y se oculta con Escape. No tapa el enlace.
+ * anuncia como descripción del enlace (aria-describedby) y se oculta con Escape (todas las notas a la vista, también
+ * la del enlace con el ratón encima). No tapa el enlace.
+ * #353: al activarlo (clic o Enter) la nota se oculta aunque el enlace conserve el foco, y no vuelve hasta que
+ * el ratón vuelva a entrar o se llegue con Tab; tampoco queda la de la página anterior al cambiar de página.
  */
 function EnlaceMenuItem({ m }: { m: EnlaceMenu }) {
   const [oculta, setOculta] = useState(false)
   const [pos, setPos] = useState<CSSProperties | undefined>(undefined)
   const id = `ayuda-menu${m.a.replace(/[^a-z0-9]+/gi, '-')}`
+  const { key: claveRuta } = useLocation()
+  useEffect(() => {
+    const otra = (e: Event) => { if ((e as CustomEvent<string>).detail !== id) setOculta(true) }
+    window.addEventListener(EVENTO_AYUDA, otra)
+    return () => window.removeEventListener(EVENTO_AYUDA, otra)
+  }, [id])
+  // Al cambiar de página (también con Atrás/Adelante), ninguna nota se queda a la vista por el foco.
+  useEffect(() => { setOculta(true) }, [claveRuta])
   // #288: con el menú lateral del PC (≥1024 px), la cabecera tiene desplazamiento propio y recortaría la nota;
   // se coloca entonces en posición fija, a la derecha del enlace, calculada al pasar el ratón o llegar con Tab.
   function colocar(el: HTMLElement) {
@@ -93,12 +107,20 @@ function EnlaceMenuItem({ m }: { m: EnlaceMenu }) {
     const r = el.getBoundingClientRect()
     setPos({ position: 'fixed', top: r.top + r.height / 2, left: r.right + 8, right: 'auto', transform: 'translateY(-50%)' })
   }
+  function mostrar(el: HTMLElement) {
+    colocar(el)
+    setOculta(false)
+    window.dispatchEvent(new CustomEvent(EVENTO_AYUDA, { detail: id }))
+  }
   return (
-    <span className={`menu-item${oculta ? ' sin-ayuda' : ''}`}
-      onMouseEnter={(e) => colocar(e.currentTarget)} onMouseLeave={() => setOculta(false)}>
+    <span className={`menu-item${oculta ? ' sin-ayuda' : ''}`} onMouseEnter={(e) => mostrar(e.currentTarget)}>
       <NavLink to={m.a} end={m.exacto} aria-describedby={m.ayuda ? id : undefined}
-        onFocus={(e) => colocar(e.currentTarget.parentElement ?? e.currentTarget)}
-        onKeyDown={(e) => { if (e.key === 'Escape') setOculta(true) }} onBlur={() => setOculta(false)}>
+        onFocus={(e) => mostrar(e.currentTarget.parentElement ?? e.currentTarget)}
+        onClick={() => setOculta(true)}
+        onKeyDown={(e) => {
+          // Escape oculta la nota del enlace con foco y también la del enlace con el ratón encima (#354), sin mover el foco
+          if (e.key === 'Escape') { setOculta(true); window.dispatchEvent(new CustomEvent(EVENTO_AYUDA, { detail: '' })) }
+        }} onBlur={() => setOculta(false)}>
         {m.icono && <Icono nombre={m.icono} />}{m.texto}
       </NavLink>
       {m.ayuda && <span role="tooltip" id={id} className="ayuda-menu" style={pos}>{m.ayuda}</span>}

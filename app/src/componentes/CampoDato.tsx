@@ -2,8 +2,10 @@
 import { useId } from 'react'
 import type { Campo } from '../lib/datosMaestros'
 
-export function CampoDato({ campo: c, valor, cambiar, desactivado }: {
+export function CampoDato({ campo: c, valor, cambiar, desactivado, filas = 3 }: {
   campo: Campo; valor: string; cambiar: (v: string) => void; desactivado?: boolean
+  /** Altura inicial (líneas) de un campo largo. */
+  filas?: number
 }) {
   const id = useId()
   // Etiqueta en una sola línea (todas las cajas a la misma altura); «obligatorio» es un asterisco que el
@@ -27,7 +29,7 @@ export function CampoDato({ campo: c, valor, cambiar, desactivado }: {
     return (
       <label className="campo">{etiqueta}
         <select value={valor} disabled={desactivado} onChange={(e) => cambiar(e.target.value)}>
-          {!c.obligatorio && <option value="">{c.nombre === 'tipo' ? 'Sin indicar' : '—'}</option>}
+          {!c.obligatorio && <option value="">{c.vacio ?? '—'}</option>}
           {c.obligatorio && !c.opciones!.includes(valor) && <option value="">Elige…</option>}
           {c.opciones!.map((o) => <option key={o} value={o}>{c.etiquetasOpciones?.[o] ?? o}</option>)}
         </select>
@@ -37,7 +39,7 @@ export function CampoDato({ campo: c, valor, cambiar, desactivado }: {
   if (c.tipo === 'largo') {
     return (
       <label className="campo">{etiqueta}
-        <textarea rows={3} value={valor} disabled={desactivado} onChange={(e) => cambiar(e.target.value)} />
+        <textarea rows={filas} value={valor} disabled={desactivado} onChange={(e) => cambiar(e.target.value)} />
         {ayuda}
       </label>
     )

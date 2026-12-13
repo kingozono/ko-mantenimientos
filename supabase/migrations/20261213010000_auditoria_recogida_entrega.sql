@@ -1,37 +1,41 @@
 -- Auditoría Astra 6.3 (13/12/2026) · P0-04 y P0-06: recogida y entrega desde el móvil (#358).
 --
 -- P0-04 · La recogida anotada en el móvil recogía TODO lo que hubiera en el cliente al sincronizar, también los
---   equipos añadidos después (ampliación del alcance). Ahora el móvil manda lo que vio (`filas`: [{fila, cantidad}]):
---   · fn_trabajo_recoger recoge SOLO esas filas, con esa cantidad, si siguen en el cliente; nunca añade otras.
---   · fn_movil_enviar: si la selección ya no coincide con lo que hay en el cliente, la anotación queda en CONFLICTO
---     («SELECCION_CAMBIADA») para que la decida la oficina; al aplicarla, se recoge solo lo que sigue coincidiendo.
+--   equipos añadidos después (ampliación del alcance). Ahora el móvil manda lo que vio (`filas`: [{fila, cantidad}]).
+--   Lo que cuenta son las UNIDADES que vio, no los números de fila: las identificaciones que el propio técnico
+--   anotó sin cobertura (se envían antes que la recogida) parten bloques y crean filas nuevas, y no son un cambio
+--   ajeno. «Suyas» = filas en el cliente cuyo último cambio es del mismo técnico.
+--   · Coincide si en el cliente hay las mismas unidades que vio y ninguna fila que no viera y no sea suya.
+--   · fn_movil_enviar: si no coincide (ampliación, reducción, división, cambios de la oficina), la anotación queda
+--     en CONFLICTO («SELECCION_CAMBIADA») para que la decida la oficina.
+--   · fn_trabajo_recoger con selección recoge, sin pasar nunca de las unidades vistas, primero las filas que vio y
+--     después las suyas; nunca las añadidas por otros. Si no queda nada de lo que vio, no registra una recogida
+--     vacía: lo dice y no aplica nada (la oficina puede descartarla).
 --   · Sin `filas` (anotaciones anteriores, llamadas de la oficina): como hasta ahora (compatibilidad).
 -- P0-06 · Una entrega desde la cola con la lista vacía (o sin lista) se convertía en «todo lo terminado». Ahora se
 --   rechaza y no mueve nada. La llamada directa ya lo rechazaba.
 -- Repositorio público: sin datos.
 
--- 1. Selección válida: el conjunto (fila, cantidad) que vio el técnico es exactamente lo que sigue en el cliente.
-create function public.fn_recogida_seleccion_valida(p_trabajo_id bigint, p_filas jsonb)
+-- 1. Selección: formato y coincidencia (ver arriba). p_autor = el técnico que la anotó.
+create function public.fn_recogida_seleccion_valida(p_trabajo_id bigint, p_filas jsonb, p_autor uuid)
 returns boolean language plpgsql stable security definer set search_path = '' as $$
-declare v_sel jsonb;
 begin
   if p_filas is null or jsonb_typeof(p_filas) <> 'array'
      or exists (select 1 from jsonb_array_elements(p_filas) x
-                where jsonb_typeof(x) <> 'object' or jsonb_typeof(x -> 'fila') <> 'number' or jsonb_typeof(x -> 'cantidad') <> 'number') then
+                where jsonb_typeof(x) <> 'object' or jsonb_typeof(x -> 'fila') <> 'number' or jsonb_typeof(x -> 'cantidad') <> 'number'
+                   or (x ->> 'cantidad')::numeric < 1) then
     raise exception 'La recogida trae una selección de equipos que no se entiende';
   end if;
-  return not exists (
-    (select (x ->> 'fila')::bigint, (x ->> 'cantidad')::integer from jsonb_array_elements(p_filas) x
-     except
-     select te.id, te.cantidad from public.trabajo_equipos te
-      where te.trabajo_id = p_trabajo_id and not te.anulado and te.situacion = 'EN_CLIENTE')
-    union all
-    (select te.id, te.cantidad from public.trabajo_equipos te
-      where te.trabajo_id = p_trabajo_id and not te.anulado and te.situacion = 'EN_CLIENTE'
-     except
-     select (x ->> 'fila')::bigint, (x ->> 'cantidad')::integer from jsonb_array_elements(p_filas) x));
+  return (select coalesce(sum((x ->> 'cantidad')::integer), 0) from jsonb_array_elements(p_filas) x)
+         = (select coalesce(sum(te.cantidad), 0) from public.trabajo_equipos te
+             where te.trabajo_id = p_trabajo_id and not te.anulado and te.situacion = 'EN_CLIENTE')
+     and not exists (
+       select 1 from public.trabajo_equipos te
+        where te.trabajo_id = p_trabajo_id and not te.anulado and te.situacion = 'EN_CLIENTE'
+          and te.actualizado_por is distinct from p_autor
+          and not exists (select 1 from jsonb_array_elements(p_filas) x where (x ->> 'fila')::bigint = te.id));
 end $$;
-revoke all on function public.fn_recogida_seleccion_valida(bigint, jsonb) from public, anon, authenticated;
+revoke all on function public.fn_recogida_seleccion_valida(bigint, jsonb, uuid) from public, anon, authenticated;
 
 -- 2. Recoger: con selección, solo esas filas (misma cantidad y aún en el cliente). Sin selección, como antes.
 drop function public.fn_trabajo_recoger(uuid, bigint, date, uuid, text);
@@ -49,6 +53,7 @@ declare
   v_n    integer;
   v_eq   jsonb;
   v_sel  integer;
+  v_uds  integer;
 begin
   v_prev := public.fn_evento_existente(p_clave);
   if v_prev is not null then
@@ -56,28 +61,44 @@ begin
   end if;
   perform public.fn_trabajo_abierto(p_trabajo_id);
   if p_filas is not null then
-    perform public.fn_recogida_seleccion_valida(p_trabajo_id, p_filas);   -- solo valida el formato
-    v_sel := jsonb_array_length(p_filas);
+    perform public.fn_recogida_seleccion_valida(p_trabajo_id, p_filas, p_autor);   -- valida el formato
+    select coalesce(sum((x ->> 'cantidad')::integer), 0) into v_sel from jsonb_array_elements(p_filas) x;
   end if;
 
-  with movidas as (
+  with candidatas as (
+    select te.id, te.cantidad,
+           exists (select 1 from jsonb_array_elements(p_filas) x where (x ->> 'fila')::bigint = te.id) as vista
+      from public.trabajo_equipos te
+     where te.trabajo_id = p_trabajo_id and not te.anulado and te.situacion = 'EN_CLIENTE'
+  ), elegidas as (
+    select c.id from (
+      select c.id, c.cantidad, sum(c.cantidad) over (order by c.vista desc, c.id) as acumulado
+        from candidatas c
+       where p_filas is not null
+         and (c.vista or exists (select 1 from public.trabajo_equipos te
+                                  where te.id = c.id and te.actualizado_por is not distinct from p_autor))
+    ) c where c.acumulado <= v_sel
+  ), movidas as (
     update public.trabajo_equipos te
        set situacion = 'RECOGIDO', actualizado_por = p_autor, actualizado_en = now()
      where te.trabajo_id = p_trabajo_id and not te.anulado and te.situacion = 'EN_CLIENTE'
-       and (p_filas is null or exists (
-             select 1 from jsonb_array_elements(p_filas) x
-              where (x ->> 'fila')::bigint = te.id and (x ->> 'cantidad')::integer = te.cantidad))
+       and (p_filas is null or te.id in (select id from elegidas))
     returning te.id, te.equipo_id, te.cantidad)
   select count(*)::integer,
-         coalesce(jsonb_agg(jsonb_build_object('fila', m.id, 'equipo_id', m.equipo_id, 'cantidad', m.cantidad) order by m.id), '[]'::jsonb)
-    into v_n, v_eq
+         coalesce(jsonb_agg(jsonb_build_object('fila', m.id, 'equipo_id', m.equipo_id, 'cantidad', m.cantidad) order by m.id), '[]'::jsonb),
+         coalesce(sum(m.cantidad), 0)::integer
+    into v_n, v_eq, v_uds
     from movidas m;
+
+  if p_filas is not null and v_uds = 0 then
+    raise exception 'No queda en el cliente ninguno de los equipos que vio el técnico: no se ha recogido nada';
+  end if;
 
   perform public.fn_evento_registrar(
     p_clave, 'trabajo_recoger', 'trabajos', p_trabajo_id::text,
     jsonb_build_object('fecha', p_fecha, 'filas', v_n, 'equipos', v_eq)
       || case when p_filas is null then '{}'::jsonb
-              else jsonb_build_object('seleccion', p_filas, 'omitidas', v_sel - v_n) end,
+              else jsonb_build_object('seleccion', p_filas, 'omitidas', v_sel - v_uds) end,
     p_origen, p_autor);
   return v_n;
 end $$;
@@ -184,10 +205,10 @@ begin
         end if;
         v_reenvio := true;
       elsif v_rect is not null or v_cerrado
-            -- P0-04 (auditoría 13/12): una recogida que dice qué filas vio el técnico y ya no coinciden con lo que
-            -- hay en el cliente (ampliación, reducción, división) no se aplica a ciegas: la decide la oficina.
+            -- P0-04 (auditoría 13/12): una recogida que dice qué vio el técnico y ya no coincide con lo que hay en el
+            -- cliente (ampliación, reducción, división; no sus propias identificaciones) no se aplica a ciegas.
             or (p_operacion = 'trabajo_recoger' and p_args ? 'filas'
-                and not public.fn_recogida_seleccion_valida(v_trabajo, p_args -> 'filas')) then
+                and not public.fn_recogida_seleccion_valida(v_trabajo, p_args -> 'filas', v_autor)) then
         insert into public.eventos (clave_operacion, tipo, tabla, registro_id, datos, origen, autor, ocurrido_en)
         values (p_clave, 'movil_en_conflicto', 'trabajos', v_trabajo::text,
                 jsonb_build_object('operacion', p_operacion, 'args', coalesce(p_args, '{}'::jsonb),

@@ -14,10 +14,10 @@ const base: Conflicto = {
 const pintar = (c: Conflicto) => render(<AvisoConflictos conflictos={[c]} cliente={{} as SupabaseClient} alResolver={() => {}} />)
 
 describe('AvisoConflictos', () => {
-  it('SELECCION_CAMBIADA: dice que «Aplicar» recoge solo lo que vio el técnico', () => {
+  it('SELECCION_CAMBIADA: dice que «Aplicar» no pasa de lo que vio el técnico', () => {
     pintar({ ...base, motivo: 'SELECCION_CAMBIADA' })
     expect(screen.getByText(/cambiaron los equipos que había en el cliente/)).toBeInTheDocument()
-    expect(screen.getByText(/recoge solo los que vio el técnico; los demás siguen en el cliente/)).toBeInTheDocument()
+    expect(screen.getByText(/recoge como mucho las unidades que vio el técnico, nunca las añadidas por otros/)).toBeInTheDocument()
   })
   it('CERRADO y RECTIFICADO siguen con su texto', () => {
     pintar({ ...base, motivo: 'CERRADO' })

@@ -171,8 +171,9 @@ insert into k select 'jv', public.fn_justificante_registrar('00000000-0000-4000-
 select is((select equipos_vistos from public.justificantes where id = pg_temp.k('jv')::bigint),
   '[{"texto": "MODELO-FICTICIO · nº F-001", "cantidad": 1}]'::jsonb,
   '28. se guarda exactamente lo que vio el cliente (1 equipo), aunque la ficha haya cambiado');
-select is((select cantidad_firmada || '/' || jsonb_array_length(equipos) from public.justificantes where id = pg_temp.k('jv')::bigint), '1/2',
-  '29. sin filas del móvil (anotación anterior), el registro toma las filas vigentes y no sustituye a lo que vio el cliente');
+-- #322 (vuelta 13/12): sin filas del móvil, las filas que movió ESA recogida (su evento), no la añadida después.
+select is((select cantidad_firmada || '/' || jsonb_array_length(equipos) from public.justificantes where id = pg_temp.k('jv')::bigint), '1/1',
+  '29. sin filas del móvil (anotación anterior), el registro toma las filas que movió esa recogida y no sustituye a lo que vio el cliente');
 select throws_ok($$ select public.fn_justificante_registrar('00000000-0000-4000-8000-00000000f020', '00000000-0000-4000-8000-00000000e010',
   null, 1, null, 'El cliente no está', '00000000-0000-0000-0000-00000000d003', 'MOVIL',
   '[{"texto": "Otro equipo", "cantidad": 1}]'::jsonb) $$, 'P0001', null,

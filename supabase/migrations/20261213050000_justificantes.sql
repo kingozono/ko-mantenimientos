@@ -11,6 +11,12 @@
 -- Permisos nuevos (depósito y tabla nuevos): requiere el «aprobado» de administración para producción.
 -- · #322 (Adenda 01): guarda el TEXTO exacto que se enseñó y aceptó el cliente (texto_aceptado). Las anotaciones
 --   anteriores que no lo traen quedan sin texto (se sabe que vieron el texto general de entonces).
+-- · #322 (vuelta autorizada 13/12 14:54): el justificante conserva las unidades de SU operación y no se duplica:
+--   - los registros de una misma operación van uno detrás de otro (bloqueo por operación): un reintento que llega
+--     mientras el primero aún no ha terminado encuentra el ya hecho y devuelve el mismo, sin error de duplicado;
+--   - un reintento con la misma clave y otras unidades (cantidad o filas) se rechaza, como con otro texto;
+--   - una recogida sin filas del móvil (anotaciones anteriores) toma las filas que movió ESA recogida (su evento),
+--     no las de otra recogida del mismo trabajo; sin ese detalle (recogidas antiguas), como antes.
 -- · fn_capacidad_justificantes: el móvil solo ofrece la firma si el servidor ya tiene todo esto; si no, la
 --   recogida y la entrega se anotan como siempre.
 -- Repositorio público: sin datos.
@@ -229,10 +235,18 @@ begin
     raise exception 'Hace falta una sesión para registrar el justificante';
   end if;
 
-  -- Reintento: misma clave → mismo justificante (y solo el de quien lo registró).
+  -- Un registro de cada vez por operación: el reintento simultáneo espera y encuentra el ya hecho.
+  perform pg_advisory_xact_lock(320, hashtext(coalesce(p_operacion::text, '')));
+  select coalesce(array_agg(distinct f order by f), '{}') into v_filas from unnest(coalesce(p_filas, '{}')) f where f is not null;
+
+  -- Reintento: misma clave → mismo justificante (y solo el de quien lo registró), con las mismas unidades.
   select * into v_j from public.justificantes j where j.clave_operacion = p_clave;
   if found then
     if v_j.operacion_clave is distinct from p_operacion or v_j.ruta_storage is distinct from p_ruta
+       or v_j.cantidad_firmada is distinct from p_cantidad
+       or (cardinality(v_filas) > 0 and v_filas is distinct from
+             (select coalesce(array_agg((x ->> 'id')::bigint order by (x ->> 'id')::bigint), '{}')
+                from jsonb_array_elements(v_j.equipos) x))
        or v_j.motivo_sin_firma is distinct from v_motivo or v_j.creado_por is distinct from v_quien.autor
        or v_j.equipos_vistos is distinct from v_vistos
        or v_j.texto_aceptado is distinct from nullif(btrim(p_texto), '') then
@@ -277,7 +291,6 @@ begin
     raise exception 'Esta recogida o entrega ya tiene su justificante';
   end if;
 
-  select coalesce(array_agg(distinct f order by f), '{}') into v_filas from unnest(coalesce(p_filas, '{}')) f where f is not null;
   if exists (select 1 from unnest(v_filas) f
              where not exists (select 1 from public.trabajo_equipos te where te.id = f and te.trabajo_id = v_trabajo)) then
     raise exception 'Algún equipo del justificante no es de este trabajo';
@@ -294,8 +307,14 @@ begin
                   and (te.anulado or te.situacion <> 'ENTREGADO' or te.entregado_en is distinct from v_fecha)) then
       raise exception 'Los equipos del justificante no coinciden con los de esa entrega';
     end if;
+  elsif cardinality(v_filas) = 0 and jsonb_typeof(v_ev.datos -> 'equipos') = 'array'
+        and jsonb_array_length(v_ev.datos -> 'equipos') > 0 then
+    -- Recogida sin filas del móvil: las que movió ESA recogida (su evento), no las de otra recogida del trabajo.
+    select coalesce(array_agg(distinct te.id order by te.id), '{}') into v_filas
+      from jsonb_array_elements(v_ev.datos -> 'equipos') x
+      join public.trabajo_equipos te on te.id = (x ->> 'fila')::bigint and te.trabajo_id = v_trabajo;
   elsif cardinality(v_filas) = 0 then
-    -- Recogida sin filas del móvil (anotaciones anteriores): las filas vigentes del trabajo en este momento.
+    -- Recogida sin filas del móvil y sin detalle en su evento (recogidas antiguas): las filas vigentes del trabajo.
     -- Con filas del móvil se guardan EXACTAMENTE esas (las que se enseñaron al firmar), aunque la ficha haya cambiado
     -- antes de sincronizar (P1 de revisión sobre 5bfaf38); ya se ha comprobado que son de este trabajo.
     select coalesce(array_agg(te.id order by te.id), '{}') into v_filas

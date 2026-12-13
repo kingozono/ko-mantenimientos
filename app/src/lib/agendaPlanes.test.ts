@@ -186,3 +186,21 @@ describe('#363 · integridad de la agenda (auditoría 13/12)', () => {
     expect(construirAgenda([fila('9001-01-02', { vencimiento: '2027-02-01', dias: 50, estado: 'PROGRAMADO', fecha_programada: '2027-01-20' })], 2027, '2026-12-13').vencidosConCita).toHaveLength(0)
   })
 })
+
+describe('#363 · la casilla y los inactivos (comprobación de Dot, 03:31)', () => {
+  const opts = { estado: '—', prioridad: null, vencimiento: '2027-01-10', dias: 28, ultimo_servicio_vigente: '2026-01-10', periodicidad_origen: 'PLAN' }
+  it('la casilla incluye los activos en BAJA/CANAL/TRASPASADO; un plan efectivamente inactivo no entra nunca y se cuenta aparte', () => {
+    const filas = [
+      fila('9001-01-01', { ...opts, situacion: 'CANAL' }),                                  // activo: la casilla lo incluye
+      fila('9001-01-02', { ...opts, situacion: 'BAJA', activo_efectivo: false }),           // plan dado de baja
+      fila('9001-01-03', { situacion: 'ACTIVO', vencimiento: '2027-01-15', dias: 33, activo_efectivo: false }),  // centro o cliente de baja
+    ]
+    const sin = construirAgenda(filas, 2027, '2026-12-13')
+    expect(sin.meses[0]).toHaveLength(0)
+    expect(sin.noOperativos).toBe(1)          // el contador de la casilla solo cuenta lo que la casilla puede incluir
+    expect(sin.inactivos).toBe(2)
+    const con = construirAgenda(filas, 2027, '2026-12-13', { incluirNoOperativos: true })
+    expect(con.meses[0].map((v) => v.plan_id)).toEqual(['9001-01-01'])
+    expect(con.inactivos).toBe(2)             // la casilla no cambia la regla de los inactivos (#337)
+  })
+})

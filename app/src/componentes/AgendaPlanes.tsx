@@ -78,8 +78,14 @@ export function AgendaPlanes({ cliente, filas, anio, hoy, vista, periodo, alEleg
       {(agenda.noOperativos > 0 || noOperativos) && (
         <label className="pequeno">
           <input type="checkbox" checked={noOperativos} onChange={(e) => setNoOperativos(e.target.checked)} />{' '}
-          Incluir planes en BAJA, CANAL o TRASPASADO{!noOperativos ? ` (${agenda.noOperativos} fuera de la previsión)` : ''}
+          Incluir planes activos en BAJA, CANAL o TRASPASADO{!noOperativos ? ` (${agenda.noOperativos} fuera de la previsión)` : ''}
         </label>
+      )}
+      {agenda.inactivos > 0 && (
+        <p className="suave pequeno">
+          {agenda.inactivos === 1 ? '1 plan inactivo' : `${agenda.inactivos} planes inactivos`} (plan, centro o cliente de baja) no
+          entra{agenda.inactivos === 1 ? '' : 'n'} en la previsión; se consulta{agenda.inactivos === 1 ? '' : 'n'} en «Lista».
+        </p>
       )}
       {movido && vista === 'meses' && <Sugerencias cliente={cliente} agenda={agenda} hoy={hoy} mover={movido} />}
       <ul className={`agenda-tarjetas ${vista}`} aria-label={vista === 'meses' ? `Meses de ${anio}` : `Trimestres de ${anio}`}>

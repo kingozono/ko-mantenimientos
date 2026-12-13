@@ -66,8 +66,11 @@ export type Agenda = {
   /** #363: vencidos (vencimiento oficial pasado) con una visita futura programada. Siguen vencidos hasta que se haga
    *  el servicio: la visita sale en su mes y el plan, además, aquí. */
   vencidosConCita: FilaAgenda[]
-  /** #363: planes en BAJA, CANAL o TRASPASADO que no se han contado (no son carga operativa). */
+  /** #363: planes ACTIVOS en BAJA, CANAL o TRASPASADO que no se han contado (no son carga operativa). La casilla los incluye. */
   noOperativos: number
+  /** #363: planes efectivamente inactivos (plan, centro o cliente de baja): nunca entran en la previsión (regla de #337),
+   *  tampoco con la casilla. Se consultan en la «Lista». */
+  inactivos: number
 }
 
 /** #363: estado oficial (de `fn_vencimientos`) de los planes sin carga operativa (BAJA, CANAL y TRASPASADO): fuera de
@@ -116,10 +119,11 @@ export function construirAgenda(filas: FilaAgenda[], anio: number, hoy: string, 
   const sinFecha: FilaAgenda[] = []
   const vencidosConCita: FilaAgenda[] = []
   let noOperativos = 0
+  let inactivos = 0
   const desde = `${anio}-01-01`
   const hasta = `${anio}-12-31`
   for (const f of filas) {
-    if (f.activo_efectivo === false) continue            // de baja: no hay previsión
+    if (f.activo_efectivo === false) { inactivos++; continue }   // de baja (plan, centro o cliente): no hay previsión (#337)
     // #363: BAJA, CANAL y TRASPASADO no son carga operativa aunque el indicador siga activo (se pueden pedir).
     if (f.estado === ESTADO_NO_OPERATIVO && !opciones.incluirNoOperativos) { noOperativos++; continue }
     // La fecha programada vale solo si sigue siendo una actuación pendiente (P1 de revisión sobre bfb0844):
@@ -156,7 +160,7 @@ export function construirAgenda(filas: FilaAgenda[], anio: number, hoy: string, 
     for (const [fecha, t] of fechas) if (fecha >= desde && fecha <= hasta) meses[Number(fecha.slice(5, 7)) - 1].push(visita(fecha, t))
   }
   for (const m of meses) m.sort((a, b) => a.fecha.localeCompare(b.fecha) || a.plan_id.localeCompare(b.plan_id))
-  return { anio, meses, atrasados, sinFecha, vencidosConCita, noOperativos }
+  return { anio, meses, atrasados, sinFecha, vencidosConCita, noOperativos, inactivos }
 }
 
 /** Visitas de un trimestre (0 = T1). */

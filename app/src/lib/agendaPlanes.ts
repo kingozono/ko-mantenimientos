@@ -63,7 +63,15 @@ export type Agenda = {
   atrasados: FilaAgenda[]
   /** Sin fecha programada ni vencimiento. */
   sinFecha: FilaAgenda[]
+  /** #363: vencidos (vencimiento oficial pasado) con una visita futura programada. Siguen vencidos hasta que se haga
+   *  el servicio: la visita sale en su mes y el plan, además, aquí. */
+  vencidosConCita: FilaAgenda[]
+  /** #363: planes en BAJA, CANAL o TRASPASADO que no se han contado (no son carga operativa). */
+  noOperativos: number
 }
+
+/** #363: situaciones que no son carga operativa: fuera de la previsión salvo que se pidan expresamente. */
+export const SITUACIONES_NO_OPERATIVAS = ['BAJA', 'CANAL', 'TRASPASADO']
 
 export const NOMBRES_MES = ['Enero', 'Febrero', 'Marzo', 'Abril', 'Mayo', 'Junio', 'Julio', 'Agosto', 'Septiembre', 'Octubre', 'Noviembre', 'Diciembre']
 export const TEXTO_TIPO: Record<TipoFecha, string> = { PROGRAMADA: 'Programada', ESTIMADA: 'Estimada (vencimiento)', PROYECCION: 'Proyección' }
@@ -101,14 +109,18 @@ export function importeConocido(_plan: FilaAgenda): number | null {
 }
 
 /** Construye la agenda del año con las filas (ya filtradas con los filtros de la pantalla). */
-export function construirAgenda(filas: FilaAgenda[], anio: number, hoy: string): Agenda {
+export function construirAgenda(filas: FilaAgenda[], anio: number, hoy: string, opciones: { incluirNoOperativos?: boolean } = {}): Agenda {
   const meses: Visita[][] = Array.from({ length: 12 }, () => [])
   const atrasados: FilaAgenda[] = []
   const sinFecha: FilaAgenda[] = []
+  const vencidosConCita: FilaAgenda[] = []
+  let noOperativos = 0
   const desde = `${anio}-01-01`
   const hasta = `${anio}-12-31`
   for (const f of filas) {
     if (f.activo_efectivo === false) continue            // de baja: no hay previsión
+    // #363: BAJA, CANAL y TRASPASADO no son carga operativa aunque el indicador siga activo (se pueden pedir).
+    if (SITUACIONES_NO_OPERATIVAS.includes((f.situacion ?? '').toUpperCase()) && !opciones.incluirNoOperativos) { noOperativos++; continue }
     // La fecha programada vale solo si sigue siendo una actuación pendiente (P1 de revisión sobre bfb0844):
     //  · futura (o de hoy): es la próxima visita;
     //  · pasada y el estado oficial dice que sigue pendiente (pendiente de resultado, no realizado o parcial): atrasado,
@@ -118,6 +130,8 @@ export function construirAgenda(filas: FilaAgenda[], anio: number, hoy: string):
     const base = programadaPendiente ? f.fecha_programada : f.vencimiento
     if (!base) { sinFecha.push(f); continue }
     if (base < hoy) { atrasados.push(f); continue }       // no se arrastra a un mes futuro
+    // #363: una cita futura no borra el atraso: el vencimiento oficial manda (la visita sale en su mes igualmente).
+    if (f.vencimiento && f.vencimiento < hoy) vencidosConCita.push(f)
     const tipo: TipoFecha = programadaPendiente ? 'PROGRAMADA' : 'ESTIMADA'
     const visita = (fecha: string, t: TipoFecha): Visita => ({
       plan_id: f.plan_id, centro_id: f.centro_id, cliente: f.cliente, centro: f.centro, zona: f.zona, zonaNombre: f.zonaNombre,
@@ -140,7 +154,7 @@ export function construirAgenda(filas: FilaAgenda[], anio: number, hoy: string):
     for (const [fecha, t] of fechas) if (fecha >= desde && fecha <= hasta) meses[Number(fecha.slice(5, 7)) - 1].push(visita(fecha, t))
   }
   for (const m of meses) m.sort((a, b) => a.fecha.localeCompare(b.fecha) || a.plan_id.localeCompare(b.plan_id))
-  return { anio, meses, atrasados, sinFecha }
+  return { anio, meses, atrasados, sinFecha, vencidosConCita, noOperativos }
 }
 
 /** Visitas de un trimestre (0 = T1). */

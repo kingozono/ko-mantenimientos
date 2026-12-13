@@ -31,6 +31,7 @@ type Props = {
 export function AgendaPlanes({ cliente, filas, anio, hoy, vista, periodo, alElegir, mover }: Props) {
   const [datos, setDatos] = useState<Map<string, DatosPlanAgenda> | { error: string } | null>(null)
   const [lectura, setLectura] = useState(0)
+  const [noOperativos, setNoOperativos] = useState(false)   // #363: BAJA, CANAL y TRASPASADO, solo si se piden
   useEffect(() => {
     let vivo = true
     leerDatosAgenda(cliente).then((d) => { if (vivo) setDatos(d) }).catch((e: Error) => { if (vivo) setDatos({ error: e.message }) })
@@ -42,8 +43,8 @@ export function AgendaPlanes({ cliente, filas, anio, hoy, vista, periodo, alEleg
   const agenda = useMemo(() => {
     if (!(datos instanceof Map)) return null
     const conDatos: FilaAgenda[] = filas.map((f) => ({ ...f, ...(datos.get(f.plan_id) ?? { fecha_programada: null, cantidad_prevista: null }) }))
-    return construirAgenda(conDatos, anio, hoy)
-  }, [datos, filas, anio, hoy])
+    return construirAgenda(conDatos, anio, hoy, { incluirNoOperativos: noOperativos })
+  }, [datos, filas, anio, hoy, noOperativos])
 
   if (datos === null) return <p className="suave">Preparando la agenda…</p>
   if (!(datos instanceof Map)) return <p className="error" role="alert">No se ha podido preparar la agenda: {datos.error}</p>
@@ -66,6 +67,19 @@ export function AgendaPlanes({ cliente, filas, anio, hoy, vista, periodo, alEleg
           {agenda.atrasados.length > 0 && <>{agenda.atrasados.length} {agenda.atrasados.length === 1 ? 'plan vencido o con la fecha programada pasada' : 'planes vencidos o con la fecha programada pasada'} (no se pasan a un mes futuro: están en «Lista»). </>}
           {agenda.sinFecha.length > 0 && <>{agenda.sinFecha.length} sin fecha.</>}
         </p>
+      )}
+      {agenda.vencidosConCita.length > 0 && (
+        <p className="aviso-linea" role="note" aria-label="Vencidos con visita programada">
+          {agenda.vencidosConCita.length === 1 ? '1 plan vencido tiene' : `${agenda.vencidosConCita.length} planes vencidos tienen`} una visita
+          programada más adelante: sigue{agenda.vencidosConCita.length === 1 ? '' : 'n'} vencido{agenda.vencidosConCita.length === 1 ? '' : 's'} hasta
+          que se haga el servicio ({agenda.vencidosConCita.map((f) => f.plan_id).join(', ')}).
+        </p>
+      )}
+      {(agenda.noOperativos > 0 || noOperativos) && (
+        <label className="pequeno">
+          <input type="checkbox" checked={noOperativos} onChange={(e) => setNoOperativos(e.target.checked)} />{' '}
+          Incluir planes en BAJA, CANAL o TRASPASADO{!noOperativos ? ` (${agenda.noOperativos} fuera de la previsión)` : ''}
+        </label>
       )}
       {movido && vista === 'meses' && <Sugerencias cliente={cliente} agenda={agenda} hoy={hoy} mover={movido} />}
       <ul className={`agenda-tarjetas ${vista}`} aria-label={vista === 'meses' ? `Meses de ${anio}` : `Trimestres de ${anio}`}>

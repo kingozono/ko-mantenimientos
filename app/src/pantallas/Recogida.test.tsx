@@ -93,6 +93,29 @@ describe('Recogida', () => {
     expect(a.args).toMatchObject({ trabajo_id: 52, trabajo_equipo_id: 11 })
   })
 
+  it('#361: sin cobertura, dos bloques de 1: tras identificar el primero solo se ofrece el segundo (no la misma fila)', async () => {
+    const almacen = new AlmacenMemoria()
+    const tablas = tablasRecogida()
+    tablas.trabajo_equipos = tablas.trabajo_equipos.map((f) => f.id === 3 ? { ...f, cantidad: 1 } : f)
+      .concat([{ ...tablas.trabajo_equipos.find((f) => f.id === 3)!, id: 12, cantidad: 1, situacion: 'EN_TALLER' }])
+    Object.assign(tablas.v_trabajos_progreso.find((t) => t.trabajo_id === 52)!, { sin_identificar: 2 })
+    const f = clienteFalso({ sesionInicial: true, tablas, perfil: { nombre: 'Técnico ficticio', rol: 'tecnico', activo: true },
+      rpc: async () => sinRed })
+    render(<MemoryRouter initialEntries={['/trabajos/52/recogida']}><App config={configOk} cliente={f.cliente} almacen={almacen} /></MemoryRouter>)
+    const form = await screen.findByRole('form', { name: 'Identificar equipo' })
+    await userEvent.click(screen.getByRole('radio', { name: /1 equipo · en el cliente/ }))
+    await userEvent.type(within(form).getByLabelText('Modelo'), 'Modelo ficticio')
+    await userEvent.click(within(form).getByRole('button', { name: 'Anotar equipo' }))
+    await waitFor(async () => expect((await almacen.todas()).filter((a) => a.operacion === 'trabajo_identificar')).toHaveLength(1))
+    // Queda un solo bloque posible: ya no se pregunta y se usa ese.
+    await waitFor(() => expect(screen.queryByRole('radio', { name: /en el cliente/ })).toBeNull())
+    await userEvent.type(within(form).getByLabelText('Modelo'), 'Modelo ficticio')
+    await userEvent.click(within(form).getByRole('button', { name: 'Anotar equipo' }))
+    await waitFor(async () => expect((await almacen.todas()).filter((a) => a.operacion === 'trabajo_identificar')).toHaveLength(2))
+    const ids = (await almacen.todas()).filter((a) => a.operacion === 'trabajo_identificar').map((a) => a.args.trabajo_equipo_id)
+    expect(ids).toEqual([3, 12])
+  })
+
   it('identificados: se recoge; no hay nada por identificar', async () => {
     const { almacen } = montar(51)
     expect(await screen.findByText('2 equipos identificados')).toBeInTheDocument()

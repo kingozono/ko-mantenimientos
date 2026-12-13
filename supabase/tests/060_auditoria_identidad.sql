@@ -2,11 +2,13 @@
 -- taller no se reutiliza nunca. Solo datos ficticios 9001.
 begin;
 create extension if not exists pgtap with schema extensions;
-select plan(17);
-insert into auth.users (id) values ('00000000-0000-0000-0000-000000060a01'), ('00000000-0000-0000-0000-000000060a02');
+select plan(19);
+insert into auth.users (id) values ('00000000-0000-0000-0000-000000060a01'), ('00000000-0000-0000-0000-000000060a02'),
+  ('00000000-0000-0000-0000-000000060a03');
 insert into public.usuarios (id, nombre, rol) values
   ('00000000-0000-0000-0000-000000060a01', 'Técnico ficticio', 'tecnico'),
   ('00000000-0000-0000-0000-000000060a02', 'Administración ficticia', 'administracion');
+insert into public.usuarios (id, nombre, rol, activo) values ('00000000-0000-0000-0000-000000060a03', 'Perfil ficticio de baja', 'tecnico', false);
 insert into public.clientes (codigo_erp, nombre) values ('9001', 'Cliente ficticio');
 insert into public.centros (cliente_id, numero) select id, '01' from public.clientes;
 insert into public.planes (id, centro_id, periodicidad_meses, nivel_detalle, cantidad_prevista)
@@ -78,5 +80,12 @@ update public.equipos set numero_serie = null where numero_serie = 'KO-06001';
 select throws_ok($$ insert into public.equipos (centro_id, modelo, numero_serie) select id, 'CAP-300', 'KO-06001' from public.centros $$,
   'P0001', null, '16. tras la baja y quitar la serie, tampoco se reutiliza');
 select is((select count(*)::int from public.pegatinas_taller where codigo = 'KO-06001'), 1, '17. una sola fila por pegatina, con su historia');
+-- Lectura del registro: perfil activo sí; un perfil desactivado con sesión válida, nada.
+select set_config('request.jwt.claims', '{"sub":"00000000-0000-0000-0000-000000060a01","role":"authenticated"}', true);
+set local role authenticated;
+select ok((select count(*) from public.pegatinas_taller) > 0, '18. un perfil activo lee el registro de pegatinas');
+select set_config('request.jwt.claims', '{"sub":"00000000-0000-0000-0000-000000060a03","role":"authenticated"}', true);
+select is((select count(*)::int from public.pegatinas_taller), 0, '19. un perfil desactivado con sesión válida no lee nada');
+reset role;
 select * from finish();
 rollback;

@@ -194,7 +194,9 @@ create index pegatinas_taller_equipo_id_idx on public.pegatinas_taller (equipo_i
 create index pegatinas_taller_asignada_por_idx on public.pegatinas_taller (asignada_por);
 create index pegatinas_taller_retirada_por_idx on public.pegatinas_taller (retirada_por);
 alter table public.pegatinas_taller enable row level security;
-create policy pegatinas_taller_lectura on public.pegatinas_taller for select to authenticated using (true);
+-- Solo perfiles activos (como modelos_equipos): una sesión válida de un perfil desactivado no lee nada.
+create policy pegatinas_taller_lectura on public.pegatinas_taller for select to authenticated
+  using ((select public.fn_mi_rol()) is not null);
 revoke all on public.pegatinas_taller from public, anon, authenticated;
 grant select on public.pegatinas_taller to authenticated;
 

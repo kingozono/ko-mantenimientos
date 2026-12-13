@@ -170,7 +170,17 @@ function PantallaRecogida({ cliente, trabajoId, usuarioId, soloRecibir = false }
   const porIdentificar = trabajo ? Math.max(trabajo.sin_identificar - sinReflejar.length, 0) : 0
   // #361 (P0-02): la identificación va a la fila física que tiene el técnico delante. Con un solo bloque sin
   // identificar es ese; con varios (p. ej. uno en el cliente y otro ya en el taller) hay que elegir.
-  const bloques = trabajo ? trabajo.filas.filter((f) => f.equipo_id == null && f.situacion !== 'ENTREGADO') : []
+  // Las identificaciones de este móvil que aún no están en los datos leídos ya «gastan» unidades de su fila: una fila
+  // consumida no se vuelve a ofrecer (sin cobertura, dos anotaciones no pueden ir a la misma unidad).
+  const usadas = new Map<number, number>()
+  for (const a of sinReflejar) {
+    const id = Number(a.args.trabajo_equipo_id)
+    if (Number.isFinite(id) && id > 0) usadas.set(id, (usadas.get(id) ?? 0) + 1)
+  }
+  const bloques = trabajo ? trabajo.filas
+    .filter((f) => f.equipo_id == null && f.situacion !== 'ENTREGADO')
+    .map((f) => ({ ...f, cantidad: f.cantidad - (usadas.get(f.id) ?? 0) }))
+    .filter((f) => f.cantidad > 0) : []
   const filaIdentificar = bloques.length === 1 ? bloques[0].id
     : bloques.some((f) => f.id === filaElegida) ? filaElegida : null
   const conFila = filaIdentificar != null ? { trabajo_equipo_id: filaIdentificar } : {}
@@ -234,7 +244,7 @@ function PantallaRecogida({ cliente, trabajoId, usuarioId, soloRecibir = false }
     // Con una pegatina ya conocida basta con ella: se anota ese equipo aunque el modelo elegido sea otro o esté vacío.
     if (!m && !yaConocido) return
     if (faltaFila) return
-    if (yaConocido) { void esEste(yaConocido); setModelo(''); setSerie(''); setPegatina(false); return }
+    if (yaConocido) { void esEste(yaConocido); setModelo(''); setSerie(''); setPegatina(false); setFilaElegida(null); return }
     const s = serieValor
     const nombre = modeloElegido?.nombre ?? m
     void hacer(async () => {
@@ -244,6 +254,7 @@ function PantallaRecogida({ cliente, trabajoId, usuarioId, soloRecibir = false }
       setModelo('')
       setSerie('')
       setPegatina(false)
+      setFilaElegida(null)   // #361: la siguiente identificación vuelve a elegir (la fila puede estar ya consumida)
     }, 'Equipo anotado.')
   }
 
@@ -377,7 +388,7 @@ function PantallaRecogida({ cliente, trabajoId, usuarioId, soloRecibir = false }
                       <span>{texto(e.modelo, e.numero_serie)}{' '}
                         {e.del_plan ? <Insignia tono="info">Del plan</Insignia> : <span className="suave pequeno">en el centro</span>}</span>
                       <button type="button" className="secundario" disabled={ocupado || faltaFila}
-                        aria-label={`Es este: ${texto(e.modelo, e.numero_serie)}`} onClick={() => void esEste(e)}>Es este</button>
+                        aria-label={`Es este: ${texto(e.modelo, e.numero_serie)}`} onClick={() => { void esEste(e); setFilaElegida(null) }}>Es este</button>
                     </li>
                   ))}
                 </ul>

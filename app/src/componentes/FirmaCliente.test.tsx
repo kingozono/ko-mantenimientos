@@ -145,3 +145,16 @@ describe('SAT Ruta · consentimiento de intercambio', () => {
     expect(guardar).toHaveBeenCalledTimes(1)
   })
 })
+
+it('al cambiar la política invalida el trazo y la autorización previa', async () => {
+  const props = { titulo: 'Recogida', lineas, cantidad: 3, botonConfirmar: 'Guardar', alConfirmar: vi.fn(), alCancelar: vi.fn() }
+  const { rerender } = render(<FirmaCliente {...props} modalidad="recogida" />)
+  await userEvent.click(screen.getByRole('checkbox'))
+  firmar()
+  expect(screen.getByText('Guardar')).toBeEnabled()
+  rerender(<FirmaCliente {...props} />)
+  expect(screen.getByText('Guardar')).toBeDisabled()
+  rerender(<FirmaCliente {...props} modalidad="recogida" />)
+  expect(screen.getByRole('checkbox')).not.toBeChecked()
+  expect(screen.getByText('Guardar')).toBeDisabled()
+})

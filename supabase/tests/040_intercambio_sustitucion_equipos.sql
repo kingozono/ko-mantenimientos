@@ -75,14 +75,14 @@ create function pg_temp.justificar_cambio() returns bigint language sql as $$
   select public.fn_justificante_registrar('00000000-0000-4000-8000-00000000ac99',
     '00000000-0000-0000-0000-00000000ac10',array[te.id],1,
     p_motivo=>'No puede firmar · Autorización previa: SAT-9001',
-    p_vistos=> jsonb_build_array(jsonb_build_object('texto','Retira · FIC-RET-A','cantidad',1,'equipo_id',te.retirado_equipo_id),
-    jsonb_build_object('texto','Deja · FIC-ALMACEN','cantidad',1)))
+    p_vistos=> jsonb_build_array(jsonb_build_object('texto','Retira · Modelo ficticio A · nº FIC-RET-A','cantidad',1,'equipo_id',te.retirado_equipo_id),
+    jsonb_build_object('texto','Deja · Modelo ficticio B · nº FIC-ALMACEN','cantidad',1)))
     from public.trabajo_equipos te join public.equipos e on e.id=te.equipo_id where e.numero_serie='FIC-ALMACEN'
 $$;
 select lives_ok('select pg_temp.justificar_cambio()', 'Admite un justificante de intercambio');
 select lives_ok('select pg_temp.justificar_cambio()', 'Admite reintento sin duplicar la operación');
 select is((select count(*) from public.justificantes where tipo='INTERCAMBIO' and fecha='2026-12-03' and not firmado
- and texto_aceptado is null and equipos->0->>'retirado_equipo_id'=equipos_vistos->0->>'equipo_id'
+ and cardinality(acredita)=0 and texto_aceptado is null and equipos->0->>'retirado_equipo_id'=equipos_vistos->0->>'equipo_id'
  and equipos->0->>'numero_serie'='FIC-ALMACEN'),1::bigint,'Una visita y dos identidades sin atribuir una firma');
 select is((select centro_id from public.equipos where numero_serie='FIC-RET-A'),null::bigint,'El equipo retirado vuelve al almacén');
 select is((select centro_id from public.equipos where numero_serie='FIC-ALMACEN'),(select id from public.centros where numero='01'),'El equipo dejado entra en el centro');

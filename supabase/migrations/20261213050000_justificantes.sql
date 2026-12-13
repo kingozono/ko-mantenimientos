@@ -40,9 +40,7 @@ create table public.justificantes (
   -- #322: lo que movió de verdad la recogida (su evento), para cruzarlo con lo firmado. Null: entrega o anterior.
   equipos_movidos   jsonb,
   texto_aceptado    text check (texto_aceptado is null or length(texto_aceptado) between 1 and 2000),
-  -- #322 (turno de Dot, 14/12): qué acredita ese acto de firma, sin textos nuevos. Recogida: TRASLADO (autoriza llevarse
-  -- los equipos indicados) y, solo si es un mantenimiento con el texto aprobado aceptado, ENCARGO (el pedido de
-  -- renovación de ese texto). Entrega: DEVOLUCION; cada línea dice si es el MISMO equipo recogido o un EQUIVALENTE.
+  -- Solo un justificante firmado acredita conceptos. El motivo documenta la ausencia de firma.
   acredita          text[] not null default '{}'
                     check (acredita <@ array['TRASLADO', 'ENCARGO', 'DEVOLUCION']::text[]),
   creado_por        uuid not null references public.usuarios (id),
@@ -307,14 +305,25 @@ begin
        or jsonb_array_length(v_vistos) is distinct from 2
        or v_vistos->0->>'equipo_id' is distinct from v_ev.datos->>'retirado_equipo_id'
        or (v_vistos->0->>'cantidad')::int <> 1 or (v_vistos->1->>'cantidad')::int <> 1
-       or not exists (select 1 from public.trabajo_equipos te where te.id = v_filas[1]
+       or not exists (select 1 from public.trabajo_equipos te
+            join public.equipos rep on rep.id = te.equipo_id
+            join public.equipos orig on orig.id = te.retirado_equipo_id
+            where te.id = v_filas[1]
+            and left(v_vistos->1->>'texto',7) = 'Deja · '
+            and public.fn_equipo_normalizar(split_part(substr(v_vistos->1->>'texto',8),' · nº ',1)) = public.fn_equipo_normalizar(rep.modelo)
+            and public.fn_equipo_normalizar(split_part(substr(v_vistos->1->>'texto',8),' · nº ',2)) = rep.numero_serie_norm
+            and cardinality(string_to_array(v_vistos->1->>'texto',' · nº ')) = 2
+            and v_vistos->0->>'texto' = ('Retira · ' || coalesce(orig.modelo,'Equipo') ||
+              case when orig.numero_serie ~ '^KO-[0-9]{5}$' then ' · pegatina ' || substr(orig.numero_serie,4)
+                   when nullif(orig.numero_serie,'') is not null then ' · nº ' || orig.numero_serie else '' end)
             and te.trabajo_id = v_trabajo and not te.anulado and te.situacion='ENTREGADO'
             and te.retirado_equipo_id = (v_ev.datos->>'retirado_equipo_id')::bigint
             and te.equipo_id = (v_ev.datos->>'equipo_dejado_id')::bigint) then
       raise exception 'El justificante no corresponde al intercambio registrado';
     end if;
     if (p_ruta is null and coalesce(v_motivo,'') !~ 'Autorización previa: .{3,}')
-       or (p_ruta is not null and nullif(btrim(p_texto),'') is null) then
+       or (p_ruta is not null and p_texto is distinct from $sat$Encargo el servicio acordado y confirmo la retirada y la entrega indicadas en esta visita. No autorizo gastos adicionales.
+Autorizo el intercambio definitivo, en esta visita o posteriormente, por equipos revisados y plenamente operativos, de prestaciones, características técnicas y estado de conservación equivalentes o superiores, con posible cambio de serie. Al realizar el intercambio, el cliente adquiere el equipo entregado y Bioprotección Ambiental, S.L. adquiere el retirado. Sin sobrecoste en las sustituciones cubiertas por SAT Total, incluso por avería irreparable. Se mantienen los derechos y garantías aplicables. Declaro tener facultades para autorizar el intercambio.$sat$) then
       raise exception 'Falta la autorización del intercambio';
     end if;
   elsif v_tipo = 'ENTREGA' then
@@ -367,7 +376,8 @@ begin
          and x ->> 'equipo_id' ~ '^[0-9]{1,18}$'
        order by ev.id desc limit 1) r on true
    where te.id = any (v_filas);
-  v_acredita := case when v_tipo = 'INTERCAMBIO' then array['ENCARGO','DEVOLUCION'] when v_tipo = 'ENTREGA' then array['DEVOLUCION']
+  v_acredita := case when p_ruta is null then '{}'::text[]
+                     when v_tipo = 'INTERCAMBIO' then array['ENCARGO','DEVOLUCION'] when v_tipo = 'ENTREGA' then array['DEVOLUCION']
                      when nullif(btrim(p_texto), '') is not null
                           and exists (select 1 from public.trabajos t where t.id = v_trabajo and t.tipo = 'MANTENIMIENTO')
                        then array['TRASLADO', 'ENCARGO']

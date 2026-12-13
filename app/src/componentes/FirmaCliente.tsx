@@ -2,7 +2,7 @@
 // equipos de ESA operación y firma con el dedo (se puede borrar y repetir). Si no puede firmar, «Sin firma»
 // con un motivo explícito: nunca se le atribuye una firma que no hay, y no bloquea la ruta.
 // La firma acredita esa recogida o entrega, no un presupuesto ni el cierre del plan. Repositorio público: sin datos.
-import { useEffect, useId, useRef, useState, type PointerEvent as EventoPuntero } from 'react'
+import { useLayoutEffect, useId, useRef, useState, type PointerEvent as EventoPuntero } from 'react'
 
 /** Línea que ve el cliente. `equipo_id`, si el equipo está identificado: sirve para comprobar después que el registro es ese mismo equipo. */
 export type LineaJustificante = { texto: string; cantidad: number; equipo_id?: number | null }
@@ -60,7 +60,12 @@ export function FirmaCliente({ titulo, lineas, cantidad, botonConfirmar, desacti
   const esperar = guardando || desactivado
 
   // Fondo blanco y trazo grueso; el tamaño real del lienzo sigue al de la pantalla (nítido en el móvil).
-  useEffect(() => {
+  const revision = useRef(0)
+  useLayoutEffect(() => {
+    revision.current++
+    dibujando.current = false
+    setHayTrazo(false)
+    setAcepta(false)
     const c = lienzo.current
     if (!c || sinFirma || soloMotivo) return
     const r = c.getBoundingClientRect()
@@ -75,8 +80,8 @@ export function FirmaCliente({ titulo, lineas, cantidad, botonConfirmar, desacti
     ctx.lineCap = 'round'
     ctx.lineJoin = 'round'
     ctx.strokeStyle = '#111'
-    setHayTrazo(false)
-  }, [sinFirma, soloMotivo])
+  }, [sinFirma, soloMotivo, modalidad, base])
+  useLayoutEffect(() => () => { revision.current++ }, [])
 
   const punto = (e: EventoPuntero<HTMLCanvasElement>) => {
     const r = e.currentTarget.getBoundingClientRect()
@@ -123,7 +128,9 @@ export function FirmaCliente({ titulo, lineas, cantidad, botonConfirmar, desacti
     setGuardando(true)
     try {
       if (sinFirma) { await alConfirmar({ firma: null, motivo: conjunta ? motivoFinal + ' · Autorización previa: ' + referencia.trim() : motivoFinal, cantidad: unidades }); return }
+      const version = revision.current
       const png = lienzo.current ? await lienzoAPng(lienzo.current) : null
+      if (revision.current !== version) return
       if (!png) { setError('No se ha podido guardar la firma. Bórrala y vuelve a firmar, o usa «Sin firma».'); return }
       await alConfirmar({ firma: png, motivo: null, cantidad: unidades, textoFirmado })
     } finally { bloqueo.current = false; setGuardando(false) }

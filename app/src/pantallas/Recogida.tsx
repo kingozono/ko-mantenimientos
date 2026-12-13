@@ -445,7 +445,7 @@ function PantallaRecogida({ cliente, trabajoId, usuarioId, soloRecibir = false }
                               `Recibido en taller · ${f.equipo_id != null ? texto(f.modelo, f.numero_serie) : `${f.cantidad} sin identificar`} · ${etiqueta}`),
                             'Recepción anotada. Se envía sola en cuanto haya cobertura.')} />
                   )}
-                  {!soloRecibir && (trabajo.tipo === 'REPARACION' || trabajo.politica_intercambio !== 'NO_AUTORIZADO') && f.equipo_id != null && (!paradaId || trabajo.tipo !== 'MANTENIMIENTO' || (f.modelo?.trim() && normalizar(f.numero_serie))) && trabajo.estado === 'ABIERTO' && (
+                  {!soloRecibir && f.equipo_id != null && trabajo.estado === 'ABIERTO' && (
                     <IntervencionEquipo cliente={cliente} equipoId={f.equipo_id} trabajoEquipoId={f.id}
                       nombre={`${f.modelo ?? 'Equipo'}${f.numero_serie ? ` · nº ${f.numero_serie}` : ''}`} />
                   )}

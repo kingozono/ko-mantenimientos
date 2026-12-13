@@ -21,9 +21,13 @@ const evento = (trabajo: number, autor: string, hora: string, extra: Partial<Eve
   ocurrido_en: `2026-12-14T${hora}:00+01:00`, registrado_en: `2026-12-14T${hora}:30+01:00`, ...extra,
 })
 
+// Con las unidades al día (todo recogido), una visita con evento está completa.
+const COMPLETOS: Record<number, ProgresoParada> = Object.fromEntries([10, 20, 30, 40, 50, 60].map((id) => [id, { recogidos: 1, entregados: 0, por_entregar: 0, en_taller: 1, previstos: 1 }]))
+const resumir = (fecha: string, d: Parameters<typeof resumirSeguimiento>[1]) => resumirSeguimiento(fecha, { progresos: COMPLETOS, ...d })
+
 describe('seguimiento de rutas', () => {
   it('progreso, último registro y último envío del móvil de una salida', () => {
-    const [g] = resumirSeguimiento(HOY, {
+    const [g] = resumir(HOY, {
       ahora: AHORA,
       salidas: [salida(1, T1, 'EN_CURSO')],
       paradas: [parada(1, 1, 1, '9001-01-01'), parada(2, 1, 2, '9001-02-01'), parada(3, 1, 3, '9001-03-01'), parada(4, 1, 4, '9001-04-01')],
@@ -40,7 +44,7 @@ describe('seguimiento de rutas', () => {
   })
 
   it('agrupa las salidas del mismo técnico y día, y no mezcla técnicos', () => {
-    const grupos = resumirSeguimiento(HOY, {
+    const grupos = resumir(HOY, {
       ahora: AHORA,
       salidas: [salida(1, T1), salida(2, T1), salida(3, T2)],
       paradas: [parada(1, 1, 1, '9001-01-01'), parada(2, 2, 1, '9001-02-01'), parada(3, 3, 1, '9001-03-01')],
@@ -53,7 +57,7 @@ describe('seguimiento de rutas', () => {
   })
 
   it('una visita aplazada y vuelta a citar ese día cuenta una sola vez y no se borra el historial', () => {
-    const [g] = resumirSeguimiento(HOY, {
+    const [g] = resumir(HOY, {
       ahora: AHORA,
       salidas: [salida(1, T1), salida(2, T1)],
       paradas: [
@@ -69,19 +73,21 @@ describe('seguimiento de rutas', () => {
     expect(g.visitas.find((v) => v.id === 3)?.aplazadaAntes).toBe(1)
   })
 
-  it('sin parada_origen_id, la nueva cita del mismo plan también sustituye a la aplazada', () => {
-    const [g] = resumirSeguimiento(HOY, {
+  it('sin parada_origen_id no se supone que otra visita del mismo plan sea la nueva cita: cada una cuenta por separado', () => {
+    const [g] = resumir(HOY, {
       ahora: AHORA,
       salidas: [salida(1, T1), salida(2, T1)],
       paradas: [parada(1, 1, 1, '9001-01-01', { confirmacion: 'APLAZADA' }), parada(2, 2, 1, '9001-01-01')],
       eventos: [],
     })
     expect(g.total).toBe(1)
-    expect(g.visitas[0].aplazadaAntes).toBe(1)
+    expect(g.aplazadasFundidas).toBe(0)
+    expect(g.aplazadas.map((a) => a.id)).toEqual([1])
+    expect(g.visitas[0].aplazadaAntes).toBeNull()
   })
 
   it('una aplazada sin nueva cita no cuenta en el total y se enseña aparte', () => {
-    const [g] = resumirSeguimiento(HOY, {
+    const [g] = resumir(HOY, {
       ahora: AHORA,
       salidas: [salida(1, T1)],
       paradas: [parada(1, 1, 1, '9001-01-01', { confirmacion: 'APLAZADA' }), parada(2, 1, 2, '9001-02-01')],
@@ -93,7 +99,7 @@ describe('seguimiento de rutas', () => {
   })
 
   it('avisa si pasa más de 1 h sin registros y hay paradas pendientes', () => {
-    const [g] = resumirSeguimiento(HOY, {
+    const [g] = resumir(HOY, {
       ahora: AHORA,   // 11:30
       salidas: [salida(1, T1, 'EN_CURSO')],
       paradas: [parada(1, 1, 1, '9001-01-01'), parada(2, 1, 2, '9001-02-01')],
@@ -105,27 +111,27 @@ describe('seguimiento de rutas', () => {
 
   it('no avisa con justo 1 h, ni si ya ha terminado, ni si aún no ha registrado nada', () => {
     const base = { ahora: AHORA, salidas: [salida(1, T1, 'EN_CURSO')] }
-    const exacto = resumirSeguimiento(HOY, { ...base, paradas: [parada(1, 1, 1, '9001-01-01'), parada(2, 1, 2, '9001-02-01')], eventos: [evento(10, T1, '10:30')] })
+    const exacto = resumir(HOY, { ...base, paradas: [parada(1, 1, 1, '9001-01-01'), parada(2, 1, 2, '9001-02-01')], eventos: [evento(10, T1, '10:30')] })
     expect(exacto[0].avisoSinRegistros).toBeNull()
-    const hecho = resumirSeguimiento(HOY, { ...base, paradas: [parada(1, 1, 1, '9001-01-01')], eventos: [evento(10, T1, '08:00')] })
+    const hecho = resumir(HOY, { ...base, paradas: [parada(1, 1, 1, '9001-01-01')], eventos: [evento(10, T1, '08:00')] })
     expect(hecho[0].terminado).toBe(true)
     expect(hecho[0].avisoSinRegistros).toBeNull()
-    const nada = resumirSeguimiento(HOY, { ...base, paradas: [parada(1, 1, 1, '9001-01-01')], eventos: [] })
+    const nada = resumir(HOY, { ...base, paradas: [parada(1, 1, 1, '9001-01-01')], eventos: [] })
     expect(nada[0].avisoSinRegistros).toBeNull()
   })
 
   it('posición: sin salir, hacia la primera, y terminada', () => {
     const p = [parada(1, 1, 1, '9001-01-01'), parada(2, 1, 2, '9001-02-01')]
-    expect(resumirSeguimiento(HOY, { ahora: AHORA, salidas: [salida(1, T1)], paradas: p, eventos: [] })[0].posicion).toEqual({ tipo: 'sin_salir' })
-    expect(resumirSeguimiento(HOY, { ahora: AHORA, salidas: [salida(1, T1, 'EN_CURSO')], paradas: p, eventos: [] })[0].posicion)
+    expect(resumir(HOY, { ahora: AHORA, salidas: [salida(1, T1)], paradas: p, eventos: [] })[0].posicion).toEqual({ tipo: 'sin_salir' })
+    expect(resumir(HOY, { ahora: AHORA, salidas: [salida(1, T1, 'EN_CURSO')], paradas: p, eventos: [] })[0].posicion)
       .toEqual({ tipo: 'antes_de_la_primera', hasta: 1 })
-    const fin = resumirSeguimiento(HOY, { ahora: AHORA, salidas: [salida(1, T1, 'EN_CURSO')], paradas: p, eventos: [evento(10, T1, '09:00'), evento(20, T1, '09:30')] })[0]
+    const fin = resumir(HOY, { ahora: AHORA, salidas: [salida(1, T1, 'EN_CURSO')], paradas: p, eventos: [evento(10, T1, '09:00'), evento(20, T1, '09:30')] })[0]
     expect(fin.posicion).toEqual({ tipo: 'terminada' })
     expect(textoPosicion(fin.posicion)).toBe('Ha registrado todas las paradas')
   })
 
   it('ignora eventos de otro técnico, de otro día, de otro tipo y los conflictos', () => {
-    const [g] = resumirSeguimiento(HOY, {
+    const [g] = resumir(HOY, {
       ahora: AHORA,
       salidas: [salida(1, T1, 'EN_CURSO')],
       paradas: [parada(1, 1, 1, '9001-01-01'), parada(2, 1, 2, '9001-02-01'), parada(3, 1, 3, '9001-03-01'), parada(4, 1, 4, '9001-04-01')],
@@ -142,7 +148,7 @@ describe('seguimiento de rutas', () => {
   })
 
   it('una parada sin trabajo enlazado no se da por hecha', () => {
-    const [g] = resumirSeguimiento(HOY, {
+    const [g] = resumir(HOY, {
       ahora: AHORA, salidas: [salida(1, T1, 'EN_CURSO')],
       paradas: [parada(1, 1, 1, '9001-01-01', { trabajo_id: null })], eventos: [evento(10, T1, '09:00')],
     })
@@ -150,7 +156,7 @@ describe('seguimiento de rutas', () => {
   })
 
   it('ignora las salidas anuladas y las de otro día; sin salidas, no hay grupos', () => {
-    expect(resumirSeguimiento(HOY, {
+    expect(resumir(HOY, {
       ahora: AHORA,
       salidas: [salida(1, T1, 'ANULADA'), { ...salida(2, T1), fecha: '2026-12-15' }],
       paradas: [parada(1, 1, 1, '9001-01-01'), parada(2, 2, 1, '9001-02-01')], eventos: [],
@@ -158,7 +164,7 @@ describe('seguimiento de rutas', () => {
   })
 
   it('la cita ordena las visitas del grupo entre salidas', () => {
-    const [g] = resumirSeguimiento(HOY, {
+    const [g] = resumir(HOY, {
       ahora: AHORA, salidas: [salida(1, T1), salida(2, T1)],
       paradas: [parada(1, 1, 1, '9001-01-01', { cita_hora: '12:00:00' }), parada(2, 2, 1, '9001-02-01', { cita_hora: '09:00:00' })],
       eventos: [],
@@ -170,30 +176,68 @@ describe('seguimiento de rutas', () => {
 
 describe('criterios de aceptación #379', () => {
   const prog = (p: Partial<ProgresoParada>): ProgresoParada => ({ recogidos: 0, entregados: 0, por_entregar: 0, en_taller: 0, previstos: null, ...p })
+  const dosVisitas = (eventos: EventoSeg[], progresos: Record<number, ProgresoParada> = { 10: prog({ recogidos: 2, previstos: 2 }) }) => resumirSeguimiento(HOY, {
+    ahora: AHORA, salidas: [salida(1, T1, 'EN_CURSO'), salida(2, T1)],
+    // Mismo trabajo (10) y misma acción en dos visitas.
+    paradas: [parada(1, 1, 1, '9001-01-01', { trabajo_id: 10 }), parada(2, 2, 1, '9001-01-01', { trabajo_id: 10 })],
+    eventos, progresos,
+  })[0]
+  const conParada = (id: number, hora: string, extra: Partial<EventoSeg> = {}) => evento(10, T1, hora, { datos: { parada_id: id }, ...extra })
 
-  it('un evento no da por registradas dos visitas distintas del mismo trabajo', () => {
-    const [g] = resumirSeguimiento(HOY, {
-      ahora: AHORA, salidas: [salida(1, T1, 'EN_CURSO'), salida(2, T1)],
-      // Mismo trabajo (10) en dos visitas de recogida; solo hay UN evento de recogida.
-      paradas: [parada(1, 1, 1, '9001-01-01', { trabajo_id: 10 }), parada(2, 2, 1, '9001-01-01', { trabajo_id: 10 })],
-      eventos: [evento(10, T1, '09:10')],
-      progresos: { 10: prog({ recogidos: 2, previstos: 2 }) },
-    })
-    expect(g.visitas.filter((v) => v.estado !== 'pendiente')).toHaveLength(1)
-    expect(g.visitas.find((v) => v.id === 1)?.hecha).toBe(true)
-    expect(g.visitas.find((v) => v.id === 2)?.estado).toBe('pendiente')
+  it('un evento que identifica su parada cuenta solo para esa visita, aunque sea la segunda del mismo trabajo', () => {
+    const g = dosVisitas([conParada(2, '09:10')])
+    expect(g.visitas.find((v) => v.id === 2)?.estado).toBe('completa')
+    expect(g.visitas.find((v) => v.id === 1)?.estado).toBe('pendiente')
     expect(g.hechas).toBe(1)
   })
 
-  it('con dos eventos, cada visita del mismo trabajo toma uno distinto', () => {
+  it('el parada_id también vale como texto numérico', () => {
+    const g = dosVisitas([conParada(2, '09:10', { datos: { parada_id: '2' } })])
+    expect(g.visitas.find((v) => v.id === 2)?.estado).toBe('completa')
+    expect(g.visitas.find((v) => v.id === 1)?.estado).toBe('pendiente')
+  })
+
+  it('sin parada en el evento y con varias visitas posibles, no se atribuye a ninguna', () => {
+    const g = dosVisitas([evento(10, T1, '09:10')])
+    expect(g.visitas.map((v) => v.estado)).toEqual(['pendiente', 'pendiente'])
+    expect(g.hechas).toBe(0)
+    // El técnico sí ha actuado: el último registro y el envío del móvil se ven.
+    expect(g.ultimoRegistro).toBe('2026-12-14T09:10:00+01:00')
+  })
+
+  it('sin parada en el evento y con una única visita posible, se atribuye a ella', () => {
     const [g] = resumirSeguimiento(HOY, {
-      ahora: AHORA, salidas: [salida(1, T1, 'EN_CURSO'), salida(2, T1)],
-      paradas: [parada(1, 1, 1, '9001-01-01', { trabajo_id: 10 }), parada(2, 2, 1, '9001-01-01', { trabajo_id: 10 })],
-      eventos: [evento(10, T1, '09:10'), evento(10, T1, '10:20')],
-      progresos: { 10: prog({ recogidos: 3, previstos: 3 }) },
+      ahora: AHORA, salidas: [salida(1, T1, 'EN_CURSO')],
+      paradas: [parada(1, 1, 1, '9001-01-01', { trabajo_id: 10 })], eventos: [evento(10, T1, '09:10')],
+      progresos: { 10: prog({ recogidos: 1, previstos: 1 }) },
     })
+    expect(g.visitas[0].estado).toBe('completa')
+  })
+
+  it('cada visita toma su propio evento cuando los dos dicen su parada', () => {
+    const g = dosVisitas([conParada(1, '09:10'), conParada(2, '10:20')])
     expect(g.visitas.map((v) => v.registradaEn)).toEqual(['2026-12-14T09:10:00+01:00', '2026-12-14T10:20:00+01:00'])
     expect(g.hechas).toBe(2)
+  })
+
+  it('un evento con parada de otro trabajo, de otra acción o ajena al grupo no cuenta para nadie', () => {
+    const g = dosVisitas([
+      conParada(99, '09:00'),                                   // parada que no es de este grupo
+      conParada(2, '09:05', { tipo: 'trabajo_entregar' }),      // otra acción
+      evento(20, T1, '09:06', { datos: { parada_id: 1 } }),     // la parada 1 es del trabajo 10, no del 20
+    ])
+    expect(g.visitas.map((v) => v.estado)).toEqual(['pendiente', 'pendiente'])
+  })
+
+  it('una recogida parcial se ve parcial, no completa, y no cuenta como parada hecha (con parada en el evento)', () => {
+    const g = dosVisitas([conParada(2, '09:10')], { 10: prog({ recogidos: 2, previstos: 3 }) })
+    const v = g.visitas.find((x) => x.id === 2)!
+    expect(v.estado).toBe('parcial')
+    expect(v.hecha).toBe(false)
+    expect(v.detalle).toBe('Recogida registrada (2 de 3)')
+    expect(g.hechas).toBe(0)
+    expect(g.parciales).toBe(1)
+    expect(g.terminado).toBe(false)
   })
 
   it('una recogida parcial se ve parcial, no completa, y no cuenta como parada hecha', () => {
@@ -230,6 +274,13 @@ describe('criterios de aceptación #379', () => {
     })[0]
     expect(sin.visitas[0].estado).toBe('sin_detalle')
     expect(sin.visitas[0].detalle).toBe('Registrada, sin detalle de unidades')
+    // Sin detalle NO es completa: no suma al progreso, no termina la ruta y no llena la barra.
+    expect(sin.visitas[0].hecha).toBe(false)
+    expect(sin.hechas).toBe(0)
+    expect(sin.sinDetalle).toBe(1)
+    expect(sin.terminado).toBe(false)
+    expect(sin.posicion).toEqual({ tipo: 'sin_detalle', parada: 1 })
+    expect(textoPosicion(sin.posicion)).toBe('En la parada 1: registrada, sin detalle de unidades')
     const nosabe = resumirSeguimiento(HOY, {
       ahora: AHORA, salidas: [salida(1, T1, 'EN_CURSO')],
       paradas: [parada(1, 1, 1, '9001-01-01', { trabajo_id: 10 })], eventos: [evento(10, T1, '09:10')],

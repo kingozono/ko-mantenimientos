@@ -55,7 +55,7 @@ export function TarjetaSeguimiento({ g, tecnico }: { g: GrupoSeg; tecnico: strin
         </div>
         <div className="seg-progreso-texto">
           <span className="seg-cifra">{g.hechas}<small> / {g.total}</small></span>
-          <span className="suave">{textoProgreso(g.hechas, g.total)}{g.parciales > 0 ? ` · ${g.parciales} ${g.parciales === 1 ? 'parcial' : 'parciales'}` : ''}</span>
+          <span className="suave">{textoProgreso(g.hechas, g.total)}{g.parciales > 0 ? ` · ${g.parciales} ${g.parciales === 1 ? 'parcial' : 'parciales'}` : ''}{g.sinDetalle > 0 ? ` · ${g.sinDetalle} sin detalle de unidades` : ''}</span>
         </div>
       </header>
       <div className="seg-barra" role="progressbar" aria-valuemin={0} aria-valuemax={g.total} aria-valuenow={g.hechas}

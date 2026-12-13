@@ -1,7 +1,7 @@
-// Seguimiento de rutas (PC, solo Administración). Sin entrada en el menú hasta integrar #375: se llega por la dirección.
-import { SeguimientoRuta, SoloAdministracion } from '../pantallas/SeguimientoRuta'
+// Seguimiento de rutas (solo en PC y solo Administración). Sin entrada en el menú hasta integrar #375: se llega por la dirección.
+import { SeguimientoRuta, SoloAdministracion, SoloPc } from '../pantallas/SeguimientoRuta'
 import type { RutaPantalla } from './tipos'
 
 export const rutas: RutaPantalla[] = [
-  { ruta: 'seguimiento-ruta', elemento: ({ cliente }) => <SoloAdministracion><SeguimientoRuta cliente={cliente} /></SoloAdministracion> },
+  { ruta: 'seguimiento-ruta', elemento: ({ cliente }) => <SoloAdministracion><SoloPc><SeguimientoRuta cliente={cliente} /></SoloPc></SoloAdministracion> },
 ]

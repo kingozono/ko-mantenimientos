@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useState } from 'react'
 import type { SupabaseClient } from '@supabase/supabase-js'
 import { useSesion } from '../lib/sesion'
+import { usePc } from '../lib/pantalla'
 import { hoyEnEspana } from '../lib/fechas'
 import { cargarSeguimiento, horaEspana, type SeguimientoLeido } from '../lib/seguimientoRuta'
 import { TituloSeccion } from '../componentes/ui/Seccion'
@@ -13,6 +14,13 @@ export function SoloAdministracion({ children }: { children: React.ReactNode }) 
   const { estado } = useSesion()
   if (estado.tipo === 'dentro' && estado.perfil.rol === 'administracion') return <>{children}</>
   return <section><h1>Solo para Administración</h1><p>Esta pantalla es de Administración.</p></section>
+}
+
+/** Solo en PC (≥ 1024 px): en el móvil no se enseña ni se lee nada. */
+export function SoloPc({ children }: { children: React.ReactNode }) {
+  const pc = usePc()
+  if (pc) return <>{children}</>
+  return <section><h1>Solo en PC</h1><p>El seguimiento de rutas se ve desde un ordenador.</p></section>
 }
 
 export function SeguimientoRuta({ cliente }: { cliente: SupabaseClient }) {

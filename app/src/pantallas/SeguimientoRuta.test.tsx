@@ -35,6 +35,9 @@ function tablas() {
       par(6, 4, 1, '9001-06-01'),
     ],
     eventos: [ev(10, T1, '09:58')],
+    // Trabajo 10 con todo recogido: su recogida sale completa.
+    trabajo_equipos: [{ trabajo_id: 10, cantidad: 1, situacion: 'RECOGIDO', anulado: false }],
+    v_trabajos_progreso: [{ trabajo_id: 10, alcance_vigente: 1 }],
   }
 }
 
@@ -45,8 +48,10 @@ function montar(rol: string, url = '/seguimiento-ruta') {
 }
 
 describe('Seguimiento de hoy (PC)', () => {
-  beforeEach(() => { vi.useFakeTimers({ toFake: ['Date'], now: new Date('2026-12-14T11:30:00+01:00') }) })
-  afterEach(() => { vi.useRealTimers() })
+  // PC: ≥ 1024 px (lib/pantalla.ts). Sin matchMedia se toma como móvil.
+  const pantalla = (pc: boolean) => vi.stubGlobal('matchMedia', (q: string) => ({ matches: pc && q.includes('1024'), media: q, addEventListener() {}, removeEventListener() {} }))
+  beforeEach(() => { vi.useFakeTimers({ toFake: ['Date'], now: new Date('2026-12-14T11:30:00+01:00') }); pantalla(true) })
+  afterEach(() => { vi.useRealTimers(); vi.unstubAllGlobals() })
 
   it('Administración ve una tarjeta por técnico con progreso, último registro y último envío del móvil', async () => {
     montar('administracion')
@@ -114,6 +119,16 @@ describe('Seguimiento de hoy (PC)', () => {
     expect(within(a).getByText(/0 de 3 paradas · 1 parcial/)).toBeInTheDocument()
     expect(within(a).getByText('En la parada 1: registro parcial, faltan unidades')).toBeInTheDocument()
     expect(within(a).queryByText(/^Registrada 09:58$/)).not.toBeInTheDocument()
+  })
+
+  it('en el móvil, Administración no ve la pantalla ni se lee nada de la base', async () => {
+    pantalla(false)
+    const f = montar('administracion')
+    expect(await screen.findByRole('heading', { name: 'Solo en PC' })).toBeInTheDocument()
+    expect(screen.queryByRole('heading', { name: 'Seguimiento de hoy' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('article')).not.toBeInTheDocument()
+    expect(f.cliente.from).not.toHaveBeenCalledWith('eventos')
+    expect(f.cliente.from).not.toHaveBeenCalledWith('paradas')
   })
 
   it('la pantalla no entra en el menú hasta integrar #375', () => {

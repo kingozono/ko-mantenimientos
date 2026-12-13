@@ -47,7 +47,7 @@ export type VisitaSeg = {
   estado: 'pendiente' | 'parcial' | 'completa' | 'sin_detalle'
   /** Para el texto de la tarjeta: «Recogida registrada (2 de 3)». null si no hay nada que decir. */
   detalle: string | null
-  /** Registrada del todo (completa o sin detalle de unidades): cuenta como parada hecha. */
+  /** Registrada del todo: solo si está completa. Parcial o sin detalle de unidades NO cuenta como hecha. */
   hecha: boolean
   /** Hora (ISO) del último registro de esta visita, si lo hay. */
   registradaEn: string | null
@@ -62,6 +62,7 @@ export type PosicionSeg =
   | { tipo: 'entre'; desde: number; hasta: number }   // números de visita (1, 2, 3…)
   | { tipo: 'antes_de_la_primera'; hasta: number }
   | { tipo: 'parcial'; parada: number }              // la visita pendiente más próxima tiene un registro parcial
+  | { tipo: 'sin_detalle'; parada: number }          // registrada, pero sin poder saber si está completa
   | { tipo: 'terminada' }
   | { tipo: 'sin_paradas' }
 
@@ -75,6 +76,8 @@ export type GrupoSeg = {
   hechas: number
   /** Registradas pero con unidades pendientes (no cuentan como hechas). */
   parciales: number
+  /** Registradas sin poder saber cuántas unidades eran o faltan (no cuentan como hechas). */
+  sinDetalle: number
   total: number
   /** Último registro (hora del dispositivo) y último envío del móvil (hora del servidor). null si no hay. */
   ultimoRegistro: string | null
@@ -100,27 +103,36 @@ function esDeHoy(iso: string, fecha: string): boolean {
 
 const maxIso = (a: string | null, b: string | null) => (a === null ? b : b === null ? a : a >= b ? a : b)
 
+/** `datos.parada_id` del evento (número o texto numérico), o null si no consta. */
+function paradaDelEvento(e: EventoSeg): number | null {
+  const v = e.datos?.parada_id
+  if (typeof v === 'number' && Number.isInteger(v) && v > 0) return v
+  if (typeof v === 'string' && /^[0-9]+$/.test(v)) return Number(v)
+  return null
+}
+
 /**
- * Reparte los eventos entre las visitas SIN repetir: un evento solo da por registrada UNA visita. Las visitas del
- * mismo trabajo y de la misma clase de acción (recoger, entregar, resultado) se reparten los eventos en orden:
- * la primera visita toma el primero, la segunda el segundo, y así. Con un solo evento y dos visitas, la segunda
- * queda pendiente. Devuelve, por id de parada, la hora del evento que le toca.
+ * Atribuye cada evento a UNA visita, sin adivinar:
+ *  · si el evento dice desde qué parada se hizo (`datos.parada_id`), cuenta solo para esa visita (aunque sea la segunda
+ *    del mismo trabajo) y solo si esa visita es del mismo trabajo y su acción registra ese tipo de evento;
+ *  · si no consta parada, solo se atribuye cuando hay UNA única visita posible (mismo trabajo y clase de acción);
+ *    con varias posibles se deja sin atribuir.
+ * Devuelve, por id de parada, la hora del último evento que le corresponde.
  */
 function repartirEventos(visitas: ParadaSeg[], eventos: EventoSeg[], autor: string | null): Map<number, string> {
   const asignado = new Map<number, string>()
-  const grupos = new Map<string, ParadaSeg[]>()
-  for (const p of visitas) {
-    if (p.trabajo_id == null || !EVENTOS_POR_ACCION[p.accion]) continue
-    const clave = `${p.trabajo_id}:${EVENTOS_POR_ACCION[p.accion].join('|')}`
-    grupos.set(clave, [...(grupos.get(clave) ?? []), p])
-  }
-  for (const ps of grupos.values()) {
-    const tipos = EVENTOS_POR_ACCION[ps[0].accion]
-    const suyos = eventos
-      .filter((e) => e.tabla === 'trabajos' && e.registro_id === String(ps[0].trabajo_id) && tipos.includes(e.tipo)
-        && !(autor && e.autor && e.autor !== autor))
-      .sort((x, y) => (x.ocurrido_en < y.ocurrido_en ? -1 : x.ocurrido_en > y.ocurrido_en ? 1 : 0))
-    ps.forEach((p, i) => { if (suyos[i]) asignado.set(p.id, suyos[i].ocurrido_en) })
+  const poner = (id: number, hora: string) => { const antes = asignado.get(id); if (antes === undefined || hora > antes) asignado.set(id, hora) }
+  const porId = new Map(visitas.map((v) => [v.id, v]))
+  for (const e of eventos) {
+    if (e.tabla !== 'trabajos' || (autor && e.autor && e.autor !== autor)) continue
+    const idParada = paradaDelEvento(e)
+    if (idParada !== null) {
+      const v = porId.get(idParada)
+      if (v && v.trabajo_id != null && e.registro_id === String(v.trabajo_id) && (EVENTOS_POR_ACCION[v.accion] ?? []).includes(e.tipo)) poner(v.id, e.ocurrido_en)
+      continue   // con parada que no es de este grupo, o de otro trabajo o acción: no se atribuye a nadie
+    }
+    const posibles = visitas.filter((v) => v.trabajo_id != null && e.registro_id === String(v.trabajo_id) && (EVENTOS_POR_ACCION[v.accion] ?? []).includes(e.tipo))
+    if (posibles.length === 1) poner(posibles[0].id, e.ocurrido_en)
   }
   return asignado
 }
@@ -157,14 +169,14 @@ export function resumirSeguimiento(fecha: string, d: Datos): GrupoSeg[] {
       .sort((a, b) => a.salida_id - b.salida_id || a.orden - b.orden)
     const eventosDelTecnico = d.eventos.filter((e) => (tecnicoId === null || e.autor === tecnicoId) && esDeHoy(e.ocurrido_en, fecha))
 
-    // Visita aplazada que se ha vuelto a citar ese día: la nueva apunta a la antigua (parada_origen_id) y, si el
-    // dato no está, vale otra parada viva del mismo plan. Se cuenta la nueva; la aplazada queda como historial.
+    // Visita aplazada que se ha vuelto a citar ese día: la nueva apunta a la antigua con `parada_origen_id`. Sin ese
+    // enlace NO se supone nada (otra visita del mismo plan puede ser independiente): cada una cuenta por separado.
+    // Se cuenta la nueva; la aplazada queda como historial.
     const aplazadas = paradas.filter((p) => p.confirmacion === 'APLAZADA')
     const vivasP = paradas.filter((p) => p.confirmacion !== 'APLAZADA')
     const sustituta = new Map<number, ParadaSeg>()   // id aplazada → parada que la sustituye
     for (const a of aplazadas) {
       const nueva = vivasP.find((p) => p.parada_origen_id === a.id && !Array.from(sustituta.values()).includes(p))
-        ?? vivasP.find((p) => p.parada_origen_id == null && p.plan_id === a.plan_id && !Array.from(sustituta.values()).includes(p))
       if (nueva) sustituta.set(a.id, nueva)
     }
     const origenDe = new Map<number, number>()
@@ -182,7 +194,7 @@ export function resumirSeguimiento(fecha: string, d: Datos): GrupoSeg[] {
         : estadoVisita(p, p.trabajo_id != null ? d.progresos?.[p.trabajo_id] : undefined)
       return {
         id: p.id, salidaId: p.salida_id, planId: p.plan_id, etiqueta: p.etiqueta, accion: p.accion,
-        cita: p.cita_hora?.slice(0, 5) ?? null, estado, detalle, hecha: estado === 'completa' || estado === 'sin_detalle',
+        cita: p.cita_hora?.slice(0, 5) ?? null, estado, detalle, hecha: estado === 'completa',
         registradaEn: reg, aplazadaAntes: origenDe.get(p.id) ?? null,
       }
     })
@@ -191,6 +203,7 @@ export function resumirSeguimiento(fecha: string, d: Datos): GrupoSeg[] {
 
     const hechas = visitas.filter((v) => v.hecha).length
     const parciales = visitas.filter((v) => v.estado === 'parcial').length
+    const sinDetalle = visitas.filter((v) => v.estado === 'sin_detalle').length
     const total = visitas.length
     let ultimoRegistro: string | null = null
     for (const e of eventosDelTecnico) {
@@ -210,6 +223,7 @@ export function resumirSeguimiento(fecha: string, d: Datos): GrupoSeg[] {
     if (total === 0) posicion = { tipo: 'sin_paradas' }
     else if (primeraPendiente === -1) posicion = { tipo: 'terminada' }
     else if (visitas[primeraPendiente].estado === 'parcial') posicion = { tipo: 'parcial', parada: primeraPendiente + 1 }
+    else if (visitas[primeraPendiente].estado === 'sin_detalle') posicion = { tipo: 'sin_detalle', parada: primeraPendiente + 1 }
     else if (ultimaHecha === -1) {
       const salio = salidas.some((s) => s.estado === 'EN_CURSO') || ultimoEnvioMovil !== null
       posicion = salio ? { tipo: 'antes_de_la_primera', hasta: 1 } : { tipo: 'sin_salir' }
@@ -226,7 +240,7 @@ export function resumirSeguimiento(fecha: string, d: Datos): GrupoSeg[] {
     }
     grupos.push({
       clave: `${fecha}:${k}`, tecnicoId, salidas: salidas.map((s) => ({ id: s.id, estado: s.estado })), visitas, aplazadas: sueltas,
-      hechas, parciales, total, ultimoRegistro, ultimoEnvioMovil, posicion, avisoSinRegistros: aviso,
+      hechas, parciales, sinDetalle, total, ultimoRegistro, ultimoEnvioMovil, posicion, avisoSinRegistros: aviso,
       aplazadasFundidas: sustituta.size, terminado,
     })
   }
@@ -307,6 +321,7 @@ export function textoPosicion(p: PosicionSeg): string {
   switch (p.tipo) {
     case 'sin_salir': return 'Aún no ha registrado nada'
     case 'antes_de_la_primera': return `Va hacia la parada ${p.hasta}`
+    case 'sin_detalle': return `En la parada ${p.parada}: registrada, sin detalle de unidades`
     case 'parcial': return `En la parada ${p.parada}: registro parcial, faltan unidades`
     case 'entre': return `Entre la parada ${p.desde} y la ${p.hasta}`
     case 'terminada': return 'Ha registrado todas las paradas'

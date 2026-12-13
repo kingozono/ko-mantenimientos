@@ -163,3 +163,28 @@ describe('#374 · buscar por serie o pegatina', () => {
     expect(serieCompacta(null)).toBe('')
   })
 })
+
+describe('#374 · en el móvil no cambia nada (dictamen R13 sobre 0e9d9a5)', () => {
+  // Menos de 1024 px: matchMedia no coincide.
+  beforeEach(() => { vi.stubGlobal('matchMedia', (q: string) => ({ matches: false, media: q, addEventListener() {}, removeEventListener() {} })) })
+  afterEach(() => { vi.unstubAllGlobals() })
+
+  for (const rol of ROLES) {
+    it(`${rol} · Inicio en el móvil sin «Localizar equipo»`, async () => {
+      montar('/', rol)
+      await screen.findByText('Las cifras clave de hoy. Pulsa una para ver el detalle.')
+      await waitFor(() => expect(screen.queryByText('Cargando las cifras…')).toBeNull())
+      expect(screen.queryByRole('search', { name: 'Localizar equipo' })).toBeNull()
+    })
+
+    it(`${rol} · Equipos en el móvil busca como siempre (sin pegatina exacta ni serie compacta)`, async () => {
+      montar('/equipos', rol)
+      const campo = await screen.findByRole('searchbox', { name: 'Buscar' })
+      await userEvent.type(campo, 'fic902')
+      await waitFor(() => expect(screen.queryByText(/FIC-902/)).toBeNull())
+      await userEvent.clear(campo)
+      await userEvent.type(campo, 'FIC-902')
+      expect(await screen.findByText(/FIC-902/)).toBeInTheDocument()
+    })
+  }
+})

@@ -4,6 +4,7 @@ import { useCallback, useEffect, useState, type FormEvent } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import type { SupabaseClient } from '@supabase/supabase-js'
 import { TituloSeccion } from '../componentes/ui/Seccion'
+import { usePc } from '../lib/pantalla'
 import { leerConflictos, leerPanel, POR_ENTREGAR, type Panel } from '../lib/paneles'
 import { POR_RESOLVER, consultaIndicador } from '../lib/vencimientos'
 import { RUTAS } from '../rutas/registro'
@@ -56,6 +57,7 @@ function grupos(): { titulo: string; filas: Cifra[][] }[] {
 }
 
 export function Inicio({ cliente }: { cliente: SupabaseClient }) {
+  const pc = usePc()   // #374: «Localizar equipo» es del PC; en el móvil, el panel de siempre
   const [panel, setPanel] = useState<{ datos: Panel | null; conflictos: { plan_id: string; n: number }[] } | { error: string } | null>(null)
   const leer = useCallback(() => {
     let vivo = true
@@ -72,7 +74,7 @@ export function Inicio({ cliente }: { cliente: SupabaseClient }) {
         <TituloSeccion etiqueta="Panel de oficina" titulo="Mantenimientos" sub="Las cifras clave de hoy. Pulsa una para ver el detalle." />
         <button className="secundario" onClick={() => { setPanel(null); leer() }}>Actualizar</button>
       </div>
-      <LocalizarEquipo />
+      {pc && <LocalizarEquipo />}
       {panel === null ? <p className="suave">Cargando las cifras…</p>
         : 'error' in panel ? <p className="error" role="alert">No se han podido leer las cifras: {panel.error}</p>
         : (

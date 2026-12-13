@@ -126,11 +126,12 @@ export const POR_ENTREGAR = 'POR_ENTREGAR'
 
 const normalizar = (s: string) => s.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase()
 
-export function filtrarEquipos(filas: FilaEquipo[], f: FiltroEquipos): FilaEquipo[] {
+/** `busquedaPc`: solo en PC (#374, dictamen R13 sobre 0e9d9a5). En el móvil la búsqueda sigue siendo la de siempre. */
+export function filtrarEquipos(filas: FilaEquipo[], f: FiltroEquipos, busquedaPc = false): FilaEquipo[] {
   const t = normalizar(f.texto.trim())
   // #374 (PC B-2): «Serie o pegatina»: una pegatina se busca exacta; un número de fábrica, también sin espacios ni guiones.
-  const pegatina = pegatinaBuscada(f.texto)
-  const compacta = serieCompacta(f.texto.trim())
+  const pegatina = busquedaPc ? pegatinaBuscada(f.texto) : null
+  const compacta = busquedaPc ? serieCompacta(f.texto.trim()) : ''
   const coincide = (x: FilaEquipo) => pegatina ? x.numero_serie === pegatina
     : normalizar(`${x.plan_id} ${x.cliente} ${x.centro ?? ''} ${x.poblacion ?? ''} ${x.modelo ?? ''} ${x.numero_serie ?? ''}`).includes(t)
       || (compacta.length >= 3 && serieCompacta(x.numero_serie).includes(compacta))

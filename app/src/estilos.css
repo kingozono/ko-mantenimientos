@@ -121,7 +121,7 @@ button.secundario:hover, .boton.secundario:hover { background: var(--color-fondo
   .marco.tecnico .cerrar-sesion:focus-visible { outline: 3px solid var(--color-accion); outline-offset: 2px; }
   .marco.tecnico .texto-cerrar-sesion { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
   .marco:not(.tecnico) .cabecera nav { margin-left: 0; width: 100%; overflow-x: auto; flex-wrap: nowrap; order: 3; }
-  /* #286: en administración y oficina, «Ver como», «Simular móvil» y «Cerrar sesión» pasan a otra línea
+  /* #286: en administración y oficina, «Ver como» y «Cerrar sesión» pasan a otra línea
      antes que salirse de la pantalla (a 360 px medían 368 px y la página quedaba más ancha que el móvil). */
   .marco:not(.tecnico) .cabecera-derecha { flex-wrap: wrap; row-gap: 0.4rem; min-width: 0; max-width: 100%; margin-left: auto; justify-content: flex-end; }
   .marco:not(.tecnico) .cabecera-derecha select { max-width: 10rem; }

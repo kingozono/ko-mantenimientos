@@ -72,7 +72,7 @@
   - **Pendiente:** `20261207180000_mantenimiento_centro.sql`. Se aplica cuando #268 esté en `main` y administración escriba «aprobado mantenimiento_centro» con la copia del día confirmada.
 - **Reparto de IA del 08/12 (provisional, sustituido el 10/12):** Claude personal programaba; Claude de trabajo integraba y aplicaba; ChatGPT personal dictaminaba; Gemini probaba.
 - **Pruebas funcionales pendientes de administración (no validadas):**
-  - Del 07–08/12: #235 posponer (ruta del móvil y «Confirmar visitas»), #238 recibir en taller (completo y parcial, técnico y oficina), #247 fecha de entrega (ayer; más de 30 días como oficina y como administración) y entregas por oficina desde Equipos, #261 «Entregados», #266 franja «Ver como» en el móvil, #271 simulador (y comparación con un Android real a 320/360 px), y #245 cuando se integre.
+  - Del 07–08/12: #235 posponer (ruta del móvil y «Confirmar visitas»), #238 recibir en taller (completo y parcial, técnico y oficina), #247 fecha de entrega (ayer; más de 30 días como oficina y como administración) y entregas por oficina desde Equipos, #261 «Entregados», #266 franja «Ver como» en el móvil, #271 simulador (retirado el 13/12, #376), y #245 cuando se integre.
   - Anteriores: #236, #237, #243, #246, #248, #252, #253, #255, #153 mediciones, #228 «Presupuesto» en la ruta, piloto Android #37/#30/#41.
 
 ## Situación del 07/12 (tarde)

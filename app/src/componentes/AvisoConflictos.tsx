@@ -62,6 +62,8 @@ function UnConflicto({ c, cliente, alResolver }: { c: Conflicto; cliente: Supaba
   const bloqueado = enviando || (!incierto && !texto.trim())
   const porque = c.motivo === 'CERRADO'
     ? 'la oficina cerró el trabajo'
+    : c.motivo === 'SELECCION_CAMBIADA'
+    ? 'cambiaron los equipos que había en el cliente (por ejemplo, se amplió el trabajo). «Aplicar» recoge solo los que vio el técnico; los demás siguen en el cliente'
     : `la oficina lo rectificó${c.rectificado_en ? ` el ${fechaHora(c.rectificado_en)}` : ''}${c.motivo_rectificacion ? ` («${c.motivo_rectificacion}»)` : ''}`
 
   return (

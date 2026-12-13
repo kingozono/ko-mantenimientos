@@ -101,6 +101,11 @@ function PantallaTaller({ cliente, usuarioId }: { cliente: SupabaseClient; usuar
           <p className="resumen-taller">
             {t.porHacer > 0 ? <Insignia tono="aviso">{t.porHacer} por terminar</Insignia> : <Insignia tono="ok">Todo terminado</Insignia>}
             {t.terminados > 0 && <Insignia tono="neutra">{t.terminados === 1 ? "1 terminado" : `${t.terminados} terminados`}, por entregar</Insignia>}
+            {t.sinSalida && t.filas.some((f) => f.situacion === 'RECOGIDO') && (
+              <Insignia tono="aviso">
+                {t.sinSalida === 'TRAS_CIERRE' ? 'Recogido después de cerrar la salida: confirma que ha llegado' : 'Recogido sin salida: confirma que ha llegado'}
+              </Insignia>
+            )}
           </p>
           {/* #237: entrega fuera de una salida (el cliente recoge, entrega suelta). Reutiliza la pantalla de
               entrega, con su entrega parcial por casillas y su cola; aquí no se anota nada. */}

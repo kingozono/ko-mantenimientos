@@ -21,6 +21,9 @@ export type TrabajoTaller = {
   filas: FilaTaller[]
   porHacer: number              // unidades aún por terminar
   terminados: number            // unidades terminadas (pendientes de entrega)
+  /** #359 (P1-02): recogidos que ninguna salida en curso va a traer. TRAS_CIERRE: su salida ya se cerró
+   *  (llegaron o se anotaron después del cierre). SIN_SALIDA: sin salida. null: nada que confirmar. */
+  sinSalida: 'TRAS_CIERRE' | 'SIN_SALIDA' | null
 }
 
 type FilaBD = { id: number; trabajo_id: number; equipo_id: number | null; cantidad: number; situacion: Situacion;
@@ -50,6 +53,7 @@ export async function cargarTaller(cliente: SupabaseClient): Promise<TrabajoTall
     .select('id, centros(nombre, clientes(nombre))').in('id', [...new Set(abiertos.map((p) => p.plan_id))])) as unknown as
     { id: string; centros: { nombre: string | null; clientes: { nombre: string } | null } | null }[]
   const plan = new Map(planes.map((p) => [p.id, p]))
+  const sinSalida = await recogidosSinSalida(cliente, abiertos.map((p) => p.trabajo_id))
 
   return abiertos.map((p) => {
     const suyas = filas.filter((f) => f.trabajo_id === p.trabajo_id).map((f): FilaTaller => ({
@@ -62,10 +66,26 @@ export async function cargarTaller(cliente: SupabaseClient): Promise<TrabajoTall
       cliente: c?.clientes?.nombre ?? '', centro: c?.nombre ?? '', filas: suyas,
       porHacer: suyas.filter((f) => POR_HACER.includes(f.situacion)).reduce((n, f) => n + f.cantidad, 0),
       terminados: suyas.filter((f) => f.situacion === 'TERMINADO').reduce((n, f) => n + f.cantidad, 0),
+      sinSalida: sinSalida.get(p.trabajo_id) ?? null,
     }
   })
     // Lo que queda por hacer, primero; después, por plan.
     .sort((a, b) => Number(b.porHacer > 0) - Number(a.porHacer > 0) || a.plan_id.localeCompare(b.plan_id) || a.trabajo_id - b.trabajo_id)
+}
+
+/** #359 (P1-02): recogidos sin salida en curso que los traiga (vista v_recogidos_sin_salida). Si el servidor aún no
+ *  tiene la vista, o no se puede leer, no se marca nada: el taller sigue viendo «Recibir en taller» como hasta ahora. */
+async function recogidosSinSalida(cliente: SupabaseClient, ids: number[]): Promise<Map<number, 'TRAS_CIERRE' | 'SIN_SALIDA'>> {
+  const m = new Map<number, 'TRAS_CIERRE' | 'SIN_SALIDA'>()
+  if (ids.length === 0) return m
+  try {
+    const r = await cliente.from('v_recogidos_sin_salida').select('trabajo_id, tras_cierre').in('trabajo_id', ids)
+    if (r.error) return m
+    for (const f of (r.data ?? []) as { trabajo_id: number; tras_cierre: boolean }[]) {
+      if (f.tras_cierre || !m.has(f.trabajo_id)) m.set(f.trabajo_id, f.tras_cierre ? 'TRAS_CIERRE' : 'SIN_SALIDA')
+    }
+  } catch { /* sin la vista: sin marca */ }
+  return m
 }
 
 /** Nombre corto de una fila: el equipo identificado o el bloque sin identificar. */

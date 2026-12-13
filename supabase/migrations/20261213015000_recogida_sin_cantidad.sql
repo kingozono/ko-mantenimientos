@@ -75,7 +75,8 @@ begin
          and (te.actualizado_por is distinct from p_autor or te.equipo_id is null
               or te.origen_fila is null
               or not exists (select 1 from jsonb_array_elements(p_filas) x where (x ->> 'fila')::bigint = te.origen_fila)))
-    -- Bloque a bloque: lo que queda de cada fila vista en el cliente + lo identificado desde ella = lo que vio.
+    -- Bloque a bloque: lo que queda de cada fila vista en el cliente + lo identificado desde ella DESPUÉS de verla
+    -- (las identificaciones que ya estaban en la selección son filas vistas y no se suman) = lo que vio.
     and not exists (
       select 1 from jsonb_array_elements(p_filas) x
        where (x ->> 'cantidad')::integer <>
@@ -85,7 +86,9 @@ begin
              + coalesce((select sum(h.cantidad) from public.trabajo_equipos h
                           where h.trabajo_id = p_trabajo_id and not h.anulado and h.situacion = 'EN_CLIENTE'
                             and h.origen_fila = (x ->> 'fila')::bigint and h.actualizado_por is not distinct from p_autor
-                            and h.equipo_id is not null), 0))
+                            and h.equipo_id is not null
+                            -- Una identificación que ya estaba en la selección se cuenta como fila vista, no otra vez.
+                            and not exists (select 1 from jsonb_array_elements(p_filas) y where (y ->> 'fila')::bigint = h.id)), 0))
     -- Cada fila vista que sigue en el cliente: mismo equipo (si la selección lo dice) y no ha crecido.
     and not exists (
       select 1 from jsonb_array_elements(p_filas) x

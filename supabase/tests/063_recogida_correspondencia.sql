@@ -2,7 +2,7 @@
 -- técnico y las que se recogen. Solo datos ficticios 9001.
 begin;
 create extension if not exists pgtap with schema extensions;
-select plan(36);
+select plan(41);
 insert into auth.users (id) values ('00000000-0000-0000-0000-000000063a01'), ('00000000-0000-0000-0000-000000063a02');
 insert into public.usuarios (id, nombre, rol) values
   ('00000000-0000-0000-0000-000000063a01', 'Técnico ficticio', 'tecnico'),
@@ -11,7 +11,7 @@ insert into public.clientes (codigo_erp, nombre) values ('9001', 'Cliente fictic
 insert into public.centros (cliente_id, numero) select id, '01' from public.clientes;
 insert into public.planes (id, centro_id, periodicidad_meses, nivel_detalle, cantidad_prevista)
 select '9001-01-' || lpad(n::text, 2, '0'), id, 12, case when n <= 2 then 'SIN_CANTIDAD' else 'CANTIDAD' end, case when n <= 2 then null else 3 end
-  from public.centros cross join generate_series(1, 15) n;
+  from public.centros cross join generate_series(1, 17) n;
 create temp table k (n text primary key, v bigint);
 insert into k values ('s1', public.fn_trabajo_abrir('00000000-0000-0000-0000-000000063001', '9001-01-01', 'MANTENIMIENTO', 'SIN_CANTIDAD', null, null, '{}'));
 insert into k values ('s2', public.fn_trabajo_abrir('00000000-0000-0000-0000-000000063002', '9001-01-02', 'MANTENIMIENTO', 'SIN_CANTIDAD', null, null, '{}'));
@@ -187,6 +187,26 @@ select is(pg_temp.enviar('00000000-0000-4000-8000-000000063c15', 'trabajo_recoge
 select is((select datos ? 'seleccion' from public.eventos where clave_operacion = '00000000-0000-4000-8000-000000063c15'), false,
   '35. sin selección inventada en el evento');
 
+-- ===== Identificación parcial ya sincronizada y ya en la selección (P1 de Astra sobre 13ced50) =====
+insert into k select 'q' || g, public.fn_trabajo_abrir(gen_random_uuid(), '9001-01-' || g, 'MANTENIMIENTO', 'CANTIDAD', 2, null, '{}')
+  from generate_series(16, 17) g;
+-- En los dos: identifica 1 del bloque de 2 con cobertura (aplicada y releída) ANTES de ver la lista de la recogida.
+select pg_temp.identificar('00000000-0000-4000-8000-000000063161', 'q16', 'FIC-063Q1');
+select pg_temp.identificar('00000000-0000-4000-8000-000000063171', 'q17', 'FIC-063Q2');
+insert into vista2 select k.n, (select jsonb_agg(jsonb_build_object('fila', te.id, 'cantidad', te.cantidad, 'equipo', te.equipo_id) order by te.id)
+  from public.trabajo_equipos te where te.trabajo_id = k.v and not te.anulado and te.situacion = 'EN_CLIENTE') from k where k.n in ('q16', 'q17');
+select is((select jsonb_array_length(sel) from vista2 where t = 'q16'), 2, '37. la selección ya incluye la identificada (bloque 1 + identificada 1)');
+-- q16: recogida normal, sin nada más: no es conflicto ni se cuenta dos veces.
+select is(pg_temp.recoger2('00000000-0000-4000-8000-000000063c16', 'q16') ->> 'estado', 'APLICADA',
+  '38. identificación ya en la selección: recogida normal, sin conflicto (antes: conflicto)');
+select is(pg_temp.en('q16', 'RECOGIDO') || ' | ' || pg_temp.en('q16', 'EN_CLIENTE'), 'bloque:1 FIC-063Q1:1 | ',
+  '39. se recogen las 2 unidades vistas, una sola vez cada una');
+-- q17: después de ver la lista identifica sin cobertura la otra unidad del bloque (incorporada después).
+select pg_temp.identificar('00000000-0000-4000-8000-000000063172', 'q17', 'FIC-063Q3');
+select is(pg_temp.recoger2('00000000-0000-4000-8000-000000063c17', 'q17') ->> 'estado', 'APLICADA',
+  '40. lo ya visto (identificada antes) + lo incorporado después desde el bloque visto: aplicada');
+select is(pg_temp.en('q17', 'RECOGIDO') || ' | ' || pg_temp.en('q17', 'EN_CLIENTE'), 'FIC-063Q2:1 FIC-063Q3:1 | ',
+  '41. las 2 recogidas; nada queda en el cliente');
 -- Invariante de PROCEDENCIA en todas las recogidas con selección: toda fila recogida que no se vio sale de una fila vista.
 select is((select count(*)::int from public.eventos e
              cross join jsonb_array_elements(e.datos -> 'equipos') m

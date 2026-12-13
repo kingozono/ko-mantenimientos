@@ -43,7 +43,7 @@ describe('Recogida', () => {
     await waitFor(async () => expect(await almacen.todas()).toHaveLength(1))
     const [a] = await almacen.todas()
     expect(a).toMatchObject({ operacion: 'trabajo_recoger', usuario_id: TECNICO, descripcion: 'Recogida · 9001-02-01 · trabajo 52' })
-    expect(a.args).toMatchObject({ trabajo_id: 52, filas: [{ fila: 3, cantidad: 3 }] })
+    expect(a.args).toMatchObject({ trabajo_id: 52, filas: [{ fila: 3, cantidad: 3, equipo: null }] })
     expect(String(a.args.fecha)).toMatch(/^\d{4}-\d{2}-\d{2}$/)
     expect(await within(bloque(/^Recogida$/)).findByText('Pendiente de enviar')).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: 'Registrar recogida' })).toBeNull()
@@ -115,7 +115,7 @@ describe('Recogida', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Registrar recogida' }))
     await waitFor(async () => expect(await almacen.todas()).toHaveLength(1))
     const [a] = await almacen.todas()
-    expect(a.args.filas).toEqual([{ fila: 4, cantidad: 1 }, { fila: 5, cantidad: 2 }])
+    expect(a.args.filas).toEqual([{ fila: 4, cantidad: 1, equipo: 903 }, { fila: 5, cantidad: 2, equipo: null }])
   })
 
   it('otro error al leer (no de red): dice el motivo y también deja anotar la recogida', async () => {
@@ -183,7 +183,7 @@ describe('Recogida', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Registrar recogida' }))
     await waitFor(async () => expect((await almacen.todas()).filter((a) => a.operacion === 'trabajo_recoger')).toHaveLength(2))
     const [, segunda] = (await almacen.todas()).filter((a) => a.operacion === 'trabajo_recoger')
-    expect(segunda.args.filas).toEqual([{ fila: 5, cantidad: 2 }])
+    expect(segunda.args.filas).toEqual([{ fila: 5, cantidad: 2, equipo: null }])
   })
 
   it('con un solo equipo sin identificar: tras anotarlo y confirmarse, desaparece el formulario', async () => {

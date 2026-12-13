@@ -63,7 +63,19 @@ export type Agenda = {
   atrasados: FilaAgenda[]
   /** Sin fecha programada ni vencimiento. */
   sinFecha: FilaAgenda[]
+  /** #363: vencidos (vencimiento oficial pasado) con una visita futura programada. Siguen vencidos hasta que se haga
+   *  el servicio: la visita sale en su mes y el plan, además, aquí. */
+  vencidosConCita: FilaAgenda[]
+  /** #363: planes ACTIVOS en BAJA, CANAL o TRASPASADO que no se han contado (no son carga operativa). La casilla los incluye. */
+  noOperativos: number
+  /** #363: planes efectivamente inactivos (plan, centro o cliente de baja): nunca entran en la previsión (regla de #337),
+   *  tampoco con la casilla. Se consultan en la «Lista». */
+  inactivos: number
 }
+
+/** #363: estado oficial (de `fn_vencimientos`) de los planes sin carga operativa (BAJA, CANAL y TRASPASADO): fuera de
+ *  la previsión salvo que se pidan expresamente. La app no reclasifica: usa el estado que da la base de datos. */
+export const ESTADO_NO_OPERATIVO = '—'
 
 export const NOMBRES_MES = ['Enero', 'Febrero', 'Marzo', 'Abril', 'Mayo', 'Junio', 'Julio', 'Agosto', 'Septiembre', 'Octubre', 'Noviembre', 'Diciembre']
 export const TEXTO_TIPO: Record<TipoFecha, string> = { PROGRAMADA: 'Programada', ESTIMADA: 'Estimada (vencimiento)', PROYECCION: 'Proyección' }
@@ -101,14 +113,19 @@ export function importeConocido(_plan: FilaAgenda): number | null {
 }
 
 /** Construye la agenda del año con las filas (ya filtradas con los filtros de la pantalla). */
-export function construirAgenda(filas: FilaAgenda[], anio: number, hoy: string): Agenda {
+export function construirAgenda(filas: FilaAgenda[], anio: number, hoy: string, opciones: { incluirNoOperativos?: boolean } = {}): Agenda {
   const meses: Visita[][] = Array.from({ length: 12 }, () => [])
   const atrasados: FilaAgenda[] = []
   const sinFecha: FilaAgenda[] = []
+  const vencidosConCita: FilaAgenda[] = []
+  let noOperativos = 0
+  let inactivos = 0
   const desde = `${anio}-01-01`
   const hasta = `${anio}-12-31`
   for (const f of filas) {
-    if (f.activo_efectivo === false) continue            // de baja: no hay previsión
+    if (f.activo_efectivo === false) { inactivos++; continue }   // de baja (plan, centro o cliente): no hay previsión (#337)
+    // #363: BAJA, CANAL y TRASPASADO no son carga operativa aunque el indicador siga activo (se pueden pedir).
+    if (f.estado === ESTADO_NO_OPERATIVO && !opciones.incluirNoOperativos) { noOperativos++; continue }
     // La fecha programada vale solo si sigue siendo una actuación pendiente (P1 de revisión sobre bfb0844):
     //  · futura (o de hoy): es la próxima visita;
     //  · pasada y el estado oficial dice que sigue pendiente (pendiente de resultado, no realizado o parcial): atrasado,
@@ -118,6 +135,9 @@ export function construirAgenda(filas: FilaAgenda[], anio: number, hoy: string):
     const base = programadaPendiente ? f.fecha_programada : f.vencimiento
     if (!base) { sinFecha.push(f); continue }
     if (base < hoy) { atrasados.push(f); continue }       // no se arrastra a un mes futuro
+    // #363: una cita futura no borra el atraso. Se mira por los DÍAS OFICIALES que da `fn_vencimientos` (`dias` < 0:
+    // el vencimiento oficial ya pasó), sin volver a calcular nada aquí; la visita sale en su mes igualmente.
+    if (f.dias != null && f.dias < 0) vencidosConCita.push(f)
     const tipo: TipoFecha = programadaPendiente ? 'PROGRAMADA' : 'ESTIMADA'
     const visita = (fecha: string, t: TipoFecha): Visita => ({
       plan_id: f.plan_id, centro_id: f.centro_id, cliente: f.cliente, centro: f.centro, zona: f.zona, zonaNombre: f.zonaNombre,
@@ -140,7 +160,7 @@ export function construirAgenda(filas: FilaAgenda[], anio: number, hoy: string):
     for (const [fecha, t] of fechas) if (fecha >= desde && fecha <= hasta) meses[Number(fecha.slice(5, 7)) - 1].push(visita(fecha, t))
   }
   for (const m of meses) m.sort((a, b) => a.fecha.localeCompare(b.fecha) || a.plan_id.localeCompare(b.plan_id))
-  return { anio, meses, atrasados, sinFecha }
+  return { anio, meses, atrasados, sinFecha, vencidosConCita, noOperativos, inactivos }
 }
 
 /** Visitas de un trimestre (0 = T1). */

@@ -192,7 +192,7 @@ function PantallaRecogida({ cliente, trabajoId, usuarioId, soloRecibir = false }
   // servidor recoge solo esas; si al llegar ya no coinciden (ampliación, reducción, división), queda para la oficina.
   // Sin datos del trabajo (sin cobertura y sin copia) va como antes, sin selección.
   const seleccionRecogida = trabajo
-    ? { filas: trabajo.filas.filter((f) => f.situacion === 'EN_CLIENTE').map((f) => ({ fila: f.id, cantidad: f.cantidad })) }
+    ? { filas: trabajo.filas.filter((f) => f.situacion === 'EN_CLIENTE').map((f) => ({ fila: f.id, cantidad: f.cantidad, equipo: f.equipo_id ?? null })) }
     : {}
   const recoger = () => hacer(
     () => anotar('trabajo_recoger', { trabajo_id: trabajoId, fecha: hoyEnEspana(), ...seleccionRecogida }, `Recogida · ${etiqueta}`),

@@ -2,13 +2,17 @@
 -- en curso queda a la vista para confirmar la llegada. Solo datos ficticios 9001.
 begin;
 create extension if not exists pgtap with schema extensions;
-select plan(24);
+select plan(31);
 insert into auth.users(id) values ('00000000-0000-0000-0000-000000058a01'), ('00000000-0000-0000-0000-000000058a02'),
-  ('00000000-0000-0000-0000-000000058a03');
+  ('00000000-0000-0000-0000-000000058a03'), ('00000000-0000-0000-0000-000000058a04'), ('00000000-0000-0000-0000-000000058a05'),
+  ('00000000-0000-0000-0000-000000058a06');
 insert into public.usuarios(id,nombre,rol) values
  ('00000000-0000-0000-0000-000000058a01','Oficina ficticia','oficina'),
  ('00000000-0000-0000-0000-000000058a02','Técnico ficticio A','tecnico'),
- ('00000000-0000-0000-0000-000000058a03','Técnico ficticio B','tecnico');
+ ('00000000-0000-0000-0000-000000058a03','Técnico ficticio B','tecnico'),
+ ('00000000-0000-0000-0000-000000058a04','Administración ficticia','administracion');
+-- 058a05: perfil desactivado con sesión válida. 058a06: sesión sin perfil.
+insert into public.usuarios(id,nombre,rol,activo) values ('00000000-0000-0000-0000-000000058a05','Oficina ficticia de baja','oficina',false);
 insert into public.clientes(codigo_erp,nombre) values ('9001','Cliente ficticio');
 insert into public.centros(cliente_id,numero) select id,n from public.clientes cross join (values ('01'),('02'),('03'),('04')) x(n);
 insert into public.planes(id,centro_id,periodicidad_meses,nivel_detalle,cantidad_prevista)
@@ -110,5 +114,33 @@ select is(public.fn_movil_enviar('00000000-0000-4000-8000-000000058c02', 'trabaj
     'situacion', 'EN_TALLER', 'nota', 'Recibido en taller'),
   now(), '00000000-0000-0000-0000-000000058a02') ->> 'estado', 'APLICADA', '19. el taller confirma la llegada');
 select is((select count(*)::int from public.v_recogidos_sin_salida where plan_id='9001-04-01'), 0, '20. y deja de aparecer');
+-- 25-31. Permisos por rol y dos cierres (dos dispositivos) de la misma salida con claves distintas.
+insert into public.salidas(id,fecha,estado) overriding system value values (9209,date '2026-12-09','CONFIRMADA');
+insert into public.paradas(salida_id,plan_id,trabajo_id,orden,accion,confirmacion) values (9209,'9001-03-01',null,1,'RECOGIDA','CONFIRMADA');
+set local role anon;
+select throws_ok($$ select public.fn_salida_cerrar('00000000-0000-4000-8000-000000058d01', 9209) $$, '42501', null,
+  '25. sin sesión (anónimo): sin permiso');
+reset role;
+set local role authenticated;
+select set_config('request.jwt.claims','{"sub":"00000000-0000-0000-0000-000000058a06","role":"authenticated"}',true);
+select throws_ok($$ select public.fn_salida_cerrar('00000000-0000-4000-8000-000000058d02', 9209) $$, 'P0001', null,
+  '26. sesión sin perfil: no cierra');
+select set_config('request.jwt.claims','{"sub":"00000000-0000-0000-0000-000000058a05","role":"authenticated"}',true);
+select throws_ok($$ select public.fn_salida_cerrar('00000000-0000-4000-8000-000000058d03', 9209) $$, 'P0001', null,
+  '27. perfil desactivado con sesión válida: no cierra');
+select set_config('request.jwt.claims','{"sub":"00000000-0000-0000-0000-000000058a02","role":"authenticated"}',true);
+select throws_ok($$ select public.fn_salida_cerrar('00000000-0000-4000-8000-000000058d04', 9209) $$, 'P0001', 'Perfil sin permiso para cerrar una salida',
+  '28. técnico: no cierra');
+select set_config('request.jwt.claims','{"sub":"00000000-0000-0000-0000-000000058a04","role":"authenticated"}',true);
+select is(public.fn_salida_cerrar('00000000-0000-4000-8000-000000058d05', 9209), 1, '29. administración cierra (llega el único trabajo del plan)');
+-- Otro dispositivo (oficina) cierra la misma salida con otra clave: la fila de la salida está bloqueada y ya CERRADA.
+select set_config('request.jwt.claims','{"sub":"00000000-0000-0000-0000-000000058a01","role":"authenticated"}',true);
+select throws_ok($$ select public.fn_salida_cerrar('00000000-0000-4000-8000-000000058d06', 9209) $$, 'P0001',
+  'Solo se puede cerrar una salida confirmada (estado actual: CERRADA)', '30. el segundo cierre (otra clave) se rechaza');
+reset role;
+select is((select count(*)::int from public.eventos where tipo='salida_cerrar' and registro_id='9209')
+            || '/' || (select count(*)::int from public.trabajo_equipos te join public.trabajos t on t.id=te.trabajo_id
+                        where t.plan_id='9001-03-01' and te.situacion='EN_TALLER' and not te.anulado), '1/1',
+  '31. un solo evento y el equipo movido una sola vez');
 select * from finish();
 rollback;

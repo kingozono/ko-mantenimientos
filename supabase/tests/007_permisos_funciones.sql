@@ -25,6 +25,10 @@ insert into internas values ('fn_tecnico_activo_o_nulo'), ('fn_tecnico_previsto'
 insert into internas values ('fn_recogida_seleccion_valida');
 -- #361 (auditoría P0-03): disparador del registro de pegatinas.
 insert into internas values ('fn_equipo_pegatina_registrar');
+-- #359 (auditoría P0-05): procedencia de la recogida de cada fila, la usa el cierre.
+insert into internas values ('fn_recogida_fila_de_salida');
+-- #358 seguimiento: disparadores de la procedencia de las identificaciones.
+insert into internas values ('fn_trabajo_equipos_origen_marcar'), ('fn_trabajo_equipos_origen_poner');
 
 select is(
   (select count(*)::int

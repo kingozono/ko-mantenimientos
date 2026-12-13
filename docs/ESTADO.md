@@ -4,6 +4,7 @@
 
 ## Situación del 12/12
 
+- **Reparto de IA (decisión de administración del 12/12, hasta nuevo aviso):** Claude de trabajo implementa, integra (squash) y aplica las migraciones; Dot (ChatGPT personal) es el revisor independiente; Gemini prueba; Claude personal, en pausa. Queda resuelta la discrepancia entre `CLAUDE.md`, `docs/DECISIONES.md` y este documento que señalaron los dictámenes de #354 y #356.
 - **Producción (11/12 noche, con «aprobado» de administración y copia del día):** aplicadas `pegatina_taller`, `terminar_solo_fuera_del_cliente`, `tecnico_predeterminado`, `recogida_detalle` y `planes_modalidad_sat`. En aquel momento se comprobó en solo lectura y el asesor de seguridad no dio ningún tipo de aviso nuevo. **No se ha vuelto a comprobar el 12/12**; desde entonces no se ha aplicado ninguna migración más.
 - **Integrados (squash, APROBABLE sobre el último commit, pruebas en verde):**
   - #331 → #325 (selector «Tipo de SAT»);
@@ -165,13 +166,13 @@ Las pantallas de avisos (#114) y preparación de pedidos (#118) están integrada
 | #251 | «Materiales y cargos» del técnico y estado del borrador | PR #275, esperando dictamen; después, migración con «aprobado» |
 | #239 | Averías y facturación | En espera (criterios decididos el 07/12) |
 
-## Reparto de trabajo (desde el 10/12/2026)
+## Reparto de trabajo (desde el 12/12/2026, hasta nuevo aviso)
 
-- **Claude personal**: implementa todos los encargos (cambio + pruebas + PR), corrige los P0/P1, integra por squash cuando se cumplen las condiciones de `CLAUDE.md` y aplica las migraciones en producción (cada una con el PR en `main`, APROBABLE sobre el último commit, «aprobado» expreso y copia del día; después, asesor de seguridad anotado en el encargo).
+- **Claude de trabajo**: implementa todos los encargos (cambio + pruebas + PR), corrige los P0/P1, integra por squash cuando se cumplen las condiciones de `CLAUDE.md` y aplica las migraciones en producción (cada una con el PR en `main`, APROBABLE sobre el último commit, «aprobado» expreso y copia del día; después, asesor de seguridad anotado en el encargo).
 - **Dot (ChatGPT personal)**: revisor independiente; publica `Dictamen sobre <SHA completo>: APROBABLE` o `NO APROBABLE` en el PR.
 - **Gemini**: pruebas en la vista previa y en el simulador con la «Guía de prueba para Gemini» de cada PR; no dictamina ni dice «validado».
 - **Codex**: revisor de apoyo no vinculante.
-- **Claude de trabajo**: en pausa.
+- **Claude personal**: en pausa.
 - **Administración**: decide, aprueba lo que exige «aprobado» y prueba las pantallas por tandas.
 
 ## Te toca a ti (administración)

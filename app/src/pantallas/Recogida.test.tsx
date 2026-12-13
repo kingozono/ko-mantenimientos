@@ -43,7 +43,7 @@ describe('Recogida', () => {
     await waitFor(async () => expect(await almacen.todas()).toHaveLength(1))
     const [a] = await almacen.todas()
     expect(a).toMatchObject({ operacion: 'trabajo_recoger', usuario_id: TECNICO, descripcion: 'Recogida · 9001-02-01 · trabajo 52' })
-    expect(a.args).toMatchObject({ trabajo_id: 52, filas: [{ fila: 3, cantidad: 3 }] })
+    expect(a.args).toMatchObject({ trabajo_id: 52, filas: [{ fila: 3, cantidad: 3, equipo: null }] })
     expect(String(a.args.fecha)).toMatch(/^\d{4}-\d{2}-\d{2}$/)
     expect(await within(bloque(/^Recogida$/)).findByText('Pendiente de enviar')).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: 'Registrar recogida' })).toBeNull()
@@ -198,7 +198,7 @@ describe('Recogida', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Registrar recogida' }))
     await waitFor(async () => expect(await almacen.todas()).toHaveLength(1))
     const [a] = await almacen.todas()
-    expect(a.args.filas).toEqual([{ fila: 4, cantidad: 1 }, { fila: 5, cantidad: 2 }])
+    expect(a.args.filas).toEqual([{ fila: 4, cantidad: 1, equipo: 903 }, { fila: 5, cantidad: 2, equipo: null }])
   })
 
   it('otro error al leer (no de red): dice el motivo y también deja anotar la recogida', async () => {
@@ -244,6 +244,29 @@ describe('Recogida', () => {
     expect(await screen.findByText('Quedan 2 sin identificar. El número de serie es opcional.')).toBeInTheDocument()
     expect(screen.queryByText(/Quedan 3/)).toBeNull()
     expect(screen.queryByText(/Quedan 1/)).toBeNull()
+  })
+
+  it('#362 (P1-04): tras una recogida confirmada que deja equipos en el cliente, se puede registrar otra', async () => {
+    const tablas = tablasRecogida()
+    const almacen = new AlmacenMemoria()
+    const f = clienteFalso({
+      sesionInicial: true, tablas, perfil: { nombre: 'Técnico ficticio', rol: 'tecnico', activo: true },
+      rpc: async (fn, args) => {
+        if (fn === 'fn_capacidad_trabajo_recibir') return { data: false, error: null, status: 200 }
+        // El servidor recoge solo la fila identificada (la otra queda en el cliente, p. ej. no estaba).
+        if (args.p_operacion === 'trabajo_recoger') tablas.trabajo_equipos.find((x) => x.id === 4)!.situacion = 'RECOGIDO'
+        return { data: { estado: 'APLICADA', resultado: 1, conflicto_id: null }, error: null, status: 200 }
+      },
+    })
+    render(<MemoryRouter initialEntries={['/trabajos/53/recogida']}><App config={configOk} cliente={f.cliente} almacen={almacen} /></MemoryRouter>)
+    await userEvent.click(await screen.findByRole('button', { name: 'Registrar recogida' }))
+    await waitFor(async () => expect((await almacen.todas())[0]?.estado).toBe('REGISTRADA'))
+    // Releída tras confirmarse: queda un bloque en el cliente y vuelve el botón (sin repetir la primera).
+    expect(await screen.findByRole('button', { name: 'Registrar recogida' })).toBeEnabled()
+    await userEvent.click(screen.getByRole('button', { name: 'Registrar recogida' }))
+    await waitFor(async () => expect((await almacen.todas()).filter((a) => a.operacion === 'trabajo_recoger')).toHaveLength(2))
+    const [, segunda] = (await almacen.todas()).filter((a) => a.operacion === 'trabajo_recoger')
+    expect(segunda.args.filas).toEqual([{ fila: 5, cantidad: 2, equipo: null }])
   })
 
   it('con un solo equipo sin identificar: tras anotarlo y confirmarse, desaparece el formulario', async () => {

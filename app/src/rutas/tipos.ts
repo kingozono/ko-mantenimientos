@@ -12,6 +12,9 @@ export type ContextoRuta = { cliente: SupabaseClient; perfil: Perfil }
 /** 'campo': técnico y administración (trabajo de campo, ver haceDeTecnico). */
 export type ParaQuien = 'oficina' | 'tecnico' | 'no_tecnico' | 'todos' | 'campo'
 
+/** #374 (PC B-2): apartados del menú lateral del PC, en este orden. */
+export type GrupoMenu = 'planificacion' | 'operativa' | 'administracion'
+
 export type RutaPantalla = {
   /** Ruta relativa a la raíz, sin barra inicial. '' es la de inicio (ruta índice). */
   ruta: string
@@ -21,5 +24,7 @@ export type RutaPantalla = {
     texto: string; orden: number; para: ParaQuien; icono?: NombreIcono
     /** Nota breve de qué es la pantalla: se ve al pasar el ratón o al llegar con el teclado. */
     ayuda?: string
+    /** #374 (PC B-2): apartado del menú lateral del PC. Sin grupo, arriba (Inicio). En el móvil no se ve. */
+    grupo?: GrupoMenu
   }
 }

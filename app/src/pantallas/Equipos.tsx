@@ -165,7 +165,7 @@ export function Equipos({ cliente, perfil }: { cliente: SupabaseClient; perfil: 
           </label>
         )}
         <label className="buscar">Buscar
-          <input type="search" placeholder="Plan, cliente, centro, población, modelo o nº de serie" value={filtro.texto}
+          <input type="search" placeholder="Nº de serie, pegatina KO, plan, cliente, centro o modelo" value={filtro.texto}
             onChange={(e) => poner('buscar', e.target.value)} />
         </label>
         {filtro.sinTecnico && <Insignia tono="marca">Solo trabajos sin técnico</Insignia>}

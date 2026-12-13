@@ -2,19 +2,21 @@
 // Por cada fila: terminar (todo o parte de un bloque), dejar pendiente (parcial, con nota) o, si la
 // terminó él, rectificar con motivo. Todo entra en la cola del móvil y funciona sin cobertura.
 // Con equipos terminados, «Entregar» abre la pantalla de entrega del trabajo (#237).
-import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react'
-import { Link } from 'react-router-dom'
+import { useCallback, useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react'
+import { Link, useSearchParams } from 'react-router-dom'
 import type { SupabaseClient } from '@supabase/supabase-js'
 import { IntervencionEquipo } from '../componentes/ConfiguracionEquipo'
 import { useCola } from '../lib/cola/ProveedorCola'
 import { TEXTO_ESTADO, type Anotacion, type Operacion } from '../lib/cola/tipos'
-import { haceDeTecnico, useSesion } from '../lib/sesion'
+import { haceDeTecnico, useSesion, type Rol } from '../lib/sesion'
 import { hoyEnEspana } from '../lib/fechas'
 import { TEXTO_SITUACION } from '../lib/recogida'
 import { POR_HACER, cargarTaller, nombreFila, type FilaTaller, type TrabajoTaller } from '../lib/taller'
 import { TituloSeccion } from '../componentes/ui/Seccion'
 import { Insignia, type TonoInsignia } from '../componentes/ui/Piezas'
 import { usePc } from '../lib/pantalla'
+import { leerEquipos, type FilaEquipo } from '../lib/paneles'
+import { COLUMNAS, TableroTaller, tarjetas } from './TableroTaller'
 
 type Estado =
   | { tipo: 'cargando' }
@@ -36,14 +38,77 @@ function filaDe(a: Anotacion): number | null {
 
 export function Taller({ cliente }: { cliente: SupabaseClient }) {
   const { estado: sesion } = useSesion()
-  if (sesion.tipo !== 'dentro' || !haceDeTecnico(sesion.perfil.rol)) {
+  const [params, setParams] = useSearchParams()
+  const pc = usePc()
+  if (sesion.tipo !== 'dentro') return <section><h1>Solo para el técnico</h1><p>Esta pantalla es del técnico (y de administración).</p></section>
+  const rol: Rol = sesion.perfil.rol
+  // #374 (PC B-2): la oficina ve el tablero del taller (el mismo de Equipos, solo lectura) y entrega desde «Por entregar».
+  if (rol === 'oficina') return <TallerTablero cliente={cliente} rol={rol} params={params} setParams={setParams} />
+  if (!haceDeTecnico(rol)) {
     return <section><h1>Solo para el técnico</h1><p>Esta pantalla es del técnico (y de administración).</p></section>
   }
+  // #374: administración en el PC elige entre su trabajo en el taller (como siempre) y el tablero. El técnico y el
+  // móvil, sin cambios.
+  if (rol === 'administracion' && pc && params.get('vista') === 'tablero') {
+    return <TallerTablero cliente={cliente} rol={rol} params={params} setParams={setParams} />
+  }
   // Una pantalla por usuario: al cambiar de cuenta se monta otra (sin borradores ni datos de la anterior).
-  return <PantallaTaller key={sesion.perfil.id} cliente={cliente} usuarioId={sesion.perfil.id} />
+  return <PantallaTaller key={sesion.perfil.id} cliente={cliente} usuarioId={sesion.perfil.id}
+    vistas={rol === 'administracion' && pc ? <VistasTaller tablero={false} /> : undefined} />
 }
 
-function PantallaTaller({ cliente, usuarioId }: { cliente: SupabaseClient; usuarioId: string }) {
+/** #374: «Trabajo / Tablero» de administración en el PC. */
+function VistasTaller({ tablero }: { tablero: boolean }) {
+  return (
+    <span className="acciones-titulo" role="group" aria-label="Vista del taller">
+      <Link className={`boton${tablero ? ' secundario' : ''}`} aria-current={!tablero ? 'page' : undefined} to="/taller">Trabajo</Link>
+      {' '}<Link className={`boton${tablero ? '' : ' secundario'}`} aria-current={tablero ? 'page' : undefined} to="/taller?vista=tablero">Tablero</Link>
+    </span>
+  )
+}
+
+/** #374 (PC B-2): tablero del taller para oficina y administración (lee lo mismo que Equipos: v_equipos_situacion).
+ *  «Por entregar» deja solo esa columna; desde cada trabajo se abre su entrega (la misma pantalla de siempre). */
+function TallerTablero({ cliente, rol, params, setParams }: {
+  cliente: SupabaseClient; rol: Rol; params: URLSearchParams; setParams: ReturnType<typeof useSearchParams>[1]
+}) {
+  const [filas, setFilas] = useState<FilaEquipo[] | { error: string } | null>(null)
+  const [intento, setIntento] = useState(0)
+  useEffect(() => {
+    let vivo = true
+    setFilas(null)
+    leerEquipos(cliente).then((f) => { if (vivo) setFilas(f) }).catch((e: Error) => { if (vivo) setFilas({ error: e.message }) })
+    return () => { vivo = false }
+  }, [cliente, intento])
+  const porEntregar = params.get('columna') === 'entregar'
+  const poner = (v: boolean) => { const n = new URLSearchParams(params); if (v) n.set('columna', 'entregar'); else n.delete('columna'); setParams(n, { replace: true }) }
+  const cuantos = Array.isArray(filas) ? tarjetas(filas).filter((t) => t.columna === 'entregar').length : null
+  return (
+    <section className="taller-tablero">
+      <div className="titulo-con-accion">
+        <TituloSeccion etiqueta="Operativa" titulo="Taller"
+          sub="Dónde está cada trabajo: en el cliente, de camino, en el taller o terminado y por entregar." />
+        {rol === 'administracion' ? <VistasTaller tablero /> : null}
+      </div>
+      <div className="segmentado" role="group" aria-label="Qué ver">
+        <button type="button" className={porEntregar ? 'secundario' : ''} aria-pressed={!porEntregar} onClick={() => poner(false)}>Todo</button>
+        <button type="button" className={porEntregar ? '' : 'secundario'} aria-pressed={porEntregar} onClick={() => poner(true)}>
+          Por entregar{cuantos != null ? ` (${cuantos})` : ''}
+        </button>
+        <button type="button" className="secundario" onClick={() => setIntento((n) => n + 1)} disabled={filas === null}>Actualizar</button>
+      </div>
+      {filas === null ? <p className="suave">Cargando el taller…</p>
+        : !Array.isArray(filas) ? <p className="error" role="alert">No se ha podido leer el taller: {filas.error}</p>
+        : porEntregar && cuantos === 0 ? <p>No hay nada terminado por entregar.</p>
+        : <TableroTaller filas={filas} zona="" tecnico={false} oficina columna={porEntregar ? 'entregar' : undefined} />}
+      <p className="suave pequeno">
+        {porEntregar ? `${COLUMNAS.find((c) => c.clave === 'entregar')!.ayuda}. ` : ''}Para ver cada equipo, <Link to="/equipos">Equipos</Link>.
+      </p>
+    </section>
+  )
+}
+
+function PantallaTaller({ cliente, usuarioId, vistas }: { cliente: SupabaseClient; usuarioId: string; vistas?: ReactNode }) {
   const { anotaciones } = useCola()
   const [estado, setEstado] = useState<Estado>({ tipo: 'cargando' })
   const anotacionesRef = useRef(anotaciones)
@@ -81,6 +146,7 @@ function PantallaTaller({ cliente, usuarioId }: { cliente: SupabaseClient; usuar
     <section className="taller">
       <div className="titulo-con-accion">
         <TituloSeccion etiqueta="Trabajo en el taller" titulo="Taller" />
+        {vistas}
         <button className="secundario" onClick={() => { leer() }} disabled={estado.tipo === 'cargando'}>Actualizar</button>
       </div>
       <p className="suave"><Link to="/anotaciones">Ver anotaciones</Link></p>

@@ -1,7 +1,7 @@
 // Panel de oficina (#49): las cifras clave de `v_panel_oficina` (una fila; la base de datos las calcula
 // y respetan lo que cada perfil puede ver). Cada cifra lleva a la pantalla donde se ve su detalle.
-import { useCallback, useEffect, useState } from 'react'
-import { Link } from 'react-router-dom'
+import { useCallback, useEffect, useState, type FormEvent } from 'react'
+import { Link, useNavigate } from 'react-router-dom'
 import type { SupabaseClient } from '@supabase/supabase-js'
 import { TituloSeccion } from '../componentes/ui/Seccion'
 import { leerConflictos, leerPanel, POR_ENTREGAR, type Panel } from '../lib/paneles'
@@ -72,6 +72,7 @@ export function Inicio({ cliente }: { cliente: SupabaseClient }) {
         <TituloSeccion etiqueta="Panel de oficina" titulo="Mantenimientos" sub="Las cifras clave de hoy. Pulsa una para ver el detalle." />
         <button className="secundario" onClick={() => { setPanel(null); leer() }}>Actualizar</button>
       </div>
+      <LocalizarEquipo />
       {panel === null ? <p className="suave">Cargando las cifras…</p>
         : 'error' in panel ? <p className="error" role="alert">No se han podido leer las cifras: {panel.error}</p>
         : (
@@ -113,5 +114,30 @@ export function Inicio({ cliente }: { cliente: SupabaseClient }) {
           </>
         )}
     </section>
+  )
+}
+
+/** #374 (PC B-2): localizar un equipo por su nº de serie o su pegatina del taller. Abre Equipos con esa búsqueda
+ *  (la misma lista de siempre: dónde está, su trabajo y su plan); aquí no se lee nada. */
+function LocalizarEquipo() {
+  const [texto, setTexto] = useState('')
+  const ir = useNavigate()
+  const buscar = (e: FormEvent) => {
+    e.preventDefault()
+    const t = texto.trim()
+    if (t) ir(`/equipos?buscar=${encodeURIComponent(t)}`)
+  }
+  return (
+    <form className="bloque localizar-equipo" role="search" aria-label="Localizar equipo" onSubmit={buscar}>
+      <div>
+        <h2>Localizar equipo</h2>
+        <p className="suave pequeno">Dónde está y en qué trabajo, por su número de serie o su pegatina del taller (KO-00001).</p>
+      </div>
+      <label className="buscar">
+        <span className="solo-lector">Número de serie o pegatina</span>
+        <input type="search" value={texto} onChange={(e) => setTexto(e.target.value)} placeholder="Nº de serie o pegatina KO" />
+      </label>
+      <button type="submit" disabled={!texto.trim()}>Buscar</button>
+    </form>
   )
 }

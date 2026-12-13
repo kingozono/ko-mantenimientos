@@ -1,5 +1,5 @@
 // Registro de rutas: recoge solo todos los ficheros app/src/rutas/*.tsx (ver tipos.ts).
-import type { RutaPantalla, ParaQuien } from './tipos'
+import type { RutaPantalla, ParaQuien, GrupoMenu } from './tipos'
 import type { NombreIcono } from '../componentes/ui/Icono'
 
 const modulos = import.meta.glob<{ rutas: RutaPantalla[] }>(['./*.tsx', '!./*.test.tsx'], { eager: true })
@@ -12,13 +12,22 @@ export const RUTAS: RutaPantalla[] = Object.entries(modulos)
     return m.rutas
   })
 
-export type EnlaceMenu = { texto: string; a: string; exacto: boolean; para: ParaQuien; icono?: NombreIcono; ayuda?: string }
+export type EnlaceMenu = { texto: string; a: string; exacto: boolean; para: ParaQuien; icono?: NombreIcono; ayuda?: string; grupo?: GrupoMenu }
 
-/** Enlaces de la cabecera, en su orden. */
+/** #374 (PC B-2): apartados del menú lateral del PC, en su orden, con su título. */
+export const GRUPOS_MENU: { clave: GrupoMenu; titulo: string }[] = [
+  { clave: 'planificacion', titulo: 'Planificación' },
+  { clave: 'operativa', titulo: 'Operativa' },
+  { clave: 'administracion', titulo: 'Administración' },
+]
+const pesoGrupo = (g?: GrupoMenu) => (g ? GRUPOS_MENU.findIndex((x) => x.clave === g) + 1 : 0)
+
+/** Enlaces de la cabecera, en su orden: primero sin apartado (Inicio) y luego por apartado y orden. */
 export const MENU: EnlaceMenu[] = RUTAS
   .filter((r) => r.menu)
-  .sort((x, y) => x.menu!.orden - y.menu!.orden)
-  .map((r) => ({ texto: r.menu!.texto, a: `/${r.ruta}`, exacto: r.ruta === '', para: r.menu!.para, icono: r.menu!.icono, ayuda: r.menu!.ayuda }))
+  .sort((x, y) => pesoGrupo(x.menu!.grupo) - pesoGrupo(y.menu!.grupo) || x.menu!.orden - y.menu!.orden)
+  .map((r) => ({ texto: r.menu!.texto, a: `/${r.ruta}`, exacto: r.ruta === '', para: r.menu!.para, icono: r.menu!.icono, ayuda: r.menu!.ayuda,
+    grupo: r.menu!.grupo }))
 
 export function veEnlace(para: ParaQuien, rol: { oficina: boolean; tecnico: boolean; campo?: boolean }): boolean {
   if (para === 'campo') return rol.campo ?? rol.tecnico

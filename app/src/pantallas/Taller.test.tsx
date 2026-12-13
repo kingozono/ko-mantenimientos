@@ -172,9 +172,17 @@ describe('Taller', () => {
     expect(within(screen.getByRole('navigation', { name: 'Principal' })).getByRole('link', { name: 'Taller' })).toBeInTheDocument()
   })
 
-  it('la oficina no la usa', async () => {
+  it('#374: la oficina no hace el trabajo del taller: ve el tablero (solo lectura)', async () => {
     montar({}, 'oficina')
-    expect(await screen.findByRole('heading', { name: 'Solo para el técnico' })).toBeInTheDocument()
+    expect(await screen.findByRole('heading', { name: 'Taller' })).toBeInTheDocument()
+    expect(screen.queryByRole('heading', { name: 'Solo para el técnico' })).toBeNull()
+    expect(screen.queryByRole('article', { name: 'Trabajo 61' })).toBeNull()
+  })
+
+  it('#374: en el móvil (sin PC) el técnico y administración no ven «Trabajo / Tablero»', async () => {
+    montar({}, 'administracion')
+    expect(await screen.findByRole('article', { name: 'Trabajo 61' })).toBeInTheDocument()
+    expect(screen.queryByRole('group', { name: 'Vista del taller' })).toBeNull()
   })
 
   describe('#349 · líneas compactas en PC y ayuda de conexión', () => {

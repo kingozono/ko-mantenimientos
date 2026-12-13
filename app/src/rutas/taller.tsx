@@ -1,8 +1,9 @@
 import { Taller } from '../pantallas/Taller'
 import type { RutaPantalla } from './tipos'
 
-// Solo del técnico: la propia pantalla lo comprueba (y se monta de nuevo por usuario).
+// Del técnico y administración (trabajo en el taller); #374 (PC B-2): la oficina ve el tablero del taller.
+// La propia pantalla decide qué ve cada perfil (y se monta de nuevo por usuario).
 export const rutas: RutaPantalla[] = [
   { ruta: 'taller', elemento: ({ cliente }) => <Taller cliente={cliente} />,
-    menu: { texto: 'Taller', orden: 55, para: 'campo', icono: 'llave', ayuda: 'Equipos en el taller: terminar, dejar pendiente o rectificar' } },
+    menu: { grupo: 'operativa', texto: 'Taller', orden: 55, para: 'todos', icono: 'llave', ayuda: 'Equipos en el taller: terminar, dejar pendiente o rectificar' } },
 ]

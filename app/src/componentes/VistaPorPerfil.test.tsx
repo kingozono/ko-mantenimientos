@@ -32,7 +32,8 @@ describe('Vista por perfil (#252)', () => {
     expect(screen.getByText(/Persona ficticia · Administrador/)).toBeInTheDocument()     // el rol real no cambia
 
     await userEvent.selectOptions(screen.getByRole('combobox', { name: 'Ver la app como' }), 'oficina')
-    expect(menu()).not.toContain('Taller')
+    expect(menu()).not.toContain('Ruta del día')
+    expect(menu()).toContain('Taller')            // #374: la oficina ve el tablero del taller
     expect(menu()).toContain('Datos')
 
     await userEvent.click(screen.getByRole('button', { name: 'Volver a mi vista' }))

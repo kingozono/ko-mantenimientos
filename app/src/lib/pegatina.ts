@@ -23,3 +23,15 @@ export function textoSerie(serie: string | null | undefined): string {
   if (!serie) return ''
   return esPegatina(serie) ? `pegatina ${serie.slice(PREFIJO_PEGATINA.length)}` : serie
 }
+
+/** #374 (PC B-2): si lo buscado es una pegatina del taller («KO 7», «ko-00007», «KO00007»), su valor guardado
+ *  («KO-00007»); si no, null. Solo con el prefijo KO: unas cifras sueltas pueden ser parte de un número de fábrica. */
+export function pegatinaBuscada(texto: string): string | null {
+  const m = /^ko[\s-]*(\d{1,5})$/i.exec(texto.trim())
+  return m ? `${PREFIJO_PEGATINA}${m[1].padStart(5, '0')}` : null
+}
+
+/** Número de serie sin espacios, guiones, puntos ni barras, en minúsculas: «AB-12 34» y «ab1234» son el mismo. */
+export function serieCompacta(serie: string | null | undefined): string {
+  return (serie ?? '').toLowerCase().replace(/[\s\-./]/g, '')
+}

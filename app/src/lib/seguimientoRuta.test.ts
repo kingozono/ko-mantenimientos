@@ -217,7 +217,9 @@ describe('criterios de aceptación #379', () => {
   it('cada visita toma su propio evento cuando los dos dicen su parada', () => {
     const g = dosVisitas([conParada(1, '09:10'), conParada(2, '10:20')])
     expect(g.visitas.map((v) => v.registradaEn)).toEqual(['2026-12-14T09:10:00+01:00', '2026-12-14T10:20:00+01:00'])
-    expect(g.hechas).toBe(2)
+    // Cada una tiene su evento; solo la última se juzga por el trabajo completo, la primera sin unidades propias queda «sin detalle».
+    expect(g.visitas.map((v) => v.estado)).toEqual(['sin_detalle', 'completa'])
+    expect(g.hechas).toBe(1)
   })
 
   it('un evento con parada de otro trabajo, de otra acción o ajena al grupo no cuenta para nadie', () => {
@@ -303,5 +305,88 @@ describe('criterios de aceptación #379', () => {
       paradas: [parada(1, 1, 1, '9001-01-01', { trabajo_id: 10, accion: 'ENTREGA' })], eventos: [evento(10, T1, '09:10')],
     })[0]
     expect(soloRecogida.visitas[0].estado).toBe('pendiente')
+  })
+
+  // ── Revisión funcional adicional de Dot (#380) ───────────────────────────────────────────────────────────
+  it('con registro en la última parada pero una anterior pendiente, nunca dice «Ha registrado todas las paradas»', () => {
+    const [g] = resumirSeguimiento(HOY, {
+      ahora: AHORA, salidas: [salida(1, T1, 'EN_CURSO')],
+      paradas: [parada(1, 1, 1, '9001-01-01', { trabajo_id: 10 }), parada(2, 1, 2, '9001-02-01', { trabajo_id: 20 })],
+      eventos: [evento(20, T1, '10:15')],
+      progresos: { 10: prog({ recogidos: 0, previstos: 1 }), 20: prog({ recogidos: 1, previstos: 1 }) },
+    })
+    expect(g.visitas.map((v) => v.estado)).toEqual(['pendiente', 'completa'])
+    expect(g.hechas).toBe(1)
+    expect(g.terminado).toBe(false)
+    expect(g.posicion).toEqual({ tipo: 'pendiente_anterior', parada: 1 })
+    expect(textoPosicion(g.posicion)).not.toBe('Ha registrado todas las paradas')
+    expect(textoPosicion(g.posicion)).toBe('Queda sin completar la parada 1')
+  })
+
+  it('lo mismo con tres paradas: la del medio pendiente y la última registrada', () => {
+    const [g] = resumirSeguimiento(HOY, {
+      ahora: AHORA, salidas: [salida(1, T1, 'EN_CURSO')],
+      paradas: [parada(1, 1, 1, '9001-01-01', { trabajo_id: 10 }), parada(2, 1, 2, '9001-02-01', { trabajo_id: 20 }), parada(3, 1, 3, '9001-03-01', { trabajo_id: 30 })],
+      eventos: [evento(10, T1, '09:00'), evento(30, T1, '11:00')],
+      progresos: { 10: prog({ recogidos: 1, previstos: 1 }), 20: prog({ recogidos: 0, previstos: 1 }), 30: prog({ recogidos: 1, previstos: 1 }) },
+    })
+    expect(g.terminado).toBe(false)
+    expect(g.posicion).toEqual({ tipo: 'pendiente_anterior', parada: 2 })
+  })
+
+  it('dos recogidas del mismo trabajo, primero parcial y luego se completa el total: la primera NO pasa a completa retroactivamente', () => {
+    const recoger = (idParada: number, hora: string, cantidades: number[]) => evento(10, T1, hora, {
+      datos: { parada_id: idParada, equipos: cantidades.map((c, i) => ({ fila: i + 1, equipo_id: null, cantidad: c })) },
+    })
+    const [g] = resumirSeguimiento(HOY, {
+      ahora: AHORA, salidas: [salida(1, T1, 'EN_CURSO'), salida(2, T1)],
+      paradas: [parada(1, 1, 1, '9001-01-01', { trabajo_id: 10 }), parada(2, 2, 1, '9001-01-01', { trabajo_id: 10 })],
+      // Visita 1: 2 unidades (de 3). Después, visita 2: la que falta. El trabajo ya está completo (3 de 3).
+      eventos: [recoger(1, '09:10', [2]), recoger(2, '10:20', [1])],
+      progresos: { 10: prog({ recogidos: 3, previstos: 3 }) },
+    })
+    const [v1, v2] = g.visitas
+    expect(v1.estado).toBe('parcial')
+    expect(v1.hecha).toBe(false)
+    expect(v1.detalle).toBe('Recogidas 2 de 3 en esta visita')
+    expect(v2.estado).toBe('completa')
+    expect(v2.detalle).toBe('Recogida registrada (3 de 3)')
+    expect(g.hechas).toBe(1)
+    expect(g.parciales).toBe(1)
+    expect(g.terminado).toBe(false)
+    expect(g.posicion).toEqual({ tipo: 'parcial', parada: 1 })
+  })
+
+  it('sin evidencia de unidades por visita, la primera de dos recogidas del mismo trabajo sale «sin detalle», nunca completa', () => {
+    const [g] = resumirSeguimiento(HOY, {
+      ahora: AHORA, salidas: [salida(1, T1, 'EN_CURSO'), salida(2, T1)],
+      paradas: [parada(1, 1, 1, '9001-01-01', { trabajo_id: 10 }), parada(2, 2, 1, '9001-01-01', { trabajo_id: 10 })],
+      eventos: [evento(10, T1, '09:10', { datos: { parada_id: 1 } }), evento(10, T1, '10:20', { datos: { parada_id: 2 } })],
+      progresos: { 10: prog({ recogidos: 3, previstos: 3 }) },
+    })
+    expect(g.visitas[0].estado).toBe('sin_detalle')
+    expect(g.visitas[0].hecha).toBe(false)
+    expect(g.visitas[1].estado).toBe('completa')
+  })
+
+  it('una primera recogida que ya cubría todo lo previsto sigue siendo completa por su propia evidencia', () => {
+    const [g] = resumirSeguimiento(HOY, {
+      ahora: AHORA, salidas: [salida(1, T1, 'EN_CURSO'), salida(2, T1)],
+      paradas: [parada(1, 1, 1, '9001-01-01', { trabajo_id: 10 }), parada(2, 2, 1, '9001-01-01', { trabajo_id: 10 })],
+      eventos: [evento(10, T1, '09:10', { datos: { parada_id: 1, equipos: [{ fila: 1, equipo_id: null, cantidad: 3 }] } }), evento(10, T1, '10:20', { datos: { parada_id: 2 } })],
+      progresos: { 10: prog({ recogidos: 3, previstos: 3 }) },
+    })
+    expect(g.visitas[0].estado).toBe('completa')
+  })
+
+  it('dos entregas del mismo trabajo: la primera no pasa a completa por el acumulado; sin unidades por visita, «sin detalle»', () => {
+    const [g] = resumirSeguimiento(HOY, {
+      ahora: AHORA, salidas: [salida(1, T1, 'EN_CURSO'), salida(2, T1)],
+      paradas: [parada(1, 1, 1, '9001-01-01', { trabajo_id: 10, accion: 'ENTREGA' }), parada(2, 2, 1, '9001-01-01', { trabajo_id: 10, accion: 'ENTREGA' })],
+      eventos: [evento(10, T1, '09:10', { tipo: 'trabajo_entregar', datos: { parada_id: 1 } }), evento(10, T1, '10:20', { tipo: 'trabajo_entregar', datos: { parada_id: 2 } })],
+      progresos: { 10: prog({ entregados: 3, por_entregar: 0, en_taller: 0 }) },
+    })
+    expect(g.visitas[0].estado).toBe('sin_detalle')
+    expect(g.visitas[1].estado).toBe('completa')
   })
 })

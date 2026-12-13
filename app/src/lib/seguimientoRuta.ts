@@ -63,6 +63,7 @@ export type PosicionSeg =
   | { tipo: 'antes_de_la_primera'; hasta: number }
   | { tipo: 'parcial'; parada: number }              // la visita pendiente más próxima tiene un registro parcial
   | { tipo: 'sin_detalle'; parada: number }          // registrada, pero sin poder saber si está completa
+  | { tipo: 'pendiente_anterior'; parada: number }   // hay registros posteriores, pero una parada anterior sigue sin completar
   | { tipo: 'terminada' }
   | { tipo: 'sin_paradas' }
 
@@ -111,36 +112,75 @@ function paradaDelEvento(e: EventoSeg): number | null {
   return null
 }
 
+/** Unidades que dice haber recogido ESTE evento de recogida (`datos.equipos[].cantidad`), o null si no consta. */
+function unidadesDelEvento(e: EventoSeg): number | null {
+  if (e.tipo !== 'trabajo_recoger') return null
+  const eq = e.datos?.equipos
+  if (!Array.isArray(eq) || eq.length === 0) return null
+  let n = 0
+  for (const x of eq) {
+    const c = (x as { cantidad?: unknown } | null)?.cantidad
+    if (typeof c !== 'number' || !Number.isFinite(c) || c < 1) return null
+    n += c
+  }
+  return n
+}
+
+type RegistroVisita = { hora: string; unidades: number | null }
+
 /**
  * Atribuye cada evento a UNA visita, sin adivinar:
  *  · si el evento dice desde qué parada se hizo (`datos.parada_id`), cuenta solo para esa visita (aunque sea la segunda
  *    del mismo trabajo) y solo si esa visita es del mismo trabajo y su acción registra ese tipo de evento;
  *  · si no consta parada, solo se atribuye cuando hay UNA única visita posible (mismo trabajo y clase de acción);
  *    con varias posibles se deja sin atribuir.
- * Devuelve, por id de parada, la hora del último evento que le corresponde.
+ * Devuelve, por id de parada, la hora del último evento que le corresponde y las unidades que ese evento declara
+ * (null si no constan: entonces no se inventan).
  */
-function repartirEventos(visitas: ParadaSeg[], eventos: EventoSeg[], autor: string | null): Map<number, string> {
-  const asignado = new Map<number, string>()
-  const poner = (id: number, hora: string) => { const antes = asignado.get(id); if (antes === undefined || hora > antes) asignado.set(id, hora) }
+function repartirEventos(visitas: ParadaSeg[], eventos: EventoSeg[], autor: string | null): Map<number, RegistroVisita> {
+  const asignado = new Map<number, RegistroVisita>()
+  const poner = (id: number, e: EventoSeg) => {
+    const antes = asignado.get(id)
+    const u = unidadesDelEvento(e)
+    if (!antes) { asignado.set(id, { hora: e.ocurrido_en, unidades: u }); return }
+    asignado.set(id, { hora: e.ocurrido_en > antes.hora ? e.ocurrido_en : antes.hora, unidades: antes.unidades !== null && u !== null ? antes.unidades + u : null })
+  }
   const porId = new Map(visitas.map((v) => [v.id, v]))
   for (const e of eventos) {
     if (e.tabla !== 'trabajos' || (autor && e.autor && e.autor !== autor)) continue
     const idParada = paradaDelEvento(e)
     if (idParada !== null) {
       const v = porId.get(idParada)
-      if (v && v.trabajo_id != null && e.registro_id === String(v.trabajo_id) && (EVENTOS_POR_ACCION[v.accion] ?? []).includes(e.tipo)) poner(v.id, e.ocurrido_en)
+      if (v && v.trabajo_id != null && e.registro_id === String(v.trabajo_id) && (EVENTOS_POR_ACCION[v.accion] ?? []).includes(e.tipo)) poner(v.id, e)
       continue   // con parada que no es de este grupo, o de otro trabajo o acción: no se atribuye a nadie
     }
     const posibles = visitas.filter((v) => v.trabajo_id != null && e.registro_id === String(v.trabajo_id) && (EVENTOS_POR_ACCION[v.accion] ?? []).includes(e.tipo))
-    if (posibles.length === 1) poner(posibles[0].id, e.ocurrido_en)
+    if (posibles.length === 1) poner(posibles[0].id, e)
   }
   return asignado
 }
 
-/** Estado de una visita con registro: parcial si el trabajo aún tiene unidades por recoger o entregar. */
-function estadoVisita(p: ParadaSeg, progreso: ProgresoParada | undefined): { estado: VisitaSeg['estado']; detalle: string | null } {
+/**
+ * Estado de una visita con registro.
+ *  · La ÚLTIMA visita registrada del trabajo (por hora) se juzga por el estado del trabajo: parcial si aún quedan
+ *    unidades por recoger o entregar, completa si ya no.
+ *  · Una visita ANTERIOR de ese mismo trabajo y acción NO pasa a completa porque el acumulado del trabajo se haya
+ *    completado después: solo vale su propia evidencia. En una recogida, las unidades que declara su evento
+ *    (completa solo si ella sola cubría todo lo previsto; si no, parcial). En una entrega no consta cuántas
+ *    unidades fueron en cada visita: «sin detalle».
+ */
+function estadoVisita(p: ParadaSeg, progreso: ProgresoParada | undefined, ctx: { esUltima: boolean; unidades: number | null }): { estado: VisitaSeg['estado']; detalle: string | null } {
   if (p.accion !== 'RECOGIDA' && p.accion !== 'ENTREGA') return { estado: 'completa', detalle: null }
   if (!progreso) return { estado: 'sin_detalle', detalle: 'Registrada, sin detalle de unidades' }
+  if (!ctx.esUltima) {
+    if (p.accion === 'RECOGIDA' && ctx.unidades !== null && progreso.previstos !== null) {
+      const de = Math.max(progreso.previstos, ctx.unidades)
+      return ctx.unidades >= de
+        ? { estado: 'completa', detalle: `Recogidas ${ctx.unidades} de ${de} en esta visita` }
+        : { estado: 'parcial', detalle: `Recogidas ${ctx.unidades} de ${de} en esta visita` }
+    }
+    return { estado: 'sin_detalle', detalle: 'Registrada, sin detalle de unidades de esta visita' }
+  }
   const e = estadoRegistroParada(p.accion, progreso, false)
   if (e.tipo === 'registrada') {
     // Sin saber cuántas unidades eran (de = null) no se puede decir que esté completa.
@@ -188,14 +228,24 @@ export function resumirSeguimiento(fecha: string, d: Datos): GrupoSeg[] {
       return a.salida_id - b.salida_id || a.orden - b.orden
     })
     const registros = repartirEventos(ordenadas, eventosDelTecnico, tecnicoId)
+    // La última visita registrada de cada trabajo y acción (por hora): solo ella se juzga por el estado del trabajo.
+    const ultimaDe = new Map<string, { id: number; hora: string }>()
+    for (const p of ordenadas) {
+      const r = registros.get(p.id)
+      if (!r || p.trabajo_id == null) continue
+      const k = `${p.trabajo_id}:${p.accion}`
+      const u = ultimaDe.get(k)
+      if (!u || r.hora >= u.hora) ultimaDe.set(k, { id: p.id, hora: r.hora })
+    }
     const visitas: VisitaSeg[] = ordenadas.map((p) => {
       const reg = registros.get(p.id) ?? null
       const { estado, detalle } = reg === null ? { estado: 'pendiente' as const, detalle: null }
-        : estadoVisita(p, p.trabajo_id != null ? d.progresos?.[p.trabajo_id] : undefined)
+        : estadoVisita(p, p.trabajo_id != null ? d.progresos?.[p.trabajo_id] : undefined,
+          { esUltima: ultimaDe.get(`${p.trabajo_id}:${p.accion}`)?.id === p.id, unidades: reg.unidades })
       return {
         id: p.id, salidaId: p.salida_id, planId: p.plan_id, etiqueta: p.etiqueta, accion: p.accion,
         cita: p.cita_hora?.slice(0, 5) ?? null, estado, detalle, hecha: estado === 'completa',
-        registradaEn: reg, aplazadaAntes: origenDe.get(p.id) ?? null,
+        registradaEn: reg?.hora ?? null, aplazadaAntes: origenDe.get(p.id) ?? null,
       }
     })
     const sueltas = aplazadas.filter((a) => !sustituta.has(a.id))
@@ -229,7 +279,8 @@ export function resumirSeguimiento(fecha: string, d: Datos): GrupoSeg[] {
       posicion = salio ? { tipo: 'antes_de_la_primera', hasta: 1 } : { tipo: 'sin_salir' }
     } else {
       const siguiente = visitas.findIndex((v, i) => i > ultimaHecha && !v.hecha)
-      posicion = siguiente === -1 ? { tipo: 'terminada' } : { tipo: 'entre', desde: ultimaHecha + 1, hasta: siguiente + 1 }
+      // Si la última parada con registro es posterior a una pendiente, la ruta NO está terminada: queda esa anterior.
+      posicion = siguiente !== -1 ? { tipo: 'entre', desde: ultimaHecha + 1, hasta: siguiente + 1 } : { tipo: 'pendiente_anterior', parada: primeraPendiente + 1 }
     }
     const terminado = posicion.tipo === 'terminada'
 
@@ -321,6 +372,7 @@ export function textoPosicion(p: PosicionSeg): string {
   switch (p.tipo) {
     case 'sin_salir': return 'Aún no ha registrado nada'
     case 'antes_de_la_primera': return `Va hacia la parada ${p.hasta}`
+    case 'pendiente_anterior': return `Queda sin completar la parada ${p.parada}`
     case 'sin_detalle': return `En la parada ${p.parada}: registrada, sin detalle de unidades`
     case 'parcial': return `En la parada ${p.parada}: registro parcial, faltan unidades`
     case 'entre': return `Entre la parada ${p.desde} y la ${p.hasta}`

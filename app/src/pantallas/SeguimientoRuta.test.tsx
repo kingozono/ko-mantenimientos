@@ -121,6 +121,23 @@ describe('Seguimiento de hoy (PC)', () => {
     expect(within(a).queryByText(/^Registrada 09:58$/)).not.toBeInTheDocument()
   })
 
+  it('con registro en la última parada y una anterior pendiente, la tarjeta no dice que ha registrado todas', async () => {
+    const t = tablas()
+    const f = clienteFalso({ sesionInicial: true, perfil: { nombre: 'Persona ficticia', rol: 'administracion', activo: true },
+      tablas: { ...t,
+        salidas: [{ id: 3, fecha: '2026-12-14', estado: 'EN_CURSO', tecnico_id: T2 }],
+        paradas: [par(5, 3, 1, '9001-05-01'), par(6, 3, 2, '9001-06-01', { trabajo_id: 60 })],
+        eventos: [ev(60, T2, '10:15')],
+        trabajo_equipos: [{ trabajo_id: 60, cantidad: 1, situacion: 'RECOGIDO', anulado: false }],
+        v_trabajos_progreso: [{ trabajo_id: 60, alcance_vigente: 1 }],
+      } })
+    render(<MemoryRouter initialEntries={['/seguimiento-ruta']}><App config={configOk} cliente={f.cliente} /></MemoryRouter>)
+    const b = await screen.findByRole('article', { name: 'Seguimiento de Técnico B ficticio' })
+    expect(within(b).getByText('Queda sin completar la parada 1')).toBeInTheDocument()
+    expect(within(b).queryByText('Ha registrado todas las paradas')).not.toBeInTheDocument()
+    expect(within(b).getByText('1 de 2 paradas')).toBeInTheDocument()
+  })
+
   it('en el móvil, Administración no ve la pantalla ni se lee nada de la base', async () => {
     pantalla(false)
     const f = montar('administracion')

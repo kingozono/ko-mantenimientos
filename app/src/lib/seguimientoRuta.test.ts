@@ -1,0 +1,256 @@
+// Seguimiento de rutas: lógica pura, con datos ficticios (planes 9001-xx-xx).
+import { describe, expect, it } from 'vitest'
+import type { ProgresoParada } from './ruta'
+import {
+  resumirSeguimiento, textoAvisoSinRegistros, textoPosicion, textoProgreso,
+  type EventoSeg, type ParadaSeg, type SalidaSeg,
+} from './seguimientoRuta'
+
+const HOY = '2026-12-14'
+const T1 = '00000000-0000-4000-8000-0000000000a1'
+const T2 = '00000000-0000-4000-8000-0000000000a2'
+const AHORA = new Date('2026-12-14T11:30:00+01:00')
+
+const salida = (id: number, tecnico: string | null, estado = 'CONFIRMADA'): SalidaSeg => ({ id, fecha: HOY, estado, tecnico_id: tecnico })
+const parada = (id: number, salida_id: number, orden: number, plan: string, extra: Partial<ParadaSeg> = {}): ParadaSeg => ({
+  id, salida_id, orden, plan_id: plan, trabajo_id: id * 10, accion: 'RECOGIDA', confirmacion: 'CONFIRMADA', cita_hora: null,
+  parada_origen_id: null, etiqueta: `Cliente ficticio ${plan} · Centro ficticio`, ...extra,
+})
+const evento = (trabajo: number, autor: string, hora: string, extra: Partial<EventoSeg> = {}): EventoSeg => ({
+  tipo: 'trabajo_recoger', tabla: 'trabajos', registro_id: String(trabajo), datos: {}, origen: 'MOVIL', autor,
+  ocurrido_en: `2026-12-14T${hora}:00+01:00`, registrado_en: `2026-12-14T${hora}:30+01:00`, ...extra,
+})
+
+describe('seguimiento de rutas', () => {
+  it('progreso, último registro y último envío del móvil de una salida', () => {
+    const [g] = resumirSeguimiento(HOY, {
+      ahora: AHORA,
+      salidas: [salida(1, T1, 'EN_CURSO')],
+      paradas: [parada(1, 1, 1, '9001-01-01'), parada(2, 1, 2, '9001-02-01'), parada(3, 1, 3, '9001-03-01'), parada(4, 1, 4, '9001-04-01')],
+      eventos: [evento(10, T1, '09:10'), evento(20, T1, '10:40', { registrado_en: '2026-12-14T10:55:00+01:00' })],
+    })
+    expect(g.hechas).toBe(2)
+    expect(g.total).toBe(4)
+    expect(textoProgreso(g.hechas, g.total)).toBe('2 de 4 paradas')
+    expect(g.ultimoRegistro).toBe('2026-12-14T10:40:00+01:00')
+    expect(g.ultimoEnvioMovil).toBe('2026-12-14T10:55:00+01:00')
+    expect(g.posicion).toEqual({ tipo: 'entre', desde: 2, hasta: 3 })
+    expect(textoPosicion(g.posicion)).toBe('Entre la parada 2 y la 3')
+    expect(g.avisoSinRegistros).toBeNull()
+  })
+
+  it('agrupa las salidas del mismo técnico y día, y no mezcla técnicos', () => {
+    const grupos = resumirSeguimiento(HOY, {
+      ahora: AHORA,
+      salidas: [salida(1, T1), salida(2, T1), salida(3, T2)],
+      paradas: [parada(1, 1, 1, '9001-01-01'), parada(2, 2, 1, '9001-02-01'), parada(3, 3, 1, '9001-03-01')],
+      eventos: [],
+    })
+    expect(grupos).toHaveLength(2)
+    expect(grupos[0].salidas.map((s) => s.id)).toEqual([1, 2])
+    expect(grupos[0].total).toBe(2)
+    expect(grupos[1].salidas.map((s) => s.id)).toEqual([3])
+  })
+
+  it('una visita aplazada y vuelta a citar ese día cuenta una sola vez y no se borra el historial', () => {
+    const [g] = resumirSeguimiento(HOY, {
+      ahora: AHORA,
+      salidas: [salida(1, T1), salida(2, T1)],
+      paradas: [
+        parada(1, 1, 1, '9001-01-01', { confirmacion: 'APLAZADA' }),
+        parada(2, 1, 2, '9001-02-01'),
+        parada(3, 2, 1, '9001-01-01', { parada_origen_id: 1 }),
+      ],
+      eventos: [],
+    })
+    expect(g.total).toBe(2)
+    expect(g.aplazadasFundidas).toBe(1)
+    expect(g.aplazadas).toEqual([])
+    expect(g.visitas.find((v) => v.id === 3)?.aplazadaAntes).toBe(1)
+  })
+
+  it('sin parada_origen_id, la nueva cita del mismo plan también sustituye a la aplazada', () => {
+    const [g] = resumirSeguimiento(HOY, {
+      ahora: AHORA,
+      salidas: [salida(1, T1), salida(2, T1)],
+      paradas: [parada(1, 1, 1, '9001-01-01', { confirmacion: 'APLAZADA' }), parada(2, 2, 1, '9001-01-01')],
+      eventos: [],
+    })
+    expect(g.total).toBe(1)
+    expect(g.visitas[0].aplazadaAntes).toBe(1)
+  })
+
+  it('una aplazada sin nueva cita no cuenta en el total y se enseña aparte', () => {
+    const [g] = resumirSeguimiento(HOY, {
+      ahora: AHORA,
+      salidas: [salida(1, T1)],
+      paradas: [parada(1, 1, 1, '9001-01-01', { confirmacion: 'APLAZADA' }), parada(2, 1, 2, '9001-02-01')],
+      eventos: [],
+    })
+    expect(g.total).toBe(1)
+    expect(g.aplazadas.map((a) => a.id)).toEqual([1])
+    expect(g.aplazadasFundidas).toBe(0)
+  })
+
+  it('avisa si pasa más de 1 h sin registros y hay paradas pendientes', () => {
+    const [g] = resumirSeguimiento(HOY, {
+      ahora: AHORA,   // 11:30
+      salidas: [salida(1, T1, 'EN_CURSO')],
+      paradas: [parada(1, 1, 1, '9001-01-01'), parada(2, 1, 2, '9001-02-01')],
+      eventos: [evento(10, T1, '09:58')],
+    })
+    expect(g.avisoSinRegistros).toBe(92)
+    expect(textoAvisoSinRegistros(92)).toMatch(/1 h 32 min/)
+  })
+
+  it('no avisa con justo 1 h, ni si ya ha terminado, ni si aún no ha registrado nada', () => {
+    const base = { ahora: AHORA, salidas: [salida(1, T1, 'EN_CURSO')] }
+    const exacto = resumirSeguimiento(HOY, { ...base, paradas: [parada(1, 1, 1, '9001-01-01'), parada(2, 1, 2, '9001-02-01')], eventos: [evento(10, T1, '10:30')] })
+    expect(exacto[0].avisoSinRegistros).toBeNull()
+    const hecho = resumirSeguimiento(HOY, { ...base, paradas: [parada(1, 1, 1, '9001-01-01')], eventos: [evento(10, T1, '08:00')] })
+    expect(hecho[0].terminado).toBe(true)
+    expect(hecho[0].avisoSinRegistros).toBeNull()
+    const nada = resumirSeguimiento(HOY, { ...base, paradas: [parada(1, 1, 1, '9001-01-01')], eventos: [] })
+    expect(nada[0].avisoSinRegistros).toBeNull()
+  })
+
+  it('posición: sin salir, hacia la primera, y terminada', () => {
+    const p = [parada(1, 1, 1, '9001-01-01'), parada(2, 1, 2, '9001-02-01')]
+    expect(resumirSeguimiento(HOY, { ahora: AHORA, salidas: [salida(1, T1)], paradas: p, eventos: [] })[0].posicion).toEqual({ tipo: 'sin_salir' })
+    expect(resumirSeguimiento(HOY, { ahora: AHORA, salidas: [salida(1, T1, 'EN_CURSO')], paradas: p, eventos: [] })[0].posicion)
+      .toEqual({ tipo: 'antes_de_la_primera', hasta: 1 })
+    const fin = resumirSeguimiento(HOY, { ahora: AHORA, salidas: [salida(1, T1, 'EN_CURSO')], paradas: p, eventos: [evento(10, T1, '09:00'), evento(20, T1, '09:30')] })[0]
+    expect(fin.posicion).toEqual({ tipo: 'terminada' })
+    expect(textoPosicion(fin.posicion)).toBe('Ha registrado todas las paradas')
+  })
+
+  it('ignora eventos de otro técnico, de otro día, de otro tipo y los conflictos', () => {
+    const [g] = resumirSeguimiento(HOY, {
+      ahora: AHORA,
+      salidas: [salida(1, T1, 'EN_CURSO')],
+      paradas: [parada(1, 1, 1, '9001-01-01'), parada(2, 1, 2, '9001-02-01'), parada(3, 1, 3, '9001-03-01'), parada(4, 1, 4, '9001-04-01')],
+      eventos: [
+        evento(10, T2, '09:00'),
+        evento(20, T1, '09:00', { ocurrido_en: '2026-12-13T09:00:00+01:00', registrado_en: '2026-12-13T09:00:30+01:00' }),
+        evento(30, T1, '09:00', { tipo: 'trabajo_abrir' }),
+        evento(40, T1, '09:00', { tipo: 'movil_en_conflicto' }),
+      ],
+    })
+    expect(g.hechas).toBe(0)
+    expect(g.ultimoRegistro).toBeNull()
+    expect(g.ultimoEnvioMovil).toBe('2026-12-14T09:00:30+01:00')
+  })
+
+  it('una parada sin trabajo enlazado no se da por hecha', () => {
+    const [g] = resumirSeguimiento(HOY, {
+      ahora: AHORA, salidas: [salida(1, T1, 'EN_CURSO')],
+      paradas: [parada(1, 1, 1, '9001-01-01', { trabajo_id: null })], eventos: [evento(10, T1, '09:00')],
+    })
+    expect(g.hechas).toBe(0)
+  })
+
+  it('ignora las salidas anuladas y las de otro día; sin salidas, no hay grupos', () => {
+    expect(resumirSeguimiento(HOY, {
+      ahora: AHORA,
+      salidas: [salida(1, T1, 'ANULADA'), { ...salida(2, T1), fecha: '2026-12-15' }],
+      paradas: [parada(1, 1, 1, '9001-01-01'), parada(2, 2, 1, '9001-02-01')], eventos: [],
+    })).toEqual([])
+  })
+
+  it('la cita ordena las visitas del grupo entre salidas', () => {
+    const [g] = resumirSeguimiento(HOY, {
+      ahora: AHORA, salidas: [salida(1, T1), salida(2, T1)],
+      paradas: [parada(1, 1, 1, '9001-01-01', { cita_hora: '12:00:00' }), parada(2, 2, 1, '9001-02-01', { cita_hora: '09:00:00' })],
+      eventos: [],
+    })
+    expect(g.visitas.map((v) => v.id)).toEqual([2, 1])
+    expect(g.visitas[0].cita).toBe('09:00')
+  })
+})
+
+describe('criterios de aceptación #379', () => {
+  const prog = (p: Partial<ProgresoParada>): ProgresoParada => ({ recogidos: 0, entregados: 0, por_entregar: 0, en_taller: 0, previstos: null, ...p })
+
+  it('un evento no da por registradas dos visitas distintas del mismo trabajo', () => {
+    const [g] = resumirSeguimiento(HOY, {
+      ahora: AHORA, salidas: [salida(1, T1, 'EN_CURSO'), salida(2, T1)],
+      // Mismo trabajo (10) en dos visitas de recogida; solo hay UN evento de recogida.
+      paradas: [parada(1, 1, 1, '9001-01-01', { trabajo_id: 10 }), parada(2, 2, 1, '9001-01-01', { trabajo_id: 10 })],
+      eventos: [evento(10, T1, '09:10')],
+      progresos: { 10: prog({ recogidos: 2, previstos: 2 }) },
+    })
+    expect(g.visitas.filter((v) => v.estado !== 'pendiente')).toHaveLength(1)
+    expect(g.visitas.find((v) => v.id === 1)?.hecha).toBe(true)
+    expect(g.visitas.find((v) => v.id === 2)?.estado).toBe('pendiente')
+    expect(g.hechas).toBe(1)
+  })
+
+  it('con dos eventos, cada visita del mismo trabajo toma uno distinto', () => {
+    const [g] = resumirSeguimiento(HOY, {
+      ahora: AHORA, salidas: [salida(1, T1, 'EN_CURSO'), salida(2, T1)],
+      paradas: [parada(1, 1, 1, '9001-01-01', { trabajo_id: 10 }), parada(2, 2, 1, '9001-01-01', { trabajo_id: 10 })],
+      eventos: [evento(10, T1, '09:10'), evento(10, T1, '10:20')],
+      progresos: { 10: prog({ recogidos: 3, previstos: 3 }) },
+    })
+    expect(g.visitas.map((v) => v.registradaEn)).toEqual(['2026-12-14T09:10:00+01:00', '2026-12-14T10:20:00+01:00'])
+    expect(g.hechas).toBe(2)
+  })
+
+  it('una recogida parcial se ve parcial, no completa, y no cuenta como parada hecha', () => {
+    const [g] = resumirSeguimiento(HOY, {
+      ahora: AHORA, salidas: [salida(1, T1, 'EN_CURSO')],
+      paradas: [parada(1, 1, 1, '9001-01-01', { trabajo_id: 10 }), parada(2, 1, 2, '9001-02-01', { trabajo_id: 20 })],
+      eventos: [evento(10, T1, '09:10')],
+      progresos: { 10: prog({ recogidos: 2, previstos: 3 }) },
+    })
+    const v = g.visitas[0]
+    expect(v.estado).toBe('parcial')
+    expect(v.hecha).toBe(false)
+    expect(v.detalle).toBe('Recogida registrada (2 de 3)')
+    expect(g.hechas).toBe(0)
+    expect(g.parciales).toBe(1)
+    expect(g.posicion).toEqual({ tipo: 'parcial', parada: 1 })
+    expect(g.terminado).toBe(false)
+  })
+
+  it('una recogida con todo registrado se ve completa', () => {
+    const [g] = resumirSeguimiento(HOY, {
+      ahora: AHORA, salidas: [salida(1, T1, 'EN_CURSO')],
+      paradas: [parada(1, 1, 1, '9001-01-01', { trabajo_id: 10 })], eventos: [evento(10, T1, '09:10')],
+      progresos: { 10: prog({ recogidos: 3, previstos: 3 }) },
+    })
+    expect(g.visitas[0].estado).toBe('completa')
+    expect(g.terminado).toBe(true)
+  })
+
+  it('sin poder leer las unidades, la visita sale sin detalle y nunca como completa; tampoco si no se sabe cuántas eran', () => {
+    const sin = resumirSeguimiento(HOY, {
+      ahora: AHORA, salidas: [salida(1, T1, 'EN_CURSO')],
+      paradas: [parada(1, 1, 1, '9001-01-01', { trabajo_id: 10 })], eventos: [evento(10, T1, '09:10')],
+    })[0]
+    expect(sin.visitas[0].estado).toBe('sin_detalle')
+    expect(sin.visitas[0].detalle).toBe('Registrada, sin detalle de unidades')
+    const nosabe = resumirSeguimiento(HOY, {
+      ahora: AHORA, salidas: [salida(1, T1, 'EN_CURSO')],
+      paradas: [parada(1, 1, 1, '9001-01-01', { trabajo_id: 10 })], eventos: [evento(10, T1, '09:10')],
+      progresos: { 10: prog({ recogidos: 2, previstos: null }) },
+    })[0]
+    expect(nosabe.visitas[0].estado).toBe('sin_detalle')
+  })
+
+  it('una entrega parcial (quedan terminados por entregar) se ve parcial; una recogida no cuenta como entrega', () => {
+    const [g] = resumirSeguimiento(HOY, {
+      ahora: AHORA, salidas: [salida(1, T1, 'EN_CURSO')],
+      paradas: [parada(1, 1, 1, '9001-01-01', { trabajo_id: 10, accion: 'ENTREGA' })],
+      eventos: [evento(10, T1, '09:10'), evento(10, T1, '09:20', { tipo: 'trabajo_entregar' })],
+      progresos: { 10: prog({ entregados: 1, por_entregar: 2 }) },
+    })
+    expect(g.visitas[0].estado).toBe('parcial')
+    expect(g.visitas[0].detalle).toBe('Entrega registrada (1 de 3)')
+    const soloRecogida = resumirSeguimiento(HOY, {
+      ahora: AHORA, salidas: [salida(1, T1, 'EN_CURSO')],
+      paradas: [parada(1, 1, 1, '9001-01-01', { trabajo_id: 10, accion: 'ENTREGA' })], eventos: [evento(10, T1, '09:10')],
+    })[0]
+    expect(soloRecogida.visitas[0].estado).toBe('pendiente')
+  })
+})

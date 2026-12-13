@@ -1,0 +1,331 @@
+// Seguimiento de las salidas de hoy en PC (solo lectura). [C-PC]
+// Todo se deduce de lo ya registrado (paradas y eventos): no hay ubicación del técnico ni se escribe nada.
+//  · Las salidas del mismo técnico y día se ven juntas (siguen siendo salidas distintas en la base de datos).
+//  · Una visita aplazada y vuelta a citar ese día cuenta una sola vez; la aplazada queda como historial de la nueva.
+//  · Si pasa más de 1 h sin registros nuevos, avisa (puede ser falta de cobertura).
+import type { SupabaseClient } from '@supabase/supabase-js'
+import type { Accion } from './salidas'
+import { estadoRegistroParada, textoRegistroParada, type ProgresoParada } from './ruta'
+import { hoyEnEspana, sumarDias } from './fechas'
+
+export type SalidaSeg = { id: number; fecha: string; estado: string; tecnico_id: string | null }
+
+export type ParadaSeg = {
+  id: number; salida_id: number; orden: number; plan_id: string; trabajo_id: number | null; accion: Accion
+  confirmacion: string; cita_hora: string | null; parada_origen_id: number | null; etiqueta: string
+}
+
+export type EventoSeg = {
+  tipo: string; tabla: string | null; registro_id: string | null; datos: Record<string, unknown> | null
+  origen: string; autor: string | null; ocurrido_en: string; registrado_en: string
+}
+
+/** Qué evento registra cada acción de una parada. Lista cerrada a propósito: el resto (abrir o asignar un trabajo,
+ *  identificar equipos, un conflicto…) no cuenta como parada hecha. Los nombres salen de las migraciones: a comprobar
+ *  con la base real. */
+export const EVENTOS_POR_ACCION: Record<string, readonly string[]> = {
+  RECOGIDA: ['trabajo_recoger'],
+  ENTREGA: ['trabajo_entregar'],
+  MANTENIMIENTO_CENTRO: ['trabajo_registrar_resultado', 'trabajo_no_realizado'],
+  REPARACION: ['trabajo_registrar_resultado', 'trabajo_no_realizado'],
+  PRESUPUESTO: ['trabajo_registrar_resultado', 'trabajo_no_realizado'],
+}
+
+/** Eventos que enseñan que el técnico ha actuado hoy (además de los de parada). */
+const EVENTOS_DE_ACTIVIDAD = ['parada_posponer', 'trabajo_identificar', ...new Set(Object.values(EVENTOS_POR_ACCION).flat())]
+
+export const MINUTOS_SIN_REGISTROS = 60
+
+export type VisitaSeg = {
+  id: number
+  salidaId: number
+  planId: string
+  etiqueta: string
+  accion: Accion
+  cita: string | null
+  /** pendiente · parcial (registrada, pero faltan unidades) · completa · sin_detalle (registrada, sin poder saber cuántas unidades). */
+  estado: 'pendiente' | 'parcial' | 'completa' | 'sin_detalle'
+  /** Para el texto de la tarjeta: «Recogida registrada (2 de 3)». null si no hay nada que decir. */
+  detalle: string | null
+  /** Registrada del todo (completa o sin detalle de unidades): cuenta como parada hecha. */
+  hecha: boolean
+  /** Hora (ISO) del último registro de esta visita, si lo hay. */
+  registradaEn: string | null
+  /** Si esta visita sustituye a otra aplazada antes ese día: su id (el historial no se borra). */
+  aplazadaAntes: number | null
+}
+
+export type AplazadaSeg = { id: number; salidaId: number; etiqueta: string }
+
+export type PosicionSeg =
+  | { tipo: 'sin_salir' }
+  | { tipo: 'entre'; desde: number; hasta: number }   // números de visita (1, 2, 3…)
+  | { tipo: 'antes_de_la_primera'; hasta: number }
+  | { tipo: 'parcial'; parada: number }              // la visita pendiente más próxima tiene un registro parcial
+  | { tipo: 'terminada' }
+  | { tipo: 'sin_paradas' }
+
+export type GrupoSeg = {
+  /** Una clave estable por técnico y día. */
+  clave: string
+  tecnicoId: string | null
+  salidas: { id: number; estado: string }[]
+  visitas: VisitaSeg[]
+  aplazadas: AplazadaSeg[]
+  hechas: number
+  /** Registradas pero con unidades pendientes (no cuentan como hechas). */
+  parciales: number
+  total: number
+  /** Último registro (hora del dispositivo) y último envío del móvil (hora del servidor). null si no hay. */
+  ultimoRegistro: string | null
+  ultimoEnvioMovil: string | null
+  posicion: PosicionSeg
+  /** Minutos desde el último registro, solo si hay aviso (más de 1 h con visitas pendientes). */
+  avisoSinRegistros: number | null
+  /** Cuántas visitas aplazadas y vueltas a citar se han fundido con su nueva visita. */
+  aplazadasFundidas: number
+  /** Todas las visitas hechas o ninguna pendiente: nada más que hacer hoy. */
+  terminado: boolean
+}
+
+type Datos = {
+  salidas: SalidaSeg[]; paradas: ParadaSeg[]; eventos: EventoSeg[]; ahora?: Date
+  /** Unidades ya registradas de cada trabajo (como las lee la ruta del técnico). Sin ellas, no se sabe si una recogida es parcial. */
+  progresos?: Record<number, ProgresoParada>
+}
+
+function esDeHoy(iso: string, fecha: string): boolean {
+  return hoyEnEspana(new Date(iso)) === fecha
+}
+
+const maxIso = (a: string | null, b: string | null) => (a === null ? b : b === null ? a : a >= b ? a : b)
+
+/**
+ * Reparte los eventos entre las visitas SIN repetir: un evento solo da por registrada UNA visita. Las visitas del
+ * mismo trabajo y de la misma clase de acción (recoger, entregar, resultado) se reparten los eventos en orden:
+ * la primera visita toma el primero, la segunda el segundo, y así. Con un solo evento y dos visitas, la segunda
+ * queda pendiente. Devuelve, por id de parada, la hora del evento que le toca.
+ */
+function repartirEventos(visitas: ParadaSeg[], eventos: EventoSeg[], autor: string | null): Map<number, string> {
+  const asignado = new Map<number, string>()
+  const grupos = new Map<string, ParadaSeg[]>()
+  for (const p of visitas) {
+    if (p.trabajo_id == null || !EVENTOS_POR_ACCION[p.accion]) continue
+    const clave = `${p.trabajo_id}:${EVENTOS_POR_ACCION[p.accion].join('|')}`
+    grupos.set(clave, [...(grupos.get(clave) ?? []), p])
+  }
+  for (const ps of grupos.values()) {
+    const tipos = EVENTOS_POR_ACCION[ps[0].accion]
+    const suyos = eventos
+      .filter((e) => e.tabla === 'trabajos' && e.registro_id === String(ps[0].trabajo_id) && tipos.includes(e.tipo)
+        && !(autor && e.autor && e.autor !== autor))
+      .sort((x, y) => (x.ocurrido_en < y.ocurrido_en ? -1 : x.ocurrido_en > y.ocurrido_en ? 1 : 0))
+    ps.forEach((p, i) => { if (suyos[i]) asignado.set(p.id, suyos[i].ocurrido_en) })
+  }
+  return asignado
+}
+
+/** Estado de una visita con registro: parcial si el trabajo aún tiene unidades por recoger o entregar. */
+function estadoVisita(p: ParadaSeg, progreso: ProgresoParada | undefined): { estado: VisitaSeg['estado']; detalle: string | null } {
+  if (p.accion !== 'RECOGIDA' && p.accion !== 'ENTREGA') return { estado: 'completa', detalle: null }
+  if (!progreso) return { estado: 'sin_detalle', detalle: 'Registrada, sin detalle de unidades' }
+  const e = estadoRegistroParada(p.accion, progreso, false)
+  if (e.tipo === 'registrada') {
+    // Sin saber cuántas unidades eran (de = null) no se puede decir que esté completa.
+    if (e.de === null) return { estado: 'sin_detalle', detalle: textoRegistroParada(p.accion, e) }
+    return { estado: e.completa ? 'completa' : 'parcial', detalle: textoRegistroParada(p.accion, e) }
+  }
+  if (e.tipo === 'taller') return { estado: 'parcial', detalle: textoRegistroParada(p.accion, e) }
+  return { estado: 'sin_detalle', detalle: 'Registrada, sin unidades que consten' }
+}
+
+/** Une las salidas de hoy por técnico y las resume. `ahora` solo se cambia en las pruebas. */
+export function resumirSeguimiento(fecha: string, d: Datos): GrupoSeg[] {
+  const ahora = d.ahora ?? new Date()
+  const vivas = d.salidas.filter((s) => s.fecha === fecha && s.estado !== 'ANULADA')
+  const porTecnico = new Map<string, SalidaSeg[]>()
+  for (const s of vivas) {
+    const k = s.tecnico_id ?? 'sin-tecnico'
+    porTecnico.set(k, [...(porTecnico.get(k) ?? []), s])
+  }
+  const grupos: GrupoSeg[] = []
+  for (const [k, salidas] of porTecnico) {
+    salidas.sort((a, b) => a.id - b.id)
+    const tecnicoId = salidas[0].tecnico_id
+    const ids = new Set(salidas.map((s) => s.id))
+    const paradas = d.paradas.filter((p) => ids.has(p.salida_id))
+      .sort((a, b) => a.salida_id - b.salida_id || a.orden - b.orden)
+    const eventosDelTecnico = d.eventos.filter((e) => (tecnicoId === null || e.autor === tecnicoId) && esDeHoy(e.ocurrido_en, fecha))
+
+    // Visita aplazada que se ha vuelto a citar ese día: la nueva apunta a la antigua (parada_origen_id) y, si el
+    // dato no está, vale otra parada viva del mismo plan. Se cuenta la nueva; la aplazada queda como historial.
+    const aplazadas = paradas.filter((p) => p.confirmacion === 'APLAZADA')
+    const vivasP = paradas.filter((p) => p.confirmacion !== 'APLAZADA')
+    const sustituta = new Map<number, ParadaSeg>()   // id aplazada → parada que la sustituye
+    for (const a of aplazadas) {
+      const nueva = vivasP.find((p) => p.parada_origen_id === a.id && !Array.from(sustituta.values()).includes(p))
+        ?? vivasP.find((p) => p.parada_origen_id == null && p.plan_id === a.plan_id && !Array.from(sustituta.values()).includes(p))
+      if (nueva) sustituta.set(a.id, nueva)
+    }
+    const origenDe = new Map<number, number>()
+    for (const [aid, nueva] of sustituta) origenDe.set(nueva.id, aid)
+
+    // Orden de ruta: por la cita y, si no la hay, por salida y orden.
+    const ordenadas = [...vivasP].sort((a, b) => {
+      if (a.cita_hora && b.cita_hora && a.cita_hora !== b.cita_hora) return a.cita_hora < b.cita_hora ? -1 : 1
+      return a.salida_id - b.salida_id || a.orden - b.orden
+    })
+    const registros = repartirEventos(ordenadas, eventosDelTecnico, tecnicoId)
+    const visitas: VisitaSeg[] = ordenadas.map((p) => {
+      const reg = registros.get(p.id) ?? null
+      const { estado, detalle } = reg === null ? { estado: 'pendiente' as const, detalle: null }
+        : estadoVisita(p, p.trabajo_id != null ? d.progresos?.[p.trabajo_id] : undefined)
+      return {
+        id: p.id, salidaId: p.salida_id, planId: p.plan_id, etiqueta: p.etiqueta, accion: p.accion,
+        cita: p.cita_hora?.slice(0, 5) ?? null, estado, detalle, hecha: estado === 'completa' || estado === 'sin_detalle',
+        registradaEn: reg, aplazadaAntes: origenDe.get(p.id) ?? null,
+      }
+    })
+    const sueltas = aplazadas.filter((a) => !sustituta.has(a.id))
+      .map((a) => ({ id: a.id, salidaId: a.salida_id, etiqueta: a.etiqueta }))
+
+    const hechas = visitas.filter((v) => v.hecha).length
+    const parciales = visitas.filter((v) => v.estado === 'parcial').length
+    const total = visitas.length
+    let ultimoRegistro: string | null = null
+    for (const e of eventosDelTecnico) {
+      if ((EVENTOS_DE_ACTIVIDAD as string[]).includes(e.tipo)) ultimoRegistro = maxIso(ultimoRegistro, e.ocurrido_en)
+    }
+    // Último envío del móvil: lo último que el servidor recibió de ese técnico desde el móvil hoy.
+    let ultimoEnvioMovil: string | null = null
+    for (const e of d.eventos) {
+      if (e.origen !== 'MOVIL' || (tecnicoId !== null && e.autor !== tecnicoId) || !esDeHoy(e.registrado_en, fecha)) continue
+      ultimoEnvioMovil = maxIso(ultimoEnvioMovil, e.registrado_en)
+    }
+
+    // Posición deducida de lo registrado: entre la última visita hecha (en el orden de la ruta) y la siguiente.
+    const primeraPendiente = visitas.findIndex((v) => !v.hecha)
+    const ultimaHecha = visitas.map((v) => v.hecha).lastIndexOf(true)
+    let posicion: PosicionSeg
+    if (total === 0) posicion = { tipo: 'sin_paradas' }
+    else if (primeraPendiente === -1) posicion = { tipo: 'terminada' }
+    else if (visitas[primeraPendiente].estado === 'parcial') posicion = { tipo: 'parcial', parada: primeraPendiente + 1 }
+    else if (ultimaHecha === -1) {
+      const salio = salidas.some((s) => s.estado === 'EN_CURSO') || ultimoEnvioMovil !== null
+      posicion = salio ? { tipo: 'antes_de_la_primera', hasta: 1 } : { tipo: 'sin_salir' }
+    } else {
+      const siguiente = visitas.findIndex((v, i) => i > ultimaHecha && !v.hecha)
+      posicion = siguiente === -1 ? { tipo: 'terminada' } : { tipo: 'entre', desde: ultimaHecha + 1, hasta: siguiente + 1 }
+    }
+    const terminado = posicion.tipo === 'terminada'
+
+    let aviso: number | null = null
+    if (ultimoRegistro && !terminado && total > hechas) {
+      const min = Math.floor((ahora.getTime() - new Date(ultimoRegistro).getTime()) / 60000)
+      if (min > MINUTOS_SIN_REGISTROS) aviso = min
+    }
+    grupos.push({
+      clave: `${fecha}:${k}`, tecnicoId, salidas: salidas.map((s) => ({ id: s.id, estado: s.estado })), visitas, aplazadas: sueltas,
+      hechas, parciales, total, ultimoRegistro, ultimoEnvioMovil, posicion, avisoSinRegistros: aviso,
+      aplazadasFundidas: sustituta.size, terminado,
+    })
+  }
+  return grupos.sort((a, b) => a.salidas[0].id - b.salidas[0].id)
+}
+
+// ── Lectura (solo SELECT: no escribe nada) ─────────────────────────────────────────────────────────────────
+
+function comprobar<T>(r: { data: T | null; error: { message: string } | null }): T {
+  if (r.error) throw new Error(r.error.message)
+  return (r.data ?? []) as T
+}
+
+type FilaParadaLeida = Omit<ParadaSeg, 'etiqueta'> & {
+  planes: { centros: { nombre: string | null; clientes: { nombre: string | null } | null } | null } | null
+}
+
+export type SeguimientoLeido = { grupos: GrupoSeg[]; tecnicos: Record<string, string>; leidoEn: string }
+
+/** Lee las salidas de la fecha, sus paradas y los eventos de los técnicos, y las resume. */
+export async function cargarSeguimiento(cliente: SupabaseClient, fecha: string = hoyEnEspana()): Promise<SeguimientoLeido> {
+  const salidas = comprobar(await cliente.from('salidas').select('id, fecha, estado, tecnico_id')
+    .eq('fecha', fecha).neq('estado', 'ANULADA').order('id')) as SalidaSeg[]
+  if (salidas.length === 0) return { grupos: [], tecnicos: {}, leidoEn: new Date().toISOString() }
+  const filas = comprobar(await cliente.from('paradas')
+    .select('id, salida_id, orden, plan_id, trabajo_id, accion, confirmacion, cita_hora, parada_origen_id, ' +
+      'planes(centros(nombre, clientes(nombre)))')
+    .in('salida_id', salidas.map((s) => s.id)).order('salida_id').order('orden')) as unknown as FilaParadaLeida[]
+  const paradas: ParadaSeg[] = filas.map(({ planes, ...p }) => ({
+    ...p, etiqueta: [planes?.centros?.clientes?.nombre, planes?.centros?.nombre].filter(Boolean).join(' · '),
+  }))
+  const tecnicosIds = [...new Set(salidas.map((s) => s.tecnico_id).filter((x): x is string => x != null))]
+  const [usuarios, eventos] = await Promise.all([
+    tecnicosIds.length ? cliente.from('usuarios').select('id, nombre').in('id', tecnicosIds) : Promise.resolve({ data: [], error: null }),
+    // Un día de margen por la zona horaria; luego se filtra por día de España.
+    tecnicosIds.length ? cliente.from('eventos')
+      .select('tipo, tabla, registro_id, datos, origen, autor, ocurrido_en, registrado_en')
+      .in('autor', tecnicosIds).gte('registrado_en', `${sumarDias(fecha, -1)}T00:00:00Z`)
+      .order('registrado_en', { ascending: false }).limit(2000) : Promise.resolve({ data: [], error: null }),
+  ])
+  const nombres: Record<string, string> = {}
+  for (const u of comprobar(usuarios as { data: { id: string; nombre: string }[] | null; error: { message: string } | null })) nombres[u.id] = u.nombre
+  const evs = comprobar(eventos as { data: EventoSeg[] | null; error: { message: string } | null })
+  const progresos = await leerProgresos(cliente, paradas)
+  return { grupos: resumirSeguimiento(fecha, { salidas, paradas, eventos: evs, progresos }), tecnicos: nombres, leidoEn: new Date().toISOString() }
+}
+
+/** Unidades registradas de los trabajos de las recogidas y entregas (misma cuenta que la ruta del técnico). Solo SELECT.
+ *  Si no se pueden leer, no se inventa nada: las visitas salen «sin detalle de unidades», nunca como completas. */
+async function leerProgresos(cliente: SupabaseClient, paradas: ParadaSeg[]): Promise<Record<number, ProgresoParada>> {
+  const ids = [...new Set(paradas.filter((p) => p.trabajo_id != null && (p.accion === 'RECOGIDA' || p.accion === 'ENTREGA')).map((p) => Number(p.trabajo_id)))]
+  const m: Record<number, ProgresoParada> = {}
+  if (ids.length === 0) return m
+  try {
+    const [eq, pr] = await Promise.all([
+      cliente.from('trabajo_equipos').select('trabajo_id, cantidad, situacion').in('trabajo_id', ids).eq('anulado', false),
+      cliente.from('v_trabajos_progreso').select('trabajo_id, alcance_vigente').in('trabajo_id', ids),
+    ])
+    if (eq.error || !Array.isArray(eq.data)) return {}
+    const previstos = new Map(((Array.isArray(pr.data) && !pr.error ? pr.data : []) as { trabajo_id: number; alcance_vigente: number | null }[])
+      .map((x) => [Number(x.trabajo_id), x.alcance_vigente]))
+    for (const id of ids) m[id] = { recogidos: 0, entregados: 0, por_entregar: 0, en_taller: 0, previstos: previstos.get(id) ?? null }
+    for (const f of eq.data as { trabajo_id: number; cantidad: number | null; situacion: string }[]) {
+      const p = m[Number(f.trabajo_id)]; if (!p) continue
+      const n = Number(f.cantidad ?? 1)
+      if (f.situacion !== 'EN_CLIENTE') p.recogidos += n
+      if (f.situacion === 'ENTREGADO') p.entregados += n
+      if (f.situacion === 'TERMINADO') p.por_entregar += n
+      if (f.situacion === 'RECOGIDO' || f.situacion === 'EN_TALLER' || f.situacion === 'PARCIAL') p.en_taller = (p.en_taller ?? 0) + n
+    }
+  } catch { return {} }
+  return m
+}
+
+// ── Textos ─────────────────────────────────────────────────────────────────────────────────────────────────
+
+export function textoPosicion(p: PosicionSeg): string {
+  switch (p.tipo) {
+    case 'sin_salir': return 'Aún no ha registrado nada'
+    case 'antes_de_la_primera': return `Va hacia la parada ${p.hasta}`
+    case 'parcial': return `En la parada ${p.parada}: registro parcial, faltan unidades`
+    case 'entre': return `Entre la parada ${p.desde} y la ${p.hasta}`
+    case 'terminada': return 'Ha registrado todas las paradas'
+    case 'sin_paradas': return 'Sin paradas'
+  }
+}
+
+export function textoProgreso(hechas: number, total: number): string {
+  return `${hechas} de ${total} ${total === 1 ? 'parada' : 'paradas'}`
+}
+
+/** Hora y minutos de un instante, en España («09:58»). */
+export function horaEspana(iso: string | null): string | null {
+  if (!iso) return null
+  return new Intl.DateTimeFormat('es-ES', { timeZone: 'Europe/Madrid', hour: '2-digit', minute: '2-digit', hour12: false }).format(new Date(iso))
+}
+
+export function textoAvisoSinRegistros(min: number): string {
+  const h = Math.floor(min / 60), m = min % 60
+  const tiempo = h > 0 ? `${h} h${m ? ` ${m} min` : ''}` : `${m} min`
+  return `Sin registros nuevos desde hace ${tiempo}: puede estar sin cobertura (lo anotado llegará al recuperarla).`
+}

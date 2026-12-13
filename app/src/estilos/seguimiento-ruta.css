@@ -1,0 +1,26 @@
+/* Seguimiento de rutas (PC, Administración). Estilo actual de KO-MTO: tarjetas blancas, cifras finas, azul para acciones. */
+.seg-rejilla { display: grid; grid-template-columns: repeat(auto-fill, minmax(26rem, 1fr)); gap: var(--esp-3); margin-bottom: var(--esp-3); }
+.seg-tarjeta {
+  background: var(--color-superficie); border: 1px solid var(--color-borde); border-radius: 18px;
+  padding: 1.25rem; display: flex; flex-direction: column; gap: 0.75rem;
+}
+.seg-cabeza { display: flex; justify-content: space-between; gap: var(--esp-3); align-items: flex-start; }
+.seg-cabeza h2 { margin: 0; font-size: 1.125rem; }
+.seg-progreso-texto { display: flex; flex-direction: column; align-items: flex-end; }
+.seg-cifra { font-size: 2.5rem; font-weight: 300; line-height: 1; font-variant-numeric: tabular-nums; }
+.seg-cifra small { font-size: 1.25rem; color: var(--color-suave); }
+.seg-barra { height: 8px; border-radius: 999px; background: var(--color-neutro-fondo); overflow: hidden; }
+.seg-barra span { display: block; height: 100%; background: var(--color-accion); border-radius: 999px; }
+.seg-posicion { margin: 0; font-weight: 600; }
+.seg-datos { display: grid; grid-template-columns: 1fr 1fr; gap: var(--esp-3); margin: 0; }
+.seg-datos dt { color: var(--color-suave); font-size: 0.8125rem; }
+.seg-datos dd { margin: 0; font-weight: 600; font-variant-numeric: tabular-nums; }
+.seg-aviso { margin: 0; padding: 0.6rem 0.8rem; border-radius: 10px; background: var(--color-aviso-fondo); color: var(--color-aviso); }
+.seg-visitas { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 0.5rem; }
+.seg-visita { display: flex; align-items: center; gap: 0.75rem; }
+.seg-visita-texto { display: flex; flex-direction: column; flex: 1; min-width: 0; }
+.seg-num {
+  flex: none; width: 1.75rem; height: 1.75rem; border-radius: 999px; border: 1px solid var(--color-borde-fuerte);
+  display: grid; place-items: center; font-size: 0.8125rem;
+}
+.seg-visita.hecha .seg-num { background: var(--color-ok-fondo); border-color: transparent; color: var(--color-ok); }

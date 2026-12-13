@@ -1,0 +1,123 @@
+// Seguimiento de rutas de hoy (PC, solo Administración), con datos ficticios (planes 9001-xx-xx).
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { render, screen, within } from '@testing-library/react'
+import { MemoryRouter } from 'react-router-dom'
+import { App } from '../App'
+import { clienteFalso } from '../pruebas/clienteFalso'
+import { RUTAS, MENU } from '../rutas/registro'
+
+const configOk = { ok: true as const, url: 'https://ejemplo.supabase.co', clave: 'sb_publishable_ficticia' }
+const T1 = '00000000-0000-4000-8000-0000000000a1'
+const T2 = '00000000-0000-4000-8000-0000000000a2'
+
+const par = (id: number, salida_id: number, orden: number, plan: string, extra: Record<string, unknown> = {}) => ({
+  id, salida_id, orden, plan_id: plan, trabajo_id: id * 10, accion: 'RECOGIDA', confirmacion: 'CONFIRMADA', cita_hora: null,
+  parada_origen_id: null, planes: { centros: { nombre: `Centro ficticio ${plan.slice(5, 7)}`, clientes: { nombre: 'Cliente ficticio' } } }, ...extra,
+})
+const ev = (trabajo: number, autor: string, hora: string, extra: Record<string, unknown> = {}) => ({
+  tipo: 'trabajo_recoger', tabla: 'trabajos', registro_id: String(trabajo), datos: {}, origen: 'MOVIL', autor,
+  ocurrido_en: `2026-12-14T${hora}:00+01:00`, registrado_en: `2026-12-14T${hora}:30+01:00`, ...extra,
+})
+
+function tablas() {
+  return {
+    usuarios: [{ id: T1, nombre: 'Técnico A ficticio' }, { id: T2, nombre: 'Técnico B ficticio' }],
+    salidas: [
+      { id: 1, fecha: '2026-12-14', estado: 'EN_CURSO', tecnico_id: T1 },
+      { id: 2, fecha: '2026-12-14', estado: 'CONFIRMADA', tecnico_id: T1 },
+      { id: 3, fecha: '2026-12-14', estado: 'CONFIRMADA', tecnico_id: T2 },
+      { id: 4, fecha: '2026-12-15', estado: 'CONFIRMADA', tecnico_id: T2 },
+    ],
+    paradas: [
+      par(1, 1, 1, '9001-01-01'), par(2, 1, 2, '9001-02-01', { confirmacion: 'APLAZADA' }), par(3, 1, 3, '9001-03-01'),
+      par(4, 2, 1, '9001-02-01', { parada_origen_id: 2 }),
+      par(5, 3, 1, '9001-05-01'),
+      par(6, 4, 1, '9001-06-01'),
+    ],
+    eventos: [ev(10, T1, '09:58')],
+  }
+}
+
+function montar(rol: string, url = '/seguimiento-ruta') {
+  const f = clienteFalso({ sesionInicial: true, tablas: tablas(), perfil: { nombre: 'Persona ficticia', rol, activo: true } })
+  render(<MemoryRouter initialEntries={[url]}><App config={configOk} cliente={f.cliente} /></MemoryRouter>)
+  return f
+}
+
+describe('Seguimiento de hoy (PC)', () => {
+  beforeEach(() => { vi.useFakeTimers({ toFake: ['Date'], now: new Date('2026-12-14T11:30:00+01:00') }) })
+  afterEach(() => { vi.useRealTimers() })
+
+  it('Administración ve una tarjeta por técnico con progreso, último registro y último envío del móvil', async () => {
+    montar('administracion')
+    expect(await screen.findByRole('heading', { name: 'Seguimiento de hoy' })).toBeInTheDocument()
+    const a = await screen.findByRole('article', { name: 'Seguimiento de Técnico A ficticio' })
+    // Salidas 1 y 2 juntas; la aplazada y vuelta a citar cuenta una sola vez: 3 visitas (la 1, la nueva cita y la 3).
+    expect(within(a).getByText('Salidas 1 + 2')).toBeInTheDocument()
+    expect(within(a).getByText('1 de 3 paradas')).toBeInTheDocument()
+    expect(within(a).getByText('Último registro').nextSibling).toHaveTextContent('09:58')
+    expect(within(a).getByText('Último envío del móvil').nextSibling).toHaveTextContent('09:58')
+    expect(within(a).getByText('Entre la parada 1 y la 2')).toBeInTheDocument()
+    expect(within(a).getByText(/aplazada antes/)).toBeInTheDocument()
+    expect(within(a).getByText(/se muestra una sola vez/)).toBeInTheDocument()
+    expect(within(a).getAllByRole('listitem')).toHaveLength(3)
+    expect(within(a).getByRole('status')).toHaveTextContent(/Sin registros nuevos desde hace 1 h 32 min/)
+    const b = screen.getByRole('article', { name: 'Seguimiento de Técnico B ficticio' })
+    expect(within(b).getByText('0 de 1 parada')).toBeInTheDocument()
+    expect(within(b).getByText('Aún no ha registrado nada')).toBeInTheDocument()
+    expect(within(b).getAllByText('Ninguno hoy')).toHaveLength(2)
+  })
+
+  it('no muestra la salida de otro día y no enseña ubicación ni mapas', async () => {
+    montar('administracion')
+    await screen.findByRole('article', { name: 'Seguimiento de Técnico B ficticio' })
+    expect(screen.queryByText(/Centro ficticio 06/)).not.toBeInTheDocument()
+    expect(screen.queryByRole('link', { name: /Cómo llegar|mapa/i })).not.toBeInTheDocument()
+    expect(screen.getByText(/No muestra su ubicación/)).toBeInTheDocument()
+  })
+
+  it('Oficina no lo ve (permiso pendiente de aprobación)', async () => {
+    montar('oficina')
+    expect(await screen.findByRole('heading', { name: 'Solo para Administración' })).toBeInTheDocument()
+    expect(screen.queryByRole('article')).not.toBeInTheDocument()
+  })
+
+  it('es de solo lectura: no hay botones que cambien datos y no escribe en la base', async () => {
+    const f = montar('administracion')
+    await screen.findByRole('article', { name: 'Seguimiento de Técnico A ficticio' })
+    const pantalla = screen.getByRole('heading', { name: 'Seguimiento de hoy' }).closest('section')!
+    // Dentro de la pantalla solo hay un botón: «Actualizar» (leer de nuevo). Nada guarda, confirma ni aplaza.
+    expect(within(pantalla).getAllByRole('button').map((b) => b.textContent)).toEqual(['Actualizar'])
+    expect(f.cliente.rpc).not.toHaveBeenCalled()
+  })
+
+  it('sin salidas hoy, lo dice', async () => {
+    const f = clienteFalso({ sesionInicial: true, tablas: { ...tablas(), salidas: [] }, perfil: { nombre: 'Persona ficticia', rol: 'administracion', activo: true } })
+    render(<MemoryRouter initialEntries={['/seguimiento-ruta']}><App config={configOk} cliente={f.cliente} /></MemoryRouter>)
+    expect(await screen.findByText('No hay salidas para hoy.')).toBeInTheDocument()
+  })
+
+  it('una recogida parcial se ve parcial en la tarjeta, con sus unidades, y no cuenta como parada hecha', async () => {
+    const t = tablas()
+    const f = clienteFalso({ sesionInicial: true, perfil: { nombre: 'Persona ficticia', rol: 'administracion', activo: true },
+      tablas: { ...t,
+        trabajo_equipos: [
+          { trabajo_id: 10, cantidad: 1, situacion: 'RECOGIDO', anulado: false },
+          { trabajo_id: 10, cantidad: 1, situacion: 'EN_CLIENTE', anulado: false },
+        ],
+        v_trabajos_progreso: [{ trabajo_id: 10, alcance_vigente: 2 }],
+      } })
+    render(<MemoryRouter initialEntries={['/seguimiento-ruta']}><App config={configOk} cliente={f.cliente} /></MemoryRouter>)
+    const a = await screen.findByRole('article', { name: 'Seguimiento de Técnico A ficticio' })
+    expect(within(a).getByText('Recogida registrada (1 de 2)')).toBeInTheDocument()
+    expect(within(a).getByText(/^Parcial/)).toBeInTheDocument()
+    expect(within(a).getByText(/0 de 3 paradas · 1 parcial/)).toBeInTheDocument()
+    expect(within(a).getByText('En la parada 1: registro parcial, faltan unidades')).toBeInTheDocument()
+    expect(within(a).queryByText(/^Registrada 09:58$/)).not.toBeInTheDocument()
+  })
+
+  it('la pantalla no entra en el menú hasta integrar #375', () => {
+    expect(RUTAS.some((r) => r.ruta === 'seguimiento-ruta')).toBe(true)
+    expect(MENU.some((m) => m.a === '/seguimiento-ruta')).toBe(false)
+  })
+})

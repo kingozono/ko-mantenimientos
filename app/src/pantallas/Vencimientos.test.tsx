@@ -396,6 +396,31 @@ describe('#337 · Agenda Planes: vistas Meses y Trimestres', () => {
   })
 })
 
+describe('#363 · Agenda Planes: vencido de noviembre con cita en enero, con filtros', () => {
+  beforeEach(() => { vi.useFakeTimers({ toFake: ['Date'] }); vi.setSystemTime(new Date('2026-12-12T10:00:00Z')) })
+  afterEach(() => { vi.useRealTimers() })
+  // 9001-03-01: vencido (01/11, días oficiales -31) y ya con cita el 20/01; fn_vencimientos lo da como PROGRAMADO.
+  const vista = VISTA.map((x) => x.plan_id === '9001-03-01' ? { ...x, estado: 'PROGRAMADO', prioridad: null } : x)
+  const t = { ...tablas, v_vencimientos: vista, planes: [{ id: '9001-03-01', fecha_programada: '2027-01-20', cantidad_prevista: 2 }] }
+  const enero = async () => within(await screen.findByRole('list', { name: 'Meses de 2027' })).getAllByRole('button')[0]
+
+  it('sale una vez en enero y sigue avisado como vencido; con búsqueda también; con otra zona, ni la visita ni el aviso', async () => {
+    montar({ tablas: t } as never, '/vencimientos?vista=meses&anio=2027&buscar=9001-03-01')
+    const e = await enero()
+    expect(e).toHaveTextContent(/Centros\s*1/)
+    expect(e).toHaveTextContent(/Equipos\s*2/)               // contado una vez (no 4)
+    expect(screen.getByRole('note', { name: 'Vencidos con visita programada' })).toHaveTextContent('9001-03-01')
+    const u = userEvent.setup({ advanceTimers: vi.advanceTimersByTime })
+    await u.click(e)
+    const desglose = screen.getByRole('region', { name: 'Planes de Enero 2027' })
+    expect(within(desglose).getAllByRole('link', { name: '9001-03-01' })).toHaveLength(1)
+    cleanup()
+    montar({ tablas: t } as never, '/vencimientos?vista=meses&anio=2027&zona=48.02')
+    expect(await enero()).toHaveTextContent('Sin planes previstos')
+    expect(screen.queryByRole('note', { name: 'Vencidos con visita programada' })).toBeNull()
+  })
+})
+
 describe('#345 · Agenda Planes: mover visitas y sugerencias por zona', () => {
   beforeEach(() => { vi.useFakeTimers({ toFake: ['Date'] }); vi.setSystemTime(new Date('2026-12-12T10:00:00Z')) })
   afterEach(() => { vi.useRealTimers() })

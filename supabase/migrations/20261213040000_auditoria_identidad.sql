@@ -5,6 +5,13 @@
 --   Ahora la identificación puede decir qué fila física es (`trabajo_equipo_id`). Se valida que sea del trabajo,
 --   siga sin identificar y no esté anulada; si ya no está así (se dividió o se identificó), se rechaza con un
 --   mensaje para volver a elegir. Sin fila (anotaciones anteriores): como hasta ahora.
+--   Corrección defensiva (dictamen R13 sobre 9471f69, encargo «se valida el trabajo, la situación y la cantidad»):
+--   · con fila, la app manda también la situación y la cantidad que vio; si la fila ya no está así (se dividió por una
+--     recepción, se movió, otro dispositivo identificó antes una unidad), se rechaza y las unidades siguen sin
+--     identificar: solo se confirma el equipo cuya fila y procedencia coinciden con lo que vio el técnico;
+--   · sin fila, solo se identifica si no hay duda: todas las unidades sin identificar del trabajo están en la misma
+--     situación. Si están en sitios distintos (unas en el cliente, otras en el taller…), no se adivina: se rechaza y
+--     se pide elegir la unidad. La anotación queda en el móvil como rechazada, con el motivo; no se borra nada.
 -- P0-03. Una pegatina del taller (KO-nnnnn) se podía reutilizar si al primer equipo se le cambiaba el número de
 --   serie. Ahora cada pegatina queda reservada para siempre al primer equipo que la llevó (pegatinas_taller), con
 --   fecha y autor, y con fecha y autor si después deja de llevarla. Ningún otro equipo puede volver a usarla; el
@@ -15,7 +22,8 @@ drop function public.fn_trabajo_identificar(uuid, bigint, text, text, uuid, text
 create function public.fn_trabajo_identificar(
   p_clave uuid, p_trabajo_id bigint, p_modelo text default null,
   p_numero_serie text default null, p_autor uuid default null, p_origen text default 'OFICINA',
-  p_equipo_id bigint default null, p_modelo_id bigint default null, p_trabajo_equipo_id bigint default null
+  p_equipo_id bigint default null, p_modelo_id bigint default null, p_trabajo_equipo_id bigint default null,
+  p_situacion text default null, p_cantidad integer default null
 )
 returns bigint language plpgsql security definer set search_path = '' as $$
 declare
@@ -49,11 +57,17 @@ begin
     select * into v_bloque from public.trabajo_equipos te
     where te.id = p_trabajo_equipo_id and te.trabajo_id = p_trabajo_id
     for update;
-    if not found or v_bloque.anulado or v_bloque.equipo_id is not null then
+    if not found or v_bloque.anulado or v_bloque.equipo_id is not null
+       or (p_situacion is not null and v_bloque.situacion is distinct from p_situacion)
+       or (p_cantidad is not null and v_bloque.cantidad is distinct from p_cantidad) then
       raise exception 'Los equipos elegidos ya no están así (se han dividido, identificado o anulado). Vuelve a abrir el trabajo y elige de nuevo';
     end if;
   else
-    -- Anotaciones anteriores sin fila elegida: como hasta ahora.
+    -- Anotaciones anteriores sin fila elegida: solo si todas las unidades sin identificar están en el mismo sitio.
+    if (select count(distinct te.situacion) from public.trabajo_equipos te
+         where te.trabajo_id = p_trabajo_id and te.equipo_id is null and not te.anulado) > 1 then
+      raise exception 'Hay equipos sin identificar en sitios distintos (en el cliente, en el taller…): no se sabe cuál es. Vuelve a abrir el trabajo y elige el equipo';
+    end if;
     select * into v_bloque from public.trabajo_equipos te
     where te.trabajo_id = p_trabajo_id and te.equipo_id is null and not te.anulado
     order by (te.situacion in ('TERMINADO', 'ENTREGADO')), te.id
@@ -142,10 +156,10 @@ begin
   return v_equipo.id;
 end;
 $$;
-revoke all on function public.fn_trabajo_identificar(uuid, bigint, text, text, uuid, text, bigint, bigint, bigint) from public, anon;
-grant execute on function public.fn_trabajo_identificar(uuid, bigint, text, text, uuid, text, bigint, bigint, bigint) to authenticated;
+revoke all on function public.fn_trabajo_identificar(uuid, bigint, text, text, uuid, text, bigint, bigint, bigint, text, integer) from public, anon;
+grant execute on function public.fn_trabajo_identificar(uuid, bigint, text, text, uuid, text, bigint, bigint, bigint, text, integer) to authenticated;
 
--- La cola del móvil pasa la fila elegida (copia de 20261213010000 con ese único cambio).
+-- La cola del móvil pasa la fila elegida, con la situación y la cantidad vistas (copia de 20261213010000 con ese único cambio).
 create or replace function public.fn_movil_ejecutar(
   p_clave uuid, p_operacion text, p_args jsonb, p_autor uuid, p_origen text
 )
@@ -157,7 +171,7 @@ begin
       (a->>'cantidad')::integer,a->>'descripcion',coalesce((select array_agg(x::bigint) from jsonb_array_elements_text(a->'equipos') x),'{}'),p_autor,p_origen));
     when 'trabajo_recoger' then return to_jsonb(public.fn_trabajo_recoger(p_clave,(a->>'trabajo_id')::bigint,(a->>'fecha')::date,p_autor,p_origen,
       case when a ? 'filas' then a->'filas' end));
-    when 'trabajo_identificar' then return to_jsonb(public.fn_trabajo_identificar(p_clave,(a->>'trabajo_id')::bigint,a->>'modelo',a->>'numero_serie',p_autor,p_origen,(a->>'equipo_id')::bigint,(a->>'modelo_id')::bigint,(a->>'trabajo_equipo_id')::bigint));
+    when 'trabajo_identificar' then return to_jsonb(public.fn_trabajo_identificar(p_clave,(a->>'trabajo_id')::bigint,a->>'modelo',a->>'numero_serie',p_autor,p_origen,(a->>'equipo_id')::bigint,(a->>'modelo_id')::bigint,(a->>'trabajo_equipo_id')::bigint,a->>'situacion',(a->>'cantidad')::integer));
     when 'trabajo_equipo_terminar' then return to_jsonb(public.fn_trabajo_equipo_terminar(p_clave,(a->>'trabajo_equipo_id')::bigint,(a->>'fecha')::date,(a->>'cantidad')::integer,p_autor,p_origen));
     when 'trabajo_equipo_situacion' then perform public.fn_trabajo_equipo_situacion(p_clave,(a->>'trabajo_equipo_id')::bigint,a->>'situacion',a->>'nota',p_autor,p_origen); return null;
     when 'trabajo_registrar_resultado' then return to_jsonb(public.fn_trabajo_registrar_resultado(p_clave,(a->>'trabajo_id')::bigint,(a->>'fecha')::date,(a->>'completo')::boolean,(a->>'periodicidad_confirmada')::smallint,a->>'notas',p_autor,p_origen));

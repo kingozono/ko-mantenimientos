@@ -192,7 +192,10 @@ function PantallaRecogida({ cliente, trabajoId, usuarioId, soloRecibir = false }
   const recepcionIncierta = trabajo ? trabajo.filas.some((f) => f.equipo_id == null && recepcionDe(f.id) != null) : false
   const filaIdentificar = bloques.length === 1 ? bloques[0].id
     : bloques.some((f) => f.id === filaElegida) ? filaElegida : null
-  const conFila = filaIdentificar != null ? { trabajo_equipo_id: filaIdentificar } : {}
+  // #361 (corrección defensiva): con la fila va lo que el técnico ve de ella (situación y unidades que quedan por
+  // identificar, ya descontadas las suyas en camino). Si al llegar al servidor ya no está así, no se identifica.
+  const bloqueElegido = bloques.find((f) => f.id === filaIdentificar)
+  const conFila = bloqueElegido ? { trabajo_equipo_id: bloqueElegido.id, situacion: bloqueElegido.situacion, cantidad: bloqueElegido.cantidad } : {}
   const faltaFila = bloques.length > 1 && filaIdentificar == null
   const etiqueta = trabajo ? `${trabajo.plan_id} · trabajo ${trabajoId}` : `trabajo ${trabajoId}`
 

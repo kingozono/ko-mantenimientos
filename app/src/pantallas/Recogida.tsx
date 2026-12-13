@@ -64,6 +64,7 @@ function PantallaRecogida({ cliente, trabajoId, usuarioId, soloRecibir = false }
   const [modelo, setModelo] = useState('')
   const [serie, setSerie] = useState('')
   const [pegatina, setPegatina] = useState(false)   // #282
+  const [filaElegida, setFilaElegida] = useState<number | null>(null)   // #361 (P0-02)
   const [ocupado, setOcupado] = useState(false)
 
   // Anotaciones de este trabajo ya confirmadas por el servidor cuando se leyó el trabajo: esas ya
@@ -167,6 +168,13 @@ function PantallaRecogida({ cliente, trabajoId, usuarioId, soloRecibir = false }
   // después de leer (hasta que llega la relectura). Las de conflicto o rechazadas no identificaron nada.
   const sinReflejar = identificaciones.filter((a) => a.estado === 'PENDIENTE' || (a.estado === 'REGISTRADA' && !reflejadas.has(a.clave)))
   const porIdentificar = trabajo ? Math.max(trabajo.sin_identificar - sinReflejar.length, 0) : 0
+  // #361 (P0-02): la identificación va a la fila física que tiene el técnico delante. Con un solo bloque sin
+  // identificar es ese; con varios (p. ej. uno en el cliente y otro ya en el taller) hay que elegir.
+  const bloques = trabajo ? trabajo.filas.filter((f) => f.equipo_id == null && f.situacion !== 'ENTREGADO') : []
+  const filaIdentificar = bloques.length === 1 ? bloques[0].id
+    : bloques.some((f) => f.id === filaElegida) ? filaElegida : null
+  const conFila = filaIdentificar != null ? { trabajo_equipo_id: filaIdentificar } : {}
+  const faltaFila = bloques.length > 1 && filaIdentificar == null
   const etiqueta = trabajo ? `${trabajo.plan_id} · trabajo ${trabajoId}` : `trabajo ${trabajoId}`
 
   async function hacer(f: () => Promise<unknown>, ok: string) {
@@ -212,9 +220,9 @@ function PantallaRecogida({ cliente, trabajoId, usuarioId, soloRecibir = false }
       : undefined
   const texto = (m: string | null, s: string | null) => `${m ?? 'Equipo'}${s ? ` · ${esPegatina(s) ? textoSerie(s) : `nº ${s}`}` : ''}`
 
-  const esEste = (e: EquipoConocido) => hacer(
+  const esEste = (e: EquipoConocido) => faltaFila ? Promise.resolve() : hacer(
     () => anotar('trabajo_identificar',
-      { trabajo_id: trabajoId, equipo_id: e.equipo_id, modelo: e.modelo, numero_serie: e.numero_serie },
+      { trabajo_id: trabajoId, equipo_id: e.equipo_id, modelo: e.modelo, numero_serie: e.numero_serie, ...conFila },
       `Equipo identificado · ${texto(e.modelo, e.numero_serie)} · ${etiqueta}`),
     'Equipo anotado.',
   )
@@ -225,12 +233,13 @@ function PantallaRecogida({ cliente, trabajoId, usuarioId, soloRecibir = false }
     if ('error' in serieFinal) return
     // Con una pegatina ya conocida basta con ella: se anota ese equipo aunque el modelo elegido sea otro o esté vacío.
     if (!m && !yaConocido) return
+    if (faltaFila) return
     if (yaConocido) { void esEste(yaConocido); setModelo(''); setSerie(''); setPegatina(false); return }
     const s = serieValor
     const nombre = modeloElegido?.nombre ?? m
     void hacer(async () => {
       await anotar('trabajo_identificar',
-        { trabajo_id: trabajoId, modelo: nombre, numero_serie: s || null, ...(modeloElegido ? { modelo_id: modeloElegido.id } : {}) },
+        { trabajo_id: trabajoId, modelo: nombre, numero_serie: s || null, ...(modeloElegido ? { modelo_id: modeloElegido.id } : {}), ...conFila },
         `Equipo identificado · ${texto(nombre, s || null)} · ${etiqueta}`)
       setModelo('')
       setSerie('')
@@ -348,6 +357,17 @@ function PantallaRecogida({ cliente, trabajoId, usuarioId, soloRecibir = false }
         ) : porIdentificar > 0 && trabajo.estado === 'ABIERTO' ? (
           <>
             <p className="suave">Quedan {porIdentificar} sin identificar. El número de serie es opcional.</p>
+            {bloques.length > 1 && (
+              <fieldset className="campo">
+                <legend>¿Cuáles estás identificando?</legend>
+                {bloques.map((f) => (
+                  <label key={f.id}>
+                    <input type="radio" name="fila-identificar" checked={filaIdentificar === f.id} onChange={() => setFilaElegida(f.id)} />
+                    {' '}{f.cantidad === 1 ? '1 equipo' : `${f.cantidad} equipos`} · {SITUACION_IDENTIFICAR[f.situacion] ?? f.situacion}
+                  </label>
+                ))}
+              </fieldset>
+            )}
             {disponibles.length > 0 && (
               <div className="conocidos">
                 <h3>¿Es uno de estos?</h3>
@@ -356,7 +376,7 @@ function PantallaRecogida({ cliente, trabajoId, usuarioId, soloRecibir = false }
                     <li key={e.equipo_id}>
                       <span>{texto(e.modelo, e.numero_serie)}{' '}
                         {e.del_plan ? <Insignia tono="info">Del plan</Insignia> : <span className="suave pequeno">en el centro</span>}</span>
-                      <button type="button" className="secundario" disabled={ocupado}
+                      <button type="button" className="secundario" disabled={ocupado || faltaFila}
                         aria-label={`Es este: ${texto(e.modelo, e.numero_serie)}`} onClick={() => void esEste(e)}>Es este</button>
                     </li>
                   ))}
@@ -386,7 +406,7 @@ function PantallaRecogida({ cliente, trabajoId, usuarioId, soloRecibir = false }
                 </>
               )}
               <div className="botones">
-                <button type="submit" className="boton-grande secundario" disabled={ocupado || (!modelo.trim() && !yaConocido) || 'error' in serieFinal}>Anotar equipo</button>
+                <button type="submit" className="boton-grande secundario" disabled={ocupado || faltaFila || (!modelo.trim() && !yaConocido) || 'error' in serieFinal}>Anotar equipo</button>
               </div>
             </form>
           </>
@@ -426,6 +446,11 @@ function PantallaRecogida({ cliente, trabajoId, usuarioId, soloRecibir = false }
       </>)}
     </section>
   )
+}
+
+const SITUACION_IDENTIFICAR: Record<string, string> = {
+  EN_CLIENTE: 'en el cliente', RECOGIDO: 'recogidos, de camino', EN_TALLER: 'en el taller', PARCIAL: 'en el taller, a medias',
+  TERMINADO: 'terminados en el taller',
 }
 
 function RecibirEnTallerAnterior({ nombre, bloque, recogido, desactivado, alRecibir }: {

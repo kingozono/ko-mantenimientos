@@ -1,0 +1,82 @@
+-- Auditoría 13/12, #361 (P0-02 y P0-03): la identificación va a la fila física elegida y una pegatina del
+-- taller no se reutiliza nunca. Solo datos ficticios 9001.
+begin;
+create extension if not exists pgtap with schema extensions;
+select plan(17);
+insert into auth.users (id) values ('00000000-0000-0000-0000-000000060a01'), ('00000000-0000-0000-0000-000000060a02');
+insert into public.usuarios (id, nombre, rol) values
+  ('00000000-0000-0000-0000-000000060a01', 'Técnico ficticio', 'tecnico'),
+  ('00000000-0000-0000-0000-000000060a02', 'Administración ficticia', 'administracion');
+insert into public.clientes (codigo_erp, nombre) values ('9001', 'Cliente ficticio');
+insert into public.centros (cliente_id, numero) select id, '01' from public.clientes;
+insert into public.planes (id, centro_id, periodicidad_meses, nivel_detalle, cantidad_prevista)
+select '9001-01-0' || n, id, 12, 'CANTIDAD', 2 from public.centros cross join generate_series(1, 4) n;
+create temp table k (n text primary key, v bigint);
+insert into k values ('a', public.fn_trabajo_abrir('00000000-0000-0000-0000-000000060001', '9001-01-01', 'MANTENIMIENTO', 'CANTIDAD', 2, null, '{}'));
+insert into k values ('b', public.fn_trabajo_abrir('00000000-0000-0000-0000-000000060002', '9001-01-02', 'MANTENIMIENTO', 'CANTIDAD', 2, null, '{}'));
+insert into k values ('c', public.fn_trabajo_abrir('00000000-0000-0000-0000-000000060003', '9001-01-03', 'MANTENIMIENTO', 'CANTIDAD', 2, null, '{}'));
+create temp view filas as select t.plan_id, te.id, te.situacion, te.cantidad, e.numero_serie
+  from public.trabajo_equipos te join public.trabajos t on t.id = te.trabajo_id left join public.equipos e on e.id = te.equipo_id
+ where not te.anulado;
+create function pg_temp.ident(p_clave uuid, p_t text, p_serie text, p_fila bigint) returns jsonb language sql as $$
+  select public.fn_movil_enviar(p_clave, 'trabajo_identificar',
+    jsonb_build_object('trabajo_id', (select v from k where n = p_t), 'modelo', 'Modelo ficticio', 'numero_serie', p_serie)
+      || case when p_fila is null then '{}'::jsonb else jsonb_build_object('trabajo_equipo_id', p_fila) end,
+    now(), '00000000-0000-0000-0000-000000060a01') $$;
+
+-- ===== P0-02 · primero recibir 1 de 2 en el taller, después identificar la del taller =====
+do $$ begin perform public.fn_trabajo_recibir('00000000-0000-0000-0000-000000060011',
+  (select id from filas where plan_id = '9001-01-01'), 1, 'CLIENTE_EN_PERSONA', null, '00000000-0000-0000-0000-000000060a02'); end $$;
+select is(pg_temp.ident('00000000-0000-0000-0000-000000060012', 'a', 'FIC-06001',
+  (select id from filas where plan_id = '9001-01-01' and situacion = 'EN_TALLER')) ->> 'estado', 'APLICADA',
+  '1. se identifica la unidad elegida (la del taller)');
+select is((select numero_serie from filas where plan_id = '9001-01-01' and situacion = 'EN_TALLER'), 'FIC-06001',
+  '2. la serie queda en la unidad del taller');
+select is((select numero_serie from filas where plan_id = '9001-01-01' and situacion = 'EN_CLIENTE'), null,
+  '3. la que sigue en el cliente queda sin identificar');
+
+-- ===== P0-02 · primero identificar (en el cliente), después recibir la identificada =====
+select is(pg_temp.ident('00000000-0000-0000-0000-000000060021', 'b', 'FIC-06002',
+  (select id from filas where plan_id = '9001-01-02')) ->> 'estado', 'APLICADA', '4. se identifica una del bloque en el cliente');
+do $$ begin perform public.fn_trabajo_recibir('00000000-0000-0000-0000-000000060022',
+  (select id from filas where plan_id = '9001-01-02' and numero_serie = 'FIC-06002'), null, 'CLIENTE_EN_PERSONA', null, '00000000-0000-0000-0000-000000060a02'); end $$;
+select is((select string_agg(situacion || ':' || coalesce(numero_serie, '-'), ' ' order by situacion) from filas where plan_id = '9001-01-02'),
+  'EN_CLIENTE:- EN_TALLER:FIC-06002', '5. una identificada en el taller y otra en el cliente');
+
+-- ===== P0-02 · fila que ya no está así, de otro trabajo, o sin fila (versión anterior) =====
+select throws_like($$ select public.fn_trabajo_identificar('00000000-0000-0000-0000-000000060031', (select v from k where n='a'),
+    'Modelo ficticio', 'FIC-06003', '00000000-0000-0000-0000-000000060a02', 'OFICINA', null, null,
+    (select id from filas where plan_id = '9001-01-01' and situacion = 'EN_TALLER')) $$,
+  '%ya no están así%', '6. una fila ya identificada no se vuelve a identificar');
+select throws_like($$ select public.fn_trabajo_identificar('00000000-0000-0000-0000-000000060032', (select v from k where n='a'),
+    'Modelo ficticio', 'FIC-06004', '00000000-0000-0000-0000-000000060a02', 'OFICINA', null, null,
+    (select id from filas where plan_id = '9001-01-03')) $$,
+  '%ya no están así%', '7. una fila de otro trabajo no vale');
+select is(pg_temp.ident('00000000-0000-0000-0000-000000060033', 'c', 'FIC-06005', null) ->> 'estado', 'APLICADA',
+  '8. sin fila elegida (anotación anterior): como hasta ahora');
+select is((select (datos ->> 'trabajo_equipo_id')::bigint is not null from public.eventos
+            where clave_operacion = '00000000-0000-0000-0000-000000060012'), true, '9. el evento guarda qué fila se identificó');
+
+-- ===== P0-03 · pegatinas: nunca se reutilizan =====
+insert into public.equipos (centro_id, modelo, numero_serie) select id, 'CAP-600', 'KO-06001' from public.centros;
+select is((select count(*)::int from public.pegatinas_taller where codigo = 'KO-06001' and retirada_en is null), 1,
+  '10. al ponerla queda reservada a su equipo');
+update public.equipos set numero_serie = 'FIC-06010' where numero_serie = 'KO-06001';
+select ok((select retirada_en is not null from public.pegatinas_taller where codigo = 'KO-06001'),
+  '11. al cambiar la serie queda la fecha en que dejó de llevarla');
+select throws_ok($$ insert into public.equipos (centro_id, modelo, numero_serie) select id, 'CAP-300', 'KO-06001' from public.centros $$,
+  'P0001', 'Esa pegatina ya está en otro equipo. Comprueba el número o usa otra pegatina.',
+  '12. otro equipo no puede usar una pegatina ya usada, aunque nadie la lleve ahora');
+insert into public.equipos (centro_id, modelo, numero_serie) select id, 'CAP-300', 'FIC-06011' from public.centros;
+select throws_ok($$ update public.equipos set numero_serie = 'KO-06001' where numero_serie = 'FIC-06011' $$,
+  'P0001', null, '13. ni cambiando la serie de otro equipo');
+select lives_ok($$ update public.equipos set numero_serie = 'KO-06001' where numero_serie = 'FIC-06010' $$,
+  '14. el mismo equipo sí la recupera (corrección)');
+select is((select retirada_en from public.pegatinas_taller where codigo = 'KO-06001'), null, '15. y vuelve a constar como puesta');
+update public.equipos set activo = false, baja_en = now() where numero_serie = 'KO-06001';
+update public.equipos set numero_serie = null where numero_serie = 'KO-06001';
+select throws_ok($$ insert into public.equipos (centro_id, modelo, numero_serie) select id, 'CAP-300', 'KO-06001' from public.centros $$,
+  'P0001', null, '16. tras la baja y quitar la serie, tampoco se reutiliza');
+select is((select count(*)::int from public.pegatinas_taller where codigo = 'KO-06001'), 1, '17. una sola fila por pegatina, con su historia');
+select * from finish();
+rollback;

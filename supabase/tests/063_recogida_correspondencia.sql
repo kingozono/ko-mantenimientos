@@ -2,7 +2,7 @@
 -- técnico y las que se recogen. Solo datos ficticios 9001.
 begin;
 create extension if not exists pgtap with schema extensions;
-select plan(41);
+select plan(47);
 insert into auth.users (id) values ('00000000-0000-0000-0000-000000063a01'), ('00000000-0000-0000-0000-000000063a02');
 insert into public.usuarios (id, nombre, rol) values
   ('00000000-0000-0000-0000-000000063a01', 'Técnico ficticio', 'tecnico'),
@@ -11,7 +11,7 @@ insert into public.clientes (codigo_erp, nombre) values ('9001', 'Cliente fictic
 insert into public.centros (cliente_id, numero) select id, '01' from public.clientes;
 insert into public.planes (id, centro_id, periodicidad_meses, nivel_detalle, cantidad_prevista)
 select '9001-01-' || lpad(n::text, 2, '0'), id, 12, case when n <= 2 then 'SIN_CANTIDAD' else 'CANTIDAD' end, case when n <= 2 then null else 3 end
-  from public.centros cross join generate_series(1, 17) n;
+  from public.centros cross join generate_series(1, 19) n;
 create temp table k (n text primary key, v bigint);
 insert into k values ('s1', public.fn_trabajo_abrir('00000000-0000-0000-0000-000000063001', '9001-01-01', 'MANTENIMIENTO', 'SIN_CANTIDAD', null, null, '{}'));
 insert into k values ('s2', public.fn_trabajo_abrir('00000000-0000-0000-0000-000000063002', '9001-01-02', 'MANTENIMIENTO', 'SIN_CANTIDAD', null, null, '{}'));
@@ -207,6 +207,32 @@ select is(pg_temp.recoger2('00000000-0000-4000-8000-000000063c17', 'q17') ->> 'e
   '40. lo ya visto (identificada antes) + lo incorporado después desde el bloque visto: aplicada');
 select is(pg_temp.en('q17', 'RECOGIDO') || ' | ' || pg_temp.en('q17', 'EN_CLIENTE'), 'FIC-063Q2:1 FIC-063Q3:1 | ',
   '41. las 2 recogidas; nada queda en el cliente');
+-- ===== Una fila vista que CRECE en la misma fila (dictamen R13 sobre 2478a0a) =====
+insert into public.equipos (centro_id, modelo, numero_serie) select c.id, 'MODELO-FICTICIO', 'FIC-063' || g from public.centros c cross join generate_series(7, 8) g;
+insert into k select 'g' || g, public.fn_trabajo_abrir(gen_random_uuid(), '9001-01-' || g, 'MANTENIMIENTO', 'CANTIDAD', 2, null, '{}')
+  from generate_series(18, 19) g;
+-- g18: bloque X de 2 + identificado Y. g19: lo mismo + un bloque W de 1 sin tocar.
+insert into public.trabajo_equipos (trabajo_id, equipo_id, cantidad)
+select (select v from k where k.n = 'g' || g), pg_temp.eq('FIC-063' || (g - 11)), 1 from generate_series(18, 19) g;
+insert into public.trabajo_equipos (trabajo_id, cantidad) values ((select v from k where n = 'g19'), 1);
+insert into vista2 select k.n, (select jsonb_agg(jsonb_build_object('fila', te.id, 'cantidad', te.cantidad, 'equipo', te.equipo_id) order by te.id)
+  from public.trabajo_equipos te where te.trabajo_id = k.v and not te.anulado and te.situacion = 'EN_CLIENTE') from k where k.n in ('g18', 'g19');
+-- Tras ver la lista: Y se anula y X pasa de 2 a 3 en la misma fila (sigue sin identificar). Mismo total visto (3).
+update public.trabajo_equipos set anulado = true where trabajo_id in (select v from k where n in ('g18', 'g19')) and equipo_id is not null;
+update public.trabajo_equipos te set cantidad = 3, actualizado_por = '00000000-0000-0000-0000-000000063a02'
+ where te.trabajo_id in (select v from k where n in ('g18', 'g19')) and te.equipo_id is null and te.cantidad = 2;
+select is(pg_temp.recoger2('00000000-0000-4000-8000-000000063c18', 'g18') ->> 'estado', 'CONFLICTO', '42. fila vista que creció: conflicto');
+select throws_like($$ select pg_temp.aplicar('00000000-0000-4000-8000-000000063181', 'g18') $$, '%no se ha recogido nada%',
+  '43. al aplicar no se recoge la fila crecida (no se sabe qué unidades vio): nada que recoger, no se aplica');
+select is(pg_temp.en('g18', 'EN_CLIENTE') || ' | ' || pg_temp.en('g18', 'RECOGIDO'), 'bloque:3 | ',
+  '44. las 3 unidades de X siguen en el cliente; ninguna recogida');
+select is(pg_temp.recoger2('00000000-0000-4000-8000-000000063c19', 'g19') ->> 'estado', 'CONFLICTO', '45. con otra fila vista sin cambios: conflicto');
+select pg_temp.aplicar('00000000-0000-4000-8000-000000063191', 'g19');
+select is(pg_temp.en('g19', 'RECOGIDO') || ' | ' || pg_temp.en('g19', 'EN_CLIENTE'), 'bloque:1 | bloque:3',
+  '46. al aplicar: solo la fila W sin cambios; X (crecida) sigue entera en el cliente');
+select is((select (datos ->> 'omitidas')::int from public.eventos where tipo = 'trabajo_recoger'
+            and registro_id = (select v from k where n = 'g19')::text), 3, '47. y el evento anota 3 omitidas (las 2 de X y la de Y)');
+
 -- Invariante de PROCEDENCIA en todas las recogidas con selección: toda fila recogida que no se vio sale de una fila vista.
 select is((select count(*)::int from public.eventos e
              cross join jsonb_array_elements(e.datos -> 'equipos') m

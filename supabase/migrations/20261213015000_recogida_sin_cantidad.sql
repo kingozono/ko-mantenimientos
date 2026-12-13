@@ -11,7 +11,8 @@
 --   · cada fila vista sigue con el MISMO equipo (o sigue sin identificar) y no ha crecido;
 --   · lo que no vio solo son sus propias identificaciones (filas suyas y ya identificadas), nunca un bloque.
 -- Al recoger (también al aplicar un conflicto) se toman solo las filas vistas con el mismo equipo y sus propias
--- identificaciones, sin pasar de las unidades vistas. Sin `equipo` en la selección (móvil anterior): como en #365.
+-- identificaciones, sin pasar de las unidades vistas ni, fila a fila, de lo que se vio de cada una (si una fila creció
+-- no se recoge: lo añadido no se puede separar con certeza). Sin `equipo` en la selección (móvil anterior): como en #365.
 -- fn_recogida_seleccion_valida y fn_trabajo_recoger: misma firma y permisos que en 20261213010000.
 
 -- ===== Procedencia de las identificaciones (P0 de Astra sobre 4d658c1) =====
@@ -138,18 +139,33 @@ begin
            exists (select 1 from jsonb_array_elements(p_filas) x where (x ->> 'fila')::bigint = te.id) as vista
       from public.trabajo_equipos te
      where te.trabajo_id = p_trabajo_id and not te.anulado and te.situacion = 'EN_CLIENTE'
+  ), origenes as (
+    -- Por cada fila vista (dictamen R13 sobre 2478a0a): lo que vio, lo que queda de ella en el cliente con el mismo
+    -- equipo y lo que el técnico identificó desde ella después de verla. Si suman MÁS de lo que vio (la fila creció,
+    -- p. ej. un bloque ampliado en la misma fila), no se puede separar con certeza lo añadido: ni la fila ni sus
+    -- identificaciones se recogen (siguen en el cliente; nada se reparte por aproximación).
+    select (x ->> 'fila')::bigint as fila, (x ->> 'cantidad')::integer as vista_cant,
+           coalesce((select c.cantidad from candidatas c
+                      where c.id = (x ->> 'fila')::bigint
+                        and not (x ? 'equipo' and c.equipo_id is distinct from (x ->> 'equipo')::bigint)), 0)
+           + coalesce((select sum(c.cantidad) from candidatas c
+                        where not c.vista and c.origen_fila = (x ->> 'fila')::bigint and c.equipo_id is not null
+                          and c.actualizado_por is not distinct from p_autor), 0) as ahora
+      from jsonb_array_elements(coalesce(p_filas, '[]'::jsonb)) x
   ), elegidas as (
     select c.id from (
       select c.id, c.cantidad, sum(c.cantidad) over (order by c.vista desc, c.id) as acumulado
         from candidatas c
        where p_filas is not null
-         -- Vista y con el mismo equipo (si la selección lo dice), o identificación propia (suya y con equipo).
+         -- Vista y con el mismo equipo (si la selección lo dice), o identificación propia (suya y con equipo),
+         -- y siempre que su fila de origen no tenga más unidades de las que vio el técnico.
          and ((c.vista and not exists (select 1 from jsonb_array_elements(p_filas) x
                                         where (x ->> 'fila')::bigint = c.id and x ? 'equipo'
-                                          and c.equipo_id is distinct from (x ->> 'equipo')::bigint))
+                                          and c.equipo_id is distinct from (x ->> 'equipo')::bigint)
+                       and exists (select 1 from origenes o where o.fila = c.id and o.ahora <= o.vista_cant))
               or (not c.vista and c.equipo_id is not null and c.actualizado_por is not distinct from p_autor
                   and c.origen_fila is not null
-                  and exists (select 1 from jsonb_array_elements(p_filas) x where (x ->> 'fila')::bigint = c.origen_fila)))
+                  and exists (select 1 from origenes o where o.fila = c.origen_fila and o.ahora <= o.vista_cant)))
     ) c where c.acumulado <= v_sel
   ), movidas as (
     update public.trabajo_equipos te

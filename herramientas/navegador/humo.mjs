@@ -26,8 +26,13 @@ try {
       for (const enlace of enlaces) await nav.getByRole('link', { name: enlace, exact: true }).waitFor({ timeout: 10000 })
       await nav.getByRole('link', { name: 'Equipos', exact: true }).click()
       await pagina.getByRole('heading', { name: 'Equipos', exact: true }).waitFor({ timeout: 10000 })
-      if (rol !== 'tecnico') await pagina.getByText('KO-00007', { exact: true }).first().waitFor({ timeout: 10000 })
-      console.log(`OK: ${rol} · ${ancho} px · navegación y equipo ficticio`)
+      if (rol !== 'tecnico') {
+        // La serie se pinta dentro del nombre completo, no como texto independiente.
+        const equipo = pagina.getByRole('cell', { name: 'Generador ficticio F · nº KO-00007', exact: true })
+        await equipo.waitFor({ timeout: 10000 })
+        assert.equal(await equipo.count(), 1, 'Debe aparecer una sola fila para el equipo ficticio')
+      }
+      console.log(`OK: ${rol} · ${ancho} px · ${rol === 'tecnico' ? 'navegación' : 'navegación y equipo ficticio'}`)
     } finally { await contexto.close() }
   }
   assert.deepEqual(inesperadas, [], 'No se admiten solicitudes de red ajenas al arnés')

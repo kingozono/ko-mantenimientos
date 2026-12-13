@@ -149,7 +149,12 @@ function PantallaRecogida({ cliente, trabajoId, usuarioId, soloRecibir = false }
   const trabajo = estado.tipo === 'ok' ? estado.trabajo : null
   const copia = estado.tipo === 'ok' ? estado.copia : null
   const recepcionAmpliada = estado.tipo === 'ok' ? estado.recepcionAmpliada : null
-  const recogida = delTrabajo.find((a) => a.operacion === 'trabajo_recoger' && a.estado !== 'RECHAZADA')
+  // #362 (P1-04): una recogida ya registrada y reflejada en los datos leídos no impide otra (quedan equipos en el
+  // cliente: una segunda recogida legítima). Solo la que aún está en camino (pendiente, en conflicto o confirmada
+  // pero sin releer) deja de ofrecer el botón, para no anotarla dos veces.
+  const recogidas = delTrabajo.filter((a) => a.operacion === 'trabajo_recoger' && a.estado !== 'RECHAZADA')
+  const recogida = recogidas.find((a) => a.estado === 'PENDIENTE' || a.estado === 'CONFLICTO' || (a.estado === 'REGISTRADA' && !reflejadas.has(a.clave)))
+    ?? (trabajo && !yaRecogido(trabajo) && trabajo.filas.some((f) => f.situacion === 'EN_CLIENTE') ? undefined : recogidas[0])
   const identificaciones = delTrabajo.filter((a) => a.operacion === 'trabajo_identificar')
   // Intercambio / sustitución anotados en este móvil (#177). Hasta que el servidor los confirma y se
   // relee el trabajo, la fila no se vuelve a ofrecer. Una rechazada sí: se explica y se puede repetir.

@@ -2,7 +2,7 @@
 -- técnico y las que se recogen. Solo datos ficticios 9001.
 begin;
 create extension if not exists pgtap with schema extensions;
-select plan(25);
+select plan(36);
 insert into auth.users (id) values ('00000000-0000-0000-0000-000000063a01'), ('00000000-0000-0000-0000-000000063a02');
 insert into public.usuarios (id, nombre, rol) values
   ('00000000-0000-0000-0000-000000063a01', 'Técnico ficticio', 'tecnico'),
@@ -11,7 +11,7 @@ insert into public.clientes (codigo_erp, nombre) values ('9001', 'Cliente fictic
 insert into public.centros (cliente_id, numero) select id, '01' from public.clientes;
 insert into public.planes (id, centro_id, periodicidad_meses, nivel_detalle, cantidad_prevista)
 select '9001-01-' || lpad(n::text, 2, '0'), id, 12, case when n <= 2 then 'SIN_CANTIDAD' else 'CANTIDAD' end, case when n <= 2 then null else 3 end
-  from public.centros cross join generate_series(1, 11) n;
+  from public.centros cross join generate_series(1, 15) n;
 create temp table k (n text primary key, v bigint);
 insert into k values ('s1', public.fn_trabajo_abrir('00000000-0000-0000-0000-000000063001', '9001-01-01', 'MANTENIMIENTO', 'SIN_CANTIDAD', null, null, '{}'));
 insert into k values ('s2', public.fn_trabajo_abrir('00000000-0000-0000-0000-000000063002', '9001-01-02', 'MANTENIMIENTO', 'SIN_CANTIDAD', null, null, '{}'));
@@ -136,6 +136,65 @@ select pg_temp.enviar('00000000-0000-4000-8000-000000063111', 'trabajo_identific
 select is(pg_temp.recoger2('00000000-0000-4000-8000-000000063c11', 'e11') ->> 'estado', 'APLICADA', '23. identificación propia: aplicada');
 select is(pg_temp.en('e11', 'RECOGIDO') || ' | ' || pg_temp.en('e11', 'EN_CLIENTE'), 'bloque:1 FIC-0636:1 FIC-063A:1 | ',
   '24. recogidos: el bloque visto, el identificado visto y el que identificó él; nada queda');
+
+-- ===== Procedencia de las identificaciones (P0 de Astra sobre 4d658c1) =====
+insert into k select 'p' || g, public.fn_trabajo_abrir(gen_random_uuid(), '9001-01-' || g, 'MANTENIMIENTO', 'CANTIDAD',
+  case when g = 12 then 1 else 2 end, null, '{}') from generate_series(12, 15) g;
+insert into vista2 select k.n, (select jsonb_agg(jsonb_build_object('fila', te.id, 'cantidad', te.cantidad, 'equipo', te.equipo_id) order by te.id)
+  from public.trabajo_equipos te where te.trabajo_id = k.v and not te.anulado and te.situacion = 'EN_CLIENTE') from k where k.n in ('p12', 'p13');
+create function pg_temp.identificar(p_clave uuid, p_t text, p_serie text) returns jsonb language sql as $$
+  select pg_temp.enviar(p_clave, 'trabajo_identificar',
+    jsonb_build_object('trabajo_id', (select v from k where n = p_t), 'modelo', 'Modelo ficticio', 'numero_serie', p_serie)) $$;
+
+-- p12: vio 1 (bloque X). La oficina amplía (bloque Z). Sin cobertura identifica 2: uno sale de X y otro de Z.
+do $$ begin perform public.fn_trabajo_alcance_ajustar('00000000-0000-0000-0000-000000063121', (select v from k where n='p12'), 2,
+  'Ampliación ficticia', '00000000-0000-0000-0000-000000063a02'); end $$;
+select pg_temp.identificar('00000000-0000-4000-8000-000000063122', 'p12', 'FIC-063P1');
+select pg_temp.identificar('00000000-0000-4000-8000-000000063123', 'p12', 'FIC-063P2');
+select is((select count(*)::int from public.trabajo_equipos te where te.trabajo_id = (select v from k where n='p12')
+            and te.equipo_id is not null and te.origen_fila is not null), 2, '26. cada identificación guarda de qué bloque salió');
+select is(pg_temp.recoger2('00000000-0000-4000-8000-000000063c12', 'p12') ->> 'estado', 'CONFLICTO',
+  '27. una identificación sale de un bloque que no vio: conflicto, no se aplica en silencio');
+select is((select e.datos -> 'args' -> 'filas' from public.eventos e join public.conflictos c on c.evento_movil_id = e.id
+            where c.trabajo_id = (select v from k where n='p12')), (select sel from vista2 where t = 'p12'),
+  '28. lo anotado se conserva tal cual en el conflicto (no se pierde)');
+select pg_temp.aplicar('00000000-0000-4000-8000-000000063124', 'p12');
+select is(pg_temp.en('p12', 'RECOGIDO') || ' | ' || pg_temp.en('p12', 'EN_CLIENTE'), 'FIC-063P1:1 | FIC-063P2:1',
+  '29. al aplicar: solo la que salió del bloque visto; la del bloque añadido sigue en el cliente');
+
+-- p13: vio un bloque de 2; identifica uno, pero la fila no tiene procedencia (como las anteriores a esta migración).
+select pg_temp.identificar('00000000-0000-4000-8000-000000063131', 'p13', 'FIC-063P3');
+update public.trabajo_equipos set origen_fila = null where trabajo_id = (select v from k where n='p13') and equipo_id is not null;
+select is(pg_temp.recoger2('00000000-0000-4000-8000-000000063c13', 'p13') ->> 'estado', 'CONFLICTO',
+  '30. identificación sin procedencia: conflicto (no se da por buena)');
+select pg_temp.aplicar('00000000-0000-4000-8000-000000063132', 'p13');
+select is(pg_temp.en('p13', 'RECOGIDO') || ' | ' || pg_temp.en('p13', 'EN_CLIENTE'), 'bloque:1 | FIC-063P3:1',
+  '31. al aplicar: lo que queda del bloque visto; la identificada sin procedencia sigue en el cliente');
+
+-- p14: selección de un móvil de #365 (sin equipo) e identificación propia con procedencia: se aplica.
+select pg_temp.identificar('00000000-0000-4000-8000-000000063141', 'p14', 'FIC-063P4');
+select is(pg_temp.enviar('00000000-0000-4000-8000-000000063c14', 'trabajo_recoger', jsonb_build_object('trabajo_id', (select v from k where n='p14'),
+    'fecha', '2026-12-13', 'filas', (select jsonb_agg(jsonb_build_object('fila', te.id, 'cantidad', 2)) from public.trabajo_equipos te
+      where te.trabajo_id = (select v from k where n='p14') and te.equipo_id is null and te.origen_fila is null))) ->> 'estado', 'APLICADA',
+  '32. móvil de #365 (sin equipo en la selección) con identificación propia trazable: aplicada');
+select is(pg_temp.en('p14', 'EN_CLIENTE'), '', '33. y no queda nada en el cliente');
+
+-- p15: cola antigua SIN selección: no se inventa ninguna; se recoge como antes y el evento no trae «seleccion».
+select pg_temp.identificar('00000000-0000-4000-8000-000000063151', 'p15', 'FIC-063P5');
+select is(pg_temp.enviar('00000000-0000-4000-8000-000000063c15', 'trabajo_recoger',
+    jsonb_build_object('trabajo_id', (select v from k where n='p15'), 'fecha', '2026-12-13')) ->> 'estado', 'APLICADA',
+  '34. cola antigua sin selección: aplicada como antes');
+select is((select datos ? 'seleccion' from public.eventos where clave_operacion = '00000000-0000-4000-8000-000000063c15'), false,
+  '35. sin selección inventada en el evento');
+
+-- Invariante de PROCEDENCIA en todas las recogidas con selección: toda fila recogida que no se vio sale de una fila vista.
+select is((select count(*)::int from public.eventos e
+             cross join jsonb_array_elements(e.datos -> 'equipos') m
+             join public.trabajo_equipos te on te.id = (m ->> 'fila')::bigint
+            where e.tipo = 'trabajo_recoger' and e.datos ? 'seleccion'
+              and not exists (select 1 from jsonb_array_elements(e.datos -> 'seleccion') x where (x ->> 'fila')::bigint = te.id)
+              and not exists (select 1 from jsonb_array_elements(e.datos -> 'seleccion') x where (x ->> 'fila')::bigint = te.origen_fila)), 0,
+  '36. en todas: lo recogido que no se vio sale de un bloque que sí se vio');
 
 -- Invariante de EQUIPOS en todas las recogidas cuya selección dice el equipo: cada fila vista recogida tiene ese equipo.
 select is((select count(*)::int from public.eventos e

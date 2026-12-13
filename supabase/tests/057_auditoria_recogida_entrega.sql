@@ -55,7 +55,7 @@ select is((select (datos ->> 'omitidas')::int from public.eventos where clave_op
   '7. el evento guarda la selección y 0 omitidas');
 select is(public.fn_movil_enviar('00000000-0000-0000-0000-000000057021', 'trabajo_recoger',
     jsonb_build_object('trabajo_id', (select v from k where n='b'), 'fecha', '2026-12-07', 'filas', (select sel from vista where t='b')),
-    now(), '00000000-0000-0000-0000-000000057a01') -> 'resultado', '0'::jsonb, '8. reintento idéntico: no duplica');
+    now(), '00000000-0000-0000-0000-000000057a01') -> 'resultado', '1'::jsonb, '8. reintento idéntico: no duplica y devuelve lo mismo (#362)');
 select is((select count(*)::int from public.eventos where clave_operacion = '00000000-0000-0000-0000-000000057021'), 1, '9. un solo evento');
 
 -- ===== Reducción: la fila vista se anula → conflicto =====

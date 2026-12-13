@@ -163,6 +163,29 @@ describe('Recogida', () => {
     expect(screen.queryByText(/Quedan 1/)).toBeNull()
   })
 
+  it('#362 (P1-04): tras una recogida confirmada que deja equipos en el cliente, se puede registrar otra', async () => {
+    const tablas = tablasRecogida()
+    const almacen = new AlmacenMemoria()
+    const f = clienteFalso({
+      sesionInicial: true, tablas, perfil: { nombre: 'Técnico ficticio', rol: 'tecnico', activo: true },
+      rpc: async (fn, args) => {
+        if (fn === 'fn_capacidad_trabajo_recibir') return { data: false, error: null, status: 200 }
+        // El servidor recoge solo la fila identificada (la otra queda en el cliente, p. ej. no estaba).
+        if (args.p_operacion === 'trabajo_recoger') tablas.trabajo_equipos.find((x) => x.id === 4)!.situacion = 'RECOGIDO'
+        return { data: { estado: 'APLICADA', resultado: 1, conflicto_id: null }, error: null, status: 200 }
+      },
+    })
+    render(<MemoryRouter initialEntries={['/trabajos/53/recogida']}><App config={configOk} cliente={f.cliente} almacen={almacen} /></MemoryRouter>)
+    await userEvent.click(await screen.findByRole('button', { name: 'Registrar recogida' }))
+    await waitFor(async () => expect((await almacen.todas())[0]?.estado).toBe('REGISTRADA'))
+    // Releída tras confirmarse: queda un bloque en el cliente y vuelve el botón (sin repetir la primera).
+    expect(await screen.findByRole('button', { name: 'Registrar recogida' })).toBeEnabled()
+    await userEvent.click(screen.getByRole('button', { name: 'Registrar recogida' }))
+    await waitFor(async () => expect((await almacen.todas()).filter((a) => a.operacion === 'trabajo_recoger')).toHaveLength(2))
+    const [, segunda] = (await almacen.todas()).filter((a) => a.operacion === 'trabajo_recoger')
+    expect(segunda.args.filas).toEqual([{ fila: 5, cantidad: 2 }])
+  })
+
   it('con un solo equipo sin identificar: tras anotarlo y confirmarse, desaparece el formulario', async () => {
     const tablas = tablasRecogida()
     Object.assign(tablas.v_trabajos_progreso.find((t) => t.trabajo_id === 52)!, { alcance_vigente: 1, sin_identificar: 1 })

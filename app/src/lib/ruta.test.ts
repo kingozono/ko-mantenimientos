@@ -59,6 +59,16 @@ describe('estadoRegistroParada (#283)', () => {
   })
 })
 
+describe('estadoRegistroParada: solo queda trabajo en el taller (#362, P1-05)', () => {
+  it('1 entregado y 1 a medias: no ofrece «Registrar más» en la entrega, manda al taller', () => {
+    const e = estadoRegistroParada('ENTREGA', { recogidos: 2, entregados: 1, por_entregar: 0, en_taller: 1, previstos: 2 }, false)
+    expect(e).toEqual({ tipo: 'registrada', hechos: 1, de: 2, completa: false, pendiente: false, soloTaller: true })
+    // Con algo terminado sí hay qué entregar.
+    expect(estadoRegistroParada('ENTREGA', { recogidos: 3, entregados: 1, por_entregar: 1, en_taller: 1, previstos: 3 }, false))
+      .toEqual({ tipo: 'registrada', hechos: 1, de: 3, completa: false, pendiente: false })
+  })
+})
+
 describe('estadoRegistroParada con algo confirmado y otro pendiente (P1 de #291)', () => {
   it('no cuenta lo pendiente como confirmado y avisa de las dos cosas', () => {
     const e = estadoRegistroParada('ENTREGA', { recogidos: 2, entregados: 1, por_entregar: 1, previstos: 2 }, true)

@@ -18,9 +18,12 @@ insert into public.trabajos(plan_id,tipo) values ('9001-01-01','MANTENIMIENTO'),
 insert into public.trabajo_equipos(trabajo_id,cantidad,situacion)
 select t.id,2,'RECOGIDO' from public.trabajos t;
 insert into public.salidas(id,fecha,estado) overriding system value values (9001,date '2026-12-04','CONFIRMADA'),(9002,date '2026-12-05','PREPARADA');
--- #359 (auditoría): la salida trae lo que recogió ese día; las recogidas registradas (su evento) son de esa fecha.
+-- #359 (auditoría): la salida trae lo que recogió ese día; las recogidas registradas (su evento, con sus filas) son de esa fecha.
 insert into public.eventos (clave_operacion, tipo, tabla, registro_id, datos, origen)
-select gen_random_uuid(), 'trabajo_recoger', 'trabajos', t.id::text, jsonb_build_object('fecha', '2026-12-04', 'filas', 1), 'MOVIL'
+select gen_random_uuid(), 'trabajo_recoger', 'trabajos', t.id::text,
+       jsonb_build_object('fecha', '2026-12-04', 'filas', 1,
+         'equipos', (select jsonb_agg(jsonb_build_object('fila', te.id, 'equipo_id', te.equipo_id, 'cantidad', te.cantidad))
+                       from public.trabajo_equipos te where te.trabajo_id = t.id)), 'MOVIL'
   from public.trabajos t;
 insert into public.paradas(salida_id,plan_id,orden,accion,confirmacion) values
  (9001,'9001-01-01',1,'RECOGIDA','PENDIENTE'),

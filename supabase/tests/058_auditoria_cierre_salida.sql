@@ -3,7 +3,7 @@
 -- Solo datos ficticios 9001.
 begin;
 create extension if not exists pgtap with schema extensions;
-select plan(37);
+select plan(45);
 insert into auth.users(id) values ('00000000-0000-0000-0000-000000058a01'), ('00000000-0000-0000-0000-000000058a02'),
   ('00000000-0000-0000-0000-000000058a03'), ('00000000-0000-0000-0000-000000058a04'), ('00000000-0000-0000-0000-000000058a05'),
   ('00000000-0000-0000-0000-000000058a06');
@@ -18,9 +18,9 @@ insert into public.clientes(codigo_erp,nombre) values ('9001','Cliente ficticio'
 insert into public.centros(cliente_id,numero) select id,n from public.clientes cross join (values ('01'),('02'),('03'),('04')) x(n);
 insert into public.planes(id,centro_id,periodicidad_meses,nivel_detalle,cantidad_prevista)
 select '9001-'||c.numero||'-01',c.id,12,'CANTIDAD',1 from public.centros c;
-insert into public.centros(cliente_id,numero) select id,n from public.clientes cross join (values ('05'),('06')) x(n);
+insert into public.centros(cliente_id,numero) select id,n from public.clientes cross join (values ('05'),('06'),('07'),('08')) x(n);
 insert into public.planes(id,centro_id,periodicidad_meses,nivel_detalle,cantidad_prevista)
-select '9001-'||c.numero||'-01',c.id,12,'CANTIDAD',1 from public.centros c where c.numero in ('05','06');
+select '9001-'||c.numero||'-01',c.id,12,'CANTIDAD',1 from public.centros c where c.numero in ('05','06','07','08');
 -- Plan 01: mantenimiento y reparación a la vez, cada uno con 1 equipo recogido.
 -- Plan 02: un mantenimiento recogido, con dos salidas sin trabajo asignado (ambigüedad).
 -- Plan 03: recogido sin ninguna salida (taller directo). Plan 04: se recogerá después de cerrar su salida.
@@ -38,11 +38,15 @@ insert into k select 'm5',   id from public.trabajos where plan_id='9001-05-01' 
 insert into k select 'r5',   id from public.trabajos where plan_id='9001-05-01' and tipo='REPARACION';
 insert into k select 'p3',   id from public.trabajos where plan_id='9001-03-01';
 insert into k select 'p6',   id from public.trabajos where plan_id='9001-06-01';
--- Procedencia: las recogidas ya registradas (su evento, como el de fn_trabajo_recoger) con su fecha y su técnico.
+-- Procedencia: las recogidas ya registradas (su evento, como el de fn_trabajo_recoger) con su fecha, su técnico y las
+-- filas exactas que recogieron (datos.equipos).
 create function pg_temp.recogida(p_t text, p_fecha date, p_autor uuid) returns void language sql as $$
   insert into public.eventos (clave_operacion, tipo, tabla, registro_id, datos, origen, autor)
-  values (gen_random_uuid(), 'trabajo_recoger', 'trabajos', (select v from k where n = p_t)::text,
-          jsonb_build_object('fecha', p_fecha, 'filas', 1), 'MOVIL', p_autor) $$;
+  select gen_random_uuid(), 'trabajo_recoger', 'trabajos', (select v from k where n = p_t)::text,
+         jsonb_build_object('fecha', p_fecha, 'filas', count(*),
+           'equipos', jsonb_agg(jsonb_build_object('fila', te.id, 'equipo_id', te.equipo_id, 'cantidad', te.cantidad))),
+         'MOVIL', p_autor
+    from public.trabajo_equipos te where te.trabajo_id = (select v from k where n = p_t) and not te.anulado and te.situacion = 'RECOGIDO' $$;
 select pg_temp.recogida('mant', '2026-12-04', '00000000-0000-0000-0000-000000058a02');   -- la hizo A (salida 9201)
 select pg_temp.recogida('rep',  '2026-12-04', '00000000-0000-0000-0000-000000058a03');   -- la hizo B (salida 9202)
 select pg_temp.recogida('p2',   '2026-12-05', '00000000-0000-0000-0000-000000058a03');   -- del 05/12 (salida 9204)
@@ -185,5 +189,54 @@ reset role;
 select is((select situacion from sit where plan_id='9001-06-01'), 'RECOGIDO', '36. el equipo de A sigue recogido, pendiente de confirmar la llegada');
 select is((select datos->'sin_resolver' from public.eventos where tipo='salida_cerrar' and registro_id='9211'),
   jsonb_build_array((select v from k where n='p6')), '37. el cierre de B lo deja escrito como sin resolver');
+
+-- 38-45. Dos recogidas parciales del MISMO trabajo (dictamen R13 sobre c65e9d2): cada fila llega con la salida de SU recogida.
+insert into public.trabajos(plan_id,tipo) values ('9001-07-01','MANTENIMIENTO'),('9001-08-01','MANTENIMIENTO');
+insert into k select 'p7', id from public.trabajos where plan_id='9001-07-01';
+insert into k select 'p8', id from public.trabajos where plan_id='9001-08-01';
+insert into public.trabajo_equipos(trabajo_id,cantidad,situacion) select v,1,'EN_CLIENTE' from k where n in ('p7','p8');
+insert into public.salidas(id,fecha,estado,tecnico_id) overriding system value values
+ (9212,date '2026-12-12','CONFIRMADA','00000000-0000-0000-0000-000000058a02'),
+ (9213,date '2026-12-12','CONFIRMADA','00000000-0000-0000-0000-000000058a02');
+insert into public.paradas(salida_id,plan_id,trabajo_id,orden,accion,confirmacion) values
+ (9212,'9001-07-01',(select v from k where n='p7'),1,'RECOGIDA','CONFIRMADA'),
+ (9213,'9001-08-01',(select v from k where n='p8'),1,'RECOGIDA','CONFIRMADA');
+create function pg_temp.recoger_movil(p_clave uuid, p_t text, p_fecha text, p_tecnico uuid) returns text language plpgsql as $$
+begin
+  perform set_config('request.jwt.claims', json_build_object('sub', p_tecnico, 'role', 'authenticated')::text, true);
+  return public.fn_movil_enviar(p_clave, 'trabajo_recoger', jsonb_build_object('trabajo_id', (select v from k where n = p_t), 'fecha', p_fecha,
+    'filas', (select jsonb_agg(jsonb_build_object('fila', te.id, 'cantidad', te.cantidad)) from public.trabajo_equipos te
+               where te.trabajo_id = (select v from k where n = p_t) and not te.anulado and te.situacion = 'EN_CLIENTE')),
+    now(), p_tecnico) ->> 'estado';
+end $$;
+-- p7: la salida A (técnico A, 12/12) recoge X. Después la oficina amplía (Y) y otro técnico (B) recoge Y el mismo día.
+select is(pg_temp.recoger_movil('00000000-0000-4000-8000-000000058f01', 'p7', '2026-12-12', '00000000-0000-0000-0000-000000058a02'),
+  'APLICADA', '38. A recoge X (su recogida registra la fila X)');
+do $$ begin perform public.fn_trabajo_alcance_ajustar('00000000-0000-0000-0000-000000058f02', (select v from k where n='p7'), 2,
+  'Ampliación ficticia', '00000000-0000-0000-0000-000000058a04'); end $$;
+select is(pg_temp.recoger_movil('00000000-0000-4000-8000-000000058f03', 'p7', '2026-12-12', '00000000-0000-0000-0000-000000058a03'),
+  'APLICADA', '39. otra recogida (técnico B) recoge Y en el mismo trabajo');
+select set_config('request.jwt.claims','{"sub":"00000000-0000-0000-0000-000000058a01","role":"authenticated"}',true);
+set local role authenticated;
+select is(public.fn_salida_cerrar('00000000-0000-4000-8000-000000058f04', 9212), 1, '40. cerrar A trae 1 equipo (X), no 2');
+reset role;
+select is((select string_agg(te.situacion || ':' || te.cantidad, ' ' order by te.id) from public.trabajo_equipos te
+            where te.trabajo_id = (select v from k where n='p7') and not te.anulado), 'EN_TALLER:1 RECOGIDO:1',
+  '41. X en el taller; Y (de otra recogida) sigue recogida');
+select is((select datos->'filas_sin_resolver' from public.eventos where tipo='salida_cerrar' and registro_id='9212'),
+  (select jsonb_agg(te.id) from public.trabajo_equipos te where te.trabajo_id = (select v from k where n='p7') and te.situacion='RECOGIDO'),
+  '42. el cierre deja escrita Y como fila sin resolver');
+select is((select count(*)::int from public.v_recogidos_sin_salida where plan_id='9001-07-01' and not tras_cierre), 1,
+  '43. Y queda a la vista para confirmar la llegada');
+-- p8 (flujo normal): dos recogidas parciales del mismo trabajo, las dos de la salida (mismo técnico y día): llegan las dos.
+select is(pg_temp.recoger_movil('00000000-0000-4000-8000-000000058f05', 'p8', '2026-12-12', '00000000-0000-0000-0000-000000058a02')
+  || '/' || (select 'ampliado' from (select public.fn_trabajo_alcance_ajustar('00000000-0000-0000-0000-000000058f06', (select v from k where n='p8'), 2,
+       'Ampliación ficticia', '00000000-0000-0000-0000-000000058a04')) x)
+  || '/' || pg_temp.recoger_movil('00000000-0000-4000-8000-000000058f07', 'p8', '2026-12-12', '00000000-0000-0000-0000-000000058a02'),
+  'APLICADA/ampliado/APLICADA', '44. dos recogidas parciales de la misma salida');
+select set_config('request.jwt.claims','{"sub":"00000000-0000-0000-0000-000000058a01","role":"authenticated"}',true);
+set local role authenticated;
+select is(public.fn_salida_cerrar('00000000-0000-4000-8000-000000058f08', 9213), 2, '45. cerrar su salida trae las 2 filas (las dos son suyas)');
+reset role;
 select * from finish();
 rollback;

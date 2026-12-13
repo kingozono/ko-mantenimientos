@@ -23,8 +23,8 @@ insert into internas values ('fn_plan_exigir_activo'), ('fn_parada_exigir_plan_a
 insert into internas values ('fn_tecnico_activo_o_nulo'), ('fn_tecnico_previsto'), ('fn_trabajo_poner_elegido');   -- #306
 -- #358 (auditoría P0-04): la valida fn_movil_enviar, no se ejecuta a mano.
 insert into internas values ('fn_recogida_seleccion_valida');
--- #359 (auditoría P0-05): procedencia de la recogida, la usan el cierre y la vista.
-insert into internas values ('fn_recogida_de_salida');
+-- #359 (auditoría P0-05): procedencia de la recogida de cada fila, la usa el cierre.
+insert into internas values ('fn_recogida_fila_de_salida');
 
 select is(
   (select count(*)::int

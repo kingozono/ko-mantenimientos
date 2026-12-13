@@ -104,7 +104,9 @@ export function JustificantesTrabajo({ cliente, trabajoId }: { cliente: Supabase
                 {(() => {
                   // Identidad (revisión de 5bfaf38): los equipos identificados que vio el cliente frente a los del registro.
                   const vistos = new Set((j.equipos_vistos ?? []).map((v) => v.equipo_id).filter((x): x is number => x != null))
-                  const registro = new Set(j.equipos.map((e) => e.equipo_id).filter((x): x is number => x != null))
+                  // #322 (P1 de R13 sobre ab71893): en una recogida con lo que movió de verdad (su evento), la identidad se compara
+                  // con eso, como la cantidad; la copia de filas puede seguir «sin identificar» aunque el equipo sí se recogiera.
+                  const registro = new Set((movidos ?? j.equipos).map((e) => e.equipo_id).filter((x): x is number => x != null))
                   // Un equipo identificado que vio el cliente y no está en el registro = sustitución. (Que el registro tenga
                   // además equipos identificados después, de los que el cliente vio «sin identificar», es normal.)
                   const distintos = [...vistos].some((x) => !registro.has(x))

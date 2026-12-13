@@ -412,12 +412,26 @@ describe('#320 · justificante de la entrega', () => {
         equipos_vistos: [{ texto: 'Sin identificar', cantidad: 3 }],
         equipos: [{ id: 3, equipo_id: null, modelo: null, numero_serie: null, cantidad: 3 }],
         equipos_movidos: [{ fila: 3, equipo_id: null, cantidad: 2 }] },
+      // P1 de R13 sobre ab71893: identificación propia aún sin sincronizar en la copia de filas, pero recogida de verdad.
+      { id: 5, trabajo_id: 71, tipo: 'RECOGIDA', fecha: '2026-12-12', firmado: false, ruta_storage: null,
+        motivo_sin_firma: 'El cliente no está', cantidad_firmada: 1, operacion_clave: 'a5',
+        equipos_vistos: [{ texto: 'Generador ficticio A · nº FIC-0003', cantidad: 1, equipo_id: 13 }],
+        equipos: [{ id: 4, equipo_id: null, modelo: null, numero_serie: null, cantidad: 1 }],
+        equipos_movidos: [{ fila: 4, equipo_id: 13, cantidad: 1 }] },
+      // ...y una sustitución real a igual cantidad: el cliente vio el 13 y la recogida movió el 14.
+      { id: 6, trabajo_id: 71, tipo: 'RECOGIDA', fecha: '2026-12-13', firmado: false, ruta_storage: null,
+        motivo_sin_firma: 'El cliente no está', cantidad_firmada: 1, operacion_clave: 'a6',
+        equipos_vistos: [{ texto: 'Generador ficticio A · nº FIC-0003', cantidad: 1, equipo_id: 13 }],
+        equipos: [{ id: 5, equipo_id: null, modelo: null, numero_serie: null, cantidad: 1 }],
+        equipos_movidos: [{ fila: 5, equipo_id: 14, cantidad: 1 }] },
     ] } as unknown as ReturnType<typeof tablasEntrega>
     const crear = vi.fn(() => 'blob:ficticio')
     Object.assign(URL, { createObjectURL: crear, revokeObjectURL: vi.fn() })
     const { f } = montar(71, { tablas })
     const lista = await screen.findByRole('list', { name: 'Justificantes registrados' })
-    const [entrega, recogida, recogidaMovida] = within(lista).getAllByRole('listitem')
+    const [entrega, recogida, recogidaMovida, identificadaSinSincronizar, sustituida] = within(lista).getAllByRole('listitem')
+    expect(identificadaSinSincronizar).not.toHaveTextContent('no son los mismos')
+    expect(sustituida).toHaveTextContent('los equipos identificados del registro no son los mismos que vio el cliente al firmar')
     // Lo que movió la recogida manda sobre el registro actual; solo informa (no bloquea nada).
     expect(recogidaMovida).toHaveTextContent('El cliente vio 3 equipos; la recogida movió 2.')
     expect(entrega).toHaveTextContent('Entrega del 10/12/2026 · firmado por el cliente')

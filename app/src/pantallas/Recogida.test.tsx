@@ -43,7 +43,7 @@ describe('Recogida', () => {
     await waitFor(async () => expect(await almacen.todas()).toHaveLength(1))
     const [a] = await almacen.todas()
     expect(a).toMatchObject({ operacion: 'trabajo_recoger', usuario_id: TECNICO, descripcion: 'Recogida · 9001-02-01 · trabajo 52' })
-    expect(a.args).toMatchObject({ trabajo_id: 52 })
+    expect(a.args).toMatchObject({ trabajo_id: 52, filas: [{ fila: 3, cantidad: 3 }] })
     expect(String(a.args.fecha)).toMatch(/^\d{4}-\d{2}-\d{2}$/)
     expect(await within(bloque(/^Recogida$/)).findByText('Pendiente de enviar')).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: 'Registrar recogida' })).toBeNull()
@@ -105,6 +105,17 @@ describe('Recogida', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Registrar recogida' }))
     await waitFor(async () => expect((await almacen.todas())[0]).toMatchObject({
       operacion: 'trabajo_recoger', estado: 'PENDIENTE', descripcion: 'Recogida · trabajo 52' }))
+    // Sin datos del trabajo no hay selección: el servidor la trata como antes (#358).
+    expect((await almacen.todas())[0].args).not.toHaveProperty('filas')
+  })
+
+  it('#358 (P0-04): la recogida lleva las filas que el técnico ve en el cliente, con su cantidad', async () => {
+    const { almacen } = montar(53)
+    await screen.findByRole('button', { name: 'Registrar recogida' })
+    await userEvent.click(screen.getByRole('button', { name: 'Registrar recogida' }))
+    await waitFor(async () => expect(await almacen.todas()).toHaveLength(1))
+    const [a] = await almacen.todas()
+    expect(a.args.filas).toEqual([{ fila: 4, cantidad: 1 }, { fila: 5, cantidad: 2 }])
   })
 
   it('otro error al leer (no de red): dice el motivo y también deja anotar la recogida', async () => {

@@ -162,7 +162,7 @@ describe('#345 · sugerencias para juntar salidas por zona', () => {
 })
 
 describe('#363 · integridad de la agenda (auditoría 13/12)', () => {
-  it('BAJA, CANAL y TRASPASADO no cuentan por defecto aunque el indicador siga activo; se pueden pedir', () => {
+  it('BAJA, CANAL y TRASPASADO (estado oficial «—») no cuentan por defecto aunque el indicador siga activo; se pueden pedir', () => {
     const filas = ['BAJA', 'CANAL', 'TRASPASADO'].map((situacion, i) => fila(`9001-01-0${i + 2}`, {
       situacion, estado: '—', prioridad: null, vencimiento: '2027-01-10', ultimo_servicio_vigente: '2026-01-10', periodicidad_origen: 'PLAN' }))
     const a = construirAgenda([...filas, fila('9001-01-01', { vencimiento: '2027-01-20' })], 2027, '2026-12-13')
@@ -174,7 +174,8 @@ describe('#363 · integridad de la agenda (auditoría 13/12)', () => {
   })
 
   it('un vencido con una visita futura programada sigue identificable como vencido; la visita sale una vez en su mes', () => {
-    const f = fila('9001-01-01', { vencimiento: '2026-11-15', estado: 'PROGRAMADO', fecha_programada: '2027-01-20', periodicidad_origen: 'PLAN' })
+    // Como lo da fn_vencimientos: estado PROGRAMADO (hay cita) y días oficiales negativos (el vencimiento pasó).
+    const f = fila('9001-01-01', { vencimiento: '2026-11-15', dias: -28, estado: 'PROGRAMADO', fecha_programada: '2027-01-20', periodicidad_origen: 'PLAN' })
     const a = construirAgenda([f], 2027, '2026-12-13')
     expect(a.vencidosConCita.map((x) => x.plan_id)).toEqual(['9001-01-01'])
     expect(a.meses[0].filter((v) => v.plan_id === '9001-01-01')).toHaveLength(1)
@@ -182,6 +183,6 @@ describe('#363 · integridad de la agenda (auditoría 13/12)', () => {
     // No es un atrasado «sin cita» (no se arrastra) ni desaparece: cuenta una sola vez en la previsión.
     expect(a.atrasados).toHaveLength(0)
     // Al día con cita futura: no es vencido.
-    expect(construirAgenda([fila('9001-01-02', { vencimiento: '2027-02-01', fecha_programada: '2027-01-20' })], 2027, '2026-12-13').vencidosConCita).toHaveLength(0)
+    expect(construirAgenda([fila('9001-01-02', { vencimiento: '2027-02-01', dias: 50, estado: 'PROGRAMADO', fecha_programada: '2027-01-20' })], 2027, '2026-12-13').vencidosConCita).toHaveLength(0)
   })
 })

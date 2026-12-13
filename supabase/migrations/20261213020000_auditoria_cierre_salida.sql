@@ -5,9 +5,11 @@
 -- equipos de otro trabajo que estaba vinculado a otra salida aún en curso (p. ej. mantenimiento y reparación
 -- del mismo plan en dos salidas). Ahora:
 --   - parada con trabajo: llega ese trabajo (igual que antes);
---   - parada sin trabajo: llegan los trabajos abiertos de taller de su plan que NO reclama otra salida en curso
---     (PREPARADA, CONFIRMADA o EN_CURSO) con una parada de recogida no aplazada, ni con su trabajo ni por el plan.
---     Los que sí reclama otra salida se quedan como están (RECOGIDO) y el evento lo deja escrito en «sin_resolver».
+--   - parada sin trabajo: llega el trabajo abierto de taller de su plan solo si es el ÚNICO posible: ni es ya de
+--     una parada de esta salida, ni lo reclama otra salida en curso (PREPARADA, CONFIRMADA o EN_CURSO) con una
+--     recogida no aplazada. Con varios posibles (p. ej. mantenimiento y reparación del mismo plan) no se sabe cuál
+--     se recogió: no se mueve ninguno. Lo que no se mueve queda como estaba (RECOGIDO), escrito en «sin_resolver» del
+--     evento y a la vista en el taller para confirmar la llegada.
 -- P1-02. Lo recogido que no tiene ninguna salida en curso que lo vaya a traer (por ejemplo, una recogida que
 -- llegó después de cerrar la salida) se ve en la vista v_recogidos_sin_salida, para que el taller confirme
 -- la llegada física con «Recibir en taller» (operación existente). Nada se mueve solo.
@@ -51,12 +53,11 @@ begin
     raise exception 'Solo se puede cerrar una salida confirmada (estado actual: %)', v_salida.estado;
   end if;
 
-  with candidatos as (
-    select distinct t.id, (p.trabajo_id is null) as por_plan
+  with directos as (
+    -- Paradas de esta salida con su trabajo: ese trabajo, sin duda.
+    select distinct t.id
       from public.paradas p
-      join public.trabajos t
-        on t.estado = 'ABIERTO' and t.donde_se_hace = 'TALLER'
-       and (t.id = p.trabajo_id or (p.trabajo_id is null and t.plan_id = p.plan_id))
+      join public.trabajos t on t.id = p.trabajo_id and t.estado = 'ABIERTO' and t.donde_se_hace = 'TALLER'
      where p.salida_id = p_salida_id and p.accion = 'RECOGIDA' and p.confirmacion <> 'APLAZADA'
   ), reclamados as (
     -- Trabajos que reclama otra salida en curso con una recogida no aplazada (por el trabajo o por el plan).
@@ -67,15 +68,22 @@ begin
         on t.id = p.trabajo_id or (p.trabajo_id is null and t.plan_id = p.plan_id)
      where p.salida_id <> p_salida_id and s.estado in ('PREPARADA', 'CONFIRMADA', 'EN_CURSO')
        and p.accion = 'RECOGIDA' and p.confirmacion <> 'APLAZADA'
-  ), directos as (
-    select id from candidatos where not por_plan
+  ), por_plan as (
+    -- Paradas de esta salida sin trabajo: los trabajos abiertos de taller de su plan que no son ya de esta salida.
+    select distinct p.plan_id, t.id
+      from public.paradas p
+      join public.trabajos t on t.plan_id = p.plan_id and t.estado = 'ABIERTO' and t.donde_se_hace = 'TALLER'
+     where p.salida_id = p_salida_id and p.trabajo_id is null and p.accion = 'RECOGIDA' and p.confirmacion <> 'APLAZADA'
+       and t.id not in (select id from directos)
+  ), libres as (
+    select pp.plan_id, pp.id from por_plan pp where pp.id not in (select id from reclamados)
+  ), unicos as (
+    -- Solo si en ese plan queda UN trabajo posible; con varios, no se sabe cuál se recogió: no se mueve ninguno.
+    select min(l.id) as id from libres l group by l.plan_id having count(*) = 1
   )
-  select coalesce(array_agg(distinct c.id order by c.id) filter (
-           where c.id in (select id from directos) or c.id not in (select id from reclamados)), '{}'),
-         coalesce(array_agg(distinct c.id order by c.id) filter (
-           where c.id not in (select id from directos) and c.id in (select id from reclamados)), '{}')
-    into v_trabajos, v_dudosos
-    from candidatos c;
+  select coalesce((select array_agg(x.id order by x.id) from (select id from directos union select id from unicos) x), '{}'),
+         coalesce((select array_agg(pp.id order by pp.id) from por_plan pp where pp.id not in (select id from unicos)), '{}')
+    into v_trabajos, v_dudosos;
 
   with llegados as (
     update public.trabajo_equipos te

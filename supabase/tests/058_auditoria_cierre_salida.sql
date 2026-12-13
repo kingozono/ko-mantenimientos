@@ -2,7 +2,7 @@
 -- en curso queda a la vista para confirmar la llegada. Solo datos ficticios 9001.
 begin;
 create extension if not exists pgtap with schema extensions;
-select plan(20);
+select plan(24);
 insert into auth.users(id) values ('00000000-0000-0000-0000-000000058a01'), ('00000000-0000-0000-0000-000000058a02'),
   ('00000000-0000-0000-0000-000000058a03');
 insert into public.usuarios(id,nombre,rol) values
@@ -13,10 +13,14 @@ insert into public.clientes(codigo_erp,nombre) values ('9001','Cliente ficticio'
 insert into public.centros(cliente_id,numero) select id,n from public.clientes cross join (values ('01'),('02'),('03'),('04')) x(n);
 insert into public.planes(id,centro_id,periodicidad_meses,nivel_detalle,cantidad_prevista)
 select '9001-'||c.numero||'-01',c.id,12,'CANTIDAD',1 from public.centros c;
+insert into public.centros(cliente_id,numero) select id,'05' from public.clientes;
+insert into public.planes(id,centro_id,periodicidad_meses,nivel_detalle,cantidad_prevista)
+select '9001-05-01',c.id,12,'CANTIDAD',1 from public.centros c where c.numero='05';
 -- Plan 01: mantenimiento y reparación a la vez, cada uno con 1 equipo recogido.
 -- Plan 02: un mantenimiento recogido, con dos salidas sin trabajo asignado (ambigüedad).
 -- Plan 03: recogido sin ninguna salida (taller directo). Plan 04: se recogerá después de cerrar su salida.
 insert into public.trabajos(plan_id,tipo) values ('9001-01-01','MANTENIMIENTO'),('9001-01-01','REPARACION'),
+  ('9001-05-01','MANTENIMIENTO'),('9001-05-01','REPARACION'),
   ('9001-02-01','MANTENIMIENTO'),('9001-03-01','MANTENIMIENTO'),('9001-04-01','MANTENIMIENTO');
 insert into public.trabajo_equipos(trabajo_id,cantidad,situacion)
 select t.id,1,case when t.plan_id='9001-04-01' then 'EN_CLIENTE' else 'RECOGIDO' end from public.trabajos t;
@@ -37,7 +41,8 @@ insert into public.salidas(id,fecha,estado,tecnico_id) overriding system value v
  (9204,date '2026-12-05','CONFIRMADA','00000000-0000-0000-0000-000000058a03'),
  (9205,date '2026-12-03','ANULADA',null),
  (9206,date '2026-12-06','CONFIRMADA',null),
- (9207,date '2026-12-07','PREPARADA',null);
+ (9207,date '2026-12-07','PREPARADA',null),
+ (9208,date '2026-12-08','CONFIRMADA',null);
 insert into public.paradas(salida_id,plan_id,trabajo_id,orden,accion,confirmacion) values
  (9201,'9001-01-01',null,1,'RECOGIDA','CONFIRMADA'),
  (9202,'9001-01-01',(select v from k where n='rep'),1,'RECOGIDA','CONFIRMADA'),
@@ -46,7 +51,8 @@ insert into public.paradas(salida_id,plan_id,trabajo_id,orden,accion,confirmacio
  -- Una salida anulada y una parada aplazada no reclaman nada.
  (9205,'9001-01-01',null,1,'RECOGIDA','CONFIRMADA'),
  (9207,'9001-01-01',(select v from k where n='mant'),1,'RECOGIDA','APLAZADA'),
- (9206,'9001-04-01',null,1,'RECOGIDA','CONFIRMADA');
+ (9206,'9001-04-01',null,1,'RECOGIDA','CONFIRMADA'),
+ (9208,'9001-05-01',null,1,'RECOGIDA','CONFIRMADA');
 
 select set_config('request.jwt.claims','{"sub":"00000000-0000-0000-0000-000000058a01","role":"authenticated"}',true);
 set local role authenticated;
@@ -71,6 +77,16 @@ select is(public.fn_salida_cerrar('00000000-0000-4000-8000-000000058b04', 9204),
 select is(public.fn_salida_cerrar('00000000-0000-4000-8000-000000058b01', 9201), 1, '11. el reintento devuelve lo mismo');
 reset role;
 select is((select count(*)::int from public.eventos where tipo='salida_cerrar'), 4, '12. un evento por cierre, sin duplicados');
+
+-- 21-24. Una sola salida sin trabajo y DOS trabajos abiertos del mismo plan: no se sabe cuál; no se mueve ninguno.
+set local role authenticated;
+select is(public.fn_salida_cerrar('00000000-0000-4000-8000-000000058b06', 9208), 0, '21. varios trabajos posibles: no llega ninguno');
+reset role;
+select is((select count(*)::int from sit where plan_id='9001-05-01' and situacion='RECOGIDO'), 2, '22. los dos siguen recogidos, de camino');
+select is((select jsonb_array_length(datos->'sin_resolver') from public.eventos where tipo='salida_cerrar' and registro_id='9208'), 2,
+  '23. y los dos quedan escritos como sin resolver');
+select is((select count(*)::int from public.v_recogidos_sin_salida where plan_id='9001-05-01' and tras_cierre), 2,
+  '24. y a la vista en el taller para confirmar la llegada');
 
 -- 13-20. P1-02: lo recogido sin salida en curso se ve para confirmar la llegada.
 select is((select count(*)::int from public.v_recogidos_sin_salida where plan_id='9001-03-01' and not tras_cierre), 1,

@@ -334,11 +334,11 @@ describe('Equipos · filas de un trabajo sin plan (#403)', () => {
     expect(within(cantidad).getAllByRole('cell')[4]).toHaveTextContent(/^Sin plan de mantenimiento$/)
   })
 
-  it('oficina: el trabajo sin plan se nombra («Reparación 95») aunque no haya ficha a la que enlazar; el técnico sigue yendo a su pantalla', async () => {
+  it('oficina: el trabajo sin plan («Reparación 95») enlaza a la ficha del trabajo, /trabajos/95, nunca a un plan; el técnico sigue yendo a su pantalla', async () => {
     montarCon('oficina')
     const tr = await filaDe('Generador ficticio S · nº FIC-950')
-    expect(within(tr).getAllByRole('cell')[1]).toHaveTextContent('Reparación 95')
-    expect(within(tr).queryByRole('link', { name: 'Reparación 95' })).toBeNull()
+    expect(within(tr).getByRole('link', { name: 'Reparación 95' })).toHaveAttribute('href', '/trabajos/95')
+    expect(within(tr).queryAllByRole('link').map((a) => a.getAttribute('href')).filter((h) => h?.startsWith('/planes/'))).toEqual([])
     cleanup()
     montarCon('tecnico')
     const suya = await filaDe('Generador ficticio S · nº FIC-950')
@@ -370,6 +370,16 @@ describe('Equipos · filas de un trabajo sin plan (#403)', () => {
     expect(within(tr).getByRole('link', { name: '9001-01-01' })).toHaveAttribute('href', '/planes/9001-01-01')
     expect(within(tr).getByRole('link', { name: 'Trabajo 81' })).toHaveAttribute('href', '/planes/9001-01-01')
     expect(tr).not.toHaveTextContent('Sin plan de mantenimiento')
+  })
+
+  it('administración: también enlaza a la ficha del trabajo sin plan; el enlace abre una ruta que existe (no «No encontrado»)', async () => {
+    montarCon('administracion')
+    const tr = await filaDe('Generador ficticio S · nº FIC-950')
+    const enlace = within(tr).getByRole('link', { name: 'Reparación 95' })
+    expect(enlace).toHaveAttribute('href', '/trabajos/95')
+    await userEvent.click(enlace)
+    // La ficha de consulta (#408): el trabajo 95 no está en las tablas de esta prueba, así que da su estado neutro.
+    expect(await screen.findByRole('heading', { name: 'Trabajo no disponible' })).toBeInTheDocument()
   })
 })
 

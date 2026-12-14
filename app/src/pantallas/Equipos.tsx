@@ -76,12 +76,12 @@ function AccionTerminar({ cliente, fila: f }: { cliente: SupabaseClient; fila: F
 const entregaOficina = (f: FilaEquipo, oficina: boolean) => oficina && f.trabajo_visible && f.trabajo_id != null
   && f.situacion === 'TERMINADO' && f.donde_se_hace === 'TALLER'
 
-/** Adónde lleva el trabajo: el técnico, a su pantalla; la oficina, al plan salvo para entregar. */
+/** Adónde lleva el trabajo: el técnico, a su pantalla; la oficina, al plan (o a la ficha del trabajo si no tiene plan) salvo para entregar. */
 function enlaceTrabajo(f: FilaEquipo, tecnico: boolean, entregar: boolean): string | null {
   if (!f.trabajo_visible || f.trabajo_id == null) return null
   if (entregar) return `/trabajos/${f.trabajo_id}/entrega`
-  // #403: sin plan no hay ficha de plan a la que ir (la ficha del trabajo llega con #409): sin enlace, nunca a `/planes/null`.
-  if (!tecnico) return f.plan_id ? `/planes/${f.plan_id}` : null
+  // #403: sin plan no hay ficha de plan a la que ir: la oficina va a la ficha del trabajo (#408). Nunca a `/planes/null`.
+  if (!tecnico) return f.plan_id ? `/planes/${f.plan_id}` : `/trabajos/${f.trabajo_id}`
   if (f.situacion === 'EN_CLIENTE') return `/trabajos/${f.trabajo_id}/recogida`
   // Terminado (en el taller o en el centro) o ya entregado: en la pantalla de entrega se entrega lo que
   // falte y se registra el resultado del trabajo (el taller no muestra estos).

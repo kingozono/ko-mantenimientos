@@ -44,7 +44,7 @@ describe('Ruta del día', () => {
     expect(ps[0]).toHaveTextContent('Recogida · 09:00')
     expect(ps[0].querySelector('.parada-num')).toHaveTextContent('1')
     expect(ps[1].querySelector('.parada-num')).toHaveTextContent('2')
-    expect(ps[2]).toHaveAttribute('aria-label', 'Parada aplazada')
+    expect(ps[2].getAttribute('aria-label')).toMatch(/^Parada aplazada: Mantenimiento en el centro/)
     expect(ps[2].querySelector('.parada-num')).toHaveTextContent('–')
     expect(ps[2].previousElementSibling).toHaveTextContent('Aplazadas: hoy no se hacen')
     expect(ps[0]).toHaveTextContent('Sin confirmar')       // pendiente: se dice, no se calla
@@ -61,6 +61,16 @@ describe('Ruta del día', () => {
     expect(mapa).toHaveAttribute('href', 'https://www.google.com/maps/dir/?api=1&destination=Calle%20Corregida%201%2C%2000001%20Municipio%20ficticio%2C%20Bizkaia')
     expect(within(p1).queryByRole('link', { name: 'Llamar' })).not.toBeInTheDocument()
     expect(within(p2).getByRole('link', { name: 'Llamar' })).toHaveAttribute('href', 'tel:000000002')
+  })
+
+  it('P2-2 de #400: dos aplazadas no comparten nombre accesible', async () => {
+    const tablas = tablasRuta()
+    tablas.paradas.find((p) => p.id === 51)!.confirmacion = 'APLAZADA'
+    montar({ tablas })
+    await screen.findByRole('heading', { name: 'Ruta del 02/12/2026' })
+    const etiquetas = paradas().map((li) => li.getAttribute('aria-label') ?? '').filter((e) => e.startsWith('Parada aplazada'))
+    expect(etiquetas).toHaveLength(2)
+    expect(new Set(etiquetas).size).toBe(2)
   })
 
   it('una recogida con trabajo lleva a su pantalla de recogida; sin trabajo, entregas y aplazadas, no', async () => {

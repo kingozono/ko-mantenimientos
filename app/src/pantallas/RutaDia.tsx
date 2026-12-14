@@ -118,7 +118,7 @@ export function RutaDia({ cliente, usuarioId, tecnico = '', etiqueta = 'Tu ruta'
   const sacarHoja = async (ruta: Ruta, copia: boolean) => {
     setHoja({ tipo: 'generando' })
     try {
-      descargarPdf(await pdfHoja(modeloHoja(ruta, tecnico, copia)), nombreHoja(ruta.fecha))
+      descargarPdf(await pdfHoja(modeloHoja(ruta, tecnico, copia, new Date(), new Set(ruta.paradas.filter(aplazadaEfectiva).map((p) => p.id)))), nombreHoja(ruta.fecha))
       setHoja({ tipo: 'libre' })
     } catch (e) {
       setHoja({ tipo: 'error', mensaje: e instanceof Error ? e.message : String(e) })
@@ -186,7 +186,7 @@ export function RutaDia({ cliente, usuarioId, tecnico = '', etiqueta = 'Tu ruta'
               return (
                 <Fragment key={p.id}>
                 {aplazada && i === activas.length && <li className="paradas-separador" role="presentation">Aplazadas: hoy no se hacen</li>}
-                <li className={`parada${aplazada ? ' aplazada' : ''}`} aria-label={aplazada ? 'Parada aplazada' : `Parada ${i + 1}`}>
+                <li className={`parada${aplazada ? ' aplazada' : ''}`} aria-label={aplazada ? `Parada aplazada: ${ACCION[p.accion]}${[p.cliente, p.centro].filter(Boolean).length ? ` · ${[p.cliente, p.centro].filter(Boolean).join(' · ')}` : ''}` : `Parada ${i + 1}`}>
                   <div className="parada-cabeza">
                     <span className="parada-num" aria-hidden="true">{aplazada ? '–' : i + 1}</span>
                     <div>

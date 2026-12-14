@@ -1,9 +1,10 @@
 // Recogida e identificación (#29) en pantalla, con trabajos ficticios de las cuatro formas de detalle.
-import { describe, expect, it } from 'vitest'
-import { act, cleanup, render, screen, waitFor, within } from '@testing-library/react'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { MemoryRouter, useNavigate } from 'react-router-dom'
 import { App } from '../App'
+import { TEXTO_RECOGIDA_MANTENIMIENTO } from '../componentes/FirmaCliente'
 import { AlmacenMemoria } from '../lib/cola/almacen'
 import { clienteFalso } from '../pruebas/clienteFalso'
 import { tablasRecogida } from '../pruebas/recogidaFicticia'
@@ -35,30 +36,48 @@ function montarCon(almacen: AlmacenMemoria, trabajo: number) {
 }
 const bloque = (titulo: RegExp) => screen.getByRole('heading', { name: titulo }).closest('.bloque') as HTMLElement
 
+
+// #320: registrar la recogida pasa por el justificante; aquí, «Sin firma» (la firma se prueba en FirmaCliente y Justificante).
+async function registrarRecogida() {
+  await userEvent.click(await screen.findByRole('button', { name: 'Registrar recogida' }))
+  // Sin datos del trabajo (sin cobertura y sin copia) no hay justificante: la recogida se anota directamente.
+  const sinFirma = screen.queryByRole('button', { name: 'Sin firma' })
+  if (!sinFirma) return
+  await userEvent.click(sinFirma)
+  await userEvent.click(screen.getByRole('radio', { name: 'El cliente no está' }))
+  const cuantos = screen.queryByLabelText('¿Cuántos equipos son?')
+  if (cuantos) await userEvent.type(cuantos, '2')
+  await userEvent.click(screen.getByRole('button', { name: 'Confirmar recogida' }))
+}
+/** Las anotaciones de la cola sin los justificantes (#320), que se prueban aparte. */
+async function ops(al: { todas: () => Promise<import('../lib/cola/tipos').Anotacion[]> }) {
+  return (await al.todas()).filter((a) => a.operacion !== 'justificante_registrar')
+}
+
 describe('Recogida', () => {
   it('#310: entrando desde una parada de la ruta, la recogida dice desde qué visita se hizo (parada_id)', async () => {
     const { almacen } = montar(52, { query: '?parada=77' })
     expect(await screen.findByText('3 equipos previstos, 3 sin identificar')).toBeInTheDocument()
-    await userEvent.click(screen.getByRole('button', { name: 'Registrar recogida' }))
-    await waitFor(async () => expect(await almacen.todas()).toHaveLength(1))
-    const [a] = await almacen.todas()
+    await registrarRecogida()   // con #322 el botón abre antes el justificante
+    await waitFor(async () => expect(await ops(almacen)).toHaveLength(1))
+    const [a] = await ops(almacen)
     expect(a.args).toMatchObject({ trabajo_id: 52, parada_id: 77 })
   })
 
   it('#310: sin parada en la dirección, la recogida no inventa ninguna', async () => {
     const { almacen } = montar(52)
     await screen.findByText('3 equipos previstos, 3 sin identificar')
-    await userEvent.click(screen.getByRole('button', { name: 'Registrar recogida' }))
-    await waitFor(async () => expect(await almacen.todas()).toHaveLength(1))
-    expect((await almacen.todas())[0].args).not.toHaveProperty('parada_id')
+    await registrarRecogida()
+    await waitFor(async () => expect(await ops(almacen)).toHaveLength(1))
+    expect((await ops(almacen))[0].args).not.toHaveProperty('parada_id')
   })
 
   it('por cantidad: registrar la recogida la anota en la cola (pendiente de enviar) y no deja repetirla', async () => {
     const { almacen } = montar(52)
     expect(await screen.findByText('3 equipos previstos, 3 sin identificar')).toBeInTheDocument()
-    await userEvent.click(screen.getByRole('button', { name: 'Registrar recogida' }))
-    await waitFor(async () => expect(await almacen.todas()).toHaveLength(1))
-    const [a] = await almacen.todas()
+    await registrarRecogida()
+    await waitFor(async () => expect(await ops(almacen)).toHaveLength(1))
+    const [a] = await ops(almacen)
     expect(a).toMatchObject({ operacion: 'trabajo_recoger', usuario_id: TECNICO, descripcion: 'Recogida · 9001-02-01 · trabajo 52' })
     expect(a.args).toMatchObject({ trabajo_id: 52, filas: [{ fila: 3, cantidad: 3, equipo: null }] })
     expect(String(a.args.fecha)).toMatch(/^\d{4}-\d{2}-\d{2}$/)
@@ -83,7 +102,7 @@ describe('Recogida', () => {
     await userEvent.click(within(form).getByRole('button', { name: 'Anotar equipo' }))
     expect(await screen.findByText('No quedan equipos sin identificar en este trabajo.')).toBeInTheDocument()
 
-    const ids = (await almacen.todas()).filter((a) => a.operacion === 'trabajo_identificar')
+    const ids = (await ops(almacen)).filter((a) => a.operacion === 'trabajo_identificar')
     expect(ids.map((a) => a.args)).toEqual([
       { trabajo_id: 53, modelo: 'Generador ficticio C', numero_serie: 'FIC-0009', trabajo_equipo_id: 5, situacion: 'EN_CLIENTE', cantidad: 2 },
       { trabajo_id: 53, modelo: 'Generador ficticio D', numero_serie: null, trabajo_equipo_id: 5, situacion: 'EN_CLIENTE', cantidad: 1 },
@@ -182,16 +201,16 @@ describe('Recogida', () => {
     expect(await screen.findByText('2 equipos identificados')).toBeInTheDocument()
     expect(screen.queryByRole('form', { name: 'Identificar equipo' })).toBeNull()
     expect(screen.getByText(/avisa a la oficina para que ajuste el alcance/)).toBeInTheDocument()
-    await userEvent.click(screen.getByRole('button', { name: 'Registrar recogida' }))
-    await waitFor(async () => expect((await almacen.todas()).map((a) => a.operacion)).toEqual(['trabajo_recoger']))
+    await registrarRecogida()
+    await waitFor(async () => expect((await ops(almacen)).map((a) => a.operacion)).toEqual(['trabajo_recoger']))
   })
 
   it('sin cantidad: se recoge igual', async () => {
     const { almacen } = montar(54)
     expect(await screen.findByText('Sin cantidad prevista')).toBeInTheDocument()
     expect(screen.queryByRole('form', { name: 'Identificar equipo' })).toBeNull()
-    await userEvent.click(screen.getByRole('button', { name: 'Registrar recogida' }))
-    await waitFor(async () => expect((await almacen.todas())[0]?.args).toMatchObject({ trabajo_id: 54 }))
+    await registrarRecogida()
+    await waitFor(async () => expect((await ops(almacen))[0]?.args).toMatchObject({ trabajo_id: 54 }))
   })
 
   it('ya recogido: no ofrece registrarlo otra vez', async () => {
@@ -204,19 +223,33 @@ describe('Recogida', () => {
     const { almacen } = montar(52, { sinRed: true })
     expect(await screen.findByText(/Sin conexión no se pueden leer los equipos del trabajo\./)).toBeInTheDocument()
     expect(screen.queryByRole('form', { name: 'Identificar equipo' })).toBeNull()
-    await userEvent.click(screen.getByRole('button', { name: 'Registrar recogida' }))
-    await waitFor(async () => expect((await almacen.todas())[0]).toMatchObject({
+    await registrarRecogida()
+    await waitFor(async () => expect((await ops(almacen))[0]).toMatchObject({
       operacion: 'trabajo_recoger', estado: 'PENDIENTE', descripcion: 'Recogida · trabajo 52' }))
     // Sin datos del trabajo no hay selección: el servidor la trata como antes (#358).
     expect((await almacen.todas())[0].args).not.toHaveProperty('filas')
   })
 
-  it('#358 (P0-04): la recogida lleva las filas que el técnico ve en el cliente, con su cantidad', async () => {
-    const { almacen } = montar(53)
+  it('#322: si el servidor aún no guarda justificantes, no se pide firma y la recogida se anota como siempre', async () => {
+    const almacen = new AlmacenMemoria()
+    const f = clienteFalso({ sesionInicial: true, tablas: tablasRecogida(), firma: false,
+      perfil: { nombre: 'Técnico ficticio', rol: 'tecnico', activo: true }, rpc: async () => sinRed })
+    render(<MemoryRouter initialEntries={['/trabajos/53/recogida']}><App config={configOk} cliente={f.cliente} almacen={almacen} /></MemoryRouter>)
     await screen.findByRole('button', { name: 'Registrar recogida' })
+    await waitFor(() => expect(f.rpc.mock.calls.some(([fn]) => fn === 'fn_capacidad_justificantes')).toBe(true))
     await userEvent.click(screen.getByRole('button', { name: 'Registrar recogida' }))
+    expect(screen.queryByRole('img', { name: 'Firma del cliente (con el dedo)' })).toBeNull()
     await waitFor(async () => expect(await almacen.todas()).toHaveLength(1))
     const [a] = await almacen.todas()
+    expect(a).toMatchObject({ operacion: 'trabajo_recoger', args: { trabajo_id: 53, filas: [{ fila: 4, cantidad: 1, equipo: 903 }, { fila: 5, cantidad: 2, equipo: null }] } })
+  })
+
+  it('#358 (P0-04): la recogida lleva las filas que el técnico ve en el cliente, con su cantidad', async () => {
+    const { almacen } = montar(53)
+    await registrarRecogida()
+    await waitFor(async () => expect(await ops(almacen)).toHaveLength(1))
+    const [a] = await ops(almacen)
+    // Con justificante (#320/#322): la selección es la de la instantánea que vio el cliente.
     expect(a.args.filas).toEqual([{ fila: 4, cantidad: 1, equipo: 903 }, { fila: 5, cantidad: 2, equipo: null }])
   })
 
@@ -257,7 +290,7 @@ describe('Recogida', () => {
     const antes = lecturas()
 
     soltar()                                                            // llega la confirmación
-    await waitFor(async () => expect((await almacen.todas())[0].estado).toBe('REGISTRADA'))
+    await waitFor(async () => expect((await ops(almacen))[0].estado).toBe('REGISTRADA'))
     await waitFor(() => expect(lecturas()).toBeGreaterThan(antes))     // vuelve a leer
     // Ni «Quedan 3» (la confirmada ya no está pendiente) ni doble descuento tras la relectura.
     expect(await screen.findByText('Quedan 2 sin identificar. El número de serie es opcional.')).toBeInTheDocument()
@@ -268,8 +301,9 @@ describe('Recogida', () => {
   it('#362 (P1-04): tras una recogida confirmada que deja equipos en el cliente, se puede registrar otra', async () => {
     const tablas = tablasRecogida()
     const almacen = new AlmacenMemoria()
+    // #322: este caso es la recogida sin firma (servidor sin justificantes).
     const f = clienteFalso({
-      sesionInicial: true, tablas, perfil: { nombre: 'Técnico ficticio', rol: 'tecnico', activo: true },
+      sesionInicial: true, tablas, firma: false, perfil: { nombre: 'Técnico ficticio', rol: 'tecnico', activo: true },
       rpc: async (fn, args) => {
         if (fn === 'fn_capacidad_trabajo_recibir') return { data: false, error: null, status: 200 }
         // El servidor recoge solo la fila identificada (la otra queda en el cliente, p. ej. no estaba).
@@ -278,7 +312,10 @@ describe('Recogida', () => {
       },
     })
     render(<MemoryRouter initialEntries={['/trabajos/53/recogida']}><App config={configOk} cliente={f.cliente} almacen={almacen} /></MemoryRouter>)
-    await userEvent.click(await screen.findByRole('button', { name: 'Registrar recogida' }))
+    await screen.findByRole('button', { name: 'Registrar recogida' })
+    // #322: se espera a saber que el servidor no admite la firma (el dispositivo puede recordar un «sí» anterior).
+    await waitFor(() => expect(f.rpc.mock.calls.some(([fn]) => fn === 'fn_capacidad_justificantes')).toBe(true))
+    await userEvent.click(screen.getByRole('button', { name: 'Registrar recogida' }))
     await waitFor(async () => expect((await almacen.todas())[0]?.estado).toBe('REGISTRADA'))
     // Releída tras confirmarse: queda un bloque en el cliente y vuelve el botón (sin repetir la primera).
     expect(await screen.findByRole('button', { name: 'Registrar recogida' })).toBeEnabled()
@@ -304,7 +341,7 @@ describe('Recogida', () => {
     const form = await screen.findByRole('form', { name: 'Identificar equipo' })
     await userEvent.type(within(form).getByLabelText('Modelo'), 'Generador ficticio F')
     await userEvent.click(within(form).getByRole('button', { name: 'Anotar equipo' }))
-    await waitFor(async () => expect((await almacen.todas())[0].estado).toBe('REGISTRADA'))
+    await waitFor(async () => expect((await ops(almacen))[0].estado).toBe('REGISTRADA'))
     expect(await screen.findByText('No quedan equipos sin identificar en este trabajo.')).toBeInTheDocument()
     expect(screen.queryByRole('form', { name: 'Identificar equipo' })).toBeNull()
   })
@@ -337,8 +374,8 @@ describe('Recogida', () => {
 
     await userEvent.type(within(form).getByLabelText('Modelo'), 'Modelo ficticio del B')
     await userEvent.click(within(form).getByRole('button', { name: 'Anotar equipo' }))
-    await waitFor(async () => expect(await almacen.todas()).toHaveLength(1))
-    const [a] = await almacen.todas()
+    await waitFor(async () => expect(await ops(almacen)).toHaveLength(1))
+    const [a] = await ops(almacen)
     expect(a.args).toEqual({ trabajo_id: 52, modelo: 'Modelo ficticio del B', numero_serie: null, trabajo_equipo_id: 3, situacion: 'EN_CLIENTE', cantidad: 3 })
     expect(JSON.stringify(a)).not.toMatch(/del A|FIC-A/)
   })
@@ -367,7 +404,7 @@ describe('Recogida', () => {
     await userEvent.click(within(fila).getByRole('button', { name: 'Usar foto' }))
 
     expect(await within(fila).findByText('Pendiente de enviar')).toBeInTheDocument()
-    const [a] = (await almacen.todas()).filter((x) => x.operacion === 'foto_registrar')
+    const [a] = (await ops(almacen)).filter((x) => x.operacion === 'foto_registrar')
     expect(a).toMatchObject({ estado: 'PENDIENTE', args: { tabla: 'trabajo_equipos', registro_id: 4 } })
     expect(a.descripcion).toBe('Foto · Generador ficticio B · 9001-03-01 · trabajo 53')
     expect(await almacen.leerFoto(a.clave)).not.toBeNull()          // la foto está guardada en el móvil
@@ -405,14 +442,14 @@ describe('Recogida', () => {
     const archivo = new File(['x'], 'etiqueta.gif', { type: 'image/gif' })
     await userEvent.upload(within(fila).getByLabelText('Foto de la etiqueta'), archivo, { applyAccept: false })
     expect(await within(fila).findByRole('alert')).toHaveTextContent('Formato de foto no admitido')
-    expect(await almacen.todas()).toEqual([])
+    expect(await ops(almacen)).toEqual([])
   })
 
   it('administración también la usa: registra la recogida igual que el técnico', async () => {
     const { almacen } = montar(52, { rol: 'administracion' })
     expect(await screen.findByText('3 equipos previstos, 3 sin identificar')).toBeInTheDocument()
-    await userEvent.click(screen.getByRole('button', { name: 'Registrar recogida' }))
-    await waitFor(async () => expect((await almacen.todas()).map((a) => a.operacion)).toEqual(['trabajo_recoger']))
+    await registrarRecogida()
+    await waitFor(async () => expect((await ops(almacen)).map((a) => a.operacion)).toEqual(['trabajo_recoger']))
   })
 
   it('la oficina entra solo para recibir en el taller (#238): no recoge, no identifica, no cambia equipos', async () => {
@@ -423,7 +460,7 @@ describe('Recogida', () => {
     const form = screen.getByRole('form', { name: 'Recibir en taller: 3 sin identificar' })
     await userEvent.click(within(form).getByLabelText('Lo entrega el cliente en persona'))
     await userEvent.click(within(form).getByRole('button', { name: 'Recibir en taller' }))
-    await waitFor(async () => expect((await almacen.todas()).map((a) => a.operacion)).toEqual(['trabajo_recibir']))
+    await waitFor(async () => expect((await ops(almacen)).map((a) => a.operacion)).toEqual(['trabajo_recibir']))
   })
 })
 
@@ -446,7 +483,7 @@ describe('identificar sin duplicar: equipos conocidos y catálogo de modelos (#1
     return { almacen, f }
   }
   const identificaciones = async (almacen: AlmacenMemoria) =>
-    (await almacen.todas()).filter((a) => a.operacion === 'trabajo_identificar').map((a) => a.args)
+    (await ops(almacen)).filter((a) => a.operacion === 'trabajo_identificar').map((a) => a.args)
 
   it('«Es este» anota el equipo conocido sin teclear y deja de ofrecerlo', async () => {
     const { almacen } = montarAyuda()
@@ -582,8 +619,8 @@ describe('intercambio en la visita y sustitución en incidencia (#177)', () => {
     expect(enviar).toBeDisabled()
     await userEvent.type(within(form).getByLabelText('Número de serie del que dejas'), 'FIC-0099')
     await userEvent.click(enviar)
-    await waitFor(async () => expect(await almacen.todas()).toHaveLength(1))
-    const [a] = await almacen.todas()
+    await waitFor(async () => expect(await ops(almacen)).toHaveLength(1))
+    const [a] = await ops(almacen)
     expect(a).toMatchObject({ operacion: 'trabajo_equipo_intercambiar', estado: 'PENDIENTE' })
     expect(a.args).toMatchObject({
       trabajo_id: 56, trabajo_equipo_id: 7, equipo_retirado_id: 904, modelo: 'Generador ficticio B', modelo_id: 2, numero_serie: 'FIC-0099' })
@@ -601,8 +638,8 @@ describe('intercambio en la visita y sustitución en incidencia (#177)', () => {
     await userEvent.type(within(form).getByLabelText('Modelo del equipo que dejas'), 'Generador ficticio B')
     await userEvent.type(within(form).getByLabelText('Número de serie del que dejas'), 'FIC-0098')
     await userEvent.click(within(form).getByRole('button', { name: 'Anotar intercambio' }))
-    await userEvent.click(await screen.findByRole('button', { name: 'Registrar recogida' }))
-    await waitFor(async () => expect((await almacen.todas()).map((a) => a.operacion).sort())
+    await registrarRecogida()
+    await waitFor(async () => expect((await ops(almacen)).map((a) => a.operacion).sort())
       .toEqual(['trabajo_equipo_intercambiar', 'trabajo_recoger']))
   })
 
@@ -614,8 +651,8 @@ describe('intercambio en la visita y sustitución en incidencia (#177)', () => {
     expect(within(form).getByText(/Ese modelo no está en la lista/)).toBeInTheDocument()
     await userEvent.type(within(form).getByLabelText('Número de serie del que dejas'), 'FIC-0077')
     await userEvent.click(within(form).getByRole('button', { name: 'Anotar intercambio' }))
-    await waitFor(async () => expect((await almacen.todas())[0]?.args).toMatchObject({ modelo: 'Generador ficticio Nuevo', numero_serie: 'FIC-0077' }))
-    expect((await almacen.todas())[0].args).not.toHaveProperty('modelo_id')
+    await waitFor(async () => expect((await ops(almacen))[0]?.args).toMatchObject({ modelo: 'Generador ficticio Nuevo', numero_serie: 'FIC-0077' }))
+    expect((await ops(almacen))[0].args).not.toHaveProperty('modelo_id')
   })
 
   it('sin cobertura, abriendo un trabajo ya leído antes: sale la copia y se anota el intercambio (#197)', async () => {
@@ -629,8 +666,8 @@ describe('intercambio en la visita y sustitución en incidencia (#177)', () => {
     await userEvent.type(within(form).getByLabelText('Modelo del equipo que dejas'), 'Generador ficticio B')
     await userEvent.type(within(form).getByLabelText('Número de serie del que dejas'), 'FIC-0091')
     await userEvent.click(within(form).getByRole('button', { name: 'Anotar intercambio' }))
-    await waitFor(async () => expect(await almacen.todas()).toHaveLength(1))
-    const [a] = await almacen.todas()
+    await waitFor(async () => expect(await ops(almacen)).toHaveLength(1))
+    const [a] = await ops(almacen)
     expect(a).toMatchObject({ operacion: 'trabajo_equipo_intercambiar', estado: 'PENDIENTE' })
     expect(a.args).toMatchObject({ trabajo_id: 56, numero_serie: 'FIC-0091' })
   })
@@ -651,8 +688,8 @@ describe('intercambio en la visita y sustitución en incidencia (#177)', () => {
     await userEvent.type(within(form).getByLabelText('Modelo del equipo que dejas'), 'Generador ficticio A')
     await userEvent.type(within(form).getByLabelText('Número de serie del que dejas'), 'FIC-0090')
     await userEvent.click(within(form).getByRole('button', { name: 'Anotar sustitución' }))
-    await waitFor(async () => expect(await almacen.todas()).toHaveLength(1))
-    const [a] = await almacen.todas()
+    await waitFor(async () => expect(await ops(almacen)).toHaveLength(1))
+    const [a] = await ops(almacen)
     expect(a.operacion).toBe('trabajo_equipo_sustituir')
     expect(a.args).toEqual({
       trabajo_id: 57, trabajo_equipo_id: 9, equipo_retirado_id: 906, modelo: 'Generador ficticio A', modelo_id: 1, numero_serie: 'FIC-0090' })
@@ -673,7 +710,7 @@ describe('intercambio en la visita y sustitución en incidencia (#177)', () => {
     await userEvent.type(within(form).getByLabelText('Modelo del equipo que dejas'), 'Generador ficticio B')
     await userEvent.type(within(form).getByLabelText('Número de serie del que dejas'), 'FIC-0004')
     await userEvent.click(within(form).getByRole('button', { name: 'Anotar intercambio' }))
-    await waitFor(async () => expect((await almacen.todas())[0]?.estado).toBe('RECHAZADA'))
+    await waitFor(async () => expect((await ops(almacen))[0]?.estado).toBe('RECHAZADA'))
     expect(await screen.findByText(/No se aplicó «Intercambio»/)).toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'Intercambiar equipo: Generador ficticio A · nº FIC-0004' })).toBeInTheDocument()
   })
@@ -687,8 +724,8 @@ describe('intercambio en la visita y sustitución en incidencia (#177)', () => {
       await userEvent.click(within(form).getByLabelText('Mensajería del cliente'))
       await userEvent.type(within(form).getByLabelText(/Notas/), 'Caja ficticia')
       await userEvent.click(within(form).getByRole('button', { name: 'Recibir en taller' }))
-      await waitFor(async () => expect(await almacen.todas()).toHaveLength(1))
-      const [a] = await almacen.todas()
+      await waitFor(async () => expect(await ops(almacen)).toHaveLength(1))
+      const [a] = await ops(almacen)
       expect(a).toMatchObject({ operacion: 'trabajo_recibir', estado: 'PENDIENTE' })
       expect(a.args).toEqual({ trabajo_id: 51, trabajo_equipo_id: 1, cantidad: null, origen_entrada: 'MENSAJERIA_CLIENTE', notas: 'Caja ficticia' })
       expect(screen.queryByRole('button', { name: 'Recibir en taller: Generador ficticio A · nº FIC-0001' })).toBeNull()
@@ -703,8 +740,8 @@ describe('intercambio en la visita y sustitución en incidencia (#177)', () => {
       expect(within(form).getByRole('button', { name: 'Recibir en taller' })).toBeDisabled()
       await userEvent.click(within(form).getByLabelText('Recogida pedida a nuestra agencia'))
       await userEvent.click(within(form).getByRole('button', { name: 'Recibir en taller' }))
-      await waitFor(async () => expect(await almacen.todas()).toHaveLength(1))
-      expect((await almacen.todas())[0].args).toMatchObject({ trabajo_equipo_id: 6, cantidad: null, origen_entrada: 'RECOGIDA_AGENCIA' })
+      await waitFor(async () => expect(await ops(almacen)).toHaveLength(1))
+      expect((await ops(almacen))[0].args).toMatchObject({ trabajo_equipo_id: 6, cantidad: null, origen_entrada: 'RECOGIDA_AGENCIA' })
     })
 
     it('bloque: se reciben solo los que llegan (2 de 3); «Otro» exige nota; cantidad fuera de rango no vale', async () => {
@@ -719,8 +756,8 @@ describe('intercambio en la visita y sustitución en incidencia (#177)', () => {
       expect(within(form).getByRole('button', { name: 'Recibir en taller' })).toBeDisabled()
       await userEvent.clear(cuantos); await userEvent.type(cuantos, '2')
       await userEvent.click(within(form).getByRole('button', { name: 'Recibir en taller' }))
-      await waitFor(async () => expect(await almacen.todas()).toHaveLength(1))
-      expect((await almacen.todas())[0].args).toMatchObject({ trabajo_equipo_id: 3, cantidad: 2, origen_entrada: 'RECOGIDA_AGENCIA' })
+      await waitFor(async () => expect(await ops(almacen)).toHaveLength(1))
+      expect((await ops(almacen))[0].args).toMatchObject({ trabajo_equipo_id: 3, cantidad: 2, origen_entrada: 'RECOGIDA_AGENCIA' })
     })
 
     it('la comprobación todavía pendiente no bloquea la recogida ni la identificación', async () => {
@@ -731,8 +768,8 @@ describe('intercambio en la visita y sustitución en incidencia (#177)', () => {
       render(<MemoryRouter initialEntries={['/trabajos/52/recogida']}><App config={configOk} cliente={f.cliente} almacen={almacen} /></MemoryRouter>)
       expect(await screen.findByRole('form', { name: 'Identificar equipo' })).toBeInTheDocument()
       expect(screen.queryByRole('button', { name: /^Recibir en taller/ })).toBeNull()
-      await userEvent.click(screen.getByRole('button', { name: 'Registrar recogida' }))
-      await waitFor(async () => expect((await almacen.todas()).map((a) => a.operacion)).toEqual(['trabajo_recoger']))
+      await registrarRecogida()
+      await waitFor(async () => expect((await ops(almacen)).map((a) => a.operacion)).toEqual(['trabajo_recoger']))
     })
 
     it('antes de la migración conserva la recepción del bloque entero por el paso 1', async () => {
@@ -743,8 +780,8 @@ describe('intercambio en la visita y sustitución en incidencia (#177)', () => {
       expect(within(form).getByText(/Se reciben los 3 a la vez/)).toBeInTheDocument()
       await userEvent.click(within(form).getByLabelText('Mensajería'))
       await userEvent.click(within(form).getByRole('button', { name: 'Recibir en taller' }))
-      await waitFor(async () => expect(await almacen.todas()).toHaveLength(1))
-      const [a] = await almacen.todas()
+      await waitFor(async () => expect(await ops(almacen)).toHaveLength(1))
+      const [a] = await ops(almacen)
       expect(a).toMatchObject({ operacion: 'trabajo_equipo_situacion', args: {
         trabajo_id: 52, trabajo_equipo_id: 3, situacion: 'EN_TALLER', nota: 'Recibido en taller · Mensajería',
       } })
@@ -755,7 +792,7 @@ describe('intercambio en la visita y sustitución en incidencia (#177)', () => {
       const { almacen } = montar(52, { rol: 'oficina', servidorAnterior: true })
       expect(await screen.findByRole('heading', { name: 'Recepción en taller no disponible' })).toBeInTheDocument()
       expect(screen.queryByRole('button', { name: /^Recibir en taller/ })).toBeNull()
-      expect(await almacen.todas()).toHaveLength(0)
+      expect(await ops(almacen)).toHaveLength(0)
     })
 
     it('no se ofrece en un trabajo que se hace en el centro ni en filas ya entregadas', async () => {
@@ -778,8 +815,219 @@ describe('intercambio en la visita y sustitución en incidencia (#177)', () => {
       const form = screen.getByRole('form', { name: 'Recibir en taller: 1 sin identificar' })
       await userEvent.click(within(form).getByLabelText('Lo entrega el cliente en persona'))
       await userEvent.click(within(form).getByRole('button', { name: 'Recibir en taller' }))
-      await waitFor(async () => expect(await almacen.todas()).toHaveLength(1))
-      expect((await almacen.todas())[0]).toMatchObject({ operacion: 'trabajo_recibir', estado: 'PENDIENTE' })
+      await waitFor(async () => expect(await ops(almacen)).toHaveLength(1))
+      expect((await ops(almacen))[0]).toMatchObject({ operacion: 'trabajo_recibir', estado: 'PENDIENTE' })
     })
+  })
+})
+
+describe('#320 · justificante de la recogida', () => {
+  const ctx = { setTransform: vi.fn(), fillRect: vi.fn(), beginPath: vi.fn(), moveTo: vi.fn(), lineTo: vi.fn(), stroke: vi.fn(), save: vi.fn(), restore: vi.fn() }
+  afterEach(() => { vi.restoreAllMocks() })
+
+  it('el cliente ve los equipos y firma; la recogida y su justificante quedan en la cola, en ese orden', async () => {
+    vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(ctx as unknown as CanvasRenderingContext2D)
+    vi.spyOn(HTMLCanvasElement.prototype, 'toBlob').mockImplementation(function (cb: BlobCallback) { cb(new Blob(['png ficticio'], { type: 'image/png' })) })
+    const { almacen } = montar(53)
+    expect(await screen.findByText('1 identificado y 2 sin identificar (3 previstos)')).toBeInTheDocument()
+    await userEvent.click(screen.getByRole('button', { name: 'Registrar recogida' }))
+    const panel = screen.getByRole('group', { name: 'Justificante de recogida' })
+    expect(within(panel).getByText('3 equipos:')).toBeInTheDocument()
+    // Decisión del 13/12: en la recogida de un mantenimiento, el cliente ve lo que acepta al firmar
+    expect(within(panel).getByText('Con su firma, el cliente confirma la recogida de los equipos indicados y acepta el pedido de renovación de su plan de mantenimiento. Los equipos podrán sustituirse por otros revisados equivalentes.')).toBeInTheDocument()
+    expect(within(panel).getByRole('list', { name: 'Equipos del justificante' })).toHaveTextContent('Generador ficticio B · nº FIC-0003Sin identificar × 2')
+    // Cancelar no anota nada
+    await userEvent.click(within(panel).getByRole('button', { name: 'Cancelar' }))
+    expect(await almacen.todas()).toEqual([])
+    await userEvent.click(screen.getByRole('button', { name: 'Registrar recogida' }))
+    const c = screen.getByRole('img', { name: 'Firma del cliente (con el dedo)' })
+    fireEvent.pointerDown(c, { clientX: 5, clientY: 5, pointerId: 1 })
+    fireEvent.pointerMove(c, { clientX: 30, clientY: 20, pointerId: 1 })
+    fireEvent.pointerUp(c, { pointerId: 1 })
+    await userEvent.click(screen.getByRole('button', { name: 'Confirmar recogida' }))
+    await waitFor(async () => expect(await almacen.todas()).toHaveLength(2))
+    const [r, j] = await almacen.todas()
+    expect(r).toMatchObject({ operacion: 'trabajo_recoger', args: { trabajo_id: 53 } })
+    expect(j).toMatchObject({ operacion: 'justificante_registrar', descripcion: 'Justificante de recogida (firmado) · 9001-03-01 · trabajo 53',
+      args: { operacion: r.clave, trabajo_id: 53, tipo: 'RECOGIDA', cantidad: 3, firmado: true } })
+    // Revisión de 7efbf50: viaja exactamente lo que vio el cliente (no lo que haya en la ficha al sincronizar).
+    expect(j.args.vistos).toMatchObject([{ texto: 'Generador ficticio B · nº FIC-0003', cantidad: 1 }, { texto: 'Sin identificar', cantidad: 2 }])
+    expect((j.args.vistos as { equipo_id?: number }[])[0].equipo_id).toEqual(expect.any(Number))
+    // #322: el texto exacto que vio y aceptó el cliente viaja con el justificante.
+    expect(typeof j.args.texto).toBe('string')
+    expect(String(j.args.texto)).toMatch(/^(Con su firma|La firma acredita)/)
+    expect(j.orden).toBeGreaterThan(r.orden)
+    expect(await almacen.leerFoto(j.clave)).toMatchObject({ tipo: 'image/png' })
+    expect(await screen.findByText(/Recogida anotada con la firma del cliente/)).toBeInTheDocument()
+  })
+
+  it('P1 sobre b0d5438: la lista se fija al empezar la firma; si cambia mientras se firma, avisa sin bloquear y guarda lo que vio el cliente', async () => {
+    vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(ctx as unknown as CanvasRenderingContext2D)
+    vi.spyOn(HTMLCanvasElement.prototype, 'toBlob').mockImplementation(function (cb: BlobCallback) { cb(new Blob(['png ficticio'], { type: 'image/png' })) })
+    const firmar = () => {
+      const c = screen.getByRole('img', { name: 'Firma del cliente (con el dedo)' })
+      fireEvent.pointerDown(c, { clientX: 5, clientY: 5, pointerId: 1 })
+      fireEvent.pointerMove(c, { clientX: 30, clientY: 20, pointerId: 1 })
+      fireEvent.pointerUp(c, { pointerId: 1 })
+    }
+    const identificarOtro = async (modelo: string, serie: string) => {
+      const form = screen.getByRole('form', { name: 'Identificar equipo' })
+      await userEvent.type(within(form).getByLabelText('Modelo'), modelo)
+      await userEvent.type(within(form).getByLabelText('Número de serie'), serie)
+      await userEvent.click(within(form).getByRole('button', { name: 'Anotar equipo' }))
+    }
+    const panel = () => screen.getByRole('group', { name: 'Justificante de recogida' })
+    const vistos = async () => ((await almacen.todas()).find((a) => a.operacion === 'justificante_registrar')!.args.vistos as { texto: string; cantidad: number }[])
+      .map((v) => [v.texto, v.cantidad])
+    const { almacen } = montar(53)
+    expect(await screen.findByText('1 identificado y 2 sin identificar (3 previstos)')).toBeInTheDocument()
+    await userEvent.click(screen.getByRole('button', { name: 'Registrar recogida' }))
+    firmar()
+    await identificarOtro('Generador ficticio C', 'FIC-0009')          // cambia la lista mientras se firma
+    // Se sigue enseñando la instantánea; aviso informativo, sin bloquear
+    expect(within(panel()).getByRole('list', { name: 'Equipos del justificante' })).toHaveTextContent('Generador ficticio B · nº FIC-0003Sin identificar × 2')
+    expect(await screen.findByText(/La lista de equipos ha cambiado mientras el cliente firmaba/)).toBeInTheDocument()
+    expect(within(panel()).getByRole('button', { name: 'Confirmar recogida' })).toBeEnabled()
+    await userEvent.click(within(panel()).getByRole('button', { name: 'Confirmar recogida' }))
+    await waitFor(async () => expect((await almacen.todas()).filter((a) => a.operacion === 'justificante_registrar')).toHaveLength(1))
+    // El justificante guarda exactamente lo que vio el cliente (no la lista nueva)
+    expect(await vistos()).toEqual([['Generador ficticio B · nº FIC-0003', 1], ['Sin identificar', 2]])
+    expect((await almacen.todas()).filter((a) => a.operacion === 'trabajo_recoger')).toHaveLength(1)
+  })
+
+  it('P1 sobre b0d5438: «Pedir firma nueva» enseña y guarda la lista actual, con el trazo borrado', async () => {
+    vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(ctx as unknown as CanvasRenderingContext2D)
+    vi.spyOn(HTMLCanvasElement.prototype, 'toBlob').mockImplementation(function (cb: BlobCallback) { cb(new Blob(['png ficticio'], { type: 'image/png' })) })
+    const firmar = () => {
+      const c = screen.getByRole('img', { name: 'Firma del cliente (con el dedo)' })
+      fireEvent.pointerDown(c, { clientX: 5, clientY: 5, pointerId: 1 })
+      fireEvent.pointerMove(c, { clientX: 30, clientY: 20, pointerId: 1 })
+      fireEvent.pointerUp(c, { pointerId: 1 })
+    }
+    const { almacen } = montar(53)
+    expect(await screen.findByText('1 identificado y 2 sin identificar (3 previstos)')).toBeInTheDocument()
+    await userEvent.click(screen.getByRole('button', { name: 'Registrar recogida' }))
+    firmar()
+    const form = screen.getByRole('form', { name: 'Identificar equipo' })
+    await userEvent.type(within(form).getByLabelText('Modelo'), 'Generador ficticio C')
+    await userEvent.type(within(form).getByLabelText('Número de serie'), 'FIC-0009')
+    await userEvent.click(within(form).getByRole('button', { name: 'Anotar equipo' }))
+    await userEvent.click(await screen.findByRole('button', { name: 'Pedir firma nueva con la lista actual' }))
+    const panel = screen.getByRole('group', { name: 'Justificante de recogida' })
+    expect(within(panel).getByRole('list', { name: 'Equipos del justificante' }))
+      .toHaveTextContent('Generador ficticio B · nº FIC-0003Generador ficticio C · nº FIC-0009Sin identificar')
+    expect(within(panel).getByRole('button', { name: 'Confirmar recogida' })).toBeDisabled()     // trazo borrado
+    firmar()
+    await userEvent.click(within(panel).getByRole('button', { name: 'Confirmar recogida' }))
+    await waitFor(async () => expect((await almacen.todas()).filter((a) => a.operacion === 'justificante_registrar')).toHaveLength(1))
+    const j = (await almacen.todas()).find((a) => a.operacion === 'justificante_registrar')!
+    expect((j.args.vistos as { texto: string; cantidad: number }[]).map((v) => [v.texto, v.cantidad])).toEqual([
+      ['Generador ficticio B · nº FIC-0003', 1], ['Generador ficticio C · nº FIC-0009', 1], ['Sin identificar', 1],
+    ])
+  })
+})
+
+// #322: falla SOLO el guardado local del justificante después de anotar la recogida.
+describe('#322 · recuperar el justificante de una recogida ya anotada', () => {
+  const ctx = { setTransform: vi.fn(), fillRect: vi.fn(), beginPath: vi.fn(), moveTo: vi.fn(), lineTo: vi.fn(), stroke: vi.fn(), save: vi.fn(), restore: vi.fn() }
+  afterEach(() => { vi.restoreAllMocks() })
+  class AlmacenSinEspacio extends AlmacenMemoria {
+    fallos = 1
+    async guardarFoto(clave: string, foto: Parameters<AlmacenMemoria['guardarFoto']>[1]) {
+      if (this.fallos-- > 0) throw new Error('Sin espacio ficticio')
+      return super.guardarFoto(clave, foto)
+    }
+  }
+  const firmar = () => {
+    const c = screen.getByRole('img', { name: 'Firma del cliente (con el dedo)' })
+    fireEvent.pointerDown(c, { clientX: 5, clientY: 5, pointerId: 1 })
+    fireEvent.pointerMove(c, { clientX: 30, clientY: 20, pointerId: 1 })
+    fireEvent.pointerUp(c, { pointerId: 1 })
+  }
+
+  it('la recogida queda una vez; se vuelve a firmar y se anota solo el justificante, enlazado a esa recogida', async () => {
+    vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(ctx as unknown as CanvasRenderingContext2D)
+    vi.spyOn(HTMLCanvasElement.prototype, 'toBlob').mockImplementation(function (cb: BlobCallback) { cb(new Blob(['png ficticio'], { type: 'image/png' })) })
+    const almacen = new AlmacenSinEspacio()
+    montarCon(almacen, 53)
+    expect(await screen.findByText('1 identificado y 2 sin identificar (3 previstos)')).toBeInTheDocument()
+    await userEvent.click(screen.getByRole('button', { name: 'Registrar recogida' }))
+    firmar()
+    await userEvent.click(screen.getByRole('button', { name: 'Confirmar recogida' }))
+    expect(await screen.findByText(/La recogida ha quedado anotada, pero no se ha podido guardar el justificante/)).toBeInTheDocument()
+    expect((await almacen.todas()).map((a) => a.operacion)).toEqual(['trabajo_recoger'])
+    expect(screen.queryByRole('button', { name: 'Registrar recogida' })).toBeNull()        // no se puede repetir la recogida
+    const falta = screen.getByRole('heading', { name: 'Falta el justificante' }).closest('section') as HTMLElement
+    await userEvent.click(within(falta).getByRole('button', { name: 'Firmar el justificante' }))
+    expect(within(falta).getByText('3 equipos:')).toBeInTheDocument()
+    // P1 sobre 7654c85: al volver a firmar se enseña el MISMO texto que vio el cliente (el de la recogida de un mantenimiento)
+    expect(within(falta).getByText(TEXTO_RECOGIDA_MANTENIMIENTO)).toBeInTheDocument()
+    expect(within(falta).queryByText(/no es la aceptación de un presupuesto/)).toBeNull()
+    firmar()
+    await userEvent.click(within(falta).getByRole('button', { name: 'Guardar justificante' }))
+    await waitFor(async () => expect(await almacen.todas()).toHaveLength(2))
+    const [r, j] = await almacen.todas()
+    expect(j).toMatchObject({ operacion: 'justificante_registrar', args: { operacion: r.clave, tipo: 'RECOGIDA', cantidad: 3, firmado: true } })
+    // Dictamen R13 sobre f517ffe (P1): el texto que se enseñó en la nueva firma llega al registro.
+    expect(j.args.texto).toBe(TEXTO_RECOGIDA_MANTENIMIENTO)
+    expect((await almacen.todas()).filter((a) => a.operacion === 'trabajo_recoger')).toHaveLength(1)   // una sola recogida
+    expect(j.orden).toBeGreaterThan(r.orden)
+    expect(await almacen.leerFoto(j.clave)).toMatchObject({ tipo: 'image/png' })
+  })
+
+  it('P1 sobre 7654c85: un pendiente antiguo sin texto sigue siendo recuperable y enseña el texto general (sin suponer aceptación)', async () => {
+    vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(ctx as unknown as CanvasRenderingContext2D)
+    vi.spyOn(HTMLCanvasElement.prototype, 'toBlob').mockImplementation(function (cb: BlobCallback) { cb(new Blob(['png ficticio'], { type: 'image/png' })) })
+    const almacen = new AlmacenSinEspacio()
+    montarCon(almacen, 53)
+    expect(await screen.findByText('1 identificado y 2 sin identificar (3 previstos)')).toBeInTheDocument()
+    await userEvent.click(screen.getByRole('button', { name: 'Registrar recogida' }))
+    firmar()
+    await userEvent.click(screen.getByRole('button', { name: 'Confirmar recogida' }))
+    expect(await screen.findByText(/no se ha podido guardar el justificante/)).toBeInTheDocument()
+    // Se simula un pendiente guardado por una versión anterior (sin el campo «texto»)
+    const r = (await almacen.todas())[0]
+    const clave = `ko-mto-justificante-pendiente:${r.clave}`
+    const antiguo = JSON.parse(localStorage.getItem(clave)!) as Record<string, unknown>
+    delete antiguo.texto
+    localStorage.setItem(clave, JSON.stringify(antiguo))
+    cleanup()
+    montarCon(almacen, 53)
+    const falta = (await screen.findByRole('heading', { name: 'Falta el justificante' })).closest('section') as HTMLElement
+    await userEvent.click(within(falta).getByRole('button', { name: 'Firmar el justificante' }))
+    expect(within(falta).getByText(/La firma acredita esta recogida de estos equipos; no es la aceptación de un presupuesto\./)).toBeInTheDocument()
+    expect(within(falta).queryByText(TEXTO_RECOGIDA_MANTENIMIENTO)).toBeNull()
+    firmar()
+    await userEvent.click(within(falta).getByRole('button', { name: 'Guardar justificante' }))
+    await waitFor(async () => expect((await almacen.todas()).filter((a) => a.operacion === 'justificante_registrar')).toHaveLength(1))
+    expect((await almacen.todas()).filter((a) => a.operacion === 'trabajo_recoger')).toHaveLength(1)
+    // Se guarda el texto general que se acaba de enseñar, no la cláusula de mantenimiento (sin aceptación supuesta).
+    const j = (await almacen.todas()).find((a) => a.operacion === 'justificante_registrar')!
+    expect(j.args.texto).toBe('La firma acredita esta recogida de estos equipos; no es la aceptación de un presupuesto.')
+  })
+})
+
+describe('#322 · dictamen R13 sobre f517ffe (P0): la firma acredita solo lo que se lleva ESTA recogida', () => {
+  it('segunda recogida: el cliente ve y firma solo lo que sigue en el cliente, no lo ya recogido', async () => {
+    const almacen = new AlmacenMemoria()
+    const tablas = tablasRecogida()
+    // Una recogida anterior ya se llevó el equipo identificado (fila 4); quedan 2 sin identificar en el cliente (fila 5).
+    tablas.trabajo_equipos.find((x) => x.id === 4)!.situacion = 'RECOGIDO'
+    const f = clienteFalso({ sesionInicial: true, tablas, perfil: { nombre: 'Técnico ficticio', rol: 'tecnico', activo: true },
+      rpc: async () => sinRed })
+    render(<MemoryRouter initialEntries={['/trabajos/53/recogida']}><App config={configOk} cliente={f.cliente} almacen={almacen} /></MemoryRouter>)
+    await userEvent.click(await screen.findByRole('button', { name: 'Registrar recogida' }))
+    const panel = screen.getByRole('group', { name: 'Justificante de recogida' })
+    expect(within(panel).getByRole('list', { name: 'Equipos del justificante' })).toHaveTextContent('Sin identificar × 2')
+    expect(within(panel).getByRole('list', { name: 'Equipos del justificante' })).not.toHaveTextContent('Generador ficticio B')
+    await userEvent.click(within(panel).getByRole('button', { name: 'Sin firma' }))
+    await userEvent.click(screen.getByRole('radio', { name: 'El cliente no está' }))
+    await userEvent.click(screen.getByRole('button', { name: 'Confirmar recogida' }))
+    await waitFor(async () => expect((await almacen.todas()).filter((a) => a.operacion === 'justificante_registrar')).toHaveLength(1))
+    const r = (await almacen.todas()).find((a) => a.operacion === 'trabajo_recoger')!
+    const j = (await almacen.todas()).find((a) => a.operacion === 'justificante_registrar')!
+    expect(r.args.filas).toEqual([{ fila: 5, cantidad: 2, equipo: null }])
+    expect(j.args).toMatchObject({ operacion: r.clave, filas: [5], cantidad: 2 })
+    expect((j.args.vistos as { texto: string; cantidad: number }[]).map((v) => [v.texto, v.cantidad])).toEqual([['Sin identificar', 2]])
   })
 })

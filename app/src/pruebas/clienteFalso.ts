@@ -32,6 +32,8 @@ export function clienteFalso(opciones: {
   renovar?: 'ok' | 'caducada' | 'sin_red'
   /** Se llama al empezar la renovación (p. ej. para que «otra pestaña» cambie de cuenta mientras tanto). */
   alRenovar?: () => void
+  /** #322: si el servidor admite la firma (fn_capacidad_justificantes). Por defecto, sí. */
+  firma?: boolean
   /** Respuesta de las funciones (rpc). Por defecto, fn_movil_enviar responde APLICADA. */
   rpc?: (fn: string, args: Record<string, unknown>) => Promise<{ data: unknown; error: unknown; status: number }>
   /** Funciones del servidor (functions.invoke): devuelve { data, error } como supabase-js. */
@@ -136,7 +138,10 @@ export function clienteFalso(opciones: {
   const rpc = vi.fn((fn: string, args: Record<string, unknown>) => {
     const puestas: Record<string, string> = {}
     cabeceras.push(puestas)
-    const respuesta = () => Promise.resolve(opciones.rpc
+    const respuesta = () => Promise.resolve(fn === 'fn_capacidad_justificantes'
+      ? (opciones.sinRed ? { data: null, error: { message: 'TypeError: Failed to fetch' }, status: 0 }
+        : { data: opciones.firma ?? true, error: null, status: 200 })
+      : opciones.rpc
       ? opciones.rpc(fn, args)
       : { data: { estado: 'APLICADA', resultado: null, conflicto_id: null }, error: null, status: 200 })
     const b = {
@@ -158,6 +163,8 @@ export function clienteFalso(opciones: {
         return { data: { path: ruta }, error: null }
       }),
       createSignedUrl: vi.fn(async (ruta: string) => ({ data: { signedUrl: `https://firmado.invalid/${bucket}/${ruta}` }, error: null })),
+      download: vi.fn(async (ruta: string) => deposito.has(ruta) ? { data: deposito.get(ruta) as Blob, error: null }
+        : { data: null, error: { name: 'StorageApiError', message: 'Object not found' } }),
     }),
   }
   const functions = {

@@ -10,6 +10,7 @@ import type { SupabaseClient } from '@supabase/supabase-js'
 import type { Almacen } from './almacen'
 import type { Anotacion, MotivoParada, Referencia, RespuestaMovil, ResumenEnvio } from './tipos'
 import { enviarFoto } from './fotos'
+import { enviarJustificante } from './firmas'
 
 type ErrorRpc = { message?: string; code?: string; details?: string; hint?: string } | null
 export type RespuestaRpc = { data: unknown; error: ErrorRpc; status?: number }
@@ -50,6 +51,8 @@ export function enviarConSupabase(cliente: SupabaseClient, almacen?: Almacen): E
       }
       // Fotos (#41): depósito + fn_foto_registrar, con el mismo token comprobado.
       if (a.operacion === 'foto_registrar') return await enviarFoto(cliente, almacen, a, args, token)
+      // Justificante (#320): firma al depósito «firmas» (si la hay) + fn_justificante_registrar.
+      if (a.operacion === 'justificante_registrar') return await enviarJustificante(cliente, almacen, a, args, token)
       const r = await cliente
         .rpc('fn_movil_enviar', {
           p_clave: a.clave,
@@ -179,7 +182,7 @@ export async function enviarPendientes(
     a.intentos += 1
 
     if (clase === 'OK' && esRespuestaMovil(resp.data)) {
-      if (a.operacion === 'foto_registrar') await almacen.borrarFoto(a.clave).catch(() => undefined)  // ya está en el servidor
+      if (a.operacion === 'foto_registrar' || a.operacion === 'justificante_registrar') await almacen.borrarFoto(a.clave).catch(() => undefined)  // ya está en el servidor
       a.duplicados = undefined
       a.estado = resp.data.estado === 'APLICADA' ? 'REGISTRADA' : 'CONFLICTO'
       a.resultado = resp.data.resultado

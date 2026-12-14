@@ -5,8 +5,13 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useRef, use
 import type { SupabaseClient } from '@supabase/supabase-js'
 import { AlmacenIndexedDB, pedirPersistencia, type Almacen, type AvisoAlmacen } from './almacen'
 import { enviarConSupabase, enviarPendientes, limpiarAntiguas, type EnviarRpc } from './envio'
-import type { Anotacion, MotivoParada, Operacion, TablaFoto } from './tipos'
+import type { Anotacion, DatosJustificante, MotivoParada, Operacion, TablaFoto } from './tipos'
 import { prepararFoto } from '../fotos'
+
+function leerBlob(b: Blob): Promise<ArrayBuffer> {
+  if (typeof b.arrayBuffer === 'function') return b.arrayBuffer()
+  return new Promise((ok, mal) => { const r = new FileReader(); r.onload = () => ok(r.result as ArrayBuffer); r.onerror = () => mal(r.error); r.readAsArrayBuffer(b) })
+}
 
 type ValorCola = {
   /** Anotaciones de este usuario en el móvil (las más recientes primero). */
@@ -19,6 +24,8 @@ type ValorCola = {
   anotar: (operacion: Operacion, args: Record<string, unknown>, descripcion: string) => Promise<string>
   /** Foto (#41): se reduce, se guarda en el móvil y entra en la cola; se envía sola cuando hay red. */
   anotarFoto: (tabla: TablaFoto, registroId: number, archivo: File, descripcion: string) => Promise<string>
+  /** Justificante (#320) de la recogida o entrega anotada con `operacion` (su clave): firma PNG o motivo de «Sin firma». */
+  anotarJustificante: (datos: DatosJustificante, firma: Blob | null, descripcion: string) => Promise<string>
   enviarAhora: () => Promise<void>
 }
 
@@ -175,6 +182,17 @@ export function ProveedorCola({ cliente, usuarioId, almacen: almacenProp, enviar
     return crear('foto_registrar', { tabla, registro_id: registroId }, descripcion, foto, usuario)
   }, [crear, soloLectura])
 
+  const anotarJustificante = useCallback(async (datos: DatosJustificante, firma: Blob | null, descripcion: string) => {
+    if (soloLectura) throw new Error(soloLectura)
+    const usuario = usuarioRef.current
+    if (!usuario) throw new Error('Sin sesión no se puede anotar')
+    if ((firma == null) === !datos.motivo?.trim()) throw new Error('Falta la firma del cliente o el motivo de «Sin firma»')
+    const png = firma ? { datos: await leerBlob(firma), tipo: 'image/png', miniatura: null } : undefined
+    // `depende`: espera a que se registre la recogida o entrega; si esa no se aplica, el justificante tampoco.
+    return crear('justificante_registrar', { ...datos, firmado: firma != null, depende: { $resultado: datos.operacion } },
+      descripcion, png, usuario)
+  }, [crear, soloLectura])
+
   // Al abrir la app o cambiar de usuario: limpiar lo muy antiguo, pedir persistencia y enviar.
   useEffect(() => {
     void (async () => {
@@ -216,8 +234,9 @@ export function ProveedorCola({ cliente, usuarioId, almacen: almacenProp, enviar
     parada,
     anotar,
     anotarFoto,
+    anotarJustificante,
     enviarAhora,
-  }), [mias, pendientes, pendientesOtros, enviando, parada, anotar, anotarFoto, enviarAhora])
+  }), [mias, pendientes, pendientesOtros, enviando, parada, anotar, anotarFoto, anotarJustificante, enviarAhora])
 
   return (
     <Contexto.Provider value={valor}>

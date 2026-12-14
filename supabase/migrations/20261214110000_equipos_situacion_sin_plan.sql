@@ -1,7 +1,9 @@
 -- KO-SAT · #403 · Primer corte de compatibilidad: lecturas de equipos en Taller sin depender del plan.
 -- Solo redefine la vista v_equipos_situacion (mismas columnas, mismo orden, security_invoker y permisos sin cambios):
 -- los inner join a planes, centros y clientes pasan a left join, y el centro se toma del plan o, sin plan, del equipo.
--- NO habilita trabajos sin plan (trabajos.plan_id sigue NOT NULL): con los datos actuales el resultado no cambia.
+-- NO habilita trabajos sin plan (trabajos.plan_id sigue NOT NULL). Con los datos actuales cambia UNA cosa: un equipo
+-- en un trabajo que el perfil no ve y sin fila activa en plan_equipos antes se perdía (inner join con plan vacío) y
+-- ahora sale con su ubicación y su centro, sin trabajo ni plan (prueba 069, casos 28 y 29). Lo demás, igual.
 -- Sin datos, sin permisos nuevos. Orden: después de toda la serie de 20261213 (no la toca). Repositorio público: sin datos.
 
 create or replace view public.v_equipos_situacion
@@ -85,8 +87,8 @@ select
 from filas f
 -- #403 (primer corte): sin plan, la fila NO se pierde. El centro sale del plan y, si no hay plan, del equipo
 -- identificado (custodia). Una fila por cantidad de un trabajo sin plan queda con centro vacío hasta que el
--- trabajo tenga su propio centro (D09, migración aparte). Con los datos actuales (todo trabajo tiene plan) el
--- resultado es idéntico al anterior.
+-- trabajo tenga su propio centro (D09, migración aparte). Con los datos actuales, ver la cabecera: la única
+-- diferencia es el equipo sin plan_equipos activo en un trabajo que el perfil no ve, que ya no se pierde.
 left join public.planes p   on p.id = f.plan_id
 left join public.centros ce on ce.id = coalesce(p.centro_id, f.centro_equipo)
 left join public.clientes cl on cl.id = ce.cliente_id

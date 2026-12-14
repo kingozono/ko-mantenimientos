@@ -3,7 +3,7 @@
 -- quita la restricción SOLO dentro de esta transacción (se deshace con el rollback). Solo datos ficticios 9001.
 begin;
 create extension if not exists pgtap with schema extensions;
-select plan(27);
+select plan(31);
 
 insert into auth.users (id) values ('00000000-0000-0000-0000-0000000069a1'), ('00000000-0000-0000-0000-0000000069a2'),
   ('00000000-0000-0000-0000-0000000069a3');
@@ -71,6 +71,13 @@ select is((select count(*)::int from public.v_equipos_situacion where trabajo_id
   '11. el trabajo con plan sigue igual');
 select is((select count(*)::int from public.v_vencimientos where plan_id is null), 0, '12. vencimientos: ninguno sin plan');
 
+-- Filtro previo (P2): con los datos de hoy también cambia algo. FIC-71-1 no tiene plan_equipos activo y está en el
+-- trabajo CON plan (tp), que el técnico a3 no ve: la versión anterior lo perdía (inner join a planes con plan vacío);
+-- ahora aparece solo con su ubicación y su centro, sin trabajo ni plan.
+insert into public.equipos (centro_id, modelo, numero_serie) select id, 'Generador ficticio', 'FIC-71-1' from public.centros where numero = '70';
+insert into public.trabajo_equipos (trabajo_id, equipo_id, cantidad, situacion)
+select tp.id, e.id, 1, 'EN_TALLER' from tp, public.equipos e where e.numero_serie = 'FIC-71-1';
+
 -- Revisión preventiva (R13): FIC-69-3 pertenece al plan activo y vencido 9001-69-01 y entra por una reparación SIN plan.
 create temp table r(n text primary key, v text);
 grant all on r to authenticated;
@@ -90,6 +97,8 @@ select pg_temp.como('00000000-0000-0000-0000-0000000069a3');
 set local role authenticated;
 insert into r select 'asig', row(f.trabajo_id, f.plan_id, f.vencimiento, f.prioridad, f.estado_plan, f.centro, f.trabajo_visible)::text from pg_temp.fila69_3() f;
 insert into r select 'asig_cant', count(*)::text from public.v_equipos_situacion where trabajo_id = (select id from ts) and equipo_id is null;
+insert into r select 'asig_71', string_agg(row(f.trabajo_id, f.plan_id, f.situacion, f.trabajo_visible, f.centro)::text, ' | ')
+  from public.v_equipos_situacion f join public.equipos e on e.id = f.equipo_id where e.numero_serie = 'FIC-71-1';
 reset role;
 -- Otro técnico (a2, el del mantenimiento): no ve la reparación
 select pg_temp.como('00000000-0000-0000-0000-0000000069a2');
@@ -98,6 +107,8 @@ insert into r select 'otro', row(f.trabajo_id, f.situacion, f.trabajo_visible, f
 insert into r select 'otro_ts', count(*)::text from public.v_equipos_situacion where trabajo_id = (select id from ts);
 insert into r select 'otro_cant', count(*)::text from public.v_equipos_situacion where equipo_id is null and cantidad = 3;
 insert into r select 'otro_tp', count(*)::text from public.v_equipos_situacion where trabajo_id = (select id from tp);
+insert into r select 'otro_70', row(f.trabajo_id, f.plan_id, f.situacion, f.trabajo_visible, f.centro)::text
+  from public.v_equipos_situacion f join public.equipos e on e.id = f.equipo_id where e.numero_serie = 'FIC-70-1';
 reset role;
 
 select is((select v from r where n = 'of'), format('(%s,,,,,"Centro ficticio 69",t)', (select id from ts)),
@@ -110,7 +121,7 @@ select is((select v from r where n = 'otro_ts'), '0', '17. otro técnico: no ve 
 select is((select v from r where n = 'otro_cant'), '0', '18. otro técnico: no ve la fila por cantidad ajena');
 select is((select v from r where n = 'otro'), '(,EN_TALLER,f,9001-69-01)',
   '19. otro técnico: del equipo solo ve dónde está (en el taller), sin el trabajo; con su plan de siempre, como hasta ahora');
-select is((select v from r where n = 'otro_tp'), '2', '20. otro técnico: sigue viendo su trabajo con plan');
+select is((select v from r where n = 'otro_tp'), '3', '20. otro técnico: sigue viendo su trabajo con plan (sus tres equipos)');
 select is((select count(*)::int from public.v_equipos_situacion v join public.equipos e on e.id = v.equipo_id
             where e.numero_serie = 'FIC-69-3' and v.trabajo_id = (select id from ts) and v.plan_id is not null), 0,
   '21. (superusuario) ninguna fila de la reparación lleva el plan del equipo');
@@ -123,6 +134,28 @@ select is((select count(*)::int from public.servicios where plan_id = '9001-69-0
 select ok(not has_table_privilege('anon', 'public.v_equipos_situacion', 'select'), '26. anon sin acceso, como antes');
 select ok((select coalesce(array_to_string(reloptions, ','), '') like '%security_invoker=true%' from pg_class where oid = 'public.v_equipos_situacion'::regclass),
   '27. la vista sigue con security_invoker');
+
+select is((select v from r where n = 'otro_70'), '(,,EN_TALLER,f,"Centro ficticio 70")',
+  '28. equipo sin plan_equipos activo en un trabajo que el perfil no ve (reparación sin plan): antes se perdía; ahora solo ubicación y centro, sin trabajo ni plan');
+select is((select v from r where n = 'asig_71'), '(,,EN_TALLER,f,"Centro ficticio 70")',
+  '29. lo mismo con los datos de hoy (trabajo CON plan que el perfil no ve): antes se perdía; ahora una fila, sin trabajo ni plan');
+
+-- Un equipo en dos reparaciones sin plan a la vez (FIC-69-3, del plan activo): una sola fila, sin herencia.
+insert into public.trabajos (plan_id, tipo, donde_se_hace, tecnico_id) values (null, 'REPARACION', 'TALLER', '00000000-0000-0000-0000-0000000069a3');
+insert into public.trabajo_equipos (trabajo_id, equipo_id, cantidad, situacion)
+select (select max(id) from public.trabajos where plan_id is null), e.id, 1, 'EN_TALLER' from public.equipos e where e.numero_serie = 'FIC-69-3';
+select pg_temp.como('00000000-0000-0000-0000-0000000069a1');
+set local role authenticated;
+insert into r select 'dos_of', count(*) || ',' || max(trabajos_abiertos) || ',' || bool_and(plan_id is null and vencimiento is null and prioridad is null and estado_plan is null)
+  from public.v_equipos_situacion v join public.equipos e on e.id = v.equipo_id where e.numero_serie = 'FIC-69-3';
+reset role;
+select pg_temp.como('00000000-0000-0000-0000-0000000069a3');
+set local role authenticated;
+insert into r select 'dos_asig', count(*) || ',' || max(trabajos_abiertos) || ',' || bool_and(plan_id is null and vencimiento is null and prioridad is null and estado_plan is null)
+  from public.v_equipos_situacion v join public.equipos e on e.id = v.equipo_id where e.numero_serie = 'FIC-69-3';
+reset role;
+select is((select v from r where n = 'dos_of'), '1,2,true', '30. dos reparaciones (Oficina): una sola fila, dos trabajos abiertos, sin plan ni vencimiento heredados');
+select is((select v from r where n = 'dos_asig'), '1,2,true', '31. dos reparaciones (técnico asignado): lo mismo');
 
 select * from finish();
 rollback;

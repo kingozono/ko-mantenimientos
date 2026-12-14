@@ -28,7 +28,8 @@ const RESULTADOS: Record<Accion, string[]> = {
 }
 
 export type ParadaHoja = {
-  numero: number
+  /** Número en la hoja: solo las paradas que se hacen hoy. Las aplazadas no gastan número (null), como en la pantalla. */
+  numero: number | null
   accion: string
   hora: string | null
   confirmacion: string
@@ -60,10 +61,13 @@ export type Hoja = {
 const hhmm = (iso: string) => new Date(iso).toLocaleTimeString('es-ES', { hour: '2-digit', minute: '2-digit', timeZone: 'Europe/Madrid' })
 const ddmmaaaa = (d: Date) => d.toLocaleDateString('es-ES', { day: '2-digit', month: '2-digit', year: 'numeric', timeZone: 'Europe/Madrid' })
 
-/** Lo que lleva la hoja, sin dibujar: la misma numeración y el mismo orden que la pantalla. */
-export function modeloHoja(ruta: Ruta, tecnico: string, copia: boolean, ahora = new Date()): Hoja {
-  const activas = ruta.paradas.filter((p) => p.confirmacion !== 'APLAZADA').length
-  const aplazadas = ruta.paradas.length - activas
+/** Lo que lleva la hoja, sin dibujar: la misma numeración y el mismo orden que la pantalla de la ruta (RutaDia): primero
+ *  las paradas que se hacen hoy, numeradas 1, 2, 3…, y al final las aplazadas, sin número. `aplazadasEnMovil` son las
+ *  paradas pospuestas en este móvil y aún sin enviar: la pantalla ya las trata como aplazadas, y la hoja también. */
+export function modeloHoja(ruta: Ruta, tecnico: string, copia: boolean, ahora = new Date(), aplazadasEnMovil: ReadonlySet<number> = new Set()): Hoja {
+  const aplazadaEfectiva = (p: Ruta['paradas'][number]) => p.confirmacion === 'APLAZADA' || aplazadasEnMovil.has(p.id)
+  const activas = ruta.paradas.filter((p) => !aplazadaEfectiva(p))
+  const aplazadas = ruta.paradas.length - activas.length
   return {
     fecha: ruta.fecha,
     titulo: `Hoja de ruta · ${fechaCorta(ruta.fecha)}`,
@@ -71,13 +75,13 @@ export function modeloHoja(ruta: Ruta, tecnico: string, copia: boolean, ahora = 
     origen: copia
       ? `Sin conexión: copia guardada a las ${hhmm(ruta.leida_en)}. Puede no estar al día.`
       : `Sacada de la app el ${ddmmaaaa(ahora)} a las ${hhmm(ahora.toISOString())}.`,
-    resumen: (activas === 1 ? '1 parada' : `${activas} paradas`) + (aplazadas ? ` (y ${aplazadas} aplazada${aplazadas > 1 ? 's' : ''})` : ''),
-    paradas: ruta.paradas.map((p, i) => ({
-      numero: i + 1,
+    resumen: (activas.length === 1 ? '1 parada' : `${activas.length} paradas`) + (aplazadas ? ` (y ${aplazadas} aplazada${aplazadas > 1 ? 's' : ''})` : ''),
+    paradas: [...activas, ...ruta.paradas.filter(aplazadaEfectiva)].map((p, i) => ({
+      numero: i < activas.length ? i + 1 : null,
       accion: ACCION_HOJA[p.accion],
       hora: p.cita_hora ? p.cita_hora.slice(0, 5) : null,
-      confirmacion: CONFIRMACION[p.confirmacion],
-      aplazada: p.confirmacion === 'APLAZADA',
+      confirmacion: CONFIRMACION[aplazadaEfectiva(p) ? 'APLAZADA' : p.confirmacion],
+      aplazada: aplazadaEfectiva(p),
       cliente: [p.cliente, p.centro].filter(Boolean).join(' · '),
       direccion: p.direccion || 'Sin dirección: llama a la oficina',
       telefono: p.telefono, telefono_movil: p.telefono_movil, contacto: p.contacto, ubicacion_equipos: p.ubicacion_equipos, horario: p.horario, comentario_tecnico: p.comentario_tecnico, plan_id: p.plan_id, equipos: p.equipos, notas: p.notas,
@@ -136,7 +140,7 @@ function resumen(doc: Doc, h: Hoja, y: number): number {
   texto(doc, 'CITAS DEL DÍA', M, y, { tam: 8, negrita: true, color: ROJO })
   y += 5
   for (const p of h.paradas) {
-    const fila = `${p.numero}.  ${p.hora ?? '--:--'}  ${p.accion}${p.aplazada ? ' (aplazada)' : ''}`
+    const fila = `${p.numero === null ? '-' : `${p.numero}.`}  ${p.hora ?? '--:--'}  ${p.accion}${p.aplazada ? ' (aplazada)' : ''}`
     texto(doc, fila, M, y, { tam: 9, negrita: !p.aplazada, color: p.aplazada ? GRIS : undefined })
     const alto = texto(doc, p.cliente, M + 72, y, { tam: 9, ancho: UTIL - 72, color: p.aplazada ? GRIS : undefined })
     y += Math.max(alto, 4.6)
@@ -191,7 +195,8 @@ function parada(doc: Doc, p: ParadaHoja, y0: number): number {
   const x = M + 4
   let y = y0 + 3
   doc.setFillColor(...(p.aplazada ? GRIS : ROJO)); doc.circle(x + 3, y + 3, 3.4, 'F')
-  texto(doc, String(p.numero), x + 3 - doc.getTextWidth(String(p.numero)) / 2 - 0.4, y + 0.9, { tam: 10, negrita: true, color: [255, 255, 255] })
+  const num = p.numero === null ? '-' : String(p.numero)
+  texto(doc, num, x + 3 - doc.getTextWidth(num) / 2 - 0.4, y + 0.9, { tam: 10, negrita: true, color: [255, 255, 255] })
   texto(doc, `${p.accion}${p.hora ? ` · ${p.hora}` : ''}`, x + 9, y, { tam: 12, negrita: true })
   doc.setFontSize(9)
   const conf = p.confirmacion.toUpperCase()

@@ -39,12 +39,27 @@ describe('Hoja de ruta: contenido', () => {
     expect(h.resumen).toBe('2 paradas (y 1 aplazada)')
     expect(h.origen).toBe('Sacada de la app el 02/12/2026 a las 08:10.')
     expect(h.paradas.map((p) => [p.numero, p.accion, p.hora, p.confirmacion])).toEqual([
-      [1, 'Recogida', '09:00', 'Confirmada'], [2, 'Entrega', '12:30', 'Sin confirmar'], [3, 'Mantenimiento en el centro', null, 'Aplazada: no ir'],
+      [1, 'Recogida', '09:00', 'Confirmada'], [2, 'Entrega', '12:30', 'Sin confirmar'], [null, 'Mantenimiento en el centro', null, 'Aplazada: no ir'],
     ])
     expect(h.paradas[0]).toMatchObject({ cliente: 'Cliente ficticio 9001 · Centro ficticio 01', equipos: '2 generadores', resultados: ['Recogido', 'Parcial', 'No se pudo', 'Aplazada'] })
     expect(h.paradas[1].resultados[0]).toBe('Entregado')
     expect(h.paradas[2]).toMatchObject({ aplazada: true, direccion: 'Sin dirección: llama a la oficina' })
     expect(nombreHoja('2026-12-02')).toBe('hoja-de-ruta-2026-12-02.pdf')
+  })
+
+  it('la aplazada va al final y sin número aunque la oficina la dejara en medio: como la pantalla', () => {
+    const r: Ruta = { ...RUTA, paradas: [parada(1, { cita_hora: '09:00:00' }), parada(2, { confirmacion: 'APLAZADA' }), parada(3, { accion: 'ENTREGA', cita_hora: '12:30:00' })] }
+    const h = modeloHoja(r, 'Técnico ficticio', false, new Date('2026-12-02T07:10:00Z'))
+    expect(h.resumen).toBe('2 paradas (y 1 aplazada)')
+    expect(h.paradas.map((p) => [p.numero, p.accion, p.aplazada])).toEqual([[1, 'Recogida', false], [2, 'Entrega', false], [null, 'Recogida', true]])
+  })
+
+  it('una parada pospuesta en el móvil y aún sin enviar ya cuenta como aplazada, igual que en la pantalla', () => {
+    const h = modeloHoja(RUTA, 'Técnico ficticio', false, new Date('2026-12-02T07:10:00Z'), new Set([1]))
+    expect(h.resumen).toBe('1 parada (y 2 aplazadas)')
+    expect(h.paradas.map((p) => [p.numero, p.aplazada, p.confirmacion])).toEqual([
+      [1, false, 'Sin confirmar'], [null, true, 'Aplazada: no ir'], [null, true, 'Aplazada: no ir'],
+    ])
   })
 
   it('parada de presupuesto: etiqueta propia y sus resultados (Visitado, No se pudo, Aplazada)', () => {
@@ -61,7 +76,7 @@ describe('Hoja de ruta: contenido', () => {
     const b = await pdfHoja(modeloHoja(RUTA, 'Técnico ficticio', false))
     expect(b.type).toBe('application/pdf')
     const t = await textoPdf(b)
-    for (const x of ['CITAS DEL DÍA', '1.  09:00  Recogida', '2.  12:30  Entrega', '3.  --:--  Mantenimiento en el centro (aplazada)',
+    for (const x of ['CITAS DEL DÍA', '1.  09:00  Recogida', '2.  12:30  Entrega', '-  --:--  Mantenimiento en el centro (aplazada)',
       'Cliente ficticio 9001 · Centro ficticio 01', 'Calle Ficticia 1, 00001 Municipio ficticio', 'Tel. 000 000 001 · Contacto: Persona ficticia',
       'Plan 9001-01-01 · Equipos: 2 generadores', 'Nota: Dejar en recepción', 'CONFIRMADA', 'APLAZADA: NO IR',
       'Llegada', 'Salida', 'Recogido', 'Entregado', 'Equipos (nº de serie)', 'Observaciones', 'Nombre y firma de quien atiende',

@@ -13,6 +13,7 @@ import { JustificantesTrabajo } from '../componentes/JustificantesTrabajo'
 import { RecuperarJustificante } from '../componentes/RecuperarJustificante'
 import { marcarPendiente, quitarPendiente, textoFalloJustificante } from '../lib/cola/justificantePendiente'
 import { useCola } from '../lib/cola/ProveedorCola'
+import { SaltoTrasConfirmar } from '../componentes/SiguienteParada'
 import { TEXTO_ESTADO, type Anotacion } from '../lib/cola/tipos'
 import { haceDeTecnico, useSesion } from '../lib/sesion'
 import { hoyEnEspana } from '../lib/salidas'
@@ -68,6 +69,7 @@ function PantallaEntrega({ cliente, trabajoId, usuarioId, soloEntregar = false, 
   const [firmaSel, setFirmaSel] = useState<TrabajoEntrega['filas']>([])
   const [estado, setEstado] = useState<Estado>({ tipo: 'cargando' })
   const [aviso, setAviso] = useState<string | null>(null)
+  const [saltoOk, setSaltoOk] = useState(false)   // #301: solo tras confirmar la entrega
   const [error, setError] = useState<string | null>(null)
   const [ocupado, setOcupado] = useState(false)
   // Filas terminadas que NO se entregan ahora (por defecto se entregan todas).
@@ -142,13 +144,15 @@ function PantallaEntrega({ cliente, trabajoId, usuarioId, soloEntregar = false, 
   const selCambiada = firmando && firmaSel.some((f) => !terminadas.some((t) => t.id === f.id))
   const sinCantidad = trabajo != null && trabajo.alcance == null
 
-  async function hacer(f: () => Promise<unknown>, ok: string) {
+  async function hacer(f: () => Promise<unknown>, ok: string, salto = false) {
     setOcupado(true)
     setError(null)
     setAviso(null)
+    setSaltoOk(false)
     try {
       await f()
       setAviso(ok)
+      if (salto) setSaltoOk(true)
     } catch (e) {
       setError((e as Error).message)
     } finally {
@@ -175,7 +179,7 @@ function PantallaEntrega({ cliente, trabajoId, usuarioId, soloEntregar = false, 
         await anotarJustificante({ ...datos, motivo, vistos, texto: textoAcreditado('Justificante de entrega') }, firma, `Justificante de entrega (${firma ? 'firmado' : 'sin firma'}) · ${etiqueta}`)
       } catch (e) { throw new Error(textoFalloJustificante('ENTREGA', e)) }
       quitarPendiente(op)
-    }, `Entrega anotada${firma ? ' con la firma del cliente' : ' sin firma'}. Se envía sola en cuanto haya cobertura.`)
+    }, `Entrega anotada${firma ? ' con la firma del cliente' : ' sin firma'}. Se envía sola en cuanto haya cobertura.`, true)
   }
 
   // #322: sin firma disponible en el servidor, la entrega se anota como siempre (siempre con las filas elegidas).
@@ -186,6 +190,7 @@ function PantallaEntrega({ cliente, trabajoId, usuarioId, soloEntregar = false, 
       () => anotar('trabajo_entregar', { trabajo_id: trabajoId, fecha: fechaEntrega, filas: aEntregar.map((f) => f.id), ...(paradaId ? { parada_id: paradaId } : {}) },
         `Entrega (${n} ${n === 1 ? 'equipo' : 'equipos'}${fechaEntrega !== hoyEnEspana() ? `, ${fechaCortaIso(fechaEntrega)}` : ''}) · ${etiqueta}`),
       'Entrega anotada. Se envía sola en cuanto haya cobertura.',
+      true,
     )
   }
 
@@ -231,6 +236,7 @@ function PantallaEntrega({ cliente, trabajoId, usuarioId, soloEntregar = false, 
         </p>
       )}
       {aviso && <p className="aviso-linea" role="status">{aviso}</p>}
+      {saltoOk && <SaltoTrasConfirmar usuarioId={usuarioId} confirmadaId={paradaId} anotaciones={anotaciones} />}
       {error && <p className="error" role="alert">{error}</p>}
       {rechazadas.map((a) => (
         <p key={a.clave} className="error pequeno">No se aplicó «{a.descripcion.split(' · ')[0]}»: {a.ultimo_error}</p>

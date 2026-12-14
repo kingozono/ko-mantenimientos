@@ -24,9 +24,9 @@ function progresoDe(p: ParadaSig): ProgresoParada | undefined {
 }
 
 /** `anotada`: ¿hay una operación de esta parada anotada en el móvil y sin enviar? */
-export function situacionSig(p: ParadaSig, anotada: (p: ParadaSig) => boolean = () => false): SituacionSig {
+export function situacionSig(p: ParadaSig, anotada: (p: ParadaSig) => boolean = () => false, aplazadaEnMovil: (p: ParadaSig) => boolean = () => false): SituacionSig {
   if (p.cancelada_en) return 'CANCELADA'
-  if (p.confirmacion === 'APLAZADA') return 'APLAZADA'
+  if (p.confirmacion === 'APLAZADA' || aplazadaEnMovil(p)) return 'APLAZADA'
   if (p.accion === 'RECOGIDA' || p.accion === 'ENTREGA') {
     const e = estadoRegistroParada(p.accion, progresoDe(p), anotada(p))
     if (e.tipo === 'registrada') return e.completa ? 'HECHA' : 'EMPEZADA'
@@ -43,6 +43,8 @@ export type ContextoSalto = {
   /** efectiva: anotada o registrada sin error. fallida: la operación lanzó error. ninguna: aún no se confirmó. */
   confirmacion: 'efectiva' | 'fallida' | 'ninguna'
   anotada?: (p: ParadaSig) => boolean
+  /** Parada pospuesta en este móvil y aún sin resolver (anotación `parada_posponer`): cuenta como aplazada, igual que en la Ruta. */
+  aplazadaEnMovil?: (p: ParadaSig) => boolean
 }
 
 export type Salto =
@@ -53,12 +55,13 @@ export type Salto =
 export function saltoTrasConfirmar(paradas: readonly ParadaSig[], ctx: ContextoSalto): Salto {
   if (ctx.confirmacion !== 'efectiva') return { tipo: 'sin_salto', motivo: 'sin_confirmacion_efectiva' }
   const anotada = ctx.anotada ?? (() => false)
+  const aplazadaEnMovil = ctx.aplazadaEnMovil ?? (() => false)
   const actual = ctx.confirmadaId == null ? undefined : paradas.find((p) => p.id === ctx.confirmadaId)
   if (!actual) return { tipo: 'sin_salto', motivo: 'sin_parada' }
-  const s = situacionSig(actual, anotada)
+  const s = situacionSig(actual, anotada, aplazadaEnMovil)
   if (s === 'CANCELADA' || s === 'APLAZADA') return { tipo: 'sin_salto', motivo: 'cita_no_activa' }
   const resto = paradas.filter((p) => p.id !== actual.id)
-  const sit = resto.map((p) => ({ p, s: situacionSig(p, anotada) }))
+  const sit = resto.map((p) => ({ p, s: situacionSig(p, anotada, aplazadaEnMovil) }))
   const sig = sit.filter((x) => x.s === 'PENDIENTE').sort((a, b) => a.p.orden - b.p.orden || a.p.id - b.p.id)[0]
   if (sig) return { tipo: 'siguiente', parada: sig.p }
   const n = (x: SituacionSig) => sit.filter((y) => y.s === x).length
@@ -86,5 +89,16 @@ export function anotadaEnCola(anotaciones: readonly AnotacionMinima[]): (p: { ac
     const operacion = OPERACION_DE_ACCION[p.accion]
     return operacion !== undefined && p.trabajo_id != null
       && anotaciones.some((x) => x.operacion === operacion && x.estado === 'PENDIENTE' && Number(x.args.trabajo_id) === p.trabajo_id)
+  }
+}
+
+type AnotacionPosponer = { operacion: string; estado: string; args: Record<string, unknown> }
+
+/** Mismo criterio que la Ruta (`RutaDia.aplazadaEfectiva`): una parada con una anotación `parada_posponer` en la cola cuenta como
+ *  aplazada mientras esa anotación no esté RECHAZADA (pendiente, registrada o en conflicto). */
+export function aplazadaEnCola(anotaciones: readonly AnotacionPosponer[]): (p: { id: number }) => boolean {
+  return (p) => {
+    const a = anotaciones.find((x) => x.operacion === 'parada_posponer' && Number(x.args.parada_id) === p.id)
+    return a != null && a.estado !== 'RECHAZADA'
   }
 }

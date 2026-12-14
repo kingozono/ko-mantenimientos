@@ -11,11 +11,12 @@ const par = (id: number, orden: number, o: Partial<Parada> = {}): Parada => ({
 const ver = (paradas: Parada[], extra: object = {}) => render(<MemoryRouter><SiguienteParada paradas={paradas} fecha="2026-12-14" confirmadaId={1} confirmacion="efectiva" {...extra} /></MemoryRouter>)
 
 describe('SiguienteParada', () => {
-  it('con la parada siguiente muestra Navegar, Ver mapa, Llamar y Llamar al móvil como enlaces, sin botones que escriban', () => {
+  it('con la parada siguiente muestra Llamar y Llamar al móvil como enlaces, sin botones que escriban y SIN Navegar ni Ver mapa (pendiente de Administración)', () => {
     ver([par(1, 1), par(2, 2)])
     expect(screen.getByRole('region', { name: 'Siguiente parada' })).toBeTruthy()
-    expect(screen.getByRole('link', { name: /Navegar/ }).getAttribute('href')).toContain('/maps/dir/')
-    expect(screen.getByRole('link', { name: 'Ver mapa' }).getAttribute('href')).toContain('/maps/search/')
+    expect(screen.queryByRole('link', { name: /Navegar/ })).toBeNull()
+    expect(screen.queryByRole('link', { name: 'Ver mapa' })).toBeNull()
+    expect(document.querySelector('a[href*="google"], a[href*="maps"]')).toBeNull()
     expect(screen.getByRole('link', { name: /Llamar$/ }).getAttribute('href')).toBe('tel:000000001')
     expect(screen.getByRole('link', { name: 'Llamar al móvil' }).getAttribute('href')).toBe('tel:055000001')
     expect(screen.queryAllByRole('button')).toHaveLength(0)

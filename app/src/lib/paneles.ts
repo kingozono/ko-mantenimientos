@@ -28,12 +28,16 @@ export async function leerPanel(cliente: SupabaseClient): Promise<Panel | null> 
   return filas[0] ?? null
 }
 
-/** Planes con un conflicto por decidir (para ir a su ficha desde el panel). */
-export async function leerConflictos(cliente: SupabaseClient): Promise<{ plan_id: string; n: number }[]> {
-  const filas = (comprobar(await cliente.from('v_conflictos_abiertos').select('plan_id').order('plan_id')) ?? []) as { plan_id: string }[]
-  const n = new Map<string, number>()
-  for (const f of filas) n.set(f.plan_id, (n.get(f.plan_id) ?? 0) + 1)
-  return [...n.entries()].map(([plan_id, k]) => ({ plan_id, n: k }))
+/**
+ * Planes con un conflicto por decidir (para ir a su ficha desde el panel).
+ * #403: si un conflicto llega sin plan (hoy no ocurre: los conflictos son de planes), se cuenta aparte con `plan_id`
+ * null, al final; nunca como un plan llamado «null».
+ */
+export async function leerConflictos(cliente: SupabaseClient): Promise<{ plan_id: string | null; n: number }[]> {
+  const filas = (comprobar(await cliente.from('v_conflictos_abiertos').select('plan_id').order('plan_id')) ?? []) as { plan_id: string | null }[]
+  const n = new Map<string | null, number>()
+  for (const f of filas) { const k = f.plan_id || null; n.set(k, (n.get(k) ?? 0) + 1) }
+  return [...n.entries()].map(([plan_id, k]) => ({ plan_id, n: k })).sort((a, b) => compararPlan(a.plan_id, b.plan_id))
 }
 
 // ----------------------------------------------------------------------------- situación de los equipos

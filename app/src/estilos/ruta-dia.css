@@ -7,6 +7,7 @@
 /* Aplazada: sin transparencia (el texto seguiría por debajo de 4,5:1); fondo gris, borde discontinuo y su insignia. */
 .parada.aplazada { background: var(--color-fondo); border-style: dashed; border-color: var(--color-borde-fuerte); }
 .parada.aplazada .parada-num { background: var(--color-neutro-fondo); color: var(--color-neutro); }
+.paradas-separador { font-size: 0.8125rem; font-weight: var(--peso-titulo); letter-spacing: 0.08em; text-transform: uppercase; color: var(--color-texto); margin-top: var(--esp-2); }
 .parada-cabeza { display: flex; gap: var(--esp-3); align-items: flex-start; }
 .parada-num {
   flex: none; width: 2.25rem; height: 2.25rem; border-radius: 999px; background: var(--color-tinta); color: #fff;

@@ -1,6 +1,6 @@
 // Pantalla del técnico: ruta del día. Pensada para el móvil y una mano: tarjetas grandes, botones
 // de 48 px abajo de cada tarjeta y lo importante arriba (orden, acción, hora y cliente).
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { Fragment, useCallback, useEffect, useRef, useState } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
 import type { SupabaseClient } from '@supabase/supabase-js'
 import { sumarDias } from '../lib/fechas'
@@ -28,6 +28,7 @@ const CONFIRMACION: Record<string, { texto: string; tono: TonoInsignia }> = {
   CONFIRMADA: { texto: 'Confirmada', tono: 'ok' },
   SIN_RESPUESTA: { texto: 'Sin respuesta', tono: 'aviso' },
   APLAZADA: { texto: 'Aplazada', tono: 'neutra' },
+  PENDIENTE: { texto: 'Sin confirmar', tono: 'neutra' },
 }
 
 // Cada estado lleva de quién y de qué día es: solo se pinta si coincide con el usuario y la fecha
@@ -148,6 +149,8 @@ export function RutaDia({ cliente, usuarioId, tecnico = '', etiqueta = 'Tu ruta'
     return p.confirmacion === 'APLAZADA' || (a != null && a.estado !== 'RECHAZADA')
   }
   const activas = ruta.paradas.filter((p) => !aplazadaEfectiva(p))
+  // Las aplazadas no se hacen hoy: van al final, aparte, y no gastan número. El resto sigue el orden de la oficina.
+  const ordenadas = [...activas, ...ruta.paradas.filter((p) => aplazadaEfectiva(p))]
   return (
     <section className="ruta">
       <div className="titulo-con-accion">
@@ -175,15 +178,17 @@ export function RutaDia({ cliente, usuarioId, tecnico = '', etiqueta = 'Tu ruta'
         <>
           <p className="suave">{activas.length === 1 ? '1 parada' : `${activas.length} paradas`}{activas.length !== ruta.paradas.length ? ` (y ${ruta.paradas.length - activas.length} aplazada)` : ''}</p>
           <ol className="paradas">
-            {ruta.paradas.map((p, i) => {
+            {ordenadas.map((p, i) => {
               const aplazada = aplazadaEfectiva(p)
               const mapa = enlaceMapas(p.direccion)
               const tel = enlaceTelefono(p.telefono)
               const movil = enlaceTelefono(p.telefono_movil)
               return (
-                <li key={p.id} className={`parada${aplazada ? ' aplazada' : ''}`} aria-label={`Parada ${i + 1}`}>
+                <Fragment key={p.id}>
+                {aplazada && i === activas.length && <li className="paradas-separador" role="presentation">Aplazadas: hoy no se hacen</li>}
+                <li className={`parada${aplazada ? ' aplazada' : ''}`} aria-label={aplazada ? 'Parada aplazada' : `Parada ${i + 1}`}>
                   <div className="parada-cabeza">
-                    <span className="parada-num" aria-hidden="true">{i + 1}</span>
+                    <span className="parada-num" aria-hidden="true">{aplazada ? '–' : i + 1}</span>
                     <div>
                       <div className="parada-accion">
                         <span>{ACCION[p.accion]}{p.cita_hora ? ` · ${p.cita_hora.slice(0, 5)}` : ''}</span>
@@ -242,11 +247,12 @@ export function RutaDia({ cliente, usuarioId, tecnico = '', etiqueta = 'Tu ruta'
                         ? <p className="suave pequeno">Salida cerrada: no hay nada que registrar aquí.</p>
                         : <BotonesTrabajo parada={p} anotadas={anotadasDeTrabajo} />
                     )}
-                    {mapa && <a className="boton secundario" href={mapa} target="_blank" rel="noopener noreferrer"><Icono nombre="ruta" />Cómo llegar</a>}
+                    {mapa && <a className="boton secundario" href={mapa} target="_blank" rel="noopener noreferrer"><Icono nombre="navegar" />Cómo llegar</a>}
                     {tel && <a className="boton secundario" href={tel}><Icono nombre="telefono" />Llamar</a>}
                     {movil && <a className="boton secundario" href={movil}><Icono nombre="telefono" />{tel ? 'Llamar al móvil' : 'Llamar'}</a>}
                   </div>
                 </li>
+                </Fragment>
               )
             })}
           </ol>

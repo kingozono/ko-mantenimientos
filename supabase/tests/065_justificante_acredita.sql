@@ -1,10 +1,11 @@
 -- #322 (turno de Dot, 14/12): qué acredita cada acto de firma y la unidad real de cada línea entregada.
 -- Recogida: TRASLADO y, solo en un mantenimiento con el texto aprobado aceptado, ENCARGO. Entrega: DEVOLUCION y, por línea,
--- MISMO equipo recogido, EQUIVALENTE revisado (con el que se recogió) o SIN_CONSTANCIA. Solo datos ficticios 9001.
+-- MISMO equipo recogido, EQUIVALENTE revisado (con el que se recogió) o SIN_CONSTANCIA. Solo la FIRMA acredita: un
+-- justificante «Sin firma» deja constancia y motivo, sin acreditar nada. Solo datos ficticios 9001.
 begin;
 create extension if not exists pgtap with schema extensions;
 do $$ begin perform set_config('komto.hoy_pruebas', '2026-12-20', true); end $$;
-select plan(14);
+select plan(16);
 
 insert into auth.users(id) values ('00000000-0000-0000-0000-000000065a01');
 insert into public.usuarios(id, nombre, rol) values ('00000000-0000-0000-0000-000000065a01', 'Técnico ficticio', 'tecnico');
@@ -32,6 +33,11 @@ insert into public.trabajo_equipos(trabajo_id, cantidad) select v, 1 from k wher
 insert into k select 'fr', id from public.trabajo_equipos where trabajo_id = (select v from k where n='tr');
 create function pg_temp.k(p text) returns bigint language sql as $$ select v from k where n = p $$;
 
+-- Firmas ya subidas al depósito (como las sube el móvil antes de registrar el justificante).
+insert into storage.objects(bucket_id, name)
+select 'firmas', pg_temp.k(t) || '/' || c || '.png' from (values ('tm','00000000-0000-4000-8000-000000065f01'),
+  ('tr','00000000-0000-4000-8000-000000065f02'), ('tm','00000000-0000-4000-8000-000000065f04')) x(t, c);
+create function pg_temp.ruta(t text, c text) returns text language sql as $$ select pg_temp.k(t) || '/' || c || '.png' $$;
 select set_config('request.jwt.claims', '{"sub":"00000000-0000-0000-0000-000000065a01","role":"authenticated"}', true);
 set local role authenticated;
 -- Recogida del mantenimiento (4 filas) con el texto aprobado; recogida de la reparación con un texto; y una
@@ -46,10 +52,11 @@ select public.fn_movil_enviar('00000000-0000-4000-8000-000000065e02', 'trabajo_r
     jsonb_build_object('fila', pg_temp.k('fr'), 'cantidad', 1))),
   now(), '00000000-0000-0000-0000-000000065a01');
 insert into k values ('jm', public.fn_justificante_registrar('00000000-0000-4000-8000-000000065f01', '00000000-0000-4000-8000-000000065e01',
-  array[pg_temp.k('f1'), pg_temp.k('f2'), pg_temp.k('f3'), pg_temp.k('f4')], 4, null, 'El cliente no está', null, 'MOVIL', null,
+  array[pg_temp.k('f1'), pg_temp.k('f2'), pg_temp.k('f3'), pg_temp.k('f4')], 4,
+  pg_temp.ruta('tm', '00000000-0000-4000-8000-000000065f01'), null, null, 'MOVIL', null,
   'Texto aprobado de recogida de mantenimiento (ficticio en la prueba).'));
 insert into k values ('jr', public.fn_justificante_registrar('00000000-0000-4000-8000-000000065f02', '00000000-0000-4000-8000-000000065e02',
-  array[pg_temp.k('fr')], 1, null, 'El cliente no está', null, 'MOVIL', null, 'Un texto cualquiera'));
+  array[pg_temp.k('fr')], 1, pg_temp.ruta('tr', '00000000-0000-4000-8000-000000065f02'), null, null, 'MOVIL', null, 'Un texto cualquiera'));
 reset role;
 
 select is((select acredita from public.justificantes where id = pg_temp.k('jm')), array['TRASLADO', 'ENCARGO'],
@@ -70,8 +77,10 @@ select public.fn_movil_enviar('00000000-0000-4000-8000-000000065e03', 'trabajo_r
 insert into k values ('js', public.fn_justificante_registrar('00000000-0000-4000-8000-000000065f03', '00000000-0000-4000-8000-000000065e03',
   array[pg_temp.k('f5')], 1, null, 'El cliente no está', null, 'MOVIL', null, null));
 reset role;
-select is((select acredita from public.justificantes where id = pg_temp.k('js')), array['TRASLADO'],
-  '4. recogida de mantenimiento sin texto aceptado: solo traslado');
+select is((select acredita from public.justificantes where id = pg_temp.k('js')), '{}'::text[],
+  '4. «Sin firma»: no acredita consentimiento ni encargo');
+select is((select motivo_sin_firma || ' · ' || jsonb_array_length(equipos) from public.justificantes where id = pg_temp.k('js')),
+  'El cliente no está · 1', '4b. pero deja constancia del movimiento (su equipo) y conserva el motivo');
 
 -- En el taller: la fila 2 se entrega con otro equipo revisado (e4); la fila 3 tuvo un intercambio (sale e6, retirado e3);
 -- la fila 4 se identificó después de recogerla (e5): no consta qué unidad se recogió.
@@ -83,7 +92,8 @@ update public.trabajo_equipos set situacion = 'TERMINADO', terminado_en = date '
 select public.fn_trabajo_entregar('00000000-0000-4000-8000-000000065e04', pg_temp.k('tm'), date '2026-12-20',
   array[pg_temp.k('f1'), pg_temp.k('f2'), pg_temp.k('f3'), pg_temp.k('f4')], '00000000-0000-0000-0000-000000065a01', 'MOVIL');
 insert into k values ('je', public.fn_justificante_registrar('00000000-0000-4000-8000-000000065f04', '00000000-0000-4000-8000-000000065e04',
-  array[pg_temp.k('f1'), pg_temp.k('f2'), pg_temp.k('f3'), pg_temp.k('f4')], 4, null, 'El cliente no está',
+  array[pg_temp.k('f1'), pg_temp.k('f2'), pg_temp.k('f3'), pg_temp.k('f4')], 4,
+  pg_temp.ruta('tm', '00000000-0000-4000-8000-000000065f04'), null,
   '00000000-0000-0000-0000-000000065a01', 'MOVIL', null, null));
 create temp view lin as
   select (x ->> 'id')::bigint as fila, x ->> 'entrega' as entrega, (x ->> 'recogido_equipo_id')::bigint as recogido,
@@ -103,8 +113,11 @@ select is((select entrega from lin where fila = pg_temp.k('f4')), 'SIN_CONSTANCI
   '12. fila 4: identificada después de recogerla; no se afirma que sea la misma');
 -- Reintento idéntico: el mismo justificante, sin duplicar ni recalcular.
 select is(public.fn_justificante_registrar('00000000-0000-4000-8000-000000065f04', '00000000-0000-4000-8000-000000065e04',
-  array[pg_temp.k('f1'), pg_temp.k('f2'), pg_temp.k('f3'), pg_temp.k('f4')], 4, null, 'El cliente no está',
+  array[pg_temp.k('f1'), pg_temp.k('f2'), pg_temp.k('f3'), pg_temp.k('f4')], 4,
+  pg_temp.ruta('tm', '00000000-0000-4000-8000-000000065f04'), null,
   '00000000-0000-0000-0000-000000065a01', 'MOVIL', null, null), pg_temp.k('je'), '13. reintento: el mismo justificante');
 select is((select count(*)::int from public.justificantes), 4, '14. un justificante por operación');
+select is((select detalle_equipos from public.justificantes where id = pg_temp.k('je')), 'OPERACION',
+  '15. los equipos son los de esa operación');
 select * from finish();
 rollback;

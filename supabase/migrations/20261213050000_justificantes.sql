@@ -40,11 +40,15 @@ create table public.justificantes (
   -- #322: lo que movió de verdad la recogida (su evento), para cruzarlo con lo firmado. Null: entrega o anterior.
   equipos_movidos   jsonb,
   texto_aceptado    text check (texto_aceptado is null or length(texto_aceptado) between 1 and 2000),
-  -- #322 (turno de Dot, 14/12): qué acredita ese acto de firma, sin textos nuevos. Recogida: TRASLADO (autoriza llevarse
-  -- los equipos indicados) y, solo si es un mantenimiento con el texto aprobado aceptado, ENCARGO (el pedido de
-  -- renovación de ese texto). Entrega: DEVOLUCION; cada línea dice si es el MISMO equipo recogido o un EQUIVALENTE.
+  -- #322 (turno de Dot, 14/12): qué acredita la FIRMA, sin textos nuevos. Solo un justificante firmado acredita algo:
+  -- recogida = TRASLADO (autoriza llevarse los equipos indicados) y, solo en un mantenimiento con el texto aprobado
+  -- aceptado, ENCARGO (el pedido de renovación de ese texto); entrega = DEVOLUCION. «Sin firma» deja constancia del
+  -- movimiento y de su motivo, pero no acredita consentimiento ni encargo (acredita vacío).
   acredita          text[] not null default '{}'
                     check (acredita <@ array['TRASLADO', 'ENCARGO', 'DEVOLUCION']::text[]),
+  -- De dónde salen los equipos: OPERACION (los de ESA recogida o entrega: los del móvil o los de su evento, aunque la
+  -- lista esté vacía) o SIN_DETALLE (recogida antigua sin detalle: no se atribuyen los equipos del plan; lista vacía).
+  detalle_equipos   text not null default 'OPERACION' check (detalle_equipos in ('OPERACION', 'SIN_DETALLE')),
   creado_por        uuid not null references public.usuarios (id),
   creado_en         timestamptz not null default now(),
   check ((firmado and ruta_storage is not null and motivo_sin_firma is null)
@@ -215,6 +219,7 @@ declare
   v_motivo  text := nullif(trim(coalesce(p_motivo, '')), '');
   v_vistos  jsonb;
   v_acredita text[];
+  v_detalle text := 'OPERACION';
 begin
   if p_texto is not null and length(btrim(p_texto)) > 2000 then
     raise exception 'El texto del justificante es demasiado largo';
@@ -313,18 +318,17 @@ begin
                   and (te.anulado or te.situacion <> 'ENTREGADO' or te.entregado_en is distinct from v_fecha)) then
       raise exception 'Los equipos del justificante no coinciden con los de esa entrega';
     end if;
-  elsif cardinality(v_filas) = 0 and jsonb_typeof(v_ev.datos -> 'equipos') = 'array'
-        and jsonb_array_length(v_ev.datos -> 'equipos') > 0 then
+  elsif cardinality(v_filas) = 0 and jsonb_typeof(v_ev.datos -> 'equipos') = 'array' then
     -- Recogida sin filas del móvil: las que movió ESA recogida (su evento), no las de otra recogida del trabajo.
     select coalesce(array_agg(distinct te.id order by te.id), '{}') into v_filas
       from jsonb_array_elements(v_ev.datos -> 'equipos') x
       join public.trabajo_equipos te on te.id = (x ->> 'fila')::bigint and te.trabajo_id = v_trabajo;
   elsif cardinality(v_filas) = 0 then
-    -- Recogida sin filas del móvil y sin detalle en su evento (recogidas antiguas): las filas vigentes del trabajo.
+    -- Recogida sin filas del móvil y sin detalle en su evento (recogidas antiguas): no se sabe qué movió. No se
+    -- atribuyen los equipos del plan o del trabajo: lista vacía y SIN_DETALLE (antes se tomaban todas las filas).
     -- Con filas del móvil se guardan EXACTAMENTE esas (las que se enseñaron al firmar), aunque la ficha haya cambiado
     -- antes de sincronizar (P1 de revisión sobre 5bfaf38); ya se ha comprobado que son de este trabajo.
-    select coalesce(array_agg(te.id order by te.id), '{}') into v_filas
-      from public.trabajo_equipos te where te.trabajo_id = v_trabajo and not te.anulado;
+    v_detalle := 'SIN_DETALLE';
   end if;
 
   -- La unidad real de cada línea (equipo, modelo y serie). En una entrega, además, si es el MISMO equipo que se recogió
@@ -354,7 +358,8 @@ begin
          and x ->> 'equipo_id' ~ '^[0-9]{1,18}$'
        order by ev.id desc limit 1) r on true
    where te.id = any (v_filas);
-  v_acredita := case when v_tipo = 'ENTREGA' then array['DEVOLUCION']
+  v_acredita := case when p_ruta is null then '{}'::text[]          -- sin firma: constancia y motivo, nada acreditado
+                     when v_tipo = 'ENTREGA' then array['DEVOLUCION']
                      when nullif(btrim(p_texto), '') is not null
                           and exists (select 1 from public.trabajos t where t.id = v_trabajo and t.tipo = 'MANTENIMIENTO')
                        then array['TRASLADO', 'ENCARGO']
@@ -370,9 +375,9 @@ begin
   end if;
 
   insert into public.justificantes (clave_operacion, operacion_clave, tipo, trabajo_id, fecha, firmado, ruta_storage,
-                                    motivo_sin_firma, cantidad_firmada, equipos, equipos_vistos, equipos_movidos, texto_aceptado, acredita, creado_por)
+                                    motivo_sin_firma, cantidad_firmada, equipos, equipos_vistos, equipos_movidos, texto_aceptado, acredita, detalle_equipos, creado_por)
   values (p_clave, p_operacion, v_tipo, v_trabajo, v_fecha, p_ruta is not null, p_ruta, v_motivo, p_cantidad,
-          v_equipos, v_vistos, case when v_tipo = 'RECOGIDA' then v_ev.datos -> 'equipos' end, nullif(btrim(p_texto), ''), v_acredita, v_quien.autor)
+          v_equipos, v_vistos, case when v_tipo = 'RECOGIDA' then v_ev.datos -> 'equipos' end, nullif(btrim(p_texto), ''), v_acredita, v_detalle, v_quien.autor)
   returning * into v_j;
 
   perform public.fn_evento_registrar(

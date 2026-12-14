@@ -404,6 +404,10 @@ describe('#320 · justificante de la entrega', () => {
         equipos_vistos: [{ texto: 'Generador ficticio A · nº FIC-0001', cantidad: 1, equipo_id: 11 }, { texto: 'Sin identificar', cantidad: 2 }],
         equipos: [{ id: 1, equipo_id: 11, modelo: 'Generador ficticio A', numero_serie: 'FIC-0001', cantidad: 1 },
                   { id: 2, equipo_id: 12, modelo: 'Generador ficticio A', numero_serie: 'FIC-0002', cantidad: 1 }] },
+      // Recogida antigua sin detalle: no se listan los equipos del plan.
+      { id: 7, trabajo_id: 71, tipo: 'RECOGIDA', fecha: '2026-11-30', firmado: false, ruta_storage: null,
+        motivo_sin_firma: 'El cliente no está', cantidad_firmada: 2, operacion_clave: 'a7', acredita: [], detalle_equipos: 'SIN_DETALLE',
+        equipos: [], equipos_movidos: null },
       { id: 3, trabajo_id: 99, tipo: 'ENTREGA', fecha: '2026-12-10', firmado: false, ruta_storage: null, motivo_sin_firma: 'Otro trabajo',
         cantidad_firmada: 1, operacion_clave: 'a3', equipos: [] },
       // #322 (dictamen R13 sobre f517ffe): recogida con lo que movió de verdad (su evento): se compara con eso.
@@ -440,6 +444,10 @@ describe('#320 · justificante de la entrega', () => {
     expect(entrega).toHaveTextContent('Generador ficticio A · nº FIC-0001 (equivalente revisado)')
     expect(recogida).toHaveTextContent('Acredita: traslado de los equipos y encargo de renovación (texto aceptado)')
     expect(recogidaMovida).not.toHaveTextContent('Acredita')
+    // #322 (Dot, 14/12): sin firma deja constancia y motivo, sin acreditar; lo movido se ve aparte del registro.
+    expect(recogidaMovida).toHaveTextContent('Sin firma: deja constancia del movimiento y del motivo; no acredita autorización ni encargo.')
+    expect(recogidaMovida).toHaveTextContent('Movido en esta recogida: 2 unidades')
+    expect(entrega).not.toHaveTextContent('Sin firma: deja constancia')
     expect(entrega).toHaveTextContent('Generador ficticio A · nº FIC-0001')
     expect(recogida).toHaveTextContent('Recogida del 01/12/2026 · sin firma: El cliente no está')
     expect(recogida).toHaveTextContent('El cliente vio 3 equipos; constan 2 en el registro.')
@@ -450,6 +458,9 @@ describe('#320 · justificante de la entrega', () => {
     expect(entrega).toHaveTextContent('los equipos identificados del registro no son los mismos que vio el cliente al firmar')
     expect(recogida).not.toHaveTextContent('no son los mismos')
     expect(lista).not.toHaveTextContent('Otro trabajo')
+    const antigua = within(lista).getAllByRole('listitem').find((li) => li.textContent?.includes('30/11/2026')) as HTMLElement
+    expect(antigua).toHaveTextContent('Recogida anterior sin detalle: no consta qué equipos movió')
+    expect(antigua).not.toHaveTextContent('El cliente vio 2 equipos')
     expect(within(recogida).queryByRole('button', { name: 'Ver firma' })).toBeNull()
     f.deposito.set('71/00000000-0000-4000-8000-0000000000b1.png', new Blob(['png'], { type: 'image/png' }))
     await userEvent.click(within(entrega).getByRole('button', { name: 'Ver firma' }))

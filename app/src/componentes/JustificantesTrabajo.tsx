@@ -17,7 +17,9 @@ type Justificante = { id: number; tipo: 'RECOGIDA' | 'ENTREGA'; fecha: string; f
   /** #322: lo que movió de verdad la recogida (su evento); null en entregas y en recogidas anteriores. */
   equipos_movidos?: { fila: number; equipo_id: number | null; cantidad: number }[] | null
   /** #322: qué acredita ese acto de firma (recogida: TRASLADO y, en mantenimiento con el texto aceptado, ENCARGO; entrega: DEVOLUCION). */
-  acredita?: ('TRASLADO' | 'ENCARGO' | 'DEVOLUCION')[] }
+  acredita?: ('TRASLADO' | 'ENCARGO' | 'DEVOLUCION')[]
+  /** #322: OPERACION (los equipos de esa operación) o SIN_DETALLE (recogida antigua: no consta qué movió). */
+  detalle_equipos?: 'OPERACION' | 'SIN_DETALLE' }
 type Carga = { tipo: 'cargando' } | { tipo: 'sin_tabla' } | { tipo: 'error'; mensaje: string } | { tipo: 'ok'; lista: Justificante[] }
 
 const TIPO = { RECOGIDA: 'Recogida', ENTREGA: 'Entrega' } as const
@@ -35,7 +37,7 @@ export function JustificantesTrabajo({ cliente, trabajoId }: { cliente: Supabase
     let vivo = true
     setCarga({ tipo: 'cargando' })
     cliente.from('justificantes')
-      .select('id, tipo, fecha, firmado, ruta_storage, motivo_sin_firma, cantidad_firmada, equipos, equipos_vistos, equipos_movidos, acredita, operacion_clave')
+      .select('id, tipo, fecha, firmado, ruta_storage, motivo_sin_firma, cantidad_firmada, equipos, equipos_vistos, equipos_movidos, acredita, detalle_equipos, operacion_clave')
       .eq('trabajo_id', trabajoId).order('id')
       .then(({ data, error }) => {
         if (!vivo) return
@@ -106,10 +108,18 @@ export function JustificantesTrabajo({ cliente, trabajoId }: { cliente: Supabase
                 {j.acredita && j.acredita.length > 0 && (
                   <div className="suave pequeno">Acredita: {j.acredita.map((a) => ACREDITA[a]).join(' y ')}</div>
                 )}
+                {!j.firmado && (
+                  <div className="suave pequeno">Sin firma: deja constancia del movimiento y del motivo; no acredita autorización ni encargo.</div>
+                )}
                 {j.equipos_vistos && j.equipos_vistos.length > 0 && (
                   <div className="pequeno">Lo que vio el cliente: {j.equipos_vistos.map((v) => `${v.texto}${v.cantidad > 1 ? ` × ${v.cantidad}` : ''}`).join('; ')}</div>
                 )}
-                <div className="suave pequeno">{j.equipos_vistos?.length ? 'En el registro: ' : ''}{j.equipos.map(textoEquipo).join('; ') || 'Sin equipos'}</div>
+                {j.detalle_equipos === 'SIN_DETALLE'
+                  ? <div className="suave pequeno">Recogida anterior sin detalle: no consta qué equipos movió (no se atribuyen los del plan).</div>
+                  : <div className="suave pequeno">{j.equipos_vistos?.length ? 'En el registro: ' : ''}{j.equipos.map(textoEquipo).join('; ') || 'Sin equipos'}</div>}
+                {movidos && (
+                  <div className="suave pequeno">Movido en esta recogida: {movidos.reduce((s, e) => s + (e.cantidad ?? 1), 0)} {movidos.reduce((s, e) => s + (e.cantidad ?? 1), 0) === 1 ? 'unidad' : 'unidades'}</div>
+                )}
                 {(() => {
                   // Identidad (revisión de 5bfaf38): los equipos identificados que vio el cliente frente a los del registro.
                   const vistos = new Set((j.equipos_vistos ?? []).map((v) => v.equipo_id).filter((x): x is number => x != null))
@@ -121,7 +131,7 @@ export function JustificantesTrabajo({ cliente, trabajoId }: { cliente: Supabase
                   const distintos = [...vistos].some((x) => !registro.has(x))
                   return distintos ? <p className="aviso-linea pequeno">Para información: los equipos identificados del registro no son los mismos que vio el cliente al firmar (por ejemplo, se entregó un equipo revisado equivalente).</p> : null
                 })()}
-                {suma !== j.cantidad_firmada && (
+                {j.detalle_equipos !== 'SIN_DETALLE' && suma !== j.cantidad_firmada && (
                   <p className="aviso-linea pequeno">El cliente vio {j.cantidad_firmada} {j.cantidad_firmada === 1 ? 'equipo' : 'equipos'}; {movidos ? `la recogida movió ${suma}` : `constan ${suma} en el registro`}.</p>
                 )}
                 {j.firmado && (firma == null

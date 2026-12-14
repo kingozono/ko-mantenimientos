@@ -5,6 +5,7 @@
 // Repositorio público: sin datos.
 import { hoyEnEspana } from './fechas'
 import type { SupabaseClient } from '@supabase/supabase-js'
+import { resumirEquipos, type EquiposDelTrabajo } from './trabajoEquipos'
 import { todas } from './vencimientos'
 import { pegatinaBuscada, serieCompacta } from './pegatina'
 
@@ -175,6 +176,10 @@ export type TrabajoAbierto = {
   alcance_vigente: number | null; pendientes: number | null; pendientes_entrega: number | null
   /** Cierre (#151): solo existen cuando la base de datos ya los da. */
   se_puede_cerrar?: boolean | null; motivo_no_cerrable?: string | null
+  /** «Tipo de SAT» del plan (#325): solo si la base de datos ya lo da; null = sin definir. */
+  modalidad_sat?: string | null
+  /** Dónde están los equipos del trabajo; ausente si no se han podido leer (no se inventa nada). */
+  equipos?: EquiposDelTrabajo
 }
 
 type FilaTrabajo = { id: number; plan_id: string; tipo: TrabajoAbierto['tipo']; donde_se_hace: TrabajoAbierto['donde_se_hace']
@@ -192,6 +197,20 @@ export async function leerTrabajosAbiertos(cliente: SupabaseClient): Promise<Tra
     cliente.from('usuarios').select('id, nombre'),
   ])
   const t = (comprobar(trabajos) ?? []) as unknown as FilaTrabajo[]
+  // Datos de apoyo (tipo de SAT del plan y situación de los equipos): si no se pueden leer, la lista sale igual, sin ellos.
+  const ids = t.map((x) => x.id), planesIds = [...new Set(t.map((x) => x.plan_id).filter(Boolean))]
+  const [eqs, mods] = await Promise.all([
+    ids.length ? cliente.from('trabajo_equipos').select('trabajo_id, cantidad, situacion').in('trabajo_id', ids).eq('anulado', false) : Promise.resolve({ data: [], error: null }),
+    planesIds.length ? cliente.from('planes').select('id, modalidad_sat').in('id', planesIds) : Promise.resolve({ data: [], error: null }),
+  ])
+  const porTrabajo = new Map<number, { cantidad: number | null; situacion: string }[]>()
+  if (!eqs.error && Array.isArray(eqs.data)) {
+    for (const f of eqs.data as { trabajo_id: number; cantidad: number | null; situacion: string }[]) {
+      porTrabajo.set(Number(f.trabajo_id), [...(porTrabajo.get(Number(f.trabajo_id)) ?? []), f])
+    }
+  }
+  const modalidad = !mods.error && Array.isArray(mods.data)
+    ? new Map((mods.data as { id: string; modalidad_sat: string | null }[]).map((m) => [m.id, m.modalidad_sat ?? null])) : null
   const p = new Map(((comprobar(progreso) ?? []) as Progreso[]).map((x) => [x.trabajo_id, x]))
   // Sin poder leer nombres, el trabajo sigue saliendo (con «Técnico asignado»).
   const nombres = new Map(((usuarios.error ? [] : usuarios.data ?? []) as { id: string; nombre: string }[]).map((u) => [u.id, u.nombre]))
@@ -201,6 +220,8 @@ export async function leerTrabajosAbiertos(cliente: SupabaseClient): Promise<Tra
     cliente: x.planes?.centros?.clientes?.nombre ?? '', centro: x.planes?.centros?.nombre ?? '',
     alcance_vigente: p.get(x.id)?.alcance_vigente ?? null, pendientes: p.get(x.id)?.pendientes ?? null,
     pendientes_entrega: p.get(x.id)?.pendientes_entrega ?? null,
+    ...(modalidad ? { modalidad_sat: modalidad.get(x.plan_id) ?? null } : {}),
+    ...(!eqs.error && Array.isArray(eqs.data) ? { equipos: resumirEquipos(porTrabajo.get(x.id) ?? []) } : {}),
     ...('se_puede_cerrar' in (p.get(x.id) ?? {}) ? { se_puede_cerrar: p.get(x.id)!.se_puede_cerrar, motivo_no_cerrable: p.get(x.id)!.motivo_no_cerrable ?? null } : {}),
   }))
 }

@@ -1,26 +1,67 @@
 // Trabajos abiertos (detalle de las cifras de trabajos del panel, #49). Solo oficina y administración.
 // Se leen de `trabajos`: también salen los que no tienen equipos (sin cantidad) o comparten equipos
-// con otro trabajo abierto, que la vista de equipos no muestra. Cada uno lleva a la ficha del plan.
+// con otro trabajo abierto, que la vista de equipos no muestra.
+// Rediseño [C-PC]: cada trabajo se identifica por su propio código (T-00009, derivado de su id), no por su plan: el
+// plan es solo una referencia (lleva a su ficha) y un trabajo puede no ser de mantenimiento. Se busca también por código.
 import { useEffect, useMemo, useState } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
 import type { SupabaseClient } from '@supabase/supabase-js'
 import { TituloSeccion } from '../componentes/ui/Seccion'
 import { Insignia } from '../componentes/ui/Piezas'
 import { filtrarTrabajos, leerTrabajosAbiertos, type TrabajoAbierto } from '../lib/paneles'
+import { antiguedad, avanceDe, codigoTrabajo, coincideBusqueda } from '../lib/trabajoCodigo'
+import { lineasDondeEstan, porDarEntrada, TEXTO_DONDE_SE_HACE } from '../lib/trabajoEquipos'
+import { textoModalidadSat } from '../lib/modalidadSat'
 import { CerrarTrabajo } from '../componentes/CerrarTrabajo'
 import { useSesion } from '../lib/sesion'
 import { AsignarTecnico } from '../componentes/Tecnicos'
 import { leerPredeterminado, leerTecnicosActivos, type Tecnico } from '../lib/tecnicos'
 
-const TIPO = { MANTENIMIENTO: 'Mantenimiento', REPARACION: 'Reparación' } as const
+const TIPO: Record<string, string> = { MANTENIMIENTO: 'Mantenimiento', REPARACION: 'Reparación' }
 const fecha = (iso: string) => new Date(iso).toLocaleDateString('es-ES', { day: '2-digit', month: '2-digit', year: 'numeric', timeZone: 'Europe/Madrid' })
 
-function progreso(t: TrabajoAbierto): string {
-  const partes: string[] = []
-  if (t.alcance_vigente == null) partes.push('Sin cantidad prevista')
-  else if (t.pendientes != null) partes.push(t.pendientes === 0 ? 'Todo terminado' : `${t.pendientes} de ${t.alcance_vigente} por terminar`)
-  if (t.pendientes_entrega) partes.push(`${t.pendientes_entrega} por entregar`)
-  return partes.join(' · ')
+/** Qué lleva hecho el trabajo: «1 de 3 terminados», una barra y, si los hay, «2 por entregar». */
+function Avance({ t }: { t: TrabajoAbierto }) {
+  const a = avanceDe(t)
+  if (a.tipo === 'sin_cantidad') return <span className="suave">Sin cantidad prevista</span>
+  const pct = a.total > 0 ? Math.round((a.terminados / a.total) * 100) : 0
+  return (
+    <div className="trab-avance">
+      <span className="trab-avance-texto">{a.completo ? 'Todo terminado' : `${a.terminados} de ${a.total} terminados`}</span>
+      <div className="trab-barra" role="progressbar" aria-valuemin={0} aria-valuemax={a.total} aria-valuenow={a.terminados}
+        aria-label={`Terminados del trabajo ${codigoTrabajo(t.id)}`}><span style={{ width: `${pct}%` }} /></div>
+      {a.porEntregar > 0 && <span className="suave pequeno">{a.porEntregar} por entregar</span>}
+    </div>
+  )
+}
+
+/** El plan es una referencia, no la identidad del trabajo: va con su tipo de SAT (SAT Ruta Taller, SAT Taller…) si la base ya lo da. */
+function Plan({ t }: { t: TrabajoAbierto }) {
+  if (!t.plan_id) return <span className="suave pequeno">Sin plan de mantenimiento</span>
+  return (
+    <span className="suave pequeno">
+      {t.tipo === 'MANTENIMIENTO' ? 'Plan' : 'Plan asociado'} <Link to={`/planes/${t.plan_id}`} className="mono">{t.plan_id}</Link>
+      {'modalidad_sat' in t && <> · <span className="trab-sat">{textoModalidadSat(t.modalidad_sat)}</span></>}
+    </span>
+  )
+}
+
+/** Dónde están los equipos y, en un trabajo de taller con equipos sin entrar, el acceso a darles entrada. */
+function Equipos({ t }: { t: TrabajoAbierto }) {
+  if (!t.equipos) return <span className="suave">No se ha podido leer</span>
+  if (t.equipos.total === 0) return <span className="suave">Sin equipos contados</span>
+  const lineas = lineasDondeEstan(t.equipos)
+  const faltan = porDarEntrada(t.equipos, t.donde_se_hace)
+  return (
+    <div className="trab-equipos">
+      <ul>{lineas.map((l) => <li key={l}>{l}</li>)}</ul>
+      {faltan > 0 && (
+        <Link className="boton secundario trab-entrada" to={`/trabajos/${t.id}/recogida`}>
+          Dar entrada al taller ({faltan})
+        </Link>
+      )}
+    </div>
+  )
 }
 
 export function Trabajos({ cliente }: { cliente: SupabaseClient }) {
@@ -49,15 +90,18 @@ export function Trabajos({ cliente }: { cliente: SupabaseClient }) {
     return () => { vivo = false }
   }, [cliente])
   const lista = Array.isArray(estado) ? estado : []
+  // El texto se aplica aquí (código, plan, cliente, centro o técnico); el resto de filtros, los de siempre.
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  const visibles = useMemo(() => filtrarTrabajos(lista, filtro), [estado, filtro.tipo, filtro.sinTecnico, filtro.texto, filtro.listos])
+  const visibles = useMemo(() => filtrarTrabajos(lista, { ...filtro, texto: '' }).filter((t) => coincideBusqueda(t, filtro.texto)),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [estado, filtro.tipo, filtro.sinTecnico, filtro.texto, filtro.listos])
   // El cierre se ofrece solo cuando la base de datos ya da el dato (#151).
   const hayCierre = lista.some((t) => t.se_puede_cerrar !== undefined)
 
   return (
     <section className="trabajos-abiertos">
       <p className="suave"><Link to="/">← Panel</Link></p>
-      <TituloSeccion etiqueta="Trabajos" titulo="Trabajos abiertos" sub="Cada uno lleva a la ficha de su plan." />
+      <TituloSeccion etiqueta="Trabajos" titulo="Trabajos abiertos" sub="Cada trabajo tiene su propio código; el plan es solo una referencia." />
       <form className="filtros" onSubmit={(e) => e.preventDefault()} aria-label="Filtros">
         <label>Tipo
           <select value={filtro.tipo} onChange={(e) => poner('tipo', e.target.value)}>
@@ -77,7 +121,7 @@ export function Trabajos({ cliente }: { cliente: SupabaseClient }) {
           </label>
         )}
         <label className="buscar">Buscar
-          <input type="search" value={filtro.texto} placeholder="Plan, cliente, centro o técnico" onChange={(e) => poner('buscar', e.target.value)} />
+          <input type="search" value={filtro.texto} placeholder="Código (T-00009), cliente, centro, plan o técnico" onChange={(e) => poner('buscar', e.target.value)} />
         </label>
       </form>
       {estado === null ? <p className="suave">Cargando…</p>
@@ -86,23 +130,36 @@ export function Trabajos({ cliente }: { cliente: SupabaseClient }) {
           <>
             <p className="suave" aria-live="polite">{visibles.length === lista.length ? `${lista.length} trabajos abiertos` : `${visibles.length} de ${lista.length} trabajos abiertos`}</p>
             {visibles.length === 0 ? <p>{lista.length === 0 ? 'No hay trabajos abiertos.' : 'Ningún trabajo cumple los filtros.'}</p> : (
-              <table className="lista">
-                <thead><tr><th>Trabajo</th><th>Plan · cliente</th><th>Técnico</th><th>Cómo va</th><th>Abierto el</th>{hayCierre && <th><span className="solo-lector">Cerrar</span></th>}</tr></thead>
+              <table className="lista trab-lista">
+                <thead><tr><th>Trabajo</th><th>Cliente, centro y plan</th><th>Dónde están los equipos</th><th>Avance</th><th>Técnico</th><th>Abierto</th>{hayCierre && <th><span className="solo-lector">Cerrar</span></th>}</tr></thead>
                 <tbody>
                   {visibles.map((t) => (
                     <tr key={t.id}>
-                      <td>{TIPO[t.tipo]} {t.id}<div className="suave pequeno">{t.donde_se_hace === 'CENTRO' ? 'En el centro' : 'En el taller'}</div></td>
-                      <td><Link to={`/planes/${t.plan_id}`} className="mono">{t.plan_id}</Link><div className="suave pequeno">{[t.cliente, t.centro].filter(Boolean).join(' · ')}</div></td>
-                      <td>{t.tecnico ?? <>
+                      <td data-etiqueta="Trabajo"><div className="valor">
+                        <span className="trab-codigo mono">{codigoTrabajo(t.id)}</span>
+                        <div className="trab-etiquetas">
+                          <Insignia tono={t.tipo === 'MANTENIMIENTO' ? 'info' : 'neutra'}>{TIPO[t.tipo] ?? t.tipo}</Insignia>
+                          </div>
+                        <div className="suave pequeno trab-donde-hace">{TEXTO_DONDE_SE_HACE[t.donde_se_hace]}
+                        </div>
+                      </div></td>
+                      <td data-etiqueta="Cliente y centro"><div className="valor">
+                        <strong className="trab-cliente">{t.cliente || (t.plan_id ? 'Cliente sin nombre' : 'Sin cliente asociado')}</strong>
+                        {t.centro && <div>{t.centro}</div>}
+                        <Plan t={t} />
+                      </div></td>
+                      <td data-etiqueta="Dónde están los equipos"><div className="valor"><Equipos t={t} /></div></td>
+                      <td data-etiqueta="Avance"><div className="valor"><Avance t={t} /></div></td>
+                      <td data-etiqueta="Técnico"><div className="valor">{t.tecnico ?? <>
                         <Insignia tono="aviso">Sin técnico</Insignia>
                         {tecnicos && tecnicos.length > 0 && usuarioId && (
                           <AsignarTecnico cliente={cliente} usuarioId={usuarioId} trabajoId={t.id} tecnicos={tecnicos} alAsignar={() => setRecarga((n) => n + 1)} />
                         )}
-                      </>}</td>
-                      <td>{progreso(t)}</td>
-                      <td>{fecha(t.abierto_en)}</td>
+                      </>}</div></td>
+                      <td data-etiqueta="Abierto"><div className="valor">{fecha(t.abierto_en)}<div className="suave pequeno">{antiguedad(t.abierto_en)}</div></div></td>
                       {hayCierre && (
                         <td className="acciones-trabajo">
+                          {t.equipos && porDarEntrada(t.equipos, t.donde_se_hace) > 0 && <p className="suave pequeno trab-antes-cerrar">Antes hay que dar entrada de los equipos al taller.</p>}
                           <CerrarTrabajo cliente={cliente} usuarioId={usuarioId}
                             trabajo={{ trabajo_id: t.id, estado: 'ABIERTO', se_puede_cerrar: t.se_puede_cerrar, motivo_no_cerrable: t.motivo_no_cerrable }}
                             alCerrar={() => setRecarga((n) => n + 1)} />

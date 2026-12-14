@@ -1,4 +1,4 @@
-// Oficina: salidas (por defecto, desde hoy), historial con filtro de fechas y acceso a preparar una nueva (#213).
+// Oficina: salidas (por defecto, desde hace 10 días), historial con filtro de fechas y acceso a preparar una nueva (#213, #393, #394).
 import { useEffect, useState } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
 import type { SupabaseClient } from '@supabase/supabase-js'
@@ -7,6 +7,7 @@ import { fechaCorta } from '../lib/vencimientos'
 import { sumarDias } from '../lib/fechas'
 import { TituloSeccion } from '../componentes/ui/Seccion'
 import { Insignia, type TonoInsignia } from '../componentes/ui/Piezas'
+import { FechaFiltro } from '../componentes/FechaFiltro'
 
 export const TEXTO_ESTADO_SALIDA: Record<string, string> = {
   PREPARADA: 'Preparada', CONFIRMADA: 'Decidida', EN_CURSO: 'En curso', CERRADA: 'Cerrada', ANULADA: 'Anulada',
@@ -21,8 +22,8 @@ export function Salidas({ cliente }: { cliente: SupabaseClient }) {
   const hoy = hoyEnEspana()
   const [datos, setDatos] = useState<{ salidas: ResumenSalida[]; tecnicos: Tecnico[] } | null>(null)
   const [error, setError] = useState<string | null>(null)
-  // Sin filtros: desde hoy (como siempre). Con filtros viajan en la dirección.
-  const desde = params.get('desde') || hoy
+  // Sin filtros: desde hace 10 días (sin tope, así siguen a la vista las próximas). Un filtro explícito en la dirección manda.
+  const desde = params.get('desde') || sumarDias(hoy, -10)
   const hasta = params.get('hasta') || ''
   const anuladas = params.get('anuladas') === '1'
   const cambiar = (c: Record<string, string | null>) => {
@@ -31,7 +32,7 @@ export function Salidas({ cliente }: { cliente: SupabaseClient }) {
     setParams(n, { replace: true })
   }
   const atajo = (d: string | null, h: string | null) => cambiar({ desde: d, hasta: h })
-  const hayRango = desde !== hoy || hasta !== ''
+  const hayRango = params.has('desde') || params.has('hasta')
   useEffect(() => {
     let vivo = true
     setDatos(null); setError(null)
@@ -49,21 +50,23 @@ export function Salidas({ cliente }: { cliente: SupabaseClient }) {
         <Link className="boton" to="/salidas/nueva">Nueva salida</Link>
       </div>
       <div className="filtros" role="group" aria-label="Filtro de fechas">
-        <label>Desde <input type="date" value={desde} max={hasta || undefined} onChange={(e) => cambiar({ desde: e.target.value || null })} /></label>
-        <label>Hasta <input type="date" value={hasta} min={desde} onChange={(e) => cambiar({ hasta: e.target.value || null })} /></label>
-        <button type="button" className="secundario" onClick={() => atajo(null, null)}>Próximas</button>
+        <FechaFiltro etiqueta="Desde" valor={desde} max={hasta || undefined} onAplicar={(f) => cambiar({ desde: f || null })} />
+        <FechaFiltro etiqueta="Hasta" valor={hasta} min={desde} onAplicar={(f) => cambiar({ hasta: f || null })} />
+        <button type="button" className="secundario" onClick={() => atajo(null, null)}>Últimos 10 días</button>
+        <button type="button" className="secundario" onClick={() => atajo(hoy, null)}>Próximas</button>
         <button type="button" className="secundario" onClick={() => atajo(sumarDias(hoy, -30), hoy)}>Últimos 30 días</button>
         <button type="button" className="secundario" onClick={() => atajo('2000-01-01', null)}>Todas</button>
         <label><input type="checkbox" checked={anuladas} onChange={(e) => cambiar({ anuladas: e.target.checked ? '1' : null })} /> Incluir anuladas</label>
       </div>
       {error && <p className="error" role="alert">No se han podido leer las salidas: {error}</p>}
       {!datos && !error && <p className="suave">Cargando…</p>}
-      {datos && (datos.salidas.length === 0 ? <p>{hayRango ? 'No hay salidas en ese periodo.' : 'No hay salidas desde hoy.'}</p> : (
+      {datos && (datos.salidas.length === 0 ? <p>{hayRango ? 'No hay salidas en ese periodo.' : 'No hay salidas en los últimos 10 días ni próximas.'}</p> : (
         <table className="lista">
-          <thead><tr><th>Fecha</th><th>Técnico</th><th>Estado</th><th className="num">Paradas</th><th></th></tr></thead>
+          <thead><tr><th>Nº</th><th>Fecha</th><th>Técnico</th><th>Estado</th><th className="num">Paradas</th><th></th></tr></thead>
           <tbody>
             {datos.salidas.map((s) => (
               <tr key={s.id}>
+                <td data-etiqueta="Nº"><span className="valor">{s.id}</span></td>
                 <td data-etiqueta="Fecha"><span className="valor">{fechaCorta(s.fecha)}</span></td>
                 <td data-etiqueta="Técnico"><span className="valor">{nombre(s.tecnico_id)}</span></td>
                 <td data-etiqueta="Estado"><span className="valor"><Insignia tono={TONO_ESTADO_SALIDA[s.estado] ?? 'neutra'}>{TEXTO_ESTADO_SALIDA[s.estado] ?? s.estado}</Insignia></span></td>

@@ -16,7 +16,12 @@ identificados as (
          ub.terminado_en, ub.entregado_en, ub.trabajo_id as trabajo_ubicacion,
          coalesce(ub.trabajo_visible, true) as trabajo_visible,   -- sin trabajo abierto: nada que ocultar
          coalesce(ub.trabajos_abiertos, case when ub.equipo_id is null then 0 end) as trabajos_abiertos,
-         coalesce(ub.plan_id, pe.plan_id) as plan_id,
+         -- #403 (revisión preventiva): si el equipo está en un trabajo que este perfil VE, el plan es el de ese
+         -- trabajo, aunque sea vacío: una reparación sin plan NO hereda el plan, el vencimiento ni la prioridad del
+         -- plan activo al que pertenece el equipo. Sin trabajo, o con un trabajo que el perfil no ve (solo ubicación),
+         -- se mantiene lo de siempre: el plan vigente del equipo.
+         case when ub.equipo_id is not null and ub.trabajo_visible then ub.plan_id
+              else coalesce(ub.plan_id, pe.plan_id) end as plan_id,
          coalesce(ub.donde_se_hace, e.donde_se_mantiene) as donde_se_hace,
          e.centro_id as centro_equipo
   from public.equipos e

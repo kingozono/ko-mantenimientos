@@ -218,4 +218,30 @@ describe('Seguimiento de hoy: carga real de eventos con una operación posterior
     expect(within(a).getByText(/0 de 2 paradas/)).toBeInTheDocument()
     expect(within(a).queryByText('Ha registrado todas las paradas')).not.toBeInTheDocument()
   })
+  // #383, dictamen de 1746bcd (P1): la carga real debe LEER `cancelada_en`; sin esa columna una cancelada no se distingue.
+  it('la carga pide «cancelada_en» y una parada cancelada no cuenta ni deja la ruta abierta', async () => {
+    const f = clienteFalso({ sesionInicial: true, perfil: { nombre: 'Persona ficticia', rol: 'administracion', activo: true },
+      tablas: {
+        usuarios: [{ id: T1, nombre: 'Técnico A ficticio' }],
+        salidas: [{ id: 1, fecha: '2026-12-14', estado: 'EN_CURSO', tecnico_id: T1 }],
+        paradas: [par(1, 1, 1, '9001-01-01', { trabajo_id: 10 }), par(2, 1, 2, '9001-02-01', { trabajo_id: 20, cancelada_en: '2026-12-14T08:00:00+01:00' })],
+        eventos: [ev(10, T1, '09:58')],
+        trabajo_equipos: [{ trabajo_id: 10, cantidad: 1, situacion: 'RECOGIDO', anulado: false }],
+        v_trabajos_progreso: [{ trabajo_id: 10, alcance_vigente: 1 }],
+      } })
+    const selects: string[] = []
+    const desde = f.cliente.from.bind(f.cliente)
+    ;(f.cliente as unknown as { from: unknown }).from = (t: string) => {
+      const q = desde(t) as unknown as { select: (c?: string) => unknown }
+      if (t !== 'paradas') return q
+      const sel = q.select.bind(q)
+      q.select = (c?: string) => { selects.push(String(c)); return sel(c) }
+      return q
+    }
+    render(<MemoryRouter initialEntries={['/seguimiento-ruta']}><App config={configOk} cliente={f.cliente} /></MemoryRouter>)
+    const a = await screen.findByRole('article', { name: 'Seguimiento de Técnico A ficticio' })
+    expect(selects.some((c) => c.includes('cancelada_en'))).toBe(true)
+    expect(within(a).getByText('1 de 1 parada')).toBeInTheDocument()
+    expect(within(a).getByText('Ha registrado todas las paradas')).toBeInTheDocument()
+  })
 })

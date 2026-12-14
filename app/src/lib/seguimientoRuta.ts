@@ -13,6 +13,8 @@ export type SalidaSeg = { id: number; fecha: string; estado: string; tecnico_id:
 export type ParadaSeg = {
   id: number; salida_id: number; orden: number; plan_id: string; trabajo_id: number | null; accion: Accion
   confirmacion: string; cita_hora: string | null; parada_origen_id: number | null; etiqueta: string
+  /** Cancelada por Administración (no cambia «confirmacion»): no es una visita vigente. */
+  cancelada_en?: string | null
 }
 
 export type EventoSeg = {
@@ -144,9 +146,15 @@ function unidadesDelEvento(e: EventoSeg): number | null {
   return n
 }
 
+/** «PARCIAL» o «REALIZADO» si el evento de resultado del servicio lo dice (`datos.resultado`); null si no consta. */
+function resultadoDelEvento(e: EventoSeg): string | null {
+  const r = e.tipo === 'trabajo_registrar_resultado' ? e.datos?.resultado : null
+  return typeof r === 'string' ? r : null
+}
+
 type VisitaDelDia = { p: ParadaSeg; tecnico: string | null }
 
-type RegistroVisita = { hora: string; unidades: number | null }
+type RegistroVisita = { hora: string; unidades: number | null; resultado: string | null }
 
 /**
  * Atribuye cada evento a UNA visita, sin adivinar:
@@ -163,8 +171,11 @@ function repartirEventos(visitas: ParadaSeg[], eventos: EventoSeg[], autor: stri
     usados.add(e)
     const antes = asignado.get(id)
     const u = unidadesDelEvento(e)
-    if (!antes) { asignado.set(id, { hora: e.ocurrido_en, unidades: u }); return }
-    asignado.set(id, { hora: e.ocurrido_en > antes.hora ? e.ocurrido_en : antes.hora, unidades: antes.unidades !== null && u !== null ? antes.unidades + u : null })
+    const res = resultadoDelEvento(e)
+    if (!antes) { asignado.set(id, { hora: e.ocurrido_en, unidades: u, resultado: res }); return }
+    const mas = e.ocurrido_en >= antes.hora   // el resultado que vale es el del evento más reciente (con empate, el último leído)
+    asignado.set(id, { hora: mas ? e.ocurrido_en : antes.hora, unidades: antes.unidades !== null && u !== null ? antes.unidades + u : null,
+      resultado: mas ? res : antes.resultado })
   }
   const porId = new Map(visitas.map((v) => [v.id, v]))
   for (const e of eventos) {
@@ -194,8 +205,11 @@ function repartirEventos(visitas: ParadaSeg[], eventos: EventoSeg[], autor: stri
  *    (completa solo si ella sola cubría todo lo previsto; si no, parcial). En una entrega no consta cuántas
  *    unidades fueron en cada visita: «sin detalle».
  */
-function estadoVisita(p: ParadaSeg, progreso: ProgresoParada | undefined, ctx: { esUltima: boolean; unidades: number | null }): { estado: VisitaSeg['estado']; detalle: string | null } {
-  if (p.accion !== 'RECOGIDA' && p.accion !== 'ENTREGA') return { estado: 'completa', detalle: null }
+function estadoVisita(p: ParadaSeg, progreso: ProgresoParada | undefined, ctx: { esUltima: boolean; unidades: number | null; resultado: string | null }): { estado: VisitaSeg['estado']; detalle: string | null } {
+  if (p.accion !== 'RECOGIDA' && p.accion !== 'ENTREGA') {
+    // Mantenimiento en el centro, reparación, presupuesto: un servicio PARCIAL deja la visita a medias, no hecha.
+    return ctx.resultado === 'PARCIAL' ? { estado: 'parcial', detalle: 'Servicio parcial: quedan unidades por hacer' } : { estado: 'completa', detalle: null }
+  }
   if (!progreso) return { estado: 'sin_detalle', detalle: 'Registrada, sin detalle de unidades' }
   if (!ctx.esUltima) {
     if (p.accion === 'RECOGIDA' && ctx.unidades !== null && progreso.previstos !== null) {
@@ -217,7 +231,9 @@ function estadoVisita(p: ParadaSeg, progreso: ProgresoParada | undefined, ctx: {
 }
 
 /** Une las salidas de hoy por técnico y las resume. `ahora` solo se cambia en las pruebas. */
-export function resumirSeguimiento(fecha: string, d: Datos): GrupoSeg[] {
+export function resumirSeguimiento(fecha: string, datos: Datos): GrupoSeg[] {
+  // Una parada cancelada por Administración conserva su «confirmacion»: no es una visita vigente (ni pendiente, ni candidata).
+  const d: Datos = { ...datos, paradas: datos.paradas.filter((p) => !p.cancelada_en) }
   const ahora = d.ahora ?? new Date()
   const vivas = d.salidas.filter((s) => s.fecha === fecha && s.estado !== 'ANULADA')
   const porTecnico = new Map<string, SalidaSeg[]>()
@@ -291,7 +307,7 @@ export function resumirSeguimiento(fecha: string, d: Datos): GrupoSeg[] {
       const { estado, detalle } = reg === null ? { estado: 'pendiente' as const, detalle: null }
         : estadoVisita(p, p.trabajo_id != null ? d.progresos?.[p.trabajo_id] : undefined,
           { esUltima: !d.operacionesIncompletas && ultimaDe.get(`${p.trabajo_id}:${p.accion}`)?.id === p.id
-            && !((sinAtribuirHasta.get(`${p.trabajo_id}:${p.accion}`) ?? '') >= reg.hora), unidades: reg.unidades })
+            && !((sinAtribuirHasta.get(`${p.trabajo_id}:${p.accion}`) ?? '') >= reg.hora), unidades: reg.unidades, resultado: reg.resultado })
       return {
         id: p.id, salidaId: p.salida_id, planId: p.plan_id, etiqueta: p.etiqueta, accion: p.accion,
         cita: p.cita_hora?.slice(0, 5) ?? null, estado, detalle, hecha: estado === 'completa',
@@ -367,7 +383,7 @@ export async function cargarSeguimiento(cliente: SupabaseClient, fecha: string =
     .eq('fecha', fecha).neq('estado', 'ANULADA').order('id')) as SalidaSeg[]
   if (salidas.length === 0) return { grupos: [], tecnicos: {}, leidoEn: new Date().toISOString() }
   const filas = comprobar(await cliente.from('paradas')
-    .select('id, salida_id, orden, plan_id, trabajo_id, accion, confirmacion, cita_hora, parada_origen_id, ' +
+    .select('id, salida_id, orden, plan_id, trabajo_id, accion, confirmacion, cita_hora, parada_origen_id, cancelada_en, ' +
       'planes(centros(nombre, clientes(nombre)))')
     .in('salida_id', salidas.map((s) => s.id)).order('salida_id').order('orden')) as unknown as FilaParadaLeida[]
   const paradas: ParadaSeg[] = filas.map(({ planes, ...p }) => ({

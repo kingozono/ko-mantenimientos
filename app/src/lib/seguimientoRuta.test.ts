@@ -532,3 +532,70 @@ describe('criterios de aceptación #379', () => {
     expect(g.visitas[1].estado).toBe('completa')
   })
 })
+
+// #383, dictamen de 1746bcd (P1): cancelada por Administración y servicio parcial en el centro.
+describe('seguimiento: parada cancelada y servicio parcial en el centro', () => {
+  const centro = (id: number, salida_id: number, orden: number, extra: Partial<ParadaSeg> = {}) =>
+    parada(id, salida_id, orden, '9001-07-01', { accion: 'MANTENIMIENTO_CENTRO', ...extra })
+  const resultado = (trabajo: number, hora: string, res: 'PARCIAL' | 'REALIZADO') =>
+    evento(trabajo, T1, hora, { tipo: 'trabajo_registrar_resultado', datos: { trabajo_id: trabajo, resultado: res } })
+
+  it('una parada cancelada que conserva «confirmacion» no cuenta ni deja la ruta abierta', () => {
+    const [g] = resumirSeguimiento(HOY, {
+      ahora: AHORA, salidas: [salida(1, T1, 'EN_CURSO')], progresos: COMPLETOS,
+      paradas: [parada(1, 1, 1, '9001-01-01'), parada(2, 1, 2, '9001-02-01', { cancelada_en: '2026-12-14T08:00:00+01:00' })],
+      eventos: [evento(10, T1, '09:10')],
+    })
+    expect(g.total).toBe(1)
+    expect(g.visitas.map((v) => v.id)).toEqual([1])
+    expect(g.terminado).toBe(true)
+    expect(g.posicion.tipo).toBe('terminada')
+    expect(g.avisoSinRegistros).toBeNull()
+  })
+
+  it('una cancelada tampoco cuenta como candidata para atribuir una operación sin parada', () => {
+    const [g] = resumirSeguimiento(HOY, {
+      ahora: AHORA, salidas: [salida(1, T1, 'EN_CURSO')], progresos: { 10: { recogidos: 1, entregados: 0, por_entregar: 0, en_taller: 1, previstos: 1 } },
+      paradas: [parada(1, 1, 1, '9001-01-01', { trabajo_id: 10 }), parada(2, 1, 2, '9001-01-01', { trabajo_id: 10, cancelada_en: '2026-12-14T08:00:00+01:00' })],
+      eventos: [evento(10, T1, '09:10')],   // sin parada_id: con la cancelada fuera, la única visita posible es la 1
+    })
+    expect(g.visitas.find((v) => v.id === 1)?.estado).toBe('completa')
+    expect(g.terminado).toBe(true)
+  })
+
+  it('un mantenimiento en el centro con resultado PARCIAL no cuenta como parada hecha ni cierra la ruta', () => {
+    const [g] = resumirSeguimiento(HOY, {
+      ahora: AHORA, salidas: [salida(1, T1, 'EN_CURSO')],
+      paradas: [centro(1, 1, 1, { trabajo_id: 10 })],
+      eventos: [resultado(10, '09:30', 'PARCIAL')],
+    })
+    const v = g.visitas[0]
+    expect(v.estado).toBe('parcial')
+    expect(v.hecha).toBe(false)
+    expect(g.hechas).toBe(0)
+    expect(g.parciales).toBe(1)
+    expect(g.terminado).toBe(false)
+    expect(g.posicion).toEqual({ tipo: 'parcial', parada: 1 })
+    expect(g.avisoSinRegistros).toBe(120)   // 09:30 → 11:30: sigue el aviso de falta de registros
+  })
+
+  it('control positivo: el mismo mantenimiento con resultado REALIZADO sí cuenta como hecho', () => {
+    const [g] = resumirSeguimiento(HOY, {
+      ahora: AHORA, salidas: [salida(1, T1, 'EN_CURSO')],
+      paradas: [centro(1, 1, 1, { trabajo_id: 10 })],
+      eventos: [resultado(10, '09:30', 'REALIZADO')],
+    })
+    expect(g.visitas[0].estado).toBe('completa')
+    expect(g.hechas).toBe(1)
+    expect(g.terminado).toBe(true)
+  })
+
+  it('si el servicio fue PARCIAL y luego REALIZADO en la misma visita, vale lo último', () => {
+    const [g] = resumirSeguimiento(HOY, {
+      ahora: AHORA, salidas: [salida(1, T1, 'EN_CURSO')],
+      paradas: [centro(1, 1, 1, { trabajo_id: 10 })],
+      eventos: [resultado(10, '09:30', 'PARCIAL'), resultado(10, '10:15', 'REALIZADO')],
+    })
+    expect(g.visitas[0].estado).toBe('completa')
+  })
+})

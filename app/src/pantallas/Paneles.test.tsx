@@ -161,28 +161,42 @@ describe('Equipos: las tres preguntas', () => {
 })
 
 describe('Trabajos abiertos (detalle de las cifras de trabajos)', () => {
-  const fila = (n: string) => screen.getByText(n).closest('tr') as HTMLElement
+  const fila = (n: string) => screen.getByText(n).closest('tr') as HTMLElement   // n = código del trabajo (T-00083)
   it('salen todos los abiertos, también el que no tiene equipos; cada uno a la ficha de su plan', async () => {
     const f = montar('/trabajos')
     expect(await screen.findByText('3 trabajos abiertos')).toBeInTheDocument()
     expect(f.from).toHaveBeenCalledWith('trabajos')
-    const sinEquipos = fila('Mantenimiento 83')
+    const sinEquipos = fila('T-00083')
     expect(sinEquipos).toHaveTextContent('Sin cantidad prevista')
-    expect(sinEquipos).toHaveTextContent('En el centro')
+    expect(sinEquipos).toHaveTextContent('Mantenimiento')
+    expect(sinEquipos).toHaveTextContent('Se trabaja en el centro del cliente')
     expect(within(sinEquipos).getByRole('link', { name: '9001-02-01' })).toHaveAttribute('href', '/planes/9001-02-01')
-    expect(fila('Mantenimiento 81')).toHaveTextContent('Técnico ficticio')
-    expect(fila('Mantenimiento 81')).toHaveTextContent('2 de 3 por terminar · 1 por entregar')
-    expect(screen.queryByText('Mantenimiento 84')).toBeNull()                       // cerrado
+    expect(fila('T-00081')).toHaveTextContent('Técnico ficticio')
+    expect(fila('T-00081')).toHaveTextContent('1 de 3 terminados')
+    expect(fila('T-00081')).toHaveTextContent('1 por entregar')
+    expect(screen.queryByText('T-00084')).toBeNull()                       // cerrado
+  })
+
+  it('cada trabajo lleva su código único, también las reparaciones, y se busca por él', async () => {
+    montar('/trabajos')
+    await screen.findByText('3 trabajos abiertos')
+    const codigos = screen.getAllByText(/^T-\d{5}$/).map((x) => x.textContent)
+    expect(codigos.sort()).toEqual(['T-00081', 'T-00082', 'T-00083'])
+    expect(within(fila('T-00082')).getByText('Reparación')).toBeInTheDocument()
+    await userEvent.type(screen.getByLabelText('Buscar'), 't-83')
+    expect(screen.getByText('1 de 3 trabajos abiertos')).toBeInTheDocument()
+    expect(screen.getByText('T-00083')).toBeInTheDocument()
+    expect(screen.queryByText('T-00081')).toBeNull()
   })
 
   it('desde el panel: reparaciones y sin técnico', async () => {
     montar('/trabajos?tipo=REPARACION')
     expect(await screen.findByText('1 de 3 trabajos abiertos')).toBeInTheDocument()
-    expect(screen.getByText('Reparación 82')).toBeInTheDocument()
+    expect(screen.getByText('T-00082')).toBeInTheDocument()
     await userEvent.selectOptions(screen.getByLabelText('Tipo'), '')
     await userEvent.click(screen.getByRole('checkbox', { name: 'Solo sin técnico' }))
     expect(screen.getByText('2 de 3 trabajos abiertos')).toBeInTheDocument()
-    expect(within(fila('Mantenimiento 83')).getByText('Sin técnico')).toBeInTheDocument()
+    expect(within(fila('T-00083')).getByText('Sin técnico')).toBeInTheDocument()
   })
 
   it('el técnico no entra', async () => {
@@ -207,6 +221,76 @@ describe('Trabajos abiertos (detalle de las cifras de trabajos)', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Cerrar trabajo' }))
     await userEvent.click(screen.getByRole('button', { name: 'Confirmar cierre' }))
     await waitFor(() => expect(f.rpc).toHaveBeenCalledWith('fn_trabajo_cerrar', expect.objectContaining({ p_trabajo_id: 83, p_notas: null })))
+  })
+})
+
+describe('Trabajos abiertos: dónde están los equipos, tipo de SAT y trabajo sin plan', () => {
+  const T1 = '00000000-0000-4000-8000-000000000001'
+  const montarCon = (extra: Record<string, unknown[]>, tablasBase = tablasPaneles()) => {
+    const f = clienteFalso({ sesionInicial: true, tablas: { ...tablasBase, v_vencimientos: VISTA, centros: CENTROS, zonas: ZONAS, ...extra },
+      perfil: { nombre: 'Persona ficticia', rol: 'oficina', activo: true } })
+    render(<MemoryRouter initialEntries={['/trabajos']}><App config={configOk} cliente={f.cliente} almacen={new AlmacenMemoria()} /></MemoryRouter>)
+    return f
+  }
+  const F = (trabajo_id: number, situacion: string, cantidad = 1) => ({ trabajo_id, situacion, cantidad, anulado: false })
+  const filaDe = (cod: string) => screen.getByText(cod).closest('tr') as HTMLElement
+
+  it('«Se trabaja en el taller» no es dónde están: un trabajo de taller con equipos en el cliente ofrece «Dar entrada al taller»', async () => {
+    montarCon({ trabajo_equipos: [F(81, 'EN_CLIENTE', 2), F(81, 'RECOGIDO', 1)], planes: [{ id: '9001-01-01', modalidad_sat: 'RUTA_TALLER' }] })
+    await screen.findByText('3 trabajos abiertos')
+    const f81 = filaDe('T-00081')
+    expect(f81).toHaveTextContent('Se trabaja en el taller')
+    expect(f81).toHaveTextContent('2 en el cliente')
+    expect(f81).toHaveTextContent('1 recogido, de camino al taller')
+    expect(within(f81).getByRole('link', { name: 'Dar entrada al taller (3)' })).toHaveAttribute('href', '/trabajos/81/recogida')
+    expect(f81).toHaveTextContent('Plan 9001-01-01 · SAT Ruta Taller')
+  })
+
+  it('con los equipos ya en el taller no hay «Dar entrada» y se dice que están en el taller', async () => {
+    montarCon({ trabajo_equipos: [F(81, 'EN_TALLER', 2), F(81, 'TERMINADO', 1)] })
+    await screen.findByText('3 trabajos abiertos')
+    const f81 = filaDe('T-00081')
+    expect(f81).toHaveTextContent('2 en el taller')
+    expect(f81).toHaveTextContent('1 terminado, por entregar')
+    expect(within(f81).queryByRole('link', { name: /Dar entrada/ })).toBeNull()
+  })
+
+  it('un trabajo que se hace en el centro no ofrece dar entrada al taller aunque los equipos estén en el cliente', async () => {
+    montarCon({ trabajo_equipos: [F(83, 'EN_CLIENTE', 4)] })
+    await screen.findByText('3 trabajos abiertos')
+    const f83 = filaDe('T-00083')
+    expect(f83).toHaveTextContent('4 en el cliente')
+    expect(within(f83).queryByRole('link', { name: /Dar entrada/ })).toBeNull()
+  })
+
+  it('el aviso «dar entrada antes» acompaña al botón de cerrar atenuado', async () => {
+    const tablas = tablasPaneles()
+    tablas.v_trabajos_progreso = tablas.v_trabajos_progreso.map((x) => ({ ...x, se_puede_cerrar: false, motivo_no_cerrable: 'Falta registrar el resultado REALIZADO' }))
+    montarCon({ trabajo_equipos: [F(81, 'EN_CLIENTE', 3)] }, tablas)
+    await screen.findByText('3 trabajos abiertos')
+    const f81 = filaDe('T-00081')
+    expect(f81).toHaveTextContent('Antes hay que dar entrada de los equipos al taller.')
+    expect(within(f81).getByRole('button', { name: 'Cerrar trabajo' })).toBeDisabled()
+    expect(filaDe('T-00083')).not.toHaveTextContent('Antes hay que dar entrada')
+  })
+
+  it('sin equipos contados lo dice; si la lectura de apoyo falla, la lista sale igual y no inventa dónde están', async () => {
+    montarCon({})
+    await screen.findByText('3 trabajos abiertos')
+    expect(filaDe('T-00081')).toHaveTextContent('Sin equipos contados')
+    expect(filaDe('T-00081')).toHaveTextContent('Plan 9001-01-01 · Sin definir')
+  })
+
+  it('un trabajo sin plan se identifica por su código y no rompe la lista', async () => {
+    const tablas = tablasPaneles()
+    ;(tablas.trabajos as Record<string, unknown>[]).push({ id: 90, plan_id: null, tipo: 'REPARACION', estado: 'ABIERTO', donde_se_hace: 'TALLER', tecnico_id: T1,
+      abierto_en: '2026-12-01T09:00:00Z', planes: null })
+    montarCon({}, tablas)
+    await screen.findByText('4 trabajos abiertos')
+    const f90 = filaDe('T-00090')
+    expect(f90).toHaveTextContent('Sin plan de mantenimiento')
+    expect(f90).toHaveTextContent('Reparación')
+    expect(within(f90).queryByRole('link', { name: /^\d{4}-/ })).toBeNull()
   })
 })
 

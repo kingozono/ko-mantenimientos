@@ -353,3 +353,12 @@ describe('Equipos · filas de un trabajo sin plan (#403)', () => {
     expect(tr).not.toHaveTextContent('Sin plan de mantenimiento')
   })
 })
+
+describe('Trabajos abiertos: el código abre la ficha del trabajo (#408)', () => {
+  it('cada código es un enlace a /trabajos/:id', async () => {
+    montar('/trabajos')
+    await screen.findByText('3 trabajos abiertos')
+    expect(screen.getByRole('link', { name: 'Abrir el trabajo T-00083' })).toHaveAttribute('href', '/trabajos/83')
+    expect(screen.getByRole('link', { name: 'Abrir el trabajo T-00081' })).toHaveAttribute('href', '/trabajos/81')
+  })
+})

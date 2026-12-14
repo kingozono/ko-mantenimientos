@@ -2,6 +2,8 @@
 .trab-lista td { vertical-align: top; padding-top: 1rem; padding-bottom: 1rem; }
 .trab-lista td:first-child { white-space: nowrap; }
 .trab-codigo { display: block; font-size: 1.05rem; font-weight: var(--peso-titulo); color: var(--color-texto); letter-spacing: 0.02em; }
+a.trab-codigo { text-decoration: none; }
+a.trab-codigo:hover, a.trab-codigo:focus-visible { text-decoration: underline; }
 .trab-etiquetas { display: flex; flex-wrap: wrap; align-items: center; gap: 0.35rem 0.5rem; margin-top: 0.4rem; }
 .trab-cliente { display: block; font-weight: var(--peso-titulo); }
 .trab-lista .valor > :is(div, span.suave):not(:first-child) { margin-top: 0.15rem; }

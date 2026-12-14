@@ -2,6 +2,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { act, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
+import { inflateSync } from 'node:zlib'
 import { MENSAJES } from '../lib/errores'
 import { consultaFalsa } from '../pruebas/consultaFalsa'
 import { MemoryRouter } from 'react-router-dom'
@@ -32,6 +33,14 @@ describe('Ruta del día', () => {
     expect(ps[1]).toHaveTextContent('Dejar en recepción')
     expect(ps[2]).toHaveTextContent('Aplazada')
     expect(screen.getByText('2 paradas (y 1 aplazada)')).toBeInTheDocument()
+  })
+
+  it('la cabecera dice «aplazadas» en plural cuando son dos o más', async () => {
+    const tablas = tablasRuta()
+    tablas.paradas.find((p) => p.id === 51)!.confirmacion = 'APLAZADA'
+    montar({ tablas })
+    await screen.findByRole('heading', { name: 'Ruta del 02/12/2026' })
+    expect(screen.getByText('1 parada (y 2 aplazadas)')).toBeInTheDocument()
   })
 
   it('las aplazadas van al final, aparte y sin número; «Cómo llegar» lleva la flecha de mapas', async () => {
@@ -485,6 +494,20 @@ describe('Ruta del día al cambiar de cuenta', () => {
   })
 })
 
+/** Texto de las páginas de un PDF: se descomprimen los flujos y se juntan los (…) Tj. */
+async function textoPdf(b: Blob): Promise<string> {
+  const bytes = Buffer.from(await b.arrayBuffer())
+  const crudo = bytes.toString('latin1')
+  const partes: string[] = []
+  const re = /stream\r?\n/g
+  let m: RegExpExecArray | null
+  while ((m = re.exec(crudo))) {
+    const fin = crudo.indexOf('endstream', m.index)
+    try { partes.push(inflateSync(bytes.subarray(m.index + m[0].length, fin)).toString('latin1')) } catch { /* no comprimido */ }
+  }
+  return [...partes.join('\n').matchAll(/\(((?:\\.|[^\\)])*)\)\s*Tj/g)].map((x) => x[1].replace(/\\(.)/g, '$1')).join('\n')
+}
+
 describe('Hoja de ruta en PDF (#48)', () => {
   afterEach(() => { vi.restoreAllMocks() })
   function espiarDescarga() {
@@ -505,6 +528,28 @@ describe('Hoja de ruta en PDF (#48)', () => {
     expect(descargas[0].nombre).toBe('hoja-de-ruta-2026-12-02.pdf')
     expect(descargas[0].blob.type).toBe('application/pdf')
     expect(screen.getByRole('button', { name: 'Hoja de ruta (PDF)' })).toBeEnabled()
+  })
+
+  it('una parada pospuesta en el móvil (aún sin enviar) sale en la hoja como aplazada, al final y sin número, igual que en la pantalla', async () => {
+    const descargas = espiarDescarga()
+    const almacen = new AlmacenMemoria()
+    const f = clienteFalso({ sesionInicial: true, perfil: tecnico, tablas: tablasRuta(), rpc: async () => ({ data: null, error: { message: 'TypeError: Failed to fetch' }, status: 0 }) })
+    render(<MemoryRouter initialEntries={['/ruta?fecha=2026-12-02']}><App config={configOk} cliente={f.cliente} almacen={almacen} /></MemoryRouter>)
+    await screen.findByRole('heading', { name: 'Ruta del 02/12/2026' })
+    const u = userEvent.setup()
+    await u.click(within(paradas()[0]).getByRole('button', { name: 'Posponer parada 1' }))
+    const form = screen.getByRole('form', { name: 'Posponer parada 1' })
+    await u.click(within(form).getByRole('radio', { name: 'Centro cerrado' }))
+    await u.click(within(form).getByRole('button', { name: 'Posponer' }))
+    await waitFor(async () => expect((await almacen.todas()).map((a) => [a.operacion, a.estado])).toEqual([['parada_posponer', 'PENDIENTE']]))
+    expect(await within(paradas()[1]).findByText(/Pospuesta/)).toBeInTheDocument()
+    await u.click(screen.getByRole('button', { name: 'Hoja de ruta (PDF)' }))
+    await vi.waitFor(() => expect(descargas).toHaveLength(1))
+    const texto = await textoPdf(descargas[0].blob)
+    expect(texto).toContain('1.  12:30  Entrega')
+    expect(texto).toContain('-  09:00  Recogida (aplazada)')
+    expect(texto).not.toContain('1.  09:00  Recogida')
+    expect(texto).toContain('APLAZADA: NO IR')
   })
 
   it('también sin cobertura, con la ruta guardada', async () => {

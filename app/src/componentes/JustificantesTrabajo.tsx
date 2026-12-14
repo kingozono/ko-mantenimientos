@@ -10,7 +10,7 @@ import { TEXTO_ESTADO_FOTO } from '../lib/cola/tipos'
 type EquipoJ = { id: number; equipo_id: number | null; modelo: string | null; numero_serie: string | null; cantidad: number
   /** #322: en una entrega, si es el mismo equipo recogido, un equivalente revisado o no consta. */
   entrega?: 'MISMO' | 'EQUIVALENTE' | 'SIN_CONSTANCIA'; recogido_equipo_id?: number | null }
-type Justificante = { id: number; tipo: 'RECOGIDA' | 'ENTREGA'; fecha: string; firmado: boolean; ruta_storage: string | null
+type Justificante = { texto_aceptado?: string | null; id: number; tipo: 'RECOGIDA' | 'ENTREGA' | 'INTERCAMBIO'; fecha: string; firmado: boolean; ruta_storage: string | null
   motivo_sin_firma: string | null; cantidad_firmada: number; equipos: EquipoJ[]; operacion_clave: string
   /** Lo que vio el cliente al firmar (revisión de 7efbf50); vacío en justificantes sin esa lista. */
   equipos_vistos?: { texto: string; cantidad: number; equipo_id?: number | null }[]
@@ -20,10 +20,10 @@ type Justificante = { id: number; tipo: 'RECOGIDA' | 'ENTREGA'; fecha: string; f
   acredita?: ('TRASLADO' | 'ENCARGO' | 'DEVOLUCION')[] }
 type Carga = { tipo: 'cargando' } | { tipo: 'sin_tabla' } | { tipo: 'error'; mensaje: string } | { tipo: 'ok'; lista: Justificante[] }
 
-const TIPO = { RECOGIDA: 'Recogida', ENTREGA: 'Entrega' } as const
+const TIPO = { RECOGIDA: 'Recogida', ENTREGA: 'Entrega', INTERCAMBIO: 'Intercambio' } as const
 const fechaCorta = (f: string) => { const [a, m, d] = f.slice(0, 10).split('-'); return `${d}/${m}/${a}` }
 const ENTREGA_LINEA = { MISMO: 'el mismo equipo recogido', EQUIVALENTE: 'equivalente revisado', SIN_CONSTANCIA: 'sin constancia del equipo recogido' } as const
-const ACREDITA = { TRASLADO: 'traslado de los equipos', ENCARGO: 'encargo de renovación (texto aceptado)', DEVOLUCION: 'devolución' } as const
+const ACREDITA = { TRASLADO: 'traslado de los equipos', ENCARGO: 'encargo del servicio', DEVOLUCION: 'devolución' } as const
 const textoEquipo = (e: EquipoJ) => `${e.modelo ?? (e.equipo_id ? 'Equipo' : 'Sin identificar')}${e.numero_serie ? ` · nº ${e.numero_serie}` : ''}${e.cantidad > 1 ? ` × ${e.cantidad}` : ''}${e.entrega ? ` (${ENTREGA_LINEA[e.entrega]})` : ''}`
 
 export function JustificantesTrabajo({ cliente, trabajoId }: { cliente: SupabaseClient; trabajoId: number }) {
@@ -35,7 +35,7 @@ export function JustificantesTrabajo({ cliente, trabajoId }: { cliente: Supabase
     let vivo = true
     setCarga({ tipo: 'cargando' })
     cliente.from('justificantes')
-      .select('id, tipo, fecha, firmado, ruta_storage, motivo_sin_firma, cantidad_firmada, equipos, equipos_vistos, equipos_movidos, acredita, operacion_clave')
+      .select('id, tipo, fecha, firmado, ruta_storage, motivo_sin_firma, cantidad_firmada, equipos, equipos_vistos, equipos_movidos, acredita, texto_aceptado, operacion_clave')
       .eq('trabajo_id', trabajoId).order('id')
       .then(({ data, error }) => {
         if (!vivo) return
@@ -79,7 +79,7 @@ export function JustificantesTrabajo({ cliente, trabajoId }: { cliente: Supabase
         <ul className="lista-justificantes" aria-label="Justificantes en este móvil">
           {locales.map((a) => (
             <li key={a.clave}>
-              <strong>{a.args.tipo === 'ENTREGA' ? 'Entrega' : 'Recogida'}</strong> · {a.args.firmado ? 'firmado' : `sin firma (${String(a.args.motivo ?? '')})`}
+              <strong>{a.args.tipo === 'INTERCAMBIO' ? 'Intercambio' : a.args.tipo === 'ENTREGA' ? 'Entrega' : 'Recogida'}</strong> · {a.args.firmado ? 'firmado' : `sin firma (${String(a.args.motivo ?? '')})`}
               {' '}<span className={`insignia ${a.estado === 'RECHAZADA' ? 'insignia-error' : 'insignia-aviso'}`}>{TEXTO_ESTADO_FOTO[a.estado]}</span>
               {a.estado === 'RECHAZADA' && a.ultimo_error && <div className="error pequeno">{a.ultimo_error}</div>}
             </li>
@@ -97,28 +97,35 @@ export function JustificantesTrabajo({ cliente, trabajoId }: { cliente: Supabase
           {carga.lista.map((j) => {
             // #322 (dictamen R13 sobre f517ffe): en una recogida se compara con lo que movió de verdad (su evento);
             // si no consta (recogidas anteriores, entregas), con el registro. Solo informa: no bloquea nada.
-            const movidos = Array.isArray(j.equipos_movidos) && j.equipos_movidos.length > 0 ? j.equipos_movidos : null
+            const movidos = Array.isArray(j.equipos_movidos) ? j.equipos_movidos : null
             const suma = movidos ? movidos.reduce((s, e) => s + (e.cantidad ?? 1), 0) : j.equipos.reduce((s, e) => s + (e.cantidad ?? 1), 0)
+            const detalle = movidos ? movidos.map(m => {
+              const ficha = m.equipo_id == null ? undefined : j.equipos.find(e => e.equipo_id === m.equipo_id)
+              const visto = m.equipo_id == null ? undefined : j.equipos_vistos?.find(e => e.equipo_id === m.equipo_id)
+              return { equipo_id: m.equipo_id, texto: ficha ? textoEquipo({ ...ficha, cantidad: m.cantidad }) :
+                (visto?.texto ?? (m.equipo_id != null ? 'Equipo #' + m.equipo_id : 'Sin identificar')) + (m.cantidad > 1 ? ' × ' + m.cantidad : '') }
+            }) : j.equipos.map(e => ({ equipo_id: e.equipo_id, texto: textoEquipo(e) }))
             const firma = firmas[j.id]
             return (
               <li key={j.id}>
                 <strong>{TIPO[j.tipo]} del {fechaCorta(j.fecha)}</strong> · {j.firmado ? 'firmado por el cliente' : <>sin firma: {j.motivo_sin_firma}</>}
-                {j.acredita && j.acredita.length > 0 && (
+                {j.firmado && j.acredita && j.acredita.length > 0 && (
                   <div className="suave pequeno">Acredita: {j.acredita.map((a) => ACREDITA[a]).join(' y ')}</div>
                 )}
                 {j.equipos_vistos && j.equipos_vistos.length > 0 && (
                   <div className="pequeno">Lo que vio el cliente: {j.equipos_vistos.map((v) => `${v.texto}${v.cantidad > 1 ? ` × ${v.cantidad}` : ''}`).join('; ')}</div>
                 )}
-                <div className="suave pequeno">{j.equipos_vistos?.length ? 'En el registro: ' : ''}{j.equipos.map(textoEquipo).join('; ') || 'Sin equipos'}</div>
+                <div className="suave pequeno">{j.equipos_vistos?.length ? 'En el registro: ' : ''}{detalle.map(d => d.texto).join('; ') || 'Sin detalle de unidades'}</div>
+                {j.firmado && j.texto_aceptado && <details><summary>Texto firmado</summary><p style={{whiteSpace:'pre-line'}}>{j.texto_aceptado}</p></details>}
                 {(() => {
                   // Identidad (revisión de 5bfaf38): los equipos identificados que vio el cliente frente a los del registro.
                   const vistos = new Set((j.equipos_vistos ?? []).map((v) => v.equipo_id).filter((x): x is number => x != null))
-                  // #322 (P1 de R13 sobre ab71893): en una recogida con lo que movió de verdad (su evento), la identidad se compara
-                  // con eso, como la cantidad; la copia de filas puede seguir «sin identificar» aunque el equipo sí se recogiera.
-                  const registro = new Set((movidos ?? j.equipos).map((e) => e.equipo_id).filter((x): x is number => x != null))
+                  if (j.tipo === 'INTERCAMBIO') return null
+                  const registro = new Set(detalle.map((e) => e.equipo_id).filter((x): x is number => x != null))
                   // Un equipo identificado que vio el cliente y no está en el registro = sustitución. (Que el registro tenga
                   // además equipos identificados después, de los que el cliente vio «sin identificar», es normal.)
                   const distintos = [...vistos].some((x) => !registro.has(x))
+                  if (distintos && (!detalle.length || detalle.some(e => e.equipo_id == null))) return <p className="aviso-linea pequeno">Identidad pendiente de comprobar. Faltan datos del movimiento.</p>
                   return distintos ? <p className="aviso-linea pequeno">Para información: los equipos identificados del registro no son los mismos que vio el cliente al firmar (por ejemplo, se entregó un equipo revisado equivalente).</p> : null
                 })()}
                 {suma !== j.cantidad_firmada && (

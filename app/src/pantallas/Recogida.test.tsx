@@ -4,6 +4,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testi
 import userEvent from '@testing-library/user-event'
 import { MemoryRouter, useNavigate } from 'react-router-dom'
 import { App } from '../App'
+import { INTERCAMBIO_POSPUESTO } from '../componentes/CambiarEquipo'
 import { TEXTO_RECOGIDA_MANTENIMIENTO } from '../componentes/FirmaCliente'
 import { AlmacenMemoria } from '../lib/cola/almacen'
 import { clienteFalso } from '../pruebas/clienteFalso'
@@ -13,10 +14,10 @@ const configOk = { ok: true as const, url: 'https://ejemplo.supabase.co', clave:
 const TECNICO = '00000000-0000-4000-8000-000000000001'
 const sinRed = { data: null, error: { message: 'TypeError: Failed to fetch' }, status: 0 }
 
-function montar(trabajo: number, opciones: { rol?: string; sinRed?: boolean; servidorAnterior?: boolean; query?: string } = {}) {
+function montar(trabajo: number, opciones: { rol?: string; sinRed?: boolean; servidorAnterior?: boolean; query?: string; tablas?: ReturnType<typeof tablasRecogida> } = {}) {
   const almacen = new AlmacenMemoria()
   const f = clienteFalso({
-    sesionInicial: true, tablas: tablasRecogida(), sinRed: opciones.sinRed,
+    sesionInicial: true, tablas: opciones.tablas ?? tablasRecogida(), sinRed: opciones.sinRed,
     perfil: { nombre: 'Técnico ficticio', rol: opciones.rol ?? 'tecnico', activo: true },
     rpc: async (fn) => {
       if (fn !== 'fn_capacidad_trabajo_recibir' || opciones.sinRed) return sinRed
@@ -58,7 +59,7 @@ describe('Recogida', () => {
   it('#310: entrando desde una parada de la ruta, la recogida dice desde qué visita se hizo (parada_id)', async () => {
     const { almacen } = montar(52, { query: '?parada=77' })
     expect(await screen.findByText('3 equipos previstos, 3 sin identificar')).toBeInTheDocument()
-    await registrarRecogida()   // con #322 el botón abre antes el justificante
+    await registrarRecogida()
     await waitFor(async () => expect(await ops(almacen)).toHaveLength(1))
     const [a] = await ops(almacen)
     expect(a.args).toMatchObject({ trabajo_id: 52, parada_id: 77 })
@@ -532,10 +533,18 @@ describe('identificar sin duplicar: equipos conocidos y catálogo de modelos (#1
 
 describe('intercambio en la visita y sustitución en incidencia (#177)', () => {
   const MODELOS = [{ id: 1, nombre: 'Generador ficticio A', activo: true }, { id: 2, nombre: 'Generador ficticio B', activo: true }]
-  function montarCambio(trabajo: number, opciones: { rpc?: (fn: string, args: Record<string, unknown>) => Promise<{ data: unknown; error: unknown; status: number }> } = {}) {
+  // #381: un intercambio de mantenimiento necesita consentimiento verificable. Estas pruebas (#177) van con autorización
+  // por contrato (ficticia); los casos sin ella, más abajo.
+  type Politica = { politica_intercambio: 'CONTRATO' | 'POR_VISITA' | null; referencia_intercambio?: string | null }
+  const CONTRATO: Politica = { politica_intercambio: 'CONTRATO', referencia_intercambio: 'REF-FICTICIA' }
+  function conPolitica(p: Politica) {
+    const t = tablasRecogida()
+    return { ...t, planes: t.planes.map((x) => ({ ...x, ...p })), modelos_equipos: MODELOS }
+  }
+  function montarCambio(trabajo: number, opciones: { rpc?: (fn: string, args: Record<string, unknown>) => Promise<{ data: unknown; error: unknown; status: number }>; politica?: Politica; firma?: boolean } = {}) {
     const almacen = new AlmacenMemoria()
     const f = clienteFalso({
-      sesionInicial: true, tablas: { ...tablasRecogida(), modelos_equipos: MODELOS },
+      sesionInicial: true, tablas: conPolitica(opciones.politica ?? CONTRATO), ...(opciones.firma === false ? { firma: false } : {}),
       perfil: { nombre: 'Técnico ficticio', rol: 'tecnico', activo: true },
       rpc: opciones.rpc ?? (async (fn) => (fn === 'fn_equipos_para_recogida' ? { data: [], error: null, status: 200 } : sinRed)),
     })
@@ -595,6 +604,13 @@ describe('intercambio en la visita y sustitución en incidencia (#177)', () => {
     expect(within(form).queryByText(/de la lista: se anota ese/)).toBeNull()
   })
 
+  async function confirmarCambio() {
+    await userEvent.click(await screen.findByRole('button', { name: 'Sin firma' }))
+    await userEvent.click(screen.getByRole('radio', { name: 'El cliente no está' }))
+    await userEvent.type(screen.getByLabelText(/Referencia de la autorización/), 'SAT-9001')
+    await userEvent.click(screen.getByRole('button', { name: 'Confirmar intercambio' }))
+  }
+
   it('#282: en un intercambio, la pegatina del que dejas también va como KO-', async () => {
     const { almacen } = montarCambio(56)
     await userEvent.click(await screen.findByRole('button', { name: 'Intercambiar equipo: Generador ficticio A · nº FIC-0004' }))
@@ -603,8 +619,9 @@ describe('intercambio en la visita y sustitución en incidencia (#177)', () => {
     await userEvent.click(within(form).getByLabelText(/Es la pegatina del taller/))
     await userEvent.type(within(form).getByLabelText('Número de serie del que dejas'), '00007')
     await userEvent.click(within(form).getByRole('button', { name: 'Anotar intercambio' }))
-    await waitFor(async () => expect(await almacen.todas()).toHaveLength(1))
-    expect((await almacen.todas())[0].args).toMatchObject({ numero_serie: 'KO-00007' })
+    await confirmarCambio()
+    await waitFor(async () => expect(await ops(almacen)).toHaveLength(1))
+    expect((await ops(almacen))[0].args).toMatchObject({ numero_serie: 'KO-00007' })
   })
 
   it('mantenimiento: «Intercambiar equipo» anota retirado y dejado (modelo del catálogo + serie) en la cola', async () => {
@@ -619,6 +636,7 @@ describe('intercambio en la visita y sustitución en incidencia (#177)', () => {
     expect(enviar).toBeDisabled()
     await userEvent.type(within(form).getByLabelText('Número de serie del que dejas'), 'FIC-0099')
     await userEvent.click(enviar)
+    await confirmarCambio()
     await waitFor(async () => expect(await ops(almacen)).toHaveLength(1))
     const [a] = await ops(almacen)
     expect(a).toMatchObject({ operacion: 'trabajo_equipo_intercambiar', estado: 'PENDIENTE' })
@@ -626,7 +644,7 @@ describe('intercambio en la visita y sustitución en incidencia (#177)', () => {
       trabajo_id: 56, trabajo_equipo_id: 7, equipo_retirado_id: 904, modelo: 'Generador ficticio B', modelo_id: 2, numero_serie: 'FIC-0099' })
     expect(String(a.args.fecha)).toMatch(/^\d{4}-\d{2}-\d{2}$/)
     // La fila ya no se vuelve a ofrecer (queda anotada) y la otra sigue disponible.
-    expect(await screen.findByText('Intercambio')).toBeInTheDocument()
+    expect((await screen.findAllByText('Intercambio')).length).toBeGreaterThan(0)
     expect(screen.queryByRole('button', { name: 'Intercambiar equipo: Generador ficticio A · nº FIC-0004' })).toBeNull()
     expect(screen.getByRole('button', { name: 'Intercambiar equipo: Generador ficticio A · nº FIC-0005' })).toBeInTheDocument()
   })
@@ -638,6 +656,7 @@ describe('intercambio en la visita y sustitución en incidencia (#177)', () => {
     await userEvent.type(within(form).getByLabelText('Modelo del equipo que dejas'), 'Generador ficticio B')
     await userEvent.type(within(form).getByLabelText('Número de serie del que dejas'), 'FIC-0098')
     await userEvent.click(within(form).getByRole('button', { name: 'Anotar intercambio' }))
+    await confirmarCambio()
     await registrarRecogida()
     await waitFor(async () => expect((await ops(almacen)).map((a) => a.operacion).sort())
       .toEqual(['trabajo_equipo_intercambiar', 'trabajo_recoger']))
@@ -651,25 +670,58 @@ describe('intercambio en la visita y sustitución en incidencia (#177)', () => {
     expect(within(form).getByText(/Ese modelo no está en la lista/)).toBeInTheDocument()
     await userEvent.type(within(form).getByLabelText('Número de serie del que dejas'), 'FIC-0077')
     await userEvent.click(within(form).getByRole('button', { name: 'Anotar intercambio' }))
+    await confirmarCambio()
     await waitFor(async () => expect((await ops(almacen))[0]?.args).toMatchObject({ modelo: 'Generador ficticio Nuevo', numero_serie: 'FIC-0077' }))
     expect((await ops(almacen))[0].args).not.toHaveProperty('modelo_id')
   })
 
   it('sin cobertura, abriendo un trabajo ya leído antes: sale la copia y se anota el intercambio (#197)', async () => {
-    montar(56)                                   // con cobertura: se guarda la copia en el móvil
+    montar(56, { tablas: conPolitica(CONTRATO) })   // con cobertura: se guarda la copia en el móvil
     await screen.findByText('2 equipos identificados')
     cleanup()                                    // (sin borrar localStorage)
-    const { almacen } = montar(56, { sinRed: true })
+    const { almacen } = montar(56, { sinRed: true, tablas: conPolitica(CONTRATO) })
     expect(await screen.findByText(/Sin conexión: equipos según la lectura de las/)).toBeInTheDocument()
     await userEvent.click(await screen.findByRole('button', { name: 'Intercambiar equipo: Generador ficticio A · nº FIC-0004' }))
     const form = screen.getByRole('form', { name: 'Intercambiar equipo: Generador ficticio A · nº FIC-0004' })
     await userEvent.type(within(form).getByLabelText('Modelo del equipo que dejas'), 'Generador ficticio B')
     await userEvent.type(within(form).getByLabelText('Número de serie del que dejas'), 'FIC-0091')
     await userEvent.click(within(form).getByRole('button', { name: 'Anotar intercambio' }))
+    await confirmarCambio()
     await waitFor(async () => expect(await ops(almacen)).toHaveLength(1))
     const [a] = await ops(almacen)
     expect(a).toMatchObject({ operacion: 'trabajo_equipo_intercambiar', estado: 'PENDIENTE' })
     expect(a.args).toMatchObject({ trabajo_id: 56, numero_serie: 'FIC-0091' })
+  })
+
+  // #381 (P1 de R13 sobre 04638f0): sin consentimiento verificable no se anota el intercambio; el resto sigue igual.
+  for (const politica of [{ politica_intercambio: 'POR_VISITA' }, { politica_intercambio: null }] as Politica[]) {
+    it(`#381: política ${politica.politica_intercambio ?? 'pendiente'} sin la firma disponible en el móvil: el intercambio se pospone y no se anota`, async () => {
+      localStorage.removeItem('ko-mto-firma-disponible')
+      const { almacen } = montarCambio(56, { politica, firma: false })
+      await userEvent.click(await screen.findByRole('button', { name: 'Intercambiar equipo: Generador ficticio A · nº FIC-0004' }))
+      const form = screen.getByRole('form', { name: 'Intercambiar equipo: Generador ficticio A · nº FIC-0004' })
+      await userEvent.type(within(form).getByLabelText('Modelo del equipo que dejas'), 'Generador ficticio B')
+      await userEvent.type(within(form).getByLabelText('Número de serie del que dejas'), 'FIC-0091')
+      await userEvent.click(within(form).getByRole('button', { name: 'Anotar intercambio' }))
+      expect(await screen.findByText(INTERCAMBIO_POSPUESTO)).toBeInTheDocument()
+      expect(screen.queryByRole('group', { name: 'Intercambio en una visita' })).toBeNull()
+      expect((await almacen.todas()).filter((a) => a.operacion === 'trabajo_equipo_intercambiar')).toEqual([])
+      // La recogida ordinaria sigue disponible
+      expect(screen.getByRole('button', { name: 'Registrar recogida' })).toBeEnabled()
+    })
+  }
+
+  it('#381: política POR_VISITA con «Sin firma» (aunque se escriba una referencia): el intercambio se pospone', async () => {
+    localStorage.setItem('ko-mto-firma-disponible', '1')
+    const { almacen } = montarCambio(56, { politica: { politica_intercambio: 'POR_VISITA' } })
+    await userEvent.click(await screen.findByRole('button', { name: 'Intercambiar equipo: Generador ficticio A · nº FIC-0004' }))
+    const form = screen.getByRole('form', { name: 'Intercambiar equipo: Generador ficticio A · nº FIC-0004' })
+    await userEvent.type(within(form).getByLabelText('Modelo del equipo que dejas'), 'Generador ficticio B')
+    await userEvent.type(within(form).getByLabelText('Número de serie del que dejas'), 'FIC-0091')
+    await userEvent.click(within(form).getByRole('button', { name: 'Anotar intercambio' }))
+    await confirmarCambio()
+    expect(await screen.findByText(INTERCAMBIO_POSPUESTO)).toBeInTheDocument()
+    expect(await almacen.todas()).toEqual([])
   })
 
   it('sin cobertura y sin copia (trabajo nunca leído): solo deja anotar la recogida, sin formulario de cambio', async () => {
@@ -710,6 +762,7 @@ describe('intercambio en la visita y sustitución en incidencia (#177)', () => {
     await userEvent.type(within(form).getByLabelText('Modelo del equipo que dejas'), 'Generador ficticio B')
     await userEvent.type(within(form).getByLabelText('Número de serie del que dejas'), 'FIC-0004')
     await userEvent.click(within(form).getByRole('button', { name: 'Anotar intercambio' }))
+    await confirmarCambio()
     await waitFor(async () => expect((await ops(almacen))[0]?.estado).toBe('RECHAZADA'))
     expect(await screen.findByText(/No se aplicó «Intercambio»/)).toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'Intercambiar equipo: Generador ficticio A · nº FIC-0004' })).toBeInTheDocument()
@@ -825,6 +878,75 @@ describe('#320 · justificante de la recogida', () => {
   const ctx = { setTransform: vi.fn(), fillRect: vi.fn(), beginPath: vi.fn(), moveTo: vi.fn(), lineTo: vi.fn(), stroke: vi.fn(), save: vi.fn(), restore: vi.fn() }
   afterEach(() => { vi.restoreAllMocks() })
 
+  it('ruta: alta pendiente no ofrece trazo ni autorización, permite Sin firma', async () => {
+    const { almacen } = montar(53, { query: '?parada=77' })
+    await userEvent.click(await screen.findByRole('button', { name: 'Registrar recogida' }))
+    const panel = within(screen.getByRole('group', { name: 'Justificante de recogida' }))
+    expect(panel.queryByRole('img')).toBeNull()
+    expect(panel.queryByRole('checkbox')).toBeNull()
+    expect(panel.getByRole('button', { name: 'Confirmar recogida' })).toBeDisabled()
+    await userEvent.click(panel.getByRole('button', { name: 'Sin firma' }))
+    await userEvent.click(panel.getByRole('radio', { name: 'No quiere firmar' }))
+    await userEvent.click(panel.getByRole('button', { name: 'Confirmar recogida' }))
+    await waitFor(async () => expect(await almacen.todas()).toHaveLength(2))
+    expect((await almacen.todas())[1].args).toMatchObject({firmado:false, motivo:'No quiere firmar'})
+  })
+
+  it('ruta: con las dos altas confirmadas se puede firmar', async () => {
+    vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(ctx as unknown as CanvasRenderingContext2D)
+    montar(56, { query: '?parada=77' })
+    await userEvent.click(await screen.findByRole('button', { name: 'Registrar recogida' }))
+    expect(within(screen.getByRole('group', { name: 'Justificante de recogida' })).getByRole('img')).toBeInTheDocument()
+  })
+
+  it('preparar en taller no mueve equipos, el borrador se recupera en el centro y permite cancelar', async () => {
+    sessionStorage.clear()
+    const { almacen } = montar(56)
+    await userEvent.click(await screen.findByText(/Preparar intercambio/))
+    const prep = within(screen.getByRole('form', {name:'Preparar equipo de intercambio'}))
+    await userEvent.type(prep.getByLabelText('Modelo de repuesto'), 'Generador ficticio B')
+    await userEvent.type(prep.getByLabelText('Serie de repuesto'), 'FIC-0099')
+    await userEvent.click(prep.getByRole('button', {name:'Añadir al borrador'}))
+    expect(await almacen.todas()).toEqual([])
+    cleanup()
+    const visita = montar(56, {query:'?parada=77'})
+    await userEvent.click(await screen.findByRole('button', { name: /Intercambiar equipo: .*FIC-0004/ }))
+    const form = within(screen.getByRole('form', {name:/^Intercambiar equipo/}))
+    await userEvent.click(form.getByRole('button', {name:/Usar .*0099/}))
+    expect(form.getByLabelText('Número de serie del que dejas')).toHaveValue('FIC-0099')
+    await userEvent.click(form.getByRole('button', {name:'Cancelar'}))
+    expect(await visita.almacen.todas()).toEqual([])
+    sessionStorage.clear()
+  })
+
+  it('intercambio firmado en una sola visita mantiene parada, retirado, entregado y autorización', async () => {
+    vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(ctx as unknown as CanvasRenderingContext2D)
+    vi.spyOn(HTMLCanvasElement.prototype, 'toBlob').mockImplementation(cb => cb(new Blob(['ficticio'], { type: 'image/png' })))
+    const { almacen } = montar(56, { query: '?parada=77' })
+    await userEvent.click(await screen.findByRole('button', { name: /Intercambiar equipo: .*FIC-0004/ }))
+    const form = screen.getByRole('form', { name: /^Intercambiar equipo/ })
+    await userEvent.type(within(form).getByLabelText('Modelo del equipo que dejas'), 'Generador ficticio B')
+    await userEvent.type(within(form).getByLabelText('Número de serie del que dejas'), 'FIC-0099')
+    await userEvent.click(within(form).getByRole('button', {name:'Anotar intercambio'}))
+    const panel = within(await screen.findByRole('group', {name:'Intercambio en una visita'}))
+    await userEvent.click(panel.getByRole('checkbox'))
+    const c = panel.getByRole('img')
+    fireEvent.pointerDown(c, { pointerId: 1 })
+    fireEvent.pointerMove(c, { pointerId: 1, clientX: 24, clientY: 15 })
+    fireEvent.pointerUp(c, { pointerId: 1 })
+    await userEvent.click(panel.getByRole('button', {name:'Confirmar intercambio'}))
+    await waitFor(async () => expect(await almacen.todas()).toHaveLength(2))
+    const [op, j] = await almacen.todas()
+    expect(op.args).toMatchObject({parada_id:77,equipo_retirado_id:904,numero_serie:'FIC-0099'})
+    expect(j.args).toMatchObject({tipo:'INTERCAMBIO',operacion:op.clave,firmado:true,filas:[7],cantidad:1})
+    expect(j.args.texto).toContain('Autorizo el intercambio definitivo')
+    expect(j.args.vistos).toMatchObject([{equipo_id:904},{texto:'Deja · Generador ficticio B · nº FIC-0099'}])
+    // #381: el intercambio lleva la clave de su firma (la de su justificante), que se guarda antes en el móvil y el envío
+    // sube primero al depósito; sin ella en el servidor, el intercambio no se registra.
+    expect(op.args.firma_clave).toBe(j.clave)
+    expect(await almacen.leerFoto(j.clave)).toMatchObject({ tipo: 'image/png' })
+  })
+
   it('el cliente ve los equipos y firma; la recogida y su justificante quedan en la cola, en ese orden', async () => {
     vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(ctx as unknown as CanvasRenderingContext2D)
     vi.spyOn(HTMLCanvasElement.prototype, 'toBlob').mockImplementation(function (cb: BlobCallback) { cb(new Blob(['png ficticio'], { type: 'image/png' })) })
@@ -834,7 +956,7 @@ describe('#320 · justificante de la recogida', () => {
     const panel = screen.getByRole('group', { name: 'Justificante de recogida' })
     expect(within(panel).getByText('3 equipos:')).toBeInTheDocument()
     // Decisión del 13/12: en la recogida de un mantenimiento, el cliente ve lo que acepta al firmar
-    expect(within(panel).getByText('Con su firma, el cliente confirma la recogida de los equipos indicados y acepta el pedido de renovación de su plan de mantenimiento. Los equipos podrán sustituirse por otros revisados equivalentes.')).toBeInTheDocument()
+    expect(within(panel).getByText(TEXTO_RECOGIDA_MANTENIMIENTO)).toBeInTheDocument()
     expect(within(panel).getByRole('list', { name: 'Equipos del justificante' })).toHaveTextContent('Generador ficticio B · nº FIC-0003Sin identificar × 2')
     // Cancelar no anota nada
     await userEvent.click(within(panel).getByRole('button', { name: 'Cancelar' }))

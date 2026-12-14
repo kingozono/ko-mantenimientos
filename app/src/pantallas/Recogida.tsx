@@ -1,3 +1,4 @@
+import { PrepararIntercambio, leerPreparados, type Repuesto } from '../componentes/PrepararIntercambio'
 // Pantalla del técnico: recogida e identificación (#29). Pensada para el móvil: botones grandes y
 // lo importante arriba. Funciona sin cobertura: la recogida se anota en la cola y sale sola.
 import { useCallback, useEffect, useId, useRef, useState, type FormEvent } from 'react'
@@ -13,6 +14,7 @@ import { CambiarEquipo } from '../componentes/CambiarEquipo'
 import { IntervencionEquipo } from '../componentes/ConfiguracionEquipo'
 import { FotosRegistro } from '../componentes/FotosRegistro'
 import { FirmaCliente, TEXTO_RECOGIDA_MANTENIMIENTO, textoAcreditado, type LineaJustificante, type ResultadoFirma } from '../componentes/FirmaCliente'
+import { avisoIntercambio } from '../lib/intercambioSat'
 import { useFirmaDisponible } from '../lib/firmaDisponible'
 import { JustificantesTrabajo } from '../componentes/JustificantesTrabajo'
 import { RecuperarJustificante } from '../componentes/RecuperarJustificante'
@@ -62,6 +64,16 @@ function PantallaRecogida({ cliente, trabajoId, usuarioId, soloRecibir = false }
   /** Oficina: solo ve los equipos y «Recibir en taller» (no recoge, no identifica, no cambia equipos). */
   soloRecibir?: boolean
 }) {
+  const clavePreparados = ['sat-repuesto', usuarioId, trabajoId, hoyEnEspana()].join(':')
+  const [preparados, actualizar] = useState(() => leerPreparados(clavePreparados))
+  const [avisoBorrador, avisar] = useState(false)
+  function guardarPreparados(lista: Repuesto[]) {
+    actualizar(lista)
+    try {
+      sessionStorage.setItem(clavePreparados, JSON.stringify(lista))
+      avisar(false)
+    } catch { avisar(true) }
+  }
   const [params] = useSearchParams()
   const paradaId = Number(params.get('parada')) || null   // #310: visita de la ruta desde la que se entra
   const { anotaciones, anotar, anotarJustificante } = useCola()
@@ -71,7 +83,7 @@ function PantallaRecogida({ cliente, trabajoId, usuarioId, soloRecibir = false }
   // Se enseña y se guarda exactamente esa. Administración (12/12): la firma es para dar buena imagen, no debe bloquear:
   // si mientras firma cambia lo que se recogería, se avisa y se puede confirmar igual (queda lo que vio el cliente)
   // o pedir una firma nueva. Las diferencias con el registro se ven después en «Justificantes».
-  const [foto, setFoto] = useState<{ lineas: LineaJustificante[]; unidades: number; filas: number[]; huella: string; vez: number; texto?: string
+  const [foto, setFoto] = useState<{ lineas: LineaJustificante[]; unidades: number; filas: number[]; huella: string; vez: number; parada: number | null; texto?: string
     seleccion?: { fila: number; cantidad: number; equipo: number | null }[] } | null>(null)
   const [estado, setEstado] = useState<Estado>({ tipo: 'cargando' })
   const [aviso, setAviso] = useState<string | null>(null)
@@ -235,7 +247,7 @@ function PantallaRecogida({ cliente, trabajoId, usuarioId, soloRecibir = false }
   // servidor recoge solo esas; si al llegar ya no coinciden (ampliación, reducción, división), queda para la oficina.
   // Sin datos del trabajo (sin cobertura y sin copia) va como antes, sin selección.
   const seleccionRecogida = trabajo
-    ? { filas: trabajo.filas.filter((f) => f.situacion === 'EN_CLIENTE').map((f) => ({ fila: f.id, cantidad: f.cantidad, equipo: f.equipo_id ?? null })) }
+    ? { filas: trabajo.filas.filter((f) => f.situacion === 'EN_CLIENTE' && !cambioDe(f.id)).map((f) => ({ fila: f.id, cantidad: f.cantidad, equipo: f.equipo_id ?? null })) }
     : {}
   const texto = (m: string | null, s: string | null) => `${m ?? 'Equipo'}${s ? ` · ${esPegatina(s) ? textoSerie(s) : `nº ${s}`}` : ''}`
 
@@ -252,10 +264,10 @@ function PantallaRecogida({ cliente, trabajoId, usuarioId, soloRecibir = false }
   // cliente (las mismas filas que la selección). Lo ya recogido en una recogida anterior no se vuelve a acreditar.
   // Sin filas en el trabajo (alcance sin desglosar): como antes, el alcance y los sin identificar.
   const conFilas = trabajo != null && trabajo.filas.length > 0
-  const enCliente = trabajo ? trabajo.filas.filter((f) => f.situacion === 'EN_CLIENTE') : []
+  const enCliente = trabajo ? trabajo.filas.filter((f) => f.situacion === 'EN_CLIENTE' && !cambioDe(f.id)) : []
   const anonimosEnCliente = enCliente.filter((f) => f.equipo_id == null).reduce((n, f) => n + f.cantidad, 0)
   // Las identificaciones de este móvil aún no reflejadas son de unidades sin identificar que siguen en el cliente.
-  const identificadasAqui = conFilas ? sinReflejar.slice(0, anonimosEnCliente) : sinReflejar
+  const identificadasAqui = conFilas ? sinReflejar.filter(a => a.args.trabajo_equipo_id == null || enCliente.some(f => f.id === a.args.trabajo_equipo_id)).slice(0, anonimosEnCliente) : sinReflejar
   const sinIdentificarRecogida = conFilas ? anonimosEnCliente - identificadasAqui.length : porIdentificar
   const lineasRecogida: LineaJustificante[] = trabajo ? [
     ...enCliente.filter((f) => f.equipo_id != null).map((f) => ({ texto: texto(f.modelo, f.numero_serie), cantidad: f.cantidad, equipo_id: f.equipo_id })),
@@ -268,20 +280,25 @@ function PantallaRecogida({ cliente, trabajoId, usuarioId, soloRecibir = false }
   const huellaRecogida = JSON.stringify([lineasRecogida, unidadesRecogida, filasRecogida])
   // El texto que se enseña también queda fijado en la instantánea (y en el pendiente, si falla guardar el justificante).
   const textoRecogida = trabajo?.tipo === 'MANTENIMIENTO' ? TEXTO_RECOGIDA_MANTENIMIENTO : undefined
+  // Desde una parada, el alta ha de estar confirmada antes de ofrecer el trazo.
+  const faltaAlta = paradaId != null && (!conFilas || !enCliente.length ||
+    enCliente.some(f => f.equipo_id == null || !f.modelo?.trim() || !normalizar(f.numero_serie) || f.cantidad !== 1))
   const fijarFoto = () => setFoto((f) => ({ lineas: lineasRecogida, unidades: unidadesRecogida, filas: filasRecogida, huella: huellaRecogida,
-    vez: (f?.vez ?? 0) + 1, texto: textoRecogida, ...('filas' in seleccionRecogida ? { seleccion: seleccionRecogida.filas } : {}) }))
+    parada: paradaId, vez: (f?.vez ?? 0) + 1, texto: textoRecogida, ...('filas' in seleccionRecogida ? { seleccion: seleccionRecogida.filas } : {}) }))
   const fotoCaducada = firmando && foto != null && foto.huella !== huellaRecogida
-  const recogerConJustificante = ({ firma, motivo, cantidad }: ResultadoFirma) => hacer(async () => {
+  const soloMotivo = faltaAlta || (paradaId != null && fotoCaducada)
+  const recogerConJustificante = ({ firma, motivo, cantidad, textoFirmado }: ResultadoFirma) => hacer(async () => {
+    if (firma && soloMotivo) throw new Error('Actualiza los equipos antes de firmar.')
     if (!foto) throw new Error('No hay lista fijada para la firma: vuelve a pulsar «Registrar recogida».')
     // P0-04 (#358): la selección es la de la instantánea que vio el cliente, la misma que lista el justificante.
-    const op = await anotar('trabajo_recoger', { trabajo_id: trabajoId, fecha: hoyEnEspana(), ...(foto.seleccion ? { filas: foto.seleccion } : {}), ...conParada },
+    const op = await anotar('trabajo_recoger', { trabajo_id: trabajoId, fecha: hoyEnEspana(), ...(foto.parada ? { parada_id: foto.parada } : {}), ...(foto.seleccion ? { filas: foto.seleccion } : {}) },
       `Recogida · ${etiqueta}`)
     setFirmando(false)
     const datos = { operacion: op, trabajo_id: trabajoId, tipo: 'RECOGIDA' as const, filas: foto.filas, cantidad }
     // #322: si falla solo el guardado del justificante, queda constancia para volver a firmar sin repetir la recogida.
-    marcarPendiente({ datos, lineas: foto.lineas, etiqueta, ...(foto.texto ? { texto: foto.texto } : {}) })
+    marcarPendiente({ datos, soloMotivo, sinIntercambio: trabajo?.politica_intercambio === 'NO_AUTORIZADO', lineas: foto.lineas, etiqueta, ...(foto.texto ? { texto: foto.texto } : {}) })
     try {
-      await anotarJustificante({ ...datos, motivo, vistos: foto.lineas, texto: textoAcreditado('Justificante de recogida', foto.texto) }, firma, `Justificante de recogida (${firma ? 'firmado' : 'sin firma'}) · ${etiqueta}`)
+      await anotarJustificante({ ...datos, motivo, vistos: foto.lineas, texto: firma ? textoFirmado ?? textoAcreditado('Justificante de recogida', foto.texto) : undefined }, firma, `Justificante de recogida (${firma ? 'firmado' : 'sin firma'}) · ${etiqueta}`)
     } catch (e) { throw new Error(textoFalloJustificante('RECOGIDA', e)) }
     quitarPendiente(op)
   }, `Recogida anotada${firma ? ' con la firma del cliente' : ' sin firma'}. Se envía sola en cuanto haya cobertura.`)
@@ -313,7 +330,7 @@ function PantallaRecogida({ cliente, trabajoId, usuarioId, soloRecibir = false }
   const identificar = (ev: FormEvent) => {
     ev.preventDefault()
     const m = modelo.trim()
-    if ('error' in serieFinal) return
+    if ('error' in serieFinal || (paradaId && !normalizar(serieValor))) return
     // Con una pegatina ya conocida basta con ella: se anota ese equipo aunque el modelo elegido sea otro o esté vacío.
     if (!m && !yaConocido) return
     if (faltaFila || recepcionIncierta) return
@@ -338,6 +355,12 @@ function PantallaRecogida({ cliente, trabajoId, usuarioId, soloRecibir = false }
           sub={trabajo ? <><span className="mono">{trabajo.plan_id}</span> · {trabajo.cliente}{trabajo.centro ? ` · ${trabajo.centro}` : ''}</> : undefined} />
         <Link className="boton secundario" to="/anotaciones">Ver anotaciones</Link>
       </div>
+      {!soloRecibir && trabajo?.tipo === 'MANTENIMIENTO' && trabajo.estado === 'ABIERTO' &&
+        trabajo.politica_intercambio !== 'NO_AUTORIZADO' && <>
+          <PrepararIntercambio modelos={modelos} lista={preparados} guardar={guardarPreparados} />
+          {avisoBorrador && <p role="alert">No se ha podido guardar el borrador en esta pestaña. Revisa las series al volver.</p>}
+        </>}
+      {trabajo?.tipo === 'MANTENIMIENTO' && <p className="pequeno">Intercambio · {avisoIntercambio(trabajo)}</p>}
       {estado.tipo === 'sin_datos' && (
         <p className="aviso-linea" role="status">
           {estado.sinRed
@@ -389,11 +412,12 @@ function PantallaRecogida({ cliente, trabajoId, usuarioId, soloRecibir = false }
                   {rechazoDe(f.id) && !cambioDe(f.id) && (
                     <p className="error pequeno">No se aplicó «{rechazoDe(f.id)!.descripcion.split(' · ')[0]}»: {rechazoDe(f.id)!.ultimo_error}</p>
                   )}
-                  {!soloRecibir && f.equipo_id != null && trabajo.estado === 'ABIERTO' && !cambioDe(f.id) && f.retirado_equipo_id == null
+                  {!soloRecibir && (trabajo.tipo === 'REPARACION' || trabajo.politica_intercambio !== 'NO_AUTORIZADO') && f.equipo_id != null && (!paradaId || trabajo.tipo !== 'MANTENIMIENTO' || (f.modelo?.trim() && normalizar(f.numero_serie))) && trabajo.estado === 'ABIERTO' && !cambioDe(f.id) && f.retirado_equipo_id == null
                     && f.situacion === 'EN_CLIENTE' && (
                     <CambiarEquipo tipo={trabajo.tipo === 'REPARACION' ? 'sustituir' : 'intercambiar'}
                       trabajoId={trabajoId} filaId={f.id} retiradoId={f.equipo_id}
-                      nombre={texto(f.modelo, f.numero_serie)} etiqueta={etiqueta} modelos={modelos} desactivado={ocupado} />
+                      preparados={preparados} alUsar={serie => guardarPreparados(preparados.filter(x => normalizar(x.serie) !== normalizar(serie)))}
+                      modeloRetirado={f.modelo} serieRetirada={f.numero_serie} firmaDisponible={firmaDisponible} politica={trabajo.politica_intercambio} referencia={trabajo.referencia_intercambio} paradaId={paradaId} nombre={texto(f.modelo, f.numero_serie)} etiqueta={etiqueta} modelos={modelos} desactivado={ocupado} />
                   )}
                   {recepcionDe(f.id) && (
                     <p className="pequeno">
@@ -435,7 +459,7 @@ function PantallaRecogida({ cliente, trabajoId, usuarioId, soloRecibir = false }
 
       {!soloRecibir && (<>
       <div className="bloque">
-        <h2>Identificar equipos <span className="suave">(opcional)</span></h2>
+        <h2>Identificar equipos <span className="suave">{paradaId ? 'antes de firmar' : '(opcional)'}</span></h2>
         {!trabajo ? (
           <p className="suave">Sin los datos del trabajo no se sabe si quedan equipos por identificar. Hazlo al volver la cobertura.</p>
         ) : porIdentificar > 0 && trabajo.estado === 'ABIERTO' && recepcionIncierta ? (
@@ -445,7 +469,7 @@ function PantallaRecogida({ cliente, trabajoId, usuarioId, soloRecibir = false }
           </p>
         ) : porIdentificar > 0 && trabajo.estado === 'ABIERTO' ? (
           <>
-            <p className="suave">Quedan {porIdentificar} sin identificar. El número de serie es opcional.</p>
+            <p className="suave">Quedan {porIdentificar} sin identificar. {paradaId ? 'Elige el equipo existente o anota modelo y serie o pegatina. Espera la confirmación del alta para firmar.' : 'El número de serie es opcional.'}</p>
             {bloques.length > 1 && (
               <fieldset className="campo">
                 <legend>¿Cuáles estás identificando?</legend>
@@ -489,13 +513,13 @@ function PantallaRecogida({ cliente, trabajoId, usuarioId, soloRecibir = false }
                   {modelos.length > 0 && !modeloElegido && (
                     <p className="aviso-linea" role="status">Ese modelo no está en la lista: se dará de alta y lo revisará administración. Si es uno de la lista, elígelo.</p>
                   )}
-                  {!serie.trim() && (
+                  {!paradaId && !serie.trim() && (
                     <p className="suave pequeno">Sin número de serie, administración lo revisará para no duplicarlo.</p>
                   )}
                 </>
               )}
               <div className="botones">
-                <button type="submit" className="boton-grande secundario" disabled={ocupado || faltaFila || (!modelo.trim() && !yaConocido) || 'error' in serieFinal}>Anotar equipo</button>
+                <button type="submit" className="boton-grande secundario" disabled={ocupado || faltaFila || (!modelo.trim() && !yaConocido) || 'error' in serieFinal || (!!paradaId && !normalizar(serieValor))}>Anotar equipo</button>
               </div>
             </form>
           </>
@@ -520,6 +544,7 @@ function PantallaRecogida({ cliente, trabajoId, usuarioId, soloRecibir = false }
         )}
       </div>
       {/* #288: al final y fijo abajo en el móvil, para tenerlo a mano mientras se identifican equipos. */}
+      {faltaAlta && !recogida && trabajo && !yaRecogido(trabajo) && <p className="aviso-linea">Firma pendiente de identificación. Comprueba modelo, serie o pegatina de cada unidad en el centro y sincroniza las altas. Si faltan datos en la ficha, solicita su actualización. Puedes registrar sin firma indicando el motivo.</p>}
       <div className={`bloque bloque-registrar${firmando ? ' firmando' : ''}`}>
         <h2>Recogida</h2>
         {firmando && !recogida && trabajo && foto ? (
@@ -530,8 +555,8 @@ function PantallaRecogida({ cliente, trabajoId, usuarioId, soloRecibir = false }
                 <button type="button" className="secundario" onClick={fijarFoto}>Pedir firma nueva con la lista actual</button>
               </div>
             )}
-            <FirmaCliente key={foto.vez} titulo="Justificante de recogida" lineas={foto.lineas} cantidad={foto.unidades}
-              botonConfirmar="Confirmar recogida" desactivado={ocupado}
+            <FirmaCliente soloMotivo={soloMotivo} key={String(foto.vez) + String(soloMotivo)} titulo="Justificante de recogida" lineas={foto.lineas} cantidad={foto.unidades}
+              modalidad={foto.texto && trabajo.politica_intercambio !== 'NO_AUTORIZADO' ? 'recogida' : undefined} botonConfirmar="Confirmar recogida" desactivado={ocupado}
               texto={foto.texto}
               alConfirmar={recogerConJustificante} alCancelar={() => { setFirmando(false); setFoto(null) }} />
           </>
@@ -540,7 +565,7 @@ function PantallaRecogida({ cliente, trabajoId, usuarioId, soloRecibir = false }
         ) : trabajo && yaRecogido(trabajo) ? (
           <p>Ya está recogido.</p>
         ) : (
-          <button className="boton-grande" disabled={ocupado || (trabajo != null && trabajo.estado !== 'ABIERTO')}
+          <button className="boton-grande" disabled={ocupado || (trabajo != null && (trabajo.estado !== 'ABIERTO' || (conFilas && !enCliente.length)))}
                   onClick={() => { if (trabajo && firmaDisponible) { fijarFoto(); setFirmando(true) } else void recoger() }}>Registrar recogida</button>
         )}
       </div>

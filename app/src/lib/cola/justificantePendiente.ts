@@ -16,6 +16,8 @@ export type JustificantePendiente = {
    * a firmar se enseña ese mismo, sin recalcularlo. Los pendientes anteriores no lo llevan: se usa el general y no se
    * supone ninguna aceptación.
    */
+  soloMotivo?: boolean
+  sinIntercambio?: boolean
   texto?: string
 }
 
@@ -48,7 +50,7 @@ export function quitarPendiente(operacion: string) {
 export function pendientesDelTrabajo(anotaciones: Anotacion[], trabajoId: number): JustificantePendiente[] {
   const conJustificante = new Set(anotaciones.filter((a) => a.operacion === 'justificante_registrar').map((a) => String(a.args.operacion)))
   return anotaciones
-    .filter((a) => (a.operacion === 'trabajo_recoger' || a.operacion === 'trabajo_entregar')
+    .filter((a) => (a.operacion === 'trabajo_recoger' || a.operacion === 'trabajo_entregar' || a.operacion === 'trabajo_equipo_intercambiar')
       && Number(a.args.trabajo_id) === trabajoId && a.estado !== 'RECHAZADA' && a.estado !== 'CONFLICTO'
       && !conJustificante.has(a.clave))
     .map((a) => leer(a.clave))
@@ -56,8 +58,8 @@ export function pendientesDelTrabajo(anotaciones: Anotacion[], trabajoId: number
 }
 
 /** Mensaje claro cuando la operación quedó anotada pero su justificante no. */
-export function textoFalloJustificante(tipo: 'RECOGIDA' | 'ENTREGA', e: unknown) {
-  const que = tipo === 'ENTREGA' ? 'La entrega' : 'La recogida'
+export function textoFalloJustificante(tipo: 'RECOGIDA' | 'ENTREGA' | 'INTERCAMBIO', e: unknown) {
+  const que = tipo === 'INTERCAMBIO' ? 'El intercambio' : tipo === 'ENTREGA' ? 'La entrega' : 'La recogida'
   return `${que} ha quedado anotada, pero no se ha podido guardar el justificante en el móvil (${(e as Error)?.message ?? 'error desconocido'}). `
     + `Abajo, en «Falta el justificante», vuelve a firmar o usa «Sin firma»: ${que.toLowerCase()} no se repite.`
 }

@@ -119,3 +119,35 @@ describe('justificantes en la cola (#320)', () => {
     expect((await almacen.todas())[1]).toMatchObject({ estado: 'RECHAZADA', ultimo_error: expect.stringContaining('no se aplicó') })
   })
 })
+
+describe('#381 · intercambio con la firma de la visita', () => {
+  const intercambio = (extra: Partial<Anotacion> = {}): Anotacion => ({ ...base, clave: OP, operacion: 'trabajo_equipo_intercambiar', orden: 1,
+    args: { trabajo_id: 71, trabajo_equipo_id: 7, equipo_retirado_id: 904, modelo: 'Generador ficticio B', numero_serie: 'FIC-0099',
+      fecha: '2026-12-11', firma_clave: J }, descripcion: 'Intercambio · 9001-07-01', ...extra })
+  const justif = (): Anotacion => ({ ...base, clave: J, operacion: 'justificante_registrar', orden: 2,
+    args: { operacion: OP, trabajo_id: 71, tipo: 'INTERCAMBIO', filas: [7], cantidad: 1, motivo: null, firmado: true,
+      depende: { $resultado: OP } }, descripcion: 'Justificante de intercambio · 9001-07-01' })
+
+  it('sube la firma ANTES del intercambio y manda su ruta; el justificante reutiliza el mismo fichero', async () => {
+    const llamadas: [string, Record<string, unknown>][] = []
+    const { almacen, f, enviar } = await preparar([intercambio(), justif()], {
+      rpc: async (fn, args) => { llamadas.push([fn, args]); return fn === 'fn_movil_enviar' ? ok({ estado: 'APLICADA', resultado: 7, conflicto_id: null }) : ok(9) },
+    })
+    expect(await enviarPendientes(almacen, enviar, U)).toMatchObject({ enviadas: 2, pendientes: 0 })
+    expect(f.subidas[0]).toEqual({ bucket: 'firmas', ruta: `71/${J}.png`, opciones: expect.objectContaining({ upsert: false }) })
+    expect(llamadas[0][0]).toBe('fn_movil_enviar')
+    expect((llamadas[0][1].p_args as Record<string, unknown>).firma_ruta).toBe(`71/${J}.png`)
+    expect(llamadas[1][1]).toMatchObject({ p_clave: J, p_ruta: `71/${J}.png` })
+  })
+
+  it('sin red al subir la firma: no pide el intercambio y queda pendiente (se reintentará con la misma clave)', async () => {
+    const llamadas: string[] = []
+    const { almacen, enviar } = await preparar([intercambio(), justif()], {
+      rpc: async (fn) => { llamadas.push(fn); return ok(null) },
+      subida: async () => ({ data: null, error: { name: 'StorageUnknownError', message: 'Failed to fetch' } }),
+    })
+    await enviarPendientes(almacen, enviar, U)
+    expect(llamadas).not.toContain('fn_movil_enviar')
+    expect((await almacen.todas())[0].estado).not.toBe('REGISTRADA')
+  })
+})

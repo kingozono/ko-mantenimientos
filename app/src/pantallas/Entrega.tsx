@@ -7,7 +7,7 @@
 import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react'
 import { Link, useParams, useSearchParams } from 'react-router-dom'
 import type { SupabaseClient } from '@supabase/supabase-js'
-import { FirmaCliente, textoAcreditado, type ResultadoFirma } from '../componentes/FirmaCliente'
+import { FirmaCliente, RECIBI, type ResultadoFirma } from '../componentes/FirmaCliente'
 import { useFirmaDisponible } from '../lib/firmaDisponible'
 import { JustificantesTrabajo } from '../componentes/JustificantesTrabajo'
 import { RecuperarJustificante } from '../componentes/RecuperarJustificante'
@@ -65,6 +65,7 @@ function PantallaEntrega({ cliente, trabajoId, usuarioId, soloEntregar = false, 
   const firmaDisponible = useFirmaDisponible(cliente)   // #322: sin servidor compatible no se ofrece la firma
   const [firmando, setFirmando] = useState(false)
   // #322: lo que se enseña al cliente queda FIJO al abrir la firma: no se cambia la selección mientras firma.
+  const origenFirma = useRef<number | null>(null)
   const [firmaSel, setFirmaSel] = useState<TrabajoEntrega['filas']>([])
   const [estado, setEstado] = useState<Estado>({ tipo: 'cargando' })
   const [aviso, setAviso] = useState<string | null>(null)
@@ -164,15 +165,15 @@ function PantallaEntrega({ cliente, trabajoId, usuarioId, soloEntregar = false, 
     const filas = sel.map((f) => f.id)
     const n = sel.reduce((s, f) => s + f.cantidad, 0)
     return hacer(async () => {
-      const op = await anotar('trabajo_entregar', { trabajo_id: trabajoId, fecha: fechaEntrega, filas, ...(paradaId ? { parada_id: paradaId } : {}) },
+      const op = await anotar('trabajo_entregar', { trabajo_id: trabajoId, fecha: fechaEntrega, filas, ...(origenFirma.current ? { parada_id: origenFirma.current } : {}) },
         `Entrega (${n} ${n === 1 ? 'equipo' : 'equipos'}${fechaEntrega !== hoyEnEspana() ? `, ${fechaCortaIso(fechaEntrega)}` : ''}) · ${etiqueta}`)
       setFirmando(false)
       const datos = { operacion: op, trabajo_id: trabajoId, tipo: 'ENTREGA' as const, filas, cantidad: n }
       // #322: si falla solo el guardado del justificante, queda constancia para volver a firmar sin repetir la entrega.
-      const vistos = sel.map((f) => ({ texto: nombreFilaEntrega(f), cantidad: 1, equipo_id: f.equipo_id }))
-      marcarPendiente({ datos, lineas: vistos, etiqueta })
+      const vistos = sel.map((f) => ({ texto: nombreFilaEntrega(f), cantidad: f.cantidad, equipo_id: f.equipo_id }))
+      marcarPendiente({ datos, lineas: vistos, etiqueta, texto: RECIBI })
       try {
-        await anotarJustificante({ ...datos, motivo, vistos, texto: textoAcreditado('Justificante de entrega') }, firma, `Justificante de entrega (${firma ? 'firmado' : 'sin firma'}) · ${etiqueta}`)
+        await anotarJustificante({ ...datos, motivo, vistos, texto: firma ? RECIBI : undefined }, firma, `Justificante de entrega (${firma ? 'firmado' : 'sin firma'}) · ${etiqueta}`)
       } catch (e) { throw new Error(textoFalloJustificante('ENTREGA', e)) }
       quitarPendiente(op)
     }, `Entrega anotada${firma ? ' con la firma del cliente' : ' sin firma'}. Se envía sola en cuanto haya cobertura.`)
@@ -290,14 +291,14 @@ function PantallaEntrega({ cliente, trabajoId, usuarioId, soloEntregar = false, 
             <>
             <p className="suave pequeno">Mientras el cliente firma, la selección de equipos queda fija. Para cambiarla, «Cancelar».</p>
             {selCambiada && <p className="error" role="alert">Algún equipo de los que se enseñaron ha cambiado de situación. Cancela y vuelve a preparar la entrega.</p>}
-            <FirmaCliente titulo="Justificante de entrega" cantidad={firmaSel.reduce((s, f) => s + f.cantidad, 0)}
-              lineas={firmaSel.map((f) => ({ texto: nombreFilaEntrega(f), cantidad: 1, equipo_id: f.equipo_id }))}
+            <FirmaCliente texto={RECIBI} titulo="Justificante de entrega" cantidad={firmaSel.reduce((s, f) => s + f.cantidad, 0)}
+              lineas={firmaSel.map((f) => ({ texto: nombreFilaEntrega(f), cantidad: f.cantidad, equipo_id: f.equipo_id }))}
               botonConfirmar="Confirmar entrega" desactivado={ocupado || !abierto || !!errorFecha || selCambiada}
               alConfirmar={entregarConJustificante} alCancelar={() => setFirmando(false)} />
             </>
           ) : (
           <button className="boton-grande" disabled={ocupado || !abierto || aEntregar.length === 0 || !!errorFecha}
-                  onClick={() => { if (firmaDisponible) { setFirmaSel(aEntregar); setFirmando(true) } else void entregarSinJustificante() }}>
+                  onClick={() => { if (firmaDisponible) { origenFirma.current = paradaId; setFirmaSel(aEntregar); setFirmando(true) } else void entregarSinJustificante() }}>
             {`Entregar ${aEntregar.reduce((s, f) => s + f.cantidad, 0)} de ${terminadas.reduce((s, f) => s + f.cantidad, 0)}`}
           </button>
           )}

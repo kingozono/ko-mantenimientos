@@ -581,7 +581,7 @@ function Alta({ cliente, perfil, tabla, padre, inicial, volver }: {
 const GRUPOS_PLAN: { titulo: string; clase: string; campos: string[] }[] = [
   { titulo: 'Planificación', clase: 'grupo-planificacion', campos: ['situacion', 'periodicidad_meses', 'nivel_periodicidad', 'fecha_programada'] },
   { titulo: 'Estado', clase: 'grupo-estado', campos: ['activo', 'reclama', 'validado'] },
-  { titulo: 'Servicio', clase: 'grupo-servicio', campos: ['modalidad_sat', 'donde_se_hace'] },
+  { titulo: 'Servicio', clase: 'grupo-servicio', campos: ['modalidad_sat', 'donde_se_hace', 'politica_intercambio', 'referencia_intercambio'] },
   { titulo: 'Equipos previstos', clase: 'grupo-equipos', campos: ['nivel_detalle', 'cantidad_prevista', 'descripcion_equipos'] },
   { titulo: 'Notas', clase: 'grupo-notas', campos: ['notas'] },
 ]

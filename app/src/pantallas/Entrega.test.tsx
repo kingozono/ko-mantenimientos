@@ -20,7 +20,7 @@ const OTRA = '00000000-0000-4000-8000-000000000002'
 const sinRed = { data: null, error: { message: 'TypeError: Failed to fetch' }, status: 0 }
 type Rpc = (fn: string, args: Record<string, unknown>) => Promise<unknown>
 
-function montar(trabajo: number, opciones: { rol?: string; sinRed?: boolean; rpc?: Rpc; tablas?: ReturnType<typeof tablasEntrega>; almacen?: AlmacenMemoria; query?: string; firma?: boolean } = {}) {
+function montar(trabajo: number, opciones: { rol?: string; sinRed?: boolean; rpc?: Rpc; tablas?: ReturnType<typeof tablasEntrega>; almacen?: AlmacenMemoria; firma?: boolean; query?: string } = {}) {
   const almacen = opciones.almacen ?? new AlmacenMemoria()
   const f = clienteFalso({
     sesionInicial: true, tablas: opciones.tablas ?? tablasEntrega(), sinRed: opciones.sinRed, firma: opciones.firma,
@@ -73,7 +73,7 @@ describe('Entrega', () => {
   it('#310: entrando desde una parada de la ruta, la entrega dice desde qué visita se hizo (parada_id)', async () => {
     const { almacen } = montar(71, { query: '?parada=78' })
     await screen.findByText(/2 terminados · 0 entregados · 1 por terminar/)
-    await entregarSinFirma('Entregar 2 de 2')   // con #322 la entrega pasa antes por el justificante
+    await entregarSinFirma('Entregar 2 de 2')
     await waitFor(async () => expect(await anotadas(almacen)).toEqual([
       ['trabajo_entregar', { trabajo_id: 71, fecha: FECHA, filas: [1, 2], parada_id: 78 }]]))
   })
@@ -393,6 +393,24 @@ describe('#320 · justificante de la entrega', () => {
     expect(lista).toHaveTextContent('Pendiente de enviar')
   })
 
+  it('la identidad se compara con el movimiento, aunque la fila original fuera anónima', async () => {
+    const tablas = { ...tablasEntrega(), justificantes: [11,12,null].map((equipo_id, i) => ({
+      id: i+1, trabajo_id: 71, tipo: 'RECOGIDA', fecha: '2026-12-10', firmado: true,
+      texto_aceptado: 'Encargo ficticio', cantidad_firmada: 1, operacion_clave: 'op'+i,
+      equipos_vistos: [{ texto: 'Equipo ficticio A', cantidad: 1, equipo_id: 11 }],
+      equipos: [{ id: 1, equipo_id: null, modelo: null, numero_serie: null, cantidad: 1 }],
+      equipos_movidos: [{ fila: 2, equipo_id, cantidad: 1 }]
+    })) } as unknown as ReturnType<typeof tablasEntrega>
+    montar(71, { tablas })
+    const lista = await screen.findByRole('list', { name: 'Justificantes registrados' })
+    const [igual, diferente, sinId] = within(lista).getAllByRole('listitem')
+    expect(igual).toHaveTextContent('En el registro: Equipo ficticio A')
+    expect(igual).not.toHaveTextContent('no son los mismos')
+    expect(diferente).toHaveTextContent('no son los mismos')
+    expect(sinId).toHaveTextContent('Identidad pendiente')
+    expect(igual).toHaveTextContent('Encargo ficticio')
+  })
+
   it('consulta: fecha, firma o motivo y los equipos registrados; avisa si no coinciden; la firma se ve sin enlace público', async () => {
     const tablas = { ...tablasEntrega(), justificantes: [
       { id: 1, trabajo_id: 71, tipo: 'ENTREGA', fecha: '2026-12-10', firmado: true, ruta_storage: '71/00000000-0000-4000-8000-0000000000b1.png',
@@ -438,7 +456,7 @@ describe('#320 · justificante de la entrega', () => {
     // #322 (turno de Dot, 14/12): qué acredita cada firma y la unidad real entregada.
     expect(entrega).toHaveTextContent('Acredita: devolución')
     expect(entrega).toHaveTextContent('Generador ficticio A · nº FIC-0001 (equivalente revisado)')
-    expect(recogida).toHaveTextContent('Acredita: traslado de los equipos y encargo de renovación (texto aceptado)')
+    expect(recogida).not.toHaveTextContent('Acredita:')
     expect(recogidaMovida).not.toHaveTextContent('Acredita')
     expect(entrega).toHaveTextContent('Generador ficticio A · nº FIC-0001')
     expect(recogida).toHaveTextContent('Recogida del 01/12/2026 · sin firma: El cliente no está')

@@ -31,7 +31,7 @@ export const COLUMNAS: Record<Tabla, { alta: string[]; edicion: string[] }> = {
   planes: {
     alta: ['id', 'centro_id'],
     edicion: ['periodicidad_meses', 'nivel_periodicidad', 'situacion', 'reclama', 'validado', 'fecha_programada',
-      'nivel_detalle', 'cantidad_prevista', 'descripcion_equipos', 'donde_se_hace', 'notas', 'activo', 'modalidad_sat'],
+      'nivel_detalle', 'cantidad_prevista', 'descripcion_equipos', 'donde_se_hace', 'notas', 'activo', 'modalidad_sat', 'politica_intercambio', 'referencia_intercambio'],
   },
   // `modelo_id`: #178 (20261203190000_identidad_equipos.sql). El formulario usa el texto del modelo,
   // con el catálogo como sugerencias; la base de datos lo asocia (o lo da de alta) en el catálogo.
@@ -49,6 +49,7 @@ export const COLUMNAS_POSTERIORES: { migracion: string; tabla: Tabla; columnas: 
   { migracion: '20261203203000_ubicacion_planos_configuracion.sql', tabla: 'centros', columnas: ['ubicacion_equipos'] },
   { migracion: '20261205210000_centros_notas_clientes_tipo.sql', tabla: 'clientes', columnas: ['tipo'] },
   { migracion: '20261205210000_centros_notas_clientes_tipo.sql', tabla: 'centros', columnas: ['horario', 'comentario_tecnico'] },
+  { migracion: '20261213050000_justificantes.sql', tabla: 'planes', columnas: ['politica_intercambio','referencia_intercambio'] },
   { migracion: '20261211160000_planes_modalidad_sat.sql', tabla: 'planes', columnas: ['modalidad_sat'] },
 ]
 
@@ -156,7 +157,7 @@ export const DEF: Record<Tabla, Def> = {
   planes: {
     etiqueta: 'Planes', singular: 'plan', clave: 'id', orden: 'id',
     select: 'id, centro_id, periodicidad_meses, nivel_periodicidad, situacion, reclama, validado, fecha_programada, '
-      + 'nivel_detalle, cantidad_prevista, descripcion_equipos, donde_se_hace, modalidad_sat, notas, activo, baja_en, '
+      + 'nivel_detalle, cantidad_prevista, descripcion_equipos, donde_se_hace, modalidad_sat, politica_intercambio, referencia_intercambio, notas, activo, baja_en, '
       + 'centros(nombre, activo, clientes(nombre, activo))',
     campos: [
       { nombre: 'id', etiqueta: 'ID del plan', tipo: 'texto', obligatorio: true,
@@ -176,6 +177,11 @@ export const DEF: Record<Tabla, Def> = {
         ayuda: 'Obligatoria si el detalle es «CANTIDAD» o «MIXTO».' },
       { nombre: 'descripcion_equipos', etiqueta: 'Descripción de los equipos', tipo: 'texto' },
       { nombre: 'donde_se_hace', etiqueta: 'Dónde se hace', tipo: 'opciones', obligatorio: true, opciones: ['TALLER', 'CENTRO'] },
+      { nombre: 'politica_intercambio', etiqueta: 'Intercambio de equipos', tipo: 'opciones',
+        opciones: ['CONTRATO', 'POR_VISITA', 'NO_AUTORIZADO'], vacio: 'Pendiente',
+        etiquetasOpciones: { CONTRATO: 'Autorizado por contrato', POR_VISITA: 'Solicitar en cada intervención', NO_AUTORIZADO: 'No autorizado' } },
+      { nombre: 'referencia_intercambio', etiqueta: 'Referencia del contrato de intercambio', tipo: 'texto',
+        ayuda: 'Solo con autorización contractual. Referencia interna, sin datos personales.' },
       { nombre: 'modalidad_sat', etiqueta: 'Tipo de SAT', tipo: 'opciones', opciones: [...MODALIDADES_SAT], etiquetasOpciones: TEXTO_MODALIDAD_SAT,
         vacio: SIN_DEFINIR, ayuda: 'Modalidad habitual del plan. No cambia los trabajos ni «Dónde se hace». Los planes que ya existían quedan «Sin definir».' },
       { nombre: 'notas', etiqueta: 'Notas', tipo: 'largo' },

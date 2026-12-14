@@ -43,3 +43,14 @@
 .recogidos-equipos { list-style: none; padding: 0; margin: 0; display: flex; flex-direction: column; gap: 0.25rem; }
 /* Texto que acepta el cliente al firmar (decisión del 13/12): legible, no en letra pequeña. */
 .firma-cliente .texto-firma { margin: 0; font-size: 0.95rem; line-height: 1.4; }
+
+/* SAT Ruta: condiciones legibles y casilla al principio del texto en pantallas estrechas. */
+.firma-cliente { min-width: 0; overflow-wrap: anywhere; }
+.firma-cliente .firma-sin { min-inline-size: 0; }
+.firma-cliente .firma-sin label:has(input[type=checkbox]) {
+  align-items: flex-start; line-height: 1.45; padding: .65rem 0;
+}
+.firma-cliente .firma-sin input[type=checkbox] { width: 22px; height: 22px; flex: none; }
+.firma-cliente .firma-sin legend { font-weight: 700; }
+.firma-cliente .firma-sin small { line-height: 1.4; }
+.firma-cliente canvas { box-sizing: border-box; }

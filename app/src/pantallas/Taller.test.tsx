@@ -248,6 +248,25 @@ describe('Taller', () => {
         .toEqual(['1', '3', '7', '3', '5', '1'])
     })
 
+    it('PC · trabajo sin plan (#403): la cabecera dice «Sin plan de mantenimiento · trabajo N», sin línea de cliente vacía; con plan, su código', async () => {
+      const t = tablasTaller()
+      t.trabajo_equipos.push({ id: 21, trabajo_id: 66, equipo_id: null, cantidad: 1, situacion: 'EN_TALLER', actualizado_por: null, anulado: false, equipos: null })
+      t.v_trabajos_progreso.push({ trabajo_id: 66, plan_id: null, estado: 'ABIERTO', nivel_detalle: 'CANTIDAD' })
+      t.trabajos.push({ id: 66, donde_se_hace: 'TALLER' })
+      montar({ tablas: t })
+      const sinPlan = await screen.findByRole('article', { name: 'Trabajo 66' })
+      expect(within(sinPlan).getByRole('button', { name: /Sin plan de mantenimiento · trabajo 66$/ })).toHaveAttribute('aria-expanded', 'false')
+      expect(sinPlan).not.toHaveTextContent(/null|undefined/)
+      for (const p of sinPlan.querySelectorAll('p')) expect(p.textContent?.trim()).not.toBe('')
+      const conPlan = screen.getByRole('article', { name: 'Trabajo 62' })
+      expect(within(conPlan).getByRole('button', { name: /9001-02-01 · trabajo 62$/ })).toBeInTheDocument()
+      expect(conPlan).toHaveTextContent('Cliente ficticio 9001 · Centro ficticio 02')
+      // Las cifras: el trabajo sin plan suma equipos y trabajos, no clientes ni centros.
+      const cifras = screen.getByLabelText('Resumen del taller')
+      const valor = (texto: string) => within(cifras).getByText(texto).parentElement!.querySelector('dd')!.textContent
+      expect([valor('Clientes'), valor('Centros'), valor('Equipos en el taller'), valor('Por terminar')]).toEqual(['1', '3', '8', '6'])
+    })
+
     it('«Por terminar» es el mismo número en la cifra, en las insignias de los trabajos y en lo que deja el filtro (incluye el recogido de camino)', async () => {
       montar()
       const cifras = await screen.findByLabelText('Resumen del taller')

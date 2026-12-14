@@ -34,6 +34,24 @@ describe('Ruta del día', () => {
     expect(screen.getByText('2 paradas (y 1 aplazada)')).toBeInTheDocument()
   })
 
+  it('las aplazadas van al final, aparte y sin número; «Cómo llegar» lleva la flecha de mapas', async () => {
+    const tablas = tablasRuta()
+    tablas.paradas.find((p) => p.id === 53)!.orden = 0      // la oficina la dejó la primera
+    montar({ tablas })
+    await screen.findByRole('heading', { name: 'Ruta del 02/12/2026' })
+    const ps = paradas()
+    expect(ps).toHaveLength(3)
+    expect(ps[0]).toHaveTextContent('Recogida · 09:00')
+    expect(ps[0].querySelector('.parada-num')).toHaveTextContent('1')
+    expect(ps[1].querySelector('.parada-num')).toHaveTextContent('2')
+    expect(ps[2]).toHaveAttribute('aria-label', 'Parada aplazada')
+    expect(ps[2].querySelector('.parada-num')).toHaveTextContent('–')
+    expect(ps[2].previousElementSibling).toHaveTextContent('Aplazadas: hoy no se hacen')
+    expect(ps[0]).toHaveTextContent('Sin confirmar')       // pendiente: se dice, no se calla
+    const icono = within(ps[0]).getByRole('link', { name: 'Cómo llegar' }).querySelector('svg path')
+    expect(icono).toHaveAttribute('d', 'M3 11 22 2 13 21 11 13Z')
+  })
+
   it('dirección corregida y enlace a Google Maps sin API; llamar si hay teléfono', async () => {
     montar()
     await screen.findByRole('heading', { name: 'Ruta del 02/12/2026' })
@@ -270,10 +288,11 @@ describe('Ruta del día', () => {
     await u.click(within(form).getByRole('button', { name: 'Posponer' }))
     await waitFor(async () => expect((await almacen.todas()).map((a) => [a.operacion, a.args, a.estado])).toEqual([
       ['parada_posponer', { parada_id: 51, motivo: 'CENTRO_CERRADO', notas: 'Vacaciones ficticias' }, 'PENDIENTE']]))
-    expect(await within(paradas()[0]).findByText(/Pospuesta/)).toBeInTheDocument()
-    expect(within(paradas()[0]).queryByRole('link', { name: 'Registrar recogida' })).toBeNull()
-    expect(within(paradas()[1]).getByRole('link', { name: 'Registrar entrega' })).toBeVisible()
-    expect(within(paradas()[0]).queryByRole('button', { name: 'Posponer parada 1' })).toBeNull()
+    // La pospuesta baja a las aplazadas, tras las que se hacen hoy.
+    expect(await within(paradas()[1]).findByText(/Pospuesta/)).toBeInTheDocument()
+    expect(within(paradas()[1]).queryByRole('link', { name: 'Registrar recogida' })).toBeNull()
+    expect(within(paradas()[0]).getByRole('link', { name: 'Registrar entrega' })).toBeVisible()
+    expect(within(paradas()[1]).queryByRole('button', { name: /Posponer parada/ })).toBeNull()
   })
 
   it('#235: una parada aplazada muestra el motivo y no ofrece posponer; en una salida cerrada tampoco', async () => {

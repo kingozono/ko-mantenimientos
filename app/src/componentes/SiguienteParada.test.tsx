@@ -26,7 +26,11 @@ describe('SiguienteParada', () => {
   })
   it('sin paradas pendientes: fin de ruta con el recuento', () => {
     ver([par(1, 1), par(2, 2, { confirmacion: 'APLAZADA' })])
-    expect(screen.getByRole('region', { name: 'Fin de ruta' }).textContent).toContain('1 aplazadas')
+    expect(screen.getByRole('region', { name: 'Fin de ruta' }).textContent).toContain('1 aplazada · 0 canceladas')
     expect(screen.getByRole('link', { name: 'Volver a la ruta' }).getAttribute('href')).toBe('/ruta?fecha=2026-12-14')
+  })
+  it('el recuento va en singular o plural según la cifra', () => {
+    ver([par(1, 1), par(2, 2, { confirmacion: 'APLAZADA' }), par(3, 3, { confirmacion: 'APLAZADA' })])
+    expect(screen.getByRole('region', { name: 'Fin de ruta' }).textContent).toContain('2 aplazadas · 0 canceladas')
   })
 })

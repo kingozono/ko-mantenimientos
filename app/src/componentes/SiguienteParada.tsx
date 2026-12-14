@@ -10,6 +10,11 @@ const ACCION: Record<Accion, string> = {
   RECOGIDA: 'Recogida', ENTREGA: 'Entrega', MANTENIMIENTO_CENTRO: 'Mantenimiento en el centro', REPARACION: 'Reparación', PRESUPUESTO: 'Presupuesto',
 }
 
+/** «1 aplazada», «2 aplazadas». */
+function plural(n: number, femenino: string): string {
+  return `${n} ${n === 1 ? femenino : femenino + 's'}`
+}
+
 export function SiguienteParada({ paradas, fecha, ...ctx }: { paradas: readonly Parada[]; fecha: string } & ContextoSalto) {
   const salto = saltoTrasConfirmar(paradas, ctx)
   if (salto.tipo === 'sin_salto') return null
@@ -18,7 +23,7 @@ export function SiguienteParada({ paradas, fecha, ...ctx }: { paradas: readonly 
     return (
       <section className="tarjeta" aria-label="Fin de ruta">
         <p><strong>Fin de ruta:</strong> no quedan paradas pendientes.</p>
-        <p className="suave pequeno">Además de la que acabas de confirmar: {salto.hechas} hechas · {salto.empezadas} empezadas · {salto.aplazadas} aplazadas · {salto.canceladas} canceladas</p>
+        <p className="suave pequeno">Además de la que acabas de confirmar: {plural(salto.hechas, 'hecha')} · {plural(salto.empezadas, 'empezada')} · {plural(salto.aplazadas, 'aplazada')} · {plural(salto.canceladas, 'cancelada')}</p>
         {volver}
       </section>
     )

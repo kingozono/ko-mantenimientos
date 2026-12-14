@@ -41,8 +41,8 @@ create table public.justificantes (
   equipos_movidos   jsonb,
   texto_aceptado    text check (texto_aceptado is null or length(texto_aceptado) between 1 and 2000),
   -- #322 (turno de Dot, 14/12): qué acredita la FIRMA, sin textos nuevos. Solo un justificante firmado acredita algo:
-  -- recogida = TRASLADO (autoriza llevarse los equipos indicados) y, solo en un mantenimiento con el texto aprobado
-  -- aceptado, ENCARGO (el pedido de renovación de ese texto); entrega = DEVOLUCION. «Sin firma» deja constancia del
+  -- recogida = TRASLADO (autoriza llevarse los equipos indicados) y, solo en un mantenimiento firmado con la cláusula
+  -- de renovación idéntica a la del móvil, ENCARGO (el pedido de renovación de ese texto); entrega = DEVOLUCION. «Sin firma» deja constancia del
   -- movimiento y de su motivo, pero no acredita consentimiento ni encargo (acredita vacío).
   acredita          text[] not null default '{}'
                     check (acredita <@ array['TRASLADO', 'ENCARGO', 'DEVOLUCION']::text[]),
@@ -220,6 +220,7 @@ declare
   v_vistos  jsonb;
   v_acredita text[];
   v_detalle text := 'OPERACION';
+  v_clausula constant text := 'Con su firma, el cliente confirma la recogida de los equipos indicados y acepta el pedido de renovación de su plan de mantenimiento. Los equipos podrán sustituirse por otros revisados equivalentes.';
 begin
   if p_texto is not null and length(btrim(p_texto)) > 2000 then
     raise exception 'El texto del justificante es demasiado largo';
@@ -360,7 +361,9 @@ begin
    where te.id = any (v_filas);
   v_acredita := case when p_ruta is null then '{}'::text[]          -- sin firma: constancia y motivo, nada acreditado
                      when v_tipo = 'ENTREGA' then array['DEVOLUCION']
-                     when nullif(btrim(p_texto), '') is not null
+                     -- P1 de R13 sobre 38136e1: ENCARGO solo con la cláusula de renovación aceptada, idéntica a la que
+                     -- enseña el móvil (TEXTO_RECOGIDA_MANTENIMIENTO). El texto general o cualquier otro: solo TRASLADO.
+                     when btrim(coalesce(p_texto, '')) = v_clausula
                           and exists (select 1 from public.trabajos t where t.id = v_trabajo and t.tipo = 'MANTENIMIENTO')
                        then array['TRASLADO', 'ENCARGO']
                      else array['TRASLADO'] end;

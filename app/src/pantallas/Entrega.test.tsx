@@ -393,6 +393,20 @@ describe('#320 · justificante de la entrega', () => {
     expect(lista).toHaveTextContent('Pendiente de enviar')
   })
 
+  it('P1 de R13 sobre 38136e1: una recogida de mantenimiento firmada con el texto general muestra solo el traslado', async () => {
+    const tablas = { ...tablasEntrega(), justificantes: [
+      { id: 8, trabajo_id: 71, tipo: 'RECOGIDA', fecha: '2026-12-13', firmado: true, ruta_storage: '71/00000000-0000-4000-8000-0000000000b8.png',
+        motivo_sin_firma: null, cantidad_firmada: 1, operacion_clave: 'a8', acredita: ['TRASLADO'], detalle_equipos: 'OPERACION',
+        equipos_vistos: [{ texto: 'Generador ficticio A · nº FIC-0001', cantidad: 1, equipo_id: 11 }],
+        equipos: [{ id: 1, equipo_id: 11, modelo: 'Generador ficticio A', numero_serie: 'FIC-0001', cantidad: 1 }] },
+    ] } as unknown as ReturnType<typeof tablasEntrega>
+    Object.assign(URL, { createObjectURL: vi.fn(() => 'blob:ficticio'), revokeObjectURL: vi.fn() })
+    montar(71, { tablas })
+    const lista = await screen.findByRole('list', { name: 'Justificantes registrados' })
+    expect(lista).toHaveTextContent('Acredita: traslado de los equipos')
+    expect(lista).not.toHaveTextContent('encargo')
+  })
+
   it('consulta: fecha, firma o motivo y los equipos registrados; avisa si no coinciden; la firma se ve sin enlace público', async () => {
     const tablas = { ...tablasEntrega(), justificantes: [
       { id: 1, trabajo_id: 71, tipo: 'ENTREGA', fecha: '2026-12-10', firmado: true, ruta_storage: '71/00000000-0000-4000-8000-0000000000b1.png',

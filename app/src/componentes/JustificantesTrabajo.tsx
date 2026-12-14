@@ -16,7 +16,7 @@ type Justificante = { id: number; tipo: 'RECOGIDA' | 'ENTREGA'; fecha: string; f
   equipos_vistos?: { texto: string; cantidad: number; equipo_id?: number | null }[]
   /** #322: lo que movió de verdad la recogida (su evento); null en entregas y en recogidas anteriores. */
   equipos_movidos?: { fila: number; equipo_id: number | null; cantidad: number }[] | null
-  /** #322: qué acredita ese acto de firma (recogida: TRASLADO y, en mantenimiento con el texto aceptado, ENCARGO; entrega: DEVOLUCION). */
+  /** #322: qué acredita ese acto de firma (recogida: TRASLADO y, solo con la cláusula de renovación firmada, ENCARGO; entrega: DEVOLUCION). */
   acredita?: ('TRASLADO' | 'ENCARGO' | 'DEVOLUCION')[]
   /** #322: OPERACION (los equipos de esa operación) o SIN_DETALLE (recogida antigua: no consta qué movió). */
   detalle_equipos?: 'OPERACION' | 'SIN_DETALLE' }

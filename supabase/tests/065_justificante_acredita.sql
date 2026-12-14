@@ -54,7 +54,7 @@ select public.fn_movil_enviar('00000000-0000-4000-8000-000000065e02', 'trabajo_r
 insert into k values ('jm', public.fn_justificante_registrar('00000000-0000-4000-8000-000000065f01', '00000000-0000-4000-8000-000000065e01',
   array[pg_temp.k('f1'), pg_temp.k('f2'), pg_temp.k('f3'), pg_temp.k('f4')], 4,
   pg_temp.ruta('tm', '00000000-0000-4000-8000-000000065f01'), null, null, 'MOVIL', null,
-  'Texto aprobado de recogida de mantenimiento (ficticio en la prueba).'));
+  'Con su firma, el cliente confirma la recogida de los equipos indicados y acepta el pedido de renovación de su plan de mantenimiento. Los equipos podrán sustituirse por otros revisados equivalentes.'));
 insert into k values ('jr', public.fn_justificante_registrar('00000000-0000-4000-8000-000000065f02', '00000000-0000-4000-8000-000000065e02',
   array[pg_temp.k('fr')], 1, pg_temp.ruta('tr', '00000000-0000-4000-8000-000000065f02'), null, null, 'MOVIL', null, 'Un texto cualquiera'));
 reset role;

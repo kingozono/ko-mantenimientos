@@ -52,13 +52,13 @@ select public.fn_movil_enviar('00000000-0000-4000-8000-000000067e02', 'trabajo_r
 select public.fn_justificante_registrar('00000000-0000-4000-8000-000000067f01', '00000000-0000-4000-8000-000000067e01',
   array[pg_temp.k('f1'), pg_temp.k('f2'), pg_temp.k('f3')], 3, pg_temp.k('t1') || '/00000000-0000-4000-8000-000000067f01.png', null, null, 'MOVIL',
   '[{"texto":"MODELO-FICTICIO · nº F-67-1","cantidad":1},{"texto":"MODELO-FICTICIO · nº F-67-2","cantidad":1},{"texto":"Sin identificar","cantidad":1}]'::jsonb,
-  'Texto aprobado de recogida (ficticio en la prueba).');
+  'Con su firma, el cliente confirma la recogida de los equipos indicados y acepta el pedido de renovación de su plan de mantenimiento. Los equipos podrán sustituirse por otros revisados equivalentes.');
 -- ===== 2. Sin firma (y 5. equipo sin identificar) =====
 select public.fn_justificante_registrar('00000000-0000-4000-8000-000000067f02', '00000000-0000-4000-8000-000000067e02',
   array[pg_temp.k('g1')], 2, null, 'El cliente no está', null, 'MOVIL', '[{"texto":"Sin identificar","cantidad":2}]'::jsonb, null);
 reset role;
 select is((pg_temp.j('01')).firmado, true, '1a. con firma: firmado');
-select is((pg_temp.j('01')).acredita, array['TRASLADO', 'ENCARGO'], '1b. acredita traslado y encargo (mantenimiento con texto)');
+select is((pg_temp.j('01')).acredita, array['TRASLADO', 'ENCARGO'], '1b. acredita traslado y encargo (mantenimiento con la cláusula de renovación)');
 select is(jsonb_array_length((pg_temp.j('01')).equipos), 3, '1c. con las tres unidades de ESA recogida');
 select is((pg_temp.j('02')).firmado, false, '2a. sin firma: no se atribuye firma');
 select is((pg_temp.j('02')).motivo_sin_firma, 'El cliente no está', '2b. conserva el motivo');
@@ -72,13 +72,13 @@ set local role authenticated;
 select is(public.fn_justificante_registrar('00000000-0000-4000-8000-000000067f01', '00000000-0000-4000-8000-000000067e01',
   array[pg_temp.k('f1'), pg_temp.k('f2'), pg_temp.k('f3')], 3, pg_temp.k('t1') || '/00000000-0000-4000-8000-000000067f01.png', null, null, 'MOVIL',
   '[{"texto":"MODELO-FICTICIO · nº F-67-1","cantidad":1},{"texto":"MODELO-FICTICIO · nº F-67-2","cantidad":1},{"texto":"Sin identificar","cantidad":1}]'::jsonb,
-  'Texto aprobado de recogida (ficticio en la prueba).'), (pg_temp.j('01')).id, '3a. reenviado con el mismo texto: el mismo justificante');
+  'Con su firma, el cliente confirma la recogida de los equipos indicados y acepta el pedido de renovación de su plan de mantenimiento. Los equipos podrán sustituirse por otros revisados equivalentes.'), (pg_temp.j('01')).id, '3a. reenviado con el mismo texto: el mismo justificante');
 select throws_like($$ select public.fn_justificante_registrar('00000000-0000-4000-8000-000000067f01', '00000000-0000-4000-8000-000000067e01',
   array[pg_temp.k('f1'), pg_temp.k('f2'), pg_temp.k('f3')], 3, pg_temp.k('t1') || '/00000000-0000-4000-8000-000000067f01.png', null, null, 'MOVIL',
   '[{"texto":"MODELO-FICTICIO · nº F-67-1","cantidad":1},{"texto":"MODELO-FICTICIO · nº F-67-2","cantidad":1},{"texto":"Sin identificar","cantidad":1}]'::jsonb,
   'Otro texto distinto') $$, '%ya se usó con otros datos%', '3b. con otro texto no se cambia lo que aceptó');
 reset role;
-select is((pg_temp.j('01')).texto_aceptado, 'Texto aprobado de recogida (ficticio en la prueba).', '3c. se conserva el texto que vio el cliente');
+select is((pg_temp.j('01')).texto_aceptado, 'Con su firma, el cliente confirma la recogida de los equipos indicados y acepta el pedido de renovación de su plan de mantenimiento. Los equipos podrán sustituirse por otros revisados equivalentes.', '3c. se conserva el texto que vio el cliente');
 
 -- ===== 4. Entrega parcial: dos entregas, cada una con su justificante y solo sus filas =====
 update public.trabajo_equipos set situacion = 'TERMINADO', terminado_en = date '2026-12-15'

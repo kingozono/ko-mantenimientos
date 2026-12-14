@@ -204,3 +204,38 @@ describe('#363 · la casilla y los inactivos (comprobación de Dot, 03:31)', () 
     expect(con.inactivos).toBe(2)             // la casilla no cambia la regla de los inactivos (#337)
   })
 })
+
+describe('sin plan (#403): fuera de la previsión, sin cifras falsas', () => {
+  // La agenda se construye con una fila por plan; un trabajo sin plan no genera citas (D09). Red por si llegara una fila sin código.
+  const sinPlan = (extra: Partial<FilaAgenda> = {}) => fila(null as unknown as string, extra)
+  const conPlan = [
+    fila('9001-01-01', { vencimiento: '2026-04-10', ultimo_servicio_vigente: '2025-04-10' }),
+    fila('9001-02-01', { vencimiento: '2026-04-10', ultimo_servicio_vigente: '2025-04-10' }),
+    fila('9001-03-01', { vencimiento: '2026-01-10' }),   // atrasado
+    fila('9001-04-01'),                                   // sin fecha
+  ]
+
+  it('una fila sin plan no entra en ningún mes, ni en atrasados, sin fecha o inactivos: se cuenta aparte', () => {
+    const a = construirAgenda([
+      ...conPlan,
+      sinPlan({ vencimiento: '2026-04-10' }),            // tendría mes
+      sinPlan({ vencimiento: '2026-01-10', dias: -59 }), // sería «atrasado»
+      sinPlan(),                                          // sería «sin fecha»
+      sinPlan({ activo_efectivo: false }),                // sería «inactivo»
+    ], 2026, HOY)
+    expect(a.sinPlan).toBe(4)
+    expect(a.meses.flat().every((v) => !!v.plan_id)).toBe(true)
+    expect(a.atrasados.map((f) => f.plan_id)).toEqual(['9001-03-01'])
+    expect(a.sinFecha.map((f) => f.plan_id)).toEqual(['9001-04-01'])
+    expect(a.inactivos).toBe(0)
+    expect(a.vencidosConCita).toEqual([])
+  })
+
+  it('con plan no cambia nada: misma agenda con y sin la fila sin plan, y el mismo orden dentro del mes', () => {
+    const solo = construirAgenda(conPlan, 2026, HOY)
+    const mezclada = construirAgenda([sinPlan({ vencimiento: '2026-04-10' }), ...conPlan], 2026, HOY)
+    expect(solo.sinPlan).toBe(0)
+    expect({ ...mezclada, sinPlan: 0 }).toEqual(solo)
+    expect(solo.meses[3].map((v) => v.plan_id)).toEqual(['9001-01-01', '9001-02-01'])
+  })
+})

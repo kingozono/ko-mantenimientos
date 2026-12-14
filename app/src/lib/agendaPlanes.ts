@@ -4,7 +4,7 @@
 // «POR DEFECTO (12)»), con la misma suma de meses que la base de datos (fin de mes ajustado: 31/01 + 1 mes = 28/02).
 // No es la agenda de disponibilidad del técnico (#327). Repositorio público: sin datos.
 import type { SupabaseClient } from '@supabase/supabase-js'
-import { ESTADOS_POR_RESOLVER, type Fila } from './vencimientos'
+import { ESTADOS_POR_RESOLVER, compararPlan, type Fila } from './vencimientos'
 import { editar } from './datosMaestros'
 
 export type TipoFecha = 'PROGRAMADA' | 'ESTIMADA' | 'PROYECCION'
@@ -71,6 +71,9 @@ export type Agenda = {
   /** #363: planes efectivamente inactivos (plan, centro o cliente de baja): nunca entran en la previsión (regla de #337),
    *  tampoco con la casilla. Se consultan en la «Lista». */
   inactivos: number
+  /** #403: filas sin código de plan (no debería haber: la vista da una fila por plan). Fuera de la previsión y de las
+   *  demás cifras; aquí queda el recuento por si la pantalla tiene que avisarlo. */
+  sinPlan: number
 }
 
 /** #363: estado oficial (de `fn_vencimientos`) de los planes sin carga operativa (BAJA, CANAL y TRASPASADO): fuera de
@@ -120,9 +123,13 @@ export function construirAgenda(filas: FilaAgenda[], anio: number, hoy: string, 
   const vencidosConCita: FilaAgenda[] = []
   let noOperativos = 0
   let inactivos = 0
+  let sinPlan = 0
   const desde = `${anio}-01-01`
   const hasta = `${anio}-12-31`
   for (const f of filas) {
+    // #403 (D09): lo que no cuelga de un plan no genera citas ni previsión. No se cuenta como atrasado, sin fecha ni
+    // inactivo (serían cifras falsas): se cuenta aparte en `sinPlan`.
+    if (!f.plan_id) { sinPlan++; continue }
     if (f.activo_efectivo === false) { inactivos++; continue }   // de baja (plan, centro o cliente): no hay previsión (#337)
     // #363: BAJA, CANAL y TRASPASADO no son carga operativa aunque el indicador siga activo (se pueden pedir).
     if (f.estado === ESTADO_NO_OPERATIVO && !opciones.incluirNoOperativos) { noOperativos++; continue }
@@ -159,8 +166,8 @@ export function construirAgenda(filas: FilaAgenda[], anio: number, hoy: string, 
     }
     for (const [fecha, t] of fechas) if (fecha >= desde && fecha <= hasta) meses[Number(fecha.slice(5, 7)) - 1].push(visita(fecha, t))
   }
-  for (const m of meses) m.sort((a, b) => a.fecha.localeCompare(b.fecha) || a.plan_id.localeCompare(b.plan_id))
-  return { anio, meses, atrasados, sinFecha, vencidosConCita, noOperativos, inactivos }
+  for (const m of meses) m.sort((a, b) => a.fecha.localeCompare(b.fecha) || compararPlan(a.plan_id, b.plan_id))
+  return { anio, meses, atrasados, sinFecha, vencidosConCita, noOperativos, inactivos, sinPlan }
 }
 
 /** Visitas de un trimestre (0 = T1). */

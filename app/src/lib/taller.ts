@@ -3,7 +3,7 @@
 // uno que terminó, con motivo. Todo va por la cola del móvil (#32) y fn_movil_enviar
 // (trabajo_equipo_terminar, trabajo_equipo_situacion, rectificar): aquí solo se LEE.
 import type { SupabaseClient } from '@supabase/supabase-js'
-import { todas } from './vencimientos'
+import { compararPlan, todas } from './vencimientos'
 import type { FilaEquipos, NivelDetalle, Situacion } from './recogida'
 
 /** En el taller: recogidas, en taller o paradas a medias; las terminadas se ven (para rectificar). */
@@ -14,7 +14,8 @@ export type FilaTaller = FilaEquipos & { trabajo_id: number; actualizado_por: st
 
 export type TrabajoTaller = {
   trabajo_id: number
-  plan_id: string
+  /** null: trabajo sin plan (#403, D09). Entonces el cliente y el centro no se conocen todavía por esta vía: van vacíos. */
+  plan_id: string | null
   nivel_detalle: NivelDetalle
   cliente: string
   centro: string
@@ -46,11 +47,13 @@ export async function cargarTaller(cliente: SupabaseClient): Promise<TrabajoTall
   const [progreso, enTaller] = await Promise.all([
     cliente.from('v_trabajos_progreso').select('trabajo_id, plan_id, estado, nivel_detalle').in('trabajo_id', ids).then(comprobar),
     cliente.from('trabajos').select('id, donde_se_hace').in('id', ids).eq('donde_se_hace', 'TALLER').then(comprobar),
-  ]) as [{ trabajo_id: number; plan_id: string; estado: string; nivel_detalle: NivelDetalle }[], { id: number; donde_se_hace: string }[]]
+  ]) as [{ trabajo_id: number; plan_id: string | null; estado: string; nivel_detalle: NivelDetalle }[], { id: number; donde_se_hace: string }[]]
   const taller = new Set((enTaller ?? []).filter((t) => t.donde_se_hace === 'TALLER').map((t) => t.id))
   const abiertos = (progreso ?? []).filter((p) => p.estado === 'ABIERTO' && taller.has(p.trabajo_id))
-  const planes = abiertos.length === 0 ? [] : comprobar(await cliente.from('planes')
-    .select('id, centros(nombre, clientes(nombre))').in('id', [...new Set(abiertos.map((p) => p.plan_id))])) as unknown as
+  // #403: un trabajo puede no tener plan. Solo se piden los planes que existen (nunca un `in` con vacíos).
+  const planesIds = [...new Set(abiertos.map((p) => p.plan_id).filter((x): x is string => !!x))]
+  const planes = planesIds.length === 0 ? [] : comprobar(await cliente.from('planes')
+    .select('id, centros(nombre, clientes(nombre))').in('id', planesIds)) as unknown as
     { id: string; centros: { nombre: string | null; clientes: { nombre: string } | null } | null }[]
   const plan = new Map(planes.map((p) => [p.id, p]))
   const sinSalida = await recogidosSinSalida(cliente, abiertos.map((p) => p.trabajo_id))
@@ -60,17 +63,17 @@ export async function cargarTaller(cliente: SupabaseClient): Promise<TrabajoTall
       id: f.id, trabajo_id: f.trabajo_id, equipo_id: f.equipo_id, cantidad: f.cantidad, situacion: f.situacion,
       actualizado_por: f.actualizado_por, modelo: f.equipos?.modelo ?? null, numero_serie: f.equipos?.numero_serie ?? null,
     }))
-    const c = plan.get(p.plan_id)?.centros
+    const c = p.plan_id ? plan.get(p.plan_id)?.centros : undefined
     return {
-      trabajo_id: p.trabajo_id, plan_id: p.plan_id, nivel_detalle: p.nivel_detalle,
+      trabajo_id: p.trabajo_id, plan_id: p.plan_id || null, nivel_detalle: p.nivel_detalle,
       cliente: c?.clientes?.nombre ?? '', centro: c?.nombre ?? '', filas: suyas,
       porHacer: suyas.filter((f) => POR_HACER.includes(f.situacion)).reduce((n, f) => n + f.cantidad, 0),
       terminados: suyas.filter((f) => f.situacion === 'TERMINADO').reduce((n, f) => n + f.cantidad, 0),
       sinSalida: sinSalida.get(p.trabajo_id) ?? null,
     }
   })
-    // Lo que queda por hacer, primero; después, por plan.
-    .sort((a, b) => Number(b.porHacer > 0) - Number(a.porHacer > 0) || a.plan_id.localeCompare(b.plan_id) || a.trabajo_id - b.trabajo_id)
+    // Lo que queda por hacer, primero; después, por plan (los que no tienen plan, al final de su grupo).
+    .sort((a, b) => Number(b.porHacer > 0) - Number(a.porHacer > 0) || compararPlan(a.plan_id, b.plan_id) || a.trabajo_id - b.trabajo_id)
 }
 
 /** #359 (P1-02): recogidos sin salida en curso que los traiga (vista v_recogidos_sin_salida). Si el servidor aún no

@@ -725,3 +725,24 @@ describe('#355 · selectores de plazo y prioridad en las tarjetas (PC)', () => {
     expect(cifra(/^Prioridad/)).toHaveTextContent(/Prioridad P1\s*3/)
   })
 })
+
+describe('#403 · Agenda Planes: filas sin plan', () => {
+  beforeEach(() => { vi.useFakeTimers({ toFake: ['Date'] }); vi.setSystemTime(new Date('2026-12-12T10:00:00Z')) })
+  afterEach(() => { vi.useRealTimers() })
+  const planes = [{ id: '9001-02-02', fecha_programada: null, cantidad_prevista: null }]
+
+  it('si llega una fila sin plan, la agenda lo dice y no la mete en ningún mes; sin ellas, no dice nada', async () => {
+    // Red: la vista de vencimientos da una fila por plan. Una sin código no es una cita ni un atraso.
+    const sinPlan = { ...VISTA[3], plan_id: null as unknown as string, vencimiento: '2027-05-10' }
+    montar({ tablas: { ...tablas, v_vencimientos: [...VISTA, sinPlan], planes } } as never, '/vencimientos?vista=meses&anio=2027')
+    expect(await screen.findByText(/1 fila sin plan de mantenimiento no entra\s+en\s+la previsión\./)).toBeInTheDocument()
+    const meses = screen.getByRole('list', { name: 'Meses de 2027' })
+    expect(meses).not.toHaveTextContent(/null|undefined/)
+  })
+
+  it('con todos los planes con su código (lo de hoy), el aviso no aparece', async () => {
+    montar({ tablas: { ...tablas, planes } } as never, '/vencimientos?vista=meses&anio=2027')
+    await screen.findByRole('list', { name: 'Meses de 2027' })
+    expect(screen.queryByText(/sin plan de mantenimiento no entra/)).toBeNull()
+  })
+})

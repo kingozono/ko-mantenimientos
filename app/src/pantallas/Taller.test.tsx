@@ -262,3 +262,47 @@ describe('Taller', () => {
     })
   })
 })
+
+describe('Taller · trabajo sin plan (#403)', () => {
+  /** Las tablas de siempre más el trabajo 66, de taller y sin plan, con un equipo sin identificar por terminar. */
+  const conSinPlan = () => {
+    const t = tablasTaller()
+    t.trabajo_equipos.push({ id: 21, trabajo_id: 66, equipo_id: null, cantidad: 1, situacion: 'EN_TALLER', actualizado_por: null, anulado: false, equipos: null })
+    t.v_trabajos_progreso.push({ trabajo_id: 66, plan_id: null, estado: 'ABIERTO', nivel_detalle: 'CANTIDAD' })
+    t.trabajos.push({ id: 66, donde_se_hace: 'TALLER' })
+    return t
+  }
+  const descripciones = async (almacen: AlmacenMemoria) => (await almacen.todas()).map((a) => a.descripcion)
+
+  it.each(['tecnico', 'administracion'])('%s: el título dice «Sin plan de mantenimiento · trabajo N», sin hueco, sin línea vacía y sin «null»', async (rol) => {
+    montar({ tablas: conSinPlan() }, rol)
+    const t = await screen.findByRole('article', { name: 'Trabajo 66' })
+    expect(within(t).getByRole('heading', { level: 2 })).toHaveTextContent(/^Sin plan de mantenimiento · trabajo 66$/)
+    expect(t).not.toHaveTextContent(/null|undefined/)
+    expect(t).toHaveTextContent('1 por terminar')
+    for (const p of t.querySelectorAll('p')) expect(p.textContent?.trim()).not.toBe('')      // sin cliente ni centro, no queda un párrafo vacío
+    for (const s of t.querySelectorAll('h2 span')) expect(s.textContent?.trim()).not.toBe('')  // ni un hueco donde iba el plan
+  })
+
+  it('con plan, igual que antes: código del plan en el título, y cliente y centro debajo', async () => {
+    montar({ tablas: conSinPlan() })
+    const t = await screen.findByRole('article', { name: 'Trabajo 62' })
+    expect(within(t).getByRole('heading', { level: 2 })).toHaveTextContent(/^9001-02-01 · trabajo 62$/)
+    expect(t).toHaveTextContent('Cliente ficticio 9001 · Centro ficticio 02')
+    expect(t).not.toHaveTextContent('Sin plan de mantenimiento')
+  })
+
+  it('la anotación de un equipo de un trabajo sin plan se describe con «Sin plan de mantenimiento», nunca con «null»; la de uno con plan, con su código', async () => {
+    const { almacen } = montar({ tablas: conSinPlan() })
+    const u = userEvent.setup()
+    const sinPlan = await screen.findByRole('article', { name: 'Trabajo 66' })
+    await u.click(within(fila(sinPlan, '1 equipo sin identificar')).getByRole('button', { name: 'Terminado' }))
+    await u.click(within(fila(trabajo(61), 'Generador ficticio A · nº FIC-0001')).getByRole('button', { name: 'Terminado' }))
+    await waitFor(async () => expect(await descripciones(almacen)).toHaveLength(2))
+    expect((await descripciones(almacen)).sort()).toEqual([
+      'Terminado · 1 equipo sin identificar · Sin plan de mantenimiento · trabajo 66',
+      'Terminado · Generador ficticio A · nº FIC-0001 · 9001-01-01 · trabajo 61',
+    ])
+    expect(await anotadas(almacen)).toContainEqual(['trabajo_equipo_terminar', { trabajo_equipo_id: 21, fecha: expect.stringMatching(/^\d{4}-\d{2}-\d{2}$/) }])
+  })
+})

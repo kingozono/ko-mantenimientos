@@ -302,3 +302,54 @@ describe('Equipos: desplegable «Dónde está» en el orden del proceso', () => 
     expect(opciones).toEqual(['Todos', 'En el cliente', 'Recogidos', 'En el taller', 'A medias', 'Por entregar', 'Terminados (taller o centro)', 'Entregados'])
   })
 })
+
+describe('Equipos · filas de un trabajo sin plan (#403)', () => {
+  /** Reparación 95 sin plan, como la da la base tras #412: un equipo identificado (con su centro) y una fila por cantidad sin centro. */
+  const tablas = () => {
+    const t = tablasPaneles()
+    const base = (t.v_equipos_situacion as Record<string, unknown>[])[0]
+    const extra = { trabajo_id: 95, trabajo_tipo: 'REPARACION', trabajo_visible: true, plan_id: null, vencimiento: null, dias_vencimiento: null, estado_plan: null, prioridad: null }
+    return { ...t, v_vencimientos: VISTA, centros: CENTROS, zonas: ZONAS, v_equipos_situacion: [...(t.v_equipos_situacion as Record<string, unknown>[]),
+      { ...base, ...extra, equipo_id: 950, modelo: 'Generador ficticio S', numero_serie: 'FIC-950', situacion: 'EN_TALLER', cliente: 'Cliente ficticio 9002', centro: 'Centro ficticio 02' },
+      { ...base, ...extra, equipo_id: null, fila_id: 951, modelo: null, numero_serie: null, situacion: 'EN_TALLER', cantidad: 2,
+        cliente: null, cliente_codigo: null, centro: null, centro_id: null, centro_numero: null, poblacion: null, zona_codigo: null }] }
+  }
+  const montarCon = (rol: string) => {
+    const f = clienteFalso({ sesionInicial: true, tablas: tablas(), perfil: { nombre: 'Persona ficticia', rol, activo: true } })
+    render(<MemoryRouter initialEntries={['/equipos']}><App config={configOk} cliente={f.cliente} almacen={new AlmacenMemoria()} /></MemoryRouter>)
+  }
+  const filaDe = async (texto: string) => (await screen.findByText(texto)).closest('tr') as HTMLElement
+
+  it.each(['oficina', 'administracion', 'tecnico'])('%s: «Sin plan de mantenimiento», sin enlace a ningún plan, vencimiento «—» y sin «null»', async (rol) => {
+    montarCon(rol)
+    const tr = await filaDe('Generador ficticio S · nº FIC-950')
+    const celdas = within(tr).getAllByRole('cell')
+    expect(celdas[4]).toHaveTextContent(/^Sin plan de mantenimiento\s+Cliente ficticio 9002 · Centro ficticio 02$/)
+    expect(celdas[3]).toHaveTextContent(/^—$/)                                                 // ni vencido ni al día: sin fecha ni estado
+    expect(within(tr).queryAllByRole('link').map((a) => a.getAttribute('href')).filter((h) => h?.startsWith('/planes/'))).toEqual([])
+    expect(screen.getByRole('table')).not.toHaveTextContent(/null|undefined/)
+    expect(screen.queryAllByRole('link').map((a) => a.getAttribute('href'))).not.toContain('/planes/null')
+    // La fila por cantidad, sin cliente ni centro: solo el texto.
+    const cantidad = (await screen.findAllByText('Sin plan de mantenimiento')).map((x) => x.closest('tr') as HTMLElement).find((x) => x !== tr)!
+    expect(within(cantidad).getAllByRole('cell')[4]).toHaveTextContent(/^Sin plan de mantenimiento$/)
+  })
+
+  it('oficina: el trabajo sin plan se nombra («Reparación 95») aunque no haya ficha a la que enlazar; el técnico sigue yendo a su pantalla', async () => {
+    montarCon('oficina')
+    const tr = await filaDe('Generador ficticio S · nº FIC-950')
+    expect(within(tr).getAllByRole('cell')[1]).toHaveTextContent('Reparación 95')
+    expect(within(tr).queryByRole('link', { name: 'Reparación 95' })).toBeNull()
+    cleanup()
+    montarCon('tecnico')
+    const suya = await filaDe('Generador ficticio S · nº FIC-950')
+    expect(within(suya).getByRole('link', { name: 'Reparación 95' })).toHaveAttribute('href', '/taller')
+  })
+
+  it('con plan, igual que antes: la oficina enlaza a la ficha del plan y el técnico ve su código', async () => {
+    montarCon('oficina')
+    const tr = await filaDe('Generador ficticio A · nº FIC-901')
+    expect(within(tr).getByRole('link', { name: '9001-01-01' })).toHaveAttribute('href', '/planes/9001-01-01')
+    expect(within(tr).getByRole('link', { name: 'Trabajo 81' })).toHaveAttribute('href', '/planes/9001-01-01')
+    expect(tr).not.toHaveTextContent('Sin plan de mantenimiento')
+  })
+})

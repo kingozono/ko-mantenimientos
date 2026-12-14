@@ -6,7 +6,7 @@
 import { hoyEnEspana } from './fechas'
 import type { SupabaseClient } from '@supabase/supabase-js'
 import { resumirEquipos, type EquiposDelTrabajo } from './trabajoEquipos'
-import { todas } from './vencimientos'
+import { todas, compararPlan } from './vencimientos'
 import { pegatinaBuscada, serieCompacta } from './pegatina'
 
 export type Panel = {
@@ -58,11 +58,16 @@ export type FilaEquipo = {
   trabajo_tipo: 'MANTENIMIENTO' | 'REPARACION' | null
   donde_se_hace: 'TALLER' | 'CENTRO' | null
   tecnico_id: string | null
-  plan_id: string
-  centro_id: number
-  cliente_codigo: string
-  cliente: string
-  centro_numero: string
+  /**
+   * #403 (D09): null si el equipo está en un trabajo sin plan (una reparación sin plan no hereda el plan del equipo).
+   * Entonces vencimiento, días, estado del plan y prioridad llegan vacíos: no es «al día» ni «vencido», es «sin plan».
+   */
+  plan_id: string | null
+  /** Sin plan, el centro y el cliente son los del equipo identificado; una fila por cantidad sin plan viene sin ellos. */
+  centro_id: number | null
+  cliente_codigo: string | null
+  cliente: string | null
+  centro_numero: string | null
   centro: string | null
   poblacion: string | null
   zona_codigo: string | null
@@ -134,7 +139,7 @@ export function filtrarEquipos(filas: FilaEquipo[], f: FiltroEquipos, busquedaPc
   const pegatina = busquedaPc ? pegatinaBuscada(f.texto) : null
   const compacta = busquedaPc ? serieCompacta(f.texto.trim()) : ''
   const coincide = (x: FilaEquipo) => pegatina ? x.numero_serie === pegatina
-    : normalizar(`${x.plan_id} ${x.cliente} ${x.centro ?? ''} ${x.poblacion ?? ''} ${x.modelo ?? ''} ${x.numero_serie ?? ''}`).includes(t)
+    : normalizar(`${x.plan_id ?? ''} ${x.cliente ?? ''} ${x.centro ?? ''} ${x.poblacion ?? ''} ${x.modelo ?? ''} ${x.numero_serie ?? ''}`).includes(t)
       || (compacta.length >= 3 && serieCompacta(x.numero_serie).includes(compacta))
   return filas.filter((x) =>
     (!f.situacion || (f.situacion === POR_ENTREGAR
@@ -159,7 +164,7 @@ export function pesoSituacion(x: Pick<FilaEquipo, 'situacion' | 'donde_se_hace'>
 }
 export function ordenarEquipos(filas: FilaEquipo[]): FilaEquipo[] {
   const p = (x: FilaEquipo) => (x.prioridad ? Number(x.prioridad.slice(1)) : 9)
-  return [...filas].sort((a, b) => pesoSituacion(a) - pesoSituacion(b) || p(a) - p(b) || a.plan_id.localeCompare(b.plan_id)
+  return [...filas].sort((a, b) => pesoSituacion(a) - pesoSituacion(b) || p(a) - p(b) || compararPlan(a.plan_id, b.plan_id)
     || (a.equipo_id ?? 0) - (b.equipo_id ?? 0))
 }
 
@@ -171,7 +176,8 @@ export function ordenarEquipos(filas: FilaEquipo[]): FilaEquipo[] {
  * abierto no sale allí, pero cuenta en el panel y hay que poder encontrarlo.
  */
 export type TrabajoAbierto = {
-  id: number; plan_id: string; tipo: 'MANTENIMIENTO' | 'REPARACION'; donde_se_hace: 'TALLER' | 'CENTRO'
+  /** `plan_id` null: trabajo sin plan (#403). Entonces cliente y centro van vacíos hasta que el trabajo tenga su centro. */
+  id: number; plan_id: string | null; tipo: 'MANTENIMIENTO' | 'REPARACION'; donde_se_hace: 'TALLER' | 'CENTRO'
   tecnico_id: string | null; tecnico: string | null; abierto_en: string; cliente: string; centro: string
   alcance_vigente: number | null; pendientes: number | null; pendientes_entrega: number | null
   /** Cierre (#151): solo existen cuando la base de datos ya los da. */
@@ -182,7 +188,7 @@ export type TrabajoAbierto = {
   equipos?: EquiposDelTrabajo
 }
 
-type FilaTrabajo = { id: number; plan_id: string; tipo: TrabajoAbierto['tipo']; donde_se_hace: TrabajoAbierto['donde_se_hace']
+type FilaTrabajo = { id: number; plan_id: string | null; tipo: TrabajoAbierto['tipo']; donde_se_hace: TrabajoAbierto['donde_se_hace']
   tecnico_id: string | null; abierto_en: string
   planes: { centros: { nombre: string | null; clientes: { nombre: string | null } | null } | null } | null }
 type Progreso = { trabajo_id: number; alcance_vigente: number | null; pendientes: number | null; pendientes_entrega: number | null
@@ -198,7 +204,7 @@ export async function leerTrabajosAbiertos(cliente: SupabaseClient): Promise<Tra
   ])
   const t = (comprobar(trabajos) ?? []) as unknown as FilaTrabajo[]
   // Datos de apoyo (tipo de SAT del plan y situación de los equipos): si no se pueden leer, la lista sale igual, sin ellos.
-  const ids = t.map((x) => x.id), planesIds = [...new Set(t.map((x) => x.plan_id).filter(Boolean))]
+  const ids = t.map((x) => x.id), planesIds = [...new Set(t.map((x) => x.plan_id).filter((p): p is string => !!p))]
   const [eqs, mods] = await Promise.all([
     ids.length ? cliente.from('trabajo_equipos').select('trabajo_id, cantidad, situacion').in('trabajo_id', ids).eq('anulado', false) : Promise.resolve({ data: [], error: null }),
     planesIds.length ? cliente.from('planes').select('id, modalidad_sat').in('id', planesIds) : Promise.resolve({ data: [], error: null }),
@@ -215,12 +221,12 @@ export async function leerTrabajosAbiertos(cliente: SupabaseClient): Promise<Tra
   // Sin poder leer nombres, el trabajo sigue saliendo (con «Técnico asignado»).
   const nombres = new Map(((usuarios.error ? [] : usuarios.data ?? []) as { id: string; nombre: string }[]).map((u) => [u.id, u.nombre]))
   return t.map((x) => ({
-    id: x.id, plan_id: x.plan_id, tipo: x.tipo, donde_se_hace: x.donde_se_hace, tecnico_id: x.tecnico_id,
+    id: x.id, plan_id: x.plan_id || null, tipo: x.tipo, donde_se_hace: x.donde_se_hace, tecnico_id: x.tecnico_id,
     tecnico: x.tecnico_id ? nombres.get(x.tecnico_id) ?? 'Técnico asignado' : null, abierto_en: x.abierto_en,
     cliente: x.planes?.centros?.clientes?.nombre ?? '', centro: x.planes?.centros?.nombre ?? '',
     alcance_vigente: p.get(x.id)?.alcance_vigente ?? null, pendientes: p.get(x.id)?.pendientes ?? null,
     pendientes_entrega: p.get(x.id)?.pendientes_entrega ?? null,
-    ...(modalidad ? { modalidad_sat: modalidad.get(x.plan_id) ?? null } : {}),
+    ...(modalidad ? { modalidad_sat: (x.plan_id ? modalidad.get(x.plan_id) : null) ?? null } : {}),
     ...(!eqs.error && Array.isArray(eqs.data) ? { equipos: resumirEquipos(porTrabajo.get(x.id) ?? []) } : {}),
     ...('se_puede_cerrar' in (p.get(x.id) ?? {}) ? { se_puede_cerrar: p.get(x.id)!.se_puede_cerrar, motivo_no_cerrable: p.get(x.id)!.motivo_no_cerrable ?? null } : {}),
   }))
@@ -231,5 +237,5 @@ export type FiltroTrabajos = { tipo: string; sinTecnico: boolean; texto: string;
 export function filtrarTrabajos(l: TrabajoAbierto[], f: FiltroTrabajos): TrabajoAbierto[] {
   const q = f.texto.trim().toLowerCase()
   return l.filter((x) => (!f.tipo || x.tipo === f.tipo) && (!f.sinTecnico || x.tecnico_id == null) && (!f.listos || x.se_puede_cerrar === true)
-    && (!q || [x.plan_id, x.cliente, x.centro, x.tecnico ?? ''].some((s) => s.toLowerCase().includes(q))))
+    && (!q || [x.plan_id, x.cliente, x.centro, x.tecnico].some((s) => (s ?? '').toLowerCase().includes(q))))
 }

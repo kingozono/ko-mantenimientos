@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { SIN_FILTROS, SIN_PRIORIDAD, SIN_ZONA, esProvincia, fechaCorta, filtrar, opciones, ordenDeParam, ordenar, unir, zonaNivel1, zonaNivel2, type FilaVista } from './vencimientos'
+import { SIN_FILTROS, SIN_PRIORIDAD, SIN_ZONA, TEXTO_SIN_PLAN, compararPlan, esProvincia, fechaCorta, filtrar, opciones, ordenDeParam, ordenar, unir, zonaNivel1, zonaNivel2, type FilaVista } from './vencimientos'
 import { CENTROS, VISTA, ZONAS } from '../pruebas/vencimientosFicticios'
 
 const filas = unir(VISTA, CENTROS, ZONAS)
@@ -118,5 +118,43 @@ describe('vencimientos', () => {
       ])
       expect(opciones(filas99).hayZonaVacia).toBe(true)
     })
+  })
+})
+
+describe('sin plan (#403): el listado no se rompe ni inventa nada', () => {
+  // La vista de vencimientos da una fila por plan: un trabajo sin plan no llega aquí. Esto es la red por si llegara una fila sin código.
+  const sinPlan = { ...filas[0], plan_id: null as unknown as string, vencimiento: null, dias: null, prioridad: null, estado: '—' }
+  const todas = [sinPlan, ...filas]
+
+  it('compararPlan: orden de siempre entre planes; lo que no tiene plan, al final; no lanza', () => {
+    expect(['9001-02-01', null, '9001-01-01', undefined, ''].sort(compararPlan)).toEqual(['9001-01-01', '9001-02-01', null, '', undefined])
+    expect(compararPlan('9001-01-01', '9001-01-01')).toBe(0)
+    expect(compararPlan(null, undefined)).toBe(0)
+    expect(TEXTO_SIN_PLAN).toBe('Sin plan de mantenimiento')
+  })
+
+  it.each(['prioridad', 'vencimiento', 'zona'] as const)('ordenar por %s: los planes en su orden de siempre y la fila sin plan no lo altera', (o) => {
+    const conPlan = ordenar(filas, o).map((f) => f.plan_id)
+    const r = ordenar(todas, o)
+    expect(r).toHaveLength(todas.length)
+    expect(r.filter((f) => f.plan_id).map((f) => f.plan_id)).toEqual(conPlan)   // sin regresión
+  })
+
+  it('buscar: una fila sin plan no coincide con «null» ni «undefined», y se sigue encontrando por su cliente', () => {
+    expect(filtrar(todas, { ...SIN_FILTROS, texto: 'null' })).toEqual([])
+    expect(filtrar(todas, { ...SIN_FILTROS, texto: 'undefined' })).toEqual([])
+    expect(filtrar(todas, { ...SIN_FILTROS, texto: sinPlan.cliente })).toContain(sinPlan)
+  })
+
+  it('no cuenta como vencida ni como al día: sin prioridad y con el estado que traiga, nunca uno inventado', () => {
+    expect(filtrar(todas, { ...SIN_FILTROS, prioridad: ['P1', 'P2', 'P3', 'P4'] })).not.toContain(sinPlan)
+    expect(filtrar(todas, { ...SIN_FILTROS, estado: ['VENCIDO', 'AL DÍA', 'PRÓXIMO'] })).not.toContain(sinPlan)
+    expect(filtrar(todas, { ...SIN_FILTROS, prioridad: [SIN_PRIORIDAD] })).toContain(sinPlan)
+  })
+
+  it('unir: sin código de plan no se le asigna el tipo de SAT de ningún plan', () => {
+    const vista = [{ ...VISTA[0], plan_id: null as unknown as string }]
+    const r = unir(vista, CENTROS, ZONAS, new Map([[VISTA[0].plan_id, 'RUTA_TALLER']]))
+    expect(r[0].modalidad_sat).toBeNull()
   })
 })

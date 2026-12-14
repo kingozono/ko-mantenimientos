@@ -9,6 +9,7 @@ import { Insignia } from '../componentes/ui/Piezas'
 import { hoyEnEspana } from '../lib/fechas'
 import { cuandoRelativo, diaCorto, diaValido, leerFechasTablero, type FechasTablero, type TrabajoTablero } from '../lib/fechasTrabajo'
 import type { FilaEquipo } from '../lib/paneles'
+import { TEXTO_SIN_PLAN, compararPlan } from '../lib/vencimientos'
 
 export type Columna = 'previsto' | 'camino' | 'taller' | 'entregar'
 export const COLUMNAS: { clave: Columna; titulo: string; ayuda: string }[] = [
@@ -29,8 +30,10 @@ export function columnaDe(f: Pick<FilaEquipo, 'situacion' | 'donde_se_hace'>): C
 }
 
 export type Tarjeta = {
-  clave: string; columna: Columna; trabajo_id: number; trabajo_tipo: FilaEquipo['trabajo_tipo']; plan_id: string
-  cliente: string; centro: string | null; poblacion: string | null; zona: string | null; equipos: number; dias: number | null
+  clave: string; columna: Columna; trabajo_id: number; trabajo_tipo: FilaEquipo['trabajo_tipo']
+  /** null: trabajo sin plan (#403). Sin plan, el cliente y el centro pueden venir vacíos (fila por cantidad). */
+  plan_id: string | null
+  cliente: string | null; centro: string | null; poblacion: string | null; zona: string | null; equipos: number; dias: number | null
   /** Día (AAAA-MM-DD) en que se terminó el último equipo de la tarjeta; null si no consta. */
   terminado: string | null
   /** Día desde el que están así los equipos de la tarjeta (el más reciente); null si no consta. */
@@ -53,15 +56,17 @@ export function tarjetas(filas: FilaEquipo[]): Tarjeta[] {
     if (t) {
       t.equipos += f.cantidad
       if (dias != null) t.dias = Math.max(t.dias ?? 0, dias)
+      // Sin plan, solo las filas de equipos identificados traen cliente y centro: la tarjeta se queda con los que haya.
+      t.cliente ??= f.cliente || null; t.centro ??= f.centro; t.poblacion ??= f.poblacion; t.zona ??= f.zona_codigo
       t.terminado = mayor(t.terminado, f.terminado_en); t.desde = mayor(t.desde, f.situacion_desde)
     } else {
-      mapa.set(k, { clave: k, columna: c, trabajo_id: f.trabajo_id, trabajo_tipo: f.trabajo_tipo, plan_id: f.plan_id, cliente: f.cliente,
+      mapa.set(k, { clave: k, columna: c, trabajo_id: f.trabajo_id, trabajo_tipo: f.trabajo_tipo, plan_id: f.plan_id || null, cliente: f.cliente || null,
         centro: f.centro, poblacion: f.poblacion, zona: f.zona_codigo, equipos: f.cantidad, dias,
         terminado: mayor(null, f.terminado_en), desde: mayor(null, f.situacion_desde) })
     }
   }
   // Dentro de cada columna, primero lo que lleva más tiempo ahí.
-  return [...mapa.values()].sort((a, b) => (b.dias ?? -1) - (a.dias ?? -1) || a.plan_id.localeCompare(b.plan_id) || a.trabajo_id - b.trabajo_id)
+  return [...mapa.values()].sort((a, b) => (b.dias ?? -1) - (a.dias ?? -1) || compararPlan(a.plan_id, b.plan_id) || a.trabajo_id - b.trabajo_id)
 }
 
 /**
@@ -139,8 +144,10 @@ export function TableroTaller({ filas, zona, tecnico, oficina, columna, cliente,
                 {lista.map((t) => (
                   <li key={t.clave} className="tarjeta-tablero">
                     <p>
-                      {tecnico ? <span className="mono">{t.plan_id}</span> : <Link className="mono" to={`/planes/${t.plan_id}`}>{t.plan_id}</Link>}
-                      {' '}{t.cliente}
+                      {/* #403: sin plan no hay ficha de plan a la que ir; se dice, y el trabajo se reconoce por su número. */}
+                      {!t.plan_id ? <span className="suave">{TEXTO_SIN_PLAN} · trabajo {t.trabajo_id}</span>
+                        : tecnico ? <span className="mono">{t.plan_id}</span> : <Link className="mono" to={`/planes/${t.plan_id}`}>{t.plan_id}</Link>}
+                      {t.cliente ? <>{' '}{t.cliente}</> : null}
                     </p>
                     <p className="suave pequeno">{[t.centro, t.poblacion].filter(Boolean).join(' · ')}</p>
                     <p className="pequeno">

@@ -12,6 +12,7 @@ import { haceDeTecnico, useSesion, type Rol } from '../lib/sesion'
 import { hoyEnEspana } from '../lib/fechas'
 import { TEXTO_SITUACION } from '../lib/recogida'
 import { POR_HACER, cargarTaller, nombreFila, type FilaTaller, type TrabajoTaller } from '../lib/taller'
+import { TEXTO_SIN_PLAN } from '../lib/vencimientos'
 import { TituloSeccion } from '../componentes/ui/Seccion'
 import { Insignia, type TonoInsignia } from '../componentes/ui/Piezas'
 import { usePc } from '../lib/pantalla'
@@ -162,8 +163,9 @@ function PantallaTaller({ cliente, usuarioId, vistas }: { cliente: SupabaseClien
       {estado.tipo === 'ok' && estado.trabajos.length === 0 && <p>No tienes trabajos con equipos en el taller.</p>}
       {estado.tipo === 'ok' && estado.trabajos.map((t) => (
         <article key={t.trabajo_id} className="bloque trabajo-taller" aria-label={`Trabajo ${t.trabajo_id}`}>
-          <h2><span className="mono">{t.plan_id}</span> · trabajo {t.trabajo_id}</h2>
-          <p className="suave">{t.cliente}{t.centro ? ` · ${t.centro}` : ''}</p>
+          {/* #403: un trabajo puede no tener plan; entonces se dice, y no se deja un hueco ni una línea vacía. */}
+          <h2>{t.plan_id ? <span className="mono">{t.plan_id}</span> : <span className="suave">{TEXTO_SIN_PLAN}</span>} · trabajo {t.trabajo_id}</h2>
+          {(t.cliente || t.centro) && <p className="suave">{t.cliente}{t.centro ? ` · ${t.centro}` : ''}</p>}
           <p className="resumen-taller">
             {t.porHacer > 0 ? <Insignia tono="aviso">{t.porHacer} por terminar</Insignia> : <Insignia tono="ok">Todo terminado</Insignia>}
             {t.terminados > 0 && <Insignia tono="neutra">{t.terminados === 1 ? "1 terminado" : `${t.terminados} terminados`}, por entregar</Insignia>}
@@ -220,7 +222,7 @@ function FilaTallerItem({ cliente, fila: f, trabajo: t, usuarioId, enCurso, rech
   const [medicionesAbiertas, setMedicionesAbiertas] = useState(false)
   const pc = usePc()
   const nombre = nombreFila(f)
-  const etiqueta = `${nombre} · ${t.plan_id} · trabajo ${t.trabajo_id}`
+  const etiqueta = `${nombre} · ${t.plan_id ?? TEXTO_SIN_PLAN} · trabajo ${t.trabajo_id}`
   const esBloque = f.equipo_id == null && f.cantidad > 1
   const porHacer = POR_HACER.includes(f.situacion)
 

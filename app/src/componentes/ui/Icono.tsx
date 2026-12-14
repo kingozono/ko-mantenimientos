@@ -1,8 +1,9 @@
 // Iconos de línea finos (trazo 1,75, 24×24), propios: sin librerías ni descargas. Siempre decorativos
 // (aria-hidden): el texto de al lado es el que se lee.
-export type NombreIcono = 'inicio' | 'ruta' | 'calendario' | 'furgoneta' | 'telefono' | 'nube' | 'documento' | 'aviso' | 'llave' | 'camara' | 'campana' | 'pedido' | 'equipo' | 'salir'
+export type NombreIcono = 'inicio' | 'ruta' | 'calendario' | 'furgoneta' | 'telefono' | 'nube' | 'documento' | 'aviso' | 'llave' | 'camara' | 'campana' | 'pedido' | 'equipo' | 'salir' | 'maletin'
 
 const TRAZOS: Record<NombreIcono, string[]> = {
+  maletin: ['M3 8h18v12H3z', 'M8 8V5h8v3', 'M3 13h18'],
   inicio: ['M3 10.5 12 3l9 7.5', 'M5 9.5V21h14V9.5', 'M10 21v-6h4v6'],
   ruta: ['M6 19a2 2 0 1 0 0-4 2 2 0 0 0 0 4Z', 'M18 9a2 2 0 1 0 0-4 2 2 0 0 0 0 4Z', 'M8 17h7a3 3 0 0 0 0-6H9a3 3 0 0 1 0-6h7'],
   calendario: ['M4 6h16v15H4z', 'M4 10h16', 'M8 3v4', 'M16 3v4', 'M8 14h3', 'M8 17h6'],

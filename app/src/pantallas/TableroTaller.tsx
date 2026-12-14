@@ -47,12 +47,14 @@ export function tarjetas(filas: FilaEquipo[]): Tarjeta[] {
   return [...mapa.values()].sort((a, b) => (b.dias ?? -1) - (a.dias ?? -1) || a.plan_id.localeCompare(b.plan_id) || a.trabajo_id - b.trabajo_id)
 }
 
-export function TableroTaller({ filas, zona, tecnico, oficina }: { filas: FilaEquipo[]; zona: string; tecnico: boolean; oficina: boolean }) {
+/** `oficina`: ofrece «Entregar trabajo N» en «Por entregar» (la pantalla de entrega admite oficina y administración).
+ *  `columna`: #374, enseña solo esa columna (p. ej. Taller → Por entregar). */
+export function TableroTaller({ filas, zona, tecnico, oficina, columna }: { filas: FilaEquipo[]; zona: string; tecnico: boolean; oficina: boolean; columna?: Columna }) {
   const todas = tarjetas(filas).filter((t) => !zona || t.zona === zona)
   if (todas.length === 0) return <p>No hay trabajos en marcha con esos filtros.</p>
   return (
-    <div className="tablero-taller" role="group" aria-label="Tablero del taller">
-      {COLUMNAS.map((col) => {
+    <div className={`tablero-taller${columna ? ' una-columna' : ''}`} role="group" aria-label="Tablero del taller">
+      {COLUMNAS.filter((col) => !columna || col.clave === columna).map((col) => {
         const lista = todas.filter((t) => t.columna === col.clave)
         return (
           <section key={col.clave} className="columna-tablero" aria-label={col.titulo}>

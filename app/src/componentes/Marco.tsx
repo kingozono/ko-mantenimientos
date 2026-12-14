@@ -2,14 +2,16 @@
 import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react'
 import { NavLink, Outlet, useLocation } from 'react-router-dom'
 import { EstadoConexion } from './EstadoConexion'
-import { MENU, veEnlace, type EnlaceMenu } from '../rutas/registro'
+import { GRUPOS_MENU, MENU, veEnlace, type EnlaceMenu } from '../rutas/registro'
 import { Icono } from './ui/Icono'
+import { usePc } from '../lib/pantalla'
 import logo from '../assets/logo-king-ozono.png'
 
 export function Marco({ franja, derecha, oficina = false, tecnico = false, campo = tecnico }: { franja?: ReactNode; derecha?: ReactNode; oficina?: boolean; tecnico?: boolean; campo?: boolean }) {
   const marco = useRef<HTMLDivElement>(null)
   const nav = useRef<HTMLElement>(null)
   const { pathname } = useLocation()
+  const pc = usePc()
   useBarraInferior(tecnico, marco, nav, pathname)
   return (
     <div ref={marco} className={`marco${tecnico ? ' tecnico' : ''}`}>
@@ -21,7 +23,9 @@ export function Marco({ franja, derecha, oficina = false, tecnico = false, campo
         </span>
         <nav ref={nav} aria-label="Principal">
           {/* Los enlaces los declara cada pantalla en app/src/rutas/<pantalla>.tsx. */}
-          {MENU.filter((m) => veEnlace(m.para, { oficina, tecnico, campo })).map((m) => <EnlaceMenuItem key={m.a} m={m} />)}
+          {MENU.filter((m) => veEnlace(m.para, { oficina, tecnico, campo, pc })).map((m, i, lista) => (
+            <EnlaceConApartado key={m.a} m={m} anterior={lista[i - 1]} tecnico={tecnico} />
+          ))}
         </nav>
         <div className="cabecera-derecha">
           <EstadoConexion />
@@ -88,6 +92,18 @@ const EVENTO_AYUDA = 'ko-ayuda-menu'
  * #353: al activarlo (clic o Enter) la nota se oculta aunque el enlace conserve el foco, y no vuelve hasta que
  * el ratón vuelva a entrar o se llegue con Tab; tampoco queda la de la página anterior al cambiar de página.
  */
+/** #374 (PC B-2): el título del apartado va delante de su primer enlace. Solo en el menú lateral del PC (el CSS
+ *  lo oculta por debajo de 1024 px) y nunca en la barra inferior del técnico. */
+function EnlaceConApartado({ m, anterior, tecnico }: { m: EnlaceMenu; anterior?: EnlaceMenu; tecnico: boolean }) {
+  const titulo = !tecnico && m.grupo && m.grupo !== anterior?.grupo ? GRUPOS_MENU.find((g) => g.clave === m.grupo)?.titulo : undefined
+  return (
+    <>
+      {titulo && <span className="menu-grupo">{titulo}</span>}
+      <EnlaceMenuItem m={m} />
+    </>
+  )
+}
+
 function EnlaceMenuItem({ m }: { m: EnlaceMenu }) {
   const [oculta, setOculta] = useState(false)
   const [pos, setPos] = useState<CSSProperties | undefined>(undefined)

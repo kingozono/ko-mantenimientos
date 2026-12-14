@@ -16,13 +16,16 @@ describe('registro de rutas', () => {
   })
 
   it('el menú de cada rol, en orden', () => {
-    const de = (rol: { oficina: boolean; tecnico: boolean; campo?: boolean }) => MENU.filter((m) => veEnlace(m.para, rol)).map((m) => m.texto)
-    // En el orden del proceso: qué toca → avisos → pedido → confirmar visitas → salida → ruta → taller; después, consulta y datos.
-    expect(de({ oficina: true, tecnico: false })).toEqual(['Inicio', 'Agenda Planes', 'Avisos', 'Pedidos', 'Confirmar visitas', 'Salidas', 'Equipos', 'Recogidos', 'Entregados', 'Revisar', 'Datos'])
+    const de = (rol: { oficina: boolean; tecnico: boolean; campo?: boolean; pc?: boolean }) => MENU.filter((m) => veEnlace(m.para, rol)).map((m) => m.texto)
+    // #374 (PC B-2): por apartados (Planificación, Operativa, Administración) y, dentro, en el orden del proceso.
+    // La oficina ve además «Trabajos abiertos» y «Taller» (su tablero); los accesos de cada pantalla no cambian.
+    expect(de({ oficina: true, tecnico: false, pc: true })).toEqual(['Inicio', 'Agenda Planes', 'Avisos', 'Confirmar visitas', 'Salidas',
+      'Trabajos abiertos', 'Taller', 'Equipos', 'Recogidos', 'Entregados', 'Pedidos', 'Revisar', 'Datos'])
+    expect(de({ oficina: true, tecnico: false })).not.toContain('Taller')
     expect(de({ oficina: false, tecnico: true })).toEqual(['Ruta del día', 'Taller', 'Equipos', 'Materiales y cargos', 'Enviado'])
     // Administración ve todo, también lo del técnico: ruta del día, taller y lo enviado desde su móvil.
     expect(de({ oficina: true, tecnico: false, campo: true })).toEqual(
-      ['Inicio', 'Agenda Planes', 'Avisos', 'Pedidos', 'Confirmar visitas', 'Salidas', 'Ruta del día', 'Taller', 'Equipos', 'Recogidos', 'Entregados', 'Revisar', 'Datos', 'Enviado'])
+      ['Inicio', 'Agenda Planes', 'Avisos', 'Confirmar visitas', 'Salidas', 'Ruta del día', 'Trabajos abiertos', 'Taller', 'Equipos', 'Recogidos', 'Entregados', 'Enviado', 'Pedidos', 'Revisar', 'Datos'])
     expect(MENU.find((m) => m.texto === 'Inicio')).toMatchObject({ a: '/', exacto: true })
   })
 
@@ -30,7 +33,19 @@ describe('registro de rutas', () => {
     render(<MemoryRouter><Marco oficina /></MemoryRouter>)
     const nav = screen.getByRole('navigation', { name: 'Principal' })
     expect(within(nav).getAllByRole('link').map((a) => [a.textContent, a.getAttribute('href')])).toEqual(
-      [['Inicio', '/'], ['Agenda Planes', '/vencimientos'], ['Avisos', '/avisos'], ['Pedidos', '/pedidos'], ['Confirmar visitas', '/llamadas'], ['Salidas', '/salidas'], ['Equipos', '/equipos'], ['Recogidos', '/recogidos'], ['Entregados', '/entregados'], ['Revisar', '/centros-revisar'], ['Datos', '/datos']])
+      [['Inicio', '/'], ['Agenda Planes', '/vencimientos'], ['Avisos', '/avisos'], ['Confirmar visitas', '/llamadas'], ['Salidas', '/salidas'],
+       ['Trabajos abiertos', '/trabajos'], ['Equipos', '/equipos'], ['Recogidos', '/recogidos'], ['Entregados', '/entregados'],
+       ['Pedidos', '/pedidos'], ['Revisar', '/centros-revisar'], ['Datos', '/datos']])
+    // #374 (PC B-2): el título de cada apartado va delante de su primer enlace (el CSS solo lo enseña en el PC).
+    expect([...nav.querySelectorAll('.menu-grupo')].map((e) => [e.textContent, e.nextElementSibling?.querySelector('a')?.textContent]))
+      .toEqual([['Planificación', 'Agenda Planes'], ['Operativa', 'Trabajos abiertos'], ['Administración', 'Pedidos']])
+  })
+
+  it('#374: el menú del técnico (barra inferior del móvil) no lleva títulos de apartado ni cambia de orden', () => {
+    render(<MemoryRouter><Marco tecnico /></MemoryRouter>)
+    const nav = screen.getByRole('navigation', { name: 'Principal' })
+    expect(nav.querySelectorAll('.menu-grupo')).toHaveLength(0)
+    expect(within(nav).getAllByRole('link').map((a) => a.textContent)).toEqual(['Ruta del día', 'Taller', 'Equipos', 'Materiales y cargos', 'Enviado'])
   })
 
   it('cada enlace del menú lleva su nota breve, como descripción accesible (ratón y teclado)', () => {

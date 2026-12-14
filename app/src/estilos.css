@@ -55,6 +55,8 @@ button.secundario:hover, .boton.secundario:hover { background: var(--color-fondo
 .cabecera nav .icono { width: 20px; height: 20px; flex: none; }
 /* Nota breve de cada enlace del menú: con el ratón encima o con el foco del teclado; Escape la oculta. */
 .cabecera nav .menu-item { position: relative; display: flex; }
+/* #374 (PC B-2): títulos de apartado del menú lateral. Solo en el PC (debajo de 1024 px el menú va en la cabecera). */
+.cabecera nav .menu-grupo { display: none; }
 .ayuda-menu {
   position: absolute; top: calc(100% + 6px); left: 50%; transform: translateX(-50%); z-index: 20;
   width: max-content; max-width: 260px; padding: 0.4rem 0.6rem; border-radius: var(--radio);
@@ -348,6 +350,10 @@ label.boton { display: inline-flex; align-items: center; gap: 0.4rem; }
   .cabecera nav a:hover { background: var(--color-fondo); color: var(--color-tinta); }
   .cabecera nav a.active { border-radius: 10px; background: var(--color-accion-palido); color: var(--color-accion); }
   .cabecera nav .icono { width: 18px; height: 18px; }
+  .cabecera nav .menu-grupo {
+    display: block; margin: var(--esp-4) 0 var(--esp-1); padding: 0 0.75rem;
+    font-size: 0.6875rem; font-weight: var(--peso-titulo); letter-spacing: 0.12em; text-transform: uppercase; color: var(--color-suave);
+  }
   .cabecera nav .menu-item .ayuda-menu,
   .cabecera nav .menu-item:last-child .ayuda-menu, .cabecera nav .menu-item:nth-last-child(2) .ayuda-menu {
     top: 50%; left: calc(100% + 8px); right: auto; transform: translateY(-50%);

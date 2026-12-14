@@ -7,6 +7,7 @@ import type { SupabaseClient } from '@supabase/supabase-js'
 import { haceDeTecnico, type Perfil } from '../lib/sesion'
 import { useCola } from '../lib/cola/ProveedorCola'
 import { hoyEnEspana } from '../lib/fechas'
+import { usePc } from '../lib/pantalla'
 import { TituloSeccion } from '../componentes/ui/Seccion'
 import { Insignia, type TonoInsignia } from '../componentes/ui/Piezas'
 import { TableroTaller } from './TableroTaller'
@@ -125,10 +126,11 @@ export function Equipos({ cliente, perfil }: { cliente: SupabaseClient; perfil: 
     return () => { vivo = false }
   }, [cliente, intento])
 
+  const pc = usePc()   // #374: la búsqueda por serie o pegatina, solo en PC
   const hoy = hoyEnEspana()
-  const visibles = useMemo(() => (Array.isArray(filas) ? ordenarEquipos(filtrarEquipos(filas, filtro)) : []),
+  const visibles = useMemo(() => (Array.isArray(filas) ? ordenarEquipos(filtrarEquipos(filas, filtro, pc)) : []),
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [filas, filtro.situacion, filtro.tipo, filtro.sinTecnico, filtro.conTrabajo, filtro.texto])
+    [filas, pc, filtro.situacion, filtro.tipo, filtro.sinTecnico, filtro.conTrabajo, filtro.texto])
   const hayFiltros = !!(zona || filtro.situacion || filtro.tipo || filtro.sinTecnico || filtro.conTrabajo || filtro.texto)
 
   return (
@@ -165,7 +167,9 @@ export function Equipos({ cliente, perfil }: { cliente: SupabaseClient; perfil: 
           </label>
         )}
         <label className="buscar">Buscar
-          <input type="search" placeholder="Plan, cliente, centro, población, modelo o nº de serie" value={filtro.texto}
+          <input type="search" value={filtro.texto}
+            // #374: solo el PC anuncia (y hace) la búsqueda por serie o pegatina; en el móvil, el texto de siempre.
+            placeholder={pc ? 'Nº de serie, pegatina KO, plan, cliente, centro o modelo' : 'Plan, cliente, centro, población, modelo o nº de serie'}
             onChange={(e) => poner('buscar', e.target.value)} />
         </label>
         {filtro.sinTecnico && <Insignia tono="marca">Solo trabajos sin técnico</Insignia>}

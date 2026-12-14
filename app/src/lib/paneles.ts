@@ -6,6 +6,7 @@
 import { hoyEnEspana } from './fechas'
 import type { SupabaseClient } from '@supabase/supabase-js'
 import { todas } from './vencimientos'
+import { pegatinaBuscada, serieCompacta } from './pegatina'
 
 export type Panel = {
   p1: number; p2: number; p3: number; p4: number
@@ -125,8 +126,15 @@ export const POR_ENTREGAR = 'POR_ENTREGAR'
 
 const normalizar = (s: string) => s.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase()
 
-export function filtrarEquipos(filas: FilaEquipo[], f: FiltroEquipos): FilaEquipo[] {
+/** `busquedaPc`: solo en PC (#374, dictamen R13 sobre 0e9d9a5). En el móvil la búsqueda sigue siendo la de siempre. */
+export function filtrarEquipos(filas: FilaEquipo[], f: FiltroEquipos, busquedaPc = false): FilaEquipo[] {
   const t = normalizar(f.texto.trim())
+  // #374 (PC B-2): «Serie o pegatina»: una pegatina se busca exacta; un número de fábrica, también sin espacios ni guiones.
+  const pegatina = busquedaPc ? pegatinaBuscada(f.texto) : null
+  const compacta = busquedaPc ? serieCompacta(f.texto.trim()) : ''
+  const coincide = (x: FilaEquipo) => pegatina ? x.numero_serie === pegatina
+    : normalizar(`${x.plan_id} ${x.cliente} ${x.centro ?? ''} ${x.poblacion ?? ''} ${x.modelo ?? ''} ${x.numero_serie ?? ''}`).includes(t)
+      || (compacta.length >= 3 && serieCompacta(x.numero_serie).includes(compacta))
   return filas.filter((x) =>
     (!f.situacion || (f.situacion === POR_ENTREGAR
       ? x.trabajo_visible && x.situacion === 'TERMINADO' && x.donde_se_hace === 'TALLER'
@@ -134,7 +142,7 @@ export function filtrarEquipos(filas: FilaEquipo[], f: FiltroEquipos): FilaEquip
     (!f.tipo || (x.trabajo_visible && x.trabajo_tipo === f.tipo)) &&
     (!f.sinTecnico || (x.trabajo_visible && x.trabajo_id != null && x.tecnico_id == null)) &&
     (!f.conTrabajo || (x.trabajo_visible && x.trabajo_id != null)) &&
-    (!t || normalizar(`${x.plan_id} ${x.cliente} ${x.centro ?? ''} ${x.poblacion ?? ''} ${x.modelo ?? ''} ${x.numero_serie ?? ''}`).includes(t)),
+    (!t || coincide(x)),
   )
 }
 

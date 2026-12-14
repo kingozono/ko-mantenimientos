@@ -101,7 +101,7 @@ type Doc = import('jspdf').jsPDF
 export async function pdfHoja(hoja: Hoja): Promise<Blob> {
   const { jsPDF } = await import('jspdf')
   const doc = new jsPDF({ unit: 'mm', format: 'a4', compress: true })
-  doc.setProperties({ title: hoja.titulo, subject: 'Plan B en papel de la ruta del día', creator: 'KO-MTO' })
+  doc.setProperties({ title: hoja.titulo, subject: 'Plan B en papel de la ruta del día', creator: 'SAT-KO' })
   let y = cabecera(doc, hoja)
   y = resumen(doc, hoja, y)
   for (const p of hoja.paradas) {

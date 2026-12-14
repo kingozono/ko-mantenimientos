@@ -26,7 +26,7 @@ export type Recogida = {
   trabajo: {
     tipo: 'MANTENIMIENTO' | 'REPARACION'
     estado: 'ABIERTO' | 'CERRADO' | 'ANULADO'
-    plan_id: string
+    plan_id: string | null   // null: trabajo sin plan (#403)
     cliente: string
     centro: string
   } | null
@@ -78,7 +78,7 @@ export async function leerRecogidos(cliente: SupabaseClient, desde: string, hast
     filasIds.length ? cliente.from('trabajo_equipos').select('id, situacion, cantidad, anulado').in('id', filasIds).then(comprobar) : Promise.resolve([]),
     equipoIds.length ? cliente.from('equipos').select('id, modelo, numero_serie').in('id', equipoIds).then(comprobar) : Promise.resolve([]),
   ])
-  type T = { id: number; tipo: 'MANTENIMIENTO' | 'REPARACION'; estado: 'ABIERTO' | 'CERRADO' | 'ANULADO'; plan_id: string
+  type T = { id: number; tipo: 'MANTENIMIENTO' | 'REPARACION'; estado: 'ABIERTO' | 'CERRADO' | 'ANULADO'; plan_id: string | null
     planes: { centros: { numero: string; nombre: string | null; poblacion: string | null; clientes: { codigo_erp: string; nombre: string } | null } | null } | null }
   const porTrabajo = new Map((trabajos as unknown as T[]).map((t) => [t.id, t]))
   const nombres = new Map((usuarios as { id: string; nombre: string }[]).map((u) => [u.id, u.nombre]))

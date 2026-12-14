@@ -123,3 +123,25 @@ describe('Equipos recogidos (#324)', () => {
     expect(await screen.findByRole('alert')).toHaveTextContent('La fecha «desde» no puede ser posterior a «hasta».')
   })
 })
+
+describe('Recogidos · trabajo sin plan (#403)', () => {
+  const montarCon = (rol: string) => {
+    const t = tablas()
+    t.trabajos = [trabajo(5, '9001-01-01'), { ...trabajo(6, '9001-02-01', { estado: 'CERRADO', tipo: 'REPARACION' }), plan_id: null as unknown as string, planes: null as never }, trabajo(7, '9001-03-01'), trabajo(8, '9001-04-01')]
+    const f = clienteFalso({ sesionInicial: true, tablas: t, perfil: { nombre: 'Persona ficticia', rol, activo: true } })
+    render(<MemoryRouter initialEntries={['/recogidos?desde=2026-12-10&hasta=2026-12-11']}><App config={configOk} cliente={f.cliente} /></MemoryRouter>)
+  }
+
+  it.each(['oficina', 'tecnico'])('%s: la recogida de una reparación sin plan dice «Sin plan de mantenimiento», sin enlace a /planes/null; con plan, igual que antes', async (rol) => {
+    montarCon(rol)
+    const sinPlan = (await screen.findByText(/Reparación 6/)).closest('tr') as HTMLElement
+    expect(within(sinPlan).getByText('Sin plan de mantenimiento')).toBeInTheDocument()
+    expect(within(sinPlan).queryAllByRole('link').map((a) => a.getAttribute('href')).filter((h) => h?.startsWith('/planes/'))).toEqual([])
+    expect(screen.getByRole('table')).not.toHaveTextContent(/null|undefined/)
+    const conPlan = screen.getAllByRole('row').find((tr) => tr.textContent?.includes('9001-01-01'))!
+    expect(conPlan).not.toHaveTextContent('Sin plan de mantenimiento')
+    const enlace = within(conPlan).queryByRole('link', { name: '9001-01-01' })
+    if (rol === 'oficina') expect(enlace).toHaveAttribute('href', '/planes/9001-01-01')
+    else expect(enlace).toBeNull()
+  })
+})

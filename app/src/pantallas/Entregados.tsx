@@ -5,7 +5,7 @@ import { Link, useSearchParams } from 'react-router-dom'
 import type { SupabaseClient } from '@supabase/supabase-js'
 import type { Perfil } from '../lib/sesion'
 import { hoyEnEspana, sumarDias } from '../lib/fechas'
-import { fechaCorta } from '../lib/vencimientos'
+import { TEXTO_SIN_PLAN, fechaCorta } from '../lib/vencimientos'
 import { TituloSeccion } from '../componentes/ui/Seccion'
 import { Insignia } from '../componentes/ui/Piezas'
 import {
@@ -91,7 +91,8 @@ export function Entregados({ cliente, perfil }: { cliente: SupabaseClient; perfi
                         </td>
                         <td data-etiqueta="Plan · cliente · centro">
                           <span className="valor">
-                            {t && (conFicha ? <Link to={`/planes/${t.plan_id}`}>{t.plan_id}</Link> : t.plan_id)}
+                            {/* #403: un trabajo puede no tener plan: se dice, y nunca se enlaza a `/planes/null`. */}
+                            {t && (!t.plan_id ? <span className="suave">{TEXTO_SIN_PLAN}</span> : conFicha ? <Link to={`/planes/${t.plan_id}`}>{t.plan_id}</Link> : t.plan_id)}
                             {textoClienteCentro(f) && <span className="suave pequeno"><br />{textoClienteCentro(f)}</span>}
                           </span>
                         </td>

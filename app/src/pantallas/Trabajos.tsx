@@ -136,7 +136,7 @@ export function Trabajos({ cliente }: { cliente: SupabaseClient }) {
                   {visibles.map((t) => (
                     <tr key={t.id}>
                       <td data-etiqueta="Trabajo"><div className="valor">
-                        <span className="trab-codigo mono">{codigoTrabajo(t.id)}</span>
+                        <Link className="trab-codigo mono" to={`/trabajos/${t.id}`} aria-label={`Abrir el trabajo ${codigoTrabajo(t.id)}`}>{codigoTrabajo(t.id)}</Link>
                         <div className="trab-etiquetas">
                           <Insignia tono={t.tipo === 'MANTENIMIENTO' ? 'info' : 'neutra'}>{TIPO[t.tipo] ?? t.tipo}</Insignia>
                           </div>

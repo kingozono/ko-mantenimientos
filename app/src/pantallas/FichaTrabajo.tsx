@@ -1,0 +1,96 @@
+// Ficha de consulta de un trabajo (T-xxxxx): solo lectura. #408 [C-PC]
+// Se abre por el identificador exacto del trabajo, no por el plan. Consultar no ejecuta nada: las pantallas de Recogida,
+// Entrega y Centro quedan como enlaces aparte. Si el trabajo no existe o no se puede ver, el mismo estado neutro.
+import { useEffect, useState } from 'react'
+import { Link, useParams } from 'react-router-dom'
+import type { SupabaseClient } from '@supabase/supabase-js'
+import { Insignia } from '../componentes/ui/Piezas'
+import { TituloSeccion } from '../componentes/ui/Seccion'
+import { fechaHora, nombreEvento } from '../lib/ficha'
+import { cargarFichaTrabajo, idDeRuta, type FichaTrabajo as Ficha } from '../lib/fichaTrabajo'
+import { codigoTrabajo } from '../lib/trabajoCodigo'
+import { lineasDondeEstan, TEXTO_DONDE_SE_HACE } from '../lib/trabajoEquipos'
+
+type Carga = { tipo: 'cargando' } | { tipo: 'error'; mensaje: string } | { tipo: 'no' } | { tipo: 'ok'; ficha: Ficha }
+
+const TIPO: Record<string, string> = { MANTENIMIENTO: 'Mantenimiento', REPARACION: 'Reparación' }
+const ESTADO = { ABIERTO: { texto: 'Abierto', tono: 'info' }, CERRADO: { texto: 'Cerrado', tono: 'ok' }, ANULADO: { texto: 'Anulado', tono: 'neutra' } } as const
+const fecha = (iso: string) => new Date(iso).toLocaleDateString('es-ES', { day: '2-digit', month: '2-digit', year: 'numeric', timeZone: 'Europe/Madrid' })
+
+export function FichaTrabajo({ cliente }: { cliente: SupabaseClient }) {
+  const { trabajoId = '' } = useParams()
+  const id = idDeRuta(trabajoId)
+  const [carga, setCarga] = useState<Carga>({ tipo: 'cargando' })
+  useEffect(() => {
+    if (id === null) { setCarga({ tipo: 'no' }); return }
+    let vivo = true
+    setCarga({ tipo: 'cargando' })
+    cargarFichaTrabajo(cliente, id)
+      .then((ficha) => vivo && setCarga(ficha ? { tipo: 'ok', ficha } : { tipo: 'no' }))
+      .catch((e: Error) => vivo && setCarga({ tipo: 'error', mensaje: e.message }))
+    return () => { vivo = false }
+  }, [cliente, id])
+
+  const volver = <p className="suave"><Link to="/trabajos">← Trabajos abiertos</Link></p>
+  if (carga.tipo === 'cargando') return <section className="ficha-trabajo">{volver}<p className="suave">Cargando…</p></section>
+  if (carga.tipo === 'error') return <section className="ficha-trabajo">{volver}<p className="error" role="alert">No se ha podido leer el trabajo: {carga.mensaje}</p></section>
+  if (carga.tipo === 'no') {
+    return <section className="ficha-trabajo">{volver}<h1>Trabajo no disponible</h1><p>No existe o no tienes permiso para verlo.</p></section>
+  }
+
+  const { trabajo: t, equipos, eventos } = carga.ficha
+  const est = ESTADO[t.estado] ?? { texto: t.estado, tono: 'neutra' as const }
+  const abierto = t.estado === 'ABIERTO'
+  return (
+    <section className="ficha-trabajo">
+      {volver}
+      <TituloSeccion etiqueta="Trabajo" titulo={<span className="mono">{codigoTrabajo(t.id)}</span>}
+        sub={<>{t.cliente || 'Sin cliente asociado'}{t.centro && <> · {t.centro}</>}</>} />
+      <div className="trab-etiquetas">
+        <Insignia tono="info">{TIPO[t.tipo] ?? t.tipo}</Insignia>
+        <Insignia tono={est.tono}>{est.texto}</Insignia>
+        {abierto && !t.tecnico && <Insignia tono="aviso">Sin técnico</Insignia>}
+      </div>
+
+      <dl className="ficha-trabajo-datos">
+        <div><dt>Técnico</dt><dd>{t.tecnico ?? 'Sin asignar'}</dd></div>
+        <div><dt>Centro</dt><dd>{t.centro || '—'}</dd></div>
+        <div><dt>Plan</dt><dd>{t.plan_id ? <Link to={`/planes/${t.plan_id}`} className="mono">{t.plan_id}</Link> : 'Sin plan de mantenimiento'}</dd></div>
+        <div><dt>Dónde se hace</dt><dd>{TEXTO_DONDE_SE_HACE[t.donde_se_hace]}</dd></div>
+        <div><dt>Abierto</dt><dd>{fecha(t.abierto_en)}</dd></div>
+        {t.cerrado_en && <div><dt>Cerrado</dt><dd>{fecha(t.cerrado_en)}</dd></div>}
+      </dl>
+      {t.notas && <p className="suave">{t.notas}</p>}
+
+      <h2>Equipos</h2>
+      {!equipos ? <p className="suave">No se han podido leer los equipos.</p>
+        : equipos.total === 0 ? <p className="suave">Sin equipos contados.</p>
+        : <ul className="datos">{lineasDondeEstan(equipos).map((l) => <li key={l}>{l}</li>)}</ul>}
+
+      <h2>Acciones</h2>
+      {abierto ? (
+        <>
+          <p className="suave pequeno">Consultar esta ficha no cambia nada. Estas pantallas son aparte y cada una pide su confirmación.</p>
+          <p className="ficha-trabajo-acciones">
+            <Link className="boton secundario" to={`/trabajos/${t.id}/recogida`}>Recogida</Link>
+            <Link className="boton secundario" to={`/trabajos/${t.id}/entrega`}>Entrega</Link>
+            <Link className="boton secundario" to={`/trabajos/${t.id}/centro`}>Centro</Link>
+          </p>
+        </>
+      ) : <p className="suave">Trabajo {est.texto.toLowerCase()}: solo consulta.</p>}
+
+      <h2>Cronología</h2>
+      {!eventos ? <p className="suave">No se ha podido leer la cronología.</p>
+        : eventos.length === 0 ? <p className="suave">Sin eventos.</p> : (
+          <ul className="historial">
+            {eventos.map((e) => (
+              <li key={e.id}>
+                <span className="mono">{fechaHora(e.ocurrido_en)}</span> · {nombreEvento(e.tipo)}
+                <span className="suave"> · {e.origen === 'MOVIL' ? 'móvil' : e.origen.toLowerCase()}</span>
+              </li>
+            ))}
+          </ul>
+        )}
+    </section>
+  )
+}

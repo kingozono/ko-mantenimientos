@@ -205,6 +205,29 @@ describe('criterios de aceptación #379', () => {
     expect(g.ultimoRegistro).toBe('2026-12-14T09:10:00+01:00')
   })
 
+  it('un evento sin parada no completa dos visitas de grupos distintos (técnico y sin técnico)', () => {
+    const grupos = resumirSeguimiento(HOY, {
+      ahora: AHORA, salidas: [salida(1, T1, 'EN_CURSO'), salida(2, null)],
+      paradas: [parada(1, 1, 1, '9001-01-01', { trabajo_id: 10 }), parada(2, 2, 1, '9001-01-01', { trabajo_id: 10 })],
+      eventos: [evento(10, T1, '09:10')], progresos: { 10: prog({ recogidos: 1, previstos: 1 }) },
+    })
+    const visitas = grupos.flatMap((g) => g.visitas)
+    expect(visitas).toHaveLength(2)
+    expect(visitas.every((v) => v.estado === 'pendiente' && v.registradaEn === null)).toBe(true)
+    expect(grupos.reduce((n, g) => n + g.hechas, 0)).toBe(0)
+  })
+
+  it('un evento sin parada de otro técnico no se atribuye a una visita ajena', () => {
+    const grupos = resumirSeguimiento(HOY, {
+      ahora: AHORA, salidas: [salida(1, T1, 'EN_CURSO'), salida(2, T2)],
+      paradas: [parada(1, 1, 1, '9001-01-01', { trabajo_id: 10 }), parada(2, 2, 1, '9001-01-01', { trabajo_id: 10 })],
+      eventos: [evento(10, T1, '09:10')], progresos: { 10: prog({ recogidos: 1, previstos: 1 }) },
+    })
+    const de = (t: string) => grupos.find((g) => g.visitas[0].salidaId === (t === T1 ? 1 : 2))!.visitas[0]
+    expect(de(T1).estado).toBe('completa')
+    expect(de(T2).estado).toBe('pendiente')
+  })
+
   it('sin parada en el evento y con una única visita posible, se atribuye a ella', () => {
     const [g] = resumirSeguimiento(HOY, {
       ahora: AHORA, salidas: [salida(1, T1, 'EN_CURSO')],

@@ -10,7 +10,7 @@ import type { SupabaseClient } from '@supabase/supabase-js'
 import type { Almacen } from './almacen'
 import type { Anotacion, MotivoParada, Referencia, RespuestaMovil, ResumenEnvio } from './tipos'
 import { enviarFoto } from './fotos'
-import { enviarJustificante } from './firmas'
+import { enviarJustificante, subirFirmaPrevia } from './firmas'
 
 type ErrorRpc = { message?: string; code?: string; details?: string; hint?: string } | null
 export type RespuestaRpc = { data: unknown; error: ErrorRpc; status?: number }
@@ -53,6 +53,12 @@ export function enviarConSupabase(cliente: SupabaseClient, almacen?: Almacen): E
       if (a.operacion === 'foto_registrar') return await enviarFoto(cliente, almacen, a, args, token)
       // Justificante (#320): firma al depósito «firmas» (si la hay) + fn_justificante_registrar.
       if (a.operacion === 'justificante_registrar') return await enviarJustificante(cliente, almacen, a, args, token)
+      // Intercambio con firma de la visita (#381): primero la firma al depósito; el servidor comprueba que está.
+      if (a.operacion === 'trabajo_equipo_intercambiar' && typeof args.firma_clave === 'string') {
+        const previa = await subirFirmaPrevia(cliente, almacen, args, token)
+        if (!('ruta' in previa)) return previa
+        args = { ...args, firma_ruta: previa.ruta }
+      }
       const r = await cliente
         .rpc('fn_movil_enviar', {
           p_clave: a.clave,

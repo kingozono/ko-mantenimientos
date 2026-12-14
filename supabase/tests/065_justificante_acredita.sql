@@ -79,6 +79,8 @@ select is((select acredita from public.justificantes where id = pg_temp.k('js'))
 -- En el taller: la fila 2 se entrega con otro equipo revisado (e4); la fila 3 tuvo un intercambio (sale e6, retirado e3);
 -- la fila 4 se identificó después de recogerla (e5): no consta qué unidad se recogió.
 update public.trabajo_equipos set equipo_id = pg_temp.k('e4') where id = pg_temp.k('f2');
+-- #381: un intercambio en mantenimiento necesita consentimiento verificable; aquí, por contrato (ficticio).
+update public.planes set politica_intercambio = 'CONTRATO', referencia_intercambio = 'REF-FICTICIA-65' where id = '9001-65-01';
 update public.trabajo_equipos set equipo_id = pg_temp.k('e6'), retirado_equipo_id = pg_temp.k('e3') where id = pg_temp.k('f3');
 update public.trabajo_equipos set equipo_id = pg_temp.k('e5') where id = pg_temp.k('f4');
 update public.trabajo_equipos set situacion = 'TERMINADO', terminado_en = date '2026-12-15'

@@ -4,6 +4,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testi
 import userEvent from '@testing-library/user-event'
 import { MemoryRouter, useNavigate } from 'react-router-dom'
 import { App } from '../App'
+import { INTERCAMBIO_POSPUESTO } from '../componentes/CambiarEquipo'
 import { TEXTO_RECOGIDA_MANTENIMIENTO } from '../componentes/FirmaCliente'
 import { AlmacenMemoria } from '../lib/cola/almacen'
 import { clienteFalso } from '../pruebas/clienteFalso'
@@ -13,10 +14,10 @@ const configOk = { ok: true as const, url: 'https://ejemplo.supabase.co', clave:
 const TECNICO = '00000000-0000-4000-8000-000000000001'
 const sinRed = { data: null, error: { message: 'TypeError: Failed to fetch' }, status: 0 }
 
-function montar(trabajo: number, opciones: { rol?: string; sinRed?: boolean; servidorAnterior?: boolean; query?: string } = {}) {
+function montar(trabajo: number, opciones: { rol?: string; sinRed?: boolean; servidorAnterior?: boolean; query?: string; tablas?: ReturnType<typeof tablasRecogida> } = {}) {
   const almacen = new AlmacenMemoria()
   const f = clienteFalso({
-    sesionInicial: true, tablas: tablasRecogida(), sinRed: opciones.sinRed,
+    sesionInicial: true, tablas: opciones.tablas ?? tablasRecogida(), sinRed: opciones.sinRed,
     perfil: { nombre: 'Técnico ficticio', rol: opciones.rol ?? 'tecnico', activo: true },
     rpc: async (fn) => {
       if (fn !== 'fn_capacidad_trabajo_recibir' || opciones.sinRed) return sinRed
@@ -532,10 +533,18 @@ describe('identificar sin duplicar: equipos conocidos y catálogo de modelos (#1
 
 describe('intercambio en la visita y sustitución en incidencia (#177)', () => {
   const MODELOS = [{ id: 1, nombre: 'Generador ficticio A', activo: true }, { id: 2, nombre: 'Generador ficticio B', activo: true }]
-  function montarCambio(trabajo: number, opciones: { rpc?: (fn: string, args: Record<string, unknown>) => Promise<{ data: unknown; error: unknown; status: number }> } = {}) {
+  // #381: un intercambio de mantenimiento necesita consentimiento verificable. Estas pruebas (#177) van con autorización
+  // por contrato (ficticia); los casos sin ella, más abajo.
+  type Politica = { politica_intercambio: 'CONTRATO' | 'POR_VISITA' | null; referencia_intercambio?: string | null }
+  const CONTRATO: Politica = { politica_intercambio: 'CONTRATO', referencia_intercambio: 'REF-FICTICIA' }
+  function conPolitica(p: Politica) {
+    const t = tablasRecogida()
+    return { ...t, planes: t.planes.map((x) => ({ ...x, ...p })), modelos_equipos: MODELOS }
+  }
+  function montarCambio(trabajo: number, opciones: { rpc?: (fn: string, args: Record<string, unknown>) => Promise<{ data: unknown; error: unknown; status: number }>; politica?: Politica; firma?: boolean } = {}) {
     const almacen = new AlmacenMemoria()
     const f = clienteFalso({
-      sesionInicial: true, tablas: { ...tablasRecogida(), modelos_equipos: MODELOS },
+      sesionInicial: true, tablas: conPolitica(opciones.politica ?? CONTRATO), ...(opciones.firma === false ? { firma: false } : {}),
       perfil: { nombre: 'Técnico ficticio', rol: 'tecnico', activo: true },
       rpc: opciones.rpc ?? (async (fn) => (fn === 'fn_equipos_para_recogida' ? { data: [], error: null, status: 200 } : sinRed)),
     })
@@ -667,10 +676,10 @@ describe('intercambio en la visita y sustitución en incidencia (#177)', () => {
   })
 
   it('sin cobertura, abriendo un trabajo ya leído antes: sale la copia y se anota el intercambio (#197)', async () => {
-    montar(56)                                   // con cobertura: se guarda la copia en el móvil
+    montar(56, { tablas: conPolitica(CONTRATO) })   // con cobertura: se guarda la copia en el móvil
     await screen.findByText('2 equipos identificados')
     cleanup()                                    // (sin borrar localStorage)
-    const { almacen } = montar(56, { sinRed: true })
+    const { almacen } = montar(56, { sinRed: true, tablas: conPolitica(CONTRATO) })
     expect(await screen.findByText(/Sin conexión: equipos según la lectura de las/)).toBeInTheDocument()
     await userEvent.click(await screen.findByRole('button', { name: 'Intercambiar equipo: Generador ficticio A · nº FIC-0004' }))
     const form = screen.getByRole('form', { name: 'Intercambiar equipo: Generador ficticio A · nº FIC-0004' })
@@ -682,6 +691,37 @@ describe('intercambio en la visita y sustitución en incidencia (#177)', () => {
     const [a] = await ops(almacen)
     expect(a).toMatchObject({ operacion: 'trabajo_equipo_intercambiar', estado: 'PENDIENTE' })
     expect(a.args).toMatchObject({ trabajo_id: 56, numero_serie: 'FIC-0091' })
+  })
+
+  // #381 (P1 de R13 sobre 04638f0): sin consentimiento verificable no se anota el intercambio; el resto sigue igual.
+  for (const politica of [{ politica_intercambio: 'POR_VISITA' }, { politica_intercambio: null }] as Politica[]) {
+    it(`#381: política ${politica.politica_intercambio ?? 'pendiente'} sin la firma disponible en el móvil: el intercambio se pospone y no se anota`, async () => {
+      localStorage.removeItem('ko-mto-firma-disponible')
+      const { almacen } = montarCambio(56, { politica, firma: false })
+      await userEvent.click(await screen.findByRole('button', { name: 'Intercambiar equipo: Generador ficticio A · nº FIC-0004' }))
+      const form = screen.getByRole('form', { name: 'Intercambiar equipo: Generador ficticio A · nº FIC-0004' })
+      await userEvent.type(within(form).getByLabelText('Modelo del equipo que dejas'), 'Generador ficticio B')
+      await userEvent.type(within(form).getByLabelText('Número de serie del que dejas'), 'FIC-0091')
+      await userEvent.click(within(form).getByRole('button', { name: 'Anotar intercambio' }))
+      expect(await screen.findByText(INTERCAMBIO_POSPUESTO)).toBeInTheDocument()
+      expect(screen.queryByRole('group', { name: 'Intercambio en una visita' })).toBeNull()
+      expect((await almacen.todas()).filter((a) => a.operacion === 'trabajo_equipo_intercambiar')).toEqual([])
+      // La recogida ordinaria sigue disponible
+      expect(screen.getByRole('button', { name: 'Registrar recogida' })).toBeEnabled()
+    })
+  }
+
+  it('#381: política POR_VISITA con «Sin firma» (aunque se escriba una referencia): el intercambio se pospone', async () => {
+    localStorage.setItem('ko-mto-firma-disponible', '1')
+    const { almacen } = montarCambio(56, { politica: { politica_intercambio: 'POR_VISITA' } })
+    await userEvent.click(await screen.findByRole('button', { name: 'Intercambiar equipo: Generador ficticio A · nº FIC-0004' }))
+    const form = screen.getByRole('form', { name: 'Intercambiar equipo: Generador ficticio A · nº FIC-0004' })
+    await userEvent.type(within(form).getByLabelText('Modelo del equipo que dejas'), 'Generador ficticio B')
+    await userEvent.type(within(form).getByLabelText('Número de serie del que dejas'), 'FIC-0091')
+    await userEvent.click(within(form).getByRole('button', { name: 'Anotar intercambio' }))
+    await confirmarCambio()
+    expect(await screen.findByText(INTERCAMBIO_POSPUESTO)).toBeInTheDocument()
+    expect(await almacen.todas()).toEqual([])
   })
 
   it('sin cobertura y sin copia (trabajo nunca leído): solo deja anotar la recogida, sin formulario de cambio', async () => {
@@ -901,6 +941,10 @@ describe('#320 · justificante de la recogida', () => {
     expect(j.args).toMatchObject({tipo:'INTERCAMBIO',operacion:op.clave,firmado:true,filas:[7],cantidad:1})
     expect(j.args.texto).toContain('Autorizo el intercambio definitivo')
     expect(j.args.vistos).toMatchObject([{equipo_id:904},{texto:'Deja · Generador ficticio B · nº FIC-0099'}])
+    // #381: el intercambio lleva la clave de su firma (la de su justificante), que se guarda antes en el móvil y el envío
+    // sube primero al depósito; sin ella en el servidor, el intercambio no se registra.
+    expect(op.args.firma_clave).toBe(j.clave)
+    expect(await almacen.leerFoto(j.clave)).toMatchObject({ tipo: 'image/png' })
   })
 
   it('el cliente ve los equipos y firma; la recogida y su justificante quedan en la cola, en ese orden', async () => {

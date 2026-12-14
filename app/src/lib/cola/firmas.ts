@@ -54,3 +54,27 @@ export async function enviarJustificante(
   if (r.error) return { data: null, error: { message: r.error.message, code: r.error.code }, status: r.status }
   return { data: { estado: 'APLICADA', resultado: r.data, conflicto_id: null }, error: null, status: r.status }
 }
+
+/**
+ * #381: la firma de un intercambio va al depósito ANTES de la operación, en la ruta de su justificante
+ * (`<trabajo_id>/<firma_clave>.png`); el servidor solo registra el intercambio si ese fichero existe.
+ * «Ya existe» es correcto (intento anterior). Si la firma ya no está en el móvil, se manda la ruta igualmente:
+ * si el fichero no está en el servidor, se rechaza solo el intercambio (no se queda atascado).
+ */
+export async function subirFirmaPrevia(
+  cliente: SupabaseClient, almacen: Almacen | undefined, args: Record<string, unknown>, token: string,
+): Promise<{ ruta: string } | Respuesta> {
+  const clave = typeof args.firma_clave === 'string' ? args.firma_clave : ''
+  const ruta = rutaFirma(args.trabajo_id, clave)
+  if (!ruta || !/^[0-9a-f-]{36}$/.test(clave)) return { data: null, error: { message: 'Firma del intercambio no válida' }, status: 400 }
+  const firma = await almacen?.leerFoto(clave)
+  if (!firma) return { ruta }
+  const subida = await cliente.storage.from('firmas').upload(ruta, new Blob([firma.datos], { type: 'image/png' }),
+    { contentType: 'image/png', upsert: false, headers: { Authorization: `Bearer ${token}` } })
+  if (subida.error && !yaSubida(subida.error)) {
+    const e = subida.error as { status?: number; statusCode?: string | number }
+    const n = Number(e.statusCode ?? e.status)
+    return { data: null, error: { message: subida.error.message }, status: Number.isFinite(n) && n > 0 ? n : 0 }
+  }
+  return { ruta }
+}

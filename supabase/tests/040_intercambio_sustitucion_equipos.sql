@@ -28,6 +28,10 @@ join public.centros c on c.numero=v.centro
 where c.cliente_id=(select id from public.clientes where codigo_erp='9001');
 
 -- Dos casos de centro, un repuesto en almacén, otro en otro centro, uno nuevo y una incidencia.
+-- #381 (P1 de R13 sobre 04638f0): los intercambios de mantenimiento de esta prueba (#177) van con autorización por
+-- contrato; los casos sin consentimiento verificable están en 066.
+update public.planes set politica_intercambio='CONTRATO', referencia_intercambio='REF-FICTICIA-177'
+ where id in ('9001-01-01','9001-02-02','9001-01-03');
 insert into public.equipos(centro_id,modelo,numero_serie) values
  ((select id from public.centros where numero='01'),'Modelo ficticio A','FIC-RET-A'),
  ((select id from public.centros where numero='02'),'Modelo ficticio A','FIC-RET-B'),
@@ -68,7 +72,7 @@ select lives_ok($$ select public.fn_movil_enviar('00000000-0000-0000-0000-000000
 reset role;
 
 -- Justificante conjunto de la visita, con equipos ficticios.
-select throws_ok($$update public.planes set politica_intercambio='CONTRATO' where id='9001-01-01'$$,
+select throws_ok($$update public.planes set politica_intercambio='CONTRATO' where id='9001-02-04'$$,
  '23514',null,'El contrato exige referencia');
 select ok('politica_intercambio'=any(public.fn_dato_columnas('planes',false)), 'Política editable desde datos maestros');
 create function pg_temp.justificar_cambio() returns bigint language sql as $$

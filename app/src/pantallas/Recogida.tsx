@@ -417,7 +417,7 @@ function PantallaRecogida({ cliente, trabajoId, usuarioId, soloRecibir = false }
                     <CambiarEquipo tipo={trabajo.tipo === 'REPARACION' ? 'sustituir' : 'intercambiar'}
                       trabajoId={trabajoId} filaId={f.id} retiradoId={f.equipo_id}
                       preparados={preparados} alUsar={serie => guardarPreparados(preparados.filter(x => normalizar(x.serie) !== normalizar(serie)))}
-                      modeloRetirado={f.modelo} serieRetirada={f.numero_serie} firmaDisponible={firmaDisponible} paradaId={paradaId} nombre={texto(f.modelo, f.numero_serie)} etiqueta={etiqueta} modelos={modelos} desactivado={ocupado} />
+                      modeloRetirado={f.modelo} serieRetirada={f.numero_serie} firmaDisponible={firmaDisponible} politica={trabajo.politica_intercambio} referencia={trabajo.referencia_intercambio} paradaId={paradaId} nombre={texto(f.modelo, f.numero_serie)} etiqueta={etiqueta} modelos={modelos} desactivado={ocupado} />
                   )}
                   {recepcionDe(f.id) && (
                     <p className="pequeno">

@@ -18,6 +18,9 @@ import { modeloDe, type Modelo } from '../lib/recogida'
 
 export type TipoCambio = 'intercambiar' | 'sustituir'
 
+/** #381 (P1 de R13 sobre 04638f0): sin consentimiento verificable no se registra el intercambio; el resto de la visita sigue. */
+export const INTERCAMBIO_POSPUESTO = 'Intercambio pospuesto: hace falta la firma del cliente en esta visita o la autorización por contrato. Sigue con la recogida o la entrega como siempre.'
+
 const TEXTO: Record<TipoCambio, {
   boton: string; formulario: string; enviar: string; operacion: 'trabajo_equipo_intercambiar' | 'trabajo_equipo_sustituir'
   accion: string; nota: string
@@ -34,7 +37,10 @@ const TEXTO: Record<TipoCambio, {
   },
 }
 
-export function CambiarEquipo({ tipo, trabajoId, filaId, retiradoId, nombre, etiqueta, modelos, desactivado, firmaDisponible, paradaId, preparados, alUsar, modeloRetirado, serieRetirada }: {
+export function CambiarEquipo({ tipo, trabajoId, filaId, retiradoId, nombre, etiqueta, modelos, desactivado, firmaDisponible, paradaId, preparados, alUsar, modeloRetirado, serieRetirada, politica, referencia }: {
+  /** Política de intercambio del plan (#381): con CONTRATO y referencia, la autorización es previa. */
+  politica?: 'CONTRATO' | 'NO_AUTORIZADO' | 'POR_VISITA' | null
+  referencia?: string | null
   preparados?: Repuesto[]
   alUsar?: (serie: string) => void
   modeloRetirado?: string | null
@@ -51,6 +57,7 @@ export function CambiarEquipo({ tipo, trabajoId, filaId, retiradoId, nombre, eti
   desactivado?: boolean
 }) {
   const { anotar, anotarJustificante } = useCola()
+  const contrato = politica === 'CONTRATO' && (referencia?.trim().length ?? 0) >= 3
   const t = TEXTO[tipo]
   const [abierto, setAbierto] = useState(false)
   const [modelo, setModelo] = useState('')
@@ -87,6 +94,9 @@ export function CambiarEquipo({ tipo, trabajoId, filaId, retiradoId, nombre, eti
     if (tipo === 'intercambiar' && firmaDisponible) {
       if (datos.deja.length > 190 || nombre.length > 190) { setError('El modelo o serie es demasiado largo para el justificante.'); return }
       setPendiente(datos)
+    } else if (tipo === 'intercambiar' && !contrato) {
+      // Sin la firma disponible en el móvil y sin contrato no hay consentimiento verificable: no se anota.
+      setError(INTERCAMBIO_POSPUESTO)
     } else await registrar(datos)
   }
 
@@ -95,10 +105,15 @@ export function CambiarEquipo({ tipo, trabajoId, filaId, retiradoId, nombre, eti
   }
 
   async function registrar(d: NonNullable<typeof pendiente>, resultado?: ResultadoFirma) {
+    // «Sin firma» solo vale con autorización previa por contrato; si no, el intercambio se pospone (#381).
+    if (tipo === 'intercambiar' && resultado && !resultado.firma && !contrato) { setPendiente(null); setError(INTERCAMBIO_POSPUESTO); return }
     setOcupado(true)
     setError(null)
     try {
-      const op = await anotar(t.operacion, d.args, `${t.accion} · deja ${d.deja} · retira ${d.retira} · ${etiqueta}`)
+      // Con firma: se guarda con la clave de su justificante y sube ANTES que el intercambio (el servidor la exige).
+      const claveFirma = tipo === 'intercambiar' && resultado?.firma ? crypto.randomUUID() : undefined
+      const op = await anotar(t.operacion, d.args, `${t.accion} · deja ${d.deja} · retira ${d.retira} · ${etiqueta}`,
+        claveFirma && resultado?.firma ? { clave: claveFirma, firma: resultado.firma } : undefined)
       if (tipo === 'intercambiar') alUsar?.(String(d.args.numero_serie))
       cerrar()
       if (resultado) {
@@ -107,7 +122,7 @@ export function CambiarEquipo({ tipo, trabajoId, filaId, retiradoId, nombre, eti
         const vistos = lineas(d)
         marcarPendiente({ datos, lineas: vistos, etiqueta, texto: CONJUNTA })
         try {
-          await anotarJustificante({ ...datos, motivo, vistos, texto: firma ? textoFirmado : undefined }, firma, 'Justificante de intercambio · ' + etiqueta)
+          await anotarJustificante({ ...datos, motivo, vistos, texto: firma ? textoFirmado : undefined }, firma, 'Justificante de intercambio · ' + etiqueta, claveFirma)
           quitarPendiente(op)
         } catch (e) { throw new Error(textoFalloJustificante('INTERCAMBIO', e)) }
       }

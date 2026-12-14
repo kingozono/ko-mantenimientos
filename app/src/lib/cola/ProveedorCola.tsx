@@ -21,11 +21,13 @@ type ValorCola = {
   pendientesOtros: number
   enviando: boolean
   parada: MotivoParada
-  anotar: (operacion: Operacion, args: Record<string, unknown>, descripcion: string) => Promise<string>
+  /** `firmaPrevia` (#381): firma del cliente que debe estar en el servidor ANTES de la operación (intercambio). Se guarda en el
+   *  móvil con esa clave, la operación lleva `firma_clave` y el envío la sube primero; su justificante usa la misma clave. */
+  anotar: (operacion: Operacion, args: Record<string, unknown>, descripcion: string, firmaPrevia?: { clave: string; firma: Blob }) => Promise<string>
   /** Foto (#41): se reduce, se guarda en el móvil y entra en la cola; se envía sola cuando hay red. */
   anotarFoto: (tabla: TablaFoto, registroId: number, archivo: File, descripcion: string) => Promise<string>
   /** Justificante (#320) de la recogida o entrega anotada con `operacion` (su clave): firma PNG o motivo de «Sin firma». */
-  anotarJustificante: (datos: DatosJustificante, firma: Blob | null, descripcion: string) => Promise<string>
+  anotarJustificante: (datos: DatosJustificante, firma: Blob | null, descripcion: string, clave?: string) => Promise<string>
   enviarAhora: () => Promise<void>
 }
 
@@ -133,6 +135,8 @@ export function ProveedorCola({ cliente, usuarioId, almacen: almacenProp, enviar
     /** Cuenta que empezó la anotación (p. ej. antes de preparar una foto, que tarda): si ya no es la
      *  de la sesión, no se guarda nada a nombre de nadie. */
     usuarioEsperado?: string,
+    /** Clave fijada de antemano (#381: el justificante de un intercambio usa la de su firma previa). */
+    claveFija?: string,
   ) => {
     const usuario = usuarioEsperado ?? usuarioRef.current
     if (!usuario) throw new Error('Sin sesión no se puede anotar')
@@ -146,7 +150,7 @@ export function ProveedorCola({ cliente, usuarioId, almacen: almacenProp, enviar
     if (usuarioRef.current !== usuario || (data.session && data.session.user.id !== usuario)) {
       throw new Error('La sesión ha cambiado de cuenta: no se ha anotado. Vuelve a intentarlo.')
     }
-    const clave = crypto.randomUUID()
+    const clave = claveFija ?? crypto.randomUUID()
     // La foto, antes que su anotación: el envío nunca ve una anotación de foto sin su fichero.
     if (foto) await almacen.guardarFoto(clave, { datos: foto.datos, tipo: foto.tipo })
     const a: Anotacion = {
@@ -167,10 +171,14 @@ export function ProveedorCola({ cliente, usuarioId, almacen: almacenProp, enviar
     return a.clave
   }, [almacen, releer, enviarAhora, cliente])
 
-  const anotar = useCallback(async (operacion: Operacion, args: Record<string, unknown>, descripcion: string) => {
+  const anotar = useCallback(async (operacion: Operacion, args: Record<string, unknown>, descripcion: string,
+    firmaPrevia?: { clave: string; firma: Blob }) => {
     if (soloLectura) throw new Error(soloLectura)
-    return crear(operacion, args, descripcion)
-  }, [crear, soloLectura])
+    if (!firmaPrevia) return crear(operacion, args, descripcion)
+    // La firma, antes que la operación: el envío la sube al depósito antes de pedir el intercambio (#381).
+    await almacen.guardarFoto(firmaPrevia.clave, { datos: await leerBlob(firmaPrevia.firma), tipo: 'image/png' })
+    return crear(operacion, { ...args, firma_clave: firmaPrevia.clave }, descripcion)
+  }, [crear, soloLectura, almacen])
 
   const anotarFoto = useCallback(async (tabla: TablaFoto, registroId: number, archivo: File, descripcion: string) => {
     if (soloLectura) throw new Error(soloLectura)
@@ -182,7 +190,7 @@ export function ProveedorCola({ cliente, usuarioId, almacen: almacenProp, enviar
     return crear('foto_registrar', { tabla, registro_id: registroId }, descripcion, foto, usuario)
   }, [crear, soloLectura])
 
-  const anotarJustificante = useCallback(async (datos: DatosJustificante, firma: Blob | null, descripcion: string) => {
+  const anotarJustificante = useCallback(async (datos: DatosJustificante, firma: Blob | null, descripcion: string, clave?: string) => {
     if (soloLectura) throw new Error(soloLectura)
     const usuario = usuarioRef.current
     if (!usuario) throw new Error('Sin sesión no se puede anotar')
@@ -190,7 +198,7 @@ export function ProveedorCola({ cliente, usuarioId, almacen: almacenProp, enviar
     const png = firma ? { datos: await leerBlob(firma), tipo: 'image/png', miniatura: null } : undefined
     // `depende`: espera a que se registre la recogida o entrega; si esa no se aplica, el justificante tampoco.
     return crear('justificante_registrar', { ...datos, firmado: firma != null, depende: { $resultado: datos.operacion } },
-      descripcion, png, usuario)
+      descripcion, png, usuario, clave)
   }, [crear, soloLectura])
 
   // Al abrir la app o cambiar de usuario: limpiar lo muy antiguo, pedir persistencia y enviar.

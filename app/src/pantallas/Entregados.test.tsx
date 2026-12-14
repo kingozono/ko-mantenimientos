@@ -94,3 +94,35 @@ describe('Equipos entregados · consulta (#261)', () => {
     expect(COLUMNAS_ENTREGADOS).toContain('equipos!trabajo_equipos_equipo_id_fkey(modelo, numero_serie)')
   })
 })
+
+describe('Entregados · trabajo sin plan (#403)', () => {
+  const montarCon = (rol: string) => {
+    const t = tablas()
+    // La entrega 2 pasa a ser de una reparación sin plan (sin cliente ni centro por esa vía).
+    const fila = t.trabajo_equipos[1] as unknown as { trabajos: Record<string, unknown> }
+    fila.trabajos = { ...fila.trabajos, plan_id: null, planes: null }
+    const f = clienteFalso({ sesionInicial: true, tablas: t, perfil: { nombre: 'Persona ficticia', rol, activo: true } })
+    render(<MemoryRouter initialEntries={['/entregados?desde=2026-11-01&hasta=2026-12-07']}><App config={configOk} cliente={f.cliente} /></MemoryRouter>)
+  }
+
+  it.each(['oficina', 'tecnico'])('%s: «Sin plan de mantenimiento», sin enlace a /planes/null y sin «null»; con plan, igual que antes', async (rol) => {
+    montarCon(rol)
+    const sinPlan = (await screen.findByText(/F-0001/)).closest('tr') as HTMLElement
+    expect(within(sinPlan).getByText('Sin plan de mantenimiento')).toBeInTheDocument()
+    expect(within(sinPlan).queryAllByRole('link').map((a) => a.getAttribute('href')).filter((h) => h?.startsWith('/planes/'))).toEqual([])
+    expect(screen.getByRole('table')).not.toHaveTextContent(/null|undefined/)
+    const conPlan = filas().find((tr) => tr.textContent?.includes('9001-01-01'))!
+    expect(conPlan).not.toHaveTextContent('Sin plan de mantenimiento')
+    const enlace = within(conPlan).queryByRole('link', { name: '9001-01-01' })
+    if (rol === 'oficina') expect(enlace).toHaveAttribute('href', '/planes/9001-01-01')
+    else expect(enlace).toBeNull()
+  })
+
+  it('buscar no falla con un trabajo sin plan ni lo encuentra por «null»', async () => {
+    montarCon('oficina')
+    await screen.findByText(/F-0001/)
+    await userEvent.type(screen.getByRole('searchbox'), 'null')
+    expect(screen.queryByText(/F-0001/)).toBeNull()
+    expect(screen.queryByText('9001-01-01')).toBeNull()
+  })
+})

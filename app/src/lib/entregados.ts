@@ -16,7 +16,7 @@ export type FilaEntregada = {
     id: number
     tipo: 'MANTENIMIENTO' | 'REPARACION'
     estado: 'ABIERTO' | 'CERRADO' | 'ANULADO'
-    plan_id: string
+    plan_id: string | null   // null: trabajo sin plan (#403)
     planes: { centros: { numero: string; nombre: string | null; poblacion: string | null; clientes: { codigo_erp: string; nombre: string } | null } | null } | null
   } | null
   equipos: { modelo: string | null; numero_serie: string | null } | null

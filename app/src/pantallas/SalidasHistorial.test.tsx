@@ -1,6 +1,6 @@
 // Salidas: historial con filtro de fechas (#213) y enlace desde Confirmar visitas. Datos ficticios.
 import { describe, expect, it } from 'vitest'
-import { render, screen, waitFor, within } from '@testing-library/react'
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { MemoryRouter } from 'react-router-dom'
 import { App } from '../App'
@@ -34,11 +34,51 @@ function montar(ruta: string) {
 const filas = () => screen.getAllByRole('row').slice(1).map((r) => r.textContent ?? '')
 
 describe('Salidas con historial', () => {
-  it('por defecto, solo desde hoy (como siempre)', async () => {
+  it('por defecto, los últimos 10 días y las próximas; sin anuladas ni más antiguas', async () => {
     montar('/salidas')
     await screen.findByText(fechaCorta(futura))
+    expect(filas()).toHaveLength(2)
+    expect(screen.getByText(fechaCorta(pasada))).toBeInTheDocument()
+    expect(screen.queryByText(fechaCorta(antigua))).not.toBeInTheDocument()
+    expect(screen.getByLabelText('Desde')).toHaveValue(sumarDias(hoy, -10))
+  })
+
+  it('la lista empieza por el número de la salida, a la izquierda de la fecha', async () => {
+    montar('/salidas')
+    await screen.findByText(fechaCorta(futura))
+    const cabecera = within(screen.getAllByRole('row')[0]).getAllByRole('columnheader').map((c) => c.textContent)
+    expect(cabecera.slice(0, 2)).toEqual(['Nº', 'Fecha'])
+    expect(filas()[0].startsWith('3')).toBe(true)                       // la salida 3 es la futura
+    expect(filas()[1].startsWith('2')).toBe(true)
+  })
+
+  it('«Próximas» pide desde hoy y «Últimos 10 días» vuelve a la vista inicial', async () => {
+    montar('/salidas')
+    await screen.findByText(fechaCorta(futura))
+    await userEvent.click(screen.getByRole('button', { name: 'Próximas' }))
+    await waitFor(() => expect(filas()).toHaveLength(1))
+    expect(screen.getByLabelText('Desde')).toHaveValue(hoy)
+    await userEvent.click(screen.getByRole('button', { name: 'Últimos 10 días' }))
+    await waitFor(() => expect(filas()).toHaveLength(2))
+  })
+
+  it('un filtro explícito en la dirección no se pisa con el valor inicial', async () => {
+    montar(`/salidas?hasta=${pasada}`)
+    await screen.findByText(fechaCorta(pasada))
     expect(filas()).toHaveLength(1)
-    expect(screen.queryByText(fechaCorta(pasada))).not.toBeInTheDocument()
+    expect(screen.getByLabelText('Hasta')).toHaveValue(pasada)
+  })
+
+  it('escribir «11» en el cuadro Desde no aplica la fecha a medias y la aplica al salir', async () => {
+    montar('/salidas')
+    await screen.findByText(fechaCorta(futura))
+    const caja = screen.getByLabelText('Desde')
+    for (const f of ['9001-01-04', '9001-11-04']) { fireEvent.keyDown(caja, { key: '1' }); fireEvent.change(caja, { target: { value: f } }) }
+    expect(caja).toHaveValue('9001-11-04')
+    expect(filas()).toHaveLength(2)                                      // todavía la vista inicial: nada aplicado
+    fireEvent.blur(caja)
+    await waitFor(() => expect(screen.getByLabelText('Desde')).toHaveValue('9001-11-04'))
+    expect(await screen.findByText('No hay salidas en ese periodo.')).toBeInTheDocument()   // desde una fecha lejana: ninguna
   })
 
   it('«Últimos 30 días» enseña la salida pasada, la más reciente primero, con sus paradas; sin anuladas ni más antiguas', async () => {
@@ -48,7 +88,7 @@ describe('Salidas con historial', () => {
     await waitFor(() => expect(filas()).toHaveLength(1))
     expect(filas()[0]).toContain(fechaCorta(pasada))
     expect(filas()[0]).toContain('Cerrada')
-    expect(within(screen.getAllByRole('row')[1]).getByText('2', { selector: '.valor' })).toBeInTheDocument()
+    expect(within(screen.getAllByRole('row')[1]).getByText('2', { selector: '[data-etiqueta="Paradas"] .valor' })).toBeInTheDocument()
   })
 
   it('«Todas» las enseña de la más reciente a la más antigua; «Incluir anuladas» suma la anulada', async () => {

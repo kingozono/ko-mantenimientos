@@ -176,7 +176,7 @@ describe('paradasSinRegistrar (#279)', () => {
     const r = paradasSinRegistrar([p(1, 'MANTENIMIENTO_CENTRO', 23, 'APLAZADA'), p(2, 'RECOGIDA', 3, 'APLAZADA'),
       p(3, 'RECOGIDA', null), { ...p(4, 'ENTREGA', 4), id: undefined }], equipos, servicios)
     expect(r.map((x) => x.id)).toEqual([3])
-    expect(faltaEnParada(r[0])).toBe('sin trabajo enlazado: no consta nada registrado')
+    expect(faltaEnParada(r[0])).toBe('sin trabajo enlazado: no consta nada registrado de esta visita')
     expect(faltaEnParada(p(9, 'REPARACION', 23))).toBe('resultado sin registrar')
   })
 })

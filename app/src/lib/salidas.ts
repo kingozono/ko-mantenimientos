@@ -217,23 +217,155 @@ export function paradasSinRegistrar(paradas: ParadaEdicion[], equipos: FilaEquip
 
 /** Qué falta en una parada sin registrar, para el aviso. */
 export function faltaEnParada(p: Pick<ParadaEdicion, 'accion' | 'trabajo_id'>): string {
-  if (p.trabajo_id == null) return 'sin trabajo enlazado: no consta nada registrado'
+  if (p.trabajo_id == null) return 'sin trabajo enlazado: no consta nada registrado de esta visita'
   if (p.accion === 'RECOGIDA') return 'recogida sin registrar'
   if (p.accion === 'ENTREGA') return 'entrega sin registrar'
   return 'resultado sin registrar'
 }
 
+// ── #395: paradas sin trabajo enlazado ─────────────────────────────────────────────────────────────────────────────
+// Hoy casi todas las paradas se guardan sin `trabajo_id` (#236). El plan SUGIERE el trabajo, pero por sí solo no
+// acredita que la visita se hiciera: hace falta evidencia de ESTA visita. Solo cuentan la recogida y la entrega:
+//   · un registro (`trabajo_recoger` / `trabajo_entregar`) de un trabajo del plan que diga desde qué visita se hizo
+//     (`datos.parada_id`) y sea esta parada; o, si no lo dice,
+//   · uno con la fecha de la salida, siempre que no haya ambigüedad: un solo trabajo del plan con registros ese día y
+//     ninguna otra parada activa del mismo plan y la misma acción ese día (en esta salida o en otra no anulada).
+// Un registro que dice venir de otra visita, de otro día (operación posterior o entrega histórica) o ambiguo no
+// acredita nada: la parada sigue «sin registrar». Si algo no se puede leer, null (la pantalla pide confirmar sin lista).
+// Si `parada_id` y la fecha discrepan (dice esta visita pero es de otro día), NO prevalece ninguno: es una lectura
+// ambigua y la parada sigue avisándose (P1 de R13 sobre 53467ae; mientras no haya un criterio probado).
+// Acreditar la visita NO es completarla (P1 de R13 sobre 53467ae): con la visita atribuida a un trabajo, se aplica el
+// mismo cálculo de pendientes que a una parada enlazada (paradasSinRegistrar): una recogida con unidades aún en el
+// cliente o una entrega con unidades terminadas sin entregar se siguen avisando.
+export type RegistroVisita = { tipo: 'trabajo_recoger' | 'trabajo_entregar'; trabajo_id: number; fecha: string | null; parada_id: number | null }
+export type ContextoSinEnlace = {
+  fecha: string                                  // fecha de la salida (AAAA-MM-DD)
+  trabajosDelPlan: Record<string, number[]>      // plan → trabajos de ese plan
+  registros: RegistroVisita[]                    // recogidas y entregas de esos trabajos
+  rivales: Record<string, number>                // «plan|acción» → paradas activas ese día (esta salida y las otras)
+}
+
+const TIPO_DE_ACCION: Partial<Record<Accion, RegistroVisita['tipo']>> = { RECOGIDA: 'trabajo_recoger', ENTREGA: 'trabajo_entregar' }
+
+/** Trabajo al que se atribuye ESTA parada (sin trabajo enlazado) por evidencia de su visita, o null si no hay
+ *  evidencia o es ambigua. Solo recogida y entrega. No dice si la visita se completó: eso lo decide después el mismo
+ *  cálculo de pendientes que las paradas enlazadas. */
+export function trabajoDeVisita(p: Pick<ParadaEdicion, 'id' | 'plan_id' | 'accion'>, c: ContextoSinEnlace): number | null {
+  const tipo = TIPO_DE_ACCION[p.accion]
+  if (!tipo || p.id === undefined) return null
+  const trabajos = new Set(c.trabajosDelPlan[p.plan_id] ?? [])
+  const suyos = c.registros.filter((r) => r.tipo === tipo && trabajos.has(r.trabajo_id))
+  const unico = (rs: RegistroVisita[]) => { const t = new Set(rs.map((r) => r.trabajo_id)); return t.size === 1 ? rs[0].trabajo_id : null }
+  // 1. El registro dice desde qué visita se hizo. Si es esta pero de otro día (discrepan visita y fecha), ambiguo.
+  const deEsta = suyos.filter((r) => r.parada_id === p.id)
+  if (deEsta.length > 0) return deEsta.every((r) => r.fecha === c.fecha) ? unico(deEsta) : null
+  // 2. Sin visita indicada: misma fecha, un solo trabajo y ninguna otra visita activa del plan con esa acción ese día.
+  const delDia = suyos.filter((r) => r.parada_id == null && r.fecha === c.fecha)
+  if (delDia.length === 0) return null
+  if ((c.rivales[`${p.plan_id}|${p.accion}`] ?? 0) !== 1) return null
+  return unico(delDia)
+}
+
+/** ¿Hay evidencia de que ESTA parada (sin trabajo enlazado) es de un trabajo concreto? (solo atribución). */
+export function visitaAcreditada(p: Pick<ParadaEdicion, 'id' | 'plan_id' | 'accion'>, c: ContextoSinEnlace): boolean {
+  return trabajoDeVisita(p, c) !== null
+}
+
+/** Fecha en España (AAAA-MM-DD) de un instante. */
+function fechaMadrid(instante: string | null | undefined): string | null {
+  if (!instante) return null
+  const d = new Date(instante)
+  if (Number.isNaN(d.getTime())) return null
+  return new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/Madrid', year: 'numeric', month: '2-digit', day: '2-digit' }).format(d)
+}
+
+type FilaEvento = { tipo: string; tabla: string | null; registro_id: string | null; datos: Record<string, unknown> | null; ocurrido_en: string | null }
+
+/** Recogida o entrega de un evento: su trabajo, su fecha (la del registro o, si no, la del momento) y su visita. */
+export function registroDeEvento(e: FilaEvento): RegistroVisita | null {
+  if (e.tipo !== 'trabajo_recoger' && e.tipo !== 'trabajo_entregar') return null
+  const d = e.datos ?? {}
+  const num = (v: unknown) => (typeof v === 'number' || (typeof v === 'string' && /^[0-9]{1,18}$/.test(v))) ? Number(v) : null
+  const trabajo = num(d.trabajo_id) ?? (e.tabla === 'trabajos' ? num(e.registro_id) : null)
+  if (trabajo == null) return null
+  const fecha = typeof d.fecha === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(d.fecha) ? d.fecha : fechaMadrid(e.ocurrido_en)
+  return { tipo: e.tipo, trabajo_id: trabajo, fecha, parada_id: num(d.parada_id) }
+}
+
+/** Lee lo necesario para acreditar las paradas sin trabajo enlazado. null si algo no se puede leer. Solo lecturas. */
+async function leerContextoSinEnlace(cliente: SupabaseClient, sinEnlace: ParadaEdicion[]): Promise<ContextoSinEnlace | null> {
+  const ok = <T,>(r: { data: unknown; error: unknown }): T[] | null => (r.error || !Array.isArray(r.data) ? null : r.data as T[])
+  const ids = sinEnlace.map((p) => p.id).filter((x): x is number => x !== undefined)
+  const pr = ok<{ id: number; salida_id: number }>(await cliente.from('paradas').select('id, salida_id').in('id', ids))
+  const salidaId = pr?.[0]?.salida_id
+  if (!pr || salidaId == null || pr.some((x) => x.salida_id !== salidaId)) return null
+  const sa = ok<{ id: number; fecha: string }>(await cliente.from('salidas').select('id, fecha').eq('id', salidaId))
+  const fecha = sa?.[0]?.fecha
+  if (!fecha) return null
+  const planes = [...new Set(sinEnlace.map((p) => p.plan_id))]
+  const [tr, mismoDia] = await Promise.all([
+    cliente.from('trabajos').select('id, plan_id').in('plan_id', planes),
+    cliente.from('salidas').select('id, estado').eq('fecha', fecha),
+  ])
+  const trabajos = ok<{ id: number; plan_id: string }>(tr)
+  const salidasDia = ok<{ id: number; estado: string }>(mismoDia)
+  if (!trabajos || !salidasDia) return null
+  const delDia = salidasDia.filter((x) => x.estado !== 'ANULADA').map((x) => x.id)
+  const idsTrabajos = trabajos.map((t) => String(t.id))
+  const [pd, rec, ent] = await Promise.all([
+    delDia.length ? cliente.from('paradas').select('id, salida_id, plan_id, accion, confirmacion').in('salida_id', delDia) : Promise.resolve({ data: [], error: null }),
+    idsTrabajos.length ? cliente.from('eventos').select('tipo, tabla, registro_id, datos, ocurrido_en').eq('tipo', 'trabajo_recoger').eq('tabla', 'trabajos').in('registro_id', idsTrabajos) : Promise.resolve({ data: [], error: null }),
+    idsTrabajos.length ? cliente.from('eventos').select('tipo, tabla, registro_id, datos, ocurrido_en').eq('tipo', 'trabajo_entregar').in('datos->>trabajo_id', idsTrabajos) : Promise.resolve({ data: [], error: null }),
+  ])
+  const paradasDia = ok<{ plan_id: string; accion: Accion; confirmacion: string | null }>(pd)
+  const eventos = [ok<FilaEvento>(rec), ok<FilaEvento>(ent)]
+  if (!paradasDia || eventos.some((x) => x == null)) return null
+  const trabajosDelPlan: Record<string, number[]> = {}
+  for (const t of trabajos) (trabajosDelPlan[t.plan_id] ??= []).push(t.id)
+  const rivales: Record<string, number> = {}
+  for (const x of paradasDia) if (x.confirmacion !== 'APLAZADA') rivales[`${x.plan_id}|${x.accion}`] = (rivales[`${x.plan_id}|${x.accion}`] ?? 0) + 1
+  const registros = eventos.flat().map((e) => registroDeEvento(e as FilaEvento)).filter((r): r is RegistroVisita => r != null)
+  return { fecha, trabajosDelPlan, registros, rivales }
+}
+
 /** Lee la situación de los equipos y los servicios de los trabajos de las paradas y devuelve las que siguen
- *  sin registrar. Si no se puede leer, null: la pantalla pide confirmar igualmente, sin lista. */
+ *  sin registrar. Las paradas sin trabajo enlazado solo dejan de avisarse con evidencia de esa visita (#395).
+ *  Si no se puede leer, null: la pantalla pide confirmar igualmente, sin lista. Solo lee: nada se escribe. */
 export async function leerParadasSinRegistrar(cliente: SupabaseClient, paradas: ParadaEdicion[]): Promise<ParadaEdicion[] | null> {
   const ids = [...new Set(paradas.map((p) => p.trabajo_id).filter((x): x is number => x != null))]
-  if (ids.length === 0) return paradasSinRegistrar(paradas, [], [])
-  const [e, sv] = await Promise.all([
-    cliente.from('trabajo_equipos').select('trabajo_id, situacion, anulado').in('trabajo_id', ids),
-    cliente.from('servicios').select('trabajo_id, anulado').in('trabajo_id', ids),
+  let pendientes: ParadaEdicion[]
+  if (ids.length === 0) pendientes = paradasSinRegistrar(paradas, [], [])
+  else {
+    const [e, sv] = await Promise.all([
+      cliente.from('trabajo_equipos').select('trabajo_id, situacion, anulado').in('trabajo_id', ids),
+      cliente.from('servicios').select('trabajo_id, anulado').in('trabajo_id', ids),
+    ])
+    if (e.error || sv.error || !Array.isArray(e.data) || !Array.isArray(sv.data)) return null
+    pendientes = paradasSinRegistrar(paradas, e.data as FilaEquipo[], sv.data as FilaServicio[])
+  }
+  const sinEnlace = pendientes.filter((p) => p.trabajo_id == null && TIPO_DE_ACCION[p.accion] !== undefined)
+  if (sinEnlace.length === 0) return pendientes
+  const contexto = await leerContextoSinEnlace(cliente, sinEnlace)
+  if (!contexto) return null
+  // Paradas atribuidas por evidencia: se les aplica el cálculo de pendientes de una parada enlazada, con su trabajo.
+  const atribuidas = new Map<ParadaEdicion, number>()
+  for (const p of sinEnlace) { const t = trabajoDeVisita(p, contexto); if (t !== null) atribuidas.set(p, t) }
+  if (atribuidas.size === 0) return pendientes
+  const ids2 = [...new Set(atribuidas.values())]
+  const [e2, sv2] = await Promise.all([
+    cliente.from('trabajo_equipos').select('trabajo_id, situacion, anulado').in('trabajo_id', ids2),
+    cliente.from('servicios').select('trabajo_id, anulado').in('trabajo_id', ids2),
   ])
-  if (e.error || sv.error || !Array.isArray(e.data) || !Array.isArray(sv.data)) return null
-  return paradasSinRegistrar(paradas, e.data as FilaEquipo[], sv.data as FilaServicio[])
+  if (e2.error || sv2.error || !Array.isArray(e2.data) || !Array.isArray(sv2.data)) return null
+  const resultado: ParadaEdicion[] = []
+  for (const p of pendientes) {
+    const t = atribuidas.get(p)
+    if (t === undefined) { resultado.push(p); continue }
+    // Con su trabajo atribuido: si sigue pendiente, se avisa como una enlazada («recogida/entrega sin registrar»).
+    const conTrabajo = { ...p, trabajo_id: t }
+    if (paradasSinRegistrar([conTrabajo], e2.data as FilaEquipo[], sv2.data as FilaServicio[]).length > 0) resultado.push(conTrabajo)
+  }
+  return resultado
 }
 
 export async function cerrarSalida(cliente: SupabaseClient, id: number, clave: string = crypto.randomUUID()): Promise<number> {

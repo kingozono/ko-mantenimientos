@@ -11,7 +11,7 @@ import { usePc } from '../lib/pantalla'
 import { TituloSeccion } from '../componentes/ui/Seccion'
 import { Insignia, type TonoInsignia } from '../componentes/ui/Piezas'
 import { TableroTaller } from './TableroTaller'
-import { claseEstado, fechaCorta } from '../lib/vencimientos'
+import { TEXTO_SIN_PLAN, claseEstado, fechaCorta } from '../lib/vencimientos'
 import { leerMovimientos, textosMovimiento, type Movimientos } from '../lib/movimientosEquipos'
 import {
   POR_ENTREGAR, desdeCuando, filtrarEquipos, leerEquipos, ordenarEquipos, textoDonde, type FilaEquipo, type FiltroEquipos, type Situacion,
@@ -58,7 +58,7 @@ function AccionTerminar({ cliente, fila: f }: { cliente: SupabaseClient; fila: F
         filaId = filas[0].id
       }
       await anotar('trabajo_equipo_terminar', { trabajo_equipo_id: filaId, fecha },
-        `Terminado · ${nombreEquipo(f)} · ${f.plan_id} · trabajo ${f.trabajo_id}`)
+        `Terminado · ${nombreEquipo(f)} · ${f.plan_id ?? TEXTO_SIN_PLAN} · trabajo ${f.trabajo_id}`)
       setHecho(true)
     } catch (e) { setError((e as Error).message) } finally { setOcupado(false) }
   }
@@ -80,7 +80,8 @@ const entregaOficina = (f: FilaEquipo, oficina: boolean) => oficina && f.trabajo
 function enlaceTrabajo(f: FilaEquipo, tecnico: boolean, entregar: boolean): string | null {
   if (!f.trabajo_visible || f.trabajo_id == null) return null
   if (entregar) return `/trabajos/${f.trabajo_id}/entrega`
-  if (!tecnico) return `/planes/${f.plan_id}`
+  // #403: sin plan no hay ficha de plan a la que ir (la ficha del trabajo llega con #409): sin enlace, nunca a `/planes/null`.
+  if (!tecnico) return f.plan_id ? `/planes/${f.plan_id}` : null
   if (f.situacion === 'EN_CLIENTE') return `/trabajos/${f.trabajo_id}/recogida`
   // Terminado (en el taller o en el centro) o ya entregado: en la pantalla de entrega se entrega lo que
   // falte y se registra el resultado del trabajo (el taller no muestra estos).
@@ -207,11 +208,14 @@ export function Equipos({ cliente, perfil }: { cliente: SupabaseClient; perfil: 
                           <span className="valor">
                             {(() => {
                               const desde = f.trabajo_visible && f.situacion !== 'EN_CLIENTE' ? desdeCuando(f, hoy) : null
+                              const sinEnlace = !enlace && f.trabajo_visible && f.trabajo_id != null && !f.plan_id
                               return (
                                 <>
-                                  {enlace && <Link to={enlace}>{entregar ? 'Entregar trabajo' : f.trabajo_tipo === 'REPARACION' ? 'Reparación' : 'Trabajo'} {f.trabajo_id}</Link>}
+                                  {enlace ? <Link to={enlace}>{entregar ? 'Entregar trabajo' : f.trabajo_tipo === 'REPARACION' ? 'Reparación' : 'Trabajo'} {f.trabajo_id}</Link>
+                                    // #403: trabajo sin plan visto por la oficina: no hay adónde enlazar, pero se dice cuál es.
+                                    : sinEnlace ? <span>{f.trabajo_tipo === 'REPARACION' ? 'Reparación' : 'Trabajo'} {f.trabajo_id}</span> : null}
                                   {desde && <span className="suave pequeno"> desde hace {desde.dias === 1 ? '1 día' : `${desde.dias} días`}{desde.fecha ? ` (${fechaCorta(desde.fecha)})` : ''}</span>}
-                                  {(enlace || desde) && <br />}
+                                  {(enlace || sinEnlace || desde) && <br />}
                                 </>
                               )
                             })()}
@@ -228,7 +232,8 @@ export function Equipos({ cliente, perfil }: { cliente: SupabaseClient; perfil: 
                         </td>
                         <td data-etiqueta="Plan · cliente">
                           <span className="valor">
-                            {tecnico ? <span className="mono">{f.plan_id}</span> : <Link className="mono" to={`/planes/${f.plan_id}`}>{f.plan_id}</Link>}
+                            {!f.plan_id ? <span className="suave">{TEXTO_SIN_PLAN}</span>
+                              : tecnico ? <span className="mono">{f.plan_id}</span> : <Link className="mono" to={`/planes/${f.plan_id}`}>{f.plan_id}</Link>}
                             {' '}{f.cliente}{f.centro ? <span className="suave"> · {f.centro}</span> : null}
                           </span>
                         </td>

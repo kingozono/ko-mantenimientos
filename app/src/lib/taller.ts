@@ -16,6 +16,10 @@ export type TrabajoTaller = {
   trabajo_id: number
   /** null: trabajo sin plan (#403, D09). Entonces el cliente y el centro no se conocen todavía por esta vía: van vacíos. */
   plan_id: string | null
+  /** Identificadores del cliente y del centro (del plan); null si no se conocen (trabajo sin plan). Para contar sin
+   *  depender del nombre: dos clientes pueden llamarse igual y uno puede venir sin nombre. */
+  cliente_id: number | null
+  centro_id: number | null
   nivel_detalle: NivelDetalle
   cliente: string
   centro: string
@@ -53,8 +57,8 @@ export async function cargarTaller(cliente: SupabaseClient): Promise<TrabajoTall
   // #403: un trabajo puede no tener plan. Solo se piden los planes que existen (nunca un `in` con vacíos).
   const planesIds = [...new Set(abiertos.map((p) => p.plan_id).filter((x): x is string => !!x))]
   const planes = planesIds.length === 0 ? [] : comprobar(await cliente.from('planes')
-    .select('id, centros(nombre, clientes(nombre))').in('id', planesIds)) as unknown as
-    { id: string; centros: { nombre: string | null; clientes: { nombre: string } | null } | null }[]
+    .select('id, centros(id, nombre, clientes(id, nombre))').in('id', planesIds)) as unknown as
+    { id: string; centros: { id?: number | null; nombre: string | null; clientes: { id?: number | null; nombre: string } | null } | null }[]
   const plan = new Map(planes.map((p) => [p.id, p]))
   const sinSalida = await recogidosSinSalida(cliente, abiertos.map((p) => p.trabajo_id))
 
@@ -65,7 +69,7 @@ export async function cargarTaller(cliente: SupabaseClient): Promise<TrabajoTall
     }))
     const c = p.plan_id ? plan.get(p.plan_id)?.centros : undefined
     return {
-      trabajo_id: p.trabajo_id, plan_id: p.plan_id || null, nivel_detalle: p.nivel_detalle,
+      trabajo_id: p.trabajo_id, plan_id: p.plan_id || null, cliente_id: c?.clientes?.id ?? null, centro_id: c?.id ?? null, nivel_detalle: p.nivel_detalle,
       cliente: c?.clientes?.nombre ?? '', centro: c?.nombre ?? '', filas: suyas,
       porHacer: suyas.filter((f) => POR_HACER.includes(f.situacion)).reduce((n, f) => n + f.cantidad, 0),
       terminados: suyas.filter((f) => f.situacion === 'TERMINADO').reduce((n, f) => n + f.cantidad, 0),
@@ -74,6 +78,28 @@ export async function cargarTaller(cliente: SupabaseClient): Promise<TrabajoTall
   })
     // Lo que queda por hacer, primero; después, por plan (los que no tienen plan, al final de su grupo).
     .sort((a, b) => Number(b.porHacer > 0) - Number(a.porHacer > 0) || compararPlan(a.plan_id, b.plan_id) || a.trabajo_id - b.trabajo_id)
+}
+
+/**
+ * Cifras del taller para la cabecera (PC), en unidades (no en filas).
+ *  · «Por terminar» es la suma de `porHacer` de los trabajos: el MISMO número que la insignia «N por terminar» de cada
+ *    trabajo y que el filtro «Por terminar». Incluye los recogidos que vienen de camino.
+ *  · «Clientes» y «Centros» se cuentan por identificador; un trabajo sin cliente o centro conocido no suma a ninguno.
+ *  · «En el taller» son los que ya han llegado (en el taller, a medias o terminados): no cuenta los de camino.
+ *    Por eso enTaller + deCamino = terminados + porTerminar.
+ */
+export function resumenTaller(trabajos: TrabajoTaller[]) {
+  const uds = (sit: Situacion[]) => trabajos.reduce((n, t) => n + t.filas.filter((f) => sit.includes(f.situacion)).reduce((m, f) => m + f.cantidad, 0), 0)
+  return {
+    // Por identificador, no por nombre; lo que no tiene cliente o centro conocido (trabajo sin plan) no suma.
+    clientes: new Set(trabajos.map((t) => t.cliente_id).filter((x) => x != null)).size,
+    centros: new Set(trabajos.map((t) => t.centro_id).filter((x) => x != null)).size,
+    trabajos: trabajos.length,
+    enTaller: uds(['EN_TALLER', 'PARCIAL', 'TERMINADO']),
+    terminados: trabajos.reduce((n, t) => n + t.terminados, 0),
+    porTerminar: trabajos.reduce((n, t) => n + t.porHacer, 0),
+    deCamino: uds(['RECOGIDO']),
+  }
 }
 
 /** #359 (P1-02): recogidos sin salida en curso que los traiga (vista v_recogidos_sin_salida). Si el servidor aún no

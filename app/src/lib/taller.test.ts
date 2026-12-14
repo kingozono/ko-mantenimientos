@@ -1,6 +1,6 @@
 // Taller con trabajos sin plan (#403, D09). Datos ficticios 9001.
 import { describe, expect, it } from 'vitest'
-import { cargarTaller } from './taller'
+import { cargarTaller, resumenTaller, type TrabajoTaller } from './taller'
 import { clienteFalso } from '../pruebas/clienteFalso'
 import { tablasTaller } from '../pruebas/tallerFicticio'
 
@@ -75,5 +75,37 @@ describe('cargarTaller · trabajos sin plan', () => {
     t.v_trabajos_progreso.find((p) => p.trabajo_id === 66)!.plan_id = ''
     const r = await cargarTaller(clienteFalso({ tablas: t }).cliente)
     expect(r.find((x) => x.trabajo_id === 66)!.plan_id).toBeNull()
+  })
+})
+
+describe('resumenTaller · clientes y centros por identificador (P2-3)', () => {
+  const t = (trabajo_id: number, extra: Partial<TrabajoTaller>): TrabajoTaller => ({ trabajo_id, plan_id: '9001-01-01', cliente_id: 1, centro_id: 10,
+    cliente: 'Cliente ficticio 9001', centro: 'Centro ficticio 01', nivel_detalle: 'CANTIDAD', filas: [], porHacer: 0, terminados: 0, ...extra } as TrabajoTaller)
+
+  it('dos clientes con el mismo nombre son dos; el mismo cliente con el nombre escrito distinto es uno', () => {
+    const r = resumenTaller([
+      t(1, { cliente_id: 1, centro_id: 10 }), t(2, { cliente_id: 2, centro_id: 20 }),                      // mismo nombre, otro cliente
+      t(3, { cliente_id: 1, centro_id: 10, cliente: 'CLIENTE FICTICIO 9001 S.L.', centro: 'Centro 01' }),   // mismo cliente y centro, otro texto
+    ])
+    expect([r.clientes, r.centros, r.trabajos]).toEqual([2, 2, 3])
+  })
+
+  it('dos centros con el mismo nombre en clientes distintos, o en el mismo cliente, son dos', () => {
+    const r = resumenTaller([t(1, { cliente_id: 1, centro_id: 10 }), t(2, { cliente_id: 1, centro_id: 11 }), t(3, { cliente_id: 2, centro_id: 20 })])
+    expect([r.clientes, r.centros]).toEqual([2, 3])
+  })
+
+  it('un trabajo sin cliente ni centro (sin plan) no suma a clientes ni a centros, pero sí a trabajos y a equipos', () => {
+    const fila = { id: 1, cantidad: 2, situacion: 'EN_TALLER' } as TrabajoTaller['filas'][number]
+    const r = resumenTaller([t(1, {}), t(66, { plan_id: null, cliente_id: null, centro_id: null, cliente: '', centro: '', filas: [fila], porHacer: 2 })])
+    expect(r).toMatchObject({ clientes: 1, centros: 1, trabajos: 2, enTaller: 2, porTerminar: 2 })
+    expect(resumenTaller([t(66, { plan_id: null, cliente_id: null, centro_id: null, cliente: '', centro: '' })])).toMatchObject({ clientes: 0, centros: 0, trabajos: 1 })
+  })
+
+  it('cargarTaller trae los identificadores del plan; sin plan, vacíos', async () => {
+    const r = await cargarTaller(clienteFalso({ tablas: conSinPlan() }).cliente)
+    expect(r.find((x) => x.trabajo_id === 62)).toMatchObject({ cliente_id: 9001, centro_id: 2 })
+    expect(r.find((x) => x.trabajo_id === 66)).toMatchObject({ cliente_id: null, centro_id: null })
+    expect(resumenTaller(r)).toMatchObject({ clientes: 1, centros: 3, trabajos: 5 })     // los dos sin plan no suman cliente ni centro
   })
 })

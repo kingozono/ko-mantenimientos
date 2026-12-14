@@ -11,10 +11,10 @@ import { TEXTO_ESTADO, type Anotacion, type Operacion } from '../lib/cola/tipos'
 import { haceDeTecnico, useSesion, type Rol } from '../lib/sesion'
 import { hoyEnEspana } from '../lib/fechas'
 import { TEXTO_SITUACION } from '../lib/recogida'
-import { POR_HACER, cargarTaller, nombreFila, type FilaTaller, type TrabajoTaller } from '../lib/taller'
+import { POR_HACER, cargarTaller, nombreFila, resumenTaller, type FilaTaller, type TrabajoTaller } from '../lib/taller'
 import { TEXTO_SIN_PLAN } from '../lib/vencimientos'
 import { TituloSeccion } from '../componentes/ui/Seccion'
-import { Insignia, type TonoInsignia } from '../componentes/ui/Piezas'
+import { Cifras, Insignia, type TonoInsignia } from '../componentes/ui/Piezas'
 import { usePc } from '../lib/pantalla'
 import { leerEquipos, type FilaEquipo } from '../lib/paneles'
 import { COLUMNAS, TableroTaller, tarjetas } from './TableroTaller'
@@ -111,7 +111,11 @@ function TallerTablero({ cliente, rol, params, setParams }: {
 
 function PantallaTaller({ cliente, usuarioId, vistas }: { cliente: SupabaseClient; usuarioId: string; vistas?: ReactNode }) {
   const { anotaciones } = useCola()
+  const pc = usePc()
   const [estado, setEstado] = useState<Estado>({ tipo: 'cargando' })
+  // PC: qué trabajos están desplegados (lo que el usuario ha elegido; sin elegir, plegados) y qué filtro hay.
+  const [manual, setManual] = useState<Record<number, boolean>>({})
+  const [filtro, setFiltro] = useState<'todos' | 'por_terminar' | 'por_entregar'>('todos')
   const anotacionesRef = useRef(anotaciones)
   anotacionesRef.current = anotaciones
   // Anotaciones del taller ya confirmadas cuando se leyó: esas ya están en los datos leídos.
@@ -161,40 +165,68 @@ function PantallaTaller({ cliente, usuarioId, vistas }: { cliente: SupabaseClien
         </p>
       )}
       {estado.tipo === 'ok' && estado.trabajos.length === 0 && <p>No tienes trabajos con equipos en el taller.</p>}
-      {estado.tipo === 'ok' && estado.trabajos.map((t) => (
+      {estado.tipo === 'ok' && pc && estado.trabajos.length > 0 && (() => {
+        const r = resumenTaller(estado.trabajos)
+        const visibles = estado.trabajos.filter((t) => filtro === 'todos' || (filtro === 'por_terminar' ? t.porHacer > 0 : t.terminados > 0))
+        const cuenta = (f: typeof filtro) => estado.trabajos.filter((t) => f === 'todos' || (f === 'por_terminar' ? t.porHacer > 0 : t.terminados > 0)).length
+        const abierto = (t: TrabajoTaller) => manual[t.trabajo_id] ?? (estado.trabajos.length === 1 || sinAplicar(t, anotaciones).rechazadas > 0)
+        const todosAbiertos = visibles.length > 0 && visibles.every(abierto)
+        return (
+          <>
+            <Cifras etiqueta="Resumen del taller" datos={[
+              { texto: 'Clientes', valor: r.clientes }, { texto: 'Centros', valor: r.centros },
+              { texto: 'Equipos en el taller', valor: r.enTaller }, { texto: 'Terminados', valor: r.terminados },
+              { texto: 'Por terminar', valor: r.porTerminar },
+              ...(r.deCamino > 0 ? [{ texto: 'De camino', valor: r.deCamino }] : []),
+            ]} />
+            <div className="segmentado taller-filtros" role="group" aria-label="Qué trabajos ver">
+              {([['todos', 'Todos'], ['por_terminar', 'Por terminar'], ['por_entregar', 'Por entregar']] as const).map(([clave, texto]) => (
+                <button key={clave} type="button" className={filtro === clave ? '' : 'secundario'} aria-pressed={filtro === clave}
+                        onClick={() => setFiltro(clave)}>{texto} ({cuenta(clave)})</button>
+              ))}
+              <span className="separador-acciones" aria-hidden="true" />
+              <button type="button" className="secundario" disabled={visibles.length === 0}
+                      onClick={() => setManual((m) => ({ ...m, ...Object.fromEntries(visibles.map((t) => [t.trabajo_id, !todosAbiertos])) }))}>
+                {todosAbiertos ? 'Plegar todo' : 'Desplegar todo'}
+              </button>
+            </div>
+            {visibles.length === 0 && <p>No hay trabajos en este filtro.</p>}
+            {visibles.map((t) => {
+              const sa = sinAplicar(t, anotaciones)
+              const abre = abierto(t)
+              return (
+                <article key={t.trabajo_id} className={`bloque trabajo-taller trabajo-taller-pc${abre ? ' abierto' : ''}`} aria-label={`Trabajo ${t.trabajo_id}`}>
+                  <h2>
+                    <button type="button" className="cabecera-trabajo" aria-expanded={abre} aria-controls={`equipos-trabajo-${t.trabajo_id}`}
+                            onClick={() => setManual((m) => ({ ...m, [t.trabajo_id]: !abre }))}>
+                      <span className="chevron" aria-hidden="true">{abre ? '▾' : '▸'}</span>
+                      {/* #403: sin plan se dice, igual que en el móvil. */}
+                      {t.plan_id ? <span className="mono">{t.plan_id}</span> : <span className="suave">{TEXTO_SIN_PLAN}</span>} · trabajo {t.trabajo_id}
+                    </button>
+                  </h2>
+                  {(t.cliente || t.centro) && <p className="suave">{t.cliente}{t.centro ? ` · ${t.centro}` : ''}</p>}
+                  <ResumenYBotones t={t} extra={sa.pendientes + sa.rechazadas > 0
+                    ? <Insignia tono="aviso">{sa.rechazadas > 0 ? 'Hay una anotación sin aplicar' : sa.pendientes === 1 ? '1 anotación sin enviar' : `${sa.pendientes} anotaciones sin enviar`}</Insignia> : null} />
+                  {abre && (
+                    <ul className="filas-taller" id={`equipos-trabajo-${t.trabajo_id}`}>
+                      {t.filas.map((f) => (
+                        <FilaTallerItem key={f.id} cliente={cliente} fila={f} trabajo={t} usuarioId={usuarioId}
+                          enCurso={enCurso(f.id)} rechazada={rechazada(f.id)} />
+                      ))}
+                    </ul>
+                  )}
+                </article>
+              )
+            })}
+          </>
+        )
+      })()}
+      {estado.tipo === 'ok' && !pc && estado.trabajos.map((t) => (
         <article key={t.trabajo_id} className="bloque trabajo-taller" aria-label={`Trabajo ${t.trabajo_id}`}>
           {/* #403: un trabajo puede no tener plan; entonces se dice, y no se deja un hueco ni una línea vacía. */}
           <h2>{t.plan_id ? <span className="mono">{t.plan_id}</span> : <span className="suave">{TEXTO_SIN_PLAN}</span>} · trabajo {t.trabajo_id}</h2>
           {(t.cliente || t.centro) && <p className="suave">{t.cliente}{t.centro ? ` · ${t.centro}` : ''}</p>}
-          <p className="resumen-taller">
-            {t.porHacer > 0 ? <Insignia tono="aviso">{t.porHacer} por terminar</Insignia> : <Insignia tono="ok">Todo terminado</Insignia>}
-            {t.terminados > 0 && <Insignia tono="neutra">{t.terminados === 1 ? "1 terminado" : `${t.terminados} terminados`}, por entregar</Insignia>}
-            {t.sinSalida && t.filas.some((f) => f.situacion === 'RECOGIDO') && (
-              <Insignia tono="aviso">
-                {t.sinSalida === 'TRAS_CIERRE' ? 'Recogido después de cerrar la salida: confirma que ha llegado' : 'Recogido sin salida: confirma que ha llegado'}
-              </Insignia>
-            )}
-          </p>
-          {/* #237: entrega fuera de una salida (el cliente recoge, entrega suelta). Reutiliza la pantalla de
-              entrega, con su entrega parcial por casillas y su cola; aquí no se anota nada. */}
-          {(t.terminados > 0 || t.filas.some((f) => f.situacion === 'RECOGIDO') || t.filas.some((f) => f.equipo_id == null)) && (
-            <div className="botones">
-              {/* #248: con equipos sin identificar, identificarlos en la pantalla del trabajo (misma lógica, sin duplicar). */}
-              {t.filas.some((f) => f.equipo_id == null) && (
-                <Link className="boton secundario" to={`/trabajos/${t.trabajo_id}/recogida`}
-                      aria-label={`Identificar equipos trabajo ${t.trabajo_id}`}>Identificar equipos</Link>
-              )}
-              {/* #238: recogidos que ya han llegado, sin esperar al cierre de la salida: se anota en la pantalla del trabajo. */}
-              {t.filas.some((f) => f.situacion === 'RECOGIDO') && (
-                <Link className="boton secundario" to={`/trabajos/${t.trabajo_id}/recogida`}
-                      aria-label={`Recibir en taller trabajo ${t.trabajo_id}`}>Recibir en taller</Link>
-              )}
-              {t.terminados > 0 && (
-                <Link className="boton" to={`/trabajos/${t.trabajo_id}/entrega`}
-                      aria-label={`Entregar trabajo ${t.trabajo_id}`}>Entregar</Link>
-              )}
-            </div>
-          )}
+          <ResumenYBotones t={t} />
           <ul className="filas-taller">
             {t.filas.map((f) => (
               <FilaTallerItem key={f.id} cliente={cliente} fila={f} trabajo={t} usuarioId={usuarioId}
@@ -205,6 +237,52 @@ function PantallaTaller({ cliente, usuarioId, vistas }: { cliente: SupabaseClien
       ))}
     </section>
   )
+}
+
+/** Resumen del trabajo (por terminar / terminados / avisos) y sus botones (identificar, recibir, entregar): igual en
+ *  PC y en el móvil. `extra`: avisos de la cola, solo en PC (donde el detalle puede estar plegado). */
+function ResumenYBotones({ t, extra = null }: { t: TrabajoTaller; extra?: ReactNode }) {
+  return (
+    <>
+    <p className="resumen-taller">
+      {t.porHacer > 0 ? <Insignia tono="aviso">{t.porHacer} por terminar</Insignia> : <Insignia tono="ok">Todo terminado</Insignia>}
+      {t.terminados > 0 && <Insignia tono="neutra">{t.terminados === 1 ? "1 terminado" : `${t.terminados} terminados`}, por entregar</Insignia>}
+      {extra}
+      {t.sinSalida && t.filas.some((f) => f.situacion === 'RECOGIDO') && (
+        <Insignia tono="aviso">
+          {t.sinSalida === 'TRAS_CIERRE' ? 'Recogido después de cerrar la salida: confirma que ha llegado' : 'Recogido sin salida: confirma que ha llegado'}
+        </Insignia>
+      )}
+    </p>
+    {/* #237: entrega fuera de una salida (el cliente recoge, entrega suelta). Reutiliza la pantalla de
+        entrega, con su entrega parcial por casillas y su cola; aquí no se anota nada. */}
+    {(t.terminados > 0 || t.filas.some((f) => f.situacion === 'RECOGIDO') || t.filas.some((f) => f.equipo_id == null)) && (
+      <div className="botones">
+        {/* #248: con equipos sin identificar, identificarlos en la pantalla del trabajo (misma lógica, sin duplicar). */}
+        {t.filas.some((f) => f.equipo_id == null) && (
+          <Link className="boton secundario" to={`/trabajos/${t.trabajo_id}/recogida`}
+                aria-label={`Identificar equipos trabajo ${t.trabajo_id}`}>Identificar equipos</Link>
+        )}
+        {/* #238: recogidos que ya han llegado, sin esperar al cierre de la salida: se anota en la pantalla del trabajo. */}
+        {t.filas.some((f) => f.situacion === 'RECOGIDO') && (
+          <Link className="boton secundario" to={`/trabajos/${t.trabajo_id}/recogida`}
+                aria-label={`Recibir en taller trabajo ${t.trabajo_id}`}>Recibir en taller</Link>
+        )}
+        {t.terminados > 0 && (
+          <Link className="boton" to={`/trabajos/${t.trabajo_id}/entrega`}
+                aria-label={`Entregar trabajo ${t.trabajo_id}`}>Entregar</Link>
+        )}
+      </div>
+    )}
+    </>
+  )
+}
+
+/** Anotaciones de la cola de las filas de este trabajo que aún no se han aplicado: sin enviar o rechazadas. */
+function sinAplicar(t: TrabajoTaller, anotaciones: Anotacion[]) {
+  const ids = new Set(t.filas.map((f) => f.id))
+  const suyas = anotaciones.filter((a) => { const id = filaDe(a); return id != null && ids.has(id) })
+  return { pendientes: suyas.filter((a) => a.estado === 'PENDIENTE').length, rechazadas: suyas.filter((a) => a.estado === 'RECHAZADA').length }
 }
 
 /** #349: ayuda fija (no es un estado de desconexión): estas dos cosas no van por la cola del móvil. */

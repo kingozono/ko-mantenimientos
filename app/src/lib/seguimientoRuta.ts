@@ -153,9 +153,10 @@ type RegistroVisita = { hora: string; unidades: number | null }
  * Devuelve, por id de parada, la hora del último evento que le corresponde y las unidades que ese evento declara
  * (null si no constan: entonces no se inventan).
  */
-function repartirEventos(visitas: ParadaSeg[], eventos: EventoSeg[], autor: string | null, delDia: VisitaDelDia[]): Map<number, RegistroVisita> {
+function repartirEventos(visitas: ParadaSeg[], eventos: EventoSeg[], autor: string | null, delDia: VisitaDelDia[], usados: Set<EventoSeg>): Map<number, RegistroVisita> {
   const asignado = new Map<number, RegistroVisita>()
   const poner = (id: number, e: EventoSeg) => {
+    usados.add(e)
     const antes = asignado.get(id)
     const u = unidadesDelEvento(e)
     if (!antes) { asignado.set(id, { hora: e.ocurrido_en, unidades: u }); return }
@@ -224,6 +225,7 @@ export function resumirSeguimiento(fecha: string, d: Datos): GrupoSeg[] {
   const visitasDelDia: VisitaDelDia[] = d.paradas
     .filter((p) => tecnicoDeSalida.has(p.salida_id) && p.confirmacion !== 'APLAZADA')
     .map((p) => ({ p, tecnico: tecnicoDeSalida.get(p.salida_id) ?? null }))
+  const atribuidos = new Set<EventoSeg>()   // eventos que algún grupo ha podido atribuir a una visita
   const preparados = Array.from(porTecnico, ([k, salidas]) => {
     salidas.sort((a, b) => a.id - b.id)
     const tecnicoId = salidas[0].tecnico_id
@@ -250,11 +252,24 @@ export function resumirSeguimiento(fecha: string, d: Datos): GrupoSeg[] {
       if (a.cita_hora && b.cita_hora && a.cita_hora !== b.cita_hora) return a.cita_hora < b.cita_hora ? -1 : 1
       return a.salida_id - b.salida_id || a.orden - b.orden
     })
-    const registros = repartirEventos(ordenadas, eventosDelTecnico, tecnicoId, visitasDelDia)
+    const registros = repartirEventos(ordenadas, eventosDelTecnico, tecnicoId, visitasDelDia, atribuidos)
     return { k, salidas, tecnicoId, eventosDelTecnico, aplazadas, sustituta, origenDe, ordenadas, registros }
   })
   // La última visita registrada de cada trabajo y acción (por hora) en TODO el día, de todos los grupos: solo ella se
   // juzga por el estado del trabajo. Una visita de otro grupo o técnico que termina después no completa a las anteriores.
+  // Operaciones de hoy de un trabajo que NO se han podido atribuir a ninguna visita: si una es posterior o de la MISMA
+  // hora que el registro de una visita (sin un orden fiable), el acumulado del trabajo ya no habla solo de esa visita:
+  // no se completa por el acumulado y conserva su propia evidencia (Parcial) o «Sin detalle».
+  const sinAtribuirHasta = new Map<string, string>()   // trabajo:acción → hora de la última operación sin atribuir
+  for (const e of d.eventos) {
+    const t = trabajoDelEvento(e)
+    if (t === null || atribuidos.has(e) || !esDeHoy(e.ocurrido_en, fecha)) continue
+    for (const [accion, tipos] of Object.entries(EVENTOS_POR_ACCION)) {
+      if (!tipos.includes(e.tipo)) continue
+      const kk = `${t}:${accion}`
+      sinAtribuirHasta.set(kk, maxIso(sinAtribuirHasta.get(kk) ?? null, e.ocurrido_en) as string)
+    }
+  }
   const ultimaDe = new Map<string, { id: number; hora: string }>()
   for (const g of preparados) {
     for (const p of g.ordenadas) {
@@ -271,7 +286,8 @@ export function resumirSeguimiento(fecha: string, d: Datos): GrupoSeg[] {
       const reg = registros.get(p.id) ?? null
       const { estado, detalle } = reg === null ? { estado: 'pendiente' as const, detalle: null }
         : estadoVisita(p, p.trabajo_id != null ? d.progresos?.[p.trabajo_id] : undefined,
-          { esUltima: ultimaDe.get(`${p.trabajo_id}:${p.accion}`)?.id === p.id, unidades: reg.unidades })
+          { esUltima: ultimaDe.get(`${p.trabajo_id}:${p.accion}`)?.id === p.id
+            && !((sinAtribuirHasta.get(`${p.trabajo_id}:${p.accion}`) ?? '') >= reg.hora), unidades: reg.unidades })
       return {
         id: p.id, salidaId: p.salida_id, planId: p.plan_id, etiqueta: p.etiqueta, accion: p.accion,
         cita: p.cita_hora?.slice(0, 5) ?? null, estado, detalle, hecha: estado === 'completa',

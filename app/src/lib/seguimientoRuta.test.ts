@@ -255,6 +255,76 @@ describe('criterios de aceptación #379', () => {
     expect(de(2).estado).toBe('completa')    // la última del trabajo se juzga por el trabajo
   })
 
+  it('una operación posterior sin atribuir no completa retroactivamente la recogida parcial anterior', () => {
+    // Dos visitas del mismo trabajo (previstos 3). La de la mañana recoge 1 con parada_id; después hay una recogida de 2
+    // sin parada_id y con dos visitas posibles: no se atribuye. El acumulado del trabajo ya es 3 de 3.
+    const [g] = resumirSeguimiento(HOY, {
+      ahora: AHORA, salidas: [salida(1, T1, 'EN_CURSO')],
+      paradas: [parada(1, 1, 1, '9001-01-01', { trabajo_id: 10 }), parada(2, 1, 2, '9001-01-01', { trabajo_id: 10 })],
+      eventos: [
+        evento(10, T1, '09:00', { datos: { parada_id: 1, equipos: [{ fila: 1, equipo_id: 1, cantidad: 1 }] } }),
+        evento(10, T1, '11:00', { datos: { equipos: [{ fila: 2, equipo_id: 2, cantidad: 2 }] } }),   // sin parada_id
+      ],
+      progresos: { 10: prog({ recogidos: 3, previstos: 3 }) },
+    })
+    const v1 = g.visitas.find((v) => v.id === 1)!
+    expect(v1.estado).toBe('parcial')               // su propia evidencia: 1 de 3 en esta visita
+    expect(v1.detalle).toBe('Recogidas 1 de 3 en esta visita')
+    expect(v1.hecha).toBe(false)
+    expect(g.visitas.find((v) => v.id === 2)?.estado).toBe('pendiente')   // la operación sin atribuir no se duplica en la 2.ª
+    expect(g.hechas).toBe(0)
+  })
+
+  it('con esa operación posterior sin atribuir y sin unidades en la visita anterior: «sin detalle»', () => {
+    const [g] = resumirSeguimiento(HOY, {
+      ahora: AHORA, salidas: [salida(1, T1, 'EN_CURSO')],
+      paradas: [parada(1, 1, 1, '9001-01-01', { trabajo_id: 10 }), parada(2, 1, 2, '9001-01-01', { trabajo_id: 10 })],
+      eventos: [evento(10, T1, '09:00', { datos: { parada_id: 1 } }), evento(10, T1, '11:00')],
+      progresos: { 10: prog({ recogidos: 3, previstos: 3 }) },
+    })
+    expect(g.visitas.find((v) => v.id === 1)?.estado).toBe('sin_detalle')
+    expect(g.hechas).toBe(0)
+  })
+
+  it('con la MISMA marca temporal que la visita no hay orden fiable: se conserva su evidencia (Parcial), no se completa por el acumulado', () => {
+    const [g] = resumirSeguimiento(HOY, {
+      ahora: AHORA, salidas: [salida(1, T1, 'EN_CURSO')],
+      paradas: [parada(1, 1, 1, '9001-01-01', { trabajo_id: 10 }), parada(2, 1, 2, '9001-01-01', { trabajo_id: 10 })],
+      eventos: [
+        evento(10, T1, '09:00', { datos: { parada_id: 1, equipos: [{ fila: 1, equipo_id: 1, cantidad: 1 }] } }),
+        evento(10, T1, '09:00', { datos: { equipos: [{ fila: 2, equipo_id: 2, cantidad: 2 }] } }),   // sin parada_id, misma hora
+      ],
+      progresos: { 10: prog({ recogidos: 3, previstos: 3 }) },
+    })
+    const v1 = g.visitas.find((v) => v.id === 1)!
+    expect(v1.estado).toBe('parcial')
+    expect(v1.detalle).toBe('Recogidas 1 de 3 en esta visita')
+    expect(v1.hecha).toBe(false)
+    expect(g.visitas.find((v) => v.id === 2)?.estado).toBe('pendiente')
+    expect(g.hechas).toBe(0)
+  })
+
+  it('con la MISMA marca temporal y sin unidades en la visita: «sin detalle», no completa', () => {
+    const [g] = resumirSeguimiento(HOY, {
+      ahora: AHORA, salidas: [salida(1, T1, 'EN_CURSO')],
+      paradas: [parada(1, 1, 1, '9001-01-01', { trabajo_id: 10 }), parada(2, 1, 2, '9001-01-01', { trabajo_id: 10 })],
+      eventos: [evento(10, T1, '09:00', { datos: { parada_id: 1 } }), evento(10, T1, '09:00')],
+      progresos: { 10: prog({ recogidos: 3, previstos: 3 }) },
+    })
+    expect(g.visitas.find((v) => v.id === 1)?.estado).toBe('sin_detalle')
+    expect(g.hechas).toBe(0)
+  })
+
+  it('una operación anterior sin atribuir no impide que la última visita se juzgue por el trabajo', () => {
+    const [g] = resumirSeguimiento(HOY, {
+      ahora: AHORA, salidas: [salida(1, T1, 'EN_CURSO')],
+      paradas: [parada(1, 1, 1, '9001-01-01', { trabajo_id: 10 }), parada(2, 1, 2, '9001-01-01', { trabajo_id: 10 })],
+      eventos: [evento(10, T1, '08:00'), evento(10, T1, '09:00', { datos: { parada_id: 1 } })],
+      progresos: { 10: prog({ recogidos: 2, previstos: 2 }) },
+    })
+    expect(g.visitas.find((v) => v.id === 1)?.estado).toBe('completa')
+  })
+
   it('una entrega se asocia al trabajo real (datos.trabajo_id), no a la cantidad de registro_id', () => {
     const entrega = (id: number, sal: number, trabajo: number) => parada(id, sal, 1, `9001-0${id}-01`, { trabajo_id: trabajo, accion: 'ENTREGA' })
     const [g] = resumirSeguimiento(HOY, {

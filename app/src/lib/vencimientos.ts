@@ -136,7 +136,7 @@ export function unir(vista: FilaVista[], centros: Centro[], zonas: Zona[], modal
       zonaNombre: nombreZona.get(zona) ?? '',
       provincia,
       provinciaNombre: nombreZona.get(provincia) ?? '',
-      ...(modalidades ? { modalidad_sat: modalidades.get(v.plan_id) ?? null } : {}),
+      ...(modalidades ? { modalidad_sat: (v.plan_id ? modalidades.get(v.plan_id) : null) ?? null } : {}),
     }
   })
 }
@@ -184,7 +184,7 @@ export function filtrar(filas: Fila[], f: Filtros): Fila[] {
     (!f.sat || x.modalidad_sat === undefined || (f.sat === SAT_SIN_DEFINIR ? x.modalidad_sat === null : x.modalidad_sat === f.sat)) &&
     (f.prioridad.length === 0 || f.prioridad.some((p) => (p === SIN_PRIORIDAD ? x.prioridad === null : x.prioridad === p))) &&
     (f.zona.length === 0 || f.zona.some((z) => zonaCumple(x, z))) &&
-    (!texto || normalizar(`${x.plan_id} ${x.cliente} ${x.centro} ${x.poblacion}`).includes(texto)),
+    (!texto || normalizar(`${x.plan_id ?? ''} ${x.cliente} ${x.centro} ${x.poblacion}`).includes(texto)),
   )
 }
 
@@ -202,13 +202,24 @@ const zona2 = (x: Fila) => (/^\d{2}\.\d{2}$/.test(x.zona) ? x.zona : '')
 /** Compara dos textos dejando los vacíos al final. */
 const vaciosAlFinal = (a: string, b: string) => (a === b ? 0 : !a ? 1 : !b ? -1 : a < b ? -1 : 1)
 
+/** Texto único para lo que no cuelga de un plan (#403, D09): un trabajo de cliente puede no tener plan. */
+export const TEXTO_SIN_PLAN = 'Sin plan de mantenimiento'
+
+/**
+ * Orden por código de plan que no falla si falta (#403): lo que no tiene plan va al final. Es el desempate de todos
+ * los listados; antes era `a.plan_id.localeCompare(b.plan_id)`, que rompía la pantalla con un plan vacío.
+ */
+export function compararPlan(a: string | null | undefined, b: string | null | undefined): number {
+  return vaciosAlFinal(a ?? '', b ?? '')
+}
+
 /**
  * prioridad: P1 primero (sin prioridad al final), después días (menos días primero) y plan.
  * vencimiento: fecha ascendente sin mirar la prioridad; sin fecha al final; empate por plan.
  * zona: zona de nivel 2 ascendente (sin zona al final) y dentro, por vencimiento; empate por plan.
  */
 export function ordenar(filas: Fila[], orden: Orden = 'prioridad'): Fila[] {
-  const plan = (a: Fila, b: Fila) => a.plan_id.localeCompare(b.plan_id)
+  const plan = (a: Fila, b: Fila) => compararPlan(a.plan_id, b.plan_id)
   const venc = (a: Fila, b: Fila) => vaciosAlFinal(a.vencimiento ?? '', b.vencimiento ?? '')
   if (orden === 'vencimiento') return [...filas].sort((a, b) => venc(a, b) || plan(a, b))
   if (orden === 'zona') return [...filas].sort((a, b) => vaciosAlFinal(zona2(a), zona2(b)) || venc(a, b) || plan(a, b))

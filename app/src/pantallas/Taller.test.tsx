@@ -245,7 +245,22 @@ describe('Taller', () => {
       const cifras = await screen.findByLabelText('Resumen del taller')
       const valor = (texto: string) => within(cifras).getByText(texto).parentElement!.querySelector('dd')!.textContent
       expect([valor('Clientes'), valor('Centros'), valor('Equipos en el taller'), valor('Terminados'), valor('Por terminar'), valor('De camino')])
-        .toEqual(['1', '3', '7', '3', '4', '1'])
+        .toEqual(['1', '3', '7', '3', '5', '1'])
+    })
+
+    it('«Por terminar» es el mismo número en la cifra, en las insignias de los trabajos y en lo que deja el filtro (incluye el recogido de camino)', async () => {
+      montar()
+      const cifras = await screen.findByLabelText('Resumen del taller')
+      const cifra = Number(within(cifras).getByText('Por terminar').parentElement!.querySelector('dd')!.textContent)
+      const insignias = () => screen.getAllByRole('article')
+        .map((a) => Number(/^(\d+) por terminar$/.exec(within(a).queryByText(/^\d+ por terminar$/)?.textContent ?? '')?.[1] ?? 0)).filter((n) => n > 0)
+      expect(insignias().reduce((n, x) => n + x, 0)).toBe(cifra)                       // 61: 2 (uno de camino) + 62: 3
+      expect(cifra).toBe(5)
+      await userEvent.setup().click(screen.getByRole('button', { name: 'Por terminar (2)' }))
+      expect(insignias()).toEqual([2, 3])                                              // el filtro deja justo esos trabajos
+      // Los que ya han llegado: en el taller + de camino = terminados + por terminar.
+      const v = (t: string) => Number(within(cifras).getByText(t).parentElement!.querySelector('dd')!.textContent)
+      expect(v('Equipos en el taller') + v('De camino')).toBe(v('Terminados') + v('Por terminar'))
     })
 
     it('los trabajos salen plegados; pinchar en el trabajo despliega sus equipos y volver a pinchar los pliega; los botones del trabajo se ven plegado', async () => {

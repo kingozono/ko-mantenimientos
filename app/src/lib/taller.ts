@@ -76,17 +76,22 @@ export async function cargarTaller(cliente: SupabaseClient): Promise<TrabajoTall
     .sort((a, b) => Number(b.porHacer > 0) - Number(a.porHacer > 0) || compararPlan(a.plan_id, b.plan_id) || a.trabajo_id - b.trabajo_id)
 }
 
-/** Cifras del taller para la cabecera (PC): clientes y centros distintos, y equipos (unidades, no filas). «En el taller»
- *  son los que ya han llegado (no los recogidos que vienen de camino): terminados + por terminar. */
+/**
+ * Cifras del taller para la cabecera (PC), en unidades (no en filas).
+ *  · «Por terminar» es la suma de `porHacer` de los trabajos: el MISMO número que la insignia «N por terminar» de cada
+ *    trabajo y que el filtro «Por terminar». Incluye los recogidos que vienen de camino.
+ *  · «En el taller» son los que ya han llegado (en el taller, a medias o terminados): no cuenta los de camino.
+ *    Por eso enTaller + deCamino = terminados + porTerminar.
+ */
 export function resumenTaller(trabajos: TrabajoTaller[]) {
   const uds = (sit: Situacion[]) => trabajos.reduce((n, t) => n + t.filas.filter((f) => sit.includes(f.situacion)).reduce((m, f) => m + f.cantidad, 0), 0)
-  const terminados = uds(['TERMINADO'])
-  const porTerminar = uds(['EN_TALLER', 'PARCIAL'])
   return {
     clientes: new Set(trabajos.map((t) => t.cliente)).size,
     centros: new Set(trabajos.map((t) => `${t.cliente}|${t.centro}`)).size,
     trabajos: trabajos.length,
-    enTaller: terminados + porTerminar, terminados, porTerminar,
+    enTaller: uds(['EN_TALLER', 'PARCIAL', 'TERMINADO']),
+    terminados: trabajos.reduce((n, t) => n + t.terminados, 0),
+    porTerminar: trabajos.reduce((n, t) => n + t.porHacer, 0),
     deCamino: uds(['RECOGIDO']),
   }
 }

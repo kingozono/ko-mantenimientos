@@ -11,3 +11,9 @@
 .taller-tablero .segmentado { display: flex; flex-wrap: wrap; gap: var(--esp-2); margin: var(--esp-3) 0 var(--esp-4); }
 .taller-tablero .segmentado button { min-height: 40px; }
 .tablero-taller.una-columna { grid-template-columns: minmax(0, 560px); }
+
+/* Fechas de la tarjeta: lo ya hecho y lo previsto, una por línea si no caben. */
+.tablero-taller .tarjeta-fechas { display: flex; flex-wrap: wrap; gap: 0.15rem 0.9rem; align-items: center; }
+.tablero-taller .tarjeta-fecha { white-space: nowrap; }
+/* Los títulos largos ocupan dos líneas: todas las cabeceras miden lo mismo para que las tarjetas empiecen alineadas. */
+.tablero-taller:not(.una-columna) .columna-tablero h2 { min-height: 3em; align-items: flex-start; }

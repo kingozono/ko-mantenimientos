@@ -104,4 +104,82 @@ describe('Fin de salida · regreso al taller', () => {
     expect(screen.queryByRole('button', { name: 'Guardar' })).toBeNull()
     expect(f.rpc).not.toHaveBeenCalledWith('fn_salida_cerrar', expect.anything())
   })
+
+  describe('#395 · paradas sin trabajo enlazado', () => {
+    const sinEnlace = { ...parada, trabajo_id: null }
+    const ev = (tipo: string, trabajo: number, fecha: string, extra: Record<string, unknown> = {}) => tipo === 'trabajo_recoger'
+      ? { tipo, tabla: 'trabajos', registro_id: String(trabajo), datos: { fecha, ...extra }, ocurrido_en: `${fecha}T10:00:00Z` }
+      : { tipo, tabla: 'trabajo_equipos', registro_id: '1', datos: { trabajo_id: trabajo, fecha, ...extra }, ocurrido_en: `${fecha}T10:00:00Z` }
+    function montarSin(paradas: Record<string, unknown>[], eventos: Record<string, unknown>[], extra: Record<string, unknown> = {}) {
+      const tablas = { ...tablasSalida({ salidas: [{ id: 7, fecha: '2026-12-04', tecnico_id: T1, estado: 'CONFIRMADA', notas: null }], paradas }),
+        trabajo_equipos: [], servicios: [], eventos, ...extra }
+      const f = clienteFalso({ sesionInicial: true, tablas,
+        rpc: async (fn) => fn === 'fn_salida_cerrar' ? { data: 3, error: null, status: 200 } : { data: null, error: { message: fn }, status: 500 },
+        perfil: { nombre: 'Persona ficticia', rol: 'oficina', activo: true } })
+      render(<MemoryRouter initialEntries={['/salidas/7']}><App config={configOk} cliente={f.cliente} /></MemoryRouter>)
+      return { tablas, f }
+    }
+
+    it('recogida ya anotada ese día (sin enlace): no hay aviso y la salida se termina', async () => {
+      const { f } = montarSin([sinEnlace], [ev('trabajo_recoger', 11, '2026-12-04')])
+      await userEvent.setup().click(await screen.findByRole('button', { name: BOTON }))
+      expect(await screen.findByRole('status')).toHaveTextContent('Han llegado 3 equipos al taller')
+      expect(screen.queryByRole('alertdialog')).toBeNull()
+      expect(f.rpc).toHaveBeenCalledWith('fn_salida_cerrar', expect.objectContaining({ p_salida_id: 7 }))
+    })
+
+    it('entrega cerrada atribuible (trabajo ya cerrado) y una recogida pendiente auténtica: solo se avisa la pendiente', async () => {
+      const entrega = { ...parada, id: 71, orden: 2, plan_id: '9001-01-01', trabajo_id: null, accion: 'ENTREGA' }
+      const pendiente = { ...parada, id: 72, orden: 3, plan_id: '9001-02-01', trabajo_id: null, accion: 'RECOGIDA' }
+      montarSin([entrega, pendiente], [ev('trabajo_entregar', 12, '2026-12-04')], {
+        trabajos: [{ id: 11, plan_id: '9001-03-01', estado: 'ABIERTO' }, { id: 12, plan_id: '9001-01-01', estado: 'CERRADO' }] })
+      await userEvent.setup().click(await screen.findByRole('button', { name: BOTON }))
+      const dialogo = await screen.findByRole('alertdialog', { name: 'Confirmar fin de salida' })
+      expect(dialogo).toHaveTextContent('Queda 1 parada sin registrar')
+      expect(dialogo).toHaveTextContent('9001-02-01')
+      expect(dialogo).toHaveTextContent('sin trabajo enlazado: no consta nada registrado de esta visita')
+      expect(dialogo).not.toHaveTextContent('9001-01-01')
+    })
+
+    it('registro de otro día (posterior) no cuenta; «Volver» no llama a nada ni cambia nada', async () => {
+      const { tablas, f } = montarSin([sinEnlace], [ev('trabajo_recoger', 11, '2026-12-05')])
+      const u = userEvent.setup()
+      await u.click(await screen.findByRole('button', { name: BOTON }))
+      const dialogo = await screen.findByRole('alertdialog', { name: 'Confirmar fin de salida' })
+      expect(dialogo).toHaveTextContent('9001-03-01')
+      await u.click(screen.getByRole('button', { name: 'Volver' }))
+      expect(screen.queryByRole('alertdialog')).toBeNull()
+      expect(f.rpc).not.toHaveBeenCalled()
+      expect(tablas.salidas[0].estado).toBe('CONFIRMADA')
+      for (const r of f.from.mock.results) {
+        const q = r.value as Record<string, { mock?: { calls: unknown[] } }>
+        for (const m of ['insert', 'update', 'upsert', 'delete']) expect(q[m]?.mock?.calls.length ?? 0).toBe(0)
+      }
+    })
+
+    it('otra salida el mismo día con el mismo plan: no se atribuye y se avisa', async () => {
+      const otra = { ...parada, id: 80, salida_id: 8, trabajo_id: null }
+      montarSin([sinEnlace, otra], [ev('trabajo_recoger', 11, '2026-12-04')], {
+        salidas: [{ id: 7, fecha: '2026-12-04', tecnico_id: T1, estado: 'CONFIRMADA', notas: null },
+                  { id: 8, fecha: '2026-12-04', tecnico_id: T1, estado: 'PREPARADA', notas: null }] })
+      await userEvent.setup().click(await screen.findByRole('button', { name: BOTON }))
+      expect(await screen.findByRole('alertdialog', { name: 'Confirmar fin de salida' })).toHaveTextContent('9001-03-01')
+    })
+
+    it('si los registros no se pueden leer, no se marca nada como registrado (confirmación sin lista)', async () => {
+      const tablas = { ...tablasSalida({ salidas: [{ id: 7, fecha: '2026-12-04', tecnico_id: T1, estado: 'CONFIRMADA', notas: null }], paradas: [sinEnlace] }),
+        trabajo_equipos: [], servicios: [] }
+      const f = clienteFalso({ sesionInicial: true, tablas, perfil: { nombre: 'Persona ficticia', rol: 'oficina', activo: true } })
+      const from = f.cliente.from.bind(f.cliente)
+      ;(f.cliente as unknown as { from: (t: string) => unknown }).from = (t: string) => t === 'eventos'
+        ? { select: () => { const q = { eq: () => q, in: () => Promise.resolve({ data: null, error: { message: 'sin permiso' } }) }; return q } }
+        : from(t)
+      render(<MemoryRouter initialEntries={['/salidas/7']}><App config={configOk} cliente={f.cliente} /></MemoryRouter>)
+      await userEvent.setup().click(await screen.findByRole('button', { name: BOTON }))
+      const dialogo = await screen.findByRole('alertdialog', { name: 'Confirmar fin de salida' })
+      expect(dialogo).not.toHaveTextContent('Queda 0')
+      expect(f.rpc).not.toHaveBeenCalled()
+    })
+  })
 })
+

@@ -60,6 +60,8 @@ describe('#374 · PC B-2 (oficina y administración)', () => {
       expect(fila).toHaveTextContent('En el cliente')
       // Un número de fábrica también sin guion: «fic902» encuentra FIC-902.
       const campo = screen.getByRole('searchbox', { name: 'Buscar' })
+      // En PC sí se anuncia la búsqueda por serie o pegatina.
+      expect(campo).toHaveAttribute('placeholder', 'Nº de serie, pegatina KO, plan, cliente, centro o modelo')
       await userEvent.clear(campo)
       await userEvent.type(campo, 'fic902')
       await waitFor(() => expect(screen.getByText('1 de 8 filas')).toBeInTheDocument())
@@ -180,6 +182,13 @@ describe('#374 · en el móvil no cambia nada (dictamen R13 sobre 0e9d9a5)', () 
     it(`${rol} · Equipos en el móvil busca como siempre (sin pegatina exacta ni serie compacta)`, async () => {
       montar('/equipos', rol)
       const campo = await screen.findByRole('searchbox', { name: 'Buscar' })
+      // Etiqueta y texto de siempre: no anuncia la pegatina KO.
+      expect(campo).toHaveAttribute('placeholder', 'Plan, cliente, centro, población, modelo o nº de serie')
+      expect(campo).not.toHaveAttribute('placeholder', expect.stringContaining('pegatina'))
+      // Comportamiento de siempre: una pegatina suelta («ko 7») no se interpreta.
+      await userEvent.type(campo, 'ko 7')
+      await waitFor(() => expect(screen.queryByText(/KO-00007/)).toBeNull())
+      await userEvent.clear(campo)
       await userEvent.type(campo, 'fic902')
       await waitFor(() => expect(screen.queryByText(/FIC-902/)).toBeNull())
       await userEvent.clear(campo)

@@ -167,7 +167,9 @@ export function Equipos({ cliente, perfil }: { cliente: SupabaseClient; perfil: 
           </label>
         )}
         <label className="buscar">Buscar
-          <input type="search" placeholder="Nº de serie, pegatina KO, plan, cliente, centro o modelo" value={filtro.texto}
+          <input type="search" value={filtro.texto}
+            // #374: solo el PC anuncia (y hace) la búsqueda por serie o pegatina; en el móvil, el texto de siempre.
+            placeholder={pc ? 'Nº de serie, pegatina KO, plan, cliente, centro o modelo' : 'Plan, cliente, centro, población, modelo o nº de serie'}
             onChange={(e) => poner('buscar', e.target.value)} />
         </label>
         {filtro.sinTecnico && <Insignia tono="marca">Solo trabajos sin técnico</Insignia>}

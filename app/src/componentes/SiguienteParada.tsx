@@ -3,7 +3,7 @@
 import { Link } from 'react-router-dom'
 import { enlaceMapas, enlaceTelefono, hoyEnEspana, leerCopia, type Accion, type Parada } from '../lib/ruta'
 import type { Anotacion } from '../lib/cola/tipos'
-import { enlaceConsulta, saltoTrasConfirmar, type ContextoSalto } from '../lib/siguienteParada'
+import { anotadaEnCola, enlaceConsulta, saltoTrasConfirmar, type ContextoSalto } from '../lib/siguienteParada'
 import { Icono } from './ui/Icono'
 
 const ACCION: Record<Accion, string> = {
@@ -54,7 +54,6 @@ export function SiguienteParada({ paradas, fecha, ...ctx }: { paradas: readonly 
 export function SaltoTrasConfirmar({ usuarioId, confirmadaId, anotaciones }: { usuarioId: string; confirmadaId: number | null; anotaciones: readonly Anotacion[] }) {
   const ruta = leerCopia(usuarioId, hoyEnEspana())
   if (!ruta || confirmadaId == null) return null
-  const anotada = (p: { trabajo_id: number | null }) => anotaciones.some((x) => (x.operacion === 'trabajo_recoger' || x.operacion === 'trabajo_entregar')
-    && x.estado === 'PENDIENTE' && p.trabajo_id != null && Number(x.args.trabajo_id) === p.trabajo_id)
+  const anotada = anotadaEnCola(anotaciones)
   return <SiguienteParada paradas={ruta.paradas} fecha={ruta.fecha} confirmadaId={confirmadaId} confirmacion="efectiva" anotada={anotada} />
 }

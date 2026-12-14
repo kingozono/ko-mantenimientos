@@ -73,3 +73,18 @@ export function enlaceConsulta(direccion: string): string | null {
   return d ? `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(d)}` : null
 }
 export { enlaceTelefono }
+
+/** Operación de la cola que corresponde a cada acción: una recogida solo se anota con `trabajo_recoger` y una entrega solo
+ *  con `trabajo_entregar`. Una entrega pendiente del mismo trabajo NO es una recogida anotada (P2-1 de la revisión de #416). */
+const OPERACION_DE_ACCION: Partial<Record<string, string>> = { RECOGIDA: 'trabajo_recoger', ENTREGA: 'trabajo_entregar' }
+
+type AnotacionMinima = { operacion: string; estado: string; args: Record<string, unknown> }
+
+/** ¿Hay una operación de ESTA parada (acción y trabajo) anotada en el móvil y aún sin enviar? Solo recogida y entrega. */
+export function anotadaEnCola(anotaciones: readonly AnotacionMinima[]): (p: { accion: string; trabajo_id: number | null }) => boolean {
+  return (p) => {
+    const operacion = OPERACION_DE_ACCION[p.accion]
+    return operacion !== undefined && p.trabajo_id != null
+      && anotaciones.some((x) => x.operacion === operacion && x.estado === 'PENDIENTE' && Number(x.args.trabajo_id) === p.trabajo_id)
+  }
+}

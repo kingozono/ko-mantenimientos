@@ -345,7 +345,7 @@ describe('Equipos · filas de un trabajo sin plan (#403)', () => {
     expect(within(suya).getByRole('link', { name: 'Reparación 95' })).toHaveAttribute('href', '/taller')
   })
 
-  it.each(['oficina', 'tecnico'])('%s · equipo en un trabajo que el perfil no ve (#412, caso 29): no se dice «Sin plan de mantenimiento»; la celda queda sin plan', async (rol) => {
+  it.each(['oficina', 'tecnico'])('%s · equipo en un trabajo que el perfil no ve (#412, caso 29): dice «Plan no visible», no «Sin plan de mantenimiento»', async (rol) => {
     // Como lo da la base: sin trabajo ni plan (no se ven), con su ubicación y su centro.
     const t = tablas()
     const base = (t.v_equipos_situacion as Record<string, unknown>[])[0]
@@ -357,7 +357,7 @@ describe('Equipos · filas de un trabajo sin plan (#403)', () => {
     const tr = await filaDe('Generador ficticio N · nº FIC-960')
     const celdas = within(tr).getAllByRole('cell')
     expect(tr).not.toHaveTextContent('Sin plan de mantenimiento')
-    expect(celdas[4]).toHaveTextContent(/^Cliente ficticio 9003 · Centro ficticio 03$/)        // su centro, y nada sobre el plan
+    expect(celdas[4]).toHaveTextContent(/^Plan no visible\s+Cliente ficticio 9003 · Centro ficticio 03$/)
     expect(within(tr).queryAllByRole('link')).toEqual([])
     expect(tr).not.toHaveTextContent(/null|undefined/)
     // El que de verdad no tiene plan (trabajo a la vista) sigue diciéndolo.

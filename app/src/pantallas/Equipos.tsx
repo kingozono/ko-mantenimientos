@@ -233,8 +233,8 @@ export function Equipos({ cliente, perfil }: { cliente: SupabaseClient; perfil: 
                         <td data-etiqueta="Plan · cliente">
                           <span className="valor">
                             {/* Sin plan Y con el trabajo a la vista: de verdad no tiene plan. Si el equipo está en un trabajo que este
-                                perfil no ve (#412, caso 29), no se sabe si lo tiene: no se afirma nada, la celda queda sin plan. */}
-                            {!f.plan_id ? (f.trabajo_visible ? <span className="suave">{TEXTO_SIN_PLAN}</span> : null)
+                                perfil no ve (#412, caso 29), su plan tampoco se ve: se dice eso, no que no tenga plan. */}
+                            {!f.plan_id ? <span className="suave">{f.trabajo_visible ? TEXTO_SIN_PLAN : 'Plan no visible'}</span>
                               : tecnico ? <span className="mono">{f.plan_id}</span> : <Link className="mono" to={`/planes/${f.plan_id}`}>{f.plan_id}</Link>}
                             {' '}{f.cliente}{f.centro ? <span className="suave"> · {f.centro}</span> : null}
                           </span>

@@ -100,7 +100,7 @@ function TallerTablero({ cliente, rol, params, setParams }: {
       {filas === null ? <p className="suave">Cargando el taller…</p>
         : !Array.isArray(filas) ? <p className="error" role="alert">No se ha podido leer el taller: {filas.error}</p>
         : porEntregar && cuantos === 0 ? <p>No hay nada terminado por entregar.</p>
-        : <TableroTaller filas={filas} zona="" tecnico={false} oficina columna={porEntregar ? 'entregar' : undefined} />}
+        : <TableroTaller filas={filas} zona="" tecnico={false} oficina columna={porEntregar ? 'entregar' : undefined} cliente={cliente} />}
       <p className="suave pequeno">
         {porEntregar ? `${COLUMNAS.find((c) => c.clave === 'entregar')!.ayuda}. ` : ''}Para ver cada equipo, <Link to="/equipos">Equipos</Link>.
       </p>

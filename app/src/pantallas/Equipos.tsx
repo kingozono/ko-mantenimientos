@@ -179,7 +179,7 @@ export function Equipos({ cliente, perfil }: { cliente: SupabaseClient; perfil: 
 
       {filas === null ? <p className="suave">Cargando los equipos…</p>
         : !Array.isArray(filas) ? <p className="error" role="alert">No se han podido leer los equipos: {filas.error}</p>
-        : tablero ? <TableroTaller filas={visibles} zona={zona} tecnico={tecnico} oficina={oficina} />
+        : tablero ? <TableroTaller filas={visibles} zona={zona} tecnico={tecnico} oficina={oficina} cliente={cliente} veTodasLasSalidas={!tecnico} />
         : (
           <>
             <p className="suave" aria-live="polite">

@@ -8,7 +8,7 @@ export const MENSAJES = {
   sinConexion: 'No hay conexión con el servidor. Comprueba la cobertura o el wifi e inténtalo de nuevo.',
   demasiados: 'Demasiados intentos seguidos. Espera un minuto y vuelve a probar.',
   sinConfirmar: 'Esta cuenta aún no está activada. Pide a administración que la active.',
-  sinPerfil: 'Tu cuenta no tiene acceso a KO-MTO. Pídeselo a administración.',
+  sinPerfil: 'Tu cuenta no tiene acceso a SAT-KO. Pídeselo a administración.',
   googleCancelado: 'Has cancelado la entrada con Google.',
   googleSinTerminar: 'No se ha podido terminar la entrada con Google. Vuelve a intentarlo desde este mismo navegador.',
   faltanDatos: 'Escribe el email y la contraseña.',

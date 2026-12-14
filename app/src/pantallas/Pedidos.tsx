@@ -116,7 +116,7 @@ export function PrepararPedidos({ cliente, perfil }: { cliente: SupabaseClient; 
     <section className="pedidos">
       <p className="suave pequeno"><Link to="/vencimientos">← Vencimientos</Link></p>
       <TituloSeccion etiqueta="Pedidos para el ERP" titulo="Preparar pedidos"
-        sub="Un pedido por plan: se abre su trabajo y se genera el fichero para importar en el ERP. El precio propuesto es neto (con el descuento del cliente): el del último pedido de KO-MTO al cliente o, si no hay, el neto del último albarán del ERP." />
+        sub="Un pedido por plan: se abre su trabajo y se genera el fichero para importar en el ERP. El precio propuesto es neto (con el descuento del cliente): el del último pedido de SAT-KO al cliente o, si no hay, el neto del último albarán del ERP." />
       {sinConfirmar && (
         <p className="aviso-linea" role="status">
           Hay una preparación sin confirmar (no llegó la respuesta). Los datos quedan fijos hasta saber si se hizo:

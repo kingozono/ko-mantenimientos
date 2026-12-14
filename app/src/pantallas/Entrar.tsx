@@ -80,7 +80,7 @@ export function Entrar({ aviso }: { aviso?: string }) {
     <main className="centrado">
       <form className="tarjeta formulario" onSubmit={enviar} noValidate>
         <img className="entrar-logo" src={logo} alt="King Ozono" width={227} height={44} />
-        <h1>KO-MTO</h1>
+        <h1>KO-SERVICES · SAT-KO</h1>
         <p className="suave">Entra con tu cuenta de Google de King Ozono (@kingozono.com).</p>
         {pendientesOtros > 0 && (
           <p className="aviso-linea" role="status">

@@ -51,11 +51,11 @@ describe('Entrar con Google', () => {
     expect(window.location.search).toBe('')
   })
 
-  it('cuenta de Google sin perfil en KO-MTO: mensaje claro y se cierra la sesión', async () => {
+  it('cuenta de Google sin perfil en SAT-KO: mensaje claro y se cierra la sesión', async () => {
     volverDeGoogle('/?code=codigo-ficticio')
     const f = clienteFalso({ perfil: null })
     montar(f)
-    expect(await screen.findByRole('alert')).toHaveTextContent('Tu cuenta no tiene acceso a KO-MTO. Pídeselo a administración.')
+    expect(await screen.findByRole('alert')).toHaveTextContent('Tu cuenta no tiene acceso a SAT-KO. Pídeselo a administración.')
     await waitFor(() => expect(f.auth.signOut).toHaveBeenCalledWith({ scope: 'local' }))
     expect(screen.getByRole('button', { name: 'Entrar con Google' })).toBeInTheDocument()
   })

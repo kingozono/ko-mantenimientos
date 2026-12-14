@@ -19,7 +19,7 @@ export function Marco({ franja, derecha, oficina = false, tecnico = false, campo
       <header className="cabecera">
         <span className="marca">
           <img src={logo} alt="King Ozono" width={175} height={34} />
-          <span className="marca-app">KO-MTO</span>
+          <span className="marca-app">SAT-KO</span>
         </span>
         <nav ref={nav} aria-label="Principal">
           {/* Los enlaces los declara cada pantalla en app/src/rutas/<pantalla>.tsx. */}

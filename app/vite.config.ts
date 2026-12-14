@@ -50,9 +50,9 @@ export default defineConfig({
       registerType: 'prompt',
       includeAssets: ['icono.svg'],
       manifest: {
-        name: 'KO-MTO · Mantenimientos',
-        short_name: 'KO-MTO',
-        description: 'Mantenimientos de equipos de ozono',
+        name: 'SAT-KO · Servicio de Asistencia Técnica',
+        short_name: 'SAT-KO',
+        description: 'Servicio de Asistencia Técnica de King-Ozono',
         lang: 'es',
         start_url: '/',
         scope: '/',

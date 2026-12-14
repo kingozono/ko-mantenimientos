@@ -6,7 +6,7 @@ import type { Parada } from '../lib/ruta'
 
 const par = (id: number, orden: number, o: Partial<Parada> = {}): Parada => ({
   id, salida_id: 1, orden, plan_id: `9001-0${id}-01`, trabajo_id: id * 10, accion: 'RECOGIDA', confirmacion: 'CONFIRMADA', cita_hora: '10:00:00', notas: null,
-  cliente: `Cliente 9001-0${id}`, centro: `9001-0${id}-01`, direccion: `Calle de Prueba, ${id} · Zona 9001`, telefono: '000 000 001', telefono_movil: '600 000 001',
+  cliente: `Cliente 9001-0${id}`, centro: `9001-0${id}-01`, direccion: `Calle de Prueba, ${id} · Zona 9001`, telefono: '000 000 001', telefono_movil: '055 000 001',
   contacto: null, equipos: null, trabajos: [{ id: id * 10, tipo: 'MANTENIMIENTO', progreso: { recogidos: 0, entregados: 0, por_entregar: 0, previstos: 3 } }], ...o })
 const ver = (paradas: Parada[], extra: object = {}) => render(<MemoryRouter><SiguienteParada paradas={paradas} fecha="2026-12-14" confirmadaId={1} confirmacion="efectiva" {...extra} /></MemoryRouter>)
 
@@ -17,7 +17,7 @@ describe('SiguienteParada', () => {
     expect(screen.getByRole('link', { name: /Navegar/ }).getAttribute('href')).toContain('/maps/dir/')
     expect(screen.getByRole('link', { name: 'Ver mapa' }).getAttribute('href')).toContain('/maps/search/')
     expect(screen.getByRole('link', { name: /Llamar$/ }).getAttribute('href')).toBe('tel:000000001')
-    expect(screen.getByRole('link', { name: 'Llamar al móvil' }).getAttribute('href')).toBe('tel:600000001')
+    expect(screen.getByRole('link', { name: 'Llamar al móvil' }).getAttribute('href')).toBe('tel:055000001')
     expect(screen.queryAllByRole('button')).toHaveLength(0)
   })
   it('sin confirmación efectiva no pinta nada', () => {

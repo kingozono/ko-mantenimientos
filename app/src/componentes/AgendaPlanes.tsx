@@ -87,6 +87,13 @@ export function AgendaPlanes({ cliente, filas, anio, hoy, vista, periodo, alEleg
           entra{agenda.inactivos === 1 ? '' : 'n'} en la previsión; se consulta{agenda.inactivos === 1 ? '' : 'n'} en «Lista».
         </p>
       )}
+      {/* #403: no debería haber filas sin plan (la vista da una por plan); si llega alguna, no se pierde en silencio. */}
+      {agenda.sinPlan > 0 && (
+        <p className="suave pequeno">
+          {agenda.sinPlan === 1 ? '1 fila sin plan de mantenimiento no entra' : `${agenda.sinPlan} filas sin plan de mantenimiento no entran`} en
+          la previsión.
+        </p>
+      )}
       {movido && vista === 'meses' && <Sugerencias cliente={cliente} agenda={agenda} hoy={hoy} mover={movido} />}
       <ul className={`agenda-tarjetas ${vista}`} aria-label={vista === 'meses' ? `Meses de ${anio}` : `Trimestres de ${anio}`}>
         {periodos.map((p, i) => {

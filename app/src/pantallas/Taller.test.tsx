@@ -190,8 +190,11 @@ describe('Taller', () => {
     // PC: ≥1024 px (lib/pantalla.ts)
     beforeEach(() => { vi.stubGlobal('matchMedia', (q: string) => ({ matches: q.includes('1024'), media: q, addEventListener() {}, removeEventListener() {} })) })
     afterEach(() => { vi.unstubAllGlobals() })
+    // En PC los trabajos salen plegados: se despliegan todos para ver sus equipos.
+    const desplegar = async () => { await userEvent.click(await screen.findByRole('button', { name: 'Desplegar todo' })) }
     it('modelo y serie en negrita; sin serie, solo el modelo; bloque «N equipos sin identificar»; estado visible', async () => {
       montar()
+      await desplegar()
       const t61 = await screen.findByRole('article', { name: 'Trabajo 61' })
       const conSerie = fila(t61, 'Generador ficticio A · nº FIC-0001')
       expect(within(conSerie).getByText('Generador ficticio A · nº FIC-0001').tagName).toBe('STRONG')
@@ -203,6 +206,7 @@ describe('Taller', () => {
 
     it('una fila de acciones: Mediciones y ajustes, Dejar pendiente y Terminado, en ese orden (también con el teclado)', async () => {
       montar()
+      await desplegar()
       const f1 = fila(await screen.findByRole('article', { name: 'Trabajo 61' }), 'Generador ficticio A · nº FIC-0001')
       const acciones = f1.querySelector('.acciones-fila-taller') as HTMLElement
       expect(within(acciones).getAllByRole('button').map((b) => b.textContent)).toEqual(['Mediciones y ajustes', 'Dejar pendiente', 'Terminado'])
@@ -220,6 +224,7 @@ describe('Taller', () => {
 
     it('el panel se abre debajo con la ayuda fija de conexión (no es un error) y se cierra; «Dejar pendiente» abre su formulario debajo', async () => {
       montar()
+      await desplegar()
       const f1 = fila(await screen.findByRole('article', { name: 'Trabajo 61' }), 'Generador ficticio A · nº FIC-0001')
       const u = userEvent.setup()
       const boton = within(f1).getByRole('button', { name: /Mediciones y ajustes/ })
@@ -233,6 +238,56 @@ describe('Taller', () => {
       await u.click(within(f1).getByRole('button', { name: 'Dejar pendiente' }))
       expect(within(f1).getByRole('form', { name: 'Dejar pendiente' })).toBeInTheDocument()
       expect(within(f1).getByRole('button', { name: /Mediciones y ajustes/ })).toBeInTheDocument()
+    })
+
+    it('cifras arriba (clientes, centros, equipos en el taller, terminados, por terminar, de camino)', async () => {
+      montar()
+      const cifras = await screen.findByLabelText('Resumen del taller')
+      const valor = (texto: string) => within(cifras).getByText(texto).parentElement!.querySelector('dd')!.textContent
+      expect([valor('Clientes'), valor('Centros'), valor('Equipos en el taller'), valor('Terminados'), valor('Por terminar'), valor('De camino')])
+        .toEqual(['1', '3', '7', '3', '4', '1'])
+    })
+
+    it('los trabajos salen plegados; pinchar en el trabajo despliega sus equipos y volver a pinchar los pliega; los botones del trabajo se ven plegado', async () => {
+      montar()
+      const t62 = await screen.findByRole('article', { name: 'Trabajo 62' })
+      expect(within(t62).queryByRole('listitem')).toBeNull()                                   // plegado: sin equipos
+      expect(within(t62).getByRole('link', { name: 'Entregar trabajo 62' })).toBeInTheDocument() // pero con su «Entregar»
+      expect(t62).toHaveTextContent('3 por terminar')
+      const u = userEvent.setup()
+      const cabecera = within(t62).getByRole('button', { name: /trabajo 62/ })
+      expect(cabecera).toHaveAttribute('aria-expanded', 'false')
+      await u.click(cabecera)
+      expect(cabecera).toHaveAttribute('aria-expanded', 'true')
+      expect(within(t62).getAllByRole('listitem')).toHaveLength(3)
+      await u.click(cabecera)
+      expect(within(t62).queryByRole('listitem')).toBeNull()
+    })
+
+    it('Desplegar todo / Plegar todo y filtros Por terminar / Por entregar', async () => {
+      montar()
+      const u = userEvent.setup()
+      await u.click(await screen.findByRole('button', { name: 'Desplegar todo' }))
+      expect(within(trabajo(61)).getAllByRole('listitem').length).toBeGreaterThan(0)
+      await u.click(screen.getByRole('button', { name: 'Plegar todo' }))
+      expect(within(trabajo(61)).queryByRole('listitem')).toBeNull()
+      expect(screen.getByRole('button', { name: 'Todos (3)' })).toHaveAttribute('aria-pressed', 'true')
+      await u.click(screen.getByRole('button', { name: 'Por terminar (2)' }))
+      expect(screen.getByRole('article', { name: 'Trabajo 61' })).toBeInTheDocument()
+      expect(screen.queryByRole('article', { name: 'Trabajo 63' })).toBeNull()
+      await u.click(screen.getByRole('button', { name: 'Por entregar (2)' }))
+      expect(screen.queryByRole('article', { name: 'Trabajo 61' })).toBeNull()
+      expect(screen.getByRole('article', { name: 'Trabajo 63' })).toBeInTheDocument()
+    })
+
+    it('con una anotación sin enviar, el trabajo plegado lo avisa', async () => {
+      const { almacen } = montar()
+      const u = userEvent.setup()
+      await u.click(await screen.findByRole('button', { name: 'Desplegar todo' }))
+      await u.click(within(fila(trabajo(61), 'Generador ficticio A · nº FIC-0001')).getByRole('button', { name: 'Terminado' }))
+      await waitFor(async () => expect((await almacen.todas()).length).toBe(1))
+      await u.click(screen.getByRole('button', { name: 'Plegar todo' }))
+      expect(trabajo(61)).toHaveTextContent('1 anotación sin enviar')
     })
   })
 

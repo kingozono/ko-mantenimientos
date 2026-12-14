@@ -19,3 +19,14 @@
 .fila-taller-pc .acciones-fila-taller .boton-grande { order: 0; width: auto; min-height: 44px; font-size: 1rem; }
 .fila-taller-pc .acciones-fila-taller .separador-acciones { display: block; flex: 1 1 auto; }
 .ayuda-conexion { margin: 0 0 0.5rem; font-size: 0.875rem; color: var(--color-suave); }
+
+/* Taller en PC: cifras arriba, filtros y trabajos plegables (el detalle de equipos se despliega al pinchar). */
+.taller .cifras { display: grid; grid-template-columns: repeat(auto-fit, minmax(130px, 1fr)); gap: var(--esp-3); margin: var(--esp-3) 0; }
+.taller-filtros { display: flex; flex-wrap: wrap; align-items: center; gap: var(--esp-2); margin: 0 0 var(--esp-3); }
+.taller-filtros button { min-height: 40px; }
+.taller-filtros .separador-acciones { flex: 1 1 auto; }
+.trabajo-taller-pc h2 { margin: 0; }
+.trabajo-taller-pc .cabecera-trabajo { all: unset; cursor: pointer; display: inline-flex; align-items: center; gap: 0.5rem; font-weight: var(--peso-titulo, 600); font-size: 1.05rem; border-radius: 8px; padding: 0.15rem 0.35rem; margin-left: -0.35rem; }
+.trabajo-taller-pc .cabecera-trabajo:hover { background: var(--color-fondo); }
+.trabajo-taller-pc .cabecera-trabajo:focus-visible { outline: 3px solid var(--color-accion); outline-offset: 2px; }
+.trabajo-taller-pc .chevron { width: 1rem; color: var(--color-suave); }

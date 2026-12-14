@@ -76,6 +76,21 @@ export async function cargarTaller(cliente: SupabaseClient): Promise<TrabajoTall
     .sort((a, b) => Number(b.porHacer > 0) - Number(a.porHacer > 0) || compararPlan(a.plan_id, b.plan_id) || a.trabajo_id - b.trabajo_id)
 }
 
+/** Cifras del taller para la cabecera (PC): clientes y centros distintos, y equipos (unidades, no filas). «En el taller»
+ *  son los que ya han llegado (no los recogidos que vienen de camino): terminados + por terminar. */
+export function resumenTaller(trabajos: TrabajoTaller[]) {
+  const uds = (sit: Situacion[]) => trabajos.reduce((n, t) => n + t.filas.filter((f) => sit.includes(f.situacion)).reduce((m, f) => m + f.cantidad, 0), 0)
+  const terminados = uds(['TERMINADO'])
+  const porTerminar = uds(['EN_TALLER', 'PARCIAL'])
+  return {
+    clientes: new Set(trabajos.map((t) => t.cliente)).size,
+    centros: new Set(trabajos.map((t) => `${t.cliente}|${t.centro}`)).size,
+    trabajos: trabajos.length,
+    enTaller: terminados + porTerminar, terminados, porTerminar,
+    deCamino: uds(['RECOGIDO']),
+  }
+}
+
 /** #359 (P1-02): recogidos sin salida en curso que los traiga (vista v_recogidos_sin_salida). Si el servidor aún no
  *  tiene la vista, o no se puede leer, no se marca nada: el taller sigue viendo «Recibir en taller» como hasta ahora. */
 async function recogidosSinSalida(cliente: SupabaseClient, ids: number[]): Promise<Map<number, 'TRAS_CIERRE' | 'SIN_SALIDA'>> {

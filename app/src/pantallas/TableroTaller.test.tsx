@@ -9,7 +9,7 @@ import { clienteFalso } from '../pruebas/clienteFalso'
 import { tablasPaneles } from '../pruebas/panelesFicticios'
 import { CENTROS, VISTA, ZONAS } from '../pruebas/vencimientosFicticios'
 import { columnaDe, tarjetas } from './TableroTaller'
-import { cuandoRelativo, diaCorto, leerFechasTablero, trabajoDeParada } from '../lib/fechasTrabajo'
+import { LOTE, cuandoRelativo, diaCorto, diaValido, leerFechasTablero, trabajoDeParada, type TrabajoTablero } from '../lib/fechasTrabajo'
 import type { FilaEquipo } from '../lib/paneles'
 
 const configOk = { ok: true as const, url: 'https://ejemplo.supabase.co', clave: 'sb_publishable_ficticia' }
@@ -86,13 +86,26 @@ describe('Fechas de los trabajos (lib/fechasTrabajo)', () => {
       .toEqual(['hoy', 'ayer', 'mañana', 'hace 4 días', 'en 3 días'])
   })
 
-  it('una parada es del trabajo que lleva anotado; sin anotar, del único trabajo en marcha de su plan; con dos, de ninguno', () => {
-    const enMarcha = new Set([81, 82, 90])
-    const porPlan = new Map([['9001-01-01', new Set([81, 82])], ['9001-02-01', new Set([90])]])
-    expect(trabajoDeParada({ trabajo_id: 82, plan_id: '9001-01-01' }, porPlan, enMarcha)).toBe(82)
-    expect(trabajoDeParada({ trabajo_id: null, plan_id: '9001-02-01' }, porPlan, enMarcha)).toBe(90)
-    expect(trabajoDeParada({ trabajo_id: null, plan_id: '9001-01-01' }, porPlan, enMarcha)).toBeNull()
-    expect(trabajoDeParada({ trabajo_id: 5, plan_id: '9001-01-01' }, porPlan, enMarcha)).toBeNull()   // de un trabajo que no está en el tablero
+  const T = (trabajo_id: number, plan_id: string | null, porRecoger = true, porEntregar = true): TrabajoTablero => ({ trabajo_id, plan_id, porRecoger, porEntregar })
+
+  it('una parada es del trabajo que lleva anotado; sin anotar, solo del único trabajo en marcha de su plan que tenga algo que recoger o entregar', () => {
+    const enMarcha = new Set([81, 82, 90, 92])
+    const porPlan = new Map([['9001-01-01', [T(81, '9001-01-01'), T(82, '9001-01-01')]], ['9001-02-01', [T(90, '9001-02-01')]],
+      ['9001-04-01', [T(92, '9001-04-01', false, true)]]])
+    expect(trabajoDeParada({ trabajo_id: 82, plan_id: '9001-01-01' }, 'ENTREGA', porPlan, enMarcha)).toBe(82)
+    expect(trabajoDeParada({ trabajo_id: null, plan_id: '9001-02-01' }, 'RECOGIDA', porPlan, enMarcha)).toBe(90)
+    expect(trabajoDeParada({ trabajo_id: null, plan_id: '9001-01-01' }, 'ENTREGA', porPlan, enMarcha)).toBe('duda')     // dos trabajos del plan
+    expect(trabajoDeParada({ trabajo_id: null, plan_id: '9001-04-01' }, 'ENTREGA', porPlan, enMarcha)).toBe(92)
+    expect(trabajoDeParada({ trabajo_id: null, plan_id: '9001-04-01' }, 'RECOGIDA', porPlan, enMarcha)).toBe('duda')    // el único no tiene nada por recoger
+    expect(trabajoDeParada({ trabajo_id: 5, plan_id: '9001-01-01' }, 'ENTREGA', porPlan, enMarcha)).toBeNull()          // de un trabajo que no está en el tablero
+    expect(trabajoDeParada({ trabajo_id: null, plan_id: '9001-09-01' }, 'ENTREGA', porPlan, enMarcha)).toBeNull()       // plan sin trabajos en el tablero
+    expect(trabajoDeParada({ trabajo_id: null, plan_id: null }, 'ENTREGA', porPlan, enMarcha)).toBeNull()
+  })
+
+  it('diaValido: día de España de fechas e instantes; lo que no es una fecha da null y nunca lanza', () => {
+    expect(diaValido('2026-12-14')).toBe('2026-12-14')
+    expect(diaValido('2026-12-10T23:30:00Z')).toBe('2026-12-11')
+    for (const malo of [null, undefined, '', 'ayer', '2026-13-40', '2026-02-31', '2026-12-14Tmal', 20261214, {}]) expect(diaValido(malo)).toBeNull()
   })
 
   const TABLAS = {
@@ -116,7 +129,7 @@ describe('Fechas de los trabajos (lib/fechasTrabajo)', () => {
       { id: 4, tipo: 'trabajo_recoger', tabla: 'trabajos', registro_id: '500', ocurrido_en: '2026-12-12T10:00:00Z' },   // otro trabajo
     ],
   }
-  const TRABAJOS = [{ trabajo_id: 81, plan_id: '9001-01-01' }, { trabajo_id: 90, plan_id: '9001-02-01' }, { trabajo_id: 91, plan_id: '9001-03-01' }]
+  const TRABAJOS = [T(81, '9001-01-01'), T(90, '9001-02-01'), T(91, '9001-03-01')]
 
   it('previstas de las salidas activas (la más próxima) y última recogida; aplazadas, canceladas, cerradas y anuladas no cuentan', async () => {
     const { cliente } = clienteFalso({ sesionInicial: true, tablas: TABLAS })
@@ -130,9 +143,56 @@ describe('Fechas de los trabajos (lib/fechasTrabajo)', () => {
   it('si las salidas no se pueden leer, no hay previstas (ni «sin salida»); solo lecturas', async () => {
     const f = clienteFalso({ sesionInicial: true, tablas: TABLAS, errorTabla: 'permiso denegado' })
     const r = await leerFechasTablero(f.cliente, TRABAJOS)
-    expect(r).toEqual({ previstas: false, porTrabajo: new Map() })
+    const nada = { previstas: false, porTrabajo: new Map(), sinAsignar: { recogida: new Set(), entrega: new Set() } }
+    expect(r).toEqual(nada)
     expect(f.rpc).not.toHaveBeenCalled()
-    expect(await leerFechasTablero(f.cliente, [])).toEqual({ previstas: false, porTrabajo: new Map() })
+    expect(await leerFechasTablero(f.cliente, [])).toEqual(nada)
+  })
+
+  it('parada sin trabajo anotado y dos trabajos del mismo plan: no se asigna y los dos quedan como «no se sabe» para esa acción', async () => {
+    const tablas = { salidas: [{ id: 1, fecha: '2026-12-16', estado: 'PREPARADA' }],
+      paradas: [{ id: 1, salida_id: 1, plan_id: '9001-01-01', trabajo_id: null, accion: 'ENTREGA', confirmacion: 'PENDIENTE' }], eventos: [] }
+    const r = await leerFechasTablero(clienteFalso({ sesionInicial: true, tablas }).cliente, [T(81, '9001-01-01'), T(82, '9001-01-01'), T(90, '9001-02-01')])
+    expect(r.previstas).toBe(true)
+    expect(r.porTrabajo.size).toBe(0)
+    expect([...r.sinAsignar.entrega].sort()).toEqual([81, 82])
+    expect(r.sinAsignar.recogida.size).toBe(0)
+  })
+
+  it('fechas no válidas en la base: se ignoran sin romper la lectura', async () => {
+    const tablas = {
+      salidas: [{ id: 1, fecha: 'mal', estado: 'PREPARADA' }, { id: 2, fecha: '2026-12-18', estado: 'CONFIRMADA' }],
+      paradas: [{ id: 1, salida_id: 1, plan_id: '9001-01-01', trabajo_id: 81, accion: 'ENTREGA', confirmacion: 'PENDIENTE' },
+        { id: 2, salida_id: 2, plan_id: '9001-02-01', trabajo_id: 90, accion: 'RECOGIDA', confirmacion: 'PENDIENTE' }],
+      eventos: [{ id: 1, tipo: 'trabajo_recoger', tabla: 'trabajos', registro_id: '81', ocurrido_en: 'no es una fecha' },
+        { id: 2, tipo: 'trabajo_recoger', tabla: 'trabajos', registro_id: '81', ocurrido_en: null }],
+    }
+    const r = await leerFechasTablero(clienteFalso({ sesionInicial: true, tablas }).cliente, TRABAJOS)
+    expect(r.previstas).toBe(true)
+    expect(r.porTrabajo.get(81)).toBeUndefined()
+    expect(r.porTrabajo.get(90)).toEqual({ recogidaPrevista: '2026-12-18' })
+  })
+
+  it('muchos trabajos y muchas salidas: las consultas van por lotes, ningún `in` pasa del límite', async () => {
+    const n = LOTE * 2 + 5
+    const tablas = {
+      salidas: Array.from({ length: n }, (_, i) => ({ id: i + 1, fecha: '2026-12-16', estado: 'PREPARADA' })),
+      paradas: [{ id: 1, salida_id: n, plan_id: '9001-01-01', trabajo_id: n, accion: 'ENTREGA', confirmacion: 'PENDIENTE' }],
+      eventos: [{ id: 1, tipo: 'trabajo_recoger', tabla: 'trabajos', registro_id: String(n), ocurrido_en: '2026-12-09T10:00:00Z' }],
+    }
+    const f = clienteFalso({ sesionInicial: true, tablas })
+    const tamanos: Record<string, number[]> = {}
+    const original = f.cliente.from.bind(f.cliente)
+    ;(f.cliente as unknown as { from: unknown }).from = (tabla: string) => {
+      const q = original(tabla) as unknown as { in: (c: string, v: unknown[]) => unknown }
+      const en = q.in.bind(q)
+      q.in = (c: string, v: unknown[]) => { (tamanos[`${tabla}.${c}`] ??= []).push(v.length); return en(c, v) }
+      return q
+    }
+    const r = await leerFechasTablero(f.cliente, Array.from({ length: n }, (_, i) => T(i + 1, null)))
+    expect(tamanos['eventos.registro_id']).toEqual([LOTE, LOTE, 5])
+    expect(tamanos['paradas.salida_id']).toEqual([LOTE, LOTE, 5])
+    expect(r.porTrabajo.get(n)).toEqual({ recogido: '2026-12-09', entregaPrevista: '2026-12-16' })    // lo del último lote también llega
   })
 })
 
@@ -156,7 +216,62 @@ describe('Tablero · fechas en las tarjetas', () => {
     expect(listos).toHaveTextContent(/Terminado el 25\/11/)
     expect(listos).not.toHaveTextContent('Sin entrega prevista')
     expect(columna('En el taller, sin terminar')).toHaveTextContent(/Recogido el 20\/11/)
-    expect(screen.queryByText(/desde hace/)).toBeNull()
+    expect(listos).not.toHaveTextContent('desde hace')
+  })
+
+  it('técnico: solo ve sus salidas, así que NO se le dice «Sin entrega prevista» ni «Sin salida prevista»; las fechas que sí ve, sí', async () => {
+    const filas = [...equipos(), { ...(equipos()[0] as Record<string, unknown>), equipo_id: 990, numero_serie: 'FIC-990', situacion: 'EN_CLIENTE', trabajo_id: 81 }]
+    montar('/equipos?vista=tablero', 'tecnico', { v_equipos_situacion: filas,
+      eventos: [{ id: 1, tipo: 'trabajo_recoger', tabla: 'trabajos', registro_id: '81', ocurrido_en: '2026-11-20T10:00:00Z' }] })
+    const g = await screen.findByRole('group', { name: 'Tablero del taller' })
+    expect(await within(columna('En el taller, sin terminar')).findByText(/Recogido el 20\/11/)).toBeInTheDocument()   // las fechas ya se han leído
+    expect(columna('En el taller, listos para entregar')).toHaveTextContent(/Terminado el 25\/11/)
+    expect(g).not.toHaveTextContent('Sin entrega prevista')
+    expect(g).not.toHaveTextContent('Sin salida prevista')
+  })
+
+  it.each(['oficina', 'administracion'] as const)('%s ve todas las salidas: sin ninguna que lo lleve, «Sin entrega prevista» y «Sin salida prevista»', async (rol) => {
+    const filas = [...equipos(), { ...(equipos()[0] as Record<string, unknown>), equipo_id: 990, numero_serie: 'FIC-990', situacion: 'EN_CLIENTE', trabajo_id: 81 }]
+    montar('/equipos?vista=tablero', rol, { v_equipos_situacion: filas })
+    await screen.findByRole('group', { name: 'Tablero del taller' })
+    expect(await within(columna('En el taller, listos para entregar')).findByText('Sin entrega prevista')).toBeInTheDocument()
+    expect(within(columna('En el cliente')).getByText('Sin salida prevista')).toBeInTheDocument()
+  })
+
+  it('oficina: con una parada de entrega de ese plan sin trabajo anotado y dos trabajos del plan, no se dice «Sin entrega prevista» de ninguno', async () => {
+    // El 81 (mantenimiento) y el 82 (reparación) son del mismo plan 9001-01-01; se termina también un equipo del 82.
+    const filas = equipos() as Record<string, unknown>[]
+    filas.push({ ...filas[0], equipo_id: 991, numero_serie: 'FIC-991', situacion: 'TERMINADO', terminado_en: '2026-11-26', trabajo_id: 82, trabajo_tipo: 'REPARACION' })
+    montar('/equipos?vista=tablero', 'oficina', { v_equipos_situacion: filas,
+      salidas: [{ id: 1, fecha: '2026-12-16', estado: 'PREPARADA' }],
+      paradas: [{ id: 1, salida_id: 1, plan_id: '9001-01-01', trabajo_id: null, accion: 'ENTREGA', confirmacion: 'PENDIENTE' }],
+      eventos: [{ id: 1, tipo: 'trabajo_recoger', tabla: 'trabajos', registro_id: '81', ocurrido_en: '2026-11-20T10:00:00Z' }] })
+    await screen.findByRole('group', { name: 'Tablero del taller' })
+    await within(columna('En el taller, sin terminar')).findByText(/Recogido el 20\/11/)                                  // las fechas ya se han leído
+    const listos = columna('En el taller, listos para entregar')
+    expect(within(listos).getAllByRole('listitem')).toHaveLength(2)
+    expect(listos).not.toHaveTextContent('Sin entrega prevista')
+    expect(listos).not.toHaveTextContent('Entrega prevista')                                                              // tampoco se le pone la fecha a ninguno
+  })
+
+  it('sin fecha de lo ya hecho, queda la leyenda de siempre «desde hace N días»; con fecha, no se repite', async () => {
+    montar('/equipos?vista=tablero', 'oficina', { v_equipos_situacion: equipos(),
+      eventos: [{ id: 1, tipo: 'trabajo_recoger', tabla: 'trabajos', registro_id: '82', ocurrido_en: '2026-11-27T10:00:00Z' }] })
+    await screen.findByRole('group', { name: 'Tablero del taller' })
+    await within(columna('Recogido, de camino')).findByText(/Recogido el 27\/11/)
+    // El 81 está en el taller sin recogida registrada (lo trajo el cliente): no hay fecha, se dice desde cuándo.
+    expect(columna('En el taller, sin terminar')).toHaveTextContent('desde hace 3 días')
+    expect(columna('Recogido, de camino')).not.toHaveTextContent('desde hace')
+    expect(columna('En el taller, listos para entregar')).not.toHaveTextContent('desde hace')                             // tiene «Terminado el»
+  })
+
+  it('fechas no válidas en las filas: el tablero se pinta igual, sin esa fecha', async () => {
+    const filas = equipos() as Record<string, unknown>[]
+    for (const f of filas) { f.situacion_desde = 'mal'; if (f.equipo_id === 902) f.terminado_en = 'tampoco' }
+    montar('/equipos?vista=tablero', 'oficina', { v_equipos_situacion: filas })
+    const g = await screen.findByRole('group', { name: 'Tablero del taller' })
+    expect(await within(columna('En el taller, listos para entregar')).findByText('Sin entrega prevista')).toBeInTheDocument()
+    expect(g).not.toHaveTextContent(/Invalid|NaN|Terminado el/)
   })
 
   it('sin salida que lo lleve: «Sin entrega prevista»; el recogido de camino dice desde cuándo', async () => {

@@ -35,6 +35,6 @@ export function tablasTaller() {
       { id: 65, donde_se_hace: 'CENTRO' },                                          // mantenimiento en el centro
     ] as Record<string, unknown>[],
     planes: [1, 2, 3, 4, 5].map((n) => ({ id: `9001-0${n}-01`,
-      centros: { nombre: `Centro ficticio 0${n}`, clientes: { nombre: 'Cliente ficticio 9001' } } })) as Record<string, unknown>[],
+      centros: { id: n, nombre: `Centro ficticio 0${n}`, clientes: { id: 9001, nombre: 'Cliente ficticio 9001' } } })) as Record<string, unknown>[],
   }
 }

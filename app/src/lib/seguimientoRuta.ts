@@ -112,6 +112,20 @@ function paradaDelEvento(e: EventoSeg): number | null {
   return null
 }
 
+/**
+ * Identificador REAL del trabajo al que se refiere el evento. No se usa `registro_id` a ciegas: en `trabajo_entregar`
+ * guarda el número de equipos entregados (una cantidad) y en `trabajo_registrar_resultado` / `trabajo_no_realizado` el
+ * id del servicio; en esos tipos el trabajo va en `datos.trabajo_id`. Solo en `trabajo_recoger` (tabla `trabajos`)
+ * el `registro_id` es el trabajo, y `datos.trabajo_id` manda si consta.
+ */
+function trabajoDelEvento(e: EventoSeg): number | null {
+  const v = e.datos?.trabajo_id
+  if (typeof v === 'number' && Number.isInteger(v) && v > 0) return v
+  if (typeof v === 'string' && /^[0-9]+$/.test(v)) return Number(v)
+  if (e.tipo === 'trabajo_recoger' && e.tabla === 'trabajos' && e.registro_id !== null && /^[0-9]+$/.test(e.registro_id)) return Number(e.registro_id)
+  return null
+}
+
 /** Unidades que dice haber recogido ESTE evento de recogida (`datos.equipos[].cantidad`), o null si no consta. */
 function unidadesDelEvento(e: EventoSeg): number | null {
   if (e.tipo !== 'trabajo_recoger') return null
@@ -149,16 +163,17 @@ function repartirEventos(visitas: ParadaSeg[], eventos: EventoSeg[], autor: stri
   }
   const porId = new Map(visitas.map((v) => [v.id, v]))
   for (const e of eventos) {
-    if (e.tabla !== 'trabajos' || (autor && e.autor && e.autor !== autor)) continue
+    const trabajo = trabajoDelEvento(e)
+    if (trabajo === null || (autor && e.autor && e.autor !== autor)) continue
     const idParada = paradaDelEvento(e)
     if (idParada !== null) {
       const v = porId.get(idParada)
-      if (v && v.trabajo_id != null && e.registro_id === String(v.trabajo_id) && (EVENTOS_POR_ACCION[v.accion] ?? []).includes(e.tipo)) poner(v.id, e)
+      if (v && v.trabajo_id === trabajo && (EVENTOS_POR_ACCION[v.accion] ?? []).includes(e.tipo)) poner(v.id, e)
       continue   // con parada que no es de este grupo, o de otro trabajo o acción: no se atribuye a nadie
     }
     // «Única visita posible» se mide en TODO el día (todos los grupos), no solo en este grupo: si otra visita de otro
     // grupo (p. ej. una salida sin técnico) también podría ser la de este evento, no se atribuye a ninguna.
-    const posibles = delDia.filter((x) => x.p.trabajo_id != null && e.registro_id === String(x.p.trabajo_id)
+    const posibles = delDia.filter((x) => x.p.trabajo_id === trabajo
       && (EVENTOS_POR_ACCION[x.p.accion] ?? []).includes(e.tipo) && (x.tecnico === null || !e.autor || e.autor === x.tecnico))
     if (posibles.length === 1 && porId.has(posibles[0].p.id)) poner(posibles[0].p.id, e)
   }
@@ -209,8 +224,7 @@ export function resumirSeguimiento(fecha: string, d: Datos): GrupoSeg[] {
   const visitasDelDia: VisitaDelDia[] = d.paradas
     .filter((p) => tecnicoDeSalida.has(p.salida_id) && p.confirmacion !== 'APLAZADA')
     .map((p) => ({ p, tecnico: tecnicoDeSalida.get(p.salida_id) ?? null }))
-  const grupos: GrupoSeg[] = []
-  for (const [k, salidas] of porTecnico) {
+  const preparados = Array.from(porTecnico, ([k, salidas]) => {
     salidas.sort((a, b) => a.id - b.id)
     const tecnicoId = salidas[0].tecnico_id
     const ids = new Set(salidas.map((s) => s.id))
@@ -237,15 +251,22 @@ export function resumirSeguimiento(fecha: string, d: Datos): GrupoSeg[] {
       return a.salida_id - b.salida_id || a.orden - b.orden
     })
     const registros = repartirEventos(ordenadas, eventosDelTecnico, tecnicoId, visitasDelDia)
-    // La última visita registrada de cada trabajo y acción (por hora): solo ella se juzga por el estado del trabajo.
-    const ultimaDe = new Map<string, { id: number; hora: string }>()
-    for (const p of ordenadas) {
-      const r = registros.get(p.id)
+    return { k, salidas, tecnicoId, eventosDelTecnico, aplazadas, sustituta, origenDe, ordenadas, registros }
+  })
+  // La última visita registrada de cada trabajo y acción (por hora) en TODO el día, de todos los grupos: solo ella se
+  // juzga por el estado del trabajo. Una visita de otro grupo o técnico que termina después no completa a las anteriores.
+  const ultimaDe = new Map<string, { id: number; hora: string }>()
+  for (const g of preparados) {
+    for (const p of g.ordenadas) {
+      const r = g.registros.get(p.id)
       if (!r || p.trabajo_id == null) continue
-      const k = `${p.trabajo_id}:${p.accion}`
-      const u = ultimaDe.get(k)
-      if (!u || r.hora >= u.hora) ultimaDe.set(k, { id: p.id, hora: r.hora })
+      const kk = `${p.trabajo_id}:${p.accion}`
+      const u = ultimaDe.get(kk)
+      if (!u || r.hora >= u.hora) ultimaDe.set(kk, { id: p.id, hora: r.hora })
     }
+  }
+  const grupos: GrupoSeg[] = []
+  for (const { k, salidas, tecnicoId, eventosDelTecnico, aplazadas, sustituta, origenDe, ordenadas, registros } of preparados) {
     const visitas: VisitaSeg[] = ordenadas.map((p) => {
       const reg = registros.get(p.id) ?? null
       const { estado, detalle } = reg === null ? { estado: 'pendiente' as const, detalle: null }

@@ -16,10 +16,21 @@ const parada = (id: number, salida_id: number, orden: number, plan: string, extr
   id, salida_id, orden, plan_id: plan, trabajo_id: id * 10, accion: 'RECOGIDA', confirmacion: 'CONFIRMADA', cita_hora: null,
   parada_origen_id: null, etiqueta: `Cliente ficticio ${plan} · Centro ficticio`, ...extra,
 })
-const evento = (trabajo: number, autor: string, hora: string, extra: Partial<EventoSeg> = {}): EventoSeg => ({
-  tipo: 'trabajo_recoger', tabla: 'trabajos', registro_id: String(trabajo), datos: {}, origen: 'MOVIL', autor,
-  ocurrido_en: `2026-12-14T${hora}:00+01:00`, registrado_en: `2026-12-14T${hora}:30+01:00`, ...extra,
-})
+// Forma REAL de cada evento (según las migraciones): recoger → tabla trabajos y registro_id = trabajo; entregar →
+// registro_id = nº de equipos entregados y el trabajo en datos.trabajo_id; resultado / no realizado → tabla servicios,
+// registro_id = servicio y el trabajo en datos.trabajo_id.
+const evento = (trabajo: number, autor: string, hora: string, extra: Partial<EventoSeg> = {}): EventoSeg => {
+  const tipo = extra.tipo ?? 'trabajo_recoger'
+  const real = tipo === 'trabajo_recoger' ? { tabla: 'trabajos', registro_id: String(trabajo), datos: {} }
+    : tipo === 'trabajo_entregar' ? { tabla: 'trabajos', registro_id: '2', datos: { trabajo_id: trabajo, filas: 2 } }
+    : { tabla: 'servicios', registro_id: '777', datos: { trabajo_id: trabajo } }
+  const { datos, ...resto } = extra
+  return {
+    tipo, ...real, origen: 'MOVIL', autor,
+    ocurrido_en: `2026-12-14T${hora}:00+01:00`, registrado_en: `2026-12-14T${hora}:30+01:00`, ...resto,
+    datos: { ...real.datos, ...(datos ?? {}) },
+  }
+}
 
 // Con las unidades al día (todo recogido), una visita con evento está completa.
 const COMPLETOS: Record<number, ProgresoParada> = Object.fromEntries([10, 20, 30, 40, 50, 60].map((id) => [id, { recogidos: 1, entregados: 0, por_entregar: 0, en_taller: 1, previstos: 1 }]))
@@ -226,6 +237,44 @@ describe('criterios de aceptación #379', () => {
     const de = (t: string) => grupos.find((g) => g.visitas[0].salidaId === (t === T1 ? 1 : 2))!.visitas[0]
     expect(de(T1).estado).toBe('completa')
     expect(de(T2).estado).toBe('pendiente')
+  })
+
+  it('una recogida parcial de un grupo no pasa a completa porque otro grupo termine después el mismo trabajo', () => {
+    const grupos = resumirSeguimiento(HOY, {
+      ahora: AHORA, salidas: [salida(1, T1, 'EN_CURSO'), salida(2, T2, 'EN_CURSO')],
+      paradas: [parada(1, 1, 1, '9001-01-01', { trabajo_id: 10 }), parada(2, 2, 1, '9001-01-01', { trabajo_id: 10 })],
+      eventos: [
+        evento(10, T1, '09:00', { datos: { parada_id: 1, equipos: [{ fila: 1, equipo_id: 1, cantidad: 1 }] } }),
+        evento(10, T2, '10:00', { datos: { parada_id: 2, equipos: [{ fila: 2, equipo_id: 2, cantidad: 2 }] } }),
+      ],
+      progresos: { 10: prog({ recogidos: 3, previstos: 3 }) },   // el trabajo ya está completo al acabar la segunda
+    })
+    const de = (salidaId: number) => grupos.flatMap((g) => g.visitas).find((v) => v.salidaId === salidaId)!
+    expect(de(1).estado).toBe('parcial')     // solo recogió 1 de 3 en su visita
+    expect(de(1).hecha).toBe(false)
+    expect(de(2).estado).toBe('completa')    // la última del trabajo se juzga por el trabajo
+  })
+
+  it('una entrega se asocia al trabajo real (datos.trabajo_id), no a la cantidad de registro_id', () => {
+    const entrega = (id: number, sal: number, trabajo: number) => parada(id, sal, 1, `9001-0${id}-01`, { trabajo_id: trabajo, accion: 'ENTREGA' })
+    const [g] = resumirSeguimiento(HOY, {
+      ahora: AHORA, salidas: [salida(1, T1, 'EN_CURSO')],
+      // Trabajo 2 y trabajo 10. El evento es del trabajo 10, pero su registro_id es «2» (equipos entregados).
+      paradas: [entrega(1, 1, 2), entrega(2, 1, 10)],
+      eventos: [evento(10, T1, '09:10', { tipo: 'trabajo_entregar' })],
+      progresos: { 2: prog({ entregados: 0, por_entregar: 2, recogidos: 2 }), 10: prog({ entregados: 2, por_entregar: 0, recogidos: 2 }) },
+    })
+    expect(g.visitas.find((v) => v.id === 1)?.estado).toBe('pendiente')
+    expect(g.visitas.find((v) => v.id === 2)?.registradaEn).not.toBeNull()
+  })
+
+  it('un resultado o un «no realizado» (tabla servicios) se asocia por datos.trabajo_id', () => {
+    const [g] = resumirSeguimiento(HOY, {
+      ahora: AHORA, salidas: [salida(1, T1, 'EN_CURSO')],
+      paradas: [parada(1, 1, 1, '9001-01-01', { trabajo_id: 10, accion: 'MANTENIMIENTO_CENTRO' }), parada(2, 1, 2, '9001-02-01', { trabajo_id: 20, accion: 'MANTENIMIENTO_CENTRO' })],
+      eventos: [evento(10, T1, '09:10', { tipo: 'trabajo_registrar_resultado' }), evento(20, T1, '09:40', { tipo: 'trabajo_no_realizado' })],
+    })
+    expect(g.visitas.map((v) => v.estado)).toEqual(['completa', 'completa'])
   })
 
   it('sin parada en el evento y con una única visita posible, se atribuye a ella', () => {

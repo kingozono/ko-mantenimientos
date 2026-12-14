@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest'
-import { desdeCuando } from './paneles'
+import { desdeCuando, filtrarEquipos, filtrarTrabajos, leerEquipos, leerTrabajosAbiertos, ordenarEquipos, type FilaEquipo, type TrabajoAbierto } from './paneles'
+import { clienteFalso } from '../pruebas/clienteFalso'
+import { tablasPaneles } from '../pruebas/panelesFicticios'
 
 const base = { situacion: 'TERMINADO' as const, terminado_en: '2026-12-04', situacion_desde: '2026-12-06T10:00:00+01:00', dias_en_situacion: 0 }
 
@@ -19,5 +21,87 @@ describe('desdeCuando', () => {
   it('sin fechas: usa los días de la vista, sin fecha', () => {
     expect(desdeCuando({ situacion: 'RECOGIDO', terminado_en: null, situacion_desde: null, dias_en_situacion: 3 }, '2026-12-06')).toEqual({ dias: 3, fecha: '' })
     expect(desdeCuando({ situacion: 'RECOGIDO', terminado_en: null, situacion_desde: null, dias_en_situacion: null }, '2026-12-06')).toBeNull()
+  })
+})
+
+// ----------------------------------------------------------------------------- sin plan (#403, D09). Datos ficticios 9001.
+const SIN_FILTRO = { situacion: '', tipo: '', sinTecnico: false, conTrabajo: false, texto: '' }
+const equipo = (extra: Partial<FilaEquipo>): FilaEquipo => ({
+  fila_id: null, equipo_id: 1, modelo: 'Generador ficticio', numero_serie: 'FIC-1', cantidad: 1, situacion: 'EN_TALLER', situacion_desde: null,
+  dias_en_situacion: null, terminado_en: null, entregado_en: null, trabajos_abiertos: 1, trabajo_id: 81, trabajo_visible: true, trabajo_tipo: 'MANTENIMIENTO',
+  donde_se_hace: 'TALLER', tecnico_id: null, plan_id: '9001-01-01', centro_id: 1, cliente_codigo: '9001', cliente: 'Cliente ficticio 9001', centro_numero: '01',
+  centro: 'Centro ficticio 01', poblacion: 'Municipio ficticio', zona_codigo: '99.01', alcance_vigente: 1, trabajo_terminados: 0, trabajo_pendientes: 1,
+  trabajo_pendientes_entrega: 0, vencimiento: '2026-12-20', dias_vencimiento: 6, estado_plan: 'PRÓXIMO', prioridad: 'P2', ...extra } as FilaEquipo)
+/** Como lo da la base tras #412: sin plan no hay vencimiento, días, estado ni prioridad. */
+const SIN_PLAN = { plan_id: null, vencimiento: null, dias_vencimiento: null, estado_plan: null, prioridad: null }
+const identificado = equipo({ ...SIN_PLAN, equipo_id: 950, numero_serie: 'FIC-950', trabajo_id: 95, trabajo_tipo: 'REPARACION', cliente: 'Cliente ficticio 9002', centro: 'Centro ficticio 02' })
+const porCantidad = equipo({ ...SIN_PLAN, equipo_id: null, fila_id: 951, modelo: null, numero_serie: null, cantidad: 2, trabajo_id: 95, trabajo_tipo: 'REPARACION',
+  centro_id: null, cliente_codigo: null, cliente: null, centro_numero: null, centro: null, poblacion: null, zona_codigo: null })
+
+describe('Equipos · filas sin plan', () => {
+  const conPlan = [equipo({ equipo_id: 2, plan_id: '9001-02-01' }), equipo({ equipo_id: 1, plan_id: '9001-01-01' })]
+
+  it('ordenarEquipos: no falla; con plan, el orden de siempre; sin plan (sin prioridad), al final de su situación', () => {
+    expect(ordenarEquipos(conPlan).map((f) => f.plan_id)).toEqual(['9001-01-01', '9001-02-01'])           // sin regresión
+    const r = ordenarEquipos([porCantidad, identificado, ...conPlan])
+    expect(r.map((f) => [f.plan_id, f.equipo_id])).toEqual([['9001-01-01', 1], ['9001-02-01', 2], [null, null], [null, 950]])   // entre sí, el desempate de siempre (la fila por cantidad primero)
+    // También cuando empatan en todo lo demás (misma prioridad vacía): el caso que antes lanzaba TypeError.
+    expect(() => ordenarEquipos([porCantidad, identificado, equipo({ prioridad: null })])).not.toThrow()
+  })
+
+  it('ordenarEquipos: sin plan no se cuela delante de un plan con prioridad (no es P1 ni «al día»)', () => {
+    const r = ordenarEquipos([identificado, equipo({ equipo_id: 3, prioridad: 'P4', plan_id: '9001-03-01' })])
+    expect(r.map((f) => f.plan_id)).toEqual(['9001-03-01', null])
+  })
+
+  it('filtrarEquipos: «null» y «undefined» no encuentran nada; se encuentra por cliente, centro o serie; los demás filtros no lo excluyen', () => {
+    const todas = [identificado, porCantidad, ...conPlan]
+    for (const pc of [false, true]) {
+      expect(filtrarEquipos(todas, { ...SIN_FILTRO, texto: 'null' }, pc)).toEqual([])
+      expect(filtrarEquipos(todas, { ...SIN_FILTRO, texto: 'undefined' }, pc)).toEqual([])
+      expect(filtrarEquipos(todas, { ...SIN_FILTRO, texto: 'ficticio 9002' }, pc)).toEqual([identificado])
+    }
+    expect(filtrarEquipos(todas, { ...SIN_FILTRO, texto: 'fic-950' })).toEqual([identificado])
+    expect(filtrarEquipos(todas, { ...SIN_FILTRO, tipo: 'REPARACION' })).toEqual([identificado, porCantidad])
+    expect(filtrarEquipos(todas, { ...SIN_FILTRO, situacion: 'EN_TALLER', conTrabajo: true })).toHaveLength(4)
+    expect(filtrarEquipos(todas, { ...SIN_FILTRO, texto: '9001-01-01' })).toEqual([conPlan[1]])              // con plan, igual que antes
+  })
+
+  it('leerEquipos: las filas sin plan llegan tal cual (plan, vencimiento, estado y prioridad vacíos: ni ceros ni fechas inventadas)', async () => {
+    const t = tablasPaneles()
+    t.v_equipos_situacion = [...t.v_equipos_situacion, identificado as unknown as Record<string, unknown>, porCantidad as unknown as Record<string, unknown>]
+    const filas = await leerEquipos(clienteFalso({ tablas: t }).cliente)
+    const suyas = filas.filter((f) => f.trabajo_id === 95)
+    expect(suyas).toHaveLength(2)
+    for (const f of suyas) expect([f.plan_id, f.vencimiento, f.dias_vencimiento, f.estado_plan, f.prioridad]).toEqual([null, null, null, null, null])
+    expect(filas.filter((f) => f.plan_id === '9001-01-01').length).toBeGreaterThan(0)                        // las de plan siguen ahí
+  })
+})
+
+describe('Trabajos abiertos · trabajo sin plan', () => {
+  const tablas = () => {
+    const t = tablasPaneles()
+    t.trabajos.push({ id: 95, plan_id: null, tipo: 'REPARACION', estado: 'ABIERTO', donde_se_hace: 'TALLER', tecnico_id: null, abierto_en: '2026-12-01T09:00:00Z', planes: null })
+    t.v_trabajos_progreso.push({ trabajo_id: 95, estado: 'ABIERTO', alcance_vigente: 2, pendientes: 2, pendientes_entrega: 0 })
+    return { ...t, planes: [{ id: '9001-01-01', modalidad_sat: 'RUTA_TALLER' }, { id: '9001-02-01', modalidad_sat: null }] }
+  }
+
+  it('leerTrabajosAbiertos: sale con plan vacío, sin cliente ni centro inventados y sin tipo de SAT de otro plan; los demás, igual', async () => {
+    const l = await leerTrabajosAbiertos(clienteFalso({ tablas: tablas() }).cliente)
+    expect(l.map((x) => x.id)).toEqual([81, 82, 83, 95])
+    expect(l.find((x) => x.id === 95)).toMatchObject({ plan_id: null, cliente: '', centro: '', modalidad_sat: null, alcance_vigente: 2, pendientes: 2 })
+    expect(l.find((x) => x.id === 81)).toMatchObject({ plan_id: '9001-01-01', cliente: 'Cliente ficticio 9001', centro: 'Centro ficticio 01', modalidad_sat: 'RUTA_TALLER' })
+  })
+
+  it('filtrarTrabajos: buscar no falla con un trabajo sin plan ni lo encuentra por «null»; los filtros de siempre lo incluyen', () => {
+    const tr = (id: number, extra: Partial<TrabajoAbierto>): TrabajoAbierto => ({ id, plan_id: '9001-01-01', tipo: 'MANTENIMIENTO', donde_se_hace: 'TALLER',
+      tecnico_id: null, tecnico: null, abierto_en: '2026-12-01T09:00:00Z', cliente: 'Cliente ficticio 9001', centro: 'Centro ficticio 01',
+      alcance_vigente: null, pendientes: null, pendientes_entrega: null, ...extra })
+    const l = [tr(81, {}), tr(95, { plan_id: null, tipo: 'REPARACION', cliente: '', centro: '' })]
+    const f = { tipo: '', sinTecnico: false, texto: '' }
+    expect(filtrarTrabajos(l, { ...f, texto: '9001-01' }).map((x) => x.id)).toEqual([81])
+    expect(filtrarTrabajos(l, { ...f, texto: 'null' })).toEqual([])
+    expect(filtrarTrabajos(l, { ...f, tipo: 'REPARACION' }).map((x) => x.id)).toEqual([95])
+    expect(filtrarTrabajos(l, { ...f, sinTecnico: true }).map((x) => x.id)).toEqual([81, 95])
   })
 })

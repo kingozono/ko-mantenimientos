@@ -352,7 +352,7 @@ label.boton { display: inline-flex; align-items: center; gap: 0.4rem; }
   .cabecera nav .icono { width: 18px; height: 18px; }
   .cabecera nav .menu-grupo {
     display: block; margin: var(--esp-4) 0 var(--esp-1); padding: 0 0.75rem;
-    font-size: 0.6875rem; font-weight: var(--peso-titulo); letter-spacing: 0.12em; text-transform: uppercase; color: var(--color-suave);
+    font-size: 0.75rem; font-weight: 700; letter-spacing: 0.1em; text-transform: uppercase; color: var(--color-tinta);   /* títulos de apartado en negrita */
   }
   .cabecera nav .menu-item .ayuda-menu,
   .cabecera nav .menu-item:last-child .ayuda-menu, .cabecera nav .menu-item:nth-last-child(2) .ayuda-menu {

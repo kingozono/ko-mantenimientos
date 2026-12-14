@@ -9,6 +9,7 @@ import '@fontsource/open-sans/latin-300.css'
 import '@fontsource/open-sans/latin-400.css'
 import '@fontsource/open-sans/latin-500.css'
 import '@fontsource/open-sans/latin-600.css'
+import '@fontsource/open-sans/latin-700.css'
 import './tokens.css'
 import './estilos.css'
 import './estilos/pantallas'      // los de cada pantalla, DESPUÉS de los comunes

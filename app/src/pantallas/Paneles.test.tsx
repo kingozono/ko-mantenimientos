@@ -345,6 +345,25 @@ describe('Equipos · filas de un trabajo sin plan (#403)', () => {
     expect(within(suya).getByRole('link', { name: 'Reparación 95' })).toHaveAttribute('href', '/taller')
   })
 
+  it.each(['oficina', 'tecnico'])('%s · equipo en un trabajo que el perfil no ve (#412, caso 29): no se dice «Sin plan de mantenimiento»; la celda queda sin plan', async (rol) => {
+    // Como lo da la base: sin trabajo ni plan (no se ven), con su ubicación y su centro.
+    const t = tablas()
+    const base = (t.v_equipos_situacion as Record<string, unknown>[])[0]
+    t.v_equipos_situacion.push({ ...base, equipo_id: 960, modelo: 'Generador ficticio N', numero_serie: 'FIC-960', situacion: 'EN_TALLER', trabajo_id: null,
+      trabajo_visible: false, trabajo_tipo: null, plan_id: null, vencimiento: null, dias_vencimiento: null, estado_plan: null, prioridad: null,
+      cliente: 'Cliente ficticio 9003', centro: 'Centro ficticio 03' })
+    const f = clienteFalso({ sesionInicial: true, tablas: t, perfil: { nombre: 'Persona ficticia', rol, activo: true } })
+    render(<MemoryRouter initialEntries={['/equipos']}><App config={configOk} cliente={f.cliente} almacen={new AlmacenMemoria()} /></MemoryRouter>)
+    const tr = await filaDe('Generador ficticio N · nº FIC-960')
+    const celdas = within(tr).getAllByRole('cell')
+    expect(tr).not.toHaveTextContent('Sin plan de mantenimiento')
+    expect(celdas[4]).toHaveTextContent(/^Cliente ficticio 9003 · Centro ficticio 03$/)        // su centro, y nada sobre el plan
+    expect(within(tr).queryAllByRole('link')).toEqual([])
+    expect(tr).not.toHaveTextContent(/null|undefined/)
+    // El que de verdad no tiene plan (trabajo a la vista) sigue diciéndolo.
+    expect(await filaDe('Generador ficticio S · nº FIC-950')).toHaveTextContent('Sin plan de mantenimiento')
+  })
+
   it('con plan, igual que antes: la oficina enlaza a la ficha del plan y el técnico ve su código', async () => {
     montarCon('oficina')
     const tr = await filaDe('Generador ficticio A · nº FIC-901')

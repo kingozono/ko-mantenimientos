@@ -110,9 +110,11 @@ describe('Fin de salida · regreso al taller', () => {
     const ev = (tipo: string, trabajo: number, fecha: string, extra: Record<string, unknown> = {}) => tipo === 'trabajo_recoger'
       ? { tipo, tabla: 'trabajos', registro_id: String(trabajo), datos: { fecha, ...extra }, ocurrido_en: `${fecha}T10:00:00Z` }
       : { tipo, tabla: 'trabajo_equipos', registro_id: '1', datos: { trabajo_id: trabajo, fecha, ...extra }, ocurrido_en: `${fecha}T10:00:00Z` }
+    // Unidades de cada trabajo: (trabajo, situación, cantidad).
+    const uds = (...xs: [number, string, number][]) => xs.map(([trabajo_id, situacion, cantidad]) => ({ trabajo_id, situacion, cantidad, anulado: false }))
     function montarSin(paradas: Record<string, unknown>[], eventos: Record<string, unknown>[], extra: Record<string, unknown> = {}) {
       const tablas = { ...tablasSalida({ salidas: [{ id: 7, fecha: '2026-12-04', tecnico_id: T1, estado: 'CONFIRMADA', notas: null }], paradas }),
-        trabajo_equipos: [], servicios: [], eventos, ...extra }
+        trabajo_equipos: uds([11, 'RECOGIDO', 3]), servicios: [], eventos, ...extra }
       const f = clienteFalso({ sesionInicial: true, tablas,
         rpc: async (fn) => fn === 'fn_salida_cerrar' ? { data: 3, error: null, status: 200 } : { data: null, error: { message: fn }, status: 500 },
         perfil: { nombre: 'Persona ficticia', rol: 'oficina', activo: true } })
@@ -120,7 +122,7 @@ describe('Fin de salida · regreso al taller', () => {
       return { tablas, f }
     }
 
-    it('recogida ya anotada ese día (sin enlace): no hay aviso y la salida se termina', async () => {
+    it('positivo completo: recogida anotada ese día con todas sus unidades recogidas: no hay aviso y la salida se termina', async () => {
       const { f } = montarSin([sinEnlace], [ev('trabajo_recoger', 11, '2026-12-04')])
       await userEvent.setup().click(await screen.findByRole('button', { name: BOTON }))
       expect(await screen.findByRole('status')).toHaveTextContent('Han llegado 3 equipos al taller')
@@ -132,7 +134,8 @@ describe('Fin de salida · regreso al taller', () => {
       const entrega = { ...parada, id: 71, orden: 2, plan_id: '9001-01-01', trabajo_id: null, accion: 'ENTREGA' }
       const pendiente = { ...parada, id: 72, orden: 3, plan_id: '9001-02-01', trabajo_id: null, accion: 'RECOGIDA' }
       montarSin([entrega, pendiente], [ev('trabajo_entregar', 12, '2026-12-04')], {
-        trabajos: [{ id: 11, plan_id: '9001-03-01', estado: 'ABIERTO' }, { id: 12, plan_id: '9001-01-01', estado: 'CERRADO' }] })
+        trabajos: [{ id: 11, plan_id: '9001-03-01', estado: 'ABIERTO' }, { id: 12, plan_id: '9001-01-01', estado: 'CERRADO' }],
+        trabajo_equipos: uds([12, 'ENTREGADO', 2]) })
       await userEvent.setup().click(await screen.findByRole('button', { name: BOTON }))
       const dialogo = await screen.findByRole('alertdialog', { name: 'Confirmar fin de salida' })
       expect(dialogo).toHaveTextContent('Queda 1 parada sin registrar')
@@ -180,6 +183,65 @@ describe('Fin de salida · regreso al taller', () => {
       expect(dialogo).not.toHaveTextContent('Queda 0')
       expect(f.rpc).not.toHaveBeenCalled()
     })
+
+    it('P1 de R13: recogida parcial (1 de 3 recogida, 2 en el cliente): la visita se atribuye pero se sigue avisando', async () => {
+      montarSin([sinEnlace], [ev('trabajo_recoger', 11, '2026-12-04')], { trabajo_equipos: uds([11, 'RECOGIDO', 1], [11, 'EN_CLIENTE', 2]) })
+      await userEvent.setup().click(await screen.findByRole('button', { name: BOTON }))
+      const dialogo = await screen.findByRole('alertdialog', { name: 'Confirmar fin de salida' })
+      expect(dialogo).toHaveTextContent('9001-03-01')
+      expect(dialogo).toHaveTextContent('recogida sin registrar')
+    })
+
+    it('P1 de R13: entrega parcial (1 entregada, 1 terminada sin entregar): se sigue avisando', async () => {
+      const entrega = { ...parada, id: 71, plan_id: '9001-01-01', trabajo_id: null, accion: 'ENTREGA' }
+      montarSin([entrega], [ev('trabajo_entregar', 12, '2026-12-04')], { trabajo_equipos: uds([12, 'ENTREGADO', 1], [12, 'TERMINADO', 1]) })
+      await userEvent.setup().click(await screen.findByRole('button', { name: BOTON }))
+      const dialogo = await screen.findByRole('alertdialog', { name: 'Confirmar fin de salida' })
+      expect(dialogo).toHaveTextContent('9001-01-01')
+      expect(dialogo).toHaveTextContent('entrega sin registrar')
+    })
+
+    it('positivo completo: entrega con todas sus unidades entregadas: no hay aviso', async () => {
+      const entrega = { ...parada, id: 71, plan_id: '9001-01-01', trabajo_id: null, accion: 'ENTREGA' }
+      const { f } = montarSin([entrega], [ev('trabajo_entregar', 12, '2026-12-04')], { trabajo_equipos: uds([12, 'ENTREGADO', 2]) })
+      await userEvent.setup().click(await screen.findByRole('button', { name: BOTON }))
+      expect(await screen.findByRole('status')).toHaveTextContent('Han llegado 3 equipos al taller')
+      expect(f.rpc).toHaveBeenCalledWith('fn_salida_cerrar', expect.objectContaining({ p_salida_id: 7 }))
+    })
+
+    it('QA-01: registro con la visita de OTRA salida del mismo día: no acredita esta y se avisa', async () => {
+      const otra = { ...parada, id: 80, salida_id: 8, trabajo_id: null }
+      montarSin([sinEnlace, otra], [ev('trabajo_recoger', 11, '2026-12-04', { parada_id: 80 })], {
+        salidas: [{ id: 7, fecha: '2026-12-04', tecnico_id: T1, estado: 'CONFIRMADA', notas: null },
+                  { id: 8, fecha: '2026-12-04', tecnico_id: T1, estado: 'CONFIRMADA', notas: null }] })
+      await userEvent.setup().click(await screen.findByRole('button', { name: BOTON }))
+      const dialogo = await screen.findByRole('alertdialog', { name: 'Confirmar fin de salida' })
+      expect(dialogo).toHaveTextContent('9001-03-01')
+      expect(dialogo).toHaveTextContent('sin trabajo enlazado')
+    })
+
+    it('QA-01: registro de ESTA visita pero de otro día (discrepan visita y fecha): ambiguo, se avisa', async () => {
+      montarSin([sinEnlace], [ev('trabajo_recoger', 11, '2026-12-05', { parada_id: 70 })])
+      await userEvent.setup().click(await screen.findByRole('button', { name: BOTON }))
+      expect(await screen.findByRole('alertdialog', { name: 'Confirmar fin de salida' })).toHaveTextContent('9001-03-01')
+    })
+
+    it('QA-01: lectura incompleta (no se leen las unidades del trabajo atribuido): no se oculta nada y no se llama a nada', async () => {
+      const tablas = { ...tablasSalida({ salidas: [{ id: 7, fecha: '2026-12-04', tecnico_id: T1, estado: 'CONFIRMADA', notas: null }], paradas: [sinEnlace] }),
+        servicios: [], eventos: [ev('trabajo_recoger', 11, '2026-12-04')] }
+      const f = clienteFalso({ sesionInicial: true, tablas, perfil: { nombre: 'Persona ficticia', rol: 'oficina', activo: true } })
+      const from = f.cliente.from.bind(f.cliente)
+      ;(f.cliente as unknown as { from: (t: string) => unknown }).from = (t: string) => t === 'trabajo_equipos'
+        ? { select: () => ({ in: () => Promise.resolve({ data: null, error: { message: 'sin permiso' } }) }) }
+        : from(t)
+      render(<MemoryRouter initialEntries={['/salidas/7']}><App config={configOk} cliente={f.cliente} /></MemoryRouter>)
+      const u = userEvent.setup()
+      await u.click(await screen.findByRole('button', { name: BOTON }))
+      const dialogo = await screen.findByRole('alertdialog', { name: 'Confirmar fin de salida' })
+      expect(dialogo).not.toHaveTextContent('Han llegado')
+      await u.click(screen.getByRole('button', { name: 'Volver' }))
+      expect(screen.queryByRole('alertdialog')).toBeNull()
+      expect(f.rpc).not.toHaveBeenCalled()
+    })
   })
 })
-

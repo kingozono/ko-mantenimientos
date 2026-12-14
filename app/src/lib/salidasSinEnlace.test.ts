@@ -1,6 +1,6 @@
 // #395: una parada sin trabajo enlazado solo deja de avisarse con evidencia de ESA visita. Solo datos ficticios 9001.
 import { describe, expect, it } from 'vitest'
-import { registroDeEvento, visitaAcreditada, type ContextoSinEnlace } from './salidas'
+import { registroDeEvento, trabajoDeVisita, visitaAcreditada, type ContextoSinEnlace } from './salidas'
 
 const p = { id: 70, plan_id: '9001-03-01', accion: 'RECOGIDA' as const }
 const base = (c: Partial<ContextoSinEnlace> = {}): ContextoSinEnlace => ({
@@ -49,6 +49,23 @@ describe('#395 · visitaAcreditada', () => {
   })
   it('mantenimiento en el centro, reparación o presupuesto sin enlace: nunca por el plan', () => {
     expect(visitaAcreditada({ ...p, accion: 'MANTENIMIENTO_CENTRO' }, base())).toBe(false)
+  })
+})
+
+describe('#395 · trabajoDeVisita (P1 de R13 sobre 53467ae)', () => {
+  it('atribuye el trabajo, no dice si la visita se completó', () => {
+    expect(trabajoDeVisita(p, base())).toBe(11)
+  })
+  it('esta visita y misma fecha: atribuida', () => {
+    expect(trabajoDeVisita(p, base({ registros: [{ tipo: 'trabajo_recoger', trabajo_id: 11, fecha: '2026-12-11', parada_id: 70 }] }))).toBe(11)
+  })
+  it('esta visita pero otro día (discrepan visita y fecha): ambiguo, no se atribuye', () => {
+    expect(trabajoDeVisita(p, base({ registros: [{ tipo: 'trabajo_recoger', trabajo_id: 11, fecha: '2026-12-12', parada_id: 70 }] }))).toBeNull()
+  })
+  it('esta visita en dos trabajos distintos: ambiguo', () => {
+    expect(trabajoDeVisita(p, base({ trabajosDelPlan: { '9001-03-01': [11, 13] }, registros: [
+      { tipo: 'trabajo_recoger', trabajo_id: 11, fecha: '2026-12-11', parada_id: 70 },
+      { tipo: 'trabajo_recoger', trabajo_id: 13, fecha: '2026-12-11', parada_id: 70 }] }))).toBeNull()
   })
 })
 

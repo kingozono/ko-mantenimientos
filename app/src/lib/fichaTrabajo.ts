@@ -3,8 +3,8 @@
 // son dos fichas. Solo se muestra lo que la base ya da; lo que no se puede leer se omite o se dice, nunca se inventa.
 // No escribe nada: solo `select`. Sin datos reales.
 import type { SupabaseClient } from '@supabase/supabase-js'
-import { eventoDelPlan, type Evento } from './ficha'
-import { resumirEquipos, type EquiposDelTrabajo } from './trabajoEquipos'
+import { eventoDelPlan, ORDEN_SITUACION, TEXTO_CENTRO, type Evento } from './ficha'
+import { lineasDondeEstan, resumirEquipos, type EquiposDelTrabajo } from './trabajoEquipos'
 
 export type TrabajoFicha = {
   id: number; plan_id: string | null; tipo: string; estado: 'ABIERTO' | 'CERRADO' | 'ANULADO'; donde_se_hace: 'TALLER' | 'CENTRO'
@@ -24,6 +24,19 @@ type FilaTrabajo = {
   id: number; plan_id: string | null; tipo: string; estado: TrabajoFicha['estado']; donde_se_hace: TrabajoFicha['donde_se_hace']
   tecnico_id: string | null; abierto_en: string; cerrado_en: string | null; notas: string | null
   planes?: { centro_id?: number | null; centros: { id?: number; nombre: string | null; clientes: { nombre: string | null } | null } | null } | null
+}
+
+const CLAVE: Record<string, keyof EquiposDelTrabajo> = {
+  EN_CLIENTE: 'enCliente', RECOGIDO: 'recogidos', EN_TALLER: 'enTaller', PARCIAL: 'aMedias', TERMINADO: 'terminados', ENTREGADO: 'entregados',
+}
+
+/**
+ * Dónde están los equipos, según dónde se hace el trabajo. En un trabajo de taller, «terminado» es «por entregar».
+ * En uno del centro del cliente el equipo no se mueve: «terminado» es «mantenido allí», sin entrega pendiente (mismas frases que la ficha del plan).
+ */
+export function lineasEquiposTrabajo(e: EquiposDelTrabajo, dondeSeHace: 'TALLER' | 'CENTRO'): string[] {
+  if (dondeSeHace === 'TALLER') return lineasDondeEstan(e)
+  return ORDEN_SITUACION.filter((s) => Number(e[CLAVE[s]]) > 0).map((s) => TEXTO_CENTRO[s](Number(e[CLAVE[s]])))
 }
 
 /** Texto de «T-00009», «t-9» o «9» → número de trabajo; null si no es un identificador válido (entonces ni se consulta). */

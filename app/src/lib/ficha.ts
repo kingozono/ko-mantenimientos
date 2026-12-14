@@ -216,7 +216,7 @@ const TEXTO_TALLER: Record<string, (n: number) => string> = {
   ENTREGADO: (n) => `${plural(n, 'equipo entregado', 'equipos entregados')}`,
 }
 // En el centro del cliente el equipo no se mueve: «terminado» es «hecho allí», sin entrega pendiente.
-const TEXTO_CENTRO: Record<string, (n: number) => string> = {
+export const TEXTO_CENTRO: Record<string, (n: number) => string> = {
   EN_CLIENTE: (n) => `${plural(n, 'equipo', 'equipos')} en el cliente, por mantener allí`,
   RECOGIDO: (n) => `${plural(n, 'equipo recogido', 'equipos recogidos')} (trabajo en el centro del cliente)`,
   EN_TALLER: (n) => `${plural(n, 'equipo', 'equipos')} en taller (trabajo en el centro del cliente)`,
@@ -224,7 +224,7 @@ const TEXTO_CENTRO: Record<string, (n: number) => string> = {
   TERMINADO: (n) => `${plural(n, 'equipo mantenido', 'equipos mantenidos')} en el cliente`,
   ENTREGADO: (n) => `${plural(n, 'equipo', 'equipos')} en el cliente, terminados`,
 }
-const ORDEN_SITUACION = ['TERMINADO', 'PARCIAL', 'EN_TALLER', 'RECOGIDO', 'EN_CLIENTE', 'ENTREGADO']
+export const ORDEN_SITUACION = ['TERMINADO', 'PARCIAL', 'EN_TALLER', 'RECOGIDO', 'EN_CLIENTE', 'ENTREGADO']
 
 /**
  * Dónde están los equipos de los trabajos abiertos, en frases: «2 equipos en taller, pendientes de

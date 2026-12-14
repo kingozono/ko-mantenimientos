@@ -29,6 +29,9 @@ function tablas() {
       { id: 2, trabajo_id: 11, equipo_id: null, cantidad: 1, situacion: 'EN_TALLER', anulado: false },
       { id: 3, trabajo_id: 11, equipo_id: null, cantidad: 5, situacion: 'EN_CLIENTE', anulado: true },
       { id: 4, trabajo_id: 3, equipo_id: null, cantidad: 2, situacion: 'ENTREGADO', anulado: false },
+      // Trabajo 12 (se hace en el centro del cliente): 2 terminados allí y 1 a medias.
+      { id: 5, trabajo_id: 12, equipo_id: null, cantidad: 2, situacion: 'TERMINADO', anulado: false },
+      { id: 6, trabajo_id: 12, equipo_id: null, cantidad: 1, situacion: 'PARCIAL', anulado: false },
     ],
     eventos: [
       { id: 101, tipo: 'trabajo_abrir', tabla: 'trabajos', registro_id: '11', datos: { plan_id: '9001-01-01' }, origen: 'OFICINA',
@@ -92,6 +95,25 @@ describe('Ficha del trabajo', () => {
     expect(lineas[0]).toMatch(/Equipo terminado/)   // la más reciente, arriba
     expect(lineas[1]).toMatch(/Trabajo abierto/)
     expect(crono).not.toHaveTextContent('Entrega')  // la entrega del trabajo 3 (registro_id 11 = nº de filas) no es de este
+  })
+
+  it('trabajo hecho en el centro: «terminado» es mantenido allí, sin entrega pendiente ni taller', async () => {
+    montar('/trabajos/12')
+    await screen.findByRole('heading', { level: 1, name: 'T-00012' })
+    expect(screen.getByText('2 equipos mantenidos en el cliente')).toBeInTheDocument()
+    expect(screen.getByText('1 equipo en el cliente, a medias')).toBeInTheDocument()
+    const lista = screen.getByRole('heading', { name: 'Equipos' }).nextElementSibling as HTMLElement
+    expect(lista).not.toHaveTextContent(/por entregar|taller/)
+  })
+
+  it('control de taller: el mismo reparto en un trabajo de taller sí es «por entregar» y «en el taller, a medias»', async () => {
+    const t = tablas()
+    ;(t.trabajos[2] as Record<string, unknown>).donde_se_hace = 'TALLER'
+    montar('/trabajos/12', 'oficina', t)
+    await screen.findByRole('heading', { level: 1, name: 'T-00012' })
+    expect(screen.getByText('2 terminados, por entregar')).toBeInTheDocument()
+    expect(screen.getByText('1 en el taller, a medias')).toBeInTheDocument()
+    expect(screen.queryByText(/mantenidos en el cliente/)).toBeNull()
   })
 
   it('trabajo cerrado: se consulta, sin acciones', async () => {

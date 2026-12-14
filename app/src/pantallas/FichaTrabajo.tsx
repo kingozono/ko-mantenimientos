@@ -7,9 +7,9 @@ import type { SupabaseClient } from '@supabase/supabase-js'
 import { Insignia } from '../componentes/ui/Piezas'
 import { TituloSeccion } from '../componentes/ui/Seccion'
 import { fechaHora, nombreEvento } from '../lib/ficha'
-import { cargarFichaTrabajo, idDeRuta, type FichaTrabajo as Ficha } from '../lib/fichaTrabajo'
+import { cargarFichaTrabajo, idDeRuta, lineasEquiposTrabajo, type FichaTrabajo as Ficha } from '../lib/fichaTrabajo'
 import { codigoTrabajo } from '../lib/trabajoCodigo'
-import { lineasDondeEstan, TEXTO_DONDE_SE_HACE } from '../lib/trabajoEquipos'
+import { TEXTO_DONDE_SE_HACE } from '../lib/trabajoEquipos'
 
 type Carga = { tipo: 'cargando' } | { tipo: 'error'; mensaje: string } | { tipo: 'no' } | { tipo: 'ok'; ficha: Ficha }
 
@@ -65,7 +65,7 @@ export function FichaTrabajo({ cliente }: { cliente: SupabaseClient }) {
       <h2>Equipos</h2>
       {!equipos ? <p className="suave">No se han podido leer los equipos.</p>
         : equipos.total === 0 ? <p className="suave">Sin equipos contados.</p>
-        : <ul className="datos">{lineasDondeEstan(equipos).map((l) => <li key={l}>{l}</li>)}</ul>}
+        : <ul className="datos">{lineasEquiposTrabajo(equipos, t.donde_se_hace).map((l) => <li key={l}>{l}</li>)}</ul>}
 
       <h2>Acciones</h2>
       {abierto ? (

@@ -15,7 +15,7 @@ export function A({ ruta }: { ruta: string }) {
 
 export const rutas: RutaPantalla[] = [
   { ruta: 'movimientos', elemento: () => <A ruta="/movimientos/recogidos" />,
-    menu: { grupo: 'operativa', texto: 'Movimientos', orden: 61, para: 'oficina', icono: 'equipo',
+    menu: { grupo: 'operativa', texto: 'Movimientos', orden: 61, para: 'oficina', icono: 'movimientos',
       ayuda: 'Recogidos, recibidos en el taller y entregados: lo que entra y sale, con su fecha y quién lo anotó' } },
   { ruta: 'movimientos/recogidos', elemento: ({ cliente, perfil }) => <><PestanasMovimientos /><Recogidos cliente={cliente} perfil={perfil} /></> },
   { ruta: 'movimientos/recibidos', elemento: ({ cliente, perfil }) => <><PestanasMovimientos /><Recibidos cliente={cliente} perfil={perfil} /></> },

@@ -3,7 +3,7 @@ import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from 
 import { Link, NavLink, Outlet, useLocation } from 'react-router-dom'
 import { EstadoConexion } from './EstadoConexion'
 import { GRUPOS_MENU, MENU, veEnlace, type EnlaceMenu } from '../rutas/registro'
-import { Icono } from './ui/Icono'
+import { IconoMenu } from './ui/IconoMenu'
 import { usePc } from '../lib/pantalla'
 import logo from '../assets/logo-king-ozono.png'
 
@@ -26,7 +26,7 @@ export function Marco({ franja, derecha, oficina = false, tecnico = false, campo
           <div className="menu-rapidas" role="group" aria-label="Accesos rápidos">
             {ACCESOS_RAPIDOS.map((r) => (
               // Link, no NavLink: son acciones, no secciones; no se marcan como «activas» (P2-1 de #435).
-              <Link key={r.a} to={r.a} className="menu-rapida"><Icono nombre={r.icono} />{r.texto}</Link>
+              <Link key={r.a} to={r.a} className="menu-rapida"><IconoMenu nombre={r.icono} />{r.texto}</Link>
             ))}
           </div>
         )}
@@ -108,10 +108,10 @@ const EVENTO_AYUDA = 'ko-ayuda-menu'
  * el ratón vuelva a entrar o se llegue con Tab; tampoco queda la de la página anterior al cambiar de página.
  */
 /** Accesos rápidos de la oficina, arriba del menú lateral del PC (como «Nueva pestaña» en Chrome). */
-const ACCESOS_RAPIDOS: { texto: string; a: string; icono: 'furgoneta' | 'campana' | 'equipo' }[] = [
+const ACCESOS_RAPIDOS: { texto: string; a: string; icono: 'furgoneta' | 'campana' | 'paquete' }[] = [
   { texto: 'Preparar salida', a: '/salidas/nueva', icono: 'furgoneta' },
   { texto: 'Nuevo aviso', a: '/avisos?nuevo=1', icono: 'campana' },
-  { texto: 'Buscar equipo', a: '/equipos', icono: 'equipo' },
+  { texto: 'Buscar equipo', a: '/equipos', icono: 'paquete' },
 ]
 
 /** #374 (PC B-2): los enlaces, agrupados por apartado y en su orden; el primero (Inicio) va sin título. */
@@ -159,7 +159,7 @@ function EnlaceMenuItem({ m }: { m: EnlaceMenu }) {
           // Escape oculta la nota del enlace con foco y también la del enlace con el ratón encima (#354), sin mover el foco
           if (e.key === 'Escape') { setOculta(true); window.dispatchEvent(new CustomEvent(EVENTO_AYUDA, { detail: '' })) }
         }} onBlur={() => setOculta(false)}>
-        {m.icono && <Icono nombre={m.icono} />}{m.texto}
+        {m.icono && <IconoMenu nombre={m.icono} />}{m.texto}
       </NavLink>
       {m.ayuda && <span role="tooltip" id={id} className="ayuda-menu" style={pos}>{m.ayuda}</span>}
     </span>

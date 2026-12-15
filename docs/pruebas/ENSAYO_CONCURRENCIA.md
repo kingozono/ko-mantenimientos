@@ -11,6 +11,8 @@ Complementa a `supabase/tests/074_cerrojo_por_clave.sql`: pgTAP solo mira el cat
 | E3 · claves distintas, planes distintos | B no espera (el cerrojo es por clave) |
 | E4 · claves distintas, mismo plan | B se rechaza y queda un solo trabajo abierto |
 | E5 · `fn_evento_existente` suelta, misma clave | B espera a A y después ve su evento |
+| E6 · `fn_transporte_prever`, misma clave | B espera a A y recibe el mismo transporte; queda un transporte y un evento (transportes, #SEG) |
+| E7 · `fn_transporte_enviar`, misma clave | B espera a A y recibe el mismo resultado; un solo evento de envío, una sola entrega y el transporte en camino |
 
 «Espera» se decide con `pg_blocking_pids`, no con tiempos. En E1 y E2 la espera sola no distingue «con cerrojo» de «sin cerrojo» (sin él, B también espera al índice único y después falla); lo que distingue es el resultado: con el cerrojo B recibe lo de A, sin él recibe un error de clave duplicada. Por eso el ensayo comprueba las dos cosas.
 
@@ -36,4 +38,4 @@ Salida: una línea por comprobación y `total ok/total`; código de salida 0 sol
 
 ## Cómo verlo fallar (control en rojo)
 
-Aplica todas las migraciones **salvo** `20261215130000_cerrojo_por_clave.sql` y ejecuta el ensayo: E1 y E2 devuelven el error `trabajos_uno_abierto_idx` y E5 no espera ni ve el evento.
+Aplica todas las migraciones **salvo** `20261215130000_cerrojo_por_clave.sql` y ejecuta el ensayo: E1 y E2 devuelven el error `trabajos_uno_abierto_idx` y E5 no espera ni ve el evento. Con la migración de transportes aplicada, sin el cerrojo de `fn_evento_existente` también fallan E6 (error de clave duplicada de `transportes`) y E7 (B recibe «ya no está previsto»). E6 y E7 necesitan `20261215170000_transportes.sql`; sin ella el ensayo se detiene al intentar crear el transporte.

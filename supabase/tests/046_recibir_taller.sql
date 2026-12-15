@@ -2,7 +2,7 @@
 -- Solo datos ficticios 9001.
 begin;
 create extension if not exists pgtap with schema extensions;
-select plan(20);
+select plan(19);
 insert into auth.users(id) values ('00000000-0000-0000-0000-00000000b001'), ('00000000-0000-0000-0000-00000000b002'),
   ('00000000-0000-0000-0000-00000000b003');
 insert into public.usuarios(id,nombre,rol) values
@@ -75,8 +75,6 @@ select ok(not has_function_privilege('anon', 'public.fn_trabajo_recibir(uuid, bi
 select ok(public.fn_capacidad_trabajo_recibir(), '18. capacidad disponible tras completar la migración');
 select ok(has_function_privilege('authenticated', 'public.fn_capacidad_trabajo_recibir()', 'execute')
   and not has_function_privilege('anon', 'public.fn_capacidad_trabajo_recibir()', 'execute'), '19. solo con sesión se consulta la capacidad');
-select throws_ok($$ select public.fn_trabajo_recibir('00000000-0000-4000-8000-0000000004b0', (select v from k where n='f02'), null,
-  'TECNICO', null, '00000000-0000-0000-0000-00000000b001') $$, 'P0001', 'Origen de la entrada no válido: TECNICO',
-  '20. no se añade un quinto origen sin aprobar');
+-- (El caso 20, «no se añade un quinto origen sin aprobar», pasó a 079_origen_tecnico con la migración 20261215180000: el administrador aprobó TECNICO.)
 select * from finish();
 rollback;

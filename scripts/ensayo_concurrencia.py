@@ -132,6 +132,35 @@ def evento(clave):
     return ("select public.fn_evento_existente(%s::uuid)", (clave,))
 
 
+def nuevo_trabajo_terminado():
+    """Un trabajo ficticio en taller con una unidad terminada, listo para devolverla por transporte (solo 9001)."""
+    plan = nuevo_plan()
+    t = sql("insert into public.trabajos (plan_id, tipo, donde_se_hace) values (%s, 'REPARACION', 'TALLER') returning id", (plan,))[0][0]
+    sql("insert into public.trabajo_equipos (trabajo_id, cantidad, situacion, terminado_en) values (%s, 1, 'TERMINADO', current_date)", (t,))
+    return t
+
+
+def ejecutar_como(uid, llamada):
+    """Ejecuta una llamada con la sesión del usuario ficticio y la confirma (preparación de un escenario)."""
+    con, cur, _ = sesion(uid)
+    try:
+        cur.execute(*llamada)
+        res = cur.fetchone()[0]
+        con.commit()
+        return res
+    finally:
+        con.close()
+
+
+def prever(trabajo, clave):
+    return ("select public.fn_transporte_prever(%s::uuid, %s, 'SALIDA', 'AGENCIA_NUESTRA', 'Agencia ficticia', null, 1, current_date, null)",
+            (clave, trabajo))
+
+
+def enviar_transporte(transporte, clave):
+    return ("select public.fn_transporte_enviar(%s::uuid, %s, current_date, null, null)", (clave, transporte))
+
+
 def duelo(llamada_a, llamada_b, uid, esperar, b_como_cliente=True):
     """A ejecuta y NO confirma; B lanza lo suyo. Devuelve (resultado de A, resultado de B, si B esperó a A)."""
     con_a, cur_a, pid_a = sesion(uid)
@@ -226,6 +255,27 @@ def main():
     a, b, espero = duelo(abrir(plan, k), evento(k), uid, esperar=True, b_como_cliente=False)
     comprobar("E5 fn_evento_existente, misma clave: B espera de verdad a A", espero)
     comprobar("E5 fn_evento_existente ve el evento ya confirmado por A", b == ("ok", str(a)), f"A={a} B={b}")
+
+    # E6 · fn_transporte_prever, misma clave: un solo transporte
+    t, k = nuevo_trabajo_terminado(), str(uuid.uuid4())
+    a, b, espero = duelo(prever(t, k), prever(t, k), uid, esperar=True)
+    n_tr = sql("select count(*) from public.transportes where trabajo_id = %s", (t,))[0][0]
+    n_ev = sql("select count(*) from public.eventos where clave_operacion = %s", (k,))[0][0]
+    comprobar("E6 fn_transporte_prever, misma clave: B espera de verdad a A", espero)
+    comprobar("E6 fn_transporte_prever, misma clave: B recibe el mismo transporte", b == ("ok", a), f"A={a} B={b}")
+    comprobar("E6 un solo transporte y un solo evento", n_tr == 1 and n_ev == 1, f"transportes={n_tr} eventos={n_ev}")
+
+    # E7 · fn_transporte_enviar, misma clave: una sola entrega y un solo evento
+    t, kp, k = nuevo_trabajo_terminado(), str(uuid.uuid4()), str(uuid.uuid4())
+    tr = ejecutar_como(uid, prever(t, kp))
+    a, b, espero = duelo(enviar_transporte(tr, k), enviar_transporte(tr, k), uid, esperar=True)
+    n_ev = sql("select count(*) from public.eventos where clave_operacion = %s", (k,))[0][0]
+    n_ent = sql("select count(*) from public.eventos where clave_operacion = md5(%s::text || ':entrega')::uuid", (k,))[0][0]
+    estado = sql("select estado from public.transportes where id = %s", (tr,))[0][0]
+    comprobar("E7 fn_transporte_enviar, misma clave: B espera de verdad a A", espero)
+    comprobar("E7 fn_transporte_enviar, misma clave: B recibe el mismo resultado", b == ("ok", a), f"A={a} B={b}")
+    comprobar("E7 un solo evento de envío, una sola entrega y el transporte en camino",
+              n_ev == 1 and n_ent == 1 and estado == "EN_CAMINO", f"eventos={n_ev} entregas={n_ent} estado={estado}")
 
     print(f"\ntotal {sum(resultados)}/{len(resultados)}")
     sys.exit(0 if all(resultados) else 1)

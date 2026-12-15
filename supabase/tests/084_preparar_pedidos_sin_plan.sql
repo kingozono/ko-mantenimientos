@@ -1,7 +1,7 @@
 -- BD-14 · «Preparar pedidos» con trabajos SIN plan (16/12/2026). Solo datos ficticios (cliente 9001, planes 9001-xx-xx).
 begin;
 create extension if not exists pgtap with schema extensions;
-select plan(30);
+select plan(33);
 
 insert into auth.users (id) values ('00000000-0000-0000-0000-0000000084a1'), ('00000000-0000-0000-0000-0000000084a2');
 insert into public.usuarios (id, nombre, rol, activo) values
@@ -26,6 +26,11 @@ declare v text;
 begin
   select f.nombre_fichero into v from public.fn_pedidos_preparar(pg_temp.k(k), pedidos, date '2026-12-16', coalesce(autor, pg_temp.of())) f;
   return 'ok:' || v;
+exception when others then return 'error:' || sqlerrm; end $$;
+create function pg_temp.intento_terminar(k int, t bigint) returns text language plpgsql as $$
+begin
+  perform public.fn_trabajo_terminar(pg_temp.k(k), t, null, null, null, current_date, current_date, 'PENDIENTE', '{}', pg_temp.of(), 'OFICINA');
+  return 'ok';
 exception when others then return 'error:' || sqlerrm; end $$;
 create function pg_temp.sin_sesion() returns void language sql as $$ select set_config('request.jwt.claims', '', true) $$;
 
@@ -71,6 +76,13 @@ select is(pg_temp.prepara(20, jsonb_build_array(jsonb_build_object('trabajo_id',
 select is((select count(*)::int from public.pedidos_ficheros), 1, '21. sin duplicar el fichero');
 select extensions.alike(pg_temp.prepara(21, jsonb_build_array(jsonb_build_object('trabajo_id', (select v from r where n = 'ins')::bigint, 'lineas', pg_temp.lineas('OTRA')))),
   'error:%ya está en un fichero%', '22. el mismo trabajo en un lote nuevo: ya está en un fichero');
+
+-- EST: lleva pedido al registrar el resultado, no al abrirlo
+select extensions.alike(pg_temp.prepara(27, jsonb_build_array(jsonb_build_object('trabajo_id', (select v from r where n = 'est')::bigint, 'lineas', pg_temp.lineas('REF-EST')))),
+  'error:%no lleva pedido%', '22b. un EST sin resultado todavía no lleva pedido');
+select extensions.alike(pg_temp.prepara(28, jsonb_build_array(jsonb_build_object('trabajo_id', (select v from r where n = 'est')::bigint, 'lineas', pg_temp.lineas('REF-EST')))),
+  'error:%estudio con resultado%', '22c. y el mensaje lo explica');
+select is(pg_temp.intento_terminar(29, (select v::bigint from r where n = 'est')), 'ok', '22d. se registra su resultado (PENDIENTE: hecho y enviado)');
 
 -- Lote mixto: un plan (se abre MTO) y dos trabajos sin plan (DES y EST)
 select extensions.alike(pg_temp.prepara(22, jsonb_build_array(

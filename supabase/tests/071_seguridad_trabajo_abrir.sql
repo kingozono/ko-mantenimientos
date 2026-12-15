@@ -5,7 +5,7 @@
 -- Solo datos ficticios 9001.
 begin;
 create extension if not exists pgtap with schema extensions;
-select plan(11);
+select plan(16);
 
 insert into auth.users (id) values
   ('00000000-0000-0000-0000-0000000071a0'), ('00000000-0000-0000-0000-0000000071a1'),
@@ -90,6 +90,51 @@ select is((select max(te.actualizado_por::text) from public.trabajo_equipos te
   '00000000-0000-0000-0000-0000000071a1', '10. y el de los equipos del trabajo, también');
 select is((select e.autor::text from public.eventos e where e.clave_operacion = '00000000-0000-0000-0000-0000000071b5'),
   '00000000-0000-0000-0000-0000000071a1', '11. el evento lleva el autor de la sesión (ya lo sella el disparador)');
+
+-- Seguimiento de #421 (P2 del revisor): casos límite de la regla de equipos y de la decisión 2.
+insert into public.equipos (centro_id, modelo, numero_serie)
+select id, 'Generador ficticio', 'FIC-71-2' from public.centros where numero = '71';            -- mismo centro, sin plan_equipos
+insert into public.equipos (centro_id, modelo, numero_serie) values (null, 'Generador ficticio', 'FIC-ALM-1');  -- almacén
+insert into public.plan_equipos (plan_id, equipo_id) select '9001-71-01', id from public.equipos where numero_serie = 'FIC-ALM-1';
+insert into public.equipos (centro_id, modelo, numero_serie)
+select id, 'Generador ficticio', 'FIC-72-2' from public.centros where numero = '72';            -- otro centro, plan_equipos de baja
+insert into public.plan_equipos (plan_id, equipo_id, alta_en, baja_en)
+select '9001-71-01', id, current_date - 60, current_date - 1 from public.equipos where numero_serie = 'FIC-72-2';
+create function pg_temp.abrir_ids(k text, autor text, ids bigint[]) returns text language plpgsql as $$
+declare v bigint;
+begin
+  v := public.fn_trabajo_abrir(('00000000-0000-0000-0000-0000000071' || k)::uuid, '9001-71-01', 'REPARACION', 'IDENTIFICADOS', null, null,
+         ids, autor::uuid, 'OFICINA');
+  return 'ok:' || v;
+exception when others then
+  return 'error:' || sqlerrm;
+end $$;
+grant execute on function pg_temp.abrir_ids(text, text, bigint[]) to authenticated;
+
+select pg_temp.como('00000000-0000-0000-0000-0000000071a1'); set local role authenticated;
+insert into r values ('mismo_centro', pg_temp.abrir('c1', '00000000-0000-0000-0000-0000000071a1', 'FIC-71-2')); reset role;
+update public.trabajos set estado = 'CERRADO', cerrado_en = now() where estado = 'ABIERTO';
+select pg_temp.como('00000000-0000-0000-0000-0000000071a1'); set local role authenticated;
+insert into r values ('almacen_en_plan', pg_temp.abrir('c2', '00000000-0000-0000-0000-0000000071a1', 'FIC-ALM-1')); reset role;
+update public.trabajos set estado = 'CERRADO', cerrado_en = now() where estado = 'ABIERTO';
+select pg_temp.como('00000000-0000-0000-0000-0000000071a1'); set local role authenticated;
+insert into r values ('baja_otro_centro', pg_temp.abrir('c3', '00000000-0000-0000-0000-0000000071a1', 'FIC-72-2')); reset role;
+update public.trabajos set estado = 'CERRADO', cerrado_en = now() where estado = 'ABIERTO';
+select pg_temp.como('00000000-0000-0000-0000-0000000071a3'); set local role authenticated;
+insert into r values ('d2_tecnico_sin_salida', pg_temp.abrir('c4', '00000000-0000-0000-0000-0000000071a3', 'FIC-71-1')); reset role;
+update public.trabajos set estado = 'CERRADO', cerrado_en = now() where estado = 'ABIERTO';
+select pg_temp.como('00000000-0000-0000-0000-0000000071a1'); set local role authenticated;
+insert into r values ('inexistente', pg_temp.abrir_ids('c5', '00000000-0000-0000-0000-0000000071a1',
+  array[(select id from public.equipos where numero_serie = 'FIC-71-1'), (select max(id) + 1000 from public.equipos)])); reset role;
+
+select extensions.alike((select v from r where n = 'mismo_centro'), 'ok:%', '12. un equipo del mismo centro que no está en plan_equipos se acepta');
+select extensions.alike((select v from r where n = 'almacen_en_plan'), 'ok:%', '13. un equipo del almacén que sí está en el plan se acepta');
+select extensions.alike((select v from r where n = 'baja_otro_centro'), 'error:Hay equipos que no son del centro del plan%',
+  '14. un equipo de otro centro con su fila de plan_equipos de baja se rechaza');
+select extensions.alike((select v from r where n = 'd2_tecnico_sin_salida'), 'ok:%',
+  '15. decisión 2: un técnico sigue pudiendo abrir trabajo sobre un plan que no es de su salida');
+select extensions.alike((select v from r where n = 'inexistente'), 'error:El equipo % no existe',
+  '16. un equipo que no existe da su propio mensaje, no el de «otro centro»');
 
 select * from finish();
 rollback;

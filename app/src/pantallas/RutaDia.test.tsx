@@ -152,12 +152,39 @@ describe('Ruta del día', () => {
       const { por } = await escenario([51, 52], 'trabajo_registrar_resultado', 11, 'PENDIENTE', (t) => { Object.assign(paradaDe(t, 51), { trabajo_id: 11 }) })
       expect(await within(por(/Entrega/)[0]).findByText(AVISO)).toBeInTheDocument()
     })
-    it('dos paradas canceladas del mismo trabajo y acción: la misma anotación avisa solo en la primera', async () => {
-      const { canceladasLi } = await escenario([52, 54], 'trabajo_registrar_resultado', 11, 'PENDIENTE', (t) => {
-        t.paradas.push({ ...paradaDe(t, 52), id: 54, orden: 4 })
+    const sinAviso = (li: HTMLElement) => expect(within(li).queryByText(/anotado|Consta algo|rechazado|conflicto/)).toBeNull()
+    it('dos canceladas del mismo trabajo y acción, ambas enlazadas: avisa SOLO la primera de la ruta (se comprueba en qué tarjeta)', async () => {
+      const { por } = await escenario([52, 54], 'trabajo_registrar_resultado', 11, 'PENDIENTE', (t) => {
+        t.paradas.push({ ...paradaDe(t, 52), id: 54, orden: 4 })      // la 52 (orden 2) va antes
       })
-      expect(canceladasLi.filter((li) => /Entrega/.test(li.getAttribute('aria-label') ?? ''))).toHaveLength(2)
-      await waitFor(() => expect(screen.getAllByText(AVISO)).toHaveLength(1))
+      const [primera, segunda] = por(/Entrega/)
+      expect(await within(primera).findByText(AVISO)).toBeInTheDocument()
+      sinAviso(segunda)
+    })
+    it('R-028 (1)/(2): la ambigua (sin trabajo_id, por el plan) va antes pero gana la enlazada con el trabajo_id de la anotación', async () => {
+      const { por } = await escenario([52, 54], 'trabajo_registrar_resultado', 11, 'PENDIENTE', (t) => {
+        t.paradas.push({ ...paradaDe(t, 52), id: 54, orden: 0, trabajo_id: null } as never)   // plan 9001-02-01: su trabajo sale del plan, y va primera
+      })
+      const [ambigua, enlazada] = por(/Entrega/)
+      sinAviso(ambigua)
+      expect(await within(enlazada).findByText(AVISO)).toBeInTheDocument()
+    })
+    it('R-028 (3): Centro y Entrega canceladas del mismo trabajo, la Entrega enlazada: el mismo resultado avisa solo en la Entrega', async () => {
+      const { por, canceladasLi } = await escenario([52, 53], 'trabajo_registrar_resultado', 31, 'PENDIENTE', (t) => {
+        Object.assign(paradaDe(t, 52), { trabajo_id: 31 })              // la entrega enlazada al 31
+        Object.assign(paradaDe(t, 53), { orden: 1 })                    // el centro (trabajo 31 por el plan) va antes
+      })
+      expect(canceladasLi).toHaveLength(2)
+      sinAviso(por(/Mantenimiento en el centro/)[0])
+      expect(await within(por(/Entrega/)[0]).findByText(AVISO)).toBeInTheDocument()
+    })
+    it('R-028 (3): Centro y Entrega canceladas del mismo trabajo, ninguna enlazada: avisa solo la primera de la ruta (el centro)', async () => {
+      const { por } = await escenario([52, 53], 'trabajo_registrar_resultado', 11, 'PENDIENTE', (t) => {
+        Object.assign(paradaDe(t, 52), { trabajo_id: null })            // la entrega, por el plan 9001-02-01 → trabajo 11
+        Object.assign(paradaDe(t, 53), { plan_id: '9001-02-01', orden: 1 })   // el centro, mismo plan, va antes
+      })
+      expect(await within(por(/Mantenimiento en el centro/)[0]).findByText(AVISO)).toBeInTheDocument()
+      sinAviso(por(/Entrega/)[0])
     })
     it('una cancelada anterior de la misma acción pero de OTRO trabajo no le quita el aviso a la que corresponde', async () => {
       const { por } = await escenario([52, 54], 'trabajo_registrar_resultado', 11, 'PENDIENTE', (t) => {

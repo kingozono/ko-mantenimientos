@@ -166,15 +166,17 @@ export function RutaDia({ cliente, usuarioId, tecnico = '', etiqueta = 'Tu ruta'
     ENTREGA: ['trabajo_registrar_resultado'],
   }
   const trabajosDe = (p: Parada) => p.trabajo_id != null ? [p.trabajo_id] : (p.trabajos ?? []).map((t) => t.id)
-  const esDeEstaParada = (p: Parada, x: { operacion: string; args: Record<string, unknown> }) => {
+  // Una anotación sin parada_id avisa en UNA sola tarjeta cancelada (si avisara en varias contaría la misma anotación varias veces):
+  // entre las canceladas cuya acción admite esa operación y que son de ese trabajo, y siempre que ninguna otra parada VIGENTE sea de
+  // ese trabajo, gana la que tiene ese trabajo enlazado (trabajo_id) y, si ninguna lo tiene, la primera de la ruta. Esto vale también
+  // entre acciones distintas (p. ej. una de Centro y otra de Entrega del mismo trabajo reciben el mismo resultado: avisa solo una).
+  const paradaDeLaAnotacion = (x: { operacion: string; args: Record<string, unknown> }): Parada | undefined => {
     const t = Number(x.args.trabajo_id)
-    return (SIN_PARADA[p.accion] ?? []).includes(x.operacion) && trabajosDe(p).includes(t)
-      && !ruta.paradas.some((q) => q.id !== p.id && !cancelada(q) && trabajosDe(q).includes(t))
-      // la gemela cancelada (misma acción y mismo trabajo) que va antes en la ruta se queda con el aviso
-      && !ruta.paradas.some((q, i) => i < ruta.paradas.indexOf(p) && cancelada(q) && q.accion === p.accion && trabajosDe(q).includes(t))
+    if (x.args.fecha !== ruta.fecha || ruta.paradas.some((q) => !cancelada(q) && trabajosDe(q).includes(t))) return undefined
+    const candidatas = ruta.paradas.filter((q) => cancelada(q) && (SIN_PARADA[q.accion] ?? []).includes(x.operacion) && trabajosDe(q).includes(t))
+    return candidatas.find((q) => q.trabajo_id === t) ?? candidatas[0]
   }
-  const anotadasDeParada = (p: Parada) => anotaciones.filter((x) => Number(x.args.parada_id) === p.id
-    || (x.args.fecha === ruta.fecha && esDeEstaParada(p, x)))
+  const anotadasDeParada = (p: Parada) => anotaciones.filter((x) => Number(x.args.parada_id) === p.id || paradaDeLaAnotacion(x)?.id === p.id)
   const avisoCancelada = (p: Parada): string | null => {
     const e = new Set(anotadasDeParada(p).map((x) => x.estado))
     if (e.has('PENDIENTE')) return 'Tienes algo anotado sin enviar en esta parada.'

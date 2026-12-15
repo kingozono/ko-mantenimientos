@@ -1,6 +1,6 @@
 // Marco común: cabecera con navegación y contenido. Sirve igual en PC y en Android.
 import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react'
-import { NavLink, Outlet, useLocation } from 'react-router-dom'
+import { Link, NavLink, Outlet, useLocation } from 'react-router-dom'
 import { EstadoConexion } from './EstadoConexion'
 import { GRUPOS_MENU, MENU, veEnlace, type EnlaceMenu } from '../rutas/registro'
 import { Icono } from './ui/Icono'
@@ -25,7 +25,8 @@ export function Marco({ franja, derecha, oficina = false, tecnico = false, campo
         {pc && oficina && !tecnico && (
           <div className="menu-rapidas" role="group" aria-label="Accesos rápidos">
             {ACCESOS_RAPIDOS.map((r) => (
-              <NavLink key={r.a} to={r.a} className="menu-rapida" end><Icono nombre={r.icono} />{r.texto}</NavLink>
+              // Link, no NavLink: son acciones, no secciones; no se marcan como «activas» (P2-1 de #435).
+              <Link key={r.a} to={r.a} className="menu-rapida"><Icono nombre={r.icono} />{r.texto}</Link>
             ))}
           </div>
         )}

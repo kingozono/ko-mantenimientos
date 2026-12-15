@@ -189,7 +189,7 @@ describe('Nuevo trabajo (PC-J)', () => {
   ])('PC-M (P1 de R-039): «ya hay uno abierto» (%s) es definitivo: lo dice en castellano, enlaza el trabajo, olvida la clave y no bloquea', async (_n, respuesta) => {
     let primera = true
     const tablas = { ...tablasPaneles(), ...tablasAvisos() } as Record<string, Record<string, unknown>[]>
-    // La reparación 82 (9001-01-01, abierta) de los datos ficticios es la que estorba.
+    // El mantenimiento 81 (9001-01-01, abierto) de los datos ficticios es el que estorba (el índice solo limita el MTO).
     const f = clienteFalso({ sesionInicial: true, tablas, perfil: { nombre: 'Persona ficticia', rol: 'oficina', activo: true },
       rpc: async (fn: string) => { if (fn !== 'fn_trabajo_abrir') return ok(null); if (primera) { primera = false; return respuesta } return ok(503) } })
     render(<MemoryRouter initialEntries={['/trabajos/nuevo?plan=9001-01-01']}><App config={configOk} cliente={f.cliente} almacen={new AlmacenMemoria()} /><Ruta /></MemoryRouter>)
@@ -198,9 +198,9 @@ describe('Nuevo trabajo (PC-J)', () => {
     await within(form).findByText(/^9001-01-01 · /)
     await userEvent.click(within(form).getByRole('button', { name: 'Abrir trabajo' }))
     const alerta = await within(form).findByRole('alert')
-    expect(alerta).toHaveTextContent('Este plan ya tiene abierta una reparación: no se ha abierto otro.')
+    expect(alerta).toHaveTextContent('Este plan ya tiene abierto un mantenimiento: no se ha abierto otro.')
     expect(alerta).not.toHaveTextContent(/duplicate key|constraint/)
-    expect(await within(alerta).findByRole('link', { name: 'T-00082' })).toHaveAttribute('href', '/trabajos/82')
+    expect(await within(alerta).findByRole('link', { name: 'T-00081' })).toHaveAttribute('href', '/trabajos/81')
     expect(screen.queryByText(/Hay un trabajo sin confirmar/)).toBeNull()
     expect(localStorage.getItem(`ko-mto-trabajo-nuevo:${YO}`)).toBeNull()
     // Nada queda bloqueado: los tipos, «Cambiar» y los campos siguen activos; otro intento lleva una clave nueva.
@@ -533,7 +533,7 @@ describe('PC-M · R-045: conciliación tras «ya abierto» (bloqueo hasta el fin
     expect(within(form).getByRole('button', { name: 'Guardando…' })).toBeDisabled()
     expect(within(form).getByRole('button', { name: 'Cambiar' })).toBeDisabled()
     tr.resolver()
-    expect(await within(form).findByRole('link', { name: 'T-00082' })).toBeInTheDocument()
+    expect(await within(form).findByRole('link', { name: 'T-00081' })).toBeInTheDocument()
     expect(within(form).getByRole('button', { name: 'Abrir trabajo' })).toBeEnabled()
     expect(within(form).getByRole('button', { name: 'Cambiar' })).toBeEnabled()
   })
@@ -583,8 +583,8 @@ describe('PC-M · R-045: conciliación tras «ya abierto» (bloqueo hasta el fin
     })
     const form = await abrirReparacion()
     const alerta = await within(form).findByRole('alert')
-    expect(alerta).toHaveTextContent('Este plan ya tiene abierta una reparación')
-    expect(await within(alerta).findByRole('link', { name: 'T-00082' })).toBeInTheDocument()
+    expect(alerta).toHaveTextContent('Este plan ya tiene abierto un mantenimiento')
+    expect(await within(alerta).findByRole('link', { name: 'T-00081' })).toBeInTheDocument()
     expect(screen.getByLabelText('ruta')).toHaveTextContent('/trabajos/nuevo')
     expect(localStorage.getItem(CLAVE_GUARDADA)).toBeNull()
     expect(screen.queryByText(/Hay un trabajo sin confirmar/)).toBeNull()
@@ -645,10 +645,10 @@ describe('PC-M · R-045: conciliación tras «ya abierto» (bloqueo hasta el fin
     montarCon(tablasBase(), async (fn) => (fn === 'fn_trabajo_abrir' ? yaAbierto : ok(null)))
     const form = await abrirReparacion()
     const alerta = await within(form).findByRole('alert')
-    await within(alerta).findByRole('link', { name: 'T-00082' })
+    await within(alerta).findByRole('link', { name: 'T-00081' })
     await userEvent.click(within(form).getByRole('button', { name: 'Cambiar' }))
     expect(within(form).queryByRole('alert')).toBeNull()
-    expect(within(form).queryByRole('link', { name: 'T-00082' })).toBeNull()
+    expect(within(form).queryByRole('link', { name: 'T-00081' })).toBeNull()
     const buscar = within(form).getByLabelText('Buscar plan')
     await userEvent.clear(buscar)
     await userEvent.type(buscar, '9001-01-01')

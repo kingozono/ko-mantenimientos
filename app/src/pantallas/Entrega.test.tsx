@@ -659,6 +659,7 @@ describe('Entrega · parada cancelada por la oficina (F1c)', () => {
     const { almacen } = montar(71, { query: '?parada=78' })      // tablasEntrega no tiene `paradas`
     await screen.findByText(/2 terminados · 0 entregados · 1 por terminar/)
     expect(screen.getByRole('alert')).toHaveTextContent('La oficina ha cancelado esta parada')
+    expect(screen.getByRole('alert')).toHaveTextContent('no se puede registrar la entrega ni su resultado.')     // F1d (3)
     expect(screen.getByRole('button', { name: 'Entregar 2 de 2' })).toBeDisabled()
     expect(await ops(almacen)).toHaveLength(0)
   })

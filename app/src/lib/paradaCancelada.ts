@@ -8,14 +8,17 @@ import { useEffect, useState } from 'react'
 import type { SupabaseClient } from '@supabase/supabase-js'
 import { hoyEnEspana, leerCopia } from './ruta'
 
-export const TEXTO_PARADA_CANCELADA = 'La oficina ha cancelado esta parada: ya no se hace. No se puede registrar desde aquí. Si ya habías anotado algo, mira «Anotaciones»; ante la duda, avisa a la oficina.'
+/** `bloquea`: lo que la pantalla deja de permitir DE VERDAD (p. ej. «la recogida»); el aviso no promete más que eso. */
+export const textoParadaCancelada = (bloquea: string) =>
+  `La oficina ha cancelado esta parada: ya no se hace. Desde aquí no se puede registrar ${bloquea}. Si ya habías anotado algo, mira «Anotaciones»; ante la duda, avisa a la oficina.`
 
 export function useParadaCancelada(cliente: SupabaseClient, usuarioId: string, paradaId: number | null): boolean {
   const local = paradaId == null ? false
     : leerCopia(usuarioId, hoyEnEspana())?.paradas.some((p) => p.id === paradaId && p.cancelada_en != null) ?? false
   const [enBase, setEnBase] = useState(false)
   useEffect(() => {
-    if (paradaId == null) { setEnBase(false); return }
+    setEnBase(false)   // al cambiar de parada se parte de «no cancelada»: lo de la parada anterior no vale para esta
+    if (paradaId == null) return
     let vivo = true
     void (async () => {
       try {

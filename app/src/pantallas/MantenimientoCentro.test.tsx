@@ -8,7 +8,7 @@ import { AlmacenMemoria } from '../lib/cola/almacen'
 import type { Anotacion } from '../lib/cola/tipos'
 import { clienteFalso } from '../pruebas/clienteFalso'
 import { tablasEntrega } from '../pruebas/entregaFicticia'
-import { guardarRutaConCancelada } from '../pruebas/paradaTardia'
+import { guardarRutaConCancelada, retrasarParadas } from '../pruebas/paradaTardia'
 import { hoyEnEspana } from '../lib/ruta'
 
 const configOk = { ok: true as const, url: 'https://ejemplo.supabase.co', clave: 'sb_publishable_ficticia' }
@@ -16,7 +16,7 @@ const sinRed = { data: null, error: { message: 'TypeError: Failed to fetch' }, s
 const FECHA = expect.stringMatching(/^\d{4}-\d{2}-\d{2}$/)
 
 function montar(trabajo: number, ruta = `/trabajos/${trabajo}/centro`, rol = 'tecnico', sinFilas = false, sinMigracion = false, almacen = new AlmacenMemoria(),
-  lugar: 'CENTRO' | 'TALLER' = 'CENTRO', tipo: 'MANTENIMIENTO' | 'REPARACION' = 'MANTENIMIENTO', paradas?: Record<string, unknown>[]) {
+  lugar: 'CENTRO' | 'TALLER' = 'CENTRO', tipo: 'MANTENIMIENTO' | 'REPARACION' = 'MANTENIMIENTO', paradas?: Record<string, unknown>[], antes?: (cliente: unknown) => void) {
   const tablas = tablasEntrega() as ReturnType<typeof tablasEntrega> & { trabajos?: Record<string, unknown>[] }
   // Mantenimientos en el centro, salvo que la prueba diga otra cosa (#245: solo ese flujo).
   tablas.trabajos = [71, 72, 73, 74].map((id) => ({ id, donde_se_hace: lugar }))
@@ -31,6 +31,7 @@ function montar(trabajo: number, ruta = `/trabajos/${trabajo}/centro`, rol = 'te
       ? { data: null, error: { code: 'PGRST202', message: 'No se encontró la función' }, status: 404 }
       : { data: true, error: null, status: 200 }
   } })
+  antes?.(f.cliente)
   render(<MemoryRouter initialEntries={[ruta]}><App config={configOk} cliente={f.cliente} almacen={almacen} /></MemoryRouter>)
   return almacen
 }
@@ -154,8 +155,23 @@ describe('Mantenimiento en el centro · parada cancelada por la oficina (F1c)', 
     const almacen = montar(71, '/trabajos/71/centro?parada=53', 'tecnico', false, false, new AlmacenMemoria(), 'CENTRO', 'MANTENIMIENTO',
       [{ id: 53, cancelada_en: '2026-12-15T08:00:00Z' }])
     expect(await screen.findByRole('alert')).toHaveTextContent('La oficina ha cancelado esta parada')
+    expect(screen.getByRole('alert')).toHaveTextContent('no se puede registrar los equipos, el resultado ni «No realizado» de este mantenimiento')
     sinEscribir()
     expect(await anotadas(almacen)).toEqual([])
+  })
+
+  it('F1d (1): con el formulario de «No realizado» ya abierto, si llega tarde la cancelación se cierra y no entra nada en la cola', async () => {
+    let soltar!: (c: string | null) => Promise<void>
+    const almacen = montar(71, '/trabajos/71/centro?parada=53', 'tecnico', false, false, new AlmacenMemoria(), 'CENTRO', 'MANTENIMIENTO', undefined,
+      (cliente) => { soltar = retrasarParadas(cliente, 53) })
+    await userEvent.click(await screen.findByRole('button', { name: 'No realizado' }))
+    const form = screen.getByRole('form', { name: 'No realizado' })
+    await userEvent.click(within(form).getByRole('radio', { name: 'Centro cerrado' }))
+    await soltar('2026-12-15T08:00:00Z')                       // la cancelación llega con el formulario abierto
+    expect(await screen.findByRole('alert')).toHaveTextContent('La oficina ha cancelado esta parada')
+    expect(screen.queryByRole('form', { name: 'No realizado' })).toBeNull()
+    expect(screen.getByRole('button', { name: 'No realizado' })).toBeDisabled()
+    expect(await anotadas(almacen)).toEqual([])                // ni trabajo_no_realizado ni parada_posponer
   })
 
   it('solo según la copia de la ruta guardada en el móvil (la base no dice nada): lo mismo', async () => {

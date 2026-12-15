@@ -24,3 +24,23 @@
   display: grid; place-items: center; font-size: 0.8125rem;
 }
 .seg-visita.hecha .seg-num { background: var(--color-ok-fondo); border-color: transparent; color: var(--color-ok); }
+
+/* v6 (15/12): recorrido en horizontal con el tramo estimado discontinuo; pestañas de Ruta del día; aplazadas con pausa. */
+.seg-titulo-pestana { margin: 0; font-size: 1.125rem; }
+.seg-aviso-general { margin-bottom: var(--esp-3); }
+.seg-posicion strong { font-weight: 700; }
+.seg-recorrido { flex-direction: row; gap: 0; overflow-x: auto; padding-top: 0.25rem; }
+.seg-paso { position: relative; flex: 1 0 9.5rem; min-width: 9.5rem; display: flex; flex-direction: column; gap: 0.5rem; padding-right: 0.75rem; }
+.seg-paso .seg-num { position: relative; z-index: 1; background: var(--color-superficie); }
+.seg-paso::before { content: ''; position: absolute; top: 0.875rem; left: calc(-100% + 1.75rem); right: 100%; border-top: 2px solid var(--color-borde); }
+.seg-paso:first-child::before { display: none; }
+.seg-paso.tramo-hecho::before { border-top-color: var(--color-ok); }
+.seg-paso.tramo-actual::before { border-top: 2px dashed var(--color-accion); }
+.seg-paso.hecha .seg-num { background: var(--color-ok); color: #fff; }
+.seg-paso.seg-aplazada .seg-num { border-style: dashed; color: var(--color-aviso); }
+.seg-paso .insignia { align-self: flex-start; }
+.pestanas-ruta { display: flex; gap: var(--esp-4); border-bottom: 1px solid var(--color-borde); margin-bottom: var(--esp-4); }
+.pestanas-ruta a { padding: 0.75rem 0.25rem; text-decoration: none; color: var(--color-texto); font-weight: 600; border-bottom: 3px solid transparent; }
+.pestanas-ruta a.activa { color: var(--color-accion-oscuro); border-bottom-color: var(--color-accion); }
+.rutas-hoy-lista { list-style: none; margin: 0; padding: 0; display: grid; gap: 0.5rem; }
+.rutas-hoy-lista li { display: flex; justify-content: space-between; gap: var(--esp-3); }

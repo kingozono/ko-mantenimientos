@@ -9,6 +9,9 @@ import { leerConflictos, leerPanel, POR_ENTREGAR, type Panel, type ConflictoPane
 import { codigoTrabajo } from '../lib/trabajoCodigo'
 import { POR_RESOLVER, TEXTO_SIN_PLAN, consultaIndicador } from '../lib/vencimientos'
 import { RUTAS } from '../rutas/registro'
+import { useSesion } from '../lib/sesion'
+import { puedeVerSeguimiento } from '../lib/seguimientoAcceso'
+import { cargarSeguimiento, textoPosicion, textoProgreso, type SeguimientoLeido } from '../lib/seguimientoRuta'
 
 type Cifra = { clave: keyof Panel; texto: string; a: string | null; ayuda?: string }
 
@@ -59,6 +62,8 @@ function grupos(): { titulo: string; filas: Cifra[][] }[] {
 
 export function Inicio({ cliente }: { cliente: SupabaseClient }) {
   const pc = usePc()   // #374: «Localizar equipo» es del PC; en el móvil, el panel de siempre
+  const { estado: sesion } = useSesion()
+  const verRutas = pc && sesion.tipo === 'dentro' && puedeVerSeguimiento(sesion.perfil.rol)
   const [panel, setPanel] = useState<{ datos: Panel | null; conflictos: ConflictoPanel[] } | { error: string } | null>(null)
   const leer = useCallback(() => {
     let vivo = true
@@ -76,6 +81,7 @@ export function Inicio({ cliente }: { cliente: SupabaseClient }) {
         <button className="secundario" onClick={() => { setPanel(null); leer() }}>Actualizar</button>
       </div>
       {pc && <LocalizarEquipo />}
+      {verRutas && <RutasDeHoy cliente={cliente} />}
       {panel === null ? <p className="suave">Cargando las cifras…</p>
         : 'error' in panel ? <p className="error" role="alert">No se han podido leer las cifras: {panel.error}</p>
         : (
@@ -149,5 +155,38 @@ function LocalizarEquipo() {
       </label>
       <button type="submit" disabled={!texto.trim()}>Buscar</button>
     </form>
+  )
+}
+
+/** Resumen «Rutas de hoy» (PC; quién lo ve: lib/seguimientoAcceso.ts). Lleva a la pestaña «Seguimiento de hoy». [C-PC] */
+function RutasDeHoy({ cliente }: { cliente: SupabaseClient }) {
+  const [datos, setDatos] = useState<SeguimientoLeido | { error: string } | null>(null)
+  useEffect(() => {
+    let vivo = true
+    cargarSeguimiento(cliente).then((d) => { if (vivo) setDatos(d) }).catch((e: Error) => { if (vivo) setDatos({ error: e.message }) })
+    return () => { vivo = false }
+  }, [cliente])
+  const enlace = <Link to="/ruta?vista=seguimiento">Ver el seguimiento de hoy</Link>
+  return (
+    <div className="bloque grupo-panel rutas-hoy" role="group" aria-label="Rutas de hoy">
+      <h2>Rutas de hoy</h2>
+      {datos === null ? <p className="suave">Cargando las rutas…</p>
+        : 'error' in datos ? <p className="error" role="alert">No se han podido leer las rutas: {datos.error}</p>
+        : datos.grupos.length === 0 ? <p className="suave">No hay salidas para hoy. {enlace}</p>
+        : (
+          <>
+            <ul className="rutas-hoy-lista">
+              {datos.grupos.map((g) => (
+                <li key={g.clave}>
+                  <span><strong>{g.tecnicoId ? (datos.tecnicos[g.tecnicoId] ?? 'Técnico') : 'Sin técnico'}</strong>
+                    <span className="suave"> · {textoPosicion(g.posicion)}</span></span>
+                  <span>{textoProgreso(g.hechas, g.total)}{g.avisoSinRegistros !== null && <span className="aviso-texto"> · sin registros más de 1 h</span>}</span>
+                </li>
+              ))}
+            </ul>
+            <p>{enlace}</p>
+          </>
+        )}
+    </div>
   )
 }

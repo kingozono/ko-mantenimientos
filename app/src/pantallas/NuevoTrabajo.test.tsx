@@ -142,10 +142,84 @@ describe('Nuevo trabajo (PC-J)', () => {
     montar('/trabajos/nuevo?plan=9001-01-01')
     await userEvent.click(await screen.findByRole('button', { name: /^Mantenimiento\s*MTO/ }))
     expect(await within(await formulario()).findByText(/^9001-01-01 · /)).toBeInTheDocument()
+    // R-038: antes de descartar el plan se pregunta; «Seguir» no cambia nada.
     await userEvent.click(screen.getByRole('button', { name: /Mantenimiento puntual/ }))
+    const dialogo = screen.getByRole('alertdialog', { name: 'Cambiar de tipo' })
+    expect(dialogo).toHaveTextContent('se descartará el plan elegido (9001-01-01)')
+    await userEvent.click(within(dialogo).getByRole('button', { name: 'Seguir con Mantenimiento' }))
+    expect(screen.getByRole('button', { name: /^Mantenimiento\s*MTO/ })).toHaveAttribute('aria-pressed', 'true')
+    expect(document.querySelector('.destino-elegido')).not.toBeNull()
+    // Confirmado: pasa a MTP y el plan no se arrastra.
+    await userEvent.click(screen.getByRole('button', { name: /Mantenimiento puntual/ }))
+    await userEvent.click(screen.getByRole('button', { name: 'Cambiar y descartar el plan' }))
+    expect(screen.getByRole('button', { name: /Mantenimiento puntual/ })).toHaveAttribute('aria-pressed', 'true')
     await userEvent.click(screen.getByRole('button', { name: /^Mantenimiento\s*MTO/ }))
     await formulario()
     expect(document.querySelector('.destino-elegido')).toBeNull()   // vuelve a pedir el plan
+  })
+
+  it.each([
+    ['409 de PostgREST', { data: null, error: { code: '23505', message: 'duplicate key value violates unique constraint "trabajos_uno_abierto_idx"' }, status: 409 }],
+    ['23505 sin código HTTP', { data: null, error: { code: '23505', message: 'duplicate key value violates unique constraint "trabajos_uno_abierto_idx"' }, status: 400 }],
+  ])('PC-M (P1 de R-039): «ya hay uno abierto» (%s) es definitivo: lo dice en castellano, enlaza el trabajo, olvida la clave y no bloquea', async (_n, respuesta) => {
+    let primera = true
+    const tablas = { ...tablasPaneles(), ...tablasAvisos() } as Record<string, Record<string, unknown>[]>
+    // La reparación 82 (9001-01-01, abierta) de los datos ficticios es la que estorba.
+    const f = clienteFalso({ sesionInicial: true, tablas, perfil: { nombre: 'Persona ficticia', rol: 'oficina', activo: true },
+      rpc: async (fn: string) => { if (fn !== 'fn_trabajo_abrir') return ok(null); if (primera) { primera = false; return respuesta } return ok(503) } })
+    render(<MemoryRouter initialEntries={['/trabajos/nuevo?plan=9001-01-01']}><App config={configOk} cliente={f.cliente} almacen={new AlmacenMemoria()} /><Ruta /></MemoryRouter>)
+    await userEvent.click(await screen.findByRole('button', { name: /Reparación\s*REP/ }))
+    const form = await formulario()
+    await within(form).findByText(/^9001-01-01 · /)
+    await userEvent.click(within(form).getByRole('button', { name: 'Abrir trabajo' }))
+    const alerta = await within(form).findByRole('alert')
+    expect(alerta).toHaveTextContent('Este plan ya tiene abierto una reparación: no se ha abierto otro.')
+    expect(alerta).not.toHaveTextContent(/duplicate key|constraint/)
+    expect(await within(alerta).findByRole('link', { name: 'T-00082' })).toHaveAttribute('href', '/trabajos/82')
+    expect(screen.queryByText(/Hay un trabajo sin confirmar/)).toBeNull()
+    expect(localStorage.getItem(`ko-mto-trabajo-nuevo:${YO}`)).toBeNull()
+    // Nada queda bloqueado: los tipos, «Cambiar» y los campos siguen activos; otro intento lleva una clave nueva.
+    expect(screen.getByRole('button', { name: /Incidencia/ })).toBeEnabled()
+    expect(within(form).getByRole('button', { name: 'Cambiar' })).toBeEnabled()
+    expect(within(form).getByLabelText('Descripción')).toBeEnabled()
+    await userEvent.type(within(form).getByLabelText('Descripción'), 'Otra cosa')
+    await userEvent.click(within(form).getByRole('button', { name: 'Abrir trabajo' }))
+    expect(await screen.findByLabelText('ruta')).toHaveTextContent('/trabajos/503')
+    const [a1, a2] = f.rpc.mock.calls.filter(([n]) => n === 'fn_trabajo_abrir').map(([, a]) => a as Record<string, unknown>)
+    expect(a2.p_clave).not.toBe(a1.p_clave)
+  })
+
+  it('un 409 de OTRO índice no se toma por «ya abierto»: queda como hasta ahora (sin confirmar)', async () => {
+    const { esYaAbierto } = await import('../lib/nuevoTrabajo')
+    expect(esYaAbierto({ error: { code: '23505', message: 'duplicate key value violates unique constraint "otro_idx"' }, status: 409 })).toBe(false)
+    expect(esYaAbierto({ error: { message: 'TypeError: Failed to fetch' }, status: 0 })).toBe(false)
+    expect(esYaAbierto({ error: null, status: 200 })).toBe(false)
+  })
+
+  it('salida para una clave ya bloqueada (guardada antes del arreglo): al entrar se puede descartar', async () => {
+    localStorage.setItem(`ko-mto-trabajo-nuevo:${YO}`, JSON.stringify({ clave: '00000000-0000-4000-8000-00000000c1a0', huella: '["REP","9001-01-01",1,""]',
+      borrador: { codigo: 'REP', plan_id: '9001-01-01', cantidad: 1, descripcion: '' } }))
+    const f = montar('/trabajos/nuevo')
+    expect(await screen.findByText(/Hay un trabajo sin confirmar/)).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: /Incidencia/ })).toBeDisabled()
+    await userEvent.click(screen.getByRole('button', { name: 'descarta ese envío' }))
+    expect(screen.queryByText(/Hay un trabajo sin confirmar/)).toBeNull()
+    expect(screen.getByRole('button', { name: /Incidencia/ })).toBeEnabled()
+    expect(localStorage.getItem(`ko-mto-trabajo-nuevo:${YO}`)).toBeNull()
+    expect(f.rpc.mock.calls.filter(([n]) => n === 'fn_trabajo_abrir')).toHaveLength(0)
+  })
+
+  it('P2 de R-039: no se ofrecen planes de baja', async () => {
+    const tablas = { ...tablasPaneles(), ...tablasAvisos() } as Record<string, Record<string, unknown>[]>
+    tablas.planes = [...tablas.planes, { id: '9001-02-01', centro_id: 2, situacion: 'BAJA', activo: false }]
+    const f = clienteFalso({ sesionInicial: true, tablas, perfil: { nombre: 'Persona ficticia', rol: 'oficina', activo: true }, rpc: async () => ok(1) })
+    render(<MemoryRouter initialEntries={['/trabajos/nuevo']}><App config={configOk} cliente={f.cliente} almacen={new AlmacenMemoria()} /></MemoryRouter>)
+    await userEvent.click(await screen.findByRole('button', { name: /Reparación\s*REP/ }))
+    const form = await formulario()
+    await userEvent.type(within(form).getByLabelText('Buscar plan'), '9001')
+    expect(await within(form).findByRole('button', { name: /^9001-01-01 · / })).toBeInTheDocument()
+    expect(within(form).queryByRole('button', { name: /9001-02-01/ })).toBeNull()
+    expect(within(form).queryByText(/de baja/)).toBeNull()
   })
 
   it('abre una reparación con el plan elegido, llama a fn_trabajo_abrir una vez y lleva a la ficha del trabajo', async () => {

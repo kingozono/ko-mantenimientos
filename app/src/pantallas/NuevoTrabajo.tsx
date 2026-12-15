@@ -2,15 +2,16 @@
 // columnas por grupos, icono, código y check del elegido) y formulario según el tipo. Hoy abre MTO y REP con plan
 // (fn_trabajo_abrir); los otros 11 se ven y se pueden elegir, pero no se guardan: «pendiente de la base de datos». [C-PC]
 import { useEffect, useMemo, useState, type FormEvent } from 'react'
-import { useNavigate, useSearchParams } from 'react-router-dom'
+import { Link, useNavigate, useSearchParams } from 'react-router-dom'
 import type { SupabaseClient } from '@supabase/supabase-js'
 import type { Perfil } from '../lib/sesion'
 import { TituloSeccion } from '../componentes/ui/Seccion'
+import { codigoTrabajo } from '../lib/trabajoCodigo'
 import { IconoTipoTrabajo } from '../componentes/IconoTipoTrabajo'
 import { buscarDestinos, cargarDestinos, type Destino } from '../lib/avisos'
 import { ClaveGuardado, GuardadoPendiente, esRechazoDefinitivo, textoError } from '../lib/escritura'
 import {
-  CATALOGO_TIPOS, GRUPOS_TIPOS, TEXTO_PENDIENTE_BD, abrirTrabajo, muestraClienteCentro, muestraPlan, tipoDisponible, tipoPorCodigo,
+  CATALOGO_TIPOS, GRUPOS_TIPOS, TEXTO_PENDIENTE_BD, abrirTrabajo, esYaAbierto, textoYaAbierto, trabajoAbiertoDe, muestraClienteCentro, muestraPlan, tipoDisponible, tipoPorCodigo,
   validarNuevoTrabajo, type CodigoTipo, type DatosNuevoTrabajo,
 } from '../lib/nuevoTrabajo'
 
@@ -35,6 +36,10 @@ export function NuevoTrabajo({ cliente, perfil }: { cliente: SupabaseClient; per
   const [sinConfirmar, setSinConfirmar] = useState(pendiente != null)
   const [ocupado, setOcupado] = useState(false)
   const [error, setError] = useState<string | null>(null)
+  /** PC-M: el trabajo abierto que impide abrir otro igual (para enlazarlo). */
+  const [yaAbierto, setYaAbierto] = useState<number | null>(null)
+  /** R-038: cambio de tipo que descartaría el plan elegido, a la espera de confirmación. */
+  const [cambioPendiente, setCambioPendiente] = useState<CodigoTipo | null>(null)
   const tipo = tipoPorCodigo(codigo)
   const disponible = tipoDisponible(codigo)
 
@@ -49,13 +54,20 @@ export function NuevoTrabajo({ cliente, perfil }: { cliente: SupabaseClient; per
     return () => { vivo = false }
   }, [cliente, planInicial])
 
-  const encontrados = useMemo(() => (Array.isArray(destinos) ? buscarDestinos(destinos.filter((d) => d.plan_id), busca) : []), [destinos, busca])
+  const encontrados = useMemo(() => (Array.isArray(destinos) ? buscarDestinos(destinos.filter((d) => d.plan_id && d.activo !== false), busca) : []), [destinos, busca])
 
-  function elegir(c: CodigoTipo) {
-    setCodigo(c); setError(null)
-    // X13: un dato que el tipo nuevo prohíbe no se arrastra.
+  function elegir(c: CodigoTipo, confirmado = false) {
     const t = tipoPorCodigo(c)!
+    // X13: un dato que el tipo nuevo prohíbe no se arrastra; R-038: antes de descartarlo, se pregunta.
+    if (!confirmado && plan && !muestraPlan(t) && codigo !== c) { setCambioPendiente(c); return }
+    setCambioPendiente(null)
+    setCodigo(c); setError(null); setYaAbierto(null)
     if (!muestraPlan(t)) setPlan(null)
+  }
+
+  /** Salida para un envío pendiente que ya no tiene sentido (p. ej. guardado antes de este arreglo): se olvida la clave. */
+  function descartarPendiente() {
+    clave.olvidar(); setSinConfirmar(false); setError(null); setYaAbierto(null)
   }
 
   async function guardar(ev: FormEvent) {
@@ -82,6 +94,13 @@ export function NuevoTrabajo({ cliente, perfil }: { cliente: SupabaseClient; per
       ir(Number.isFinite(id) && id > 0 ? `/trabajos/${id}` : '/trabajos')
       return
     }
+    if (esYaAbierto(r)) {
+      // PC-M (P1 de R-039): rechazo definitivo en esta pantalla; nada se aplicó y la clave se olvida.
+      clave.olvidar(); setSinConfirmar(false)
+      setError(textoYaAbierto(d.codigo))
+      setYaAbierto(await trabajoAbiertoDe(cliente, d.plan_id, d.codigo))
+      return
+    }
     if (esRechazoDefinitivo(r)) { clave.olvidar(); setSinConfirmar(false) } else setSinConfirmar(true)
     setError(textoError(r))
   }
@@ -92,7 +111,18 @@ export function NuevoTrabajo({ cliente, perfil }: { cliente: SupabaseClient; per
       {sinConfirmar && (
         <p className="aviso-linea" role="status">
           Hay un trabajo sin confirmar con estos datos (no llegó la respuesta). Pulsa «Comprobar y abrir»: si ya se abrió, no se repetirá.
+          {' '}Si ya no lo quieres, <button type="button" className="enlace" onClick={descartarPendiente}>descarta ese envío</button>
+          {' '}(si llegó a abrirse, lo verás en Trabajos abiertos).
         </p>
+      )}
+      {cambioPendiente && (
+        <div className="aviso-linea" role="alertdialog" aria-label="Cambiar de tipo">
+          <p>{tipoPorCodigo(cambioPendiente)!.nombre} no lleva plan: se descartará el plan elegido ({plan?.plan_id}). ¿Cambiar de tipo?</p>
+          <div className="botones">
+            <button type="button" onClick={() => elegir(cambioPendiente, true)}>Cambiar y descartar el plan</button>
+            <button type="button" className="secundario" onClick={() => setCambioPendiente(null)}>Seguir con {tipo?.nombre}</button>
+          </div>
+        </div>
       )}
       <div className="tipos-trabajo" aria-label="Tipo de trabajo">
         {GRUPOS_TIPOS.map((g) => (
@@ -169,7 +199,11 @@ export function NuevoTrabajo({ cliente, perfil }: { cliente: SupabaseClient; per
               <textarea rows={3} value={descripcion} onChange={(e) => setDescripcion(e.target.value)} />
             </label>
           </fieldset>
-          {error && <p className="error" role="alert">{error}</p>}
+          {error && (
+            <p className="error" role="alert">{error}
+              {yaAbierto != null && <> Ábrelo: <Link to={`/trabajos/${yaAbierto}`}>{codigoTrabajo(yaAbierto)}</Link>.</>}
+            </p>
+          )}
           <div className="botones">
             <button type="submit" disabled={ocupado || !disponible}>{ocupado ? 'Guardando…' : sinConfirmar ? 'Comprobar y abrir' : 'Abrir trabajo'}</button>
             <button type="button" className="secundario" disabled={ocupado} onClick={() => ir(-1)}>Cancelar</button>

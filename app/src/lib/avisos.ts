@@ -67,7 +67,9 @@ export async function leerAvisosPlan(cliente: SupabaseClient, planId: string): P
 }
 
 /** Dónde va el aviso: un plan (y su centro) o, si aún no hay plan, el centro. */
-export type Destino = { plan_id: string | null; centro_id: number; texto: string; busqueda: string }
+export type Destino = { plan_id: string | null; centro_id: number; texto: string; busqueda: string
+  /** Solo en los planes: false si el plan está de baja. */
+  activo?: boolean }
 
 type CentroBD = { id: number; numero: string; nombre: string | null; poblacion: string | null; activo: boolean;
   clientes: { codigo_erp: string; nombre: string } | null }
@@ -87,7 +89,7 @@ export async function cargarDestinos(cliente: SupabaseClient): Promise<Destino[]
     const codigo = `${c.clientes?.codigo_erp ?? '????'}-${c.numero}`
     const base = `${codigo} ${nombre}`.toLowerCase()
     for (const p of porCentro.get(c.id) ?? []) {
-      destinos.push({ plan_id: p.id, centro_id: c.id, texto: `${p.id} · ${nombre}${p.activo ? '' : ' (de baja)'}`,
+      destinos.push({ plan_id: p.id, centro_id: c.id, texto: `${p.id} · ${nombre}${p.activo ? '' : ' (de baja)'}`, activo: p.activo,
         busqueda: `${p.id} ${base}` })
     }
     destinos.push({ plan_id: null, centro_id: c.id, texto: `Centro ${codigo} sin plan · ${nombre}`, busqueda: base })

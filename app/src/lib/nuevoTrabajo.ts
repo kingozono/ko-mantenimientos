@@ -63,3 +63,30 @@ export function argsAbrir(clave: string, usuarioId: string, d: DatosNuevoTrabajo
 
 export const abrirTrabajo = (cliente: SupabaseClient, usuarioId: string, clave: string, d: DatosNuevoTrabajo) =>
   rpcComoUsuario(cliente, usuarioId, 'fn_trabajo_abrir', argsAbrir(clave, usuarioId, d))
+
+/**
+ * PC-M (P1 de R-039): «ya hay uno abierto». La base tiene un solo trabajo abierto por plan y tipo
+ * (índice único trabajos_uno_abierto_idx): un segundo MTO o REP del mismo plan responde 23505 (PostgREST: HTTP 409).
+ * En esta pantalla es un rechazo definitivo (no se aplicó nada): se olvida la clave y se dice qué trabajo estorba.
+ * No se cambia esRechazoDefinitivo para todas las pantallas.
+ */
+export function esYaAbierto(r: { error: { message?: string; code?: string } | null; status?: number }): boolean {
+  if (!r.error) return false
+  const duplicado = r.error.code === '23505' || r.status === 409
+  return duplicado && (r.error.message ?? '').includes('trabajos_uno_abierto_idx')
+}
+
+export const textoYaAbierto = (c: CodigoTipo) =>
+  `Este plan ya tiene abierto ${tipoPorCodigo(c)?.tipoBD === 'REPARACION' ? 'una reparación' : 'un mantenimiento'}: no se ha abierto otro.`
+
+/** El trabajo abierto de ese plan y tipo (para enlazarlo), o null si no se puede leer. */
+export async function trabajoAbiertoDe(cliente: SupabaseClient, planId: string, c: CodigoTipo): Promise<number | null> {
+  const tipo = tipoPorCodigo(c)?.tipoBD
+  if (!tipo) return null
+  try {
+    const { data, error } = await cliente.from('trabajos').select('id').eq('plan_id', planId).eq('tipo', tipo).eq('estado', 'ABIERTO').limit(1)
+    if (error || !data?.length) return null
+    const id = Number((data[0] as { id: number }).id)
+    return Number.isFinite(id) ? id : null
+  } catch { return null }
+}

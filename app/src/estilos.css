@@ -29,6 +29,7 @@ button.secundario, .boton.secundario { background: var(--color-superficie); colo
 button.secundario:hover, .boton.secundario:hover { background: var(--color-fondo); border-color: var(--color-borde-fuerte); }
 :focus-visible { outline: 3px solid var(--color-accion); outline-offset: 2px; }
 /* Enlace «Ver… →» */
+button.enlace { background: none; border: 0; padding: 0; min-height: 0; color: var(--color-accion); text-decoration: underline; font: inherit; cursor: pointer; }
 .enlace-ver { color: var(--color-accion); font-weight: var(--peso-medio); text-decoration: none; }
 .enlace-ver::after { content: ' →'; }
 .enlace-ver:hover { text-decoration: underline; }

@@ -61,6 +61,21 @@ export function argsAbrir(clave: string, usuarioId: string, d: DatosNuevoTrabajo
   }
 }
 
+/** Lo que el plan tiene previsto (cantidad y descripción de sus equipos), o null si no se puede leer o no consta. */
+export type PrevistoPlan = { cantidad: number | null; descripcion: string | null }
+export async function leerPrevistoPlan(cliente: SupabaseClient, planId: string): Promise<PrevistoPlan | null> {
+  try {
+    const { data, error } = await cliente.from('planes').select('cantidad_prevista, descripcion_equipos').eq('id', planId).limit(1)
+    if (error || !data?.length) return null
+    const f = data[0] as { cantidad_prevista?: number | null; descripcion_equipos?: string | null }
+    const n = Number(f.cantidad_prevista)
+    return { cantidad: Number.isInteger(n) && n >= 1 ? n : null, descripcion: (f.descripcion_equipos ?? '').trim() || null }
+  } catch { return null }
+}
+
+/** Canales de la asistencia remota (decisión de Administración del 15/12/2026): el correo no es un canal. */
+export const CANALES_REMOTO = ['Teléfono', 'WhatsApp', 'Videollamada'] as const
+
 export const abrirTrabajo = (cliente: SupabaseClient, usuarioId: string, clave: string, d: DatosNuevoTrabajo) =>
   rpcComoUsuario(cliente, usuarioId, 'fn_trabajo_abrir', argsAbrir(clave, usuarioId, d))
 

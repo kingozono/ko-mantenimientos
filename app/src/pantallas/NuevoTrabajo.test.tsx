@@ -18,8 +18,9 @@ const ok = (data: unknown) => ({ data, error: null, status: 200 })
 type Rpc = (fn: string, args: Record<string, unknown>) => Promise<{ data: unknown; error: unknown; status: number }>
 
 function Ruta() { const l = useLocation(); return <output aria-label="ruta">{l.pathname}{l.search}</output> }
-function montar(ruta: string, opciones: { rol?: string; rpc?: Rpc } = {}) {
+function montar(ruta: string, opciones: { rol?: string; rpc?: Rpc; plan?: Record<string, unknown> } = {}) {
   const tablas = { ...tablasPaneles(), ...tablasAvisos() } as Record<string, Record<string, unknown>[]>
+  if (opciones.plan) Object.assign(tablas.planes[0], opciones.plan)
   const f = clienteFalso({ sesionInicial: true, tablas, rpc: opciones.rpc ?? (async () => ok(501)),
     perfil: { nombre: 'Persona ficticia', rol: opciones.rol ?? 'oficina', activo: true } })
   render(<MemoryRouter initialEntries={[ruta]}><App config={configOk} cliente={f.cliente} almacen={new AlmacenMemoria()} /><Ruta /></MemoryRouter>)
@@ -241,6 +242,46 @@ describe('Nuevo trabajo (PC-J)', () => {
     expect(abrirLlamadas(f)).toHaveLength(1)
     expect(a).toMatchObject({ p_plan_id: '9001-01-01', p_tipo: 'REPARACION', p_nivel_detalle: 'CANTIDAD', p_cantidad: 2,
       p_descripcion: 'Avería ficticia', p_equipos: [], p_origen: 'OFICINA' })
+  })
+
+  it('Mantenimiento: propone la cantidad prevista del plan y la enseña; lo escrito a mano no se pisa; en Reparación vuelve a 1', async () => {
+    const f = montar('/trabajos/nuevo?plan=9001-01-01', { plan: { cantidad_prevista: 4, descripcion_equipos: 'Generadores ficticios' } })
+    await userEvent.click(await screen.findByRole('button', { name: /Mantenimiento\s*MTO/ }))
+    const form = await formulario()
+    const cantidad = () => within(form).getByLabelText('Equipos que se esperan')
+    await waitFor(() => expect(cantidad()).toHaveValue(4))
+    expect(within(form).getByText(/El plan tiene previstos 4 equipos: Generadores ficticios\./)).toBeInTheDocument()
+    // En Reparación no se propone la cantidad del plan.
+    await userEvent.click(screen.getByRole('button', { name: /Reparación\s*REP/ }))
+    await waitFor(() => expect(cantidad()).toHaveValue(1))
+    expect(within(form).queryByText(/El plan tiene previstos/)).toBeNull()
+    await userEvent.click(screen.getByRole('button', { name: /Mantenimiento\s*MTO/ }))
+    await waitFor(() => expect(cantidad()).toHaveValue(4))
+    // Lo escrito a mano manda y se avisa de la diferencia.
+    await userEvent.clear(cantidad())
+    await userEvent.type(cantidad(), '3')
+    expect(within(form).getByText(/Has puesto 3\./)).toBeInTheDocument()
+    await userEvent.click(within(form).getByRole('button', { name: 'Abrir trabajo' }))
+    await waitFor(() => expect(screen.getByLabelText('ruta')).toHaveTextContent('/trabajos/501'))
+    expect(abrirLlamadas(f)).toHaveLength(1)
+    expect(abrirLlamadas(f)[0]).toMatchObject({ p_plan_id: '9001-01-01', p_tipo: 'MANTENIMIENTO', p_nivel_detalle: 'CANTIDAD', p_cantidad: 3, p_equipos: [] })
+  })
+
+  it('Mantenimiento: un plan sin cantidad prevista deja 1 y no enseña la línea del plan', async () => {
+    montar('/trabajos/nuevo?plan=9001-01-01')
+    await userEvent.click(await screen.findByRole('button', { name: /Mantenimiento\s*MTO/ }))
+    const form = await formulario()
+    await within(form).findByText(/^Plan:/)
+    expect(within(form).getByLabelText('Equipos que se esperan')).toHaveValue(1)
+    expect(within(form).queryByText(/El plan tiene previstos/)).toBeNull()
+  })
+
+  it('Asistencia remota: los canales son teléfono, WhatsApp y videollamada (sin correo)', async () => {
+    montar('/trabajos/nuevo')
+    await screen.findByRole('group', { name: 'Mantenimiento' })
+    await userEvent.click(document.querySelector<HTMLButtonElement>('.tarjeta-tipo[data-codigo="REM"]')!)
+    const form = await formulario()
+    expect(within(within(form).getByLabelText('Canal')).getAllByRole('option').map((o) => o.textContent)).toEqual(['Teléfono', 'WhatsApp', 'Videollamada'])
   })
 
   it('desde la ficha del plan: el plan ya viene elegido', async () => {

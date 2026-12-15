@@ -2,7 +2,7 @@
 import { afterEach, describe, expect, it } from 'vitest'
 import { render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { MemoryRouter } from 'react-router-dom'
+import { MemoryRouter, useNavigate } from 'react-router-dom'
 import { App } from '../App'
 import { AlmacenMemoria } from '../lib/cola/almacen'
 import type { Anotacion } from '../lib/cola/tipos'
@@ -16,7 +16,7 @@ const sinRed = { data: null, error: { message: 'TypeError: Failed to fetch' }, s
 const FECHA = expect.stringMatching(/^\d{4}-\d{2}-\d{2}$/)
 
 function montar(trabajo: number, ruta = `/trabajos/${trabajo}/centro`, rol = 'tecnico', sinFilas = false, sinMigracion = false, almacen = new AlmacenMemoria(),
-  lugar: 'CENTRO' | 'TALLER' = 'CENTRO', tipo: 'MANTENIMIENTO' | 'REPARACION' = 'MANTENIMIENTO', paradas?: Record<string, unknown>[], antes?: (cliente: unknown) => void) {
+  lugar: 'CENTRO' | 'TALLER' = 'CENTRO', tipo: 'MANTENIMIENTO' | 'REPARACION' = 'MANTENIMIENTO', paradas?: Record<string, unknown>[], antes?: (cliente: unknown) => void, extra?: React.ReactElement) {
   const tablas = tablasEntrega() as ReturnType<typeof tablasEntrega> & { trabajos?: Record<string, unknown>[] }
   // Mantenimientos en el centro, salvo que la prueba diga otra cosa (#245: solo ese flujo).
   tablas.trabajos = [71, 72, 73, 74].map((id) => ({ id, donde_se_hace: lugar }))
@@ -32,7 +32,7 @@ function montar(trabajo: number, ruta = `/trabajos/${trabajo}/centro`, rol = 'te
       : { data: true, error: null, status: 200 }
   } })
   antes?.(f.cliente)
-  render(<MemoryRouter initialEntries={[ruta]}><App config={configOk} cliente={f.cliente} almacen={almacen} /></MemoryRouter>)
+  render(<MemoryRouter initialEntries={[ruta]}><App config={configOk} cliente={f.cliente} almacen={almacen} />{extra}</MemoryRouter>)
   return almacen
 }
 const anotadas = async (a: AlmacenMemoria) => (await a.todas()).map((x) => [x.operacion, x.args])
@@ -155,7 +155,7 @@ describe('Mantenimiento en el centro · parada cancelada por la oficina (F1c)', 
     const almacen = montar(71, '/trabajos/71/centro?parada=53', 'tecnico', false, false, new AlmacenMemoria(), 'CENTRO', 'MANTENIMIENTO',
       [{ id: 53, cancelada_en: '2026-12-15T08:00:00Z' }])
     expect(await screen.findByRole('alert')).toHaveTextContent('La oficina ha cancelado esta parada')
-    expect(screen.getByRole('alert')).toHaveTextContent('no se puede registrar los equipos, el resultado ni «No realizado» de este mantenimiento')
+    expect(screen.getByRole('alert')).toHaveTextContent('Desde aquí no se pueden registrar los equipos, el resultado ni «No realizado» de este mantenimiento.')
     sinEscribir()
     expect(await anotadas(almacen)).toEqual([])
   })
@@ -172,6 +172,17 @@ describe('Mantenimiento en el centro · parada cancelada por la oficina (F1c)', 
     expect(screen.queryByRole('form', { name: 'No realizado' })).toBeNull()
     expect(screen.getByRole('button', { name: 'No realizado' })).toBeDisabled()
     expect(await anotadas(almacen)).toEqual([])                // ni trabajo_no_realizado ni parada_posponer
+  })
+
+  it('F1e (5): el formulario de «No realizado» abierto para una parada no pasa a la siguiente al cambiar ?parada=', async () => {
+    function Ir() { const ir = useNavigate(); return <button onClick={() => ir('/trabajos/71/centro?parada=54')}>ir a la otra parada</button> }
+    montar(71, '/trabajos/71/centro?parada=53', 'tecnico', false, false, new AlmacenMemoria(), 'CENTRO', 'MANTENIMIENTO',
+      [{ id: 53, cancelada_en: null }, { id: 54, cancelada_en: null }], undefined, <Ir />)
+    await userEvent.click(await screen.findByRole('button', { name: 'No realizado' }))
+    expect(screen.getByRole('form', { name: 'No realizado' })).toBeInTheDocument()
+    await userEvent.click(screen.getByRole('button', { name: 'ir a la otra parada' }))
+    await waitFor(() => expect(screen.queryByRole('form', { name: 'No realizado' })).toBeNull())
+    expect(screen.getByRole('button', { name: 'No realizado' })).toBeEnabled()
   })
 
   it('solo según la copia de la ruta guardada en el móvil (la base no dice nada): lo mismo', async () => {

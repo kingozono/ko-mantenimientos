@@ -1,6 +1,6 @@
 // Ruta del día del técnico (#28) con datos ficticios.
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { act, render, screen, waitFor, within } from '@testing-library/react'
+import { act, cleanup, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { inflateSync } from 'node:zlib'
 import { MENSAJES } from '../lib/errores'
@@ -96,44 +96,85 @@ describe('Ruta del día', () => {
     expect(screen.queryByText(/sin enviar en esta parada/)).toBeNull()
   })
 
-  describe('F1d (4): «Hecho», «Resultado» y «No realizado» no llevan parada_id: se relacionan por trabajo y fecha', () => {
-    async function conAnotacion(operacion: string, estado: 'PENDIENTE' | 'RECHAZADA', arreglar: (t: ReturnType<typeof tablasRuta>) => void = () => {}) {
+  describe('F1d/F1e: «Hecho», «Resultado» y «No realizado» no llevan parada_id: se relacionan por acción, trabajo y fecha', () => {
+    type Tablas = ReturnType<typeof tablasRuta>
+    const CANCELADA = { cancelada_en: '2026-12-02T08:00:00Z' }
+    const paradaDe = (t: Tablas, id: number) => t.paradas.find((p) => p.id === id)!
+    /** Monta la ruta con las paradas `canceladas` y UNA anotación sin parada_id; devuelve las tarjetas canceladas por su acción. */
+    async function escenario(canceladas: number[], operacion: string, trabajoId: number, estado: 'PENDIENTE' | 'RECHAZADA' = 'PENDIENTE',
+      arreglar: (t: Tablas) => void = () => {}, fecha = '2026-12-02') {
       const tablas = tablasRuta()
-      Object.assign(tablas.paradas.find((p) => p.id === 52)!, { cancelada_en: '2026-12-02T08:00:00Z' })    // la entrega del trabajo 11
+      tablas.trabajos.push({ id: 31, plan_id: '9001-03-01', tipo: 'MANTENIMIENTO', estado: 'ABIERTO' })   // el trabajo del centro 3 (sin trabajo_id en su parada)
       arreglar(tablas)
+      for (const id of canceladas) Object.assign(paradaDe(tablas, id), CANCELADA)
       const almacen = new AlmacenMemoria()
-      await almacen.guardar({ clave: '00000000-0000-4000-8000-0000000002d1', operacion: operacion as never, args: { trabajo_id: 11, fecha: '2026-12-02' },
+      await almacen.guardar({ clave: '00000000-0000-4000-8000-0000000002d1', operacion: operacion as never, args: { trabajo_id: trabajoId, fecha },
         hecho_en: '2026-12-02T07:30:00Z', usuario_id: '00000000-0000-4000-8000-000000000001', descripcion: 'ficticia', orden: 1, estado, intentos: 0 })
       const f = clienteFalso({ sesionInicial: true, perfil: tecnico, tablas, rpc: async () => ({ data: null, error: { message: 'TypeError: Failed to fetch' }, status: 0 }) })
       render(<MemoryRouter initialEntries={['/ruta?fecha=2026-12-02']}><App config={configOk} cliente={f.cliente} almacen={almacen} /></MemoryRouter>)
       await screen.findByRole('heading', { name: 'Ruta del 02/12/2026' })
-      return paradas()
+      const canceladasLi = paradas().filter((li) => /cancelada por la oficina/.test(li.getAttribute('aria-label') ?? ''))
+      const por = (accion: RegExp) => canceladasLi.filter((li) => accion.test(li.getAttribute('aria-label') ?? ''))
+      return { por, canceladasLi }
     }
-    it.each(['trabajo_equipo_terminar', 'trabajo_registrar_resultado', 'trabajo_no_realizado'])('%s pendiente del mismo trabajo y día: la tarjeta cancelada lo dice', async (op) => {
-      const ps = await conAnotacion(op, 'PENDIENTE')
-      const c = ps.find((li) => /cancelada por la oficina/.test(li.getAttribute('aria-label') ?? ''))!
-      expect(await within(c).findByText(/Tienes algo anotado sin enviar en esta parada/)).toBeInTheDocument()
+    const AVISO = /anotado sin enviar en esta parada/
+
+    it.each(['trabajo_equipo_terminar', 'trabajo_registrar_resultado', 'trabajo_no_realizado'])('Mantenimiento en el centro: %s pendiente (trabajo por el plan) → la tarjeta cancelada lo dice', async (op) => {
+      const { por } = await escenario([53], op, 31)
+      expect(await within(por(/Mantenimiento en el centro/)[0]).findByText(AVISO)).toBeInTheDocument()
+    })
+    it('Entrega: el resultado sí se relaciona (se registra desde Entrega); «Hecho» y «No realizado» no', async () => {
+      const { por } = await escenario([52], 'trabajo_registrar_resultado', 11)
+      expect(await within(por(/Entrega/)[0]).findByText(AVISO)).toBeInTheDocument()
+      cleanup()
+      for (const op of ['trabajo_equipo_terminar', 'trabajo_no_realizado']) {
+        const { por: p2 } = await escenario([52], op, 11)
+        expect(within(p2(/Entrega/)[0]).queryByText(/anotado|Consta algo|rechazado|conflicto/)).toBeNull()
+        cleanup()
+      }
+    })
+    it('Recogida: ninguna de esas operaciones se relaciona con la recogida cancelada', async () => {
+      for (const op of ['trabajo_equipo_terminar', 'trabajo_registrar_resultado', 'trabajo_no_realizado']) {
+        const { por } = await escenario([51], op, 21)
+        expect(within(por(/Recogida/)[0]).queryByText(/anotado|Consta algo|rechazado|conflicto/)).toBeNull()
+        cleanup()
+      }
     })
     it('rechazada también se dice', async () => {
-      const ps = await conAnotacion('trabajo_registrar_resultado', 'RECHAZADA')
-      const c = ps.find((li) => /cancelada por la oficina/.test(li.getAttribute('aria-label') ?? ''))!
-      expect(await within(c).findByText(/fue rechazado/)).toBeInTheDocument()
+      const { por } = await escenario([52], 'trabajo_registrar_resultado', 11, 'RECHAZADA')
+      expect(await within(por(/Entrega/)[0]).findByText(/fue rechazado/)).toBeInTheDocument()
     })
-    it('si otra parada vigente es del mismo trabajo, no se afirma nada (no se sabe de cuál es)', async () => {
-      const ps = await conAnotacion('trabajo_registrar_resultado', 'PENDIENTE', (t) => { Object.assign(t.paradas.find((p) => p.id === 51)!, { trabajo_id: 11 }) })
-      const c = ps.find((li) => /cancelada por la oficina/.test(li.getAttribute('aria-label') ?? ''))!
-      expect(within(c).queryByText(/anotado|Consta algo|rechazado|conflicto/)).toBeNull()
+    it('si otra parada VIGENTE es del mismo trabajo, no se afirma nada (no se sabe de cuál es)', async () => {
+      const { por } = await escenario([52], 'trabajo_registrar_resultado', 11, 'PENDIENTE', (t) => { Object.assign(paradaDe(t, 51), { trabajo_id: 11 }) })
+      expect(within(por(/Entrega/)[0]).queryByText(/anotado|Consta algo|rechazado|conflicto/)).toBeNull()
+    })
+    it('otra parada CANCELADA del mismo trabajo no cuenta como «otra vigente»: la entrega cancelada sí avisa', async () => {
+      const { por } = await escenario([51, 52], 'trabajo_registrar_resultado', 11, 'PENDIENTE', (t) => { Object.assign(paradaDe(t, 51), { trabajo_id: 11 }) })
+      expect(await within(por(/Entrega/)[0]).findByText(AVISO)).toBeInTheDocument()
+    })
+    it('dos paradas canceladas del mismo trabajo y acción: la misma anotación avisa solo en la primera', async () => {
+      const { canceladasLi } = await escenario([52, 54], 'trabajo_registrar_resultado', 11, 'PENDIENTE', (t) => {
+        t.paradas.push({ ...paradaDe(t, 52), id: 54, orden: 4 })
+      })
+      expect(canceladasLi.filter((li) => /Entrega/.test(li.getAttribute('aria-label') ?? ''))).toHaveLength(2)
+      await waitFor(() => expect(screen.getAllByText(AVISO)).toHaveLength(1))
+    })
+    it('una cancelada anterior de la misma acción pero de OTRO trabajo no le quita el aviso a la que corresponde', async () => {
+      const { por } = await escenario([52, 54], 'trabajo_registrar_resultado', 11, 'PENDIENTE', (t) => {
+        t.paradas.push({ ...paradaDe(t, 52), id: 54, orden: 0, trabajo_id: 12 } as never)     // va antes en la ruta, es otro trabajo
+      })
+      const [antes, la11] = por(/Entrega/)
+      expect(within(antes).queryByText(/anotado|Consta algo|rechazado|conflicto/)).toBeNull()
+      expect(await within(la11).findByText(AVISO)).toBeInTheDocument()
+    })
+    it('la anotación de OTRO trabajo no se relaciona con la parada cancelada', async () => {
+      const { por } = await escenario([52, 53], 'trabajo_registrar_resultado', 99)
+      expect(within(por(/Entrega/)[0]).queryByText(/anotado|Consta algo|rechazado|conflicto/)).toBeNull()
+      expect(within(por(/Mantenimiento en el centro/)[0]).queryByText(/anotado|Consta algo|rechazado|conflicto/)).toBeNull()
     })
     it('de otro día no cuenta', async () => {
-      const tablas = tablasRuta()
-      Object.assign(tablas.paradas.find((p) => p.id === 52)!, { cancelada_en: '2026-12-02T08:00:00Z' })
-      const almacen = new AlmacenMemoria()
-      await almacen.guardar({ clave: '00000000-0000-4000-8000-0000000002d2', operacion: 'trabajo_registrar_resultado', args: { trabajo_id: 11, fecha: '2026-11-30' },
-        hecho_en: '2026-11-30T07:30:00Z', usuario_id: '00000000-0000-4000-8000-000000000001', descripcion: 'ficticia', orden: 1, estado: 'PENDIENTE', intentos: 0 })
-      const f = clienteFalso({ sesionInicial: true, perfil: tecnico, tablas, rpc: async () => ({ data: null, error: { message: 'TypeError: Failed to fetch' }, status: 0 }) })
-      render(<MemoryRouter initialEntries={['/ruta?fecha=2026-12-02']}><App config={configOk} cliente={f.cliente} almacen={almacen} /></MemoryRouter>)
-      await screen.findByRole('heading', { name: 'Ruta del 02/12/2026' })
-      expect(screen.queryByText(/anotado sin enviar en esta parada/)).toBeNull()
+      await escenario([52], 'trabajo_registrar_resultado', 11, 'PENDIENTE', () => {}, '2026-11-30')
+      expect(screen.queryByText(AVISO)).toBeNull()
     })
   })
 

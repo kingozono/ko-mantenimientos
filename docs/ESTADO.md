@@ -14,7 +14,7 @@
   - **móvil:** #424, #427, #428, #441, #450, #451, #452, #453, #454, #456 («Ver mapa» y «Navegar») y #459;
   - **base de datos, seguridad y pruebas:** #412, #426, #433 (cerrojo por clave), #434, #437, #438, #440, #444, #447 (transporte, prototipo v2), #457 y #465;
   - **documentos:** #406 (D01–D23), #407 (nombre SAT-KO), #411 y #418.
-- **Producción:** aplicadas el 15/12 las migraciones 040000 a 070000 (documento del Project «SAT-KO_Produccion_040000-070000_aplicadas»). Según el coordinador, `20261215130000_cerrojo_por_clave` está aplicada desde las 09:31. **Pendiente del «aprobado» escrito con los números:** el resto de `120000`–`160000`, y `170000`/`180000` (transporte y «Lo trae el técnico»). Ni este documento ni la IA lo confirman contra la base.
+- **Producción** (según el historial de migraciones de producción consultado por el coordinador el 15/12): **68 migraciones aplicadas**, entre ellas 040000–070000, 100000 (#421), 110000 (#412) y 120000–160000, estas con el «aprobado» del administrador de las 09:30 (la 130000 figura como versión `20261215083121`). Solo faltan `170000` y `180000` (transporte y «Lo trae el técnico»), **aplazadas** hasta que haya pantallas que las usen (Revisión global, aceptado por el administrador). El proyecto `ko-mantenimientos-pruebas` está **pausado** desde las 13:47 para la restauración #43; la web va contra producción y no se ve afectada.
 - **PR abiertos a las 13:45:**
   - #467 (PC-M, arreglo de #463 «ya hay uno abierto»), en revisión;
   - #464 (tipos nuevos y trabajos sin plan; hay que rehacerlo según el catálogo de 13 tipos);

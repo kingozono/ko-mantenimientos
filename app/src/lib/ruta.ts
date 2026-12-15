@@ -144,10 +144,17 @@ export function lineaDireccion(p: { direccion: string | null; codigo_postal: str
   return [p.direccion, lugar, provincia].filter(Boolean).join(', ')
 }
 
-/** Enlace de «Cómo llegar» de Google Maps (URL pública, sin API ni clave). Solo lleva la dirección. */
+/** Enlace de «Navegar» (Google Maps, indicaciones hasta la dirección). URL pública, sin API ni clave; solo lleva la dirección:
+ *  no usa GPS ni la ubicación del teléfono, y abrirlo no anota nada. */
 export function enlaceMapas(direccion: string): string | null {
   const d = direccion.trim()
   return d ? `https://www.google.com/maps/dir/?api=1&destination=${encodeURIComponent(d)}` : null
+}
+
+/** Enlace de «Ver mapa»: el mapa con la dirección marcada (sin indicaciones). Mismas reglas que `enlaceMapas`. */
+export function enlaceVerMapa(direccion: string): string | null {
+  const d = direccion.trim()
+  return d ? `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(d)}` : null
 }
 
 export function enlaceTelefono(telefono: string | null): string | null {

@@ -1,6 +1,6 @@
 // #301 [C-MÓVIL]: el salto a «Siguiente parada» desde Recogida y Entrega, solo tras confirmar de verdad. Datos ficticios 9001.
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { cleanup, render, screen, waitFor } from '@testing-library/react'
+import { cleanup, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { MemoryRouter } from 'react-router-dom'
 import { App } from '../App'
@@ -81,15 +81,16 @@ describe('salto a Siguiente parada', () => {
     await waitFor(() => expect(screen.getByRole('region', { name: 'Siguiente parada' }).textContent).toContain('9001-02-01'))
   })
 
-  it('no ofrece Navegar ni Ver mapa (decisión de Administración pendiente): ningún enlace a mapas, y la cola no cambia', async () => {
+  it('ofrece Ver mapa y Navegar como simples enlaces (aprobado el 15/12): abrirlos no cambia la cola', async () => {
     guardarRuta(ruta())
     const almacen = montar('recogida', 52, '?parada=77', tablasRecogida())
     await recogerSinFirma()
     const antes = (await almacen.todas()).length
     const region = await screen.findByRole('region', { name: 'Siguiente parada' })
-    expect(region.querySelector('a[href*="maps"], a[href*="google"]')).toBeNull()
-    expect(screen.queryByRole('link', { name: /Navegar/ })).toBeNull()
-    expect(screen.queryByRole('link', { name: 'Ver mapa' })).toBeNull()
+    const ver = within(region).getByRole('link', { name: 'Ver mapa' }), nav = within(region).getByRole('link', { name: 'Navegar' })
+    expect(ver.getAttribute('href')).toMatch(/^https:\/\/www\.google\.com\/maps\/search\/\?api=1&query=/)
+    expect(nav.getAttribute('href')).toMatch(/^https:\/\/www\.google\.com\/maps\/dir\/\?api=1&destination=/)
+    for (const a of [ver, nav]) { a.addEventListener('click', (e) => e.preventDefault()); await userEvent.click(a) }
     expect((await almacen.todas()).length).toBe(antes)
   })
 })

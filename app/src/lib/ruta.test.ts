@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { faltaCanceladaEn, enlaceMapas, enlaceTelefono, estadoRegistroParada, hoyEnEspana, lineaDireccion, textoRegistroParada, trabajoDeParada } from './ruta'
+import { faltaCanceladaEn, enlaceMapas, enlaceTelefono, enlaceVerMapa, estadoRegistroParada, hoyEnEspana, lineaDireccion, textoRegistroParada, trabajoDeParada } from './ruta'
 
 describe('ruta', () => {
   it('hoy en España aunque en UTC aún sea ayer', () => {
@@ -16,6 +16,10 @@ describe('ruta', () => {
     expect(url).toBe('https://www.google.com/maps/dir/?api=1&destination=Calle%20Ficticia%201%2C%2000001%20Municipio%20%C3%B1')
     expect(url).not.toMatch(/key=/)
     expect(enlaceMapas('  ')).toBeNull()
+  })
+  it('enlace de «Ver mapa»: solo la dirección, codificada; sin dirección, nada', () => {
+    expect(enlaceVerMapa('Calle Ficticia 1, 00001 Municipio ñ')).toBe('https://www.google.com/maps/search/?api=1&query=Calle%20Ficticia%201%2C%2000001%20Municipio%20%C3%B1')
+    expect(enlaceVerMapa(' ')).toBeNull()
   })
   it('enlace de teléfono', () => {
     expect(enlaceTelefono('000 000 001')).toBe('tel:000000001')

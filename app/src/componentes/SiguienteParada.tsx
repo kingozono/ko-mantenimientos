@@ -1,7 +1,7 @@
 // «Siguiente parada» tras confirmar una recogida o entrega (#301). [C-MÓVIL] No escribe nada: ni salida, ni llegada,
-// ni ubicación. Sin «Navegar» ni «Ver mapa» hasta que Administración decida (DECISIONES 30/11: Google solo recibe direcciones y solo al pedir una ruta).
+// ni ubicación. «Ver mapa» y «Navegar» (aprobados por Administración el 15/12) solo abren un enlace con la dirección: sin GPS ni cola.
 import { Link } from 'react-router-dom'
-import { enlaceTelefono, hoyEnEspana, leerCopia, type Accion, type Parada } from '../lib/ruta'
+import { enlaceMapas, enlaceTelefono, enlaceVerMapa, hoyEnEspana, leerCopia, type Accion, type Parada } from '../lib/ruta'
 import type { Anotacion } from '../lib/cola/tipos'
 import { anotadaEnCola, aplazadaEnCola, saltoTrasConfirmar, type ContextoSalto } from '../lib/siguienteParada'
 import { Icono } from './ui/Icono'
@@ -30,6 +30,8 @@ export function SiguienteParada({ paradas, fecha, ...ctx }: { paradas: readonly 
   }
   const p = salto.parada as Parada
   const tel = enlaceTelefono(p.telefono), movil = enlaceTelefono(p.telefono_movil)
+  // Una cancelada nunca es la siguiente (`saltoTrasConfirmar` la salta), así que aquí nunca sale su mapa.
+  const verMapa = enlaceVerMapa(p.direccion), navegar = enlaceMapas(p.direccion)
   return (
     <section className="tarjeta" aria-label="Siguiente parada">
       <p className="etiqueta">Siguiente parada{p.cita_hora ? ` · ${p.cita_hora.slice(0, 5)}` : ''}</p>
@@ -37,6 +39,8 @@ export function SiguienteParada({ paradas, fecha, ...ctx }: { paradas: readonly 
       <p>{p.direccion}</p>
       <p className="suave pequeno">{ACCION[p.accion]} · {p.cliente}</p>
       <div className="parada-botones">
+        {verMapa && <a className="boton secundario" href={verMapa} target="_blank" rel="noopener noreferrer"><Icono nombre="mapa" />Ver mapa</a>}
+        {navegar && <a className="boton secundario" href={navegar} target="_blank" rel="noopener noreferrer"><Icono nombre="navegar" />Navegar</a>}
         {tel && <a className="boton secundario" href={tel}><Icono nombre="telefono" />Llamar</a>}
         {movil && <a className="boton secundario" href={movil}><Icono nombre="telefono" />{tel ? 'Llamar al móvil' : 'Llamar'}</a>}
       </div>

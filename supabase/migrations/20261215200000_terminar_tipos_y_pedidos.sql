@@ -21,7 +21,7 @@
 --   6. El técnico puede crear FAB e INT (fn_trabajo_abrir no limita por tipo ni por rol; se deja probado) y terminar los trabajos nuevos que sean
 --      suyos o estén sin asignar, como ya cierra el mantenimiento desde el móvil. Crear un plan desde un MTP o una INS: solo oficina y administración.
 -- Integrar NO aplica nada: aplicarla en producción requiere el «aprobado» expreso de administración, la copia del día y la comprobación previa.
--- Vuelta atrás: supabase/vueltas/vuelta_20261215200000_terminar_tipos_y_pedidos.sql (se niega si ya hay datos que el esquema anterior no admite).
+-- Vuelta atrás: supabase/vueltas/vuelta_20261215200000_terminar_tipos_y_pedidos.sql (nunca se niega por tener datos: copia a tablas de respaldo y vuelve atrás).
 
 -- ---------------------------------------------------------------------------
 -- 1. Esquema

@@ -1,23 +1,31 @@
 -- Vuelta atrás de 20261215200000_terminar_tipos_y_pedidos.sql (BD-14). No se ejecuta sola: no está en migrations/.
--- SE NIEGA si ya hay datos que el esquema anterior no admite: trabajos terminados con sus datos (trabajo_terminados), trabajos enlazados
--- (trabajo_origen_id) o servicios sin plan de mantenimiento (los de un MTP). No borra ni convierte nada: en ese caso se resuelve antes con administración.
--- Los planes ya creados desde un MTP o una INS son planes normales y se quedan; los trabajos cerrados de los tipos nuevos también.
--- Los equipos marcados de alquiler (equipos.en_alquiler) también lo impiden: la columna se borraría con su marca.
+-- NO SE NIEGA NUNCA por tener datos (decisión del coordinador, 16/12/2026: la ventana para revertir no se cierra con el primer trabajo terminado).
+-- Antes de quitar nada COPIA a tablas de respaldo (public.respaldo_vuelta_200000_*, con RLS y sin permisos para anon ni authenticated):
+--   · trabajo_terminados (todo lo anotado al terminar),
+--   · los enlaces trabajo_origen_id,
+--   · los servicios de mantenimiento sin plan (los de un MTP),
+--   · los equipos marcados de alquiler (equipos.en_alquiler).
+-- No borra ningún trabajo, servicio, plan ni equipo: los trabajos cerrados de los tipos nuevos, los planes creados desde un MTP o una INS y las
+-- altas y bajas de equipos hechas al terminar son datos normales y se quedan. Los servicios de mantenimiento sin plan también se quedan en servicios:
+-- si hay alguno, servicios_plan_check se deja como lo dejó la 200000 (plan o trabajo) hasta resolverlos; sin ninguno, vuelve al de antes.
 -- Repone fn_trabajo_abrir (10 parámetros), fn_trabajo_registrar_resultado, fn_pedidos_contenido, fn_movil_ejecutar y fn_movil_trabajo a su definición anterior (la de main en b9ee265).
+-- Para repetir la vuelta después de recuperar los datos hace falta vaciar o renombrar las tablas de respaldo.
 -- Se ejecuta de una vez (psql -1): o todo o nada.
 
-do $$
-declare n bigint;
-begin
-  select count(*) into n from public.trabajo_terminados;
-  if n > 0 then raise exception 'No se puede volver atrás: hay % trabajos terminados con sus datos (trabajo_terminados)', n; end if;
-  select count(*) into n from public.trabajos where trabajo_origen_id is not null;
-  if n > 0 then raise exception 'No se puede volver atrás: hay % trabajos enlazados a otro (trabajo_origen_id)', n; end if;
-  select count(*) into n from public.servicios where plan_id is null and tipo = 'MANTENIMIENTO';
-  if n > 0 then raise exception 'No se puede volver atrás: hay % servicios de mantenimiento sin plan (los de un MTP)', n; end if;
-  select count(*) into n from public.equipos where en_alquiler;
-  if n > 0 then raise exception 'No se puede volver atrás: hay % equipos marcados de alquiler (equipos.en_alquiler)', n; end if;
-end $$;
+-- 0. Respaldo
+create table public.respaldo_vuelta_200000_trabajo_terminados as table public.trabajo_terminados;
+create table public.respaldo_vuelta_200000_trabajo_origen as
+  select t.id as trabajo_id, t.trabajo_origen_id from public.trabajos t where t.trabajo_origen_id is not null;
+create table public.respaldo_vuelta_200000_servicios_sin_plan as
+  select * from public.servicios s where s.plan_id is null and s.tipo = 'MANTENIMIENTO';
+create table public.respaldo_vuelta_200000_equipos_alquiler as
+  select e.id as equipo_id, e.centro_id, e.en_alquiler from public.equipos e where e.en_alquiler;
+alter table public.respaldo_vuelta_200000_trabajo_terminados enable row level security;
+alter table public.respaldo_vuelta_200000_trabajo_origen enable row level security;
+alter table public.respaldo_vuelta_200000_servicios_sin_plan enable row level security;
+alter table public.respaldo_vuelta_200000_equipos_alquiler enable row level security;
+revoke all on public.respaldo_vuelta_200000_trabajo_terminados, public.respaldo_vuelta_200000_trabajo_origen,
+  public.respaldo_vuelta_200000_servicios_sin_plan, public.respaldo_vuelta_200000_equipos_alquiler from public, anon, authenticated;
 
 -- 1. Funciones a su definición anterior
 CREATE OR REPLACE FUNCTION public.fn_pedidos_contenido(p_trabajo_ids bigint[], p_fecha date, p_referencia text DEFAULT ''::text, p_pvp_centimos integer DEFAULT 0)
@@ -486,5 +494,12 @@ alter table public.trabajos drop column trabajo_origen_id;
 alter table public.equipos drop column en_alquiler;
 
 -- 4. servicios: el plan vuelve a ser obligatorio salvo en la reparación
-alter table public.servicios drop constraint servicios_plan_check;
-alter table public.servicios add constraint servicios_plan_check check (plan_id is not null or tipo = 'REPARACION');
+do $$
+begin
+  if exists (select 1 from public.servicios where plan_id is null and tipo = 'MANTENIMIENTO') then
+    raise notice 'Hay servicios de mantenimiento sin plan (copiados a respaldo_vuelta_200000_servicios_sin_plan): servicios_plan_check se queda como lo dejó la 200000';
+  else
+    alter table public.servicios drop constraint servicios_plan_check;
+    alter table public.servicios add constraint servicios_plan_check check (plan_id is not null or tipo = 'REPARACION');
+  end if;
+end $$;

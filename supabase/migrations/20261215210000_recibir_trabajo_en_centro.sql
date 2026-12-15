@@ -6,7 +6,7 @@
 -- D-T3 = A (entregado al dárselo a la agencia), D-T4 (sin justificante) y D-T1 (cada envío lleva su propio medio: transportes.medio) ya los cumple la 170000.
 -- «Lo trae el técnico» (TECNICO) ya está en la 180000. Esta migración es independiente de la 20261215200000.
 -- Integrar NO aplica nada: aplicarla en producción requiere el «aprobado» expreso de administración y la copia del día.
--- Vuelta atrás: supabase/vueltas/vuelta_20261215210000_recibir_trabajo_en_centro.sql (se niega si ya hay equipos recibidos en un trabajo del centro).
+-- Vuelta atrás: supabase/vueltas/vuelta_20261215210000_recibir_trabajo_en_centro.sql.
 
 CREATE OR REPLACE FUNCTION public.fn_trabajo_recibir(p_clave uuid, p_trabajo_equipo_id bigint, p_cantidad integer, p_origen_entrada text, p_notas text, p_autor uuid DEFAULT NULL::uuid, p_origen text DEFAULT 'OFICINA'::text)
  RETURNS bigint

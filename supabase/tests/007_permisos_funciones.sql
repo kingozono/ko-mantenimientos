@@ -33,6 +33,8 @@ insert into internas values ('fn_recogida_fila_de_salida');
 insert into internas values ('fn_transporte_rol'), ('fn_transporte_misma_peticion'), ('fn_transporte_origen_entrada');
 -- #358 seguimiento: disparadores de la procedencia de las identificaciones.
 insert into internas values ('fn_trabajo_equipos_origen_marcar'), ('fn_trabajo_equipos_origen_poner');
+-- Tipos de trabajo (BD-13): disparador de las reglas por tipo (plan y centro); no se ejecuta a mano.
+insert into internas values ('fn_trabajo_reglas_tipo');
 
 select is(
   (select count(*)::int

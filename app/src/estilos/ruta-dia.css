@@ -44,3 +44,12 @@
 
 /* #283: parada con recogida o entrega ya registrada: lo hecho y «Registrar más» / «Ver o corregir». */
 .parada-registrada { display: inline-flex; align-items: center; flex-wrap: wrap; gap: 0.5rem; }
+
+/* F3 (#297): ordenar las paradas pendientes. Botones de 44 px (el mínimo táctil), sin arrastrar. */
+.ordenar { display: flex; flex-direction: column; gap: var(--esp-2); }
+.ordenar-lista { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--esp-2); }
+.ordenar-fila { display: grid; grid-template-columns: auto 1fr; gap: 0.4rem 0.75rem; align-items: center; border: 1px solid var(--color-borde); border-radius: var(--radio, 8px); padding: var(--esp-2); }
+.ordenar-texto { display: flex; flex-direction: column; min-width: 0; overflow-wrap: anywhere; }
+.ordenar-botones { grid-column: 1 / -1; display: grid; grid-template-columns: 1fr 1fr; gap: 0.6rem; }
+.ordenar-boton { min-height: 44px; display: inline-flex; align-items: center; justify-content: center; gap: 0.4rem; }
+.ordenar-boton .icono { width: 18px; height: 18px; flex: none; }

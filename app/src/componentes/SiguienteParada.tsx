@@ -4,6 +4,7 @@ import { Link } from 'react-router-dom'
 import { enlaceMapas, enlaceTelefono, enlaceVerMapa, hoyEnEspana, leerCopia, type Accion, type Parada } from '../lib/ruta'
 import type { Anotacion } from '../lib/cola/tipos'
 import { anotadaEnCola, aplazadaEnCola, saltoTrasConfirmar, type ContextoSalto } from '../lib/siguienteParada'
+import { paradasConOrdenPendiente } from '../lib/reordenar'
 import { Icono } from './ui/Icono'
 
 const ACCION: Record<Accion, string> = {
@@ -49,11 +50,13 @@ export function SiguienteParada({ paradas, fecha, ...ctx }: { paradas: readonly 
   )
 }
 
-/** Para Recogida y Entrega: lee la copia de la ruta de HOY guardada en el móvil (sin red, sin escribir) y ofrece el salto.
+/** Para Recogida y Entrega: lee la copia de la ruta de HOY guardada en el móvil (sin red, sin escribir) y ofrece el salto,
+ *  con el orden pendiente de enviar ya aplicado.
  *  Solo hay salto si se entró desde una parada (`?parada=`) y la parada está en la ruta de hoy. */
 export function SaltoTrasConfirmar({ usuarioId, confirmadaId, anotaciones }: { usuarioId: string; confirmadaId: number | null; anotaciones: readonly Anotacion[] }) {
   const ruta = leerCopia(usuarioId, hoyEnEspana())
   if (!ruta || confirmadaId == null) return null
   const anotada = anotadaEnCola(anotaciones)
-  return <SiguienteParada paradas={ruta.paradas} fecha={ruta.fecha} confirmadaId={confirmadaId} confirmacion="efectiva" anotada={anotada} aplazadaEnMovil={aplazadaEnCola(anotaciones)} />
+  // F3 (#297): la «siguiente» sale del orden que el técnico ha anotado en este móvil y aún no está reflejado en la ruta leída.
+  return <SiguienteParada paradas={paradasConOrdenPendiente(ruta, anotaciones)} fecha={ruta.fecha} confirmadaId={confirmadaId} confirmacion="efectiva" anotada={anotada} aplazadaEnMovil={aplazadaEnCola(anotaciones)} />
 }

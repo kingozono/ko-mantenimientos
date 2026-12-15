@@ -115,6 +115,9 @@ export type Ruta = {
   paradas: Parada[]
   leida_en: string
   posponerDisponible?: boolean
+  /** F3 (#297): por salida en curso, los ids de las paradas que se pueden mover, en su orden actual (`fn_salida_movibles`, leída
+   *  con la ruta y guardada con la copia). Sin la clave (base anterior, función ausente o sin conexión al leer) no se ofrece ordenar. */
+  movibles?: Record<number, number[]>
 }
 
 type FilaParada = {
@@ -170,6 +173,24 @@ function comprobar<T>(r: { data: T | null; error: { message: string } | null }):
 /** Solo la ausencia de la columna de #310 indica la base anterior a 070000; no oculta otros errores. */
 export function faltaCanceladaEn(error: { code?: string; message: string } | null): boolean {
   return error?.code === '42703' && /\bcancelada_en\b/.test(error.message)
+}
+
+/** F3 (#297): paradas movibles de cada salida en curso. Una salida cuya lectura falla (función ausente en la base, sin permiso,
+ *  respuesta rara) simplemente no se ofrece para ordenar; nunca estropea la lectura de la ruta. */
+async function leerMovibles(cliente: SupabaseClient, salidas: Ruta['salidas'], paradas: Parada[]): Promise<Record<number, number[]> | null> {
+  const res: Record<number, number[]> = {}
+  for (const s of salidas) {
+    if (s.estado !== 'CONFIRMADA' && s.estado !== 'EN_CURSO') continue
+    try {
+      const r = await cliente.rpc('fn_salida_movibles', { p_salida_id: s.id })
+      const ids = (r as { data: unknown; error: unknown }).error ? null : (r as { data: unknown }).data
+      if (!Array.isArray(ids)) continue
+      const propios = new Set(paradas.filter((p) => p.salida_id === s.id).map((p) => p.id))
+      const lista = ids.map(Number)
+      if (lista.every((id) => propios.has(id))) res[s.id] = lista
+    } catch { /* no se ofrece ordenar */ }
+  }
+  return Object.keys(res).length ? res : null
 }
 
 export async function cargarRuta(cliente: SupabaseClient, tecnicoId: string, fecha: string): Promise<Ruta> {
@@ -239,7 +260,8 @@ export async function cargarRuta(cliente: SupabaseClient, tecnicoId: string, fec
     })
     .sort((a, b) => (ordenSalida.get(a.salida_id)! - ordenSalida.get(b.salida_id)!) || a.orden - b.orden)
 
-  return { fecha, salidas, paradas, leida_en: new Date().toISOString(), posponerDisponible }
+  const movibles = await leerMovibles(cliente, salidas, paradas)
+  return { fecha, salidas, paradas, leida_en: new Date().toISOString(), posponerDisponible, ...(movibles ? { movibles } : {}) }
 }
 
 async function leerProgresos(cliente: SupabaseClient, ids: number[]): Promise<Map<number, ProgresoParada>> {

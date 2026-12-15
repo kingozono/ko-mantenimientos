@@ -1,0 +1,203 @@
+-- BD-14 · Terminar los tipos nuevos, crear plan desde un MTP o una INS, enlace entre trabajos y pedidos de los tipos nuevos (15/12/2026).
+-- Solo datos ficticios (cliente 9001). Al final, pruebas de mutación: se rompe a propósito cada pieza y se comprueba que la prueba la detecta.
+begin;
+create extension if not exists pgtap with schema extensions;
+select plan(96);
+
+insert into auth.users (id) values
+  ('00000000-0000-0000-0000-0000000081a0'), ('00000000-0000-0000-0000-0000000081a1'), ('00000000-0000-0000-0000-0000000081a2');
+insert into public.usuarios (id, nombre, rol, activo) values
+  ('00000000-0000-0000-0000-0000000081a0', 'Administración ficticia', 'administracion', true),
+  ('00000000-0000-0000-0000-0000000081a1', 'Oficina ficticia', 'oficina', true),
+  ('00000000-0000-0000-0000-0000000081a2', 'Técnico ficticio', 'tecnico', true);
+insert into public.clientes (codigo_erp, nombre) values ('9001', 'Cliente ficticio');
+insert into public.centros (cliente_id, numero, nombre)
+select id, n, 'Centro ficticio ' || n from public.clientes, (values ('82'), ('83'), ('84'), ('85')) v(n);
+insert into public.planes (id, centro_id, periodicidad_meses, nivel_detalle, situacion)
+select '9001-83-01', id, 12, 'SIN_CANTIDAD', 'ACTIVO' from public.centros where numero = '83';
+insert into public.equipos (centro_id, modelo, numero_serie)
+select c.id, 'Generador ficticio', 'FIC-' || c.numero || '-' || n from public.centros c, generate_series(1, 2) n;
+
+create temp table r (n text primary key, v text);
+grant all on r to authenticated;
+create function pg_temp.como(u text) returns void language sql as $$
+  select set_config('request.jwt.claims', json_build_object('sub', u, 'role', 'authenticated')::text, true) $$;
+-- Ejecuta una sentencia y devuelve 'ok' o 'error:<mensaje>' sin romper la transacción.
+create function pg_temp.intenta(q text) returns text language plpgsql as $$
+begin execute q; return 'ok'; exception when others then return 'error:' || sqlerrm; end $$;
+grant execute on function pg_temp.intenta(text) to authenticated;
+create function pg_temp.sin_sesion() returns void language sql as $$ select set_config('request.jwt.claims', '', true) $$;
+create function pg_temp.k(n int) returns uuid language sql as $$ select ('00000000-0000-0000-0000-00000081' || lpad(n::text, 4, '0'))::uuid $$;
+create function pg_temp.oficina() returns uuid language sql as $$ select '00000000-0000-0000-0000-0000000081a1'::uuid $$;
+-- Abre un trabajo (tipo, plan, centro) y devuelve su id.
+create function pg_temp.abre(k int, tipo text, centro text, plan text default null, origen bigint default null, equipos bigint[] default '{}')
+returns bigint language sql as $$
+  select public.fn_trabajo_abrir(pg_temp.k(k), plan, tipo, 'SIN_CANTIDAD', null, null, equipos, pg_temp.oficina(), 'OFICINA',
+         (select id from public.centros where numero = centro), origen) $$;
+create function pg_temp.termina(k int, trabajo bigint, extra text default '') returns text language sql as $$
+  select pg_temp.intenta(format('select public.fn_trabajo_terminar(%L, %s, %s)', pg_temp.k(k), trabajo, 'p_autor => ''00000000-0000-0000-0000-0000000081a1''' || case when extra = '' then '' else ', ' || extra end)) $$;
+
+-- ===================== 1. Esquema y permisos =====================
+select has_table('public', 'trabajo_terminados', '1. existe trabajo_terminados');
+select ok((select relrowsecurity from pg_class where oid = 'public.trabajo_terminados'::regclass), '2. con RLS');
+select ok(not has_table_privilege('anon', 'public.trabajo_terminados', 'select'), '3. anon no la lee');
+select ok(not has_table_privilege('authenticated', 'public.trabajo_terminados', 'insert'), '4. authenticated no escribe en ella: solo la función');
+select has_column('public', 'trabajos', 'trabajo_origen_id', '5. trabajos.trabajo_origen_id');
+select ok(not has_function_privilege('anon', 'public.fn_trabajo_terminar(uuid,bigint,text,text,boolean,date,date,text,bigint[],uuid,text)', 'execute'), '6. anon no termina trabajos');
+select ok(has_function_privilege('authenticated', 'public.fn_trabajo_terminar(uuid,bigint,text,text,boolean,date,date,text,bigint[],uuid,text)', 'execute'), '7. authenticated sí (la función comprueba el rol)');
+select ok(not has_function_privilege('anon', 'public.fn_plan_crear_desde_trabajo(uuid,bigint,smallint,uuid,text)', 'execute'), '8. anon no crea planes');
+select ok(not exists (select 1 from pg_proc where proname = 'fn_trabajo_abrir' and pronargs = 10), '9. la firma de 10 parámetros de fn_trabajo_abrir ya no existe (queda la de 11)');
+select ok((select bool_and(prosecdef and proconfig = array['search_path=""']) from pg_proc where proname in ('fn_trabajo_terminar', 'fn_plan_crear_desde_trabajo')),
+  '10. las dos funciones nuevas son SECURITY DEFINER con search_path vacío');
+
+-- ===================== 2. INC, DIA, REM =====================
+insert into r values ('inc', pg_temp.abre(1, 'INC', '82')::text), ('dia', pg_temp.abre(2, 'DIA', '82')::text), ('rem', pg_temp.abre(3, 'REM', '82')::text),
+                     ('rem2', pg_temp.abre(4, 'REM', '82')::text), ('inc2', pg_temp.abre(5, 'INC', '82')::text);
+select is(pg_temp.termina(10, (select v::bigint from r where n = 'inc')), 'error:Falta la nota de cierre', '11. INC sin nota: no se termina');
+select is(pg_temp.termina(10, (select v::bigint from r where n = 'inc'), $$p_nota => 'Se arregló'$$), 'error:Hay que indicar si está resuelto (RESUELTO) o pasa a otro trabajo (PASA_A_OTRO)', '12. INC sin «¿resuelto?»: no se termina');
+select is(pg_temp.termina(10, (select v::bigint from r where n = 'inc'), $$p_nota => 'Se arregló', p_resuelto => 'TAL VEZ'$$), 'error:Hay que indicar si está resuelto (RESUELTO) o pasa a otro trabajo (PASA_A_OTRO)', '13. «¿resuelto?» solo admite RESUELTO o PASA_A_OTRO');
+select is(pg_temp.termina(10, (select v::bigint from r where n = 'inc'), $$p_nota => 'Se arregló', p_resuelto => 'RESUELTO'$$), 'ok', '14. INC resuelto: se termina');
+select is((select estado from public.trabajos where id = (select v::bigint from r where n = 'inc')), 'CERRADO', '15. y queda cerrado');
+select is((select resuelto || '|' || nota from public.trabajo_terminados where trabajo_id = (select v::bigint from r where n = 'inc')), 'RESUELTO|Se arregló', '16. con su nota y su «resuelto»');
+select is(pg_temp.termina(11, (select v::bigint from r where n = 'inc2'), $$p_nota => 'No se pudo', p_resuelto => 'PASA_A_OTRO'$$), 'ok', '17. INC que pasa a otro trabajo: se termina');
+select is(pg_temp.termina(12, (select v::bigint from r where n = 'dia'), $$p_nota => 'Fallo en la bomba', p_resuelto => 'PASA_A_OTRO'$$), 'ok', '18. DIA que pasa a otro trabajo: se termina');
+select is(pg_temp.termina(13, (select v::bigint from r where n = 'rem'), $$p_nota => 'Por teléfono', p_resuelto => 'RESUELTO'$$), 'error:Hay que indicar si la asistencia remota es con cargo o sin cargo', '19. REM sin «con cargo / sin cargo»: no se termina');
+select is(pg_temp.termina(13, (select v::bigint from r where n = 'rem'), $$p_nota => 'Por teléfono', p_resuelto => 'RESUELTO', p_con_cargo => true$$), 'ok', '20. REM con cargo: se termina');
+select is(pg_temp.termina(14, (select v::bigint from r where n = 'rem2'), $$p_nota => 'Consulta rápida', p_resuelto => 'RESUELTO', p_con_cargo => false$$), 'ok', '21. REM sin cargo: se termina');
+select is((select con_cargo from public.trabajo_terminados where trabajo_id = (select v::bigint from r where n = 'rem')), true, '22. y se anota con cargo');
+
+-- ===================== 3. INS y DES =====================
+insert into r values ('ins', pg_temp.abre(20, 'INS', '84')::text), ('des', pg_temp.abre(21, 'DES', '84')::text);
+select is(pg_temp.termina(30, (select v::bigint from r where n = 'ins'), $$p_equipos => array[(select min(id) from public.equipos)]$$), 'error:Falta la fecha de la instalación', '23. INS sin fecha: no se termina');
+select is(pg_temp.termina(30, (select v::bigint from r where n = 'ins'), $$p_fecha => date '2026-12-12'$$), 'error:Faltan los equipos instalados', '24. INS sin equipos: no se termina');
+select is(pg_temp.termina(30, (select v::bigint from r where n = 'ins'), $$p_fecha => date '2026-12-12', p_equipos => array[999999]$$), 'error:El equipo 999999 no existe', '25. un equipo que no existe se rechaza');
+select is(pg_temp.termina(30, (select v::bigint from r where n = 'ins'), format($$p_fecha => date '2026-12-12', p_equipos => array[%s]$$, (select min(id) from public.equipos where centro_id = (select id from public.centros where numero = '84')))), 'ok', '26. INS con fecha y equipos instalados: se termina');
+select is((select fecha::text from public.trabajo_terminados where trabajo_id = (select v::bigint from r where n = 'ins')), '2026-12-12', '27. con la fecha de la instalación');
+select is(pg_temp.termina(31, (select v::bigint from r where n = 'des'), $$p_fecha => date '2026-12-13'$$), 'error:Faltan los equipos retirados', '28. DES sin equipos retirados: no se termina');
+select is(pg_temp.termina(31, (select v::bigint from r where n = 'des'), format($$p_fecha => date '2026-12-13', p_equipos => array[%s]$$, (select max(id) from public.equipos))), 'ok', '29. DES con equipos retirados y fecha: se termina');
+
+-- ===================== 4. PRE y EST =====================
+insert into r values ('pre', pg_temp.abre(40, 'PRE', '82')::text), ('est', pg_temp.abre(41, 'EST', '82')::text);
+select is(pg_temp.termina(50, (select v::bigint from r where n = 'pre'), $$p_resultado => 'ACEPTADO'$$), 'error:Falta la fecha de envío', '30. PRE sin fecha de envío: no se termina');
+select is(pg_temp.termina(50, (select v::bigint from r where n = 'pre'), $$p_fecha_envio => date '2026-12-14'$$), 'error:Hay que indicar el resultado: ACEPTADO, RECHAZADO o PENDIENTE', '31. PRE sin resultado: no se termina');
+select is(pg_temp.termina(50, (select v::bigint from r where n = 'pre'), $$p_fecha_envio => date '2026-12-14', p_resultado => 'PENDIENTE'$$), 'ok', '32. PRE pendiente: se anotan los datos');
+select is((select estado from public.trabajos where id = (select v::bigint from r where n = 'pre')), 'ABIERTO', '33. y sigue abierto hasta que haya respuesta');
+select is(pg_temp.termina(51, (select v::bigint from r where n = 'pre'), $$p_fecha_envio => date '2026-12-14', p_resultado => 'ACEPTADO'$$), 'ok', '34. cuando llega la respuesta (aceptado), se cierra');
+select is((select estado || '|' || resultado from public.trabajos t join public.trabajo_terminados d on d.trabajo_id = t.id where t.id = (select v::bigint from r where n = 'pre')), 'CERRADO|ACEPTADO', '35. con su resultado');
+select is(pg_temp.termina(52, (select v::bigint from r where n = 'est'), $$p_fecha_envio => date '2026-12-14', p_resultado => 'RECHAZADO'$$), 'ok', '36. EST rechazado: se cierra');
+select is((select estado from public.trabajos where id = (select v::bigint from r where n = 'est')), 'CERRADO', '37. cerrado');
+
+-- ===================== 5. FAB, ALQ, INT, y lo que no se termina aquí =====================
+insert into r values ('fab', pg_temp.abre(60, 'FAB', null)::text), ('alq', pg_temp.abre(61, 'ALQ', null)::text), ('int', pg_temp.abre(62, 'INT', null)::text);
+select is(pg_temp.termina(70, (select v::bigint from r where n = 'fab')), 'error:Falta la nota de cierre', '38. FAB sin nota: no se cierra');
+select is(pg_temp.termina(70, (select v::bigint from r where n = 'fab'), $$p_nota => 'Lote terminado'$$), 'ok', '39. FAB con nota: se cierra (sin cliente ni centro)');
+select is(pg_temp.termina(71, (select v::bigint from r where n = 'alq'), $$p_nota => 'Devuelto'$$), 'ok', '40. ALQ con nota: se cierra');
+select is(pg_temp.termina(72, (select v::bigint from r where n = 'int'), $$p_nota => 'Prototipo guardado'$$), 'ok', '41. INT con nota: se cierra');
+select is((select count(*)::int from public.trabajos where id in (select v::bigint from r where n in ('fab', 'alq', 'int')) and estado = 'CERRADO'), 3, '42. los tres cerrados');
+insert into r values ('mto', pg_temp.abre(80, 'MTO', '83', '9001-83-01')::text), ('rep', pg_temp.abre(81, 'REP', '83', '9001-83-01')::text), ('mtp', pg_temp.abre(82, 'MTP', '85')::text);
+select extensions.alike(pg_temp.termina(90, (select v::bigint from r where n = 'mto'), $$p_nota => 'x'$$), 'error:Un trabajo de tipo MTO no se termina aquí%', '43. un MTO se termina con su resultado y su cierre, no aquí');
+select extensions.alike(pg_temp.termina(91, (select v::bigint from r where n = 'rep'), $$p_nota => 'x'$$), 'error:Un trabajo de tipo REP no se termina aquí%', '44. una REP, igual');
+select extensions.alike(pg_temp.termina(92, (select v::bigint from r where n = 'mtp'), $$p_nota => 'x'$$), 'error:Un trabajo de tipo MTP no se termina aquí%', '45. y un MTP también');
+select is(pg_temp.termina(93, (select v::bigint from r where n = 'fab'), $$p_nota => 'otra vez'$$), format('error:El trabajo %s no está abierto (estado CERRADO)', (select v from r where n = 'fab')), '46. un trabajo ya cerrado no se termina otra vez');
+select is(pg_temp.termina(94, 99999999, $$p_nota => 'x'$$), 'error:El trabajo 99999999 no existe', '47. un trabajo que no existe');
+
+-- Idempotencia y cerrojo por clave
+insert into r values ('fab2', pg_temp.abre(95, 'FAB', null)::text);
+select is(pg_temp.termina(96, (select v::bigint from r where n = 'fab2'), $$p_nota => 'Hecho'$$), 'ok', '48. primera vez');
+select is(pg_temp.termina(96, (select v::bigint from r where n = 'fab2'), $$p_nota => 'Hecho'$$), 'ok', '49. con la misma clave, el reintento devuelve lo mismo y no falla');
+select is((select count(*)::int from public.eventos where clave_operacion = pg_temp.k(96)), 1, '50. y solo deja un evento');
+select extensions.alike(pg_temp.termina(95, (select v::bigint from r where n = 'fab2'), $$p_nota => 'Hecho'$$), 'error:La clave % ya se usó en otra operación', '51. una clave de otra operación (la de abrir) se rechaza');
+select is((select datos ->> 'codigo_tipo' from public.eventos where clave_operacion = pg_temp.k(96) and tipo = 'trabajo_terminar'), 'FAB', '52. el evento trabajo_terminar lleva el código del tipo');
+
+-- Roles
+insert into r values ('fab3', pg_temp.abre(97, 'FAB', null)::text);
+select pg_temp.como('00000000-0000-0000-0000-0000000081a2'); set local role authenticated;
+insert into r values ('tec_fab', pg_temp.intenta(format($$ select public.fn_trabajo_abrir(%L, null, 'FAB', 'SIN_CANTIDAD') $$, pg_temp.k(98))));
+insert into r values ('tec_int', pg_temp.intenta(format($$ select public.fn_trabajo_abrir(%L, null, 'INT', 'SIN_CANTIDAD') $$, pg_temp.k(99))));
+insert into r values ('tec_term', pg_temp.intenta(format($$ select public.fn_trabajo_terminar(%L, %s, 'Hecho') $$, pg_temp.k(100), (select v from r where n = 'fab3'))));
+reset role; select pg_temp.sin_sesion();
+select is((select v from r where n = 'tec_fab'), 'ok', '53. el técnico crea un FAB (sin cliente ni centro)');
+select is((select v from r where n = 'tec_int'), 'ok', '54. y un INT');
+select is((select v from r where n = 'tec_term'), 'error:Solo oficina y administración terminan trabajos', '55. pero terminar es de oficina y administración');
+
+-- ===================== 6. MTP: servicio realizado como mantenimiento, sin plan no mueve vencimientos =====================
+create temp table vb as select plan_id, vencimiento, estado, prioridad from public.v_vencimientos;
+insert into r values ('mtp2', pg_temp.abre(110, 'MTP', '85', null, null, array[(select min(id) from public.equipos where centro_id = (select id from public.centros where numero = '85'))])::text);
+select public.fn_trabajo_recoger(pg_temp.k(111), (select v::bigint from r where n = 'mtp2'), date '2026-12-09', pg_temp.oficina(), 'OFICINA');
+select public.fn_trabajo_equipo_terminar(pg_temp.k(112), (select id from public.trabajo_equipos where trabajo_id = (select v::bigint from r where n = 'mtp2')), date '2026-12-10', null, pg_temp.oficina(), 'OFICINA');
+select lives_ok(format($$ select public.fn_trabajo_registrar_resultado(%L, %s, date '2026-12-10', null, null, 'Revisado', %L, 'OFICINA') $$,
+  pg_temp.k(113), (select v from r where n = 'mtp2'), pg_temp.oficina()), '56. el MTP registra su resultado como el mantenimiento');
+select is((select tipo || '|' || resultado || '|' || coalesce(plan_id, 'sin plan') || '|' || fecha_renovacion from public.servicios where trabajo_id = (select v::bigint from r where n = 'mtp2')),
+  'MANTENIMIENTO|REALIZADO|sin plan|2026-12-10', '57. como servicio de MANTENIMIENTO sin plan, con la fecha del último equipo');
+select set_eq($$ select plan_id, vencimiento, estado, prioridad from public.v_vencimientos $$, $$ select * from vb $$, '58. sin plan no mueve ningún vencimiento');
+select public.fn_trabajo_entregar(pg_temp.k(114), (select v::bigint from r where n = 'mtp2'), date '2026-12-11', array[(select id from public.trabajo_equipos where trabajo_id = (select v::bigint from r where n = 'mtp2'))], pg_temp.oficina(), 'OFICINA');
+select lives_ok(format($$ select public.fn_trabajo_cerrar(%L, %s, 'ok', %L, 'OFICINA') $$, pg_temp.k(115), (select v from r where n = 'mtp2'), pg_temp.oficina()), '59. y se cierra con el cierre de siempre');
+select throws_ok($$ insert into public.servicios (plan_id, tipo, resultado, fecha) values (null, 'MANTENIMIENTO', 'REALIZADO', date '2026-12-15') $$, '23514', null, '60. un servicio sin plan y sin trabajo sigue prohibido');
+
+-- ===================== 7. Crear plan desde un MTP o una INS =====================
+select is((select count(*)::int from public.planes where centro_id = (select id from public.centros where numero = '85')), 0, '61. antes de ofrecerlo, el centro no tiene plan: no se crea solo');
+select is(pg_temp.intenta(format($$ select public.fn_plan_crear_desde_trabajo(%L, %s, null, %L) $$, pg_temp.k(120), (select v from r where n = 'mtp'), pg_temp.oficina())),
+  format('error:El trabajo %s todavía no está terminado', (select v from r where n = 'mtp')), '62. un trabajo sin terminar no ofrece plan');
+select extensions.alike(pg_temp.intenta(format($$ select public.fn_plan_crear_desde_trabajo(%L, %s, null, %L) $$, pg_temp.k(121), (select v from r where n = 'fab'), pg_temp.oficina())),
+  'error:Solo se ofrece crear el plan desde un mantenimiento puntual o una instalación', '63. solo desde MTP o INS');
+select is(pg_temp.intenta(format($$ select public.fn_plan_crear_desde_trabajo(%L, %s, 0::smallint, %L) $$, pg_temp.k(122), (select v from r where n = 'mtp2'), pg_temp.oficina())),
+  'error:La periodicidad tiene que estar entre 1 y 120 meses', '64. periodicidad entre 1 y 120');
+select pg_temp.como('00000000-0000-0000-0000-0000000081a2'); set local role authenticated;
+insert into r values ('tec_plan', pg_temp.intenta(format($$ select public.fn_plan_crear_desde_trabajo(%L, %s) $$, pg_temp.k(123), (select v from r where n = 'mtp2'))));
+reset role; select pg_temp.sin_sesion();
+select is((select v from r where n = 'tec_plan'), 'error:Solo oficina y administración crean planes', '65. el técnico no crea planes');
+insert into r values ('plan_mtp', public.fn_plan_crear_desde_trabajo(pg_temp.k(124), (select v::bigint from r where n = 'mtp2'), null, pg_temp.oficina(), 'OFICINA')::text);
+select is((select v from r where n = 'plan_mtp'), '{"creado": true, "plan_id": "9001-85-01"}', '66. desde el MTP terminado se crea el plan con código cccc-cc-pp');
+select is((select periodicidad_meses::int from public.planes where id = '9001-85-01'), 12, '67. con 12 meses por defecto');
+select is((select count(*)::int from public.plan_equipos where plan_id = '9001-85-01'), 1, '68. y los equipos revisados en el plan');
+select is((select plan_id from public.servicios where trabajo_id = (select v::bigint from r where n = 'mtp2') and tipo = 'MANTENIMIENTO'), '9001-85-01', '69. el servicio del MTP es ahora el último mantenimiento del plan');
+select is((select ultimo_servicio_vigente::text || '|' || vencimiento::text from public.v_vencimientos where plan_id = '9001-85-01'), '2026-12-10|2027-12-10', '70. el próximo vencimiento cuenta desde ese trabajo (+12 meses)');
+select is(public.fn_plan_crear_desde_trabajo(pg_temp.k(124), (select v::bigint from r where n = 'mtp2'), null, pg_temp.oficina(), 'OFICINA')::text, '{"creado": true, "plan_id": "9001-85-01"}', '71. con la misma clave devuelve lo mismo (idempotente)');
+select is((select count(*)::int from public.planes where centro_id = (select id from public.centros where numero = '85')), 1, '72. y no duplica el plan');
+select is(public.fn_plan_crear_desde_trabajo(pg_temp.k(125), (select v::bigint from r where n = 'mtp2'), 6::smallint, pg_temp.oficina(), 'OFICINA')::text, '{"creado": false, "plan_id": "9001-85-01"}',
+  '73. con otra clave, el centro ya tiene plan: se dice y no se duplica');
+select is((select periodicidad_meses::int from public.planes where id = '9001-85-01'), 12, '74. y no se toca su periodicidad');
+select is((select datos ->> 'creado' from public.eventos where clave_operacion = pg_temp.k(125)), 'false', '75. el aviso queda en el evento');
+-- INS
+insert into r values ('plan_ins', public.fn_plan_crear_desde_trabajo(pg_temp.k(126), (select v::bigint from r where n = 'ins'), 6::smallint, pg_temp.oficina(), 'OFICINA')::text);
+select is((select v from r where n = 'plan_ins'), '{"creado": true, "plan_id": "9001-84-01"}', '76. desde una INS terminada también, con la periodicidad elegida');
+select is((select periodicidad_meses::int || '|' || nivel_periodicidad from public.planes where id = '9001-84-01'), '6|CONFIRMADO', '77. 6 meses, confirmada porque se eligió');
+select is((select ultimo_servicio_vigente::text || '|' || vencimiento::text from public.v_vencimientos where plan_id = '9001-84-01'), '2026-12-12|2027-06-12', '78. cuenta desde la fecha de la instalación');
+select is((select count(*)::int from public.servicios where trabajo_id = (select v::bigint from r where n = 'ins') and plan_id = '9001-84-01' and resultado = 'REALIZADO'), 1, '79. con un servicio nuevo colgado de la instalación');
+select is((select count(*)::int from public.plan_equipos where plan_id = '9001-84-01'), 1, '80. y los equipos instalados en el plan');
+-- Centro que ya tenía plan antes
+insert into r values ('ins83', pg_temp.abre(130, 'INS', '83')::text);
+insert into r select 'ter83', pg_temp.termina(131, (select v::bigint from r where n = 'ins83'), format($$p_fecha => date '2026-12-12', p_equipos => array[%s]$$, (select min(id) from public.equipos where centro_id = (select id from public.centros where numero = '83'))));
+select is(public.fn_plan_crear_desde_trabajo(pg_temp.k(132), (select v::bigint from r where n = 'ins83'), null, pg_temp.oficina(), 'OFICINA')::text, '{"creado": false, "plan_id": "9001-83-01"}', '81. un centro con plan de antes: se dice cuál y no se crea otro');
+
+-- ===================== 8. Enlace entre trabajos =====================
+insert into r values ('rep_de_inc', pg_temp.abre(140, 'REP', '82', null, (select v::bigint from r where n = 'inc2'))::text);
+select is((select trabajo_origen_id from public.trabajos where id = (select v::bigint from r where n = 'rep_de_inc')), (select v::bigint from r where n = 'inc2'), '82. una REP abierta desde una INC que pasa a otro trabajo queda enlazada');
+select is((select (datos ->> 'trabajo_origen_id')::bigint from public.eventos where clave_operacion = pg_temp.k(140)), (select v::bigint from r where n = 'inc2'), '83. y el evento lo cuenta');
+insert into r values ('ins_de_pre', pg_temp.abre(141, 'INS', '82', null, (select v::bigint from r where n = 'pre'))::text);
+select is((select trabajo_origen_id from public.trabajos where id = (select v::bigint from r where n = 'ins_de_pre')), (select v::bigint from r where n = 'pre'), '84. una INS abierta desde un PRE aceptado, igual');
+select is(pg_temp.intenta(format($$ select pg_temp.abre(142, 'REP', '83', null, %s) $$, (select v from r where n = 'inc2'))), format('error:El trabajo de origen %s no es del mismo centro', (select v from r where n = 'inc2')), '85. el origen tiene que ser del mismo centro');
+select is(pg_temp.intenta($$ select pg_temp.abre(143, 'REP', '82', null, 99999999) $$), 'error:El trabajo de origen 99999999 no existe', '86. y existir');
+select throws_ok($$ update public.trabajos set trabajo_origen_id = id where id = (select v::bigint from r where n = 'inc2') $$, '23514', null, '87. un trabajo no puede ser su propio origen');
+select is((select trabajo_origen_id from public.trabajos where id = (select v::bigint from r where n = 'inc')), null, '88. sin origen, queda vacío');
+-- La cola del móvil pasa centro y origen
+select is((select public.fn_movil_ejecutar(pg_temp.k(144), 'trabajo_abrir',
+  jsonb_build_object('plan_id', null, 'tipo', 'REP', 'nivel_detalle', 'SIN_CANTIDAD', 'centro_id', (select id from public.centros where numero = '82'),
+                     'trabajo_origen_id', (select v::bigint from r where n = 'dia')), pg_temp.oficina(), 'MOVIL') is not null), true, '89. la cola del móvil abre un trabajo sin plan con centro y origen');
+select is((select trabajo_origen_id from public.trabajos where id = (select registro_id::bigint from public.eventos where clave_operacion = pg_temp.k(144))), (select v::bigint from r where n = 'dia'),
+  '90. fn_movil_ejecutar pasa el centro y el origen a fn_trabajo_abrir');
+
+-- ===================== 9. Pedidos =====================
+select extensions.alike(public.fn_pedidos_contenido(array[(select v::bigint from r where n = 'ins')], date '2026-12-16'), '%Instalación equipos de ozono%', '91. la línea de la INS dice «Instalación»');
+select ok(public.fn_pedidos_contenido(array[(select v::bigint from r where n = 'mto')], date '2026-12-16') like '%;9001-83-01;0;0;ES;%', '92. MTO: campo 19 = el plan');
+select ok(public.fn_pedidos_contenido(array[(select v::bigint from r where n = 'ins')], date '2026-12-16') ~ (';T-' || lpad((select v from r where n = 'ins'), 5, '0') || ';0;0;ES;.*;2\r\n'), '93. INS sin plan: campo 19 = T-nnnnn y el campo 24 sigue con «2»');
+select is((select count(*)::int from (select unnest(array['rep_de_inc', 'des', 'pre', 'est', 'rem']) n) x
+           where public.fn_pedidos_contenido(array[(select v::bigint from r where r.n = x.n)], date '2026-12-16') ~ ';T-'), 5, '94. llevan pedido REP, DES, PRE, EST y REM con cargo');
+select is((select count(*)::int from (select unnest(array['inc', 'dia', 'fab', 'alq', 'int', 'rem2']) n) x
+           where pg_temp.intenta(format($$ select public.fn_pedidos_contenido(array[%s], date '2026-12-16') $$, (select v from r where r.n = x.n))) like 'error:%no lleva pedido%'), 6,
+  '95. no llevan pedido INC, DIA, FAB, ALQ, INT ni REM sin cargo');
+select is(public.fn_pedidos_contenido(array[(select v::bigint from r where n = 'ins')], date '2026-12-16'), public.fn_pedidos_contenido(array[(select v::bigint from r where n = 'ins')], date '2026-12-16'),
+  '96. sin freno de duplicados: el mismo trabajo se puede volver a preparar');
+
+select * from finish();
+rollback;

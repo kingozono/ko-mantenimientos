@@ -193,8 +193,8 @@ select pg_temp.como('00000000-0000-0000-0000-0000000080a3'); set local role auth
 insert into r values ('inactivo', pg_temp.abrir('0053', '9001-80-01', 'REP', null, '00000000-0000-0000-0000-0000000080a3'));
 reset role;
 select is((select v from r where n = 'inactivo'), 'error:Usuario sin perfil activo', '51. un usuario sin perfil activo no abre trabajos');
-select ok(not has_function_privilege('anon', 'public.fn_trabajo_abrir(uuid,text,text,text,integer,text,bigint[],uuid,text,bigint)', 'execute'), '52. anon no ejecuta fn_trabajo_abrir');
-select ok(has_function_privilege('authenticated', 'public.fn_trabajo_abrir(uuid,text,text,text,integer,text,bigint[],uuid,text,bigint)', 'execute'), '53. authenticated sí');
+select ok(not has_function_privilege('anon', 'public.fn_trabajo_abrir(uuid,text,text,text,integer,text,bigint[],uuid,text,bigint,bigint)', 'execute'), '52. anon no ejecuta fn_trabajo_abrir');
+select ok(has_function_privilege('authenticated', 'public.fn_trabajo_abrir(uuid,text,text,text,integer,text,bigint[],uuid,text,bigint,bigint)', 'execute'), '53. authenticated sí');
 select is((select count(*)::int from pg_proc where proname = 'fn_trabajo_abrir'), 1, '54. una sola fn_trabajo_abrir (la de 9 parámetros se retiró: sin llamadas ambiguas)');
 select is((select prosecdef and proconfig = array['search_path=""'] from pg_proc where proname = 'fn_trabajo_abrir'), true, '55. sigue siendo SECURITY DEFINER con search_path vacío');
 select pg_temp.como('00000000-0000-0000-0000-0000000080a1'); set local role authenticated;
@@ -286,9 +286,9 @@ select throws_ok($$ insert into public.servicios (plan_id, tipo, resultado, fech
   '77. un servicio de mantenimiento sigue exigiendo plan');
 
 -- 7.2 Pedidos
-select throws_ok(format($$ select public.fn_pedidos_contenido(array[%s], date '2026-12-15') $$, substr((select v from r where n = 'f_rep_sin_plan'), 4)),
-  'P0001', format('El trabajo %s no lleva pedido: solo los de mantenimiento y reparación con plan (el pedido sin plan está pendiente de decisión)', substr((select v from r where n = 'f_rep_sin_plan'), 4)),
-  '78. un trabajo sin plan no lleva pedido (antes el join con planes lo descartaba en silencio)');
+select extensions.alike(public.fn_pedidos_contenido(array[substr((select v from r where n = 'f_rep_sin_plan'), 4)::bigint], date '2026-12-15'),
+  format('%%;T-%s;0;0;ES;%%', lpad(substr((select v from r where n = 'f_rep_sin_plan'), 4), 5, '0')),
+  '78. una reparación sin plan lleva pedido con su número de trabajo T-nnnnn en el campo 19 (BD-14; antes se rechazaba)');
 select throws_ok(format($$ select public.fn_pedidos_contenido(array[%s], date '2026-12-15') $$, substr((select v from r where n = 'f_inc'), 4)),
   'P0001', null, '79. un INC con plan tampoco lleva pedido');
 select extensions.alike(public.fn_pedidos_contenido(array[substr((select v from r where n = 'f_rep_plan'), 4)::bigint], date '2026-12-15'), '%Reparación equipos de ozono%',

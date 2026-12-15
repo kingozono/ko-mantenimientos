@@ -26,6 +26,6 @@ describe('useParadaCancelada', () => {
   })
 
   it('el aviso nombra lo que se bloquea', () => {
-    expect(textoParadaCancelada('la recogida')).toContain('no se puede registrar la recogida.')
+    expect(textoParadaCancelada('no se puede registrar la recogida')).toContain('Desde aquí no se puede registrar la recogida.')
   })
 })

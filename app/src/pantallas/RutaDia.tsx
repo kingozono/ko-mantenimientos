@@ -152,13 +152,29 @@ export function RutaDia({ cliente, usuarioId, tecnico = '', etiqueta = 'Tu ruta'
   const cancelada = (p: Parada) => p.cancelada_en != null
   // P2 de #441 (revisor): lo anotado en este móvil desde una parada que la oficina canceló después no se oculta, sea cual sea
   // su estado: sin enviar, ya registrada por el servidor (consta hecho aunque esté cancelada), en conflicto o rechazada.
-  // «Hecho», «Resultado» y «No realizado» no llevan parada_id: se relacionan por trabajo y fecha, y solo si ninguna otra parada
-  // vigente de la ruta es de ese mismo trabajo (si la hubiera, no se sabe a cuál de las dos pertenece y no se afirma nada).
-  const SIN_PARADA = ['trabajo_equipo_terminar', 'trabajo_registrar_resultado', 'trabajo_no_realizado']
+  // Operaciones que NO llevan parada_id pero se registran desde una parada concreta, según su acción:
+  //  · Mantenimiento en el centro: «Hecho» (trabajo_equipo_terminar), resultado y «No realizado».
+  //  · Entrega: el resultado (se registra desde Entrega). La recogida, el presupuesto y la reparación no tienen ninguna.
+  // El «Hecho» de Taller y de Equipos NO se relaciona: no lleva trabajo_id ni parada, no se sabe de qué parada viene.
+  // Se relacionan por trabajo y fecha de la ruta, y solo si ninguna otra parada VIGENTE es de ese mismo trabajo (si la hubiera,
+  // no se sabe a cuál de las dos pertenece y no se afirma nada). Si varias paradas CANCELADAS son del mismo trabajo y de la misma
+  // acción, la anotación se atribuye solo a la primera de la ruta: avisar en todas contaría la misma anotación varias veces.
+  // Límite conocido: sin trabajo_id en la parada solo se conocen los trabajos ABIERTOS del plan (lib/ruta); si el trabajo ya se
+  // cerró, no hay forma de relacionar la anotación sin leer también los cerrados (fuera de este PR) y el aviso no sale.
+  const SIN_PARADA: Partial<Record<Accion, readonly string[]>> = {
+    MANTENIMIENTO_CENTRO: ['trabajo_equipo_terminar', 'trabajo_registrar_resultado', 'trabajo_no_realizado'],
+    ENTREGA: ['trabajo_registrar_resultado'],
+  }
   const trabajosDe = (p: Parada) => p.trabajo_id != null ? [p.trabajo_id] : (p.trabajos ?? []).map((t) => t.id)
+  const esDeEstaParada = (p: Parada, x: { operacion: string; args: Record<string, unknown> }) => {
+    const t = Number(x.args.trabajo_id)
+    return (SIN_PARADA[p.accion] ?? []).includes(x.operacion) && trabajosDe(p).includes(t)
+      && !ruta.paradas.some((q) => q.id !== p.id && !cancelada(q) && trabajosDe(q).includes(t))
+      // la gemela cancelada (misma acción y mismo trabajo) que va antes en la ruta se queda con el aviso
+      && !ruta.paradas.some((q, i) => i < ruta.paradas.indexOf(p) && cancelada(q) && q.accion === p.accion && trabajosDe(q).includes(t))
+  }
   const anotadasDeParada = (p: Parada) => anotaciones.filter((x) => Number(x.args.parada_id) === p.id
-    || (SIN_PARADA.includes(x.operacion) && x.args.fecha === ruta.fecha && trabajosDe(p).includes(Number(x.args.trabajo_id))
-      && !ruta.paradas.some((q) => q.id !== p.id && !cancelada(q) && trabajosDe(q).includes(Number(x.args.trabajo_id)))))
+    || (x.args.fecha === ruta.fecha && esDeEstaParada(p, x)))
   const avisoCancelada = (p: Parada): string | null => {
     const e = new Set(anotadasDeParada(p).map((x) => x.estado))
     if (e.has('PENDIENTE')) return 'Tienes algo anotado sin enviar en esta parada.'

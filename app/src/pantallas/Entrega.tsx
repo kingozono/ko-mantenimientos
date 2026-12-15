@@ -244,7 +244,7 @@ function PantallaEntrega({ cliente, trabajoId, usuarioId, soloEntregar = false, 
         <p key={a.clave} className="error pequeno">No se aplicó «{a.descripcion.split(' · ')[0]}»: {a.ultimo_error}</p>
       ))}
       {trabajo && !abierto && <p className="error">El trabajo está {trabajo.estado.toLowerCase()}: no admite anotaciones.</p>}
-      {paradaCancelada && <p className="error" role="alert">{textoParadaCancelada('la entrega ni su resultado')}</p>}
+      {paradaCancelada && <p className="error" role="alert">{textoParadaCancelada('no se pueden registrar ni la entrega ni su resultado')}</p>}
 
       <div className="bloque">
         <h2>Equipos</h2>

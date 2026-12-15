@@ -8,9 +8,9 @@ import { useEffect, useState } from 'react'
 import type { SupabaseClient } from '@supabase/supabase-js'
 import { hoyEnEspana, leerCopia } from './ruta'
 
-/** `bloquea`: lo que la pantalla deja de permitir DE VERDAD (p. ej. «la recogida»); el aviso no promete más que eso. */
-export const textoParadaCancelada = (bloquea: string) =>
-  `La oficina ha cancelado esta parada: ya no se hace. Desde aquí no se puede registrar ${bloquea}. Si ya habías anotado algo, mira «Anotaciones»; ante la duda, avisa a la oficina.`
+/** `frase`: lo que la pantalla deja de permitir DE VERDAD, ya conjugado (p. ej. «no se puede registrar la recogida»); el aviso no promete más que eso. */
+export const textoParadaCancelada = (frase: string) =>
+  `La oficina ha cancelado esta parada: ya no se hace. Desde aquí ${frase}. Si ya habías anotado algo, mira «Anotaciones»; ante la duda, avisa a la oficina.`
 
 export function useParadaCancelada(cliente: SupabaseClient, usuarioId: string, paradaId: number | null): boolean {
   const local = paradaId == null ? false

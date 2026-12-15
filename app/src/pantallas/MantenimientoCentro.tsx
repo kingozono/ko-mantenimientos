@@ -48,6 +48,7 @@ function Pantalla({ cliente, trabajoId, usuarioId }: { cliente: SupabaseClient; 
   const [error, setError] = useState<string | null>(null)
   const [ocupado, setOcupado] = useState(false)
   const [noRealizado, setNoRealizado] = useState(false)
+  useEffect(() => { setNoRealizado(false) }, [paradaId])   // F1e: el formulario abierto para una parada no pasa a la siguiente
   const [completoManual, setCompletoManual] = useState<'si' | 'no' | ''>('')
   const anotacionesRef = useRef(anotaciones)
   anotacionesRef.current = anotaciones
@@ -170,7 +171,7 @@ function Pantalla({ cliente, trabajoId, usuarioId }: { cliente: SupabaseClient; 
       {error && <p className="error" role="alert">{error}</p>}
       {rechazadas.map((a) => <p key={a.clave} className="error pequeno">No se aplicó «{a.descripcion.split(' · ')[0]}»: {a.ultimo_error}</p>)}
       {!abierto && <p className="error">El trabajo está {trabajo.estado.toLowerCase()}: no admite anotaciones.</p>}
-      {paradaCancelada && <p className="error" role="alert">{textoParadaCancelada('los equipos, el resultado ni «No realizado» de este mantenimiento')}</p>}
+      {paradaCancelada && <p className="error" role="alert">{textoParadaCancelada('no se pueden registrar los equipos, el resultado ni «No realizado» de este mantenimiento')}</p>}
 
       <div className="bloque">
         <h2>Equipos</h2>

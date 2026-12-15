@@ -438,7 +438,7 @@ function PantallaRecogida({ cliente, trabajoId, usuarioId, soloRecibir = false }
             </ul>
           )}
           {trabajo.estado !== 'ABIERTO' && <p className="error">El trabajo está {trabajo.estado.toLowerCase()}: no admite anotaciones.</p>}
-          {paradaCancelada && <p className="error" role="alert">{textoParadaCancelada('la recogida')}</p>}
+          {paradaCancelada && <p className="error" role="alert">{textoParadaCancelada('no se puede registrar la recogida')}</p>}
         </div>
       )}
 

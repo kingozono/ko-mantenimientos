@@ -94,4 +94,3 @@ describe('salto a Siguiente parada', () => {
     expect((await almacen.todas()).length).toBe(antes)
   })
 })
-})

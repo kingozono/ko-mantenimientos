@@ -29,6 +29,7 @@ Salida: una línea por comprobación y `total ok/total`; código de salida 0 sol
 ## Límites de seguridad
 
 - Se niega a correr si `PGHOST` no es local (vacío, `localhost`, `127.0.0.1`, `::1` o una ruta de socket). Nunca se conecta a un proyecto de Supabase.
+- Se niega también si están puestas `PGHOSTADDR`, `PGSERVICE` o `PGSERVICEFILE` (libpq las acepta y pueden apuntar a otro servidor con `PGHOST` vacío), y, ya conectado, si `inet_server_addr()` no es un socket ni una dirección de bucle local.
 - Se niega a correr si la base tiene algún plan o cliente que no sea 9001.
 - Usa solo datos ficticios 9001 y los deja en esa base: no la reutilices para otra cosa. No recibe ninguna credencial de Supabase.
 - No está en GitHub Actions: añadirlo exige tocar `.github/workflows/`, que requiere el «aprobado» de administración.

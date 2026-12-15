@@ -7,7 +7,8 @@ import type { SupabaseClient } from '@supabase/supabase-js'
 import { Insignia } from '../componentes/ui/Piezas'
 import { TituloSeccion } from '../componentes/ui/Seccion'
 import { fechaHora, nombreEvento } from '../lib/ficha'
-import { cargarFichaTrabajo, idDeRuta, lineasEquiposTrabajo, type FichaTrabajo as Ficha } from '../lib/fichaTrabajo'
+import { accionesFicha, cargarFichaTrabajo, idDeRuta, lineasEquiposTrabajo, type FichaTrabajo as Ficha } from '../lib/fichaTrabajo'
+import { useSesion } from '../lib/sesion'
 import { codigoTrabajo } from '../lib/trabajoCodigo'
 import { TEXTO_DONDE_SE_HACE } from '../lib/trabajoEquipos'
 
@@ -19,6 +20,8 @@ const fecha = (iso: string) => new Date(iso).toLocaleDateString('es-ES', { day: 
 
 export function FichaTrabajo({ cliente }: { cliente: SupabaseClient }) {
   const { trabajoId = '' } = useParams()
+  const { estado: sesion } = useSesion()
+  const rol = sesion.tipo === 'dentro' ? sesion.perfil.rol : ''
   const id = idDeRuta(trabajoId)
   const [carga, setCarga] = useState<Carga>({ tipo: 'cargando' })
   useEffect(() => {
@@ -41,6 +44,7 @@ export function FichaTrabajo({ cliente }: { cliente: SupabaseClient }) {
   const { trabajo: t, equipos, eventos } = carga.ficha
   const est = ESTADO[t.estado] ?? { texto: t.estado, tono: 'neutra' as const }
   const abierto = t.estado === 'ABIERTO'
+  const acciones = accionesFicha(t, rol)
   return (
     <section className="ficha-trabajo">
       {volver}
@@ -68,16 +72,17 @@ export function FichaTrabajo({ cliente }: { cliente: SupabaseClient }) {
         : <ul className="datos">{lineasEquiposTrabajo(equipos, t.donde_se_hace).map((l) => <li key={l}>{l}</li>)}</ul>}
 
       <h2>Acciones</h2>
-      {abierto ? (
-        <>
-          <p className="suave pequeno">Consultar esta ficha no cambia nada. Estas pantallas son aparte y cada una pide su confirmación.</p>
-          <p className="ficha-trabajo-acciones">
-            <Link className="boton secundario" to={`/trabajos/${t.id}/recogida`}>Recogida</Link>
-            <Link className="boton secundario" to={`/trabajos/${t.id}/entrega`}>Entrega</Link>
-            <Link className="boton secundario" to={`/trabajos/${t.id}/centro`}>Centro</Link>
-          </p>
-        </>
-      ) : <p className="suave">Trabajo {est.texto.toLowerCase()}: solo consulta.</p>}
+      {!abierto ? <p className="suave">Trabajo {est.texto.toLowerCase()}: solo consulta.</p>
+        : acciones.length === 0 ? <p className="suave">Desde esta ficha no hay ninguna pantalla de trabajo para tu perfil.</p> : (
+          <>
+            <p className="suave pequeno">Consultar esta ficha no cambia nada. Estas pantallas son aparte y cada una pide su confirmación.</p>
+            <p className="ficha-trabajo-acciones">
+              {acciones.includes('recogida') && <Link className="boton secundario" to={`/trabajos/${t.id}/recogida`}>Recogida</Link>}
+              {acciones.includes('entrega') && <Link className="boton secundario" to={`/trabajos/${t.id}/entrega`}>Entrega</Link>}
+              {acciones.includes('centro') && <Link className="boton secundario" to={`/trabajos/${t.id}/centro`}>Centro</Link>}
+            </p>
+          </>
+        )}
 
       <h2>Cronología</h2>
       {!eventos ? <p className="suave">No se ha podido leer la cronología.</p>

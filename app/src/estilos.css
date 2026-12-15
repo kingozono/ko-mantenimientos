@@ -388,7 +388,7 @@ label.boton { display: inline-flex; align-items: center; gap: 0.4rem; }
   .marco:not(.tecnico) .cabecera nav .menu-tarjeta {
     display: flex; flex-direction: column; gap: 2px; padding: 6px; background: #f1f3f4; border-radius: var(--radio-tarjeta);
   }
-  .marco:not(.tecnico) .cabecera nav .menu-tarjeta a:hover { background: #e3e5e8; }
+  .marco:not(.tecnico) .cabecera nav .menu-tarjeta a:hover:not(.active) { background: #e3e5e8; }   /* la activa conserva su azul pálido (R-036) */
   .marco:not(.tecnico) .cabecera nav .menu-grupo {
     margin: 0 0 var(--esp-1); padding: 0 0.75rem; font-size: 0.9375rem; font-weight: 600; letter-spacing: 0; text-transform: none;
   }

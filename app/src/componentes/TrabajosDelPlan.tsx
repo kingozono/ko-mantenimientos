@@ -2,15 +2,15 @@
 // permisos que la ficha operativa del plan (trabajos del plan y su progreso). No abre, edita ni reasigna nada.
 // El enlace a la ficha operativa se abre en otra pestaña para no perder lo que se esté editando.
 // Repositorio público: sin datos.
+import { nombreTipo, useCatalogoTipos } from '../lib/tiposTrabajo'
 import { useCallback, useEffect, useState } from 'react'
 import type { SupabaseClient } from '@supabase/supabase-js'
 
-type Trabajo = { id: number; tipo: 'MANTENIMIENTO' | 'REPARACION'; estado: 'ABIERTO' | 'CERRADO' | 'ANULADO'
+type Trabajo = { id: number; tipo: string; estado: 'ABIERTO' | 'CERRADO' | 'ANULADO'
   donde_se_hace: 'TALLER' | 'CENTRO'; abierto_en: string; cerrado_en: string | null }
 type Progreso = { trabajo_id: number; alcance_vigente: number | null; pendientes: number | null; pendientes_entrega: number | null }
 type Carga = { tipo: 'cargando' } | { tipo: 'error'; mensaje: string } | { tipo: 'ok'; trabajos: Trabajo[]; progreso: Map<number, Progreso> }
 
-const TIPO = { MANTENIMIENTO: 'Mantenimiento', REPARACION: 'Reparación' } as const
 const ESTADO = { ABIERTO: 'Abierto', CERRADO: 'Cerrado', ANULADO: 'Anulado' } as const
 const fecha = (iso: string | null) => (iso ? new Date(iso).toLocaleDateString('es-ES', { day: '2-digit', month: '2-digit', year: 'numeric', timeZone: 'Europe/Madrid' }) : '—')
 
@@ -24,6 +24,7 @@ function comoVa(p: Progreso | undefined): string | null {
 }
 
 export function TrabajosDelPlan({ cliente, planId }: { cliente: SupabaseClient; planId: string }) {
+  const tipos = useCatalogoTipos(cliente)
   const [carga, setCarga] = useState<Carga>({ tipo: 'cargando' })
   const leer = useCallback(() => {
     let vivo = true
@@ -44,7 +45,7 @@ export function TrabajosDelPlan({ cliente, planId }: { cliente: SupabaseClient; 
 
   const fila = (t: Trabajo, prog?: Progreso) => (
     <li key={t.id}>
-      <strong>{TIPO[t.tipo] ?? t.tipo} {t.id}</strong> · {ESTADO[t.estado] ?? t.estado}
+      <strong>{nombreTipo(t.tipo, tipos)} {t.id}</strong> · {ESTADO[t.estado] ?? t.estado}
       {t.donde_se_hace === 'CENTRO' && <span className="suave"> · en el centro</span>}
       <div className="suave pequeno">
         Abierto el {fecha(t.abierto_en)}{t.cerrado_en ? ` · cerrado el ${fecha(t.cerrado_en)}` : ''}

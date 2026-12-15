@@ -3,6 +3,7 @@
 // con otro trabajo abierto, que la vista de equipos no muestra.
 // Rediseño [C-PC]: cada trabajo se identifica por su propio código (T-00009, derivado de su id), no por su plan: el
 // plan es solo una referencia (lleva a su ficha) y un trabajo puede no ser de mantenimiento. Se busca también por código.
+import { nombreTipo, useCatalogoTipos } from '../lib/tiposTrabajo'
 import { useEffect, useMemo, useState } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
 import type { SupabaseClient } from '@supabase/supabase-js'
@@ -17,7 +18,6 @@ import { useSesion } from '../lib/sesion'
 import { AsignarTecnico } from '../componentes/Tecnicos'
 import { leerPredeterminado, leerTecnicosActivos, type Tecnico } from '../lib/tecnicos'
 
-const TIPO: Record<string, string> = { MANTENIMIENTO: 'Mantenimiento', REPARACION: 'Reparación' }
 const fecha = (iso: string) => new Date(iso).toLocaleDateString('es-ES', { day: '2-digit', month: '2-digit', year: 'numeric', timeZone: 'Europe/Madrid' })
 
 /** Qué lleva hecho el trabajo: «1 de 3 terminados», una barra y, si los hay, «2 por entregar». */
@@ -65,6 +65,7 @@ function Equipos({ t }: { t: TrabajoAbierto }) {
 }
 
 export function Trabajos({ cliente }: { cliente: SupabaseClient }) {
+  const tipos = useCatalogoTipos(cliente)
   const [params, setParams] = useSearchParams()
   const { estado: sesion } = useSesion()
   const usuarioId = sesion.tipo === 'dentro' ? sesion.perfil.id : ''
@@ -141,7 +142,7 @@ export function Trabajos({ cliente }: { cliente: SupabaseClient }) {
                       <td data-etiqueta="Trabajo"><div className="valor">
                         <Link className="trab-codigo mono" to={`/trabajos/${t.id}`} aria-label={`Abrir el trabajo ${codigoTrabajo(t.id)}`}>{codigoTrabajo(t.id)}</Link>
                         <div className="trab-etiquetas">
-                          <Insignia tono={t.tipo === 'MANTENIMIENTO' ? 'info' : 'neutra'}>{TIPO[t.tipo] ?? t.tipo}</Insignia>
+                          <Insignia tono={t.tipo === 'MANTENIMIENTO' ? 'info' : 'neutra'}>{nombreTipo(t.tipo, tipos)}</Insignia>
                           </div>
                         <div className="suave pequeno trab-donde-hace">{TEXTO_DONDE_SE_HACE[t.donde_se_hace]}
                         </div>

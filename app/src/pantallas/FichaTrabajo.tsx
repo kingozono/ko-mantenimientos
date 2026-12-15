@@ -1,6 +1,7 @@
 // Ficha de consulta de un trabajo (T-xxxxx): solo lectura. #408 [C-PC]
 // Se abre por el identificador exacto del trabajo, no por el plan. Consultar no ejecuta nada: las pantallas de Recogida,
 // Entrega y Centro quedan como enlaces aparte. Si el trabajo no existe o no se puede ver, el mismo estado neutro.
+import { nombreTipo, useCatalogoTipos } from '../lib/tiposTrabajo'
 import { useEffect, useState } from 'react'
 import { Link, useParams } from 'react-router-dom'
 import type { SupabaseClient } from '@supabase/supabase-js'
@@ -14,11 +15,11 @@ import { TEXTO_DONDE_SE_HACE } from '../lib/trabajoEquipos'
 
 type Carga = { tipo: 'cargando' } | { tipo: 'error'; mensaje: string } | { tipo: 'no' } | { tipo: 'ok'; ficha: Ficha }
 
-const TIPO: Record<string, string> = { MANTENIMIENTO: 'Mantenimiento', REPARACION: 'Reparación' }
 const ESTADO = { ABIERTO: { texto: 'Abierto', tono: 'info' }, CERRADO: { texto: 'Cerrado', tono: 'ok' }, ANULADO: { texto: 'Anulado', tono: 'neutra' } } as const
 const fecha = (iso: string) => new Date(iso).toLocaleDateString('es-ES', { day: '2-digit', month: '2-digit', year: 'numeric', timeZone: 'Europe/Madrid' })
 
 export function FichaTrabajo({ cliente }: { cliente: SupabaseClient }) {
+  const tipos = useCatalogoTipos(cliente)
   const { trabajoId = '' } = useParams()
   const { estado: sesion } = useSesion()
   const rol = sesion.tipo === 'dentro' ? sesion.perfil.rol : ''
@@ -51,7 +52,7 @@ export function FichaTrabajo({ cliente }: { cliente: SupabaseClient }) {
       <TituloSeccion etiqueta="Trabajo" titulo={<span className="mono">{codigoTrabajo(t.id)}</span>}
         sub={<>{t.cliente || 'Sin cliente asociado'}{t.centro && <> · {t.centro}</>}</>} />
       <div className="trab-etiquetas">
-        <Insignia tono="info">{TIPO[t.tipo] ?? t.tipo}</Insignia>
+        <Insignia tono="info">{nombreTipo(t.tipo, tipos)}</Insignia>
         <Insignia tono={est.tono}>{est.texto}</Insignia>
         {abierto && !t.tecnico && <Insignia tono="aviso">Sin técnico</Insignia>}
       </div>

@@ -1,0 +1,252 @@
+-- Transporte de equipos (20261215170000_transportes). Pruebas propias del PR (P2-10 de R-019):
+--   reintento de cada operación; misma clave con otros datos en las 4 operaciones (P2-11); técnico y anon sin ejecutar;
+--   la incidencia no cambia el estado; el RECOGIDO del técnico no se absorbe; entrada en un trabajo del centro rechazada;
+--   trabajo_id en los eventos de estado (P2-12); registro_id estable (P2-13).
+-- Solo datos ficticios 9001. Los dos casos simultáneos están en scripts/ensayo_concurrencia.py (E6 y E7).
+begin;
+create extension if not exists pgtap with schema extensions;
+select plan(60);
+
+insert into auth.users (id) values ('00000000-0000-0000-0000-0000000077a0'), ('00000000-0000-0000-0000-0000000077a1'),
+  ('00000000-0000-0000-0000-0000000077a2');
+insert into public.usuarios (id, nombre, rol, activo) values
+  ('00000000-0000-0000-0000-0000000077a0', 'Administración ficticia', 'administracion', true),
+  ('00000000-0000-0000-0000-0000000077a1', 'Oficina ficticia', 'oficina', true),
+  ('00000000-0000-0000-0000-0000000077a2', 'Técnico ficticio', 'tecnico', true);
+insert into public.clientes (codigo_erp, nombre) values ('9001', 'Cliente ficticio');
+insert into public.centros (cliente_id, numero, nombre)
+  select c.id, v.n, 'Centro ficticio ' || v.n from public.clientes c, (values ('01'), ('02'), ('03'), ('04')) v(n);
+insert into public.planes (id, centro_id, periodicidad_meses, nivel_detalle, situacion, modalidad_sat)
+  select '9001-' || c.numero || '-01', c.id, 12, 'IDENTIFICADOS', 'ACTIVO', v.m
+  from public.centros c
+  join (values ('01', 'MENSAJERIA'), ('02', 'RUTA_TALLER'), ('03', 'RUTA_CENTRO'), ('04', 'TALLER')) v(n, m) on v.n = c.numero;
+-- T1 reparación en taller con 2 equipos en el cliente (entrada por nuestra agencia)
+-- T2 mantenimiento SAT Ruta Taller con 3 terminados (devolución parcial por agencia, 2+1)
+-- T3 SAT Ruta Centro (se hace en el CENTRO), 1 equipo en el cliente
+-- T4 reparación SAT Taller con 1 terminado (el cliente viene en persona) · T5 (centro 01) 1 terminado: lo recoge su agencia
+insert into public.trabajos (plan_id, tipo, donde_se_hace) values
+  ('9001-01-01', 'REPARACION', 'TALLER'), ('9001-02-01', 'MANTENIMIENTO', 'TALLER'), ('9001-03-01', 'MANTENIMIENTO', 'CENTRO'),
+  ('9001-04-01', 'REPARACION', 'TALLER'), ('9001-01-01', 'MANTENIMIENTO', 'TALLER');
+create temp table tj (n int primary key, id bigint);
+insert into tj select row_number() over (order by id), id from public.trabajos;
+insert into public.trabajo_equipos (trabajo_id, cantidad, situacion, terminado_en)
+select (select id from tj where n = v.t), v.c, v.s, v.f
+from (values (1, 1, 'EN_CLIENTE', null::date), (1, 1, 'EN_CLIENTE', null), (2, 1, 'TERMINADO', current_date - 1),
+  (2, 1, 'TERMINADO', current_date - 1), (2, 1, 'TERMINADO', current_date - 1), (3, 1, 'EN_CLIENTE', null),
+  (4, 1, 'TERMINADO', current_date), (5, 1, 'TERMINADO', current_date)) v(t, c, s, f);
+
+-- Ayudas: sesión, claves, ejecución con resultado «ok:…»/«error:…», y un cuaderno de resultados que el rol authenticated puede escribir.
+create temp table r (caso text primary key, v text);
+grant all on r to authenticated, anon;
+create function pg_temp.como(u text) returns void language sql as $$
+  select set_config('request.jwt.claims', json_build_object('sub', '00000000-0000-0000-0000-0000000077a' || u, 'role', 'authenticated')::text, true) $$;
+create function pg_temp.k(n int) returns uuid language sql as $$ select ('00000000-0000-0000-0000-000000077' || lpad(n::text, 3, '0'))::uuid $$;
+create function pg_temp.tid(n int) returns bigint language sql security definer set search_path = '' as $$ select id from public.transportes where clave_operacion = pg_temp.k(n) $$;
+create function pg_temp.tj(n int) returns bigint language sql security definer set search_path = pg_temp as $$ select id from tj where n = $1 $$;
+create function pg_temp.ej(caso text, sentencia text) returns void language plpgsql as $$
+declare v text;
+begin
+  begin
+    execute sentencia into v;
+    insert into r values (caso, 'ok:' || coalesce(v, ''));
+  exception when others then
+    insert into r values (caso, 'error:' || sqlerrm);
+  end;
+end $$;
+create function pg_temp.sit(t int) returns text language sql as $$
+  select string_agg(situacion || 'x' || cantidad, ',' order by id) from public.trabajo_equipos where trabajo_id = pg_temp.tj(t) $$;
+create function pg_temp.tr(i bigint) returns text language sql as $$
+  select estado || '|' || coalesce(fecha_salida::text, '-') || '|' || coalesce(fecha_llegada::text, '-') || '|' || coalesce(array_length(filas, 1), 0)
+  from public.transportes where id = i $$;
+grant execute on all functions in schema pg_temp to authenticated, anon;
+
+-- ===== Oficina =====
+select pg_temp.como('1'); set local role authenticated;
+
+-- A. Entrada por agencia nuestra (T1)
+select pg_temp.ej('a1', format($$select public.fn_transporte_prever(pg_temp.k(1), %s, 'ENTRADA', 'AGENCIA_NUESTRA', 'Agencia ficticia', 'SEG-9001-1', 2, current_date, null)$$, pg_temp.tj(1)));
+select pg_temp.ej('a2', format($$select public.fn_transporte_prever(pg_temp.k(1), %s, 'ENTRADA', 'AGENCIA_NUESTRA', 'Agencia ficticia', 'SEG-9001-1', 2, current_date, null)$$, pg_temp.tj(1)));
+select pg_temp.ej('a3', $$select public.fn_transporte_llegada(pg_temp.k(2), pg_temp.tid(1), current_date)$$);
+select pg_temp.ej('a4', $$select public.fn_transporte_llegada(pg_temp.k(2), pg_temp.tid(1), current_date)$$);
+-- misma clave con otros datos en prever, y clave de otra operación
+select pg_temp.ej('a5', format($$select public.fn_transporte_prever(pg_temp.k(1), %s, 'SALIDA', 'AGENCIA_NUESTRA', null, null, null, null, null)$$, pg_temp.tj(2)));
+select pg_temp.ej('a6', $$select public.fn_transporte_llegada(pg_temp.k(1), pg_temp.tid(1), current_date)$$);
+-- misma clave de llegada con otros datos / sobre otro transporte
+select pg_temp.ej('a7', $$select public.fn_transporte_llegada(pg_temp.k(2), pg_temp.tid(1), current_date - 1)$$);
+
+-- B. Devolver SAT Ruta Taller por agencia, parcial 2 de 3 (T2)
+select pg_temp.ej('b1', format($$select public.fn_transporte_prever(pg_temp.k(3), %s, 'SALIDA', 'AGENCIA_NUESTRA', 'Agencia ficticia', null, 1, current_date, null)$$, pg_temp.tj(2)));
+select pg_temp.ej('b2', format($$select public.fn_transporte_enviar(pg_temp.k(4), pg_temp.tid(3), current_date,
+  (select array_agg(id order by id) from (select id from public.trabajo_equipos where trabajo_id = %s order by id limit 2) x), 'SEG-9001-2')$$, pg_temp.tj(2)));
+select pg_temp.ej('b3', format($$select public.fn_transporte_enviar(pg_temp.k(4), pg_temp.tid(3), current_date,
+  (select array_agg(id order by id) from (select id from public.trabajo_equipos where trabajo_id = %s order by id limit 2) x), 'SEG-9001-2')$$, pg_temp.tj(2)));
+-- misma clave con otros datos: sin filas ni seguimiento, otra fecha, otro transporte
+select pg_temp.ej('b4', $$select public.fn_transporte_enviar(pg_temp.k(4), pg_temp.tid(3), current_date, null, null)$$);
+select pg_temp.ej('b5', format($$select public.fn_transporte_enviar(pg_temp.k(4), pg_temp.tid(3), current_date - 1,
+  (select array_agg(id order by id) from (select id from public.trabajo_equipos where trabajo_id = %s order by id limit 2) x), 'SEG-9001-2')$$, pg_temp.tj(2)));
+select pg_temp.ej('b6', $$select public.fn_transporte_enviar(pg_temp.k(4), pg_temp.tid(1), current_date, null, 'SEG-9001-2')$$);
+select pg_temp.ej('b7', $$select public.fn_transporte_enviar(pg_temp.k(5), pg_temp.tid(3), current_date, null, null)$$);
+select pg_temp.ej('b8', $$select public.fn_transporte_llegada(pg_temp.k(6), pg_temp.tid(3), current_date)$$);
+select pg_temp.ej('b9', $$select public.fn_transporte_llegada(pg_temp.k(6), pg_temp.tid(3), current_date)$$);
+
+-- C. Viene a recogerlo su mensajería (T5): enviar deja el transporte en camino; la incidencia no cambia el estado
+select pg_temp.ej('c1', format($$select public.fn_transporte_prever(pg_temp.k(9), %s, 'SALIDA', 'MENSAJERIA_CLIENTE', 'Su agencia ficticia', 'SEG-9001-4', 1, current_date, null)$$, pg_temp.tj(5)));
+select pg_temp.ej('c2', $$select public.fn_transporte_enviar(pg_temp.k(10), pg_temp.tid(9), current_date, null, null)$$);
+select pg_temp.ej('c3', $$select public.fn_transporte_estado(pg_temp.k(17), pg_temp.tid(9), 'INCIDENCIA', 'Bulto dañado (ficticio)')$$);
+select pg_temp.ej('c4', $$select public.fn_transporte_estado(pg_temp.k(17), pg_temp.tid(9), 'INCIDENCIA', 'Bulto dañado (ficticio)')$$);
+-- misma clave de la incidencia reutilizada para anular, con otra nota, sobre otro transporte
+select pg_temp.ej('c5', $$select public.fn_transporte_estado(pg_temp.k(17), pg_temp.tid(9), 'ANULADO', 'Bulto dañado (ficticio)')$$);
+select pg_temp.ej('c6', $$select public.fn_transporte_estado(pg_temp.k(17), pg_temp.tid(9), 'INCIDENCIA', 'Otra nota (ficticia)')$$);
+select pg_temp.ej('c7', $$select public.fn_transporte_estado(pg_temp.k(17), pg_temp.tid(3), 'INCIDENCIA', 'Bulto dañado (ficticio)')$$);
+select pg_temp.ej('c8', $$select public.fn_transporte_estado(pg_temp.k(22), pg_temp.tid(9), 'RESUELTA', 'Reenviado (ficticio)')$$);
+select pg_temp.ej('c9', $$select public.fn_transporte_estado(pg_temp.k(22), pg_temp.tid(9), 'RESUELTA', 'Reenviado (ficticio)')$$);
+select pg_temp.ej('c10', $$select public.fn_transporte_llegada(pg_temp.k(23), pg_temp.tid(9), current_date)$$);
+
+-- D. Un equipo que trae nuestro técnico (RECOGIDO) no se absorbe por una llegada de agencia sin filas
+reset role;
+insert into public.trabajo_equipos (trabajo_id, cantidad, situacion)
+values (pg_temp.tj(1), 1, 'RECOGIDO'), (pg_temp.tj(1), 1, 'EN_CLIENTE');
+select pg_temp.como('1'); set local role authenticated;
+select pg_temp.ej('d1', format($$select public.fn_transporte_prever(pg_temp.k(20), %s, 'ENTRADA', 'AGENCIA_NUESTRA', null, null, 1, null, null)$$, pg_temp.tj(1)));
+select pg_temp.ej('d2', $$select public.fn_transporte_llegada(pg_temp.k(21), pg_temp.tid(20), current_date)$$);
+
+-- E. Controles
+select pg_temp.ej('e1', format($$select public.fn_transporte_prever(pg_temp.k(11), %s, 'ENTRADA', 'MENSAJERIA_CLIENTE', null, null, null, null, null)$$, pg_temp.tj(3)));
+select pg_temp.ej('e2', format($$select public.fn_transporte_prever(pg_temp.k(13), %s, 'ENTRADA', 'OTRO', null, null, null, null, null)$$, pg_temp.tj(1)));
+select pg_temp.ej('e3', $$select public.fn_transporte_llegada(pg_temp.k(14), pg_temp.tid(9), current_date + 2)$$);
+select pg_temp.ej('e4', $$select public.fn_transporte_enviar(pg_temp.k(15), pg_temp.tid(1), current_date, null, null)$$);
+select pg_temp.ej('e5', $$select public.fn_transporte_estado(pg_temp.k(16), pg_temp.tid(3), 'ANULADO', 'prueba')$$);
+
+-- F. Un bloque de 2 unidades: el reintento devuelve las mismas unidades
+reset role;
+insert into public.trabajo_equipos (trabajo_id, cantidad, situacion, terminado_en) values (pg_temp.tj(5), 2, 'TERMINADO', current_date);
+select pg_temp.como('1'); set local role authenticated;
+select pg_temp.ej('f1', format($$select public.fn_transporte_prever(pg_temp.k(24), %s, 'SALIDA', 'AGENCIA_NUESTRA', null, null, null, null, null)$$, pg_temp.tj(5)));
+select pg_temp.ej('f2', $$select public.fn_transporte_enviar(pg_temp.k(25), pg_temp.tid(24), current_date, null, null)$$);
+select pg_temp.ej('f3', $$select public.fn_transporte_enviar(pg_temp.k(25), pg_temp.tid(24), current_date, null, null)$$);
+
+-- G. El cliente viene en persona (T4): se lo lleva y queda recibido en el acto
+select pg_temp.ej('g1', format($$select public.fn_transporte_prever(pg_temp.k(7), %s, 'SALIDA', 'CLIENTE_EN_PERSONA', null, null, null, null, null)$$, pg_temp.tj(4)));
+select pg_temp.ej('g2', $$select public.fn_transporte_enviar(pg_temp.k(8), pg_temp.tid(7), current_date, null, null)$$);
+
+-- ===== Administración también gestiona =====
+reset role; select pg_temp.como('0'); set local role authenticated;
+select pg_temp.ej('h1', format($$select public.fn_transporte_prever(pg_temp.k(30), %s, 'SALIDA', 'TECNICO', null, null, null, null, null)$$, pg_temp.tj(2)));
+
+-- ===== Técnico: no ejecuta nada (el rol se comprueba antes que la clave) y no escribe directo =====
+reset role; select pg_temp.como('2'); set local role authenticated;
+select pg_temp.ej('t1', format($$select public.fn_transporte_prever(pg_temp.k(18), %s, 'SALIDA', 'AGENCIA_NUESTRA', null, null, null, null, null)$$, pg_temp.tj(2)));
+select pg_temp.ej('t2', format($$select public.fn_transporte_prever(pg_temp.k(1), %s, 'ENTRADA', 'AGENCIA_NUESTRA', 'Agencia ficticia', 'SEG-9001-1', 2, current_date, null)$$, pg_temp.tj(1)));
+select pg_temp.ej('t3', $$select public.fn_transporte_enviar(pg_temp.k(4), pg_temp.tid(3), current_date, null, null)$$);
+select pg_temp.ej('t4', $$select public.fn_transporte_llegada(pg_temp.k(2), pg_temp.tid(1), current_date)$$);
+select pg_temp.ej('t5', $$select public.fn_transporte_estado(pg_temp.k(17), pg_temp.tid(9), 'INCIDENCIA', 'Bulto dañado (ficticio)')$$);
+select pg_temp.ej('t6', $$update public.transportes set estado = 'ANULADO' returning id::text$$);
+select pg_temp.ej('t7', $$insert into public.transportes (clave_operacion, trabajo_id, sentido, medio) select pg_temp.k(99), id, 'SALIDA', 'TECNICO' from public.trabajos limit 1 returning id::text$$);
+insert into r values ('t8', 'ok:' || (select count(*)::text from public.transportes));
+select pg_temp.ej('t9', $$select public.fn_transporte_rol()::text$$);
+select pg_temp.ej('t10', $$select public.fn_transporte_misma_peticion(pg_temp.k(1), '{}'::jsonb)::text$$);
+
+-- ===== Sin sesión (anon) =====
+reset role; select set_config('request.jwt.claims', '', true); set local role anon;
+select pg_temp.ej('x1', format($$select public.fn_transporte_prever(pg_temp.k(19), %s, 'SALIDA', 'AGENCIA_NUESTRA', null, null, null, null, null)$$, pg_temp.tj(2)));
+select pg_temp.ej('x2', $$select public.fn_transporte_enviar(pg_temp.k(4), pg_temp.tid(3), current_date, null, null)$$);
+select pg_temp.ej('x3', $$select public.fn_transporte_llegada(pg_temp.k(2), pg_temp.tid(1), current_date)$$);
+select pg_temp.ej('x4', $$select public.fn_transporte_estado(pg_temp.k(17), pg_temp.tid(9), 'INCIDENCIA', 'Bulto dañado (ficticio)')$$);
+select pg_temp.ej('x5', $$select count(*)::text from public.transportes$$);
+reset role;
+
+-- ===== Resultados =====
+-- A
+select alike((select v from r where caso = 'a1'), 'ok:%', 'A1. prever la entrada por agencia nuestra devuelve el id');
+select is((select v from r where caso = 'a2'), (select v from r where caso = 'a1'), 'A2. reintento de prever con la misma clave: el mismo id');
+select is((select count(*)::int from public.transportes where clave_operacion = pg_temp.k(1)), 1, 'A3. el reintento de prever no crea un segundo transporte');
+select is((select v from r where caso = 'a3'), 'ok:2', 'A4. la llegada recibe las 2 unidades');
+select is((select v from r where caso = 'a4'), 'ok:2', 'A5. reintento de la llegada: mismas unidades');
+select is((select count(*)::int from public.eventos where tipo = 'trabajo_recibir' and datos::text like '%RECOGIDA_AGENCIA%'
+           and registro_id in (select id::text from (select id from public.trabajo_equipos where trabajo_id = pg_temp.tj(1) order by id limit 2) x)), 2,
+  'A6. el reintento de la llegada no duplica la recepción (2 eventos, origen RECOGIDA_AGENCIA)');
+select alike((select v from r where caso = 'a5'), 'error:%otros datos%', 'A7. prever con la misma clave y otros datos se rechaza');
+select alike((select v from r where caso = 'a6'), 'error:%otra operación%', 'A8. una clave de prever usada en llegada se rechaza («otra operación»)');
+select alike((select v from r where caso = 'a7'), 'error:%otros datos%', 'A9. llegada con la misma clave y otra fecha se rechaza (P2-11)');
+-- B
+select is((select v from r where caso = 'b2'), 'ok:2', 'B1. enviar 2 de 3');
+select is((select v from r where caso = 'b3'), 'ok:2', 'B2. reintento de enviar con los mismos datos: mismas unidades');
+select alike((select v from r where caso = 'b4'), 'error:%otros datos%', 'B3. enviar con la misma clave sin filas ni seguimiento se rechaza (P2-11)');
+select alike((select v from r where caso = 'b5'), 'error:%otros datos%', 'B4. enviar con la misma clave y otra fecha se rechaza (P2-11)');
+select alike((select v from r where caso = 'b6'), 'error:%otros datos%', 'B5. enviar con la misma clave sobre OTRO transporte se rechaza y no lo marca como enviado (P2-11)');
+select is(pg_temp.tr(pg_temp.tid(1)), 'RECIBIDO|-|' || current_date || '|2', 'B6. ese otro transporte no se ha tocado por la clave reutilizada');
+select is(pg_temp.sit(2), 'ENTREGADOx1,ENTREGADOx1,TERMINADOx1', 'B7. 2 entregados y 1 sigue terminado');
+select alike((select v from r where caso = 'b7'), 'error:%ya no está previsto%', 'B8. el mismo transporte no se envía dos veces con otra clave');
+select is((select v from r where caso = 'b8'), 'ok:2', 'B9. el cliente confirma la recepción');
+select is((select v from r where caso = 'b9'), 'ok:2', 'B10. reintento de la confirmación: mismas unidades');
+select is(pg_temp.tr(pg_temp.tid(3)), 'RECIBIDO|' || current_date || '|' || current_date || '|2', 'B11. transporte recibido con sus fechas');
+-- C
+select is((select v from r where caso = 'c2'), 'ok:1', 'C1. recoge su mensajería: sale 1 unidad');
+select alike(pg_temp.tr(pg_temp.tid(9)), 'RECIBIDO|%', 'C2. al final de C el transporte está recibido (tras resolver la incidencia y confirmar)');
+select is((select v from r where caso = 'c3'), 'ok:INCIDENCIA', 'C3. la incidencia se registra');
+select is((select v from r where caso = 'c4'), 'ok:INCIDENCIA', 'C4. reintento de la incidencia: el mismo resultado (P1-1)');
+select alike((select v from r where caso = 'c5'), 'error:%otros datos%', 'C5. la clave de una incidencia reutilizada para ANULAR se rechaza y no anula (P2-11)');
+select alike((select v from r where caso = 'c6'), 'error:%otros datos%', 'C6. la misma clave con otra nota se rechaza (P2-11)');
+select alike((select v from r where caso = 'c7'), 'error:%otros datos%', 'C7. la misma clave sobre otro transporte se rechaza (P2-11)');
+select is((select v from r where caso = 'c8'), 'ok:RESUELTA', 'C8. resolver la incidencia');
+select is((select v from r where caso = 'c9'), 'ok:RESUELTA', 'C9. reintento de resolver: el mismo resultado');
+select is((select v from r where caso = 'c10'), 'ok:1', 'C10. tras resolver, el cliente confirma');
+select is((select estado from public.transportes where id = pg_temp.tid(9)), 'RECIBIDO', 'C11. la incidencia no impidió la llegada ni cambió el estado por sí sola');
+select is((select count(*)::int from public.eventos where tipo = 'transporte_estado'
+           and (datos ->> 'transporte_id')::bigint = pg_temp.tid(9) and (datos ->> 'trabajo_id')::bigint = pg_temp.tj(5)), 2,
+  'C12. los eventos de transporte_estado llevan trabajo_id (P2-12)');
+-- D
+select is((select v from r where caso = 'd2'), 'ok:1', 'D1. llegada sin filas: entra solo el EN_CLIENTE');
+select is(pg_temp.sit(1), 'EN_TALLERx1,EN_TALLERx1,RECOGIDOx1,EN_TALLERx1', 'D2. el RECOGIDO de nuestro técnico sigue de camino (no se absorbe)');
+-- E
+select alike((select v from r where caso = 'e1'), 'error:%se hace en el centro%', 'E1. prever una entrada en un trabajo del centro se rechaza');
+select alike((select v from r where caso = 'e2'), 'error:%', 'E2. medio OTRO sin nota se rechaza');
+select alike((select v from r where caso = 'e3'), 'error:%Fecha%', 'E3. llegada con fecha futura se rechaza');
+select alike((select v from r where caso = 'e4'), 'error:%es de entrada%', 'E4. enviar un transporte de entrada se rechaza');
+select alike((select v from r where caso = 'e5'), 'error:%Solo se anula%', 'E5. anular uno que ya salió se rechaza');
+-- F
+select is((select v from r where caso = 'f2'), 'ok:2', 'F1. enviar un bloque de 2 unidades');
+select is((select v from r where caso = 'f3'), 'ok:2', 'F2. reintento: las mismas 2 unidades');
+select is((select registro_id from public.eventos where clave_operacion = pg_temp.k(25)), '2', 'F3. registro_id del evento enviar = unidades, estable (P2-13)');
+-- G, H
+select alike(pg_temp.tr(pg_temp.tid(7)), 'RECIBIDO|%', 'G1. el cliente que viene en persona: recibido en el acto');
+select alike((select v from r where caso = 'h1'), 'ok:%', 'H1. administración también gestiona transportes');
+-- Técnico
+select is((select count(*)::int from r where caso in ('t1', 't2', 't3', 't4', 't5') and v like 'error:Solo oficina y administración%'), 5,
+  'T1. el técnico no ejecuta ninguna de las 4 operaciones (ni con una clave ya usada): primero el rol');
+select alike((select v from r where caso = 't6'), 'error:%', 'T2. el técnico no actualiza la tabla directamente');
+select alike((select v from r where caso = 't7'), 'error:%', 'T3. el técnico no inserta en la tabla directamente');
+select cmp_ok((select substring(v from 4)::int from r where caso = 't8'), '>', 0, 'T4. el técnico lee los transportes de los trabajos que ve (RLS heredada)');
+select is((select count(*)::int from r where caso in ('t9', 't10') and v like 'error:permission denied%'), 2,
+  'T5. el técnico no ejecuta las funciones auxiliares');
+-- anon
+select is((select count(*)::int from r where caso in ('x1', 'x2', 'x3', 'x4') and v like 'error:%permission denied%'), 4, 'X1. anon no ejecuta ninguna operación');
+select alike((select v from r where caso = 'x5'), 'error:%permission denied%', 'X2. anon no lee la tabla');
+select ok(not has_function_privilege('anon', 'public.fn_transporte_prever(uuid,bigint,text,text,text,text,integer,date,text)', 'execute')
+      and not has_function_privilege('anon', 'public.fn_transporte_enviar(uuid,bigint,date,bigint[],text)', 'execute')
+      and not has_function_privilege('anon', 'public.fn_transporte_llegada(uuid,bigint,date,bigint[])', 'execute')
+      and not has_function_privilege('anon', 'public.fn_transporte_estado(uuid,bigint,text,text)', 'execute'), 'X3. anon sin EXECUTE en las 4 operaciones');
+select ok(has_function_privilege('authenticated', 'public.fn_transporte_prever(uuid,bigint,text,text,text,text,integer,date,text)', 'execute')
+      and has_function_privilege('authenticated', 'public.fn_transporte_enviar(uuid,bigint,date,bigint[],text)', 'execute')
+      and has_function_privilege('authenticated', 'public.fn_transporte_llegada(uuid,bigint,date,bigint[])', 'execute')
+      and has_function_privilege('authenticated', 'public.fn_transporte_estado(uuid,bigint,text,text)', 'execute'), 'X4. authenticated con EXECUTE en las 4 operaciones');
+select ok(not has_function_privilege('authenticated', 'public.fn_transporte_rol()', 'execute')
+      and not has_function_privilege('authenticated', 'public.fn_transporte_misma_peticion(uuid,jsonb)', 'execute'),
+  'X5. las ayudas internas no son ejecutables desde fuera');
+-- Esquema y trazabilidad
+select is((select count(*)::int from pg_proc where pronamespace = 'public'::regnamespace and proname like 'fn\_transporte\_%'
+           and not (prosecdef or proname in ('fn_transporte_rol', 'fn_transporte_misma_peticion'))), 0,
+  'S1. las 4 operaciones son SECURITY DEFINER');
+select is((select count(*)::int from pg_proc where pronamespace = 'public'::regnamespace and proname like 'fn\_transporte\_%'
+           and not (coalesce(proconfig, '{}') @> array['search_path=""'])), 0, 'S2. todas con search_path vacío');
+select is((select count(*)::int from public.eventos where tipo like 'transporte\_%'
+           and not (datos ? 'transporte_id' and datos ? 'trabajo_id')), 0,
+  'S3. cada evento de transporte lleva transporte_id y trabajo_id (P2-12)');
+select is((select count(*)::int from public.eventos where tipo in ('transporte_enviar', 'transporte_llegada', 'transporte_estado')
+           and not (datos ? 'args')), 0, 'S4. enviar, llegada y estado guardan los argumentos para comparar el reintento (P2-11)');
+select is((select count(*)::int from pg_policies where schemaname = 'public' and tablename = 'transportes' and cmd <> 'SELECT'), 0,
+  'S5. la tabla solo tiene política de lectura (se escribe por las funciones)');
+select is((select count(*)::int from public.servicios), 0, 'S6. el transporte no crea servicios ni cambia vencimientos');
+
+select * from finish();
+rollback;

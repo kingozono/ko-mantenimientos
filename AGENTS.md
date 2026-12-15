@@ -1,6 +1,6 @@
 # Reglas para Codex (revisor de apoyo) · KO-MTO
 
-Desde el 15/12/2026 el revisor independiente que decide es **Claude personal** (del 06/12 al 15/12 fue ChatGPT personal), que publica el dictamen vinculante sobre el último commit de los PR que lo necesitan; los que solo tocan pantallas y textos (`app/src/`, `docs/`) no lo necesitan. Codex es **revisor de apoyo** en todos los PR: sus P0/P1 se atienden igualmente (corregir, responder y resolver el hilo), pero su revisión no sustituye ni bloquea el dictamen de Claude personal. Las reglas completas están en `CLAUDE.md` y `docs/DECISIONES.md`.
+Desde el 15/12/2026 el revisor independiente que decide es **Claude personal** (del 06/12 al 15/12 fue ChatGPT personal), que publica el dictamen vinculante sobre el último commit de los PR que lo necesitan; los que solo tocan pantallas, componentes, estilos y documentos (frontera exacta en `CLAUDE.md`, paso 4) no lo necesitan. Codex es **revisor de apoyo** en todos los PR: sus P0/P1 se atienden igualmente (corregir, responder y resolver el hilo), pero su revisión no sustituye ni bloquea el dictamen de Claude personal. Las reglas completas están en `CLAUDE.md` y `docs/DECISIONES.md`.
 
 ## Review guidelines
 

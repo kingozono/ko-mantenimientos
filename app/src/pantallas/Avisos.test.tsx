@@ -165,7 +165,7 @@ describe('Avisos', () => {
     expect(form).toHaveTextContent('Para: 9001-01-01')
     expect(within(form).getByLabelText(/Descripción/)).toHaveValue('Pide mantenimiento ficticio')
     expect(within(form).getByLabelText(/Descripción/)).toBeDisabled()                 // fijo hasta saber el resultado
-    await userEvent.click(within(form).getByRole('button', { name: 'Comprobar y registrar' }))
+    await userEvent.click(await within(form).findByRole('button', { name: 'Comprobar y registrar' }))   // espera a que deje de decir «Guardando…»
     expect(await screen.findByText(/Aviso registrado: Pedido de mantenimiento/)).toBeInTheDocument()
     expect(vistas.size).toBe(1)
     expect(llamadas(f, 'fn_aviso_registrar')).toHaveLength(1)
@@ -196,7 +196,7 @@ describe('Avisos', () => {
     const { f } = montar('/avisos?nuevo=1', { rpc: rpc(false) })
     const form2 = await screen.findByRole('form', { name: 'Nuevo aviso' })
     expect(screen.getByText(/Hay un aviso sin confirmar/)).toBeInTheDocument()
-    await userEvent.click(within(form2).getByRole('button', { name: 'Comprobar y registrar' }))
+    await userEvent.click(await within(form2).findByRole('button', { name: 'Comprobar y registrar' }))
     expect(await screen.findByText(/Aviso registrado: Incidencia/)).toBeInTheDocument()
     expect(new Set(vistas)).toEqual(new Set([guardado.clave]))        // la MISMA clave: no se duplica
     expect(llamadas(f, 'fn_aviso_registrar')[0].a).not.toHaveProperty('p_tecnico_id')
@@ -224,7 +224,7 @@ describe('Avisos', () => {
     expect(desc).toHaveValue('Averia ficticia')
     expect(form.querySelector('select')).toBeDisabled()
     expect(within(form).getByRole('button', { name: 'Cambiar' })).toBeDisabled()
-    await userEvent.click(within(form).getByRole('button', { name: 'Comprobar y registrar' }))
+    await userEvent.click(await within(form).findByRole('button', { name: 'Comprobar y registrar' }))   // espera a que deje de decir «Guardando…»
     expect(await screen.findByText(/Aviso registrado: Incidencia/)).toBeInTheDocument()
     expect(registrados.size).toBe(1)                     // una sola incidencia
     const [a1, a2] = llamadas(f, 'fn_aviso_registrar').map((x) => x.a)

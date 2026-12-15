@@ -851,7 +851,7 @@ describe('#339 · Ficha del equipo: fotos de la etiqueta (solo lectura)', () => 
 describe('PC-Q · fichas de cliente y centro', () => {
   it('ficha del cliente: cada centro con población, zona y teléfonos; se ordena por nombre, población o zona', async () => {
     const tablas = tablasDatos()
-    Object.assign(tablas.centros[0], { nombre: 'Centro ficticio C', poblacion: 'Municipio B', zona_codigo: '99.10', telefono: '000000001', telefono_movil: '600000001' })
+    Object.assign(tablas.centros[0], { nombre: 'Centro ficticio C', poblacion: 'Municipio B', zona_codigo: '99.10', telefono: '000000001', telefono_movil: '000000004' })
     Object.assign(tablas.centros[1], { nombre: 'Centro ficticio A', poblacion: 'Municipio C', zona_codigo: '99.02', telefono: null })
     Object.assign(tablas.centros[2], { nombre: 'Centro ficticio B', poblacion: null, zona_codigo: '99.01', telefono: '000000003', activo: false })
     montar('/datos/clientes/1', { rol: 'oficina', tablas })
@@ -861,7 +861,7 @@ describe('PC-Q · fichas de cliente y centro', () => {
     expect(filas()).toEqual([
       ['9001-02 · Centro ficticio A', 'Municipio C', '99.02', '—'],
       ['9001-03 · Centro ficticio B De baja', '—', '99.01', '000000003'],
-      ['9001-01 · Centro ficticio C', 'Municipio B', '99.10', '000000001 · 600000001'],
+      ['9001-01 · Centro ficticio C', 'Municipio B', '99.10', '000000001 · 000000004'],
     ])
     expect(within(tabla).getByRole('link', { name: '9001-02 · Centro ficticio A' })).toHaveAttribute('href', '/datos/centros/2')
     const orden = screen.getByLabelText('Ordenar por')

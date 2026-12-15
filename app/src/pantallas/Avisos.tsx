@@ -13,7 +13,7 @@ import { TecnicoAlAbrir } from '../componentes/Tecnicos'
 import { ClaveGuardado, GuardadoPendiente, esRechazoDefinitivo, textoError } from '../lib/escritura'
 import {
   EFECTO_TIPO, TEXTO_TIPO, TIPOS_AVISO, TIPOS_EDITABLES, antiguedad, buscarDestinos, cambiosAviso, cargarDestinos, cerrar, editar, leerAvisos,
-  presupuestoEnviado, registrar, tipoYPlanEditables, validarAviso, validarEdicion,
+  presupuestoEnviado, registrar, tipoYPlanEditables, validarAviso, validarEdicion, faltaTipoTrabajo, leerTiposTrabajo, tiposParaAviso, type TipoTrabajoAviso,
   type Aviso, type BorradorEdicion, type Destino, type NuevoAviso as NuevoAvisoDatos, type TipoAviso,
 } from '../lib/avisos'
 
@@ -228,6 +228,9 @@ function NuevoAviso({ cliente, perfil, planInicial, alCancelar, alRegistrar }: {
   const [telefono, setTelefono] = useState(pendiente?.telefono ?? '')
   const [descripcion, setDescripcion] = useState(pendiente?.descripcion ?? '')
   const [tecnicoElegido, setTecnicoElegido] = useState(pendiente?.tecnico_id ?? '')
+  /** BD-15: tipo de trabajo que se abre con el aviso ('' = como siempre). */
+  const [tipoTrabajo, setTipoTrabajo] = useState(pendiente?.tipo_trabajo ?? '')
+  const [tiposTrabajo, setTiposTrabajo] = useState<TipoTrabajoAviso[] | null>(null)
   const [sinConfirmar, setSinConfirmar] = useState(pendiente != null)
   const [ocupado, setOcupado] = useState(false)
   const [error, setError] = useState<string | null>(null)
@@ -244,19 +247,32 @@ function NuevoAviso({ cliente, perfil, planInicial, alCancelar, alRegistrar }: {
 
   const encontrados = useMemo(() => (Array.isArray(destinos) ? buscarDestinos(destinos, busca) : []), [destinos, busca])
 
+  useEffect(() => {
+    let vivo = true
+    leerTiposTrabajo(cliente).then((t) => { if (vivo) setTiposTrabajo(t) })
+    return () => { vivo = false }
+  }, [cliente])
+  const tiposPosibles = tiposTrabajo && destino ? tiposParaAviso(tiposTrabajo, !!destino.plan_id) : []
+  // Si el destino cambia y el tipo elegido ya no vale, se quita (no se manda algo que la base va a rechazar).
+  useEffect(() => {
+    if (sinConfirmar || !tipoTrabajo || !tiposTrabajo) return
+    if (!destino || !tiposParaAviso(tiposTrabajo, !!destino.plan_id).some((t) => t.codigo === tipoTrabajo)) setTipoTrabajo('')
+  }, [destino, tiposTrabajo, tipoTrabajo, sinConfirmar])
+
   async function guardar(ev: FormEvent) {
     ev.preventDefault()
     setError(null)
     // Sin confirmar: se repite EXACTAMENTE el envío pendiente (el formulario está fijo).
     const datos = sinConfirmar && pendiente ? pendiente
-      : { tipo: tipo || undefined, destino: destino ?? undefined, quien_llama: quien, telefono, descripcion, tecnico_id: tecnicoElegido || null }
+      : { tipo: tipo || undefined, destino: destino ?? undefined, quien_llama: quien, telefono, descripcion, tecnico_id: tecnicoElegido || null,
+          tipo_trabajo: tipoTrabajo || null }
     const mal = validarAviso(datos)
     if (mal || !datos.tipo || !datos.destino) { setError(mal); return }
     const a: NuevoAvisoDatos = { tipo: datos.tipo, destino: datos.destino, quien_llama: datos.quien_llama, telefono: datos.telefono, descripcion: datos.descripcion,
-      tecnico_id: datos.tipo === 'REPARACION' ? datos.tecnico_id ?? null : null }
-    // Sin técnico elegido, la huella es la de siempre: un aviso pendiente de antes de #306 se recupera con su clave.
+      tecnico_id: datos.tipo === 'REPARACION' || datos.tipo_trabajo ? datos.tecnico_id ?? null : null, tipo_trabajo: datos.tipo_trabajo ?? null }
+    // Sin técnico ni tipo de trabajo elegidos, la huella es la de siempre: un aviso pendiente de antes se recupera con su clave.
     const huella = JSON.stringify([a.tipo, a.destino.plan_id, a.destino.centro_id, a.quien_llama.trim(), a.telefono.trim(), a.descripcion.trim(),
-      ...(a.tecnico_id ? [a.tecnico_id] : [])])
+      ...(a.tecnico_id ? [a.tecnico_id] : []), ...(a.tipo_trabajo ? [{ trabajo: a.tipo_trabajo }] : [])])
     let k: string
     try {
       k = clave.para(huella, a)
@@ -270,6 +286,12 @@ function NuevoAviso({ cliente, perfil, planInicial, alCancelar, alRegistrar }: {
     if (!r.error) {
       clave.olvidar()
       alRegistrar(`Aviso registrado: ${TEXTO_TIPO[a.tipo]} · ${a.destino.plan_id ?? a.destino.texto}.`)
+      return
+    }
+    if (a.tipo_trabajo && faltaTipoTrabajo(r)) {
+      // BD-15 sin aplicar: la base no conoce p_tipo_trabajo y no se ha guardado nada.
+      clave.olvidar(); setSinConfirmar(false)
+      setError('Elegir el tipo de trabajo al registrar el aviso aún no está en la base de datos. No se ha guardado nada: regístralo sin elegirlo.')
       return
     }
     if (esRechazoDefinitivo(r)) { clave.olvidar(); setSinConfirmar(false) } else setSinConfirmar(true)
@@ -318,7 +340,16 @@ function NuevoAviso({ cliente, perfil, planInicial, alCancelar, alRegistrar }: {
           </select>
         </label>
         {tipo && <p className="suave pequeno">{EFECTO_TIPO[tipo]}</p>}
-        {tipo === 'REPARACION' && destino?.plan_id && (
+        {tipo && destino && tiposPosibles.length > 0 && (
+          <label className="campo">Trabajo que se abre
+            <select value={tipoTrabajo} onChange={(e) => setTipoTrabajo(e.target.value)}>
+              <option value="">{tipo === 'REPARACION' ? 'Reparación (como siempre)' : 'Ninguno (como siempre)'}</option>
+              {tiposPosibles.map((t) => <option key={t.codigo} value={t.codigo}>{t.codigo} · {t.nombre}</option>)}
+            </select>
+          </label>
+        )}
+        {tipoTrabajo && <p className="suave pequeno">Se abrirá un trabajo de este tipo y el aviso quedará enlazado a él.</p>}
+        {(tipo === 'REPARACION' || tipoTrabajo) && destino?.plan_id && (
           <TecnicoAlAbrir cliente={cliente} planId={destino.plan_id} valor={tecnicoElegido} cambiar={setTecnicoElegido} deshabilitado={sinConfirmar} />
         )}
         <div className="fila-campos">

@@ -106,7 +106,9 @@ export function buscarDestinos(destinos: Destino[], texto: string, max = 20): De
 
 export type NuevoAviso = { tipo: TipoAviso; destino: Destino; quien_llama: string; telefono: string; descripcion: string
   /** #306: técnico elegido para el trabajo de una reparación (si no, el automático). */
-  tecnico_id?: string | null }
+  tecnico_id?: string | null
+  /** BD-15 (#493): tipo de trabajo que se abre con el aviso (código del catálogo). Vacío: como siempre. */
+  tipo_trabajo?: string | null }
 
 /** Comprueba lo que exige la base de datos antes de enviar. */
 export function validarAviso(a: Partial<NuevoAviso>): string | null {
@@ -125,9 +127,37 @@ export function argsRegistrar(clave: string, a: NuevoAviso) {
     p_clave: clave, p_tipo: a.tipo, p_plan_id: a.destino.plan_id, p_centro_id: a.destino.centro_id,
     p_quien_llama: a.quien_llama.trim() || null, p_telefono: a.telefono.trim() || null, p_descripcion: a.descripcion.trim(),
     // Solo si se elige: así las bases sin #306 siguen recibiendo la llamada de siempre.
-    ...(a.tipo === 'REPARACION' && a.tecnico_id ? { p_tecnico_id: a.tecnico_id } : {}),
+    ...((a.tipo === 'REPARACION' || a.tipo_trabajo) && a.tecnico_id ? { p_tecnico_id: a.tecnico_id } : {}),
+    // BD-15: solo si se elige el tipo de trabajo (sin elegir, la llamada de siempre: vale con y sin BD-15).
+    ...(a.tipo_trabajo ? { p_tipo_trabajo: a.tipo_trabajo } : {}),
   }
 }
+
+/** Una fila del catálogo de tipos (trabajo_tipos, 190000) para elegir qué trabajo abre el aviso. */
+export type TipoTrabajoAviso = { codigo: string; nombre: string; plan_regla: string; centro_regla: string; activo: boolean }
+
+/** Catálogo de tipos para el aviso, en su orden. null si no se puede leer (entonces no se ofrece elegir). */
+export async function leerTiposTrabajo(cliente: SupabaseClient): Promise<TipoTrabajoAviso[] | null> {
+  try {
+    const r = await cliente.from('trabajo_tipos').select('codigo, nombre, plan_regla, centro_regla, activo, orden').order('orden')
+    if (r.error || !Array.isArray(r.data) || r.data.length === 0) return null
+    return r.data as TipoTrabajoAviso[]
+  } catch { return null }
+}
+
+/**
+ * Tipos que puede abrir un aviso hacia este destino (reglas del catálogo): un aviso es de un cliente con centro, así que se
+ * quedan fuera los tipos sin cliente ni centro (FAB, ALQ, INT); con plan, fuera los que prohíben plan (MTP); sin plan, fuera
+ * los que lo exigen (MTO). Los desactivados, tampoco. La base de datos lo vuelve a comprobar (fn_trabajo_abrir).
+ */
+export function tiposParaAviso(tipos: TipoTrabajoAviso[], conPlan: boolean): TipoTrabajoAviso[] {
+  return tipos.filter((t) => t.activo && t.centro_regla === 'OBLIGATORIO'
+    && (conPlan ? t.plan_regla !== 'PROHIBIDO' : t.plan_regla !== 'OBLIGATORIO'))
+}
+
+/** ¿La base aún no tiene fn_aviso_registrar con p_tipo_trabajo (BD-15 sin aplicar)? PostgREST: PGRST202 / 404. */
+export const faltaTipoTrabajo = (r: { error: { code?: string; message?: string } | null; status?: number }) =>
+  !!r.error && (r.error.code === 'PGRST202' || r.status === 404 || /Could not find the function/i.test(r.error.message ?? ''))
 
 export const registrar = (cliente: SupabaseClient, usuarioId: string, clave: string, a: NuevoAviso) =>
   rpcComoUsuario(cliente, usuarioId, 'fn_aviso_registrar', argsRegistrar(clave, a))

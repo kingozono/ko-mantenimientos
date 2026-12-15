@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { enlaceMapas, enlaceTelefono, estadoRegistroParada, hoyEnEspana, lineaDireccion, textoRegistroParada, trabajoDeParada } from './ruta'
+import { faltaCanceladaEn, enlaceMapas, enlaceTelefono, estadoRegistroParada, hoyEnEspana, lineaDireccion, textoRegistroParada, trabajoDeParada } from './ruta'
 
 describe('ruta', () => {
   it('hoy en España aunque en UTC aún sea ayer', () => {
@@ -88,5 +88,15 @@ describe('estadoRegistroParada con algo confirmado y otro pendiente (P1 de #291)
     expect(textoRegistroParada('ENTREGA', e as Extract<typeof e, { tipo: 'registrada' }>)).toBe('Entrega registrada (1 de 2) · otra entrega anotada, pendiente de enviar')
     const r = estadoRegistroParada('RECOGIDA', { recogidos: 2, entregados: 0, por_entregar: 0, previstos: 2 }, true)
     expect(r).toMatchObject({ hechos: 2, de: 2, completa: false, pendiente: true })        // pendiente: aún no «Ver o corregir»
+  })
+})
+
+describe('faltaCanceladaEn (#310)', () => {
+  it('solo la ausencia de la columna cancelada_en indica la base anterior a 070000', () => {
+    expect(faltaCanceladaEn({ code: '42703', message: 'column paradas.cancelada_en does not exist' })).toBe(true)
+    expect(faltaCanceladaEn({ code: '42703', message: 'column paradas.aplazada_motivo does not exist' })).toBe(false)
+    expect(faltaCanceladaEn({ code: '42501', message: 'permission denied for table paradas (cancelada_en)' })).toBe(false)
+    expect(faltaCanceladaEn({ message: 'column cancelada_en does not exist' })).toBe(false)
+    expect(faltaCanceladaEn(null)).toBe(false)
   })
 })

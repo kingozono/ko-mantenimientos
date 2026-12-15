@@ -33,6 +33,15 @@ async function textoPdf(b: Blob): Promise<string> {
 }
 
 describe('Hoja de ruta: contenido', () => {
+  it('F1: una parada cancelada por la oficina no se imprime como parada ni gasta número; el resumen la cuenta aparte', () => {
+    const r: Ruta = { ...RUTA, paradas: [RUTA.paradas[0], { ...RUTA.paradas[1], cancelada_en: '2026-12-02T08:00:00Z' }, RUTA.paradas[2]] }
+    const h = modeloHoja(r, 'Técnico ficticio', false, new Date('2026-12-02T07:10:00Z'))
+    expect(h.paradas).toHaveLength(2)
+    expect(h.paradas.map((p) => p.numero)).toEqual([1, null])
+    expect(h.paradas.some((p) => p.accion === 'ENTREGA' || /entrega/i.test(String(p.accion)))).toBe(false)
+    expect(h.resumen).toBe('1 parada (y 1 aplazada) · 1 cancelada por la oficina (no se hacen)')
+  })
+
   it('misma numeración y orden que la pantalla, con citas, confirmación y equipos', () => {
     const h = modeloHoja(RUTA, 'Técnico ficticio', false, new Date('2026-12-02T07:10:00Z'))
     expect(h.titulo).toBe('Hoja de ruta · 02/12/2026')

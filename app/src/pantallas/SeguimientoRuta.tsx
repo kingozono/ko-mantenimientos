@@ -3,16 +3,17 @@
 import { useCallback, useEffect, useState } from 'react'
 import type { SupabaseClient } from '@supabase/supabase-js'
 import { useSesion } from '../lib/sesion'
+import { puedeVerSeguimiento } from '../lib/seguimientoAcceso'
 import { usePc } from '../lib/pantalla'
 import { hoyEnEspana } from '../lib/fechas'
 import { cargarSeguimiento, horaEspana, type SeguimientoLeido } from '../lib/seguimientoRuta'
 import { TituloSeccion } from '../componentes/ui/Seccion'
 import { TarjetaSeguimiento } from '../componentes/seguimiento/TarjetaSeguimiento'
 
-/** Solo Administración: Oficina lo ve cuando haya un «aprobado» expreso (permiso nuevo). */
+/** Quién lo ve lo decide `lib/seguimientoAcceso.ts` (hoy, solo Administración). */
 export function SoloAdministracion({ children }: { children: React.ReactNode }) {
   const { estado } = useSesion()
-  if (estado.tipo === 'dentro' && estado.perfil.rol === 'administracion') return <>{children}</>
+  if (estado.tipo === 'dentro' && puedeVerSeguimiento(estado.perfil.rol)) return <>{children}</>
   return <section><h1>Solo para Administración</h1><p>Esta pantalla es de Administración.</p></section>
 }
 
@@ -23,7 +24,7 @@ export function SoloPc({ children }: { children: React.ReactNode }) {
   return <section><h1>Solo en PC</h1><p>El seguimiento de rutas se ve desde un ordenador.</p></section>
 }
 
-export function SeguimientoRuta({ cliente }: { cliente: SupabaseClient }) {
+export function SeguimientoRuta({ cliente, enPestana = false }: { cliente: SupabaseClient; enPestana?: boolean }) {
   const [datos, setDatos] = useState<SeguimientoLeido | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [cargando, setCargando] = useState(false)
@@ -43,10 +44,13 @@ export function SeguimientoRuta({ cliente }: { cliente: SupabaseClient }) {
   return (
     <section>
       <div className="titulo-con-accion">
-        <TituloSeccion etiqueta="Rutas" titulo="Seguimiento de hoy"
-          sub="Qué ha registrado cada técnico hoy. No muestra su ubicación: la posición se deduce de lo registrado." />
+        {enPestana ? <h2 className="seg-titulo-pestana">Seguimiento de hoy</h2>
+          : <TituloSeccion etiqueta="Rutas" titulo="Seguimiento de hoy"
+              sub="Qué ha registrado cada técnico hoy. No muestra su ubicación: la posición se deduce de lo registrado." />}
         <button type="button" className="secundario" onClick={() => leer()} disabled={cargando}>{cargando ? 'Actualizando…' : 'Actualizar'}</button>
       </div>
+      <p className="seg-aviso seg-aviso-general">Sin ubicación exacta del técnico: la posición se deduce de lo que registra en su ruta
+        (recogidas, entregas, aplazamientos). Si el móvil no tiene cobertura, lo anotado llega más tarde.</p>
       {error && <p className="error" role="alert">No se ha podido leer el seguimiento: {error}</p>}
       {!datos && !error && <p className="suave">Cargando…</p>}
       {datos && datos.grupos.length === 0 && <p>No hay salidas para hoy.</p>}

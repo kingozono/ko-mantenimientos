@@ -35,6 +35,59 @@ describe('Ruta del día', () => {
     expect(screen.getByText('2 paradas (y 1 aplazada)')).toBeInTheDocument()
   })
 
+  // F1 (#310): la oficina cancela una parada; el móvil la lee (`cancelada_en`) y no la trata como pendiente.
+  it('una parada cancelada por la oficina no es pendiente: va aparte, sin número ni botones, y no cuenta', async () => {
+    const tablas = tablasRuta()
+    Object.assign(tablas.paradas.find((p) => p.id === 51)!, { cancelada_en: '2026-12-02T08:00:00Z' })
+    montar({ tablas })
+    await screen.findByRole('heading', { name: 'Ruta del 02/12/2026' })
+    const ps = paradas()
+    expect(ps).toHaveLength(3)
+    expect(ps[0]).toHaveTextContent('Entrega · 12:30')
+    expect(ps[0].querySelector('.parada-num')).toHaveTextContent('1')
+    expect(ps[1].getAttribute('aria-label')).toMatch(/^Parada aplazada:/)
+    const c = ps[2]
+    expect(c.getAttribute('aria-label')).toMatch(/^Parada cancelada por la oficina: Recogida/)
+    expect(c.querySelector('.parada-num')).toHaveTextContent('–')
+    expect(c).toHaveTextContent('Cancelada por la oficina')
+    expect(c.previousElementSibling).toHaveTextContent('Canceladas por la oficina: no se hacen')
+    expect(within(c).queryByRole('link', { name: /Registrar|Cómo llegar|Llamar/ })).toBeNull()
+    expect(within(c).queryByRole('button', { name: /Posponer/ })).toBeNull()
+    expect(screen.getByText('1 parada (y 1 aplazada) · 1 cancelada por la oficina')).toBeInTheDocument()
+  })
+
+  it('una parada cancelada y aplazada se dice cancelada, no aplazada', async () => {
+    const tablas = tablasRuta()
+    Object.assign(tablas.paradas.find((p) => p.id === 53)!, { cancelada_en: '2026-12-02T08:00:00Z' })
+    montar({ tablas })
+    await screen.findByRole('heading', { name: 'Ruta del 02/12/2026' })
+    const ps = paradas()
+    expect(ps[2].getAttribute('aria-label')).toMatch(/^Parada cancelada por la oficina: Mantenimiento en el centro/)
+    expect(screen.getByText('2 paradas · 1 cancelada por la oficina')).toBeInTheDocument()
+  })
+
+  it('con una base sin cancelada_en (aún sin la 070000) la ruta carga igual, sin canceladas', async () => {
+    const f = montar({ sinColumna: { tabla: 'paradas', columna: 'cancelada_en' } })
+    await screen.findByRole('heading', { name: 'Ruta del 02/12/2026' })
+    expect(paradas()).toHaveLength(3)
+    expect(screen.getByText('2 paradas (y 1 aplazada)')).toBeInTheDocument()
+    expect(screen.queryByText(/cancelada/i)).toBeNull()
+    expect(f.cliente.from).toHaveBeenCalledWith('paradas')
+  })
+
+  it('una base sin motivos de aplazamiento ni cancelada_en también carga (se quitan una a una)', async () => {
+    montar({ paradasSinMotivo: true, sinColumna: { tabla: 'paradas', columna: 'cancelada_en' } })
+    await screen.findByRole('heading', { name: 'Ruta del 02/12/2026' })
+    expect(paradas()).toHaveLength(3)
+  })
+
+  it('otro error de la lectura de paradas no se toma por «falta la columna»: se muestra', async () => {
+    montar({ sinColumna: { tabla: 'paradas', columna: 'orden' } })
+    await screen.findByRole('alert')
+    expect(screen.queryAllByRole('listitem').filter((li) => li.classList.contains('parada'))).toHaveLength(0)
+    expect(screen.getByRole('alert')).toHaveTextContent(/orden|does not exist|No se pudo|error/i)
+  })
+
   it('la cabecera dice «aplazadas» en plural cuando son dos o más', async () => {
     const tablas = tablasRuta()
     tablas.paradas.find((p) => p.id === 51)!.confirmacion = 'APLAZADA'

@@ -148,9 +148,13 @@ export function RutaDia({ cliente, usuarioId, tecnico = '', etiqueta = 'Tu ruta'
     const a = anotacionPosponer(p.id)
     return p.confirmacion === 'APLAZADA' || (a != null && a.estado !== 'RECHAZADA')
   }
-  const activas = ruta.paradas.filter((p) => !aplazadaEfectiva(p))
-  // Las aplazadas no se hacen hoy: van al final, aparte, y no gastan número. El resto sigue el orden de la oficina.
-  const ordenadas = [...activas, ...ruta.paradas.filter((p) => aplazadaEfectiva(p))]
+  // F1 (#310): una parada cancelada por la oficina no es una visita vigente: ni activa, ni aplazada, ni se puede registrar.
+  const cancelada = (p: Parada) => p.cancelada_en != null
+  const activas = ruta.paradas.filter((p) => !cancelada(p) && !aplazadaEfectiva(p))
+  const aplazadas = ruta.paradas.filter((p) => !cancelada(p) && aplazadaEfectiva(p))
+  const canceladas = ruta.paradas.filter(cancelada)
+  // Las aplazadas no se hacen hoy: van al final, aparte, y no gastan número; después, las canceladas por la oficina.
+  const ordenadas = [...activas, ...aplazadas, ...canceladas]
   return (
     <section className="ruta">
       <div className="titulo-con-accion">
@@ -176,23 +180,27 @@ export function RutaDia({ cliente, usuarioId, tecnico = '', etiqueta = 'Tu ruta'
         <p>No tienes salida para este día.</p>
       ) : (
         <>
-          <p className="suave">{activas.length === 1 ? '1 parada' : `${activas.length} paradas`}{activas.length !== ruta.paradas.length ? ` (y ${ruta.paradas.length - activas.length} aplazada${ruta.paradas.length - activas.length > 1 ? 's' : ''})` : ''}</p>
+          <p className="suave">{activas.length === 1 ? '1 parada' : `${activas.length} paradas`}{aplazadas.length ? ` (y ${aplazadas.length} aplazada${aplazadas.length > 1 ? 's' : ''})` : ''}{canceladas.length ? ` · ${canceladas.length} cancelada${canceladas.length > 1 ? 's' : ''} por la oficina` : ''}</p>
           <ol className="paradas">
             {ordenadas.map((p, i) => {
-              const aplazada = aplazadaEfectiva(p)
+              const esCancelada = cancelada(p)
+              const aplazada = !esCancelada && aplazadaEfectiva(p)
+              const fuera = aplazada || esCancelada
               const mapa = enlaceMapas(p.direccion)
               const tel = enlaceTelefono(p.telefono)
               const movil = enlaceTelefono(p.telefono_movil)
               return (
                 <Fragment key={p.id}>
                 {aplazada && i === activas.length && <li className="paradas-separador" role="presentation">Aplazadas: hoy no se hacen</li>}
-                <li className={`parada${aplazada ? ' aplazada' : ''}`} aria-label={aplazada ? `Parada aplazada: ${ACCION[p.accion]}${[p.cliente, p.centro].filter(Boolean).length ? ` · ${[p.cliente, p.centro].filter(Boolean).join(' · ')}` : ''}` : `Parada ${i + 1}`}>
+                {esCancelada && i === activas.length + aplazadas.length && <li className="paradas-separador" role="presentation">Canceladas por la oficina: no se hacen</li>}
+                <li className={`parada${fuera ? ' aplazada' : ''}`} aria-label={esCancelada ? `Parada cancelada por la oficina: ${ACCION[p.accion]}${[p.cliente, p.centro].filter(Boolean).length ? ` · ${[p.cliente, p.centro].filter(Boolean).join(' · ')}` : ''}` : aplazada ? `Parada aplazada: ${ACCION[p.accion]}${[p.cliente, p.centro].filter(Boolean).length ? ` · ${[p.cliente, p.centro].filter(Boolean).join(' · ')}` : ''}` : `Parada ${i + 1}`}>
                   <div className="parada-cabeza">
-                    <span className="parada-num" aria-hidden="true">{aplazada ? '–' : i + 1}</span>
+                    <span className="parada-num" aria-hidden="true">{fuera ? '–' : i + 1}</span>
                     <div>
                       <div className="parada-accion">
                         <span>{ACCION[p.accion]}{p.cita_hora ? ` · ${p.cita_hora.slice(0, 5)}` : ''}</span>
-                        {CONFIRMACION[p.confirmacion] && <Insignia tono={CONFIRMACION[p.confirmacion].tono}>{CONFIRMACION[p.confirmacion].texto}</Insignia>}
+                        {esCancelada ? <Insignia tono="aviso">Cancelada por la oficina</Insignia>
+                          : CONFIRMACION[p.confirmacion] && <Insignia tono={CONFIRMACION[p.confirmacion].tono}>{CONFIRMACION[p.confirmacion].texto}</Insignia>}
                       </div>
                       <div className="parada-cliente">{p.cliente}{p.centro ? ` · ${p.centro}` : ''}</div>
                     </div>
@@ -211,6 +219,7 @@ export function RutaDia({ cliente, usuarioId, tecnico = '', etiqueta = 'Tu ruta'
                     const a = anotacionPosponer(p.id)
                     const rechazada = a?.estado === 'RECHAZADA' ? a : null
                     const salidaAbierta = !['CERRADA', 'ANULADA'].includes(ruta.salidas.find((s) => s.id === p.salida_id)?.estado ?? '')
+                    if (esCancelada) return null
                     if (a && aplazada && p.confirmacion !== 'APLAZADA') return <p className="pequeno">Pospuesta <span className="estado estado-ambar">{TEXTO_ESTADO[a.estado]}</span></p>
                     if (p.confirmacion === 'APLAZADA' || !salidaAbierta || !cola || !ruta.posponerDisponible) return null
                     if (posponiendo === p.id) {
@@ -241,7 +250,7 @@ export function RutaDia({ cliente, usuarioId, tecnico = '', etiqueta = 'Tu ruta'
                       {planos.get(p.centro_id)!.map((pl) => <VerPlano key={pl.id} cliente={cliente} plano={pl} />)}
                     </div>
                   )}
-                  <div className="parada-botones">
+                  {!esCancelada && <div className="parada-botones">
                     {(p.accion === 'RECOGIDA' || p.accion === 'ENTREGA' || p.accion === 'MANTENIMIENTO_CENTRO') && !aplazada && (
                       ruta.salidas.find((s) => s.id === p.salida_id)?.estado === 'CERRADA'
                         ? <p className="suave pequeno">Salida cerrada: no hay nada que registrar aquí.</p>
@@ -250,7 +259,7 @@ export function RutaDia({ cliente, usuarioId, tecnico = '', etiqueta = 'Tu ruta'
                     {mapa && <a className="boton secundario" href={mapa} target="_blank" rel="noopener noreferrer"><Icono nombre="navegar" />Cómo llegar</a>}
                     {tel && <a className="boton secundario" href={tel}><Icono nombre="telefono" />Llamar</a>}
                     {movil && <a className="boton secundario" href={movil}><Icono nombre="telefono" />{tel ? 'Llamar al móvil' : 'Llamar'}</a>}
-                  </div>
+                  </div>}
                 </li>
                 </Fragment>
               )

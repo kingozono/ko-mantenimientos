@@ -22,10 +22,23 @@ function textoEstadoVisita(v: VisitaSeg): string {
   return 'Pendiente'
 }
 
-function FilaVisita({ v, n }: { v: VisitaSeg; n: number }) {
+/** Marca del paso: ✓ hecha, número si no; la parcial y la «sin detalle» llevan su tono. */
+function Marca({ v, n }: { v: VisitaSeg; n: number }) {
+  if (v.hecha) {
+    return (
+      <span className="seg-num" aria-hidden="true">
+        <svg viewBox="0 0 16 16" width="14" height="14"><path d="M3.5 8.5l3 3 6-7" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" /></svg>
+      </span>
+    )
+  }
+  return <span className="seg-num" aria-hidden="true">{n}</span>
+}
+
+/** Un paso del recorrido. `tramo`: cómo es la línea que llega a este paso desde el anterior. */
+function PasoVisita({ v, n, tramo }: { v: VisitaSeg; n: number; tramo: 'hecho' | 'actual' | 'pendiente' | null }) {
   return (
-    <li className={`seg-visita${v.hecha ? ' hecha' : ''}`}>
-      <span className="seg-num" aria-hidden="true">{n}</span>
+    <li className={`seg-paso seg-${v.estado}${v.hecha ? ' hecha' : ''}${tramo ? ` tramo-${tramo}` : ''}`}>
+      <Marca v={v} n={n} />
       <div className="seg-visita-texto">
         <strong>{v.etiqueta || `Plan ${v.planId}`}</strong>
         <span className="suave">
@@ -33,10 +46,34 @@ function FilaVisita({ v, n }: { v: VisitaSeg; n: number }) {
           {v.aplazadaAntes !== null ? ' · aplazada antes' : ''}
         </span>
         {v.detalle && <span className="suave">{v.detalle}</span>}
+        <Insignia tono={TONO_VISITA[v.estado]}>{textoEstadoVisita(v)}</Insignia>
       </div>
-      <Insignia tono={TONO_VISITA[v.estado]}>{textoEstadoVisita(v)}</Insignia>
     </li>
   )
+}
+
+/** Parada aplazada hoy sin nueva cita: icono de pausa, sin número (no cuenta en «N de M»). */
+function PasoAplazada({ etiqueta }: { etiqueta: string }) {
+  return (
+    <li className="seg-paso seg-aplazada tramo-pendiente">
+      <span className="seg-num" aria-hidden="true">
+        <svg viewBox="0 0 16 16" width="14" height="14"><path d="M6 4v8M10 4v8" stroke="currentColor" strokeWidth="2" strokeLinecap="round" /></svg>
+      </span>
+      <div className="seg-visita-texto">
+        <strong>{etiqueta}</strong>
+        <Insignia tono="aviso">Aplazada</Insignia>
+      </div>
+    </li>
+  )
+}
+
+/** El tramo que llega a la visita `i` (0, 1, 2…): hecho si las dos están hechas; «actual» (discontinuo) si el técnico
+ *  está entre la anterior y esta según su último registro; pendiente en otro caso. Sin GPS: se deduce de lo registrado. */
+function tramoHacia(g: GrupoSeg, i: number): 'hecho' | 'actual' | 'pendiente' | null {
+  if (i === 0) return null
+  const p = g.posicion
+  if (p.tipo === 'entre' && p.hasta === i + 1) return 'actual'
+  return g.visitas[i - 1].hecha && g.visitas[i].hecha ? 'hecho' : 'pendiente'
 }
 
 export function TarjetaSeguimiento({ g, tecnico }: { g: GrupoSeg; tecnico: string }) {
@@ -62,7 +99,8 @@ export function TarjetaSeguimiento({ g, tecnico }: { g: GrupoSeg; tecnico: strin
         aria-label={`Progreso de ${tecnico}`}>
         <span style={{ width: `${pct}%` }} />
       </div>
-      <p className="seg-posicion">{textoPosicion(g.posicion)}</p>
+      <p className="seg-posicion">Posición estimada: <strong>{textoPosicion(g.posicion)}</strong>
+        {g.posicion.tipo === 'entre' && <span className="suave"> (tramo discontinuo, sin GPS)</span>}</p>
       <dl className="seg-datos">
         <div><dt>Último registro</dt><dd>{registro ? `${registro}` : 'Ninguno hoy'}</dd></div>
         <div><dt>Último envío del móvil</dt><dd>{envio ? `${envio}` : 'Ninguno hoy'}</dd></div>
@@ -77,11 +115,16 @@ export function TarjetaSeguimiento({ g, tecnico }: { g: GrupoSeg; tecnico: strin
             : `${g.aplazadasFundidas} visitas aplazadas y vueltas a citar ese día se muestran una sola vez.`}
         </p>
       )}
-      <ol className="seg-visitas">
-        {g.visitas.map((v, i) => <FilaVisita key={v.id} v={v} n={i + 1} />)}
+      <ol className="seg-visitas seg-recorrido" aria-label={`Paradas de ${tecnico}`}>
+        {g.visitas.map((v, i) => <PasoVisita key={v.id} v={v} n={i + 1} tramo={tramoHacia(g, i)} />)}
       </ol>
       {g.aplazadas.length > 0 && (
-        <p className="suave">Aplazadas sin nueva cita hoy: {g.aplazadas.map((a) => a.etiqueta || `parada ${a.id}`).join(', ')}.</p>
+        <>
+          <ol className="seg-visitas seg-recorrido seg-aplazadas" aria-label={`Aplazadas de ${tecnico}`}>
+            {g.aplazadas.map((a) => <PasoAplazada key={a.id} etiqueta={a.etiqueta || `Parada ${a.id}`} />)}
+          </ol>
+          <p className="suave">Aplazadas sin nueva cita hoy: {g.aplazadas.map((a) => a.etiqueta || `parada ${a.id}`).join(', ')}.</p>
+        </>
       )}
     </article>
   )

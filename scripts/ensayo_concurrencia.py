@@ -41,13 +41,27 @@ def conectar():
     return psycopg2.connect(connect_timeout=10)
 
 
+# libpq también acepta estas variables, que pueden apuntar a otro servidor aunque PGHOST esté vacío o sea local.
+VARIABLES_QUE_REDIRIGEN = ("PGHOSTADDR", "PGSERVICE", "PGSERVICEFILE")
+
+
 def exigir_base_local_y_ficticia():
     host = os.environ.get("PGHOST", "")
     if not (host in HOSTS_LOCALES or host.startswith("/")):
         sys.exit(f"RECHAZADO: PGHOST='{host}' no es local. Este ensayo solo corre en un Postgres desechable.")
+    puestas = [v for v in VARIABLES_QUE_REDIRIGEN if os.environ.get(v)]
+    if puestas:
+        sys.exit("RECHAZADO: " + ", ".join(puestas) + " puede apuntar a otro servidor. Quítala y usa solo PGHOST, "
+                 "PGPORT, PGUSER, PGPASSWORD y PGDATABASE contra un Postgres local.")
     con = conectar()
     con.autocommit = True
     cur = con.cursor()
+    # Segunda comprobación, ya conectados: el servidor real tiene que ser un socket o una dirección de bucle local.
+    cur.execute("select inet_server_addr()::text")
+    real = cur.fetchone()[0]
+    if real is not None and real.split("/")[0] not in ("127.0.0.1", "::1"):
+        con.close()
+        sys.exit(f"RECHAZADO: el servidor al que se ha conectado es {real}, no es local. No se ejecuta nada.")
     cur.execute("select count(*) from public.planes where id not like '9001-%'")
     ajenos = cur.fetchone()[0]
     cur.execute("select count(*) from public.clientes where codigo_erp is distinct from '9001'")

@@ -5,7 +5,7 @@
 -- Solo datos ficticios 9001.
 begin;
 create extension if not exists pgtap with schema extensions;
-select plan(17);
+select plan(21);
 
 insert into auth.users (id) values
   ('00000000-0000-0000-0000-0000000071a0'), ('00000000-0000-0000-0000-0000000071a1'),
@@ -141,6 +141,28 @@ select extensions.alike((select v from r where n = 'inexistente'), 'error:El equ
   '16. un equipo que no existe da su propio mensaje, no el de «otro centro»');
 select extensions.alike((select v from r where n = 'vacio'), 'error:Hay un equipo vacío en la lista',
   '17. un equipo vacío (NULL) en la lista se rechaza con su propio mensaje y no crea ninguna fila');
+
+-- Seguimiento de #434 (P2-1 del dictamen R-012): una lista de equipos de varias dimensiones se rechaza con su propio mensaje
+-- (antes: el error genérico de Postgres sobre arrays multidimensionales). Solo se puede pasar por llamada RPC directa.
+select pg_temp.como('00000000-0000-0000-0000-0000000071a1'); set local role authenticated;
+insert into r values ('matriz_2d', pg_temp.abrir_ids('c7', '00000000-0000-0000-0000-0000000071a1', '{{1,2}}'::bigint[]));
+insert into r values ('matriz_columna', pg_temp.abrir_ids('c8', '00000000-0000-0000-0000-0000000071a1', '{{1},{2}}'::bigint[]));
+insert into r values ('matriz_3d', pg_temp.abrir_ids('c9', '00000000-0000-0000-0000-0000000071a1', '{{{1}}}'::bigint[])); reset role;
+
+select is((select v from r where n = 'matriz_2d'), 'error:La lista de equipos tiene que ser una lista simple, no una matriz',
+  '18. «{{1,2}}» se rechaza con su propio mensaje, no con el genérico de Postgres');
+select ok((select v from r where n = 'matriz_columna') = 'error:La lista de equipos tiene que ser una lista simple, no una matriz'
+          and (select v from r where n = 'matriz_3d') = 'error:La lista de equipos tiene que ser una lista simple, no una matriz',
+  '19. «{{1},{2}}» y «{{{1}}}» (más de una dimensión) también');
+select ok(not exists (select 1 from public.trabajos where estado = 'ABIERTO')
+          and not exists (select 1 from public.eventos
+                           where clave_operacion in ('00000000-0000-0000-0000-0000000071c7', '00000000-0000-0000-0000-0000000071c8',
+                                                     '00000000-0000-0000-0000-0000000071c9')),
+  '20. ninguna de las tres crea trabajo, filas ni evento');
+select pg_temp.como('00000000-0000-0000-0000-0000000071a1'); set local role authenticated;
+insert into r values ('lista_simple', pg_temp.abrir_ids('d0', '00000000-0000-0000-0000-0000000071a1',
+  array[(select id from public.equipos where numero_serie = 'FIC-71-1')])); reset role;
+select extensions.alike((select v from r where n = 'lista_simple'), 'ok:%', '21. una lista simple de un equipo válido sigue abriendo el trabajo');
 
 select * from finish();
 rollback;

@@ -12,6 +12,12 @@
 --      fn_movil_ejecutar pasa ya centro_id y trabajo_origen_id a fn_trabajo_abrir.
 --   5. Pedidos (fn_pedidos_contenido): llevan pedido MTO, REP, INS, DES, PRE, EST y REM con cargo. Sin plan, el campo 19 es T-nnnnn.
 --      El campo 24 se queda con «2». Sin freno de duplicados en la base.
+--   5b. PRE: lleva pedido solo cuando se ACEPTA (resultado ACEPTADO); rechazado o pendiente no lo llevan (decisión del 15/12 23:20). EST no cambia.
+--   5c. Equipos al terminar (decisión del 15/12 23:20): INS los da de ALTA en el centro (y en el plan del trabajo o en el único plan activo del centro);
+--      DES los da de BAJA (equipo de baja y fuera de su plan); ALQ los deja en el centro del cliente marcados en_alquiler; FAB solo da de alta los
+--      equipos que se quedan (centro vacío = propios), el resto se cierra con nota. equipos.en_alquiler es columna nueva.
+--   5d. REM con cargo lo marca SOLO la oficina (o administración): el técnico no puede; fn_trabajo_remoto_cargo lo fija después de terminar.
+--   5e. Cola del móvil: la operación trabajo_terminar (fn_movil_ejecutar y fn_movil_trabajo).
 --   6. El técnico puede crear FAB e INT (fn_trabajo_abrir no limita por tipo ni por rol; se deja probado) y terminar los trabajos nuevos que sean
 --      suyos o estén sin asignar, como ya cierra el mantenimiento desde el móvil. Crear un plan desde un MTP o una INS: solo oficina y administración.
 -- Integrar NO aplica nada: aplicarla en producción requiere el «aprobado» expreso de administración, la copia del día y la comprobación previa.
@@ -45,6 +51,9 @@ create policy trabajo_terminados_lectura on public.trabajo_terminados for select
   using (exists (select 1 from public.trabajos t where t.id = trabajo_id));
 
 -- El servicio de un mantenimiento puntual (MTP) no tiene plan: cuelga de su trabajo. La reparación sin plan ya colgaba de su trabajo.
+-- Equipo de alquiler: figura en el centro del cliente, marcado.
+alter table public.equipos add column en_alquiler boolean not null default false;
+
 alter table public.servicios drop constraint servicios_plan_check;
 alter table public.servicios add constraint servicios_plan_check check (plan_id is not null or trabajo_id is not null);
 
@@ -285,6 +294,40 @@ end $function$;
 revoke all on function public.fn_trabajo_abrir(uuid, text, text, text, integer, text, bigint[], uuid, text, bigint, bigint) from public, anon;
 grant execute on function public.fn_trabajo_abrir(uuid, text, text, text, integer, text, bigint[], uuid, text, bigint, bigint) to authenticated;
 
+-- fn_movil_trabajo: 'trabajo_terminar' se reconoce como operación de un trabajo (para conflictos y cierre).
+CREATE OR REPLACE FUNCTION public.fn_movil_trabajo(p_operacion text, p_args jsonb)
+ RETURNS bigint
+ LANGUAGE plpgsql
+ STABLE
+ SET search_path TO ''
+AS $function$
+declare v_destino bigint;
+begin
+  case p_operacion
+    when 'trabajo_abrir', 'parada_posponer', 'salida_reordenar' then return null;
+    when 'trabajo_recoger', 'trabajo_identificar', 'trabajo_registrar_resultado', 'trabajo_entregar', 'trabajo_terminar',
+         'trabajo_equipo_intercambiar', 'trabajo_equipo_sustituir', 'trabajo_no_realizado' then
+      return (p_args ->> 'trabajo_id')::bigint;
+    when 'trabajo_equipo_terminar', 'trabajo_equipo_situacion', 'trabajo_recibir' then
+      select te.trabajo_id into v_destino from public.trabajo_equipos te
+       where te.id = (p_args ->> 'trabajo_equipo_id')::bigint;
+    when 'rectificar' then
+      if p_args ->> 'tabla' = 'trabajo_equipos' then
+        select te.trabajo_id into v_destino from public.trabajo_equipos te
+         where te.id = (p_args ->> 'registro_id')::bigint;
+      elsif p_args ->> 'tabla' = 'servicios' then
+        select sv.trabajo_id into v_destino from public.servicios sv
+         where sv.id = (p_args ->> 'registro_id')::bigint;
+      end if;
+    else raise exception 'Operación del móvil desconocida: %', coalesce(p_operacion, '?');
+  end case;
+  if p_args ? 'trabajo_id' and (p_args ->> 'trabajo_id')::bigint is distinct from v_destino then
+    raise exception 'Argumentos incompatibles: el trabajo indicado no es el del registro';
+  end if;
+  return v_destino;
+end;
+$function$;
+
 -- fn_movil_ejecutar: 'trabajo_abrir' pasa también centro_id y trabajo_origen_id (antes no llegaban a la base desde la cola del móvil).
 CREATE OR REPLACE FUNCTION public.fn_movil_ejecutar(p_clave uuid, p_operacion text, p_args jsonb, p_autor uuid, p_origen text)
  RETURNS jsonb
@@ -308,6 +351,7 @@ begin
     when 'trabajo_abrir' then return to_jsonb(public.fn_trabajo_abrir(p_clave,a->>'plan_id',a->>'tipo',a->>'nivel_detalle',
       (a->>'cantidad')::integer,a->>'descripcion',coalesce((select array_agg(x::bigint) from jsonb_array_elements_text(a->'equipos') x),'{}'),p_autor,p_origen,
       (a->>'centro_id')::bigint,(a->>'trabajo_origen_id')::bigint));
+    when 'trabajo_terminar' then return to_jsonb(public.fn_trabajo_terminar(p_clave,(a->>'trabajo_id')::bigint,a->>'nota',a->>'resuelto',(a->>'con_cargo')::boolean,(a->>'fecha')::date,(a->>'fecha_envio')::date,a->>'resultado',coalesce((select array_agg(x::bigint) from jsonb_array_elements_text(a->'equipos') x),'{}'),p_autor,p_origen,a->'equipos_nuevos'));
     when 'trabajo_recoger' then return to_jsonb(public.fn_trabajo_recoger(p_clave,(a->>'trabajo_id')::bigint,(a->>'fecha')::date,p_autor,p_origen,
       case when a ? 'filas' then a->'filas' end));
     when 'trabajo_identificar' then return to_jsonb(public.fn_trabajo_identificar(p_clave,(a->>'trabajo_id')::bigint,a->>'modelo',a->>'numero_serie',p_autor,p_origen,(a->>'equipo_id')::bigint,(a->>'modelo_id')::bigint,(a->>'trabajo_equipo_id')::bigint,a->>'situacion',(a->>'cantidad')::integer));
@@ -370,15 +414,16 @@ begin
   if found then
     raise exception 'El trabajo % está anulado: no lleva pedido', v_id;
   end if;
-  -- Llevan pedido: mantenimiento, reparación, instalación, desinstalación, presupuesto y estudio; la asistencia remota solo si se marcó CON cargo al terminar.
+  -- Llevan pedido: mantenimiento, reparación, instalación, desinstalación, presupuesto (solo aceptado) y estudio; la asistencia remota solo si se marcó CON cargo al terminar.
   -- Incidencia, diagnóstico, mantenimiento puntual, fabricación, alquiler y trabajo interno no llevan. Con o sin plan (sin plan, campo 19 = T-nnnnn).
   select w.id into v_id from public.trabajos w
    where w.id = any (v_ids)
-     and not (w.tipo in ('MANTENIMIENTO', 'REPARACION', 'INS', 'DES', 'PRE', 'EST')
+     and not (w.tipo in ('MANTENIMIENTO', 'REPARACION', 'INS', 'DES', 'EST')
+              or (w.tipo = 'PRE' and exists (select 1 from public.trabajo_terminados tt where tt.trabajo_id = w.id and tt.resultado = 'ACEPTADO'))
               or (w.tipo = 'REM' and exists (select 1 from public.trabajo_terminados tt where tt.trabajo_id = w.id and tt.con_cargo is true)))
    limit 1;
   if found then
-    raise exception 'El trabajo % no lleva pedido: solo mantenimiento, reparación, instalación, desinstalación, presupuesto, estudio y asistencia remota con cargo', v_id;
+    raise exception 'El trabajo % no lleva pedido: solo mantenimiento, reparación, instalación, desinstalación, presupuesto aceptado, estudio y asistencia remota con cargo', v_id;
   end if;
   select w.id into v_id from public.trabajos w left join public.planes pl on pl.id = w.plan_id
    where w.id = any (v_ids) and coalesce(pl.centro_id, w.centro_id) is null limit 1;
@@ -522,7 +567,7 @@ end $function$;
 create function public.fn_trabajo_terminar(
   p_clave uuid, p_trabajo_id bigint, p_nota text default null, p_resuelto text default null, p_con_cargo boolean default null,
   p_fecha date default null, p_fecha_envio date default null, p_resultado text default null, p_equipos bigint[] default '{}',
-  p_autor uuid default null, p_origen text default 'OFICINA')
+  p_autor uuid default null, p_origen text default 'OFICINA', p_equipos_nuevos jsonb default null)
 returns bigint
 language plpgsql
 security definer
@@ -537,6 +582,14 @@ declare
   v_falta   bigint;
   v_cierra  boolean := true;
   v_equipos bigint[] := coalesce(p_equipos, '{}');
+  v_nuevos  jsonb := p_equipos_nuevos;
+  v_nuevo   jsonb;
+  v_creados bigint[] := '{}';
+  v_todos   bigint[];
+  v_id      bigint;
+  v_e       public.equipos;
+  v_centro  bigint;
+  v_plan    text;
 begin
   -- Cerrojo por clave y «usuario sin perfil activo»: fn_evento_existente. Un reintento devuelve el mismo trabajo.
   v_prev := public.fn_evento_existente(p_clave);
@@ -568,6 +621,29 @@ begin
     raise exception 'Hay un equipo vacío en la lista';
   end if;
 
+  -- Equipos nuevos: [{modelo, numero_serie}, ...] (instalados, alquilados o fabricados que se quedan).
+  if v_nuevos is not null and jsonb_typeof(v_nuevos) = 'null' then v_nuevos := null; end if;
+  if v_nuevos is not null then
+    if jsonb_typeof(v_nuevos) <> 'array' then
+      raise exception 'Los equipos nuevos tienen que ser una lista';
+    end if;
+    for v_nuevo in select * from jsonb_array_elements(v_nuevos) loop
+      if jsonb_typeof(v_nuevo) <> 'object' or nullif(btrim(v_nuevo ->> 'modelo'), '') is null
+         or nullif(btrim(v_nuevo ->> 'numero_serie'), '') is null then
+        raise exception 'Cada equipo nuevo necesita modelo y número de serie';
+      end if;
+    end loop;
+  end if;
+  if v_codigo not in ('INS', 'DES', 'ALQ', 'FAB') and (cardinality(v_equipos) > 0 or jsonb_array_length(coalesce(v_nuevos, '[]')) > 0) then
+    raise exception 'Un trabajo de este tipo no lleva equipos al terminar';
+  end if;
+  if v_codigo = 'DES' and jsonb_array_length(coalesce(v_nuevos, '[]')) > 0 then
+    raise exception 'En una desinstalación se retiran equipos que ya existen: no se dan de alta nuevos';
+  end if;
+  if v_codigo = 'FAB' and cardinality(v_equipos) > 0 then
+    raise exception 'En una fabricación se dan de alta equipos nuevos (los que se quedan), no equipos que ya existen';
+  end if;
+
   case v_codigo
     when 'INC', 'DIA', 'REM' then
       if v_nota is null then
@@ -576,14 +652,15 @@ begin
       if p_resuelto is null or p_resuelto not in ('RESUELTO', 'PASA_A_OTRO') then
         raise exception 'Hay que indicar si está resuelto (RESUELTO) o pasa a otro trabajo (PASA_A_OTRO)';
       end if;
-      if v_codigo = 'REM' and p_con_cargo is null then
-        raise exception 'Hay que indicar si la asistencia remota es con cargo o sin cargo';
+      -- Con o sin cargo lo marca solo la oficina (o administración), al terminar o después (fn_trabajo_remoto_cargo): decide si lleva pedido.
+      if p_con_cargo is not null and (v_codigo <> 'REM' or v_quien.rol = 'tecnico') then
+        raise exception 'Solo la oficina marca si la asistencia remota es con cargo';
       end if;
     when 'INS', 'DES' then
       if p_fecha is null then
         raise exception 'Falta la fecha de la %', case v_codigo when 'INS' then 'instalación' else 'desinstalación' end;
       end if;
-      if cardinality(v_equipos) = 0 then
+      if cardinality(v_equipos) + jsonb_array_length(coalesce(v_nuevos, '[]')) = 0 then
         raise exception 'Faltan los equipos %', case v_codigo when 'INS' then 'instalados' else 'retirados' end;
       end if;
       select x into v_falta from unnest(v_equipos) x where not exists (select 1 from public.equipos q where q.id = x) limit 1;
@@ -603,9 +680,73 @@ begin
       if v_nota is null then
         raise exception 'Falta la nota de cierre';
       end if;
+      if v_codigo = 'ALQ' then
+        select x into v_falta from unnest(v_equipos) x where not exists (select 1 from public.equipos q where q.id = x) limit 1;
+        if v_falta is not null then
+          raise exception 'El equipo % no existe', v_falta;
+        end if;
+      end if;
     else
       raise exception 'Un trabajo de tipo % no se termina aquí: se termina con su resultado y su cierre', coalesce(v_codigo, v_t.tipo);
   end case;
+
+  -- Equipos (decisión del administrador, 15/12 23:20).
+  if v_codigo in ('INS', 'DES', 'ALQ', 'FAB') and (cardinality(v_equipos) > 0 or jsonb_array_length(coalesce(v_nuevos, '[]')) > 0) then
+    v_centro := coalesce((select pl.centro_id from public.planes pl where pl.id = v_t.plan_id), v_t.centro_id);
+    if v_codigo <> 'FAB' and v_centro is null then
+      raise exception 'El trabajo % no tiene centro: no se pueden dar de alta ni de baja equipos', p_trabajo_id;
+    end if;
+    if v_codigo = 'DES' then
+      -- BAJA en el centro y fuera de su plan.
+      foreach v_id in array v_equipos loop
+        select * into v_e from public.equipos q where q.id = v_id for update;
+        if not v_e.activo then
+          raise exception 'El equipo % ya está de baja', v_id;
+        end if;
+        if v_e.centro_id is distinct from v_centro then
+          raise exception 'El equipo % no está en el centro del trabajo', v_id;
+        end if;
+        update public.equipos set activo = false where id = v_id;
+        update public.plan_equipos pe set baja_en = greatest(pe.alta_en, p_fecha) where pe.equipo_id = v_id and pe.baja_en is null;
+      end loop;
+    else
+      -- INS y ALQ: equipos que ya existen, al centro. (FAB: solo equipos nuevos.)
+      foreach v_id in array v_equipos loop
+        select * into v_e from public.equipos q where q.id = v_id for update;
+        if not v_e.activo then
+          raise exception 'El equipo % está de baja', v_id;
+        end if;
+        if v_e.centro_id is not null and v_e.centro_id <> v_centro then
+          raise exception 'El equipo % está en otro centro', v_id;
+        end if;
+        update public.equipos set centro_id = v_centro, en_alquiler = (en_alquiler or v_codigo = 'ALQ') where id = v_id;
+      end loop;
+      -- Equipos nuevos: ALTA. En FAB, sin centro (propios, listos para instalar, alquilar o mantener).
+      if v_nuevos is not null then
+        for v_nuevo in select * from jsonb_array_elements(v_nuevos) loop
+          insert into public.equipos (centro_id, modelo, numero_serie, alta_desde, en_alquiler)
+          values (case when v_codigo = 'FAB' then null else v_centro end, btrim(v_nuevo ->> 'modelo'), btrim(v_nuevo ->> 'numero_serie'),
+                  case when p_origen = 'MOVIL' then 'MOVIL' else 'OFICINA' end, v_codigo = 'ALQ')
+          returning id into v_id;
+          v_creados := v_creados || v_id;
+        end loop;
+      end if;
+      -- INS: listos para su mantenimiento. Entran en el plan del trabajo o, sin plan, en el único plan activo del centro.
+      -- Sin ninguno, se quedan en el centro y los recoge el plan que se cree desde esta instalación.
+      if v_codigo = 'INS' then
+        v_plan := v_t.plan_id;
+        if v_plan is null then
+          select case when count(*) = 1 then min(pl.id) end into v_plan from public.planes pl where pl.centro_id = v_centro and pl.activo;
+        end if;
+        if v_plan is not null then
+          insert into public.plan_equipos (plan_id, equipo_id, alta_en)
+          select v_plan, e, p_fecha from unnest(v_equipos || v_creados) e
+          on conflict (plan_id, equipo_id) where baja_en is null do nothing;
+        end if;
+      end if;
+    end if;
+  end if;
+  v_todos := v_equipos || v_creados;
 
   insert into public.trabajo_terminados as x (trabajo_id, nota, resuelto, con_cargo, fecha, fecha_envio, resultado, equipos, creado_por)
   values (p_trabajo_id, v_nota,
@@ -614,7 +755,7 @@ begin
           case when v_codigo in ('INS', 'DES') then p_fecha end,
           case when v_codigo in ('PRE', 'EST') then p_fecha_envio end,
           case when v_codigo in ('PRE', 'EST') then p_resultado end,
-          case when v_codigo in ('INS', 'DES') then v_equipos else '{}' end,
+          case when v_codigo in ('INS', 'DES', 'ALQ', 'FAB') then v_todos else '{}' end,
           v_quien.autor)
   on conflict (trabajo_id) do update
     set nota = excluded.nota, resuelto = excluded.resuelto, con_cargo = excluded.con_cargo, fecha = excluded.fecha,
@@ -627,12 +768,55 @@ begin
   perform public.fn_evento_registrar(
     p_clave, 'trabajo_terminar', 'trabajos', p_trabajo_id::text,
     jsonb_build_object('codigo_tipo', v_codigo, 'cerrado', v_cierra, 'resuelto', p_resuelto, 'con_cargo', p_con_cargo,
-                       'resultado', p_resultado, 'fecha', p_fecha, 'fecha_envio', p_fecha_envio, 'equipos', to_jsonb(v_equipos)),
+                       'resultado', p_resultado, 'fecha', p_fecha, 'fecha_envio', p_fecha_envio, 'equipos', to_jsonb(v_equipos), 'equipos_creados', to_jsonb(v_creados)),
     p_origen, v_quien.autor);
   return p_trabajo_id;
 end $function$;
-revoke all on function public.fn_trabajo_terminar(uuid, bigint, text, text, boolean, date, date, text, bigint[], uuid, text) from public, anon;
-grant execute on function public.fn_trabajo_terminar(uuid, bigint, text, text, boolean, date, date, text, bigint[], uuid, text) to authenticated;
+revoke all on function public.fn_trabajo_terminar(uuid, bigint, text, text, boolean, date, date, text, bigint[], uuid, text, jsonb) from public, anon;
+grant execute on function public.fn_trabajo_terminar(uuid, bigint, text, text, boolean, date, date, text, bigint[], uuid, text, jsonb) to authenticated;
+
+-- REM: con o sin cargo lo marca solo la oficina (o administración), después de terminar. Decide si el trabajo lleva pedido.
+create function public.fn_trabajo_remoto_cargo(p_clave uuid, p_trabajo_id bigint, p_con_cargo boolean, p_autor uuid default null, p_origen text default 'OFICINA')
+returns bigint
+language plpgsql
+security definer
+set search_path = ''
+as $function$
+declare
+  v_prev  text;
+  v_quien record;
+  v_t     public.trabajos;
+  v_codigo text;
+begin
+  v_prev := public.fn_evento_existente(p_clave);
+  if v_prev is not null then
+    return v_prev::bigint;
+  end if;
+  select * into v_quien from public.fn_autor_rol(p_autor);
+  if v_quien.rol is null or v_quien.rol not in ('oficina', 'administracion') then
+    raise exception 'Solo la oficina marca si la asistencia remota es con cargo';
+  end if;
+  if p_con_cargo is null then
+    raise exception 'Hay que indicar si es con cargo o sin cargo';
+  end if;
+  select * into v_t from public.trabajos t where t.id = p_trabajo_id for update;
+  if not found then
+    raise exception 'El trabajo % no existe', coalesce(p_trabajo_id::text, '?');
+  end if;
+  select tt.codigo into v_codigo from public.trabajo_tipos tt where tt.tipo_valor = v_t.tipo;
+  if v_codigo is distinct from 'REM' then
+    raise exception 'Solo una asistencia remota se marca con o sin cargo';
+  end if;
+  if not exists (select 1 from public.trabajo_terminados tt where tt.trabajo_id = p_trabajo_id) then
+    raise exception 'El trabajo % todavía no está terminado', p_trabajo_id;
+  end if;
+  update public.trabajo_terminados set con_cargo = p_con_cargo, actualizado_en = now() where trabajo_id = p_trabajo_id;
+  perform public.fn_evento_registrar(p_clave, 'trabajo_remoto_cargo', 'trabajos', p_trabajo_id::text,
+    jsonb_build_object('con_cargo', p_con_cargo), p_origen, v_quien.autor);
+  return p_trabajo_id;
+end $function$;
+revoke all on function public.fn_trabajo_remoto_cargo(uuid, bigint, boolean, uuid, text) from public, anon;
+grant execute on function public.fn_trabajo_remoto_cargo(uuid, bigint, boolean, uuid, text) to authenticated;
 
 -- ---------------------------------------------------------------------------
 -- 6. fn_plan_crear_desde_trabajo: se OFRECE al terminar un MTP o una INS; nunca se crea solo.

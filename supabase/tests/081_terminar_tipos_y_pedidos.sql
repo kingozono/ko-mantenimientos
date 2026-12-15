@@ -2,7 +2,7 @@
 -- Solo datos ficticios (cliente 9001). Al final, pruebas de mutación: se rompe a propósito cada pieza y se comprueba que la prueba la detecta.
 begin;
 create extension if not exists pgtap with schema extensions;
-select plan(98);
+select plan(142);
 
 insert into auth.users (id) values
   ('00000000-0000-0000-0000-0000000081a0'), ('00000000-0000-0000-0000-0000000081a1'), ('00000000-0000-0000-0000-0000000081a2'), ('00000000-0000-0000-0000-0000000081a3');
@@ -44,8 +44,8 @@ select ok((select relrowsecurity from pg_class where oid = 'public.trabajo_termi
 select ok(not has_table_privilege('anon', 'public.trabajo_terminados', 'select'), '3. anon no la lee');
 select ok(not has_table_privilege('authenticated', 'public.trabajo_terminados', 'insert'), '4. authenticated no escribe en ella: solo la función');
 select has_column('public', 'trabajos', 'trabajo_origen_id', '5. trabajos.trabajo_origen_id');
-select ok(not has_function_privilege('anon', 'public.fn_trabajo_terminar(uuid,bigint,text,text,boolean,date,date,text,bigint[],uuid,text)', 'execute'), '6. anon no termina trabajos');
-select ok(has_function_privilege('authenticated', 'public.fn_trabajo_terminar(uuid,bigint,text,text,boolean,date,date,text,bigint[],uuid,text)', 'execute'), '7. authenticated sí (la función comprueba el rol)');
+select ok(not has_function_privilege('anon', 'public.fn_trabajo_terminar(uuid,bigint,text,text,boolean,date,date,text,bigint[],uuid,text,jsonb)', 'execute'), '6. anon no termina trabajos');
+select ok(has_function_privilege('authenticated', 'public.fn_trabajo_terminar(uuid,bigint,text,text,boolean,date,date,text,bigint[],uuid,text,jsonb)', 'execute'), '7. authenticated sí (la función comprueba el rol)');
 select ok(not has_function_privilege('anon', 'public.fn_plan_crear_desde_trabajo(uuid,bigint,smallint,uuid,text)', 'execute'), '8. anon no crea planes');
 select ok(not exists (select 1 from pg_proc where proname = 'fn_trabajo_abrir' and pronargs = 10), '9. la firma de 10 parámetros de fn_trabajo_abrir ya no existe (queda la de 11)');
 select ok((select bool_and(prosecdef and proconfig = array['search_path=""']) from pg_proc where proname in ('fn_trabajo_terminar', 'fn_plan_crear_desde_trabajo')),
@@ -62,8 +62,8 @@ select is((select estado from public.trabajos where id = (select v::bigint from 
 select is((select resuelto || '|' || nota from public.trabajo_terminados where trabajo_id = (select v::bigint from r where n = 'inc')), 'RESUELTO|Se arregló', '16. con su nota y su «resuelto»');
 select is(pg_temp.termina(11, (select v::bigint from r where n = 'inc2'), $$p_nota => 'No se pudo', p_resuelto => 'PASA_A_OTRO'$$), 'ok', '17. INC que pasa a otro trabajo: se termina');
 select is(pg_temp.termina(12, (select v::bigint from r where n = 'dia'), $$p_nota => 'Fallo en la bomba', p_resuelto => 'PASA_A_OTRO'$$), 'ok', '18. DIA que pasa a otro trabajo: se termina');
-select is(pg_temp.termina(13, (select v::bigint from r where n = 'rem'), $$p_nota => 'Por teléfono', p_resuelto => 'RESUELTO'$$), 'error:Hay que indicar si la asistencia remota es con cargo o sin cargo', '19. REM sin «con cargo / sin cargo»: no se termina');
-select is(pg_temp.termina(13, (select v::bigint from r where n = 'rem'), $$p_nota => 'Por teléfono', p_resuelto => 'RESUELTO', p_con_cargo => true$$), 'ok', '20. REM con cargo: se termina');
+select is(pg_temp.termina(13, (select v::bigint from r where n = 'rem'), $$p_nota => 'Por teléfono', p_resuelto => 'RESUELTO'$$), 'ok', '19. REM: la oficina lo termina sin decidir aún si es con cargo');
+select is(pg_temp.intenta(format($$ select public.fn_trabajo_remoto_cargo(%L, %s, true, '00000000-0000-0000-0000-0000000081a1') $$, pg_temp.k(300), (select v from r where n = 'rem'))), 'ok', '20. y después marca que es CON cargo');
 select is(pg_temp.termina(14, (select v::bigint from r where n = 'rem2'), $$p_nota => 'Consulta rápida', p_resuelto => 'RESUELTO', p_con_cargo => false$$), 'ok', '21. REM sin cargo: se termina');
 select is((select con_cargo from public.trabajo_terminados where trabajo_id = (select v::bigint from r where n = 'rem')), true, '22. y se anota con cargo');
 
@@ -75,7 +75,7 @@ select is(pg_temp.termina(30, (select v::bigint from r where n = 'ins'), $$p_fec
 select is(pg_temp.termina(30, (select v::bigint from r where n = 'ins'), format($$p_fecha => date '2026-12-12', p_equipos => array[%s]$$, (select min(id) from public.equipos where centro_id = (select id from public.centros where numero = '84')))), 'ok', '26. INS con fecha y equipos instalados: se termina');
 select is((select fecha::text from public.trabajo_terminados where trabajo_id = (select v::bigint from r where n = 'ins')), '2026-12-12', '27. con la fecha de la instalación');
 select is(pg_temp.termina(31, (select v::bigint from r where n = 'des'), $$p_fecha => date '2026-12-13'$$), 'error:Faltan los equipos retirados', '28. DES sin equipos retirados: no se termina');
-select is(pg_temp.termina(31, (select v::bigint from r where n = 'des'), format($$p_fecha => date '2026-12-13', p_equipos => array[%s]$$, (select max(id) from public.equipos))), 'ok', '29. DES con equipos retirados y fecha: se termina');
+select is(pg_temp.termina(31, (select v::bigint from r where n = 'des'), format($$p_fecha => date '2026-12-13', p_equipos => array[%s]$$, (select max(e.id) from public.equipos e join public.centros c on c.id = e.centro_id where c.numero = '84'))), 'ok', '29. DES con equipos retirados y fecha: se termina');
 
 -- ===================== 4. PRE y EST =====================
 insert into r values ('pre', pg_temp.abre(40, 'PRE', '82')::text), ('est', pg_temp.abre(41, 'EST', '82')::text);
@@ -207,6 +207,79 @@ select is((select count(*)::int from (select unnest(array['inc', 'dia', 'fab', '
   '95. no llevan pedido INC, DIA, FAB, ALQ, INT ni REM sin cargo');
 select is(public.fn_pedidos_contenido(array[(select v::bigint from r where n = 'ins')], date '2026-12-16'), public.fn_pedidos_contenido(array[(select v::bigint from r where n = 'ins')], date '2026-12-16'),
   '96. sin freno de duplicados: el mismo trabajo se puede volver a preparar');
+
+-- ===================== 9. Equipos al terminar, REM con cargo, PRE y cola del móvil (decisiones 15/12 23:20) =====================
+insert into public.equipos (centro_id, modelo, numero_serie) select id, 'Generador ficticio', 'FIC-OTRO-1' from public.centros where numero = '85';
+insert into public.centros (cliente_id, numero, nombre) select id, '86', 'Centro ficticio 86' from public.clientes;
+insert into public.plan_equipos (plan_id, equipo_id) select '9001-83-01', id from public.equipos where numero_serie = 'FIC-83-1' on conflict (plan_id, equipo_id) where baja_en is null do nothing;
+insert into r values ('fab_q', pg_temp.abre(310, 'FAB', null)::text), ('fab_x', pg_temp.abre(311, 'FAB', null)::text),
+  ('ins_84', pg_temp.abre(312, 'INS', '86')::text), ('ins_83', pg_temp.abre(313, 'INS', '83')::text), ('ins_ot', pg_temp.abre(314, 'INS', '86')::text),
+  ('des_83', pg_temp.abre(315, 'DES', '83')::text), ('des_ot', pg_temp.abre(316, 'DES', '83')::text),
+  ('alq_85', pg_temp.abre(317, 'ALQ', '85')::text), ('alq_ex', pg_temp.abre(318, 'ALQ', '85')::text), ('int_q', pg_temp.abre(319, 'INT', null)::text);
+-- FAB: solo se dan de alta los que SE QUEDAN
+select is(pg_temp.termina(320, (select v::bigint from r where n = 'fab_x'), $$p_nota => 'Vendido', p_equipos => array[(select id from public.equipos where numero_serie = 'FIC-82-1')]$$),
+  'error:En una fabricación se dan de alta equipos nuevos (los que se quedan), no equipos que ya existen', '97. FAB: no se dan de alta equipos que ya existen');
+select is(pg_temp.termina(321, (select v::bigint from r where n = 'fab_x'), $$p_nota => 'Vendidos a distribuidor, ninguno se queda'$$), 'ok', '98. FAB que se vende fuera: se cierra con nota y no se da de alta nada');
+select is((select count(*)::int from public.equipos where numero_serie like 'FAB-%'), 0, '99. y no aparece ningún equipo');
+select is(pg_temp.termina(322, (select v::bigint from r where n = 'fab_q'), $$p_nota => 'Uno va a instalación, otro a alquiler', p_equipos_nuevos => '[{"modelo":"Generador ficticio","numero_serie":"FAB-1"},{"modelo":"Generador ficticio","numero_serie":"FAB-2"}]'::jsonb$$), 'ok', '100. FAB con dos equipos que se quedan: se terminan');
+select is((select count(*)::int from public.equipos where numero_serie in ('FAB-1', 'FAB-2') and centro_id is null and activo and not en_alquiler), 2, '101. los dos quedan de alta, propios (sin centro) y sin marca de alquiler');
+select is((select cardinality(equipos) from public.trabajo_terminados where trabajo_id = (select v::bigint from r where n = 'fab_q')), 2, '102. y el trabajo anota cuáles son');
+select is(pg_temp.termina(323, (select v::bigint from r where n = 'int_q'), $$p_nota => 'Orden interna', p_equipos => array[1::bigint]$$), 'error:Un trabajo de este tipo no lleva equipos al terminar', '103. INT: no lleva equipos');
+select is(pg_temp.termina(324, (select v::bigint from r where n = 'int_q'), $$p_nota => 'Orden interna', p_equipos_nuevos => '[{"modelo":"X","numero_serie":"Y"}]'::jsonb$$), 'error:Un trabajo de este tipo no lleva equipos al terminar', '104. INT: tampoco equipos nuevos');
+select is(pg_temp.termina(325, (select v::bigint from r where n = 'ins_ot'), $$p_fecha => date '2026-12-15', p_equipos_nuevos => '[{"modelo":"Generador ficticio"}]'::jsonb$$), 'error:Cada equipo nuevo necesita modelo y número de serie', '105. equipo nuevo sin número de serie: se rechaza');
+-- INS: alta en el centro
+select is(pg_temp.termina(326, (select v::bigint from r where n = 'ins_84'), $$p_fecha => date '2026-12-15', p_equipos => array[(select id from public.equipos where numero_serie = 'FAB-1')], p_equipos_nuevos => '[{"modelo":"Generador ficticio","numero_serie":"INS-84-1"}]'::jsonb$$), 'ok', '106. INS: un equipo de la fábrica y uno nuevo');
+select is((select count(*)::int from public.equipos e join public.centros c on c.id = e.centro_id where c.numero = '86' and e.numero_serie in ('FAB-1', 'INS-84-1') and e.activo and not e.en_alquiler), 2, '107. los dos se dan de ALTA en el centro de la instalación');
+select is((select count(*)::int from public.plan_equipos where equipo_id in (select id from public.equipos where numero_serie in ('FAB-1', 'INS-84-1'))), 0, '108. el centro 86 no tiene plan: quedan en el centro, listos para el plan que se cree');
+select is(pg_temp.termina(327, (select v::bigint from r where n = 'ins_83'), $$p_fecha => date '2026-12-15', p_equipos_nuevos => '[{"modelo":"Generador ficticio","numero_serie":"INS-83-1"}]'::jsonb$$), 'ok', '109. INS en un centro con un solo plan activo');
+select is((select count(*)::int from public.plan_equipos pe join public.equipos e on e.id = pe.equipo_id where e.numero_serie = 'INS-83-1' and pe.plan_id = '9001-83-01' and pe.baja_en is null), 1, '110. el equipo entra en ese plan: listo para su mantenimiento');
+select is(pg_temp.termina(328, (select v::bigint from r where n = 'ins_ot'), $$p_fecha => date '2026-12-15', p_equipos => array[(select id from public.equipos where numero_serie = 'FIC-OTRO-1')]$$), 'error:El equipo ' || (select id from public.equipos where numero_serie = 'FIC-OTRO-1') || ' está en otro centro', '111. INS: un equipo que está en otro centro no se mueve a escondidas');
+-- DES: baja en el centro y fuera de su plan
+select is(pg_temp.termina(329, (select v::bigint from r where n = 'des_ot'), $$p_fecha => date '2026-12-15', p_equipos => array[(select id from public.equipos where numero_serie = 'FIC-OTRO-1')]$$), 'error:El equipo ' || (select id from public.equipos where numero_serie = 'FIC-OTRO-1') || ' no está en el centro del trabajo', '112. DES: un equipo de otro centro no se retira');
+select is(pg_temp.termina(330, (select v::bigint from r where n = 'des_83'), $$p_fecha => date '2026-12-16', p_equipos => array[(select id from public.equipos where numero_serie = 'FIC-83-1')]$$), 'ok', '113. DES: se retira un equipo del plan');
+select is((select activo::text || '|' || (baja_en is not null)::text from public.equipos where numero_serie = 'FIC-83-1'), 'false|true', '114. el equipo queda de BAJA');
+select is((select pe.baja_en from public.plan_equipos pe join public.equipos e on e.id = pe.equipo_id where e.numero_serie = 'FIC-83-1'), date '2026-12-16', '115. y sale de su plan en la fecha de la desinstalación');
+select is(pg_temp.termina(331, (select v::bigint from r where n = 'des_ot'), $$p_fecha => date '2026-12-16', p_equipos => array[(select id from public.equipos where numero_serie = 'FIC-83-1')]$$), 'error:El equipo ' || (select id from public.equipos where numero_serie = 'FIC-83-1') || ' ya está de baja', '116. DES: un equipo ya de baja no se vuelve a retirar');
+-- ALQ: en el centro del cliente, marcado de alquiler
+select is(pg_temp.termina(332, (select v::bigint from r where n = 'alq_85'), $$p_nota => 'Alquiler a un cliente', p_equipos_nuevos => '[{"modelo":"Generador ficticio","numero_serie":"ALQ-85-1"}]'::jsonb$$), 'ok', '117. ALQ con un equipo nuevo');
+select is((select c.numero || '|' || e.en_alquiler::text from public.equipos e join public.centros c on c.id = e.centro_id where e.numero_serie = 'ALQ-85-1'), '85|true', '118. figura en el centro del cliente, marcado de alquiler');
+select is(pg_temp.termina(333, (select v::bigint from r where n = 'alq_ex'), $$p_nota => 'Alquiler de uno de la fábrica', p_equipos => array[(select id from public.equipos where numero_serie = 'FAB-2')]$$), 'ok', '119. ALQ con un equipo de la fábrica');
+select is((select c.numero || '|' || e.en_alquiler::text from public.equipos e join public.centros c on c.id = e.centro_id where e.numero_serie = 'FAB-2'), '85|true', '120. pasa al centro del cliente, marcado de alquiler');
+select is((select count(*)::int from public.plan_equipos where equipo_id in (select id from public.equipos where en_alquiler)), 0, '121. los equipos de alquiler no entran en ningún plan');
+-- REM con cargo: solo la oficina
+insert into r values ('rem_t', pg_temp.abre(340, 'REM', '84')::text), ('rem_t2', pg_temp.abre(341, 'REM', '84')::text);
+select pg_temp.como('00000000-0000-0000-0000-0000000081a2'); set local role authenticated;
+insert into r values ('t_rem_cargo', pg_temp.intenta(format($$ select public.fn_trabajo_terminar(%L, %s, 'Por teléfono', 'RESUELTO', true) $$, pg_temp.k(342), (select v from r where n = 'rem_t'))));
+insert into r values ('t_rem_ok', pg_temp.intenta(format($$ select public.fn_trabajo_terminar(%L, %s, 'Por teléfono', 'RESUELTO') $$, pg_temp.k(343), (select v from r where n = 'rem_t'))));
+insert into r values ('t_rem_marca', pg_temp.intenta(format($$ select public.fn_trabajo_remoto_cargo(%L, %s, true) $$, pg_temp.k(344), (select v from r where n = 'rem_t'))));
+reset role; select pg_temp.sin_sesion();
+select is((select v from r where n = 't_rem_cargo'), 'error:Solo la oficina marca si la asistencia remota es con cargo', '122. el técnico no marca «con cargo» al terminar una REM');
+select is((select v from r where n = 't_rem_ok'), 'ok', '123. pero sí la termina, sin marcarla');
+select is((select con_cargo::text from public.trabajo_terminados where trabajo_id = (select v::bigint from r where n = 'rem_t')), null, '124. queda sin decidir');
+select is((select v from r where n = 't_rem_marca'), 'error:Solo la oficina marca si la asistencia remota es con cargo', '125. el técnico tampoco la marca después');
+select ok(pg_temp.intenta(format($$ select public.fn_pedidos_contenido(array[%s], date '2026-12-16') $$, (select v from r where n = 'rem_t'))) like 'error:%no lleva pedido%', '126. mientras no se marque con cargo, no lleva pedido');
+select is(pg_temp.intenta(format($$ select public.fn_trabajo_remoto_cargo(%L, %s, true, '00000000-0000-0000-0000-0000000081a1') $$, pg_temp.k(345), (select v from r where n = 'rem_t'))), 'ok', '127. la oficina la marca con cargo');
+select ok(pg_temp.intenta(format($$ select public.fn_pedidos_contenido(array[%s], date '2026-12-16') $$, (select v from r where n = 'rem_t'))) = 'ok', '128. y entonces sí lleva pedido');
+select is(pg_temp.intenta(format($$ select public.fn_trabajo_remoto_cargo(%L, %s, true, '00000000-0000-0000-0000-0000000081a1') $$, pg_temp.k(346), (select v from r where n = 'ins_84'))), 'error:Solo una asistencia remota se marca con o sin cargo', '129. solo una REM se marca');
+select is(pg_temp.intenta(format($$ select public.fn_trabajo_remoto_cargo(%L, %s, true, '00000000-0000-0000-0000-0000000081a1') $$, pg_temp.k(347), (select v from r where n = 'rem_t2'))), 'error:El trabajo ' || (select v from r where n = 'rem_t2') || ' todavía no está terminado', '130. y solo cuando ya está terminada');
+select ok(not has_function_privilege('anon', 'public.fn_trabajo_remoto_cargo(uuid,bigint,boolean,uuid,text)', 'execute'), '131. anon no marca con cargo');
+-- PRESUPUESTO: el pedido se genera al ACEPTAR
+insert into r values ('pre_r', pg_temp.abre(350, 'PRE', '84')::text), ('pre_p', pg_temp.abre(351, 'PRE', '84')::text);
+select is(pg_temp.termina(352, (select v::bigint from r where n = 'pre_r'), $$p_fecha_envio => date '2026-12-14', p_resultado => 'RECHAZADO'$$), 'ok', '132. PRE rechazado');
+select is(pg_temp.termina(353, (select v::bigint from r where n = 'pre_p'), $$p_fecha_envio => date '2026-12-14', p_resultado => 'PENDIENTE'$$), 'ok', '133. PRE pendiente');
+select is((select count(*)::int from (select unnest(array['pre_r', 'pre_p']) n) x
+           where pg_temp.intenta(format($$ select public.fn_pedidos_contenido(array[%s], date '2026-12-16') $$, (select v from r where r.n = x.n))) like 'error:%presupuesto aceptado%'), 2, '134. ni el rechazado ni el pendiente llevan pedido');
+select is(pg_temp.termina(354, (select v::bigint from r where n = 'pre_p'), $$p_fecha_envio => date '2026-12-14', p_resultado => 'ACEPTADO'$$), 'ok', '135. el pendiente se acepta');
+select ok(pg_temp.intenta(format($$ select public.fn_pedidos_contenido(array[%s], date '2026-12-16') $$, (select v from r where n = 'pre_p'))) = 'ok', '136. y entonces sí lleva pedido');
+-- Cola del móvil: el técnico termina desde el móvil
+insert into r values ('fab_m', pg_temp.abre(360, 'FAB', null)::text);
+select is(public.fn_movil_trabajo('trabajo_terminar', jsonb_build_object('trabajo_id', (select v::bigint from r where n = 'fab_m'))), (select v::bigint from r where n = 'fab_m'), '137. la cola reconoce trabajo_terminar como operación de un trabajo');
+select pg_temp.como('00000000-0000-0000-0000-0000000081a2'); set local role authenticated;
+insert into r values ('movil', pg_temp.intenta(format($$ select public.fn_movil_enviar(%L, 'trabajo_terminar', jsonb_build_object('trabajo_id', %s, 'nota', 'Hecho desde el móvil', 'equipos_nuevos', jsonb_build_array(jsonb_build_object('modelo', 'Generador ficticio', 'numero_serie', 'FAB-M-1'))), now()) $$, pg_temp.k(361), (select v from r where n = 'fab_m'))));
+reset role; select pg_temp.sin_sesion();
+select is((select v from r where n = 'movil'), 'ok', '138. el técnico termina un trabajo nuevo desde la cola del móvil');
+select is((select estado from public.trabajos where id = (select v::bigint from r where n = 'fab_m')), 'CERRADO', '139. y queda cerrado');
+select is((select count(*)::int from public.equipos where numero_serie = 'FAB-M-1' and centro_id is null and activo), 1, '140. con el equipo que se queda de alta');
 
 select * from finish();
 rollback;

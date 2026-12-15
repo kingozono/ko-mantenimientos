@@ -2,7 +2,8 @@
 -- SE NIEGA si ya hay datos que el esquema anterior no admite: trabajos terminados con sus datos (trabajo_terminados), trabajos enlazados
 -- (trabajo_origen_id) o servicios sin plan de mantenimiento (los de un MTP). No borra ni convierte nada: en ese caso se resuelve antes con administración.
 -- Los planes ya creados desde un MTP o una INS son planes normales y se quedan; los trabajos cerrados de los tipos nuevos también.
--- Repone fn_trabajo_abrir (10 parámetros), fn_trabajo_registrar_resultado, fn_pedidos_contenido y fn_movil_ejecutar a su definición anterior (la de main en b9ee265).
+-- Los equipos marcados de alquiler (equipos.en_alquiler) también lo impiden: la columna se borraría con su marca.
+-- Repone fn_trabajo_abrir (10 parámetros), fn_trabajo_registrar_resultado, fn_pedidos_contenido, fn_movil_ejecutar y fn_movil_trabajo a su definición anterior (la de main en b9ee265).
 -- Se ejecuta de una vez (psql -1): o todo o nada.
 
 do $$
@@ -14,6 +15,8 @@ begin
   if n > 0 then raise exception 'No se puede volver atrás: hay % trabajos enlazados a otro (trabajo_origen_id)', n; end if;
   select count(*) into n from public.servicios where plan_id is null and tipo = 'MANTENIMIENTO';
   if n > 0 then raise exception 'No se puede volver atrás: hay % servicios de mantenimiento sin plan (los de un MTP)', n; end if;
+  select count(*) into n from public.equipos where en_alquiler;
+  if n > 0 then raise exception 'No se puede volver atrás: hay % equipos marcados de alquiler (equipos.en_alquiler)', n; end if;
 end $$;
 
 -- 1. Funciones a su definición anterior
@@ -306,6 +309,40 @@ begin
 end;
 $function$;
 
+-- 1b. fn_movil_trabajo
+CREATE OR REPLACE FUNCTION public.fn_movil_trabajo(p_operacion text, p_args jsonb)
+ RETURNS bigint
+ LANGUAGE plpgsql
+ STABLE
+ SET search_path TO ''
+AS $function$
+declare v_destino bigint;
+begin
+  case p_operacion
+    when 'trabajo_abrir', 'parada_posponer', 'salida_reordenar' then return null;
+    when 'trabajo_recoger', 'trabajo_identificar', 'trabajo_registrar_resultado', 'trabajo_entregar',
+         'trabajo_equipo_intercambiar', 'trabajo_equipo_sustituir', 'trabajo_no_realizado' then
+      return (p_args ->> 'trabajo_id')::bigint;
+    when 'trabajo_equipo_terminar', 'trabajo_equipo_situacion', 'trabajo_recibir' then
+      select te.trabajo_id into v_destino from public.trabajo_equipos te
+       where te.id = (p_args ->> 'trabajo_equipo_id')::bigint;
+    when 'rectificar' then
+      if p_args ->> 'tabla' = 'trabajo_equipos' then
+        select te.trabajo_id into v_destino from public.trabajo_equipos te
+         where te.id = (p_args ->> 'registro_id')::bigint;
+      elsif p_args ->> 'tabla' = 'servicios' then
+        select sv.trabajo_id into v_destino from public.servicios sv
+         where sv.id = (p_args ->> 'registro_id')::bigint;
+      end if;
+    else raise exception 'Operación del móvil desconocida: %', coalesce(p_operacion, '?');
+  end case;
+  if p_args ? 'trabajo_id' and (p_args ->> 'trabajo_id')::bigint is distinct from v_destino then
+    raise exception 'Argumentos incompatibles: el trabajo indicado no es el del registro';
+  end if;
+  return v_destino;
+end;
+$function$;
+
 -- 2. fn_trabajo_abrir: vuelve la de 10 parámetros y se retira la de 11
 CREATE OR REPLACE FUNCTION public.fn_trabajo_abrir(p_clave uuid, p_plan_id text, p_tipo text, p_nivel_detalle text, p_cantidad integer DEFAULT NULL::integer, p_descripcion text DEFAULT NULL::text, p_equipos bigint[] DEFAULT '{}'::bigint[], p_autor uuid DEFAULT NULL::uuid, p_origen text DEFAULT 'OFICINA'::text, p_centro_id bigint DEFAULT NULL::bigint)
  RETURNS bigint
@@ -440,11 +477,13 @@ drop function public.fn_trabajo_abrir(uuid, text, text, text, integer, text, big
 
 -- 3. Funciones nuevas, tabla y columna
 drop function public.fn_plan_crear_desde_trabajo(uuid, bigint, smallint, uuid, text);
-drop function public.fn_trabajo_terminar(uuid, bigint, text, text, boolean, date, date, text, bigint[], uuid, text);
+drop function public.fn_trabajo_remoto_cargo(uuid, bigint, boolean, uuid, text);
+drop function public.fn_trabajo_terminar(uuid, bigint, text, text, boolean, date, date, text, bigint[], uuid, text, jsonb);
 drop table public.trabajo_terminados;
 drop index public.trabajos_trabajo_origen_id_idx;
 alter table public.trabajos drop constraint trabajos_origen_distinto;
 alter table public.trabajos drop column trabajo_origen_id;
+alter table public.equipos drop column en_alquiler;
 
 -- 4. servicios: el plan vuelve a ser obligatorio salvo en la reparación
 alter table public.servicios drop constraint servicios_plan_check;

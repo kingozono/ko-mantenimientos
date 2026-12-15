@@ -3,7 +3,7 @@
 import { Link } from 'react-router-dom'
 import { enlaceTelefono, hoyEnEspana, leerCopia, type Accion, type Parada } from '../lib/ruta'
 import type { Anotacion } from '../lib/cola/tipos'
-import { anotadaEnCola, saltoTrasConfirmar, type ContextoSalto } from '../lib/siguienteParada'
+import { anotadaEnCola, aplazadaEnCola, saltoTrasConfirmar, type ContextoSalto } from '../lib/siguienteParada'
 import { Icono } from './ui/Icono'
 
 const ACCION: Record<Accion, string> = {
@@ -51,5 +51,5 @@ export function SaltoTrasConfirmar({ usuarioId, confirmadaId, anotaciones }: { u
   const ruta = leerCopia(usuarioId, hoyEnEspana())
   if (!ruta || confirmadaId == null) return null
   const anotada = anotadaEnCola(anotaciones)
-  return <SiguienteParada paradas={ruta.paradas} fecha={ruta.fecha} confirmadaId={confirmadaId} confirmacion="efectiva" anotada={anotada} />
+  return <SiguienteParada paradas={ruta.paradas} fecha={ruta.fecha} confirmadaId={confirmadaId} confirmacion="efectiva" anotada={anotada} aplazadaEnMovil={aplazadaEnCola(anotaciones)} />
 }

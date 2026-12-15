@@ -4,7 +4,7 @@ import { beforeEach, describe, expect, it } from 'vitest'
 import { render, screen } from '@testing-library/react'
 import { MemoryRouter } from 'react-router-dom'
 import { SaltoTrasConfirmar } from './SiguienteParada'
-import { anotadaEnCola } from '../lib/siguienteParada'
+import { anotadaEnCola, aplazadaEnCola } from '../lib/siguienteParada'
 import { hoyEnEspana, type Parada } from '../lib/ruta'
 import type { Anotacion } from '../lib/cola/tipos'
 
@@ -52,5 +52,46 @@ describe('SaltoTrasConfirmar con la cola', () => {
     sembrar([par(1, 1), par(2, 2)])
     ver([op('trabajo_recoger', 20)])
     expect(screen.getByRole('region', { name: 'Fin de ruta' })).toBeTruthy()
+  })
+})
+
+// Misma regla que la Ruta (RutaDia.aplazadaEfectiva): una anotación parada_posponer no rechazada aplaza la parada.
+const posponer = (parada: number, estado: Anotacion['estado'] = 'PENDIENTE'): Anotacion => ({
+  clave: `clave-posponer-${parada}`, operacion: 'parada_posponer', args: { parada_id: parada, motivo: 'CENTRO_CERRADO', notas: null }, hecho_en: new Date().toISOString(),
+  usuario_id: TECNICO, descripcion: 'Pospuesta · 9001', orden: 2, estado, intentos: 0 })
+
+describe('aplazadaEnCola (mismo criterio que la Ruta)', () => {
+  it('pendiente, registrada o en conflicto: aplazada; rechazada, otra parada u otra operación: no', () => {
+    expect(aplazadaEnCola([posponer(2)])({ id: 2 })).toBe(true)
+    expect(aplazadaEnCola([posponer(2, 'REGISTRADA')])({ id: 2 })).toBe(true)
+    expect(aplazadaEnCola([posponer(2, 'CONFLICTO')])({ id: 2 })).toBe(true)
+    expect(aplazadaEnCola([posponer(2, 'RECHAZADA')])({ id: 2 })).toBe(false)
+    expect(aplazadaEnCola([posponer(3)])({ id: 2 })).toBe(false)
+    expect(aplazadaEnCola([op('trabajo_recoger', 20)])({ id: 2 })).toBe(false)
+  })
+})
+
+describe('SaltoTrasConfirmar con paradas pospuestas en el móvil', () => {
+  it('la parada pospuesta en el móvil no se ofrece como siguiente: se pasa a la siguiente', () => {
+    sembrar([par(1, 1), par(2, 2), par(3, 3)])
+    ver([posponer(2)])
+    const r = screen.getByRole('region', { name: 'Siguiente parada' }).textContent ?? ''
+    expect(r).toContain('Cliente 9001-03')
+    expect(r).not.toContain('Cliente 9001-02')
+  })
+  it('si la única que quedaba está pospuesta en el móvil: fin de ruta, contada como aplazada', () => {
+    sembrar([par(1, 1), par(2, 2)])
+    ver([posponer(2)])
+    expect(screen.getByRole('region', { name: 'Fin de ruta' }).textContent).toContain('1 aplazada')
+  })
+  it('un posponer rechazado no aplaza: la parada sigue siendo la siguiente', () => {
+    sembrar([par(1, 1), par(2, 2)])
+    ver([posponer(2, 'RECHAZADA')])
+    expect(screen.getByRole('region', { name: 'Siguiente parada' }).textContent).toContain('Cliente 9001-02')
+  })
+  it('si la parada confirmada está pospuesta en el móvil no hay salto', () => {
+    sembrar([par(1, 1), par(2, 2)])
+    const { container } = ver([posponer(1)])
+    expect(container.textContent).toBe('')
   })
 })

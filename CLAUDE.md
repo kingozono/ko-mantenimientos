@@ -5,6 +5,7 @@ KO-MTO: app web de mantenimientos (Supabase + web en Cloudflare). Lee `docs/DECI
 ## Repositorio público: cero datos reales
 
 - Nunca escribas en GitHub (código, pruebas, seed, issues, PR, comentarios, docs, mensajes de commit, logs de Actions) ningún dato real: nombres de clientes o centros, direcciones, teléfonos, emails, NIF, códigos de cliente reales, números de albarán, importes reales.
+  - **Única excepción:** la dirección pública del taller (la que publica la web de la empresa), en `app/src/lib/direccionTaller.ts`. Está aprobada por administración (15/12/2026, opción A de #482; ver «Dirección pública del taller en el repositorio» en `docs/DECISIONES.md`): no se quita por error ni se cuenta como dato real. No abre la puerta a ninguna otra dirección.
 - Las pruebas usan solo los planes ficticios `9001-xx-xx` y el seed de `supabase/seed/`.
 - Si has consultado datos reales por el conector de Supabase, lo que resulte de ellos no va al repositorio: se describe en abstracto («3 planes sin periodicidad») o se guarda en S4.
 - Prohibido subir `.xlsx`, `.xlsm`, `.csv`, volcados `.sql` con datos, `.env`. La guardia `scripts/guardia_datos.sh` lo comprueba en cada PR.

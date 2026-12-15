@@ -21,10 +21,24 @@ export function Marco({ franja, derecha, oficina = false, tecnico = false, campo
           <img src={logo} alt="King Ozono" width={175} height={34} />
           <span className="marca-app">SAT-KO</span>
         </span>
+        {/* Menú lateral estilo Chrome (15/12): accesos rápidos de la oficina, solo en el PC. */}
+        {pc && oficina && !tecnico && (
+          <div className="menu-rapidas" role="group" aria-label="Accesos rápidos">
+            {ACCESOS_RAPIDOS.map((r) => (
+              <NavLink key={r.a} to={r.a} className="menu-rapida" end><Icono nombre={r.icono} />{r.texto}</NavLink>
+            ))}
+          </div>
+        )}
         <nav ref={nav} aria-label="Principal">
-          {/* Los enlaces los declara cada pantalla en app/src/rutas/<pantalla>.tsx. */}
-          {MENU.filter((m) => veEnlace(m.para, { oficina, tecnico, campo, pc })).map((m, i, lista) => (
-            <EnlaceConApartado key={m.a} m={m} anterior={lista[i - 1]} tecnico={tecnico} />
+          {/* Los enlaces los declara cada pantalla en app/src/rutas/<pantalla>.tsx. En el PC cada apartado va en su
+              tarjeta; por debajo de 1024 px y en la barra del técnico las envolturas no cuentan (display: contents). */}
+          {bloquesMenu(MENU.filter((m) => veEnlace(m.para, { oficina, tecnico, campo, pc }))).map((b) => (
+            <div key={b.clave} className="menu-bloque">
+              {!tecnico && b.titulo && <span className="menu-grupo">{b.titulo}</span>}
+              <div className="menu-tarjeta">
+                {b.items.map((m) => <EnlaceMenuItem key={m.a} m={m} />)}
+              </div>
+            </div>
           ))}
         </nav>
         <div className="cabecera-derecha">
@@ -92,16 +106,23 @@ const EVENTO_AYUDA = 'ko-ayuda-menu'
  * #353: al activarlo (clic o Enter) la nota se oculta aunque el enlace conserve el foco, y no vuelve hasta que
  * el ratón vuelva a entrar o se llegue con Tab; tampoco queda la de la página anterior al cambiar de página.
  */
-/** #374 (PC B-2): el título del apartado va delante de su primer enlace. Solo en el menú lateral del PC (el CSS
- *  lo oculta por debajo de 1024 px) y nunca en la barra inferior del técnico. */
-function EnlaceConApartado({ m, anterior, tecnico }: { m: EnlaceMenu; anterior?: EnlaceMenu; tecnico: boolean }) {
-  const titulo = !tecnico && m.grupo && m.grupo !== anterior?.grupo ? GRUPOS_MENU.find((g) => g.clave === m.grupo)?.titulo : undefined
-  return (
-    <>
-      {titulo && <span className="menu-grupo">{titulo}</span>}
-      <EnlaceMenuItem m={m} />
-    </>
-  )
+/** Accesos rápidos de la oficina, arriba del menú lateral del PC (como «Nueva pestaña» en Chrome). */
+const ACCESOS_RAPIDOS: { texto: string; a: string; icono: 'furgoneta' | 'campana' | 'equipo' }[] = [
+  { texto: 'Preparar salida', a: '/salidas/nueva', icono: 'furgoneta' },
+  { texto: 'Nuevo aviso', a: '/avisos?nuevo=1', icono: 'campana' },
+  { texto: 'Buscar equipo', a: '/equipos', icono: 'equipo' },
+]
+
+/** #374 (PC B-2): los enlaces, agrupados por apartado y en su orden; el primero (Inicio) va sin título. */
+export function bloquesMenu(enlaces: EnlaceMenu[]): { clave: string; titulo?: string; items: EnlaceMenu[] }[] {
+  const bloques: { clave: string; titulo?: string; items: EnlaceMenu[] }[] = []
+  for (const m of enlaces) {
+    const clave = m.grupo ?? 'sin-apartado'
+    const ultimo = bloques[bloques.length - 1]
+    if (ultimo && ultimo.clave === clave) ultimo.items.push(m)
+    else bloques.push({ clave, titulo: m.grupo ? GRUPOS_MENU.find((g) => g.clave === m.grupo)?.titulo : undefined, items: [m] })
+  }
+  return bloques
 }
 
 function EnlaceMenuItem({ m }: { m: EnlaceMenu }) {

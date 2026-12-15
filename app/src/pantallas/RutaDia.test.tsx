@@ -35,6 +35,64 @@ describe('Ruta del día', () => {
     expect(screen.getByText('2 paradas (y 1 aplazada)')).toBeInTheDocument()
   })
 
+  // F2: «Ver mapa» y «Navegar» (aprobados por Administración el 15/12): solo enlaces con la dirección.
+  describe('F2 · Ver mapa y Navegar', () => {
+    const DIR = 'Calle%20Corregida%201%2C%2000001%20Municipio%20ficticio%2C%20Bizkaia'
+    it('las dos son enlaces con la dirección codificada, sin clave ni coordenadas', async () => {
+      montar()
+      await screen.findByRole('heading', { name: 'Ruta del 02/12/2026' })
+      const p1 = paradas()[0]
+      const ver = within(p1).getByRole('link', { name: 'Ver mapa' })
+      const nav = within(p1).getByRole('link', { name: 'Navegar' })
+      expect(ver).toHaveAttribute('href', `https://www.google.com/maps/search/?api=1&query=${DIR}`)
+      expect(nav).toHaveAttribute('href', `https://www.google.com/maps/dir/?api=1&destination=${DIR}`)
+      for (const a of [ver, nav]) {
+        expect(a.getAttribute('href')).not.toMatch(/key=|origin=|@-?\d/)
+        expect(a).toHaveAttribute('target', '_blank')
+        expect(a).toHaveAttribute('rel', 'noopener noreferrer')      // P2 de #456: la pestaña del mapa no recibe window.opener ni el referrer
+      }
+    })
+    it('pulsarlos no anota nada en la cola ni llama al servidor', async () => {
+      const almacen = new AlmacenMemoria()
+      const f = clienteFalso({ sesionInicial: true, perfil: tecnico, tablas: tablasRuta() })
+      render(<MemoryRouter initialEntries={['/ruta?fecha=2026-12-02']}><App config={configOk} cliente={f.cliente} almacen={almacen} /></MemoryRouter>)
+      await screen.findByRole('heading', { name: 'Ruta del 02/12/2026' })
+      const p1 = paradas()[0]
+      const rpcAntes = f.rpc.mock.calls.length
+      for (const nombre of ['Ver mapa', 'Navegar']) {
+        const a = within(p1).getByRole('link', { name: nombre })
+        a.addEventListener('click', (e) => e.preventDefault())      // jsdom no abre ventanas
+        await userEvent.click(a)
+      }
+      expect(await almacen.todas()).toHaveLength(0)
+      expect(f.rpc.mock.calls.length).toBe(rpcAntes)
+      expect(within(p1).queryByText(/Salida|Llegada|llegado/i)).toBeNull()
+    })
+    it('sin dirección no salen, y la tarjeta lo dice', async () => {
+      const tablas = tablasRuta()
+      Object.assign(tablas.correcciones_centro, [])
+      tablas.correcciones_centro.length = 0
+      for (const sal of tablas.paradas as unknown as { planes: { centros: Record<string, unknown> } }[])
+        Object.assign(sal.planes.centros, { direccion: null, codigo_postal: null, poblacion: null, provincia: null })
+      montar({ tablas })
+      await screen.findByRole('heading', { name: 'Ruta del 02/12/2026' })
+      const p1 = paradas()[0]
+      expect(p1).toHaveTextContent('Sin dirección: llama a la oficina')
+      expect(within(p1).queryByRole('link', { name: /Ver mapa|Navegar/ })).toBeNull()
+      expect(within(p1).queryByText(/Ver mapa|Navegar/)).toBeNull()      // P2 de #456: ni siquiera el texto (un botón desactivado también contaría)
+      expect(within(p1).queryByRole('button', { name: /Ver mapa|Navegar/ })).toBeNull()
+    })
+    it('una parada cancelada por la oficina no los lleva (las demás sí)', async () => {
+      const tablas = tablasRuta()
+      Object.assign(tablas.paradas.find((p) => p.id === 51)!, { cancelada_en: '2026-12-02T08:00:00Z' })
+      montar({ tablas })
+      await screen.findByRole('heading', { name: 'Ruta del 02/12/2026' })
+      const [activa, , cancelada] = paradas()
+      expect(within(activa).getByRole('link', { name: 'Ver mapa' })).toBeInTheDocument()
+      expect(within(cancelada).queryByRole('link', { name: /Ver mapa|Navegar/ })).toBeNull()
+    })
+  })
+
   // F1 (#310): la oficina cancela una parada; el móvil la lee (`cancelada_en`) y no la trata como pendiente.
   it('una parada cancelada por la oficina no es pendiente: va aparte, sin número ni botones, y no cuenta', async () => {
     const tablas = tablasRuta()
@@ -51,7 +109,7 @@ describe('Ruta del día', () => {
     expect(c.querySelector('.parada-num')).toHaveTextContent('–')
     expect(c).toHaveTextContent('Cancelada por la oficina')
     expect(c.previousElementSibling).toHaveTextContent('Canceladas por la oficina: no se hacen')
-    expect(within(c).queryByRole('link', { name: /Registrar|Cómo llegar|Llamar/ })).toBeNull()
+    expect(within(c).queryByRole('link', { name: /Registrar|Ver mapa|Navegar|Llamar/ })).toBeNull()
     expect(within(c).queryByRole('button', { name: /Posponer/ })).toBeNull()
     expect(screen.getByText('1 parada (y 1 aplazada) · 1 cancelada por la oficina')).toBeInTheDocument()
   })
@@ -166,8 +224,8 @@ describe('Ruta del día', () => {
         t.paradas.push({ ...paradaDe(t, 52), id: 54, orden: 0, trabajo_id: null } as never)   // plan 9001-02-01: su trabajo sale del plan, y va primera
       })
       const [ambigua, enlazada] = por(/Entrega/)
-      sinAviso(ambigua)
       expect(await within(enlazada).findByText(AVISO)).toBeInTheDocument()
+      sinAviso(ambigua)
     })
     it('R-028 (3): Centro y Entrega canceladas del mismo trabajo, la Entrega enlazada: el mismo resultado avisa solo en la Entrega', async () => {
       const { por, canceladasLi } = await escenario([52, 53], 'trabajo_registrar_resultado', 31, 'PENDIENTE', (t) => {
@@ -175,8 +233,8 @@ describe('Ruta del día', () => {
         Object.assign(paradaDe(t, 53), { orden: 1 })                    // el centro (trabajo 31 por el plan) va antes
       })
       expect(canceladasLi).toHaveLength(2)
-      sinAviso(por(/Mantenimiento en el centro/)[0])
       expect(await within(por(/Entrega/)[0]).findByText(AVISO)).toBeInTheDocument()
+      sinAviso(por(/Mantenimiento en el centro/)[0])
     })
     it('R-028 (3): Centro y Entrega canceladas del mismo trabajo, ninguna enlazada: avisa solo la primera de la ruta (el centro)', async () => {
       const { por } = await escenario([52, 53], 'trabajo_registrar_resultado', 11, 'PENDIENTE', (t) => {
@@ -253,7 +311,7 @@ describe('Ruta del día', () => {
     expect(screen.getByText('1 parada (y 2 aplazadas)')).toBeInTheDocument()
   })
 
-  it('las aplazadas van al final, aparte y sin número; «Cómo llegar» lleva la flecha de mapas', async () => {
+  it('las aplazadas van al final, aparte y sin número; «Navegar» lleva la flecha de mapas', async () => {
     const tablas = tablasRuta()
     tablas.paradas.find((p) => p.id === 53)!.orden = 0      // la oficina la dejó la primera
     montar({ tablas })
@@ -267,7 +325,7 @@ describe('Ruta del día', () => {
     expect(ps[2].querySelector('.parada-num')).toHaveTextContent('–')
     expect(ps[2].previousElementSibling).toHaveTextContent('Aplazadas: hoy no se hacen')
     expect(ps[0]).toHaveTextContent('Sin confirmar')       // pendiente: se dice, no se calla
-    const icono = within(ps[0]).getByRole('link', { name: 'Cómo llegar' }).querySelector('svg path')
+    const icono = within(ps[0]).getByRole('link', { name: 'Navegar' }).querySelector('svg path')
     expect(icono).toHaveAttribute('d', 'M3 11 22 2 13 21 11 13Z')
   })
 
@@ -276,7 +334,7 @@ describe('Ruta del día', () => {
     await screen.findByRole('heading', { name: 'Ruta del 02/12/2026' })
     const [p1, p2] = paradas()
     expect(p1).toHaveTextContent('Calle Corregida 1, 00001 Municipio ficticio, Bizkaia')
-    const mapa = within(p1).getByRole('link', { name: 'Cómo llegar' })
+    const mapa = within(p1).getByRole('link', { name: 'Navegar' })
     expect(mapa).toHaveAttribute('href', 'https://www.google.com/maps/dir/?api=1&destination=Calle%20Corregida%201%2C%2000001%20Municipio%20ficticio%2C%20Bizkaia')
     expect(within(p1).queryByRole('link', { name: 'Llamar' })).not.toBeInTheDocument()
     expect(within(p2).getByRole('link', { name: 'Llamar' })).toHaveAttribute('href', 'tel:000000002')

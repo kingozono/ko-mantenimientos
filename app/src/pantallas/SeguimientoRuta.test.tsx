@@ -77,12 +77,17 @@ describe('Seguimiento de hoy (PC)', () => {
     montar('administracion')
     await screen.findByRole('article', { name: 'Seguimiento de Técnico B ficticio' })
     expect(screen.queryByText(/Centro ficticio 06/)).not.toBeInTheDocument()
-    expect(screen.queryByRole('link', { name: /Cómo llegar|mapa/i })).not.toBeInTheDocument()
+    expect(screen.queryByRole("link", { name: /Navegar|mapa/i })).not.toBeInTheDocument()
     expect(screen.getByText(/No muestra su ubicación/)).toBeInTheDocument()
   })
 
-  it('Oficina no lo ve (permiso pendiente de aprobación)', async () => {
+  it('Oficina también lo ve (decisión del administrador, 15/12); el técnico no', async () => {
     montar('oficina')
+    expect(await screen.findByRole('article', { name: 'Seguimiento de Técnico A ficticio' })).toBeInTheDocument()
+  })
+
+  it('el técnico no lo ve', async () => {
+    montar('tecnico')
     expect(await screen.findByRole('heading', { name: 'Solo para Administración' })).toBeInTheDocument()
     expect(screen.queryByRole('article')).not.toBeInTheDocument()
   })

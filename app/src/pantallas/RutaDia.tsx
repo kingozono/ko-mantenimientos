@@ -4,7 +4,7 @@ import { Fragment, useCallback, useEffect, useRef, useState } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
 import type { SupabaseClient } from '@supabase/supabase-js'
 import { sumarDias } from '../lib/fechas'
-import { cargarRuta, enlaceMapas, enlaceTelefono, estadoRegistroParada, guardarCopia, hoyEnEspana, leerCopia, textoRegistroParada, trabajoDeParada, type Accion, type Parada, type Ruta, type TrabajoParada } from '../lib/ruta'
+import { cargarRuta, enlaceMapas, enlaceTelefono, enlaceVerMapa, estadoRegistroParada, guardarCopia, hoyEnEspana, leerCopia, textoRegistroParada, trabajoDeParada, type Accion, type Parada, type Ruta, type TrabajoParada } from '../lib/ruta'
 import { fechaCorta } from '../lib/vencimientos'
 import { TituloSeccion } from '../componentes/ui/Seccion'
 import { Insignia, type TonoInsignia } from '../componentes/ui/Piezas'
@@ -157,8 +157,7 @@ export function RutaDia({ cliente, usuarioId, tecnico = '', etiqueta = 'Tu ruta'
   //  · Entrega: el resultado (se registra desde Entrega). La recogida, el presupuesto y la reparación no tienen ninguna.
   // El «Hecho» de Taller y de Equipos NO se relaciona: no lleva trabajo_id ni parada, no se sabe de qué parada viene.
   // Se relacionan por trabajo y fecha de la ruta, y solo si ninguna otra parada VIGENTE es de ese mismo trabajo (si la hubiera,
-  // no se sabe a cuál de las dos pertenece y no se afirma nada). Si varias paradas CANCELADAS son del mismo trabajo y de la misma
-  // acción, la anotación se atribuye solo a la primera de la ruta: avisar en todas contaría la misma anotación varias veces.
+  // no se sabe a cuál de las dos pertenece y no se afirma nada).
   // Límite conocido: sin trabajo_id en la parada solo se conocen los trabajos ABIERTOS del plan (lib/ruta); si el trabajo ya se
   // cerró, no hay forma de relacionar la anotación sin leer también los cerrados (fuera de este PR) y el aviso no sale.
   const SIN_PARADA: Partial<Record<Accion, readonly string[]>> = {
@@ -222,6 +221,7 @@ export function RutaDia({ cliente, usuarioId, tecnico = '', etiqueta = 'Tu ruta'
               const aplazada = !esCancelada && aplazadaEfectiva(p)
               const fuera = aplazada || esCancelada
               const mapa = enlaceMapas(p.direccion)
+              const verMapa = enlaceVerMapa(p.direccion)
               const tel = enlaceTelefono(p.telefono)
               const movil = enlaceTelefono(p.telefono_movil)
               return (
@@ -294,7 +294,9 @@ export function RutaDia({ cliente, usuarioId, tecnico = '', etiqueta = 'Tu ruta'
                         ? <p className="suave pequeno">Salida cerrada: no hay nada que registrar aquí.</p>
                         : <BotonesTrabajo parada={p} anotadas={anotadasDeTrabajo} />
                     )}
-                    {mapa && <a className="boton secundario" href={mapa} target="_blank" rel="noopener noreferrer"><Icono nombre="navegar" />Cómo llegar</a>}
+                    {/* F2: solo enlaces al mapa con la dirección; ni GPS, ni salida/llegada, ni cola. Nunca en canceladas (este bloque no sale). */}
+                    {verMapa && <a className="boton secundario" href={verMapa} target="_blank" rel="noopener noreferrer"><Icono nombre="mapa" />Ver mapa</a>}
+                    {mapa && <a className="boton secundario" href={mapa} target="_blank" rel="noopener noreferrer"><Icono nombre="navegar" />Navegar</a>}
                     {tel && <a className="boton secundario" href={tel}><Icono nombre="telefono" />Llamar</a>}
                     {movil && <a className="boton secundario" href={movil}><Icono nombre="telefono" />{tel ? 'Llamar al móvil' : 'Llamar'}</a>}
                   </div>}

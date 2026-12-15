@@ -12,6 +12,8 @@ En este repositorio solo hay código. Ningún secreto, ningún dato.
   - `objetos\<depósito>\<ruta>`: los ficheros;
   - `indice.tsv`: depósito, ruta, tamaño y sha256 de cada objeto;
   - `depositos.json`: cada depósito con su configuración (público o privado, límites), para recrearlo igual.
+- **Primero la base, después Storage.** El `.7z` con los dos volcados se cifra, se comprueba y se publica en S4 **antes** de bajar nada de Storage. Si Storage va bien, sus objetos se añaden y el mismo `.7z` se publica otra vez (sustituye al de solo la base). Así, si Storage falla o se queda colgado, la copia de la base de esa noche ya está a salvo.
+- **0 depósitos no es «OK»:** si la API no devuelve ningún depósito (clave o proyecto equivocados), cuenta como `Storage FALLIDO`. También falla si un objeto tiene un nombre que no vale como ruta de disco en Windows (`..`, `:`, `?`, `*`…).
 - **Si falla Storage, la base se copia igual.** El registro dice `Storage FALLIDO: <motivo>` y la línea final `OK  copia … · Storage FALLIDO: …`; la tarea termina con **código 2** para que el Programador de tareas la marque como fallida. Si todo va bien, la línea final acaba en `· Storage OK (N objetos)` y el código es 0. Código 1: no se hizo la copia.
 
 ## Instalación en el servidor S4 (una vez)
@@ -43,6 +45,7 @@ En este repositorio solo hay código. Ningún secreto, ningún dato.
 ```powershell
 powershell -ExecutionPolicy Bypass -File copia_nocturna.ps1 -Simular                       # API falsa: 2 depósitos, 4 objetos ficticios
 powershell -ExecutionPolicy Bypass -File copia_nocturna.ps1 -Simular -SimularFalloStorage  # la API falla
+powershell -ExecutionPolicy Bypass -File copia_nocturna.ps1 -Simular -SimularSinDepositos  # la API no devuelve depósitos (código 2)
 ```
 Trabaja en una carpeta temporal (la dice al final), no usa pg_dump, 7-Zip ni ninguna clave, y deja un `.7z` que en realidad es un `.zip` **sin cifrar** con volcados de ceros y los objetos ficticios. La primera debe terminar con código 0 y `SIMULACIÓN · OK … · Storage OK (4 objetos)`; la segunda con código 2, una línea `Storage FALLIDO: Fallo simulado de la API de Storage` y la copia de la base igualmente hecha. Abriendo el `.zip` de la primera, `restaurar_storage.ps1 -Carpeta <storage_…> -SoloComprobar` debe decir `4 objetos en el índice, 0 con problemas`.
 
@@ -111,3 +114,7 @@ Es una copia **para consultar** si la app cae. No sirve para restaurar: para eso
    - programa: `powershell.exe`;
    - argumentos: `-ExecutionPolicy Bypass -File C:\KO-MTO\copia\exportar_semanal.ps1 -Destino "RUTA\DE\EXPORTACION_SEMANAL_KO-MTO"`.
 4. **Prueba:** ejecuta la tarea a mano. En `C:\KO-MTO\copia\registro_exportacion.log` debe salir `OK  semana_… : salidas N, servicios N, vencimientos N`. Abre `vencimientos.csv` con doble clic: las tildes y las columnas tienen que verse bien.
+
+## Nota para quien edite los scripts
+
+Los `.ps1` se guardan en **UTF-8 con BOM**. Windows PowerShell 5.1 lee un fichero sin BOM como ANSI y rompe las tildes, y algunos caracteres (como «→») pueden llegar a cortar una cadena. Si un editor quita el BOM, el script deja de funcionar en el servidor.

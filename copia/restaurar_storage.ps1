@@ -1,4 +1,4 @@
-<#
+﻿<#
 SAT-KO · Restaurar los objetos de Storage (fotos, firmas…) desde una copia nocturna (encargo PC-T, 15/12/2026).
 
 La copia nocturna mete en el .7z una carpeta storage_AAAA-MM-DD_HHMM con:
@@ -40,8 +40,12 @@ function TipoDe([string]$ruta) {
 }
 
 # 1. Comprobación local: todo lo del índice está, con su tamaño y su sha256.
-$indice = Import-Csv -Path (Join-Path $Carpeta 'indice.tsv') -Delimiter "`t" -Encoding UTF8
-$depositos = @(Get-Content -Raw -Path (Join-Path $Carpeta 'depositos.json') | ConvertFrom-Json)
+# @( ): con un solo objeto en el índice, Import-Csv no devuelve una lista (R-049/R-053).
+$indice = @(Import-Csv -Path (Join-Path $Carpeta 'indice.tsv') -Delimiter "`t" -Encoding UTF8)
+# En Windows PowerShell 5.1, ConvertFrom-Json entrega un array JSON como UN solo objeto: dentro de @( ) quedaría una lista
+# de un elemento. Se guarda antes en una variable (R-049/R-053).
+$json = Get-Content -Raw -Encoding UTF8 -Path (Join-Path $Carpeta 'depositos.json') | ConvertFrom-Json
+$depositos = @($json)
 $mal = 0
 foreach ($o in $indice) {
   $f = FicheroDe $o.deposito $o.ruta

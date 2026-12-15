@@ -1,4 +1,4 @@
-<#
+﻿<#
 KO-MTO · Encargo #35 · Copia nocturna cifrada en S4 (postura A, decisión del 01/12/2026).
 
 Hace cada noche, en el servidor S4:
@@ -32,6 +32,7 @@ param(
   # falsos y un .zip sin cifrar en lugar del .7z. Destino y trabajo en una carpeta temporal.
   [switch]$Simular,
   [switch]$SimularFalloStorage,
+  [switch]$SimularSinDepositos,
   # Ruta LOCAL del servidor S4 o ruta UNC (\\servidor\recurso\...). No una unidad mapeada (Y:):
   # la tarea programada corre sin sesión iniciada y no ve las unidades mapeadas.
   [string]$Destino   = '',
@@ -66,7 +67,7 @@ function ConfigurarStorage {
   Write-Output 'Storage: escribe la URL del proyecto de Supabase (https://<proyecto>.supabase.co).'
   $url = (Read-Host 'URL del proyecto').Trim().TrimEnd('/')
   if ($url -notmatch '^https://[a-z0-9-]+\.supabase\.co$') { throw 'La URL no tiene la forma https://<proyecto>.supabase.co' }
-  Write-Output 'Pega la clave service_role (Project Settings → API keys). No se muestra.'
+  Write-Output 'Pega la clave service_role (Project Settings > API keys). No se muestra.'
   $k = Read-Host -AsSecureString 'Clave service_role'
   [System.Management.Automation.PSCredential]::new($url, $k) | Export-Clixml -Path $storageXml
   Write-Output "Guardada cifrada (DPAPI) en $storageXml."
@@ -92,9 +93,9 @@ function Leer([string]$ruta) {
 
 # ── Storage ─────────────────────────────────────────────────────────────────────────────────────────
 # API REST de Storage de Supabase con la clave service_role (ve también los depósitos privados, p. ej. firmas):
-#   GET  /storage/v1/bucket                       → depósitos
-#   POST /storage/v1/object/list/<depósito>       → contenido de una carpeta (paginado; las carpetas vienen sin id)
-#   GET  /storage/v1/object/<depósito>/<ruta>     → el objeto
+#   GET  /storage/v1/bucket                       : depósitos
+#   POST /storage/v1/object/list/<depósito>       : contenido de una carpeta (paginado; las carpetas vienen sin id)
+#   GET  /storage/v1/object/<depósito>/<ruta>     : el objeto
 # En -Simular, las mismas llamadas las contesta una API falsa en memoria con datos ficticios.
 $script:Falsa = @{
   depositos = @(
@@ -110,10 +111,10 @@ $script:Falsa = @{
 function RutaApi([string]$ruta) { ($ruta -split '/' | ForEach-Object { [System.Uri]::EscapeDataString($_) }) -join '/' }
 
 function ListarDepositos($api) {
-  if ($Simular) { if ($SimularFalloStorage) { throw 'Fallo simulado de la API de Storage' }; return $script:Falsa.depositos }
+  if ($Simular) { if ($SimularFalloStorage) { throw 'Fallo simulado de la API de Storage' }; if ($SimularSinDepositos) { return @() }; return $script:Falsa.depositos }
   # En Windows PowerShell 5.1 Invoke-RestMethod entrega un array JSON como UN solo objeto: se guarda en una
   # variable antes de @() para que salga elemento a elemento.
-  $r = Invoke-RestMethod -Method Get -Uri "$($api.Url)/storage/v1/bucket" -Headers $api.Cabeceras
+  $r = Invoke-RestMethod -Method Get -Uri "$($api.Url)/storage/v1/bucket" -Headers $api.Cabeceras -TimeoutSec 120
   @($r)
 }
 
@@ -130,7 +131,7 @@ function ListarCarpeta($api, [string]$deposito, [string]$prefijo, [int]$desde) {
   }
   $cuerpo = @{ prefix = $prefijo; limit = 1000; offset = $desde; sortBy = @{ column = 'name'; order = 'asc' } } | ConvertTo-Json
   $r = Invoke-RestMethod -Method Post -Uri "$($api.Url)/storage/v1/object/list/$(RutaApi $deposito)" -Headers $api.Cabeceras `
-      -ContentType 'application/json' -Body $cuerpo
+      -ContentType 'application/json' -Body $cuerpo -TimeoutSec 120
   @($r)
 }
 
@@ -138,7 +139,7 @@ function BajarObjeto($api, [string]$deposito, [string]$ruta, [string]$fichero) {
   New-Item -ItemType Directory -Force -Path (Split-Path $fichero -Parent) | Out-Null
   if ($Simular) { [System.IO.File]::WriteAllText($fichero, $script:Falsa.objetos[$deposito][$ruta]); return }
   Invoke-WebRequest -Method Get -Uri "$($api.Url)/storage/v1/object/$(RutaApi $deposito)/$(RutaApi $ruta)" -Headers $api.Cabeceras `
-    -OutFile $fichero -UseBasicParsing | Out-Null
+    -OutFile $fichero -UseBasicParsing -TimeoutSec 600 | Out-Null
 }
 
 function ObjetosDe($api, [string]$deposito, [string]$prefijo) {
@@ -167,7 +168,9 @@ function CopiarStorage([string]$carpeta) {
   New-Item -ItemType Directory -Force -Path $carpeta | Out-Null
   $indice = [System.Collections.Generic.List[string]]::new()
   $indice.Add("deposito`truta`ttamano`tsha256")
-  $depositos = ListarDepositos $api
+  $depositos = @(ListarDepositos $api)
+  # R-049/R-053: 0 depósitos no es «OK»: casi siempre es una clave sin permisos o el proyecto equivocado.
+  if ($depositos.Count -eq 0) { throw 'La API de Storage no devuelve ningún depósito (¿clave o proyecto equivocados?)' }
   # Configuración de cada depósito, para recrearlos igual al restaurar (restaurar_storage.ps1).
   @($depositos | ForEach-Object { @{ id = $_.id; name = $_.name; public = [bool]$_.public
       file_size_limit = $_.file_size_limit; allowed_mime_types = $_.allowed_mime_types } }) |
@@ -175,6 +178,11 @@ function CopiarStorage([string]$carpeta) {
   $n = 0
   foreach ($d in $depositos) {
     foreach ($ruta in @(ObjetosDe $api $d.id '')) {
+      # Revisión de #470: la ruta del objeto se usa como ruta de disco. Nada de «..», «.» ni caracteres que Windows no
+      # admite: si aparece uno, falla Storage entero (la base ya está copiada) y lo dice.
+      foreach ($seg in @($d.id) + ($ruta -split '/')) {
+        if ($seg -eq '' -or $seg -eq '.' -or $seg -eq '..' -or $seg -match '[\\:*?"<>|]') { throw "Nombre de objeto no admitido: $($d.id)/$ruta" }
+      }
       $fichero = Join-Path (Join-Path $carpeta 'objetos') (Join-Path $d.id ($ruta -replace '/', [System.IO.Path]::DirectorySeparatorChar))
       BajarObjeto $api $d.id $ruta $fichero
       $h = (Get-FileHash -Algorithm SHA256 -Path $fichero).Hash.ToLowerInvariant()
@@ -185,6 +193,29 @@ function CopiarStorage([string]$carpeta) {
   }
   $indice | Set-Content -Path (Join-Path $carpeta 'indice.tsv') -Encoding UTF8
   $n
+}
+
+# Cifra en local (AES-256, nombres de fichero también cifrados) y lo comprueba. En -Simular: un .zip normal, sin clave.
+function Empaquetar([string[]]$rutas) {
+  if (Test-Path $local) { Remove-Item $local -Force }
+  if ($Simular) {
+    Compress-Archive -Path $rutas -DestinationPath ($local + '.zip') -Force
+    Move-Item ($local + '.zip') $local -Force
+    return
+  }
+  & $SieteZip a -t7z -mhe=on -mx=5 "-p$(Leer $claveXml)" $local @rutas | Out-Null
+  if ($LASTEXITCODE -ne 0) { throw "7-Zip terminó con código $LASTEXITCODE" }
+  & $SieteZip t "-p$(Leer $claveXml)" $local | Out-Null
+  if ($LASTEXITCODE -ne 0) { throw "La copia cifrada no pasa la comprobación de 7-Zip" }
+}
+
+# Publicación en S4: primero con un nombre fuera del patrón de rotación; solo cuando la copia está entera (mismo tamaño)
+# recibe su nombre definitivo (sustituye a la anterior de la misma ejecución). Una copia a medias nunca cuenta como
+# «última del mes» ni puede provocar que se borre una buena.
+function Publicar {
+  Copy-Item $local $subiendo -Force
+  if ((Get-Item $subiendo).Length -ne (Get-Item $local).Length) { throw 'La copia en S4 no está completa' }
+  Move-Item $subiendo $cifrado -Force
 }
 
 $volcado = $null; $volcadoAuth = $null; $local = $null; $subiendo = $null; $carpetaStorage = $null; $estadoStorage = ''
@@ -231,36 +262,22 @@ try {
   $tam = (Get-Item $volcado).Length
   if ($tam -lt 1024) { throw "Volcado demasiado pequeño ($tam bytes)" }
 
-  # 1b. Storage. Un fallo aquí NO para la copia de la base: se anota y se sigue.
-  $aComprimir = @($volcado, $volcadoAuth)
+  # 2. La BASE primero (R-049/R-053): se cifra, se comprueba y se publica en S4 antes de tocar Storage. Si después Storage
+  #    falla o se queda colgado, la copia de la base de esta noche ya está a salvo.
+  Empaquetar @($volcado, $volcadoAuth)
+  Publicar
+
+  # 3. Storage. Si va bien, sus objetos se AÑADEN al mismo .7z (mismo nombre, misma clave) y se publica de nuevo,
+  #    sustituyendo al de solo la base. Un fallo aquí no toca la copia ya publicada: se anota y se sigue.
   try {
     $nObjetos = CopiarStorage $carpetaStorage
+    Empaquetar @($volcado, $volcadoAuth, $carpetaStorage)
+    Publicar
     $estadoStorage = "Storage OK ($nObjetos objetos)"
-    $aComprimir += $carpetaStorage
   } catch {
     $estadoStorage = "Storage FALLIDO: $($_.Exception.Message)"
     Anotar $estadoStorage
-    if (Test-Path $carpetaStorage) { Remove-Item $carpetaStorage -Recurse -Force }
   }
-
-  # 2. Cifrado AES-256 en local (nombres de fichero también cifrados) y comprobación.
-  if ($Simular) {
-    # Sin 7-Zip ni clave: un .zip normal con el mismo contenido, solo para comprobar el recorrido.
-    Compress-Archive -Path $aComprimir -DestinationPath ($local + '.zip') -Force
-    Move-Item ($local + '.zip') $local -Force
-  } else {
-    & $SieteZip a -t7z -mhe=on -mx=5 "-p$(Leer $claveXml)" $local @aComprimir | Out-Null
-    if ($LASTEXITCODE -ne 0) { throw "7-Zip terminó con código $LASTEXITCODE" }
-    & $SieteZip t "-p$(Leer $claveXml)" $local | Out-Null
-    if ($LASTEXITCODE -ne 0) { throw "La copia cifrada no pasa la comprobación de 7-Zip" }
-  }
-
-  # 3. Publicación en S4: primero con un nombre fuera del patrón de rotación; solo cuando la
-  #    copia está entera (mismo tamaño) recibe su nombre definitivo. Una copia a medias nunca
-  #    cuenta como «última del mes» ni puede provocar que se borre una buena.
-  Copy-Item $local $subiendo -Force
-  if ((Get-Item $subiendo).Length -ne (Get-Item $local).Length) { throw 'La copia en S4 no está completa' }
-  Move-Item $subiendo $cifrado
 
   # 4. Rotación: últimos $DiasGuardar días + la más reciente de cada mes
   $copias = Get-ChildItem -Path $Destino -Filter 'ko-mto_*.7z' | Sort-Object Name

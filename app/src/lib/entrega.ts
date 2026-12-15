@@ -2,6 +2,7 @@
 // trabajo (servicio REALIZADO o PARCIAL). Ambas cosas se anotan en la cola del móvil
 // (trabajo_entregar y trabajo_registrar_resultado). El ajuste de alcance, en cambio, solo con
 // cobertura: llamada directa a fn_trabajo_alcance_ajustar (no está en la cola).
+import { nombreTipo } from './tiposTrabajo'
 import type { SupabaseClient } from '@supabase/supabase-js'
 import { cargarTrabajo, type TrabajoRecogida } from './recogida'
 
@@ -98,6 +99,8 @@ export function textoResultado(t: Pick<TrabajoEntrega, 'tipo' | 'pendientes' | '
     return { boton: 'Anotar servicio parcial', linea: `No renueva el vencimiento del plan${faltan}.` }
   }
   if (t.tipo === 'REPARACION') return { boton: 'Dar el servicio por realizado', linea: 'Es una reparación: no cambia el vencimiento del plan.' }
+  // Solo el mantenimiento renueva el vencimiento: los otros tipos (migración 190000) no entran en ese circuito.
+  if (t.tipo !== 'MANTENIMIENTO') return { boton: 'Dar el servicio por realizado', linea: `Es ${nombreTipo(t.tipo).toLowerCase()}: no cambia el vencimiento del plan.` }
   const f = t.fecha_ultimo_terminado
   const dia = f ? ` (${f.slice(8, 10)}/${f.slice(5, 7)}/${f.slice(0, 4)})` : ''
   return { boton: 'Dar el servicio por realizado', linea: `Renueva el vencimiento del plan desde el día en que se terminó el último equipo${dia}.` }

@@ -7,6 +7,7 @@ import { App } from '../App'
 import { clienteFalso } from '../pruebas/clienteFalso'
 import { leerCatalogoTipos, nombreTipo } from '../lib/tiposTrabajo'
 import { textoEnMarcha } from '../lib/enMarcha'
+import { cargarTrabajo } from '../lib/recogida'
 import { TrabajosDelPlan } from '../componentes/TrabajosDelPlan'
 
 const configOk = { ok: true as const, url: 'https://ejemplo.supabase.co', clave: 'sb_publishable_ficticia' }
@@ -99,5 +100,15 @@ describe('Otros rótulos de tipo', () => {
     render(<TrabajosDelPlan cliente={f.cliente} planId="9001-01-01" />)
     expect(await screen.findByText(/Incidencia 5/)).toBeInTheDocument()
     expect(screen.queryByText(/INC 5/)).toBeNull()
+  })
+})
+
+describe('Recogida: el tipo real del trabajo', () => {
+  it('cargarTrabajo conserva el tipo (no convierte todo lo que no es reparación en mantenimiento) y, sin el dato, es mantenimiento', async () => {
+    const vista = (tipo?: string) => ({ trabajo_id: 5, plan_id: '9001-01-01', ...(tipo ? { tipo } : {}), estado: 'ABIERTO', nivel_detalle: 'CANTIDAD', alcance_vigente: 1, identificados: 0, sin_identificar: 1 })
+    const de = async (v: object) => (await cargarTrabajo(clienteFalso({ tablas: { v_trabajos_progreso: [v], trabajo_equipos: [], planes: [], trabajos: [] } }).cliente, 5))!.tipo
+    expect(await de(vista('FAB'))).toBe('FAB')
+    expect(await de(vista('REPARACION'))).toBe('REPARACION')
+    expect(await de(vista())).toBe('MANTENIMIENTO')
   })
 })

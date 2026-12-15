@@ -24,7 +24,8 @@ export type FilaEquipos = {
 export type TrabajoRecogida = {
   trabajo_id: number
   plan_id: string
-  tipo: 'MANTENIMIENTO' | 'REPARACION'
+  /** `trabajos.tipo` tal cual (MANTENIMIENTO, REPARACION o el código del tipo nuevo); sin el dato (vista anterior) se trata como mantenimiento. */
+  tipo: string
   estado: string
   nivel_detalle: NivelDetalle
   alcance: number | null
@@ -105,7 +106,7 @@ export async function cargarTrabajo(cliente: SupabaseClient, trabajoId: number):
   const p = comprobar(await cliente.from('v_trabajos_progreso')
     .select('trabajo_id, plan_id, tipo, estado, nivel_detalle, alcance_vigente, identificados, sin_identificar')
     .eq('trabajo_id', trabajoId).maybeSingle()) as {
-      trabajo_id: number; plan_id: string; tipo?: 'MANTENIMIENTO' | 'REPARACION'; estado: string; nivel_detalle: NivelDetalle
+      trabajo_id: number; plan_id: string; tipo?: string; estado: string; nivel_detalle: NivelDetalle
       alcance_vigente: number | null; identificados: number; sin_identificar: number
     } | null
   if (!p) return null
@@ -124,7 +125,7 @@ export async function cargarTrabajo(cliente: SupabaseClient, trabajoId: number):
   return {
     trabajo_id: p.trabajo_id,
     plan_id: p.plan_id,
-    tipo: p.tipo === 'REPARACION' ? 'REPARACION' : 'MANTENIMIENTO',
+    tipo: p.tipo || 'MANTENIMIENTO',
     estado: p.estado,
     nivel_detalle: p.nivel_detalle,
     alcance: p.alcance_vigente,

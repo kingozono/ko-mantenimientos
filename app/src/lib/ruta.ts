@@ -38,6 +38,9 @@ export type Parada = {
   /** Aplazamiento con motivo (#235). */
   aplazada_motivo?: string | null
   aplazada_notas?: string | null
+  /** F1 (#310): cancelada por la oficina (no cambia «confirmacion»). Una parada cancelada no es una visita vigente: no es
+   *  pendiente ni se puede registrar. Sin el campo (copia antigua o base sin la migración 070000) = no consta cancelada. */
+  cancelada_en?: string | null
 }
 
 export type TrabajoParada = { id: number; tipo: 'MANTENIMIENTO' | 'REPARACION'; progreso?: ProgresoParada }
@@ -117,7 +120,7 @@ export type Ruta = {
 type FilaParada = {
   id: number; salida_id: number; orden: number; plan_id: string; trabajo_id: number | null; accion: Accion
   confirmacion: Parada['confirmacion']; cita_hora: string | null; notas: string | null
-  aplazada_motivo?: string | null; aplazada_notas?: string | null
+  aplazada_motivo?: string | null; aplazada_notas?: string | null; cancelada_en?: string | null
   planes: {
     descripcion_equipos: string | null
     centros: {
@@ -157,19 +160,33 @@ function comprobar<T>(r: { data: T | null; error: { message: string } | null }):
   return (r.data ?? []) as T
 }
 
+/** Solo la ausencia de la columna de #310 indica la base anterior a 070000; no oculta otros errores. */
+export function faltaCanceladaEn(error: { code?: string; message: string } | null): boolean {
+  return error?.code === '42703' && /\bcancelada_en\b/.test(error.message)
+}
+
 export async function cargarRuta(cliente: SupabaseClient, tecnicoId: string, fecha: string): Promise<Ruta> {
   const salidas = comprobar(await cliente.from('salidas').select('id, estado, notas')
     .eq('tecnico_id', tecnicoId).eq('fecha', fecha).neq('estado', 'ANULADA').order('id')) as Ruta['salidas']
   if (salidas.length === 0) return { fecha, salidas, paradas: [], leida_en: new Date().toISOString() }
 
-  const leerParadas = (conMotivo: boolean) => cliente.from('paradas')
+  // Columnas opcionales según la versión de la base: los motivos de aplazamiento (#235) y `cancelada_en` (#310, 070000).
+  // Solo la ausencia de esas columnas se tolera; cualquier otro error se propaga.
+  const leerParadas = (conMotivo: boolean, conCancelada: boolean) => cliente.from('paradas')
     .select('id, salida_id, orden, plan_id, trabajo_id, accion, confirmacion, cita_hora, notas, ' +
-      (conMotivo ? 'aplazada_motivo, aplazada_notas, ' : '') +
+      (conMotivo ? 'aplazada_motivo, aplazada_notas, ' : '') + (conCancelada ? 'cancelada_en, ' : '') +
       'planes(descripcion_equipos, centros(id, nombre, direccion, codigo_postal, poblacion, provincia, telefono, telefono_movil, contacto, ubicacion_equipos, horario, comentario_tecnico, clientes(nombre)))')
     .in('salida_id', salidas.map((s) => s.id)).order('salida_id').order('orden')
-  const conMotivo = await leerParadas(true)
-  const posponerDisponible = !faltanColumnasPosponer(conMotivo.error)
-  const filas = comprobar(posponerDisponible ? conMotivo : await leerParadas(false)) as unknown as FilaParada[]
+  let conMotivo = true, conCancelada = true
+  let lectura = await leerParadas(conMotivo, conCancelada)
+  while (lectura.error) {
+    if (conCancelada && faltaCanceladaEn(lectura.error)) conCancelada = false
+    else if (conMotivo && faltanColumnasPosponer(lectura.error)) conMotivo = false
+    else break
+    lectura = await leerParadas(conMotivo, conCancelada)
+  }
+  const posponerDisponible = conMotivo
+  const filas = comprobar(lectura) as unknown as FilaParada[]
 
   const centros = [...new Set(filas.map((f) => f.planes?.centros?.id).filter((x): x is number => x != null))]
   const correcciones = centros.length
@@ -203,7 +220,7 @@ export async function cargarRuta(cliente: SupabaseClient, tecnicoId: string, fec
       return {
         id: f.id, salida_id: f.salida_id, orden: f.orden, plan_id: f.plan_id, trabajo_id: f.trabajo_id, accion: f.accion,
         confirmacion: f.confirmacion, cita_hora: f.cita_hora, notas: f.notas,
-        aplazada_motivo: f.aplazada_motivo ?? null, aplazada_notas: f.aplazada_notas ?? null,
+        aplazada_motivo: f.aplazada_motivo ?? null, aplazada_notas: f.aplazada_notas ?? null, cancelada_en: f.cancelada_en ?? null,
         cliente: c?.clientes?.nombre ?? '', centro: c?.nombre ?? '',
         direccion: lineaDireccion({ direccion: valor('direccion'), codigo_postal: valor('codigo_postal'),
           poblacion: valor('poblacion'), provincia: valor('provincia') }),

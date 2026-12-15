@@ -1,18 +1,7 @@
 -- Vuelta atrás de 20261215210000_recibir_trabajo_en_centro.sql (BD-14). No se ejecuta sola: no está en migrations/.
--- SE NIEGA si ya hay equipos recibidos en el taller por un trabajo que se hace en el centro, o transportes de entrada de equipos
--- de esos trabajos: el bloqueo que se repone los dejaría sin sentido. No cambia ni borra datos.
+-- No se niega nunca por tener datos (16/12/2026): solo repone las funciones; los equipos ya recibidos y los transportes ya previstos se quedan como están
+-- (el bloqueo repuesto solo impide recibir o prever más equipos de trabajos del centro). No cambia ni borra datos.
 -- Repone fn_trabajo_recibir y fn_transporte_prever a su definición anterior (la de main en b9ee265).
-do $$
-declare n bigint;
-begin
-  select count(*) into n from public.transportes t join public.trabajos w on w.id = t.trabajo_id
-   where t.sentido = 'ENTRADA' and t.contenido = 'EQUIPOS' and w.donde_se_hace <> 'TALLER';
-  if n > 0 then raise exception 'No se puede volver atrás: hay % transportes de entrada de equipos de trabajos del centro', n; end if;
-  select count(*) into n from public.eventos e join public.trabajos w on w.id = (e.datos ->> 'trabajo_id')::bigint
-   where e.tipo = 'trabajo_recibir' and w.donde_se_hace <> 'TALLER';
-  if n > 0 then raise exception 'No se puede volver atrás: hay % recepciones en el taller de equipos de trabajos del centro', n; end if;
-end $$;
-
 CREATE OR REPLACE FUNCTION public.fn_trabajo_recibir(p_clave uuid, p_trabajo_equipo_id bigint, p_cantidad integer, p_origen_entrada text, p_notas text, p_autor uuid DEFAULT NULL::uuid, p_origen text DEFAULT 'OFICINA'::text)
  RETURNS bigint
  LANGUAGE plpgsql

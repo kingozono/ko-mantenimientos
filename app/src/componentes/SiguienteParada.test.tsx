@@ -20,11 +20,18 @@ describe('SiguienteParada', () => {
     expect(screen.getByRole('link', { name: /Llamar$/ }).getAttribute('href')).toBe('tel:000000001')
     expect(screen.getByRole('link', { name: 'Llamar al móvil' }).getAttribute('href')).toBe('tel:055000001')
     expect(screen.queryAllByRole('button')).toHaveLength(0)       // abrir el mapa es un enlace: no anota nada
+    for (const nombre of ['Ver mapa', 'Navegar']) {
+      const a = screen.getByRole('link', { name: nombre })
+      expect(a.getAttribute('target')).toBe('_blank')
+      expect(a.getAttribute('rel')).toBe('noopener noreferrer')   // P2 de #456
+    }
   })
   it('sin dirección no salen Ver mapa ni Navegar', () => {
     ver([par(1, 1), par(2, 2, { direccion: '  ' })])
     expect(screen.getByRole('region', { name: 'Siguiente parada' })).toBeTruthy()
     expect(screen.queryByRole('link', { name: /Ver mapa|Navegar/ })).toBeNull()
+    expect(screen.queryByText(/Ver mapa|Navegar/)).toBeNull()      // P2 de #456: tampoco el texto
+    expect(screen.queryByRole('button', { name: /Ver mapa|Navegar/ })).toBeNull()
   })
   it('una parada cancelada no es la siguiente: los mapas son los de la siguiente vigente', () => {
     ver([par(1, 1), par(2, 2, { cancelada_en: '2026-12-14T08:00:00Z', direccion: 'Calle Cancelada, 2' } as Partial<Parada>), par(3, 3)])

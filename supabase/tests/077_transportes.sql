@@ -7,7 +7,7 @@
 -- Solo datos ficticios 9001. Los dos casos simultáneos están en scripts/ensayo_concurrencia.py (E6 y E7).
 begin;
 create extension if not exists pgtap with schema extensions;
-select plan(95);
+select plan(107);
 
 insert into auth.users (id) values ('00000000-0000-0000-0000-0000000077a0'), ('00000000-0000-0000-0000-0000000077a1'),
   ('00000000-0000-0000-0000-0000000077a2'), ('00000000-0000-0000-0000-0000000077a3');
@@ -223,6 +223,37 @@ select pg_temp.ej('k6b', $$select public.fn_transporte_enviar(pg_temp.k(87), pg_
 select pg_temp.ej('k6c', $$select public.fn_transporte_llegada(pg_temp.k(88), pg_temp.tid(86), current_date - 1)$$);
 reset role;
 
+-- L. R-036 (15/12): P1 salida con fecha futura, para todo contenido · P2 filas ajenas o inexistentes en la llegada de una entrada
+-- T10 mantenimiento en taller (plan 05) con 3 equipos EN_CLIENTE y 1 TERMINADO
+reset role;
+insert into public.trabajos (plan_id, tipo, donde_se_hace, tecnico_id) values ('9001-05-01', 'MANTENIMIENTO', 'TALLER', null);
+insert into tj select 10, id from public.trabajos where id > (select max(id) from tj);
+insert into public.trabajo_equipos (trabajo_id, cantidad, situacion, terminado_en) values
+  (pg_temp.tj(10), 1, 'EN_CLIENTE', null), (pg_temp.tj(10), 1, 'EN_CLIENTE', null), (pg_temp.tj(10), 1, 'EN_CLIENTE', null),
+  (pg_temp.tj(10), 1, 'TERMINADO', current_date);
+create function pg_temp.fl(t int, n int) returns bigint language sql security definer set search_path = '' as $$
+  select id from (select id, row_number() over (order by id) rn from public.trabajo_equipos where trabajo_id = pg_temp.tj(t)) q where rn = n $$;
+select pg_temp.como('1'); set local role authenticated;
+-- P1: piezas por agencia, piezas en persona y equipos en persona con salida a hoy + 400 días
+select pg_temp.ej('l1', format($$select public.fn_transporte_prever(pg_temp.k(95), %s, 'SALIDA', 'AGENCIA_NUESTRA', null, null, 1, null, 'Pieza ficticia', null, 'PIEZAS')$$, pg_temp.tj(10)));
+select pg_temp.ej('l2', $$select public.fn_transporte_enviar(pg_temp.k(96), pg_temp.tid(95), current_date + 400)$$);
+select pg_temp.ej('l3', format($$select public.fn_transporte_prever(pg_temp.k(97), %s, 'SALIDA', 'CLIENTE_EN_PERSONA', null, null, 1, null, 'Pieza ficticia', null, 'PIEZAS')$$, pg_temp.tj(10)));
+select pg_temp.ej('l4', $$select public.fn_transporte_enviar(pg_temp.k(98), pg_temp.tid(97), current_date + 400)$$);
+select pg_temp.ej('l5', format($$select public.fn_transporte_prever(pg_temp.k(99), %s, 'SALIDA', 'CLIENTE_EN_PERSONA', null, null, 1, null, null, null, 'EQUIPOS')$$, pg_temp.tj(10)));
+select pg_temp.ej('l6', $$select public.fn_transporte_enviar(pg_temp.k(100), pg_temp.tid(99), current_date + 1)$$);
+-- control positivo: la misma salida con la fecha de hoy se acepta (y queda EN_CAMINO, no bloqueada)
+select pg_temp.ej('l7', $$select public.fn_transporte_enviar(pg_temp.k(101), pg_temp.tid(95), current_date)$$);
+select pg_temp.ej('l8', $$select public.fn_transporte_llegada(pg_temp.k(102), pg_temp.tid(95), current_date)$$);
+-- P2: entrada de 3 equipos; filas con una ajena (de T9) y una inexistente
+select pg_temp.ej('l9', format($$select public.fn_transporte_prever(pg_temp.k(103), %s, 'ENTRADA', 'AGENCIA_NUESTRA', null, null, 3, null, null)$$, pg_temp.tj(10)));
+select pg_temp.ej('l10', format($$select public.fn_transporte_llegada(pg_temp.k(104), pg_temp.tid(103), current_date, array[%s, %s, %s, 7000001]::bigint[])$$,
+  pg_temp.fl(10, 1), pg_temp.fl(10, 2), pg_temp.fl(9, 1)));
+select pg_temp.ej('l11', format($$select public.fn_transporte_llegada(pg_temp.k(105), pg_temp.tid(103), current_date, array[%s, 7000001]::bigint[])$$, pg_temp.fl(10, 1)));
+select pg_temp.ej('l12', format($$select public.fn_transporte_llegada(pg_temp.k(106), pg_temp.tid(103), current_date, array[%s, %s]::bigint[])$$, pg_temp.fl(10, 1), pg_temp.fl(9, 1)));
+-- control positivo: con dos filas propias entran esas dos y la tercera sigue en el cliente
+select pg_temp.ej('l13', format($$select public.fn_transporte_llegada(pg_temp.k(107), pg_temp.tid(103), current_date, array[%s, %s]::bigint[])$$, pg_temp.fl(10, 1), pg_temp.fl(10, 2)));
+reset role;
+
 -- ===== Resultados =====
 -- A
 select alike((select v from r where caso = 'a1'), 'ok:%', 'A1. prever la entrada por agencia nuestra devuelve el id');
@@ -347,6 +378,22 @@ select alike((select v from r where caso = 'k5'), 'error:Falta la fecha de salid
 select alike((select v from r where caso = 'k6c'), 'error:La llegada (%) no puede ser anterior a la salida (%)', 'K6. llegada anterior a la salida');
 select is((select count(*)::int from r where caso like 'k%' and (v like '%violates%' or v like '%null value%' or v like '%check constraint%')), 0,
   'K7. ningún error de estos casos es un mensaje en bruto de PostgreSQL');
+-- L (R-036)
+select alike((select v from r where caso = 'l2'), 'error:La fecha de salida (%) no puede ser posterior a hoy (%)', 'L1. P1: un envío de piezas por agencia con salida a hoy + 400 días se rechaza');
+select is((select estado || '|' || coalesce(fecha_salida::text, '-') from public.transportes where id = pg_temp.tid(95)) , 'RECIBIDO|' || current_date, 'L2. …control positivo: el mismo envío con la salida de hoy se acepta y, con la llegada de hoy, queda RECIBIDO (no queda bloqueado)');
+select is((select v from r where caso = 'l7') || '|' || (select v from r where caso = 'l8'), 'ok:0|ok:0', 'L3. …cada paso (salida de hoy y llegada de hoy) se confirma con 0 unidades');
+select alike((select v from r where caso = 'l4'), 'error:La fecha de salida (%) no puede ser posterior a hoy (%)', 'L4. P1: un envío de piezas EN PERSONA con salida futura se rechaza');
+select is((select estado || '|' || coalesce(fecha_salida::text, '-') || '|' || coalesce(fecha_llegada::text, '-') from public.transportes where id = pg_temp.tid(97)), 'PREVISTO|-|-',
+  'L5. …y no queda RECIBIDO en el futuro: el transporte sigue PREVISTO sin fechas');
+select alike((select v from r where caso = 'l6'), 'error:La fecha de salida (%) no puede ser posterior a hoy (%)', 'L6. P1: el contenido EQUIPOS en persona con salida de mañana también se rechaza');
+select is((select estado || '|' || coalesce(fecha_salida::text, '-') from public.transportes where id = pg_temp.tid(99)) || '|' || (select situacion from public.trabajo_equipos where id = pg_temp.fl(10, 4)), 'PREVISTO|-|TERMINADO',
+  'L7. …sin tocar el equipo entregable: sigue TERMINADO');
+select alike((select v from r where caso = 'l10'), 'error:Hay filas que no son de este trabajo o no existen: %7000001%', 'L8. P2: filas ajena e inexistente → error que nombra la inexistente');
+select ok((select v from r where caso = 'l10') like '%' || pg_temp.fl(9, 1)::text || '%', 'L9. …y también nombra la fila ajena');
+select alike((select v from r where caso = 'l11'), 'error:Hay filas que no son de este trabajo o no existen: 7000001', 'L10. P2: una fila válida y una inexistente → se rechaza la inexistente, nombrada');
+select alike((select v from r where caso = 'l12'), 'error:Hay filas que no son de este trabajo o no existen: ' || pg_temp.fl(9, 1)::text, 'L11. P2: una fila válida y una de otro trabajo → se rechaza la ajena, nombrada');
+select is((select v from r where caso = 'l13') || '|' || pg_temp.sit(10), 'ok:2|EN_TALLERx1,EN_TALLERx1,EN_CLIENTEx1,TERMINADOx1',
+  'L12. control positivo: con dos filas propias entran esas dos y la tercera sigue en el cliente; los rechazos anteriores no dejaron nada a medias');
 -- Esquema y trazabilidad
 select is((select count(*)::int from pg_proc where pronamespace = 'public'::regnamespace and proname like 'fn\_transporte\_%'
            and not (prosecdef or proname in ('fn_transporte_rol', 'fn_transporte_misma_peticion', 'fn_transporte_origen_entrada'))), 0,

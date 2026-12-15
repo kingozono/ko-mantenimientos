@@ -171,7 +171,7 @@ create function public.fn_transporte_enviar(
   p_clave uuid, p_transporte_id bigint, p_fecha date, p_filas bigint[] default null, p_seguimiento text default null)
 returns integer language plpgsql security definer set search_path = '' as $$
 declare v_autor uuid; v_prev text; v_t public.transportes; v_n integer; v_ids bigint[]; v_args jsonb;
-  v_k uuid := md5(p_clave::text || ':entrega')::uuid;
+  v_k uuid := md5(p_clave::text || ':entrega')::uuid; v_hoy date := (now() at time zone 'Europe/Madrid')::date;
 begin
   v_autor := public.fn_transporte_rol();
   if p_clave is null then raise exception 'Falta la clave de la operación'; end if;
@@ -185,6 +185,9 @@ begin
   select * into v_t from public.transportes where id = p_transporte_id for update;
   if not found then raise exception 'El transporte % no existe', p_transporte_id; end if;
   if p_fecha is null then raise exception 'Falta la fecha de salida'; end if;
+  -- Para TODO contenido (R-036 P1): una salida futura dejaba el envío por agencia bloqueado (la llegada de hoy se rechaza y no se anula)
+  -- y el de en persona recibido en el futuro.
+  if p_fecha > v_hoy then raise exception 'La fecha de salida (%) no puede ser posterior a hoy (%)', p_fecha, v_hoy; end if;
   if v_t.sentido <> 'SALIDA' then raise exception 'El transporte % es de entrada, no de salida', v_t.id; end if;
   if v_t.estado <> 'PREVISTO' then raise exception 'El transporte % ya no está previsto (estado %)', v_t.id, v_t.estado; end if;
   if v_t.contenido = 'PIEZAS' then
@@ -252,6 +255,15 @@ begin
   else
     if v_t.estado not in ('PREVISTO', 'EN_CAMINO') then
       raise exception 'El transporte % no está pendiente de llegar (estado %)', v_t.id, v_t.estado;
+    end if;
+    -- R-036 P2: las filas indicadas tienen que ser de este trabajo; antes las ajenas o inexistentes se ignoraban sin avisar.
+    if p_filas is not null and exists (
+      select 1 from unnest(p_filas) f(id)
+      where f.id is null or not exists (select 1 from public.trabajo_equipos te where te.id = f.id and te.trabajo_id = v_t.trabajo_id)) then
+      raise exception 'Hay filas que no son de este trabajo o no existen: %',
+        (select string_agg(coalesce(f.id::text, 'vacía'), ', ' order by f.id)
+           from unnest(p_filas) f(id)
+          where f.id is null or not exists (select 1 from public.trabajo_equipos te where te.id = f.id and te.trabajo_id = v_t.trabajo_id));
     end if;
     v_origen := public.fn_transporte_origen_entrada(v_t.medio);
     v_nota := case when v_t.medio = 'TECNICO' then 'Lo trae el técnico. ' else '' end || coalesce(v_t.notas, 'Transporte ' || v_t.id);

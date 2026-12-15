@@ -46,7 +46,11 @@ describe('Ruta del día', () => {
       const nav = within(p1).getByRole('link', { name: 'Navegar' })
       expect(ver).toHaveAttribute('href', `https://www.google.com/maps/search/?api=1&query=${DIR}`)
       expect(nav).toHaveAttribute('href', `https://www.google.com/maps/dir/?api=1&destination=${DIR}`)
-      for (const a of [ver, nav]) { expect(a.getAttribute('href')).not.toMatch(/key=|origin=|@-?\d/); expect(a).toHaveAttribute('target', '_blank') }
+      for (const a of [ver, nav]) {
+        expect(a.getAttribute('href')).not.toMatch(/key=|origin=|@-?\d/)
+        expect(a).toHaveAttribute('target', '_blank')
+        expect(a).toHaveAttribute('rel', 'noopener noreferrer')      // P2 de #456: la pestaña del mapa no recibe window.opener ni el referrer
+      }
     })
     it('pulsarlos no anota nada en la cola ni llama al servidor', async () => {
       const almacen = new AlmacenMemoria()
@@ -75,6 +79,8 @@ describe('Ruta del día', () => {
       const p1 = paradas()[0]
       expect(p1).toHaveTextContent('Sin dirección: llama a la oficina')
       expect(within(p1).queryByRole('link', { name: /Ver mapa|Navegar/ })).toBeNull()
+      expect(within(p1).queryByText(/Ver mapa|Navegar/)).toBeNull()      // P2 de #456: ni siquiera el texto (un botón desactivado también contaría)
+      expect(within(p1).queryByRole('button', { name: /Ver mapa|Navegar/ })).toBeNull()
     })
     it('una parada cancelada por la oficina no los lleva (las demás sí)', async () => {
       const tablas = tablasRuta()

@@ -18,6 +18,7 @@ import {
   descargar, leerAfectados, leerFicheros, marcarImportado, preparar, retirar,
   type Afectado, type Fichero, type PedidoBorrador,
 } from '../lib/pedidos'
+import { leerPedidosPrevios, textoPedidoPrevio, type PedidoPrevio } from '../lib/pedidoParada'
 
 const fechaCorta = (d: string) => d.slice(0, 10).split('-').reverse().join('/')
 const fechaHora = (iso: string) => new Date(iso).toLocaleString('es-ES', { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' })
@@ -42,6 +43,20 @@ export function PrepararPedidos({ cliente, perfil }: { cliente: SupabaseClient; 
   const [error, setError] = useState<string | null>(null)
   const [hecho, setHecho] = useState<{ nombre: string; n: number; motivo: string | null } | null>(null)
   const clavePlanes = planes.join(',')
+  // PC-S: planes cuyo trabajo abierto ya tiene un pedido generado (como «Pedido hecho» en la salida). Solo se avisa:
+  // decide la persona con «Quitar este plan». null = aún sin leer; 'error' = no se pudo comprobar.
+  const [previos, setPrevios] = useState<Map<string, PedidoPrevio> | 'error' | null>(null)
+  useEffect(() => {
+    if (sinConfirmar || !clavePlanes) { setPrevios(null); return }
+    let vivo = true
+    setPrevios(null)
+    leerPedidosPrevios(cliente, clavePlanes.split(','))
+      .then((m) => { if (vivo) setPrevios(m) })
+      .catch(() => { if (vivo) setPrevios('error') })
+    return () => { vivo = false }
+  }, [cliente, clavePlanes, sinConfirmar])
+  const previoDe = (plan: string) => (previos instanceof Map ? previos.get(plan) ?? null : null)
+  const conPedido = pedidos && previos instanceof Map ? pedidos.filter((p) => previos.has(p.plan_id)).length : 0
 
   const leer = useCallback(() => {
     let vivo = true
@@ -131,12 +146,22 @@ export function PrepararPedidos({ cliente, perfil }: { cliente: SupabaseClient; 
       {pedidos && pedidos.length > 0 && (
         <form onSubmit={(ev) => void generar(ev)} aria-label="Preparar pedidos">
           <fieldset className="sin-marco" disabled={sinConfirmar || ocupado}>
+          {previos === 'error' && (
+            <p className="aviso-linea" role="status">No se ha podido comprobar si algún plan ya tiene pedido. Revísalo en la salida («Pedido hecho») antes de generar.</p>
+          )}
+          {conPedido > 0 && (
+            <div className="aviso-pedido-previo" role="status">
+              <p><strong>{conPedido === 1 ? '1 plan ya tiene pedido' : `${conPedido} planes ya tienen pedido`}</strong> (marcados en ámbar). Si los generas otra vez, el pedido se duplica en el ERP.</p>
+              <button type="button" className="secundario" onClick={() => setPedidos((ps) => ps && ps.filter((p) => !previoDe(p.plan_id)))}>Quitar los que ya tienen pedido</button>
+            </div>
+          )}
           <label className="campo fecha-pedido">Fecha del pedido
             <input type="date" value={fecha} onChange={(e) => setFecha(e.target.value)} />
           </label>
           {pedidos.map((p, i) => (
-            <fieldset key={p.plan_id} className="bloque pedido" aria-label={`Pedido ${p.plan_id}`}>
+            <fieldset key={p.plan_id} className={`bloque pedido${previoDe(p.plan_id) ? ' ya-pedido' : ''}`} aria-label={`Pedido ${p.plan_id}`}>
               <legend><span className="mono">{p.plan_id}</span> · {p.titulo || '—'}</legend>
+              {previoDe(p.plan_id) && <p className="aviso-ya-pedido">{textoPedidoPrevio(previoDe(p.plan_id)!)}</p>}
               <p className="suave pequeno">
                 {p.equipos != null ? `${p.equipos} ${p.equipos === 1 ? 'equipo previsto' : 'equipos previstos'}. ` : 'Sin cantidad prevista. '}
                 {p.propuesta === 'PLAN' ? 'Artículos y cantidades del último pedido del plan; precio, el último puesto al cliente. Revísalos.'

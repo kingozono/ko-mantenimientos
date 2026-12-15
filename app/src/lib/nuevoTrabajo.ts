@@ -63,3 +63,56 @@ export function argsAbrir(clave: string, usuarioId: string, d: DatosNuevoTrabajo
 
 export const abrirTrabajo = (cliente: SupabaseClient, usuarioId: string, clave: string, d: DatosNuevoTrabajo) =>
   rpcComoUsuario(cliente, usuarioId, 'fn_trabajo_abrir', argsAbrir(clave, usuarioId, d))
+
+/**
+ * PC-M (P1 de R-039): «ya hay uno abierto». La base tiene un solo trabajo abierto por plan y tipo
+ * (índice único trabajos_uno_abierto_idx): un segundo MTO o REP del mismo plan responde 23505 (PostgREST: HTTP 409).
+ * En esta pantalla es un rechazo definitivo (no se aplicó nada): se olvida la clave y se dice qué trabajo estorba.
+ * No se cambia esRechazoDefinitivo para todas las pantallas.
+ */
+export function esYaAbierto(r: { error: { message?: string; code?: string } | null; status?: number }): boolean {
+  if (!r.error) return false
+  const duplicado = r.error.code === '23505' || r.status === 409
+  return duplicado && (r.error.message ?? '').includes('trabajos_uno_abierto_idx')
+}
+
+export const textoYaAbierto = (c: CodigoTipo) =>
+  `Este plan ya tiene ${tipoPorCodigo(c)?.tipoBD === 'REPARACION' ? 'abierta una reparación' : 'abierto un mantenimiento'}: no se ha abierto otro.`
+
+/** El trabajo abierto de ese plan y tipo (para enlazarlo), o null si no se puede leer. */
+export async function trabajoAbiertoDe(cliente: SupabaseClient, planId: string, c: CodigoTipo): Promise<number | null> {
+  const tipo = tipoPorCodigo(c)?.tipoBD
+  if (!tipo) return null
+  try {
+    const { data, error } = await cliente.from('trabajos').select('id').eq('plan_id', planId).eq('tipo', tipo).eq('estado', 'ABIERTO').limit(1)
+    if (error || !data?.length) return null
+    const id = Number((data[0] as { id: number }).id)
+    return Number.isFinite(id) ? id : null
+  } catch { return null }
+}
+
+/** Resultado de buscar el trabajo que abrió una clave (R-045 P1-2): solo ENCONTRADO o NO_EXISTE permiten olvidar la clave. */
+export type TrabajoDeClave =
+  | { estado: 'ENCONTRADO'; id: number }
+  | { estado: 'NO_EXISTE' }
+  | { estado: 'INDETERMINADO' }
+
+/**
+ * P1-3 de R-044: dos peticiones con la MISMA clave a la vez pueden chocar también con trabajos_uno_abierto_idx si falta
+ * la migración 20261215130000_cerrojo_por_clave (aplicada en producción el 15/12 a las 09:31). Antes de decir «ya hay
+ * uno abierto» se mira si el trabajo lo creó esta misma clave (eventos.clave_operacion): entonces es nuestro y se abrió bien.
+ * R-045 P2-1: el evento cuenta solo si es un `trabajo_abrir` de la tabla `trabajos`, de este autor y con un id válido.
+ * R-045 P1-2: un error de la consulta o una excepción NO es «no existe»: es INDETERMINADO (la clave se conserva).
+ */
+export async function trabajoDeClave(cliente: SupabaseClient, clave: string, autor: string): Promise<TrabajoDeClave> {
+  try {
+    const { data, error } = await cliente.from('eventos').select('registro_id, tabla, tipo, autor').eq('clave_operacion', clave).limit(1)
+    if (error || !Array.isArray(data)) return { estado: 'INDETERMINADO' }
+    if (!data.length) return { estado: 'NO_EXISTE' }
+    const e = data[0] as { registro_id: string | null; tabla: string | null; tipo: string | null; autor: string | null }
+    const id = Number(e.registro_id)
+    const nuestro = e.tipo === 'trabajo_abrir' && e.tabla === 'trabajos' && e.autor === autor && Number.isInteger(id) && id > 0
+    // clave_operacion es única: si su evento no es un trabajo_abrir nuestro, esta clave no abrió ningún trabajo.
+    return nuestro ? { estado: 'ENCONTRADO', id } : { estado: 'NO_EXISTE' }
+  } catch { return { estado: 'INDETERMINADO' } }
+}

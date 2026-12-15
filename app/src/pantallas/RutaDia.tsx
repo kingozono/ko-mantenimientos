@@ -15,6 +15,8 @@ import { VerPlano } from '../componentes/PlanosCentro'
 import { useColaSiHay } from '../lib/cola/ProveedorCola'
 import { TEXTO_ESTADO } from '../lib/cola/tipos'
 import { FormPosponer } from '../componentes/FormPosponer'
+import { OrdenarParadas, salidasOrdenables } from '../componentes/OrdenarParadas'
+import { paradasConOrdenPendiente, reordenesPendientes, textoOrdenRechazado } from '../lib/reordenar'
 import { lineaAplazamiento } from '../lib/posponer'
 
 const ACCION: Record<Accion, string> = {
@@ -45,6 +47,7 @@ export function RutaDia({ cliente, usuarioId, tecnico = '', etiqueta = 'Tu ruta'
   const [params, setParams] = useSearchParams()
   // Sin cola (pantalla montada sola) no se ofrece posponer.
   const cola = useColaSiHay()
+  const [ordenando, setOrdenando] = useState(false)      // F3 (#297): lista para ordenar las paradas pendientes
   const anotaciones = cola?.anotaciones ?? []
   // Posponer (#235): qué parada tiene el formulario abierto y el error de la última anotación.
   const [posponiendo, setPosponiendo] = useState<number | null>(null)
@@ -89,7 +92,7 @@ export function RutaDia({ cliente, usuarioId, tecnico = '', etiqueta = 'Tu ruta'
   // #291: cuando una recogida o entrega anotada en este móvil queda registrada en el servidor, se vuelve a
   // leer la ruta: el progreso pasa a contarla (una sola vez) y desaparece el aviso de «pendiente de enviar».
   const enviadasRuta = anotaciones
-    .filter((x) => (x.operacion === 'trabajo_recoger' || x.operacion === 'trabajo_entregar' || x.operacion === 'trabajo_identificar')
+    .filter((x) => (x.operacion === 'trabajo_recoger' || x.operacion === 'trabajo_entregar' || x.operacion === 'trabajo_identificar' || x.operacion === 'salida_reordenar')
       && (x.estado === 'REGISTRADA' || x.estado === 'CONFLICTO'))
     .map((x) => x.clave).sort().join(',')
   const enviadasAntes = useRef(enviadasRuta)
@@ -184,9 +187,20 @@ export function RutaDia({ cliente, usuarioId, tecnico = '', etiqueta = 'Tu ruta'
     if (e.has('RECHAZADA')) return 'Algo anotado en esta parada fue rechazado.'
     return null
   }
-  const activas = ruta.paradas.filter((p) => !cancelada(p) && !aplazadaEfectiva(p))
-  const aplazadas = ruta.paradas.filter((p) => !cancelada(p) && aplazadaEfectiva(p))
-  const canceladas = ruta.paradas.filter(cancelada)
+  // F3 (#297): un orden anotado en este móvil y aún sin reflejar en la ruta leída se ve ya aplicado (y se dice).
+  const paradasVistas = paradasConOrdenPendiente(ruta, anotaciones)
+  const activas = paradasVistas.filter((p) => !cancelada(p) && !aplazadaEfectiva(p))
+  const aplazadas = paradasVistas.filter((p) => !cancelada(p) && aplazadaEfectiva(p))
+  const canceladas = paradasVistas.filter(cancelada)
+  const ordenPendiente = ruta.salidas.some((x) => reordenesPendientes(ruta, x.id, anotaciones).length > 0)
+  // Rechazo del orden por el servidor (p. ej. «La ruta ha cambiado»): se dice mientras no haya un orden más nuevo de esa salida.
+  const ordenRechazado = anotaciones.filter((a) => a.operacion === 'salida_reordenar' && a.estado === 'RECHAZADA' && ruta.salidas.some((x) => x.id === Number(a.args.salida_id)))
+    .find((a) => !anotaciones.some((b) => b.operacion === 'salida_reordenar' && b.estado !== 'RECHAZADA' && Number(b.args.salida_id) === Number(a.args.salida_id) && b.orden > a.orden))
+  const guardarOrden = async (cambios: { salida_id: number; antes: number[]; nuevo: number[] }[]) => {
+    if (!cola) throw new Error('No hay cola de anotaciones')
+    for (const c of cambios) await cola.anotar('salida_reordenar', { salida_id: c.salida_id, antes: c.antes, nuevo: c.nuevo }, `Orden de la ruta · ${c.nuevo.length} paradas`)
+    setOrdenando(false)
+  }
   // Las aplazadas no se hacen hoy: van al final, aparte, y no gastan número; después, las canceladas por la oficina.
   const ordenadas = [...activas, ...aplazadas, ...canceladas]
   return (
@@ -199,6 +213,9 @@ export function RutaDia({ cliente, usuarioId, tecnico = '', etiqueta = 'Tu ruta'
                     title="PDF para imprimir: paradas, citas y equipos, con huecos para anotar si la app falla">
               <Icono nombre="documento" />{hoja.tipo === 'generando' ? 'Preparando…' : 'Hoja de ruta (PDF)'}
             </button>
+          )}
+          {!ordenando && salidasOrdenables(ruta, anotaciones).length > 0 && (
+            <button className="secundario" onClick={() => setOrdenando(true)}><Icono nombre="ruta" />Ordenar paradas</button>
           )}
           <button className="secundario" onClick={leer}>Actualizar</button>
         </div>
@@ -215,6 +232,14 @@ export function RutaDia({ cliente, usuarioId, tecnico = '', etiqueta = 'Tu ruta'
       ) : (
         <>
           <p className="suave">{activas.length === 1 ? '1 parada' : `${activas.length} paradas`}{aplazadas.length ? ` (y ${aplazadas.length} aplazada${aplazadas.length > 1 ? 's' : ''})` : ''}{canceladas.length ? ` · ${canceladas.length} cancelada${canceladas.length > 1 ? 's' : ''} por la oficina` : ''}</p>
+          {ordenRechazado && (
+            <p className="error" role="alert">{textoOrdenRechazado(ordenRechazado.ultimo_error)} <Link to="/anotaciones">Ver anotaciones</Link></p>
+          )}
+          {ordenPendiente && <p className="aviso-linea" role="status">Orden de las paradas anotado en este móvil: pendiente de enviar.</p>}
+          {ordenando ? (
+            <OrdenarParadas ruta={ruta} activas={activas} anotaciones={anotaciones} ocultas={aplazadas.length + canceladas.length}
+              onGuardar={guardarOrden} onCerrar={() => setOrdenando(false)} />
+          ) : (
           <ol className="paradas">
             {ordenadas.map((p, i) => {
               const esCancelada = cancelada(p)
@@ -305,6 +330,7 @@ export function RutaDia({ cliente, usuarioId, tecnico = '', etiqueta = 'Tu ruta'
               )
             })}
           </ol>
+          )}
         </>
       )}
     </section>

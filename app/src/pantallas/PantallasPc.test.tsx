@@ -99,8 +99,23 @@ async function cargada() {
   await waitFor(() => expect(contenido()?.querySelector('h1')).toBeTruthy(), { timeout: 3000 })
   await waitFor(() => expect(contenido()).not.toHaveTextContent(/Cargando/i), { timeout: 3000 })
 }
+const HUECO = /\b(null|undefined|NaN)\b/
+/** Nodo a nodo (P2 de #446): el texto de las celdas de una tabla se pega sin espacio («…01null»), así que mirar el
+ *  texto entero no ve un «null» suelto. Se mira cada nodo de texto y los atributos que se leen o se oyen. */
+function huecosEn(raiz: HTMLElement): string[] {
+  const malos: string[] = []
+  const paseo = document.createTreeWalker(raiz, NodeFilter.SHOW_TEXT)
+  for (let n = paseo.nextNode(); n; n = paseo.nextNode()) if (HUECO.test(n.textContent ?? '')) malos.push(`texto: ${n.textContent}`)
+  for (const el of raiz.querySelectorAll('*')) {
+    for (const at of ['title', 'aria-label', 'placeholder', 'alt']) {
+      const v = el.getAttribute(at)
+      if (v && HUECO.test(v)) malos.push(`${at}: ${v}`)
+    }
+  }
+  return malos
+}
 function sinHuecos() {
-  expect(contenido()).not.toHaveTextContent(/\bnull\b|\bundefined\b|\bNaN\b/)
+  expect(huecosEn(contenido())).toEqual([])
   const malos = [...document.querySelectorAll('a[href]')].map((a) => a.getAttribute('href')!).filter((h) => /null|undefined|NaN/.test(h))
   expect(malos).toEqual([])
 }
@@ -139,7 +154,6 @@ describe('Batería de pantallas del PC (datos 9001, con trabajos sin plan)', () 
     cleanup()
     montar('/taller', rol, tablasTallerSinPlan())
     if (rol === 'oficina') {
-      // Tablero del taller: la fila del trabajo 95 sin plan lo dice y enlaza a su ficha.
       // Tablero del taller (por trabajo): el 95, sin plan, se nombra por su trabajo y no enlaza a ningún plan.
       await cargada()
       expect(contenido()).toHaveTextContent('Sin plan de mantenimiento · trabajo 95')

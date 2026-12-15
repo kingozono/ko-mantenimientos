@@ -182,7 +182,7 @@ function PantallaTaller({ cliente, usuarioId, vistas }: { cliente: SupabaseClien
             {/* «Por terminar» incluye lo recogido que aún no ha llegado; «Equipos en el taller», no. Se aclara solo cuando difieren. */}
             {r.deCamino > 0 && (
               <p className="suave pequeno ayuda-cifras">
-                De {r.porTerminar === 1 ? 'el equipo' : `los ${r.porTerminar} equipos`} por terminar,
+                {r.porTerminar === 1 ? 'Del equipo' : `De los ${r.porTerminar} equipos`} por terminar,
                 {' '}{r.deCamino === 1 ? '1 viene de camino y aún no está' : `${r.deCamino} vienen de camino y aún no están`} en el taller.
               </p>
             )}

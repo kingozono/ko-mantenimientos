@@ -252,6 +252,14 @@ describe('Taller', () => {
       await screen.findByLabelText('Resumen del taller')
       expect(screen.getByText(/De los 5 equipos por terminar,\s+2 vienen de camino y aún no están en el taller\./)).toBeInTheDocument()
       cleanup()
+      // Uno solo por terminar y ese viene de camino: «Del equipo» (no «De el equipo»), en singular.
+      const uno = tablasTaller()
+      for (const id of [1, 3]) uno.trabajo_equipos.find((f) => f.id === id)!.situacion = 'TERMINADO'
+      montar({ tablas: uno })
+      await screen.findByLabelText('Resumen del taller')
+      expect(screen.getByText(/^Del equipo por terminar,\s+1 viene de camino y aún no está en el taller\.$/)).toBeInTheDocument()
+      expect(screen.queryByText(/De el equipo/)).toBeNull()
+      cleanup()
       // Ninguno de camino: las dos cifras ya dicen lo mismo y la ayuda sobra.
       const ninguno = tablasTaller()
       ninguno.trabajo_equipos.find((f) => f.id === 2)!.situacion = 'EN_TALLER'

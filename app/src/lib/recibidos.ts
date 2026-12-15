@@ -3,7 +3,7 @@
 // anotó y qué equipo. Solo lectura. [Rediseño App PC] Movimientos.
 // Lo que llega con la furgoneta al cerrar una salida NO es un «recibido»: sale en «Recogidos». Repositorio público: sin datos.
 import type { SupabaseClient } from '@supabase/supabase-js'
-import { ORIGENES_ENTRADA, type OrigenEntrada } from './recogida'
+import { ORIGENES_ENTRADA_LECTURA, type OrigenEntradaLeido } from './recogida'
 import { diaEnEspana } from './recogidos'
 
 export type Recibido = {
@@ -14,7 +14,8 @@ export type Recibido = {
   autor_nombre: string | null
   autor: string | null
   cantidad: number
-  origen: OrigenEntrada | null
+  /** null: sin anotar o un valor que esta versión no conoce. */
+  origen: OrigenEntradaLeido | null
   notas: string | null
   /** Equipo identificado, si la fila lo es; null si es un bloque sin identificar o no se ha podido leer. */
   equipo: { modelo: string | null; numero_serie: string | null } | null
@@ -28,8 +29,10 @@ function comprobar<T>(r: { data: T | null; error: { message: string } | null }):
   return (r.data ?? []) as T
 }
 
-export const TEXTO_ORIGEN: Record<OrigenEntrada, string> = Object.fromEntries(ORIGENES_ENTRADA.map((o) => [o.valor, o.texto])) as Record<OrigenEntrada, string>
-const esOrigen = (x: unknown): x is OrigenEntrada => typeof x === 'string' && x in TEXTO_ORIGEN
+export const TEXTO_ORIGEN: Record<OrigenEntradaLeido, string> = Object.fromEntries(ORIGENES_ENTRADA_LECTURA.map((o) => [o.valor, o.texto])) as Record<OrigenEntradaLeido, string>
+const esOrigen = (x: unknown): x is OrigenEntradaLeido => typeof x === 'string' && Object.prototype.hasOwnProperty.call(TEXTO_ORIGEN, x)
+/** Valor del filtro para las recepciones sin origen conocido. */
+export const SIN_ANOTAR = 'SIN_ANOTAR'
 
 type Evento = { id: number; registro_id: string; datos: { trabajo_id?: number; cantidad?: number; origen_entrada?: string; notas?: string | null } | null
   autor: string | null; ocurrido_en: string; registrado_en: string }
@@ -77,7 +80,7 @@ export async function leerRecibidos(cliente: SupabaseClient, desde: string, hast
       id: e.id, trabajo_id: tid, ocurrido_en: e.ocurrido_en, registrado_en: e.registrado_en,
       autor: e.autor, autor_nombre: e.autor ? nombres.get(e.autor) ?? null : null,
       cantidad: Number(e.datos?.cantidad) > 0 ? Number(e.datos?.cantidad) : 1,
-      origen: esOrigen(e.datos?.origen_entrada) ? e.datos!.origen_entrada as OrigenEntrada : null,
+      origen: esOrigen(e.datos?.origen_entrada) ? e.datos!.origen_entrada as OrigenEntradaLeido : null,
       notas: e.datos?.notas || null,
       equipo: q ? { modelo: q.modelo, numero_serie: q.numero_serie } : null,
       trabajo: t ? { tipo: t.tipo, estado: t.estado, plan_id: t.plan_id || null,
@@ -92,7 +95,14 @@ const sinTildes = (s: string) => s.normalize('NFD').replace(/[̀-ͯ]/g, '').toLo
 /** Filtro por cómo llegó y búsqueda por plan, cliente, centro, modelo, nº de serie, nota o quién lo anotó. */
 export function filtrarRecibidos(rs: Recibido[], texto: string, origen: string): Recibido[] {
   const t = sinTildes(texto.trim())
-  return rs.filter((r) => (!origen || r.origen === origen)
+  return rs.filter((r) => (!origen || (origen === SIN_ANOTAR ? r.origen === null : r.origen === origen))
     && (!t || sinTildes([r.trabajo?.plan_id, r.trabajo?.cliente, r.trabajo?.centro, r.autor_nombre, r.notas, r.equipo?.modelo, r.equipo?.numero_serie]
       .filter(Boolean).join(' ')).includes(t)))
+}
+
+/** Recuento por origen (equipos) de una lista ya leída; incluye «Lo trae el técnico» aunque sea 0. */
+export function recuentoPorOrigen(rs: Recibido[]): Record<OrigenEntradaLeido | typeof SIN_ANOTAR, number> {
+  const n = Object.fromEntries([...ORIGENES_ENTRADA_LECTURA.map((o) => o.valor), SIN_ANOTAR].map((k) => [k, 0])) as Record<OrigenEntradaLeido | typeof SIN_ANOTAR, number>
+  for (const r of rs) n[r.origen ?? SIN_ANOTAR] += r.cantidad
+  return n
 }

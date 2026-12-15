@@ -185,13 +185,44 @@ describe('Recibidos · los 4 orígenes de entrada', () => {
     expect(await screen.findByText(/^4 recepciones · 4 equipos/)).toBeInTheDocument()
     ORIGENES.forEach((o, i) => expect(screen.getByRole('row', { name: `Recepción ${11 + i}` })).toHaveTextContent(TEXTOS[o]))
     const opciones = within(screen.getByLabelText('Cómo llegó')).getAllByRole('option').map((o) => o.textContent)
-    expect(opciones).toEqual(['Todos', ...ORIGENES.map((o) => TEXTOS[o])])
+    // Con recuento (equipos en esas fechas) y «Lo trae el técnico» (#447, 180000) aunque aún no haya ninguno.
+    expect(opciones).toEqual(['Todos', 'Lo entrega el cliente en persona (1)', 'Mensajería del cliente (1)', 'Recogida pedida a nuestra agencia (1)',
+      'Lo trae el técnico (0)', 'Otro (1)'])
     for (const [i, o] of ORIGENES.entries()) {
       await userEvent.selectOptions(screen.getByLabelText('Cómo llegó'), o)
       const filas = screen.getAllByRole('row').slice(1)
       expect(filas).toHaveLength(1)
       expect(filas[0]).toHaveAccessibleName(`Recepción ${11 + i}`)
     }
+  })
+
+  it('con la migración 180000: «Lo trae el técnico» se ve, se filtra y se cuenta', async () => {
+    const t = tablasMovimientos()
+    ;(t.eventos[4].datos as Record<string, unknown>).origen_entrada = 'TECNICO'   // la 13 (recogida de nuestra agencia) pasa a TECNICO
+    montar(`/movimientos/recibidos${RANGO}`, 'oficina', t)
+    await screen.findByText(/^4 recepciones/)
+    expect(screen.getByRole('row', { name: 'Recepción 13' })).toHaveTextContent('Lo trae el técnico')
+    const sel = screen.getByLabelText('Cómo llegó')
+    expect(within(sel).getByRole('option', { name: 'Lo trae el técnico (1)' })).toBeInTheDocument()
+    expect(within(sel).getByRole('option', { name: 'Recogida pedida a nuestra agencia (0)' })).toBeInTheDocument()
+    await userEvent.selectOptions(sel, 'TECNICO')
+    const filas = screen.getAllByRole('row').slice(1)
+    expect(filas).toHaveLength(1)
+    expect(filas[0]).toHaveAccessibleName('Recepción 13')
+    sinHuecos()
+  })
+
+  it('sin la migración (ninguna entrada TECNICO): el filtro «Lo trae el técnico» da 0 y no rompe nada', async () => {
+    montar(`/movimientos/recibidos${RANGO}&origen=TECNICO`, 'oficina', tablasMovimientos())
+    expect(await screen.findByText(/^0 recepciones · 0 equipos/)).toBeInTheDocument()
+    expect(screen.getByText('Ninguna recepción cumple los filtros.')).toBeInTheDocument()
+    sinHuecos()
+  })
+
+  it('el formulario de recibir NO ofrece «Lo trae el técnico» (sin la 180000 el registro fallaría)', async () => {
+    const { ORIGENES_ENTRADA, ORIGENES_ENTRADA_LECTURA } = await import('../lib/recogida')
+    expect(ORIGENES_ENTRADA.map((o) => o.valor)).toEqual(['CLIENTE_EN_PERSONA', 'MENSAJERIA_CLIENTE', 'RECOGIDA_AGENCIA', 'OTRO'])
+    expect(ORIGENES_ENTRADA_LECTURA.map((o) => o.valor)).toEqual(['CLIENTE_EN_PERSONA', 'MENSAJERIA_CLIENTE', 'RECOGIDA_AGENCIA', 'TECNICO', 'OTRO'])
   })
 
   it('un origen desconocido o vacío se dice «Sin anotar», sin «null»', async () => {
@@ -203,5 +234,9 @@ describe('Recibidos · los 4 orígenes de entrada', () => {
     expect(screen.getByRole('row', { name: 'Recepción 11' })).toHaveTextContent('Sin anotar')
     expect(screen.getByRole('row', { name: 'Recepción 12' })).toHaveTextContent('Sin anotar')
     sinHuecos()
+    // Aparece la opción «Sin anotar» con su recuento y filtra solo esas.
+    await userEvent.selectOptions(screen.getByLabelText('Cómo llegó'), 'SIN_ANOTAR')
+    expect(screen.getAllByRole('row').slice(1)).toHaveLength(2)
+    expect(within(screen.getByLabelText('Cómo llegó')).getByRole('option', { name: 'Sin anotar (2)' })).toBeInTheDocument()
   })
 })

@@ -6,9 +6,9 @@ import type { SupabaseClient } from '@supabase/supabase-js'
 import type { Perfil } from '../lib/sesion'
 import { hoyEnEspana, sumarDias } from '../lib/fechas'
 import { TEXTO_SIN_PLAN, fechaCorta } from '../lib/vencimientos'
-import { ORIGENES_ENTRADA } from '../lib/recogida'
+import { ORIGENES_ENTRADA_LECTURA } from '../lib/recogida'
 import { diaEnEspana, horaEnEspana } from '../lib/recogidos'
-import { TEXTO_ORIGEN, filtrarRecibidos, leerRecibidos, type Recibido } from '../lib/recibidos'
+import { SIN_ANOTAR, TEXTO_ORIGEN, filtrarRecibidos, leerRecibidos, recuentoPorOrigen, type Recibido } from '../lib/recibidos'
 import { TituloSeccion } from '../componentes/ui/Seccion'
 import { Insignia } from '../componentes/ui/Piezas'
 
@@ -39,6 +39,9 @@ export function Recibidos({ cliente, perfil }: { cliente: SupabaseClient; perfil
 
   const visibles = useMemo(() => (Array.isArray(filas) ? filtrarRecibidos(filas, texto, origen) : []), [filas, texto, origen])
   const equipos = visibles.reduce((n, r) => n + r.cantidad, 0)
+  // Recuento por origen sobre lo leído en esas fechas (sin el filtro de origen), para el desplegable.
+  const recuento = useMemo(() => recuentoPorOrigen(Array.isArray(filas) ? filtrarRecibidos(filas, texto, '') : []), [filas, texto])
+  const conCifra = (t: string, n: number) => (Array.isArray(filas) ? `${t} (${n})` : t)
 
   return (
     <section className="equipos-recibidos">
@@ -55,7 +58,8 @@ export function Recibidos({ cliente, perfil }: { cliente: SupabaseClient; perfil
         <label>Cómo llegó
           <select value={origen} onChange={(e) => poner('origen', e.target.value)}>
             <option value="">Todos</option>
-            {ORIGENES_ENTRADA.map((o) => <option key={o.valor} value={o.valor}>{o.texto}</option>)}
+            {ORIGENES_ENTRADA_LECTURA.map((o) => <option key={o.valor} value={o.valor}>{conCifra(o.texto, recuento[o.valor])}</option>)}
+            {recuento[SIN_ANOTAR] > 0 && <option value={SIN_ANOTAR}>{conCifra('Sin anotar', recuento[SIN_ANOTAR])}</option>}
           </select>
         </label>
         <label className="buscar">Buscar

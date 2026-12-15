@@ -210,6 +210,19 @@ export const ORIGENES_ENTRADA: { valor: OrigenEntrada; texto: string }[] = [
   { valor: 'OTRO', texto: 'Otro' },
 ]
 
+/**
+ * Orígenes que se pueden LEER (historial «Recibidos», filtros y recuentos): los del formulario más «Lo trae el técnico»
+ * (TECNICO), que añade la migración 20261215180000 (#447). Sirve con y sin ella: sin la migración no hay ninguna entrada
+ * TECNICO y el filtro simplemente sale a 0. El formulario de recibir sigue ofreciendo solo ORIGENES_ENTRADA: ofrecer
+ * TECNICO sin la migración haría fallar el registro. [C-PC] PC-L
+ */
+export type OrigenEntradaLeido = OrigenEntrada | 'TECNICO'
+export const ORIGENES_ENTRADA_LECTURA: { valor: OrigenEntradaLeido; texto: string }[] = [
+  ...ORIGENES_ENTRADA.filter((o) => o.valor !== 'OTRO'),
+  { valor: 'TECNICO', texto: 'Lo trae el técnico' },
+  { valor: 'OTRO', texto: 'Otro' },
+]
+
 /** ¿Se ofrece «Recibir en taller» en esta fila? Trabajo abierto de taller y fila aún sin llegar. */
 export function seOfreceRecibir(t: Pick<TrabajoRecogida, 'estado' | 'donde_se_hace'>, f: Pick<FilaEquipos, 'situacion'>): boolean {
   return t.estado === 'ABIERTO' && t.donde_se_hace === 'TALLER' && SE_RECIBE.includes(f.situacion)

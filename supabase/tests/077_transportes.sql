@@ -240,7 +240,7 @@ select pg_temp.ej('l2', $$select public.fn_transporte_enviar(pg_temp.k(96), pg_t
 select pg_temp.ej('l3', format($$select public.fn_transporte_prever(pg_temp.k(97), %s, 'SALIDA', 'CLIENTE_EN_PERSONA', null, null, 1, null, 'Pieza ficticia', null, 'PIEZAS')$$, pg_temp.tj(10)));
 select pg_temp.ej('l4', $$select public.fn_transporte_enviar(pg_temp.k(98), pg_temp.tid(97), current_date + 400)$$);
 select pg_temp.ej('l5', format($$select public.fn_transporte_prever(pg_temp.k(99), %s, 'SALIDA', 'CLIENTE_EN_PERSONA', null, null, 1, null, null, null, 'EQUIPOS')$$, pg_temp.tj(10)));
-select pg_temp.ej('l6', $$select public.fn_transporte_enviar(pg_temp.k(100), pg_temp.tid(99), current_date + 1)$$);
+select pg_temp.ej('l6', $$select public.fn_transporte_enviar(pg_temp.k(100), pg_temp.tid(99), ((now() at time zone 'Europe/Madrid')::date + 1))$$);
 -- control positivo: la misma salida con la fecha de hoy se acepta (y queda EN_CAMINO, no bloqueada)
 select pg_temp.ej('l7', $$select public.fn_transporte_enviar(pg_temp.k(101), pg_temp.tid(95), current_date)$$);
 select pg_temp.ej('l8', $$select public.fn_transporte_llegada(pg_temp.k(102), pg_temp.tid(95), current_date)$$);

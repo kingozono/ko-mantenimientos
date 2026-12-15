@@ -1,6 +1,5 @@
 // «Siguiente parada» tras confirmar una recogida o entrega (#301). [C-MÓVIL] No escribe nada: ni salida, ni llegada,
-// ni ubicación. Sin «Navegar» ni «Ver mapa» hasta que Administración decida (DECISIONES 30/11: Google solo recibe direcciones
-// cuando administración pide una ruta); solo quedan los enlaces de llamada.
+// ni ubicación. Sin «Navegar» ni «Ver mapa» hasta que Administración decida (DECISIONES 30/11: Google solo recibe direcciones y solo al pedir una ruta).
 import { Link } from 'react-router-dom'
 import { enlaceTelefono, hoyEnEspana, leerCopia, type Accion, type Parada } from '../lib/ruta'
 import type { Anotacion } from '../lib/cola/tipos'

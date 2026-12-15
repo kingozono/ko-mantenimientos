@@ -1,12 +1,12 @@
 // Ficha de consulta del trabajo (#408): solo lectura, con datos ficticios 9001.
 import { describe, expect, it } from 'vitest'
-import { render, screen, within } from '@testing-library/react'
+import { cleanup, render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { MemoryRouter } from 'react-router-dom'
 import { App } from '../App'
 import { clienteFalso } from '../pruebas/clienteFalso'
 import { AlmacenMemoria } from '../lib/cola/almacen'
-import { cargarFichaTrabajo, idDeRuta } from '../lib/fichaTrabajo'
+import { accionesFicha, cargarFichaTrabajo, idDeRuta } from '../lib/fichaTrabajo'
 
 const configOk = { ok: true as const, url: 'https://ejemplo.supabase.co', clave: 'sb_publishable_ficticia' }
 const TEC = '00000000-0000-4000-8000-0000000000aa'
@@ -125,15 +125,48 @@ describe('Ficha del trabajo', () => {
     expect(screen.getByText(/Trabajo cerrado/, { selector: 'li' })).toBeInTheDocument()
   })
 
-  it('trabajo abierto: Recogida, Entrega y Centro son enlaces aparte a las pantallas actuales', async () => {
-    montar('/trabajos/12')
+  const enlaces = () => ['Recogida', 'Entrega', 'Centro'].filter((n) => screen.queryByRole('link', { name: n }))
+
+  it.each(['oficina', 'administracion'] as const)('%s · trabajo de taller abierto: Recogida y Entrega, y no Centro', async (rol) => {
+    montar('/trabajos/11', rol)
+    await screen.findByRole('heading', { level: 1, name: 'T-00011' })
+    expect(enlaces()).toEqual(['Recogida', 'Entrega'])
+    expect(screen.getByRole('link', { name: 'Recogida' })).toHaveAttribute('href', '/trabajos/11/recogida')
+    expect(screen.getByRole('link', { name: 'Entrega' })).toHaveAttribute('href', '/trabajos/11/entrega')
+  })
+
+  it('mantenimiento en el centro del cliente: solo «Centro», y solo para administración; la oficina no tiene pantalla a la que ir', async () => {
+    const t = tablas()
+    Object.assign(t.trabajos[2], { tipo: 'MANTENIMIENTO' })           // el 12 se hace en el centro
+    montar('/trabajos/12', 'administracion', t)
     await screen.findByRole('heading', { level: 1, name: 'T-00012' })
-    expect(screen.getByRole('link', { name: 'Recogida' })).toHaveAttribute('href', '/trabajos/12/recogida')
-    expect(screen.getByRole('link', { name: 'Entrega' })).toHaveAttribute('href', '/trabajos/12/entrega')
+    expect(enlaces()).toEqual(['Centro'])
     expect(screen.getByRole('link', { name: 'Centro' })).toHaveAttribute('href', '/trabajos/12/centro')
+    cleanup()
+    montar('/trabajos/12', 'oficina', t)
+    await screen.findByRole('heading', { level: 1, name: 'T-00012' })
+    expect(enlaces()).toEqual([])
+    expect(screen.getByText('Desde esta ficha no hay ninguna pantalla de trabajo para tu perfil.')).toBeInTheDocument()
+  })
+
+  it('reparación en el centro del cliente: ninguna pantalla (Centro es solo de mantenimiento), ni para administración; el resto de la ficha sale', async () => {
+    montar('/trabajos/12', 'administracion')
+    await screen.findByRole('heading', { level: 1, name: 'T-00012' })
+    expect(enlaces()).toEqual([])
+    expect(screen.getByText('Desde esta ficha no hay ninguna pantalla de trabajo para tu perfil.')).toBeInTheDocument()
     expect(screen.getByText('Reparación')).toBeInTheDocument()
     expect(screen.getByText('Sin técnico')).toBeInTheDocument()
     expect(screen.getByText('Nota ficticia')).toBeInTheDocument()
+  })
+
+  it('accionesFicha: la tabla completa', () => {
+    const f = (estado: string, tipo: string, donde: string, rol: string) => accionesFicha({ estado, tipo, donde_se_hace: donde } as never, rol)
+    expect(f('ABIERTO', 'MANTENIMIENTO', 'TALLER', 'oficina')).toEqual(['recogida', 'entrega'])
+    expect(f('ABIERTO', 'REPARACION', 'TALLER', 'administracion')).toEqual(['recogida', 'entrega'])
+    expect(f('ABIERTO', 'MANTENIMIENTO', 'CENTRO', 'administracion')).toEqual(['centro'])
+    expect(f('ABIERTO', 'MANTENIMIENTO', 'CENTRO', 'oficina')).toEqual([])
+    expect(f('ABIERTO', 'REPARACION', 'CENTRO', 'administracion')).toEqual([])
+    for (const e of ['CERRADO', 'ANULADO']) expect(f(e, 'MANTENIMIENTO', 'TALLER', 'administracion')).toEqual([])
   })
 
   it.each(['/trabajos/9999', '/trabajos/abc', '/trabajos/0'])('no existe (%s): estado neutro', async (ruta) => {

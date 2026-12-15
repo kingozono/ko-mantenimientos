@@ -179,6 +179,13 @@ function PantallaTaller({ cliente, usuarioId, vistas }: { cliente: SupabaseClien
               { texto: 'Por terminar', valor: r.porTerminar },
               ...(r.deCamino > 0 ? [{ texto: 'De camino', valor: r.deCamino }] : []),
             ]} />
+            {/* «Por terminar» incluye lo recogido que aún no ha llegado; «Equipos en el taller», no. Se aclara solo cuando difieren. */}
+            {r.deCamino > 0 && (
+              <p className="suave pequeno ayuda-cifras">
+                De {r.porTerminar === 1 ? 'el equipo' : `los ${r.porTerminar} equipos`} por terminar,
+                {' '}{r.deCamino === 1 ? '1 viene de camino y aún no está' : `${r.deCamino} vienen de camino y aún no están`} en el taller.
+              </p>
+            )}
             <div className="segmentado taller-filtros" role="group" aria-label="Qué trabajos ver">
               {([['todos', 'Todos'], ['por_terminar', 'Por terminar'], ['por_entregar', 'Por entregar']] as const).map(([clave, texto]) => (
                 <button key={clave} type="button" className={filtro === clave ? '' : 'secundario'} aria-pressed={filtro === clave}

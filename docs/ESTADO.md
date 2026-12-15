@@ -1,6 +1,6 @@
 # Estado · KO-MTO
 
-**Actualizado:** 15/12/2026 (13:45) · **Fase actual:** cierre de la fase 1 y fase 2 en marcha · Plan: `docs/PLAN.md` · Tablero: https://github.com/users/kingozono/projects/1
+**Actualizado:** 15/12/2026 (14:55) · **Fase actual:** cierre de la fase 1 y fase 2 en marcha · Plan: `docs/PLAN.md` · Tablero: https://github.com/users/kingozono/projects/1
 
 ## Situación del 15/12
 
@@ -9,14 +9,19 @@
   - coordinador: chat «SAT-KO y coordinación»;
   - revisores independientes: Claude personal y el «revisor sin red»;
   - chats de trabajo: «Rediseño App PC» (pantallas del PC), «Técnico móvil» (app del técnico) y «Auditoría» (base de datos y seguridad).
-- **`main` = `5be4cbe` a las 13:45.** Del 14/12 por la noche al 15/12 se integraron, entre otros:
+- **`main` = `5be4cbe` a las 13:45** (después se integró #469, arreglo de la prueba de Avisos: `main` = `987b72c`). Del 14/12 por la noche al 15/12 se integraron, entre otros:
   - **PC:** #405, #409, #414, #417, #420, #422, #423, #429, #430, #431, #435 (menú estilo Chrome y «Movimientos»), #442, #445, #446 y #449 (batería de pantallas), #448 («Seguimiento de hoy»), #455 (Oficina en el seguimiento), #458 (iconos del menú), #460, #461, #463 («Nuevo trabajo», catálogo de 13 tipos; abre MTO y REP) y #466 («Lo trae el técnico» en Recibidos);
   - **móvil:** #424, #427, #428, #441, #450, #451, #452, #453, #454, #456 («Ver mapa» y «Navegar») y #459;
   - **base de datos, seguridad y pruebas:** #412, #426, #433 (cerrojo por clave), #434, #437, #438, #440, #444, #447 (transporte, prototipo v2), #457 y #465;
   - **documentos:** #406 (D01–D23), #407 (nombre SAT-KO), #411 y #418.
-- **Producción** (según el historial de migraciones de producción consultado por el coordinador el 15/12): **68 migraciones aplicadas**, entre ellas 040000–070000, 100000 (#421), 110000 (#412) y 120000–160000, estas con el «aprobado» del administrador de las 09:30 (la 130000 figura como versión `20261215083121`). Solo faltan `170000` y `180000` (transporte y «Lo trae el técnico»), **aplazadas** hasta que haya pantallas que las usen (Revisión global, aceptado por el administrador). El proyecto `ko-mantenimientos-pruebas` está **pausado** desde las 13:47 para la restauración #43; la web va contra producción y no se ve afectada.
+- **Producción** (según el historial de migraciones de producción consultado por el coordinador el 15/12): **68 migraciones aplicadas**, entre ellas 040000–070000, 100000 (#421), 110000 (#412) y 120000–160000, estas con el «aprobado» del administrador de las 09:30 (la 130000 figura como versión `20261215083121`). Solo faltan `170000` y `180000` (transporte y «Lo trae el técnico»), **aplazadas** hasta que haya pantallas que las usen (propuesto por la Revisión global; pendiente de decisión). El proyecto `ko-mantenimientos-pruebas` está **pausado** desde las 13:47 para la restauración #43; la web va contra producción y no se ve afectada.
+- **Restauración #43 CORRECTA (14:21):** la copia de las 13:41, restaurada en un proyecto nuevo, da cifras idénticas a producción. Storage no estaba incluido (PC-T, #470). A las 14:23 el proyecto de producción pasa a llamarse **SAT-Kingozono** en Supabase (antes `ko-mantenimientos`; mismo identificador).
+- **Ojo con el historial de migraciones de producción:** allí cada migración consta con **versión = hora a la que se aplicó** y **nombre = el del fichero** (p. ej. la 130000 figura como `20261215083121`). Por eso:
+  - **nunca** `supabase db push` contra producción (vería las versiones distintas y querría volver a aplicarlas);
+  - para saber si una migración está aplicada se **compara por nombre**, no por versión.
 - **PR abiertos a las 13:45:**
   - #467 (PC-M, arreglo de #463 «ya hay uno abierto»), en revisión;
+  - #468 (estos documentos) y #470 (PC-T: Storage en la copia nocturna), en revisión;
   - #464 (tipos nuevos y trabajos sin plan; hay que rehacerlo según el catálogo de 13 tipos);
   - #462 (F3-REORDENAR);
   - #436 (sustituido por #442; se puede cerrar);

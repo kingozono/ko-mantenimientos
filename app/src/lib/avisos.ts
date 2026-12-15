@@ -69,7 +69,9 @@ export async function leerAvisosPlan(cliente: SupabaseClient, planId: string): P
 /** Dónde va el aviso: un plan (y su centro) o, si aún no hay plan, el centro. */
 export type Destino = { plan_id: string | null; centro_id: number; texto: string; busqueda: string
   /** Solo en los planes: baja efectiva (plan, centro y cliente activos), como activo_efectivo de Vencimientos. */
-  activo?: boolean }
+  activo?: boolean
+  /** PC-T: centro y cliente activos (en planes y en centros); en los centros sin plan es lo que dice si se puede elegir. */
+  centroActivo?: boolean }
 
 type CentroBD = { id: number; numero: string; nombre: string | null; poblacion: string | null; activo: boolean;
   clientes: { codigo_erp: string; nombre: string; activo?: boolean } | null }
@@ -91,9 +93,11 @@ export async function cargarDestinos(cliente: SupabaseClient): Promise<Destino[]
     for (const p of porCentro.get(c.id) ?? []) {
       destinos.push({ plan_id: p.id, centro_id: c.id, texto: `${p.id} · ${nombre}${p.activo ? '' : ' (de baja)'}`,
         activo: p.activo && c.activo !== false && c.clientes?.activo !== false,
+        centroActivo: c.activo !== false && c.clientes?.activo !== false,
         busqueda: `${p.id} ${base}` })
     }
-    destinos.push({ plan_id: null, centro_id: c.id, texto: `Centro ${codigo} sin plan · ${nombre}`, busqueda: base })
+    destinos.push({ plan_id: null, centro_id: c.id, texto: `Centro ${codigo} sin plan · ${nombre}`, busqueda: base,
+      centroActivo: c.activo !== false && c.clientes?.activo !== false })
   }
   return destinos
 }

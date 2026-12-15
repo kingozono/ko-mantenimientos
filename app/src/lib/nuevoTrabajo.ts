@@ -1,58 +1,92 @@
-// «Nuevo trabajo» desde el PC (PC-J). Catálogo de 13 tipos aprobado por el administrador (15/12 10:53, V1.2):
-// todos visibles; hoy solo se pueden abrir MTO (= MANTENIMIENTO) y REP (= REPARACION) con plan, con fn_trabajo_abrir.
-// El resto se ve sin simular éxito: «pendiente de la base de datos» (la rehace Auditoría, #464). Repositorio público: sin datos.
+// «Nuevo trabajo» desde el PC (PC-J y PC-T). Catálogo de 13 tipos (administración 15/12, 10:53). Desde la 190000 (producción,
+// 15/12 22:06) se abren TODOS con fn_trabajo_abrir(…, p_centro_id): las reglas de plan y centro se LEEN de trabajo_tipos (no se
+// cablean). Lo que la base aún no admite (resultado, cierre y pedido de los tipos nuevos) se dice, sin simular éxito. Sin datos reales.
 import type { SupabaseClient } from '@supabase/supabase-js'
 import { rpcComoUsuario } from './cola/envio'
 
 export type CodigoTipo = 'MTO' | 'MTP' | 'INC' | 'DIA' | 'REP' | 'REM' | 'PRE' | 'EST' | 'INS' | 'DES' | 'FAB' | 'ALQ' | 'INT'
-export type ReglaPlan = 'Obligatorio' | 'Prohibido' | 'Opcional' | 'No requerido'
-export type ReglaClienteCentro = 'Obligatorio' | 'No requerido' | 'Según actuación'
+export type ReglaPlan = 'OBLIGATORIO' | 'PROHIBIDO' | 'OPCIONAL' | 'NO_REQUERIDO'
+export type ReglaCentro = 'OBLIGATORIO' | 'NO_REQUERIDO'
+/** Una fila de trabajo_tipos (190000): lo que la pantalla usa para decidir qué se pide. */
 export type TipoTrabajo = {
-  codigo: CodigoTipo; nombre: string; grupo: string; descripcion: string
-  plan: ReglaPlan; clienteCentro: ReglaClienteCentro
-  /** Tipo en la base de datos de hoy (trabajos.tipo); null si aún no existe. */
-  tipoBD: 'MANTENIMIENTO' | 'REPARACION' | null
+  codigo: CodigoTipo; tipo_valor: string; nombre: string; grupo: string; descripcion: string; orden: number
+  plan_regla: ReglaPlan; centro_regla: ReglaCentro; activo: boolean
 }
 
 export const GRUPOS_TIPOS = ['Mantenimiento', 'Servicio técnico', 'Presupuestos y estudios', 'Instalaciones', 'Producción y trabajos internos'] as const
 
-/** En el orden de la maqueta V1.2 (grupos y, dentro, el orden del catálogo). */
-export const CATALOGO_TIPOS: TipoTrabajo[] = [
-  { codigo: 'MTO', nombre: 'Mantenimiento', grupo: 'Mantenimiento', descripcion: 'Mantenimiento periódico asociado a un plan.', plan: 'Obligatorio', clienteCentro: 'Obligatorio', tipoBD: 'MANTENIMIENTO' },
-  { codigo: 'MTP', nombre: 'Mantenimiento puntual', grupo: 'Mantenimiento', descripcion: 'Mantenimiento solicitado sin plan contratado.', plan: 'Prohibido', clienteCentro: 'Obligatorio', tipoBD: null },
-  { codigo: 'INC', nombre: 'Incidencia', grupo: 'Servicio técnico', descripcion: 'Comunicación y resolución de una anomalía técnica.', plan: 'Opcional', clienteCentro: 'Obligatorio', tipoBD: null },
-  { codigo: 'DIA', nombre: 'Diagnóstico', grupo: 'Servicio técnico', descripcion: 'Identificación de averías y valoración técnica.', plan: 'Opcional', clienteCentro: 'Obligatorio', tipoBD: null },
-  { codigo: 'REP', nombre: 'Reparación', grupo: 'Servicio técnico', descripcion: 'Reparación de equipos con o sin plan.', plan: 'Opcional', clienteCentro: 'Obligatorio', tipoBD: 'REPARACION' },
-  { codigo: 'REM', nombre: 'Asistencia remota', grupo: 'Servicio técnico', descripcion: 'Asistencia técnica a distancia, con o sin cargo.', plan: 'No requerido', clienteCentro: 'Obligatorio', tipoBD: null },
-  { codigo: 'PRE', nombre: 'Presupuesto', grupo: 'Presupuestos y estudios', descripcion: 'Valoración técnica y económica de una intervención, incluida la visita para presupuestar.', plan: 'Opcional', clienteCentro: 'Obligatorio', tipoBD: null },
-  { codigo: 'EST', nombre: 'Estudio técnico', grupo: 'Presupuestos y estudios', descripcion: 'Mediciones, dimensionamiento y estudios de soluciones.', plan: 'Opcional', clienteCentro: 'Obligatorio', tipoBD: null },
-  { codigo: 'INS', nombre: 'Instalación', grupo: 'Instalaciones', descripcion: 'Instalación y puesta en marcha de equipos.', plan: 'Opcional', clienteCentro: 'Obligatorio', tipoBD: null },
-  { codigo: 'DES', nombre: 'Desinstalación', grupo: 'Instalaciones', descripcion: 'Desmontaje y retirada de equipos instalados.', plan: 'Opcional', clienteCentro: 'Obligatorio', tipoBD: null },
-  { codigo: 'FAB', nombre: 'Fabricación', grupo: 'Producción y trabajos internos', descripcion: 'Fabricación y montaje de equipos propios.', plan: 'Prohibido', clienteCentro: 'No requerido', tipoBD: null },
-  { codigo: 'ALQ', nombre: 'Alquiler y cesión', grupo: 'Producción y trabajos internos', descripcion: 'Preparación, revisión y recuperación de equipos de alquiler o préstamo.', plan: 'No requerido', clienteCentro: 'Según actuación', tipoBD: null },
-  { codigo: 'INT', nombre: 'Trabajo interno', grupo: 'Producción y trabajos internos', descripcion: 'Reparación de stock, mantenimiento interno, prototipos y otros trabajos de taller.', plan: 'Prohibido', clienteCentro: 'No requerido', tipoBD: null },
-]
-export const TEXTO_PENDIENTE_BD = 'pendiente de la base de datos'
-export const tipoPorCodigo = (c: string | null | undefined) => CATALOGO_TIPOS.find((t) => t.codigo === c) ?? null
-/** Hoy solo se abre lo que la base ya admite: MTO y REP, y siempre con plan (fn_trabajo_abrir lo exige). */
-export const tipoDisponible = (c: string | null | undefined) => tipoPorCodigo(c)?.tipoBD != null
-/** ¿Se muestra el campo plan? Oculto donde el catálogo lo prohíbe (MTP, FAB, INT). */
-export const muestraPlan = (t: TipoTrabajo) => t.plan !== 'Prohibido'
-/** ¿Se muestran cliente y centro? Ocultos en FAB e INT. */
-export const muestraClienteCentro = (t: TipoTrabajo) => t.clienteCentro !== 'No requerido'
+/**
+ * Copia de las filas iniciales de trabajo_tipos (190000). La pantalla NO la usa para decidir: lee la tabla. Solo sirve a las
+ * funciones puras cuando no se les pasa la regla (y a las pruebas) y para dar nombre a un código.
+ */
+export const CATALOGO_TIPOS: TipoTrabajo[] = ([
+  ['MTO', 'MANTENIMIENTO', 'Mantenimiento', 'Mantenimiento', 'Mantenimiento periódico asociado a un plan.', 'OBLIGATORIO', 'OBLIGATORIO'],
+  ['MTP', 'MTP', 'Mantenimiento puntual', 'Mantenimiento', 'Mantenimiento solicitado sin plan contratado.', 'PROHIBIDO', 'OBLIGATORIO'],
+  ['INC', 'INC', 'Incidencia', 'Servicio técnico', 'Comunicación y resolución de una anomalía técnica.', 'OPCIONAL', 'OBLIGATORIO'],
+  ['DIA', 'DIA', 'Diagnóstico', 'Servicio técnico', 'Identificación de averías y valoración técnica.', 'OPCIONAL', 'OBLIGATORIO'],
+  ['REP', 'REPARACION', 'Reparación', 'Servicio técnico', 'Reparación de equipos con o sin plan.', 'OPCIONAL', 'OBLIGATORIO'],
+  ['REM', 'REM', 'Asistencia remota', 'Servicio técnico', 'Asistencia técnica a distancia, con o sin cargo.', 'NO_REQUERIDO', 'OBLIGATORIO'],
+  ['PRE', 'PRE', 'Presupuesto', 'Presupuestos y estudios', 'Valoración técnica y económica de una intervención, incluida la visita para presupuestar.', 'OPCIONAL', 'OBLIGATORIO'],
+  ['INS', 'INS', 'Instalación', 'Instalaciones', 'Instalación y puesta en marcha de equipos.', 'OPCIONAL', 'OBLIGATORIO'],
+  ['DES', 'DES', 'Desinstalación', 'Instalaciones', 'Desmontaje y retirada de equipos instalados.', 'OPCIONAL', 'OBLIGATORIO'],
+  ['EST', 'EST', 'Estudio técnico', 'Presupuestos y estudios', 'Mediciones, dimensionamiento y estudios de soluciones.', 'OPCIONAL', 'OBLIGATORIO'],
+  ['FAB', 'FAB', 'Fabricación', 'Producción y trabajos internos', 'Fabricación y montaje de equipos propios.', 'PROHIBIDO', 'NO_REQUERIDO'],
+  ['ALQ', 'ALQ', 'Alquiler y cesión', 'Producción y trabajos internos', 'Preparación, revisión y recuperación de equipos de alquiler o préstamo.', 'NO_REQUERIDO', 'NO_REQUERIDO'],
+  ['INT', 'INT', 'Trabajo interno', 'Producción y trabajos internos', 'Reparación de stock, mantenimiento interno, prototipos y otros trabajos de taller.', 'PROHIBIDO', 'NO_REQUERIDO'],
+] as const).map(([codigo, tipo_valor, nombre, grupo, descripcion, plan_regla, centro_regla], i) =>
+  ({ codigo, tipo_valor, nombre, grupo, descripcion, orden: i + 1, plan_regla, centro_regla, activo: true }))
+
+export const tipoPorCodigo = (c: string | null | undefined, catalogo: TipoTrabajo[] = CATALOGO_TIPOS) => catalogo.find((t) => t.codigo === c) ?? null
+
+/** Lee el catálogo (trabajo_tipos, lectura para authenticated desde la 190000), en su orden. Lanza si no se puede leer. */
+export async function leerCatalogo(cliente: SupabaseClient): Promise<TipoTrabajo[]> {
+  const { data, error } = await cliente.from('trabajo_tipos')
+    .select('codigo, tipo_valor, nombre, grupo, descripcion, orden, plan_regla, centro_regla, activo').order('orden')
+  if (error) throw new Error(error.message)
+  const filas = ((data ?? []) as TipoTrabajo[]).filter((t) => /^[A-Z]{3}$/.test(t.codigo))
+  if (filas.length === 0) throw new Error('el catálogo de tipos está vacío')
+  return filas
+}
+
+/** ¿Admite plan? No si el catálogo lo prohíbe ni si el tipo no lleva cliente ni centro (FAB, INT, ALQ: un plan es de un centro). */
+export const admitePlan = (t: TipoTrabajo) => t.plan_regla !== 'PROHIBIDO' && t.centro_regla !== 'NO_REQUERIDO'
+export const exigePlan = (t: TipoTrabajo) => t.plan_regla === 'OBLIGATORIO'
+/** ¿Se puede elegir entre «con plan» y «sin plan»? */
+export const planOpcional = (t: TipoTrabajo) => admitePlan(t) && !exigePlan(t)
+/** ¿Sin plan pide cliente y centro? */
+export const exigeCentro = (t: TipoTrabajo) => t.centro_regla === 'OBLIGATORIO'
+export const sinClienteNiCentro = (t: TipoTrabajo) => t.centro_regla === 'NO_REQUERIDO'
+/** Los dos tipos con resultado, cierre y pedido en la base de datos (fn_trabajo_registrar_resultado y fn_pedidos_contenido). */
+export const tieneResultado = (t: TipoTrabajo) => t.tipo_valor === 'MANTENIMIENTO' || t.tipo_valor === 'REPARACION'
+/** Decisión del administrador (15/12, 22:27): llevarán pedido. La base de datos aún no lo genera. */
+export const LLEVARAN_PEDIDO: CodigoTipo[] = ['INS', 'DES', 'PRE', 'EST']
+
+/** Lo que este tipo aún no puede hacer en la base de datos, dicho claro (no bloquea abrirlo). */
+export function avisosTipo(t: TipoTrabajo, conPlan: boolean): string[] {
+  const a: string[] = []
+  if (!tieneResultado(t)) a.push('Se abre y se puede trabajar en él, pero registrar su resultado y cerrarlo aún no están en la base de datos.')
+  if (LLEVARAN_PEDIDO.includes(t.codigo)) a.push('Llevará pedido, pero la base de datos aún no lo genera.')
+  if (t.tipo_valor === 'REPARACION' && !conPlan) a.push('Una reparación sin plan aún no lleva pedido.')
+  if (!conPlan && exigeCentro(t)) a.push('Sin plan, el trabajo queda «en el taller» y no se puede poner en una salida (la ruta lo pide con plan).')
+  if (sinClienteNiCentro(t)) a.push('Sin cliente ni centro: no se le pueden identificar equipos de un centro.')
+  return a
+}
 
 /**
  * equipos: los equipos identificados que se marcan al abrir (solo Mantenimiento con plan; decisión del 15/12).
- * Opcional para que un envío sin confirmar guardado antes de este cambio se repita igual (sin equipos).
+ * centro_id: PC-T, el centro de un trabajo sin plan (p_centro_id). Los dos son opcionales: un envío sin confirmar guardado
+ * antes de estos cambios se repite igual.
  */
-export type DatosNuevoTrabajo = { codigo: CodigoTipo; plan_id: string; cantidad: number; descripcion: string; equipos?: number[] }
+export type DatosNuevoTrabajo = { codigo: CodigoTipo; plan_id: string | null; cantidad: number; descripcion: string; equipos?: number[]; centro_id?: number | null }
 
-/** Lo que la base de datos exigiría, comprobado antes de enviar. */
-export function validarNuevoTrabajo(d: Partial<DatosNuevoTrabajo>): string | null {
-  const t = tipoPorCodigo(d.codigo)
-  if (!t) return 'Elige el tipo de trabajo.'
-  if (!tipoDisponible(t.codigo)) return `${t.nombre} aún no se puede abrir (${TEXTO_PENDIENTE_BD}).`
-  if (!d.plan_id) return 'Elige el plan.'
+/** Lo que la base de datos exigiría, comprobado antes de enviar, con las reglas del catálogo leído. */
+export function validarNuevoTrabajo(d: Partial<DatosNuevoTrabajo>, regla?: TipoTrabajo | null): string | null {
+  const t = regla ?? tipoPorCodigo(d.codigo)
+  if (!t || t.codigo !== d.codigo) return 'Elige el tipo de trabajo.'
+  if (!t.activo) return `${t.nombre} no está habilitado.`
+  if (d.plan_id && !admitePlan(t)) return `${t.nombre} no lleva plan.`
+  if (!d.plan_id && exigePlan(t)) return 'Elige el plan.'
+  if (!d.plan_id && exigeCentro(t) && d.centro_id == null) return planOpcional(t) ? 'Elige el plan o, sin plan, el cliente y el centro.' : 'Elige el cliente y el centro.'
   if (!Number.isInteger(d.cantidad) || (d.cantidad ?? 0) < 1) return 'Indica cuántos equipos se esperan (1 o más).'
   const n = d.equipos?.length ?? 0
   if (n > 0 && t.codigo !== 'MTO') return 'Solo se marcan equipos al abrir un mantenimiento.'
@@ -71,24 +105,28 @@ export function nivelDetalle(cantidad: number, marcados: number): 'CANTIDAD' | '
 }
 
 /**
- * Huella del envío para la clave de reintento: un reintento sin confirmar repite exactamente lo mismo, equipos incluidos.
- * Sin equipos se mantiene la huella de antes (un envío pendiente anterior a este cambio sigue reconociéndose).
+ * Huella del envío para la clave de reintento: un reintento sin confirmar repite exactamente lo mismo, equipos y centro incluidos.
+ * Con plan y sin equipos se mantiene la huella de antes (un envío pendiente anterior a estos cambios sigue reconociéndose).
  */
 export function huellaNuevoTrabajo(d: DatosNuevoTrabajo): string {
   const base: unknown[] = [d.codigo, d.plan_id, d.cantidad, d.descripcion.trim()]
   const eq = [...(d.equipos ?? [])].sort((a, b) => a - b)
-  return JSON.stringify(eq.length ? [...base, eq] : base)
+  if (eq.length) base.push(eq)
+  if (!d.plan_id) base.push({ centro: d.centro_id ?? null })
+  return JSON.stringify(base)
 }
 
 /**
- * Argumentos de fn_trabajo_abrir. Sin equipos marcados, alcance por cantidad (se identifican después, al recoger o en el
- * taller); con equipos marcados (Mantenimiento), IDENTIFICADOS o MIXTO según la cantidad.
+ * Argumentos de fn_trabajo_abrir (190000). Sin equipos marcados, alcance por cantidad; con equipos marcados (Mantenimiento),
+ * IDENTIFICADOS o MIXTO. p_tipo: el valor guardado del catálogo (MANTENIMIENTO, REPARACION o el código). Sin plan, p_centro_id.
  */
-export function argsAbrir(clave: string, usuarioId: string, d: DatosNuevoTrabajo) {
+export function argsAbrir(clave: string, usuarioId: string, d: DatosNuevoTrabajo, regla?: TipoTrabajo | null) {
   const equipos = [...(d.equipos ?? [])].sort((a, b) => a - b)
+  const t = regla ?? tipoPorCodigo(d.codigo)!
   return {
-    p_clave: clave, p_plan_id: d.plan_id, p_tipo: tipoPorCodigo(d.codigo)!.tipoBD, p_nivel_detalle: nivelDetalle(d.cantidad, equipos.length),
+    p_clave: clave, p_plan_id: d.plan_id || null, p_tipo: t.tipo_valor, p_nivel_detalle: nivelDetalle(d.cantidad, equipos.length),
     p_cantidad: d.cantidad, p_descripcion: d.descripcion.trim() || null, p_equipos: equipos, p_autor: usuarioId, p_origen: 'OFICINA',
+    p_centro_id: d.plan_id ? null : (d.centro_id ?? null),
   }
 }
 
@@ -136,8 +174,8 @@ export async function leerEquiposPlan(cliente: SupabaseClient, planId: string, c
 /** Canales de la asistencia remota (decisión de Administración del 15/12/2026): el correo no es un canal. */
 export const CANALES_REMOTO = ['Teléfono', 'WhatsApp', 'Videollamada'] as const
 
-export const abrirTrabajo = (cliente: SupabaseClient, usuarioId: string, clave: string, d: DatosNuevoTrabajo) =>
-  rpcComoUsuario(cliente, usuarioId, 'fn_trabajo_abrir', argsAbrir(clave, usuarioId, d))
+export const abrirTrabajo = (cliente: SupabaseClient, usuarioId: string, clave: string, d: DatosNuevoTrabajo, regla?: TipoTrabajo | null) =>
+  rpcComoUsuario(cliente, usuarioId, 'fn_trabajo_abrir', argsAbrir(clave, usuarioId, d, regla))
 
 /**
  * PC-M (P1 de R-039): «ya hay uno abierto». La base tiene un solo trabajo abierto por plan y tipo
@@ -152,11 +190,11 @@ export function esYaAbierto(r: { error: { message?: string; code?: string } | nu
 }
 
 export const textoYaAbierto = (c: CodigoTipo) =>
-  `Este plan ya tiene ${tipoPorCodigo(c)?.tipoBD === 'REPARACION' ? 'abierta una reparación' : 'abierto un mantenimiento'}: no se ha abierto otro.`
+  `Este plan ya tiene ${tipoPorCodigo(c)?.tipo_valor === 'REPARACION' ? 'abierta una reparación' : 'abierto un mantenimiento'}: no se ha abierto otro.`
 
 /** El trabajo abierto de ese plan y tipo (para enlazarlo), o null si no se puede leer. */
 export async function trabajoAbiertoDe(cliente: SupabaseClient, planId: string, c: CodigoTipo): Promise<number | null> {
-  const tipo = tipoPorCodigo(c)?.tipoBD
+  const tipo = tipoPorCodigo(c)?.tipo_valor
   if (!tipo) return null
   try {
     const { data, error } = await cliente.from('trabajos').select('id').eq('plan_id', planId).eq('tipo', tipo).eq('estado', 'ABIERTO').limit(1)

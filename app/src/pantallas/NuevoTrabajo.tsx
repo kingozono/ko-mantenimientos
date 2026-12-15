@@ -11,8 +11,8 @@ import { IconoTipoTrabajo } from '../componentes/IconoTipoTrabajo'
 import { buscarDestinos, cargarDestinos, type Destino } from '../lib/avisos'
 import { ClaveGuardado, GuardadoPendiente, esRechazoDefinitivo, textoError } from '../lib/escritura'
 import {
-  CATALOGO_TIPOS, GRUPOS_TIPOS, TEXTO_PENDIENTE_BD, abrirTrabajo, esYaAbierto, textoYaAbierto, trabajoAbiertoDe, trabajoDeClave, muestraClienteCentro, muestraPlan, tipoDisponible, tipoPorCodigo,
-  validarNuevoTrabajo, type CodigoTipo, type DatosNuevoTrabajo,
+  CANALES_REMOTO, CATALOGO_TIPOS, GRUPOS_TIPOS, TEXTO_PENDIENTE_BD, abrirTrabajo, leerPrevistoPlan, esYaAbierto, textoYaAbierto, trabajoAbiertoDe, trabajoDeClave, muestraClienteCentro, muestraPlan, tipoDisponible, tipoPorCodigo,
+  validarNuevoTrabajo, type CodigoTipo, type DatosNuevoTrabajo, type PrevistoPlan,
 } from '../lib/nuevoTrabajo'
 
 const ACENTO: Record<string, string> = {
@@ -40,6 +40,10 @@ export function NuevoTrabajo({ cliente, perfil }: { cliente: SupabaseClient; per
   const [yaAbierto, setYaAbierto] = useState<number | null>(null)
   /** R-038: cambio de tipo que descartaría el plan elegido, a la espera de confirmación. */
   const [cambioPendiente, setCambioPendiente] = useState<CodigoTipo | null>(null)
+  /** Lo que el plan elegido tiene previsto (solo en Mantenimiento). */
+  const [previsto, setPrevisto] = useState<PrevistoPlan | null>(null)
+  /** La cantidad escrita a mano no se pisa con la del plan. */
+  const cantidadTocada = useRef(false)
   const tipo = tipoPorCodigo(codigo)
   const disponible = tipoDisponible(codigo)
   /** R-044 P1-1/P1-2: un envío en curso (síncrono, antes de que React pinte «ocupado») o sin confirmar bloquea todo cambio. */
@@ -67,6 +71,23 @@ export function NuevoTrabajo({ cliente, perfil }: { cliente: SupabaseClient; per
     }).catch((e: Error) => { if (vivo) setDestinos({ error: e.message }) })
     return () => { vivo = false }
   }, [cliente, planInicial])
+
+  // Decisión del 15/12: al abrir un mantenimiento se parte de lo que el plan tiene previsto. La cantidad del plan se
+  // propone sola mientras nadie la haya escrito a mano; en los demás tipos (y sin plan) se vuelve a 1.
+  const planId = plan?.plan_id ?? null
+  useEffect(() => {
+    if (pendiente != null) return   // un envío sin confirmar se repite tal cual
+    setPrevisto(null)
+    if (!cantidadTocada.current) setCantidad('1')
+    if (!planId || codigo !== 'MTO') return
+    let vivo = true
+    void leerPrevistoPlan(cliente, planId).then((p) => {
+      if (!vivo || !montado.current || !p) return
+      setPrevisto(p)
+      if (p.cantidad != null && !cantidadTocada.current) setCantidad(String(p.cantidad))
+    })
+    return () => { vivo = false }
+  }, [cliente, planId, codigo])
 
   const encontrados = useMemo(() => (Array.isArray(destinos) ? buscarDestinos(destinos.filter((d) => d.plan_id && d.activo !== false), busca) : []), [destinos, busca])
 
@@ -230,7 +251,7 @@ export function NuevoTrabajo({ cliente, perfil }: { cliente: SupabaseClient; per
             {tipo.codigo === 'REM' && (
               <div className="fila-campos campos-remoto">
                 <label className="campo">Canal
-                  <select><option>Teléfono</option><option>WhatsApp</option><option>Correo electrónico</option><option>Videollamada</option><option>Otro</option></select></label>
+                  <select>{CANALES_REMOTO.map((c) => <option key={c}>{c}</option>)}</select></label>
                 <label className="campo">Minutos (estimados o reales)<input type="number" min={0} step={1} /></label>
                 <label className="campo">Resultado
                   <select><option>Pendiente</option><option>Resuelto</option><option>Requiere intervención presencial</option></select></label>
@@ -239,8 +260,15 @@ export function NuevoTrabajo({ cliente, perfil }: { cliente: SupabaseClient; per
               </div>
             )}
             <label className="campo">Equipos que se esperan
-              <input type="number" min={1} step={1} value={cantidad} onChange={(e) => setCantidad(e.target.value)} />
+              <input type="number" min={1} step={1} value={cantidad} aria-describedby={previsto?.cantidad != null ? 'previsto-plan' : undefined}
+                onChange={(e) => { cantidadTocada.current = true; setCantidad(e.target.value) }} />
             </label>
+            {previsto?.cantidad != null && (
+              <p id="previsto-plan" className="suave pequeno">
+                El plan tiene previstos {previsto.cantidad} {previsto.cantidad === 1 ? 'equipo' : 'equipos'}{previsto.descripcion ? `: ${previsto.descripcion}` : ''}.
+                {Number(cantidad) !== previsto.cantidad && <> Has puesto {cantidad || '0'}.</>}
+              </p>
+            )}
             <label className="campo">Descripción
               <textarea rows={3} value={descripcion} onChange={(e) => setDescripcion(e.target.value)} />
             </label>

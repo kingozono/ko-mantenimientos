@@ -18,10 +18,12 @@ describe('registro de rutas', () => {
   it('el menú de cada rol, en orden', () => {
     const de = (rol: { oficina: boolean; tecnico: boolean; campo?: boolean; pc?: boolean }) => MENU.filter((m) => veEnlace(m.para, rol)).map((m) => m.texto)
     // #374 (PC B-2): por apartados (Planificación, Operativa, Administración) y, dentro, en el orden del proceso.
-    // La oficina ve además «Trabajos abiertos» y «Taller» (su tablero); los accesos de cada pantalla no cambian.
+    // La oficina ve además «Trabajos abiertos» y «Taller» (su tablero) y, desde el 15/12, «Ruta del día» (su seguimiento),
+    // solo en el PC; los accesos de cada pantalla no cambian.
     expect(de({ oficina: true, tecnico: false, pc: true })).toEqual(['Inicio', 'Agenda Planes', 'Avisos', 'Confirmar visitas', 'Salidas',
-      'Trabajos abiertos', 'Taller', 'Equipos', 'Movimientos', 'Pedidos', 'Revisar', 'Datos'])
+      'Ruta del día', 'Trabajos abiertos', 'Taller', 'Equipos', 'Movimientos', 'Pedidos', 'Revisar', 'Datos'])
     expect(de({ oficina: true, tecnico: false })).not.toContain('Taller')
+    expect(de({ oficina: true, tecnico: false })).not.toContain('Ruta del día')
     expect(de({ oficina: false, tecnico: true })).toEqual(['Ruta del día', 'Taller', 'Equipos', 'Materiales y cargos', 'Enviado'])
     // Administración ve todo, también lo del técnico: ruta del día, taller y lo enviado desde su móvil.
     expect(de({ oficina: true, tecnico: false, campo: true })).toEqual(

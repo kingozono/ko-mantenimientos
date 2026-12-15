@@ -744,8 +744,8 @@ drop trigger trabajos_reglas_tipo on public.trabajos;
 drop function public.fn_trabajo_reglas_tipo();
 
 -- 4. Índice de «un abierto por plan y tipo»
+drop index public.trabajos_uno_abierto_idx;
 create unique index trabajos_uno_abierto_idx on public.trabajos (plan_id, tipo) where estado = 'ABIERTO';
-drop index public.trabajos_un_mto_abierto_idx;
 
 -- 5. servicios y trabajos: restricciones anteriores
 alter table public.servicios drop constraint servicios_plan_check;

@@ -137,10 +137,10 @@ select extensions.alike((select v from r where n = 'centro_igual'), 'ok:%', '32.
 select is((select v from r where n = 'plan_inexistente'), 'error:El plan 9001-99-99 no existe', '33. plan inexistente: mismo mensaje de siempre');
 
 -- ===================== 3. Opción A: un solo mantenimiento abierto por plan =====================
-select is((select indexdef from pg_indexes where indexname = 'trabajos_un_mto_abierto_idx'),
-  'CREATE UNIQUE INDEX trabajos_un_mto_abierto_idx ON public.trabajos USING btree (plan_id) WHERE ((estado = ''ABIERTO''::text) AND (tipo = ''MANTENIMIENTO''::text))',
+select is((select indexdef from pg_indexes where indexname = 'trabajos_uno_abierto_idx'),
+  'CREATE UNIQUE INDEX trabajos_uno_abierto_idx ON public.trabajos USING btree (plan_id) WHERE ((estado = ''ABIERTO''::text) AND (tipo = ''MANTENIMIENTO''::text))',
   '34. índice parcial solo del mantenimiento abierto, por plan');
-select ok(not exists (select 1 from pg_indexes where indexname = 'trabajos_uno_abierto_idx'), '35. el índice antiguo (plan y tipo) ya no existe');
+select ok(not exists (select 1 from pg_indexes where indexname = 'trabajos_uno_abierto_idx' and indexdef like '%(plan_id, tipo)%'), '35. el índice antiguo (plan y tipo) ya no existe: el mismo nombre ahora es solo del mantenimiento');
 select pg_temp.cerrar_todo();
 select pg_temp.como('00000000-0000-0000-0000-0000000080a1'); set local role authenticated;
 insert into r values ('a_mto1', pg_temp.abrir('0040', '9001-80-01', 'MTO'));
@@ -154,7 +154,7 @@ insert into r values ('a_mto_otro', pg_temp.abrir('0047', '9001-80-02', 'MTO'));
 reset role;
 select extensions.alike((select v from r where n = 'a_mto1'), 'ok:%', '36. primer MTO abierto del plan: vale');
 select extensions.alike((select v from r where n = 'a_mto2'), 'error:%', '37. segundo MTO abierto del mismo plan: rechazado');
-select extensions.alike((select v from r where n = 'a_mto2'), '%trabajos_un_mto_abierto_idx%', '38. por el índice del mantenimiento');
+select is((select v from r where n = 'a_mto2'), 'error:Este plan ya tiene abierto un mantenimiento (trabajos_uno_abierto_idx)', '38. con mensaje propio en castellano y el nombre del índice que reconoce la app');
 select ok((select v from r where n = 'a_rep1') like 'ok:%' and (select v from r where n = 'a_rep2') like 'ok:%'
           and (select v from r where n = 'a_rep1') <> (select v from r where n = 'a_rep2'), '39. dos REP abiertos en el mismo plan: dos trabajos (dos averías = dos T)');
 select ok((select v from r where n = 'a_inc') like 'ok:%' and (select v from r where n = 'a_dia') like 'ok:%' and (select v from r where n = 'a_pre') like 'ok:%',

@@ -15,7 +15,7 @@
 --   · trabajos.plan_id admite vacío; trabajos.centro_id nuevo (se rellena con el centro del plan en los trabajos existentes).
 --   · trabajos.tipo pasa de CHECK de dos valores a clave foránea de trabajo_tipos(tipo_valor).
 --   · servicios.plan_id admite vacío SOLO para la reparación (el resultado de una reparación sin plan no toca vencimientos).
---   · trabajos_uno_abierto_idx (plan_id, tipo) se sustituye por un índice parcial solo de mantenimiento.
+--   · trabajos_uno_abierto_idx (plan_id, tipo) se sustituye por un índice parcial solo de mantenimiento (mismo nombre).
 --   · fn_trabajo_abrir cambia de firma (+ p_centro_id bigint DEFAULT NULL) y se reescribe UNA vez; otras 6 funciones se repasan y cambian (sección 5).
 -- Integrar NO aplica nada: aplicarla en producción requiere el «aprobado» expreso de administración, la copia del día y los pasos de #43.
 -- Vuelta atrás: supabase/vueltas/vuelta_20261215190000_tipos_trabajo.sql (se niega si ya hay trabajos sin plan, tipos nuevos o abiertos duplicados).
@@ -79,9 +79,10 @@ alter table public.trabajos add constraint trabajos_plan_centro_check check (pla
 alter table public.trabajos validate constraint trabajos_plan_centro_check;
 
 -- Opción A: un solo mantenimiento ABIERTO por plan. Reparación, incidencia, diagnóstico… pueden tener varios abiertos en el mismo plan.
-create unique index trabajos_un_mto_abierto_idx on public.trabajos (plan_id)
-  where estado = 'ABIERTO' and tipo = 'MANTENIMIENTO';
+-- Se conserva el NOMBRE trabajos_uno_abierto_idx: la pantalla Nuevo trabajo (main b194f8c) reconoce el duplicado por ese nombre.
 drop index public.trabajos_uno_abierto_idx;
+create unique index trabajos_uno_abierto_idx on public.trabajos (plan_id)
+  where estado = 'ABIERTO' and tipo = 'MANTENIMIENTO';
 
 -- servicios: la reparación sin plan guarda su resultado; el mantenimiento sigue exigiendo plan. (Los vencimientos, albaranes y renovaciones
 -- buscan por plan_id con igualdad: una fila sin plan no entra en ninguno.)
@@ -234,6 +235,15 @@ begin
 
   -- Alcance: la cantidad prevista; si solo hay identificados, su número; sin cantidad, null.
   v_total := coalesce(p_cantidad, nullif(v_n, 0));
+
+  -- Mensaje propio (castellano) en vez del 23505 en bruto. Se detecta DESPUÉS del cerrojo por clave: un reintento de la misma clave
+  -- ya habrá vuelto antes con su trabajo. Mismo código 23505 y el nombre del índice en el texto: la app lo sigue reconociendo.
+  -- Dos claves distintas a la vez pueden pasar esta comprobación: ahí sigue mandando el índice único.
+  if v_tipo.tipo_valor = 'MANTENIMIENTO' and p_plan_id is not null
+     and exists (select 1 from public.trabajos t where t.plan_id = p_plan_id and t.tipo = 'MANTENIMIENTO' and t.estado = 'ABIERTO') then
+    raise exception 'Este plan ya tiene abierto un mantenimiento (trabajos_uno_abierto_idx)'
+      using errcode = '23505', constraint = 'trabajos_uno_abierto_idx';
+  end if;
 
   insert into public.trabajos (plan_id, centro_id, tipo, donde_se_hace)
   values (p_plan_id, v_centro, v_tipo.tipo_valor, v_donde)

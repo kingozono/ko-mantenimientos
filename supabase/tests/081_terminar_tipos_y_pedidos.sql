@@ -2,14 +2,15 @@
 -- Solo datos ficticios (cliente 9001). Al final, pruebas de mutación: se rompe a propósito cada pieza y se comprueba que la prueba la detecta.
 begin;
 create extension if not exists pgtap with schema extensions;
-select plan(96);
+select plan(98);
 
 insert into auth.users (id) values
-  ('00000000-0000-0000-0000-0000000081a0'), ('00000000-0000-0000-0000-0000000081a1'), ('00000000-0000-0000-0000-0000000081a2');
+  ('00000000-0000-0000-0000-0000000081a0'), ('00000000-0000-0000-0000-0000000081a1'), ('00000000-0000-0000-0000-0000000081a2'), ('00000000-0000-0000-0000-0000000081a3');
 insert into public.usuarios (id, nombre, rol, activo) values
   ('00000000-0000-0000-0000-0000000081a0', 'Administración ficticia', 'administracion', true),
   ('00000000-0000-0000-0000-0000000081a1', 'Oficina ficticia', 'oficina', true),
-  ('00000000-0000-0000-0000-0000000081a2', 'Técnico ficticio', 'tecnico', true);
+  ('00000000-0000-0000-0000-0000000081a2', 'Técnico ficticio', 'tecnico', true),
+  ('00000000-0000-0000-0000-0000000081a3', 'Otro técnico ficticio', 'tecnico', true);
 insert into public.clientes (codigo_erp, nombre) values ('9001', 'Cliente ficticio');
 insert into public.centros (cliente_id, numero, nombre)
 select id, n, 'Centro ficticio ' || n from public.clientes, (values ('82'), ('83'), ('84'), ('85')) v(n);
@@ -114,11 +115,19 @@ insert into r values ('fab3', pg_temp.abre(97, 'FAB', null)::text);
 select pg_temp.como('00000000-0000-0000-0000-0000000081a2'); set local role authenticated;
 insert into r values ('tec_fab', pg_temp.intenta(format($$ select public.fn_trabajo_abrir(%L, null, 'FAB', 'SIN_CANTIDAD') $$, pg_temp.k(98))));
 insert into r values ('tec_int', pg_temp.intenta(format($$ select public.fn_trabajo_abrir(%L, null, 'INT', 'SIN_CANTIDAD') $$, pg_temp.k(99))));
-insert into r values ('tec_term', pg_temp.intenta(format($$ select public.fn_trabajo_terminar(%L, %s, 'Hecho') $$, pg_temp.k(100), (select v from r where n = 'fab3'))));
+insert into r values ('tec_term', pg_temp.intenta(format($$ select public.fn_trabajo_terminar(%L, %s, 'Hecho') $$, pg_temp.k(100),
+  (select registro_id from public.eventos where clave_operacion = pg_temp.k(98)))));
 reset role; select pg_temp.sin_sesion();
 select is((select v from r where n = 'tec_fab'), 'ok', '53. el técnico crea un FAB (sin cliente ni centro)');
 select is((select v from r where n = 'tec_int'), 'ok', '54. y un INT');
-select is((select v from r where n = 'tec_term'), 'error:Solo oficina y administración terminan trabajos', '55. pero terminar es de oficina y administración');
+select is((select v from r where n = 'tec_term'), 'ok', '55. el técnico termina su FAB desde el móvil (decisión del 15/12 23:12: terminan los tres perfiles)');
+select is((select estado from public.trabajos where id = (select registro_id::bigint from public.eventos where clave_operacion = pg_temp.k(98))), 'CERRADO', '55b. y queda cerrado');
+-- Un trabajo asignado a otro técnico no es suyo
+update public.trabajos set tecnico_id = '00000000-0000-0000-0000-0000000081a3' where id = (select v::bigint from r where n = 'fab3');
+select pg_temp.como('00000000-0000-0000-0000-0000000081a2'); set local role authenticated;
+insert into r values ('tec_ajeno2', pg_temp.intenta(format($$ select public.fn_trabajo_terminar(%L, %s, 'Hecho') $$, pg_temp.k(102), (select v from r where n = 'fab3'))));
+reset role; select pg_temp.sin_sesion();
+select is((select v from r where n = 'tec_ajeno2'), format('error:El trabajo %s no es tuyo', (select v from r where n = 'fab3')), '55c. pero no el de otro técnico');
 
 -- ===================== 6. MTP: servicio realizado como mantenimiento, sin plan no mueve vencimientos =====================
 create temp table vb as select plan_id, vencimiento, estado, prioridad from public.v_vencimientos;

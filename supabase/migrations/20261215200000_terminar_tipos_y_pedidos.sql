@@ -2,7 +2,7 @@
 -- NO toca la 20261215190000 (ya en producción): esta va detrás.
 --
 -- Qué hace:
---   1. trabajo_terminados: lo que se anota al terminar INC, DIA, REM, INS, DES, PRE, EST, FAB, ALQ e INT, y fn_trabajo_terminar (solo oficina y administración).
+--   1. trabajo_terminados: lo que se anota al terminar INC, DIA, REM, INS, DES, PRE, EST, FAB, ALQ e INT, y fn_trabajo_terminar (técnico en lo suyo, oficina y administración).
 --      PRE y EST con resultado PENDIENTE guardan los datos y dejan el trabajo ABIERTO; con ACEPTADO o RECHAZADO se cierra.
 --   2. MTP: servicio realizado como mantenimiento con el flujo de siempre (equipos, resultado, cierre). Sin plan no mueve vencimientos:
 --      el servicio queda con plan vacío y colgado de su trabajo (servicios_plan_check pasa a «plan o trabajo»).
@@ -12,7 +12,8 @@
 --      fn_movil_ejecutar pasa ya centro_id y trabajo_origen_id a fn_trabajo_abrir.
 --   5. Pedidos (fn_pedidos_contenido): llevan pedido MTO, REP, INS, DES, PRE, EST y REM con cargo. Sin plan, el campo 19 es T-nnnnn.
 --      El campo 24 se queda con «2». Sin freno de duplicados en la base.
---   6. El técnico puede crear FAB e INT: fn_trabajo_abrir no limita por tipo ni por rol (solo exige perfil activo); se deja probado.
+--   6. El técnico puede crear FAB e INT (fn_trabajo_abrir no limita por tipo ni por rol; se deja probado) y terminar los trabajos nuevos que sean
+--      suyos o estén sin asignar, como ya cierra el mantenimiento desde el móvil. Crear un plan desde un MTP o una INS: solo oficina y administración.
 -- Integrar NO aplica nada: aplicarla en producción requiere el «aprobado» expreso de administración, la copia del día y la comprobación previa.
 -- Vuelta atrás: supabase/vueltas/vuelta_20261215200000_terminar_tipos_y_pedidos.sql (se niega si ya hay datos que el esquema anterior no admite).
 
@@ -516,7 +517,7 @@ end $function$;
 
 -- ---------------------------------------------------------------------------
 -- 5. fn_trabajo_terminar: INC, DIA, REM, INS, DES, PRE, EST, FAB, ALQ e INT
---    Solo oficina y administración. MTO, REP y MTP se terminan con su resultado y su cierre de siempre.
+--    Técnico (sus trabajos o los sin asignar), oficina y administración. MTO, REP y MTP se terminan con su resultado y su cierre de siempre.
 -- ---------------------------------------------------------------------------
 create function public.fn_trabajo_terminar(
   p_clave uuid, p_trabajo_id bigint, p_nota text default null, p_resuelto text default null, p_con_cargo boolean default null,
@@ -543,13 +544,17 @@ begin
     return v_prev::bigint;
   end if;
   select * into v_quien from public.fn_autor_rol(p_autor);
-  if v_quien.rol is null or v_quien.rol not in ('oficina', 'administracion') then
-    raise exception 'Solo oficina y administración terminan trabajos';
+  -- Terminan los tres perfiles (decisión del administrador, 15/12 23:12). El técnico, solo los trabajos suyos o sin asignar.
+  if v_quien.rol is null or v_quien.rol not in ('tecnico', 'oficina', 'administracion') then
+    raise exception 'Tu perfil no termina trabajos';
   end if;
 
   select * into v_t from public.trabajos t where t.id = p_trabajo_id for update;
   if not found then
     raise exception 'El trabajo % no existe', coalesce(p_trabajo_id::text, '?');
+  end if;
+  if v_quien.rol = 'tecnico' and v_t.tecnico_id is not null and v_t.tecnico_id <> v_quien.autor then
+    raise exception 'El trabajo % no es tuyo', p_trabajo_id;
   end if;
   if v_t.estado <> 'ABIERTO' then
     raise exception 'El trabajo % no está abierto (estado %)', p_trabajo_id, v_t.estado;

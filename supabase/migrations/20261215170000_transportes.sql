@@ -6,6 +6,8 @@
 --   P2-12  Los eventos de transporte_estado llevan datos.trabajo_id (la cronología del plan lo usa).
 --   P2-13  Qué guarda eventos.registro_id en los eventos de transporte (ver abajo).
 --   P2-10  001_esquema actualizado y pruebas propias (077_transportes).
+--   Autorrevisión: no se resuelve la incidencia de un transporte ANULADO (queda como estaba); la llegada de una SALIDA
+--          rechaza p_filas en vez de ignorarlo en silencio.
 --
 -- QUÉ GUARDA eventos.registro_id (tabla = 'transportes'). NO es siempre el id del transporte:
 --   transporte_prever  → el id del transporte (texto).
@@ -174,6 +176,10 @@ begin
   if not found then raise exception 'El transporte % no existe', p_transporte_id; end if;
   if p_fecha is null or p_fecha > v_hoy then raise exception 'Fecha de llegada no válida'; end if;
   if v_t.sentido = 'SALIDA' then
+    -- La llegada de un envío confirma lo que salió: no admite elegir filas (antes se ignoraban en silencio).
+    if p_filas is not null then
+      raise exception 'La llegada de un envío no admite filas: se reciben las que salieron';
+    end if;
     if v_t.estado <> 'EN_CAMINO' then raise exception 'El envío % no está en camino (estado %)', v_t.id, v_t.estado; end if;
     select coalesce(sum(te.cantidad), 0)::integer into v_n from public.trabajo_equipos te where te.id = any (v_t.filas);
     v_ids := v_t.filas;
@@ -227,6 +233,7 @@ begin
     if v_t.estado = 'ANULADO' then raise exception 'El transporte % está anulado', v_t.id; end if;
     update public.transportes set incidencia = v_nota, incidencia_en = now(), actualizado_en = now() where id = v_t.id;
   else
+    if v_t.estado = 'ANULADO' then raise exception 'El transporte % está anulado', v_t.id; end if;
     if v_t.incidencia is null then raise exception 'El transporte % no tiene incidencia abierta', v_t.id; end if;
     update public.transportes set incidencia = null, incidencia_en = null, actualizado_en = now() where id = v_t.id;
   end if;

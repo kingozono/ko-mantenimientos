@@ -5,35 +5,38 @@
 -- Solo datos ficticios 9001. Los dos casos simultáneos están en scripts/ensayo_concurrencia.py (E6 y E7).
 begin;
 create extension if not exists pgtap with schema extensions;
-select plan(60);
+select plan(72);
 
 insert into auth.users (id) values ('00000000-0000-0000-0000-0000000077a0'), ('00000000-0000-0000-0000-0000000077a1'),
-  ('00000000-0000-0000-0000-0000000077a2');
+  ('00000000-0000-0000-0000-0000000077a2'), ('00000000-0000-0000-0000-0000000077a3');
 insert into public.usuarios (id, nombre, rol, activo) values
   ('00000000-0000-0000-0000-0000000077a0', 'Administración ficticia', 'administracion', true),
   ('00000000-0000-0000-0000-0000000077a1', 'Oficina ficticia', 'oficina', true),
-  ('00000000-0000-0000-0000-0000000077a2', 'Técnico ficticio', 'tecnico', true);
+  ('00000000-0000-0000-0000-0000000077a2', 'Técnico ficticio', 'tecnico', true),
+  ('00000000-0000-0000-0000-0000000077a3', 'Otro técnico ficticio', 'tecnico', true);
 insert into public.clientes (codigo_erp, nombre) values ('9001', 'Cliente ficticio');
 insert into public.centros (cliente_id, numero, nombre)
-  select c.id, v.n, 'Centro ficticio ' || v.n from public.clientes c, (values ('01'), ('02'), ('03'), ('04')) v(n);
+  select c.id, v.n, 'Centro ficticio ' || v.n from public.clientes c, (values ('01'), ('02'), ('03'), ('04'), ('05')) v(n);
 insert into public.planes (id, centro_id, periodicidad_meses, nivel_detalle, situacion, modalidad_sat)
   select '9001-' || c.numero || '-01', c.id, 12, 'IDENTIFICADOS', 'ACTIVO', v.m
   from public.centros c
-  join (values ('01', 'MENSAJERIA'), ('02', 'RUTA_TALLER'), ('03', 'RUTA_CENTRO'), ('04', 'TALLER')) v(n, m) on v.n = c.numero;
+  join (values ('01', 'MENSAJERIA'), ('02', 'RUTA_TALLER'), ('03', 'RUTA_CENTRO'), ('04', 'TALLER'), ('05', 'TALLER')) v(n, m) on v.n = c.numero;
 -- T1 reparación en taller con 2 equipos en el cliente (entrada por nuestra agencia)
 -- T2 mantenimiento SAT Ruta Taller con 3 terminados (devolución parcial por agencia, 2+1)
 -- T3 SAT Ruta Centro (se hace en el CENTRO), 1 equipo en el cliente
 -- T4 reparación SAT Taller con 1 terminado (el cliente viene en persona) · T5 (centro 01) 1 terminado: lo recoge su agencia
-insert into public.trabajos (plan_id, tipo, donde_se_hace) values
-  ('9001-01-01', 'REPARACION', 'TALLER'), ('9001-02-01', 'MANTENIMIENTO', 'TALLER'), ('9001-03-01', 'MANTENIMIENTO', 'CENTRO'),
-  ('9001-04-01', 'REPARACION', 'TALLER'), ('9001-01-01', 'MANTENIMIENTO', 'TALLER');
+-- T6 reparación en taller ASIGNADA a otro técnico (a3): el técnico a2 no la ve ni ve sus transportes (RLS heredada)
+insert into public.trabajos (plan_id, tipo, donde_se_hace, tecnico_id) values
+  ('9001-01-01', 'REPARACION', 'TALLER', null), ('9001-02-01', 'MANTENIMIENTO', 'TALLER', null), ('9001-03-01', 'MANTENIMIENTO', 'CENTRO', null),
+  ('9001-04-01', 'REPARACION', 'TALLER', null), ('9001-01-01', 'MANTENIMIENTO', 'TALLER', null),
+  ('9001-05-01', 'REPARACION', 'TALLER', '00000000-0000-0000-0000-0000000077a3');
 create temp table tj (n int primary key, id bigint);
 insert into tj select row_number() over (order by id), id from public.trabajos;
 insert into public.trabajo_equipos (trabajo_id, cantidad, situacion, terminado_en)
 select (select id from tj where n = v.t), v.c, v.s, v.f
 from (values (1, 1, 'EN_CLIENTE', null::date), (1, 1, 'EN_CLIENTE', null), (2, 1, 'TERMINADO', current_date - 1),
   (2, 1, 'TERMINADO', current_date - 1), (2, 1, 'TERMINADO', current_date - 1), (3, 1, 'EN_CLIENTE', null),
-  (4, 1, 'TERMINADO', current_date), (5, 1, 'TERMINADO', current_date)) v(t, c, s, f);
+  (4, 1, 'TERMINADO', current_date), (5, 1, 'TERMINADO', current_date), (6, 1, 'TERMINADO', current_date)) v(t, c, s, f);
 
 -- Ayudas: sesión, claves, ejecución con resultado «ok:…»/«error:…», y un cuaderno de resultados que el rol authenticated puede escribir.
 create temp table r (caso text primary key, v text);
@@ -125,6 +128,18 @@ select pg_temp.ej('f1', format($$select public.fn_transporte_prever(pg_temp.k(24
 select pg_temp.ej('f2', $$select public.fn_transporte_enviar(pg_temp.k(25), pg_temp.tid(24), current_date, null, null)$$);
 select pg_temp.ej('f3', $$select public.fn_transporte_enviar(pg_temp.k(25), pg_temp.tid(24), current_date, null, null)$$);
 
+-- I. Autorrevisión: no se resuelve la incidencia de un transporte ANULADO; la llegada de una SALIDA no admite filas
+select pg_temp.ej('i1', format($$select public.fn_transporte_prever(pg_temp.k(41), %s, 'SALIDA', 'AGENCIA_NUESTRA', null, null, null, null, null)$$, pg_temp.tj(2)));
+select pg_temp.ej('i2', $$select public.fn_transporte_estado(pg_temp.k(42), pg_temp.tid(41), 'INCIDENCIA', 'Aviso previo (ficticio)')$$);
+select pg_temp.ej('i3', $$select public.fn_transporte_estado(pg_temp.k(43), pg_temp.tid(41), 'ANULADO', 'Ya no sale (ficticio)')$$);
+select pg_temp.ej('i4', $$select public.fn_transporte_estado(pg_temp.k(44), pg_temp.tid(41), 'RESUELTA', 'Intento de resolver (ficticio)')$$);
+-- T6 es de otro técnico: su envío se prevé y sale desde oficina; la llegada con filas se rechaza y sin filas se acepta
+select pg_temp.ej('i5', format($$select public.fn_transporte_prever(pg_temp.k(40), %s, 'SALIDA', 'AGENCIA_NUESTRA', null, null, null, null, null)$$, pg_temp.tj(6)));
+select pg_temp.ej('i6', $$select public.fn_transporte_enviar(pg_temp.k(48), pg_temp.tid(40), current_date, null, null)$$);
+select pg_temp.ej('i7', format($$select public.fn_transporte_llegada(pg_temp.k(49), pg_temp.tid(40), current_date,
+  (select array_agg(id order by id) from public.trabajo_equipos where trabajo_id = %s))$$, pg_temp.tj(6)));
+select pg_temp.ej('i8', $$select public.fn_transporte_llegada(pg_temp.k(50), pg_temp.tid(40), current_date)$$);
+
 -- G. El cliente viene en persona (T4): se lo lleva y queda recibido en el acto
 select pg_temp.ej('g1', format($$select public.fn_transporte_prever(pg_temp.k(7), %s, 'SALIDA', 'CLIENTE_EN_PERSONA', null, null, null, null, null)$$, pg_temp.tj(4)));
 select pg_temp.ej('g2', $$select public.fn_transporte_enviar(pg_temp.k(8), pg_temp.tid(7), current_date, null, null)$$);
@@ -143,8 +158,15 @@ select pg_temp.ej('t5', $$select public.fn_transporte_estado(pg_temp.k(17), pg_t
 select pg_temp.ej('t6', $$update public.transportes set estado = 'ANULADO' returning id::text$$);
 select pg_temp.ej('t7', $$insert into public.transportes (clave_operacion, trabajo_id, sentido, medio) select pg_temp.k(99), id, 'SALIDA', 'TECNICO' from public.trabajos limit 1 returning id::text$$);
 insert into r values ('t8', 'ok:' || (select count(*)::text from public.transportes));
+insert into r values ('t11', 'ok:' || (select count(*)::text from public.transportes where trabajo_id = pg_temp.tj(6)));
+insert into r values ('t12', 'ok:' || (select count(*)::text from public.trabajos where id = pg_temp.tj(6)));
 select pg_temp.ej('t9', $$select public.fn_transporte_rol()::text$$);
 select pg_temp.ej('t10', $$select public.fn_transporte_misma_peticion(pg_temp.k(1), '{}'::jsonb)::text$$);
+
+-- el otro técnico (a3), dueño del trabajo T6, sí ve su transporte (control positivo de la RLS)
+reset role; select pg_temp.como('3'); set local role authenticated;
+insert into r values ('t13', 'ok:' || (select count(*)::text from public.transportes where trabajo_id = pg_temp.tj(6)));
+insert into r values ('t14', 'ok:' || (select count(*)::text from public.trabajos where id = pg_temp.tj(6)));
 
 -- ===== Sin sesión (anon) =====
 reset role; select set_config('request.jwt.claims', '', true); set local role anon;
@@ -233,6 +255,21 @@ select ok(has_function_privilege('authenticated', 'public.fn_transporte_prever(u
 select ok(not has_function_privilege('authenticated', 'public.fn_transporte_rol()', 'execute')
       and not has_function_privilege('authenticated', 'public.fn_transporte_misma_peticion(uuid,jsonb)', 'execute'),
   'X5. las ayudas internas no son ejecutables desde fuera');
+-- RLS heredada, en negativo (R-022 P2-1): un técnico no ve el transporte de un trabajo que no ve
+select is((select v from r where caso = 't12'), 'ok:0', 'R1. el técnico a2 no ve el trabajo T6 (de otro técnico)');
+select is((select v from r where caso = 't11'), 'ok:0', 'R2. el técnico a2 no ve el transporte de ese trabajo (la RLS de transportes hereda la de trabajos)');
+select is((select v from r where caso = 't14'), 'ok:1', 'R3. el otro técnico sí ve su trabajo (control positivo)');
+select is((select v from r where caso = 't13'), 'ok:1', 'R4. y sí ve su transporte (control positivo)');
+-- Autorrevisión: incidencia de un transporte anulado y llegada de una salida con filas
+select is((select v from r where caso = 'i2'), 'ok:INCIDENCIA', 'N1. incidencia en un transporte previsto');
+select is((select v from r where caso = 'i3'), 'ok:ANULADO', 'N2. se anula antes de salir');
+select alike((select v from r where caso = 'i4'), 'error:%está anulado%', 'N3. no se resuelve la incidencia de un transporte ANULADO');
+select is((select estado || '|' || (incidencia is not null)::text from public.transportes where id = pg_temp.tid(41)), 'ANULADO|true',
+  'N4. el transporte anulado queda como estaba (la incidencia sigue abierta)');
+select is((select v from r where caso = 'i6'), 'ok:1', 'N5. el envío de T6 sale');
+select alike((select v from r where caso = 'i7'), 'error:%no admite filas%', 'N6. la llegada de una salida rechaza p_filas en vez de ignorarlo');
+select is((select estado from public.transportes where id = pg_temp.tid(40)), 'RECIBIDO', 'N7. tras la llegada sin filas el envío queda recibido');
+select is((select v from r where caso = 'i8'), 'ok:1', 'N8. la llegada de la salida sin filas confirma lo que salió');
 -- Esquema y trazabilidad
 select is((select count(*)::int from pg_proc where pronamespace = 'public'::regnamespace and proname like 'fn\_transporte\_%'
            and not (prosecdef or proname in ('fn_transporte_rol', 'fn_transporte_misma_peticion'))), 0,

@@ -101,7 +101,7 @@ describe('Ficha del trabajo', () => {
     montar('/trabajos/12')
     await screen.findByRole('heading', { level: 1, name: 'T-00012' })
     expect(screen.getByText('2 equipos mantenidos en el cliente')).toBeInTheDocument()
-    expect(screen.getByText('1 equipo en el cliente, a medias')).toBeInTheDocument()
+    expect(screen.getByText('1 equipo a medias (trabajo en el centro del cliente)')).toBeInTheDocument()
     const lista = screen.getByRole('heading', { name: 'Equipos' }).nextElementSibling as HTMLElement
     expect(lista).not.toHaveTextContent(/por entregar|taller/)
   })

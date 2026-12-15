@@ -29,7 +29,15 @@ export type TrabajoTaller = {
   /** #359 (P1-02): recogidos que ninguna salida en curso va a traer. TRAS_CIERRE: su salida ya se cerró
    *  (llegaron o se anotaron después del cierre). SIN_SALIDA: sin salida. null: nada que confirmar. */
   sinSalida: 'TRAS_CIERRE' | 'SIN_SALIDA' | null
+  /** D-T2 opción C (BD-16): el trabajo dice «en el centro», pero estos equipos están de verdad en el taller (o vienen de camino). */
+  enCentro: boolean
 }
+
+/**
+ * D-T2 = C: en un trabajo «en el centro» solo cuentan para el taller los equipos que de verdad han salido del cliente
+ * (recogidos, en el taller o a medias aquí). Su «terminado» no se sabe si es allí o aquí: no se muestra (no se inventa).
+ */
+export const SITUACIONES_TALLER_CENTRO: Situacion[] = ['RECOGIDO', 'EN_TALLER', 'PARCIAL']
 
 type FilaBD = { id: number; trabajo_id: number; equipo_id: number | null; cantidad: number; situacion: Situacion;
   actualizado_por: string | null; anulado: boolean; equipos: { modelo: string | null; numero_serie: string | null } | null }
@@ -46,14 +54,17 @@ export async function cargarTaller(cliente: SupabaseClient): Promise<TrabajoTall
     .filter((f) => !f.anulado && SITUACIONES_TALLER.includes(f.situacion))
   const ids = [...new Set(filas.map((f) => f.trabajo_id))]
   if (ids.length === 0) return []
-  // Solo los trabajos que se hacen en el taller: en uno del centro el equipo nunca sale del cliente
-  // (su «terminado» no es una entrega pendiente).
-  const [progreso, enTaller] = await Promise.all([
+  // Los trabajos de taller, enteros. D-T2 = C: de los trabajos «en el centro», solo los equipos que de verdad han salido del
+  // cliente (SITUACIONES_TALLER_CENTRO); su «terminado» no es una entrega pendiente de taller.
+  const [progreso, donde] = await Promise.all([
     cliente.from('v_trabajos_progreso').select('trabajo_id, plan_id, estado, nivel_detalle').in('trabajo_id', ids).then(comprobar),
-    cliente.from('trabajos').select('id, donde_se_hace').in('id', ids).eq('donde_se_hace', 'TALLER').then(comprobar),
+    cliente.from('trabajos').select('id, donde_se_hace').in('id', ids).then(comprobar),
   ]) as [{ trabajo_id: number; plan_id: string | null; estado: string; nivel_detalle: NivelDetalle }[], { id: number; donde_se_hace: string }[]]
-  const taller = new Set((enTaller ?? []).filter((t) => t.donde_se_hace === 'TALLER').map((t) => t.id))
-  const abiertos = (progreso ?? []).filter((p) => p.estado === 'ABIERTO' && taller.has(p.trabajo_id))
+  const dondeDe = new Map((donde ?? []).map((t) => [Number(t.id), t.donde_se_hace]))
+  const enCentro = (id: number) => dondeDe.get(id) === 'CENTRO'
+  const vale = (f: FilaBD) => dondeDe.get(f.trabajo_id) === 'TALLER' || (enCentro(f.trabajo_id) && SITUACIONES_TALLER_CENTRO.includes(f.situacion))
+  const conFilas = new Set(filas.filter(vale).map((f) => f.trabajo_id))
+  const abiertos = (progreso ?? []).filter((p) => p.estado === 'ABIERTO' && conFilas.has(p.trabajo_id))
   // #403: un trabajo puede no tener plan. Solo se piden los planes que existen (nunca un `in` con vacíos).
   const planesIds = [...new Set(abiertos.map((p) => p.plan_id).filter((x): x is string => !!x))]
   const planes = planesIds.length === 0 ? [] : comprobar(await cliente.from('planes')
@@ -63,7 +74,7 @@ export async function cargarTaller(cliente: SupabaseClient): Promise<TrabajoTall
   const sinSalida = await recogidosSinSalida(cliente, abiertos.map((p) => p.trabajo_id))
 
   return abiertos.map((p) => {
-    const suyas = filas.filter((f) => f.trabajo_id === p.trabajo_id).map((f): FilaTaller => ({
+    const suyas = filas.filter((f) => f.trabajo_id === p.trabajo_id && vale(f)).map((f): FilaTaller => ({
       id: f.id, trabajo_id: f.trabajo_id, equipo_id: f.equipo_id, cantidad: f.cantidad, situacion: f.situacion,
       actualizado_por: f.actualizado_por, modelo: f.equipos?.modelo ?? null, numero_serie: f.equipos?.numero_serie ?? null,
     }))
@@ -74,6 +85,7 @@ export async function cargarTaller(cliente: SupabaseClient): Promise<TrabajoTall
       porHacer: suyas.filter((f) => POR_HACER.includes(f.situacion)).reduce((n, f) => n + f.cantidad, 0),
       terminados: suyas.filter((f) => f.situacion === 'TERMINADO').reduce((n, f) => n + f.cantidad, 0),
       sinSalida: sinSalida.get(p.trabajo_id) ?? null,
+      enCentro: enCentro(p.trabajo_id),
     }
   })
     // Lo que queda por hacer, primero; después, por plan (los que no tienen plan, al final de su grupo).

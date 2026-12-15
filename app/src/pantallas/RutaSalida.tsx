@@ -7,10 +7,11 @@ import type { SupabaseClient } from '@supabase/supabase-js'
 import { TituloSeccion } from '../componentes/ui/Seccion'
 import { fechaCorta } from '../lib/vencimientos'
 import {
-  MAX_PARADAS, cargarSalidaRuta, guardarOrigen, origenGuardado, paradasDeRuta, pedirRuta, problemas,
+  MAX_PARADAS, cargarSalidaRuta, paradasDeRuta, pedirRuta, problemas,
   textoDistancia, textoDuracion, type ParadaRutaSalida, type Resultado, type SalidaRuta, type Tramo,
 } from '../lib/rutaSalida'
 import { motivoDireccionNoValida } from '../lib/rutaGoogle'
+import { DIRECCION_TALLER } from '../lib/direccionTaller'
 
 const ACCION: Record<string, string> = {
   RECOGIDA: 'Recogida', ENTREGA: 'Entrega', MANTENIMIENTO_CENTRO: 'Mantenimiento en el centro', REPARACION: 'Reparación', PRESUPUESTO: 'Presupuesto',
@@ -57,7 +58,8 @@ export function RutaSalida({ cliente }: { cliente: SupabaseClient }) {
   const id = Number(salidaId)
   const [salida, setSalida] = useState<SalidaRuta | null | undefined>(undefined)
   const [errorCarga, setErrorCarga] = useState<string | null>(null)
-  const [origen, setOrigen] = useState(origenGuardado)
+  // PC-R: cada salida empieza en el taller; se puede cambiar solo para esta salida (no se recuerda).
+  const [origen, setOrigen] = useState(DIRECCION_TALLER)
   const [destino, setDestino] = useState('')
   const [pidiendo, setPidiendo] = useState(false)
   const [resultado, setResultado] = useState<Resultado | null>(null)
@@ -88,7 +90,6 @@ export function RutaSalida({ cliente }: { cliente: SupabaseClient }) {
       const mD = motivoDireccionNoValida(destino)
       if (mD) { setErrorForm(`Vuelta a: ${mD}`); return }
     }
-    guardarOrigen(origen)
     setPidiendo(true)
     setResultado(null)
     const r = await pedirRuta(cliente, origen, destino || null, paradas)
@@ -129,9 +130,13 @@ export function RutaSalida({ cliente }: { cliente: SupabaseClient }) {
           <label className="campo">Salida desde
             <input value={origen} onChange={(e) => setOrigen(e.target.value)} placeholder="Dirección del taller" autoComplete="street-address" />
           </label>
+          {origen.trim() !== DIRECCION_TALLER && (
+            <p className="suave pequeno"><button type="button" className="enlace" onClick={() => setOrigen(DIRECCION_TALLER)}>Salir desde el taller</button></p>
+          )}
           <label className="campo">Vuelta a (si no es la misma)
-            <input value={destino} onChange={(e) => setDestino(e.target.value)} placeholder="Igual que la salida" />
+            <input value={destino} onChange={(e) => setDestino(e.target.value)} placeholder="Igual que la salida" aria-describedby="vuelta-ayuda" />
           </label>
+          <p id="vuelta-ayuda" className="suave pequeno">Vacío: vuelve {origen.trim() === DIRECCION_TALLER ? 'al taller' : 'a la dirección de salida'}.</p>
           <div className="botones">
             <button type="submit" disabled={pidiendo || !origen.trim()}>{pidiendo ? 'Pidiendo a Google…' : `Ordenar ${paradas.length} ${paradas.length === 1 ? 'parada' : 'paradas'} con Google`}</button>
           </div>

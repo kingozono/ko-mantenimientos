@@ -21,7 +21,7 @@ insert into internas values ('fn_evento_existente'), ('fn_evento_registrar'), ('
   -- Solo del servidor (service_role): la función ruta-optimizar consume la cuota de Google (#47)
   ('fn_ruta_cuota_consumir');
 
-insert into internas values ('fn_plan_exigir_activo'), ('fn_parada_exigir_plan_activo');
+insert into internas values ('fn_plan_exigir_activo'), ('fn_parada_exigir_plan_activo'), ('fn_pedido_exigir_trabajo_con_plan');
 insert into internas values ('fn_tecnico_activo_o_nulo'), ('fn_tecnico_previsto'), ('fn_trabajo_poner_elegido');   -- #306
 -- #358 (auditoría P0-04): la valida fn_movil_enviar, no se ejecuta a mano.
 insert into internas values ('fn_recogida_seleccion_valida');

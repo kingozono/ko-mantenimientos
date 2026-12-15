@@ -9,6 +9,7 @@ create temp table internas (nombre text);
 insert into internas values ('fn_equipo_normalizar'), ('fn_equipos_bloquear'), ('fn_equipo_modelo'),
   ('fn_equipos_validar_identidad'), ('fn_equipo_revision_sin_identidad');
 insert into internas values ('fn_equipo_colocar_en_centro');
+insert into internas values ('fn_trabajo_reglas_tipo'), ('fn_trabajo_alta_motivo'), ('fn_trabajo_validar_tipo');
 insert into internas values ('fn_equipo_exigir_intervencion');
 -- #297: disparador de la visita cancelada y ayudas internas de los cambios de ruta.
 insert into internas values ('fn_parada_cancelada_fija'), ('fn_parada_para_cambiar'), ('fn_parada_iniciada'), ('fn_evento_enlazar_parada');

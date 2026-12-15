@@ -1,6 +1,6 @@
 -- #403 · Primer corte de compatibilidad: v_equipos_situacion no pierde equipos por falta de plan.
--- La creación de trabajos sin plan sigue desactivada (trabajos.plan_id NOT NULL); para ensayar el caso futuro se
--- quita la restricción SOLO dentro de esta transacción (se deshace con el rollback). Solo datos ficticios 9001.
+-- La creación de trabajos sin plan sigue desactivada (catálogo de tipos: REP sin plan, alta_sin_plan_habilitada = false); para ensayar
+-- el caso futuro se habilita SOLO dentro de esta transacción (se deshace con el rollback). Solo datos ficticios 9001.
 begin;
 create extension if not exists pgtap with schema extensions;
 select plan(31);
@@ -38,14 +38,16 @@ select ok((select bool_and(alcance_vigente = 2 and trabajo_pendientes = 2 and es
 select is((select count(*)::int from public.v_equipos_situacion where equipo_id is null), 0, '4. no aparece ninguna fila nueva');
 
 -- La creación sin plan sigue desactivada.
-select throws_ok($$ insert into public.trabajos (plan_id, tipo) values (null, 'REPARACION') $$, '23502', null,
-  '5. crear un trabajo sin plan sigue rechazado (plan_id NOT NULL)');
+select throws_ok($$ insert into public.trabajos (plan_id, tipo, centro_id) values (null, 'REPARACION', (select id from public.centros where numero = '70')) $$,
+  'P0001', 'El tipo Reparación (REP) aún no se puede abrir sin plan: Sin plan pendiente: cierre sin servicio, pedidos con T-xxxxx y equipos sin plan',
+  '5. crear un trabajo sin plan sigue rechazado (catálogo: REP sin plan no está habilitado)');
 
 -- Ensayo del caso futuro, solo dentro de esta transacción: un trabajo sin plan (reparación) con un equipo
 -- identificado del centro 70 y una fila por cantidad.
 create temp table venc_antes as select plan_id, vencimiento, estado, prioridad from public.v_vencimientos where plan_id = '9001-69-01';
-alter table public.trabajos alter column plan_id drop not null;
-insert into public.trabajos (plan_id, tipo, donde_se_hace, tecnico_id) values (null, 'REPARACION', 'TALLER', '00000000-0000-0000-0000-0000000069a3');
+update public.tipos_trabajo set alta_sin_plan_habilitada = true where codigo = 'REP';
+insert into public.trabajos (plan_id, tipo, donde_se_hace, tecnico_id, centro_id)
+select null, 'REPARACION', 'TALLER', '00000000-0000-0000-0000-0000000069a3', id from public.centros where numero = '70';
 create temp table ts as select max(id) as id from public.trabajos where plan_id is null;
 grant select on ts to authenticated;
 grant select on tp to authenticated;
@@ -141,7 +143,8 @@ select is((select v from r where n = 'asig_71'), '(,,EN_TALLER,f,"Centro fictici
   '29. lo mismo con los datos de hoy (trabajo CON plan que el perfil no ve): antes se perdía; ahora una fila, sin trabajo ni plan');
 
 -- Un equipo en dos reparaciones sin plan a la vez (FIC-69-3, del plan activo): una sola fila, sin herencia.
-insert into public.trabajos (plan_id, tipo, donde_se_hace, tecnico_id) values (null, 'REPARACION', 'TALLER', '00000000-0000-0000-0000-0000000069a3');
+insert into public.trabajos (plan_id, tipo, donde_se_hace, tecnico_id, centro_id)
+select null, 'REPARACION', 'TALLER', '00000000-0000-0000-0000-0000000069a3', id from public.centros where numero = '70';
 insert into public.trabajo_equipos (trabajo_id, equipo_id, cantidad, situacion)
 select (select max(id) from public.trabajos where plan_id is null), e.id, 1, 'EN_TALLER' from public.equipos e where e.numero_serie = 'FIC-69-3';
 select pg_temp.como('00000000-0000-0000-0000-0000000069a1');

@@ -8,7 +8,11 @@ En este repositorio solo hay código. Ningún secreto, ningún dato.
 
 - **Esquemas `public` y `migracion`:** todos los datos de la app, con sus permisos (`GRANT`) y sus políticas RLS (`pg_dump` en formato custom).
 - **Cuentas de acceso** (`auth.users` y `auth.identities`, solo datos): conservan los UUID a los que apuntan `usuarios` y los registros de trabajo. Incluyen las contraseñas cifradas (hash); por eso todo va dentro del `.7z`.
-- **Fuera de la copia:** las fotos de Storage. Todavía no hay fotos; se añadirán cuando la app las suba.
+- **Objetos de Storage** (encargo PC-T, 15/12/2026): fotos, firmas y cualquier otro depósito. El script **pide la lista de depósitos a la API** (no hay una lista escrita a mano), baja todos los objetos de cada uno y los mete en el **mismo `.7z` cifrado**, en una carpeta `storage_AAAA-MM-DD_HHMM` con:
+  - `objetos\<depósito>\<ruta>`: los ficheros;
+  - `indice.tsv`: depósito, ruta, tamaño y sha256 de cada objeto;
+  - `depositos.json`: cada depósito con su configuración (público o privado, límites), para recrearlo igual.
+- **Si falla Storage, la base se copia igual.** El registro dice `Storage FALLIDO: <motivo>` y la línea final `OK  copia … · Storage FALLIDO: …`; la tarea termina con **código 2** para que el Programador de tareas la marque como fallida. Si todo va bien, la línea final acaba en `· Storage OK (N objetos)` y el código es 0. Código 1: no se hizo la copia.
 
 ## Instalación en el servidor S4 (una vez)
 
@@ -24,14 +28,23 @@ En este repositorio solo hay código. Ningún secreto, ningún dato.
    ```powershell
    powershell -ExecutionPolicy Bypass -File C:\KO-MTO\copia\copia_nocturna.ps1 -Configurar
    ```
-   - te pide la cadena de conexión y la clave de cifrado;
+   - te pide la cadena de conexión, la clave de cifrado, la **URL del proyecto** (`https://<proyecto>.supabase.co`) y la **clave `service_role`** (Supabase → Project Settings → API keys). Las cuatro se guardan cifradas con DPAPI en `C:\KO-MTO\copia` (`conexion.xml`, `clave.xml`, `storage.xml`);
+   - si la copia ya estaba configurada antes de este cambio, basta con añadir Storage: `copia_nocturna.ps1 -ConfigurarStorage`;
+   - la clave `service_role` salta todas las protecciones de la base y de Storage: **nunca** en el repositorio, en la línea de órdenes, en el chat ni en el registro; solo en ese `storage.xml` cifrado. Si se filtra, se rota en Supabase y se vuelve a ejecutar `-ConfigurarStorage`;
    - **la clave de cifrado va también al gestor de contraseñas:** sin ella, las copias no se pueden abrir.
 6. **Tarea programada** (Programador de tareas → Crear tarea):
    - «Ejecutar tanto si el usuario inició sesión como si no»; el usuario es el del paso 5;
    - desencadenador: diario a las 03:00;
    - acción: `powershell.exe` con los argumentos
      `-ExecutionPolicy Bypass -File C:\KO-MTO\copia\copia_nocturna.ps1 -Destino "RUTA\DE\COPIAS_KO-MTO"`.
-7. **Prueba:** clic derecho en la tarea → **Ejecutar**. En `C:\KO-MTO\copia\registro.log` debe aparecer `OK  copia ko-mto_AAAA-MM-DD_HHMM.7z …` y el `.7z` en la carpeta de destino.
+7. **Prueba:** clic derecho en la tarea → **Ejecutar**. En `C:\KO-MTO\copia\registro.log` debe aparecer `OK  copia ko-mto_AAAA-MM-DD_HHMM.7z … · Storage OK (N objetos)` y el `.7z` en la carpeta de destino.
+
+**Simulación sin red ni secretos** (para probar el script en cualquier equipo con PowerShell):
+```powershell
+powershell -ExecutionPolicy Bypass -File copia_nocturna.ps1 -Simular                       # API falsa: 2 depósitos, 4 objetos ficticios
+powershell -ExecutionPolicy Bypass -File copia_nocturna.ps1 -Simular -SimularFalloStorage  # la API falla
+```
+Trabaja en una carpeta temporal (la dice al final), no usa pg_dump, 7-Zip ni ninguna clave, y deja un `.7z` que en realidad es un `.zip` **sin cifrar** con volcados de ceros y los objetos ficticios. La primera debe terminar con código 0 y `SIMULACIÓN · OK … · Storage OK (4 objetos)`; la segunda con código 2, una línea `Storage FALLIDO: Fallo simulado de la API de Storage` y la copia de la base igualmente hecha. Abriendo el `.zip` de la primera, `restaurar_storage.ps1 -Carpeta <storage_…> -SoloComprobar` debe decir `4 objetos en el índice, 0 con problemas`.
 
 ## Comprobar que una copia se puede restaurar (una vez al mes)
 
@@ -45,6 +58,26 @@ En este repositorio solo hay código. Ningún secreto, ningún dato.
    - **Comprobación después:** las 3 cuentas entran y cada una ve lo de su rol. Las pruebas `015`/`017` describen qué debe ver cada rol.
    - **Quién lo hace:** administración, o Claude con su aprobado.
 
+## Restaurar y comprobar los objetos de Storage
+
+Con `restaurar_storage.ps1` (no se instala en la tarea; se usa solo al comprobar o restaurar):
+
+1. **Comprobar la copia (sin red, una vez al mes junto a lo anterior):**
+   ```powershell
+   powershell -ExecutionPolicy Bypass -File restaurar_storage.ps1 -Carpeta "…\storage_AAAA-MM-DD_HHMM" -SoloComprobar
+   ```
+   Recorre `indice.tsv` y comprueba que **cada objeto está, con su tamaño y su sha256**. Debe decir `N objetos en el índice, 0 con problemas`. Para contar a mano: el número de líneas de `indice.tsv` menos la cabecera es el número de ficheros bajo `objetos\`.
+2. **Restaurar en un proyecto NUEVO** (nunca encima del que funciona; administración, o Claude con su aprobado), después de restaurar la base:
+   ```powershell
+   powershell -ExecutionPolicy Bypass -File restaurar_storage.ps1 -Carpeta "…\storage_AAAA-MM-DD_HHMM"
+   ```
+   - primero hace la comprobación del paso 1 y no sigue si falla;
+   - pide la URL y la clave `service_role` **del proyecto nuevo** (solo en memoria, no se guardan) y que escribas `PROYECTO NUEVO`;
+   - crea los depósitos que falten con su configuración de `depositos.json` (los privados, como el de firmas, siguen privados);
+   - sube cada objeto a su misma ruta **sin sobrescribir** (las rutas que guarda la base siguen valiendo);
+   - **comprobación final:** vuelve a bajar cada objeto del proyecto nuevo y compara su sha256 con el índice. Debe terminar en `comprobados N iguales y 0 distintos de N en el índice` y con código 0.
+3. **Después:** en la app, abre un trabajo con fotos y una recogida con firma y comprueba que se ven.
+
 ## Notas de seguridad
 
 - **Lo que no se guarda en claro:** los volcados sin cifrar solo existen unos segundos en `C:\KO-MTO\copia` y se borran siempre, incluso si hay error. En S4 solo queda el `.7z`, cifrado en AES-256 y con los nombres de fichero también cifrados.
@@ -52,7 +85,9 @@ En este repositorio solo hay código. Ningún secreto, ningún dato.
 - **Por dónde pasan los secretos:**
   - la conexión va a `pg_dump` por las variables de entorno de libpq (`PGHOST`, `PGPASSWORD`…), no por la línea de órdenes;
   - 7-Zip solo acepta la clave por la línea de órdenes, así que durante unos segundos es visible para un administrador del propio servidor.
-- **Qué hay en `registro.log`:** solo la hora, el nombre del fichero, el tamaño y los errores. Ningún dato ni secreto.
+  - la clave `service_role` va a la API de Storage en las cabeceras de la petición (`apikey`, `Authorization`), dentro del propio PowerShell: nunca en la línea de órdenes ni en el registro;
+  - los objetos de Storage se bajan a `C:\KO-MTO\copia\storage_…` solo mientras se hace el `.7z`, y se borran siempre, incluso si hay error.
+- **Qué hay en `registro.log`:** solo la hora, el nombre del fichero, el tamaño, el número de objetos de Storage y los errores. Ningún dato ni secreto.
 
 ## Exportación semanal legible (encargo #54)
 

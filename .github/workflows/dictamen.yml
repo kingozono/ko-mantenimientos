@@ -48,11 +48,14 @@ jobs:
           AUTORES_DICTAMEN: '["kingozono","chatgpt-codex-connector[bot]"]'
           # Expresiones regulares (jq). Frontera elegida por administración el 15/12/2026 (16:40): la app (app/src/) y los
           # documentos no necesitan dictamen, SALVO lo de RUTAS_CON_DICTAMEN, que manda: claves, configuración, cliente de
-          # Supabase y sesión (con sus pruebas), la cola del móvil y docs/DECISIONES.md. Fuera de las dos quedan, y por
+          # Supabase y sesión (con sus pruebas), la cola del móvil y docs/DECISIONES.md. Ampliada por administración el
+          # 15/12/2026 (20:07, R-060): también lo que decide qué ve y qué puede hacer cada perfil: soloLectura y escritura
+          # (con sus pruebas), las rutas (app/src/rutas/), App.tsx, main.tsx, la puerta por perfil (componentes/Guardas.tsx)
+          # y seguimientoAcceso (con sus pruebas; R-062). Fuera de las dos quedan, y por
           # tanto con dictamen: supabase/, .github/, scripts/, CLAUDE.md, AGENTS.md, SECURITY.md, las dependencias y la
           # configuración de la app (app/package*.json, app/vite.config.ts, app/public/_headers) y cualquier otra cosa.
           RUTAS_SIN_DICTAMEN: '^(app/src/|docs/)'
-          RUTAS_CON_DICTAMEN: '^(docs/DECISIONES\.md$|app/src/lib/(clave|config|supabase|sesion)|app/src/lib/cola/)'
+          RUTAS_CON_DICTAMEN: '^(docs/DECISIONES\.md$|app/src/lib/(clave|config|supabase|sesion|soloLectura|escritura|seguimientoAcceso)|app/src/lib/cola/|app/src/rutas/|app/src/(App|main)\.(test\.)?tsx$|app/src/componentes/Guardas\.(test\.)?tsx$)'
         run: |
           set -euo pipefail
           HEAD=$(gh api "repos/$REPO/pulls/$PR" -q .head.sha)

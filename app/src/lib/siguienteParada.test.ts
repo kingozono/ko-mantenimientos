@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { enlaceConsulta, saltoTrasConfirmar, situacionSig, type ParadaSig } from './siguienteParada'
+import { saltoTrasConfirmar, situacionSig, type ParadaSig } from './siguienteParada'
 
 // Datos ficticios 9001. Cada parada de recogida/entrega lleva su progreso de unidades.
 const prog = (recogidos: number, previstos: number, extra: object = {}) => ({ recogidos, entregados: 0, por_entregar: 0, previstos, ...extra })
@@ -70,11 +70,3 @@ describe('saltoTrasConfirmar', () => {
   })
 })
 
-describe('mapa', () => {
-  it('consultar es búsqueda y no navegación; sin dirección no hay enlace; sin clave de API', () => {
-    const u = enlaceConsulta('Calle de Prueba 1, 00001 Zona 9001')!
-    expect(u).toContain('/maps/search/?api=1&query=')
-    expect(u).not.toMatch(/key=|\/dir\//)
-    expect(enlaceConsulta('  ')).toBeNull()
-  })
-})

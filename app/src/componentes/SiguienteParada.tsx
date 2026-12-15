@@ -1,9 +1,9 @@
 // «Siguiente parada» tras confirmar una recogida o entrega (#301). [C-MÓVIL] No escribe nada: ni salida, ni llegada,
-// ni ubicación. «Navegar» y «Ver mapa» son enlaces normales; la parada no pasa a hecha por abrirlos.
+// ni ubicación. Sin «Navegar» ni «Ver mapa» hasta que Administración decida (DECISIONES 30/11: Google solo recibe direcciones y solo al pedir una ruta).
 import { Link } from 'react-router-dom'
-import { enlaceMapas, enlaceTelefono, hoyEnEspana, leerCopia, type Accion, type Parada } from '../lib/ruta'
+import { enlaceTelefono, hoyEnEspana, leerCopia, type Accion, type Parada } from '../lib/ruta'
 import type { Anotacion } from '../lib/cola/tipos'
-import { anotadaEnCola, enlaceConsulta, saltoTrasConfirmar, type ContextoSalto } from '../lib/siguienteParada'
+import { anotadaEnCola, saltoTrasConfirmar, type ContextoSalto } from '../lib/siguienteParada'
 import { Icono } from './ui/Icono'
 
 const ACCION: Record<Accion, string> = {
@@ -29,7 +29,6 @@ export function SiguienteParada({ paradas, fecha, ...ctx }: { paradas: readonly 
     )
   }
   const p = salto.parada as Parada
-  const mapa = enlaceMapas(p.direccion), consulta = enlaceConsulta(p.direccion)
   const tel = enlaceTelefono(p.telefono), movil = enlaceTelefono(p.telefono_movil)
   return (
     <section className="tarjeta" aria-label="Siguiente parada">
@@ -38,12 +37,9 @@ export function SiguienteParada({ paradas, fecha, ...ctx }: { paradas: readonly 
       <p>{p.direccion}</p>
       <p className="suave pequeno">{ACCION[p.accion]} · {p.cliente}</p>
       <div className="parada-botones">
-        {mapa && <a className="boton" href={mapa} target="_blank" rel="noopener noreferrer"><Icono nombre="ruta" />Navegar</a>}
-        {consulta && <a className="boton secundario" href={consulta} target="_blank" rel="noopener noreferrer">Ver mapa</a>}
         {tel && <a className="boton secundario" href={tel}><Icono nombre="telefono" />Llamar</a>}
         {movil && <a className="boton secundario" href={movil}><Icono nombre="telefono" />{tel ? 'Llamar al móvil' : 'Llamar'}</a>}
       </div>
-      <p className="suave pequeno">Abrir el mapa no registra salida ni llegada, y la parada no pasa a hecha.</p>
       {volver}
     </section>
   )

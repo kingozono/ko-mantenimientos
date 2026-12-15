@@ -237,7 +237,7 @@ export function RutaDia({ cliente, usuarioId, tecnico = '', etiqueta = 'Tu ruta'
           )}
           {ordenPendiente && <p className="aviso-linea" role="status">Orden de las paradas anotado en este móvil: pendiente de enviar.</p>}
           {ordenando ? (
-            <OrdenarParadas key={ruta.leida_en} ruta={ruta} activas={activas} anotaciones={anotaciones} ocultas={aplazadas.length + canceladas.length}
+            <OrdenarParadas ruta={ruta} activas={activas} anotaciones={anotaciones} ocultas={aplazadas.length + canceladas.length}
               onGuardar={guardarOrden} onCerrar={() => setOrdenando(false)} />
           ) : (
           <ol className="paradas">

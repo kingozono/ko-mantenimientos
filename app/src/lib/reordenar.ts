@@ -31,11 +31,15 @@ export function fijadasEnMovil(paradas: readonly Parada[], anotaciones: readonly
   return fijas
 }
 
-/** Aplica un nuevo orden a la lista actual: lo desconocido se ignora y lo que falte conserva su sitio al final. */
+/** Aplica un nuevo orden a la lista actual, como hace el servidor: las paradas que vienen en `nuevo` ocupan, en ese orden, los
+ *  puestos que ya tenían en `actual`; lo que no viene en `nuevo` (una parada empezada o pospuesta después) se queda en su sitio.
+ *  Lo desconocido y lo repetido se ignoran. */
 function aplicarNuevo(actual: number[], nuevo: number[]): number[] {
   const hay = new Set(actual)
   const dentro = nuevo.filter((id, i) => hay.has(id) && nuevo.indexOf(id) === i)
-  return [...dentro, ...actual.filter((id) => !dentro.includes(id))]
+  const mueven = new Set(dentro)
+  let k = 0
+  return actual.map((id) => (mueven.has(id) ? dentro[k++] : id))
 }
 
 /** Órdenes de esta salida anotados en el móvil y aún no reflejados en la ruta leída, en el orden en que se enviarán. */
@@ -65,7 +69,13 @@ export function colocar(paradas: readonly Parada[], movibles: readonly number[],
   const hay = new Set(movibles)
   const mover = orden.filter((id) => hay.has(id)).map((id) => porId.get(id)).filter((p): p is Parada => p != null)
   let k = 0
-  return paradas.map((p) => (hay.has(p.id) ? mover[k++] ?? p : p))
+  // La parada que llega a un puesto hereda también su `orden`: quien ordena las paradas por `orden` (p. ej. «Siguiente parada»)
+  // ve el mismo orden que la lista.
+  return paradas.map((p) => {
+    if (!hay.has(p.id)) return p
+    const q = mover[k++] ?? p
+    return q.orden === p.orden ? q : { ...q, orden: p.orden }
+  })
 }
 
 /** La ruta con el orden pendiente de cada salida ya aplicado (solo para mostrar; no cambia lo leído). */

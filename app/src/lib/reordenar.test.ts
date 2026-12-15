@@ -103,6 +103,35 @@ describe('paradasConOrdenPendiente', () => {
   })
 })
 
+describe('F3 · una parada empezada no se mueve en pantalla aunque el orden anotado no la nombre (P2 de R-039)', () => {
+  // El técnico ordenó [51, 54, 55] (la 52 ya estaba empezada en el móvil) y luego sin red la sigue gestionando.
+  const empezada = anot('trabajo_registrar_resultado', { trabajo_id: 11, fecha: '2026-12-02' })
+  const orden = REORDEN([55, 54, 51], [51, 54, 55])
+  it('ordenVisto deja la empezada en su puesto y las otras ocupan los suyos', () => {
+    expect(ordenVisto(ruta(), 5, [orden, empezada])).toEqual([55, 52, 54, 51])
+  })
+  it('la lista que se ve mantiene la empezada en su sitio y la aplazada también', () => {
+    expect(paradasConOrdenPendiente(ruta(), [orden, empezada]).map((p) => p.id)).toEqual([55, 52, 53, 54, 51])
+  })
+  it('un «nuevo» con ids desconocidos o repetidos no desordena nada', () => {
+    expect(ordenVisto(ruta(), 5, [REORDEN([54, 99, 54, 51], [51, 54])])).toEqual([54, 52, 51, 55])
+  })
+})
+
+describe('F3 · colocar da a cada parada el `orden` del puesto que ocupa (P1-1 de R-039)', () => {
+  it('quien ordena por `orden` ve el mismo orden que la lista; lo no movible conserva el suyo', () => {
+    const ps = [par(51, 1), par(52, 2), par(53, 3, { confirmacion: 'APLAZADA' }), par(54, 4)]
+    const v = colocar(ps, [51, 52, 54], [54, 52, 51])
+    expect(v.map((p) => [p.id, p.orden])).toEqual([[54, 1], [52, 2], [53, 3], [51, 4]])
+    expect([...v].sort((a, b) => a.orden - b.orden).map((p) => p.id)).toEqual([54, 52, 53, 51])
+  })
+  it('no toca los objetos de entrada', () => {
+    const ps = [par(51, 1), par(52, 2)]
+    colocar(ps, [51, 52], [52, 51])
+    expect(ps.map((p) => p.orden)).toEqual([1, 2])
+  })
+})
+
 describe('textoOrdenRechazado', () => {
   it('«La ruta ha cambiado» tiene su texto; otros motivos se dicen tal cual', () => {
     expect(textoOrdenRechazado('La ruta ha cambiado desde que la abriste: actualízala y vuelve a ordenar')).toMatch(/la ruta había cambiado/)

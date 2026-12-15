@@ -33,10 +33,21 @@ export function OrdenarParadas({ ruta, activas, anotaciones, ocultas, onGuardar,
   onCerrar: () => void
 }) {
   const grupos = salidasOrdenables(ruta, anotaciones)
-  const [orden, setOrden] = useState<Record<number, number[]>>(() => Object.fromEntries(grupos.map((g) => [g.salida_id, g.antes])))
+  // Lo que el técnico ha movido, con el `antes` sobre el que lo movió. Si el `antes` de esa salida cambia mientras tanto (otra
+  // anotación de este móvil, otra pestaña, otro dispositivo, la oficina), esa edición ya no vale: se descarta y se avisa. Nunca
+  // se envía un `nuevo` calculado sobre un `antes` que ya no es el actual.
+  const [edicion, setEdicion] = useState<Record<number, { base: number[]; orden: number[] }>>({})
   const [guardando, setGuardando] = useState(false)
   const [error, setError] = useState<string | null>(null)
-  const cambios: CambioOrden[] = grupos.filter((g) => !igual(orden[g.salida_id], g.antes)).map((g) => ({ salida_id: g.salida_id, antes: g.antes, nuevo: orden[g.salida_id] }))
+  const vigente = (g: { salida_id: number; antes: number[] }) => {
+    const e = edicion[g.salida_id]
+    return e && igual(e.base, g.antes) ? e.orden : null
+  }
+  const ordenDe = (g: { salida_id: number; antes: number[] }) => vigente(g) ?? g.antes
+  const invalidadas = grupos.some((g) => edicion[g.salida_id] && vigente(g) === null)
+  const cambios: CambioOrden[] = grupos.filter((g) => !igual(ordenDe(g), g.antes)).map((g) => ({ salida_id: g.salida_id, antes: g.antes, nuevo: ordenDe(g) }))
+  const mueve = (g: { salida_id: number; antes: number[] }, id: number, sentido: -1 | 1) =>
+    setEdicion((e) => ({ ...e, [g.salida_id]: { base: g.antes, orden: mover(ordenDe(g), id, sentido) } }))
 
   const guardar = async () => {
     setGuardando(true); setError(null)
@@ -46,9 +57,11 @@ export function OrdenarParadas({ ruta, activas, anotaciones, ocultas, onGuardar,
   return (
     <section className="ordenar" aria-label="Ordenar paradas">
       <p className="suave">Cambia el orden de las paradas que aún no has empezado. Las empezadas se quedan en su sitio.</p>
+      {invalidadas && <p className="aviso-linea" role="status">La ruta ha cambiado mientras ordenabas: se ha descartado lo que habías movido. Vuelve a ordenar.</p>}
+      {grupos.length === 0 && <p className="aviso-linea" role="status">Ya no hay paradas que se puedan ordenar.</p>}
       {grupos.map((g) => {
-        const filas = colocar(activas.filter((p) => p.salida_id === g.salida_id), g.antes, orden[g.salida_id])
-        const movibles = orden[g.salida_id]
+        const filas = colocar(activas.filter((p) => p.salida_id === g.salida_id), g.antes, ordenDe(g))
+        const movibles = ordenDe(g)
         // El número es el PUESTO en la lista (cambia al mover), contando las paradas vigentes de salidas anteriores.
         const primera = activas.findIndex((p) => p.salida_id === g.salida_id)
         return (
@@ -67,11 +80,11 @@ export function OrdenarParadas({ ruta, activas, anotaciones, ocultas, onGuardar,
                   {i >= 0 && (
                     <div className="ordenar-botones">
                       <button type="button" className="secundario ordenar-boton" aria-label={`Subir parada ${numero} (${nombre(p)})`}
-                        disabled={i === 0 || guardando} onClick={() => setOrden((o) => ({ ...o, [g.salida_id]: mover(o[g.salida_id], p.id, -1) }))}>
+                        disabled={i === 0 || guardando} onClick={() => mueve(g, p.id, -1)}>
                         <Icono nombre="subir" />Subir
                       </button>
                       <button type="button" className="secundario ordenar-boton" aria-label={`Bajar parada ${numero} (${nombre(p)})`}
-                        disabled={i === movibles.length - 1 || guardando} onClick={() => setOrden((o) => ({ ...o, [g.salida_id]: mover(o[g.salida_id], p.id, 1) }))}>
+                        disabled={i === movibles.length - 1 || guardando} onClick={() => mueve(g, p.id, 1)}>
                         <Icono nombre="bajar" />Bajar
                       </button>
                     </div>

@@ -444,3 +444,7 @@ label.boton { display: inline-flex; align-items: center; gap: 0.4rem; }
   background: #087d4b; color: #fff; font-size: 11px; line-height: 16px; text-align: center; }
 .tarjeta-tipo[aria-pressed="true"] .check-tipo { display: block; }
 @media (max-width: 600px) { .tarjetas-tipo { grid-template-columns: 1fr; } }
+
+/* PC-N: equipos del plan al abrir un MTO */
+.nuevo-trabajo .lista-casillas { list-style: none; margin: 0; padding: 0; }
+.nuevo-trabajo .equipos-nuevo-trabajo .casilla { min-height: 36px; margin: 0; }

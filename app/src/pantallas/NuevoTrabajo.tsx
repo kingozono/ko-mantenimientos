@@ -11,7 +11,7 @@ import { IconoTipoTrabajo } from '../componentes/IconoTipoTrabajo'
 import { buscarDestinos, cargarDestinos, type Destino } from '../lib/avisos'
 import { ClaveGuardado, GuardadoPendiente, esRechazoDefinitivo, textoError } from '../lib/escritura'
 import {
-  CATALOGO_TIPOS, GRUPOS_TIPOS, TEXTO_PENDIENTE_BD, abrirTrabajo, esYaAbierto, textoYaAbierto, trabajoAbiertoDe, trabajoDeClave, muestraClienteCentro, muestraPlan, tipoDisponible, tipoPorCodigo,
+  CATALOGO_TIPOS, GRUPOS_TIPOS, arrastraEquipos, equiposParaTrabajo, huellaNuevoTrabajo, type EquipoOpcion, TEXTO_PENDIENTE_BD, abrirTrabajo, esYaAbierto, textoYaAbierto, trabajoAbiertoDe, trabajoDeClave, muestraClienteCentro, muestraPlan, tipoDisponible, tipoPorCodigo,
   validarNuevoTrabajo, type CodigoTipo, type DatosNuevoTrabajo,
 } from '../lib/nuevoTrabajo'
 
@@ -32,6 +32,10 @@ export function NuevoTrabajo({ cliente, perfil }: { cliente: SupabaseClient; per
   const [plan, setPlan] = useState<Destino | null>(null)
   const [codigo, setCodigo] = useState<CodigoTipo | null>(pendiente?.codigo ?? null)
   const [cantidad, setCantidad] = useState(String(pendiente?.cantidad ?? 1))
+  /** PC-N: equipos del plan (marcados al cargar) y del resto del centro; la cantidad sigue a los marcados mientras no se toque. */
+  const [equipos, setEquipos] = useState<{ delPlan: EquipoOpcion[]; delCentro: EquipoOpcion[] } | { error: string } | null>(null)
+  const [marcados, setMarcados] = useState<number[]>(pendiente?.equipos ?? [])
+  const cantidadTocada = useRef(pendiente != null)
   const [descripcion, setDescripcion] = useState(pendiente?.descripcion ?? '')
   const [sinConfirmar, setSinConfirmar] = useState(pendiente != null)
   const [ocupado, setOcupado] = useState(false)
@@ -55,6 +59,36 @@ export function NuevoTrabajo({ cliente, perfil }: { cliente: SupabaseClient; per
   // El aviso de cambio de tipo no se mantiene si ya no aplica (empieza un envío o queda uno sin confirmar).
   useEffect(() => { if (ocupado || sinConfirmar) setCambioPendiente(null) }, [ocupado, sinConfirmar])
   useEffect(() => { if (cambioPendiente) confirmarCambio.current?.focus() }, [cambioPendiente])
+
+  // PC-N: al elegir el plan de un MTO se leen sus equipos; todos los del plan quedan marcados. Con un envío sin confirmar
+  // se muestran los que llevaba (no se cambian).
+  const planEquipos = arrastraEquipos(codigo) && plan?.plan_id ? plan.plan_id : null
+  const centroEquipos = plan?.centro_id ?? null
+  useEffect(() => {
+    if (!planEquipos || centroEquipos == null) { setEquipos(null); if (!sinConfirmar) setMarcados([]); return }
+    let vivo = true
+    setEquipos(null)
+    equiposParaTrabajo(cliente, planEquipos, centroEquipos).then((e) => {
+      if (!vivo) return
+      setEquipos(e)
+      if (sinConfirmar) return
+      const ids = e.delPlan.map((x) => x.id)
+      setMarcados(ids)
+      if (!cantidadTocada.current) setCantidad(String(Math.max(1, ids.length)))
+    }).catch((err: Error) => { if (vivo) { setEquipos({ error: err.message }); if (!sinConfirmar) setMarcados([]) } })
+    return () => { vivo = false }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [cliente, planEquipos, centroEquipos])
+
+  /** No se abre un MTO mientras se leen sus equipos: se enviaría sin ellos. */
+  const cargandoEquipos = !!planEquipos && equipos === null && !sinConfirmar
+
+  function marcar(id: number, si: boolean) {
+    if (bloqueado()) return
+    const nuevos = si ? [...new Set([...marcados, id])] : marcados.filter((x) => x !== id)
+    setMarcados(nuevos)
+    if (!cantidadTocada.current) setCantidad(String(Math.max(1, nuevos.length)))
+  }
 
   useEffect(() => {
     let vivo = true
@@ -99,13 +133,15 @@ export function NuevoTrabajo({ cliente, perfil }: { cliente: SupabaseClient; per
     if (enCurso.current) return
     setError(null); setYaAbierto(null); setCambioPendiente(null)
     const datos: Partial<DatosNuevoTrabajo> = sinConfirmar && pendiente ? pendiente
-      : { codigo: codigo ?? undefined, plan_id: plan?.plan_id ?? undefined, cantidad: Number(cantidad), descripcion }
+      : { codigo: codigo ?? undefined, plan_id: plan?.plan_id ?? undefined, cantidad: Number(cantidad), descripcion,
+          equipos: arrastraEquipos(codigo) && equipos && !('error' in equipos) ? [...marcados] : [] }
+    if (cargandoEquipos && !(sinConfirmar && pendiente)) return
     const mal = validarNuevoTrabajo(datos)
     if (mal) { setError(mal); return }
     const d = datos as DatosNuevoTrabajo
     let k: string
     try {
-      k = clave.para(JSON.stringify([d.codigo, d.plan_id, d.cantidad, d.descripcion.trim()]), d)
+      k = clave.para(huellaNuevoTrabajo(d), d)
     } catch (e) {
       if (e instanceof GuardadoPendiente) { setSinConfirmar(true); setError(e.message); return }
       throw e
@@ -239,8 +275,11 @@ export function NuevoTrabajo({ cliente, perfil }: { cliente: SupabaseClient; per
               </div>
             )}
             <label className="campo">Equipos que se esperan
-              <input type="number" min={1} step={1} value={cantidad} onChange={(e) => setCantidad(e.target.value)} />
+              <input type="number" min={1} step={1} value={cantidad} onChange={(e) => { cantidadTocada.current = true; setCantidad(e.target.value) }} />
             </label>
+            {disponible && planEquipos && (
+              <ListaEquipos equipos={equipos} marcados={marcados} marcar={marcar} />
+            )}
             <label className="campo">Descripción
               <textarea rows={3} value={descripcion} onChange={(e) => setDescripcion(e.target.value)} />
             </label>
@@ -251,11 +290,41 @@ export function NuevoTrabajo({ cliente, perfil }: { cliente: SupabaseClient; per
             </p>
           )}
           <div className="botones">
-            <button type="submit" disabled={ocupado || !disponible}>{ocupado ? 'Guardando…' : sinConfirmar ? 'Comprobar y abrir' : 'Abrir trabajo'}</button>
+            <button type="submit" disabled={ocupado || !disponible || cargandoEquipos}>{ocupado ? 'Guardando…' : sinConfirmar ? 'Comprobar y abrir' : 'Abrir trabajo'}</button>
             <button type="button" className="secundario" disabled={ocupado} onClick={() => ir(-1)}>Cancelar</button>
           </div>
         </form>
       )}
     </section>
+  )
+}
+
+/** PC-N: equipos del plan (marcados) y del resto del centro, para quitar o añadir antes de abrir el MTO. */
+function ListaEquipos({ equipos, marcados, marcar }: {
+  equipos: { delPlan: EquipoOpcion[]; delCentro: EquipoOpcion[] } | { error: string } | null
+  marcados: number[]; marcar: (id: number, si: boolean) => void
+}) {
+  if (equipos === null) return <p className="suave pequeno">Cargando los equipos del plan…</p>
+  if ('error' in equipos) {
+    return <p className="aviso-linea" role="status">No se han podido leer los equipos del plan ({equipos.error}): se abrirá por cantidad y se identificarán después.</p>
+  }
+  const casilla = (e: EquipoOpcion) => (
+    <li key={e.id}><label className="casilla"><input type="checkbox" checked={marcados.includes(e.id)} onChange={(ev) => marcar(e.id, ev.target.checked)} /> {e.texto}</label></li>
+  )
+  return (
+    <div className="equipos-nuevo-trabajo">
+      <fieldset className="campo">
+        <legend>Equipos del plan ({marcados.filter((id) => equipos.delPlan.some((e) => e.id === id)).length} de {equipos.delPlan.length} marcados)</legend>
+        {equipos.delPlan.length === 0 ? <p className="suave pequeno">El plan no tiene equipos asociados: se abrirá por cantidad.</p>
+          : <ul className="lista-casillas">{equipos.delPlan.map(casilla)}</ul>}
+      </fieldset>
+      {equipos.delCentro.length > 0 && (
+        <fieldset className="campo">
+          <legend>Otros equipos del centro (para añadir)</legend>
+          <ul className="lista-casillas">{equipos.delCentro.map(casilla)}</ul>
+        </fieldset>
+      )}
+      <p className="suave pequeno">Los equipos marcados quedan identificados en el trabajo. Si se esperan más, el resto queda por identificar.</p>
+    </div>
   )
 }

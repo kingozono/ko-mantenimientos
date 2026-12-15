@@ -41,7 +41,14 @@ export const muestraPlan = (t: TipoTrabajo) => t.plan !== 'Prohibido'
 /** ¿Se muestran cliente y centro? Ocultos en FAB e INT. */
 export const muestraClienteCentro = (t: TipoTrabajo) => t.clienteCentro !== 'No requerido'
 
-export type DatosNuevoTrabajo = { codigo: CodigoTipo; plan_id: string; cantidad: number; descripcion: string }
+/** `equipos`: PC-N, equipos identificados (hoy solo en MTO). Opcional: los envíos guardados antes no lo llevan. */
+export type DatosNuevoTrabajo = { codigo: CodigoTipo; plan_id: string; cantidad: number; descripcion: string; equipos?: number[] }
+
+/** Huella de la clave: igual que antes de PC-N cuando no hay equipos (un envío pendiente de antes sigue valiendo). */
+export function huellaNuevoTrabajo(d: DatosNuevoTrabajo): string {
+  const eq = [...(d.equipos ?? [])].sort((a, b) => a - b)
+  return JSON.stringify([d.codigo, d.plan_id, d.cantidad, d.descripcion.trim(), ...(eq.length ? [eq] : [])])
+}
 
 /** Lo que la base de datos exigiría, comprobado antes de enviar. */
 export function validarNuevoTrabajo(d: Partial<DatosNuevoTrabajo>): string | null {
@@ -50,15 +57,51 @@ export function validarNuevoTrabajo(d: Partial<DatosNuevoTrabajo>): string | nul
   if (!tipoDisponible(t.codigo)) return `${t.nombre} aún no se puede abrir (${TEXTO_PENDIENTE_BD}).`
   if (!d.plan_id) return 'Elige el plan.'
   if (!Number.isInteger(d.cantidad) || (d.cantidad ?? 0) < 1) return 'Indica cuántos equipos se esperan (1 o más).'
+  const n = d.equipos?.length ?? 0
+  if (n > (d.cantidad ?? 0)) return `Hay ${n} equipos marcados: «Equipos que se esperan» no puede ser menos de ${n}.`
   return null
 }
 
-/** Argumentos de fn_trabajo_abrir: alcance por cantidad (los equipos se identifican después, al recoger o en el taller). */
+/**
+ * Argumentos de fn_trabajo_abrir. Sin equipos marcados: alcance por cantidad (se identifican después, al recoger o en el
+ * taller). PC-N: con equipos marcados, IDENTIFICADOS si son todos los que se esperan y MIXTO si se esperan más
+ * (fn_trabajo_abrir añade una fila sin identificar con la diferencia).
+ */
 export function argsAbrir(clave: string, usuarioId: string, d: DatosNuevoTrabajo) {
+  const equipos = [...(d.equipos ?? [])]
+  const n = equipos.length
   return {
-    p_clave: clave, p_plan_id: d.plan_id, p_tipo: tipoPorCodigo(d.codigo)!.tipoBD, p_nivel_detalle: 'CANTIDAD', p_cantidad: d.cantidad,
-    p_descripcion: d.descripcion.trim() || null, p_equipos: [] as number[], p_autor: usuarioId, p_origen: 'OFICINA',
+    p_clave: clave, p_plan_id: d.plan_id, p_tipo: tipoPorCodigo(d.codigo)!.tipoBD,
+    p_nivel_detalle: n === 0 ? 'CANTIDAD' : d.cantidad > n ? 'MIXTO' : 'IDENTIFICADOS', p_cantidad: d.cantidad,
+    p_descripcion: d.descripcion.trim() || null, p_equipos: equipos, p_autor: usuarioId, p_origen: 'OFICINA',
   }
+}
+
+/** PC-N: ¿el tipo arrastra los equipos del plan? Hoy, solo el mantenimiento con plan (MTO). */
+export const arrastraEquipos = (c: CodigoTipo | null | undefined) => c === 'MTO'
+
+export type EquipoOpcion = { id: number; texto: string }
+type EquipoBD = { id: number; modelo: string | null; numero_serie: string | null; activo: boolean | null }
+const textoEquipo = (e: EquipoBD) => [e.modelo || 'Equipo', e.numero_serie ? `nº ${e.numero_serie}` : `id ${e.id}`].join(' · ')
+
+/**
+ * PC-N: equipos del plan (plan_equipos vigentes; vienen marcados) y el resto de equipos activos de su centro (para añadir).
+ * Solo lectura de tablas que la oficina ya lee; sin cambios en la base de datos. Lanza si una lectura falla.
+ */
+export async function equiposParaTrabajo(cliente: SupabaseClient, planId: string, centroId: number): Promise<{ delPlan: EquipoOpcion[]; delCentro: EquipoOpcion[] }> {
+  const pe = await cliente.from('plan_equipos').select('equipo_id').eq('plan_id', planId).is('baja_en', null)
+  if (pe.error) throw new Error(pe.error.message)
+  const ids = [...new Set(((pe.data ?? []) as { equipo_id: number }[]).map((x) => Number(x.equipo_id)))]
+  const [delPlan, delCentro] = await Promise.all([
+    ids.length ? cliente.from('equipos').select('id, modelo, numero_serie, activo').in('id', ids).order('id') : Promise.resolve({ data: [], error: null }),
+    cliente.from('equipos').select('id, modelo, numero_serie, activo').eq('centro_id', centroId).order('id'),
+  ])
+  if (delPlan.error) throw new Error(delPlan.error.message)
+  if (delCentro.error) throw new Error(delCentro.error.message)
+  const activos = (f: unknown) => ((f ?? []) as EquipoBD[]).filter((e) => e.activo !== false)
+  const plan = activos(delPlan.data).map((e) => ({ id: Number(e.id), texto: textoEquipo(e) }))
+  const enPlan = new Set(plan.map((e) => e.id))
+  return { delPlan: plan, delCentro: activos(delCentro.data).filter((e) => !enPlan.has(Number(e.id))).map((e) => ({ id: Number(e.id), texto: textoEquipo(e) })) }
 }
 
 export const abrirTrabajo = (cliente: SupabaseClient, usuarioId: string, clave: string, d: DatosNuevoTrabajo) =>

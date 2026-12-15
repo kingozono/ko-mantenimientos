@@ -591,3 +591,127 @@ describe('PC-M · R-045: conciliación tras «ya abierto» (bloqueo hasta el fin
     expect(within(form).queryByRole('alert')).toBeNull()
   })
 })
+
+describe('PC-N · MTO con los equipos del plan', () => {
+  beforeEach(() => { vi.stubGlobal('matchMedia', (q: string) => ({ matches: q.includes('1024'), media: q, addEventListener() {}, removeEventListener() {} })) })
+  afterEach(() => { vi.unstubAllGlobals(); try { localStorage.clear() } catch { /* nada */ } })
+  const eq = (id: number, centro_id: number, serie: string, activo = true) => ({ id, centro_id, modelo: 'Generador ficticio', numero_serie: serie, activo })
+  function tablasConEquipos() {
+    return {
+      ...tablasPaneles(), ...tablasAvisos(), eventos: [],
+      equipos: [eq(701, 1, 'FIC-701'), eq(702, 1, 'FIC-702'), eq(703, 1, 'FIC-703'), eq(704, 1, 'FIC-704', false), eq(705, 1, 'FIC-705'), eq(706, 2, 'FIC-706')],
+      plan_equipos: [
+        { plan_id: '9001-01-01', equipo_id: 701, baja_en: null }, { plan_id: '9001-01-01', equipo_id: 702, baja_en: null },
+        { plan_id: '9001-01-01', equipo_id: 705, baja_en: '2026-12-01' }, { plan_id: '9001-01-01', equipo_id: 704, baja_en: null },
+      ],
+    } as Record<string, Record<string, unknown>[]>
+  }
+  function montarCon(tablas: Record<string, Record<string, unknown>[]>, rpc: (fn: string, a: Record<string, unknown>) => Promise<unknown>) {
+    const f = clienteFalso({ sesionInicial: true, tablas, perfil: { nombre: 'Persona ficticia', rol: 'oficina', activo: true }, rpc: rpc as never })
+    render(<MemoryRouter initialEntries={['/trabajos/nuevo?plan=9001-01-01']}><App config={configOk} cliente={f.cliente} almacen={new AlmacenMemoria()} /><Ruta /></MemoryRouter>)
+    return f
+  }
+  const abrir = (f: ReturnType<typeof clienteFalso>) => f.rpc.mock.calls.filter(([n]) => n === 'fn_trabajo_abrir').map(([, a]) => a as Record<string, unknown>)
+  async function mto() {
+    await userEvent.click(await screen.findByRole('button', { name: /^Mantenimiento\s*MTO/ }))
+    const form = await formulario()
+    await within(form).findByText(/^9001-01-01 · /)
+    return form
+  }
+
+  it('trae los equipos vigentes del plan, todos marcados; los del centro, aparte y sin marcar; sin bajas ni otros centros', async () => {
+    montarCon(tablasConEquipos(), async () => ok(1))
+    const form = await mto()
+    const delPlan = await within(form).findByRole('group', { name: /Equipos del plan \(2 de 2 marcados\)/ })
+    expect(within(delPlan).getAllByRole('checkbox').map((c) => [c.parentElement!.textContent!.trim(), (c as HTMLInputElement).checked]))
+      .toEqual([['Generador ficticio · nº FIC-701', true], ['Generador ficticio · nº FIC-702', true]])
+    const otros = within(form).getByRole('group', { name: 'Otros equipos del centro (para añadir)' })
+    expect(within(otros).getAllByRole('checkbox').map((c) => [c.parentElement!.textContent!.trim(), (c as HTMLInputElement).checked]))
+      .toEqual([['Generador ficticio · nº FIC-703', false], ['Generador ficticio · nº FIC-705', false]])
+    expect(within(form).getByLabelText('Equipos que se esperan')).toHaveValue(2)
+  })
+
+  it('quitar y añadir antes de abrir: se envían los marcados como IDENTIFICADOS y la cantidad los sigue', async () => {
+    const f = montarCon(tablasConEquipos(), async (fn) => (fn === 'fn_trabajo_abrir' ? ok(801) : ok(null)))
+    const form = await mto()
+    await within(form).findByRole('group', { name: /Equipos del plan/ })
+    await userEvent.click(within(form).getByRole('checkbox', { name: /FIC-702/ }))   // quitar
+    await userEvent.click(within(form).getByRole('checkbox', { name: /FIC-703/ }))   // añadir
+    expect(within(form).getByLabelText('Equipos que se esperan')).toHaveValue(2)
+    await userEvent.click(within(form).getByRole('button', { name: 'Abrir trabajo' }))
+    await waitFor(() => expect(screen.getByLabelText('ruta')).toHaveTextContent('/trabajos/801'))
+    const [a] = abrir(f)
+    expect(a).toMatchObject({ p_tipo: 'MANTENIMIENTO', p_nivel_detalle: 'IDENTIFICADOS', p_cantidad: 2 })
+    expect([...(a.p_equipos as number[])].sort()).toEqual([701, 703])
+  })
+
+  it('si se esperan más de los marcados, va como MIXTO; menos de los marcados no se permite', async () => {
+    const f = montarCon(tablasConEquipos(), async (fn) => (fn === 'fn_trabajo_abrir' ? ok(802) : ok(null)))
+    const form = await mto()
+    await within(form).findByRole('group', { name: /Equipos del plan/ })
+    const cantidad = within(form).getByLabelText('Equipos que se esperan')
+    await userEvent.clear(cantidad); await userEvent.type(cantidad, '1')
+    await userEvent.click(within(form).getByRole('button', { name: 'Abrir trabajo' }))
+    expect(await within(form).findByRole('alert')).toHaveTextContent('Hay 2 equipos marcados: «Equipos que se esperan» no puede ser menos de 2.')
+    expect(abrir(f)).toHaveLength(0)
+    await userEvent.clear(cantidad); await userEvent.type(cantidad, '5')
+    // La cantidad tocada a mano ya no sigue a las casillas.
+    await userEvent.click(within(form).getByRole('checkbox', { name: /FIC-703/ }))
+    expect(cantidad).toHaveValue(5)
+    await userEvent.click(within(form).getByRole('button', { name: 'Abrir trabajo' }))
+    await waitFor(() => expect(screen.getByLabelText('ruta')).toHaveTextContent('/trabajos/802'))
+    expect(abrir(f)[0]).toMatchObject({ p_nivel_detalle: 'MIXTO', p_cantidad: 5 })
+    expect(abrir(f)[0].p_equipos).toHaveLength(3)
+  })
+
+  it('REP no arrastra equipos (por cantidad, como antes); un plan sin equipos abre por cantidad', async () => {
+    const f = montarCon({ ...tablasConEquipos(), plan_equipos: [] }, async (fn) => (fn === 'fn_trabajo_abrir' ? ok(803) : ok(null)))
+    const form = await mto()
+    expect(await within(form).findByText('El plan no tiene equipos asociados: se abrirá por cantidad.')).toBeInTheDocument()
+    await userEvent.click(screen.getByRole('button', { name: /Reparación\s*REP/ }))
+    expect(within(form).queryByRole('group', { name: /Equipos del plan/ })).toBeNull()
+    await userEvent.click(within(form).getByRole('button', { name: 'Abrir trabajo' }))
+    await waitFor(() => expect(screen.getByLabelText('ruta')).toHaveTextContent('/trabajos/803'))
+    expect(abrir(f)[0]).toMatchObject({ p_tipo: 'REPARACION', p_nivel_detalle: 'CANTIDAD', p_equipos: [] })
+  })
+
+  it('si no se pueden leer los equipos, lo dice y abre por cantidad', async () => {
+    const f = montarCon(tablasConEquipos(), async (fn) => (fn === 'fn_trabajo_abrir' ? ok(804) : ok(null)))
+    const impl = f.from.getMockImplementation()!
+    f.from.mockImplementation(((t: string) => (t === 'plan_equipos' ? clienteFalso({ tablas: {}, errorTabla: 'permission denied' }).cliente.from('x') : impl(t))) as never)
+    const form = await mto()
+    expect(await within(form).findByText(/No se han podido leer los equipos del plan/)).toBeInTheDocument()
+    await userEvent.click(within(form).getByRole('button', { name: 'Abrir trabajo' }))
+    await waitFor(() => expect(screen.getByLabelText('ruta')).toHaveTextContent('/trabajos/804'))
+    expect(abrir(f)[0]).toMatchObject({ p_nivel_detalle: 'CANTIDAD', p_equipos: [] })
+  })
+
+  it('respuesta perdida: el reintento repite los mismos equipos con la MISMA clave, también tras recargar', async () => {
+    let n = 0
+    const f = montarCon(tablasConEquipos(), async (fn) => {
+      if (fn !== 'fn_trabajo_abrir') return ok(null)
+      n++
+      return n === 1 ? { data: null, error: { message: 'TypeError: Failed to fetch' }, status: 0 } : ok(805)
+    })
+    const form = await mto()
+    await within(form).findByRole('group', { name: /Equipos del plan/ })
+    await userEvent.click(within(form).getByRole('button', { name: 'Abrir trabajo' }))
+    expect(await within(form).findByRole('alert')).toHaveTextContent('puede que no se haya guardado')
+    expect(within(form).getByRole('checkbox', { name: /FIC-701/ })).toBeDisabled()
+    cleanup()
+    const g = montarCon(tablasConEquipos(), async (fn) => (fn === 'fn_trabajo_abrir' ? ok(805) : ok(null)))
+    const form2 = await formulario()
+    await userEvent.click(await within(form2).findByRole('button', { name: 'Comprobar y abrir' }))
+    await waitFor(() => expect(screen.getByLabelText('ruta')).toHaveTextContent('/trabajos/805'))
+    const [a1] = abrir(f); const [a2] = abrir(g)
+    expect(a2.p_clave).toBe(a1.p_clave)
+    expect(a2.p_equipos).toEqual(a1.p_equipos)
+    expect(a2.p_nivel_detalle).toBe('IDENTIFICADOS')
+  })
+
+  it('la huella no cambia para un envío sin equipos (los pendientes de antes de PC-N siguen valiendo)', async () => {
+    const { huellaNuevoTrabajo } = await import('../lib/nuevoTrabajo')
+    expect(huellaNuevoTrabajo({ codigo: 'REP', plan_id: '9001-01-01', cantidad: 1, descripcion: ' x ' })).toBe('["REP","9001-01-01",1,"x"]')
+    expect(huellaNuevoTrabajo({ codigo: 'MTO', plan_id: '9001-01-01', cantidad: 2, descripcion: '', equipos: [702, 701] })).toBe('["MTO","9001-01-01",2,"",[701,702]]')
+  })
+})

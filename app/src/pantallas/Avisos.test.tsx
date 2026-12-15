@@ -30,6 +30,22 @@ const llamadas = (f: ReturnType<typeof clienteFalso>, fn: string) =>
   f.rpc.mock.calls.map(([n, a], i) => ({ n, a, cab: f.cabeceras[i] })).filter((x) => x.n === fn)
 const aviso = (id: number) => screen.findByRole('listitem', { name: `Aviso ${id}` })
 
+// PC-P: esperas robustas para CI con carga. `findByRole` devuelve al momento un alerta que YA estaba (la del intento
+// anterior) y su texto se comprobaba sin esperar; y con la batería entera en paralelo, 1 s de espera por defecto se
+// queda corto. Se espera al estado final (texto del alerta; botón de enviar con su nombre y activo) con margen.
+const ESPERA = { timeout: 5000 }
+// Con la batería entera en paralelo (CI de 2 núcleos), estas pruebas largas (escribir, enviar, perder la respuesta y
+// reintentar) pasaban de los 5 s de tiempo máximo por prueba y caían aunque la pantalla estuviera bien: se les da 20 s.
+const LARGA = { timeout: 20000 }
+async function alertaCon(form: HTMLElement, texto: string | RegExp) {
+  await waitFor(() => expect(form.querySelector('[role="alert"]')).toHaveTextContent(texto), ESPERA)
+}
+async function pulsarEnviar(form: HTMLElement, nombre: string) {
+  const boton = () => form.querySelector<HTMLButtonElement>('button[type="submit"]')!
+  await waitFor(() => { expect(boton()).toHaveTextContent(nombre); expect(boton()).toBeEnabled() }, ESPERA)
+  await userEvent.click(boton())
+}
+
 async function elegir(texto: string, opcion: RegExp | string) {
   const form = await screen.findByRole('form', { name: 'Nuevo aviso' })
   await userEvent.type(within(form).getByLabelText('Buscar plan o cliente'), texto)
@@ -37,7 +53,7 @@ async function elegir(texto: string, opcion: RegExp | string) {
   return form
 }
 
-describe('Avisos', () => {
+describe('Avisos', LARGA, () => {
   it('lista los abiertos con tipo, antigüedad y plan; filtra por tipo; los cerrados con su resolución', async () => {
     montar('/avisos')
     const a1 = await aviso(1)
@@ -132,13 +148,12 @@ describe('Avisos', () => {
     const form = await elegir('9001-01-01', /^9001-01-01 · /)
     await userEvent.selectOptions(within(form).getByLabelText(/Tipo/), 'INCIDENCIA')
     await userEvent.type(within(form).getByLabelText(/Descripción/), 'Avería ficticia')
-    const boton = within(form).getByRole('button', { name: 'Registrar aviso' })
-    await userEvent.click(boton)
-    expect(await within(form).findByRole('alert')).toHaveTextContent('puede que no se haya guardado')
-    await userEvent.click(boton)
-    expect(await within(form).findByRole('alert')).toHaveTextContent('El plan ficticio no existe')
-    await userEvent.click(boton)
-    expect(await screen.findByText(/Aviso registrado/)).toBeInTheDocument()
+    await pulsarEnviar(form, 'Registrar aviso')
+    await alertaCon(form, 'puede que no se haya guardado')
+    await pulsarEnviar(form, 'Comprobar y registrar')      // 502: mismo envío, misma clave
+    await alertaCon(form, 'El plan ficticio no existe')
+    await pulsarEnviar(form, 'Registrar aviso')            // tras el rechazo, envío nuevo
+    expect(await screen.findByText(/Aviso registrado/, undefined, ESPERA)).toBeInTheDocument()
     const [a, b, c] = llamadas(f, 'fn_aviso_registrar').map((x) => x.a.p_clave)
     expect(b).toBe(a)
     expect(c).not.toBe(b)
@@ -165,8 +180,8 @@ describe('Avisos', () => {
     expect(form).toHaveTextContent('Para: 9001-01-01')
     expect(within(form).getByLabelText(/Descripción/)).toHaveValue('Pide mantenimiento ficticio')
     expect(within(form).getByLabelText(/Descripción/)).toBeDisabled()                 // fijo hasta saber el resultado
-    await userEvent.click(await within(form).findByRole('button', { name: 'Comprobar y registrar' }))   // espera a que deje de decir «Guardando…»
-    expect(await screen.findByText(/Aviso registrado: Pedido de mantenimiento/)).toBeInTheDocument()
+    await pulsarEnviar(form, 'Comprobar y registrar')
+    expect(await screen.findByText(/Aviso registrado: Pedido de mantenimiento/, undefined, ESPERA)).toBeInTheDocument()
     expect(vistas.size).toBe(1)
     expect(llamadas(f, 'fn_aviso_registrar')).toHaveLength(1)
   })
@@ -196,7 +211,7 @@ describe('Avisos', () => {
     const { f } = montar('/avisos?nuevo=1', { rpc: rpc(false) })
     const form2 = await screen.findByRole('form', { name: 'Nuevo aviso' })
     expect(screen.getByText(/Hay un aviso sin confirmar/)).toBeInTheDocument()
-    await userEvent.click(await within(form2).findByRole('button', { name: 'Comprobar y registrar' }))
+    await pulsarEnviar(form2, 'Comprobar y registrar')
     expect(await screen.findByText(/Aviso registrado: Incidencia/)).toBeInTheDocument()
     expect(new Set(vistas)).toEqual(new Set([guardado.clave]))        // la MISMA clave: no se duplica
     expect(llamadas(f, 'fn_aviso_registrar')[0].a).not.toHaveProperty('p_tecnico_id')
@@ -215,17 +230,21 @@ describe('Avisos', () => {
     const form = await elegir('9001-01-01', /^9001-01-01 · /)
     await userEvent.selectOptions(within(form).getByLabelText(/Tipo/), 'INCIDENCIA')
     await userEvent.type(within(form).getByLabelText(/Descripción/), 'Averia ficticia')
-    await userEvent.click(within(form).getByRole('button', { name: 'Registrar aviso' }))
-    expect(await within(form).findByRole('alert')).toHaveTextContent('puede que no se haya guardado')
+    await pulsarEnviar(form, 'Registrar aviso')
+    await alertaCon(form, 'puede que no se haya guardado')
     // Se quiere corregir la errata: el formulario está fijo hasta comprobar el envío pendiente.
     const desc = within(form).getByLabelText(/Descripción/)
     expect(desc).toBeDisabled()
+    // PC-P: el foco sigue en el botón de enviar; escribir en un campo desactivado manda las teclas a ese botón y los
+    // espacios lo pulsaban (dos envíos más, que a veces dejaban el botón en «Guardando…»). Se quita el foco antes.
+    ;(document.activeElement as HTMLElement | null)?.blur()
     await userEvent.type(desc, ' con tilde')
     expect(desc).toHaveValue('Averia ficticia')
+    expect(llamadas(f, 'fn_aviso_registrar')).toHaveLength(1)   // escribir no ha reenviado nada
     expect(form.querySelector('select')).toBeDisabled()
     expect(within(form).getByRole('button', { name: 'Cambiar' })).toBeDisabled()
-    await userEvent.click(await within(form).findByRole('button', { name: 'Comprobar y registrar' }))   // espera a que deje de decir «Guardando…»
-    expect(await screen.findByText(/Aviso registrado: Incidencia/)).toBeInTheDocument()
+    await pulsarEnviar(form, 'Comprobar y registrar')
+    expect(await screen.findByText(/Aviso registrado: Incidencia/, undefined, ESPERA)).toBeInTheDocument()
     expect(registrados.size).toBe(1)                     // una sola incidencia
     const [a1, a2] = llamadas(f, 'fn_aviso_registrar').map((x) => x.a)
     expect(a2).toEqual(a1)                               // mismo envío: misma clave y mismos datos
@@ -297,7 +316,7 @@ describe('Avisos', () => {
   })
 })
 
-describe('#299 · editar avisos (oficina y administración)', () => {
+describe('#299 · editar avisos (oficina y administración)', LARGA, () => {
   it('oficina corrige textos de un aviso abierto: solo se envía lo que cambia, recortado', async () => {
     const { f } = montar('/avisos')
     const u = userEvent.setup()

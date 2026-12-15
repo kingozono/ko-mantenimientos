@@ -77,7 +77,7 @@ export function esYaAbierto(r: { error: { message?: string; code?: string } | nu
 }
 
 export const textoYaAbierto = (c: CodigoTipo) =>
-  `Este plan ya tiene abierto ${tipoPorCodigo(c)?.tipoBD === 'REPARACION' ? 'una reparación' : 'un mantenimiento'}: no se ha abierto otro.`
+  `Este plan ya tiene ${tipoPorCodigo(c)?.tipoBD === 'REPARACION' ? 'abierta una reparación' : 'abierto un mantenimiento'}: no se ha abierto otro.`
 
 /** El trabajo abierto de ese plan y tipo (para enlazarlo), o null si no se puede leer. */
 export async function trabajoAbiertoDe(cliente: SupabaseClient, planId: string, c: CodigoTipo): Promise<number | null> {
@@ -88,5 +88,20 @@ export async function trabajoAbiertoDe(cliente: SupabaseClient, planId: string, 
     if (error || !data?.length) return null
     const id = Number((data[0] as { id: number }).id)
     return Number.isFinite(id) ? id : null
+  } catch { return null }
+}
+
+/**
+ * P1-3 de R-044: dos peticiones con la MISMA clave a la vez pueden chocar también con trabajos_uno_abierto_idx si falta
+ * la migración 20261215130000_cerrojo_por_clave (aplicada en producción el 15/12 a las 09:31). Antes de decir «ya hay
+ * uno abierto» se mira si el trabajo lo creó esta misma clave (eventos.clave_operacion): entonces es nuestro y se abrió bien.
+ */
+export async function trabajoDeClave(cliente: SupabaseClient, clave: string): Promise<number | null> {
+  try {
+    const { data, error } = await cliente.from('eventos').select('registro_id, tabla').eq('clave_operacion', clave).limit(1)
+    if (error || !data?.length) return null
+    const e = data[0] as { registro_id: string | null; tabla: string | null }
+    const id = Number(e.registro_id)
+    return e.tabla === 'trabajos' && Number.isFinite(id) && id > 0 ? id : null
   } catch { return null }
 }

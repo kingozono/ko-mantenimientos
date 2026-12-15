@@ -1,7 +1,7 @@
 // «Nuevo trabajo» en el PC (PC-J): Administración y Oficina. Selector de los 13 tipos del catálogo V1.2 (tarjetas en dos
 // columnas por grupos, icono, código y check del elegido) y formulario según el tipo. Hoy abre MTO y REP con plan
 // (fn_trabajo_abrir); los otros 11 se ven y se pueden elegir, pero no se guardan: «pendiente de la base de datos». [C-PC]
-import { useEffect, useMemo, useState, type FormEvent } from 'react'
+import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react'
 import { Link, useNavigate, useSearchParams } from 'react-router-dom'
 import type { SupabaseClient } from '@supabase/supabase-js'
 import type { Perfil } from '../lib/sesion'
@@ -11,7 +11,7 @@ import { IconoTipoTrabajo } from '../componentes/IconoTipoTrabajo'
 import { buscarDestinos, cargarDestinos, type Destino } from '../lib/avisos'
 import { ClaveGuardado, GuardadoPendiente, esRechazoDefinitivo, textoError } from '../lib/escritura'
 import {
-  CATALOGO_TIPOS, GRUPOS_TIPOS, TEXTO_PENDIENTE_BD, abrirTrabajo, esYaAbierto, textoYaAbierto, trabajoAbiertoDe, muestraClienteCentro, muestraPlan, tipoDisponible, tipoPorCodigo,
+  CATALOGO_TIPOS, GRUPOS_TIPOS, TEXTO_PENDIENTE_BD, abrirTrabajo, esYaAbierto, textoYaAbierto, trabajoAbiertoDe, trabajoDeClave, muestraClienteCentro, muestraPlan, tipoDisponible, tipoPorCodigo,
   validarNuevoTrabajo, type CodigoTipo, type DatosNuevoTrabajo,
 } from '../lib/nuevoTrabajo'
 
@@ -42,14 +42,25 @@ export function NuevoTrabajo({ cliente, perfil }: { cliente: SupabaseClient; per
   const [cambioPendiente, setCambioPendiente] = useState<CodigoTipo | null>(null)
   const tipo = tipoPorCodigo(codigo)
   const disponible = tipoDisponible(codigo)
+  /** R-044 P1-1/P1-2: un envío en curso (síncrono, antes de que React pinte «ocupado») o sin confirmar bloquea todo cambio. */
+  const enCurso = useRef(false)
+  /** R-044 P2: descarta la lectura tardía del enlace de un intento anterior. */
+  const intento = useRef(0)
+  const bloqueado = () => enCurso.current || ocupado || sinConfirmar
+  const confirmarCambio = useRef<HTMLButtonElement>(null)
+
+  // El aviso de cambio de tipo no se mantiene si ya no aplica (empieza un envío o queda uno sin confirmar).
+  useEffect(() => { if (ocupado || sinConfirmar) setCambioPendiente(null) }, [ocupado, sinConfirmar])
+  useEffect(() => { if (cambioPendiente) confirmarCambio.current?.focus() }, [cambioPendiente])
 
   useEffect(() => {
     let vivo = true
     cargarDestinos(cliente).then((d) => {
       if (!vivo) return
       setDestinos(d)
-      const quiero = pendiente?.plan_id ?? planInicial
-      if (quiero) setPlan(d.find((x) => x.plan_id === quiero) ?? null)
+      // El envío pendiente se repite tal cual; ?plan= solo preselecciona un plan sin baja efectiva (R-044 P2).
+      if (pendiente?.plan_id) setPlan(d.find((x) => x.plan_id === pendiente.plan_id) ?? null)
+      else if (planInicial) setPlan(d.find((x) => x.plan_id === planInicial && x.activo !== false) ?? null)
     }).catch((e: Error) => { if (vivo) setDestinos({ error: e.message }) })
     return () => { vivo = false }
   }, [cliente, planInicial])
@@ -57,6 +68,7 @@ export function NuevoTrabajo({ cliente, perfil }: { cliente: SupabaseClient; per
   const encontrados = useMemo(() => (Array.isArray(destinos) ? buscarDestinos(destinos.filter((d) => d.plan_id && d.activo !== false), busca) : []), [destinos, busca])
 
   function elegir(c: CodigoTipo, confirmado = false) {
+    if (bloqueado()) { setCambioPendiente(null); return }
     const t = tipoPorCodigo(c)!
     // X13: un dato que el tipo nuevo prohíbe no se arrastra; R-038: antes de descartarlo, se pregunta.
     if (!confirmado && plan && !muestraPlan(t) && codigo !== c) { setCambioPendiente(c); return }
@@ -67,12 +79,19 @@ export function NuevoTrabajo({ cliente, perfil }: { cliente: SupabaseClient; per
 
   /** Salida para un envío pendiente que ya no tiene sentido (p. ej. guardado antes de este arreglo): se olvida la clave. */
   function descartarPendiente() {
+    if (enCurso.current || ocupado) return   // R-044 P1-1: nunca mientras se reenvía
     clave.olvidar(); setSinConfirmar(false); setError(null); setYaAbierto(null)
+  }
+
+  function cambiarPlan() {
+    if (bloqueado()) return
+    setPlan(null); setYaAbierto(null)
   }
 
   async function guardar(ev: FormEvent) {
     ev.preventDefault()
-    setError(null)
+    if (enCurso.current) return
+    setError(null); setYaAbierto(null); setCambioPendiente(null)
     const datos: Partial<DatosNuevoTrabajo> = sinConfirmar && pendiente ? pendiente
       : { codigo: codigo ?? undefined, plan_id: plan?.plan_id ?? undefined, cantidad: Number(cantidad), descripcion }
     const mal = validarNuevoTrabajo(datos)
@@ -85,8 +104,11 @@ export function NuevoTrabajo({ cliente, perfil }: { cliente: SupabaseClient; per
       if (e instanceof GuardadoPendiente) { setSinConfirmar(true); setError(e.message); return }
       throw e
     }
+    const este = ++intento.current
+    enCurso.current = true
     setOcupado(true)
     const r = await abrirTrabajo(cliente, perfil.id, k, d)
+    enCurso.current = false
     setOcupado(false)
     if (!r.error) {
       clave.olvidar()
@@ -96,9 +118,15 @@ export function NuevoTrabajo({ cliente, perfil }: { cliente: SupabaseClient; per
     }
     if (esYaAbierto(r)) {
       // PC-M (P1 de R-039): rechazo definitivo en esta pantalla; nada se aplicó y la clave se olvida.
+      // R-044 P1-3: si el trabajo abierto lo creó ESTA clave (dos peticiones iguales chocando sin el cerrojo
+      // 20261215130000), es nuestro: se abrió bien.
+      const mio = await trabajoDeClave(cliente, k)
+      if (este !== intento.current) return
       clave.olvidar(); setSinConfirmar(false)
+      if (mio != null) { ir(`/trabajos/${mio}`); return }
       setError(textoYaAbierto(d.codigo))
-      setYaAbierto(await trabajoAbiertoDe(cliente, d.plan_id, d.codigo))
+      const otro = await trabajoAbiertoDe(cliente, d.plan_id, d.codigo)
+      if (este === intento.current) setYaAbierto(otro)
       return
     }
     if (esRechazoDefinitivo(r)) { clave.olvidar(); setSinConfirmar(false) } else setSinConfirmar(true)
@@ -111,15 +139,15 @@ export function NuevoTrabajo({ cliente, perfil }: { cliente: SupabaseClient; per
       {sinConfirmar && (
         <p className="aviso-linea" role="status">
           Hay un trabajo sin confirmar con estos datos (no llegó la respuesta). Pulsa «Comprobar y abrir»: si ya se abrió, no se repetirá.
-          {' '}Si ya no lo quieres, <button type="button" className="enlace" onClick={descartarPendiente}>descarta ese envío</button>
+          {' '}Si ya no lo quieres, <button type="button" className="enlace" disabled={ocupado} onClick={descartarPendiente}>descarta ese envío</button>
           {' '}(si llegó a abrirse, lo verás en Trabajos abiertos).
         </p>
       )}
       {cambioPendiente && (
         <div className="aviso-linea" role="alertdialog" aria-label="Cambiar de tipo">
-          <p>{tipoPorCodigo(cambioPendiente)!.nombre} no lleva plan: se descartará el plan elegido ({plan?.plan_id}). ¿Cambiar de tipo?</p>
+          <p>{tipoPorCodigo(cambioPendiente)!.nombre} no lleva plan: se descartará el plan elegido{plan?.plan_id ? ` ${plan.plan_id}` : ''}. ¿Cambiar de tipo?</p>
           <div className="botones">
-            <button type="button" onClick={() => elegir(cambioPendiente, true)}>Cambiar y descartar el plan</button>
+            <button type="button" ref={confirmarCambio} disabled={ocupado || sinConfirmar} onClick={() => elegir(cambioPendiente, true)}>Cambiar y descartar el plan</button>
             <button type="button" className="secundario" onClick={() => setCambioPendiente(null)}>Seguir con {tipo?.nombre}</button>
           </div>
         </div>
@@ -157,7 +185,7 @@ export function NuevoTrabajo({ cliente, perfil }: { cliente: SupabaseClient; per
             {muestraPlan(tipo) && (disponible ? (plan ? (
               <p className="destino-elegido">
                 <span><strong>Plan:</strong> {plan.texto}</span>
-                <button type="button" className="secundario" onClick={() => setPlan(null)}>Cambiar</button>
+                <button type="button" className="secundario" onClick={cambiarPlan}>Cambiar</button>
               </p>
             ) : (
               <fieldset className="campo">

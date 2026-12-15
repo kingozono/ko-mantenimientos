@@ -1,7 +1,7 @@
 // «Nuevo trabajo» en el PC (PC-J, 15/12), con datos ficticios 9001. Hoy: Mantenimiento o Reparación con plan
 // (fn_trabajo_abrir); Presupuesto, Remoto, Incidencia y «sin plan» visibles pero desactivados.
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { cleanup, render, screen, within } from '@testing-library/react'
+import { cleanup, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { MemoryRouter, useLocation } from 'react-router-dom'
 import { App } from '../App'
@@ -145,7 +145,7 @@ describe('Nuevo trabajo (PC-J)', () => {
     // R-038: antes de descartar el plan se pregunta; «Seguir» no cambia nada.
     await userEvent.click(screen.getByRole('button', { name: /Mantenimiento puntual/ }))
     const dialogo = screen.getByRole('alertdialog', { name: 'Cambiar de tipo' })
-    expect(dialogo).toHaveTextContent('se descartará el plan elegido (9001-01-01)')
+    expect(dialogo).toHaveTextContent('se descartará el plan elegido 9001-01-01. ¿Cambiar de tipo?')
     await userEvent.click(within(dialogo).getByRole('button', { name: 'Seguir con Mantenimiento' }))
     expect(screen.getByRole('button', { name: /^Mantenimiento\s*MTO/ })).toHaveAttribute('aria-pressed', 'true')
     expect(document.querySelector('.destino-elegido')).not.toBeNull()
@@ -173,7 +173,7 @@ describe('Nuevo trabajo (PC-J)', () => {
     await within(form).findByText(/^9001-01-01 · /)
     await userEvent.click(within(form).getByRole('button', { name: 'Abrir trabajo' }))
     const alerta = await within(form).findByRole('alert')
-    expect(alerta).toHaveTextContent('Este plan ya tiene abierto una reparación: no se ha abierto otro.')
+    expect(alerta).toHaveTextContent('Este plan ya tiene abierta una reparación: no se ha abierto otro.')
     expect(alerta).not.toHaveTextContent(/duplicate key|constraint/)
     expect(await within(alerta).findByRole('link', { name: 'T-00082' })).toHaveAttribute('href', '/trabajos/82')
     expect(screen.queryByText(/Hay un trabajo sin confirmar/)).toBeNull()
@@ -184,7 +184,7 @@ describe('Nuevo trabajo (PC-J)', () => {
     expect(within(form).getByLabelText('Descripción')).toBeEnabled()
     await userEvent.type(within(form).getByLabelText('Descripción'), 'Otra cosa')
     await userEvent.click(within(form).getByRole('button', { name: 'Abrir trabajo' }))
-    expect(await screen.findByLabelText('ruta')).toHaveTextContent('/trabajos/503')
+    await waitFor(() => expect(screen.getByLabelText('ruta')).toHaveTextContent('/trabajos/503'))
     const [a1, a2] = f.rpc.mock.calls.filter(([n]) => n === 'fn_trabajo_abrir').map(([, a]) => a as Record<string, unknown>)
     expect(a2.p_clave).not.toBe(a1.p_clave)
   })
@@ -234,7 +234,7 @@ describe('Nuevo trabajo (PC-J)', () => {
     await userEvent.type(within(form).getByLabelText('Equipos que se esperan'), '2')
     await userEvent.type(within(form).getByLabelText('Descripción'), 'Avería ficticia')
     await userEvent.click(within(form).getByRole('button', { name: 'Abrir trabajo' }))
-    expect(await screen.findByLabelText('ruta')).toHaveTextContent('/trabajos/501')
+    await waitFor(() => expect(screen.getByLabelText('ruta')).toHaveTextContent('/trabajos/501'))
     const [a] = abrirLlamadas(f)
     expect(abrirLlamadas(f)).toHaveLength(1)
     expect(a).toMatchObject({ p_plan_id: '9001-01-01', p_tipo: 'REPARACION', p_nivel_detalle: 'CANTIDAD', p_cantidad: 2,
@@ -272,7 +272,7 @@ describe('Nuevo trabajo (PC-J)', () => {
     await userEvent.click(within(form).getByRole('button', { name: 'Abrir trabajo' }))
     expect(await within(form).findByRole('alert')).toHaveTextContent('puede que no se haya guardado')
     await userEvent.click(await within(form).findByRole('button', { name: 'Comprobar y abrir' }))
-    expect(await screen.findByLabelText('ruta')).toHaveTextContent('/trabajos/502')
+    await waitFor(() => expect(screen.getByLabelText('ruta')).toHaveTextContent('/trabajos/502'))
     const [a1, a2] = abrirLlamadas(f)
     expect(a2.p_clave).toBe(a1.p_clave)
   })
@@ -292,5 +292,102 @@ describe('Nuevo trabajo (PC-J)', () => {
     expect(await screen.findByRole('heading', { name: 'Solo para la oficina' })).toBeInTheDocument()
     expect(screen.queryByRole('form', { name: 'Nuevo trabajo' })).toBeNull()
     expect(document.querySelectorAll('.tarjeta-tipo')).toHaveLength(0)
+  })
+})
+
+describe('PC-M · R-044: transiciones protegidas durante el envío', () => {
+  beforeEach(() => { vi.stubGlobal('matchMedia', (q: string) => ({ matches: q.includes('1024'), media: q, addEventListener() {}, removeEventListener() {} })) })
+  afterEach(() => { vi.unstubAllGlobals(); try { localStorage.clear() } catch { /* nada */ } })
+  const CLAVE_GUARDADA = `ko-mto-trabajo-nuevo:${YO}`
+  /** Una respuesta que se decide desde la prueba. */
+  function diferida() {
+    let resolver!: (v: unknown) => void
+    const promesa = new Promise((r) => { resolver = r })
+    return { promesa, resolver }
+  }
+  const perdida = { data: null, error: { message: 'TypeError: Failed to fetch' }, status: 0 }
+  const tablasBase = () => ({ ...tablasPaneles(), ...tablasAvisos(), eventos: [] as Record<string, unknown>[] }) as Record<string, Record<string, unknown>[]>
+  function montarCon(tablas: Record<string, Record<string, unknown>[]>, rpc: (fn: string, a: Record<string, unknown>) => Promise<unknown>, ruta: string) {
+    const f = clienteFalso({ sesionInicial: true, tablas, perfil: { nombre: 'Persona ficticia', rol: 'oficina', activo: true }, rpc: rpc as never })
+    render(<MemoryRouter initialEntries={[ruta]}><App config={configOk} cliente={f.cliente} almacen={new AlmacenMemoria()} /><Ruta /></MemoryRouter>)
+    return f
+  }
+  const llamadasAbrir = (f: ReturnType<typeof clienteFalso>) => f.rpc.mock.calls.filter(([n]) => n === 'fn_trabajo_abrir').map(([, a]) => a as Record<string, unknown>)
+
+  it('P1-1: «descarta ese envío» no actúa mientras se reenvía; el reintento siguiente lleva la MISMA clave', async () => {
+    localStorage.setItem(CLAVE_GUARDADA, JSON.stringify({ clave: '00000000-0000-4000-8000-00000000c1a1', huella: '["REP","9001-01-01",1,""]',
+      borrador: { codigo: 'REP', plan_id: '9001-01-01', cantidad: 1, descripcion: '' } }))
+    const d = diferida()
+    let n = 0
+    const f = montarCon(tablasBase(), async (fn) => { if (fn !== 'fn_trabajo_abrir') return ok(null); n++; return n === 1 ? d.promesa : perdida }, '/trabajos/nuevo')
+    const form = await formulario()
+    await userEvent.click(await within(form).findByRole('button', { name: 'Comprobar y abrir' }))
+    const descartar = screen.getByRole('button', { name: 'descarta ese envío' })
+    expect(descartar).toBeDisabled()
+    descartar.click()   // aunque llegara el clic, el manejador no hace nada
+    expect(localStorage.getItem(CLAVE_GUARDADA)).toContain('00000000-0000-4000-8000-00000000c1a1')
+    d.resolver(perdida)
+    await userEvent.click(await within(form).findByRole('button', { name: 'Comprobar y abrir' }))
+    await within(form).findByRole('alert')
+    const [a1, a2] = llamadasAbrir(f)
+    expect(a1.p_clave).toBe('00000000-0000-4000-8000-00000000c1a1')
+    expect(a2.p_clave).toBe(a1.p_clave)
+  })
+
+  it('P1-2: con el aviso de cambio de tipo abierto, guardar lo cierra; ni durante el envío ni sin confirmar se cambia de tipo o de plan', async () => {
+    const d = diferida()
+    const f = montarCon(tablasBase(), async (fn) => (fn === 'fn_trabajo_abrir' ? d.promesa : ok(null)), '/trabajos/nuevo?plan=9001-01-01')
+    await userEvent.click(await screen.findByRole('button', { name: /^Mantenimiento\s*MTO/ }))
+    const form = await formulario()
+    await within(form).findByText(/^9001-01-01 · /)
+    await userEvent.click(screen.getByRole('button', { name: /Mantenimiento puntual/ }))
+    const confirmar = screen.getByRole('button', { name: 'Cambiar y descartar el plan' })
+    expect(document.activeElement).toBe(confirmar)   // P2: el foco va al aviso
+    await userEvent.click(within(form).getByRole('button', { name: 'Abrir trabajo' }))
+    // Durante el envío: el aviso se cierra, las tarjetas y «Cambiar» están desactivados.
+    expect(screen.queryByRole('alertdialog')).toBeNull()
+    expect(screen.getByRole('button', { name: /Mantenimiento puntual/ })).toBeDisabled()
+    expect(within(form).getByRole('button', { name: 'Cambiar' })).toBeDisabled()
+    d.resolver(perdida)
+    // Sin confirmar: sigue sin poderse cambiar; el plan sigue a la vista y «Comprobar y abrir» funciona.
+    expect(await within(form).findByRole('button', { name: 'Comprobar y abrir' })).toBeEnabled()
+    expect(screen.queryByRole('alertdialog')).toBeNull()
+    expect(screen.getByRole('button', { name: /Mantenimiento puntual/ })).toBeDisabled()
+    expect(screen.getByRole('button', { name: /^Mantenimiento\s*MTO/ })).toHaveAttribute('aria-pressed', 'true')
+    expect(within(form).getByText(/^9001-01-01 · /)).toBeInTheDocument()
+    expect(llamadasAbrir(f)).toHaveLength(1)
+  })
+
+  it('P1-3: un 23505 de trabajos_uno_abierto_idx cuyo trabajo lo creó la MISMA clave se trata como abierto con éxito', async () => {
+    const tablas = tablasBase()
+    const f = montarCon(tablas, async (fn, a) => {
+      if (fn !== 'fn_trabajo_abrir') return ok(null)
+      // Otra petición con la misma clave ganó la carrera (sin el cerrojo 20261215130000): su evento ya está.
+      tablas.eventos.push({ id: 900, clave_operacion: a.p_clave, tipo: 'trabajo_abrir', tabla: 'trabajos', registro_id: '601' })
+      return { data: null, error: { code: '23505', message: 'duplicate key value violates unique constraint "trabajos_uno_abierto_idx"' }, status: 409 }
+    }, '/trabajos/nuevo?plan=9001-01-01')
+    await userEvent.click(await screen.findByRole('button', { name: /Reparación\s*REP/ }))
+    const form = await formulario()
+    await within(form).findByText(/^9001-01-01 · /)
+    await userEvent.click(within(form).getByRole('button', { name: 'Abrir trabajo' }))
+    await waitFor(() => expect(screen.getByLabelText('ruta')).toHaveTextContent('/trabajos/601'))
+    expect(screen.queryByText(/ya tiene abierta/)).toBeNull()
+    expect(localStorage.getItem(CLAVE_GUARDADA)).toBeNull()
+    expect(llamadasAbrir(f)).toHaveLength(1)
+  })
+
+  it.each([
+    ['el plan', (t: Record<string, Record<string, unknown>[]>) => { t.planes[0].activo = false }],
+    ['el centro', (t: Record<string, Record<string, unknown>[]>) => { t.centros[0].activo = false }],
+    ['el cliente', (t: Record<string, Record<string, unknown>[]>) => { (t.centros[0].clientes as Record<string, unknown>).activo = false }],
+  ])('P2: ?plan= de un plan con baja efectiva (%s de baja) no se preselecciona ni se ofrece', async (_q, baja) => {
+    const tablas = tablasBase()
+    baja(tablas)
+    montarCon(tablas, async () => ok(1), '/trabajos/nuevo?plan=9001-01-01')
+    await userEvent.click(await screen.findByRole('button', { name: /Reparación\s*REP/ }))
+    const form = await formulario()
+    expect(await within(form).findByLabelText('Buscar plan')).toBeInTheDocument()
+    expect(document.querySelector('.destino-elegido')).toBeNull()
+    expect(within(form).queryByRole('button', { name: /^9001-01-01 · / })).toBeNull()
   })
 })

@@ -68,17 +68,17 @@ export async function leerAvisosPlan(cliente: SupabaseClient, planId: string): P
 
 /** Dónde va el aviso: un plan (y su centro) o, si aún no hay plan, el centro. */
 export type Destino = { plan_id: string | null; centro_id: number; texto: string; busqueda: string
-  /** Solo en los planes: false si el plan está de baja. */
+  /** Solo en los planes: baja efectiva (plan, centro y cliente activos), como activo_efectivo de Vencimientos. */
   activo?: boolean }
 
 type CentroBD = { id: number; numero: string; nombre: string | null; poblacion: string | null; activo: boolean;
-  clientes: { codigo_erp: string; nombre: string } | null }
+  clientes: { codigo_erp: string; nombre: string; activo?: boolean } | null }
 type PlanBD = { id: string; centro_id: number; situacion: string; activo: boolean }
 
 /** Planes y centros para buscar a quién corresponde la llamada (por código, cliente, centro o población). */
 export async function cargarDestinos(cliente: SupabaseClient): Promise<Destino[]> {
   const [centros, planes] = await Promise.all([
-    todas<CentroBD>(cliente, 'centros', 'id, numero, nombre, poblacion, activo, clientes(codigo_erp, nombre)', 'id'),
+    todas<CentroBD>(cliente, 'centros', 'id, numero, nombre, poblacion, activo, clientes(codigo_erp, nombre, activo)', 'id'),
     todas<PlanBD>(cliente, 'planes', 'id, centro_id, situacion, activo', 'id'),
   ])
   const porCentro = new Map<number, PlanBD[]>()
@@ -89,7 +89,8 @@ export async function cargarDestinos(cliente: SupabaseClient): Promise<Destino[]
     const codigo = `${c.clientes?.codigo_erp ?? '????'}-${c.numero}`
     const base = `${codigo} ${nombre}`.toLowerCase()
     for (const p of porCentro.get(c.id) ?? []) {
-      destinos.push({ plan_id: p.id, centro_id: c.id, texto: `${p.id} · ${nombre}${p.activo ? '' : ' (de baja)'}`, activo: p.activo,
+      destinos.push({ plan_id: p.id, centro_id: c.id, texto: `${p.id} · ${nombre}${p.activo ? '' : ' (de baja)'}`,
+        activo: p.activo && c.activo !== false && c.clientes?.activo !== false,
         busqueda: `${p.id} ${base}` })
     }
     destinos.push({ plan_id: null, centro_id: c.id, texto: `Centro ${codigo} sin plan · ${nombre}`, busqueda: base })

@@ -6,6 +6,7 @@ import type { SupabaseClient } from '@supabase/supabase-js'
 import { CampoSerie } from '../componentes/CampoSerie'
 import { esPegatina, serieAEnviar, textoSerie } from '../lib/pegatina'
 import { useCola } from '../lib/cola/ProveedorCola'
+import { TEXTO_PARADA_CANCELADA, useParadaCancelada } from '../lib/paradaCancelada'
 import { SaltoTrasConfirmar } from '../componentes/SiguienteParada'
 import { TEXTO_ESTADO, type Anotacion } from '../lib/cola/tipos'
 import { haceDeTecnico, useSesion } from '../lib/sesion'
@@ -65,6 +66,7 @@ function PantallaRecogida({ cliente, trabajoId, usuarioId, soloRecibir = false }
 }) {
   const [params] = useSearchParams()
   const paradaId = Number(params.get('parada')) || null   // #310: visita de la ruta desde la que se entra
+  const paradaCancelada = useParadaCancelada(cliente, usuarioId, paradaId)   // F1: la oficina la canceló
   const { anotaciones, anotar, anotarJustificante } = useCola()
   const firmaDisponible = useFirmaDisponible(cliente)   // #322: sin servidor compatible no se ofrece la firma
   const [firmando, setFirmando] = useState(false)
@@ -436,6 +438,7 @@ function PantallaRecogida({ cliente, trabajoId, usuarioId, soloRecibir = false }
             </ul>
           )}
           {trabajo.estado !== 'ABIERTO' && <p className="error">El trabajo está {trabajo.estado.toLowerCase()}: no admite anotaciones.</p>}
+          {paradaCancelada && <p className="error" role="alert">{TEXTO_PARADA_CANCELADA}</p>}
         </div>
       )}
 
@@ -537,7 +540,7 @@ function PantallaRecogida({ cliente, trabajoId, usuarioId, soloRecibir = false }
               </div>
             )}
             <FirmaCliente key={foto.vez} titulo="Justificante de recogida" lineas={foto.lineas} cantidad={foto.unidades}
-              botonConfirmar="Confirmar recogida" desactivado={ocupado}
+              botonConfirmar="Confirmar recogida" desactivado={ocupado || paradaCancelada}
               texto={foto.texto}
               alConfirmar={recogerConJustificante} alCancelar={() => { setFirmando(false); setFoto(null) }} />
           </>
@@ -546,7 +549,7 @@ function PantallaRecogida({ cliente, trabajoId, usuarioId, soloRecibir = false }
         ) : trabajo && yaRecogido(trabajo) ? (
           <p>Ya está recogido.</p>
         ) : (
-          <button className="boton-grande" disabled={ocupado || (trabajo != null && trabajo.estado !== 'ABIERTO')}
+          <button className="boton-grande" disabled={ocupado || paradaCancelada || (trabajo != null && trabajo.estado !== 'ABIERTO')}
                   onClick={() => { if (trabajo && firmaDisponible) { fijarFoto(); setFirmando(true) } else void recoger() }}>Registrar recogida</button>
         )}
       </div>

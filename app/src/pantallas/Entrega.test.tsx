@@ -12,6 +12,7 @@ import { AlmacenMemoria } from '../lib/cola/almacen'
 import { clienteFalso } from '../pruebas/clienteFalso'
 import { consultaFalsa } from '../pruebas/consultaFalsa'
 import { tablasEntrega } from '../pruebas/entregaFicticia'
+import { guardarRutaConCancelada, retrasarParadas } from '../pruebas/paradaTardia'
 import { tablasPaneles } from '../pruebas/panelesFicticios'
 
 const configOk = { ok: true as const, url: 'https://ejemplo.supabase.co', clave: 'sb_publishable_ficticia' }
@@ -51,6 +52,24 @@ async function ops(al: { todas: () => Promise<import('../lib/cola/tipos').Anotac
 }
 
 describe('Entrega', () => {
+  // F1 (#310, P2 de la autorrevisión de #441): una parada que la oficina canceló no se registra por enlace directo.
+  it('?parada= de una parada cancelada por la oficina: aviso, sin poder entregar y nada en la cola', async () => {
+    const tablas = { ...tablasEntrega(), paradas: [{ id: 78, cancelada_en: '2026-12-02T08:00:00Z' }] }
+    const { almacen } = montar(71, { query: '?parada=78', tablas })
+    await screen.findByText(/2 terminados · 0 entregados · 1 por terminar/)
+    expect(await screen.findByRole('alert')).toHaveTextContent('La oficina ha cancelado esta parada')
+    expect(screen.getByRole('button', { name: 'Entregar 2 de 2' })).toBeDisabled()
+    expect(await ops(almacen)).toHaveLength(0)
+  })
+
+  it('?parada= de una parada vigente: sin aviso y se puede entregar', async () => {
+    const tablas = { ...tablasEntrega(), paradas: [{ id: 78, cancelada_en: null }] }
+    montar(71, { query: '?parada=78', tablas })
+    await screen.findByText(/2 terminados · 0 entregados · 1 por terminar/)
+    expect(screen.getByRole('button', { name: 'Entregar 2 de 2' })).toBeEnabled()
+    expect(screen.queryByText(/La oficina ha cancelado esta parada/)).toBeNull()
+  })
+
   it.each(['/equipos?situacion=POR_ENTREGAR', '/equipos?vista=tablero'])('oficina entra desde %s y solo registra la entrega', async (ruta) => {
     const terminados = tablasPaneles().v_equipos_situacion.filter((f) => f.situacion === 'TERMINADO' && f.donde_se_hace === 'TALLER')
     const tablas = { ...tablasEntrega(), v_equipos_situacion: terminados.map((f) => ({ ...f, trabajo_id: 71 })) }
@@ -615,5 +634,59 @@ describe('#322 · selección fija mientras se firma', () => {
     expect(screen.queryByRole('checkbox', { name: /FIC-0001/ })).toBeNull()
     await userEvent.click(within(screen.getByRole('group', { name: 'Justificante de entrega' })).getByRole('button', { name: 'Cancelar' }))
     expect(screen.getByRole('checkbox', { name: 'Generador ficticio A · nº FIC-0001' })).toBeEnabled()
+  })
+})
+
+// F1 (P2-3 de #450): el bloqueo de una parada cancelada por la oficina, con las dos fuentes por separado.
+describe('Entrega · parada cancelada por la oficina (F1c)', () => {
+  const ctx = { setTransform: vi.fn(), fillRect: vi.fn(), beginPath: vi.fn(), moveTo: vi.fn(), lineTo: vi.fn(), stroke: vi.fn(), save: vi.fn(), restore: vi.fn() }
+  const firmar = () => {
+    const c = screen.getByRole('img', { name: 'Firma del cliente (con el dedo)' })
+    fireEvent.pointerDown(c, { clientX: 5, clientY: 5, pointerId: 1 })
+    fireEvent.pointerMove(c, { clientX: 30, clientY: 20, pointerId: 1 })
+    fireEvent.pointerUp(c, { pointerId: 1 })
+  }
+  function montarTardia(trabajo: number, parada: number, almacen: AlmacenMemoria) {
+    const f = clienteFalso({ sesionInicial: true, tablas: tablasEntrega(), perfil: { nombre: 'Técnico ficticio', rol: 'tecnico', activo: true }, rpc: (async () => sinRed) as never })
+    const soltar = retrasarParadas(f.cliente, parada)
+    render(<MemoryRouter initialEntries={[`/trabajos/${trabajo}/entrega?parada=${parada}`]}><App config={configOk} cliente={f.cliente} almacen={almacen} /></MemoryRouter>)
+    return soltar
+  }
+  afterEach(() => { localStorage.clear() })
+
+  it('solo con la copia de la ruta guardada en el móvil: aviso y «Entregar» desactivado', async () => {
+    guardarRutaConCancelada(TECNICO, hoyEnEspana(), { id: 78, accion: 'ENTREGA', trabajo_id: 71, cancelada_en: '2026-12-15T08:00:00Z' })
+    const { almacen } = montar(71, { query: '?parada=78' })      // tablasEntrega no tiene `paradas`
+    await screen.findByText(/2 terminados · 0 entregados · 1 por terminar/)
+    expect(screen.getByRole('alert')).toHaveTextContent('La oficina ha cancelado esta parada')
+    expect(screen.getByRole('button', { name: 'Entregar 2 de 2' })).toBeDisabled()
+    expect(await ops(almacen)).toHaveLength(0)
+  })
+
+  it('con la firma abierta, si llega que la parada está cancelada: «Confirmar entrega» se desactiva y no anota nada', async () => {
+    vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(ctx as unknown as CanvasRenderingContext2D)
+    vi.spyOn(HTMLCanvasElement.prototype, 'toBlob').mockImplementation(function (cb: BlobCallback) { cb(new Blob(['png ficticio'], { type: 'image/png' })) })
+    const almacen = new AlmacenMemoria()
+    const soltar = montarTardia(71, 78, almacen)
+    await userEvent.click(await screen.findByRole('button', { name: 'Entregar 2 de 2' }))
+    firmar()
+    expect(screen.getByRole('button', { name: 'Confirmar entrega' })).toBeEnabled()
+    await soltar('2026-12-15T08:00:00Z')
+    expect(await screen.findByRole('alert')).toHaveTextContent('La oficina ha cancelado esta parada')
+    expect(screen.getByRole('button', { name: 'Confirmar entrega' })).toBeDisabled()
+    await userEvent.click(screen.getByRole('button', { name: 'Confirmar entrega' }))
+    expect(await almacen.todas()).toEqual([])
+  })
+
+  // Decisión pendiente (Administración / Coordinador): ¿debe bloquearse también «Registrar resultado» desde una parada cancelada?
+  // Hoy SÍ se bloquea (igual que entregar); esta prueba fija ese comportamiento para que un cambio sea consciente.
+  it('«Registrar resultado» desde una parada cancelada también queda desactivado (decisión pendiente)', async () => {
+    const almacen = new AlmacenMemoria()
+    const soltar = montarTardia(72, 79, almacen)
+    const form = await screen.findByRole('form', { name: 'Registrar resultado' })
+    expect(within(form).getByRole('button', { name: 'Dar el servicio por realizado' })).toBeEnabled()
+    await soltar('2026-12-15T08:00:00Z')
+    await waitFor(() => expect(within(form).getByRole('button', { name: 'Dar el servicio por realizado' })).toBeDisabled())
+    expect(await almacen.todas()).toEqual([])
   })
 })

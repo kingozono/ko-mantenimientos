@@ -420,3 +420,5 @@ label.boton { display: inline-flex; align-items: center; gap: 0.4rem; }
 /* #311 · plan con trabajo en marcha (en «Agenda Planes») */
 .vencimientos .en-marcha { display: block; margin-top: 0.25rem; }
 .aviso-tecnico { margin: 0.25rem 0 0; color: var(--color-aviso, #8a5300); }
+.opcion-radio { display: flex; gap: 0.5rem; align-items: center; min-height: 36px; }
+.opcion-radio.desactivada { color: var(--color-suave); }

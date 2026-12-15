@@ -14,6 +14,8 @@ export type Parada = {
   orden: number
   plan_id: string
   trabajo_id: number | null
+  /** Tipo (`trabajos.tipo`) del trabajo de la parada, si se pudo leer: para la etiqueta «T-xxxxx · Incidencia». Copias antiguas: sin el campo. */
+  trabajo_tipo?: string | null
   accion: Accion
   confirmacion: 'PENDIENTE' | 'CONFIRMADA' | 'SIN_RESPUESTA' | 'APLAZADA'
   cita_hora: string | null
@@ -43,7 +45,8 @@ export type Parada = {
   cancelada_en?: string | null
 }
 
-export type TrabajoParada = { id: number; tipo: 'MANTENIMIENTO' | 'REPARACION'; progreso?: ProgresoParada }
+/** `tipo`: lo que guarda `trabajos.tipo` (MANTENIMIENTO, REPARACION o el código de los tipos nuevos: INC, DIA, PRE…). */
+export type TrabajoParada = { id: number; tipo: string; progreso?: ProgresoParada }
 
 /** Lo ya registrado del trabajo, en unidades (#283), leído con la ruta: recogidos (fuera del cliente),
  *  entregados, por entregar (terminados sin entregar) y previstos (alcance; null si no se sabe). */
@@ -239,6 +242,16 @@ export async function cargarRuta(cliente: SupabaseClient, tecnicoId: string, fec
       return { id: Number(t.id), tipo: t.tipo, ...(progreso ? { progreso } : {}) }
     })
 
+  // Tipo del trabajo de cada parada (16/12, tipos nuevos): los abiertos ya leídos y, para los demás trabajos enlazados, una lectura corta.
+  // Es una ayuda para la etiqueta: si no se puede leer, la parada sale sin tipo, como antes.
+  const tipoDe = new Map<number, string>(abiertos.map((t) => [Number(t.id), t.tipo]))
+  const faltan = [...new Set(filas.map((f) => f.trabajo_id).filter((x): x is number => x != null && !tipoDe.has(Number(x))))]
+  if (faltan.length) {
+    try {
+      const r = await cliente.from('trabajos').select('id, tipo').in('id', faltan)
+      if (!r.error && Array.isArray(r.data)) for (const t of r.data as { id: number; tipo: string }[]) if (t.tipo) tipoDe.set(Number(t.id), t.tipo)
+    } catch { /* sin etiqueta de tipo */ }
+  }
   const ordenSalida = new Map(salidas.map((s, i) => [s.id, i]))
   const paradas = filas
     .map((f): Parada => {
@@ -256,6 +269,7 @@ export async function cargarRuta(cliente: SupabaseClient, tecnicoId: string, fec
         centro_id: c?.id ?? null, ubicacion_equipos: c?.ubicacion_equipos ?? null,
         horario: c?.horario ?? null, comentario_tecnico: c?.comentario_tecnico ?? null, equipos: f.planes?.descripcion_equipos ?? null,
         ...(CON_TRABAJO.includes(f.accion) ? { trabajos: trabajosDe(f.plan_id) } : {}),
+        ...(f.trabajo_id != null && tipoDe.has(Number(f.trabajo_id)) ? { trabajo_tipo: tipoDe.get(Number(f.trabajo_id)) } : {}),
       }
     })
     .sort((a, b) => (ordenSalida.get(a.salida_id)! - ordenSalida.get(b.salida_id)!) || a.orden - b.orden)

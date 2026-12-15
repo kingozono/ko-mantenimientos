@@ -22,7 +22,7 @@ create function pg_temp.aviso(k int, tipo text, plan text, centro text, trabajo 
                               autor text default '00000000-0000-0000-0000-0000000083a1') returns text language plpgsql as $$
 declare v bigint;
 begin
-  v := public.fn_aviso_registrar(pg_temp.k(k), tipo, plan, (select id from public.centros where numero = centro), 'Persona ficticia', '600000000',
+  v := public.fn_aviso_registrar(pg_temp.k(k), tipo, plan, (select id from public.centros where numero = centro), 'Persona ficticia', null,
                                  'Descripción ficticia ' || k, autor::uuid, 'OFICINA', tecnico::uuid, trabajo);
   return v::text;
 exception when others then return 'error:' || sqlerrm; end $$;

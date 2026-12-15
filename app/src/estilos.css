@@ -443,4 +443,7 @@ label.boton { display: inline-flex; align-items: center; gap: 0.4rem; }
 .tarjeta-tipo .check-tipo { display: none; position: absolute; right: 14px; top: 14px; width: 16px; height: 16px; border-radius: 50%;
   background: #087d4b; color: #fff; font-size: 11px; line-height: 16px; text-align: center; }
 .tarjeta-tipo[aria-pressed="true"] .check-tipo { display: block; }
+.equipos-marcables { list-style: none; margin: var(--esp-2) 0 0; padding: 0; }
+.equipos-marcables li { padding: var(--esp-1) 0; }
+.equipos-marcables label { display: flex; gap: var(--esp-2); align-items: center; font-weight: normal; }
 @media (max-width: 600px) { .tarjetas-tipo { grid-template-columns: 1fr; } }

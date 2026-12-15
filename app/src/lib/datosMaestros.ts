@@ -93,7 +93,7 @@ export const textoTipoCliente = (v: unknown) => (v == null || v === '' ? 'Sin in
 const si = (v: unknown) => (v === true ? 'Sí' : v === false ? 'No' : '')
 const txt = (v: unknown) => (v == null ? '' : String(v))
 const unir = (...p: unknown[]) => p.map(txt).filter(Boolean).join(' · ')
-const anidado = (f: Fila, ...ruta: string[]) => ruta.reduce<unknown>((v, k) => (v as Fila | null)?.[k] ?? null, f)
+export const anidado = (f: Fila, ...ruta: string[]) => ruta.reduce<unknown>((v, k) => (v as Fila | null)?.[k] ?? null, f)
 
 /**
  * Baja de un centro o un plan, también la heredada (#173): un plan cuenta como activo solo si lo

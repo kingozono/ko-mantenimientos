@@ -93,6 +93,153 @@ describe('Ruta del día', () => {
     })
   })
 
+  // F3 (#297, aprobado por el administrador el 15/12): el técnico ordena sus paradas pendientes con `salida_reordenar`.
+  describe('F3 · ordenar las paradas', () => {
+    type Tablas = ReturnType<typeof tablasRuta>
+    const REPUESTA = { data: { estado: 'APLICADA', resultado: 5, conflicto_id: null }, error: null, status: 200 }
+    /** Ruta con 4 paradas vigentes (51, 52, 54, 55) y una aplazada (53); el servidor dice que las 4 se pueden mover. */
+    function fixture(movibles: number[] | null = [51, 52, 54, 55], arreglar: (t: Tablas) => void = () => {}) {
+      const tablas = tablasRuta()
+      const base = tablas.paradas.find((p) => p.id === 51)!
+      tablas.paradas.push({ ...base, id: 54, orden: 4 } as never, { ...base, id: 55, orden: 5 } as never)
+      arreglar(tablas)
+      return { tablas, movibles }
+    }
+    const rpcDe = (movibles: number[] | null, enviar: () => Promise<unknown> | unknown = () => REPUESTA) => async (fn: string) =>
+      (fn === 'fn_salida_movibles'
+        ? (movibles ? { data: movibles, error: null, status: 200 } : { data: null, error: { message: 'function does not exist', code: '42883' }, status: 404 })
+        : await enviar()) as { data: unknown; error: unknown; status: number }
+    async function montarF3(o: { movibles?: number[] | null; arreglar?: (t: Tablas) => void; enviar?: () => Promise<unknown> | unknown; antes?: (a: AlmacenMemoria) => Promise<void> } = {}) {
+      const { tablas, movibles } = fixture(o.movibles === undefined ? [51, 52, 54, 55] : o.movibles, o.arreglar)
+      const almacen = new AlmacenMemoria()
+      await o.antes?.(almacen)
+      const f = clienteFalso({ sesionInicial: true, perfil: tecnico, tablas, rpc: rpcDe(movibles, o.enviar) })
+      render(<MemoryRouter initialEntries={['/ruta?fecha=2026-12-02']}><App config={configOk} cliente={f.cliente} almacen={almacen} /></MemoryRouter>)
+      await screen.findByRole('heading', { name: 'Ruta del 02/12/2026' })
+      return { almacen, f }
+    }
+    const pendiente = (id: number, operacion: 'trabajo_recoger' | 'parada_posponer', args: Record<string, unknown>) => ({
+      clave: `00000000-0000-4000-8000-00000000f3${id}`, operacion, args, hecho_en: '2026-12-02T07:30:00Z', usuario_id: TECNICO,
+      descripcion: 'ficticia', orden: id, estado: 'PENDIENTE' as const, intentos: 0 })
+    const sinRed = () => ({ data: null, error: { message: 'TypeError: Failed to fetch' }, status: 0 })
+    const ordenarYa = async () => { await userEvent.click(await screen.findByRole('button', { name: /Ordenar paradas/ })) }
+    const subir = (n: number) => userEvent.click(screen.getByRole('button', { name: new RegExp(`^Subir parada ${n} `) }))
+    const bajar = (n: number) => userEvent.click(screen.getByRole('button', { name: new RegExp(`^Bajar parada ${n} `) }))
+
+    it('con movibles ofrece «Ordenar paradas»; sin ellas (base antigua o sin la función) no', async () => {
+      await montarF3()
+      expect(await screen.findByRole('button', { name: /Ordenar paradas/ })).toBeInTheDocument()
+      cleanup()
+      await montarF3({ movibles: null })
+      expect(screen.queryByRole('button', { name: /Ordenar paradas/ })).toBeNull()
+      expect(paradas()).toHaveLength(5)      // la ruta sale como siempre (4 vigentes y la aplazada)
+    })
+    it('una sola movible no se ordena', async () => {
+      await montarF3({ movibles: [51] })
+      expect(screen.queryByRole('button', { name: /Ordenar paradas/ })).toBeNull()
+    })
+    it('Subir y Bajar cambian el orden; «Guardar orden» sigue desactivado hasta que hay cambios; en los extremos no se puede mover', async () => {
+      await montarF3()
+      await ordenarYa()
+      expect(screen.getByRole('button', { name: 'Guardar orden' })).toBeDisabled()
+      expect(screen.getByRole('button', { name: /^Subir parada 1 / })).toBeDisabled()
+      expect(screen.getByRole('button', { name: /^Bajar parada 4 / })).toBeDisabled()
+      await bajar(1)
+      expect(screen.getByRole('button', { name: 'Guardar orden' })).toBeEnabled()
+      await subir(2)      // vuelve a su sitio
+      expect(screen.getByRole('button', { name: 'Guardar orden' })).toBeDisabled()
+    })
+    it('Guardar anota salida_reordenar con «antes» y «nuevo» como espera el servidor, y lo envía por fn_movil_enviar', async () => {
+      const { almacen, f } = await montarF3()
+      await ordenarYa()
+      await bajar(1)
+      await userEvent.click(screen.getByRole('button', { name: 'Guardar orden' }))
+      await waitFor(async () => expect((await almacen.todas())[0]?.estado).toBe('REGISTRADA'))
+      const [a] = await almacen.todas()
+      expect(a).toMatchObject({ operacion: 'salida_reordenar', args: { salida_id: 5, antes: [51, 52, 54, 55], nuevo: [52, 51, 54, 55] } })
+      const envio = f.rpc.mock.calls.find((c) => c[0] === 'fn_movil_enviar')!
+      expect(envio[1]).toMatchObject({ p_clave: a.clave, p_operacion: 'salida_reordenar', p_args: { salida_id: 5, antes: [51, 52, 54, 55], nuevo: [52, 51, 54, 55] } })
+      expect(screen.queryByRole('region', { name: 'Ordenar paradas' })).toBeNull()      // vuelve a la ruta
+    })
+    it('la aplazada, la cancelada y la empezada en este móvil no se mueven y se dice', async () => {
+      await montarF3({ movibles: [51, 52, 54, 55],
+        arreglar: (t) => { Object.assign(t.paradas.find((p) => p.id === 55)!, { cancelada_en: '2026-12-02T08:00:00Z' }) },
+        antes: async (a) => { await a.guardar(pendiente(1, 'trabajo_recoger', { trabajo_id: 21, fecha: '2026-12-02', parada_id: 51 })) },
+        enviar: sinRed })      // sin red: sigue pendiente de enviar
+      await ordenarYa()
+      const lista = within(screen.getByRole('region', { name: 'Ordenar paradas' }))
+      expect(lista.queryByRole('button', { name: /^(Subir|Bajar) parada 1 / })).toBeNull()                 // la 51 está empezada (anotada aquí)
+      expect(lista.getByText('Empezada: se queda en su sitio')).toBeInTheDocument()
+      expect(lista.getAllByRole('listitem')).toHaveLength(3)                                 // 51 (fija), 52 y 54; ni la aplazada 53 ni la cancelada 55
+      expect(lista.getByText('2 paradas aplazadas o canceladas quedan aparte: no se mueven.')).toBeInTheDocument()
+      expect(lista.getByRole('button', { name: /^Subir parada 2 / })).toBeDisabled()        // la 52 es la primera movible
+      await userEvent.click(lista.getByRole('button', { name: /^Bajar parada 2 / }))
+      expect(lista.getAllByRole('listitem').map((li) => li.textContent)[0]).toMatch(/Recogida/)      // la fija sigue la primera
+    })
+    it('«antes» descuenta lo empezado o pospuesto en este móvil y «nuevo» lleva las mismas paradas', async () => {
+      const { almacen } = await montarF3({
+        antes: async (a) => { await a.guardar(pendiente(1, 'parada_posponer', { parada_id: 54, motivo: 'CENTRO_CERRADO' })) },
+        enviar: sinRed })
+      await ordenarYa()
+      await bajar(1)
+      await userEvent.click(screen.getByRole('button', { name: 'Guardar orden' }))
+      await waitFor(async () => expect((await almacen.todas()).some((a) => a.operacion === 'salida_reordenar')).toBe(true))
+      const a = (await almacen.todas()).find((x) => x.operacion === 'salida_reordenar')!
+      expect(a.args).toEqual({ salida_id: 5, antes: [51, 52, 55], nuevo: [52, 51, 55] })
+    })
+    it('sin conexión el orden queda anotado y se ve aplicado, diciendo que está pendiente; al volver la red se envía con la misma clave', async () => {
+      let red = false
+      const { almacen } = await montarF3({ enviar: () => (red ? REPUESTA : sinRed()) })
+      await ordenarYa()
+      await bajar(1)
+      await userEvent.click(screen.getByRole('button', { name: 'Guardar orden' }))
+      expect(await screen.findByText('Orden de las paradas anotado en este móvil: pendiente de enviar.')).toBeInTheDocument()
+      const [a] = await almacen.todas()
+      expect(a.estado).toBe('PENDIENTE')
+      // la ruta ya se ve con el orden nuevo: la parada 1 es la entrega (antes era la 2)
+      expect(paradas()[0]).toHaveTextContent('Entrega')
+      expect(paradas()[1]).toHaveTextContent('Recogida')
+      // otra vez ordenar parte del orden ya anotado, no del leído
+      await ordenarYa()
+      await bajar(1)
+      expect(screen.getByRole('button', { name: 'Guardar orden' })).toBeEnabled()
+      red = true
+    })
+    it('«La ruta ha cambiado»: el rechazo del servidor se explica y la ruta se queda como la leyó de la oficina', async () => {
+      const motivo = 'La ruta ha cambiado desde que la abriste: actualízala y vuelve a ordenar'
+      const { almacen } = await montarF3({ enviar: () => ({ data: null, error: { message: motivo, code: 'P0001' }, status: 400 }) })
+      await ordenarYa()
+      await bajar(1)
+      await userEvent.click(screen.getByRole('button', { name: 'Guardar orden' }))
+      const alerta = await screen.findByRole('alert')
+      expect(alerta).toHaveTextContent('No se aplicó el orden que anotaste: la ruta había cambiado. Pulsa «Actualizar» y vuelve a ordenar.')
+      expect(within(alerta).getByRole('link', { name: 'Ver anotaciones' })).toHaveAttribute('href', '/anotaciones')
+      expect((await almacen.todas())[0]).toMatchObject({ estado: 'RECHAZADA', ultimo_error: motivo })      // no se borra
+      expect(paradas()[0]).toHaveTextContent('Recogida')      // la rechazada no se ve aplicada
+      expect(screen.queryByText(/pendiente de enviar/)).toBeNull()
+    })
+    it('un orden nuevo posterior retira el aviso del rechazado', async () => {
+      await montarF3({ antes: async (a) => {
+        await a.guardar({ clave: '00000000-0000-4000-8000-00000000f3a1', operacion: 'salida_reordenar', args: { salida_id: 5, antes: [51, 52, 54, 55], nuevo: [52, 51, 54, 55] },
+          hecho_en: '2026-12-02T07:30:00Z', usuario_id: TECNICO, descripcion: 'ficticia', orden: 1, estado: 'RECHAZADA', intentos: 1,
+          ultimo_error: 'La ruta ha cambiado desde que la abriste' })
+      } })
+      expect(await screen.findByRole('alert')).toHaveTextContent('la ruta había cambiado')
+      await ordenarYa()
+      await bajar(1)
+      await userEvent.click(screen.getByRole('button', { name: 'Guardar orden' }))
+      await waitFor(() => expect(screen.queryByRole('alert')).toBeNull())
+    })
+    it('Cancelar sale de la lista sin anotar nada', async () => {
+      const { almacen } = await montarF3()
+      await ordenarYa()
+      await bajar(1)
+      await userEvent.click(screen.getByRole('button', { name: 'Cancelar' }))
+      expect(screen.queryByRole('region', { name: 'Ordenar paradas' })).toBeNull()
+      expect(await almacen.todas()).toHaveLength(0)
+    })
+  })
+
   // F1 (#310): la oficina cancela una parada; el móvil la lee (`cancelada_en`) y no la trata como pendiente.
   it('una parada cancelada por la oficina no es pendiente: va aparte, sin número ni botones, y no cuenta', async () => {
     const tablas = tablasRuta()

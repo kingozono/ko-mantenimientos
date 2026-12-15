@@ -49,6 +49,8 @@ export function NuevoTrabajo({ cliente, perfil }: { cliente: SupabaseClient; per
   const [marcados, setMarcados] = useState<number[]>(pendiente?.equipos ?? [])
   /** Aviso cuando la cantidad sube para no quedar por debajo de los equipos marcados. */
   const [avisoCantidad, setAvisoCantidad] = useState<string | null>(null)
+  /** (De #480) No se abre un Mantenimiento mientras se leen sus equipos: se enviaría sin ellos. */
+  const [cargandoEquipos, setCargandoEquipos] = useState(false)
   /** La cantidad escrita a mano no se pisa con la del plan. */
   const cantidadTocada = useRef(false)
   const tipo = tipoPorCodigo(codigo)
@@ -92,8 +94,10 @@ export function NuevoTrabajo({ cliente, perfil }: { cliente: SupabaseClient; per
       setPrevisto(null); setMarcados([])
       if (!cantidadTocada.current) setCantidad('1')
     }
+    setCargandoEquipos(false)
     if (!planId || codigo !== 'MTO') return
     let vivo = true
+    if (!repetir) setCargandoEquipos(true)
     void Promise.all([
       repetir ? Promise.resolve(null) : leerPrevistoPlan(cliente, planId),
       centroId != null ? leerEquiposPlan(cliente, planId, centroId) : Promise.resolve(null),
@@ -114,7 +118,8 @@ export function NuevoTrabajo({ cliente, perfil }: { cliente: SupabaseClient; per
         }
       }
       setCantidad(String(n))
-    })
+    }).catch(() => { if (vivo && montado.current) setEquiposIlegibles(true) })
+      .finally(() => { if (vivo && montado.current) setCargandoEquipos(false) })
     return () => { vivo = false }
   }, [cliente, planId, centroId, codigo])
 
@@ -164,6 +169,7 @@ export function NuevoTrabajo({ cliente, perfil }: { cliente: SupabaseClient; per
     const datos: Partial<DatosNuevoTrabajo> = sinConfirmar && pendiente ? pendiente
       : { codigo: codigo ?? undefined, plan_id: plan?.plan_id ?? undefined, cantidad: Number(cantidad), descripcion,
           ...(codigo === 'MTO' && equiposPlan && marcados.length ? { equipos: [...marcados].sort((a, b) => a - b) } : {}) }
+    if (cargandoEquipos && !(sinConfirmar && pendiente)) return
     const mal = validarNuevoTrabajo(datos)
     if (mal) { setError(mal); return }
     const d = datos as DatosNuevoTrabajo
@@ -350,7 +356,7 @@ export function NuevoTrabajo({ cliente, perfil }: { cliente: SupabaseClient; per
             </p>
           )}
           <div className="botones">
-            <button type="submit" disabled={ocupado || !disponible}>{ocupado ? 'Guardando…' : sinConfirmar ? 'Comprobar y abrir' : 'Abrir trabajo'}</button>
+            <button type="submit" disabled={ocupado || !disponible || cargandoEquipos}>{ocupado ? 'Guardando…' : cargandoEquipos ? 'Leyendo los equipos…' : sinConfirmar ? 'Comprobar y abrir' : 'Abrir trabajo'}</button>
             <button type="button" className="secundario" disabled={ocupado} onClick={() => ir(-1)}>Cancelar</button>
           </div>
         </form>

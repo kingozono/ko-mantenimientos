@@ -687,6 +687,30 @@ describe('PC-M · R-045: conciliación tras «ya abierto» (bloqueo hasta el fin
       expect(huellaNuevoTrabajo({ ...base, equipos: [11] })).not.toBe(huellaNuevoTrabajo({ ...base, equipos: [11, 12] }))
     })
 
+    it('(de #480) mientras se leen los equipos no se puede abrir: se enviaría sin ellos', async () => {
+      let soltar!: () => void
+      const espera = new Promise<void>((r) => { soltar = r })
+      const f = montar('/trabajos/nuevo?plan=9001-01-01', { equipos: true })
+      const de = f.cliente.from as unknown as { getMockImplementation(): (t: string) => { then: (...a: unknown[]) => unknown }; mockImplementation(fn: (t: string) => unknown): void }
+      const base = de.getMockImplementation()
+      de.mockImplementation((t: string) => {
+        const q = base(t)
+        if (t !== 'plan_equipos') return q
+        const then = q.then.bind(q)
+        q.then = ((ok: unknown, mal: unknown) => espera.then(() => then(ok, mal))) as typeof q.then
+        return q
+      })
+      await userEvent.click(await screen.findByRole('button', { name: /^Mantenimiento\s*MTO/ }))
+      const form = await formulario()
+      await within(form).findByText(/^9001-01-01 · /)
+      const boton = within(form).getByRole('button', { name: 'Leyendo los equipos…' })
+      expect(boton).toBeDisabled()
+      soltar()
+      await within(form).findByRole('group', { name: 'Equipos del plan' })
+      expect(within(form).getByRole('button', { name: 'Abrir trabajo' })).toBeEnabled()
+      expect(abrirLlamadas(f)).toHaveLength(0)
+    })
+
     it('todos los del plan salen marcados; los otros del centro, aparte y sin marcar; IDENTIFICADOS al abrir', async () => {
       const { f, form } = await abrirMto({ plan: { cantidad_prevista: 2 } })
       const delPlan = within(grupo(form, 'Equipos del plan')).getAllByRole('checkbox')

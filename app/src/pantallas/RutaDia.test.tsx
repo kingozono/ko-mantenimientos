@@ -50,6 +50,21 @@ describe('Ruta del día', () => {
       expect(ps[0]).not.toHaveTextContent(/T-000\d\d/)                       // sin trabajo enlazado, sin etiqueta
     })
 
+    it('«Terminar trabajo» solo en los tipos que se cierran desde el móvil y en paradas vigentes', async () => {
+      const t = tablasRuta()
+      t.paradas.find((p) => p.id === 51)!.trabajo_id = 22                      // recogida con una incidencia enlazada
+      t.trabajos.push({ id: 22, plan_id: '9001-01-01', tipo: 'INC', estado: 'ABIERTO' })
+      const p53 = t.paradas.find((p) => p.id === 53)!                          // aplazada, con un diagnóstico
+      p53.accion = 'REPARACION'; p53.trabajo_id = 40
+      t.trabajos.push({ id: 40, plan_id: '9001-03-01', tipo: 'DIA', estado: 'ABIERTO' })
+      montar({ tablas: t })
+      await screen.findByRole('heading', { name: 'Ruta del 02/12/2026' })
+      const ps = paradas()
+      expect(within(ps[0]).getByRole('link', { name: 'Terminar trabajo' })).toHaveAttribute('href', '/trabajos/22/cerrar')
+      expect(within(ps[1]).queryByRole('link', { name: 'Terminar trabajo' })).toBeNull()      // mantenimiento: se termina como siempre
+      expect(within(ps[2]).queryByRole('link', { name: 'Terminar trabajo' })).toBeNull()      // aplazada: hoy no se hace
+    })
+
     it('con varios trabajos abiertos del plan, cada botón dice el tipo con su nombre (también los nuevos)', async () => {
       const t = tablasRuta()
       t.trabajos.push({ id: 22, plan_id: '9001-01-01', tipo: 'INC', estado: 'ABIERTO' })

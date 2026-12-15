@@ -1,9 +1,7 @@
-import { Entregados } from '../pantallas/Entregados'
+import { A } from './movimientos'
 import type { RutaPantalla } from './tipos'
 
-// Historial de equipos entregados (#261): pantalla aparte de «Equipos», solo lectura.
+// Historial de equipos entregados (#261): ahora es una pestaña de «Movimientos». La dirección antigua lleva a ella.
 export const rutas: RutaPantalla[] = [
-  { ruta: 'entregados', elemento: ({ cliente, perfil }) => <Entregados cliente={cliente} perfil={perfil} />,
-    menu: { grupo: 'operativa', texto: 'Entregados', orden: 62, para: 'oficina', icono: 'equipo',
-      ayuda: 'Historial de equipos entregados, aunque su trabajo ya esté cerrado' } },
+  { ruta: 'entregados', elemento: () => <A ruta="/movimientos/entregados" /> },
 ]

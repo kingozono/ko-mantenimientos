@@ -6,7 +6,7 @@ import type { SupabaseClient } from '@supabase/supabase-js'
 import { TituloSeccion } from '../componentes/ui/Seccion'
 import { usePc } from '../lib/pantalla'
 import { leerConflictos, leerPanel, POR_ENTREGAR, type Panel } from '../lib/paneles'
-import { POR_RESOLVER, consultaIndicador } from '../lib/vencimientos'
+import { POR_RESOLVER, TEXTO_SIN_PLAN, consultaIndicador } from '../lib/vencimientos'
 import { RUTAS } from '../rutas/registro'
 
 type Cifra = { clave: keyof Panel; texto: string; a: string | null; ayuda?: string }
@@ -58,7 +58,7 @@ function grupos(): { titulo: string; filas: Cifra[][] }[] {
 
 export function Inicio({ cliente }: { cliente: SupabaseClient }) {
   const pc = usePc()   // #374: «Localizar equipo» es del PC; en el móvil, el panel de siempre
-  const [panel, setPanel] = useState<{ datos: Panel | null; conflictos: { plan_id: string; n: number }[] } | { error: string } | null>(null)
+  const [panel, setPanel] = useState<{ datos: Panel | null; conflictos: { plan_id: string | null; n: number }[] } | { error: string } | null>(null)
   const leer = useCallback(() => {
     let vivo = true
     Promise.all([leerPanel(cliente), leerConflictos(cliente)])
@@ -105,9 +105,10 @@ export function Inicio({ cliente }: { cliente: SupabaseClient }) {
               {panel.conflictos.length === 0 ? <p className="suave">No hay conflictos por decidir.</p> : (
                 <ul className="lista-conflictos">
                   {panel.conflictos.map((c) => (
-                    <li key={c.plan_id}>
-                      <Link className="mono" to={`/planes/${c.plan_id}`}>{c.plan_id}</Link>
-                      <span className="suave"> · {c.n === 1 ? '1 conflicto' : `${c.n} conflictos`}: se decide en su ficha</span>
+                    <li key={c.plan_id ?? 'sin-plan'}>
+                      {/* #403: sin plan no hay ficha de plan a la que ir: se dice, y nunca se enlaza a `/planes/null`. */}
+                      {c.plan_id ? <Link className="mono" to={`/planes/${c.plan_id}`}>{c.plan_id}</Link> : <span className="suave">{TEXTO_SIN_PLAN}</span>}
+                      <span className="suave"> · {c.n === 1 ? '1 conflicto' : `${c.n} conflictos`}{c.plan_id ? ': se decide en su ficha' : ''}</span>
                     </li>
                   ))}
                 </ul>

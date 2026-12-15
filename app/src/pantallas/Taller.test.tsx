@@ -20,6 +20,13 @@ function montar(opciones: Parameters<typeof clienteFalso>[0] = {}, rol = 'tecnic
   return { almacen, f }
 }
 const trabajo = (n: number) => screen.getByRole('article', { name: `Trabajo ${n}` })
+/** Móvil: los trabajos salen plegados (salvo si es el único o tiene algo sin aplicar). Pulsa su cabecera si hace falta y devuelve el artículo. */
+async function abrir(n: number) {
+  const t = await screen.findByRole('article', { name: `Trabajo ${n}` })
+  const cab = t.querySelector('h2 button') as HTMLElement | null
+  if (cab && cab.getAttribute('aria-expanded') === 'false') await userEvent.click(cab)
+  return t
+}
 const fila = (t: HTMLElement, nombre: string) => within(t).getByRole('listitem', { name: nombre })
 const anotadas = async (almacen: AlmacenMemoria) => (await almacen.todas()).map((a) => [a.operacion, a.args])
 
@@ -49,7 +56,7 @@ describe('Taller', () => {
 
   it('terminar uno y dejar otro pendiente: entran en la cola sin cobertura', async () => {
     const { almacen } = montar()
-    const t = await screen.findByRole('article', { name: 'Trabajo 61' })
+    const t = await abrir(61)
     const u = userEvent.setup()
     await u.click(within(fila(t, 'Generador ficticio A · nº FIC-0001')).getByRole('button', { name: 'Terminado' }))
     const otra = fila(t, 'Generador ficticio A · nº FIC-0002')
@@ -69,7 +76,7 @@ describe('Taller', () => {
 
   it('bloque sin identificar: terminar una parte (con su cantidad) o todo (sin cantidad)', async () => {
     const { almacen } = montar()
-    const t = await screen.findByRole('article', { name: 'Trabajo 62' })
+    const t = await abrir(62)
     const u = userEvent.setup()
     const bloque = fila(t, '3 equipos sin identificar')
     await u.click(within(bloque).getByRole('button', { name: 'Terminado' }))
@@ -83,7 +90,7 @@ describe('Taller', () => {
 
   it('rectificar con motivo una fila que terminó él (las de otro técnico, no)', async () => {
     const { almacen } = montar()
-    const t = await screen.findByRole('article', { name: 'Trabajo 62' })
+    const t = await abrir(62)
     const [mia, ajena] = within(t).getAllByRole('listitem', { name: 'Generador ficticio B' })
     expect(within(ajena).queryByRole('button', { name: 'Rectificar' })).toBeNull()
     const u = userEvent.setup()
@@ -104,7 +111,7 @@ describe('Taller', () => {
       if (args.p_operacion === 'trabajo_equipo_terminar') (tablas.trabajo_equipos.find((x) => x.id === 1)!).situacion = 'TERMINADO'
       return { data: { estado: 'APLICADA', resultado: 1, conflicto_id: null }, error: null, status: 200 }
     } })
-    const t = await screen.findByRole('article', { name: 'Trabajo 61' })
+    const t = await abrir(61)
     await userEvent.click(within(fila(t, 'Generador ficticio A · nº FIC-0001')).getByRole('button', { name: 'Terminado' }))
     const lecturas = () => f.from.mock.calls.filter(([x]) => x === 'trabajo_equipos').length
     const antes = lecturas()
@@ -215,7 +222,7 @@ describe('Taller', () => {
       await u.tab(); expect(document.activeElement).toHaveTextContent('Dejar pendiente')
       await u.tab(); expect(document.activeElement).toHaveTextContent('Terminado')
       // Bloque sin identificar: sin «Mediciones y ajustes» (no hay equipo), el resto igual
-      const bloque = fila(trabajo(62), '3 equipos sin identificar')
+      const bloque = fila(await abrir(62), '3 equipos sin identificar')
       expect(within(bloque).getAllByRole('button').map((b) => b.textContent)).toEqual(['Dejar pendiente', 'Terminado'])
       // Terminado por otro técnico: sin botones de estado, solo Mediciones y ajustes
       const ajeno = within(trabajo(62)).getAllByRole('listitem', { name: 'Generador ficticio B' })[1]
@@ -360,18 +367,18 @@ describe('Taller', () => {
 
     it('nombre sin negrita, «Terminado» antes que «Dejar pendiente» y «Mediciones y ajustes» aparte, como antes', async () => {
       montar()
-      const f1 = fila(await screen.findByRole('article', { name: 'Trabajo 61' }), 'Generador ficticio A · nº FIC-0001')
+      const f1 = fila(await abrir(61), 'Generador ficticio A · nº FIC-0001')
       expect(within(f1).getByText('Generador ficticio A · nº FIC-0001').tagName).toBe('SPAN')
       expect(f1).not.toHaveClass('fila-taller-pc')
       expect(f1.querySelector('.acciones-fila-taller')).toBeNull()
       expect(within(f1).getAllByRole('button').map((b) => b.textContent)).toEqual(['Terminado', 'Dejar pendiente', 'Mediciones y ajustes'])
-      const bloque = fila(trabajo(62), '3 equipos sin identificar')
+      const bloque = fila(await abrir(62), '3 equipos sin identificar')
       expect(within(bloque).getAllByRole('button').map((b) => b.textContent)).toEqual(['Terminado', 'Dejar pendiente'])
     })
 
     it('el panel sigue con «Necesitan conexión.» y sin la ayuda nueva', async () => {
       montar()
-      const f1 = fila(await screen.findByRole('article', { name: 'Trabajo 61' }), 'Generador ficticio A · nº FIC-0001')
+      const f1 = fila(await abrir(61), 'Generador ficticio A · nº FIC-0001')
       await userEvent.click(within(f1).getByRole('button', { name: /Mediciones y ajustes/ }))
       const panel = within(f1).getByRole('group', { name: /Mediciones y ajustes de/ })
       expect(within(panel).getByText(/Necesitan conexión/)).toBeInTheDocument()
@@ -395,7 +402,9 @@ describe('Taller · trabajo sin plan (#403)', () => {
   it.each(['tecnico', 'administracion'])('%s: el título dice «Sin plan de mantenimiento · trabajo N», sin hueco, sin línea vacía y sin «null»', async (rol) => {
     montar({ tablas: conSinPlan() }, rol)
     const t = await screen.findByRole('article', { name: 'Trabajo 66' })
-    expect(within(t).getByRole('heading', { level: 2 })).toHaveTextContent(/^Sin plan de mantenimiento · trabajo 66$/)
+    // Móvil: la cabecera es «T-00066» (sin tipo conocido, solo el código); el plan o su ausencia va en la línea de debajo.
+    expect(within(t).getByRole('heading', { level: 2 })).toHaveTextContent(/T-00066$/)
+    expect(t).toHaveTextContent('Sin plan de mantenimiento')
     expect(t).not.toHaveTextContent(/null|undefined/)
     expect(t).toHaveTextContent('1 por terminar')
     for (const p of t.querySelectorAll('p')) expect(p.textContent?.trim()).not.toBe('')      // sin cliente ni centro, no queda un párrafo vacío
@@ -405,22 +414,88 @@ describe('Taller · trabajo sin plan (#403)', () => {
   it('con plan, igual que antes: código del plan en el título, y cliente y centro debajo', async () => {
     montar({ tablas: conSinPlan() })
     const t = await screen.findByRole('article', { name: 'Trabajo 62' })
-    expect(within(t).getByRole('heading', { level: 2 })).toHaveTextContent(/^9001-02-01 · trabajo 62$/)
-    expect(t).toHaveTextContent('Cliente ficticio 9001 · Centro ficticio 02')
+    expect(within(t).getByRole('heading', { level: 2 })).toHaveTextContent(/T-00062 · Mantenimiento$/)
+    expect(t).toHaveTextContent('9001-02-01 · Cliente ficticio 9001 · Centro ficticio 02')
     expect(t).not.toHaveTextContent('Sin plan de mantenimiento')
   })
 
   it('la anotación de un equipo de un trabajo sin plan se describe con «Sin plan de mantenimiento», nunca con «null»; la de uno con plan, con su código', async () => {
     const { almacen } = montar({ tablas: conSinPlan() })
     const u = userEvent.setup()
-    const sinPlan = await screen.findByRole('article', { name: 'Trabajo 66' })
+    const sinPlan = await abrir(66)
     await u.click(within(fila(sinPlan, '1 equipo sin identificar')).getByRole('button', { name: 'Terminado' }))
-    await u.click(within(fila(trabajo(61), 'Generador ficticio A · nº FIC-0001')).getByRole('button', { name: 'Terminado' }))
+    await u.click(within(fila(await abrir(61), 'Generador ficticio A · nº FIC-0001')).getByRole('button', { name: 'Terminado' }))
     await waitFor(async () => expect(await descripciones(almacen)).toHaveLength(2))
     expect((await descripciones(almacen)).sort()).toEqual([
       'Terminado · 1 equipo sin identificar · Sin plan de mantenimiento · trabajo 66',
       'Terminado · Generador ficticio A · nº FIC-0001 · 9001-01-01 · trabajo 61',
     ])
     expect(await anotadas(almacen)).toContainEqual(['trabajo_equipo_terminar', { trabajo_equipo_id: 21, fecha: expect.stringMatching(/^\d{4}-\d{2}-\d{2}$/) }])
+  })
+})
+
+describe('Taller · móvil: lista agrupada por trabajo (16/12)', () => {
+  const soloTipo = (tipo: string) => { const t = tablasTaller(); for (const x of t.trabajos) x.tipo = tipo; return t }
+
+  it('una línea por trabajo «T-xxxxx · Tipo» con cliente · centro, plegadas: los equipos no se ven hasta pulsar', async () => {
+    montar()
+    const t62 = await screen.findByRole('article', { name: 'Trabajo 62' })
+    expect(within(t62).getByRole('heading', { level: 2 })).toHaveTextContent(/T-00062 · Mantenimiento$/)
+    expect(trabajo(63)).toHaveTextContent(/T-00063 · Reparación/)
+    expect(t62).toHaveTextContent('Cliente ficticio 9001 · Centro ficticio 02')
+    const cab = within(t62).getByRole('button', { name: /T-00062/ })
+    expect(cab).toHaveAttribute('aria-expanded', 'false')
+    expect(within(t62).queryByRole('listitem')).toBeNull()
+    expect(t62).toHaveTextContent('3 por terminar')                       // el resumen y «Entregar» se ven plegados
+    await userEvent.click(cab)
+    expect(cab).toHaveAttribute('aria-expanded', 'true')
+    expect(cab).toHaveAttribute('aria-controls', 'equipos-trabajo-62')
+    expect(within(t62).getAllByRole('listitem').length).toBeGreaterThan(0)
+    await userEvent.click(cab)
+    expect(within(t62).queryByRole('listitem')).toBeNull()
+  })
+
+  it('con más de un tipo hay filtro por tipo con su cuenta; al elegir uno solo salen sus trabajos', async () => {
+    montar()
+    await screen.findByRole('article', { name: 'Trabajo 61' })
+    const grupo = screen.getByRole('group', { name: 'Tipo de trabajo' })
+    expect(within(grupo).getAllByRole('button').map((b) => b.textContent)).toEqual(['Todos (3)', 'Mantenimiento (2)', 'Reparación (1)'])
+    await userEvent.click(within(grupo).getByRole('button', { name: 'Reparación (1)' }))
+    expect(screen.getAllByRole('article').map((a) => a.getAttribute('aria-label'))).toEqual(['Trabajo 63'])
+    expect(within(grupo).getByRole('button', { name: 'Reparación (1)' })).toHaveAttribute('aria-pressed', 'true')
+    await userEvent.click(within(grupo).getByRole('button', { name: 'Todos (3)' }))
+    expect(screen.getAllByRole('article')).toHaveLength(3)
+  })
+
+  it('con un solo tipo no hay filtro por tipo', async () => {
+    montar({ tablas: soloTipo('MANTENIMIENTO') })
+    await screen.findByRole('article', { name: 'Trabajo 61' })
+    expect(screen.queryByRole('group', { name: 'Tipo de trabajo' })).toBeNull()
+  })
+
+  it('un tipo que la app aún no conoce se enseña con su código, sin esconder el trabajo; los nuevos, con su nombre', async () => {
+    const t = tablasTaller()
+    t.trabajos.find((x) => x.id === 61)!.tipo = 'XYZ'
+    t.trabajos.find((x) => x.id === 62)!.tipo = 'INC'
+    montar({ tablas: t })
+    expect(await screen.findByRole('article', { name: 'Trabajo 61' })).toHaveTextContent(/T-00061 · XYZ/)
+    expect(trabajo(62)).toHaveTextContent(/T-00062 · Incidencia/)
+  })
+
+  it('un trabajo sin tipo legible sigue saliendo, solo con su código', async () => {
+    const t = tablasTaller()
+    for (const x of t.trabajos) delete x.tipo
+    montar({ tablas: t })
+    const a = await screen.findByRole('article', { name: 'Trabajo 61' })
+    expect(within(a).getByRole('heading', { level: 2 })).toHaveTextContent(/T-00061$/)
+  })
+
+  it('un solo trabajo sale desplegado', async () => {
+    const t = tablasTaller()
+    t.trabajo_equipos = t.trabajo_equipos.filter((f) => f.trabajo_id === 61)
+    montar({ tablas: t })
+    const a = await screen.findByRole('article', { name: 'Trabajo 61' })
+    expect(within(a).getByRole('button', { name: /T-00061/ })).toHaveAttribute('aria-expanded', 'true')
+    expect(within(a).getAllByRole('listitem').length).toBeGreaterThan(0)
   })
 })

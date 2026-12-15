@@ -44,6 +44,8 @@ export function NuevoTrabajo({ cliente, perfil }: { cliente: SupabaseClient; per
   const [previsto, setPrevisto] = useState<PrevistoPlan | null>(null)
   /** Decisión del 15/12: equipos del plan (marcados al empezar) y otros del centro (sin marcar). Solo Mantenimiento. */
   const [equiposPlan, setEquiposPlan] = useState<EquiposPlan | null>(null)
+  /** Administración 15/12 (18:39): si no se pueden leer los equipos, se avisa de que se abre solo por cantidad. */
+  const [equiposIlegibles, setEquiposIlegibles] = useState(false)
   const [marcados, setMarcados] = useState<number[]>(pendiente?.equipos ?? [])
   /** Aviso cuando la cantidad sube para no quedar por debajo de los equipos marcados. */
   const [avisoCantidad, setAvisoCantidad] = useState<string | null>(null)
@@ -85,7 +87,7 @@ export function NuevoTrabajo({ cliente, perfil }: { cliente: SupabaseClient; per
   const centroId = plan?.centro_id ?? null
   useEffect(() => {
     const repetir = pendiente != null   // un envío sin confirmar se repite tal cual: solo se leen los equipos para verlos
-    setEquiposPlan(null); setAvisoCantidad(null)
+    setEquiposPlan(null); setAvisoCantidad(null); setEquiposIlegibles(false)
     if (!repetir) {
       setPrevisto(null); setMarcados([])
       if (!cantidadTocada.current) setCantidad('1')
@@ -97,7 +99,9 @@ export function NuevoTrabajo({ cliente, perfil }: { cliente: SupabaseClient; per
       centroId != null ? leerEquiposPlan(cliente, planId, centroId) : Promise.resolve(null),
     ]).then(([p, eq]) => {
       if (!vivo || !montado.current) return
-      if (eq && eq.delPlan.length) setEquiposPlan(eq)
+      // Administración 15/12 (18:39): también sin equipos en el plan se enseñan los del centro, sin marcar.
+      if (eq && (eq.delPlan.length || eq.otros.length)) setEquiposPlan(eq)
+      if (eq === null && centroId != null) setEquiposIlegibles(true)
       if (repetir) return
       if (p) setPrevisto(p)
       let n = cantidadTocada.current ? Number(cantidad) : (p?.cantidad ?? 1)
@@ -300,10 +304,12 @@ export function NuevoTrabajo({ cliente, perfil }: { cliente: SupabaseClient; per
             )}
             {tipo.codigo === 'MTO' && equiposPlan && (
               <>
-                <fieldset className="campo equipos-plan">
-                  <legend>Equipos del plan</legend>
-                  <ListaEquipos equipos={equiposPlan.delPlan} marcados={marcados} marcar={marcar} />
-                </fieldset>
+                {equiposPlan.delPlan.length > 0 && (
+                  <fieldset className="campo equipos-plan">
+                    <legend>Equipos del plan</legend>
+                    <ListaEquipos equipos={equiposPlan.delPlan} marcados={marcados} marcar={marcar} />
+                  </fieldset>
+                )}
                 {equiposPlan.otros.length > 0 && (
                   <fieldset className="campo equipos-otros">
                     <legend>Otros equipos del centro</legend>
@@ -312,6 +318,9 @@ export function NuevoTrabajo({ cliente, perfil }: { cliente: SupabaseClient; per
                   </fieldset>
                 )}
               </>
+            )}
+            {tipo.codigo === 'MTO' && equiposIlegibles && (
+              <p className="aviso-linea" role="status">No se han podido leer los equipos del plan: se abre solo por cantidad.</p>
             )}
             <label className="campo">Equipos que se esperan
               <input type="number" min={1} step={1} value={cantidad} aria-describedby={previsto?.cantidad != null ? 'previsto-plan' : undefined}

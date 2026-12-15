@@ -7,6 +7,7 @@ import { MemoryRouter, useLocation } from 'react-router-dom'
 import { App } from '../App'
 import { AlmacenMemoria } from '../lib/cola/almacen'
 import { clienteFalso } from '../pruebas/clienteFalso'
+import { consultaFalsa } from '../pruebas/consultaFalsa'
 import { tablasAvisos } from '../pruebas/avisosFicticios'
 import { tablasPaneles } from '../pruebas/panelesFicticios'
 import { tablasFicha } from '../pruebas/fichaFicticia'
@@ -18,7 +19,7 @@ const ok = (data: unknown) => ({ data, error: null, status: 200 })
 type Rpc = (fn: string, args: Record<string, unknown>) => Promise<{ data: unknown; error: unknown; status: number }>
 
 function Ruta() { const l = useLocation(); return <output aria-label="ruta">{l.pathname}{l.search}</output> }
-function montar(ruta: string, opciones: { rol?: string; rpc?: Rpc; plan?: Record<string, unknown>; equipos?: boolean | 'soloCentro' } = {}) {
+function montar(ruta: string, opciones: { rol?: string; rpc?: Rpc; plan?: Record<string, unknown>; equipos?: boolean | 'soloCentro'; equiposIlegibles?: boolean } = {}) {
   const tablas = { ...tablasPaneles(), ...tablasAvisos() } as Record<string, Record<string, unknown>[]>
   if (opciones.plan) Object.assign(tablas.planes[0], opciones.plan)
   if (opciones.equipos) Object.assign(tablas, equiposFicticios())
@@ -26,6 +27,12 @@ function montar(ruta: string, opciones: { rol?: string; rpc?: Rpc; plan?: Record
   if (opciones.equipos === 'soloCentro') tablas.plan_equipos = tablas.plan_equipos.filter((x) => x.plan_id !== '9001-01-01')
   const f = clienteFalso({ sesionInicial: true, tablas, rpc: opciones.rpc ?? (async () => ok(501)),
     perfil: { nombre: 'Persona ficticia', rol: opciones.rol ?? 'oficina', activo: true } })
+  if (opciones.equiposIlegibles) {
+    // Solo falla la lectura de los equipos del plan; el resto de tablas responde normal.
+    const de = f.cliente.from as unknown as { getMockImplementation(): (t: string) => unknown; mockImplementation(fn: (t: string) => unknown): void }
+    const base = de.getMockImplementation()
+    de.mockImplementation((t: string) => (t === 'plan_equipos' ? consultaFalsa([], 'fallo ficticio') : base(t)))
+  }
   render(<MemoryRouter initialEntries={[ruta]}><App config={configOk} cliente={f.cliente} almacen={new AlmacenMemoria()} /><Ruta /></MemoryRouter>)
   return f
 }
@@ -739,15 +746,26 @@ describe('PC-M · R-045: conciliación tras «ya abierto» (bloqueo hasta el fin
       expect(abrirLlamadas(f)).toHaveLength(0)
     })
 
-    it('plan sin equipos identificados: sin listas y alcance por cantidad, como antes', async () => {
+    it('plan sin equipos identificados: salen los del centro sin marcar (Administración 18:39) y sin marcar se abre por cantidad', async () => {
       const g = montar('/trabajos/nuevo?plan=9001-01-01', { equipos: 'soloCentro', plan: { cantidad_prevista: 3 } })
       await userEvent.click(await screen.findByRole('button', { name: /^Mantenimiento\s*MTO/ }))
       const form = await formulario()
       await waitFor(() => expect(within(form).getByLabelText('Equipos que se esperan')).toHaveValue(3))
       expect(within(form).queryByRole('group', { name: 'Equipos del plan' })).toBeNull()
-      expect(within(form).queryByRole('group', { name: 'Otros equipos del centro' })).toBeNull()
-      expect(within(form).queryAllByRole('checkbox')).toHaveLength(0)
+      const otros = await within(form).findByRole('group', { name: 'Otros equipos del centro' })
+      const casillas = within(otros).getAllByRole('checkbox')
+      expect(casillas.length).toBeGreaterThan(0)
+      for (const c of casillas) expect(c).not.toBeChecked()
       expect(await enviar(g, form)).toMatchObject({ p_nivel_detalle: 'CANTIDAD', p_cantidad: 3, p_equipos: [] })
+    })
+
+    it('si no se pueden leer los equipos, avisa y se abre solo por cantidad', async () => {
+      const g = montar('/trabajos/nuevo?plan=9001-01-01', { equipos: true, equiposIlegibles: true, plan: { cantidad_prevista: 2 } })
+      await userEvent.click(await screen.findByRole('button', { name: /^Mantenimiento\s*MTO/ }))
+      const form = await formulario()
+      expect(await within(form).findByText('No se han podido leer los equipos del plan: se abre solo por cantidad.')).toBeInTheDocument()
+      expect(within(form).queryAllByRole('checkbox')).toHaveLength(0)
+      expect(await enviar(g, form)).toMatchObject({ p_nivel_detalle: 'CANTIDAD', p_cantidad: 2, p_equipos: [] })
     })
 
     it('Reparación no cambia: sin listas y sin equipos', async () => {

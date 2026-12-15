@@ -11,15 +11,26 @@ const par = (id: number, orden: number, o: Partial<Parada> = {}): Parada => ({
 const ver = (paradas: Parada[], extra: object = {}) => render(<MemoryRouter><SiguienteParada paradas={paradas} fecha="2026-12-14" confirmadaId={1} confirmacion="efectiva" {...extra} /></MemoryRouter>)
 
 describe('SiguienteParada', () => {
-  it('con la parada siguiente muestra Llamar y Llamar al móvil como enlaces, sin Navegar ni Ver mapa y sin botones que escriban', () => {
+  it('con la parada siguiente muestra Ver mapa, Navegar, Llamar y Llamar al móvil como enlaces, sin botones que escriban', () => {
     ver([par(1, 1), par(2, 2)])
     expect(screen.getByRole('region', { name: 'Siguiente parada' })).toBeTruthy()
-    // «Navegar» y «Ver mapa» necesitan la decisión de Administración (DECISIONES 30/11): ningún enlace a mapas.
-    expect(screen.queryByRole('link', { name: /Navegar|Ver mapa|Cómo llegar/i })).toBeNull()
-    expect(screen.getAllByRole('link').every((a) => !/maps/i.test(a.getAttribute('href') ?? ''))).toBe(true)
+    const dir = encodeURIComponent('Calle de Prueba, 2 · Zona 9001')
+    expect(screen.getByRole('link', { name: 'Ver mapa' }).getAttribute('href')).toBe(`https://www.google.com/maps/search/?api=1&query=${dir}`)
+    expect(screen.getByRole('link', { name: 'Navegar' }).getAttribute('href')).toBe(`https://www.google.com/maps/dir/?api=1&destination=${dir}`)
     expect(screen.getByRole('link', { name: /Llamar$/ }).getAttribute('href')).toBe('tel:000000001')
     expect(screen.getByRole('link', { name: 'Llamar al móvil' }).getAttribute('href')).toBe('tel:055000001')
-    expect(screen.queryAllByRole('button')).toHaveLength(0)
+    expect(screen.queryAllByRole('button')).toHaveLength(0)       // abrir el mapa es un enlace: no anota nada
+  })
+  it('sin dirección no salen Ver mapa ni Navegar', () => {
+    ver([par(1, 1), par(2, 2, { direccion: '  ' })])
+    expect(screen.getByRole('region', { name: 'Siguiente parada' })).toBeTruthy()
+    expect(screen.queryByRole('link', { name: /Ver mapa|Navegar/ })).toBeNull()
+  })
+  it('una parada cancelada no es la siguiente: los mapas son los de la siguiente vigente', () => {
+    ver([par(1, 1), par(2, 2, { cancelada_en: '2026-12-14T08:00:00Z', direccion: 'Calle Cancelada, 2' } as Partial<Parada>), par(3, 3)])
+    const hrefs = screen.getAllByRole('link').map((a) => a.getAttribute('href') ?? '')
+    expect(hrefs.some((h) => /Cancelada/.test(h))).toBe(false)
+    expect(screen.getByRole('link', { name: 'Ver mapa' }).getAttribute('href')).toContain(encodeURIComponent('Calle de Prueba, 3'))
   })
   it('sin confirmación efectiva no pinta nada', () => {
     const { container } = ver([par(1, 1), par(2, 2)], { confirmacion: 'fallida' })

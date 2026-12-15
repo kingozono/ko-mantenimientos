@@ -30,10 +30,14 @@
 --   D-T5  Campo `portes` (PAGADOS o DEBIDOS, o sin indicar) solo como referencia: sin importes.
 --   Piezas o repuestos sin equipo: `contenido = 'PIEZAS'` es un transporte más, con trabajo y sin filas de equipos (las notas
 --         dicen qué piezas son). Enviar o recibir piezas no cambia ninguna fila de equipos. Se permite también en trabajos del centro.
---   Origen de entrada «Lo trae el técnico» (`TECNICO`): se añade a los orígenes válidos de fn_trabajo_recibir (create or replace,
---         el mismo cuerpo salvo esa palabra) y la llegada de un transporte con medio TECNICO lo usa.
+--   Origen de entrada «Lo trae el técnico»: va en la migración 20261215180000_origen_tecnico (decisión del administrador de las
+--         09:44). Esta migración NO toca fn_trabajo_recibir. Dependencia: la llegada decide el origen con la función interna
+--         fn_transporte_origen_entrada(medio). Aquí un medio TECNICO entra como OTRO con la nota «Lo trae el técnico. …» (OTRO
+--         exige nota y la lleva siempre); la 180000 sustituye solo esa función auxiliar y añade TECNICO a fn_trabajo_recibir. Orden
+--         obligatorio: 170000 y después 180000 (la 180000 necesita la auxiliar). Cada una tiene su vuelta atrás.
 --   D-T6 (trabajo sin plan) NO va aquí: necesita una migración aparte.
 -- Reutiliza fn_trabajo_recibir (entrada) y fn_trabajo_entregar (salida): no cambia ninguna función existente.
+--   Mensajes: lo que antes salía como error en bruto de PostgreSQL (restricciones de la tabla) se comprueba antes y se dice en español (R-035 P2).
 -- No se aplica en ningún entorno: aplicarla requiere el «aprobado» expreso de administración.
 -- Vuelta atrás: supabase/vueltas/vuelta_20261215170000_transportes.sql (solo válida si aún no hay transportes).
 
@@ -85,77 +89,11 @@ create policy transportes_leer on public.transportes for select to authenticated
   using (exists (select 1 from public.trabajos t where t.id = trabajo_id));
 grant select on public.transportes to authenticated;
 
--- Origen de entrada «Lo trae el técnico» (TECNICO): mismo cuerpo que la versión de main; solo se añade ese origen a la lista.
--- Misma firma: create or replace conserva SECURITY DEFINER, search_path y permisos.
-create or replace function public.fn_trabajo_recibir(p_clave uuid, p_trabajo_equipo_id bigint, p_cantidad integer, p_origen_entrada text, p_notas text, p_autor uuid DEFAULT NULL::uuid, p_origen text DEFAULT 'OFICINA'::text)
- RETURNS bigint
- LANGUAGE plpgsql
- SECURITY DEFINER
- SET search_path TO ''
-AS $function$
-declare
-  v_prev    text;
-  v_quien   record;
-  v_te      public.trabajo_equipos;
-  v_trabajo public.trabajos;
-  v_id      bigint;
-  v_n       integer;
-  v_notas   text := nullif(btrim(coalesce(p_notas, '')), '');
-begin
-  if p_clave is null then raise exception 'Falta la clave de la operación'; end if;
-  v_prev := public.fn_evento_existente(p_clave);
-  if v_prev is not null then return v_prev::bigint; end if;
-  select * into v_quien from public.fn_autor_rol(p_autor);
-  if v_quien.rol is null then raise exception 'Usuario sin perfil activo'; end if;
-  if p_origen_entrada is null or p_origen_entrada not in
-     ('CLIENTE_EN_PERSONA', 'MENSAJERIA_CLIENTE', 'RECOGIDA_AGENCIA', 'TECNICO', 'OTRO') then
-    raise exception 'Origen de la entrada no válido: %', coalesce(p_origen_entrada, '(vacío)');
-  end if;
-  if p_origen_entrada = 'OTRO' and v_notas is null then
-    raise exception 'Con el origen «Otro» hay que escribir una nota';
-  end if;
-
-  -- Orden de bloqueo común: primero el trabajo (abierto y, para el técnico, suyo o sin asignar), después la fila.
-  v_trabajo := public.fn_trabajo_abierto((select te.trabajo_id from public.trabajo_equipos te where te.id = p_trabajo_equipo_id));
-  if v_quien.rol = 'tecnico' and v_trabajo.tecnico_id is not null and v_trabajo.tecnico_id <> v_quien.autor then
-    raise exception 'El trabajo % no es tuyo', v_trabajo.id;
-  end if;
-  if v_trabajo.donde_se_hace <> 'TALLER' then
-    raise exception 'El trabajo % se hace en el centro: sus equipos no se reciben en el taller', v_trabajo.id;
-  end if;
-  select * into v_te from public.trabajo_equipos te where te.id = p_trabajo_equipo_id for update;
-  if not found or v_te.anulado then
-    raise exception 'La fila % de equipos del trabajo no existe o está anulada', p_trabajo_equipo_id;
-  end if;
-  if v_te.situacion not in ('EN_CLIENTE', 'RECOGIDO') then
-    raise exception 'Ya está en el taller o terminado (situación %)', v_te.situacion;
-  end if;
-  if p_cantidad is not null and (p_cantidad < 1 or p_cantidad > v_te.cantidad
-     or (v_te.equipo_id is not null and p_cantidad <> 1)) then
-    raise exception 'Cantidad % no válida para esta fila', p_cantidad;
-  end if;
-  v_n := coalesce(p_cantidad, v_te.cantidad);
-
-  if v_n < v_te.cantidad then
-    -- Llega solo una parte del bloque: el resto sigue donde estaba.
-    update public.trabajo_equipos set cantidad = cantidad - v_n, actualizado_por = v_quien.autor, actualizado_en = now()
-     where id = v_te.id;
-    insert into public.trabajo_equipos (trabajo_id, equipo_id, cantidad, situacion, actualizado_por)
-    values (v_te.trabajo_id, null, v_n, 'EN_TALLER', v_quien.autor)
-    returning id into v_id;
-  else
-    update public.trabajo_equipos set situacion = 'EN_TALLER', actualizado_por = v_quien.autor, actualizado_en = now()
-     where id = v_te.id;
-    v_id := v_te.id;
-  end if;
-
-  perform public.fn_evento_registrar(
-    p_clave, 'trabajo_recibir', 'trabajo_equipos', v_id::text,
-    jsonb_build_object('trabajo_id', v_te.trabajo_id, 'fila_origen', v_te.id, 'cantidad', v_n,
-                       'situacion_anterior', v_te.situacion, 'origen_entrada', p_origen_entrada, 'notas', v_notas),
-    case when p_origen = 'MOVIL' then 'MOVIL' else 'OFICINA' end, v_quien.autor);
-  return v_id;
-end $function$;
+-- Origen de entrada de la recepción según el medio del transporte. Aquí «Lo trae el técnico» entra como OTRO (con nota); la
+-- migración 20261215180000_origen_tecnico sustituye esta función para que entre como TECNICO.
+create function public.fn_transporte_origen_entrada(p_medio text) returns text language sql immutable set search_path = '' as $$
+  select case p_medio when 'AGENCIA_NUESTRA' then 'RECOGIDA_AGENCIA' when 'MENSAJERIA_CLIENTE' then 'MENSAJERIA_CLIENTE'
+    when 'CLIENTE_EN_PERSONA' then 'CLIENTE_EN_PERSONA' else 'OTRO' end $$;
 
 -- Solo oficina y administración con perfil activo gestionan transportes. Devuelve el autor.
 create function public.fn_transporte_rol() returns uuid language plpgsql stable set search_path = '' as $$
@@ -197,6 +135,16 @@ begin
     return v_prev::bigint;
   end if;
   if v_contenido not in ('EQUIPOS', 'PIEZAS') then raise exception 'Contenido no válido: %', v_contenido; end if;
+  if p_sentido is null or p_sentido not in ('ENTRADA', 'SALIDA') then
+    raise exception 'Sentido no válido: % (ENTRADA o SALIDA)', coalesce(p_sentido, '(vacío)');
+  end if;
+  if p_medio is null or p_medio not in ('CLIENTE_EN_PERSONA', 'MENSAJERIA_CLIENTE', 'AGENCIA_NUESTRA', 'TECNICO', 'OTRO') then
+    raise exception 'Medio de transporte no válido: %', coalesce(p_medio, '(vacío)');
+  end if;
+  if p_medio = 'OTRO' and v_args ->> 'notas' is null then
+    raise exception 'Con el medio «Otro» hay que escribir una nota';
+  end if;
+  if p_bultos is not null and p_bultos < 1 then raise exception 'Los bultos tienen que ser 1 o más'; end if;
   if v_portes is not null and v_portes not in ('PAGADOS', 'DEBIDOS') then
     raise exception 'Los portes son PAGADOS o DEBIDOS (o se dejan sin indicar)';
   end if;
@@ -236,6 +184,7 @@ begin
   end if;
   select * into v_t from public.transportes where id = p_transporte_id for update;
   if not found then raise exception 'El transporte % no existe', p_transporte_id; end if;
+  if p_fecha is null then raise exception 'Falta la fecha de salida'; end if;
   if v_t.sentido <> 'SALIDA' then raise exception 'El transporte % es de entrada, no de salida', v_t.id; end if;
   if v_t.estado <> 'PREVISTO' then raise exception 'El transporte % ya no está previsto (estado %)', v_t.id, v_t.estado; end if;
   if v_t.contenido = 'PIEZAS' then
@@ -267,7 +216,7 @@ create function public.fn_transporte_llegada(
   p_clave uuid, p_transporte_id bigint, p_fecha date, p_filas bigint[] default null)
 returns integer language plpgsql security definer set search_path = '' as $$
 declare v_autor uuid; v_prev text; v_t public.transportes; v_fila record; v_n integer := 0; v_ids bigint[] := '{}';
-  v_origen text; v_hoy date := (now() at time zone 'Europe/Madrid')::date; v_args jsonb;
+  v_origen text; v_nota text; v_hoy date := (now() at time zone 'Europe/Madrid')::date; v_args jsonb;
 begin
   v_autor := public.fn_transporte_rol();
   if p_clave is null then raise exception 'Falta la clave de la operación'; end if;
@@ -280,6 +229,9 @@ begin
   select * into v_t from public.transportes where id = p_transporte_id for update;
   if not found then raise exception 'El transporte % no existe', p_transporte_id; end if;
   if p_fecha is null or p_fecha > v_hoy then raise exception 'Fecha de llegada no válida'; end if;
+  if v_t.fecha_salida is not null and p_fecha < v_t.fecha_salida then
+    raise exception 'La llegada (%) no puede ser anterior a la salida (%)', p_fecha, v_t.fecha_salida;
+  end if;
   if v_t.contenido = 'PIEZAS' then
     -- Piezas sin equipo: se confirma la llegada sin tocar ninguna fila de equipos.
     if p_filas is not null then raise exception 'Un transporte de piezas no lleva filas de equipos'; end if;
@@ -301,8 +253,8 @@ begin
     if v_t.estado not in ('PREVISTO', 'EN_CAMINO') then
       raise exception 'El transporte % no está pendiente de llegar (estado %)', v_t.id, v_t.estado;
     end if;
-    v_origen := case v_t.medio when 'AGENCIA_NUESTRA' then 'RECOGIDA_AGENCIA' when 'MENSAJERIA_CLIENTE' then 'MENSAJERIA_CLIENTE'
-      when 'CLIENTE_EN_PERSONA' then 'CLIENTE_EN_PERSONA' when 'TECNICO' then 'TECNICO' else 'OTRO' end;
+    v_origen := public.fn_transporte_origen_entrada(v_t.medio);
+    v_nota := case when v_t.medio = 'TECNICO' then 'Lo trae el técnico. ' else '' end || coalesce(v_t.notas, 'Transporte ' || v_t.id);
     -- Sin filas indicadas solo entra lo que sigue en el cliente: un equipo RECOGIDO por nuestro técnico no se absorbe.
     for v_fila in select te.id, te.cantidad from public.trabajo_equipos te
       where te.trabajo_id = v_t.trabajo_id and not te.anulado
@@ -310,7 +262,7 @@ begin
           or (te.id = any (p_filas) and te.situacion in ('EN_CLIENTE', 'RECOGIDO')))
       order by te.id loop
       v_ids := v_ids || public.fn_trabajo_recibir(md5(p_clave::text || ':' || v_fila.id)::uuid, v_fila.id, null, v_origen,
-        coalesce(v_t.notas, 'Transporte ' || v_t.id), v_autor, 'OFICINA');
+        v_nota, v_autor, 'OFICINA');
       v_n := v_n + v_fila.cantidad;
     end loop;
     if v_n = 0 then raise exception 'No hay equipos pendientes de llegar en el trabajo %', v_t.trabajo_id; end if;
@@ -360,6 +312,7 @@ end $$;
 
 revoke all on function public.fn_transporte_rol() from public, anon, authenticated;
 revoke all on function public.fn_transporte_misma_peticion(uuid, jsonb) from public, anon, authenticated;
+revoke all on function public.fn_transporte_origen_entrada(text) from public, anon, authenticated;
 revoke all on function public.fn_transporte_prever(uuid, bigint, text, text, text, text, integer, date, text, text, text) from public, anon;
 revoke all on function public.fn_transporte_enviar(uuid, bigint, date, bigint[], text) from public, anon;
 revoke all on function public.fn_transporte_llegada(uuid, bigint, date, bigint[]) from public, anon;

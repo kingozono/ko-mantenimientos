@@ -30,7 +30,7 @@ insert into internas values ('fn_equipo_pegatina_registrar');
 -- #359 (auditoría P0-05): procedencia de la recogida de cada fila, la usa el cierre.
 insert into internas values ('fn_recogida_fila_de_salida');
 -- Transportes: ayudas internas de las operaciones de transporte (las llaman fn_transporte_*; no se ejecutan a mano).
-insert into internas values ('fn_transporte_rol'), ('fn_transporte_misma_peticion');
+insert into internas values ('fn_transporte_rol'), ('fn_transporte_misma_peticion'), ('fn_transporte_origen_entrada');
 -- #358 seguimiento: disparadores de la procedencia de las identificaciones.
 insert into internas values ('fn_trabajo_equipos_origen_marcar'), ('fn_trabajo_equipos_origen_poner');
 

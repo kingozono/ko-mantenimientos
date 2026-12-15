@@ -7,7 +7,7 @@
 -- Solo datos ficticios 9001. Los dos casos simultáneos están en scripts/ensayo_concurrencia.py (E6 y E7).
 begin;
 create extension if not exists pgtap with schema extensions;
-select plan(90);
+select plan(95);
 
 insert into auth.users (id) values ('00000000-0000-0000-0000-0000000077a0'), ('00000000-0000-0000-0000-0000000077a1'),
   ('00000000-0000-0000-0000-0000000077a2'), ('00000000-0000-0000-0000-0000000077a3');
@@ -211,6 +211,18 @@ select pg_temp.ej('j15', format($$select public.fn_transporte_prever(pg_temp.k(6
 select pg_temp.ej('j16', $$select public.fn_transporte_llegada(pg_temp.k(64), pg_temp.tid(53), current_date)$$);
 reset role;
 
+-- K. Mensajes en español en vez de errores en bruto de PostgreSQL (R-035 P2)
+select pg_temp.como('1'); set local role authenticated;
+select pg_temp.ej('k1', format($$select public.fn_transporte_prever(pg_temp.k(80), %s, 'LATERAL', 'AGENCIA_NUESTRA')$$, pg_temp.tj(7)));
+select pg_temp.ej('k2', format($$select public.fn_transporte_prever(pg_temp.k(81), %s, 'ENTRADA', 'DRON')$$, pg_temp.tj(7)));
+select pg_temp.ej('k3', format($$select public.fn_transporte_prever(pg_temp.k(82), %s, 'ENTRADA', 'OTRO', null, null, null, null, '  ')$$, pg_temp.tj(7)));
+select pg_temp.ej('k4', format($$select public.fn_transporte_prever(pg_temp.k(83), %s, 'ENTRADA', 'AGENCIA_NUESTRA', null, null, 0)$$, pg_temp.tj(7)));
+select pg_temp.ej('k5', $$select public.fn_transporte_enviar(pg_temp.k(85), pg_temp.tid(58), null)$$);
+select pg_temp.ej('k6a', format($$select public.fn_transporte_prever(pg_temp.k(86), %s, 'SALIDA', 'AGENCIA_NUESTRA', null, null, 1, null, 'Pieza ficticia', null, 'PIEZAS')$$, pg_temp.tj(3)));
+select pg_temp.ej('k6b', $$select public.fn_transporte_enviar(pg_temp.k(87), pg_temp.tid(86), current_date)$$);
+select pg_temp.ej('k6c', $$select public.fn_transporte_llegada(pg_temp.k(88), pg_temp.tid(86), current_date - 1)$$);
+reset role;
+
 -- ===== Resultados =====
 -- A
 select alike((select v from r where caso = 'a1'), 'ok:%', 'A1. prever la entrada por agencia nuestra devuelve el id');
@@ -256,7 +268,7 @@ select is((select v from r where caso = 'd2'), 'ok:1', 'D1. llegada sin filas: e
 select is(pg_temp.sit(1), 'EN_TALLERx1,EN_TALLERx1,RECOGIDOx1,EN_TALLERx1', 'D2. el RECOGIDO de nuestro técnico sigue de camino (no se absorbe)');
 -- E
 select alike((select v from r where caso = 'e1'), 'error:%se hace en el centro%', 'E1. prever una entrada en un trabajo del centro se rechaza');
-select alike((select v from r where caso = 'e2'), 'error:%', 'E2. medio OTRO sin nota se rechaza');
+select alike((select v from r where caso = 'e2'), 'error:Con el medio «Otro» hay que escribir una nota', 'E2. medio OTRO sin nota se rechaza, en español');
 select alike((select v from r where caso = 'e3'), 'error:%Fecha%', 'E3. llegada con fecha futura se rechaza');
 select alike((select v from r where caso = 'e4'), 'error:%es de entrada%', 'E4. enviar un transporte de entrada se rechaza');
 select alike((select v from r where caso = 'e5'), 'error:%Solo se anula%', 'E5. anular uno que ya salió se rechaza');
@@ -325,14 +337,19 @@ select alike((select v from r where caso = 'j17'), 'error:%no está pendiente de
 select alike((select v from r where caso = 'j15'), 'error:%Contenido no válido%', 'J14. un contenido que no es EQUIPOS ni PIEZAS se rechaza');
 select is((select count(*)::int from public.eventos where tipo = 'transporte_llegada' and (datos ->> 'transporte_id')::bigint = pg_temp.tid(55)), 1,
   'J15. la llegada de piezas queda en eventos con su transporte_id');
-select is((select v from r where caso = 'j16') || '|' || pg_temp.sit(9), 'ok:1|EN_TALLERx1', 'J16. «Lo trae el técnico»: la llegada con medio TECNICO recibe el equipo');
-select is((select count(*)::int from public.eventos where tipo = 'trabajo_recibir' and datos ->> 'origen_entrada' = 'TECNICO'
-           and (datos ->> 'trabajo_id')::bigint = pg_temp.tj(9)), 1, 'J17. la recepción queda con origen_entrada TECNICO');
-select is((select count(*)::int from public.eventos where tipo = 'trabajo_recibir' and datos ->> 'origen_entrada' = 'OTRO'), 0,
-  'J18. ninguna recepción de este fichero cae en «Otro» por culpa del técnico');
+select is((select v from r where caso = 'j16') || '|' || pg_temp.sit(9), 'ok:1|EN_TALLERx1', 'J16. «Lo trae el técnico»: la llegada con medio TECNICO recibe el equipo (el origen que queda en la recepción se prueba en 079, con la 180000)');
+-- K
+select alike((select v from r where caso = 'k1'), 'error:Sentido no válido: LATERAL%', 'K1. un sentido desconocido se dice en español');
+select alike((select v from r where caso = 'k2'), 'error:Medio de transporte no válido: DRON', 'K2. un medio desconocido se dice en español');
+select alike((select v from r where caso = 'k3'), 'error:Con el medio «Otro» hay que escribir una nota', 'K3. medio OTRO con la nota en blanco');
+select alike((select v from r where caso = 'k4'), 'error:Los bultos tienen que ser 1 o más', 'K4. bultos 0');
+select alike((select v from r where caso = 'k5'), 'error:Falta la fecha de salida', 'K5. enviar sin fecha');
+select alike((select v from r where caso = 'k6c'), 'error:La llegada (%) no puede ser anterior a la salida (%)', 'K6. llegada anterior a la salida');
+select is((select count(*)::int from r where caso like 'k%' and (v like '%violates%' or v like '%null value%' or v like '%check constraint%')), 0,
+  'K7. ningún error de estos casos es un mensaje en bruto de PostgreSQL');
 -- Esquema y trazabilidad
 select is((select count(*)::int from pg_proc where pronamespace = 'public'::regnamespace and proname like 'fn\_transporte\_%'
-           and not (prosecdef or proname in ('fn_transporte_rol', 'fn_transporte_misma_peticion'))), 0,
+           and not (prosecdef or proname in ('fn_transporte_rol', 'fn_transporte_misma_peticion', 'fn_transporte_origen_entrada'))), 0,
   'S1. las 4 operaciones son SECURITY DEFINER');
 select is((select count(*)::int from pg_proc where pronamespace = 'public'::regnamespace and proname like 'fn\_transporte\_%'
            and not (coalesce(proconfig, '{}') @> array['search_path=""'])), 0, 'S2. todas con search_path vacío');

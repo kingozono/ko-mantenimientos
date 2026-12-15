@@ -73,6 +73,35 @@ describe('Seguimiento de hoy (PC)', () => {
     expect(within(b).getAllByText('Ninguno hoy')).toHaveLength(2)
   })
 
+  it('16/12: cada parada lleva solo el centro (sin el cliente); sin centro, «Plan N»', async () => {
+    const t = tablas()
+    ;(t.paradas[0] as Record<string, unknown>).planes = null
+    const f = clienteFalso({ sesionInicial: true, tablas: t, perfil: { nombre: 'Persona ficticia', rol: 'administracion', activo: true } })
+    render(<MemoryRouter initialEntries={['/seguimiento-ruta']}><App config={configOk} cliente={f.cliente} /></MemoryRouter>)
+    const a = await screen.findByRole('article', { name: 'Seguimiento de Técnico A ficticio' })
+    const nombres = within(within(a).getByRole('list', { name: 'Paradas de Técnico A ficticio' })).getAllByRole('listitem')
+      .map((li) => li.querySelector('strong')!.textContent)
+    expect(nombres).toEqual(['Plan 9001-01-01', 'Centro ficticio 03', 'Centro ficticio 02'])
+    expect(a.textContent).not.toContain('Cliente ficticio')
+  })
+
+  it('16/12: la hecha lleva check; la siguiente, su clase (halo azul) y la insignia «Siguiente parada»; solo una', async () => {
+    montar('administracion')
+    const a = await screen.findByRole('article', { name: 'Seguimiento de Técnico A ficticio' })
+    const pasos = within(within(a).getByRole('list', { name: 'Paradas de Técnico A ficticio' })).getAllByRole('listitem')
+    expect(pasos[0]).toHaveClass('hecha')
+    expect(pasos[0].querySelector('.seg-num svg')).not.toBeNull()
+    expect(pasos[1]).toHaveClass('siguiente')
+    expect(within(pasos[1]).getByText('Siguiente parada')).toBeInTheDocument()
+    expect(pasos[2]).not.toHaveClass('siguiente')
+    expect(within(pasos[2]).getByText('Pendiente')).toBeInTheDocument()
+    expect(a.querySelectorAll('.seg-paso.siguiente')).toHaveLength(1)
+    // El punto es decorativo: el número/check no se lee; el estado va en la insignia.
+    expect(pasos[1].querySelector('.seg-num')).toHaveAttribute('aria-hidden', 'true')
+    const b = screen.getByRole('article', { name: 'Seguimiento de Técnico B ficticio' })
+    expect(within(b).getByText('Siguiente parada')).toBeInTheDocument()   // sin nada registrado, la primera
+  })
+
   it('no muestra la salida de otro día y no enseña ubicación ni mapas', async () => {
     montar('administracion')
     await screen.findByRole('article', { name: 'Seguimiento de Técnico B ficticio' })

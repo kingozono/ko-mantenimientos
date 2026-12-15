@@ -387,7 +387,8 @@ export async function cargarSeguimiento(cliente: SupabaseClient, fecha: string =
       'planes(centros(nombre, clientes(nombre)))')
     .in('salida_id', salidas.map((s) => s.id)).order('salida_id').order('orden')) as unknown as FilaParadaLeida[]
   const paradas: ParadaSeg[] = filas.map(({ planes, ...p }) => ({
-    ...p, etiqueta: [planes?.centros?.clientes?.nombre, planes?.centros?.nombre].filter(Boolean).join(' · '),
+    // 16/12: solo el centro; el cliente se repetía en todas las paradas de la misma cadena. Sin centro, la pantalla cae a «Plan N».
+    ...p, etiqueta: planes?.centros?.nombre ?? '',
   }))
   const tecnicosIds = [...new Set(salidas.map((s) => s.tecnico_id).filter((x): x is string => x != null))]
   const desde = `${sumarDias(fecha, -1)}T00:00:00Z`

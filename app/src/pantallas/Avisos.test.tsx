@@ -400,3 +400,69 @@ describe('#299 · editar avisos (oficina y administración)', LARGA, () => {
     }
   })
 })
+
+describe('BD-15 · al registrar un aviso se elige el tipo de trabajo que se abre', LARGA, () => {
+  const tipo = (codigo: string, nombre: string, plan_regla: string, centro_regla = 'OBLIGATORIO', orden = 1) =>
+    ({ codigo, nombre, plan_regla, centro_regla, activo: true, orden })
+  const conCatalogo = () => ({ ...tablasAvisos(), trabajo_tipos: [
+    tipo('MTO', 'Mantenimiento', 'OBLIGATORIO', 'OBLIGATORIO', 1), tipo('MTP', 'Mantenimiento puntual', 'PROHIBIDO', 'OBLIGATORIO', 2),
+    tipo('INC', 'Incidencia', 'OPCIONAL', 'OBLIGATORIO', 3), tipo('REP', 'Reparación', 'OPCIONAL', 'OBLIGATORIO', 5),
+    { ...tipo('PRE', 'Presupuesto', 'OPCIONAL', 'OBLIGATORIO', 7), activo: false }, tipo('FAB', 'Fabricación', 'PROHIBIDO', 'NO_REQUERIDO', 11),
+  ] }) as ReturnType<typeof tablasAvisos> & Record<string, unknown[]>
+  const opciones = (form: HTMLElement) => [...within(form).getByLabelText('Trabajo que se abre').querySelectorAll('option')].map((o) => o.textContent)
+
+  it('con plan: tipos que admiten plan; sin plan: los que no lo exigen; nunca FAB ni desactivados; se manda p_tipo_trabajo', async () => {
+    const { f } = montar('/avisos?nuevo=1', { tablas: conCatalogo(), rpc: async () => ok(20) })
+    const form = await elegir('9001-01-01', /^9001-01-01 · /)
+    await userEvent.selectOptions(within(form).getByLabelText(/Tipo/), 'INCIDENCIA')
+    await waitFor(() => expect(opciones(form)).toEqual(['Ninguno (como siempre)', 'MTO · Mantenimiento', 'INC · Incidencia', 'REP · Reparación']))
+    await userEvent.selectOptions(within(form).getByLabelText('Trabajo que se abre'), 'INC')
+    expect(within(form).getByText(/el aviso quedará enlazado/)).toBeInTheDocument()
+    await userEvent.type(within(form).getByLabelText(/Descripción/), 'Avería ficticia')
+    await pulsarEnviar(form, 'Registrar aviso')
+    expect(await screen.findByText(/Aviso registrado/, undefined, ESPERA)).toBeInTheDocument()
+    expect(llamadas(f, 'fn_aviso_registrar')[0].a).toMatchObject({ p_tipo: 'INCIDENCIA', p_plan_id: '9001-01-01', p_tipo_trabajo: 'INC' })
+  })
+
+  it('sin plan (centro): no se ofrece MTO; sin elegir, la llamada es la de siempre (sin p_tipo_trabajo)', async () => {
+    const { f } = montar('/avisos?nuevo=1', { tablas: conCatalogo(), rpc: async () => ok(21) })
+    const form = await elegir('Centro 9001-02', /^Centro 9001-02 sin plan/)
+    await userEvent.selectOptions(within(form).getByLabelText(/Tipo/), 'PRESUPUESTO')
+    await waitFor(() => expect(opciones(form)).toEqual(['Ninguno (como siempre)', 'MTP · Mantenimiento puntual', 'INC · Incidencia', 'REP · Reparación']))
+    await userEvent.type(within(form).getByLabelText(/Descripción/), 'Pide presupuesto ficticio')
+    await pulsarEnviar(form, 'Registrar aviso')
+    expect(await screen.findByText(/Aviso registrado/, undefined, ESPERA)).toBeInTheDocument()
+    expect(llamadas(f, 'fn_aviso_registrar')[0].a).not.toHaveProperty('p_tipo_trabajo')
+  })
+
+  it('BD-15 sin aplicar: lo dice, no guarda nada y deja registrarlo sin elegir', async () => {
+    let n = 0
+    const { f } = montar('/avisos?nuevo=1', { tablas: conCatalogo(), rpc: async (fn, a) => {
+      if (fn !== 'fn_aviso_registrar') return ok(null)
+      n++
+      return a.p_tipo_trabajo ? { data: null, error: { code: 'PGRST202', message: 'Could not find the function public.fn_aviso_registrar' }, status: 404 } : ok(22)
+    } })
+    const form = await elegir('9001-01-01', /^9001-01-01 · /)
+    await userEvent.selectOptions(within(form).getByLabelText(/Tipo/), 'INCIDENCIA')
+    await waitFor(() => expect(within(form).getByLabelText('Trabajo que se abre')).toBeInTheDocument())
+    await userEvent.selectOptions(within(form).getByLabelText('Trabajo que se abre'), 'REP')
+    await userEvent.type(within(form).getByLabelText(/Descripción/), 'Avería ficticia')
+    await pulsarEnviar(form, 'Registrar aviso')
+    await alertaCon(form, 'aún no está en la base de datos. No se ha guardado nada')
+    expect(screen.queryByText(/Hay un aviso sin confirmar/)).toBeNull()
+    await userEvent.selectOptions(within(form).getByLabelText('Trabajo que se abre'), '')
+    await pulsarEnviar(form, 'Registrar aviso')
+    expect(await screen.findByText(/Aviso registrado/, undefined, ESPERA)).toBeInTheDocument()
+    const [a1, a2] = llamadas(f, 'fn_aviso_registrar').map((x) => x.a)
+    expect(n).toBe(2)
+    expect(a2.p_clave).not.toBe(a1.p_clave)
+  })
+
+  it('sin catálogo (base sin la 190000 o ilegible): no se ofrece elegir y todo sigue como siempre', async () => {
+    montar('/avisos?nuevo=1')
+    const form = await elegir('9001-01-01', /^9001-01-01 · /)
+    await userEvent.selectOptions(within(form).getByLabelText(/Tipo/), 'INCIDENCIA')
+    await new Promise((r) => setTimeout(r, 20))
+    expect(within(form).queryByLabelText('Trabajo que se abre')).toBeNull()
+  })
+})

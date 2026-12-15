@@ -48,6 +48,9 @@ export function NuevoTrabajo({ cliente, perfil }: { cliente: SupabaseClient; per
   const intento = useRef(0)
   const bloqueado = () => enCurso.current || ocupado || sinConfirmar
   const confirmarCambio = useRef<HTMLButtonElement>(null)
+  /** R-045 P1-1: tras salir de la pantalla no se navega ni se toca el estado. */
+  const montado = useRef(true)
+  useEffect(() => { montado.current = true; return () => { montado.current = false } }, [])
 
   // El aviso de cambio de tipo no se mantiene si ya no aplica (empieza un envío o queda uno sin confirmar).
   useEffect(() => { if (ocupado || sinConfirmar) setCambioPendiente(null) }, [ocupado, sinConfirmar])
@@ -85,7 +88,10 @@ export function NuevoTrabajo({ cliente, perfil }: { cliente: SupabaseClient; per
 
   function cambiarPlan() {
     if (bloqueado()) return
-    setPlan(null); setYaAbierto(null)
+    // P2 de Claude personal (R-044 13:14): el mensaje y el enlace del intento anterior no se quedan con otro plan,
+    // y una lectura tardía de ese intento ya no puede volver a ponerlos.
+    intento.current++
+    setPlan(null); setYaAbierto(null); setError(null)
   }
 
   async function guardar(ev: FormEvent) {
@@ -105,32 +111,44 @@ export function NuevoTrabajo({ cliente, perfil }: { cliente: SupabaseClient; per
       throw e
     }
     const este = ++intento.current
+    const vigente = () => montado.current && este === intento.current
+    // R-045 P1-1: el bloqueo dura TODO el envío, incluida la conciliación (evento de la clave y trabajo abierto);
+    // se libera solo en el finally.
     enCurso.current = true
     setOcupado(true)
-    const r = await abrirTrabajo(cliente, perfil.id, k, d)
-    enCurso.current = false
-    setOcupado(false)
-    if (!r.error) {
-      clave.olvidar()
-      const id = Number(r.data)
-      ir(Number.isFinite(id) && id > 0 ? `/trabajos/${id}` : '/trabajos')
-      return
+    try {
+      const r = await abrirTrabajo(cliente, perfil.id, k, d)
+      if (!montado.current) return
+      if (!r.error) {
+        clave.olvidar()
+        const id = Number(r.data)
+        ir(Number.isFinite(id) && id > 0 ? `/trabajos/${id}` : '/trabajos')
+        return
+      }
+      if (esYaAbierto(r)) {
+        // PC-M (P1 de R-039): rechazo definitivo en esta pantalla, salvo que el trabajo abierto lo creara ESTA clave
+        // (R-044 P1-3: dos peticiones iguales chocando sin el cerrojo 20261215130000): entonces se abrió bien.
+        const mio = await trabajoDeClave(cliente, k, perfil.id)
+        if (!vigente()) return
+        if (mio.estado === 'ENCONTRADO') { clave.olvidar(); setSinConfirmar(false); ir(`/trabajos/${mio.id}`); return }
+        if (mio.estado === 'INDETERMINADO') {
+          // R-045 P1-2: no se sabe si esta clave abrió el trabajo: se conserva y se puede volver a comprobar.
+          setSinConfirmar(true)
+          setError('No se ha podido comprobar si este envío llegó a abrir el trabajo. Pulsa «Comprobar y abrir» para volver a comprobarlo.')
+          return
+        }
+        clave.olvidar(); setSinConfirmar(false)
+        setError(textoYaAbierto(d.codigo))
+        const otro = await trabajoAbiertoDe(cliente, d.plan_id, d.codigo)
+        if (vigente()) setYaAbierto(otro)
+        return
+      }
+      if (esRechazoDefinitivo(r)) { clave.olvidar(); setSinConfirmar(false) } else setSinConfirmar(true)
+      setError(textoError(r))
+    } finally {
+      enCurso.current = false
+      if (montado.current) setOcupado(false)
     }
-    if (esYaAbierto(r)) {
-      // PC-M (P1 de R-039): rechazo definitivo en esta pantalla; nada se aplicó y la clave se olvida.
-      // R-044 P1-3: si el trabajo abierto lo creó ESTA clave (dos peticiones iguales chocando sin el cerrojo
-      // 20261215130000), es nuestro: se abrió bien.
-      const mio = await trabajoDeClave(cliente, k)
-      if (este !== intento.current) return
-      clave.olvidar(); setSinConfirmar(false)
-      if (mio != null) { ir(`/trabajos/${mio}`); return }
-      setError(textoYaAbierto(d.codigo))
-      const otro = await trabajoAbiertoDe(cliente, d.plan_id, d.codigo)
-      if (este === intento.current) setYaAbierto(otro)
-      return
-    }
-    if (esRechazoDefinitivo(r)) { clave.olvidar(); setSinConfirmar(false) } else setSinConfirmar(true)
-    setError(textoError(r))
   }
 
   return (

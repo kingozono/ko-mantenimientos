@@ -226,7 +226,9 @@ describe('Nuevo trabajo (PC-J)', () => {
     const f = montar('/trabajos/nuevo')
     await userEvent.click(await screen.findByRole('button', { name: /Reparación\s*REP/ }))
     const form = await formulario()
-    await userEvent.type(within(form).getByLabelText('Buscar plan'), '9001-01-01')
+    const buscar = within(form).getByLabelText('Buscar plan')
+    await userEvent.clear(buscar)
+    await userEvent.type(buscar, '9001-01-01')
     await userEvent.click(await within(form).findByRole('button', { name: /^9001-01-01 · / }))
     // Los centros sin plan no se ofrecen: abrir sin plan aún no existe.
     expect(within(form).queryByRole('button', { name: /sin plan/ })).toBeNull()
@@ -363,7 +365,7 @@ describe('PC-M · R-044: transiciones protegidas durante el envío', () => {
     const f = montarCon(tablas, async (fn, a) => {
       if (fn !== 'fn_trabajo_abrir') return ok(null)
       // Otra petición con la misma clave ganó la carrera (sin el cerrojo 20261215130000): su evento ya está.
-      tablas.eventos.push({ id: 900, clave_operacion: a.p_clave, tipo: 'trabajo_abrir', tabla: 'trabajos', registro_id: '601' })
+      tablas.eventos.push({ id: 900, clave_operacion: a.p_clave, tipo: 'trabajo_abrir', tabla: 'trabajos', registro_id: '601', autor: YO })
       return { data: null, error: { code: '23505', message: 'duplicate key value violates unique constraint "trabajos_uno_abierto_idx"' }, status: 409 }
     }, '/trabajos/nuevo?plan=9001-01-01')
     await userEvent.click(await screen.findByRole('button', { name: /Reparación\s*REP/ }))
@@ -389,5 +391,203 @@ describe('PC-M · R-044: transiciones protegidas durante el envío', () => {
     expect(await within(form).findByLabelText('Buscar plan')).toBeInTheDocument()
     expect(document.querySelector('.destino-elegido')).toBeNull()
     expect(within(form).queryByRole('button', { name: /^9001-01-01 · / })).toBeNull()
+  })
+})
+
+describe('PC-M · R-045: conciliación tras «ya abierto» (bloqueo hasta el final y clave sin confirmar)', () => {
+  beforeEach(() => { vi.stubGlobal('matchMedia', (q: string) => ({ matches: q.includes('1024'), media: q, addEventListener() {}, removeEventListener() {} })) })
+  afterEach(() => { vi.unstubAllGlobals(); try { localStorage.clear() } catch { /* nada */ } })
+  const CLAVE_GUARDADA = `ko-mto-trabajo-nuevo:${YO}`
+  const CLAVE = '00000000-0000-4000-8000-00000000c2a1'
+  const yaAbierto = { data: null, error: { code: '23505', message: 'duplicate key value violates unique constraint "trabajos_uno_abierto_idx"' }, status: 409 }
+  type Resp = { data: unknown; error: unknown; status: number }
+  function diferida<T>() {
+    let resolver!: (v: T) => void
+    const promesa = new Promise<T>((r) => { resolver = r })
+    return { promesa, resolver }
+  }
+  const tablasBase = () => ({ ...tablasPaneles(), ...tablasAvisos(), eventos: [] as Record<string, unknown>[] }) as Record<string, Record<string, unknown>[]>
+  function montarCon(tablas: Record<string, Record<string, unknown>[]>, rpc: (fn: string, a: Record<string, unknown>) => Promise<unknown>, ruta = '/trabajos/nuevo?plan=9001-01-01') {
+    const f = clienteFalso({ sesionInicial: true, tablas, perfil: { nombre: 'Persona ficticia', rol: 'oficina', activo: true }, rpc: rpc as never })
+    const vista = render(<MemoryRouter initialEntries={[ruta]}><App config={configOk} cliente={f.cliente} almacen={new AlmacenMemoria()} /><Ruta /></MemoryRouter>)
+    return { f, vista }
+  }
+  /** Sustituye la lectura de una tabla: `respuesta` decide qué devuelve (o lanza), cuando la prueba quiera. */
+  function leerCon(f: ReturnType<typeof clienteFalso>, tabla: string, respuesta: (normal: () => PromiseLike<unknown>) => Promise<unknown>) {
+    const impl = f.from.getMockImplementation()!
+    f.from.mockImplementation(((t: string) => {
+      if (t !== tabla) return impl(t)
+      const real = impl(t) as Record<string, unknown>
+      const q: Record<string, unknown> = {}
+      for (const m of ['select', 'eq', 'neq', 'in', 'is', 'order', 'limit', 'range']) q[m] = (...a: unknown[]) => { (real[m] as (...x: unknown[]) => unknown)(...a); return q }
+      q.then = (ok: (v: unknown) => unknown, mal: (e: unknown) => unknown) => respuesta(() => real as unknown as PromiseLike<unknown>).then(ok, mal)
+      return q
+    }) as never)
+  }
+  const llamadasAbrir = (f: ReturnType<typeof clienteFalso>) => f.rpc.mock.calls.filter(([n]) => n === 'fn_trabajo_abrir').map(([, a]) => a as Record<string, unknown>)
+  async function abrirReparacion() {
+    await userEvent.click(await screen.findByRole('button', { name: /Reparación\s*REP/ }))
+    const form = await formulario()
+    await within(form).findByText(/^9001-01-01 · /)
+    await userEvent.click(within(form).getByRole('button', { name: 'Abrir trabajo' }))
+    return form
+  }
+  const guardarPendiente = () => localStorage.setItem(CLAVE_GUARDADA, JSON.stringify({ clave: CLAVE, huella: '["REP","9001-01-01",1,""]',
+    borrador: { codigo: 'REP', plan_id: '9001-01-01', cantidad: 1, descripcion: '' } }))
+
+  it('trabajoDeClave distingue ENCONTRADO, NO_EXISTE e INDETERMINADO, y exige tipo trabajo_abrir, tabla, autor e id', async () => {
+    const { trabajoDeClave } = await import('../lib/nuevoTrabajo')
+    const con = (filas: Record<string, unknown>[], error: string | null = null) =>
+      clienteFalso({ sesionInicial: true, tablas: { eventos: filas }, errorTabla: error ?? undefined }).cliente
+    const ev = { clave_operacion: CLAVE, tipo: 'trabajo_abrir', tabla: 'trabajos', registro_id: '601', autor: YO }
+    expect(await trabajoDeClave(con([ev]), CLAVE, YO)).toEqual({ estado: 'ENCONTRADO', id: 601 })
+    expect(await trabajoDeClave(con([]), CLAVE, YO)).toEqual({ estado: 'NO_EXISTE' })
+    expect(await trabajoDeClave(con([{ ...ev, tipo: 'trabajo_cerrar' }]), CLAVE, YO)).toEqual({ estado: 'NO_EXISTE' })
+    expect(await trabajoDeClave(con([{ ...ev, autor: '00000000-0000-4000-8000-000000000002' }]), CLAVE, YO)).toEqual({ estado: 'NO_EXISTE' })
+    expect(await trabajoDeClave(con([{ ...ev, tabla: 'servicios' }]), CLAVE, YO)).toEqual({ estado: 'NO_EXISTE' })
+    expect(await trabajoDeClave(con([{ ...ev, registro_id: 'x' }]), CLAVE, YO)).toEqual({ estado: 'NO_EXISTE' })
+    expect(await trabajoDeClave(con([ev], 'permission denied for table eventos'), CLAVE, YO)).toEqual({ estado: 'INDETERMINADO' })
+    const lanza = { from: () => { throw new Error('sin red') } } as never
+    expect(await trabajoDeClave(lanza, CLAVE, YO)).toEqual({ estado: 'INDETERMINADO' })
+  })
+
+  it('consulta demorada: el bloqueo dura hasta acabar la conciliación (evento y trabajo abierto), y solo entonces se libera', async () => {
+    const ev = diferida<void>(); const tr = diferida<void>()
+    const { f } = montarCon(tablasBase(), async (fn) => (fn === 'fn_trabajo_abrir' ? yaAbierto : ok(null)))
+    leerCon(f, 'eventos', async (normal) => { await ev.promesa; return normal() })
+    leerCon(f, 'trabajos', async (normal) => { await tr.promesa; return normal() })
+    const form = await abrirReparacion()
+    // Leyendo el evento: todo sigue bloqueado.
+    await waitFor(() => expect(f.from.mock.calls.some(([t]) => t === 'eventos')).toBe(true))
+    expect(within(form).getByRole('button', { name: 'Guardando…' })).toBeDisabled()
+    expect(within(form).getByRole('button', { name: 'Cambiar' })).toBeDisabled()
+    expect(screen.getByRole('button', { name: /Incidencia/ })).toBeDisabled()
+    ev.resolver()
+    // Leyendo el trabajo abierto (para el enlace): sigue bloqueado.
+    await waitFor(() => expect(f.from.mock.calls.some(([t]) => t === 'trabajos')).toBe(true))
+    expect(within(form).getByRole('button', { name: 'Guardando…' })).toBeDisabled()
+    expect(within(form).getByRole('button', { name: 'Cambiar' })).toBeDisabled()
+    tr.resolver()
+    expect(await within(form).findByRole('link', { name: 'T-00082' })).toBeInTheDocument()
+    expect(within(form).getByRole('button', { name: 'Abrir trabajo' })).toBeEnabled()
+    expect(within(form).getByRole('button', { name: 'Cambiar' })).toBeEnabled()
+  })
+
+  it.each([
+    ['error de la consulta', async () => ({ data: null, error: { message: 'permission denied for table eventos' }, status: 403 })],
+    ['excepción', async () => { throw new Error('TypeError: Failed to fetch') }],
+  ])('fallo de consulta (%s): INDETERMINADO conserva la clave, dice «sin confirmar» y permite volver a comprobar con la MISMA clave', async (_n, falla) => {
+    let n = 0
+    const { f } = montarCon(tablasBase(), async (fn) => { if (fn !== 'fn_trabajo_abrir') return ok(null); n++; return n === 1 ? yaAbierto : ok(601) })
+    leerCon(f, 'eventos', falla as () => Promise<Resp>)
+    const form = await abrirReparacion()
+    expect(await within(form).findByRole('alert')).toHaveTextContent('No se ha podido comprobar si este envío llegó a abrir el trabajo')
+    expect(within(form).queryByText(/ya tiene abierta/)).toBeNull()
+    expect(screen.getByText(/Hay un trabajo sin confirmar/)).toBeInTheDocument()
+    const guardada = localStorage.getItem(CLAVE_GUARDADA)
+    expect(guardada).toContain(String(llamadasAbrir(f)[0].p_clave))
+    await userEvent.click(within(form).getByRole('button', { name: 'Comprobar y abrir' }))
+    await waitFor(() => expect(screen.getByLabelText('ruta')).toHaveTextContent('/trabajos/601'))
+    const [a1, a2] = llamadasAbrir(f)
+    expect(a2.p_clave).toBe(a1.p_clave)
+  })
+
+  it('evento encontrado (trabajo_abrir, trabajos, este autor): se abrió bien, se olvida la clave y se va a la ficha', async () => {
+    const tablas = tablasBase()
+    const { f } = montarCon(tablas, async (fn, a) => {
+      if (fn !== 'fn_trabajo_abrir') return ok(null)
+      tablas.eventos.push({ clave_operacion: a.p_clave, tipo: 'trabajo_abrir', tabla: 'trabajos', registro_id: '602', autor: YO })
+      return yaAbierto
+    })
+    await abrirReparacion()
+    await waitFor(() => expect(screen.getByLabelText('ruta')).toHaveTextContent('/trabajos/602'))
+    expect(localStorage.getItem(CLAVE_GUARDADA)).toBeNull()
+    expect(llamadasAbrir(f)).toHaveLength(1)
+  })
+
+  it.each([
+    ['ausencia confirmada (ningún evento)', null],
+    ['evento de otro tipo', { tipo: 'trabajo_cerrar' }],
+    ['evento de otro autor', { autor: '00000000-0000-4000-8000-000000000002' }],
+  ])('%s: es «ya hay uno abierto»: se olvida la clave y se enlaza el que estorba', async (_n, cambio) => {
+    const tablas = tablasBase()
+    montarCon(tablas, async (fn, a) => {
+      if (fn !== 'fn_trabajo_abrir') return ok(null)
+      if (cambio) tablas.eventos.push({ clave_operacion: a.p_clave, tipo: 'trabajo_abrir', tabla: 'trabajos', registro_id: '603', autor: YO, ...cambio })
+      return yaAbierto
+    })
+    const form = await abrirReparacion()
+    const alerta = await within(form).findByRole('alert')
+    expect(alerta).toHaveTextContent('Este plan ya tiene abierta una reparación')
+    expect(await within(alerta).findByRole('link', { name: 'T-00082' })).toBeInTheDocument()
+    expect(screen.getByLabelText('ruta')).toHaveTextContent('/trabajos/nuevo')
+    expect(localStorage.getItem(CLAVE_GUARDADA)).toBeNull()
+    expect(screen.queryByText(/Hay un trabajo sin confirmar/)).toBeNull()
+  })
+
+  it('bloqueo de descarte: mientras se comprueba el evento, «descarta ese envío» no actúa; con INDETERMINADO la clave sigue', async () => {
+    guardarPendiente()
+    const ev = diferida<void>()
+    const { f } = montarCon(tablasBase(), async (fn) => (fn === 'fn_trabajo_abrir' ? yaAbierto : ok(null)), '/trabajos/nuevo')
+    leerCon(f, 'eventos', async () => { await ev.promesa; return { data: null, error: { message: 'timeout' }, status: 504 } })
+    const form = await formulario()
+    await userEvent.click(await within(form).findByRole('button', { name: 'Comprobar y abrir' }))
+    await waitFor(() => expect(f.from.mock.calls.some(([t]) => t === 'eventos')).toBe(true))
+    const descartar = screen.getByRole('button', { name: 'descarta ese envío' })
+    expect(descartar).toBeDisabled()
+    descartar.click()
+    expect(localStorage.getItem(CLAVE_GUARDADA)).toContain(CLAVE)
+    ev.resolver()
+    expect(await within(form).findByRole('alert')).toHaveTextContent('No se ha podido comprobar')
+    expect(localStorage.getItem(CLAVE_GUARDADA)).toContain(CLAVE)
+    expect(screen.getByRole('button', { name: 'descarta ese envío' })).toBeEnabled()
+  })
+
+  it('recuperación tras recarga: con la consulta INDETERMINADA, al volver a entrar sigue «sin confirmar» y el reintento lleva la MISMA clave', async () => {
+    const r1 = montarCon(tablasBase(), async (fn) => (fn === 'fn_trabajo_abrir' ? yaAbierto : ok(null)))
+    leerCon(r1.f, 'eventos', async () => ({ data: null, error: { message: 'timeout' }, status: 504 }))
+    const form1 = await abrirReparacion()
+    await within(form1).findByText(/No se ha podido comprobar/)
+    const clave1 = String(llamadasAbrir(r1.f)[0].p_clave)
+    cleanup()   // «recarga»: la pantalla se desmonta; solo queda lo guardado
+    const r2 = montarCon(tablasBase(), async (fn) => (fn === 'fn_trabajo_abrir' ? ok(604) : ok(null)), '/trabajos/nuevo')
+    expect(await screen.findByText(/Hay un trabajo sin confirmar/)).toBeInTheDocument()
+    const form2 = await formulario()
+    await userEvent.click(within(form2).getByRole('button', { name: 'Comprobar y abrir' }))
+    await waitFor(() => expect(screen.getByLabelText('ruta')).toHaveTextContent('/trabajos/604'))
+    expect(llamadasAbrir(r2.f)[0].p_clave).toBe(clave1)
+    expect(localStorage.getItem(CLAVE_GUARDADA)).toBeNull()
+  })
+
+  it('lectura tardía: si la pantalla se cierra mientras se comprueba el evento, la respuesta que llega luego no toca la clave ni navega', async () => {
+    guardarPendiente()
+    const ev = diferida<void>()
+    const tablas = tablasBase()
+    tablas.eventos.push({ clave_operacion: CLAVE, tipo: 'trabajo_abrir', tabla: 'trabajos', registro_id: '605', autor: YO })
+    const { f, vista } = montarCon(tablas, async (fn) => (fn === 'fn_trabajo_abrir' ? yaAbierto : ok(null)), '/trabajos/nuevo')
+    leerCon(f, 'eventos', async (normal) => { await ev.promesa; return normal() })
+    const form = await formulario()
+    await userEvent.click(await within(form).findByRole('button', { name: 'Comprobar y abrir' }))
+    await waitFor(() => expect(f.from.mock.calls.some(([t]) => t === 'eventos')).toBe(true))
+    vista.unmount()
+    ev.resolver()
+    await new Promise((r) => setTimeout(r, 20))
+    // Sin el descarte, ENCONTRADO habría olvidado la clave: al volver se vería otra vez «sin confirmar» y se comprobaría.
+    expect(localStorage.getItem(CLAVE_GUARDADA)).toContain(CLAVE)
+  })
+
+  it('P2 de Claude personal: «Cambiar» el plan quita el mensaje y el enlace del intento anterior', async () => {
+    montarCon(tablasBase(), async (fn) => (fn === 'fn_trabajo_abrir' ? yaAbierto : ok(null)))
+    const form = await abrirReparacion()
+    const alerta = await within(form).findByRole('alert')
+    await within(alerta).findByRole('link', { name: 'T-00082' })
+    await userEvent.click(within(form).getByRole('button', { name: 'Cambiar' }))
+    expect(within(form).queryByRole('alert')).toBeNull()
+    expect(within(form).queryByRole('link', { name: 'T-00082' })).toBeNull()
+    const buscar = within(form).getByLabelText('Buscar plan')
+    await userEvent.clear(buscar)
+    await userEvent.type(buscar, '9001-01-01')
+    await userEvent.click(await within(form).findByRole('button', { name: /^9001-01-01 · / }))
+    expect(within(form).queryByRole('alert')).toBeNull()
   })
 })

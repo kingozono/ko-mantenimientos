@@ -91,17 +91,28 @@ export async function trabajoAbiertoDe(cliente: SupabaseClient, planId: string, 
   } catch { return null }
 }
 
+/** Resultado de buscar el trabajo que abrió una clave (R-045 P1-2): solo ENCONTRADO o NO_EXISTE permiten olvidar la clave. */
+export type TrabajoDeClave =
+  | { estado: 'ENCONTRADO'; id: number }
+  | { estado: 'NO_EXISTE' }
+  | { estado: 'INDETERMINADO' }
+
 /**
  * P1-3 de R-044: dos peticiones con la MISMA clave a la vez pueden chocar también con trabajos_uno_abierto_idx si falta
  * la migración 20261215130000_cerrojo_por_clave (aplicada en producción el 15/12 a las 09:31). Antes de decir «ya hay
  * uno abierto» se mira si el trabajo lo creó esta misma clave (eventos.clave_operacion): entonces es nuestro y se abrió bien.
+ * R-045 P2-1: el evento cuenta solo si es un `trabajo_abrir` de la tabla `trabajos`, de este autor y con un id válido.
+ * R-045 P1-2: un error de la consulta o una excepción NO es «no existe»: es INDETERMINADO (la clave se conserva).
  */
-export async function trabajoDeClave(cliente: SupabaseClient, clave: string): Promise<number | null> {
+export async function trabajoDeClave(cliente: SupabaseClient, clave: string, autor: string): Promise<TrabajoDeClave> {
   try {
-    const { data, error } = await cliente.from('eventos').select('registro_id, tabla').eq('clave_operacion', clave).limit(1)
-    if (error || !data?.length) return null
-    const e = data[0] as { registro_id: string | null; tabla: string | null }
+    const { data, error } = await cliente.from('eventos').select('registro_id, tabla, tipo, autor').eq('clave_operacion', clave).limit(1)
+    if (error || !Array.isArray(data)) return { estado: 'INDETERMINADO' }
+    if (!data.length) return { estado: 'NO_EXISTE' }
+    const e = data[0] as { registro_id: string | null; tabla: string | null; tipo: string | null; autor: string | null }
     const id = Number(e.registro_id)
-    return e.tabla === 'trabajos' && Number.isFinite(id) && id > 0 ? id : null
-  } catch { return null }
+    const nuestro = e.tipo === 'trabajo_abrir' && e.tabla === 'trabajos' && e.autor === autor && Number.isInteger(id) && id > 0
+    // clave_operacion es única: si su evento no es un trabajo_abrir nuestro, esta clave no abrió ningún trabajo.
+    return nuestro ? { estado: 'ENCONTRADO', id } : { estado: 'NO_EXISTE' }
+  } catch { return { estado: 'INDETERMINADO' } }
 }

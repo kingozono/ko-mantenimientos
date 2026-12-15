@@ -1,6 +1,7 @@
 // Ficha de consulta de un trabajo (T-xxxxx): solo lectura. #408 [C-PC]
 // Se abre por el identificador exacto del trabajo, no por el plan. Consultar no ejecuta nada: las pantallas de Recogida,
 // Entrega y Centro quedan como enlaces aparte. Si el trabajo no existe o no se puede ver, el mismo estado neutro.
+import { borradorCorreoListo, esListoParaEntregar } from '../lib/listosEntregar'
 import { useEffect, useState } from 'react'
 import { Link, useParams } from 'react-router-dom'
 import type { SupabaseClient } from '@supabase/supabase-js'
@@ -70,6 +71,7 @@ export function FichaTrabajo({ cliente }: { cliente: SupabaseClient }) {
       {!equipos ? <p className="suave">No se han podido leer los equipos.</p>
         : equipos.total === 0 ? <p className="suave">Sin equipos contados.</p>
         : <ul className="datos">{lineasEquiposTrabajo(equipos, t.donde_se_hace).map((l) => <li key={l}>{l}</li>)}</ul>}
+      {esListoParaEntregar(equipos, t) && equipos && <CorreoListo t={t} equipos={equipos.terminados} />}
 
       <h2>Acciones</h2>
       {!abierto ? <p className="suave">Trabajo {est.texto.toLowerCase()}: solo consulta.</p>
@@ -97,5 +99,35 @@ export function FichaTrabajo({ cliente }: { cliente: SupabaseClient }) {
           </ul>
         )}
     </section>
+  )
+}
+
+/** Listo para entregar (15/12 23:32): borrador de correo para el cliente, SIN PRECIOS, para copiar. La app no lo envía. */
+function CorreoListo({ t, equipos }: { t: { id: number; plan_id: string | null; cliente: string; centro: string }; equipos: number }) {
+  const [abierto, setAbierto] = useState(false)
+  const [copia, setCopia] = useState<'ok' | 'error' | null>(null)
+  const b = borradorCorreoListo({ trabajo_id: t.id, plan_id: t.plan_id, cliente: t.cliente || null, centro: t.centro || null, equipos })
+  async function copiar() {
+    try {
+      await navigator.clipboard.writeText(`Asunto: ${b.asunto}\n\n${b.cuerpo}`)
+      setCopia('ok')
+    } catch { setCopia('error') }
+  }
+  return (
+    <div className="bloque correo-listo">
+      <p className="aviso-linea" role="status"><strong>Listo para entregar:</strong> todos sus equipos están terminados.</p>
+      {!abierto ? <button type="button" className="secundario" onClick={() => setAbierto(true)}>Preparar correo para el cliente</button> : (
+        <>
+          <p className="suave pequeno">Borrador sin precios. La app no envía el correo: cópialo y envíalo desde tu correo.</p>
+          <label className="campo">Asunto<input readOnly value={b.asunto} /></label>
+          <label className="campo">Texto<textarea readOnly rows={10} value={b.cuerpo} /></label>
+          <div className="botones">
+            <button type="button" onClick={() => void copiar()}>Copiar</button>
+            {copia === 'ok' && <span role="status">Copiado.</span>}
+            {copia === 'error' && <span role="alert">No se ha podido copiar: selecciónalo y cópialo a mano.</span>}
+          </div>
+        </>
+      )}
+    </div>
   )
 }

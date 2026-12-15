@@ -2,10 +2,12 @@
 --   reintento de cada operación; misma clave con otros datos en las 4 operaciones (P2-11); técnico y anon sin ejecutar;
 --   la incidencia no cambia el estado; el RECOGIDO del técnico no se absorbe; entrada en un trabajo del centro rechazada;
 --   trabajo_id en los eventos de estado (P2-12); registro_id estable (P2-13).
+-- Decisiones del administrador (15/12): D-T2 = B (equipo de un trabajo del centro: se abre un trabajo de reparación en taller),
+--   D-T5 (portes PAGADOS/DEBIDOS, nulo permitido, sin importes), piezas sin equipo (contenido PIEZAS) y origen «Lo trae el técnico».
 -- Solo datos ficticios 9001. Los dos casos simultáneos están en scripts/ensayo_concurrencia.py (E6 y E7).
 begin;
 create extension if not exists pgtap with schema extensions;
-select plan(72);
+select plan(90);
 
 insert into auth.users (id) values ('00000000-0000-0000-0000-0000000077a0'), ('00000000-0000-0000-0000-0000000077a1'),
   ('00000000-0000-0000-0000-0000000077a2'), ('00000000-0000-0000-0000-0000000077a3');
@@ -177,6 +179,38 @@ select pg_temp.ej('x4', $$select public.fn_transporte_estado(pg_temp.k(17), pg_t
 select pg_temp.ej('x5', $$select count(*)::text from public.transportes$$);
 reset role;
 
+-- ===== J. Decisiones del 15/12: D-T2 = B, portes (D-T5), piezas sin equipo y «Lo trae el técnico» =====
+-- T7 reparación en taller abierta para el equipo de T3 (que se hace en el centro) · T8 reparación en taller sin ninguna fila de equipos
+-- T9 mantenimiento en taller con 1 equipo en el cliente que traerá nuestro técnico
+reset role;
+insert into public.trabajos (plan_id, tipo, donde_se_hace, tecnico_id) values
+  ('9001-03-01', 'REPARACION', 'TALLER', null), ('9001-02-01', 'REPARACION', 'TALLER', null), ('9001-04-01', 'MANTENIMIENTO', 'TALLER', null);
+insert into tj select 6 + row_number() over (order by id), id from public.trabajos where id > (select max(id) from tj);
+insert into public.trabajo_equipos (trabajo_id, cantidad, situacion) values (pg_temp.tj(7), 1, 'EN_CLIENTE'), (pg_temp.tj(9), 1, 'EN_CLIENTE');
+select pg_temp.como('1'); set local role authenticated;
+-- D-T2 = B
+select pg_temp.ej('j1', format($$select public.fn_transporte_prever(pg_temp.k(70), %s, 'ENTRADA', 'AGENCIA_NUESTRA', null, null, 1, null, null)$$, pg_temp.tj(3)));
+select pg_temp.ej('j2', format($$select public.fn_transporte_prever(pg_temp.k(51), %s, 'ENTRADA', 'AGENCIA_NUESTRA', null, null, 1, null, null)$$, pg_temp.tj(7)));
+select pg_temp.ej('j3', $$select public.fn_transporte_llegada(pg_temp.k(52), pg_temp.tid(51), current_date)$$);
+-- Portes
+select pg_temp.ej('j4', format($$select public.fn_transporte_prever(pg_temp.k(53), %s, 'ENTRADA', 'TECNICO', null, null, 1, null, null)$$, pg_temp.tj(9)));
+select pg_temp.ej('j5', format($$select public.fn_transporte_prever(pg_temp.k(54), %s, 'ENTRADA', 'OTRO', null, null, 1, null, 'Sobre sin remitente', 'JUSTO', 'EQUIPOS')$$, pg_temp.tj(9)));
+select pg_temp.ej('j6', format($$select public.fn_transporte_prever(pg_temp.k(55), %s, 'ENTRADA', 'MENSAJERIA_CLIENTE', null, null, 1, null, 'Tornillería ficticia', 'PAGADOS', 'PIEZAS')$$, pg_temp.tj(8)));
+select pg_temp.ej('j7', format($$select public.fn_transporte_prever(pg_temp.k(55), %s, 'ENTRADA', 'MENSAJERIA_CLIENTE', null, null, 1, null, 'Tornillería ficticia', 'DEBIDOS', 'PIEZAS')$$, pg_temp.tj(8)));
+-- Piezas sin equipo
+select pg_temp.ej('j8', format($$select public.fn_transporte_prever(pg_temp.k(56), %s, 'ENTRADA', 'MENSAJERIA_CLIENTE', null, null, 1, null, null, null, 'PIEZAS')$$, pg_temp.tj(8)));
+select pg_temp.ej('j9', $$select public.fn_transporte_llegada(pg_temp.k(57), pg_temp.tid(55), current_date)$$);
+select pg_temp.ej('j10', format($$select public.fn_transporte_prever(pg_temp.k(58), %s, 'SALIDA', 'AGENCIA_NUESTRA', null, null, 1, null, 'Placa ficticia de repuesto', null, 'PIEZAS')$$, pg_temp.tj(3)));
+select pg_temp.ej('j11', $$select public.fn_transporte_enviar(pg_temp.k(59), pg_temp.tid(58), current_date, array[1]::bigint[], null)$$);
+select pg_temp.ej('j12', $$select public.fn_transporte_enviar(pg_temp.k(60), pg_temp.tid(58), current_date, null, null)$$);
+select pg_temp.ej('j13', $$select public.fn_transporte_llegada(pg_temp.k(61), pg_temp.tid(58), current_date, array[1]::bigint[])$$);
+select pg_temp.ej('j14', $$select public.fn_transporte_llegada(pg_temp.k(62), pg_temp.tid(58), current_date)$$);
+select pg_temp.ej('j17', $$select public.fn_transporte_llegada(pg_temp.k(65), pg_temp.tid(58), current_date)$$);
+select pg_temp.ej('j15', format($$select public.fn_transporte_prever(pg_temp.k(63), %s, 'SALIDA', 'AGENCIA_NUESTRA', null, null, 1, null, null, null, 'CAJA')$$, pg_temp.tj(3)));
+-- «Lo trae el técnico»
+select pg_temp.ej('j16', $$select public.fn_transporte_llegada(pg_temp.k(64), pg_temp.tid(53), current_date)$$);
+reset role;
+
 -- ===== Resultados =====
 -- A
 select alike((select v from r where caso = 'a1'), 'ok:%', 'A1. prever la entrada por agencia nuestra devuelve el id');
@@ -244,11 +278,11 @@ select is((select count(*)::int from r where caso in ('t9', 't10') and v like 'e
 -- anon
 select is((select count(*)::int from r where caso in ('x1', 'x2', 'x3', 'x4') and v like 'error:%permission denied%'), 4, 'X1. anon no ejecuta ninguna operación');
 select alike((select v from r where caso = 'x5'), 'error:%permission denied%', 'X2. anon no lee la tabla');
-select ok(not has_function_privilege('anon', 'public.fn_transporte_prever(uuid,bigint,text,text,text,text,integer,date,text)', 'execute')
+select ok(not has_function_privilege('anon', 'public.fn_transporte_prever(uuid,bigint,text,text,text,text,integer,date,text,text,text)', 'execute')
       and not has_function_privilege('anon', 'public.fn_transporte_enviar(uuid,bigint,date,bigint[],text)', 'execute')
       and not has_function_privilege('anon', 'public.fn_transporte_llegada(uuid,bigint,date,bigint[])', 'execute')
       and not has_function_privilege('anon', 'public.fn_transporte_estado(uuid,bigint,text,text)', 'execute'), 'X3. anon sin EXECUTE en las 4 operaciones');
-select ok(has_function_privilege('authenticated', 'public.fn_transporte_prever(uuid,bigint,text,text,text,text,integer,date,text)', 'execute')
+select ok(has_function_privilege('authenticated', 'public.fn_transporte_prever(uuid,bigint,text,text,text,text,integer,date,text,text,text)', 'execute')
       and has_function_privilege('authenticated', 'public.fn_transporte_enviar(uuid,bigint,date,bigint[],text)', 'execute')
       and has_function_privilege('authenticated', 'public.fn_transporte_llegada(uuid,bigint,date,bigint[])', 'execute')
       and has_function_privilege('authenticated', 'public.fn_transporte_estado(uuid,bigint,text,text)', 'execute'), 'X4. authenticated con EXECUTE en las 4 operaciones');
@@ -270,6 +304,32 @@ select is((select v from r where caso = 'i6'), 'ok:1', 'N5. el envío de T6 sale
 select alike((select v from r where caso = 'i7'), 'error:%no admite filas%', 'N6. la llegada de una salida rechaza p_filas en vez de ignorarlo');
 select is((select estado from public.transportes where id = pg_temp.tid(40)), 'RECIBIDO', 'N7. tras la llegada sin filas el envío queda recibido');
 select is((select v from r where caso = 'i8'), 'ok:1', 'N8. la llegada de la salida sin filas confirma lo que salió');
+-- J
+select alike((select v from r where caso = 'j1'), 'error:%abrir un trabajo de reparación en taller%', 'J1. D-T2 = B: la entrada de equipos de un trabajo del centro se rechaza y dice qué hacer (ya no «pendiente de decisión»)');
+select is((select v from r where caso = 'j2') || '|' || (select v from r where caso = 'j3') || '|' || pg_temp.sit(7), 'ok:' || pg_temp.tid(51) || '|ok:1|EN_TALLERx1',
+  'J2. D-T2 = B: con un trabajo de reparación en taller, el equipo del centro se prevé y se recibe por ese trabajo');
+select is((select portes from public.transportes where id = pg_temp.tid(55)), 'PAGADOS', 'J3. D-T5: los portes PAGADOS se guardan');
+select ok((select portes is null from public.transportes where id = pg_temp.tid(53)), 'J4. D-T5: los portes pueden quedar vacíos');
+select alike((select v from r where caso = 'j5'), 'error:%PAGADOS o DEBIDOS%', 'J5. D-T5: un valor de portes que no es PAGADOS ni DEBIDOS se rechaza');
+select alike((select v from r where caso = 'j7'), 'error:%otros datos%', 'J6. D-T5: la misma clave con otros portes se rechaza (los portes entran en la comparación del reintento)');
+select is((select count(*)::int from information_schema.columns where table_schema = 'public' and table_name = 'transportes'
+           and (column_name like '%importe%' or column_name like '%precio%' or column_name like '%coste%')), 0, 'J7. D-T5: sin importes en la tabla');
+select alike((select v from r where caso = 'j8'), 'error:%qué piezas son%', 'J8. piezas sin equipo: sin notas se rechaza');
+select is((select v from r where caso = 'j9') || '|' || pg_temp.tr(pg_temp.tid(55)), 'ok:0|RECIBIDO|-|' || current_date || '|0',
+  'J9. piezas sin equipo en un trabajo sin filas: la llegada confirma 0 unidades y no pide equipos pendientes');
+select alike((select v from r where caso = 'j11'), 'error:%no lleva filas%', 'J10. un envío de piezas con filas se rechaza');
+select is((select v from r where caso = 'j12') || '|' || pg_temp.tr(pg_temp.tid(58)) || '|' || pg_temp.sit(3), 'ok:0|RECIBIDO|' || current_date || '|' || current_date || '|0|EN_CLIENTEx1',
+  'J11. un envío de piezas en un trabajo del centro sale sin tocar sus equipos (la llegada posterior lo cierra)');
+select alike((select v from r where caso = 'j13'), 'error:%no lleva filas%', 'J12. la llegada de piezas con filas se rechaza');
+select alike((select v from r where caso = 'j17'), 'error:%no está pendiente de llegar%', 'J13. la llegada de piezas ya recibidas no se repite con otra clave');
+select alike((select v from r where caso = 'j15'), 'error:%Contenido no válido%', 'J14. un contenido que no es EQUIPOS ni PIEZAS se rechaza');
+select is((select count(*)::int from public.eventos where tipo = 'transporte_llegada' and (datos ->> 'transporte_id')::bigint = pg_temp.tid(55)), 1,
+  'J15. la llegada de piezas queda en eventos con su transporte_id');
+select is((select v from r where caso = 'j16') || '|' || pg_temp.sit(9), 'ok:1|EN_TALLERx1', 'J16. «Lo trae el técnico»: la llegada con medio TECNICO recibe el equipo');
+select is((select count(*)::int from public.eventos where tipo = 'trabajo_recibir' and datos ->> 'origen_entrada' = 'TECNICO'
+           and (datos ->> 'trabajo_id')::bigint = pg_temp.tj(9)), 1, 'J17. la recepción queda con origen_entrada TECNICO');
+select is((select count(*)::int from public.eventos where tipo = 'trabajo_recibir' and datos ->> 'origen_entrada' = 'OTRO'), 0,
+  'J18. ninguna recepción de este fichero cae en «Otro» por culpa del técnico');
 -- Esquema y trazabilidad
 select is((select count(*)::int from pg_proc where pronamespace = 'public'::regnamespace and proname like 'fn\_transporte\_%'
            and not (prosecdef or proname in ('fn_transporte_rol', 'fn_transporte_misma_peticion'))), 0,

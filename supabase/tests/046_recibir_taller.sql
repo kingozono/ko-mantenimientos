@@ -76,7 +76,7 @@ select ok(public.fn_capacidad_trabajo_recibir(), '18. capacidad disponible tras 
 select ok(has_function_privilege('authenticated', 'public.fn_capacidad_trabajo_recibir()', 'execute')
   and not has_function_privilege('anon', 'public.fn_capacidad_trabajo_recibir()', 'execute'), '19. solo con sesión se consulta la capacidad');
 select throws_ok($$ select public.fn_trabajo_recibir('00000000-0000-4000-8000-0000000004b0', (select v from k where n='f02'), null,
-  'TECNICO', null, '00000000-0000-0000-0000-00000000b001') $$, 'P0001', 'Origen de la entrada no válido: TECNICO',
-  '20. no se añade un quinto origen sin aprobar');
+  'DRON', null, '00000000-0000-0000-0000-00000000b001') $$, 'P0001', 'Origen de la entrada no válido: DRON',
+  '20. un origen fuera de la lista sigue sin valer (el quinto origen, TECNICO, lo aprobó el administrador el 15/12 y se prueba en 077)');
 select * from finish();
 rollback;

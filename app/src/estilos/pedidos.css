@@ -114,3 +114,9 @@
 .intervencion-equipo { margin-top: var(--esp-2); padding: var(--esp-3); border: 1px dashed var(--color-borde); border-radius: var(--radio); }
 .form-configuracion h3 { font-size: 0.95rem; margin: var(--esp-3) 0 var(--esp-2); }
 .lista-mediciones, .historial-configuracion { margin: var(--esp-2) 0; padding-left: 1.1rem; font-size: 0.9rem; }
+
+/* PC-S: plan que ya tiene pedido (posible duplicado en el ERP) */
+.pedidos .bloque.pedido.ya-pedido { border-color: #f2c46d; background: #fff8e8; }
+.pedidos .aviso-ya-pedido { margin: 0 0 .5rem; padding: .5rem .75rem; border-radius: 8px; background: #fff3dc; color: #7a5200; font-weight: 600; }
+.pedidos .aviso-pedido-previo { display: flex; flex-wrap: wrap; gap: .75rem; align-items: center; justify-content: space-between; padding: .75rem 1rem; margin-bottom: 1rem; border: 1px solid #f2c46d; border-radius: 12px; background: #fff8e8; color: #7a5200; }
+.pedidos .aviso-pedido-previo p { margin: 0; }

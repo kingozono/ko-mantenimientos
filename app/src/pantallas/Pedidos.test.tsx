@@ -617,3 +617,61 @@ describe('Ficheros de pedidos', () => {
   })
 })
 
+
+describe('PC-S · aviso de pedido posiblemente duplicado', () => {
+  const base = () => ({ ...tablasPedidos(), v_vencimientos: VISTA, centros: CENTROS, zonas: ZONAS }) as Record<string, Record<string, unknown>[]>
+  const AVISO_0101 = 'Ya tiene pedido (fichero PEDIDOS_KO-MTO_20261130_00002.txt del 30/11, trabajo 71): si lo generas otra vez se duplica en el ERP.'
+
+  it('marca en ámbar los planes cuyo trabajo abierto ya tiene pedido, lo explica y no los quita solo', async () => {
+    montar('/pedidos/preparar?planes=9001-01-01,9001-02-01')
+    const p1 = await pedido('9001-01-01')
+    expect(await within(p1).findByText(AVISO_0101)).toBeInTheDocument()
+    expect(p1).toHaveClass('ya-pedido')
+    expect(await pedido('9001-02-01')).toHaveTextContent('trabajo 72): si lo generas otra vez se duplica en el ERP.')
+    expect(screen.getByRole('status')).toHaveTextContent('2 planes ya tienen pedido (marcados en ámbar)')
+    expect(screen.getByRole('button', { name: 'Abrir trabajos y generar TXT (2)' })).toBeEnabled()
+  })
+
+  it('solo cuenta un pedido vigente con líneas sin anular: «Quitar los que ya tienen pedido» quita esos y deja el resto', async () => {
+    const t = base()
+    for (const l of t.pedido_lineas) if (l.trabajo_id === 72) l.anulada = true   // 9001-02-01: sus líneas, anuladas
+    const { f } = montar('/pedidos/preparar?planes=9001-01-01,9001-02-01', { tablas: t })
+    const p1 = await pedido('9001-01-01')
+    await within(p1).findByText(AVISO_0101)
+    const p2 = await pedido('9001-02-01')
+    expect(p2).not.toHaveClass('ya-pedido')
+    expect(p2).not.toHaveTextContent('Ya tiene pedido')
+    expect(screen.getByRole('status')).toHaveTextContent('1 plan ya tiene pedido')
+    await userEvent.click(screen.getByRole('button', { name: 'Quitar los que ya tienen pedido' }))
+    expect(screen.queryByRole('group', { name: /^Pedido 9001-01-01/ })).toBeNull()
+    expect(screen.getByRole('group', { name: /^Pedido 9001-02-01/ })).toBeInTheDocument()
+    expect(screen.queryByText(/ya tiene pedido/)).toBeNull()
+    await userEvent.type(within(p2).getByLabelText('Cantidad, línea 1'), '1')
+    await userEvent.click(screen.getByRole('button', { name: 'Abrir trabajos y generar TXT (1)' }))
+    await screen.findByText(/se ha generado/)
+    const [{ a }] = llamadas(f, 'fn_pedidos_preparar')
+    expect((a.p_pedidos as { plan_id: string }[]).map((p) => p.plan_id)).toEqual(['9001-02-01'])
+  })
+
+  it('un fichero retirado (ANULADO) no cuenta; «Quitar este plan» actualiza el recuento', async () => {
+    const t = base()
+    t.pedidos_ficheros.push({ id: 9, nombre_fichero: 'PEDIDOS_KO-MTO_20261201_00009.txt', trabajo_ids: [72], estado: 'ANULADO', generado_en: '2026-12-01T10:00:00Z', importado_en: null })
+    t.pedidos_ficheros[0].trabajo_ids = [71]   // el vigente solo lleva el trabajo 71
+    montar('/pedidos/preparar?planes=9001-01-01,9001-02-01', { tablas: t })
+    const p1 = await pedido('9001-01-01')
+    await within(p1).findByText(AVISO_0101)
+    expect(await pedido('9001-02-01')).not.toHaveTextContent('Ya tiene pedido')
+    await userEvent.click(within(p1).getByRole('button', { name: 'Quitar este plan' }))
+    expect(screen.queryByText(/ya tiene pedido/)).toBeNull()
+  })
+
+  it('si no se puede comprobar, lo dice (sin inventar «sin pedido») y no bloquea', async () => {
+    const g = clienteFalso({ sesionInicial: true, tablas: conVistaImportables(base()), rpc: rpcBase(), perfil: { nombre: 'Persona ficticia', rol: 'oficina', activo: true } })
+    const implG = g.from.getMockImplementation()!
+    g.from.mockImplementation(((t: string) => (t === 'pedido_lineas' ? clienteFalso({ tablas: {}, errorTabla: 'permission denied' }).cliente.from('x') : implG(t))) as never)
+    render(<MemoryRouter initialEntries={['/pedidos/preparar?planes=9001-01-01']}><App config={configOk} cliente={g.cliente} almacen={new AlmacenMemoria()} /></MemoryRouter>)
+    expect(await screen.findByText(/No se ha podido comprobar si algún plan ya tiene pedido/)).toBeInTheDocument()
+    expect(screen.queryByText(/Ya tiene pedido \(fichero/)).toBeNull()
+    expect(screen.getByRole('button', { name: 'Abrir trabajos y generar TXT (1)' })).toBeEnabled()
+  })
+})

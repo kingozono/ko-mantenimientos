@@ -6,7 +6,7 @@ import type { RutaPantalla } from './tipos'
 // Pedidos para el ERP (#118): oficina y administración (la base de datos lo exige igualmente).
 export const rutas: RutaPantalla[] = [
   { ruta: 'pedidos', elemento: ({ cliente, perfil }) => <SoloOficina><Pedidos cliente={cliente} perfil={perfil} /></SoloOficina>,
-    menu: { grupo: 'administracion', texto: 'Pedidos', orden: 30, para: 'oficina', icono: 'pedido',
+    menu: { grupo: 'administracion', texto: 'Pedidos', orden: 30, para: 'oficina', icono: 'recibo',
       ayuda: 'Preparar los pedidos para el ERP y los ficheros generados: descargar, marcar importado o retirar' } },
   { ruta: 'pedidos/preparar', elemento: ({ cliente, perfil }) => <SoloOficina><PrepararPedidos cliente={cliente} perfil={perfil} /></SoloOficina> },
   { ruta: 'pedidos/borradores', elemento: ({ cliente, perfil }) => <BorradoresPedidos cliente={cliente} perfil={perfil} />,

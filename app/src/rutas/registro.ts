@@ -1,6 +1,6 @@
+import type { IconoDeMenu } from '../componentes/ui/IconoMenu'
 // Registro de rutas: recoge solo todos los ficheros app/src/rutas/*.tsx (ver tipos.ts).
 import type { RutaPantalla, ParaQuien, GrupoMenu } from './tipos'
-import type { NombreIcono } from '../componentes/ui/Icono'
 
 const modulos = import.meta.glob<{ rutas: RutaPantalla[] }>(['./*.tsx', '!./*.test.tsx'], { eager: true })
 
@@ -12,7 +12,7 @@ export const RUTAS: RutaPantalla[] = Object.entries(modulos)
     return m.rutas
   })
 
-export type EnlaceMenu = { texto: string; a: string; exacto: boolean; para: ParaQuien; icono?: NombreIcono; ayuda?: string; grupo?: GrupoMenu }
+export type EnlaceMenu = { texto: string; a: string; exacto: boolean; para: ParaQuien; icono?: IconoDeMenu; ayuda?: string; grupo?: GrupoMenu }
 
 /** #374 (PC B-2): apartados del menú lateral del PC, en su orden, con su título. */
 export const GRUPOS_MENU: { clave: GrupoMenu; titulo: string }[] = [

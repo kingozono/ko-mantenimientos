@@ -370,7 +370,8 @@ label.boton { display: inline-flex; align-items: center; gap: 0.4rem; }
 
   /* Menú estilo Chrome (15/12, propuesta aceptada): fondo gris claro, accesos rápidos arriba, la persona debajo y
      cada apartado en su tarjeta blanca, con el título en frase normal (sin mayúsculas). El técnico no cambia. */
-  .marco:not(.tecnico) > .cabecera { background: #f8f9fb; gap: var(--esp-4); }
+  /* 15/12 (administrador): fondo blanco de arriba abajo; en gris solo los bloques que se pulsan; los títulos sobre blanco. */
+  .marco:not(.tecnico) > .cabecera { background: var(--color-superficie); gap: var(--esp-4); }
   .marco:not(.tecnico) .marca { order: 0; flex-direction: row; align-items: center; gap: 0.6rem; }
   .marco:not(.tecnico) .menu-rapidas { order: 1; display: grid; grid-template-columns: repeat(3, 1fr); gap: 0.5rem; }
   .menu-rapida {
@@ -381,11 +382,13 @@ label.boton { display: inline-flex; align-items: center; gap: 0.4rem; }
   .menu-rapida:hover { background: var(--color-accion-palido); }
   .menu-rapida .icono { width: 20px; height: 20px; }
   .marco:not(.tecnico) .cabecera-derecha { order: 2; margin-top: 0; background: var(--color-superficie); border-radius: var(--radio-tarjeta); }
+  .marco:not(.tecnico) .cabecera nav .menu-grupo { background: transparent; }
   .marco:not(.tecnico) .cabecera nav { order: 3; gap: var(--esp-3); }
   .marco:not(.tecnico) .cabecera nav .menu-bloque { display: block; }
   .marco:not(.tecnico) .cabecera nav .menu-tarjeta {
-    display: flex; flex-direction: column; gap: 2px; padding: 6px; background: var(--color-superficie); border-radius: var(--radio-tarjeta);
+    display: flex; flex-direction: column; gap: 2px; padding: 6px; background: #f1f3f4; border-radius: var(--radio-tarjeta);
   }
+  .marco:not(.tecnico) .cabecera nav .menu-tarjeta a:hover { background: #e3e5e8; }
   .marco:not(.tecnico) .cabecera nav .menu-grupo {
     margin: 0 0 var(--esp-1); padding: 0 0.75rem; font-size: 0.9375rem; font-weight: 600; letter-spacing: 0; text-transform: none;
   }

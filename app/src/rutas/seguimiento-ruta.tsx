@@ -1,4 +1,4 @@
-// Seguimiento de rutas (solo en PC y solo Administración). Sin entrada en el menú hasta integrar #375: se llega por la dirección.
+// Seguimiento de rutas (solo en PC; Administración y Oficina, según lib/seguimientoAcceso.ts). Sin entrada en el menú hasta integrar #375: se llega por la dirección.
 import { SeguimientoRuta, SoloAdministracion, SoloPc } from '../pantallas/SeguimientoRuta'
 import type { RutaPantalla } from './tipos'
 

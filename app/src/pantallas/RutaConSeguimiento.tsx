@@ -1,5 +1,5 @@
 // Ruta del día con dos pestañas en el PC: «Seguimiento de hoy» (solo lectura) y «Mi ruta» (la de siempre, sin cambios).
-// Quién ve el seguimiento: lib/seguimientoAcceso.ts (hoy solo Administración). [C-PC]
+// Quién ve el seguimiento: lib/seguimientoAcceso.ts (Administración y Oficina desde el 15/12). [C-PC]
 import { Link, useSearchParams } from 'react-router-dom'
 import type { SupabaseClient } from '@supabase/supabase-js'
 import type { Perfil } from '../lib/sesion'

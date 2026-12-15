@@ -9,7 +9,7 @@ import type { Perfil } from '../lib/sesion'
 import type { RutaPantalla } from './tipos'
 
 /** La ruta de siempre de cada perfil; en el PC, si puede ver el seguimiento (lib/seguimientoAcceso.ts), con la pestaña
- *  «Seguimiento de hoy» delante. Quien no tiene ruta propia (Oficina, si algún día lo ve) solo tiene esa pestaña. */
+ *  «Seguimiento de hoy» delante. Quien no tiene ruta propia (la Oficina, desde el 15/12) solo tiene esa pestaña. */
 function RutaDelDia({ cliente, perfil }: { cliente: SupabaseClient; perfil: Perfil }) {
   const pc = usePc()
   const miRuta = perfil.rol === 'administracion' ? <RutaDeTecnico cliente={cliente} />

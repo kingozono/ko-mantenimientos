@@ -10,11 +10,11 @@ import { cargarSeguimiento, horaEspana, type SeguimientoLeido } from '../lib/seg
 import { TituloSeccion } from '../componentes/ui/Seccion'
 import { TarjetaSeguimiento } from '../componentes/seguimiento/TarjetaSeguimiento'
 
-/** Quién lo ve lo decide `lib/seguimientoAcceso.ts` (hoy, solo Administración). */
+/** Quién lo ve lo decide `lib/seguimientoAcceso.ts` (Administración y Oficina desde el 15/12). */
 export function SoloAdministracion({ children }: { children: React.ReactNode }) {
   const { estado } = useSesion()
   if (estado.tipo === 'dentro' && puedeVerSeguimiento(estado.perfil.rol)) return <>{children}</>
-  return <section><h1>Solo para Administración</h1><p>Esta pantalla es de Administración.</p></section>
+  return <section><h1>Solo para Administración y Oficina</h1><p>Esta pantalla es de Administración y de la Oficina.</p></section>
 }
 
 /** Solo en PC (≥ 1024 px): en el móvil no se enseña ni se lee nada. */

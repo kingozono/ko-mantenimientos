@@ -8,6 +8,8 @@ import { TEXTO_RECOGIDA_MANTENIMIENTO } from '../componentes/FirmaCliente'
 import { AlmacenMemoria } from '../lib/cola/almacen'
 import { clienteFalso } from '../pruebas/clienteFalso'
 import { tablasRecogida } from '../pruebas/recogidaFicticia'
+import { guardarRutaConCancelada, retrasarParadas } from '../pruebas/paradaTardia'
+import { hoyEnEspana } from '../lib/ruta'
 
 const configOk = { ok: true as const, url: 'https://ejemplo.supabase.co', clave: 'sb_publishable_ficticia' }
 const TECNICO = '00000000-0000-4000-8000-000000000001'
@@ -1047,5 +1049,58 @@ describe('#322 · dictamen R13 sobre f517ffe (P0): la firma acredita solo lo que
     expect(r.args.filas).toEqual([{ fila: 5, cantidad: 2, equipo: null }])
     expect(j.args).toMatchObject({ operacion: r.clave, filas: [5], cantidad: 2 })
     expect((j.args.vistos as { texto: string; cantidad: number }[]).map((v) => [v.texto, v.cantidad])).toEqual([['Sin identificar', 2]])
+  })
+})
+
+// F1 (P2-3 de #450): el bloqueo de una parada cancelada por la oficina, con las dos fuentes por separado.
+describe('Recogida · parada cancelada por la oficina (F1c)', () => {
+  const TEC = '00000000-0000-4000-8000-000000000001'
+  const ctx = { setTransform: vi.fn(), fillRect: vi.fn(), beginPath: vi.fn(), moveTo: vi.fn(), lineTo: vi.fn(), stroke: vi.fn(), save: vi.fn(), restore: vi.fn() }
+  const firmar = () => {
+    const c = screen.getByRole('img', { name: 'Firma del cliente (con el dedo)' })
+    fireEvent.pointerDown(c, { clientX: 5, clientY: 5, pointerId: 1 })
+    fireEvent.pointerMove(c, { clientX: 30, clientY: 20, pointerId: 1 })
+    fireEvent.pointerUp(c, { pointerId: 1 })
+  }
+  function montarTardia(almacen: AlmacenMemoria) {
+    const f = clienteFalso({ sesionInicial: true, tablas: tablasRecogida(), perfil: { nombre: 'Técnico ficticio', rol: 'tecnico', activo: true }, rpc: async () => sinRed })
+    const soltar = retrasarParadas(f.cliente, 77)
+    render(<MemoryRouter initialEntries={['/trabajos/53/recogida?parada=77']}><App config={configOk} cliente={f.cliente} almacen={almacen} /></MemoryRouter>)
+    return soltar
+  }
+  afterEach(() => { localStorage.clear() })
+
+  it('solo con la copia de la ruta guardada en el móvil (la base no dice nada): aviso y «Registrar recogida» desactivado', async () => {
+    guardarRutaConCancelada(TEC, hoyEnEspana(), { id: 77, accion: 'RECOGIDA', trabajo_id: 53, cancelada_en: '2026-12-15T08:00:00Z' })
+    const { almacen } = montar(53, { query: '?parada=77' })     // tablasRecogida no tiene `paradas`: la base no contesta nada
+    await screen.findByText('1 identificado y 2 sin identificar (3 previstos)')
+    expect(screen.getByRole('alert')).toHaveTextContent('La oficina ha cancelado esta parada')
+    expect(screen.getByRole('button', { name: 'Registrar recogida' })).toBeDisabled()
+    expect(await ops(almacen)).toHaveLength(0)
+  })
+
+  it('con la firma abierta, si llega que la parada está cancelada: «Confirmar recogida» se desactiva y no anota nada', async () => {
+    vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(ctx as unknown as CanvasRenderingContext2D)
+    vi.spyOn(HTMLCanvasElement.prototype, 'toBlob').mockImplementation(function (cb: BlobCallback) { cb(new Blob(['png ficticio'], { type: 'image/png' })) })
+    const almacen = new AlmacenMemoria()
+    const soltar = montarTardia(almacen)
+    await userEvent.click(await screen.findByRole('button', { name: 'Registrar recogida' }))    // la base aún no ha contestado: se abre la firma
+    firmar()
+    expect(screen.getByRole('button', { name: 'Confirmar recogida' })).toBeEnabled()
+    await soltar('2026-12-15T08:00:00Z')
+    expect(await screen.findByRole('alert')).toHaveTextContent('La oficina ha cancelado esta parada')
+    expect(screen.getByRole('button', { name: 'Confirmar recogida' })).toBeDisabled()
+    await userEvent.click(screen.getByRole('button', { name: 'Confirmar recogida' }))
+    expect(await almacen.todas()).toEqual([])
+  })
+
+  it('la base contesta que la parada sigue vigente: nada se bloquea', async () => {
+    vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(ctx as unknown as CanvasRenderingContext2D)
+    const almacen = new AlmacenMemoria()
+    const soltar = montarTardia(almacen)
+    await screen.findByText('1 identificado y 2 sin identificar (3 previstos)')
+    await soltar(null)
+    expect(screen.getByRole('button', { name: 'Registrar recogida' })).toBeEnabled()
+    expect(screen.queryByText(/La oficina ha cancelado esta parada/)).toBeNull()
   })
 })

@@ -1,7 +1,9 @@
-// F1 (#310): ¿la parada desde la que se entra a Recogida o Entrega (?parada=) la canceló la oficina? [C-MÓVIL]
-// Entrar por un enlace directo (o con la pantalla ya abierta) no debe dejar registrar una visita que ya no existe.
-// Primero se mira la ruta guardada en el móvil (sirve sin cobertura) y después la base. Si no se puede saber
-// (sin cobertura y sin copia, o una base sin la columna de #310), no se bloquea: el servidor sigue siendo quien decide.
+// F1 (#310): ¿la parada desde la que se entra a Recogida, Entrega o Mantenimiento en el centro (?parada=) la canceló la oficina? [C-MÓVIL]
+// Es SOLO un bloqueo de la app: el servidor NO rechaza registrar desde una parada cancelada (fn_movil_enviar la aplica).
+// Entrar por un enlace directo a una parada cancelada no deja confirmar nada desde la pantalla.
+// Se mira al abrir la pantalla (y si cambia la parada): la ruta guardada en el móvil (sirve sin cobertura) y después la base.
+// No se vuelve a consultar con la pantalla ya abierta: si la oficina cancela mientras el técnico la tiene abierta, no se entera
+// hasta que la reabra. Si no se puede saber (sin cobertura y sin copia, o una base sin la columna de #310), no se bloquea.
 import { useEffect, useState } from 'react'
 import type { SupabaseClient } from '@supabase/supabase-js'
 import { hoyEnEspana, leerCopia } from './ruta'

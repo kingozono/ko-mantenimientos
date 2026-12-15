@@ -15,6 +15,7 @@ import { textoMotivo } from '../lib/posponer'
 import { FormPosponer } from '../componentes/FormPosponer'
 import { TituloSeccion } from '../componentes/ui/Seccion'
 import { Insignia } from '../componentes/ui/Piezas'
+import { TEXTO_PARADA_CANCELADA, useParadaCancelada } from '../lib/paradaCancelada'
 
 const HECHAS = ['TERMINADO', 'ENTREGADO']
 const OPERACIONES = ['trabajo_equipo_terminar', 'trabajo_registrar_resultado', 'trabajo_no_realizado']
@@ -41,6 +42,7 @@ function Pantalla({ cliente, trabajoId, usuarioId }: { cliente: SupabaseClient; 
   const { anotaciones, anotar } = useCola()
   const [params] = useSearchParams()
   const paradaId = Number(params.get('parada')) || null
+  const paradaCancelada = useParadaCancelada(cliente, usuarioId, paradaId)   // F1 (#310): la oficina la canceló
   const [estado, setEstado] = useState<Estado>({ tipo: 'cargando' })
   const [aviso, setAviso] = useState<string | null>(null)
   const [error, setError] = useState<string | null>(null)
@@ -125,6 +127,7 @@ function Pantalla({ cliente, trabajoId, usuarioId }: { cliente: SupabaseClient; 
     )
   }
   const abierto = trabajo.estado === 'ABIERTO'
+  const puede = abierto && !paradaCancelada   // una parada cancelada por la oficina no se registra desde la app
   const etiqueta = `${trabajo.plan_id} · trabajo ${trabajoId}`
   // Una fila con «Hecho» ya anotado (y no rechazado) no se ofrece otra vez hasta releer.
   const terminadaAqui = (filaId: number) => delTrabajo.find((a) => a.operacion === 'trabajo_equipo_terminar'
@@ -167,6 +170,7 @@ function Pantalla({ cliente, trabajoId, usuarioId }: { cliente: SupabaseClient; 
       {error && <p className="error" role="alert">{error}</p>}
       {rechazadas.map((a) => <p key={a.clave} className="error pequeno">No se aplicó «{a.descripcion.split(' · ')[0]}»: {a.ultimo_error}</p>)}
       {!abierto && <p className="error">El trabajo está {trabajo.estado.toLowerCase()}: no admite anotaciones.</p>}
+      {paradaCancelada && <p className="error" role="alert">{TEXTO_PARADA_CANCELADA}</p>}
 
       <div className="bloque">
         <h2>Equipos</h2>
@@ -182,7 +186,7 @@ function Pantalla({ cliente, trabajoId, usuarioId }: { cliente: SupabaseClient; 
                     ? <span className={`estado ${CLASE[anotada.estado]}`}>Hecho · {TEXTO_ESTADO[anotada.estado]}</span>
                     : <Insignia tono={HECHAS.includes(f.situacion) ? 'ok' : 'neutra'}>{TEXTO_SITUACION[f.situacion]}</Insignia>}
                 </div>
-                {abierto && !anotada && !HECHAS.includes(f.situacion) && (
+                {puede && !anotada && !HECHAS.includes(f.situacion) && (
                   <button className="secundario" disabled={ocupado} onClick={() => void terminar([f])}
                           aria-label={`Hecho: ${nombreFilaEntrega(f)}`}>Hecho</button>
                 )}
@@ -190,7 +194,7 @@ function Pantalla({ cliente, trabajoId, usuarioId }: { cliente: SupabaseClient; 
             )
           })}
         </ul>
-        {abierto && pendientes.length > 1 && (
+        {puede && pendientes.length > 1 && (
           <button className="boton-grande" disabled={ocupado} onClick={() => void terminar(pendientes)}>{`Todo hecho (${pendientes.length})`}</button>
         )}
       </div>
@@ -204,7 +208,7 @@ function Pantalla({ cliente, trabajoId, usuarioId }: { cliente: SupabaseClient; 
         ) : (
           <>
             {sinCantidad && (
-              <fieldset disabled={ocupado || !abierto}>
+              <fieldset disabled={ocupado || !puede}>
                 <legend>¿Está completo el servicio?</legend>
                 <label><input type="radio" name="completo-centro" checked={completoManual === 'si'}
                   onChange={() => setCompletoManual('si')} /> Sí, completo</label>
@@ -218,7 +222,7 @@ function Pantalla({ cliente, trabajoId, usuarioId }: { cliente: SupabaseClient; 
               : esCompleto
                 ? 'Todo hecho: el servicio queda realizado y renueva el vencimiento del plan.'
                 : sinCantidad ? 'El servicio quedará como parcial.' : `Quedan ${pendientes.length} por hacer: el servicio quedará como parcial.`}</p>
-            <button className="boton-grande" disabled={ocupado || !abierto || (sinCantidad && !completoManual)}
+            <button className="boton-grande" disabled={ocupado || !puede || (sinCantidad && !completoManual)}
               onClick={() => void hacer(async () => {
                 await anotar('trabajo_registrar_resultado', { trabajo_id: trabajoId, fecha: hoyEnEspana(), notas: null,
                   ...(sinCantidad ? { completo: esCompleto } : {}) }, `Resultado · ${etiqueta}`)
@@ -236,7 +240,7 @@ function Pantalla({ cliente, trabajoId, usuarioId }: { cliente: SupabaseClient; 
           <>
             <p>Aplazamiento registrado. Falta anotar «No realizado».</p>
             <button type="button" className="secundario"
-              disabled={ocupado || !abierto || !noRealizadoDisponible || !!resultadoAqui || trabajo.resultado === 'REALIZADO'}
+              disabled={ocupado || !puede || !noRealizadoDisponible || !!resultadoAqui || trabajo.resultado === 'REALIZADO'}
               onClick={() => void hacer(() => anotar(recuperarNoRealizado.operacion, recuperarNoRealizado.args,
                 recuperarNoRealizado.descripcion), '«No realizado» anotado de nuevo; no se ha repetido el aplazamiento.')}>
               Reintentar solo «No realizado»
@@ -247,7 +251,7 @@ function Pantalla({ cliente, trabajoId, usuarioId }: { cliente: SupabaseClient; 
             <p>«No realizado» anotado <span className={`estado ${CLASE[noRealizadoAqui.estado]}`}>{TEXTO_ESTADO[noRealizadoAqui.estado]}</span></p>
             {paradaAplazadaAqui && <p>Aplazamiento <span className={`estado ${CLASE[paradaAplazadaAqui.estado]}`}>{TEXTO_ESTADO[paradaAplazadaAqui.estado]}</span></p>}
             {recuperarAplazamiento && (
-              <button type="button" className="secundario" disabled={ocupado || !noRealizadoDisponible}
+              <button type="button" className="secundario" disabled={ocupado || !puede || !noRealizadoDisponible}
                 onClick={() => void hacer(() => anotar(recuperarAplazamiento.operacion, recuperarAplazamiento.args,
                   recuperarAplazamiento.descripcion), 'Aplazamiento anotado de nuevo; no se ha repetido «No realizado».')}>
                 Reintentar solo el aplazamiento
@@ -257,7 +261,7 @@ function Pantalla({ cliente, trabajoId, usuarioId }: { cliente: SupabaseClient; 
         ) : !noRealizadoDisponible ? (
           <p className="suave pequeno">«No realizado» aún no está disponible. Con cobertura, vuelve a abrir esta pantalla para comprobarlo.</p>
         ) : !noRealizado ? (
-          <button className="secundario" disabled={ocupado || !abierto || !!resultadoAqui || trabajo.resultado === 'REALIZADO'} onClick={() => setNoRealizado(true)}>No realizado</button>
+          <button className="secundario" disabled={ocupado || !puede || !!resultadoAqui || trabajo.resultado === 'REALIZADO'} onClick={() => setNoRealizado(true)}>No realizado</button>
         ) : (
           <FormPosponer etiqueta="No realizado" textoBoton="Anotar «No realizado»" onCancelar={() => setNoRealizado(false)}
             onPosponer={(motivo, notas) => hacer(async () => {

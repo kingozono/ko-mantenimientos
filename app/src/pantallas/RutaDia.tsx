@@ -150,8 +150,17 @@ export function RutaDia({ cliente, usuarioId, tecnico = '', etiqueta = 'Tu ruta'
   }
   // F1 (#310): una parada cancelada por la oficina no es una visita vigente: ni activa, ni aplazada, ni se puede registrar.
   const cancelada = (p: Parada) => p.cancelada_en != null
-  // P2 de #441 (revisor): lo anotado en este móvil desde una parada que la oficina canceló después no se oculta.
-  const anotadoSinEnviar = (p: Parada) => anotaciones.some((x) => Number(x.args.parada_id) === p.id && x.estado === 'PENDIENTE')
+  // P2 de #441 (revisor): lo anotado en este móvil desde una parada que la oficina canceló después no se oculta, sea cual sea
+  // su estado: sin enviar, ya registrada por el servidor (consta hecho aunque esté cancelada), en conflicto o rechazada.
+  const anotadasDeParada = (p: Parada) => anotaciones.filter((x) => Number(x.args.parada_id) === p.id)
+  const avisoCancelada = (p: Parada): string | null => {
+    const e = new Set(anotadasDeParada(p).map((x) => x.estado))
+    if (e.has('PENDIENTE')) return 'Tienes algo anotado sin enviar en esta parada.'
+    if (e.has('REGISTRADA')) return 'Consta algo anotado y enviado en esta parada aunque la oficina la haya cancelado.'
+    if (e.has('CONFLICTO')) return 'Hay algo anotado en esta parada que quedó en conflicto con la oficina.'
+    if (e.has('RECHAZADA')) return 'Algo anotado en esta parada fue rechazado.'
+    return null
+  }
   const activas = ruta.paradas.filter((p) => !cancelada(p) && !aplazadaEfectiva(p))
   const aplazadas = ruta.paradas.filter((p) => !cancelada(p) && aplazadaEfectiva(p))
   const canceladas = ruta.paradas.filter(cancelada)
@@ -216,8 +225,8 @@ export function RutaDia({ cliente, usuarioId, tecnico = '', etiqueta = 'Tu ruta'
                   {p.comentario_tecnico && <div className="parada-comentario"><strong>Comentario:</strong> {p.comentario_tecnico}</div>}
                   {p.notas && <div className="parada-notas">{p.notas}</div>}
                   {lineaAplazamiento(p) && <div className="parada-aplazada">{lineaAplazamiento(p)}</div>}
-                  {esCancelada && anotadoSinEnviar(p) && (
-                    <p className="aviso-linea" role="status">Tienes algo anotado sin enviar en esta parada. <Link to="/anotaciones">Ver anotaciones</Link> y avisa a la oficina.</p>
+                  {esCancelada && avisoCancelada(p) && (
+                    <p className="aviso-linea" role="status">{avisoCancelada(p)} <Link to="/anotaciones">Ver anotaciones</Link> y avisa a la oficina.</p>
                   )}
                   {(() => {
                     // Posponer (#235): anotado en este móvil (también sin conexión) y aún no reflejado en la ruta leída.

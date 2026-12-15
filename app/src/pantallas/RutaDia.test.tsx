@@ -76,6 +76,26 @@ describe('Ruta del día', () => {
     expect(paradas()[0]).not.toHaveTextContent('anotado sin enviar')
   })
 
+  it.each([
+    ['REGISTRADA', /Consta algo anotado y enviado en esta parada aunque la oficina la haya cancelado/],
+    ['CONFLICTO', /quedó en conflicto con la oficina/],
+    ['RECHAZADA', /fue rechazado/],
+  ] as const)('P2-2 de #450: la parada cancelada avisa también si lo anotado quedó %s', async (estado, texto) => {
+    const tablas = tablasRuta()
+    Object.assign(tablas.paradas.find((p) => p.id === 51)!, { cancelada_en: '2026-12-02T08:00:00Z' })
+    const almacen = new AlmacenMemoria()
+    await almacen.guardar({ clave: '00000000-0000-4000-8000-0000000002c2', operacion: 'trabajo_recoger',
+      args: { trabajo_id: 21, fecha: '2026-12-02', parada_id: 51 }, hecho_en: '2026-12-02T07:30:00Z', usuario_id: '00000000-0000-4000-8000-000000000001',
+      descripcion: 'ficticia · recogida', orden: 1, estado, intentos: 0 })
+    const f = clienteFalso({ sesionInicial: true, perfil: tecnico, tablas, rpc: async () => ({ data: null, error: { message: 'TypeError: Failed to fetch' }, status: 0 }) })
+    render(<MemoryRouter initialEntries={['/ruta?fecha=2026-12-02']}><App config={configOk} cliente={f.cliente} almacen={almacen} /></MemoryRouter>)
+    await screen.findByRole('heading', { name: 'Ruta del 02/12/2026' })
+    const c = paradas()[2]
+    expect(await within(c).findByText(texto)).toBeInTheDocument()
+    expect(within(c).getByRole('link', { name: 'Ver anotaciones' })).toHaveAttribute('href', '/anotaciones')
+    expect(screen.queryByText(/sin enviar en esta parada/)).toBeNull()
+  })
+
   it('una parada cancelada sin nada anotado no lleva el aviso de «anotado sin enviar»', async () => {
     const tablas = tablasRuta()
     Object.assign(tablas.paradas.find((p) => p.id === 51)!, { cancelada_en: '2026-12-02T08:00:00Z' })

@@ -19,22 +19,21 @@ KO-MTO: app web de mantenimientos (Supabase + web en Cloudflare). Lee `docs/DECI
 - RLS activado en todas las tablas desde su creación.
 - Cada regla lleva pruebas pgTAP en `supabase/tests/`.
 
-## Flujo (desde el 12/12/2026, hasta nuevo aviso: Claude de trabajo implementa, integra y aplica)
+## Flujo (desde el 15/12/2026, hasta nuevo aviso)
 
-Reparto: **Claude de trabajo** implementa, integra y aplica; **Dot (ChatGPT personal)** es el revisor independiente habitual (con revisor alternativo si contribuyó al PR, paso 2); **Gemini** hace las pruebas en la app y en el simulador; Claude personal está en pausa. Codex sigue como revisor de apoyo no vinculante (`AGENTS.md`).
+Reparto: el **coordinador** (chat «SAT-KO y coordinación») reparte los encargos, integra y aplica; los **revisores independientes** son **Claude personal** y el **«revisor sin red»** (el que designe administración para cada PR); implementan los chats de trabajo **«Rediseño App PC»** (pantallas del PC), **«Técnico móvil»** (app del técnico) y **«Auditoría»** (base de datos y seguridad). Codex sigue como revisor de apoyo no vinculante (`AGENTS.md`).
 
-1. Encargo → comentario «lo coge Claude de trabajo» → rama → cambio + pruebas → PR (`Closes #n`).
-2. Esperar Actions (`guardia-datos`, `pruebas-bd`, `pruebas-app`) y, con CI en verde, dejar un comentario aparte cuya primera línea sea `Listo para revisión independiente: <SHA completo>`; después, esperar el dictamen del revisor independiente sobre el **último commit**, publicado como `Dictamen sobre <SHA completo>: APROBABLE` o `NO APROBABLE`. Cuando un PR está listo, se deja en él el encargo, el SHA completo, las comprobaciones hechas y una «Guía de prueba para Gemini».
-   - **Revisor habitual:** Dot (ChatGPT personal).
-   - **Revisor alternativo:** si Dot ha contribuido al PR (código, texto o una propuesta incorporada, más allá de señalar hallazgos), dictamina otra persona u otra sesión de IA que no haya contribuido a ese PR, designada por administración en el propio PR. Su dictamen, con el mismo formato y sobre el último commit, cuenta igual que el de Dot para integrar y para aplicar migraciones; ninguna otra condición cambia.
-3. Si hay P0/P1: corregir, responder al comentario, resolver la conversación y pedir de nuevo la revisión independiente del último commit. Máximo 3 vueltas; si persiste, decisión para administración en 5 líneas con las dos posturas.
-4. **Claude de trabajo integra** (squash) solo si se cumplen las cuatro condiciones:
-   - pruebas en verde;
-   - el revisor independiente que corresponde (Dot, o el alternativo si Dot contribuyó al PR) publicó APROBABLE sobre el último commit, sin P0/P1;
-   - todas las conversaciones resueltas;
-   - para cualquier cambio sujeto a «aprobado», consta el permiso expreso de administración.
-5. **Claude de trabajo aplica** cada migración en producción solo con las cuatro cosas: el PR integrado en `main`, el APROBABLE del revisor independiente que corresponde sobre el último commit, el «aprobado» expreso de administración para esa migración y la copia del día confirmada. Texto idéntico al de `main`. Después pasa el asesor de seguridad y anota el resultado en el encargo. La IA no usa `ko-mantenimientos-pruebas`.
-6. **Gemini** prueba en la vista previa o en el simulador con la guía del PR y deja el resultado; no dice «validado».
+**Desde el 15/12 a las 13:28, `main` está congelado salvo arreglos de fallos.**
+
+1. Encargo → rama → cambio + pruebas → PR en **borrador** (`Closes #n` si hay encargo). Firmar los comentarios con el chat que los escribe (todos publican como `kingozono`).
+2. Esperar Actions (`guardia-datos`, `pruebas-bd`, `pruebas-app`). Dejar en el PR el encargo, el SHA completo de 40 caracteres, las comprobaciones hechas y una «Guía de prueba». El dictamen se publica sobre el **SHA exacto**: `Dictamen sobre <SHA completo>: APROBABLE` o `NO APROBABLE`. Un SHA nuevo anula el dictamen anterior. No dictamina quien haya contribuido al PR.
+3. Si hay P0/P1: se corrige en el mismo PR con un SHA nuevo y se pide otra vez el dictamen. Máximo 3 vueltas; si persiste, decisión para administración en 5 líneas con las dos posturas.
+4. **El coordinador integra** (squash) solo con las tres cosas:
+   - el **«vale» escrito de administración** para ese PR;
+   - un dictamen APROBABLE **ejecutado** (no estático) sobre el SHA exacto, sin P0/P1;
+   - el CI en verde.
+5. **Migraciones en producción**, solo con: el PR integrado en `main`, el APROBABLE sobre su último commit, el «aprobado» expreso de administración **con el número de cada migración** y la copia del día confirmada. Texto idéntico al de `main`. Después pasa el asesor de seguridad y anota el resultado en el encargo. La IA no usa `ko-mantenimientos-pruebas`.
+6. Las pruebas en la vista previa las hace quien indique administración, con la guía del PR; nadie dice «validado».
 7. Cierra el encargo con: qué se hizo, qué se probó y dónde, y qué falta. `docs/ESTADO.md` al día.
 
 ### Siempre con «aprobado» expreso de administración
@@ -49,7 +48,7 @@ Las pantallas (fase 2 en adelante) se integran igual, pero pasan a «Para probar
 
 ## Límites
 
-- No escribir en Velneo/Líder. Google: solo direcciones, solo al pedir una ruta.
+- No escribir en Velneo/Líder. Google: solo direcciones; solo al pedir una ruta o cuando el técnico pulsa «Ver mapa» o «Navegar» (solo la dirección del centro; decisión del 15/12).
 - Secretos solo en los paneles de secretos de GitHub, Supabase y Cloudflare; nunca en el código ni en el chat.
 - El Excel original no se modifica: se lee o se copia.
 - No decir «validado» hasta que administración lo haya probado.

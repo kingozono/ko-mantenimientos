@@ -1,6 +1,35 @@
 # Estado · KO-MTO
 
-**Actualizado:** 12/12/2026 · **Fase actual:** cierre de la fase 1 y fase 2 en marcha · Plan: `docs/PLAN.md` · Tablero: https://github.com/users/kingozono/projects/1
+**Actualizado:** 15/12/2026 (13:45) · **Fase actual:** cierre de la fase 1 y fase 2 en marcha · Plan: `docs/PLAN.md` · Tablero: https://github.com/users/kingozono/projects/1
+
+## Situación del 15/12
+
+- **Regla vigente desde las 13:28 (decisión de administración tras la Revisión global independiente):** `main` congelado salvo arreglos de fallos. Un PR solo se integra con el «vale» escrito de administración para ese PR, un dictamen **ejecutado** sobre el SHA exacto y el CI en verde. Prioridad: la restauración #43.
+- **Reparto vigente** (ver `CLAUDE.md` › Flujo):
+  - coordinador: chat «SAT-KO y coordinación»;
+  - revisores independientes: Claude personal y el «revisor sin red»;
+  - chats de trabajo: «Rediseño App PC» (pantallas del PC), «Técnico móvil» (app del técnico) y «Auditoría» (base de datos y seguridad).
+- **`main` = `5be4cbe` a las 13:45.** Del 14/12 por la noche al 15/12 se integraron, entre otros:
+  - **PC:** #405, #409, #414, #417, #420, #422, #423, #429, #430, #431, #435 (menú estilo Chrome y «Movimientos»), #442, #445, #446 y #449 (batería de pantallas), #448 («Seguimiento de hoy»), #455 (Oficina en el seguimiento), #458 (iconos del menú), #460, #461, #463 («Nuevo trabajo», catálogo de 13 tipos; abre MTO y REP) y #466 («Lo trae el técnico» en Recibidos);
+  - **móvil:** #424, #427, #428, #441, #450, #451, #452, #453, #454, #456 («Ver mapa» y «Navegar») y #459;
+  - **base de datos, seguridad y pruebas:** #412, #426, #433 (cerrojo por clave), #434, #437, #438, #440, #444, #447 (transporte, prototipo v2), #457 y #465;
+  - **documentos:** #406 (D01–D23), #407 (nombre SAT-KO), #411 y #418.
+- **Producción:** aplicadas el 15/12 las migraciones 040000 a 070000 (documento del Project «SAT-KO_Produccion_040000-070000_aplicadas»). Según el coordinador, `20261215130000_cerrojo_por_clave` está aplicada desde las 09:31. **Pendiente del «aprobado» escrito con los números:** el resto de `120000`–`160000`, y `170000`/`180000` (transporte y «Lo trae el técnico»). Ni este documento ni la IA lo confirman contra la base.
+- **PR abiertos a las 13:45:**
+  - #467 (PC-M, arreglo de #463 «ya hay uno abierto»), en revisión;
+  - #464 (tipos nuevos y trabajos sin plan; hay que rehacerlo según el catálogo de 13 tipos);
+  - #462 (F3-REORDENAR);
+  - #436 (sustituido por #442; se puede cerrar);
+  - #416 (sustituido por #456);
+  - #381, #378, #373 y #372.
+- **En espera (main congelado):**
+  - PC-O (Preparar salida y «Visitas pendientes»: maqueta hecha, sin PR);
+  - PC-Q (fichas de cliente y centro);
+  - PC-R (salida y vuelta por defecto);
+  - PC-N (MTO con equipos);
+  - «Mi agenda» (maqueta hecha, sin PR).
+- **Decisiones del 15/12:** todas en `docs/DECISIONES.md` (filas del 15/12).
+- **Para probar (me toca), no validado por administración:** todo lo integrado el 15/12. Nada de esta lista se ha probado en Chrome ni contra la base real desde la IA.
 
 ## Situación del 12/12
 

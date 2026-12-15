@@ -111,7 +111,7 @@ describe('Datos maestros', () => {
     const form = await screen.findByRole('form', { name: 'Proponer corrección' })
     await userEvent.type(within(form).getByLabelText('Valor correcto'), 'Calle Corregida 1')
     await userEvent.click(within(form).getByRole('button', { name: 'Proponer' }))
-    expect(await screen.findByRole('alert')).toHaveTextContent('puede que no se haya guardado')
+    await waitFor(() => expect(screen.getByRole('alert')).toHaveTextContent('puede que no se haya guardado'))
     expect(within(form).getByLabelText('Valor correcto')).toBeDisabled()
     await userEvent.click(within(form).getByRole('button', { name: 'Comprobar y proponer' }))
     expect(await screen.findByText(/Propuesta enviada/)).toBeInTheDocument()
@@ -133,7 +133,7 @@ describe('Datos maestros', () => {
     await waitFor(() => expect(within(form).getByLabelText('Valor correcto')).toBeDisabled())     // en curso: fijo
     expect(within(form).getByLabelText('Campo')).toBeDisabled()
     soltar({ data: null, error: { message: 'Gateway timeout' }, status: 504 })
-    expect(await screen.findByRole('alert')).toHaveTextContent('puede que no se haya guardado')
+    await waitFor(() => expect(screen.getByRole('alert')).toHaveTextContent('puede que no se haya guardado'))
     await userEvent.click(within(form).getByRole('button', { name: 'Comprobar y proponer' }))
     expect(await screen.findByText(/Propuesta enviada: Dirección/)).toBeInTheDocument()
     const [a, b] = llamadas(f, 'fn_correccion_proponer').map((x) => x.a)
@@ -173,7 +173,7 @@ describe('Datos maestros', () => {
     expect(within(form).getByText('*', { selector: '.campo-etiqueta .obligatorio' })).toBeInTheDocument()
     await userEvent.type(within(form).getByLabelText('NIF'), 'X0000000X')
     await userEvent.click(within(form).getByRole('button', { name: 'Guardar cambios' }))
-    expect(await screen.findByRole('alert')).toHaveTextContent('Sin conexión o sin respuesta segura')
+    await waitFor(() => expect(screen.getByRole('alert')).toHaveTextContent('Sin conexión o sin respuesta segura'))
     red = true
     await userEvent.click(within(form).getByRole('button', { name: 'Guardar cambios' }))
     expect(await screen.findByText('Guardado.')).toBeInTheDocument()
@@ -197,7 +197,7 @@ describe('Datos maestros', () => {
     await userEvent.clear(within(form).getByLabelText('Periodicidad (meses)'))
     await userEvent.type(within(form).getByLabelText('Periodicidad (meses)'), '24')
     await userEvent.click(within(form).getByRole('button', { name: 'Guardar cambios' }))
-    expect(await screen.findByRole('alert')).toHaveTextContent('Otra persona ha cambiado este dato')
+    await waitFor(() => expect(screen.getByRole('alert')).toHaveTextContent('Otra persona ha cambiado este dato'))
     expect(within(screen.getByRole('form', { name: 'Editar plan' })).getByLabelText('Periodicidad (meses)')).toHaveValue(6)
   })
 
@@ -220,7 +220,7 @@ describe('Datos maestros', () => {
     await userEvent.clear(within(form).getByLabelText(/Número del centro/))
     await userEvent.type(within(form).getByLabelText(/Número del centro/), '4')
     await userEvent.click(within(form).getByRole('button', { name: 'Dar de alta' }))
-    expect(await screen.findByRole('alert')).toHaveTextContent('«Número del centro»: formato 2 cifras.')
+    await waitFor(() => expect(screen.getByRole('alert')).toHaveTextContent('«Número del centro»: formato 2 cifras.'))
     expect(llamadas(f, 'fn_dato_crear')).toHaveLength(0)
     await userEvent.clear(within(form).getByLabelText(/Número del centro/))
     await userEvent.type(within(form).getByLabelText(/Número del centro/), '04')
@@ -278,15 +278,15 @@ describe('Datos maestros', () => {
     await userEvent.type(within(form).getByLabelText('Modelo'), 'Generador ficticio Z')
     for (let i = 0; i < 3; i++) {
       await userEvent.click(within(form).getByRole('button', { name: /Dar de alta|Comprobar y dar de alta/ }))
-      expect(await screen.findByRole('alert')).toHaveTextContent('puede que no se haya guardado')
+      await waitFor(() => expect(screen.getByRole('alert')).toHaveTextContent('puede que no se haya guardado'))
       expect(within(form).getByLabelText('Modelo')).toBeDisabled()                       // fijo: no se puede corregir aún
     }
     await userEvent.click(within(form).getByRole('button', { name: 'Comprobar y dar de alta' }))
-    expect(await screen.findByRole('alert')).toHaveTextContent('Solo administración da de alta datos maestros')   // tal cual
+    await waitFor(() => expect(screen.getByRole('alert')).toHaveTextContent('Solo administración da de alta datos maestros'))   // tal cual
     expect(within(form).getByLabelText('Modelo')).toBeEnabled()                           // rechazo claro: se puede cambiar
     await userEvent.type(within(form).getByLabelText('Modelo'), '2')
     await userEvent.click(within(form).getByRole('button', { name: 'Dar de alta' }))
-    expect(await screen.findByRole('alert')).toHaveTextContent('El equipo ficticio no vale')
+    await waitFor(() => expect(screen.getByRole('alert')).toHaveTextContent('El equipo ficticio no vale'))
     await userEvent.click(within(form).getByRole('button', { name: 'Dar de alta' }))
     expect(await screen.findByRole('heading', { name: 'Generador ficticio Z2' })).toBeInTheDocument()
     const k = llamadas(f, 'fn_dato_crear').map((x) => x.a.p_clave)
@@ -313,7 +313,7 @@ describe('Datos maestros', () => {
     let form = await screen.findByRole('form', { name: 'Nuevo equipo' })
     await userEvent.type(within(form).getByLabelText('Modelo'), 'Generador ficticio Z')
     await userEvent.click(within(form).getByRole('button', { name: 'Dar de alta' }))
-    expect(await screen.findByRole('alert')).toHaveTextContent('puede que no se haya guardado')
+    await waitFor(() => expect(screen.getByRole('alert')).toHaveTextContent('puede que no se haya guardado'))
     cleanup()                                           // se recarga la pantalla (el móvil conserva lo guardado)
 
     const { f } = montar('/datos/equipos/nuevo?centro_id=1', { tablas, rpc: crearComoBD(tablas, false) })
@@ -555,7 +555,7 @@ describe('Datos maestros', () => {
       return { data: null, error: { message: 'La corrección no existe o ya está decidida' }, status: 400 }
     } })
     await userEvent.click(within(await screen.findByRole('listitem', { name: 'Propuesta 7' })).getByRole('button', { name: 'Rechazar' }))
-    expect(await screen.findByRole('alert')).toHaveTextContent('ya está decidida')
+    await waitFor(() => expect(screen.getByRole('alert')).toHaveTextContent('ya está decidida'))
     expect(await screen.findByText('No hay propuestas pendientes.')).toBeInTheDocument()
   })
 
@@ -632,7 +632,7 @@ describe('Tipo de cliente y notas del centro (#188)', () => {
     await userEvent.type(within(form).getByLabelText(/Código cliente/), '9001')
     await userEvent.type(within(form).getByLabelText(/Razón social/), 'Cliente ficticio nuevo')
     await userEvent.click(within(form).getByRole('button', { name: 'Dar de alta' }))
-    expect(await screen.findByRole('alert')).toHaveTextContent('«Particular o Empresa» es obligatorio.')
+    await waitFor(() => expect(screen.getByRole('alert')).toHaveTextContent('«Particular o Empresa» es obligatorio.'))
     expect(llamadas(f, 'fn_dato_crear')).toHaveLength(0)
     await userEvent.selectOptions(within(form).getByLabelText(/Particular o Empresa/), 'EMPRESA')
     await userEvent.click(within(form).getByRole('button', { name: 'Dar de alta' }))
@@ -792,7 +792,7 @@ describe('#315 · Editar plan: trabajos del plan (solo lectura)', () => {
       t === 'trabajos' ? consultaFalsa([], 'Fallo ficticio de lectura') : desde(t)
     render(<MemoryRouter initialEntries={['/datos/planes/9001-01-01']}><App config={configOk} cliente={f.cliente} almacen={new AlmacenMemoria()} /></MemoryRouter>)
     const bloque = await screen.findByRole('region', { name: 'Trabajos del plan' })
-    expect(await within(bloque).findByRole('alert')).toHaveTextContent('No se han podido leer los trabajos')
+    await waitFor(() => expect(within(bloque).getByRole('alert')).toHaveTextContent('No se han podido leer los trabajos'))
     expect(within(bloque).queryByText('Este plan no tiene trabajos.')).toBeNull()
     expect(within(bloque).getByRole('button', { name: 'Reintentar' })).toBeVisible()
   })
@@ -870,6 +870,30 @@ describe('PC-Q · fichas de cliente y centro', () => {
     await userEvent.selectOptions(orden, 'zona')
     expect(filas().map((f) => f[2])).toEqual(['99.01', '99.02', '99.10'])          // 99.10 después de 99.02
     expect(screen.queryByRole('link', { name: 'Nuevo centro' })).toBeNull()         // oficina: sin alta
+    // P2 de R-049: cada teléfono es un enlace tel: (solo cifras y «+» en el enlace; el texto, tal cual).
+    const fila01 = within(tabla).getAllByRole('row').find((r) => r.textContent!.includes('9001-01'))!
+    expect(within(fila01).getByRole('link', { name: '000000001' })).toHaveAttribute('href', 'tel:000000001')
+    expect(within(fila01).getByRole('link', { name: '000000004' })).toHaveAttribute('href', 'tel:000000004')
+  })
+
+  it('P2 de R-049: el enlace tel: deja solo cifras y un «+» inicial', async () => {
+    const { hrefTelefono } = await import('./DatoFicha')
+    expect(hrefTelefono('+00 000 00 00 01')).toBe('tel:+00000000001')
+    expect(hrefTelefono('000-000.001 (ext)')).toBe('tel:000000001')
+    expect(hrefTelefono('000+000')).toBe('tel:000000')
+  })
+
+  it('P2 de R-049: a igualdad de nombre, población o zona, desempata el número de centro', async () => {
+    const { ordenarCentros } = await import('./DatoFicha')
+    const c = (id: number, numero: string, nombre: string | null, poblacion: string | null, zona: string | null) =>
+      ({ id, numero, nombre, poblacion, zona_codigo: zona })
+    const filas = [c(1, '10', 'Igual', 'Igual', '99.01'), c(2, '02', 'Igual', 'Igual', '99.01'), c(3, '09', 'Igual', 'Igual', '99.01')]
+    for (const orden of ['nombre', 'poblacion', 'zona'] as const) {
+      expect(ordenarCentros(filas, orden).map((f) => f.numero)).toEqual(['02', '09', '10'])
+    }
+    // Sin dato (vacíos al final), también por número entre ellos.
+    const vacios = [c(4, '05', null, null, null), c(5, '01', 'A', 'A', '99.01'), c(6, '03', null, null, null)]
+    expect(ordenarCentros(vacios, 'poblacion').map((f) => f.numero)).toEqual(['01', '03', '05'])
   })
 
   it('ficha del centro: enlace «← Cliente» a la ficha de su cliente', async () => {

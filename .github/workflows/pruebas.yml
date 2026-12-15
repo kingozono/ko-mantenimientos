@@ -23,9 +23,11 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+      # Versión fija (P2 del revisor en R-000 del 15/12, 22:07): con «latest» la acción consulta antes la última
+      # versión publicada y, si GitHub limita las consultas, falla sin llegar a ejecutar las pruebas.
       - uses: supabase/setup-cli@v1
         with:
-          version: latest
+          version: 3.6.0
       # Postgres local y temporal: Actions no recibe credenciales de ningún proyecto de Supabase.
       - name: Arrancar Supabase local
         run: supabase db start

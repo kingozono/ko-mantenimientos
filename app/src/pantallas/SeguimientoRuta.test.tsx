@@ -1,4 +1,4 @@
-// Seguimiento de rutas de hoy (PC, solo Administración), con datos ficticios (planes 9001-xx-xx).
+// Seguimiento de rutas de hoy (PC, Administración y Oficina), con datos ficticios (planes 9001-xx-xx).
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { render, screen, within } from '@testing-library/react'
 import { MemoryRouter } from 'react-router-dom'
@@ -81,14 +81,15 @@ describe('Seguimiento de hoy (PC)', () => {
     expect(screen.getByText(/No muestra su ubicación/)).toBeInTheDocument()
   })
 
-  it('Oficina también lo ve (decisión del administrador, 15/12); el técnico no', async () => {
+  it('Oficina también lo ve (decisión del administrador, 15/12)', async () => {
     montar('oficina')
     expect(await screen.findByRole('article', { name: 'Seguimiento de Técnico A ficticio' })).toBeInTheDocument()
   })
 
   it('el técnico no lo ve', async () => {
     montar('tecnico')
-    expect(await screen.findByRole('heading', { name: 'Solo para Administración' })).toBeInTheDocument()
+    expect(await screen.findByRole('heading', { name: 'Solo para Administración y Oficina' })).toBeInTheDocument()
+    expect(screen.getByText('Esta pantalla es de Administración y de la Oficina.')).toBeInTheDocument()
     expect(screen.queryByRole('article')).not.toBeInTheDocument()
   })
 

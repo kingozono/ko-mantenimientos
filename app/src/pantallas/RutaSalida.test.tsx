@@ -54,8 +54,8 @@ describe('Ruta con Google', () => {
     expect(JSON.stringify(body)).not.toMatch(/Nota interna|Cliente ficticio|9001-/)
     expect(screen.getByRole('link', { name: 'Preparar pedidos de esta salida (3)' })).toHaveAttribute('href',
       `/pedidos/preparar?planes=${encodeURIComponent('9001-01-01,9001-02-01,9001-03-01')}`)
-    // La dirección de salida se recuerda en este dispositivo.
-    expect(localStorage.getItem('ko-mto-ruta-origen')).toBe(TALLER)
+    // PC-R: una dirección cambiada vale solo para esta salida; no se recuerda.
+    expect(localStorage.getItem('ko-mto-ruta-origen')).toBeNull()
   })
 
   it('sin Google: aviso con el motivo, orden de la salida y «Abrir en Google Maps»; nunca como resultado de Google', async () => {
@@ -171,5 +171,36 @@ describe('Ruta con Google', () => {
     expect(textoDuracion(null)).toBeNull()
     expect(textoDistancia(63240)).toBe('63,2 km')
     expect(textoDistancia(800)).toBe('0,8 km')
+  })
+})
+
+describe('PC-R · salida y vuelta por defecto en el taller', () => {
+  it('cada salida empieza en la dirección pública del taller; sin «Vuelta a», vuelve al taller', async () => {
+    const { DIRECCION_TALLER } = await import('../lib/direccionTaller')
+    const { motivoDireccionNoValida } = await import('../lib/rutaGoogle')
+    expect(motivoDireccionNoValida(DIRECCION_TALLER)).toBeNull()   // pasa los filtros de teléfono, NIF y e-mail
+    localStorage.setItem('ko-mto-ruta-origen', 'Calle Antigua Ficticia 1, 00001 Municipio ficticio')   // lo que recordaba antes
+    const { f } = montar({ funciones: async () => ({ data: { origen: 'SIN_GOOGLE', motivo: 'x', orden: ['1', '2', '3'] }, error: null }) })
+    expect(await screen.findByLabelText('Salida desde')).toHaveValue(DIRECCION_TALLER)
+    expect(screen.getByLabelText('Vuelta a (si no es la misma)')).toHaveValue('')
+    expect(screen.getByText('Vacío: vuelve al taller.')).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Salir desde el taller' })).toBeNull()
+    await userEvent.click(screen.getByRole('button', { name: /^Ordenar \d+ parada/ }))
+    await screen.findByText(/x/)
+    const [, { body }] = f.functions.invoke.mock.calls[0] as [string, { body: Record<string, unknown> }]
+    expect(body.origen).toBe(DIRECCION_TALLER)
+    expect(body).not.toHaveProperty('destino')
+  })
+
+  it('se puede cambiar para esta salida y volver al taller con un clic; no se recuerda para la siguiente', async () => {
+    const { DIRECCION_TALLER } = await import('../lib/direccionTaller')
+    montar({ funciones: async () => ({ data: { origen: 'SIN_GOOGLE', motivo: 'x', orden: ['1', '2', '3'] }, error: null }) })
+    const campo = await screen.findByLabelText('Salida desde')
+    await userEvent.clear(campo); await userEvent.type(campo, TALLER)
+    expect(screen.getByText('Vacío: vuelve a la dirección de salida.')).toBeInTheDocument()
+    await userEvent.click(screen.getByRole('button', { name: /^Ordenar \d+ parada/ }))
+    await userEvent.click(screen.getByRole('button', { name: 'Salir desde el taller' }))
+    expect(campo).toHaveValue(DIRECCION_TALLER)
+    expect(localStorage.getItem('ko-mto-ruta-origen')).toBeNull()
   })
 })

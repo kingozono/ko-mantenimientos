@@ -150,6 +150,41 @@ export function RutaDia({ cliente, usuarioId, tecnico = '', etiqueta = 'Tu ruta'
   }
   // F1 (#310): una parada cancelada por la oficina no es una visita vigente: ni activa, ni aplazada, ni se puede registrar.
   const cancelada = (p: Parada) => p.cancelada_en != null
+  // P2 de #441 (revisor): lo anotado en este móvil desde una parada que la oficina canceló después no se oculta, sea cual sea
+  // su estado: sin enviar, ya registrada por el servidor (consta hecho aunque esté cancelada), en conflicto o rechazada.
+  // Operaciones que NO llevan parada_id pero se registran desde una parada concreta, según su acción:
+  //  · Mantenimiento en el centro: «Hecho» (trabajo_equipo_terminar), resultado y «No realizado».
+  //  · Entrega: el resultado (se registra desde Entrega). La recogida, el presupuesto y la reparación no tienen ninguna.
+  // El «Hecho» de Taller y de Equipos NO se relaciona: no lleva trabajo_id ni parada, no se sabe de qué parada viene.
+  // Se relacionan por trabajo y fecha de la ruta, y solo si ninguna otra parada VIGENTE es de ese mismo trabajo (si la hubiera,
+  // no se sabe a cuál de las dos pertenece y no se afirma nada). Si varias paradas CANCELADAS son del mismo trabajo y de la misma
+  // acción, la anotación se atribuye solo a la primera de la ruta: avisar en todas contaría la misma anotación varias veces.
+  // Límite conocido: sin trabajo_id en la parada solo se conocen los trabajos ABIERTOS del plan (lib/ruta); si el trabajo ya se
+  // cerró, no hay forma de relacionar la anotación sin leer también los cerrados (fuera de este PR) y el aviso no sale.
+  const SIN_PARADA: Partial<Record<Accion, readonly string[]>> = {
+    MANTENIMIENTO_CENTRO: ['trabajo_equipo_terminar', 'trabajo_registrar_resultado', 'trabajo_no_realizado'],
+    ENTREGA: ['trabajo_registrar_resultado'],
+  }
+  const trabajosDe = (p: Parada) => p.trabajo_id != null ? [p.trabajo_id] : (p.trabajos ?? []).map((t) => t.id)
+  // Una anotación sin parada_id avisa en UNA sola tarjeta cancelada (si avisara en varias contaría la misma anotación varias veces):
+  // entre las canceladas cuya acción admite esa operación y que son de ese trabajo, y siempre que ninguna otra parada VIGENTE sea de
+  // ese trabajo, gana la que tiene ese trabajo enlazado (trabajo_id) y, si ninguna lo tiene, la primera de la ruta. Esto vale también
+  // entre acciones distintas (p. ej. una de Centro y otra de Entrega del mismo trabajo reciben el mismo resultado: avisa solo una).
+  const paradaDeLaAnotacion = (x: { operacion: string; args: Record<string, unknown> }): Parada | undefined => {
+    const t = Number(x.args.trabajo_id)
+    if (x.args.fecha !== ruta.fecha || ruta.paradas.some((q) => !cancelada(q) && trabajosDe(q).includes(t))) return undefined
+    const candidatas = ruta.paradas.filter((q) => cancelada(q) && (SIN_PARADA[q.accion] ?? []).includes(x.operacion) && trabajosDe(q).includes(t))
+    return candidatas.find((q) => q.trabajo_id === t) ?? candidatas[0]
+  }
+  const anotadasDeParada = (p: Parada) => anotaciones.filter((x) => Number(x.args.parada_id) === p.id || paradaDeLaAnotacion(x)?.id === p.id)
+  const avisoCancelada = (p: Parada): string | null => {
+    const e = new Set(anotadasDeParada(p).map((x) => x.estado))
+    if (e.has('PENDIENTE')) return 'Tienes algo anotado sin enviar en esta parada.'
+    if (e.has('REGISTRADA')) return 'Consta algo anotado y enviado en esta parada aunque la oficina la haya cancelado.'
+    if (e.has('CONFLICTO')) return 'Hay algo anotado en esta parada que quedó en conflicto con la oficina.'
+    if (e.has('RECHAZADA')) return 'Algo anotado en esta parada fue rechazado.'
+    return null
+  }
   const activas = ruta.paradas.filter((p) => !cancelada(p) && !aplazadaEfectiva(p))
   const aplazadas = ruta.paradas.filter((p) => !cancelada(p) && aplazadaEfectiva(p))
   const canceladas = ruta.paradas.filter(cancelada)
@@ -214,6 +249,9 @@ export function RutaDia({ cliente, usuarioId, tecnico = '', etiqueta = 'Tu ruta'
                   {p.comentario_tecnico && <div className="parada-comentario"><strong>Comentario:</strong> {p.comentario_tecnico}</div>}
                   {p.notas && <div className="parada-notas">{p.notas}</div>}
                   {lineaAplazamiento(p) && <div className="parada-aplazada">{lineaAplazamiento(p)}</div>}
+                  {esCancelada && avisoCancelada(p) && (
+                    <p className="aviso-linea" role="status">{avisoCancelada(p)} <Link to="/anotaciones">Ver anotaciones</Link> y avisa a la oficina.</p>
+                  )}
                   {(() => {
                     // Posponer (#235): anotado en este móvil (también sin conexión) y aún no reflejado en la ruta leída.
                     const a = anotacionPosponer(p.id)

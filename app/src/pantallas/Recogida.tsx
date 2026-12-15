@@ -6,6 +6,8 @@ import type { SupabaseClient } from '@supabase/supabase-js'
 import { CampoSerie } from '../componentes/CampoSerie'
 import { esPegatina, serieAEnviar, textoSerie } from '../lib/pegatina'
 import { useCola } from '../lib/cola/ProveedorCola'
+import { textoParadaCancelada, useParadaCancelada } from '../lib/paradaCancelada'
+import { SaltoTrasConfirmar } from '../componentes/SiguienteParada'
 import { TEXTO_ESTADO, type Anotacion } from '../lib/cola/tipos'
 import { haceDeTecnico, useSesion } from '../lib/sesion'
 import { hoyEnEspana } from '../lib/salidas'
@@ -64,6 +66,7 @@ function PantallaRecogida({ cliente, trabajoId, usuarioId, soloRecibir = false }
 }) {
   const [params] = useSearchParams()
   const paradaId = Number(params.get('parada')) || null   // #310: visita de la ruta desde la que se entra
+  const paradaCancelada = useParadaCancelada(cliente, usuarioId, paradaId)   // F1: la oficina la canceló
   const { anotaciones, anotar, anotarJustificante } = useCola()
   const firmaDisponible = useFirmaDisponible(cliente)   // #322: sin servidor compatible no se ofrece la firma
   const [firmando, setFirmando] = useState(false)
@@ -75,6 +78,7 @@ function PantallaRecogida({ cliente, trabajoId, usuarioId, soloRecibir = false }
     seleccion?: { fila: number; cantidad: number; equipo: number | null }[] } | null>(null)
   const [estado, setEstado] = useState<Estado>({ tipo: 'cargando' })
   const [aviso, setAviso] = useState<string | null>(null)
+  const [saltoOk, setSaltoOk] = useState(false)   // #301: solo tras confirmar la recogida (no al identificar, recibir, etc.)
   const [error, setError] = useState<string | null>(null)
   const [modelo, setModelo] = useState('')
   const [serie, setSerie] = useState('')
@@ -214,13 +218,15 @@ function PantallaRecogida({ cliente, trabajoId, usuarioId, soloRecibir = false }
   const faltaFila = bloques.length > 1 && filaIdentificar == null
   const etiqueta = trabajo ? `${trabajo.plan_id} · trabajo ${trabajoId}` : `trabajo ${trabajoId}`
 
-  async function hacer(f: () => Promise<unknown>, ok: string) {
+  async function hacer(f: () => Promise<unknown>, ok: string, salto = false) {
     setOcupado(true)
     setError(null)
     setAviso(null)
+    setSaltoOk(false)
     try {
       await f()
       setAviso(ok)
+      if (salto) setSaltoOk(true)
     } catch (e) {
       setError((e as Error).message)
     } finally {
@@ -242,6 +248,7 @@ function PantallaRecogida({ cliente, trabajoId, usuarioId, soloRecibir = false }
   const recoger = () => hacer(
     () => anotar('trabajo_recoger', { trabajo_id: trabajoId, fecha: hoyEnEspana(), ...seleccionRecogida, ...conParada }, `Recogida · ${etiqueta}`),
     'Recogida anotada. Se envía sola en cuanto haya cobertura.',
+    true,
   )
 
   // Justificante (#320): lo que ve el cliente al firmar. Los identificados (también los anotados ahora en este
@@ -284,7 +291,7 @@ function PantallaRecogida({ cliente, trabajoId, usuarioId, soloRecibir = false }
       await anotarJustificante({ ...datos, motivo, vistos: foto.lineas, texto: textoAcreditado('Justificante de recogida', foto.texto) }, firma, `Justificante de recogida (${firma ? 'firmado' : 'sin firma'}) · ${etiqueta}`)
     } catch (e) { throw new Error(textoFalloJustificante('RECOGIDA', e)) }
     quitarPendiente(op)
-  }, `Recogida anotada${firma ? ' con la firma del cliente' : ' sin firma'}. Se envía sola en cuanto haya cobertura.`)
+  }, `Recogida anotada${firma ? ' con la firma del cliente' : ' sin firma'}. Se envía sola en cuanto haya cobertura.`, true)
 
   // Lo ya elegido en este móvil y aún no reflejado no se vuelve a ofrecer.
   const elegidos = new Set(identificaciones.filter((a) => a.estado !== 'RECHAZADA' && a.estado !== 'CONFLICTO' && a.args.equipo_id != null)
@@ -355,6 +362,7 @@ function PantallaRecogida({ cliente, trabajoId, usuarioId, soloRecibir = false }
         </p>
       )}
       {aviso && <p className="aviso-linea" role="status">{aviso}</p>}
+      {saltoOk && <SaltoTrasConfirmar usuarioId={usuarioId} confirmadaId={paradaId} anotaciones={anotaciones} />}
       {error && <p className="error" role="alert">{error}</p>}
 
       {trabajo && (
@@ -430,6 +438,7 @@ function PantallaRecogida({ cliente, trabajoId, usuarioId, soloRecibir = false }
             </ul>
           )}
           {trabajo.estado !== 'ABIERTO' && <p className="error">El trabajo está {trabajo.estado.toLowerCase()}: no admite anotaciones.</p>}
+          {paradaCancelada && <p className="error" role="alert">{textoParadaCancelada('no se puede registrar la recogida')}</p>}
         </div>
       )}
 
@@ -531,7 +540,7 @@ function PantallaRecogida({ cliente, trabajoId, usuarioId, soloRecibir = false }
               </div>
             )}
             <FirmaCliente key={foto.vez} titulo="Justificante de recogida" lineas={foto.lineas} cantidad={foto.unidades}
-              botonConfirmar="Confirmar recogida" desactivado={ocupado}
+              botonConfirmar="Confirmar recogida" desactivado={ocupado || paradaCancelada}
               texto={foto.texto}
               alConfirmar={recogerConJustificante} alCancelar={() => { setFirmando(false); setFoto(null) }} />
           </>
@@ -540,7 +549,7 @@ function PantallaRecogida({ cliente, trabajoId, usuarioId, soloRecibir = false }
         ) : trabajo && yaRecogido(trabajo) ? (
           <p>Ya está recogido.</p>
         ) : (
-          <button className="boton-grande" disabled={ocupado || (trabajo != null && trabajo.estado !== 'ABIERTO')}
+          <button className="boton-grande" disabled={ocupado || paradaCancelada || (trabajo != null && trabajo.estado !== 'ABIERTO')}
                   onClick={() => { if (trabajo && firmaDisponible) { fijarFoto(); setFirmando(true) } else void recoger() }}>Registrar recogida</button>
         )}
       </div>

@@ -1,23 +1,26 @@
 // Mantenimiento en el centro (#245) con datos ficticios.
-import { describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it } from 'vitest'
 import { render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { MemoryRouter } from 'react-router-dom'
+import { MemoryRouter, useNavigate } from 'react-router-dom'
 import { App } from '../App'
 import { AlmacenMemoria } from '../lib/cola/almacen'
 import type { Anotacion } from '../lib/cola/tipos'
 import { clienteFalso } from '../pruebas/clienteFalso'
 import { tablasEntrega } from '../pruebas/entregaFicticia'
+import { guardarRutaConCancelada, retrasarParadas } from '../pruebas/paradaTardia'
+import { hoyEnEspana } from '../lib/ruta'
 
 const configOk = { ok: true as const, url: 'https://ejemplo.supabase.co', clave: 'sb_publishable_ficticia' }
 const sinRed = { data: null, error: { message: 'TypeError: Failed to fetch' }, status: 0 }
 const FECHA = expect.stringMatching(/^\d{4}-\d{2}-\d{2}$/)
 
 function montar(trabajo: number, ruta = `/trabajos/${trabajo}/centro`, rol = 'tecnico', sinFilas = false, sinMigracion = false, almacen = new AlmacenMemoria(),
-  lugar: 'CENTRO' | 'TALLER' = 'CENTRO', tipo: 'MANTENIMIENTO' | 'REPARACION' = 'MANTENIMIENTO') {
+  lugar: 'CENTRO' | 'TALLER' = 'CENTRO', tipo: 'MANTENIMIENTO' | 'REPARACION' = 'MANTENIMIENTO', paradas?: Record<string, unknown>[], antes?: (cliente: unknown) => void, extra?: React.ReactElement) {
   const tablas = tablasEntrega() as ReturnType<typeof tablasEntrega> & { trabajos?: Record<string, unknown>[] }
   // Mantenimientos en el centro, salvo que la prueba diga otra cosa (#245: solo ese flujo).
   tablas.trabajos = [71, 72, 73, 74].map((id) => ({ id, donde_se_hace: lugar }))
+  if (paradas) (tablas as Record<string, unknown>).paradas = paradas
   for (const p of tablas.v_trabajos_progreso) p.tipo = tipo
   // 71: dos equipos sin hacer (el 3 y el 2, que se pone en el cliente).
   ;(tablas.trabajo_equipos.find((f) => f.id === 2) as Record<string, unknown>).situacion = 'EN_CLIENTE'
@@ -28,7 +31,8 @@ function montar(trabajo: number, ruta = `/trabajos/${trabajo}/centro`, rol = 'te
       ? { data: null, error: { code: 'PGRST202', message: 'No se encontró la función' }, status: 404 }
       : { data: true, error: null, status: 200 }
   } })
-  render(<MemoryRouter initialEntries={[ruta]}><App config={configOk} cliente={f.cliente} almacen={almacen} /></MemoryRouter>)
+  antes?.(f.cliente)
+  render(<MemoryRouter initialEntries={[ruta]}><App config={configOk} cliente={f.cliente} almacen={almacen} />{extra}</MemoryRouter>)
   return almacen
 }
 const anotadas = async (a: AlmacenMemoria) => (await a.todas()).map((x) => [x.operacion, x.args])
@@ -133,5 +137,72 @@ describe('Mantenimiento en el centro (#245)', () => {
   it('la oficina no la usa', async () => {
     montar(71, '/trabajos/71/centro', 'oficina')
     expect(await screen.findByRole('heading', { name: 'Solo para el técnico' })).toBeInTheDocument()
+  })
+})
+
+// F1 (P2-4 de #450): la misma comprobación en «Mantenimiento en el centro» (?parada=). Es un bloqueo de la app: el servidor no lo exige.
+describe('Mantenimiento en el centro · parada cancelada por la oficina (F1c)', () => {
+  afterEach(() => { localStorage.clear() })
+  const TEC = '00000000-0000-4000-8000-000000000001'
+  const sinEscribir = () => {
+    expect(screen.queryByRole('button', { name: /^Hecho/ })).toBeNull()
+    expect(screen.queryByRole('button', { name: /Todo hecho/ })).toBeNull()
+    expect(screen.getByRole('button', { name: /Anotar servicio parcial|Dar el servicio por realizado|Registrar resultado/ })).toBeDisabled()
+    expect(screen.getByRole('button', { name: 'No realizado' })).toBeDisabled()
+  }
+
+  it('según la base: aviso y ninguna acción que escriba; nada en la cola', async () => {
+    const almacen = montar(71, '/trabajos/71/centro?parada=53', 'tecnico', false, false, new AlmacenMemoria(), 'CENTRO', 'MANTENIMIENTO',
+      [{ id: 53, cancelada_en: '2026-12-15T08:00:00Z' }])
+    expect(await screen.findByRole('alert')).toHaveTextContent('La oficina ha cancelado esta parada')
+    expect(screen.getByRole('alert')).toHaveTextContent('Desde aquí no se pueden registrar los equipos, el resultado ni «No realizado» de este mantenimiento.')
+    sinEscribir()
+    expect(await anotadas(almacen)).toEqual([])
+  })
+
+  it('F1d (1): con el formulario de «No realizado» ya abierto, si llega tarde la cancelación se cierra y no entra nada en la cola', async () => {
+    let soltar!: (c: string | null) => Promise<void>
+    const almacen = montar(71, '/trabajos/71/centro?parada=53', 'tecnico', false, false, new AlmacenMemoria(), 'CENTRO', 'MANTENIMIENTO', undefined,
+      (cliente) => { soltar = retrasarParadas(cliente, 53) })
+    await userEvent.click(await screen.findByRole('button', { name: 'No realizado' }))
+    const form = screen.getByRole('form', { name: 'No realizado' })
+    await userEvent.click(within(form).getByRole('radio', { name: 'Centro cerrado' }))
+    await soltar('2026-12-15T08:00:00Z')                       // la cancelación llega con el formulario abierto
+    expect(await screen.findByRole('alert')).toHaveTextContent('La oficina ha cancelado esta parada')
+    expect(screen.queryByRole('form', { name: 'No realizado' })).toBeNull()
+    expect(screen.getByRole('button', { name: 'No realizado' })).toBeDisabled()
+    expect(await anotadas(almacen)).toEqual([])                // ni trabajo_no_realizado ni parada_posponer
+  })
+
+  it('F1e (5): el formulario de «No realizado» abierto para una parada no pasa a la siguiente al cambiar ?parada=', async () => {
+    function Ir() { const ir = useNavigate(); return <button onClick={() => ir('/trabajos/71/centro?parada=54')}>ir a la otra parada</button> }
+    montar(71, '/trabajos/71/centro?parada=53', 'tecnico', false, false, new AlmacenMemoria(), 'CENTRO', 'MANTENIMIENTO',
+      [{ id: 53, cancelada_en: null }, { id: 54, cancelada_en: null }], undefined, <Ir />)
+    await userEvent.click(await screen.findByRole('button', { name: 'No realizado' }))
+    expect(screen.getByRole('form', { name: 'No realizado' })).toBeInTheDocument()
+    await userEvent.click(screen.getByRole('button', { name: 'ir a la otra parada' }))
+    await waitFor(() => expect(screen.queryByRole('form', { name: 'No realizado' })).toBeNull())
+    expect(screen.getByRole('button', { name: 'No realizado' })).toBeEnabled()
+  })
+
+  it('solo según la copia de la ruta guardada en el móvil (la base no dice nada): lo mismo', async () => {
+    guardarRutaConCancelada(TEC, hoyEnEspana(), { id: 53, accion: 'MANTENIMIENTO_CENTRO', trabajo_id: 71, cancelada_en: '2026-12-15T08:00:00Z' })
+    const almacen = montar(71, '/trabajos/71/centro?parada=53')
+    expect(await screen.findByRole('alert')).toHaveTextContent('La oficina ha cancelado esta parada')
+    sinEscribir()
+    expect(await anotadas(almacen)).toEqual([])
+  })
+
+  it('parada vigente: todo sigue como antes y sin aviso', async () => {
+    montar(71, '/trabajos/71/centro?parada=53', 'tecnico', false, false, new AlmacenMemoria(), 'CENTRO', 'MANTENIMIENTO', [{ id: 53, cancelada_en: null }])
+    expect(await screen.findByRole('button', { name: 'Todo hecho (2)' })).toBeEnabled()
+    expect(screen.getByRole('button', { name: 'No realizado' })).toBeEnabled()
+    expect(screen.queryByText(/La oficina ha cancelado esta parada/)).toBeNull()
+  })
+
+  it('sin ?parada= (se entra por el trabajo) no se comprueba ninguna parada', async () => {
+    montar(71)
+    expect(await screen.findByRole('button', { name: 'Todo hecho (2)' })).toBeEnabled()
+    expect(screen.queryByText(/La oficina ha cancelado esta parada/)).toBeNull()
   })
 })

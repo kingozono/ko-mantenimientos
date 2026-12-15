@@ -13,6 +13,7 @@ import { JustificantesTrabajo } from '../componentes/JustificantesTrabajo'
 import { RecuperarJustificante } from '../componentes/RecuperarJustificante'
 import { marcarPendiente, quitarPendiente, textoFalloJustificante } from '../lib/cola/justificantePendiente'
 import { useCola } from '../lib/cola/ProveedorCola'
+import { TEXTO_PARADA_CANCELADA, useParadaCancelada } from '../lib/paradaCancelada'
 import { TEXTO_ESTADO, type Anotacion } from '../lib/cola/tipos'
 import { haceDeTecnico, useSesion } from '../lib/sesion'
 import { hoyEnEspana } from '../lib/salidas'
@@ -61,6 +62,7 @@ function PantallaEntrega({ cliente, trabajoId, usuarioId, soloEntregar = false, 
 }) {
   const [params] = useSearchParams()
   const paradaId = Number(params.get('parada')) || null   // #310: visita de la ruta desde la que se entra
+  const paradaCancelada = useParadaCancelada(cliente, usuarioId, paradaId)   // F1: la oficina la canceló
   const { anotaciones, anotar, anotarJustificante } = useCola()
   const firmaDisponible = useFirmaDisponible(cliente)   // #322: sin servidor compatible no se ofrece la firma
   const [firmando, setFirmando] = useState(false)
@@ -236,6 +238,7 @@ function PantallaEntrega({ cliente, trabajoId, usuarioId, soloEntregar = false, 
         <p key={a.clave} className="error pequeno">No se aplicó «{a.descripcion.split(' · ')[0]}»: {a.ultimo_error}</p>
       ))}
       {trabajo && !abierto && <p className="error">El trabajo está {trabajo.estado.toLowerCase()}: no admite anotaciones.</p>}
+      {paradaCancelada && <p className="error" role="alert">{TEXTO_PARADA_CANCELADA}</p>}
 
       <div className="bloque">
         <h2>Equipos</h2>
@@ -292,11 +295,11 @@ function PantallaEntrega({ cliente, trabajoId, usuarioId, soloEntregar = false, 
             {selCambiada && <p className="error" role="alert">Algún equipo de los que se enseñaron ha cambiado de situación. Cancela y vuelve a preparar la entrega.</p>}
             <FirmaCliente titulo="Justificante de entrega" cantidad={firmaSel.reduce((s, f) => s + f.cantidad, 0)}
               lineas={firmaSel.map((f) => ({ texto: nombreFilaEntrega(f), cantidad: 1, equipo_id: f.equipo_id }))}
-              botonConfirmar="Confirmar entrega" desactivado={ocupado || !abierto || !!errorFecha || selCambiada}
+              botonConfirmar="Confirmar entrega" desactivado={ocupado || !abierto || paradaCancelada || !!errorFecha || selCambiada}
               alConfirmar={entregarConJustificante} alCancelar={() => setFirmando(false)} />
             </>
           ) : (
-          <button className="boton-grande" disabled={ocupado || !abierto || aEntregar.length === 0 || !!errorFecha}
+          <button className="boton-grande" disabled={ocupado || !abierto || paradaCancelada || aEntregar.length === 0 || !!errorFecha}
                   onClick={() => { if (firmaDisponible) { setFirmaSel(aEntregar); setFirmando(true) } else void entregarSinJustificante() }}>
             {`Entregar ${aEntregar.reduce((s, f) => s + f.cantidad, 0)} de ${terminadas.reduce((s, f) => s + f.cantidad, 0)}`}
           </button>
@@ -342,7 +345,7 @@ function PantallaEntrega({ cliente, trabajoId, usuarioId, soloEntregar = false, 
                 <>
                   <p className="suave pequeno" data-testid="efecto-resultado">{t.linea}</p>
                   <div className="botones">
-                    <button type="submit" className="boton-grande" disabled={ocupado || !abierto || (sinCantidad && !completo)}>{t.boton}</button>
+                    <button type="submit" className="boton-grande" disabled={ocupado || !abierto || paradaCancelada || (sinCantidad && !completo)}>{t.boton}</button>
                   </div>
                 </>
               )

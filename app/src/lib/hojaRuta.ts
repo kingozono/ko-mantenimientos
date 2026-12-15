@@ -79,7 +79,7 @@ export function modeloHoja(ruta: Ruta, tecnico: string, copia: boolean, ahora = 
       ? `Sin conexión: copia guardada a las ${hhmm(ruta.leida_en)}. Puede no estar al día.`
       : `Sacada de la app el ${ddmmaaaa(ahora)} a las ${hhmm(ahora.toISOString())}.`,
     resumen: (activas.length === 1 ? '1 parada' : `${activas.length} paradas`) + (aplazadas ? ` (y ${aplazadas} aplazada${aplazadas > 1 ? 's' : ''})` : '') +
-      (canceladas ? ` · ${canceladas} cancelada${canceladas > 1 ? 's' : ''} por la oficina (no se hacen)` : ''),
+      (canceladas ? ` · ${canceladas === 1 ? '1 cancelada por la oficina (no se hace)' : `${canceladas} canceladas por la oficina (no se hacen)`}` : ''),
     paradas: [...activas, ...vigentes.filter(aplazadaEfectiva)].map((p, i) => ({
       numero: i < activas.length ? i + 1 : null,
       accion: ACCION_HOJA[p.accion],

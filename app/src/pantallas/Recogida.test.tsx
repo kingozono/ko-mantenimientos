@@ -13,10 +13,10 @@ const configOk = { ok: true as const, url: 'https://ejemplo.supabase.co', clave:
 const TECNICO = '00000000-0000-4000-8000-000000000001'
 const sinRed = { data: null, error: { message: 'TypeError: Failed to fetch' }, status: 0 }
 
-function montar(trabajo: number, opciones: { rol?: string; sinRed?: boolean; servidorAnterior?: boolean; query?: string } = {}) {
+function montar(trabajo: number, opciones: { rol?: string; sinRed?: boolean; servidorAnterior?: boolean; query?: string; tablas?: ReturnType<typeof tablasRecogida> } = {}) {
   const almacen = new AlmacenMemoria()
   const f = clienteFalso({
-    sesionInicial: true, tablas: tablasRecogida(), sinRed: opciones.sinRed,
+    sesionInicial: true, tablas: opciones.tablas ?? tablasRecogida(), sinRed: opciones.sinRed,
     perfil: { nombre: 'Técnico ficticio', rol: opciones.rol ?? 'tecnico', activo: true },
     rpc: async (fn) => {
       if (fn !== 'fn_capacidad_trabajo_recibir' || opciones.sinRed) return sinRed
@@ -55,6 +55,24 @@ async function ops(al: { todas: () => Promise<import('../lib/cola/tipos').Anotac
 }
 
 describe('Recogida', () => {
+  // F1 (#310, P2 de la autorrevisión de #441): una parada que la oficina canceló no se registra por enlace directo.
+  it('?parada= de una parada cancelada por la oficina: aviso, «Registrar recogida» desactivado y nada en la cola', async () => {
+    const tablas = { ...tablasRecogida(), paradas: [{ id: 77, cancelada_en: '2026-12-02T08:00:00Z' }] }
+    const { almacen } = montar(52, { query: '?parada=77', tablas })
+    expect(await screen.findByText('3 equipos previstos, 3 sin identificar')).toBeInTheDocument()
+    expect(await screen.findByRole('alert')).toHaveTextContent('La oficina ha cancelado esta parada')
+    expect(screen.getByRole('button', { name: 'Registrar recogida' })).toBeDisabled()
+    expect(await ops(almacen)).toHaveLength(0)
+  })
+
+  it('?parada= de una parada vigente (con la tabla leída): sin aviso y se puede registrar', async () => {
+    const tablas = { ...tablasRecogida(), paradas: [{ id: 77, cancelada_en: null }] }
+    montar(52, { query: '?parada=77', tablas })
+    await screen.findByText('3 equipos previstos, 3 sin identificar')
+    expect(screen.getByRole('button', { name: 'Registrar recogida' })).toBeEnabled()
+    expect(screen.queryByText(/La oficina ha cancelado esta parada/)).toBeNull()
+  })
+
   it('#310: entrando desde una parada de la ruta, la recogida dice desde qué visita se hizo (parada_id)', async () => {
     const { almacen } = montar(52, { query: '?parada=77' })
     expect(await screen.findByText('3 equipos previstos, 3 sin identificar')).toBeInTheDocument()

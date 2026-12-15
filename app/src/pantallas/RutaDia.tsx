@@ -150,6 +150,8 @@ export function RutaDia({ cliente, usuarioId, tecnico = '', etiqueta = 'Tu ruta'
   }
   // F1 (#310): una parada cancelada por la oficina no es una visita vigente: ni activa, ni aplazada, ni se puede registrar.
   const cancelada = (p: Parada) => p.cancelada_en != null
+  // P2 de #441 (revisor): lo anotado en este móvil desde una parada que la oficina canceló después no se oculta.
+  const anotadoSinEnviar = (p: Parada) => anotaciones.some((x) => Number(x.args.parada_id) === p.id && x.estado === 'PENDIENTE')
   const activas = ruta.paradas.filter((p) => !cancelada(p) && !aplazadaEfectiva(p))
   const aplazadas = ruta.paradas.filter((p) => !cancelada(p) && aplazadaEfectiva(p))
   const canceladas = ruta.paradas.filter(cancelada)
@@ -214,6 +216,9 @@ export function RutaDia({ cliente, usuarioId, tecnico = '', etiqueta = 'Tu ruta'
                   {p.comentario_tecnico && <div className="parada-comentario"><strong>Comentario:</strong> {p.comentario_tecnico}</div>}
                   {p.notas && <div className="parada-notas">{p.notas}</div>}
                   {lineaAplazamiento(p) && <div className="parada-aplazada">{lineaAplazamiento(p)}</div>}
+                  {esCancelada && anotadoSinEnviar(p) && (
+                    <p className="aviso-linea" role="status">Tienes algo anotado sin enviar en esta parada. <Link to="/anotaciones">Ver anotaciones</Link> y avisa a la oficina.</p>
+                  )}
                   {(() => {
                     // Posponer (#235): anotado en este móvil (también sin conexión) y aún no reflejado en la ruta leída.
                     const a = anotacionPosponer(p.id)

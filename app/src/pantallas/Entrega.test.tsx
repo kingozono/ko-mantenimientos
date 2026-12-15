@@ -51,6 +51,24 @@ async function ops(al: { todas: () => Promise<import('../lib/cola/tipos').Anotac
 }
 
 describe('Entrega', () => {
+  // F1 (#310, P2 de la autorrevisión de #441): una parada que la oficina canceló no se registra por enlace directo.
+  it('?parada= de una parada cancelada por la oficina: aviso, sin poder entregar y nada en la cola', async () => {
+    const tablas = { ...tablasEntrega(), paradas: [{ id: 78, cancelada_en: '2026-12-02T08:00:00Z' }] }
+    const { almacen } = montar(71, { query: '?parada=78', tablas })
+    await screen.findByText(/2 terminados · 0 entregados · 1 por terminar/)
+    expect(await screen.findByRole('alert')).toHaveTextContent('La oficina ha cancelado esta parada')
+    expect(screen.getByRole('button', { name: 'Entregar 2 de 2' })).toBeDisabled()
+    expect(await ops(almacen)).toHaveLength(0)
+  })
+
+  it('?parada= de una parada vigente: sin aviso y se puede entregar', async () => {
+    const tablas = { ...tablasEntrega(), paradas: [{ id: 78, cancelada_en: null }] }
+    montar(71, { query: '?parada=78', tablas })
+    await screen.findByText(/2 terminados · 0 entregados · 1 por terminar/)
+    expect(screen.getByRole('button', { name: 'Entregar 2 de 2' })).toBeEnabled()
+    expect(screen.queryByText(/La oficina ha cancelado esta parada/)).toBeNull()
+  })
+
   it.each(['/equipos?situacion=POR_ENTREGAR', '/equipos?vista=tablero'])('oficina entra desde %s y solo registra la entrega', async (ruta) => {
     const terminados = tablasPaneles().v_equipos_situacion.filter((f) => f.situacion === 'TERMINADO' && f.donde_se_hace === 'TALLER')
     const tablas = { ...tablasEntrega(), v_equipos_situacion: terminados.map((f) => ({ ...f, trabajo_id: 71 })) }

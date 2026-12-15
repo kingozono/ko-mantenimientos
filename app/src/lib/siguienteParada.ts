@@ -70,11 +70,6 @@ export function saltoTrasConfirmar(paradas: readonly ParadaSig[], ctx: ContextoS
   return { tipo: 'fin', hechas: n('HECHA'), empezadas: n('EMPEZADA'), aplazadas: n('APLAZADA'), canceladas: n('CANCELADA') }
 }
 
-/** Consultar la ubicación (no es navegar): búsqueda del punto en Google Maps. Solo enlace; no escribe nada. */
-export function enlaceConsulta(direccion: string): string | null {
-  const d = direccion.trim()
-  return d ? `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(d)}` : null
-}
 export { enlaceTelefono }
 
 /** Operación de la cola que corresponde a cada acción: una recogida solo se anota con `trabajo_recoger` y una entrega solo

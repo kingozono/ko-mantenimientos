@@ -39,6 +39,23 @@ export function lineasEquiposTrabajo(e: EquiposDelTrabajo, dondeSeHace: 'TALLER'
   return ORDEN_SITUACION.filter((s) => Number(e[CLAVE[s]]) > 0).map((s) => TEXTO_CENTRO[s](Number(e[CLAVE[s]])))
 }
 
+export type AccionFicha = 'recogida' | 'entrega' | 'centro'
+
+/**
+ * Qué pantallas de trabajo tiene sentido ofrecer desde la ficha, según el trabajo y quién mira (P2 de #409). Son las
+ * reglas que ya aplican esas pantallas; aquí solo se evita enseñar un enlace que acabaría en «Solo para el técnico» o
+ * en «este trabajo no se hace en el centro».
+ *  · Trabajo de taller: Recogida y Entrega (oficina y administración entran en las dos).
+ *  · Mantenimiento en el centro del cliente: Centro, y solo para administración (la oficina no entra en esa pantalla).
+ *  · Lo demás (p. ej. reparación en el centro): ninguna.
+ */
+export function accionesFicha(t: Pick<TrabajoFicha, 'estado' | 'tipo' | 'donde_se_hace'>, rol: string): AccionFicha[] {
+  if (t.estado !== 'ABIERTO') return []
+  if (t.donde_se_hace === 'TALLER') return ['recogida', 'entrega']
+  if (t.tipo === 'MANTENIMIENTO' && rol === 'administracion') return ['centro']
+  return []
+}
+
 /** Texto de «T-00009», «t-9» o «9» → número de trabajo; null si no es un identificador válido (entonces ni se consulta). */
 export function idDeRuta(texto: string): number | null {
   const m = /^(?:t-?)?(\d{1,15})$/i.exec(texto.trim())

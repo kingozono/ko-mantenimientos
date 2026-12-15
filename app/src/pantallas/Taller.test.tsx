@@ -240,6 +240,27 @@ describe('Taller', () => {
       expect(within(f1).getByRole('button', { name: /Mediciones y ajustes/ })).toBeInTheDocument()
     })
 
+    it('ayuda bajo las cifras: si hay equipos de camino, aclara que cuentan en «Por terminar» y no en «Equipos en el taller»; si no hay, no sale', async () => {
+      montar()
+      await screen.findByLabelText('Resumen del taller')
+      expect(screen.getByText(/De los 5 equipos por terminar,\s+1 viene de camino y aún no está en el taller\./)).toBeInTheDocument()
+      cleanup()
+      // Dos de camino: plural.
+      const dos = tablasTaller()
+      dos.trabajo_equipos.find((f) => f.id === 1)!.situacion = 'RECOGIDO'
+      montar({ tablas: dos })
+      await screen.findByLabelText('Resumen del taller')
+      expect(screen.getByText(/De los 5 equipos por terminar,\s+2 vienen de camino y aún no están en el taller\./)).toBeInTheDocument()
+      cleanup()
+      // Ninguno de camino: las dos cifras ya dicen lo mismo y la ayuda sobra.
+      const ninguno = tablasTaller()
+      ninguno.trabajo_equipos.find((f) => f.id === 2)!.situacion = 'EN_TALLER'
+      montar({ tablas: ninguno })
+      await screen.findByLabelText('Resumen del taller')
+      expect(screen.queryByText(/de camino y aún no/)).toBeNull()
+      expect(within(screen.getByLabelText('Resumen del taller')).queryByText('De camino')).toBeNull()
+    })
+
     it('cifras arriba (clientes, centros, equipos en el taller, terminados, por terminar, de camino)', async () => {
       montar()
       const cifras = await screen.findByLabelText('Resumen del taller')

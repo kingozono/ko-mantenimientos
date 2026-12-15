@@ -176,7 +176,7 @@ export function RutaDia({ cliente, usuarioId, tecnico = '', etiqueta = 'Tu ruta'
         <p>No tienes salida para este día.</p>
       ) : (
         <>
-          <p className="suave">{activas.length === 1 ? '1 parada' : `${activas.length} paradas`}{activas.length !== ruta.paradas.length ? ` (y ${ruta.paradas.length - activas.length} aplazada)` : ''}</p>
+          <p className="suave">{activas.length === 1 ? '1 parada' : `${activas.length} paradas`}{activas.length !== ruta.paradas.length ? ` (y ${ruta.paradas.length - activas.length} aplazada${ruta.paradas.length - activas.length > 1 ? 's' : ''})` : ''}</p>
           <ol className="paradas">
             {ordenadas.map((p, i) => {
               const aplazada = aplazadaEfectiva(p)

@@ -178,7 +178,8 @@ function CopiarStorage([string]$carpeta) {
       $fichero = Join-Path (Join-Path $carpeta 'objetos') (Join-Path $d.id ($ruta -replace '/', [System.IO.Path]::DirectorySeparatorChar))
       BajarObjeto $api $d.id $ruta $fichero
       $h = (Get-FileHash -Algorithm SHA256 -Path $fichero).Hash.ToLowerInvariant()
-      $indice.Add("{0}`t{1}`t{2}`t{3}" -f $d.id, $ruta, (Get-Item $fichero).Length, $h)
+      # Entre paréntesis: dentro de .Add( ) las comas separarían argumentos del método, no del -f.
+      $indice.Add(("{0}`t{1}`t{2}`t{3}" -f $d.id, $ruta, (Get-Item $fichero).Length, $h))
       $n++
     }
   }

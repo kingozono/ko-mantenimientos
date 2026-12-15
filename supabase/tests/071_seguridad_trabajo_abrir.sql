@@ -5,7 +5,7 @@
 -- Solo datos ficticios 9001.
 begin;
 create extension if not exists pgtap with schema extensions;
-select plan(16);
+select plan(17);
 
 insert into auth.users (id) values
   ('00000000-0000-0000-0000-0000000071a0'), ('00000000-0000-0000-0000-0000000071a1'),
@@ -126,6 +126,10 @@ update public.trabajos set estado = 'CERRADO', cerrado_en = now() where estado =
 select pg_temp.como('00000000-0000-0000-0000-0000000071a1'); set local role authenticated;
 insert into r values ('inexistente', pg_temp.abrir_ids('c5', '00000000-0000-0000-0000-0000000071a1',
   array[(select id from public.equipos where numero_serie = 'FIC-71-1'), (select max(id) + 1000 from public.equipos)])); reset role;
+update public.trabajos set estado = 'CERRADO', cerrado_en = now() where estado = 'ABIERTO';
+select pg_temp.como('00000000-0000-0000-0000-0000000071a1'); set local role authenticated;
+insert into r values ('vacio', pg_temp.abrir_ids('c6', '00000000-0000-0000-0000-0000000071a1',
+  array[(select id from public.equipos where numero_serie = 'FIC-71-1'), null::bigint])); reset role;
 
 select extensions.alike((select v from r where n = 'mismo_centro'), 'ok:%', '12. un equipo del mismo centro que no está en plan_equipos se acepta');
 select extensions.alike((select v from r where n = 'almacen_en_plan'), 'ok:%', '13. un equipo del almacén que sí está en el plan se acepta');
@@ -135,6 +139,8 @@ select extensions.alike((select v from r where n = 'd2_tecnico_sin_salida'), 'ok
   '15. decisión 2: un técnico sigue pudiendo abrir trabajo sobre un plan que no es de su salida');
 select extensions.alike((select v from r where n = 'inexistente'), 'error:El equipo % no existe',
   '16. un equipo que no existe da su propio mensaje, no el de «otro centro»');
+select extensions.alike((select v from r where n = 'vacio'), 'error:Hay un equipo vacío en la lista',
+  '17. un equipo vacío (NULL) en la lista se rechaza con su propio mensaje y no crea ninguna fila');
 
 select * from finish();
 rollback;

@@ -1,0 +1,221 @@
+#!/usr/bin/env python3
+"""Ensayo reproducible de concurrencia por clave de operación (#433, P2-1 del dictamen R-012).
+
+Qué comprueba, con DOS sesiones PostgreSQL reales y un observador:
+  E1  fn_trabajo_abrir (llama a fn_evento_existente), misma clave: la segunda sesión ESPERA a la primera y recibe
+      el mismo trabajo; queda un solo trabajo y un solo evento.
+  E2  fn_movil_enviar, misma clave y mismos datos: la segunda ESPERA y recibe la misma respuesta.
+  E3  Claves distintas en planes distintos: la segunda NO espera (el cerrojo es por clave, no global).
+  E4  Claves distintas en el mismo plan: la segunda se rechaza sin crear un segundo trabajo abierto.
+  E5  fn_evento_existente suelta, misma clave: la segunda espera y, tras confirmar la primera, ve su evento.
+
+«Espera» se mide con pg_blocking_pids desde una tercera conexión, no con tiempos.
+
+Dónde se puede ejecutar: SOLO en un Postgres local y desechable con todas las migraciones aplicadas (el mismo que
+arranca `supabase db start`). Se niega a correr si el servidor no es local o si la base tiene algo que no sea 9001.
+Usa solo datos ficticios 9001 y deja esas filas ficticias en esa base: no la reutilices para otra cosa.
+
+Uso (variables estándar de libpq; por defecto, el Postgres local de Supabase):
+    pip install psycopg2-binary
+    PGHOST=127.0.0.1 PGPORT=54322 PGUSER=postgres PGPASSWORD=postgres PGDATABASE=postgres \\
+        python3 scripts/ensayo_concurrencia.py
+
+Salida: una línea por comprobación y, al final, «total ok/total». Código de salida 0 solo si todo está bien.
+"""
+import json
+import os
+import sys
+import threading
+import time
+import uuid
+
+try:
+    import psycopg2
+except ImportError:  # pragma: no cover
+    sys.exit("Falta psycopg2: pip install psycopg2-binary")
+
+HOSTS_LOCALES = ("", "localhost", "127.0.0.1", "::1")
+
+
+def conectar():
+    return psycopg2.connect(connect_timeout=10)
+
+
+def exigir_base_local_y_ficticia():
+    host = os.environ.get("PGHOST", "")
+    if not (host in HOSTS_LOCALES or host.startswith("/")):
+        sys.exit(f"RECHAZADO: PGHOST='{host}' no es local. Este ensayo solo corre en un Postgres desechable.")
+    con = conectar()
+    con.autocommit = True
+    cur = con.cursor()
+    cur.execute("select count(*) from public.planes where id not like '9001-%'")
+    ajenos = cur.fetchone()[0]
+    cur.execute("select count(*) from public.clientes where codigo_erp is distinct from '9001'")
+    ajenos += cur.fetchone()[0]
+    con.close()
+    if ajenos:
+        sys.exit("RECHAZADO: la base tiene datos que no son 9001. No se ejecuta nada.")
+
+
+ADMIN = None  # se abre después de las guardas
+
+
+def sql(consulta, params=None):
+    cur = ADMIN.cursor()
+    cur.execute(consulta, params)
+    return cur.fetchall() if cur.description else None
+
+
+def preparar_usuario():
+    uid = "00000000-0000-0000-0000-0000000e0e01"
+    sql("insert into auth.users (id) values (%s) on conflict (id) do nothing", (uid,))
+    sql("insert into public.usuarios (id, nombre, rol, activo) values (%s, 'Oficina ficticia (ensayo)', 'oficina', true) "
+        "on conflict (id) do nothing", (uid,))
+    return uid
+
+
+def nuevo_plan():
+    """Un plan ficticio nuevo (9001-NN-01) en un centro ficticio nuevo, para que cada escenario parta de cero."""
+    sql("insert into public.clientes (codigo_erp, nombre) select '9001', 'Cliente ficticio' "
+        "where not exists (select 1 from public.clientes where codigo_erp = '9001')")
+    n = sql("select coalesce(max(numero::int), 10) + 1 from public.centros c join public.clientes k on k.id = c.cliente_id "
+            "where k.codigo_erp = '9001' and c.numero ~ '^[0-9]+$'")[0][0]
+    sql("insert into public.centros (cliente_id, numero, nombre) select id, %s, 'Centro ficticio ensayo' "
+        "from public.clientes where codigo_erp = '9001'", (str(n),))
+    plan = f"9001-{int(n):02d}-01"
+    sql("insert into public.planes (id, centro_id, periodicidad_meses, nivel_detalle, situacion) "
+        "select %s, id, 12, 'IDENTIFICADOS', 'ACTIVO' from public.centros where numero = %s "
+        "and cliente_id = (select id from public.clientes where codigo_erp = '9001')", (plan, str(n)))
+    return plan
+
+
+def sesion(uid, como_cliente=True):
+    """Sesión con rol authenticated y el usuario ficticio; sin ellos (como_cliente=False) es la del propietario,
+    que es como llaman a las auxiliares las demás funciones (authenticated no puede ejecutar fn_evento_existente)."""
+    con = conectar()
+    cur = con.cursor()
+    if como_cliente:
+        cur.execute("set role authenticated")
+        cur.execute("select set_config('request.jwt.claims', %s, false)", (json.dumps({"sub": uid, "role": "authenticated"}),))
+    con.commit()
+    cur.execute("select pg_backend_pid()")
+    pid = cur.fetchone()[0]
+    con.commit()
+    return con, cur, pid
+
+
+def abrir(plan, clave):
+    return ("select public.fn_trabajo_abrir(%s::uuid, %s, 'REPARACION', 'IDENTIFICADOS', null, null, '{}'::bigint[], null, 'OFICINA')",
+            (clave, plan))
+
+
+def enviar(plan, clave):
+    args = json.dumps({"plan_id": plan, "tipo": "REPARACION", "nivel_detalle": "IDENTIFICADOS", "equipos": []})
+    return ("select public.fn_movil_enviar(%s::uuid, 'trabajo_abrir', %s::jsonb, now(), null)", (clave, args))
+
+
+def evento(clave):
+    return ("select public.fn_evento_existente(%s::uuid)", (clave,))
+
+
+def duelo(llamada_a, llamada_b, uid, esperar, b_como_cliente=True):
+    """A ejecuta y NO confirma; B lanza lo suyo. Devuelve (resultado de A, resultado de B, si B esperó a A)."""
+    con_a, cur_a, pid_a = sesion(uid)
+    con_b, cur_b, pid_b = sesion(uid, b_como_cliente)
+    obs = conectar()
+    obs.autocommit = True
+    cur_o = obs.cursor()
+    salida = {}
+
+    def lanzar_b():
+        try:
+            cur_b.execute(*llamada_b)
+            salida["b"] = ("ok", cur_b.fetchone()[0])
+            con_b.commit()
+        except Exception as e:  # noqa: BLE001 - el ensayo recoge el mensaje tal cual
+            con_b.rollback()
+            salida["b"] = ("error", str(e).strip().splitlines()[0])
+
+    try:
+        cur_a.execute(*llamada_a)
+        res_a = cur_a.fetchone()[0]           # A ya tiene lo suyo hecho y sin confirmar
+        hilo = threading.Thread(target=lanzar_b)
+        hilo.start()
+        espero = False
+        limite = time.time() + (10 if esperar else 3)
+        while time.time() < limite and hilo.is_alive():
+            cur_o.execute("select %s = any(pg_blocking_pids(%s))", (pid_a, pid_b))
+            if cur_o.fetchone()[0]:
+                espero = True
+                break
+            time.sleep(0.05)
+        con_a.commit()                         # A confirma: si B esperaba, ahora sigue
+        hilo.join(15)
+        if hilo.is_alive():
+            sys.exit("RECHAZADO: la sesión B no terminó en 15 s")
+        return res_a, salida["b"], espero
+    finally:
+        for c in (con_a, con_b, obs):
+            c.close()
+
+
+resultados = []
+
+
+def comprobar(nombre, ok, detalle=""):
+    resultados.append(bool(ok))
+    print(("ok     " if ok else "FALLA  ") + nombre + (f"  [{detalle}]" if detalle else ""))
+
+
+def main():
+    global ADMIN
+    exigir_base_local_y_ficticia()
+    ADMIN = conectar()
+    ADMIN.autocommit = True
+    uid = preparar_usuario()
+
+    # E1 · fn_trabajo_abrir, misma clave
+    plan, k = nuevo_plan(), str(uuid.uuid4())
+    a, b, espero = duelo(abrir(plan, k), abrir(plan, k), uid, esperar=True)
+    n_trab = sql("select count(*) from public.trabajos where plan_id = %s", (plan,))[0][0]
+    n_ev = sql("select count(*) from public.eventos where clave_operacion = %s", (k,))[0][0]
+    comprobar("E1 fn_trabajo_abrir, misma clave: B espera de verdad a A", espero)
+    comprobar("E1 fn_trabajo_abrir, misma clave: B recibe el mismo trabajo", b == ("ok", a), f"A={a} B={b}")
+    comprobar("E1 un solo trabajo y un solo evento", n_trab == 1 and n_ev == 1, f"trabajos={n_trab} eventos={n_ev}")
+
+    # E2 · fn_movil_enviar, misma clave y mismos datos
+    plan, k = nuevo_plan(), str(uuid.uuid4())
+    a, b, espero = duelo(enviar(plan, k), enviar(plan, k), uid, esperar=True)
+    n_trab = sql("select count(*) from public.trabajos where plan_id = %s", (plan,))[0][0]
+    n_ev = sql("select count(*) from public.eventos where clave_operacion = %s", (k,))[0][0]
+    comprobar("E2 fn_movil_enviar, misma clave: B espera de verdad a A", espero)
+    comprobar("E2 fn_movil_enviar, misma clave: B recibe la misma respuesta", b[0] == "ok" and b[1] == a, f"A={a} B={b}")
+    comprobar("E2 un solo trabajo y un solo evento", n_trab == 1 and n_ev == 1, f"trabajos={n_trab} eventos={n_ev}")
+
+    # E3 · claves distintas, planes distintos: no se esperan
+    plan_a, plan_b = nuevo_plan(), nuevo_plan()
+    ka, kb = str(uuid.uuid4()), str(uuid.uuid4())
+    a, b, espero = duelo(abrir(plan_a, ka), abrir(plan_b, kb), uid, esperar=False)
+    comprobar("E3 claves distintas: B NO espera a A", not espero and b[0] == "ok", f"B={b}")
+
+    # E4 · claves distintas, mismo plan: se rechaza sin crear un segundo trabajo abierto
+    plan = nuevo_plan()
+    ka, kb = str(uuid.uuid4()), str(uuid.uuid4())
+    a, b, espero = duelo(abrir(plan, ka), abrir(plan, kb), uid, esperar=False)
+    n_trab = sql("select count(*) from public.trabajos where plan_id = %s and estado = 'ABIERTO'", (plan,))[0][0]
+    comprobar("E4 mismo plan, claves distintas: B se rechaza y queda un solo trabajo abierto", b[0] == "error" and n_trab == 1,
+              f"B={b} abiertos={n_trab}")
+
+    # E5 · fn_evento_existente suelta, misma clave: B espera y luego ve el evento de A
+    plan, k = nuevo_plan(), str(uuid.uuid4())
+    # A abre con la clave k (cerrojo y evento sin confirmar); B pregunta por k con fn_evento_existente.
+    a, b, espero = duelo(abrir(plan, k), evento(k), uid, esperar=True, b_como_cliente=False)
+    comprobar("E5 fn_evento_existente, misma clave: B espera de verdad a A", espero)
+    comprobar("E5 fn_evento_existente ve el evento ya confirmado por A", b == ("ok", str(a)), f"A={a} B={b}")
+
+    print(f"\ntotal {sum(resultados)}/{len(resultados)}")
+    sys.exit(0 if all(resultados) else 1)
+
+
+if __name__ == "__main__":
+    main()

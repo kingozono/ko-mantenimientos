@@ -1,5 +1,5 @@
 // Siguiente parada tras confirmar una recogida o entrega (#301, #297). [C-MÓVIL]
-// Lógica pura: no lee ni escribe nada (ni red, ni cola, ni ubicación). Abrir el mapa solo es un enlace.
+// Lógica pura: no lee ni escribe nada (ni red, ni cola, ni ubicación). No hay enlaces a mapas («Navegar» y «Ver mapa» esperan la decisión de Administración).
 //  · El salto solo se ofrece si la confirmación fue EFECTIVA (la operación quedó anotada en el móvil o registrada)
 //    y la cita de la parada confirmada sigue ACTIVA (ni cancelada por la oficina ni aplazada).
 //  · La siguiente es la primera parada PENDIENTE de la ruta que se está viendo, por su orden. No cuentan: la que

@@ -847,3 +847,37 @@ describe('#339 · Ficha del equipo: fotos de la etiqueta (solo lectura)', () => 
     expect(screen.getByRole('heading', { name: 'Fotos de la etiqueta' })).toBeInTheDocument()
   })
 })
+
+describe('PC-Q · fichas de cliente y centro', () => {
+  it('ficha del cliente: cada centro con población, zona y teléfonos; se ordena por nombre, población o zona', async () => {
+    const tablas = tablasDatos()
+    Object.assign(tablas.centros[0], { nombre: 'Centro ficticio C', poblacion: 'Municipio B', zona_codigo: '99.10', telefono: '000000001', telefono_movil: '000000004' })
+    Object.assign(tablas.centros[1], { nombre: 'Centro ficticio A', poblacion: 'Municipio C', zona_codigo: '99.02', telefono: null })
+    Object.assign(tablas.centros[2], { nombre: 'Centro ficticio B', poblacion: null, zona_codigo: '99.01', telefono: '000000003', activo: false })
+    montar('/datos/clientes/1', { rol: 'oficina', tablas })
+    const tabla = await screen.findByRole('table', { name: 'Centros del cliente' })
+    const filas = () => within(tabla).getAllByRole('row').slice(1).map((r) => within(r).getAllByRole('cell').map((c) => c.textContent))
+    expect(within(tabla).getAllByRole('columnheader').map((c) => c.textContent)).toEqual(['Centro', 'Población', 'Zona', 'Teléfonos'])
+    expect(filas()).toEqual([
+      ['9001-02 · Centro ficticio A', 'Municipio C', '99.02', '—'],
+      ['9001-03 · Centro ficticio B De baja', '—', '99.01', '000000003'],
+      ['9001-01 · Centro ficticio C', 'Municipio B', '99.10', '000000001 · 000000004'],
+    ])
+    expect(within(tabla).getByRole('link', { name: '9001-02 · Centro ficticio A' })).toHaveAttribute('href', '/datos/centros/2')
+    const orden = screen.getByLabelText('Ordenar por')
+    await userEvent.selectOptions(orden, 'poblacion')
+    expect(filas().map((f) => f[1])).toEqual(['Municipio B', 'Municipio C', '—'])   // sin población, al final
+    await userEvent.selectOptions(orden, 'zona')
+    expect(filas().map((f) => f[2])).toEqual(['99.01', '99.02', '99.10'])          // 99.10 después de 99.02
+    expect(screen.queryByRole('link', { name: 'Nuevo centro' })).toBeNull()         // oficina: sin alta
+  })
+
+  it('ficha del centro: enlace «← Cliente» a la ficha de su cliente', async () => {
+    montar('/datos/centros/2', { rol: 'oficina' })
+    const enlace = await screen.findByRole('link', { name: '← Cliente' })
+    expect(enlace).toHaveAttribute('href', '/datos/clientes/1')
+    expect(enlace.parentElement).toHaveTextContent('9001 Cliente ficticio 9001')
+    await userEvent.click(enlace)
+    expect(await screen.findByRole('table', { name: 'Centros del cliente' })).toBeInTheDocument()
+  })
+})

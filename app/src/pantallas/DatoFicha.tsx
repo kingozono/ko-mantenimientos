@@ -1,6 +1,6 @@
 // Ficha de un dato maestro (#109): datos, alta y cambio (solo administración), registros que cuelgan
 // de él, propuestas de corrección (centros) e historial de altas y cambios.
-import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from 'react'
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import type { SupabaseClient } from '@supabase/supabase-js'
 import type { Perfil } from '../lib/sesion'
@@ -14,7 +14,7 @@ import { FotosEquipo } from '../componentes/FotosEquipo'
 import { TrabajosDelPlan } from '../componentes/TrabajosDelPlan'
 import {
   CAMPOS_CORRECCION, DEF, ETIQUETA_CORRECCION, aTexto, camposDe, crear, datosAlta, diferencias, editar, inicioAlta,
-  esCambioAjeno, esTabla, leerHijos, leerHistorial, leerPropuestas, textoBaja, leerRegistro, listar, mostrar, proponer,
+  anidado, esCambioAjeno, esTabla, leerHijos, leerHistorial, leerPropuestas, textoBaja, leerRegistro, listar, mostrar, proponer,
   type Campo, type CampoCorreccion, type EntradaHistorial, type Fila, type Tabla,
   siguienteNumeroCentro,
 } from '../lib/datosMaestros'
@@ -129,7 +129,14 @@ function Ficha({ cliente, perfil, tabla, registro }: { cliente: SupabaseClient; 
     : null
   return (
     <section className="datos ficha-dato">
-      <p className="suave pequeno"><Link to={`/datos?tabla=${tabla}`}>← {def.etiqueta}</Link></p>
+      <p className="suave pequeno migas-dato">
+        <Link to={`/datos?tabla=${tabla}`}>← {def.etiqueta}</Link>
+        {/* PC-Q (13:15): desde la ficha del centro, volver a la de su cliente. */}
+        {tabla === 'centros' && original.cliente_id != null && (
+          <>{' · '}<Link to={`/datos/clientes/${encodeURIComponent(String(original.cliente_id))}`}>← Cliente</Link>
+            {anidado(original, 'clientes', 'nombre') ? <span> {String(anidado(original, 'clientes', 'codigo_erp') ?? '')} {String(anidado(original, 'clientes', 'nombre'))}</span> : null}</>
+        )}
+      </p>
       <TituloSeccion etiqueta={def.singular} titulo={def.titulo(original) || registro} sub={def.detalle(original) || undefined} />
       {textoBaja(tabla, original) && <p><Insignia tono="neutra">{textoBaja(tabla, original)}</Insignia></p>}
       {aviso && <p className="aviso-linea" role="status">{aviso}</p>}
@@ -174,7 +181,7 @@ function Ficha({ cliente, perfil, tabla, registro }: { cliente: SupabaseClient; 
       </div>
 
       {tabla === 'clientes' && (
-        <Hijos titulo="Centros" tabla="centros" filas={hijo('centros')}
+        <CentrosCliente filas={hijo('centros')}
           alta={admin ? `/datos/centros/nuevo?cliente_id=${encodeURIComponent(registro)}` : null} />
       )}
       {tabla === 'centros' && (
@@ -249,6 +256,61 @@ function Hijos({ titulo, tabla, filas, alta, nota }: { titulo: string; tabla: Ta
         </ul>
       )}
       {alta && <Link className="boton secundario" to={alta}>Nuevo {DEF[tabla].singular}</Link>}
+    </div>
+  )
+}
+
+export type OrdenCentros = 'nombre' | 'poblacion' | 'zona'
+const textoOrden = (v: unknown) => (v == null ? '' : String(v).trim())
+/** PC-Q: orden de los centros del cliente. Los vacíos van al final; a igualdad, por número de centro. */
+export function ordenarCentros(filas: Fila[], orden: OrdenCentros): Fila[] {
+  const clave = (f: Fila) => textoOrden(orden === 'nombre' ? f.nombre : orden === 'poblacion' ? f.poblacion : f.zona_codigo)
+  return [...filas].sort((a, b) => {
+    const x = clave(a), y = clave(b)
+    if (!x !== !y) return x ? -1 : 1
+    const c = orden === 'zona' ? x.localeCompare(y, 'es', { numeric: true }) : x.localeCompare(y, 'es', { sensitivity: 'base' })
+    return c || textoOrden(a.numero).localeCompare(textoOrden(b.numero), 'es', { numeric: true })
+  })
+}
+export const telefonosCentro = (f: Fila) => [f.telefono, f.telefono_movil].map(textoOrden).filter(Boolean).join(' · ')
+
+/** PC-Q (13:12): en la ficha del cliente, cada centro con población, zona y teléfonos; se ordena por nombre, población o zona. */
+function CentrosCliente({ filas, alta }: { filas: Fila[]; alta: string | null }) {
+  const [orden, setOrden] = useState<OrdenCentros>('nombre')
+  const lista = useMemo(() => ordenarCentros(filas, orden), [filas, orden])
+  return (
+    <div className="bloque centros-cliente">
+      <div className="cabecera-centros">
+        <h2>Centros</h2>
+        {filas.length > 1 && (
+          <label className="campo orden-centros">Ordenar por
+            <select value={orden} onChange={(e) => setOrden(e.target.value as OrdenCentros)}>
+              <option value="nombre">Nombre</option>
+              <option value="poblacion">Población</option>
+              <option value="zona">Zona</option>
+            </select>
+          </label>
+        )}
+      </div>
+      {filas.length === 0 ? <p className="suave">Ninguno.</p> : (
+        <table className="lista" aria-label="Centros del cliente">
+          <thead><tr><th scope="col">Centro</th><th scope="col">Población</th><th scope="col">Zona</th><th scope="col">Teléfonos</th></tr></thead>
+          <tbody>
+            {lista.map((f) => (
+              <tr key={String(f.id)}>
+                <td>
+                  <Link to={`/datos/centros/${encodeURIComponent(String(f.id))}`}>{DEF.centros.titulo(f) || '(sin nombre)'}</Link>
+                  {f.activo === false && <> <Insignia tono="neutra">De baja</Insignia></>}
+                </td>
+                <td>{textoOrden(f.poblacion) || <span className="suave">—</span>}</td>
+                <td>{textoOrden(f.zona_codigo) || <span className="suave">—</span>}</td>
+                <td>{telefonosCentro(f) || <span className="suave">—</span>}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      )}
+      {alta && <Link className="boton secundario" to={alta}>Nuevo {DEF.centros.singular}</Link>}
     </div>
   )
 }

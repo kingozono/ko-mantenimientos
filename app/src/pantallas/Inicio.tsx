@@ -78,7 +78,10 @@ export function Inicio({ cliente }: { cliente: SupabaseClient }) {
     <section className="panel-oficina">
       <div className="titulo-con-accion">
         <TituloSeccion etiqueta="Panel de oficina" titulo="Mantenimientos" sub="Las cifras clave de hoy. Pulsa una para ver el detalle." />
-        <button className="secundario" onClick={() => { setPanel(null); leer() }}>Actualizar</button>
+        <span className="acciones-titulo">
+          <Link className="boton" to="/trabajos/nuevo">Nuevo trabajo</Link>
+          {' '}<button className="secundario" onClick={() => { setPanel(null); leer() }}>Actualizar</button>
+        </span>
       </div>
       {pc && <LocalizarEquipo />}
       {verRutas && <RutasDeHoy cliente={cliente} />}

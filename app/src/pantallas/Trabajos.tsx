@@ -101,7 +101,10 @@ export function Trabajos({ cliente }: { cliente: SupabaseClient }) {
   return (
     <section className="trabajos-abiertos">
       <p className="suave"><Link to="/">← Panel</Link></p>
-      <TituloSeccion etiqueta="Trabajos" titulo="Trabajos abiertos" sub="Cada trabajo tiene su propio código; el plan es solo una referencia." />
+      <div className="titulo-con-accion">
+        <TituloSeccion etiqueta="Trabajos" titulo="Trabajos abiertos" sub="Cada trabajo tiene su propio código; el plan es solo una referencia." />
+        <Link className="boton" to="/trabajos/nuevo">Nuevo trabajo</Link>
+      </div>
       <form className="filtros" onSubmit={(e) => e.preventDefault()} aria-label="Filtros">
         <label>Tipo
           <select value={filtro.tipo} onChange={(e) => poner('tipo', e.target.value)}>

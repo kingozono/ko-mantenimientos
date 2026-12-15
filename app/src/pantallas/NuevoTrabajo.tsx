@@ -1,0 +1,181 @@
+// «Nuevo trabajo» en el PC (PC-J): Administración y Oficina. Selector de los 13 tipos del catálogo V1.2 (tarjetas en dos
+// columnas por grupos, icono, código y check del elegido) y formulario según el tipo. Hoy abre MTO y REP con plan
+// (fn_trabajo_abrir); los otros 11 se ven y se pueden elegir, pero no se guardan: «pendiente de la base de datos». [C-PC]
+import { useEffect, useMemo, useState, type FormEvent } from 'react'
+import { useNavigate, useSearchParams } from 'react-router-dom'
+import type { SupabaseClient } from '@supabase/supabase-js'
+import type { Perfil } from '../lib/sesion'
+import { TituloSeccion } from '../componentes/ui/Seccion'
+import { IconoTipoTrabajo } from '../componentes/IconoTipoTrabajo'
+import { buscarDestinos, cargarDestinos, type Destino } from '../lib/avisos'
+import { ClaveGuardado, GuardadoPendiente, esRechazoDefinitivo, textoError } from '../lib/escritura'
+import {
+  CATALOGO_TIPOS, GRUPOS_TIPOS, TEXTO_PENDIENTE_BD, abrirTrabajo, muestraClienteCentro, muestraPlan, tipoDisponible, tipoPorCodigo,
+  validarNuevoTrabajo, type CodigoTipo, type DatosNuevoTrabajo,
+} from '../lib/nuevoTrabajo'
+
+const ACENTO: Record<string, string> = {
+  'Mantenimiento': '#2876b8', 'Servicio técnico': '#c47b0b', 'Presupuestos y estudios': '#8554b2', 'Instalaciones': '#0b8179',
+  'Producción y trabajos internos': '#596779',
+}
+
+export function NuevoTrabajo({ cliente, perfil }: { cliente: SupabaseClient; perfil: Perfil }) {
+  const [params] = useSearchParams()
+  const planInicial = params.get('plan')
+  const ir = useNavigate()
+  // Un alta sin confirmar (respuesta perdida) conserva su clave: el reintento no abre dos trabajos (como en Avisos).
+  const [clave] = useState(() => new ClaveGuardado<DatosNuevoTrabajo>(`ko-mto-trabajo-nuevo:${perfil.id}`, { bloquear: true }))
+  const pendiente = clave.pendiente()
+  const [destinos, setDestinos] = useState<Destino[] | { error: string } | null>(null)
+  const [busca, setBusca] = useState(planInicial ?? '')
+  const [plan, setPlan] = useState<Destino | null>(null)
+  const [codigo, setCodigo] = useState<CodigoTipo | null>(pendiente?.codigo ?? null)
+  const [cantidad, setCantidad] = useState(String(pendiente?.cantidad ?? 1))
+  const [descripcion, setDescripcion] = useState(pendiente?.descripcion ?? '')
+  const [sinConfirmar, setSinConfirmar] = useState(pendiente != null)
+  const [ocupado, setOcupado] = useState(false)
+  const [error, setError] = useState<string | null>(null)
+  const tipo = tipoPorCodigo(codigo)
+  const disponible = tipoDisponible(codigo)
+
+  useEffect(() => {
+    let vivo = true
+    cargarDestinos(cliente).then((d) => {
+      if (!vivo) return
+      setDestinos(d)
+      const quiero = pendiente?.plan_id ?? planInicial
+      if (quiero) setPlan(d.find((x) => x.plan_id === quiero) ?? null)
+    }).catch((e: Error) => { if (vivo) setDestinos({ error: e.message }) })
+    return () => { vivo = false }
+  }, [cliente, planInicial])
+
+  const encontrados = useMemo(() => (Array.isArray(destinos) ? buscarDestinos(destinos.filter((d) => d.plan_id), busca) : []), [destinos, busca])
+
+  function elegir(c: CodigoTipo) {
+    setCodigo(c); setError(null)
+    // X13: un dato que el tipo nuevo prohíbe no se arrastra.
+    const t = tipoPorCodigo(c)!
+    if (!muestraPlan(t)) setPlan(null)
+  }
+
+  async function guardar(ev: FormEvent) {
+    ev.preventDefault()
+    setError(null)
+    const datos: Partial<DatosNuevoTrabajo> = sinConfirmar && pendiente ? pendiente
+      : { codigo: codigo ?? undefined, plan_id: plan?.plan_id ?? undefined, cantidad: Number(cantidad), descripcion }
+    const mal = validarNuevoTrabajo(datos)
+    if (mal) { setError(mal); return }
+    const d = datos as DatosNuevoTrabajo
+    let k: string
+    try {
+      k = clave.para(JSON.stringify([d.codigo, d.plan_id, d.cantidad, d.descripcion.trim()]), d)
+    } catch (e) {
+      if (e instanceof GuardadoPendiente) { setSinConfirmar(true); setError(e.message); return }
+      throw e
+    }
+    setOcupado(true)
+    const r = await abrirTrabajo(cliente, perfil.id, k, d)
+    setOcupado(false)
+    if (!r.error) {
+      clave.olvidar()
+      const id = Number(r.data)
+      ir(Number.isFinite(id) && id > 0 ? `/trabajos/${id}` : '/trabajos')
+      return
+    }
+    if (esRechazoDefinitivo(r)) { clave.olvidar(); setSinConfirmar(false) } else setSinConfirmar(true)
+    setError(textoError(r))
+  }
+
+  return (
+    <section className="nuevo-trabajo">
+      <TituloSeccion etiqueta="Trabajos" titulo="Nuevo trabajo" sub="Elige el tipo de trabajo. Hoy se pueden abrir Mantenimiento y Reparación con plan; el resto está pendiente de la base de datos." />
+      {sinConfirmar && (
+        <p className="aviso-linea" role="status">
+          Hay un trabajo sin confirmar con estos datos (no llegó la respuesta). Pulsa «Comprobar y abrir»: si ya se abrió, no se repetirá.
+        </p>
+      )}
+      <div className="tipos-trabajo" aria-label="Tipo de trabajo">
+        {GRUPOS_TIPOS.map((g) => (
+          <section key={g} className="grupo-tipos" role="group" aria-label={g}>
+            <h2>{g}</h2>
+            <div className="tarjetas-tipo">
+              {CATALOGO_TIPOS.filter((t) => t.grupo === g).map((t) => (
+                <button key={t.codigo} type="button" className={`tarjeta-tipo${tipoDisponible(t.codigo) ? '' : ' pendiente'}`}
+                  aria-pressed={codigo === t.codigo} data-codigo={t.codigo} style={{ ['--acento' as string]: ACENTO[g] }}
+                  disabled={sinConfirmar || ocupado} onClick={() => elegir(t.codigo)}>
+                  <span className="marco-icono"><IconoTipoTrabajo codigo={t.codigo} /></span>
+                  <strong>{t.nombre}</strong>
+                  <small className="codigo-tipo">{t.codigo}</small>
+                  {!tipoDisponible(t.codigo) && <small className="nota-pendiente">{TEXTO_PENDIENTE_BD}</small>}
+                  <span className="check-tipo" aria-hidden="true">✓</span>
+                </button>
+              ))}
+            </div>
+          </section>
+        ))}
+      </div>
+
+      {tipo && (
+        <form onSubmit={(ev) => void guardar(ev)} aria-label="Nuevo trabajo" className="bloque form-nuevo-trabajo">
+          <h2>{tipo.codigo} · {tipo.nombre}</h2>
+          <p>{tipo.descripcion}</p>
+          <p className="suave pequeno">Cliente/centro: {tipo.clienteCentro} · Plan: {tipo.plan}</p>
+          {!disponible && (
+            <p className="aviso-linea" role="status">Este tipo aún no se puede abrir: {TEXTO_PENDIENTE_BD}. Los campos se muestran para revisarlos; no se guarda nada.</p>
+          )}
+          <fieldset className="sin-marco" disabled={!disponible || sinConfirmar || ocupado}>
+            {muestraPlan(tipo) && (disponible ? (plan ? (
+              <p className="destino-elegido">
+                <span><strong>Plan:</strong> {plan.texto}</span>
+                <button type="button" className="secundario" onClick={() => setPlan(null)}>Cambiar</button>
+              </p>
+            ) : (
+              <fieldset className="campo">
+                <legend>Plan (obligatorio{tipo.plan !== 'Obligatorio' ? `; sin plan: ${TEXTO_PENDIENTE_BD}` : ''})</legend>
+                <input type="search" aria-label="Buscar plan" value={busca} placeholder="ID del plan, cliente, centro o población"
+                  onChange={(e) => setBusca(e.target.value)} autoComplete="off" />
+                {destinos === null ? <p className="suave pequeno">Cargando planes…</p>
+                  : 'error' in destinos ? <p className="error">No se han podido leer los planes: {destinos.error}</p>
+                  : busca.trim() && encontrados.length === 0 ? <p className="suave pequeno">Ninguno coincide.</p>
+                  : (
+                    <ul className="destinos">
+                      {encontrados.map((d) => (
+                        <li key={d.plan_id!}><button type="button" className="secundario" onClick={() => setPlan(d)}>{d.texto}</button></li>
+                      ))}
+                    </ul>
+                  )}
+              </fieldset>
+            )) : (
+              <label className="campo">Plan ({tipo.plan.toLowerCase()})<input placeholder="ID del plan" /></label>
+            ))}
+            {muestraClienteCentro(tipo) && !disponible && (
+              <label className="campo">Cliente o centro ({tipo.clienteCentro.toLowerCase()})<input placeholder="Cliente, centro o población" /></label>
+            )}
+            {tipo.codigo === 'REM' && (
+              <div className="fila-campos campos-remoto">
+                <label className="campo">Canal
+                  <select><option>Teléfono</option><option>WhatsApp</option><option>Correo electrónico</option><option>Videollamada</option><option>Otro</option></select></label>
+                <label className="campo">Minutos (estimados o reales)<input type="number" min={0} step={1} /></label>
+                <label className="campo">Resultado
+                  <select><option>Pendiente</option><option>Resuelto</option><option>Requiere intervención presencial</option></select></label>
+                <label className="campo">Tratamiento económico
+                  <select><option value="">Seleccionar</option><option>Con cargo</option><option>Sin cargo</option><option>Pendiente de determinar</option></select></label>
+              </div>
+            )}
+            <label className="campo">Equipos que se esperan
+              <input type="number" min={1} step={1} value={cantidad} onChange={(e) => setCantidad(e.target.value)} />
+            </label>
+            <label className="campo">Descripción
+              <textarea rows={3} value={descripcion} onChange={(e) => setDescripcion(e.target.value)} />
+            </label>
+          </fieldset>
+          {error && <p className="error" role="alert">{error}</p>}
+          <div className="botones">
+            <button type="submit" disabled={ocupado || !disponible}>{ocupado ? 'Guardando…' : sinConfirmar ? 'Comprobar y abrir' : 'Abrir trabajo'}</button>
+            <button type="button" className="secundario" disabled={ocupado} onClick={() => ir(-1)}>Cancelar</button>
+          </div>
+        </form>
+      )}
+    </section>
+  )
+}

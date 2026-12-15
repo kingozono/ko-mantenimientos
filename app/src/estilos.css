@@ -423,3 +423,23 @@ label.boton { display: inline-flex; align-items: center; gap: 0.4rem; }
 /* #311 · plan con trabajo en marcha (en «Agenda Planes») */
 .vencimientos .en-marcha { display: block; margin-top: 0.25rem; }
 .aviso-tecnico { margin: 0.25rem 0 0; color: var(--color-aviso, #8a5300); }
+/* PC-J · selector de los 13 tipos (maqueta V1.2 del administrador): tarjetas en dos columnas por grupos. */
+.tipos-trabajo { display: flex; flex-direction: column; gap: var(--esp-3); max-width: 950px; margin-bottom: var(--esp-4); }
+.grupo-tipos h2 { margin: 0 0 0.5rem; font-size: 0.6875rem; font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase; color: #647183; }
+.tarjetas-tipo { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+.tarjeta-tipo {
+  position: relative; display: flex; flex-direction: column; align-items: flex-start; gap: 3px; min-height: 110px; padding: 14px 16px;
+  text-align: left; background: #fff; color: var(--color-tinta); border: 1px solid #e0e5eb; border-radius: 12px; font: inherit; cursor: pointer;
+}
+.tarjeta-tipo:hover { background: #f8fafc; border-color: #bac8d7; }
+.tarjeta-tipo[aria-pressed="true"] { padding: 13px 15px; border: 2px solid #28649a; background: #f7fbff; }
+.tarjeta-tipo:focus-visible { outline: 3px solid #70a9de; outline-offset: 2px; }
+.tarjeta-tipo .marco-icono { width: 37px; height: 37px; display: grid; place-items: center; border-radius: 10px; margin-bottom: 4px;
+  color: var(--acento); background: color-mix(in srgb, var(--acento) 8%, white); }
+.tarjeta-tipo strong { font-size: 14px; }
+.tarjeta-tipo .codigo-tipo { font-size: 11px; letter-spacing: 0.45px; color: #687483; }
+.tarjeta-tipo .nota-pendiente { font-size: 11px; color: var(--color-suave); }
+.tarjeta-tipo .check-tipo { display: none; position: absolute; right: 14px; top: 14px; width: 16px; height: 16px; border-radius: 50%;
+  background: #087d4b; color: #fff; font-size: 11px; line-height: 16px; text-align: center; }
+.tarjeta-tipo[aria-pressed="true"] .check-tipo { display: block; }
+@media (max-width: 600px) { .tarjetas-tipo { grid-template-columns: 1fr; } }

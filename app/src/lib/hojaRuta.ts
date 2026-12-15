@@ -66,8 +66,11 @@ const ddmmaaaa = (d: Date) => d.toLocaleDateString('es-ES', { day: '2-digit', mo
  *  paradas pospuestas en este móvil y aún sin enviar: la pantalla ya las trata como aplazadas, y la hoja también. */
 export function modeloHoja(ruta: Ruta, tecnico: string, copia: boolean, ahora = new Date(), aplazadasEnMovil: ReadonlySet<number> = new Set()): Hoja {
   const aplazadaEfectiva = (p: Ruta['paradas'][number]) => p.confirmacion === 'APLAZADA' || aplazadasEnMovil.has(p.id)
-  const activas = ruta.paradas.filter((p) => !aplazadaEfectiva(p))
-  const aplazadas = ruta.paradas.length - activas.length
+  // F1: una parada cancelada por la oficina no se hace y no se imprime como parada; solo se avisa en el resumen.
+  const canceladas = ruta.paradas.filter((p) => p.cancelada_en).length
+  const vigentes = ruta.paradas.filter((p) => !p.cancelada_en)
+  const activas = vigentes.filter((p) => !aplazadaEfectiva(p))
+  const aplazadas = vigentes.length - activas.length
   return {
     fecha: ruta.fecha,
     titulo: `Hoja de ruta · ${fechaCorta(ruta.fecha)}`,
@@ -75,8 +78,9 @@ export function modeloHoja(ruta: Ruta, tecnico: string, copia: boolean, ahora = 
     origen: copia
       ? `Sin conexión: copia guardada a las ${hhmm(ruta.leida_en)}. Puede no estar al día.`
       : `Sacada de la app el ${ddmmaaaa(ahora)} a las ${hhmm(ahora.toISOString())}.`,
-    resumen: (activas.length === 1 ? '1 parada' : `${activas.length} paradas`) + (aplazadas ? ` (y ${aplazadas} aplazada${aplazadas > 1 ? 's' : ''})` : ''),
-    paradas: [...activas, ...ruta.paradas.filter(aplazadaEfectiva)].map((p, i) => ({
+    resumen: (activas.length === 1 ? '1 parada' : `${activas.length} paradas`) + (aplazadas ? ` (y ${aplazadas} aplazada${aplazadas > 1 ? 's' : ''})` : '') +
+      (canceladas ? ` · ${canceladas} cancelada${canceladas > 1 ? 's' : ''} por la oficina (no se hacen)` : ''),
+    paradas: [...activas, ...vigentes.filter(aplazadaEfectiva)].map((p, i) => ({
       numero: i < activas.length ? i + 1 : null,
       accion: ACCION_HOJA[p.accion],
       hora: p.cita_hora ? p.cita_hora.slice(0, 5) : null,

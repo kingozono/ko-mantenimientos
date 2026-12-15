@@ -188,7 +188,7 @@ insert into public.trabajos (plan_id, tipo, donde_se_hace, tecnico_id) values
 insert into tj select 6 + row_number() over (order by id), id from public.trabajos where id > (select max(id) from tj);
 insert into public.trabajo_equipos (trabajo_id, cantidad, situacion) values (pg_temp.tj(7), 1, 'EN_CLIENTE'), (pg_temp.tj(9), 1, 'EN_CLIENTE');
 select pg_temp.como('1'); set local role authenticated;
--- D-T2 = C (antes B)
+-- D-T2 = B
 select pg_temp.ej('j1', format($$select public.fn_transporte_prever(pg_temp.k(70), %s, 'ENTRADA', 'AGENCIA_NUESTRA', null, null, 1, null, null)$$, pg_temp.tj(3)));
 select pg_temp.ej('j2', format($$select public.fn_transporte_prever(pg_temp.k(51), %s, 'ENTRADA', 'AGENCIA_NUESTRA', null, null, 1, null, null)$$, pg_temp.tj(7)));
 select pg_temp.ej('j3', $$select public.fn_transporte_llegada(pg_temp.k(52), pg_temp.tid(51), current_date)$$);
@@ -298,7 +298,7 @@ select is((select count(*)::int from public.eventos where tipo = 'transporte_est
 select is((select v from r where caso = 'd2'), 'ok:1', 'D1. llegada sin filas: entra solo el EN_CLIENTE');
 select is(pg_temp.sit(1), 'EN_TALLERx1,EN_TALLERx1,RECOGIDOx1,EN_TALLERx1', 'D2. el RECOGIDO de nuestro técnico sigue de camino (no se absorbe)');
 -- E
-select alike((select v from r where caso = 'e1'), 'ok:%', 'E1. prever una entrada en un trabajo del centro se admite (D-T2 = C, 15/12 23:12; antes se rechazaba)');
+select alike((select v from r where caso = 'e1'), 'error:%se hace en el centro%', 'E1. prever una entrada en un trabajo del centro se rechaza');
 select alike((select v from r where caso = 'e2'), 'error:Con el medio «Otro» hay que escribir una nota', 'E2. medio OTRO sin nota se rechaza, en español');
 select alike((select v from r where caso = 'e3'), 'error:%Fecha%', 'E3. llegada con fecha futura se rechaza');
 select alike((select v from r where caso = 'e4'), 'error:%es de entrada%', 'E4. enviar un transporte de entrada se rechaza');
@@ -348,7 +348,7 @@ select alike((select v from r where caso = 'i7'), 'error:%no admite filas%', 'N6
 select is((select estado from public.transportes where id = pg_temp.tid(40)), 'RECIBIDO', 'N7. tras la llegada sin filas el envío queda recibido');
 select is((select v from r where caso = 'i8'), 'ok:1', 'N8. la llegada de la salida sin filas confirma lo que salió');
 -- J
-select alike((select v from r where caso = 'j1'), 'ok:%', 'J1. D-T2 = C: la entrada de equipos de un trabajo del centro se prevé sin abrir otro trabajo');
+select alike((select v from r where caso = 'j1'), 'error:%abrir un trabajo de reparación en taller%', 'J1. D-T2 = B: la entrada de equipos de un trabajo del centro se rechaza y dice qué hacer (ya no «pendiente de decisión»)');
 select is((select v from r where caso = 'j2') || '|' || (select v from r where caso = 'j3') || '|' || pg_temp.sit(7), 'ok:' || pg_temp.tid(51) || '|ok:1|EN_TALLERx1',
   'J2. D-T2 = B: con un trabajo de reparación en taller, el equipo del centro se prevé y se recibe por ese trabajo');
 select is((select portes from public.transportes where id = pg_temp.tid(55)), 'PAGADOS', 'J3. D-T5: los portes PAGADOS se guardan');

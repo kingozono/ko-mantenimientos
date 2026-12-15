@@ -14,6 +14,8 @@ import { leerPlanosVigentes, type Plano } from '../lib/planos'
 import { VerPlano } from '../componentes/PlanosCentro'
 import { useColaSiHay } from '../lib/cola/ProveedorCola'
 import { TEXTO_ESTADO } from '../lib/cola/tipos'
+import { codigoTrabajo } from '../lib/trabajoCodigo'
+import { nombreDeTipo } from '../lib/tipoTrabajo'
 import { FormPosponer } from '../componentes/FormPosponer'
 import { OrdenarParadas, salidasOrdenables } from '../componentes/OrdenarParadas'
 import { paradasConOrdenPendiente, reordenesPendientes, textoOrdenRechazado } from '../lib/reordenar'
@@ -263,6 +265,11 @@ export function RutaDia({ cliente, usuarioId, tecnico = '', etiqueta = 'Tu ruta'
                           : CONFIRMACION[p.confirmacion] && <Insignia tono={CONFIRMACION[p.confirmacion].tono}>{CONFIRMACION[p.confirmacion].texto}</Insignia>}
                       </div>
                       <div className="parada-cliente">{p.cliente}{p.centro ? ` · ${p.centro}` : ''}</div>
+                      {p.trabajo_id != null && (
+                        <div className="parada-trabajo suave pequeno">
+                          <span className="mono">{codigoTrabajo(p.trabajo_id)}</span>{p.trabajo_tipo ? ` · ${nombreDeTipo(p.trabajo_tipo)}` : ''}
+                        </div>
+                      )}
                     </div>
                   </div>
                   <div className="parada-direccion">{p.direccion || 'Sin dirección: llama a la oficina'}</div>
@@ -337,7 +344,7 @@ export function RutaDia({ cliente, usuarioId, tecnico = '', etiqueta = 'Tu ruta'
   )
 }
 
-const TIPO_TRABAJO: Record<string, string> = { MANTENIMIENTO: 'mantenimiento', REPARACION: 'reparación' }
+const TIPO_TRABAJO = (tipo: string) => nombreDeTipo(tipo).toLowerCase()
 
 /** Botón «Registrar recogida/entrega» (#236). Si la parada no tiene trabajo enlazado se usa el trabajo
  *  abierto del plan; con varios, elige el técnico; con ninguno, o con el enlazado ya cerrado, solo un aviso.
@@ -376,7 +383,7 @@ function BotonesTrabajo({ parada: p, anotadas }: { parada: Parada; anotadas: (tr
       return (
         <div className="parada-elegir-trabajo" role="group" aria-label={`Elegir trabajo para ${texto.toLowerCase()}`}>
           <p className="aviso-linea">Hay {r.trabajos.length} trabajos abiertos de este plan: elige el correcto.</p>
-          {r.trabajos.map((t) => boton(t.id, `${texto} · trabajo ${t.id} (${TIPO_TRABAJO[t.tipo] ?? t.tipo})`, ` · trabajo ${t.id}`))}
+          {r.trabajos.map((t) => boton(t.id, `${texto} · trabajo ${t.id} (${TIPO_TRABAJO(t.tipo)})`, ` · trabajo ${t.id}`))}
         </div>
       )
     case 'ninguno':

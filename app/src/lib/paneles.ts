@@ -28,16 +28,30 @@ export async function leerPanel(cliente: SupabaseClient): Promise<Panel | null> 
   return filas[0] ?? null
 }
 
+export type ConflictoPanel = {
+  plan_id: string | null
+  /** Solo en los conflictos sin plan: el trabajo al que pertenecen (para ir a su ficha); null si no se conoce. */
+  trabajo_id: number | null
+  n: number
+}
+
 /**
- * Planes con un conflicto por decidir (para ir a su ficha desde el panel).
- * #403: si un conflicto llega sin plan (hoy no ocurre: los conflictos son de planes), se cuenta aparte con `plan_id`
- * null, al final; nunca como un plan llamado «null».
+ * Conflictos por decidir, agrupados para el panel: uno por plan (para ir a su ficha).
+ * #403: los que llegan sin plan (hoy no ocurre: los conflictos son de planes) se agrupan por trabajo, al final, con
+ * `plan_id` null; nunca como un plan llamado «null».
  */
-export async function leerConflictos(cliente: SupabaseClient): Promise<{ plan_id: string | null; n: number }[]> {
-  const filas = (comprobar(await cliente.from('v_conflictos_abiertos').select('plan_id').order('plan_id')) ?? []) as { plan_id: string | null }[]
-  const n = new Map<string | null, number>()
-  for (const f of filas) { const k = f.plan_id || null; n.set(k, (n.get(k) ?? 0) + 1) }
-  return [...n.entries()].map(([plan_id, k]) => ({ plan_id, n: k })).sort((a, b) => compararPlan(a.plan_id, b.plan_id))
+export async function leerConflictos(cliente: SupabaseClient): Promise<ConflictoPanel[]> {
+  const filas = (comprobar(await cliente.from('v_conflictos_abiertos').select('plan_id, trabajo_id').order('plan_id')) ?? []) as
+    { plan_id: string | null; trabajo_id?: number | null }[]
+  const n = new Map<string, ConflictoPanel>()
+  for (const f of filas) {
+    const plan = f.plan_id || null
+    const trabajo = plan ? null : f.trabajo_id ?? null
+    const k = plan ? `p:${plan}` : `t:${trabajo ?? ''}`
+    const x = n.get(k) ?? { plan_id: plan, trabajo_id: trabajo, n: 0 }
+    x.n++; n.set(k, x)
+  }
+  return [...n.values()].sort((a, b) => compararPlan(a.plan_id, b.plan_id) || (a.trabajo_id ?? Infinity) - (b.trabajo_id ?? Infinity))
 }
 
 // ----------------------------------------------------------------------------- situación de los equipos

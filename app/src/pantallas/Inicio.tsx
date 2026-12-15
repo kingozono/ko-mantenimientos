@@ -5,7 +5,8 @@ import { Link, useNavigate } from 'react-router-dom'
 import type { SupabaseClient } from '@supabase/supabase-js'
 import { TituloSeccion } from '../componentes/ui/Seccion'
 import { usePc } from '../lib/pantalla'
-import { leerConflictos, leerPanel, POR_ENTREGAR, type Panel } from '../lib/paneles'
+import { leerConflictos, leerPanel, POR_ENTREGAR, type Panel, type ConflictoPanel } from '../lib/paneles'
+import { codigoTrabajo } from '../lib/trabajoCodigo'
 import { POR_RESOLVER, TEXTO_SIN_PLAN, consultaIndicador } from '../lib/vencimientos'
 import { RUTAS } from '../rutas/registro'
 
@@ -58,7 +59,7 @@ function grupos(): { titulo: string; filas: Cifra[][] }[] {
 
 export function Inicio({ cliente }: { cliente: SupabaseClient }) {
   const pc = usePc()   // #374: «Localizar equipo» es del PC; en el móvil, el panel de siempre
-  const [panel, setPanel] = useState<{ datos: Panel | null; conflictos: { plan_id: string | null; n: number }[] } | { error: string } | null>(null)
+  const [panel, setPanel] = useState<{ datos: Panel | null; conflictos: ConflictoPanel[] } | { error: string } | null>(null)
   const leer = useCallback(() => {
     let vivo = true
     Promise.all([leerPanel(cliente), leerConflictos(cliente)])
@@ -105,9 +106,15 @@ export function Inicio({ cliente }: { cliente: SupabaseClient }) {
               {panel.conflictos.length === 0 ? <p className="suave">No hay conflictos por decidir.</p> : (
                 <ul className="lista-conflictos">
                   {panel.conflictos.map((c) => (
-                    <li key={c.plan_id ?? 'sin-plan'}>
-                      {/* #403: sin plan no hay ficha de plan a la que ir: se dice, y nunca se enlaza a `/planes/null`. */}
-                      {c.plan_id ? <Link className="mono" to={`/planes/${c.plan_id}`}>{c.plan_id}</Link> : <span className="suave">{TEXTO_SIN_PLAN}</span>}
+                    <li key={c.plan_id ?? `trabajo-${c.trabajo_id ?? 'x'}`}>
+                      {/* #403: sin plan no hay ficha de plan: se dice, y si se sabe de qué trabajo es, se enlaza a su ficha
+                          de consulta (#408). Nunca a `/planes/null`. */}
+                      {c.plan_id ? <Link className="mono" to={`/planes/${c.plan_id}`}>{c.plan_id}</Link> : (
+                        <>
+                          <span className="suave">{TEXTO_SIN_PLAN}</span>
+                          {c.trabajo_id != null && <> · <Link className="mono" to={`/trabajos/${c.trabajo_id}`}>{codigoTrabajo(c.trabajo_id)}</Link></>}
+                        </>
+                      )}
                       <span className="suave"> · {c.n === 1 ? '1 conflicto' : `${c.n} conflictos`}{c.plan_id ? ': se decide en su ficha' : ''}</span>
                     </li>
                   ))}

@@ -690,6 +690,16 @@ begin
       raise exception 'Un trabajo de tipo % no se termina aquí: se termina con su resultado y su cierre', coalesce(v_codigo, v_t.tipo);
   end case;
 
+  -- R-067 P1-1: como el cierre de siempre (fn_trabajo_cerrar), un trabajo del taller no se cierra con equipos del trabajo sin entregar:
+  -- un INC, DIA, REM… que pasa a otro trabajo no puede dejar un equipo recogido sin ningún trabajo abierto que lo gestione.
+  if v_cierra and v_t.donde_se_hace = 'TALLER' then
+    select coalesce(sum(te.cantidad), 0) into v_falta from public.trabajo_equipos te
+     where te.trabajo_id = p_trabajo_id and not te.anulado and te.situacion <> 'ENTREGADO';
+    if v_falta > 0 then
+      raise exception 'Quedan % equipos por entregar', v_falta;
+    end if;
+  end if;
+
   -- Equipos (decisión del administrador, 15/12 23:20).
   if v_codigo in ('INS', 'DES', 'ALQ', 'FAB') and (cardinality(v_equipos) > 0 or jsonb_array_length(coalesce(v_nuevos, '[]')) > 0) then
     v_centro := coalesce((select pl.centro_id from public.planes pl where pl.id = v_t.plan_id), v_t.centro_id);
@@ -758,7 +768,7 @@ begin
           case when v_codigo in ('INS', 'DES', 'ALQ', 'FAB') then v_todos else '{}' end,
           v_quien.autor)
   on conflict (trabajo_id) do update
-    set nota = excluded.nota, resuelto = excluded.resuelto, con_cargo = excluded.con_cargo, fecha = excluded.fecha,
+    set nota = coalesce(excluded.nota, x.nota), resuelto = excluded.resuelto, con_cargo = excluded.con_cargo, fecha = excluded.fecha,
         fecha_envio = excluded.fecha_envio, resultado = excluded.resultado, equipos = excluded.equipos, actualizado_en = now();
 
   if v_cierra then
@@ -767,7 +777,7 @@ begin
 
   perform public.fn_evento_registrar(
     p_clave, 'trabajo_terminar', 'trabajos', p_trabajo_id::text,
-    jsonb_build_object('codigo_tipo', v_codigo, 'cerrado', v_cierra, 'resuelto', p_resuelto, 'con_cargo', p_con_cargo,
+    jsonb_build_object('codigo_tipo', v_codigo, 'cerrado', v_cierra, 'nota', v_nota, 'resuelto', p_resuelto, 'con_cargo', p_con_cargo,
                        'resultado', p_resultado, 'fecha', p_fecha, 'fecha_envio', p_fecha_envio, 'equipos', to_jsonb(v_equipos), 'equipos_creados', to_jsonb(v_creados)),
     p_origen, v_quien.autor);
   return p_trabajo_id;

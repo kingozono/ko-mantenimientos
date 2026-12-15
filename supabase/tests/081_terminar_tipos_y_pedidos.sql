@@ -2,7 +2,7 @@
 -- Solo datos ficticios (cliente 9001). Al final, pruebas de mutación: se rompe a propósito cada pieza y se comprueba que la prueba la detecta.
 begin;
 create extension if not exists pgtap with schema extensions;
-select plan(142);
+select plan(155);
 
 insert into auth.users (id) values
   ('00000000-0000-0000-0000-0000000081a0'), ('00000000-0000-0000-0000-0000000081a1'), ('00000000-0000-0000-0000-0000000081a2'), ('00000000-0000-0000-0000-0000000081a3');
@@ -280,6 +280,30 @@ reset role; select pg_temp.sin_sesion();
 select is((select v from r where n = 'movil'), 'ok', '138. el técnico termina un trabajo nuevo desde la cola del móvil');
 select is((select estado from public.trabajos where id = (select v::bigint from r where n = 'fab_m')), 'CERRADO', '139. y queda cerrado');
 select is((select count(*)::int from public.equipos where numero_serie = 'FAB-M-1' and centro_id is null and activo), 1, '140. con el equipo que se queda de alta');
+
+-- ===================== 10. R-067: equipos sin entregar y nota de PRE/EST (P1-1 y P1-2) =====================
+insert into r values ('dia_eq', pg_temp.abre(370, 'DIA', '82', null, null, array[(select id from public.equipos where numero_serie = 'FIC-82-1')])::text),
+                     ('inc_eq', pg_temp.abre(371, 'INC', '82', null, null, array[(select id from public.equipos where numero_serie = 'FIC-82-2')])::text),
+                     ('rem_eq', pg_temp.abre(372, 'REM', '84', null, null, array[(select id from public.equipos where numero_serie = 'FIC-84-1')])::text);
+update public.trabajo_equipos set situacion = 'RECOGIDO' where trabajo_id = (select v::bigint from r where n = 'dia_eq');
+select is(pg_temp.termina(373, (select v::bigint from r where n = 'dia_eq'), $$p_nota => 'Pasa a reparación', p_resuelto => 'PASA_A_OTRO'$$), 'error:Quedan 1 equipos por entregar',
+  '141. un DIA con un equipo recogido no se cierra «pasa a otro»: el equipo quedaría sin trabajo que lo gestione');
+select is((select estado from public.trabajos where id = (select v::bigint from r where n = 'dia_eq')), 'ABIERTO', '142. y el trabajo sigue abierto');
+select is(pg_temp.termina(374, (select v::bigint from r where n = 'inc_eq'), $$p_nota => 'Pasa a reparación', p_resuelto => 'PASA_A_OTRO'$$), 'error:Quedan 1 equipos por entregar', '143. lo mismo en un INC (equipo en el cliente sin entregar)');
+update public.trabajos set donde_se_hace = 'CENTRO' where id = (select v::bigint from r where n = 'rem_eq');
+select is(pg_temp.termina(375, (select v::bigint from r where n = 'rem_eq'), $$p_nota => 'Por teléfono', p_resuelto => 'RESUELTO'$$), 'ok', '144. un trabajo que se hace en el centro no queda bloqueado por equipos sin entregar (igual que el cierre de siempre)');
+update public.trabajo_equipos set situacion = 'ENTREGADO', terminado_en = date '2026-12-15', entregado_en = date '2026-12-15' where trabajo_id = (select v::bigint from r where n = 'dia_eq');
+select is(pg_temp.termina(376, (select v::bigint from r where n = 'dia_eq'), $$p_nota => 'Pasa a reparación', p_resuelto => 'PASA_A_OTRO'$$), 'ok', '145. entregado el equipo, el DIA se cierra');
+-- La nota de un PRE pendiente no se pisa al resolver
+insert into r values ('pre_n', pg_temp.abre(380, 'PRE', '84')::text), ('est_n', pg_temp.abre(381, 'EST', '84')::text);
+select is(pg_temp.termina(382, (select v::bigint from r where n = 'pre_n'), $$p_nota => 'Enviado por correo', p_fecha_envio => date '2026-12-14', p_resultado => 'PENDIENTE'$$), 'ok', '146. PRE pendiente con nota');
+select is(pg_temp.termina(383, (select v::bigint from r where n = 'pre_n'), $$p_fecha_envio => date '2026-12-14', p_resultado => 'ACEPTADO'$$), 'ok', '147. se acepta sin nota nueva');
+select is((select nota from public.trabajo_terminados where trabajo_id = (select v::bigint from r where n = 'pre_n')), 'Enviado por correo', '148. la nota anterior se conserva');
+select is(pg_temp.termina(384, (select v::bigint from r where n = 'est_n'), $$p_nota => 'Primera nota', p_fecha_envio => date '2026-12-14', p_resultado => 'PENDIENTE'$$), 'ok', '149. EST pendiente con nota');
+select is(pg_temp.termina(385, (select v::bigint from r where n = 'est_n'), $$p_nota => 'Aceptado por teléfono', p_fecha_envio => date '2026-12-14', p_resultado => 'ACEPTADO'$$), 'ok', '150. se resuelve con una nota nueva');
+select is((select nota from public.trabajo_terminados where trabajo_id = (select v::bigint from r where n = 'est_n')), 'Aceptado por teléfono', '151. la nota nueva sustituye a la anterior');
+select is((select e.datos ->> 'nota' from public.eventos e where e.clave_operacion = pg_temp.k(384)), 'Primera nota', '152. y la nota anterior queda en el evento (nada se borra)');
+select is((select e.datos ->> 'nota' from public.eventos e where e.clave_operacion = pg_temp.k(385)), 'Aceptado por teléfono', '153. cada evento guarda su nota');
 
 select * from finish();
 rollback;

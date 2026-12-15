@@ -1075,6 +1075,7 @@ describe('Recogida · parada cancelada por la oficina (F1c)', () => {
     const { almacen } = montar(53, { query: '?parada=77' })     // tablasRecogida no tiene `paradas`: la base no contesta nada
     await screen.findByText('1 identificado y 2 sin identificar (3 previstos)')
     expect(screen.getByRole('alert')).toHaveTextContent('La oficina ha cancelado esta parada')
+    expect(screen.getByRole('alert')).toHaveTextContent('no se puede registrar la recogida.')     // F1d (3): dice solo lo que bloquea
     expect(screen.getByRole('button', { name: 'Registrar recogida' })).toBeDisabled()
     expect(await ops(almacen)).toHaveLength(0)
   })

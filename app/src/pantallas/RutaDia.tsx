@@ -152,7 +152,13 @@ export function RutaDia({ cliente, usuarioId, tecnico = '', etiqueta = 'Tu ruta'
   const cancelada = (p: Parada) => p.cancelada_en != null
   // P2 de #441 (revisor): lo anotado en este móvil desde una parada que la oficina canceló después no se oculta, sea cual sea
   // su estado: sin enviar, ya registrada por el servidor (consta hecho aunque esté cancelada), en conflicto o rechazada.
-  const anotadasDeParada = (p: Parada) => anotaciones.filter((x) => Number(x.args.parada_id) === p.id)
+  // «Hecho», «Resultado» y «No realizado» no llevan parada_id: se relacionan por trabajo y fecha, y solo si ninguna otra parada
+  // vigente de la ruta es de ese mismo trabajo (si la hubiera, no se sabe a cuál de las dos pertenece y no se afirma nada).
+  const SIN_PARADA = ['trabajo_equipo_terminar', 'trabajo_registrar_resultado', 'trabajo_no_realizado']
+  const trabajosDe = (p: Parada) => p.trabajo_id != null ? [p.trabajo_id] : (p.trabajos ?? []).map((t) => t.id)
+  const anotadasDeParada = (p: Parada) => anotaciones.filter((x) => Number(x.args.parada_id) === p.id
+    || (SIN_PARADA.includes(x.operacion) && x.args.fecha === ruta.fecha && trabajosDe(p).includes(Number(x.args.trabajo_id))
+      && !ruta.paradas.some((q) => q.id !== p.id && !cancelada(q) && trabajosDe(q).includes(Number(x.args.trabajo_id)))))
   const avisoCancelada = (p: Parada): string | null => {
     const e = new Set(anotadasDeParada(p).map((x) => x.estado))
     if (e.has('PENDIENTE')) return 'Tienes algo anotado sin enviar en esta parada.'

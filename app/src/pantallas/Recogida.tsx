@@ -6,7 +6,7 @@ import type { SupabaseClient } from '@supabase/supabase-js'
 import { CampoSerie } from '../componentes/CampoSerie'
 import { esPegatina, serieAEnviar, textoSerie } from '../lib/pegatina'
 import { useCola } from '../lib/cola/ProveedorCola'
-import { TEXTO_PARADA_CANCELADA, useParadaCancelada } from '../lib/paradaCancelada'
+import { textoParadaCancelada, useParadaCancelada } from '../lib/paradaCancelada'
 import { SaltoTrasConfirmar } from '../componentes/SiguienteParada'
 import { TEXTO_ESTADO, type Anotacion } from '../lib/cola/tipos'
 import { haceDeTecnico, useSesion } from '../lib/sesion'
@@ -438,7 +438,7 @@ function PantallaRecogida({ cliente, trabajoId, usuarioId, soloRecibir = false }
             </ul>
           )}
           {trabajo.estado !== 'ABIERTO' && <p className="error">El trabajo está {trabajo.estado.toLowerCase()}: no admite anotaciones.</p>}
-          {paradaCancelada && <p className="error" role="alert">{TEXTO_PARADA_CANCELADA}</p>}
+          {paradaCancelada && <p className="error" role="alert">{textoParadaCancelada('la recogida')}</p>}
         </div>
       )}
 

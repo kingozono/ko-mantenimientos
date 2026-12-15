@@ -15,7 +15,7 @@ import { textoMotivo } from '../lib/posponer'
 import { FormPosponer } from '../componentes/FormPosponer'
 import { TituloSeccion } from '../componentes/ui/Seccion'
 import { Insignia } from '../componentes/ui/Piezas'
-import { TEXTO_PARADA_CANCELADA, useParadaCancelada } from '../lib/paradaCancelada'
+import { textoParadaCancelada, useParadaCancelada } from '../lib/paradaCancelada'
 
 const HECHAS = ['TERMINADO', 'ENTREGADO']
 const OPERACIONES = ['trabajo_equipo_terminar', 'trabajo_registrar_resultado', 'trabajo_no_realizado']
@@ -170,7 +170,7 @@ function Pantalla({ cliente, trabajoId, usuarioId }: { cliente: SupabaseClient; 
       {error && <p className="error" role="alert">{error}</p>}
       {rechazadas.map((a) => <p key={a.clave} className="error pequeno">No se aplicó «{a.descripcion.split(' · ')[0]}»: {a.ultimo_error}</p>)}
       {!abierto && <p className="error">El trabajo está {trabajo.estado.toLowerCase()}: no admite anotaciones.</p>}
-      {paradaCancelada && <p className="error" role="alert">{TEXTO_PARADA_CANCELADA}</p>}
+      {paradaCancelada && <p className="error" role="alert">{textoParadaCancelada('los equipos, el resultado ni «No realizado» de este mantenimiento')}</p>}
 
       <div className="bloque">
         <h2>Equipos</h2>
@@ -260,7 +260,8 @@ function Pantalla({ cliente, trabajoId, usuarioId }: { cliente: SupabaseClient; 
           </>
         ) : !noRealizadoDisponible ? (
           <p className="suave pequeno">«No realizado» aún no está disponible. Con cobertura, vuelve a abrir esta pantalla para comprobarlo.</p>
-        ) : !noRealizado ? (
+        ) : !noRealizado || !puede ? (
+          // Con la parada cancelada (también si llega con el formulario ya abierto) no hay formulario: solo el botón, desactivado.
           <button className="secundario" disabled={ocupado || !puede || !!resultadoAqui || trabajo.resultado === 'REALIZADO'} onClick={() => setNoRealizado(true)}>No realizado</button>
         ) : (
           <FormPosponer etiqueta="No realizado" textoBoton="Anotar «No realizado»" onCancelar={() => setNoRealizado(false)}

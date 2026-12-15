@@ -96,6 +96,47 @@ describe('Ruta del día', () => {
     expect(screen.queryByText(/sin enviar en esta parada/)).toBeNull()
   })
 
+  describe('F1d (4): «Hecho», «Resultado» y «No realizado» no llevan parada_id: se relacionan por trabajo y fecha', () => {
+    async function conAnotacion(operacion: string, estado: 'PENDIENTE' | 'RECHAZADA', arreglar: (t: ReturnType<typeof tablasRuta>) => void = () => {}) {
+      const tablas = tablasRuta()
+      Object.assign(tablas.paradas.find((p) => p.id === 52)!, { cancelada_en: '2026-12-02T08:00:00Z' })    // la entrega del trabajo 11
+      arreglar(tablas)
+      const almacen = new AlmacenMemoria()
+      await almacen.guardar({ clave: '00000000-0000-4000-8000-0000000002d1', operacion: operacion as never, args: { trabajo_id: 11, fecha: '2026-12-02' },
+        hecho_en: '2026-12-02T07:30:00Z', usuario_id: '00000000-0000-4000-8000-000000000001', descripcion: 'ficticia', orden: 1, estado, intentos: 0 })
+      const f = clienteFalso({ sesionInicial: true, perfil: tecnico, tablas, rpc: async () => ({ data: null, error: { message: 'TypeError: Failed to fetch' }, status: 0 }) })
+      render(<MemoryRouter initialEntries={['/ruta?fecha=2026-12-02']}><App config={configOk} cliente={f.cliente} almacen={almacen} /></MemoryRouter>)
+      await screen.findByRole('heading', { name: 'Ruta del 02/12/2026' })
+      return paradas()
+    }
+    it.each(['trabajo_equipo_terminar', 'trabajo_registrar_resultado', 'trabajo_no_realizado'])('%s pendiente del mismo trabajo y día: la tarjeta cancelada lo dice', async (op) => {
+      const ps = await conAnotacion(op, 'PENDIENTE')
+      const c = ps.find((li) => /cancelada por la oficina/.test(li.getAttribute('aria-label') ?? ''))!
+      expect(await within(c).findByText(/Tienes algo anotado sin enviar en esta parada/)).toBeInTheDocument()
+    })
+    it('rechazada también se dice', async () => {
+      const ps = await conAnotacion('trabajo_registrar_resultado', 'RECHAZADA')
+      const c = ps.find((li) => /cancelada por la oficina/.test(li.getAttribute('aria-label') ?? ''))!
+      expect(await within(c).findByText(/fue rechazado/)).toBeInTheDocument()
+    })
+    it('si otra parada vigente es del mismo trabajo, no se afirma nada (no se sabe de cuál es)', async () => {
+      const ps = await conAnotacion('trabajo_registrar_resultado', 'PENDIENTE', (t) => { Object.assign(t.paradas.find((p) => p.id === 51)!, { trabajo_id: 11 }) })
+      const c = ps.find((li) => /cancelada por la oficina/.test(li.getAttribute('aria-label') ?? ''))!
+      expect(within(c).queryByText(/anotado|Consta algo|rechazado|conflicto/)).toBeNull()
+    })
+    it('de otro día no cuenta', async () => {
+      const tablas = tablasRuta()
+      Object.assign(tablas.paradas.find((p) => p.id === 52)!, { cancelada_en: '2026-12-02T08:00:00Z' })
+      const almacen = new AlmacenMemoria()
+      await almacen.guardar({ clave: '00000000-0000-4000-8000-0000000002d2', operacion: 'trabajo_registrar_resultado', args: { trabajo_id: 11, fecha: '2026-11-30' },
+        hecho_en: '2026-11-30T07:30:00Z', usuario_id: '00000000-0000-4000-8000-000000000001', descripcion: 'ficticia', orden: 1, estado: 'PENDIENTE', intentos: 0 })
+      const f = clienteFalso({ sesionInicial: true, perfil: tecnico, tablas, rpc: async () => ({ data: null, error: { message: 'TypeError: Failed to fetch' }, status: 0 }) })
+      render(<MemoryRouter initialEntries={['/ruta?fecha=2026-12-02']}><App config={configOk} cliente={f.cliente} almacen={almacen} /></MemoryRouter>)
+      await screen.findByRole('heading', { name: 'Ruta del 02/12/2026' })
+      expect(screen.queryByText(/anotado sin enviar en esta parada/)).toBeNull()
+    })
+  })
+
   it('una parada cancelada sin nada anotado no lleva el aviso de «anotado sin enviar»', async () => {
     const tablas = tablasRuta()
     Object.assign(tablas.paradas.find((p) => p.id === 51)!, { cancelada_en: '2026-12-02T08:00:00Z' })

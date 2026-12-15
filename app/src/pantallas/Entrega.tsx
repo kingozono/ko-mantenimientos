@@ -13,7 +13,7 @@ import { JustificantesTrabajo } from '../componentes/JustificantesTrabajo'
 import { RecuperarJustificante } from '../componentes/RecuperarJustificante'
 import { marcarPendiente, quitarPendiente, textoFalloJustificante } from '../lib/cola/justificantePendiente'
 import { useCola } from '../lib/cola/ProveedorCola'
-import { TEXTO_PARADA_CANCELADA, useParadaCancelada } from '../lib/paradaCancelada'
+import { textoParadaCancelada, useParadaCancelada } from '../lib/paradaCancelada'
 import { SaltoTrasConfirmar } from '../componentes/SiguienteParada'
 import { TEXTO_ESTADO, type Anotacion } from '../lib/cola/tipos'
 import { haceDeTecnico, useSesion } from '../lib/sesion'
@@ -244,7 +244,7 @@ function PantallaEntrega({ cliente, trabajoId, usuarioId, soloEntregar = false, 
         <p key={a.clave} className="error pequeno">No se aplicó «{a.descripcion.split(' · ')[0]}»: {a.ultimo_error}</p>
       ))}
       {trabajo && !abierto && <p className="error">El trabajo está {trabajo.estado.toLowerCase()}: no admite anotaciones.</p>}
-      {paradaCancelada && <p className="error" role="alert">{TEXTO_PARADA_CANCELADA}</p>}
+      {paradaCancelada && <p className="error" role="alert">{textoParadaCancelada('la entrega ni su resultado')}</p>}
 
       <div className="bloque">
         <h2>Equipos</h2>

@@ -4,7 +4,9 @@
 -- Ahora: fn_movil_enviar y fn_evento_existente (que llaman todas las operaciones idempotentes) toman un cerrojo de
 -- transacción por clave; el segundo espera al primero y recibe su mismo resultado.
 -- fn_evento_existente pasa de STABLE a VOLATILE para que, tras esperar, la consulta vea lo ya confirmado.
--- No toca fn_trabajo_abrir. Mismas firmas; create or replace conserva search_path, SECURITY DEFINER y permisos.
+-- No toca fn_trabajo_abrir. Mismas firmas. create or replace conserva en cada función su modo y sus permisos:
+-- fn_movil_enviar sigue siendo SECURITY DEFINER; fn_evento_existente sigue siendo SECURITY INVOKER (como antes de este
+-- cambio, y sin permiso de ejecución para authenticated: solo la llaman otras funciones). Las dos conservan search_path vacío.
 -- Integrar NO aplica nada: aplicarla requiere el «aprobado» expreso de administración.
 -- Vuelta atrás: reponer las dos definiciones anteriores (20261202110000_acceso_rls.sql / la última de fn_movil_enviar,
 -- 20261213060000_auditoria_reintentos.sql), con fn_evento_existente otra vez STABLE.

@@ -1,0 +1,38 @@
+# Ensayo de concurrencia por clave de operación
+
+Complementa a `supabase/tests/074_cerrojo_por_clave.sql`: pgTAP solo mira el catálogo y no puede lanzar dos sesiones a la vez. Este ensayo (`scripts/ensayo_concurrencia.py`) sí lo hace, con dos sesiones PostgreSQL reales y una tercera conexión que observa.
+
+## Qué comprueba
+
+| Escenario | Esperado |
+|---|---|
+| E1 · `fn_trabajo_abrir`, misma clave | B espera a A y recibe el mismo trabajo; queda un trabajo y un evento |
+| E2 · `fn_movil_enviar`, misma clave y datos | B espera a A y recibe la misma respuesta; queda un trabajo y un evento |
+| E3 · claves distintas, planes distintos | B no espera (el cerrojo es por clave) |
+| E4 · claves distintas, mismo plan | B se rechaza y queda un solo trabajo abierto |
+| E5 · `fn_evento_existente` suelta, misma clave | B espera a A y después ve su evento |
+
+«Espera» se decide con `pg_blocking_pids`, no con tiempos. En E1 y E2 la espera sola no distingue «con cerrojo» de «sin cerrojo» (sin él, B también espera al índice único y después falla); lo que distingue es el resultado: con el cerrojo B recibe lo de A, sin él recibe un error de clave duplicada. Por eso el ensayo comprueba las dos cosas.
+
+## Cómo ejecutarlo
+
+Solo en un Postgres local y desechable con todas las migraciones aplicadas:
+
+```
+pip install psycopg2-binary
+PGHOST=127.0.0.1 PGPORT=54322 PGUSER=postgres PGPASSWORD=postgres PGDATABASE=postgres \
+  python3 scripts/ensayo_concurrencia.py
+```
+
+Salida: una línea por comprobación y `total ok/total`; código de salida 0 solo si todo está bien.
+
+## Límites de seguridad
+
+- Se niega a correr si `PGHOST` no es local (vacío, `localhost`, `127.0.0.1`, `::1` o una ruta de socket). Nunca se conecta a un proyecto de Supabase.
+- Se niega a correr si la base tiene algún plan o cliente que no sea 9001.
+- Usa solo datos ficticios 9001 y los deja en esa base: no la reutilices para otra cosa. No recibe ninguna credencial de Supabase.
+- No está en GitHub Actions: añadirlo exige tocar `.github/workflows/`, que requiere el «aprobado» de administración.
+
+## Cómo verlo fallar (control en rojo)
+
+Aplica todas las migraciones **salvo** `20261215130000_cerrojo_por_clave.sql` y ejecuta el ensayo: E1 y E2 devuelven el error `trabajos_uno_abierto_idx` y E5 no espera ni ve el evento.

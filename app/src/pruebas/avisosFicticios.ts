@@ -1,4 +1,5 @@
 // Avisos ficticios (cliente 9001) para la pantalla de avisos (#114). Sin datos reales.
+import { CATALOGO_TIPOS } from '../lib/nuevoTrabajo'
 const base = { cliente_codigo: '9001', cliente: 'Cliente ficticio 9001', poblacion: 'Municipio ficticio', quien_llama: null,
   telefono: null, trabajo_id: null, presupuesto_enviado_en: null, resolucion: null, cerrado_en: null }
 
@@ -23,5 +24,7 @@ export function tablasAvisos() {
     planes: [
       { id: '9001-01-01', centro_id: 1, situacion: 'ACTIVO', activo: true },
     ] as Record<string, unknown>[],
+    // Catálogo de tipos (trabajo_tipos, 190000) para «Nuevo trabajo»: las mismas filas iniciales que la migración.
+    trabajo_tipos: CATALOGO_TIPOS.map((t) => ({ ...t })) as Record<string, unknown>[],
   }
 }

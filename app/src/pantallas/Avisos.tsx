@@ -2,6 +2,7 @@
 // (confirmar visitas). Registrar, apuntar el envío de un presupuesto y cerrar con resolución: solo
 // con las funciones de la base de datos, con su clave y el mismo criterio de reintento que los datos
 // maestros (una clave por acción y la misma en sus reintentos).
+import { ListosParaEntregar } from '../componentes/ListosParaEntregar'
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
 import type { SupabaseClient } from '@supabase/supabase-js'
@@ -55,6 +56,7 @@ export function Avisos({ cliente, perfil }: { cliente: SupabaseClient; perfil: P
         {!nuevo && <button onClick={() => { setAviso(null); cambiar('nuevo', '1') }}>Nuevo aviso</button>}
       </div>
       {aviso && <p className="aviso-linea" role="status">{aviso}</p>}
+      {estado === 'ABIERTO' && !nuevo && <ListosParaEntregar cliente={cliente} oficina />}
       {nuevo && (
         <NuevoAviso cliente={cliente} perfil={perfil} planInicial={params.get('plan')}
           alCancelar={() => { const n = new URLSearchParams(params); n.delete('nuevo'); n.delete('plan'); setParams(n, { replace: true }) }}

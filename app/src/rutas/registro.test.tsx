@@ -12,7 +12,7 @@ describe('registro de rutas', () => {
     const rutas = RUTAS.map((r) => r.ruta)
     expect(new Set(rutas).size).toBe(rutas.length)
     expect([...rutas].sort()).toEqual(
-      ['', 'anotaciones', 'avisos', 'centros-revisar', 'datos', 'datos/:tabla/:registro', 'datos/:tabla/nuevo', 'datos/correcciones', 'entregados', 'equipos', 'equipos-revisar', 'llamadas', 'movimientos', 'movimientos/entregados', 'movimientos/recibidos', 'movimientos/recogidos', 'pedidos', 'pedidos/borradores', 'pedidos/borradores/:trabajoId', 'pedidos/preparar', 'planes/:planId', 'recogidos', 'ruta', 'salidas', 'salidas/:salidaId', 'salidas/:salidaId/ruta', 'salidas/nueva', 'seguimiento-ruta', 'taller', 'trabajos', 'trabajos/:trabajoId', 'trabajos/:trabajoId/centro', 'trabajos/:trabajoId/entrega', 'trabajos/:trabajoId/recogida', 'trabajos/nuevo', 'vencimientos'])
+      ['', 'anotaciones', 'avisos', 'centros-revisar', 'datos', 'datos/:tabla/:registro', 'datos/:tabla/nuevo', 'datos/correcciones', 'entregados', 'equipos', 'equipos-revisar', 'llamadas', 'mis-trabajos', 'movimientos', 'movimientos/entregados', 'movimientos/recibidos', 'movimientos/recogidos', 'pedidos', 'pedidos/borradores', 'pedidos/borradores/:trabajoId', 'pedidos/preparar', 'planes/:planId', 'recogidos', 'ruta', 'salidas', 'salidas/:salidaId', 'salidas/:salidaId/ruta', 'salidas/nueva', 'seguimiento-ruta', 'taller', 'trabajos', 'trabajos/:trabajoId', 'trabajos/:trabajoId/centro', 'trabajos/:trabajoId/cerrar', 'trabajos/:trabajoId/entrega', 'trabajos/:trabajoId/recogida', 'trabajos/nuevo', 'vencimientos'])
   })
 
   it('el menú de cada rol, en orden', () => {
@@ -24,7 +24,7 @@ describe('registro de rutas', () => {
       'Ruta del día', 'Trabajos abiertos', 'Taller', 'Equipos', 'Movimientos', 'Pedidos', 'Revisar', 'Datos'])
     expect(de({ oficina: true, tecnico: false })).not.toContain('Taller')
     expect(de({ oficina: true, tecnico: false })).not.toContain('Ruta del día')
-    expect(de({ oficina: false, tecnico: true })).toEqual(['Ruta del día', 'Taller', 'Equipos', 'Materiales y cargos', 'Enviado'])
+    expect(de({ oficina: false, tecnico: true })).toEqual(['Ruta del día', 'Taller', 'Mis trabajos', 'Equipos', 'Materiales y cargos', 'Enviado'])
     // Administración ve todo, también lo del técnico: ruta del día, taller y lo enviado desde su móvil.
     expect(de({ oficina: true, tecnico: false, campo: true })).toEqual(
       ['Inicio', 'Agenda Planes', 'Avisos', 'Confirmar visitas', 'Salidas', 'Ruta del día', 'Trabajos abiertos', 'Taller', 'Equipos', 'Movimientos', 'Enviado', 'Pedidos', 'Revisar', 'Datos'])
@@ -47,7 +47,7 @@ describe('registro de rutas', () => {
     render(<MemoryRouter><Marco tecnico /></MemoryRouter>)
     const nav = screen.getByRole('navigation', { name: 'Principal' })
     expect(nav.querySelectorAll('.menu-grupo')).toHaveLength(0)
-    expect(within(nav).getAllByRole('link').map((a) => a.textContent)).toEqual(['Ruta del día', 'Taller', 'Equipos', 'Materiales y cargos', 'Enviado'])
+    expect(within(nav).getAllByRole('link').map((a) => a.textContent)).toEqual(['Ruta del día', 'Taller', 'Mis trabajos', 'Equipos', 'Materiales y cargos', 'Enviado'])
   })
 
   it('cada enlace del menú lleva su nota breve, como descripción accesible (ratón y teclado)', () => {

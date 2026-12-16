@@ -35,6 +35,55 @@ describe('Ruta del día', () => {
     expect(screen.getByText('2 paradas (y 1 aplazada)')).toBeInTheDocument()
   })
 
+  // 16/12 · tipos nuevos (13 tipos): el técnico ve la etiqueta «T-xxxxx · Tipo» de cada trabajo en su ruta.
+  describe('Tipos de trabajo en la ruta', () => {
+    it('la parada con trabajo enlazado dice «T-xxxxx · Tipo» (mantenimiento de siempre y tipos nuevos)', async () => {
+      const t = tablasRuta()
+      const p53 = t.paradas.find((p) => p.id === 53)!
+      p53.accion = 'REPARACION'; p53.trabajo_id = 40                       // un diagnóstico enlazado a una parada que no es de recogida/entrega
+      t.trabajos.push({ id: 40, plan_id: '9001-03-01', tipo: 'DIA', estado: 'ABIERTO' })
+      montar({ tablas: t })
+      await screen.findByRole('heading', { name: 'Ruta del 02/12/2026' })
+      const ps = paradas()
+      expect(ps[1]).toHaveTextContent('T-00011 · Mantenimiento')
+      expect(ps[2]).toHaveTextContent('T-00040 · Diagnóstico')
+      expect(ps[0]).not.toHaveTextContent(/T-000\d\d/)                       // sin trabajo enlazado, sin etiqueta
+    })
+
+    it('«Terminar trabajo» solo en los tipos que se cierran desde el móvil y en paradas vigentes', async () => {
+      const t = tablasRuta()
+      t.paradas.find((p) => p.id === 51)!.trabajo_id = 22                      // recogida con una incidencia enlazada
+      t.trabajos.push({ id: 22, plan_id: '9001-01-01', tipo: 'INC', estado: 'ABIERTO' })
+      const p53 = t.paradas.find((p) => p.id === 53)!                          // aplazada, con un diagnóstico
+      p53.accion = 'REPARACION'; p53.trabajo_id = 40
+      t.trabajos.push({ id: 40, plan_id: '9001-03-01', tipo: 'DIA', estado: 'ABIERTO' })
+      montar({ tablas: t })
+      await screen.findByRole('heading', { name: 'Ruta del 02/12/2026' })
+      const ps = paradas()
+      expect(within(ps[0]).getByRole('link', { name: 'Terminar trabajo' })).toHaveAttribute('href', '/trabajos/22/cerrar')
+      expect(within(ps[1]).queryByRole('link', { name: 'Terminar trabajo' })).toBeNull()      // mantenimiento: se termina como siempre
+      expect(within(ps[2]).queryByRole('link', { name: 'Terminar trabajo' })).toBeNull()      // aplazada: hoy no se hace
+    })
+
+    it('con varios trabajos abiertos del plan, cada botón dice el tipo con su nombre (también los nuevos)', async () => {
+      const t = tablasRuta()
+      t.trabajos.push({ id: 22, plan_id: '9001-01-01', tipo: 'INC', estado: 'ABIERTO' })
+      montar({ tablas: t })
+      await screen.findByRole('heading', { name: 'Ruta del 02/12/2026' })
+      const grupo = within(paradas()[0]).getByRole('group', { name: /Elegir trabajo/ })
+      expect(within(grupo).getByRole('link', { name: /trabajo 21 \(mantenimiento\)/ })).toBeInTheDocument()
+      expect(within(grupo).getByRole('link', { name: /trabajo 22 \(incidencia\)/ })).toBeInTheDocument()
+    })
+
+    it('un tipo desconocido se enseña con su código', async () => {
+      const t = tablasRuta()
+      t.trabajos.find((x) => x.id === 11)!.tipo = 'XYZ'
+      montar({ tablas: t })
+      await screen.findByRole('heading', { name: 'Ruta del 02/12/2026' })
+      expect(paradas()[1]).toHaveTextContent('T-00011 · XYZ')
+    })
+  })
+
   // F2: «Ver mapa» y «Navegar» (aprobados por Administración el 15/12): solo enlaces con la dirección.
   describe('F2 · Ver mapa y Navegar', () => {
     const DIR = 'Calle%20Corregida%201%2C%2000001%20Municipio%20ficticio%2C%20Bizkaia'

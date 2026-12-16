@@ -26,6 +26,7 @@ Reparto (administración, 15/12/2026): **Claude de trabajo** (chat «SAT-KO GLOB
 
 1. Encargo → comentario «lo coge Claude de trabajo» → rama → cambio + pruebas → PR (`Closes #n`).
 2. Esperar Actions (`guardia-datos`, `pruebas-bd`, `pruebas-app`) y, con CI en verde, dejar un comentario aparte cuya primera línea sea `Listo para revisión independiente: <SHA completo>`; después, esperar el dictamen del revisor independiente sobre el **último commit**, publicado como `Dictamen sobre <SHA completo>: APROBABLE` o `NO APROBABLE`. Cuando un PR está listo, se deja en él el encargo, el SHA completo, las comprobaciones hechas y una «Guía de prueba para Gemini».
+   - **Antes de pedirla:** repasar `docs/ANTES_DEL_DICTAMEN.md` (lista de comprobación; no añade reglas).
    - **Revisor habitual:** Claude personal (desde el 15/12/2026; antes, Dot).
    - **Revisor alternativo:** si Claude personal ha contribuido al PR (código, texto o una propuesta incorporada, más allá de señalar hallazgos), dictamina otra persona u otra sesión de IA que no haya contribuido a ese PR, designada por administración en el propio PR. Su dictamen, con el mismo formato y sobre el último commit, cuenta igual que el de Claude personal para integrar y para aplicar migraciones; ninguna otra condición cambia.
 3. Si hay P0/P1: corregir, responder al comentario, resolver la conversación y pedir de nuevo la revisión independiente del último commit. Máximo 3 vueltas; si persiste, decisión para administración en 5 líneas con las dos posturas.

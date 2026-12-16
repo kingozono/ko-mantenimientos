@@ -35,9 +35,9 @@ function Marca({ v, n }: { v: VisitaSeg; n: number }) {
 }
 
 /** Un paso del recorrido. `tramo`: cómo es la línea que llega a este paso desde el anterior. */
-function PasoVisita({ v, n, tramo }: { v: VisitaSeg; n: number; tramo: 'hecho' | 'actual' | 'pendiente' | null }) {
+function PasoVisita({ v, n, tramo, siguiente }: { v: VisitaSeg; n: number; tramo: 'hecho' | 'actual' | 'pendiente' | null; siguiente: boolean }) {
   return (
-    <li className={`seg-paso seg-${v.estado}${v.hecha ? ' hecha' : ''}${tramo ? ` tramo-${tramo}` : ''}`}>
+    <li className={`seg-paso seg-${v.estado}${v.hecha ? ' hecha' : ''}${siguiente ? ' siguiente' : ''}${tramo ? ` tramo-${tramo}` : ''}`}>
       <Marca v={v} n={n} />
       <div className="seg-visita-texto">
         <strong>{v.etiqueta || `Plan ${v.planId}`}</strong>
@@ -46,7 +46,9 @@ function PasoVisita({ v, n, tramo }: { v: VisitaSeg; n: number; tramo: 'hecho' |
           {v.aplazadaAntes !== null ? ' · aplazada antes' : ''}
         </span>
         {v.detalle && <span className="suave">{v.detalle}</span>}
-        <Insignia tono={TONO_VISITA[v.estado]}>{textoEstadoVisita(v)}</Insignia>
+        {/* 16/12: el halo azul es decorativo; que es la siguiente lo dice la insignia, en texto. */}
+        {siguiente && v.estado === 'pendiente' ? <Insignia tono="info">Siguiente parada</Insignia>
+          : <Insignia tono={TONO_VISITA[v.estado]}>{textoEstadoVisita(v)}</Insignia>}
       </div>
     </li>
   )
@@ -83,6 +85,8 @@ export function TarjetaSeguimiento({ g, tecnico }: { g: GrupoSeg; tecnico: strin
     ? `Salida ${g.salidas[0].id} · ${TEXTO_ESTADO[g.salidas[0].estado] ?? g.salidas[0].estado}`
     : `Salidas ${g.salidas.map((s) => s.id).join(' + ')}`
   const pct = g.total > 0 ? Math.round((g.hechas / g.total) * 100) : 0
+  /** 16/12: la siguiente parada es la primera que no está hecha (ninguna si la ruta ha terminado). */
+  const siguiente = g.posicion.tipo === 'terminada' ? -1 : g.visitas.findIndex((v) => !v.hecha)
   return (
     <article className="seg-tarjeta" aria-label={`Seguimiento de ${tecnico}`}>
       <header className="seg-cabeza">
@@ -116,7 +120,7 @@ export function TarjetaSeguimiento({ g, tecnico }: { g: GrupoSeg; tecnico: strin
         </p>
       )}
       <ol className="seg-visitas seg-recorrido" aria-label={`Paradas de ${tecnico}`}>
-        {g.visitas.map((v, i) => <PasoVisita key={v.id} v={v} n={i + 1} tramo={tramoHacia(g, i)} />)}
+        {g.visitas.map((v, i) => <PasoVisita key={v.id} v={v} n={i + 1} tramo={tramoHacia(g, i)} siguiente={i === siguiente} />)}
       </ol>
       {g.aplazadas.length > 0 && (
         <>

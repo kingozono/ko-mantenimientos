@@ -1,5 +1,5 @@
 /* Seguimiento de rutas (PC, Administración). Estilo actual de KO-MTO: tarjetas blancas, cifras finas, azul para acciones. */
-.seg-rejilla { display: grid; grid-template-columns: repeat(auto-fill, minmax(26rem, 1fr)); gap: var(--esp-3); margin-bottom: var(--esp-3); }
+.seg-rejilla { display: grid; grid-template-columns: 1fr; /* 16/12: una tarjeta por fila, a todo el ancho */ gap: var(--esp-3); margin-bottom: var(--esp-3); }
 .seg-tarjeta {
   background: var(--color-superficie); border: 1px solid var(--color-borde); border-radius: 18px;
   padding: 1.25rem; display: flex; flex-direction: column; gap: 0.75rem;
@@ -30,13 +30,18 @@
 .seg-aviso-general { margin-bottom: var(--esp-3); }
 .seg-posicion strong { font-weight: 700; }
 .seg-recorrido { flex-direction: row; gap: 0; overflow-x: auto; padding-top: 0.25rem; }
-.seg-paso { position: relative; flex: 1 0 9.5rem; min-width: 9.5rem; display: flex; flex-direction: column; gap: 0.5rem; padding-right: 0.75rem; }
+.seg-paso { position: relative; flex: 1 0 13.5rem; min-width: 13.5rem; display: flex; flex-direction: column; gap: 0.5rem; padding-right: 1.75rem; }
 .seg-paso .seg-num { position: relative; z-index: 1; background: var(--color-superficie); }
-.seg-paso::before { content: ''; position: absolute; top: 0.875rem; left: calc(-100% + 1.75rem); right: 100%; border-top: 2px solid var(--color-borde); }
+.seg-paso::before { content: ''; position: absolute; top: 0.875rem; left: calc(-100% + 1.75rem + 2px + 0.5rem); right: calc(100% + 0.5rem); /* 16/12: 0.5rem de aire a cada lado del punto (30 px con borde) */ border-top: 2px solid var(--color-borde); }
 .seg-paso:first-child::before { display: none; }
 .seg-paso.tramo-hecho::before { border-top-color: var(--color-ok); }
 .seg-paso.tramo-actual::before { border-top: 2px dashed var(--color-accion); }
 .seg-paso.hecha .seg-num { background: var(--color-ok); color: #fff; }
+/* 16/12: la siguiente parada, punto azul con halo (decorativo: el estado lo dice la insignia). */
+.seg-paso.siguiente .seg-num {
+  background: var(--color-accion); border-color: var(--color-accion); color: #fff;
+  box-shadow: 0 0 0 5px rgba(37, 99, 235, .18), 0 3px 10px rgba(37, 99, 235, .45);
+}
 .seg-paso.seg-aplazada .seg-num { border-style: dashed; color: var(--color-aviso); }
 .seg-paso .insignia { align-self: flex-start; }
 .pestanas-ruta { display: flex; gap: var(--esp-4); border-bottom: 1px solid var(--color-borde); margin-bottom: var(--esp-4); }

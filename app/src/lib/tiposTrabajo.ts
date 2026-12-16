@@ -9,7 +9,7 @@ import { CATALOGO_TIPOS } from './nuevoTrabajo'
 export type CatalogoNombres = ReadonlyMap<string, string>
 
 /** Nombre de lo que lleva la app, por si el catálogo de la base no llega. */
-const RESPALDO: CatalogoNombres = new Map(CATALOGO_TIPOS.map((t) => [t.tipoBD ?? t.codigo, t.nombre]))
+const RESPALDO: CatalogoNombres = new Map(CATALOGO_TIPOS.map((t) => [t.tipo_valor ?? t.codigo, t.nombre]))
 
 /** «Reparación», «Fabricación»… para un `trabajos.tipo`. Un tipo desconocido se dice tal cual, nunca como «Mantenimiento». */
 export function nombreTipo(tipo: string | null | undefined, catalogo?: CatalogoNombres): string {

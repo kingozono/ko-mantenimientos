@@ -1,0 +1,44 @@
+// Nombre real del tipo de trabajo, leído del catálogo (`trabajo_tipos`, migración 190000). [C-MÓVIL] Solo lectura.
+// `trabajos.tipo` guarda MANTENIMIENTO y REPARACION para MTO y REP y el código de tres letras en los otros 11 tipos.
+// Si el catálogo no se puede leer (sin red, base anterior, sin permiso) se usa el catálogo que ya lleva la app: nunca se rompe una pantalla.
+import { useEffect, useState } from 'react'
+import type { SupabaseClient } from '@supabase/supabase-js'
+import { CATALOGO_TIPOS } from './nuevoTrabajo'
+
+/** Valor de `trabajos.tipo` → nombre. */
+export type CatalogoNombres = ReadonlyMap<string, string>
+
+/** Nombre de lo que lleva la app, por si el catálogo de la base no llega. */
+const RESPALDO: CatalogoNombres = new Map(CATALOGO_TIPOS.map((t) => [t.tipo_valor ?? t.codigo, t.nombre]))
+
+/** «Reparación», «Fabricación»… para un `trabajos.tipo`. Un tipo desconocido se dice tal cual, nunca como «Mantenimiento». */
+export function nombreTipo(tipo: string | null | undefined, catalogo?: CatalogoNombres): string {
+  if (!tipo) return 'Trabajo'
+  return catalogo?.get(tipo) ?? RESPALDO.get(tipo) ?? tipo
+}
+
+type Fila = { tipo_valor?: unknown; nombre?: unknown }
+
+/** Lee el catálogo; si falla o viene vacío, devuelve el respaldo (nunca lanza). */
+export async function leerCatalogoTipos(cliente: SupabaseClient): Promise<CatalogoNombres> {
+  try {
+    const r = await cliente.from('trabajo_tipos').select('tipo_valor, nombre')
+    if (r.error || !Array.isArray(r.data)) return RESPALDO
+    const m = new Map(RESPALDO)
+    for (const f of r.data as Fila[]) if (typeof f.tipo_valor === 'string' && typeof f.nombre === 'string' && f.nombre) m.set(f.tipo_valor, f.nombre)
+    return m
+  } catch {
+    return RESPALDO
+  }
+}
+
+/** Para las pantallas: el respaldo al instante y, en cuanto llega, el catálogo de la base. */
+export function useCatalogoTipos(cliente: SupabaseClient): CatalogoNombres {
+  const [catalogo, setCatalogo] = useState<CatalogoNombres>(RESPALDO)
+  useEffect(() => {
+    let vivo = true
+    leerCatalogoTipos(cliente).then((c) => { if (vivo) setCatalogo(c) })
+    return () => { vivo = false }
+  }, [cliente])
+  return catalogo
+}

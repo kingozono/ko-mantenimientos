@@ -1,5 +1,6 @@
 // Historial de equipos entregados (#261): todo lo entregado entre dos fechas, aunque el trabajo ya esté
 // cerrado. Pantalla aparte de «Equipos» (que solo dice dónde está cada equipo ahora). Solo lectura.
+import { nombreTipo, useCatalogoTipos } from '../lib/tiposTrabajo'
 import { useEffect, useMemo, useState } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
 import type { SupabaseClient } from '@supabase/supabase-js'
@@ -17,6 +18,7 @@ const MAX = 500
 export const DIAS_POR_DEFECTO = 90
 
 export function Entregados({ cliente, perfil }: { cliente: SupabaseClient; perfil: Perfil }) {
+  const tipos = useCatalogoTipos(cliente)
   const hoy = hoyEnEspana()
   const [params, setParams] = useSearchParams()
   const desde = params.get('desde') || sumarDias(hoy, -DIAS_POR_DEFECTO)
@@ -85,7 +87,7 @@ export function Entregados({ cliente, perfil }: { cliente: SupabaseClient; perfi
                         <td data-etiqueta="Equipo"><span className="valor">{nombreEntregado(f)}</span></td>
                         <td data-etiqueta="Trabajo">
                           <span className="valor">
-                            {t?.tipo === 'REPARACION' ? 'Reparación' : 'Mantenimiento'} {f.trabajo_id}
+                            {nombreTipo(t?.tipo, tipos)} {f.trabajo_id}
                             {' '}<Insignia tono={t?.estado === 'ABIERTO' ? 'info' : 'neutra'}>{t?.estado === 'ABIERTO' ? 'Abierto' : t?.estado === 'ANULADO' ? 'Anulado' : 'Cerrado'}</Insignia>
                           </span>
                         </td>

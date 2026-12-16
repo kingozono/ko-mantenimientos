@@ -1,6 +1,7 @@
 // Historial de recogidas (#324): cada recogida registrada en el servidor entre dos fechas, con su hora real, quién
 // la registró y qué se recogió, aunque esos equipos ya estén en el taller, entregados o el trabajo cerrado.
 // Sale de los eventos de recogida, no de la situación actual. Solo lectura.
+import { nombreTipo, useCatalogoTipos } from '../lib/tiposTrabajo'
 import { useEffect, useMemo, useState } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
 import type { SupabaseClient } from '@supabase/supabase-js'
@@ -21,6 +22,7 @@ export const DIAS_POR_DEFECTO = 30
 const plural = (n: number, uno: string, varios: string) => `${n} ${n === 1 ? uno : varios}`
 
 export function Recogidos({ cliente, perfil }: { cliente: SupabaseClient; perfil: Perfil }) {
+  const tipos = useCatalogoTipos(cliente)
   const hoy = hoyEnEspana()
   const [params, setParams] = useSearchParams()
   const desde = params.get('desde') || sumarDias(hoy, -DIAS_POR_DEFECTO)
@@ -113,7 +115,7 @@ export function Recogidos({ cliente, perfil }: { cliente: SupabaseClient; perfil
                         </td>
                         <td data-etiqueta="Trabajo">
                           <span className="valor">
-                            {t?.tipo === 'REPARACION' ? 'Reparación' : 'Mantenimiento'} {r.trabajo_id}
+                            {nombreTipo(t?.tipo, tipos)} {r.trabajo_id}
                             {t && <>{' '}<Insignia tono={t.estado === 'ABIERTO' ? 'info' : 'neutra'}>{t.estado === 'ABIERTO' ? 'Abierto' : t.estado === 'ANULADO' ? 'Anulado' : 'Cerrado'}</Insignia></>}
                           </span>
                         </td>

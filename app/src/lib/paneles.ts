@@ -73,7 +73,7 @@ export type FilaEquipo = {
   trabajo_id: number | null
   /** false: el perfil no puede ver ese trabajo; solo se sabe si el equipo está en el taller o en el cliente. */
   trabajo_visible: boolean
-  trabajo_tipo: 'MANTENIMIENTO' | 'REPARACION' | null
+  trabajo_tipo: string | null
   donde_se_hace: 'TALLER' | 'CENTRO' | null
   tecnico_id: string | null
   /**

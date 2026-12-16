@@ -200,7 +200,7 @@ function PantallaEntrega({ cliente, trabajoId, usuarioId, soloEntregar = false, 
     ev.preventDefault()
     if (sinCantidad && !completo) return
     // #360 (P1-01): una reparación no confirma periodicidad; solo un mantenimiento realizado.
-    const p = trabajo?.tipo === 'REPARACION' ? '' : periodicidad.trim()
+    const p = trabajo?.tipo !== 'MANTENIMIENTO' ? '' : periodicidad.trim()
     const meses = p ? Number(p) : null
     if (meses != null && (!Number.isInteger(meses) || meses < 1 || meses > 60)) { setError('La periodicidad va en meses, de 1 a 60.'); return }
     const args: Record<string, unknown> = { trabajo_id: trabajoId, fecha: hoyEnEspana(), notas: notas.trim() || null }
@@ -336,7 +336,7 @@ function PantallaEntrega({ cliente, trabajoId, usuarioId, soloEntregar = false, 
               <p>{trabajo.completo ? 'Completo: todos los equipos previstos están terminados.' : `Parcial: faltan ${trabajo.pendientes} por terminar.`}
                 <span className="suave pequeno"> Lo calcula el sistema con los equipos terminados.</span></p>
             )}
-            {trabajo.tipo !== 'REPARACION' && (
+            {trabajo.tipo === 'MANTENIMIENTO' && (
               <label className="campo">Periodicidad confirmada en meses (opcional)
                 <input type="number" inputMode="numeric" min={1} max={60} value={periodicidad} onChange={(e) => setPeriodicidad(e.target.value)} />
               </label>

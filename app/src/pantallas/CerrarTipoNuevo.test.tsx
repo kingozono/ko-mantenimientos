@@ -1,5 +1,5 @@
 // Terminar desde el móvil los tipos nuevos (INC, DIA, REM, FAB, ALQ, INT) con datos ficticios. La función de la base (BD-14, #487) se simula.
-import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { act, render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { MemoryRouter } from 'react-router-dom'
@@ -32,8 +32,8 @@ function montar(tipo: string, probe0: Respuesta, opciones: { estado?: string; ro
 const anotadas = async (a: AlmacenMemoria) => (await a.todas()).map((x) => [x.operacion, x.args])
 const boton = () => screen.findByRole('button', { name: 'Terminar trabajo' })
 
-beforeEach(() => { localStorage.clear() })
-afterEach(() => { localStorage.clear() })
+beforeEach(() => { localStorage.clear(); vi.stubEnv('VITE_SUPABASE_URL', 'https://ejemplo.supabase.co') })
+afterEach(() => { localStorage.clear(); vi.unstubAllEnvs() })
 
 describe('Terminar tipos nuevos desde el móvil', () => {
   it('incidencia: pide nota y si está resuelto; anota trabajo_terminar en la cola con la nota y el resultado', async () => {
@@ -172,6 +172,18 @@ describe('Terminar tipos nuevos desde el móvil', () => {
     montar('INT', sinRed, { lecturasSinRed: true })
     expect(await screen.findByText(/Datos del trabajo guardados en este móvil/)).toBeInTheDocument()
     expect(await boton()).toBeDisabled()
+  })
+
+  it('la copia del trabajo es de este entorno: la guardada con otra base (misma persona, mismo trabajo) no sirve', async () => {
+    const primera = montar('INT', conFuncion)
+    await waitFor(async () => expect(await boton()).toBeEnabled())
+    primera.unmount()
+    const k = Object.keys(localStorage).find((x) => x.startsWith('komto:cierre:'))!
+    expect(k).toContain('ejemplo.supabase.co')
+    localStorage.setItem(k.replace('ejemplo.supabase.co', 'otra-base.ficticia'), localStorage.getItem(k)!)
+    localStorage.removeItem(k)                                                     // solo queda la de «otro entorno»
+    montar('INT', sinRed, { lecturasSinRed: true })
+    expect(await screen.findByText(/Abre el trabajo una vez con cobertura/)).toBeInTheDocument()
   })
 
   it('la copia del trabajo es de cada usuario y trabajo: la de otro trabajo no sirve', async () => {

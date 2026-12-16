@@ -117,7 +117,18 @@ export async function terminarDisponible(cliente: SupabaseClient, usuarioId: str
 // Las pantallas desde las que se llega (ruta, Taller, Mis trabajos) ya leyeron el trabajo con cobertura: guardan aquí lo mínimo para poder
 // abrir el formulario sin red o tras recargar en modo avión. Es una copia de LECTURA para pintar el formulario; la anotación sigue yendo por
 // la cola y la base decide al enviar (si el trabajo ya no está abierto, queda RECHAZADA y visible, nunca se pierde).
-const claveInstantanea = (usuarioId: string, trabajoId: number) => `komto:cierre:${usuarioId}:${trabajoId}`
+// La clave lleva el entorno (host de Supabase): el trabajo 31 de pruebas no es el trabajo 31 de producción.
+const claveInstantanea = (usuarioId: string, trabajoId: number) => `komto:cierre:${entornoActual()}:${usuarioId}:${trabajoId}`
+const claveLista = (usuarioId: string) => `komto:mis-trabajos:${entornoActual()}:${usuarioId}`
+export function guardarListaMisTrabajos(usuarioId: string, lista: TrabajoACerrar[]) {
+  try { localStorage.setItem(claveLista(usuarioId), JSON.stringify(lista)) } catch { /* sin almacenamiento */ }
+}
+export function leerListaMisTrabajos(usuarioId: string): TrabajoACerrar[] | null {
+  try {
+    const l = JSON.parse(localStorage.getItem(claveLista(usuarioId)) ?? 'null') as TrabajoACerrar[] | null
+    return Array.isArray(l) ? l.filter((t) => t && typeof t.id === 'number' && typeof t.tipo === 'string') : null
+  } catch { return null }
+}
 export function guardarInstantaneaCierre(usuarioId: string, t: TrabajoACerrar) {
   try { localStorage.setItem(claveInstantanea(usuarioId, t.id), JSON.stringify({ ...t, guardada_en: new Date().toISOString() })) } catch { /* sin almacenamiento */ }
 }

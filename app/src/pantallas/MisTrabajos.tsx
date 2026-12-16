@@ -4,12 +4,12 @@ import { useEffect, useState } from 'react'
 import type { SupabaseClient } from '@supabase/supabase-js'
 import { TituloSeccion } from '../componentes/ui/Seccion'
 import { EnlaceTerminar } from '../componentes/EnlaceTerminar'
-import { esErrorDeRed, type TrabajoACerrar } from '../lib/cerrarTipoNuevo'
+import { esErrorDeRed, guardarListaMisTrabajos, leerListaMisTrabajos, type TrabajoACerrar } from '../lib/cerrarTipoNuevo'
 import { cargarMisTrabajos } from '../lib/misTrabajos'
 import { codigoTrabajo } from '../lib/trabajoCodigo'
 import { nombreDeTipo } from '../lib/tipoTrabajo'
 
-type Estado = { tipo: 'cargando' } | { tipo: 'ok'; trabajos: TrabajoACerrar[] } | { tipo: 'error'; sinRed: boolean; mensaje: string }
+type Estado = { tipo: 'cargando' } | { tipo: 'ok'; trabajos: TrabajoACerrar[]; copia?: boolean } | { tipo: 'error'; sinRed: boolean; mensaje: string }
 
 export function MisTrabajos({ cliente, usuarioId }: { cliente: SupabaseClient; usuarioId: string }) {
   const [estado, setEstado] = useState<Estado>({ tipo: 'cargando' })
@@ -18,8 +18,14 @@ export function MisTrabajos({ cliente, usuarioId }: { cliente: SupabaseClient; u
     let vivo = true
     setEstado({ tipo: 'cargando' })
     cargarMisTrabajos(cliente, usuarioId)
-      .then((trabajos) => { if (vivo) setEstado({ tipo: 'ok', trabajos }) })
-      .catch((e: Error) => { if (vivo) setEstado({ tipo: 'error', sinRed: esErrorDeRed(String(e?.message ?? e)), mensaje: String(e?.message ?? e) }) })
+      .then((trabajos) => { if (vivo) { guardarListaMisTrabajos(usuarioId, trabajos); setEstado({ tipo: 'ok', trabajos }) } })
+      .catch((e: Error) => {
+        if (!vivo) return
+        const m = String(e?.message ?? e); const sinRed = esErrorDeRed(m)
+        // Sin cobertura: la última lista vista con cobertura (de este usuario y este entorno), dicho claramente.
+        const copia = sinRed ? leerListaMisTrabajos(usuarioId) : null
+        setEstado(copia ? { tipo: 'ok', trabajos: copia, copia: true } : { tipo: 'error', sinRed, mensaje: m })
+      })
     return () => { vivo = false }
   }, [cliente, usuarioId, intento])
   return (
@@ -32,6 +38,7 @@ export function MisTrabajos({ cliente, usuarioId }: { cliente: SupabaseClient; u
           {estado.sinRed ? 'Sin cobertura: no se puede leer la lista. Si ya abriste un trabajo con cobertura, puedes terminarlo igualmente desde su enlace.' : `No se ha podido leer la lista: ${estado.mensaje}`}
         </p>
       )}
+      {estado.tipo === 'ok' && estado.copia && <p className="suave pequeno" role="status">Sin cobertura: esta es la última lista guardada en este móvil; puede no estar al día.</p>}
       {estado.tipo === 'ok' && estado.trabajos.length === 0 && <p>No tienes trabajos abiertos de estos tipos.</p>}
       {estado.tipo === 'ok' && estado.trabajos.length > 0 && (
         <ul className="lista-limpia">

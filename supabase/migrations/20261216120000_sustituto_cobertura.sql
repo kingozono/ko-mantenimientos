@@ -10,9 +10,18 @@
 --     la misma fecha de baja (como hasta ahora).
 --   · 'TEMPORAL': préstamo; no entra en ningún plan y queda marcado equipos.en_alquiler = true. El retirado sale igual.
 --   · Cualquier otro valor, o null, es un error que pide la decisión. Nada se deduce.
+-- Fecha efectiva común: el retirado sale y el sustituto entra el MISMO día, el mayor entre la fecha del cambio y el alta más reciente de los vínculos del retirado
+-- (queda en el evento como fecha_efectiva). Un SE_QUEDA quita la marca de préstamo (en_alquiler = false) del equipo que se queda.
 -- El evento (trabajo_equipo_sustituir / trabajo_equipo_intercambiar) registra cobertura, planes_heredados, vinculos_heredados y en_alquiler: se ve por qué un equipo
 -- está en un plan en el que nunca se dio de alta a mano. fn_movil_ejecutar pasa «cobertura» de la cola. La cola de un móvil que aún no la envíe fallará
--- pidiendo la decisión (la pantalla tiene que ofrecer la elección).
+-- pidiendo la decisión. CONDICIÓN DE COMPATIBILIDAD ANTES DEL DESPLIEGUE (P1-3 del dictamen):
+--   1. Se despliega ANTES la app que envía «cobertura» (la pantalla de cambiar equipo tiene que pedir la elección) y se aplica después esta migración.
+--   2. Antes de aplicarla se comprueba que no quedan en los móviles operaciones de sustituir o intercambiar sin enviar (cola vaciada).
+--   3. Si aun así llega una antigua, el servidor la RECHAZA entera, sin evento ni cambios, y su clave queda libre: la cola la deja como RECHAZADA y visible. Se recupera con
+--      la MISMA clave y los mismos datos más «cobertura» (la identidad de la operación es su clave): se aplica una sola vez y los reenvíos devuelven «aplicada» (088, 43-49).
+--   No hay valor por defecto (decisión del administrador): la operación antigua no se completa sola, hay que decidir la cobertura de cada una.
+--   Dependencia: esta migración parte de las funciones de la 20261216020000 (#510, reparación sin plan: centro del trabajo y colocación sin plan), que repone al volver atrás;
+--   por eso la 020000 va antes, y su vuelta después de la de esta.
 -- Reversible en los dos sentidos sin deshacer nada: un temporal que se queda y un permanente que se recupera piden dos operaciones sueltas (alta o baja de un equipo
 -- en un plan, y la marca de préstamo) que HOY NO existen como función: queda dicho en el PR.
 -- Vuelta atrás: supabase/vueltas/vuelta_20261216120000_sustituto_cobertura.sql (no toca datos; las marcas y vínculos ya creados se quedan).
@@ -38,6 +47,7 @@ declare
   v_vinculos bigint[];
   v_planes text[];
   v_heredados bigint[] := '{}';
+  v_ef date;
   v_fecha date := coalesce(
     (nullif(current_setting('komto.hecho_en', true), '')::timestamptz at time zone 'Europe/Madrid')::date,
     (now() at time zone 'Europe/Madrid')::date);
@@ -76,27 +86,32 @@ begin
         and pe.plan_id=v_trabajo.plan_id and pe.baja_en is null) then
     raise exception 'El equipo averiado ya no pertenece al centro y plan';
   end if;
+  -- Fecha efectiva COMÚN (P1-2 del dictamen): si el alta de algún vínculo del retirado es posterior a la fecha del cambio, el retirado no puede salir antes de entrar
+  -- ni el sustituto entrar en otro día distinto al de la salida; los dos usan la misma fecha, la mayor.
+  select greatest(v_fecha, coalesce(max(pe.alta_en), v_fecha)) into v_ef from public.plan_equipos pe where pe.equipo_id = p_equipo_retirado_id and pe.baja_en is null;
   select c.equipo_colocado_id, c.centro_anterior_id, c.movimiento_id
     into v_nuevo, v_centro_anterior, v_movimiento
     from public.fn_equipo_colocar_en_centro(v_centro, case when p_cobertura = 'SE_QUEDA' then v_trabajo.plan_id end, p_trabajo_id,
-      p_modelo, p_modelo_id, p_numero_serie, v_fecha, v_quien.autor, p_origen) c;
+      p_modelo, p_modelo_id, p_numero_serie, v_ef, v_quien.autor, p_origen) c;
   if v_nuevo = p_equipo_retirado_id then raise exception 'El equipo de sustitución debe ser distinto del averiado'; end if;
   if exists (select 1 from public.trabajo_equipos te where te.trabajo_id=p_trabajo_id
       and te.id<>p_trabajo_equipo_id and te.equipo_id=v_nuevo and not te.anulado) then
     raise exception 'El equipo de sustitución ya está en el trabajo';
   end if;
   with bajas as (
-    update public.plan_equipos set baja_en = greatest(alta_en, v_fecha)
+    update public.plan_equipos set baja_en = v_ef
     where equipo_id = p_equipo_retirado_id and baja_en is null returning id, plan_id
   ) select coalesce(array_agg(id), '{}'), coalesce(array_agg(distinct plan_id), '{}') into v_vinculos, v_planes from bajas;
   if p_cobertura = 'SE_QUEDA' then
     -- Hereda los vínculos del retirado (de todos sus planes activos, con la fecha del cambio). El del plan del trabajo ya lo dejó fn_equipo_colocar_en_centro.
     with nuevos as (
       insert into public.plan_equipos (plan_id, equipo_id, alta_en)
-      select pl, v_nuevo, v_fecha from unnest(v_planes) pl
+      select pl, v_nuevo, v_ef from unnest(v_planes) pl
       on conflict (plan_id, equipo_id) where baja_en is null do nothing
       returning id
     ) select coalesce(array_agg(id), '{}') into v_heredados from nuevos;
+    -- P1-1 del dictamen: un equipo que estuvo de préstamo y ahora se queda deja de ser préstamo.
+    update public.equipos set en_alquiler = false where id = v_nuevo and en_alquiler;
   else
     -- Temporal: no entra en ningún plan y queda marcado como préstamo.
     update public.equipos set en_alquiler = true where id = v_nuevo;
@@ -109,7 +124,7 @@ begin
     jsonb_build_object('trabajo_id',p_trabajo_id,'plan_id',v_trabajo.plan_id,'equipo_averiado_id',p_equipo_retirado_id,
       'equipo_dejado_id',v_nuevo,'centro_anterior_id',v_centro_anterior,'centro_id',v_centro,
       'vinculos_retirados',v_vinculos,'movimiento_id',v_movimiento,'renueva_plan',false,
-      'cobertura',p_cobertura,'planes_heredados',case when p_cobertura = 'SE_QUEDA' then to_jsonb(v_planes) else '[]'::jsonb end,'vinculos_heredados',to_jsonb(v_heredados),'en_alquiler',p_cobertura = 'TEMPORAL'),p_origen,v_quien.autor);
+      'cobertura',p_cobertura,'fecha_efectiva',v_ef,'planes_heredados',case when p_cobertura = 'SE_QUEDA' then to_jsonb(v_planes) else '[]'::jsonb end,'vinculos_heredados',to_jsonb(v_heredados),'en_alquiler',p_cobertura = 'TEMPORAL'),p_origen,v_quien.autor);
   return p_trabajo_equipo_id;
 end;
 $function$;
@@ -132,6 +147,7 @@ declare
   v_vinculos bigint[];
   v_planes text[];
   v_heredados bigint[] := '{}';
+  v_ef date;
 begin
   select * into v_quien from public.fn_autor_rol(p_autor);
   if v_quien.rol is null or v_quien.rol not in ('administracion', 'oficina', 'tecnico') then
@@ -162,27 +178,32 @@ begin
         and pe.plan_id=v_trabajo.plan_id and pe.baja_en is null) then
     raise exception 'El equipo retirado ya no pertenece al centro y plan';
   end if;
+  -- Fecha efectiva COMÚN (P1-2 del dictamen): si el alta de algún vínculo del retirado es posterior a la fecha del cambio, el retirado no puede salir antes de entrar
+  -- ni el sustituto entrar en otro día distinto al de la salida; los dos usan la misma fecha, la mayor.
+  select greatest(p_fecha, coalesce(max(pe.alta_en), p_fecha)) into v_ef from public.plan_equipos pe where pe.equipo_id = p_equipo_retirado_id and pe.baja_en is null;
   select c.equipo_colocado_id, c.centro_anterior_id, c.movimiento_id
     into v_nuevo, v_centro_anterior, v_movimiento
     from public.fn_equipo_colocar_en_centro(v_centro, case when p_cobertura = 'SE_QUEDA' then v_trabajo.plan_id end, p_trabajo_id,
-      p_modelo, p_modelo_id, p_numero_serie, p_fecha, v_quien.autor, p_origen) c;
+      p_modelo, p_modelo_id, p_numero_serie, v_ef, v_quien.autor, p_origen) c;
   if v_nuevo = p_equipo_retirado_id then raise exception 'El equipo dejado debe ser distinto del retirado'; end if;
   if exists (select 1 from public.trabajo_equipos te where te.trabajo_id=p_trabajo_id
       and te.id<>p_trabajo_equipo_id and te.equipo_id=v_nuevo and not te.anulado) then
     raise exception 'El equipo dejado ya está en el trabajo';
   end if;
   with bajas as (
-    update public.plan_equipos set baja_en = greatest(alta_en, p_fecha)
+    update public.plan_equipos set baja_en = v_ef
     where equipo_id = p_equipo_retirado_id and baja_en is null returning id, plan_id
   ) select coalesce(array_agg(id), '{}'), coalesce(array_agg(distinct plan_id), '{}') into v_vinculos, v_planes from bajas;
   if p_cobertura = 'SE_QUEDA' then
     -- Hereda los vínculos del retirado (de todos sus planes activos, con la fecha del cambio). El del plan del trabajo ya lo dejó fn_equipo_colocar_en_centro.
     with nuevos as (
       insert into public.plan_equipos (plan_id, equipo_id, alta_en)
-      select pl, v_nuevo, p_fecha from unnest(v_planes) pl
+      select pl, v_nuevo, v_ef from unnest(v_planes) pl
       on conflict (plan_id, equipo_id) where baja_en is null do nothing
       returning id
     ) select coalesce(array_agg(id), '{}') into v_heredados from nuevos;
+    -- P1-1 del dictamen: un equipo que estuvo de préstamo y ahora se queda deja de ser préstamo.
+    update public.equipos set en_alquiler = false where id = v_nuevo and en_alquiler;
   else
     -- Temporal: no entra en ningún plan y queda marcado como préstamo.
     update public.equipos set en_alquiler = true where id = v_nuevo;
@@ -196,7 +217,7 @@ begin
     jsonb_build_object('trabajo_id',p_trabajo_id,'plan_id',v_trabajo.plan_id,'retirado_equipo_id',p_equipo_retirado_id,
       'equipo_dejado_id',v_nuevo,'fecha_visita',p_fecha,'centro_anterior_id',v_centro_anterior,
       'centro_id',v_centro,'vinculos_retirados',v_vinculos,'movimiento_id',v_movimiento,
-      'cobertura',p_cobertura,'planes_heredados',case when p_cobertura = 'SE_QUEDA' then to_jsonb(v_planes) else '[]'::jsonb end,'vinculos_heredados',to_jsonb(v_heredados),'en_alquiler',p_cobertura = 'TEMPORAL'),p_origen,v_quien.autor);
+      'cobertura',p_cobertura,'fecha_efectiva',v_ef,'planes_heredados',case when p_cobertura = 'SE_QUEDA' then to_jsonb(v_planes) else '[]'::jsonb end,'vinculos_heredados',to_jsonb(v_heredados),'en_alquiler',p_cobertura = 'TEMPORAL'),p_origen,v_quien.autor);
   return p_trabajo_equipo_id;
 end;
 $function$;

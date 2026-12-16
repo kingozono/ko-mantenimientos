@@ -1,7 +1,7 @@
 -- BD-17 · El equipo que se deja al sustituir o intercambiar HEREDA la cobertura del plan, y la cobertura se ELIGE (16/12/2026). Solo datos ficticios (cliente 9001).
 begin;
 create extension if not exists pgtap with schema extensions;
-select plan(42);
+select plan(64);
 
 insert into auth.users (id) values ('00000000-0000-0000-0000-0000000088a1');
 insert into public.usuarios (id, nombre, rol, activo) values ('00000000-0000-0000-0000-0000000088a1', 'Oficina ficticia', 'oficina', true);
@@ -103,5 +103,66 @@ select is(pg_temp.intenta(format($$ select public.fn_movil_ejecutar(%L, 'trabajo
   json_build_object('trabajo_id', (select v::bigint from r where n = 'mto2'), 'trabajo_equipo_id', (select id from public.trabajo_equipos where trabajo_id = (select v::bigint from r where n = 'mto2') and equipo_id = pg_temp.eq('FIC-92-1')),
     'equipo_retirado_id', pg_temp.eq('FIC-92-1'), 'modelo', 'Generador ficticio', 'numero_serie', 'COLA-2', 'fecha', '2026-12-16', 'cobertura', 'SE_QUEDA')::text, pg_temp.of())), 'ok', '41. el intercambio por la cola lleva la cobertura');
 select is(pg_temp.enplan('9001-92-01', 'COLA-2'), 1, '42. y el equipo dejado queda en el plan');
+
+-- ===================== 4. Cola del móvil con operaciones antiguas (P1-3 del dictamen) =====================
+-- Una operación guardada en un móvil ANTES de esta migración no lleva «cobertura». Condición de compatibilidad antes del despliegue: la app que envía «cobertura» tiene que estar
+-- desplegada antes de aplicar la migración, y las colas de los móviles vaciadas; si aun así llega una antigua, el servidor la rechaza SIN dejar rastro (ni evento ni cambios) y la
+-- clave queda libre: la operación se recupera con la MISMA clave y los mismos datos más la decisión de cobertura (la identidad es la clave), aplicándose una sola vez.
+insert into public.plan_equipos (plan_id, equipo_id, alta_en) values ('9001-89-01', pg_temp.eq('FIC-89-4'), date '2026-11-01');
+insert into r values ('vieja', pg_temp.abre(60, 'REP', '9001-89-01', null, array[pg_temp.eq('FIC-89-4')])::text) on conflict (n) do nothing;
+create function pg_temp.args_vieja(cob text) returns jsonb language sql as $$
+  select json_build_object('trabajo_id', (select v::bigint from r where n = 'vieja'),
+    'trabajo_equipo_id', (select id from public.trabajo_equipos where trabajo_id = (select v::bigint from r where n = 'vieja') and equipo_id = pg_temp.eq('FIC-89-4') and not anulado),
+    'equipo_retirado_id', pg_temp.eq('FIC-89-4'), 'modelo', 'Generador ficticio', 'numero_serie', 'VIEJA-1')::jsonb
+    || case when cob is null then '{}'::jsonb else jsonb_build_object('cobertura', cob) end $$;
+select is(pg_temp.intenta(format($$ select public.fn_movil_enviar(pg_temp.k(61), 'trabajo_equipo_sustituir', %L::jsonb, now(), pg_temp.of()) $$, pg_temp.args_vieja(null)::text)),
+  'error:Hay que decidir la cobertura del plan: SE_QUEDA (el equipo dejado hereda los vínculos de plan del retirado) o TEMPORAL (préstamo: no los hereda)', '43. la operación antigua de la cola (sin cobertura) se rechaza pidiendo la decisión');
+select is((select count(*)::int from public.eventos where clave_operacion = pg_temp.k(61)) + (select count(*)::int from public.equipos where numero_serie = 'VIEJA-1'), 0, '44. y no deja rastro: ni evento ni equipo; la clave sigue libre');
+select is(pg_temp.intenta(format($$ select public.fn_movil_enviar(pg_temp.k(61), 'trabajo_equipo_sustituir', %L::jsonb, now(), pg_temp.of()) $$, pg_temp.args_vieja('SE_QUEDA')::text)), 'ok', '45. recuperada: la misma clave con los mismos datos más la cobertura se aplica');
+select is((select count(*)::int from public.eventos where clave_operacion = pg_temp.k(61) and tipo = 'trabajo_equipo_sustituir'), 1, '46. con su identidad (la clave original): un solo evento');
+select is((public.fn_movil_enviar(pg_temp.k(61), 'trabajo_equipo_sustituir', pg_temp.args_vieja('SE_QUEDA'), now(), pg_temp.of())) ->> 'estado', 'APLICADA', '47. reenviarla otra vez devuelve «aplicada» y no repite nada');
+select is((select count(*)::int from public.equipos where numero_serie = 'VIEJA-1') || '/' || pg_temp.enplan('9001-89-01', 'VIEJA-1'), '1/1', '48. un solo equipo dejado, en el plan');
+select is(pg_temp.intenta(format($$ select public.fn_movil_enviar(pg_temp.k(61), 'trabajo_equipo_sustituir', %L::jsonb, now(), pg_temp.of()) $$, pg_temp.args_vieja('TEMPORAL')::text)),
+  'error:La clave ' || pg_temp.k(61) || ' ya se usó con otros datos', '49. con la misma clave no se puede cambiar la decisión después de aplicada');
+
+-- ===================== 5. Un equipo que estuvo de préstamo y ahora se queda deja de ser préstamo (P1-1) =====================
+insert into public.plan_equipos (plan_id, equipo_id, alta_en) select '9001-91-01', pg_temp.eq(x), date '2026-11-01' from unnest(array['FIC-91-3', 'FIC-91-4']) x;
+insert into public.equipos (centro_id, modelo, numero_serie, en_alquiler) select c.id, 'Generador ficticio', 'PRESTAMO-ANTES', true from public.centros c where c.numero = '91';
+insert into r values ('pa', pg_temp.abre(70, 'REP', '9001-91-01', null, array[pg_temp.eq('FIC-91-3')])::text);
+select is(pg_temp.sustituye(71, (select v::bigint from r where n = 'pa'), pg_temp.eq('FIC-91-3'), 'PRESTAMO-ANTES', quote_literal('SE_QUEDA')), 'ok', '50. se deja un equipo que estaba marcado como préstamo y se elige «se queda»');
+select is((select en_alquiler from public.equipos where numero_serie = 'PRESTAMO-ANTES'), false, '51. deja de ser préstamo (en_alquiler = false)');
+insert into public.equipos (centro_id, modelo, numero_serie, en_alquiler) select c.id, 'Generador ficticio', 'PRESTAMO-SIGUE', true from public.centros c where c.numero = '91';
+insert into r values ('ps', pg_temp.abre(72, 'REP', '9001-91-01', null, array[pg_temp.eq('FIC-91-4')])::text);
+select is(pg_temp.sustituye(73, (select v::bigint from r where n = 'ps'), pg_temp.eq('FIC-91-4'), 'PRESTAMO-SIGUE', quote_literal('TEMPORAL')), 'ok', '52. y con «temporal» sigue siendo préstamo');
+select is((select en_alquiler from public.equipos where numero_serie = 'PRESTAMO-SIGUE'), true, '53. marcado como préstamo');
+
+-- ===================== 6. Fecha efectiva común (P1-2) =====================
+-- El vínculo del retirado se dio de alta DESPUÉS de la fecha del cambio: el retirado no puede salir antes de entrar ni el sustituto entrar otro día.
+insert into public.equipos (centro_id, modelo, numero_serie) select c.id, 'Generador ficticio', 'FIC-92-FUT' from public.centros c where c.numero = '92';
+insert into public.plan_equipos (plan_id, equipo_id, alta_en) values ('9001-92-01', pg_temp.eq('FIC-92-FUT'), current_date + 5);
+insert into public.planes (id, centro_id, periodicidad_meses, nivel_detalle, situacion) select '9001-92-02', id, 12, 'SIN_CANTIDAD', 'ACTIVO' from public.centros where numero = '92';
+insert into public.plan_equipos (plan_id, equipo_id, alta_en) values ('9001-92-02', pg_temp.eq('FIC-92-FUT'), date '2026-11-01');
+insert into r values ('fu', pg_temp.abre(80, 'REP', '9001-92-01', null, array[pg_temp.eq('FIC-92-FUT')])::text);
+select is(pg_temp.sustituye(81, (select v::bigint from r where n = 'fu'), pg_temp.eq('FIC-92-FUT'), 'DEJADO-FUT', quote_literal('SE_QUEDA')), 'ok', '54. el cambio con el alta del retirado posterior a la fecha no falla');
+select is((select baja_en from public.plan_equipos where equipo_id = pg_temp.eq('FIC-92-FUT') and plan_id = '9001-92-01'), (select alta_en from public.plan_equipos where equipo_id = pg_temp.eq('DEJADO-FUT') and plan_id = '9001-92-01'), '55. el retirado sale el mismo día en que entra el sustituto');
+select is((select alta_en from public.plan_equipos where equipo_id = pg_temp.eq('DEJADO-FUT') and plan_id = '9001-92-01'), current_date + 5, '56. con la fecha efectiva común: la mayor (el alta del retirado)');
+select is((select (e.datos ->> 'fecha_efectiva')::date from public.eventos e where e.clave_operacion = pg_temp.k(81) and e.tipo = 'trabajo_equipo_sustituir'), current_date + 5, '57. y queda en el evento');
+select is((select count(*)::int from public.plan_equipos where equipo_id = pg_temp.eq('DEJADO-FUT') and baja_en is null), 2, '58. el sustituto está vigente en los dos planes del retirado');
+select is((select baja_en from public.plan_equipos where equipo_id = pg_temp.eq('FIC-92-FUT') and plan_id = '9001-92-02'), current_date + 5, '59. el vínculo antiguo del retirado sale también en la fecha común, no antes');
+select is((select alta_en from public.plan_equipos where equipo_id = pg_temp.eq('DEJADO-FUT') and plan_id = '9001-92-02'), current_date + 5, '60. y el heredado entra ese mismo día');
+
+-- ===================== 7. Lo mismo en el intercambio =====================
+insert into public.centros (cliente_id, numero, nombre) select id, '93', 'Centro ficticio 93' from public.clientes;
+insert into public.planes (id, centro_id, periodicidad_meses, nivel_detalle, situacion) select p, c.id, 12, 'SIN_CANTIDAD', 'ACTIVO' from public.centros c, unnest(array['9001-93-01', '9001-93-02']) p where c.numero = '93';
+insert into public.equipos (centro_id, modelo, numero_serie) select c.id, 'Generador ficticio', 'FIC-93-' || n from public.centros c, generate_series(1, 2) n where c.numero = '93';
+insert into public.plan_equipos (plan_id, equipo_id, alta_en) select p, pg_temp.eq('FIC-93-1'), d from (values ('9001-93-01', date '2026-12-20'), ('9001-93-02', date '2026-11-01')) v(p, d);
+insert into public.plan_equipos (plan_id, equipo_id, alta_en) values ('9001-93-01', pg_temp.eq('FIC-93-2'), date '2026-11-01');
+insert into public.equipos (centro_id, modelo, numero_serie, en_alquiler) select c.id, 'Generador ficticio', 'PRESTAMO-ANTES-93', true from public.centros c where c.numero = '93';
+insert into r values ('in93', pg_temp.abre(90, 'MTO', '9001-93-01', null, array[pg_temp.eq('FIC-93-1')])::text);
+select is(pg_temp.intercambia(91, (select v::bigint from r where n = 'in93'), pg_temp.eq('FIC-93-1'), 'PRESTAMO-ANTES-93', quote_literal('SE_QUEDA')), 'ok', '61. intercambio con el alta del retirado posterior a la fecha del cambio');
+select is((select alta_en from public.plan_equipos where equipo_id = pg_temp.eq('PRESTAMO-ANTES-93') and plan_id = '9001-93-02'), date '2026-12-20', '62. el heredado entra en la fecha efectiva común (la mayor)');
+select is((select baja_en from public.plan_equipos where equipo_id = pg_temp.eq('FIC-93-1') and plan_id = '9001-93-02'), date '2026-12-20', '63. y el retirado sale ese mismo día');
+select is((select en_alquiler from public.equipos where numero_serie = 'PRESTAMO-ANTES-93'), false, '64. el equipo que estaba de préstamo y se queda deja de serlo');
+
 select * from finish();
 rollback;

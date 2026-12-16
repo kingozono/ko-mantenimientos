@@ -26,10 +26,10 @@ function tablas(tipo: string) {
     ],
   }
 }
-function montar(tipo: string, rpc: (fn: string, a: Record<string, unknown>) => Promise<unknown>, centro: number | null = 1) {
+function montar(tipo: string, rpc: (fn: string, a: Record<string, unknown>) => Promise<unknown>, centro: number | null = 1, rol = 'oficina') {
   const t = tablas(tipo)
   if (centro != null) (t.trabajos[0] as Record<string, unknown>).planes = { centros: { id: centro, nombre: 'Centro ficticio 01', clientes: { nombre: 'Cliente ficticio 9001' } } }
-  const f = clienteFalso({ sesionInicial: true, tablas: t, rpc: rpc as never, perfil: { nombre: 'Persona ficticia', rol: 'oficina', activo: true } })
+  const f = clienteFalso({ sesionInicial: true, tablas: t, rpc: rpc as never, perfil: { nombre: 'Persona ficticia', rol, activo: true } })
   render(<MemoryRouter initialEntries={['/trabajos/95']}><App config={configOk} cliente={f.cliente} almacen={new AlmacenMemoria()} /></MemoryRouter>)
   return f
 }
@@ -123,6 +123,15 @@ describe('Terminar los tipos nuevos · ficha', () => {
     await userEvent.click(within(form2).getByRole('button', { name: 'Comprobar y terminar' }))
     await waitFor(() => expect(llamadas(g)).toHaveLength(1))
     expect(llamadas(g)[0].p_clave).toBe(llamadas(f)[0].p_clave)
+  })
+
+  it('REM: el cargo solo lo ve la oficina; al técnico no se le ofrece (la base se lo rechaza)', async () => {
+    montar('REM', async () => ok(1))
+    expect(await screen.findByLabelText('Cargo')).toBeInTheDocument()
+    cleanup()
+    montar('REM', async () => ok(1), 1, 'tecnico')
+    expect(await screen.findByText('Esta pantalla es de la oficina.')).toBeInTheDocument()
+    expect(screen.queryByLabelText('Cargo')).toBeNull()
   })
 
   it('MTO y REP no se terminan aquí (siguen con su resultado y cierre)', async () => {

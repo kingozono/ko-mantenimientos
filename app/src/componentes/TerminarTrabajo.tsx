@@ -15,8 +15,10 @@ const TITULO: Record<CodigoTerminar, string> = {
   ALQ: 'Terminar el alquiler o la cesión', INT: 'Terminar el trabajo interno',
 }
 
-export function TerminarTrabajo({ cliente, usuarioId, trabajoId, tipo, centroId, alTerminar }: {
+export function TerminarTrabajo({ cliente, usuarioId, trabajoId, tipo, centroId, alTerminar, marcaCargo = true }: {
   cliente: SupabaseClient; usuarioId: string; trabajoId: number; tipo: CodigoTerminar; centroId: number | null; alTerminar: () => void
+  /** El cargo de una asistencia remota lo marca solo la oficina o administración (la base lo rechaza al técnico). */
+  marcaCargo?: boolean
 }) {
   const [clave] = useState(() => new ClaveGuardado<DatosTerminar>(`ko-mto-terminar:${usuarioId}:${trabajoId}`, { bloquear: true }))
   const pendiente = clave.pendiente()
@@ -77,7 +79,7 @@ export function TerminarTrabajo({ cliente, usuarioId, trabajoId, tipo, centroId,
             <label className="casilla"><input type="radio" name="resuelto" checked={d.resuelto === 'PASA_A_OTRO'} onChange={() => cambiar({ resuelto: 'PASA_A_OTRO' })} /> Pasa a otro trabajo</label>
           </fieldset>
         )}
-        {tipo === 'REM' && (
+        {tipo === 'REM' && marcaCargo && (
           <label className="campo">Cargo
             <select value={d.conCargo} onChange={(e) => cambiar({ conCargo: e.target.value as DatosTerminar['conCargo'] })}>
               <option value="">Sin decidir (se marca después)</option><option value="SI">Con cargo</option><option value="NO">Sin cargo</option>

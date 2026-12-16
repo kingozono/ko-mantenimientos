@@ -45,11 +45,20 @@ describe('Terminar los tipos nuevos · reglas', () => {
     expect(validarTerminar('INS', { ...VACIO, fecha: '' })).toBe('Indica la fecha de la instalación.')
     expect(validarTerminar('INS', VACIO)).toBe('Añade los equipos instalados.')
     expect(validarTerminar('INS', { ...VACIO, nuevos: [{ modelo: 'M', numero_serie: '' }] })).toBe('Cada equipo nuevo necesita modelo y número de serie.')
-    expect(validarTerminar('DES', VACIO)).toBe('Marca los equipos retirados.')
+    expect(validarTerminar('DES', VACIO)).toBe('Marca los equipos retirados o indica cuántos se retiran.')
     expect(validarTerminar('PRE', { ...VACIO, fechaEnvio: '' })).toBe('Indica la fecha de envío.')
     expect(validarTerminar('EST', VACIO)).toBe('Indica el resultado: aceptado, rechazado o pendiente.')
     expect(validarTerminar('FAB', VACIO)).toBe('Escribe la nota de cierre.')
     expect(validarTerminar('INT', { ...VACIO, nota: 'x' })).toBeNull()
+  })
+
+  it('cantidad: solo en DES sin lista; con lista o en otro tipo no se manda', () => {
+    expect(argsTerminar('k', YO, 95, 'DES', { ...VACIO, cantidad: '3' })).toMatchObject({ p_cantidad: 3, p_equipos: [] })
+    expect(argsTerminar('k', YO, 95, 'DES', { ...VACIO, cantidad: '3', equipos: [21] })).not.toHaveProperty('p_cantidad')
+    expect(argsTerminar('k', YO, 95, 'INS', { ...VACIO, cantidad: '3' })).not.toHaveProperty('p_cantidad')
+    expect(argsTerminar('k', YO, 95, 'DES', VACIO)).not.toHaveProperty('p_cantidad')
+    expect(validarTerminar('DES', { ...VACIO, cantidad: '2.5' })).toMatch(/entero/)
+    expect(validarTerminar('DES', { ...VACIO, cantidad: '2' })).toBeNull()
   })
 
   it('solo se mandan los datos de cada tipo', () => {
@@ -99,6 +108,42 @@ describe('Terminar los tipos nuevos · ficha', () => {
     await userEvent.click(within(form).getByRole('button', { name: 'Terminar' }))
     await waitFor(() => expect(llamadas(f)).toHaveLength(1))
     expect(llamadas(f)[0]).toMatchObject({ p_equipos: [22], p_fecha: expect.stringMatching(/^\d{4}-\d{2}-\d{2}$/) })
+  })
+
+  it('DES por cantidad (BD-17): centro sin equipos registrados → «¿Cuántos?» y se manda p_cantidad sin lista', async () => {
+    const f = montar('DES', async (fn) => (fn === 'fn_trabajo_terminar' ? ok(95) : ok(null)), 3)   // centro 3: ningún equipo
+    const form = await screen.findByRole('form', { name: 'Terminar la desinstalación' })
+    const caja = await within(form).findByRole('group', { name: 'Equipos retirados' })
+    expect(within(caja).queryAllByRole('checkbox')).toHaveLength(0)
+    expect(within(caja).getByText(/no tiene equipos registrados/)).toBeInTheDocument()
+    await userEvent.click(within(form).getByRole('button', { name: 'Terminar' }))
+    expect(await within(form).findByRole('alert')).toHaveTextContent('indica cuántos se retiran')
+    await userEvent.type(within(caja).getByLabelText('¿Cuántos equipos se retiran?'), '0')
+    await userEvent.click(within(form).getByRole('button', { name: 'Terminar' }))
+    await waitFor(() => expect(within(form).getByRole('alert')).toHaveTextContent('número entero mayor que cero'))
+    expect(llamadas(f)).toHaveLength(0)
+    await userEvent.clear(within(caja).getByLabelText('¿Cuántos equipos se retiran?'))
+    await userEvent.type(within(caja).getByLabelText('¿Cuántos equipos se retiran?'), '4')
+    await userEvent.click(within(form).getByRole('button', { name: 'Terminar' }))
+    await waitFor(() => expect(llamadas(f)).toHaveLength(1))
+    expect(llamadas(f)[0]).toMatchObject({ p_equipos: [], p_cantidad: 4 })
+  })
+
+  it('DES con equipos registrados: siguen las casillas y no se ofrece la cantidad', async () => {
+    montar('DES', async () => ok(95))
+    const caja = await screen.findByRole('group', { name: 'Equipos retirados' })
+    await within(caja).findAllByRole('checkbox')
+    expect(within(caja).queryByLabelText('¿Cuántos equipos se retiran?')).toBeNull()
+  })
+
+  it('DES por cantidad sin BD-17 en la base: lo dice (no simula éxito) y no deja clave pendiente', async () => {
+    const f = montar('DES', async (fn) => (fn === 'fn_trabajo_terminar' ? sinFuncion : ok(null)), 3)
+    const form = await screen.findByRole('form', { name: 'Terminar la desinstalación' })
+    await userEvent.type(await within(form).findByLabelText('¿Cuántos equipos se retiran?'), '2')
+    await userEvent.click(within(form).getByRole('button', { name: 'Terminar' }))
+    expect(await within(form).findByText(/aún no admite terminar una desinstalación por cantidad/)).toBeInTheDocument()
+    expect(llamadas(f)).toHaveLength(1)
+    expect(Object.keys(localStorage).filter((k) => k.startsWith('ko-mto-terminar'))).toHaveLength(0)
   })
 
   it('PRE: fecha de envío y resultado; «pendiente» guarda sin terminar', async () => {

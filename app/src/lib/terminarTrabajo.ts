@@ -22,6 +22,16 @@ export type DatosTerminar = {
   resultado: 'ACEPTADO' | 'RECHAZADO' | 'PENDIENTE' | ''
   equipos: number[]
   nuevos: EquipoNuevo[]
+  /** BD-17: desinstalar sin equipos identificados (el 99% del parque aún no está registrado). Solo DES y solo sin casillas que marcar. */
+  cantidad?: string
+}
+
+/** La cantidad escrita, como entero > 0, o null. */
+export function cantidadDe(d: DatosTerminar): number | null {
+  const t = (d.cantidad ?? '').trim()
+  if (!/^\d+$/.test(t)) return null
+  const n = Number(t)
+  return n > 0 && n <= 9999 ? n : null
 }
 
 /** Lo que fn_trabajo_terminar exigiría, comprobado antes de enviar. */
@@ -35,7 +45,9 @@ export function validarTerminar(tipo: CodigoTerminar, d: DatosTerminar): string 
       return null
     case 'INS': case 'DES':
       if (!d.fecha) return `Indica la fecha de la ${tipo === 'INS' ? 'instalación' : 'desinstalación'}.`
-      if (d.equipos.length + nuevos.length === 0) return tipo === 'INS' ? 'Añade los equipos instalados.' : 'Marca los equipos retirados.'
+      if (tipo === 'DES' && d.equipos.length === 0 && (d.cantidad ?? '').trim() !== '')
+        return cantidadDe(d) === null ? 'La cantidad de equipos retirados tiene que ser un número entero mayor que cero.' : null
+      if (d.equipos.length + nuevos.length === 0) return tipo === 'INS' ? 'Añade los equipos instalados.' : 'Marca los equipos retirados o indica cuántos se retiran.'
       return null
     case 'PRE': case 'EST':
       if (!d.fechaEnvio) return 'Indica la fecha de envío.'
@@ -62,6 +74,8 @@ export function argsTerminar(clave: string, usuarioId: string, trabajoId: number
     p_equipos: tipo === 'DES' ? [...d.equipos].sort((a, b) => a - b) : [],
     p_equipos_nuevos: (tipo === 'INS' || tipo === 'FAB') && nuevos.length ? nuevos : null,
     p_autor: usuarioId, p_origen: 'OFICINA',
+    // BD-17: solo se manda cuando hay cantidad (así la llamada sigue valiendo contra la firma de BD-14).
+    ...(tipo === 'DES' && d.equipos.length === 0 && cantidadDe(d) !== null ? { p_cantidad: cantidadDe(d) } : {}),
   }
 }
 

@@ -5,7 +5,7 @@ import type { SupabaseClient } from '@supabase/supabase-js'
 import { ClaveGuardado, GuardadoPendiente, esRechazoDefinitivo, textoError } from '../lib/escritura'
 import { hoyEnEspana } from '../lib/fechas'
 import {
-  equiposDelCentro, faltaFuncion, huellaTerminar, terminarTrabajo, validarTerminar, type CodigoTerminar, type DatosTerminar,
+  equiposDelCentro, faltaFuncion, huellaTerminar, terminarTrabajo, argsTerminar, validarTerminar, type CodigoTerminar, type DatosTerminar,
 } from '../lib/terminarTrabajo'
 
 const VACIO: DatosTerminar = { nota: '', resuelto: '', conCargo: '', fecha: '', fechaEnvio: '', resultado: '', equipos: [], nuevos: [] }
@@ -27,6 +27,7 @@ export function TerminarTrabajo({ cliente, usuarioId, trabajoId, tipo, centroId,
   const [ocupado, setOcupado] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [noDisponible, setNoDisponible] = useState(false)
+  const [sinCantidadBD, setSinCantidadBD] = useState(false)
   const [delCentro, setDelCentro] = useState<{ id: number; texto: string }[] | null | 'error'>(null)
   const cambiar = (p: Partial<DatosTerminar>) => setD((x) => ({ ...x, ...p }))
 
@@ -54,7 +55,10 @@ export function TerminarTrabajo({ cliente, usuarioId, trabajoId, tipo, centroId,
       if (!r.error) { clave.olvidar(); setSinConfirmar(false); alTerminar(); return }
       if (faltaFuncion(r)) {
         // BD-14 sin aplicar: no se ha guardado nada (la función no existe), así que la clave se olvida.
-        clave.olvidar(); setSinConfirmar(false); setNoDisponible(true)
+        // Con cantidad, lo que falta es la firma de BD-17 (p_cantidad): se dice eso, sin bloquear las casillas.
+        clave.olvidar(); setSinConfirmar(false)
+        if ('p_cantidad' in argsTerminar('', '', trabajoId, tipo, d)) setSinCantidadBD(true)
+        else setNoDisponible(true)
         return
       }
       if (esRechazoDefinitivo(r)) { clave.olvidar(); setSinConfirmar(false) } else setSinConfirmar(true)
@@ -69,6 +73,9 @@ export function TerminarTrabajo({ cliente, usuarioId, trabajoId, tipo, centroId,
       <h2>{TITULO[tipo]}</h2>
       {noDisponible && (
         <p className="aviso-linea" role="status">Terminar este tipo de trabajo aún no está disponible en la base de datos. No se ha guardado nada.</p>
+      )}
+      {sinCantidadBD && (
+        <p className="aviso-linea" role="status">La base de datos aún no admite terminar una desinstalación por cantidad (falta la migración BD-17). No se ha guardado nada.</p>
       )}
       {sinConfirmar && <p className="aviso-linea" role="status">Hay un envío sin confirmar (no llegó la respuesta). Pulsa «Comprobar y terminar»: si ya se hizo, no se repetirá.</p>}
       <fieldset className="sin-marco" disabled={fijo}>
@@ -92,10 +99,18 @@ export function TerminarTrabajo({ cliente, usuarioId, trabajoId, tipo, centroId,
         {tipo === 'DES' && (
           <fieldset className="campo">
             <legend>Equipos retirados</legend>
-            {centroId == null ? <p className="suave pequeno">El trabajo no tiene centro: no hay equipos que retirar.</p>
-              : delCentro === null ? <p className="suave pequeno">Cargando los equipos del centro…</p>
-              : delCentro === 'error' ? <p className="error">No se han podido leer los equipos del centro.</p>
-              : delCentro.length === 0 ? <p className="suave pequeno">El centro no tiene equipos activos.</p>
+            {centroId != null && delCentro === null ? <p className="suave pequeno">Cargando los equipos del centro…</p>
+              : centroId != null && delCentro === 'error' ? <p className="error">No se han podido leer los equipos del centro. Vuelve a abrir la ficha para intentarlo.</p>
+              : centroId == null || delCentro === null || delCentro === 'error' || delCentro.length === 0 ? (
+                // BD-17: sin equipos registrados que marcar (falta registrar la mayor parte del parque), se indica cuántos se retiran.
+                <>
+                  <p className="suave pequeno">Este centro no tiene equipos registrados en la aplicación, así que no hay ninguno que marcar.
+                    Indica cuántos se retiran: quedará constancia de la cantidad en el cierre.</p>
+                  <label className="campo">¿Cuántos equipos se retiran?
+                    <input type="number" inputMode="numeric" step={1} value={d.cantidad ?? ''}
+                      onChange={(e) => cambiar({ cantidad: e.target.value, equipos: [] })} /></label>
+                </>
+              )
               : delCentro.map((e) => (
                 <label key={e.id} className="casilla"><input type="checkbox" checked={d.equipos.includes(e.id)}
                   onChange={(ev) => cambiar({ equipos: ev.target.checked ? [...d.equipos, e.id] : d.equipos.filter((x) => x !== e.id) })} /> {e.texto}</label>

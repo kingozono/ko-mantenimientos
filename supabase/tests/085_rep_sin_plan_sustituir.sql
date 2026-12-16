@@ -20,7 +20,7 @@ create function pg_temp.intenta(q text) returns text language plpgsql as $$
 begin execute q; return 'ok'; exception when others then return 'error:' || sqlerrm; end $$;
 create function pg_temp.eq(serie text) returns bigint language sql as $$ select id from public.equipos where numero_serie = serie $$;
 create function pg_temp.sustituye(k int, trabajo bigint, retirado bigint, serie text) returns text language sql as $$
-  select pg_temp.intenta(format($f$ select public.fn_trabajo_equipo_sustituir(pg_temp.k(%s), %s, (select id from public.trabajo_equipos where trabajo_id = %s and equipo_id = %s), %s, 'Generador ficticio', %L, pg_temp.of(), 'OFICINA', null) $f$,
+  select pg_temp.intenta(format($f$ select public.fn_trabajo_equipo_sustituir(pg_temp.k(%s), %s, (select id from public.trabajo_equipos where trabajo_id = %s and equipo_id = %s), %s, 'Generador ficticio', %L, 'SE_QUEDA', pg_temp.of(), 'OFICINA', null) $f$,
     k, trabajo, trabajo, retirado, retirado, serie)) $$;
 
 -- REP sin plan en el centro 87
@@ -51,7 +51,7 @@ select is((select count(*)::int from public.plan_equipos where plan_id = '9001-8
 insert into r values ('conplan2', public.fn_trabajo_abrir(pg_temp.k(8), '9001-88-01', 'REP', 'SIN_CANTIDAD', null, null, array[pg_temp.eq('FIC-88-2')], pg_temp.of(), 'OFICINA')::text);
 update public.plan_equipos set baja_en = current_date where plan_id = '9001-88-01' and equipo_id = pg_temp.eq('FIC-88-2');
 select is(pg_temp.sustituye(9, (select v::bigint from r where n = 'conplan2'), pg_temp.eq('FIC-88-2'), 'NUEVO-88-2'), 'error:El equipo averiado ya no pertenece al centro y plan', '15. con plan, un equipo que ya no está en el plan se rechaza con el mensaje de siempre');
-select ok(not has_function_privilege('anon', 'public.fn_trabajo_equipo_sustituir(uuid,bigint,bigint,bigint,text,text,uuid,text,bigint)', 'execute'), '16. anon no sustituye equipos');
+select ok(not has_function_privilege('anon', 'public.fn_trabajo_equipo_sustituir(uuid,bigint,bigint,bigint,text,text,text,uuid,text,bigint)', 'execute'), '16. anon no sustituye equipos');
 
 select * from finish();
 rollback;

@@ -62,7 +62,7 @@ select set_config('request.jwt.claims','{"sub":"00000000-0000-0000-0000-00000000
 select lives_ok($$ select public.fn_movil_enviar('00000000-0000-0000-0000-00000000ac10','trabajo_equipo_intercambiar',
  jsonb_build_object('trabajo_id',(select id from public.trabajos where plan_id='9001-01-01'),
  'trabajo_equipo_id',(select te.id from public.trabajo_equipos te join public.equipos e on e.id=te.equipo_id where e.numero_serie='FIC-RET-A'),
- 'equipo_retirado_id',(select id from public.equipos where numero_serie='FIC-RET-A'),'modelo','Modelo ficticio B',
+ 'equipo_retirado_id',(select id from public.equipos where numero_serie='FIC-RET-A'),'cobertura','SE_QUEDA','modelo','Modelo ficticio B',
  'numero_serie','FIC-ALMACEN','fecha','2026-12-03'),timestamptz '2026-12-03 10:00:00+01') $$,
  'El intercambio móvil desde almacén se aplica');
 reset role;
@@ -78,7 +78,7 @@ select is((select (e.numero_serie='FIC-ALMACEN' and te.retirado_equipo_id=old.id
 select lives_ok($$ select public.fn_movil_enviar('00000000-0000-0000-0000-00000000ac10','trabajo_equipo_intercambiar',
  jsonb_build_object('trabajo_id',(select id from public.trabajos where plan_id='9001-01-01'),
  'trabajo_equipo_id',(select id from public.trabajo_equipos where trabajo_id=(select id from public.trabajos where plan_id='9001-01-01')),
- 'equipo_retirado_id',(select id from public.equipos where numero_serie='FIC-RET-A'),'modelo','Modelo ficticio B',
+ 'equipo_retirado_id',(select id from public.equipos where numero_serie='FIC-RET-A'),'cobertura','SE_QUEDA','modelo','Modelo ficticio B',
  'numero_serie','FIC-ALMACEN','fecha','2026-12-03'),timestamptz '2026-12-03 10:00:00+01') $$,
  'Reenviar la misma clave devuelve el resultado');
 select is((select count(*) from public.eventos where clave_operacion='00000000-0000-0000-0000-00000000ac10'),1::bigint,'El reintento no duplica el evento');
@@ -91,7 +91,7 @@ select is((select fecha_renovacion from public.servicios where trabajo_id=(selec
 select lives_ok($$ select public.fn_movil_enviar('00000000-0000-0000-0000-00000000ac11','trabajo_equipo_intercambiar',
  jsonb_build_object('trabajo_id',(select id from public.trabajos where plan_id='9001-02-02'),
  'trabajo_equipo_id',(select te.id from public.trabajo_equipos te join public.equipos e on e.id=te.equipo_id where e.numero_serie='FIC-RET-B'),
- 'equipo_retirado_id',(select id from public.equipos where numero_serie='FIC-RET-B'),'modelo','Modelo ficticio B',
+ 'equipo_retirado_id',(select id from public.equipos where numero_serie='FIC-RET-B'),'cobertura','SE_QUEDA','modelo','Modelo ficticio B',
  'numero_serie','FIC-OTRO-CENTRO','fecha','2026-12-03'),timestamptz '2026-12-03 11:00:00+01') $$,
  'El intercambio mixto desde otro centro se aplica');
 select is((select count(*) from public.equipos_revision where tipo='MOVIMIENTO' and equipo_id=(select id from public.equipos where numero_serie='FIC-OTRO-CENTRO') and resuelto_en is null),
@@ -112,7 +112,7 @@ select is((select fecha_renovacion from public.servicios where trabajo_id=(selec
 select lives_ok($$ select public.fn_movil_enviar('00000000-0000-0000-0000-00000000ac12','trabajo_equipo_intercambiar',
  jsonb_build_object('trabajo_id',(select id from public.trabajos where plan_id='9001-01-03'),
  'trabajo_equipo_id',(select te.id from public.trabajo_equipos te join public.equipos e on e.id=te.equipo_id where e.numero_serie='FIC-RET-C'),
- 'equipo_retirado_id',(select id from public.equipos where numero_serie='FIC-RET-C'),'modelo','Modelo ficticio nuevo',
+ 'equipo_retirado_id',(select id from public.equipos where numero_serie='FIC-RET-C'),'cobertura','SE_QUEDA','modelo','Modelo ficticio nuevo',
  'numero_serie','FIC-NUEVO','fecha','2026-12-03'),timestamptz '2026-12-03 12:00:00+01') $$,
  'El intercambio admite crear un equipo nuevo');
 select is((select count(*) from public.equipos where numero_serie='FIC-NUEVO' and centro_id=(select id from public.centros where numero='01') and activo),
@@ -124,7 +124,7 @@ select set_config('request.jwt.claims','{"sub":"00000000-0000-0000-0000-00000000
 select lives_ok($$ select public.fn_movil_enviar('00000000-0000-0000-0000-00000000ac13','trabajo_equipo_sustituir',
  jsonb_build_object('trabajo_id',(select id from public.trabajos where plan_id='9001-02-04'),
  'trabajo_equipo_id',(select te.id from public.trabajo_equipos te join public.equipos e on e.id=te.equipo_id where e.numero_serie='FIC-RET-D'),
- 'equipo_retirado_id',(select id from public.equipos where numero_serie='FIC-RET-D'),'modelo','Modelo ficticio sustituto',
+ 'equipo_retirado_id',(select id from public.equipos where numero_serie='FIC-RET-D'),'cobertura','SE_QUEDA','modelo','Modelo ficticio sustituto',
  'numero_serie','FIC-INCIDENCIA'),timestamptz '2026-12-03 13:00:00+01') $$,
  'La sustitución de incidencia se aplica desde la puerta móvil');
 select is((select centro_id from public.equipos where numero_serie='FIC-RET-D'),null::bigint,'El averiado sale del centro hacia el almacén');
@@ -168,7 +168,7 @@ select is((select count(*) from public.equipos where numero_serie='FIC-RET-D'),0
 select throws_ok($$ select public.fn_movil_enviar('00000000-0000-0000-0000-00000000ac14','trabajo_equipo_sustituir',
  jsonb_build_object('trabajo_id',(select id from public.trabajos where plan_id='9001-02-04'),
  'trabajo_equipo_id',(select id from public.trabajo_equipos where trabajo_id=(select id from public.trabajos where plan_id='9001-02-04')),
- 'equipo_retirado_id',(select id from public.equipos where numero_serie='FIC-RET-D'),'modelo','Modelo ficticio','numero_serie','FIC-OTRO'),
+ 'equipo_retirado_id',(select id from public.equipos where numero_serie='FIC-RET-D'),'cobertura','SE_QUEDA','modelo','Modelo ficticio','numero_serie','FIC-OTRO'),
  timestamptz '2026-12-03 14:00:00+01') $$,'P0001',null,'Otro técnico no interviene en el trabajo asignado');
 reset role;
 

@@ -1,10 +1,25 @@
 -- Vuelta atrás de 20261215210000_recibir_trabajo_en_centro.sql (BD-14). No se ejecuta sola: no está en migrations/.
--- No se niega nunca por tener datos (16/12/2026): solo repone las funciones; los equipos ya recibidos y los transportes ya previstos se quedan como están
--- (el bloqueo repuesto solo impide recibir o prever más equipos de trabajos del centro). No cambia ni borra datos.
+-- Se niega solo si hay equipos cuya custodia depende de recibido_en (ver la comprobación inicial). En los demás casos no cambia ni borra datos: los equipos ya recibidos
+-- y los transportes ya previstos se quedan como están (el bloqueo repuesto solo impide recibir o prever más equipos de trabajos del centro).
 -- Repone fn_trabajo_recibir y fn_transporte_prever a su definición anterior (la de main en b9ee265).
 -- P1 (16/12/2026): también repone v_trabajos_progreso, fn_trabajo_terminar y fn_equipos_ubicacion a lo anterior (solo miran donde_se_hace) y quita
 -- trabajo_equipos.recibido_en, copiando antes las marcas a respaldo_vuelta_210000_recibido (RLS, sin permisos para anon ni authenticated).
 -- Orden de vueltas: primero esta (210000) y después la de la 200000.
+
+-- Se NIEGA si la custodia depende de la marca (revisión del 16/12/2026, P1-2): hay equipos TERMINADOS o PARCIALES en un trabajo del centro todavía abierto
+-- que solo se saben «en nuestro poder» por recibido_en. Sin la columna, las funciones repuestas los dejarían cerrar y el equipo se perdería.
+-- Qué hacer: entregarlos (fn_trabajo_entregar) o cerrar el trabajo antes de volver atrás; después esta vuelta se puede ejecutar. Nada se borra.
+do $$
+declare v_n integer;
+begin
+  select count(*) into v_n
+    from public.trabajo_equipos te join public.trabajos t on t.id = te.trabajo_id
+   where te.recibido_en is not null and not te.anulado and te.situacion in ('TERMINADO', 'PARCIAL')
+     and t.estado = 'ABIERTO' and t.donde_se_hace = 'CENTRO';
+  if v_n > 0 then
+    raise exception 'No se puede volver atrás: % filas de equipos terminadas o parciales en trabajos del centro abiertos dependen de recibido_en. Entrégalas (fn_trabajo_entregar) o cierra esos trabajos y repite.', v_n;
+  end if;
+end $$;
 
 create table public.respaldo_vuelta_210000_recibido as
   select te.id as trabajo_equipo_id, te.trabajo_id, te.recibido_en from public.trabajo_equipos te where te.recibido_en is not null;
@@ -468,6 +483,487 @@ begin
              (b.fuera and (b.ultima_entrega is null or b.actualizado_en > b.ultima_entrega)) desc,
              b.actualizado_en desc, b.te_id desc
   ) u;
+end;
+$function$;
+
+drop trigger trabajo_equipos_custodia on public.trabajo_equipos;
+drop function public.fn_trabajo_equipos_custodia();
+-- Funciones repuestas a la definición de main (sin copiar la marca)
+CREATE OR REPLACE FUNCTION public.fn_trabajo_equipo_terminar(p_clave uuid, p_trabajo_equipo_id bigint, p_fecha date, p_cantidad integer DEFAULT NULL::integer, p_autor uuid DEFAULT NULL::uuid, p_origen text DEFAULT 'OFICINA'::text)
+ RETURNS bigint
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO ''
+AS $function$
+declare
+  v_prev text;
+  v_te   public.trabajo_equipos;
+  v_id   bigint;
+begin
+  v_prev := public.fn_evento_existente(p_clave);
+  if v_prev is not null then
+    return v_prev::bigint;
+  end if;
+
+  -- Orden de bloqueo común a todas las operaciones: primero el trabajo, después sus equipos.
+  perform public.fn_trabajo_abierto(
+    (select te.trabajo_id from public.trabajo_equipos te where te.id = p_trabajo_equipo_id));
+  select * into v_te from public.trabajo_equipos te where te.id = p_trabajo_equipo_id for update;
+  if not found or v_te.anulado then
+    raise exception 'La fila % de equipos del trabajo no existe o está anulada', p_trabajo_equipo_id;
+  end if;
+  if v_te.situacion in ('TERMINADO', 'ENTREGADO') then
+    raise exception 'Ya está terminado';
+  end if;
+  if v_te.situacion = 'EN_CLIENTE'
+     and exists (select 1 from public.trabajos t where t.id = v_te.trabajo_id and t.donde_se_hace = 'TALLER') then
+    raise exception 'El equipo sigue en el cliente: en un trabajo de taller, primero se recoge o se recibe en el taller';
+  end if;
+  if p_cantidad is not null and (v_te.equipo_id is not null or p_cantidad < 1 or p_cantidad > v_te.cantidad) then
+    raise exception 'Cantidad % no válida para esta fila', p_cantidad;
+  end if;
+
+  if p_cantidad is not null and p_cantidad < v_te.cantidad then
+    -- Se termina solo una parte del bloque: el resto sigue pendiente.
+    update public.trabajo_equipos set cantidad = cantidad - p_cantidad, actualizado_por = p_autor, actualizado_en = now()
+     where id = v_te.id;
+    insert into public.trabajo_equipos (trabajo_id, equipo_id, cantidad, situacion, terminado_en, actualizado_por)
+    values (v_te.trabajo_id, null, p_cantidad, 'TERMINADO', p_fecha, p_autor)
+    returning id into v_id;
+  else
+    update public.trabajo_equipos
+       set situacion = 'TERMINADO', terminado_en = p_fecha, actualizado_por = p_autor, actualizado_en = now()
+     where id = v_te.id;
+    v_id := v_te.id;
+  end if;
+
+  perform public.fn_evento_registrar(
+    p_clave, 'trabajo_equipo_terminar', 'trabajo_equipos', v_id::text,
+    jsonb_build_object('trabajo_id', v_te.trabajo_id, 'fecha', p_fecha, 'cantidad', coalesce(p_cantidad, v_te.cantidad)),
+    p_origen, p_autor);
+  return v_id;
+end $function$;
+
+CREATE OR REPLACE FUNCTION public.fn_trabajo_identificar(p_clave uuid, p_trabajo_id bigint, p_modelo text DEFAULT NULL::text, p_numero_serie text DEFAULT NULL::text, p_autor uuid DEFAULT NULL::uuid, p_origen text DEFAULT 'OFICINA'::text, p_equipo_id bigint DEFAULT NULL::bigint, p_modelo_id bigint DEFAULT NULL::bigint, p_trabajo_equipo_id bigint DEFAULT NULL::bigint, p_situacion text DEFAULT NULL::text, p_cantidad integer DEFAULT NULL::integer)
+ RETURNS bigint
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO ''
+AS $function$
+declare
+  v_prev text;
+  v_autor uuid;
+  v_trabajo public.trabajos;
+  v_centro bigint;
+  v_bloque public.trabajo_equipos;
+  v_equipo public.equipos;
+  v_modelo_id bigint;
+  v_serie text := public.fn_equipo_normalizar(p_numero_serie);
+  v_candidatos bigint[];
+  v_locales bigint[];
+  v_centro_anterior bigint;
+  v_vinculos bigint[];
+  v_vinculo bigint;
+  v_movimiento bigint;
+  v_hoy date := (now() at time zone 'Europe/Madrid')::date;
+begin
+  if p_clave is null then raise exception 'Falta la clave de la operación'; end if;
+  select a.autor into v_autor from public.fn_autor_rol(p_autor) a;
+  v_prev := public.fn_evento_existente(p_clave);
+  if v_prev is not null then return v_prev::bigint; end if;
+  v_trabajo := public.fn_trabajo_abierto(p_trabajo_id);
+  perform pg_advisory_xact_lock(152, 1);
+  v_prev := public.fn_evento_existente(p_clave);
+  if v_prev is not null then return v_prev::bigint; end if;
+
+  if p_trabajo_equipo_id is not null then
+    -- #361 (P0-02): la fila física que eligió el técnico (en el cliente, en el taller…), no la primera por orden.
+    select * into v_bloque from public.trabajo_equipos te
+    where te.id = p_trabajo_equipo_id and te.trabajo_id = p_trabajo_id
+    for update;
+    if not found or v_bloque.anulado or v_bloque.equipo_id is not null
+       or (p_situacion is not null and v_bloque.situacion is distinct from p_situacion)
+       or (p_cantidad is not null and v_bloque.cantidad is distinct from p_cantidad) then
+      raise exception 'Los equipos elegidos ya no están así (se han dividido, identificado o anulado). Vuelve a abrir el trabajo y elige de nuevo';
+    end if;
+  else
+    -- Anotaciones anteriores sin fila elegida: solo si todas las unidades sin identificar están en el mismo sitio.
+    if (select count(distinct te.situacion) from public.trabajo_equipos te
+         where te.trabajo_id = p_trabajo_id and te.equipo_id is null and not te.anulado) > 1 then
+      raise exception 'Hay equipos sin identificar en sitios distintos (en el cliente, en el taller…): no se sabe cuál es. Vuelve a abrir el trabajo y elige el equipo';
+    end if;
+    select * into v_bloque from public.trabajo_equipos te
+    where te.trabajo_id = p_trabajo_id and te.equipo_id is null and not te.anulado
+    order by (te.situacion in ('TERMINADO', 'ENTREGADO')), te.id
+    limit 1 for update;
+    if not found then
+      raise exception 'No quedan equipos sin identificar en el trabajo %; si es un equipo de más, ajusta antes el alcance', p_trabajo_id;
+    end if;
+  end if;
+  select coalesce((select p.centro_id from public.planes p where p.id = v_trabajo.plan_id), v_trabajo.centro_id) into v_centro;
+  if v_centro is null then
+    raise exception 'El trabajo no tiene centro: no se pueden identificar equipos';
+  end if;
+
+  if p_equipo_id is not null then
+    select * into v_equipo from public.equipos
+    where id = public.fn_equipo_id_vigente(p_equipo_id) and activo and centro_id = v_centro;
+    if not found then raise exception 'El equipo seleccionado no está activo en el centro del trabajo'; end if;
+  else
+    if p_modelo_id is null then
+      v_modelo_id := public.fn_equipo_modelo(p_modelo);
+    else
+      select id into v_modelo_id from public.modelos_equipos where id = p_modelo_id and activo;
+      if not found then raise exception 'El modelo no existe o está de baja'; end if;
+    end if;
+    select array_agg(e.id), array_agg(e.id) filter (where e.centro_id = v_centro)
+      into v_candidatos, v_locales from public.equipos e
+    where e.activo and e.modelo_id = v_modelo_id and e.numero_serie_norm = v_serie;
+    if cardinality(v_locales) = 1 then
+      select * into v_equipo from public.equipos where id = v_locales[1];
+    elsif cardinality(v_candidatos) > 1 then
+      raise exception 'Hay varios equipos con ese modelo y serie. Selecciona el equipo del centro o pide a administración que revise el caso';
+    elsif cardinality(v_candidatos) = 1 then
+      select * into v_equipo from public.equipos where id = v_candidatos[1];
+    else
+      insert into public.equipos(centro_id, modelo, modelo_id, numero_serie, alta_desde, creado_por)
+      values (v_centro, p_modelo, p_modelo_id, p_numero_serie,
+              case when p_origen = 'MOVIL' then 'MOVIL' else 'OFICINA' end, v_autor)
+      returning * into v_equipo;
+    end if;
+  end if;
+
+  if exists (select 1 from public.trabajo_equipos te
+    where te.trabajo_id = p_trabajo_id and not te.anulado and te.equipo_id = v_equipo.id) then
+    raise exception 'El equipo ya está identificado en el trabajo';
+  end if;
+
+  if v_equipo.centro_id is distinct from v_centro then
+    if exists (
+      select 1 from public.fn_equipos_ubicacion() u
+      where u.equipo_id = v_equipo.id and (u.situacion in ('RECOGIDO', 'EN_TALLER')
+        or (u.situacion in ('PARCIAL', 'TERMINADO') and u.donde_se_hace = 'TALLER'))
+    ) then
+      raise exception 'El equipo está fuera del centro en otro trabajo abierto. Administración debe revisar el movimiento';
+    end if;
+    v_centro_anterior := v_equipo.centro_id;
+    update public.equipos set centro_id = v_centro where id = v_equipo.id;
+    with bajas as (
+      update public.plan_equipos set baja_en = greatest(alta_en, v_hoy)
+      where equipo_id = v_equipo.id and baja_en is null
+      returning id
+    )
+    select array_agg(id) into v_vinculos from bajas;
+  end if;
+  if v_trabajo.plan_id is not null then
+    insert into public.plan_equipos(plan_id, equipo_id, alta_en)
+    values (v_trabajo.plan_id, v_equipo.id, v_hoy)
+    on conflict (plan_id, equipo_id) where baja_en is null do nothing
+    returning id into v_vinculo;
+  end if;
+
+  if v_equipo.centro_id is distinct from v_centro then
+    insert into public.equipos_revision
+      (tipo, equipo_id, centro_anterior_id, centro_nuevo_id, trabajo_id, vinculos_anteriores, vinculo_nuevo_id)
+    values ('MOVIMIENTO', v_equipo.id, v_centro_anterior, v_centro, p_trabajo_id, coalesce(v_vinculos, '{}'), v_vinculo)
+    returning id into v_movimiento;
+  end if;
+
+  update public.trabajo_equipos
+  set cantidad = greatest(cantidad - 1, 1), anulado = (cantidad = 1),
+      actualizado_por = v_autor, actualizado_en = now()
+  where id = v_bloque.id;
+
+  insert into public.trabajo_equipos
+    (trabajo_id, equipo_id, cantidad, situacion, terminado_en, entregado_en, actualizado_por)
+  values (p_trabajo_id, v_equipo.id, 1, v_bloque.situacion, v_bloque.terminado_en, v_bloque.entregado_en, v_autor);
+
+  perform public.fn_evento_registrar(p_clave, 'trabajo_identificar', 'equipos', v_equipo.id::text,
+    jsonb_build_object('trabajo_id', p_trabajo_id, 'modelo', v_equipo.modelo, 'numero_serie', v_equipo.numero_serie,
+      'movimiento_id', v_movimiento, 'trabajo_equipo_id', v_bloque.id, 'centro_anterior_id', v_centro_anterior, 'centro_id', v_centro),
+    p_origen, v_autor);
+  return v_equipo.id;
+end;
+$function$;
+
+CREATE OR REPLACE FUNCTION public.fn_rectificar(p_clave uuid, p_tabla text, p_registro_id bigint, p_motivo text, p_situacion text DEFAULT 'EN_TALLER'::text, p_autor uuid DEFAULT NULL::uuid, p_origen text DEFAULT 'OFICINA'::text)
+ RETURNS bigint
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO ''
+AS $function$
+declare
+  v_prev        text;
+  v_autor       uuid;
+  v_rol         text;
+  v_trabajo_id  bigint;
+  v_trabajo     public.trabajos;
+  v_dueno       uuid;
+  v_serv        public.servicios;
+  v_te          public.trabajo_equipos;
+  v_sust        bigint;
+  v_rect        bigint;
+  v_real        public.servicios;
+  v_prog        record;
+  v_nuevo       bigint;
+  v_parcial     bigint;
+begin
+  v_prev := public.fn_evento_existente(p_clave);
+  if v_prev is not null then
+    return v_prev::bigint;
+  end if;
+
+  if length(trim(coalesce(p_motivo, ''))) = 0 then
+    raise exception 'La rectificación necesita un motivo';
+  end if;
+  if p_tabla not in ('servicios', 'trabajo_equipos') then
+    raise exception 'No se puede rectificar % desde aquí', coalesce(p_tabla, '?');
+  end if;
+
+  -- Con sesión manda el usuario de la sesión; p_autor solo cuenta sin sesión (oficina por SQL, pruebas).
+  v_autor := coalesce(auth.uid(), p_autor);
+  if v_autor is not null then
+    select u.rol into v_rol from public.usuarios u where u.id = v_autor and u.activo;
+    if v_rol is null then
+      raise exception 'Usuario sin perfil activo: no puede rectificar';
+    end if;
+  end if;
+
+  -- Trabajo afectado (orden de bloqueo: primero el trabajo, después el registro).
+  if p_tabla = 'servicios' then
+    select s.trabajo_id into v_trabajo_id from public.servicios s where s.id = p_registro_id;
+  else
+    select te.trabajo_id into v_trabajo_id from public.trabajo_equipos te where te.id = p_registro_id;
+  end if;
+  if v_trabajo_id is not null then
+    select * into v_trabajo from public.trabajos t where t.id = v_trabajo_id for update;
+  end if;
+
+  -- Técnico: se comprueba antes de bloquear el registro (en un trabajo cerrado no puede bloquearlo,
+  -- y el aviso debe decir el motivo real).
+  if v_rol = 'tecnico' then
+    if p_tabla = 'servicios' then
+      select s.creado_por into v_dueno from public.servicios s where s.id = p_registro_id;
+    else
+      select te.actualizado_por into v_dueno from public.trabajo_equipos te where te.id = p_registro_id;
+    end if;
+    if v_trabajo_id is null or coalesce(v_trabajo.estado, '') <> 'ABIERTO' or v_dueno is distinct from v_autor then
+      raise exception 'Solo puedes rectificar tus registros mientras el trabajo está abierto';
+    end if;
+    -- Misma regla que fn_trabajo_abierto sobre la fila del trabajo ya bloqueada: si la oficina lo
+    -- reasignó a otro técnico, ya no es suyo.
+    if v_trabajo.tecnico_id is not null and v_trabajo.tecnico_id <> v_autor then
+      raise exception 'El trabajo % no es tuyo', v_trabajo_id;
+    end if;
+  end if;
+
+  if p_tabla = 'servicios' then
+    select * into v_serv from public.servicios s where s.id = p_registro_id for update;
+    if not found or v_serv.anulado then
+      raise exception 'El servicio % no existe o ya está anulado', p_registro_id;
+    end if;
+    v_dueno := v_serv.creado_por;
+  else
+    select * into v_te from public.trabajo_equipos te where te.id = p_registro_id for update;
+    if not found or v_te.anulado then
+      raise exception 'La fila % de equipos del trabajo no existe o ya está anulada', p_registro_id;
+    end if;
+    v_dueno := v_te.actualizado_por;
+  end if;
+
+  if v_rol = 'tecnico' then
+    if v_trabajo_id is null or coalesce(v_trabajo.estado, '') <> 'ABIERTO' or v_dueno is distinct from v_autor then
+      raise exception 'Solo puedes rectificar tus registros mientras el trabajo está abierto';
+    end if;
+  end if;
+  if v_trabajo.estado = 'ANULADO' then
+    raise exception 'El trabajo % está anulado', v_trabajo_id;
+  end if;
+
+  -- ===== Servicio: se anula y el vencimiento se recalcula solo =====
+  if p_tabla = 'servicios' then
+    update public.servicios set anulado = true where id = v_serv.id;
+    insert into public.rectificaciones (tabla, registro_id, motivo, autor)
+    values ('servicios', v_serv.id, trim(p_motivo), v_autor)
+    returning id into v_rect;
+
+  -- ===== Fila de equipos: se anula y se sustituye; después se recalcula el servicio =====
+  else
+    if p_situacion not in ('EN_CLIENTE', 'RECOGIDO', 'EN_TALLER', 'PARCIAL') then
+      raise exception 'Situación % no permitida al rectificar', coalesce(p_situacion, '?');
+    end if;
+    update public.trabajo_equipos set anulado = true, actualizado_en = now() where id = v_te.id;
+    insert into public.trabajo_equipos (trabajo_id, equipo_id, cantidad, situacion, actualizado_por)
+    values (v_te.trabajo_id, v_te.equipo_id, v_te.cantidad, p_situacion, v_autor)
+    returning id into v_sust;
+    insert into public.rectificaciones (tabla, registro_id, sustituto_id, motivo, autor)
+    values ('trabajo_equipos', v_te.id, v_sust, trim(p_motivo), v_autor)
+    returning id into v_rect;
+
+    select * into v_real from public.servicios s
+     where s.trabajo_id = v_te.trabajo_id and s.resultado = 'REALIZADO' and not s.anulado
+     for update;
+    if found then
+      select * into v_prog from public.v_trabajos_progreso vp where vp.trabajo_id = v_te.trabajo_id;
+
+      if v_prog.alcance_vigente is not null and not v_prog.completo then
+        -- Deja de estar completo: se anula el REALIZADO y se recupera el PARCIAL.
+        update public.servicios set anulado = true where id = v_real.id;
+        insert into public.rectificaciones (tabla, registro_id, motivo, autor)
+        values ('servicios', v_real.id, 'Consecuencia de la rectificación ' || v_rect || ': ' || trim(p_motivo), v_autor);
+
+        select s.id into v_parcial from public.servicios s
+         where s.trabajo_id = v_te.trabajo_id and s.resultado = 'PARCIAL' and not s.anulado;
+        if v_parcial is null and v_prog.terminados > 0 then
+          insert into public.servicios (plan_id, trabajo_id, tipo, resultado, fecha, creado_por)
+          values (v_real.plan_id, v_real.trabajo_id, v_real.tipo, 'PARCIAL',
+                  coalesce(v_prog.fecha_ultimo_terminado, v_real.fecha), v_autor);
+        end if;
+
+      elsif v_real.fecha_renovacion is not null
+            and v_prog.fecha_ultimo_terminado is not null
+            and v_prog.fecha_ultimo_terminado <> v_real.fecha_renovacion then
+        -- Sigue completo pero cambia el último equipo terminado: nueva fecha de renovación.
+        update public.servicios set anulado = true where id = v_real.id;
+        insert into public.servicios
+          (plan_id, trabajo_id, tipo, resultado, fecha, fecha_renovacion, periodicidad_confirmada, notas, creado_por)
+        values
+          (v_real.plan_id, v_real.trabajo_id, v_real.tipo, 'REALIZADO', v_real.fecha, v_prog.fecha_ultimo_terminado,
+           v_real.periodicidad_confirmada, v_real.notas, v_real.creado_por)
+        returning id into v_nuevo;
+        insert into public.rectificaciones (tabla, registro_id, sustituto_id, motivo, autor)
+        values ('servicios', v_real.id, v_nuevo,
+                'Consecuencia de la rectificación ' || v_rect || ': ' || trim(p_motivo), v_autor);
+      end if;
+    end if;
+  end if;
+
+  perform public.fn_evento_registrar(
+    p_clave, 'rectificar', 'rectificaciones', v_rect::text,
+    jsonb_build_object('tabla', p_tabla, 'registro_id', p_registro_id, 'sustituto_id', v_sust,
+                       'trabajo_id', v_trabajo_id, 'motivo', trim(p_motivo)),
+    p_origen, v_autor);
+  return v_rect;
+end $function$;
+
+CREATE OR REPLACE FUNCTION public.fn_equipo_revision_resolver(p_clave uuid, p_caso_id bigint, p_decision text, p_motivo text, p_equipo_destino_id bigint DEFAULT NULL::bigint, p_autor uuid DEFAULT NULL::uuid)
+ RETURNS bigint
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO ''
+AS $function$
+declare
+  v_quien record;
+  v_prev text;
+  v_caso public.equipos_revision;
+  v_equipo public.equipos;
+  v_destino public.equipos;
+  v_otro public.equipos;
+  v_fila public.trabajo_equipos;
+  v_trabajo public.trabajos;
+  v_hoy date := (now() at time zone 'Europe/Madrid')::date;
+  v_resultado bigint;
+begin
+  select * into v_quien from public.fn_autor_rol(p_autor);
+  if v_quien.rol is distinct from 'administracion' then
+    raise exception 'Solo administración resuelve la revisión de equipos';
+  end if;
+  if p_clave is null or nullif(trim(p_motivo), '') is null then
+    raise exception 'Se requieren clave de operación y motivo';
+  end if;
+  if p_decision is null or p_decision not in ('UNIR', 'SE_MOVIO', 'DESHACER_MOVIMIENTO', 'SON_DISTINTOS') then
+    raise exception 'Decisión no válida';
+  end if;
+
+  -- Para deshacer, se bloquea el trabajo antes del catálogo, como en la recogida.
+  if p_decision = 'DESHACER_MOVIMIENTO' then
+    select t.* into v_trabajo from public.trabajos t
+    join public.equipos_revision r on r.trabajo_id = t.id
+    where r.id = p_caso_id for update of t;
+  end if;
+  perform pg_advisory_xact_lock(152, 1);
+  v_prev := public.fn_evento_existente(p_clave);
+  if v_prev is not null then return v_prev::bigint; end if;
+
+  select * into v_caso from public.equipos_revision where id = p_caso_id and resuelto_en is null for update;
+  if not found then raise exception 'El caso no existe o ya está resuelto'; end if;
+  select * into v_equipo from public.equipos where id = v_caso.equipo_id;
+  v_resultado := v_equipo.id;
+
+  if v_caso.tipo = 'MOVIMIENTO' then
+    if p_decision = 'DESHACER_MOVIMIENTO' then
+      if v_equipo.centro_id is distinct from v_caso.centro_nuevo_id or v_trabajo.estado is distinct from 'ABIERTO'
+        or exists (select 1 from public.equipos_revision r
+          where r.tipo = 'MOVIMIENTO' and r.equipo_id = v_equipo.id and r.id > v_caso.id)
+        or exists (select 1 from public.plan_equipos pe
+          where pe.equipo_id = v_equipo.id and pe.baja_en is null and pe.id is distinct from v_caso.vinculo_nuevo_id)
+      then raise exception 'El equipo o el trabajo han cambiado; revisa sus vínculos antes de deshacer'; end if;
+
+      select * into v_fila from public.trabajo_equipos
+      where equipo_id = v_equipo.id and trabajo_id = v_caso.trabajo_id and not anulado for update;
+      if not found or v_fila.actualizado_en is distinct from v_caso.creado_en then
+        raise exception 'La unidad del trabajo ha cambiado; revisa el trabajo antes de deshacer';
+      end if;
+      update public.trabajo_equipos set anulado = true, actualizado_por = v_quien.autor, actualizado_en = now()
+      where id = v_fila.id;
+      insert into public.trabajo_equipos (trabajo_id, situacion, terminado_en, entregado_en, actualizado_por)
+      values (v_fila.trabajo_id, v_fila.situacion, v_fila.terminado_en, v_fila.entregado_en, v_quien.autor);
+      update public.plan_equipos set baja_en = greatest(alta_en, v_hoy) where id = v_caso.vinculo_nuevo_id;
+      update public.plan_equipos set baja_en = null where id = any(v_caso.vinculos_anteriores);
+      update public.equipos set centro_id = v_caso.centro_anterior_id where id = v_equipo.id;
+    elsif p_decision <> 'SE_MOVIO' then
+      raise exception 'Un movimiento se confirma o se deshace';
+    end if;
+  elsif p_decision = 'UNIR' then
+    if v_caso.otro_equipo_id is not null
+      and p_equipo_destino_id is distinct from v_equipo.id and p_equipo_destino_id is distinct from v_caso.otro_equipo_id
+    then raise exception 'El destino tiene que ser uno de los equipos del caso'; end if;
+    if p_equipo_destino_id = v_equipo.id and v_caso.otro_equipo_id is not null then
+      select * into v_equipo from public.equipos where id = v_caso.otro_equipo_id;
+    end if;
+    select * into v_destino from public.equipos where id = p_equipo_destino_id and activo;
+    if not found or not v_equipo.activo or v_destino.id = v_equipo.id then
+      raise exception 'El origen y el destino deben ser equipos activos y distintos';
+    end if;
+    if exists (select 1 from public.trabajo_equipos te join public.trabajos t on t.id = te.trabajo_id
+      where te.equipo_id = v_equipo.id and not te.anulado and t.estado = 'ABIERTO')
+      or exists (select 1 from public.equipos_revision r where r.tipo = 'MOVIMIENTO'
+        and r.resuelto_en is null and r.equipo_id in (v_equipo.id, v_destino.id)) then
+      raise exception 'Resuelve los movimientos y trabajos abiertos antes de unir los equipos';
+    end if;
+
+    -- Los vínculos vigentes solo se pasan al destino si pertenecen a su centro actual.
+    with bajas as (
+      update public.plan_equipos set baja_en = greatest(alta_en, v_hoy)
+      where equipo_id = v_equipo.id and baja_en is null returning plan_id
+    )
+    insert into public.plan_equipos(plan_id, equipo_id, alta_en)
+    select b.plan_id, v_destino.id, v_hoy from bajas b
+    join public.planes p on p.id = b.plan_id where p.centro_id = v_destino.centro_id
+    on conflict (plan_id, equipo_id) where baja_en is null do nothing;
+    update public.equipos set activo = false, baja_en = now(), sustituido_por = v_destino.id where id = v_equipo.id;
+    v_resultado := v_destino.id;
+  elsif p_decision = 'SON_DISTINTOS' then
+    if v_caso.otro_equipo_id is not null then
+      select * into v_otro from public.equipos where id = v_caso.otro_equipo_id;
+      if v_equipo.activo and v_otro.activo and v_equipo.modelo_id = v_otro.modelo_id
+        and v_equipo.numero_serie_norm = v_otro.numero_serie_norm then
+        raise exception 'Corrige primero el modelo o la serie: dos equipos distintos no pueden compartir identidad';
+      end if;
+    end if;
+  else
+    raise exception 'La decisión no corresponde al tipo de caso';
+  end if;
+
+  update public.equipos_revision
+  set resuelto_en = now(), decision = p_decision, motivo = trim(p_motivo), resuelto_por = v_quien.autor
+  where id = p_caso_id or (p_decision = 'UNIR' and resuelto_en is null
+    and tipo <> 'MOVIMIENTO' and v_equipo.id in (equipo_id, otro_equipo_id));
+  perform public.fn_evento_registrar(p_clave, 'equipo_revision_resolver', 'equipos_revision', v_resultado::text,
+    jsonb_build_object('caso_id', p_caso_id, 'decision', p_decision, 'motivo', trim(p_motivo),
+      'equipo_id', v_equipo.id, 'destino_id', v_destino.id, 'centro_anterior_id', v_caso.centro_anterior_id,
+      'centro_nuevo_id', v_caso.centro_nuevo_id), 'OFICINA', v_quien.autor);
+  return v_resultado;
 end;
 $function$;
 

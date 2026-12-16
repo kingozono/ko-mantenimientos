@@ -1,125 +1,186 @@
--- BD-14/BD-16 · D-T2 = C (15/12/2026 23:12): un equipo de un trabajo que se hace «en el centro» se recibe en el taller SIN cambiar el trabajo.
--- Solo datos ficticios (cliente 9001).
+-- BD-14/BD-16 · D-T2 = C (15/12/2026 23:12): un equipo de un trabajo que se hace «en el centro» se recibe en el taller SIN cambiar el trabajo, y NO se pierde al cerrar.
+-- Reescrita tras la revisión del 16/12/2026 (P1-1): todo el recorrido se hace con las FUNCIONES REALES (abrir, prever, recibir, identificar, terminar, resultado,
+-- cerrar, entregar, rectificar, recoger, móvil); ningún equipo se lleva a TERMINADO con un UPDATE directo a la tabla. Solo datos ficticios (cliente 9001).
 begin;
 create extension if not exists pgtap with schema extensions;
-select plan(32);
+select plan(76);
 
 insert into auth.users (id) values ('00000000-0000-0000-0000-0000000082a1'), ('00000000-0000-0000-0000-0000000082a2'), ('00000000-0000-0000-0000-0000000082a3');
 insert into public.usuarios (id, nombre, rol, activo) values ('00000000-0000-0000-0000-0000000082a1', 'Oficina ficticia', 'oficina', true),
   ('00000000-0000-0000-0000-0000000082a2', 'Técnico ficticio', 'tecnico', true), ('00000000-0000-0000-0000-0000000082a3', 'Otro técnico ficticio', 'tecnico', true);
 insert into public.clientes (codigo_erp, nombre) values ('9001', 'Cliente ficticio');
 insert into public.centros (cliente_id, numero, nombre) select id, '86', 'Centro ficticio 86' from public.clientes;
-insert into public.planes (id, centro_id, periodicidad_meses, nivel_detalle, situacion, donde_se_hace)
-select '9001-86-01', id, 12, 'SIN_CANTIDAD', 'ACTIVO', 'CENTRO' from public.centros where numero = '86';
-insert into public.equipos (centro_id, modelo, numero_serie) select id, 'Generador ficticio', 'FIC-86-' || n from public.centros, generate_series(1, 2) n;
+-- Planes del centro (todos «se hacen en el centro» salvo el 99, de taller)
+insert into public.planes (id, centro_id, periodicidad_meses, nivel_detalle, cantidad_prevista, situacion, donde_se_hace)
+select p, c.id, 12, 'CANTIDAD', 3, 'ACTIVO', case when p = '9001-86-99' then 'TALLER' else 'CENTRO' end
+  from public.centros c, unnest(array['9001-86-01', '9001-86-02', '9001-86-03', '9001-86-04', '9001-86-05', '9001-86-06', '9001-86-07', '9001-86-08', '9001-86-99']) p where c.numero = '86';
+insert into public.equipos (centro_id, modelo, numero_serie) select id, 'Generador ficticio', 'FIC-86-' || n from public.centros, generate_series(1, 6) n;
 
 create temp table r (n text primary key, v text);
 grant all on r to public;
 create function pg_temp.k(n int) returns uuid language sql as $$ select ('00000000-0000-0000-0000-00000082' || lpad(n::text, 4, '0'))::uuid $$;
+create function pg_temp.of() returns uuid language sql as $$ select '00000000-0000-0000-0000-0000000082a1'::uuid $$;
+create function pg_temp.tec() returns uuid language sql as $$ select '00000000-0000-0000-0000-0000000082a2'::uuid $$;
+create function pg_temp.tec2() returns uuid language sql as $$ select '00000000-0000-0000-0000-0000000082a3'::uuid $$;
 create function pg_temp.intenta(q text) returns text language plpgsql as $$
 begin execute q; return 'ok'; exception when others then return 'error:' || sqlerrm; end $$;
-
-insert into r values ('t', public.fn_trabajo_abrir(pg_temp.k(1), '9001-86-01', 'MTO', 'SIN_CANTIDAD', null, null,
-  array(select id from public.equipos order by id), '00000000-0000-0000-0000-0000000082a1', 'OFICINA')::text);
-select is((select donde_se_hace from public.trabajos where id = (select v::bigint from r where n = 't')), 'CENTRO', '1. el trabajo se hace en el centro');
-select set_config('request.jwt.claims', json_build_object('sub', '00000000-0000-0000-0000-0000000082a1', 'role', 'authenticated')::text, true);
-set local role authenticated;
-insert into r values ('prever', pg_temp.intenta(format($$ select public.fn_transporte_prever(pg_temp.k(2), %s, 'ENTRADA', 'AGENCIA_NUESTRA', null, null, 1, null, null) $$, (select v from r where n = 't'))));
-select is((select v from r where n = 'prever'), 'ok', '2. se prevé la entrada de sus equipos al taller (antes se rechazaba)');
-insert into r values ('llega', pg_temp.intenta($$ select public.fn_transporte_llegada(pg_temp.k(3), (select id from public.transportes where clave_operacion = pg_temp.k(2)), current_date) $$));
-reset role; select set_config('request.jwt.claims', '', true);
-select is((select v from r where n = 'llega'), 'ok', '3. la llegada recibe los equipos');
-select is((select count(*)::int from public.trabajo_equipos where trabajo_id = (select v::bigint from r where n = 't') and situacion = 'EN_TALLER'), 2, '4. los dos equipos quedan en el taller');
-select is((select donde_se_hace || '|' || tipo || '|' || estado from public.trabajos where id = (select v::bigint from r where n = 't')), 'CENTRO|MANTENIMIENTO|ABIERTO',
-  '5. y el trabajo no cambia: sigue siendo del centro, el mismo tipo y abierto');
-select is((select count(*)::int from public.trabajos where plan_id = '9001-86-01'), 1, '6. no se abre ningún otro trabajo');
-select is((select count(*)::int from public.eventos where tipo = 'trabajo_recibir' and (datos ->> 'trabajo_id')::bigint = (select v::bigint from r where n = 't')), 2, '7. cada equipo deja su evento de recepción');
--- recibir directo, por el técnico del trabajo
-insert into public.equipos (centro_id, modelo, numero_serie) select id, 'Generador ficticio', 'FIC-86-3' from public.centros where numero = '86';
-insert into public.trabajo_equipos (trabajo_id, equipo_id, cantidad, situacion) select (select v::bigint from r where n = 't'), max(id), 1, 'EN_CLIENTE' from public.equipos;
-select ok(public.fn_trabajo_recibir(pg_temp.k(4), (select max(id) from public.trabajo_equipos), null, 'TECNICO', null, '00000000-0000-0000-0000-0000000082a1') is not null,
-  '8. fn_trabajo_recibir recibe un equipo de un trabajo del centro');
-select is((select situacion from public.trabajo_equipos where id = (select max(id) from public.trabajo_equipos)), 'EN_TALLER', '9. y queda en el taller');
-
--- ===================== P1 de la revisión (16/12/2026): un equipo recibido en el taller no se pierde al cerrar =====================
-create function pg_temp.of() returns uuid language sql as $$ select '00000000-0000-0000-0000-0000000082a1'::uuid $$;
+create function pg_temp.sesion(u uuid) returns void language sql as $$ select set_config('request.jwt.claims', json_build_object('sub', u, 'role', 'authenticated')::text, true) $$;
 create function pg_temp.sin_sesion() returns void language sql as $$ select set_config('request.jwt.claims', '', true) $$;
--- Da el resultado REALIZADO al trabajo (el cierre lo exige) sin pasar por las comprobaciones de equipos del resultado.
-create function pg_temp.realiza(t bigint) returns text language plpgsql as $$
-begin
-  insert into public.servicios (plan_id, trabajo_id, tipo, resultado, fecha, fecha_renovacion, creado_por)
-  select w.plan_id, w.id, 'MANTENIMIENTO', 'REALIZADO', current_date, current_date, pg_temp.of() from public.trabajos w where w.id = t;
-  return 'ok';
-exception when others then return 'error:' || sqlerrm; end $$;
-select has_column('public', 'trabajo_equipos', 'recibido_en', '10. trabajo_equipos.recibido_en existe');
-select is((select count(*)::int from public.trabajo_equipos where trabajo_id = (select v::bigint from r where n = 't') and situacion = 'EN_TALLER' and recibido_en is not null), 3,
-  '11. las tres filas recibidas en el taller llevan su marca recibido_en');
-select is(pg_temp.realiza((select v::bigint from r where n = 't')), 'ok',
-  '12. se registra el resultado REALIZADO del trabajo del centro');
-select is(pg_temp.intenta(format($$ select public.fn_trabajo_cerrar(pg_temp.k(11), %s, null, pg_temp.of(), 'OFICINA') $$, (select v from r where n = 't'))), 'error:Quedan 3 equipos por entregar',
-  '13. P1: con equipos EN_TALLER, el trabajo del centro NO se cierra');
-select is((select motivo_no_cerrable from public.v_trabajos_progreso where trabajo_id = (select v::bigint from r where n = 't')), 'Quedan 3 equipos por entregar', '14. la vista de progreso da el mismo motivo');
-update public.trabajo_equipos set situacion = 'TERMINADO', terminado_en = current_date where trabajo_id = (select v::bigint from r where n = 't');
-select is(pg_temp.intenta(format($$ select public.fn_trabajo_cerrar(pg_temp.k(12), %s, null, pg_temp.of(), 'OFICINA') $$, (select v from r where n = 't'))), 'error:Quedan 3 equipos por entregar',
-  '15. P1: recibidos en el taller y ya TERMINADOS siguen exigiendo entrega, aunque el trabajo sea del centro');
-select ok((select bool_and(u.situacion = 'TERMINADO') and count(*) = 3 from public.fn_equipos_ubicacion() u where u.trabajo_id = (select v::bigint from r where n = 't')),
-  '16. la ubicación sigue devolviendo esos equipos (no se pierden)');
-select is((select count(*)::int from public.v_equipos_situacion where trabajo_id = (select v::bigint from r where n = 't') and situacion = 'EN_CLIENTE'), 0,
-  '17. y ninguno sale como EN_CLIENTE');
--- Un técnico que no ve el trabajo (es de otro técnico) solo ve la ubicación física: el equipo recibido sigue «en el taller», no «en el cliente»
-update public.trabajos set tecnico_id = '00000000-0000-0000-0000-0000000082a3' where id = (select v::bigint from r where n = 't');
-select set_config('request.jwt.claims', json_build_object('sub', '00000000-0000-0000-0000-0000000082a2', 'role', 'authenticated')::text, true);
+create function pg_temp.t(nombre text) returns bigint language sql as $$ select r.v::bigint from r where r.n = nombre $$;
+-- Abre un MTO del plan (CANTIDAD 3, sin equipos identificados: un bloque de 3 en el cliente) o de un DIA con plan.
+create function pg_temp.abre(k int, plan text, tipo text default 'MTO', nivel text default 'CANTIDAD', cant int default 3, equipos bigint[] default '{}') returns bigint language sql as $$
+  select public.fn_trabajo_abrir(pg_temp.k(k), plan, tipo, nivel, cant, null, equipos, pg_temp.of(), 'OFICINA') $$;
+create function pg_temp.eq(serie text) returns bigint language sql as $$ select id from public.equipos where numero_serie = serie $$;
+-- La fila (id) del bloque sin identificar de un trabajo en una situación
+create function pg_temp.bloque(t bigint, sit text) returns bigint language sql as $$
+  select id from public.trabajo_equipos where trabajo_id = t and equipo_id is null and not anulado and situacion = sit order by id limit 1 $$;
+create function pg_temp.unidades(t bigint) returns bigint language sql as $$ select coalesce(sum(cantidad), 0) from public.trabajo_equipos where trabajo_id = t and not anulado $$;
+create function pg_temp.con_marca(t bigint) returns bigint language sql as $$ select coalesce(sum(cantidad), 0) from public.trabajo_equipos where trabajo_id = t and not anulado and recibido_en is not null $$;
+create function pg_temp.cierra(k int, t bigint) returns text language sql as $$ select pg_temp.intenta(format($f$ select public.fn_trabajo_cerrar(pg_temp.k(%s), %s, null, pg_temp.of(), 'OFICINA') $f$, k, t)) $$;
+create function pg_temp.termina_fila(k int, fila bigint, cant int default null) returns text language sql as $$
+  select pg_temp.intenta(format($f$ select public.fn_trabajo_equipo_terminar(pg_temp.k(%s), %s, current_date, %s, pg_temp.of(), 'OFICINA') $f$, k, fila, coalesce(cant::text, 'null'))) $$;
+
+-- ===================== 1. Esquema y permisos =====================
+select has_column('public', 'trabajo_equipos', 'recibido_en', '1. trabajo_equipos.recibido_en existe');
+select ok(not has_column_privilege('authenticated', 'public.trabajo_equipos', 'recibido_en', 'update'), '2. un usuario no escribe la marca a mano');
+select ok(not has_function_privilege('anon', 'public.fn_trabajo_recibir(uuid,bigint,integer,text,text,uuid,text)', 'execute'), '3. anon no recibe equipos');
+select ok(not has_function_privilege('authenticated', 'public.fn_trabajo_equipos_custodia()', 'execute'), '4. la función del disparador de custodia no se llama a mano');
+
+-- ===================== 2. El recorrido real: transporte de la agencia (AGENCIA_NUESTRA) =====================
+insert into r values ('t', pg_temp.abre(1, '9001-86-01')::text);
+select is((select donde_se_hace from public.trabajos where id = pg_temp.t('t')), 'CENTRO', '5. el trabajo se hace en el centro');
+select is((select cantidad || '|' || situacion || '|' || (recibido_en is null)::text from public.trabajo_equipos where trabajo_id = pg_temp.t('t')), '3|EN_CLIENTE|true', '6. nace un bloque de 3 en el cliente, sin marca');
+select pg_temp.sesion(pg_temp.of());
 set local role authenticated;
-select is((select count(*)::int from public.fn_equipos_ubicacion() u where u.trabajo_id is null and u.situacion = 'EN_TALLER'), 3,
-  '17b. P1: a un técnico sin acceso al trabajo, los 3 equipos recibidos y terminados le salen EN_TALLER (no EN_CLIENTE)');
-reset role; select set_config('request.jwt.claims', '', true);
-select ok(public.fn_trabajo_entregar(pg_temp.k(13), (select v::bigint from r where n = 't'), current_date, null, pg_temp.of(), 'OFICINA') is not null, '18. se entregan');
-select is(pg_temp.intenta(format($$ select public.fn_trabajo_cerrar(pg_temp.k(14), %s, null, pg_temp.of(), 'OFICINA') $$, (select v from r where n = 't'))), 'ok',
-  '19. entregados, el trabajo ya se cierra');
+insert into r values ('prever', pg_temp.intenta(format($$ select public.fn_transporte_prever(pg_temp.k(2), %s, 'ENTRADA', 'AGENCIA_NUESTRA', null, null, 1, null, null) $$, pg_temp.t('t'))));
+insert into r values ('llega', pg_temp.intenta($$ select public.fn_transporte_llegada(pg_temp.k(3), (select id from public.transportes where clave_operacion = pg_temp.k(2)), current_date) $$));
+reset role; select pg_temp.sin_sesion();
+select is((select v from r where n = 'prever'), 'ok', '7. se prevé la entrada de los equipos de un trabajo del centro (antes se rechazaba)');
+select is((select v from r where n = 'llega'), 'ok', '8. la llegada los recibe');
+select is((select cantidad || '|' || situacion || '|' || (recibido_en is not null)::text from public.trabajo_equipos where trabajo_id = pg_temp.t('t')), '3|EN_TALLER|true', '9. el bloque de 3 está en el taller y lleva la marca');
+select is((select donde_se_hace || '|' || tipo || '|' || estado from public.trabajos where id = pg_temp.t('t')), 'CENTRO|MANTENIMIENTO|ABIERTO', '10. el trabajo no cambia: sigue del centro, mismo tipo, abierto');
+select is((select count(*)::int from public.trabajos where plan_id = '9001-86-01'), 1, '11. no se abre ningún otro trabajo');
+select is((select count(*)::int from public.eventos where tipo = 'trabajo_recibir' and (datos ->> 'trabajo_id')::bigint = pg_temp.t('t') and datos ->> 'origen_entrada' = 'RECOGIDA_AGENCIA'), 1, '12. la recepción deja su evento con el origen de la agencia');
+-- Identificar una unidad del bloque
+select is(pg_temp.intenta(format($$ select public.fn_trabajo_identificar(pg_temp.k(4), %s, 'Generador ficticio', 'NUEVO-86-1', pg_temp.of(), 'OFICINA') $$, pg_temp.t('t'))), 'ok', '13. se identifica una unidad del bloque');
+select is(pg_temp.unidades(pg_temp.t('t'))::int, 3, '14. se conservan las cantidades (3 unidades)');
+select is(pg_temp.con_marca(pg_temp.t('t'))::int, 3, '15. y las tres conservan la marca recibido_en (la unidad identificada también)');
+-- Terminar parcialmente un bloque
+select is(pg_temp.termina_fila(5, pg_temp.bloque(pg_temp.t('t'), 'EN_TALLER'), 1), 'ok', '16. se termina 1 unidad del bloque (parcial)');
+select is(pg_temp.unidades(pg_temp.t('t'))::int, 3, '17. siguen siendo 3 unidades');
+select is(pg_temp.con_marca(pg_temp.t('t'))::int, 3, '18. la fila partida (TERMINADO) también lleva la marca: P1-1');
+select is((select count(*)::int from public.trabajo_equipos where trabajo_id = pg_temp.t('t') and situacion = 'TERMINADO' and recibido_en is not null), 1, '19. una fila terminada con marca');
+select is(pg_temp.termina_fila(6, (select id from public.trabajo_equipos where trabajo_id = pg_temp.t('t') and equipo_id is not null)), 'ok', '20. se termina la unidad identificada');
+select is(pg_temp.termina_fila(7, pg_temp.bloque(pg_temp.t('t'), 'EN_TALLER')), 'ok', '21. y lo que quedaba del bloque');
+select is((select count(*)::int from public.trabajo_equipos where trabajo_id = pg_temp.t('t') and not anulado and situacion = 'TERMINADO' and recibido_en is not null), 3, '22. tres filas TERMINADAS, todas con su marca');
+-- Resultado por el procedimiento real
+select is(pg_temp.intenta(format($$ select public.fn_trabajo_registrar_resultado(pg_temp.k(8), %s, current_date, true, null, null, pg_temp.of(), 'OFICINA') $$, pg_temp.t('t'))), 'ok', '23. se registra el resultado del trabajo por el procedimiento real');
+select is(pg_temp.cierra(9, pg_temp.t('t')), 'error:Quedan 3 equipos por entregar', '24. con la custodia pendiente el trabajo del centro NO cierra');
+select is((select motivo_no_cerrable from public.v_trabajos_progreso where trabajo_id = pg_temp.t('t')), 'Quedan 3 equipos por entregar', '25. la vista de progreso da el mismo motivo');
+select is((select count(*)::int from public.v_equipos_situacion where trabajo_id = pg_temp.t('t') and situacion = 'EN_CLIENTE'), 0, '26. y ninguna unidad sale como EN_CLIENTE');
+select is(pg_temp.intenta(format($$ select public.fn_trabajo_entregar(pg_temp.k(10), %s, current_date, null, pg_temp.of(), 'OFICINA') $$, pg_temp.t('t'))), 'ok', '27. se entregan');
+select is(pg_temp.cierra(11, pg_temp.t('t')), 'ok', '28. entregados, el trabajo cierra');
+select is((select estado from public.trabajos where id = pg_temp.t('t')), 'CERRADO', '29. y queda cerrado');
 
--- Recepción parcial: la fila que se parte también lleva la marca
-insert into public.planes (id, centro_id, periodicidad_meses, nivel_detalle, situacion, donde_se_hace)
-select '9001-86-02', id, 12, 'SIN_CANTIDAD', 'ACTIVO', 'CENTRO' from public.centros where numero = '86';
-insert into r values ('p', public.fn_trabajo_abrir(pg_temp.k(20), '9001-86-02', 'MTO', 'SIN_CANTIDAD', null, null, '{}', pg_temp.of(), 'OFICINA')::text);
-insert into public.trabajo_equipos (trabajo_id, equipo_id, cantidad, situacion) select (select v::bigint from r where n = 'p'), null, 3, 'EN_CLIENTE';
-select ok(public.fn_trabajo_recibir(pg_temp.k(21), (select id from public.trabajo_equipos where trabajo_id = (select v::bigint from r where n = 'p')), 1, 'TECNICO', null, pg_temp.of()) is not null,
-  '20. se recibe 1 de un bloque de 3 en el taller');
-select is((select count(*)::int from public.trabajo_equipos where trabajo_id = (select v::bigint from r where n = 'p') and situacion = 'EN_TALLER' and recibido_en is not null and cantidad = 1), 1,
-  '21. la fila nueva (1 unidad) lleva la marca recibido_en');
-select is((select count(*)::int from public.trabajo_equipos where trabajo_id = (select v::bigint from r where n = 'p') and recibido_en is null and cantidad = 2), 1, '22. y el resto del bloque (2) no la lleva');
+-- ===================== 3. Mensajería del cliente (MENSAJERIA_CLIENTE) =====================
+insert into r values ('m', pg_temp.abre(20, '9001-86-02')::text);
+select pg_temp.sesion(pg_temp.of());
+set local role authenticated;
+insert into r values ('m_prev', pg_temp.intenta(format($$ select public.fn_transporte_prever(pg_temp.k(21), %s, 'ENTRADA', 'MENSAJERIA_CLIENTE', 'Agencia ficticia', 'SEG-1', 1, null, null) $$, pg_temp.t('m'))));
+insert into r values ('m_lleg', pg_temp.intenta($$ select public.fn_transporte_llegada(pg_temp.k(22), (select id from public.transportes where clave_operacion = pg_temp.k(21)), current_date) $$));
+reset role; select pg_temp.sin_sesion();
+select is((select v from r where n = 'm_prev') || '|' || (select v from r where n = 'm_lleg'), 'ok|ok', '30. por mensajería: prever y recibir');
+select is(pg_temp.con_marca(pg_temp.t('m'))::int, 3, '31. los 3 llevan la marca');
+select is(pg_temp.termina_fila(23, pg_temp.bloque(pg_temp.t('m'), 'EN_TALLER'), 2), 'ok', '32. se termina una parte del bloque');
+select is(pg_temp.con_marca(pg_temp.t('m'))::int, 3, '33. y todo sigue marcado');
+select is((select count(*)::int from public.eventos where tipo = 'trabajo_recibir' and (datos ->> 'trabajo_id')::bigint = pg_temp.t('m') and datos ->> 'origen_entrada' = 'MENSAJERIA_CLIENTE'), 1, '34. el evento recoge el origen «mensajería del cliente»');
 
--- Sin regresión: un trabajo del centro cuyos equipos se mantienen allí (nunca entran al taller) se cierra como siempre
-insert into public.planes (id, centro_id, periodicidad_meses, nivel_detalle, situacion, donde_se_hace)
-select '9001-86-03', id, 12, 'SIN_CANTIDAD', 'ACTIVO', 'CENTRO' from public.centros where numero = '86';
-insert into r values ('c', public.fn_trabajo_abrir(pg_temp.k(30), '9001-86-03', 'MTO', 'SIN_CANTIDAD', null, null, array[(select min(id) from public.equipos)], pg_temp.of(), 'OFICINA')::text);
-update public.trabajo_equipos set situacion = 'TERMINADO', terminado_en = current_date where trabajo_id = (select v::bigint from r where n = 'c');
-select is(pg_temp.realiza((select v::bigint from r where n = 'c')), 'ok', '23. resultado del trabajo del centro');
-select is(pg_temp.intenta(format($$ select public.fn_trabajo_cerrar(pg_temp.k(32), %s, null, pg_temp.of(), 'OFICINA') $$, (select v from r where n = 'c'))), 'ok',
-  '24. sin regresión: equipos TERMINADOS en el centro (sin pasar por el taller) se cierra sin entrega');
+-- ===================== 4. Recepción directa por el técnico del trabajo y permisos =====================
+insert into r values ('d', pg_temp.abre(30, '9001-86-03')::text);
+select is(public.fn_trabajo_asignar(pg_temp.k(31), pg_temp.t('d'), pg_temp.tec(), pg_temp.of(), 'OFICINA'), pg_temp.t('d'), '35. el trabajo se asigna al técnico');
+insert into r values ('d_cli', pg_temp.bloque(pg_temp.t('d'), 'EN_CLIENTE')::text);
+select pg_temp.sesion(pg_temp.tec2());
+set local role authenticated;
+select ok(pg_temp.intenta(format($$ select public.fn_trabajo_recibir(pg_temp.k(32), %s, 1, 'TECNICO', null, null, 'MOVIL') $$, pg_temp.t('d_cli'))) like 'error:%no es tuyo%',
+  '36. permisos: otro técnico no recibe equipos de un trabajo que no es suyo');
+reset role; select pg_temp.sin_sesion();
+select is(pg_temp.intenta(format($$ select public.fn_trabajo_recibir(pg_temp.k(33), %s, 1, 'TECNICO', null, pg_temp.tec(), 'OFICINA') $$, pg_temp.bloque(pg_temp.t('d'), 'EN_CLIENTE'))), 'ok', '37. el técnico del trabajo recibe 1 equipo directamente');
+select is((select count(*)::int from public.trabajo_equipos where trabajo_id = pg_temp.t('d') and not anulado and situacion = 'EN_TALLER' and recibido_en is not null and cantidad = 1), 1, '38. la fila partida de la recepción lleva la marca');
+select is((select count(*)::int from public.trabajo_equipos where trabajo_id = pg_temp.t('d') and not anulado and situacion = 'EN_CLIENTE' and recibido_en is null and cantidad = 2), 1, '39. y el resto del bloque (2) sigue en el cliente, sin marca');
+insert into r values ('d_tal', pg_temp.bloque(pg_temp.t('d'), 'EN_TALLER')::text);
+select pg_temp.sesion(pg_temp.tec2());
+set local role authenticated;
+select ok(pg_temp.intenta(format($$ select public.fn_trabajo_equipo_terminar(pg_temp.k(34), %s, current_date, null, null, 'MOVIL') $$, pg_temp.t('d_tal'))) like 'error:%no es tuyo%', '40. permisos: otro técnico tampoco lo termina');
+reset role; select pg_temp.sin_sesion();
+select is(pg_temp.intenta(format($$ select public.fn_trabajo_equipo_terminar(pg_temp.k(35), %s, current_date, null, pg_temp.tec(), 'MOVIL') $$, pg_temp.bloque(pg_temp.t('d'), 'EN_TALLER'))), 'ok', '41. el técnico del trabajo lo termina');
+select is(pg_temp.con_marca(pg_temp.t('d'))::int, 1, '42. la unidad terminada conserva la marca (1) y las 2 del cliente no la tienen');
+select is((select count(*)::int from public.trabajo_equipos where trabajo_id = pg_temp.t('d') and not anulado and situacion = 'TERMINADO' and recibido_en is not null), 1, '43. la unidad terminada en el taller sigue bajo nuestra custodia (marca)');
+select ok(pg_temp.cierra(37, pg_temp.t('d')) like 'error:%', '44. y el trabajo no cierra (aunque las otras 2 estén en el cliente)');
 
--- fn_trabajo_terminar (DIA) con un equipo recibido en el taller
-insert into r values ('d', public.fn_trabajo_abrir(pg_temp.k(40), null, 'DIA', 'SIN_CANTIDAD', null, null, '{}', pg_temp.of(), 'OFICINA', (select id from public.centros where numero = '86'))::text);
-update public.trabajos set donde_se_hace = 'CENTRO' where id = (select v::bigint from r where n = 'd');   -- explícito: un DIA sin plan nace en el taller
-insert into public.trabajo_equipos (trabajo_id, equipo_id, cantidad, situacion, terminado_en, recibido_en) select (select v::bigint from r where n = 'd'), (select min(id) from public.equipos), 1, 'TERMINADO', current_date, now();
-select is(pg_temp.intenta(format($$ select public.fn_trabajo_terminar(pg_temp.k(41), %s, 'Diagnóstico hecho', 'RESUELTO', null, null, null, null, '{}', pg_temp.of(), 'OFICINA') $$, (select v from r where n = 'd'))),
-  'error:Quedan 1 equipos por entregar', '25. P1: terminar un DIA con un equipo recibido en el taller y sin entregar se rechaza');
-select is((select estado from public.trabajos where id = (select v::bigint from r where n = 'd')), 'ABIERTO', '26. y el DIA sigue abierto');
+-- ===================== 5. Recepción desde el móvil (cola) =====================
+insert into r values ('mo', pg_temp.abre(40, '9001-86-04')::text);
+select pg_temp.sesion(pg_temp.tec());
+set local role authenticated;
+select is(pg_temp.intenta(format($$ select public.fn_movil_enviar(pg_temp.k(41), 'trabajo_recibir', %L::jsonb, now()) $$,
+  json_build_object('trabajo_equipo_id', (select id from public.trabajo_equipos where trabajo_id = pg_temp.t('mo') and equipo_id is null), 'cantidad', 2, 'origen_entrada', 'TECNICO')::text)), 'ok', '45. el técnico recibe 2 desde el móvil');
+reset role; select pg_temp.sin_sesion();
+select is((select count(*)::int from public.trabajo_equipos where trabajo_id = pg_temp.t('mo') and not anulado and situacion = 'EN_TALLER' and recibido_en is not null and cantidad = 2), 1, '46. la fila recibida desde el móvil lleva la marca');
+select is(pg_temp.termina_fila(42, pg_temp.bloque(pg_temp.t('mo'), 'EN_TALLER'), 1), 'ok', '47. se termina 1 de las 2');
+select is((select count(*)::int from public.trabajo_equipos where trabajo_id = pg_temp.t('mo') and not anulado and recibido_en is not null), 2, '48. las dos filas (1 terminada y 1 en el taller) llevan la marca');
 
-insert into r values ('d2', public.fn_trabajo_abrir(pg_temp.k(42), null, 'DIA', 'SIN_CANTIDAD', null, null, '{}', pg_temp.of(), 'OFICINA', (select id from public.centros where numero = '86'))::text);
-update public.trabajos set donde_se_hace = 'CENTRO' where id = (select v::bigint from r where n = 'd2');
-insert into public.trabajo_equipos (trabajo_id, equipo_id, cantidad, situacion) select (select v::bigint from r where n = 'd2'), (select max(id) from public.equipos), 1, 'RECOGIDO';
-select is(pg_temp.intenta(format($$ select public.fn_trabajo_terminar(pg_temp.k(43), %s, 'Diagnóstico hecho', 'RESUELTO', null, null, null, null, '{}', pg_temp.of(), 'OFICINA') $$, (select v from r where n = 'd2'))),
-  'error:Quedan 1 equipos por entregar', '26b. un DIA del centro con un equipo RECOGIDO tampoco se termina');
+-- ===================== 6. Rectificaciones =====================
+insert into r values ('rc', pg_temp.abre(50, '9001-86-05', 'MTO', 'CANTIDAD', 1)::text);
+select is(pg_temp.intenta(format($$ select public.fn_trabajo_recibir(pg_temp.k(51), %s, null, 'CLIENTE_EN_PERSONA', null, pg_temp.of(), 'OFICINA') $$, pg_temp.bloque(pg_temp.t('rc'), 'EN_CLIENTE'))), 'ok', '49. recepción directa (el cliente lo trae en persona)');
+select is(pg_temp.termina_fila(52, pg_temp.bloque(pg_temp.t('rc'), 'EN_TALLER')), 'ok', '50. se termina');
+select is(pg_temp.intenta(format($$ select public.fn_rectificar(pg_temp.k(53), 'trabajo_equipos', %s, 'Faltaba un accesorio', 'PARCIAL', pg_temp.of(), 'OFICINA') $$, pg_temp.bloque(pg_temp.t('rc'), 'TERMINADO'))), 'ok', '51. se rectifica a PARCIAL');
+select is((select count(*)::int from public.trabajo_equipos where trabajo_id = pg_temp.t('rc') and not anulado and situacion = 'PARCIAL' and recibido_en is not null), 1, '52. la fila sustituta conserva la marca (custodia)');
+select is(pg_temp.intenta(format($$ select public.fn_trabajo_registrar_resultado(pg_temp.k(54), %s, current_date, false, null, null, pg_temp.of(), 'OFICINA') $$, pg_temp.t('rc'))), 'ok', '53. resultado (no completo: queda un PARCIAL)');
+select ok(pg_temp.cierra(55, pg_temp.t('rc')) like 'error:%' and (select count(*)::int from public.trabajo_equipos where trabajo_id = pg_temp.t('rc') and not anulado and situacion = 'PARCIAL' and recibido_en is not null) = 1, '54. un PARCIAL rectificado en el taller conserva la custodia y no deja cerrar');
+select is(pg_temp.intenta(format($$ select public.fn_rectificar(pg_temp.k(56), 'trabajo_equipos', %s, 'No había llegado', 'EN_CLIENTE', pg_temp.of(), 'OFICINA') $$,
+  (select id from public.trabajo_equipos where trabajo_id = pg_temp.t('rc') and not anulado and situacion = 'PARCIAL'))), 'ok', '55. se rectifica de nuevo a «en el cliente»');
+select is((select count(*)::int from public.trabajo_equipos where trabajo_id = pg_temp.t('rc') and not anulado and situacion = 'EN_CLIENTE' and recibido_en is null), 1, '56. a «en el cliente» se le quita la marca: ya no está bajo nuestra custodia');
+select is(pg_temp.intenta(format($$ select public.fn_rectificar(pg_temp.k(57), 'trabajo_equipos', %s, 'Intento ajeno', 'PARCIAL', pg_temp.tec2(), 'MOVIL') $$,
+  (select id from public.trabajo_equipos where trabajo_id = pg_temp.t('rc') and not anulado))), 'error:Solo puedes rectificar tus registros mientras el trabajo está abierto', '57. permisos: un técnico ajeno no rectifica');
 
--- Hermano de main: fn_trabajo_recoger sobre un trabajo del centro deja RECOGIDO y tampoco deja cerrar
-insert into public.planes (id, centro_id, periodicidad_meses, nivel_detalle, situacion, donde_se_hace)
-select '9001-86-04', id, 12, 'SIN_CANTIDAD', 'ACTIVO', 'CENTRO' from public.centros where numero = '86';
-insert into r values ('rc', public.fn_trabajo_abrir(pg_temp.k(50), '9001-86-04', 'MTO', 'SIN_CANTIDAD', null, null, array[(select max(id) from public.equipos where numero_serie = 'FIC-86-2')], pg_temp.of(), 'OFICINA')::text);
-select is(pg_temp.intenta(format($$ select public.fn_trabajo_recoger(pg_temp.k(51), %s, current_date, pg_temp.of(), 'OFICINA', null) $$, (select v from r where n = 'rc'))), 'ok', '27. se recoge un equipo de un trabajo del centro');
-select is((select count(*)::int from public.trabajo_equipos where trabajo_id = (select v::bigint from r where n = 'rc') and situacion = 'RECOGIDO'), 1, '28. queda RECOGIDO');
-select is(pg_temp.realiza((select v::bigint from r where n = 'rc')), 'ok', '29. resultado registrado');
-select is(pg_temp.intenta(format($$ select public.fn_trabajo_cerrar(pg_temp.k(53), %s, null, pg_temp.of(), 'OFICINA') $$, (select v from r where n = 'rc'))), 'error:Quedan 1 equipos por entregar',
-  '30. un RECOGIDO nunca deja cerrar, tampoco en un trabajo del centro');
+-- ===================== 7. Recogido por nosotros y terminado: la custodia también cuenta =====================
+insert into r values ('rg', pg_temp.abre(60, '9001-86-06', 'MTO', 'SIN_CANTIDAD', null, array[pg_temp.eq('FIC-86-1'), pg_temp.eq('FIC-86-2')])::text);
+select is(pg_temp.intenta(format($$ select public.fn_trabajo_recoger(pg_temp.k(61), %s, current_date, pg_temp.of(), 'OFICINA', null) $$, pg_temp.t('rg'))), 'ok', '58. se recogen los equipos de un trabajo del centro');
+select is((select count(*)::int from public.trabajo_equipos where trabajo_id = pg_temp.t('rg') and situacion = 'RECOGIDO' and recibido_en is null), 2, '59. quedan RECOGIDOS (sin marca: siempre bloquean)');
+select is(pg_temp.termina_fila(62, (select id from public.trabajo_equipos where trabajo_id = pg_temp.t('rg') and equipo_id = pg_temp.eq('FIC-86-1'))), 'ok', '60. se termina uno que estaba RECOGIDO');
+select is((select (situacion = 'TERMINADO' and recibido_en is not null)::text from public.trabajo_equipos where trabajo_id = pg_temp.t('rg') and equipo_id = pg_temp.eq('FIC-86-1')), 'true', '61. al pasar de RECOGIDO a TERMINADO recibe la marca de custodia (disparador)');
+select is(pg_temp.intenta(format($$ select public.fn_trabajo_equipo_situacion(pg_temp.k(63), %s, 'PARCIAL', null, pg_temp.of(), 'OFICINA') $$,
+  (select id from public.trabajo_equipos where trabajo_id = pg_temp.t('rg') and equipo_id = pg_temp.eq('FIC-86-2')))), 'ok', '62. y otro pasa de RECOGIDO a PARCIAL');
+select is((select (situacion = 'PARCIAL' and recibido_en is not null)::text from public.trabajo_equipos where trabajo_id = pg_temp.t('rg') and equipo_id = pg_temp.eq('FIC-86-2')), 'true', '63. también recibe la marca');
+select is(pg_temp.intenta(format($$ select public.fn_trabajo_registrar_resultado(pg_temp.k(64), %s, current_date, false, null, null, pg_temp.of(), 'OFICINA') $$, pg_temp.t('rg'))), 'ok', '64. resultado (no completo: hay un PARCIAL)');
+select ok(pg_temp.cierra(65, pg_temp.t('rg')) like 'error:%' and (select count(*)::int from public.trabajo_equipos where trabajo_id = pg_temp.t('rg') and not anulado and situacion in ('TERMINADO', 'PARCIAL') and recibido_en is not null) = 2, '65. no cierra: TERMINADO y PARCIAL con custodia pendiente (2 filas con marca)');
+
+-- Rectificar una fila RECOGIDA (sin marca) a PARCIAL: la sustituta recibe la marca, porque ya está bajo nuestra custodia
+insert into r values ('rr', pg_temp.abre(66, '9001-86-08', 'MTO', 'SIN_CANTIDAD', null, array[pg_temp.eq('FIC-86-6')])::text);
+select is(pg_temp.intenta(format($$ select public.fn_trabajo_recoger(pg_temp.k(67), %s, current_date, pg_temp.of(), 'OFICINA', null) $$, pg_temp.t('rr'))), 'ok', '65b. se recoge el equipo');
+select is(pg_temp.intenta(format($$ select public.fn_rectificar(pg_temp.k(68), 'trabajo_equipos', %s, 'Quedó a medias', 'PARCIAL', pg_temp.of(), 'OFICINA') $$,
+  (select id from public.trabajo_equipos where trabajo_id = pg_temp.t('rr') and not anulado))), 'ok', '65c. se rectifica a PARCIAL la fila recogida');
+select is((select count(*)::int from public.trabajo_equipos where trabajo_id = pg_temp.t('rr') and not anulado and situacion = 'PARCIAL' and recibido_en is not null), 1, '65d. la sustituta PARCIAL, que venía de RECOGIDO, recibe la marca de custodia');
+
+-- ===================== 8. fn_trabajo_terminar (DIA del centro) con funciones reales =====================
+insert into r values ('di', pg_temp.abre(70, '9001-86-07', 'DIA', 'SIN_CANTIDAD', null, array[pg_temp.eq('FIC-86-3')])::text);
+select is(pg_temp.intenta(format($$ select public.fn_trabajo_terminar(pg_temp.k(71), %s, p_nota => 'Mira', p_resuelto => 'RESUELTO', p_autor => pg_temp.of()) $$, pg_temp.t('di'))), 'ok',
+  '66. un DIA del centro con el equipo en el cliente (nunca recogido) se termina sin inventar una recogida');
+insert into r values ('di2', pg_temp.abre(72, '9001-86-07', 'DIA', 'SIN_CANTIDAD', null, array[pg_temp.eq('FIC-86-4')])::text);
+select is(pg_temp.intenta(format($$ select public.fn_trabajo_recibir(pg_temp.k(73), (select id from public.trabajo_equipos where trabajo_id = %s), null, 'TECNICO', null, pg_temp.of(), 'OFICINA') $$, pg_temp.t('di2'))), 'ok', '67. otro DIA: su equipo se recibe en el taller');
+select is(pg_temp.termina_fila(74, (select id from public.trabajo_equipos where trabajo_id = pg_temp.t('di2'))), 'ok', '68. se termina');
+select is(pg_temp.intenta(format($$ select public.fn_trabajo_terminar(pg_temp.k(75), %s, p_nota => 'Mira', p_resuelto => 'PASA_A_OTRO', p_autor => pg_temp.of()) $$, pg_temp.t('di2'))), 'error:Quedan 1 equipos por entregar',
+  '69. P1: terminar un DIA del centro con un equipo recibido en el taller y sin entregar se rechaza');
+select is(pg_temp.intenta(format($$ select public.fn_trabajo_entregar(pg_temp.k(76), %s, current_date, null, pg_temp.of(), 'OFICINA') $$, pg_temp.t('di2'))), 'ok', '70. se entrega');
+select is(pg_temp.intenta(format($$ select public.fn_trabajo_terminar(pg_temp.k(77), %s, p_nota => 'Mira', p_resuelto => 'PASA_A_OTRO', p_autor => pg_temp.of()) $$, pg_temp.t('di2'))), 'ok', '71. entregado, el DIA se termina');
+
+-- ===================== 9. P2: coherencia entre el cierre normal (vista) y fn_trabajo_terminar =====================
+-- Decisión de BD-16 (documentada en la migración): fn_trabajo_cerrar sigue exigiendo entrega de todo lo no entregado en un trabajo del TALLER (comportamiento de
+-- main, sin tocar); fn_trabajo_terminar bloquea solo por la situación física del equipo. Diferencia: un equipo EN_CLIENTE en un trabajo del taller.
+insert into r values ('ta', pg_temp.abre(80, '9001-86-99', 'MTO', 'CANTIDAD', 1)::text);
+select is((select motivo_no_cerrable from public.v_trabajos_progreso where trabajo_id = pg_temp.t('ta')), 'Falta registrar el resultado REALIZADO', '72. un trabajo del taller con un equipo EN_CLIENTE no se puede cerrar (cierre normal sin cambios respecto a main); terminar (siguiente prueba) mira solo la situación física');
+insert into r values ('ti', public.fn_trabajo_abrir(pg_temp.k(81), null, 'DIA', 'SIN_CANTIDAD', null, null, array[pg_temp.eq('FIC-86-5')], pg_temp.of(), 'OFICINA', (select id from public.centros where numero = '86'))::text);
+select is(pg_temp.intenta(format($$ select public.fn_trabajo_terminar(pg_temp.k(82), %s, p_nota => 'Mira', p_resuelto => 'RESUELTO', p_autor => pg_temp.of()) $$, pg_temp.t('ti'))), 'ok',
+  '73. mientras que terminar un DIA (sin plan, nace en el taller) con el equipo EN_CLIENTE no lo bloquea: el criterio de terminar es la situación física');
 
 select * from finish();
 rollback;

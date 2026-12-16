@@ -38,7 +38,7 @@ export function RutaDeTecnico({ cliente }: { cliente: SupabaseClient }) {
           </label>
         </form>
       )}
-      <RutaDia key={elegido.id} cliente={cliente} usuarioId={elegido.id} tecnico={elegido.nombre} etiqueta={`Ruta de ${elegido.nombre}`} />
+      <RutaDia key={elegido.id} cliente={cliente} usuarioId={elegido.id} tecnico={elegido.nombre} etiqueta={`Ruta de ${elegido.nombre}`} listosPropios={false} />
     </>
   )
 }

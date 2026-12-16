@@ -211,8 +211,8 @@ describe('Ruta del día', () => {
       await ordenarYa()
       await bajar(1)
       await userEvent.click(screen.getByRole('button', { name: 'Guardar orden' }))
-      const alerta = await screen.findByRole('alert')
-      expect(alerta).toHaveTextContent('No se aplicó el orden que anotaste: la ruta había cambiado. Pulsa «Actualizar» y vuelve a ordenar.')
+      await waitFor(() => expect(screen.getByRole('alert')).toHaveTextContent('No se aplicó el orden que anotaste: la ruta había cambiado. Pulsa «Actualizar» y vuelve a ordenar.'))
+      const alerta = screen.getByRole('alert')
       expect(within(alerta).getByRole('link', { name: 'Ver anotaciones' })).toHaveAttribute('href', '/anotaciones')
       expect((await almacen.todas())[0]).toMatchObject({ estado: 'RECHAZADA', ultimo_error: motivo })      // no se borra
       expect(paradas()[0]).toHaveTextContent('Recogida')      // la rechazada no se ve aplicada
@@ -224,7 +224,7 @@ describe('Ruta del día', () => {
           hecho_en: '2026-12-02T07:30:00Z', usuario_id: TECNICO, descripcion: 'ficticia', orden: 1, estado: 'RECHAZADA', intentos: 1,
           ultimo_error: 'La ruta ha cambiado desde que la abriste' })
       } })
-      expect(await screen.findByRole('alert')).toHaveTextContent('la ruta había cambiado')
+      await waitFor(() => expect(screen.getByRole('alert')).toHaveTextContent('la ruta había cambiado'))
       await ordenarYa()
       await bajar(1)
       await userEvent.click(screen.getByRole('button', { name: 'Guardar orden' }))
@@ -445,9 +445,8 @@ describe('Ruta del día', () => {
 
   it('otro error de la lectura de paradas no se toma por «falta la columna»: se muestra', async () => {
     montar({ sinColumna: { tabla: 'paradas', columna: 'orden' } })
-    await screen.findByRole('alert')
+    await waitFor(() => expect(screen.getByRole('alert')).toHaveTextContent(/orden|does not exist|No se pudo|error/i))
     expect(screen.queryAllByRole('listitem').filter((li) => li.classList.contains('parada'))).toHaveLength(0)
-    expect(screen.getByRole('alert')).toHaveTextContent(/orden|does not exist|No se pudo|error/i)
   })
 
   it('la cabecera dice «aplazadas» en plural cuando son dos o más', async () => {
@@ -660,7 +659,7 @@ describe('Ruta del día', () => {
     await screen.findByText('2 paradas (y 1 aplazada)')
     document.body.innerHTML = ''
     montar({ errorTabla: 'Failed to fetch' })
-    expect(await screen.findByRole('status')).toHaveTextContent('Sin conexión: es la ruta guardada')
+    await waitFor(() => expect(screen.getByRole('status')).toHaveTextContent('Sin conexión: es la ruta guardada'))
     expect(within(paradas()[0]).getByRole('link', { name: 'Registrar recogida' })).toHaveAttribute('href', '/trabajos/21/recogida?parada=51')
   })
 
@@ -755,14 +754,14 @@ describe('Ruta del día', () => {
     f1.from.mockClear()
     document.body.innerHTML = ''
     montar({ errorTabla: 'Failed to fetch' })
-    expect(await screen.findByRole('status')).toHaveTextContent('Sin conexión: es la ruta guardada')
+    await waitFor(() => expect(screen.getByRole('status')).toHaveTextContent('Sin conexión: es la ruta guardada'))
     expect(paradas()).toHaveLength(3)
   })
 
   it('sin cobertura y sin copia de ese día: error y reintentar', async () => {
     localStorage.clear()
     montar({ errorTabla: 'Failed to fetch' }, '/ruta?fecha=2026-12-04')
-    expect(await screen.findByRole('alert')).toHaveTextContent('No se ha podido leer la ruta')
+    await waitFor(() => expect(screen.getByRole('alert')).toHaveTextContent('No se ha podido leer la ruta'))
     expect(screen.getByRole('button', { name: 'Reintentar' })).toBeInTheDocument()
   })
 
@@ -771,14 +770,14 @@ describe('Ruta del día', () => {
     await screen.findByText('2 paradas (y 1 aplazada)')
     document.body.innerHTML = ''
     const f = montar({ sinRed: true })                           // se reabre en modo avión
-    expect(await screen.findByRole('status')).toHaveTextContent('Sin conexión: es la ruta guardada')
+    await waitFor(() => expect(screen.getByRole('status')).toHaveTextContent('Sin conexión: es la ruta guardada'))
     expect(paradas()).toHaveLength(3)
     expect(f.auth.signOut).not.toHaveBeenCalled()
   })
 
   it('sin cobertura y sin perfil comprobado antes: pide esperar, sin cerrar la sesión', async () => {
     const f = montar({ sinRed: true })
-    expect(await screen.findByRole('alert')).toHaveTextContent(MENSAJES.sinConexion)
+    await waitFor(() => expect(screen.getByRole('alert')).toHaveTextContent(MENSAJES.sinConexion))
     expect(f.auth.signOut).not.toHaveBeenCalled()
   })
 
@@ -973,7 +972,7 @@ describe('Hoja de ruta en PDF (#48)', () => {
     document.body.innerHTML = ''
     const descargas = espiarDescarga()
     montar({ errorTabla: 'Failed to fetch' })
-    await screen.findByRole('status')
+    await waitFor(() => expect(screen.getByRole('status')).toHaveTextContent('Sin conexión: es la ruta guardada'))
     await userEvent.click(screen.getByRole('button', { name: 'Hoja de ruta (PDF)' }))
     await vi.waitFor(() => expect(descargas).toHaveLength(1))
   })

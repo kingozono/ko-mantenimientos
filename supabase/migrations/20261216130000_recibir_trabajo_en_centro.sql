@@ -6,7 +6,7 @@
 -- D-T3 = A (entregado al dárselo a la agencia), D-T4 (sin justificante) y D-T1 (cada envío lleva su propio medio: transportes.medio) ya los cumple la 170000.
 -- «Lo trae el técnico» (TECNICO) ya está en la 180000. Depende de la 20261215200000 (ver el P1 más abajo).
 -- Integrar NO aplica nada: aplicarla en producción requiere el «aprobado» expreso de administración y la copia del día.
--- Vuelta atrás: supabase/vueltas/vuelta_20261215210000_recibir_trabajo_en_centro.sql.
+-- Vuelta atrás: supabase/vueltas/vuelta_20261216130000_recibir_trabajo_en_centro.sql.
 
 -- P1 de la revisión (16/12/2026): un equipo recibido en el taller desde un trabajo «en el centro» se perdía al cerrar el trabajo (la guarda solo miraba
 -- donde_se_hace = 'TALLER'). Ahora el cierre y la ubicación miran la SITUACIÓN DEL EQUIPO:
@@ -14,7 +14,7 @@
 --   · Una fila RECOGIDO o EN_TALLER nunca deja cerrar el trabajo, sea del taller o del centro (cubre también fn_trabajo_recoger sobre un trabajo del centro).
 --   · Una fila recibida en el taller (recibido_en) y aún no ENTREGADA exige entrega aunque ya esté TERMINADO o PARCIAL, también en un trabajo del centro.
 --   · Se aplica en v_trabajos_progreso (fn_trabajo_cerrar), en fn_trabajo_terminar y en fn_equipos_ubicacion (el equipo recibido sigue «fuera» hasta entregarse).
--- Esta migración necesita la 20261215200000 (fn_trabajo_terminar): se aplica DESPUÉS de ella.
+-- Esta migración necesita la 20261216100000 (fn_trabajo_terminar de 13 parámetros, BD-17): se aplica DESPUÉS de ella (por eso lleva fecha posterior a la 110000).
 alter table public.trabajo_equipos add column recibido_en timestamptz;
 
 CREATE OR REPLACE FUNCTION public.fn_trabajo_recibir(p_clave uuid, p_trabajo_equipo_id bigint, p_cantidad integer, p_origen_entrada text, p_notas text, p_autor uuid DEFAULT NULL::uuid, p_origen text DEFAULT 'OFICINA'::text)
@@ -187,12 +187,15 @@ WITH alcance AS (
                 END AS motivo) cierre);;
 ALTER VIEW public.v_trabajos_progreso SET (security_invoker = true);   -- el CREATE OR REPLACE no conserva las opciones de la vista
 
-CREATE OR REPLACE FUNCTION public.fn_trabajo_terminar(p_clave uuid, p_trabajo_id bigint, p_nota text DEFAULT NULL::text, p_resuelto text DEFAULT NULL::text, p_con_cargo boolean DEFAULT NULL::boolean, p_fecha date DEFAULT NULL::date, p_fecha_envio date DEFAULT NULL::date, p_resultado text DEFAULT NULL::text, p_equipos bigint[] DEFAULT '{}'::bigint[], p_autor uuid DEFAULT NULL::uuid, p_origen text DEFAULT 'OFICINA'::text, p_equipos_nuevos jsonb DEFAULT NULL::jsonb)
- RETURNS bigint
- LANGUAGE plpgsql
- SECURITY DEFINER
- SET search_path TO ''
-AS $function$
+CREATE OR REPLACE FUNCTION public.fn_trabajo_terminar(
+  p_clave uuid, p_trabajo_id bigint, p_nota text default null, p_resuelto text default null, p_con_cargo boolean default null,
+  p_fecha date default null, p_fecha_envio date default null, p_resultado text default null, p_equipos bigint[] default '{}',
+  p_autor uuid default null, p_origen text default 'OFICINA', p_equipos_nuevos jsonb default null, p_cantidad integer default null)
+returns bigint
+language plpgsql
+security definer
+set search_path = ''
+as $function$
 declare
   v_prev    text;
   v_quien   record;
@@ -254,6 +257,18 @@ begin
       end if;
     end loop;
   end if;
+  -- BD-17: instalar o desinstalar POR CANTIDAD, sin identificar los equipos (decisión del administrador, 16/12 10:19: falta registrar el 99% del parque).
+  if p_cantidad is not null then
+    if v_codigo not in ('INS', 'DES') then
+      raise exception 'La cantidad solo se indica al instalar o desinstalar';
+    end if;
+    if p_cantidad <= 0 then
+      raise exception 'La cantidad tiene que ser mayor que cero';
+    end if;
+    if cardinality(v_equipos) + jsonb_array_length(coalesce(v_nuevos, '[]')) > 0 then
+      raise exception 'O se indican los equipos o se indica la cantidad, no las dos cosas';
+    end if;
+  end if;
   if v_codigo not in ('INS', 'DES', 'ALQ', 'FAB') and (cardinality(v_equipos) > 0 or jsonb_array_length(coalesce(v_nuevos, '[]')) > 0) then
     raise exception 'Un trabajo de este tipo no lleva equipos al terminar';
   end if;
@@ -281,7 +296,14 @@ begin
         raise exception 'Falta la fecha de la %', case v_codigo when 'INS' then 'instalación' else 'desinstalación' end;
       end if;
       if cardinality(v_equipos) + jsonb_array_length(coalesce(v_nuevos, '[]')) = 0 then
-        raise exception 'Faltan los equipos %', case v_codigo when 'INS' then 'instalados' else 'retirados' end;
+        -- Sin lista: solo por cantidad, y solo si el trabajo no tiene ningún equipo identificado (si lo tiene, hay trazabilidad que registrar y
+        -- aceptar una cantidad la tiraría).
+        if p_cantidad is null then
+          raise exception 'Faltan los equipos %', case v_codigo when 'INS' then 'instalados' else 'retirados' end;
+        end if;
+        if exists (select 1 from public.trabajo_equipos te where te.trabajo_id = p_trabajo_id and te.equipo_id is not null and not te.anulado) then
+          raise exception 'El trabajo tiene equipos identificados: hay que indicarlos al terminar, no solo la cantidad';
+        end if;
       end if;
       select x into v_falta from unnest(v_equipos) x where not exists (select 1 from public.equipos q where q.id = x) limit 1;
       if v_falta is not null then
@@ -310,9 +332,12 @@ begin
       raise exception 'Un trabajo de tipo % no se termina aquí: se termina con su resultado y su cierre', coalesce(v_codigo, v_t.tipo);
   end case;
 
-  -- R-067 P1-1 / R-059: no se cierra con equipos del trabajo FÍSICAMENTE fuera del cliente o sin entregar, sea cual sea donde_se_hace:
-  --   · RECOGIDO o EN_TALLER: siempre bloquea. · EN_CLIENTE (nunca recogido) y ENTREGADO: no bloquean.
+  -- R-067 P1-1 (corregido por R-059): no se cierra con equipos del trabajo que estén FÍSICAMENTE fuera del cliente o sin entregar, sea cual sea
+  -- donde_se_hace (un trabajo sin plan nace en el taller y sus equipos pueden no haberse movido nunca):
+  --   · RECOGIDO o EN_TALLER: siempre bloquea (el equipo ya salió del cliente).
   --   · TERMINADO o PARCIAL: bloquea si el trabajo es del taller o si el equipo llegó a entrar en el taller (recibido_en, desde un trabajo del centro).
+  --   · EN_CLIENTE (nunca recogido) y ENTREGADO: no bloquean.
+  -- Así un INC, DIA, REM… no deja un equipo recogido sin trabajo abierto, y un trabajo cuyos equipos nunca pasaron por el taller se termina sin inventar una recogida.
   if v_cierra then
     select coalesce(sum(te.cantidad), 0) into v_falta from public.trabajo_equipos te
      where te.trabajo_id = p_trabajo_id and not te.anulado
@@ -381,7 +406,7 @@ begin
   end if;
   v_todos := v_equipos || v_creados;
 
-  insert into public.trabajo_terminados as x (trabajo_id, nota, resuelto, con_cargo, fecha, fecha_envio, resultado, equipos, creado_por)
+  insert into public.trabajo_terminados as x (trabajo_id, nota, resuelto, con_cargo, fecha, fecha_envio, resultado, equipos, cantidad_sin_identificar, creado_por)
   values (p_trabajo_id, v_nota,
           case when v_codigo in ('INC', 'DIA', 'REM') then p_resuelto end,
           case when v_codigo = 'REM' then p_con_cargo end,
@@ -389,10 +414,11 @@ begin
           case when v_codigo in ('PRE', 'EST') then p_fecha_envio end,
           case when v_codigo in ('PRE', 'EST') then p_resultado end,
           case when v_codigo in ('INS', 'DES', 'ALQ', 'FAB') then v_todos else '{}' end,
+          case when v_codigo in ('INS', 'DES') then p_cantidad end,
           v_quien.autor)
   on conflict (trabajo_id) do update
     set nota = coalesce(excluded.nota, x.nota), resuelto = excluded.resuelto, con_cargo = excluded.con_cargo, fecha = excluded.fecha,
-        fecha_envio = excluded.fecha_envio, resultado = excluded.resultado, equipos = excluded.equipos, actualizado_en = now();
+        fecha_envio = excluded.fecha_envio, resultado = excluded.resultado, equipos = excluded.equipos, cantidad_sin_identificar = excluded.cantidad_sin_identificar, actualizado_en = now();
 
   if v_cierra then
     update public.trabajos set estado = 'CERRADO', cerrado_en = clock_timestamp(), cerrado_por = v_quien.autor where id = p_trabajo_id;
@@ -401,7 +427,7 @@ begin
   perform public.fn_evento_registrar(
     p_clave, 'trabajo_terminar', 'trabajos', p_trabajo_id::text,
     jsonb_build_object('codigo_tipo', v_codigo, 'cerrado', v_cierra, 'nota', v_nota, 'resuelto', p_resuelto, 'con_cargo', p_con_cargo,
-                       'resultado', p_resultado, 'fecha', p_fecha, 'fecha_envio', p_fecha_envio, 'equipos', to_jsonb(v_equipos), 'equipos_creados', to_jsonb(v_creados)),
+                       'resultado', p_resultado, 'fecha', p_fecha, 'fecha_envio', p_fecha_envio, 'equipos', to_jsonb(v_equipos), 'equipos_creados', to_jsonb(v_creados), 'cantidad', p_cantidad),
     p_origen, v_quien.autor);
   return p_trabajo_id;
 end $function$;

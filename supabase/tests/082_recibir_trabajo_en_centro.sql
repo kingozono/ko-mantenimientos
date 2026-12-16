@@ -3,7 +3,7 @@
 -- cerrar, entregar, rectificar, recoger, móvil); ningún equipo se lleva a TERMINADO con un UPDATE directo a la tabla. Solo datos ficticios (cliente 9001).
 begin;
 create extension if not exists pgtap with schema extensions;
-select plan(76);
+select plan(78);
 
 insert into auth.users (id) values ('00000000-0000-0000-0000-0000000082a1'), ('00000000-0000-0000-0000-0000000082a2'), ('00000000-0000-0000-0000-0000000082a3');
 insert into public.usuarios (id, nombre, rol, activo) values ('00000000-0000-0000-0000-0000000082a1', 'Oficina ficticia', 'oficina', true),
@@ -42,6 +42,8 @@ create function pg_temp.termina_fila(k int, fila bigint, cant int default null) 
 
 -- ===================== 1. Esquema y permisos =====================
 select has_column('public', 'trabajo_equipos', 'recibido_en', '1. trabajo_equipos.recibido_en existe');
+select is((select count(*)::int from pg_proc where proname = 'fn_trabajo_terminar' and pronamespace = 'public'::regnamespace), 1, '1b. una sola fn_trabajo_terminar (la de 13 parámetros de BD-17; esta migración no crea una sobrecarga)');
+select ok((select pg_get_function_arguments(oid) from pg_proc where proname = 'fn_trabajo_terminar' and pronamespace = 'public'::regnamespace) ~ 'p_cantidad integer', '1c. y conserva p_cantidad (terminar por cantidad)');
 select ok(not has_column_privilege('authenticated', 'public.trabajo_equipos', 'recibido_en', 'update'), '2. un usuario no escribe la marca a mano');
 select ok(not has_function_privilege('anon', 'public.fn_trabajo_recibir(uuid,bigint,integer,text,text,uuid,text)', 'execute'), '3. anon no recibe equipos');
 select ok(not has_function_privilege('authenticated', 'public.fn_trabajo_equipos_custodia()', 'execute'), '4. la función del disparador de custodia no se llama a mano');

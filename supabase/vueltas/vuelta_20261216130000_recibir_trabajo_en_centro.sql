@@ -1,10 +1,10 @@
--- Vuelta atrás de 20261215210000_recibir_trabajo_en_centro.sql (BD-14). No se ejecuta sola: no está en migrations/.
+-- Vuelta atrás de 20261216130000_recibir_trabajo_en_centro.sql (BD-14). No se ejecuta sola: no está en migrations/.
 -- Se niega solo si hay equipos cuya custodia depende de recibido_en (ver la comprobación inicial). En los demás casos no cambia ni borra datos: los equipos ya recibidos
 -- y los transportes ya previstos se quedan como están (el bloqueo repuesto solo impide recibir o prever más equipos de trabajos del centro).
 -- Repone fn_trabajo_recibir y fn_transporte_prever a su definición anterior (la de main en b9ee265).
 -- P1 (16/12/2026): también repone v_trabajos_progreso, fn_trabajo_terminar y fn_equipos_ubicacion a lo anterior (solo miran donde_se_hace) y quita
--- trabajo_equipos.recibido_en, copiando antes las marcas a respaldo_vuelta_210000_recibido (RLS, sin permisos para anon ni authenticated).
--- Orden de vueltas: primero esta (210000) y después la de la 200000.
+-- trabajo_equipos.recibido_en, copiando antes las marcas a respaldo_vuelta_130000_recibido (RLS, sin permisos para anon ni authenticated).
+-- Orden de vueltas: primero esta (130000) y después la de la 200000.
 
 -- Se NIEGA si la custodia depende de la marca (revisión del 16/12/2026, P1-2): hay equipos TERMINADOS o PARCIALES en un trabajo del centro todavía abierto
 -- que solo se saben «en nuestro poder» por recibido_en. Sin la columna, las funciones repuestas los dejarían cerrar y el equipo se perdería.
@@ -21,10 +21,10 @@ begin
   end if;
 end $$;
 
-create table public.respaldo_vuelta_210000_recibido as
+create table public.respaldo_vuelta_130000_recibido as
   select te.id as trabajo_equipo_id, te.trabajo_id, te.recibido_en from public.trabajo_equipos te where te.recibido_en is not null;
-alter table public.respaldo_vuelta_210000_recibido enable row level security;
-revoke all on public.respaldo_vuelta_210000_recibido from public, anon, authenticated;
+alter table public.respaldo_vuelta_130000_recibido enable row level security;
+revoke all on public.respaldo_vuelta_130000_recibido from public, anon, authenticated;
 
 CREATE OR REPLACE FUNCTION public.fn_trabajo_recibir(p_clave uuid, p_trabajo_equipo_id bigint, p_cantidad integer, p_origen_entrada text, p_notas text, p_autor uuid DEFAULT NULL::uuid, p_origen text DEFAULT 'OFICINA'::text)
  RETURNS bigint
@@ -199,12 +199,15 @@ WITH alcance AS (
                     ELSE NULL::text
                 END AS motivo) cierre);;
 ALTER VIEW public.v_trabajos_progreso SET (security_invoker = true);
-CREATE OR REPLACE FUNCTION public.fn_trabajo_terminar(p_clave uuid, p_trabajo_id bigint, p_nota text DEFAULT NULL::text, p_resuelto text DEFAULT NULL::text, p_con_cargo boolean DEFAULT NULL::boolean, p_fecha date DEFAULT NULL::date, p_fecha_envio date DEFAULT NULL::date, p_resultado text DEFAULT NULL::text, p_equipos bigint[] DEFAULT '{}'::bigint[], p_autor uuid DEFAULT NULL::uuid, p_origen text DEFAULT 'OFICINA'::text, p_equipos_nuevos jsonb DEFAULT NULL::jsonb)
- RETURNS bigint
- LANGUAGE plpgsql
- SECURITY DEFINER
- SET search_path TO ''
-AS $function$
+CREATE OR REPLACE FUNCTION public.fn_trabajo_terminar(
+  p_clave uuid, p_trabajo_id bigint, p_nota text default null, p_resuelto text default null, p_con_cargo boolean default null,
+  p_fecha date default null, p_fecha_envio date default null, p_resultado text default null, p_equipos bigint[] default '{}',
+  p_autor uuid default null, p_origen text default 'OFICINA', p_equipos_nuevos jsonb default null, p_cantidad integer default null)
+returns bigint
+language plpgsql
+security definer
+set search_path = ''
+as $function$
 declare
   v_prev    text;
   v_quien   record;
@@ -266,6 +269,18 @@ begin
       end if;
     end loop;
   end if;
+  -- BD-17: instalar o desinstalar POR CANTIDAD, sin identificar los equipos (decisión del administrador, 16/12 10:19: falta registrar el 99% del parque).
+  if p_cantidad is not null then
+    if v_codigo not in ('INS', 'DES') then
+      raise exception 'La cantidad solo se indica al instalar o desinstalar';
+    end if;
+    if p_cantidad <= 0 then
+      raise exception 'La cantidad tiene que ser mayor que cero';
+    end if;
+    if cardinality(v_equipos) + jsonb_array_length(coalesce(v_nuevos, '[]')) > 0 then
+      raise exception 'O se indican los equipos o se indica la cantidad, no las dos cosas';
+    end if;
+  end if;
   if v_codigo not in ('INS', 'DES', 'ALQ', 'FAB') and (cardinality(v_equipos) > 0 or jsonb_array_length(coalesce(v_nuevos, '[]')) > 0) then
     raise exception 'Un trabajo de este tipo no lleva equipos al terminar';
   end if;
@@ -293,7 +308,14 @@ begin
         raise exception 'Falta la fecha de la %', case v_codigo when 'INS' then 'instalación' else 'desinstalación' end;
       end if;
       if cardinality(v_equipos) + jsonb_array_length(coalesce(v_nuevos, '[]')) = 0 then
-        raise exception 'Faltan los equipos %', case v_codigo when 'INS' then 'instalados' else 'retirados' end;
+        -- Sin lista: solo por cantidad, y solo si el trabajo no tiene ningún equipo identificado (si lo tiene, hay trazabilidad que registrar y
+        -- aceptar una cantidad la tiraría).
+        if p_cantidad is null then
+          raise exception 'Faltan los equipos %', case v_codigo when 'INS' then 'instalados' else 'retirados' end;
+        end if;
+        if exists (select 1 from public.trabajo_equipos te where te.trabajo_id = p_trabajo_id and te.equipo_id is not null and not te.anulado) then
+          raise exception 'El trabajo tiene equipos identificados: hay que indicarlos al terminar, no solo la cantidad';
+        end if;
       end if;
       select x into v_falta from unnest(v_equipos) x where not exists (select 1 from public.equipos q where q.id = x) limit 1;
       if v_falta is not null then
@@ -396,7 +418,7 @@ begin
   end if;
   v_todos := v_equipos || v_creados;
 
-  insert into public.trabajo_terminados as x (trabajo_id, nota, resuelto, con_cargo, fecha, fecha_envio, resultado, equipos, creado_por)
+  insert into public.trabajo_terminados as x (trabajo_id, nota, resuelto, con_cargo, fecha, fecha_envio, resultado, equipos, cantidad_sin_identificar, creado_por)
   values (p_trabajo_id, v_nota,
           case when v_codigo in ('INC', 'DIA', 'REM') then p_resuelto end,
           case when v_codigo = 'REM' then p_con_cargo end,
@@ -404,10 +426,11 @@ begin
           case when v_codigo in ('PRE', 'EST') then p_fecha_envio end,
           case when v_codigo in ('PRE', 'EST') then p_resultado end,
           case when v_codigo in ('INS', 'DES', 'ALQ', 'FAB') then v_todos else '{}' end,
+          case when v_codigo in ('INS', 'DES') then p_cantidad end,
           v_quien.autor)
   on conflict (trabajo_id) do update
     set nota = coalesce(excluded.nota, x.nota), resuelto = excluded.resuelto, con_cargo = excluded.con_cargo, fecha = excluded.fecha,
-        fecha_envio = excluded.fecha_envio, resultado = excluded.resultado, equipos = excluded.equipos, actualizado_en = now();
+        fecha_envio = excluded.fecha_envio, resultado = excluded.resultado, equipos = excluded.equipos, cantidad_sin_identificar = excluded.cantidad_sin_identificar, actualizado_en = now();
 
   if v_cierra then
     update public.trabajos set estado = 'CERRADO', cerrado_en = clock_timestamp(), cerrado_por = v_quien.autor where id = p_trabajo_id;
@@ -416,7 +439,7 @@ begin
   perform public.fn_evento_registrar(
     p_clave, 'trabajo_terminar', 'trabajos', p_trabajo_id::text,
     jsonb_build_object('codigo_tipo', v_codigo, 'cerrado', v_cierra, 'nota', v_nota, 'resuelto', p_resuelto, 'con_cargo', p_con_cargo,
-                       'resultado', p_resultado, 'fecha', p_fecha, 'fecha_envio', p_fecha_envio, 'equipos', to_jsonb(v_equipos), 'equipos_creados', to_jsonb(v_creados)),
+                       'resultado', p_resultado, 'fecha', p_fecha, 'fecha_envio', p_fecha_envio, 'equipos', to_jsonb(v_equipos), 'equipos_creados', to_jsonb(v_creados), 'cantidad', p_cantidad),
     p_origen, v_quien.autor);
   return p_trabajo_id;
 end $function$;

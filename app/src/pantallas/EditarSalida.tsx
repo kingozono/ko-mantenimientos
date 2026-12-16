@@ -16,6 +16,8 @@ import { sumarDias, textoFechaSalida } from '../lib/fechas'
 import { TituloSeccion } from '../componentes/ui/Seccion'
 import { leerAvisos, TEXTO_TIPO, type Aviso } from '../lib/avisos'
 import { textoPedido, textoVisita, usePedidosHechos } from '../lib/pedidoParada'
+import { leerRecogidasSinTrabajo, motivoNoDecidir, sinTrabajoAbierto, useRecogidasSinTrabajo } from '../lib/recogidaSinTrabajo'
+import { aplazar, type ParadaLlamada } from '../lib/llamadas'
 
 const ACCIONES: { valor: Accion; texto: string }[] = [
   { valor: 'RECOGIDA', texto: 'Recogida' },
@@ -122,6 +124,9 @@ export function EditarSalida({ cliente }: { cliente: SupabaseClient }) {
 
   // Marcas «pedido hecho / sin pedido» (#204): solo informan, no bloquean.
   const pedidos = usePedidosHechos(cliente, salida?.paradas ?? [])
+  // 16/12: recogidas sin trabajo abierto. Estas SÍ bloquean «Salida decidida» (guardar sí se puede).
+  const [vezRecogidas, setVezRecogidas] = useState(0)
+  const recogidas = useRecogidasSinTrabajo(cliente, salida?.paradas ?? [], vezRecogidas)
   function anadirAviso(a: Aviso) {
     if (!a.plan_id) return
     void anadir(a.plan_id, [a.cliente, a.centro].filter(Boolean).join(' · '), null, paradaDeAviso(a))
@@ -173,6 +178,7 @@ export function EditarSalida({ cliente }: { cliente: SupabaseClient }) {
   // Mientras se guarda no se puede tocar nada: lo que se ve es lo que se está guardando.
   // Mientras se confirma el fin de salida no se edita nada (#279): lo confirmado es lo guardado.
   const editable = (salida.estado === 'PREPARADA' || salida.estado === 'CONFIRMADA') && !ocupado && porConfirmar === null
+  const noDecidir = motivoNoDecidir(recogidas, salida.paradas)
 
   // Siempre sobre el estado más reciente (setter funcional): dos «Añadir» seguidos, o un cambio de
   // fecha mientras se espera una respuesta, no se pisan.
@@ -207,6 +213,15 @@ export function EditarSalida({ cliente }: { cliente: SupabaseClient }) {
     setOcupado(true)
     setError(null)
     try {
+      // 16/12: una salida ya decidida le llega al técnico al guardar: no se le manda una recogida imposible.
+      if (salida!.estado === 'CONFIRMADA') {
+        const sin = await leerRecogidasSinTrabajo(cliente, salida!.paradas)
+        if (sin.size > 0) {
+          setVezRecogidas((v) => v + 1)
+          setError(`No se guarda: la salida ya está decidida y ${sin.size === 1 ? 'hay 1 recogida' : `hay ${sin.size} recogidas`} sin trabajo abierto. Quítala o aplázala antes.`)
+          return null
+        }
+      }
       // Lo que vaya quedando guardado (id de la salida y de cada parada) pasa a la pantalla al
       // momento: si algo falla a mitad, el reintento no vuelve a crearlo.
       const id = await guardarSalida(cliente, salida!, (parcial) => setSalida(parcial))
@@ -229,6 +244,16 @@ export function EditarSalida({ cliente }: { cliente: SupabaseClient }) {
     if (id === null) return
     setOcupado(true)
     try {
+      // 16/12: se comprueba otra vez al decidir, con lo guardado (no con lo que se leyó al abrir la pantalla).
+      const sin = await leerRecogidasSinTrabajo(cliente, (await cargarSalida(cliente, id))?.paradas ?? salida!.paradas)
+        .catch(() => null)
+      if (sin === null || sin.size > 0) {
+        setVezRecogidas((v) => v + 1)
+        setError(sin === null
+          ? 'No se ha podido comprobar si las recogidas tienen trabajo abierto: la salida queda guardada, sin decidir.'
+          : `La salida queda guardada, sin decidir: ${sin.size === 1 ? 'hay 1 recogida' : `hay ${sin.size} recogidas`} sin trabajo abierto.`)
+        return
+      }
       await confirmarSalida(cliente, id)
       const leida = await cargarSalida(cliente, id)
       if (leida) setSalida(leida)
@@ -339,6 +364,7 @@ export function EditarSalida({ cliente }: { cliente: SupabaseClient }) {
                   {p.trabajo_id && <span className="suave"> · trabajo {p.trabajo_id}</span>}
                   {p.id !== undefined && <>{' '}<span className={`estado ${textoVisita(p.confirmacion).clase}`}>{textoVisita(p.confirmacion).texto}</span></>}
                   {(() => { const m = textoPedido(pedidos, p); return m && <>{' '}<span className={`estado ${m.clase}`}>{m.texto}</span></> })()}
+                  {sinTrabajoAbierto(recogidas, p) && <>{' '}<span className="estado estado-ambar">Sin trabajo abierto</span></>}
                   {/* Administración registra también lo del técnico (como «Registrar …» en su ruta). */}
                   {campo && p.id !== undefined && p.trabajo_id != null && p.confirmacion !== 'APLAZADA' && (p.accion === 'RECOGIDA' || p.accion === 'ENTREGA') && (
                     <>{' '}<Link className="enlace-registrar" to={`/trabajos/${p.trabajo_id}/${p.accion === 'RECOGIDA' ? 'recogida' : 'entrega'}`}>
@@ -358,6 +384,16 @@ export function EditarSalida({ cliente }: { cliente: SupabaseClient }) {
                   <input aria-label="Notas de la parada" placeholder="Notas" value={p.notas ?? ''} disabled={!editable}
                          onChange={(e) => cambiarParada(i, { notas: e.target.value })} />
                 </div>
+                {editable && p.id !== undefined && sinTrabajoAbierto(recogidas, p) && salida.id !== null && (
+                  <AplazarBloqueada cliente={cliente} parada={{ ...p, id: p.id, salida_id: salida.id }} tecnicoId={salida.tecnico_id}
+                    hayCambios={cambios} hoy={hoyEnEspana()}
+                    alAplazar={async (fecha) => {
+                      const leida = await cargarSalida(cliente, salida.id!)
+                      if (leida) setSalida(leida)
+                      setVezRecogidas((v) => v + 1)
+                      setAviso(`Recogida de ${p.plan_id} aplazada al ${fecha}. El resto de la salida sigue igual.`)
+                    }} />
+                )}
               </div>
               {editable && (
                 <div className="parada-mover">
@@ -381,6 +417,14 @@ export function EditarSalida({ cliente }: { cliente: SupabaseClient }) {
           los vencimientos que puedes ver): {noEncontrados.join(', ')}.
         </p>
       )}
+      {editable && noDecidir && (
+        <p id="motivo-no-decidir" className={recogidas !== null ? 'aviso-tecnico' : 'suave'} role={recogidas !== null ? 'alert' : undefined}>
+          {salida.estado === 'CONFIRMADA' && recogidas !== null && 'sinTrabajo' in recogidas
+            ? `Esta salida ya está decidida y tiene ${recogidas.sinTrabajo.size === 1 ? '1 recogida' : `${recogidas.sinTrabajo.size} recogidas`} sin trabajo abierto: aplázala antes de que salga el técnico.`
+            : noDecidir}
+          {recogidas !== null && 'error' in recogidas && <>{' '}<button type="button" className="secundario" onClick={() => setVezRecogidas((v) => v + 1)}>Reintentar</button></>}
+        </p>
+      )}
       {editable && (
         <div className="botones">
           <button onClick={() => void guardar()} disabled={ocupado || !cambios || anadiendo > 0}>
@@ -388,7 +432,8 @@ export function EditarSalida({ cliente }: { cliente: SupabaseClient }) {
           </button>
           {salida.estado === 'PREPARADA' && (
             <button className="secundario" onClick={() => void confirmar()}
-                    disabled={ocupado || anadiendo > 0 || salida.paradas.length === 0 || !salida.tecnico_id}>
+                    aria-describedby={noDecidir ? 'motivo-no-decidir' : undefined}
+                    disabled={ocupado || anadiendo > 0 || salida.paradas.length === 0 || !salida.tecnico_id || noDecidir !== null}>
               Salida decidida
             </button>
           )}
@@ -489,5 +534,48 @@ export function EditarSalida({ cliente }: { cliente: SupabaseClient }) {
         </>
       )}
     </section>
+  )
+}
+
+/** 16/12: aplazar a otra fecha una recogida guardada que no tiene trabajo abierto (la reprogramación enlazada de
+ *  Llamadas, la misma de siempre). Una parada guardada no se borra (nada se borra); la nueva visita va a la salida del
+ *  mismo técnico en esa fecha y allí vuelve a salir marcada hasta que el plan tenga trabajo abierto. */
+function AplazarBloqueada({ cliente, parada, tecnicoId, hayCambios, hoy, alAplazar }: {
+  cliente: SupabaseClient
+  parada: ParadaEdicion & { id: number; salida_id: number }
+  tecnicoId: string | null; hayCambios: boolean; hoy: string
+  alAplazar: (fecha: string) => Promise<void>
+}) {
+  const [fecha, setFecha] = useState('')
+  const [enviando, setEnviando] = useState(false)
+  const [fallo, setFallo] = useState<string | null>(null)
+  async function enviar() {
+    if (!fecha) { setFallo('Elige la nueva fecha.'); return }
+    setEnviando(true); setFallo(null)
+    try {
+      const original = {
+        id: parada.id, salida_id: parada.salida_id, plan_id: parada.plan_id, trabajo_id: parada.trabajo_id, accion: parada.accion,
+        confirmacion: (parada.confirmacion ?? 'PENDIENTE') as ParadaLlamada['confirmacion'], aplazada_a: null,
+      } as ParadaLlamada
+      await aplazar(cliente, original, tecnicoId, { fecha, cita_hora: null, notas: 'Aplazada al preparar: sin trabajo abierto' })
+      await alAplazar(fecha)
+    } catch (e) {
+      setFallo(`No se ha podido aplazar: ${(e as Error).message}`)
+    } finally {
+      setEnviando(false)
+    }
+  }
+  return (
+    <div className="fila-campos aplazar-bloqueada" role="group" aria-label={`Aplazar la recogida de ${parada.plan_id}`}>
+      <label className="campo">Aplazar a
+        <input type="date" min={sumarDias(hoy, 1)} value={fecha} disabled={enviando || hayCambios} onChange={(e) => setFecha(e.target.value)} />
+      </label>
+      <button type="button" className="secundario" onClick={() => void enviar()} disabled={enviando || hayCambios || !fecha}
+              title={hayCambios ? 'Guarda antes los cambios de la salida' : undefined}>
+        Aplazar esta parada
+      </button>
+      {hayCambios && <span className="suave pequeno">Guarda antes los cambios para poder aplazarla.</span>}
+      {fallo && <span className="error" role="alert">{fallo}</span>}
+    </div>
   )
 }

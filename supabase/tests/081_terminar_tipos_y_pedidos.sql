@@ -2,7 +2,7 @@
 -- Solo datos ficticios (cliente 9001). Al final, pruebas de mutación: se rompe a propósito cada pieza y se comprueba que la prueba la detecta.
 begin;
 create extension if not exists pgtap with schema extensions;
-select plan(155);
+select plan(193);
 
 insert into auth.users (id) values
   ('00000000-0000-0000-0000-0000000081a0'), ('00000000-0000-0000-0000-0000000081a1'), ('00000000-0000-0000-0000-0000000081a2'), ('00000000-0000-0000-0000-0000000081a3');
@@ -289,7 +289,7 @@ update public.trabajo_equipos set situacion = 'RECOGIDO' where trabajo_id = (sel
 select is(pg_temp.termina(373, (select v::bigint from r where n = 'dia_eq'), $$p_nota => 'Pasa a reparación', p_resuelto => 'PASA_A_OTRO'$$), 'error:Quedan 1 equipos por entregar',
   '141. un DIA con un equipo recogido no se cierra «pasa a otro»: el equipo quedaría sin trabajo que lo gestione');
 select is((select estado from public.trabajos where id = (select v::bigint from r where n = 'dia_eq')), 'ABIERTO', '142. y el trabajo sigue abierto');
-select is(pg_temp.termina(374, (select v::bigint from r where n = 'inc_eq'), $$p_nota => 'Pasa a reparación', p_resuelto => 'PASA_A_OTRO'$$), 'error:Quedan 1 equipos por entregar', '143. lo mismo en un INC (equipo en el cliente sin entregar)');
+select is(pg_temp.termina(374, (select v::bigint from r where n = 'inc_eq'), $$p_nota => 'Pasa a reparación', p_resuelto => 'PASA_A_OTRO'$$), 'ok', '143. R-059: un INC cuyo equipo sigue EN_CLIENTE (nunca se recogió) se termina sin inventar una recogida');
 update public.trabajos set donde_se_hace = 'CENTRO' where id = (select v::bigint from r where n = 'rem_eq');
 select is(pg_temp.termina(375, (select v::bigint from r where n = 'rem_eq'), $$p_nota => 'Por teléfono', p_resuelto => 'RESUELTO'$$), 'ok', '144. un trabajo que se hace en el centro no queda bloqueado por equipos sin entregar (igual que el cierre de siempre)');
 update public.trabajo_equipos set situacion = 'ENTREGADO', terminado_en = date '2026-12-15', entregado_en = date '2026-12-15' where trabajo_id = (select v::bigint from r where n = 'dia_eq');
@@ -304,6 +304,72 @@ select is(pg_temp.termina(385, (select v::bigint from r where n = 'est_n'), $$p_
 select is((select nota from public.trabajo_terminados where trabajo_id = (select v::bigint from r where n = 'est_n')), 'Aceptado por teléfono', '151. la nota nueva sustituye a la anterior');
 select is((select e.datos ->> 'nota' from public.eventos e where e.clave_operacion = pg_temp.k(384)), 'Primera nota', '152. y la nota anterior queda en el evento (nada se borra)');
 select is((select e.datos ->> 'nota' from public.eventos e where e.clave_operacion = pg_temp.k(385)), 'Aceptado por teléfono', '153. cada evento guarda su nota');
+
+-- ===================== 11. R-059: se bloquea por la SITUACIÓN FÍSICA del equipo, no por donde_se_hace =====================
+-- Un trabajo sin plan nace en el taller y sus equipos pueden no haberse movido nunca: los 10 tipos sin plan y los 6 con plan de taller se terminan con un
+-- equipo EN_CLIENTE (con cantidad o identificado). RECOGIDO y EN_TALLER siempre bloquean; TERMINADO y PARCIAL bloquean si el trabajo es del taller.
+insert into public.planes (id, centro_id, periodicidad_meses, nivel_detalle, situacion, donde_se_hace)
+select '9001-82-90', id, 12, 'SIN_CANTIDAD', 'ACTIVO', 'TALLER' from public.centros where numero = '82';
+create function pg_temp.args(tipo text) returns text language sql as $$
+  select case when tipo in ('PRE', 'EST') then $q$p_nota => 'Enviado', p_fecha_envio => date '2026-12-14', p_resultado => 'ACEPTADO'$q$
+              when tipo in ('INC', 'DIA', 'REM') then $q$p_nota => 'Hecho', p_resuelto => 'RESUELTO'$q$
+              else $q$p_nota => 'Hecho'$q$ end $$;
+-- Abre un trabajo del tipo (con plan o sin él), le deja un equipo en la situación indicada y lo termina. ident = equipo identificado o solo cantidad.
+create function pg_temp.caso(k int, tipo text, con_plan boolean, ident boolean, situacion text default 'EN_CLIENTE', donde text default null) returns text language plpgsql as $$
+declare v_t bigint; v_eq bigint;
+begin
+  v_t := pg_temp.abre(k, tipo, case when con_plan then null else '82' end, case when con_plan then '9001-82-90' end);
+  if donde is not null then update public.trabajos set donde_se_hace = donde where id = v_t; end if;
+  if ident then
+    insert into public.equipos (centro_id, modelo, numero_serie) select id, 'Generador ficticio', 'R059-' || k from public.centros where numero = '82' returning id into v_eq;
+  end if;
+  insert into public.trabajo_equipos (trabajo_id, equipo_id, cantidad, situacion, terminado_en, entregado_en)
+  values (v_t, v_eq, 1, situacion, case when situacion in ('TERMINADO', 'PARCIAL', 'ENTREGADO') then current_date end, case when situacion = 'ENTREGADO' then current_date end);
+  if tipo in ('INS', 'DES') then   -- estos tipos terminan con los equipos instalados o retirados (distintos de la fila del trabajo)
+    insert into public.equipos (centro_id, modelo, numero_serie) select id, 'Generador ficticio', 'R059X-' || k from public.centros where numero = '82' returning id into v_eq;
+    return pg_temp.termina(k + 1, v_t, format($q$p_fecha => date '2026-12-12', p_equipos => array[%s]$q$, v_eq));
+  end if;
+  return pg_temp.termina(k + 1, v_t, pg_temp.args(tipo));
+end $$;
+select is(pg_temp.caso(400, 'INC', false, false), 'ok', 'R059-01. sin plan, INC, por cantidad con el equipo EN_CLIENTE: se termina');
+select is(pg_temp.caso(402, 'INC', false, true), 'ok', 'R059-02. sin plan, INC, identificado con el equipo EN_CLIENTE: se termina');
+select is(pg_temp.caso(404, 'DIA', false, false), 'ok', 'R059-03. sin plan, DIA, por cantidad con el equipo EN_CLIENTE: se termina');
+select is(pg_temp.caso(406, 'DIA', false, true), 'ok', 'R059-04. sin plan, DIA, identificado con el equipo EN_CLIENTE: se termina');
+select is(pg_temp.caso(408, 'REM', false, false), 'ok', 'R059-05. sin plan, REM, por cantidad con el equipo EN_CLIENTE: se termina');
+select is(pg_temp.caso(410, 'REM', false, true), 'ok', 'R059-06. sin plan, REM, identificado con el equipo EN_CLIENTE: se termina');
+select is(pg_temp.caso(412, 'INS', false, false), 'ok', 'R059-07. sin plan, INS, por cantidad con el equipo EN_CLIENTE: se termina');
+select is(pg_temp.caso(414, 'INS', false, true), 'ok', 'R059-08. sin plan, INS, identificado con el equipo EN_CLIENTE: se termina');
+select is(pg_temp.caso(416, 'DES', false, false), 'ok', 'R059-09. sin plan, DES, por cantidad con el equipo EN_CLIENTE: se termina');
+select is(pg_temp.caso(418, 'DES', false, true), 'ok', 'R059-10. sin plan, DES, identificado con el equipo EN_CLIENTE: se termina');
+select is(pg_temp.caso(420, 'PRE', false, false), 'ok', 'R059-11. sin plan, PRE, por cantidad con el equipo EN_CLIENTE: se termina');
+select is(pg_temp.caso(422, 'PRE', false, true), 'ok', 'R059-12. sin plan, PRE, identificado con el equipo EN_CLIENTE: se termina');
+select is(pg_temp.caso(424, 'EST', false, false), 'ok', 'R059-13. sin plan, EST, por cantidad con el equipo EN_CLIENTE: se termina');
+select is(pg_temp.caso(426, 'EST', false, true), 'ok', 'R059-14. sin plan, EST, identificado con el equipo EN_CLIENTE: se termina');
+select is(pg_temp.caso(428, 'FAB', false, false), 'ok', 'R059-15. sin plan, FAB, por cantidad con el equipo EN_CLIENTE: se termina');
+select is(pg_temp.caso(430, 'FAB', false, true), 'ok', 'R059-16. sin plan, FAB, identificado con el equipo EN_CLIENTE: se termina');
+select is(pg_temp.caso(432, 'ALQ', false, false), 'ok', 'R059-17. sin plan, ALQ, por cantidad con el equipo EN_CLIENTE: se termina');
+select is(pg_temp.caso(434, 'ALQ', false, true), 'ok', 'R059-18. sin plan, ALQ, identificado con el equipo EN_CLIENTE: se termina');
+select is(pg_temp.caso(436, 'INT', false, false), 'ok', 'R059-19. sin plan, INT, por cantidad con el equipo EN_CLIENTE: se termina');
+select is(pg_temp.caso(438, 'INT', false, true), 'ok', 'R059-20. sin plan, INT, identificado con el equipo EN_CLIENTE: se termina');
+select is(pg_temp.caso(440, 'INC', true, false), 'ok', 'R059-21. con plan de taller, INC con el equipo EN_CLIENTE: se termina');
+select is(pg_temp.caso(442, 'INC', true, true), 'ok', 'R059-22. con plan de taller, INC, equipo identificado EN_CLIENTE: se termina');
+select is(pg_temp.caso(444, 'DIA', true, false), 'ok', 'R059-23. con plan de taller, DIA con el equipo EN_CLIENTE: se termina');
+select is(pg_temp.caso(446, 'DIA', true, true), 'ok', 'R059-24. con plan de taller, DIA, equipo identificado EN_CLIENTE: se termina');
+select is(pg_temp.caso(448, 'INS', true, false), 'ok', 'R059-25. con plan de taller, INS con el equipo EN_CLIENTE: se termina');
+select is(pg_temp.caso(450, 'INS', true, true), 'ok', 'R059-26. con plan de taller, INS, equipo identificado EN_CLIENTE: se termina');
+select is(pg_temp.caso(452, 'DES', true, false), 'ok', 'R059-27. con plan de taller, DES con el equipo EN_CLIENTE: se termina');
+select is(pg_temp.caso(454, 'DES', true, true), 'ok', 'R059-28. con plan de taller, DES, equipo identificado EN_CLIENTE: se termina');
+select is(pg_temp.caso(456, 'PRE', true, false), 'ok', 'R059-29. con plan de taller, PRE con el equipo EN_CLIENTE: se termina');
+select is(pg_temp.caso(458, 'PRE', true, true), 'ok', 'R059-30. con plan de taller, PRE, equipo identificado EN_CLIENTE: se termina');
+select is(pg_temp.caso(460, 'EST', true, false), 'ok', 'R059-31. con plan de taller, EST con el equipo EN_CLIENTE: se termina');
+select is(pg_temp.caso(462, 'EST', true, true), 'ok', 'R059-32. con plan de taller, EST, equipo identificado EN_CLIENTE: se termina');
+-- RECOGIDO y EN_TALLER bloquean siempre, también en un trabajo del centro; TERMINADO y PARCIAL solo en el taller
+select is(pg_temp.caso(464, 'INC', false, false, 'RECOGIDO', 'CENTRO'), 'error:Quedan 1 equipos por entregar', 'R059-a. RECOGIDO bloquea aunque el trabajo sea del centro');
+select is(pg_temp.caso(466, 'DIA', false, true, 'EN_TALLER', 'CENTRO'), 'error:Quedan 1 equipos por entregar', 'R059-b. EN_TALLER bloquea aunque el trabajo sea del centro');
+select is(pg_temp.caso(468, 'INC', false, false, 'TERMINADO', 'TALLER'), 'error:Quedan 1 equipos por entregar', 'R059-c. TERMINADO en un trabajo del taller bloquea hasta la entrega');
+select is(pg_temp.caso(470, 'DIA', false, true, 'PARCIAL', 'TALLER'), 'error:Quedan 1 equipos por entregar', 'R059-d. PARCIAL en un trabajo del taller bloquea hasta la entrega');
+select is(pg_temp.caso(472, 'REM', false, false, 'TERMINADO', 'CENTRO'), 'ok', 'R059-e. TERMINADO en un trabajo del centro (hecho allí) no bloquea');
+select is(pg_temp.caso(474, 'INC', false, false, 'ENTREGADO', 'TALLER'), 'ok', 'R059-f. ENTREGADO no bloquea');
 
 select * from finish();
 rollback;

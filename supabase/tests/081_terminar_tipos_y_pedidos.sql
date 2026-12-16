@@ -44,8 +44,8 @@ select ok((select relrowsecurity from pg_class where oid = 'public.trabajo_termi
 select ok(not has_table_privilege('anon', 'public.trabajo_terminados', 'select'), '3. anon no la lee');
 select ok(not has_table_privilege('authenticated', 'public.trabajo_terminados', 'insert'), '4. authenticated no escribe en ella: solo la función');
 select has_column('public', 'trabajos', 'trabajo_origen_id', '5. trabajos.trabajo_origen_id');
-select ok(not has_function_privilege('anon', 'public.fn_trabajo_terminar(uuid,bigint,text,text,boolean,date,date,text,bigint[],uuid,text,jsonb)', 'execute'), '6. anon no termina trabajos');
-select ok(has_function_privilege('authenticated', 'public.fn_trabajo_terminar(uuid,bigint,text,text,boolean,date,date,text,bigint[],uuid,text,jsonb)', 'execute'), '7. authenticated sí (la función comprueba el rol)');
+select ok(not has_function_privilege('anon', 'public.fn_trabajo_terminar(uuid,bigint,text,text,boolean,date,date,text,bigint[],uuid,text,jsonb,integer)', 'execute'), '6. anon no termina trabajos');
+select ok(has_function_privilege('authenticated', 'public.fn_trabajo_terminar(uuid,bigint,text,text,boolean,date,date,text,bigint[],uuid,text,jsonb,integer)', 'execute'), '7. authenticated sí (la función comprueba el rol)');
 select ok(not has_function_privilege('anon', 'public.fn_plan_crear_desde_trabajo(uuid,bigint,smallint,uuid,text)', 'execute'), '8. anon no crea planes');
 select ok(not exists (select 1 from pg_proc where proname = 'fn_trabajo_abrir' and pronargs = 10), '9. la firma de 10 parámetros de fn_trabajo_abrir ya no existe (queda la de 11)');
 select ok((select bool_and(prosecdef and proconfig = array['search_path=""']) from pg_proc where proname in ('fn_trabajo_terminar', 'fn_plan_crear_desde_trabajo')),
@@ -200,11 +200,11 @@ select is((select trabajo_origen_id from public.trabajos where id = (select regi
 select extensions.alike(public.fn_pedidos_contenido(array[(select v::bigint from r where n = 'ins')], date '2026-12-16'), '%Instalación equipos de ozono%', '91. la línea de la INS dice «Instalación»');
 select ok(public.fn_pedidos_contenido(array[(select v::bigint from r where n = 'mto')], date '2026-12-16') like '%;9001-83-01;0;0;ES;%', '92. MTO: campo 19 = el plan');
 select ok(public.fn_pedidos_contenido(array[(select v::bigint from r where n = 'ins')], date '2026-12-16') ~ (';T-' || lpad((select v from r where n = 'ins'), 5, '0') || ';0;0;ES;.*;2\r\n'), '93. INS sin plan: campo 19 = T-nnnnn y el campo 24 sigue con «2»');
-select is((select count(*)::int from (select unnest(array['rep_de_inc', 'des', 'pre', 'est', 'rem']) n) x
-           where public.fn_pedidos_contenido(array[(select v::bigint from r where r.n = x.n)], date '2026-12-16') ~ ';T-'), 5, '94. llevan pedido REP, DES, PRE, EST y REM con cargo');
-select is((select count(*)::int from (select unnest(array['inc', 'dia', 'fab', 'alq', 'int', 'rem2']) n) x
-           where pg_temp.intenta(format($$ select public.fn_pedidos_contenido(array[%s], date '2026-12-16') $$, (select v from r where r.n = x.n))) like 'error:%no lleva pedido%'), 6,
-  '95. no llevan pedido INC, DIA, FAB, ALQ, INT ni REM sin cargo');
+select is((select count(*)::int from (select unnest(array['rep_de_inc', 'des', 'pre', 'rem']) n) x
+           where public.fn_pedidos_contenido(array[(select v::bigint from r where r.n = x.n)], date '2026-12-16') ~ ';T-'), 4, '94. llevan pedido REP, DES, PRE y REM con cargo (BD-17: el estudio ya no)');
+select is((select count(*)::int from (select unnest(array['inc', 'dia', 'fab', 'alq', 'int', 'rem2', 'est']) n) x
+           where pg_temp.intenta(format($$ select public.fn_pedidos_contenido(array[%s], date '2026-12-16') $$, (select v from r where r.n = x.n))) like 'error:%no lleva pedido%'), 7,
+  '95. no llevan pedido INC, DIA, FAB, ALQ, INT, EST ni REM sin cargo');
 select is(public.fn_pedidos_contenido(array[(select v::bigint from r where n = 'ins')], date '2026-12-16'), public.fn_pedidos_contenido(array[(select v::bigint from r where n = 'ins')], date '2026-12-16'),
   '96. sin freno de duplicados: el mismo trabajo se puede volver a preparar');
 

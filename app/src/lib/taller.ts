@@ -34,10 +34,24 @@ export type TrabajoTaller = {
 }
 
 /**
- * D-T2 = C: en un trabajo «en el centro» solo cuentan para el taller los equipos que de verdad han salido del cliente
- * (recogidos, en el taller o a medias aquí). Su «terminado» no se sabe si es allí o aquí: no se muestra (no se inventa).
+ * D-T2 = C: en un trabajo «en el centro» la situación NO dice dónde está el equipo (un PARCIAL o un TERMINADO puede estar en el
+ * cliente). Solo cuentan para el taller las filas que de verdad han entrado en él: las marcadas con `recibido_en` por
+ * fn_trabajo_recibir (BD-16, #495) y aún no entregadas. Un RECOGIDO «en el centro» no se muestra: viene de camino y su llegada
+ * no se puede registrar hasta BD-16 (hoy fn_trabajo_recibir rechaza los trabajos del centro), así que no se ofrece «Recibir».
+ * Sin la columna (BD-16 sin aplicar), ningún equipo de un trabajo del centro está en el taller: no se inventa. (R de Codex, #500)
  */
-export const SITUACIONES_TALLER_CENTRO: Situacion[] = ['RECOGIDO', 'EN_TALLER', 'PARCIAL']
+export const SITUACIONES_TALLER_CENTRO: Situacion[] = ['EN_TALLER', 'PARCIAL', 'TERMINADO']
+
+/** Filas recibidas en el taller (BD-16). Vacío si la columna aún no existe (42703) o no hay candidatas. */
+async function recibidasEnTaller(cliente: SupabaseClient, ids: number[]): Promise<Set<number>> {
+  if (ids.length === 0) return new Set()
+  const r = await cliente.from('trabajo_equipos').select('id, recibido_en').in('id', ids)
+  if (r.error) {
+    if ((r.error as { code?: string }).code === '42703') return new Set()   // BD-16 sin aplicar: nada de un trabajo del centro ha entrado
+    throw new Error(r.error.message)
+  }
+  return new Set(((r.data ?? []) as { id: number; recibido_en: string | null }[]).filter((f) => f.recibido_en).map((f) => Number(f.id)))
+}
 
 type FilaBD = { id: number; trabajo_id: number; equipo_id: number | null; cantidad: number; situacion: Situacion;
   actualizado_por: string | null; anulado: boolean; equipos: { modelo: string | null; numero_serie: string | null } | null }
@@ -54,15 +68,18 @@ export async function cargarTaller(cliente: SupabaseClient): Promise<TrabajoTall
     .filter((f) => !f.anulado && SITUACIONES_TALLER.includes(f.situacion))
   const ids = [...new Set(filas.map((f) => f.trabajo_id))]
   if (ids.length === 0) return []
-  // Los trabajos de taller, enteros. D-T2 = C: de los trabajos «en el centro», solo los equipos que de verdad han salido del
-  // cliente (SITUACIONES_TALLER_CENTRO); su «terminado» no es una entrega pendiente de taller.
+  // Los trabajos de taller, enteros. D-T2 = C: de los trabajos «en el centro», solo los equipos que de verdad han entrado en el
+  // taller (recibido_en, BD-16); ver SITUACIONES_TALLER_CENTRO.
   const [progreso, donde] = await Promise.all([
     cliente.from('v_trabajos_progreso').select('trabajo_id, plan_id, estado, nivel_detalle').in('trabajo_id', ids).then(comprobar),
     cliente.from('trabajos').select('id, donde_se_hace').in('id', ids).then(comprobar),
   ]) as [{ trabajo_id: number; plan_id: string | null; estado: string; nivel_detalle: NivelDetalle }[], { id: number; donde_se_hace: string }[]]
   const dondeDe = new Map((donde ?? []).map((t) => [Number(t.id), t.donde_se_hace]))
   const enCentro = (id: number) => dondeDe.get(id) === 'CENTRO'
-  const vale = (f: FilaBD) => dondeDe.get(f.trabajo_id) === 'TALLER' || (enCentro(f.trabajo_id) && SITUACIONES_TALLER_CENTRO.includes(f.situacion))
+  const recibidas = await recibidasEnTaller(cliente,
+    filas.filter((f) => enCentro(f.trabajo_id) && SITUACIONES_TALLER_CENTRO.includes(f.situacion)).map((f) => f.id))
+  const vale = (f: FilaBD) => dondeDe.get(f.trabajo_id) === 'TALLER'
+    || (enCentro(f.trabajo_id) && SITUACIONES_TALLER_CENTRO.includes(f.situacion) && recibidas.has(f.id))
   const conFilas = new Set(filas.filter(vale).map((f) => f.trabajo_id))
   const abiertos = (progreso ?? []).filter((p) => p.estado === 'ABIERTO' && conFilas.has(p.trabajo_id))
   // #403: un trabajo puede no tener plan. Solo se piden los planes que existen (nunca un `in` con vacíos).

@@ -252,6 +252,7 @@ function ResumenYBotones({ t, extra = null }: { t: TrabajoTaller; extra?: ReactN
   return (
     <>
     <p className="resumen-taller">
+      {t.enCentro && <Insignia tono="info">Trabajo «en el centro»: estos equipos están en el taller</Insignia>}
       {t.porHacer > 0 ? <Insignia tono="aviso">{t.porHacer} por terminar</Insignia> : <Insignia tono="ok">Todo terminado</Insignia>}
       {t.terminados > 0 && <Insignia tono="neutra">{t.terminados === 1 ? "1 terminado" : `${t.terminados} terminados`}, por entregar</Insignia>}
       {extra}

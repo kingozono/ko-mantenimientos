@@ -37,14 +37,46 @@ describe('Taller', () => {
     expect(trabajo(62)).toHaveTextContent('Cliente ficticio 9001 · Centro ficticio 02')
   })
 
-  it('solo trabajos del taller: de dos abiertos, el que se hace en el centro no sale', async () => {
+  it('D-T2 = C: un trabajo «en el centro» sale en el taller solo con los equipos RECIBIDOS en él (recibido_en, BD-16)', async () => {
     const tablas = tablasTaller()
     tablas.trabajo_equipos = tablas.trabajo_equipos.filter((f) => f.trabajo_id === 61 || f.trabajo_id === 65)
-    const t = await cargarTaller(clienteFalso({ tablas }).cliente)
+    const en65 = (id: number, situacion: string, recibido_en: string | null) => ({ id, trabajo_id: 65, equipo_id: 900 + id, cantidad: 1, situacion,
+      actualizado_por: null, anulado: false, recibido_en, equipos: { modelo: 'Matainsectos ficticio E', numero_serie: `FIC-0${900 + id}` } })
+    // Terminado allí o aún en el cliente: no sale.
+    let t = await cargarTaller(clienteFalso({ tablas }).cliente)
     expect(t.map((x) => x.trabajo_id)).toEqual([61])
-    // Si el de 61 también pasara a hacerse en el centro, el taller queda vacío.
-    tablas.trabajos.find((x) => x.id === 61)!.donde_se_hace = 'CENTRO'
-    expect(await cargarTaller(clienteFalso({ tablas }).cliente)).toEqual([])
+    expect(t[0].enCentro).toBe(false)
+    // Codex P1-1: a medias, en el taller o terminado SIN haber entrado en el taller (sigue en el cliente): no sale.
+    // Codex P1-2: recogido (de camino) tampoco: su llegada no se puede registrar hasta BD-16, así que no se ofrece «Recibir».
+    tablas.trabajo_equipos.push(en65(31, 'PARCIAL', null), en65(32, 'RECOGIDO', null), en65(33, 'EN_TALLER', null), en65(34, 'TERMINADO', null))
+    t = await cargarTaller(clienteFalso({ tablas }).cliente)
+    expect(t.map((x) => x.trabajo_id)).toEqual([61])
+    // Recibidos en el taller sin cambiar el trabajo: salen, con su marca; el terminado recibido queda por entregar.
+    tablas.trabajo_equipos.push(en65(35, 'PARCIAL', '2026-12-16T09:00:00Z'), en65(36, 'TERMINADO', '2026-12-16T09:00:00Z'))
+    t = await cargarTaller(clienteFalso({ tablas }).cliente)
+    const t65 = t.find((x) => x.trabajo_id === 65)!
+    expect(t65).toMatchObject({ enCentro: true, porHacer: 1, terminados: 1 })
+    expect(t65.filas.map((f) => f.id)).toEqual([35, 36])
+  })
+
+  it('D-T2 = C sin BD-16 (no existe recibido_en): ningún equipo de un trabajo del centro está en el taller; los de taller, igual', async () => {
+    const tablas = tablasTaller()
+    tablas.trabajo_equipos.push({ id: 31, trabajo_id: 65, equipo_id: 911, cantidad: 1, situacion: 'EN_TALLER', actualizado_por: null, anulado: false,
+      equipos: { modelo: 'Matainsectos ficticio E', numero_serie: 'FIC-0911' } })
+    const t = await cargarTaller(clienteFalso({ tablas, sinColumna: { tabla: 'trabajo_equipos', columna: 'recibido_en' } }).cliente)
+    expect(t.map((x) => x.trabajo_id)).not.toContain(65)
+    expect(t.map((x) => x.trabajo_id)).toContain(61)
+  })
+
+  it('D-T2 = C: en pantalla, el trabajo «en el centro» lleva su marca y no ofrece «Recibir en taller»', async () => {
+    const tablas = tablasTaller()
+    tablas.trabajo_equipos.push({ id: 31, trabajo_id: 65, equipo_id: 911, cantidad: 1, situacion: 'EN_TALLER', actualizado_por: null, anulado: false,
+      recibido_en: '2026-12-16T09:00:00Z', equipos: { modelo: 'Matainsectos ficticio E', numero_serie: 'FIC-0911' } })
+    montar({ tablas })
+    const t = await screen.findByRole('article', { name: 'Trabajo 65' })
+    expect(t).toHaveTextContent('Trabajo «en el centro»: estos equipos están en el taller')
+    expect(within(t).queryByRole('link', { name: /Recibir en taller/ })).toBeNull()
+    expect(await screen.findByRole('article', { name: 'Trabajo 61' })).not.toHaveTextContent('Trabajo «en el centro»')
   })
 
   it('terminar uno y dejar otro pendiente: entran en la cola sin cobertura', async () => {

@@ -11,7 +11,7 @@ import { consultaFalsa } from '../pruebas/consultaFalsa'
 import { tablasAvisos } from '../pruebas/avisosFicticios'
 import { tablasPaneles } from '../pruebas/panelesFicticios'
 import { tablasFicha } from '../pruebas/fichaFicticia'
-import { CATALOGO_TIPOS, argsAbrir, huellaNuevoTrabajo, nivelDetalle, tipoDisponible, validarNuevoTrabajo } from '../lib/nuevoTrabajo'
+import { argsAbrir, avisosTipo, huellaNuevoTrabajo, nivelDetalle, tipoPorCodigo, validarNuevoTrabajo } from '../lib/nuevoTrabajo'
 
 const configOk = { ok: true as const, url: 'https://ejemplo.supabase.co', clave: 'sb_publishable_ficticia' }
 const YO = '00000000-0000-4000-8000-000000000001'
@@ -57,17 +57,40 @@ describe('Nuevo trabajo (PC-J)', () => {
   beforeEach(() => { vi.stubGlobal('matchMedia', (q: string) => ({ matches: q.includes('1024'), media: q, addEventListener() {}, removeEventListener() {} })) })
   afterEach(() => { vi.unstubAllGlobals(); try { localStorage.clear() } catch { /* nada */ } })
 
-  it('validación y argumentos: solo MTO y REP con plan; alcance por cantidad, sin equipos, origen OFICINA', () => {
+  it('PC-T · validación y argumentos según las reglas del catálogo (plan, centro o nada); origen OFICINA', () => {
     expect(validarNuevoTrabajo({})).toBe('Elige el tipo de trabajo.')
-    expect(validarNuevoTrabajo({ codigo: 'REM', plan_id: '9001-01-01', cantidad: 1 })).toMatch(/Asistencia remota aún no se puede abrir \(pendiente de la base de datos\)/)
-    expect(validarNuevoTrabajo({ codigo: 'REP' })).toBe('Elige el plan.')
+    expect(validarNuevoTrabajo({ codigo: 'MTO', plan_id: null, cantidad: 1 })).toBe('Elige el plan.')
+    expect(validarNuevoTrabajo({ codigo: 'REP', plan_id: null, cantidad: 1 })).toBe('Elige el plan o, sin plan, el cliente y el centro.')
+    expect(validarNuevoTrabajo({ codigo: 'MTP', plan_id: null, cantidad: 1 })).toBe('Elige el cliente y el centro.')
+    expect(validarNuevoTrabajo({ codigo: 'MTP', plan_id: '9001-01-01', cantidad: 1 })).toBe('Mantenimiento puntual no lleva plan.')
     expect(validarNuevoTrabajo({ codigo: 'REP', plan_id: '9001-01-01', cantidad: 0 })).toMatch(/cuántos equipos/)
     expect(validarNuevoTrabajo({ codigo: 'REP', plan_id: '9001-01-01', cantidad: 2, descripcion: '' })).toBeNull()
+    expect(validarNuevoTrabajo({ codigo: 'INC', plan_id: null, centro_id: 2, cantidad: 1, descripcion: '' })).toBeNull()
+    expect(validarNuevoTrabajo({ codigo: 'FAB', plan_id: null, cantidad: 1, descripcion: '' })).toBeNull()
+    // La regla que manda es la leída: un tipo desactivado en el catálogo no se abre.
+    expect(validarNuevoTrabajo({ codigo: 'INC', plan_id: '9001-01-01', cantidad: 1 }, { ...tipoPorCodigo('INC')!, activo: false })).toBe('Incidencia no está habilitado.')
     expect(argsAbrir('k', YO, { plan_id: '9001-01-01', codigo: 'MTO', cantidad: 3, descripcion: '  ' })).toEqual({
       p_clave: 'k', p_plan_id: '9001-01-01', p_tipo: 'MANTENIMIENTO', p_nivel_detalle: 'CANTIDAD', p_cantidad: 3,
-      p_descripcion: null, p_equipos: [], p_autor: YO, p_origen: 'OFICINA' })
+      p_descripcion: null, p_equipos: [], p_autor: YO, p_origen: 'OFICINA', p_centro_id: null })
     expect(argsAbrir('k', YO, { plan_id: '9001-01-01', codigo: 'REP', cantidad: 1, descripcion: 'x' }).p_tipo).toBe('REPARACION')
-    expect(CATALOGO_TIPOS.filter((t) => tipoDisponible(t.codigo)).map((t) => t.codigo)).toEqual(['MTO', 'REP'])
+    expect(argsAbrir('k', YO, { plan_id: null, centro_id: 2, codigo: 'INC', cantidad: 1, descripcion: '' })).toMatchObject({ p_plan_id: null, p_tipo: 'INC', p_centro_id: 2 })
+    expect(argsAbrir('k', YO, { plan_id: null, codigo: 'INT', cantidad: 1, descripcion: '' })).toMatchObject({ p_plan_id: null, p_tipo: 'INT', p_centro_id: null })
+    // Con plan, el centro no se manda aunque venga (lo pone la base de datos desde el plan).
+    expect(argsAbrir('k', YO, { plan_id: '9001-01-01', centro_id: 2, codigo: 'REP', cantidad: 1, descripcion: '' }).p_centro_id).toBeNull()
+    // Huella: con plan, como antes; sin plan, lleva el centro.
+    expect(huellaNuevoTrabajo({ plan_id: '9001-01-01', codigo: 'REP', cantidad: 1, descripcion: '' })).toBe(JSON.stringify(['REP', '9001-01-01', 1, '']))
+    expect(huellaNuevoTrabajo({ plan_id: null, centro_id: 2, codigo: 'INC', cantidad: 1, descripcion: '' }))
+      .not.toBe(huellaNuevoTrabajo({ plan_id: null, centro_id: 1, codigo: 'INC', cantidad: 1, descripcion: '' }))
+  })
+
+  it('PC-T · lo que la base aún no hace se dice por tipo (sin bloquear)', () => {
+    const a = (c: string, conPlan: boolean) => avisosTipo(tipoPorCodigo(c)!, conPlan).join(' | ')
+    expect(a('MTO', true)).toBe('')
+    expect(a('REP', true)).toBe('')
+    expect(a('REP', false)).toMatch(/Una reparación sin plan aún no lleva pedido.*queda «en el taller»/)
+    expect(a('INS', true)).toMatch(/registrar su resultado y cerrarlo aún no están.*Llevará pedido/)
+    expect(a('INC', true)).not.toMatch(/pedido/)
+    expect(a('FAB', false)).toMatch(/Sin cliente ni centro/)
   })
 
   it.each(['oficina', 'administracion'])('%s: el botón está en el Panel y en Trabajos abiertos y lleva al formulario', async (rol) => {
@@ -81,9 +104,10 @@ describe('Nuevo trabajo (PC-J)', () => {
     expect(screen.getByLabelText('ruta')).toHaveTextContent('/trabajos/nuevo')
   })
 
-  it('X12: los 13 tipos, en sus 5 grupos y con su código; MTO y REP se pueden abrir, los otros 11 dicen «pendiente de la base de datos»', async () => {
-    montar('/trabajos/nuevo')
+  it('X12 y PC-T: los 13 tipos del catálogo leído, en sus 5 grupos y con su código; ninguno dice ya «pendiente»', async () => {
+    const f = montar('/trabajos/nuevo')
     await screen.findByRole('group', { name: 'Mantenimiento' })
+    expect(f.from.mock.calls.some(([t]) => t === 'trabajo_tipos')).toBe(true)
     const grupos: [string, string[]][] = [
       ['Mantenimiento', ['MTO', 'MTP']], ['Servicio técnico', ['INC', 'DIA', 'REP', 'REM']], ['Presupuestos y estudios', ['PRE', 'EST']],
       ['Instalaciones', ['INS', 'DES']], ['Producción y trabajos internos', ['FAB', 'ALQ', 'INT']],
@@ -95,11 +119,11 @@ describe('Nuevo trabajo (PC-J)', () => {
         expect(b).toHaveAttribute('aria-pressed', 'false')
         expect(b).not.toBeDisabled()
         expect(b.querySelector('svg[data-icono-tipo]')).not.toBeNull()
-        const pendiente = !['MTO', 'REP'].includes(b.querySelector('.codigo-tipo')!.textContent!)
-        expect(b.textContent!.includes('pendiente de la base de datos')).toBe(pendiente)
+        expect(b.textContent).not.toMatch(/pendiente/)
       }
     }
     expect(document.querySelectorAll('.tarjeta-tipo')).toHaveLength(13)
+    expect(document.body.textContent).not.toMatch(/pendiente de la base de datos/)
   })
 
   it('X12: se elige con el teclado (Tab y Enter o Espacio) y el elegido lleva aria-pressed y su check', async () => {
@@ -125,42 +149,110 @@ describe('Nuevo trabajo (PC-J)', () => {
     expect(await screen.findByRole('heading', { name: 'REP · Reparación' })).toBeInTheDocument()
   })
 
-  it('reglas del catálogo en el formulario: plan obligatorio en MTO, oculto en MTP/FAB/INT; cliente y centro ocultos en FAB/INT; REM con sus campos solo visibles', async () => {
+  it('PC-T · reglas del catálogo en el formulario: plan obligatorio en MTO; MTP con cliente y centro; con o sin plan en REP; FAB, INT y ALQ sin nada; REM con sus campos que aún no se guardan', async () => {
     montar('/trabajos/nuevo')
     await screen.findByRole('group', { name: 'Mantenimiento' })
     const tarjeta = async (c: string) => { await userEvent.click(document.querySelector<HTMLButtonElement>(`.tarjeta-tipo[data-codigo="${c}"]`)!); return screen.findByRole('form', { name: 'Nuevo trabajo' }) }
     let form = await tarjeta('MTO')
     expect(within(form).getByRole('group', { name: 'Plan (obligatorio)' })).toBeInTheDocument()
-    expect(within(form).getByRole('button', { name: 'Abrir trabajo' })).toBeEnabled()
-    for (const c of ['MTP', 'FAB', 'INT']) {
-      form = await tarjeta(c)
-      expect(within(form).queryByLabelText(/Plan/)).toBeNull()
-      expect(within(form).queryByRole('group', { name: /Plan/ })).toBeNull()
-      expect(within(form).getByRole('button', { name: 'Abrir trabajo' })).toBeDisabled()
-      expect(within(form).getByRole('status')).toHaveTextContent('pendiente de la base de datos')
-    }
-    for (const c of ['FAB', 'INT']) {
-      form = await tarjeta(c)
-      expect(within(form).queryByLabelText(/Cliente o centro/)).toBeNull()
-    }
+    expect(within(form).queryByRole('group', { name: '¿Con plan?' })).toBeNull()
+    expect(within(form).getByText('Plan obligatorio.')).toBeInTheDocument()
     form = await tarjeta('MTP')
-    expect(within(form).getByLabelText(/Cliente o centro \(obligatorio\)/)).toBeDisabled()
+    expect(within(form).queryByRole('group', { name: /^Plan/ })).toBeNull()
+    expect(within(form).getByRole('group', { name: 'Cliente y centro (obligatorio)' })).toBeInTheDocument()
+    expect(within(form).getByRole('button', { name: 'Abrir trabajo' })).toBeEnabled()
+    form = await tarjeta('REP')
+    const conPlan = within(form).getByRole('group', { name: '¿Con plan?' })
+    expect(within(conPlan).getByLabelText('Con plan')).toBeChecked()
+    expect(within(form).getByRole('group', { name: 'Plan (obligatorio)' })).toBeInTheDocument()
+    await userEvent.click(within(conPlan).getByLabelText('Sin plan: elegir cliente y centro'))
+    expect(within(form).queryByRole('group', { name: 'Plan (obligatorio)' })).toBeNull()
+    expect(within(form).getByRole('group', { name: 'Cliente y centro (obligatorio)' })).toBeInTheDocument()
+    for (const c of ['FAB', 'INT', 'ALQ']) {
+      form = await tarjeta(c)
+      expect(within(form).queryByRole('group', { name: /^Plan|Cliente y centro|¿Con plan\?/ })).toBeNull()
+      expect(within(form).getByText('Sin cliente ni centro: es un trabajo de la empresa.')).toBeInTheDocument()
+      expect(within(form).getByRole('button', { name: 'Abrir trabajo' })).toBeEnabled()
+    }
     form = await tarjeta('REM')
     for (const etiqueta of ['Canal', 'Minutos (estimados o reales)', 'Resultado', 'Tratamiento económico']) {
       expect(within(form).getByLabelText(etiqueta)).toBeDisabled()
     }
-    expect(within(form).getByRole('button', { name: 'Abrir trabajo' })).toBeDisabled()
+    expect(within(form).getByText(/aún no se guardan/)).toBeInTheDocument()
     form = await tarjeta('MTO')
     expect(within(form).queryByLabelText('Canal')).toBeNull()
   })
 
-  it('X19: un tipo pendiente no simula éxito: no se puede enviar y no llama a la base', async () => {
-    const f = montar('/trabajos/nuevo?plan=9001-01-01')
-    await userEvent.click(await screen.findByRole('button', { name: /Presupuesto/ }))
+  it('PC-T · sin plan: se elige cliente y centro y se manda p_centro_id', async () => {
+    const f = montar('/trabajos/nuevo', { rpc: async (fn) => (fn === 'fn_trabajo_abrir' ? ok(701) : ok(null)) })
+    await userEvent.click(await screen.findByRole('button', { name: /Incidencia\s*INC/ }))
     const form = await formulario()
+    expect(within(form).getByRole('list', { name: 'Lo que este tipo aún no hace' })).toHaveTextContent('registrar su resultado y cerrarlo')
+    await userEvent.click(within(form).getByLabelText('Sin plan: elegir cliente y centro'))
+    expect(within(form).getByRole('list', { name: 'Lo que este tipo aún no hace' })).toHaveTextContent('queda «en el taller»')
+    await userEvent.click(within(form).getByRole('button', { name: 'Abrir trabajo' }))
+    expect(within(form).getByRole('alert')).toHaveTextContent('Elige el plan o, sin plan, el cliente y el centro.')
+    await userEvent.type(within(form).getByLabelText('Buscar cliente o centro'), 'centro ficticio 02')
+    await userEvent.click(await within(form).findByRole('button', { name: /^9001-02 · / }))
+    expect(within(form).getByText(/Cliente y centro:/)).toBeInTheDocument()
+    await userEvent.click(within(form).getByRole('button', { name: 'Abrir trabajo' }))
+    await waitFor(() => expect(screen.getByLabelText('ruta')).toHaveTextContent('/trabajos/701'))
+    expect(abrirLlamadas(f)[0]).toMatchObject({ p_plan_id: null, p_centro_id: 2, p_tipo: 'INC', p_nivel_detalle: 'CANTIDAD', p_cantidad: 1 })
+  })
+
+  it('PC-T · sin plan y respuesta perdida: al volver se repite con el MISMO centro y la misma clave', async () => {
+    let perder = true
+    const f = montar('/trabajos/nuevo', { rpc: async (fn) => {
+      if (fn !== 'fn_trabajo_abrir') return ok(null)
+      if (perder) { perder = false; return { data: null, error: { message: 'TypeError: Failed to fetch' }, status: 0 } }
+      return ok(703)
+    } })
+    await userEvent.click(await screen.findByRole('button', { name: /Diagnóstico\s*DIA/ }))
+    const form = await formulario()
+    await userEvent.click(within(form).getByLabelText('Sin plan: elegir cliente y centro'))
+    await userEvent.type(within(form).getByLabelText('Buscar cliente o centro'), 'centro ficticio 02')
+    await userEvent.click(await within(form).findByRole('button', { name: /^9001-02 · / }))
+    await userEvent.click(within(form).getByRole('button', { name: 'Abrir trabajo' }))
+    expect(await within(form).findByRole('alert')).toHaveTextContent('puede que no se haya guardado')
+    cleanup()
+    const g = montar('/trabajos/nuevo', { rpc: async (fn) => (fn === 'fn_trabajo_abrir' ? ok(703) : ok(null)) })
+    const form2 = await formulario()
+    expect(await within(form2).findByText(/Cliente y centro:/)).toBeInTheDocument()
+    expect(within(form2).getByLabelText('Sin plan: elegir cliente y centro')).toBeChecked()
+    await userEvent.click(within(form2).getByRole('button', { name: 'Comprobar y abrir' }))
+    await waitFor(() => expect(screen.getByLabelText('ruta')).toHaveTextContent('/trabajos/703'))
+    const [a1] = abrirLlamadas(f); const [a2] = abrirLlamadas(g)
+    expect(a2).toMatchObject({ p_clave: a1.p_clave, p_plan_id: null, p_centro_id: 2, p_tipo: 'DIA' })
+  })
+
+  it('PC-T · FAB sin cliente ni centro: se abre con plan y centro vacíos', async () => {
+    const f = montar('/trabajos/nuevo', { rpc: async (fn) => (fn === 'fn_trabajo_abrir' ? ok(702) : ok(null)) })
+    await userEvent.click(await screen.findByRole('button', { name: /Fabricación\s*FAB/ }))
+    const form = await formulario()
+    await userEvent.click(within(form).getByRole('button', { name: 'Abrir trabajo' }))
+    await waitFor(() => expect(screen.getByLabelText('ruta')).toHaveTextContent('/trabajos/702'))
+    expect(abrirLlamadas(f)[0]).toMatchObject({ p_plan_id: null, p_centro_id: null, p_tipo: 'FAB' })
+  })
+
+  it('PC-T · si no se puede leer el catálogo, no se ofrece ningún tipo ni se abre nada', async () => {
+    const f = clienteFalso({ sesionInicial: true, tablas: { ...tablasPaneles(), ...tablasAvisos(), trabajo_tipos: [] } as Record<string, Record<string, unknown>[]>,
+      perfil: { nombre: 'Persona ficticia', rol: 'oficina', activo: true } })
+    render(<MemoryRouter initialEntries={['/trabajos/nuevo']}><App config={configOk} cliente={f.cliente} almacen={new AlmacenMemoria()} /><Ruta /></MemoryRouter>)
+    expect(await screen.findByRole('alert')).toHaveTextContent('No se ha podido leer el catálogo de tipos de trabajo')
+    expect(document.querySelectorAll('.tarjeta-tipo')).toHaveLength(0)
+  })
+
+  it('PC-T · un tipo desactivado en el catálogo se ve «no habilitado» y no se puede abrir', async () => {
+    const tablas = { ...tablasPaneles(), ...tablasAvisos() } as Record<string, Record<string, unknown>[]>
+    tablas.trabajo_tipos.find((t) => t.codigo === 'PRE')!.activo = false
+    const f = clienteFalso({ sesionInicial: true, tablas, perfil: { nombre: 'Persona ficticia', rol: 'oficina', activo: true } })
+    render(<MemoryRouter initialEntries={['/trabajos/nuevo']}><App config={configOk} cliente={f.cliente} almacen={new AlmacenMemoria()} /><Ruta /></MemoryRouter>)
+    const pre = await screen.findByRole('button', { name: /Presupuesto\s*PRE/ })
+    expect(pre).toHaveTextContent('no habilitado')
+    await userEvent.click(pre)
+    const form = await formulario()
+    expect(within(form).getByRole('status')).toHaveTextContent('no está habilitado')
     expect(within(form).getByRole('button', { name: 'Abrir trabajo' })).toBeDisabled()
-    expect(abrirLlamadas(f)).toHaveLength(0)
-    expect(screen.getByLabelText('ruta')).toHaveTextContent('/trabajos/nuevo')
   })
 
   it('X13: al pasar a un tipo que prohíbe plan, el plan elegido no se arrastra', async () => {
@@ -226,7 +318,7 @@ describe('Nuevo trabajo (PC-J)', () => {
       borrador: { codigo: 'REP', plan_id: '9001-01-01', cantidad: 1, descripcion: '' } }))
     const f = montar('/trabajos/nuevo')
     expect(await screen.findByText(/Hay un trabajo sin confirmar/)).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: /Incidencia/ })).toBeDisabled()
+    expect(await screen.findByRole('button', { name: /Incidencia/ })).toBeDisabled()
     await userEvent.click(screen.getByRole('button', { name: 'descarta ese envío' }))
     expect(screen.queryByText(/Hay un trabajo sin confirmar/)).toBeNull()
     expect(screen.getByRole('button', { name: /Incidencia/ })).toBeEnabled()
@@ -322,7 +414,8 @@ describe('Nuevo trabajo (PC-J)', () => {
     await userEvent.click(await screen.findByRole('button', { name: /Reparación\s*REP/ }))
     const form = await formulario()
     await userEvent.click(within(form).getByRole('button', { name: 'Abrir trabajo' }))
-    expect(within(form).getByRole('alert')).toHaveTextContent('Elige el plan.')
+    // PC-T: la reparación admite plan o, sin plan, cliente y centro.
+    expect(within(form).getByRole('alert')).toHaveTextContent('Elige el plan o, sin plan, el cliente y el centro.')
     expect(abrirLlamadas(f)).toHaveLength(0)
   })
 

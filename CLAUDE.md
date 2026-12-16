@@ -5,6 +5,7 @@ KO-MTO: app web de mantenimientos (Supabase + web en Cloudflare). Lee `docs/DECI
 ## Repositorio público: cero datos reales
 
 - Nunca escribas en GitHub (código, pruebas, seed, issues, PR, comentarios, docs, mensajes de commit, logs de Actions) ningún dato real: nombres de clientes o centros, direcciones, teléfonos, emails, NIF, códigos de cliente reales, números de albarán, importes reales.
+  - **Única excepción:** la dirección pública del taller (la que publica la web de la empresa), en `app/src/lib/direccionTaller.ts`. Está aprobada por administración (15/12/2026, opción A de #482; ver «Dirección pública del taller en el repositorio» en `docs/DECISIONES.md`): no se quita por error ni se cuenta como dato real. No abre la puerta a ninguna otra dirección.
 - Las pruebas usan solo los planes ficticios `9001-xx-xx` y el seed de `supabase/seed/`.
 - Si has consultado datos reales por el conector de Supabase, lo que resulte de ellos no va al repositorio: se describe en abstracto («3 planes sin periodicidad») o se guarda en S4.
 - Prohibido subir `.xlsx`, `.xlsm`, `.csv`, volcados `.sql` con datos, `.env`. La guardia `scripts/guardia_datos.sh` lo comprueba en cada PR.
@@ -21,10 +22,11 @@ KO-MTO: app web de mantenimientos (Supabase + web en Cloudflare). Lee `docs/DECI
 
 ## Flujo (desde el 12/12/2026, hasta nuevo aviso: Claude de trabajo implementa, integra y aplica)
 
-Reparto (administración, 15/12/2026): **Claude de trabajo** (chat «SAT-KO GLOBAL») implementa, integra y aplica, y revisa él mismo los PR que solo tocan pantallas y textos (paso 4, excepción); **Claude personal** es el revisor independiente de los PR que necesitan dictamen (con revisor alternativo si contribuyó al PR, paso 2); **Gemini** hace las pruebas en la app y en el simulador. Dot (ChatGPT personal) deja de ser el revisor habitual. Codex sigue como revisor de apoyo no vinculante (`AGENTS.md`).
+Reparto (administración, 15/12/2026): **Claude de trabajo** (chat «SAT-KO GLOBAL») implementa, integra y aplica, y revisa él mismo los PR que solo tocan pantallas y textos (paso 4, excepción); **Claude personal** es el revisor independiente de los PR que necesitan dictamen (con revisor alternativo si contribuyó al PR, paso 2); **Gemini** hace las pruebas en la app (vista previa). Dot (ChatGPT personal) deja de ser el revisor habitual. Codex sigue como revisor de apoyo no vinculante (`AGENTS.md`).
 
 1. Encargo → comentario «lo coge Claude de trabajo» → rama → cambio + pruebas → PR (`Closes #n`).
 2. Esperar Actions (`guardia-datos`, `pruebas-bd`, `pruebas-app`) y, con CI en verde, dejar un comentario aparte cuya primera línea sea `Listo para revisión independiente: <SHA completo>`; después, esperar el dictamen del revisor independiente sobre el **último commit**, publicado como `Dictamen sobre <SHA completo>: APROBABLE` o `NO APROBABLE`. Cuando un PR está listo, se deja en él el encargo, el SHA completo, las comprobaciones hechas y una «Guía de prueba para Gemini».
+   - **Antes de pedirla:** repasar `docs/ANTES_DEL_DICTAMEN.md` (lista de comprobación; no añade reglas).
    - **Revisor habitual:** Claude personal (desde el 15/12/2026; antes, Dot).
    - **Revisor alternativo:** si Claude personal ha contribuido al PR (código, texto o una propuesta incorporada, más allá de señalar hallazgos), dictamina otra persona u otra sesión de IA que no haya contribuido a ese PR, designada por administración en el propio PR. Su dictamen, con el mismo formato y sobre el último commit, cuenta igual que el de Claude personal para integrar y para aplicar migraciones; ninguna otra condición cambia.
 3. Si hay P0/P1: corregir, responder al comentario, resolver la conversación y pedir de nuevo la revisión independiente del último commit. Máximo 3 vueltas; si persiste, decisión para administración en 5 líneas con las dos posturas.
@@ -33,15 +35,15 @@ Reparto (administración, 15/12/2026): **Claude de trabajo** (chat «SAT-KO GLOB
    - el revisor independiente que corresponde (Claude personal, o el alternativo si contribuyó al PR) publicó APROBABLE sobre el último commit, sin P0/P1;
    - todas las conversaciones resueltas;
    - para cualquier cambio sujeto a «aprobado», consta el permiso expreso de administración.
-   - **Excepción (administración, 15/12/2026): pantallas y textos.** Un PR cuyos archivos están todos bajo `app/src/` o `docs/` se integra sin dictamen, **salvo** si toca `docs/DECISIONES.md`, `app/src/lib/cola/` o los archivos de claves, configuración, cliente de Supabase y sesión (`app/src/lib/clave*`, `config*`, `supabase*`, `sesion*`, con sus pruebas); con pruebas en verde y vista previa publicada; el estado `dictamen` lo da por bueno solo (`.github/workflows/dictamen.yml`). Si el último dictamen del PR fue NO APROBABLE, hace falta uno nuevo sobre el último commit. Todo lo demás (`supabase/`, `.github/`, `scripts/`, este archivo, `AGENTS.md`, `SECURITY.md`, dependencias y configuración de la app) sigue necesitando el dictamen.
+   - **Excepción (administración, 15/12/2026): pantallas y textos.** Un PR cuyos archivos están todos bajo `app/src/` o `docs/` se integra sin dictamen, **salvo** si toca `docs/DECISIONES.md`, `app/src/lib/cola/`, los archivos de claves, configuración, cliente de Supabase y sesión (`app/src/lib/clave*`, `config*`, `supabase*`, `sesion*`, con sus pruebas) o lo que decide qué ve y qué puede hacer cada perfil (`app/src/lib/soloLectura*`, `escritura*`, `seguimientoAcceso*`, `app/src/rutas/`, `app/src/App.tsx`, `app/src/main.tsx` y `app/src/componentes/Guardas.tsx`, con sus pruebas; ampliación del 15/12, #481); la lista exacta es la de `RUTAS_CON_DICTAMEN` en `.github/workflows/dictamen.yml`; con pruebas en verde y vista previa publicada; el estado `dictamen` lo da por bueno solo (`.github/workflows/dictamen.yml`). Si el último dictamen del PR fue NO APROBABLE, hace falta uno nuevo sobre el último commit. Todo lo demás (`supabase/`, `.github/`, `scripts/`, este archivo, `AGENTS.md`, `SECURITY.md`, dependencias y configuración de la app) sigue necesitando el dictamen.
 5. **Claude de trabajo aplica** cada migración en producción solo con las cuatro cosas: el PR integrado en `main`, el APROBABLE del revisor independiente que corresponde sobre el último commit, el «aprobado» expreso de administración para esa migración y la copia del día confirmada. Texto idéntico al de `main`. Después pasa el asesor de seguridad y anota el resultado en el encargo. La IA no usa `ko-mantenimientos-pruebas`.
-6. **Gemini** prueba en la vista previa o en el simulador con la guía del PR y deja el resultado; no dice «validado».
+6. **Gemini** prueba en la vista previa con la guía del PR (el simulador del técnico se retiró el 14/12, #376) y deja el resultado; no dice «validado».
 7. Cierra el encargo con: qué se hizo, qué se probó y dónde, y qué falta. `docs/ESTADO.md` al día.
 
 ### Siempre con «aprobado» expreso de administración
 
 - Encargos con etiqueta `decisión` o `puerta`.
-- Cualquier cosa en producción (`ko-mantenimientos`).
+- Cualquier cosa en producción (`ko-mantenimientos`; en Supabase se llama «SAT-Kingozono» desde el 15/12, con el mismo identificador).
 - Cargar o tocar datos reales.
 - Cambios que relajen la seguridad: RLS, permisos, `SECURITY.md`, `AGENTS.md`, esta sección, `.github/workflows/`, `scripts/guardia_datos.sh`.
 - Servicios de pago, cambios de límites o permisos nuevos en cuentas.
@@ -50,7 +52,7 @@ Las pantallas (fase 2 en adelante) se integran igual, pero pasan a «Para probar
 
 ## Límites
 
-- No escribir en Velneo/Líder. Google: solo direcciones, solo al pedir una ruta.
+- No escribir en Velneo/Líder. Google: solo direcciones, y solo al pedir una ruta o cuando el técnico pulsa «Ver mapa» o «Navegar», que abren el mapa del teléfono con la dirección del centro (decisión del 15/12, 09:44).
 - Secretos solo en los paneles de secretos de GitHub, Supabase y Cloudflare; nunca en el código ni en el chat.
 - El Excel original no se modifica: se lee o se copia.
 - No decir «validado» hasta que administración lo haya probado.

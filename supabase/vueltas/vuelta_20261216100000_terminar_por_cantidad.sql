@@ -1,7 +1,11 @@
 -- Vuelta atrás de 20261216100000_terminar_por_cantidad.sql (BD-17). NO rehúsa nunca: copia las cantidades a respaldo_vuelta_100000_cantidades
 -- (se conserva), restaura fn_trabajo_terminar (12 argumentos) y fn_movil_ejecutar tal como los dejó la 200000 y quita la columna.
+-- La tabla de respaldo se crea una vez (vacía) y CADA reversión añade sus filas, conservando las anteriores (P1 de la revisión del 16/12/2026: antes, en una segunda
+-- reversión la tabla ya existía y las cantidades nuevas no se copiaban). copiado_en distingue una reversión de otra.
 create table if not exists public.respaldo_vuelta_100000_cantidades as
-  select trabajo_id, fecha, cantidad_sin_identificar, actualizado_en, now() as copiado_en from public.trabajo_terminados where cantidad_sin_identificar is not null;
+  select trabajo_id, fecha, cantidad_sin_identificar, actualizado_en, now() as copiado_en from public.trabajo_terminados where false;
+insert into public.respaldo_vuelta_100000_cantidades (trabajo_id, fecha, cantidad_sin_identificar, actualizado_en, copiado_en)
+  select trabajo_id, fecha, cantidad_sin_identificar, actualizado_en, clock_timestamp() from public.trabajo_terminados where cantidad_sin_identificar is not null;
 revoke all on public.respaldo_vuelta_100000_cantidades from public, anon, authenticated;
 alter table public.respaldo_vuelta_100000_cantidades enable row level security;
 

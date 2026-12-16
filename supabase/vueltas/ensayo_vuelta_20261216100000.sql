@@ -16,4 +16,15 @@ do $$ begin
   if exists (select 1 from information_schema.columns where table_name = 'trabajo_terminados' and column_name = 'cantidad_sin_identificar') then raise exception 'ENSAYO FALLA: la columna sigue'; end if;
   raise notice 'ENSAYO OK: la vuelta copia la cantidad (7) a respaldo y no borra el cierre';
 end $$;
+-- Secuencia entera (revisión del 16/12/2026): aplicar -> operar -> revertir (arriba) -> REAPLICAR -> operar -> REVERTIR otra vez.
+-- La segunda reversión no puede perder las cantidades nuevas ni las de la primera.
+\i supabase/migrations/20261216100000_terminar_por_cantidad.sql
+insert into e select 'ins', public.fn_trabajo_abrir('00000000-0000-0000-0000-0000000e3103', null, 'INS', 'SIN_CANTIDAD', null, null, '{}', '00000000-0000-0000-0000-0000000e3001', 'OFICINA', (select id from public.centros where numero = '71'));
+select public.fn_trabajo_terminar('00000000-0000-0000-0000-0000000e3104', (select v from e where n = 'ins'), p_nota => 'Instalados', p_fecha => date '2026-12-16', p_autor => '00000000-0000-0000-0000-0000000e3001', p_cantidad => 4);
+\i supabase/vueltas/vuelta_20261216100000_terminar_por_cantidad.sql
+do $$ begin
+  if (select count(*) from public.respaldo_vuelta_100000_cantidades where cantidad_sin_identificar = 4 and trabajo_id = (select v from e where n = 'ins')) <> 1 then raise exception 'ENSAYO FALLA: la segunda reversión no copió la cantidad nueva (4)'; end if;
+  if (select count(*) from public.respaldo_vuelta_100000_cantidades where cantidad_sin_identificar = 7 and trabajo_id = (select v from e where n = 'des')) <> 1 then raise exception 'ENSAYO FALLA: la segunda reversión perdió la cantidad de la primera (7)'; end if;
+  raise notice 'ENSAYO OK (secuencia): aplicar, operar, revertir, reaplicar, operar, revertir conserva las dos cantidades (7 y 4)';
+end $$;
 rollback;

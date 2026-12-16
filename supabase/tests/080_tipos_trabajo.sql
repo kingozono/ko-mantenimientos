@@ -3,7 +3,7 @@
 -- regla del catálogo, guardas de las funciones) y se comprueba que la prueba correspondiente lo detecta; todo se deshace con el rollback.
 begin;
 create extension if not exists pgtap with schema extensions;
-select plan(94);
+select plan(96);
 
 insert into auth.users (id) values
   ('00000000-0000-0000-0000-0000000080a0'), ('00000000-0000-0000-0000-0000000080a1'),
@@ -170,6 +170,17 @@ select throws_ok($$ insert into public.trabajos (plan_id, tipo) values ('9001-80
   '44. el insert directo de un segundo mantenimiento abierto también choca');
 select lives_ok($$ insert into public.trabajos (plan_id, tipo) values ('9001-80-02', 'REPARACION'), ('9001-80-02', 'REPARACION') $$,
   '45. y el insert directo de dos reparaciones abiertas, no');
+-- C-054 parte B: el rechazo sale con el código 23505 (la app lo reconoce) y no deja rastro que impida reintentar.
+select throws_ok($$ select public.fn_trabajo_abrir('00000000-0000-0000-0000-000000800049'::uuid, '9001-80-01', 'MTO', 'SIN_CANTIDAD', null, null, '{}',
+    '00000000-0000-0000-0000-0000000080a1'::uuid, 'OFICINA') $$, '23505', 'Este plan ya tiene abierto un mantenimiento (trabajos_uno_abierto_idx)',
+  '45b. el segundo MTO abierto por fn_trabajo_abrir sale con SQLSTATE 23505 y el mensaje propio');
+update public.trabajos set estado = 'CERRADO', cerrado_en = now() where plan_id = '9001-80-01' and tipo = 'MANTENIMIENTO' and estado = 'ABIERTO';
+select pg_temp.como('00000000-0000-0000-0000-0000000080a1'); set local role authenticated;
+insert into r values ('a_mto_reintento', pg_temp.abrir('0041', '9001-80-01', 'MTO'));
+reset role;
+select ok((select v from r where n = 'a_mto_reintento') like 'ok:%'
+          and (select count(*) from public.trabajos where plan_id = '9001-80-01' and tipo = 'MANTENIMIENTO' and estado = 'ABIERTO') = 1,
+  '45c. la clave rechazada (0041) se reintenta cuando el MTO se cierra: el rechazo no dejó evento, y queda un solo MTO abierto');
 
 -- ===================== 4. Reintentos, roles y permisos de fn_trabajo_abrir =====================
 select pg_temp.cerrar_todo();

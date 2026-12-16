@@ -159,14 +159,14 @@ describe('Preparar pedidos', () => {
     const { f } = montar('/pedidos/preparar?planes=9001-01-01,9001-02-01')
     const p2 = await pedido('9001-02-01')
     await userEvent.click(screen.getByRole('button', { name: /Abrir trabajos/ }))
-    expect(await screen.findByRole('alert')).toHaveTextContent('9001-02-01, línea 1: la cantidad tiene que ser mayor que 0')
+    await waitFor(() => expect(screen.getByRole('alert')).toHaveTextContent('9001-02-01, línea 1: la cantidad tiene que ser mayor que 0'))
     await userEvent.type(within(p2).getByLabelText('Cantidad, línea 1'), '1')
     await userEvent.click(within(p2).getByRole('button', { name: 'Añadir línea' }))
     await userEvent.click(screen.getByRole('button', { name: /Abrir trabajos/ }))
-    expect(await screen.findByRole('alert')).toHaveTextContent('9001-02-01, línea 2: falta la referencia del artículo.')
+    await waitFor(() => expect(screen.getByRole('alert')).toHaveTextContent('9001-02-01, línea 2: falta la referencia del artículo.'))
     await userEvent.type(within(p2).getByLabelText('Referencia, línea 2'), 'FIC-MTO-C')
     await userEvent.click(screen.getByRole('button', { name: /Abrir trabajos/ }))
-    expect(await screen.findByRole('alert')).toHaveTextContent('9001-02-01, línea 2: falta el precio unitario')
+    await waitFor(() => expect(screen.getByRole('alert')).toHaveTextContent('9001-02-01, línea 2: falta el precio unitario'))
     within(p2).getAllByRole('button', { name: /^Quitar la línea/ }).at(-1)!.click()
     await waitFor(() => expect(within(p2).queryByLabelText('Referencia, línea 2')).toBeNull())
     await userEvent.click(within(p2).getByRole('button', { name: 'Quitar este plan' }))
@@ -213,7 +213,7 @@ describe('Preparar pedidos', () => {
     montar('/pedidos/preparar?planes=9001-01-01', { rpc: rpcBase(async () => ({ data: null, error: { message: msg, code: 'P0001' }, status: 400 })) })
     await pedido('9001-01-01')
     await userEvent.click(screen.getByRole('button', { name: /Abrir trabajos/ }))
-    expect(await screen.findByRole('alert')).toHaveTextContent(msg)
+    await waitFor(() => expect(screen.getByRole('alert')).toHaveTextContent(msg))
     expect(descargas).toHaveLength(0)
   })
 
@@ -229,7 +229,7 @@ describe('Preparar pedidos', () => {
     await userEvent.clear(within(p1).getByLabelText('Precio neto unitario, línea 1'))
     await userEvent.type(within(p1).getByLabelText('Precio neto unitario, línea 1'), '50')
     await userEvent.click(screen.getByRole('button', { name: /Abrir trabajos/ }))
-    expect(await screen.findByRole('alert')).toHaveTextContent('puede que no se haya guardado')
+    await waitFor(() => expect(screen.getByRole('alert')).toHaveTextContent('puede que no se haya guardado'))
     cleanup()
 
     const { f } = montar('/pedidos/preparar?planes=9001-01-01', { rpc: rpcBD(false) })
@@ -254,7 +254,7 @@ describe('Preparar: vigencia del fichero devuelto', () => {
     }) })
     await pedido('9001-01-01')
     await userEvent.click(screen.getByRole('button', { name: /Abrir trabajos/ }))
-    expect(await screen.findByRole('alert')).toHaveTextContent('puede que no se haya guardado')
+    await waitFor(() => expect(screen.getByRole('alert')).toHaveTextContent('puede que no se haya guardado'))
     ;(tablas.pedidos_ficheros as Record<string, unknown>[]).find((x) => x.id === 3)!.estado = 'IMPORTADO_LIDER'   // otra sesión
     await userEvent.click(screen.getByRole('button', { name: 'Comprobar y generar' }))
     expect(await screen.findByText(/se ha generado PEDIDOS_KO-MTO_20261202_00003.txt/)).toBeInTheDocument()
@@ -281,7 +281,7 @@ describe('Ficheros sustituidos', () => {
     // Al pedir la descarga se vuelve a leer la vista: si ya no es importable, no se descarga.
     tablas.v_pedidos_ficheros_importables[1] = { fichero_id: 3, importable: false, motivo: 'CON_AVISOS', sustituido_por_id: null, sustituido_por: null }
     await userEvent.click(within(f3).getByRole('button', { name: 'Descargar para importar' }))
-    expect(await within(f3).findByRole('alert')).toHaveTextContent('Tiene avisos de cambios posteriores: no vale para importar.')
+    await waitFor(() => expect(within(f3).getByRole('alert')).toHaveTextContent('Tiene avisos de cambios posteriores: no vale para importar.'))
     expect(descargas).toHaveLength(0)
   })
 
@@ -314,7 +314,7 @@ describe('Ficheros sustituidos', () => {
     ;(tablas.pedidos_ficheros as Record<string, unknown>[]).push({ id: 7, nombre_fichero: 'PEDIDOS_KO-MTO_20261201_00007.txt',
       trabajo_ids: [71], estado: 'IMPORTADO_LIDER', generado_en: '2026-12-01T12:00:00Z', importado_en: '2026-12-01T13:00:00Z', contenido: CONTENIDO_HEX })
     await userEvent.click(within(viejo).getByRole('button', { name: 'Descargar para importar' }))
-    expect(await within(viejo).findByRole('alert')).toHaveTextContent('Sustituido por PEDIDOS_KO-MTO_20261201_00007.txt: no lo importes.')
+    await waitFor(() => expect(within(viejo).getByRole('alert')).toHaveTextContent('Sustituido por PEDIDOS_KO-MTO_20261201_00007.txt: no lo importes.'))
     expect(descargas).toHaveLength(0)
     await waitFor(() => expect(screen.getByRole('listitem', { name: 'Fichero PEDIDOS_KO-MTO_20261130_00002.txt' }))
       .toHaveTextContent('Sustituido, no importar'))
@@ -409,7 +409,7 @@ describe('Ficheros de pedidos', () => {
     const f2 = await screen.findByRole('listitem', { name: 'Fichero PEDIDOS_KO-MTO_20261130_00002.txt' })
     ;(tablas.pedidos_ficheros as Record<string, unknown>[]).find((x) => x.id === 2)!.estado = 'ANULADO'   // otra sesión
     await userEvent.click(within(f2).getByRole('button', { name: 'Descargar para importar' }))
-    expect(await within(f2).findByRole('alert')).toHaveTextContent('El fichero ya está retirado: no vale para importar.')
+    await waitFor(() => expect(within(f2).getByRole('alert')).toHaveTextContent('El fichero ya está retirado: no vale para importar.'))
     expect(descargas).toHaveLength(0)
     await waitFor(() => expect(within(screen.getByRole('listitem', { name: 'Fichero PEDIDOS_KO-MTO_20261130_00002.txt' })).getByText('Retirado')).toBeInTheDocument())
   })
@@ -527,7 +527,7 @@ describe('Ficheros de pedidos', () => {
       expect(screen.queryByLabelText('Precio neto unitario, línea 1')).not.toBeInTheDocument()
       expect(screen.queryByRole('button', { name: 'Generar pedido y TXT' })).not.toBeInTheDocument()
       await userEvent.click(screen.getByRole('button', { name: 'Guardar borrador' }))
-      expect(await screen.findByRole('status')).toHaveTextContent('Borrador guardado')
+      await waitFor(() => expect(screen.getByRole('status')).toHaveTextContent('Borrador guardado'))
       const g = llamadas(f, 'fn_pedido_borrador_guardar')
       expect(g[0].a.p_lineas).toEqual([
         { referencia: 'ART-1', descripcion: 'Servicio ficticio', cantidad_centesimas: 200, pvp_centimos: null },
@@ -566,9 +566,9 @@ describe('Ficheros de pedidos', () => {
       ])
       await waitFor(() => expect(screen.getByRole('button', { name: 'Generar pedido y TXT' })).toBeEnabled())
       await userEvent.click(screen.getByRole('button', { name: 'Generar pedido y TXT' }))
-      expect(await screen.findByRole('alert')).toHaveTextContent('Sin conexión')
+      await waitFor(() => expect(screen.getByRole('alert')).toHaveTextContent('Sin conexión'))
       await userEvent.click(screen.getByRole('button', { name: 'Generar pedido y TXT' }))
-      expect(await screen.findByRole('status')).toHaveTextContent('Pedido y TXT generados')
+      await waitFor(() => expect(screen.getByRole('status')).toHaveTextContent('Pedido y TXT generados'))
       const gen = llamadas(f, 'fn_pedido_borrador_generar')
       expect(gen).toHaveLength(2)
       expect(gen[1].a.p_clave).toBe(gen[0].a.p_clave)
@@ -585,7 +585,7 @@ describe('Ficheros de pedidos', () => {
       } })
       await userEvent.type(await screen.findByLabelText('Cantidad, línea 1'), '0')
       await userEvent.click(screen.getByRole('button', { name: 'Guardar borrador' }))
-      expect(await screen.findByRole('alert')).toHaveTextContent('El borrador ha cambiado')
+      await waitFor(() => expect(screen.getByRole('alert')).toHaveTextContent('El borrador ha cambiado'))
       await userEvent.click(screen.getByRole('button', { name: /Volver a cargar/ }))
       await waitFor(() => expect(llamadas(f, 'fn_pedido_borrador_abrir')).toHaveLength(2))
       await waitFor(() => expect(screen.queryByRole('alert')).not.toBeInTheDocument())

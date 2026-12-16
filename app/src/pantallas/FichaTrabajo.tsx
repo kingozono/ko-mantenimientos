@@ -10,12 +10,16 @@ import { TituloSeccion } from '../componentes/ui/Seccion'
 import { fechaHora, nombreEvento } from '../lib/ficha'
 import { accionesFicha, cargarFichaTrabajo, idDeRuta, lineasEquiposTrabajo, type FichaTrabajo as Ficha } from '../lib/fichaTrabajo'
 import { useSesion } from '../lib/sesion'
+import { CATALOGO_TIPOS } from '../lib/nuevoTrabajo'
+import { TerminarTrabajo } from '../componentes/TerminarTrabajo'
+import { seTerminaAqui } from '../lib/terminarTrabajo'
 import { codigoTrabajo } from '../lib/trabajoCodigo'
 import { TEXTO_DONDE_SE_HACE } from '../lib/trabajoEquipos'
 
 type Carga = { tipo: 'cargando' } | { tipo: 'error'; mensaje: string } | { tipo: 'no' } | { tipo: 'ok'; ficha: Ficha }
 
-const TIPO: Record<string, string> = { MANTENIMIENTO: 'Mantenimiento', REPARACION: 'Reparación' }
+const TIPO: Record<string, string> = { MANTENIMIENTO: 'Mantenimiento', REPARACION: 'Reparación',
+  ...Object.fromEntries(CATALOGO_TIPOS.map((c) => [c.codigo, c.nombre])) }
 const ESTADO = { ABIERTO: { texto: 'Abierto', tono: 'info' }, CERRADO: { texto: 'Cerrado', tono: 'ok' }, ANULADO: { texto: 'Anulado', tono: 'neutra' } } as const
 const fecha = (iso: string) => new Date(iso).toLocaleDateString('es-ES', { day: '2-digit', month: '2-digit', year: 'numeric', timeZone: 'Europe/Madrid' })
 
@@ -25,6 +29,8 @@ export function FichaTrabajo({ cliente }: { cliente: SupabaseClient }) {
   const rol = sesion.tipo === 'dentro' ? sesion.perfil.rol : ''
   const id = idDeRuta(trabajoId)
   const [carga, setCarga] = useState<Carga>({ tipo: 'cargando' })
+  /** Se vuelve a leer tras terminar el trabajo. */
+  const [vez, setVez] = useState(0)
   useEffect(() => {
     if (id === null) { setCarga({ tipo: 'no' }); return }
     let vivo = true
@@ -33,7 +39,7 @@ export function FichaTrabajo({ cliente }: { cliente: SupabaseClient }) {
       .then((ficha) => vivo && setCarga(ficha ? { tipo: 'ok', ficha } : { tipo: 'no' }))
       .catch((e: Error) => vivo && setCarga({ tipo: 'error', mensaje: e.message }))
     return () => { vivo = false }
-  }, [cliente, id])
+  }, [cliente, id, vez])
 
   const volver = <p className="suave"><Link to="/trabajos">← Trabajos abiertos</Link></p>
   if (carga.tipo === 'cargando') return <section className="ficha-trabajo">{volver}<p className="suave">Cargando…</p></section>
@@ -85,6 +91,11 @@ export function FichaTrabajo({ cliente }: { cliente: SupabaseClient }) {
             </p>
           </>
         )}
+
+      {abierto && seTerminaAqui(t.tipo) && sesion.tipo === 'dentro' && (
+        <TerminarTrabajo cliente={cliente} usuarioId={sesion.perfil.id} trabajoId={t.id} tipo={t.tipo} centroId={t.centro_id}
+          marcaCargo={rol !== 'tecnico'} alTerminar={() => setVez((n) => n + 1)} />
+      )}
 
       <h2>Cronología</h2>
       {!eventos ? <p className="suave">No se ha podido leer la cronología.</p>

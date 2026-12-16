@@ -118,9 +118,9 @@ def sesion(uid, como_cliente=True):
     return con, cur, pid
 
 
-def abrir(plan, clave):
-    return ("select public.fn_trabajo_abrir(%s::uuid, %s, 'REPARACION', 'IDENTIFICADOS', null, null, '{}'::bigint[], null, 'OFICINA')",
-            (clave, plan))
+def abrir(plan, clave, tipo="REPARACION"):
+    return ("select public.fn_trabajo_abrir(%s::uuid, %s, %s, 'IDENTIFICADOS', null, null, '{}'::bigint[], null, 'OFICINA')",
+            (clave, plan, tipo))
 
 
 def enviar(plan, clave):
@@ -241,13 +241,33 @@ def main():
     a, b, espero = duelo(abrir(plan_a, ka), abrir(plan_b, kb), uid, esperar=False)
     comprobar("E3 claves distintas: B NO espera a A", not espero and b[0] == "ok", f"B={b}")
 
-    # E4 · claves distintas, mismo plan: se rechaza sin crear un segundo trabajo abierto
+    # E4 · claves distintas, mismo plan, regla de 190000: un solo MTO abierto por plan; varias REP, sí
     plan = nuevo_plan()
     ka, kb = str(uuid.uuid4()), str(uuid.uuid4())
-    a, b, espero = duelo(abrir(plan, ka), abrir(plan, kb), uid, esperar=False)
-    n_trab = sql("select count(*) from public.trabajos where plan_id = %s and estado = 'ABIERTO'", (plan,))[0][0]
-    comprobar("E4 mismo plan, claves distintas: B se rechaza y queda un solo trabajo abierto", b[0] == "error" and n_trab == 1,
+    a, b, espero = duelo(abrir(plan, ka, "MTO"), abrir(plan, kb, "MTO"), uid, esperar=False)
+    n_trab = sql("select count(*) from public.trabajos where plan_id = %s and estado = 'ABIERTO' and tipo = 'MANTENIMIENTO'", (plan,))[0][0]
+    comprobar("E4 mismo plan, dos MTO con claves distintas: B se rechaza y queda un solo MTO abierto", b[0] == "error" and n_trab == 1,
               f"B={b} abiertos={n_trab}")
+    comprobar("E4 el rechazo es el índice del MTO abierto (trabajos_uno_abierto_idx), no otro error",
+              b[0] == "error" and "trabajos_uno_abierto_idx" in str(b[1]), f"B={b}")
+    plan = nuevo_plan()
+    ka, kb = str(uuid.uuid4()), str(uuid.uuid4())
+    a, b, espero = duelo(abrir(plan, ka, "REP"), abrir(plan, kb, "REP"), uid, esperar=False)
+    n_trab = sql("select count(*) from public.trabajos where plan_id = %s and estado = 'ABIERTO' and tipo = 'REPARACION'", (plan,))[0][0]
+    comprobar("E4b mismo plan, dos REP con claves distintas: las dos valen (dos averías = dos T)", b[0] == "ok" and n_trab == 2,
+              f"B={b} abiertas={n_trab}")
+    plan = nuevo_plan()
+    ka, kb = str(uuid.uuid4()), str(uuid.uuid4())
+    a, b, espero = duelo(abrir(plan, ka, "MTO"), abrir(plan, kb, "REP"), uid, esperar=False)
+    n_trab = sql("select count(*) from public.trabajos where plan_id = %s and estado = 'ABIERTO'", (plan,))[0][0]
+    comprobar("E4c mismo plan, un MTO y una REP a la vez: las dos valen", b[0] == "ok" and n_trab == 2, f"B={b} abiertos={n_trab}")
+    plan = nuevo_plan()
+    ka, kb = str(uuid.uuid4()), str(uuid.uuid4())
+    a, b, espero = duelo(abrir(plan, ka, "MTO"), abrir(plan, kb, "MTO"), uid, esperar=False)
+    kc = kb
+    sql("update public.trabajos set estado = 'CERRADO', cerrado_en = now() where plan_id = %s and tipo = 'MANTENIMIENTO'", (plan,))
+    r = ejecutar_como(uid, abrir(plan, kc, "MTO"))
+    comprobar("E4d la clave rechazada se puede reintentar al cerrarse el MTO: el rechazo no dejó evento", isinstance(r, int) or str(r).isdigit(), f"r={r}")
 
     # E5 · fn_evento_existente suelta, misma clave: B espera y luego ve el evento de A
     plan, k = nuevo_plan(), str(uuid.uuid4())

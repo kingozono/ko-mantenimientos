@@ -1,0 +1,155 @@
+// Terminar un trabajo de los tipos nuevos desde su ficha (plan de noche del 15/12, punto 4). [C-PC]
+// Llama a fn_trabajo_terminar (BD-14). Si la base aún no la tiene, lo dice y no guarda nada. Respuesta perdida: la misma clave.
+import { useEffect, useState, type FormEvent } from 'react'
+import type { SupabaseClient } from '@supabase/supabase-js'
+import { ClaveGuardado, GuardadoPendiente, esRechazoDefinitivo, textoError } from '../lib/escritura'
+import { hoyEnEspana } from '../lib/fechas'
+import {
+  equiposDelCentro, faltaFuncion, huellaTerminar, terminarTrabajo, argsTerminar, validarTerminar, type CodigoTerminar, type DatosTerminar,
+} from '../lib/terminarTrabajo'
+
+const VACIO: DatosTerminar = { nota: '', resuelto: '', conCargo: '', fecha: '', fechaEnvio: '', resultado: '', equipos: [], nuevos: [] }
+const TITULO: Record<CodigoTerminar, string> = {
+  INC: 'Terminar la incidencia', DIA: 'Terminar el diagnóstico', REM: 'Terminar la asistencia remota', INS: 'Terminar la instalación',
+  DES: 'Terminar la desinstalación', PRE: 'Presupuesto enviado', EST: 'Estudio enviado', FAB: 'Terminar la fabricación',
+  ALQ: 'Terminar el alquiler o la cesión', INT: 'Terminar el trabajo interno',
+}
+
+export function TerminarTrabajo({ cliente, usuarioId, trabajoId, tipo, centroId, alTerminar, marcaCargo = true }: {
+  cliente: SupabaseClient; usuarioId: string; trabajoId: number; tipo: CodigoTerminar; centroId: number | null; alTerminar: () => void
+  /** El cargo de una asistencia remota lo marca solo la oficina o administración (la base lo rechaza al técnico). */
+  marcaCargo?: boolean
+}) {
+  const [clave] = useState(() => new ClaveGuardado<DatosTerminar>(`ko-mto-terminar:${usuarioId}:${trabajoId}`, { bloquear: true }))
+  const pendiente = clave.pendiente()
+  const [d, setD] = useState<DatosTerminar>(pendiente ?? { ...VACIO, fecha: hoyEnEspana(), fechaEnvio: hoyEnEspana() })
+  const [sinConfirmar, setSinConfirmar] = useState(pendiente != null)
+  const [ocupado, setOcupado] = useState(false)
+  const [error, setError] = useState<string | null>(null)
+  const [noDisponible, setNoDisponible] = useState(false)
+  const [sinCantidadBD, setSinCantidadBD] = useState(false)
+  const [delCentro, setDelCentro] = useState<{ id: number; texto: string }[] | null | 'error'>(null)
+  const cambiar = (p: Partial<DatosTerminar>) => setD((x) => ({ ...x, ...p }))
+
+  useEffect(() => {
+    if (tipo !== 'DES' || centroId == null) return
+    let vivo = true
+    equiposDelCentro(cliente, centroId).then((l) => { if (vivo) setDelCentro(l ?? 'error') })
+    return () => { vivo = false }
+  }, [cliente, tipo, centroId])
+
+  async function enviar(ev: FormEvent) {
+    ev.preventDefault()
+    if (ocupado) return
+    setError(null)
+    const mal = validarTerminar(tipo, d)
+    if (mal) { setError(mal); return }
+    let k: string
+    try { k = clave.para(huellaTerminar(trabajoId, tipo, d), d) } catch (e) {
+      if (e instanceof GuardadoPendiente) { setSinConfirmar(true); setError(e.message); return }
+      throw e
+    }
+    setOcupado(true)
+    try {
+      const r = await terminarTrabajo(cliente, usuarioId, k, trabajoId, tipo, d)
+      if (!r.error) { clave.olvidar(); setSinConfirmar(false); alTerminar(); return }
+      if (faltaFuncion(r)) {
+        // BD-14 sin aplicar: no se ha guardado nada (la función no existe), así que la clave se olvida.
+        // Con cantidad, lo que falta es la firma de BD-17 (p_cantidad): se dice eso, sin bloquear las casillas.
+        clave.olvidar(); setSinConfirmar(false)
+        if ('p_cantidad' in argsTerminar('', '', trabajoId, tipo, d)) setSinCantidadBD(true)
+        else setNoDisponible(true)
+        return
+      }
+      if (esRechazoDefinitivo(r)) { clave.olvidar(); setSinConfirmar(false) } else setSinConfirmar(true)
+      setError(textoError(r))
+    } finally { setOcupado(false) }
+  }
+
+  const fijo = ocupado || sinConfirmar
+  const conNota = ['INC', 'DIA', 'REM', 'FAB', 'ALQ', 'INT'].includes(tipo)
+  return (
+    <form className="bloque terminar-trabajo" aria-label={TITULO[tipo]} onSubmit={(ev) => void enviar(ev)}>
+      <h2>{TITULO[tipo]}</h2>
+      {noDisponible && (
+        <p className="aviso-linea" role="status">Terminar este tipo de trabajo aún no está disponible en la base de datos. No se ha guardado nada.</p>
+      )}
+      {sinCantidadBD && (
+        <p className="aviso-linea" role="status">La base de datos aún no admite terminar una desinstalación por cantidad (falta la migración BD-17). No se ha guardado nada.</p>
+      )}
+      {sinConfirmar && <p className="aviso-linea" role="status">Hay un envío sin confirmar (no llegó la respuesta). Pulsa «Comprobar y terminar»: si ya se hizo, no se repetirá.</p>}
+      <fieldset className="sin-marco" disabled={fijo}>
+        {(tipo === 'INC' || tipo === 'DIA' || tipo === 'REM') && (
+          <fieldset className="campo">
+            <legend>¿Resuelto?</legend>
+            <label className="casilla"><input type="radio" name="resuelto" checked={d.resuelto === 'RESUELTO'} onChange={() => cambiar({ resuelto: 'RESUELTO' })} /> Resuelto</label>
+            <label className="casilla"><input type="radio" name="resuelto" checked={d.resuelto === 'PASA_A_OTRO'} onChange={() => cambiar({ resuelto: 'PASA_A_OTRO' })} /> Pasa a otro trabajo</label>
+          </fieldset>
+        )}
+        {tipo === 'REM' && marcaCargo && (
+          <label className="campo">Cargo
+            <select value={d.conCargo} onChange={(e) => cambiar({ conCargo: e.target.value as DatosTerminar['conCargo'] })}>
+              <option value="">Sin decidir (se marca después)</option><option value="SI">Con cargo</option><option value="NO">Sin cargo</option>
+            </select></label>
+        )}
+        {(tipo === 'INS' || tipo === 'DES') && (
+          <label className="campo">Fecha de la {tipo === 'INS' ? 'instalación' : 'desinstalación'}
+            <input type="date" value={d.fecha} onChange={(e) => cambiar({ fecha: e.target.value })} /></label>
+        )}
+        {tipo === 'DES' && (
+          <fieldset className="campo">
+            <legend>Equipos retirados</legend>
+            {centroId != null && delCentro === null ? <p className="suave pequeno">Cargando los equipos del centro…</p>
+              : centroId != null && delCentro === 'error' ? <p className="error">No se han podido leer los equipos del centro. Vuelve a abrir la ficha para intentarlo.</p>
+              : centroId == null || delCentro === null || delCentro === 'error' || delCentro.length === 0 ? (
+                // BD-17: sin equipos registrados que marcar (falta registrar la mayor parte del parque), se indica cuántos se retiran.
+                <>
+                  <p className="suave pequeno">Este centro no tiene equipos registrados en la aplicación, así que no hay ninguno que marcar.
+                    Indica cuántos se retiran: quedará constancia de la cantidad en el cierre.</p>
+                  <label className="campo">¿Cuántos equipos se retiran?
+                    <input type="number" inputMode="numeric" step={1} value={d.cantidad ?? ''}
+                      onChange={(e) => cambiar({ cantidad: e.target.value, equipos: [] })} /></label>
+                </>
+              )
+              : delCentro.map((e) => (
+                <label key={e.id} className="casilla"><input type="checkbox" checked={d.equipos.includes(e.id)}
+                  onChange={(ev) => cambiar({ equipos: ev.target.checked ? [...d.equipos, e.id] : d.equipos.filter((x) => x !== e.id) })} /> {e.texto}</label>
+              ))}
+          </fieldset>
+        )}
+        {(tipo === 'INS' || tipo === 'FAB') && (
+          <fieldset className="campo equipos-nuevos">
+            <legend>{tipo === 'INS' ? 'Equipos instalados' : 'Equipos fabricados que se quedan (opcional)'}</legend>
+            {d.nuevos.map((n, i) => (
+              <div key={i} className="fila-campos">
+                <label className="campo">Modelo<input value={n.modelo} onChange={(e) => cambiar({ nuevos: d.nuevos.map((x, j) => (j === i ? { ...x, modelo: e.target.value } : x)) })} /></label>
+                <label className="campo">Nº de serie<input value={n.numero_serie} onChange={(e) => cambiar({ nuevos: d.nuevos.map((x, j) => (j === i ? { ...x, numero_serie: e.target.value } : x)) })} /></label>
+                <button type="button" className="secundario" onClick={() => cambiar({ nuevos: d.nuevos.filter((_, j) => j !== i) })}>Quitar</button>
+              </div>
+            ))}
+            <button type="button" className="secundario" onClick={() => cambiar({ nuevos: [...d.nuevos, { modelo: '', numero_serie: '' }] })}>Añadir equipo</button>
+          </fieldset>
+        )}
+        {(tipo === 'PRE' || tipo === 'EST') && (
+          <>
+            <label className="campo">Fecha de envío<input type="date" value={d.fechaEnvio} onChange={(e) => cambiar({ fechaEnvio: e.target.value })} /></label>
+            <fieldset className="campo">
+              <legend>Resultado</legend>
+              {(['ACEPTADO', 'RECHAZADO', 'PENDIENTE'] as const).map((r) => (
+                <label key={r} className="casilla"><input type="radio" name="resultado" checked={d.resultado === r} onChange={() => cambiar({ resultado: r })} />
+                  {' '}{r === 'ACEPTADO' ? 'Aceptado' : r === 'RECHAZADO' ? 'Rechazado' : 'Pendiente (el trabajo sigue abierto)'}</label>
+              ))}
+            </fieldset>
+          </>
+        )}
+        {conNota && <label className="campo">Nota de cierre<textarea rows={3} value={d.nota} onChange={(e) => cambiar({ nota: e.target.value })} /></label>}
+      </fieldset>
+      {error && <p className="error" role="alert">{error}</p>}
+      <div className="botones">
+        <button type="submit" disabled={ocupado || noDisponible}>
+          {ocupado ? 'Guardando…' : sinConfirmar ? 'Comprobar y terminar' : (tipo === 'PRE' || tipo === 'EST') && d.resultado === 'PENDIENTE' ? 'Guardar' : 'Terminar'}
+        </button>
+      </div>
+    </form>
+  )
+}

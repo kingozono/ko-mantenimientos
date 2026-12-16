@@ -9,6 +9,8 @@ import { IntervencionEquipo } from '../componentes/ConfiguracionEquipo'
 import { useCola } from '../lib/cola/ProveedorCola'
 import { TEXTO_ESTADO, type Anotacion, type Operacion } from '../lib/cola/tipos'
 import { haceDeTecnico, useSesion, type Rol } from '../lib/sesion'
+import { seCierraEnMovil } from '../lib/cerrarTipoNuevo'
+import { EnlaceTerminar } from '../componentes/EnlaceTerminar'
 import { hoyEnEspana } from '../lib/fechas'
 import { TEXTO_SITUACION } from '../lib/recogida'
 import { POR_HACER, cargarTaller, nombreFila, resumenTaller, type FilaTaller, type TrabajoTaller } from '../lib/taller'
@@ -270,6 +272,9 @@ function TrabajoPlegable({ t, abre, alAlternar, clase, cabecera, linea, extra, c
       </h2>
       {linea ? <p className="suave">{linea}</p> : (t.cliente || t.centro) && <p className="suave">{t.cliente}{t.centro ? ` · ${t.centro}` : ''}</p>}
       <ResumenYBotones t={t} extra={extra} />
+      {clase.includes('movil') && seCierraEnMovil(t.tipo) && (
+        <p className="pequeno"><EnlaceTerminar usuarioId={usuarioId} trabajo={{ id: t.trabajo_id, tipo: t.tipo, cliente: t.cliente, centro: t.centro, plan_id: t.plan_id }} /></p>
+      )}
       {abre && (
         <ul className="filas-taller" id={`equipos-trabajo-${t.trabajo_id}`}>
           {t.filas.map((f) => (

@@ -8,11 +8,11 @@ import { TEXTO_ESTADO } from '../lib/cola/tipos'
 import { haceDeTecnico, useSesion } from '../lib/sesion'
 import { codigoTrabajo } from '../lib/trabajoCodigo'
 import { nombreDeTipo } from '../lib/tipoTrabajo'
-import { argsCierre, cargarTrabajoACerrar, seCierraEnMovil, terminarDisponible, validarCierre, type DatosCierre, type TrabajoACerrar } from '../lib/cerrarTipoNuevo'
+import { argsCierre, cargarTrabajoACerrar, esErrorDeRed, guardarInstantaneaCierre, leerInstantaneaCierre, seCierraEnMovil, terminarDisponible, validarCierre, type Capacidad, type DatosCierre, type TrabajoACerrar } from '../lib/cerrarTipoNuevo'
 import { TituloSeccion } from '../componentes/ui/Seccion'
 import { Insignia } from '../componentes/ui/Piezas'
 
-type Estado = { tipo: 'cargando' } | { tipo: 'ok'; trabajo: TrabajoACerrar } | { tipo: 'no_existe' } | { tipo: 'sin_datos'; mensaje: string }
+type Estado = { tipo: 'cargando' } | { tipo: 'ok'; trabajo: TrabajoACerrar; copia?: boolean } | { tipo: 'no_existe' } | { tipo: 'sin_datos'; mensaje: string }
 const CLASE = { PENDIENTE: 'aviso', REGISTRADA: 'ok', CONFLICTO: 'neutra', RECHAZADA: 'aviso' } as const
 
 export function CerrarTipoNuevo({ cliente }: { cliente: SupabaseClient }) {
@@ -27,7 +27,7 @@ export function CerrarTipoNuevo({ cliente }: { cliente: SupabaseClient }) {
 function Pantalla({ cliente, trabajoId, usuarioId }: { cliente: SupabaseClient; trabajoId: number; usuarioId: string }) {
   const { anotaciones, anotar } = useCola()
   const [estado, setEstado] = useState<Estado>({ tipo: 'cargando' })
-  const [disponible, setDisponible] = useState<boolean | null>(null)
+  const [disponible, setDisponible] = useState<Capacidad | null>(null)
   const [d, setD] = useState<DatosCierre>({ nota: '', resuelto: '' })
   const [error, setError] = useState<string | null>(null)
   const [ocupado, setOcupado] = useState(false)
@@ -35,10 +35,20 @@ function Pantalla({ cliente, trabajoId, usuarioId }: { cliente: SupabaseClient; 
   useEffect(() => {
     let vivo = true
     cargarTrabajoACerrar(cliente, trabajoId)
-      .then((t) => { if (vivo) setEstado(t ? { tipo: 'ok', trabajo: t } : { tipo: 'no_existe' }) })
-      .catch((e: Error) => { if (vivo) setEstado({ tipo: 'sin_datos', mensaje: String(e?.message ?? e) }) })
+      .then((t) => {
+        if (!vivo) return
+        if (t) guardarInstantaneaCierre(usuarioId, t)   // copia de lectura: abrir el cierre sin red o tras recargar en modo avión
+        setEstado(t ? { tipo: 'ok', trabajo: t } : { tipo: 'no_existe' })
+      })
+      .catch((e: Error) => {
+        if (!vivo) return
+        const m = String(e?.message ?? e)
+        // Sin red: se usa la copia guardada al ver el trabajo con cobertura (misma persona). Si no hay copia, se dice sin más.
+        const copia = esErrorDeRed(m) ? leerInstantaneaCierre(usuarioId, trabajoId) : null
+        setEstado(copia ? { tipo: 'ok', trabajo: copia, copia: true } : { tipo: 'sin_datos', mensaje: m })
+      })
     return () => { vivo = false }
-  }, [cliente, trabajoId])
+  }, [cliente, trabajoId, usuarioId])
   useEffect(() => {
     let vivo = true
     const mirar = () => { void terminarDisponible(cliente, usuarioId).then((v) => { if (vivo) setDisponible(v) }) }
@@ -52,7 +62,7 @@ function Pantalla({ cliente, trabajoId, usuarioId }: { cliente: SupabaseClient; 
   const rechazada = delTrabajo.filter((a) => a.estado === 'RECHAZADA').at(-1)
 
   if (estado.tipo === 'cargando') return <p className="suave">Cargando el trabajo…</p>
-  if (estado.tipo === 'sin_datos') return <section><h1>Terminar trabajo</h1><p className="error" role="alert">No se ha podido leer el trabajo ({estado.mensaje}). Reintenta con cobertura.</p></section>
+  if (estado.tipo === 'sin_datos') return <section><h1>Terminar trabajo</h1><p className="error" role="alert">No se ha podido leer el trabajo ({estado.mensaje}). Abre el trabajo una vez con cobertura (desde Taller, Mis trabajos o la ruta) y podrás terminarlo también sin ella.</p></section>
   if (estado.tipo === 'no_existe') return <section><h1>Terminar trabajo</h1><p>El trabajo no existe o no es tuyo: avisa a la oficina.</p></section>
   const t = estado.trabajo
   const etiqueta = `${codigoTrabajo(t.id)} · ${nombreDeTipo(t.tipo)}`
@@ -67,7 +77,7 @@ function Pantalla({ cliente, trabajoId, usuarioId }: { cliente: SupabaseClient; 
 
   async function enviar(ev: FormEvent) {
     ev.preventDefault()
-    if (ocupado || viva || !disponible) return
+    if (ocupado || viva || disponible !== 'CONFIRMADA') return
     setError(null)
     const mal = validarCierre(t.tipo, d)
     if (mal) { setError(mal); return }
@@ -78,16 +88,22 @@ function Pantalla({ cliente, trabajoId, usuarioId }: { cliente: SupabaseClient; 
   }
 
   const conResuelto = ['INC', 'DIA', 'REM'].includes(t.tipo)
-  const fijo = ocupado || !!viva || disponible !== true
+  const fijo = ocupado || !!viva || disponible !== 'CONFIRMADA'
   return (
     <section className="cerrar-tipo-nuevo">
       <TituloSeccion etiqueta="Terminar trabajo" titulo={etiqueta} />
       {(t.cliente || t.centro) && <p className="suave">{[t.cliente, t.centro].filter(Boolean).join(' · ')}</p>}
-      {disponible === false && (
+      {disponible === 'AUSENTE' && (
         <p className="aviso-linea" role="status">
           Terminar este tipo de trabajo aún no está disponible en la base de datos (llega con la próxima actualización de la base). No se ha anotado nada.
         </p>
       )}
+      {disponible === 'INDETERMINADA' && (
+        <p className="aviso-linea" role="status">
+          Ahora mismo no se puede comprobar si la base admite terminar este trabajo (sin cobertura o sin respuesta clara). No se ha anotado nada: vuelve a intentarlo con cobertura.
+        </p>
+      )}
+      {estado.copia && <p className="suave pequeno" role="status">Datos del trabajo guardados en este móvil (sin cobertura). La base decidirá al enviar.</p>}
       {viva && (
         <p role="status">Cierre anotado: <Insignia tono={CLASE[viva.estado]}>{viva.estado === 'REGISTRADA' ? 'Trabajo terminado' : TEXTO_ESTADO[viva.estado]}</Insignia></p>
       )}

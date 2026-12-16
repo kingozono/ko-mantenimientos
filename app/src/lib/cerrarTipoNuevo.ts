@@ -53,24 +53,77 @@ export async function cargarTrabajoACerrar(cliente: SupabaseClient, trabajoId: n
   return { id: Number(t.id), tipo: t.tipo, estado: t.estado, cliente: nombreCliente, centro: nombreCentro, plan_id: t.plan_id }
 }
 
-/**
- * ¿La base ya tiene fn_trabajo_terminar (BD-14 aplicada)? Se pregunta con un trabajo que no existe (id 0): si la función está, rechaza
- * con «no existe» sin guardar nada; si no está, PostgREST contesta que no la encuentra (PGRST202 / 404). Sin cobertura no se sabe:
- * vale lo que se confirmó antes en este móvil (como «No realizado»). Sin confirmación previa, no se anota.
- */
-export async function terminarDisponible(cliente: SupabaseClient, usuarioId: string): Promise<boolean> {
-  const clave = `komto:capacidad:trabajo-terminar:${usuarioId}`
-  const previa = () => { try { return localStorage.getItem(clave) === '1' } catch { return false } }
-  const guardar = (v: boolean) => { try { if (v) localStorage.setItem(clave, '1'); else localStorage.removeItem(clave) } catch { /* sin almacenamiento */ } }
-  const sinRed = (m: string) => /failed to fetch|networkerror|network request failed|load failed/i.test(m) || !navigator.onLine
+/** Error de red (sin cobertura, corte, DNS…), no una respuesta del servidor. */
+export const esErrorDeRed = (m: string) => /failed to fetch|networkerror|network request failed|load failed/i.test(m) || (typeof navigator !== 'undefined' && !navigator.onLine)
+
+// ── Capacidad: ¿la base admite terminar este tipo de trabajo desde el móvil? ──────────────────────────────────────────────────────────
+// Tres estados, no dos (P1-1 de R-0xx sobre #508):
+//  · CONFIRMADA   la base reconoció la operación `trabajo_terminar` en `fn_movil_enviar` y la función la rechazó por su propio motivo
+//                 (el trabajo 0 no existe): hay función Y la cola la admite. Solo esto habilita el formulario.
+//  · AUSENTE      la base dice expresamente que no la tiene («Operación del móvil desconocida», PGRST202, 404, 42883).
+//  · INDETERMINADA cualquier otra cosa (fallo de autorización, 503, respuesta rara, sin red sin confirmación previa): no se sabe. No se
+//                 habilita ni se guarda nada.
+// Que exista `fn_trabajo_terminar` no demuestra que `fn_movil_enviar` la despache: por eso se pregunta POR la cola, no a la función suelta.
+export type Capacidad = 'CONFIRMADA' | 'AUSENTE' | 'INDETERMINADA'
+
+/** Entorno de la base (el host de Supabase): una confirmación de otro entorno no vale. */
+const entornoActual = () => { try { return new URL(String(import.meta.env.VITE_SUPABASE_URL ?? '')).host } catch { return '' } }
+const CLAVE_CAPACIDAD = 'komto:capacidad:trabajo-terminar:v2'
+
+type Confirmacion = { usuario: string; entorno: string; confirmada_en: string }
+function confirmacionPrevia(usuarioId: string): boolean {
   try {
-    const r = await cliente.rpc('fn_trabajo_terminar', { p_clave: crypto.randomUUID(), p_trabajo_id: 0, p_autor: usuarioId, p_origen: 'MOVIL' }) as
-      { error: { code?: string; message?: string } | null; status?: number }
-    const falta = !!r.error && (r.error.code === 'PGRST202' || r.error.code === '42883' || r.status === 404 || /Could not find the function/i.test(r.error.message ?? ''))
-    if (r.error && sinRed(r.error.message ?? '')) return previa()
-    guardar(!falta)
-    return !falta
+    const c = JSON.parse(localStorage.getItem(CLAVE_CAPACIDAD) ?? 'null') as Confirmacion | null
+    return !!c && c.usuario === usuarioId && c.entorno === entornoActual()
+  } catch { return false }
+}
+function guardarConfirmacion(usuarioId: string) {
+  try { localStorage.setItem(CLAVE_CAPACIDAD, JSON.stringify({ usuario: usuarioId, entorno: entornoActual(), confirmada_en: new Date().toISOString() } satisfies Confirmacion)) } catch { /* sin almacenamiento */ }
+}
+function borrarConfirmacion() { try { localStorage.removeItem(CLAVE_CAPACIDAD) } catch { /* sin almacenamiento */ } }
+
+/** Cómo contesta la base a la sonda: lo que prueba que la operación existe, lo que prueba que no, y el resto (nada). */
+export function clasificarSonda(error: { code?: string; message?: string } | null | undefined, status?: number): Capacidad {
+  const m = error?.message ?? ''
+  if (!error) return 'INDETERMINADA' // con trabajo 0 la base siempre rechaza; un «éxito» no es normal: no se da por bueno
+  if (/Operación del móvil desconocida/i.test(m) || error.code === 'PGRST202' || error.code === '42883' || status === 404 || /Could not find the function/i.test(m)) return 'AUSENTE'
+  // Mensajes propios de fn_trabajo_terminar (BD-14): solo se llega a ellos si fn_movil_enviar ya despachó la operación.
+  if (/El trabajo (0|\?) no existe|Tu perfil no termina trabajos/i.test(m)) return 'CONFIRMADA'
+  return 'INDETERMINADA'
+}
+
+/**
+ * Pregunta a la base por `fn_movil_enviar('trabajo_terminar')` con un trabajo que no existe (id 0): rechaza sin guardar nada (la excepción
+ * deshace la operación). Solo se guarda una confirmación POSITIVA reconocida, para este usuario y este entorno; se borra si la base dice
+ * que no la tiene; ante cualquier otro error no se toca. Sin cobertura vale la confirmación previa (del mismo usuario y entorno), si existe.
+ */
+export async function terminarDisponible(cliente: SupabaseClient, usuarioId: string): Promise<Capacidad> {
+  try {
+    const r = await cliente.rpc('fn_movil_enviar', {
+      p_clave: crypto.randomUUID(), p_operacion: 'trabajo_terminar',
+      p_args: { trabajo_id: 0, nota: 'comprobación de disponibilidad' }, p_hecho_en: new Date().toISOString(),
+    }) as { error: { code?: string; message?: string } | null; status?: number }
+    if (r.error && esErrorDeRed(r.error.message ?? '')) return confirmacionPrevia(usuarioId) ? 'CONFIRMADA' : 'INDETERMINADA'
+    const c = clasificarSonda(r.error, r.status)
+    if (c === 'CONFIRMADA') guardarConfirmacion(usuarioId)
+    else if (c === 'AUSENTE') borrarConfirmacion()
+    return c
   } catch (e) {
-    return sinRed(String(e)) ? previa() : false
+    return esErrorDeRed(String(e)) && confirmacionPrevia(usuarioId) ? 'CONFIRMADA' : 'INDETERMINADA'
   }
+}
+
+// ── Abrir el cierre sin red (P1-2) ───────────────────────────────────────────────────────────────────────────────────────────────────
+// Las pantallas desde las que se llega (ruta, Taller, Mis trabajos) ya leyeron el trabajo con cobertura: guardan aquí lo mínimo para poder
+// abrir el formulario sin red o tras recargar en modo avión. Es una copia de LECTURA para pintar el formulario; la anotación sigue yendo por
+// la cola y la base decide al enviar (si el trabajo ya no está abierto, queda RECHAZADA y visible, nunca se pierde).
+const claveInstantanea = (usuarioId: string, trabajoId: number) => `komto:cierre:${usuarioId}:${trabajoId}`
+export function guardarInstantaneaCierre(usuarioId: string, t: TrabajoACerrar) {
+  try { localStorage.setItem(claveInstantanea(usuarioId, t.id), JSON.stringify({ ...t, guardada_en: new Date().toISOString() })) } catch { /* sin almacenamiento */ }
+}
+export function leerInstantaneaCierre(usuarioId: string, trabajoId: number): TrabajoACerrar | null {
+  try {
+    const t = JSON.parse(localStorage.getItem(claveInstantanea(usuarioId, trabajoId)) ?? 'null') as (TrabajoACerrar & { guardada_en?: string }) | null
+    return t && Number(t.id) === trabajoId && typeof t.tipo === 'string' ? { id: Number(t.id), tipo: t.tipo, estado: t.estado, cliente: t.cliente ?? '', centro: t.centro ?? '', plan_id: t.plan_id ?? null } : null
+  } catch { return null }
 }

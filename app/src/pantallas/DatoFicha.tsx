@@ -272,7 +272,10 @@ export function ordenarCentros(filas: Fila[], orden: OrdenCentros): Fila[] {
     return c || textoOrden(a.numero).localeCompare(textoOrden(b.numero), 'es', { numeric: true })
   })
 }
-export const telefonosCentro = (f: Fila) => [f.telefono, f.telefono_movil].map(textoOrden).filter(Boolean).join(' · ')
+export const telefonosLista = (f: Fila) => [f.telefono, f.telefono_movil].map(textoOrden).filter(Boolean)
+export const telefonosCentro = (f: Fila) => telefonosLista(f).join(' · ')
+/** P2 de R-049: el enlace tel: solo con cifras y un «+» inicial (lo que se ve no cambia). */
+export const hrefTelefono = (t: string) => `tel:${t.replace(/[^\d+]/g, '').replace(/(?!^)\+/g, '')}`
 
 /** PC-Q (13:12): en la ficha del cliente, cada centro con población, zona y teléfonos; se ordena por nombre, población o zona. */
 function CentrosCliente({ filas, alta }: { filas: Fila[]; alta: string | null }) {
@@ -304,7 +307,8 @@ function CentrosCliente({ filas, alta }: { filas: Fila[]; alta: string | null })
                 </td>
                 <td>{textoOrden(f.poblacion) || <span className="suave">—</span>}</td>
                 <td>{textoOrden(f.zona_codigo) || <span className="suave">—</span>}</td>
-                <td>{telefonosCentro(f) || <span className="suave">—</span>}</td>
+                <td>{telefonosLista(f).length === 0 ? <span className="suave">—</span>
+                  : telefonosLista(f).map((t, i) => <span key={t + i}>{i > 0 && ' · '}<a href={hrefTelefono(t)}>{t}</a></span>)}</td>
               </tr>
             ))}
           </tbody>

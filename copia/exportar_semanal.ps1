@@ -1,4 +1,4 @@
-<#
+﻿<#
 KO-MTO · Encargo #54 · Exportación semanal legible en S4 (para consultar si la app cae).
 
 Cada semana, en el servidor S4:

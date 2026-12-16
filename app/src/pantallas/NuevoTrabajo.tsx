@@ -249,8 +249,8 @@ export function NuevoTrabajo({ cliente, perfil }: { cliente: SupabaseClient; per
           return
         }
         clave.olvidar(); setSinConfirmar(false)
-        setError(textoYaAbierto(d.codigo))
-        const otro = d.plan_id ? await trabajoAbiertoDe(cliente, d.plan_id, d.codigo) : null
+        setError(textoYaAbierto())
+        const otro = d.plan_id ? await trabajoAbiertoDe(cliente, d.plan_id) : null
         if (vigente()) setYaAbierto(otro)
         return
       }

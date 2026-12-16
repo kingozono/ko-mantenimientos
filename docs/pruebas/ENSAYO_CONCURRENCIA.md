@@ -9,7 +9,10 @@ Complementa a `supabase/tests/074_cerrojo_por_clave.sql`: pgTAP solo mira el cat
 | E1 · `fn_trabajo_abrir`, misma clave | B espera a A y recibe el mismo trabajo; queda un trabajo y un evento |
 | E2 · `fn_movil_enviar`, misma clave y datos | B espera a A y recibe la misma respuesta; queda un trabajo y un evento |
 | E3 · claves distintas, planes distintos | B no espera (el cerrojo es por clave) |
-| E4 · claves distintas, mismo plan | B se rechaza y queda un solo trabajo abierto |
+| E4 · claves distintas, mismo plan, dos MTO | B se rechaza (índice `trabajos_uno_abierto_idx`) y queda un solo MTO abierto |
+| E4b · dos REP, claves distintas, mismo plan | las dos valen: dos trabajos abiertos (dos averías = dos T) |
+| E4c · un MTO y una REP a la vez, mismo plan | las dos valen |
+| E4d · reintento de la clave rechazada al cerrarse el MTO | vale: el rechazo no dejó evento |
 | E5 · `fn_evento_existente` suelta, misma clave | B espera a A y después ve su evento |
 | E6 · `fn_transporte_prever`, misma clave | B espera a A y recibe el mismo transporte; queda un transporte y un evento (transportes, #SEG) |
 | E7 · `fn_transporte_enviar`, misma clave | B espera a A y recibe el mismo resultado; un solo evento de envío, una sola entrega y el transporte en camino |

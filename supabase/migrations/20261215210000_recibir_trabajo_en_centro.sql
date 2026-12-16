@@ -310,12 +310,14 @@ begin
       raise exception 'Un trabajo de tipo % no se termina aquí: se termina con su resultado y su cierre', coalesce(v_codigo, v_t.tipo);
   end case;
 
-  -- R-067 P1-1: como el cierre de siempre (fn_trabajo_cerrar), un trabajo del taller no se cierra con equipos del trabajo sin entregar:
-  -- un INC, DIA, REM… que pasa a otro trabajo no puede dejar un equipo recogido sin ningún trabajo abierto que lo gestione.
+  -- R-067 P1-1 / R-059: no se cierra con equipos del trabajo FÍSICAMENTE fuera del cliente o sin entregar, sea cual sea donde_se_hace:
+  --   · RECOGIDO o EN_TALLER: siempre bloquea. · EN_CLIENTE (nunca recogido) y ENTREGADO: no bloquean.
+  --   · TERMINADO o PARCIAL: bloquea si el trabajo es del taller o si el equipo llegó a entrar en el taller (recibido_en, desde un trabajo del centro).
   if v_cierra then
     select coalesce(sum(te.cantidad), 0) into v_falta from public.trabajo_equipos te
-     where te.trabajo_id = p_trabajo_id and not te.anulado and te.situacion <> 'ENTREGADO'
-       and (v_t.donde_se_hace = 'TALLER' or te.situacion in ('RECOGIDO', 'EN_TALLER') or te.recibido_en is not null);
+     where te.trabajo_id = p_trabajo_id and not te.anulado
+       and (te.situacion in ('RECOGIDO', 'EN_TALLER')
+            or (te.situacion in ('PARCIAL', 'TERMINADO') and (v_t.donde_se_hace = 'TALLER' or te.recibido_en is not null)));
     if v_falta > 0 then
       raise exception 'Quedan % equipos por entregar', v_falta;
     end if;

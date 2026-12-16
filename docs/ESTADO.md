@@ -1,6 +1,6 @@
 # Estado · SAT-KO
 
-**Actualizado:** 15/12/2026 (23:55) · **Fase:** fase 2 · Piloto: primero el trabajo diario con planes; después, la app entera · Decisiones: `docs/DECISIONES.md` · Tablero: https://github.com/users/kingozono/projects/1
+**Actualizado:** 16/12/2026 (00:10) · **Fase:** fase 2 · Piloto: primero el trabajo diario con planes; después, la app entera · Decisiones: `docs/DECISIONES.md` · Tablero: https://github.com/users/kingozono/projects/1
 
 ## Cómo se trabaja (desde el 15/12)
 
@@ -8,20 +8,23 @@
 - **Proceso según riesgo:** pantallas y textos → pruebas en verde y vista previa; base de datos, permisos y producción → dictamen del revisor independiente, copia del día y «aprobado» de administración. Primero se decide, luego se encarga.
 - **Revisor independiente:** Claude personal. **Gemini:** pruebas. **Codex:** apoyo no vinculante. `CLAUDE.md` y `AGENTS.md`, al día con #474 y #481.
 
-## Hoy en `main` (15/12, hasta `0658bcb`)
+## Hoy en `main` (16/12, hasta `f8b878d`)
 
 - **PC:** «Nuevo trabajo» con el catálogo de 13 tipos (abre MTO y REP), «ya hay uno abierto», cantidad prevista del plan, canales de REM y, en Mantenimiento, los equipos del plan marcados y «Otros equipos del centro» aparte (#463, #467, #476, #479); fichas de cliente y centro (#472); la ruta sale del taller y vuelve a él (#482); aviso de posible pedido duplicado en «Preparar pedidos» (#483); «Seguimiento de hoy» y «Rutas de hoy» para Administración y Oficina (#448, #455); «Lo trae el técnico» en Recibidos (#466).
 - **Móvil:** «Siguiente parada» (#427, #428, #451); paradas canceladas (#441, #450, #452–#454); «Ver mapa» y «Navegar» (#456, #459); el técnico ordena sus paradas (#462).
 - **Base de datos:** 13 tipos de trabajo, trabajos sin plan con centro y un solo MTO abierto por plan (#473, migración 190000); transporte de equipos (#447).
 - **Método:** pantallas y textos sin dictamen; revisor independiente, Claude personal (#474, #481).
-- **Decisiones:** las del día 15/12, con las reglas de plan y centro por tipo, la prueba del campo 24 en Líder y la excepción de la dirección del taller (#478). Las de la noche, en #492.
-- **Integrado el 15/12 por la noche:** #478, #479, #481, #482, #483 y #484.
+- **Decisiones:** las del día 15/12, con las reglas de plan y centro por tipo, la prueba del campo 24 en Líder y la excepción de la dirección del taller (#478). Las de la noche (22:45–23:32) esperan en #492.
+- **Copia nocturna:** incluye ya los objetos de Storage, fotos y firmas (#470).
+- **CI:** la CLI de Supabase va con versión fija en `pruebas-bd`; se acaban los fallos de arranque por el límite de descargas (#485).
+- **Ficha del cliente:** teléfonos del centro como enlace para llamar y pruebas frágiles arregladas (#491).
+- **Integrado el 15/12 por la noche:** #470, #478, #479, #481, #482, #483, #484, #485, #491 y #494.
 
 ## Producción
 
 - **71 migraciones**, la última `20261215190000_tipos_trabajo` (15/12, 22:05). Igual que `main`. Asesor de seguridad sin avisos nuevos.
 - La base ya admite abrir los 13 tipos, pero terminarlos y facturarlos (BD-14, #487) aún no está en producción. Decisión de las 23:00: «Nuevo trabajo» abre solo **MTO, REP y MTP**, los que se pueden cerrar de verdad (PC-T, #486); los otros 10, cuando BD-14 esté aplicada.
-- Firma del cliente habilitada. Restauración #43 hecha y correcta (15/12, 14:20); la copia aún no incluye fotos ni firmas (#470).
+- Firma del cliente habilitada. Restauración #43 hecha y correcta (15/12, 14:20). La copia nocturna con fotos y firmas (#470) está en `main`; falta ver que la primera copia nocturna con ellas sale bien.
 
 ## Fichero de pedidos y Líder
 
@@ -30,23 +33,34 @@
 
 ## PR abiertos
 
-| PR | Qué | Estado |
+**Esperan dictamen del revisor independiente** (GitHub no deja integrarlos sin él):
+
+| PR | Qué | Notas |
 |---|---|---|
-| #487 | BD-14: terminar y facturar los tipos nuevos | Necesita dictamen; hay que ajustarlo a las decisiones de las 23:12 y 23:20 |
-| #486 | PC-T: «Nuevo trabajo» con los tipos que se pueden cerrar | Borrador; ajustar a MTO, REP y MTP (23:00) |
-| #488 | Pruebas 080 y ensayo E4 con la regla nueva | Necesita dictamen |
-| #491 | Teléfonos como enlace en la ficha del cliente | Borrador; pantallas |
-| #492 | Decisiones de la noche en `DECISIONES.md` | Necesita dictamen |
-| #489 | `CLAUDE.md`: nota de la excepción de la dirección del taller | Necesita dictamen; «aprobado» 22:57 |
-| #490 | Nombres de agente retirados → reparto vigente | Necesita dictamen |
-| #485 | CI: fijar la versión de la CLI de Supabase | Necesita dictamen y «aprobado» |
-| #470 | Fotos y firmas en la copia nocturna | Borrador; NO APROBABLE; lo corrige el chat de PC |
-| #381, #378, #373, #372 | Anteriores al 14/12 | Sin actividad |
+| #487 | BD-14: terminar y facturar los tipos nuevos (migración 200000) | Ajustado a las decisiones de las 23:12 y 23:20; lleva también la 210000 |
+| #495 | BD-16: transporte, D-T2 = C (recibir en el taller sin cambiar el trabajo) | Misma migración 210000 que #487: aplicarla una sola vez |
+| #493 | BD-15: al registrar un aviso se elige el tipo de trabajo | |
+| #488 | Pruebas 080 y ensayo E4 con la regla nueva | Solo pruebas |
+| #492 | Decisiones de la noche en `DECISIONES.md` | |
+| #489 | `CLAUDE.md`: nota de la excepción de la dirección del taller | «Aprobado» 22:57 |
+| #490 | Nombres de agente retirados → reparto vigente | |
+| #496 | Propuesta: `CLAUDE.md`, `AGENTS.md` y `SECURITY.md` al día | Necesita además «aprobado» punto por punto |
+
+**Pantallas en borrador** (esperan a su base de datos): #486 «Nuevo trabajo» (MTO, REP y MTP hasta BD-14), #497 aviso «listo para entregar», #498 terminar los tipos nuevos (con BD-14), #499 avisos eligiendo tipo (con BD-15).
+
+**Anteriores al 14/12, sin actividad:** #381, #378, #373, #372.
+
+## Huecos conocidos de la app con los tipos nuevos
+
+- «Preparar pedidos» no admite trabajos sin plan: el flujo va por plan (hace falta una variante por trabajo, con migración y pantalla).
+- La ruta del día solo admite paradas con plan y cinco acciones (recogida, entrega, mantenimiento en el centro, reparación y presupuesto): los tipos nuevos no salen en la ruta.
+- Recibidos, Recogidos y Entregados rotulan «Mantenimiento» todo lo que no es reparación (un DIA o una INC con equipos saldrían mal).
+- Detalle completo en los documentos del proyecto (fuera del repositorio).
 
 ## Te toca a ti (administración)
 
 1. Consultar a CEESA: versión del importador, orden real de los campos y cómo entrar en la serie 2.
-2. «Aprobado» para #485 cuando tenga dictamen (toca `.github/`).
+2. «Aprobado» para aplicar BD-14 (#487) y BD-16 (#495) cuando tengan dictamen, y punto por punto para #496.
 3. Decidir el envío de correo del aviso «listo para entregar» (encargo propio: proveedor, dirección de salida, qué pasa si falla).
 4. Probar «Nuevo trabajo» con los equipos del plan marcados (#479), la ruta desde el taller (#482) y el aviso de pedido duplicado (#483), en la vista previa.
 5. Probar la firma del cliente en el móvil real y, por tandas, las pantallas integradas desde el 12/12 (ninguna está validada).

@@ -10,8 +10,7 @@
 --     la misma fecha de baja (como hasta ahora).
 --   · 'TEMPORAL': préstamo; no entra en ningún plan y queda marcado equipos.en_alquiler = true. El retirado sale igual.
 --   · Cualquier otro valor, o null, es un error que pide la decisión. Nada se deduce.
--- Fecha efectiva común: el retirado sale y el sustituto entra el MISMO día, el mayor entre la fecha del cambio y el alta más reciente de los vínculos del retirado
--- (queda en el evento como fecha_efectiva). Un SE_QUEDA quita la marca de préstamo (en_alquiler = false) del equipo que se queda.
+-- Fecha efectiva única: el retirado sale y el sustituto entra el MISMO día; si la fecha es anterior al alta de algún vínculo del retirado, se rechaza (el evento guarda fecha_efectiva). Un SE_QUEDA quita la marca de préstamo (en_alquiler = false) del equipo que se queda.
 -- El evento (trabajo_equipo_sustituir / trabajo_equipo_intercambiar) registra cobertura, planes_heredados, vinculos_heredados y en_alquiler: se ve por qué un equipo
 -- está en un plan en el que nunca se dio de alta a mano. fn_movil_ejecutar pasa «cobertura» de la cola. La cola de un móvil que aún no la envíe fallará
 -- pidiendo la decisión. CONDICIÓN DE COMPATIBILIDAD ANTES DEL DESPLIEGUE (P1-3 del dictamen):
@@ -86,9 +85,13 @@ begin
         and pe.plan_id=v_trabajo.plan_id and pe.baja_en is null) then
     raise exception 'El equipo averiado ya no pertenece al centro y plan';
   end if;
-  -- Fecha efectiva COMÚN (P1-2 del dictamen): si el alta de algún vínculo del retirado es posterior a la fecha del cambio, el retirado no puede salir antes de entrar
-  -- ni el sustituto entrar en otro día distinto al de la salida; los dos usan la misma fecha, la mayor.
-  select greatest(v_fecha, coalesce(max(pe.alta_en), v_fecha)) into v_ef from public.plan_equipos pe where pe.equipo_id = p_equipo_retirado_id and pe.baja_en is null;
+  -- Fecha efectiva ÚNICA (P1-2 del dictamen): baja del retirado y alta del sustituto usan la misma. Si el alta de algún vínculo del retirado es posterior a la fecha del
+  -- cambio, la entrada es incoherente y se RECHAZA (no se arregla por detrás con greatest).
+  v_ef := v_fecha;
+  if exists (select 1 from public.plan_equipos pe where pe.equipo_id = p_equipo_retirado_id and pe.baja_en is null and pe.alta_en > v_ef) then
+    raise exception 'La fecha del cambio (%) es anterior al alta del equipo retirado en un plan (%): corrige la fecha', v_ef,
+      (select max(pe.alta_en) from public.plan_equipos pe where pe.equipo_id = p_equipo_retirado_id and pe.baja_en is null);
+  end if;
   select c.equipo_colocado_id, c.centro_anterior_id, c.movimiento_id
     into v_nuevo, v_centro_anterior, v_movimiento
     from public.fn_equipo_colocar_en_centro(v_centro, case when p_cobertura = 'SE_QUEDA' then v_trabajo.plan_id end, p_trabajo_id,
@@ -178,9 +181,13 @@ begin
         and pe.plan_id=v_trabajo.plan_id and pe.baja_en is null) then
     raise exception 'El equipo retirado ya no pertenece al centro y plan';
   end if;
-  -- Fecha efectiva COMÚN (P1-2 del dictamen): si el alta de algún vínculo del retirado es posterior a la fecha del cambio, el retirado no puede salir antes de entrar
-  -- ni el sustituto entrar en otro día distinto al de la salida; los dos usan la misma fecha, la mayor.
-  select greatest(p_fecha, coalesce(max(pe.alta_en), p_fecha)) into v_ef from public.plan_equipos pe where pe.equipo_id = p_equipo_retirado_id and pe.baja_en is null;
+  -- Fecha efectiva ÚNICA (P1-2 del dictamen): baja del retirado y alta del sustituto usan la misma. Si el alta de algún vínculo del retirado es posterior a la fecha del
+  -- cambio, la entrada es incoherente y se RECHAZA (no se arregla por detrás con greatest).
+  v_ef := p_fecha;
+  if exists (select 1 from public.plan_equipos pe where pe.equipo_id = p_equipo_retirado_id and pe.baja_en is null and pe.alta_en > v_ef) then
+    raise exception 'La fecha del cambio (%) es anterior al alta del equipo retirado en un plan (%): corrige la fecha', v_ef,
+      (select max(pe.alta_en) from public.plan_equipos pe where pe.equipo_id = p_equipo_retirado_id and pe.baja_en is null);
+  end if;
   select c.equipo_colocado_id, c.centro_anterior_id, c.movimiento_id
     into v_nuevo, v_centro_anterior, v_movimiento
     from public.fn_equipo_colocar_en_centro(v_centro, case when p_cobertura = 'SE_QUEDA' then v_trabajo.plan_id end, p_trabajo_id,

@@ -324,7 +324,7 @@ function PantallaEntrega({ cliente, trabajoId, usuarioId, soloEntregar = false, 
         ) : !trabajo ? (
           <p className="suave">Sin los datos del trabajo no se sabe si está completo. Regístralo al volver la cobertura.</p>
         ) : (
-          <form onSubmit={registrar} aria-label="Registrar resultado" className="form-entrega">
+          <form onSubmit={registrar} aria-label="Registrar el resultado del servicio" className="form-entrega">
             {trabajo.resultado === 'PARCIAL' && <p className="suave pequeno">Ya hay un resultado parcial: si ahora está completo, regístralo de nuevo.</p>}
             {sinCantidad ? (
               <fieldset className="campo">

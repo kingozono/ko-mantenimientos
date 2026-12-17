@@ -93,15 +93,15 @@ export function borrarCopiaEntrega() {
  * `completo` = lo calcula el sistema (con cantidad) o lo ha dicho el técnico (sin cantidad); null = aún no.
  */
 export function textoResultado(t: Pick<TrabajoEntrega, 'tipo' | 'pendientes' | 'fecha_ultimo_terminado'>, completo: boolean | null): { boton: string; linea: string } {
-  if (completo === null) return { boton: 'Registrar resultado', linea: 'Indica si está completo.' }
+  if (completo === null) return { boton: 'Registrar el resultado del servicio', linea: 'Indica si está completo.' }
   if (!completo) {
     const faltan = t.pendientes > 0 ? `: ${t.pendientes === 1 ? 'falta 1' : `faltan ${t.pendientes}`} por terminar` : ''
     return { boton: 'Anotar servicio parcial', linea: `No renueva el vencimiento del plan${faltan}.` }
   }
-  if (t.tipo === 'REPARACION') return { boton: 'Dar el servicio por realizado', linea: 'Es una reparación: no cambia el vencimiento del plan.' }
+  if (t.tipo === 'REPARACION') return { boton: 'Entregado al centro', linea: 'Es una reparación: no cambia el vencimiento del plan.' }
   // Solo el mantenimiento renueva el vencimiento: los otros tipos (migración 190000) no entran en ese circuito.
-  if (t.tipo !== 'MANTENIMIENTO') return { boton: 'Dar el servicio por realizado', linea: `Es ${nombreTipo(t.tipo).toLowerCase()}: no cambia el vencimiento del plan.` }
+  if (t.tipo !== 'MANTENIMIENTO') return { boton: 'Entregado al centro', linea: `Es ${nombreTipo(t.tipo).toLowerCase()}: no cambia el vencimiento del plan.` }
   const f = t.fecha_ultimo_terminado
   const dia = f ? ` (${f.slice(8, 10)}/${f.slice(5, 7)}/${f.slice(0, 4)})` : ''
-  return { boton: 'Dar el servicio por realizado', linea: `Renueva el vencimiento del plan desde el día en que se terminó el último equipo${dia}.` }
+  return { boton: 'Entregado al centro', linea: `Renueva el vencimiento del plan desde el día en que se terminó el último equipo${dia}.` }
 }

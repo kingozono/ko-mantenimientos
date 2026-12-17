@@ -51,10 +51,10 @@ describe('Mantenimiento en el centro (#245)', () => {
 
   it('uno a uno: «Hecho» anota terminar ese equipo en la cola', async () => {
     const almacen = montar(71)
-    await userEvent.click(await screen.findByRole('button', { name: 'Hecho: Generador ficticio A · nº FIC-0003' }))
+    await userEvent.click(await screen.findByRole('button', { name: 'Equipo hecho: Generador ficticio A · nº FIC-0003' }))
     await waitFor(async () => expect(await anotadas(almacen)).toEqual([
       ['trabajo_equipo_terminar', { trabajo_id: 71, trabajo_equipo_id: 3, fecha: FECHA }]]))
-    expect(screen.queryByRole('button', { name: 'Hecho: Generador ficticio A · nº FIC-0003' })).toBeNull()
+    expect(screen.queryByRole('button', { name: 'Equipo hecho: Generador ficticio A · nº FIC-0003' })).toBeNull()
   })
 
   it('«Todo hecho» anota todos los que faltan y el resultado pasa a «realizado»', async () => {
@@ -62,7 +62,7 @@ describe('Mantenimiento en el centro (#245)', () => {
     await userEvent.click(await screen.findByRole('button', { name: 'Todo hecho (2)' }))
     await waitFor(async () => expect((await anotadas(almacen)).map(([op, a]) => [op, (a as { trabajo_equipo_id: number }).trabajo_equipo_id]))
       .toEqual([['trabajo_equipo_terminar', 2], ['trabajo_equipo_terminar', 3]]))
-    await userEvent.click(screen.getByRole('button', { name: 'Dar el servicio por realizado' }))
+    await userEvent.click(screen.getByRole('button', { name: 'Mantenimiento hecho' }))
     await waitFor(async () => expect((await anotadas(almacen))[2]).toEqual(['trabajo_registrar_resultado', { trabajo_id: 71, fecha: FECHA, notas: null }]))
   })
 
@@ -115,11 +115,11 @@ describe('Mantenimiento en el centro (#245)', () => {
   })
 
   it.each([
-    { sinFilas: true, eleccion: 'Sí, completo', accion: 'Dar el servicio por realizado', completo: true },
+    { sinFilas: true, eleccion: 'Sí, completo', accion: 'Mantenimiento hecho', completo: true },
     { sinFilas: false, eleccion: 'No, queda parte', accion: 'Anotar servicio parcial', completo: false },
   ])('sin cantidad: envía completo=$completo aunque no haya equipos contados', async ({ sinFilas, eleccion, accion, completo }) => {
     const almacen = montar(73, undefined, 'tecnico', sinFilas)
-    expect(await screen.findByRole('button', { name: 'Registrar resultado' })).toBeDisabled()
+    expect(await screen.findByRole('button', { name: 'Registrar el resultado del servicio' })).toBeDisabled()
     await userEvent.click(screen.getByRole('radio', { name: eleccion }))
     await userEvent.click(screen.getByRole('button', { name: accion }))
     await waitFor(async () => expect(await anotadas(almacen)).toEqual([
@@ -147,7 +147,7 @@ describe('Mantenimiento en el centro · parada cancelada por la oficina (F1c)', 
   const sinEscribir = () => {
     expect(screen.queryByRole('button', { name: /^Hecho/ })).toBeNull()
     expect(screen.queryByRole('button', { name: /Todo hecho/ })).toBeNull()
-    expect(screen.getByRole('button', { name: /Anotar servicio parcial|Dar el servicio por realizado|Registrar resultado/ })).toBeDisabled()
+    expect(screen.getByRole('button', { name: /Anotar servicio parcial|Mantenimiento hecho|Registrar el resultado del servicio/ })).toBeDisabled()
     expect(screen.getByRole('button', { name: 'No realizado' })).toBeDisabled()
   }
 

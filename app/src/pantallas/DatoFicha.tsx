@@ -20,6 +20,7 @@ import {
 } from '../lib/datosMaestros'
 import { ClaveGuardado, GuardadoPendiente, esRechazoDefinitivo, textoError } from '../lib/escritura'
 import { codigoPropuesto } from '../lib/zonasArbol'
+import { camposConZonaDependiente } from '../lib/zonasCentro'
 
 const fechaHora = (iso: string) => new Date(iso).toLocaleString('es-ES', { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' })
 const textosDe = (tabla: Tabla, fila: Fila, alta = false) =>
@@ -48,6 +49,23 @@ function useCamposConModelos(cliente: SupabaseClient, tabla: Tabla, base: Campo[
   return modelos.length ? base.map((c) => (c.nombre === 'modelo' ? { ...c, sugerencias: modelos } : c)) : base
 }
 
+/**
+ * En centros, el campo «Zona» es un desplegable que depende del código postal (#518): aquí se cargan
+ * las zonas (son pocas) y la regla de cuáles se ofrecen vive en `lib/zonasCentro`.
+ */
+function useZonas(cliente: SupabaseClient, tabla: Tabla): Fila[] {
+  const [zonas, setZonas] = useState<Fila[]>([])
+  useEffect(() => {
+    if (tabla !== 'centros') return
+    let vivo = true
+    listar(cliente, 'zonas')
+      .then((f) => { if (vivo) setZonas(f) })
+      .catch(() => { /* sin zonas el campo se queda como estaba */ })
+    return () => { vivo = false }
+  }, [cliente, tabla])
+  return zonas
+}
+
 function Ficha({ cliente, perfil, tabla, registro }: { cliente: SupabaseClient; perfil: Perfil; tabla: Tabla; registro: string }) {
   const admin = perfil.rol === 'administracion'
   const def = DEF[tabla]
@@ -63,6 +81,10 @@ function Ficha({ cliente, perfil, tabla, registro }: { cliente: SupabaseClient; 
   const [equiposCentro, setEquiposCentro] = useState<Fila[]>([])
   const [pendientes, setPendientes] = useState(0)
   const clave = useRef(new ClaveGuardado())
+  const zonas = useZonas(cliente, tabla)
+  const camposVista = useMemo(
+    () => camposConZonaDependiente(campos, zonas, textos.codigo_postal ?? '', textos.zona_codigo ?? '', textos.provincia ?? ''),
+    [campos, zonas, textos.codigo_postal, textos.zona_codigo, textos.provincia])
 
   // Lee el registro y deja el formulario con sus valores: son los «antes» que se mandarán al guardar.
   const leer = useCallback(async () => {
@@ -159,7 +181,7 @@ function Ficha({ cliente, perfil, tabla, registro }: { cliente: SupabaseClient; 
                   {g.clase === 'grupo-estado' && <p className="suave pequeno nota-baja">Dar de baja: quita «Activo». Nada se borra.</p>}
                 </fieldset>
               ))
-            ) : campos.map((c) => (
+            ) : camposVista.map((c) => (
               <CampoDato key={c.nombre} campo={c} valor={textos[c.nombre] ?? ''} desactivado={ocupado}
                 cambiar={(v) => setTextos((t) => ({ ...t, [c.nombre]: v }))} />
             ))}
@@ -509,6 +531,10 @@ function Alta({ cliente, perfil, tabla, padre, inicial, volver }: {
   const [textos, setTextos] = useState<Record<string, string>>(() => pendiente?.textos ?? { ...inicioAlta(campos), ...inicial })
   const [tocados, setTocados] = useState<ReadonlySet<string>>(() => new Set(pendiente?.tocados ?? []))
   const [sinConfirmar, setSinConfirmar] = useState(pendiente != null)
+  const zonas = useZonas(cliente, tabla)
+  const camposVista = useMemo(
+    () => camposConZonaDependiente(campos, zonas, textos.codigo_postal ?? '', textos.zona_codigo ?? '', textos.provincia ?? ''),
+    [campos, zonas, textos.codigo_postal, textos.zona_codigo, textos.provincia])
   const [ocupado, setOcupado] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [equiposCentro, setEquiposCentro] = useState<Fila[]>([])
@@ -613,7 +639,7 @@ function Alta({ cliente, perfil, tabla, padre, inicial, volver }: {
       <div className="bloque">
         <form onSubmit={(ev) => void guardar(ev)} aria-label={`Nuevo ${def.singular}`} className="form-dato">
             {campos.some((c) => c.obligatorio) && <p className="suave pequeno nota-obligatorio"><span className="obligatorio" aria-hidden="true">*</span> Obligatorio</p>}
-          {campos.map((c) => (
+          {camposVista.map((c) => (
             <CampoDato key={c.nombre} campo={c} valor={textos[c.nombre] ?? ''} desactivado={ocupado || sinConfirmar}
               cambiar={(v) => { setTextos((t) => ({ ...t, [c.nombre]: v })); setTocados((x) => new Set(x).add(c.nombre)) }} />
           ))}

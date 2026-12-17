@@ -189,7 +189,7 @@ function Pantalla({ cliente, trabajoId, usuarioId }: { cliente: SupabaseClient; 
                 </div>
                 {puede && !anotada && !HECHAS.includes(f.situacion) && (
                   <button className="secundario" disabled={ocupado} onClick={() => void terminar([f])}
-                          aria-label={`Hecho: ${nombreFilaEntrega(f)}`}>Hecho</button>
+                          aria-label={`Equipo hecho: ${nombreFilaEntrega(f)}`}>Equipo hecho</button>
                 )}
               </li>
             )
@@ -229,7 +229,7 @@ function Pantalla({ cliente, trabajoId, usuarioId }: { cliente: SupabaseClient; 
                   ...(sinCantidad ? { completo: esCompleto } : {}) }, `Resultado · ${etiqueta}`)
                 setCompletoManual('')
               }, 'Resultado anotado. Se envía solo en cuanto haya cobertura.')}>
-              {sinCantidad && !completoManual ? 'Registrar resultado' : esCompleto ? 'Dar el servicio por realizado' : 'Anotar servicio parcial'}
+              {sinCantidad && !completoManual ? 'Registrar el resultado del servicio' : esCompleto ? 'Mantenimiento hecho' : 'Anotar servicio parcial'}
             </button>
           </>
         )}

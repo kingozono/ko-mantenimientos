@@ -35,7 +35,7 @@ const nombreEquipo = (f: FilaEquipo) => (f.equipo_id != null
 const SE_TERMINA: Situacion[] = ['RECOGIDO', 'EN_TALLER', 'PARCIAL']
 export const sePuedeTerminar = (f: FilaEquipo) => f.trabajo_visible && f.trabajo_id != null && (f.fila_id != null || f.equipo_id != null) && SE_TERMINA.includes(f.situacion)
 
-/** «Marcar terminado»: termina toda la fila con la fecha elegida (hoy por defecto) por la cola de anotaciones. */
+/** «Terminado»: termina toda la fila con la fecha elegida (hoy por defecto) por la cola de anotaciones. */
 function AccionTerminar({ cliente, fila: f }: { cliente: SupabaseClient; fila: FilaEquipo }) {
   const { anotar } = useCola()
   const [abierto, setAbierto] = useState(false)
@@ -44,7 +44,7 @@ function AccionTerminar({ cliente, fila: f }: { cliente: SupabaseClient; fila: F
   const [hecho, setHecho] = useState(false)
   const [error, setError] = useState<string | null>(null)
   if (hecho) return <span className="suave pequeno" role="status">Anotado: terminado el {fechaCorta(fecha)}</span>
-  if (!abierto) return <button type="button" className="secundario" onClick={() => setAbierto(true)}>Marcar terminado</button>
+  if (!abierto) return <button type="button" className="secundario" onClick={() => setAbierto(true)}>Terminado</button>
   const confirmar = async () => {
     if (!fecha || fecha > hoyEnEspana()) { setError('La fecha no puede ser futura.'); return }
     setOcupado(true); setError(null)

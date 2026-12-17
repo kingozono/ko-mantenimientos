@@ -68,14 +68,14 @@ describe('Taller', () => {
     expect(t.map((x) => x.trabajo_id)).toContain(61)
   })
 
-  it('D-T2 = C: en pantalla, el trabajo «en el centro» lleva su marca y no ofrece «Recibir en taller»', async () => {
+  it('D-T2 = C: en pantalla, el trabajo «en el centro» lleva su marca y no ofrece «Dar entrada en el taller»', async () => {
     const tablas = tablasTaller()
     tablas.trabajo_equipos.push({ id: 31, trabajo_id: 65, equipo_id: 911, cantidad: 1, situacion: 'EN_TALLER', actualizado_por: null, anulado: false,
       recibido_en: '2026-12-16T09:00:00Z', equipos: { modelo: 'Matainsectos ficticio E', numero_serie: 'FIC-0911' } })
     montar({ tablas })
     const t = await screen.findByRole('article', { name: 'Trabajo 65' })
     expect(t).toHaveTextContent('Trabajo «en el centro»: estos equipos están en el taller')
-    expect(within(t).queryByRole('link', { name: /Recibir en taller/ })).toBeNull()
+    expect(within(t).queryByRole('link', { name: /Dar entrada en el taller/ })).toBeNull()
     expect(await screen.findByRole('article', { name: 'Trabajo 61' })).not.toHaveTextContent('Trabajo «en el centro»')
   })
 
@@ -108,7 +108,7 @@ describe('Taller', () => {
     const cuantos = within(bloque).getByLabelText('Cuántos terminas (de 3)')
     await u.clear(cuantos)
     await u.type(cuantos, '2')
-    await u.click(within(bloque).getByRole('button', { name: 'Terminar' }))
+    await u.click(within(bloque).getByRole('button', { name: /^Terminar \d+ equipos?$/ }))
     await waitFor(async () => expect((await anotadas(almacen))[0]).toEqual(
       ['trabajo_equipo_terminar', { trabajo_equipo_id: 3, fecha: expect.any(String), cantidad: 2 }]))
   })
@@ -163,11 +163,11 @@ describe('Taller', () => {
     expect(await screen.findByRole('heading', { name: /trabajo 63/i })).toBeInTheDocument()   // ya en la pantalla de entrega
   })
 
-  it('#238: con equipos recogidos, «Recibir en taller» lleva a la pantalla del trabajo', async () => {
+  it('#238: con equipos recogidos, «Dar entrada en el taller» lleva a la pantalla del trabajo', async () => {
     montar()
     await screen.findByRole('article', { name: 'Trabajo 61' })
-    expect(within(trabajo(61)).getByRole('link', { name: 'Recibir en taller trabajo 61' })).toHaveAttribute('href', '/trabajos/61/recogida')
-    expect(within(trabajo(63)).queryByRole('link', { name: /Recibir en taller/ })).toBeNull()
+    expect(within(trabajo(61)).getByRole('link', { name: 'Dar entrada en el taller trabajo 61' })).toHaveAttribute('href', '/trabajos/61/recogida')
+    expect(within(trabajo(63)).queryByRole('link', { name: /Dar entrada en el taller/ })).toBeNull()
   })
 
   it('#359 (P1-02): un recogido sin salida en curso avisa de confirmar la llegada; sin la vista, nada cambia', async () => {
@@ -175,7 +175,7 @@ describe('Taller', () => {
     montar({ tablas })
     await screen.findByRole('article', { name: 'Trabajo 61' })
     expect(within(trabajo(61)).getByText('Recogido después de cerrar la salida: confirma que ha llegado')).toBeInTheDocument()
-    expect(within(trabajo(61)).getByRole('link', { name: 'Recibir en taller trabajo 61' })).toBeInTheDocument()
+    expect(within(trabajo(61)).getByRole('link', { name: 'Dar entrada en el taller trabajo 61' })).toBeInTheDocument()
     cleanup()
     montar()
     await screen.findByRole('article', { name: 'Trabajo 61' })

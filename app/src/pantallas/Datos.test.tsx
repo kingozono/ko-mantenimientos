@@ -253,7 +253,7 @@ describe('Datos maestros', () => {
     const form = await screen.findByRole('form', { name: 'Nuevo plan' })
     await userEvent.type(within(form).getByLabelText(/ID del plan/), '03')
     await userEvent.click(within(form).getByLabelText('Reclama'))
-    await userEvent.selectOptions(within(form).getByLabelText(/Dónde se hace/), 'CENTRO')
+    await userEvent.selectOptions(within(form).getByLabelText(/^Dónde se hace/), 'CENTRO')
     await userEvent.click(within(form).getByRole('button', { name: 'Dar de alta' }))
     await waitFor(() => expect(llamadas(f, 'fn_dato_crear')).toHaveLength(1))
     expect(llamadas(f, 'fn_dato_crear')[0].a.p_datos).toEqual({ id: '9001-01-03', centro_id: 1, reclama: true, donde_se_hace: 'CENTRO' })

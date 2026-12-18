@@ -19,7 +19,7 @@ insert into public.usuarios (id, nombre, rol, activo) values
 insert into public.clientes (codigo_erp, nombre) values ('9001', 'Cliente ficticio');
 insert into public.centros (cliente_id, numero, nombre) select id, '89', 'Centro ficticio 89' from public.clientes;
 insert into public.planes (id, centro_id, periodicidad_meses, nivel_detalle, situacion)
-select '9001-89-01', id, 12, 'CANTIDAD', 'ACTIVO' from public.centros where numero = '89';
+select '9001-89-01', id, 12, 'SIN_CANTIDAD', 'ACTIVO' from public.centros where numero = '89';
 
 -- Dos salidas del mismo día, cada una con su técnico: sirven para comprobar que la herencia no
 -- cruza de una salida a otra.

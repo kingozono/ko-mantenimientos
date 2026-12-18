@@ -4,7 +4,7 @@
 begin;
 create extension if not exists pgtap with schema extensions;
 do $$ begin perform set_config('komto.hoy_pruebas', '2026-12-20', true); end $$;
-select plan(12);
+select plan(14);
 
 insert into auth.users(id) values ('00000000-0000-0000-0000-00000000e101'), ('00000000-0000-0000-0000-00000000e102');
 insert into public.usuarios(id, nombre, rol) values
@@ -32,6 +32,12 @@ values ('9001-01-01', 'MANTENIMIENTO', 'CENTRO', '00000000-0000-0000-0000-000000
 insert into public.trabajo_equipos(trabajo_id, equipo_id, cantidad)
 select t.id, e.id, 1 from public.trabajos t cross join public.equipos e
 where t.plan_id = '9001-01-01' order by e.id;
+
+-- Su alcance, como lo deja `fn_trabajo_abrir` en la app. Sin esto `alcance_vigente` es null y
+-- `fn_trabajo_registrar_resultado` aborta pidiendo que se diga si está completo, con lo que no se
+-- ejecutaba ninguna aserción de este fichero.
+insert into public.trabajo_alcance(trabajo_id, tipo_registro, nivel_detalle, cantidad)
+select t.id, 'INICIAL', 'IDENTIFICADOS', 2 from public.trabajos t where t.plan_id = '9001-01-01';
 
 create temp table k (n text primary key, v text);
 grant all on k to authenticated;
@@ -96,6 +102,8 @@ insert into k select 'centro2', max(id)::text from public.trabajos;
 insert into public.trabajo_equipos(trabajo_id, cantidad)
 select pg_temp.k('centro2')::bigint, 1;
 insert into k select 'f3', max(id)::text from public.trabajo_equipos;
+insert into public.trabajo_alcance(trabajo_id, tipo_registro, nivel_detalle, cantidad)
+select pg_temp.k('centro2')::bigint, 'INICIAL', 'CANTIDAD', 1;
 select public.fn_trabajo_equipo_terminar('00000000-0000-4000-8000-0000000a0004', pg_temp.k('f3')::bigint,
   date '2026-12-20', null, '00000000-0000-0000-0000-00000000e102', 'MOVIL');
 select public.fn_trabajo_registrar_resultado('00000000-0000-4000-8000-0000000a0005', pg_temp.k('centro2')::bigint,
@@ -124,6 +132,13 @@ select throws_ok($$ insert into public.justificantes
   (clave_operacion, operacion_clave, tipo, trabajo_id, fecha, firmado, motivo_sin_firma, cantidad_firmada, creado_por)
   values (gen_random_uuid(), gen_random_uuid(), 'OTRA_COSA', 1, date '2026-12-20', false, 'Motivo ficticio', 1,
           '00000000-0000-0000-0000-00000000e101') $$, '23514', null, '12. ningún tipo fuera de los tres');
+
+-- 13 y 14. La capacidad propia (P1 del dictamen de #525): el móvil pregunta por ESTA, no por la general.
+-- Un servidor anterior no tiene esta función y, con eso, el móvil no ofrece la firma del servicio.
+select is(public.fn_capacidad_justificante_servicio(), true, '13. el servidor dice que admite el justificante de servicio');
+select is((select count(*)::int from pg_proc p join pg_namespace n on n.oid = p.pronamespace
+            where n.nspname = 'public' and p.proname = 'fn_capacidad_justificante_servicio'),
+  1, '14. la capacidad del servicio es una función aparte de la general');
 
 select * from finish();
 rollback;

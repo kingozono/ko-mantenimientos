@@ -105,6 +105,24 @@ describe('Recogida', () => {
     expect(screen.queryByRole('button', { name: 'Registrar recogida' })).toBeNull()
   })
 
+  // #F-18: el 18/12 un técnico dio por anotados unos equipos que nunca llegaron a la cola. Con el botón
+  // apagado y sin explicación, escribir solo el número de serie y pulsar no hacía nada y parecía guardado.
+  it('#F-18: con el número de serie pero sin modelo, el botón responde y dice qué falta', async () => {
+    const { almacen } = montar(53)
+    const form = await screen.findByRole('form', { name: 'Identificar equipo' })
+    await userEvent.type(within(form).getByLabelText('Número de serie'), 'FIC-0042')
+    const boton = within(form).getByRole('button', { name: 'Añadir un equipo a la recogida' })
+    expect(boton).toBeEnabled()
+    await userEvent.click(boton)
+    expect(await screen.findByText(/Escribe el modelo del equipo/)).toBeInTheDocument()
+    expect((await ops(almacen)).filter((a) => a.operacion === 'trabajo_identificar')).toHaveLength(0)
+    // Lo escrito no se pierde: se completa el modelo y entonces sí se anota.
+    expect(within(form).getByLabelText('Número de serie')).toHaveValue('FIC-0042')
+    await userEvent.type(within(form).getByLabelText('Modelo'), 'Generador ficticio C')
+    await userEvent.click(within(form).getByRole('button', { name: 'Añadir un equipo a la recogida' }))
+    await waitFor(async () => expect((await ops(almacen)).filter((a) => a.operacion === 'trabajo_identificar')).toHaveLength(1))
+  })
+
   it('identificar es opcional: mixto, con y sin número de serie; el modelo es obligatorio', async () => {
     const { almacen } = montar(53)
     expect(await screen.findByText('1 identificado y 2 sin identificar (3 previstos)')).toBeInTheDocument()
@@ -112,7 +130,10 @@ describe('Recogida', () => {
     const form = screen.getByRole('form', { name: 'Identificar equipo' })
     expect(screen.getByText('Quedan 2 sin identificar. El número de serie es opcional.')).toBeInTheDocument()
     const boton = within(form).getByRole('button', { name: 'Añadir un equipo a la recogida' })
-    expect(boton).toBeDisabled()
+    // #F-18: el botón ya no se apaga en silencio. Se puede pulsar, dice qué falta y no anota nada.
+    await userEvent.click(boton)
+    expect(await screen.findByText(/Escribe el modelo del equipo/)).toBeInTheDocument()
+    expect((await ops(almacen)).filter((a) => a.operacion === 'trabajo_identificar')).toHaveLength(0)
 
     await userEvent.type(within(form).getByLabelText('Modelo'), 'Generador ficticio C')
     await userEvent.type(within(form).getByLabelText('Número de serie'), 'FIC-0009')
@@ -141,7 +162,10 @@ describe('Recogida', () => {
     render(<MemoryRouter initialEntries={['/trabajos/52/recogida']}><App config={configOk} cliente={f.cliente} almacen={almacen} /></MemoryRouter>)
     const form = await screen.findByRole('form', { name: 'Identificar equipo' })
     await userEvent.type(within(form).getByLabelText('Modelo'), 'Modelo ficticio')
-    expect(within(form).getByRole('button', { name: 'Añadir un equipo a la recogida' })).toBeDisabled()
+    // #F-18: sin elegir bloque se puede pulsar, pero la pantalla lo dice y no anota nada.
+    await userEvent.click(within(form).getByRole('button', { name: 'Añadir un equipo a la recogida' }))
+    expect(await screen.findByText(/Elige primero cuáles estás identificando/)).toBeInTheDocument()
+    expect((await almacen.todas()).filter((a) => a.operacion === 'trabajo_identificar')).toHaveLength(0)
     await userEvent.click(screen.getByRole('radio', { name: /1 equipo · en el taller/ }))
     await userEvent.click(within(form).getByRole('button', { name: 'Añadir un equipo a la recogida' }))
     await waitFor(async () => expect((await almacen.todas()).filter((a) => a.operacion === 'trabajo_identificar')).toHaveLength(1))
@@ -390,7 +414,9 @@ describe('Recogida', () => {
     form = screen.getByRole('form', { name: 'Identificar equipo' })
     expect(within(form).getByLabelText('Modelo')).toHaveValue('')
     expect(within(form).getByLabelText('Número de serie')).toHaveValue('')
-    expect(within(form).getByRole('button', { name: 'Añadir un equipo a la recogida' })).toBeDisabled()
+    // #F-18: con el formulario vacío el botón se puede pulsar; dice qué falta y no anota nada.
+    await userEvent.click(within(form).getByRole('button', { name: 'Añadir un equipo a la recogida' }))
+    expect(await screen.findByText(/Escribe el modelo del equipo/)).toBeInTheDocument()
 
     await userEvent.type(within(form).getByLabelText('Modelo'), 'Modelo ficticio del B')
     await userEvent.click(within(form).getByRole('button', { name: 'Añadir un equipo a la recogida' }))
@@ -570,7 +596,9 @@ describe('intercambio en la visita y sustitución en incidencia (#177)', () => {
     await userEvent.click(within(form).getByLabelText(/Es la pegatina del taller/))
     await userEvent.type(within(form).getByLabelText('Número de serie'), '123')
     expect(within(form).getByRole('status')).toHaveTextContent('La pegatina del taller tiene 5 cifras, por ejemplo 00001.')
-    expect(within(form).getByRole('button', { name: 'Añadir un equipo a la recogida' })).toBeDisabled()
+    // #F-18: al pulsar con la pegatina mal escrita se repite el aviso y no se anota nada.
+    await userEvent.click(within(form).getByRole('button', { name: 'Añadir un equipo a la recogida' }))
+    expect((await almacen.todas()).filter((a) => a.operacion === 'trabajo_identificar')).toHaveLength(0)
     await userEvent.clear(within(form).getByLabelText('Número de serie'))
     await userEvent.type(within(form).getByLabelText('Número de serie'), '00001')
     await userEvent.click(within(form).getByRole('button', { name: 'Añadir un equipo a la recogida' }))

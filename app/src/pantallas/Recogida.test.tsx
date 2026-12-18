@@ -105,8 +105,25 @@ describe('Recogida', () => {
     expect(screen.queryByRole('button', { name: 'Registrar recogida' })).toBeNull()
   })
 
-  // #F-18: el 18/12 un técnico dio por anotados unos equipos que nunca llegaron a la cola. Con el botón
-  // apagado y sin explicación, escribir solo el número de serie y pulsar no hacía nada y parecía guardado.
+  // #F-18: con el botón apagado y sin explicación, escribir solo el número de serie y pulsar no hacía
+  // nada y parecía guardado. El modelo es obligatorio, pero eso no se decía en ninguna parte.
+  // #F-18 (dictamen): un intento que no anota nada retira el «Equipo anotado.» del intento anterior.
+  // Si no, los dos mensajes se leen juntos y el segundo equipo parece guardado sin estarlo.
+  it('#F-18: al fallar el siguiente intento, el aviso de éxito anterior desaparece', async () => {
+    const { almacen } = montar(53)
+    const form = await screen.findByRole('form', { name: 'Identificar equipo' })
+    await userEvent.type(within(form).getByLabelText('Modelo'), 'Generador ficticio C')
+    await userEvent.click(within(form).getByRole('button', { name: 'Añadir un equipo a la recogida' }))
+    expect(await screen.findByText('Equipo anotado.')).toBeInTheDocument()
+
+    // Sin salir de la pantalla, solo el número de serie del siguiente: falta el modelo.
+    await userEvent.type(within(form).getByLabelText('Número de serie'), 'FIC-0077')
+    await userEvent.click(within(form).getByRole('button', { name: 'Añadir un equipo a la recogida' }))
+    expect(await screen.findByRole('alert')).toHaveTextContent(/Escribe el modelo del equipo/)
+    expect(screen.queryByText('Equipo anotado.')).toBeNull()
+    expect((await ops(almacen)).filter((a) => a.operacion === 'trabajo_identificar')).toHaveLength(1)
+  })
+
   it('#F-18: con el número de serie pero sin modelo, el botón responde y dice qué falta', async () => {
     const { almacen } = montar(53)
     const form = await screen.findByRole('form', { name: 'Identificar equipo' })
@@ -531,6 +548,28 @@ describe('identificar sin duplicar: equipos conocidos y catálogo de modelos (#1
   const identificaciones = async (almacen: AlmacenMemoria) =>
     (await ops(almacen)).filter((a) => a.operacion === 'trabajo_identificar').map((a) => a.args)
 
+  // #F-18 (dictamen): «Es este» se apagaba justo cuando falta elegir bloque, así que su explicación
+  // no llegaba a verse nunca. Ahora responde y lo dice.
+  it('«Es este» sin elegir bloque: avisa de que falta elegir y no anota nada', async () => {
+    const almacen = new AlmacenMemoria()
+    const tablas = { ...tablasRecogida(), modelos_equipos: [
+      { id: 1, nombre: 'Generador ficticio A', activo: true }, { id: 2, nombre: 'Generador ficticio B', activo: true }] }
+    // Dos bloques sin identificar: uno en el cliente y otro en el taller.
+    tablas.trabajo_equipos = tablas.trabajo_equipos.map((f) => f.id === 3 ? { ...f, cantidad: 2 } : f)
+      .concat([{ ...tablas.trabajo_equipos.find((f) => f.id === 3)!, id: 11, cantidad: 1, situacion: 'EN_TALLER' }])
+    const f = clienteFalso({
+      sesionInicial: true, tablas, perfil: { nombre: 'Técnico ficticio', rol: 'tecnico', activo: true },
+      rpc: async (fn) => (fn === 'fn_equipos_para_recogida' ? { data: CONOCIDOS, error: null, status: 200 } : sinRed),
+    })
+    render(<MemoryRouter initialEntries={['/trabajos/52/recogida']}><App config={configOk} cliente={f.cliente} almacen={almacen} /></MemoryRouter>)
+    const lista = await screen.findByRole('list', { name: 'Equipos conocidos del centro' })
+    const boton = within(lista).getByRole('button', { name: 'Es este: Generador ficticio A · nº FIC-0011' })
+    expect(boton).toBeEnabled()
+    await userEvent.click(boton)
+    expect(await screen.findByRole('alert')).toHaveTextContent(/Elige primero cuáles estás identificando/)
+    expect((await almacen.todas()).filter((a) => a.operacion === 'trabajo_identificar')).toHaveLength(0)
+  })
+
   it('«Es este» anota el equipo conocido sin teclear y deja de ofrecerlo', async () => {
     const { almacen } = montarAyuda()
     const lista = await screen.findByRole('list', { name: 'Equipos conocidos del centro' })
@@ -596,8 +635,9 @@ describe('intercambio en la visita y sustitución en incidencia (#177)', () => {
     await userEvent.click(within(form).getByLabelText(/Es la pegatina del taller/))
     await userEvent.type(within(form).getByLabelText('Número de serie'), '123')
     expect(within(form).getByRole('status')).toHaveTextContent('La pegatina del taller tiene 5 cifras, por ejemplo 00001.')
-    // #F-18: al pulsar con la pegatina mal escrita se repite el aviso y no se anota nada.
+    // #F-18: al pulsar con la pegatina mal escrita, el error sale en rojo y no se anota nada.
     await userEvent.click(within(form).getByRole('button', { name: 'Añadir un equipo a la recogida' }))
+    expect(await screen.findByRole('alert')).toHaveTextContent('La pegatina del taller tiene 5 cifras, por ejemplo 00001.')
     expect((await almacen.todas()).filter((a) => a.operacion === 'trabajo_identificar')).toHaveLength(0)
     await userEvent.clear(within(form).getByLabelText('Número de serie'))
     await userEvent.type(within(form).getByLabelText('Número de serie'), '00001')

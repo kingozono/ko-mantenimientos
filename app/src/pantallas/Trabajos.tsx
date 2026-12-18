@@ -9,7 +9,7 @@ import { Link, useSearchParams } from 'react-router-dom'
 import type { SupabaseClient } from '@supabase/supabase-js'
 import { TituloSeccion } from '../componentes/ui/Seccion'
 import { Insignia } from '../componentes/ui/Piezas'
-import { filtrarTrabajos, leerTrabajosAbiertos, leerTrabajosCerrados, type TrabajoAbierto } from '../lib/paneles'
+import { filtrarTrabajos, leerTrabajosAbiertos, leerTrabajosCerrados, TOPE_CERRADOS, TOPE_CERRADOS_BUSCANDO, type TrabajoAbierto } from '../lib/paneles'
 import { antiguedad, avanceDe, codigoTrabajo, coincideBusqueda } from '../lib/trabajoCodigo'
 import { lineasDondeEstan, porDarEntrada, TEXTO_DONDE_SE_HACE } from '../lib/trabajoEquipos'
 import { textoModalidadSat } from '../lib/modalidadSat'
@@ -86,13 +86,17 @@ export function Trabajos({ cliente }: { cliente: SupabaseClient }) {
   }
   const [estado, setEstado] = useState<TrabajoAbierto[] | { error: string } | null>(null)
   const [recarga, setRecarga] = useState(0)
+  // Con búsqueda se leen más cerrados: el buscador filtra sobre lo leído, y lo que se busca suele ser
+  // antiguo. Depende de si hay texto o no, no del texto, para no releer con cada tecla.
+  const buscando = filtro.texto.trim().length > 0
+  const tope = buscando ? TOPE_CERRADOS_BUSCANDO : TOPE_CERRADOS
   useEffect(() => {
     let vivo = true
     setEstado(null)
-    const leer = verCerrados ? leerTrabajosCerrados(cliente) : leerTrabajosAbiertos(cliente)
+    const leer = verCerrados ? leerTrabajosCerrados(cliente, buscando ? TOPE_CERRADOS_BUSCANDO : TOPE_CERRADOS) : leerTrabajosAbiertos(cliente)
     leer.then((l) => vivo && setEstado(l)).catch((e: Error) => vivo && setEstado({ error: e.message }))
     return () => { vivo = false }
-  }, [cliente, recarga, verCerrados])
+  }, [cliente, recarga, verCerrados, buscando])
   // #306: asignar trabajos abiertos sin técnico (solo si la base ya lo admite).
   const [tecnicos, setTecnicos] = useState<Tecnico[] | null>(null)
   useEffect(() => {
@@ -110,6 +114,18 @@ export function Trabajos({ cliente }: { cliente: SupabaseClient }) {
     [estado, filtro.tipo, filtro.sinTecnico, filtro.texto, filtro.listos, verCerrados])
   // El cierre se ofrece solo cuando la base de datos ya da el dato (#151).
   const hayCierre = lista.some((t) => t.se_puede_cerrar !== undefined)
+  // La lista se ha leído entera hasta el tope: puede haber más cerrados antiguos que no están aquí.
+  const topada = verCerrados && lista.length >= tope
+  // Opciones de «Tipo»: los tipos que hay en la lista, con el nombre del catálogo de la base (regla
+  // de la casa: las listas de opciones no se escriben en el código). Se conserva el tipo ya filtrado
+  // aunque no esté presente, para no perder el valor elegido al cambiar de pestaña.
+  const opcionesTipo = useMemo(() => {
+    const vistos = new Map<string, string>()
+    for (const t of lista) vistos.set(t.tipo, nombreTipo(t.tipo, tipos))
+    if (filtro.tipo && !vistos.has(filtro.tipo)) vistos.set(filtro.tipo, nombreTipo(filtro.tipo, tipos))
+    return [...vistos].sort((a, b) => a[1].localeCompare(b[1], 'es'))
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [estado, tipos, filtro.tipo])
 
   return (
     <section className="trabajos-abiertos">
@@ -117,7 +133,7 @@ export function Trabajos({ cliente }: { cliente: SupabaseClient }) {
       <div className="titulo-con-accion">
         <TituloSeccion etiqueta="Trabajos" titulo={verCerrados ? 'Trabajos cerrados' : 'Trabajos abiertos'}
           sub={verCerrados
-            ? 'Los últimos cerrados, los más recientes primero. Para encontrar uno antiguo, usa el buscador.'
+            ? 'Los últimos cerrados, los más recientes primero.'
             : 'Cada trabajo tiene su propio código; el plan es solo una referencia.'} />
         <Link className="boton" to="/trabajos/nuevo">Nuevo trabajo</Link>
       </div>
@@ -131,8 +147,7 @@ export function Trabajos({ cliente }: { cliente: SupabaseClient }) {
         <label>Tipo
           <select value={filtro.tipo} onChange={(e) => poner('tipo', e.target.value)}>
             <option value="">Todos</option>
-            <option value="MANTENIMIENTO">Mantenimiento</option>
-            <option value="REPARACION">Reparación</option>
+            {opcionesTipo.map(([valor, nombre]) => <option key={valor} value={valor}>{nombre}</option>)}
           </select>
         </label>
         <label className="filtro-casilla">
@@ -156,6 +171,12 @@ export function Trabajos({ cliente }: { cliente: SupabaseClient }) {
             <p className="suave" aria-live="polite">{visibles.length === lista.length
               ? `${lista.length} ${verCerrados ? 'trabajos cerrados' : 'trabajos abiertos'}`
               : `${visibles.length} de ${lista.length} ${verCerrados ? 'trabajos cerrados' : 'trabajos abiertos'}`}</p>
+            {topada && (
+              <p className="aviso-linea" role="status">
+                Solo se han leído los {tope} cerrados más recientes{buscando ? '' : '; al buscar se leen más'}. Puede haber otros
+                más antiguos que no salen aquí ni en la búsqueda.
+              </p>
+            )}
             {visibles.length === 0 ? <p>{lista.length === 0
               ? (verCerrados ? 'Todavía no hay ningún trabajo cerrado.' : 'No hay trabajos abiertos.')
               : 'Ningún trabajo cumple los filtros.'}</p> : (
@@ -181,7 +202,7 @@ export function Trabajos({ cliente }: { cliente: SupabaseClient }) {
                       <td data-etiqueta="Avance"><div className="valor"><Avance t={t} /></div></td>
                       <td data-etiqueta="Técnico"><div className="valor">{t.tecnico ?? <>
                         <Insignia tono="aviso">Sin técnico</Insignia>
-                        {tecnicos && tecnicos.length > 0 && usuarioId && (
+                        {!verCerrados && tecnicos && tecnicos.length > 0 && usuarioId && (
                           <AsignarTecnico cliente={cliente} usuarioId={usuarioId} trabajoId={t.id} tecnicos={tecnicos} alAsignar={() => setRecarga((n) => n + 1)} />
                         )}
                       </>}</div></td>

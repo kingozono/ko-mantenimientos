@@ -219,16 +219,22 @@ export async function leerTrabajosAbiertos(cliente: SupabaseClient): Promise<Tra
   return leerTrabajosDe(cliente, 'ABIERTO')
 }
 
+/** Cuántos cerrados se leen de una vez: la lista crece sin fin y no se lee entera. */
+export const TOPE_CERRADOS = 200
+/** Al buscar se lee más, porque el buscador filtra sobre lo leído y lo buscado puede ser antiguo. */
+export const TOPE_CERRADOS_BUSCANDO = 1000
+
 /**
  * Los trabajos ya cerrados, los últimos primero (#E-12).
  *
  * Hasta ahora no había forma de consultarlos: la pantalla leía solo los abiertos y un trabajo cerrado
  * solo se veía entrando por la ficha de su plan, de uno en uno y sabiendo cuál buscar.
  *
- * Van con tope porque la lista crece sin fin: para buscar uno concreto está el buscador, que filtra
- * sobre lo leído.
+ * Van con tope porque la lista crece sin fin. El buscador filtra sobre lo leído, así que al buscar se
+ * lee más; y si aun así se llega al tope, la pantalla lo dice en vez de dar a entender que no hay más
+ * (dictamen de #526: el texto prometía encontrar los antiguos y no podía).
  */
-export async function leerTrabajosCerrados(cliente: SupabaseClient, tope = 200): Promise<TrabajoAbierto[]> {
+export async function leerTrabajosCerrados(cliente: SupabaseClient, tope = TOPE_CERRADOS): Promise<TrabajoAbierto[]> {
   return leerTrabajosDe(cliente, 'CERRADO', tope)
 }
 

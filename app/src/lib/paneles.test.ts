@@ -141,13 +141,19 @@ describe('Trabajos cerrados (#E-12)', () => {
     expect(l.map((x) => x.id)).toEqual([71, 70])
   })
 
-  it('un cerrado sin fecha de cierre no rompe la lista', async () => {
+  // Dictamen de #526: esta prueba miraba solo que faltara el valor. Lo que tiene que proteger es la
+  // POSICIÓN: Postgres pone los nulos delante al ordenar hacia atrás, así que un cerrado sin fecha
+  // encabezaba la lista de los más recientes.
+  it('un cerrado sin fecha de cierre va al final, no el primero', async () => {
     const t = tablas()
     t.trabajos.push({ id: 73, plan_id: '9001-01-01', tipo: 'MANTENIMIENTO', estado: 'CERRADO', donde_se_hace: 'TALLER',
       tecnico_id: null, abierto_en: '2026-09-01T09:00:00Z', cerrado_en: null,
       planes: { centros: { nombre: 'Centro ficticio 01', clientes: { nombre: 'Cliente ficticio 9001' } } } })
     const l = await leerTrabajosCerrados(clienteFalso({ tablas: t }).cliente)
-    expect(l.find((x) => x.id === 73)?.cerrado_en).toBeUndefined()
+    const ids = l.map((x) => x.id)
+    expect(ids.indexOf(73)).toBe(ids.length - 1)      // el último, no el primero
+    expect(ids.slice(0, 3)).toEqual([71, 70, 72])     // los que sí tienen fecha, los más recientes delante
+    expect(l[l.length - 1].cerrado_en).toBeUndefined()
   })
 
   it('la lista de abiertos sigue sin incluir los cerrados', async () => {

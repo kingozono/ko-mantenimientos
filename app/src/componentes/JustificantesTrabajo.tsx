@@ -10,22 +10,26 @@ import { TEXTO_ESTADO_FOTO } from '../lib/cola/tipos'
 type EquipoJ = { id: number; equipo_id: number | null; modelo: string | null; numero_serie: string | null; cantidad: number
   /** #322: en una entrega, si es el mismo equipo recogido, un equivalente revisado o no consta. */
   entrega?: 'MISMO' | 'EQUIVALENTE' | 'SIN_CONSTANCIA'; recogido_equipo_id?: number | null }
-type Justificante = { id: number; tipo: 'RECOGIDA' | 'ENTREGA'; fecha: string; firmado: boolean; ruta_storage: string | null
+type Justificante = { id: number; tipo: 'RECOGIDA' | 'ENTREGA' | 'SERVICIO'; fecha: string; firmado: boolean; ruta_storage: string | null
   motivo_sin_firma: string | null; cantidad_firmada: number; equipos: EquipoJ[]; operacion_clave: string
   /** Lo que vio el cliente al firmar (revisión de 7efbf50); vacío en justificantes sin esa lista. */
   equipos_vistos?: { texto: string; cantidad: number; equipo_id?: number | null }[]
   /** #322: lo que movió de verdad la recogida (su evento); null en entregas y en recogidas anteriores. */
   equipos_movidos?: { fila: number; equipo_id: number | null; cantidad: number }[] | null
-  /** #322: qué acredita ese acto de firma (recogida: TRASLADO y, solo con la cláusula de renovación firmada, ENCARGO; entrega: DEVOLUCION). */
-  acredita?: ('TRASLADO' | 'ENCARGO' | 'DEVOLUCION')[]
+  /** #322: qué acredita ese acto de firma (recogida: TRASLADO y, solo con la cláusula de renovación firmada, ENCARGO;
+   *  entrega: DEVOLUCION; F-17 servicio en el centro: SERVICIO, porque nada se traslada ni se devuelve). */
+  acredita?: ('TRASLADO' | 'ENCARGO' | 'DEVOLUCION' | 'SERVICIO')[]
   /** #322: OPERACION (los equipos de esa operación) o SIN_DETALLE (recogida antigua: no consta qué movió). */
   detalle_equipos?: 'OPERACION' | 'SIN_DETALLE' }
 type Carga = { tipo: 'cargando' } | { tipo: 'sin_tabla' } | { tipo: 'error'; mensaje: string } | { tipo: 'ok'; lista: Justificante[] }
 
-const TIPO = { RECOGIDA: 'Recogida', ENTREGA: 'Entrega' } as const
+const TIPO = { RECOGIDA: 'Recogida', ENTREGA: 'Entrega', SERVICIO: 'Servicio en el centro' } as const
+/** Rótulo del tipo. Si llegara uno que esta versión no conoce, se enseña tal cual: nunca rompe el render. */
+const rotuloTipo = (t: Justificante['tipo']): string => TIPO[t] ?? String(t)
 const fechaCorta = (f: string) => { const [a, m, d] = f.slice(0, 10).split('-'); return `${d}/${m}/${a}` }
 const ENTREGA_LINEA = { MISMO: 'el mismo equipo recogido', EQUIVALENTE: 'equivalente revisado', SIN_CONSTANCIA: 'sin constancia del equipo recogido' } as const
-const ACREDITA = { TRASLADO: 'traslado de los equipos', ENCARGO: 'encargo de renovación (texto aceptado)', DEVOLUCION: 'devolución' } as const
+const ACREDITA = { TRASLADO: 'traslado de los equipos', ENCARGO: 'encargo de renovación (texto aceptado)', DEVOLUCION: 'devolución',
+  SERVICIO: 'el servicio prestado sobre los equipos indicados' } as const
 const textoEquipo = (e: EquipoJ) => `${e.modelo ?? (e.equipo_id ? 'Equipo' : 'Sin identificar')}${e.numero_serie ? ` · nº ${e.numero_serie}` : ''}${e.cantidad > 1 ? ` × ${e.cantidad}` : ''}${e.entrega ? ` (${ENTREGA_LINEA[e.entrega]})` : ''}`
 
 export function JustificantesTrabajo({ cliente, trabajoId }: { cliente: SupabaseClient; trabajoId: number }) {
@@ -104,9 +108,9 @@ export function JustificantesTrabajo({ cliente, trabajoId }: { cliente: Supabase
             const firma = firmas[j.id]
             return (
               <li key={j.id}>
-                <strong>{TIPO[j.tipo]} del {fechaCorta(j.fecha)}</strong> · {j.firmado ? 'firmado por el cliente' : <>sin firma: {j.motivo_sin_firma}</>}
+                <strong>{rotuloTipo(j.tipo)} del {fechaCorta(j.fecha)}</strong> · {j.firmado ? 'firmado por el cliente' : <>sin firma: {j.motivo_sin_firma}</>}
                 {j.acredita && j.acredita.length > 0 && (
-                  <div className="suave pequeno">Acredita: {j.acredita.map((a) => ACREDITA[a]).join(' y ')}</div>
+                  <div className="suave pequeno">Acredita: {j.acredita.map((a) => ACREDITA[a] ?? a).join(' y ')}</div>
                 )}
                 {!j.firmado && (
                   <div className="suave pequeno">Sin firma: deja constancia del movimiento y del motivo; no acredita autorización ni encargo.</div>
@@ -137,7 +141,7 @@ export function JustificantesTrabajo({ cliente, trabajoId }: { cliente: Supabase
                 {j.firmado && (firma == null
                   ? <button type="button" className="secundario" onClick={() => void verFirma(j)}>Ver firma</button>
                   : typeof firma === 'string'
-                    ? <img className="firma-imagen" src={firma} alt={`Firma del cliente · ${TIPO[j.tipo].toLowerCase()} del ${fechaCorta(j.fecha)}`} />
+                    ? <img className="firma-imagen" src={firma} alt={`Firma del cliente · ${rotuloTipo(j.tipo).toLowerCase()} del ${fechaCorta(j.fecha)}`} />
                     : <p className="error pequeno" role="alert">No se ha podido ver la firma: {firma.error}</p>)}
               </li>
             )

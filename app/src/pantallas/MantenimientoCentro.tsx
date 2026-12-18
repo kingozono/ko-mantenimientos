@@ -13,6 +13,11 @@ import { TEXTO_SITUACION } from '../lib/recogida'
 import { cargarEntrega, guardarCopiaEntrega, leerCopiaEntrega, nombreFilaEntrega, type TrabajoEntrega } from '../lib/entrega'
 import { textoMotivo } from '../lib/posponer'
 import { FormPosponer } from '../componentes/FormPosponer'
+import { FirmaCliente, TEXTO_SERVICIO_CENTRO, type ResultadoFirma } from '../componentes/FirmaCliente'
+import { useFirmaServicioDisponible } from '../lib/firmaDisponible'
+import { JustificantesTrabajo } from '../componentes/JustificantesTrabajo'
+import { RecuperarJustificante } from '../componentes/RecuperarJustificante'
+import { marcarPendiente, quitarPendiente, textoFalloJustificante } from '../lib/cola/justificantePendiente'
 import { TituloSeccion } from '../componentes/ui/Seccion'
 import { Insignia } from '../componentes/ui/Piezas'
 import { textoParadaCancelada, useParadaCancelada } from '../lib/paradaCancelada'
@@ -39,7 +44,12 @@ export function MantenimientoCentro({ cliente }: { cliente: SupabaseClient }) {
 }
 
 function Pantalla({ cliente, trabajoId, usuarioId }: { cliente: SupabaseClient; trabajoId: number; usuarioId: string }) {
-  const { anotaciones, anotar } = useCola()
+  const { anotaciones, anotar, anotarJustificante } = useCola()
+  // F-17: sin servidor que admita el justificante de SERVICIO no se ofrece la firma; el resultado se anota
+  // como siempre. Se pregunta por esa capacidad concreta, no por la general de recogidas y entregas: si no,
+  // una app publicada antes que la migración encolaría una firma que el servidor rechaza para siempre.
+  const firmaDisponible = useFirmaServicioDisponible(cliente)
+  const [firmando, setFirmando] = useState(false)
   const [params] = useSearchParams()
   const paradaId = Number(params.get('parada')) || null
   const paradaCancelada = useParadaCancelada(cliente, usuarioId, paradaId)   // F1 (#310): la oficina la canceló
@@ -155,6 +165,44 @@ function Pantalla({ cliente, trabajoId, usuarioId }: { cliente: SupabaseClient; 
     setOcupado(true); setError(null); setAviso(null)
     try { await f(); setAviso(ok) } catch (e) { setError((e as Error).message) } finally { setOcupado(false) }
   }
+  // Lo que se le enseña al cliente al firmar: SOLO los equipos atendidos, no todos los del trabajo.
+  // (P1 del dictamen de #525: en un resultado parcial se le enseñaban también los pendientes, y el cliente
+  // podía firmar que se habían atendido equipos que no se terminaron.)
+  // Un trabajo «sin cantidad» no tiene lista, así que la cantidad la escribe el técnico en el propio
+  // formulario de firma (cantidad 0 la pide).
+  const pendienteId = new Set(pendientes.map((f) => f.id))
+  const filasFirmadas = trabajo.filas.filter((f) => !pendienteId.has(f.id))
+  const lineasFirma = filasFirmadas.map((f) => ({ texto: nombreFilaEntrega(f), cantidad: f.cantidad, equipo_id: f.equipo_id }))
+  const cantidadFirma = filasFirmadas.reduce((s, f) => s + f.cantidad, 0)
+  // Con los equipos contados y ninguno atendido no hay nada que acreditar: no se pide firma.
+  // La cantidad a mano del formulario está reservada a los trabajos «sin cantidad», que no tienen lista
+  // posible; aquí dejaría al cliente firmar un servicio del que no consta que se hiciera nada.
+  const nadaQueAcreditar = !sinCantidad && filasFirmadas.length === 0
+  const argsResultado = { trabajo_id: trabajoId, fecha: hoyEnEspana(), notas: null,
+    ...(sinCantidad ? { completo: esCompleto } : {}) }
+
+  // F-17: el servicio se hace delante del cliente y no sale nada del centro, así que el justificante es
+  // la única prueba de la visita. Va detrás del resultado (si el resultado no se aplica, el justificante tampoco).
+  const registrarConJustificante = ({ firma, motivo, cantidad }: ResultadoFirma) => hacer(async () => {
+    const op = await anotar('trabajo_registrar_resultado', argsResultado, `Resultado · ${etiqueta}`)
+    setFirmando(false)
+    const filas = filasFirmadas.map((f) => f.id)
+    const datos = { operacion: op, trabajo_id: trabajoId, tipo: 'SERVICIO' as const, filas, cantidad }
+    // Si falla solo el guardado del justificante, queda constancia para volver a firmar sin repetir el resultado.
+    marcarPendiente({ datos, lineas: lineasFirma, etiqueta, texto: TEXTO_SERVICIO_CENTRO })
+    try {
+      await anotarJustificante({ ...datos, motivo, vistos: lineasFirma, texto: TEXTO_SERVICIO_CENTRO }, firma,
+        `Justificante de servicio (${firma ? 'firmado' : 'sin firma'}) · ${etiqueta}`)
+    } catch (e) { throw new Error(textoFalloJustificante('SERVICIO', e)) }
+    quitarPendiente(op)
+    setCompletoManual('')
+  }, `Resultado anotado ${firma ? 'con la firma del cliente' : 'sin firma'}. Se envía solo en cuanto haya cobertura.`)
+
+  const registrarSinJustificante = () => hacer(async () => {
+    await anotar('trabajo_registrar_resultado', argsResultado, `Resultado · ${etiqueta}`)
+    setCompletoManual('')
+  }, 'Resultado anotado. Se envía solo en cuanto haya cobertura.')
+
   const terminar = (filas: typeof pendientes) => hacer(async () => {
     for (const f of filas) {
       await anotar('trabajo_equipo_terminar', { trabajo_id: trabajoId, trabajo_equipo_id: f.id, fecha: hoyEnEspana() },
@@ -223,14 +271,25 @@ function Pantalla({ cliente, trabajoId, usuarioId }: { cliente: SupabaseClient; 
               : esCompleto
                 ? 'Todo hecho: el servicio queda realizado y renueva el vencimiento del plan.'
                 : sinCantidad ? 'El servicio quedará como parcial.' : `Quedan ${pendientes.length} por hacer: el servicio quedará como parcial.`}</p>
-            <button className="boton-grande" disabled={ocupado || !puede || (sinCantidad && !completoManual)}
-              onClick={() => void hacer(async () => {
-                await anotar('trabajo_registrar_resultado', { trabajo_id: trabajoId, fecha: hoyEnEspana(), notas: null,
-                  ...(sinCantidad ? { completo: esCompleto } : {}) }, `Resultado · ${etiqueta}`)
-                setCompletoManual('')
-              }, 'Resultado anotado. Se envía solo en cuanto haya cobertura.')}>
-              {sinCantidad && !completoManual ? 'Registrar el resultado del servicio' : esCompleto ? 'Mantenimiento hecho' : 'Anotar servicio parcial'}
-            </button>
+            {firmando ? (
+              // F-17: antes de dar el servicio por registrado, el cliente firma lo que se le ha hecho (o «Sin firma» con motivo).
+              <FirmaCliente titulo="Justificante de servicio" lineas={lineasFirma} cantidad={cantidadFirma}
+                botonConfirmar="Guardar el justificante" desactivado={ocupado} texto={TEXTO_SERVICIO_CENTRO}
+                alConfirmar={registrarConJustificante} alCancelar={() => setFirmando(false)} />
+            ) : (
+              <>
+              {nadaQueAcreditar && firmaDisponible && (
+                <p className="aviso-linea" role="status">
+                  No hay ningún equipo hecho todavía, así que no hay nada que el cliente pueda firmar.
+                  Marca al menos uno como terminado si quieres su firma.
+                </p>
+              )}
+              <button className="boton-grande" disabled={ocupado || !puede || (sinCantidad && !completoManual)}
+                onClick={() => { if (firmaDisponible && !nadaQueAcreditar) { setAviso(null); setError(null); setFirmando(true) } else void registrarSinJustificante() }}>
+                {sinCantidad && !completoManual ? 'Registrar el resultado del servicio' : esCompleto ? 'Mantenimiento hecho' : 'Anotar servicio parcial'}
+              </button>
+              </>
+            )}
           </>
         )}
       </div>
@@ -275,6 +334,10 @@ function Pantalla({ cliente, trabajoId, usuarioId }: { cliente: SupabaseClient; 
             }, paradaId && !paradaAplazadaAqui ? '«No realizado» y aplazamiento anotados. La oficina pondrá la nueva fecha cuando se apliquen.' : '«No realizado» anotado.')} />
         )}
       </div>
+
+      {/* F-17: si el resultado se anotó pero su justificante no, aquí se vuelve a firmar sin repetir el resultado. */}
+      <RecuperarJustificante trabajoId={trabajoId} />
+      <JustificantesTrabajo cliente={cliente} trabajoId={trabajoId} />
     </section>
   )
 }

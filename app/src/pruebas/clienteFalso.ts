@@ -34,6 +34,10 @@ export function clienteFalso(opciones: {
   alRenovar?: () => void
   /** #322: si el servidor admite la firma (fn_capacidad_justificantes). Por defecto, sí. */
   firma?: boolean
+  /** F-17: si admite además el justificante de SERVICIO (fn_capacidad_justificante_servicio).
+   *  Por defecto, lo mismo que `firma`. Un servidor con la migración anterior responde que sí a la
+   *  capacidad general y que NO a esta: ese es el caso que separa el P1 del dictamen de #525. */
+  firmaServicio?: boolean
   /** Respuesta de las funciones (rpc). Por defecto, fn_movil_enviar responde APLICADA. */
   rpc?: (fn: string, args: Record<string, unknown>) => Promise<{ data: unknown; error: unknown; status: number }>
   /** Funciones del servidor (functions.invoke): devuelve { data, error } como supabase-js. */
@@ -138,9 +142,13 @@ export function clienteFalso(opciones: {
   const rpc = vi.fn((fn: string, args: Record<string, unknown>) => {
     const puestas: Record<string, string> = {}
     cabeceras.push(puestas)
-    const respuesta = () => Promise.resolve(fn === 'fn_capacidad_justificantes'
+    const capacidad = fn === 'fn_capacidad_justificantes' || fn === 'fn_capacidad_justificante_servicio'
+    const admite = fn === 'fn_capacidad_justificante_servicio'
+      ? (opciones.firmaServicio ?? opciones.firma ?? true)
+      : (opciones.firma ?? true)
+    const respuesta = () => Promise.resolve(capacidad
       ? (opciones.sinRed ? { data: null, error: { message: 'TypeError: Failed to fetch' }, status: 0 }
-        : { data: opciones.firma ?? true, error: null, status: 200 })
+        : { data: admite, error: null, status: 200 })
       : opciones.rpc
       ? opciones.rpc(fn, args)
       : { data: { estado: 'APLICADA', resultado: null, conflicto_id: null }, error: null, status: 200 })

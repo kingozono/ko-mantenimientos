@@ -20,9 +20,16 @@ export function lienzoAPng(lienzo: HTMLCanvasElement): Promise<Blob | null> {
 /** Texto que acepta el cliente al firmar la recogida de un mantenimiento (decisión de administración del 13/12/2026). */
 export const TEXTO_RECOGIDA_MANTENIMIENTO = 'Con su firma, el cliente confirma la recogida de los equipos indicados y acepta el pedido de renovación de su plan de mantenimiento. Los equipos podrán sustituirse por otros revisados equivalentes.'
 
+/** F-17: texto del mantenimiento hecho en el centro. Allí no se mueve nada: la firma acredita que el servicio se prestó. */
+export const TEXTO_SERVICIO_CENTRO = 'Con su firma, el cliente confirma que el mantenimiento se ha realizado en sus instalaciones sobre los equipos indicados.'
+
 /** #322: el texto que se enseña al cliente al firmar (el mismo que se guarda en el justificante). */
 export function textoAcreditado(titulo: string, texto?: string): string {
-  return texto ?? `La firma acredita esta ${titulo.toLowerCase().includes('entrega') ? 'entrega' : 'recogida'} de estos equipos; no es la aceptación de un presupuesto.`
+  if (texto) return texto
+  const t = titulo.toLowerCase()
+  // F-17: el servicio tiene texto propio; en el centro no hay entrega ni recogida que acreditar.
+  if (t.includes('servicio')) return TEXTO_SERVICIO_CENTRO
+  return `La firma acredita esta ${t.includes('entrega') ? 'entrega' : 'recogida'} de estos equipos; no es la aceptación de un presupuesto.`
 }
 
 export function FirmaCliente({ titulo, lineas, cantidad, botonConfirmar, desactivado = false, texto, alConfirmar, alCancelar }: {

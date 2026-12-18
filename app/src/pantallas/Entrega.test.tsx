@@ -454,6 +454,12 @@ describe('#320 · justificante de la entrega', () => {
       { id: 7, trabajo_id: 71, tipo: 'RECOGIDA', fecha: '2026-11-30', firmado: false, ruta_storage: null,
         motivo_sin_firma: 'El cliente no está', cantidad_firmada: 2, operacion_clave: 'a7', acredita: [], detalle_equipos: 'SIN_DETALLE',
         equipos: [], equipos_movidos: null },
+      // F-17 (P1 del dictamen de #525): una firma de SERVICIO. El visor solo conocía RECOGIDA y ENTREGA,
+      // así que TIPO[j.tipo] daba undefined y al pulsar «Ver firma» rompía el render de toda la lista.
+      { id: 8, trabajo_id: 71, tipo: 'SERVICIO', fecha: '2026-12-14', firmado: true,
+        ruta_storage: '71/00000000-0000-4000-8000-0000000000b8.png', motivo_sin_firma: null,
+        cantidad_firmada: 1, operacion_clave: 'a8', acredita: ['SERVICIO'],
+        equipos: [{ id: 6, equipo_id: 11, modelo: 'Generador ficticio A', numero_serie: 'FIC-0001', cantidad: 1 }] },
       { id: 3, trabajo_id: 99, tipo: 'ENTREGA', fecha: '2026-12-10', firmado: false, ruta_storage: null, motivo_sin_firma: 'Otro trabajo',
         cantidad_firmada: 1, operacion_clave: 'a3', equipos: [] },
       // #322 (dictamen R13 sobre f517ffe): recogida con lo que movió de verdad (su evento): se compara con eso.
@@ -507,6 +513,13 @@ describe('#320 · justificante de la entrega', () => {
     const antigua = within(lista).getAllByRole('listitem').find((li) => li.textContent?.includes('30/11/2026')) as HTMLElement
     expect(antigua).toHaveTextContent('Recogida anterior sin detalle: no consta qué equipos movió')
     expect(antigua).not.toHaveTextContent('El cliente vio 2 equipos')
+    // F-17 (P1 del dictamen de #525): la firma de SERVICIO se rotula y se puede ver como las demás.
+    const servicio = within(lista).getAllByRole('listitem').find((li) => li.textContent?.includes('14/12/2026')) as HTMLElement
+    expect(servicio).toHaveTextContent('Servicio en el centro del 14/12/2026 · firmado por el cliente')
+    expect(servicio).toHaveTextContent('Acredita: el servicio prestado sobre los equipos indicados')
+    f.deposito.set('71/00000000-0000-4000-8000-0000000000b8.png', new Blob(['png'], { type: 'image/png' }))
+    await userEvent.click(within(servicio).getByRole('button', { name: 'Ver firma' }))
+    expect(await within(servicio).findByRole('img', { name: 'Firma del cliente · servicio en el centro del 14/12/2026' })).toBeInTheDocument()
     expect(within(recogida).queryByRole('button', { name: 'Ver firma' })).toBeNull()
     f.deposito.set('71/00000000-0000-4000-8000-0000000000b1.png', new Blob(['png'], { type: 'image/png' }))
     await userEvent.click(within(entrega).getByRole('button', { name: 'Ver firma' }))

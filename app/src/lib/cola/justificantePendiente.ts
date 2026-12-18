@@ -1,4 +1,5 @@
-// Justificante pendiente (#322): si la recogida o la entrega se anota pero falla el guardado LOCAL de su justificante
+// Justificante pendiente (#322, ampliado en F-17 al servicio hecho en el centro): si la operación se anota pero falla
+// el guardado LOCAL de su justificante
 // (firma o «Sin firma»), queda constancia en el móvil de que falta el de esa operación (su clave) y lo que vio el
 // cliente. Así el técnico puede volver a firmar y se anota SOLO el justificante, enlazado a la operación ya anotada:
 // la recogida o entrega no se repite. Se borra cuando el justificante queda en la cola.
@@ -48,16 +49,22 @@ export function quitarPendiente(operacion: string) {
 export function pendientesDelTrabajo(anotaciones: Anotacion[], trabajoId: number): JustificantePendiente[] {
   const conJustificante = new Set(anotaciones.filter((a) => a.operacion === 'justificante_registrar').map((a) => String(a.args.operacion)))
   return anotaciones
-    .filter((a) => (a.operacion === 'trabajo_recoger' || a.operacion === 'trabajo_entregar')
+    .filter((a) => (a.operacion === 'trabajo_recoger' || a.operacion === 'trabajo_entregar'
+        || a.operacion === 'trabajo_registrar_resultado')
       && Number(a.args.trabajo_id) === trabajoId && a.estado !== 'RECHAZADA' && a.estado !== 'CONFLICTO'
       && !conJustificante.has(a.clave))
     .map((a) => leer(a.clave))
     .filter((p): p is JustificantePendiente => p != null)
 }
 
+/** F-17: cómo se llama cada justificante, para títulos y avisos. */
+export function tituloJustificante(tipo: DatosJustificante['tipo']): string {
+  return `Justificante de ${tipo === 'ENTREGA' ? 'entrega' : tipo === 'SERVICIO' ? 'servicio' : 'recogida'}`
+}
+
 /** Mensaje claro cuando la operación quedó anotada pero su justificante no. */
-export function textoFalloJustificante(tipo: 'RECOGIDA' | 'ENTREGA', e: unknown) {
-  const que = tipo === 'ENTREGA' ? 'La entrega' : 'La recogida'
+export function textoFalloJustificante(tipo: 'RECOGIDA' | 'ENTREGA' | 'SERVICIO', e: unknown) {
+  const que = tipo === 'ENTREGA' ? 'La entrega' : tipo === 'SERVICIO' ? 'El servicio' : 'La recogida'
   return `${que} ha quedado anotada, pero no se ha podido guardar el justificante en el móvil (${(e as Error)?.message ?? 'error desconocido'}). `
     + `Abajo, en «Falta el justificante», vuelve a firmar o usa «Sin firma»: ${que.toLowerCase()} no se repite.`
 }

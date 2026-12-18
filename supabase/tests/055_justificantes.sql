@@ -110,10 +110,10 @@ insert into k select 'j3', public.fn_justificante_registrar('00000000-0000-4000-
 select is((select count(*)::int from public.justificantes where operacion_clave in
   ('00000000-0000-4000-8000-00000000e002', '00000000-0000-4000-8000-00000000e003')), 2,
   '15. cada entrega parcial tiene su propio justificante');
--- 16. Solo de recogidas o entregas
+-- 16. Solo de recogidas, entregas o servicios en el centro (F-17 amplía el texto)
 select throws_ok($$ select public.fn_justificante_registrar('00000000-0000-4000-8000-00000000f012', '00000000-0000-4000-8000-00000000f005',
   null, 1, null, 'Cliente ausente', '00000000-0000-0000-0000-00000000d002') $$, 'P0001',
-  'El justificante solo es de una recogida o de una entrega', '16. otra operación: no');
+  'El justificante solo es de una recogida, una entrega o un servicio hecho en el centro', '16. otra operación: no');
 -- 17. Deja el evento
 select is((select count(*)::int from public.eventos where tipo = 'justificante_registrar'), 3, '17. un evento por justificante');
 -- 18. Ni recogida ni entrega cambian

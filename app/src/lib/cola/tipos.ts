@@ -92,7 +92,7 @@ export const TEXTO_ESTADO: Record<EstadoAnotacion, string> = {
 export type DatosJustificante = {
   operacion: string
   trabajo_id: number
-  tipo: 'RECOGIDA' | 'ENTREGA'
+  tipo: 'RECOGIDA' | 'ENTREGA' | 'SERVICIO'
   filas: number[]
   cantidad: number
   motivo?: string | null

@@ -16,7 +16,9 @@ const sinRed = { data: null, error: { message: 'TypeError: Failed to fetch' }, s
 const FECHA = expect.stringMatching(/^\d{4}-\d{2}-\d{2}$/)
 
 function montar(trabajo: number, ruta = `/trabajos/${trabajo}/centro`, rol = 'tecnico', sinFilas = false, sinMigracion = false, almacen = new AlmacenMemoria(),
-  lugar: 'CENTRO' | 'TALLER' = 'CENTRO', tipo: 'MANTENIMIENTO' | 'REPARACION' = 'MANTENIMIENTO', paradas?: Record<string, unknown>[], antes?: (cliente: unknown) => void, extra?: React.ReactElement) {
+  lugar: 'CENTRO' | 'TALLER' = 'CENTRO', tipo: 'MANTENIMIENTO' | 'REPARACION' = 'MANTENIMIENTO', paradas?: Record<string, unknown>[], antes?: (cliente: unknown) => void, extra?: React.ReactElement,
+  /** F-17: si el servidor admite la firma del justificante (por defecto sí, como el resto de pantallas). */
+  firma = true) {
   const tablas = tablasEntrega() as ReturnType<typeof tablasEntrega> & { trabajos?: Record<string, unknown>[] }
   // Mantenimientos en el centro, salvo que la prueba diga otra cosa (#245: solo ese flujo).
   tablas.trabajos = [71, 72, 73, 74].map((id) => ({ id, donde_se_hace: lugar }))
@@ -25,7 +27,7 @@ function montar(trabajo: number, ruta = `/trabajos/${trabajo}/centro`, rol = 'te
   // 71: dos equipos sin hacer (el 3 y el 2, que se pone en el cliente).
   ;(tablas.trabajo_equipos.find((f) => f.id === 2) as Record<string, unknown>).situacion = 'EN_CLIENTE'
   if (sinFilas) tablas.trabajo_equipos = tablas.trabajo_equipos.filter((f) => f.trabajo_id !== trabajo)
-  const f = clienteFalso({ sesionInicial: true, tablas, perfil: { nombre: 'Técnico ficticio', rol, activo: true }, rpc: async (nombre) => {
+  const f = clienteFalso({ sesionInicial: true, tablas, firma, perfil: { nombre: 'Técnico ficticio', rol, activo: true }, rpc: async (nombre) => {
     if (nombre !== 'fn_mantenimiento_centro_disponible') return sinRed
     return sinMigracion
       ? { data: null, error: { code: 'PGRST202', message: 'No se encontró la función' }, status: 404 }
@@ -35,7 +37,20 @@ function montar(trabajo: number, ruta = `/trabajos/${trabajo}/centro`, rol = 'te
   render(<MemoryRouter initialEntries={[ruta]}><App config={configOk} cliente={f.cliente} almacen={almacen} />{extra}</MemoryRouter>)
   return almacen
 }
-const anotadas = async (a: AlmacenMemoria) => (await a.todas()).map((x) => [x.operacion, x.args])
+/** F-17: las anotaciones de la cola sin los justificantes, que se comprueban en sus propias pruebas. */
+const anotadas = async (a: AlmacenMemoria) => (await a.todas())
+  .filter((x) => x.operacion !== 'justificante_registrar').map((x) => [x.operacion, x.args])
+
+/**
+ * F-17: el resultado pasa por el justificante; «Sin firma» con motivo es el camino corto en las pruebas.
+ * Un trabajo sin equipos contados no tiene lista, así que el formulario pide cuántos son: se le dice.
+ */
+async function sinFirma(cuantos?: number) {
+  await userEvent.click(await screen.findByRole('button', { name: 'Sin firma' }))
+  if (cuantos != null) await userEvent.type(screen.getByRole('spinbutton', { name: /Cuántos equipos son/ }), String(cuantos))
+  await userEvent.click(screen.getByRole('radio', { name: 'El cliente no está' }))
+  await userEvent.click(screen.getByRole('button', { name: 'Guardar el justificante' }))
+}
 
 describe('Mantenimiento en el centro (#245)', () => {
   it('por URL, una reparación o un mantenimiento de taller no ofrecen nada (el servidor también lo rechaza)', async () => {
@@ -63,6 +78,7 @@ describe('Mantenimiento en el centro (#245)', () => {
     await waitFor(async () => expect((await anotadas(almacen)).map(([op, a]) => [op, (a as { trabajo_equipo_id: number }).trabajo_equipo_id]))
       .toEqual([['trabajo_equipo_terminar', 2], ['trabajo_equipo_terminar', 3]]))
     await userEvent.click(screen.getByRole('button', { name: 'Mantenimiento hecho' }))
+    await sinFirma()
     await waitFor(async () => expect((await anotadas(almacen))[2]).toEqual(['trabajo_registrar_resultado', { trabajo_id: 71, fecha: FECHA, notas: null }]))
   })
 
@@ -122,6 +138,8 @@ describe('Mantenimiento en el centro (#245)', () => {
     expect(await screen.findByRole('button', { name: 'Registrar el resultado del servicio' })).toBeDisabled()
     await userEvent.click(screen.getByRole('radio', { name: eleccion }))
     await userEvent.click(screen.getByRole('button', { name: accion }))
+    // Sin equipos contados, el justificante pregunta cuántos son.
+    await sinFirma(sinFilas ? 1 : undefined)
     await waitFor(async () => expect(await anotadas(almacen)).toEqual([
       ['trabajo_registrar_resultado', { trabajo_id: 73, fecha: FECHA, notas: null, completo }]]))
   })
@@ -204,5 +222,50 @@ describe('Mantenimiento en el centro · parada cancelada por la oficina (F1c)', 
     montar(71)
     expect(await screen.findByRole('button', { name: 'Todo hecho (2)' })).toBeEnabled()
     expect(screen.queryByText(/La oficina ha cancelado esta parada/)).toBeNull()
+  })
+})
+
+describe('F-17 · firma del cliente en el mantenimiento del centro', () => {
+  afterEach(() => { localStorage.clear() })
+
+  // Lo que pasó en producción el 18/12: el servicio se registró y no hubo forma de firmarlo.
+  it('con el servidor preparado, el resultado pasa por el justificante y lo anota con tipo SERVICIO', async () => {
+    const almacen = montar(71)
+    await userEvent.click(await screen.findByRole('button', { name: 'Todo hecho (2)' }))
+    await userEvent.click(await screen.findByRole('button', { name: 'Mantenimiento hecho' }))
+    // Antes de registrar nada se le enseña al cliente lo que se le ha hecho.
+    expect(await screen.findByText(/el mantenimiento se ha realizado en sus instalaciones/)).toBeInTheDocument()
+    await userEvent.click(screen.getByRole('button', { name: 'Sin firma' }))
+    await userEvent.click(screen.getByRole('radio', { name: 'El cliente no está' }))
+    await userEvent.click(screen.getByRole('button', { name: 'Guardar el justificante' }))
+
+    await waitFor(async () => {
+      const todas = await almacen.todas()
+      expect(todas.some((a) => a.operacion === 'trabajo_registrar_resultado')).toBe(true)
+      expect(todas.some((a) => a.operacion === 'justificante_registrar')).toBe(true)
+    })
+    const justificante = (await almacen.todas()).find((a) => a.operacion === 'justificante_registrar')
+    expect(justificante?.args.tipo).toBe('SERVICIO')
+    expect(justificante?.args.trabajo_id).toBe(71)
+    expect(justificante?.args.motivo).toBe('El cliente no está')
+  })
+
+  it('sin el servidor preparado se anota el resultado como siempre, sin justificante', async () => {
+    const almacen = montar(71, undefined, 'tecnico', false, false, new AlmacenMemoria(), 'CENTRO', 'MANTENIMIENTO', undefined, undefined, undefined, false)
+    await userEvent.click(await screen.findByRole('button', { name: 'Todo hecho (2)' }))
+    await userEvent.click(await screen.findByRole('button', { name: 'Mantenimiento hecho' }))
+    await waitFor(async () => expect((await anotadas(almacen)).some(([op]) => op === 'trabajo_registrar_resultado')).toBe(true))
+    expect((await almacen.todas()).some((a) => a.operacion === 'justificante_registrar')).toBe(false)
+    // Y no se le pide ninguna firma.
+    expect(screen.queryByRole('button', { name: 'Sin firma' })).toBeNull()
+  })
+
+  it('se puede desistir de la firma sin registrar el resultado', async () => {
+    const almacen = montar(71)
+    await userEvent.click(await screen.findByRole('button', { name: 'Todo hecho (2)' }))
+    await userEvent.click(await screen.findByRole('button', { name: 'Mantenimiento hecho' }))
+    await userEvent.click(await screen.findByRole('button', { name: 'Cancelar' }))
+    expect(await screen.findByRole('button', { name: 'Mantenimiento hecho' })).toBeInTheDocument()
+    expect((await almacen.todas()).some((a) => a.operacion === 'trabajo_registrar_resultado')).toBe(false)
   })
 })

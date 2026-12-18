@@ -76,6 +76,14 @@ export function Trabajos({ cliente }: { cliente: SupabaseClient }) {
     if (v) p.set(k, v); else p.delete(k)
     setParams(p, { replace: true })
   }
+  /** Cambiar de pestaña suelta «listos para cerrar»: ningún trabajo cerrado lo está, y el filtro
+   *  arrastrado dejaba la lista vacía aunque hubiera trabajos que enseñar. */
+  const verPestana = (v: string) => {
+    const p = new URLSearchParams(params)
+    if (v) p.set('estado', v); else p.delete('estado')
+    p.delete('listos')
+    setParams(p, { replace: true })
+  }
   const [estado, setEstado] = useState<TrabajoAbierto[] | { error: string } | null>(null)
   const [recarga, setRecarga] = useState(0)
   useEffect(() => {
@@ -96,9 +104,10 @@ export function Trabajos({ cliente }: { cliente: SupabaseClient }) {
   const lista = Array.isArray(estado) ? estado : []
   // El texto se aplica aquí (código, plan, cliente, centro o técnico); el resto de filtros, los de siempre.
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  const visibles = useMemo(() => filtrarTrabajos(lista, { ...filtro, texto: '' }).filter((t) => coincideBusqueda(t, filtro.texto)),
+  const visibles = useMemo(() => filtrarTrabajos(lista, { ...filtro, texto: '', listos: filtro.listos && !verCerrados })
+      .filter((t) => coincideBusqueda(t, filtro.texto)),
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [estado, filtro.tipo, filtro.sinTecnico, filtro.texto, filtro.listos])
+    [estado, filtro.tipo, filtro.sinTecnico, filtro.texto, filtro.listos, verCerrados])
   // El cierre se ofrece solo cuando la base de datos ya da el dato (#151).
   const hayCierre = lista.some((t) => t.se_puede_cerrar !== undefined)
 
@@ -114,9 +123,9 @@ export function Trabajos({ cliente }: { cliente: SupabaseClient }) {
       </div>
       <div className="pestanas" role="tablist" aria-label="Qué trabajos se ven">
         <button type="button" role="tab" aria-selected={!verCerrados} className={verCerrados ? 'secundario' : ''}
-          onClick={() => poner('estado', '')}>Abiertos</button>
+          onClick={() => verPestana('')}>Abiertos</button>
         <button type="button" role="tab" aria-selected={verCerrados} className={verCerrados ? '' : 'secundario'}
-          onClick={() => poner('estado', 'cerrados')}>Cerrados</button>
+          onClick={() => verPestana('cerrados')}>Cerrados</button>
       </div>
       <form className="filtros" onSubmit={(e) => e.preventDefault()} aria-label="Filtros">
         <label>Tipo

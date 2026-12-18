@@ -310,20 +310,36 @@ function PantallaRecogida({ cliente, trabajoId, usuarioId, soloRecibir = false }
       ? disponibles.find((e) => e.modelo_id === modeloElegido.id && normalizar(e.numero_serie) === normalizar(serieValor))
       : undefined
 
-  const esEste = (e: EquipoConocido) => faltaFila || recepcionIncierta ? Promise.resolve() : hacer(
+  /** Avisa de que no se ha anotado: el aviso de éxito anterior se retira, para que no se lean juntos. */
+  const fallo = (texto: string) => { setError(texto); setAviso(null) }
+
+  /** Por qué no se puede anotar ahora, con palabras; null si se puede (#F-18). */
+  const porQueNoSePuede = (): string | null => {
+    if (recepcionIncierta) return 'Hay una recepción en el taller sin enviar: se podrá identificar en cuanto se envíe y se actualice la lista.'
+    if (faltaFila) return 'Elige primero cuáles estás identificando, ahí arriba.'
+    return null
+  }
+
+  const esEste = (e: EquipoConocido) => {
+    const no = porQueNoSePuede()
+    if (no) { fallo(no); return Promise.resolve() }
+    return hacer(
     () => anotar('trabajo_identificar',
       { trabajo_id: trabajoId, equipo_id: e.equipo_id, modelo: e.modelo, numero_serie: e.numero_serie, ...conFila, ...conParada },
       `Equipo identificado · ${texto(e.modelo, e.numero_serie)} · ${etiqueta}`),
-    'Equipo anotado.',
-  )
+      'Equipo anotado.',
+    )
+  }
 
   const identificar = (ev: FormEvent) => {
     ev.preventDefault()
     const m = modelo.trim()
-    if ('error' in serieFinal) return
+    setError(null)
+    if ('error' in serieFinal) { fallo(serieFinal.error); return }
     // Con una pegatina ya conocida basta con ella: se anota ese equipo aunque el modelo elegido sea otro o esté vacío.
-    if (!m && !yaConocido) return
-    if (faltaFila || recepcionIncierta) return
+    if (!m && !yaConocido) { fallo('Escribe el modelo del equipo. Si es uno de los de arriba, pulsa «Es este».'); return }
+    const no = porQueNoSePuede()
+    if (no) { fallo(no); return }
     if (yaConocido) { void esEste(yaConocido); setModelo(''); setSerie(''); setPegatina(false); setFilaElegida(null); return }
     const s = serieValor
     const nombre = modeloElegido?.nombre ?? m
@@ -474,7 +490,7 @@ function PantallaRecogida({ cliente, trabajoId, usuarioId, soloRecibir = false }
                     <li key={e.equipo_id}>
                       <span>{texto(e.modelo, e.numero_serie)}{' '}
                         {e.del_plan ? <Insignia tono="info">Del plan</Insignia> : <span className="suave pequeno">en el centro</span>}</span>
-                      <button type="button" className="secundario" disabled={ocupado || faltaFila}
+                      <button type="button" className="secundario" disabled={ocupado}
                         aria-label={`Es este: ${texto(e.modelo, e.numero_serie)}`} onClick={() => { void esEste(e); setFilaElegida(null) }}>Es este</button>
                     </li>
                   ))}
@@ -504,7 +520,7 @@ function PantallaRecogida({ cliente, trabajoId, usuarioId, soloRecibir = false }
                 </>
               )}
               <div className="botones">
-                <button type="submit" className="boton-grande secundario" disabled={ocupado || faltaFila || (!modelo.trim() && !yaConocido) || 'error' in serieFinal}>Añadir un equipo a la recogida</button>
+                <button type="submit" className="boton-grande secundario" disabled={ocupado}>Añadir un equipo a la recogida</button>
               </div>
             </form>
           </>

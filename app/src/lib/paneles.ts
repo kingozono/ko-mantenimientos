@@ -204,20 +204,45 @@ export type TrabajoAbierto = {
   modalidad_sat?: string | null
   /** Dónde están los equipos del trabajo; ausente si no se han podido leer (no se inventa nada). */
   equipos?: EquiposDelTrabajo
+  /** Cuándo se cerró (#E-12): solo en los trabajos cerrados; en los abiertos no viene. */
+  cerrado_en?: string | null
 }
 
 type FilaTrabajo = { id: number; plan_id: string | null; tipo: TrabajoAbierto['tipo']; donde_se_hace: TrabajoAbierto['donde_se_hace']
-  tecnico_id: string | null; abierto_en: string
+  tecnico_id: string | null; abierto_en: string; cerrado_en?: string | null
   planes: { centros: { nombre: string | null; clientes: { nombre: string | null } | null } | null } | null }
 type Progreso = { trabajo_id: number; alcance_vigente: number | null; pendientes: number | null; pendientes_entrega: number | null
   se_puede_cerrar?: boolean | null; motivo_no_cerrable?: string | null }
 
+/** Los trabajos abiertos, los más antiguos primero: es la lista de lo que queda por hacer. */
 export async function leerTrabajosAbiertos(cliente: SupabaseClient): Promise<TrabajoAbierto[]> {
+  return leerTrabajosDe(cliente, 'ABIERTO')
+}
+
+/**
+ * Los trabajos ya cerrados, los últimos primero (#E-12).
+ *
+ * Hasta ahora no había forma de consultarlos: la pantalla leía solo los abiertos y un trabajo cerrado
+ * solo se veía entrando por la ficha de su plan, de uno en uno y sabiendo cuál buscar.
+ *
+ * Van con tope porque la lista crece sin fin: para buscar uno concreto está el buscador, que filtra
+ * sobre lo leído.
+ */
+export async function leerTrabajosCerrados(cliente: SupabaseClient, tope = 200): Promise<TrabajoAbierto[]> {
+  return leerTrabajosDe(cliente, 'CERRADO', tope)
+}
+
+async function leerTrabajosDe(cliente: SupabaseClient, estado: 'ABIERTO' | 'CERRADO', tope?: number): Promise<TrabajoAbierto[]> {
+  const cerrados = estado === 'CERRADO'
+  let consulta = cliente.from('trabajos')
+    .select('id, plan_id, tipo, donde_se_hace, tecnico_id, abierto_en, cerrado_en, planes(centros(nombre, clientes(nombre)))')
+    .eq('estado', estado)
+    .order(cerrados ? 'cerrado_en' : 'abierto_en', { ascending: !cerrados, nullsFirst: false })
+  if (tope) consulta = consulta.limit(tope)
   const [trabajos, progreso, usuarios] = await Promise.all([
-    cliente.from('trabajos').select('id, plan_id, tipo, donde_se_hace, tecnico_id, abierto_en, planes(centros(nombre, clientes(nombre)))')
-      .eq('estado', 'ABIERTO').order('abierto_en'),
+    consulta,
     // '*': las columnas del cierre (#151) llegan cuando la base de datos las tenga, sin romper antes.
-    cliente.from('v_trabajos_progreso').select('*').eq('estado', 'ABIERTO'),
+    cliente.from('v_trabajos_progreso').select('*').eq('estado', estado),
     cliente.from('usuarios').select('id, nombre'),
   ])
   const t = (comprobar(trabajos) ?? []) as unknown as FilaTrabajo[]
@@ -247,6 +272,7 @@ export async function leerTrabajosAbiertos(cliente: SupabaseClient): Promise<Tra
     ...(modalidad ? { modalidad_sat: (x.plan_id ? modalidad.get(x.plan_id) : null) ?? null } : {}),
     ...(!eqs.error && Array.isArray(eqs.data) ? { equipos: resumirEquipos(porTrabajo.get(x.id) ?? []) } : {}),
     ...('se_puede_cerrar' in (p.get(x.id) ?? {}) ? { se_puede_cerrar: p.get(x.id)!.se_puede_cerrar, motivo_no_cerrable: p.get(x.id)!.motivo_no_cerrable ?? null } : {}),
+    ...(x.cerrado_en ? { cerrado_en: x.cerrado_en } : {}),
   }))
 }
 

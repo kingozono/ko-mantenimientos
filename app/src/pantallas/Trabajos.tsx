@@ -9,7 +9,7 @@ import { Link, useSearchParams } from 'react-router-dom'
 import type { SupabaseClient } from '@supabase/supabase-js'
 import { TituloSeccion } from '../componentes/ui/Seccion'
 import { Insignia } from '../componentes/ui/Piezas'
-import { filtrarTrabajos, leerTrabajosAbiertos, type TrabajoAbierto } from '../lib/paneles'
+import { filtrarTrabajos, leerTrabajosAbiertos, leerTrabajosCerrados, type TrabajoAbierto } from '../lib/paneles'
 import { antiguedad, avanceDe, codigoTrabajo, coincideBusqueda } from '../lib/trabajoCodigo'
 import { lineasDondeEstan, porDarEntrada, TEXTO_DONDE_SE_HACE } from '../lib/trabajoEquipos'
 import { textoModalidadSat } from '../lib/modalidadSat'
@@ -69,6 +69,7 @@ export function Trabajos({ cliente }: { cliente: SupabaseClient }) {
   const [params, setParams] = useSearchParams()
   const { estado: sesion } = useSesion()
   const usuarioId = sesion.tipo === 'dentro' ? sesion.perfil.id : ''
+  const verCerrados = params.get('estado') === 'cerrados'
   const filtro = { tipo: params.get('tipo') ?? '', sinTecnico: params.get('sin_tecnico') === '1', texto: params.get('buscar') ?? '', listos: params.get('listos') === '1' }
   const poner = (k: string, v: string) => {
     const p = new URLSearchParams(params)
@@ -79,9 +80,11 @@ export function Trabajos({ cliente }: { cliente: SupabaseClient }) {
   const [recarga, setRecarga] = useState(0)
   useEffect(() => {
     let vivo = true
-    leerTrabajosAbiertos(cliente).then((l) => vivo && setEstado(l)).catch((e: Error) => vivo && setEstado({ error: e.message }))
+    setEstado(null)
+    const leer = verCerrados ? leerTrabajosCerrados(cliente) : leerTrabajosAbiertos(cliente)
+    leer.then((l) => vivo && setEstado(l)).catch((e: Error) => vivo && setEstado({ error: e.message }))
     return () => { vivo = false }
-  }, [cliente, recarga])
+  }, [cliente, recarga, verCerrados])
   // #306: asignar trabajos abiertos sin técnico (solo si la base ya lo admite).
   const [tecnicos, setTecnicos] = useState<Tecnico[] | null>(null)
   useEffect(() => {
@@ -103,8 +106,17 @@ export function Trabajos({ cliente }: { cliente: SupabaseClient }) {
     <section className="trabajos-abiertos">
       <p className="suave"><Link to="/">← Panel</Link></p>
       <div className="titulo-con-accion">
-        <TituloSeccion etiqueta="Trabajos" titulo="Trabajos abiertos" sub="Cada trabajo tiene su propio código; el plan es solo una referencia." />
+        <TituloSeccion etiqueta="Trabajos" titulo={verCerrados ? 'Trabajos cerrados' : 'Trabajos abiertos'}
+          sub={verCerrados
+            ? 'Los últimos cerrados, los más recientes primero. Para encontrar uno antiguo, usa el buscador.'
+            : 'Cada trabajo tiene su propio código; el plan es solo una referencia.'} />
         <Link className="boton" to="/trabajos/nuevo">Nuevo trabajo</Link>
+      </div>
+      <div className="pestanas" role="tablist" aria-label="Qué trabajos se ven">
+        <button type="button" role="tab" aria-selected={!verCerrados} className={verCerrados ? 'secundario' : ''}
+          onClick={() => poner('estado', '')}>Abiertos</button>
+        <button type="button" role="tab" aria-selected={verCerrados} className={verCerrados ? '' : 'secundario'}
+          onClick={() => poner('estado', 'cerrados')}>Cerrados</button>
       </div>
       <form className="filtros" onSubmit={(e) => e.preventDefault()} aria-label="Filtros">
         <label>Tipo
@@ -118,7 +130,7 @@ export function Trabajos({ cliente }: { cliente: SupabaseClient }) {
           <input type="checkbox" checked={filtro.sinTecnico} onChange={(e) => poner('sin_tecnico', e.target.checked ? '1' : '')} />
           Solo sin técnico
         </label>
-        {hayCierre && (
+        {hayCierre && !verCerrados && (
           <label className="filtro-casilla">
             <input type="checkbox" checked={filtro.listos} onChange={(e) => poner('listos', e.target.checked ? '1' : '')} />
             Listos para cerrar ({lista.filter((t) => t.se_puede_cerrar === true).length})
@@ -132,10 +144,14 @@ export function Trabajos({ cliente }: { cliente: SupabaseClient }) {
         : 'error' in estado ? <p className="error" role="alert">No se han podido leer los trabajos: {estado.error}</p>
         : (
           <>
-            <p className="suave" aria-live="polite">{visibles.length === lista.length ? `${lista.length} trabajos abiertos` : `${visibles.length} de ${lista.length} trabajos abiertos`}</p>
-            {visibles.length === 0 ? <p>{lista.length === 0 ? 'No hay trabajos abiertos.' : 'Ningún trabajo cumple los filtros.'}</p> : (
+            <p className="suave" aria-live="polite">{visibles.length === lista.length
+              ? `${lista.length} ${verCerrados ? 'trabajos cerrados' : 'trabajos abiertos'}`
+              : `${visibles.length} de ${lista.length} ${verCerrados ? 'trabajos cerrados' : 'trabajos abiertos'}`}</p>
+            {visibles.length === 0 ? <p>{lista.length === 0
+              ? (verCerrados ? 'Todavía no hay ningún trabajo cerrado.' : 'No hay trabajos abiertos.')
+              : 'Ningún trabajo cumple los filtros.'}</p> : (
               <table className="lista trab-lista">
-                <thead><tr><th>Trabajo</th><th>Cliente, centro y plan</th><th>Dónde están los equipos</th><th>Avance</th><th>Técnico</th><th>Abierto</th>{hayCierre && <th><span className="solo-lector">Cerrar</span></th>}</tr></thead>
+                <thead><tr><th>Trabajo</th><th>Cliente, centro y plan</th><th>Dónde están los equipos</th><th>Avance</th><th>Técnico</th><th>{verCerrados ? 'Cerrado' : 'Abierto'}</th>{hayCierre && !verCerrados && <th><span className="solo-lector">Cerrar</span></th>}</tr></thead>
                 <tbody>
                   {visibles.map((t) => (
                     <tr key={t.id}>
@@ -160,8 +176,13 @@ export function Trabajos({ cliente }: { cliente: SupabaseClient }) {
                           <AsignarTecnico cliente={cliente} usuarioId={usuarioId} trabajoId={t.id} tecnicos={tecnicos} alAsignar={() => setRecarga((n) => n + 1)} />
                         )}
                       </>}</div></td>
-                      <td data-etiqueta="Abierto"><div className="valor">{fecha(t.abierto_en)}<div className="suave pequeno">{antiguedad(t.abierto_en)}</div></div></td>
-                      {hayCierre && (
+                      <td data-etiqueta={verCerrados ? 'Cerrado' : 'Abierto'}><div className="valor">
+                        {verCerrados && !t.cerrado_en ? <span className="suave">—</span> : <>
+                          {fecha(verCerrados ? t.cerrado_en! : t.abierto_en)}
+                          <div className="suave pequeno">{antiguedad(verCerrados ? t.cerrado_en! : t.abierto_en)}</div>
+                        </>}
+                      </div></td>
+                      {hayCierre && !verCerrados && (
                         <td className="acciones-trabajo">
                           {t.equipos && porDarEntrada(t.equipos, t.donde_se_hace) > 0 && <p className="suave pequeno trab-antes-cerrar">Antes hay que dar entrada de los equipos al taller.</p>}
                           <CerrarTrabajo cliente={cliente} usuarioId={usuarioId}

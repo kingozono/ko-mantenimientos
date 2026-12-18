@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { desdeCuando, filtrarEquipos, filtrarTrabajos, leerEquipos, leerTrabajosAbiertos, ordenarEquipos, type FilaEquipo, type TrabajoAbierto } from './paneles'
+import { desdeCuando, filtrarEquipos, filtrarTrabajos, leerEquipos, leerTrabajosAbiertos, leerTrabajosCerrados, ordenarEquipos, type FilaEquipo, type TrabajoAbierto } from './paneles'
 import { clienteFalso } from '../pruebas/clienteFalso'
 import { tablasPaneles } from '../pruebas/panelesFicticios'
 
@@ -103,5 +103,61 @@ describe('Trabajos abiertos · trabajo sin plan', () => {
     expect(filtrarTrabajos(l, { ...f, texto: 'null' })).toEqual([])
     expect(filtrarTrabajos(l, { ...f, tipo: 'REPARACION' }).map((x) => x.id)).toEqual([95])
     expect(filtrarTrabajos(l, { ...f, sinTecnico: true }).map((x) => x.id)).toEqual([81, 95])
+  })
+})
+
+describe('Trabajos cerrados (#E-12)', () => {
+  // Tres cerrados en fechas distintas y dos abiertos, para ver que cada lista trae lo suyo.
+  const tablas = () => {
+    const t = tablasPaneles()
+    const cerrado = (id: number, cerrado_en: string) => ({
+      id, plan_id: '9001-01-01', tipo: 'MANTENIMIENTO' as const, estado: 'CERRADO', donde_se_hace: 'TALLER' as const,
+      tecnico_id: null, abierto_en: '2026-10-01T09:00:00Z', cerrado_en,
+      planes: { centros: { nombre: 'Centro ficticio 01', clientes: { nombre: 'Cliente ficticio 9001' } } },
+    })
+    t.trabajos.push(cerrado(70, '2026-12-10T10:00:00Z'), cerrado(71, '2026-12-17T10:00:00Z'), cerrado(72, '2026-12-01T10:00:00Z'))
+    t.v_trabajos_progreso.push(
+      { trabajo_id: 70, estado: 'CERRADO', alcance_vigente: 1, pendientes: 0, pendientes_entrega: 0 },
+      { trabajo_id: 71, estado: 'CERRADO', alcance_vigente: 2, pendientes: 0, pendientes_entrega: 0 },
+      { trabajo_id: 72, estado: 'CERRADO', alcance_vigente: 1, pendientes: 0, pendientes_entrega: 0 },
+    )
+    return t
+  }
+
+  it('trae los cerrados, los más recientes primero', async () => {
+    const l = await leerTrabajosCerrados(clienteFalso({ tablas: tablas() }).cliente)
+    expect(l.map((x) => x.id)).toEqual([71, 70, 72, 84])
+    expect(l[0]).toMatchObject({ id: 71, cerrado_en: '2026-12-17T10:00:00Z', cliente: 'Cliente ficticio 9001' })
+  })
+
+  it('no trae ninguno de los abiertos', async () => {
+    const l = await leerTrabajosCerrados(clienteFalso({ tablas: tablas() }).cliente)
+    expect(l.map((x) => x.id)).not.toContain(81)
+    expect(l.map((x) => x.id)).not.toContain(82)
+  })
+
+  it('respeta el tope: la lista crece sin fin y no se lee entera', async () => {
+    const l = await leerTrabajosCerrados(clienteFalso({ tablas: tablas() }).cliente, 2)
+    expect(l.map((x) => x.id)).toEqual([71, 70])
+  })
+
+  // Dictamen de #526: esta prueba miraba solo que faltara el valor. Lo que tiene que proteger es la
+  // POSICIÓN: Postgres pone los nulos delante al ordenar hacia atrás, así que un cerrado sin fecha
+  // encabezaba la lista de los más recientes.
+  it('un cerrado sin fecha de cierre va al final, no el primero', async () => {
+    const t = tablas()
+    t.trabajos.push({ id: 73, plan_id: '9001-01-01', tipo: 'MANTENIMIENTO', estado: 'CERRADO', donde_se_hace: 'TALLER',
+      tecnico_id: null, abierto_en: '2026-09-01T09:00:00Z', cerrado_en: null,
+      planes: { centros: { nombre: 'Centro ficticio 01', clientes: { nombre: 'Cliente ficticio 9001' } } } })
+    const l = await leerTrabajosCerrados(clienteFalso({ tablas: t }).cliente)
+    const ids = l.map((x) => x.id)
+    expect(ids.indexOf(73)).toBe(ids.length - 1)      // el último, no el primero
+    expect(ids.slice(0, 3)).toEqual([71, 70, 72])     // los que sí tienen fecha, los más recientes delante
+    expect(l[l.length - 1].cerrado_en).toBeUndefined()
+  })
+
+  it('la lista de abiertos sigue sin incluir los cerrados', async () => {
+    const l = await leerTrabajosAbiertos(clienteFalso({ tablas: tablas() }).cliente)
+    expect(l.map((x) => x.id)).toEqual([81, 82, 83])
   })
 })

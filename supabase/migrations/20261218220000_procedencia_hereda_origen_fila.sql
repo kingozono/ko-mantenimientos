@@ -1,7 +1,7 @@
 -- F-19 · La procedencia se hereda por la cadena origen_fila (18/12/2026).
 --
--- EL CASO REAL. El 18/12 se cerró la salida 7 y no entró al taller ni un equipo: los seis trabajos
--- quedaron en «sin resolver» y hubo que dar entrada a once equipos a mano.
+-- EL CASO. Al cerrar una salida de una jornada corriente no entró al taller ni un equipo: todos los
+-- trabajos quedaron en «sin resolver» y hubo que dar entrada a mano, uno por uno.
 --
 -- POR QUÉ. Al cerrar una salida, fn_salida_cerrar pregunta por cada línea si su recogida es de esa
 -- salida, con fn_recogida_fila_de_salida. Esa función busca un evento 'trabajo_recoger' que nombre

@@ -14,6 +14,9 @@
 --   sobre los equipos indicados. No es un traslado (nada se mueve) ni una devolución.
 -- · `fn_justificante_registrar` acepta la operación `trabajo_registrar_resultado`, además de la
 --   recogida y la entrega.
+-- · `fn_capacidad_justificante_servicio`: el móvil pregunta por ESTA capacidad antes de ofrecer la
+--   firma del servicio. No vale la capacidad general de justificantes: un servidor con la versión
+--   anterior la responde que sí y luego rechaza el tipo SERVICIO, y un rechazo no se reintenta.
 --
 -- Lo que NO cambia: permisos, políticas, depósito de firmas, ni el comportamiento de recogidas y
 -- entregas. Un justificante sigue sin poder cambiarse ni borrarse, y sigue siendo uno por operación.
@@ -249,3 +252,13 @@ end $$;
 
 revoke all on function public.fn_justificante_registrar(uuid, uuid, bigint[], integer, text, text, uuid, text, jsonb, text) from public, anon;
 grant execute on function public.fn_justificante_registrar(uuid, uuid, bigint[], integer, text, text, uuid, text, jsonb, text) to authenticated;
+
+-- 3. La capacidad propia del justificante de servicio (P1 del dictamen de #525).
+-- Igual que fn_capacidad_justificantes, pero solo existe desde esta migración: un servidor anterior
+-- responde «no existe la función» y el móvil, con eso, no ofrece la firma del servicio en vez de
+-- encolar una que ese servidor rechazaría definitivamente.
+create function public.fn_capacidad_justificante_servicio()
+returns boolean language sql stable security invoker set search_path = ''
+as $$ select true $$;
+revoke all on function public.fn_capacidad_justificante_servicio() from public, anon;
+grant execute on function public.fn_capacidad_justificante_servicio() to authenticated;

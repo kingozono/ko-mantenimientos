@@ -18,7 +18,9 @@ const FECHA = expect.stringMatching(/^\d{4}-\d{2}-\d{2}$/)
 function montar(trabajo: number, ruta = `/trabajos/${trabajo}/centro`, rol = 'tecnico', sinFilas = false, sinMigracion = false, almacen = new AlmacenMemoria(),
   lugar: 'CENTRO' | 'TALLER' = 'CENTRO', tipo: 'MANTENIMIENTO' | 'REPARACION' = 'MANTENIMIENTO', paradas?: Record<string, unknown>[], antes?: (cliente: unknown) => void, extra?: React.ReactElement,
   /** F-17: si el servidor admite la firma del justificante (por defecto sí, como el resto de pantallas). */
-  firma = true) {
+  firma = true,
+  /** F-17 (P1 del dictamen de #525): si admite además el tipo SERVICIO. Por defecto, lo mismo que `firma`. */
+  firmaServicio?: boolean) {
   const tablas = tablasEntrega() as ReturnType<typeof tablasEntrega> & { trabajos?: Record<string, unknown>[] }
   // Mantenimientos en el centro, salvo que la prueba diga otra cosa (#245: solo ese flujo).
   tablas.trabajos = [71, 72, 73, 74].map((id) => ({ id, donde_se_hace: lugar }))
@@ -27,7 +29,7 @@ function montar(trabajo: number, ruta = `/trabajos/${trabajo}/centro`, rol = 'te
   // 71: dos equipos sin hacer (el 3 y el 2, que se pone en el cliente).
   ;(tablas.trabajo_equipos.find((f) => f.id === 2) as Record<string, unknown>).situacion = 'EN_CLIENTE'
   if (sinFilas) tablas.trabajo_equipos = tablas.trabajo_equipos.filter((f) => f.trabajo_id !== trabajo)
-  const f = clienteFalso({ sesionInicial: true, tablas, firma, perfil: { nombre: 'Técnico ficticio', rol, activo: true }, rpc: async (nombre) => {
+  const f = clienteFalso({ sesionInicial: true, tablas, firma, firmaServicio, perfil: { nombre: 'Técnico ficticio', rol, activo: true }, rpc: async (nombre) => {
     if (nombre !== 'fn_mantenimiento_centro_disponible') return sinRed
     return sinMigracion
       ? { data: null, error: { code: 'PGRST202', message: 'No se encontró la función' }, status: 404 }
@@ -267,5 +269,41 @@ describe('F-17 · firma del cliente en el mantenimiento del centro', () => {
     await userEvent.click(await screen.findByRole('button', { name: 'Cancelar' }))
     expect(await screen.findByRole('button', { name: 'Mantenimiento hecho' })).toBeInTheDocument()
     expect((await almacen.todas()).some((a) => a.operacion === 'trabajo_registrar_resultado')).toBe(false)
+  })
+  // P1 del dictamen de #525. Un servidor con los justificantes de siempre responde que SÍ a la capacidad
+  // general y que NO al tipo SERVICIO. Preguntando por la general se encolaba una firma que ese servidor
+  // rechaza para siempre, y un rechazo no se reintenta: la firma se perdía sin remedio.
+  it('con la firma general pero sin el tipo SERVICIO, no se pide firma y el resultado se anota igual', async () => {
+    const almacen = montar(71, undefined, 'tecnico', false, false, new AlmacenMemoria(), 'CENTRO', 'MANTENIMIENTO',
+      undefined, undefined, undefined, true, false)
+    await userEvent.click(await screen.findByRole('button', { name: 'Todo hecho (2)' }))
+    await userEvent.click(await screen.findByRole('button', { name: 'Mantenimiento hecho' }))
+    await waitFor(async () => expect((await anotadas(almacen)).some(([op]) => op === 'trabajo_registrar_resultado')).toBe(true))
+    expect((await almacen.todas()).some((a) => a.operacion === 'justificante_registrar')).toBe(false)
+    expect(screen.queryByRole('button', { name: 'Sin firma' })).toBeNull()
+  })
+
+  // P1 del dictamen de #525, el más grave: en un resultado parcial el cliente firmaba también los equipos
+  // que no se habían terminado. Lo que se firma es lo hecho, y solo lo hecho.
+  it('resultado parcial: el cliente solo firma los equipos atendidos, no los pendientes', async () => {
+    const almacen = montar(71)
+    // 71 tiene dos equipos sin hacer (filas 2 y 3). Se termina solo uno: el servicio queda parcial.
+    await userEvent.click(await screen.findByRole('button', { name: 'Equipo hecho: Generador ficticio A · nº FIC-0003' }))
+    await userEvent.click(await screen.findByRole('button', { name: 'Anotar servicio parcial' }))
+    // La lista que se le enseña al cliente lleva una sola línea, la del equipo atendido.
+    const dialogo = await screen.findByText(/el mantenimiento se ha realizado en sus instalaciones/)
+    expect(dialogo).toBeInTheDocument()
+    await userEvent.click(screen.getByRole('button', { name: 'Sin firma' }))
+    await userEvent.click(screen.getByRole('radio', { name: 'El cliente no está' }))
+    await userEvent.click(screen.getByRole('button', { name: 'Guardar el justificante' }))
+    await waitFor(async () => expect((await almacen.todas()).some((a) => a.operacion === 'justificante_registrar')).toBe(true))
+    const j = (await almacen.todas()).find((a) => a.operacion === 'justificante_registrar')
+    // El trabajo 71 tiene tres filas: la 1 ya terminada de antes, la 2 en el cliente (pendiente) y la 3
+    // que se acaba de hacer. Se firman las atendidas (1 y 3) y NO la pendiente (2), que es el fallo.
+    expect(j?.args.filas).toEqual([1, 3])
+    expect(j?.args.filas).not.toContain(2)
+    expect(j?.args.cantidad).toBe(2)
+    const vistos = j?.args.vistos as { texto: string }[]
+    expect(vistos.some((v) => v.texto.includes('FIC-0002'))).toBe(false)
   })
 })

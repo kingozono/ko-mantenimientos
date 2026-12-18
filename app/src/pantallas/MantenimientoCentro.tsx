@@ -14,7 +14,7 @@ import { cargarEntrega, guardarCopiaEntrega, leerCopiaEntrega, nombreFilaEntrega
 import { textoMotivo } from '../lib/posponer'
 import { FormPosponer } from '../componentes/FormPosponer'
 import { FirmaCliente, TEXTO_SERVICIO_CENTRO, type ResultadoFirma } from '../componentes/FirmaCliente'
-import { useFirmaDisponible } from '../lib/firmaDisponible'
+import { useFirmaServicioDisponible } from '../lib/firmaDisponible'
 import { JustificantesTrabajo } from '../componentes/JustificantesTrabajo'
 import { RecuperarJustificante } from '../componentes/RecuperarJustificante'
 import { marcarPendiente, quitarPendiente, textoFalloJustificante } from '../lib/cola/justificantePendiente'
@@ -45,8 +45,10 @@ export function MantenimientoCentro({ cliente }: { cliente: SupabaseClient }) {
 
 function Pantalla({ cliente, trabajoId, usuarioId }: { cliente: SupabaseClient; trabajoId: number; usuarioId: string }) {
   const { anotaciones, anotar, anotarJustificante } = useCola()
-  // F-17: sin servidor compatible no se ofrece la firma; el resultado se anota como siempre.
-  const firmaDisponible = useFirmaDisponible(cliente)
+  // F-17: sin servidor que admita el justificante de SERVICIO no se ofrece la firma; el resultado se anota
+  // como siempre. Se pregunta por esa capacidad concreta, no por la general de recogidas y entregas: si no,
+  // una app publicada antes que la migración encolaría una firma que el servidor rechaza para siempre.
+  const firmaDisponible = useFirmaServicioDisponible(cliente)
   const [firmando, setFirmando] = useState(false)
   const [params] = useSearchParams()
   const paradaId = Number(params.get('parada')) || null
@@ -163,10 +165,15 @@ function Pantalla({ cliente, trabajoId, usuarioId }: { cliente: SupabaseClient; 
     setOcupado(true); setError(null); setAviso(null)
     try { await f(); setAviso(ok) } catch (e) { setError((e as Error).message) } finally { setOcupado(false) }
   }
-  // Lo que se le enseña al cliente al firmar: los equipos del servicio. Un trabajo «sin cantidad» no tiene
-  // lista, así que la cantidad la escribe el técnico en el propio formulario de firma (cantidad 0 la pide).
-  const lineasFirma = trabajo.filas.map((f) => ({ texto: nombreFilaEntrega(f), cantidad: f.cantidad, equipo_id: f.equipo_id }))
-  const cantidadFirma = trabajo.filas.reduce((s, f) => s + f.cantidad, 0)
+  // Lo que se le enseña al cliente al firmar: SOLO los equipos atendidos, no todos los del trabajo.
+  // (P1 del dictamen de #525: en un resultado parcial se le enseñaban también los pendientes, y el cliente
+  // podía firmar que se habían atendido equipos que no se terminaron.)
+  // Un trabajo «sin cantidad» no tiene lista, así que la cantidad la escribe el técnico en el propio
+  // formulario de firma (cantidad 0 la pide).
+  const pendienteId = new Set(pendientes.map((f) => f.id))
+  const filasFirmadas = trabajo.filas.filter((f) => !pendienteId.has(f.id))
+  const lineasFirma = filasFirmadas.map((f) => ({ texto: nombreFilaEntrega(f), cantidad: f.cantidad, equipo_id: f.equipo_id }))
+  const cantidadFirma = filasFirmadas.reduce((s, f) => s + f.cantidad, 0)
   const argsResultado = { trabajo_id: trabajoId, fecha: hoyEnEspana(), notas: null,
     ...(sinCantidad ? { completo: esCompleto } : {}) }
 
@@ -175,7 +182,7 @@ function Pantalla({ cliente, trabajoId, usuarioId }: { cliente: SupabaseClient; 
   const registrarConJustificante = ({ firma, motivo, cantidad }: ResultadoFirma) => hacer(async () => {
     const op = await anotar('trabajo_registrar_resultado', argsResultado, `Resultado · ${etiqueta}`)
     setFirmando(false)
-    const filas = trabajo.filas.map((f) => f.id)
+    const filas = filasFirmadas.map((f) => f.id)
     const datos = { operacion: op, trabajo_id: trabajoId, tipo: 'SERVICIO' as const, filas, cantidad }
     // Si falla solo el guardado del justificante, queda constancia para volver a firmar sin repetir el resultado.
     marcarPendiente({ datos, lineas: lineasFirma, etiqueta, texto: TEXTO_SERVICIO_CENTRO })

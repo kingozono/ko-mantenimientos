@@ -39,12 +39,14 @@ create temp table f (n int primary key, id bigint);
 grant all on f to public;
 insert into f (n, id) select row_number() over (order by id), id from public.trabajo_equipos;
 
-create function pg_temp.fila(n int) returns bigint language sql as $$ select id from f where f.n = n $$;
-create function pg_temp.salida(n int) returns bigint language sql as $$
-  select id from public.salidas order by id limit 1 offset (n - 1) $$;
--- ¿Acredita la salida n esta línea?
-create function pg_temp.acredita(salida int, fila int) returns boolean language sql as $$
-  select public.fn_recogida_fila_de_salida(pg_temp.salida(salida), pg_temp.fila(fila)) $$;
+-- Los parámetros llevan prefijo: con el mismo nombre que la columna, «where f.n = n» se lee como
+-- «f.n = f.n» y devuelve siempre la primera fila.
+create function pg_temp.fila(p_n int) returns bigint language sql as $$ select id from f where f.n = p_n $$;
+create function pg_temp.salida(p_n int) returns bigint language sql as $$
+  select id from public.salidas order by id limit 1 offset (p_n - 1) $$;
+-- ¿Acredita esta salida esta línea?
+create function pg_temp.acredita(p_salida int, p_fila int) returns boolean language sql as $$
+  select public.fn_recogida_fila_de_salida(pg_temp.salida(p_salida), pg_temp.fila(p_fila)) $$;
 
 -- Cadenas: 2 nace de 1; 3 nace de 2 (dos saltos); 5 nace de 4 (cuyo origen no está acreditado).
 update public.trabajo_equipos set origen_fila = pg_temp.fila(1) where id = pg_temp.fila(2);
@@ -57,7 +59,7 @@ update public.trabajo_equipos set origen_fila = pg_temp.fila(6) where id = pg_te
 -- Recogidas registradas. La 1 es la buena: mismo día que la salida y firmada por su técnico.
 -- La 8 lleva otra fecha y la 9 otro autor: ninguna de las dos acredita.
 insert into public.eventos (clave_operacion, tipo, tabla, registro_id, datos, origen, autor)
-select '00000000-0000-0000-0000-00000089000' || v.k, 'trabajo_recoger', 'trabajos', t.id::text,
+select ('00000000-0000-0000-0000-00000089000' || v.k)::uuid, 'trabajo_recoger', 'trabajos', t.id::text,
        jsonb_build_object('fecha', v.fecha, 'equipos', jsonb_build_array(jsonb_build_object('fila', pg_temp.fila(v.fila)))),
        'MOVIL', v.autor::uuid
   from public.trabajos t,

@@ -1,10 +1,9 @@
 -- KO-MTO · F-17 · Justificante firmado del mantenimiento hecho en el centro.
 --
--- El problema (visto en producción el 18/12/2026): en un mantenimiento en el centro la app no ofrecía
--- firmar. Ese día se registraron ocho justificantes firmados —todos de recogidas y entregas— y del
--- único mantenimiento en centro de la jornada, ninguno. El servicio queda sin ninguna prueba de que
--- se hizo, y es justo el caso donde más falta hace: el técnico trabaja delante del cliente, no se
--- lleva nada, y cuando se va no queda rastro firmado de la visita.
+-- El problema: en un mantenimiento hecho en el centro la app no ofrecía firmar. Las recogidas y las
+-- entregas sí tenían su justificante; el servicio prestado en el propio centro, no, y quedaba sin
+-- ninguna prueba de que se hizo. Es justo el caso donde más falta hace: el técnico trabaja delante
+-- del cliente, no se lleva nada, y cuando se va no queda rastro firmado de la visita.
 --
 -- La base tampoco lo permitía: `justificantes_tipo_check` solo admitía RECOGIDA y ENTREGA.
 --

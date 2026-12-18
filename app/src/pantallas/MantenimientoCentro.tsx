@@ -174,6 +174,10 @@ function Pantalla({ cliente, trabajoId, usuarioId }: { cliente: SupabaseClient; 
   const filasFirmadas = trabajo.filas.filter((f) => !pendienteId.has(f.id))
   const lineasFirma = filasFirmadas.map((f) => ({ texto: nombreFilaEntrega(f), cantidad: f.cantidad, equipo_id: f.equipo_id }))
   const cantidadFirma = filasFirmadas.reduce((s, f) => s + f.cantidad, 0)
+  // Con los equipos contados y ninguno atendido no hay nada que acreditar: no se pide firma.
+  // La cantidad a mano del formulario está reservada a los trabajos «sin cantidad», que no tienen lista
+  // posible; aquí dejaría al cliente firmar un servicio del que no consta que se hiciera nada.
+  const nadaQueAcreditar = !sinCantidad && filasFirmadas.length === 0
   const argsResultado = { trabajo_id: trabajoId, fecha: hoyEnEspana(), notas: null,
     ...(sinCantidad ? { completo: esCompleto } : {}) }
 
@@ -273,10 +277,18 @@ function Pantalla({ cliente, trabajoId, usuarioId }: { cliente: SupabaseClient; 
                 botonConfirmar="Guardar el justificante" desactivado={ocupado} texto={TEXTO_SERVICIO_CENTRO}
                 alConfirmar={registrarConJustificante} alCancelar={() => setFirmando(false)} />
             ) : (
+              <>
+              {nadaQueAcreditar && firmaDisponible && (
+                <p className="aviso-linea" role="status">
+                  No hay ningún equipo hecho todavía, así que no hay nada que el cliente pueda firmar.
+                  Marca al menos uno como terminado si quieres su firma.
+                </p>
+              )}
               <button className="boton-grande" disabled={ocupado || !puede || (sinCantidad && !completoManual)}
-                onClick={() => { if (firmaDisponible) { setAviso(null); setError(null); setFirmando(true) } else void registrarSinJustificante() }}>
+                onClick={() => { if (firmaDisponible && !nadaQueAcreditar) { setAviso(null); setError(null); setFirmando(true) } else void registrarSinJustificante() }}>
                 {sinCantidad && !completoManual ? 'Registrar el resultado del servicio' : esCompleto ? 'Mantenimiento hecho' : 'Anotar servicio parcial'}
               </button>
+              </>
             )}
           </>
         )}

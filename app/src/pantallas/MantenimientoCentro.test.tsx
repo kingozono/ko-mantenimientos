@@ -20,7 +20,9 @@ function montar(trabajo: number, ruta = `/trabajos/${trabajo}/centro`, rol = 'te
   /** F-17: si el servidor admite la firma del justificante (por defecto sí, como el resto de pantallas). */
   firma = true,
   /** F-17 (P1 del dictamen de #525): si admite además el tipo SERVICIO. Por defecto, lo mismo que `firma`. */
-  firmaServicio?: boolean) {
+  firmaServicio?: boolean,
+  /** F-17 (P1 del dictamen de #525): ningún equipo atendido todavía, con la lista de equipos ya contada. */
+  ningunoHecho = false) {
   const tablas = tablasEntrega() as ReturnType<typeof tablasEntrega> & { trabajos?: Record<string, unknown>[] }
   // Mantenimientos en el centro, salvo que la prueba diga otra cosa (#245: solo ese flujo).
   tablas.trabajos = [71, 72, 73, 74].map((id) => ({ id, donde_se_hace: lugar }))
@@ -28,6 +30,8 @@ function montar(trabajo: number, ruta = `/trabajos/${trabajo}/centro`, rol = 'te
   for (const p of tablas.v_trabajos_progreso) p.tipo = tipo
   // 71: dos equipos sin hacer (el 3 y el 2, que se pone en el cliente).
   ;(tablas.trabajo_equipos.find((f) => f.id === 2) as Record<string, unknown>).situacion = 'EN_CLIENTE'
+  // F-17: algunas pruebas necesitan el trabajo contado y con todos los equipos todavía pendientes.
+  if (ningunoHecho) for (const fila of tablas.trabajo_equipos.filter((x) => x.trabajo_id === 71)) fila.situacion = 'EN_CLIENTE'
   if (sinFilas) tablas.trabajo_equipos = tablas.trabajo_equipos.filter((f) => f.trabajo_id !== trabajo)
   const f = clienteFalso({ sesionInicial: true, tablas, firma, firmaServicio, perfil: { nombre: 'Técnico ficticio', rol, activo: true }, rpc: async (nombre) => {
     if (nombre !== 'fn_mantenimiento_centro_disponible') return sinRed
@@ -230,7 +234,7 @@ describe('Mantenimiento en el centro · parada cancelada por la oficina (F1c)', 
 describe('F-17 · firma del cliente en el mantenimiento del centro', () => {
   afterEach(() => { localStorage.clear() })
 
-  // Lo que pasó en producción el 18/12: el servicio se registró y no hubo forma de firmarlo.
+  // El caso que motivó F-17: el servicio se registraba y no había forma de firmarlo.
   it('con el servidor preparado, el resultado pasa por el justificante y lo anota con tipo SERVICIO', async () => {
     const almacen = montar(71)
     await userEvent.click(await screen.findByRole('button', { name: 'Todo hecho (2)' }))
@@ -250,6 +254,38 @@ describe('F-17 · firma del cliente en el mantenimiento del centro', () => {
     expect(justificante?.args.tipo).toBe('SERVICIO')
     expect(justificante?.args.trabajo_id).toBe(71)
     expect(justificante?.args.motivo).toBe('El cliente no está')
+  })
+
+  // P1 del segundo dictamen de #525: con los equipos contados y ninguno atendido, el formulario de firma
+  // recibía una lista vacía y reutilizaba la cantidad a mano de los trabajos «sin cantidad». El cliente
+  // podía acabar firmando un justificante de un servicio del que no constaba que se hiciera nada.
+  it('sin ningún equipo hecho no se pide firma: se anota el resultado y no hay justificante', async () => {
+    const almacen = montar(71, undefined, 'tecnico', false, false, new AlmacenMemoria(), 'CENTRO', 'MANTENIMIENTO', undefined, undefined, undefined, undefined, undefined, true)
+    // No se marca nada como terminado: todos los equipos siguen pendientes.
+    await userEvent.click(await screen.findByRole('button', { name: 'Anotar servicio parcial' }))
+
+    // Ni formulario de firma ni pregunta por la cantidad.
+    expect(screen.queryByRole('button', { name: 'Guardar el justificante' })).toBeNull()
+    expect(screen.queryByLabelText(/Cuántos equipos son/)).toBeNull()
+
+    await waitFor(async () => {
+      const todas = await almacen.todas()
+      expect(todas.some((a) => a.operacion === 'trabajo_registrar_resultado')).toBe(true)
+    })
+    expect((await almacen.todas()).some((a) => a.operacion === 'justificante_registrar')).toBe(false)
+  })
+
+  it('sin ningún equipo hecho se explica por qué no se pide la firma', async () => {
+    montar(71, undefined, 'tecnico', false, false, new AlmacenMemoria(), 'CENTRO', 'MANTENIMIENTO', undefined, undefined, undefined, undefined, undefined, true)
+    expect(await screen.findByText(/No hay ningún equipo hecho todavía/)).toBeInTheDocument()
+  })
+
+  it('con un equipo hecho sí se pide firma, y solo por ese', async () => {
+    montar(71)
+    await userEvent.click(await screen.findByRole('button', { name: 'Todo hecho (2)' }))
+    await userEvent.click(await screen.findByRole('button', { name: 'Mantenimiento hecho' }))
+    expect(await screen.findByRole('button', { name: 'Guardar el justificante' })).toBeInTheDocument()
+    expect(screen.queryByLabelText(/Cuántos equipos son/)).toBeNull()
   })
 
   it('sin el servidor preparado se anota el resultado como siempre, sin justificante', async () => {

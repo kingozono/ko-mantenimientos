@@ -1,0 +1,42 @@
+name: navegador-arnes
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/navegador-arnes.yml'
+      - 'app/**'
+      - 'herramientas/arnes/**'
+      - 'herramientas/navegador/**'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  navegador:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Instalar dependencias bloqueadas
+        working-directory: app
+        run: npm ci --no-audit --no-fund
+      - name: Instalar el ejecutor de navegador
+        working-directory: herramientas/navegador
+        run: npm ci --no-audit --no-fund
+      - name: Probar la app con datos ficticios
+        shell: bash
+        run: |
+          cp -r herramientas/arnes app/arnes
+          (cd app; exec ./node_modules/.bin/vite --config arnes/vite.config.ts) > arnes.log 2>&1 &
+          servidor=$!
+          trap 'kill "$servidor" 2>/dev/null || true' EXIT
+          listo=0
+          for i in {1..30}; do
+            if curl -fsS http://127.0.0.1:5199/arnes/index.html >/dev/null 2>&1; then listo=1; break; fi
+            sleep 1
+          done
+          if [[ "$listo" != 1 ]]; then cat arnes.log; exit 1; fi
+          node herramientas/navegador/humo.mjs

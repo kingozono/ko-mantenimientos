@@ -141,13 +141,13 @@ describe('Equipos: las tres preguntas', () => {
   it('el técnico también la ve; el trabajo le lleva a su pantalla según el momento', async () => {
     montar('/equipos', 'tecnico')
     const r = (await screen.findByText('Generador ficticio A · nº FIC-902')).closest('tr') as HTMLElement
-    expect(within(r).getByRole('link', { name: 'Trabajo 81' })).toHaveAttribute('href', '/trabajos/81/entrega')
+    expect(within(r).getByRole('link', { name: 'Mantenimiento 81' })).toHaveAttribute('href', '/trabajos/81/entrega')
     const t = screen.getByText('Generador ficticio A · nº FIC-901').closest('tr') as HTMLElement
-    expect(within(t).getByRole('link', { name: 'Trabajo 81' })).toHaveAttribute('href', '/taller')
+    expect(within(t).getByRole('link', { name: 'Mantenimiento 81' })).toHaveAttribute('href', '/taller')
     expect(within(t).queryByRole('link', { name: '9001-01-01' })).toBeNull()       // la ficha del plan es de la oficina
     // Terminado en el centro: a la entrega, donde se registra el resultado (el taller no lo muestra).
     const c = screen.getByText('Generador ficticio C · nº FIC-904').closest('tr') as HTMLElement
-    expect(within(c).getByRole('link', { name: 'Trabajo 81' })).toHaveAttribute('href', '/trabajos/81/entrega')
+    expect(within(c).getByRole('link', { name: 'Mantenimiento 81' })).toHaveAttribute('href', '/trabajos/81/entrega')
   })
 
   it('técnico: un equipo ya entregado de un trabajo abierto lleva a la entrega (resultado pendiente)', async () => {
@@ -156,7 +156,7 @@ describe('Equipos: las tres preguntas', () => {
     const f = clienteFalso({ sesionInicial: true, tablas, perfil: { nombre: 'Persona ficticia', rol: 'tecnico', activo: true } })
     render(<MemoryRouter initialEntries={['/equipos']}><App config={configOk} cliente={f.cliente} almacen={new AlmacenMemoria()} /></MemoryRouter>)
     const r = (await screen.findByText('Generador ficticio A · nº FIC-902')).closest('tr') as HTMLElement
-    expect(within(r).getByRole('link', { name: 'Trabajo 81' })).toHaveAttribute('href', '/trabajos/81/entrega')
+    expect(within(r).getByRole('link', { name: 'Mantenimiento 81' })).toHaveAttribute('href', '/trabajos/81/entrega')
   })
 })
 
@@ -368,7 +368,7 @@ describe('Equipos · filas de un trabajo sin plan (#403)', () => {
     montarCon('oficina')
     const tr = await filaDe('Generador ficticio A · nº FIC-901')
     expect(within(tr).getByRole('link', { name: '9001-01-01' })).toHaveAttribute('href', '/planes/9001-01-01')
-    expect(within(tr).getByRole('link', { name: 'Trabajo 81' })).toHaveAttribute('href', '/planes/9001-01-01')
+    expect(within(tr).getByRole('link', { name: 'Mantenimiento 81' })).toHaveAttribute('href', '/planes/9001-01-01')
     expect(tr).not.toHaveTextContent('Sin plan de mantenimiento')
   })
 

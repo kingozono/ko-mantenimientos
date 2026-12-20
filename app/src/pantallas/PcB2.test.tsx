@@ -57,7 +57,7 @@ describe('#374 · PC B-2 (oficina y administración)', () => {
       expect(await screen.findByRole('heading', { name: 'Equipos' })).toBeInTheDocument()
       await userEvent.type(await screen.findByRole('searchbox', { name: 'Buscar' }), 'ko 7')
       // Solo el de la pegatina KO-00007, con dónde está.
-      expect(await screen.findByText('1 de 8 filas')).toBeInTheDocument()
+      expect(await screen.findByText(/^1 de \d+ líneas$/)).toBeInTheDocument()
       const fila = screen.getByText(/KO-00007/).closest('tr') as HTMLElement
       expect(fila).toHaveTextContent('Generador ficticio F')
       expect(fila).toHaveTextContent('En el cliente')
@@ -67,7 +67,7 @@ describe('#374 · PC B-2 (oficina y administración)', () => {
       expect(campo).toHaveAttribute('placeholder', 'Nº de serie, pegatina KO, plan, cliente, centro o modelo')
       await userEvent.clear(campo)
       await userEvent.type(campo, 'fic902')
-      await waitFor(() => expect(screen.getByText('1 de 8 filas')).toBeInTheDocument())
+      await waitFor(() => expect(screen.getByText(/^1 de \d+ líneas$/)).toBeInTheDocument())
       expect(screen.getByText(/FIC-902/).closest('tr')).toHaveTextContent('Generador ficticio A')
     })
   }

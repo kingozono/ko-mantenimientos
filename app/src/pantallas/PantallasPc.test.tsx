@@ -157,7 +157,7 @@ describe('Batería de pantallas del PC (datos 9001, con trabajos sin plan)', () 
     if (rol === 'oficina') {
       // Tablero del taller (por trabajo): el 95, sin plan, se nombra por su trabajo y no enlaza a ningún plan.
       await cargada()
-      expect(contenido()).toHaveTextContent('Sin plan de mantenimiento · trabajo 95')
+      expect(screen.getByText('T-00095').closest('li')).toHaveTextContent('Sin plan de mantenimiento')
       sinHuecos()
     } else {
       // Encargo 2 · Taller PC: el título es el código del trabajo y la línea de debajo dice que no tiene plan.

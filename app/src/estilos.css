@@ -465,6 +465,8 @@ label.boton { display: inline-flex; align-items: center; gap: 0.4rem; }
   font-size: 0.75rem; font-weight: 600; white-space: nowrap; vertical-align: middle; }
 .marca-urgencia.urgente { background: var(--color-marca-palido); color: var(--color-marca-oscuro); }
 .marca-urgencia.alta { background: var(--color-aviso-fondo); color: var(--color-aviso); }
+.marca-urgencia.normal { background: var(--color-neutro-fondo); color: var(--color-neutro); }
+.icono-urgencia { flex: none; }
 .con-urgencia.urgente { box-shadow: inset 4px 0 0 var(--color-marca); }
 .con-urgencia.alta { box-shadow: inset 4px 0 0 #d97706; }
 tr.con-urgencia > :first-child { box-shadow: inherit; }

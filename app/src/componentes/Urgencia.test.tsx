@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest'
 import { render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { clienteFalso } from '../pruebas/clienteFalso'
-import { EditarUrgencia, MarcaUrgencia, claseUrgencia } from './Urgencia'
+import { EditarUrgencia, IconoUrgencia, MarcaUrgencia, claseUrgencia } from './Urgencia'
 import { compararUrgencia, hoyMadrid, leerNivelesUrgencia, leerUrgenciaDe, nivelNormal, tonoUrgencia, urgenciaVigente, type NivelUrgencia } from '../lib/urgencia'
 
 const YO = '00000000-0000-4000-8000-000000000001'
@@ -56,6 +56,21 @@ describe('#540 · aspecto', () => {
     expect(claseUrgencia(nivel('URGENTE'), CATALOGO)).toBe(' con-urgencia urgente')
     expect(claseUrgencia(nivel('NORMAL'), CATALOGO)).toBe('')
     expect(claseUrgencia(nivel('URGENTE'), null)).toBe('')
+  })
+
+  it('cada nivel lleva su símbolo, el mismo en todas partes; Normal se ve en la ficha (conNormal)', () => {
+    const trazo = (c: HTMLElement) => c.querySelector('svg.icono-urgencia path')?.getAttribute('d')
+    const { rerender, container } = render(<MarcaUrgencia nivel={nivel('URGENTE')} catalogo={CATALOGO} />)
+    const urgente = trazo(container)
+    rerender(<MarcaUrgencia nivel={nivel('ALTA')} catalogo={CATALOGO} />)
+    const alta = trazo(container)
+    rerender(<MarcaUrgencia nivel={nivel('NORMAL')} catalogo={CATALOGO} conNormal />)
+    expect(screen.getByText('Normal')).toHaveClass('marca-urgencia', 'normal')
+    const normal = trazo(container)
+    expect(new Set([urgente, alta, normal]).size).toBe(3)
+    // El selector de la ficha usa los mismos símbolos.
+    render(<IconoUrgencia tono="alta" />)
+    expect(document.querySelectorAll('svg.icono-urgencia path')[1].getAttribute('d')).toBe(alta)
   })
 })
 

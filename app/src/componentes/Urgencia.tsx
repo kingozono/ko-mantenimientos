@@ -1,5 +1,5 @@
 // #540 · Marca de urgencia (todos la ven) y su edición (Oficina y Administración, en la ficha del trabajo).
-// Aspecto: la palabra con un icono pequeño y, en las tarjetas, una barra lateral fina del mismo color. Normal no lleva
+// Aspecto: la palabra con su símbolo (el mismo en móvil y PC) y, en las tarjetas, una barra lateral fina del mismo color. Normal no lleva
 // marca, para no llenar la pantalla de color.
 import { useRef, useState, type FormEvent } from 'react'
 import type { SupabaseClient } from '@supabase/supabase-js'
@@ -8,16 +8,27 @@ import { hoyMadrid, marcarUrgencia, nivelNormal, seDestaca, tonoUrgencia, type N
 
 const fecha = (iso: string) => new Date(`${iso}T12:00:00`).toLocaleDateString('es-ES', { day: '2-digit', month: '2-digit' })
 
-/** La palabra («Urgente», «Alta»), con «hasta dd/mm» si caduca. Nada si es Normal o no hay datos. */
-export function MarcaUrgencia({ nivel, catalogo, hasta }: { nivel: NivelUrgencia | null; catalogo: NivelUrgencia[] | null; hasta?: string | null }) {
-  if (!catalogo || !seDestaca(nivel, catalogo)) return null
-  const tono = tonoUrgencia(nivel)
+/** El símbolo de cada nivel, el mismo en el móvil y en el ordenador: Urgente «!», Alta flecha arriba, Normal raya. */
+export function IconoUrgencia({ tono }: { tono: 'urgente' | 'alta' | 'normal' }) {
   return (
-    <span className={`marca-urgencia ${tono ?? ''}`}>
-      <svg aria-hidden="true" viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round">
-        {tono === 'urgente' ? <><circle cx="8" cy="8" r="6.5" /><path d="M8 4.5v4M8 11v.01" /></> : <><circle cx="8" cy="8" r="6.5" /><path d="M8 11V5M5.5 7.5 8 5l2.5 2.5" /></>}
-      </svg>
-      {nivel!.nombre}{hasta ? ` · hasta ${fecha(hasta)}` : ''}
+    <svg className="icono-urgencia" aria-hidden="true" viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
+      <circle cx="8" cy="8" r="6.5" />
+      {tono === 'urgente' ? <path d="M8 4.5v4M8 11v.01" /> : tono === 'alta' ? <path d="M8 11V5M5.5 7.5 8 5l2.5 2.5" /> : <path d="M5 8h6" />}
+    </svg>
+  )
+}
+
+/** La palabra («Urgente», «Alta») con su símbolo, y «hasta dd/mm» si caduca. Normal solo se muestra con `conNormal`
+ *  (en la ficha del trabajo); en listas no lleva marca, para no llenar la pantalla. */
+export function MarcaUrgencia({ nivel, catalogo, hasta, conNormal = false }: { nivel: NivelUrgencia | null; catalogo: NivelUrgencia[] | null; hasta?: string | null; conNormal?: boolean }) {
+  if (!catalogo || !nivel) return null
+  const destaca = seDestaca(nivel, catalogo)
+  if (!destaca && !conNormal) return null
+  const tono = destaca ? (tonoUrgencia(nivel) ?? 'alta') : 'normal'
+  return (
+    <span className={`marca-urgencia ${tono}`}>
+      <IconoUrgencia tono={tono} />
+      {nivel.nombre}{destaca && hasta ? ` · hasta ${fecha(hasta)}` : ''}
     </span>
   )
 }
@@ -61,6 +72,7 @@ export function EditarUrgencia({ cliente, usuarioId, trabajoId, catalogo, actual
           {catalogo.map((n) => (
             <label key={n.codigo} className={`opcion-urgencia ${tonoUrgencia(n) ?? 'normal'}${nivel === n.codigo ? ' elegida' : ''}`}>
               <input type="radio" name="urgencia" value={n.codigo} checked={nivel === n.codigo} onChange={() => setNivel(n.codigo)} />
+              <IconoUrgencia tono={tonoUrgencia(n) ?? 'normal'} />
               {n.nombre}
             </label>
           ))}

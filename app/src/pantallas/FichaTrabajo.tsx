@@ -71,7 +71,7 @@ export function FichaTrabajo({ cliente }: { cliente: SupabaseClient }) {
         <Insignia tono="info">{nombreTipo(t.tipo, tipos)}</Insignia>
         <Insignia tono={est.tono}>{est.texto}</Insignia>
         {abierto && !t.tecnico && <Insignia tono="aviso">Sin técnico</Insignia>}
-        {abierto && urgencia && niveles && <MarcaUrgencia nivel={urgenciaVigente(urgencia, niveles)} catalogo={niveles} hasta={urgencia.urgencia_hasta} />}
+        {abierto && urgencia && niveles && <MarcaUrgencia nivel={urgenciaVigente(urgencia, niveles)} catalogo={niveles} hasta={urgencia.urgencia_hasta} conNormal />}
       </div>
       {abierto && urgencia && niveles && sesion.tipo === 'dentro' && esOficina(sesion.perfil.rol) && (
         <EditarUrgencia key={`${urgencia.urgencia}-${urgencia.urgencia_hasta}`} cliente={cliente} usuarioId={sesion.perfil.id} trabajoId={t.id} catalogo={niveles} actual={urgencia}

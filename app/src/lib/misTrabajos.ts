@@ -35,6 +35,12 @@ export type Paso =
   | { tipo: 'taller'; cuantos: number }                  // equipos que están de verdad en el taller, por terminar
   | { tipo: 'entregar'; cuantos: number }                // equipos terminados en el taller, por entregar
   | { tipo: 'resultado'; comprobado: boolean }           // nada por hacer con los equipos, pero falta el resultado (servicio REALIZADO)
+  | { tipo: 'oficina' }                                  // todo hecho o entregado en un tipo sin resultado desde el móvil: lo cierra la oficina
+
+/** Tipos (valor de `trabajos.tipo`) cuyo resultado se registra en `servicios` desde el móvil: los que admite
+ *  `fn_trabajo_registrar_resultado` (supabase/migrations/20261215200000_terminar_tipos_y_pedidos.sql: «if v_trabajo.tipo not in
+ *  ('MANTENIMIENTO', 'MTP', 'REPARACION') then raise exception …»). A los demás no se les propone esa operación: la base la rechaza. */
+export const TIPOS_CON_RESULTADO: readonly string[] = ['MANTENIMIENTO', 'MTP', 'REPARACION']
 
 export type Siguiente = { tipo: 'pasos'; pasos: Paso[] } | { tipo: 'desconocido' }
 
@@ -67,8 +73,12 @@ export function siguientePaso(t: TrabajoTecnico): Siguiente {
     if (entregar > 0) pasos.push({ tipo: 'entregar', cuantos: entregar })
     if (cliente > 0) pasos.push({ tipo: 'ruta', cuantos: cliente })
   }
-  if (pasos.length === 0 && t.equipos.length > 0 && (t.resultadoError || t.resultado !== 'REALIZADO')) {
-    pasos.push({ tipo: 'resultado', comprobado: !t.resultadoError })
+  if (pasos.length === 0) {
+    // Sin nada que hacer con los equipos (o sin equipos contados: MantenimientoCentro y la Entrega dejan indicar a mano si está
+    // completo), falta el resultado mientras no haya servicio REALIZADO. Solo en los tipos que lo admiten (P1 de Codex sobre 5014b90).
+    if (TIPOS_CON_RESULTADO.includes(t.tipo)) {
+      if (t.resultadoError || t.resultado !== 'REALIZADO') pasos.push({ tipo: 'resultado', comprobado: !t.resultadoError })
+    } else if (t.equipos.length > 0) pasos.push({ tipo: 'oficina' })
   }
   return { tipo: 'pasos', pasos }
 }

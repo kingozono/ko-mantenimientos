@@ -128,6 +128,35 @@ describe('Mis trabajos', () => {
     expect(within(await abrir('T-00097')).getByRole('link', { name: 'Registrar el resultado' })).toHaveAttribute('href', '/trabajos/97/centro')
   })
 
+  it('P1 de Codex (#568, 5014b90): un mantenimiento sin equipos contados y sin servicio REALIZADO conserva «Registrar el resultado»', async () => {
+    montar([
+      { id: 101, tipo: 'MANTENIMIENTO', estado: 'ABIERTO', plan_id: '9001-01-01', centro_id: 1, tecnico_id: YO, donde_se_hace: 'CENTRO' },
+      { id: 102, tipo: 'REPARACION', estado: 'ABIERTO', plan_id: null, centro_id: 1, tecnico_id: YO, donde_se_hace: 'TALLER' },
+      { id: 103, tipo: 'MTP', estado: 'ABIERTO', plan_id: null, centro_id: 1, tecnico_id: YO, donde_se_hace: 'CENTRO' },
+    ], 'tecnico', {}, [], [{ id: 1, trabajo_id: 103, resultado: 'REALIZADO', anulado: false }])
+    const t101 = await abrir('T-00101')
+    expect(t101).toHaveTextContent('Falta registrar el resultado del servicio.')
+    expect(within(t101).getByRole('link', { name: 'Registrar el resultado' })).toHaveAttribute('href', '/trabajos/101/centro')
+    expect(within(await abrir('T-00102')).getByRole('link', { name: 'Registrar el resultado' })).toHaveAttribute('href', '/trabajos/102/entrega')
+    const t103 = await abrir('T-00103')
+    expect(t103).toHaveTextContent('Desde el móvil no hay nada pendiente en este trabajo.')
+    expect(within(t103).queryByRole('link')).toBeNull()
+  })
+
+  it('P1 de Codex (#568, 5014b90): a los tipos que la base no deja registrar resultado (INS, DES, PRE, EST) no se les propone', async () => {
+    montar(['INS', 'DES', 'PRE', 'EST'].map((tipo, i) => ({ id: 111 + i, tipo, estado: 'ABIERTO', plan_id: null, centro_id: 1, tecnico_id: YO })),
+      'tecnico', {}, [eq(1, 111, 'ENTREGADO'), eq(2, 112, 'ENTREGADO'), eq(3, 113, 'TERMINADO'), eq(4, 113, 'ENTREGADO')])
+    for (const n of [111, 112]) {
+      const t = await abrir(`T-00${n}`)
+      expect(t).toHaveTextContent('el trabajo lo cierra la oficina')
+      expect(within(t).queryByRole('link')).toBeNull()
+    }
+    expect(within(await abrir('T-00113')).getByRole('link', { name: 'Entregar' })).toBeInTheDocument()   // lo suyo, sí
+    const t114 = await abrir('T-00114')                                                                  // sin equipos
+    expect(t114).toHaveTextContent('Desde el móvil no hay nada pendiente en este trabajo.')
+    expect(within(t114).queryByRole('link')).toBeNull()
+  })
+
   it('si no se puede leer el resultado, no se da por registrado: se ofrece registrarlo', async () => {
     montar([{ id: 95, tipo: 'MANTENIMIENTO', estado: 'ABIERTO', plan_id: '9001-01-01', centro_id: 1, tecnico_id: YO }],
       'tecnico', { sinColumna: { tabla: 'servicios', columna: 'resultado' } }, [eq(1, 95, 'ENTREGADO')])

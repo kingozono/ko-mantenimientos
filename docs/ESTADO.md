@@ -22,13 +22,13 @@
 | Urgencia (#540) | #544 | Corregido el P1 de Codex. Falta el dictamen de ChatGPT de trabajo sobre el último commit; después, integrar y aplicar `20261220200000` |
 | Artículos y escandallo (#545) | #546 | **En producción** |
 | Coberturas TOTAL/SELECT y piezas cambiadas | #548 | Segunda vuelta corregida (revisión vinculada a lo revisado, resolución trazable, cobertura «pendiente»). Esperando dictamen |
-| Registro de jornada (#541) | #547 | Segunda vuelta corregida (paginación, fichaje original, reintento). Esperando dictamen. Se aplicará **apagado**: encenderlo exige la asesoría laboral y el aviso a la plantilla. A+B = señalar para revisión, **nunca impedir fichar** |
+| Registro de jornada (#541) | #547 | Segunda vuelta corregida (paginación, fichaje original, reintento). Esperando dictamen. APROBABLE de ChatGPT personal sobre 4f662c9. Se aplicará **apagado**. Encenderlo es una decisión aparte de administración, con las condiciones de #541 y #547 (exportación, contingencia sin conexión y acta). La conformidad de la asesoría del 20/12 cambia la casilla de la pantalla, **no exime de las obligaciones legales de información**. A+B = señalar para revisión, **nunca impedir fichar** |
 | Taller en PC (Encargo 2, entrega 1) | #549 | Solo pantallas; va después de #544 |
 | Cargo automático al pedido, piezas por la cola y obligatorias, Presupuesto→Pedido→Trabajo, exportar artículos pendientes, calendario de personas (#327), mover visitas (#345, parte 2), Encargos 2 y 3 | — | Decidido; sin construir |
 
 **Orden de producción:** urgencia → artículos (hecho) → coberturas → fichaje (apagado).
 
-**PR antiguos abiertos (a decidir):** #495 (BD-16, NO APROBABLE), #503 (BD-14, sin dictamen), #508 (móvil: terminar tipos nuevos, sin dictamen), #528 (F-18, NO APROBABLE) y #372 (NO APROBABLE, con conflictos).
+**PR antiguos (decisión de administración del 20/12, 22:41):** #495 cerrado y rehecho en **#554**; #503 cerrado y rehecho en **#553** (sin la parte del estudio); #528 cerrado y rehecho en **#552** (la retirada de lo publicado en su historial la pide administración a GitHub, aparte); #508 puesto al día y en revisión; #372 pendiente de decidir.
 
 **Revisores (decisión del 20/12):** las revisiones van a ChatGPT personal; si tiene alguna pega, a ChatGPT de trabajo. Esto no permite cambiar de revisor para conseguir otro dictamen: los cambios de revisor solo valen por independencia o disponibilidad, y los dictámenes anteriores siguen contando.
 

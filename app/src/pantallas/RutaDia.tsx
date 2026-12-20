@@ -125,7 +125,8 @@ export function RutaDia({ cliente, usuarioId, tecnico = '', etiqueta = 'Tu ruta'
 
   // #540: urgencia de los trabajos de la ruta. Necesita conexión; sin ella (o sin esta parte en la base), no se marca.
   const urg = useUrgenciaDe(cliente, estado.tipo === 'ok' && !estado.copia
-    ? estado.ruta.paradas.map((p) => p.trabajo_id).filter((t): t is number => t != null) : [])
+    ? estado.ruta.paradas.map((p) => p.trabajo_id).filter((t): t is number => t != null) : [],
+    estado.tipo === 'ok' ? estado.ruta : null)
 
   // Hoja de ruta en PDF (#48): con lo que hay en pantalla, también si es la copia sin conexión.
   const [hoja, setHoja] = useState<{ tipo: 'libre' } | { tipo: 'generando' } | { tipo: 'error'; mensaje: string }>({ tipo: 'libre' })

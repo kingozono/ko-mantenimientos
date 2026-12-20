@@ -67,8 +67,10 @@ export async function leerUrgenciaDe(cliente: SupabaseClient, ids: number[]): Pr
     .map((f) => [Number(f.id), { urgencia: f.urgencia!, urgencia_hasta: f.urgencia_hasta ?? null }]))
 }
 
-/** Urgencia vigente de unos trabajos, para pantallas que ya tienen sus ids (Ruta del día, Taller). */
-export function useUrgenciaDe(cliente: SupabaseClient, ids: number[]): { catalogo: NivelUrgencia[]; de: (id: number) => NivelUrgencia | null } | null {
+/** Urgencia vigente de unos trabajos, para pantallas que ya tienen sus ids (Ruta del día, Taller). `recarga`: lo que la
+ *  pantalla acaba de leer (p. ej. la ruta): cada lectura nueva vuelve a pedir la urgencia, aunque los trabajos sean los
+ *  mismos (P1 de Codex en #544: si Oficina cambia la urgencia, «Actualizar» la trae). */
+export function useUrgenciaDe(cliente: SupabaseClient, ids: number[], recarga?: unknown): { catalogo: NivelUrgencia[]; de: (id: number) => NivelUrgencia | null } | null {
   const catalogo = useNivelesUrgencia(cliente)
   const clave = [...new Set(ids)].sort((a, b) => a - b).join(',')
   const [mapa, setMapa] = useState<Map<number, UrgenciaTrabajo> | null>(null)
@@ -77,7 +79,7 @@ export function useUrgenciaDe(cliente: SupabaseClient, ids: number[]): { catalog
     const lista = clave ? clave.split(',').map(Number) : []
     leerUrgenciaDe(cliente, lista).then((m) => { if (vivo) setMapa(m) }).catch(() => undefined)
     return () => { vivo = false }
-  }, [cliente, clave])
+  }, [cliente, clave, recarga])
   if (!catalogo || !mapa) return null
   const hoy = hoyMadrid()
   return { catalogo, de: (id) => { const u = mapa.get(id); return u ? urgenciaVigente(u, catalogo, hoy) : null } }

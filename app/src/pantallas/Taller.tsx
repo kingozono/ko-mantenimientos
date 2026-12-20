@@ -154,7 +154,7 @@ function PantallaTaller({ cliente, usuarioId, vistas }: { cliente: SupabaseClien
   const rechazada = (filaId: number) => anotaciones.find((a) => filaDe(a) === filaId && a.estado === 'RECHAZADA')
   // #540: urgencia de cada trabajo; lo urgente va primero para saber qué terminar antes. Sin conexión o sin esta parte
   // en la base de datos, el orden y el aspecto son los de siempre.
-  const urg = useUrgenciaDe(cliente, estado.tipo === 'ok' ? estado.trabajos.map((t) => t.trabajo_id) : [])
+  const urg = useUrgenciaDe(cliente, estado.tipo === 'ok' ? estado.trabajos.map((t) => t.trabajo_id) : [], estado.tipo === 'ok' ? estado.trabajos : null)
   const porUrgencia = <T extends { trabajo_id: number }>(l: T[]) => (urg ? [...l].sort((a, b) => compararUrgencia(urg.de(a.trabajo_id), urg.de(b.trabajo_id))) : l)
   const marca = (id: number) => (urg ? <MarcaUrgencia nivel={urg.de(id)} catalogo={urg.catalogo} /> : null)
   const conUrgencia = (id: number) => (urg ? claseUrgencia(urg.de(id), urg.catalogo) : '')

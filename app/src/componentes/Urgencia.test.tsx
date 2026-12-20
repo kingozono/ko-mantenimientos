@@ -1,10 +1,10 @@
 // #540 · Urgencia de los trabajos: cálculo de la vigente, aspecto y edición. Datos ficticios.
 import { describe, expect, it } from 'vitest'
-import { render, screen, waitFor } from '@testing-library/react'
+import { render, renderHook, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { clienteFalso } from '../pruebas/clienteFalso'
 import { EditarUrgencia, IconoUrgencia, MarcaUrgencia, claseUrgencia } from './Urgencia'
-import { compararUrgencia, hoyMadrid, leerNivelesUrgencia, leerUrgenciaDe, nivelNormal, tonoUrgencia, urgenciaVigente, type NivelUrgencia } from '../lib/urgencia'
+import { compararUrgencia, hoyMadrid, useUrgenciaDe, leerNivelesUrgencia, leerUrgenciaDe, nivelNormal, tonoUrgencia, urgenciaVigente, type NivelUrgencia } from '../lib/urgencia'
 
 const YO = '00000000-0000-4000-8000-000000000001'
 const CATALOGO: NivelUrgencia[] = [
@@ -116,5 +116,16 @@ describe('#540 · marcar la urgencia (oficina y administración)', () => {
     await userEvent.click(guardar)
     await waitFor(() => expect(m.guardados()).toBe(1))
     expect(m.llamadas[0][1]).toMatchObject({ p_urgencia: 'ALTA', p_hasta: dia })
+  })
+})
+
+describe('#540 · P1 de Codex: «Actualizar» trae la urgencia aunque los trabajos sean los mismos', () => {
+  it('cada lectura nueva de la pantalla vuelve a pedir la urgencia', async () => {
+    const f = clienteFalso({ sesionInicial: true, tablas: { trabajo_urgencias: CATALOGO, trabajos: [{ id: 1, urgencia: 'NORMAL', urgencia_hasta: null }] } } as never)
+    const pedidas = () => f.from.mock.calls.filter(([t]) => t === 'trabajos').length
+    const { rerender } = renderHook(({ r }) => useUrgenciaDe(f.cliente, [1], r), { initialProps: { r: {} as unknown } })
+    await waitFor(() => expect(pedidas()).toBe(1))
+    rerender({ r: {} })
+    await waitFor(() => expect(pedidas()).toBe(2))
   })
 })

@@ -1061,3 +1061,37 @@ describe('Hoja de ruta en PDF (#48)', () => {
     await waitFor(() => expect(screen.queryByRole('button', { name: 'Hoy' })).toBeNull())
   })
 })
+
+// Encargo de pantallas del 20/12 (maqueta «Móvil · Ruta de hoy»): avance, «Siguiente» y «Hecha». Solo aspecto.
+describe('Ruta del día · aspecto del móvil (20/12)', () => {
+  const F = '2099-01-05'
+  const conHecha = () => {
+    const tablas = tablasRuta(F) as ReturnType<typeof tablasRuta> & Record<string, unknown[]>
+    tablas.paradas.find((p) => p.id === 51)!.trabajo_id = 21 as never
+    tablas.trabajo_equipos = [{ id: 900, anulado: false, trabajo_id: 21, cantidad: 3, situacion: 'EN_TALLER' }]
+    tablas.v_trabajos_progreso = [{ trabajo_id: 21, alcance_vigente: 3 }]
+    return tablas
+  }
+
+  it('dice cuántas paradas están hechas y marca la siguiente (la primera sin hacer); la aplazada no cuenta', async () => {
+    montar({ tablas: conHecha() }, `/ruta?fecha=${F}`)
+    await screen.findByRole('heading', { name: 'Ruta del 05/01/2099' })
+    expect(screen.getByText('1 de 2 hechas')).toBeInTheDocument()
+    const [p1, p2, p3] = paradas()
+    expect(p1).toHaveClass('hecha')
+    expect(within(p1).getByText('Hecha')).toBeInTheDocument()
+    expect(within(p1).getByRole('link', { name: 'Ver o corregir' })).toBeInTheDocument()   // lo hecho se puede seguir corrigiendo
+    expect(p2).toHaveClass('siguiente')
+    expect(within(p2).getByText('Siguiente')).toBeInTheDocument()
+    expect(within(p2).getByRole('link', { name: 'Registrar entrega' })).toBeInTheDocument()
+    expect(p3).not.toHaveClass('siguiente')
+    expect(paradas().filter((li) => li.classList.contains('siguiente'))).toHaveLength(1)
+  })
+
+  it('en un día pasado no hay «siguiente»', async () => {
+    montar({ tablas: { ...conHecha(), salidas: conHecha().salidas.map((s) => ({ ...s, fecha: '2026-12-02' })) } })
+    await screen.findByRole('heading', { name: 'Ruta del 02/12/2026' })
+    expect(paradas().filter((li) => li.classList.contains('siguiente'))).toHaveLength(0)
+    expect(screen.queryByText('Siguiente')).toBeNull()
+  })
+})

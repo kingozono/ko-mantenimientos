@@ -7,7 +7,7 @@
 - **KO-SAT · DIRECTOR:** interlocutor principal de administración; coordina, encarga, integra y aplica con autorización. Único responsable autorizado de integración en cada momento.
 - **Especialistas por encargo:** KO-SAT · BD, KO-SAT · APP PC y KO-SAT · MÓVIL; no integran ni aplican. **Apoyos a demanda:** KO-SAT · EJECUCIÓN TÉCNICA, KO-SAT · DISEÑO Y UX y KO-SAT · AUDITORÍA BD.
 - **Proceso según riesgo:** pantallas y textos → pruebas en verde y vista previa; base de datos, permisos y producción → dictamen del revisor independiente, copia del día y «aprobado» de administración. Primero se decide, luego se encarga.
-- **Revisor independiente:** Claude personal, ChatGPT personal o ChatGPT de trabajo, uno por PR y nombrado en él; no contribuye al PR que dictamina y nunca es quien integra. **Gemini:** pruebas. **Codex Code Review** (el bot automático de GitHub): **dictamen vinculante desde el 20/12**, leído de su bloque estructurado. Sigue siendo distinto del revisor «ChatGPT de trabajo», que dictamina en conversación, y pueden discrepar: si lo hacen sobre el mismo commit, no se integra y decide administración. **Red mientras dure la validación (hoy 0 de 3):** en `supabase/`, `.github/`, `scripts/` y gobierno se designa también un revisor en conversación. `CLAUDE.md` y `AGENTS.md`, al día con #474 y #481.
+- **Revisor independiente:** Claude personal, ChatGPT personal o ChatGPT de trabajo, uno por PR y nombrado en él; no contribuye al PR que dictamina y nunca es quien integra. **Gemini:** pruebas. **Codex Code Review** (el bot automático de GitHub): **dictamen vinculante desde el 20/12**, leído de su bloque estructurado. Sigue siendo distinto del revisor «ChatGPT de trabajo», que dictamina en conversación, y pueden discrepar: si lo hacen sobre el mismo commit, no se integra y decide administración. **Red mientras dure la validación (hoy 1 de 3):** en `supabase/`, `.github/`, `scripts/` y gobierno se designa también un revisor en conversación. `CLAUDE.md` y `AGENTS.md`, al día con #474 y #481.
 
 ## Hoy en `main` (16/12, hasta `f8b878d`)
 
@@ -95,3 +95,4 @@ Una fila por PR. Solo cuenta si Codex y el revisor en conversación dictaminan *
 |---|---|---|---|---|---|---|---|
 | #530 | `21e1d40` | (en el PR) | sin hallazgos | NO APROBABLE | No | Sí | 0 |
 | #539 | `b9516af` | — | NO APROBABLE (P1 real) | — | (sin revisor en ese SHA) | Sí | 0 |
+| #546 | `e2eeee6` | ChatGPT personal | sin hallazgos (APROBABLE) | APROBABLE | Sí | Sí | 1 |

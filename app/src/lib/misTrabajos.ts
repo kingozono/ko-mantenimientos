@@ -53,6 +53,13 @@ const unidades = (l: EquipoDeTrabajo[]) => l.reduce((n, e) => n + e.cantidad, 0)
  * equipos, si el servicio REALIZADO no está registrado se ofrece registrarlo (P1 de Codex: entregar no registra el resultado).
  * Sin pasos: nada pendiente desde el móvil.
  */
+/** La pantalla de mantenimiento en el centro (MantenimientoCentro.tsx) solo admite MANTENIMIENTO con `donde_se_hace = 'CENTRO'`:
+ * una REPARACION con plan en el centro (fn_trabajo_abrir copia su ubicación) va por el camino del taller y la entrega
+ * (P1 de Codex sobre dfeb236). */
+export function vaPorElCentro(t: Pick<TrabajoTecnico, 'tipo' | 'dondeSeHace'>): boolean {
+  return t.dondeSeHace === 'CENTRO' && t.tipo === 'MANTENIMIENTO'
+}
+
 export function siguientePaso(t: TrabajoTecnico): Siguiente {
   if (seCierraEnMovil(t.tipo)) return { tipo: 'pasos', pasos: [{ tipo: 'cerrar' }] }
   if (t.equiposError) return { tipo: 'desconocido' }
@@ -62,7 +69,8 @@ export function siguientePaso(t: TrabajoTecnico): Siguiente {
     const centro = con((e) => !e.recibido && (e.situacion === 'EN_CLIENTE' || e.situacion === 'PARCIAL'))
     const taller = con((e) => !!e.recibido && (e.situacion === 'EN_TALLER' || e.situacion === 'PARCIAL'))
     const entregar = con((e) => !!e.recibido && e.situacion === 'TERMINADO')
-    if (centro > 0) pasos.push({ tipo: 'centro', cuantos: centro })
+    // Lo que sigue en el centro: el mantenimiento en el centro, o la ruta del día para los demás tipos (su pantalla no los admite).
+    if (centro > 0) pasos.push(vaPorElCentro(t) ? { tipo: 'centro', cuantos: centro } : { tipo: 'ruta', cuantos: centro })
     if (taller > 0) pasos.push({ tipo: 'taller', cuantos: taller })
     if (entregar > 0) pasos.push({ tipo: 'entregar', cuantos: entregar })
   } else {

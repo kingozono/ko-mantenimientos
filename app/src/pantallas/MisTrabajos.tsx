@@ -10,7 +10,7 @@ import { Insignia, type TonoInsignia } from '../componentes/ui/Piezas'
 import { EnlaceTerminar } from '../componentes/EnlaceTerminar'
 import { IconoTipoTrabajo } from '../componentes/IconoTipoTrabajo'
 import { esErrorDeRed, guardarListaMisTrabajos, leerListaMisTrabajos } from '../lib/cerrarTipoNuevo'
-import { avance, cargarMisTrabajos, normalizarCopia, siguientePaso, type Paso, type TrabajoTecnico } from '../lib/misTrabajos'
+import { avance, cargarMisTrabajos, normalizarCopia, siguientePaso, vaPorElCentro, type Paso, type TrabajoTecnico } from '../lib/misTrabajos'
 import { CATALOGO_TIPOS, type CodigoTipo } from '../lib/nuevoTrabajo'
 import { TEXTO_SITUACION } from '../lib/recogida'
 import { codigoTrabajo } from '../lib/trabajoCodigo'
@@ -173,7 +173,7 @@ function TarjetaTrabajo({ t, usuarioId, nombre, abierta, alternar }: {
 function Accion({ t, paso, usuarioId, principal = false }: { t: TrabajoTecnico; paso: Paso; usuarioId: string; principal?: boolean }) {
   const clase = principal ? 'boton mt-accion' : 'mt-accion-otra'
   // El resultado se registra donde se hizo el trabajo: en el mantenimiento en el centro o en la entrega (como desde la Ruta).
-  const pantalla = t.dondeSeHace === 'CENTRO' ? `/trabajos/${t.id}/centro` : `/trabajos/${t.id}/entrega`
+  const pantalla = vaPorElCentro(t) ? `/trabajos/${t.id}/centro` : `/trabajos/${t.id}/entrega`
   switch (paso.tipo) {
     case 'cerrar': return <EnlaceTerminar className={clase} usuarioId={usuarioId} trabajo={t} />
     case 'centro': return <Link className={clase} to={`/trabajos/${t.id}/centro`}>Seguir el mantenimiento en el centro</Link>

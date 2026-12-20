@@ -33,6 +33,7 @@ export function CampoDato({ campo: c, valor, cambiar, desactivado, filas = 3 }: 
           {c.obligatorio && !c.opciones!.includes(valor) && <option value="">Elige…</option>}
           {c.opciones!.map((o) => <option key={o} value={o}>{c.etiquetasOpciones?.[o] ?? o}</option>)}
         </select>
+        {ayuda}
       </label>
     )
   }

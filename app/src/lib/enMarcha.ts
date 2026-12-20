@@ -2,11 +2,12 @@
 // Solo lectura, de datos que la oficina ya ve (trabajos abiertos, trabajo_equipos, paradas de salidas no
 // cerradas). Si algo no se puede leer, devuelve un mapa vacío: el listado sigue como antes.
 // Repositorio público: sin datos.
+import { nombreTipo } from './tiposTrabajo'
 import type { SupabaseClient } from '@supabase/supabase-js'
 
 export type Situacion = 'EN_CLIENTE' | 'RECOGIDO' | 'EN_TALLER' | 'TERMINADO' | 'PARCIAL' | 'ENTREGADO'
 export type TrabajoEnMarcha = {
-  id: number; tipo: 'MANTENIMIENTO' | 'REPARACION'; donde_se_hace: 'TALLER' | 'CENTRO'
+  id: number; tipo: string; donde_se_hace: 'TALLER' | 'CENTRO'
   equipos: Partial<Record<Situacion, number>>
   /** Salida más próxima, no cerrada ni anulada, con una parada ENLAZADA a este trabajo (AAAA-MM-DD). */
   salida: string | null
@@ -61,7 +62,6 @@ export async function leerEnMarcha(cliente: SupabaseClient): Promise<Map<string,
   return mapa
 }
 
-const TIPO = { MANTENIMIENTO: 'Mantenimiento', REPARACION: 'Reparación' } as const
 const SITUACION: [Situacion, (n: number) => string][] = [
   ['EN_TALLER', (n) => `${n} en el taller`],
   ['RECOGIDO', (n) => `${n} ${n === 1 ? 'recogido' : 'recogidos'}, de camino al taller`],
@@ -79,7 +79,7 @@ export function textoEnMarcha(m: EnMarcha): string {
       ...SITUACION.filter(([s]) => (t.equipos[s] ?? 0) > 0).map(([s, f]) => f(t.equipos[s]!)),
       ...(t.salida ? [`en salida del ${fecha(t.salida)}`] : []),
     ]
-    return `${TIPO[t.tipo]} ${t.id}${partes.length ? `: ${partes.join(', ')}` : ''}`
+    return `${nombreTipo(t.tipo)} ${t.id}${partes.length ? `: ${partes.join(', ')}` : ''}`
   })
   return [...trabajos, ...(m.salidaPlan ? [`visita del plan en salida del ${fecha(m.salidaPlan)}, sin trabajo enlazado`] : [])].join('; ')
 }

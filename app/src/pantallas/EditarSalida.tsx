@@ -393,9 +393,8 @@ export function EditarSalida({ cliente }: { cliente: SupabaseClient }) {
             </button>
           )}
           {salida.estado === 'CONFIRMADA' && salida.id !== null && (
-            <button className="secundario" onClick={() => void pedirCierre()} disabled={ocupado || anadiendo > 0 || cambios || porConfirmar !== null}
-                    title="Termina la salida: los equipos recogidos pasan al taller">
-              Fin de salida · regreso al taller
+            <button className="secundario" onClick={() => void pedirCierre()} disabled={ocupado || anadiendo > 0 || cambios || porConfirmar !== null}>
+              Fin de salida · los equipos recogidos entran al taller
             </button>
           )}
         </div>

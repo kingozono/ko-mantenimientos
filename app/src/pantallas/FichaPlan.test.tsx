@@ -67,11 +67,11 @@ describe('Ficha del plan', () => {
     cleanup()
     montar({ perfil: { nombre: 'Persona ficticia', rol: 'oficina', activo: true },
       rpc: async () => ({ data: true, error: null, status: 200 }) })
-    await screen.findByRole('link', { name: 'Recibir en taller' })
+    await screen.findByRole('link', { name: 'Dar entrada en el taller…' })
     expect(screen.queryByRole('link', { name: 'Entrega y resultado' })).toBeNull()
     // #238: la oficina sí recibe equipos en el taller (solo en trabajos abiertos).
     const abiertoOficina = screen.getByText('11', { selector: '.valor' }).closest('tr') as HTMLElement
-    expect(within(abiertoOficina).getByRole('link', { name: 'Recibir en taller' })).toHaveAttribute('href', '/trabajos/11/recogida')
+    expect(within(abiertoOficina).getByRole('link', { name: 'Dar entrada en el taller…' })).toHaveAttribute('href', '/trabajos/11/recogida')
     expect(within(screen.getByText('3', { selector: '.valor.mono' }).closest('tr') as HTMLElement).queryByRole('link')).toBeNull()
   })
 
@@ -79,7 +79,7 @@ describe('Ficha del plan', () => {
     montar({ perfil: { nombre: 'Persona ficticia', rol: 'oficina', activo: true },
       rpc: async () => ({ data: null, error: { code: 'PGRST202' }, status: 404 }) })
     await screen.findByText('11', { selector: '.valor' })
-    expect(screen.queryByRole('link', { name: 'Recibir en taller' })).toBeNull()
+    expect(screen.queryByRole('link', { name: 'Dar entrada en el taller…' })).toBeNull()
   })
 
   it('historial de servicios (con anulados marcados) y de eventos del plan y sus trabajos', async () => {

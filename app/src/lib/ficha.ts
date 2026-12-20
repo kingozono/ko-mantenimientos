@@ -220,7 +220,8 @@ export const TEXTO_CENTRO: Record<string, (n: number) => string> = {
   EN_CLIENTE: (n) => `${plural(n, 'equipo', 'equipos')} en el cliente, por mantener allí`,
   RECOGIDO: (n) => `${plural(n, 'equipo recogido', 'equipos recogidos')} (trabajo en el centro del cliente)`,
   EN_TALLER: (n) => `${plural(n, 'equipo', 'equipos')} en taller (trabajo en el centro del cliente)`,
-  PARCIAL: (n) => `${plural(n, 'equipo', 'equipos')} en el cliente, a medias`,
+  // D-T2 = C: a medias puede estar allí o en el taller (recibido sin cambiar el trabajo): no se inventa dónde.
+  PARCIAL: (n) => `${plural(n, 'equipo', 'equipos')} a medias (trabajo en el centro del cliente)`,
   TERMINADO: (n) => `${plural(n, 'equipo mantenido', 'equipos mantenidos')} en el cliente`,
   ENTREGADO: (n) => `${plural(n, 'equipo', 'equipos')} en el cliente, terminados`,
 }

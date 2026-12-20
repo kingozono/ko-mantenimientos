@@ -12,7 +12,7 @@ const configOk = { ok: true as const, url: 'https://ejemplo.supabase.co', clave:
 const parada = { id: 70, salida_id: 7, orden: 1, plan_id: '9001-03-01', trabajo_id: 11, accion: 'RECOGIDA', confirmacion: 'PENDIENTE', cita_hora: null, notas: null, planes: null }
 
 const RECOGIDO = [{ trabajo_id: 11, situacion: 'RECOGIDO', anulado: false }]
-const BOTON = 'Fin de salida · regreso al taller'
+const BOTON = 'Fin de salida · los equipos recogidos entran al taller'
 
 function montar(estado: string, rpc?: (fn: string, args: Record<string, unknown>) => Promise<{ data: unknown; error: unknown; status: number }>,
   trabajo_equipos: Record<string, unknown>[] = RECOGIDO, paradas: Record<string, unknown>[] = [parada], servicios: Record<string, unknown>[] = []) {
@@ -22,7 +22,7 @@ function montar(estado: string, rpc?: (fn: string, args: Record<string, unknown>
   return { tablas, f }
 }
 
-describe('Fin de salida · regreso al taller', () => {
+describe('Fin de salida · los equipos recogidos entran al taller', () => {
   it('solo una salida confirmada tiene el botón', async () => {
     montar('PREPARADA')
     await screen.findByRole('button', { name: 'Salida decidida' })

@@ -16,7 +16,7 @@ import { VerPlano } from '../componentes/PlanosCentro'
 import { useColaSiHay } from '../lib/cola/ProveedorCola'
 import { TEXTO_ESTADO } from '../lib/cola/tipos'
 import { codigoTrabajo } from '../lib/trabajoCodigo'
-import { nombreDeTipo } from '../lib/tipoTrabajo'
+import { nombreTipo } from '../lib/tiposTrabajo'
 import { seCierraEnMovil } from '../lib/cerrarTipoNuevo'
 import { EnlaceTerminar } from '../componentes/EnlaceTerminar'
 import { FormPosponer } from '../componentes/FormPosponer'
@@ -216,9 +216,8 @@ export function RutaDia({ cliente, usuarioId, tecnico = '', etiqueta = 'Tu ruta'
         <TituloSeccion etiqueta={etiqueta} titulo={`Ruta del ${fechaCorta(fecha)}`} />
         <div className="ruta-acciones">
           {ruta.paradas.length > 0 && (
-            <button className="secundario" onClick={() => sacarHoja(ruta, copia)} disabled={hoja.tipo === 'generando'}
-                    title="PDF para imprimir: paradas, citas y equipos, con huecos para anotar si la app falla">
-              <Icono nombre="documento" />{hoja.tipo === 'generando' ? 'Preparando…' : 'Hoja de ruta (PDF)'}
+            <button className="secundario" onClick={() => sacarHoja(ruta, copia)} disabled={hoja.tipo === 'generando'}>
+              <Icono nombre="documento" />{hoja.tipo === 'generando' ? 'Preparando…' : 'Hoja de ruta para imprimir'}
             </button>
           )}
           {!ordenando && salidasOrdenables(ruta, anotaciones).length > 0 && (
@@ -273,7 +272,7 @@ export function RutaDia({ cliente, usuarioId, tecnico = '', etiqueta = 'Tu ruta'
                       <div className="parada-cliente">{p.cliente}{p.centro ? ` · ${p.centro}` : ''}</div>
                       {p.trabajo_id != null && (
                         <div className="parada-trabajo suave pequeno">
-                          <span className="mono">{codigoTrabajo(p.trabajo_id)}</span>{p.trabajo_tipo ? ` · ${nombreDeTipo(p.trabajo_tipo)}` : ''}
+                          <span className="mono">{codigoTrabajo(p.trabajo_id)}</span>{p.trabajo_tipo ? ` · ${nombreTipo(p.trabajo_tipo)}` : ''}
                           {/* Tipos nuevos que se cierran desde el móvil (INC, DIA, REM, FAB, ALQ, INT): nota y, en algunos, si quedó resuelto. */}
                           {!fuera && seCierraEnMovil(p.trabajo_tipo) && <> · <EnlaceTerminar usuarioId={usuarioId} trabajo={{ id: p.trabajo_id, tipo: p.trabajo_tipo ?? '', cliente: p.cliente, centro: p.centro }} /></>}
                         </div>
@@ -317,7 +316,7 @@ export function RutaDia({ cliente, usuarioId, tecnico = '', etiqueta = 'Tu ruta'
                       <>
                         {rechazada && <p className="error pequeno">No se aplicó «Pospuesta»: {rechazada.ultimo_error}</p>}
                         <button type="button" className="secundario" aria-label={`Posponer parada ${i + 1}`}
-                                onClick={() => { setErrorPosponer(null); setPosponiendo(p.id) }}>Posponer</button>
+                                onClick={() => { setErrorPosponer(null); setPosponiendo(p.id) }}>Posponer esta parada</button>
                       </>
                     )
                   })()}
@@ -352,7 +351,7 @@ export function RutaDia({ cliente, usuarioId, tecnico = '', etiqueta = 'Tu ruta'
   )
 }
 
-const TIPO_TRABAJO = (tipo: string) => nombreDeTipo(tipo).toLowerCase()
+const TIPO_TRABAJO = (tipo: string) => nombreTipo(tipo).toLowerCase()
 
 /** Botón «Registrar recogida/entrega» (#236). Si la parada no tiene trabajo enlazado se usa el trabajo
  *  abierto del plan; con varios, elige el técnico; con ninguno, o con el enlazado ya cerrado, solo un aviso.

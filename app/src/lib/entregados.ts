@@ -14,16 +14,18 @@ export type FilaEntregada = {
   entregado_en: string
   trabajos: {
     id: number
-    tipo: 'MANTENIMIENTO' | 'REPARACION'
+    tipo: string
     estado: 'ABIERTO' | 'CERRADO' | 'ANULADO'
     plan_id: string | null   // null: trabajo sin plan (#403)
     planes: { centros: { numero: string; nombre: string | null; poblacion: string | null; clientes: { codigo_erp: string; nombre: string } | null } | null } | null
+    /** Centro propio del trabajo (migración 190000): el único que tiene un trabajo sin plan. */
+    centros?: { numero: string; nombre: string | null; poblacion: string | null; clientes: { codigo_erp: string; nombre: string } | null } | null
   } | null
   equipos: { modelo: string | null; numero_serie: string | null } | null
 }
 
 export const COLUMNAS_ENTREGADOS = 'id, trabajo_id, equipo_id, cantidad, terminado_en, entregado_en, '
-  + 'trabajos!inner(id, tipo, estado, plan_id, planes(centros(numero, nombre, poblacion, clientes(codigo_erp, nombre)))), '
+  + 'trabajos!inner(id, tipo, estado, plan_id, centros(numero, nombre, poblacion, clientes(codigo_erp, nombre)), planes(centros(numero, nombre, poblacion, clientes(codigo_erp, nombre)))), '
   + 'equipos!trabajo_equipos_equipo_id_fkey(modelo, numero_serie)'
 
 const PAGINA = 1000
@@ -49,7 +51,7 @@ export const nombreEntregado = (f: FilaEntregada) => (f.equipo_id != null
   : `${f.cantidad} ${f.cantidad === 1 ? 'equipo sin identificar' : 'equipos sin identificar'}`)
 
 export function textoClienteCentro(f: FilaEntregada): string {
-  const c = f.trabajos?.planes?.centros
+  const c = f.trabajos?.centros ?? f.trabajos?.planes?.centros
   if (!c) return ''
   const cliente = c.clientes ? `${c.clientes.codigo_erp} ${c.clientes.nombre}` : ''
   const centro = [`centro ${c.numero}`, c.nombre, c.poblacion].filter(Boolean).join(' · ')

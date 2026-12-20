@@ -20,13 +20,21 @@ const TEXTO: Record<TipoCambio, {
   intercambiar: {
     boton: 'Intercambiar equipo', formulario: 'Intercambiar equipo', enviar: 'Anotar intercambio',
     operacion: 'trabajo_equipo_intercambiar', accion: 'Intercambio',
-    nota: 'El equipo que dejas queda en el centro y en el plan. El que retiras sale del plan. El mantenimiento cuenta como hecho hoy.',
+    nota: 'El que retiras sale del plan. El mantenimiento cuenta como hecho hoy.',
   },
   sustituir: {
     boton: 'Sustituir equipo', formulario: 'Sustituir equipo', enviar: 'Anotar sustitución',
     operacion: 'trabajo_equipo_sustituir', accion: 'Sustitución',
-    nota: 'El equipo que dejas queda en el centro y en el plan. El averiado sale del plan y va a reparación. No cuenta como mantenimiento.',
+    nota: 'El averiado sale del plan y va a reparación. No cuenta como mantenimiento.',
   },
+}
+
+/** BD-17 (16/12, decisión del administrador): qué pasa con el equipo que se deja. Se PREGUNTA siempre, sin opción marcada:
+ *  un valor por defecto perdería la cobertura en silencio o colaría préstamos en el plan. Va a la base como `cobertura`. */
+export type Cobertura = 'SE_QUEDA' | 'TEMPORAL'
+export const TEXTO_COBERTURA: Record<Cobertura, { opcion: string; consecuencia: string }> = {
+  SE_QUEDA: { opcion: 'Sí, se queda en el centro', consecuencia: 'Pasa a ser del cliente: entra en el mantenimiento del plan en lugar del que retiras.' },
+  TEMPORAL: { opcion: 'No, es un préstamo: vuelve', consecuencia: 'Se recupera más adelante: no entra en el mantenimiento del plan y queda marcado como préstamo.' },
 }
 
 export function CambiarEquipo({ tipo, trabajoId, filaId, retiradoId, nombre, etiqueta, modelos, desactivado }: {
@@ -45,12 +53,13 @@ export function CambiarEquipo({ tipo, trabajoId, filaId, retiradoId, nombre, eti
   const [modelo, setModelo] = useState('')
   const [serie, setSerie] = useState('')
   const [pegatina, setPegatina] = useState(false)   // #282
+  const [cobertura, setCobertura] = useState<Cobertura | ''>('')
   const [ocupado, setOcupado] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const elegido = modeloDe(modelos, modelo)
   const listaId = `modelos-cambio-${filaId}`
 
-  const cerrar = () => { setAbierto(false); setModelo(''); setSerie(''); setPegatina(false); setError(null) }
+  const cerrar = () => { setAbierto(false); setModelo(''); setSerie(''); setPegatina(false); setCobertura(''); setError(null) }
 
   async function enviar(ev: FormEvent) {
     ev.preventDefault()
@@ -59,17 +68,19 @@ export function CambiarEquipo({ tipo, trabajoId, filaId, retiradoId, nombre, eti
     if ('error' in r) { setError(r.error); return }
     const s = r.valor
     if (!m || !s) { setError('Indica el modelo y el número de serie del equipo que dejas.'); return }
+    if (!cobertura) { setError('Indica si el equipo que dejas se queda en el centro o es un préstamo.'); return }
     setOcupado(true)
     setError(null)
     try {
       const nombreModelo = elegido?.nombre ?? m
       const args: Record<string, unknown> = {
         trabajo_id: trabajoId, trabajo_equipo_id: filaId, equipo_retirado_id: retiradoId,
-        modelo: nombreModelo, numero_serie: s,
+        modelo: nombreModelo, numero_serie: s, cobertura,
         ...(elegido ? { modelo_id: elegido.id } : {}),
         ...(tipo === 'intercambiar' ? { fecha: hoyEnEspana() } : {}),
       }
-      await anotar(t.operacion, args, `${t.accion} · deja ${nombreModelo} · nº ${s} · retira ${nombre} · ${etiqueta}`)
+      await anotar(t.operacion, args,
+        `${t.accion} · deja ${nombreModelo} · nº ${s} (${cobertura === 'SE_QUEDA' ? 'se queda' : 'préstamo'}) · retira ${nombre} · ${etiqueta}`)
       cerrar()
     } catch (e) {
       setError((e as Error).message)
@@ -94,6 +105,16 @@ export function CambiarEquipo({ tipo, trabajoId, filaId, retiradoId, nombre, eti
       </label>
       {modelos.length > 0 && <datalist id={listaId}>{modelos.map((m) => <option key={m.id} value={m.nombre} />)}</datalist>}
       <CampoSerie etiqueta="Número de serie del que dejas" serie={serie} alCambiarSerie={setSerie} pegatina={pegatina} alCambiarPegatina={setPegatina} />
+      <fieldset className="campo">
+        <legend>¿Este equipo se queda en el centro?</legend>
+        {(['SE_QUEDA', 'TEMPORAL'] as const).map((c) => (
+          <label key={c} className="casilla">
+            <input type="radio" name={`cobertura-${filaId}`} value={c} checked={cobertura === c} onChange={() => setCobertura(c)} />
+            {' '}{TEXTO_COBERTURA[c].opcion}
+          </label>
+        ))}
+        {cobertura && <p className="suave pequeno">{TEXTO_COBERTURA[cobertura].consecuencia}</p>}
+      </fieldset>
       <p className="suave pequeno">{t.nota}</p>
       {modelos.length > 0 && modelo.trim() && !elegido && (
         <p className="aviso-linea" role="status">Ese modelo no está en la lista: se dará de alta y lo revisará administración. Si es uno de la lista, elígelo.</p>

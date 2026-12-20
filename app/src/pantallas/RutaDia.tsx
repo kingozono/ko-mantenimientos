@@ -16,7 +16,7 @@ import { VerPlano } from '../componentes/PlanosCentro'
 import { useColaSiHay } from '../lib/cola/ProveedorCola'
 import { TEXTO_ESTADO } from '../lib/cola/tipos'
 import { codigoTrabajo } from '../lib/trabajoCodigo'
-import { nombreDeTipo } from '../lib/tipoTrabajo'
+import { nombreTipo } from '../lib/tiposTrabajo'
 import { FormPosponer } from '../componentes/FormPosponer'
 import { OrdenarParadas, salidasOrdenables } from '../componentes/OrdenarParadas'
 import { paradasConOrdenPendiente, reordenesPendientes, textoOrdenRechazado } from '../lib/reordenar'
@@ -270,7 +270,7 @@ export function RutaDia({ cliente, usuarioId, tecnico = '', etiqueta = 'Tu ruta'
                       <div className="parada-cliente">{p.cliente}{p.centro ? ` · ${p.centro}` : ''}</div>
                       {p.trabajo_id != null && (
                         <div className="parada-trabajo suave pequeno">
-                          <span className="mono">{codigoTrabajo(p.trabajo_id)}</span>{p.trabajo_tipo ? ` · ${nombreDeTipo(p.trabajo_tipo)}` : ''}
+                          <span className="mono">{codigoTrabajo(p.trabajo_id)}</span>{p.trabajo_tipo ? ` · ${nombreTipo(p.trabajo_tipo)}` : ''}
                         </div>
                       )}
                     </div>
@@ -347,7 +347,7 @@ export function RutaDia({ cliente, usuarioId, tecnico = '', etiqueta = 'Tu ruta'
   )
 }
 
-const TIPO_TRABAJO = (tipo: string) => nombreDeTipo(tipo).toLowerCase()
+const TIPO_TRABAJO = (tipo: string) => nombreTipo(tipo).toLowerCase()
 
 /** Botón «Registrar recogida/entrega» (#236). Si la parada no tiene trabajo enlazado se usa el trabajo
  *  abierto del plan; con varios, elige el técnico; con ninguno, o con el enlazado ya cerrado, solo un aviso.

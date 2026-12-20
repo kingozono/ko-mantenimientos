@@ -95,7 +95,7 @@ jobs:
           # fecha de CREACIÓN, no la de actualización: un comentario editado ya no cuenta, así que la de
           # actualización solo serviría para colar un dictamen viejo por delante de uno nuevo.
           {
-            gh api --paginate "repos/$REPO/issues/$PR/comments" -q '.[] | {t: .created_at, u: .user.login, b: .body, editado: (.updated_at != .created_at)}'
+            gh api --paginate "repos/$REPO/issues/$PR/comments" -q '.[] | {t: .created_at, act: .updated_at, u: .user.login, b: .body, editado: (.updated_at != .created_at)}'
             gh api --paginate "repos/$REPO/pulls/$PR/reviews" -q '.[] | select((.body // "") != "" and .state != "DISMISSED") | {t: .submitted_at, u: .user.login, b: .body, editado: false}'
           } | jq -s '.' > textos.json
 
@@ -112,21 +112,39 @@ jobs:
                   v: (if ($l | test(": NO APROBABLE")) then "NO APROBABLE" else "APROBABLE" end),
                   quien: "conversacion" } ]' textos.json > texto.json
 
-          # Dictamen AUTOMÁTICO de Codex, a partir de su bloque estructurado. Desactivado salvo que
-          # CODEX_DICTAMINA sea 'true'. No dictamina sus propias ramas (`codex/`).
+          # Dictamen AUTOMÁTICO de Codex. Desactivado salvo que CODEX_DICTAMINA sea 'true'. No dictamina sus
+          # propias ramas (`codex/`).
+          #
+          # SE CONSERVA SU HISTORIAL, NO SOLO EL ÚLTIMO COMMIT (P1 de Codex sobre b9516af, #539). Su resumen
+          # `codex-review-state:v1` SE SOBRESCRIBE en cada push y solo recuerda el último commit, así que un NO
+          # APROBABLE anterior desaparecería de ahí en cuanto empieza la revisión siguiente; y entonces un PR de
+          # solo pantallas pasaría a verde subiendo otro commit, sin que nadie lo volviera a revisar. Por eso:
+          #  · Sus COMENTARIOS DE HALLAZGO (`codex-code-review-finding:v1`) son un NO APROBABLE sobre el commit
+          #    que revisó: `original_commit_id`, que no se mueve al subir commits (`commit_id` sí se mueve).
+          #  · Su RESUMEN da el veredicto del commit que dice, con la fecha de su última edición.
+          #  · NO se filtra por el último commit aquí: eso lo hace SOBRE_HEAD. Así ULTIMO ve también los
+          #    veredictos de commits anteriores.
           if [ "$CODEX_DICTAMINA" = "true" ] && [ "${RAMA#codex/}" = "$RAMA" ]; then
-            jq -c --arg head "$HEAD" --arg bot "$CODEX_BOT" '
-              [ .[]
+            gh api --paginate "repos/$REPO/pulls/$PR/comments" -q '.[] | {t: .created_at, u: .user.login, b: .body, sha: .original_commit_id}' \
+              | jq -s '.' > hallazgos.json
+            {
+              jq -c --arg bot "$CODEX_BOT" '
+                .[]
+                | select(.u == $bot)
+                | select(.b | test("codex-code-review-finding:v1"))
+                | { t: .t, sha: .sha, v: "NO APROBABLE", quien: "codex" }' hallazgos.json
+              jq -c --arg bot "$CODEX_BOT" '
+                .[]
                 | select(.u == $bot)
                 | . as $c
                 | ($c.b | capture("codex-review-state:v1 (?<j>\\{.*\\})") // empty) as $m
                 | ($m.j | fromjson? // empty) as $e
                 | select($e.code_review.status == "completed")
-                | select($e.code_review.commit_sha == $head)
                 | select($e.code_review.has_any_findings != null)
-                | { t: $c.t, sha: $e.code_review.commit_sha,
+                | { t: ($c.act // $c.t), sha: $e.code_review.commit_sha,
                     v: (if $e.code_review.has_any_findings then "NO APROBABLE" else "APROBABLE" end),
-                    quien: "codex" } ]' textos.json > codex.json
+                    quien: "codex" }' textos.json
+            } | jq -s '.' > codex.json
           else
             echo '[]' > codex.json
           fi

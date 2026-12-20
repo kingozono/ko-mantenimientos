@@ -279,85 +279,101 @@ describe('Taller', () => {
       expect(within(f1).getByRole('button', { name: /Mediciones y ajustes/ })).toBeInTheDocument()
     })
 
-    it('ayuda bajo las cifras: si hay equipos de camino, aclara que cuentan en «Por terminar» y no en «Equipos en el taller»; si no hay, no sale', async () => {
+    const cifra = (texto: RegExp | string) => within(screen.getByRole('group', { name: 'Filtrar el taller' })).getByRole('button', { name: texto })
+    const valorCifra = (texto: RegExp | string) => Number(cifra(texto).querySelector('.valor')!.textContent)
+
+    it('ayuda bajo las cifras: si hay equipos de camino, lo aclara (singular y plural); si no hay, no sale', async () => {
       montar()
-      await screen.findByLabelText('Resumen del taller')
-      expect(screen.getByText(/De los 5 equipos por terminar,\s+1 viene de camino y aún no está en el taller\./)).toBeInTheDocument()
+      expect(await screen.findByText(/^1 equipo por terminar viene de camino y aún no está en el taller\.$/)).toBeInTheDocument()
       cleanup()
-      // Dos de camino: plural.
       const dos = tablasTaller()
       dos.trabajo_equipos.find((f) => f.id === 1)!.situacion = 'RECOGIDO'
       montar({ tablas: dos })
-      await screen.findByLabelText('Resumen del taller')
-      expect(screen.getByText(/De los 5 equipos por terminar,\s+2 vienen de camino y aún no están en el taller\./)).toBeInTheDocument()
+      expect(await screen.findByText(/^2 equipos por terminar vienen de camino y aún no están en el taller\.$/)).toBeInTheDocument()
       cleanup()
-      // Uno solo por terminar y ese viene de camino: «Del equipo» (no «De el equipo»), en singular.
-      const uno = tablasTaller()
-      for (const id of [1, 3]) uno.trabajo_equipos.find((f) => f.id === id)!.situacion = 'TERMINADO'
-      montar({ tablas: uno })
-      await screen.findByLabelText('Resumen del taller')
-      expect(screen.getByText(/^Del equipo por terminar,\s+1 viene de camino y aún no está en el taller\.$/)).toBeInTheDocument()
-      expect(screen.queryByText(/De el equipo/)).toBeNull()
-      cleanup()
-      // Ninguno de camino: las dos cifras ya dicen lo mismo y la ayuda sobra.
       const ninguno = tablasTaller()
       ninguno.trabajo_equipos.find((f) => f.id === 2)!.situacion = 'EN_TALLER'
       montar({ tablas: ninguno })
-      await screen.findByLabelText('Resumen del taller')
+      await screen.findByRole('group', { name: 'Filtrar el taller' })
       expect(screen.queryByText(/de camino y aún no/)).toBeNull()
-      expect(within(screen.getByLabelText('Resumen del taller')).queryByText('De camino')).toBeNull()
     })
 
-    it('cifras arriba (clientes, centros, equipos en el taller, terminados, por terminar, de camino)', async () => {
+    it('cuatro cifras arriba: por terminar, sin identificar, listos para entregar y más de 10 días', async () => {
       montar()
-      const cifras = await screen.findByLabelText('Resumen del taller')
-      const valor = (texto: string) => within(cifras).getByText(texto).parentElement!.querySelector('dd')!.textContent
-      expect([valor('Clientes'), valor('Centros'), valor('Equipos en el taller'), valor('Terminados'), valor('Por terminar'), valor('De camino')])
-        .toEqual(['1', '3', '7', '3', '5', '1'])
+      await screen.findByRole('group', { name: 'Filtrar el taller' })
+      expect([valorCifra(/Equipos por terminar/), valorCifra(/Sin identificar/), valorCifra(/Listos para entregar/), valorCifra(/Más de 10 días/)])
+        .toEqual([5, 3, 3, 1])
+      for (const b of within(screen.getByRole('group', { name: 'Filtrar el taller' })).getAllByRole('button')) expect(b).toHaveAttribute('aria-pressed', 'false')
     })
 
-    it('PC · trabajo sin plan (#403): la cabecera dice «Sin plan de mantenimiento · trabajo N», sin línea de cliente vacía; con plan, su código', async () => {
+    it('PC · trabajo sin plan (#403): cabecera con su código T-xxxxx, «Sin plan de mantenimiento» debajo, sin «null» ni líneas vacías; con plan, su código', async () => {
       const t = tablasTaller()
       t.trabajo_equipos.push({ id: 21, trabajo_id: 66, equipo_id: null, cantidad: 1, situacion: 'EN_TALLER', actualizado_por: null, anulado: false, equipos: null })
       t.v_trabajos_progreso.push({ trabajo_id: 66, plan_id: null, estado: 'ABIERTO', nivel_detalle: 'CANTIDAD' })
       t.trabajos.push({ id: 66, donde_se_hace: 'TALLER' })
       montar({ tablas: t })
       const sinPlan = await screen.findByRole('article', { name: 'Trabajo 66' })
-      expect(within(sinPlan).getByRole('button', { name: /Sin plan de mantenimiento · trabajo 66$/ })).toHaveAttribute('aria-expanded', 'false')
-      expect(sinPlan).not.toHaveTextContent(/null|undefined/)
+      expect(within(sinPlan).getByRole('button', { name: /T-00066/ })).toHaveAttribute('aria-expanded', 'false')
+      expect(sinPlan).toHaveTextContent('Sin plan de mantenimiento')
+      expect(sinPlan).toHaveTextContent('Sin técnico')
+      expect(sinPlan).not.toHaveTextContent(/null|undefined|NaN/)
       for (const p of sinPlan.querySelectorAll('p')) expect(p.textContent?.trim()).not.toBe('')
       const conPlan = screen.getByRole('article', { name: 'Trabajo 62' })
-      expect(within(conPlan).getByRole('button', { name: /9001-02-01 · trabajo 62$/ })).toBeInTheDocument()
-      expect(conPlan).toHaveTextContent('Cliente ficticio 9001 · Centro ficticio 02')
-      // Las cifras: el trabajo sin plan suma equipos y trabajos, no clientes ni centros.
-      const cifras = screen.getByLabelText('Resumen del taller')
-      const valor = (texto: string) => within(cifras).getByText(texto).parentElement!.querySelector('dd')!.textContent
-      expect([valor('Clientes'), valor('Centros'), valor('Equipos en el taller'), valor('Por terminar')]).toEqual(['1', '3', '8', '6'])
+      expect(within(conPlan).getByRole('button', { name: /T-00062/ })).toBeInTheDocument()
+      expect(conPlan).toHaveTextContent('Cliente ficticio 9001 · Centro ficticio 02 · 9001-02-01')
+      expect(valorCifra(/Equipos por terminar/)).toBe(6)
     })
 
     it('«Por terminar» es el mismo número en la cifra, en las insignias de los trabajos y en lo que deja el filtro (incluye el recogido de camino)', async () => {
       montar()
-      const cifras = await screen.findByLabelText('Resumen del taller')
-      const cifra = Number(within(cifras).getByText('Por terminar').parentElement!.querySelector('dd')!.textContent)
+      await screen.findByRole('group', { name: 'Filtrar el taller' })
       const insignias = () => screen.getAllByRole('article')
         .map((a) => Number(/^(\d+) por terminar$/.exec(within(a).queryByText(/^\d+ por terminar$/)?.textContent ?? '')?.[1] ?? 0)).filter((n) => n > 0)
-      expect(insignias().reduce((n, x) => n + x, 0)).toBe(cifra)                       // 61: 2 (uno de camino) + 62: 3
-      expect(cifra).toBe(5)
-      await userEvent.setup().click(screen.getByRole('button', { name: 'Por terminar (2)' }))
-      expect(insignias()).toEqual([2, 3])                                              // el filtro deja justo esos trabajos
-      // Los que ya han llegado: en el taller + de camino = terminados + por terminar.
-      const v = (t: string) => Number(within(cifras).getByText(t).parentElement!.querySelector('dd')!.textContent)
-      expect(v('Equipos en el taller') + v('De camino')).toBe(v('Terminados') + v('Por terminar'))
+      expect(insignias().reduce((n, x) => n + x, 0)).toBe(valorCifra(/Equipos por terminar/))
+      await userEvent.setup().click(cifra(/Equipos por terminar/))
+      expect(cifra(/Equipos por terminar/)).toHaveAttribute('aria-pressed', 'true')
+      expect(screen.getAllByRole('article').map((a) => a.getAttribute('aria-label'))).toEqual(['Trabajo 62', 'Trabajo 61'])
+      expect(screen.getByText(/^2 de 3 trabajos\./)).toBeInTheDocument()
+    })
+
+    it('cabecera de cada trabajo: avance «N de M terminados», días abierto (en rojo si pasa de 10) y técnico', async () => {
+      montar()
+      const t62 = await screen.findByRole('article', { name: 'Trabajo 62' })
+      expect(within(t62).getByLabelText('2 de 5 terminados')).toBeInTheDocument()
+      const dias = within(t62).getByText('14 días')
+      expect(dias).toHaveClass('alerta')
+      expect(t62).toHaveTextContent('Técnico ficticio')
+      expect(within(trabajo(61)).getByText('3 días')).not.toHaveClass('alerta')
+      expect(within(trabajo(63)).getByText('1 día')).toBeInTheDocument()
+      expect(trabajo(63)).toHaveTextContent('Técnico ficticio B')
+      // Orden: a igual urgencia, el que lleva más días abierto va primero.
+      expect(screen.getAllByRole('article').map((a) => a.getAttribute('aria-label'))).toEqual(['Trabajo 62', 'Trabajo 61', 'Trabajo 63'])
+    })
+
+    it('buscador (cliente, equipo, serie o código), técnico y «Ver todos»', async () => {
+      montar()
+      const u = userEvent.setup()
+      const busca = await screen.findByRole('searchbox', { name: 'Buscar en el taller' })
+      await u.type(busca, 'FIC-0001')
+      expect(screen.getAllByRole('article').map((a) => a.getAttribute('aria-label'))).toEqual(['Trabajo 61'])
+      await u.clear(busca); await u.type(busca, 't-00063')
+      expect(screen.getAllByRole('article').map((a) => a.getAttribute('aria-label'))).toEqual(['Trabajo 63'])
+      await u.clear(busca); await u.type(busca, 'nada parecido')
+      expect(screen.getByText('No hay trabajos con este filtro.')).toBeInTheDocument()
+      await u.click(screen.getByRole('button', { name: 'Ver todos' }))
+      expect(screen.getAllByRole('article')).toHaveLength(3)
+      await u.selectOptions(screen.getByRole('combobox', { name: 'Técnico' }), 'Técnico ficticio B')
+      expect(screen.getAllByRole('article').map((a) => a.getAttribute('aria-label'))).toEqual(['Trabajo 63'])
     })
 
     it('los trabajos salen plegados; pinchar en el trabajo despliega sus equipos y volver a pinchar los pliega; los botones del trabajo se ven plegado', async () => {
       montar()
       const t62 = await screen.findByRole('article', { name: 'Trabajo 62' })
-      expect(within(t62).queryByRole('listitem')).toBeNull()                                   // plegado: sin equipos
-      expect(within(t62).getByRole('link', { name: 'Entregar trabajo 62' })).toBeInTheDocument() // pero con su «Entregar»
+      expect(within(t62).queryByRole('listitem')).toBeNull()
+      expect(within(t62).getByRole('link', { name: 'Entregar trabajo 62' })).toBeInTheDocument()
       expect(t62).toHaveTextContent('3 por terminar')
       const u = userEvent.setup()
-      const cabecera = within(t62).getByRole('button', { name: /trabajo 62/ })
+      const cabecera = within(t62).getByRole('button', { name: /T-00062/ })
       expect(cabecera).toHaveAttribute('aria-expanded', 'false')
       await u.click(cabecera)
       expect(cabecera).toHaveAttribute('aria-expanded', 'true')
@@ -366,20 +382,22 @@ describe('Taller', () => {
       expect(within(t62).queryByRole('listitem')).toBeNull()
     })
 
-    it('Desplegar todo / Plegar todo y filtros Por terminar / Por entregar', async () => {
+    it('Desplegar todo / Plegar todo y las cifras como filtros (pulsar otra vez quita el filtro)', async () => {
       montar()
       const u = userEvent.setup()
       await u.click(await screen.findByRole('button', { name: 'Desplegar todo' }))
       expect(within(trabajo(61)).getAllByRole('listitem').length).toBeGreaterThan(0)
       await u.click(screen.getByRole('button', { name: 'Plegar todo' }))
       expect(within(trabajo(61)).queryByRole('listitem')).toBeNull()
-      expect(screen.getByRole('button', { name: 'Todos (3)' })).toHaveAttribute('aria-pressed', 'true')
-      await u.click(screen.getByRole('button', { name: 'Por terminar (2)' }))
-      expect(screen.getByRole('article', { name: 'Trabajo 61' })).toBeInTheDocument()
-      expect(screen.queryByRole('article', { name: 'Trabajo 63' })).toBeNull()
-      await u.click(screen.getByRole('button', { name: 'Por entregar (2)' }))
+      await u.click(cifra(/Listos para entregar/))
       expect(screen.queryByRole('article', { name: 'Trabajo 61' })).toBeNull()
       expect(screen.getByRole('article', { name: 'Trabajo 63' })).toBeInTheDocument()
+      await u.click(cifra(/Más de 10 días/))
+      expect(screen.getAllByRole('article').map((a) => a.getAttribute('aria-label'))).toEqual(['Trabajo 62'])
+      await u.click(cifra(/Más de 10 días/))
+      expect(screen.getAllByRole('article')).toHaveLength(3)
+      await u.click(cifra(/Sin identificar/))
+      expect(screen.getAllByRole('article').map((a) => a.getAttribute('aria-label'))).toEqual(['Trabajo 62'])
     })
 
     it('con una anotación sin enviar, el trabajo plegado lo avisa', async () => {

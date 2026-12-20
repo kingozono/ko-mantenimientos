@@ -17,6 +17,8 @@ import { useColaSiHay } from '../lib/cola/ProveedorCola'
 import { TEXTO_ESTADO } from '../lib/cola/tipos'
 import { codigoTrabajo } from '../lib/trabajoCodigo'
 import { nombreTipo } from '../lib/tiposTrabajo'
+import { seCierraEnMovil } from '../lib/cerrarTipoNuevo'
+import { EnlaceTerminar } from '../componentes/EnlaceTerminar'
 import { FormPosponer } from '../componentes/FormPosponer'
 import { OrdenarParadas, salidasOrdenables } from '../componentes/OrdenarParadas'
 import { paradasConOrdenPendiente, reordenesPendientes, textoOrdenRechazado } from '../lib/reordenar'
@@ -300,6 +302,8 @@ export function RutaDia({ cliente, usuarioId, tecnico = '', etiqueta = 'Tu ruta'
                   {p.trabajo_id != null && (
                     <div className="parada-trabajo">
                       <span className="mono">{codigoTrabajo(p.trabajo_id)}</span>{p.trabajo_tipo ? ` · ${nombreTipo(p.trabajo_tipo)}` : ''}
+                      {/* Tipos nuevos que se cierran desde el móvil (INC, DIA, REM, FAB, ALQ, INT): nota y, en algunos, si quedó resuelto. */}
+                      {!fuera && seCierraEnMovil(p.trabajo_tipo) && <> · <EnlaceTerminar usuarioId={usuarioId} trabajo={{ id: p.trabajo_id, tipo: p.trabajo_tipo ?? '', cliente: p.cliente, centro: p.centro }} /></>}
                     </div>
                   )}
                   <div className="parada-direccion">{p.direccion || 'Sin dirección: llama a la oficina'}</div>

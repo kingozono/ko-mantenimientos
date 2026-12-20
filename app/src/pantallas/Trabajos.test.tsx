@@ -118,3 +118,40 @@ describe('Trabajos: abiertos y cerrados (E-12)', () => {
     expect(screen.getByRole('checkbox', { name: /Listos para cerrar/ })).not.toBeChecked()
   })
 })
+
+describe('#540 · urgencia en la lista de Trabajos', () => {
+  beforeEach(() => { vi.stubGlobal('matchMedia', (q: string) => ({ matches: q.includes('1024'), media: q, addEventListener() {}, removeEventListener() {} })) })
+  afterEach(() => { vi.unstubAllGlobals() })
+  const catalogo = [
+    { codigo: 'URGENTE', nombre: 'Urgente', orden: 1, admite_caducidad: true },
+    { codigo: 'ALTA', nombre: 'Alta', orden: 2, admite_caducidad: true },
+    { codigo: 'NORMAL', nombre: 'Normal', orden: 3, admite_caducidad: false },
+  ]
+  const codigos = () => screen.getAllByRole('link', { name: /^Abrir el trabajo/ }).map((a) => a.textContent)
+
+  it('lo urgente sale primero y marcado; una urgencia caducada cuenta como Normal', async () => {
+    const t = tablas()
+    const abiertos = t.trabajos.filter((x) => x.estado === 'ABIERTO')
+    const [a, b, c] = abiertos.map((x) => x.id)
+    t.trabajos = t.trabajos.map((x) => ({ ...x, urgencia: x.id === c ? 'URGENTE' : x.id === b ? 'ALTA' : 'NORMAL',
+      urgencia_hasta: x.id === b ? '2000-01-01' : null }))
+    const f = clienteFalso({ sesionInicial: true, tablas: { ...t, trabajo_urgencias: catalogo }, perfil: { nombre: 'Persona ficticia', rol: 'oficina', activo: true } })
+    render(<MemoryRouter initialEntries={['/trabajos']}><App config={configOk} cliente={f.cliente} almacen={new AlmacenMemoria()} /></MemoryRouter>)
+    await screen.findByText(/3 trabajos abiertos/)
+    await waitFor(() => expect(screen.getByText('Urgente')).toBeInTheDocument())
+    const orden = codigos()
+    // El urgente, el primero; los demás, en el orden de siempre.
+    expect(orden[0]).toContain(String(c))
+    expect(screen.getByText('Urgente').closest('tr')).toHaveClass('con-urgencia', 'urgente')
+    // La «Alta» de b caducó: no se marca.
+    expect(screen.queryByText(/^Alta/)).toBeNull()
+    expect(orden.slice(1).map((x) => x?.replace(/\D/g, '').replace(/^0+/, ''))).toEqual([a, b].map(String))
+  })
+
+  it('sin esta parte en la base de datos, la lista sale como siempre', async () => {
+    montar()
+    await screen.findByText(/3 trabajos abiertos/)
+    expect(screen.queryByText('Urgente')).toBeNull()
+    expect(document.querySelector('.con-urgencia')).toBeNull()
+  })
+})

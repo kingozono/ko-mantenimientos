@@ -3,6 +3,7 @@
 //   · v_equipos_situacion  una fila por equipo: dónde está, qué le queda a su trabajo y cuándo vence
 // Aquí no se recalcula nada: solo se filtra y se dice adónde lleva cada cifra.
 // Repositorio público: sin datos.
+import { leerUrgenciaDe, type UrgenciaTrabajo } from './urgencia'
 import { hoyEnEspana } from './fechas'
 import type { SupabaseClient } from '@supabase/supabase-js'
 import { resumirEquipos, type EquiposDelTrabajo } from './trabajoEquipos'
@@ -206,6 +207,8 @@ export type TrabajoAbierto = {
   equipos?: EquiposDelTrabajo
   /** Cuándo se cerró (#E-12): solo en los trabajos cerrados; en los abiertos no viene. */
   cerrado_en?: string | null
+  /** #540: urgencia guardada (no la vigente); ausente si la base de datos aún no la tiene. */
+  urgencia?: UrgenciaTrabajo
 }
 
 type FilaTrabajo = { id: number; plan_id: string | null; tipo: TrabajoAbierto['tipo']; donde_se_hace: TrabajoAbierto['donde_se_hace']
@@ -254,9 +257,11 @@ async function leerTrabajosDe(cliente: SupabaseClient, estado: 'ABIERTO' | 'CERR
   const t = (comprobar(trabajos) ?? []) as unknown as FilaTrabajo[]
   // Datos de apoyo (tipo de SAT del plan y situación de los equipos): si no se pueden leer, la lista sale igual, sin ellos.
   const ids = t.map((x) => x.id), planesIds = [...new Set(t.map((x) => x.plan_id).filter((p): p is string => !!p))]
-  const [eqs, mods] = await Promise.all([
+  const [eqs, mods, urg] = await Promise.all([
     ids.length ? cliente.from('trabajo_equipos').select('trabajo_id, cantidad, situacion').in('trabajo_id', ids).eq('anulado', false) : Promise.resolve({ data: [], error: null }),
     planesIds.length ? cliente.from('planes').select('id, modalidad_sat').in('id', planesIds) : Promise.resolve({ data: [], error: null }),
+    // #540: sin la urgencia en la base de datos (o si falla), la lista sale igual, sin ella.
+    leerUrgenciaDe(cliente, ids).catch(() => null),
   ])
   const porTrabajo = new Map<number, { cantidad: number | null; situacion: string }[]>()
   if (!eqs.error && Array.isArray(eqs.data)) {
@@ -279,6 +284,7 @@ async function leerTrabajosDe(cliente: SupabaseClient, estado: 'ABIERTO' | 'CERR
     ...(!eqs.error && Array.isArray(eqs.data) ? { equipos: resumirEquipos(porTrabajo.get(x.id) ?? []) } : {}),
     ...('se_puede_cerrar' in (p.get(x.id) ?? {}) ? { se_puede_cerrar: p.get(x.id)!.se_puede_cerrar, motivo_no_cerrable: p.get(x.id)!.motivo_no_cerrable ?? null } : {}),
     ...(x.cerrado_en ? { cerrado_en: x.cerrado_en } : {}),
+    ...(urg?.get(x.id) ? { urgencia: urg.get(x.id)! } : {}),
   }))
 }
 

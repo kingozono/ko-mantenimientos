@@ -457,3 +457,24 @@ label.boton { display: inline-flex; align-items: center; gap: 0.4rem; }
 .equipos-marcables li { padding: var(--esp-1) 0; }
 .equipos-marcables label { display: flex; gap: var(--esp-2); align-items: center; font-weight: normal; }
 @media (max-width: 600px) { .tarjetas-tipo { grid-template-columns: 1fr; } }
+
+/* #540 · Urgencia de los trabajos. La palabra con un icono pequeño y, en tarjetas y filas, una barra lateral fina del
+   mismo color. Normal no lleva marca: el color se reserva para lo que hay que hacer antes. Siempre con texto, nunca
+   solo color. */
+.marca-urgencia { display: inline-flex; align-items: center; gap: 0.3rem; padding: 1px 0.5rem; border-radius: 999px;
+  font-size: 0.75rem; font-weight: 600; white-space: nowrap; vertical-align: middle; }
+.marca-urgencia.urgente { background: var(--color-marca-palido); color: var(--color-marca-oscuro); }
+.marca-urgencia.alta { background: var(--color-aviso-fondo); color: var(--color-aviso); }
+.con-urgencia.urgente { box-shadow: inset 4px 0 0 var(--color-marca); }
+.con-urgencia.alta { box-shadow: inset 4px 0 0 #d97706; }
+tr.con-urgencia > :first-child { box-shadow: inherit; }
+.editar-urgencia fieldset { border: 1px solid var(--color-borde); border-radius: var(--radio-tarjeta); padding: var(--esp-4); margin: var(--esp-3) 0;
+  display: flex; flex-direction: column; gap: var(--esp-3); }
+.editar-urgencia legend { font-weight: var(--peso-titulo); color: var(--color-tinta); padding: 0 var(--esp-2); }
+.opciones-urgencia { display: flex; flex-wrap: wrap; gap: var(--esp-2); }
+.opcion-urgencia { display: inline-flex; align-items: center; gap: var(--esp-2); min-height: var(--toque); padding: 0 var(--esp-4);
+  border: 1px solid var(--color-boton-secundario-borde); border-radius: var(--radio); cursor: pointer; font-weight: var(--peso-medio); }
+.opcion-urgencia.elegida.urgente { border-color: var(--color-marca); background: var(--color-marca-palido); color: var(--color-marca-oscuro); }
+.opcion-urgencia.elegida.alta { border-color: #d97706; background: var(--color-aviso-fondo); color: var(--color-aviso); }
+.opcion-urgencia.elegida.normal { border-color: var(--color-accion); background: var(--color-accion-palido); color: var(--color-accion-oscuro); }
+.editar-urgencia button[type='submit'] { align-self: flex-start; }

@@ -1,5 +1,7 @@
 // Pantalla del técnico: ruta del día. Pensada para el móvil y una mano: tarjetas grandes, botones
 // de 48 px abajo de cada tarjeta y lo importante arriba (orden, acción, hora y cliente).
+import { MarcaUrgencia, claseUrgencia } from '../componentes/Urgencia'
+import { useUrgenciaDe } from '../lib/urgencia'
 import { ListosParaEntregar } from '../componentes/ListosParaEntregar'
 import { Fragment, useCallback, useEffect, useRef, useState } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
@@ -120,6 +122,10 @@ export function RutaDia({ cliente, usuarioId, tecnico = '', etiqueta = 'Tu ruta'
       .then((m) => { if (vivo) setPlanos(m) }).catch(() => { /* sin planos */ })
     return () => { vivo = false }
   }, [cliente, centrosRuta])
+
+  // #540: urgencia de los trabajos de la ruta. Necesita conexión; sin ella (o sin esta parte en la base), no se marca.
+  const urg = useUrgenciaDe(cliente, estado.tipo === 'ok' && !estado.copia
+    ? estado.ruta.paradas.map((p) => p.trabajo_id).filter((t): t is number => t != null) : [])
 
   // Hoja de ruta en PDF (#48): con lo que hay en pantalla, también si es la copia sin conexión.
   const [hoja, setHoja] = useState<{ tipo: 'libre' } | { tipo: 'generando' } | { tipo: 'error'; mensaje: string }>({ tipo: 'libre' })
@@ -258,7 +264,7 @@ export function RutaDia({ cliente, usuarioId, tecnico = '', etiqueta = 'Tu ruta'
                 <Fragment key={p.id}>
                 {aplazada && i === activas.length && <li className="paradas-separador" role="presentation">Aplazadas: hoy no se hacen</li>}
                 {esCancelada && i === activas.length + aplazadas.length && <li className="paradas-separador" role="presentation">Canceladas por la oficina: no se hacen</li>}
-                <li className={`parada${fuera ? ' aplazada' : ''}`} aria-label={esCancelada ? `Parada cancelada por la oficina: ${ACCION[p.accion]}${[p.cliente, p.centro].filter(Boolean).length ? ` · ${[p.cliente, p.centro].filter(Boolean).join(' · ')}` : ''}` : aplazada ? `Parada aplazada: ${ACCION[p.accion]}${[p.cliente, p.centro].filter(Boolean).length ? ` · ${[p.cliente, p.centro].filter(Boolean).join(' · ')}` : ''}` : `Parada ${i + 1}`}>
+                <li className={`parada${fuera ? ' aplazada' : ''}${!fuera && urg && p.trabajo_id != null ? claseUrgencia(urg.de(p.trabajo_id), urg.catalogo) : ''}`} aria-label={esCancelada ? `Parada cancelada por la oficina: ${ACCION[p.accion]}${[p.cliente, p.centro].filter(Boolean).length ? ` · ${[p.cliente, p.centro].filter(Boolean).join(' · ')}` : ''}` : aplazada ? `Parada aplazada: ${ACCION[p.accion]}${[p.cliente, p.centro].filter(Boolean).length ? ` · ${[p.cliente, p.centro].filter(Boolean).join(' · ')}` : ''}` : `Parada ${i + 1}`}>
                   <div className="parada-cabeza">
                     <span className="parada-num" aria-hidden="true">{fuera ? '–' : i + 1}</span>
                     <div>
@@ -271,6 +277,7 @@ export function RutaDia({ cliente, usuarioId, tecnico = '', etiqueta = 'Tu ruta'
                       {p.trabajo_id != null && (
                         <div className="parada-trabajo suave pequeno">
                           <span className="mono">{codigoTrabajo(p.trabajo_id)}</span>{p.trabajo_tipo ? ` · ${nombreTipo(p.trabajo_tipo)}` : ''}
+                          {urg && <> <MarcaUrgencia nivel={urg.de(p.trabajo_id)} catalogo={urg.catalogo} /></>}
                         </div>
                       )}
                     </div>

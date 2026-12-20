@@ -17,6 +17,8 @@ import { TituloSeccion } from '../componentes/ui/Seccion'
 import { Cifras, Insignia, type TonoInsignia } from '../componentes/ui/Piezas'
 import { usePc } from '../lib/pantalla'
 import { codigoTrabajo } from '../lib/trabajoCodigo'
+import { MarcaUrgencia, claseUrgencia } from '../componentes/Urgencia'
+import { compararUrgencia, useUrgenciaDe } from '../lib/urgencia'
 import { codigoDeTipo, nombreTipo } from '../lib/tiposTrabajo'
 import { leerEquipos, type FilaEquipo } from '../lib/paneles'
 import { COLUMNAS, TableroTaller, tarjetas } from './TableroTaller'
@@ -150,6 +152,12 @@ function PantallaTaller({ cliente, usuarioId, vistas }: { cliente: SupabaseClien
   const enCurso = (filaId: number) => anotaciones.find((a) => filaDe(a) === filaId
     && (a.estado === 'PENDIENTE' || (a.estado === 'REGISTRADA' && !reflejadas.has(a.clave))))
   const rechazada = (filaId: number) => anotaciones.find((a) => filaDe(a) === filaId && a.estado === 'RECHAZADA')
+  // #540: urgencia de cada trabajo; lo urgente va primero para saber qué terminar antes. Sin conexión o sin esta parte
+  // en la base de datos, el orden y el aspecto son los de siempre.
+  const urg = useUrgenciaDe(cliente, estado.tipo === 'ok' ? estado.trabajos.map((t) => t.trabajo_id) : [])
+  const porUrgencia = <T extends { trabajo_id: number }>(l: T[]) => (urg ? [...l].sort((a, b) => compararUrgencia(urg.de(a.trabajo_id), urg.de(b.trabajo_id))) : l)
+  const marca = (id: number) => (urg ? <MarcaUrgencia nivel={urg.de(id)} catalogo={urg.catalogo} /> : null)
+  const conUrgencia = (id: number) => (urg ? claseUrgencia(urg.de(id), urg.catalogo) : '')
 
   return (
     <section className="taller">
@@ -202,15 +210,15 @@ function PantallaTaller({ cliente, usuarioId, vistas }: { cliente: SupabaseClien
               </button>
             </div>
             {visibles.length === 0 && <p>No hay trabajos en este filtro.</p>}
-            {visibles.map((t) => {
+            {porUrgencia(visibles).map((t) => {
               const sa = sinAplicar(t, anotaciones)
               const abre = abierto(t)
               return (
                 <TrabajoPlegable key={t.trabajo_id} t={t} abre={abre} alAlternar={() => setManual((m) => ({ ...m, [t.trabajo_id]: !abre }))}
-                  clase="trabajo-taller-pc" cliente={cliente} usuarioId={usuarioId} enCurso={enCurso} rechazada={rechazada}
+                  clase={`trabajo-taller-pc${conUrgencia(t.trabajo_id)}`} cliente={cliente} usuarioId={usuarioId} enCurso={enCurso} rechazada={rechazada}
                   cabecera={<>{t.plan_id ? <span className="mono">{t.plan_id}</span> : <span className="suave">{TEXTO_SIN_PLAN}</span>} · trabajo {t.trabajo_id}</>}
-                  extra={sa.pendientes + sa.rechazadas > 0
-                    ? <Insignia tono="aviso">{sa.rechazadas > 0 ? 'Hay una anotación sin aplicar' : sa.pendientes === 1 ? '1 anotación sin enviar' : `${sa.pendientes} anotaciones sin enviar`}</Insignia> : null} />
+                  extra={<>{marca(t.trabajo_id)}{sa.pendientes + sa.rechazadas > 0
+                    ? <Insignia tono="aviso">{sa.rechazadas > 0 ? 'Hay una anotación sin aplicar' : sa.pendientes === 1 ? '1 anotación sin enviar' : `${sa.pendientes} anotaciones sin enviar`}</Insignia> : null}</>} />
               )
             })}
           </>
@@ -233,18 +241,18 @@ function PantallaTaller({ cliente, usuarioId, vistas }: { cliente: SupabaseClien
                 ))}
               </div>
             )}
-            {visibles.map((t) => {
+            {porUrgencia(visibles).map((t) => {
               const abre = manual[t.trabajo_id] ?? (estado.trabajos.length === 1 || sinAplicar(t, anotaciones).rechazadas > 0)
               const tipo = t.tipo ? nombreTipo(t.tipo) : ''
               return (
                 <TrabajoPlegable key={t.trabajo_id} t={t} abre={abre} alAlternar={() => setManual((m) => ({ ...m, [t.trabajo_id]: !abre }))}
-                  clase="trabajo-taller-movil" cliente={cliente} usuarioId={usuarioId} enCurso={enCurso} rechazada={rechazada}
+                  clase={`trabajo-taller-movil${conUrgencia(t.trabajo_id)}`} cliente={cliente} usuarioId={usuarioId} enCurso={enCurso} rechazada={rechazada}
                   cabecera={<><span className="mono">{codigoTrabajo(t.trabajo_id)}</span>{tipo ? ` · ${tipo}` : ''}</>}
                   /* #403: un trabajo puede no tener plan; entonces se dice, y no se deja un hueco ni una línea vacía. */
                   linea={<>{t.plan_id ? <span className="mono">{t.plan_id}</span> : <span>{TEXTO_SIN_PLAN}</span>}{t.cliente || t.centro ? ` · ${[t.cliente, t.centro].filter(Boolean).join(' · ')}` : ''}</>}
                   extra={(() => { const sa = sinAplicar(t, anotaciones)
-                    return sa.pendientes + sa.rechazadas > 0
-                      ? <Insignia tono="aviso">{sa.rechazadas > 0 ? 'Hay una anotación sin aplicar' : sa.pendientes === 1 ? '1 anotación sin enviar' : `${sa.pendientes} anotaciones sin enviar`}</Insignia> : null })()} />
+                    return <>{marca(t.trabajo_id)}{sa.pendientes + sa.rechazadas > 0
+                      ? <Insignia tono="aviso">{sa.rechazadas > 0 ? 'Hay una anotación sin aplicar' : sa.pendientes === 1 ? '1 anotación sin enviar' : `${sa.pendientes} anotaciones sin enviar`}</Insignia> : null}</> })()} />
               )
             })}
           </>

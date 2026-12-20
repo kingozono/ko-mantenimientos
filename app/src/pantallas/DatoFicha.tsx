@@ -12,6 +12,7 @@ import { PlanosCentro } from '../componentes/PlanosCentro'
 import { ConfiguracionEquipo } from '../componentes/ConfiguracionEquipo'
 import { FotosEquipo } from '../componentes/FotosEquipo'
 import { TrabajosDelPlan } from '../componentes/TrabajosDelPlan'
+import { PiezasModelo } from '../componentes/PiezasModelo'
 import {
   CAMPOS_CORRECCION, DEF, ETIQUETA_CORRECCION, aTexto, camposDe, crear, datosAlta, diferencias, editar, inicioAlta,
   anidado, esCambioAjeno, esTabla, leerHijos, leerHistorial, leerPropuestas, textoBaja, leerRegistro, listar, mostrar, proponer,
@@ -219,6 +220,11 @@ function Ficha({ cliente, perfil, tabla, registro }: { cliente: SupabaseClient; 
         </>
       )}
 
+      {/* #545: escandallo del modelo. Oficina y administración lo cambian (la ruta ya es solo de oficina). */}
+      {tabla === 'modelos_equipos' && (
+        <PiezasModelo cliente={cliente} usuarioId={perfil.id} modeloId={Number(registro)}
+          puedeCambiar={perfil.rol === 'administracion' || perfil.rol === 'oficina'} />
+      )}
       {tabla === 'equipos' && <ConfiguracionEquipo cliente={cliente} equipoId={Number(registro)} admin={admin} />}
       {/* #339: fotos de la etiqueta, solo lectura (la foto oficial necesita migración y «aprobado»). */}
       {tabla === 'equipos' && <FotosEquipo cliente={cliente} equipoId={Number(registro)} />}

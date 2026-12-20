@@ -36,7 +36,7 @@ export type ArticuloEntrada = {
   unidad?: string | null
 }
 
-export type Pieza = { articulo_id: number; cantidad: number }
+export type Pieza = { articulo_id: number; cantidad: number; cubre_total?: boolean; cubre_select?: boolean }
 
 const COLUMNAS_ARTICULO = 'id, codigo, descripcion, pvp_centimos, iva_porcentaje, es_servicio, vigente, familia_codigo, familia_nombre, unidad, origen'
 
@@ -55,12 +55,16 @@ export async function leerArticulos(cliente: SupabaseClient): Promise<Articulo[]
   }
 }
 
-/** Piezas de un modelo, en su orden. null si la base aún no tiene la tabla. */
+/** Piezas de un modelo, en su orden. null si la base aún no tiene la tabla. Con las coberturas (#545) si la base ya
+ *  las tiene; si no, sin ellas. */
 export async function leerPiezas(cliente: SupabaseClient, modeloId: number): Promise<Pieza[] | null> {
   // Solo la composición vigente: las filas con baja son el histórico (nada se borra).
-  const { data, error } = await cliente.from('modelo_piezas').select('articulo_id, cantidad, orden').eq('modelo_id', modeloId).is('baja_en', null).order('orden')
+  const leer = (columnas: string) => cliente.from('modelo_piezas').select(columnas).eq('modelo_id', modeloId).is('baja_en', null).order('orden')
+  let { data, error } = await leer('articulo_id, cantidad, orden, cubre_total, cubre_select')
+  if (error && (error.code === '42703' || /cubre_/.test(error.message ?? ''))) ({ data, error } = await leer('articulo_id, cantidad, orden'))
   if (error) { if (faltaTabla(error)) return null; throw new Error(error.message) }
-  return ((data ?? []) as { articulo_id: number; cantidad: number }[]).map(({ articulo_id, cantidad }) => ({ articulo_id, cantidad }))
+  return ((data ?? []) as unknown as Pieza[]).map(({ articulo_id, cantidad, cubre_total, cubre_select }) =>
+    (cubre_total === undefined ? { articulo_id, cantidad } : { articulo_id, cantidad, cubre_total: !!cubre_total, cubre_select: !!cubre_select }))
 }
 
 export const importarArticulos = (cliente: SupabaseClient, usuarioId: string, clave: string, filas: ArticuloEntrada[]) =>
@@ -190,3 +194,49 @@ export function convertirFilas(datos: string[][], col: Correspondencia): Lectura
   const columnas = CAMPOS_IMPORTACION.map((c) => c.campo).filter((c) => col[c] != null)
   return { filas, errores, columnas }
 }
+
+// ----------------------------------------------------------------------------- coberturas y piezas cambiadas (#545)
+
+export type CodigoCobertura = 'TOTAL' | 'SELECT'
+export const TEXTO_COBERTURA: Record<CodigoCobertura, string> = { TOTAL: 'Cobertura TOTAL', SELECT: 'Cobertura SELECT' }
+
+/** Catálogo de coberturas (R6). null si la base aún no lo tiene. */
+export async function leerCoberturas(cliente: SupabaseClient): Promise<{ codigo: CodigoCobertura; nombre: string }[] | null> {
+  const { data, error } = await cliente.from('coberturas').select('codigo, nombre, orden').order('orden')
+  if (error) { if (faltaTabla(error)) return null; throw new Error(error.message) }
+  return (data ?? []) as { codigo: CodigoCobertura; nombre: string }[]
+}
+
+/** Cobertura contratada de un plan. undefined si la base aún no tiene la columna. */
+export async function leerCoberturaPlan(cliente: SupabaseClient, planId: string): Promise<CodigoCobertura | null | undefined> {
+  const { data, error } = await cliente.from('planes').select('cobertura').eq('id', planId).limit(1)
+  if (error) { if (error.code === '42703' || /cobertura/.test(error.message ?? '')) return undefined; throw new Error(error.message) }
+  return ((data ?? [])[0] as { cobertura?: CodigoCobertura | null } | undefined)?.cobertura ?? null
+}
+
+export const guardarCoberturaPlan = (cliente: SupabaseClient, usuarioId: string, clave: string, planId: string, cobertura: CodigoCobertura | null) =>
+  rpcComoUsuario(cliente, usuarioId, 'fn_plan_cobertura', { p_clave: clave, p_plan_id: planId, p_cobertura: cobertura })
+
+export type OpcionPieza = {
+  articulo_id: number; codigo: string; descripcion: string; cantidad_habitual: number; cobertura: CodigoCobertura | null
+  cubierta: boolean; anotada_id: number | null; anotada_cantidad: number | null
+  cargo: 'SIN_CARGO' | 'EN_PEDIDO' | 'PENDIENTE_PRECIO' | 'PENDIENTE_PEDIDO_ENVIADO' | null
+}
+
+/** Piezas del modelo de un equipo del trabajo, con su cobertura y si ya están anotadas. null si la base aún no tiene la
+ *  función (la pantalla no enseña nada). */
+export async function leerOpcionesPiezas(cliente: SupabaseClient, trabajoEquipoId: number): Promise<OpcionPieza[] | null> {
+  const { data, error } = await cliente.rpc('fn_trabajo_piezas_opciones', { p_trabajo_equipo_id: trabajoEquipoId })
+  if (error) {
+    if (error.code === 'PGRST202' || error.code === '42883' || /Could not find the function/i.test(error.message ?? '')) return null
+    throw new Error(error.message)
+  }
+  return (data ?? []) as OpcionPieza[]
+}
+
+export const marcarPieza = (cliente: SupabaseClient, usuarioId: string, clave: string, trabajoEquipoId: number, articuloId: number, cantidad: number) =>
+  rpcComoUsuario(cliente, usuarioId, 'fn_trabajo_pieza_marcar',
+    { p_clave: clave, p_trabajo_equipo_id: trabajoEquipoId, p_articulo_id: articuloId, p_cantidad: cantidad })
+
+export const quitarPieza = (cliente: SupabaseClient, usuarioId: string, clave: string, trabajoPiezaId: number) =>
+  rpcComoUsuario(cliente, usuarioId, 'fn_trabajo_pieza_quitar', { p_clave: clave, p_trabajo_pieza_id: trabajoPiezaId })

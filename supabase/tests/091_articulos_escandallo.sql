@@ -215,7 +215,7 @@ select is((select v from k where n = 'esc_rep'), 'Una pieza está repetida: indi
   '36. una pieza repetida se rechaza');
 select is((select v from k where n = 'esc_falta'), 'Alguna pieza no está en el catálogo de artículos',
   '37. una pieza que no está en el catálogo se rechaza');
-select is((select v from k where n = 'esc_cero'), 'Cada pieza necesita un artículo y, si se indica, una cantidad entre 1 y 999',
+select is((select v from k where n = 'esc_cero'), 'Cada pieza necesita un artículo, una cantidad entre 1 y 999 y, si se indica, qué cobertura la incluye (sí o no)',
   '38. una cantidad de cero se rechaza');
 
 select pg_temp.como('00000000-0000-0000-0000-0000000091a3');

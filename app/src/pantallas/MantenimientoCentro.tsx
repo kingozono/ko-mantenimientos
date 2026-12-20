@@ -14,6 +14,7 @@ import { cargarEntrega, guardarCopiaEntrega, leerCopiaEntrega, nombreFilaEntrega
 import { textoMotivo } from '../lib/posponer'
 import { FormPosponer } from '../componentes/FormPosponer'
 import { TituloSeccion } from '../componentes/ui/Seccion'
+import { PiezasCambiadas } from '../componentes/PiezasCambiadas'
 import { Insignia } from '../componentes/ui/Piezas'
 import { textoParadaCancelada, useParadaCancelada } from '../lib/paradaCancelada'
 
@@ -191,6 +192,8 @@ function Pantalla({ cliente, trabajoId, usuarioId }: { cliente: SupabaseClient; 
                   <button className="secundario" disabled={ocupado} onClick={() => void terminar([f])}
                           aria-label={`Equipo hecho: ${nombreFilaEntrega(f)}`}>Equipo hecho</button>
                 )}
+                {/* #545: piezas cambiadas de este equipo (solo si su modelo tiene escandallo y la base ya lo admite). */}
+                <PiezasCambiadas cliente={cliente} usuarioId={usuarioId} trabajoEquipoId={f.id} nombreEquipo={nombreFilaEntrega(f)} puede={puede} />
               </li>
             )
           })}

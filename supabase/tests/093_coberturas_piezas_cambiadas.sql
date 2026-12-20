@@ -65,7 +65,7 @@ reset role;
 update public.trabajos set tecnico_id = '00000000-0000-0000-0000-0000000093a3' where id = (select v from k where n = 'w')::bigint;
 insert into public.trabajo_equipos (trabajo_id, equipo_id, cantidad)
   select (select v from k where n = 'w')::bigint, e.id, 1 from public.equipos e where e.modelo = 'Modelo ficticio 9301';
-insert into k select 'te', id::text from public.trabajo_equipos where trabajo_id = (select v from k where n = 'w')::bigint;
+insert into k select 'te', id::text from public.trabajo_equipos where trabajo_id = (select v from k where n = 'w')::bigint and equipo_id is not null;
 select is((select cobertura from public.planes where id = '9001-93-01'), 'TOTAL', '4. Administración cambia la cobertura del plan');
 select is((select cobertura from public.trabajos where id = (select v from k where n = 'w')::bigint), 'SELECT',
   '5. el trabajo se queda con la cobertura que tenía el plan al abrirlo (congelada)');

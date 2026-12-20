@@ -1,17 +1,19 @@
-// Ficha del modelo → Piezas (escandallo, #545). Las piezas salen del catálogo de artículos. Oficina y Administración
-// las cambian; la lista se guarda entera, en el orden en que se ve. Es la base para que el técnico, más adelante,
-// marque qué piezas cambió al cerrar un trabajo.
+// Ficha del modelo → Piezas y trabajos incluidos (escandallo, #545). Salen del catálogo de artículos: las piezas son
+// los productos; los trabajos incluidos (limpieza, mano de obra…), los artículos de servicio. Con las coberturas ya en la
+// base, cada fila lleva dos casillas: qué entra en la Cobertura TOTAL y qué en la SELECT. Oficina y Administración las
+// cambian; la lista se guarda entera y nada se borra (lo que cambia queda de baja en la base).
 import { useEffect, useMemo, useRef, useState } from 'react'
 import type { SupabaseClient } from '@supabase/supabase-js'
 import { ClaveGuardado, esRechazoDefinitivo, textoError } from '../lib/escritura'
-import { guardarPiezas, leerArticulos, leerPiezas, type Articulo, type Pieza } from '../lib/articulos'
+import { guardarPiezas, leerArticulos, leerCoberturas, leerPiezas, type Articulo, type Pieza } from '../lib/articulos'
+
+type Datos = { piezas: Pieza[]; articulos: Articulo[]; conCobertura: boolean }
 
 export function PiezasModelo({ cliente, usuarioId, modeloId, puedeCambiar }: {
   cliente: SupabaseClient; usuarioId: string; modeloId: number; puedeCambiar: boolean
 }) {
-  const [datos, setDatos] = useState<{ piezas: Pieza[]; articulos: Articulo[] } | null | { error: string } | undefined>(undefined)
+  const [datos, setDatos] = useState<Datos | null | { error: string } | undefined>(undefined)
   const [piezas, setPiezas] = useState<Pieza[]>([])
-  const [buscar, setBuscar] = useState('')
   const [ocupado, setOcupado] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [aviso, setAviso] = useState<string | null>(null)
@@ -19,92 +21,138 @@ export function PiezasModelo({ cliente, usuarioId, modeloId, puedeCambiar }: {
 
   useEffect(() => {
     let vivo = true
-    Promise.all([leerPiezas(cliente, modeloId), leerArticulos(cliente)])
-      .then(([p, a]) => { if (!vivo) return; if (p === null || a === null) setDatos(null); else { setDatos({ piezas: p, articulos: a }); setPiezas(p) } })
+    Promise.all([leerPiezas(cliente, modeloId), leerArticulos(cliente), leerCoberturas(cliente).catch(() => null)])
+      .then(([p, a, c]) => {
+        if (!vivo) return
+        if (p === null || a === null) { setDatos(null); return }
+        const conCobertura = c !== null && c.length > 0
+        const normal = conCobertura ? p.map((x) => ({ ...x, cubre_total: !!x.cubre_total, cubre_select: !!x.cubre_select })) : p
+        setDatos({ piezas: normal, articulos: a, conCobertura }); setPiezas(normal)
+      })
       .catch((e: Error) => { if (vivo) setDatos({ error: e.message }) })
     return () => { vivo = false }
   }, [cliente, modeloId])
 
   const porId = useMemo(() => new Map((datos && 'articulos' in datos ? datos.articulos : []).map((a) => [a.id, a])), [datos])
-  const sugerencias = useMemo(() => {
-    const t = buscar.trim().toLowerCase()
-    if (!t || !datos || !('articulos' in datos)) return []
-    const ya = new Set(piezas.map((p) => p.articulo_id))
-    return datos.articulos.filter((a) => a.vigente && !a.es_servicio && !ya.has(a.id) && `${a.codigo} ${a.descripcion}`.toLowerCase().includes(t)).slice(0, 8)
-  }, [buscar, datos, piezas])
 
   if (datos === undefined) return <section className="piezas-modelo"><h2>Piezas</h2><p className="suave">Cargando…</p></section>
   if (datos === null) return null // sin la migración aplicada, la ficha del modelo queda como antes
   if ('error' in datos) return <section className="piezas-modelo"><h2>Piezas</h2><p className="error" role="alert">No se han podido leer las piezas: {datos.error}</p></section>
 
   const cambiado = JSON.stringify(piezas) !== JSON.stringify(datos.piezas)
-  const mover = (i: number, d: -1 | 1) => { const n = [...piezas]; [n[i], n[i + d]] = [n[i + d], n[i]]; setPiezas(n) }
+  const esServicio = (p: Pieza) => !!porId.get(p.articulo_id)?.es_servicio
+  const cambiar = (articuloId: number, cambio: Partial<Pieza>) => setPiezas(piezas.map((x) => (x.articulo_id === articuloId ? { ...x, ...cambio } : x)))
+  const mover = (articuloId: number, d: -1 | 1) => {
+    const i = piezas.findIndex((x) => x.articulo_id === articuloId)
+    const misma = esServicio(piezas[i])
+    let j = i + d
+    while (j >= 0 && j < piezas.length && esServicio(piezas[j]) !== misma) j += d
+    if (j < 0 || j >= piezas.length) return
+    const n = [...piezas]; [n[i], n[j]] = [n[j], n[i]]; setPiezas(n)
+  }
+  const añadir = (a: Articulo) => setPiezas([...piezas, datos.conCobertura ? { articulo_id: a.id, cantidad: 1, cubre_total: false, cubre_select: false } : { articulo_id: a.id, cantidad: 1 }])
 
   async function guardar() {
     setOcupado(true); setError(null); setAviso(null)
     const r = await guardarPiezas(cliente, usuarioId, clave.current.para(JSON.stringify(piezas)), modeloId, piezas)
     setOcupado(false)
-    if (!r.error) { clave.current.olvidar(); setDatos({ piezas, articulos: (datos as { articulos: Articulo[] }).articulos }); setAviso('Piezas guardadas.'); return }
+    if (!r.error) { clave.current.olvidar(); setDatos({ ...(datos as Datos), piezas }); setAviso('Guardado.'); return }
     if (esRechazoDefinitivo(r)) clave.current.olvidar()
     setError(textoError(r))
   }
 
+  const lista = (servicio: boolean, titulo: string, explicacion: string, vacio: string) => {
+    const filas = piezas.filter((p) => esServicio(p) === servicio)
+    return (
+      <div className="grupo-piezas">
+        <h3>{titulo}</h3>
+        <p className="suave pequeno">{explicacion}</p>
+        {filas.length === 0 ? <p className="suave">{vacio}</p> : (
+          <ul className="lista-piezas">
+            {datos.conCobertura && (
+              <li className="cabecera-piezas" aria-hidden="true"><span className="nombre" /><span className="col-cob">TOTAL</span><span className="col-cob">SELECT</span>{puedeCambiar && <span className="col-acciones" />}</li>
+            )}
+            {filas.map((p, i) => {
+              const a = porId.get(p.articulo_id)
+              const nombre = a?.descripcion ?? 'Artículo no encontrado'
+              return (
+                <li key={p.articulo_id}>
+                  <span className="nombre"><span className="codigo">{a?.codigo ?? '?'}</span> {nombre}
+                    {!servicio && (puedeCambiar ? (
+                      <label className="cantidad">Lleva
+                        <input type="number" min={1} max={999} value={p.cantidad} aria-label={`Cantidad de ${nombre}`}
+                          onChange={(e) => cambiar(p.articulo_id, { cantidad: Math.max(1, Math.min(999, Number(e.target.value) || 1)) })} />
+                      </label>
+                    ) : <span className="suave"> × {p.cantidad}</span>)}
+                  </span>
+                  {datos.conCobertura && (['cubre_total', 'cubre_select'] as const).map((c) => (
+                    <span key={c} className="col-cob">
+                      <input type="checkbox" checked={!!p[c]} disabled={!puedeCambiar}
+                        aria-label={`${nombre} entra en la Cobertura ${c === 'cubre_total' ? 'TOTAL' : 'SELECT'}`}
+                        onChange={(e) => cambiar(p.articulo_id, { [c]: e.target.checked })} />
+                    </span>
+                  ))}
+                  {puedeCambiar && (
+                    <span className="col-acciones">
+                      <button type="button" className="boton secundario pequeno" disabled={i === 0} onClick={() => mover(p.articulo_id, -1)} aria-label={`Subir ${nombre}`}>↑</button>
+                      <button type="button" className="boton secundario pequeno" disabled={i === filas.length - 1} onClick={() => mover(p.articulo_id, 1)} aria-label={`Bajar ${nombre}`}>↓</button>
+                      <button type="button" className="boton secundario pequeno" onClick={() => setPiezas(piezas.filter((x) => x.articulo_id !== p.articulo_id))} aria-label={`Quitar ${nombre}`}>Quitar</button>
+                    </span>
+                  )}
+                </li>
+              )
+            })}
+          </ul>
+        )}
+        {puedeCambiar && datos.articulos.length > 0 && <Buscar articulos={datos.articulos} servicio={servicio} ya={piezas} alElegir={añadir}
+          etiqueta={servicio ? 'Añadir trabajo incluido' : 'Añadir pieza'} />}
+      </div>
+    )
+  }
+
   return (
     <section className="piezas-modelo" aria-label="Piezas del modelo">
-      <h2>Piezas</h2>
-      <p className="suave pequeno">Lo que lleva este modelo y se puede cambiar en un mantenimiento: base de conexión, lámparas, transformador, interruptor, filtros…</p>
-      {piezas.length === 0 ? <p className="suave">Sin piezas todavía.</p> : (
-        <ul className="lista-piezas">
-          {piezas.map((p, i) => {
-            const a = porId.get(p.articulo_id)
-            return (
-              <li key={p.articulo_id}>
-                <span className="codigo">{a?.codigo ?? '?'}</span>
-                <span className="nombre">{a?.descripcion ?? 'Artículo no encontrado'}</span>
-                {puedeCambiar ? (
-                  <>
-                    <label className="cantidad">Lleva
-                      <input type="number" min={1} max={999} value={p.cantidad} aria-label={`Cantidad de ${a?.descripcion ?? 'la pieza'}`}
-                        onChange={(e) => setPiezas(piezas.map((x, j) => (j === i ? { ...x, cantidad: Math.max(1, Math.min(999, Number(e.target.value) || 1)) } : x)))} />
-                    </label>
-                    <button type="button" className="boton secundario pequeno" disabled={i === 0} onClick={() => mover(i, -1)} aria-label="Subir">↑</button>
-                    <button type="button" className="boton secundario pequeno" disabled={i === piezas.length - 1} onClick={() => mover(i, 1)} aria-label="Bajar">↓</button>
-                    <button type="button" className="boton secundario pequeno" onClick={() => setPiezas(piezas.filter((_, j) => j !== i))}>Quitar</button>
-                  </>
-                ) : <span className="suave">× {p.cantidad}</span>}
-              </li>
-            )
-          })}
-        </ul>
-      )}
+      <h2>Piezas y coberturas</h2>
+      {datos.conCobertura && <p className="suave pequeno">Marca qué entra en cada cobertura. Lo que no está marcado se cobra como cargo cuando el técnico lo anota.</p>}
+      {puedeCambiar && datos.articulos.length === 0 && <p className="suave pequeno">Para añadir piezas, primero importa los artículos de Líder en Datos → Artículos.</p>}
+      {lista(false, 'Piezas', 'Lo que lleva este modelo y se puede cambiar en un mantenimiento: base de conexión, lámparas, transformador, interruptor, filtros…', 'Sin piezas todavía.')}
+      {datos.conCobertura && lista(true, 'Trabajos incluidos', 'Desplazamiento, mano de obra, limpieza, diagnóstico… (artículos de servicio).', 'Sin trabajos todavía.')}
       {puedeCambiar && (
         <>
-          {datos.articulos.length === 0 ? (
-            <p className="suave pequeno">Para añadir piezas, primero importa los artículos de Líder en Datos → Artículos.</p>
-          ) : (
-            <label className="campo">Añadir pieza
-              <input type="search" value={buscar} placeholder="Código o descripción del artículo…" onChange={(e) => setBuscar(e.target.value)} />
-            </label>
-          )}
-          {sugerencias.length > 0 && (
-            <ul className="sugerencias-piezas" aria-label="Artículos que coinciden">
-              {sugerencias.map((a) => (
-                <li key={a.id}>
-                  <button type="button" className="enlace" onClick={() => { setPiezas([...piezas, { articulo_id: a.id, cantidad: 1 }]); setBuscar('') }}>
-                    <span className="codigo">{a.codigo}</span> {a.descripcion}
-                  </button>
-                </li>
-              ))}
-            </ul>
-          )}
           {error && <p className="error" role="alert">{error}</p>}
           {aviso && <p className="ok" role="status">{aviso}</p>}
           <div className="acciones">
-            <button type="button" className="boton" disabled={!cambiado || ocupado} onClick={() => void guardar()}>{ocupado ? 'Guardando…' : 'Guardar piezas'}</button>
+            <button type="button" className="boton" disabled={!cambiado || ocupado} onClick={() => void guardar()}>{ocupado ? 'Guardando…' : 'Guardar'}</button>
             {cambiado && <button type="button" className="boton secundario" disabled={ocupado} onClick={() => setPiezas(datos.piezas)}>Deshacer</button>}
           </div>
         </>
       )}
     </section>
+  )
+}
+
+function Buscar({ articulos, servicio, ya, alElegir, etiqueta }: {
+  articulos: Articulo[]; servicio: boolean; ya: Pieza[]; alElegir: (a: Articulo) => void; etiqueta: string
+}) {
+  const [q, setQ] = useState('')
+  const t = q.trim().toLowerCase()
+  const usados = new Set(ya.map((p) => p.articulo_id))
+  const sugerencias = t ? articulos.filter((a) => a.vigente && !!a.es_servicio === servicio && !usados.has(a.id)
+    && `${a.codigo} ${a.descripcion}`.toLowerCase().includes(t)).slice(0, 8) : []
+  return (
+    <>
+      <label className="campo">{etiqueta}
+        <input type="search" value={q} placeholder="Código o descripción del artículo…" onChange={(e) => setQ(e.target.value)} />
+      </label>
+      {sugerencias.length > 0 && (
+        <ul className="sugerencias-piezas" aria-label="Artículos que coinciden">
+          {sugerencias.map((a) => (
+            <li key={a.id}>
+              <button type="button" className="enlace" onClick={() => { alElegir(a); setQ('') }}><span className="codigo">{a.codigo}</span> {a.descripcion}</button>
+            </li>
+          ))}
+        </ul>
+      )}
+    </>
   )
 }

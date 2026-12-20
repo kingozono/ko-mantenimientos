@@ -142,7 +142,7 @@ insert into k values ('esc_rep', pg_temp.intentar(format('select public.fn_model
   jsonb_build_array(jsonb_build_object('articulo_id', pg_temp.id_art('09001001')),
                     jsonb_build_object('articulo_id', pg_temp.id_art('09001001'))))));
 insert into k values ('esc_falta', pg_temp.intentar(format('select public.fn_modelo_piezas_guardar(%L, %s, %L)',
-  '00000000-0000-0000-0000-000000091d04', pg_temp.modelo(), '[{"articulo_id": 999999999}]')));
+  '00000000-0000-0000-0000-000000091d04', pg_temp.modelo(), '[{"articulo_id": 0}]')));
 reset role;
 select is(pg_temp.piezas(), '09001010x1,09001001x2', '23. guardar de nuevo sustituye la lista entera, con el nuevo orden');
 select is((select v from k where n = 'esc_rep'), 'Una pieza está repetida: indica su cantidad en lugar de ponerla dos veces',

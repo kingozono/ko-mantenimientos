@@ -74,7 +74,13 @@ export function ProveedorCola({ cliente, usuarioId, almacen: almacenProp, enviar
   // en las pruebas, si para entonces el entorno ya se ha cerrado, revienta con «window is not
   // defined» y tumba la ejecución entera aunque todas las pruebas hayan pasado.
   //
-  // Con esta marca, lo que llega tarde no toca nada: ni estado ni almacén.
+  // Qué impide esta marca y qué no. Impide lo VISUAL posterior al desmontaje: actualizar el estado
+  // y releer el almacén para pintar. NO impide que termine lo que ya estaba enviándose, ni que su
+  // resultado se guarde: un envío cortado a medias perdería la confirmación del servidor y la
+  // anotación se reenviaría. Así que después de desmontar todavía se guarda el resultado de lo que
+  // estaba en vuelo, y todavía se lee el almacén para el recuento final de ese envío; lo que no
+  // vuelve a ocurrir es la relectura para pintar. El reintento periódico sí se corta: su
+  // `setInterval` se limpia al desmontar.
   const vivo = useRef(true)
   useEffect(() => {
     vivo.current = true

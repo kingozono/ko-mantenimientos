@@ -21,10 +21,10 @@ import { clienteFalso } from '../../pruebas/clienteFalso'
 
 const TECNICO = '00000000-0000-4000-8000-000000000001'
 
-const anotacion = (clave: string): Anotacion => ({
+const anotacion = (clave: string, orden = 1): Anotacion => ({
   clave, operacion: 'trabajo_recoger', args: { trabajo_id: 1, fecha: '2026-12-02' },
   hecho_en: '2026-12-18T10:00:00.000Z', usuario_id: TECNICO, descripcion: 'Recogida · 9001-01-01',
-  orden: 1, estado: 'PENDIENTE', intentos: 0,
+  orden, estado: 'PENDIENTE', intentos: 0,
 })
 
 /** Una promesa que resuelve otro desde fuera: la señal con la que una fase espera a la anterior. */
@@ -139,6 +139,46 @@ describe('la cola desmontada no sigue trabajando', () => {
     await hastaQueNoPaseNada(espia)
 
     expect(espia.lecturasTrasDesmontar).toBe(0)
+  })
+
+  // Lo que pedía el revisor comprobar, no solo afirmar: qué pasa con lo que estaba encolado y aún no
+  // había empezado a enviarse cuando se cerró la app. Tiene que salir igual. Es el sentido de la cola:
+  // lo anotado sin red se envía en cuanto la haya, y cerrar la pantalla no es renunciar a enviarlo.
+  it('lo que estaba encolado sin empezar también se envía, y tampoco relee para pintar', async () => {
+    const { almacen, espia, alGuardar, leer } = almacenEspia([anotacion('b1', 1), anotacion('b2', 2)])
+    const f = clienteFalso({ sesionInicial: true })
+    const recibido = senal<Anotacion>()
+    const responde = senal()
+    let primera = true
+
+    const vista = render(
+      <ProveedorCola cliente={f.cliente} usuarioId={TECNICO} almacen={almacen} intervaloMs={60_000}
+        enviar={async (a) => {
+          if (primera) {                             // solo la primera se queda a medias
+            primera = false
+            recibido.avisar(a)
+            await responde.llega
+          }
+          return { data: { estado: 'APLICADA', resultado: 1, conflicto_id: null }, error: null, status: 200 }
+        }}>
+        <p>Cola montada</p>
+      </ProveedorCola>,
+    )
+
+    expect((await recibido.llega).clave).toBe('b1')  // la segunda ni se ha intentado todavía
+    expect(leer('b2')).toMatchObject({ estado: 'PENDIENTE' })
+
+    const segundaGuardada = alGuardar((a) => a.clave === 'b2' && a.estado === 'REGISTRADA')
+    vista.unmount()
+    espia.desmontada = true
+
+    responde.avisar()
+    await segundaGuardada
+
+    expect(leer('b1')).toMatchObject({ estado: 'REGISTRADA' })
+    expect(leer('b2')).toMatchObject({ estado: 'REGISTRADA' })
+    await hastaQueNoPaseNada(espia)
+    expect(espia.lecturasTrasDesmontar).toBe(1)      // el recuento final, y nada más
   })
 
   it('el almacén se lee mientras la cola está montada (la prueba de arriba no pasa por no hacer nada)', async () => {

@@ -911,11 +911,11 @@ describe('intercambio en la visita y sustitución en incidencia (#177)', () => {
 
     it('no se ofrece en un trabajo que se hace en el centro ni en filas ya entregadas', async () => {
       montar(54)
-      await screen.findByRole('heading', { name: /Trabajo 54/ })
+      await screen.findByRole('heading', { name: /T-00054/ })
       expect(screen.queryByRole('button', { name: /^Dar entrada en el taller/ })).toBeNull()
       cleanup()
       montar(58)
-      await screen.findByRole('heading', { name: /Trabajo 58/ })
+      await screen.findByRole('heading', { name: /T-00058/ })
       expect(screen.queryByRole('button', { name: /^Dar entrada en el taller/ })).toBeNull()
     })
 

@@ -1,13 +1,40 @@
 # Estado · SAT-KO
 
-**Actualizado:** 16/12/2026 (00:10) · **Fase:** fase 2 · Piloto: primero el trabajo diario con planes; después, la app entera · Decisiones: `docs/DECISIONES.md` · Tablero: https://github.com/users/kingozono/projects/1
+**Actualizado:** 20/12/2026 (22:45) · **Fase:** fase 2 · Piloto: primero el trabajo diario con planes; después, la app entera · Decisiones: `docs/DECISIONES.md` · Tablero: https://github.com/users/kingozono/projects/1
 
 ## Cómo se trabaja (desde el 20/12)
 
 - **KO-SAT · DIRECTOR:** interlocutor principal de administración; coordina, encarga, integra y aplica con autorización. Único responsable autorizado de integración en cada momento.
 - **Especialistas por encargo:** KO-SAT · BD, KO-SAT · APP PC y KO-SAT · MÓVIL; no integran ni aplican. **Apoyos a demanda:** KO-SAT · EJECUCIÓN TÉCNICA, KO-SAT · DISEÑO Y UX y KO-SAT · AUDITORÍA BD.
 - **Proceso según riesgo:** pantallas y textos → pruebas en verde y vista previa; base de datos, permisos y producción → dictamen del revisor independiente, copia del día y «aprobado» de administración. Primero se decide, luego se encarga.
-- **Revisor independiente:** Claude personal, ChatGPT personal o ChatGPT de trabajo, uno por PR y nombrado en él; no contribuye al PR que dictamina y nunca es quien integra. **Gemini:** pruebas. **Codex Code Review** (el bot automático de GitHub): **dictamen vinculante desde el 20/12**, leído de su bloque estructurado. Sigue siendo distinto del revisor «ChatGPT de trabajo», que dictamina en conversación, y pueden discrepar: si lo hacen sobre el mismo commit, no se integra y decide administración. **Red mientras dure la validación (hoy 1 de 3):** en `supabase/`, `.github/`, `scripts/` y gobierno se designa también un revisor en conversación. `CLAUDE.md` y `AGENTS.md`, al día con #474 y #481.
+- **Revisor independiente:** Claude personal, ChatGPT personal o ChatGPT de trabajo, uno por PR y nombrado en él; no contribuye al PR que dictamina y nunca es quien integra. **Gemini:** pruebas. **Codex Code Review** (el bot automático de GitHub): **dictamen vinculante desde el 20/12**, leído de su bloque estructurado. Sigue siendo distinto del revisor «ChatGPT de trabajo», que dictamina en conversación, y pueden discrepar: si lo hacen sobre el mismo commit, no se integra y decide administración. **Red mientras dure la validación (hoy 2 de 3):** en `supabase/`, `.github/`, `scripts/` y gobierno se designa también un revisor en conversación. `CLAUDE.md` y `AGENTS.md`, al día con #474 y #481.
+
+## Hoy (20/12, 22:45)
+
+**Producción:** 79 migraciones, la última `20261220210000_articulos_escandallo` (#546, aplicada el 20/12 a las 22:1x con «aprobado» de administración y copia del día). Igual que `main`. Asesor de seguridad sin avisos de tipo nuevo. Tablas `articulos` y `modelo_piezas` creadas y vacías: falta cargar el maestro de artículos desde Líder.
+
+**Integrado en `main` desde el 16/12:** #504, #515, #522, #523, #526, #493 (BD-15), #530, #538, #539 (gobierno), #373, #527, #524, #505, #507, #543 (Encargo 1: estructura y menú), #546 (artículos y escandallo) y #550 (decisiones del 20/12).
+
+**Aprobado no es aplicado.** Las decisiones del 20/12 (`DECISIONES.md`) están aprobadas, pero casi todas siguen sin construir o sin aplicar en producción. Esta tabla dice dónde está cada una:
+
+| Base nueva | PR | Situación |
+|---|---|---|
+| Urgencia (#540) | #544 | Corregido el P1 de Codex. Falta el dictamen de ChatGPT de trabajo sobre el último commit; después, integrar y aplicar `20261220200000` |
+| Artículos y escandallo (#545) | #546 | **En producción** |
+| Coberturas TOTAL/SELECT y piezas cambiadas | #548 | Segunda vuelta corregida (revisión vinculada a lo revisado, resolución trazable, cobertura «pendiente»). Esperando dictamen |
+| Registro de jornada (#541) | #547 | Segunda vuelta corregida (paginación, fichaje original, reintento). Esperando dictamen. Se aplicará **apagado**: encenderlo exige la asesoría laboral y el aviso a la plantilla. A+B = señalar para revisión, **nunca impedir fichar** |
+| Taller en PC (Encargo 2, entrega 1) | #549 | Solo pantallas; va después de #544 |
+| Cargo automático al pedido, piezas por la cola y obligatorias, Presupuesto→Pedido→Trabajo, exportar artículos pendientes, calendario de personas (#327), mover visitas (#345, parte 2), Encargos 2 y 3 | — | Decidido; sin construir |
+
+**Orden de producción:** urgencia → artículos (hecho) → coberturas → fichaje (apagado).
+
+**PR antiguos abiertos (a decidir):** #495 (BD-16, NO APROBABLE), #503 (BD-14, sin dictamen), #508 (móvil: terminar tipos nuevos, sin dictamen), #528 (F-18, NO APROBABLE) y #372 (NO APROBABLE, con conflictos).
+
+**Revisores (decisión del 20/12):** las revisiones van a ChatGPT personal; si tiene alguna pega, a ChatGPT de trabajo. Esto no permite cambiar de revisor para conseguir otro dictamen: los cambios de revisor solo valen por independencia o disponibilidad, y los dictámenes anteriores siguen contando.
+
+**Riesgo conocido:** la web se publica sola desde `main`. Integrar pantallas antes de aplicar su migración deja esas pantallas con error en producción hasta que se aplica (pasó unos minutos con #546). Integrar y aplicar seguidos.
+
+> Lo que sigue (desde «Hoy en `main` (16/12…») es el estado anterior, que se conserva como historia.
 
 ## Hoy en `main` (16/12, hasta `f8b878d`)
 
@@ -95,4 +122,5 @@ Una fila por PR. Solo cuenta si Codex y el revisor en conversación dictaminan *
 |---|---|---|---|---|---|---|---|
 | #530 | `21e1d40` | (en el PR) | sin hallazgos | NO APROBABLE | No | Sí | 0 |
 | #539 | `b9516af` | — | NO APROBABLE (P1 real) | — | (sin revisor en ese SHA) | Sí | 0 |
-| #546 | `e2eeee6` | ChatGPT personal | sin hallazgos (APROBABLE) | APROBABLE | Sí | Sí | 1 |
+| #546 | `e2eeee6756df2da1a069e06d9734f503b3e187ea` | ChatGPT personal | sin hallazgos (APROBABLE) | APROBABLE | Sí | Sí | 1 |
+| #550 | `362422b17a1d4f613d0195484d87dfbcd752a646` | ChatGPT personal | sin hallazgos (APROBABLE) | APROBABLE | Sí | Sí | 2 |

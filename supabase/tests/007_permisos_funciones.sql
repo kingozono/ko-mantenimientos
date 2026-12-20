@@ -37,6 +37,9 @@ insert into internas values ('fn_trabajo_equipos_origen_marcar'), ('fn_trabajo_e
 insert into internas values ('fn_trabajo_reglas_tipo');
 -- #545: comprobación común de una fila de artículo; la llaman el importador y el alta a mano.
 insert into internas values ('fn_articulo_fila');
+-- #545 (coberturas y piezas cambiadas): quién puede anotar piezas (la usan marcar, quitar y opciones) y el disparador
+-- que congela la cobertura al abrir un trabajo.
+insert into internas values ('fn_trabajo_piezas_acceso'), ('fn_trabajo_fijar_cobertura');
 
 select is(
   (select count(*)::int

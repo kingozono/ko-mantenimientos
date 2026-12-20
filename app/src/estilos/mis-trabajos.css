@@ -1,0 +1,57 @@
+/* «Mis trabajos» del técnico (maqueta MovilTrabajos, 20/12/2026): resumen por tipo en cifras finas que filtran, tarjetas blancas
+   plegables con su acción principal grande. Botones de al menos 52 px: se usan de pie, con una mano y con guantes. Se carga solo. */
+.mis-trabajos { display: flex; flex-direction: column; gap: 14px; }
+.mis-trabajos ul { list-style: none; margin: 0; padding: 0; }
+.mt-cabecera { display: flex; align-items: center; justify-content: space-between; gap: 0.75rem; }
+.mt-cabecera h1 { margin: 0; letter-spacing: -0.3px; }
+.mt-cabecera button { min-height: var(--toque); }
+
+.mt-resumen { display: flex; flex-wrap: wrap; gap: 8px; }
+.mt-cifra {
+  flex: 1 0 auto; min-width: 76px; min-height: var(--toque-grande); display: flex; flex-direction: column; align-items: flex-start; gap: 2px;
+  padding: 10px 12px; border-radius: 12px; border: 1px solid var(--color-borde); background: var(--color-superficie); color: var(--color-texto);
+  box-shadow: none; text-align: left; font-weight: var(--peso-normal);
+}
+.mt-cifra:hover { background: var(--color-fondo); border-color: var(--color-borde-fuerte); color: var(--color-texto); }
+.mt-cifra[aria-pressed='true'] { border-color: var(--color-accion); background: var(--color-accion-palido); color: var(--color-accion-oscuro); }
+.mt-cifra-valor { font-size: 1.375rem; font-weight: var(--peso-fino); line-height: 1.1; color: var(--color-tinta); }
+.mt-cifra-texto { font-size: 0.75rem; font-weight: var(--peso-titulo); white-space: nowrap; }
+
+.mt-herramientas { margin: -10px 0 -6px; display: flex; justify-content: flex-end; }
+.mis-trabajos button.enlace {
+  background: none; border: 0; box-shadow: none; padding: 0.4rem 0; min-height: var(--toque); color: var(--color-accion);
+  font: inherit; font-weight: var(--peso-titulo); font-size: 0.875rem; cursor: pointer; text-align: left;
+}
+.mis-trabajos button.enlace:hover { color: var(--color-accion-oscuro); text-decoration: underline; background: none; }
+
+.mt-lista { display: flex; flex-direction: column; gap: 12px; }
+.mt-tarjeta { background: var(--color-superficie); border: 1px solid var(--color-borde); border-radius: var(--radio-tarjeta); overflow: hidden; }
+.mt-tarjeta.abierta { border-color: var(--color-accion); }
+.mt-cabeza {
+  width: 100%; min-height: 64px; display: flex; align-items: flex-start; gap: 12px; padding: 14px 16px; margin: 0;
+  background: none; border: 0; border-radius: 0; box-shadow: none; color: var(--color-texto); text-align: left; font: inherit;
+}
+.mt-cabeza:hover { background: var(--color-fondo); color: var(--color-texto); }
+.mt-cabeza:focus-visible { outline: 3px solid var(--color-accion); outline-offset: -3px; }
+.mt-icono {
+  flex: none; width: 36px; height: 36px; border-radius: 10px; background: var(--color-accion-palido); color: var(--color-accion-oscuro);
+  display: flex; align-items: center; justify-content: center;
+}
+.mt-titulo { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 1px; }
+.mt-titulo strong { color: var(--color-tinta); font-size: 1rem; font-weight: var(--peso-titulo); }
+.mt-sub { font-size: 0.8125rem; color: var(--color-suave); }
+.mt-paso { font-size: 0.875rem; color: var(--color-texto); margin-top: 4px; }
+.mt-paso-error { color: var(--color-error); }
+.mt-insignias { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
+.mt-flecha { flex: none; align-self: center; color: var(--color-suave); transition: transform 0.15s; }
+.mt-tarjeta.abierta .mt-flecha { transform: rotate(180deg); }
+
+.mt-cuerpo { padding: 0 16px 16px; display: flex; flex-direction: column; gap: 10px; }
+.mt-cuerpo[hidden] { display: none; }
+.mt-equipos li {
+  display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 48px; padding: 6px 4px;
+  border-top: 1px solid var(--color-borde);
+}
+.mt-equipo { color: var(--color-tinta); font-size: 0.9375rem; min-width: 0; overflow-wrap: break-word; }
+.mt-cuerpo .error { margin: 0; }
+.mt-accion { width: 100%; min-height: var(--toque-grande); font-size: 1rem; font-weight: var(--peso-titulo); border-radius: 12px; }

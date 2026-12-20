@@ -39,10 +39,12 @@ describe('#545 · Datos → Artículos', () => {
     const pegar = screen.getByLabelText(/pega aquí/)
     await userEvent.click(pegar)
     await userEvent.paste('Código\tDescripción\tPVP\n09001001\tLámpara ficticia\t12,50\n09001002\tFiltro ficticio\t3')
-    expect(await screen.findByText('2 artículos listos para importar.')).toBeInTheDocument()
+    expect(await screen.findByText(/2 artículos listos para importar/)).toBeInTheDocument()
+    expect(screen.getByText(/Se conservan como están, porque no vienen: % de IVA/)).toBeInTheDocument()
     await userEvent.click(screen.getByRole('button', { name: 'Importar 2 artículos' }))
     await waitFor(() => expect(f.rpc).toHaveBeenCalledWith('fn_articulos_importar', expect.objectContaining({
-      p_filas: [expect.objectContaining({ codigo: '09001001', pvp_centimos: 1250 }), expect.objectContaining({ codigo: '09001002', pvp_centimos: 300 })],
+      // Solo lo que viene en el fichero: sin «vigente» ni IVA, que se conservan.
+      p_filas: [{ codigo: '09001001', descripcion: 'Lámpara ficticia', pvp_centimos: 1250 }, { codigo: '09001002', descripcion: 'Filtro ficticio', pvp_centimos: 300 }],
     })))
     expect(await screen.findByText('Importados: 2 nuevos, 0 actualizados y 0 sin cambios.')).toBeInTheDocument()
   })
@@ -64,7 +66,7 @@ describe('#545 · Datos → Artículos', () => {
     await userEvent.paste('Clave rara\tDescripción\n09001001\tLámpara ficticia')
     expect(await screen.findByText('Falta indicar la columna de: Código.')).toBeInTheDocument()
     await userEvent.selectOptions(screen.getByLabelText(/^Código/), 'Clave rara')
-    expect(await screen.findByText('1 artículos listos para importar.')).toBeInTheDocument()
+    expect(await screen.findByText(/1 artículos listos para importar/)).toBeInTheDocument()
   })
 
   it('alta a mano: no deja repetir un código que ya existe', async () => {
@@ -79,7 +81,7 @@ describe('#545 · Datos → Artículos', () => {
 describe('#545 · Piezas del modelo (escandallo)', () => {
   it('añade una pieza del catálogo y guarda la lista entera', async () => {
     const f = clienteFalso({ sesionInicial: true,
-      tablas: { modelo_piezas: [{ modelo_id: 7, articulo_id: 1, cantidad: 2, orden: 1 }],
+      tablas: { modelo_piezas: [{ modelo_id: 7, articulo_id: 1, cantidad: 2, orden: 1, baja_en: null }, { modelo_id: 7, articulo_id: 2, cantidad: 1, orden: 2, baja_en: '2026-12-01T10:00:00Z' }],
         articulos: [ART(1, '09001001', 'Lámpara ficticia'), ART(2, '09001002', 'Filtro ficticio'), ART(3, '09001003', 'Hora ficticia', { es_servicio: true })] },
       rpc: async () => ({ data: 7, error: null, status: 200 }) } as never)
     render(<PiezasModelo cliente={f.cliente} usuarioId={OFICINA.id} modeloId={7} puedeCambiar />)

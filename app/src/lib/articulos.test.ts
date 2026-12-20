@@ -35,6 +35,11 @@ describe('#545 · importar artículos: el fichero', () => {
     const c = reconocerColumnas(['Referencia', 'DESCRIPCIÓN', 'Precio de venta', '% IVA', '¿Es de servicio?', 'Vigente', 'Familia', 'Unidad'])
     expect(c).toEqual({ codigo: 0, descripcion: 1, pvp: 2, iva: 3, servicio: 4, vigente: 5, familia_codigo: 6, unidad: 7 })
   })
+  it('reconoce los rótulos de Líder y no confunde el precio de compra ni las tarifas 2 a 9 con el de venta', () => {
+    const c = reconocerColumnas(['Código de Artículo', 'Descripción', 'Precio de Compra', 'Precio de Venta', 'Precio de Venta 2', 'Porcentaje de IVA',
+      'Código de la Familia', 'Nombre de la Familia', 'Servicio Técnico'])
+    expect(c).toEqual({ codigo: 0, descripcion: 1, pvp: 3, iva: 5, familia_codigo: 6, familia_nombre: 7, servicio: 8 })
+  })
   it('convierte las filas y señala cada problema con su número de fila', () => {
     const datos = leerTabla([
       'Código\tDescripción\tPVP\t¿Es de servicio?\tVigente',
@@ -44,21 +49,26 @@ describe('#545 · importar artículos: el fichero', () => {
       '09001004\t\t1\t\t',
       '09001001\tRepetida\t1\t\t',
       '09001005\tMal precio\tdoce\t\t',
+      '09001006\tMal vigente\t1\t\tquizá',
     ].join('\n'))
     const r = convertirFilas(datos.slice(1), reconocerColumnas(datos[0]))
     expect(r.filas).toEqual([
-      { codigo: '09001001', descripcion: 'Lámpara ficticia', pvp_centimos: 1250, iva_porcentaje: null, es_servicio: false, vigente: true, familia_codigo: null, familia_nombre: null, unidad: null },
-      { codigo: '09001003', descripcion: 'Hora ficticia', pvp_centimos: 3000, iva_porcentaje: null, es_servicio: true, vigente: true, familia_codigo: null, familia_nombre: null, unidad: null },
+      { codigo: '09001001', descripcion: 'Lámpara ficticia', pvp_centimos: 1250, es_servicio: false, vigente: true },
+      // Celda vacía de «Vigente»: no se manda, el dato guardado se conserva.
+      { codigo: '09001003', descripcion: 'Hora ficticia', pvp_centimos: 3000, es_servicio: true },
     ])
     expect(r.errores).toEqual([
       'Fila 5: el artículo 09001004 no tiene descripción',
       'Fila 6: el código 09001001 ya venía en la fila 2',
       'Fila 7: el precio de 09001005 no se entiende («doce»)',
+      'Fila 8: «vigente» de 09001006 no se entiende («quizá»)',
     ])
+    expect(r.columnas).toEqual(['codigo', 'descripcion', 'pvp', 'servicio', 'vigente'])
   })
-  it('si el fichero no trae la columna de servicio, no se inventa', () => {
+  it('una columna que no viene no se manda: el dato guardado se conserva (P1 del dictamen)', () => {
     const r = convertirFilas([['09001001', 'X']], { codigo: 0, descripcion: 1 })
-    expect(r.filas[0].es_servicio).toBeNull()
-    expect(r.filas[0].vigente).toBe(true)
+    expect(r.filas[0]).toEqual({ codigo: '09001001', descripcion: 'X' })
+    expect('vigente' in r.filas[0]).toBe(false)
+    expect('es_servicio' in r.filas[0]).toBe(false)
   })
 })

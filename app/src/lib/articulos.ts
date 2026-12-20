@@ -22,7 +22,8 @@ export type Articulo = {
   origen: 'LIDER' | 'MANUAL'
 }
 
-/** Lo que se manda a la base de datos por cada artículo (las mismas claves que espera fn_articulo_fila). */
+/** Lo que se manda a la base de datos por cada artículo (las mismas claves que espera fn_articulo_fila).
+ *  Al importar, una clave AUSENTE significa «no tocar ese dato» (columna que no viene o celda vacía). */
 export type ArticuloEntrada = {
   codigo: string
   descripcion: string
@@ -56,7 +57,8 @@ export async function leerArticulos(cliente: SupabaseClient): Promise<Articulo[]
 
 /** Piezas de un modelo, en su orden. null si la base aún no tiene la tabla. */
 export async function leerPiezas(cliente: SupabaseClient, modeloId: number): Promise<Pieza[] | null> {
-  const { data, error } = await cliente.from('modelo_piezas').select('articulo_id, cantidad, orden').eq('modelo_id', modeloId).order('orden')
+  // Solo la composición vigente: las filas con baja son el histórico (nada se borra).
+  const { data, error } = await cliente.from('modelo_piezas').select('articulo_id, cantidad, orden').eq('modelo_id', modeloId).is('baja_en', null).order('orden')
   if (error) { if (faltaTabla(error)) return null; throw new Error(error.message) }
   return ((data ?? []) as { articulo_id: number; cantidad: number }[]).map(({ articulo_id, cantidad }) => ({ articulo_id, cantidad }))
 }
@@ -104,16 +106,18 @@ export function aSiNo(texto: string | null | undefined): boolean | null {
 
 // ----------------------------------------------------------------------------- fichero de Líder
 
-/** Los campos que se piden a Líder (decisión del 16/12) y los nombres de columna con que se reconocen. */
+/** Los campos que se piden a Líder (decisión del 16/12, confirmada el 20/12) y los nombres de columna con que se
+ *  reconocen, incluidos los rótulos del importador de Líder («Código de Artículo», «Porcentaje de IVA», «Código de la
+ *  Familia»…). Precio de compra, tarifas 2 a 9 y el resto de campos de Líder no se leen nunca. */
 export const CAMPOS_IMPORTACION = [
-  { campo: 'codigo', texto: 'Código', obligatorio: true, nombres: ['codigo', 'cod', 'referencia', 'ref', 'codigo articulo', 'articulo'] },
+  { campo: 'codigo', texto: 'Código', obligatorio: true, nombres: ['codigo', 'cod', 'referencia', 'ref', 'codigo articulo', 'codigo de articulo', 'articulo'] },
   { campo: 'descripcion', texto: 'Descripción', obligatorio: true, nombres: ['descripcion', 'nombre', 'denominacion', 'descripcion articulo'] },
   { campo: 'pvp', texto: 'Precio de venta', obligatorio: false, nombres: ['pvp', 'precio', 'precio venta', 'precio de venta', 'p.v.p.', 'tarifa', 'precio 1'] },
-  { campo: 'iva', texto: '% de IVA', obligatorio: false, nombres: ['iva', '% iva', 'iva %', 'tipo iva', 'porcentaje iva'] },
-  { campo: 'servicio', texto: '¿Es de servicio?', obligatorio: false, nombres: ['es de servicio', 'servicio', 'es servicio', '¿es de servicio?'] },
+  { campo: 'iva', texto: '% de IVA', obligatorio: false, nombres: ['iva', '% iva', 'iva %', 'tipo iva', 'porcentaje iva', 'porcentaje de iva', '% de iva'] },
+  { campo: 'servicio', texto: '¿Es de servicio?', obligatorio: false, nombres: ['es de servicio', 'servicio', 'es servicio', 'servicio tecnico'] },
   { campo: 'vigente', texto: '¿Vigente?', obligatorio: false, nombres: ['vigente', '¿vigente?', 'activo'] },
-  { campo: 'familia_codigo', texto: 'Familia (código)', obligatorio: false, nombres: ['familia', 'cod familia', 'codigo familia', 'familia codigo'] },
-  { campo: 'familia_nombre', texto: 'Familia (nombre)', obligatorio: false, nombres: ['nombre familia', 'familia nombre', 'descripcion familia'] },
+  { campo: 'familia_codigo', texto: 'Familia (código)', obligatorio: false, nombres: ['familia', 'cod familia', 'codigo familia', 'familia codigo', 'codigo de la familia'] },
+  { campo: 'familia_nombre', texto: 'Familia (nombre)', obligatorio: false, nombres: ['nombre familia', 'familia nombre', 'descripcion familia', 'nombre de la familia'] },
   { campo: 'unidad', texto: 'Unidad', obligatorio: false, nombres: ['unidad', 'unidades', 'ud', 'unidad venta'] },
 ] as const
 export type CampoImportacion = (typeof CAMPOS_IMPORTACION)[number]['campo']
@@ -154,9 +158,11 @@ export function reconocerColumnas(cabecera: string[]): Correspondencia {
   return r
 }
 
-export type Lectura = { filas: ArticuloEntrada[]; errores: string[] }
+export type Lectura = { filas: ArticuloEntrada[]; errores: string[]; columnas: CampoImportacion[] }
 
-/** Convierte las filas del fichero (sin la cabecera) en artículos, y lista lo que está mal, con su número de fila. */
+/** Convierte las filas del fichero (sin la cabecera) en artículos, y lista lo que está mal, con su número de fila.
+ *  Una columna que no viene, o una celda vacía, NO se manda: el dato guardado se conserva (en un artículo nuevo queda
+ *  vacío, y «vigente» por defecto). Un valor que no se entiende es un error: no se adivina. */
 export function convertirFilas(datos: string[][], col: Correspondencia): Lectura {
   const filas: ArticuloEntrada[] = []
   const errores: string[] = []
@@ -165,21 +171,22 @@ export function convertirFilas(datos: string[][], col: Correspondencia): Lectura
   datos.forEach((f, i) => {
     const n = i + 2 // fila del fichero: la 1 es la cabecera
     const codigo = celda(f, 'codigo'), descripcion = celda(f, 'descripcion')
-    if (!codigo && !descripcion) return
+    if (!f.some((x) => x.trim() !== '')) return
     if (!codigo) { errores.push(`Fila ${n}: sin código`); return }
     if (!descripcion) { errores.push(`Fila ${n}: el artículo ${codigo} no tiene descripción`); return }
     if (vistos.has(codigo)) { errores.push(`Fila ${n}: el código ${codigo} ya venía en la fila ${vistos.get(codigo)}`); return }
     vistos.set(codigo, n)
-    const pvp = aCentimos(celda(f, 'pvp')), iva = aPorcentaje(celda(f, 'iva'))
-    if (Number.isNaN(pvp)) { errores.push(`Fila ${n}: el precio de ${codigo} no se entiende («${celda(f, 'pvp')}»)`); return }
-    if (Number.isNaN(iva)) { errores.push(`Fila ${n}: el IVA de ${codigo} no se entiende («${celda(f, 'iva')}»)`); return }
-    filas.push({
-      codigo, descripcion, pvp_centimos: pvp, iva_porcentaje: iva,
-      es_servicio: col.servicio == null ? null : aSiNo(celda(f, 'servicio')),
-      vigente: col.vigente == null ? true : aSiNo(celda(f, 'vigente')) ?? true,
-      familia_codigo: celda(f, 'familia_codigo') || null, familia_nombre: celda(f, 'familia_nombre') || null,
-      unidad: celda(f, 'unidad') || null,
-    })
+    const a: ArticuloEntrada = { codigo, descripcion }
+    const mal = (que: string, campo: CampoImportacion) => errores.push(`Fila ${n}: ${que} de ${codigo} no se entiende («${celda(f, campo)}»)`)
+    if (celda(f, 'pvp')) { const v = aCentimos(celda(f, 'pvp')); if (Number.isNaN(v)) return void mal('el precio', 'pvp'); a.pvp_centimos = v }
+    if (celda(f, 'iva')) { const v = aPorcentaje(celda(f, 'iva')); if (Number.isNaN(v)) return void mal('el IVA', 'iva'); a.iva_porcentaje = v }
+    if (celda(f, 'servicio')) { const v = aSiNo(celda(f, 'servicio')); if (v == null) return void mal('«es de servicio»', 'servicio'); a.es_servicio = v }
+    if (celda(f, 'vigente')) { const v = aSiNo(celda(f, 'vigente')); if (v == null) return void mal('«vigente»', 'vigente'); a.vigente = v }
+    if (celda(f, 'familia_codigo')) a.familia_codigo = celda(f, 'familia_codigo')
+    if (celda(f, 'familia_nombre')) a.familia_nombre = celda(f, 'familia_nombre')
+    if (celda(f, 'unidad')) a.unidad = celda(f, 'unidad')
+    filas.push(a)
   })
-  return { filas, errores }
+  const columnas = CAMPOS_IMPORTACION.map((c) => c.campo).filter((c) => col[c] != null)
+  return { filas, errores, columnas }
 }

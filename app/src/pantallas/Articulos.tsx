@@ -47,7 +47,7 @@ export function Articulos({ cliente, perfil }: { cliente: SupabaseClient; perfil
         : lista === null ? (
           <p className="suave" role="status">El catálogo de artículos todavía no está activado en la base de datos. Cuando se aplique, aparecerá aquí.</p>
         ) : 'error' in lista ? <p className="error" role="alert">No se han podido leer los artículos: {lista.error}</p>
-        : modo === 'importar' ? <Importar cliente={cliente} perfil={perfil} alTerminar={hecho} alCancelar={() => setModo('lista')} />
+        : modo === 'importar' ? <Importar cliente={cliente} perfil={perfil} existentes={lista} alTerminar={hecho} alCancelar={() => setModo('lista')} />
         : modo === 'nuevo' ? <FormArticulo cliente={cliente} perfil={perfil} actual={editar} existentes={lista} alTerminar={hecho}
             alCancelar={() => { setModo('lista'); setEditar(null) }} />
         : (
@@ -95,9 +95,10 @@ export function Articulos({ cliente, perfil }: { cliente: SupabaseClient; perfil
 }
 
 /** Importar: pegar lo copiado de Excel o elegir el fichero exportado de Líder (CSV o texto), revisar y confirmar. */
-function Importar({ cliente, perfil, alTerminar, alCancelar }: {
-  cliente: SupabaseClient; perfil: Perfil; alTerminar: (t: string) => void; alCancelar: () => void
+function Importar({ cliente, perfil, existentes, alTerminar, alCancelar }: {
+  cliente: SupabaseClient; perfil: Perfil; existentes: Articulo[]; alTerminar: (t: string) => void; alCancelar: () => void
 }) {
+  const yaEstan = useMemo(() => new Set(existentes.map((a) => a.codigo)), [existentes])
   const [texto, setTexto] = useState('')
   const [col, setCol] = useState<Correspondencia>({})
   const [ocupado, setOcupado] = useState(false)
@@ -171,7 +172,13 @@ function Importar({ cliente, perfil, alTerminar, alCancelar }: {
       )}
       {lectura && (
         <div aria-live="polite">
-          <p>{lectura.filas.length} artículos listos para importar.</p>
+          <p>{lectura.filas.length} artículos listos para importar
+            {lectura.filas.length > 0 && ` (${lectura.filas.filter((a) => !yaEstan.has(a.codigo)).length} nuevos y ${lectura.filas.filter((a) => yaEstan.has(a.codigo)).length} que ya están)`}.</p>
+          <p className="suave pequeno">
+            Se actualizan: {CAMPOS_IMPORTACION.filter((c) => lectura.columnas.includes(c.campo)).map((c) => c.texto).join(', ')}.
+            {CAMPOS_IMPORTACION.some((c) => !lectura.columnas.includes(c.campo)) && <> Se conservan como están, porque no vienen: {CAMPOS_IMPORTACION.filter((c) => !lectura.columnas.includes(c.campo)).map((c) => c.texto).join(', ')}.</>}
+            {' '}Una celda vacía tampoco borra el dato guardado.
+          </p>
           {lectura.errores.length > 0 && (
             <div className="error" role="alert">
               <p>Hay {lectura.errores.length} filas con problemas. Corrígelas en el fichero y vuelve a cargarlo: no se importa nada hasta que estén bien.</p>
@@ -184,13 +191,19 @@ function Importar({ cliente, perfil, alTerminar, alCancelar }: {
               <caption className="suave pequeno">Primeras filas, tal como se van a guardar</caption>
               <thead><tr><th>Código</th><th>Descripción</th><th className="num">PVP</th><th className="num">IVA</th><th>Servicio</th><th>Vigente</th><th>Unidad</th></tr></thead>
               <tbody>
-                {lectura.filas.slice(0, 5).map((a) => (
-                  <tr key={a.codigo}>
-                    <td className="codigo">{a.codigo}</td><td>{a.descripcion}</td><td className="num">{euros(a.pvp_centimos)}</td>
-                    <td className="num">{a.iva_porcentaje == null ? '—' : `${a.iva_porcentaje} %`}</td>
-                    <td>{a.es_servicio == null ? '—' : a.es_servicio ? 'Sí' : 'No'}</td><td>{a.vigente === false ? 'No' : 'Sí'}</td><td>{a.unidad ?? ''}</td>
-                  </tr>
-                ))}
+                {lectura.filas.slice(0, 5).map((a) => {
+                  const nada = yaEstan.has(a.codigo) ? <span className="suave">se conserva</span> : '—'
+                  return (
+                    <tr key={a.codigo}>
+                      <td className="codigo">{a.codigo}</td><td>{a.descripcion}</td>
+                      <td className="num">{'pvp_centimos' in a ? euros(a.pvp_centimos) : nada}</td>
+                      <td className="num">{'iva_porcentaje' in a ? `${a.iva_porcentaje} %` : nada}</td>
+                      <td>{'es_servicio' in a ? (a.es_servicio ? 'Sí' : 'No') : nada}</td>
+                      <td>{'vigente' in a ? (a.vigente ? 'Sí' : 'No') : yaEstan.has(a.codigo) ? nada : 'Sí'}</td>
+                      <td>{a.unidad ?? nada}</td>
+                    </tr>
+                  )
+                })}
               </tbody>
             </table>
           )}

@@ -19,7 +19,7 @@ import { useFirmaDisponible } from '../lib/firmaDisponible'
 import { JustificantesTrabajo } from '../componentes/JustificantesTrabajo'
 import { RecuperarJustificante } from '../componentes/RecuperarJustificante'
 import { marcarPendiente, quitarPendiente, textoFalloJustificante } from '../lib/cola/justificantePendiente'
-import { TituloSeccion } from '../componentes/ui/Seccion'
+import { CabeceraTrabajo } from '../componentes/CabeceraTrabajo'
 import { Insignia, type TonoInsignia } from '../componentes/ui/Piezas'
 import {
   admiteRecepcionAmpliada, cargarAyudaIdentificar, cargarTrabajo, COMO_LLEGA, notaRecepcion, guardarCopiaRecogida, leerCopiaRecogida, modeloDe, normalizar, ORIGENES_ENTRADA, resumenDetalle,
@@ -356,11 +356,9 @@ function PantallaRecogida({ cliente, trabajoId, usuarioId, soloRecibir = false }
 
   return (
     <section className="recogida">
-      <div className="titulo-con-accion">
-        <TituloSeccion etiqueta="Recogida" titulo={`Trabajo ${trabajoId}`}
-          sub={trabajo ? <><span className="mono">{trabajo.plan_id}</span> · {trabajo.cliente}{trabajo.centro ? ` · ${trabajo.centro}` : ''}</> : undefined} />
-        <Link className="boton secundario" to="/anotaciones">Ver anotaciones</Link>
-      </div>
+      <CabeceraTrabajo etiqueta="Recogida" trabajoId={trabajoId} tipo={trabajo?.tipo}
+        cliente={trabajo?.cliente} centro={trabajo?.centro} planId={trabajo ? trabajo.plan_id : undefined}
+        accion={<Link className="cab-trabajo-enlace" to="/anotaciones">Ver anotaciones</Link>} />
       {estado.tipo === 'sin_datos' && (
         <p className="aviso-linea" role="status">
           {estado.sinRed

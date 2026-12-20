@@ -13,7 +13,7 @@ import { TEXTO_SITUACION } from '../lib/recogida'
 import { cargarEntrega, guardarCopiaEntrega, leerCopiaEntrega, nombreFilaEntrega, type TrabajoEntrega } from '../lib/entrega'
 import { textoMotivo } from '../lib/posponer'
 import { FormPosponer } from '../componentes/FormPosponer'
-import { TituloSeccion } from '../componentes/ui/Seccion'
+import { CabeceraTrabajo } from '../componentes/CabeceraTrabajo'
 import { Insignia } from '../componentes/ui/Piezas'
 import { textoParadaCancelada, useParadaCancelada } from '../lib/paradaCancelada'
 
@@ -163,9 +163,9 @@ function Pantalla({ cliente, trabajoId, usuarioId }: { cliente: SupabaseClient; 
   }, filas.length === 1 ? 'Anotado como hecho.' : `Anotados ${filas.length} como hechos.`)
 
   return (
-    <section className="centro">
-      <TituloSeccion etiqueta="Mantenimiento en el centro" titulo={`Trabajo ${trabajoId}`}
-        sub={<><span className="mono">{trabajo.plan_id}</span> · {trabajo.cliente}{trabajo.centro ? ` · ${trabajo.centro}` : ''}</>} />
+    <section className="centro mant-centro">
+      <CabeceraTrabajo etiqueta="Mantenimiento en el centro" trabajoId={trabajoId} tipo={trabajo.tipo}
+        cliente={trabajo.cliente} centro={trabajo.centro} planId={trabajo.plan_id} />
       {copia && <p className="aviso-linea" role="status">Sin conexión: según la lectura de las {new Date(copia).toLocaleTimeString('es-ES', { hour: '2-digit', minute: '2-digit' })}. Lo que anotes se envía solo.</p>}
       {aviso && <p className="aviso-linea" role="status">{aviso}</p>}
       {error && <p className="error" role="alert">{error}</p>}
@@ -223,7 +223,8 @@ function Pantalla({ cliente, trabajoId, usuarioId }: { cliente: SupabaseClient; 
               : esCompleto
                 ? 'Todo hecho: el servicio queda realizado y renueva el vencimiento del plan.'
                 : sinCantidad ? 'El servicio quedará como parcial.' : `Quedan ${pendientes.length} por hacer: el servicio quedará como parcial.`}</p>
-            <button className="boton-grande" disabled={ocupado || !puede || (sinCantidad && !completoManual)}
+            {/* Regla 11.7: con «Todo hecho» a la vista, ese es el botón destacado; el resultado, en segundo plano. */}
+            <button className={`boton-grande${puede && pendientes.length > 1 ? ' secundario' : ''}`} disabled={ocupado || !puede || (sinCantidad && !completoManual)}
               onClick={() => void hacer(async () => {
                 await anotar('trabajo_registrar_resultado', { trabajo_id: trabajoId, fecha: hoyEnEspana(), notas: null,
                   ...(sinCantidad ? { completo: esCompleto } : {}) }, `Resultado · ${etiqueta}`)

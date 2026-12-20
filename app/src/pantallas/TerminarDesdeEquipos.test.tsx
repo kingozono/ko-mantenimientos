@@ -1,4 +1,4 @@
-// Equipos: «Marcar terminado» (#217). Datos ficticios 9001-xx-xx. Va por la cola de anotaciones, como el taller.
+// Equipos: «Terminado» (#217). Datos ficticios 9001-xx-xx. Va por la cola de anotaciones, como el taller.
 import { describe, expect, it } from 'vitest'
 import { render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
@@ -25,12 +25,12 @@ function montar(rol: string, buscables = true) {
 }
 const fila = (texto: string) => screen.getByText(texto, { exact: false }).closest('tr') as HTMLElement
 
-describe('Equipos · Marcar terminado', () => {
+describe('Equipos · Terminado', () => {
   it('administración lo ve solo en lo recogido, en el taller o a medias con trabajo visible', async () => {
     montar('administracion')
     await screen.findByText('Generador ficticio B · nº FIC-903')
-    expect(within(fila('Generador ficticio B · nº FIC-903')).getByRole('button', { name: 'Marcar terminado' })).toBeInTheDocument() // recogido
-    expect(within(fila('Generador ficticio A · nº FIC-901')).getByRole('button', { name: 'Marcar terminado' })).toBeInTheDocument() // en el taller
+    expect(within(fila('Generador ficticio B · nº FIC-903')).getByRole('button', { name: 'Terminado' })).toBeInTheDocument() // recogido
+    expect(within(fila('Generador ficticio A · nº FIC-901')).getByRole('button', { name: 'Terminado' })).toBeInTheDocument() // en el taller
     expect(within(fila('Generador ficticio A · nº FIC-902')).queryByRole('button')).toBeNull()   // ya terminado
     expect(within(fila('Generador ficticio C · nº FIC-904')).queryByRole('button')).toBeNull()   // terminado en el centro
     expect(within(fila('Generador ficticio D · nº FIC-905')).queryByRole('button')).toBeNull()   // trabajo que no puede ver
@@ -40,7 +40,7 @@ describe('Equipos · Marcar terminado', () => {
   it('la oficina sin perfil de campo no ve el botón', async () => {
     montar('oficina')
     await screen.findByText('Generador ficticio B · nº FIC-903')
-    expect(screen.queryByRole('button', { name: 'Marcar terminado' })).toBeNull()
+    expect(screen.queryByRole('button', { name: 'Terminado' })).toBeNull()
   })
 
   it('anota «terminar» con la fecha elegida (hoy por defecto) en la cola', async () => {
@@ -48,7 +48,7 @@ describe('Equipos · Marcar terminado', () => {
     await screen.findByText('Generador ficticio B · nº FIC-903')
     const u = userEvent.setup()
     const r = fila('Generador ficticio B · nº FIC-903')
-    await u.click(within(r).getByRole('button', { name: 'Marcar terminado' }))
+    await u.click(within(r).getByRole('button', { name: 'Terminado' }))
     expect(within(r).getByLabelText('Terminado el')).toHaveValue(hoyEnEspana())
     await u.click(within(r).getByRole('button', { name: 'Confirmar' }))
     await waitFor(async () => expect((await almacen.todas()).map((a) => [a.operacion, a.args])).toEqual([
@@ -62,7 +62,7 @@ describe('Equipos · Marcar terminado', () => {
     await screen.findByText('Generador ficticio B · nº FIC-903')
     const u = userEvent.setup()
     const r = screen.getByText('2 equipos sin identificar').closest('tr') as HTMLElement
-    await u.click(within(r).getByRole('button', { name: 'Marcar terminado' }))
+    await u.click(within(r).getByRole('button', { name: 'Terminado' }))
     await u.click(within(r).getByRole('button', { name: 'Confirmar' }))
     await waitFor(async () => expect((await almacen.todas()).map((a) => a.args)).toEqual([{ trabajo_equipo_id: 77, fecha: hoyEnEspana() }]))
   })
@@ -72,7 +72,7 @@ describe('Equipos · Marcar terminado', () => {
     await screen.findByText('Generador ficticio B · nº FIC-903')
     const u = userEvent.setup()
     const r = fila('Generador ficticio B · nº FIC-903')
-    await u.click(within(r).getByRole('button', { name: 'Marcar terminado' }))
+    await u.click(within(r).getByRole('button', { name: 'Terminado' }))
     await u.click(within(r).getByRole('button', { name: 'Confirmar' }))
     expect(await within(r).findByRole('alert')).toHaveTextContent('No se encuentra la fila de este equipo')
     expect(await almacen.todas()).toEqual([])
@@ -83,9 +83,9 @@ describe('Equipos · Marcar terminado', () => {
     await screen.findByText('Generador ficticio B · nº FIC-903')
     const u = userEvent.setup()
     const r = fila('Generador ficticio B · nº FIC-903')
-    await u.click(within(r).getByRole('button', { name: 'Marcar terminado' }))
+    await u.click(within(r).getByRole('button', { name: 'Terminado' }))
     await u.click(within(r).getByRole('button', { name: 'Cancelar' }))
-    expect(within(r).getByRole('button', { name: 'Marcar terminado' })).toBeInTheDocument()
+    expect(within(r).getByRole('button', { name: 'Terminado' })).toBeInTheDocument()
     expect(await almacen.todas()).toEqual([])
   })
 })

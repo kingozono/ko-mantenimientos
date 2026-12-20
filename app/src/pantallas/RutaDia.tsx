@@ -212,9 +212,8 @@ export function RutaDia({ cliente, usuarioId, tecnico = '', etiqueta = 'Tu ruta'
         <TituloSeccion etiqueta={etiqueta} titulo={`Ruta del ${fechaCorta(fecha)}`} />
         <div className="ruta-acciones">
           {ruta.paradas.length > 0 && (
-            <button className="secundario" onClick={() => sacarHoja(ruta, copia)} disabled={hoja.tipo === 'generando'}
-                    title="PDF para imprimir: paradas, citas y equipos, con huecos para anotar si la app falla">
-              <Icono nombre="documento" />{hoja.tipo === 'generando' ? 'Preparando…' : 'Hoja de ruta (PDF)'}
+            <button className="secundario" onClick={() => sacarHoja(ruta, copia)} disabled={hoja.tipo === 'generando'}>
+              <Icono nombre="documento" />{hoja.tipo === 'generando' ? 'Preparando…' : 'Hoja de ruta para imprimir'}
             </button>
           )}
           {!ordenando && salidasOrdenables(ruta, anotaciones).length > 0 && (
@@ -306,7 +305,7 @@ export function RutaDia({ cliente, usuarioId, tecnico = '', etiqueta = 'Tu ruta'
                       <>
                         {rechazada && <p className="error pequeno">No se aplicó «Pospuesta»: {rechazada.ultimo_error}</p>}
                         <button type="button" className="secundario" aria-label={`Posponer parada ${i + 1}`}
-                                onClick={() => { setErrorPosponer(null); setPosponiendo(p.id) }}>Posponer</button>
+                                onClick={() => { setErrorPosponer(null); setPosponiendo(p.id) }}>Posponer esta parada</button>
                       </>
                     )
                   })()}

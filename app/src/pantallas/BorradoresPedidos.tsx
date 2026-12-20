@@ -297,7 +297,7 @@ function BorradorTrabajo({ cliente, perfil, id }: { cliente: SupabaseClient; per
                 : null}
               <div className="botones">
                 <button type="button" disabled={ocupado || borrador.revision === 0 || cambios || sinPrecio > 0 || !fecha}
-                  onClick={() => void generar()}>Generar pedido y TXT</button>
+                  onClick={() => void generar()}>Generar pedido y fichero para Líder</button>
               </div>
             </fieldset>
           )}

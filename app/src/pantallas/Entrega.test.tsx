@@ -142,12 +142,12 @@ describe('Entrega', () => {
 
   it('con cantidad, el resultado lo calcula el servidor: no se envía «completo»', async () => {
     const { almacen } = montar(72)
-    const form = await screen.findByRole('form', { name: 'Registrar resultado' })
+    const form = await screen.findByRole('form', { name: 'Registrar el resultado del servicio' })
     expect(form).toHaveTextContent('Completo: todos los equipos previstos están terminados.')
     expect(form).toHaveTextContent('Renueva el vencimiento del plan desde el día en que se terminó el último equipo (04/12/2026).')
     await userEvent.type(within(form).getByLabelText('Periodicidad confirmada en meses (opcional)'), '6')
     await userEvent.type(within(form).getByLabelText('Notas (opcional)'), 'Nota ficticia')
-    await userEvent.click(within(form).getByRole('button', { name: 'Dar el servicio por realizado' }))
+    await userEvent.click(within(form).getByRole('button', { name: 'Entregado al centro' }))
     await waitFor(async () => expect(await anotadas(almacen)).toEqual([
       ['trabajo_registrar_resultado', { trabajo_id: 72, fecha: FECHA, notas: 'Nota ficticia', periodicidad_confirmada: 6 }]]))
   })
@@ -156,21 +156,34 @@ describe('Entrega', () => {
     const tablas = tablasEntrega()
     tablas.v_trabajos_progreso = tablas.v_trabajos_progreso.map((p) => p.trabajo_id === 72 ? { ...p, tipo: 'REPARACION' } : p)
     const { almacen } = montar(72, { tablas })
-    const form = await screen.findByRole('form', { name: 'Registrar resultado' })
+    const form = await screen.findByRole('form', { name: 'Registrar el resultado del servicio' })
     expect(form).toHaveTextContent('Es una reparación: no cambia el vencimiento del plan.')
     expect(within(form).queryByLabelText('Periodicidad confirmada en meses (opcional)')).toBeNull()
-    await userEvent.click(within(form).getByRole('button', { name: 'Dar el servicio por realizado' }))
+    await userEvent.click(within(form).getByRole('button', { name: 'Entregado al centro' }))
+    await waitFor(async () => expect(await anotadas(almacen)).toEqual([
+      ['trabajo_registrar_resultado', { trabajo_id: 72, fecha: FECHA, notas: null }]]))
+  })
+
+  it('un tipo nuevo (FAB, ALQ…) no renueva el vencimiento: ni se ofrece ni se envía periodicidad, y el texto lo dice sin llamarlo reparación', async () => {
+    const tablas = tablasEntrega()
+    tablas.v_trabajos_progreso = tablas.v_trabajos_progreso.map((p) => p.trabajo_id === 72 ? { ...p, tipo: 'ALQ' } : p)
+    const { almacen } = montar(72, { tablas })
+    const form = await screen.findByRole('form', { name: 'Registrar el resultado del servicio' })
+    expect(form).toHaveTextContent('Es alquiler y cesión: no cambia el vencimiento del plan.')
+    expect(form).not.toHaveTextContent('Renueva el vencimiento')
+    expect(within(form).queryByLabelText('Periodicidad confirmada en meses (opcional)')).toBeNull()
+    await userEvent.click(within(form).getByRole('button', { name: 'Entregado al centro' }))
     await waitFor(async () => expect(await anotadas(almacen)).toEqual([
       ['trabajo_registrar_resultado', { trabajo_id: 72, fecha: FECHA, notas: null }]]))
   })
 
   it('sin cantidad, hay que decir si está completo', async () => {
     const { almacen } = montar(73)
-    const form = await screen.findByRole('form', { name: 'Registrar resultado' })
-    expect(within(form).getByRole('button', { name: 'Registrar resultado' })).toBeDisabled()
+    const form = await screen.findByRole('form', { name: 'Registrar el resultado del servicio' })
+    expect(within(form).getByRole('button', { name: 'Registrar el resultado del servicio' })).toBeDisabled()
     expect(form).toHaveTextContent('Indica si está completo.')
     await userEvent.click(within(form).getByRole('radio', { name: 'Sí, completo' }))
-    expect(within(form).getByRole('button', { name: 'Dar el servicio por realizado' })).toBeEnabled()
+    expect(within(form).getByRole('button', { name: 'Entregado al centro' })).toBeEnabled()
     await userEvent.click(within(form).getByRole('radio', { name: 'No, queda parte' }))
     expect(form).toHaveTextContent('No renueva el vencimiento del plan.')
     await userEvent.click(within(form).getByRole('button', { name: 'Anotar servicio parcial' }))
@@ -182,7 +195,7 @@ describe('Entrega', () => {
     montar(74)
     expect(await screen.findByText('Lo terminado ya está entregado.')).toBeInTheDocument()
     expect(screen.getByText('Ya está registrado como realizado.')).toBeInTheDocument()
-    expect(screen.queryByRole('form', { name: 'Registrar resultado' })).toBeNull()
+    expect(screen.queryByRole('form', { name: 'Registrar el resultado del servicio' })).toBeNull()
   })
 
   it('un equipo que se termina entre la anotación y el envío no se entrega', async () => {
@@ -214,7 +227,7 @@ describe('Entrega', () => {
     expect(await screen.findByText(/Sin conexión no se pueden leer los equipos del trabajo\./)).toBeInTheDocument()
     expect(screen.getByText('Sin los datos del trabajo no se puede elegir qué entregas.')).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: /^Entregar/ })).toBeNull()
-    expect(screen.queryByRole('form', { name: 'Registrar resultado' })).toBeNull()
+    expect(screen.queryByRole('form', { name: 'Registrar el resultado del servicio' })).toBeNull()
     expect(screen.queryByRole('button', { name: 'Ajustar alcance' })).toBeNull()
     expect(await ops(almacen)).toEqual([])
   })
@@ -679,15 +692,15 @@ describe('Entrega · parada cancelada por la oficina (F1c)', () => {
     expect(await almacen.todas()).toEqual([])
   })
 
-  // Decisión pendiente (Administración / Coordinador): ¿debe bloquearse también «Registrar resultado» desde una parada cancelada?
+  // Decisión pendiente (Administración / Coordinador): ¿debe bloquearse también «Registrar el resultado del servicio» desde una parada cancelada?
   // Hoy SÍ se bloquea (igual que entregar); esta prueba fija ese comportamiento para que un cambio sea consciente.
-  it('«Registrar resultado» desde una parada cancelada también queda desactivado (decisión pendiente)', async () => {
+  it('«Registrar el resultado del servicio» desde una parada cancelada también queda desactivado (decisión pendiente)', async () => {
     const almacen = new AlmacenMemoria()
     const soltar = montarTardia(72, 79, almacen)
-    const form = await screen.findByRole('form', { name: 'Registrar resultado' })
-    expect(within(form).getByRole('button', { name: 'Dar el servicio por realizado' })).toBeEnabled()
+    const form = await screen.findByRole('form', { name: 'Registrar el resultado del servicio' })
+    expect(within(form).getByRole('button', { name: 'Entregado al centro' })).toBeEnabled()
     await soltar('2026-12-15T08:00:00Z')
-    await waitFor(() => expect(within(form).getByRole('button', { name: 'Dar el servicio por realizado' })).toBeDisabled())
+    await waitFor(() => expect(within(form).getByRole('button', { name: 'Entregado al centro' })).toBeDisabled())
     expect(await almacen.todas()).toEqual([])
   })
 })

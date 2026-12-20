@@ -7,6 +7,7 @@ import { Link } from 'react-router-dom'
 import type { SupabaseClient } from '@supabase/supabase-js'
 import { Insignia } from '../componentes/ui/Piezas'
 import { hoyEnEspana } from '../lib/fechas'
+import { nombreTipo } from '../lib/tiposTrabajo'
 import { cuandoRelativo, diaCorto, diaValido, leerFechasTablero, type FechasTablero, type TrabajoTablero } from '../lib/fechasTrabajo'
 import type { FilaEquipo } from '../lib/paneles'
 import { TEXTO_SIN_PLAN, compararPlan } from '../lib/vencimientos'
@@ -153,7 +154,7 @@ export function TableroTaller({ filas, zona, tecnico, oficina, columna, cliente,
                     <p className="pequeno">
                       {t.equipos} {t.equipos === 1 ? 'equipo' : 'equipos'}
                       {t.zona ? <> · <Insignia tono="neutra">{t.zona}</Insignia></> : null}
-                      {t.trabajo_tipo === 'REPARACION' ? <> · <Insignia tono="aviso">Reparación</Insignia></> : null}
+                      {t.trabajo_tipo && t.trabajo_tipo !== 'MANTENIMIENTO' ? <> · <Insignia tono="aviso">{nombreTipo(t.trabajo_tipo)}</Insignia></> : null}
                     </p>
                     <Fechas t={t} fechas={fechas} hoy={hoy} veTodo={veTodasLasSalidas} />
                     {oficina && col.clave === 'entregar' && <Link to={`/trabajos/${t.trabajo_id}/entrega`}>Entregar trabajo {t.trabajo_id}</Link>}

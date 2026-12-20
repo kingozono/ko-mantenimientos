@@ -24,7 +24,7 @@ export type Recogida = {
    */
   equipos: (EquipoRecogido & { modelo: string | null; numero_serie: string | null; situacion: string | null })[] | null
   trabajo: {
-    tipo: 'MANTENIMIENTO' | 'REPARACION'
+    tipo: string
     estado: 'ABIERTO' | 'CERRADO' | 'ANULADO'
     plan_id: string | null   // null: trabajo sin plan (#403)
     cliente: string
@@ -73,13 +73,16 @@ export async function leerRecogidos(cliente: SupabaseClient, desde: string, hast
   const equipoIds = [...new Set(enRango.flatMap((e) => e.datos?.equipos?.map((q) => q.equipo_id) ?? []).filter((x): x is number => x != null))]
 
   const [trabajos, usuarios, filas, equipos] = await Promise.all([
-    cliente.from('trabajos').select('id, tipo, estado, plan_id, planes(centros(numero, nombre, poblacion, clientes(codigo_erp, nombre)))').in('id', trabajoIds).then(comprobar),
+    cliente.from('trabajos').select('id, tipo, estado, plan_id, centro_id, centros(numero, nombre, poblacion, clientes(codigo_erp, nombre)), planes(centros(numero, nombre, poblacion, clientes(codigo_erp, nombre)))').in('id', trabajoIds).then(comprobar),
     autores.length ? cliente.from('usuarios').select('id, nombre').in('id', autores).then(comprobar) : Promise.resolve([]),
     filasIds.length ? cliente.from('trabajo_equipos').select('id, situacion, cantidad, anulado').in('id', filasIds).then(comprobar) : Promise.resolve([]),
     equipoIds.length ? cliente.from('equipos').select('id, modelo, numero_serie').in('id', equipoIds).then(comprobar) : Promise.resolve([]),
   ])
-  type T = { id: number; tipo: 'MANTENIMIENTO' | 'REPARACION'; estado: 'ABIERTO' | 'CERRADO' | 'ANULADO'; plan_id: string | null
-    planes: { centros: { numero: string; nombre: string | null; poblacion: string | null; clientes: { codigo_erp: string; nombre: string } | null } | null } | null }
+  type CentroLeido = { numero: string; nombre: string | null; poblacion: string | null; clientes: { codigo_erp: string; nombre: string } | null }
+  type T = { id: number; tipo: string; estado: 'ABIERTO' | 'CERRADO' | 'ANULADO'; plan_id: string | null
+    planes: { centros: CentroLeido | null } | null
+    /** Centro propio del trabajo (migración 190000): el único que tiene un trabajo sin plan. */
+    centros?: CentroLeido | null }
   const porTrabajo = new Map((trabajos as unknown as T[]).map((t) => [t.id, t]))
   const nombres = new Map((usuarios as { id: string; nombre: string }[]).map((u) => [u.id, u.nombre]))
   const filaAhora = new Map((filas as { id: number; situacion: string; cantidad: number; anulado: boolean }[]).map((f) => [f.id, f]))
@@ -92,7 +95,7 @@ export async function leerRecogidos(cliente: SupabaseClient, desde: string, hast
 
   return enRango.map((e): Recogida => {
     const t = porTrabajo.get(Number(e.registro_id))
-    const c = t?.planes?.centros
+    const c = t?.centros ?? t?.planes?.centros
     return {
       id: e.id, trabajo_id: Number(e.registro_id), ocurrido_en: e.ocurrido_en, registrado_en: e.registrado_en,
       autor: e.autor, autor_nombre: e.autor ? nombres.get(e.autor) ?? null : null,

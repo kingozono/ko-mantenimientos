@@ -36,7 +36,7 @@ describe('#541 · Mi jornada', () => {
     expect(await screen.findByText('Todavía no has fichado la entrada')).toBeInTheDocument()
     await userEvent.click(screen.getByRole('button', { name: 'Fichar entrada' }))
     await waitFor(() => expect(f.rpc).toHaveBeenCalledWith('fn_fichar', expect.objectContaining({ p_tipo: 'ENTRADA', p_latitud: null, p_longitud: null })))
-    expect(await screen.findByText('Entrada registrada.')).toBeInTheDocument()
+    expect(await screen.findByText('Fichaje registrado')).toBeInTheDocument()
   })
 })
 

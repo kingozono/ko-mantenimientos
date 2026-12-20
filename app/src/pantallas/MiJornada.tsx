@@ -87,7 +87,7 @@ export function MiJornada({ cliente, perfil }: { cliente: SupabaseClient; perfil
     claves.current.set(tipo, k)
     const r = await fichar(cliente, perfil.id, k.para(tipo), tipo, punto)
     setOcupado(false)
-    if (!r.error) { k.olvidar(); setVerOtros(false); setAviso(`${TEXTO_FICHAJE[tipo]} registrada.`); void leerTodo(); return }
+    if (!r.error) { k.olvidar(); setVerOtros(false); setAviso('Fichaje registrado') /* decisión del 20/12, 22:35: tras pinchar, solo esto */; void leerTodo(); return }
     if (esRechazoDefinitivo(r)) k.olvidar()
     setError(textoError(r))
   }

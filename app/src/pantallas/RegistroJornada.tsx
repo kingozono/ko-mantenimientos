@@ -88,7 +88,7 @@ export function RegistroJornada({ cliente, perfil }: { cliente: SupabaseClient; 
             <p>Mientras esté apagado nadie puede fichar y las pantallas dicen «Próximamente».</p>
             <label className="filtro-casilla">
               <input type="checkbox" checked={confirmo} onChange={(e) => setConfirmo(e.target.checked)} />
-              La asesoría laboral lo ha revisado y la plantilla (y sus representantes, si los hay) está informada por escrito.
+              La asesoría laboral lo ha revisado y ha dado su conformidad.
             </label>
             <button type="button" className="boton" disabled={ocupado || !confirmo}
               onClick={() => void ejecutar('encender', [true, ajustes.guardar_ubicacion], (u) => guardarAjustes(cliente, perfil.id, u, { ...ajustes, activo: true }))}>
@@ -100,7 +100,7 @@ export function RegistroJornada({ cliente, perfil }: { cliente: SupabaseClient; 
           <input type="checkbox" checked={ajustes.guardar_ubicacion} disabled={ocupado}
             onChange={(e) => void ejecutar(`ubicacion-${e.target.checked}`, [ajustes.activo, e.target.checked],
               (u) => guardarAjustes(cliente, perfil.id, u, { ...ajustes, guardar_ubicacion: e.target.checked }))} />
-          Guardar un punto de ubicación al fichar (solo en ese momento, nunca seguimiento). Hay que informarlo antes a la plantilla.
+          Guardar un punto de ubicación al fichar (solo en ese momento, nunca seguimiento).
         </label>
       </div>
 

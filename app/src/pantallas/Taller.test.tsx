@@ -568,3 +568,28 @@ describe('Taller · móvil: lista agrupada por trabajo (16/12)', () => {
     expect(within(a).getAllByRole('listitem').length).toBeGreaterThan(0)
   })
 })
+
+describe('Taller · «Terminar trabajo» de los tipos nuevos (P1-3 de #508)', () => {
+  beforeEach(() => { vi.stubGlobal('matchMedia', (q: string) => ({ matches: false, media: q, addEventListener() {}, removeEventListener() {} })); localStorage.clear() })
+  afterEach(() => { vi.unstubAllGlobals(); localStorage.clear() })
+
+  it('un trabajo de un tipo nuevo en el taller lleva el enlace al mismo formulario; mantenimiento y reparación no', async () => {
+    const tablas = tablasTaller()
+    tablas.trabajos.find((x) => x.id === 62)!.tipo = 'FAB'
+    montar({ tablas })
+    const t = await screen.findByRole('article', { name: 'Trabajo 62' })
+    expect(within(t).getByRole('link', { name: 'Terminar trabajo' })).toHaveAttribute('href', '/trabajos/62/cerrar')
+    expect(within(trabajo(61)).queryByRole('link', { name: 'Terminar trabajo' })).toBeNull()   // MANTENIMIENTO: se termina con sus equipos
+    expect(within(trabajo(63)).queryByRole('link', { name: 'Terminar trabajo' })).toBeNull()   // REPARACION
+  })
+
+  it('al verlo con cobertura queda guardada una copia para abrir el cierre sin red', async () => {
+    const tablas = tablasTaller()
+    tablas.trabajos.find((x) => x.id === 62)!.tipo = 'INT'
+    montar({ tablas })
+    await screen.findByRole('link', { name: 'Terminar trabajo' })
+    const k = Object.keys(localStorage).find((x) => x.startsWith('komto:cierre:') && x.endsWith(':62'))
+    expect(k).toBeTruthy()
+    expect(JSON.parse(localStorage.getItem(k!)!)).toMatchObject({ id: 62, tipo: 'INT', cliente: 'Cliente ficticio 9001', centro: 'Centro ficticio 02' })
+  })
+})

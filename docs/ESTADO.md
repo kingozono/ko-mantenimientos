@@ -86,3 +86,12 @@ Estas fechas sustituyen a las de `docs/PLAN.md` (fases 1–5, hasta el 19/02/202
 - **13/12–14/12:** simulador retirado (#376); reestructuración SAT-KO V3 con D01–D23; ruta del técnico, seguridad de funciones y migraciones 040000–110000 en producción.
 - **15/12:** un solo chat de trabajo; pantallas sin dictamen (#474); migraciones 120000–190000 en producción (13 tipos de trabajo); restauración #43 correcta; prueba del fichero de pedidos en Líder.
 - El detalle de cada día está en el historial de Git de este archivo.
+
+## Validación de Codex como revisor vinculante
+
+Una fila por PR. Solo cuenta si Codex y el revisor en conversación dictaminan **sobre el mismo SHA**. Una discrepancia pone la cuenta a cero. El fin de la validación lo declara administración.
+
+| PR | SHA | Revisor en conversación | Codex | Revisor | ¿Coinciden? | Independencia | Seguidas |
+|---|---|---|---|---|---|---|---|
+| #530 | `21e1d40` | (en el PR) | sin hallazgos | NO APROBABLE | No | Sí | 0 |
+| #539 | `b9516af` | — | NO APROBABLE (P1 real) | — | (sin revisor en ese SHA) | Sí | 0 |

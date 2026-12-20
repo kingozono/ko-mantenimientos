@@ -2,7 +2,7 @@
 -- pedido nunca (decisión del 16/12, 10:23). Solo datos ficticios (cliente 9001, planes 9001-xx-xx).
 begin;
 create extension if not exists pgtap with schema extensions;
-select plan(33);
+select plan(43);
 
 insert into auth.users (id) values ('00000000-0000-0000-0000-0000000084a1'), ('00000000-0000-0000-0000-0000000084a2');
 insert into public.usuarios (id, nombre, rol, activo) values
@@ -33,11 +33,22 @@ begin
   perform public.fn_trabajo_terminar(pg_temp.k(k), t, null, null, null, current_date, current_date, 'PENDIENTE', '{}', pg_temp.of(), 'OFICINA');
   return 'ok';
 exception when others then return 'error:' || sqlerrm; end $$;
+create function pg_temp.intenta_pre(k int, t bigint) returns text language plpgsql as $$
+begin
+  perform public.fn_trabajo_terminar(pg_temp.k(k), t, null, null, null, current_date, current_date, 'ACEPTADO', '{}', pg_temp.of(), 'OFICINA');
+  return 'ok';
+exception when others then return 'error:' || sqlerrm; end $$;
+create function pg_temp.intenta_rem(k int, t bigint) returns text language plpgsql as $$
+begin
+  perform public.fn_trabajo_terminar(pg_temp.k(k), t, 'Hecho a distancia', 'RESUELTO', true, current_date, null, null, '{}', pg_temp.of(), 'OFICINA');
+  return 'ok';
+exception when others then return 'error:' || sqlerrm; end $$;
 create function pg_temp.sin_sesion() returns void language sql as $$ select set_config('request.jwt.claims', '', true) $$;
 
 insert into r values ('ins', pg_temp.abre(1, 'INS', '91')::text), ('des', pg_temp.abre(2, 'DES', '91')::text), ('inc', pg_temp.abre(3, 'INC', '91')::text),
   ('pre', pg_temp.abre(4, 'PRE', '91')::text), ('est', pg_temp.abre(5, 'EST', '91')::text), ('ins2', pg_temp.abre(6, 'INS', '91')::text),
-  ('mto', pg_temp.abre(7, 'MTO', '92', '9001-92-01')::text), ('ins3', pg_temp.abre(8, 'INS', '91')::text), ('anu', pg_temp.abre(9, 'INS', '91')::text);
+  ('mto', pg_temp.abre(7, 'MTO', '92', '9001-92-01')::text), ('ins3', pg_temp.abre(8, 'INS', '91')::text), ('anu', pg_temp.abre(9, 'INS', '91')::text),
+  ('ins4', pg_temp.abre(40, 'INS', '91')::text), ('pre2', pg_temp.abre(41, 'PRE', '91')::text), ('rem', pg_temp.abre(42, 'REM', '91')::text);
 
 select ok(not has_function_privilege('anon', 'public.fn_pedidos_preparar(uuid,jsonb,date,uuid)', 'execute'), '1. anon no prepara pedidos');
 select ok((select prosecdef and proconfig = array['search_path=""'] from pg_proc where proname = 'fn_pedidos_preparar'), '2. sigue siendo SECURITY DEFINER con search_path vacío');
@@ -101,6 +112,24 @@ select is(pg_temp.prepara(24, jsonb_build_array(jsonb_build_object('trabajo_id',
   'error:Solo oficina y administración preparan pedidos', '28. un técnico no prepara pedidos');
 select extensions.alike(pg_temp.prepara(25, jsonb_build_array(jsonb_build_object('plan_id', '9001-92-01', 'lineas', pg_temp.lineas()))), 'error:El plan 9001-92-01 ya tiene un trabajo de mantenimiento abierto%', '29. con plan, sigue rechazando si ya hay un MTO abierto');
 select extensions.alike(pg_temp.prepara(26, jsonb_build_array(jsonb_build_object('trabajo_id', (select v from r where n = 'ins3')::bigint, 'tecnico_id', '00000000-0000-0000-0000-0000000084a2', 'lineas', pg_temp.lineas()))), 'ok:%', '30. un trabajo sin plan admite técnico elegido');
+
+-- P1-1 del dictamen del 20/12: el mismo trabajo escrito de dos formas cuenta como repetido; un identificador no numérico se rechaza
+select is(pg_temp.prepara(43, jsonb_build_array(
+    jsonb_build_object('trabajo_id', (select v from r where n = 'ins4')::bigint, 'lineas', pg_temp.lineas('REF-A')),
+    jsonb_build_object('trabajo_id', (select v from r where n = 'ins4'), 'lineas', pg_temp.lineas('REF-B')))), 'error:Hay planes o trabajos repetidos', '31. el número y su texto son el mismo trabajo: repetido');
+select is(pg_temp.prepara(44, jsonb_build_array(
+    jsonb_build_object('trabajo_id', (select v from r where n = 'ins4')::bigint, 'lineas', pg_temp.lineas('REF-A')),
+    jsonb_build_object('trabajo_id', '0' || (select v from r where n = 'ins4'), 'lineas', pg_temp.lineas('REF-B')))), 'error:Hay planes o trabajos repetidos', '32. con un cero a la izquierda, también');
+select is(pg_temp.prepara(45, jsonb_build_array(jsonb_build_object('trabajo_id', '12a', 'lineas', pg_temp.lineas()))), 'error:El trabajo de cada pedido tiene que ser un número de trabajo', '33. un identificador que no es un número se rechaza');
+select is((select count(*)::int from public.pedido_lineas where trabajo_id = (select v::bigint from r where n = 'ins4')), 0, '34. y ningún lote inválido dejó líneas');
+select extensions.alike(pg_temp.prepara(46, jsonb_build_array(jsonb_build_object('trabajo_id', '0' || (select v from r where n = 'ins4'), 'lineas', pg_temp.lineas('REF-C')))), 'ok:%', '35. con ceros a la izquierda se prepara el trabajo correcto');
+select is((select string_agg(referencia, ',') from public.pedido_lineas where trabajo_id = (select v::bigint from r where n = 'ins4') and not anulada), 'REF-C', '36. con sus líneas');
+
+-- Casos buenos de PRE aceptado y REM con cargo (complemento pedido por el dictamen)
+select is(pg_temp.intenta_pre(47, (select v::bigint from r where n = 'pre2')), 'ok', '37. el presupuesto se acepta');
+select extensions.alike(pg_temp.prepara(48, jsonb_build_array(jsonb_build_object('trabajo_id', (select v from r where n = 'pre2')::bigint, 'lineas', pg_temp.lineas('REF-PRE')))), 'ok:%', '38. un PRE aceptado sin plan se prepara');
+select is(pg_temp.intenta_rem(49, (select v::bigint from r where n = 'rem')), 'ok', '39. la asistencia remota se termina con cargo');
+select extensions.alike(pg_temp.prepara(50, jsonb_build_array(jsonb_build_object('trabajo_id', (select v from r where n = 'rem')::bigint, 'lineas', pg_temp.lineas('REF-REM')))), 'ok:%', '40. una REM con cargo sin plan se prepara');
 
 select * from finish();
 rollback;

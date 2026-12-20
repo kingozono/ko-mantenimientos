@@ -43,7 +43,14 @@ begin
              where (nullif(x ->> 'plan_id', '') is null) = (nullif(x ->> 'trabajo_id', '') is null)) then
     raise exception 'Cada pedido lleva o plan_id o trabajo_id (uno solo)';
   end if;
-  if (select count(distinct coalesce(nullif(x ->> 'plan_id', ''), 'T' || (x ->> 'trabajo_id'))) from jsonb_array_elements(p_pedidos) x) <> jsonb_array_length(p_pedidos) then
+  -- P1-1 del dictamen del 20/12 (sobre a05935b): la identidad del trabajo se normaliza a número ANTES de comprobar repetidos,
+  -- construir claves y tomar bloqueos. «123» y «0123» son el mismo trabajo; un identificador que no es un número se rechaza
+  -- antes de escribir nada.
+  if exists (select 1 from jsonb_array_elements(p_pedidos) x
+             where nullif(x ->> 'trabajo_id', '') is not null and (x ->> 'trabajo_id') !~ '^[0-9]{1,18}$') then
+    raise exception 'El trabajo de cada pedido tiene que ser un número de trabajo';
+  end if;
+  if (select count(distinct coalesce(nullif(x ->> 'plan_id', ''), 'T' || ((x ->> 'trabajo_id')::bigint)::text)) from jsonb_array_elements(p_pedidos) x) <> jsonb_array_length(p_pedidos) then
     raise exception 'Hay planes o trabajos repetidos';
   end if;
 
@@ -52,7 +59,7 @@ begin
   -- índice de trabajos abiertos: el segundo ve el trabajo y recibe el mensaje claro). Revisión de #124.
   perform pg_catalog.pg_advisory_xact_lock(pg_catalog.hashtextextended('pedidos_preparar|' || v_lote::text, 0));
   perform pg_catalog.pg_advisory_xact_lock(pg_catalog.hashtextextended('pedidos_plan|' || t.plan, 0))
-  from (select distinct coalesce(nullif(e ->> 'plan_id', ''), 'T' || (e ->> 'trabajo_id')) as plan from jsonb_array_elements(p_pedidos) e order by 1) t;
+  from (select distinct coalesce(nullif(e ->> 'plan_id', ''), 'T' || ((e ->> 'trabajo_id')::bigint)::text) as plan from jsonb_array_elements(p_pedidos) e order by 1) t;
 
   -- Reintento del lote: solo si es idéntico (autor, operación y huella de toda la petición).
   -- La clave del lote se registra al final, en la misma transacción que el fichero; si p_clave ya
@@ -115,7 +122,7 @@ begin
 
   for v_p in select x from jsonb_array_elements(p_pedidos) x loop
     v_plan := nullif(v_p ->> 'plan_id', '');
-    v_clave_p := coalesce(v_plan, 'T' || (v_p ->> 'trabajo_id'));
+    v_clave_p := coalesce(v_plan, 'T' || ((v_p ->> 'trabajo_id')::bigint)::text);
     -- Alcance: la suma de unidades de las líneas, si son enteras; si no, sin cantidad.
     select case when bool_and(l.cantidad_centesimas % 100 = 0) then sum(l.cantidad_centesimas) / 100 end
       into v_cant

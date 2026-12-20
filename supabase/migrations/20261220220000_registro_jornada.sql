@@ -210,13 +210,18 @@ create function public.fn_fichaje_pedir_correccion(p_clave uuid, p_accion text, 
 returns bigint language plpgsql security definer set search_path = '' as $$
 declare
   v_quien record; f public.fichajes; v_id bigint; v_prev public.fichaje_correcciones;
+  -- Contenido normalizado tal como se guarda (P1-3 del dictamen del 20/12): un reintento solo vale si coincide TODO.
+  v_tipo text := case when p_accion = 'ANULAR' then null
+                      else coalesce(p_tipo, (select x.tipo from public.fichajes x where x.id = p_fichaje_id)) end;
+  v_hora timestamptz := case when p_accion = 'ANULAR' then null else p_hora end;
 begin
   if p_clave is null then raise exception 'Falta la clave de la operación'; end if;
   select * into v_quien from public.fn_autor_rol(p_autor);
   select * into v_prev from public.fichaje_correcciones where clave_pedida = p_clave;
   if found then
     if v_prev.pedida_por is distinct from v_quien.autor or v_prev.accion is distinct from p_accion
-       or v_prev.fichaje_id is distinct from p_fichaje_id or v_prev.motivo is distinct from btrim(p_motivo) then
+       or v_prev.fichaje_id is distinct from p_fichaje_id or v_prev.motivo is distinct from btrim(p_motivo)
+       or v_prev.tipo is distinct from v_tipo or v_prev.hora_propuesta is distinct from v_hora then
       raise exception 'La clave % ya se usó con otros datos', p_clave;
     end if;
     return v_prev.id;
@@ -244,8 +249,7 @@ begin
     raise exception 'Ya hay una corrección pendiente de ese fichaje';
   end if;
   insert into public.fichaje_correcciones (usuario_id, accion, fichaje_id, tipo, hora_propuesta, motivo, pedida_por, clave_pedida)
-  values (v_quien.autor, p_accion, p_fichaje_id, case when p_accion = 'ANULAR' then null else coalesce(p_tipo, f.tipo) end,
-          case when p_accion = 'ANULAR' then null else p_hora end, btrim(p_motivo), v_quien.autor, p_clave)
+  values (v_quien.autor, p_accion, p_fichaje_id, v_tipo, v_hora, btrim(p_motivo), v_quien.autor, p_clave)
   returning id into v_id;
   return v_id;
 end $$;
@@ -264,7 +268,8 @@ begin
   select * into v_prev from public.fichaje_correcciones where clave_decision = p_clave;
   if found then
     if v_prev.id is distinct from p_correccion_id or v_prev.decidida_por is distinct from v_quien.autor
-       or (v_prev.estado = 'APROBADA') is distinct from p_aprobar then
+       or (v_prev.estado = 'APROBADA') is distinct from p_aprobar
+       or v_prev.respuesta is distinct from nullif(btrim(p_respuesta), '') then
       raise exception 'La clave % ya se usó con otros datos', p_clave;
     end if;
     return v_prev.id;

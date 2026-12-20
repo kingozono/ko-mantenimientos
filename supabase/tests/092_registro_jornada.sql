@@ -2,7 +2,7 @@
 -- inalterables; correcciones como filas nuevas aprobadas por Administración; cada uno ve lo suyo. Solo personas ficticias.
 begin;
 create extension if not exists pgtap with schema extensions;
-select plan(33);
+select plan(40);
 
 insert into auth.users (id) values ('00000000-0000-0000-0000-0000000092a1'), ('00000000-0000-0000-0000-0000000092a2'),
   ('00000000-0000-0000-0000-0000000092a3'), ('00000000-0000-0000-0000-0000000092a4');
@@ -127,12 +127,27 @@ insert into k select 'c_cambiar', public.fn_fichaje_pedir_correccion('00000000-0
   pg_temp.id('00000000-0000-0000-0000-000000092b02'), null, now() - interval '3 hours', 'Fiché tarde')::text;
 insert into k select 'c_nuevo', public.fn_fichaje_pedir_correccion('00000000-0000-0000-0000-000000092d03', 'NUEVO',
   null, 'FIN_PAUSA', now() - interval '1 minute', 'Se me olvidó')::text;
+-- P1-3 (dictamen del 20/12): un reintento solo vale si trae el mismo contenido; si cambia algo, se rechaza.
+insert into k select 'c_rep', public.fn_fichaje_pedir_correccion('00000000-0000-0000-0000-000000092d02', 'CAMBIAR',
+  pg_temp.id('00000000-0000-0000-0000-000000092b02'), null, now() - interval '3 hours', 'Fiché tarde')::text;
+insert into k values ('c_otra_hora', pg_temp.intentar(format('select public.fn_fichaje_pedir_correccion(%L, %L, %s, null, %L, %L)',
+  '00000000-0000-0000-0000-000000092d02', 'CAMBIAR', pg_temp.id('00000000-0000-0000-0000-000000092b02'), now() - interval '4 hours', 'Fiché tarde')));
+insert into k values ('c_otro_tipo', pg_temp.intentar(format('select public.fn_fichaje_pedir_correccion(%L, %L, null, %L, %L, %L)',
+  '00000000-0000-0000-0000-000000092d03', 'NUEVO', 'PAUSA', now() - interval '1 minute', 'Se me olvidó')));
 insert into k values ('c_sin_motivo', pg_temp.intentar(format('select public.fn_fichaje_pedir_correccion(%L, %L, %s, null, null, %L)',
   '00000000-0000-0000-0000-000000092d04', 'ANULAR', pg_temp.id('00000000-0000-0000-0000-000000092b04'), ' ')));
 insert into k values ('c_aprobar_yo', pg_temp.intentar(format('select public.fn_fichaje_decidir_correccion(%L, %s, true)',
   '00000000-0000-0000-0000-000000092d05', (select v from k where n = 'c_cambiar'))));
 reset role;
 select is((select v from k where n = 'c_sin_motivo'), 'Explica el motivo de la corrección', '21. una corrección sin motivo se rechaza');
+select is((select v from k where n = 'c_rep'), (select v from k where n = 'c_cambiar'),
+  '21b. misma clave y mismo contenido: devuelve la petición original');
+select is((select v from k where n = 'c_otra_hora'), 'La clave 00000000-0000-0000-0000-000000092d02 ya se usó con otros datos',
+  '21c. misma clave con otra hora: se rechaza');
+select is((select v from k where n = 'c_otro_tipo'), 'La clave 00000000-0000-0000-0000-000000092d03 ya se usó con otros datos',
+  '21d. misma clave con otro tipo de fichaje: se rechaza');
+select is((select count(*)::int from public.fichaje_correcciones where usuario_id = '00000000-0000-0000-0000-0000000092a1'), 2,
+  '21e. los reintentos no duplican peticiones');
 select is((select v from k where n = 'c_aprobar_yo'), 'Solo administración decide las correcciones de jornada',
   '22. el técnico no aprueba sus correcciones');
 select is((select count(*)::int from public.v_fichajes_vigentes where usuario_id = '00000000-0000-0000-0000-0000000092a1'
@@ -144,6 +159,10 @@ select public.fn_fichaje_decidir_correccion('00000000-0000-0000-0000-000000092d0
 insert into k values ('rechazo_sin', pg_temp.intentar(format('select public.fn_fichaje_decidir_correccion(%L, %s, false)',
   '00000000-0000-0000-0000-000000092d07', (select v from k where n = 'c_nuevo'))));
 select public.fn_fichaje_decidir_correccion('00000000-0000-0000-0000-000000092d08', (select v from k where n = 'c_nuevo')::bigint, false, 'No consta');
+insert into k select 'd_rep', public.fn_fichaje_decidir_correccion('00000000-0000-0000-0000-000000092d08', (select v from k where n = 'c_nuevo')::bigint, false, 'No consta')::text;
+insert into k values ('d_otra', pg_temp.intentar(format('select public.fn_fichaje_decidir_correccion(%L, %s, false, %L)',
+  '00000000-0000-0000-0000-000000092d08', (select v from k where n = 'c_nuevo'), 'Otro motivo')));
+insert into k select 'd_rep_ap', public.fn_fichaje_decidir_correccion('00000000-0000-0000-0000-000000092d06', (select v from k where n = 'c_cambiar')::bigint, true)::text;
 reset role;
 select is((select count(*)::int from public.v_fichajes_vigentes
            where usuario_id = '00000000-0000-0000-0000-0000000092a1' and tipo = 'ENTRADA'
@@ -154,6 +173,11 @@ select is((select count(*)::int from public.v_fichajes_vigentes
 select is((select count(*)::int from public.fichajes where id = pg_temp.id('00000000-0000-0000-0000-000000092b02')), 1,
   '25. y el fichaje original sigue guardado, sin tocar');
 select is((select v from k where n = 'rechazo_sin'), 'Explica por qué se rechaza', '26. rechazar exige explicar el motivo');
+select is((select v from k where n = 'd_rep'), (select v from k where n = 'c_nuevo'), '26b. misma clave de decisión y mismo contenido: devuelve la original');
+select is((select v from k where n = 'd_otra'), 'La clave 00000000-0000-0000-0000-000000092d08 ya se usó con otros datos',
+  '26c. misma clave de decisión con otra respuesta: se rechaza');
+select is((select count(*)::int from public.fichajes where usuario_id = '00000000-0000-0000-0000-0000000092a1' and origen = 'CORRECCION'), 1,
+  '26d. repetir la aprobación no añade otro fichaje');
 select is((select estado || ' ' || respuesta from public.fichaje_correcciones where id = (select v from k where n = 'c_nuevo')::bigint),
   'RECHAZADA No consta', '27. rechazada, con su respuesta, y no añade ningún fichaje');
 select is((select count(*)::int from public.fichajes where tipo = 'FIN_PAUSA'), 0, '28. (no hay ningún fin de pausa)');

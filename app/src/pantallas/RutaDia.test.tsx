@@ -971,11 +971,11 @@ describe('Hoja de ruta en PDF (#48)', () => {
   it('desde la ruta del día se descarga el PDF con su fecha', async () => {
     const descargas = espiarDescarga()
     montar()
-    await userEvent.click(await screen.findByRole('button', { name: 'Hoja de ruta (PDF)' }))
+    await userEvent.click(await screen.findByRole('button', { name: 'Hoja de ruta para imprimir' }))
     await vi.waitFor(() => expect(descargas).toHaveLength(1))
     expect(descargas[0].nombre).toBe('hoja-de-ruta-2026-12-02.pdf')
     expect(descargas[0].blob.type).toBe('application/pdf')
-    expect(screen.getByRole('button', { name: 'Hoja de ruta (PDF)' })).toBeEnabled()
+    expect(screen.getByRole('button', { name: 'Hoja de ruta para imprimir' })).toBeEnabled()
   })
 
   it('una parada pospuesta en el móvil (aún sin enviar) sale en la hoja como aplazada, al final y sin número, igual que en la pantalla', async () => {
@@ -991,7 +991,7 @@ describe('Hoja de ruta en PDF (#48)', () => {
     await u.click(within(form).getByRole('button', { name: 'Posponer' }))
     await waitFor(async () => expect((await almacen.todas()).map((a) => [a.operacion, a.estado])).toEqual([['parada_posponer', 'PENDIENTE']]))
     expect(await within(paradas()[1]).findByText(/Pospuesta/)).toBeInTheDocument()
-    await u.click(screen.getByRole('button', { name: 'Hoja de ruta (PDF)' }))
+    await u.click(screen.getByRole('button', { name: 'Hoja de ruta para imprimir' }))
     await vi.waitFor(() => expect(descargas).toHaveLength(1))
     const texto = await textoPdf(descargas[0].blob)
     expect(texto).toContain('1.  12:30  Entrega')
@@ -1007,14 +1007,14 @@ describe('Hoja de ruta en PDF (#48)', () => {
     const descargas = espiarDescarga()
     montar({ errorTabla: 'Failed to fetch' })
     await waitFor(() => expect(screen.getByRole('status')).toHaveTextContent('Sin conexión: es la ruta guardada'))
-    await userEvent.click(screen.getByRole('button', { name: 'Hoja de ruta (PDF)' }))
+    await userEvent.click(screen.getByRole('button', { name: 'Hoja de ruta para imprimir' }))
     await vi.waitFor(() => expect(descargas).toHaveLength(1))
   })
 
   it('sin salida ese día no se ofrece', async () => {
     montar({}, '/ruta?fecha=2026-12-10')
     await screen.findByText('No tienes salida para este día.')
-    expect(screen.queryByRole('button', { name: 'Hoja de ruta (PDF)' })).toBeNull()
+    expect(screen.queryByRole('button', { name: 'Hoja de ruta para imprimir' })).toBeNull()
   })
 
   it('móvil del centro (#170): «Llamar al móvil» junto al fijo, o «Llamar» si no hay fijo', async () => {

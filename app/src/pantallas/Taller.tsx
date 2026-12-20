@@ -252,6 +252,7 @@ function ResumenYBotones({ t, extra = null }: { t: TrabajoTaller; extra?: ReactN
   return (
     <>
     <p className="resumen-taller">
+      {t.enCentro && <Insignia tono="info">Trabajo «en el centro»: estos equipos están en el taller</Insignia>}
       {t.porHacer > 0 ? <Insignia tono="aviso">{t.porHacer} por terminar</Insignia> : <Insignia tono="ok">Todo terminado</Insignia>}
       {t.terminados > 0 && <Insignia tono="neutra">{t.terminados === 1 ? "1 terminado" : `${t.terminados} terminados`}, por entregar</Insignia>}
       {extra}
@@ -273,7 +274,7 @@ function ResumenYBotones({ t, extra = null }: { t: TrabajoTaller; extra?: ReactN
         {/* #238: recogidos que ya han llegado, sin esperar al cierre de la salida: se anota en la pantalla del trabajo. */}
         {t.filas.some((f) => f.situacion === 'RECOGIDO') && (
           <Link className="boton secundario" to={`/trabajos/${t.trabajo_id}/recogida`}
-                aria-label={`Recibir en taller trabajo ${t.trabajo_id}`}>Recibir en taller</Link>
+                aria-label={`Dar entrada en el taller trabajo ${t.trabajo_id}`}>Dar entrada en el taller…</Link>
         )}
         {t.terminados > 0 && (
           <Link className="boton" to={`/trabajos/${t.trabajo_id}/entrega`}
@@ -354,7 +355,7 @@ function FilaTallerItem({ cliente, fila: f, trabajo: t, usuarioId, enCurso, rech
             <input type="number" inputMode="numeric" min={1} max={f.cantidad} value={cantidad} onChange={(e) => setCantidad(e.target.value)} />
           </label>
           <div className="botones">
-            <button type="submit" disabled={ocupado}>Terminar</button>
+            <button type="submit" disabled={ocupado}>{`Terminar ${cantidad || '0'} ${Number(cantidad) === 1 ? 'equipo' : 'equipos'}`}</button>
             <button type="button" className="secundario" onClick={() => setModo(null)}>Cancelar</button>
           </div>
         </form>

@@ -1,5 +1,6 @@
 // Equipos recibidos en el taller sin salida (#238): lo que trae el cliente, llega por mensajería o por agencia.
 // Solo lectura. [Rediseño App PC] Movimientos.
+import { nombreTipo, useCatalogoTipos } from '../lib/tiposTrabajo'
 import { useEffect, useMemo, useState } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
 import type { SupabaseClient } from '@supabase/supabase-js'
@@ -17,6 +18,7 @@ const DIAS_POR_DEFECTO = 30
 const plural = (n: number, uno: string, varios: string) => `${n} ${n === 1 ? uno : varios}`
 
 export function Recibidos({ cliente, perfil }: { cliente: SupabaseClient; perfil: Perfil }) {
+  const tipos = useCatalogoTipos(cliente)
   const hoy = hoyEnEspana()
   const [params, setParams] = useSearchParams()
   const desde = params.get('desde') || sumarDias(hoy, -DIAS_POR_DEFECTO)
@@ -107,8 +109,8 @@ export function Recibidos({ cliente, perfil }: { cliente: SupabaseClient; perfil
                         <td data-etiqueta="Trabajo">
                           <span className="valor">
                             {conFicha && Number.isFinite(r.trabajo_id) && r.trabajo_id > 0
-                              ? <Link to={`/trabajos/${r.trabajo_id}`}>{t?.tipo === 'REPARACION' ? 'Reparación' : 'Mantenimiento'} {r.trabajo_id}</Link>
-                              : <>{t?.tipo === 'REPARACION' ? 'Reparación' : 'Mantenimiento'} {r.trabajo_id}</>}
+                              ? <Link to={`/trabajos/${r.trabajo_id}`}>{nombreTipo(t?.tipo, tipos)} {r.trabajo_id}</Link>
+                              : <>{nombreTipo(t?.tipo, tipos)} {r.trabajo_id}</>}
                           </span>
                         </td>
                         <td data-etiqueta="Plan · cliente · centro">

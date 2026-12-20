@@ -126,7 +126,7 @@ export function FichaPlan({ cliente, perfil }: { cliente: SupabaseClient; perfil
                     <td className="acciones-trabajo">
                       {t.estado === 'ABIERTO' && (
                         <span className="botones">
-                          <Link className="boton secundario" to={`/trabajos/${t.trabajo_id}/recogida`}>Recibir en taller</Link>
+                          <Link className="boton secundario" to={`/trabajos/${t.trabajo_id}/recogida`}>Dar entrada en el taller…</Link>
                         </span>
                       )}
                     </td>

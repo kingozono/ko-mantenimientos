@@ -1,6 +1,7 @@
-// «Nuevo trabajo» en el PC (PC-J): Administración y Oficina. Selector de los 13 tipos del catálogo V1.2 (tarjetas en dos
-// columnas por grupos, icono, código y check del elegido) y formulario según el tipo. Hoy abre MTO y REP con plan
-// (fn_trabajo_abrir); los otros 11 se ven y se pueden elegir, pero no se guardan: «pendiente de la base de datos». [C-PC]
+// «Nuevo trabajo» en el PC (PC-J, PC-T): Administración y Oficina. Selector de los tipos del catálogo (trabajo_tipos, leído de
+// la base de datos) y formulario según sus reglas: plan obligatorio, prohibido u opcional; sin plan, cliente y centro; FAB, INT y
+// ALQ sin cliente ni centro. Abre los 13 con fn_trabajo_abrir (190000, p_centro_id). Lo que la base aún no admite (resultado,
+// cierre y pedido de los tipos nuevos) se dice claro y no se simula. [C-PC]
 import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react'
 import { Link, useNavigate, useSearchParams } from 'react-router-dom'
 import type { SupabaseClient } from '@supabase/supabase-js'
@@ -11,8 +12,9 @@ import { IconoTipoTrabajo } from '../componentes/IconoTipoTrabajo'
 import { buscarDestinos, cargarDestinos, type Destino } from '../lib/avisos'
 import { ClaveGuardado, GuardadoPendiente, esRechazoDefinitivo, textoError } from '../lib/escritura'
 import {
-  CANALES_REMOTO, CATALOGO_TIPOS, GRUPOS_TIPOS, TEXTO_PENDIENTE_BD, abrirTrabajo, huellaNuevoTrabajo, leerEquiposPlan, leerPrevistoPlan, textoEquipoNuevo, esYaAbierto, textoYaAbierto, trabajoAbiertoDe, trabajoDeClave, muestraClienteCentro, muestraPlan, tipoDisponible, tipoPorCodigo,
-  validarNuevoTrabajo, type CodigoTipo, type DatosNuevoTrabajo, type EquipoNuevo, type EquiposPlan, type PrevistoPlan,
+  CANALES_REMOTO, GRUPOS_TIPOS, abrirTrabajo, admitePlan, avisosTipo, exigeCentro, exigePlan, huellaNuevoTrabajo, leerCatalogo, leerEquiposPlan,
+  leerPrevistoPlan, planOpcional, sinClienteNiCentro, textoEquipoNuevo, esYaAbierto, textoYaAbierto, trabajoAbiertoDe, trabajoDeClave, tipoPorCodigo,
+  validarNuevoTrabajo, type CodigoTipo, type DatosNuevoTrabajo, type EquipoNuevo, type EquiposPlan, type PrevistoPlan, type TipoTrabajo,
 } from '../lib/nuevoTrabajo'
 
 const ACENTO: Record<string, string> = {
@@ -30,6 +32,12 @@ export function NuevoTrabajo({ cliente, perfil }: { cliente: SupabaseClient; per
   const [destinos, setDestinos] = useState<Destino[] | { error: string } | null>(null)
   const [busca, setBusca] = useState(planInicial ?? '')
   const [plan, setPlan] = useState<Destino | null>(null)
+  /** PC-T: catálogo leído de trabajo_tipos (las reglas de plan y centro no se cablean). */
+  const [catalogo, setCatalogo] = useState<TipoTrabajo[] | { error: string } | null>(null)
+  /** PC-T: en los tipos con plan opcional, abrir sin plan (con cliente y centro). */
+  const [sinPlan, setSinPlan] = useState(pendiente != null && !pendiente.plan_id)
+  /** PC-T: el centro de un trabajo sin plan (una entrada «Centro … sin plan» de los destinos). */
+  const [centroSel, setCentroSel] = useState<Destino | null>(null)
   const [codigo, setCodigo] = useState<CodigoTipo | null>(pendiente?.codigo ?? null)
   const [cantidad, setCantidad] = useState(String(pendiente?.cantidad ?? 1))
   const [descripcion, setDescripcion] = useState(pendiente?.descripcion ?? '')
@@ -53,8 +61,12 @@ export function NuevoTrabajo({ cliente, perfil }: { cliente: SupabaseClient; per
   const [cargandoEquipos, setCargandoEquipos] = useState(false)
   /** La cantidad escrita a mano no se pisa con la del plan. */
   const cantidadTocada = useRef(false)
-  const tipo = tipoPorCodigo(codigo)
-  const disponible = tipoDisponible(codigo)
+  const tipos = Array.isArray(catalogo) ? catalogo : []
+  const tipo = tipoPorCodigo(codigo, tipos)
+  const disponible = tipo?.activo === true
+  /** Cómo se elige el destino según el catálogo: un plan, un centro (sin plan) o nada (sin cliente ni centro). */
+  const modo: 'plan' | 'centro' | 'ninguno' | null = !tipo ? null : sinClienteNiCentro(tipo) ? 'ninguno'
+    : !admitePlan(tipo) ? 'centro' : exigePlan(tipo) ? 'plan' : sinPlan ? 'centro' : 'plan'
   /** R-044 P1-1/P1-2: un envío en curso (síncrono, antes de que React pinte «ocupado») o sin confirmar bloquea todo cambio. */
   const enCurso = useRef(false)
   /** R-044 P2: descarta la lectura tardía del enlace de un intento anterior. */
@@ -71,11 +83,18 @@ export function NuevoTrabajo({ cliente, perfil }: { cliente: SupabaseClient; per
 
   useEffect(() => {
     let vivo = true
+    leerCatalogo(cliente).then((c) => { if (vivo) setCatalogo(c) }).catch((e: Error) => { if (vivo) setCatalogo({ error: e.message }) })
+    return () => { vivo = false }
+  }, [cliente])
+
+  useEffect(() => {
+    let vivo = true
     cargarDestinos(cliente).then((d) => {
       if (!vivo) return
       setDestinos(d)
       // El envío pendiente se repite tal cual; ?plan= solo preselecciona un plan sin baja efectiva (R-044 P2).
       if (pendiente?.plan_id) setPlan(d.find((x) => x.plan_id === pendiente.plan_id) ?? null)
+      else if (pendiente?.centro_id != null) setCentroSel(d.find((x) => x.plan_id == null && x.centro_id === pendiente.centro_id) ?? null)
       else if (planInicial) setPlan(d.find((x) => x.plan_id === planInicial && x.activo !== false) ?? null)
     }).catch((e: Error) => { if (vivo) setDestinos({ error: e.message }) })
     return () => { vivo = false }
@@ -137,15 +156,21 @@ export function NuevoTrabajo({ cliente, perfil }: { cliente: SupabaseClient; per
   }
 
   const encontrados = useMemo(() => (Array.isArray(destinos) ? buscarDestinos(destinos.filter((d) => d.plan_id && d.activo !== false), busca) : []), [destinos, busca])
+  const [buscaCentro, setBuscaCentro] = useState('')
+  const centrosEncontrados = useMemo(() => (Array.isArray(destinos)
+    ? buscarDestinos(destinos.filter((d) => d.plan_id == null && d.centroActivo !== false), buscaCentro) : []), [destinos, buscaCentro])
 
   function elegir(c: CodigoTipo, confirmado = false) {
     if (bloqueado()) { setCambioPendiente(null); return }
-    const t = tipoPorCodigo(c)!
+    const t = tipoPorCodigo(c, tipos)
+    if (!t) return
     // X13: un dato que el tipo nuevo prohíbe no se arrastra; R-038: antes de descartarlo, se pregunta.
-    if (!confirmado && plan && !muestraPlan(t) && codigo !== c) { setCambioPendiente(c); return }
+    if (!confirmado && plan && !admitePlan(t) && codigo !== c) { setCambioPendiente(c); return }
     setCambioPendiente(null)
     setCodigo(c); setError(null); setYaAbierto(null)
-    if (!muestraPlan(t)) setPlan(null)
+    if (!admitePlan(t)) setPlan(null)
+    if (!exigeCentro(t)) setCentroSel(null)
+    if (exigePlan(t)) setSinPlan(false)
   }
 
   /** Salida para un envío pendiente que ya no tiene sentido (p. ej. guardado antes de este arreglo): se olvida la clave. */
@@ -162,15 +187,31 @@ export function NuevoTrabajo({ cliente, perfil }: { cliente: SupabaseClient; per
     setPlan(null); setYaAbierto(null); setError(null)
   }
 
+  /** PC-T: cambiar el centro elegido de un trabajo sin plan. */
+  function cambiarCentro() {
+    if (bloqueado()) return
+    intento.current++
+    setCentroSel(null); setError(null)
+  }
+
+  /** PC-T: con plan o sin plan (cliente y centro), en los tipos que lo permiten. */
+  function elegirSinPlan(si: boolean) {
+    if (bloqueado()) return
+    setSinPlan(si); setError(null); setYaAbierto(null)
+    if (si) setPlan(null); else setCentroSel(null)
+  }
+
   async function guardar(ev: FormEvent) {
     ev.preventDefault()
     if (enCurso.current) return
     setError(null); setYaAbierto(null); setCambioPendiente(null)
     const datos: Partial<DatosNuevoTrabajo> = sinConfirmar && pendiente ? pendiente
-      : { codigo: codigo ?? undefined, plan_id: plan?.plan_id ?? undefined, cantidad: Number(cantidad), descripcion,
+      : { codigo: codigo ?? undefined, plan_id: modo === 'plan' ? plan?.plan_id ?? null : null, cantidad: Number(cantidad), descripcion,
+          ...(modo === 'centro' ? { centro_id: centroSel?.centro_id ?? null } : {}),
           ...(codigo === 'MTO' && equiposPlan && marcados.length ? { equipos: [...marcados].sort((a, b) => a - b) } : {}) }
     if (cargandoEquipos && !(sinConfirmar && pendiente)) return
-    const mal = validarNuevoTrabajo(datos)
+    const regla = tipoPorCodigo(datos.codigo, tipos)
+    const mal = validarNuevoTrabajo(datos, regla)
     if (mal) { setError(mal); return }
     const d = datos as DatosNuevoTrabajo
     let k: string
@@ -187,7 +228,7 @@ export function NuevoTrabajo({ cliente, perfil }: { cliente: SupabaseClient; per
     enCurso.current = true
     setOcupado(true)
     try {
-      const r = await abrirTrabajo(cliente, perfil.id, k, d)
+      const r = await abrirTrabajo(cliente, perfil.id, k, d, regla)
       if (!montado.current) return
       if (!r.error) {
         clave.olvidar()
@@ -208,8 +249,8 @@ export function NuevoTrabajo({ cliente, perfil }: { cliente: SupabaseClient; per
           return
         }
         clave.olvidar(); setSinConfirmar(false)
-        setError(textoYaAbierto(d.codigo))
-        const otro = await trabajoAbiertoDe(cliente, d.plan_id, d.codigo)
+        setError(textoYaAbierto())
+        const otro = d.plan_id ? await trabajoAbiertoDe(cliente, d.plan_id) : null
         if (vigente()) setYaAbierto(otro)
         return
       }
@@ -223,7 +264,7 @@ export function NuevoTrabajo({ cliente, perfil }: { cliente: SupabaseClient; per
 
   return (
     <section className="nuevo-trabajo">
-      <TituloSeccion etiqueta="Trabajos" titulo="Nuevo trabajo" sub="Elige el tipo de trabajo. Hoy se pueden abrir Mantenimiento y Reparación con plan; el resto está pendiente de la base de datos." />
+      <TituloSeccion etiqueta="Trabajos" titulo="Nuevo trabajo" sub="Elige el tipo de trabajo. Cada tipo pide lo que dice el catálogo: plan, o cliente y centro, o nada." />
       {sinConfirmar && (
         <p className="aviso-linea" role="status">
           Hay un trabajo sin confirmar con estos datos (no llegó la respuesta). Pulsa «Comprobar y abrir»: si ya se abrió, no se repetirá.
@@ -233,51 +274,65 @@ export function NuevoTrabajo({ cliente, perfil }: { cliente: SupabaseClient; per
       )}
       {cambioPendiente && (
         <div className="aviso-linea" role="alertdialog" aria-label="Cambiar de tipo">
-          <p>{tipoPorCodigo(cambioPendiente)!.nombre} no lleva plan: se descartará el plan elegido{plan?.plan_id ? ` ${plan.plan_id}` : ''}. ¿Cambiar de tipo?</p>
+          <p>{tipoPorCodigo(cambioPendiente, tipos)?.nombre} no lleva plan: se descartará el plan elegido{plan?.plan_id ? ` ${plan.plan_id}` : ''}. ¿Cambiar de tipo?</p>
           <div className="botones">
             <button type="button" ref={confirmarCambio} disabled={ocupado || sinConfirmar} onClick={() => elegir(cambioPendiente, true)}>Cambiar y descartar el plan</button>
             <button type="button" className="secundario" onClick={() => setCambioPendiente(null)}>Seguir con {tipo?.nombre}</button>
           </div>
         </div>
       )}
-      <div className="tipos-trabajo" aria-label="Tipo de trabajo">
-        {GRUPOS_TIPOS.map((g) => (
+      {catalogo === null && <p className="suave">Cargando los tipos de trabajo…</p>}
+      {catalogo && 'error' in catalogo && (
+        <p className="error" role="alert">No se ha podido leer el catálogo de tipos de trabajo: {catalogo.error}. Sin él no se puede abrir un trabajo.</p>
+      )}
+      {tipos.length > 0 && <div className="tipos-trabajo" aria-label="Tipo de trabajo">
+        {gruposDe(tipos).map((g) => (
           <section key={g} className="grupo-tipos" role="group" aria-label={g}>
             <h2>{g}</h2>
             <div className="tarjetas-tipo">
-              {CATALOGO_TIPOS.filter((t) => t.grupo === g).map((t) => (
-                <button key={t.codigo} type="button" className={`tarjeta-tipo${tipoDisponible(t.codigo) ? '' : ' pendiente'}`}
-                  aria-pressed={codigo === t.codigo} data-codigo={t.codigo} style={{ ['--acento' as string]: ACENTO[g] }}
+              {tipos.filter((t) => t.grupo === g).map((t) => (
+                <button key={t.codigo} type="button" className={`tarjeta-tipo${t.activo ? '' : ' pendiente'}`}
+                  aria-pressed={codigo === t.codigo} data-codigo={t.codigo} style={{ ['--acento' as string]: ACENTO[g] ?? '#596779' }}
                   disabled={sinConfirmar || ocupado} onClick={() => elegir(t.codigo)}>
                   <span className="marco-icono"><IconoTipoTrabajo codigo={t.codigo} /></span>
                   <strong>{t.nombre}</strong>
                   <small className="codigo-tipo">{t.codigo}</small>
-                  {!tipoDisponible(t.codigo) && <small className="nota-pendiente">{TEXTO_PENDIENTE_BD}</small>}
+                  {!t.activo && <small className="nota-pendiente">no habilitado</small>}
                   <span className="check-tipo" aria-hidden="true">✓</span>
                 </button>
               ))}
             </div>
           </section>
         ))}
-      </div>
+      </div>}
 
       {tipo && (
         <form onSubmit={(ev) => void guardar(ev)} aria-label="Nuevo trabajo" className="bloque form-nuevo-trabajo">
           <h2>{tipo.codigo} · {tipo.nombre}</h2>
           <p>{tipo.descripcion}</p>
-          <p className="suave pequeno">Cliente/centro: {tipo.clienteCentro} · Plan: {tipo.plan}</p>
-          {!disponible && (
-            <p className="aviso-linea" role="status">Este tipo aún no se puede abrir: {TEXTO_PENDIENTE_BD}. Los campos se muestran para revisarlos; no se guarda nada.</p>
+          <p className="suave pequeno">{textoReglas(tipo)}</p>
+          {!disponible && <p className="aviso-linea" role="status">Este tipo no está habilitado en el catálogo: no se puede abrir.</p>}
+          {disponible && avisosTipo(tipo, modo === 'plan').length > 0 && (
+            <ul className="aviso-linea avisos-tipo" aria-label="Lo que este tipo aún no hace">
+              {avisosTipo(tipo, modo === 'plan').map((a) => <li key={a}>{a}</li>)}
+            </ul>
           )}
           <fieldset className="sin-marco" disabled={!disponible || sinConfirmar || ocupado}>
-            {muestraPlan(tipo) && (disponible ? (plan ? (
+            {planOpcional(tipo) && (
+              <fieldset className="campo con-o-sin-plan">
+                <legend>¿Con plan?</legend>
+                <label className="casilla"><input type="radio" name="con-plan" checked={!sinPlan} onChange={() => elegirSinPlan(false)} /> Con plan</label>
+                <label className="casilla"><input type="radio" name="con-plan" checked={sinPlan} onChange={() => elegirSinPlan(true)} /> Sin plan: elegir cliente y centro</label>
+              </fieldset>
+            )}
+            {modo === 'plan' && (plan ? (
               <p className="destino-elegido">
                 <span><strong>Plan:</strong> {plan.texto}</span>
                 <button type="button" className="secundario" onClick={cambiarPlan}>Cambiar</button>
               </p>
             ) : (
               <fieldset className="campo">
-                <legend>Plan (obligatorio{tipo.plan !== 'Obligatorio' ? `; sin plan: ${TEXTO_PENDIENTE_BD}` : ''})</legend>
+                <legend>Plan (obligatorio)</legend>
                 <input type="search" aria-label="Buscar plan" value={busca} placeholder="ID del plan, cliente, centro o población"
                   onChange={(e) => setBusca(e.target.value)} autoComplete="off" />
                 {destinos === null ? <p className="suave pequeno">Cargando planes…</p>
@@ -291,14 +346,33 @@ export function NuevoTrabajo({ cliente, perfil }: { cliente: SupabaseClient; per
                     </ul>
                   )}
               </fieldset>
-            )) : (
-              <label className="campo">Plan ({tipo.plan.toLowerCase()})<input placeholder="ID del plan" /></label>
             ))}
-            {muestraClienteCentro(tipo) && !disponible && (
-              <label className="campo">Cliente o centro ({tipo.clienteCentro.toLowerCase()})<input placeholder="Cliente, centro o población" /></label>
-            )}
+            {modo === 'centro' && (centroSel ? (
+              <p className="destino-elegido">
+                <span><strong>Cliente y centro:</strong> {textoCentro(centroSel)}</span>
+                <button type="button" className="secundario" onClick={cambiarCentro}>Cambiar</button>
+              </p>
+            ) : (
+              <fieldset className="campo">
+                <legend>Cliente y centro (obligatorio)</legend>
+                <input type="search" aria-label="Buscar cliente o centro" value={buscaCentro} placeholder="Código, cliente, centro o población"
+                  onChange={(e) => setBuscaCentro(e.target.value)} autoComplete="off" />
+                {destinos === null ? <p className="suave pequeno">Cargando centros…</p>
+                  : 'error' in destinos ? <p className="error">No se han podido leer los centros: {destinos.error}</p>
+                  : buscaCentro.trim() && centrosEncontrados.length === 0 ? <p className="suave pequeno">Ninguno coincide.</p>
+                  : (
+                    <ul className="destinos">
+                      {centrosEncontrados.map((d) => (
+                        <li key={d.centro_id}><button type="button" className="secundario" onClick={() => setCentroSel(d)}>{textoCentro(d)}</button></li>
+                      ))}
+                    </ul>
+                  )}
+              </fieldset>
+            ))}
+            {modo === 'ninguno' && <p className="suave pequeno">Sin cliente ni centro: es un trabajo de la empresa.</p>}
             {tipo.codigo === 'REM' && (
-              <div className="fila-campos campos-remoto">
+              <fieldset className="fila-campos campos-remoto" disabled>
+                <legend className="suave pequeno">Canal, minutos, resultado y tratamiento: aún no se guardan (falta en la base de datos).</legend>
                 <label className="campo">Canal
                   <select>{CANALES_REMOTO.map((c) => <option key={c}>{c}</option>)}</select></label>
                 <label className="campo">Minutos (estimados o reales)<input type="number" min={0} step={1} /></label>
@@ -306,7 +380,7 @@ export function NuevoTrabajo({ cliente, perfil }: { cliente: SupabaseClient; per
                   <select><option>Pendiente</option><option>Resuelto</option><option>Requiere intervención presencial</option></select></label>
                 <label className="campo">Tratamiento económico
                   <select><option value="">Seleccionar</option><option>Con cargo</option><option>Sin cargo</option><option>Pendiente de determinar</option></select></label>
-              </div>
+              </fieldset>
             )}
             {tipo.codigo === 'MTO' && equiposPlan && (
               <>
@@ -376,3 +450,19 @@ function ListaEquipos({ equipos, marcados, marcar }: { equipos: EquipoNuevo[]; m
     </ul>
   )
 }
+
+/** Grupos en el orden en que aparecen en el catálogo (primero los conocidos, por si se añade uno nuevo). */
+function gruposDe(tipos: TipoTrabajo[]): string[] {
+  const vistos = [...new Set(tipos.map((t) => t.grupo))]
+  return [...GRUPOS_TIPOS.filter((g) => vistos.includes(g)), ...vistos.filter((g) => !(GRUPOS_TIPOS as readonly string[]).includes(g))]
+}
+
+/** Las reglas del catálogo, dichas en una línea. */
+function textoReglas(t: TipoTrabajo): string {
+  if (sinClienteNiCentro(t)) return 'Sin plan, sin cliente ni centro.'
+  if (!admitePlan(t)) return 'Sin plan: con cliente y centro.'
+  if (exigePlan(t)) return 'Plan obligatorio.'
+  return 'Con plan o, sin plan, con cliente y centro.'
+}
+
+const textoCentro = (d: Destino) => d.texto.replace(/^Centro (\S+) sin plan · /, '$1 · ')

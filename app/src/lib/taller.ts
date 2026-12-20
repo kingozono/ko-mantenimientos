@@ -29,6 +29,28 @@ export type TrabajoTaller = {
   /** #359 (P1-02): recogidos que ninguna salida en curso va a traer. TRAS_CIERRE: su salida ya se cerró
    *  (llegaron o se anotaron después del cierre). SIN_SALIDA: sin salida. null: nada que confirmar. */
   sinSalida: 'TRAS_CIERRE' | 'SIN_SALIDA' | null
+  /** D-T2 opción C (BD-16): el trabajo dice «en el centro», pero estos equipos están de verdad en el taller (o vienen de camino). */
+  enCentro: boolean
+}
+
+/**
+ * D-T2 = C: en un trabajo «en el centro» la situación NO dice dónde está el equipo (un PARCIAL o un TERMINADO puede estar en el
+ * cliente). Solo cuentan para el taller las filas que de verdad han entrado en él: las marcadas con `recibido_en` por
+ * fn_trabajo_recibir (BD-16, #495) y aún no entregadas. Un RECOGIDO «en el centro» no se muestra: viene de camino y su llegada
+ * no se puede registrar hasta BD-16 (hoy fn_trabajo_recibir rechaza los trabajos del centro), así que no se ofrece «Recibir».
+ * Sin la columna (BD-16 sin aplicar), ningún equipo de un trabajo del centro está en el taller: no se inventa. (R de Codex, #500)
+ */
+export const SITUACIONES_TALLER_CENTRO: Situacion[] = ['EN_TALLER', 'PARCIAL', 'TERMINADO']
+
+/** Filas recibidas en el taller (BD-16). Vacío si la columna aún no existe (42703) o no hay candidatas. */
+async function recibidasEnTaller(cliente: SupabaseClient, ids: number[]): Promise<Set<number>> {
+  if (ids.length === 0) return new Set()
+  const r = await cliente.from('trabajo_equipos').select('id, recibido_en').in('id', ids)
+  if (r.error) {
+    if ((r.error as { code?: string }).code === '42703') return new Set()   // BD-16 sin aplicar: nada de un trabajo del centro ha entrado
+    throw new Error(r.error.message)
+  }
+  return new Set(((r.data ?? []) as { id: number; recibido_en: string | null }[]).filter((f) => f.recibido_en).map((f) => Number(f.id)))
 }
 
 type FilaBD = { id: number; trabajo_id: number; equipo_id: number | null; cantidad: number; situacion: Situacion;
@@ -46,14 +68,20 @@ export async function cargarTaller(cliente: SupabaseClient): Promise<TrabajoTall
     .filter((f) => !f.anulado && SITUACIONES_TALLER.includes(f.situacion))
   const ids = [...new Set(filas.map((f) => f.trabajo_id))]
   if (ids.length === 0) return []
-  // Solo los trabajos que se hacen en el taller: en uno del centro el equipo nunca sale del cliente
-  // (su «terminado» no es una entrega pendiente).
-  const [progreso, enTaller] = await Promise.all([
+  // Los trabajos de taller, enteros. D-T2 = C: de los trabajos «en el centro», solo los equipos que de verdad han entrado en el
+  // taller (recibido_en, BD-16); ver SITUACIONES_TALLER_CENTRO.
+  const [progreso, donde] = await Promise.all([
     cliente.from('v_trabajos_progreso').select('trabajo_id, plan_id, estado, nivel_detalle').in('trabajo_id', ids).then(comprobar),
-    cliente.from('trabajos').select('id, donde_se_hace').in('id', ids).eq('donde_se_hace', 'TALLER').then(comprobar),
+    cliente.from('trabajos').select('id, donde_se_hace').in('id', ids).then(comprobar),
   ]) as [{ trabajo_id: number; plan_id: string | null; estado: string; nivel_detalle: NivelDetalle }[], { id: number; donde_se_hace: string }[]]
-  const taller = new Set((enTaller ?? []).filter((t) => t.donde_se_hace === 'TALLER').map((t) => t.id))
-  const abiertos = (progreso ?? []).filter((p) => p.estado === 'ABIERTO' && taller.has(p.trabajo_id))
+  const dondeDe = new Map((donde ?? []).map((t) => [Number(t.id), t.donde_se_hace]))
+  const enCentro = (id: number) => dondeDe.get(id) === 'CENTRO'
+  const recibidas = await recibidasEnTaller(cliente,
+    filas.filter((f) => enCentro(f.trabajo_id) && SITUACIONES_TALLER_CENTRO.includes(f.situacion)).map((f) => f.id))
+  const vale = (f: FilaBD) => dondeDe.get(f.trabajo_id) === 'TALLER'
+    || (enCentro(f.trabajo_id) && SITUACIONES_TALLER_CENTRO.includes(f.situacion) && recibidas.has(f.id))
+  const conFilas = new Set(filas.filter(vale).map((f) => f.trabajo_id))
+  const abiertos = (progreso ?? []).filter((p) => p.estado === 'ABIERTO' && conFilas.has(p.trabajo_id))
   // #403: un trabajo puede no tener plan. Solo se piden los planes que existen (nunca un `in` con vacíos).
   const planesIds = [...new Set(abiertos.map((p) => p.plan_id).filter((x): x is string => !!x))]
   const planes = planesIds.length === 0 ? [] : comprobar(await cliente.from('planes')
@@ -63,7 +91,7 @@ export async function cargarTaller(cliente: SupabaseClient): Promise<TrabajoTall
   const sinSalida = await recogidosSinSalida(cliente, abiertos.map((p) => p.trabajo_id))
 
   return abiertos.map((p) => {
-    const suyas = filas.filter((f) => f.trabajo_id === p.trabajo_id).map((f): FilaTaller => ({
+    const suyas = filas.filter((f) => f.trabajo_id === p.trabajo_id && vale(f)).map((f): FilaTaller => ({
       id: f.id, trabajo_id: f.trabajo_id, equipo_id: f.equipo_id, cantidad: f.cantidad, situacion: f.situacion,
       actualizado_por: f.actualizado_por, modelo: f.equipos?.modelo ?? null, numero_serie: f.equipos?.numero_serie ?? null,
     }))
@@ -74,6 +102,7 @@ export async function cargarTaller(cliente: SupabaseClient): Promise<TrabajoTall
       porHacer: suyas.filter((f) => POR_HACER.includes(f.situacion)).reduce((n, f) => n + f.cantidad, 0),
       terminados: suyas.filter((f) => f.situacion === 'TERMINADO').reduce((n, f) => n + f.cantidad, 0),
       sinSalida: sinSalida.get(p.trabajo_id) ?? null,
+      enCentro: enCentro(p.trabajo_id),
     }
   })
     // Lo que queda por hacer, primero; después, por plan (los que no tienen plan, al final de su grupo).

@@ -76,7 +76,7 @@ select extensions.alike((select v from r where n = 'admin'), 'ok:%', '1. adminis
 select extensions.alike((select v from r where n = 'oficina'), 'ok:%', '2. oficina abre trabajo sobre cualquier plan');
 select extensions.alike((select v from r where n = 'tec_salida'), 'ok:%', '3. el técnico abre trabajo sobre un plan de su salida');
 select is((select v from r where n = 'reintento'), (select v from r where n = 'tec_salida'), '4. reintento con la misma clave: mismo trabajo, sin error');
-select ok(not has_function_privilege('anon', 'public.fn_trabajo_abrir(uuid,text,text,text,integer,text,bigint[],uuid,text,bigint)', 'execute'),
+select ok(not has_function_privilege('anon', 'public.fn_trabajo_abrir(uuid,text,text,text,integer,text,bigint[],uuid,text,bigint,bigint)', 'execute'),
   '5. anon no puede ejecutarla');
 
 -- Lo que añade esta migración (y lo que ya sellaba la base).

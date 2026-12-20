@@ -1,5 +1,6 @@
 // Pantalla del técnico: ruta del día. Pensada para el móvil y una mano: tarjetas grandes, botones
 // de 48 px abajo de cada tarjeta y lo importante arriba (orden, acción, hora y cliente).
+import { ListosParaEntregar } from '../componentes/ListosParaEntregar'
 import { Fragment, useCallback, useEffect, useRef, useState } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
 import type { SupabaseClient } from '@supabase/supabase-js'
@@ -43,7 +44,9 @@ type Estado =
   | { tipo: 'ok'; de: De; ruta: Ruta; copia: boolean }
   | { tipo: 'error'; de: De; mensaje: string }
 
-export function RutaDia({ cliente, usuarioId, tecnico = '', etiqueta = 'Tu ruta' }: {
+export function RutaDia({ cliente, usuarioId, tecnico = '', etiqueta = 'Tu ruta', listosPropios = true }: {
+  /** Aviso «listo para entregar» (15/12 23:32) en la ruta propia del técnico; no al ver la ruta de otro. */
+  listosPropios?: boolean
   cliente: SupabaseClient; usuarioId: string; tecnico?: string; etiqueta?: string
 }) {
   const [params, setParams] = useSearchParams()
@@ -211,9 +214,8 @@ export function RutaDia({ cliente, usuarioId, tecnico = '', etiqueta = 'Tu ruta'
         <TituloSeccion etiqueta={etiqueta} titulo={`Ruta del ${fechaCorta(fecha)}`} />
         <div className="ruta-acciones">
           {ruta.paradas.length > 0 && (
-            <button className="secundario" onClick={() => sacarHoja(ruta, copia)} disabled={hoja.tipo === 'generando'}
-                    title="PDF para imprimir: paradas, citas y equipos, con huecos para anotar si la app falla">
-              <Icono nombre="documento" />{hoja.tipo === 'generando' ? 'Preparando…' : 'Hoja de ruta (PDF)'}
+            <button className="secundario" onClick={() => sacarHoja(ruta, copia)} disabled={hoja.tipo === 'generando'}>
+              <Icono nombre="documento" />{hoja.tipo === 'generando' ? 'Preparando…' : 'Hoja de ruta para imprimir'}
             </button>
           )}
           {!ordenando && salidasOrdenables(ruta, anotaciones).length > 0 && (
@@ -223,6 +225,7 @@ export function RutaDia({ cliente, usuarioId, tecnico = '', etiqueta = 'Tu ruta'
         </div>
       </div>
       {selector}
+      {listosPropios && <ListosParaEntregar cliente={cliente} oficina={false} />}
       {hoja.tipo === 'error' && <p className="error" role="alert">No se ha podido preparar la hoja de ruta: {hoja.mensaje}</p>}
       {copia && (
         <p className="aviso-linea" role="status">
@@ -309,7 +312,7 @@ export function RutaDia({ cliente, usuarioId, tecnico = '', etiqueta = 'Tu ruta'
                       <>
                         {rechazada && <p className="error pequeno">No se aplicó «Pospuesta»: {rechazada.ultimo_error}</p>}
                         <button type="button" className="secundario" aria-label={`Posponer parada ${i + 1}`}
-                                onClick={() => { setErrorPosponer(null); setPosponiendo(p.id) }}>Posponer</button>
+                                onClick={() => { setErrorPosponer(null); setPosponiendo(p.id) }}>Posponer esta parada</button>
                       </>
                     )
                   })()}

@@ -339,7 +339,7 @@ export function Pedidos({ cliente, perfil }: { cliente: SupabaseClient; perfil: 
           <Link className="boton secundario" to="/vencimientos">Preparar desde vencimientos</Link>
         </div>
       </div>
-      <CargosPorRevisar cliente={cliente} />
+      <CargosPorRevisar cliente={cliente} usuarioId={perfil.id} />
       {datos === null ? <p className="suave">Cargando…</p>
         : 'error' in datos ? <p className="error" role="alert">No se han podido leer los ficheros: {datos.error}</p>
         : (

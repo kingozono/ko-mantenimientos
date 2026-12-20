@@ -18,6 +18,7 @@ begin
 end $$;
 
 drop function public.fn_trabajo_piezas_opciones(bigint);
+drop function public.fn_trabajo_pieza_revisar(uuid, bigint, text, text, uuid, text);
 drop function public.fn_trabajo_pieza_quitar(uuid, bigint, uuid, text);
 drop function public.fn_trabajo_pieza_marcar(uuid, bigint, bigint, integer, uuid, text);
 drop function public.fn_trabajo_piezas_acceso(uuid, text, public.trabajos);

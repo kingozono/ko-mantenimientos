@@ -29,8 +29,10 @@
 -- anotada guarda su situación económica y la oficina la ve en «Cargos por revisar»:
 --   · SIN_CARGO            la cobertura del trabajo la incluye.
 --   · POR_REVISAR          no la incluye (o el trabajo no tiene cobertura): es cargo; la oficina lo pasa al pedido.
---   · PENDIENTE_COBERTURA  el trabajo tiene cobertura, pero el modelo aún no tiene sus coberturas definidas
---                          (`modelos_equipos.cobertura_definida_en`): no se decide si es cargo; nunca se cobra por defecto.
+--   · PENDIENTE_COBERTURA  el trabajo tiene cobertura, pero el modelo aún no tiene sus coberturas revisadas
+--                          (`modelos_equipos.cobertura_definida_en`): no se sabe si es cargo (`cubierta` vacía); nunca se
+--                          cobra por defecto. Cambiar después qué cubre cada modalidad quita la marca de revisadas.
+-- La oficina deja constancia de lo que hizo con cada cargo (`fn_trabajo_pieza_revisar`: en el pedido / no se cobra).
 -- El paso automático al pedido, integrado con el borrador y con una identidad estable por pieza, va en un cambio aparte.
 --
 -- PERMISO NUEVO (R7, aprobado el 20/12 a las 21:04): el técnico escribe en `trabajo_piezas` de SUS trabajos (asignados a
@@ -103,7 +105,7 @@ create or replace function public.fn_modelo_piezas_guardar(p_clave uuid, p_model
                                                 p_autor uuid default null, p_origen text default 'OFICINA')
 returns bigint language plpgsql security definer set search_path = '' as $$
 declare
-  v_prev text; v_quien record; v_antes jsonb; v_despues jsonb;
+  v_prev text; v_quien record; v_antes jsonb; v_despues jsonb; v_cob_cambia boolean; v_revision_anulada boolean;
   v_huella text := md5(jsonb_build_array('modelo_piezas_guardar', p_modelo_id, p_piezas)::text);
 begin
   v_prev := public.fn_dato_reintento(p_clave, 'modelo_piezas_guardar', v_huella);
@@ -158,8 +160,24 @@ begin
                                                'cubre_select', cubre_select) order by orden), '[]')
     into v_despues from public.modelo_piezas where modelo_id = p_modelo_id and baja_en is null;
 
+  -- P1-1 del dictamen del 20/12 (2.ª vuelta): la revisión de coberturas vale para lo que se revisó. Si cambia QUÉ PIEZAS
+  -- hay o QUÉ CUBRE cada modalidad, la marca «coberturas revisadas» se quita y el modelo vuelve a «pendiente de revisar»
+  -- (lo nuevo que se anote queda PENDIENTE_COBERTURA hasta que alguien lo vuelva a revisar). Cambiar solo la cantidad
+  -- habitual o el orden no cambia las condiciones económicas: no la quita.
+  v_cob_cambia := (select coalesce(jsonb_agg(jsonb_build_array(x -> 'articulo_id', x -> 'cubre_total', x -> 'cubre_select')
+                                             order by (x ->> 'articulo_id')::bigint), '[]') from jsonb_array_elements(v_antes) x)
+                  is distinct from
+                  (select coalesce(jsonb_agg(jsonb_build_array(x -> 'articulo_id', x -> 'cubre_total', x -> 'cubre_select')
+                                             order by (x ->> 'articulo_id')::bigint), '[]') from jsonb_array_elements(v_despues) x);
+  if v_cob_cambia then
+    update public.modelos_equipos set cobertura_definida_en = null, cobertura_definida_por = null
+     where id = p_modelo_id and cobertura_definida_en is not null
+    returning true into v_revision_anulada;
+  end if;
+
   perform public.fn_evento_registrar(p_clave, 'modelo_piezas_guardar', 'modelos_equipos', p_modelo_id::text,
-    jsonb_build_object('antes', v_antes, 'despues', v_despues, 'peticion', v_huella), p_origen, v_quien.autor);
+    jsonb_build_object('antes', v_antes, 'despues', v_despues, 'revision_coberturas_anulada', coalesce(v_revision_anulada, false),
+                       'peticion', v_huella), p_origen, v_quien.autor);
   return p_modelo_id;
 end $$;
 
@@ -228,13 +246,22 @@ create table public.trabajo_piezas (
   modelo_pieza_id    bigint not null references public.modelo_piezas (id),   -- la versión del escandallo que se usó
   cantidad           smallint not null default 1 check (cantidad between 1 and 999),
   cobertura          text references public.coberturas (codigo),           -- la del trabajo en ese momento
-  cubierta           boolean not null,
+  cubierta           boolean,                    -- sí / no / vacío = aún no se sabe (P1-3 del dictamen: pendiente)
   cargo              text not null check (cargo in ('SIN_CARGO', 'POR_REVISAR', 'PENDIENTE_COBERTURA')),
   anotado_por        uuid not null references public.usuarios (id),
   anotado_en         timestamptz not null default now(),
   baja_en            timestamptz,
   baja_por           uuid references public.usuarios (id),
-  constraint trabajo_piezas_cubierta check (not cubierta or cargo = 'SIN_CARGO'),
+  -- P1-2 del dictamen del 20/12 (2.ª vuelta): qué hizo la oficina con un cargo por revisar o pendiente, quién y cuándo.
+  revision           text check (revision in ('EN_PEDIDO', 'NO_SE_COBRA')),
+  revision_nota      text,
+  revisada_en        timestamptz,
+  revisada_por       uuid references public.usuarios (id),
+  constraint trabajo_piezas_cubierta check ((cubierta is null) = (cargo = 'PENDIENTE_COBERTURA')
+                                            and (cubierta is null or cubierta = (cargo = 'SIN_CARGO'))),
+  constraint trabajo_piezas_revision check ((revision is null) = (revisada_en is null) and (revision is null) = (revisada_por is null)
+                                            and (revision is null or cargo <> 'SIN_CARGO')
+                                            and (revision is distinct from 'NO_SE_COBRA' or coalesce(btrim(revision_nota), '') <> '')),
   constraint trabajo_piezas_baja check (baja_por is null or baja_en is not null)
 );
 comment on table public.trabajo_piezas is
@@ -299,7 +326,7 @@ begin
   if t.cobertura is null then
     v_cubierta := false; v_cargo := 'POR_REVISAR';                 -- sin cobertura contratada: es cargo
   elsif not exists (select 1 from public.modelos_equipos me where me.id = v_modelo and me.cobertura_definida_en is not null) then
-    v_cubierta := false; v_cargo := 'PENDIENTE_COBERTURA';         -- coberturas del modelo sin definir: no se decide
+    v_cubierta := null; v_cargo := 'PENDIENTE_COBERTURA';          -- coberturas del modelo sin revisar: no se sabe
   else
     v_cubierta := case t.cobertura when 'TOTAL' then mp.cubre_total when 'SELECT' then mp.cubre_select else false end;
     v_cargo := case when v_cubierta then 'SIN_CARGO' else 'POR_REVISAR' end;
@@ -336,6 +363,9 @@ begin
   select * into t from public.trabajos where id = tp.trabajo_id for update;
   if not public.fn_trabajo_piezas_acceso(v_quien.autor, v_quien.rol, t) then raise exception 'Ese trabajo no es tuyo'; end if;
   if t.estado <> 'ABIERTO' then raise exception 'Solo se quitan piezas en trabajos abiertos'; end if;
+  if tp.revision is not null then
+    raise exception 'La oficina ya ha revisado el cargo de esa pieza: pídele que la corrija';
+  end if;
   update public.trabajo_piezas set baja_en = now(), baja_por = v_quien.autor where id = tp.id;
   perform public.fn_evento_registrar(p_clave, 'trabajo_pieza_quitar', 'trabajo_piezas', tp.id::text,
     jsonb_build_object('trabajo_id', t.id, 'trabajo_equipo_id', tp.trabajo_equipo_id, 'articulo_id', tp.articulo_id,
@@ -344,6 +374,42 @@ begin
 end $$;
 revoke all on function public.fn_trabajo_pieza_quitar(uuid, bigint, uuid, text) from public, anon;
 grant execute on function public.fn_trabajo_pieza_quitar(uuid, bigint, uuid, text) to authenticated;
+
+-- P1-2 del dictamen del 20/12 (2.ª vuelta): Oficina o Administración dejan constancia de qué han hecho con un cargo por
+-- revisar o pendiente de cobertura: «ya está en el pedido» o «no se cobra» (con el motivo). Una vez revisado no cambia
+-- ni se puede quitar la pieza: así la lista no invita a pasar el mismo cargo dos veces. No escribe en el pedido.
+create function public.fn_trabajo_pieza_revisar(p_clave uuid, p_trabajo_pieza_id bigint, p_revision text,
+                                                p_nota text default null, p_autor uuid default null,
+                                                p_origen text default 'OFICINA')
+returns bigint language plpgsql security definer set search_path = '' as $$
+declare
+  v_prev text; v_quien record; tp public.trabajo_piezas;
+  v_huella text := md5(jsonb_build_array('trabajo_pieza_revisar', p_trabajo_pieza_id, p_revision, nullif(btrim(p_nota), ''))::text);
+begin
+  v_prev := public.fn_dato_reintento(p_clave, 'trabajo_pieza_revisar', v_huella);
+  if v_prev is not null then return v_prev::bigint; end if;
+  select * into v_quien from public.fn_autor_rol(p_autor);
+  if v_quien.rol is null or v_quien.rol not in ('administracion', 'oficina') then
+    raise exception 'Solo oficina y administración revisan los cargos';
+  end if;
+  if p_revision is null or p_revision not in ('EN_PEDIDO', 'NO_SE_COBRA') then raise exception 'Revisión desconocida'; end if;
+  if p_revision = 'NO_SE_COBRA' and coalesce(btrim(p_nota), '') = '' then raise exception 'Explica por qué no se cobra'; end if;
+  select * into tp from public.trabajo_piezas where id = p_trabajo_pieza_id for update;
+  if not found or tp.baja_en is not null then raise exception 'Esa pieza no está anotada'; end if;
+  if tp.cargo = 'SIN_CARGO' then raise exception 'Esa pieza está cubierta: no hay cargo que revisar'; end if;
+  if tp.revision is not null then raise exception 'Ese cargo ya está revisado'; end if;
+  update public.trabajo_piezas set revision = p_revision, revision_nota = nullif(btrim(p_nota), ''),
+         revisada_en = now(), revisada_por = v_quien.autor
+   where id = tp.id;
+  perform public.fn_evento_registrar(p_clave, 'trabajo_pieza_revisar', 'trabajo_piezas', tp.id::text,
+    jsonb_build_object('trabajo_id', tp.trabajo_id, 'articulo_id', tp.articulo_id, 'cargo', tp.cargo, 'revision', p_revision,
+                       'nota', nullif(btrim(p_nota), ''), 'peticion', v_huella), p_origen, v_quien.autor);
+  return tp.id;
+end $$;
+comment on function public.fn_trabajo_pieza_revisar(uuid, bigint, text, text, uuid, text) is
+  'Oficina o Administración anotan qué hicieron con un cargo por revisar: ya está en el pedido o no se cobra (con motivo).';
+revoke all on function public.fn_trabajo_pieza_revisar(uuid, bigint, text, text, uuid, text) from public, anon;
+grant execute on function public.fn_trabajo_pieza_revisar(uuid, bigint, text, text, uuid, text) to authenticated;
 
 -- Lo que la pantalla necesita para un equipo: las piezas vigentes de su modelo y, además, las ya anotadas aunque hayan
 -- salido del escandallo después (P1 del dictamen del 20/12), con la cobertura que les corresponde y si están anotadas.
@@ -366,7 +432,8 @@ begin
   v_definida := exists (select 1 from public.modelos_equipos me where me.id = v_modelo and me.cobertura_definida_en is not null);
   return query
     select a.id, a.codigo, a.descripcion, coalesce(a.es_servicio, false), mp.cantidad, v_cob,
-           case when v_cob is null or not v_definida then false
+           case when v_cob is null then false                      -- sin cobertura contratada: no está cubierta
+                when not v_definida then null                     -- P1-3: coberturas del modelo sin revisar: no se sabe
                 when v_cob = 'TOTAL' then mp.cubre_total when v_cob = 'SELECT' then mp.cubre_select else false end,
            tp.id, tp.cantidad, tp.cargo, true
     from public.modelo_piezas mp

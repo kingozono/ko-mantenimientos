@@ -1,6 +1,6 @@
 // #545 · Coberturas en el escandallo, cobertura del plan y piezas cambiadas del técnico. Solo datos ficticios.
 import { describe, expect, it } from 'vitest'
-import { fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { clienteFalso } from '../pruebas/clienteFalso'
 import { PiezasCambiadas } from './PiezasCambiadas'
@@ -90,14 +90,64 @@ describe('#545 · Cargos por revisar (Pedidos)', () => {
     const f = clienteFalso({ sesionInicial: true, tablas: { trabajo_piezas: [
       { id: 1, trabajo_id: 13, cantidad: 1, cargo: 'POR_REVISAR', cobertura: 'SELECT', anotado_en: '2026-12-20T10:00:00Z', baja_en: null, articulo: { codigo: '09301002', descripcion: 'Carcasa ficticia', pvp_centimos: 5000 } },
       { id: 2, trabajo_id: 13, cantidad: 1, cargo: 'SIN_CARGO', cobertura: 'SELECT', anotado_en: '2026-12-20T10:00:00Z', baja_en: null, articulo: { codigo: '09301001', descripcion: 'Lámpara ficticia', pvp_centimos: 1 } }] } } as never)
-    render(<MemoryRouter><CargosPorRevisar cliente={f.cliente} /></MemoryRouter>)
+    render(<MemoryRouter><CargosPorRevisar cliente={f.cliente} usuarioId={YO} /></MemoryRouter>)
     expect(await screen.findByText('Carcasa ficticia')).toBeInTheDocument()
     expect(screen.queryByText('Lámpara ficticia')).not.toBeInTheDocument()
     expect(screen.getByRole('link', { name: 'T-00013' })).toHaveAttribute('href', '/pedidos/borradores/13')
   })
 })
 
+describe('#545 · P1 de la 2.ª vuelta del dictamen', () => {
+  it('P1-3: con las coberturas del modelo sin revisar, el técnico no ve «Sería cargo» sino que está pendiente', async () => {
+    const pend = [{ ...OPC[0], cubierta: null }, { ...OPC[1], cubierta: null, anotada_id: null, anotada_cantidad: null, cargo: null }]
+    const f = clienteFalso({ sesionInicial: true, rpc: async () => ({ data: pend, error: null, status: 200 }) } as never)
+    render(<PiezasCambiadas cliente={f.cliente} usuarioId={YO} trabajoEquipoId={5} nombreEquipo="Equipo ficticio" puede />)
+    await userEvent.click(await screen.findByRole('button', { name: /Piezas cambiadas/ }))
+    expect(screen.getAllByText('Cobertura sin revisar: se anota, sin cargo por ahora')).toHaveLength(2)
+    expect(screen.queryByText('Sería cargo')).not.toBeInTheDocument()
+  })
+
+  it('P1-3 y P1-2: en Cargos por revisar, lo pendiente no se presenta como cargo; la oficina marca «ya está en el pedido» o «no se cobra» con motivo, y sale de la lista', async () => {
+    const filas = [
+      { id: 1, trabajo_id: 13, cantidad: 1, cargo: 'POR_REVISAR', cobertura: 'SELECT', anotado_en: '2026-12-20T10:00:00Z', baja_en: null, revision: null, articulo: { codigo: '09301002', descripcion: 'Carcasa ficticia', pvp_centimos: 5000 } },
+      { id: 2, trabajo_id: 13, cantidad: 1, cargo: 'PENDIENTE_COBERTURA', cobertura: 'SELECT', anotado_en: '2026-12-20T09:00:00Z', baja_en: null, revision: null, articulo: { codigo: '09301004', descripcion: 'Interruptor ficticio', pvp_centimos: 400 } },
+      { id: 3, trabajo_id: 14, cantidad: 1, cargo: 'POR_REVISAR', cobertura: null, anotado_en: '2026-12-20T08:00:00Z', baja_en: null, revision: 'EN_PEDIDO', articulo: { codigo: '09301003', descripcion: 'Filtro ficticio', pvp_centimos: null } }]
+    const f = clienteFalso({ sesionInicial: true, tablas: { trabajo_piezas: filas },
+      rpc: async (_fn: string, a: Record<string, unknown>) => { const x = filas.find((r) => r.id === a.p_trabajo_pieza_id)!; x.revision = a.p_revision as string; return { data: x.id, error: null, status: 200 } } } as never)
+    render(<MemoryRouter><CargosPorRevisar cliente={f.cliente} usuarioId={YO} /></MemoryRouter>)
+    const carcasa = await screen.findByRole('row', { name: 'Cargo Carcasa ficticia' })
+    expect(screen.queryByText('Filtro ficticio')).not.toBeInTheDocument()                     // ya revisado: no sale
+    expect(screen.getByRole('row', { name: 'Cargo Interruptor ficticio' })).toHaveTextContent('aún no se sabe si es cargo')
+    await userEvent.click(within(carcasa).getByRole('button', { name: 'Ya está en el pedido' }))
+    await waitFor(() => expect(f.rpc).toHaveBeenCalledWith('fn_trabajo_pieza_revisar', expect.objectContaining({ p_trabajo_pieza_id: 1, p_revision: 'EN_PEDIDO' })))
+    await waitFor(() => expect(screen.queryByText('Carcasa ficticia')).not.toBeInTheDocument())
+    const inter = screen.getByRole('row', { name: 'Cargo Interruptor ficticio' })
+    await userEvent.click(within(inter).getByRole('button', { name: 'No se cobra' }))
+    const confirmar = within(inter).getByRole('button', { name: 'Confirmar' })
+    expect(confirmar).toBeDisabled()
+    await userEvent.type(within(inter).getByRole('textbox', { name: 'Por qué no se cobra' }), 'Garantía ficticia')
+    await userEvent.click(confirmar)
+    await waitFor(() => expect(f.rpc).toHaveBeenCalledWith('fn_trabajo_pieza_revisar', expect.objectContaining({ p_trabajo_pieza_id: 2, p_revision: 'NO_SE_COBRA', p_nota: 'Garantía ficticia' })))
+  })
+})
+
 describe('#545 · Coberturas revisadas en la ficha del modelo', () => {
+  it('P1-1 (2.ª vuelta): si al guardar cambia lo que cubre cada cobertura, la ficha vuelve a «sin revisar» y lo avisa', async () => {
+    const me = [{ id: 7, cobertura_definida_en: '2026-12-20T10:00:00Z' }]
+    const f = clienteFalso({ sesionInicial: true,
+      tablas: { coberturas: [{ codigo: 'TOTAL', nombre: 'Cobertura TOTAL', orden: 1 }, { codigo: 'SELECT', nombre: 'Cobertura SELECT', orden: 2 }], modelos_equipos: me,
+        modelo_piezas: [{ modelo_id: 7, articulo_id: 1, cantidad: 1, orden: 1, cubre_total: true, cubre_select: false, baja_en: null }],
+        articulos: [{ id: 1, codigo: '09301001', descripcion: 'Lámpara ficticia', pvp_centimos: 1, iva_porcentaje: 21, es_servicio: false, vigente: true, familia_codigo: null, familia_nombre: null, unidad: null, origen: 'LIDER' }] },
+      // La base quita la marca de revisadas al cambiar una cobertura (lo comprueba la prueba pgTAP 093).
+      rpc: async () => { me[0].cobertura_definida_en = null as never; return { data: 7, error: null, status: 200 } } } as never)
+    render(<PiezasModelo cliente={f.cliente} usuarioId={YO} modeloId={7} puedeCambiar />)
+    expect(await screen.findByText(/Coberturas revisadas el/)).toBeInTheDocument()
+    await userEvent.click(screen.getByRole('checkbox', { name: 'Lámpara ficticia entra en la Cobertura SELECT' }))
+    await userEvent.click(screen.getByRole('button', { name: 'Guardar' }))
+    expect(await screen.findByText(/hay que volver a revisarlas/)).toBeInTheDocument()
+    expect(screen.getByText(/Coberturas sin revisar/)).toBeInTheDocument()
+  })
+
   it('sin revisar lo dice, y al añadir una pieza viene con TOTAL marcada y SELECT sin marcar', async () => {
     const f = clienteFalso({ sesionInicial: true,
       tablas: { coberturas: [{ codigo: 'TOTAL', nombre: 'Cobertura TOTAL', orden: 1 }], modelos_equipos: [{ id: 7, cobertura_definida_en: null }], modelo_piezas: [],

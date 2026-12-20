@@ -67,7 +67,15 @@ export function PiezasModelo({ cliente, usuarioId, modeloId, puedeCambiar }: {
     setOcupado(true); setError(null); setAviso(null)
     const r = await guardarPiezas(cliente, usuarioId, clave.current.para(JSON.stringify(piezas)), modeloId, piezas)
     setOcupado(false)
-    if (!r.error) { clave.current.olvidar(); setDatos({ ...(datos as Datos), piezas }); setAviso('Guardado.'); return }
+    if (!r.error) {
+      clave.current.olvidar()
+      // P1-1 (2.ª vuelta): si cambió qué cubre cada modalidad, la base quita la marca de «revisadas»: se vuelve a leer.
+      const antes = (datos as Datos).definida
+      const definida = await leerCoberturaDefinida(cliente, modeloId).catch(() => antes)
+      setDatos({ ...(datos as Datos), piezas, definida })
+      setAviso(antes && !definida ? 'Guardado. Al cambiar lo que cubre cada cobertura, hay que volver a revisarlas: hasta entonces lo que anote el técnico queda pendiente.' : 'Guardado.')
+      return
+    }
     if (esRechazoDefinitivo(r)) clave.current.olvidar()
     setError(textoError(r))
   }
@@ -128,7 +136,7 @@ export function PiezasModelo({ cliente, usuarioId, modeloId, puedeCambiar }: {
       {datos.conCobertura && datos.definida !== undefined && (
         <div className={`estado-cobertura${datos.definida ? ' revisada' : ''}`} role="status">
           {datos.definida
-            ? <span>Coberturas revisadas el {new Date(datos.definida).toLocaleDateString('es-ES')}. Las piezas que anote el técnico calculan su cargo.</span>
+            ? <span>Coberturas revisadas el {new Date(datos.definida).toLocaleDateString('es-ES')}. Las piezas que anote el técnico calculan su cargo. Si cambias qué cubre cada cobertura, habrá que volver a revisarlas.</span>
             : <span>Coberturas sin revisar: lo que anote el técnico queda «pendiente de cobertura» y no se cobra.</span>}
           {puedeCambiar && (
             <button type="button" className="boton secundario pequeno" disabled={ocupado || cambiado} title={cambiado ? 'Guarda antes los cambios' : undefined}

@@ -219,7 +219,8 @@ export const guardarCoberturaPlan = (cliente: SupabaseClient, usuarioId: string,
 
 export type OpcionPieza = {
   articulo_id: number; codigo: string; descripcion: string; cantidad_habitual: number; cobertura: CodigoCobertura | null
-  cubierta: boolean; anotada_id: number | null; anotada_cantidad: number | null
+  /** true: la cobertura la incluye · false: no (es cargo) · null: las coberturas del modelo están sin revisar (no se sabe). */
+  cubierta: boolean | null; anotada_id: number | null; anotada_cantidad: number | null
   cargo: 'SIN_CARGO' | 'POR_REVISAR' | 'PENDIENTE_COBERTURA' | null
   /** false: la pieza está anotada pero ya no forma parte del escandallo del modelo. */
   en_escandallo?: boolean
@@ -258,11 +259,17 @@ export type CargoPorRevisar = {
   anotado_en: string; articulo: { codigo: string; descripcion: string; pvp_centimos: number | null } | null
 }
 
-/** Piezas anotadas con cargo que la oficina tiene que pasar al pedido o decidir. null si la base aún no lo admite. */
+/** Piezas anotadas con cargo, o con la cobertura sin revisar, que la oficina todavía no ha tratado. Las ya revisadas
+ *  («ya está en el pedido» o «no se cobra») no salen: así la lista no invita a cobrar dos veces. null si la base aún no lo admite. */
 export async function leerCargosPorRevisar(cliente: SupabaseClient): Promise<CargoPorRevisar[] | null> {
   const { data, error } = await cliente.from('trabajo_piezas')
     .select('id, trabajo_id, cantidad, cargo, cobertura, anotado_en, articulo:articulos(codigo, descripcion, pvp_centimos)')
-    .is('baja_en', null).neq('cargo', 'SIN_CARGO').order('anotado_en', { ascending: false }).limit(200)
+    .is('baja_en', null).is('revision', null).neq('cargo', 'SIN_CARGO').order('anotado_en', { ascending: false }).limit(200)
   if (error) { if (faltaTabla(error)) return null; throw new Error(error.message) }
   return (data ?? []) as unknown as CargoPorRevisar[]
 }
+
+/** P1-2 (2.ª vuelta): la oficina deja constancia de lo que hizo con un cargo. No escribe en el pedido. */
+export const revisarCargo = (cliente: SupabaseClient, usuarioId: string, clave: string, trabajoPiezaId: number,
+  revision: 'EN_PEDIDO' | 'NO_SE_COBRA', nota: string | null) =>
+  rpcComoUsuario(cliente, usuarioId, 'fn_trabajo_pieza_revisar', { p_clave: clave, p_trabajo_pieza_id: trabajoPiezaId, p_revision: revision, p_nota: nota })

@@ -76,7 +76,8 @@ export function PiezasCambiadas({ cliente, usuarioId, trabajoEquipoId, nombreEqu
                 )}
                 {o.anotada_id != null && o.cargo
                   ? <Insignia tono={TEXTO_CARGO[o.cargo].tono}>{TEXTO_CARGO[o.cargo].texto}</Insignia>
-                  : <span className="suave pequeno">{o.cubierta ? 'Cubierta' : 'Sería cargo'}</span>}
+                  : <span className="suave pequeno">{o.cubierta === null ? 'Cobertura sin revisar: se anota, sin cargo por ahora'
+                    : o.cubierta ? 'Cubierta' : 'Sería cargo'}</span>}
               </li>
             ))}
           </ul>

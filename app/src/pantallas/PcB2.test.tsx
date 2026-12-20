@@ -42,7 +42,7 @@ describe('#374 · PC B-2 (oficina y administración)', () => {
       const titulos = [...nav.querySelectorAll('.menu-grupo')].map((e) => e.textContent)
       expect(titulos).toEqual(['Planificar', 'Seguir', 'Facturar', 'Configurar'])
       await userEvent.click(within(nav).getByRole('link', { name: 'Trabajos' }))
-      expect(await screen.findByRole('heading', { name: 'Trabajos abiertos' })).toBeInTheDocument()
+      expect(await screen.findByRole('heading', { name: 'Trabajos', level: 1 })).toBeInTheDocument()
       expect(await screen.findByText(/3 trabajos abiertos/)).toBeInTheDocument()
       expect(within(nav).getByRole('link', { name: 'Trabajos' })).toHaveClass('active')
     })

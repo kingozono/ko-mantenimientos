@@ -38,7 +38,10 @@ export function NuevoTrabajo({ cliente, perfil }: { cliente: SupabaseClient; per
   const [sinPlan, setSinPlan] = useState(pendiente != null && !pendiente.plan_id)
   /** PC-T: el centro de un trabajo sin plan (una entrada «Centro … sin plan» de los destinos). */
   const [centroSel, setCentroSel] = useState<Destino | null>(null)
-  const [codigo, setCodigo] = useState<CodigoTipo | null>(pendiente?.codigo ?? null)
+  // Desde la tarjeta de un tipo en Trabajos (?tipo=INC) se llega con ese tipo ya elegido; un envío pendiente manda sobre él.
+  // Un código que no está en el catálogo leído no elige nada (tipoPorCodigo lo deja en null).
+  const tipoInicial = params.get('tipo')
+  const [codigo, setCodigo] = useState<CodigoTipo | null>(pendiente?.codigo ?? (tipoInicial && /^[A-Z]{3}$/.test(tipoInicial) ? tipoInicial as CodigoTipo : null))
   const [cantidad, setCantidad] = useState(String(pendiente?.cantidad ?? 1))
   const [descripcion, setDescripcion] = useState(pendiente?.descripcion ?? '')
   const [sinConfirmar, setSinConfirmar] = useState(pendiente != null)

@@ -1,5 +1,6 @@
 // Panel de oficina (#49): las cifras clave de `v_panel_oficina` (una fila; la base de datos las calcula
 // y respetan lo que cada perfil puede ver). Cada cifra lleva a la pantalla donde se ve su detalle.
+import { ListosParaEntregar } from '../componentes/ListosParaEntregar'
 import { useCallback, useEffect, useState, type FormEvent } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import type { SupabaseClient } from '@supabase/supabase-js'
@@ -85,6 +86,7 @@ export function Inicio({ cliente }: { cliente: SupabaseClient }) {
       </div>
       {pc && <LocalizarEquipo />}
       {verRutas && <RutasDeHoy cliente={cliente} />}
+      <ListosParaEntregar cliente={cliente} oficina />
       {panel === null ? <p className="suave">Cargando las cifras…</p>
         : 'error' in panel ? <p className="error" role="alert">No se han podido leer las cifras: {panel.error}</p>
         : (

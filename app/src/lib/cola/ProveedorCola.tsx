@@ -68,16 +68,39 @@ type Props = {
 }
 
 export function ProveedorCola({ cliente, usuarioId, almacen: almacenProp, enviar: enviarProp, intervaloMs = 20_000, alCaducarSesion, soloLectura = null, children }: Props) {
+  // #F-14: el envío y la lectura de la cola son asíncronos y su cadena de promesas sobrevive al
+  // desmontaje (al cerrar la app, al cambiar de pantalla o al terminar una prueba). Lo que llegaba
+  // tarde seguía tocando el estado de un componente que ya no existe. En el navegador no se nota;
+  // en las pruebas, si para entonces el entorno ya se ha cerrado, revienta con «window is not
+  // defined» y tumba la ejecución entera aunque todas las pruebas hayan pasado.
+  //
+  // Qué impide esta marca y qué no. Impide lo VISUAL posterior al desmontaje: actualizar el estado
+  // y releer el almacén para pintar. NO impide que termine lo que ya estaba enviándose, ni que su
+  // resultado se guarde: un envío cortado a medias perdería la confirmación del servidor y la
+  // anotación se reenviaría. Así que después de desmontar todavía se guarda el resultado de lo que
+  // estaba en vuelo, y todavía se lee el almacén para el recuento final de ese envío; lo que no
+  // vuelve a ocurrir es la relectura para pintar. El reintento periódico sí se corta: su
+  // `setInterval` se limpia al desmontar.
+  const vivo = useRef(true)
+  useEffect(() => {
+    vivo.current = true
+    return () => { vivo.current = false }
+  }, [])
   const [avisoAlmacen, setAvisoAlmacen] = useState<AvisoAlmacen>(null)
   const almacen = useMemo(() => almacenProp ?? new AlmacenIndexedDB(indexedDB, (a) => {
+    if (!vivo.current) return                           // #F-14
     setAvisoAlmacen(a)
     if (a === null) void releerRef.current?.()          // al desbloquearse, se ve lo guardado
   }), [almacenProp])
   const releerRef = useRef<(() => Promise<void>) | null>(null)
   const enviar = useMemo(() => enviarProp ?? enviarConSupabase(cliente, almacen), [enviarProp, cliente, almacen])
-  const [todas, setTodas] = useState<Anotacion[]>([])
-  const [enviando, setEnviando] = useState(false)
-  const [parada, setParada] = useState<MotivoParada>(null)
+  const [todas, setTodasEstado] = useState<Anotacion[]>([])
+  const [enviando, setEnviandoEstado] = useState(false)
+  const [parada, setParadaEstado] = useState<MotivoParada>(null)
+  // Envoltorios: no se actualiza el estado de una cola ya desmontada.
+  const setTodas = useCallback((v: Anotacion[]) => { if (vivo.current) setTodasEstado(v) }, [])
+  const setEnviando = useCallback((v: boolean) => { if (vivo.current) setEnviandoEstado(v) }, [])
+  const setParada = useCallback((v: MotivoParada) => { if (vivo.current) setParadaEstado(v) }, [])
   const cadena = useRef<Promise<void>>(Promise.resolve())
   const usuarioRef = useRef(usuarioId)
   usuarioRef.current = usuarioId
@@ -86,7 +109,11 @@ export function ProveedorCola({ cliente, usuarioId, almacen: almacenProp, enviar
   // Una sola renovación seguida: si tras renovar el servidor vuelve a decir «caducada», se pide entrar.
   const renovaciones = useRef(0)
 
-  const releer = useCallback(async () => setTodas(await almacen.todas()), [almacen])
+  const releer = useCallback(async () => {
+    if (!vivo.current) return                           // #F-14: desmontada, no hay nada que pintar
+    const l = await almacen.todas()
+    setTodas(l)
+  }, [almacen, setTodas])
   releerRef.current = releer
 
   const enviarAhoraRef = useRef<(() => Promise<void>) | null>(null)

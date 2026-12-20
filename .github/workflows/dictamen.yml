@@ -1,7 +1,22 @@
 # KO-MTO · Estado «dictamen» de cada PR.
-# Lee el comentario `Dictamen sobre <SHA completo>: APROBABLE | NO APROBABLE` (formato de AGENTS.md)
-# y publica el estado `dictamen` sobre el último commit del PR:
-#   success = APROBABLE sobre ese SHA · failure = NO APROBABLE · pending = falta dictamen sobre ese SHA.
+# Lee el dictamen del revisor y publica el estado `dictamen` sobre el último commit del PR:
+#   success = APROBABLE · failure = NO APROBABLE o dictámenes contradictorios · pending = falta.
+#
+# QUÉ CUENTA COMO DICTAMEN (v2, encargo #535):
+#  1. Solo la PRIMERA línea no vacía del comentario. Una línea citada más abajo NO cuenta: antes sí
+#     contaba, y eso permitía que un dictamen citado dentro de otro texto diera el estado por bueno.
+#  2. Un comentario EDITADO no cuenta. Si hay que rectificar, se publica uno nuevo. Así el estado no
+#     puede cambiar sin dejar un comentario nuevo que lo acredite.
+#  3. Si sobre el último commit hay a la vez un APROBABLE y un NO APROBABLE válidos, el estado es
+#     «Dictámenes contradictorios» (failure). NUNCA gana el último: la contradicción la resuelve
+#     administración, no el reloj.
+#  4. Una línea «Dictamen sobre…» escrita por `chatgpt-codex-connector[bot]` ya NO pone el estado en
+#     verde: su revisión automática es apoyo no vinculante (decisión del 20/12/2026). El hueco por el
+#     que su texto podía dar el verde queda cerrado.
+#  5. Preparado y DESACTIVADO el dictamen automático de Codex a partir de su bloque estructurado
+#     `codex-review-state:v1`. Se activa con CODEX_DICTAMINA: 'true' (encargo #536), y la marcha
+#     atrás es volver a 'false'. Mientras esté en 'false', Codex no decide nada.
+#
 # Excepción (administración, 15/12/2026): si el PR solo toca pantallas y textos (RUTAS_SIN_DICTAMEN) y no hay
 # dictamen sobre ese SHA, el estado es success. Un NO APROBABLE sobre ese SHA sigue dando failure, y si el último
 # dictamen del PR (sobre cualquier commit) fue NO APROBABLE, el estado queda pending hasta un dictamen nuevo.
@@ -12,6 +27,8 @@
 # de un tercero no puede dar el estado en verde). Un dictamen descartado o borrado deja de contar al recalcular.
 # Limitación conocida: las cuentas del equipo comparten usuario de GitHub, así que el estado no puede distinguir
 # quién de ellas lo escribió; la independencia del revisor sigue siendo una regla del flujo, no de este estado.
+# Limitación conocida (v2): la regla 2 se puede aplicar a los comentarios, que dicen cuándo se editaron, pero la
+# API de revisiones no publica esa marca; una revisión editada no se puede distinguir y sigue contando.
 name: dictamen
 
 on:
@@ -45,7 +62,13 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           REPO: ${{ github.repository }}
           PR: ${{ github.event.pull_request.number || github.event.issue.number }}
-          AUTORES_DICTAMEN: '["kingozono","chatgpt-codex-connector[bot]"]'
+          # Quién puede publicar un dictamen EN TEXTO. El bot de Codex ya NO está: su revisión automática
+          # es apoyo no vinculante, y si llegara a escribir la línea no debe dar el verde (regla 4).
+          AUTORES_DICTAMEN: '["kingozono"]'
+          # Dictamen automático de Codex a partir de su bloque `codex-review-state:v1`. DESACTIVADO.
+          # Ponerlo en 'true' lo activa (encargo #536); volver a 'false' es la marcha atrás.
+          CODEX_DICTAMINA: 'false'
+          CODEX_BOT: 'chatgpt-codex-connector[bot]'
           # Expresiones regulares (jq). Frontera elegida por administración el 15/12/2026 (16:40): la app (app/src/) y los
           # documentos no necesitan dictamen, SALVO lo de RUTAS_CON_DICTAMEN, que manda: claves, configuración, cliente de
           # Supabase y sesión (con sus pruebas), la cola del móvil y docs/DECISIONES.md. Ampliada por administración el
@@ -59,24 +82,58 @@ jobs:
         run: |
           set -euo pipefail
           HEAD=$(gh api "repos/$REPO/pulls/$PR" -q .head.sha)
+          RAMA=$(gh api "repos/$REPO/pulls/$PR" -q .head.ref)
           # Los textos de los comentarios son datos no fiables: solo pasan por jq, nunca por la shell.
+          # `editado` sale de comparar cuándo se creó y cuándo se actualizó (regla 2). Se ordena por la
+          # fecha de CREACIÓN, no la de actualización: un comentario editado ya no cuenta, así que la de
+          # actualización solo serviría para colar un dictamen viejo por delante de uno nuevo.
           {
-            gh api --paginate "repos/$REPO/issues/$PR/comments" -q '.[] | {t: .updated_at, u: .user.login, b: .body}'
-            gh api --paginate "repos/$REPO/pulls/$PR/reviews" -q '.[] | select((.body // "") != "" and .state != "DISMISSED") | {t: .submitted_at, u: .user.login, b: .body}'
+            gh api --paginate "repos/$REPO/issues/$PR/comments" -q '.[] | {t: .created_at, u: .user.login, b: .body, editado: (.updated_at != .created_at)}'
+            gh api --paginate "repos/$REPO/pulls/$PR/reviews" -q '.[] | select((.body // "") != "" and .state != "DISMISSED") | {t: .submitted_at, u: .user.login, b: .body, editado: false}'
           } | jq -s '.' > textos.json
-          V=$(jq -r --arg head "$HEAD" --argjson autores "$AUTORES_DICTAMEN" '
-            [ .[] | select(.u as $u | $autores | index($u)) | .t as $t | (.b | split("\n")[])
-              | select(test("^Dictamen sobre [0-9a-f]{40}: (NO APROBABLE|APROBABLE)\\s*$"))
-              | { t: $t,
-                  sha: capture("^Dictamen sobre (?<s>[0-9a-f]{40}):").s,
-                  v: (if test(": NO APROBABLE") then "NO APROBABLE" else "APROBABLE" end) } ]
-            | map(select(.sha == $head)) | sort_by(.t) | last // empty | .v' textos.json)
+
+          # Dictámenes EN TEXTO: autor autorizado, sin editar, y en la PRIMERA línea no vacía.
+          jq -c --argjson autores "$AUTORES_DICTAMEN" '
+            [ .[]
+              | select(.u as $u | $autores | index($u))
+              | select(.editado | not)
+              | . as $c
+              | (($c.b | gsub("\r"; "")) | split("\n") | map(select(test("\\S"))) | first // "") as $l
+              | select($l | test("^Dictamen sobre [0-9a-f]{40}: (NO APROBABLE|APROBABLE)\\s*$"))
+              | { t: $c.t,
+                  sha: ($l | capture("^Dictamen sobre (?<s>[0-9a-f]{40}):").s),
+                  v: (if ($l | test(": NO APROBABLE")) then "NO APROBABLE" else "APROBABLE" end),
+                  quien: "conversacion" } ]' textos.json > texto.json
+
+          # Dictamen AUTOMÁTICO de Codex, a partir de su bloque estructurado. Desactivado salvo que
+          # CODEX_DICTAMINA sea 'true'. No dictamina sus propias ramas (`codex/`).
+          if [ "$CODEX_DICTAMINA" = "true" ] && [ "${RAMA#codex/}" = "$RAMA" ]; then
+            jq -c --arg head "$HEAD" --arg bot "$CODEX_BOT" '
+              [ .[]
+                | select(.u == $bot)
+                | . as $c
+                | ($c.b | capture("codex-review-state:v1 (?<j>\\{.*\\})") // empty) as $m
+                | ($m.j | fromjson? // empty) as $e
+                | select($e.code_review.status == "completed")
+                | select($e.code_review.commit_sha == $head)
+                | select($e.code_review.has_any_findings != null)
+                | { t: $c.t, sha: $e.code_review.commit_sha,
+                    v: (if $e.code_review.has_any_findings then "NO APROBABLE" else "APROBABLE" end),
+                    quien: "codex" } ]' textos.json > codex.json
+          else
+            echo '[]' > codex.json
+          fi
+
+          jq -s 'add' texto.json codex.json > dictamenes.json
+
+          # Sobre el ÚLTIMO commit: si hay a la vez APROBABLE y NO APROBABLE, es contradicción y manda
+          # administración; nunca gana el más reciente (regla 3).
+          SOBRE_HEAD=$(jq -r --arg head "$HEAD" '[ .[] | select(.sha == $head) | .v ] | unique
+            | if length == 0 then "ninguno"
+              elif length > 1 then "CONTRADICTORIOS"
+              else .[0] end' dictamenes.json)
           # Último dictamen del PR sobre CUALQUIER commit: un NO APROBABLE anterior no se borra subiendo otro commit.
-          ULTIMO=$(jq -r --argjson autores "$AUTORES_DICTAMEN" '
-            [ .[] | select(.u as $u | $autores | index($u)) | .t as $t | (.b | split("\n")[])
-              | select(test("^Dictamen sobre [0-9a-f]{40}: (NO APROBABLE|APROBABLE)\\s*$"))
-              | { t: $t, v: (if test(": NO APROBABLE") then "NO APROBABLE" else "APROBABLE" end) } ]
-            | sort_by(.t) | last // empty | .v' textos.json)
+          ULTIMO=$(jq -r 'sort_by(.t) | last // empty | .v' dictamenes.json)
           # Decisión de administración del 15/12/2026: un PR que SOLO toca pantallas y textos no necesita dictamen.
           # «Solo pantallas y textos» = todos sus archivos (y el nombre anterior de los renombrados) están bajo
           # RUTAS_SIN_DICTAMEN. Ante la duda (lista vacía, o no coincide con el número de archivos del PR), no.
@@ -88,16 +145,17 @@ jobs:
                 if length == 0 or length != $n then "no"
                 elif all(.[]; (.f | libre) and (.p == "" or (.p | libre))) then "si"
                 else "no" end')
-          case "$V" in
-            "APROBABLE")    STATE=success; DESC="Dictamen APROBABLE sobre el último commit" ;;
-            "NO APROBABLE") STATE=failure; DESC="Dictamen NO APROBABLE sobre el último commit" ;;
-            *)              if [ "$SOLO_PANTALLAS" = "si" ] && [ "$ULTIMO" = "NO APROBABLE" ]; then
-                              STATE=pending; DESC="Hubo un NO APROBABLE: hace falta dictamen sobre el último commit"
-                            elif [ "$SOLO_PANTALLAS" = "si" ]; then
-                              STATE=success; DESC="Solo pantallas y textos: no necesita dictamen"
-                            else
-                              STATE=pending; DESC="Falta el dictamen sobre el último commit"
-                            fi ;;
+          case "$SOBRE_HEAD" in
+            "APROBABLE")       STATE=success; DESC="Dictamen APROBABLE sobre el último commit" ;;
+            "NO APROBABLE")    STATE=failure; DESC="Dictamen NO APROBABLE sobre el último commit" ;;
+            "CONTRADICTORIOS") STATE=failure; DESC="Dictámenes contradictorios sobre el último commit" ;;
+            *)                 if [ "$SOLO_PANTALLAS" = "si" ] && [ "$ULTIMO" = "NO APROBABLE" ]; then
+                                 STATE=pending; DESC="Hubo un NO APROBABLE: hace falta dictamen sobre el último commit"
+                               elif [ "$SOLO_PANTALLAS" = "si" ]; then
+                                 STATE=success; DESC="Solo pantallas y textos: no necesita dictamen"
+                               else
+                                 STATE=pending; DESC="Falta el dictamen sobre el último commit"
+                               fi ;;
           esac
           gh api "repos/$REPO/statuses/$HEAD" -f state="$STATE" -f context=dictamen -f description="$DESC" >/dev/null
-          echo "PR #$PR · commit $HEAD · dictamen: ${V:-ninguno} · estado: $STATE"
+          echo "PR #$PR · commit $HEAD · dictamen: $SOBRE_HEAD · estado: $STATE"

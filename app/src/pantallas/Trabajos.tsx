@@ -3,12 +3,13 @@
 // con otro trabajo abierto, que la vista de equipos no muestra.
 // Rediseño [C-PC]: cada trabajo se identifica por su propio código (T-00009, derivado de su id), no por su plan: el
 // plan es solo una referencia (lleva a su ficha) y un trabajo puede no ser de mantenimiento. Se busca también por código.
+import { nombreTipo, useCatalogoTipos } from '../lib/tiposTrabajo'
 import { useEffect, useMemo, useState } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
 import type { SupabaseClient } from '@supabase/supabase-js'
 import { TituloSeccion } from '../componentes/ui/Seccion'
 import { Insignia } from '../componentes/ui/Piezas'
-import { filtrarTrabajos, leerTrabajosAbiertos, type TrabajoAbierto } from '../lib/paneles'
+import { filtrarTrabajos, leerTrabajosAbiertos, leerTrabajosCerrados, TOPE_CERRADOS, TOPE_CERRADOS_BUSCANDO, type TrabajoAbierto } from '../lib/paneles'
 import { antiguedad, avanceDe, codigoTrabajo, coincideBusqueda } from '../lib/trabajoCodigo'
 import { lineasDondeEstan, porDarEntrada, TEXTO_DONDE_SE_HACE } from '../lib/trabajoEquipos'
 import { textoModalidadSat } from '../lib/modalidadSat'
@@ -17,7 +18,6 @@ import { useSesion } from '../lib/sesion'
 import { AsignarTecnico } from '../componentes/Tecnicos'
 import { leerPredeterminado, leerTecnicosActivos, type Tecnico } from '../lib/tecnicos'
 
-const TIPO: Record<string, string> = { MANTENIMIENTO: 'Mantenimiento', REPARACION: 'Reparación' }
 const fecha = (iso: string) => new Date(iso).toLocaleDateString('es-ES', { day: '2-digit', month: '2-digit', year: 'numeric', timeZone: 'Europe/Madrid' })
 
 /** Qué lleva hecho el trabajo: «1 de 3 terminados», una barra y, si los hay, «2 por entregar». */
@@ -65,22 +65,38 @@ function Equipos({ t }: { t: TrabajoAbierto }) {
 }
 
 export function Trabajos({ cliente }: { cliente: SupabaseClient }) {
+  const tipos = useCatalogoTipos(cliente)
   const [params, setParams] = useSearchParams()
   const { estado: sesion } = useSesion()
   const usuarioId = sesion.tipo === 'dentro' ? sesion.perfil.id : ''
+  const verCerrados = params.get('estado') === 'cerrados'
   const filtro = { tipo: params.get('tipo') ?? '', sinTecnico: params.get('sin_tecnico') === '1', texto: params.get('buscar') ?? '', listos: params.get('listos') === '1' }
   const poner = (k: string, v: string) => {
     const p = new URLSearchParams(params)
     if (v) p.set(k, v); else p.delete(k)
     setParams(p, { replace: true })
   }
+  /** Cambiar de pestaña suelta «listos para cerrar»: ningún trabajo cerrado lo está, y el filtro
+   *  arrastrado dejaba la lista vacía aunque hubiera trabajos que enseñar. */
+  const verPestana = (v: string) => {
+    const p = new URLSearchParams(params)
+    if (v) p.set('estado', v); else p.delete('estado')
+    p.delete('listos')
+    setParams(p, { replace: true })
+  }
   const [estado, setEstado] = useState<TrabajoAbierto[] | { error: string } | null>(null)
   const [recarga, setRecarga] = useState(0)
+  // Con búsqueda se leen más cerrados: el buscador filtra sobre lo leído, y lo que se busca suele ser
+  // antiguo. Depende de si hay texto o no, no del texto, para no releer con cada tecla.
+  const buscando = filtro.texto.trim().length > 0
+  const tope = buscando ? TOPE_CERRADOS_BUSCANDO : TOPE_CERRADOS
   useEffect(() => {
     let vivo = true
-    leerTrabajosAbiertos(cliente).then((l) => vivo && setEstado(l)).catch((e: Error) => vivo && setEstado({ error: e.message }))
+    setEstado(null)
+    const leer = verCerrados ? leerTrabajosCerrados(cliente, buscando ? TOPE_CERRADOS_BUSCANDO : TOPE_CERRADOS) : leerTrabajosAbiertos(cliente)
+    leer.then((l) => vivo && setEstado(l)).catch((e: Error) => vivo && setEstado({ error: e.message }))
     return () => { vivo = false }
-  }, [cliente, recarga])
+  }, [cliente, recarga, verCerrados, buscando])
   // #306: asignar trabajos abiertos sin técnico (solo si la base ya lo admite).
   const [tecnicos, setTecnicos] = useState<Tecnico[] | null>(null)
   useEffect(() => {
@@ -92,32 +108,53 @@ export function Trabajos({ cliente }: { cliente: SupabaseClient }) {
   const lista = Array.isArray(estado) ? estado : []
   // El texto se aplica aquí (código, plan, cliente, centro o técnico); el resto de filtros, los de siempre.
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  const visibles = useMemo(() => filtrarTrabajos(lista, { ...filtro, texto: '' }).filter((t) => coincideBusqueda(t, filtro.texto)),
+  const visibles = useMemo(() => filtrarTrabajos(lista, { ...filtro, texto: '', listos: filtro.listos && !verCerrados })
+      .filter((t) => coincideBusqueda(t, filtro.texto)),
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [estado, filtro.tipo, filtro.sinTecnico, filtro.texto, filtro.listos])
+    [estado, filtro.tipo, filtro.sinTecnico, filtro.texto, filtro.listos, verCerrados])
   // El cierre se ofrece solo cuando la base de datos ya da el dato (#151).
   const hayCierre = lista.some((t) => t.se_puede_cerrar !== undefined)
+  // La lista se ha leído entera hasta el tope: puede haber más cerrados antiguos que no están aquí.
+  const topada = verCerrados && lista.length >= tope
+  // Opciones de «Tipo»: los tipos que hay en la lista, con el nombre del catálogo de la base (regla
+  // de la casa: las listas de opciones no se escriben en el código). Se conserva el tipo ya filtrado
+  // aunque no esté presente, para no perder el valor elegido al cambiar de pestaña.
+  const opcionesTipo = useMemo(() => {
+    const vistos = new Map<string, string>()
+    for (const t of lista) vistos.set(t.tipo, nombreTipo(t.tipo, tipos))
+    if (filtro.tipo && !vistos.has(filtro.tipo)) vistos.set(filtro.tipo, nombreTipo(filtro.tipo, tipos))
+    return [...vistos].sort((a, b) => a[1].localeCompare(b[1], 'es'))
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [estado, tipos, filtro.tipo])
 
   return (
     <section className="trabajos-abiertos">
       <p className="suave"><Link to="/">← Panel</Link></p>
       <div className="titulo-con-accion">
-        <TituloSeccion etiqueta="Trabajos" titulo="Trabajos abiertos" sub="Cada trabajo tiene su propio código; el plan es solo una referencia." />
+        <TituloSeccion etiqueta="Trabajos" titulo={verCerrados ? 'Trabajos cerrados' : 'Trabajos abiertos'}
+          sub={verCerrados
+            ? 'Los últimos cerrados, los más recientes primero.'
+            : 'Cada trabajo tiene su propio código; el plan es solo una referencia.'} />
         <Link className="boton" to="/trabajos/nuevo">Nuevo trabajo</Link>
+      </div>
+      <div className="pestanas" role="tablist" aria-label="Qué trabajos se ven">
+        <button type="button" role="tab" aria-selected={!verCerrados} className={verCerrados ? 'secundario' : ''}
+          onClick={() => verPestana('')}>Abiertos</button>
+        <button type="button" role="tab" aria-selected={verCerrados} className={verCerrados ? '' : 'secundario'}
+          onClick={() => verPestana('cerrados')}>Cerrados</button>
       </div>
       <form className="filtros" onSubmit={(e) => e.preventDefault()} aria-label="Filtros">
         <label>Tipo
           <select value={filtro.tipo} onChange={(e) => poner('tipo', e.target.value)}>
             <option value="">Todos</option>
-            <option value="MANTENIMIENTO">Mantenimiento</option>
-            <option value="REPARACION">Reparación</option>
+            {opcionesTipo.map(([valor, nombre]) => <option key={valor} value={valor}>{nombre}</option>)}
           </select>
         </label>
         <label className="filtro-casilla">
           <input type="checkbox" checked={filtro.sinTecnico} onChange={(e) => poner('sin_tecnico', e.target.checked ? '1' : '')} />
           Solo sin técnico
         </label>
-        {hayCierre && (
+        {hayCierre && !verCerrados && (
           <label className="filtro-casilla">
             <input type="checkbox" checked={filtro.listos} onChange={(e) => poner('listos', e.target.checked ? '1' : '')} />
             Listos para cerrar ({lista.filter((t) => t.se_puede_cerrar === true).length})
@@ -131,17 +168,27 @@ export function Trabajos({ cliente }: { cliente: SupabaseClient }) {
         : 'error' in estado ? <p className="error" role="alert">No se han podido leer los trabajos: {estado.error}</p>
         : (
           <>
-            <p className="suave" aria-live="polite">{visibles.length === lista.length ? `${lista.length} trabajos abiertos` : `${visibles.length} de ${lista.length} trabajos abiertos`}</p>
-            {visibles.length === 0 ? <p>{lista.length === 0 ? 'No hay trabajos abiertos.' : 'Ningún trabajo cumple los filtros.'}</p> : (
+            <p className="suave" aria-live="polite">{visibles.length === lista.length
+              ? `${lista.length} ${verCerrados ? 'trabajos cerrados' : 'trabajos abiertos'}`
+              : `${visibles.length} de ${lista.length} ${verCerrados ? 'trabajos cerrados' : 'trabajos abiertos'}`}</p>
+            {topada && (
+              <p className="aviso-linea" role="status">
+                Solo se han leído los {tope} cerrados más recientes{buscando ? '' : '; al buscar se leen más'}. Puede haber otros
+                más antiguos que no salen aquí ni en la búsqueda.
+              </p>
+            )}
+            {visibles.length === 0 ? <p>{lista.length === 0
+              ? (verCerrados ? 'Todavía no hay ningún trabajo cerrado.' : 'No hay trabajos abiertos.')
+              : 'Ningún trabajo cumple los filtros.'}</p> : (
               <table className="lista trab-lista">
-                <thead><tr><th>Trabajo</th><th>Cliente, centro y plan</th><th>Dónde están los equipos</th><th>Avance</th><th>Técnico</th><th>Abierto</th>{hayCierre && <th><span className="solo-lector">Cerrar</span></th>}</tr></thead>
+                <thead><tr><th>Trabajo</th><th>Cliente, centro y plan</th><th>Dónde están los equipos</th><th>Avance</th><th>Técnico</th><th>{verCerrados ? 'Cerrado' : 'Abierto'}</th>{hayCierre && !verCerrados && <th><span className="solo-lector">Cerrar</span></th>}</tr></thead>
                 <tbody>
                   {visibles.map((t) => (
                     <tr key={t.id}>
                       <td data-etiqueta="Trabajo"><div className="valor">
                         <Link className="trab-codigo mono" to={`/trabajos/${t.id}`} aria-label={`Abrir el trabajo ${codigoTrabajo(t.id)}`}>{codigoTrabajo(t.id)}</Link>
                         <div className="trab-etiquetas">
-                          <Insignia tono={t.tipo === 'MANTENIMIENTO' ? 'info' : 'neutra'}>{TIPO[t.tipo] ?? t.tipo}</Insignia>
+                          <Insignia tono={t.tipo === 'MANTENIMIENTO' ? 'info' : 'neutra'}>{nombreTipo(t.tipo, tipos)}</Insignia>
                           </div>
                         <div className="suave pequeno trab-donde-hace">{TEXTO_DONDE_SE_HACE[t.donde_se_hace]}
                         </div>
@@ -155,12 +202,17 @@ export function Trabajos({ cliente }: { cliente: SupabaseClient }) {
                       <td data-etiqueta="Avance"><div className="valor"><Avance t={t} /></div></td>
                       <td data-etiqueta="Técnico"><div className="valor">{t.tecnico ?? <>
                         <Insignia tono="aviso">Sin técnico</Insignia>
-                        {tecnicos && tecnicos.length > 0 && usuarioId && (
+                        {!verCerrados && tecnicos && tecnicos.length > 0 && usuarioId && (
                           <AsignarTecnico cliente={cliente} usuarioId={usuarioId} trabajoId={t.id} tecnicos={tecnicos} alAsignar={() => setRecarga((n) => n + 1)} />
                         )}
                       </>}</div></td>
-                      <td data-etiqueta="Abierto"><div className="valor">{fecha(t.abierto_en)}<div className="suave pequeno">{antiguedad(t.abierto_en)}</div></div></td>
-                      {hayCierre && (
+                      <td data-etiqueta={verCerrados ? 'Cerrado' : 'Abierto'}><div className="valor">
+                        {verCerrados && !t.cerrado_en ? <span className="suave">—</span> : <>
+                          {fecha(verCerrados ? t.cerrado_en! : t.abierto_en)}
+                          <div className="suave pequeno">{antiguedad(verCerrados ? t.cerrado_en! : t.abierto_en)}</div>
+                        </>}
+                      </div></td>
+                      {hayCierre && !verCerrados && (
                         <td className="acciones-trabajo">
                           {t.equipos && porDarEntrada(t.equipos, t.donde_se_hace) > 0 && <p className="suave pequeno trab-antes-cerrar">Antes hay que dar entrada de los equipos al taller.</p>}
                           <CerrarTrabajo cliente={cliente} usuarioId={usuarioId}

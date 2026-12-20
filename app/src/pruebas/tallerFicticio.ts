@@ -20,8 +20,9 @@ export function tablasTaller() {
       fila(8, 61, 'EN_TALLER', { anulado: true }),                                  // anulada: no
       fila(9, 64, 'EN_TALLER', equipo(907, 'Generador ficticio D', null)),          // trabajo cerrado: no
       fila(10, 62, 'ENTREGADO', equipo(908, 'Generador ficticio B', null)),        // ya entregado: no
-      fila(11, 65, 'TERMINADO', equipo(909, 'Matainsectos ficticio E', null)),     // trabajo en el centro: no
-      fila(12, 65, 'EN_TALLER', equipo(910, 'Matainsectos ficticio E', null)),     // (ni aunque diga «en taller»)
+      fila(11, 65, 'TERMINADO', equipo(909, 'Matainsectos ficticio E', null)),     // trabajo en el centro: terminado allí, no
+      fila(12, 65, 'EN_CLIENTE', equipo(910, 'Matainsectos ficticio E', null)),    // (en el cliente, tampoco; D-T2 = C: si
+                                                                                    // viniera al taller sí saldría, ver Taller.test)
     ] as Record<string, unknown>[],
     v_trabajos_progreso: [
       { trabajo_id: 61, plan_id: '9001-01-01', estado: 'ABIERTO', nivel_detalle: 'IDENTIFICADOS' },

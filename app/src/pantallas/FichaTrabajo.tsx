@@ -1,6 +1,8 @@
 // Ficha de consulta de un trabajo (T-xxxxx): solo lectura. #408 [C-PC]
 // Se abre por el identificador exacto del trabajo, no por el plan. Consultar no ejecuta nada: las pantallas de Recogida,
 // Entrega y Centro quedan como enlaces aparte. Si el trabajo no existe o no se puede ver, el mismo estado neutro.
+import { nombreTipo, useCatalogoTipos } from '../lib/tiposTrabajo'
+import { borradorCorreoListo, esListoParaEntregar } from '../lib/listosEntregar'
 import { useEffect, useState } from 'react'
 import { Link, useParams } from 'react-router-dom'
 import type { SupabaseClient } from '@supabase/supabase-js'
@@ -9,21 +11,25 @@ import { TituloSeccion } from '../componentes/ui/Seccion'
 import { fechaHora, nombreEvento } from '../lib/ficha'
 import { accionesFicha, cargarFichaTrabajo, idDeRuta, lineasEquiposTrabajo, type FichaTrabajo as Ficha } from '../lib/fichaTrabajo'
 import { useSesion } from '../lib/sesion'
+import { TerminarTrabajo } from '../componentes/TerminarTrabajo'
+import { seTerminaAqui } from '../lib/terminarTrabajo'
 import { codigoTrabajo } from '../lib/trabajoCodigo'
 import { TEXTO_DONDE_SE_HACE } from '../lib/trabajoEquipos'
 
 type Carga = { tipo: 'cargando' } | { tipo: 'error'; mensaje: string } | { tipo: 'no' } | { tipo: 'ok'; ficha: Ficha }
 
-const TIPO: Record<string, string> = { MANTENIMIENTO: 'Mantenimiento', REPARACION: 'Reparación' }
 const ESTADO = { ABIERTO: { texto: 'Abierto', tono: 'info' }, CERRADO: { texto: 'Cerrado', tono: 'ok' }, ANULADO: { texto: 'Anulado', tono: 'neutra' } } as const
 const fecha = (iso: string) => new Date(iso).toLocaleDateString('es-ES', { day: '2-digit', month: '2-digit', year: 'numeric', timeZone: 'Europe/Madrid' })
 
 export function FichaTrabajo({ cliente }: { cliente: SupabaseClient }) {
+  const tipos = useCatalogoTipos(cliente)
   const { trabajoId = '' } = useParams()
   const { estado: sesion } = useSesion()
   const rol = sesion.tipo === 'dentro' ? sesion.perfil.rol : ''
   const id = idDeRuta(trabajoId)
   const [carga, setCarga] = useState<Carga>({ tipo: 'cargando' })
+  /** Se vuelve a leer tras terminar el trabajo. */
+  const [vez, setVez] = useState(0)
   useEffect(() => {
     if (id === null) { setCarga({ tipo: 'no' }); return }
     let vivo = true
@@ -32,7 +38,7 @@ export function FichaTrabajo({ cliente }: { cliente: SupabaseClient }) {
       .then((ficha) => vivo && setCarga(ficha ? { tipo: 'ok', ficha } : { tipo: 'no' }))
       .catch((e: Error) => vivo && setCarga({ tipo: 'error', mensaje: e.message }))
     return () => { vivo = false }
-  }, [cliente, id])
+  }, [cliente, id, vez])
 
   const volver = <p className="suave"><Link to="/trabajos">← Trabajos abiertos</Link></p>
   if (carga.tipo === 'cargando') return <section className="ficha-trabajo">{volver}<p className="suave">Cargando…</p></section>
@@ -51,7 +57,7 @@ export function FichaTrabajo({ cliente }: { cliente: SupabaseClient }) {
       <TituloSeccion etiqueta="Trabajo" titulo={<span className="mono">{codigoTrabajo(t.id)}</span>}
         sub={<>{t.cliente || 'Sin cliente asociado'}{t.centro && <> · {t.centro}</>}</>} />
       <div className="trab-etiquetas">
-        <Insignia tono="info">{TIPO[t.tipo] ?? t.tipo}</Insignia>
+        <Insignia tono="info">{nombreTipo(t.tipo, tipos)}</Insignia>
         <Insignia tono={est.tono}>{est.texto}</Insignia>
         {abierto && !t.tecnico && <Insignia tono="aviso">Sin técnico</Insignia>}
       </div>
@@ -70,6 +76,7 @@ export function FichaTrabajo({ cliente }: { cliente: SupabaseClient }) {
       {!equipos ? <p className="suave">No se han podido leer los equipos.</p>
         : equipos.total === 0 ? <p className="suave">Sin equipos contados.</p>
         : <ul className="datos">{lineasEquiposTrabajo(equipos, t.donde_se_hace).map((l) => <li key={l}>{l}</li>)}</ul>}
+      {esListoParaEntregar(equipos, t) && equipos && <CorreoListo t={t} equipos={equipos.terminados} />}
 
       <h2>Acciones</h2>
       {!abierto ? <p className="suave">Trabajo {est.texto.toLowerCase()}: solo consulta.</p>
@@ -84,6 +91,11 @@ export function FichaTrabajo({ cliente }: { cliente: SupabaseClient }) {
           </>
         )}
 
+      {abierto && seTerminaAqui(t.tipo) && sesion.tipo === 'dentro' && (
+        <TerminarTrabajo cliente={cliente} usuarioId={sesion.perfil.id} trabajoId={t.id} tipo={t.tipo} centroId={t.centro_id}
+          marcaCargo={rol !== 'tecnico'} alTerminar={() => setVez((n) => n + 1)} />
+      )}
+
       <h2>Cronología</h2>
       {!eventos ? <p className="suave">No se ha podido leer la cronología.</p>
         : eventos.length === 0 ? <p className="suave">Sin eventos.</p> : (
@@ -97,5 +109,35 @@ export function FichaTrabajo({ cliente }: { cliente: SupabaseClient }) {
           </ul>
         )}
     </section>
+  )
+}
+
+/** Listo para entregar (15/12 23:32): borrador de correo para el cliente, SIN PRECIOS, para copiar. La app no lo envía. */
+function CorreoListo({ t, equipos }: { t: { id: number; plan_id: string | null; cliente: string; centro: string }; equipos: number }) {
+  const [abierto, setAbierto] = useState(false)
+  const [copia, setCopia] = useState<'ok' | 'error' | null>(null)
+  const b = borradorCorreoListo({ trabajo_id: t.id, plan_id: t.plan_id, cliente: t.cliente || null, centro: t.centro || null, equipos })
+  async function copiar() {
+    try {
+      await navigator.clipboard.writeText(`Asunto: ${b.asunto}\n\n${b.cuerpo}`)
+      setCopia('ok')
+    } catch { setCopia('error') }
+  }
+  return (
+    <div className="bloque correo-listo">
+      <p className="aviso-linea" role="status"><strong>Listo para entregar:</strong> todos sus equipos están terminados.</p>
+      {!abierto ? <button type="button" className="secundario" onClick={() => setAbierto(true)}>Preparar correo para el cliente</button> : (
+        <>
+          <p className="suave pequeno">Borrador sin precios. La app no envía el correo: cópialo y envíalo desde tu correo.</p>
+          <label className="campo">Asunto<input readOnly value={b.asunto} /></label>
+          <label className="campo">Texto<textarea readOnly rows={10} value={b.cuerpo} /></label>
+          <div className="botones">
+            <button type="button" onClick={() => void copiar()}>Copiar</button>
+            {copia === 'ok' && <span role="status">Copiado.</span>}
+            {copia === 'error' && <span role="alert">No se ha podido copiar: selecciónalo y cópialo a mano.</span>}
+          </div>
+        </>
+      )}
+    </div>
   )
 }

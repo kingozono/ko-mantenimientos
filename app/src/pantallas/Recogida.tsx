@@ -504,7 +504,7 @@ function PantallaRecogida({ cliente, trabajoId, usuarioId, soloRecibir = false }
                 </>
               )}
               <div className="botones">
-                <button type="submit" className="boton-grande secundario" disabled={ocupado || faltaFila || (!modelo.trim() && !yaConocido) || 'error' in serieFinal}>Anotar equipo</button>
+                <button type="submit" className="boton-grande secundario" disabled={ocupado || faltaFila || (!modelo.trim() && !yaConocido) || 'error' in serieFinal}>Añadir un equipo a la recogida</button>
               </div>
             </form>
           </>
@@ -576,10 +576,10 @@ function RecibirEnTallerAnterior({ nombre, bloque, recogido, desactivado, alReci
   const [notas, setNotas] = useState('')
   if (!abierto) {
     return <button type="button" className="secundario" disabled={desactivado} onClick={() => setAbierto(true)}
-                   aria-label={`Recibir en taller: ${nombre}`}>Recibir en taller</button>
+                   aria-label={`Dar entrada en el taller: ${nombre}`}>Dar entrada en el taller…</button>
   }
   return (
-    <form className="form-recibir" aria-label={`Recibir en taller: ${nombre}`}
+    <form className="form-recibir" aria-label={`Dar entrada en el taller: ${nombre}`}
           onSubmit={(e) => { e.preventDefault(); void alRecibir(como, notas).then(() => setAbierto(false)) }}>
       <fieldset className="campo">
         <legend>¿Cómo ha llegado?</legend>
@@ -594,7 +594,7 @@ function RecibirEnTallerAnterior({ nombre, bloque, recogido, desactivado, alReci
         <p className="suave pequeno">Se reciben los {bloque} a la vez. Si solo llega una parte, identifica antes los que llegan y recíbelos uno a uno.</p>
       )}
       <div className="botones">
-        <button type="submit" className="boton-grande" disabled={desactivado}>Recibir en taller</button>
+        <button type="submit" className="boton-grande" disabled={desactivado}>Dar entrada en el taller…</button>
         <button type="button" className="secundario" onClick={() => setAbierto(false)}>Cancelar</button>
       </div>
     </form>
@@ -618,10 +618,10 @@ function RecibirEnTaller({ nombre, bloque, desactivado, alRecibir }: {
     : cantidadMal ? `La cantidad tiene que estar entre 1 y ${bloque}.` : null
   if (!abierto) {
     return <button type="button" className="secundario" disabled={desactivado} onClick={() => setAbierto(true)}
-                   aria-label={`Recibir en taller: ${nombre}`}>Recibir en taller</button>
+                   aria-label={`Dar entrada en el taller: ${nombre}`}>Dar entrada en el taller…</button>
   }
   return (
-    <form className="form-recibir" aria-label={`Recibir en taller: ${nombre}`}
+    <form className="form-recibir" aria-label={`Dar entrada en el taller: ${nombre}`}
           onSubmit={(e) => { e.preventDefault(); if (falta || !origen) return; void alRecibir(origen, bloque != null && n! < bloque ? n : null, notas.trim()).then(() => setAbierto(false)) }}>
       <fieldset className="campo">
         <legend>¿Cómo ha llegado?</legend>
@@ -639,7 +639,7 @@ function RecibirEnTaller({ nombre, bloque, desactivado, alRecibir }: {
       </label>
       {origen && falta && <p className="suave pequeno" role="status">{falta}</p>}
       <div className="botones">
-        <button type="submit" className="boton-grande" disabled={desactivado || !!falta}>Recibir en taller</button>
+        <button type="submit" className="boton-grande" disabled={desactivado || !!falta}>Dar entrada en el taller…</button>
         <button type="button" className="secundario" onClick={() => setAbierto(false)}>Cancelar</button>
       </div>
     </form>

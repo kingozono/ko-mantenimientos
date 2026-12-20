@@ -37,11 +37,19 @@ export function consultaFalsa(filas: Fila[], error: string | { message: string; 
     gte: (c: string, v: unknown) => filtro((f) => String(valor(f, c)) >= String(v)),
     lte: (c: string, v: unknown) => filtro((f) => String(valor(f, c)) <= String(v)),
     is: (c: string, v: unknown) => filtro((f) => (valor(f, c) ?? null) === v),
-    order: (c: string, o: { ascending?: boolean } = {}) => {
+    // Como Postgres: los nulos van al final al ordenar hacia delante y al principio hacia atrás,
+    // salvo que `nullsFirst` diga otra cosa. Sin esto, una prueba no ve el orden real de la base.
+    order: (c: string, o: { ascending?: boolean; nullsFirst?: boolean } = {}) => {
       const asc = o.ascending ?? true
+      const nulosPrimero = o.nullsFirst ?? !asc
       pasos.push((l) => [...l].sort((a, b) => {
-        const x = valor(a, c) as string | number, y = valor(b, c) as string | number
-        return (x < y ? -1 : x > y ? 1 : 0) * (asc ? 1 : -1)
+        const x = valor(a, c) ?? null, y = valor(b, c) ?? null
+        if (x === null || y === null) {
+          if (x === null && y === null) return 0
+          return (x === null ? -1 : 1) * (nulosPrimero ? 1 : -1)
+        }
+        const xx = x as string | number, yy = y as string | number
+        return (xx < yy ? -1 : xx > yy ? 1 : 0) * (asc ? 1 : -1)
       }))
       return q
     },

@@ -22,7 +22,8 @@ describe('Accesos rápidos del PC (P2-1 de #435)', () => {
   it.each([
     ['/avisos', tablasAvisos(), 'Avisos'],
     ['/equipos', tablasPaneles(), 'Equipos'],
-    ['/salidas/nueva', tablasPaneles(), 'Salidas'],
+    // Encargo 1 de la estructura: en el PC, Salidas es una pestaña de «Rutas», que es la que se marca.
+    ['/salidas/nueva', tablasPaneles(), 'Rutas'],
   ])('en %s ningún acceso rápido sale activo y en el menú solo se marca la sección', async (ruta, tablas, seccion) => {
     montar(ruta, tablas as Record<string, unknown[]>)
     const rapidas = await screen.findByRole('group', { name: 'Accesos rápidos' })

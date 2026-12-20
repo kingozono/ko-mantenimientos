@@ -12,8 +12,12 @@ export type ContextoRuta = { cliente: SupabaseClient; perfil: Perfil }
 /** 'campo': técnico y administración (trabajo de campo, ver haceDeTecnico). */
 export type ParaQuien = 'oficina' | 'tecnico' | 'no_tecnico' | 'todos' | 'campo' | 'campo_o_oficina_pc'
 
-/** #374 (PC B-2): apartados del menú lateral del PC, en este orden. */
-export type GrupoMenu = 'planificacion' | 'operativa' | 'administracion'
+/** Apartados del menú lateral del PC, en este orden (encargo 1 de la estructura, 16/12/2026). */
+export type GrupoMenu = 'planificar' | 'seguir' | 'facturar' | 'configurar'
+
+/** Dónde sale el enlace: 'pc' solo en el menú lateral de la oficina en el PC; 'movil' solo fuera de él (móvil o barra
+ *  del técnico). Sin `donde`, en los dos. Solo decide si se ve el enlace: la ruta sigue respondiendo en los dos. */
+export type DondeMenu = 'pc' | 'movil'
 
 export type RutaPantalla = {
   /** Ruta relativa a la raíz, sin barra inicial. '' es la de inicio (ruta índice). */
@@ -26,5 +30,10 @@ export type RutaPantalla = {
     ayuda?: string
     /** #374 (PC B-2): apartado del menú lateral del PC. Sin grupo, arriba (Inicio). En el móvil no se ve. */
     grupo?: GrupoMenu
+    donde?: DondeMenu
+    /** Texto en el menú lateral del PC, si es distinto (p. ej. «Rutas» en el PC y «Ruta del día» en el móvil). */
+    textoPc?: string
+    /** Otras direcciones (prefijos) en las que este enlace sale marcado: p. ej. «Rutas» también en /salidas. */
+    activaTambien?: string[]
   }
 }

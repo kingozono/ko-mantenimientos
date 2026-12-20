@@ -36,15 +36,15 @@ describe('#374 · PC B-2 (oficina y administración)', () => {
   afterEach(() => { vi.unstubAllGlobals() })
 
   for (const rol of ROLES) {
-    it(`${rol} · recorrido 1: «Trabajos abiertos» desde el menú (Operativa) abre la lista de siempre`, async () => {
+    it(`${rol} · recorrido 1: «Trabajos» desde el menú (Seguir) abre la lista de siempre`, async () => {
       montar('/', rol)
       const nav = await menu()
       const titulos = [...nav.querySelectorAll('.menu-grupo')].map((e) => e.textContent)
-      expect(titulos).toEqual(['Planificación', 'Operativa', 'Administración'])
-      await userEvent.click(within(nav).getByRole('link', { name: 'Trabajos abiertos' }))
+      expect(titulos).toEqual(['Planificar', 'Seguir', 'Facturar', 'Configurar'])
+      await userEvent.click(within(nav).getByRole('link', { name: 'Trabajos' }))
       expect(await screen.findByRole('heading', { name: 'Trabajos abiertos' })).toBeInTheDocument()
       expect(await screen.findByText(/3 trabajos abiertos/)).toBeInTheDocument()
-      expect(within(nav).getByRole('link', { name: 'Trabajos abiertos' })).toHaveClass('active')
+      expect(within(nav).getByRole('link', { name: 'Trabajos' })).toHaveClass('active')
     })
 
     it(`${rol} · recorrido 2: localizar un equipo por pegatina y por nº de serie desde el panel`, async () => {
@@ -71,7 +71,9 @@ describe('#374 · PC B-2 (oficina y administración)', () => {
 
   it('oficina · recorrido 3: Taller (tablero) → Por entregar → entrega del trabajo', async () => {
     montar('/', 'oficina')
-    await userEvent.click(within(await menu()).getByRole('link', { name: 'Taller' }))
+    // Encargo 1 de la estructura: en el PC, Taller es una pestaña de Trabajos.
+    await userEvent.click(within(await menu()).getByRole('link', { name: 'Trabajos' }))
+    await userEvent.click(await screen.findByRole('tab', { name: 'Taller' }))
     expect(await screen.findByRole('heading', { name: 'Taller' })).toBeInTheDocument()
     const tablero = await screen.findByRole('group', { name: 'Tablero del taller' })
     expect(within(tablero).getAllByRole('heading', { level: 2 }).map((h) => h.textContent?.replace(/\d+$/, '').trim()))
@@ -86,7 +88,8 @@ describe('#374 · PC B-2 (oficina y administración)', () => {
 
   it('administración · recorrido 3: Taller → Tablero → Por entregar → entrega; su vista de trabajo sigue ahí', async () => {
     montar('/', 'administracion')
-    await userEvent.click(within(await menu()).getByRole('link', { name: 'Taller' }))
+    await userEvent.click(within(await menu()).getByRole('link', { name: 'Trabajos' }))
+    await userEvent.click(await screen.findByRole('tab', { name: 'Taller' }))
     const vistas = await screen.findByRole('group', { name: 'Vista del taller' })
     expect(within(vistas).getByRole('link', { name: 'Trabajo' })).toHaveAttribute('aria-current', 'page')
     await userEvent.click(within(vistas).getByRole('link', { name: 'Tablero' }))
@@ -127,7 +130,9 @@ describe('#374 · cambio de anchura (matchMedia simulado)', () => {
         expect(await screen.findByRole('heading', { name: 'Taller' })).toBeInTheDocument()
         expect(tablero()).toBeNull()
       }
-      expect(enlace()).toBeInTheDocument()
+      // Encargo 1: en el PC de la oficina y de administración, Taller no está en el menú (es una pestaña de Trabajos);
+      // el técnico lo conserva en su barra.
+      if (rol === 'tecnico') expect(enlace()).toBeInTheDocument(); else expect(enlace()).toBeNull()
       cambiar(false)
       expect(tablero()).toBeNull()
       expect(vistas()).toBeNull()
@@ -140,7 +145,7 @@ describe('#374 · cambio de anchura (matchMedia simulado)', () => {
         expect(screen.getByRole('heading', { name: 'Taller' })).toBeInTheDocument()
       }
       cambiar(true)
-      expect(enlace()).toBeInTheDocument()
+      if (rol === 'tecnico') expect(enlace()).toBeInTheDocument(); else expect(enlace()).toBeNull()
       if (rol !== 'tecnico') {
         expect(await screen.findByRole('group', { name: 'Tablero del taller' })).toBeInTheDocument()
         expect(screen.getByRole('button', { name: /^Por entregar/ })).toHaveAttribute('aria-pressed', 'true')

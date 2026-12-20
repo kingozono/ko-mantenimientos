@@ -19,6 +19,8 @@ const TRAZOS_MENU = {
   revision: ['M10.3 3.9L1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0z', 'M12 9v4', 'M12 17h.01'],
   datos: ['M3 5a9 3 0 1 0 18 0a9 3 0 1 0-18 0', 'M3 5v14a9 3 0 0 0 18 0V5', 'M3 12a9 3 0 0 0 18 0'],
   enviado: ['M4 14.9A7 7 0 1 1 15.7 8h1.8a4.5 4.5 0 0 1 2.5 8.2', 'M12 12v9', 'M16 16l-4-4-4 4'],
+  // «Más» (barra del técnico en el móvil, maqueta MovilMas del 20/12): tres puntos.
+  mas: ['M3.5 12a1.5 1.5 0 1 0 3 0a1.5 1.5 0 1 0-3 0', 'M10.5 12a1.5 1.5 0 1 0 3 0a1.5 1.5 0 1 0-3 0', 'M17.5 12a1.5 1.5 0 1 0 3 0a1.5 1.5 0 1 0-3 0'],
 } as const
 
 export type NombreIconoMenu = keyof typeof TRAZOS_MENU

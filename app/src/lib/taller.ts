@@ -51,7 +51,7 @@ export type TrabajoTaller = {
 export const SITUACIONES_TALLER_CENTRO: Situacion[] = ['EN_TALLER', 'PARCIAL', 'TERMINADO']
 
 /** Filas recibidas en el taller (BD-16). Vacío si la columna aún no existe (42703) o no hay candidatas. */
-async function recibidasEnTaller(cliente: SupabaseClient, ids: number[]): Promise<Set<number>> {
+export async function recibidasEnTaller(cliente: SupabaseClient, ids: number[]): Promise<Set<number>> {
   if (ids.length === 0) return new Set()
   const r = await cliente.from('trabajo_equipos').select('id, recibido_en').in('id', ids)
   if (r.error) {

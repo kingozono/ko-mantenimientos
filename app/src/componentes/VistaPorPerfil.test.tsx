@@ -27,7 +27,7 @@ describe('Vista por perfil (#252)', () => {
     expect(menu()).toContain('Taller')
 
     await userEvent.selectOptions(selector, 'tecnico')
-    expect(menu()).toEqual(['Ruta del día', 'Taller', 'Mis trabajos', 'Equipos', 'Materiales y cargos', 'Enviado'])
+    expect(menu()).toEqual(['Ruta', 'Trabajos', 'Más'])      // 20/12: barra del técnico en el móvil; lo demás, en «Más»
     expect(screen.getByRole('status')).toHaveTextContent('Estás viendo la app como Técnico: solo lectura')
     expect(screen.getByText(/Persona ficticia · Administrador/)).toBeInTheDocument()     // el rol real no cambia
 
@@ -126,10 +126,10 @@ describe('franja de la vista prestada (#266)', () => {
     const cabecera = navegacion.closest('header')!
     expect(franja.nextElementSibling).toBe(cabecera)
     expect(cabecera).toContainElement(selector)
-    const enlaceTaller = within(navegacion).getByRole('link', { name: 'Taller' })
-    expect(enlaceTaller).toBeVisible()
-    await userEvent.click(enlaceTaller)
-    expect(enlaceTaller).toHaveAttribute('aria-current', 'page')
+    const enlaceTrabajos = within(navegacion).getByRole('link', { name: 'Trabajos' })
+    expect(enlaceTrabajos).toBeVisible()
+    await userEvent.click(enlaceTrabajos)
+    expect(enlaceTrabajos).toHaveAttribute('aria-current', 'page')
 
     // jsdom no maqueta: protege la condición que permite a la franja crecer en vez de superponerse.
     const { readFileSync } = await import('node:fs')

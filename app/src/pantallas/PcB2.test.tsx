@@ -143,6 +143,11 @@ describe('#374 · cambio de anchura (matchMedia simulado)', () => {
       if (rol === 'oficina') {
         expect(enlace()).toBeNull()
         expect(screen.getByRole('heading', { name: 'Solo para el técnico' })).toBeInTheDocument()
+      } else if (rol === 'tecnico') {
+        // 20/12: en el móvil, el técnico llega al Taller desde «Más» (Ruta · Trabajos · Más), que sale marcada.
+        expect(enlace()).toBeNull()
+        expect(within(nav).getByRole('link', { name: 'Más' })).toHaveClass('active')
+        expect(screen.getByRole('heading', { name: 'Taller' })).toBeInTheDocument()
       } else {
         expect(enlace()).toBeInTheDocument()
         expect(screen.getByRole('heading', { name: 'Taller' })).toBeInTheDocument()

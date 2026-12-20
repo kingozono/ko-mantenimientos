@@ -32,11 +32,17 @@ export function PiezasCambiadas({ cliente, usuarioId, trabajoEquipoId, nombreEqu
 
   const ultima = useRef<typeof opciones>(undefined)
   useEffect(() => { ultima.current = opciones }, [opciones])
+  // 4.ª vuelta, respuestas antiguas: cada lectura lleva su número. Solo la última lectura pedida puede cambiar la lista o
+  // quitar el aviso; una lectura empezada antes de otra (o antes de una anotación confirmada) se descarta al llegar.
+  const generacion = useRef(0)
   const leer = useCallback(() => {
+    const mia = ++generacion.current
+    const vigente = () => mia === generacion.current
     leerOpcionesPiezas(cliente, trabajoEquipoId)
-      .then((o) => { setOpciones(o); setErrorLectura(null) })
+      .then((o) => { if (!vigente()) return; setOpciones(o); setErrorLectura(null) })
       // Si ya había una lista, se conserva y se avisa de que puede no estar al día; si no, se enseña el error.
       .catch((e: Error) => {
+        if (!vigente()) return
         // Sin cobertura no es un fallo del servidor: se dice sin alarmar y se vuelve a leer sola al recuperar la conexión.
         if (sinRed(e.message)) {
           // P1 residual (4.ª vuelta): si había lista, se conserva pero se dice expresamente que puede no estar al día.
@@ -81,6 +87,7 @@ export function PiezasCambiadas({ cliente, usuarioId, trabajoEquipoId, nombreEqu
     setOcupado(null)
     if (!r.error) {
       c.olvidar()
+      generacion.current++ // invalida cualquier lectura en curso, anterior a esta confirmación
       // P1 residual: lo que la base ya confirmó se refleja aunque falle la relectura (el cargo exacto lo dirá la lista al releer).
       setOpciones((prev) => Array.isArray(prev) ? prev.map((x) => x.articulo_id !== o.articulo_id ? x
         : marcar ? { ...x, anotada_id: Number((r as { data?: unknown }).data) || -1, anotada_cantidad: cantidad, cargo: null }

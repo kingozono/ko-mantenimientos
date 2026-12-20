@@ -263,4 +263,31 @@ describe('#545 · 4.ª vuelta del dictamen (P1 residual)', () => {
     await waitFor(() => expect(screen.queryByText(/Puede no estar al día/)).toBeNull())
     expect(screen.getAllByText('Cubierta').length).toBeGreaterThan(0)
   })
+  it('4.ª vuelta, respuestas antiguas: una lectura empezada antes de anotar no borra la pieza confirmada ni el aviso al llegar tarde', async () => {
+    type R = { data: unknown; error: { message: string } | null; status: number }
+    const lecturas: ((r: R) => void)[] = []
+    let n = 0
+    const f = clienteFalso({ sesionInicial: true, rpc: (fn: string) => {
+      if (fn !== 'fn_trabajo_piezas_opciones') return Promise.resolve({ data: 55, error: null, status: 200 })
+      n++
+      if (n === 1) return Promise.resolve({ data: OPC, error: null, status: 200 })
+      return new Promise<R>((res) => { lecturas.push(res) })
+    } } as never)
+    render(<PiezasCambiadas cliente={f.cliente} usuarioId={YO} trabajoEquipoId={5} nombreEquipo="Equipo ficticio" puede />)
+    await userEvent.click(await screen.findByRole('button', { name: /Piezas cambiadas/ }))
+    // 1. Vuelve la red: empieza una lectura (la «antigua») que tarda.
+    await act(async () => { window.dispatchEvent(new Event('online')) })
+    await waitFor(() => expect(lecturas.length).toBe(1))
+    // 2-4. El técnico marca la pieza, la base lo confirma y se ve marcada; empieza otra lectura.
+    await userEvent.click(screen.getByRole('checkbox', { name: /Lámpara ficticia/ }))
+    await waitFor(() => expect(lecturas.length).toBe(2))
+    expect(screen.getByRole('checkbox', { name: /Lámpara ficticia/ })).toBeChecked()
+    // 5. La lectura nueva falla por red.
+    await act(async () => { lecturas[1]({ data: null, error: { message: 'TypeError: Failed to fetch' }, status: 0 }) })
+    expect(await screen.findByText(/Puede no estar al día/)).toBeInTheDocument()
+    // 6. La antigua llega después, con la pieza sin marcar: se descarta.
+    await act(async () => { lecturas[0]({ data: OPC, error: null, status: 200 }) })
+    expect(screen.getByRole('checkbox', { name: /Lámpara ficticia/ })).toBeChecked()
+    expect(screen.getByText(/Puede no estar al día/)).toBeInTheDocument()
+  })
 })

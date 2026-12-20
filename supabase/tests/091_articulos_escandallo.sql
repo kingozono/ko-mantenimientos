@@ -134,7 +134,7 @@ insert into k select 'p1', pg_temp.importar('00000000-0000-0000-0000-000000091e0
 insert into k select 'p2', pg_temp.importar('00000000-0000-0000-0000-000000091e02',
   '[{"codigo": "09001020", "descripcion": "Pieza ficticia renombrada"}]'::jsonb);
 reset role;
-select is(pg_temp.ficha('09001020'), 'Pieza ficticia renombrada | 700 | 10.00 | false | false | F9 | Familia ficticia | UD | LIDER',
+select is(pg_temp.ficha('09001020'), 'Pieza ficticia renombrada | 700 | 10.00 | f | f | F9 | Familia ficticia | UD | LIDER',
   '28. reimportar solo con código y descripción conserva todo lo demás, también «no vigente»');
 select pg_temp.como('00000000-0000-0000-0000-0000000091a1');
 set local role authenticated;

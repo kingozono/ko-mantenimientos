@@ -13,9 +13,16 @@
 #  4. Una línea «Dictamen sobre…» escrita por `chatgpt-codex-connector[bot]` ya NO pone el estado en
 #     verde: su revisión automática es apoyo no vinculante (decisión del 20/12/2026). El hueco por el
 #     que su texto podía dar el verde queda cerrado.
-#  5. Preparado y DESACTIVADO el dictamen automático de Codex a partir de su bloque estructurado
-#     `codex-review-state:v1`. Se activa con CODEX_DICTAMINA: 'true' (encargo #536), y la marcha
-#     atrás es volver a 'false'. Mientras esté en 'false', Codex no decide nada.
+#  5. ACTIVADO (encargo #536, 20/12/2026) el dictamen automático de Codex a partir de su bloque
+#     estructurado `codex-review-state:v1`: revisión completada sobre el último commit, sin
+#     hallazgos APROBABLE y con hallazgos NO APROBABLE. No dictamina ramas `codex/`.
+#     **La marcha atrás es volver a CODEX_DICTAMINA: 'false'.** Un solo carácter, sin migración y
+#     sin esperar a nadie: si Codex empieza a aprobar lo que no debe, se apaga y se vuelve al
+#     dictamen en conversación.
+#     Mientras no haya TRES PR SEGUIDOS en que el dictamen de Codex coincida con el de un revisor
+#     en conversación, administración designa TAMBIÉN uno en conversación en los PR que tocan
+#     supabase/, .github/, scripts/ y gobierno. Esa red NO la aplica este fichero: es regla del
+#     flujo, está en CLAUDE.md, y el estado `dictamen` no puede comprobarla.
 #
 # Excepción (administración, 15/12/2026): si el PR solo toca pantallas y textos (RUTAS_SIN_DICTAMEN) y no hay
 # dictamen sobre ese SHA, el estado es success. Un NO APROBABLE sobre ese SHA sigue dando failure, y si el último
@@ -67,7 +74,7 @@ jobs:
           AUTORES_DICTAMEN: '["kingozono"]'
           # Dictamen automático de Codex a partir de su bloque `codex-review-state:v1`. DESACTIVADO.
           # Ponerlo en 'true' lo activa (encargo #536); volver a 'false' es la marcha atrás.
-          CODEX_DICTAMINA: 'false'
+          CODEX_DICTAMINA: 'true'
           CODEX_BOT: 'chatgpt-codex-connector[bot]'
           # Expresiones regulares (jq). Frontera elegida por administración el 15/12/2026 (16:40): la app (app/src/) y los
           # documentos no necesitan dictamen, SALVO lo de RUTAS_CON_DICTAMEN, que manda: claves, configuración, cliente de

@@ -9,6 +9,9 @@ import { Insignia } from './ui/Piezas'
 import { ClaveGuardado, esRechazoDefinitivo, textoError } from '../lib/escritura'
 import { TEXTO_COBERTURA, leerOpcionesPiezas, marcarPieza, quitarPieza, type OpcionPieza } from '../lib/articulos'
 
+const sinRed = (m: string) => /failed to fetch|networkerror|network request failed|load failed/i.test(m)
+  || (typeof navigator !== 'undefined' && navigator.onLine === false)
+
 const TEXTO_CARGO: Record<NonNullable<OpcionPieza['cargo']>, { texto: string; tono: 'ok' | 'info' | 'aviso' }> = {
   SIN_CARGO: { texto: 'Cubierta', tono: 'ok' },
   POR_REVISAR: { texto: 'Cargo (lo revisa la oficina)', tono: 'info' },
@@ -20,7 +23,7 @@ export function PiezasCambiadas({ cliente, usuarioId, trabajoEquipoId, nombreEqu
 }) {
   const [abierto, setAbierto] = useState(false)
   // undefined: leyendo · null: la base aún no tiene la función · lista · { error }: no se ha podido leer (P1-2: se ve y se reintenta)
-  const [opciones, setOpciones] = useState<OpcionPieza[] | null | undefined | { error: string }>(undefined)
+  const [opciones, setOpciones] = useState<OpcionPieza[] | null | undefined | { error: string } | { sinRed: true }>(undefined)
   const [errorLectura, setErrorLectura] = useState<string | null>(null)
   const [ocupado, setOcupado] = useState<number | null>(null)
   const [error, setError] = useState<string | null>(null)
@@ -31,10 +34,22 @@ export function PiezasCambiadas({ cliente, usuarioId, trabajoEquipoId, nombreEqu
     leerOpcionesPiezas(cliente, trabajoEquipoId)
       .then((o) => { setOpciones(o); setErrorLectura(null) })
       // Si ya había una lista, se conserva y se avisa de que puede no estar al día; si no, se enseña el error.
-      .catch((e: Error) => { setErrorLectura(e.message); setOpciones((prev) => Array.isArray(prev) ? prev : { error: e.message }) })
+      .catch((e: Error) => {
+        // Sin cobertura no es un fallo del servidor: se dice sin alarmar y se vuelve a leer sola al recuperar la conexión.
+        if (sinRed(e.message)) { setOpciones((prev) => Array.isArray(prev) ? prev : { sinRed: true }); return }
+        setErrorLectura(e.message); setOpciones((prev) => Array.isArray(prev) ? prev : { error: e.message })
+      })
   }, [cliente, trabajoEquipoId])
   useEffect(() => { leer() }, [leer])
+  useEffect(() => {
+    const alVolver = () => leer()
+    window.addEventListener('online', alVolver)
+    return () => window.removeEventListener('online', alVolver)
+  }, [leer])
 
+  if (opciones && !Array.isArray(opciones) && 'sinRed' in opciones) {
+    return <p className="suave pequeno piezas-cambiadas" role="status">Piezas cambiadas: sin conexión. Se verán y se podrán anotar con cobertura.</p>
+  }
   if (opciones && !Array.isArray(opciones)) {
     return (
       <div className="piezas-cambiadas">

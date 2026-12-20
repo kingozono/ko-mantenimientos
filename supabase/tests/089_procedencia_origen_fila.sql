@@ -9,7 +9,7 @@
 -- escenarios sintéticos no puedan cambiar lo que esta prueba comprueba.
 begin;
 create extension if not exists pgtap with schema extensions;
-select plan(13);
+select plan(17);
 
 -- Si la cadena entrara en bucle, la prueba colgaría. Con tope, falla en seguida y se ve.
 set local statement_timeout = '15s';
@@ -116,6 +116,19 @@ select ('00000000-0000-0000-0000-00000089000' || v.k)::uuid, 'trabajo_recoger', 
                (4, pg_temp.larga(1), '2026-03-02', '00000000-0000-0000-0000-0000000089a1')) v(k, fila, fecha, autor)
  where i.clave = 'trabajo';
 
+-- ===================== Una parada, para que la vista pueda distinguir =====================
+-- v_recogidos_sin_salida solo descarta una línea si hay una parada de RECOGIDA de una salida en
+-- curso que la vaya a traer. Sin parada, la vista no puede distinguir nada y todas las líneas
+-- recogidas aparecerían: por eso el escenario necesita una.
+insert into public.paradas (salida_id, plan_id, trabajo_id, orden, accion, confirmacion)
+select (select valor from ids where clave = 'salida1'), '9001-89-01',
+       (select valor from ids where clave = 'trabajo'), 1, 'RECOGIDA', 'PENDIENTE';
+
+-- ¿Aparece esta línea en la vista como recogida sin salida?
+create function pg_temp.en_vista(p_fila int) returns boolean language sql as $$
+  select exists (select 1 from public.v_recogidos_sin_salida v
+                  where v.trabajo_equipo_id = pg_temp.fila(p_fila)) $$;
+
 -- ===================== 1. Lo que ya funcionaba =====================
 select ok(pg_temp.acredita(1, 1), '1. la línea con su propia recogida sigue acreditada');
 
@@ -142,6 +155,22 @@ select ok(public.fn_recogida_fila_de_salida(pg_temp.salida(1), pg_temp.larga(60)
 -- ===================== 6. La función sigue siendo una y sin abrir permisos =====================
 select is((select count(*)::int from pg_proc where proname = 'fn_recogida_fila_de_salida'), 1,
           '13. una sola versión de la función (sin sobrecargas)');
+
+-- ===================== 7. La vista usa la MISMA regla que el cierre =====================
+-- Esto es lo que pedía el P1 del dictamen: la vista comprobaba la pertenencia en línea y no seguía
+-- la cadena, así que una línea descendiente podía quedar acreditada al cerrar la salida y a la vez
+-- aparecer aquí como recogida sin salida. La que falla al reponer la vista anterior es la 15: las
+-- otras dos pasan con las dos versiones y están para que la 15 no pase por no mirar nada.
+select ok(not pg_temp.en_vista(1),
+          '14. la línea con su propia recogida no aparece como recogida sin salida');
+select ok(not pg_temp.en_vista(2),
+          '15. la línea nacida de otra acreditada TAMPOCO aparece: la vista hereda la procedencia');
+select ok(pg_temp.en_vista(4),
+          '16. la línea sin recogida en ningún eslabón sí aparece: la vista sigue detectando lo que debe');
+
+-- El grant de la migración es solo para `authenticated`: anon no puede ejecutar la función.
+select ok(not has_function_privilege('anon', 'public.fn_recogida_fila_de_salida(bigint, bigint)', 'execute'),
+          '17. anon sigue sin poder ejecutar la función');
 
 select * from finish();
 rollback;

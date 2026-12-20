@@ -10,7 +10,7 @@ import { Insignia, type TonoInsignia } from '../componentes/ui/Piezas'
 import { EnlaceTerminar } from '../componentes/EnlaceTerminar'
 import { IconoTipoTrabajo } from '../componentes/IconoTipoTrabajo'
 import { esErrorDeRed, guardarListaMisTrabajos, leerListaMisTrabajos } from '../lib/cerrarTipoNuevo'
-import { avance, cargarMisTrabajos, normalizarCopia, siguientePaso, type Siguiente, type TrabajoTecnico } from '../lib/misTrabajos'
+import { avance, cargarMisTrabajos, normalizarCopia, siguientePaso, type Paso, type TrabajoTecnico } from '../lib/misTrabajos'
 import { CATALOGO_TIPOS, type CodigoTipo } from '../lib/nuevoTrabajo'
 import { TEXTO_SITUACION } from '../lib/recogida'
 import { codigoTrabajo } from '../lib/trabajoCodigo'
@@ -25,15 +25,15 @@ const ORDEN_TIPO = new Map(CATALOGO_TIPOS.map((t, i) => [t.codigo, i]))
 const esCodigo = (c: string): c is CodigoTipo => ORDEN_TIPO.has(c as CodigoTipo)
 const equipos = (n: number) => (n === 1 ? '1 equipo' : `${n} equipos`)
 
-/** Lo que le toca, en una línea (se ve con la tarjeta plegada). */
-function textoPaso(s: Siguiente): string {
-  switch (s.tipo) {
+/** Lo que le toca, en una línea por paso (se ve con la tarjeta plegada). */
+function textoPaso(p: Paso): string {
+  switch (p.tipo) {
     case 'cerrar': return 'Se termina con una nota de cierre.'
-    case 'taller': return `${equipos(s.cuantos)} por terminar en el taller.`
-    case 'entregar': return `${equipos(s.cuantos)} ${s.cuantos === 1 ? 'terminado' : 'terminados'}, por entregar.`
-    case 'ruta': return `${equipos(s.cuantos)} en el cliente: se recogen o se revisan desde su parada.`
-    case 'desconocido': return 'No se han podido leer sus equipos.'
-    default: return 'Desde el móvil no hay nada pendiente en este trabajo.'
+    case 'centro': return `${equipos(p.cuantos)} por hacer en el centro.`
+    case 'taller': return `${equipos(p.cuantos)} por terminar en el taller.`
+    case 'entregar': return `${equipos(p.cuantos)} ${p.cuantos === 1 ? 'terminado' : 'terminados'}, por entregar.`
+    case 'ruta': return `${equipos(p.cuantos)} en el cliente: se recogen desde su parada.`
+    case 'resultado': return p.comprobado ? 'Falta registrar el resultado del servicio.' : 'No se ha podido comprobar si el resultado está registrado.'
   }
 }
 
@@ -117,7 +117,10 @@ function TarjetaTrabajo({ t, usuarioId, nombre, abierta, alternar }: {
   t: TrabajoTecnico; usuarioId: string; nombre: string; abierta: boolean; alternar: () => void
 }) {
   const [todos, setTodos] = useState(false)
-  const paso = siguientePaso(t)
+  const sig = siguientePaso(t)
+  const pasos = sig.tipo === 'pasos' ? sig.pasos : []
+  const lineas = sig.tipo === 'desconocido' ? ['No se han podido leer sus equipos.']
+    : pasos.length === 0 ? ['Desde el móvil no hay nada pendiente en este trabajo.'] : pasos.map(textoPaso)
   const av = avance(t)
   const codigo = codigoDeTipo(t.tipo)
   const idCuerpo = `mt-cuerpo-${t.id}`
@@ -130,7 +133,7 @@ function TarjetaTrabajo({ t, usuarioId, nombre, abierta, alternar }: {
         <span className="mt-titulo">
           <strong>{codigoTrabajo(t.id)} · {nombre}</strong>
           {(t.cliente || t.centro) && <span className="mt-sub">{[t.cliente, t.centro].filter(Boolean).join(' · ')}</span>}
-          <span className={`mt-paso${paso.tipo === 'desconocido' ? ' mt-paso-error' : ''}`}>{textoPaso(paso)}</span>
+          {lineas.map((l) => <span key={l} className={`mt-paso${sig.tipo === 'desconocido' ? ' mt-paso-error' : ''}`}>{l}</span>)}
           {(av || t.sinTecnico) && (
             <span className="mt-insignias">
               {av && <Insignia tono="info">{av.hechos} de {av.total} hechos</Insignia>}
@@ -154,20 +157,28 @@ function TarjetaTrabajo({ t, usuarioId, nombre, abierta, alternar }: {
           </ul>
         )}
         {faltan > 0 && <button type="button" className="enlace mt-ver" onClick={() => setTodos(true)}>Ver {faltan === 1 ? 'el que falta' : `los ${faltan} que faltan`}</button>}
-        {paso.tipo === 'desconocido' && <p className="error">No se han podido leer los equipos de este trabajo. Pulsa «Actualizar» con cobertura.</p>}
-        <Accion t={t} paso={paso} usuarioId={usuarioId} />
+        {sig.tipo === 'desconocido' && <p className="error">No se han podido leer los equipos de este trabajo. Pulsa «Actualizar» con cobertura.</p>}
+        {/* Una sola acción principal; si quedan otras cosas (p. ej. equipos en el centro y otros por entregar), en segundo plano. */}
+        {pasos.length > 0 && <Accion t={t} paso={pasos[0]} usuarioId={usuarioId} principal />}
+        {pasos.length > 1 && (
+          <p className="mt-otras">{pasos.slice(1).map((p) => <Accion key={p.tipo} t={t} paso={p} usuarioId={usuarioId} />)}</p>
+        )}
       </div>
     </li>
   )
 }
 
-/** La acción principal de la tarjeta: lleva a la pantalla donde se hace (no se rehace aquí). */
-function Accion({ t, paso, usuarioId }: { t: TrabajoTecnico; paso: Siguiente; usuarioId: string }) {
+/** Una acción de la tarjeta: lleva a la pantalla donde se hace (no se rehace aquí). La principal, como botón grande. */
+function Accion({ t, paso, usuarioId, principal = false }: { t: TrabajoTecnico; paso: Paso; usuarioId: string; principal?: boolean }) {
+  const clase = principal ? 'boton mt-accion' : 'mt-accion-otra'
+  // El resultado se registra donde se hizo el trabajo: en el mantenimiento en el centro o en la entrega (como desde la Ruta).
+  const pantalla = t.dondeSeHace === 'CENTRO' ? `/trabajos/${t.id}/centro` : `/trabajos/${t.id}/entrega`
   switch (paso.tipo) {
-    case 'cerrar': return <EnlaceTerminar className="boton mt-accion" usuarioId={usuarioId} trabajo={t} />
-    case 'taller': return <Link className="boton mt-accion" to="/taller">Seguir en el taller</Link>
-    case 'entregar': return <Link className="boton mt-accion" to={`/trabajos/${t.id}/entrega`}>Entregar</Link>
-    case 'ruta': return <Link className="boton mt-accion" to="/ruta">Ir a la ruta del día</Link>
-    default: return null
+    case 'cerrar': return <EnlaceTerminar className={clase} usuarioId={usuarioId} trabajo={t} />
+    case 'centro': return <Link className={clase} to={`/trabajos/${t.id}/centro`}>Seguir el mantenimiento en el centro</Link>
+    case 'taller': return <Link className={clase} to="/taller">Seguir en el taller</Link>
+    case 'entregar': return <Link className={clase} to={`/trabajos/${t.id}/entrega`}>Entregar</Link>
+    case 'ruta': return <Link className={clase} to="/ruta">Ir a la ruta del día</Link>
+    case 'resultado': return <Link className={clase} to={pantalla}>Registrar el resultado</Link>
   }
 }

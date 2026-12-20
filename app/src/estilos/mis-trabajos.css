@@ -55,3 +55,5 @@
 .mt-equipo { color: var(--color-tinta); font-size: 0.9375rem; min-width: 0; overflow-wrap: break-word; }
 .mt-cuerpo .error { margin: 0; }
 .mt-accion { width: 100%; min-height: var(--toque-grande); font-size: 1rem; font-weight: var(--peso-titulo); border-radius: 12px; }
+.mt-otras { margin: 0; display: flex; flex-direction: column; gap: 2px; }
+.mt-accion-otra { display: inline-flex; align-items: center; min-height: var(--toque); font-weight: var(--peso-titulo); }

@@ -10,8 +10,9 @@ import { clienteFalso } from '../pruebas/clienteFalso'
 
 const configOk = { ok: true as const, url: 'https://ejemplo.supabase.co', clave: 'sb_publishable_ficticia' }
 
-function montar(trabajos: Record<string, unknown>[], rol = 'tecnico', opciones: Parameters<typeof clienteFalso>[0] = {}, trabajo_equipos: Record<string, unknown>[] = []) {
-  const tablas = { trabajos, trabajo_equipos, centros: [{ id: 1, nombre: 'Centro ficticio 01', clientes: { nombre: 'Cliente ficticio 9001' } }] } as Record<string, Record<string, unknown>[]>
+function montar(trabajos: Record<string, unknown>[], rol = 'tecnico', opciones: Parameters<typeof clienteFalso>[0] = {}, trabajo_equipos: Record<string, unknown>[] = [],
+  servicios: Record<string, unknown>[] = []) {
+  const tablas = { trabajos, trabajo_equipos, servicios, centros: [{ id: 1, nombre: 'Centro ficticio 01', clientes: { nombre: 'Cliente ficticio 9001' } }] } as Record<string, Record<string, unknown>[]>
   const f = clienteFalso({ sesionInicial: true, tablas, perfil: { nombre: 'Técnico ficticio', rol, activo: true }, ...opciones })
   const { unmount } = render(<MemoryRouter initialEntries={['/mis-trabajos']}><App config={configOk} cliente={f.cliente} almacen={new AlmacenMemoria()} /></MemoryRouter>)
   return { ...f, unmount }
@@ -76,6 +77,63 @@ describe('Mis trabajos', () => {
     const t84 = await abrir('T-00084')
     expect(t84).toHaveTextContent('Desde el móvil no hay nada pendiente en este trabajo.')
     expect(within(t84).queryByRole('link')).toBeNull()
+  })
+
+  it('P1 de Codex (#568): en un trabajo «en el centro» distingue dónde está cada equipo, no solo cómo va', async () => {
+    montar([
+      // Uno hecho en el centro y otro aún sin hacer allí: se sigue en el centro, no «Entregar».
+      { id: 91, tipo: 'MANTENIMIENTO', estado: 'ABIERTO', plan_id: '9001-01-01', centro_id: 1, tecnico_id: YO, donde_se_hace: 'CENTRO' },
+      // A medias sin haber entrado en el taller: tampoco va al Taller (cargarTaller no lo enseñaría).
+      { id: 92, tipo: 'MANTENIMIENTO', estado: 'ABIERTO', plan_id: '9001-01-02', centro_id: 1, tecnico_id: YO, donde_se_hace: 'CENTRO' },
+      // A medias y recibido en el taller (recibido_en): ese sí, al Taller.
+      { id: 93, tipo: 'MANTENIMIENTO', estado: 'ABIERTO', plan_id: '9001-01-03', centro_id: 1, tecnico_id: YO, donde_se_hace: 'CENTRO' },
+      // Uno sigue en el centro y otro, recibido y terminado en el taller: lo principal es el centro; «Entregar», en segundo plano.
+      { id: 94, tipo: 'MANTENIMIENTO', estado: 'ABIERTO', plan_id: '9001-01-04', centro_id: 1, tecnico_id: YO, donde_se_hace: 'CENTRO' },
+    ], 'tecnico', {}, [
+      eq(5, 94, 'EN_CLIENTE', { recibido_en: null }), eq(6, 94, 'TERMINADO', { recibido_en: '2026-12-20T09:00:00Z' }),
+      eq(1, 91, 'TERMINADO', { recibido_en: null }), eq(2, 91, 'EN_CLIENTE', { recibido_en: null }),
+      eq(3, 92, 'PARCIAL', { recibido_en: null }),
+      eq(4, 93, 'PARCIAL', { recibido_en: '2026-12-20T09:00:00Z' }),
+    ])
+    const t91 = await abrir('T-00091')
+    expect(within(t91).getAllByRole('link').map((a) => [a.textContent, a.getAttribute('href')]))
+      .toEqual([['Seguir el mantenimiento en el centro', '/trabajos/91/centro']])
+    expect(t91).toHaveTextContent('1 equipo por hacer en el centro.')
+    const t92 = await abrir('T-00092')
+    expect(within(t92).getAllByRole('link').map((a) => [a.textContent, a.getAttribute('href')]))
+      .toEqual([['Seguir el mantenimiento en el centro', '/trabajos/92/centro']])
+    const t93 = await abrir('T-00093')
+    expect(within(t93).getAllByRole('link').map((a) => [a.textContent, a.getAttribute('href')])).toEqual([['Seguir en el taller', '/taller']])
+    const t94 = await abrir('T-00094')
+    expect(within(t94).getAllByRole('link').map((a) => [a.textContent, a.getAttribute('href'), a.classList.contains('mt-accion')]))
+      .toEqual([['Seguir el mantenimiento en el centro', '/trabajos/94/centro', true], ['Entregar', '/trabajos/94/entrega', false]])
+  })
+
+  it('P1 de Codex (#568): con todo entregado pero sin el resultado registrado, la tarjeta no dice que no queda nada', async () => {
+    montar([
+      { id: 95, tipo: 'MANTENIMIENTO', estado: 'ABIERTO', plan_id: '9001-01-01', centro_id: 1, tecnico_id: YO, donde_se_hace: 'TALLER' },
+      { id: 96, tipo: 'MANTENIMIENTO', estado: 'ABIERTO', plan_id: '9001-01-02', centro_id: 1, tecnico_id: YO, donde_se_hace: 'TALLER' },
+      { id: 97, tipo: 'MANTENIMIENTO', estado: 'ABIERTO', plan_id: '9001-01-03', centro_id: 1, tecnico_id: YO, donde_se_hace: 'CENTRO' },
+    ], 'tecnico', {}, [eq(1, 95, 'ENTREGADO'), eq(2, 95, 'ENTREGADO'), eq(3, 96, 'ENTREGADO'), eq(4, 97, 'TERMINADO', { recibido_en: null })],
+    [{ id: 1, trabajo_id: 96, resultado: 'REALIZADO', anulado: false }, { id: 2, trabajo_id: 95, resultado: 'REALIZADO', anulado: true }])
+    const t95 = await abrir('T-00095')
+    expect(t95).toHaveTextContent('Falta registrar el resultado del servicio.')
+    expect(t95).not.toHaveTextContent('no hay nada pendiente')
+    expect(within(t95).getByRole('link', { name: 'Registrar el resultado' })).toHaveAttribute('href', '/trabajos/95/entrega')
+    // Con el servicio REALIZADO ya registrado, no queda nada.
+    const t96 = await abrir('T-00096')
+    expect(t96).toHaveTextContent('Desde el móvil no hay nada pendiente en este trabajo.')
+    expect(within(t96).queryByRole('link')).toBeNull()
+    // En el centro, el resultado se registra en el mantenimiento en el centro.
+    expect(within(await abrir('T-00097')).getByRole('link', { name: 'Registrar el resultado' })).toHaveAttribute('href', '/trabajos/97/centro')
+  })
+
+  it('si no se puede leer el resultado, no se da por registrado: se ofrece registrarlo', async () => {
+    montar([{ id: 95, tipo: 'MANTENIMIENTO', estado: 'ABIERTO', plan_id: '9001-01-01', centro_id: 1, tecnico_id: YO }],
+      'tecnico', { sinColumna: { tabla: 'servicios', columna: 'resultado' } }, [eq(1, 95, 'ENTREGADO')])
+    const t95 = await abrir('T-00095')
+    expect(t95).toHaveTextContent('No se ha podido comprobar si el resultado está registrado.')
+    expect(within(t95).getByRole('link', { name: 'Registrar el resultado' })).toHaveAttribute('href', '/trabajos/95/entrega')
   })
 
   it('si no se pueden leer los equipos, la tarjeta lo dice (no los da por vacíos ni ofrece un paso inventado)', async () => {

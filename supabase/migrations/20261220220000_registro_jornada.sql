@@ -23,6 +23,10 @@
 --     legal: 4 años).
 --   · Nunca se impide fichar por la secuencia (entrada sin salida, etc.): lo raro se revisa, no se bloquea.
 --   · Cada persona ve solo lo suyo; Administración ve todo. Oficina y técnico, lo suyo.
+--   · Privacidad (P0 del dictamen del 20/12): fichar, pedir y decidir correcciones NO escriben en `eventos` (la oficina
+--     puede leer los eventos de otros y reconstruiría la jornada ajena). El rastro vive en las propias tablas, que son
+--     inalterables o guardan quién y cuándo, y el reintento seguro se controla con una clave guardada en ellas. Así no
+--     hace falta tocar la política de `eventos`. La configuración (puesta en marcha, quién ficha) sí deja evento.
 --
 -- Sin cambios en políticas existentes ni en la tabla de usuarios. Integrar NO aplica nada: aplicarla en producción
 -- requiere el «aprobado» expreso de administración y la copia del día. Vuelta atrás:
@@ -80,6 +84,8 @@ create table public.fichaje_correcciones (
   decidida_por    uuid references public.usuarios (id),
   decidida_en     timestamptz,
   respuesta       text,
+  clave_pedida    uuid not null unique,        -- reintento seguro de la petición (no se usa `eventos`: privacidad)
+  clave_decision  uuid unique,                 -- reintento seguro de la decisión
   constraint fichaje_correcciones_forma check (
     (accion = 'NUEVO' and fichaje_id is null and tipo is not null and hora_propuesta is not null)
     or (accion = 'CAMBIAR' and fichaje_id is not null and hora_propuesta is not null)
@@ -105,6 +111,7 @@ create table public.fichajes (
   precision_m    integer check (precision_m >= 0),
   autor          uuid not null references public.usuarios (id),
   creado_en      timestamptz not null default now(),
+  clave_operacion uuid unique,                     -- reintento seguro al fichar (no se usa `eventos`: privacidad)
   constraint fichajes_origen check ((origen = 'APP') = (correccion_id is null and corrige_a is null and not anulado)),
   constraint fichajes_anulado check (not anulado or corrige_a is not null),
   constraint fichajes_punto check ((latitud is null) = (longitud is null))
@@ -159,12 +166,18 @@ create function public.fn_fichar(p_clave uuid, p_tipo text, p_latitud numeric de
                                  p_precision integer default null, p_autor uuid default null, p_origen text default 'MOVIL')
 returns bigint language plpgsql security definer set search_path = '' as $$
 declare
-  v_prev text; v_quien record; a public.fichaje_ajustes; v_id bigint;
-  v_huella text := md5(jsonb_build_array('fichar', p_tipo)::text);
+  v_quien record; a public.fichaje_ajustes; v_id bigint; v_prev public.fichajes;
 begin
-  v_prev := public.fn_dato_reintento(p_clave, 'fichar', v_huella);
-  if v_prev is not null then return v_prev::bigint; end if;
+  if p_clave is null then raise exception 'Falta la clave de la operación'; end if;
   select * into v_quien from public.fn_autor_rol(p_autor);
+  -- Reintento: la misma clave, de la misma persona y el mismo tipo, devuelve el fichaje ya hecho.
+  select * into v_prev from public.fichajes where clave_operacion = p_clave;
+  if found then
+    if v_prev.usuario_id is distinct from v_quien.autor or v_prev.tipo is distinct from p_tipo then
+      raise exception 'La clave % ya se usó con otros datos', p_clave;
+    end if;
+    return v_prev.id;
+  end if;
   if v_quien.autor is null or v_quien.rol is null then raise exception 'Hay que entrar con una cuenta para fichar'; end if;
   select * into a from public.fichaje_ajustes;
   if not coalesce(a.activo, false) then raise exception 'El registro de jornada todavía no está en marcha'; end if;
@@ -174,15 +187,13 @@ begin
   if p_tipo is null or p_tipo not in ('ENTRADA', 'PAUSA', 'FIN_PAUSA', 'SALIDA') then raise exception 'Tipo de fichaje desconocido'; end if;
   if (p_latitud is null) <> (p_longitud is null) then raise exception 'El punto de ubicación está incompleto'; end if;
 
-  insert into public.fichajes (usuario_id, tipo, hora, origen, latitud, longitud, precision_m, autor)
+  insert into public.fichajes (usuario_id, tipo, hora, origen, latitud, longitud, precision_m, autor, clave_operacion)
   values (v_quien.autor, p_tipo, now(), 'APP',
           case when a.guardar_ubicacion then round(p_latitud, 6) end,
           case when a.guardar_ubicacion then round(p_longitud, 6) end,
           case when a.guardar_ubicacion and p_latitud is not null then greatest(p_precision, 0) end,
-          v_quien.autor)
+          v_quien.autor, p_clave)
   returning id into v_id;
-  perform public.fn_evento_registrar(p_clave, 'fichar', 'fichajes', v_id::text,
-    jsonb_build_object('tipo', p_tipo, 'peticion', v_huella), p_origen, v_quien.autor);
   return v_id;
 end $$;
 comment on function public.fn_fichar(uuid, text, numeric, numeric, integer, uuid, text) is
@@ -198,12 +209,18 @@ create function public.fn_fichaje_pedir_correccion(p_clave uuid, p_accion text, 
                                                    p_origen text default 'MOVIL')
 returns bigint language plpgsql security definer set search_path = '' as $$
 declare
-  v_prev text; v_quien record; f public.fichajes; v_id bigint;
-  v_huella text := md5(jsonb_build_array('fichaje_pedir_correccion', p_accion, p_fichaje_id, p_tipo, p_hora, p_motivo)::text);
+  v_quien record; f public.fichajes; v_id bigint; v_prev public.fichaje_correcciones;
 begin
-  v_prev := public.fn_dato_reintento(p_clave, 'fichaje_pedir_correccion', v_huella);
-  if v_prev is not null then return v_prev::bigint; end if;
+  if p_clave is null then raise exception 'Falta la clave de la operación'; end if;
   select * into v_quien from public.fn_autor_rol(p_autor);
+  select * into v_prev from public.fichaje_correcciones where clave_pedida = p_clave;
+  if found then
+    if v_prev.pedida_por is distinct from v_quien.autor or v_prev.accion is distinct from p_accion
+       or v_prev.fichaje_id is distinct from p_fichaje_id or v_prev.motivo is distinct from btrim(p_motivo) then
+      raise exception 'La clave % ya se usó con otros datos', p_clave;
+    end if;
+    return v_prev.id;
+  end if;
   if v_quien.autor is null or v_quien.rol is null then raise exception 'Hay que entrar con una cuenta'; end if;
   if not exists (select 1 from public.fichaje_ajustes where activo) then
     raise exception 'El registro de jornada todavía no está en marcha';
@@ -226,12 +243,10 @@ begin
              where c.fichaje_id = p_fichaje_id and c.estado = 'PENDIENTE') then
     raise exception 'Ya hay una corrección pendiente de ese fichaje';
   end if;
-  insert into public.fichaje_correcciones (usuario_id, accion, fichaje_id, tipo, hora_propuesta, motivo, pedida_por)
+  insert into public.fichaje_correcciones (usuario_id, accion, fichaje_id, tipo, hora_propuesta, motivo, pedida_por, clave_pedida)
   values (v_quien.autor, p_accion, p_fichaje_id, case when p_accion = 'ANULAR' then null else coalesce(p_tipo, f.tipo) end,
-          case when p_accion = 'ANULAR' then null else p_hora end, btrim(p_motivo), v_quien.autor)
+          case when p_accion = 'ANULAR' then null else p_hora end, btrim(p_motivo), v_quien.autor, p_clave)
   returning id into v_id;
-  perform public.fn_evento_registrar(p_clave, 'fichaje_pedir_correccion', 'fichaje_correcciones', v_id::text,
-    jsonb_build_object('accion', p_accion, 'fichaje_id', p_fichaje_id, 'peticion', v_huella), p_origen, v_quien.autor);
   return v_id;
 end $$;
 revoke all on function public.fn_fichaje_pedir_correccion(uuid, text, bigint, text, timestamptz, text, uuid, text) from public, anon;
@@ -242,12 +257,18 @@ create function public.fn_fichaje_decidir_correccion(p_clave uuid, p_correccion_
                                                      p_origen text default 'OFICINA')
 returns bigint language plpgsql security definer set search_path = '' as $$
 declare
-  v_prev text; v_quien record; c public.fichaje_correcciones; f public.fichajes; v_nuevo bigint;
-  v_huella text := md5(jsonb_build_array('fichaje_decidir_correccion', p_correccion_id, p_aprobar, p_respuesta)::text);
+  v_quien record; c public.fichaje_correcciones; f public.fichajes; v_nuevo bigint; v_prev public.fichaje_correcciones;
 begin
-  v_prev := public.fn_dato_reintento(p_clave, 'fichaje_decidir_correccion', v_huella);
-  if v_prev is not null then return v_prev::bigint; end if;
+  if p_clave is null then raise exception 'Falta la clave de la operación'; end if;
   select * into v_quien from public.fn_autor_rol(p_autor);
+  select * into v_prev from public.fichaje_correcciones where clave_decision = p_clave;
+  if found then
+    if v_prev.id is distinct from p_correccion_id or v_prev.decidida_por is distinct from v_quien.autor
+       or (v_prev.estado = 'APROBADA') is distinct from p_aprobar then
+      raise exception 'La clave % ya se usó con otros datos', p_clave;
+    end if;
+    return v_prev.id;
+  end if;
   if v_quien.rol is distinct from 'administracion' then raise exception 'Solo administración decide las correcciones de jornada'; end if;
   if p_aprobar is null then raise exception 'Falta la decisión'; end if;
   if not p_aprobar and coalesce(btrim(p_respuesta), '') = '' then raise exception 'Explica por qué se rechaza'; end if;
@@ -270,10 +291,8 @@ begin
   end if;
   update public.fichaje_correcciones
      set estado = case when p_aprobar then 'APROBADA' else 'RECHAZADA' end, decidida_por = v_quien.autor,
-         decidida_en = now(), respuesta = nullif(btrim(p_respuesta), '')
+         decidida_en = now(), respuesta = nullif(btrim(p_respuesta), ''), clave_decision = p_clave
    where id = c.id;
-  perform public.fn_evento_registrar(p_clave, 'fichaje_decidir_correccion', 'fichaje_correcciones', c.id::text,
-    jsonb_build_object('aprobada', p_aprobar, 'fichaje_nuevo', v_nuevo, 'peticion', v_huella), p_origen, v_quien.autor);
   return c.id;
 end $$;
 revoke all on function public.fn_fichaje_decidir_correccion(uuid, bigint, boolean, text, uuid, text) from public, anon;

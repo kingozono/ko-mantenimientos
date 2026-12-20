@@ -26,6 +26,7 @@ export function RegistroJornada({ cliente, perfil }: { cliente: SupabaseClient; 
   const [error, setError] = useState<string | null>(null)
   const [ocupado, setOcupado] = useState(false)
   const [confirmo, setConfirmo] = useState(false)
+  const [version, setVersion] = useState(0)   // cada cambio guardado vuelve a leer el informe del mes (P1 del dictamen)
   const claves = useRef(new Map<string, ClaveGuardado>())
   const clave = (k: string, cuerpo: unknown) => { const c = claves.current.get(k) ?? new ClaveGuardado(); claves.current.set(k, c); return { c, uuid: c.para(JSON.stringify(cuerpo)) } }
 
@@ -48,7 +49,7 @@ export function RegistroJornada({ cliente, perfil }: { cliente: SupabaseClient; 
     setOcupado(true); setError(null)
     const r = await hacer(uuid)
     setOcupado(false)
-    if (!r.error) { c.olvidar(); void leer(); return true }
+    if (!r.error) { c.olvidar(); setVersion((v) => v + 1); void leer(); return true }
     if (esRechazoDefinitivo(r as never)) c.olvidar()
     setError(textoError(r as never))
     return false
@@ -138,7 +139,7 @@ export function RegistroJornada({ cliente, perfil }: { cliente: SupabaseClient; 
         )}
       </div>
 
-      <InformeMes cliente={cliente} usuarios={usuarios} />
+      <InformeMes cliente={cliente} usuarios={usuarios} version={version} />
     </section>
   )
 }
@@ -169,16 +170,15 @@ function CorreccionPendiente({ c, nombre, ocupado, decidir }: {
   )
 }
 
-function InformeMes({ cliente, usuarios }: { cliente: SupabaseClient; usuarios: UsuarioLista[] }) {
+function InformeMes({ cliente, usuarios, version }: { cliente: SupabaseClient; usuarios: UsuarioLista[]; version: number }) {
   const [mes, setMes] = useState(() => new Date().toLocaleDateString('sv-SE', { timeZone: 'Europe/Madrid' }).slice(0, 7))
   const [fichajes, setFichajes] = useState<Fichaje[] | { error: string } | null>(null)
   useEffect(() => {
     let vivo = true
-    setFichajes(null)
     leerFichajes(cliente, primerDiaMes(mes), ultimoDiaMes(mes)).then((f) => { if (vivo) setFichajes(f) })
       .catch((e: Error) => { if (vivo) setFichajes({ error: e.message }) })
     return () => { vivo = false }
-  }, [cliente, mes])
+  }, [cliente, mes, version])
 
   const filas = useMemo(() => {
     if (!Array.isArray(fichajes)) return []
@@ -199,7 +199,7 @@ function InformeMes({ cliente, usuarios }: { cliente: SupabaseClient; usuarios: 
     <div className="bloque-jornada">
       <h2>Informe del mes</h2>
       <div className="datos-barra">
-        <label className="campo">Mes<input type="month" value={mes} onChange={(e) => e.target.value && setMes(e.target.value)} /></label>
+        <label className="campo">Mes<input type="month" value={mes} onChange={(e) => { if (e.target.value) { setFichajes(null); setMes(e.target.value) } }} /></label>
         <button type="button" className="boton secundario" disabled title="Próximamente">Exportar PDF · próximamente</button>
         <button type="button" className="boton secundario" disabled title="Próximamente">Exportar Excel · próximamente</button>
       </div>

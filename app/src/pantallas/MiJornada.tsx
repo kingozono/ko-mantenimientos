@@ -7,7 +7,7 @@ import { TituloSeccion } from '../componentes/ui/Seccion'
 import { Insignia } from '../componentes/ui/Piezas'
 import { ClaveGuardado, esRechazoDefinitivo, textoError } from '../lib/escritura'
 import {
-  TEXTO_FICHAJE, diasAtras, fichar, horaMadrid, horas, hoyMadrid, leerAjustes, leerCorrecciones, leerFichajes, leerPersona,
+  TEXTO_FICHAJE, diasAtras, fichar, horaMadrid, horas, hoyMadrid, madridAISO, leerAjustes, leerCorrecciones, leerFichajes, leerPersona,
   pedirCorreccion, resumenDia, siguientes, type Ajustes, type Correccion, type Fichaje, type Persona, type TipoFichaje,
 } from '../lib/jornada'
 
@@ -191,8 +191,9 @@ function PedirCorreccion({ cliente, perfil, fichajes, correcciones, alPedir }: {
   async function enviar(ev: FormEvent) {
     ev.preventDefault()
     if (!listo) return
-    // La hora que escribe la persona es hora de Madrid: el navegador del móvil está en esa zona.
-    const iso = necesitaHora ? new Date(`${accion === 'CAMBIAR' && elegido ? elegido.fecha : fecha}T${hora}:00`).toISOString() : null
+    // La hora que escribe la persona es hora de Madrid, esté donde esté configurado el dispositivo.
+    const iso = necesitaHora ? madridAISO(accion === 'CAMBIAR' && elegido ? elegido.fecha : fecha, hora) : null
+    if (necesitaHora && !iso) { setError('Esa hora no existe ese día por el cambio de hora: escribe otra.'); return }
     const datos = { accion, fichajeId: accion === 'NUEVO' ? null : Number(fichajeId), tipo: accion === 'NUEVO' ? tipo : null, hora: iso, motivo: motivo.trim() }
     setOcupado(true); setError(null)
     const r = await pedirCorreccion(cliente, perfil.id, clave.current.para(JSON.stringify(datos)), datos)

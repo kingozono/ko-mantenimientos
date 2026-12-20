@@ -2,7 +2,7 @@
 -- inalterables; correcciones como filas nuevas aprobadas por Administración; cada uno ve lo suyo. Solo personas ficticias.
 begin;
 create extension if not exists pgtap with schema extensions;
-select plan(28);
+select plan(33);
 
 insert into auth.users (id) values ('00000000-0000-0000-0000-0000000092a1'), ('00000000-0000-0000-0000-0000000092a2'),
   ('00000000-0000-0000-0000-0000000092a3'), ('00000000-0000-0000-0000-0000000092a4');
@@ -157,6 +157,31 @@ select is((select v from k where n = 'rechazo_sin'), 'Explica por qué se rechaz
 select is((select estado || ' ' || respuesta from public.fichaje_correcciones where id = (select v from k where n = 'c_nuevo')::bigint),
   'RECHAZADA No consta', '27. rechazada, con su respuesta, y no añade ningún fichaje');
 select is((select count(*)::int from public.fichajes where tipo = 'FIN_PAUSA'), 0, '28. (no hay ningún fin de pausa)');
+
+-- ===== Privacidad (P0 del dictamen del 20/12): nada de la jornada se puede reconstruir desde «eventos» =====
+select is((select count(*)::int from public.eventos where tipo in ('fichar', 'fichaje_pedir_correccion', 'fichaje_decidir_correccion')), 0,
+  '29. fichar, pedir y decidir correcciones no dejan nada en eventos');
+select pg_temp.como('00000000-0000-0000-0000-0000000092a2');
+set local role authenticated;
+select public.fn_fichaje_persona_guardar('00000000-0000-0000-0000-000000092c06', '00000000-0000-0000-0000-0000000092a4', true, 'NAVE');
+reset role;
+select pg_temp.como('00000000-0000-0000-0000-0000000092a4');
+set local role authenticated;
+insert into k values ('of1', pg_temp.fichar('00000000-0000-0000-0000-000000092b09', 'ENTRADA'));
+insert into k values ('of_suyos', (select count(*)::text from public.fichajes));
+insert into k values ('of_eventos', (select count(*)::text from public.eventos e where e.tabla in ('fichajes', 'fichaje_correcciones')));
+reset role;
+select is((select v from k where n = 'of_suyos'), '1', '30. la oficina ve sus propios fichajes, y solo los suyos');
+select is((select v from k where n = 'of_eventos'), '0', '31. y en eventos no encuentra ningún rastro de fichajes ni correcciones');
+select pg_temp.como('00000000-0000-0000-0000-0000000092a1');
+set local role authenticated;
+insert into k values ('reuso', pg_temp.intentar($$select public.fn_fichar('00000000-0000-0000-0000-000000092b09', 'ENTRADA')$$));
+reset role;
+select is((select v from k where n = 'reuso'), 'La clave 00000000-0000-0000-0000-000000092b09 ya se usó con otros datos',
+  '32. la clave de un fichaje no la puede reutilizar otra persona');
+set local role anon;
+select throws_ok('select count(*) from public.fichajes', '42501', null, '33. un usuario sin sesión no accede a los fichajes');
+reset role;
 
 select * from finish();
 rollback;

@@ -119,3 +119,21 @@ export const horas = (min: number) => `${Math.floor(min / 60)} h ${String(min % 
 export const horaMadrid = (iso: string) => new Date(iso).toLocaleTimeString('es-ES', { hour: '2-digit', minute: '2-digit', timeZone: 'Europe/Madrid' })
 export const hoyMadrid = () => new Date().toLocaleDateString('sv-SE', { timeZone: 'Europe/Madrid' })
 export const diasAtras = (n: number) => new Date(Date.now() - n * 86400000).toLocaleDateString('sv-SE', { timeZone: 'Europe/Madrid' })
+
+/** Fecha y hora escritas en hora de Madrid («2026-03-29», «10:30») → instante ISO, sea cual sea la zona del dispositivo
+ *  (P1 del dictamen del 20/12). Una hora que no existe (cuando se adelanta el reloj) devuelve null; una hora repetida
+ *  (cuando se atrasa) se toma la primera vez que ocurre. */
+export function madridAISO(fecha: string, hora: string): string | null {
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(fecha), h = /^(\d{2}):(\d{2})$/.exec(hora)
+  if (!m || !h) return null
+  const local = Date.UTC(+m[1], +m[2] - 1, +m[3], +h[1], +h[2])
+  const comoMadrid = (t: number) => {
+    const p = new Intl.DateTimeFormat('en-GB', { timeZone: 'Europe/Madrid', year: 'numeric', month: '2-digit', day: '2-digit',
+      hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).formatToParts(new Date(t))
+    const v = (k: string) => Number(p.find((x) => x.type === k)?.value)
+    return Date.UTC(v('year'), v('month') - 1, v('day'), v('hour'), v('minute'))
+  }
+  // Madrid está a +1 h (invierno) o +2 h (verano): el instante bueno es el que, visto en Madrid, da la hora escrita.
+  const validos = [2, 1].map((off) => local - off * 3600000).filter((t) => comoMadrid(t) === local)
+  return validos.length ? new Date(Math.min(...validos)).toISOString() : null
+}

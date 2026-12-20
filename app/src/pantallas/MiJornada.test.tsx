@@ -54,6 +54,22 @@ describe('#541 · Registro de jornada (administración)', () => {
     await waitFor(() => expect(f.rpc).toHaveBeenCalledWith('fn_fichaje_ajustes_guardar', expect.objectContaining({ p_activo: true, p_guardar_ubicacion: false })))
   })
 
+  it('aprobar una corrección vuelve a leer el informe del mes sin cambiar de mes (P1 del dictamen)', async () => {
+    const f = clienteFalso({ sesionInicial: true,
+      tablas: { fichaje_ajustes: [{ activo: true, guardar_ubicacion: false }], fichaje_personas: [], v_fichajes_vigentes: [],
+        fichaje_correcciones: [{ id: 9, usuario_id: YO, accion: 'NUEVO', fichaje_id: null, tipo: 'SALIDA', hora_propuesta: '2026-12-19T15:05:00Z',
+          motivo: 'Olvido ficticio', estado: 'PENDIENTE', pedida_en: '2026-12-19T19:00:00Z', respuesta: null }] },
+      rpc: async () => ({ data: 9, error: null, status: 200 }) } as never)
+    render(<RegistroJornada cliente={f.cliente} perfil={ADMIN} />)
+    const informe = () => f.from.mock.calls.filter(([t]) => t === 'v_fichajes_vigentes').length
+    const aprobar = await screen.findByRole('button', { name: 'Aprobar' })
+    await waitFor(() => expect(informe()).toBeGreaterThan(0))
+    const antes = informe()
+    await userEvent.click(aprobar)
+    await waitFor(() => expect(f.rpc).toHaveBeenCalledWith('fn_fichaje_decidir_correccion', expect.objectContaining({ p_aprobar: true })))
+    await waitFor(() => expect(informe()).toBeGreaterThan(antes))
+  })
+
   it('la oficina lo ve sin poder cambiar nada', async () => {
     const f = clienteFalso({ sesionInicial: true, tablas: { fichaje_ajustes: [{ activo: false, guardar_ubicacion: false }] } } as never)
     render(<RegistroJornada cliente={f.cliente} perfil={{ ...ADMIN, rol: 'oficina' } as Perfil} />)

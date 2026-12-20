@@ -2,15 +2,24 @@
 // Solo lee las filas que ya trae Equipos (v_equipos_situacion): no calcula nada de negocio.
 // Cada tarjeta enseña las fechas que deciden su siguiente paso: recogida prevista, recogido, terminado y entrega prevista.
 // Las previstas salen de las salidas activas (lib/fechasTrabajo): si no se pueden leer, no se enseñan.
-import { useEffect, useState, type ReactNode } from 'react'
+// Encargo 2, 2.4: la tarjeta se encabeza con el trabajo (T-xxxxx · Tipo) y el plan va debajo («Sin plan de mantenimiento» si
+// no lo tiene); con `darEntrada`, cada tarjeta de «Recogido, de camino» da entrada en el taller sin salir de la pantalla,
+// con la misma operación que ya existe (`trabajo_recibir`, por la cola).
+import { useEffect, useId, useState, type ReactNode } from 'react'
 import { Link } from 'react-router-dom'
 import type { SupabaseClient } from '@supabase/supabase-js'
 import { Insignia } from '../componentes/ui/Piezas'
 import { hoyEnEspana } from '../lib/fechas'
-import { nombreTipo } from '../lib/tiposTrabajo'
+import { nombreTipo, useCatalogoTipos } from '../lib/tiposTrabajo'
+import { codigoTrabajo } from '../lib/trabajoCodigo'
+import { useCola } from '../lib/cola/ProveedorCola'
+import { ORIGENES_ENTRADA, admiteRecepcionAmpliada, type OrigenEntrada } from '../lib/recogida'
 import { cuandoRelativo, diaCorto, diaValido, leerFechasTablero, type FechasTablero, type TrabajoTablero } from '../lib/fechasTrabajo'
 import type { FilaEquipo } from '../lib/paneles'
 import { TEXTO_SIN_PLAN, compararPlan } from '../lib/vencimientos'
+
+/** Sin cliente (el tablero se puede montar sin él), el catálogo de tipos se queda con el de la app. */
+const SIN_CLIENTE = { from: () => { throw new Error('sin cliente') } } as unknown as SupabaseClient
 
 export type Columna = 'previsto' | 'camino' | 'taller' | 'entregar'
 export const COLUMNAS: { clave: Columna; titulo: string; ayuda: string }[] = [
@@ -32,6 +41,8 @@ export function columnaDe(f: Pick<FilaEquipo, 'situacion' | 'donde_se_hace'>): C
 
 export type Tarjeta = {
   clave: string; columna: Columna; trabajo_id: number; trabajo_tipo: FilaEquipo['trabajo_tipo']
+  /** Dónde se hace el trabajo: solo los de taller se reciben en el taller (la base rechaza los del centro). */
+  donde_se_hace?: FilaEquipo['donde_se_hace']
   /** null: trabajo sin plan (#403). Sin plan, el cliente y el centro pueden venir vacíos (fila por cantidad). */
   plan_id: string | null
   cliente: string | null; centro: string | null; poblacion: string | null; zona: string | null; equipos: number; dias: number | null
@@ -61,7 +72,7 @@ export function tarjetas(filas: FilaEquipo[]): Tarjeta[] {
       t.cliente ??= f.cliente || null; t.centro ??= f.centro; t.poblacion ??= f.poblacion; t.zona ??= f.zona_codigo
       t.terminado = mayor(t.terminado, f.terminado_en); t.desde = mayor(t.desde, f.situacion_desde)
     } else {
-      mapa.set(k, { clave: k, columna: c, trabajo_id: f.trabajo_id, trabajo_tipo: f.trabajo_tipo, plan_id: f.plan_id || null, cliente: f.cliente || null,
+      mapa.set(k, { clave: k, columna: c, trabajo_id: f.trabajo_id, trabajo_tipo: f.trabajo_tipo, donde_se_hace: f.donde_se_hace, plan_id: f.plan_id || null, cliente: f.cliente || null,
         centro: f.centro, poblacion: f.poblacion, zona: f.zona_codigo, equipos: f.cantidad, dias,
         terminado: mayor(null, f.terminado_en), desde: mayor(null, f.situacion_desde) })
     }
@@ -101,10 +112,82 @@ function Fechas({ t, fechas, hoy, veTodo }: { t: Tarjeta; fechas: FechasTablero 
   return <p className="pequeno tarjeta-fechas">{partes.map((p, i) => <span key={i} className="tarjeta-fecha">{p}</span>)}</p>
 }
 
+/**
+ * «Dar entrada en el taller» (2.4 b) en una tarjeta de «Recogido, de camino». Es la misma operación que ya usa la pantalla
+ * del trabajo (`trabajo_recibir`, #238), por la cola: una anotación por cada fila del trabajo que sigue de camino, entera.
+ * Las filas se leen en el momento de confirmar (la tarjeta suma equipos y bloques); si la lectura falla, se dice.
+ * Si la base aún no admite la recepción ampliada, se lleva a la pantalla del trabajo, que conserva el paso anterior.
+ */
+function DarEntrada({ cliente, t, ampliada }: { cliente: SupabaseClient; t: Tarjeta; ampliada: boolean | null }) {
+  const { anotar, anotaciones } = useCola()
+  const id = useId()
+  const [abierto, setAbierto] = useState(false)
+  const [origen, setOrigen] = useState<OrigenEntrada | ''>('')
+  const [notas, setNotas] = useState('')
+  const [ocupado, setOcupado] = useState(false)
+  const [error, setError] = useState<string | null>(null)
+  const nombre = codigoTrabajo(t.trabajo_id)
+  // Una entrada de este trabajo ya anotada y sin aplicar todavía: no se ofrece otra (sin cobertura no se duplica).
+  const enCamino = anotaciones.filter((a) => a.operacion === 'trabajo_recibir' && Number(a.args.trabajo_id) === t.trabajo_id)
+  const pendiente = enCamino.find((a) => a.estado === 'PENDIENTE' || a.estado === 'CONFLICTO')
+  const rechazada = enCamino.find((a) => a.estado === 'RECHAZADA')
+  if (ampliada === null) return null
+  if (!ampliada) {
+    return <Link className="boton secundario" to={`/trabajos/${t.trabajo_id}/recogida`} aria-label={`Dar entrada en el taller ${nombre}`}>Dar entrada en el taller…</Link>
+  }
+  if (pendiente) return <p className="pequeno" role="status">Entrada en el taller anotada: se envía sola en cuanto haya conexión.</p>
+  const falta = !origen ? 'Elige cómo ha llegado.' : origen === 'OTRO' && !notas.trim() ? 'Con «Otro» hay que escribir una nota.' : null
+  const confirmar = async () => {
+    if (falta || !origen) return
+    setOcupado(true); setError(null)
+    try {
+      const r = await cliente.from('trabajo_equipos').select('id, equipo_id, cantidad, situacion')
+        .eq('trabajo_id', t.trabajo_id).eq('situacion', 'RECOGIDO').eq('anulado', false).order('id')
+      if (r.error) throw new Error(`No se han podido leer los equipos del trabajo: ${r.error.message}`)
+      const filas = (r.data ?? []) as { id: number; equipo_id: number | null; cantidad: number }[]
+      if (!filas.length) throw new Error('Ya no quedan equipos de camino en este trabajo. Pulsa «Actualizar».')
+      for (const f of filas) {
+        await anotar('trabajo_recibir', { trabajo_id: t.trabajo_id, trabajo_equipo_id: f.id, cantidad: null, origen_entrada: origen, notas: notas.trim() || null },
+          `Recibido en taller · ${f.equipo_id != null ? 'equipo' : `${f.cantidad} sin identificar`} · ${nombre}`)
+      }
+      setAbierto(false)
+    } catch (e) { setError((e as Error).message) } finally { setOcupado(false) }
+  }
+  return (
+    <div className="dar-entrada">
+      {rechazada && !abierto && <p className="error pequeno" role="alert">No se aplicó la entrada en el taller: {rechazada.ultimo_error ?? 'rechazada'}</p>}
+      {!abierto ? (
+        <button type="button" className="secundario" onClick={() => setAbierto(true)} aria-label={`Dar entrada en el taller ${nombre}`}>Dar entrada en el taller</button>
+      ) : (
+        <form className="form-recibir" aria-label={`Dar entrada en el taller ${nombre}`} onSubmit={(e) => { e.preventDefault(); void confirmar() }}>
+          <fieldset className="campo">
+            <legend>¿Cómo ha llegado?</legend>
+            {ORIGENES_ENTRADA.map((o) => (
+              <label key={o.valor}><input type="radio" name={id} checked={origen === o.valor} onChange={() => setOrigen(o.valor)} /> {o.texto}</label>
+            ))}
+          </fieldset>
+          <label className="campo">Notas{origen === 'OTRO' ? ' (obligatorias)' : ' (opcional)'}
+            <input value={notas} onChange={(e) => setNotas(e.target.value)} />
+          </label>
+          <p className="suave pequeno">{t.equipos === 1 ? 'Entra el equipo de camino de este trabajo.' : `Entran los ${t.equipos} equipos de camino de este trabajo.`}</p>
+          {origen && falta && <p className="suave pequeno" role="status">{falta}</p>}
+          <div className="botones">
+            <button type="submit" disabled={ocupado || !!falta}>Confirmar la entrada</button>
+            <button type="button" className="secundario" disabled={ocupado} onClick={() => setAbierto(false)}>Cancelar</button>
+          </div>
+        </form>
+      )}
+      {error && <p className="error pequeno" role="alert">{error}</p>}
+    </div>
+  )
+}
+
 /** `oficina`: ofrece «Entregar trabajo N» en «Por entregar» (la pantalla de entrega admite oficina y administración).
  *  `columna`: #374, enseña solo esa columna (p. ej. Taller → Por entregar). */
-export function TableroTaller({ filas, zona, tecnico, oficina, columna, cliente, veTodasLasSalidas = oficina }: {
+export function TableroTaller({ filas, zona, tecnico, oficina, columna, cliente, veTodasLasSalidas = oficina, darEntrada = false }: {
   filas: FilaEquipo[]; zona: string; tecnico: boolean; oficina: boolean; columna?: Columna
+  /** 2.4 b): «Dar entrada en el taller» en las tarjetas de «Recogido, de camino» (necesita `cliente`). */
+  darEntrada?: boolean
   /** Con él, el tablero lee las fechas previstas y la de recogida; sin él, solo las que ya traen las filas. */
   cliente?: SupabaseClient
   /** Quien mira ve todas las salidas (oficina y administración): solo entonces se dice «sin salida/entrega prevista».
@@ -131,6 +214,16 @@ export function TableroTaller({ filas, zona, tecnico, oficina, columna, cliente,
     leerFechasTablero(cliente, trabajos).then((f) => { if (vivo) setFechas(f) }).catch(() => { if (vivo) setFechas(null) })
     return () => { vivo = false }
   }, [cliente, clave])
+  // ¿La base admite la recepción ampliada (origen de la entrada)? Solo se pregunta si hay botón que enseñar.
+  const conEntrada = darEntrada && !!cliente && completas.some((t) => t.columna === 'camino')
+  const [ampliada, setAmpliada] = useState<boolean | null>(null)
+  useEffect(() => {
+    if (!conEntrada || !cliente) return
+    let vivo = true
+    admiteRecepcionAmpliada(cliente).then((x) => { if (vivo) setAmpliada(x) })
+    return () => { vivo = false }
+  }, [cliente, conEntrada])
+  const catalogo = useCatalogoTipos(cliente ?? SIN_CLIENTE)
   const todas = completas.filter((t) => !zona || t.zona === zona)
   if (todas.length === 0) return <p>No hay trabajos en marcha con esos filtros.</p>
   return (
@@ -144,20 +237,24 @@ export function TableroTaller({ filas, zona, tecnico, oficina, columna, cliente,
               <ul>
                 {lista.map((t) => (
                   <li key={t.clave} className="tarjeta-tablero">
-                    <p>
-                      {/* #403: sin plan no hay ficha de plan a la que ir; se dice, y el trabajo se reconoce por su número. */}
-                      {!t.plan_id ? <span className="suave">{TEXTO_SIN_PLAN} · trabajo {t.trabajo_id}</span>
+                    {/* 2.4 a): encabezada por el trabajo; el plan, debajo, como referencia (#403: sin plan, se dice). */}
+                    <p className="tarjeta-trabajo">
+                      {!tecnico ? <Link to={`/trabajos/${t.trabajo_id}`}>{codigoTrabajo(t.trabajo_id)}</Link> : <span>{codigoTrabajo(t.trabajo_id)}</span>}
+                      {' · '}{nombreTipo(t.trabajo_tipo, catalogo)}
+                    </p>
+                    <p className="pequeno">
+                      {!t.plan_id ? <span className="suave">{TEXTO_SIN_PLAN}</span>
                         : tecnico ? <span className="mono">{t.plan_id}</span> : <Link className="mono" to={`/planes/${t.plan_id}`}>{t.plan_id}</Link>}
-                      {t.cliente ? <>{' '}{t.cliente}</> : null}
+                      {t.cliente ? <>{' · '}{t.cliente}</> : null}
                     </p>
                     <p className="suave pequeno">{[t.centro, t.poblacion].filter(Boolean).join(' · ')}</p>
                     <p className="pequeno">
                       {t.equipos} {t.equipos === 1 ? 'equipo' : 'equipos'}
                       {t.zona ? <> · <Insignia tono="neutra">{t.zona}</Insignia></> : null}
-                      {t.trabajo_tipo && t.trabajo_tipo !== 'MANTENIMIENTO' ? <> · <Insignia tono="aviso">{nombreTipo(t.trabajo_tipo)}</Insignia></> : null}
                     </p>
                     <Fechas t={t} fechas={fechas} hoy={hoy} veTodo={veTodasLasSalidas} />
                     {oficina && col.clave === 'entregar' && <Link to={`/trabajos/${t.trabajo_id}/entrega`}>Entregar trabajo {t.trabajo_id}</Link>}
+                    {conEntrada && cliente && col.clave === 'camino' && t.donde_se_hace === 'TALLER' && <DarEntrada cliente={cliente} t={t} ampliada={ampliada} />}
                   </li>
                 ))}
               </ul>

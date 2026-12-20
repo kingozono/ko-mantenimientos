@@ -1,0 +1,202 @@
+// Encargo 2 (PC): lista de Equipos (2.2), ficha del equipo con su historial (2.3) y tablero con entrada al taller (2.4).
+// Solo datos ficticios 9001.
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import { cleanup, render, screen, waitFor, within } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
+import { MemoryRouter } from 'react-router-dom'
+import { App } from '../App'
+import { AlmacenMemoria } from '../lib/cola/almacen'
+import { clienteFalso } from '../pruebas/clienteFalso'
+import { tablasEquipoFicha } from '../pruebas/equipoFichaFicticia'
+import { hoyEnEspana } from '../lib/fechas'
+import { todasLasPaginas } from '../lib/fichaEquipo'
+import { consultaFalsa } from '../pruebas/consultaFalsa'
+import { lineasPc } from './Equipos'
+import type { FilaEquipo } from '../lib/paneles'
+
+const configOk = { ok: true as const, url: 'https://ejemplo.supabase.co', clave: 'sb_publishable_ficticia' }
+const sinRed = { data: null, error: { message: 'TypeError: Failed to fetch' }, status: 0 }
+
+function montar(ruta: string, { rol = 'administracion', tablas = tablasEquipoFicha(), errorTabla, capacidad = true, pc = true, fallaEventos = false }:
+  { rol?: string; tablas?: Record<string, Record<string, unknown>[]>; errorTabla?: string; capacidad?: boolean; pc?: boolean; fallaEventos?: boolean } = {}) {
+  vi.stubGlobal('matchMedia', (q: string) => ({ matches: pc && q.includes('1024'), media: q, addEventListener() {}, removeEventListener() {} }))
+  const almacen = new AlmacenMemoria()
+  const f = clienteFalso({ sesionInicial: true, tablas, errorTabla, perfil: { nombre: 'Persona ficticia', rol, activo: true },
+    // La capacidad de la recepción ampliada responde; el envío de la cola, sin red (la anotación se queda pendiente).
+    rpc: async (fn) => (fn === 'fn_capacidad_trabajo_recibir' ? { data: capacidad, error: null, status: 200 } : sinRed) })
+  if (fallaEventos) {
+    // Solo falla la tabla de eventos (permiso o red): el resto se lee.
+    const from = f.cliente.from.bind(f.cliente)
+    ;(f.cliente as unknown as { from: (t: string) => unknown }).from = (t: string) => (t === 'eventos' ? consultaFalsa([], 'permiso denegado (prueba)') : from(t))
+  }
+  render(<MemoryRouter initialEntries={[ruta]}><App config={configOk} cliente={f.cliente} almacen={almacen} /></MemoryRouter>)
+  return { almacen, f }
+}
+const contenido = () => document.querySelector('main.contenido') as HTMLElement
+const ms = (d: string) => { const [a, m, x] = d.split('-').map(Number); return Date.UTC(a, m - 1, x) }
+
+afterEach(() => { cleanup(); vi.unstubAllGlobals() })
+
+describe('Equipos en el PC (2.2)', () => {
+  it('columnas nuevas, sin «Las tres preguntas», y los bloques sin identificar del mismo trabajo en una línea', async () => {
+    montar('/equipos')
+    await screen.findByText('Generador ficticio F')
+    expect(contenido()).not.toHaveTextContent(/tres preguntas/i)
+    const tabla = screen.getByRole('table')
+    expect(within(tabla).getAllByRole('columnheader').map((c) => c.textContent))
+      .toEqual(['Equipo', 'Dónde está', 'Desde cuándo', 'Cliente y centro', 'Último movimiento'])
+    // Trabajo 12: tres bloques (2 + 3 en el taller y 1 recogido) → una sola línea de 6.
+    const bloques = screen.getByText('6 equipos sin identificar').closest('tr') as HTMLElement
+    expect(bloques).toHaveTextContent('3 bloques del mismo trabajo, sumados')
+    expect(bloques).toHaveTextContent('1 recogido, de camino al taller · 5 en el taller')
+    expect(screen.queryAllByText(/^\d+ equipos? sin identificar$/)).toHaveLength(1)
+    // Cada equipo lleva a su ficha; el trabajo, a la suya, con su código y su tipo (del catálogo).
+    const f = screen.getByRole('link', { name: 'Generador ficticio F' })
+    expect(f).toHaveAttribute('href', '/equipos/907')
+    const fila = f.closest('tr') as HTMLElement
+    expect(within(fila).getByRole('link', { name: 'T-00013' })).toHaveAttribute('href', '/trabajos/13')
+    expect(fila).toHaveTextContent('Mantenimiento')
+    expect(fila).toHaveTextContent('Recogido en el cliente')
+    // Lo del plan (vencimiento, prioridad) ya no va en la línea.
+    expect(fila).not.toHaveTextContent('20/06/2027')
+  })
+
+  it('R6: el filtro de tipo sale del catálogo, no de una lista escrita en la pantalla', async () => {
+    const tablas = tablasEquipoFicha()
+    tablas.trabajo_tipos = [{ tipo_valor: 'MANTENIMIENTO', nombre: 'Mantenimiento' }, { tipo_valor: 'FAB', nombre: 'Fabricación (catálogo)' }]
+    montar('/equipos', { tablas })
+    await screen.findByText('Generador ficticio F')
+    const tipo = screen.getByRole('combobox', { name: 'Trabajo' })
+    await waitFor(() => expect(within(tipo).getByRole('option', { name: 'Fabricación (catálogo)' })).toBeInTheDocument())
+  })
+
+  it('si no se pueden leer los intercambios y sustituciones, se dice', async () => {
+    montar('/equipos', { fallaEventos: true })
+    expect(await screen.findByText(/No se han podido leer los intercambios y sustituciones/)).toBeInTheDocument()
+  })
+
+  it('el móvil sigue con su lista de siempre', async () => {
+    montar('/equipos', { pc: false })
+    expect(await screen.findByText(/Las tres preguntas/i)).toBeInTheDocument()
+    expect((await screen.findAllByRole('columnheader')).map((c) => c.textContent)).toContain('Qué queda')
+  })
+
+  it('lineasPc suma solo los bloques del mismo trabajo visible y respeta el orden', () => {
+    const f = (x: Partial<FilaEquipo>) => ({ equipo_id: null, fila_id: 1, cantidad: 1, trabajo_id: 1, trabajo_visible: true, ...x }) as FilaEquipo
+    const l = lineasPc([f({ fila_id: 1, cantidad: 2 }), f({ equipo_id: 5, fila_id: null }), f({ fila_id: 2, cantidad: 3 }), f({ fila_id: 3, trabajo_id: 2 }),
+      f({ fila_id: 4, trabajo_id: null, trabajo_visible: false })])
+    expect(l.map((x) => [x.clave, x.cantidad])).toEqual([['b1', 5], ['e5', 1], ['b2', 1], ['f4', 1]])
+  })
+})
+
+describe('Ficha del equipo (2.3)', () => {
+  it('cuentas, días fuera, sustituciones, próximo mantenimiento e historial del más nuevo al más viejo', async () => {
+    montar('/equipos/907')
+    expect(await screen.findByRole('heading', { level: 1, name: 'Generador ficticio F' })).toBeInTheDocument()
+    expect(contenido()).toHaveTextContent('Nº de serie KO-00007')
+    const resumen = screen.getByRole('group', { name: 'Resumen del equipo' })
+    // T-00002 (reparación, 02/03 → 14/03: 12 días), T-00004 (mantenimiento, 05/06 → 14/06: 9) y T-00013 (recogido el 19/12, sigue fuera).
+    const dias = 12 + 9 + Math.round((ms(hoyEnEspana()) - ms('2026-12-19')) / 86400000)
+    expect(resumen).toHaveTextContent('2Mantenimientos')
+    expect(resumen).toHaveTextContent('1Reparación')
+    expect(resumen).toHaveTextContent(`${dias}Días fuera del cliente`)
+    expect(resumen).toHaveTextContent('1Vez sustituido')
+    const sust = screen.getByRole('region', { name: 'Sustituciones y próximo mantenimiento' })
+    expect(within(sust).getByRole('link', { name: 'Generador ficticio S · nº KO-00021' })).toHaveAttribute('href', '/equipos/921')
+    expect(sust).toHaveTextContent('Ha sustituido aNingún equipo')
+    expect(sust).toHaveTextContent('Vence el 20/06/2027')
+    expect(within(sust).getByRole('link', { name: 'Abrir en Agenda Planes' })).toHaveAttribute('href', '/vencimientos?buscar=9001-01-01')
+    // Acción principal según dónde está: recogido de un trabajo de taller → dar entrada (en la pantalla del trabajo).
+    expect(screen.getByRole('link', { name: 'Dar entrada al taller' })).toHaveAttribute('href', '/trabajos/13/recogida')
+    expect(screen.getByRole('link', { name: 'Ver trabajo T-00013' })).toHaveAttribute('href', '/trabajos/13')
+    const historial = screen.getByRole('region', { name: 'Historial' })
+    const titulos = within(historial).getAllByRole('listitem').map((li) => li.querySelector('strong')?.textContent)
+    expect(titulos[0]).toBe('Recogido en el cliente')
+    expect(titulos.at(-1)).toBe('Alta del equipo')
+    expect(titulos).toContain('Retirado por avería, a reparación')
+    expect(titulos).toContain('Entregado al cliente')
+    expect(historial).toHaveTextContent('anotado por Técnico A ficticio')
+    expect(historial).toHaveTextContent('Importado del histórico')
+    expect(contenido()).not.toHaveTextContent(/\b(null|undefined|NaN)\b/)
+  })
+
+  it('una recogida o entrega del trabajo que no incluye su fila no sale en su historial', async () => {
+    const tablas = tablasEquipoFicha()
+    tablas.eventos.push({ id: 50, tipo: 'trabajo_recoger', tabla: 'trabajos', registro_id: '13', datos: { fecha: '2026-12-20', seleccion: [{ fila: 999, cantidad: 1 }] },
+      autor: null, ocurrido_en: '2026-12-20T09:00:00Z', registrado_en: '2026-12-20T09:00:00Z' })
+    montar('/equipos/907', { tablas })
+    const historial = await screen.findByRole('region', { name: 'Historial' })
+    expect(within(historial).queryByText('20/12/2026')).toBeNull()
+  })
+
+  it('si una lectura del historial falla, la ficha sale con lo demás y lo dice', async () => {
+    montar('/equipos/907', { fallaEventos: true })
+    expect(await screen.findByRole('heading', { level: 1, name: 'Generador ficticio F' })).toBeInTheDocument()
+    expect(screen.getByRole('alert')).toHaveTextContent('No se ha podido leer todo')
+    expect(screen.getByRole('alert')).toHaveTextContent('permiso denegado (prueba)')
+  })
+
+  it('si el equipo no se puede leer, se dice (no una ficha vacía); si no existe, también', async () => {
+    montar('/equipos/907', { errorTabla: 'equipos' })
+    expect(await screen.findByRole('alert')).toHaveTextContent('No se ha podido leer el equipo')
+    cleanup()
+    montar('/equipos/12345')
+    expect(await screen.findByRole('heading', { name: 'Equipo no encontrado' })).toBeInTheDocument()
+  })
+
+  it('el técnico no la abre (es de la oficina)', async () => {
+    montar('/equipos/907', { rol: 'tecnico' })
+    expect(await screen.findByRole('heading', { name: 'Solo para la oficina' })).toBeInTheDocument()
+  })
+
+  it('lee de 1000 en 1000 hasta el final', async () => {
+    const filas = Array.from({ length: 2345 }, (_, i) => ({ id: i + 1 }))
+    const r = await todasLasPaginas<{ id: number }>(() => consultaFalsa(filas) as never)
+    expect(r).toHaveLength(2345)
+    await expect(todasLasPaginas(() => consultaFalsa([], 'fallo') as never)).rejects.toThrow('fallo')
+  })
+})
+
+describe('Tablero de Equipos (2.4)', () => {
+  it('tarjetas encabezadas por el trabajo, plan debajo, y enlace a la Agenda', async () => {
+    montar('/equipos?vista=tablero')
+    const g = await screen.findByRole('group', { name: 'Tablero del taller' })
+    const t14 = within(g).getByRole('link', { name: 'T-00014' }).closest('li') as HTMLElement
+    expect(t14).toHaveTextContent('T-00014 · Reparación')
+    expect(t14).toHaveTextContent('Sin plan de mantenimiento')
+    const t13 = within(g).getByRole('link', { name: 'T-00013' }).closest('li') as HTMLElement
+    expect(within(t13).getByRole('link', { name: '9001-01-01' })).toHaveAttribute('href', '/planes/9001-01-01')
+    expect(screen.getByRole('link', { name: 'Ver qué vence en Agenda Planes' })).toHaveAttribute('href', '/vencimientos')
+  })
+
+  it('«Dar entrada en el taller» anota trabajo_recibir por cada fila de camino del trabajo, por la cola, y no se repite', async () => {
+    const { almacen } = montar('/equipos?vista=tablero')
+    const u = userEvent.setup()
+    const camino = await screen.findByRole('region', { name: 'Recogido, de camino' })
+    const boton = await within(camino).findByRole('button', { name: 'Dar entrada en el taller T-00012' })
+    // Solo en «Recogido, de camino».
+    expect(screen.getAllByRole('button', { name: /^Dar entrada en el taller T-/ }).every((b) => camino.contains(b))).toBe(true)
+    await u.click(boton)
+    const form = within(camino).getByRole('form', { name: 'Dar entrada en el taller T-00012' })
+    expect(within(form).getByRole('button', { name: 'Confirmar la entrada' })).toBeDisabled()
+    await u.click(within(form).getByLabelText('Mensajería del cliente'))
+    await u.click(within(form).getByRole('button', { name: 'Confirmar la entrada' }))
+    await waitFor(async () => expect((await almacen.todas()).map((a) => [a.operacion, a.args])).toEqual([
+      ['trabajo_recibir', { trabajo_id: 12, trabajo_equipo_id: 72, cantidad: null, origen_entrada: 'MENSAJERIA_CLIENTE', notas: null }],
+    ]))
+    expect(await within(camino).findByText(/Entrada en el taller anotada/)).toBeInTheDocument()
+    expect(within(camino).queryByRole('button', { name: 'Dar entrada en el taller T-00012' })).toBeNull()
+  })
+
+  it('si la base no admite la recepción ampliada, lleva a la pantalla del trabajo', async () => {
+    montar('/equipos?vista=tablero', { capacidad: false })
+    const camino = await screen.findByRole('region', { name: 'Recogido, de camino' })
+    expect(await within(camino).findByRole('link', { name: 'Dar entrada en el taller T-00012' })).toHaveAttribute('href', '/trabajos/12/recogida')
+  })
+
+  it('en el móvil, el tablero no ofrece el botón', async () => {
+    montar('/equipos?vista=tablero', { pc: false })
+    await screen.findByRole('group', { name: 'Tablero del taller' })
+    expect(screen.queryByRole('button', { name: /Dar entrada en el taller/ })).toBeNull()
+  })
+})

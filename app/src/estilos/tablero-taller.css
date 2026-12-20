@@ -17,3 +17,14 @@
 .tablero-taller .tarjeta-fecha { white-space: nowrap; }
 /* Los títulos largos ocupan dos líneas: todas las cabeceras miden lo mismo para que las tarjetas empiecen alineadas. */
 .tablero-taller:not(.una-columna) .columna-tablero h2 { min-height: 3em; align-items: flex-start; }
+
+/* Encargo 2, 2.4: tarjeta encabezada por el trabajo; entrada en el taller desde «Recogido, de camino»; enlace a la Agenda. */
+.tablero-taller .tarjeta-trabajo { font-weight: var(--peso-titulo); color: var(--color-tinta); }
+.tablero-taller .tarjeta-trabajo a { font-weight: var(--peso-titulo); color: var(--color-accion); }
+.tablero-taller .dar-entrada { margin-top: var(--esp-2); }
+.tablero-taller .dar-entrada > button { width: 100%; min-height: var(--toque); }
+.tablero-taller .dar-entrada .form-recibir { display: flex; flex-direction: column; gap: var(--esp-2); }
+.tablero-taller .dar-entrada fieldset { border: 0; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--esp-1); }
+.tablero-taller .dar-entrada legend { font-weight: var(--peso-medio); margin-bottom: var(--esp-1); }
+.tablero-taller .dar-entrada .botones { display: flex; flex-wrap: wrap; gap: var(--esp-2); }
+.tablero-agenda { margin: 0 0 var(--esp-3); text-align: right; }

@@ -836,7 +836,7 @@ describe('Ruta del día', () => {
     const opciones = { sesionInicial: true, tablas: tablasRuta(), sinRed: true, perfil: { nombre: 'Técnico ficticio', rol: 'tecnico', activo: false } }
     const f = clienteFalso(opciones)
     render(<MemoryRouter initialEntries={['/ruta?fecha=2026-12-02']}><App config={configOk} cliente={f.cliente} /></MemoryRouter>)
-    expect(await screen.findByRole('link', { name: 'Ruta del día' })).toBeInTheDocument()   // dentro con el perfil guardado
+    expect(await screen.findByRole('link', { name: 'Ruta' })).toBeInTheDocument()   // dentro con el perfil guardado
     opciones.sinRed = false
     act(() => { window.dispatchEvent(new Event('online')) })
     expect(await screen.findByText(MENSAJES.sinPerfil)).toBeInTheDocument()
@@ -868,7 +868,7 @@ describe('Ruta del día', () => {
   it('el técnico entra directamente en su ruta', async () => {
     montar({}, '/')
     expect(await screen.findByRole('heading', { name: /^Ruta del / })).toBeInTheDocument()
-    expect(screen.getByRole('link', { name: 'Ruta del día' })).toBeInTheDocument()
+    expect(screen.getByRole('link', { name: 'Ruta' })).toHaveClass('active')   // 20/12: barra Ruta · Trabajos · Más
   })
 
   it('la oficina no ve la pantalla del técnico', async () => {

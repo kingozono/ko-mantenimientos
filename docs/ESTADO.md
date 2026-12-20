@@ -7,7 +7,7 @@
 - **KO-SAT · DIRECTOR:** interlocutor principal de administración; coordina, encarga, integra y aplica con autorización. Único responsable autorizado de integración en cada momento.
 - **Especialistas por encargo:** KO-SAT · BD, KO-SAT · APP PC y KO-SAT · MÓVIL; no integran ni aplican. **Apoyos a demanda:** KO-SAT · EJECUCIÓN TÉCNICA, KO-SAT · DISEÑO Y UX y KO-SAT · AUDITORÍA BD.
 - **Proceso según riesgo:** pantallas y textos → pruebas en verde y vista previa; base de datos, permisos y producción → dictamen del revisor independiente, copia del día y «aprobado» de administración. Primero se decide, luego se encarga.
-- **Revisor independiente:** Claude personal, ChatGPT personal o ChatGPT de trabajo, uno por PR y nombrado en él; no contribuye al PR que dictamina y nunca es quien integra. **Gemini:** pruebas. **Codex Code Review** (el bot automático de GitHub): **dictamen vinculante desde el 20/12**, leído de su bloque estructurado. Sigue siendo distinto del revisor «ChatGPT de trabajo», que dictamina en conversación, y pueden discrepar: si lo hacen sobre el mismo commit, no se integra y decide administración. **Red mientras dure la validación (hoy 2 de 3):** en `supabase/`, `.github/`, `scripts/` y gobierno se designa también un revisor en conversación. `CLAUDE.md` y `AGENTS.md`, al día con #474 y #481.
+- **Revisor independiente:** Claude personal, ChatGPT personal o ChatGPT de trabajo, uno por PR y nombrado en él; no contribuye al PR que dictamina y nunca es quien integra. **Gemini:** pruebas. **Codex Code Review** (el bot automático de GitHub): **dictamen vinculante desde el 20/12**, leído de su bloque estructurado. Sigue siendo distinto del revisor «ChatGPT de trabajo», que dictamina en conversación, y pueden discrepar: si lo hacen sobre el mismo commit, no se integra y decide administración. **Red mientras dure la validación (hoy 0 de 3: discrepancia en #553, 20/12):** en `supabase/`, `.github/`, `scripts/` y gobierno se designa también un revisor en conversación. `CLAUDE.md` y `AGENTS.md`, al día con #474 y #481.
 
 ## Hoy (20/12, 22:45)
 
@@ -124,3 +124,11 @@ Una fila por PR. Solo cuenta si Codex y el revisor en conversación dictaminan *
 | #539 | `b9516af` | — | NO APROBABLE (P1 real) | — | (sin revisor en ese SHA) | Sí | 0 |
 | #546 | `e2eeee6756df2da1a069e06d9734f503b3e187ea` | ChatGPT personal | sin hallazgos (APROBABLE) | APROBABLE | Sí | Sí | 1 |
 | #550 | `362422b17a1d4f613d0195484d87dfbcd752a646` | ChatGPT personal | sin hallazgos (APROBABLE) | APROBABLE | Sí | Sí | 2 |
+| #547 | `4f662c9c12aaf896d70ccbc8738fe7ca307e661e` | ChatGPT personal | sin hallazgos (APROBABLE) | APROBABLE | Sí | Sí | 3 |
+| #552 | `a6cc76b3889ad791819d5cebe08b92317f56f422` | ChatGPT personal | sin hallazgos (APROBABLE) | APROBABLE | Sí | Sí | 4 |
+| #548 | `85115587e1191223e8ab505eb80ea02c58c08ed3` | ChatGPT personal | NO APROBABLE (cargos tras el cierre, lectura) | NO APROBABLE | Sí | Sí | 5 |
+| #554 | `eeb9f8bddd7d862bf8512c75c616fb862674850d` | ChatGPT personal | NO APROBABLE (custodia en PC, vuelta) | NO APROBABLE | Sí | Sí | 6 |
+| #508 | `25eb8ad239e4b7e2c512fcf152f5383461295f56` | ChatGPT personal | NO APROBABLE (sin técnico, sonda) | NO APROBABLE | Sí | Sí | 7 |
+| #553 | `a05935b1fd196f856a2f98dfad3f814f49b893d4` | ChatGPT personal | sin hallazgos (APROBABLE) | NO APROBABLE (P1: identidad del trabajo antes de comprobar duplicados) | **No** | Sí | **0** |
+
+Las filas del 20/12 desde #547 son un mismo lote de dictámenes; una discrepancia pone la cuenta a cero, así que la cuenta queda en **0**. Cuándo termina la validación lo declara administración.

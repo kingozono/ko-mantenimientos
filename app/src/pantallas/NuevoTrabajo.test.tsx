@@ -93,10 +93,10 @@ describe('Nuevo trabajo (PC-J)', () => {
     expect(a('FAB', false)).toMatch(/Sin cliente ni centro/)
   })
 
-  it.each(['oficina', 'administracion'])('%s: el botón está en el Panel y en Trabajos abiertos y lleva al formulario', async (rol) => {
+  it.each(['oficina', 'administracion'])('%s: el botón está en Trabajos abiertos y lleva al formulario (el Panel del PC tiene Preparar salida y Nuevo aviso)', async (rol) => {
     montar('/', { rol })
-    const enPanel = await screen.findByRole('link', { name: 'Nuevo trabajo' })
-    expect(enPanel).toHaveAttribute('href', '/trabajos/nuevo')
+    await screen.findByRole('region', { name: 'Hoy' })
+    expect(screen.queryByRole('link', { name: 'Nuevo trabajo' })).toBeNull()
     cleanup()
     montar('/trabajos', { rol })
     await userEvent.click(await screen.findByRole('link', { name: 'Nuevo trabajo' }))
@@ -912,5 +912,26 @@ describe('PC-M · R-045: conciliación tras «ya abierto» (bloqueo hasta el fin
       expect(a2).toEqual(a1)
       expect(a1).toMatchObject({ p_nivel_detalle: 'MIXTO', p_cantidad: 3, p_equipos: [11] })
     })
+  })
+})
+
+// Encargo 2: la tarjeta de un tipo en Trabajos lleva aquí con ese tipo ya elegido. Sin datos reales.
+describe('Nuevo trabajo con el tipo elegido desde Trabajos (?tipo=)', () => {
+  beforeEach(() => { vi.stubGlobal('matchMedia', (q: string) => ({ matches: q.includes('1024'), media: q, addEventListener() {}, removeEventListener() {} })) })
+  afterEach(() => { vi.unstubAllGlobals(); try { localStorage.clear() } catch { /* nada */ } })
+
+  it('llega con Incidencia elegida y su formulario abierto', async () => {
+    montar('/trabajos/nuevo?tipo=INC')
+    await screen.findByRole('group', { name: 'Servicio técnico' })
+    await waitFor(() => expect(document.querySelector('.tarjeta-tipo[data-codigo="INC"]')).toHaveAttribute('aria-pressed', 'true'))
+    expect(document.querySelectorAll('.tarjeta-tipo[aria-pressed="true"]')).toHaveLength(1)
+    expect(await formulario()).toBeInTheDocument()
+  })
+
+  it('un código que no es del catálogo no elige nada', async () => {
+    montar('/trabajos/nuevo?tipo=ZZZ')
+    await screen.findByRole('group', { name: 'Mantenimiento' })
+    expect(document.querySelectorAll('.tarjeta-tipo[aria-pressed="true"]')).toHaveLength(0)
+    expect(screen.queryByRole('form', { name: 'Nuevo trabajo' })).toBeNull()
   })
 })

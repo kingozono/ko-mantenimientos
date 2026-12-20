@@ -42,18 +42,21 @@ describe('#374 · PC B-2 (oficina y administración)', () => {
       const titulos = [...nav.querySelectorAll('.menu-grupo')].map((e) => e.textContent)
       expect(titulos).toEqual(['Planificar', 'Seguir', 'Facturar', 'Configurar'])
       await userEvent.click(within(nav).getByRole('link', { name: 'Trabajos' }))
-      expect(await screen.findByRole('heading', { name: 'Trabajos abiertos' })).toBeInTheDocument()
+      expect(await screen.findByRole('heading', { name: 'Trabajos', level: 1 })).toBeInTheDocument()
       expect(await screen.findByText(/3 trabajos abiertos/)).toBeInTheDocument()
       expect(within(nav).getByRole('link', { name: 'Trabajos' })).toHaveClass('active')
     })
 
-    it(`${rol} · recorrido 2: localizar un equipo por pegatina y por nº de serie desde el panel`, async () => {
+    it(`${rol} · recorrido 2: localizar un equipo por pegatina y por nº de serie desde «Buscar equipo»`, async () => {
       montar('/', rol)
-      const buscador = await screen.findByRole('search', { name: 'Localizar equipo' })
-      await userEvent.type(within(buscador).getByRole('searchbox'), 'ko 7')
-      await userEvent.click(within(buscador).getByRole('button', { name: 'Buscar' }))
-      // Equipos, con la búsqueda puesta: solo el de la pegatina KO-00007, con dónde está.
+      // Encargo 2 (Panel del PC, maqueta del 20/12): se localiza desde el acceso «Buscar equipo» del menú lateral, que
+      // abre Equipos con la búsqueda de serie o pegatina; el Panel ya no repite el buscador.
+      await screen.findByRole('region', { name: 'Hoy' })
+      expect(screen.queryByRole('search', { name: 'Localizar equipo' })).toBeNull()
+      await userEvent.click(screen.getByRole('link', { name: 'Buscar equipo' }))
       expect(await screen.findByRole('heading', { name: 'Equipos' })).toBeInTheDocument()
+      await userEvent.type(await screen.findByRole('searchbox', { name: 'Buscar' }), 'ko 7')
+      // Solo el de la pegatina KO-00007, con dónde está.
       expect(await screen.findByText('1 de 8 filas')).toBeInTheDocument()
       const fila = screen.getByText(/KO-00007/).closest('tr') as HTMLElement
       expect(fila).toHaveTextContent('Generador ficticio F')

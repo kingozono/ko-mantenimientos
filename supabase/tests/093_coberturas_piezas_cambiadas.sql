@@ -2,7 +2,7 @@
 -- técnico (permiso aprobado el 20/12) con su cargo automático en el pedido. Solo datos ficticios (cliente 9001).
 begin;
 create extension if not exists pgtap with schema extensions;
-select plan(35);
+select plan(38);
 
 insert into auth.users (id) values ('00000000-0000-0000-0000-0000000093a1'), ('00000000-0000-0000-0000-0000000093a2'),
   ('00000000-0000-0000-0000-0000000093a3'), ('00000000-0000-0000-0000-0000000093a4');
@@ -210,5 +210,24 @@ insert into k values ('q_rev', pg_temp.intentar(format('select public.fn_trabajo
 reset role;
 select is((select v from k where n = 'q_rev'), 'La oficina ya ha revisado el cargo de esa pieza: pídele que la corrija',
   '34. una pieza con el cargo ya revisado no la quita el técnico');
+-- ===== P1-1 (3.ª vuelta): cargos de un trabajo ya cerrado; sin reabrirlo, la oficina anota la referencia del pedido de Líder =====
+select pg_temp.como('00000000-0000-0000-0000-0000000093a3');
+set local role authenticated;
+insert into k values ('a3b', pg_temp.marcar('00000000-0000-0000-0000-000000093c08', '09301003'));
+reset role;
+update public.trabajos set estado = 'CERRADO', cerrado_en = now() where id = (select v from k where n = 'w')::bigint;
+select pg_temp.como('00000000-0000-0000-0000-0000000093a1');
+set local role authenticated;
+insert into k values ('c_sin', pg_temp.intentar(format('select public.fn_trabajo_pieza_revisar(%L, %s, %L)', '00000000-0000-0000-0000-000000093e07',
+  (select id from public.trabajo_piezas where articulo_id = pg_temp.art('09301003') and baja_en is null), 'EN_PEDIDO')));
+insert into k values ('c_con', pg_temp.intentar(format('select public.fn_trabajo_pieza_revisar(%L, %s, %L, %L)', '00000000-0000-0000-0000-000000093e08',
+  (select id from public.trabajo_piezas where articulo_id = pg_temp.art('09301003') and baja_en is null), 'EN_PEDIDO', 'Pedido ficticio 9001-001')));
+reset role;
+select is((select v from k where n = 'c_sin'), 'El trabajo ya está cerrado: indica la referencia del pedido de Líder en el que has pasado el cargo',
+  '35. con el trabajo cerrado, «ya está en el pedido» exige la referencia del pedido de Líder');
+select is((select v from k where n = 'c_con'), 'ok', '36. con la referencia, el cargo de un trabajo cerrado se resuelve sin reabrirlo');
+select is((select revision || ' ' || revision_nota from public.trabajo_piezas where articulo_id = pg_temp.art('09301003') and baja_en is null),
+  'EN_PEDIDO Pedido ficticio 9001-001', '37. y queda la referencia, con quién y cuándo');
+
 select * from finish();
 rollback;

@@ -257,13 +257,15 @@ export const marcarCoberturaDefinida = (cliente: SupabaseClient, usuarioId: stri
 export type CargoPorRevisar = {
   id: number; trabajo_id: number; cantidad: number; cargo: 'POR_REVISAR' | 'PENDIENTE_COBERTURA'; cobertura: CodigoCobertura | null
   anotado_en: string; articulo: { codigo: string; descripcion: string; pvp_centimos: number | null } | null
+  /** Estado del trabajo: cerrado = el cargo se pasa a mano en Líder (P1-1 del dictamen, 3.ª vuelta). */
+  trabajo?: { estado: string } | null
 }
 
 /** Piezas anotadas con cargo, o con la cobertura sin revisar, que la oficina todavía no ha tratado. Las ya revisadas
  *  («ya está en el pedido» o «no se cobra») no salen: así la lista no invita a cobrar dos veces. null si la base aún no lo admite. */
 export async function leerCargosPorRevisar(cliente: SupabaseClient): Promise<CargoPorRevisar[] | null> {
   const { data, error } = await cliente.from('trabajo_piezas')
-    .select('id, trabajo_id, cantidad, cargo, cobertura, anotado_en, articulo:articulos(codigo, descripcion, pvp_centimos)')
+    .select('id, trabajo_id, cantidad, cargo, cobertura, anotado_en, articulo:articulos(codigo, descripcion, pvp_centimos), trabajo:trabajos(estado)')
     .is('baja_en', null).is('revision', null).neq('cargo', 'SIN_CARGO').order('anotado_en', { ascending: false }).limit(200)
   if (error) { if (faltaTabla(error)) return null; throw new Error(error.message) }
   return (data ?? []) as unknown as CargoPorRevisar[]

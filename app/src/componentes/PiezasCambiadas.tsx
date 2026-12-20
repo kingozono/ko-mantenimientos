@@ -19,17 +19,30 @@ export function PiezasCambiadas({ cliente, usuarioId, trabajoEquipoId, nombreEqu
   cliente: SupabaseClient; usuarioId: string; trabajoEquipoId: number; nombreEquipo: string; puede: boolean
 }) {
   const [abierto, setAbierto] = useState(false)
-  const [opciones, setOpciones] = useState<OpcionPieza[] | null | undefined>(undefined)
+  // undefined: leyendo · null: la base aún no tiene la función · lista · { error }: no se ha podido leer (P1-2: se ve y se reintenta)
+  const [opciones, setOpciones] = useState<OpcionPieza[] | null | undefined | { error: string }>(undefined)
+  const [errorLectura, setErrorLectura] = useState<string | null>(null)
   const [ocupado, setOcupado] = useState<number | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [cantidades, setCantidades] = useState<Record<number, number>>({})
   const claves = useRef(new Map<string, ClaveGuardado>())
 
   const leer = useCallback(() => {
-    leerOpcionesPiezas(cliente, trabajoEquipoId).then(setOpciones).catch((e: Error) => { setOpciones([]); setError(e.message) })
+    leerOpcionesPiezas(cliente, trabajoEquipoId)
+      .then((o) => { setOpciones(o); setErrorLectura(null) })
+      // Si ya había una lista, se conserva y se avisa de que puede no estar al día; si no, se enseña el error.
+      .catch((e: Error) => { setErrorLectura(e.message); setOpciones((prev) => Array.isArray(prev) ? prev : { error: e.message }) })
   }, [cliente, trabajoEquipoId])
   useEffect(() => { leer() }, [leer])
 
+  if (opciones && !Array.isArray(opciones)) {
+    return (
+      <div className="piezas-cambiadas">
+        <p className="error pequeno" role="alert">No se han podido leer las piezas de {nombreEquipo}: {opciones.error}{' '}
+          <button type="button" className="enlace" onClick={leer}>Reintentar</button></p>
+      </div>
+    )
+  }
   if (opciones === undefined || opciones === null || opciones.length === 0) return null
   const anotadas = opciones.filter((o) => o.anotada_id != null)
   const cobertura = opciones[0].cobertura
@@ -67,7 +80,7 @@ export function PiezasCambiadas({ cliente, usuarioId, trabajoEquipoId, nombreEqu
                   <span>{o.descripcion}{o.anotada_id != null && o.anotada_cantidad ? ` × ${o.anotada_cantidad}` : ''}
                     {o.en_escandallo === false && <span className="suave pequeno"> (ya no está en el modelo)</span>}</span>
                 </label>
-                {o.anotada_id == null && o.cantidad_habitual > 1 && (
+                {o.anotada_id == null && (   /* P1-3: la cantidad real se puede cambiar siempre, también si lo habitual es 1 */
                   <label className="cantidad-pieza">Cuántas
                     <input type="number" min={1} max={999} value={cantidades[o.articulo_id] ?? o.cantidad_habitual} disabled={!puede || ocupado !== null}
                       aria-label={`Cuántas ${o.descripcion}`}
@@ -81,6 +94,10 @@ export function PiezasCambiadas({ cliente, usuarioId, trabajoEquipoId, nombreEqu
               </li>
             ))}
           </ul>
+          {errorLectura && (
+            <p className="error pequeno" role="alert">No se ha podido actualizar la lista: {errorLectura}. Puede no estar al día.{' '}
+              <button type="button" className="enlace" onClick={leer}>Reintentar</button></p>
+          )}
           {error && <p className="error" role="alert">{error}</p>}
         </div>
       )}

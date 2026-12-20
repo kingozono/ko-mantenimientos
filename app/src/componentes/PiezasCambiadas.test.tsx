@@ -8,6 +8,7 @@ import { PiezasModelo } from './PiezasModelo'
 import { CoberturaPlan } from './CoberturaPlan'
 import { CargosPorRevisar } from './CargosPorRevisar'
 import { MemoryRouter } from 'react-router-dom'
+import { consultaFalsa } from '../pruebas/consultaFalsa'
 
 const YO = '00000000-0000-4000-8000-000000000001'
 const OPC = [
@@ -159,5 +160,70 @@ describe('#545 · Coberturas revisadas en la ficha del modelo', () => {
     await userEvent.click(screen.getByRole('button', { name: /Lámpara ficticia/ }))
     expect(screen.getByRole('checkbox', { name: 'Lámpara ficticia entra en la Cobertura TOTAL' })).toBeChecked()
     expect(screen.getByRole('checkbox', { name: 'Lámpara ficticia entra en la Cobertura SELECT' })).not.toBeChecked()
+  })
+})
+
+describe('#545 · 3.ª vuelta del dictamen (P1-1, P1-2, P1-3)', () => {
+  it('P1-3: con cantidad habitual 1, el técnico puede anotar 2', async () => {
+    const una = [{ ...OPC[1], cantidad_habitual: 1, anotada_id: null, anotada_cantidad: null, cargo: null }]
+    const f = clienteFalso({ sesionInicial: true, rpc: async (fn: string) => (fn === 'fn_trabajo_piezas_opciones'
+      ? { data: una, error: null, status: 200 } : { data: 9, error: null, status: 200 }) } as never)
+    render(<PiezasCambiadas cliente={f.cliente} usuarioId={YO} trabajoEquipoId={5} nombreEquipo="Equipo ficticio" puede />)
+    await userEvent.click(await screen.findByRole('button', { name: /Piezas cambiadas/ }))
+    fireEvent.change(screen.getByRole('spinbutton', { name: 'Cuántas Carcasa ficticia' }), { target: { value: '2' } })
+    await userEvent.click(screen.getByRole('checkbox', { name: /Carcasa ficticia/ }))
+    await waitFor(() => expect(f.rpc).toHaveBeenCalledWith('fn_trabajo_pieza_marcar', expect.objectContaining({ p_articulo_id: 2, p_cantidad: 2 })))
+  })
+
+  it('P1-2: si falla la lectura de las piezas, se ve el error y se puede reintentar; tras guardar, un fallo no vacía la lista', async () => {
+    let falla = true
+    const f = clienteFalso({ sesionInicial: true, rpc: async (fn: string) => {
+      if (fn === 'fn_trabajo_piezas_opciones') return falla ? { data: null, error: { message: 'fallo ficticio' }, status: 500 } : { data: OPC, error: null, status: 200 }
+      return { data: 9, error: null, status: 200 }
+    } } as never)
+    render(<PiezasCambiadas cliente={f.cliente} usuarioId={YO} trabajoEquipoId={5} nombreEquipo="Equipo ficticio" puede />)
+    expect(await screen.findByRole('alert')).toHaveTextContent('No se han podido leer las piezas de Equipo ficticio: fallo ficticio')
+    falla = false
+    await userEvent.click(screen.getByRole('button', { name: 'Reintentar' }))
+    await userEvent.click(await screen.findByRole('button', { name: /Piezas cambiadas/ }))
+    falla = true                                           // la lectura posterior al guardado falla
+    await userEvent.click(screen.getByRole('checkbox', { name: /Lámpara ficticia/ }))
+    expect(await screen.findByText(/No se ha podido actualizar la lista: fallo ficticio/)).toBeInTheDocument()
+    expect(screen.getByRole('checkbox', { name: /Carcasa ficticia/ })).toBeInTheDocument()   // la lista sigue ahí
+  })
+
+  it('P1-2: si falla la lectura de «Cargos por revisar», el bloque lo dice y deja reintentar; tras revisar, un fallo no lo borra', async () => {
+    const filas = [{ id: 1, trabajo_id: 13, cantidad: 1, cargo: 'POR_REVISAR', cobertura: 'SELECT', anotado_en: '2026-12-20T10:00:00Z', baja_en: null, revision: null,
+      articulo: { codigo: '09301002', descripcion: 'Carcasa ficticia', pvp_centimos: 5000 }, trabajo: { estado: 'ABIERTO' } },
+      { id: 2, trabajo_id: 14, cantidad: 1, cargo: 'POR_REVISAR', cobertura: 'SELECT', anotado_en: '2026-12-20T09:00:00Z', baja_en: null, revision: null,
+      articulo: { codigo: '09301004', descripcion: 'Interruptor ficticio', pvp_centimos: 400 }, trabajo: { estado: 'ABIERTO' } }]
+    const f = clienteFalso({ sesionInicial: true, tablas: { trabajo_piezas: filas }, rpc: async () => ({ data: 1, error: null, status: 200 }) } as never)
+    const original = f.from.getMockImplementation()!
+    f.from.mockImplementation(() => consultaFalsa([], 'fallo ficticio') as never)
+    render(<MemoryRouter><CargosPorRevisar cliente={f.cliente} usuarioId={YO} /></MemoryRouter>)
+    expect(await screen.findByRole('alert')).toHaveTextContent('No se han podido leer los cargos por revisar: fallo ficticio')
+    f.from.mockImplementation(original)
+    await userEvent.click(screen.getByRole('button', { name: 'Reintentar' }))
+    const fila1 = await screen.findByRole('row', { name: 'Cargo Carcasa ficticia' })
+    f.from.mockImplementation(() => consultaFalsa([], 'fallo ficticio') as never)
+    await userEvent.click(within(fila1).getByRole('button', { name: 'Ya está en el pedido' }))
+    expect(await screen.findByText(/No se ha podido actualizar la lista: fallo ficticio/)).toBeInTheDocument()
+    expect(screen.getByRole('row', { name: 'Cargo Interruptor ficticio' })).toBeInTheDocument()
+  })
+
+  it('P1-1: con el trabajo cerrado, el cargo lleva a la ficha y «ya está en el pedido» pide la referencia de Líder', async () => {
+    const filas = [{ id: 7, trabajo_id: 21, cantidad: 1, cargo: 'POR_REVISAR', cobertura: null, anotado_en: '2026-12-20T10:00:00Z', baja_en: null, revision: null,
+      articulo: { codigo: '09301002', descripcion: 'Carcasa ficticia', pvp_centimos: 5000 }, trabajo: { estado: 'CERRADO' } }]
+    const f = clienteFalso({ sesionInicial: true, tablas: { trabajo_piezas: filas }, rpc: async () => ({ data: 7, error: null, status: 200 }) } as never)
+    render(<MemoryRouter><CargosPorRevisar cliente={f.cliente} usuarioId={YO} /></MemoryRouter>)
+    const fila = await screen.findByRole('row', { name: 'Cargo Carcasa ficticia' })
+    expect(within(fila).getByRole('link', { name: 'T-00021' })).toHaveAttribute('href', '/trabajos/21')
+    expect(fila).toHaveTextContent('Trabajo cerrado: el cargo se pasa a mano en Líder')
+    await userEvent.click(within(fila).getByRole('button', { name: 'Ya está en el pedido' }))
+    const confirmar = within(fila).getByRole('button', { name: 'Confirmar' })
+    expect(confirmar).toBeDisabled()
+    await userEvent.type(within(fila).getByRole('textbox', { name: 'Pedido de Líder' }), 'Pedido ficticio 9001-001')
+    await userEvent.click(confirmar)
+    await waitFor(() => expect(f.rpc).toHaveBeenCalledWith('fn_trabajo_pieza_revisar', expect.objectContaining({ p_trabajo_pieza_id: 7, p_revision: 'EN_PEDIDO', p_nota: 'Pedido ficticio 9001-001' })))
   })
 })

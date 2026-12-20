@@ -398,6 +398,13 @@ begin
   if not found or tp.baja_en is not null then raise exception 'Esa pieza no está anotada'; end if;
   if tp.cargo = 'SIN_CARGO' then raise exception 'Esa pieza está cubierta: no hay cargo que revisar'; end if;
   if tp.revision is not null then raise exception 'Ese cargo ya está revisado'; end if;
+  -- P1-1 del dictamen del 20/12 (3.ª vuelta): el cierre técnico no espera al económico. Con el trabajo ya cerrado, el borrador de
+  -- pedido no se puede abrir (fn_pedido_borrador_abrir exige ABIERTO): la oficina pasa el cargo a mano en Líder y deja aquí la
+  -- referencia del pedido. Sin reabrir el trabajo ni duplicar el expediente.
+  if p_revision = 'EN_PEDIDO' and coalesce(btrim(p_nota), '') = ''
+     and exists (select 1 from public.trabajos w where w.id = tp.trabajo_id and w.estado <> 'ABIERTO') then
+    raise exception 'El trabajo ya está cerrado: indica la referencia del pedido de Líder en el que has pasado el cargo';
+  end if;
   update public.trabajo_piezas set revision = p_revision, revision_nota = nullif(btrim(p_nota), ''),
          revisada_en = now(), revisada_por = v_quien.autor
    where id = tp.id;

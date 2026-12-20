@@ -1,6 +1,6 @@
 // #545 · Coberturas en el escandallo, cobertura del plan y piezas cambiadas del técnico. Solo datos ficticios.
 import { describe, expect, it } from 'vitest'
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { clienteFalso } from '../pruebas/clienteFalso'
 import { PiezasCambiadas } from './PiezasCambiadas'
@@ -225,5 +225,42 @@ describe('#545 · 3.ª vuelta del dictamen (P1-1, P1-2, P1-3)', () => {
     await userEvent.type(within(fila).getByRole('textbox', { name: 'Pedido de Líder' }), 'Pedido ficticio 9001-001')
     await userEvent.click(confirmar)
     await waitFor(() => expect(f.rpc).toHaveBeenCalledWith('fn_trabajo_pieza_revisar', expect.objectContaining({ p_trabajo_pieza_id: 7, p_revision: 'EN_PEDIDO', p_nota: 'Pedido ficticio 9001-001' })))
+  })
+})
+
+describe('#545 · 4.ª vuelta del dictamen (P1 residual)', () => {
+  it('un cargo revisado con éxito deja de salir como pendiente aunque falle la relectura; los demás se conservan', async () => {
+    const filas = [{ id: 1, trabajo_id: 13, cantidad: 1, cargo: 'POR_REVISAR', cobertura: 'SELECT', anotado_en: '2026-12-20T10:00:00Z', baja_en: null, revision: null,
+      articulo: { codigo: '09301002', descripcion: 'Carcasa ficticia', pvp_centimos: 5000 }, trabajo: { estado: 'ABIERTO' } },
+      { id: 2, trabajo_id: 14, cantidad: 1, cargo: 'POR_REVISAR', cobertura: 'SELECT', anotado_en: '2026-12-20T09:00:00Z', baja_en: null, revision: null,
+      articulo: { codigo: '09301004', descripcion: 'Interruptor ficticio', pvp_centimos: 400 }, trabajo: { estado: 'ABIERTO' } }]
+    const f = clienteFalso({ sesionInicial: true, tablas: { trabajo_piezas: filas }, rpc: async () => ({ data: 1, error: null, status: 200 }) } as never)
+    render(<MemoryRouter><CargosPorRevisar cliente={f.cliente} usuarioId={YO} /></MemoryRouter>)
+    const fila1 = await screen.findByRole('row', { name: 'Cargo Carcasa ficticia' })
+    f.from.mockImplementation(() => consultaFalsa([], 'fallo ficticio') as never)
+    await userEvent.click(within(fila1).getByRole('button', { name: 'Ya está en el pedido' }))
+    expect(await screen.findByText(/No se ha podido actualizar la lista: fallo ficticio/)).toBeInTheDocument()
+    expect(screen.queryByRole('row', { name: 'Cargo Carcasa ficticia' })).toBeNull()        // ya no se ofrece otra vez
+    expect(screen.getByRole('row', { name: 'Cargo Interruptor ficticio' })).toBeInTheDocument()
+  })
+
+  it('una pieza guardada con éxito se ve anotada aunque falle la relectura por falta de red, con aviso; al volver la red se pone al día', async () => {
+    let leida = OPC
+    let red = true
+    const f = clienteFalso({ sesionInicial: true, rpc: async (fn: string) => {
+      if (fn === 'fn_trabajo_piezas_opciones') return red ? { data: leida, error: null, status: 200 } : { data: null, error: { message: 'TypeError: Failed to fetch' }, status: 0 }
+      return { data: 55, error: null, status: 200 }
+    } } as never)
+    render(<PiezasCambiadas cliente={f.cliente} usuarioId={YO} trabajoEquipoId={5} nombreEquipo="Equipo ficticio" puede />)
+    await userEvent.click(await screen.findByRole('button', { name: /Piezas cambiadas/ }))
+    red = false
+    await userEvent.click(screen.getByRole('checkbox', { name: /Lámpara ficticia/ }))
+    expect(await screen.findByText(/No se ha podido actualizar la lista: sin conexión\. Puede no estar al día/)).toBeInTheDocument()
+    expect(screen.getByRole('checkbox', { name: /Lámpara ficticia/ })).toBeChecked()       // la anotación confirmada se ve
+    leida = [{ ...OPC[0], anotada_id: 55, anotada_cantidad: 2, cargo: 'SIN_CARGO' }, OPC[1]]
+    red = true
+    await act(async () => { window.dispatchEvent(new Event('online')) })
+    await waitFor(() => expect(screen.queryByText(/Puede no estar al día/)).toBeNull())
+    expect(screen.getAllByText('Cubierta').length).toBeGreaterThan(0)
   })
 })

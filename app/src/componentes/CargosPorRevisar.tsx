@@ -20,10 +20,14 @@ export function CargosPorRevisar({ cliente, usuarioId }: { cliente: SupabaseClie
   const [ocupado, setOcupado] = useState<number | null>(null)
   const [noCobra, setNoCobra] = useState<{ id: number; nota: string } | null>(null)
   const claves = useRef(new Map<number, ClaveGuardado>())
+  // P1 residual (4.ª vuelta): un cargo cuya revisión ya confirmó la base no vuelve a salir como pendiente, aunque falle la relectura
+  // o llegue una lectura anterior a la revisión. La base sigue impidiendo revisarlo dos veces.
+  const resueltos = useRef(new Set<number>())
+  const sinResueltos = (l: CargoPorRevisar[] | null) => l && l.filter((c) => !resueltos.current.has(Number(c.id)))
   const leer = useCallback(() => {
     let vivo = true
     leerCargosPorRevisar(cliente)
-      .then((l) => { if (vivo) { setLista(l); setErrorLectura(null) } })
+      .then((l) => { if (vivo) { setLista(sinResueltos(l)); setErrorLectura(null) } })
       .catch((e: Error) => { if (vivo) { setErrorLectura(e.message); setLista((prev) => Array.isArray(prev) ? prev : { error: e.message }) } })
     return () => { vivo = false }
   }, [cliente])
@@ -35,7 +39,12 @@ export function CargosPorRevisar({ cliente, usuarioId }: { cliente: SupabaseClie
     setOcupado(c.id); setError(null)
     const r = await revisarCargo(cliente, usuarioId, k.para(JSON.stringify([revision, nota])), c.id, revision, nota)
     setOcupado(null)
-    if (!r.error) { k.olvidar(); setNoCobra(null); setPedidoLider(null); leer(); return }
+    if (!r.error) {
+      k.olvidar(); setNoCobra(null); setPedidoLider(null)
+      resueltos.current.add(Number(c.id))
+      setLista((prev) => Array.isArray(prev) ? prev.filter((x) => Number(x.id) !== Number(c.id)) : prev)
+      leer(); return
+    }
     if (esRechazoDefinitivo(r)) k.olvidar()
     setError(textoError(r))
   }
@@ -49,7 +58,7 @@ export function CargosPorRevisar({ cliente, usuarioId }: { cliente: SupabaseClie
       </section>
     )
   }
-  if (!lista || lista.length === 0) return null
+  if (!lista || (lista.length === 0 && !errorLectura)) return null
   const pendientes = lista.filter((c) => c.cargo === 'PENDIENTE_COBERTURA').length
   return (
     <section className="bloque cargos-revisar" aria-label="Cargos por revisar">

@@ -30,13 +30,19 @@ export function PiezasCambiadas({ cliente, usuarioId, trabajoEquipoId, nombreEqu
   const [cantidades, setCantidades] = useState<Record<number, number>>({})
   const claves = useRef(new Map<string, ClaveGuardado>())
 
+  const ultima = useRef<typeof opciones>(undefined)
+  useEffect(() => { ultima.current = opciones }, [opciones])
   const leer = useCallback(() => {
     leerOpcionesPiezas(cliente, trabajoEquipoId)
       .then((o) => { setOpciones(o); setErrorLectura(null) })
       // Si ya había una lista, se conserva y se avisa de que puede no estar al día; si no, se enseña el error.
       .catch((e: Error) => {
         // Sin cobertura no es un fallo del servidor: se dice sin alarmar y se vuelve a leer sola al recuperar la conexión.
-        if (sinRed(e.message)) { setOpciones((prev) => Array.isArray(prev) ? prev : { sinRed: true }); return }
+        if (sinRed(e.message)) {
+          // P1 residual (4.ª vuelta): si había lista, se conserva pero se dice expresamente que puede no estar al día.
+          if (Array.isArray(ultima.current)) setErrorLectura('sin conexión'); else setOpciones({ sinRed: true })
+          return
+        }
         setErrorLectura(e.message); setOpciones((prev) => Array.isArray(prev) ? prev : { error: e.message })
       })
   }, [cliente, trabajoEquipoId])
@@ -73,7 +79,14 @@ export function PiezasCambiadas({ cliente, usuarioId, trabajoEquipoId, nombreEqu
       ? await marcarPieza(cliente, usuarioId, c.para(String(cantidad)), trabajoEquipoId, o.articulo_id, cantidad)
       : await quitarPieza(cliente, usuarioId, c.para(String(o.anotada_id)), o.anotada_id!)
     setOcupado(null)
-    if (!r.error) { c.olvidar(); leer(); return }
+    if (!r.error) {
+      c.olvidar()
+      // P1 residual: lo que la base ya confirmó se refleja aunque falle la relectura (el cargo exacto lo dirá la lista al releer).
+      setOpciones((prev) => Array.isArray(prev) ? prev.map((x) => x.articulo_id !== o.articulo_id ? x
+        : marcar ? { ...x, anotada_id: Number((r as { data?: unknown }).data) || -1, anotada_cantidad: cantidad, cargo: null }
+          : { ...x, anotada_id: null, anotada_cantidad: null, cargo: null }) : prev)
+      leer(); return
+    }
     if (esRechazoDefinitivo(r)) c.olvidar()
     setError(textoError(r))
   }
@@ -102,7 +115,8 @@ export function PiezasCambiadas({ cliente, usuarioId, trabajoEquipoId, nombreEqu
                       onChange={(e) => setCantidades({ ...cantidades, [o.articulo_id]: Math.max(1, Math.min(999, Number(e.target.value) || 1)) })} />
                   </label>
                 )}
-                {o.anotada_id != null && o.cargo
+                {o.anotada_id != null && !o.cargo ? <Insignia tono="neutra">Anotada</Insignia>
+                  : o.anotada_id != null && o.cargo
                   ? <Insignia tono={TEXTO_CARGO[o.cargo].tono}>{TEXTO_CARGO[o.cargo].texto}</Insignia>
                   : <span className="suave pequeno">{o.cubierta === null ? 'Cobertura sin revisar: se anota, sin cargo por ahora'
                     : o.cubierta ? 'Cubierta' : 'Sería cargo'}</span>}

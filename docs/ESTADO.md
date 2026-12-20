@@ -2,18 +2,19 @@
 
 **Actualizado:** 16/12/2026 (00:10) · **Fase:** fase 2 · Piloto: primero el trabajo diario con planes; después, la app entera · Decisiones: `docs/DECISIONES.md` · Tablero: https://github.com/users/kingozono/projects/1
 
-## Cómo se trabaja (desde el 15/12)
+## Cómo se trabaja (desde el 20/12)
 
-- **Claude de trabajo** (chat «SAT-KO GLOBAL»): único lugar de trabajo; decide con administración, encarga, construye, integra y aplica.
+- **KO-SAT · DIRECTOR:** interlocutor principal de administración; coordina, encarga, integra y aplica con autorización. Único responsable autorizado de integración en cada momento.
+- **Especialistas por encargo:** KO-SAT · BD, KO-SAT · APP PC y KO-SAT · MÓVIL; no integran ni aplican. **Apoyos a demanda:** KO-SAT · EJECUCIÓN TÉCNICA, KO-SAT · DISEÑO Y UX y KO-SAT · AUDITORÍA BD.
 - **Proceso según riesgo:** pantallas y textos → pruebas en verde y vista previa; base de datos, permisos y producción → dictamen del revisor independiente, copia del día y «aprobado» de administración. Primero se decide, luego se encarga.
-- **Revisor independiente:** Claude personal. **Gemini:** pruebas. **Codex:** apoyo no vinculante. `CLAUDE.md` y `AGENTS.md`, al día con #474 y #481.
+- **Revisor independiente:** Claude personal, ChatGPT personal o ChatGPT de trabajo, uno por PR y nombrado en él; no contribuye al PR que dictamina y nunca es quien integra. **Gemini:** pruebas. **Codex Code Review** (el bot automático de GitHub): apoyo **no vinculante**, y **no es** el revisor «ChatGPT de trabajo», aunque sea el mismo producto: los distingue el canal (en conversación, vinculante; automático en GitHub, apoyo). `CLAUDE.md` y `AGENTS.md`, al día con #474 y #481.
 
 ## Hoy en `main` (16/12, hasta `f8b878d`)
 
 - **PC:** «Nuevo trabajo» con el catálogo de 13 tipos (abre MTO y REP), «ya hay uno abierto», cantidad prevista del plan, canales de REM y, en Mantenimiento, los equipos del plan marcados y «Otros equipos del centro» aparte (#463, #467, #476, #479); fichas de cliente y centro (#472); la ruta sale del taller y vuelve a él (#482); aviso de posible pedido duplicado en «Preparar pedidos» (#483); «Seguimiento de hoy» y «Rutas de hoy» para Administración y Oficina (#448, #455); «Lo trae el técnico» en Recibidos (#466).
 - **Móvil:** «Siguiente parada» (#427, #428, #451); paradas canceladas (#441, #450, #452–#454); «Ver mapa» y «Navegar» (#456, #459); el técnico ordena sus paradas (#462).
 - **Base de datos:** 13 tipos de trabajo, trabajos sin plan con centro y un solo MTO abierto por plan (#473, migración 190000); transporte de equipos (#447).
-- **Método:** pantallas y textos sin dictamen; revisor independiente, Claude personal (#474, #481).
+- **Método:** pantallas y textos sin dictamen; dictamen del revisor autorizado **designado en cada PR**, en conversación (#474, #481).
 - **Decisiones:** las del día 15/12, con las reglas de plan y centro por tipo, la prueba del campo 24 en Líder y la excepción de la dirección del taller (#478). Las de la noche (22:45–23:32) esperan en #492.
 - **Copia nocturna:** incluye ya los objetos de Storage, fotos y firmas (#470).
 - **CI:** la CLI de Supabase va con versión fija en `pruebas-bd`; se acaban los fallos de arranque por el límite de descargas (#485).

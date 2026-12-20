@@ -17,7 +17,7 @@ import { TituloSeccion } from '../componentes/ui/Seccion'
 import { Cifras, Insignia, type TonoInsignia } from '../componentes/ui/Piezas'
 import { usePc } from '../lib/pantalla'
 import { codigoTrabajo } from '../lib/trabajoCodigo'
-import { codigoDeTipo, nombreDeTipo } from '../lib/tipoTrabajo'
+import { codigoDeTipo, nombreTipo } from '../lib/tiposTrabajo'
 import { leerEquipos, type FilaEquipo } from '../lib/paneles'
 import { COLUMNAS, TableroTaller, tarjetas } from './TableroTaller'
 
@@ -227,7 +227,7 @@ function PantallaTaller({ cliente, usuarioId, vistas }: { cliente: SupabaseClien
           <>
             {hayVarios && (
               <div className="segmentado taller-filtros" role="group" aria-label="Tipo de trabajo">
-                {[['', 'Todos'] as const, ...tipos.map((c) => [c, nombreDeTipo(c) || 'Sin tipo'] as const)].map(([c, texto]) => (
+                {[['', 'Todos'] as const, ...tipos.map((c) => [c, c ? nombreTipo(c) : 'Sin tipo'] as const)].map(([c, texto]) => (
                   <button key={c || 'todos'} type="button" className={elegido === c ? '' : 'secundario'} aria-pressed={elegido === c}
                           onClick={() => setFiltroTipo(c)}>{texto} ({cuentaTipo(c)})</button>
                 ))}
@@ -235,7 +235,7 @@ function PantallaTaller({ cliente, usuarioId, vistas }: { cliente: SupabaseClien
             )}
             {visibles.map((t) => {
               const abre = manual[t.trabajo_id] ?? (estado.trabajos.length === 1 || sinAplicar(t, anotaciones).rechazadas > 0)
-              const tipo = nombreDeTipo(t.tipo)
+              const tipo = t.tipo ? nombreTipo(t.tipo) : ''
               return (
                 <TrabajoPlegable key={t.trabajo_id} t={t} abre={abre} alAlternar={() => setManual((m) => ({ ...m, [t.trabajo_id]: !abre }))}
                   clase="trabajo-taller-movil" cliente={cliente} usuarioId={usuarioId} enCurso={enCurso} rechazada={rechazada}

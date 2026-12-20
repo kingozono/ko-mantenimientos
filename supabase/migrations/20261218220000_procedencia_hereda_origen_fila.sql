@@ -66,30 +66,55 @@ revoke all on function public.fn_recogida_fila_de_salida(bigint, bigint) from pu
 -- se contradecía a sí misma: una línea descendiente podía quedar correctamente acreditada al cerrar
 -- la salida y, a la vez, aparecer en la vista como recogida sin salida.
 --
--- La vista pasa a llamar a la función, para que la regla viva en UN SOLO SITIO. Es la misma
--- condición de antes (mismo día que la salida y, si tiene técnico, firmada por él): lo único que
--- cambia es que ahora también mira la cadena origen_fila, igual que el cierre.
+-- POR QUÉ LA VISTA NO LLAMA A LA FUNCIÓN, QUE SERÍA LO LIMPIO.
+-- La vista es `security_invoker = true`: sus consultas corren con los permisos de quien pregunta.
+-- Y `fn_recogida_fila_de_salida` es una función INTERNA: supabase/tests/007_permisos_funciones.sql
+-- la nombra en su lista y comprueba que `authenticated` NO puede ejecutarla, porque hasta ahora
+-- solo la llamaba fn_salida_cerrar, que es `security definer`. Conceder ese permiso haría fallar
+-- esa prueba, y además sería tocar permisos dentro de otro trabajo, que es lo que prohíbe R7.
+-- Probado: con el grant, 007 falla en «authenticated no ejecuta las funciones internas».
 --
--- AVISO DE PERMISOS, PARA QUE LO DECIDA ADMINISTRACIÓN Y NO SE CUELE AQUÍ:
--- la vista es `security_invoker = true`, así que sus consultas corren con los permisos de quien
--- pregunta; y la función estaba revocada a `authenticated`, porque hasta ahora solo la llamaba
--- fn_salida_cerrar, que es `security definer`. Sin el grant de abajo, la vista fallaría con
--- «permission denied» para cualquier usuario de la aplicación.
--- El grant expone poder preguntar «¿esta salida acredita esta línea?» y obtener un sí o un no.
--- No devuelve datos: solo un booleano, y sobre filas que el usuario ya ve a través de la vista.
--- Aun así ES UN CAMBIO DE PERMISOS, y la regla R7 dice que los permisos no se tocan dentro de otro
--- trabajo. Queda aquí a la vista, y no debe integrarse sin el «aprobado» expreso de administración.
--- La alternativa es repetir la cadena recursiva dentro de la vista, que es justo la duplicación de
--- la regla que el dictamen señala; si administración prefiere esa, se cambia.
-grant execute on function public.fn_recogida_fila_de_salida(bigint, bigint) to authenticated;
+-- Así que la cadena se recorre DENTRO de la vista. Es la misma regla escrita dos veces, que es
+-- justo lo que el dictamen reprocha, pero la alternativa era abrir un permiso que el propio
+-- repositorio tiene vigilado con una prueba. El riesgo de la duplicación es que las dos versiones
+-- se separen con el tiempo, así que la prueba 089 comprueba que la vista y la función DICEN LO
+-- MISMO sobre los mismos casos: si alguien cambia una y no la otra, esa prueba se queja.
+-- Si administración prefiere abrir el permiso y ajustar 007, se cambia y la vista vuelve a llamarla.
 
 create or replace view public.v_recogidos_sin_salida with (security_invoker = true) as
+with recursive cadena (raiz, id, trabajo_id, camino) as (
+  -- Primer eslabón de cada línea recogida: ella misma.
+  select te.id, te.id, te.trabajo_id, array[te.id]
+    from public.trabajo_equipos te
+   where not te.anulado and te.situacion = 'RECOGIDO'
+  union all
+  -- Y la línea de la que nació, tantas veces como haga falta. Mismo cinturón que la función: no se
+  -- vuelve a una línea ya vista, así que la recursión termina siempre y la cadena se recorre entera.
+  select c.raiz, o.id, o.trabajo_id, c.camino || o.id
+    from cadena c
+    join public.trabajo_equipos t2 on t2.id = c.id
+    join public.trabajo_equipos o on o.id = t2.origen_fila
+   where t2.origen_fila is not null
+     and not (o.id = any (c.camino))
+),
+acreditadas as (
+  -- Pares (línea, salida) en los que algún eslabón de la cadena tiene una recogida de esa salida:
+  -- mismo día y, si la salida tiene técnico, firmada por él. Mismas condiciones que la función.
+  select distinct c.raiz as fila_id, s.id as salida_id
+    from cadena c
+    join public.eventos e
+      on e.tipo = 'trabajo_recoger' and e.tabla = 'trabajos' and e.registro_id = c.trabajo_id::text
+     and e.datos -> 'equipos' @> jsonb_build_array(jsonb_build_object('fila', c.id))
+    join public.salidas s
+      on (e.datos ->> 'fecha')::date = s.fecha
+     and (s.tecnico_id is null or e.autor = s.tecnico_id)
+)
 select te.id as trabajo_equipo_id, te.trabajo_id, t.plan_id, te.cantidad,
        exists (
          select 1 from public.paradas p join public.salidas s on s.id = p.salida_id
           where s.estado = 'CERRADA' and p.accion = 'RECOGIDA' and p.confirmacion <> 'APLAZADA' and p.cancelada_en is null
             and (p.trabajo_id = t.id or (p.trabajo_id is null and p.plan_id = t.plan_id))
-            and public.fn_recogida_fila_de_salida(s.id, te.id)
+            and exists (select 1 from acreditadas a where a.fila_id = te.id and a.salida_id = s.id)
        ) as tras_cierre
   from public.trabajo_equipos te
   join public.trabajos t on t.id = te.trabajo_id
@@ -100,11 +125,13 @@ select te.id as trabajo_equipo_id, te.trabajo_id, t.plan_id, te.cantidad,
      select 1 from public.paradas p join public.salidas s on s.id = p.salida_id
       where s.estado in ('PREPARADA', 'CONFIRMADA', 'EN_CURSO') and p.accion = 'RECOGIDA' and p.confirmacion <> 'APLAZADA' and p.cancelada_en is null
         and (p.trabajo_id = t.id or (p.trabajo_id is null and p.plan_id = t.plan_id))
-        and public.fn_recogida_fila_de_salida(s.id, te.id));
+        and exists (select 1 from acreditadas a where a.fila_id = te.id and a.salida_id = s.id));
 
 comment on view public.v_recogidos_sin_salida is
   'Líneas recogidas que ninguna salida en curso va a traer con procedencia acreditada. '
-  'F-19: la pertenencia la decide fn_recogida_fila_de_salida, igual que el cierre de salida, '
-  'para que una línea no pueda estar acreditada en un sitio y sin acreditar en otro.';
+  'F-19: sigue la cadena origen_fila, con el mismo criterio que fn_recogida_fila_de_salida, '
+  'para que una línea no pueda estar acreditada al cerrar la salida y sin acreditar aquí. '
+  'La regla está escrita dos veces porque la vista es security_invoker y la función es interna: '
+  'la prueba 089 comprueba que las dos dicen lo mismo.';
 revoke all on public.v_recogidos_sin_salida from public, anon;
 grant select on public.v_recogidos_sin_salida to authenticated;

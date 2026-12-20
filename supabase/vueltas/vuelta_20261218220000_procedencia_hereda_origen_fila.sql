@@ -28,10 +28,8 @@ comment on function public.fn_recogida_fila_de_salida(bigint, bigint) is null;
 
 revoke all on function public.fn_recogida_fila_de_salida(bigint, bigint) from public, anon, authenticated;
 
--- Repone la vista con su comprobación EN LÍNEA, tal y como estaba en
--- 20261213070000_cambios_ruta.sql. El revoke de arriba ya retira el permiso de ejecución que la
--- migración concedía a `authenticated`, así que la vista no puede quedarse llamando a la función:
--- fallaría con «permission denied» para todos los usuarios de la aplicación.
+-- Repone la vista con su comprobación EN LÍNEA, sin recorrer la cadena, tal y como estaba en
+-- 20261213070000_cambios_ruta.sql.
 --
 -- AVISO: con la vista repuesta vuelve la contradicción que la migración corrige. Una línea nacida
 -- de otra al identificar un equipo puede quedar acreditada al cerrar la salida y, a la vez,

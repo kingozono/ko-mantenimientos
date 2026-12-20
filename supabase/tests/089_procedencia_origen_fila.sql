@@ -168,9 +168,15 @@ select ok(not pg_temp.en_vista(2),
 select ok(pg_temp.en_vista(4),
           '16. la línea sin recogida en ningún eslabón sí aparece: la vista sigue detectando lo que debe');
 
--- El grant de la migración es solo para `authenticated`: anon no puede ejecutar la función.
-select ok(not has_function_privilege('anon', 'public.fn_recogida_fila_de_salida(bigint, bigint)', 'execute'),
-          '17. anon sigue sin poder ejecutar la función');
+-- La regla está escrita dos veces: en la función (que usa el cierre de salida) y dentro de la vista
+-- (que no puede llamarla, porque es security_invoker y la función es interna; ver 007). El riesgo de
+-- eso es que las dos se separen, así que esta prueba comprueba que DICEN LO MISMO en todos los casos
+-- del escenario. Si alguien cambia una y olvida la otra, se queja aquí.
+select is(
+  (select count(*)::int from f
+    where pg_temp.acredita(1, f.n)
+       <> not exists (select 1 from public.v_recogidos_sin_salida v where v.trabajo_equipo_id = f.id)),
+  0, '17. la vista y la función coinciden en las nueve líneas del escenario');
 
 select * from finish();
 rollback;

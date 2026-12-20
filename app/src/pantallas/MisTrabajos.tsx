@@ -7,7 +7,7 @@ import { EnlaceTerminar } from '../componentes/EnlaceTerminar'
 import { esErrorDeRed, guardarListaMisTrabajos, leerListaMisTrabajos, type TrabajoACerrar } from '../lib/cerrarTipoNuevo'
 import { cargarMisTrabajos } from '../lib/misTrabajos'
 import { codigoTrabajo } from '../lib/trabajoCodigo'
-import { nombreDeTipo } from '../lib/tipoTrabajo'
+import { nombreTipo } from '../lib/tiposTrabajo'
 
 type Estado = { tipo: 'cargando' } | { tipo: 'ok'; trabajos: TrabajoACerrar[]; copia?: boolean } | { tipo: 'error'; sinRed: boolean; mensaje: string }
 
@@ -44,7 +44,7 @@ export function MisTrabajos({ cliente, usuarioId }: { cliente: SupabaseClient; u
         <ul className="lista-limpia">
           {estado.trabajos.map((t) => (
             <li key={t.id} className="bloque" aria-label={`Trabajo ${codigoTrabajo(t.id)}`}>
-              <strong><span className="mono">{codigoTrabajo(t.id)}</span> · {nombreDeTipo(t.tipo)}</strong>
+              <strong><span className="mono">{codigoTrabajo(t.id)}</span> · {nombreTipo(t.tipo)}</strong>
               {(t.cliente || t.centro) && <p className="suave">{[t.cliente, t.centro].filter(Boolean).join(' · ')}</p>}
               <p><EnlaceTerminar className="boton" usuarioId={usuarioId} trabajo={t} /></p>
             </li>

@@ -5,7 +5,7 @@
 // esté aplicada en la base, la pantalla lo dice y NO anota nada: nunca simula éxito. INS, DES, PRE y EST llevan fechas y equipos: no se
 // cierran desde aquí todavía. REM «con cargo» lo marca solo la oficina: el móvil nunca lo manda. Repositorio público: sin datos reales.
 import type { SupabaseClient } from '@supabase/supabase-js'
-import { codigoDeTipo } from './tipoTrabajo'
+import { codigoDeTipo } from './tiposTrabajo'
 
 export const CIERRE_CON_RESUELTO = ['INC', 'DIA', 'REM'] as const
 export const CIERRE_SOLO_NOTA = ['FAB', 'ALQ', 'INT'] as const

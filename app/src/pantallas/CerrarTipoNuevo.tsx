@@ -7,7 +7,7 @@ import { useCola } from '../lib/cola/ProveedorCola'
 import { TEXTO_ESTADO } from '../lib/cola/tipos'
 import { haceDeTecnico, useSesion } from '../lib/sesion'
 import { codigoTrabajo } from '../lib/trabajoCodigo'
-import { nombreDeTipo } from '../lib/tipoTrabajo'
+import { nombreTipo } from '../lib/tiposTrabajo'
 import { argsCierre, cargarTrabajoACerrar, esErrorDeRed, guardarInstantaneaCierre, leerInstantaneaCierre, seCierraEnMovil, terminarDisponible, validarCierre, type Capacidad, type DatosCierre, type TrabajoACerrar } from '../lib/cerrarTipoNuevo'
 import { TituloSeccion } from '../componentes/ui/Seccion'
 import { Insignia } from '../componentes/ui/Piezas'
@@ -65,7 +65,7 @@ function Pantalla({ cliente, trabajoId, usuarioId }: { cliente: SupabaseClient; 
   if (estado.tipo === 'sin_datos') return <section><h1>Terminar trabajo</h1><p className="error" role="alert">No se ha podido leer el trabajo ({estado.mensaje}). Abre el trabajo una vez con cobertura (desde Taller, Mis trabajos o la ruta) y podrás terminarlo también sin ella.</p></section>
   if (estado.tipo === 'no_existe') return <section><h1>Terminar trabajo</h1><p>El trabajo no existe o no es tuyo: avisa a la oficina.</p></section>
   const t = estado.trabajo
-  const etiqueta = `${codigoTrabajo(t.id)} · ${nombreDeTipo(t.tipo)}`
+  const etiqueta = `${codigoTrabajo(t.id)} · ${nombreTipo(t.tipo)}`
 
   if (!seCierraEnMovil(t.tipo)) {
     return <section><TituloSeccion etiqueta="Terminar trabajo" titulo={etiqueta} />

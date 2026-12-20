@@ -144,8 +144,14 @@ jobs:
             ETIQUETAS=$(gh api --paginate "repos/$REPO/issues/$PR/labels?per_page=100" -q '.[].name') && ETIQUETAS_OK=si || ETIQUETAS_OK=no
             if [ "$ETIQUETAS_OK" != "si" ]; then
               CODEX_EXCLUIDO="no se pudieron leer las etiquetas"
-            elif [ "$(printf '%s\n' "$ETIQUETAS" | jq -R -s -r --arg e "$ETIQUETA_CODEX_CONTRIBUYO" 'split("\n") | index($e) != null')" = "true" ]; then
-              CODEX_EXCLUIDO="etiqueta $ETIQUETA_CODEX_CONTRIBUYO"
+            else
+              # También el ANÁLISIS tiene tres resultados (P1 residual sobre 15d8367): solo «false» exacto
+              # deja seguir; un fallo de jq o cualquier otra salida excluye.
+              TIENE=$(printf '%s\n' "$ETIQUETAS" | jq -R -s -r --arg e "$ETIQUETA_CODEX_CONTRIBUYO" 'split("\n") | index($e) != null') && TIENE_OK=si || TIENE_OK=no
+              if [ "$TIENE_OK" != "si" ]; then CODEX_EXCLUIDO="no se pudieron analizar las etiquetas"
+              elif [ "$TIENE" = "true" ]; then CODEX_EXCLUIDO="etiqueta $ETIQUETA_CODEX_CONTRIBUYO"
+              elif [ "$TIENE" != "false" ]; then CODEX_EXCLUIDO="resultado inesperado al analizar las etiquetas"
+              fi
             fi
           fi
           if [ -z "$CODEX_EXCLUIDO" ]; then

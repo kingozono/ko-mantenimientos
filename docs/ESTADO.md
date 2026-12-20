@@ -127,7 +127,7 @@ Una fila por PR. Solo cuenta si Codex y el revisor en conversación dictaminan *
 | #547 | `4f662c9c12aaf896d70ccbc8738fe7ca307e661e` | ChatGPT personal | sin hallazgos (APROBABLE) | APROBABLE | Sí | Sí | 3 |
 | #552 | `a6cc76b3889ad791819d5cebe08b92317f56f422` | ChatGPT personal | sin hallazgos (APROBABLE) | APROBABLE | Sí | Sí | 4 |
 | #548 | `85115587e1191223e8ab505eb80ea02c58c08ed3` | ChatGPT personal | NO APROBABLE (cargos tras el cierre, lectura) | NO APROBABLE | Sí | Sí | 5 |
-| #554 | `eeb9f8bddd7d862bf8512c75c616fb862674850d` | ChatGPT personal | NO APROBABLE (custodia en PC, vuelta) | NO APROBABLE | Sí | Sí | 6 |
+| #554 | `eeb9f8bddd7d…` (el SHA completo está en el PR #554: la guardia lo confunde con un teléfono, ver #555) | ChatGPT personal | NO APROBABLE (custodia en PC, vuelta) | NO APROBABLE | Sí | Sí | 6 |
 | #508 | `25eb8ad239e4b7e2c512fcf152f5383461295f56` | ChatGPT personal | NO APROBABLE (sin técnico, sonda) | NO APROBABLE | Sí | Sí | 7 |
 | #553 | `a05935b1fd196f856a2f98dfad3f814f49b893d4` | ChatGPT personal | sin hallazgos (APROBABLE) | NO APROBABLE (P1: identidad del trabajo antes de comprobar duplicados) | **No** | Sí | **0** |
 

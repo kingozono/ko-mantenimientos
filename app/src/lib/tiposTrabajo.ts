@@ -11,11 +11,21 @@ export type CatalogoNombres = ReadonlyMap<string, string>
 /** Nombre de lo que lleva la app, por si el catálogo de la base no llega. */
 const RESPALDO: CatalogoNombres = new Map(CATALOGO_TIPOS.map((t) => [t.tipo_valor ?? t.codigo, t.nombre]))
 
-/** «Reparación», «Fabricación»… para un `trabajos.tipo`. Un tipo desconocido se dice tal cual, nunca como «Mantenimiento». */
+/** Nombre desde el código de tres letras (MTO, REP, INC…), para quien trabaja con códigos y no con valores de la base. */
+const POR_CODIGO: CatalogoNombres = new Map(CATALOGO_TIPOS.map((t) => [t.codigo, t.nombre]))
+
+/** «Reparación», «Fabricación»… para un `trabajos.tipo`. Un tipo desconocido se dice tal cual, nunca como «Mantenimiento».
+ *  Acepta también el código de tres letras (MTO → «Mantenimiento»), pero solo como último recurso: un valor de la base
+ *  se resuelve exactamente igual que antes. */
 export function nombreTipo(tipo: string | null | undefined, catalogo?: CatalogoNombres): string {
   if (!tipo) return 'Trabajo'
-  return catalogo?.get(tipo) ?? RESPALDO.get(tipo) ?? tipo
+  return catalogo?.get(tipo) ?? RESPALDO.get(tipo) ?? POR_CODIGO.get(tipo) ?? tipo
 }
+
+/** Valor de la base → código de tres letras (MANTENIMIENTO → MTO, REPARACION → REP; los demás ya lo son).
+ *  Sale del catálogo, no de una lista escrita a mano. Un tipo desconocido se devuelve tal cual; vacío, vacío. */
+const A_CODIGO: ReadonlyMap<string, string> = new Map(CATALOGO_TIPOS.map((t) => [t.tipo_valor, t.codigo]))
+export const codigoDeTipo = (tipo: string | null | undefined): string => (tipo ? A_CODIGO.get(tipo) ?? tipo : '')
 
 type Fila = { tipo_valor?: unknown; nombre?: unknown }
 

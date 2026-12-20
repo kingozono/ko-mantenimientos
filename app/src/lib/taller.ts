@@ -21,6 +21,8 @@ export type TrabajoTaller = {
   cliente_id: number | null
   centro_id: number | null
   nivel_detalle: NivelDetalle
+  /** `trabajos.tipo` tal cual está en la base (MANTENIMIENTO, REPARACION, INC, DIA…). Vacío si no se pudo leer. */
+  tipo: string
   cliente: string
   centro: string
   filas: FilaTaller[]
@@ -72,9 +74,11 @@ export async function cargarTaller(cliente: SupabaseClient): Promise<TrabajoTall
   // taller (recibido_en, BD-16); ver SITUACIONES_TALLER_CENTRO.
   const [progreso, donde] = await Promise.all([
     cliente.from('v_trabajos_progreso').select('trabajo_id, plan_id, estado, nivel_detalle').in('trabajo_id', ids).then(comprobar),
-    cliente.from('trabajos').select('id, donde_se_hace').in('id', ids).then(comprobar),
-  ]) as [{ trabajo_id: number; plan_id: string | null; estado: string; nivel_detalle: NivelDetalle }[], { id: number; donde_se_hace: string }[]]
+    cliente.from('trabajos').select('id, donde_se_hace, tipo').in('id', ids).then(comprobar),
+  ]) as [{ trabajo_id: number; plan_id: string | null; estado: string; nivel_detalle: NivelDetalle }[], { id: number; donde_se_hace: string; tipo?: string | null }[]]
   const dondeDe = new Map((donde ?? []).map((t) => [Number(t.id), t.donde_se_hace]))
+  // El tipo de cada trabajo, para agruparlos en la lista (#505). Se lee en la misma consulta que el lugar.
+  const tipoDe = new Map((donde ?? []).map((t) => [Number(t.id), t.tipo ?? '']))
   const enCentro = (id: number) => dondeDe.get(id) === 'CENTRO'
   const recibidas = await recibidasEnTaller(cliente,
     filas.filter((f) => enCentro(f.trabajo_id) && SITUACIONES_TALLER_CENTRO.includes(f.situacion)).map((f) => f.id))
@@ -97,7 +101,7 @@ export async function cargarTaller(cliente: SupabaseClient): Promise<TrabajoTall
     }))
     const c = p.plan_id ? plan.get(p.plan_id)?.centros : undefined
     return {
-      trabajo_id: p.trabajo_id, plan_id: p.plan_id || null, cliente_id: c?.clientes?.id ?? null, centro_id: c?.id ?? null, nivel_detalle: p.nivel_detalle,
+      trabajo_id: p.trabajo_id, plan_id: p.plan_id || null, cliente_id: c?.clientes?.id ?? null, centro_id: c?.id ?? null, nivel_detalle: p.nivel_detalle, tipo: tipoDe.get(p.trabajo_id) ?? '',
       cliente: c?.clientes?.nombre ?? '', centro: c?.nombre ?? '', filas: suyas,
       porHacer: suyas.filter((f) => POR_HACER.includes(f.situacion)).reduce((n, f) => n + f.cantidad, 0),
       terminados: suyas.filter((f) => f.situacion === 'TERMINADO').reduce((n, f) => n + f.cantidad, 0),

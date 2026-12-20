@@ -32,8 +32,8 @@ export function tablasTaller() {
       { trabajo_id: 65, plan_id: '9001-05-01', estado: 'ABIERTO', nivel_detalle: 'IDENTIFICADOS' },
     ] as Record<string, unknown>[],
     trabajos: [
-      ...[61, 62, 63, 64].map((id) => ({ id, donde_se_hace: 'TALLER' })),
-      { id: 65, donde_se_hace: 'CENTRO' },                                          // mantenimiento en el centro
+      ...[61, 62, 63, 64].map((id) => ({ id, donde_se_hace: 'TALLER', tipo: id === 63 ? 'REPARACION' : 'MANTENIMIENTO' })),
+      { id: 65, donde_se_hace: 'CENTRO', tipo: 'MANTENIMIENTO' },                                          // mantenimiento en el centro
     ] as Record<string, unknown>[],
     planes: [1, 2, 3, 4, 5].map((n) => ({ id: `9001-0${n}-01`,
       centros: { id: n, nombre: `Centro ficticio 0${n}`, clientes: { id: 9001, nombre: 'Cliente ficticio 9001' } } })) as Record<string, unknown>[],

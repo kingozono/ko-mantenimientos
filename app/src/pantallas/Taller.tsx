@@ -16,6 +16,8 @@ import { TEXTO_SIN_PLAN } from '../lib/vencimientos'
 import { TituloSeccion } from '../componentes/ui/Seccion'
 import { Cifras, Insignia, type TonoInsignia } from '../componentes/ui/Piezas'
 import { usePc } from '../lib/pantalla'
+import { codigoTrabajo } from '../lib/trabajoCodigo'
+import { codigoDeTipo, nombreTipo } from '../lib/tiposTrabajo'
 import { leerEquipos, type FilaEquipo } from '../lib/paneles'
 import { COLUMNAS, TableroTaller, tarjetas } from './TableroTaller'
 
@@ -116,6 +118,8 @@ function PantallaTaller({ cliente, usuarioId, vistas }: { cliente: SupabaseClien
   // PC: qué trabajos están desplegados (lo que el usuario ha elegido; sin elegir, plegados) y qué filtro hay.
   const [manual, setManual] = useState<Record<number, boolean>>({})
   const [filtro, setFiltro] = useState<'todos' | 'por_terminar' | 'por_entregar'>('todos')
+  // Móvil: filtro por tipo de trabajo (código de la base; '' = todos). Solo se ofrece si hay más de un tipo.
+  const [filtroTipo, setFiltroTipo] = useState('')
   const anotacionesRef = useRef(anotaciones)
   anotacionesRef.current = anotaciones
   // Anotaciones del taller ya confirmadas cuando se leyó: esas ya están en los datos leídos.
@@ -202,47 +206,79 @@ function PantallaTaller({ cliente, usuarioId, vistas }: { cliente: SupabaseClien
               const sa = sinAplicar(t, anotaciones)
               const abre = abierto(t)
               return (
-                <article key={t.trabajo_id} className={`bloque trabajo-taller trabajo-taller-pc${abre ? ' abierto' : ''}`} aria-label={`Trabajo ${t.trabajo_id}`}>
-                  <h2>
-                    <button type="button" className="cabecera-trabajo" aria-expanded={abre} aria-controls={`equipos-trabajo-${t.trabajo_id}`}
-                            onClick={() => setManual((m) => ({ ...m, [t.trabajo_id]: !abre }))}>
-                      <span className="chevron" aria-hidden="true">{abre ? '▾' : '▸'}</span>
-                      {/* #403: sin plan se dice, igual que en el móvil. */}
-                      {t.plan_id ? <span className="mono">{t.plan_id}</span> : <span className="suave">{TEXTO_SIN_PLAN}</span>} · trabajo {t.trabajo_id}
-                    </button>
-                  </h2>
-                  {(t.cliente || t.centro) && <p className="suave">{t.cliente}{t.centro ? ` · ${t.centro}` : ''}</p>}
-                  <ResumenYBotones t={t} extra={sa.pendientes + sa.rechazadas > 0
+                <TrabajoPlegable key={t.trabajo_id} t={t} abre={abre} alAlternar={() => setManual((m) => ({ ...m, [t.trabajo_id]: !abre }))}
+                  clase="trabajo-taller-pc" cliente={cliente} usuarioId={usuarioId} enCurso={enCurso} rechazada={rechazada}
+                  cabecera={<>{t.plan_id ? <span className="mono">{t.plan_id}</span> : <span className="suave">{TEXTO_SIN_PLAN}</span>} · trabajo {t.trabajo_id}</>}
+                  extra={sa.pendientes + sa.rechazadas > 0
                     ? <Insignia tono="aviso">{sa.rechazadas > 0 ? 'Hay una anotación sin aplicar' : sa.pendientes === 1 ? '1 anotación sin enviar' : `${sa.pendientes} anotaciones sin enviar`}</Insignia> : null} />
-                  {abre && (
-                    <ul className="filas-taller" id={`equipos-trabajo-${t.trabajo_id}`}>
-                      {t.filas.map((f) => (
-                        <FilaTallerItem key={f.id} cliente={cliente} fila={f} trabajo={t} usuarioId={usuarioId}
-                          enCurso={enCurso(f.id)} rechazada={rechazada(f.id)} />
-                      ))}
-                    </ul>
-                  )}
-                </article>
               )
             })}
           </>
         )
       })()}
-      {estado.tipo === 'ok' && !pc && estado.trabajos.map((t) => (
-        <article key={t.trabajo_id} className="bloque trabajo-taller" aria-label={`Trabajo ${t.trabajo_id}`}>
-          {/* #403: un trabajo puede no tener plan; entonces se dice, y no se deja un hueco ni una línea vacía. */}
-          <h2>{t.plan_id ? <span className="mono">{t.plan_id}</span> : <span className="suave">{TEXTO_SIN_PLAN}</span>} · trabajo {t.trabajo_id}</h2>
-          {(t.cliente || t.centro) && <p className="suave">{t.cliente}{t.centro ? ` · ${t.centro}` : ''}</p>}
-          <ResumenYBotones t={t} />
-          <ul className="filas-taller">
-            {t.filas.map((f) => (
-              <FilaTallerItem key={f.id} cliente={cliente} fila={f} trabajo={t} usuarioId={usuarioId}
-                enCurso={enCurso(f.id)} rechazada={rechazada(f.id)} />
-            ))}
-          </ul>
-        </article>
-      ))}
+      {estado.tipo === 'ok' && !pc && estado.trabajos.length > 0 && (() => {
+        // Móvil (decisión del 16/12): una línea por trabajo «T-xxxxx · Tipo», cliente · centro, plegada; al pulsar se ven sus equipos.
+        const tipos = [...new Set(estado.trabajos.map((t) => codigoDeTipo(t.tipo)))]
+        const hayVarios = tipos.length > 1
+        const elegido = hayVarios && tipos.includes(filtroTipo) ? filtroTipo : ''
+        const visibles = estado.trabajos.filter((t) => !elegido || codigoDeTipo(t.tipo) === elegido)
+        const cuentaTipo = (c: string) => estado.trabajos.filter((t) => !c || codigoDeTipo(t.tipo) === c).length
+        return (
+          <>
+            {hayVarios && (
+              <div className="segmentado taller-filtros" role="group" aria-label="Tipo de trabajo">
+                {[['', 'Todos'] as const, ...tipos.map((c) => [c, c ? nombreTipo(c) : 'Sin tipo'] as const)].map(([c, texto]) => (
+                  <button key={c || 'todos'} type="button" className={elegido === c ? '' : 'secundario'} aria-pressed={elegido === c}
+                          onClick={() => setFiltroTipo(c)}>{texto} ({cuentaTipo(c)})</button>
+                ))}
+              </div>
+            )}
+            {visibles.map((t) => {
+              const abre = manual[t.trabajo_id] ?? (estado.trabajos.length === 1 || sinAplicar(t, anotaciones).rechazadas > 0)
+              const tipo = t.tipo ? nombreTipo(t.tipo) : ''
+              return (
+                <TrabajoPlegable key={t.trabajo_id} t={t} abre={abre} alAlternar={() => setManual((m) => ({ ...m, [t.trabajo_id]: !abre }))}
+                  clase="trabajo-taller-movil" cliente={cliente} usuarioId={usuarioId} enCurso={enCurso} rechazada={rechazada}
+                  cabecera={<><span className="mono">{codigoTrabajo(t.trabajo_id)}</span>{tipo ? ` · ${tipo}` : ''}</>}
+                  /* #403: un trabajo puede no tener plan; entonces se dice, y no se deja un hueco ni una línea vacía. */
+                  linea={<>{t.plan_id ? <span className="mono">{t.plan_id}</span> : <span>{TEXTO_SIN_PLAN}</span>}{t.cliente || t.centro ? ` · ${[t.cliente, t.centro].filter(Boolean).join(' · ')}` : ''}</>}
+                  extra={(() => { const sa = sinAplicar(t, anotaciones)
+                    return sa.pendientes + sa.rechazadas > 0
+                      ? <Insignia tono="aviso">{sa.rechazadas > 0 ? 'Hay una anotación sin aplicar' : sa.pendientes === 1 ? '1 anotación sin enviar' : `${sa.pendientes} anotaciones sin enviar`}</Insignia> : null })()} />
+              )
+            })}
+          </>
+        )
+      })()}
     </section>
+  )
+}
+
+/** Un trabajo del taller como acordeón: cabecera pulsable (chevron, aria-expanded), resumen y botones siempre a la vista,
+ *  y los equipos solo desplegados. Lo usan el PC y el móvil. */
+function TrabajoPlegable({ t, abre, alAlternar, clase, cabecera, linea, extra, cliente, usuarioId, enCurso, rechazada }: {
+  t: TrabajoTaller; abre: boolean; alAlternar: () => void; clase: string; cabecera: ReactNode; linea?: ReactNode; extra: ReactNode
+  cliente: SupabaseClient; usuarioId: string; enCurso: (id: number) => Anotacion | undefined; rechazada: (id: number) => Anotacion | undefined
+}) {
+  return (
+    <article className={`bloque trabajo-taller ${clase}${abre ? ' abierto' : ''}`} aria-label={`Trabajo ${t.trabajo_id}`}>
+      <h2>
+        <button type="button" className="cabecera-trabajo" aria-expanded={abre} aria-controls={`equipos-trabajo-${t.trabajo_id}`} onClick={alAlternar}>
+          <span className="chevron" aria-hidden="true">{abre ? '▾' : '▸'}</span>
+          {cabecera}
+        </button>
+      </h2>
+      {linea ? <p className="suave">{linea}</p> : (t.cliente || t.centro) && <p className="suave">{t.cliente}{t.centro ? ` · ${t.centro}` : ''}</p>}
+      <ResumenYBotones t={t} extra={extra} />
+      {abre && (
+        <ul className="filas-taller" id={`equipos-trabajo-${t.trabajo_id}`}>
+          {t.filas.map((f) => (
+            <FilaTallerItem key={f.id} cliente={cliente} fila={f} trabajo={t} usuarioId={usuarioId}
+              enCurso={enCurso(f.id)} rechazada={rechazada(f.id)} />
+          ))}
+        </ul>
+      )}
+    </article>
   )
 }
 

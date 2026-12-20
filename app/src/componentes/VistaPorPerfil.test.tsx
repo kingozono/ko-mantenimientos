@@ -92,6 +92,7 @@ describe('Vista por perfil (#252)', () => {
       render(<MemoryRouter initialEntries={['/taller']}><App config={configOk} cliente={f.cliente} almacen={almacen} /></MemoryRouter>)
       await userEvent.selectOptions(await screen.findByRole('combobox', { name: 'Ver la app como' }), 'tecnico')
       const t = await screen.findByRole('article', { name: 'Trabajo 61' })
+      await userEvent.click(within(t).getByRole('button', { name: /T-00061/ }))   // móvil: el trabajo sale plegado
       await userEvent.click(within(t).getAllByRole('button', { name: 'Terminado' })[0])
       expect(await within(t).findByText(new RegExp(MENSAJE_SOLO_LECTURA.slice(0, 30)))).toBeInTheDocument()
       expect(await almacen.todas()).toHaveLength(0)

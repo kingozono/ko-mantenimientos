@@ -74,8 +74,9 @@ describe('Listo para entregar · dónde se ve', () => {
     return f
   }
 
-  it.each(['oficina', 'administracion'])('%s: en el inicio y en Avisos, con enlace a la ficha y a Entregar', async (rol) => {
-    vi.stubGlobal('matchMedia', (q: string) => ({ matches: q.includes('1024'), media: q, addEventListener() {}, removeEventListener() {} }))
+  it.each(['oficina', 'administracion'])('%s: en el inicio del móvil y en Avisos, con enlace a la ficha y a Entregar', async (rol) => {
+    // En el PC, el Panel (maqueta del 20/12) los resume en la cifra «Terminados sin entrega asignada», que lleva al
+    // Taller → Por entregar (PanelPc.test.tsx); el bloque con la lista sigue en el inicio del móvil y en Avisos.
     montar(rol, '/', conListos({ ...tablasPaneles() }))
     const bloque = await screen.findByRole('region', { name: 'Listos para entregar' })
     expect(within(bloque).getByRole('heading')).toHaveTextContent('Listos para entregar (2)')
@@ -95,7 +96,6 @@ describe('Listo para entregar · dónde se ve', () => {
   })
 
   it('sin ninguno listo no ocupa sitio', async () => {
-    vi.stubGlobal('matchMedia', (q: string) => ({ matches: q.includes('1024'), media: q, addEventListener() {}, removeEventListener() {} }))
     montar('oficina', '/', { ...tablasPaneles(), v_trabajos_progreso: [] })
     await screen.findByRole('heading', { name: 'Mantenimientos' })
     await new Promise((r) => setTimeout(r, 20))

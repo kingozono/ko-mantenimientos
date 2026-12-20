@@ -93,10 +93,10 @@ describe('Nuevo trabajo (PC-J)', () => {
     expect(a('FAB', false)).toMatch(/Sin cliente ni centro/)
   })
 
-  it.each(['oficina', 'administracion'])('%s: el botón está en el Panel y en Trabajos abiertos y lleva al formulario', async (rol) => {
+  it.each(['oficina', 'administracion'])('%s: el botón está en Trabajos abiertos y lleva al formulario (el Panel del PC tiene Preparar salida y Nuevo aviso)', async (rol) => {
     montar('/', { rol })
-    const enPanel = await screen.findByRole('link', { name: 'Nuevo trabajo' })
-    expect(enPanel).toHaveAttribute('href', '/trabajos/nuevo')
+    await screen.findByRole('region', { name: 'Hoy' })
+    expect(screen.queryByRole('link', { name: 'Nuevo trabajo' })).toBeNull()
     cleanup()
     montar('/trabajos', { rol })
     await userEvent.click(await screen.findByRole('link', { name: 'Nuevo trabajo' }))

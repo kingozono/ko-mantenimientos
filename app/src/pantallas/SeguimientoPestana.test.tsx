@@ -1,7 +1,7 @@
 // Seguimiento de hoy como pestaña de Ruta del día (maqueta v6 dada por buena el 13/12) y resumen «Rutas de hoy» del Panel.
 // Administración y, desde el 15/12, Oficina; solo en el PC (lib/seguimientoAcceso.ts). Datos ficticios 9001.
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { render, screen, within } from '@testing-library/react'
+import { render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { MemoryRouter, useLocation } from 'react-router-dom'
 import { App } from '../App'
@@ -188,7 +188,7 @@ describe('Ruta del día · pestaña «Seguimiento de hoy» (PC)', () => {
 
   it('Oficina conserva sus pantallas de siempre: el Panel y su menú del PC con la estructura nueva (encargo 1)', async () => {
     montar('oficina', '/')
-    expect(await screen.findByRole('group', { name: 'Vencimientos' })).toBeInTheDocument()
+    expect(await screen.findByRole('region', { name: 'Hoy' })).toBeInTheDocument()
     const menu = within(screen.getByRole('navigation', { name: 'Principal' })).getAllByRole('link').map((a) => a.textContent)
     expect(menu).toEqual(expect.arrayContaining(['Panel', 'Agenda Planes', 'Avisos', 'Rutas', 'Trabajos', 'Equipos', 'Movimientos']))
     for (const t of ['Enviado', 'Salidas', 'Taller']) expect(menu).not.toContain(t)
@@ -218,39 +218,43 @@ describe('Ruta del día · pestaña «Seguimiento de hoy» (PC)', () => {
   })
 })
 
-describe('Panel · «Rutas de hoy»', () => {
+describe('Panel · «Rutas en marcha» (zona Hoy)', () => {
   beforeEach(() => { vi.useFakeTimers({ toFake: ['Date'], now: new Date('2026-12-14T11:30:00+01:00') }); pantalla(true) })
   afterEach(() => { vi.useRealTimers(); vi.unstubAllGlobals() })
 
-  it('Administración: un resumen por técnico que lleva a la pestaña «Seguimiento de hoy»', async () => {
+  const cifra = async () => {
+    const hoy = await screen.findByRole('region', { name: 'Hoy' })
+    return within(hoy).getByRole('link', { name: /Rutas en marcha/ })
+  }
+
+  it('Administración: las rutas con visitas pendientes, con sus paradas, y lleva a la pestaña «Seguimiento de hoy»', async () => {
     montar('administracion', '/')
-    const bloque = await screen.findByRole('group', { name: 'Rutas de hoy' })
-    expect(await within(bloque).findByText('Técnico A ficticio')).toBeInTheDocument()
-    expect(within(bloque).getByText(/1 de 3 paradas/)).toBeInTheDocument()
-    expect(within(bloque).getByText(/sin registros más de 1 h/)).toBeInTheDocument()
-    await userEvent.click(within(bloque).getByRole('link', { name: 'Ver el seguimiento de hoy' }))
+    const a = await cifra()
+    // Tres técnicos con visitas pendientes; las paradas y las hechas son las de la misma lectura del seguimiento.
+    await waitFor(() => expect(a).toHaveTextContent(/^3Rutas en marcha\d+ paradas, \d+ hechas?$/))
+    expect(a).toHaveAttribute('href', '/ruta?vista=seguimiento')
+    await userEvent.click(a)
     expect(screen.getByLabelText('ruta')).toHaveTextContent('/ruta?vista=seguimiento')
     expect(await tarjeta('Técnico A ficticio')).toBeInTheDocument()
   })
 
-  it('sin salidas hoy, el resumen lo dice', async () => {
+  it('sin salidas hoy, lo dice', async () => {
     montar('administracion', '/', { ...varias(), salidas: [] })
-    const bloque = await screen.findByRole('group', { name: 'Rutas de hoy' })
-    expect(await within(bloque).findByText(/No hay salidas para hoy/)).toBeInTheDocument()
+    const a = await cifra()
+    await waitFor(() => expect(a).toHaveTextContent('No hay salidas para hoy'))
+    expect(a).toHaveTextContent(/^0Rutas en marcha/)
   })
 
-  it('Oficina también tiene el resumen, que lleva a la pestaña', async () => {
+  it('Oficina también la tiene, y lleva a la pestaña', async () => {
     montar('oficina', '/')
-    const bloque = await screen.findByRole('group', { name: 'Rutas de hoy' })
-    expect(await within(bloque).findByText('Técnico A ficticio')).toBeInTheDocument()
-    await userEvent.click(within(bloque).getByRole('link', { name: 'Ver el seguimiento de hoy' }))
+    await userEvent.click(await cifra())
     expect(await tarjeta('Técnico A ficticio')).toBeInTheDocument()
   })
 
   it('el técnico no tiene Panel ni resumen (va a su ruta)', async () => {
     const f = montar('tecnico', '/')
     expect(await screen.findByRole('heading', { level: 1 })).toBeInTheDocument()
-    expect(screen.queryByRole('group', { name: 'Rutas de hoy' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('region', { name: 'Hoy' })).not.toBeInTheDocument()
     expect(screen.queryByRole('article', { name: /^Seguimiento de/ })).not.toBeInTheDocument()
     expect(f.cliente.rpc).not.toHaveBeenCalled()
   })

@@ -4,7 +4,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { act, fireEvent, render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { MemoryRouter, useNavigate } from 'react-router-dom'
-import { MENU, RUTAS, veEnlace } from './registro'
+import { MENU, RUTAS, veEnlace, veEnMenu } from './registro'
 import { Marco } from '../componentes/Marco'
 
 describe('registro de rutas', () => {
@@ -12,35 +12,34 @@ describe('registro de rutas', () => {
     const rutas = RUTAS.map((r) => r.ruta)
     expect(new Set(rutas).size).toBe(rutas.length)
     expect([...rutas].sort()).toEqual(
-      ['', 'anotaciones', 'avisos', 'centros-revisar', 'datos', 'datos/:tabla/:registro', 'datos/:tabla/nuevo', 'datos/correcciones', 'entregados', 'equipos', 'equipos-revisar', 'llamadas', 'movimientos', 'movimientos/entregados', 'movimientos/recibidos', 'movimientos/recogidos', 'pedidos', 'pedidos/borradores', 'pedidos/borradores/:trabajoId', 'pedidos/preparar', 'planes/:planId', 'recogidos', 'ruta', 'salidas', 'salidas/:salidaId', 'salidas/:salidaId/ruta', 'salidas/nueva', 'seguimiento-ruta', 'taller', 'trabajos', 'trabajos/:trabajoId', 'trabajos/:trabajoId/centro', 'trabajos/:trabajoId/entrega', 'trabajos/:trabajoId/recogida', 'trabajos/nuevo', 'vencimientos'])
+      ['', 'anotaciones', 'avisos', 'centros-revisar', 'datos', 'datos/:tabla/:registro', 'datos/:tabla/nuevo', 'datos/correcciones', 'entregados', 'enviados', 'equipos', 'equipos-revisar', 'llamadas', 'movimientos', 'movimientos/entregados', 'movimientos/recibidos', 'movimientos/recogidos', 'pedidos', 'pedidos/borradores', 'pedidos/borradores/:trabajoId', 'pedidos/preparar', 'planes/:planId', 'recogidos', 'ruta', 'salidas', 'salidas/:salidaId', 'salidas/:salidaId/ruta', 'salidas/nueva', 'seguimiento-ruta', 'series', 'taller', 'trabajos', 'trabajos/:trabajoId', 'trabajos/:trabajoId/centro', 'trabajos/:trabajoId/entrega', 'trabajos/:trabajoId/recogida', 'trabajos/nuevo', 'usuarios', 'vencimientos'])
   })
 
   it('el menú de cada rol, en orden', () => {
-    const de = (rol: { oficina: boolean; tecnico: boolean; campo?: boolean; pc?: boolean }) => MENU.filter((m) => veEnlace(m.para, rol)).map((m) => m.texto)
-    // #374 (PC B-2): por apartados (Planificación, Operativa, Administración) y, dentro, en el orden del proceso.
-    // La oficina ve además «Trabajos abiertos» y «Taller» (su tablero) y, desde el 15/12, «Ruta del día» (su seguimiento),
-    // solo en el PC; los accesos de cada pantalla no cambian.
-    expect(de({ oficina: true, tecnico: false, pc: true })).toEqual(['Inicio', 'Agenda Planes', 'Avisos', 'Confirmar visitas', 'Salidas',
-      'Ruta del día', 'Trabajos abiertos', 'Taller', 'Equipos', 'Movimientos', 'Pedidos', 'Revisar', 'Datos'])
-    expect(de({ oficina: true, tecnico: false })).not.toContain('Taller')
-    expect(de({ oficina: true, tecnico: false })).not.toContain('Ruta del día')
-    expect(de({ oficina: false, tecnico: true })).toEqual(['Ruta del día', 'Taller', 'Equipos', 'Materiales y cargos', 'Enviado'])
-    // Administración ve todo, también lo del técnico: ruta del día, taller y lo enviado desde su móvil.
-    expect(de({ oficina: true, tecnico: false, campo: true })).toEqual(
-      ['Inicio', 'Agenda Planes', 'Avisos', 'Confirmar visitas', 'Salidas', 'Ruta del día', 'Trabajos abiertos', 'Taller', 'Equipos', 'Movimientos', 'Enviado', 'Pedidos', 'Revisar', 'Datos'])
-    expect(MENU.find((m) => m.texto === 'Inicio')).toMatchObject({ a: '/', exacto: true })
+    // Encargo 1 de la estructura (16/12/2026): apartados Planificar, Seguir, Facturar y Configurar. En el menú lateral
+    // del PC, «Rutas» junta Ruta del día y Salidas, Taller es una pestaña de Trabajos y Enviado va a Configurar.
+    // Fuera de él (móvil y barra del técnico) todo sigue como estaba.
+    const de = (rol: { oficina: boolean; tecnico: boolean; campo?: boolean; pc?: boolean }, menuPc: boolean) =>
+      MENU.filter((m) => veEnlace(m.para, rol) && veEnMenu(m, menuPc)).map((m) => (menuPc && m.textoPc) || m.texto)
+    expect(de({ oficina: true, tecnico: false, pc: true }, true)).toEqual(['Panel', 'Agenda Planes', 'Avisos', 'Confirmar visitas', 'Rutas', 'Trabajos', 'Equipos', 'Movimientos', 'Pedidos', 'Revisar', 'Datos', 'Series', 'Usuarios'])
+    expect(de({ oficina: true, tecnico: false, campo: true, pc: true }, true)).toEqual(['Panel', 'Agenda Planes', 'Avisos', 'Confirmar visitas', 'Rutas', 'Trabajos', 'Equipos', 'Movimientos', 'Pedidos', 'Revisar', 'Datos', 'Series', 'Usuarios', 'Enviados'])
+    // Fuera del PC: la oficina conserva Salidas; el técnico, su barra de siempre, en el mismo orden.
+    expect(de({ oficina: true, tecnico: false }, false)).toEqual(['Panel', 'Agenda Planes', 'Avisos', 'Confirmar visitas', 'Salidas', 'Trabajos', 'Equipos', 'Movimientos', 'Pedidos', 'Revisar', 'Datos'])
+    expect(de({ oficina: false, tecnico: true }, false)).toEqual(['Ruta del día', 'Taller', 'Equipos', 'Materiales y cargos', 'Enviado'])
+    expect(de({ oficina: true, tecnico: false, campo: true }, false)).toEqual(['Panel', 'Agenda Planes', 'Avisos', 'Confirmar visitas', 'Ruta del día', 'Salidas', 'Trabajos', 'Taller', 'Equipos', 'Movimientos', 'Enviado', 'Pedidos', 'Revisar', 'Datos'])
+    expect(MENU.find((m) => m.texto === 'Panel')).toMatchObject({ a: '/', exacto: true })
   })
 
   it('la cabecera pinta esos enlaces', () => {
     render(<MemoryRouter><Marco oficina /></MemoryRouter>)
     const nav = screen.getByRole('navigation', { name: 'Principal' })
     expect(within(nav).getAllByRole('link').map((a) => [a.textContent, a.getAttribute('href')])).toEqual(
-      [['Inicio', '/'], ['Agenda Planes', '/vencimientos'], ['Avisos', '/avisos'], ['Confirmar visitas', '/llamadas'], ['Salidas', '/salidas'],
-       ['Trabajos abiertos', '/trabajos'], ['Equipos', '/equipos'], ['Movimientos', '/movimientos'],
+      [['Panel', '/'], ['Agenda Planes', '/vencimientos'], ['Avisos', '/avisos'], ['Confirmar visitas', '/llamadas'], ['Salidas', '/salidas'],
+       ['Trabajos', '/trabajos'], ['Equipos', '/equipos'], ['Movimientos', '/movimientos'],
        ['Pedidos', '/pedidos'], ['Revisar', '/centros-revisar'], ['Datos', '/datos']])
     // #374 (PC B-2): el título de cada apartado va delante de su primer enlace (el CSS solo lo enseña en el PC).
     expect([...nav.querySelectorAll('.menu-grupo')].map((e) => [e.textContent, e.nextElementSibling?.querySelector('a')?.textContent]))
-      .toEqual([['Planificación', 'Agenda Planes'], ['Operativa', 'Trabajos abiertos'], ['Administración', 'Pedidos']])
+      .toEqual([['Planificar', 'Agenda Planes'], ['Seguir', 'Trabajos'], ['Facturar', 'Pedidos'], ['Configurar', 'Datos']])
   })
 
   it('#374: el menú del técnico (barra inferior del móvil) no lleva títulos de apartado ni cambia de orden', () => {
@@ -174,18 +173,66 @@ describe('registro de rutas', () => {
       comoPc(true)
       render(<MemoryRouter><Marco oficina /></MemoryRouter>)
       const nav = screen.getByRole('navigation', { name: 'Principal' })
-      const salidas = within(nav).getByRole('link', { name: 'Salidas' })
+      // En el PC, Salidas va dentro de «Rutas» (encargo 1 de la estructura): se prueba con «Confirmar visitas».
+      const salidas = within(nav).getByRole('link', { name: 'Confirmar visitas' })
       const nota = document.getElementById(salidas.getAttribute('aria-describedby')!)!
       expect(nota.style.position).toBe('')
       fireEvent.mouseEnter(salidas.parentElement!)
       expect(nota.style.position).toBe('fixed')
-      expect(nota.textContent).toBe('Preparar la salida del técnico: paradas, citas y equipos')
+      expect(nota.textContent).toBe('Llamar al cliente el día antes para confirmar o aplazar la visita')
       const datos = within(nav).getByRole('link', { name: 'Datos' })
       const notaDatos = document.getElementById(datos.getAttribute('aria-describedby')!)!
       fireEvent.focus(datos)
       expect(notaDatos.style.position).toBe('fixed')
       fireEvent.keyDown(datos, { key: 'Escape' })
       expect(datos.parentElement).toHaveClass('sin-ayuda')
+    })
+
+    it('encargo 1: en el PC los apartados se pliegan al pulsar su título, lo recuerdan y el de la pantalla actual sale abierto', async () => {
+      comoPc(true)
+      window.localStorage.removeItem('ko-menu-plegados')
+      const { unmount } = render(<MemoryRouter initialEntries={['/datos']}><Marco oficina /></MemoryRouter>)
+      const nav = screen.getByRole('navigation', { name: 'Principal' })
+      const seguir = within(nav).getByRole('button', { name: 'Seguir' })
+      expect(seguir).toHaveAttribute('aria-expanded', 'true')
+      expect(document.getElementById(seguir.getAttribute('aria-controls')!)).toBeVisible()
+      await userEvent.click(seguir)
+      expect(seguir).toHaveAttribute('aria-expanded', 'false')
+      expect(within(nav).queryByRole('link', { name: 'Trabajos' })).toBeNull()
+      expect(JSON.parse(window.localStorage.getItem('ko-menu-plegados')!)).toEqual(['seguir'])
+      // «Configurar» es el apartado de la pantalla actual (/datos): aunque se pliegue, sigue abierto.
+      await userEvent.click(within(nav).getByRole('button', { name: 'Configurar' }))
+      expect(within(nav).getByRole('button', { name: 'Configurar' })).toHaveAttribute('aria-expanded', 'true')
+      expect(within(nav).getByRole('link', { name: 'Datos' })).toBeInTheDocument()
+      unmount()
+      // Se recuerda en otra visita.
+      render(<MemoryRouter initialEntries={['/']}><Marco oficina /></MemoryRouter>)
+      expect(within(screen.getByRole('navigation', { name: 'Principal' })).getByRole('button', { name: 'Seguir' })).toHaveAttribute('aria-expanded', 'false')
+      window.localStorage.removeItem('ko-menu-plegados')
+    })
+
+    it('encargo 1: si lo guardado está roto o el almacenamiento falla, todos los apartados salen abiertos', () => {
+      comoPc(true)
+      window.localStorage.setItem('ko-menu-plegados', '{roto')
+      const { unmount } = render(<MemoryRouter><Marco oficina /></MemoryRouter>)
+      expect(within(screen.getByRole('navigation', { name: 'Principal' })).getAllByRole('button').every((b) => b.getAttribute('aria-expanded') === 'true')).toBe(true)
+      unmount()
+      window.localStorage.removeItem('ko-menu-plegados')
+      const getItem = vi.spyOn(Storage.prototype, 'getItem').mockImplementation(() => { throw new Error('sin almacenamiento') })
+      render(<MemoryRouter><Marco oficina /></MemoryRouter>)
+      expect(within(screen.getByRole('navigation', { name: 'Principal' })).getAllByRole('button').every((b) => b.getAttribute('aria-expanded') === 'true')).toBe(true)
+      getItem.mockRestore()
+    })
+
+    it('encargo 1: en el PC sale «Rutas» y no «Salidas», «Taller» ni «Enviado»; las rutas antiguas siguen declaradas', () => {
+      comoPc(true)
+      render(<MemoryRouter><Marco oficina campo /></MemoryRouter>)
+      const nav = screen.getByRole('navigation', { name: 'Principal' })
+      expect(within(nav).getByRole('link', { name: 'Rutas' })).toHaveAttribute('href', '/ruta')
+      for (const t of ['Salidas', 'Taller', 'Enviado', 'Ruta del día']) expect(within(nav).queryByRole('link', { name: t })).toBeNull()
+      expect(within(nav).getByRole('link', { name: 'Enviados' })).toHaveAttribute('href', '/enviados')
+      const rutas = RUTAS.map((r) => r.ruta)
+      for (const r of ['taller', 'salidas', 'ruta', 'anotaciones']) expect(rutas).toContain(r)
     })
 
     it('por debajo de 1024 px la nota sigue en su sitio de siempre', () => {

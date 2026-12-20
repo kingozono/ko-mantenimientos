@@ -89,7 +89,7 @@ function TallerTablero({ cliente, rol, params, setParams }: {
   return (
     <section className="taller-tablero">
       <div className="titulo-con-accion">
-        <TituloSeccion etiqueta="Operativa" titulo="Taller"
+        <TituloSeccion etiqueta="Trabajos" titulo="Taller"
           sub="Dónde está cada trabajo: en el cliente, de camino, en el taller o terminado y por entregar." />
         {rol === 'administracion' ? <VistasTaller tablero /> : null}
       </div>

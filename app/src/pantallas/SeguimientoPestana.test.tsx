@@ -73,8 +73,9 @@ describe('Ruta del día · pestaña «Seguimiento de hoy» (PC)', () => {
 
   it('Administración: Ruta del día abre en «Seguimiento de hoy», con «Mi ruta» al lado; «Mi ruta» es la de siempre', async () => {
     montar('administracion', '/ruta')
-    const pestanas = await screen.findByRole('navigation', { name: 'Ruta del día' })
-    expect(within(pestanas).getAllByRole('link').map((a) => a.textContent)).toEqual(['Seguimiento de hoy', 'Mi ruta'])
+    // Encargo 1 de la estructura: en el PC la pantalla es «Rutas» y la oficina tiene además la pestaña «Salidas».
+    const pestanas = await screen.findByRole('navigation', { name: 'Rutas' })
+    expect(within(pestanas).getAllByRole('link').map((a) => a.textContent)).toEqual(['Seguimiento de hoy', 'Mi ruta', 'Salidas'])
     expect(within(pestanas).getByRole('link', { name: 'Seguimiento de hoy' })).toHaveAttribute('aria-current', 'page')
     expect(await tarjeta('Técnico A ficticio')).toBeInTheDocument()
     expect(screen.getByText(/Sin ubicación exacta del técnico/)).toBeInTheDocument()
@@ -163,13 +164,21 @@ describe('Ruta del día · pestaña «Seguimiento de hoy» (PC)', () => {
 
   it('Oficina la ve: «Ruta del día» en su menú del PC y solo la pestaña «Seguimiento de hoy» (no tiene ruta propia)', async () => {
     const f = montar('oficina', '/ruta')
-    const pestanas = await screen.findByRole('navigation', { name: 'Ruta del día' })
-    expect(within(pestanas).getAllByRole('link').map((a) => a.textContent)).toEqual(['Seguimiento de hoy'])
+    const pestanas = await screen.findByRole('navigation', { name: 'Rutas' })
+    expect(within(pestanas).getAllByRole('link').map((a) => a.textContent)).toEqual(['Seguimiento de hoy', 'Salidas'])
     expect(await tarjeta('Técnico A ficticio')).toBeInTheDocument()
-    expect(within(screen.getByRole('navigation', { name: 'Principal' })).getByRole('link', { name: 'Ruta del día' })).toHaveAttribute('href', '/ruta')
+    expect(within(screen.getByRole('navigation', { name: 'Principal' })).getByRole('link', { name: 'Rutas' })).toHaveAttribute('href', '/ruta')
     await userEvent.click(within(pestanas).getByRole('link', { name: 'Seguimiento de hoy' }))
     expect(screen.queryByLabelText('Técnico')).not.toBeInTheDocument()
     expect(f.cliente.rpc).not.toHaveBeenCalled()
+  })
+
+  it('encargo 1: la oficina tiene «Salidas» como pestaña de Rutas en el PC, y «Rutas» sigue marcada en /salidas', async () => {
+    montar('oficina', '/ruta?vista=salidas')
+    const pestanas = await screen.findByRole('navigation', { name: 'Rutas' })
+    expect(within(pestanas).getByRole('link', { name: 'Salidas' })).toHaveAttribute('aria-current', 'page')
+    expect(await screen.findByRole('heading', { name: 'Salidas' })).toBeInTheDocument()
+    expect(within(screen.getByRole('navigation', { name: 'Principal' })).getByRole('link', { name: 'Rutas' })).toHaveClass('active')
   })
 
   it('Oficina con ?vista=mi-ruta sigue viendo el seguimiento', async () => {
@@ -177,12 +186,12 @@ describe('Ruta del día · pestaña «Seguimiento de hoy» (PC)', () => {
     expect(await tarjeta('Técnico A ficticio')).toBeInTheDocument()
   })
 
-  it('Oficina conserva sus pantallas de siempre: el Panel, Salidas y su menú no cambian salvo «Ruta del día»', async () => {
+  it('Oficina conserva sus pantallas de siempre: el Panel y su menú del PC con la estructura nueva (encargo 1)', async () => {
     montar('oficina', '/')
     expect(await screen.findByRole('group', { name: 'Vencimientos' })).toBeInTheDocument()
     const menu = within(screen.getByRole('navigation', { name: 'Principal' })).getAllByRole('link').map((a) => a.textContent)
-    expect(menu).toEqual(expect.arrayContaining(['Inicio', 'Agenda Planes', 'Avisos', 'Salidas', 'Ruta del día', 'Trabajos abiertos', 'Taller', 'Equipos', 'Movimientos']))
-    expect(menu).not.toContain('Enviado')
+    expect(menu).toEqual(expect.arrayContaining(['Panel', 'Agenda Planes', 'Avisos', 'Rutas', 'Trabajos', 'Equipos', 'Movimientos']))
+    for (const t of ['Enviado', 'Salidas', 'Taller']) expect(menu).not.toContain(t)
   })
 
   it('Oficina en el móvil: sin «Ruta del día» en el menú ni pestaña', async () => {

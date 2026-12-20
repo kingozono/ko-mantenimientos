@@ -78,9 +78,10 @@ function tablasMovimientos(): Tablas {
 const RANGO = '?desde=2026-12-01&hasta=2026-12-14'
 type Pantalla = { nombre: string; ruta: string; tablas: () => Tablas; menu: string | null; soloOficina: boolean }
 const PANTALLAS: Pantalla[] = [
-  { nombre: 'Panel', ruta: '/', tablas: tablasPanel, menu: 'Inicio', soloOficina: true },
-  { nombre: 'Trabajos abiertos', ruta: '/trabajos', tablas: tablasPanel, menu: 'Trabajos abiertos', soloOficina: true },
-  { nombre: 'Taller', ruta: '/taller', tablas: tablasTallerSinPlan, menu: 'Taller', soloOficina: false },
+  { nombre: 'Panel', ruta: '/', tablas: tablasPanel, menu: 'Panel', soloOficina: true },
+  { nombre: 'Trabajos abiertos', ruta: '/trabajos', tablas: tablasPanel, menu: 'Trabajos', soloOficina: true },
+  { nombre: 'Taller', ruta: '/taller', tablas: tablasTallerSinPlan, menu: 'Trabajos',  // en el PC, pestaña de Trabajos (encargo 1)
+    soloOficina: false },
   { nombre: 'Movimientos · Recogidos', ruta: `/movimientos/recogidos${RANGO}`, tablas: tablasMovimientos, menu: 'Movimientos', soloOficina: false },
   { nombre: 'Movimientos · Recibidos', ruta: `/movimientos/recibidos${RANGO}`, tablas: tablasMovimientos, menu: 'Movimientos', soloOficina: false },
   { nombre: 'Movimientos · Entregados', ruta: `/movimientos/entregados${RANGO}`, tablas: tablasMovimientos, menu: 'Movimientos', soloOficina: false },

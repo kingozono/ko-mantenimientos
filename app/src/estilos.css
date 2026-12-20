@@ -397,6 +397,16 @@ label.boton { display: inline-flex; align-items: center; gap: 0.4rem; }
   .marco:not(.tecnico) .cabecera nav a .icono { width: 20px; height: 20px; color: #5f6066; }
   .marco:not(.tecnico) .cabecera nav a.active { border-radius: 12px; background: var(--color-accion-palido); color: var(--color-accion-oscuro); font-weight: 600; }
   .marco:not(.tecnico) .cabecera nav a.active .icono { color: var(--color-accion-oscuro); }
+  /* Encargo 1 de la estructura: el título del apartado es un botón que lo pliega y lo despliega. */
+  .marco:not(.tecnico) .cabecera nav button.menu-grupo {
+    display: flex; align-items: center; justify-content: space-between; width: 100%; min-height: 32px;
+    border: 0; border-radius: 8px; cursor: pointer; color: var(--color-tinta); font-family: inherit; text-align: left;
+  }
+  .marco:not(.tecnico) .cabecera nav button.menu-grupo::after { content: '▾'; font-size: 0.75rem; color: #5f6066; transition: transform 0.15s; }
+  .marco:not(.tecnico) .cabecera nav button.menu-grupo[aria-expanded='false']::after { transform: rotate(-90deg); }
+  .marco:not(.tecnico) .cabecera nav button.menu-grupo:hover { background: var(--color-fondo); }
+  .marco:not(.tecnico) .cabecera nav button.menu-grupo:focus-visible { outline: 2px solid var(--color-accion); outline-offset: 2px; }
+  .cabecera nav .menu-tarjeta[hidden] { display: none; }
 }
 
 /* Movimientos (15/12): pestañas Recogidos · Recibidos · Entregados encima de cada historial. */

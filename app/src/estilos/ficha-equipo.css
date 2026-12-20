@@ -1,0 +1,43 @@
+/* Ficha del equipo con historial (Encargo 2, 2.3; maqueta «Equipo» del 20/12/2026) */
+.ficha-equipo { display: flex; flex-direction: column; gap: var(--esp-5); }
+.ficha-equipo h1 { margin: 0; font-size: 1.875rem; font-weight: var(--peso-titulo); color: var(--color-tinta); letter-spacing: -0.4px; }
+.ficha-equipo h2 { margin: 0 0 var(--esp-3); font-size: 1.125rem; font-weight: var(--peso-titulo); color: var(--color-tinta); }
+.ficha-equipo p { margin: 0; }
+.ficha-equipo .seccion-etiqueta { color: var(--color-marca); margin-bottom: var(--esp-1); }
+.ficha-equipo .seccion-etiqueta a { color: inherit; text-decoration: none; }
+.ficha-equipo-cabecera { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: flex-end; gap: var(--esp-4); }
+.ficha-equipo-cabecera .suave { margin-top: 0.375rem; }
+.ficha-equipo-acciones { display: flex; flex-wrap: wrap; align-items: center; gap: var(--esp-3); }
+.ficha-equipo-acciones .boton { min-height: var(--toque); padding: 0 1.25rem; }
+.ficha-equipo-bloque { background: var(--color-superficie); border: 1px solid var(--color-borde); border-radius: var(--radio-tarjeta); padding: var(--esp-5); min-width: 0; }
+.ficha-equipo-ahora { display: flex; flex-wrap: wrap; gap: 2rem; align-items: center; }
+.ficha-equipo-ahora > div { flex: 1 1 240px; }
+.ficha-equipo-rotulo { font-size: 0.75rem; font-weight: var(--peso-titulo); letter-spacing: 1px; text-transform: uppercase; color: var(--color-suave); margin-bottom: 0.375rem !important; }
+.ficha-equipo-donde { display: flex; align-items: center; gap: 0.625rem; font-size: 1.375rem; font-weight: var(--peso-titulo); color: var(--color-tinta); }
+.ficha-equipo-donde + .suave { margin-top: 0.375rem; }
+.ficha-equipo-cliente { font-size: 1rem; color: var(--color-tinta); font-weight: var(--peso-titulo); }
+.ficha-equipo-cifras { display: flex; flex-wrap: wrap; gap: var(--esp-3); }
+.ficha-equipo-cifra { flex: 1 1 130px; padding: 1.125rem 1.25rem; background: var(--color-superficie); border: 1px solid var(--color-borde); border-radius: 14px; }
+.ficha-equipo-cifra-valor { font-size: 2rem; font-weight: var(--peso-fino); line-height: 1.1; color: var(--color-tinta); }
+.ficha-equipo-cifra-texto { font-size: 0.8125rem; color: var(--color-suave); }
+.ficha-equipo-cifra-nota { font-size: 0.75rem; color: var(--color-suave); margin-top: 0.25rem; }
+.ficha-equipo-columnas { display: flex; flex-wrap: wrap; gap: var(--esp-5); align-items: flex-start; }
+.ficha-equipo-columnas > .ficha-equipo-bloque { flex: 1 1 260px; }
+.ficha-equipo-columnas > .ficha-equipo-historial { flex: 2 1 420px; }
+.ficha-equipo-historial ul { list-style: none; margin: 0; padding: 0; }
+.ficha-equipo-evento { display: flex; gap: var(--esp-4); padding: 0.875rem 0; border-top: 1px solid var(--color-borde); }
+.ficha-equipo-evento .punto { flex: none; width: 10px; height: 10px; margin-top: 7px; border-radius: 50%; background: var(--color-suave); }
+.ficha-equipo-evento .punto.tono-info { background: var(--color-accion); }
+.ficha-equipo-evento .punto.tono-ok { background: var(--color-ok); }
+.ficha-equipo-evento .punto.tono-aviso { background: var(--color-aviso); }
+.ficha-equipo-evento .cuando { flex: none; width: 92px; color: var(--color-suave); font-size: 0.8125rem; }
+.ficha-equipo-evento .que { flex: 1; min-width: 0; }
+.ficha-equipo-evento .que strong { display: block; font-weight: var(--peso-titulo); color: var(--color-tinta); }
+.ficha-equipo-historial button.enlace { background: none; border: 0; padding: 0; min-height: var(--toque); color: var(--color-accion); font: inherit; font-weight: var(--peso-titulo); cursor: pointer; }
+.ficha-equipo-historial > .pequeno { margin-top: var(--esp-2); }
+.ficha-equipo-rotulo-suave { color: var(--color-suave); font-size: 0.8125rem; margin-bottom: var(--esp-1) !important; }
+.ficha-equipo-sust { list-style: none; margin: 0 0 0.875rem; padding: 0; }
+.ficha-equipo-sust li + li { margin-top: var(--esp-1); }
+.ficha-equipo-bloque .ficha-equipo-rotulo-suave + p { margin-bottom: 0.875rem; }
+.ficha-equipo-bloque h2 + p, .ficha-equipo-bloque h2 ~ h2 { margin-top: 0; }
+.ficha-equipo-bloque h2 ~ h2 { margin-top: var(--esp-5); }

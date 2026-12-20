@@ -18,12 +18,13 @@ const MAX_LISTA = 100
 const enlace = (t: Tabla, f: Fila) => `/datos/${t}/${encodeURIComponent(String(f[DEF[t].clave]))}`
 const fechaHora = (iso: string) => new Date(iso).toLocaleString('es-ES', { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' })
 
-function Pestanas({ activa }: { activa: Tabla | 'correcciones' }) {
+export function Pestanas({ activa }: { activa: Tabla | 'correcciones' | 'articulos' }) {
   return (
     <nav className="pestanas" aria-label="Tablas">
       {TABLAS_DATOS.map((t) => (
         <Link key={t} to={`/datos?tabla=${t}`} aria-current={activa === t ? 'page' : undefined}>{DEF[t].etiqueta}</Link>
       ))}
+      <Link to="/datos/articulos" aria-current={activa === 'articulos' ? 'page' : undefined}>Artículos</Link>
       <Link to="/datos/correcciones" aria-current={activa === 'correcciones' ? 'page' : undefined}>Correcciones</Link>
     </nav>
   )

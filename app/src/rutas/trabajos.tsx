@@ -6,6 +6,6 @@ import type { RutaPantalla } from './tipos'
 // en «Operativa», para oficina y administración (los mismos que ya podían abrirla).
 export const rutas: RutaPantalla[] = [
   { ruta: 'trabajos', elemento: ({ cliente }) => <SoloOficina><Trabajos cliente={cliente} /></SoloOficina>,
-    menu: { grupo: 'operativa', texto: 'Trabajos abiertos', orden: 52, para: 'oficina', icono: 'maletin',
-      ayuda: 'Trabajos abiertos de mantenimiento y reparación: técnico, cómo van y su plan' } },
+    menu: { grupo: 'seguir', texto: 'Trabajos', orden: 50, para: 'oficina', icono: 'maletin',
+      ayuda: 'Trabajos abiertos y cerrados, y lo que está en el taller: técnico, cómo van y su plan' } },
 ]

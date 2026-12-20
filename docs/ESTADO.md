@@ -7,7 +7,7 @@
 - **KO-SAT · DIRECTOR:** interlocutor principal de administración; coordina, encarga, integra y aplica con autorización. Único responsable autorizado de integración en cada momento.
 - **Especialistas por encargo:** KO-SAT · BD, KO-SAT · APP PC y KO-SAT · MÓVIL; no integran ni aplican. **Apoyos a demanda:** KO-SAT · EJECUCIÓN TÉCNICA, KO-SAT · DISEÑO Y UX y KO-SAT · AUDITORÍA BD.
 - **Proceso según riesgo:** pantallas y textos → pruebas en verde y vista previa; base de datos, permisos y producción → dictamen del revisor independiente, copia del día y «aprobado» de administración. Primero se decide, luego se encarga.
-- **Revisor independiente:** Claude personal, ChatGPT personal o ChatGPT de trabajo, uno por PR y nombrado en él; no contribuye al PR que dictamina y nunca es quien integra. **Gemini:** pruebas. **Codex Code Review** (el bot automático de GitHub): apoyo **no vinculante**, y **no es** el revisor «ChatGPT de trabajo», aunque sea el mismo producto: los distingue el canal (en conversación, vinculante; automático en GitHub, apoyo). `CLAUDE.md` y `AGENTS.md`, al día con #474 y #481.
+- **Revisor independiente:** Claude personal, ChatGPT personal o ChatGPT de trabajo, uno por PR y nombrado en él; no contribuye al PR que dictamina y nunca es quien integra. **Gemini:** pruebas. **Codex Code Review** (el bot automático de GitHub): **dictamen vinculante desde el 20/12**, leído de su bloque estructurado. Sigue siendo distinto del revisor «ChatGPT de trabajo», que dictamina en conversación, y pueden discrepar: si lo hacen sobre el mismo commit, no se integra y decide administración. **Red mientras dure la validación (hoy 1 de 3):** en `supabase/`, `.github/`, `scripts/` y gobierno se designa también un revisor en conversación. `CLAUDE.md` y `AGENTS.md`, al día con #474 y #481.
 
 ## Hoy en `main` (16/12, hasta `f8b878d`)
 
@@ -86,3 +86,13 @@ Estas fechas sustituyen a las de `docs/PLAN.md` (fases 1–5, hasta el 19/02/202
 - **13/12–14/12:** simulador retirado (#376); reestructuración SAT-KO V3 con D01–D23; ruta del técnico, seguridad de funciones y migraciones 040000–110000 en producción.
 - **15/12:** un solo chat de trabajo; pantallas sin dictamen (#474); migraciones 120000–190000 en producción (13 tipos de trabajo); restauración #43 correcta; prueba del fichero de pedidos en Líder.
 - El detalle de cada día está en el historial de Git de este archivo.
+
+## Validación de Codex como revisor vinculante
+
+Una fila por PR. Solo cuenta si Codex y el revisor en conversación dictaminan **sobre el mismo SHA**. Una discrepancia pone la cuenta a cero. El fin de la validación lo declara administración.
+
+| PR | SHA | Revisor en conversación | Codex | Revisor | ¿Coinciden? | Independencia | Seguidas |
+|---|---|---|---|---|---|---|---|
+| #530 | `21e1d40` | (en el PR) | sin hallazgos | NO APROBABLE | No | Sí | 0 |
+| #539 | `b9516af` | — | NO APROBABLE (P1 real) | — | (sin revisor en ese SHA) | Sí | 0 |
+| #546 | `e2eeee6` | ChatGPT personal | sin hallazgos (APROBABLE) | APROBABLE | Sí | Sí | 1 |

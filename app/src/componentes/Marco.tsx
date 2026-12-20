@@ -2,7 +2,7 @@
 import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react'
 import { Link, NavLink, Outlet, useLocation } from 'react-router-dom'
 import { EstadoConexion } from './EstadoConexion'
-import { GRUPOS_MENU, MENU, veEnlace, type EnlaceMenu } from '../rutas/registro'
+import { GRUPOS_MENU, MENU, veEnlace, veEnMenu, type EnlaceMenu } from '../rutas/registro'
 import { IconoMenu } from './ui/IconoMenu'
 import { usePc } from '../lib/pantalla'
 import logo from '../assets/logo-king-ozono.png'
@@ -12,6 +12,9 @@ export function Marco({ franja, derecha, oficina = false, tecnico = false, campo
   const nav = useRef<HTMLElement>(null)
   const { pathname } = useLocation()
   const pc = usePc()
+  // El menú lateral de la oficina en el PC: apartados con título, plegables, y sus propios textos y entradas.
+  const menuPc = pc && !tecnico
+  const [plegados, plegar] = useGruposPlegados()
   useBarraInferior(tecnico, marco, nav, pathname)
   return (
     <div ref={marco} className={`marco${tecnico ? ' tecnico' : ''}`}>
@@ -33,14 +36,24 @@ export function Marco({ franja, derecha, oficina = false, tecnico = false, campo
         <nav ref={nav} aria-label="Principal">
           {/* Los enlaces los declara cada pantalla en app/src/rutas/<pantalla>.tsx. En el PC cada apartado va en su
               tarjeta; por debajo de 1024 px y en la barra del técnico las envolturas no cuentan (display: contents). */}
-          {bloquesMenu(MENU.filter((m) => veEnlace(m.para, { oficina, tecnico, campo, pc }))).map((b) => (
-            <div key={b.clave} className="menu-bloque">
-              {!tecnico && b.titulo && <span className="menu-grupo">{b.titulo}</span>}
-              <div className="menu-tarjeta">
-                {b.items.map((m) => <EnlaceMenuItem key={m.a} m={m} />)}
+          {bloquesMenu(MENU.filter((m) => veEnlace(m.para, { oficina, tecnico, campo, pc }) && veEnMenu(m, menuPc))).map((b) => {
+            // El apartado de la pantalla en la que estás sale siempre abierto, aunque estuviera plegado.
+            const actual = b.items.some((m) => (m.exacto ? pathname === m.a : enRuta(pathname, m.a)) || marcadaTambien(pathname, m))
+            const abierto = !menuPc || !b.titulo || actual || !plegados.has(b.clave)
+            const idTarjeta = `menu-grupo-${b.clave}`
+            return (
+              <div key={b.clave} className={`menu-bloque${abierto ? '' : ' plegado'}`}>
+                {!tecnico && b.titulo && (menuPc
+                  ? <button type="button" className="menu-grupo" aria-expanded={abierto} aria-controls={idTarjeta}
+                      onClick={() => plegar(b.clave, abierto)}>{b.titulo}</button>
+                  : <span className="menu-grupo">{b.titulo}</span>)}
+                <div className="menu-tarjeta" id={idTarjeta} hidden={!abierto}>
+                  {b.items.map((m) => <EnlaceMenuItem key={m.a} m={menuPc && m.textoPc ? { ...m, texto: m.textoPc } : m}
+                    marcada={menuPc && marcadaTambien(pathname, m)} />)}
+                </div>
               </div>
-            </div>
-          ))}
+            )
+          })}
         </nav>
         <div className="cabecera-derecha">
           <EstadoConexion />
@@ -97,6 +110,33 @@ function traerALaVista(n: HTMLElement, el: HTMLElement) {
   else if (a.right > b.right) n.scrollLeft += a.right - b.right + 16
 }
 
+/** Dónde se recuerdan los apartados plegados: en el navegador de cada persona. Sin tabla ni columna. */
+export const CLAVE_PLEGADOS = 'ko-menu-plegados'
+
+const enRuta = (pathname: string, a: string) => pathname === a || pathname.startsWith(`${a}/`)
+/** «Rutas» también sale marcada en /salidas, que en el PC es una de sus pestañas. Solo en el menú del PC. */
+const marcadaTambien = (pathname: string, m: EnlaceMenu) => !!m.activaTambien?.some((a) => enRuta(pathname, a))
+
+/** Apartados plegados del menú lateral del PC. Si no hay nada guardado o el almacenamiento falla, todos abiertos:
+ *  nunca una pantalla sin menú. */
+export function leerPlegados(): Set<string> {
+  try {
+    const v = JSON.parse(window.localStorage.getItem(CLAVE_PLEGADOS) ?? '[]')
+    return new Set(Array.isArray(v) ? v.filter((x): x is string => typeof x === 'string') : [])
+  } catch { return new Set() }
+}
+
+function useGruposPlegados(): [Set<string>, (clave: string, plegarlo: boolean) => void] {
+  const [plegados, setPlegados] = useState<Set<string>>(leerPlegados)
+  const plegar = (clave: string, plegarlo: boolean) => setPlegados((antes) => {
+    const n = new Set(antes)
+    if (plegarlo) n.add(clave); else n.delete(clave)
+    try { window.localStorage.setItem(CLAVE_PLEGADOS, JSON.stringify([...n])) } catch { /* sin almacenamiento: solo esta visita */ }
+    return n
+  })
+  return [plegados, plegar]
+}
+
 /** #353: aviso entre los enlaces del menú: cuando uno enseña su nota, los demás esconden la suya (nunca dos a la vez). */
 const EVENTO_AYUDA = 'ko-ayuda-menu'
 
@@ -126,7 +166,7 @@ export function bloquesMenu(enlaces: EnlaceMenu[]): { clave: string; titulo?: st
   return bloques
 }
 
-function EnlaceMenuItem({ m }: { m: EnlaceMenu }) {
+function EnlaceMenuItem({ m, marcada = false }: { m: EnlaceMenu; marcada?: boolean }) {
   const [oculta, setOculta] = useState(false)
   const [pos, setPos] = useState<CSSProperties | undefined>(undefined)
   const id = `ayuda-menu${m.a.replace(/[^a-z0-9]+/gi, '-')}`
@@ -153,6 +193,7 @@ function EnlaceMenuItem({ m }: { m: EnlaceMenu }) {
   return (
     <span className={`menu-item${oculta ? ' sin-ayuda' : ''}`} onMouseEnter={(e) => mostrar(e.currentTarget)}>
       <NavLink to={m.a} end={m.exacto} aria-describedby={m.ayuda ? id : undefined}
+        className={({ isActive }) => (isActive || marcada ? 'active' : '')} aria-current={marcada ? 'page' : undefined}
         onFocus={(e) => mostrar(e.currentTarget.parentElement ?? e.currentTarget)}
         onClick={() => setOculta(true)}
         onKeyDown={(e) => {

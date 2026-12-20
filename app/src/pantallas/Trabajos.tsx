@@ -8,6 +8,7 @@ import { useEffect, useMemo, useState } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
 import type { SupabaseClient } from '@supabase/supabase-js'
 import { TituloSeccion } from '../componentes/ui/Seccion'
+import { Taller } from './Taller'
 import { Insignia } from '../componentes/ui/Piezas'
 import { filtrarTrabajos, leerTrabajosAbiertos, leerTrabajosCerrados, TOPE_CERRADOS, TOPE_CERRADOS_BUSCANDO, type TrabajoAbierto } from '../lib/paneles'
 import { antiguedad, avanceDe, codigoTrabajo, coincideBusqueda } from '../lib/trabajoCodigo'
@@ -70,6 +71,9 @@ export function Trabajos({ cliente }: { cliente: SupabaseClient }) {
   const { estado: sesion } = useSesion()
   const usuarioId = sesion.tipo === 'dentro' ? sesion.perfil.id : ''
   const verCerrados = params.get('estado') === 'cerrados'
+  // Encargo 1 de la estructura: «Taller» deja de ser entrada del menú del PC y pasa a ser una pestaña de Trabajos
+  // que monta la pantalla de siempre (sin tocarla). /taller sigue respondiendo.
+  const verTaller = params.get('estado') === 'taller'
   const filtro = { tipo: params.get('tipo') ?? '', sinTecnico: params.get('sin_tecnico') === '1', texto: params.get('buscar') ?? '', listos: params.get('listos') === '1' }
   const poner = (k: string, v: string) => {
     const p = new URLSearchParams(params)
@@ -131,18 +135,21 @@ export function Trabajos({ cliente }: { cliente: SupabaseClient }) {
     <section className="trabajos-abiertos">
       <p className="suave"><Link to="/">← Panel</Link></p>
       <div className="titulo-con-accion">
-        <TituloSeccion etiqueta="Trabajos" titulo={verCerrados ? 'Trabajos cerrados' : 'Trabajos abiertos'}
+        <TituloSeccion etiqueta="Seguir" titulo={verTaller ? 'Trabajos en el taller' : verCerrados ? 'Trabajos cerrados' : 'Trabajos abiertos'}
           sub={verCerrados
             ? 'Los últimos cerrados, los más recientes primero.'
             : 'Cada trabajo tiene su propio código; el plan es solo una referencia.'} />
         <Link className="boton" to="/trabajos/nuevo">Nuevo trabajo</Link>
       </div>
       <div className="pestanas" role="tablist" aria-label="Qué trabajos se ven">
-        <button type="button" role="tab" aria-selected={!verCerrados} className={verCerrados ? 'secundario' : ''}
+        <button type="button" role="tab" aria-selected={!verCerrados && !verTaller} className={verCerrados || verTaller ? 'secundario' : ''}
           onClick={() => verPestana('')}>Abiertos</button>
         <button type="button" role="tab" aria-selected={verCerrados} className={verCerrados ? '' : 'secundario'}
           onClick={() => verPestana('cerrados')}>Cerrados</button>
+        <button type="button" role="tab" aria-selected={verTaller} className={verTaller ? '' : 'secundario'}
+          onClick={() => verPestana('taller')}>Taller</button>
       </div>
+      {verTaller ? <Taller cliente={cliente} /> : <>
       <form className="filtros" onSubmit={(e) => e.preventDefault()} aria-label="Filtros">
         <label>Tipo
           <select value={filtro.tipo} onChange={(e) => poner('tipo', e.target.value)}>
@@ -227,6 +234,7 @@ export function Trabajos({ cliente }: { cliente: SupabaseClient }) {
             )}
           </>
         )}
+      </>}
     </section>
   )
 }

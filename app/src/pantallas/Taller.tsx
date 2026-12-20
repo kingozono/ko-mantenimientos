@@ -262,7 +262,8 @@ function PantallaTaller({ cliente, usuarioId, vistas }: { cliente: SupabaseClien
                 <TrabajoPlegable key={t.trabajo_id} t={t} abre={abre} alAlternar={() => setManual((m) => ({ ...m, [t.trabajo_id]: !abre }))}
                   clase={`trabajo-taller-pc${conUrgencia(t.trabajo_id)}`} cliente={cliente} usuarioId={usuarioId} enCurso={enCurso} rechazada={rechazada}
                   cabecera={<><span className="codigo-trabajo">{codigoTrabajo(t.trabajo_id)}</span>{tipo && <Insignia tono={t.tipo === 'MANTENIMIENTO' ? 'info' : 'neutra'}>{tipo}</Insignia>}{marca(t.trabajo_id)}</>}
-                  linea={<>{[t.cliente, t.centro].filter(Boolean).join(' · ') || TEXTO_SIN_PLAN}{t.plan_id ? <> · <span className="mono">{t.plan_id}</span></> : null}</>}
+                  linea={<>{[t.cliente, t.centro].filter(Boolean).join(' · ') || TEXTO_SIN_PLAN}{t.plan_id ? <> · <span className="mono">{t.plan_id}</span></>
+                    : (t.cliente || t.centro) ? <> · <span className="suave">{TEXTO_SIN_PLAN}</span></> : null}</>}
                   lateral={<div className="datos-trabajo-taller">
                     <div className="avance" aria-label={`${t.terminados} de ${total} terminados`}>
                       <span><strong>{t.terminados} de {total}</strong> terminados</span>

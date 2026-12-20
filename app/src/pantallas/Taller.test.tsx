@@ -366,6 +366,25 @@ describe('Taller', () => {
       expect(screen.getAllByRole('article').map((a) => a.getAttribute('aria-label'))).toEqual(['Trabajo 63'])
     })
 
+    it('dictamen del #549 (AUD-10): una reparación sin plan enseña su cliente y centro propios y se encuentra por ellos; un trabajo interno no recibe cliente', async () => {
+      const t = tablasTaller()
+      t.trabajo_equipos.push({ id: 21, trabajo_id: 66, equipo_id: null, cantidad: 1, situacion: 'EN_TALLER', actualizado_por: null, anulado: false, equipos: null },
+        { id: 22, trabajo_id: 67, equipo_id: null, cantidad: 1, situacion: 'EN_TALLER', actualizado_por: null, anulado: false, equipos: null })
+      t.v_trabajos_progreso.push({ trabajo_id: 66, plan_id: null, estado: 'ABIERTO', nivel_detalle: 'CANTIDAD' }, { trabajo_id: 67, plan_id: null, estado: 'ABIERTO', nivel_detalle: 'CANTIDAD' })
+      t.trabajos.push({ id: 66, donde_se_hace: 'TALLER', tipo: 'REPARACION', centro_id: 7 }, { id: 67, donde_se_hace: 'TALLER', tipo: 'FAB', centro_id: null })
+      ;(t as Record<string, unknown[]>).centros = [{ id: 7, nombre: 'Centro ficticio 07', clientes: { id: 9001, nombre: 'Cliente ficticio 9001' } }]
+      montar({ tablas: t })
+      const rep = await screen.findByRole('article', { name: 'Trabajo 66' })
+      expect(rep).toHaveTextContent('Cliente ficticio 9001 · Centro ficticio 07 · Sin plan de mantenimiento')
+      const interno = screen.getByRole('article', { name: 'Trabajo 67' })
+      expect(interno).toHaveTextContent('Sin plan de mantenimiento')
+      expect(interno).not.toHaveTextContent('Cliente ficticio')
+      const u = userEvent.setup()
+      await u.type(screen.getByRole('searchbox', { name: 'Buscar en el taller' }), 'Centro ficticio 07')
+      expect(screen.getAllByRole('article').map((a) => a.getAttribute('aria-label'))).toEqual(['Trabajo 66'])
+      expect(valorCifra(/Equipos por terminar/)).toBe(7)
+    })
+
     it('los trabajos salen plegados; pinchar en el trabajo despliega sus equipos y volver a pinchar los pliega; los botones del trabajo se ven plegado', async () => {
       montar()
       const t62 = await screen.findByRole('article', { name: 'Trabajo 62' })

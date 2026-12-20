@@ -81,9 +81,9 @@ export async function cargarTaller(cliente: SupabaseClient): Promise<TrabajoTall
   // taller (recibido_en, BD-16); ver SITUACIONES_TALLER_CENTRO.
   const [progreso, donde] = await Promise.all([
     cliente.from('v_trabajos_progreso').select('trabajo_id, plan_id, estado, nivel_detalle').in('trabajo_id', ids).then(comprobar),
-    cliente.from('trabajos').select('id, donde_se_hace, tipo, tecnico_id, abierto_en').in('id', ids).then(comprobar),
+    cliente.from('trabajos').select('id, donde_se_hace, tipo, tecnico_id, abierto_en, centro_id').in('id', ids).then(comprobar),
   ]) as [{ trabajo_id: number; plan_id: string | null; estado: string; nivel_detalle: NivelDetalle }[],
-    { id: number; donde_se_hace: string; tipo?: string | null; tecnico_id?: string | null; abierto_en?: string | null }[]]
+    { id: number; donde_se_hace: string; tipo?: string | null; tecnico_id?: string | null; abierto_en?: string | null; centro_id?: number | null }[]]
   const trabajoDe = new Map((donde ?? []).map((t) => [Number(t.id), t]))
   const dondeDe = new Map((donde ?? []).map((t) => [Number(t.id), t.donde_se_hace]))
   // El tipo de cada trabajo, para agruparlos en la lista (#505). Se lee en la misma consulta que el lugar.
@@ -101,6 +101,14 @@ export async function cargarTaller(cliente: SupabaseClient): Promise<TrabajoTall
     .select('id, centros(id, nombre, clientes(id, nombre))').in('id', planesIds)) as unknown as
     { id: string; centros: { id?: number | null; nombre: string | null; clientes: { id?: number | null; nombre: string } | null } | null }[]
   const plan = new Map(planes.map((p) => [p.id, p]))
+  // AUD-10 y dictamen del #549: un trabajo SIN plan con centro propio (reparación, incidencia…) enseña su cliente y su centro, y se
+  // encuentra por ellos. Uno interno sin centro (FAB, INT) se queda sin cliente: no se inventa nada.
+  const centrosIds = [...new Set(abiertos.filter((p) => !p.plan_id).map((p) => trabajoDe.get(p.trabajo_id)?.centro_id)
+    .filter((x): x is number => x != null))]
+  const centros = centrosIds.length === 0 ? [] : comprobar(await cliente.from('centros')
+    .select('id, nombre, clientes(id, nombre)').in('id', centrosIds)) as unknown as
+    { id: number; nombre: string | null; clientes: { id?: number | null; nombre: string } | null }[]
+  const centroDe = new Map(centros.map((c) => [Number(c.id), c]))
   const sinSalida = await recogidosSinSalida(cliente, abiertos.map((p) => p.trabajo_id))
   // Nombres de los técnicos (oficina los puede leer; el técnico solo el suyo). Si no se pueden leer, sin nombre.
   const tecnicosIds = [...new Set(abiertos.map((p) => trabajoDe.get(p.trabajo_id)?.tecnico_id).filter((x): x is string => !!x))]
@@ -117,7 +125,8 @@ export async function cargarTaller(cliente: SupabaseClient): Promise<TrabajoTall
       actualizado_en: f.actualizado_en ?? null, terminado_en: f.terminado_en ?? null,
     }))
     const w = trabajoDe.get(p.trabajo_id)
-    const c = p.plan_id ? plan.get(p.plan_id)?.centros : undefined
+    const cp = w?.centro_id != null ? centroDe.get(Number(w.centro_id)) : undefined
+    const c = p.plan_id ? plan.get(p.plan_id)?.centros : cp ? { id: cp.id, nombre: cp.nombre, clientes: cp.clientes } : undefined
     return {
       trabajo_id: p.trabajo_id, plan_id: p.plan_id || null, cliente_id: c?.clientes?.id ?? null, centro_id: c?.id ?? null, nivel_detalle: p.nivel_detalle, tipo: tipoDe.get(p.trabajo_id) ?? '',
       cliente: c?.clientes?.nombre ?? '', centro: c?.nombre ?? '', filas: suyas,

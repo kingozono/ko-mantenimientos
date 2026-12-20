@@ -191,9 +191,9 @@ describe('Trabajos abiertos (detalle de las cifras de trabajos)', () => {
 
   it('desde el panel: reparaciones y sin técnico', async () => {
     montar('/trabajos?tipo=REPARACION')
-    expect(await screen.findByText('1 de 3 trabajos abiertos')).toBeInTheDocument()
+    expect(await screen.findByText('1 de 3 trabajos abiertos · Reparación')).toBeInTheDocument()
     expect(screen.getByText('T-00082')).toBeInTheDocument()
-    await userEvent.selectOptions(screen.getByLabelText('Tipo'), '')
+    await userEvent.click(screen.getByRole('link', { name: /Todos los tipos/ }))
     await userEvent.click(screen.getByRole('checkbox', { name: 'Solo sin técnico' }))
     expect(screen.getByText('2 de 3 trabajos abiertos')).toBeInTheDocument()
     expect(within(fila('T-00083')).getByText('Sin técnico')).toBeInTheDocument()

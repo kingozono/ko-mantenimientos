@@ -7,6 +7,7 @@ import { Link, useNavigate, useSearchParams } from 'react-router-dom'
 import type { SupabaseClient } from '@supabase/supabase-js'
 import type { Perfil } from '../lib/sesion'
 import { TituloSeccion } from '../componentes/ui/Seccion'
+import { CargosPorRevisar } from '../componentes/CargosPorRevisar'
 import { Insignia, type TonoInsignia } from '../componentes/ui/Piezas'
 import { hoyEnEspana } from '../lib/fechas'
 import { TecnicoAlAbrir } from '../componentes/Tecnicos'
@@ -338,6 +339,7 @@ export function Pedidos({ cliente, perfil }: { cliente: SupabaseClient; perfil: 
           <Link className="boton secundario" to="/vencimientos">Preparar desde vencimientos</Link>
         </div>
       </div>
+      <CargosPorRevisar cliente={cliente} />
       {datos === null ? <p className="suave">Cargando…</p>
         : 'error' in datos ? <p className="error" role="alert">No se han podido leer los ficheros: {datos.error}</p>
         : (

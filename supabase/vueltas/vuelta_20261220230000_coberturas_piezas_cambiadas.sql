@@ -1,14 +1,17 @@
 -- Vuelta atrás de 20261220230000_coberturas_piezas_cambiadas.sql (#545).
 --
--- SE NIEGA si hay piezas anotadas en algún trabajo, algún plan con cobertura o alguna marca de cobertura en un
--- escandallo: son datos que alguien registró y en este proyecto no se borran sin decisión expresa. Las líneas de pedido
--- que se añadieron solas se quedan (son pedido). Los eventos se quedan.
+-- SE NIEGA si hay piezas anotadas en algún trabajo, algún plan o trabajo con cobertura (también la congelada en un
+-- trabajo aunque el plan ya no la tenga), algún modelo con las coberturas definidas o alguna marca de cobertura en un
+-- escandallo (P0 del dictamen del 20/12): son datos que alguien registró y en este proyecto no se borran sin decisión
+-- expresa. Los eventos se quedan.
 --
 -- fn_modelo_piezas_guardar vuelve a la versión de 20261220210000 (sin las marcas de cobertura).
 
 do $$
 begin
   if exists (select 1 from public.trabajo_piezas) or exists (select 1 from public.planes where cobertura is not null)
+     or exists (select 1 from public.trabajos where cobertura is not null)
+     or exists (select 1 from public.modelos_equipos where cobertura_definida_en is not null)
      or exists (select 1 from public.modelo_piezas where cubre_total or cubre_select) then
     raise exception 'Hay piezas anotadas o coberturas marcadas: la vuelta atrás borraría ese dato. Decide antes qué hacer con ellos.';
   end if;
@@ -23,6 +26,8 @@ drop trigger trabajos_fijar_cobertura on public.trabajos;
 drop function public.fn_trabajo_fijar_cobertura();
 alter table public.trabajos drop column cobertura_fijada_en, drop column cobertura;
 drop function public.fn_plan_cobertura(uuid, text, text, uuid, text);
+drop function public.fn_modelo_cobertura_definida(uuid, bigint, boolean, uuid, text);
+alter table public.modelos_equipos drop column cobertura_definida_por, drop column cobertura_definida_en;
 alter table public.planes drop column cobertura;
 
 create or replace function public.fn_modelo_piezas_guardar(p_clave uuid, p_modelo_id bigint, p_piezas jsonb,

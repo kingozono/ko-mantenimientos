@@ -220,7 +220,9 @@ export const guardarCoberturaPlan = (cliente: SupabaseClient, usuarioId: string,
 export type OpcionPieza = {
   articulo_id: number; codigo: string; descripcion: string; cantidad_habitual: number; cobertura: CodigoCobertura | null
   cubierta: boolean; anotada_id: number | null; anotada_cantidad: number | null
-  cargo: 'SIN_CARGO' | 'EN_PEDIDO' | 'PENDIENTE_PRECIO' | 'PENDIENTE_PEDIDO_ENVIADO' | null
+  cargo: 'SIN_CARGO' | 'POR_REVISAR' | 'PENDIENTE_COBERTURA' | null
+  /** false: la pieza está anotada pero ya no forma parte del escandallo del modelo. */
+  en_escandallo?: boolean
 }
 
 /** Piezas del modelo de un equipo del trabajo, con su cobertura y si ya están anotadas. null si la base aún no tiene la
@@ -240,3 +242,27 @@ export const marcarPieza = (cliente: SupabaseClient, usuarioId: string, clave: s
 
 export const quitarPieza = (cliente: SupabaseClient, usuarioId: string, clave: string, trabajoPiezaId: number) =>
   rpcComoUsuario(cliente, usuarioId, 'fn_trabajo_pieza_quitar', { p_clave: clave, p_trabajo_pieza_id: trabajoPiezaId })
+
+/** Cuándo se declararon revisadas las coberturas del modelo. undefined si la base aún no lo admite. */
+export async function leerCoberturaDefinida(cliente: SupabaseClient, modeloId: number): Promise<string | null | undefined> {
+  const { data, error } = await cliente.from('modelos_equipos').select('cobertura_definida_en').eq('id', modeloId).limit(1)
+  if (error) { if (error.code === '42703' || /cobertura_definida/.test(error.message ?? '')) return undefined; throw new Error(error.message) }
+  return ((data ?? [])[0] as { cobertura_definida_en?: string | null } | undefined)?.cobertura_definida_en ?? null
+}
+
+export const marcarCoberturaDefinida = (cliente: SupabaseClient, usuarioId: string, clave: string, modeloId: number, definida: boolean) =>
+  rpcComoUsuario(cliente, usuarioId, 'fn_modelo_cobertura_definida', { p_clave: clave, p_modelo_id: modeloId, p_definida: definida })
+
+export type CargoPorRevisar = {
+  id: number; trabajo_id: number; cantidad: number; cargo: 'POR_REVISAR' | 'PENDIENTE_COBERTURA'; cobertura: CodigoCobertura | null
+  anotado_en: string; articulo: { codigo: string; descripcion: string; pvp_centimos: number | null } | null
+}
+
+/** Piezas anotadas con cargo que la oficina tiene que pasar al pedido o decidir. null si la base aún no lo admite. */
+export async function leerCargosPorRevisar(cliente: SupabaseClient): Promise<CargoPorRevisar[] | null> {
+  const { data, error } = await cliente.from('trabajo_piezas')
+    .select('id, trabajo_id, cantidad, cargo, cobertura, anotado_en, articulo:articulos(codigo, descripcion, pvp_centimos)')
+    .is('baja_en', null).neq('cargo', 'SIN_CARGO').order('anotado_en', { ascending: false }).limit(200)
+  if (error) { if (faltaTabla(error)) return null; throw new Error(error.message) }
+  return (data ?? []) as unknown as CargoPorRevisar[]
+}

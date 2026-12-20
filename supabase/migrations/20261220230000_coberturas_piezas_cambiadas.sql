@@ -21,16 +21,21 @@
 --   5. `trabajo_piezas`: piezas cambiadas en cada equipo de un trabajo, con la versión del escandallo usada, si quedó
 --      cubierta y qué pasó con el cargo. Nada se borra: quitar una marca es una baja.
 --   6. `fn_trabajo_pieza_marcar` / `fn_trabajo_pieza_quitar` / `fn_trabajo_piezas_opciones`.
+--   7. `modelos_equipos.cobertura_definida_en/por` + `fn_modelo_cobertura_definida`: Oficina o Administración declaran
+--      expresamente que las coberturas de un modelo están revisadas. Sin esa marca no se calcula ninguna cobertura.
 --
--- El cargo. Una pieza NO cubierta se añade sola al pedido del trabajo (`pedido_lineas`, referencia = código del
--- artículo, PVP de referencia del catálogo). Dos casos no se pueden añadir solos y quedan anotados para la oficina, sin
--- impedir marcar la pieza: el artículo no tiene precio (PENDIENTE_PRECIO) y el trabajo ya está en un fichero de pedidos
--- enviado a Líder (PENDIENTE_PEDIDO_ENVIADO). Quitar la marca anula la línea añadida, salvo si el pedido ya salió: entonces
--- se rechaza y lo resuelve la oficina.
+-- El cargo (corregido tras el dictamen del 20/12). Esta migración NO escribe en el pedido: el pedido tiene su propio
+-- flujo (borrador → generar) que sustituye las líneas, y un cargo escrito por fuera se perdería o se duplicaría. La pieza
+-- anotada guarda su situación económica y la oficina la ve en «Cargos por revisar»:
+--   · SIN_CARGO            la cobertura del trabajo la incluye.
+--   · POR_REVISAR          no la incluye (o el trabajo no tiene cobertura): es cargo; la oficina lo pasa al pedido.
+--   · PENDIENTE_COBERTURA  el trabajo tiene cobertura, pero el modelo aún no tiene sus coberturas definidas
+--                          (`modelos_equipos.cobertura_definida_en`): no se decide si es cargo; nunca se cobra por defecto.
+-- El paso automático al pedido, integrado con el borrador y con una identidad estable por pieza, va en un cambio aparte.
 --
--- PERMISO NUEVO (R7, aprobado el 20/12 a las 21:04): el técnico escribe en `trabajo_piezas` y, a través de ella, añade o
--- anula líneas en `pedido_lineas` de SUS trabajos (asignados a él o sin asignar), solo abiertos, solo por estas funciones
--- (nunca escritura directa: no hay políticas de escritura). Oficina y Administración pueden hacer lo mismo.
+-- PERMISO NUEVO (R7, aprobado el 20/12 a las 21:04): el técnico escribe en `trabajo_piezas` de SUS trabajos (asignados a
+-- él o sin asignar), solo abiertos, solo por estas funciones (nunca escritura directa: no hay políticas de escritura).
+-- No escribe en el pedido. Oficina y Administración pueden hacer lo mismo.
 --
 -- Integrar NO aplica nada: aplicarla en producción requiere el «aprobado» expreso de administración y la copia del día.
 -- Vuelta atrás: supabase/vueltas/vuelta_20261220230000_coberturas_piezas_cambiadas.sql.
@@ -58,6 +63,40 @@ alter table public.modelo_piezas
   add column cubre_select boolean not null default false;
 comment on column public.modelo_piezas.cubre_total is 'La pieza o trabajo entra en la Cobertura TOTAL de este modelo.';
 comment on column public.modelo_piezas.cubre_select is 'La pieza o trabajo entra en la Cobertura SELECT de este modelo.';
+
+-- Coberturas del modelo revisadas expresamente (P1 del dictamen del 20/12: la ausencia de marcas no es «no cubierto»).
+alter table public.modelos_equipos
+  add column cobertura_definida_en  timestamptz,
+  add column cobertura_definida_por uuid references public.usuarios (id);
+comment on column public.modelos_equipos.cobertura_definida_en is
+  'Cuándo se declararon revisadas las coberturas TOTAL/SELECT de este modelo. Vacío: sin definir (no se calcula cobertura).';
+
+create function public.fn_modelo_cobertura_definida(p_clave uuid, p_modelo_id bigint, p_definida boolean,
+                                                    p_autor uuid default null, p_origen text default 'OFICINA')
+returns bigint language plpgsql security definer set search_path = '' as $$
+declare
+  v_prev text; v_quien record; m public.modelos_equipos;
+  v_huella text := md5(jsonb_build_array('modelo_cobertura_definida', p_modelo_id, p_definida)::text);
+begin
+  v_prev := public.fn_dato_reintento(p_clave, 'modelo_cobertura_definida', v_huella);
+  if v_prev is not null then return v_prev::bigint; end if;
+  select * into v_quien from public.fn_autor_rol(p_autor);
+  if v_quien.rol is null or v_quien.rol not in ('administracion', 'oficina') then
+    raise exception 'Solo oficina y administración definen las coberturas de un modelo';
+  end if;
+  if p_definida is null then raise exception 'Falta indicar si las coberturas están revisadas'; end if;
+  select * into m from public.modelos_equipos where id = p_modelo_id for update;
+  if not found then raise exception 'El modelo no existe'; end if;
+  update public.modelos_equipos
+     set cobertura_definida_en = case when p_definida then now() end,
+         cobertura_definida_por = case when p_definida then v_quien.autor end
+   where id = m.id;
+  perform public.fn_evento_registrar(p_clave, 'modelo_cobertura_definida', 'modelos_equipos', m.id::text,
+    jsonb_build_object('antes', m.cobertura_definida_en is not null, 'despues', p_definida, 'peticion', v_huella), p_origen, v_quien.autor);
+  return m.id;
+end $$;
+revoke all on function public.fn_modelo_cobertura_definida(uuid, bigint, boolean, uuid, text) from public, anon;
+grant execute on function public.fn_modelo_cobertura_definida(uuid, bigint, boolean, uuid, text) to authenticated;
 
 -- La misma función que en 20261220210000, ahora con las dos marcas. Una marca distinta = versión nueva de la fila.
 create or replace function public.fn_modelo_piezas_guardar(p_clave uuid, p_modelo_id bigint, p_piezas jsonb,
@@ -190,13 +229,11 @@ create table public.trabajo_piezas (
   cantidad           smallint not null default 1 check (cantidad between 1 and 999),
   cobertura          text references public.coberturas (codigo),           -- la del trabajo en ese momento
   cubierta           boolean not null,
-  cargo              text not null check (cargo in ('SIN_CARGO', 'EN_PEDIDO', 'PENDIENTE_PRECIO', 'PENDIENTE_PEDIDO_ENVIADO')),
-  pedido_linea_id    bigint references public.pedido_lineas (id),
+  cargo              text not null check (cargo in ('SIN_CARGO', 'POR_REVISAR', 'PENDIENTE_COBERTURA')),
   anotado_por        uuid not null references public.usuarios (id),
   anotado_en         timestamptz not null default now(),
   baja_en            timestamptz,
   baja_por           uuid references public.usuarios (id),
-  constraint trabajo_piezas_cargo check ((cargo = 'EN_PEDIDO') = (pedido_linea_id is not null)),
   constraint trabajo_piezas_cubierta check (not cubierta or cargo = 'SIN_CARGO'),
   constraint trabajo_piezas_baja check (baja_por is null or baja_en is not null)
 );
@@ -204,7 +241,7 @@ comment on table public.trabajo_piezas is
   'Piezas cambiadas en cada equipo de un trabajo, con su cobertura y su cargo. Nada se borra: quitar una marca es una baja.';
 create unique index trabajo_piezas_vigente on public.trabajo_piezas (trabajo_equipo_id, articulo_id) where baja_en is null;
 create index trabajo_piezas_trabajo_idx on public.trabajo_piezas (trabajo_id) where baja_en is null;
-create index trabajo_piezas_pendientes_idx on public.trabajo_piezas (cargo) where baja_en is null and cargo like 'PENDIENTE%';
+create index trabajo_piezas_cargos_idx on public.trabajo_piezas (cargo) where baja_en is null and cargo <> 'SIN_CARGO';
 
 alter table public.trabajo_piezas enable row level security;
 revoke all on public.trabajo_piezas from public, anon, authenticated;
@@ -227,7 +264,7 @@ create function public.fn_trabajo_pieza_marcar(p_clave uuid, p_trabajo_equipo_id
 returns bigint language plpgsql security definer set search_path = '' as $$
 declare
   v_prev text; v_quien record; te public.trabajo_equipos; t public.trabajos; mp public.modelo_piezas; a public.articulos;
-  v_modelo bigint; v_cubierta boolean; v_cargo text; v_linea bigint; v_id bigint;
+  v_modelo bigint; v_cubierta boolean; v_cargo text; v_id bigint;
   v_huella text := md5(jsonb_build_array('trabajo_pieza_marcar', p_trabajo_equipo_id, p_articulo_id, p_cantidad)::text);
 begin
   v_prev := public.fn_dato_reintento(p_clave, 'trabajo_pieza_marcar', v_huella);
@@ -259,34 +296,27 @@ begin
                                  cobertura_fijada_en = now()
      where w.id = t.id returning * into t;
   end if;
-  v_cubierta := case t.cobertura when 'TOTAL' then mp.cubre_total when 'SELECT' then mp.cubre_select else false end;
-
-  if v_cubierta then
-    v_cargo := 'SIN_CARGO';
-  elsif a.pvp_centimos is null then
-    v_cargo := 'PENDIENTE_PRECIO';
-  elsif exists (select 1 from public.pedidos_ficheros f where t.id = any (f.trabajo_ids) and f.estado <> 'ANULADO') then
-    v_cargo := 'PENDIENTE_PEDIDO_ENVIADO';
+  if t.cobertura is null then
+    v_cubierta := false; v_cargo := 'POR_REVISAR';                 -- sin cobertura contratada: es cargo
+  elsif not exists (select 1 from public.modelos_equipos me where me.id = v_modelo and me.cobertura_definida_en is not null) then
+    v_cubierta := false; v_cargo := 'PENDIENTE_COBERTURA';         -- coberturas del modelo sin definir: no se decide
   else
-    insert into public.pedido_lineas (trabajo_id, orden, referencia, descripcion, cantidad_centesimas, pvp_centimos, autor)
-    values (t.id, coalesce((select max(orden) from public.pedido_lineas where trabajo_id = t.id), 0) + 1,
-            a.codigo, a.descripcion, p_cantidad * 100, a.pvp_centimos, v_quien.autor)
-    returning id into v_linea;
-    v_cargo := 'EN_PEDIDO';
+    v_cubierta := case t.cobertura when 'TOTAL' then mp.cubre_total when 'SELECT' then mp.cubre_select else false end;
+    v_cargo := case when v_cubierta then 'SIN_CARGO' else 'POR_REVISAR' end;
   end if;
 
   insert into public.trabajo_piezas (trabajo_id, trabajo_equipo_id, articulo_id, modelo_pieza_id, cantidad, cobertura,
-                                     cubierta, cargo, pedido_linea_id, anotado_por)
-  values (t.id, te.id, p_articulo_id, mp.id, p_cantidad, t.cobertura, v_cubierta, v_cargo, v_linea, v_quien.autor)
+                                     cubierta, cargo, anotado_por)
+  values (t.id, te.id, p_articulo_id, mp.id, p_cantidad, t.cobertura, v_cubierta, v_cargo, v_quien.autor)
   returning id into v_id;
   perform public.fn_evento_registrar(p_clave, 'trabajo_pieza_marcar', 'trabajo_piezas', v_id::text,
     jsonb_build_object('trabajo_id', t.id, 'trabajo_equipo_id', te.id, 'articulo_id', p_articulo_id, 'cantidad', p_cantidad,
-                       'cobertura', t.cobertura, 'cubierta', v_cubierta, 'cargo', v_cargo, 'pedido_linea_id', v_linea,
+                       'cobertura', t.cobertura, 'cubierta', v_cubierta, 'cargo', v_cargo,
                        'peticion', v_huella), p_origen, v_quien.autor);
   return v_id;
 end $$;
 comment on function public.fn_trabajo_pieza_marcar(uuid, bigint, bigint, integer, uuid, text) is
-  'Anota una pieza cambiada en un equipo del trabajo. Si la cobertura no la incluye, la añade sola al pedido como cargo.';
+  'Anota una pieza cambiada en un equipo del trabajo, con su cobertura y su situación económica (no escribe en el pedido).';
 revoke all on function public.fn_trabajo_pieza_marcar(uuid, bigint, bigint, integer, uuid, text) from public, anon;
 grant execute on function public.fn_trabajo_pieza_marcar(uuid, bigint, bigint, integer, uuid, text) to authenticated;
 
@@ -306,28 +336,23 @@ begin
   select * into t from public.trabajos where id = tp.trabajo_id for update;
   if not public.fn_trabajo_piezas_acceso(v_quien.autor, v_quien.rol, t) then raise exception 'Ese trabajo no es tuyo'; end if;
   if t.estado <> 'ABIERTO' then raise exception 'Solo se quitan piezas en trabajos abiertos'; end if;
-  if tp.pedido_linea_id is not null then
-    if exists (select 1 from public.pedidos_ficheros f where t.id = any (f.trabajo_ids) and f.estado <> 'ANULADO') then
-      raise exception 'El cargo de esa pieza ya salió en el pedido enviado a Líder: lo corrige la oficina';
-    end if;
-    update public.pedido_lineas set anulada = true where id = tp.pedido_linea_id;
-  end if;
   update public.trabajo_piezas set baja_en = now(), baja_por = v_quien.autor where id = tp.id;
   perform public.fn_evento_registrar(p_clave, 'trabajo_pieza_quitar', 'trabajo_piezas', tp.id::text,
     jsonb_build_object('trabajo_id', t.id, 'trabajo_equipo_id', tp.trabajo_equipo_id, 'articulo_id', tp.articulo_id,
-                       'pedido_linea_anulada', tp.pedido_linea_id, 'peticion', v_huella), p_origen, v_quien.autor);
+                       'peticion', v_huella), p_origen, v_quien.autor);
   return tp.id;
 end $$;
 revoke all on function public.fn_trabajo_pieza_quitar(uuid, bigint, uuid, text) from public, anon;
 grant execute on function public.fn_trabajo_pieza_quitar(uuid, bigint, uuid, text) to authenticated;
 
--- Lo que la pantalla necesita para un equipo: las piezas de su modelo, si las cubre la cobertura del trabajo y si ya
--- están anotadas. Mismo acceso que marcar. Sin modelo o sin escandallo, no devuelve nada (la pantalla lo explica).
+-- Lo que la pantalla necesita para un equipo: las piezas vigentes de su modelo y, además, las ya anotadas aunque hayan
+-- salido del escandallo después (P1 del dictamen del 20/12), con la cobertura que les corresponde y si están anotadas.
+-- Mismo acceso que marcar. Sin modelo ni anotaciones, no devuelve nada (la pantalla no enseña el bloque).
 create function public.fn_trabajo_piezas_opciones(p_trabajo_equipo_id bigint)
 returns table (articulo_id bigint, codigo text, descripcion text, es_servicio boolean, cantidad_habitual smallint,
-               cobertura text, cubierta boolean, anotada_id bigint, anotada_cantidad smallint, cargo text)
+               cobertura text, cubierta boolean, anotada_id bigint, anotada_cantidad smallint, cargo text, en_escandallo boolean)
 language plpgsql stable security definer set search_path = '' as $$
-declare v_quien record; te public.trabajo_equipos; t public.trabajos; v_modelo bigint; v_cob text;
+declare v_quien record; te public.trabajo_equipos; t public.trabajos; v_modelo bigint; v_cob text; v_definida boolean;
 begin
   select * into v_quien from public.fn_autor_rol(null);
   select * into te from public.trabajo_equipos where id = p_trabajo_equipo_id;
@@ -338,15 +363,25 @@ begin
   end if;
   select e.modelo_id into v_modelo from public.equipos e where e.id = te.equipo_id;
   v_cob := case when t.cobertura_fijada_en is null then (select p.cobertura from public.planes p where p.id = t.plan_id) else t.cobertura end;
+  v_definida := exists (select 1 from public.modelos_equipos me where me.id = v_modelo and me.cobertura_definida_en is not null);
   return query
     select a.id, a.codigo, a.descripcion, coalesce(a.es_servicio, false), mp.cantidad, v_cob,
-           case v_cob when 'TOTAL' then mp.cubre_total when 'SELECT' then mp.cubre_select else false end,
-           tp.id, tp.cantidad, tp.cargo
+           case when v_cob is null or not v_definida then false
+                when v_cob = 'TOTAL' then mp.cubre_total when v_cob = 'SELECT' then mp.cubre_select else false end,
+           tp.id, tp.cantidad, tp.cargo, true
     from public.modelo_piezas mp
     join public.articulos a on a.id = mp.articulo_id
     left join public.trabajo_piezas tp on tp.trabajo_equipo_id = te.id and tp.articulo_id = a.id and tp.baja_en is null
     where mp.modelo_id = v_modelo and mp.baja_en is null and not coalesce(a.es_servicio, false)
-    order by mp.orden;
+    union all
+    -- Anotadas y vigentes cuya pieza ya no está en el escandallo actual: se ven con la versión con que se anotaron.
+    select a.id, a.codigo, a.descripcion, coalesce(a.es_servicio, false), mpv.cantidad, tp.cobertura, tp.cubierta,
+           tp.id, tp.cantidad, tp.cargo, false
+    from public.trabajo_piezas tp
+    join public.articulos a on a.id = tp.articulo_id
+    join public.modelo_piezas mpv on mpv.id = tp.modelo_pieza_id
+    where tp.trabajo_equipo_id = te.id and tp.baja_en is null
+      and not exists (select 1 from public.modelo_piezas mp2 where mp2.modelo_id = v_modelo and mp2.articulo_id = tp.articulo_id and mp2.baja_en is null);
 end $$;
 revoke all on function public.fn_trabajo_piezas_opciones(bigint) from public, anon;
 grant execute on function public.fn_trabajo_piezas_opciones(bigint) to authenticated;

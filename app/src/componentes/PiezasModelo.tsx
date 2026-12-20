@@ -5,9 +5,9 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import type { SupabaseClient } from '@supabase/supabase-js'
 import { ClaveGuardado, esRechazoDefinitivo, textoError } from '../lib/escritura'
-import { guardarPiezas, leerArticulos, leerCoberturas, leerPiezas, type Articulo, type Pieza } from '../lib/articulos'
+import { guardarPiezas, leerArticulos, leerCoberturaDefinida, leerCoberturas, leerPiezas, marcarCoberturaDefinida, type Articulo, type Pieza } from '../lib/articulos'
 
-type Datos = { piezas: Pieza[]; articulos: Articulo[]; conCobertura: boolean }
+type Datos = { piezas: Pieza[]; articulos: Articulo[]; conCobertura: boolean; definida: string | null | undefined }
 
 export function PiezasModelo({ cliente, usuarioId, modeloId, puedeCambiar }: {
   cliente: SupabaseClient; usuarioId: string; modeloId: number; puedeCambiar: boolean
@@ -21,13 +21,14 @@ export function PiezasModelo({ cliente, usuarioId, modeloId, puedeCambiar }: {
 
   useEffect(() => {
     let vivo = true
-    Promise.all([leerPiezas(cliente, modeloId), leerArticulos(cliente), leerCoberturas(cliente).catch(() => null)])
-      .then(([p, a, c]) => {
+    Promise.all([leerPiezas(cliente, modeloId), leerArticulos(cliente), leerCoberturas(cliente).catch(() => null),
+      leerCoberturaDefinida(cliente, modeloId).catch(() => undefined)])
+      .then(([p, a, c, definida]) => {
         if (!vivo) return
         if (p === null || a === null) { setDatos(null); return }
         const conCobertura = c !== null && c.length > 0
         const normal = conCobertura ? p.map((x) => ({ ...x, cubre_total: !!x.cubre_total, cubre_select: !!x.cubre_select })) : p
-        setDatos({ piezas: normal, articulos: a, conCobertura }); setPiezas(normal)
+        setDatos({ piezas: normal, articulos: a, conCobertura, definida }); setPiezas(normal)
       })
       .catch((e: Error) => { if (vivo) setDatos({ error: e.message }) })
     return () => { vivo = false }
@@ -50,7 +51,17 @@ export function PiezasModelo({ cliente, usuarioId, modeloId, puedeCambiar }: {
     if (j < 0 || j >= piezas.length) return
     const n = [...piezas]; [n[i], n[j]] = [n[j], n[i]]; setPiezas(n)
   }
-  const añadir = (a: Articulo) => setPiezas([...piezas, datos.conCobertura ? { articulo_id: a.id, cantidad: 1, cubre_total: false, cubre_select: false } : { articulo_id: a.id, cantidad: 1 }])
+  // Decisión del 20/12: al añadir, TOTAL marcada y SELECT sin marcar.
+  const añadir = (a: Articulo) => setPiezas([...piezas, datos.conCobertura ? { articulo_id: a.id, cantidad: 1, cubre_total: true, cubre_select: false } : { articulo_id: a.id, cantidad: 1 }])
+
+  async function revisada(definida: boolean) {
+    setOcupado(true); setError(null); setAviso(null)
+    const r = await marcarCoberturaDefinida(cliente, usuarioId, clave.current.para(`definida-${definida}`), modeloId, definida)
+    setOcupado(false)
+    if (!r.error) { clave.current.olvidar(); setDatos({ ...(datos as Datos), definida: definida ? new Date().toISOString() : null }); return }
+    if (esRechazoDefinitivo(r)) clave.current.olvidar()
+    setError(textoError(r))
+  }
 
   async function guardar() {
     setOcupado(true); setError(null); setAviso(null)
@@ -113,7 +124,18 @@ export function PiezasModelo({ cliente, usuarioId, modeloId, puedeCambiar }: {
   return (
     <section className="piezas-modelo" aria-label="Piezas del modelo">
       <h2>Piezas y coberturas</h2>
-      {datos.conCobertura && <p className="suave pequeno">Marca qué entra en cada cobertura. Lo que no está marcado se cobra como cargo cuando el técnico lo anota.</p>}
+      {datos.conCobertura && <p className="suave pequeno">Marca qué entra en cada cobertura. Lo que no esté marcado será cargo cuando el técnico lo anote, una vez declaradas revisadas las coberturas.</p>}
+      {datos.conCobertura && datos.definida !== undefined && (
+        <div className={`estado-cobertura${datos.definida ? ' revisada' : ''}`} role="status">
+          {datos.definida
+            ? <span>Coberturas revisadas el {new Date(datos.definida).toLocaleDateString('es-ES')}. Las piezas que anote el técnico calculan su cargo.</span>
+            : <span>Coberturas sin revisar: lo que anote el técnico queda «pendiente de cobertura» y no se cobra.</span>}
+          {puedeCambiar && (
+            <button type="button" className="boton secundario pequeno" disabled={ocupado || cambiado} title={cambiado ? 'Guarda antes los cambios' : undefined}
+              onClick={() => void revisada(!datos.definida)}>{datos.definida ? 'Volver a «sin revisar»' : 'Marcar coberturas como revisadas'}</button>
+          )}
+        </div>
+      )}
       {puedeCambiar && datos.articulos.length === 0 && <p className="suave pequeno">Para añadir piezas, primero importa los artículos de Líder en Datos → Artículos.</p>}
       {lista(false, 'Piezas', 'Lo que lleva este modelo y se puede cambiar en un mantenimiento: base de conexión, lámparas, transformador, interruptor, filtros…', 'Sin piezas todavía.')}
       {datos.conCobertura && lista(true, 'Trabajos incluidos', 'Desplazamiento, mano de obra, limpieza, diagnóstico… (artículos de servicio).', 'Sin trabajos todavía.')}

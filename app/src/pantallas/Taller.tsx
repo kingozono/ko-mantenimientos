@@ -451,6 +451,8 @@ function FilaTallerItem({ cliente, fila: f, trabajo: t, usuarioId, enCurso, rech
           </>
         )}
         {f.equipo_id != null && <IntervencionEquipo cliente={cliente} equipoId={f.equipo_id} trabajoEquipoId={f.id} nombre={nombre} />}
+        {/* #545 (P1 del dictamen del 20/12): también en el móvil. */}
+        {f.equipo_id != null && <PiezasCambiadas cliente={cliente} usuarioId={usuarioId} trabajoEquipoId={f.id} nombreEquipo={nombre} puede />}
       </li>
     )
   }

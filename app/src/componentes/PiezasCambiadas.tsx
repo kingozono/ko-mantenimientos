@@ -1,6 +1,7 @@
 // Piezas cambiadas en un equipo del trabajo (#545; permiso del técnico aprobado el 20/12/2026). Se despliega bajo cada
-// equipo al cerrar el mantenimiento: salen las piezas de su modelo; el técnico marca las que ha cambiado. Lo que la
-// cobertura del trabajo no incluye se añade solo al pedido como cargo. Va en línea (no a la cola): sin conexión, lo dice.
+// equipo al cerrar el mantenimiento: salen las piezas de su modelo; el técnico marca las que ha cambiado y cuántas. Lo que
+// la cobertura del trabajo no incluye queda como cargo para que la oficina lo pase al pedido («Cargos por revisar»).
+// Va en línea (no a la cola): sin conexión, lo dice.
 // Sin la función en la base, o sin modelo ni escandallo, no se enseña nada que confunda.
 import { useCallback, useEffect, useRef, useState } from 'react'
 import type { SupabaseClient } from '@supabase/supabase-js'
@@ -10,9 +11,8 @@ import { TEXTO_COBERTURA, leerOpcionesPiezas, marcarPieza, quitarPieza, type Opc
 
 const TEXTO_CARGO: Record<NonNullable<OpcionPieza['cargo']>, { texto: string; tono: 'ok' | 'info' | 'aviso' }> = {
   SIN_CARGO: { texto: 'Cubierta', tono: 'ok' },
-  EN_PEDIDO: { texto: 'Cargo en el pedido', tono: 'info' },
-  PENDIENTE_PRECIO: { texto: 'Cargo: falta el precio (oficina)', tono: 'aviso' },
-  PENDIENTE_PEDIDO_ENVIADO: { texto: 'Cargo: el pedido ya salió (oficina)', tono: 'aviso' },
+  POR_REVISAR: { texto: 'Cargo (lo revisa la oficina)', tono: 'info' },
+  PENDIENTE_COBERTURA: { texto: 'Pendiente de cobertura', tono: 'aviso' },
 }
 
 export function PiezasCambiadas({ cliente, usuarioId, trabajoEquipoId, nombreEquipo, puede }: {
@@ -22,6 +22,7 @@ export function PiezasCambiadas({ cliente, usuarioId, trabajoEquipoId, nombreEqu
   const [opciones, setOpciones] = useState<OpcionPieza[] | null | undefined>(undefined)
   const [ocupado, setOcupado] = useState<number | null>(null)
   const [error, setError] = useState<string | null>(null)
+  const [cantidades, setCantidades] = useState<Record<number, number>>({})
   const claves = useRef(new Map<string, ClaveGuardado>())
 
   const leer = useCallback(() => {
@@ -35,12 +36,13 @@ export function PiezasCambiadas({ cliente, usuarioId, trabajoEquipoId, nombreEqu
 
   async function cambiar(o: OpcionPieza, marcar: boolean) {
     if (typeof navigator !== 'undefined' && navigator.onLine === false) { setError('Sin conexión: las piezas se anotan con cobertura.'); return }
-    const k = `${o.articulo_id}-${marcar ? 'm' : 'q'}`
+    const cantidad = cantidades[o.articulo_id] ?? o.cantidad_habitual
+    const k = `${o.articulo_id}-${marcar ? `m${cantidad}` : 'q'}`
     const c = claves.current.get(k) ?? new ClaveGuardado()
     claves.current.set(k, c)
     setOcupado(o.articulo_id); setError(null)
     const r = marcar
-      ? await marcarPieza(cliente, usuarioId, c.para(String(o.cantidad_habitual)), trabajoEquipoId, o.articulo_id, o.cantidad_habitual)
+      ? await marcarPieza(cliente, usuarioId, c.para(String(cantidad)), trabajoEquipoId, o.articulo_id, cantidad)
       : await quitarPieza(cliente, usuarioId, c.para(String(o.anotada_id)), o.anotada_id!)
     setOcupado(null)
     if (!r.error) { c.olvidar(); leer(); return }
@@ -55,15 +57,23 @@ export function PiezasCambiadas({ cliente, usuarioId, trabajoEquipoId, nombreEqu
       </button>
       {abierto && (
         <div className="panel-piezas" aria-label={`Piezas cambiadas de ${nombreEquipo}`}>
-          <p className="suave pequeno">{cobertura ? `Este trabajo tiene ${TEXTO_COBERTURA[cobertura]}.` : 'Este trabajo no tiene cobertura: todo lo que cambies es cargo.'} Marca solo lo que has cambiado.</p>
+          <p className="suave pequeno">{cobertura ? `Este trabajo tiene ${TEXTO_COBERTURA[cobertura]}.` : 'Este trabajo no tiene cobertura: lo que cambies es cargo.'} Marca solo lo que has cambiado.</p>
           <ul>
             {opciones.map((o) => (
               <li key={o.articulo_id}>
                 <label className="filtro-casilla">
                   <input type="checkbox" checked={o.anotada_id != null} disabled={!puede || ocupado !== null}
                     onChange={(e) => void cambiar(o, e.target.checked)} />
-                  <span>{o.descripcion}{o.cantidad_habitual > 1 ? ` × ${o.cantidad_habitual}` : ''}</span>
+                  <span>{o.descripcion}{o.anotada_id != null && o.anotada_cantidad ? ` × ${o.anotada_cantidad}` : ''}
+                    {o.en_escandallo === false && <span className="suave pequeno"> (ya no está en el modelo)</span>}</span>
                 </label>
+                {o.anotada_id == null && o.cantidad_habitual > 1 && (
+                  <label className="cantidad-pieza">Cuántas
+                    <input type="number" min={1} max={999} value={cantidades[o.articulo_id] ?? o.cantidad_habitual} disabled={!puede || ocupado !== null}
+                      aria-label={`Cuántas ${o.descripcion}`}
+                      onChange={(e) => setCantidades({ ...cantidades, [o.articulo_id]: Math.max(1, Math.min(999, Number(e.target.value) || 1)) })} />
+                  </label>
+                )}
                 {o.anotada_id != null && o.cargo
                   ? <Insignia tono={TEXTO_CARGO[o.cargo].tono}>{TEXTO_CARGO[o.cargo].texto}</Insignia>
                   : <span className="suave pequeno">{o.cubierta ? 'Cubierta' : 'Sería cargo'}</span>}

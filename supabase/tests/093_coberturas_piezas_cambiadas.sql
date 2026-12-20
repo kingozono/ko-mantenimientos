@@ -29,8 +29,8 @@ create function pg_temp.marcar(p_clave text, p_codigo text, p_cantidad int defau
   select pg_temp.intentar(format('insert into k select %L, public.fn_trabajo_pieza_marcar(%L, %s, %s, %s)::text',
     'm' || p_clave, p_clave, pg_temp.te(), pg_temp.art(p_codigo), p_cantidad)) $$;
 create function pg_temp.pieza(p_codigo text) returns text language sql security definer as $$
-  select tp.cubierta::text || ' ' || tp.cargo || ' ' || coalesce(pl.pvp_centimos::text || '/' || pl.cantidad_centesimas || '/' || pl.anulada, '-')
-  from public.trabajo_piezas tp left join public.pedido_lineas pl on pl.id = tp.pedido_linea_id
+  select tp.cubierta::text || ' ' || tp.cargo
+  from public.trabajo_piezas tp
   where tp.trabajo_equipo_id = pg_temp.te() and tp.articulo_id = pg_temp.art(p_codigo) order by tp.id desc limit 1 $$;
 
 -- Catálogo de artículos y escandallo del modelo, con sus coberturas (por la oficina).
@@ -82,72 +82,73 @@ select is((select v from k where n = 'b'), 'Ese trabajo no es tuyo', '6. un téc
 select isnt((select v from k where n = 'b_directo'), 'ok', '7. ni escribiendo directamente en la tabla');
 
 -- ===== El técnico del trabajo anota =====
+-- Coberturas del modelo aún sin definir: el trabajo tiene SELECT, pero no se decide si es cargo.
 select pg_temp.como('00000000-0000-0000-0000-0000000093a3');
 set local role authenticated;
-insert into k values ('opc', (select string_agg(codigo || ':' || cubierta, ',') from public.fn_trabajo_piezas_opciones(pg_temp.te())));
-insert into k values ('a1', pg_temp.marcar('00000000-0000-0000-0000-000000093c02', '09301001', 2));
-insert into k values ('a1bis', pg_temp.intentar(format('select public.fn_trabajo_pieza_marcar(%L, %s, %s, 2)', '00000000-0000-0000-0000-000000093c02', pg_temp.te(), pg_temp.art('09301001'))));
-insert into k values ('a2', pg_temp.marcar('00000000-0000-0000-0000-000000093c03', '09301002'));
+insert into k values ('a0', pg_temp.marcar('00000000-0000-0000-0000-000000093c01', '09301002'));
+reset role;
+select is(pg_temp.pieza('09301002'), 'false PENDIENTE_COBERTURA', '8. con las coberturas del modelo sin definir, el cargo queda pendiente: nunca se cobra por defecto');
+
+select pg_temp.como('00000000-0000-0000-0000-0000000093a3');
+set local role authenticated;
+insert into k values ('tec_def', pg_temp.intentar(format('select public.fn_modelo_cobertura_definida(%L, %s, true)', '00000000-0000-0000-0000-000000093b08', pg_temp.modelo())));
+reset role;
+select is((select v from k where n = 'tec_def'), 'Solo oficina y administración definen las coberturas de un modelo', '9. el técnico no declara las coberturas');
+select pg_temp.como('00000000-0000-0000-0000-0000000093a1');
+set local role authenticated;
+select public.fn_modelo_cobertura_definida('00000000-0000-0000-0000-000000093b09', pg_temp.modelo(), true);
+reset role;
+
+select pg_temp.como('00000000-0000-0000-0000-0000000093a3');
+set local role authenticated;
+insert into k values ('opc', (select string_agg(codigo || ':' || cubierta, ',' order by codigo) from public.fn_trabajo_piezas_opciones(pg_temp.te())));
+insert into k values ('a1', pg_temp.marcar('00000000-0000-0000-0000-000000093c02', '09301001', 1));
+insert into k values ('a1bis', pg_temp.intentar(format('select public.fn_trabajo_pieza_marcar(%L, %s, %s, 1)', '00000000-0000-0000-0000-000000093c02', pg_temp.te(), pg_temp.art('09301001'))));
 insert into k values ('a3', pg_temp.marcar('00000000-0000-0000-0000-000000093c04', '09301003'));
 insert into k values ('a_dup', pg_temp.marcar('00000000-0000-0000-0000-000000093c05', '09301001'));
-insert into k values ('a_serv', pg_temp.marcar('00000000-0000-0000-0000-000000093c06', '09301099'));
+insert into k values ('a_fuera', pg_temp.marcar('00000000-0000-0000-0000-000000093c06', '09301099'));
 insert into k values ('a_ve', (select count(*)::text from public.trabajo_piezas));
 reset role;
 select is((select v from k where n = 'opc'), '09301001:true,09301002:false,09301003:false,09301004:false',
-  '8. el técnico ve las piezas del modelo de ese equipo (sin los servicios) y si la cobertura del trabajo las cubre');
-select is((select v from k where n = 'a1'), 'ok', '9. el técnico del trabajo anota una pieza cambiada');
-select is(pg_temp.pieza('09301001'), 'true SIN_CARGO -', '10. cubierta por la cobertura SELECT del trabajo: sin cargo, nada en el pedido');
-select is((select count(*)::int from public.trabajo_piezas where articulo_id = pg_temp.art('09301001')), 1,
-  '11. reintentar con la misma clave no la anota dos veces');
-select is(pg_temp.pieza('09301002'), 'false EN_PEDIDO 5000/100/false', '12. no cubierta: se añade sola al pedido, con el PVP del catálogo');
-select is((select referencia from public.pedido_lineas where id = (select pedido_linea_id from public.trabajo_piezas where articulo_id = pg_temp.art('09301002'))),
-  '09301002', '13. la línea del pedido lleva el código del artículo');
-select is(pg_temp.pieza('09301003'), 'false PENDIENTE_PRECIO -', '14. sin precio en el catálogo: queda pendiente para la oficina, no se inventa un precio');
-select is((select v from k where n = 'a_dup'), 'Esa pieza ya está anotada en este equipo', '15. una pieza ya anotada no se repite');
-select isnt((select v from k where n = 'a_serv'), 'ok', '16. una pieza que no está en el escandallo del modelo no se anota');
-select is((select v from k where n = 'a_ve'), '3', '17. el técnico ve las piezas de su trabajo');
+  '10. el técnico ve las piezas del modelo (sin los servicios) y si la cobertura SELECT del trabajo las cubre');
+select is((select v from k where n = 'a1'), 'ok', '11. el técnico del trabajo anota una pieza cambiada (1 de las 2 lámparas)');
+select is(pg_temp.pieza('09301001'), 'true SIN_CARGO', '12. cubierta por la cobertura SELECT: sin cargo');
+select is((select cantidad from public.trabajo_piezas where articulo_id = pg_temp.art('09301001')), 1::smallint, '13. con la cantidad que dice el técnico');
+select is((select count(*)::int from public.trabajo_piezas where articulo_id = pg_temp.art('09301001')), 1, '14. reintentar con la misma clave no la anota dos veces');
+select is(pg_temp.pieza('09301003'), 'false POR_REVISAR', '15. no cubierta por SELECT: es cargo, queda «por revisar» para la oficina');
+select is((select count(*)::int from public.pedido_lineas), 0, '16. y no se escribe nada en el pedido');
+select is((select v from k where n = 'a_dup'), 'Esa pieza ya está anotada en este equipo', '17. una pieza ya anotada no se repite');
+select isnt((select v from k where n = 'a_fuera'), 'ok', '18. una pieza que no está en el escandallo del modelo no se anota');
+select is((select v from k where n = 'a_ve'), '3', '19. el técnico ve las piezas de su trabajo');
 
 -- ===== Quitar =====
 select pg_temp.como('00000000-0000-0000-0000-0000000093a3');
 set local role authenticated;
-insert into k values ('q2', pg_temp.intentar(format('select public.fn_trabajo_pieza_quitar(%L, %s)', '00000000-0000-0000-0000-000000093d01',
-  (select id from public.trabajo_piezas where articulo_id = pg_temp.art('09301002') and baja_en is null))));
+insert into k values ('q3', pg_temp.intentar(format('select public.fn_trabajo_pieza_quitar(%L, %s)', '00000000-0000-0000-0000-000000093d01',
+  (select id from public.trabajo_piezas where articulo_id = pg_temp.art('09301003') and baja_en is null))));
 reset role;
-select is((select v from k where n = 'q2'), 'ok', '18. el técnico quita una pieza anotada por error');
-select is((select count(*)::int || ' ' || bool_and(baja_en is not null) from public.trabajo_piezas where articulo_id = pg_temp.art('09301002')), '1 true',
-  '19. no se borra: queda de baja');
-select is((select anulada from public.pedido_lineas where referencia = '09301002'), true, '20. y su línea del pedido queda anulada (no borrada)');
+select is((select v from k where n = 'q3'), 'ok', '20. el técnico quita una pieza anotada por error');
+select is((select count(*)::int || ' ' || bool_and(baja_en is not null) from public.trabajo_piezas where articulo_id = pg_temp.art('09301003')), '1 true',
+  '21. no se borra: queda de baja');
 
--- ===== Pedido ya enviado a Líder =====
-select pg_temp.como('00000000-0000-0000-0000-0000000093a3');
-set local role authenticated;
-insert into k values ('i1', pg_temp.marcar('00000000-0000-0000-0000-000000093c07', '09301004'));
-reset role;
-insert into public.pedidos_ficheros (nombre_fichero, trabajo_ids, estado) values ('pedidos_ficticio_9301.txt', array[(select v from k where n = 'w')::bigint], 'GENERADO');
-select pg_temp.como('00000000-0000-0000-0000-0000000093a3');
-set local role authenticated;
-insert into k values ('c2', pg_temp.marcar('00000000-0000-0000-0000-000000093c08', '09301002'));
-insert into k values ('q4', pg_temp.intentar(format('select public.fn_trabajo_pieza_quitar(%L, %s)', '00000000-0000-0000-0000-000000093d02',
-  (select id from public.trabajo_piezas where articulo_id = pg_temp.art('09301004') and baja_en is null))));
-reset role;
-select is(pg_temp.pieza('09301002'), 'false PENDIENTE_PEDIDO_ENVIADO -', '21. con el pedido ya enviado, el cargo queda pendiente para la oficina');
-select is((select v from k where n = 'q4'), 'El cargo de esa pieza ya salió en el pedido enviado a Líder: lo corrige la oficina',
-  '22. y una pieza con cargo ya enviado no se quita desde la app');
-
--- ===== Cambiar la cobertura del escandallo no cambia lo anotado =====
+-- ===== Cambiar el escandallo no cambia lo anotado, ni lo esconde =====
 select pg_temp.como('00000000-0000-0000-0000-0000000093a1');
 set local role authenticated;
 select public.fn_modelo_piezas_guardar('00000000-0000-0000-0000-000000093b07', pg_temp.modelo(),
   jsonb_build_array(
     jsonb_build_object('articulo_id', pg_temp.art('09301001'), 'cantidad', 2, 'cubre_total', true, 'cubre_select', false),
-    jsonb_build_object('articulo_id', pg_temp.art('09301002')),
     jsonb_build_object('articulo_id', pg_temp.art('09301003'), 'cubre_total', true),
     jsonb_build_object('articulo_id', pg_temp.art('09301004'), 'cubre_total', true),
     jsonb_build_object('articulo_id', pg_temp.art('09301005'), 'cubre_total', true, 'cubre_select', true)));
 reset role;
 select is((select count(*)::int from public.modelo_piezas where modelo_id = pg_temp.modelo() and articulo_id = pg_temp.art('09301001')), 2,
-  '23. cambiar qué cubre SELECT crea una versión nueva de la fila (la anterior queda de baja)');
-select is(pg_temp.pieza('09301001'), 'true SIN_CARGO -', '24. y la pieza ya anotada conserva la cobertura con la que se anotó');
-
+  '22. cambiar qué cubre SELECT crea una versión nueva de la fila (la anterior queda de baja)');
+select is(pg_temp.pieza('09301001'), 'true SIN_CARGO', '23. y la pieza ya anotada conserva la cobertura con la que se anotó');
+select pg_temp.como('00000000-0000-0000-0000-0000000093a3');
+set local role authenticated;
+insert into k values ('opc2', (select string_agg(codigo || ':' || en_escandallo || ':' || coalesce(cargo, '-'), ',' order by en_escandallo desc, codigo) from public.fn_trabajo_piezas_opciones(pg_temp.te())));
+reset role;
+select is((select v from k where n = 'opc2'), '09301001:true:SIN_CARGO,09301003:true:-,09301004:true:-,09301002:false:PENDIENTE_COBERTURA',
+  '24. la carcasa, retirada del escandallo, sigue visible en el trabajo porque está anotada');
 select * from finish();
 rollback;

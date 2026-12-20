@@ -12,7 +12,7 @@ describe('registro de rutas', () => {
     const rutas = RUTAS.map((r) => r.ruta)
     expect(new Set(rutas).size).toBe(rutas.length)
     expect([...rutas].sort()).toEqual(
-      ['', 'anotaciones', 'avisos', 'centros-revisar', 'datos', 'datos/:tabla/:registro', 'datos/:tabla/nuevo', 'datos/correcciones', 'entregados', 'enviados', 'equipos', 'equipos-revisar', 'llamadas', 'movimientos', 'movimientos/entregados', 'movimientos/recibidos', 'movimientos/recogidos', 'pedidos', 'pedidos/borradores', 'pedidos/borradores/:trabajoId', 'pedidos/preparar', 'planes/:planId', 'recogidos', 'ruta', 'salidas', 'salidas/:salidaId', 'salidas/:salidaId/ruta', 'salidas/nueva', 'seguimiento-ruta', 'series', 'taller', 'trabajos', 'trabajos/:trabajoId', 'trabajos/:trabajoId/centro', 'trabajos/:trabajoId/entrega', 'trabajos/:trabajoId/recogida', 'trabajos/nuevo', 'usuarios', 'vencimientos'])
+      ['', 'anotaciones', 'avisos', 'centros-revisar', 'datos', 'datos/:tabla/:registro', 'datos/:tabla/nuevo', 'datos/correcciones', 'entregados', 'enviados', 'equipos', 'equipos-revisar', 'jornada', 'llamadas', 'movimientos', 'movimientos/entregados', 'movimientos/recibidos', 'movimientos/recogidos', 'pedidos', 'pedidos/borradores', 'pedidos/borradores/:trabajoId', 'pedidos/preparar', 'planes/:planId', 'recogidos', 'registro-jornada', 'ruta', 'salidas', 'salidas/:salidaId', 'salidas/:salidaId/ruta', 'salidas/nueva', 'seguimiento-ruta', 'series', 'taller', 'trabajos', 'trabajos/:trabajoId', 'trabajos/:trabajoId/centro', 'trabajos/:trabajoId/entrega', 'trabajos/:trabajoId/recogida', 'trabajos/nuevo', 'usuarios', 'vencimientos'])
   })
 
   it('el menú de cada rol, en orden', () => {
@@ -21,12 +21,12 @@ describe('registro de rutas', () => {
     // Fuera de él (móvil y barra del técnico) todo sigue como estaba.
     const de = (rol: { oficina: boolean; tecnico: boolean; campo?: boolean; pc?: boolean }, menuPc: boolean) =>
       MENU.filter((m) => veEnlace(m.para, rol) && veEnMenu(m, menuPc)).map((m) => (menuPc && m.textoPc) || m.texto)
-    expect(de({ oficina: true, tecnico: false, pc: true }, true)).toEqual(['Panel', 'Agenda Planes', 'Avisos', 'Confirmar visitas', 'Rutas', 'Trabajos', 'Equipos', 'Movimientos', 'Pedidos', 'Revisar', 'Datos', 'Series', 'Usuarios'])
-    expect(de({ oficina: true, tecnico: false, campo: true, pc: true }, true)).toEqual(['Panel', 'Agenda Planes', 'Avisos', 'Confirmar visitas', 'Rutas', 'Trabajos', 'Equipos', 'Movimientos', 'Pedidos', 'Revisar', 'Datos', 'Series', 'Usuarios', 'Enviados'])
+    expect(de({ oficina: true, tecnico: false, pc: true }, true)).toEqual(['Panel', 'Mi jornada', 'Agenda Planes', 'Avisos', 'Confirmar visitas', 'Rutas', 'Trabajos', 'Equipos', 'Movimientos', 'Pedidos', 'Revisar', 'Datos', 'Series', 'Usuarios', 'Registro de jornada'])
+    expect(de({ oficina: true, tecnico: false, campo: true, pc: true }, true)).toEqual(['Panel', 'Mi jornada', 'Agenda Planes', 'Avisos', 'Confirmar visitas', 'Rutas', 'Trabajos', 'Equipos', 'Movimientos', 'Pedidos', 'Revisar', 'Datos', 'Series', 'Usuarios', 'Registro de jornada', 'Enviados'])
     // Fuera del PC: la oficina conserva Salidas; el técnico, su barra de siempre, en el mismo orden.
-    expect(de({ oficina: true, tecnico: false }, false)).toEqual(['Panel', 'Agenda Planes', 'Avisos', 'Confirmar visitas', 'Salidas', 'Trabajos', 'Equipos', 'Movimientos', 'Pedidos', 'Revisar', 'Datos'])
-    expect(de({ oficina: false, tecnico: true }, false)).toEqual(['Ruta del día', 'Taller', 'Equipos', 'Materiales y cargos', 'Enviado'])
-    expect(de({ oficina: true, tecnico: false, campo: true }, false)).toEqual(['Panel', 'Agenda Planes', 'Avisos', 'Confirmar visitas', 'Ruta del día', 'Salidas', 'Trabajos', 'Taller', 'Equipos', 'Movimientos', 'Enviado', 'Pedidos', 'Revisar', 'Datos'])
+    expect(de({ oficina: true, tecnico: false }, false)).toEqual(['Panel', 'Mi jornada', 'Agenda Planes', 'Avisos', 'Confirmar visitas', 'Salidas', 'Trabajos', 'Equipos', 'Movimientos', 'Pedidos', 'Revisar', 'Datos'])
+    expect(de({ oficina: false, tecnico: true }, false)).toEqual(['Mi jornada', 'Ruta del día', 'Taller', 'Equipos', 'Materiales y cargos', 'Enviado'])
+    expect(de({ oficina: true, tecnico: false, campo: true }, false)).toEqual(['Panel', 'Mi jornada', 'Agenda Planes', 'Avisos', 'Confirmar visitas', 'Ruta del día', 'Salidas', 'Trabajos', 'Taller', 'Equipos', 'Movimientos', 'Enviado', 'Pedidos', 'Revisar', 'Datos'])
     expect(MENU.find((m) => m.texto === 'Panel')).toMatchObject({ a: '/', exacto: true })
   })
 
@@ -34,7 +34,7 @@ describe('registro de rutas', () => {
     render(<MemoryRouter><Marco oficina /></MemoryRouter>)
     const nav = screen.getByRole('navigation', { name: 'Principal' })
     expect(within(nav).getAllByRole('link').map((a) => [a.textContent, a.getAttribute('href')])).toEqual(
-      [['Panel', '/'], ['Agenda Planes', '/vencimientos'], ['Avisos', '/avisos'], ['Confirmar visitas', '/llamadas'], ['Salidas', '/salidas'],
+      [['Panel', '/'], ['Mi jornada', '/jornada'], ['Agenda Planes', '/vencimientos'], ['Avisos', '/avisos'], ['Confirmar visitas', '/llamadas'], ['Salidas', '/salidas'],
        ['Trabajos', '/trabajos'], ['Equipos', '/equipos'], ['Movimientos', '/movimientos'],
        ['Pedidos', '/pedidos'], ['Revisar', '/centros-revisar'], ['Datos', '/datos']])
     // #374 (PC B-2): el título de cada apartado va delante de su primer enlace (el CSS solo lo enseña en el PC).
@@ -46,7 +46,7 @@ describe('registro de rutas', () => {
     render(<MemoryRouter><Marco tecnico /></MemoryRouter>)
     const nav = screen.getByRole('navigation', { name: 'Principal' })
     expect(nav.querySelectorAll('.menu-grupo')).toHaveLength(0)
-    expect(within(nav).getAllByRole('link').map((a) => a.textContent)).toEqual(['Ruta del día', 'Taller', 'Equipos', 'Materiales y cargos', 'Enviado'])
+    expect(within(nav).getAllByRole('link').map((a) => a.textContent)).toEqual(['Mi jornada', 'Ruta del día', 'Taller', 'Equipos', 'Materiales y cargos', 'Enviado'])
   })
 
   it('cada enlace del menú lleva su nota breve, como descripción accesible (ratón y teclado)', () => {

@@ -10,7 +10,7 @@ import { nombrePapel, type UsuarioLista } from './Usuarios'
 import { Proximamente } from './MiJornada'
 import {
   TEXTO_FICHAJE, TEXTO_INICIO, decidirCorreccion, guardarAjustes, guardarPersona, horaMadrid, horas, leerAjustes,
-  leerCorrecciones, leerFichajes, leerPersonas, resumenDia, type Ajustes, type Correccion, type Fichaje, type Persona,
+  leerCorrecciones, leerFichajes, leerFichajesPorId, leerPersonas, resumenDia, type Ajustes, type Correccion, type Fichaje, type FichajeOriginal, type Persona,
 } from '../lib/jornada'
 
 const ACCION = { NUEVO: 'Añadir', CAMBIAR: 'Cambiar hora', ANULAR: 'Anular' } as const
@@ -23,6 +23,7 @@ export function RegistroJornada({ cliente, perfil }: { cliente: SupabaseClient; 
   const [usuarios, setUsuarios] = useState<UsuarioLista[]>([])
   const [personas, setPersonas] = useState<Persona[]>([])
   const [pendientes, setPendientes] = useState<Correccion[]>([])
+  const [originales, setOriginales] = useState<Map<number, FichajeOriginal> | { error: string }>(new Map())
   const [error, setError] = useState<string | null>(null)
   const [ocupado, setOcupado] = useState(false)
   const [confirmo, setConfirmo] = useState(false)
@@ -40,6 +41,9 @@ export function RegistroJornada({ cliente, perfil }: { cliente: SupabaseClient; 
         leerPersonas(cliente), leerCorrecciones(cliente, { pendientes: true }),
       ])
       setUsuarios(u); setPersonas(p); setPendientes(c)
+      // El fichaje original de cada petición de cambiar o anular, para saber qué se aprueba (P1-2 del dictamen).
+      try { setOriginales(await leerFichajesPorId(cliente, [...new Set(c.map((x) => x.fichaje_id).filter((x): x is number => x != null))])) }
+      catch (e) { setOriginales({ error: (e as Error).message }) }
     } catch (e) { setAjustes({ error: (e as Error).message }) }
   }, [cliente, admin])
   useEffect(() => { void leer() }, [leer])
@@ -132,7 +136,7 @@ export function RegistroJornada({ cliente, perfil }: { cliente: SupabaseClient; 
         {pendientes.length === 0 ? <p className="suave">No hay ninguna.</p> : (
           <ul className="lista-correcciones">
             {pendientes.map((c) => (
-              <CorreccionPendiente key={c.id} c={c} nombre={usuarios.find((u) => u.id === c.usuario_id)?.nombre ?? 'Persona'} ocupado={ocupado}
+              <CorreccionPendiente key={c.id} c={c} original={c.fichaje_id == null ? null : originales instanceof Map ? originales.get(c.fichaje_id) ?? 'falta' : 'falta'} nombre={usuarios.find((u) => u.id === c.usuario_id)?.nombre ?? 'Persona'} ocupado={ocupado}
                 decidir={(aprobar, respuesta) => ejecutar(`decidir-${c.id}`, [aprobar, respuesta], (k) => decidirCorreccion(cliente, perfil.id, k, c.id, aprobar, respuesta))} />
             ))}
           </ul>
@@ -144,19 +148,32 @@ export function RegistroJornada({ cliente, perfil }: { cliente: SupabaseClient; 
   )
 }
 
-function CorreccionPendiente({ c, nombre, ocupado, decidir }: {
-  c: Correccion; nombre: string; ocupado: boolean; decidir: (aprobar: boolean, respuesta: string | null) => Promise<boolean>
+const diaHora = (iso: string) =>
+  `${new Date(iso).toLocaleDateString('es-ES', { weekday: 'short', day: '2-digit', month: '2-digit', timeZone: 'Europe/Madrid' })} ${horaMadrid(iso)}`
+
+function CorreccionPendiente({ c, original, nombre, ocupado, decidir }: {
+  c: Correccion; original: FichajeOriginal | 'falta' | null; nombre: string; ocupado: boolean
+  decidir: (aprobar: boolean, respuesta: string | null) => Promise<boolean>
 }) {
   const [rechazando, setRechazando] = useState(false)
   const [respuesta, setRespuesta] = useState('')
+  // Cambiar o anular sin poder ver el fichaje original no se presenta como algo seguro de aprobar: solo se puede rechazar.
+  const sinOriginal = c.accion !== 'NUEVO' && (original === 'falta' || original === null)
+  const orig = original && original !== 'falta' ? original : null
   return (
-    <li>
-      <p><strong>{nombre}</strong> · {ACCION[c.accion]}{c.tipo ? ` ${TEXTO_FICHAJE[c.tipo].toLowerCase()}` : ''}
-        {c.hora_propuesta ? ` · ${new Date(c.hora_propuesta).toLocaleDateString('es-ES', { day: '2-digit', month: '2-digit', timeZone: 'Europe/Madrid' })} ${horaMadrid(c.hora_propuesta)}` : ''}</p>
+    <li aria-label={`Corrección de ${nombre}`}>
+      <p><strong>{nombre}</strong> · {ACCION[c.accion]}</p>
+      {c.accion !== 'NUEVO' && (orig
+        ? <p className="pequeno">Fichaje original: <strong>{TEXTO_FICHAJE[orig.tipo]}</strong> del {diaHora(orig.hora)}</p>
+        : <p className="error pequeno" role="alert">No se encuentra el fichaje original: no se puede aprobar con seguridad. Recárgalo o recházala.</p>)}
+      {c.accion === 'CAMBIAR' && c.hora_propuesta && <p className="pequeno">Hora pedida: <strong>{diaHora(c.hora_propuesta)}</strong>
+        {c.tipo && orig && c.tipo !== orig.tipo ? ` · como ${TEXTO_FICHAJE[c.tipo].toLowerCase()}` : ''}</p>}
+      {c.accion === 'ANULAR' && orig && <p className="pequeno">Se pide anularlo: dejaría de contar en la jornada (queda guardado).</p>}
+      {c.accion === 'NUEVO' && c.tipo && c.hora_propuesta && <p className="pequeno">Añadir <strong>{TEXTO_FICHAJE[c.tipo].toLowerCase()}</strong> el {diaHora(c.hora_propuesta)}</p>}
       <p className="suave pequeno">Motivo: {c.motivo}</p>
       {!rechazando ? (
         <div className="acciones">
-          <button type="button" className="boton pequeno" disabled={ocupado} onClick={() => void decidir(true, null)}>Aprobar</button>
+          <button type="button" className="boton pequeno" disabled={ocupado || sinOriginal} onClick={() => void decidir(true, null)}>Aprobar</button>
           <button type="button" className="boton secundario pequeno" disabled={ocupado} onClick={() => setRechazando(true)}>Rechazar</button>
         </div>
       ) : (

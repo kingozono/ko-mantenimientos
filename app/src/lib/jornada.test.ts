@@ -1,6 +1,6 @@
 // #541 · Cálculo del día a partir de los fichajes. Horas ficticias.
 import { describe, expect, it } from 'vitest'
-import { horas, madridAISO, resumenDia, siguientes } from './jornada'
+import { horas, leerFichajes, madridAISO, resumenDia, siguientes } from './jornada'
 
 const h = (hm: string) => `2026-12-21T${hm}:00Z`
 describe('#541 · resumen del día', () => {
@@ -39,4 +39,33 @@ describe('#541 · hora de Madrid en las correcciones (P1 del dictamen), sea cual
     expect(madridAISO('2026-10-25', '02:30')).toBe('2026-10-25T00:30:00.000Z')
   })
   it('formato no válido', () => { expect(madridAISO('21/12/2026', '8:00')).toBeNull() })
+})
+
+describe('leerFichajes · P1-1 del dictamen del 20/12: lee todas las páginas', () => {
+  it('con más de 1000 fichajes (varias personas) los devuelve todos, en orden estable por hora e id', async () => {
+    // Servidor de mentira con el tope de la API: sin «range», devolvería solo 1000 filas.
+    const filas = Array.from({ length: 2345 }, (_, i) => ({ id: 2345 - i, usuario_id: `persona-${i % 3}`, tipo: 'ENTRADA',
+      hora: `2026-12-${String(1 + (i % 28)).padStart(2, '0')}T08:00:00Z`, fecha: '2026-12-01', origen: 'APP', corregido: false }))
+    const rangos: [number, number][] = []
+    const ordenes: string[] = []
+    const from = () => {
+      let r: [number, number] | null = null
+      const q = {
+        select: () => q, gte: () => q, lte: () => q, eq: () => q,
+        order: (c: string) => { ordenes.push(c); return q },
+        range: (d: number, h: number) => { r = [d, h]; rangos.push(r); return q },
+        then: (ok: (x: unknown) => unknown) => {
+          const todas = [...filas].sort((a, b) => a.hora < b.hora ? -1 : a.hora > b.hora ? 1 : a.id - b.id)
+          const trozo = r ? todas.slice(r[0], r[1] + 1) : todas
+          return Promise.resolve(ok({ data: trozo.slice(0, 1000), error: null }))
+        },
+      }
+      return q
+    }
+    const f = await leerFichajes({ from } as never, '2026-12-01', '2026-12-31')
+    expect(f).toHaveLength(2345)
+    expect(new Set(f.map((x) => x.id)).size).toBe(2345)
+    expect(rangos).toEqual([[0, 999], [1000, 1999], [2000, 2999]])
+    expect(ordenes.slice(0, 2)).toEqual(['hora', 'id'])
+  })
 })

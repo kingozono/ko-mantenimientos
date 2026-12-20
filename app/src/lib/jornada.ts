@@ -45,12 +45,32 @@ export async function leerPersonas(cliente: SupabaseClient): Promise<Persona[]> 
 }
 
 /** Fichajes que valen entre dos días (incluidos), por hora. RLS: cada uno ve lo suyo; Administración, todo. */
+const PAGINA = 1000   // tope de filas por respuesta de la API
+
+/** Fichajes vigentes de un periodo. Lee TODAS las páginas (P1-1 del dictamen del 20/12): con más de 1000 fichajes en el mes
+ *  una sola respuesta vendría recortada y el informe saldría corto sin avisar. Orden estable: hora y, a igual hora, id. */
 export async function leerFichajes(cliente: SupabaseClient, desde: string, hasta: string, usuarioId?: string): Promise<Fichaje[]> {
-  let q = cliente.from('v_fichajes_vigentes').select('id, usuario_id, tipo, hora, fecha, origen, corregido').gte('fecha', desde).lte('fecha', hasta)
-  if (usuarioId) q = q.eq('usuario_id', usuarioId)
-  const { data, error } = await q.order('hora')
+  const filas: Fichaje[] = []
+  for (let i = 0; ; i += PAGINA) {
+    let q = cliente.from('v_fichajes_vigentes').select('id, usuario_id, tipo, hora, fecha, origen, corregido').gte('fecha', desde).lte('fecha', hasta)
+    if (usuarioId) q = q.eq('usuario_id', usuarioId)
+    const { data, error } = await q.order('hora').order('id').range(i, i + PAGINA - 1)
+    if (error) throw new Error(error.message)
+    filas.push(...((data ?? []) as Fichaje[]))
+    if (!data || data.length < PAGINA) return filas
+  }
+}
+
+/** El fichaje que se pide cambiar o anular, tal como se guardó (P1-2 del dictamen del 20/12). Se lee de la tabla, no de la vista
+ *  de vigentes, para encontrarlo aunque luego se haya corregido. Solo administración (o su dueño) los puede leer. */
+export type FichajeOriginal = { id: number; usuario_id: string; tipo: TipoFichaje; hora: string }
+export async function leerFichajesPorId(cliente: SupabaseClient, ids: number[]): Promise<Map<number, FichajeOriginal>> {
+  const m = new Map<number, FichajeOriginal>()
+  if (!ids.length) return m
+  const { data, error } = await cliente.from('fichajes').select('id, usuario_id, tipo, hora').in('id', ids)
   if (error) throw new Error(error.message)
-  return (data ?? []) as Fichaje[]
+  for (const f of (data ?? []) as FichajeOriginal[]) m.set(Number(f.id), f)
+  return m
 }
 
 export async function leerCorrecciones(cliente: SupabaseClient, filtro: { usuarioId?: string; pendientes?: boolean }): Promise<Correccion[]> {

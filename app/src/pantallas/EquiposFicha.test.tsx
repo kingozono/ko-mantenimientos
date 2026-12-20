@@ -9,7 +9,7 @@ import { AlmacenMemoria } from '../lib/cola/almacen'
 import { clienteFalso } from '../pruebas/clienteFalso'
 import { tablasEquipoFicha } from '../pruebas/equipoFichaFicticia'
 import { hoyEnEspana } from '../lib/fechas'
-import { todasLasPaginas } from '../lib/fichaEquipo'
+import { diasFueraDelCliente, todasLasPaginas } from '../lib/fichaEquipo'
 import { consultaFalsa } from '../pruebas/consultaFalsa'
 import { lineasPc } from './Equipos'
 import type { FilaEquipo } from '../lib/paneles'
@@ -149,6 +149,28 @@ describe('Ficha del equipo (2.3)', () => {
     expect(await screen.findByRole('heading', { name: 'Solo para la oficina' })).toBeInTheDocument()
   })
 
+  it('días fuera: intervalos físicos, cerrados con la entrega de cualquier trabajo y sin contar dos veces los solapados', () => {
+    const rec = (trabajo: number, fecha: string) => ({ tipo: 'trabajo_recoger', registro_id: String(trabajo), datos: { fecha }, ocurrido_en: `${fecha}T09:00:00Z` })
+    // Mantenimiento (1) y reparación (2) a la vez sobre el mismo equipo: la reparación lo entrega el 20/11; la fila del
+    // mantenimiento se queda en TERMINADO. Luego otra estancia, del 01/12 al 04/12 (trabajo 3).
+    const filas = [
+      { id: 11, trabajo_id: 1, situacion: 'TERMINADO', entregado_en: null, donde_se_hace: 'TALLER' },
+      { id: 12, trabajo_id: 2, situacion: 'ENTREGADO', entregado_en: '2026-11-20', donde_se_hace: 'TALLER' },
+      { id: 13, trabajo_id: 3, situacion: 'ENTREGADO', entregado_en: '2026-12-04', donde_se_hace: 'TALLER' },
+    ]
+    const eventos = [rec(1, '2026-11-01'), rec(2, '2026-11-05'), rec(3, '2026-12-01')]
+    // 01/11 → 20/11 (19 días, una vez aunque las dos filas se solapen) + 01/12 → 04/12 (3). La fila en TERMINADO no sigue sumando.
+    expect(diasFueraDelCliente(filas, eventos, '2026-12-21')).toEqual({ dias: 22, sinFecha: 0 })
+    // Sigue fuera (sin entrega posterior): hasta hoy, una sola vez aunque haya dos filas.
+    expect(diasFueraDelCliente([
+      { id: 21, trabajo_id: 4, situacion: 'EN_TALLER', entregado_en: null, donde_se_hace: 'TALLER' },
+      { id: 22, trabajo_id: 5, situacion: 'RECOGIDO', entregado_en: null, donde_se_hace: 'TALLER' },
+    ], [rec(4, '2026-12-10'), rec(5, '2026-12-15')], '2026-12-21')).toEqual({ dias: 11, sinFecha: 0 })
+    // Sin fecha de salida: no se cuenta y se dice.
+    expect(diasFueraDelCliente([{ id: 31, trabajo_id: 6, situacion: 'EN_TALLER', entregado_en: null, donde_se_hace: 'TALLER' }], [], '2026-12-21'))
+      .toEqual({ dias: 0, sinFecha: 1 })
+  })
+
   it('lee de 1000 en 1000 hasta el final', async () => {
     const filas = Array.from({ length: 2345 }, (_, i) => ({ id: i + 1 }))
     const r = await todasLasPaginas<{ id: number }>(() => consultaFalsa(filas) as never)
@@ -186,6 +208,24 @@ describe('Tablero de Equipos (2.4)', () => {
     ]))
     expect(await within(camino).findByText(/Entrada en el taller anotada/)).toBeInTheDocument()
     expect(within(camino).queryByRole('button', { name: 'Dar entrada en el taller T-00012' })).toBeNull()
+  })
+
+  it('con una búsqueda que deja 1 de 2 equipos del trabajo, solo se recibe el que se ve y se confirma', async () => {
+    const tablas = tablasEquipoFicha()
+    // Trabajo 13 con dos equipos de camino: 907 (KO-00007) y 908.
+    tablas.v_equipos_situacion.push({ ...tablas.v_equipos_situacion[0], equipo_id: 908, modelo: 'Generador ficticio G', numero_serie: 'FIC-908' })
+    tablas.trabajo_equipos.push({ id: 504, trabajo_id: 13, equipo_id: 908, cantidad: 1, situacion: 'RECOGIDO', terminado_en: null, entregado_en: null, anulado: false })
+    const { almacen } = montar('/equipos?vista=tablero&buscar=KO-00007', { tablas })
+    const u = userEvent.setup()
+    const camino = await screen.findByRole('region', { name: 'Recogido, de camino' })
+    await u.click(await within(camino).findByRole('button', { name: 'Dar entrada en el taller T-00013' }))
+    const form = within(camino).getByRole('form', { name: 'Dar entrada en el taller T-00013' })
+    expect(form).toHaveTextContent('Entra este equipo:')
+    expect(form).toHaveTextContent('Generador ficticio F · nº KO-00007')
+    expect(form).not.toHaveTextContent('FIC-908')
+    await u.click(within(form).getByLabelText('Mensajería del cliente'))
+    await u.click(within(form).getByRole('button', { name: 'Confirmar la entrada' }))
+    await waitFor(async () => expect((await almacen.todas()).map((a) => a.args.trabajo_equipo_id)).toEqual([503]))
   })
 
   it('si la base no admite la recepción ampliada, lleva a la pantalla del trabajo', async () => {

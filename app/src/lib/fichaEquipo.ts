@@ -78,7 +78,6 @@ const COLUMNAS_EVENTO = 'id, tipo, tabla, registro_id, datos, autor, ocurrido_en
 const entero = (v: unknown) => { const n = Number(v); return Number.isInteger(n) && n > 0 ? n : null }
 const dia = (x: string) => (x.length > 10 ? hoyEnEspana(new Date(x)) : x)
 const ms = (d: string) => { const [a, m, dd] = d.split('-').map(Number); return Date.UTC(a, m - 1, dd) }
-const diasEntre = (a: string, b: string) => Math.max(0, Math.round((ms(b) - ms(a)) / 86_400_000))
 const nombreEquipo = (q: { modelo: string | null; numero_serie: string | null } | undefined, id: number | null) =>
   q ? `${q.modelo ?? 'Equipo'}${q.numero_serie ? ` · nº ${q.numero_serie}` : ''}` : id != null ? `equipo ${id}` : 'otro equipo'
 
@@ -87,6 +86,45 @@ function recogeFila(e: Evento, filaId: number): boolean {
   const sel = e.datos?.seleccion
   if (!Array.isArray(sel)) return true
   return sel.some((x) => entero((x as Record<string, unknown> | null)?.fila ?? x) === filaId)
+}
+
+const diasEntre = (a: string, b: string) => Math.max(0, Math.round((ms(b) - ms(a)) / 86_400_000))
+
+export type FilaFuera = { id: number; trabajo_id: number; situacion: string; entregado_en: string | null; donde_se_hace: string | null }
+type EventoFuera = Pick<Evento, 'tipo' | 'registro_id' | 'datos' | 'ocurrido_en'>
+
+/**
+ * Días que el equipo ha estado fuera del cliente, contando cada día una sola vez.
+ * - Salidas: las filas de trabajos de taller que han salido del cliente, desde su recogida (o su entrada en el taller).
+ * - Cada salida acaba en la primera entrega del equipo (cualquier fila ENTREGADO con fecha) en o después de su inicio;
+ *   si no hay ninguna, sigue fuera: hasta hoy.
+ * - Se unen los intervalos que se solapan (dos trabajos a la vez sobre el mismo equipo) y se suman.
+ * `sinFecha`: salidas que no se cuentan porque no consta cuándo empezaron.
+ */
+export function diasFueraDelCliente(filas: FilaFuera[], eventos: EventoFuera[], hoy: string): { dias: number; sinFecha: number } {
+  const entregas = filas.filter((f) => f.situacion === 'ENTREGADO' && f.entregado_en).map((f) => f.entregado_en as string).sort()
+  const intervalos: [string, string][] = []
+  let sinFecha = 0
+  for (const f of filas) {
+    if (f.situacion === 'EN_CLIENTE' || f.donde_se_hace === 'CENTRO') continue
+    const inicio = eventos.filter((e) => (e.tipo === 'trabajo_recoger' && Number(e.registro_id) === f.trabajo_id && recogeFila(e as Evento, f.id))
+      || (e.tipo === 'trabajo_recibir' && Number(e.registro_id) === f.id))
+      .map((e) => dia(e.tipo === 'trabajo_recoger' && typeof e.datos?.fecha === 'string' ? e.datos.fecha : e.ocurrido_en)).sort()[0]
+    if (!inicio) { sinFecha++; continue }
+    const fin = entregas.find((d) => d >= inicio) ?? (f.situacion === 'ENTREGADO' ? null : hoy)
+    if (!fin) { sinFecha++; continue }
+    intervalos.push([inicio, fin])
+  }
+  intervalos.sort((a, b) => a[0].localeCompare(b[0]) || a[1].localeCompare(b[1]))
+  let dias = 0
+  let actual: [string, string] | null = null
+  for (const [i, f] of intervalos) {
+    if (actual && i <= actual[1]) { if (f > actual[1]) actual[1] = f; continue }
+    if (actual) dias += diasEntre(actual[0], actual[1])
+    actual = [i, f]
+  }
+  if (actual) dias += diasEntre(actual[0], actual[1])
+  return { dias, sinFecha }
 }
 
 /** Qué pasó, dicho para la oficina. Un tipo que esta versión no conoce se dice tal cual (no se esconde). */
@@ -245,19 +283,13 @@ export async function leerFichaEquipo(cliente: SupabaseClient, equipoId: number,
     else cuenta.otros++
   }
 
-  // Días fuera del cliente: de la recogida (o, si no hubo, de la entrada en el taller) a la entrega, o a hoy si sigue fuera.
-  const hoy = hoyEnEspana()
-  const fuera = { dias: 0, sinFecha: 0 }
-  for (const f of vigentes) {
-    if (f.situacion === 'EN_CLIENTE') continue
-    if (f.trabajos?.donde_se_hace === 'CENTRO') continue
-    const salidas = eventos.filter((e) => (e.tipo === 'trabajo_recoger' && Number(e.registro_id) === f.trabajo_id && recogeFila(e, f.id))
-      || (e.tipo === 'trabajo_recibir' && Number(e.registro_id) === f.id))
-      .map((e) => dia(e.tipo === 'trabajo_recoger' && typeof e.datos?.fecha === 'string' ? e.datos.fecha : e.ocurrido_en)).sort()
-    const fin = f.situacion === 'ENTREGADO' ? f.entregado_en : hoy
-    if (!salidas.length || !fin) { fuera.sinFecha++; continue }
-    fuera.dias += diasEntre(salidas[0], fin)
-  }
+  // Días fuera del cliente (dictamen de Codex sobre b4da7c3): intervalos FÍSICOS del equipo. Cada salida (recogida o, si no
+  // hubo, entrada en el taller) se cierra con la primera entrega del equipo desde entonces, sea del trabajo que sea (un equipo
+  // en un mantenimiento y una reparación a la vez se entrega una vez: la otra fila puede quedarse en TERMINADO; mismo
+  // criterio que fn_equipos_ubicacion). Si no ha vuelto, hasta hoy. Los intervalos que se solapan se unen antes de sumar.
+  const fuera = diasFueraDelCliente(vigentes.map((f) => ({
+    id: f.id, trabajo_id: f.trabajo_id, situacion: f.situacion, entregado_en: f.entregado_en, donde_se_hace: f.trabajos?.donde_se_hace ?? null,
+  })), eventos, hoyEnEspana())
 
   return {
     equipo: { id: q.id, modelo: q.modelo, numero_serie: q.numero_serie, activo: q.activo ?? null, creado_en: q.creado_en ?? null, alta_desde: q.alta_desde ?? null,

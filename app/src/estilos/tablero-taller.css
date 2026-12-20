@@ -28,3 +28,4 @@
 .tablero-taller .dar-entrada legend { font-weight: var(--peso-medio); margin-bottom: var(--esp-1); }
 .tablero-taller .dar-entrada .botones { display: flex; flex-wrap: wrap; gap: var(--esp-2); }
 .tablero-agenda { margin: 0 0 var(--esp-3); text-align: right; }
+.tablero-taller .dar-entrada-lista { margin: var(--esp-1) 0; padding-left: 1.1rem; }

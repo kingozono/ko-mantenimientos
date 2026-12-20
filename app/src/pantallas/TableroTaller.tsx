@@ -39,8 +39,15 @@ export function columnaDe(f: Pick<FilaEquipo, 'situacion' | 'donde_se_hace'>): C
   }
 }
 
+/** Un equipo (o bloque sin identificar) de la tarjeta: `fila_id` solo en los bloques; `equipo_id` en los identificados. */
+export type EquipoTarjeta = { fila_id: number | null; equipo_id: number | null; cantidad: number; nombre: string }
+const equipoTarjeta = (f: FilaEquipo): EquipoTarjeta => ({ fila_id: f.equipo_id == null ? f.fila_id : null, equipo_id: f.equipo_id, cantidad: f.cantidad,
+  nombre: f.equipo_id != null ? `${f.modelo ?? 'Equipo'}${f.numero_serie ? ` · nº ${f.numero_serie}` : ''}` : `${f.cantidad} sin identificar` })
+
 export type Tarjeta = {
   clave: string; columna: Columna; trabajo_id: number; trabajo_tipo: FilaEquipo['trabajo_tipo']
+  /** Los equipos que enseña la tarjeta (con los filtros puestos): solo estos se reciben desde ella. */
+  equiposTarjeta?: EquipoTarjeta[]
   /** Dónde se hace el trabajo: solo los de taller se reciben en el taller (la base rechaza los del centro). */
   donde_se_hace?: FilaEquipo['donde_se_hace']
   /** null: trabajo sin plan (#403). Sin plan, el cliente y el centro pueden venir vacíos (fila por cantidad). */
@@ -67,12 +74,13 @@ export function tarjetas(filas: FilaEquipo[]): Tarjeta[] {
     const dias = typeof f.dias_en_situacion === 'number' && Number.isFinite(f.dias_en_situacion) ? f.dias_en_situacion : null
     if (t) {
       t.equipos += f.cantidad
+      t.equiposTarjeta = [...(t.equiposTarjeta ?? []), equipoTarjeta(f)]
       if (dias != null) t.dias = Math.max(t.dias ?? 0, dias)
       // Sin plan, solo las filas de equipos identificados traen cliente y centro: la tarjeta se queda con los que haya.
       t.cliente ??= f.cliente || null; t.centro ??= f.centro; t.poblacion ??= f.poblacion; t.zona ??= f.zona_codigo
       t.terminado = mayor(t.terminado, f.terminado_en); t.desde = mayor(t.desde, f.situacion_desde)
     } else {
-      mapa.set(k, { clave: k, columna: c, trabajo_id: f.trabajo_id, trabajo_tipo: f.trabajo_tipo, donde_se_hace: f.donde_se_hace, plan_id: f.plan_id || null, cliente: f.cliente || null,
+      mapa.set(k, { clave: k, columna: c, trabajo_id: f.trabajo_id, trabajo_tipo: f.trabajo_tipo, donde_se_hace: f.donde_se_hace, equiposTarjeta: [equipoTarjeta(f)], plan_id: f.plan_id || null, cliente: f.cliente || null,
         centro: f.centro, poblacion: f.poblacion, zona: f.zona_codigo, equipos: f.cantidad, dias,
         terminado: mayor(null, f.terminado_en), desde: mayor(null, f.situacion_desde) })
     }
@@ -144,8 +152,12 @@ function DarEntrada({ cliente, t, ampliada }: { cliente: SupabaseClient; t: Tarj
       const r = await cliente.from('trabajo_equipos').select('id, equipo_id, cantidad, situacion')
         .eq('trabajo_id', t.trabajo_id).eq('situacion', 'RECOGIDO').eq('anulado', false).order('id')
       if (r.error) throw new Error(`No se han podido leer los equipos del trabajo: ${r.error.message}`)
-      const filas = (r.data ?? []) as { id: number; equipo_id: number | null; cantidad: number }[]
-      if (!filas.length) throw new Error('Ya no quedan equipos de camino en este trabajo. Pulsa «Actualizar».')
+      // Solo los equipos que enseña la tarjeta (dictamen de Codex sobre b4da7c3): con una búsqueda puesta, los demás
+      // equipos de camino del trabajo no se ven ni se confirman, así que no se reciben.
+      const vistos = t.equiposTarjeta ?? []
+      const filas = ((r.data ?? []) as { id: number; equipo_id: number | null; cantidad: number }[])
+        .filter((f) => vistos.some((v) => (v.equipo_id != null ? v.equipo_id === f.equipo_id : v.fila_id === f.id)))
+      if (!filas.length) throw new Error('Los equipos de esta tarjeta ya no están de camino. Pulsa «Actualizar».')
       for (const f of filas) {
         await anotar('trabajo_recibir', { trabajo_id: t.trabajo_id, trabajo_equipo_id: f.id, cantidad: null, origen_entrada: origen, notas: notas.trim() || null },
           `Recibido en taller · ${f.equipo_id != null ? 'equipo' : `${f.cantidad} sin identificar`} · ${nombre}`)
@@ -169,7 +181,11 @@ function DarEntrada({ cliente, t, ampliada }: { cliente: SupabaseClient; t: Tarj
           <label className="campo">Notas{origen === 'OTRO' ? ' (obligatorias)' : ' (opcional)'}
             <input value={notas} onChange={(e) => setNotas(e.target.value)} />
           </label>
-          <p className="suave pequeno">{t.equipos === 1 ? 'Entra el equipo de camino de este trabajo.' : `Entran los ${t.equipos} equipos de camino de este trabajo.`}</p>
+          <div className="pequeno">
+            <p>{t.equipos === 1 ? 'Entra este equipo:' : `Entran estos ${t.equipos} equipos:`}</p>
+            <ul className="dar-entrada-lista">{(t.equiposTarjeta ?? []).map((e, i) => <li key={i}>{e.nombre}</li>)}</ul>
+            <p className="suave">Solo los de esta tarjeta; si has filtrado, los demás del trabajo no se tocan.</p>
+          </div>
           {origen && falta && <p className="suave pequeno" role="status">{falta}</p>}
           <div className="botones">
             <button type="submit" disabled={ocupado || !!falta}>Confirmar la entrada</button>

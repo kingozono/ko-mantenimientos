@@ -8,7 +8,10 @@ type Fila = { id: number; tipo: string; estado: string; plan_id: string | null; 
 
 export async function cargarMisTrabajos(cliente: SupabaseClient, usuarioId: string): Promise<TrabajoACerrar[]> {
   const filas = (await todas<Fila>(cliente, 'trabajos', 'id, tipo, estado, plan_id, centro_id, tecnico_id', 'id'))
-    .filter((t) => t.estado === 'ABIERTO' && t.tecnico_id === usuarioId && seCierraEnMovil(t.tipo))
+    // P1-1 del dictamen del 20/12: también los SIN técnico (la base deja que cualquier técnico los consulte y termine); nunca los de
+    // otro técnico. Primero los suyos.
+    .filter((t) => t.estado === 'ABIERTO' && (t.tecnico_id === usuarioId || t.tecnico_id == null) && seCierraEnMovil(t.tipo))
+    .sort((a, b) => Number(a.tecnico_id == null) - Number(b.tecnico_id == null) || a.id - b.id)
   const centros = [...new Set(filas.map((t) => t.centro_id).filter((x): x is number => x != null))]
   const nombres = new Map<number, { centro: string; cliente: string }>()
   if (centros.length > 0) {
@@ -19,6 +22,6 @@ export async function cargarMisTrabajos(cliente: SupabaseClient, usuarioId: stri
       }
     } catch { /* sin nombres: los trabajos se ven igual */ }
   }
-  return filas.map((t) => ({ id: Number(t.id), tipo: t.tipo, estado: t.estado, plan_id: t.plan_id,
+  return filas.map((t) => ({ id: Number(t.id), tipo: t.tipo, estado: t.estado, plan_id: t.plan_id, sinTecnico: t.tecnico_id == null,
     cliente: t.centro_id != null ? nombres.get(t.centro_id)?.cliente ?? '' : '', centro: t.centro_id != null ? nombres.get(t.centro_id)?.centro ?? '' : '' }))
 }

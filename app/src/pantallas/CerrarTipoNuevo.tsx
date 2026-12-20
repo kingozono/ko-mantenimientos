@@ -98,6 +98,9 @@ function Pantalla({ cliente, trabajoId, usuarioId }: { cliente: SupabaseClient; 
           Terminar este tipo de trabajo aún no está disponible en la base de datos (llega con la próxima actualización de la base). No se ha anotado nada.
         </p>
       )}
+      {disponible === 'DENEGADA' && (
+        <p className="aviso-linea" role="status">Tu perfil no puede terminar trabajos. No se ha anotado nada.</p>
+      )}
       {disponible === 'INDETERMINADA' && (
         <p className="aviso-linea" role="status">
           Ahora mismo no se puede comprobar si la base admite terminar este trabajo (sin cobertura o sin respuesta clara). No se ha anotado nada: vuelve a intentarlo con cobertura.

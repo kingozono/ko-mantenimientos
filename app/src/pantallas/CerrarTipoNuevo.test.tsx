@@ -105,6 +105,32 @@ describe('Terminar tipos nuevos desde el móvil', () => {
     expect(await anotadas(almacen)).toEqual([])
   })
 
+  // P1-2 del dictamen del 20/12: «Tu perfil no termina trabajos» prueba que la función existe, pero NO que este usuario pueda.
+  it('permiso denegado: no habilita el cierre, lo dice y borra la confirmación guardada', async () => {
+    localStorage.setItem('komto:capacidad:trabajo-terminar:v2', JSON.stringify({ usuario: 'x', entorno: 'y', confirmada_en: new Date().toISOString() }))
+    const { almacen } = montar('INT', { data: null, error: { code: 'P0001', message: 'Tu perfil no termina trabajos' }, status: 400 })
+    expect(await screen.findByText('Tu perfil no puede terminar trabajos. No se ha anotado nada.')).toBeInTheDocument()
+    expect(await boton()).toBeDisabled()
+    expect(Object.keys(localStorage).filter((k) => k.startsWith('komto:capacidad'))).toEqual([])
+    expect(await anotadas(almacen)).toEqual([])
+  })
+
+  it('P1-2: una confirmación caducada no vale sin cobertura; una reciente del mismo usuario y entorno, sí', async () => {
+    const { probe } = montar('INT', conFuncion)
+    await waitFor(async () => expect(await boton()).toBeEnabled())
+    const clave = Object.keys(localStorage).find((k) => k.startsWith('komto:capacidad'))!
+    const guardada = JSON.parse(localStorage.getItem(clave)!)
+    probe.actual = sinRed
+    // Reciente: sin red se puede usar.
+    await act(async () => { window.dispatchEvent(new Event('online')) })
+    await waitFor(async () => expect(await boton()).toBeEnabled())
+    // Caducada (de hace 8 días): sin red ya no se presenta como comprobada.
+    localStorage.setItem(clave, JSON.stringify({ ...guardada, confirmada_en: new Date(Date.now() - 8 * 24 * 3600 * 1000).toISOString() }))
+    await act(async () => { window.dispatchEvent(new Event('online')) })
+    expect(await screen.findByText(/no se puede comprobar si la base admite terminar/)).toBeInTheDocument()
+    expect(await boton()).toBeDisabled()
+  })
+
   it('una respuesta que no es un rechazo (la sonda «tiene éxito») no se toma por confirmación', async () => {
     montar('INT', { data: null, error: null, status: 200 })
     expect(await screen.findByText(/no se puede comprobar si la base admite terminar/)).toBeInTheDocument()

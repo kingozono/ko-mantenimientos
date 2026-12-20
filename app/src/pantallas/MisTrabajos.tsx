@@ -1,5 +1,6 @@
 // «Mis trabajos» (técnico): trabajos abiertos que se terminan desde el móvil, también los que no tienen parada ni equipos en el taller
 // (fabricación, trabajo interno, asistencia remota…). Cada uno lleva al mismo formulario que la ruta del día y el Taller. [C-MÓVIL]
+import { Insignia } from '../componentes/ui/Piezas'
 import { useEffect, useState } from 'react'
 import type { SupabaseClient } from '@supabase/supabase-js'
 import { TituloSeccion } from '../componentes/ui/Seccion'
@@ -45,6 +46,7 @@ export function MisTrabajos({ cliente, usuarioId }: { cliente: SupabaseClient; u
           {estado.trabajos.map((t) => (
             <li key={t.id} className="bloque" aria-label={`Trabajo ${codigoTrabajo(t.id)}`}>
               <strong><span className="mono">{codigoTrabajo(t.id)}</span> · {nombreTipo(t.tipo)}</strong>
+              {t.sinTecnico && <> <Insignia tono="neutra">Sin técnico asignado</Insignia></>}
               {(t.cliente || t.centro) && <p className="suave">{[t.cliente, t.centro].filter(Boolean).join(' · ')}</p>}
               <p><EnlaceTerminar className="boton" usuarioId={usuarioId} trabajo={t} /></p>
             </li>

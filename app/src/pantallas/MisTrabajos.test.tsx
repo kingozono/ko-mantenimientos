@@ -28,13 +28,20 @@ describe('Mis trabajos', () => {
       { id: 73, tipo: 'MANTENIMIENTO', estado: 'ABIERTO', plan_id: null, centro_id: 1, tecnico_id: yo },   // se termina con sus equipos
       { id: 74, tipo: 'INT', estado: 'CERRADO', plan_id: null, centro_id: 1, tecnico_id: yo },            // ya cerrado
       { id: 75, tipo: 'INC', estado: 'ABIERTO', plan_id: null, centro_id: 1, tecnico_id: 'otro-tecnico' }, // de otro
+      { id: 76, tipo: 'DIA', estado: 'ABIERTO', plan_id: null, centro_id: 1, tecnico_id: null },          // sin técnico (P1-1)
     ])
     const a = await screen.findByRole('listitem', { name: 'Trabajo T-00071' })
     expect(within(a).getByRole('link', { name: 'Terminar trabajo' })).toHaveAttribute('href', '/trabajos/71/cerrar')
     expect(a).toHaveTextContent('Cliente ficticio 9001 · Centro ficticio 01')
     expect(screen.getByRole('listitem', { name: 'Trabajo T-00072' })).toBeInTheDocument()
     for (const n of [73, 74, 75]) expect(screen.queryByRole('listitem', { name: `Trabajo T-000${n}` })).toBeNull()
-    expect(Object.keys(localStorage).filter((k) => k.startsWith('komto:cierre:')).length).toBe(2)   // copia local para abrir sin red
+    // P1-1 del dictamen del 20/12: el trabajo sin técnico también sale, marcado, y después de los míos.
+    const sin = screen.getByRole('listitem', { name: 'Trabajo T-00076' })
+    expect(sin).toHaveTextContent('Sin técnico asignado')
+    expect(within(sin).getByRole('link', { name: 'Terminar trabajo' })).toHaveAttribute('href', '/trabajos/76/cerrar')
+    expect(screen.getAllByRole('listitem').map((l) => l.getAttribute('aria-label'))).toEqual(['Trabajo T-00071', 'Trabajo T-00072', 'Trabajo T-00076'])
+    expect(a).not.toHaveTextContent('Sin técnico asignado')
+    expect(Object.keys(localStorage).filter((k) => k.startsWith('komto:cierre:')).length).toBe(3)   // copia local para abrir sin red
   })
 
   it('sin trabajos: lo dice', async () => {

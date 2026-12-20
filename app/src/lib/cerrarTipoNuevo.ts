@@ -30,7 +30,9 @@ export function argsCierre(trabajoId: number, tipoBase: string, d: DatosCierre):
   return { trabajo_id: trabajoId, nota: d.nota.trim(), ...(llevaResuelto(tipoBase) ? { resuelto: d.resuelto } : {}) }
 }
 
-export type TrabajoACerrar = { id: number; tipo: string; estado: string; cliente: string; centro: string; plan_id: string | null }
+export type TrabajoACerrar = { id: number; tipo: string; estado: string; cliente: string; centro: string; plan_id: string | null
+  /** Mis trabajos: el trabajo no tiene técnico asignado (se puede terminar igual). */
+  sinTecnico?: boolean }
 
 function comprobar<T>(r: { data: T | null; error: { message: string } | null }): T {
   if (r.error) throw new Error(r.error.message)
@@ -64,7 +66,13 @@ export const esErrorDeRed = (m: string) => /failed to fetch|networkerror|network
 //  · INDETERMINADA cualquier otra cosa (fallo de autorización, 503, respuesta rara, sin red sin confirmación previa): no se sabe. No se
 //                 habilita ni se guarda nada.
 // Que exista `fn_trabajo_terminar` no demuestra que `fn_movil_enviar` la despache: por eso se pregunta POR la cola, no a la función suelta.
-export type Capacidad = 'CONFIRMADA' | 'AUSENTE' | 'INDETERMINADA'
+//  · DENEGADA     la función respondió, pero dice que ESTE perfil no termina trabajos (P1-2 del dictamen del 20/12): existe, pero no
+//                 autoriza. No habilita el formulario y borra cualquier confirmación guardada.
+export type Capacidad = 'CONFIRMADA' | 'AUSENTE' | 'INDETERMINADA' | 'DENEGADA'
+
+/** Vigencia de una confirmación guardada para usarla sin cobertura (P1-2 del dictamen del 20/12): pasado este tiempo no se presenta
+ *  como comprobada. La decisión final la toma siempre la base al enviar. */
+export const VIGENCIA_CONFIRMACION_MS = 7 * 24 * 3600 * 1000
 
 /** Entorno de la base (el host de Supabase): una confirmación de otro entorno no vale. */
 const entornoActual = () => { try { return new URL(String(import.meta.env.VITE_SUPABASE_URL ?? '')).host } catch { return '' } }
@@ -74,7 +82,9 @@ type Confirmacion = { usuario: string; entorno: string; confirmada_en: string }
 function confirmacionPrevia(usuarioId: string): boolean {
   try {
     const c = JSON.parse(localStorage.getItem(CLAVE_CAPACIDAD) ?? 'null') as Confirmacion | null
-    return !!c && c.usuario === usuarioId && c.entorno === entornoActual()
+    if (!c || c.usuario !== usuarioId || c.entorno !== entornoActual()) return false
+    const t = Date.parse(c.confirmada_en)
+    return Number.isFinite(t) && t <= Date.now() && Date.now() - t <= VIGENCIA_CONFIRMACION_MS
   } catch { return false }
 }
 function guardarConfirmacion(usuarioId: string) {
@@ -88,7 +98,8 @@ export function clasificarSonda(error: { code?: string; message?: string } | nul
   if (!error) return 'INDETERMINADA' // con trabajo 0 la base siempre rechaza; un «éxito» no es normal: no se da por bueno
   if (/Operación del móvil desconocida/i.test(m) || error.code === 'PGRST202' || error.code === '42883' || status === 404 || /Could not find the function/i.test(m)) return 'AUSENTE'
   // Mensajes propios de fn_trabajo_terminar (BD-14): solo se llega a ellos si fn_movil_enviar ya despachó la operación.
-  if (/El trabajo (0|\?) no existe|Tu perfil no termina trabajos/i.test(m)) return 'CONFIRMADA'
+  if (/Tu perfil no termina trabajos/i.test(m)) return 'DENEGADA'
+  if (/El trabajo (0|\?) no existe/i.test(m)) return 'CONFIRMADA'
   return 'INDETERMINADA'
 }
 
@@ -106,7 +117,7 @@ export async function terminarDisponible(cliente: SupabaseClient, usuarioId: str
     if (r.error && esErrorDeRed(r.error.message ?? '')) return confirmacionPrevia(usuarioId) ? 'CONFIRMADA' : 'INDETERMINADA'
     const c = clasificarSonda(r.error, r.status)
     if (c === 'CONFIRMADA') guardarConfirmacion(usuarioId)
-    else if (c === 'AUSENTE') borrarConfirmacion()
+    else if (c === 'AUSENTE' || c === 'DENEGADA') borrarConfirmacion()
     return c
   } catch (e) {
     return esErrorDeRed(String(e)) && confirmacionPrevia(usuarioId) ? 'CONFIRMADA' : 'INDETERMINADA'

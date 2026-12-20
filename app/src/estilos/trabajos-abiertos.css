@@ -40,3 +40,89 @@ a.trab-codigo:hover, a.trab-codigo:focus-visible { text-decoration: underline; }
 .trab-equipos .trab-entrada { justify-self: start; min-height: 40px; font-weight: var(--peso-titulo); border-color: var(--color-accion); color: var(--color-accion); }
 .trab-antes-cerrar { margin: 0 0 0.35rem; }
 .trab-lista td:nth-child(2) { min-width: 17rem; }
+
+/* ---------------------------------------------------------------------------------------------------------------
+   Encargo 2 · bloque 1 (maqueta «Trabajos» del 20/12): rejilla de tipos, pestañas de segmento y «Parado».
+   --------------------------------------------------------------------------------------------------------------- */
+.trabajos-pc { display: flex; flex-direction: column; gap: var(--esp-5); }
+.trabajos-pc > * { margin-top: 0; margin-bottom: 0; }
+.trabajos-pc .titulo-con-accion { align-items: flex-end; flex-wrap: wrap; }
+.trabajos-pc .titulo-con-accion .boton { min-height: var(--toque); padding: 0 1.25rem; font-weight: var(--peso-titulo); }
+
+/* Rejilla de tipos: con abiertos delante; sin abiertos, atenuados y al final. */
+.trab-tipos { display: grid; gap: var(--esp-3); }
+.trab-tipos ul { list-style: none; margin: 0; padding: 0; }
+.trab-tipos-con { display: grid; grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)); gap: var(--esp-3); }
+.trab-tipos-con:empty { display: none; }
+/* Sin abiertos: fila de fichas pequeñas, atenuadas, al final. Siguen llevando a sus cerrados y a abrir uno. */
+.trab-tipos-pie { display: flex; flex-wrap: wrap; align-items: center; gap: var(--esp-2); }
+.trab-tipos-sin-titulo { margin-left: var(--esp-3); }
+.trab-tipos-sin { display: contents; }
+.trab-tipos-sin .trab-tipo-ver { height: auto; }
+.trab-tipos-sin .trab-tipo-ver { flex-direction: row; align-items: center; gap: 0.5rem; padding: 0.35rem 2.75rem 0.35rem 0.6rem; min-height: 40px; border-radius: 10px; }
+.trab-tipos-sin .trab-tipo-cabeza { gap: 0.5rem; }
+.trab-tipos-sin .trab-tipo-icono, .trab-tipos-sin .trab-tipo-icono svg { width: 18px; height: 18px; }
+.trab-tipos-sin .trab-tipo-cifra { display: none; }
+.trab-tipos-sin .trab-tipo-ver strong { padding: 0; font-size: 0.875rem; font-weight: var(--peso-medio); white-space: nowrap; }
+.trab-tipos-sin .trab-tipo-nuevo { top: 50%; bottom: auto; right: 4px; transform: translateY(-50%); width: 32px; height: 32px; font-size: 1.1rem; border-color: transparent; background: transparent; }
+.trab-tipo { position: relative; min-width: 0; }
+.trab-tipo-ver {
+  display: flex; flex-direction: column; gap: 0.6rem; height: 100%; box-sizing: border-box; padding: 1rem 1rem 0.9rem;
+  border: 1px solid var(--color-borde); border-radius: 14px; background: var(--color-superficie); color: var(--color-texto); text-decoration: none;
+  transition: border-color 0.12s, background-color 0.12s;
+}
+.trab-tipo-ver:hover { border-color: var(--color-borde-fuerte); text-decoration: none; }
+.trab-tipo-ver:focus-visible { outline: 2px solid var(--color-accion); outline-offset: 2px; }
+.trab-tipo-cabeza { display: flex; justify-content: space-between; align-items: center; color: var(--color-suave); }
+.trab-tipo-icono { display: inline-flex; width: 24px; height: 24px; }
+.trab-tipo-cifra { font-size: 1.65rem; font-weight: var(--peso-fino); line-height: 1; color: var(--color-tinta); font-variant-numeric: tabular-nums; }
+.trab-tipo-ver strong { font-weight: var(--peso-titulo); color: var(--color-tinta); padding-right: 2.25rem; line-height: 1.3; }
+.trab-tipo.elegido .trab-tipo-ver { border-color: var(--color-accion); background: var(--color-accion-palido); }
+.trab-tipo.elegido .trab-tipo-cabeza { color: var(--color-accion); }
+.trab-tipo.sin-abiertos .trab-tipo-ver { opacity: 0.62; background: transparent; }
+.trab-tipo.sin-abiertos .trab-tipo-ver:hover { opacity: 0.9; }
+/* Abrir uno nuevo de ese tipo: botón propio, en la esquina; no compite con «Nuevo trabajo» (secundario). */
+.trab-tipo-nuevo {
+  position: absolute; right: 0.6rem; bottom: 0.6rem; display: inline-flex; align-items: center; justify-content: center;
+  width: 34px; height: 34px; border-radius: 10px; border: 1px solid var(--color-boton-secundario-borde); background: var(--color-superficie);
+  color: var(--color-accion); font-size: 1.25rem; font-weight: var(--peso-titulo); line-height: 1; text-decoration: none;
+}
+.trab-tipo-nuevo:hover { background: var(--color-accion-palido); border-color: var(--color-accion); text-decoration: none; }
+.trab-tipo-nuevo:focus-visible { outline: 2px solid var(--color-accion); outline-offset: 2px; }
+.trab-todos {
+  flex: none; display: inline-flex; align-items: center; min-height: 40px; padding: 0 1rem; border-radius: 10px;
+  border: 1px solid var(--color-borde); background: var(--color-superficie); color: var(--color-tinta); font-weight: var(--peso-titulo); text-decoration: none;
+}
+.trab-todos:hover { border-color: var(--color-borde-fuerte); text-decoration: none; }
+.trab-todos.elegido { border-color: var(--color-accion); background: var(--color-accion-palido); color: var(--color-accion-oscuro); }
+
+/* Pestañas en segmento, como en la maqueta. */
+.trab-barra-vista { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: var(--esp-3); }
+.trab-pestanas { display: inline-flex; gap: 4px; padding: 4px; background: var(--color-superficie); border: 1px solid var(--color-borde); border-radius: 12px; }
+.trab-pestanas button {
+  min-height: 36px; padding: 0 1rem; border: 0; border-radius: 8px; background: transparent; color: var(--color-texto);
+  font-size: 0.875rem; font-weight: var(--peso-normal); box-shadow: none;
+}
+.trab-pestanas button:hover { background: var(--color-fondo); color: var(--color-tinta); }
+.trab-pestanas button[aria-selected='true'] { background: var(--color-accion-palido); color: var(--color-accion-oscuro); font-weight: var(--peso-titulo); }
+.trabajos-pc .filtros { margin: 0; }
+
+/* La tabla, en su marco, sin desbordar la pantalla a 1440. */
+.trab-marco-tabla { overflow-x: auto; border: 1px solid var(--color-borde); border-radius: var(--radio-tarjeta); background: var(--color-superficie); }
+.trab-marco-tabla .lista { border: 0; border-radius: 0; margin: 0; }
+.trab-marco-tabla .lista th { background: #fafafa; }
+.trabajos-pc .trab-lista th, .trabajos-pc .trab-lista td { padding-left: 0.9rem; padding-right: 0.9rem; }
+.trabajos-pc .trab-equipos .trab-entrada { min-height: 36px; padding: 0 0.75rem; font-size: 0.875rem; white-space: nowrap; }
+.trabajos-pc .trab-lista td:first-child { white-space: normal; min-width: 10rem; }
+.trabajos-pc .trab-codigo { white-space: nowrap; }
+.trabajos-pc .trab-lista td:nth-child(5) { min-width: 9rem; }
+.trabajos-pc .trab-lista td:nth-child(5) button { white-space: nowrap; }
+.trabajos-pc .trab-lista td:nth-child(2) { min-width: 14rem; }
+.trabajos-pc .trab-equipos { min-width: 10rem; }
+.trabajos-pc .trab-lista .acciones-trabajo { min-width: 11rem; }
+.trab-parado { display: grid; gap: 0.1rem; white-space: nowrap; }
+.trab-parado strong { font-weight: var(--peso-titulo); color: var(--color-tinta); }
+@media (max-width: 720px) {
+  .trab-marco-tabla { border: 0; background: transparent; overflow: visible; }
+  .trab-parado { justify-items: end; }
+}

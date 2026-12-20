@@ -167,7 +167,7 @@ describe('Taller', () => {
     expect(within(trabajo(62)).getByRole('link', { name: 'Entregar trabajo 62' })).toHaveAttribute('href', '/trabajos/62/entrega')
     expect(within(trabajo(63)).getByRole('link', { name: 'Entregar trabajo 63' })).toHaveAttribute('href', '/trabajos/63/entrega')
     await userEvent.click(within(trabajo(63)).getByRole('link', { name: 'Entregar trabajo 63' }))
-    expect(await screen.findByRole('heading', { name: /trabajo 63/i })).toBeInTheDocument()   // ya en la pantalla de entrega
+    expect(await screen.findByRole('heading', { name: /T-00063/ })).toBeInTheDocument()   // ya en la pantalla de entrega
   })
 
   it('#238: con equipos recogidos, «Dar entrada en el taller» lleva a la pantalla del trabajo', async () => {
@@ -196,7 +196,7 @@ describe('Taller', () => {
     expect(within(trabajo(61)).queryByRole('link', { name: /Identificar equipos/ })).toBeNull()
     expect(within(trabajo(63)).queryByRole('link', { name: /Identificar equipos/ })).toBeNull()
     await userEvent.click(within(trabajo(62)).getByRole('link', { name: 'Identificar equipos trabajo 62' }))
-    expect(await screen.findByRole('heading', { name: /Trabajo 62/ })).toBeInTheDocument()
+    expect(await screen.findByRole('heading', { name: /T-00062/ })).toBeInTheDocument()
   })
 
   it('#237: administración también ve «Entregar»', async () => {
@@ -480,11 +480,13 @@ describe('Taller · trabajo sin plan (#403)', () => {
     for (const s of t.querySelectorAll('h2 span')) expect(s.textContent?.trim()).not.toBe('')  // ni un hueco donde iba el plan
   })
 
-  it('con plan, igual que antes: código del plan en el título, y cliente y centro debajo', async () => {
+  it('con plan: «T-xxxxx · Tipo» en el título, y debajo cliente y centro y el código del plan', async () => {
     montar({ tablas: conSinPlan() })
     const t = await screen.findByRole('article', { name: 'Trabajo 62' })
     expect(within(t).getByRole('heading', { level: 2 })).toHaveTextContent(/T-00062 · Mantenimiento$/)
-    expect(t).toHaveTextContent('9001-02-01 · Cliente ficticio 9001 · Centro ficticio 02')
+    // Repaso del móvil (21/12): cliente y centro en su línea y el plan en la siguiente (antes, todo en una).
+    expect(t.querySelector('.taller-lugar')).toHaveTextContent(/^Cliente ficticio 9001 · Centro ficticio 02$/)
+    expect(t.querySelector('.taller-plan')).toHaveTextContent(/^9001-02-01$/)
     expect(t).not.toHaveTextContent('Sin plan de mantenimiento')
   })
 

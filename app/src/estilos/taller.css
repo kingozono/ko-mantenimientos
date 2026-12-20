@@ -58,3 +58,68 @@
 .datos-trabajo-taller .dato strong { font-weight: 600; color: var(--color-tinta); }
 .datos-trabajo-taller .dato strong.alerta { color: var(--color-marca); }
 .fila-taller-pc .estado-fila-taller { display: inline-flex; align-items: center; gap: 0.5rem; }
+
+/* Repaso del móvil (21/12/2026; maquetas MovilTrabajos y MovilRuta del 20/12). Solo el marcado del móvil
+   (`.trabajo-taller-movil`, que no se pinta en PC) y por debajo de 1024 px: el PC queda como estaba.
+   Cada trabajo, tarjeta blanca con «T-xxxxx · Tipo» en negrita y la flecha a la derecha; cliente y centro debajo; estados
+   en pastilla. Cada equipo, su tarjeta: secundarios en dos columnas y «Terminado», el destacado, abajo y a lo ancho. */
+@media (max-width: 1023.98px) {
+  .taller .titulo-con-accion { align-items: flex-start; }
+  .taller .titulo-con-accion .seccion-titulo { margin-bottom: 0; }
+  .taller .titulo-con-accion > button { min-height: var(--toque); flex: none; }
+  .taller > p.suave:first-of-type { margin: 4px 0 10px; }
+  .taller > p.suave a { display: inline-flex; align-items: center; min-height: var(--toque); font-weight: var(--peso-titulo); text-decoration: none; }
+  /* Filtro por tipo: pastillas, no botones azules. */
+  .taller-filtros { gap: 8px; margin-bottom: 12px; }
+  .taller-filtros button {
+    min-height: var(--toque); padding: 0 14px; border-radius: 999px; font-size: 0.9375rem; font-weight: var(--peso-titulo);
+    background: var(--color-superficie); color: var(--color-texto); border: 1px solid var(--color-borde); box-shadow: none;
+  }
+  .taller-filtros button:hover { background: var(--color-fondo); color: var(--color-texto); }
+  .taller-filtros button[aria-pressed='true'] { background: var(--color-accion-palido); border-color: var(--color-accion); color: var(--color-accion-oscuro); }
+
+  .trabajo-taller-movil { margin: 0 0 12px; padding: 0 16px 16px; border-radius: var(--radio-tarjeta); overflow: hidden; }
+  .trabajo-taller-movil.abierto { border-color: var(--color-accion); }
+  .trabajo-taller-movil h2 { margin: 0 -16px; font-size: 1rem; }
+  .trabajo-taller-movil .cabecera-trabajo {
+    width: 100%; min-height: 56px; display: flex; align-items: center; gap: 10px; margin: 0; padding: 14px 16px 2px;
+    background: none; border: 0; border-radius: 0; box-shadow: none; color: var(--color-tinta); text-align: left;
+    font: inherit; font-size: 1.0625rem; font-weight: var(--peso-titulo); cursor: pointer;
+  }
+  .trabajo-taller-movil .cabecera-trabajo:hover { background: none; color: var(--color-tinta); }
+  .trabajo-taller-movil .cabecera-trabajo:focus-visible { outline: 3px solid var(--color-accion); outline-offset: -3px; }
+  .trabajo-taller-movil .taller-titulo { min-width: 0; overflow-wrap: anywhere; }
+  .trabajo-taller-movil .cabecera-trabajo .mono { font-family: inherit; font-variant-numeric: tabular-nums; }
+  .trabajo-taller-movil .chevron {
+    order: 2; margin-left: auto; flex: none; width: 32px; height: 32px; border-radius: 999px; display: grid; place-items: center;
+    background: var(--color-fondo); color: var(--color-suave); font-size: 0.875rem;
+  }
+  .trabajo-taller-movil .titulo-trabajo-taller > p.suave { margin: 0; display: flex; flex-direction: column; }
+  .trabajo-taller-movil .taller-lugar { color: var(--color-suave); font-size: 0.875rem; overflow-wrap: anywhere; }
+  .trabajo-taller-movil .taller-plan { color: var(--color-suave); font-size: 0.8125rem; }
+  .trabajo-taller-movil .resumen-taller { margin: 10px 0 0; gap: 6px; }
+  .trabajo-taller-movil .resumen-taller .insignia { white-space: normal; padding: 2px 10px; font-size: 0.8125rem; }
+  .trabajo-taller-movil > .botones { display: flex; flex-wrap: wrap; gap: 8px; margin: 12px 0 0; }
+  .trabajo-taller-movil > .botones > .boton { flex: 1 1 130px; min-height: var(--toque-grande); border-radius: 12px; justify-content: center;
+    text-align: center; white-space: normal; line-height: 1.2; font-weight: var(--peso-titulo); }
+  .trabajo-taller-movil > p.pequeno { margin: 10px 0 0; }
+
+  /* Equipos */
+  .trabajo-taller-movil .filas-taller { margin: 14px 0 0; gap: 10px; }
+  .trabajo-taller-movil .fila-taller { border-radius: 14px; padding: 12px; display: flex; flex-wrap: wrap; gap: 8px; }
+  .trabajo-taller-movil .fila-taller > * { flex: 1 1 100%; min-width: 0; margin: 0; }
+  .trabajo-taller-movil .fila-taller-cabeza { flex-wrap: nowrap; align-items: flex-start; gap: 10px; font-weight: var(--peso-titulo); color: var(--color-tinta); }
+  .trabajo-taller-movil .fila-taller-cabeza > span:first-child { min-width: 0; overflow-wrap: anywhere; }
+  .trabajo-taller-movil .fila-taller-cabeza .insignia { flex: none; }
+  .trabajo-taller-movil .fila-taller > .botones { display: contents; }
+  .trabajo-taller-movil .fila-taller button {
+    min-height: 48px; border-radius: 12px; white-space: normal; line-height: 1.2; padding: 0.35rem 0.75rem; font-weight: var(--peso-titulo);
+  }
+  .trabajo-taller-movil .fila-taller > .botones > button.secundario,
+  .trabajo-taller-movil .fila-taller > button.secundario { flex: 1 1 130px; order: 1; }
+  .trabajo-taller-movil .fila-taller > .botones > .boton-grande { flex: 1 1 100%; order: 2; min-height: 56px; font-size: 1.0625rem; }
+  .trabajo-taller-movil .fila-taller > .intervencion-equipo,
+  .trabajo-taller-movil .fila-taller > .form-taller { order: 3; }
+  .trabajo-taller-movil .form-taller .botones { display: flex; flex-wrap: wrap; gap: 8px; }
+  .trabajo-taller-movil .form-taller .botones button { flex: 1 1 130px; }
+}

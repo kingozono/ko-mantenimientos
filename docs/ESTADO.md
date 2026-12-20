@@ -2,11 +2,12 @@
 
 **Actualizado:** 16/12/2026 (00:10) · **Fase:** fase 2 · Piloto: primero el trabajo diario con planes; después, la app entera · Decisiones: `docs/DECISIONES.md` · Tablero: https://github.com/users/kingozono/projects/1
 
-## Cómo se trabaja (desde el 15/12)
+## Cómo se trabaja (desde el 20/12)
 
-- **Claude de trabajo** (chat «SAT-KO GLOBAL»): único lugar de trabajo; decide con administración, encarga, construye, integra y aplica.
+- **KO-SAT · DIRECTOR:** interlocutor principal de administración; coordina, encarga, integra y aplica con autorización. Único responsable autorizado de integración en cada momento.
+- **Especialistas por encargo:** KO-SAT · BD, KO-SAT · APP PC y KO-SAT · MÓVIL; no integran ni aplican. **Apoyos a demanda:** KO-SAT · EJECUCIÓN TÉCNICA, KO-SAT · DISEÑO Y UX y KO-SAT · AUDITORÍA BD.
 - **Proceso según riesgo:** pantallas y textos → pruebas en verde y vista previa; base de datos, permisos y producción → dictamen del revisor independiente, copia del día y «aprobado» de administración. Primero se decide, luego se encarga.
-- **Revisor independiente:** Claude personal. **Gemini:** pruebas. **Codex:** apoyo no vinculante. `CLAUDE.md` y `AGENTS.md`, al día con #474 y #481.
+- **Revisor independiente:** Claude personal; no contribuye al PR que dictamina y nunca es quien integra. **Gemini:** pruebas. **Codex:** apoyo no vinculante. `CLAUDE.md` y `AGENTS.md`, al día con #474 y #481.
 
 ## Hoy en `main` (16/12, hasta `f8b878d`)
 

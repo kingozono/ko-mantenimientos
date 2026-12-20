@@ -20,23 +20,23 @@ KO-MTO: app web de mantenimientos (Supabase + web en Cloudflare). Lee `docs/DECI
 - RLS activado en todas las tablas desde su creación.
 - Cada regla lleva pruebas pgTAP en `supabase/tests/`.
 
-## Flujo (desde el 12/12/2026, hasta nuevo aviso: Claude de trabajo implementa, integra y aplica)
+## Flujo (desde el 20/12/2026: el Director integra y aplica; los especialistas implementan por encargo)
 
-Reparto (administración, 15/12/2026): **Claude de trabajo** (chat «SAT-KO GLOBAL») implementa, integra y aplica, y revisa él mismo los PR que solo tocan pantallas y textos (paso 4, excepción); **Claude personal** es el revisor independiente de los PR que necesitan dictamen (con revisor alternativo si contribuyó al PR, paso 2); **Gemini** hace las pruebas en la app (vista previa). Dot (ChatGPT personal) deja de ser el revisor habitual. Codex sigue como revisor de apoyo no vinculante (`AGENTS.md`).
+Reparto (administración, 20/12/2026): **KO-SAT · DIRECTOR** coordina, integra y aplica, es el **único responsable autorizado de integración en cada momento**, y revisa él mismo los PR que solo tocan pantallas y textos (paso 4, excepción); **KO-SAT · BD**, **KO-SAT · APP PC** y **KO-SAT · MÓVIL** implementan por encargo y no integran ni aplican; **Claude personal** es el revisor independiente de los PR que necesitan dictamen (con revisor alternativo si contribuyó al PR, paso 2); **Gemini** hace las pruebas en la app (vista previa). Dot (ChatGPT personal) deja de ser el revisor habitual. Codex sigue como revisor de apoyo no vinculante (`AGENTS.md`).
 
-1. Encargo → comentario «lo coge Claude de trabajo» → rama → cambio + pruebas → PR (`Closes #n`).
+1. Encargo → comentario «lo coge <especialista>» → rama → cambio + pruebas → PR (`Closes #n`).
 2. Esperar Actions (`guardia-datos`, `pruebas-bd`, `pruebas-app`) y, con CI en verde, dejar un comentario aparte cuya primera línea sea `Listo para revisión independiente: <SHA completo>`; después, esperar el dictamen del revisor independiente sobre el **último commit**, publicado como `Dictamen sobre <SHA completo>: APROBABLE` o `NO APROBABLE`. Cuando un PR está listo, se deja en él el encargo, el SHA completo, las comprobaciones hechas y una «Guía de prueba para Gemini».
    - **Antes de pedirla:** repasar `docs/ANTES_DEL_DICTAMEN.md` (lista de comprobación; no añade reglas).
    - **Revisor habitual:** Claude personal (desde el 15/12/2026; antes, Dot).
    - **Revisor alternativo:** si Claude personal ha contribuido al PR (código, texto o una propuesta incorporada, más allá de señalar hallazgos), dictamina otra persona u otra sesión de IA que no haya contribuido a ese PR, designada por administración en el propio PR. Su dictamen, con el mismo formato y sobre el último commit, cuenta igual que el de Claude personal para integrar y para aplicar migraciones; ninguna otra condición cambia.
 3. Si hay P0/P1: corregir, responder al comentario, resolver la conversación y pedir de nuevo la revisión independiente del último commit. Máximo 3 vueltas; si persiste, decisión para administración en 5 líneas con las dos posturas.
-4. **Claude de trabajo integra** (squash) solo si se cumplen las cuatro condiciones:
+4. **El Director integra** (squash) solo si se cumplen las cuatro condiciones:
    - pruebas en verde;
-   - el revisor independiente que corresponde (Claude personal, o el alternativo si contribuyó al PR) publicó APROBABLE sobre el último commit, sin P0/P1;
+   - el revisor independiente que corresponde (Claude personal, o el alternativo si contribuyó al PR) publicó APROBABLE sobre el último commit, sin P0/P1; el revisor nunca puede ser quien integra;
    - todas las conversaciones resueltas;
    - para cualquier cambio sujeto a «aprobado», consta el permiso expreso de administración.
    - **Excepción (administración, 15/12/2026): pantallas y textos.** Un PR cuyos archivos están todos bajo `app/src/` o `docs/` se integra sin dictamen, **salvo** si toca `docs/DECISIONES.md`, `app/src/lib/cola/`, los archivos de claves, configuración, cliente de Supabase y sesión (`app/src/lib/clave*`, `config*`, `supabase*`, `sesion*`, con sus pruebas) o lo que decide qué ve y qué puede hacer cada perfil (`app/src/lib/soloLectura*`, `escritura*`, `seguimientoAcceso*`, `app/src/rutas/`, `app/src/App.tsx`, `app/src/main.tsx` y `app/src/componentes/Guardas.tsx`, con sus pruebas; ampliación del 15/12, #481); la lista exacta es la de `RUTAS_CON_DICTAMEN` en `.github/workflows/dictamen.yml`; con pruebas en verde y vista previa publicada; el estado `dictamen` lo da por bueno solo (`.github/workflows/dictamen.yml`). Si el último dictamen del PR fue NO APROBABLE, hace falta uno nuevo sobre el último commit. Todo lo demás (`supabase/`, `.github/`, `scripts/`, este archivo, `AGENTS.md`, `SECURITY.md`, dependencias y configuración de la app) sigue necesitando el dictamen.
-5. **Claude de trabajo aplica** cada migración en producción solo con las cuatro cosas: el PR integrado en `main`, el APROBABLE del revisor independiente que corresponde sobre el último commit, el «aprobado» expreso de administración para esa migración y la copia del día confirmada. Texto idéntico al de `main`. Después pasa el asesor de seguridad y anota el resultado en el encargo. La IA no usa `ko-mantenimientos-pruebas`.
+5. **El Director aplica** cada migración en producción solo con las cuatro cosas: el PR integrado en `main`, el APROBABLE del revisor independiente que corresponde sobre el último commit, el «aprobado» expreso de administración para esa migración y la copia del día confirmada. Texto idéntico al de `main`. Después pasa el asesor de seguridad y anota el resultado en el encargo. La IA no usa `ko-mantenimientos-pruebas`.
 6. **Gemini** prueba en la vista previa con la guía del PR (el simulador del técnico se retiró el 14/12, #376) y deja el resultado; no dice «validado».
 7. Cierra el encargo con: qué se hizo, qué se probó y dónde, y qué falta. `docs/ESTADO.md` al día.
 
@@ -47,6 +47,7 @@ Reparto (administración, 15/12/2026): **Claude de trabajo** (chat «SAT-KO GLOB
 - Cargar o tocar datos reales.
 - Cambios que relajen la seguridad: RLS, permisos, `SECURITY.md`, `AGENTS.md`, esta sección, `.github/workflows/`, `scripts/guardia_datos.sh`.
 - Servicios de pago, cambios de límites o permisos nuevos en cuentas.
+- Cambiar quién es el Director o quién está autorizado a integrar.
 
 Las pantallas (fase 2 en adelante) se integran igual, pero pasan a «Para probar (me toca)» y administración las prueba por tandas en la vista previa.
 

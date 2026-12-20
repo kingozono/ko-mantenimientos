@@ -132,22 +132,36 @@ jobs:
           #  · NO se filtra por el último commit aquí: eso lo hace SOBRE_HEAD. Así ULTIMO ve también los
           #    veredictos de commits anteriores.
           # INDEPENDENCIA (regla 5): ¿ha contribuido Codex a este PR? Ante la duda, sí.
+          # Cada consulta tiene TRES resultados: «sí», «no» tras una consulta completa y correcta, y «no se
+          # pudo comprobar». El tercero EXCLUYE su APROBABLE (P1 residual del revisor sobre 5292e2c): un
+          # fallo de la API no puede convertirse en independencia acreditada. Las consultas van fuera de
+          # `if` y con su resultado guardado aparte, porque `set -e` no detiene un fallo dentro de una
+          # sustitución en una condición.
           CODEX_EXCLUIDO=""
           if [ "${RAMA#codex/}" != "$RAMA" ]; then CODEX_EXCLUIDO="rama codex/"; fi
-          if [ -z "$CODEX_EXCLUIDO" ] && [ "$(gh api "repos/$REPO/issues/$PR/labels" -q "[.[].name] | index(\"$ETIQUETA_CODEX_CONTRIBUYO\") != null")" = "true" ]; then
-            CODEX_EXCLUIDO="etiqueta $ETIQUETA_CODEX_CONTRIBUYO"
+          if [ -z "$CODEX_EXCLUIDO" ]; then
+            # Lista COMPLETA de etiquetas (todas las páginas). Los nombres solo pasan por jq.
+            ETIQUETAS=$(gh api --paginate "repos/$REPO/issues/$PR/labels?per_page=100" -q '.[].name') && ETIQUETAS_OK=si || ETIQUETAS_OK=no
+            if [ "$ETIQUETAS_OK" != "si" ]; then
+              CODEX_EXCLUIDO="no se pudieron leer las etiquetas"
+            elif [ "$(printf '%s\n' "$ETIQUETAS" | jq -R -s -r --arg e "$ETIQUETA_CODEX_CONTRIBUYO" 'split("\n") | index($e) != null')" = "true" ]; then
+              CODEX_EXCLUIDO="etiqueta $ETIQUETA_CODEX_CONTRIBUYO"
+            fi
           fi
           if [ -z "$CODEX_EXCLUIDO" ]; then
-            NCOMMITS=$(gh api "repos/$REPO/pulls/$PR" -q .commits)
+            NCOMMITS=$(gh api "repos/$REPO/pulls/$PR" -q .commits) && NCOMMITS_OK=si || NCOMMITS_OK=no
             # Los mensajes y correos de los commits son datos no fiables: solo pasan por jq.
-            AUTORIA=$(gh api --paginate "repos/$REPO/pulls/$PR/commits?per_page=100" \
-                -q '.[] | {l: [(.author.login // ""), (.committer.login // ""), (.commit.author.email // ""), (.commit.committer.email // "")], m: (.commit.message // "")}' \
-              | jq -s -r --argjson n "$NCOMMITS" '
+            COMMITS=$(gh api --paginate "repos/$REPO/pulls/$PR/commits?per_page=100" \
+                -q '.[] | {l: [(.author.login // ""), (.committer.login // ""), (.commit.author.email // ""), (.commit.committer.email // "")], m: (.commit.message // "")}') && COMMITS_OK=si || COMMITS_OK=no
+            if [ "$NCOMMITS_OK" != "si" ] || [ "$COMMITS_OK" != "si" ] || ! [[ "$NCOMMITS" =~ ^[0-9]+$ ]]; then
+              CODEX_EXCLUIDO="no se pudieron leer los commits"
+            else
+              CODEX_EXCLUIDO=$(printf '%s\n' "$COMMITS" | jq -s -r --argjson n "$NCOMMITS" '
                   if length != $n then "no se pudo leer la lista entera de commits"
                   elif any(.[]; (.l | map(ascii_downcase) | any(test("codex")))
                                 or (.m | test("(?im)^co-authored-by:.*codex"))) then "commit de Codex en el PR"
-                  else "" end')
-            CODEX_EXCLUIDO="$AUTORIA"
+                  else "" end') || CODEX_EXCLUIDO="no se pudieron analizar los commits"
+            fi
           fi
           [ -n "$CODEX_EXCLUIDO" ] && echo "Codex no dictamina a favor en este PR: $CODEX_EXCLUIDO"
 

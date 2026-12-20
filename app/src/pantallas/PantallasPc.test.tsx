@@ -160,8 +160,11 @@ describe('Batería de pantallas del PC (datos 9001, con trabajos sin plan)', () 
       expect(contenido()).toHaveTextContent('Sin plan de mantenimiento · trabajo 95')
       sinHuecos()
     } else {
-      expect(within(await screen.findByRole('article', { name: 'Trabajo 66' })).getByRole('heading', { level: 2 }))
-        .toHaveTextContent('Sin plan de mantenimiento · trabajo 66')
+      // Encargo 2 · Taller PC: el título es el código del trabajo y la línea de debajo dice que no tiene plan.
+      const t66 = await screen.findByRole('article', { name: 'Trabajo 66' })
+      expect(within(t66).getByRole('heading', { level: 2 })).toHaveTextContent('T-00066')
+      expect(t66).toHaveTextContent('Sin plan de mantenimiento')
+      expect(t66).not.toHaveTextContent(/null|undefined/)
     }
     cleanup()
     for (const pestana of ['recibidos', 'entregados']) {

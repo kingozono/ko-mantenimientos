@@ -9,7 +9,7 @@ import { Insignia } from '../componentes/ui/Piezas'
 import { hoyEnEspana } from '../lib/fechas'
 import { nombreTipo } from '../lib/tiposTrabajo'
 import { cuandoRelativo, diaCorto, diaValido, leerFechasTablero, type FechasTablero, type TrabajoTablero } from '../lib/fechasTrabajo'
-import type { FilaEquipo } from '../lib/paneles'
+import { terminadoEnTaller, type FilaEquipo } from '../lib/paneles'
 import { TEXTO_SIN_PLAN, compararPlan } from '../lib/vencimientos'
 
 export type Columna = 'previsto' | 'camino' | 'taller' | 'entregar'
@@ -20,12 +20,12 @@ export const COLUMNAS: { clave: Columna; titulo: string; ayuda: string }[] = [
   { clave: 'entregar', titulo: 'En el taller, listos para entregar', ayuda: 'Terminado en el taller, falta llevarlo al cliente' },
 ]
 
-export function columnaDe(f: Pick<FilaEquipo, 'situacion' | 'donde_se_hace'>): Columna | null {
+export function columnaDe(f: Pick<FilaEquipo, 'situacion' | 'donde_se_hace' | 'custodia_taller'>): Columna | null {
   switch (f.situacion) {
     case 'EN_CLIENTE': return 'previsto'
     case 'RECOGIDO': return 'camino'
     case 'EN_TALLER': case 'PARCIAL': return 'taller'
-    case 'TERMINADO': return f.donde_se_hace === 'TALLER' ? 'entregar' : null
+    case 'TERMINADO': return terminadoEnTaller(f) ? 'entregar' : null   // BD-16: también del centro recibido en el taller
     default: return null
   }
 }

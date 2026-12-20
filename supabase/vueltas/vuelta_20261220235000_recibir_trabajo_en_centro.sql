@@ -12,12 +12,15 @@
 do $$
 declare v_n integer;
 begin
+  -- P1-2 del dictamen del 20/12 sobre #554: también se niega con equipos de un trabajo del centro que están en el taller o de camino
+  -- (EN_TALLER, RECOGIDO), con o sin marca: con las funciones repuestas, al terminarlos dejarían de contar como «por entregar» y se
+  -- perderían. La custodia pendiente se resuelve antes (entregar o cerrar), nunca después.
   select count(*) into v_n
     from public.trabajo_equipos te join public.trabajos t on t.id = te.trabajo_id
-   where te.recibido_en is not null and not te.anulado and te.situacion in ('TERMINADO', 'PARCIAL')
-     and t.estado = 'ABIERTO' and t.donde_se_hace = 'CENTRO';
+   where not te.anulado and t.estado = 'ABIERTO' and t.donde_se_hace = 'CENTRO'
+     and ((te.recibido_en is not null and te.situacion <> 'ENTREGADO') or te.situacion in ('RECOGIDO', 'EN_TALLER'));
   if v_n > 0 then
-    raise exception 'No se puede volver atrás: % filas de equipos terminadas o parciales en trabajos del centro abiertos dependen de recibido_en. Entrégalas (fn_trabajo_entregar) o cierra esos trabajos y repite.', v_n;
+    raise exception 'No se puede volver atrás: % filas de equipos de trabajos del centro abiertos siguen bajo custodia del taller (de camino, en el taller o terminadas sin entregar). Entrégalas (fn_trabajo_entregar) o cierra esos trabajos y repite.', v_n;
   end if;
 end $$;
 

@@ -75,6 +75,9 @@ export type FilaEquipo = {
   trabajo_visible: boolean
   trabajo_tipo: string | null
   donde_se_hace: 'TALLER' | 'CENTRO' | null
+  /** BD-16 (P1-1 del dictamen del 20/12 sobre #554): terminado en un trabajo del CENTRO pero recibido en el taller y aún sin entregar.
+   *  Sigue bajo nuestra custodia: se ve en el taller y se puede entregar. Lo rellena leerEquipos; sin la columna en la base, no se marca. */
+  custodia_taller?: boolean
   tecnico_id: string | null
   /**
    * #403 (D09): null si el equipo está en un trabajo sin plan (una reparación sin plan no hereda el plan del equipo).
@@ -107,8 +110,45 @@ export function leerEquipos(cliente: SupabaseClient): Promise<FilaEquipo[]> {
       const d = f.situacion === 'TERMINADO' ? desdeCuando(f, hoy) : null
       return d ? { ...f, dias_en_situacion: d.dias } : f
     })
-  })
+  }).then((filas) => marcarCustodiaTaller(cliente, filas))
 }
+
+/** Lee las filas TERMINADAS de esos trabajos que llevan la marca recibido_en (BD-16). Sin la columna en la base (migración aún sin
+ *  aplicar) devuelve null: la pantalla se comporta como antes. Cualquier otro error se lanza (se ve, no se esconde). */
+export async function terminadasEnCustodia(cliente: SupabaseClient, trabajoIds: number[]):
+  Promise<{ id: number; trabajo_id: number; equipo_id: number | null }[] | null> {
+  const ids = [...new Set(trabajoIds)]
+  const salida: { id: number; trabajo_id: number; equipo_id: number | null }[] = []
+  for (let i = 0; i < ids.length; i += 200) {
+    const r = await cliente.from('trabajo_equipos').select('id, trabajo_id, equipo_id, situacion, anulado, recibido_en')
+      .in('trabajo_id', ids.slice(i, i + 200)).eq('situacion', 'TERMINADO').eq('anulado', false)
+    if (r.error) {
+      if (r.error.code === '42703' || /recibido_en/.test(r.error.message ?? '')) return null
+      throw new Error(r.error.message)
+    }
+    for (const x of (r.data ?? []) as { id: number; trabajo_id: number; equipo_id: number | null; recibido_en?: string | null }[]) {
+      if (x.recibido_en) salida.push({ id: Number(x.id), trabajo_id: Number(x.trabajo_id), equipo_id: x.equipo_id == null ? null : Number(x.equipo_id) })
+    }
+  }
+  return salida
+}
+
+/** Marca custodia_taller en las filas TERMINADAS de trabajos del CENTRO que se recibieron en el taller (P1-1 del dictamen sobre #554). */
+export async function marcarCustodiaTaller(cliente: SupabaseClient, filas: FilaEquipo[]): Promise<FilaEquipo[]> {
+  const candidatas = filas.filter((f) => f.situacion === 'TERMINADO' && f.donde_se_hace === 'CENTRO' && f.trabajo_visible && f.trabajo_id != null)
+  if (candidatas.length === 0) return filas
+  const marcadas = await terminadasEnCustodia(cliente, candidatas.map((f) => Number(f.trabajo_id)))
+  if (!marcadas || marcadas.length === 0) return filas
+  const porFila = new Set(marcadas.map((m) => m.id))
+  const porEquipo = new Set(marcadas.filter((m) => m.equipo_id != null).map((m) => `${m.trabajo_id}:${m.equipo_id}`))
+  return filas.map((f) => candidatas.includes(f)
+    && ((f.fila_id != null && porFila.has(Number(f.fila_id))) || (f.equipo_id != null && porEquipo.has(`${f.trabajo_id}:${f.equipo_id}`)))
+    ? { ...f, custodia_taller: true } : f)
+}
+
+/** ¿El equipo terminado sigue en el taller, por entregar? Trabajo del taller, o del centro con la marca de custodia (BD-16). */
+export const terminadoEnTaller = (f: Pick<FilaEquipo, 'situacion' | 'donde_se_hace' | 'custodia_taller'>) =>
+  f.situacion === 'TERMINADO' && (f.donde_se_hace === 'TALLER' || !!f.custodia_taller)
 
 /** Dónde está, dicho para la oficina. Sin acceso al trabajo, solo «En el taller» o «En el cliente». */
 /**
@@ -125,14 +165,14 @@ export function desdeCuando(f: Pick<FilaEquipo, 'situacion' | 'terminado_en' | '
   return { dias: Math.max(0, Math.round((ms(hoy) - ms(fecha)) / 86400000)), fecha }
 }
 
-export function textoDonde(f: Pick<FilaEquipo, 'situacion' | 'donde_se_hace' | 'trabajo_visible'>): string {
+export function textoDonde(f: Pick<FilaEquipo, 'situacion' | 'donde_se_hace' | 'trabajo_visible' | 'custodia_taller'>): string {
   if (!f.trabajo_visible) return f.situacion === 'EN_CLIENTE' ? 'En el cliente' : 'En el taller'
   switch (f.situacion) {
     case 'EN_CLIENTE': return 'En el cliente'
     case 'RECOGIDO': return 'Recogido, de camino al taller'
     case 'EN_TALLER': return 'En el taller'
     case 'PARCIAL': return 'En el taller, a medias'
-    case 'TERMINADO': return f.donde_se_hace === 'CENTRO' ? 'Mantenido en el centro' : 'Terminado en el taller, por entregar'
+    case 'TERMINADO': return f.donde_se_hace === 'CENTRO' && !f.custodia_taller ? 'Mantenido en el centro' : 'Terminado en el taller, por entregar'
     case 'ENTREGADO': return 'Entregado'
   }
 }
@@ -161,7 +201,7 @@ export function filtrarEquipos(filas: FilaEquipo[], f: FiltroEquipos, busquedaPc
       || (compacta.length >= 3 && serieCompacta(x.numero_serie).includes(compacta))
   return filas.filter((x) =>
     (!f.situacion || (f.situacion === POR_ENTREGAR
-      ? x.trabajo_visible && x.situacion === 'TERMINADO' && x.donde_se_hace === 'TALLER'
+      ? x.trabajo_visible && terminadoEnTaller(x)
       : x.situacion === f.situacion)) &&
     (!f.tipo || (x.trabajo_visible && x.trabajo_tipo === f.tipo)) &&
     (!f.sinTecnico || (x.trabajo_visible && x.trabajo_id != null && x.tecnico_id == null)) &&
@@ -176,7 +216,7 @@ export function filtrarEquipos(filas: FilaEquipo[], f: FiltroEquipos, busquedaPc
  * Dentro de cada situación, por prioridad y plan.
  */
 export function pesoSituacion(x: Pick<FilaEquipo, 'situacion' | 'donde_se_hace'>): number {
-  if (x.situacion === 'TERMINADO') return x.donde_se_hace === 'TALLER' ? 4 : 5
+  if (x.situacion === 'TERMINADO') return terminadoEnTaller(x) ? 4 : 5
   const peso: Record<Exclude<Situacion, 'TERMINADO'>, number> = { EN_CLIENTE: 0, RECOGIDO: 1, EN_TALLER: 2, PARCIAL: 3, ENTREGADO: 6 }
   return peso[x.situacion]
 }

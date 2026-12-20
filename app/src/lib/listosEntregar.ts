@@ -6,6 +6,7 @@
 import type { SupabaseClient } from '@supabase/supabase-js'
 import { codigoTrabajo } from './trabajoCodigo'
 import type { EquiposDelTrabajo } from './trabajoEquipos'
+import { terminadasEnCustodia } from './paneles'
 
 export type ListoEntregar = { trabajo_id: number; plan_id: string | null; tipo: string; terminados: number; cliente: string | null; centro: string | null }
 
@@ -26,7 +27,10 @@ export async function leerListosEntregar(cliente: SupabaseClient): Promise<Listo
     .in('id', filas.map((f) => f.trabajo_id))
   if (t.error) throw new Error(t.error.message)
   const porId = new Map(((t.data ?? []) as Trabajo[]).map((x) => [Number(x.id), x]))
-  return filas.filter((f) => porId.get(Number(f.trabajo_id))?.donde_se_hace === 'TALLER')
+  // BD-16 (P1-1 del dictamen sobre #554): un trabajo del CENTRO cuenta si tiene equipos terminados que siguen en el taller.
+  const delCentro = filas.filter((f) => porId.get(Number(f.trabajo_id))?.donde_se_hace === 'CENTRO').map((f) => Number(f.trabajo_id))
+  const enTaller = new Set(delCentro.length ? ((await terminadasEnCustodia(cliente, delCentro)) ?? []).map((m) => m.trabajo_id) : [])
+  return filas.filter((f) => porId.get(Number(f.trabajo_id))?.donde_se_hace === 'TALLER' || enTaller.has(Number(f.trabajo_id)))
     .map((f) => {
       const c = porId.get(Number(f.trabajo_id))?.planes?.centros
       return { trabajo_id: Number(f.trabajo_id), plan_id: f.plan_id, tipo: f.tipo, terminados: Number(f.terminados),
@@ -37,8 +41,10 @@ export async function leerListosEntregar(cliente: SupabaseClient): Promise<Listo
 
 /** En la ficha: ¿está listo para entregar? Taller, abierto, algo terminado y nada pendiente salvo entregar. */
 export function esListoParaEntregar(e: EquiposDelTrabajo | undefined, t: { estado: string; donde_se_hace: string }): boolean {
-  if (!e || t.estado !== 'ABIERTO' || t.donde_se_hace !== 'TALLER') return false
-  return e.terminados > 0 && e.enCliente === 0 && e.recogidos === 0 && e.enTaller === 0 && e.aMedias === 0
+  if (!e || t.estado !== 'ABIERTO') return false
+  // BD-16: en un trabajo del centro, solo cuenta lo terminado que sigue en el taller (lo mantenido en el cliente no se entrega).
+  const terminados = t.donde_se_hace === 'TALLER' ? e.terminados : t.donde_se_hace === 'CENTRO' ? (e.terminadosEnTaller ?? 0) : 0
+  return terminados > 0 && e.enCliente === 0 && e.recogidos === 0 && e.enTaller === 0 && e.aMedias === 0
 }
 
 /**

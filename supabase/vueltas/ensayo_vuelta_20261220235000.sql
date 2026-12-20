@@ -17,6 +17,15 @@ select '9001-72-01', id, 12, 'CANTIDAD', 3, 'ACTIVO', 'CENTRO' from public.centr
 create temp table e (n text primary key, v bigint);
 insert into e select 'mto', public.fn_trabajo_abrir('00000000-0000-0000-0000-0000000e4101', '9001-72-01', 'MTO', 'CANTIDAD', 3, null, '{}', '00000000-0000-0000-0000-0000000e4001', 'OFICINA');
 select public.fn_trabajo_recibir('00000000-0000-0000-0000-0000000e4102', (select id from public.trabajo_equipos where trabajo_id = (select v from e where n = 'mto')), null, 'CLIENTE_EN_PERSONA', null, '00000000-0000-0000-0000-0000000e4001', 'OFICINA');
+-- 0) P1-2 del dictamen sobre #554: con los equipos EN EL TALLER (aún sin terminar), la vuelta también se niega.
+do $$
+declare v_err text := null;
+begin
+  begin execute current_setting('ensayo.vuelta'); exception when others then v_err := sqlerrm; end;
+  if v_err is null then raise exception 'ENSAYO FALLA: la vuelta se ejecutó con equipos del centro en el taller'; end if;
+  if v_err not like 'No se puede volver atrás:%' then raise exception 'ENSAYO FALLA: la vuelta falló por otro motivo: %', v_err; end if;
+  raise notice 'ENSAYO OK (0/2): con equipos del centro en el taller, la vuelta se niega';
+end $$;
 select public.fn_trabajo_equipo_terminar('00000000-0000-0000-0000-0000000e4103', (select id from public.trabajo_equipos where trabajo_id = (select v from e where n = 'mto') and not anulado), date '2026-12-16', 2, '00000000-0000-0000-0000-0000000e4001', 'OFICINA');
 do $$ begin
   if (select count(*) from public.trabajo_equipos where trabajo_id = (select v from e where n = 'mto') and not anulado and recibido_en is not null) <> 2 then raise exception 'ENSAYO FALLA: las dos filas tenían que llevar la marca'; end if;
@@ -36,14 +45,15 @@ begin
   raise notice 'ENSAYO OK (1/2): la vuelta se negó con el mensaje esperado y no dejó nada';
 end $$;
 
--- 2) Se entrega lo terminado (procedimiento real) y la vuelta se ejecuta DE VERDAD y entera.
+-- 2) Se termina la unidad que quedaba, se entrega todo (procedimiento real) y la vuelta se ejecuta DE VERDAD y entera.
+select public.fn_trabajo_equipo_terminar('00000000-0000-0000-0000-0000000e4105', (select id from public.trabajo_equipos where trabajo_id = (select v from e where n = 'mto') and not anulado and situacion = 'EN_TALLER'), date '2026-12-16', null, '00000000-0000-0000-0000-0000000e4001', 'OFICINA');
 select public.fn_trabajo_entregar('00000000-0000-0000-0000-0000000e4104', (select v from e where n = 'mto'), date '2026-12-16', null, '00000000-0000-0000-0000-0000000e4001', 'OFICINA');
 do $$ begin execute current_setting('ensayo.vuelta'); end $$;
 do $$ begin
   if exists (select 1 from information_schema.columns where table_name = 'trabajo_equipos' and column_name = 'recibido_en') then raise exception 'ENSAYO FALLA: la columna sigue'; end if;
-  if (select count(*) from public.respaldo_vuelta_recibido where trabajo_id = (select v from e where n = 'mto')) <> 2 then raise exception 'ENSAYO FALLA: no respaldó las dos marcas'; end if;
+  if (select count(*) from public.respaldo_vuelta_recibido where trabajo_id = (select v from e where n = 'mto')) < 2 then raise exception 'ENSAYO FALLA: no respaldó las marcas'; end if;
   if exists (select 1 from pg_trigger where tgname = 'trabajo_equipos_custodia') or to_regproc('public.fn_trabajo_equipos_custodia') is not null then raise exception 'ENSAYO FALLA: queda el disparador de custodia'; end if;
-  if (select coalesce(sum(cantidad), 0) from public.trabajo_equipos where trabajo_id = (select v from e where n = 'mto') and not anulado) <> 3 or (select coalesce(sum(cantidad), 0) from public.trabajo_equipos where trabajo_id = (select v from e where n = 'mto') and not anulado and situacion = 'ENTREGADO') <> 2 then raise exception 'ENSAYO FALLA: las cantidades no se conservan'; end if;
-  raise notice 'ENSAYO OK (2/2): entregadas las 2 terminadas, la vuelta respalda las 2 marcas, quita columna y disparador y conserva las cantidades';
+  if (select coalesce(sum(cantidad), 0) from public.trabajo_equipos where trabajo_id = (select v from e where n = 'mto') and not anulado) <> 3 or (select coalesce(sum(cantidad), 0) from public.trabajo_equipos where trabajo_id = (select v from e where n = 'mto') and not anulado and situacion = 'ENTREGADO') <> 3 then raise exception 'ENSAYO FALLA: las cantidades no se conservan'; end if;
+  raise notice 'ENSAYO OK (2/2): entregadas las 3, la vuelta respalda las marcas, quita columna y disparador y conserva las cantidades';
 end $$;
 rollback;

@@ -50,7 +50,7 @@ export function FichaTrabajo({ cliente }: { cliente: SupabaseClient }) {
   const { trabajo: t, equipos, eventos } = carga.ficha
   const est = ESTADO[t.estado] ?? { texto: t.estado, tono: 'neutra' as const }
   const abierto = t.estado === 'ABIERTO'
-  const acciones = accionesFicha(t, rol)
+  const acciones = accionesFicha(t, rol, equipos?.terminadosEnTaller ?? 0)
   return (
     <section className="ficha-trabajo">
       {volver}

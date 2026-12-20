@@ -1,49 +1,75 @@
--- F-19 · La procedencia se hereda por la cadena origen_fila (18/12/2026). Solo datos ficticios (cliente 9001).
+-- F-19 · La procedencia se hereda por la cadena origen_fila. Solo datos ficticios (cliente 9001).
 --
 -- Al identificar un equipo, un disparador parte el bloque: nace una línea nueva que apunta a la que
 -- la originó. La recogida se queda en la línea DE ORIGEN. Antes de este cambio, la línea nueva no la
--- acreditaba ninguna salida y al cerrarla no entraba ningún equipo al taller.
+-- acreditaba ninguna salida, y al cerrarla esas líneas no entraban al taller.
+--
+-- Todo el escenario se construye con identificadores capturados al crearlo: ninguna comprobación
+-- mira tablas enteras ni elige filas por su posición global, para que el seed autorizado y otros
+-- escenarios sintéticos no puedan cambiar lo que esta prueba comprueba.
 begin;
 create extension if not exists pgtap with schema extensions;
-select plan(12);
+select plan(13);
 
 -- Si la cadena entrara en bucle, la prueba colgaría. Con tope, falla en seguida y se ve.
 set local statement_timeout = '15s';
 
--- ===================== Datos ficticios =====================
+-- ===================== Identificadores del escenario =====================
+create temp table ids (clave text primary key, valor bigint);
+grant all on ids to public;
+
 insert into auth.users (id) values
   ('00000000-0000-0000-0000-0000000089a1'), ('00000000-0000-0000-0000-0000000089a2');
 insert into public.usuarios (id, nombre, rol, activo) values
   ('00000000-0000-0000-0000-0000000089a1', 'Tecnico ficticio uno', 'tecnico', true),
   ('00000000-0000-0000-0000-0000000089a2', 'Tecnico ficticio dos', 'tecnico', true);
-insert into public.clientes (codigo_erp, nombre) values ('9001', 'Cliente ficticio');
-insert into public.centros (cliente_id, numero, nombre) select id, '89', 'Centro ficticio 89' from public.clientes;
+
+with nuevo as (
+  insert into public.clientes (codigo_erp, nombre) values ('9001', 'Cliente ficticio') returning id)
+insert into ids (clave, valor) select 'cliente', id from nuevo;
+
+with nuevo as (
+  insert into public.centros (cliente_id, numero, nombre)
+  select valor, '89', 'Centro ficticio 89' from ids where clave = 'cliente' returning id)
+insert into ids (clave, valor) select 'centro', id from nuevo;
+
 insert into public.planes (id, centro_id, periodicidad_meses, nivel_detalle, situacion)
-select '9001-89-01', id, 12, 'SIN_CANTIDAD', 'ACTIVO' from public.centros where numero = '89';
+select '9001-89-01', valor, 12, 'SIN_CANTIDAD', 'ACTIVO' from ids where clave = 'centro';
 
 -- Dos salidas del mismo día, cada una con su técnico: sirven para comprobar que la herencia no
--- cruza de una salida a otra.
-insert into public.salidas (fecha, estado, tecnico_id) values
-  (date '2026-12-18', 'CONFIRMADA', '00000000-0000-0000-0000-0000000089a1'),
-  (date '2026-12-18', 'CONFIRMADA', '00000000-0000-0000-0000-0000000089a2');
+-- cruza de una salida a otra. Se capturan sus identificadores: no se eligen por orden global.
+with nueva as (
+  insert into public.salidas (fecha, estado, tecnico_id)
+  values (date '2026-03-02', 'CONFIRMADA', '00000000-0000-0000-0000-0000000089a1') returning id)
+insert into ids (clave, valor) select 'salida1', id from nueva;
 
-insert into public.trabajos (plan_id, tipo, estado, donde_se_hace, centro_id)
-select '9001-89-01', 'MANTENIMIENTO', 'ABIERTO', 'TALLER', id from public.centros where numero = '89';
+with nueva as (
+  insert into public.salidas (fecha, estado, tecnico_id)
+  values (date '2026-03-02', 'CONFIRMADA', '00000000-0000-0000-0000-0000000089a2') returning id)
+insert into ids (clave, valor) select 'salida2', id from nueva;
 
--- Nueve líneas del mismo trabajo. Se encadenan a mano para probar la función sola, sin depender de
--- todo el camino de identificar.
-insert into public.trabajo_equipos (trabajo_id, cantidad, situacion)
-select t.id, 1, 'RECOGIDO' from public.trabajos t, generate_series(1, 9);
+with nuevo as (
+  insert into public.trabajos (plan_id, tipo, estado, donde_se_hace, centro_id)
+  select '9001-89-01', 'MANTENIMIENTO', 'ABIERTO', 'TALLER', valor from ids where clave = 'centro'
+  returning id)
+insert into ids (clave, valor) select 'trabajo', id from nuevo;
 
+-- ===================== Las nueve líneas del escenario corto =====================
+-- Se encadenan a mano para probar la función sola, sin depender de todo el camino de identificar.
 create temp table f (n int primary key, id bigint);
 grant all on f to public;
-insert into f (n, id) select row_number() over (order by id), id from public.trabajo_equipos;
+
+with nuevas as (
+  insert into public.trabajo_equipos (trabajo_id, cantidad, situacion)
+  select i.valor, 1, 'RECOGIDO' from ids i, generate_series(1, 9) where i.clave = 'trabajo'
+  returning id)
+insert into f (n, id) select row_number() over (order by id), id from nuevas;
 
 -- Los parámetros llevan prefijo: con el mismo nombre que la columna, «where f.n = n» se lee como
 -- «f.n = f.n» y devuelve siempre la primera fila.
 create function pg_temp.fila(p_n int) returns bigint language sql as $$ select id from f where f.n = p_n $$;
 create function pg_temp.salida(p_n int) returns bigint language sql as $$
-  select id from public.salidas order by id limit 1 offset (p_n - 1) $$;
+  select valor from ids where ids.clave = 'salida' || p_n $$;
 -- ¿Acredita esta salida esta línea?
 create function pg_temp.acredita(p_salida int, p_fila int) returns boolean language sql as $$
   select public.fn_recogida_fila_de_salida(pg_temp.salida(p_salida), pg_temp.fila(p_fila)) $$;
@@ -56,16 +82,39 @@ update public.trabajo_equipos set origen_fila = pg_temp.fila(4) where id = pg_te
 update public.trabajo_equipos set origen_fila = pg_temp.fila(7) where id = pg_temp.fila(6);
 update public.trabajo_equipos set origen_fila = pg_temp.fila(6) where id = pg_temp.fila(7);
 
--- Recogidas registradas. La 1 es la buena: mismo día que la salida y firmada por su técnico.
--- La 8 lleva otra fecha y la 9 otro autor: ninguna de las dos acredita.
+-- ===================== Una cadena larga, de 59 saltos =====================
+-- Comprueba que la función recorre la cadena ENTERA. Con un tope de saltos, la última línea perdería
+-- su procedencia en silencio y volvería el defecto que esta migración corrige. Nada en el esquema
+-- impide una cadena así: no hay ninguna restricción sobre la longitud de origen_fila.
+create temp table g (n int primary key, id bigint);
+grant all on g to public;
+
+with nuevas as (
+  insert into public.trabajo_equipos (trabajo_id, cantidad, situacion)
+  select i.valor, 1, 'RECOGIDO' from ids i, generate_series(1, 60) where i.clave = 'trabajo'
+  returning id)
+insert into g (n, id) select row_number() over (order by id), id from nuevas;
+
+update public.trabajo_equipos te
+   set origen_fila = ant.id
+  from g actual join g ant on ant.n = actual.n - 1
+ where te.id = actual.id;
+
+create function pg_temp.larga(p_n int) returns bigint language sql as $$ select id from g where g.n = p_n $$;
+
+-- ===================== Recogidas registradas =====================
+-- La 1 es la buena: mismo día que la salida y firmada por su técnico. La 8 lleva otra fecha y la 9
+-- otro autor: ninguna de las dos acredita. La cuarta acredita el primer eslabón de la cadena larga.
 insert into public.eventos (clave_operacion, tipo, tabla, registro_id, datos, origen, autor)
-select ('00000000-0000-0000-0000-00000089000' || v.k)::uuid, 'trabajo_recoger', 'trabajos', t.id::text,
-       jsonb_build_object('fecha', v.fecha, 'equipos', jsonb_build_array(jsonb_build_object('fila', pg_temp.fila(v.fila)))),
+select ('00000000-0000-0000-0000-00000089000' || v.k)::uuid, 'trabajo_recoger', 'trabajos', i.valor::text,
+       jsonb_build_object('fecha', v.fecha, 'equipos', jsonb_build_array(jsonb_build_object('fila', v.fila))),
        'MOVIL', v.autor::uuid
-  from public.trabajos t,
-       (values (1, 1, '2026-12-18', '00000000-0000-0000-0000-0000000089a1'),
-               (2, 8, '2026-12-17', '00000000-0000-0000-0000-0000000089a1'),
-               (3, 9, '2026-12-18', '00000000-0000-0000-0000-0000000089a2')) v(k, fila, fecha, autor);
+  from ids i,
+       (values (1, pg_temp.fila(1), '2026-03-02', '00000000-0000-0000-0000-0000000089a1'),
+               (2, pg_temp.fila(8), '2026-03-01', '00000000-0000-0000-0000-0000000089a1'),
+               (3, pg_temp.fila(9), '2026-03-02', '00000000-0000-0000-0000-0000000089a2'),
+               (4, pg_temp.larga(1), '2026-03-02', '00000000-0000-0000-0000-0000000089a1')) v(k, fila, fecha, autor)
+ where i.clave = 'trabajo';
 
 -- ===================== 1. Lo que ya funcionaba =====================
 select ok(pg_temp.acredita(1, 1), '1. la línea con su propia recogida sigue acreditada');
@@ -86,9 +135,13 @@ select ok(not pg_temp.acredita(2, 2), '9. la herencia no cruza de una salida a o
 select ok(not pg_temp.acredita(1, 6), '10. con origen_fila en bucle responde que no, sin colgarse');
 select ok(not pg_temp.acredita(1, 7), '11. el otro extremo del bucle, igual');
 
--- ===================== 5. La función sigue siendo una y sin abrir permisos =====================
+-- ===================== 5. Una cadena larga no se trunca =====================
+select ok(public.fn_recogida_fila_de_salida(pg_temp.salida(1), pg_temp.larga(60)),
+          '12. una cadena de 59 saltos conserva su procedencia (sin tope que la trunque)');
+
+-- ===================== 6. La función sigue siendo una y sin abrir permisos =====================
 select is((select count(*)::int from pg_proc where proname = 'fn_recogida_fila_de_salida'), 1,
-          '12. una sola versión de la función (sin sobrecargas)');
+          '13. una sola versión de la función (sin sobrecargas)');
 
 select * from finish();
 rollback;

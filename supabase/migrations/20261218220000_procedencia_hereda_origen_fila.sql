@@ -1,16 +1,14 @@
--- F-19 · La procedencia se hereda por la cadena origen_fila (18/12/2026).
+-- F-19 · La procedencia se hereda por la cadena origen_fila.
 --
--- EL CASO. Al cerrar una salida de una jornada corriente no entró al taller ni un equipo: todos los
--- trabajos quedaron en «sin resolver» y hubo que dar entrada a mano, uno por uno.
---
--- POR QUÉ. Al cerrar una salida, fn_salida_cerrar pregunta por cada línea si su recogida es de esa
+-- EL DEFECTO. Al cerrar una salida, fn_salida_cerrar pregunta por cada línea si su recogida es de esa
 -- salida, con fn_recogida_fila_de_salida. Esa función busca un evento 'trabajo_recoger' que nombre
 -- esa línea. Pero al identificar un equipo, un disparador parte el bloque: nace una línea nueva, con
 -- su equipo, que apunta a la que la originó en origen_fila. La recogida la tiene la línea DE ORIGEN,
 -- así que la nueva no la acredita ninguna salida.
 --
--- Resultado: quien identifica los equipos ANTES de cerrar la salida se queda sin entrada al taller.
--- Al revés funcionaba. Nada en la aplicación lo advertía.
+-- Consecuencia: si los equipos se identifican ANTES de cerrar la salida, esas líneas no entran al
+-- taller y el cierre las deja «sin resolver», obligando a darles entrada a mano. Identificándolos
+-- después, funciona. Nada en la aplicación advierte de la diferencia.
 --
 -- QUÉ CAMBIA. La función sigue la cadena origen_fila hacia atrás: una línea nacida de otra hereda la
 -- procedencia de su origen. Basta con que CUALQUIER eslabón de la cadena esté acreditado.
@@ -21,24 +19,26 @@
 
 create or replace function public.fn_recogida_fila_de_salida(p_salida_id bigint, p_fila_id bigint)
 returns boolean language sql stable security definer set search_path = '' as $$
-  with recursive cadena (id, trabajo_id, camino, saltos) as (
+  with recursive cadena (id, trabajo_id, camino) as (
     -- Primer eslabón: la línea por la que se pregunta.
-    select te.id, te.trabajo_id, array[te.id], 0
+    select te.id, te.trabajo_id, array[te.id]
       from public.trabajo_equipos te
      where te.id = p_fila_id
     union all
     -- Siguiente eslabón: la línea de la que nació, tantas veces como haga falta. Un bloque puede
     -- partirse varias veces (se identifica un equipo, luego otro), así que la cadena tiene varios
     -- saltos. Cada eslabón lleva su propio trabajo: una línea puede haber cambiado de trabajo.
-    select o.id, o.trabajo_id, c.camino || o.id, c.saltos + 1
+    select o.id, o.trabajo_id, c.camino || o.id
       from cadena c
       join public.trabajo_equipos te on te.id = c.id
       join public.trabajo_equipos o on o.id = te.origen_fila
      where te.origen_fila is not null
-       -- Dos cinturones contra un bucle: no se vuelve a una línea ya vista, y hay un tope de saltos.
-       -- Un dato mal encadenado no puede colgar el cierre de una salida.
+       -- Cinturón contra un bucle: no se vuelve a una línea ya vista. Como trabajo_equipos es finita
+       -- y ninguna línea se repite en un camino, la recursión termina siempre, y el peor caso es
+       -- recorrerla entera una vez. Se recorre la cadena COMPLETA a propósito: un tope de saltos
+       -- dejaría sin acreditar una procedencia legítima que estuviera más allá, y eso reproduciría
+       -- el mismo defecto que esta migración viene a corregir, en silencio y solo a veces.
        and not (o.id = any (c.camino))
-       and c.saltos < 50
   )
   select exists (
     select 1
@@ -53,6 +53,7 @@ $$;
 
 comment on function public.fn_recogida_fila_de_salida(bigint, bigint) is
   'F-19: ¿la recogida de esta línea es de esta salida? Sigue la cadena origen_fila hacia atrás, '
-  'porque identificar un equipo parte el bloque y la recogida se queda en la línea de origen.';
+  'porque identificar un equipo parte el bloque y la recogida se queda en la línea de origen. '
+  'Recorre la cadena completa; el camino recorrido impide los bucles.';
 
 revoke all on function public.fn_recogida_fila_de_salida(bigint, bigint) from public, anon, authenticated;

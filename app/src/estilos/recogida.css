@@ -46,7 +46,7 @@
 
 /* Repaso del móvil (21/12/2026): botones de cada equipo (foto, intercambiar, dar entrada, mediciones) en dos columnas
    de 48 px; si solo hay uno, a lo ancho. Lo que se abre (foto sin enviar, formularios) ocupa toda la fila. El botón
-   destacado de la pantalla es «Registrar recogida», fijo abajo; «Añadir un equipo a la recogida», en segundo plano. */
+   destacado de la pantalla es «Registrar recogida», fijo abajo; «Registrar equipo (alta)», en segundo plano. */
 @media (max-width: 1023.98px) {
   .recogida .lista-equipos > li > .fotos-registro, .recogida .lista-equipos > li > .botones,
   .recogida .lista-equipos > li > button { flex: 1 1 130px; }

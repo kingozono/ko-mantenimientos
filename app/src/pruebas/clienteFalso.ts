@@ -18,6 +18,8 @@ export function clienteFalso(opciones: {
   paradasSinMotivo?: boolean
   /** Base sin esa columna todavía (migración sin aplicar): leerla da el error 42703. */
   sinColumna?: { tabla: string; columna: string }
+  /** Límite de filas por respuesta, como PostgREST (1.000 en Supabase). Por defecto, sin límite. */
+  maxFilas?: number
   /** Sin cobertura: toda lectura falla como sin red (status 0). */
   sinRed?: boolean
   /** Subida al depósito (Storage). Por defecto, guarda la ruta y responde bien; «ya existe» si se repite. */
@@ -111,7 +113,7 @@ export function clienteFalso(opciones: {
     if (opciones.sinRed) return consultaFalsa([], 'TypeError: Failed to fetch', 0)
     if (tabla !== 'usuarios') {
       const filas = (opciones.tablas?.[tabla] ?? []) as Record<string, unknown>[]
-      const q = consultaFalsa(filas, opciones.errorTabla ?? null)
+      const q = consultaFalsa(filas, opciones.errorTabla ?? null, 400, opciones.maxFilas)
       if (tabla === 'paradas' && opciones.paradasSinMotivo) {
         const select = q.select
         q.select = (columnas) => columnas?.includes('aplazada_motivo')

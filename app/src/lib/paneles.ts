@@ -119,15 +119,23 @@ export async function terminadasEnCustodia(cliente: SupabaseClient, trabajoIds: 
   Promise<{ id: number; trabajo_id: number; equipo_id: number | null }[] | null> {
   const ids = [...new Set(trabajoIds)]
   const salida: { id: number; trabajo_id: number; equipo_id: number | null }[] = []
+  // P1 de Codex sobre f4d07e1: la API devuelve como mucho 1000 filas por consulta. Se filtra la marca en el servidor y se pagina
+  // cada lote con un orden estable, para no perder marcas cuando hay muchas filas.
+  const PAGINA = 1000
   for (let i = 0; i < ids.length; i += 200) {
-    const r = await cliente.from('trabajo_equipos').select('id, trabajo_id, equipo_id, situacion, anulado, recibido_en')
-      .in('trabajo_id', ids.slice(i, i + 200)).eq('situacion', 'TERMINADO').eq('anulado', false)
-    if (r.error) {
-      if (r.error.code === '42703' || /recibido_en/.test(r.error.message ?? '')) return null
-      throw new Error(r.error.message)
-    }
-    for (const x of (r.data ?? []) as { id: number; trabajo_id: number; equipo_id: number | null; recibido_en?: string | null }[]) {
-      if (x.recibido_en) salida.push({ id: Number(x.id), trabajo_id: Number(x.trabajo_id), equipo_id: x.equipo_id == null ? null : Number(x.equipo_id) })
+    for (let desde = 0; ; desde += PAGINA) {
+      const r = await cliente.from('trabajo_equipos').select('id, trabajo_id, equipo_id, situacion, anulado, recibido_en')
+        .in('trabajo_id', ids.slice(i, i + 200)).eq('situacion', 'TERMINADO').eq('anulado', false)
+        .not('recibido_en', 'is', null).order('id', { ascending: true }).range(desde, desde + PAGINA - 1)
+      if (r.error) {
+        if (r.error.code === '42703' || /recibido_en/.test(r.error.message ?? '')) return null
+        throw new Error(r.error.message)
+      }
+      const datos = (r.data ?? []) as { id: number; trabajo_id: number; equipo_id: number | null; recibido_en?: string | null }[]
+      for (const x of datos) {
+        if (x.recibido_en) salida.push({ id: Number(x.id), trabajo_id: Number(x.trabajo_id), equipo_id: x.equipo_id == null ? null : Number(x.equipo_id) })
+      }
+      if (datos.length < PAGINA) break
     }
   }
   return salida

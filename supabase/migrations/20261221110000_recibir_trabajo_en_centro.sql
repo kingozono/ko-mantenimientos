@@ -24,6 +24,40 @@
 -- Esta migración necesita la 20261216100000 (fn_trabajo_terminar de 13 parámetros, BD-17): se aplica DESPUÉS de ella (por eso lleva fecha posterior a la 110000).
 alter table public.trabajo_equipos add column recibido_en timestamptz;
 
+-- P1 de Codex sobre f4d07e1: recuperar la custodia de las filas que ya están fuera del cliente ANTES de aplicar el criterio nuevo
+-- (si no, se quedarían sin poder entregarse). Solo con pruebas, sin marcar a ciegas lo mantenido en el cliente:
+--   a) RECOGIDO o EN_TALLER: están fuera del cliente por definición.
+--   b) PARCIAL o TERMINADO con un evento «trabajo_recibir» sobre esa misma fila: entró en el taller.
+--   c) Si queda alguna fila PARCIAL o TERMINADA, sin entregar, de un trabajo ABIERTO del centro que tuvo recogida o recepción y no
+--      se ha podido demostrar, la migración SE DETIENE: hay que revisarla a mano antes de aplicar (nunca se pierde en silencio).
+update public.trabajo_equipos te
+   set recibido_en = coalesce(
+         (select min(e.ocurrido_en) from public.eventos e
+           where e.tipo = 'trabajo_recibir' and e.tabla = 'trabajo_equipos' and e.registro_id = te.id::text),
+         te.actualizado_en, now())
+ where te.recibido_en is null and not te.anulado and te.situacion in ('RECOGIDO', 'EN_TALLER');
+update public.trabajo_equipos te
+   set recibido_en = (select min(e.ocurrido_en) from public.eventos e
+                       where e.tipo = 'trabajo_recibir' and e.tabla = 'trabajo_equipos' and e.registro_id = te.id::text)
+ where te.recibido_en is null and not te.anulado and te.situacion in ('PARCIAL', 'TERMINADO')
+   and exists (select 1 from public.eventos e
+                where e.tipo = 'trabajo_recibir' and e.tabla = 'trabajo_equipos' and e.registro_id = te.id::text);
+do $$
+declare v_dudosas text;
+begin
+  select string_agg(te.id::text, ', ' order by te.id) into v_dudosas
+  from public.trabajo_equipos te
+  join public.trabajos w on w.id = te.trabajo_id
+  where w.estado = 'ABIERTO' and w.donde_se_hace = 'CENTRO' and not te.anulado
+    and te.situacion in ('PARCIAL', 'TERMINADO') and te.recibido_en is null
+    and exists (select 1 from public.eventos e
+                 where (e.tipo = 'trabajo_recoger' and e.tabla = 'trabajos' and e.registro_id = w.id::text)
+                    or (e.tipo = 'trabajo_recibir' and e.tabla = 'trabajo_equipos' and (e.datos ->> 'trabajo_id') = w.id::text));
+  if v_dudosas is not null then
+    raise exception 'Revisar a mano antes de aplicar: filas terminadas de trabajos del centro con recogida o recepción y sin custodia demostrada (trabajo_equipos: %)', v_dudosas;
+  end if;
+end $$;
+
 CREATE OR REPLACE FUNCTION public.fn_trabajo_recibir(p_clave uuid, p_trabajo_equipo_id bigint, p_cantidad integer, p_origen_entrada text, p_notas text, p_autor uuid DEFAULT NULL::uuid, p_origen text DEFAULT 'OFICINA'::text)
  RETURNS bigint
  LANGUAGE plpgsql

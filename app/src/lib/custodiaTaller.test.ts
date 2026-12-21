@@ -2,7 +2,7 @@
 // nuestra custodia hasta entregarlo. El PC lo ve en el taller, lo ofrece para entregar y avisa de que está listo. Solo datos ficticios.
 import { describe, expect, it } from 'vitest'
 import { clienteFalso } from '../pruebas/clienteFalso'
-import { marcarCustodiaTaller, terminadoEnTaller, textoDonde, type FilaEquipo } from './paneles'
+import { marcarCustodiaTaller, terminadasEnCustodia, terminadoEnTaller, textoDonde, type FilaEquipo } from './paneles'
 import { columnaDe } from '../pantallas/TableroTaller'
 import { esListoParaEntregar, leerListosEntregar } from './listosEntregar'
 import { resumirEquipos } from './trabajoEquipos'
@@ -30,6 +30,18 @@ describe('BD-16 · custodia del taller en trabajos del centro (PC)', () => {
     expect(textoDonde(r[0])).toBe('Terminado en el taller, por entregar')
     expect(textoDonde(r[2])).toBe('Mantenido en el centro')
     expect(terminadoEnTaller(r[0])).toBe(true)
+  })
+
+  it('P1 de Codex: con más de 1000 filas no se pierden marcas (se pagina y la marca se filtra en la consulta)', async () => {
+    // 101 trabajos con 10 filas mantenidas en el cliente cada uno y, al final, 1005 filas con la marca: deben salir todas.
+    const tabla: Record<string, unknown>[] = []
+    let id = 1
+    for (let t = 0; t < 101; t++) for (let k = 0; k < 10; k++) tabla.push({ id: id++, trabajo_id: 100 + t, equipo_id: null, situacion: 'TERMINADO', anulado: false, recibido_en: null })
+    for (let k = 0; k < 1005; k++) tabla.push({ id: id++, trabajo_id: 100 + (k % 101), equipo_id: null, situacion: 'TERMINADO', anulado: false, recibido_en: '2026-12-20T09:00:00Z' })
+    const f = clienteFalso({ tablas: { trabajo_equipos: tabla } })
+    const r = await terminadasEnCustodia(f.cliente, Array.from({ length: 101 }, (_, i) => 100 + i))
+    expect(r).toHaveLength(1005)
+    expect(new Set(r!.map((x) => x.id)).size).toBe(1005)
   })
 
   it('sin la columna en la base (migración sin aplicar) todo sigue como antes; otro error se ve', async () => {

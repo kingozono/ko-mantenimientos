@@ -1,7 +1,7 @@
 -- Encargo #8 · Estados con fecha programada. Solo datos ficticios (cliente 9001).
 begin;
 create extension if not exists pgtap with schema extensions;
-select plan(9);
+select plan(11);
 
 insert into public.clientes (codigo_erp, nombre) values ('9001', 'Cliente ficticio');
 insert into public.centros (cliente_id, numero) select id, '01' from public.clientes where codigo_erp = '9001';
@@ -30,10 +30,16 @@ insert into public.servicios (plan_id, tipo, resultado, fecha) values
   ('9001-01-35', 'MANTENIMIENTO', 'PARCIAL',      date '2026-11-20');
 
 -- Fecha simulada: 02/12/2026
+-- Ciclo anclado (21/12/2026, decisión 3): PROGRAMADO solo si el plan NO está vencido. 9001-01-31 vence el
+-- 01/12/2026: el 02/12 y el 10/12 ya está vencido, así que sigue VENCIDO aunque tenga la visita puesta.
 select is((select estado from public.fn_vencimientos(date '2026-12-02') where plan_id = '9001-01-31'),
-          'PROGRAMADO', '1. programada hoy o después → PROGRAMADO');
+          'VENCIDO', '1. vencido con visita futura → sigue VENCIDO');
 select is((select estado from public.fn_vencimientos(date '2026-12-10') where plan_id = '9001-01-31'),
-          'PROGRAMADO', '2. programada justo hoy → PROGRAMADO');
+          'VENCIDO', '2. vencido con visita justo hoy → sigue VENCIDO');
+select is((select estado from public.fn_vencimientos(date '2026-11-25') where plan_id = '9001-01-31'),
+          'PROGRAMADO', '1b. no vencido (vence el 01/12) con visita futura → PROGRAMADO');
+select is((select estado from public.fn_vencimientos(date '2026-12-01') where plan_id = '9001-01-31'),
+          'PROGRAMADO', '2b. el día del vencimiento aún no está vencido → PROGRAMADO');
 select is((select estado from public.fn_vencimientos(date '2026-12-02') where plan_id = '9001-01-32'),
           'AL DÍA', '3. programada y realizada → estado por días (vence 21/11/2027)');
 select is((select estado from public.fn_vencimientos(date '2026-12-02') where plan_id = '9001-01-33'),

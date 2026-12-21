@@ -1,0 +1,157 @@
+-- Ciclo anclado (B2, decisiones de administración del 21/12/2026). Solo datos ficticios (cliente 9001).
+-- El vencimiento sigue el contrato: una visita dentro del margen no mueve el ciclo; fuera, «ciclo por decidir».
+begin;
+create extension if not exists pgtap with schema extensions;
+select plan(46);
+
+insert into auth.users(id) values ('00000000-0000-0000-0000-000000094a01'), ('00000000-0000-0000-0000-000000094a02');
+insert into public.usuarios(id,nombre,rol) values
+  ('00000000-0000-0000-0000-000000094a01','Administración ficticia','administracion'),
+  ('00000000-0000-0000-0000-000000094a02','Oficina ficticia','oficina');
+insert into public.clientes(codigo_erp,nombre) values ('9001','Cliente ficticio 9001');
+insert into public.centros(cliente_id,numero,nombre) select id,'01','Centro ficticio 01' from public.clientes;
+insert into public.planes(id,centro_id,periodicidad_meses,nivel_detalle,cantidad_prevista,nivel_periodicidad)
+select '9001-01-'||lpad(i::text,2,'0'), c.id, 12, 'CANTIDAD', 1, 'CONFIRMADO'
+from public.centros c cross join generate_series(1,20) i;
+
+create function pg_temp.mto(p text, f date) returns bigint language sql as $$
+  insert into public.servicios(plan_id,tipo,resultado,fecha) values (p,'MANTENIMIENTO','REALIZADO',f) returning id $$;
+create temp table tv as select * from public.fn_vencimientos_detalle(date '2000-01-01') limit 0;
+create function pg_temp.v(p text, h date) returns tv language sql as $$
+  select * from public.fn_vencimientos_detalle(h) where plan_id = p $$;
+
+-- ===================================================================== Ajustes y margen
+select is((select ciclo_margen_dias::int from public.ajustes_empresa), 90, '1. margen configurado por defecto: 90 días');
+select is((select aviso_proximo_dias::int from public.ajustes_empresa), 45, '2. aviso de PRÓXIMO por defecto: 45 días (separado del margen)');
+select is(public.fn_ciclo_margen(12), 90, '3. anual: margen 90');
+select is(public.fn_ciclo_margen(6), 89, '4. semestral: margen limitado a la mitad del periodo más corto menos un día (89)');
+select is(public.fn_ciclo_margen(1), 13, '5. mensual: margen 13 (los ciclos no se solapan)');
+
+-- Entra la regla el 01/01/2027 para los casos con fechas fijas.
+update public.ajustes_empresa set ciclo_desde = date '2027-01-01';
+-- Base de los casos: mantenimiento del 15/06/2026 (antes de ciclo_desde) → vence el 15/06/2027.
+select pg_temp.mto('9001-01-'||lpad(i::text,2,'0'), date '2026-06-15') from generate_series(1,6) i;
+
+-- ===================================================================== Adelantar 80 días
+select pg_temp.mto('9001-01-01', date '2027-03-27');   -- 80 días antes del 15/06/2027
+select is((pg_temp.v('9001-01-01', '2027-04-01')).vencimiento, date '2028-06-15',
+  '6. adelantar 80 días: el ancla avanza un año desde el vencimiento (15/06/2028), no desde la visita');
+select is((pg_temp.v('9001-01-01', '2027-04-01')).ultimo_servicio_vigente, date '2027-03-27', '7. el último servicio es la visita real');
+select is((pg_temp.v('9001-01-01', '2027-04-01')).ciclo_por_decidir, false, '8. dentro del margen: nada por decidir');
+select is((pg_temp.v('9001-01-01', '2027-04-01')).estado, 'AL DÍA', '9. y el plan queda al día');
+
+-- ===================================================================== Retrasar 80 días
+select pg_temp.mto('9001-01-02', date '2027-09-03');   -- 80 días después
+select is((pg_temp.v('9001-01-02', '2027-09-10')).vencimiento, date '2028-06-15',
+  '10. retrasar 80 días: el siguiente vencimiento sigue en su mes (15/06/2028)');
+
+-- ===================================================================== A 100 días: ciclo por decidir
+select pg_temp.mto('9001-01-03', date '2027-09-23');   -- 100 días después
+select is((pg_temp.v('9001-01-03', '2027-10-01')).ciclo_por_decidir, true, '11. a 100 días: ciclo por decidir');
+select is((pg_temp.v('9001-01-03', '2027-10-01')).vencimiento, date '2027-06-15', '12. mientras no se decide, el ancla anterior se conserva');
+select is((pg_temp.v('9001-01-03', '2027-10-01')).prioridad, 'P1', '13. y el plan sale en P1');
+select is((pg_temp.v('9001-01-03', '2027-10-01')).fecha_por_decidir, date '2027-09-23', '14. se dice qué visita está por decidir');
+select pg_temp.mto('9001-01-04', date '2027-03-07');   -- 100 días antes
+select is((pg_temp.v('9001-01-04', '2027-03-10')).ciclo_por_decidir, true, '15. también 100 días antes');
+
+-- ===================================================================== Vencido programado
+update public.planes set fecha_programada = date '2027-07-20' where id = '9001-01-05';
+select is((pg_temp.v('9001-01-05', '2027-07-01')).estado, 'VENCIDO', '16. vencido con visita futura: sigue VENCIDO');
+select is((pg_temp.v('9001-01-05', '2027-07-01')).prioridad, 'P1', '17. con su prioridad');
+select is((pg_temp.v('9001-01-05', '2027-07-01')).fecha_visita, date '2027-07-20', '18. y la fecha de visita aparte');
+select is((pg_temp.v('9001-01-05', '2027-06-01')).estado, 'PROGRAMADO', '19. antes de vencer, con visita: PROGRAMADO');
+
+-- ===================================================================== Servicio anulado
+select pg_temp.mto('9001-01-06', date '2027-04-01');
+select is((pg_temp.v('9001-01-06', '2027-04-10')).vencimiento, date '2028-06-15', '20. visita en margen: avanza');
+update public.servicios set anulado = true where plan_id = '9001-01-06' and fecha = date '2027-04-01';
+select is((pg_temp.v('9001-01-06', '2027-04-10')).vencimiento, date '2027-06-15', '21. se anula el servicio: se recalcula al ancla anterior');
+
+-- ===================================================================== No renuevan dos veces ni otros tipos
+select pg_temp.mto('9001-01-01', date '2027-05-01');   -- otra visita del mismo ciclo (reapertura, repaso…)
+select is((pg_temp.v('9001-01-01', '2027-05-10')).vencimiento, date '2028-06-15', '22. otra visita del mismo ciclo no renueva dos veces');
+select is((pg_temp.v('9001-01-01', '2027-05-10')).ciclo_por_decidir, false, '23. y no deja nada por decidir');
+insert into public.servicios(plan_id,tipo,resultado,fecha) values ('9001-01-02','REPARACION','REALIZADO',date '2028-06-01');
+select is((pg_temp.v('9001-01-02', '2028-06-10')).vencimiento, date '2028-06-15', '24. una reparación no renueva');
+
+-- ===================================================================== Dos ciclos atrasados
+insert into public.servicios(plan_id,tipo,resultado,fecha) values ('9001-01-07','MANTENIMIENTO','REALIZADO',date '2025-03-01');
+select pg_temp.mto('9001-01-07', date '2027-03-10');   -- en margen del 01/03/2027, pero el 01/03/2026 sigue sin cubrir
+select is((pg_temp.v('9001-01-07', '2027-03-20')).ciclo_por_decidir, true, '25. dos ciclos atrasados: una visita no da por hecho el anterior (por decidir)');
+select is((pg_temp.v('9001-01-07', '2027-03-20')).vencimiento, date '2026-03-01', '26. el vencimiento sigue en el ciclo más antiguo sin cubrir');
+
+-- ===================================================================== Semestral
+update public.planes set periodicidad_meses = 6 where id in ('9001-01-08', '9001-01-09');
+select pg_temp.mto(x, date '2026-10-10') from unnest(array['9001-01-08','9001-01-09']) x;   -- vence el 10/04/2027
+select pg_temp.mto('9001-01-08', date '2027-01-11');   -- 89 días antes
+select pg_temp.mto('9001-01-09', date '2027-01-10');   -- 90 días antes
+select is((pg_temp.v('9001-01-08', '2027-01-20')).vencimiento, date '2027-10-10', '27. semestral a 89 días: dentro del margen, vence el 10/10/2027');
+select is((pg_temp.v('9001-01-09', '2027-01-20')).ciclo_por_decidir, true, '28. semestral a 90 días: fuera del margen limitado');
+select is((pg_temp.v('9001-01-09', '2027-01-20')).margen_dias, 89, '29. el margen del plan se expone (89)');
+
+-- ===================================================================== Fin de mes: sin arrastre
+update public.planes set periodicidad_meses = 1 where id = '9001-01-10';
+insert into public.servicios(plan_id,tipo,resultado,fecha) values ('9001-01-10','MANTENIMIENTO','REALIZADO',date '2026-12-31');
+select is((pg_temp.v('9001-01-10', '2027-01-01')).vencimiento, date '2027-01-31', '30. mensual desde el 31/12: vence el 31/01');
+select pg_temp.mto('9001-01-10', date '2027-01-31');
+select pg_temp.mto('9001-01-10', date '2027-02-28');
+select is((pg_temp.v('9001-01-10', '2027-03-01')).vencimiento, date '2027-03-31', '31. tras febrero vuelve al 31 (sin arrastrar el 28)');
+
+-- ===================================================================== Plan sin mantenimientos: empieza su ciclo
+select pg_temp.mto('9001-01-11', date '2027-02-01');
+select is((pg_temp.v('9001-01-11', '2027-02-10')).vencimiento, date '2028-02-01', '32. el primer mantenimiento empieza el ciclo (como antes)');
+
+-- ===================================================================== Decisiones (fechas relativas a hoy en Madrid)
+create temp table h as select (now() at time zone 'Europe/Madrid')::date as hoy;
+update public.ajustes_empresa set ciclo_desde = (select hoy - 200 from h);
+-- 12 y 13: vencían hace 130 días; visita hace 30 (100 días tarde). 14: dos ciclos atrasados; visita hace 5 días.
+insert into public.servicios(plan_id,tipo,resultado,fecha)
+select x, 'MANTENIMIENTO', 'REALIZADO', ((select hoy - 130 from h) - interval '12 months')::date from unnest(array['9001-01-12','9001-01-13']) x;
+insert into public.servicios(plan_id,tipo,resultado,fecha)
+values ('9001-01-14','MANTENIMIENTO','REALIZADO',((select hoy - 10 from h) - interval '24 months')::date);
+create temp table k(n text primary key, v bigint);
+grant all on k, h to authenticated;
+insert into k select 's12', pg_temp.mto('9001-01-12', (select hoy - 30 from h));
+insert into k select 's13', pg_temp.mto('9001-01-13', (select hoy - 30 from h));
+insert into k select 's14', pg_temp.mto('9001-01-14', (select hoy - 5 from h));
+
+select is((select ciclo_por_decidir from public.v_vencimientos_ciclo where plan_id = '9001-01-12'), true, '33. la vista del ciclo lo marca por decidir');
+
+select set_config('request.jwt.claims','{"sub":"00000000-0000-0000-0000-000000094a02","role":"authenticated"}',true);
+set local role authenticated;
+select throws_like($$ select public.fn_plan_ciclo_decidir(gen_random_uuid(),'9001-01-12',(select v from k where n='s12'),'MANTENER') $$,
+  '%Solo administración%', '34. oficina no decide el ciclo');
+select throws_like($$ insert into public.plan_ciclo_decisiones(plan_id,servicio_id,decision) values ('9001-01-12',(select v from k where n='s12'),'MANTENER') $$,
+  '%permission denied%', '35. nadie escribe la decisión directamente');
+reset role;
+select set_config('request.jwt.claims','{"sub":"00000000-0000-0000-0000-000000094a01","role":"authenticated"}',true);
+set local role authenticated;
+
+select throws_like($$ select public.fn_plan_ciclo_decidir(gen_random_uuid(),'9001-01-12',(select v from k where n='s13'),'MANTENER') $$,
+  '%no está pendiente de decidir%', '36. solo sobre la visita pendiente de ese plan');
+select lives_ok($$ select public.fn_plan_ciclo_decidir('00000000-0000-0000-0000-000000094c01','9001-01-12',(select v from k where n='s12'),'MANTENER','Ficticio') $$,
+  '37. administración: mantener el ciclo');
+select is((select vencimiento from public.v_vencimientos where plan_id = '9001-01-12'),
+  ((select hoy - 130 from h) + interval '12 months')::date, '38. MANTENER: la visita cuenta para el periodo pendiente y el siguiente queda en su mes');
+select is((select ciclo_por_decidir from public.v_vencimientos_ciclo where plan_id = '9001-01-12'), false, '39. y ya no está por decidir');
+select is(public.fn_plan_ciclo_decidir('00000000-0000-0000-0000-000000094c01','9001-01-12',(select v from k where n='s12'),'MANTENER','Ficticio'),
+  (select id from public.plan_ciclo_decisiones where servicio_id = (select v from k where n='s12')), '40. reintento con la misma clave: misma decisión, sin duplicar');
+select is((select count(*)::int from public.eventos where tipo = 'plan_ciclo_decidir' and registro_id =
+  (select id::text from public.plan_ciclo_decisiones where servicio_id = (select v from k where n='s12'))), 1, '41. deja un evento');
+
+select lives_ok($$ select public.fn_plan_ciclo_decidir(gen_random_uuid(),'9001-01-13',(select v from k where n='s13'),'REINICIAR','Ficticio') $$,
+  '42. administración: reiniciar desde la visita');
+select is((select vencimiento from public.v_vencimientos where plan_id = '9001-01-13'),
+  ((select hoy - 30 from h) + interval '12 months')::date, '43. REINICIAR: vence un año después de la visita');
+
+select lives_ok($$ select public.fn_plan_ciclo_decidir(gen_random_uuid(),'9001-01-14',(select v from k where n='s14'),'MANTENER') $$,
+  '44. dos ciclos atrasados: mantener cubre solo el más antiguo');
+select is((select estado from public.v_vencimientos where plan_id = '9001-01-14'), 'VENCIDO',
+  '45. y el plan sigue VENCIDO por el ciclo siguiente (no se dan por hechos)');
+reset role;
+update public.servicios set anulado = true where id = (select v from k where n='s13');
+select is((select vencimiento from public.v_vencimientos where plan_id = '9001-01-13'),
+  ((select hoy - 130 from h))::date, '46. se anula la visita decidida: vuelve al ancla anterior');
+
+select * from finish();
+rollback;

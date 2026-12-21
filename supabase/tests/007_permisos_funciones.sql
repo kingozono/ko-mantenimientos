@@ -2,7 +2,7 @@
 -- incluidas las funciones auxiliares que llaman las operaciones; `anon`, nada.
 begin;
 create extension if not exists pgtap with schema extensions;
-select plan(3);
+select plan(4);
 
 -- Internas: solo las llaman las funciones de negocio (#17). Disparadores: no se ejecutan a mano.
 create temp table internas (nombre text);
@@ -67,6 +67,16 @@ select is(
    where n.nspname = 'public' and p.proname like 'fn\_%'
      and has_function_privilege('anon', p.oid, 'execute')),
   0, '2. anon no puede ejecutar ninguna función fn_ de public');
+
+-- Ciclo anclado (21/12/2026): el cálculo del vencimiento respeta los permisos de quien consulta, como fn_vencimientos;
+-- solo la decisión de administración (que comprueba el rol) y la lectura de los ajustes son security definer.
+select is(
+  (select string_agg(p.proname, ', ' order by p.proname)
+   from pg_proc p join pg_namespace n on n.oid = p.pronamespace
+   where n.nspname = 'public' and p.prosecdef
+     and p.proname in ('fn_vencimientos', 'fn_vencimientos_detalle', 'fn_vencimientos_ciclo', 'fn_ciclo_plan',
+                       'fn_ciclo_margen', 'fn_ciclo_ajustes', 'fn_plan_ciclo_decidir')),
+  'fn_ciclo_ajustes, fn_plan_ciclo_decidir', '4. ciclo anclado: solo la decisión y la lectura de ajustes son security definer');
 
 select * from finish();
 rollback;

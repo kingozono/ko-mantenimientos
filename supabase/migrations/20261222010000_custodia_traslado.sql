@@ -493,9 +493,11 @@ begin
 
   -- 2A: los equipos que se trasladan entran ya con su situación (fn_trabajo_traslado_fila); el resto, en el cliente. Un
   -- equipo bajo custodia de OTRO trabajo abierto lo rechaza el disparador trabajo_equipos_guarda_custodia (decisión 2).
+  -- (en el orden de la lista, como antes: los ids de las filas siguen ese orden)
   insert into public.trabajo_equipos (trabajo_id, equipo_id, cantidad, actualizado_por)
-  select v_id, e, 1, p_autor from unnest(p_equipos) as e
-   where not exists (select 1 from public.trabajo_equipos te where te.id = any (v_traslado) and te.equipo_id = e);
+  select v_id, x.e, 1, p_autor from unnest(p_equipos) with ordinality as x(e, o)
+   where not (x.e = any (coalesce((select array_agg(te.equipo_id) from public.trabajo_equipos te where te.id = any (v_traslado)), '{}')))
+   order by x.o;
   foreach v_fila in array v_traslado loop
     select te.equipo_id into v_e from public.trabajo_equipos te where te.id = v_fila;
     v_dest := public.fn_trabajo_traslado_fila(v_fila, v_id, coalesce(v_quien.autor, p_autor), false);

@@ -53,7 +53,7 @@ describe('salto a Siguiente parada con firma del cliente', () => {
   it('recogida CON firma: se anotan la recogida y su justificante firmado, y entonces se ofrece la siguiente', async () => {
     guardarRuta(rutaRecogida())
     const almacen = montar('recogida', 53, '?parada=77', tablasRecogida())
-    await userEvent.click(await screen.findByRole('button', { name: 'Registrar recogida' }))
+    await userEvent.click(await screen.findByRole('button', { name: 'Dar recepción de equipos' }))
     expect(screen.queryByRole('region', { name: /Siguiente parada|Fin de ruta/ })).toBeNull()    // aún firmando: sin salto
     firmar()
     await userEvent.click(screen.getByRole('button', { name: 'Confirmar recogida' }))
@@ -88,7 +88,7 @@ describe('salto a Siguiente parada cuando falla el justificante', () => {
   it('recogida: falla guardar el justificante → NO salta, avisa de volver a firmar y la recogida queda una sola vez', async () => {
     guardarRuta(rutaRecogida())
     const almacen = montar('recogida', 53, '?parada=77', tablasRecogida(), new AlmacenSinEspacio())
-    await userEvent.click(await screen.findByRole('button', { name: 'Registrar recogida' }))
+    await userEvent.click(await screen.findByRole('button', { name: 'Dar recepción de equipos' }))
     firmar()
     await userEvent.click(screen.getByRole('button', { name: 'Confirmar recogida' }))
     expect(await screen.findByText(/La recogida ha quedado anotada, pero no se ha podido guardar el justificante/)).toBeInTheDocument()
@@ -117,7 +117,7 @@ describe('salto a Siguiente parada cuando falla el justificante', () => {
     montar('recogida', 53, '?parada=77', tablasRecogida(), new class extends AlmacenMemoria {
       async guardar(a: Parameters<AlmacenMemoria['guardar']>[0]) { if (a.operacion === 'justificante_registrar') throw new Error('Sin espacio ficticio'); return super.guardar(a) }
     }())
-    await userEvent.click(await screen.findByRole('button', { name: 'Registrar recogida' }))
+    await userEvent.click(await screen.findByRole('button', { name: 'Dar recepción de equipos' }))
     await userEvent.click(await screen.findByRole('button', { name: 'Sin firma' }))
     await userEvent.click(screen.getByRole('radio', { name: 'El cliente no está' }))
     await userEvent.click(screen.getByRole('button', { name: 'Confirmar recogida' }))

@@ -32,3 +32,10 @@
   .entrega .form-entrega { gap: 10px; }
   .entrega .form-entrega > p, .entrega .form-entrega .campo { margin: 0; }
 }
+
+/* 21/12: «Foto del equipo (entorno y estado)» en los equipos identificados que se entregan: debajo de su fila, a lo ancho. */
+.fila-entrega > .fotos-registro { flex: 1 1 100%; margin: 0 0 var(--esp-1); }
+.fila-entrega:has(> .fotos-registro) { flex-wrap: wrap; }
+@media (max-width: 1023.98px) {
+  .fila-entrega .boton-foto { width: 100%; min-height: 48px; display: flex; align-items: center; gap: 0.4rem; }
+}

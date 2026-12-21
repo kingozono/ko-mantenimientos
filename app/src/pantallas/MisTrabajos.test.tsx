@@ -41,7 +41,8 @@ describe('Mis trabajos', () => {
     ])
     const a = await abrir('T-00071')
     expect(within(a).getByRole('link', { name: 'Terminar trabajo' })).toHaveAttribute('href', '/trabajos/71/cerrar')
-    expect(a).toHaveTextContent('Cliente ficticio 9001 · Centro ficticio 01')
+    expect(a).toHaveTextContent('Centro ficticio 01')
+    expect(a).not.toHaveTextContent('Cliente ficticio 9001')         // 21/12: al técnico, el centro (no el cliente)
     expect(screen.getAllByRole('listitem').filter((l) => l.classList.contains('mt-tarjeta')).map((l) => l.getAttribute('aria-label')))
       .toEqual(['Trabajo T-00071', 'Trabajo T-00072', 'Trabajo T-00073', 'Trabajo T-00076'])
     const sin = await abrir('T-00076')
@@ -196,6 +197,62 @@ describe('Mis trabajos', () => {
     expect(tarjetas()).toHaveLength(3)
   })
 
+  describe('bloque «Entregar» (21/12): lo mismo que «Listos para entregar» de la Ruta, arriba de Trabajos', () => {
+    const plan = (n: string) => ({ centros: { nombre: `Centro ficticio ${n}`, clientes: { nombre: 'Cliente ficticio 9001' } } })
+    const progreso = (trabajo_id: number, o: Record<string, unknown> = {}) =>
+      ({ trabajo_id, plan_id: `9001-0${trabajo_id % 10}-01`, tipo: 'REPARACION', estado: 'ABIERTO', completo: true, terminados: 2, pendientes_entrega: 2, ...o })
+    // 91 listo; 92 a medias (no sale); 93 listo, ya entregó uno de tres; 94 listo pero sin centro (sale el cliente).
+    const trabajos = [
+      { id: 91, tipo: 'REPARACION', estado: 'ABIERTO', plan_id: '9001-01-01', centro_id: 1, tecnico_id: YO, donde_se_hace: 'TALLER', planes: plan('01') },
+      { id: 92, tipo: 'REPARACION', estado: 'ABIERTO', plan_id: '9001-02-01', centro_id: 1, tecnico_id: YO, donde_se_hace: 'TALLER', planes: plan('02') },
+      { id: 93, tipo: 'MANTENIMIENTO', estado: 'ABIERTO', plan_id: '9001-03-01', centro_id: 1, tecnico_id: YO, donde_se_hace: 'TALLER', planes: plan('03') },
+      { id: 94, tipo: 'REPARACION', estado: 'ABIERTO', plan_id: '9001-04-01', centro_id: 1, tecnico_id: YO, donde_se_hace: 'TALLER',
+        planes: { centros: { nombre: null, clientes: { nombre: 'Cliente ficticio 9001' } } } },
+    ]
+    const progresos = [progreso(91), progreso(92, { completo: false, terminados: 1 }), progreso(93, { tipo: 'MANTENIMIENTO', terminados: 3, pendientes_entrega: 1 }),
+      progreso(94, { terminados: 1, pendientes_entrega: 1 })]
+
+    it('sale arriba, con trabajo · tipo, centro, cuántos y «Entregar» a su pantalla de entrega; solo los listos', async () => {
+      const f = clienteFalso({ sesionInicial: true, perfil: { nombre: 'Técnico ficticio', rol: 'tecnico', activo: true },
+        tablas: { trabajos, trabajo_equipos: [], servicios: [], centros: [{ id: 1, nombre: 'Centro ficticio 01', clientes: { nombre: 'Cliente ficticio 9001' } }], v_trabajos_progreso: progresos } })
+      render(<MemoryRouter initialEntries={['/mis-trabajos']}><App config={configOk} cliente={f.cliente} almacen={new AlmacenMemoria()} /></MemoryRouter>)
+      const bloque = await screen.findByRole('region', { name: /^Entregar/ })
+      expect(within(bloque).getByRole('heading', { level: 2 })).toHaveTextContent('Entregar (3)')
+      const filas = within(bloque).getAllByRole('listitem')
+      expect(filas.map((l) => l.getAttribute('aria-label'))).toEqual(['Entregar T-00091', 'Entregar T-00093', 'Entregar T-00094'])
+      expect(filas[0]).toHaveTextContent('T-00091 · Reparación')
+      expect(filas[0]).toHaveTextContent('Centro ficticio 01')
+      expect(filas[0]).toHaveTextContent('2 equipos terminados, por entregar')
+      expect(filas[0]).not.toHaveTextContent('Cliente ficticio 9001')
+      expect(filas[1]).toHaveTextContent('T-00093 · Mantenimiento')
+      expect(filas[1]).toHaveTextContent('1 equipo terminado, por entregar')     // solo lo que falta entregar
+      expect(filas[2]).toHaveTextContent('Cliente ficticio 9001')                 // sin centro: el cliente de respaldo
+      expect(within(filas[0]).getByRole('link', { name: 'Entregar' })).toHaveAttribute('href', '/trabajos/91/entrega')
+      expect(within(filas[1]).getByRole('link', { name: 'Entregar' })).toHaveAttribute('href', '/trabajos/93/entrega')
+      // Va arriba: antes del resumen por tipo y de las tarjetas.
+      const resumen = await screen.findByRole('group', { name: 'Trabajos por tipo' })
+      expect(bloque.compareDocumentPosition(resumen) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    })
+
+    it('sin nada por entregar, el bloque no sale', async () => {
+      const f = clienteFalso({ sesionInicial: true, perfil: { nombre: 'Técnico ficticio', rol: 'tecnico', activo: true },
+        tablas: { trabajos, trabajo_equipos: [], servicios: [], centros: [], v_trabajos_progreso: [progreso(92, { completo: false })] } })
+      render(<MemoryRouter initialEntries={['/mis-trabajos']}><App config={configOk} cliente={f.cliente} almacen={new AlmacenMemoria()} /></MemoryRouter>)
+      await screen.findByRole('listitem', { name: 'Trabajo T-00091' })
+      await new Promise((r) => setTimeout(r, 20))
+      expect(screen.queryByRole('region', { name: /^Entregar/ })).toBeNull()
+    })
+
+    it('si no se puede leer, lo dice en una línea (no lo da por vacío)', async () => {
+      const f = clienteFalso({ sesionInicial: true, perfil: { nombre: 'Técnico ficticio', rol: 'tecnico', activo: true },
+        tablas: { trabajos, trabajo_equipos: [], servicios: [], centros: [], v_trabajos_progreso: progresos },
+        sinColumna: { tabla: 'v_trabajos_progreso', columna: 'pendientes_entrega' } })
+      render(<MemoryRouter initialEntries={['/mis-trabajos']}><App config={configOk} cliente={f.cliente} almacen={new AlmacenMemoria()} /></MemoryRouter>)
+      expect(await screen.findByText('No se ha podido comprobar si hay equipos terminados por entregar.')).toBeInTheDocument()
+      expect(screen.queryByRole('region', { name: /^Entregar/ })).toBeNull()
+    })
+  })
+
   it('sin trabajos: lo dice', async () => {
     montar([])
     expect(await screen.findByText('No tienes trabajos abiertos.')).toBeInTheDocument()
@@ -235,5 +292,21 @@ describe('Mis trabajos', () => {
   it('es del técnico: la oficina no ve la lista', async () => {
     montar([], 'oficina')
     expect(await screen.findByRole('heading', { name: 'Solo para el técnico' })).toBeInTheDocument()
+  })
+
+  // 21/12 (móvil del técnico): llegan al taller por mensajería del cliente los 2 equipos (sin identificar) de un
+  // trabajo de taller que nadie recogió. Antes solo salía «Ir a la ruta del día»; la ficha del trabajo es de oficina.
+  it('trabajo de taller con una fila de 2 sin identificar en el cliente: lo principal es «Ha llegado al taller: dar entrada»', async () => {
+    montar([
+      { id: 98, tipo: 'REPARACION', estado: 'ABIERTO', plan_id: '9001-03-01', centro_id: 1, tecnico_id: YO, donde_se_hace: 'TALLER' },
+    ], 'tecnico', {}, [eq(1, 98, 'EN_CLIENTE', { equipo_id: null, cantidad: 2, equipos: null })])
+    const t98 = await screen.findByRole('listitem', { name: 'Trabajo T-00098' })
+    expect(t98).toHaveTextContent('Si los 2 equipos ya han llegado al taller, falta darles entrada.')   // se ve plegada
+    await abrir('T-00098')
+    const llegado = within(t98).getByRole('link', { name: 'Ha llegado al taller: dar entrada' })
+    expect(llegado).toHaveAttribute('href', '/trabajos/98/recogida')
+    expect(llegado).toHaveClass('mt-accion')                                   // la acción principal, botón grande
+    expect(within(t98).getByRole('link', { name: 'Ir a la ruta del día' })).toHaveClass('mt-accion-otra')   // en segundo plano
+    expect(within(t98).getAllByRole('link').map((a) => a.getAttribute('href'))).toEqual(['/trabajos/98/recogida', '/ruta'])
   })
 })

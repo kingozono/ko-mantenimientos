@@ -90,11 +90,11 @@ describe('#545 · Piezas del modelo (escandallo)', () => {
     // Los servicios no son piezas: no se ofrecen.
     expect(screen.queryByRole('button', { name: /Hora ficticia/ })).not.toBeInTheDocument()
     await userEvent.click(screen.getByRole('button', { name: /Filtro ficticio/ }))
-    await userEvent.click(screen.getByRole('button', { name: 'Guardar piezas' }))
+    await userEvent.click(screen.getByRole('button', { name: 'Guardar' }))
     await waitFor(() => expect(f.rpc).toHaveBeenCalledWith('fn_modelo_piezas_guardar', expect.objectContaining({
       p_modelo_id: 7, p_piezas: [{ articulo_id: 1, cantidad: 2 }, { articulo_id: 2, cantidad: 1 }],
     })))
-    expect(await screen.findByText('Piezas guardadas.')).toBeInTheDocument()
+    expect(await screen.findByText('Guardado.')).toBeInTheDocument()
   })
 
   it('sin la migración aplicada no enseña nada', async () => {

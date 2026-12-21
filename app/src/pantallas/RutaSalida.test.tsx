@@ -203,4 +203,17 @@ describe('PC-R · salida y vuelta por defecto en el taller', () => {
     expect(campo).toHaveValue(DIRECCION_TALLER)
     expect(localStorage.getItem('ko-mto-ruta-origen')).toBeNull()
   })
+
+  it('avisos de dirección: se dice qué parada revisar y por qué; la nota del servidor se enseña', async () => {
+    montar({ funciones: async () => ({ data: { origen: 'GOOGLE', orden: ['1', '2', '3'], duracion_segundos: 600, distancia_metros: 1000,
+      avisos: [{ id: '2', motivo: 'Google sitúa esta dirección en otro código postal (28111), no en el 28999. Revísala' },
+        { id: 'xx', motivo: 'no se enseña' }],
+      nota: 'Nota de prueba del servidor' }, error: null }) })
+    await pedir()
+    const avisos = await screen.findByTestId('avisos-direcciones')
+    expect(within(avisos).getByText(/Revisa esta dirección antes de salir/)).toBeInTheDocument()
+    expect(within(avisos).getAllByRole('listitem')).toHaveLength(1)
+    expect(avisos.textContent).toMatch(/9001-02-01.*otro código postal \(28111\)/)
+    expect(screen.getByText('Nota de prueba del servidor.')).toBeInTheDocument()
+  })
 })

@@ -25,7 +25,20 @@
 .tablero-taller .dar-entrada > button { width: 100%; min-height: var(--toque); }
 .tablero-taller .dar-entrada .form-recibir { display: flex; flex-direction: column; gap: var(--esp-2); }
 .tablero-taller .dar-entrada fieldset { border: 0; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--esp-1); }
+.tablero-taller .dar-entrada fieldset label { display: flex; align-items: center; gap: var(--esp-2); flex-direction: row; margin: 0; }
+.tablero-taller .dar-entrada fieldset input[type="radio"] { width: auto; height: auto; min-height: 0; margin: 0; flex: none; }
 .tablero-taller .dar-entrada legend { font-weight: var(--peso-medio); margin-bottom: var(--esp-1); }
 .tablero-taller .dar-entrada .botones { display: flex; flex-wrap: wrap; gap: var(--esp-2); }
 .tablero-agenda { margin: 0 0 var(--esp-3); text-align: right; }
 .tablero-taller .dar-entrada-lista { margin: var(--esp-1) 0; padding-left: 1.1rem; }
+
+/* 21/12: «Dar entrada en el taller» también en el móvil; y «¿Ha llegado al taller?» en «En el cliente» (trabajos de taller). */
+.tablero-taller .dar-entrada-llegado { margin-top: var(--esp-2); }
+.tablero-taller .dar-entrada-llegado a { display: inline-flex; align-items: center; min-height: var(--toque); font-weight: var(--peso-titulo); color: var(--color-accion); }
+@media (max-width: 640px) {
+  .tablero-taller .dar-entrada > button { min-height: var(--toque-grande); font-size: 1rem; }
+  .tablero-taller .dar-entrada fieldset label { min-height: var(--toque); }
+  .tablero-taller .dar-entrada fieldset input[type="radio"] { width: 1.25rem; height: 1.25rem; }
+  .tablero-taller .dar-entrada .campo input { width: 100%; min-height: var(--toque); box-sizing: border-box; }
+  .tablero-taller .dar-entrada .botones > button { flex: 1 1 140px; min-height: var(--toque-grande); }
+}

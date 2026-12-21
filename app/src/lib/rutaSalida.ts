@@ -88,9 +88,27 @@ export function problemas(paradas: ParadaRutaSalida[]): Problema[] {
 export type Tramo = { enlace: string; desde: string; hasta: string }
 
 export type Resultado =
-  | { origen: 'GOOGLE'; orden: ParadaRutaSalida[]; duracion_segundos: number | null; distancia_metros: number | null; tramos: Tramo[] }
+  | { origen: 'GOOGLE'; orden: ParadaRutaSalida[]; duracion_segundos: number | null; distancia_metros: number | null; tramos: Tramo[]
+      avisos: AvisoRuta[]; nota: string | null }
   | { origen: 'SIN_GOOGLE'; motivo: string; orden: ParadaRutaSalida[]; tramos: Tramo[] }
   | { error: string }
+
+/** Aviso de Google sobre una dirección, ya con el nombre que se enseña. */
+export type AvisoRuta = { donde: string; motivo: string }
+
+/** Avisos del servidor con nombre legible; se descarta lo que no cuadre con lo enviado. */
+export function avisosDeRuta(avisos: unknown, paradas: ParadaRutaSalida[]): AvisoRuta[] {
+  if (!Array.isArray(avisos)) return []
+  const porId = new Map(paradas.map((p) => [String(p.id), p]))
+  const res: AvisoRuta[] = []
+  for (const a of avisos as Array<{ id?: unknown; motivo?: unknown }>) {
+    if (!a || typeof a.id !== 'string' || typeof a.motivo !== 'string' || !a.motivo.trim()) continue
+    const p = porId.get(a.id)
+    const donde = a.id === 'origen' ? 'Salida' : a.id === 'destino' ? 'Vuelta' : p ? `${p.etiqueta || p.plan_id} (${p.plan_id})` : null
+    if (donde) res.push({ donde, motivo: a.motivo.slice(0, 300) })
+  }
+  return res
+}
 
 /** Solo se enlaza a Google Maps (nunca a otra dirección que pudiera venir en la respuesta). */
 const esEnlaceMaps = (u: unknown): u is string => typeof u === 'string' && u.startsWith('https://www.google.com/maps/')
@@ -152,7 +170,9 @@ export async function pedirRuta(cliente: SupabaseClient, origen: string, destino
   const tramos = tramosMaps((d as { enlaces_maps?: unknown } | null)?.enlaces_maps, orden.length,
     () => enlacesMaps(peticion, orden.map((p) => String(p.id))))
   if (d?.origen === 'GOOGLE') {
-    return { origen: 'GOOGLE', orden, duracion_segundos: d.duracion_segundos ?? null, distancia_metros: d.distancia_metros ?? null, tramos }
+    const extra = d as { avisos?: unknown; nota?: unknown }
+    return { origen: 'GOOGLE', orden, duracion_segundos: d.duracion_segundos ?? null, distancia_metros: d.distancia_metros ?? null, tramos,
+      avisos: avisosDeRuta(extra.avisos, paradas), nota: typeof extra.nota === 'string' && extra.nota.trim() ? extra.nota.slice(0, 300) : null }
   }
   if (d?.origen === 'SIN_GOOGLE') {
     return { origen: 'SIN_GOOGLE', motivo: d.motivo || 'Sin Google: orden manual', orden, tramos }

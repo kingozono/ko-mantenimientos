@@ -132,6 +132,8 @@ select is((select v from r where n = 'sin_tec'), (select id from t2)::text || ':
 -- (sigue pendiente de entrega). Revisión de #131.
 update public.trabajo_equipos set situacion = 'TERMINADO', terminado_en = current_date where trabajo_id = (select id from t2);
 update public.trabajos set donde_se_hace = 'CENTRO' where id = (select id from t1);
+-- El mantenimiento del centro se hizo en el cliente: el equipo nunca estuvo en nuestro poder (sin marca recibido_en; si hubiera pasado por el taller, mandaría su custodia).
+update public.trabajo_equipos set situacion = 'EN_CLIENTE' where trabajo_id = (select id from t1);
 update public.trabajo_equipos set situacion = 'TERMINADO', terminado_en = current_date, actualizado_en = now() + interval '1 hour'
  where trabajo_id = (select id from t1);
 insert into r select 'taller_manda', (select situacion || ':' || trabajo_tipo || ':' || donde_se_hace from public.v_equipos_situacion where numero_serie = 'FIC-02-1');

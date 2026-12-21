@@ -18,7 +18,7 @@ import { codigoTrabajo } from '../lib/trabajoCodigo'
 import { TEXTO_SIN_PLAN, claseEstado, fechaCorta } from '../lib/vencimientos'
 import { leerMovimientos, textosMovimiento, type MovimientoEquipo, type Movimientos } from '../lib/movimientosEquipos'
 import {
-  POR_ENTREGAR, desdeCuando, filtrarEquipos, leerEquipos, ordenarEquipos, textoDonde, type FilaEquipo, type FiltroEquipos, type Situacion,
+  POR_ENTREGAR, desdeCuando, filtrarEquipos, leerEquipos, ordenarEquipos, terminadoEnTaller, textoDonde, type FilaEquipo, type FiltroEquipos, type Situacion,
 } from '../lib/paneles'
 
 const TONO: Record<Situacion, TonoInsignia> = {
@@ -78,7 +78,7 @@ function AccionTerminar({ cliente, fila: f }: { cliente: SupabaseClient; fila: F
 
 /** La oficina registra entregas pendientes de taller desde Equipos (#247). */
 const entregaOficina = (f: FilaEquipo, oficina: boolean) => oficina && f.trabajo_visible && f.trabajo_id != null
-  && f.situacion === 'TERMINADO' && f.donde_se_hace === 'TALLER'
+  && terminadoEnTaller(f)   // BD-16: también un equipo de un trabajo del centro recibido en el taller
 
 /** Adónde lleva el trabajo: el técnico, a su pantalla; la oficina, al plan (o a la ficha del trabajo si no tiene plan) salvo para entregar. */
 function enlaceTrabajo(f: FilaEquipo, tecnico: boolean, entregar: boolean): string | null {

@@ -1,15 +1,79 @@
--- Vuelta atrás de 20261221140000_ciclo_anclado.sql (ciclo anclado, B2).
+-- Vuelta atrás de 20261221230000_ciclo_anclado.sql (ciclo anclado, B2).
 --
 -- Deja el esquema y las funciones como antes de la migración: fn_vencimientos vuelve a «último mantenimiento +
--- periodicidad» (el texto de 20261213030000, literal) y se quitan la tabla de decisiones, la vista y las funciones
--- del ciclo y los ajustes nuevos de ajustes_empresa.
+-- periodicidad» con sus 14 columnas (el texto de 20261213030000, literal) y se quitan la tabla de decisiones, la vista
+-- del ciclo, la función de decisión, la lectura de ajustes y los ajustes nuevos de ajustes_empresa.
+-- Como fn_vencimientos cambia de columnas, se quita y se vuelve a crear, y con ella las vistas que la usan
+-- (v_vencimientos, v_panel_oficina, v_equipos_situacion): se guardan leídas de la base y se vuelven a crear idénticas,
+-- igual que en la migración.
 -- NO se pierde nada que no esté también en eventos: cada decisión de administración dejó su evento
 -- «plan_ciclo_decidir» con plan, visita, decisión, motivo y vencimientos antes y después. Los eventos no se tocan.
 -- Efecto en los datos: los planes con visitas posteriores a ciclo_desde vuelven a vencer desde su última visita
 -- (la regla de antes) y un vencido con visita futura vuelve a salir PROGRAMADO.
--- Ensayo: supabase/vueltas/ensayo_vuelta_20261221140000.sql.
+-- Ensayo: supabase/vueltas/ensayo_vuelta_20261221230000.sql.
 
-create or replace function public.fn_vencimientos(p_hoy date)
+drop view public.v_vencimientos_ciclo;
+drop function public.fn_plan_ciclo_decidir(uuid, text, bigint, text, text, uuid, text);
+
+-- ---------------------------------------------------------------------------- Vistas que dependen de fn_vencimientos
+-- Para añadir columnas a fn_vencimientos hay que quitarla y volver a crearla, y con ella las vistas que la usan
+-- (v_vencimientos y las que se apoyan en ella). Se guardan aquí, LEÍDAS DE LA BASE (definición, opciones, comentario,
+-- dueño y permisos), y se vuelven a crear idénticas justo después. Así no se copia a mano ninguna definición que otra
+-- migración pueda haber cambiado. Si algo que no sea una vista depende de ellas, la migración se para sin tocar nada.
+create temp table ciclo_vistas_rehacer as
+with recursive dep(oid, nivel) as (
+  select rw.ev_class, 1
+  from pg_catalog.pg_depend d
+  join pg_catalog.pg_rewrite rw on rw.oid = d.objid
+  where d.classid = 'pg_catalog.pg_rewrite'::regclass
+    and d.refclassid = 'pg_catalog.pg_proc'::regclass
+    and d.refobjid = 'public.fn_vencimientos(date)'::regprocedure
+  union
+  select rw.ev_class, dep.nivel + 1
+  from dep
+  join pg_catalog.pg_depend d on d.refclassid = 'pg_catalog.pg_class'::regclass and d.refobjid = dep.oid
+  join pg_catalog.pg_rewrite rw on rw.oid = d.objid and d.classid = 'pg_catalog.pg_rewrite'::regclass
+  where rw.ev_class <> dep.oid
+)
+select c.oid as oid_antes, c.oid::regclass::text as nombre, max(dep.nivel) as nivel, c.relkind,
+       pg_catalog.pg_get_viewdef(c.oid) as definicion, c.reloptions, c.relacl, c.relowner,
+       pg_catalog.obj_description(c.oid, 'pg_class') as comentario,
+       (select jsonb_object_agg(a.attname, ds.description)
+          from pg_catalog.pg_description ds
+          join pg_catalog.pg_attribute a on a.attrelid = ds.objoid and a.attnum = ds.objsubid
+         where ds.classoid = 'pg_catalog.pg_class'::regclass and ds.objoid = c.oid and ds.objsubid > 0) as comentarios_columnas
+from dep join pg_catalog.pg_class c on c.oid = dep.oid
+group by c.oid;
+
+-- Las vistas guardadas nombran las columnas de la función (v(plan_id, …)): se quitan del alias las 8 del ciclo,
+-- que la fn_vencimientos de antes no tiene. Queda el texto que había antes de la migración.
+update ciclo_vistas_rehacer
+   set definicion = replace(definicion,
+         ', fecha_visita, ciclo_base, ciclo_numero, margen_dias, ciclo_por_decidir, servicio_por_decidir, fecha_por_decidir, visitas_por_decidir)', ')');
+
+do $$
+declare v_n integer;
+begin
+  if exists (select 1 from ciclo_vistas_rehacer where relkind <> 'v') then
+    raise exception 'ciclo anclado: hay algo que no es una vista normal apoyado en fn_vencimientos; se para sin tocar nada';
+  end if;
+  -- Nada más que esas vistas puede depender de fn_vencimientos ni de ellas (funciones con cuerpo SQL, disparadores…).
+  select count(*) into v_n
+  from pg_catalog.pg_depend d
+  where d.deptype = 'n'
+    and ((d.refclassid = 'pg_catalog.pg_proc'::regclass and d.refobjid = 'public.fn_vencimientos(date)'::regprocedure)
+         or (d.refclassid = 'pg_catalog.pg_class'::regclass and d.refobjid in (select oid_antes from ciclo_vistas_rehacer)))
+    and not (d.classid = 'pg_catalog.pg_rewrite'::regclass
+             and (select rw.ev_class from pg_catalog.pg_rewrite rw where rw.oid = d.objid) in (select oid_antes from ciclo_vistas_rehacer));
+  if v_n > 0 then
+    raise exception 'ciclo anclado: % objetos que no son estas vistas dependen de fn_vencimientos o de ellas; se para sin tocar nada', v_n;
+  end if;
+end $$;
+
+drop function public.fn_vencimientos(date) cascade;   -- solo arrastra las vistas guardadas arriba (comprobado)
+
+-- fn_vencimientos de antes (20261213030000, literal).
+create function public.fn_vencimientos(p_hoy date)
 returns table (
   plan_id                    text,
   centro_id                  bigint,
@@ -207,12 +271,31 @@ $$;
 revoke all on function public.fn_vencimientos(date) from public, anon;
 grant execute on function public.fn_vencimientos(date) to authenticated;
 
-drop view public.v_vencimientos_ciclo;
-drop function public.fn_plan_ciclo_decidir(uuid, text, bigint, text, text, uuid, text);
-drop function public.fn_vencimientos_ciclo(date);
-drop function public.fn_vencimientos_detalle(date);
-drop function public.fn_ciclo_plan(text, date, integer, date, date);
-drop function public.fn_ciclo_margen(integer);
+-- ---------------------------------------------------------------------------- Las vistas de antes, idénticas
+do $$
+declare
+  r record;
+  g record;
+begin
+  for r in select * from ciclo_vistas_rehacer order by nivel, nombre loop
+    execute format('create view %s%s as %s', r.nombre,
+      case when r.reloptions is null then '' else format(' with (%s)', array_to_string(r.reloptions, ', ')) end,
+      r.definicion);
+    execute format('alter view %s owner to %I', r.nombre, r.relowner::regrole::text);
+    execute format('revoke all on %s from public, anon, authenticated, service_role', r.nombre);
+    for g in select x.grantee, x.privilege_type, x.is_grantable from aclexplode(r.relacl) x where x.grantee <> r.relowner loop
+      execute format('grant %s on %s to %s%s', g.privilege_type, r.nombre,
+        case when g.grantee = 0 then 'public' else quote_ident(g.grantee::regrole::text) end,
+        case when g.is_grantable then ' with grant option' else '' end);
+    end loop;
+    if r.comentario is not null then execute format('comment on view %s is %L', r.nombre, r.comentario); end if;
+    for g in select c.key, c.value from jsonb_each_text(coalesce(r.comentarios_columnas, '{}'::jsonb)) c loop
+      execute format('comment on column %s.%I is %L', r.nombre, g.key, g.value);
+    end loop;
+  end loop;
+end $$;
+drop table ciclo_vistas_rehacer;
+
 drop function public.fn_ciclo_ajustes();
 drop table public.plan_ciclo_decisiones;
 alter table public.ajustes_empresa

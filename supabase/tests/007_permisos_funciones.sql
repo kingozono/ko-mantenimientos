@@ -76,8 +76,7 @@ select is(
   (select string_agg(p.proname, ', ' order by p.proname)
    from pg_proc p join pg_namespace n on n.oid = p.pronamespace
    where n.nspname = 'public' and p.prosecdef
-     and p.proname in ('fn_vencimientos', 'fn_vencimientos_detalle', 'fn_vencimientos_ciclo', 'fn_ciclo_plan',
-                       'fn_ciclo_margen', 'fn_ciclo_ajustes', 'fn_plan_ciclo_decidir')),
+     and p.proname in ('fn_vencimientos', 'fn_ciclo_ajustes', 'fn_plan_ciclo_decidir')),
   'fn_ciclo_ajustes, fn_plan_ciclo_decidir', '4. ciclo anclado: solo la decisión y la lectura de ajustes son security definer');
 
 select * from finish();

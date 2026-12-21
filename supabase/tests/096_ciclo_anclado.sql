@@ -2,7 +2,7 @@
 -- El vencimiento sigue el contrato: una visita dentro del margen no mueve el ciclo; fuera, «ciclo por decidir».
 begin;
 create extension if not exists pgtap with schema extensions;
-select plan(46);
+select plan(59);
 
 insert into auth.users(id) values ('00000000-0000-0000-0000-000000094a01'), ('00000000-0000-0000-0000-000000094a02');
 insert into public.usuarios(id,nombre,rol) values
@@ -16,16 +16,19 @@ from public.centros c cross join generate_series(1,20) i;
 
 create function pg_temp.mto(p text, f date) returns bigint language sql as $$
   insert into public.servicios(plan_id,tipo,resultado,fecha) values (p,'MANTENIMIENTO','REALIZADO',f) returning id $$;
-create temp table tv as select * from public.fn_vencimientos_detalle(date '2000-01-01') limit 0;
+create temp table tv as select * from public.fn_vencimientos(date '2000-01-01') limit 0;
 create function pg_temp.v(p text, h date) returns tv language sql as $$
-  select * from public.fn_vencimientos_detalle(h) where plan_id = p $$;
+  select * from public.fn_vencimientos(h) where plan_id = p $$;
 
 -- ===================================================================== Ajustes y margen
 select is((select ciclo_margen_dias::int from public.ajustes_empresa), 90, '1. margen configurado por defecto: 90 días');
 select is((select aviso_proximo_dias::int from public.ajustes_empresa), 45, '2. aviso de PRÓXIMO por defecto: 45 días (separado del margen)');
-select is(public.fn_ciclo_margen(12), 90, '3. anual: margen 90');
-select is(public.fn_ciclo_margen(6), 89, '4. semestral: margen limitado a la mitad del periodo más corto menos un día (89)');
-select is(public.fn_ciclo_margen(1), 13, '5. mensual: margen 13 (los ciclos no se solapan)');
+-- El margen efectivo sale de fn_vencimientos (columna margen_dias), según la periodicidad aplicada del plan.
+update public.planes set periodicidad_meses = 6 where id = '9001-01-19';
+update public.planes set periodicidad_meses = 1 where id = '9001-01-20';
+select is((pg_temp.v('9001-01-18', '2027-01-01')).margen_dias, 90, '3. anual: margen 90');
+select is((pg_temp.v('9001-01-19', '2027-01-01')).margen_dias, 89, '4. semestral: margen limitado a la mitad del periodo más corto menos un día (89)');
+select is((pg_temp.v('9001-01-20', '2027-01-01')).margen_dias, 13, '5. mensual: margen 13 (los ciclos no se solapan)');
 
 -- Entra la regla el 01/01/2027 para los casos con fechas fijas.
 update public.ajustes_empresa set ciclo_desde = date '2027-01-01';
@@ -100,6 +103,45 @@ select is((pg_temp.v('9001-01-10', '2027-03-01')).vencimiento, date '2027-03-31'
 -- ===================================================================== Plan sin mantenimientos: empieza su ciclo
 select pg_temp.mto('9001-01-11', date '2027-02-01');
 select is((pg_temp.v('9001-01-11', '2027-02-10')).vencimiento, date '2028-02-01', '32. el primer mantenimiento empieza el ciclo (como antes)');
+
+-- ===================================================================== Cambio de periodicidad (P1 de la revisión de 53a9ae7)
+-- Un cambio de periodicidad confirmado en una visita vale desde esa visita: no reinterpreta los ciclos ya cubiertos.
+create function pg_temp.mto_p(p text, f date, m smallint) returns bigint language sql as $$
+  insert into public.servicios(plan_id,tipo,resultado,fecha,periodicidad_confirmada) values (p,'MANTENIMIENTO','REALIZADO',f,m) returning id $$;
+select pg_temp.mto(x, date '2026-06-15') from unnest(array['9001-01-15','9001-01-16']) x;   -- base anual, antes de ciclo_desde
+-- 15: el ejemplo de la revisión. Anual; visita 15/06/2027 (cubre); visita 15/06/2028 confirma semestral.
+select pg_temp.mto('9001-01-15', date '2027-06-15');
+select is((pg_temp.v('9001-01-15', '2028-01-10')).vencimiento, date '2028-06-15', '47. anual: tras cubrir 2027, vence el 15/06/2028');
+create temp table s15 as select pg_temp.mto_p('9001-01-15', date '2028-06-15', 6::smallint) as id;
+select is((pg_temp.v('9001-01-15', '2028-06-20')).vencimiento, date '2028-12-15',
+  '48. se confirma semestral el 15/06/2028: cubre ese vencimiento y el siguiente es el 15/12/2028 (no vuelve a 2026)');
+select is((pg_temp.v('9001-01-15', '2028-06-20')).visitas_por_decidir, 0, '49. ninguna visita ya cubierta queda por decidir');
+select is((pg_temp.v('9001-01-15', '2028-06-20')).estado, 'AL DÍA', '50. y no reaparecen atrasos (sigue AL DÍA)');
+select is((pg_temp.v('9001-01-15', '2028-06-20')).periodicidad_aplicada::int, 6, '51. la periodicidad aplicada es la nueva');
+select is((pg_temp.v('9001-01-15', '2028-06-20')).margen_dias, 89, '52. y el margen, el de la nueva (89)');
+update public.servicios set anulado = true where id = (select id from s15);
+select is((pg_temp.v('9001-01-15', '2028-06-20')).vencimiento, date '2028-06-15', '53. se anula esa visita: vuelve el vencimiento anual');
+-- 16: semestral en 2027 y vuelta a anual en 2028; los ciclos cubiertos con cada periodicidad se respetan.
+select pg_temp.mto_p('9001-01-16', date '2027-06-15', 6::smallint);
+select is((pg_temp.v('9001-01-16', '2027-06-20')).vencimiento, date '2027-12-15', '54. pasa a semestral: el siguiente, 6 meses después del cubierto');
+select pg_temp.mto('9001-01-16', date '2027-12-10');
+select pg_temp.mto_p('9001-01-16', date '2028-06-15', 12::smallint);
+select is((pg_temp.v('9001-01-16', '2028-07-01')).vencimiento, date '2029-06-15', '55. vuelve a anual el 15/06/2028: vence el 15/06/2029');
+select is((pg_temp.v('9001-01-16', '2028-07-01')).ciclo_por_decidir, false, '56. sin nada por decidir');
+
+-- ===================================================================== Un solo sitio para el cálculo (P0 de la revisión de 53a9ae7)
+select is((select count(*)::int from pg_proc p join pg_namespace n on n.oid = p.pronamespace
+           where n.nspname = 'public' and p.proname in ('fn_vencimientos_detalle', 'fn_vencimientos_ciclo', 'fn_ciclo_plan', 'fn_ciclo_margen')),
+  0, '57. no hay otra función que calcule el vencimiento o el ciclo');
+select ok(exists (select 1 from pg_depend d join pg_rewrite rw on rw.oid = d.objid
+                  where rw.ev_class = 'public.v_vencimientos_ciclo'::regclass
+                    and d.refobjid = 'public.fn_vencimientos(date)'::regprocedure),
+  '58. la vista del ciclo sale de fn_vencimientos');
+select is((select array_agg(column_name::text order by ordinal_position) from information_schema.columns
+           where table_schema = 'public' and table_name = 'v_vencimientos'),
+  array['plan_id','centro_id','situacion','reclama','nivel_periodicidad','activo','ultimo_servicio_vigente','periodicidad_aplicada',
+        'periodicidad_origen','vencimiento','dias','estado','prioridad','activo_efectivo'],
+  '59. v_vencimientos conserva sus 14 columnas, en el mismo orden');
 
 -- ===================================================================== Decisiones (fechas relativas a hoy en Madrid)
 create temp table h as select (now() at time zone 'Europe/Madrid')::date as hoy;

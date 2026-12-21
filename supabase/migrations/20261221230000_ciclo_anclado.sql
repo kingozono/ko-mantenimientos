@@ -13,19 +13,28 @@
 --     · planes.fecha_programada es solo la visita: un plan VENCIDO con visita futura SIGUE VENCIDO (con su
 --       prioridad). «PROGRAMADO» queda solo para los planes que no están vencidos.
 --
+-- UN SOLO SITIO PARA EL CÁLCULO (regla del proyecto, AGENTS.md)
+--   Todo el cálculo (vencimiento, días, estado, prioridad y, ahora, el recorrido del ciclo) sigue DENTRO de
+--   fn_vencimientos(p_hoy). No hay funciones auxiliares de cálculo: el recorrido es una consulta recursiva en su propio
+--   cuerpo. fn_vencimientos conserva sus 14 columnas, en el mismo orden, y AÑADE al final las del ciclo (fecha de
+--   visita, base y número del ciclo, margen, ciclo por decidir). Lo demás se deriva de ella:
+--     · v_vencimientos, v_panel_oficina y v_equipos_situacion: idénticas (se vuelven a crear con su misma definición,
+--       opciones, comentarios y permisos, leídos de la base: hay que quitarlas un momento para cambiar las columnas);
+--     · v_vencimientos_ciclo (nueva): las columnas del ciclo de fn_vencimientos a fecha de hoy;
+--     · fn_plan_ciclo_decidir: lee fn_vencimientos antes y después de decidir.
+--   fn_ciclo_ajustes solo LEE los ajustes (ajustes_empresa solo la lee la oficina y el técnico también necesita estos
+--   números); no calcula nada.
+--
 -- DÓNDE ESTÁ EL ANCLA (lo más simple que cumple)
 --   No se guarda una fecha de vencimiento por plan que haya que ir moviendo. Se guarda:
 --     · ajustes_empresa.ciclo_desde: el día en que entra la regla (el de esta migración). Todo lo registrado con
 --       fecha hasta ese día se calcula EXACTAMENTE como antes: el ancla inicial de cada plan es su último
 --       mantenimiento hasta ese día (base), y su vencimiento, base + periodicidad (el mismo que daba fn_vencimientos).
 --     · plan_ciclo_decisiones: las decisiones de administración (una por visita fuera de margen), con evento.
---   El vencimiento vigente se CALCULA recorriendo, en orden, los mantenimientos realizados posteriores a ciclo_desde
---   (fn_ciclo_plan). Así anular o rectificar un servicio lo recalcula todo solo, sin disparadores ni datos que
---   arreglar, y un reintento no puede renovar dos veces. Vencimiento n-ésimo = base + n × periodicidad, con
---   make_interval (fin de mes como hasta ahora: 31/01 + 1 mes = 28/02) y SIN arrastrar el recorte de fin de mes de
---   un año a otro (31/01/2027 → 29/02/2028 → 31/01/2029... siempre desde la base).
---   Por qué no una columna planes.vencimiento_ancla: habría que moverla con cada servicio y deshacerla a mano al
---   anular, reabrir o rectificar; el recorrido da lo mismo sin ese riesgo, y no cambia ninguna fecha hoy.
+--   El vencimiento vigente se CALCULA recorriendo, en orden, los mantenimientos realizados posteriores a ciclo_desde.
+--   Así anular o rectificar un servicio lo recalcula todo solo, sin disparadores ni datos que arreglar, y un reintento
+--   no puede renovar dos veces. Vencimiento n-ésimo = base + n × periodicidad, con make_interval (fin de mes como
+--   hasta ahora: 31/01 + 1 mes = 28/02) y SIN arrastrar el recorte de fin de mes (31/01 → 28/02 → 31/03).
 --
 -- CÓMO AVANZA (para cada mantenimiento REALIZADO, no anulado, posterior a ciclo_desde y hasta hoy; en orden)
 --   1. Si administración decidió sobre esa visita: MANTENER o REINICIAR, como arriba.
@@ -33,9 +42,17 @@
 --   3. Si cae dentro del margen del último ciclo ya cubierto (de su vencimiento o de la visita que lo cubrió): es el
 --      mismo ciclo (otra visita, reapertura, rectificación) y no renueva otra vez.
 --   4. Si no: «ciclo por decidir». No cambia nada hasta que administración decide.
+--   5. CAMBIO DE PERIODICIDAD (hallazgo P1 de la revisión de 53a9ae7): si esa visita confirma una periodicidad
+--      distinta, el cambio vale DESDE ESA VISITA, nunca hacia atrás. Primero se resuelve la visita con la periodicidad
+--      que estaba en vigor (pasos 1–4) y después el ciclo vuelve a contar con la nueva desde el último vencimiento
+--      cubierto (o la base). Los ciclos ya cubiertos no se reinterpretan ni se reabren como atrasados.
+--      Ejemplo: base 15/06/2026 anual; visita 15/06/2027 (cubre); visita 15/06/2028 confirma 6 meses (cubre el
+--      15/06/2028) → siguiente vencimiento 15/12/2028, sin nada por decidir.
 --   Solo renueva MANTENIMIENTO REALIZADO no anulado (reparación, incidencia, recogida, entrega... no). Un albarán
 --   histórico solo cuenta hasta ciclo_desde (es historia de antes de la app).
 --   Un plan sin ningún mantenimiento (FALTA FECHA) empieza su ciclo con el primero, como hasta ahora.
+--   La periodicidad con la que empieza el recorrido es la que estaba en vigor el día ciclo_desde: la confirmada en el
+--   último mantenimiento hasta ese día; si no hay, la del plan; si tampoco, 12.
 --
 -- VARIOS CICLOS ATRASADOS
 --   Una sola visita no da por hechos los ciclos anteriores: solo se cubre automáticamente el vencimiento pendiente
@@ -46,8 +63,7 @@
 -- MARGEN Y «PRÓXIMO» (R6: nada fijo en el código; se leen de ajustes_empresa)
 --   · ciclo_margen_dias (90): margen del ciclo, antes o después, sin autorización.
 --     Limitado en periodicidades cortas para que dos ciclos no se toquen: como mucho, la mitad del periodo más corto
---     posible de esa periodicidad menos un día (fn_ciclo_margen). 1 mes → 13 días; 2 → 28; 3 → 43; 4 → 59;
---     6 → 89; 12 o más → 90.
+--     posible de esa periodicidad menos un día. 1 mes → 13 días; 2 → 28; 3 → 43; 4 → 59; 6 → 89; 12 o más → 90.
 --   · aviso_proximo_dias (45): «PRÓXIMO» es un aviso para planificar, no el margen del ciclo; se separa y sigue en 45
 --     para que ningún estado cambie el día de la migración.
 --   · resultado_antes_dias (45): un resultado registrado desde estos días antes de la fecha programada cuenta como
@@ -55,9 +71,10 @@
 --   Cambiar el margen recalcula el recorrido (las decisiones ya tomadas se respetan).
 --
 -- COMPATIBILIDAD
---   fn_vencimientos(date) mantiene firma y columnas (v_vencimientos y todo lo que la usa siguen igual). Lo nuevo
---   (fecha de visita, margen, ciclo por decidir) sale aparte en v_vencimientos_ciclo / fn_vencimientos_ciclo.
---   Vuelta atrás: supabase/vueltas/vuelta_20261221140000_ciclo_anclado.sql (no borra eventos).
+--   Las 14 primeras columnas de fn_vencimientos(date) y las vistas que la usan no cambian. El día de la migración no
+--   cambia ningún vencimiento (pruebas 097 y ensayo del PR); el único cambio de estado es el decidido (un vencido
+--   con visita futura sigue VENCIDO en vez de PROGRAMADO).
+--   Vuelta atrás: supabase/vueltas/vuelta_20261221230000_ciclo_anclado.sql (no borra eventos).
 
 -- ---------------------------------------------------------------------------- Ajustes (una fila)
 alter table public.ajustes_empresa
@@ -110,79 +127,61 @@ $$;
 revoke all on function public.fn_ciclo_ajustes() from public, anon;
 grant execute on function public.fn_ciclo_ajustes() to authenticated;
 
--- Margen efectivo de una periodicidad: el configurado, limitado a la mitad del periodo más corto posible de esos
--- meses menos un día (para que el margen de un vencimiento no toque el del siguiente).
-create function public.fn_ciclo_margen(p_meses integer)
-returns integer
-language sql stable security invoker set search_path = '' as $$
-  select least(
-    (select x.margen_dias from public.fn_ciclo_ajustes() x),
-    (select min((g.d + make_interval(months => greatest(p_meses, 1)))::date - g.d::date)
-       from generate_series(timestamp '2001-01-01', timestamp '2004-12-01', interval '1 month') g(d)
-    ) / 2 - 1);
-$$;
-revoke all on function public.fn_ciclo_margen(integer) from public, anon;
-grant execute on function public.fn_ciclo_margen(integer) to authenticated;
 
--- ---------------------------------------------------------------------------- Recorrido del ciclo de un plan
--- Parte de la base (último mantenimiento hasta ciclo_desde) y recorre los mantenimientos posteriores (ver cabecera).
--- Con los permisos de quien consulta (como fn_vencimientos).
-create function public.fn_ciclo_plan(p_plan_id text, p_base date, p_periodicidad integer, p_desde date, p_hoy date)
-returns table (ciclo_base date, ciclo_numero integer, vencimiento date,
-               servicio_por_decidir bigint, fecha_por_decidir date, visitas_por_decidir integer)
-language plpgsql stable security invoker set search_path = ''
-rows 1   -- una fila por plan: con la estimación por defecto (1000) el planificador cree que son millones y compila (JIT)
-as $$
-declare
-  v_m     integer := public.fn_ciclo_margen(p_periodicidad);
-  v_base  date := p_base;
-  v_k     integer := 1;
-  v_due   date;
-  v_sat   date := p_base;   -- vencimiento del último ciclo cubierto (o la base)
-  v_vis   date := p_base;   -- visita que lo cubrió
-  v_dec   text;
-  r       record;
+-- ---------------------------------------------------------------------------- Vistas que dependen de fn_vencimientos
+-- Para añadir columnas a fn_vencimientos hay que quitarla y volver a crearla, y con ella las vistas que la usan
+-- (v_vencimientos y las que se apoyan en ella). Se guardan aquí, LEÍDAS DE LA BASE (definición, opciones, comentario,
+-- dueño y permisos), y se vuelven a crear idénticas justo después. Así no se copia a mano ninguna definición que otra
+-- migración pueda haber cambiado. Si algo que no sea una vista depende de ellas, la migración se para sin tocar nada.
+create temp table ciclo_vistas_rehacer as
+with recursive dep(oid, nivel) as (
+  select rw.ev_class, 1
+  from pg_catalog.pg_depend d
+  join pg_catalog.pg_rewrite rw on rw.oid = d.objid
+  where d.classid = 'pg_catalog.pg_rewrite'::regclass
+    and d.refclassid = 'pg_catalog.pg_proc'::regclass
+    and d.refobjid = 'public.fn_vencimientos(date)'::regprocedure
+  union
+  select rw.ev_class, dep.nivel + 1
+  from dep
+  join pg_catalog.pg_depend d on d.refclassid = 'pg_catalog.pg_class'::regclass and d.refobjid = dep.oid
+  join pg_catalog.pg_rewrite rw on rw.oid = d.objid and d.classid = 'pg_catalog.pg_rewrite'::regclass
+  where rw.ev_class <> dep.oid
+)
+select c.oid as oid_antes, c.oid::regclass::text as nombre, max(dep.nivel) as nivel, c.relkind,
+       pg_catalog.pg_get_viewdef(c.oid) as definicion, c.reloptions, c.relacl, c.relowner,
+       pg_catalog.obj_description(c.oid, 'pg_class') as comentario,
+       (select jsonb_object_agg(a.attname, ds.description)
+          from pg_catalog.pg_description ds
+          join pg_catalog.pg_attribute a on a.attrelid = ds.objoid and a.attnum = ds.objsubid
+         where ds.classoid = 'pg_catalog.pg_class'::regclass and ds.objoid = c.oid and ds.objsubid > 0) as comentarios_columnas
+from dep join pg_catalog.pg_class c on c.oid = dep.oid
+group by c.oid;
+
+do $$
+declare v_n integer;
 begin
-  servicio_por_decidir := null; fecha_por_decidir := null; visitas_por_decidir := 0;
-  for r in
-    select s.id, coalesce(s.fecha_renovacion, s.fecha) as f
-    from public.servicios s
-    where s.plan_id = p_plan_id and s.resultado = 'REALIZADO' and s.tipo = 'MANTENIMIENTO' and not s.anulado
-      and coalesce(s.fecha_renovacion, s.fecha) > p_desde
-      and coalesce(s.fecha_renovacion, s.fecha) <= p_hoy
-    order by 2, 1
-  loop
-    if v_base is null then             -- primer mantenimiento del plan: empieza el ciclo (como hasta ahora)
-      v_base := r.f; v_k := 1; v_sat := r.f; v_vis := r.f;
-      continue;
-    end if;
-    v_due := (v_base + make_interval(months => v_k * p_periodicidad))::date;
-    select d.decision into v_dec from public.plan_ciclo_decisiones d where d.servicio_id = r.id;
-    if v_dec = 'MANTENER' then
-      v_sat := v_due; v_vis := r.f; v_k := v_k + 1;
-    elsif v_dec = 'REINICIAR' then
-      v_base := r.f; v_k := 1; v_sat := r.f; v_vis := r.f;
-    elsif abs(r.f - v_due) <= v_m then
-      v_sat := v_due; v_vis := r.f; v_k := v_k + 1;
-    elsif abs(r.f - v_sat) <= v_m or abs(r.f - v_vis) <= v_m then
-      null;                            -- mismo ciclo ya cubierto: no renueva dos veces
-    else
-      visitas_por_decidir := visitas_por_decidir + 1;
-      if servicio_por_decidir is null then servicio_por_decidir := r.id; fecha_por_decidir := r.f; end if;
-    end if;
-  end loop;
-  ciclo_base := v_base;
-  ciclo_numero := v_k;
-  vencimiento := case when v_base is null then null
-                      else (v_base + make_interval(months => v_k * p_periodicidad))::date end;
-  return next;
+  if exists (select 1 from ciclo_vistas_rehacer where relkind <> 'v') then
+    raise exception 'ciclo anclado: hay algo que no es una vista normal apoyado en fn_vencimientos; se para sin tocar nada';
+  end if;
+  -- Nada más que esas vistas puede depender de fn_vencimientos ni de ellas (funciones con cuerpo SQL, disparadores…).
+  select count(*) into v_n
+  from pg_catalog.pg_depend d
+  where d.deptype = 'n'
+    and ((d.refclassid = 'pg_catalog.pg_proc'::regclass and d.refobjid = 'public.fn_vencimientos(date)'::regprocedure)
+         or (d.refclassid = 'pg_catalog.pg_class'::regclass and d.refobjid in (select oid_antes from ciclo_vistas_rehacer)))
+    and not (d.classid = 'pg_catalog.pg_rewrite'::regclass
+             and (select rw.ev_class from pg_catalog.pg_rewrite rw where rw.oid = d.objid) in (select oid_antes from ciclo_vistas_rehacer));
+  if v_n > 0 then
+    raise exception 'ciclo anclado: % objetos que no son estas vistas dependen de fn_vencimientos o de ellas; se para sin tocar nada', v_n;
+  end if;
 end $$;
-revoke all on function public.fn_ciclo_plan(text, date, integer, date, date) from public, anon;
-grant execute on function public.fn_ciclo_plan(text, date, integer, date, date) to authenticated;
 
--- ---------------------------------------------------------------------------- Cálculo completo
--- Lo de fn_vencimientos (mismas reglas que 20261213030000 salvo las marcadas «ciclo anclado») y, además, lo del ciclo.
-create function public.fn_vencimientos_detalle(p_hoy date)
+drop function public.fn_vencimientos(date) cascade;   -- solo arrastra las vistas guardadas arriba (comprobado)
+
+-- ---------------------------------------------------------------------------- fn_vencimientos: el ÚNICO cálculo
+-- Mismas reglas que 20261213030000 salvo las marcadas «ciclo anclado». Las 14 primeras columnas, igual que antes.
+create function public.fn_vencimientos(p_hoy date)
 returns table (
   plan_id                    text,
   centro_id                  bigint,
@@ -198,12 +197,13 @@ returns table (
   estado                     text,
   prioridad                  text,
   activo_efectivo            boolean,
-  fecha_visita               date,
-  ciclo_base                 date,
-  ciclo_numero               integer,
-  margen_dias                integer,
+  -- Ciclo anclado (21/12/2026): solo se AÑADEN columnas al final.
+  fecha_visita               date,      -- planes.fecha_programada: la visita, aparte del vencimiento
+  ciclo_base                 date,      -- desde dónde cuenta el ciclo vigente
+  ciclo_numero               integer,   -- vencimiento = ciclo_base + ciclo_numero × periodicidad
+  margen_dias                integer,   -- margen efectivo del plan (días antes o después del vencimiento)
   ciclo_por_decidir          boolean,
-  servicio_por_decidir       bigint,
+  servicio_por_decidir       bigint,    -- la visita más antigua fuera del margen sin decidir
   fecha_por_decidir          date,
   visitas_por_decidir        integer
 )
@@ -212,9 +212,12 @@ stable
 security invoker
 set search_path = ''
 as $$
-  with
+  with recursive   -- «recursive» solo por el recorrido del ciclo (más abajo)
+  -- Ajustes del ciclo (solo lectura; ver fn_ciclo_ajustes).
   aj as (select * from public.fn_ciclo_ajustes()),
-  -- Servicios que renuevan: solo REALIZADO + MANTENIMIENTO, no anulados (fecha: la de renovación o la suya).
+  -- Servicios que renuevan: solo REALIZADO + MANTENIMIENTO, no anulados.
+  -- Fecha que renueva: el día en que se terminó el último equipo (fecha_renovacion);
+  -- en servicios sin ese dato (históricos), su fecha.
   renovaciones as (
     select s.plan_id, coalesce(s.fecha_renovacion, s.fecha) as fecha
     from public.servicios s
@@ -222,7 +225,9 @@ as $$
       and s.tipo = 'MANTENIMIENTO'
       and not s.anulado
     union all
-    -- Albaranes históricos anteriores a la app no vinculados a un servicio (Maestro §5).
+    -- Albaranes históricos anteriores a la app (alimentan el último servicio, como en el Excel).
+    -- Un albarán vinculado a un servicio no renueva por su cuenta: manda el servicio
+    -- (su fecha de renovación y su anulación). Maestro §5.
     select a.plan_id, a.fecha
     from public.albaranes a
     where a.origen = 'HISTORICO'
@@ -236,33 +241,57 @@ as $$
     where r.fecha between date '2000-01-01' and p_hoy   -- una fecha futura no cuenta
     group by r.plan_id
   ),
-  -- Ciclo anclado: base = último hasta ciclo_desde (todo p_hoy si no hay ciclo_desde, o si p_hoy es anterior).
+  -- Ciclo anclado: base = último hasta ciclo_desde (hasta p_hoy si no hay ciclo_desde o si p_hoy es anterior).
   base_ciclo as (
     select r.plan_id, max(r.fecha) as fecha
-    from renovaciones r, aj
+    from renovaciones r cross join aj
     where r.fecha between date '2000-01-01' and least(p_hoy, coalesce(aj.ciclo_desde, p_hoy))
     group by r.plan_id
   ),
-  -- Planes con mantenimientos posteriores a ciclo_desde: solo esos se recorren.
-  con_recorrido as (
-    select distinct s.plan_id
-    from public.servicios s, aj
-    where aj.ciclo_desde is not null
-      and s.resultado = 'REALIZADO' and s.tipo = 'MANTENIMIENTO' and not s.anulado
-      and coalesce(s.fecha_renovacion, s.fecha) > aj.ciclo_desde
-      and coalesce(s.fecha_renovacion, s.fecha) <= p_hoy
-  ),
+  -- Periodicidad confirmada en el último MANTENIMIENTO REALIZADO (hasta p_hoy) que la trae.
   confirmada as (
     select distinct on (s.plan_id)
            s.plan_id, s.periodicidad_confirmada
     from public.servicios s
     where s.resultado = 'REALIZADO'
-      and s.tipo = 'MANTENIMIENTO'
+      and s.tipo = 'MANTENIMIENTO'   -- #360 (P1-01): una reparación no confirma periodicidad
       and not s.anulado
       and s.periodicidad_confirmada is not null
       and coalesce(s.fecha_renovacion, s.fecha) <= p_hoy
     order by s.plan_id, coalesce(s.fecha_renovacion, s.fecha) desc, s.id desc
   ),
+  -- Ciclo anclado: la periodicidad en vigor el día ciclo_desde (con la que empieza el recorrido).
+  confirmada_desde as (
+    select distinct on (s.plan_id)
+           s.plan_id, s.periodicidad_confirmada
+    from public.servicios s cross join aj
+    where s.resultado = 'REALIZADO'
+      and s.tipo = 'MANTENIMIENTO'
+      and not s.anulado
+      and s.periodicidad_confirmada is not null
+      and coalesce(s.fecha_renovacion, s.fecha) <= least(p_hoy, coalesce(aj.ciclo_desde, p_hoy))
+    order by s.plan_id, coalesce(s.fecha_renovacion, s.fecha) desc, s.id desc
+  ),
+  -- Ciclo anclado: mantenimientos posteriores a ciclo_desde (hasta p_hoy), numerados en orden, con la decisión de
+  -- administración si la hay y la periodicidad que confirman.
+  visitas as (
+    select s.plan_id, s.id, coalesce(s.fecha_renovacion, s.fecha) as fecha, s.periodicidad_confirmada::integer as pc,
+           dc.decision,
+           row_number() over (partition by s.plan_id order by coalesce(s.fecha_renovacion, s.fecha), s.id) as n
+    from public.servicios s
+    cross join aj
+    left join public.plan_ciclo_decisiones dc on dc.servicio_id = s.id
+    where aj.ciclo_desde is not null
+      and s.resultado = 'REALIZADO'
+      and s.tipo = 'MANTENIMIENTO'
+      and not s.anulado
+      and coalesce(s.fecha_renovacion, s.fecha) > aj.ciclo_desde
+      and coalesce(s.fecha_renovacion, s.fecha) <= p_hoy
+  ),
+  -- Avisos abiertos (#113): una INCIDENCIA hace que el plan reclame; una INCIDENCIA o un
+  -- PEDIDO_MANTENIMIENTO lo ponen en P1 mientras sigan abiertos. La reclamación del Excel se respeta.
+  -- Solo los indicadores, calculados sin los permisos de fila de avisos: así oficina y técnico
+  -- ven la misma prioridad para el mismo plan, y el técnico sigue sin ver el detalle del aviso.
   avisos_abiertos as (
     select e.plan_id, e.incidencia, e.p1 from public.fn_avisos_efecto(p_hoy) e
   ),
@@ -279,8 +308,9 @@ as $$
       p.fecha_programada,
       u.fecha                 as ultimo_servicio_vigente,
       bc.fecha                as base_fecha,
-      (cr.plan_id is not null) as recorre,
+      exists (select 1 from visitas v where v.plan_id = p.id) as recorre,
       coalesce(c.periodicidad_confirmada, p.periodicidad_meses, 12::smallint) as periodicidad_aplicada,
+      coalesce(cd.periodicidad_confirmada, p.periodicidad_meses, 12::smallint)::integer as periodicidad_inicial,
       case
         when c.periodicidad_confirmada is not null then 'SERVICIO'
         when p.periodicidad_meses is not null then 'PLAN'
@@ -291,20 +321,70 @@ as $$
     join public.clientes cl on cl.id = ce.cliente_id
     left join ultimo u on u.plan_id = p.id
     left join base_ciclo bc on bc.plan_id = p.id
-    left join con_recorrido cr on cr.plan_id = p.id
     left join confirmada c on c.plan_id = p.id
+    left join confirmada_desde cd on cd.plan_id = p.id
     left join avisos_abiertos av on av.plan_id = p.id
   ),
-  -- El recorrido solo se hace en los planes que lo necesitan (los que tienen mantenimientos después de ciclo_desde).
-  recorridos as materialized (
-    select b.plan_id, x.*
-    from (select * from base b0 where b0.recorre) b
-    cross join lateral public.fn_ciclo_plan(b.plan_id, b.base_fecha, b.periodicidad_aplicada, (select aj.ciclo_desde from aj), p_hoy) x
+  -- Ciclo anclado: margen efectivo de cada periodicidad que aparece (el configurado, limitado a la mitad del periodo
+  -- más corto posible de esos meses menos un día, para que el margen de un vencimiento no toque el del siguiente).
+  margenes as (
+    select q.p,
+           least(aj.margen_dias,
+                 (select min((g.d + make_interval(months => q.p))::date - g.d::date)
+                    from generate_series(timestamp '2001-01-01', timestamp '2004-12-01', interval '1 month') g(d)) / 2 - 1
+           ) as margen
+    from (select b.periodicidad_aplicada::integer as p from base b
+          union select b.periodicidad_inicial from base b
+          union select v.pc from visitas v where v.pc is not null) q
+    cross join aj
   ),
-  -- Margen efectivo: una vez por periodicidad distinta (no por plan).
-  margenes as materialized (
-    select q.periodicidad, public.fn_ciclo_margen(q.periodicidad) as margen_dias
-    from (select distinct b.periodicidad_aplicada as periodicidad from base b) q
+  -- Ciclo anclado: recorrido, visita a visita (ver la cabecera de la migración 20261221230000).
+  -- Estado: base y número del ciclo (vencimiento pendiente = base + k × p), periodicidad en vigor, vencimiento del
+  -- último ciclo cubierto y visita que lo cubrió, y la primera visita por decidir.
+  recorrido (plan_id, n, base, k, p, cubierto, visita, sp_id, sp_fecha, sp_n) as (
+    select b.plan_id, 0::bigint, b.base_fecha, 1, b.periodicidad_inicial, b.base_fecha, b.base_fecha,
+           null::bigint, null::date, 0
+    from base b
+    where b.recorre
+    union all
+    select r.plan_id, v.n,
+           case when x.cambia then y.cubierto else y.base end,
+           case when x.cambia then 1 else y.k end,
+           case when x.cambia then v.pc else r.p end,
+           y.cubierto, y.visita,
+           coalesce(r.sp_id, case when a.accion = 'DECIDIR' then v.id end),
+           coalesce(r.sp_fecha, case when a.accion = 'DECIDIR' then v.fecha end),
+           r.sp_n + case when a.accion = 'DECIDIR' then 1 else 0 end
+    from recorrido r
+    join visitas v on v.plan_id = r.plan_id and v.n = r.n + 1
+    cross join lateral (
+      select (r.base + make_interval(months => r.k * r.p))::date as pendiente,
+             (select m.margen from margenes m where m.p = r.p) as margen
+    ) d
+    cross join lateral (
+      select case
+        when r.base is null then 'INICIO'                 -- primer mantenimiento del plan: empieza el ciclo
+        when v.decision = 'MANTENER' then 'CUBRE'
+        when v.decision = 'REINICIAR' then 'REINICIA'
+        when abs(v.fecha - d.pendiente) <= d.margen then 'CUBRE'
+        when abs(v.fecha - r.cubierto) <= d.margen or abs(v.fecha - r.visita) <= d.margen then 'MISMO'   -- no renueva dos veces
+        else 'DECIDIR'
+      end as accion
+    ) a
+    cross join lateral (
+      select
+        case when a.accion in ('INICIO', 'REINICIA') then v.fecha else r.base end as base,
+        case when a.accion in ('INICIO', 'REINICIA') then 1 when a.accion = 'CUBRE' then r.k + 1 else r.k end as k,
+        case when a.accion in ('INICIO', 'REINICIA') then v.fecha when a.accion = 'CUBRE' then d.pendiente else r.cubierto end as cubierto,
+        case when a.accion in ('INICIO', 'REINICIA', 'CUBRE') then v.fecha else r.visita end as visita
+    ) y
+    -- Cambio de periodicidad confirmado en esta visita: vale desde aquí, contando desde el último ciclo cubierto.
+    cross join lateral (select (v.pc is not null and v.pc <> r.p) as cambia) x
+  ),
+  ciclo as (
+    select distinct on (r.plan_id) r.*
+    from recorrido r
+    order by r.plan_id, r.n desc
   ),
   -- Resultado registrado desde resultado_antes_dias (45) antes de la fecha programada (solo si ya pasó).
   tras_programada as (
@@ -323,6 +403,8 @@ as $$
       and p.fecha_programada < p_hoy
     group by p.id
   ),
+  -- Un PARCIAL vigente posterior a la última renovación deja el plan en PARCIAL — COMPLETAR
+  -- (y conserva el vencimiento). Encargo #11.
   parcial_abierto as (
     select distinct s.plan_id
     from public.servicios s
@@ -331,6 +413,8 @@ as $$
       and not s.anulado
       and s.fecha <= p_hoy
       and (u.fecha is null or s.fecha > u.fecha)
+      -- Un parcial deja de estar abierto cuando su trabajo ya tiene un REALIZADO vigente
+      -- (p. ej. una reparación completada, que no renueva).
       and not exists (
         select 1 from public.servicios r
         where s.trabajo_id is not null
@@ -343,35 +427,35 @@ as $$
   calculo as (
     select
       b.*,
-      -- Ciclo anclado: sin mantenimientos posteriores a ciclo_desde, base + periodicidad (lo de siempre);
-      -- con ellos, lo que da el recorrido.
-      case when b.recorre then cp.ciclo_base else b.base_fecha end                as ciclo_base,
-      case when b.recorre then cp.ciclo_numero else 1 end                         as ciclo_numero,
-      case when b.recorre then cp.vencimiento
+      -- Sin mantenimientos posteriores a ciclo_desde: base + periodicidad, como siempre (FECHA.MES: suma meses y
+      -- ajusta a fin de mes, 31/01 + 1 mes = 28/02). Con ellos, lo que da el recorrido (ciclo anclado).
+      case when b.recorre then cp.base else b.base_fecha end as ciclo_base,
+      case when b.recorre then cp.k else 1 end              as ciclo_numero,
+      case when b.recorre then (cp.base + make_interval(months => cp.k * cp.p))::date
            else (b.base_fecha + make_interval(months => b.periodicidad_aplicada))::date end as vencimiento,
-      cp.servicio_por_decidir,
-      cp.fecha_por_decidir,
-      coalesce(cp.visitas_por_decidir, 0)                                         as visitas_por_decidir,
-      mg.margen_dias,
+      cp.sp_id                                               as servicio_por_decidir,
+      cp.sp_fecha                                            as fecha_por_decidir,
+      coalesce(cp.sp_n, 0)                                   as visitas_por_decidir,
+      mg.margen                                              as margen_dias,
       t.hay_realizado,
       t.hay_no_realizado,
       t.hay_parcial,
       (pa.plan_id is not null) as parcial_abierto
     from base b
-    left join recorridos cp on cp.plan_id = b.plan_id
-    left join margenes mg on mg.periodicidad = b.periodicidad_aplicada
+    left join ciclo cp on cp.plan_id = b.plan_id
+    left join margenes mg on mg.p = b.periodicidad_aplicada
     left join tras_programada t on t.plan_id = b.plan_id
     left join parcial_abierto pa on pa.plan_id = b.plan_id
   ),
   estados as (
     select
       k.*,
-      (k.vencimiento - p_hoy)::integer as dias_calc,
+      (k.vencimiento - p_hoy)::integer as dias,
       (k.servicio_por_decidir is not null) as por_decidir,
       case
         when k.situacion in ('BAJA', 'CANAL', 'TRASPASADO') then '—'
-        -- Con fecha programada futura: PROGRAMADO solo si el plan NO está vencido (ciclo anclado, decisión 3).
-        -- Un vencido con visita sigue el cálculo de siempre sin fecha programada (VENCIDO, o PARCIAL si lo hay).
+        -- Con fecha programada (maestro §2). Ciclo anclado (decisión 3): PROGRAMADO solo si el plan NO está vencido;
+        -- un vencido con visita sigue el cálculo de siempre sin fecha programada (VENCIDO, o PARCIAL si lo hay).
         when k.fecha_programada >= p_hoy and not coalesce(k.vencimiento < p_hoy, false) then 'PROGRAMADO'
         when k.fecha_programada < p_hoy and not coalesce(k.hay_realizado, false) then
           case
@@ -379,7 +463,9 @@ as $$
             when coalesce(k.hay_parcial, false)      then 'PARCIAL — COMPLETAR'
             else 'PENDIENTE DE RESULTADO'
           end
+        -- Trabajo empezado y no completado: PARCIAL — COMPLETAR, sin mover el vencimiento.
         when k.parcial_abierto then 'PARCIAL — COMPLETAR'
+        -- Sin fecha programada, o programada y ya realizada: estado por días.
         when k.ultimo_servicio_vigente is null then 'FALTA FECHA'
         when k.vencimiento - p_hoy < 0 then 'VENCIDO'
         when k.vencimiento - p_hoy <= (select aj.aviso_proximo_dias from aj) then 'PRÓXIMO'   -- el día del vencimiento es PRÓXIMO
@@ -390,9 +476,10 @@ as $$
   select
     r.plan_id, r.centro_id, r.situacion, r.reclama, r.nivel_periodicidad, r.activo,
     r.ultimo_servicio_vigente, r.periodicidad_aplicada, r.periodicidad_origen, r.vencimiento,
-    r.dias_calc, r.estado,
+    r.dias, r.estado,
+    -- Prioridad (maestro §2), en este orden. Un aviso abierto de incidencia o de pedido: P1 (#113).
+    -- Ciclo por decidir (ciclo anclado): P1, como cualquier cosa que espera una decisión de la oficina.
     case
-      -- Ciclo por decidir (ciclo anclado): P1, como cualquier cosa que espera una decisión de la oficina.
       when r.reclama or r.aviso_p1 or r.por_decidir then 'P1'
       when r.estado in ('PENDIENTE DE RESULTADO', 'NO REALIZADO — REPROGRAMAR', 'PARCIAL — COMPLETAR') then 'P1'
       when r.estado in ('AL DÍA', 'PROGRAMADO', 'FALTA FECHA', '—') then null
@@ -406,65 +493,50 @@ as $$
     r.servicio_por_decidir, r.fecha_por_decidir, r.visitas_por_decidir
   from estados r;
 $$;
-revoke all on function public.fn_vencimientos_detalle(date) from public, anon;
-grant execute on function public.fn_vencimientos_detalle(date) to authenticated;
-
--- ---------------------------------------------------------------------------- fn_vencimientos: misma firma y columnas
-create or replace function public.fn_vencimientos(p_hoy date)
-returns table (
-  plan_id                    text,
-  centro_id                  bigint,
-  situacion                  text,
-  reclama                    boolean,
-  nivel_periodicidad         text,
-  activo                     boolean,
-  ultimo_servicio_vigente    date,
-  periodicidad_aplicada      smallint,
-  periodicidad_origen        text,
-  vencimiento                date,
-  dias                       integer,
-  estado                     text,
-  prioridad                  text,
-  activo_efectivo            boolean
-)
-language sql
-stable
-security invoker
-set search_path = ''
-as $$
-  select d.plan_id, d.centro_id, d.situacion, d.reclama, d.nivel_periodicidad, d.activo, d.ultimo_servicio_vigente,
-         d.periodicidad_aplicada, d.periodicidad_origen, d.vencimiento, d.dias, d.estado, d.prioridad, d.activo_efectivo
-  from public.fn_vencimientos_detalle(p_hoy) d;
-$$;
 revoke all on function public.fn_vencimientos(date) from public, anon;
 grant execute on function public.fn_vencimientos(date) to authenticated;
 
--- ---------------------------------------------------------------------------- Lo nuevo, aparte
-create function public.fn_vencimientos_ciclo(p_hoy date)
-returns table (
-  plan_id text, fecha_visita date, ciclo_base date, ciclo_numero integer, margen_dias integer,
-  ciclo_por_decidir boolean, servicio_por_decidir bigint, fecha_por_decidir date, visitas_por_decidir integer
-)
-language sql stable security invoker set search_path = '' as $$
-  select d.plan_id, d.fecha_visita, d.ciclo_base, d.ciclo_numero, d.margen_dias, d.ciclo_por_decidir,
-         d.servicio_por_decidir, d.fecha_por_decidir, d.visitas_por_decidir
-  from public.fn_vencimientos_detalle(p_hoy) d;
-$$;
-revoke all on function public.fn_vencimientos_ciclo(date) from public, anon;
-grant execute on function public.fn_vencimientos_ciclo(date) to authenticated;
+-- ---------------------------------------------------------------------------- Las vistas de antes, idénticas
+do $$
+declare
+  r record;
+  g record;
+begin
+  for r in select * from ciclo_vistas_rehacer order by nivel, nombre loop
+    execute format('create view %s%s as %s', r.nombre,
+      case when r.reloptions is null then '' else format(' with (%s)', array_to_string(r.reloptions, ', ')) end,
+      r.definicion);
+    execute format('alter view %s owner to %I', r.nombre, r.relowner::regrole::text);
+    execute format('revoke all on %s from public, anon, authenticated, service_role', r.nombre);
+    for g in select x.grantee, x.privilege_type, x.is_grantable from aclexplode(r.relacl) x where x.grantee <> r.relowner loop
+      execute format('grant %s on %s to %s%s', g.privilege_type, r.nombre,
+        case when g.grantee = 0 then 'public' else quote_ident(g.grantee::regrole::text) end,
+        case when g.is_grantable then ' with grant option' else '' end);
+    end loop;
+    if r.comentario is not null then execute format('comment on view %s is %L', r.nombre, r.comentario); end if;
+    for g in select c.key, c.value from jsonb_each_text(coalesce(r.comentarios_columnas, '{}'::jsonb)) c loop
+      execute format('comment on column %s.%I is %L', r.nombre, g.key, g.value);
+    end loop;
+  end loop;
+end $$;
+drop table ciclo_vistas_rehacer;
 
+-- ---------------------------------------------------------------------------- Lo nuevo, derivado de fn_vencimientos
 create view public.v_vencimientos_ciclo
 with (security_invoker = true)
 as
-  select * from public.fn_vencimientos_ciclo((now() at time zone 'Europe/Madrid')::date);
+  select v.plan_id, v.fecha_visita, v.ciclo_base, v.ciclo_numero, v.margen_dias, v.ciclo_por_decidir,
+         v.servicio_por_decidir, v.fecha_por_decidir, v.visitas_por_decidir
+  from public.fn_vencimientos((now() at time zone 'Europe/Madrid')::date) v;
 comment on view public.v_vencimientos_ciclo is
-  'Ciclo anclado, a fecha de hoy (Europe/Madrid): fecha de visita, margen y ciclo por decidir de cada plan. Se une a v_vencimientos por plan_id.';
-revoke all on public.v_vencimientos_ciclo from public, anon;
+  'Ciclo anclado, a fecha de hoy (Europe/Madrid): fecha de visita, margen y ciclo por decidir de cada plan. Columnas de fn_vencimientos; se une a v_vencimientos por plan_id.';
+revoke all on public.v_vencimientos_ciclo from public, anon, authenticated;
 grant select on public.v_vencimientos_ciclo to authenticated;
 
 -- ---------------------------------------------------------------------------- Decisión de administración
 -- Solo administración. Solo sobre la visita que HOY deja el plan «ciclo por decidir» (la más antigua sin decidir).
--- Deja evento con la decisión, el vencimiento antes y después. Un reintento con la misma clave no hace nada más.
+-- Deja evento con la decisión, el vencimiento antes y después (los dos de fn_vencimientos). Un reintento con la misma
+-- clave no hace nada más.
 create function public.fn_plan_ciclo_decidir(
   p_clave uuid, p_plan_id text, p_servicio_id bigint, p_decision text, p_motivo text default null,
   p_autor uuid default null, p_origen text default 'OFICINA'
@@ -494,14 +566,14 @@ begin
   end if;
   perform 1 from public.planes p where p.id = p_plan_id for update;
   if not found then raise exception 'El plan % no existe', p_plan_id; end if;
-  select * into v_antes from public.fn_vencimientos_detalle(v_hoy) d where d.plan_id = p_plan_id;
+  select * into v_antes from public.fn_vencimientos(v_hoy) d where d.plan_id = p_plan_id;
   if v_antes.servicio_por_decidir is distinct from p_servicio_id then
     raise exception 'Esa visita no está pendiente de decidir el ciclo en este plan (puede que ya se haya decidido o anulado)';
   end if;
   insert into public.plan_ciclo_decisiones (plan_id, servicio_id, decision, motivo, autor)
   values (p_plan_id, p_servicio_id, p_decision, nullif(trim(coalesce(p_motivo, '')), ''), v_quien.autor)
   returning id into v_id;
-  select * into v_despues from public.fn_vencimientos_detalle(v_hoy) d where d.plan_id = p_plan_id;
+  select * into v_despues from public.fn_vencimientos(v_hoy) d where d.plan_id = p_plan_id;
   perform public.fn_evento_registrar(p_clave, 'plan_ciclo_decidir', 'plan_ciclo_decisiones', v_id::text,
     jsonb_build_object('plan_id', p_plan_id, 'servicio_id', p_servicio_id, 'decision', p_decision, 'motivo', p_motivo,
                        'fecha_visita', v_antes.fecha_por_decidir,

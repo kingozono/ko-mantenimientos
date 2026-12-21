@@ -1,6 +1,6 @@
--- Ensayo MANUAL de la vuelta atrás de la 20261221140000 (ciclo anclado), con una decisión real de administración.
--- No lo ejecuta la CI. Solo en una base local desechable con la 140000 aplicada:
---   psql -v ON_ERROR_STOP=1 -f supabase/vueltas/ensayo_vuelta_20261221140000.sql   (desde la raíz del repositorio)
+-- Ensayo MANUAL de la vuelta atrás de la 20261221230000 (ciclo anclado), con una decisión real de administración.
+-- No lo ejecuta la CI. Solo en una base local desechable con la 230000 aplicada:
+--   psql -v ON_ERROR_STOP=1 -f supabase/vueltas/ensayo_vuelta_20261221230000.sql   (desde la raíz del repositorio)
 -- Todo va en una transacción que termina en ROLLBACK: no deja nada. Solo datos ficticios (cliente 9001).
 -- Comprobación aparte (fuera de la transacción) del esquema por md5: ver el PR.
 begin;
@@ -29,7 +29,7 @@ do $$ begin
   if (select v02 from antes) <> ((((select hoy + 10 from h) - interval '12 months')::date) + interval '24 months')::date then
     raise exception 'ENSAYO FALLA: antes de la vuelta, la visita en margen no dejó el siguiente vencimiento en su mes'; end if;
 end $$;
-\i supabase/vueltas/vuelta_20261221140000_ciclo_anclado.sql
+\i supabase/vueltas/vuelta_20261221230000_ciclo_anclado.sql
 do $$
 declare a record;
 begin
@@ -38,7 +38,7 @@ begin
   if not exists (select 1 from public.eventos where tipo = 'plan_ciclo_decidir' and datos ->> 'decision' = 'MANTENER' and datos ->> 'plan_id' = '9001-94-01') then
     raise exception 'ENSAYO FALLA: no queda el evento de la decisión'; end if;
   if to_regclass('public.plan_ciclo_decisiones') is not null or to_regclass('public.v_vencimientos_ciclo') is not null
-     or exists (select 1 from pg_proc where proname in ('fn_vencimientos_detalle', 'fn_vencimientos_ciclo', 'fn_ciclo_plan', 'fn_ciclo_margen', 'fn_ciclo_ajustes', 'fn_plan_ciclo_decidir'))
+     or exists (select 1 from pg_proc where proname in ('fn_ciclo_ajustes', 'fn_plan_ciclo_decidir'))
      or exists (select 1 from information_schema.columns where table_name = 'ajustes_empresa' and column_name in ('ciclo_margen_dias', 'aviso_proximo_dias', 'resultado_antes_dias', 'ciclo_desde')) then
     raise exception 'ENSAYO FALLA: queda algo del ciclo anclado'; end if;
   -- Regla de antes: último mantenimiento + periodicidad.

@@ -829,7 +829,7 @@ describe('#339 · Ficha del equipo: fotos de la etiqueta (solo lectura)', () => 
 
   it.each(['administracion', 'oficina'])('%s ve en la ficha solo las fotos de ese equipo, sin botones de foto oficial', async (rol) => {
     montar('/datos/equipos/501', { tablas: conFotos() as never, rol })
-    const lista = await screen.findByRole('list', { name: 'Fotos de la etiqueta' })
+    const lista = await screen.findByRole('list', { name: 'Fotos del equipo' })
     const filas = within(lista).getAllByRole('listitem')
     expect(filas).toHaveLength(2)
     expect(filas[0]).toHaveTextContent('desde la ficha')
@@ -837,14 +837,14 @@ describe('#339 · Ficha del equipo: fotos de la etiqueta (solo lectura)', () => 
     expect(filas[1]).toHaveTextContent('trabajo 53')
     expect(screen.queryByText(/trabajo 55/)).toBeNull()
     expect(screen.queryByRole('button', { name: /oficial|Sustituir|Retirar|Borrar/i })).toBeNull()
-    expect(screen.queryByLabelText('Foto de la etiqueta')).toBeNull()        // aquí no se captura
+    expect(screen.queryByLabelText('Foto del equipo')).toBeNull()        // aquí no se captura
   })
 
   it('el equipo sin fotos lo dice claro', async () => {
     const t = conFotos(); t.fotos = t.fotos.filter((f) => f.registro_id !== 501 && f.registro_id !== 4)
     montar('/datos/equipos/501', { tablas: t as never })
     expect(await screen.findByText('Sin fotos enviadas de este equipo.')).toBeInTheDocument()
-    expect(screen.getByRole('heading', { name: 'Fotos de la etiqueta' })).toBeInTheDocument()
+    expect(screen.getByRole('heading', { name: 'Fotos del equipo' })).toBeInTheDocument()
   })
 })
 

@@ -25,15 +25,15 @@ const tablas = () => ({
   ],
 })
 
-describe('Fotos de la etiqueta en la ficha del equipo', () => {
+describe('Fotos del equipo en la ficha del equipo', () => {
   it('lista solo las del equipo, enviadas, de la más reciente a la más antigua; sin foto oficial ni botones de cambio', async () => {
     const f = clienteFalso({ sesionInicial: true, tablas: tablas(), perfil: { nombre: 'Admin ficticia', rol: 'administracion', activo: true } })
     render(<FotosEquipo cliente={f.cliente} equipoId={501} />)
-    const lista = await screen.findByRole('list', { name: 'Fotos de la etiqueta' })
+    const lista = await screen.findByRole('list', { name: 'Fotos del equipo' })
     const filas = within(lista).getAllByRole('listitem')
     expect(filas.map((li) => li.textContent?.replace(/^[^·]*· /, '').replace('Ver foto', '').trim()))
       .toEqual(['trabajo 54Última foto', 'desde la ficha', 'trabajo 53'])
-    expect(screen.getByText(/Todavía no hay foto oficial/)).toBeInTheDocument()
+    expect(screen.getByText(/Fotos del entorno y del estado del equipo/)).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: /oficial|Sustituir|Retirar|Borrar/i })).toBeNull()
   })
 
@@ -43,10 +43,10 @@ describe('Fotos de la etiqueta en la ficha del equipo', () => {
     const f = clienteFalso({ sesionInicial: true, tablas: tablas(), perfil: admin })
     const abrir = vi.spyOn(window, 'open').mockReturnValue(null)
     render(<FotosEquipo cliente={f.cliente} equipoId={501} />)
-    const lista = await screen.findByRole('list', { name: 'Fotos de la etiqueta' })
+    const lista = await screen.findByRole('list', { name: 'Fotos del equipo' })
     await userEvent.click(within(lista).getAllByRole('button', { name: 'Ver foto' })[0])
     const url = `https://firmado.invalid/fotos/trabajo_equipos/5/${U}02.jpg`
-    expect(await within(lista).findByRole('img', { name: /Foto de la etiqueta del/ })).toHaveAttribute('src', url)
+    expect(await within(lista).findByRole('img', { name: /Foto del equipo del/ })).toHaveAttribute('src', url)
     const enlace = within(lista).getByRole('link', { name: 'Abrir en otra pestaña' })
     expect(enlace).toHaveAttribute('href', url)
     expect(enlace).toHaveAttribute('target', '_blank')
@@ -64,7 +64,7 @@ describe('Fotos de la etiqueta en la ficha del equipo', () => {
     ;(f.cliente.storage as unknown as { from: (b: string) => unknown }).from = (b: string) => ({ ...original(b),
       createSignedUrl: (ruta: string) => new Promise((ok) => sueltas.push(() => ok({ data: { signedUrl: `https://firmado.invalid/${ruta}` }, error: null }))) })
     render(<FotosEquipo cliente={f.cliente} equipoId={501} />)
-    const lista = await screen.findByRole('list', { name: 'Fotos de la etiqueta' })
+    const lista = await screen.findByRole('list', { name: 'Fotos del equipo' })
     const [b1, b2] = within(lista).getAllByRole('button', { name: 'Ver foto' })
     await userEvent.click(b1)
     expect(within(lista).getByRole('status')).toHaveTextContent('Preparando la foto…')
@@ -84,7 +84,7 @@ describe('Fotos de la etiqueta en la ficha del equipo', () => {
     ;(f.cliente.storage as unknown as { from: (b: string) => unknown }).from = (b: string) => ({ ...original(b),
       createSignedUrl: async (ruta: string) => (falla ? { data: null, error: { message: 'Object not found' } } : { data: { signedUrl: `https://firmado.invalid/${ruta}` }, error: null }) })
     render(<FotosEquipo cliente={f.cliente} equipoId={501} />)
-    const lista = await screen.findByRole('list', { name: 'Fotos de la etiqueta' })
+    const lista = await screen.findByRole('list', { name: 'Fotos del equipo' })
     await userEvent.click(within(lista).getAllByRole('button', { name: 'Ver foto' })[0])
     expect(await within(lista).findByRole('alert')).toHaveTextContent('No se ha podido preparar la foto: Object not found')
     falla = false

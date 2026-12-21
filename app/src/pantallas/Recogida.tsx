@@ -1,6 +1,6 @@
 // Pantalla del técnico: recogida e identificación (#29). Pensada para el móvil: botones grandes y
 // lo importante arriba. Funciona sin cobertura: la recogida se anota en la cola y sale sola.
-import { useCallback, useEffect, useId, useRef, useState, type FormEvent } from 'react'
+import { useCallback, useEffect, useId, useRef, useState, type FormEvent, type ReactNode } from 'react'
 import { Link, useParams, useSearchParams } from 'react-router-dom'
 import type { SupabaseClient } from '@supabase/supabase-js'
 import { CampoSerie } from '../componentes/CampoSerie'
@@ -22,9 +22,9 @@ import { marcarPendiente, quitarPendiente, textoFalloJustificante } from '../lib
 import { CabeceraTrabajo } from '../componentes/CabeceraTrabajo'
 import { Insignia, type TonoInsignia } from '../componentes/ui/Piezas'
 import {
-  admiteRecepcionAmpliada, cargarAyudaIdentificar, cargarTrabajo, COMO_LLEGA, notaRecepcion, guardarCopiaRecogida, leerCopiaRecogida, modeloDe, normalizar, ORIGENES_ENTRADA, resumenDetalle,
+  admiteRecepcionAmpliada, cargarAyudaIdentificar, cargarTrabajo, COMO_LLEGA, notaRecepcion, guardarCopiaRecogida, leerCopiaRecogida, modeloDe, normalizar, ORIGENES_ENTRADA_LECTURA, resumenDetalle,
   seOfreceRecibir, TEXTO_NIVEL, TEXTO_SITUACION, yaRecogido,
-  type AyudaIdentificar, type ComoLlega, type EquipoConocido, type OrigenEntrada, type TrabajoRecogida,
+  type AyudaIdentificar, type ComoLlega, type EquipoConocido, type OrigenEntradaLeido, type TrabajoRecogida,
 } from '../lib/recogida'
 
 type Estado =
@@ -238,7 +238,8 @@ function PantallaRecogida({ cliente, trabajoId, usuarioId, soloRecibir = false }
   // base de datos enlaza exactamente esa (con dos citas del mismo plan, protege la registrada y deja la otra libre).
   const conParada = paradaId ? { parada_id: paradaId } : {}
   // 21/12: sin parada de la ruta y con equipos que pueden entrar en el taller → han llegado solos (ver el bloque «Recogida»).
-  const llegaSinRecogida = !paradaId && trabajo != null && trabajo.filas.some((f) => seOfreceRecibir(trabajo, f))
+  const pendientesRecibir = trabajo ? trabajo.filas.filter((f) => seOfreceRecibir(trabajo, f) && !recepcionDe(f.id) && !cambioDe(f.id)) : []
+  const llegaSinRecogida = !paradaId && pendientesRecibir.length > 0
   // P0-04 (auditoría 13/12, #358): la recogida dice qué filas vio el técnico en el cliente (y con qué cantidad). El
   // servidor recoge solo esas; si al llegar ya no coinciden (ampliación, reducción, división), queda para la oficina.
   // Sin datos del trabajo (sin cobertura y sin copia) va como antes, sin selección.
@@ -281,7 +282,7 @@ function PantallaRecogida({ cliente, trabajoId, usuarioId, soloRecibir = false }
     vez: (f?.vez ?? 0) + 1, texto: textoRecogida, ...('filas' in seleccionRecogida ? { seleccion: seleccionRecogida.filas } : {}) }))
   const fotoCaducada = firmando && foto != null && foto.huella !== huellaRecogida
   const recogerConJustificante = ({ firma, motivo, cantidad }: ResultadoFirma) => hacer(async () => {
-    if (!foto) throw new Error('No hay lista fijada para la firma: vuelve a pulsar «Registrar recogida».')
+    if (!foto) throw new Error('No hay lista fijada para la firma: vuelve a pulsar «Dar recepción de equipos».')
     // P0-04 (#358): la selección es la de la instantánea que vio el cliente, la misma que lista el justificante.
     const op = await anotar('trabajo_recoger', { trabajo_id: trabajoId, fecha: hoyEnEspana(), ...(foto.seleccion ? { filas: foto.seleccion } : {}), ...conParada },
       `Recogida · ${etiqueta}`)
@@ -519,7 +520,7 @@ function PantallaRecogida({ cliente, trabajoId, usuarioId, soloRecibir = false }
                 </>
               )}
               <div className="botones">
-                <button type="submit" className="boton-grande secundario" disabled={ocupado}>Identificar y dar de alta este equipo</button>
+                <button type="submit" className="boton-grande secundario" disabled={ocupado}>Registrar equipo (alta)</button>
               </div>
             </form>
           </>
@@ -545,7 +546,7 @@ function PantallaRecogida({ cliente, trabajoId, usuarioId, soloRecibir = false }
       </div>
       {/* #288: al final y fijo abajo en el móvil, para tenerlo a mano mientras se identifican equipos. */}
       <div className={`bloque bloque-registrar${firmando ? ' firmando' : ''}`}>
-        <h2>Recogida</h2>
+        <h2>Recepción de equipos</h2>
         {firmando && !recogida && trabajo && foto ? (
           <>
             {fotoCaducada && (
@@ -565,16 +566,28 @@ function PantallaRecogida({ cliente, trabajoId, usuarioId, soloRecibir = false }
           <p>Ya está recogido.</p>
         ) : (
           <>
-            {/* 21/12: sin venir de una parada de la ruta y con equipos que pueden entrar en el taller, lo normal es que hayan
-                llegado solos (mensajería, el cliente, el técnico): la acción es «Dar entrada en el taller», no una recogida. */}
-            {llegaSinRecogida && (
-              <p className="suave pequeno" role="note">
-                «Registrar recogida» es solo cuando alguien de la empresa recoge los equipos en el cliente. Si han llegado por
-                mensajería o los ha traído el cliente, usa «Dar entrada en el taller» en cada equipo, arriba.
-              </p>
+            {/* 21/12 (administración): un solo nombre, «Dar recepción de equipos», tanto si los recoge el técnico en el cliente
+                (desde la parada de la ruta: recogida, como siempre) como si llegan solos al taller (mensajería, el cliente,
+                el técnico): entonces es la entrada en el taller de todo lo que falta por llegar, con cómo ha llegado. */}
+            {llegaSinRecogida && recepcionAmpliada ? (
+              <RecepcionEquipos unidades={pendientesRecibir.reduce((n, f) => n + f.cantidad, 0)}
+                desactivado={ocupado || trabajo?.estado !== 'ABIERTO'}
+                alRecibir={(origen, notas) => hacer(async () => {
+                  for (const f of pendientesRecibir) {
+                    const nombre = f.equipo_id != null ? texto(f.modelo, f.numero_serie) : `${f.cantidad} sin identificar`
+                    await anotar('trabajo_recibir',
+                      { trabajo_id: trabajoId, trabajo_equipo_id: f.id, cantidad: null, origen_entrada: origen, notas: notas || null },
+                      `Recibido en taller · ${nombre} · ${etiqueta}`)
+                  }
+                }, 'Recepción anotada. Se envía sola en cuanto haya cobertura.')}
+                recoger={soloRecibir ? null : (
+                  <button type="button" className="secundario" disabled={ocupado || paradaCancelada || trabajo?.estado !== 'ABIERTO'}
+                          onClick={() => { if (trabajo && firmaDisponible) { fijarFoto(); setFirmando(true) } else void recoger() }}>Los he recogido yo en el cliente</button>
+                )} />
+            ) : (
+              <button className="boton-grande" disabled={ocupado || paradaCancelada || (trabajo != null && trabajo.estado !== 'ABIERTO')}
+                      onClick={() => { if (trabajo && firmaDisponible) { fijarFoto(); setFirmando(true) } else void recoger() }}>Dar recepción de equipos</button>
             )}
-            <button className={`boton-grande${llegaSinRecogida ? ' secundario' : ''}`} disabled={ocupado || paradaCancelada || (trabajo != null && trabajo.estado !== 'ABIERTO')}
-                    onClick={() => { if (trabajo && firmaDisponible) { fijarFoto(); setFirmando(true) } else void recoger() }}>Registrar recogida</button>
           </>
         )}
       </div>
@@ -630,11 +643,11 @@ function RecibirEnTallerAnterior({ nombre, bloque, recogido, desactivado, alReci
  *  Origen de la entrada (dato propio; «Otro» con nota) y, en un bloque, cuántos llegan. */
 function RecibirEnTaller({ nombre, bloque, desactivado, alRecibir }: {
   nombre: string; bloque: number | null; desactivado: boolean
-  alRecibir: (origen: OrigenEntrada, cantidad: number | null, notas: string) => Promise<unknown>
+  alRecibir: (origen: OrigenEntradaLeido, cantidad: number | null, notas: string) => Promise<unknown>
 }) {
   const [abierto, setAbierto] = useState(false)
   const id = useId()
-  const [origen, setOrigen] = useState<OrigenEntrada | ''>('')
+  const [origen, setOrigen] = useState<OrigenEntradaLeido | ''>('')
   const [cantidad, setCantidad] = useState(bloque != null ? String(bloque) : '')
   const [notas, setNotas] = useState('')
   const n = bloque != null ? Number(cantidad) : null
@@ -650,7 +663,7 @@ function RecibirEnTaller({ nombre, bloque, desactivado, alRecibir }: {
           onSubmit={(e) => { e.preventDefault(); if (falta || !origen) return; void alRecibir(origen, bloque != null && n! < bloque ? n : null, notas.trim()).then(() => setAbierto(false)) }}>
       <fieldset className="campo">
         <legend>¿Cómo ha llegado?</legend>
-        {ORIGENES_ENTRADA.map((o) => (
+        {ORIGENES_ENTRADA_LECTURA.map((o) => (
           <label key={o.valor}><input type="radio" name={id} checked={origen === o.valor} onChange={() => setOrigen(o.valor)} /> {o.texto}</label>
         ))}
       </fieldset>
@@ -667,6 +680,38 @@ function RecibirEnTaller({ nombre, bloque, desactivado, alRecibir }: {
         <button type="submit" className="boton-grande" disabled={desactivado || !!falta}>Dar entrada en el taller…</button>
         <button type="button" className="secundario" onClick={() => setAbierto(false)}>Cancelar</button>
       </div>
+    </form>
+  )
+}
+
+/** «Dar recepción de equipos» cuando llegan solos al taller (21/12): cómo han llegado y notas; da entrada a todo lo que
+ *  falta por llegar. Para una llegada parcial de un bloque, «Dar entrada en el taller…» de cada equipo, arriba. */
+function RecepcionEquipos({ unidades, desactivado, alRecibir, recoger }: {
+  unidades: number; desactivado: boolean; alRecibir: (origen: OrigenEntradaLeido, notas: string) => Promise<unknown>
+  /** Técnico o administración sin venir de la ruta: si los ha recogido él en el cliente, es una recogida (con su firma). */
+  recoger: ReactNode
+}) {
+  const id = useId()
+  const [origen, setOrigen] = useState<OrigenEntradaLeido | ''>('')
+  const [notas, setNotas] = useState('')
+  const falta = !origen ? 'Elige cómo han llegado.' : origen === 'OTRO' && !notas.trim() ? 'Con «Otro» hay que escribir una nota.' : null
+  return (
+    <form className="form-recibir recepcion-equipos" aria-label="Dar recepción de equipos"
+          onSubmit={(e) => { e.preventDefault(); if (falta || !origen) return; void alRecibir(origen, notas.trim()) }}>
+      <p className="suave pequeno">Entran en el taller {unidades === 1 ? 'el equipo que falta' : `los ${unidades} equipos que faltan`}.
+        Si solo ha llegado una parte, usa «Dar entrada en el taller…» en cada equipo, arriba.</p>
+      <fieldset className="campo">
+        <legend>¿Cómo han llegado?</legend>
+        {ORIGENES_ENTRADA_LECTURA.map((o) => (
+          <label key={o.valor}><input type="radio" name={id} checked={origen === o.valor} onChange={() => setOrigen(o.valor)} /> {o.texto}</label>
+        ))}
+      </fieldset>
+      <label className="campo">Notas{origen === 'OTRO' ? ' (obligatorias)' : ' (opcional)'}
+        <input value={notas} onChange={(e) => setNotas(e.target.value)} />
+      </label>
+      {origen && falta && <p className="suave pequeno" role="status">{falta}</p>}
+      <button type="submit" className="boton-grande" disabled={desactivado || !!falta}>Dar recepción de equipos ({unidades})</button>
+      {recoger && <div className="botones"><span className="suave pequeno">¿Los has recogido tú en el cliente?</span> {recoger}</div>}
     </form>
   )
 }

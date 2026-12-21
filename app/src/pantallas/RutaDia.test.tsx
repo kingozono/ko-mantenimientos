@@ -35,6 +35,23 @@ describe('Ruta del día', () => {
     expect(screen.getByText('2 paradas (y 1 aplazada)')).toBeInTheDocument()
   })
 
+  it('21/12: cada parada destaca el CENTRO (a donde va el técnico) y no enseña el cliente; sin centro, el cliente de respaldo', async () => {
+    const t = tablasRuta()
+    // La entrega (parada 52) sin nombre de centro: se ve el cliente.
+    ;(t.paradas.find((p) => p.id === 52)!.planes.centros as { nombre: string | null }).nombre = null
+    montar({ tablas: t })
+    await screen.findByRole('heading', { name: 'Ruta del 02/12/2026' })
+    const ps = paradas()
+    const destacado = (li: HTMLElement) => li.querySelector('.parada-lugar')?.textContent
+    expect(destacado(ps[0])).toBe('Centro ficticio 01')
+    expect(ps[0]).not.toHaveTextContent('Cliente ficticio 9001')
+    expect(destacado(ps[1])).toBe('Cliente ficticio 9001')
+    // También en la aplazada (y en su nombre accesible): el centro, sin el cliente.
+    expect(destacado(ps[2])).toBe('Centro ficticio 03')
+    expect(ps[2]).not.toHaveTextContent('Cliente ficticio 9001')
+    expect(ps[2].getAttribute('aria-label')).toBe('Parada aplazada: Mantenimiento en el centro · Centro ficticio 03')
+  })
+
   // 16/12 · tipos nuevos (13 tipos): el técnico ve la etiqueta «T-xxxxx · Tipo» de cada trabajo en su ruta.
   describe('Tipos de trabajo en la ruta', () => {
     it('la parada con trabajo enlazado dice «T-xxxxx · Tipo» (mantenimiento de siempre y tipos nuevos)', async () => {
@@ -857,8 +874,10 @@ describe('Ruta del día', () => {
       return q
     }) as never)
     const u = userEvent.setup()
-    await u.click(screen.getByRole('button', { name: 'Actualizar' }))         // se queda esperando
-    await u.click(screen.getByRole('button', { name: 'Cerrar sesión' }))
+    await u.click(screen.getByRole('button', { name: 'Actualizar' }))         // (el de la cabecera) se queda esperando
+    // 21/12 (encargo 3A): en el móvil del técnico, «Cerrar sesión» está solo dentro de «Más».
+    await u.click(within(screen.getByRole('navigation', { name: 'Principal' })).getByRole('link', { name: 'Más' }))
+    await u.click(await screen.findByRole('button', { name: 'Cerrar sesión' }))
     expect(await screen.findByRole('button', { name: 'Entrar' })).toBeInTheDocument()
     expect(localStorage.getItem('ko-mto-ruta')).toBeNull()
     await act(async () => { soltar(); await espera; await new Promise((r) => setTimeout(r, 0)) })

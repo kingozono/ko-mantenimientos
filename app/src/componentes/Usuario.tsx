@@ -3,6 +3,7 @@ import { useSesion, type Rol } from '../lib/sesion'
 import { useCola } from '../lib/cola/ProveedorCola'
 import { borrarCopia } from '../lib/ruta'
 import { Icono } from './ui/Icono'
+import { usePc } from '../lib/pantalla'
 import { borrarCopiaEntrega } from '../lib/entrega'
 import { borrarCopiaRecogida } from '../lib/recogida'
 
@@ -21,14 +22,43 @@ export function FranjaVista() {
 }
 
 export function Usuario() {
-  const { estado, salir, cambiarVista } = useSesion()
+  const { estado, cambiarVista } = useSesion()
+  const pc = usePc()
+  if (estado.tipo !== 'dentro') return null
+  const { nombre, rol, rolReal } = estado.perfil
+  const esAdmin = (rolReal ?? rol) === 'administracion'
+  // 21/12 (encargo 3A): en el móvil del técnico (la barra de abajo), «Cerrar sesión» va solo dentro de «Más».
+  const enMas = rol === 'tecnico' && !pc
+
+  return (
+    <>
+      <span className="usuario">{nombre} · {ETIQUETA_ROL[rolReal ?? rol]}</span>
+      {esAdmin && (
+        <label className="selector-vista">
+          <span className="suave pequeno">Ver como</span>
+          <select aria-label="Ver la app como" value={rol} onChange={(e) => cambiarVista(e.target.value as Rol)}>
+            <option value="administracion">Administración</option>
+            <option value="oficina">Oficina</option>
+            <option value="tecnico">Técnico</option>
+          </select>
+        </label>
+      )}
+      {!enMas && <CerrarSesion />}
+    </>
+  )
+}
+
+/**
+ * «Cerrar sesión», con el aviso de anotaciones sin enviar (#33). En la cabecera (`fila` falso: #303, en el móvil solo el icono) o,
+ * en el móvil del técnico, como fila al final de «Más» (`fila`). Mismo comportamiento en los dos sitios.
+ */
+export function CerrarSesion({ fila = false }: { fila?: boolean }) {
+  const { estado, salir } = useSesion()
   const [cerrando, setCerrando] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [confirmar, setConfirmar] = useState(false)
   const { pendientes } = useCola()
   if (estado.tipo !== 'dentro') return null
-  const { nombre, rol, rolReal } = estado.perfil
-  const esAdmin = (rolReal ?? rol) === 'administracion'
 
   async function cerrar(confirmado = false) {
     // Con anotaciones sin enviar se avisa antes: no se pierden, pero no saldrán hasta volver a entrar.
@@ -48,20 +78,9 @@ export function Usuario() {
 
   return (
     <>
-      <span className="usuario">{nombre} · {ETIQUETA_ROL[rolReal ?? rol]}</span>
-      {esAdmin && (
-        <label className="selector-vista">
-          <span className="suave pequeno">Ver como</span>
-          <select aria-label="Ver la app como" value={rol} onChange={(e) => cambiarVista(e.target.value as Rol)}>
-            <option value="administracion">Administración</option>
-            <option value="oficina">Oficina</option>
-            <option value="tecnico">Técnico</option>
-          </select>
-        </label>
-      )}
-      {/* #303: en el móvil del técnico se ve solo el icono (en la misma fila que el logo); se anuncia igual. */}
-      <button className="cerrar-sesion" onClick={() => void cerrar()} disabled={cerrando || confirmar} title="Cerrar sesión">
-        <Icono nombre="salir" /><span className="texto-cerrar-sesion">{cerrando ? 'Cerrando…' : 'Cerrar sesión'}</span>
+      <button className={fila ? 'secundario cerrar-sesion-fila' : 'cerrar-sesion'} onClick={() => void cerrar()} disabled={cerrando || confirmar}
+        title={fila ? undefined : 'Cerrar sesión'}>
+        <Icono nombre="salir" /><span className={fila ? undefined : 'texto-cerrar-sesion'}>{cerrando ? 'Cerrando…' : 'Cerrar sesión'}</span>
       </button>
       {error && <p className="error error-flotante" role="alert">{error}</p>}
       {confirmar && (

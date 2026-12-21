@@ -55,8 +55,8 @@ begin
   if (select estado from public.trabajos where id = (select v from t)) <> 'CERRADO'
      or (select situacion from public.trabajo_equipos where trabajo_id = (select v from t)) <> 'EN_TALLER' then
     raise exception 'ENSAYO FALLA: la vuelta tocó la DES cerrada o su custodia'; end if;
-  -- Las tres funciones redefinidas vuelven EXACTAMENTE a su texto de main (md5 de pg_get_functiondef en main, 21/12).
-  if (select md5(pg_get_functiondef('public.fn_trabajo_terminar'::regproc))) <> '7cd1238f1371177824658ba901abb7b8'
+  -- Las tres funciones redefinidas vuelven EXACTAMENTE a su texto de main (md5 de pg_get_functiondef en producción tras #554, 21/12).
+  if (select md5(pg_get_functiondef('public.fn_trabajo_terminar'::regproc))) <> '9d82f0c02d00480f74a931aa99e4009e'
      or (select md5(pg_get_functiondef('public.fn_dato_columnas'::regproc))) <> '8f7e57612fbea42a4549bcbb710e2da5'
      or (select md5(pg_get_functiondef('public.fn_dato_editar'::regproc))) <> '9d17ff77b854bc291a8df460c235047c' then
     raise exception 'ENSAYO FALLA: alguna función redefinida no vuelve a su definición anterior exacta'; end if;

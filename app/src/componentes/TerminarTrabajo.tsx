@@ -5,7 +5,7 @@ import type { SupabaseClient } from '@supabase/supabase-js'
 import { ClaveGuardado, GuardadoPendiente, esRechazoDefinitivo, textoError } from '../lib/escritura'
 import { hoyEnEspana } from '../lib/fechas'
 import {
-  equiposDelCentro, faltaFuncion, huellaTerminar, terminarTrabajo, validarTerminar, type CodigoTerminar, type DatosTerminar,
+  equiposDeBajaEnDes, equiposDelCentro, faltaFuncion, huellaTerminar, terminarTrabajo, validarTerminar, type CodigoTerminar, type DatosTerminar, type RetiradoDeBaja,
 } from '../lib/terminarTrabajo'
 
 const VACIO: DatosTerminar = { nota: '', resuelto: '', conCargo: '', fecha: '', fechaEnvio: '', resultado: '', equipos: [], nuevos: [] }
@@ -28,7 +28,17 @@ export function TerminarTrabajo({ cliente, usuarioId, trabajoId, tipo, centroId,
   const [error, setError] = useState<string | null>(null)
   const [noDisponible, setNoDisponible] = useState(false)
   const [delCentro, setDelCentro] = useState<{ id: number; texto: string }[] | null | 'error'>(null)
+  const [deBaja, setDeBaja] = useState<{ deBaja: RetiradoDeBaja[]; activos: number } | null>(null)
   const cambiar = (p: Partial<DatosTerminar>) => setD((x) => ({ ...x, ...p }))
+  // Baja de equipos (21/12): en una DES, los equipos ya dados de baja con motivo cuentan como retirados.
+  const desTodosDeBaja = tipo === 'DES' && !!deBaja && deBaja.deBaja.length > 0 && deBaja.activos === 0
+
+  useEffect(() => {
+    if (tipo !== 'DES') return
+    let vivo = true
+    equiposDeBajaEnDes(cliente, trabajoId).then((x) => { if (vivo) setDeBaja(x) })
+    return () => { vivo = false }
+  }, [cliente, tipo, trabajoId])
 
   useEffect(() => {
     if (tipo !== 'DES' || centroId == null) return
@@ -41,7 +51,7 @@ export function TerminarTrabajo({ cliente, usuarioId, trabajoId, tipo, centroId,
     ev.preventDefault()
     if (ocupado) return
     setError(null)
-    const mal = validarTerminar(tipo, d)
+    const mal = validarTerminar(tipo, d, { desTodosDeBaja })
     if (mal) { setError(mal); return }
     let k: string
     try { k = clave.para(huellaTerminar(trabajoId, tipo, d), d) } catch (e) {
@@ -92,10 +102,17 @@ export function TerminarTrabajo({ cliente, usuarioId, trabajoId, tipo, centroId,
         {tipo === 'DES' && (
           <fieldset className="campo">
             <legend>Equipos retirados</legend>
+            {deBaja && deBaja.deBaja.length > 0 && (
+              <div className="ya-de-baja" data-testid="des-ya-de-baja">
+                <p className="pequeno">Ya dados de baja (cuentan como retirados, no hay que marcarlos):</p>
+                <ul>{deBaja.deBaja.map((e) => <li key={e.id}>{e.texto} · <span className="suave">{e.motivo}</span></li>)}</ul>
+                {desTodosDeBaja && <p className="aviso-linea" role="status">Todos los equipos de esta desinstalación ya están dados de baja: puedes terminarla sin marcar ninguno.</p>}
+              </div>
+            )}
             {centroId == null ? <p className="suave pequeno">El trabajo no tiene centro: no hay equipos que retirar.</p>
               : delCentro === null ? <p className="suave pequeno">Cargando los equipos del centro…</p>
               : delCentro === 'error' ? <p className="error">No se han podido leer los equipos del centro.</p>
-              : delCentro.length === 0 ? <p className="suave pequeno">El centro no tiene equipos activos.</p>
+              : delCentro.length === 0 ? (desTodosDeBaja ? null : <p className="suave pequeno">El centro no tiene equipos activos.</p>)
               : delCentro.map((e) => (
                 <label key={e.id} className="casilla"><input type="checkbox" checked={d.equipos.includes(e.id)}
                   onChange={(ev) => cambiar({ equipos: ev.target.checked ? [...d.equipos, e.id] : d.equipos.filter((x) => x !== e.id) })} /> {e.texto}</label>

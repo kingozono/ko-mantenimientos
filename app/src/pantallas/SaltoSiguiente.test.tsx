@@ -28,7 +28,7 @@ function montar(pantalla: 'recogida' | 'entrega', trabajo: number, query: string
   return almacen
 }
 async function recogerSinFirma() {
-  await userEvent.click(await screen.findByRole('button', { name: 'Registrar recogida' }))
+  await userEvent.click(await screen.findByRole('button', { name: 'Dar recepción de equipos' }))
   const sinFirma = screen.queryByRole('button', { name: 'Sin firma' })
   if (sinFirma) {
     await userEvent.click(sinFirma)
@@ -60,7 +60,7 @@ describe('salto a Siguiente parada', () => {
   it('sin pulsar confirmar no hay salto; y entrando sin parada tampoco', async () => {
     guardarRuta(ruta())
     montar('recogida', 52, '', tablasRecogida())
-    await userEvent.click(await screen.findByRole('button', { name: 'Registrar recogida' }))
+    await userEvent.click(await screen.findByRole('button', { name: 'Dar recepción de equipos' }))
     expect(screen.queryByRole('region', { name: /Siguiente parada|Fin de ruta/ })).toBeNull()
   })
 

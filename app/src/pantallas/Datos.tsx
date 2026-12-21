@@ -7,7 +7,7 @@ import type { Perfil } from '../lib/sesion'
 import { TituloSeccion } from '../componentes/ui/Seccion'
 import { Insignia } from '../componentes/ui/Piezas'
 import {
-  DEF, ETIQUETA_CORRECCION, TABLAS_DATOS, decidir, esTabla, leerPropuestas, listar,
+  DEF, ETIQUETA_CORRECCION, TABLAS_DATOS, anidado, decidir, esTabla, leerPropuestas, listar, textoBaja,
   type Fila, type Propuesta, type Tabla,
 } from '../lib/datosMaestros'
 import { ClaveGuardado, esRechazoDefinitivo, textoError } from '../lib/escritura'
@@ -100,13 +100,28 @@ export function DatosLista({ cliente, perfil }: { cliente: SupabaseClient; perfi
                 <li key={String(f[DEF[tabla].clave])}>
                   <Link to={enlace(tabla, f)}>{DEF[tabla].titulo(f) || '(sin nombre)'}</Link>
                   {f.activo === false && <Insignia tono="neutra">De baja</Insignia>}
-                  <span className="suave pequeno">{DEF[tabla].detalle(f)}</span>
+                  {tabla === 'centros' ? <DetalleCentro f={f} /> : <span className="suave pequeno">{DEF[tabla].detalle(f)}</span>}
                 </li>
               ))}
             </ul>
           </>
         )}
     </section>
+  )
+}
+
+/** 21/12 (administración): en Centros, el nombre del cliente lleva a su ficha (el del centro ya lleva a la suya).
+ *  Mismo texto que el detalle de siempre (cliente · población · baja); el enlace funciona igual si están de baja. */
+function DetalleCentro({ f }: { f: Fila }) {
+  const nombre = anidado(f, 'clientes', 'nombre')
+  const resto = [f.poblacion, textoBaja('centros', f)].filter((v) => v != null && v !== '').join(' · ')
+  return (
+    <span className="suave pequeno">
+      {nombre != null && nombre !== '' && f.cliente_id != null
+        ? <Link className="enlace-ficha" to={`/datos/clientes/${encodeURIComponent(String(f.cliente_id))}`}>{String(nombre)}</Link>
+        : nombre != null ? String(nombre) : null}
+      {nombre != null && nombre !== '' && resto ? ' · ' : ''}{resto}
+    </span>
   )
 }
 

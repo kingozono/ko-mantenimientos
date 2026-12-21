@@ -2,7 +2,7 @@
 -- Solo datos ficticios 9001.
 begin;
 create extension if not exists pgtap with schema extensions;
-select plan(19);
+select plan(21);
 insert into auth.users(id) values ('00000000-0000-0000-0000-00000000b001'), ('00000000-0000-0000-0000-00000000b002'),
   ('00000000-0000-0000-0000-00000000b003');
 insert into public.usuarios(id,nombre,rol) values
@@ -55,9 +55,12 @@ select throws_ok($$ select public.fn_trabajo_recibir('00000000-0000-4000-8000-00
 select throws_ok($$ select public.fn_trabajo_recibir('00000000-0000-4000-8000-0000000004b5', (select v from k where n='f02'), null,
   'MENSAJERIA_CLIENTE', null, '00000000-0000-0000-0000-00000000b002', 'MOVIL') $$, 'P0001', null, '12. no en el trabajo de otro técnico');
 
--- 13. En un trabajo del centro no se recibe en el taller
-select throws_ok($$ select public.fn_trabajo_recibir('00000000-0000-4000-8000-0000000004b6', (select v from k where n='f03'), null,
-  'CLIENTE_EN_PERSONA', null, '00000000-0000-0000-0000-00000000b001') $$, 'P0001', null, '13. no en un trabajo del centro');
+-- 13. En un trabajo del centro SÍ se recibe en el taller, sin cambiar el trabajo (D-T2 = C, 15/12/2026 23:12; antes se rechazaba)
+select ok(public.fn_trabajo_recibir('00000000-0000-4000-8000-0000000004b6', (select v from k where n='f03'), null,
+  'CLIENTE_EN_PERSONA', null, '00000000-0000-0000-0000-00000000b001') is not null, '13. sí en un trabajo del centro');
+select is((select donde_se_hace from public.trabajos where id = (select trabajo_id from public.trabajo_equipos where id = (select v from k where n='f03'))), 'CENTRO',
+  '13b. y el trabajo sigue siendo del centro');
+select is((select situacion from public.trabajo_equipos where id = (select v from k where n='f03')), 'EN_TALLER', '13c. con el equipo en el taller');
 
 -- 14. Cantidad mayor que el bloque no vale
 select throws_ok($$ select public.fn_trabajo_recibir('00000000-0000-4000-8000-0000000004b7', (select v from k where n='f02'), 3,

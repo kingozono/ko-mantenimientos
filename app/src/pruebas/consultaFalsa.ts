@@ -1,5 +1,5 @@
 // Consultas de mentira sobre tablas en memoria, con la forma de supabase-js (PostgREST):
-// select · eq · neq · in · is · order · limit · range · maybeSingle · single, y `await` directo.
+// select · eq · neq · in · is · not · order · limit · range · maybeSingle · single, y `await` directo.
 // También insert y update (sobre la propia tabla en memoria; los id se numeran solos). No hay delete:
 // en la base de datos nadie borra.
 // Las columnas de select (y los recursos incrustados) se ignoran: las filas de prueba ya traen
@@ -43,6 +43,7 @@ export function consultaFalsa(filas: Fila[], error: string | { message: string; 
         esc != null ? esc.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') : com === '%' ? '.*' : com === '_' ? '.' : `\\${esp}`)}$`, 'is')
       return filtro((f) => typeof valor(f, c) === 'string' && re.test(valor(f, c) as string))
     },
+    not: (c: string, op: string, v: unknown) => filtro((f) => op === 'is' ? (valor(f, c) ?? null) !== v : String(valor(f, c)) !== String(v)),
     // Como Postgres: los nulos van al final al ordenar hacia delante y al principio hacia atrás,
     // salvo que `nullsFirst` diga otra cosa. Sin esto, una prueba no ve el orden real de la base.
     order: (c: string, o: { ascending?: boolean; nullsFirst?: boolean } = {}) => {

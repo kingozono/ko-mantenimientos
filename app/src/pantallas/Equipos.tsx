@@ -4,6 +4,7 @@
 // identificar de un mismo trabajo, en una línea; cada equipo lleva a su ficha con el historial. El móvil sigue como estaba.
 // Baja de equipos (21/12/2026): los equipos de baja que aún salen en la lista llevan la marca «De baja» (y su motivo), y la
 // búsqueda de la oficina enseña aparte los equipos de baja que coinciden (ya no salen en la lista: no tienen plan ni trabajo).
+import { useActualizarEnCabecera } from '../componentes/ActualizarCabecera'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
 import type { SupabaseClient } from '@supabase/supabase-js'
@@ -20,7 +21,7 @@ import { TEXTO_SIN_PLAN, claseEstado, fechaCorta } from '../lib/vencimientos'
 import { buscarEquiposDeBaja, leerMarcasBaja, leerMotivosBaja, type EquipoDeBaja, type MotivoBaja } from '../lib/bajaEquipos'
 import { leerMovimientos, textosMovimiento, type MovimientoEquipo, type Movimientos } from '../lib/movimientosEquipos'
 import {
-  POR_ENTREGAR, desdeCuando, filtrarEquipos, leerEquipos, ordenarEquipos, textoDonde, type FilaEquipo, type FiltroEquipos, type Situacion,
+  POR_ENTREGAR, desdeCuando, filtrarEquipos, leerEquipos, ordenarEquipos, terminadoEnTaller, textoDonde, type FilaEquipo, type FiltroEquipos, type Situacion,
 } from '../lib/paneles'
 
 const TONO: Record<Situacion, TonoInsignia> = {
@@ -149,7 +150,7 @@ function AccionTerminar({ cliente, fila: f }: { cliente: SupabaseClient; fila: F
 
 /** La oficina registra entregas pendientes de taller desde Equipos (#247). */
 const entregaOficina = (f: FilaEquipo, oficina: boolean) => oficina && f.trabajo_visible && f.trabajo_id != null
-  && f.situacion === 'TERMINADO' && f.donde_se_hace === 'TALLER'
+  && terminadoEnTaller(f)   // BD-16: también un equipo de un trabajo del centro recibido en el taller
 
 /** Adónde lleva el trabajo: el técnico, a su pantalla; la oficina, al plan (o a la ficha del trabajo si no tiene plan) salvo para entregar. */
 function enlaceTrabajo(f: FilaEquipo, tecnico: boolean, entregar: boolean): string | null {
@@ -322,6 +323,8 @@ export function Equipos({ cliente, perfil }: { cliente: SupabaseClient; perfil: 
   useEffect(() => { if (registradas !== vistas.current) { vistas.current = registradas; setIntento((i) => i + 1) } }, [registradas])
   const [movimientos, setMovimientos] = useState<Movimientos | null>(null)
   const catalogo = useCatalogoTipos(cliente)
+  // 21/12 (encargo 3A): en el móvil del técnico, «Actualizar» va arriba a la derecha (cabecera común); aquí solo fuera de ella.
+  const enCabecera = useActualizarEnCabecera(() => setIntento((n) => n + 1), filas === null)
 
   useEffect(() => {
     let vivo = true
@@ -354,7 +357,7 @@ export function Equipos({ cliente, perfil }: { cliente: SupabaseClient; perfil: 
         <span className="acciones-titulo">
           <button type="button" className={tablero ? 'secundario' : ''} aria-pressed={!tablero} onClick={() => poner('vista', '')}>Lista</button>
           {' '}<button type="button" className={tablero ? '' : 'secundario'} aria-pressed={tablero} onClick={() => poner('vista', 'tablero')}>Tablero</button>
-          {' '}<button className="secundario" onClick={() => setIntento((n) => n + 1)} disabled={filas === null}>Actualizar</button>
+          {!enCabecera && <>{' '}<button className="secundario" onClick={() => setIntento((n) => n + 1)} disabled={filas === null}>Actualizar</button></>}
         </span>
       </div>
       <form className="filtros" role="search" onSubmit={(e) => e.preventDefault()}>

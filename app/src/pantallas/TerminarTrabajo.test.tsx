@@ -46,6 +46,8 @@ describe('Terminar los tipos nuevos · reglas', () => {
     expect(validarTerminar('INS', VACIO)).toBe('Añade los equipos instalados.')
     expect(validarTerminar('INS', { ...VACIO, nuevos: [{ modelo: 'M', numero_serie: '' }] })).toBe('Cada equipo nuevo necesita modelo y número de serie.')
     expect(validarTerminar('DES', VACIO)).toBe('Marca los equipos retirados.')
+    expect(validarTerminar('DES', VACIO, { desTodosDeBaja: true })).toBeNull()   // 21/12: todos ya dados de baja con motivo
+    expect(validarTerminar('INS', VACIO, { desTodosDeBaja: true })).toBe('Añade los equipos instalados.')
     expect(validarTerminar('PRE', { ...VACIO, fechaEnvio: '' })).toBe('Indica la fecha de envío.')
     expect(validarTerminar('EST', VACIO)).toBe('Indica el resultado: aceptado, rechazado o pendiente.')
     expect(validarTerminar('FAB', VACIO)).toBe('Escribe la nota de cierre.')
@@ -99,6 +101,46 @@ describe('Terminar los tipos nuevos · ficha', () => {
     await userEvent.click(within(form).getByRole('button', { name: 'Terminar' }))
     await waitFor(() => expect(llamadas(f)).toHaveLength(1))
     expect(llamadas(f)[0]).toMatchObject({ p_equipos: [22], p_fecha: expect.stringMatching(/^\d{4}-\d{2}-\d{2}$/) })
+  })
+
+  it('DES con TODOS sus equipos ya dados de baja con motivo: se ven como retirados y se termina sin marcar ninguno (P1 del dictamen sobre 45a13ee)', async () => {
+    const t = tablas('DES')
+    ;(t.trabajos[0] as Record<string, unknown>).planes = { centros: { id: 3, nombre: 'Centro ficticio 03', clientes: { nombre: 'Cliente ficticio 9001' } } }
+    ;(t as Record<string, unknown>).trabajo_equipos = [
+      { id: 501, trabajo_id: 95, equipo_id: 24, anulado: false, situacion: 'EN_CLIENTE',
+        equipos: { id: 24, modelo: 'Modelo ficticio', numero_serie: 'FIC-24', activo: false, baja_motivo: 'RECICLAJE' } }]
+    ;(t as Record<string, unknown>).motivos_baja_equipo = [{ codigo: 'RECICLAJE', nombre: 'Reciclaje o achatarrado' }]
+    const f = clienteFalso({ sesionInicial: true, tablas: t, rpc: (async (fn: string) => (fn === 'fn_trabajo_terminar' ? ok(95) : ok(null))) as never,
+      perfil: { nombre: 'Persona ficticia', rol: 'oficina', activo: true } })
+    render(<MemoryRouter initialEntries={['/trabajos/95']}><App config={configOk} cliente={f.cliente} almacen={new AlmacenMemoria()} /></MemoryRouter>)
+    const form = await screen.findByRole('form', { name: 'Terminar la desinstalación' })
+    const ya = await within(form).findByTestId('des-ya-de-baja')
+    expect(ya).toHaveTextContent('FIC-24')
+    expect(ya).toHaveTextContent('Reciclaje o achatarrado')
+    expect(within(form).getByText(/puedes terminarla sin marcar ninguno/)).toBeInTheDocument()
+    expect(within(form).queryAllByRole('checkbox')).toHaveLength(0)
+    await userEvent.click(within(form).getByRole('button', { name: 'Terminar' }))
+    await waitFor(() => expect(llamadas(f)).toHaveLength(1))
+    expect(llamadas(f)[0]).toMatchObject({ p_equipos: [], p_fecha: expect.stringMatching(/^\d{4}-\d{2}-\d{2}$/) })
+  })
+
+  it('DES con un equipo de baja y otro activo: el activo hay que marcarlo', async () => {
+    const t = tablas('DES')
+    ;(t.trabajos[0] as Record<string, unknown>).planes = { centros: { id: 1, nombre: 'Centro ficticio 01', clientes: { nombre: 'Cliente ficticio 9001' } } }
+    ;(t as Record<string, unknown>).trabajo_equipos = [
+      { id: 501, trabajo_id: 95, equipo_id: 24, anulado: false, situacion: 'EN_CLIENTE',
+        equipos: { id: 24, modelo: 'Modelo ficticio', numero_serie: 'FIC-24', activo: false, baja_motivo: 'RECICLAJE' } },
+      { id: 502, trabajo_id: 95, equipo_id: 21, anulado: false, situacion: 'EN_CLIENTE',
+        equipos: { id: 21, modelo: 'Modelo ficticio', numero_serie: 'FIC-21', activo: true, baja_motivo: null } }]
+    const f = clienteFalso({ sesionInicial: true, tablas: t, rpc: (async (fn: string) => (fn === 'fn_trabajo_terminar' ? ok(95) : ok(null))) as never,
+      perfil: { nombre: 'Persona ficticia', rol: 'oficina', activo: true } })
+    render(<MemoryRouter initialEntries={['/trabajos/95']}><App config={configOk} cliente={f.cliente} almacen={new AlmacenMemoria()} /></MemoryRouter>)
+    const form = await screen.findByRole('form', { name: 'Terminar la desinstalación' })
+    await within(form).findByTestId('des-ya-de-baja')
+    expect(within(form).queryByText(/puedes terminarla sin marcar ninguno/)).toBeNull()
+    await userEvent.click(within(form).getByRole('button', { name: 'Terminar' }))
+    expect(await within(form).findByRole('alert')).toHaveTextContent('Marca los equipos retirados.')
+    expect(llamadas(f)).toHaveLength(0)
   })
 
   it('PRE: fecha de envío y resultado; «pendiente» guarda sin terminar', async () => {

@@ -8,17 +8,19 @@
 -- fn_trabajo_terminar, fn_dato_columnas y fn_dato_editar vuelven EXACTAMENTE a su definición de main anterior a esta
 -- migración (texto de pg_get_functiondef). Tras la vuelta, una DES con equipos dados de baja vuelve a exigir entregarlos,
 -- y Datos › Equipos vuelve a poder cambiar «Activo» (solo administración), como antes.
--- ATENCIÓN · si el PR #554 (20261221110000) se integra antes, la definición «anterior» de fn_trabajo_terminar es la suya:
--- hay que sustituir aquí la copia de abajo por la de #554.
+-- #554 (20261221110000) se integró y aplicó antes: la definición «anterior» de fn_trabajo_terminar es la suya (copiada abajo).
 -- Ensayo: supabase/vueltas/ensayo_vuelta_20261221120000.sql.
 
 -- 1. Definiciones anteriores (main) de las tres funciones redefinidas.
-CREATE OR REPLACE FUNCTION public.fn_trabajo_terminar(p_clave uuid, p_trabajo_id bigint, p_nota text DEFAULT NULL::text, p_resuelto text DEFAULT NULL::text, p_con_cargo boolean DEFAULT NULL::boolean, p_fecha date DEFAULT NULL::date, p_fecha_envio date DEFAULT NULL::date, p_resultado text DEFAULT NULL::text, p_equipos bigint[] DEFAULT '{}'::bigint[], p_autor uuid DEFAULT NULL::uuid, p_origen text DEFAULT 'OFICINA'::text, p_equipos_nuevos jsonb DEFAULT NULL::jsonb, p_cantidad integer DEFAULT NULL::integer)
- RETURNS bigint
- LANGUAGE plpgsql
- SECURITY DEFINER
- SET search_path TO ''
-AS $function$
+CREATE OR REPLACE FUNCTION public.fn_trabajo_terminar(
+  p_clave uuid, p_trabajo_id bigint, p_nota text default null, p_resuelto text default null, p_con_cargo boolean default null,
+  p_fecha date default null, p_fecha_envio date default null, p_resultado text default null, p_equipos bigint[] default '{}',
+  p_autor uuid default null, p_origen text default 'OFICINA', p_equipos_nuevos jsonb default null, p_cantidad integer default null)
+returns bigint
+language plpgsql
+security definer
+set search_path = ''
+as $function$
 declare
   v_prev    text;
   v_quien   record;
@@ -158,14 +160,14 @@ begin
   -- R-067 P1-1 (corregido por R-059): no se cierra con equipos del trabajo que estén FÍSICAMENTE fuera del cliente o sin entregar, sea cual sea
   -- donde_se_hace (un trabajo sin plan nace en el taller y sus equipos pueden no haberse movido nunca):
   --   · RECOGIDO o EN_TALLER: siempre bloquea (el equipo ya salió del cliente).
-  --   · TERMINADO o PARCIAL: bloquea si el trabajo es del taller (falta entregarlo).
+  --   · TERMINADO o PARCIAL: bloquea si el trabajo es del taller o si el equipo llegó a entrar en el taller (recibido_en, desde un trabajo del centro).
   --   · EN_CLIENTE (nunca recogido) y ENTREGADO: no bloquean.
   -- Así un INC, DIA, REM… no deja un equipo recogido sin trabajo abierto, y un trabajo cuyos equipos nunca pasaron por el taller se termina sin inventar una recogida.
   if v_cierra then
     select coalesce(sum(te.cantidad), 0) into v_falta from public.trabajo_equipos te
      where te.trabajo_id = p_trabajo_id and not te.anulado
        and (te.situacion in ('RECOGIDO', 'EN_TALLER')
-            or (te.situacion in ('PARCIAL', 'TERMINADO') and v_t.donde_se_hace = 'TALLER'));
+            or (te.situacion in ('PARCIAL', 'TERMINADO') and (v_t.donde_se_hace = 'TALLER' or te.recibido_en is not null)));
     if v_falta > 0 then
       raise exception 'Quedan % equipos por entregar', v_falta;
     end if;

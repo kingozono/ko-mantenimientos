@@ -53,3 +53,76 @@
 .ordenar-botones { grid-column: 1 / -1; display: grid; grid-template-columns: 1fr 1fr; gap: 0.6rem; }
 .ordenar-boton { min-height: 44px; display: inline-flex; align-items: center; justify-content: center; gap: 0.4rem; }
 .ordenar-boton .icono { width: 18px; height: 18px; flex: none; }
+
+/* ── Encargo de pantallas del 20/12 (maqueta «Móvil · Ruta de hoy») ──────────────────────────────────────────────
+   Piezas nuevas de la tarjeta (estado arriba a la derecha, trabajo, avance). Fuera del móvil se mantiene el aspecto
+   de antes: lo nuevo del móvil va en la consulta de abajo (por debajo de 1024 px, el mismo corte que lib/pantalla.ts). */
+.parada-titulos { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.parada-titulos .parada-accion { order: -1; }
+.parada-centro::before { content: '· '; }
+.parada-estado { display: flex; flex-wrap: wrap; gap: 0.35rem; justify-content: flex-end; align-items: center; }
+.parada-trabajo { color: var(--color-suave); font-size: 0.875rem; }
+.parada-posponer:empty { display: none; }
+.ruta-avance { display: flex; align-items: center; gap: var(--esp-3); margin: var(--esp-2) 0; }
+.ruta-avance-texto { font-weight: var(--peso-titulo); color: var(--color-tinta); white-space: nowrap; }
+.ruta-avance-barra { flex: 1; height: 8px; border-radius: 999px; background: var(--color-neutro-fondo); overflow: hidden; max-width: 320px; }
+.ruta-avance-barra > span { display: block; height: 100%; border-radius: inherit; background: var(--color-ok); }
+/* En el PC la ruta se queda como estaba: el avance y las pastillas «Siguiente» / «Hecha» son del móvil. */
+@media (min-width: 1024px) {
+  .ruta-avance, .parada-situacion { display: none; }
+}
+/* #283: lo ya registrado ocupa toda la fila (antes se salía de su casilla junto a «Ver mapa»). */
+.parada-botones > .parada-registrada { order: 2; grid-column: 1 / -1; }
+
+@media (max-width: 1023.98px) {
+  /* Cabecera: título, fecha larga y avance; las acciones de la ruta, en una fila de botones compactos. */
+  .ruta .titulo-con-accion { display: flex; flex-direction: column; gap: var(--esp-2); margin-bottom: 0; }
+  .ruta-cabecera { display: flex; flex-direction: column; gap: 2px; }
+  .ruta-cabecera h1, .ruta-cabecera h2 { font-size: 1.5rem; letter-spacing: -0.3px; margin: 0; }
+  .ruta-acciones { display: grid; grid-template-columns: 1fr 1fr; gap: var(--esp-2); width: 100%; }
+  .ruta-acciones button { justify-content: center; min-height: var(--toque); padding: 0.35rem 0.6rem; font-size: 0.9375rem; }
+  .ruta-acciones button:first-child:nth-last-child(odd) { grid-column: 1 / -1; }
+  /* Día: ← fecha → (y «Hoy») en una sola fila. Las flechas conservan su nombre («Día anterior», «Día siguiente»)
+     para el lector de pantalla; en el móvil solo se ve la flecha. */
+  .ruta-dia-selector { display: flex; flex-wrap: nowrap; gap: var(--esp-2); margin: var(--esp-2) 0 var(--esp-3); }
+  .ruta-dia-selector input[type="date"] { flex: 1; min-width: 0; min-height: var(--toque); box-sizing: border-box; font-size: 1rem; }
+  .ruta-dia-selector button { flex: none; min-height: var(--toque); min-width: var(--toque); justify-content: center; padding: 0.35rem 0.75rem; font-size: 1.05rem; }
+  .ruta-dia-texto { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0; }
+  .ruta-avance { margin: 0 0 2px; }
+  .ruta-avance-barra { max-width: none; }
+  .ruta-recuento { margin: 0 0 var(--esp-2); font-size: 0.875rem; }
+
+  /* Tarjeta: número, cliente en grande, «acción · hora · centro» debajo y el estado en pastilla a la derecha. */
+  .paradas { gap: 14px; }
+  .parada { border-radius: var(--radio-tarjeta); padding: 16px; gap: 10px; }
+  .parada-cabeza { align-items: flex-start; gap: 12px; }
+  .parada-num { width: 2rem; height: 2rem; background: var(--color-neutro-fondo); color: var(--color-texto); font-weight: var(--peso-titulo); margin-top: 2px; }
+  .parada-cliente { font-size: 1.0625rem; line-height: 1.35; overflow-wrap: anywhere; }
+  .parada-titulos .parada-accion { order: 0; display: block; color: var(--color-suave); font-size: 0.875rem; font-weight: var(--peso-normal); letter-spacing: 0; text-transform: none; min-height: 0; }
+  .parada-centro::before { content: ' · '; }
+  .parada.aplazada .parada-accion { color: var(--color-suave); }
+  .parada-estado { flex: none; flex-direction: column; align-items: flex-end; max-width: 42%; }
+  .parada-situacion { display: contents; }
+  .parada-estado .insignia { border-radius: 999px; padding: 2px 10px; font-size: 0.75rem; font-weight: var(--peso-titulo); white-space: normal; text-align: right; }
+  .parada-trabajo { font-size: 0.875rem; color: var(--color-texto); }
+  .parada-trabajo .mono { font-weight: var(--peso-titulo); color: var(--color-tinta); }
+  .parada-direccion { font-size: 0.9375rem; color: var(--color-texto); }
+
+  /* La siguiente parada: borde y número en azul (la maqueta); es la que el técnico tiene que mirar. */
+  .parada.siguiente { border: 2px solid var(--color-accion); padding: 15px; box-shadow: 0 2px 10px rgba(37, 99, 235, 0.12); }
+  .parada.siguiente .parada-num { background: var(--color-accion-palido); color: var(--color-accion-oscuro); }
+  /* Hecha: número en verde; se lee menos, pero conserva «Ver o corregir». */
+  .parada.hecha .parada-num { background: var(--color-ok-fondo); color: var(--color-ok); }
+  .parada.hecha .parada-cliente { color: var(--color-texto); }
+
+  /* Botones: «Ver mapa», «Navegar» y «Llamar» en dos columnas (52 px); la acción de la parada abajo, a lo ancho,
+     la única destacada de la tarjeta. Posponer, después y en segundo plano. */
+  .parada-botones { order: 5; grid-template-columns: 1fr 1fr; gap: 10px; margin-top: 2px; }
+  .parada-botones .boton { min-height: var(--toque-grande); border-radius: 12px; font-size: 1rem; font-weight: var(--peso-titulo); }
+  .parada-botones .accion-visita { min-height: 56px; font-size: 1.0625rem; }
+  .parada-registrada { display: flex; flex-direction: column; align-items: stretch; gap: 10px; }
+  .parada-registrada .insignia { align-self: flex-start; white-space: normal; }
+  .parada-posponer { order: 6; }
+  .parada-posponer > button { width: 100%; min-height: var(--toque); border-style: dashed; color: var(--color-texto); font-size: 0.9375rem; }
+  .parada-planos { order: 4; }
+}

@@ -50,6 +50,21 @@ describe('Ruta del día', () => {
       expect(ps[0]).not.toHaveTextContent(/T-000\d\d/)                       // sin trabajo enlazado, sin etiqueta
     })
 
+    it('«Terminar trabajo» solo en los tipos que se cierran desde el móvil y en paradas vigentes', async () => {
+      const t = tablasRuta()
+      t.paradas.find((p) => p.id === 51)!.trabajo_id = 22                      // recogida con una incidencia enlazada
+      t.trabajos.push({ id: 22, plan_id: '9001-01-01', tipo: 'INC', estado: 'ABIERTO' })
+      const p53 = t.paradas.find((p) => p.id === 53)!                          // aplazada, con un diagnóstico
+      p53.accion = 'REPARACION'; p53.trabajo_id = 40
+      t.trabajos.push({ id: 40, plan_id: '9001-03-01', tipo: 'DIA', estado: 'ABIERTO' })
+      montar({ tablas: t })
+      await screen.findByRole('heading', { name: 'Ruta del 02/12/2026' })
+      const ps = paradas()
+      expect(within(ps[0]).getByRole('link', { name: 'Terminar trabajo' })).toHaveAttribute('href', '/trabajos/22/cerrar')
+      expect(within(ps[1]).queryByRole('link', { name: 'Terminar trabajo' })).toBeNull()      // mantenimiento: se termina como siempre
+      expect(within(ps[2]).queryByRole('link', { name: 'Terminar trabajo' })).toBeNull()      // aplazada: hoy no se hace
+    })
+
     it('con varios trabajos abiertos del plan, cada botón dice el tipo con su nombre (también los nuevos)', async () => {
       const t = tablasRuta()
       t.trabajos.push({ id: 22, plan_id: '9001-01-01', tipo: 'INC', estado: 'ABIERTO' })
@@ -821,7 +836,7 @@ describe('Ruta del día', () => {
     const opciones = { sesionInicial: true, tablas: tablasRuta(), sinRed: true, perfil: { nombre: 'Técnico ficticio', rol: 'tecnico', activo: false } }
     const f = clienteFalso(opciones)
     render(<MemoryRouter initialEntries={['/ruta?fecha=2026-12-02']}><App config={configOk} cliente={f.cliente} /></MemoryRouter>)
-    expect(await screen.findByRole('link', { name: 'Ruta del día' })).toBeInTheDocument()   // dentro con el perfil guardado
+    expect(await screen.findByRole('link', { name: 'Ruta' })).toBeInTheDocument()   // dentro con el perfil guardado
     opciones.sinRed = false
     act(() => { window.dispatchEvent(new Event('online')) })
     expect(await screen.findByText(MENSAJES.sinPerfil)).toBeInTheDocument()
@@ -853,7 +868,7 @@ describe('Ruta del día', () => {
   it('el técnico entra directamente en su ruta', async () => {
     montar({}, '/')
     expect(await screen.findByRole('heading', { name: /^Ruta del / })).toBeInTheDocument()
-    expect(screen.getByRole('link', { name: 'Ruta del día' })).toBeInTheDocument()
+    expect(screen.getByRole('link', { name: 'Ruta' })).toHaveClass('active')   // 20/12: barra Ruta · Trabajos · Más
   })
 
   it('la oficina no ve la pantalla del técnico', async () => {
@@ -1044,5 +1059,39 @@ describe('Hoja de ruta en PDF (#48)', () => {
     await waitFor(() => expect((screen.getByLabelText('Fecha de la ruta') as HTMLInputElement).value).toBe('2026-12-01'))
     await u.click(screen.getByRole('button', { name: 'Hoy' }))
     await waitFor(() => expect(screen.queryByRole('button', { name: 'Hoy' })).toBeNull())
+  })
+})
+
+// Encargo de pantallas del 20/12 (maqueta «Móvil · Ruta de hoy»): avance, «Siguiente» y «Hecha». Solo aspecto.
+describe('Ruta del día · aspecto del móvil (20/12)', () => {
+  const F = '2099-01-05'
+  const conHecha = () => {
+    const tablas = tablasRuta(F) as ReturnType<typeof tablasRuta> & Record<string, unknown[]>
+    tablas.paradas.find((p) => p.id === 51)!.trabajo_id = 21 as never
+    tablas.trabajo_equipos = [{ id: 900, anulado: false, trabajo_id: 21, cantidad: 3, situacion: 'EN_TALLER' }]
+    tablas.v_trabajos_progreso = [{ trabajo_id: 21, alcance_vigente: 3 }]
+    return tablas
+  }
+
+  it('dice cuántas paradas están hechas y marca la siguiente (la primera sin hacer); la aplazada no cuenta', async () => {
+    montar({ tablas: conHecha() }, `/ruta?fecha=${F}`)
+    await screen.findByRole('heading', { name: 'Ruta del 05/01/2099' })
+    expect(screen.getByText('1 de 2 hechas')).toBeInTheDocument()
+    const [p1, p2, p3] = paradas()
+    expect(p1).toHaveClass('hecha')
+    expect(within(p1).getByText('Hecha')).toBeInTheDocument()
+    expect(within(p1).getByRole('link', { name: 'Ver o corregir' })).toBeInTheDocument()   // lo hecho se puede seguir corrigiendo
+    expect(p2).toHaveClass('siguiente')
+    expect(within(p2).getByText('Siguiente')).toBeInTheDocument()
+    expect(within(p2).getByRole('link', { name: 'Registrar entrega' })).toBeInTheDocument()
+    expect(p3).not.toHaveClass('siguiente')
+    expect(paradas().filter((li) => li.classList.contains('siguiente'))).toHaveLength(1)
+  })
+
+  it('en un día pasado no hay «siguiente»', async () => {
+    montar({ tablas: { ...conHecha(), salidas: conHecha().salidas.map((s) => ({ ...s, fecha: '2026-12-02' })) } })
+    await screen.findByRole('heading', { name: 'Ruta del 02/12/2026' })
+    expect(paradas().filter((li) => li.classList.contains('siguiente'))).toHaveLength(0)
+    expect(screen.queryByText('Siguiente')).toBeNull()
   })
 })

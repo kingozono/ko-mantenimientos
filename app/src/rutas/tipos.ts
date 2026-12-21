@@ -15,9 +15,13 @@ export type ParaQuien = 'oficina' | 'tecnico' | 'no_tecnico' | 'todos' | 'campo'
 /** Apartados del menú lateral del PC, en este orden (encargo 1 de la estructura, 16/12/2026). */
 export type GrupoMenu = 'planificar' | 'seguir' | 'facturar' | 'configurar'
 
-/** Dónde sale el enlace: 'pc' solo en el menú lateral de la oficina en el PC; 'movil' solo fuera de él (móvil o barra
- *  del técnico). Sin `donde`, en los dos. Solo decide si se ve el enlace: la ruta sigue respondiendo en los dos. */
-export type DondeMenu = 'pc' | 'movil'
+/** Dónde sale el enlace: 'pc' solo en el menú lateral de la oficina en el PC; 'movil' solo fuera de él (móvil o menú
+ *  del técnico); 'barra' solo en la barra inferior del técnico en el móvil («Más»). Sin `donde`, en los dos. Solo decide
+ *  si se ve el enlace: la ruta sigue respondiendo en todos. */
+export type DondeMenu = 'pc' | 'movil' | 'barra'
+
+/** Apartados de la pantalla «Más» del técnico en el móvil (maqueta MovilMas, 20/12/2026), en este orden. */
+export type GrupoMas = 'mi-dia' | 'trabajo' | 'consultar'
 
 export type RutaPantalla = {
   /** Ruta relativa a la raíz, sin barra inicial. '' es la de inicio (ruta índice). */
@@ -35,5 +39,10 @@ export type RutaPantalla = {
     textoPc?: string
     /** Otras direcciones (prefijos) en las que este enlace sale marcado: p. ej. «Rutas» también en /salidas. */
     activaTambien?: string[]
+    /** Barra inferior del técnico en el móvil (decisión del 20/12: Ruta · Trabajos · Más): sale en ella, en este orden y,
+     *  si se da, con este texto corto. Lo que el técnico tiene en su menú y no va en la barra sale en la pantalla «Más». */
+    barra?: { orden: number; texto?: string }
+    /** Apartado en la pantalla «Más» del técnico (si no va en la barra). Sin él, en «Consultar». */
+    mas?: GrupoMas
   }
 }

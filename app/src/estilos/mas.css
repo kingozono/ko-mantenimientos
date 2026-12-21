@@ -1,0 +1,26 @@
+/* «Más» del técnico (maqueta MovilMas, 20/12/2026): apartados en tarjetas blancas, filas grandes con icono en cuadrado azul pálido,
+   título, nota gris y flecha. Se carga solo. */
+.mas { display: flex; flex-direction: column; gap: 14px; }
+.mas ul { list-style: none; margin: 0; padding: 0; }
+.mas h1 { margin: 0; }
+.mas-grupo { background: var(--color-superficie); border: 1px solid var(--color-borde); border-radius: var(--radio-tarjeta); overflow: hidden; }
+.mas-titulo {
+  margin: 0; padding: 12px 16px 10px; font-size: 0.75rem; font-weight: var(--peso-titulo); letter-spacing: 1px; text-transform: uppercase;
+  color: var(--color-suave);
+}
+.mas-grupo li { border-top: 1px solid var(--color-borde); }
+.mas-fila {
+  display: flex; align-items: center; gap: 14px; min-height: 64px; padding: 10px 16px; color: var(--color-texto); text-decoration: none;
+}
+.mas-fila:hover { background: var(--color-fondo); color: var(--color-texto); }
+.mas-fila:focus-visible { outline: 3px solid var(--color-accion); outline-offset: -3px; }
+.mas-icono {
+  flex: none; width: 40px; height: 40px; border-radius: 12px; background: var(--color-accion-palido); color: var(--color-accion-oscuro);
+  display: flex; align-items: center; justify-content: center;
+}
+.mas-icono .icono { width: 22px; height: 22px; }
+.mas-texto { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.mas-texto strong { color: var(--color-tinta); font-weight: var(--peso-titulo); }
+.mas-nota { font-size: 0.8125rem; color: var(--color-suave); line-height: 1.4; }
+.mas-flecha { flex: none; color: var(--color-suave); }
+.mas-fila .insignia { flex: none; }

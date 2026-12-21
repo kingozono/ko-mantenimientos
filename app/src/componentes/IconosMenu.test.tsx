@@ -10,7 +10,7 @@ describe('Iconos del menú lateral (v6)', () => {
     const nav = screen.getByRole('navigation', { name: 'Principal' })
     const pares = within(nav).getAllByRole('link').map((a) => [a.textContent, a.querySelector('svg')?.getAttribute('data-icono') ?? null])
     expect(pares).toEqual([
-      ['Panel', 'panel'], ['Agenda Planes', 'calendario'], ['Avisos', 'campana'], ['Confirmar visitas', 'telefono'],
+      ['Panel', 'panel'], ['Mi jornada', 'reloj'], ['Agenda Planes', 'calendario'], ['Avisos', 'campana'], ['Confirmar visitas', 'telefono'],
       ['Ruta del día', 'ruta-dia'], ['Salidas', 'furgoneta'], ['Trabajos', 'maletin'], ['Taller', 'taller'], ['Equipos', 'paquete'], ['Movimientos', 'movimientos'],
       ['Enviado', 'enviado'], ['Pedidos', 'recibo'], ['Revisar', 'revision'], ['Datos', 'datos'],
     ])

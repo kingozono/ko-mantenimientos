@@ -1,0 +1,7 @@
+/* Equipos en el PC (Encargo 2, 2.2): equipo · dónde está · desde cuándo · cliente y centro · último movimiento */
+.equipos-pc td { vertical-align: top; }
+.equipos-pc .fuerte { font-weight: var(--peso-titulo); color: var(--color-tinta); }
+.equipos-pc a.fuerte { color: var(--color-accion); }
+.equipos-pc th:nth-child(1) { width: 22%; }
+.equipos-pc th:nth-child(2) { width: 24%; }
+.equipos-pc th:nth-child(3) { width: 12%; }

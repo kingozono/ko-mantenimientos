@@ -17,10 +17,13 @@ import { useColaSiHay } from '../lib/cola/ProveedorCola'
 import { TEXTO_ESTADO } from '../lib/cola/tipos'
 import { codigoTrabajo } from '../lib/trabajoCodigo'
 import { nombreTipo } from '../lib/tiposTrabajo'
+import { seCierraEnMovil } from '../lib/cerrarTipoNuevo'
+import { EnlaceTerminar } from '../componentes/EnlaceTerminar'
 import { FormPosponer } from '../componentes/FormPosponer'
 import { OrdenarParadas, salidasOrdenables } from '../componentes/OrdenarParadas'
 import { paradasConOrdenPendiente, reordenesPendientes, textoOrdenRechazado } from '../lib/reordenar'
 import { lineaAplazamiento } from '../lib/posponer'
+import { anotadaEnCola, situacionSig, type SituacionSig } from '../lib/siguienteParada'
 
 const ACCION: Record<Accion, string> = {
   RECOGIDA: 'Recogida',
@@ -28,6 +31,13 @@ const ACCION: Record<Accion, string> = {
   MANTENIMIENTO_CENTRO: 'Mantenimiento en el centro',
   REPARACION: 'Reparación',
   PRESUPUESTO: 'Presupuesto',
+}
+// Fecha larga de la cabecera («Lunes 21 de diciembre»). Solo aspecto: la fecha que manda es la del selector.
+function fechaLarga(f: string): string {
+  const d = new Date(`${f}T12:00:00Z`)
+  if (Number.isNaN(d.getTime())) return ''
+  const t = d.toLocaleDateString('es-ES', { weekday: 'long', day: 'numeric', month: 'long', timeZone: 'UTC' })
+  return (t.charAt(0).toUpperCase() + t.slice(1)).replace(',', '')
 }
 const CONFIRMACION: Record<string, { texto: string; tono: TonoInsignia }> = {
   CONFIRMADA: { texto: 'Confirmada', tono: 'ok' },
@@ -62,9 +72,9 @@ export function RutaDia({ cliente, usuarioId, tecnico = '', etiqueta = 'Tu ruta'
   const irA = (f: string) => { if (/^\d{4}-\d{2}-\d{2}$/.test(f)) setParams(f === hoyEnEspana() ? {} : { fecha: f }) }
   const selector = (
     <div className="ruta-dia-selector" role="group" aria-label="Día de la ruta">
-      <button className="secundario" onClick={() => irA(sumarDias(fecha, -1))}>← Día anterior</button>
+      <button className="secundario ruta-dia-anterior" onClick={() => irA(sumarDias(fecha, -1))}>←<span className="ruta-dia-texto"> Día anterior</span></button>
       <input type="date" aria-label="Fecha de la ruta" value={fecha} onChange={(e) => irA(e.target.value)} />
-      <button className="secundario" onClick={() => irA(sumarDias(fecha, 1))}>Día siguiente →</button>
+      <button className="secundario ruta-dia-siguiente" onClick={() => irA(sumarDias(fecha, 1))}><span className="ruta-dia-texto">Día siguiente </span>→</button>
       {fecha !== hoyEnEspana() && <button className="secundario" onClick={() => irA(hoyEnEspana())}>Hoy</button>}
     </div>
   )
@@ -208,10 +218,18 @@ export function RutaDia({ cliente, usuarioId, tecnico = '', etiqueta = 'Tu ruta'
   }
   // Las aplazadas no se hacen hoy: van al final, aparte, y no gastan número; después, las canceladas por la oficina.
   const ordenadas = [...activas, ...aplazadas, ...canceladas]
+  // Aspecto (encargo de pantallas del 20/12): avance de la ruta y «siguiente parada». Se calcula con la misma regla que el salto
+  // tras confirmar (lib/siguienteParada): hecha = recogida o entrega registrada completa; lo anotado sin enviar cuenta como empezada.
+  // No cambia qué se puede hacer en cada parada. La «siguiente» solo se marca hoy o en un día futuro (en uno pasado no hay siguiente).
+  const situacion = new Map<number, SituacionSig>(activas.map((p) => [p.id, situacionSig(p, anotadaEnCola(anotaciones))]))
+  const hechas = activas.filter((p) => situacion.get(p.id) === 'HECHA').length
+  const siguienteId = fecha >= hoyEnEspana() ? activas.find((p) => situacion.get(p.id) !== 'HECHA')?.id ?? null : null
   return (
     <section className="ruta">
       <div className="titulo-con-accion">
-        <TituloSeccion etiqueta={etiqueta} titulo={`Ruta del ${fechaCorta(fecha)}`} />
+        <div className="ruta-cabecera">
+          <TituloSeccion etiqueta={etiqueta} titulo={`Ruta del ${fechaCorta(fecha)}`} sub={fechaLarga(fecha) || undefined} />
+        </div>
         <div className="ruta-acciones">
           {ruta.paradas.length > 0 && (
             <button className="secundario" onClick={() => sacarHoja(ruta, copia)} disabled={hoja.tipo === 'generando'}>
@@ -236,7 +254,13 @@ export function RutaDia({ cliente, usuarioId, tecnico = '', etiqueta = 'Tu ruta'
         <p>No tienes salida para este día.</p>
       ) : (
         <>
-          <p className="suave">{activas.length === 1 ? '1 parada' : `${activas.length} paradas`}{aplazadas.length ? ` (y ${aplazadas.length} aplazada${aplazadas.length > 1 ? 's' : ''})` : ''}{canceladas.length ? ` · ${canceladas.length} cancelada${canceladas.length > 1 ? 's' : ''} por la oficina` : ''}</p>
+          {activas.length > 0 && (
+            <div className="ruta-avance">
+              <span className="ruta-avance-texto">{hechas === activas.length ? 'Ruta hecha: ' : ''}{hechas} de {activas.length} {activas.length === 1 ? 'hecha' : 'hechas'}</span>
+              <span className="ruta-avance-barra" aria-hidden="true"><span style={{ width: `${Math.round((hechas / activas.length) * 100)}%` }} /></span>
+            </div>
+          )}
+          <p className="suave ruta-recuento">{activas.length === 1 ? '1 parada' : `${activas.length} paradas`}{aplazadas.length ? ` (y ${aplazadas.length} aplazada${aplazadas.length > 1 ? 's' : ''})` : ''}{canceladas.length ? ` · ${canceladas.length} cancelada${canceladas.length > 1 ? 's' : ''} por la oficina` : ''}</p>
           {ordenRechazado && (
             <p className="error" role="alert">{textoOrdenRechazado(ordenRechazado.ultimo_error)} <Link to="/anotaciones">Ver anotaciones</Link></p>
           )}
@@ -258,23 +282,30 @@ export function RutaDia({ cliente, usuarioId, tecnico = '', etiqueta = 'Tu ruta'
                 <Fragment key={p.id}>
                 {aplazada && i === activas.length && <li className="paradas-separador" role="presentation">Aplazadas: hoy no se hacen</li>}
                 {esCancelada && i === activas.length + aplazadas.length && <li className="paradas-separador" role="presentation">Canceladas por la oficina: no se hacen</li>}
-                <li className={`parada${fuera ? ' aplazada' : ''}`} aria-label={esCancelada ? `Parada cancelada por la oficina: ${ACCION[p.accion]}${[p.cliente, p.centro].filter(Boolean).length ? ` · ${[p.cliente, p.centro].filter(Boolean).join(' · ')}` : ''}` : aplazada ? `Parada aplazada: ${ACCION[p.accion]}${[p.cliente, p.centro].filter(Boolean).length ? ` · ${[p.cliente, p.centro].filter(Boolean).join(' · ')}` : ''}` : `Parada ${i + 1}`}>
+                <li className={`parada${fuera ? ' aplazada' : ''}${p.id === siguienteId ? ' siguiente' : ''}${situacion.get(p.id) === 'HECHA' ? ' hecha' : ''}`} aria-label={esCancelada ? `Parada cancelada por la oficina: ${ACCION[p.accion]}${[p.cliente, p.centro].filter(Boolean).length ? ` · ${[p.cliente, p.centro].filter(Boolean).join(' · ')}` : ''}` : aplazada ? `Parada aplazada: ${ACCION[p.accion]}${[p.cliente, p.centro].filter(Boolean).length ? ` · ${[p.cliente, p.centro].filter(Boolean).join(' · ')}` : ''}` : `Parada ${i + 1}`}>
                   <div className="parada-cabeza">
                     <span className="parada-num" aria-hidden="true">{fuera ? '–' : i + 1}</span>
-                    <div>
+                    <div className="parada-titulos">
+                      <div className="parada-cliente">{p.cliente || p.centro}</div>
                       <div className="parada-accion">
                         <span>{ACCION[p.accion]}{p.cita_hora ? ` · ${p.cita_hora.slice(0, 5)}` : ''}</span>
-                        {esCancelada ? <Insignia tono="aviso">Cancelada por la oficina</Insignia>
-                          : CONFIRMACION[p.confirmacion] && <Insignia tono={CONFIRMACION[p.confirmacion].tono}>{CONFIRMACION[p.confirmacion].texto}</Insignia>}
+                        {p.cliente && p.centro && <span className="parada-centro">{p.centro}</span>}
                       </div>
-                      <div className="parada-cliente">{p.cliente}{p.centro ? ` · ${p.centro}` : ''}</div>
-                      {p.trabajo_id != null && (
-                        <div className="parada-trabajo suave pequeno">
-                          <span className="mono">{codigoTrabajo(p.trabajo_id)}</span>{p.trabajo_tipo ? ` · ${nombreTipo(p.trabajo_tipo)}` : ''}
-                        </div>
-                      )}
+                    </div>
+                    <div className="parada-estado">
+                      {p.id === siguienteId && <span className="parada-situacion"><Insignia tono="info">{situacion.get(p.id) === 'EMPEZADA' ? 'En curso' : 'Siguiente'}</Insignia></span>}
+                      {situacion.get(p.id) === 'HECHA' && <span className="parada-situacion"><Insignia tono="ok">Hecha</Insignia></span>}
+                      {esCancelada ? <Insignia tono="aviso">Cancelada por la oficina</Insignia>
+                        : CONFIRMACION[p.confirmacion] && <Insignia tono={CONFIRMACION[p.confirmacion].tono}>{CONFIRMACION[p.confirmacion].texto}</Insignia>}
                     </div>
                   </div>
+                  {p.trabajo_id != null && (
+                    <div className="parada-trabajo">
+                      <span className="mono">{codigoTrabajo(p.trabajo_id)}</span>{p.trabajo_tipo ? ` · ${nombreTipo(p.trabajo_tipo)}` : ''}
+                      {/* Tipos nuevos que se cierran desde el móvil (INC, DIA, REM, FAB, ALQ, INT): nota y, en algunos, si quedó resuelto. */}
+                      {!fuera && seCierraEnMovil(p.trabajo_tipo) && <> · <EnlaceTerminar usuarioId={usuarioId} trabajo={{ id: p.trabajo_id, tipo: p.trabajo_tipo ?? '', cliente: p.cliente, centro: p.centro }} /></>}
+                    </div>
+                  )}
                   <div className="parada-direccion">{p.direccion || 'Sin dirección: llama a la oficina'}</div>
                   <div className="suave pequeno">
                     <span className="mono">{p.plan_id}</span>{p.equipos ? ` · ${p.equipos}` : ''}{p.contacto ? ` · ${p.contacto}` : ''}
@@ -287,6 +318,7 @@ export function RutaDia({ cliente, usuarioId, tecnico = '', etiqueta = 'Tu ruta'
                   {esCancelada && avisoCancelada(p) && (
                     <p className="aviso-linea" role="status">{avisoCancelada(p)} <Link to="/anotaciones">Ver anotaciones</Link> y avisa a la oficina.</p>
                   )}
+                  <div className="parada-posponer">
                   {(() => {
                     // Posponer (#235): anotado en este móvil (también sin conexión) y aún no reflejado en la ruta leída.
                     const a = anotacionPosponer(p.id)
@@ -317,6 +349,7 @@ export function RutaDia({ cliente, usuarioId, tecnico = '', etiqueta = 'Tu ruta'
                     )
                   })()}
                   {posponiendo === p.id && errorPosponer && <p className="error pequeno" role="alert">{errorPosponer}</p>}
+                  </div>
                   {p.centro_id != null && (planos.get(p.centro_id)?.length ?? 0) > 0 && (
                     <div className="parada-planos" aria-label={`Planos de la parada ${i + 1}`}>
                       <span className="suave pequeno">Planos:</span>{' '}
@@ -330,7 +363,7 @@ export function RutaDia({ cliente, usuarioId, tecnico = '', etiqueta = 'Tu ruta'
                         : <BotonesTrabajo parada={p} anotadas={anotadasDeTrabajo} />
                     )}
                     {/* F2: solo enlaces al mapa con la dirección; ni GPS, ni salida/llegada, ni cola. Nunca en canceladas (este bloque no sale). */}
-                    {verMapa && <a className="boton secundario" href={verMapa} target="_blank" rel="noopener noreferrer"><Icono nombre="mapa" />Ver mapa</a>}
+                    {verMapa && <a className="boton secundario parada-mapa" href={verMapa} target="_blank" rel="noopener noreferrer"><Icono nombre="mapa" />Ver mapa</a>}
                     {mapa && <a className="boton secundario" href={mapa} target="_blank" rel="noopener noreferrer"><Icono nombre="navegar" />Navegar</a>}
                     {tel && <a className="boton secundario" href={tel}><Icono nombre="telefono" />Llamar</a>}
                     {movil && <a className="boton secundario" href={movil}><Icono nombre="telefono" />{tel ? 'Llamar al móvil' : 'Llamar'}</a>}

@@ -17,6 +17,8 @@ export type Movimientos = {
   porEquipo: Map<number, MovimientoEquipo[]>
   nombres: Record<number, string>
   autores: Record<string, string>
+  /** La lectura de los eventos falló: la pantalla lo dice (no es lo mismo que «sin movimientos»). */
+  error?: string
 }
 
 type EventoBD = { tipo: string; datos: Record<string, unknown> | null; ocurrido_en: string; autor: string | null }
@@ -28,7 +30,8 @@ export async function leerMovimientos(cliente: SupabaseClient): Promise<Movimien
     const r = await cliente.from('eventos').select('tipo, datos, ocurrido_en, autor')
       .in('tipo', ['trabajo_equipo_intercambiar', 'trabajo_equipo_sustituir'])
       .order('ocurrido_en', { ascending: false }).limit(500)
-    if (r.error || !Array.isArray(r.data) || r.data.length === 0) return vacio
+    if (r.error) return { ...vacio, error: r.error.message }
+    if (!Array.isArray(r.data) || r.data.length === 0) return vacio
     const porEquipo = new Map<number, MovimientoEquipo[]>()
     const ids = new Set<number>()
     const autoresIds = new Set<string>()
@@ -55,8 +58,8 @@ export async function leerMovimientos(cliente: SupabaseClient): Promise<Movimien
     const autores = us.error || !Array.isArray(us.data) ? {} : Object.fromEntries(
       (us.data as { id: string; nombre: string }[]).map((u) => [u.id, u.nombre]))
     return { porEquipo, nombres, autores }
-  } catch {
-    return vacio
+  } catch (e) {
+    return { ...vacio, error: (e as Error).message }
   }
 }
 

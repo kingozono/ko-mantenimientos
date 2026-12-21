@@ -11,6 +11,7 @@ import {
   type Accion, type ParadaEdicion, type SalidaEdicion, type Tecnico,
 } from '../lib/salidas'
 import { cargarVencimientos, filtrar, ordenar, SIN_FILTROS, type Fila } from '../lib/vencimientos'
+import { textoEstado } from '../lib/ciclo'
 import { TEXTO_ESTADO_SALIDA } from './Salidas'
 import { sumarDias, textoFechaSalida } from '../lib/fechas'
 import { TituloSeccion } from '../componentes/ui/Seccion'
@@ -473,7 +474,7 @@ export function EditarSalida({ cliente }: { cliente: SupabaseClient }) {
                       <span>
                         {c.prioridad && <span className={`prioridad p${c.prioridad.slice(1)}`}>{c.prioridad}</span>}{' '}
                         <strong className="mono">{c.plan_id}</strong> {c.cliente}{c.centro ? ` · ${c.centro}` : ''}
-                        <span className="suave"> · {c.estado}{c.poblacion ? ` · ${c.poblacion}` : ''}</span>
+                        <span className="suave"> · {textoEstado(c)}{c.poblacion ? ` · ${c.poblacion}` : ''}</span>
                       </span>
                       <button className="secundario" disabled={enSalida.has(`${c.plan_id}|`)}
                               onClick={() => void anadir(c.plan_id, [c.cliente, c.centro].filter(Boolean).join(' · '), null)}>

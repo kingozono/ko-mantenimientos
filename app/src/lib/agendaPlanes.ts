@@ -6,6 +6,7 @@
 import type { SupabaseClient } from '@supabase/supabase-js'
 import { ESTADOS_POR_RESOLVER, compararPlan, type Fila } from './vencimientos'
 import { editar } from './datosMaestros'
+import { fueraDelMargen } from './ciclo'
 
 export type TipoFecha = 'PROGRAMADA' | 'ESTIMADA' | 'PROYECCION'
 
@@ -38,6 +39,8 @@ export type Visita = {
   vencimiento: string | null
   /** Fecha programada actual del plan (el «antes» al moverla). */
   programada: string | null
+  /** Ciclo anclado: margen del plan en días (antes o después del vencimiento). null si la base aún no lo da. */
+  margen?: number | null
   /** #345: solo la próxima visita de cada plan se mueve (con la fecha programada); las proyecciones, en la Parte 2. */
   movible: boolean
 }
@@ -150,14 +153,18 @@ export function construirAgenda(filas: FilaAgenda[], anio: number, hoy: string, 
       plan_id: f.plan_id, centro_id: f.centro_id, cliente: f.cliente, centro: f.centro, zona: f.zona, zonaNombre: f.zonaNombre,
       fecha, tipo: t, equipos: f.cantidad_prevista ?? null, importe: importeConocido(f),
       vencimiento: f.vencimiento ?? null, programada: f.fecha_programada ?? null, movible: t !== 'PROYECCION',
+      margen: f.margen_dias ?? null,
     })
     const fechas: [string, TipoFecha][] = [[base, tipo]]
     // Proyección: solo con periodicidad conocida. Desde la última renovación si es el vencimiento oficial (misma
     // suma que la base de datos) o desde la fecha programada.
     const p = f.periodicidad_aplicada ?? null
     if (p && p > 0 && f.periodicidad_origen && f.periodicidad_origen !== 'POR DEFECTO (12)') {
-      const origen = tipo === 'ESTIMADA' && f.ultimo_servicio_vigente ? f.ultimo_servicio_vigente : base
-      const primero = tipo === 'ESTIMADA' && f.ultimo_servicio_vigente ? 2 : 1
+      // Ciclo anclado: las siguientes siguen el calendario del contrato (base + n × periodicidad), también tras una
+      // visita adelantada o retrasada. Sin el ciclo en la base, como antes.
+      const anclado = f.ciclo_base != null && f.ciclo_numero != null
+      const origen = anclado ? f.ciclo_base! : tipo === 'ESTIMADA' && f.ultimo_servicio_vigente ? f.ultimo_servicio_vigente : base
+      const primero = anclado ? f.ciclo_numero! + 1 : tipo === 'ESTIMADA' && f.ultimo_servicio_vigente ? 2 : 1
       for (let k = primero; k < 200; k++) {
         const fecha = sumarMeses(origen, k * p)
         if (fecha > hasta) break
@@ -201,12 +208,20 @@ export function textoImporte(i: Indicadores): string {
 
 // ----------------------------------------------------------------------------- #345 · mover visitas de mes
 
-/** La fecha nueva queda después del vencimiento oficial: se avisa en rojo, pero se deja (decisión de administración). */
-export const pasaDelVencimiento = (v: Pick<Visita, 'vencimiento'>, fecha: string) => v.vencimiento != null && fecha > v.vencimiento
+/**
+ * La fecha nueva queda fuera de plazo: se avisa en rojo, pero se deja (decisión de administración).
+ * Con el ciclo anclado (21/12/2026), «fuera del margen»: a más días del vencimiento (antes o después) que el margen del
+ * plan; ahí el mantenimiento dejará el ciclo por decidir. Sin el ciclo en la base, como antes: después del vencimiento.
+ */
+export const pasaDelVencimiento = (v: Pick<Visita, 'vencimiento'> & { margen?: number | null }, fecha: string) =>
+  v.margen != null ? fueraDelMargen(v.vencimiento, v.margen, fecha) : v.vencimiento != null && fecha > v.vencimiento
+
+/** Texto corto del aviso: «fuera del margen» con el ciclo anclado; si no, «pasa del vencimiento». */
+export const textoFueraDePlazo = (v: { margen?: number | null }) => (v.margen != null ? 'fuera del margen' : 'pasa del vencimiento')
 
 /** Aviso «pasa del vencimiento» del desglose. Las proyecciones copian el vencimiento de la próxima visita, así que solo la
  *  próxima (la movible) se compara con él; si no, toda visita recurrente posterior saldría como incumplida (P1 de Codex, #573). */
-export const avisoPasaDelVencimiento = (v: Pick<Visita, 'vencimiento' | 'fecha' | 'movible'>) => v.movible && pasaDelVencimiento(v, v.fecha)
+export const avisoPasaDelVencimiento = (v: Pick<Visita, 'vencimiento' | 'fecha' | 'movible' | 'margen'>) => v.movible && pasaDelVencimiento(v, v.fecha)
 
 /**
  * Mueve la próxima visita de un plan: guarda la fecha nueva como fecha programada con `fn_dato_editar`

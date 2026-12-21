@@ -8,6 +8,7 @@ import { textoModalidadSat } from '../lib/modalidadSat'
 import { esOficina, haceDeTecnico, type Perfil } from '../lib/sesion'
 import { CerrarTrabajo } from '../componentes/CerrarTrabajo'
 import { ServicioHistorico } from '../componentes/ServicioHistorico'
+import { CicloPlan } from '../componentes/CicloPlan'
 import { TituloSeccion } from '../componentes/ui/Seccion'
 import { claseEstado, fechaCorta } from '../lib/vencimientos'
 import { admiteRecepcionAmpliada } from '../lib/recogida'
@@ -80,15 +81,16 @@ export function FichaPlan({ cliente, perfil }: { cliente: SupabaseClient; perfil
         <div className="bloque">
           <h2>Vencimiento</h2>
           <p className="titular">
-            <span className={`estado ${claseEstado(venc?.estado ?? '—')}`}>{titularVencimiento(venc, plan.situacion)}</span>
+            <span className={`estado ${claseEstado(venc?.estado ?? '—')}`}>{titularVencimiento(venc, plan.situacion, plan.fecha_programada)}</span>
             {venc?.prioridad && <span className={`prioridad p${venc.prioridad.slice(1)}`}>{venc.prioridad}</span>}
             {(venc?.reclama ?? plan.reclama) && <span className="reclama">Reclama</span>}
           </p>
+          {oficina && <CicloPlan cliente={cliente} perfil={perfil} planId={plan.id} vencimiento={venc?.vencimiento ?? null} alDecidir={leer} />}
           <ul className="datos">
             <li>Último servicio vigente: {fechaCorta(venc?.ultimo_servicio_vigente ?? null)}</li>
             <li>Periodicidad: {venc?.periodicidad_aplicada ? `${venc.periodicidad_aplicada} meses` : '—'}
               {venc?.periodicidad_origen ? ` (${venc.periodicidad_origen.toLowerCase()})` : ''} · {plan.nivel_periodicidad.toLowerCase()}</li>
-            {plan.fecha_programada && <li>Programado: {fechaCorta(plan.fecha_programada)}</li>}
+            {plan.fecha_programada && <li>Visita: {fechaCorta(plan.fecha_programada)}</li>}
             <li>Situación del cliente: {plan.situacion}</li>
           </ul>
         </div>

@@ -2,6 +2,7 @@
 // y días los calcula la base de datos; aquí no se recalcula nada). De `centros`, `clientes` y
 // `zonas` solo se toman los nombres para mostrar y filtrar por zona.
 import type { SupabaseClient } from '@supabase/supabase-js'
+import { leerCiclos, type Ciclo } from './ciclo'
 
 export type FilaVista = {
   plan_id: string
@@ -29,6 +30,25 @@ export type Fila = FilaVista & {
   provinciaNombre: string
   /** Tipo de SAT habitual del plan (#325/#326); null = sin definir; undefined = la base aún no lo tiene. */
   modalidad_sat?: string | null
+  /** Ciclo anclado (21/12/2026), de `v_vencimientos_ciclo`. Todo undefined si la base aún no lo tiene. */
+  fecha_visita?: string | null
+  margen_dias?: number | null
+  ciclo_por_decidir?: boolean
+  ciclo_base?: string | null
+  ciclo_numero?: number | null
+}
+
+/** ¿La base ya da el ciclo anclado? (si no, las pantallas lo avisan: AUD-06). Sin filas no se sabe: se da por sí. */
+export const cicloDisponible = (filas: Fila[]) => filas.length === 0 || filas.some((f) => f.ciclo_por_decidir !== undefined)
+
+/** Une a las filas los datos del ciclo de cada plan. */
+export function unirCiclo<T extends { plan_id: string }>(filas: T[], ciclos: Map<string, Ciclo> | undefined): T[] {
+  if (!ciclos) return filas
+  return filas.map((f) => {
+    const c = ciclos.get(f.plan_id)
+    return { ...f, fecha_visita: c?.fecha_visita ?? null, margen_dias: c?.margen_dias ?? null, ciclo_por_decidir: c?.ciclo_por_decidir ?? false,
+      ciclo_base: c?.ciclo_base ?? null, ciclo_numero: c?.ciclo_numero ?? null }
+  })
 }
 
 /** Estado, prioridad y zona admiten varios valores a la vez (vacío = todos). */
@@ -159,14 +179,15 @@ export async function leerModalidades(cliente: SupabaseClient): Promise<Map<stri
 }
 
 export async function cargarVencimientos(cliente: SupabaseClient): Promise<Fila[]> {
-  const [vista, centros, zonas, modalidades] = await Promise.all([
+  const [vista, centros, zonas, modalidades, ciclos] = await Promise.all([
     todas<FilaVista>(cliente, 'v_vencimientos',
       'plan_id, centro_id, situacion, reclama, vencimiento, dias, estado, prioridad, ultimo_servicio_vigente, periodicidad_aplicada, periodicidad_origen, activo_efectivo', 'plan_id'),
     todas<Centro>(cliente, 'centros', 'id, nombre, poblacion, zona_codigo, clientes(nombre)', 'id'),
     todas<Zona>(cliente, 'zonas', 'codigo, nombre', 'codigo'),
     leerModalidades(cliente),
+    leerCiclos(cliente),
   ])
-  return unir(vista, centros, zonas, modalidades)
+  return unirCiclo(unir(vista, centros, zonas, modalidades), ciclos)
 }
 
 function normalizar(s: string): string {

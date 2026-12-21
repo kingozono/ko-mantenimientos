@@ -10,7 +10,7 @@ import { fechaCorta } from '../lib/vencimientos'
 import { ClaveGuardado, esRechazoDefinitivo, textoError } from '../lib/escritura'
 import { esCambioAjeno } from '../lib/datosMaestros'
 import {
-  NOMBRES_MES, TEXTO_TIPO, construirAgenda, indicadores, leerDatosAgenda, moverVisita, pasaDelVencimiento, avisoPasaDelVencimiento, sugerencias,
+  NOMBRES_MES, TEXTO_TIPO, construirAgenda, indicadores, leerDatosAgenda, moverVisita, pasaDelVencimiento, avisoPasaDelVencimiento, sugerencias, textoFueraDePlazo,
   textoImporte, visitasTrimestre, type DatosPlanAgenda, type FilaAgenda, type Sugerencia, type Visita,
 } from '../lib/agendaPlanes'
 
@@ -182,7 +182,7 @@ function Desglose({ cliente, nombre, titulo, visitas, hoy, mover, alCerrar }: Pr
                   <td data-etiqueta="Equipos" className="num"><span className="valor">{v.equipos ?? '—'}</span></td>
                   <td data-etiqueta="Vence"><span className="valor">{tarde ? <span className="agenda-tarde">{fechaCorta(v.vencimiento)}</span> : fechaCorta(v.vencimiento)}</span></td>
                   <td data-etiqueta="Fecha prevista"><span className="valor">
-                    {tarde ? <span className="agenda-tarde">{fechaCorta(v.fecha)} · pasa del vencimiento</span> : fechaCorta(v.fecha)}
+                    {tarde ? <span className="agenda-tarde">{fechaCorta(v.fecha)} · {textoFueraDePlazo(v)}</span> : fechaCorta(v.fecha)}
                     <span className="suave pequeno agenda-tipo">{TEXTO_TIPO[v.tipo]}</span>
                   </span></td>
                   {mover && (
@@ -210,7 +210,8 @@ function Desglose({ cliente, nombre, titulo, visitas, hoy, mover, alCerrar }: Pr
   )
 }
 
-/** Mover la próxima visita de un plan a otro día: guarda la fecha programada. Aviso en rojo si pasa del vencimiento. */
+/** Mover la próxima visita de un plan a otro día: guarda la fecha programada. Aviso en rojo si queda fuera del margen
+ *  (ciclo anclado) o, sin el ciclo en la base, si pasa del vencimiento. */
 function MoverVisita({ cliente, visita, hoy, mover, alTerminar }: { cliente: SupabaseClient; visita: Visita; hoy: string; mover: Mover; alTerminar: () => void }) {
   const [fecha, setFecha] = useState(visita.fecha)
   const { guardar, ocupado, error } = useMover(cliente, mover)
@@ -221,7 +222,9 @@ function MoverVisita({ cliente, visita, hoy, mover, alTerminar }: { cliente: Sup
       <label>Nueva fecha <input type="date" value={fecha} min={hoy} onChange={(e) => setFecha(e.target.value)} /></label>
       {fecha < hoy && <span className="error pequeno">No puede ser anterior a hoy.</span>}
       {tarde && valida && (
-        <span className="error pequeno" role="alert">Pasa del vencimiento ({fechaCorta(visita.vencimiento!)}): el plan quedará fuera de plazo.</span>
+        <span className="error pequeno" role="alert">{visita.margen != null
+          ? `Fuera del margen (vence el ${fechaCorta(visita.vencimiento!)}, margen ± ${visita.margen} días): si el mantenimiento se hace ese día, el ciclo quedará por decidir.`
+          : `Pasa del vencimiento (${fechaCorta(visita.vencimiento!)}): el plan quedará fuera de plazo.`}</span>
       )}
       <span className="botones">
         <button type="button" disabled={ocupado || !valida || fecha === visita.fecha}
@@ -324,7 +327,7 @@ function FilaSugerencia({ cliente, s, mover, alIgnorar }: { cliente: SupabaseCli
         el {fechaCorta(s.fecha)}. Planes: {s.visitas.map((v) => v.plan_id).join(', ')}.
       </p>
       {tarde.length > 0 && (
-        <p className="error pequeno" role="alert">Pasa del vencimiento: {tarde.map((v) => `${v.plan_id} (${fechaCorta(v.vencimiento!)})`).join(', ')}.</p>
+        <p className="error pequeno" role="alert">{tarde.some((v) => v.margen != null) ? 'Fuera del margen' : 'Pasa del vencimiento'}: {tarde.map((v) => `${v.plan_id} (${fechaCorta(v.vencimiento!)})`).join(', ')}.</p>
       )}
       <span className="botones">
         <button type="button" className="agenda-mover" disabled={ocupado} onClick={() => void guardar(s.visitas, s.fecha)}>{ocupado ? 'Moviendo…' : 'Mover'}</button>

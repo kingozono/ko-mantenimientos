@@ -245,3 +245,31 @@ describe('sin plan (#403): fuera de la previsión, sin cifras falsas', () => {
     expect(solo.meses[3].map((v) => v.plan_id)).toEqual(['9001-01-01', '9001-02-01'])
   })
 })
+
+import { textoFueraDePlazo } from './agendaPlanes'
+describe('ciclo anclado (21/12/2026): fuera del margen y proyección por contrato', () => {
+  it('con margen: avisa si la nueva fecha se aleja del vencimiento más que el margen (antes o después)', () => {
+    const v = { vencimiento: '2027-06-15', margen: 90 }
+    expect(pasaDelVencimiento(v, '2027-09-13')).toBe(false)   // 90 días después: aún dentro (antes avisaba «pasa del vencimiento»)
+    expect(pasaDelVencimiento(v, '2027-09-14')).toBe(true)
+    expect(pasaDelVencimiento(v, '2027-03-16')).toBe(true)    // 91 días antes también queda fuera
+    expect(textoFueraDePlazo(v)).toBe('fuera del margen')
+  })
+  it('sin el ciclo en la base: como antes («pasa del vencimiento»)', () => {
+    expect(pasaDelVencimiento({ vencimiento: '2027-06-15' }, '2027-06-16')).toBe(true)
+    expect(textoFueraDePlazo({})).toBe('pasa del vencimiento')
+  })
+  it('el aviso del desglose usa el margen de la visita', () => {
+    const a = construirAgenda([fila('9001-01-01', { vencimiento: '2026-06-15', fecha_programada: '2026-08-01', margen_dias: 90 })], 2026, HOY)
+    expect(avisoPasaDelVencimiento(a.meses[7][0])).toBe(false)
+    const b = construirAgenda([fila('9001-01-01', { vencimiento: '2026-06-15', fecha_programada: '2026-10-01', margen_dias: 90 })], 2026, HOY)
+    expect(avisoPasaDelVencimiento(b.meses[9][0])).toBe(true)
+  })
+  it('las siguientes visitas siguen el calendario del contrato, no la visita adelantada', () => {
+    // Trimestral, base 15/01/2026 y ciclo 2 pendiente (15/07/2026); visita adelantada al 01/06.
+    const a = construirAgenda([fila('9001-02-01', { vencimiento: '2026-07-15', fecha_programada: '2026-06-01', periodicidad_aplicada: 3,
+      periodicidad_origen: 'PLAN', ciclo_base: '2026-01-15', ciclo_numero: 2, margen_dias: 43 })], 2026, HOY)
+    const fechas = a.meses.flat().map((v) => `${v.fecha} ${v.tipo}`)
+    expect(fechas).toEqual(['2026-06-01 PROGRAMADA', '2026-10-15 PROYECCION'])
+  })
+})

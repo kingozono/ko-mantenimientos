@@ -204,6 +204,10 @@ export function textoImporte(i: Indicadores): string {
 /** La fecha nueva queda después del vencimiento oficial: se avisa en rojo, pero se deja (decisión de administración). */
 export const pasaDelVencimiento = (v: Pick<Visita, 'vencimiento'>, fecha: string) => v.vencimiento != null && fecha > v.vencimiento
 
+/** Aviso «pasa del vencimiento» del desglose. Las proyecciones copian el vencimiento de la próxima visita, así que solo la
+ *  próxima (la movible) se compara con él; si no, toda visita recurrente posterior saldría como incumplida (P1 de Codex, #573). */
+export const avisoPasaDelVencimiento = (v: Pick<Visita, 'vencimiento' | 'fecha' | 'movible'>) => v.movible && pasaDelVencimiento(v, v.fecha)
+
 /**
  * Mueve la próxima visita de un plan: guarda la fecha nueva como fecha programada con `fn_dato_editar`
  * (solo administración; deja evento con autor y fecha y comprueba que nadie la cambió entre medias con `antes`).

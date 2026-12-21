@@ -36,3 +36,17 @@
 .aviso-confirmar { background: var(--color-aviso-fondo); color: var(--color-aviso); padding: 0.75rem 1rem; border-radius: var(--radio); margin: 0.75rem 0; }
 .aviso-confirmar ul { margin: 0.5rem 0; padding-left: 1.25rem; }
 .aviso-confirmar .botones { display: flex; gap: 0.5rem; flex-wrap: wrap; }
+
+/* 21/12: preparar salida. Centro delante y en negrita; población y zona grandes junto a las flechas; arrastrar. */
+.orden-uso { margin: 0.5rem 0 0; color: var(--color-tinta); }
+.parada-centro { font-size: 1.02rem; }
+.parada-orden { flex: none; display: flex; flex-direction: column; align-items: flex-end; gap: 0.4rem; min-width: 9rem; }
+.parada-lugar { display: flex; flex-direction: column; align-items: flex-end; text-align: right; line-height: 1.2; }
+.parada-poblacion { font-size: 1.15rem; font-weight: var(--peso-titulo, 600); color: var(--color-tinta); }
+.parada-zona { font-size: 1rem; font-weight: var(--peso-medio); color: var(--color-accion, inherit); }
+.parada-orden .parada-mover { flex-direction: row; flex-wrap: wrap; justify-content: flex-end; }
+.asa-arrastre { cursor: grab; font-size: 1.1rem; }
+.asa-arrastre:active { cursor: grabbing; }
+.paradas-edicion li.destino-arrastre { outline: 2px dashed var(--color-accion, currentColor); outline-offset: 2px; }
+.aviso-sin-trabajo { margin: 0.25rem 0 0; color: var(--color-error, #a40000); font-weight: var(--peso-medio); }
+.candidato > button { flex: none; white-space: nowrap; }

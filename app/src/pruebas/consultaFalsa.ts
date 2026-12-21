@@ -17,7 +17,8 @@ function valor(f: Fila, col: string): unknown {
   return f[col]
 }
 
-export function consultaFalsa(filas: Fila[], error: string | { message: string; code: string } | null = null, estadoError = 400) {
+/** `maxFilas`: como el límite de filas de PostgREST (1.000 en Supabase): una respuesta no trae más, aunque haya. */
+export function consultaFalsa(filas: Fila[], error: string | { message: string; code: string } | null = null, estadoError = 400, maxFilas = Infinity) {
   // Como en supabase-js, nada se ejecuta hasta el `await`: filtros, altas y cambios se aplican entonces,
   // sobre el estado de la tabla en ese momento (así un UPDATE … WHERE se comporta como en PostgreSQL
   // aunque haya dos peticiones a la vez).
@@ -69,6 +70,7 @@ export function consultaFalsa(filas: Fila[], error: string | { message: string; 
           filas.push(...lista)
         } else lista = [...filas]
         for (const p of pasos) lista = p(lista)
+        if (!nuevas && !cambios) lista = lista.slice(0, maxFilas)
         if (cambios) for (const f of lista) Object.assign(f, cambios)
         if (unico === 'single' && lista.length !== 1) r = { data: null, error: { message: 'no rows' }, status: 406 }
         else if (unico) r = { data: lista[0] ?? null, error: null, status: 200 }

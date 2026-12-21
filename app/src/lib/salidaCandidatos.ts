@@ -12,6 +12,29 @@ function filas<T>(r: { data: unknown; error: { message: string } | null }): T[] 
   return (Array.isArray(r.data) ? r.data : []) as T[]
 }
 
+// PostgREST devuelve como mucho una página (1.000 filas): cada lectura se pagina por `id` hasta el final, y las listas
+// largas de `in(...)` se parten en trozos (la URL tiene un límite). Así ninguna decisión se toma con el historial a medias.
+const PAGINA = 1000
+const TROZO = 150
+type Consulta = { order: (c: string) => { range: (d: number, h: number) => PromiseLike<{ data: unknown; error: { message: string } | null }> } }
+
+/** Todas las filas de una consulta (ya filtrada), página a página por `id`. */
+async function paginada<T>(construir: () => Consulta): Promise<T[]> {
+  const todas: T[] = []
+  for (let desde = 0; ; desde += PAGINA) {
+    const lote = filas<T>(await construir().order('id').range(desde, desde + PAGINA - 1))
+    todas.push(...lote)
+    if (lote.length < PAGINA) return todas
+  }
+}
+
+/** Igual que `paginada`, con la lista de `in(...)` partida en trozos. */
+async function paginadaEn<T, V>(valores: V[], construir: (trozo: V[]) => Consulta): Promise<T[]> {
+  const todas: T[] = []
+  for (let i = 0; i < valores.length; i += TROZO) todas.push(...await paginada<T>(() => construir(valores.slice(i, i + TROZO))))
+  return todas
+}
+
 /** Salidas que aún no han terminado: lo que está en ellas «ya va». */
 export const SALIDAS_PENDIENTES = ['PREPARADA', 'CONFIRMADA', 'EN_CURSO'] as const
 
@@ -68,21 +91,21 @@ export function calcularPospuestos(aplazadas: FilaParadaP[], otras: FilaParadaP[
 
 /** Lee los pospuestos. Si algo no se puede leer, lanza (la pantalla sigue sin el bloque). */
 export async function leerPospuestos(cliente: SupabaseClient): Promise<Pospuesto[]> {
-  const aplazadas = filas<FilaParadaP>(await cliente.from('paradas')
+  const aplazadas = await paginada<FilaParadaP>(() => cliente.from('paradas')
     .select('id, salida_id, plan_id, trabajo_id, accion, notas, cancelada_en').eq('confirmacion', 'APLAZADA'))
   if (aplazadas.length === 0) return []
   const planes = [...new Set(aplazadas.map((p) => p.plan_id))]
   // Todas las paradas de esos planes: las posteriores y las enlazadas a cada aplazada (misma visita, mismo plan).
-  const otras = filas<FilaParadaP>(await cliente.from('paradas')
-    .select('id, salida_id, plan_id, trabajo_id, accion, notas, parada_origen_id, cancelada_en').in('plan_id', planes))
+  const otras = await paginadaEn<FilaParadaP, string>(planes, (t) => cliente.from('paradas')
+    .select('id, salida_id, plan_id, trabajo_id, accion, notas, parada_origen_id, cancelada_en').in('plan_id', t))
   const idsSalidas = [...new Set([...aplazadas, ...otras].map((p) => p.salida_id))]
   const idsTrabajos = [...new Set(aplazadas.map((p) => p.trabajo_id).filter((x): x is number => x != null))]
   const [sa, tr] = await Promise.all([
-    cliente.from('salidas').select('id, fecha, estado').in('id', idsSalidas),
-    idsTrabajos.length ? cliente.from('trabajos').select('id, estado').in('id', idsTrabajos) : Promise.resolve({ data: [], error: null }),
+    paginadaEn<FilaSalidaP, number>(idsSalidas, (t) => cliente.from('salidas').select('id, fecha, estado').in('id', t)),
+    paginadaEn<{ id: number; estado: string }, number>(idsTrabajos, (t) => cliente.from('trabajos').select('id, estado').in('id', t)),
   ])
-  const abiertos = new Set(filas<{ id: number; estado: string }>(tr).filter((t) => t.estado === 'ABIERTO').map((t) => Number(t.id)))
-  return calcularPospuestos(aplazadas, otras, filas<FilaSalidaP>(sa), abiertos)
+  const abiertos = new Set(tr.filter((t) => t.estado === 'ABIERTO').map((t) => Number(t.id)))
+  return calcularPospuestos(aplazadas, otras, sa, abiertos)
 }
 
 // ── Trabajos de mantenimiento abiertos ───────────────────────────────────────────────────────────────────────────────
@@ -125,19 +148,17 @@ export function calcularTrabajosAbiertos(trabajos: FilaTrabajo[], equipos: FilaE
 
 /** Lee los trabajos de mantenimiento abiertos que pueden ir en la salida. Si algo no se puede leer, lanza. */
 export async function leerTrabajosAbiertos(cliente: SupabaseClient, salidaActual: number | null): Promise<TrabajoAbierto[]> {
-  const trabajos = filas<FilaTrabajo>(await cliente.from('trabajos').select('id, plan_id, donde_se_hace')
+  const trabajos = await paginada<FilaTrabajo>(() => cliente.from('trabajos').select('id, plan_id, donde_se_hace')
     .eq('tipo', 'MANTENIMIENTO').eq('estado', 'ABIERTO'))
   if (trabajos.length === 0) return []
   const ids = trabajos.map((t) => t.id)
   const [eq, sa] = await Promise.all([
-    cliente.from('trabajo_equipos').select('trabajo_id, situacion, cantidad, anulado').in('trabajo_id', ids),
-    cliente.from('salidas').select('id').in('estado', [...SALIDAS_PENDIENTES]),
+    paginadaEn<FilaEquipo, number>(ids, (t) => cliente.from('trabajo_equipos').select('id, trabajo_id, situacion, cantidad, anulado').in('trabajo_id', t)),
+    paginada<{ id: number }>(() => cliente.from('salidas').select('id').in('estado', [...SALIDAS_PENDIENTES])),
   ])
-  const salidas = filas<{ id: number }>(sa).map((s) => s.id)
-  const enSalidas = salidas.length
-    ? filas<FilaParadaPend>(await cliente.from('paradas').select('salida_id, plan_id, trabajo_id, confirmacion, cancelada_en').in('salida_id', salidas))
-    : []
-  return calcularTrabajosAbiertos(trabajos, filas<FilaEquipo>(eq), enSalidas, salidaActual)
+  const enSalidas = await paginadaEn<FilaParadaPend, number>(sa.map((s) => s.id), (t) => cliente.from('paradas')
+    .select('id, salida_id, plan_id, trabajo_id, confirmacion, cancelada_en').in('salida_id', t))
+  return calcularTrabajosAbiertos(trabajos, eq, enSalidas, salidaActual)
 }
 
 /** ¿El trabajo (o el plan sin trabajo) ya está en esta salida? Para quitarlo del bloque al momento. */
@@ -151,7 +172,7 @@ export type TrabajoDePlan = { id: number; plan_id: string; estado: string }
 /** Trabajos de los planes de las paradas (todos los estados), para el aviso. Si no se puede leer, lanza. */
 export async function leerTrabajosDePlanes(cliente: SupabaseClient, planes: string[]): Promise<TrabajoDePlan[]> {
   if (planes.length === 0) return []
-  return filas<TrabajoDePlan>(await cliente.from('trabajos').select('id, plan_id, estado').in('plan_id', planes))
+  return paginadaEn<TrabajoDePlan, string>(planes, (t) => cliente.from('trabajos').select('id, plan_id, estado').in('plan_id', t))
 }
 
 /**

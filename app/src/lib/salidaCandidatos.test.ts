@@ -1,6 +1,7 @@
 // Pospuestos, trabajos de mantenimiento abiertos y aviso «sin trabajo abierto» (21/12). Datos ficticios 9001.
 import { describe, expect, it } from 'vitest'
-import { calcularPospuestos, calcularTrabajosAbiertos, sinTrabajoAbierto, textoSinTrabajo, trabajoEnSalida } from './salidaCandidatos'
+import { calcularPospuestos, calcularTrabajosAbiertos, leerPospuestos, leerTrabajosAbiertos, sinTrabajoAbierto, textoSinTrabajo, trabajoEnSalida } from './salidaCandidatos'
+import { clienteFalso } from '../pruebas/clienteFalso'
 import { moverA } from './salidas'
 
 const parada = (id: number, salida_id: number, plan_id: string, extra: Record<string, unknown> = {}) =>
@@ -109,5 +110,29 @@ describe('moverA', () => {
     expect(moverA(['a', 'b', 'c', 'd'], 3, 0)).toEqual(['d', 'a', 'b', 'c'])
     expect(moverA(['a', 'b', 'c', 'd'], 0, 2)).toEqual(['b', 'c', 'a', 'd'])
     expect(moverA(['a', 'b'], 0, 5)).toEqual(['a', 'b'])
+  })
+})
+
+describe('lecturas completas (más de una página de PostgREST, P1 de Codex)', () => {
+  it('pospuestos: la visita posterior que queda más allá de las primeras 1.000 filas también cuenta', async () => {
+    const paradas: Record<string, unknown>[] = [
+      { id: 1, salida_id: 1, plan_id: '9001-01-01', trabajo_id: null, accion: 'RECOGIDA', notas: null, confirmacion: 'APLAZADA' },
+      ...Array.from({ length: 1200 }, (_, i) => ({ id: 2 + i, salida_id: 1, plan_id: '9001-01-01', trabajo_id: null, accion: 'RECOGIDA', notas: null, confirmacion: 'PENDIENTE' })),
+      { id: 5000, salida_id: 2, plan_id: '9001-01-01', trabajo_id: null, accion: 'RECOGIDA', notas: null, confirmacion: 'PENDIENTE' },
+    ]
+    const salidas = [{ id: 1, fecha: '2026-12-01', estado: 'CERRADA' }, { id: 2, fecha: '2026-12-10', estado: 'PREPARADA' }]
+    const { cliente } = clienteFalso({ maxFilas: 1000, tablas: { paradas, salidas } })
+    expect(await leerPospuestos(cliente)).toEqual([])
+    const { cliente: c2 } = clienteFalso({ maxFilas: 1000, tablas: { paradas: paradas.slice(0, -1), salidas } })
+    expect((await leerPospuestos(c2)).map((x) => x.parada_id)).toEqual([1])
+  })
+  it('trabajos abiertos: más de 150 trabajos (listas partidas) y más de 1.000 paradas en salidas pendientes', async () => {
+    const trabajos = Array.from({ length: 400 }, (_, i) => ({ id: i + 1, plan_id: `9001-${String(i).padStart(4, '0')}`, tipo: 'MANTENIMIENTO', estado: 'ABIERTO', donde_se_hace: 'CENTRO' }))
+    const paradas = Array.from({ length: 1100 }, (_, i) => ({ id: i + 1, salida_id: 1, plan_id: '9001-otro', trabajo_id: null, confirmacion: 'PENDIENTE' }))
+    paradas.push({ id: 3000, salida_id: 1, plan_id: trabajos[399].plan_id, trabajo_id: 400 as never, confirmacion: 'PENDIENTE' })
+    const { cliente } = clienteFalso({ maxFilas: 1000, tablas: { trabajos, paradas, salidas: [{ id: 1, estado: 'PREPARADA' }], trabajo_equipos: [] } })
+    const r = await leerTrabajosAbiertos(cliente, null)
+    expect(r).toHaveLength(399)
+    expect(r.some((t) => t.trabajo_id === 400)).toBe(false)
   })
 })

@@ -96,15 +96,18 @@ export type RetiradoDeBaja = { id: number; texto: string; motivo: string }
 
 /**
  * Equipos identificados de la desinstalación: los que ya están dados de baja con motivo (resueltos) y cuántos siguen activos.
- * null si no se pueden leer (la pantalla funciona como antes: hay que marcar los retirados).
+ * null si no se pueden leer: la pantalla NO deja terminar la DES a ciegas y ofrece «Reintentar» (P1 del dictamen sobre bd0625d).
  */
 export async function equiposDeBajaEnDes(cliente: SupabaseClient, trabajoId: number):
   Promise<{ deBaja: RetiradoDeBaja[]; activos: number; activosDelTrabajo: { id: number; texto: string }[] } | null> {
   try {
-    const r = await cliente.from('trabajo_equipos').select('equipo_id, anulado, equipos!trabajo_equipos_equipo_id_fkey(id, modelo, numero_serie, activo, baja_motivo)')
+    const leer = (columnas: string) => cliente.from('trabajo_equipos').select(`equipo_id, anulado, equipos!trabajo_equipos_equipo_id_fkey(${columnas})`)
       .eq('trabajo_id', trabajoId).eq('anulado', false)
+    let r = await leer('id, modelo, numero_serie, activo, baja_motivo')
+    // Base anterior a la migración de la baja (sin columna baja_motivo): se leen los equipos sin ella (ninguno cuenta como «de baja con motivo»).
+    if (r.error && (r.error.code === '42703' || /baja_motivo/.test(r.error.message ?? ''))) r = await leer('id, modelo, numero_serie, activo')
     if (r.error || !Array.isArray(r.data)) return null
-    type Eq = { id: number; modelo: string | null; numero_serie: string | null; activo: boolean | null; baja_motivo: string | null }
+    type Eq = { id: number; modelo: string | null; numero_serie: string | null; activo: boolean | null; baja_motivo?: string | null }
     const filas = (r.data as unknown as { equipo_id: number | null; equipos: Eq | Eq[] | null }[])
       .map((f) => ({ equipo_id: f.equipo_id, e: Array.isArray(f.equipos) ? f.equipos[0] : f.equipos }))
       .filter((f) => f.equipo_id != null && f.e)
@@ -120,7 +123,7 @@ export async function equiposDeBajaEnDes(cliente: SupabaseClient, trabajoId: num
       if (e.activo === false && e.baja_motivo) {
         deBaja.push({ id: Number(e.id), motivo: nombres.get(e.baja_motivo) ?? e.baja_motivo,
           texto: `${e.modelo ?? 'Sin modelo'} · ${e.numero_serie ? `nº ${e.numero_serie}` : 'sin nº de serie'}` })
-      } else {
+      } else if (e.activo !== false) {
         activos++
         activosDelTrabajo.push({ id: Number(e.id), texto: `${e.modelo ?? 'Sin modelo'} · ${e.numero_serie ? `nº ${e.numero_serie}` : 'sin nº de serie'}` })
       }

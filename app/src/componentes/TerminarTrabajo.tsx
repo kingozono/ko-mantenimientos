@@ -28,7 +28,10 @@ export function TerminarTrabajo({ cliente, usuarioId, trabajoId, tipo, centroId,
   const [error, setError] = useState<string | null>(null)
   const [noDisponible, setNoDisponible] = useState(false)
   const [delCentro, setDelCentro] = useState<{ id: number; texto: string }[] | null | 'error'>(null)
-  const [deBaja, setDeBaja] = useState<{ deBaja: RetiradoDeBaja[]; activos: number; activosDelTrabajo: { id: number; texto: string }[] } | null>(null)
+  // DES: 'cargando' hasta leer los equipos del trabajo; 'error' si no se pueden leer (no se termina a ciegas).
+  const [estadoDes, setEstadoDes] = useState<{ deBaja: RetiradoDeBaja[]; activos: number; activosDelTrabajo: { id: number; texto: string }[] } | 'cargando' | 'error'>('cargando')
+  const [intentoDes, setIntentoDes] = useState(0)
+  const deBaja = typeof estadoDes === 'object' ? estadoDes : null
   const cambiar = (p: Partial<DatosTerminar>) => setD((x) => ({ ...x, ...p }))
   // Baja de equipos (21/12): en una DES, los equipos ya dados de baja con motivo cuentan como retirados.
   const desTodosDeBaja = tipo === 'DES' && !!deBaja && deBaja.deBaja.length > 0 && deBaja.activos === 0
@@ -39,9 +42,10 @@ export function TerminarTrabajo({ cliente, usuarioId, trabajoId, tipo, centroId,
   useEffect(() => {
     if (tipo !== 'DES') return
     let vivo = true
-    equiposDeBajaEnDes(cliente, trabajoId).then((x) => { if (vivo) setDeBaja(x) })
+    setEstadoDes('cargando')
+    equiposDeBajaEnDes(cliente, trabajoId).then((x) => { if (vivo) setEstadoDes(x ?? 'error') })
     return () => { vivo = false }
-  }, [cliente, tipo, trabajoId])
+  }, [cliente, tipo, trabajoId, intentoDes])
 
   useEffect(() => {
     if (tipo !== 'DES' || centroId == null) return
@@ -54,6 +58,9 @@ export function TerminarTrabajo({ cliente, usuarioId, trabajoId, tipo, centroId,
     ev.preventDefault()
     if (ocupado) return
     setError(null)
+    // P1 del dictamen sobre bd0625d: una DES no se termina hasta saber qué equipos del trabajo se quedan (aviso del cierre parcial).
+    if (tipo === 'DES' && estadoDes === 'cargando') { setError('Espera a que se carguen los equipos de la desinstalación.'); return }
+    if (tipo === 'DES' && estadoDes === 'error') { setError('No se han podido leer los equipos de la desinstalación: pulsa «Reintentar» antes de terminar.'); return }
     const mal = validarTerminar(tipo, d, { desTodosDeBaja })
     if (mal) { setError(mal); return }
     let k: string
@@ -105,6 +112,11 @@ export function TerminarTrabajo({ cliente, usuarioId, trabajoId, tipo, centroId,
         {tipo === 'DES' && (
           <fieldset className="campo">
             <legend>Equipos retirados</legend>
+            {estadoDes === 'cargando' && <p className="suave pequeno" role="status">Cargando los equipos de la desinstalación…</p>}
+            {estadoDes === 'error' && (
+              <p className="error" role="alert">No se han podido leer los equipos de la desinstalación.{' '}
+                <button type="button" className="secundario" onClick={() => setIntentoDes((n) => n + 1)}>Reintentar</button></p>
+            )}
             {deBaja && deBaja.deBaja.length > 0 && (
               <div className="ya-de-baja" data-testid="des-ya-de-baja">
                 <p className="pequeno">Ya dados de baja (cuentan como retirados, no hay que marcarlos):</p>
@@ -157,7 +169,7 @@ export function TerminarTrabajo({ cliente, usuarioId, trabajoId, tipo, centroId,
       )}
       {error && <p className="error" role="alert">{error}</p>}
       <div className="botones">
-        <button type="submit" disabled={ocupado || noDisponible}>
+        <button type="submit" disabled={ocupado || noDisponible || (tipo === 'DES' && estadoDes === 'error')}>
           {ocupado ? 'Guardando…' : sinConfirmar ? 'Comprobar y terminar' : (tipo === 'PRE' || tipo === 'EST') && d.resultado === 'PENDIENTE' ? 'Guardar' : 'Terminar'}
         </button>
       </div>

@@ -7,10 +7,16 @@ export type SituacionEquipo = 'EN_CLIENTE' | 'RECOGIDO' | 'EN_TALLER' | 'PARCIAL
 export type EquiposDelTrabajo = {
   enCliente: number; recogidos: number; enTaller: number; aMedias: number; terminados: number; entregados: number
   total: number
+  /** BD-16: terminados que siguen en el taller (con la marca recibido_en), en un trabajo del centro. */
+  terminadosEnTaller?: number
 }
 
-export function resumirEquipos(filas: { cantidad: number | null; situacion: string }[]): EquiposDelTrabajo {
+export function resumirEquipos(filas: { cantidad: number | null; situacion: string; recibido_en?: string | null }[]): EquiposDelTrabajo {
   const r: EquiposDelTrabajo = { enCliente: 0, recogidos: 0, enTaller: 0, aMedias: 0, terminados: 0, entregados: 0, total: 0 }
+  // Solo se añade si hay alguno (BD-16): así el resumen de siempre no cambia de forma.
+  const enTaller = filas.filter((f) => f.situacion === 'TERMINADO' && f.recibido_en)
+    .reduce((n, f) => n + (Number.isFinite(Number(f.cantidad)) && Number(f.cantidad) > 0 ? Number(f.cantidad) : 1), 0)
+  if (enTaller > 0) r.terminadosEnTaller = enTaller
   for (const f of filas) {
     const n = Number.isFinite(Number(f.cantidad)) && Number(f.cantidad) > 0 ? Number(f.cantidad) : 1
     switch (f.situacion as SituacionEquipo) {

@@ -1,0 +1,119 @@
+// Encargo 3A (21/12/2026): «Nuevo trabajo» del técnico en el móvil (solo elegir el tipo; aún no crea nada) y «Actualizar» en la
+// cabecera común del móvil del técnico. Datos ficticios.
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { render, screen, waitFor, within } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
+import { MemoryRouter } from 'react-router-dom'
+import { App } from '../App'
+import { AlmacenMemoria } from '../lib/cola/almacen'
+import { CATALOGO_TIPOS } from '../lib/nuevoTrabajo'
+import { clienteFalso } from '../pruebas/clienteFalso'
+import { TEXTO_PROXIMAMENTE } from './NuevoTrabajoMovil'
+
+const configOk = { ok: true as const, url: 'https://ejemplo.supabase.co', clave: 'sb_publishable_ficticia' }
+const YO = '00000000-0000-4000-8000-000000000001'
+
+/** El catálogo de la base: con un nombre cambiado (para ver que sale de ahí y no de la app) y un tipo dado de baja. */
+const CATALOGO_BASE = CATALOGO_TIPOS.map((t) => ({
+  ...t,
+  nombre: t.codigo === 'INS' ? 'Instalación (de la base)' : t.nombre,
+  activo: t.codigo !== 'ALQ',
+}))
+
+function montar(ruta: string, rol = 'tecnico', tablas: Record<string, Record<string, unknown>[]> = {}) {
+  const almacen = new AlmacenMemoria()
+  const f = clienteFalso({ sesionInicial: true, perfil: { nombre: 'Técnico ficticio', rol, activo: true },
+    tablas: { trabajo_tipos: CATALOGO_BASE, centros: [{ id: 1, nombre: 'Centro ficticio 01', clientes: { nombre: 'Cliente ficticio 9001' } }], ...tablas } })
+  render(<MemoryRouter initialEntries={[ruta]}><App config={configOk} cliente={f.cliente} almacen={almacen} /></MemoryRouter>)
+  return { ...f, almacen }
+}
+beforeEach(() => { localStorage.clear(); vi.stubEnv('VITE_SUPABASE_URL', 'https://ejemplo.supabase.co') })
+afterEach(() => { localStorage.clear(); vi.unstubAllEnvs() })
+
+describe('Nuevo trabajo (técnico, móvil)', () => {
+  it('«Mis trabajos» lleva arriba el botón «Nuevo trabajo», a la pantalla nueva del técnico (no a la de la oficina)', async () => {
+    montar('/mis-trabajos')
+    const cabecera = (await screen.findByRole('heading', { level: 1, name: 'Mis trabajos' })).parentElement as HTMLElement
+    expect(within(cabecera).getByRole('link', { name: 'Nuevo trabajo' })).toHaveAttribute('href', '/mis-trabajos/nuevo')
+    await userEvent.click(within(cabecera).getByRole('link', { name: 'Nuevo trabajo' }))
+    expect(await screen.findByRole('heading', { level: 1, name: 'Nuevo trabajo' })).toBeInTheDocument()
+  })
+
+  it('4 destacados y «Otros tipos» del catálogo, sin Mantenimiento (el puntual sí); Presupuesto y Diagnóstico abrirán una Reparación', async () => {
+    montar('/mis-trabajos/nuevo')
+    const destacados = await screen.findByRole('group', { name: 'Tipos destacados' })
+    expect(within(destacados).getAllByRole('button').map((b) => b.querySelector('strong')?.textContent))
+      .toEqual(['Reparación', 'Incidencia', 'Presupuesto', 'Diagnóstico'])
+    expect(within(destacados).getByRole('button', { name: /Presupuesto/ })).toHaveTextContent('Abrirá una Reparación en fase de presupuesto')
+    expect(within(destacados).getByRole('button', { name: /Diagnóstico/ })).toHaveTextContent('Abrirá una Reparación en fase de diagnóstico')
+    expect(destacados.querySelector('[data-tipo="REP"]')).not.toHaveTextContent('Abrirá')
+    // Otros tipos: salen de la base (nombre cambiado, y sin el dado de baja), en su orden; ni Mantenimiento ni los destacados.
+    const otros = screen.getByRole('region', { name: 'Otros tipos' })
+    await waitFor(() => expect(otros).toHaveTextContent('Instalación (de la base)'))
+    const codigos = [...otros.querySelectorAll('[data-tipo]')].map((b) => b.getAttribute('data-tipo'))
+    expect(codigos).toEqual(CATALOGO_BASE.filter((t) => t.activo && !['MTO', 'REP', 'INC', 'PRE', 'DIA'].includes(t.codigo)).map((t) => t.codigo))
+    expect(codigos).toContain('MTP')
+    expect(codigos).not.toContain('MTO')
+    expect(codigos).not.toContain('ALQ')
+    expect(screen.queryByRole('button', { name: /^Mantenimiento$/ })).toBeNull()
+    expect(within(otros).getByRole('button', { name: /Mantenimiento puntual/ })).toBeInTheDocument()
+    // Iconos de los tipos: los de siempre (IconoTipoTrabajo).
+    expect(otros.querySelector('[data-tipo="MTP"] svg')?.getAttribute('data-icono-tipo')).toBe('MTP')
+  })
+
+  it('no simula éxito: elegir un tipo no escribe nada y «Crear trabajo» sigue desactivado con la explicación', async () => {
+    const f = montar('/mis-trabajos/nuevo')
+    const crear = await screen.findByRole('button', { name: 'Crear trabajo' })
+    expect(crear).toBeDisabled()
+    expect(crear).toHaveAccessibleDescription(TEXTO_PROXIMAMENTE)
+    expect(TEXTO_PROXIMAMENTE).toMatch(/^Próximamente: la oficina tiene que confirmar/)
+    const presupuesto = within(screen.getByRole('group', { name: 'Tipos destacados' })).getByRole('button', { name: /Presupuesto/ })
+    await userEvent.click(presupuesto)
+    expect(presupuesto).toHaveAttribute('aria-pressed', 'true')
+    expect(screen.getByRole('status')).toHaveTextContent('Has elegido Presupuesto: se abrirá como Reparación en fase de presupuesto.')
+    expect(screen.getByRole('button', { name: 'Crear trabajo' })).toBeDisabled()
+    await userEvent.click(screen.getByRole('button', { name: 'Crear trabajo' }))
+    // Nada a la base ni a la cola, y ningún «creado».
+    expect(f.rpc.mock.calls.filter(([fn]) => fn !== 'fn_capacidad_justificantes')).toEqual([])
+    expect(await f.almacen.todas()).toEqual([])
+    expect(screen.queryByText(/creado|abierto el trabajo/i)).toBeNull()
+  })
+
+  it('es del técnico: la oficina no la ve; y `trabajos/nuevo` sigue siendo solo de la oficina', async () => {
+    montar('/mis-trabajos/nuevo', 'oficina')
+    expect(await screen.findByRole('heading', { name: 'Solo para el técnico' })).toBeInTheDocument()
+  })
+
+  it('el técnico sigue sin poder abrir la pantalla de la oficina (`trabajos/nuevo`)', async () => {
+    montar('/trabajos/nuevo')
+    expect(await screen.findByRole('heading', { name: 'Solo para la oficina' })).toBeInTheDocument()
+  })
+})
+
+describe('«Actualizar» en la cabecera (técnico, móvil)', () => {
+  it('va arriba a la derecha, relanza la lectura de la pantalla y la pantalla ya no pinta el suyo', async () => {
+    const f = montar('/mis-trabajos', 'tecnico', { trabajos: [{ id: 71, tipo: 'INC', estado: 'ABIERTO', plan_id: null, centro_id: 1, tecnico_id: YO }] })
+    await screen.findByRole('listitem', { name: 'Trabajo T-00071' })
+    const cabecera = document.querySelector('.cabecera-derecha') as HTMLElement
+    const boton = within(cabecera).getByRole('button', { name: 'Actualizar' })
+    expect(boton.querySelector('svg')?.getAttribute('data-icono')).toBe('actualizar')
+    expect(screen.getAllByRole('button', { name: 'Actualizar' })).toEqual([boton])        // uno solo
+    const lecturas = () => f.from.mock.calls.filter(([t]) => t === 'trabajos').length
+    const antes = lecturas()
+    await userEvent.click(boton)
+    await waitFor(() => expect(lecturas()).toBeGreaterThan(antes))
+    expect(await screen.findByRole('listitem', { name: 'Trabajo T-00071' })).toBeInTheDocument()
+  })
+
+  it('en «Más» (que no lee datos) no hay «Actualizar»', async () => {
+    montar('/mas')
+    await screen.findByRole('heading', { level: 1, name: 'Más' })
+    expect(screen.queryByRole('button', { name: 'Actualizar' })).toBeNull()
+  })
+
+  it('la oficina conserva el «Actualizar» de cada pantalla, sin botón en la cabecera', async () => {
+    montar('/equipos', 'oficina')
+    expect(await screen.findByRole('button', { name: 'Actualizar' })).toBeInTheDocument()
+    expect(document.querySelector('.actualizar-cabecera')).toBeNull()
+  })
+})

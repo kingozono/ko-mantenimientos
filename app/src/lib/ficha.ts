@@ -22,6 +22,8 @@ export type Plan = {
   notas: string | null
   centros: {
     id?: number
+    /** 21/12: para enlazar a la ficha del cliente desde la del plan. */
+    cliente_id?: number | null
     nombre: string | null; direccion: string | null; codigo_postal: string | null; poblacion: string | null
     horario?: string | null; comentario_tecnico?: string | null
     telefono: string | null; telefono_movil?: string | null; ubicacion_equipos?: string | null; contacto: string | null; clientes: { nombre: string; codigo_erp: string } | null
@@ -90,7 +92,7 @@ function comprobar<T>(r: { data: T | null; error: { message: string } | null }):
 
 export async function cargarFicha(cliente: SupabaseClient, planId: string): Promise<Ficha | null> {
   const plan = comprobar(await cliente.from('planes')
-    .select('*, centros(id, nombre, direccion, codigo_postal, poblacion, horario, comentario_tecnico, telefono, telefono_movil, ubicacion_equipos, contacto, clientes(nombre, codigo_erp))')
+    .select('*, centros(id, cliente_id, nombre, direccion, codigo_postal, poblacion, horario, comentario_tecnico, telefono, telefono_movil, ubicacion_equipos, contacto, clientes(nombre, codigo_erp))')
     .eq('id', planId).maybeSingle()) as Plan | null
   if (!plan) return null
 

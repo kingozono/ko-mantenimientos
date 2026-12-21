@@ -49,11 +49,13 @@ export type AccionFicha = 'recogida' | 'entrega' | 'centro'
  *  · Mantenimiento en el centro del cliente: Centro, y solo para administración (la oficina no entra en esa pantalla).
  *  · Lo demás (p. ej. reparación en el centro): ninguna.
  */
-export function accionesFicha(t: Pick<TrabajoFicha, 'estado' | 'tipo' | 'donde_se_hace'>, rol: string): AccionFicha[] {
+export function accionesFicha(t: Pick<TrabajoFicha, 'estado' | 'tipo' | 'donde_se_hace'>, rol: string, terminadosEnTaller = 0): AccionFicha[] {
   if (t.estado !== 'ABIERTO') return []
   if (t.donde_se_hace === 'TALLER') return ['recogida', 'entrega']
-  if (t.tipo === 'MANTENIMIENTO' && rol === 'administracion') return ['centro']
-  return []
+  // BD-16 (P1-1 del dictamen sobre #554): un trabajo del centro con equipos terminados que siguen en el taller se puede entregar.
+  const entrega: AccionFicha[] = terminadosEnTaller > 0 ? ['entrega'] : []
+  if (t.tipo === 'MANTENIMIENTO' && rol === 'administracion') return ['centro', ...entrega]
+  return entrega
 }
 
 /** Texto de «T-00009», «t-9» o «9» → número de trabajo; null si no es un identificador válido (entonces ni se consulta). */
@@ -77,7 +79,8 @@ export async function cargarFichaTrabajo(cliente: SupabaseClient, id: number): P
 
   const [tec, eqs, evT, evD] = await Promise.all([
     f.tecnico_id ? cliente.from('usuarios').select('id, nombre').eq('id', f.tecnico_id) : Promise.resolve({ data: [], error: null }),
-    cliente.from('trabajo_equipos').select('trabajo_id, cantidad, situacion').eq('trabajo_id', id).eq('anulado', false),
+    // '*' y no la lista: así trae recibido_en (BD-16) si la base ya lo tiene, y no falla si aún no.
+    cliente.from('trabajo_equipos').select('*').eq('trabajo_id', id).eq('anulado', false),
     cliente.from('eventos').select('*').eq('tabla', 'trabajos').eq('registro_id', String(id)).order('ocurrido_en', { ascending: false }).limit(200),
     cliente.from('eventos').select('*').eq('datos->>trabajo_id', String(id)).order('ocurrido_en', { ascending: false }).limit(200),
   ])
@@ -89,7 +92,7 @@ export async function cargarFichaTrabajo(cliente: SupabaseClient, id: number): P
     cliente: centro?.clientes?.nombre ?? '', centro: centro?.nombre ?? '', centro_id: centro?.id ?? null,
   }
   const ficha: FichaTrabajo = { trabajo }
-  if (!eqs.error && Array.isArray(eqs.data)) ficha.equipos = resumirEquipos(eqs.data as { cantidad: number | null; situacion: string }[])
+  if (!eqs.error && Array.isArray(eqs.data)) ficha.equipos = resumirEquipos(eqs.data as { cantidad: number | null; situacion: string; recibido_en?: string | null }[])
   if (!evT.error && !evD.error && Array.isArray(evT.data) && Array.isArray(evD.data)) {
     const porId = new Map<number, Evento>()
     for (const e of [...(evT.data as Evento[]), ...(evD.data as Evento[])]) {

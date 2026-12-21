@@ -19,6 +19,8 @@ export type FilaEquipos = {
   retirado_equipo_id?: number | null
   retirado_modelo?: string | null
   retirado_numero_serie?: string | null
+  /** BD-16: desde cuándo está bajo custodia del taller (entró en el taller o se recogió). Solo se lee en trabajos del CENTRO. */
+  recibido_en?: string | null
 }
 
 export type TrabajoRecogida = {
@@ -37,6 +39,34 @@ export type TrabajoRecogida = {
   /** Dónde se hace el trabajo (#238): solo en uno de TALLER se ofrece «Recibir en taller». Sin el dato
    *  (copia antigua o sin permiso de lectura) no se ofrece. */
   donde_se_hace?: 'TALLER' | 'CENTRO' | null
+  /** BD-16: en un trabajo del CENTRO se ha podido leer `recibido_en` de sus filas. Sin la columna en la base (migración sin
+   *  aplicar) o en una copia antigua no se sabe, y la entrega se comporta como antes. */
+  custodia_leida?: boolean
+}
+
+/**
+ * ¿Se ofrece esta fila para entregar? (P1 del dictamen sobre c7f7b3f, #554). Lo terminado, salvo en un trabajo del CENTRO:
+ * ahí solo lo que sigue bajo custodia del taller (`recibido_en`, el mismo criterio que la custodia efectiva de paneles.ts).
+ * Lo mantenido en el cliente queda TERMINADO y no se entrega: ya está allí. El servidor (fn_trabajo_entregar) aplica lo mismo.
+ */
+export function filaEntregable(t: Pick<TrabajoRecogida, 'donde_se_hace' | 'custodia_leida'>, f: Pick<FilaEquipos, 'situacion' | 'recibido_en'>): boolean {
+  if (f.situacion !== 'TERMINADO') return false
+  if (t.donde_se_hace !== 'CENTRO' || !t.custodia_leida) return true
+  return !!f.recibido_en
+}
+
+/** Terminado en un trabajo del CENTRO y mantenido en el cliente: no hay nada que entregar. */
+export const mantenidoEnCentro = (t: Pick<TrabajoRecogida, 'donde_se_hace' | 'custodia_leida'>, f: Pick<FilaEquipos, 'situacion' | 'recibido_en'>) =>
+  f.situacion === 'TERMINADO' && !filaEntregable(t, f)
+
+/** `recibido_en` de las filas de un trabajo (BD-16). Sin la columna en la base devuelve null; cualquier otro error se lanza. */
+async function leerCustodia(cliente: SupabaseClient, trabajoId: number): Promise<Map<number, string | null> | null> {
+  const r = await cliente.from('trabajo_equipos').select('id, recibido_en').eq('trabajo_id', trabajoId).eq('anulado', false)
+  if (r.error) {
+    if (r.error.code === '42703' || /recibido_en/.test(r.error.message ?? '')) return null
+    throw new Error(r.error.message)
+  }
+  return new Map(((r.data ?? []) as { id: number; recibido_en?: string | null }[]).map((x) => [Number(x.id), x.recibido_en ?? null]))
 }
 
 /**
@@ -122,6 +152,8 @@ export async function cargarTrabajo(cliente: SupabaseClient, trabajoId: number):
     { centros: { nombre: string | null; clientes: { nombre: string } | null } | null } | null,
     { donde_se_hace: 'TALLER' | 'CENTRO' } | null,
   ]
+  // BD-16: en un trabajo del CENTRO, qué filas siguen bajo custodia del taller (las únicas que se entregan).
+  const custodia = donde?.donde_se_hace === 'CENTRO' ? await leerCustodia(cliente, trabajoId) : null
   return {
     trabajo_id: p.trabajo_id,
     plan_id: p.plan_id,
@@ -134,11 +166,13 @@ export async function cargarTrabajo(cliente: SupabaseClient, trabajoId: number):
     cliente: plan?.centros?.clientes?.nombre ?? '',
     centro: plan?.centros?.nombre ?? '',
     donde_se_hace: donde?.donde_se_hace ?? null,
+    ...(custodia ? { custodia_leida: true } : {}),
     filas: (filas ?? []).map((f) => ({
       id: f.id, equipo_id: f.equipo_id, cantidad: f.cantidad, situacion: f.situacion,
       modelo: f.equipos?.modelo ?? null, numero_serie: f.equipos?.numero_serie ?? null,
       retirado_equipo_id: f.retirado_equipo_id ?? null,
       retirado_modelo: f.retirado?.modelo ?? null, retirado_numero_serie: f.retirado?.numero_serie ?? null,
+      ...(custodia ? { recibido_en: custodia.get(Number(f.id)) ?? null } : {}),
     })),
   }
 }

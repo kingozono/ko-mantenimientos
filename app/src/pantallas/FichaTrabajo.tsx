@@ -50,7 +50,7 @@ export function FichaTrabajo({ cliente }: { cliente: SupabaseClient }) {
   const { trabajo: t, equipos, eventos } = carga.ficha
   const est = ESTADO[t.estado] ?? { texto: t.estado, tono: 'neutra' as const }
   const abierto = t.estado === 'ABIERTO'
-  const acciones = accionesFicha(t, rol)
+  const acciones = accionesFicha(t, rol, equipos?.terminadosEnTaller ?? 0)
   // 21/12: equipos que llegan al taller sin recogida (p. ej. por mensajería del cliente) y siguen «en el cliente» o «de camino».
   // La entrada se da en la pantalla del trabajo (Recogida → «Dar entrada en el taller»), que ya admite a la oficina.
   const porEntrar = abierto && acciones.includes('recogida') && equipos ? porDarEntrada(equipos, t.donde_se_hace) : 0

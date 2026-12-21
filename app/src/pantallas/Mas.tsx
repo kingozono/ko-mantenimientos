@@ -62,7 +62,7 @@ function FilaClientesYCentros({ activo }: { activo: boolean }) {
       <span className="mas-icono">{ICONO_CLIENTES}</span>
       <span className="mas-texto">
         <strong>Clientes y centros</strong>
-        <span className="mas-nota">{activo ? 'Datos de cada cliente y de sus centros' : 'Próximamente: consultar clientes y centros desde el móvil'}</span>
+        <span className="mas-nota">{activo ? 'Datos de cada cliente y de sus centros' : 'Consultar sus datos desde el móvil'}</span>
       </span>
     </>
   )

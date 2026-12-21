@@ -2,6 +2,7 @@
    y el botón de crear desactivado con su explicación. Se carga solo (estilos/pantallas.ts). */
 .nuevo-movil { display: flex; flex-direction: column; gap: 14px; }
 .nuevo-movil h1 { margin: 0; }
+.nuevo-movil ul { list-style: none; margin: 0; padding: 0; }
 .nuevo-movil section { display: flex; flex-direction: column; gap: 8px; }
 .nm-volver { margin: 0; font-size: 0.9rem; }
 .nm-aviso {
@@ -18,7 +19,7 @@
   font-weight: var(--peso-normal);
 }
 .nuevo-movil button.nm-tipo:hover { background: var(--color-fondo); border-color: var(--color-borde-fuerte); }
-.nuevo-movil button.nm-tipo[aria-pressed='true'] { background: var(--color-accion-palido); border: 2px solid var(--color-accion); }
+.nuevo-movil button.nm-tipo[aria-pressed='true'] { background: var(--color-accion-palido); border-color: var(--color-accion); box-shadow: inset 0 0 0 1px var(--color-accion); }
 .nuevo-movil button.nm-destacado { flex-direction: column; align-items: flex-start; justify-content: flex-start; gap: 6px; min-height: 104px; padding: 14px; }
 .nuevo-movil button.nm-otro { min-height: 64px; padding: 10px 14px; }
 .nm-icono {

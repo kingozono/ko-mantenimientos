@@ -211,6 +211,9 @@ language sql
 stable
 security invoker
 set search_path = ''
+-- El planificador sobrestima el recorrido recursivo y activaba JIT: compilar costaba ~3 s frente a ~0,3 s del cálculo
+-- con 4.000 planes ficticios. Sin JIT, el resultado es el mismo.
+set jit = off
 as $$
   with recursive   -- «recursive» solo por el recorrido del ciclo (más abajo)
   -- Ajustes del ciclo (solo lectura; ver fn_ciclo_ajustes).

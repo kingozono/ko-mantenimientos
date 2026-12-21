@@ -101,7 +101,7 @@ export type RetiradoDeBaja = { id: number; texto: string; motivo: string }
 export async function equiposDeBajaEnDes(cliente: SupabaseClient, trabajoId: number):
   Promise<{ deBaja: RetiradoDeBaja[]; activos: number } | null> {
   try {
-    const r = await cliente.from('trabajo_equipos').select('equipo_id, anulado, equipos(id, modelo, numero_serie, activo, baja_motivo)')
+    const r = await cliente.from('trabajo_equipos').select('equipo_id, anulado, equipos!trabajo_equipos_equipo_id_fkey(id, modelo, numero_serie, activo, baja_motivo)')
       .eq('trabajo_id', trabajoId).eq('anulado', false)
     if (r.error || !Array.isArray(r.data)) return null
     type Eq = { id: number; modelo: string | null; numero_serie: string | null; activo: boolean | null; baja_motivo: string | null }

@@ -10,7 +10,7 @@ import { fechaCorta } from '../lib/vencimientos'
 import { ClaveGuardado, esRechazoDefinitivo, textoError } from '../lib/escritura'
 import { esCambioAjeno } from '../lib/datosMaestros'
 import {
-  NOMBRES_MES, TEXTO_TIPO, construirAgenda, indicadores, leerDatosAgenda, moverVisita, pasaDelVencimiento, sugerencias,
+  NOMBRES_MES, TEXTO_TIPO, construirAgenda, indicadores, leerDatosAgenda, moverVisita, pasaDelVencimiento, avisoPasaDelVencimiento, sugerencias,
   textoImporte, visitasTrimestre, type DatosPlanAgenda, type FilaAgenda, type Sugerencia, type Visita,
 } from '../lib/agendaPlanes'
 
@@ -169,7 +169,8 @@ function Desglose({ cliente, nombre, titulo, visitas, hoy, mover, alCerrar }: Pr
             <thead><tr><th>Plan y cliente</th><th>Centro</th><th className="num">Equipos</th><th>Vence</th><th>Fecha prevista</th>{mover && <th>Mover</th>}</tr></thead>
             <tbody>
               {visitas.map((v) => {
-                const tarde = pasaDelVencimiento(v, v.fecha)
+                // P1 de Codex (#573): las proyecciones copian el vencimiento de la próxima visita; solo esa se compara con él.
+                const tarde = avisoPasaDelVencimiento(v)
                 return (
                 <tr key={`${v.plan_id}-${v.fecha}`}>
                   <td data-etiqueta="Plan y cliente"><span className="valor">

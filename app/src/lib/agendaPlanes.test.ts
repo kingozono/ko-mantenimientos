@@ -117,7 +117,7 @@ describe('fecha programada pasada (P1 de revisión sobre bfb0844)', () => {
 })
 
 // #345 · mover visitas y sugerencias por zona, con datos ficticios 9001
-import { pasaDelVencimiento, sugerencias } from './agendaPlanes'
+import { avisoPasaDelVencimiento, pasaDelVencimiento, sugerencias } from './agendaPlanes'
 
 describe('#345 · visitas movibles y aviso de vencimiento', () => {
   const a = construirAgenda([
@@ -129,6 +129,12 @@ describe('#345 · visitas movibles y aviso de vencimiento', () => {
       ['2026-04-30', true], ['2026-07-31', false], ['2026-10-31', false],
     ])
     expect(todas[0].vencimiento).toBe('2026-04-30')
+  })
+  it('P1 de Codex (#573): las proyecciones trimestrales no salen como «pasa del vencimiento»; la próxima visita sí se compara', () => {
+    expect(a.meses.flat().map((v) => [v.fecha, avisoPasaDelVencimiento(v)])).toEqual([
+      ['2026-04-30', false], ['2026-07-31', false], ['2026-10-31', false],
+    ])
+    expect(avisoPasaDelVencimiento({ vencimiento: '2026-04-30', fecha: '2026-05-10', movible: true })).toBe(true)
   })
   it('pasa del vencimiento solo si la fecha nueva es posterior', () => {
     expect(pasaDelVencimiento({ vencimiento: '2026-04-30' }, '2026-04-30')).toBe(false)

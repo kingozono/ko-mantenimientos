@@ -296,9 +296,10 @@ function PantallaTaller({ cliente, usuarioId, vistas }: { cliente: SupabaseClien
               return (
                 <TrabajoPlegable key={t.trabajo_id} t={t} abre={abre} alAlternar={() => setManual((m) => ({ ...m, [t.trabajo_id]: !abre }))}
                   clase={`trabajo-taller-movil`} cliente={cliente} usuarioId={usuarioId} enCurso={enCurso} rechazada={rechazada}
-                  cabecera={<><span className="mono">{codigoTrabajo(t.trabajo_id)}</span>{tipo ? ` · ${tipo}` : ''}</>}
+                  cabecera={<span className="taller-titulo"><span className="mono">{codigoTrabajo(t.trabajo_id)}</span>{tipo ? ` · ${tipo}` : ''}</span>}
                   /* #403: un trabajo puede no tener plan; entonces se dice, y no se deja un hueco ni una línea vacía. */
-                  linea={<>{t.plan_id ? <span className="mono">{t.plan_id}</span> : <span>{TEXTO_SIN_PLAN}</span>}{t.cliente || t.centro ? ` · ${[t.cliente, t.centro].filter(Boolean).join(' · ')}` : ''}</>}
+                  linea={<>{t.cliente || t.centro ? <span className="taller-lugar">{[t.cliente, t.centro].filter(Boolean).join(' · ')}</span> : null}
+                    <span className="taller-plan">{t.plan_id ? <span className="mono">{t.plan_id}</span> : TEXTO_SIN_PLAN}</span></>}
                   extra={(() => { const sa = sinAplicar(t, anotaciones)
                     return <>{sa.pendientes + sa.rechazadas > 0
                       ? <Insignia tono="aviso">{sa.rechazadas > 0 ? 'Hay una anotación sin aplicar' : sa.pendientes === 1 ? '1 anotación sin enviar' : `${sa.pendientes} anotaciones sin enviar`}</Insignia> : null}</> })()} />
@@ -331,7 +332,7 @@ function TrabajoPlegable({ t, abre, alAlternar, clase, cabecera, linea, lateral,
         </div>
         {lateral}
       </div>
-      <ResumenYBotones t={t} extra={extra} />
+      <ResumenYBotones t={t} extra={extra} movil={clase.includes('movil')} />
       {clase.includes('movil') && seCierraEnMovil(t.tipo) && (
         <p className="pequeno"><EnlaceTerminar usuarioId={usuarioId} trabajo={{ id: t.trabajo_id, tipo: t.tipo, cliente: t.cliente, centro: t.centro, plan_id: t.plan_id }} /></p>
       )}
@@ -349,7 +350,7 @@ function TrabajoPlegable({ t, abre, alAlternar, clase, cabecera, linea, lateral,
 
 /** Resumen del trabajo (por terminar / terminados / avisos) y sus botones (identificar, recibir, entregar): igual en
  *  PC y en el móvil. `extra`: avisos de la cola, solo en PC (donde el detalle puede estar plegado). */
-function ResumenYBotones({ t, extra = null }: { t: TrabajoTaller; extra?: ReactNode }) {
+function ResumenYBotones({ t, extra = null, movil = false }: { t: TrabajoTaller; extra?: ReactNode; movil?: boolean }) {
   return (
     <>
     <p className="resumen-taller">
@@ -378,7 +379,9 @@ function ResumenYBotones({ t, extra = null }: { t: TrabajoTaller; extra?: ReactN
                 aria-label={`Dar entrada en el taller trabajo ${t.trabajo_id}`}>Dar entrada en el taller…</Link>
         )}
         {t.terminados > 0 && (
-          <Link className="boton" to={`/trabajos/${t.trabajo_id}/entrega`}
+          // Móvil (regla 11.7): mientras queden equipos por terminar, lo destacado es «Terminado» en cada equipo; «Entregar»
+          // pasa a segundo plano. Con todo terminado, «Entregar» es la acción principal del trabajo. En PC, como siempre.
+          <Link className={`boton${movil && t.porHacer > 0 ? ' secundario' : ''}`} to={`/trabajos/${t.trabajo_id}/entrega`}
                 aria-label={`Entregar trabajo ${t.trabajo_id}`}>Entregar</Link>
         )}
       </div>

@@ -10,7 +10,7 @@ import { fechaCorta } from '../lib/vencimientos'
 import { ClaveGuardado, esRechazoDefinitivo, textoError } from '../lib/escritura'
 import { esCambioAjeno } from '../lib/datosMaestros'
 import {
-  NOMBRES_MES, TEXTO_TIPO, construirAgenda, indicadores, leerDatosAgenda, moverVisita, pasaDelVencimiento, sugerencias,
+  NOMBRES_MES, TEXTO_TIPO, construirAgenda, indicadores, leerDatosAgenda, moverVisita, pasaDelVencimiento, avisoPasaDelVencimiento, sugerencias,
   textoImporte, visitasTrimestre, type DatosPlanAgenda, type FilaAgenda, type Sugerencia, type Visita,
 } from '../lib/agendaPlanes'
 
@@ -26,9 +26,16 @@ type Props = {
   periodo: number | null
   alElegir: (p: number | null) => void
   mover?: Mover
+  /** «de la zona 48.01 · …» cuando el filtro de zona tiene una sola zona (maqueta del 20/12). */
+  ambito?: string
+  /** «18 planes en la agenda» / «1 de 6 planes en la agenda»: lo pone la pantalla (sabe cuántos hay sin filtros). */
+  cuentaPlanes?: string
 }
 
-export function AgendaPlanes({ cliente, filas, anio, hoy, vista, periodo, alElegir, mover }: Props) {
+/** Abreviatura del mes en la tarjeta (la maqueta: «Ene», «Feb»…); el nombre entero va para el lector de pantalla. */
+const corto = (mes: string) => mes.slice(0, 3)
+
+export function AgendaPlanes({ cliente, filas, anio, hoy, vista, periodo, alElegir, mover, ambito, cuentaPlanes }: Props) {
   const [datos, setDatos] = useState<Map<string, DatosPlanAgenda> | { error: string } | null>(null)
   const [lectura, setLectura] = useState(0)
   const [noOperativos, setNoOperativos] = useState(false)   // #363: BAJA, CANAL y TRASPASADO, solo si se piden
@@ -51,13 +58,17 @@ export function AgendaPlanes({ cliente, filas, anio, hoy, vista, periodo, alEleg
   if (!agenda) return null
 
   const periodos = vista === 'meses'
-    ? NOMBRES_MES.map((n, i) => ({ nombre: `${n} ${anio}`, corto: n, visitas: agenda.meses[i] }))
-    : [0, 1, 2, 3].map((t) => ({ nombre: `T${t + 1} ${anio}`, corto: `T${t + 1}`, visitas: visitasTrimestre(agenda, t) }))
+    ? NOMBRES_MES.map((n, i) => ({ nombre: `${n} ${anio}`, titulo: `${n} de ${anio}`, largo: n, corto: corto(n), visitas: agenda.meses[i] }))
+    : [0, 1, 2, 3].map((t) => ({ nombre: `T${t + 1} ${anio}`, titulo: `T${t + 1} de ${anio}`, largo: `T${t + 1}`, corto: `T${t + 1}`, visitas: visitasTrimestre(agenda, t) }))
   const elegido = periodo != null && periodo < periodos.length ? periodos[periodo] : null
+  const visitasAnio = agenda.meses.reduce((n, m) => n + m.length, 0)
 
   return (
     <div className="agenda-planes">
-      <p className="suave pequeno">
+      <p className="agenda-cuenta" aria-live="polite">
+        <strong>{visitasAnio} {visitasAnio === 1 ? 'visita' : 'visitas'}</strong>{` ${ambito ? `${ambito} ` : ''}en ${anio}${cuentaPlanes ? ` · ${cuentaPlanes}` : ''}`}
+      </p>
+      <p className="suave pequeno agenda-explica">
         Previsión del trabajo recurrente (no es la agenda del técnico). Fecha: la programada o, si no hay, el vencimiento oficial;
         las siguientes visitas del año solo se proyectan si la periodicidad es conocida. <strong>Importe:</strong> sin IVA y no facturado;
         hoy no hay una tarifa fiable por servicio, por eso sale «Sin estimación» en vez de un precio inventado.
@@ -94,18 +105,23 @@ export function AgendaPlanes({ cliente, filas, anio, hoy, vista, periodo, alEleg
           la previsión.
         </p>
       )}
-      {movido && vista === 'meses' && <Sugerencias cliente={cliente} agenda={agenda} hoy={hoy} mover={movido} />}
       <ul className={`agenda-tarjetas ${vista}`} aria-label={vista === 'meses' ? `Meses de ${anio}` : `Trimestres de ${anio}`}>
         {periodos.map((p, i) => {
           const ind = indicadores(p.visitas)
           return (
             <li key={p.nombre}>
-              <button type="button" className={`agenda-tarjeta${periodo === i ? ' elegida' : ''}`} aria-expanded={periodo === i}
-                aria-controls="agenda-desglose" onClick={() => alElegir(periodo === i ? null : i)}>
-                <span className="agenda-periodo">{p.corto}</span>
-                {ind.visitas === 0 ? <span className="suave">Sin planes previstos</span> : (
-                  <dl>
-                    <div><dt>Visitas</dt><dd>{ind.visitas}</dd></div>
+              {/* Maqueta: el mes y su número de visitas; el detalle (centros, equipos, zonas, importe) va en los trimestres a la
+                  vista y en los meses para el lector de pantalla y en el desglose al pulsar. La cifra lleva a sus planes (11.8). */}
+              <button type="button" className={`agenda-tarjeta${periodo === i ? ' elegida' : ''}${ind.visitas === 0 ? ' cero' : ''}`} aria-expanded={periodo === i}
+                aria-controls="agenda-desglose" onClick={() => alElegir(periodo === i ? null : i)}
+                title={ind.visitas === 0 ? `${p.largo}: sin planes previstos` : `${p.largo}: ver sus ${ind.visitas} ${ind.visitas === 1 ? 'visita' : 'visitas'}`}>
+                <span className="agenda-periodo">
+                  {p.corto === p.largo ? p.largo : <><span aria-hidden="true">{p.corto}</span><span className="solo-lector">{p.largo}</span></>}
+                </span>
+                <span className="agenda-cifra" aria-hidden="true">{ind.visitas}</span>
+                {ind.visitas === 0 ? <span className="agenda-indicadores suave">Sin planes previstos</span> : (
+                  <dl className="agenda-indicadores">
+                    <div className="agenda-ind-visitas"><dt>Visitas</dt><dd>{ind.visitas}</dd></div>
                     <div><dt>Centros</dt><dd>{ind.centros}</dd></div>
                     <div><dt>Equipos</dt><dd>{ind.equipos}{ind.equiposParcial ? ' (parcial)' : ''}</dd></div>
                     <div><dt>Zonas</dt><dd>{ind.zonas}{ind.centrosSinZona > 0 ? ` · ${ind.centrosSinZona} sin zona` : ''}</dd></div>
@@ -117,14 +133,20 @@ export function AgendaPlanes({ cliente, filas, anio, hoy, vista, periodo, alEleg
           )
         })}
       </ul>
-      {elegido && <Desglose cliente={cliente} nombre={elegido.nombre} visitas={elegido.visitas} hoy={hoy} mover={movido} alCerrar={() => alElegir(null)} />}
+      {movido && vista === 'meses' && <Sugerencias cliente={cliente} agenda={agenda} hoy={hoy} mover={movido} />}
+      {elegido && <Desglose cliente={cliente} nombre={elegido.nombre} titulo={`${elegido.titulo}${ambito ? ` · ${ambito.replace(/^de la /, '')}` : ''}`}
+        visitas={elegido.visitas} hoy={hoy} mover={movido} alCerrar={() => alElegir(null)} />}
+      {movido && (
+        <p className="suave pequeno agenda-pie">Nada se mueve solo: lo decide Administración, y queda anotado quién movió cada visita y cuándo. La regla del
+          vencimiento no cambia.</p>
+      )}
     </div>
   )
 }
 
-type PropsDesglose = { cliente: SupabaseClient; nombre: string; visitas: Visita[]; hoy: string; mover?: Mover; alCerrar: () => void }
+type PropsDesglose = { cliente: SupabaseClient; nombre: string; titulo: string; visitas: Visita[]; hoy: string; mover?: Mover; alCerrar: () => void }
 
-function Desglose({ cliente, nombre, visitas, hoy, mover, alCerrar }: PropsDesglose) {
+function Desglose({ cliente, nombre, titulo, visitas, hoy, mover, alCerrar }: PropsDesglose) {
   const [abierta, setAbierta] = useState<string | null>(null)
   const ind = indicadores(visitas)
   // En el móvil el desglose queda debajo de las 12 tarjetas: al abrirlo, se lleva a la vista.
@@ -133,27 +155,36 @@ function Desglose({ cliente, nombre, visitas, hoy, mover, alCerrar }: PropsDesgl
   return (
     <section ref={ref} id="agenda-desglose" className="bloque agenda-desglose" aria-label={`Planes de ${nombre}`}>
       <div className="titulo-con-accion">
-        <h2>Planes de {nombre}</h2>
+        <h2>{titulo} · {visitas.length} {visitas.length === 1 ? 'visita' : 'visitas'}</h2>
         <button type="button" className="secundario" onClick={alCerrar}>Cerrar</button>
       </div>
       {visitas.length === 0 ? <p>Sin planes previstos.</p> : (
         <>
           <p className="suave pequeno">
-            {visitas.length} {visitas.length === 1 ? 'visita' : 'visitas'} · {ind.centros} {ind.centros === 1 ? 'centro' : 'centros'} ·
+            {ind.centros} {ind.centros === 1 ? 'centro' : 'centros'} · {ind.zonas} {ind.zonas === 1 ? 'zona' : 'zonas'}{ind.centrosSinZona > 0 ? ` (${ind.centrosSinZona} sin zona)` : ''} ·
             equipos {ind.equipos}{ind.equiposParcial ? ' (previsión parcial: hay planes sin unidades)' : ''} · importe: {textoImporte(ind)}
           </p>
-          <table className="lista">
-            <thead><tr><th>Fecha</th><th>Tipo</th><th>Plan</th><th>Cliente · centro</th><th>Zona</th><th className="num">Equipos</th><th>Importe</th>{mover && <th>Mover</th>}</tr></thead>
+          <div className="agenda-marco-tabla">
+          <table className="lista agenda-desglose-tabla">
+            <thead><tr><th>Plan y cliente</th><th>Centro</th><th className="num">Equipos</th><th>Vence</th><th>Fecha prevista</th>{mover && <th>Mover</th>}</tr></thead>
             <tbody>
-              {visitas.map((v) => (
+              {visitas.map((v) => {
+                // P1 de Codex (#573): las proyecciones copian el vencimiento de la próxima visita; solo esa se compara con él.
+                const tarde = avisoPasaDelVencimiento(v)
+                return (
                 <tr key={`${v.plan_id}-${v.fecha}`}>
-                  <td data-etiqueta="Fecha"><span className="valor">{fechaCorta(v.fecha)}</span></td>
-                  <td data-etiqueta="Tipo"><span className="valor">{TEXTO_TIPO[v.tipo]}</span></td>
-                  <td data-etiqueta="Plan" className="mono"><span className="valor"><Link to={`/planes/${v.plan_id}`}>{v.plan_id}</Link></span></td>
-                  <td data-etiqueta="Cliente · centro"><span className="valor">{v.cliente}{v.centro ? <span className="suave"> · {v.centro}</span> : null}</span></td>
-                  <td data-etiqueta="Zona"><span className="valor">{v.zona || 'Sin zona'}</span></td>
+                  <td data-etiqueta="Plan y cliente"><span className="valor">
+                    <Link className="mono agenda-plan" to={`/planes/${v.plan_id}`}>{v.plan_id}</Link>
+                    <span className="suave pequeno agenda-cliente">{v.cliente || 'Cliente sin nombre'}</span>
+                  </span></td>
+                  <td data-etiqueta="Centro"><span className="valor">{v.centro || '—'}
+                    <span className="suave pequeno agenda-zona">{v.zona ? `Zona ${v.zona}` : 'Sin zona'}</span></span></td>
                   <td data-etiqueta="Equipos" className="num"><span className="valor">{v.equipos ?? '—'}</span></td>
-                  <td data-etiqueta="Importe"><span className="valor suave">{v.importe == null ? 'Sin importe' : v.importe}</span></td>
+                  <td data-etiqueta="Vence"><span className="valor">{tarde ? <span className="agenda-tarde">{fechaCorta(v.vencimiento)}</span> : fechaCorta(v.vencimiento)}</span></td>
+                  <td data-etiqueta="Fecha prevista"><span className="valor">
+                    {tarde ? <span className="agenda-tarde">{fechaCorta(v.fecha)} · pasa del vencimiento</span> : fechaCorta(v.fecha)}
+                    <span className="suave pequeno agenda-tipo">{TEXTO_TIPO[v.tipo]}</span>
+                  </span></td>
                   {mover && (
                     <td data-etiqueta="Mover">
                       <span className="valor">
@@ -168,9 +199,11 @@ function Desglose({ cliente, nombre, visitas, hoy, mover, alCerrar }: PropsDesgl
                     </td>
                   )}
                 </tr>
-              ))}
+                )
+              })}
             </tbody>
           </table>
+          </div>
         </>
       )}
     </section>
@@ -249,19 +282,30 @@ function useMover(cliente: SupabaseClient, mover: Mover) {
 function Sugerencias({ cliente, agenda, hoy, mover }: { cliente: SupabaseClient; agenda: ReturnType<typeof construirAgenda>; hoy: string; mover: Mover }) {
   const lista = useMemo(() => sugerencias(agenda, hoy), [agenda, hoy])
   const [ignoradas, setIgnoradas] = useState<Set<string>>(new Set())
+  const [todas, setTodas] = useState(false)
   const visibles = lista.filter((s) => !ignoradas.has(claveSugerencia(s)))
   if (visibles.length === 0) return null
+  // Maqueta: la sugerencia, a la vista, en una franja azul con su acción principal. Si hay muchas, las 3 primeras y «Ver todas».
+  const MAX = 3
+  const enPantalla = todas ? visibles : visibles.slice(0, MAX)
   return (
-    <details className="bloque agenda-sugerencias">
-      <summary>Sugerencias para juntar salidas por zona ({visibles.length})</summary>
-      <p className="suave pequeno">Propuestas para hacer una sola salida por zona en meses seguidos. Solo la próxima visita de cada plan se puede mover. Nada se mueve sin pulsar «Mover».</p>
+    <section className="agenda-sugerencias" aria-labelledby="agenda-sugerencias-titulo">
+      <p className="agenda-sugerencias-titulo" id="agenda-sugerencias-titulo">
+        <strong>Sugerencias para juntar salidas por zona ({visibles.length})</strong>{' '}
+        <span className="suave pequeno">Solo la próxima visita de cada plan se puede mover. Nada se mueve sin pulsar «Mover».</span>
+      </p>
       <ul className="lista-sugerencias" aria-label="Sugerencias por zona">
-        {visibles.map((s) => (
+        {enPantalla.map((s) => (
           <FilaSugerencia key={claveSugerencia(s)} cliente={cliente} s={s} mover={mover}
             alIgnorar={() => setIgnoradas((x) => new Set(x).add(claveSugerencia(s)))} />
         ))}
       </ul>
-    </details>
+      {visibles.length > MAX && (
+        <button type="button" className="enlace agenda-sugerencias-todas" onClick={() => setTodas((x) => !x)} aria-expanded={todas}>
+          {todas ? 'Ver solo las 3 primeras' : `Ver las ${visibles.length} sugerencias`}
+        </button>
+      )}
+    </section>
   )
 }
 
@@ -273,8 +317,8 @@ function FilaSugerencia({ cliente, s, mover, alIgnorar }: { cliente: SupabaseCli
   const tarde = s.visitas.filter((v) => pasaDelVencimiento(v, s.fecha))
   const n = s.visitas.length
   return (
-    <li>
-      <p>
+    <li className="agenda-sugerencia">
+      <p className="agenda-sugerencia-texto">
         <strong>Zona {s.zona}{s.zonaNombre ? ` · ${s.zonaNombre}` : ''}:</strong>{' '}
         mover {n} {n === 1 ? 'visita' : 'visitas'} de {NOMBRES_MES[s.desde].toLowerCase()} a {NOMBRES_MES[s.a].toLowerCase()} (allí ya hay {s.enDestino}),
         el {fechaCorta(s.fecha)}. Planes: {s.visitas.map((v) => v.plan_id).join(', ')}.
@@ -283,8 +327,8 @@ function FilaSugerencia({ cliente, s, mover, alIgnorar }: { cliente: SupabaseCli
         <p className="error pequeno" role="alert">Pasa del vencimiento: {tarde.map((v) => `${v.plan_id} (${fechaCorta(v.vencimiento!)})`).join(', ')}.</p>
       )}
       <span className="botones">
-        <button type="button" disabled={ocupado} onClick={() => void guardar(s.visitas, s.fecha)}>{ocupado ? 'Moviendo…' : 'Mover'}</button>
-        <button type="button" className="secundario" disabled={ocupado} onClick={alIgnorar}>Ignorar</button>
+        <button type="button" className="agenda-mover" disabled={ocupado} onClick={() => void guardar(s.visitas, s.fecha)}>{ocupado ? 'Moviendo…' : 'Mover'}</button>
+        <button type="button" className="enlace" disabled={ocupado} onClick={alIgnorar}>Descartar</button>
       </span>
       {error && <p className="error pequeno" role="alert">{error}</p>}
     </li>

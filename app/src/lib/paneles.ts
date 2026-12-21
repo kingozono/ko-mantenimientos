@@ -246,11 +246,23 @@ export type TrabajoAbierto = {
   equipos?: EquiposDelTrabajo
   /** Cuándo se cerró (#E-12): solo en los trabajos cerrados; en los abiertos no viene. */
   cerrado_en?: string | null
+  /**
+   * Centro propio del trabajo (trabajos.centro_id, 190000). Un trabajo sin plan enseña su cliente y su centro por aquí
+   * (AUD-10); un interno sin centro (FAB, INT, ALQ) lo trae null y no se le inventa ninguno. Ausente en datos antiguos.
+   */
+  centro_id?: number | null
+  /**
+   * Último movimiento del trabajo: el cambio más reciente de sus equipos o, si no hay ninguno, su apertura.
+   * Ausente si los equipos no se han podido leer (entonces no se sabe cuánto lleva parado: no se inventa).
+   */
+  ultimo_movimiento?: string
 }
 
 type FilaTrabajo = { id: number; plan_id: string | null; tipo: TrabajoAbierto['tipo']; donde_se_hace: TrabajoAbierto['donde_se_hace']
-  tecnico_id: string | null; abierto_en: string; cerrado_en?: string | null
-  planes: { centros: { nombre: string | null; clientes: { nombre: string | null } | null } | null } | null }
+  tecnico_id: string | null; abierto_en: string; cerrado_en?: string | null; centro_id?: number | null
+  centros?: CentroIncrustado | null
+  planes: { centros: CentroIncrustado | null } | null }
+type CentroIncrustado = { nombre: string | null; clientes: { nombre: string | null } | null }
 type Progreso = { trabajo_id: number; alcance_vigente: number | null; pendientes: number | null; pendientes_entrega: number | null
   se_puede_cerrar?: boolean | null; motivo_no_cerrable?: string | null }
 
@@ -278,48 +290,110 @@ export async function leerTrabajosCerrados(cliente: SupabaseClient, tope = TOPE_
   return leerTrabajosDe(cliente, 'CERRADO', tope)
 }
 
+/** Filas por página de la API (PostgREST no da más de 1000 de una vez). */
+const PAGINA_TRABAJOS = 1000
+/** Ids por petición en los `in(…)`: la lista va en la dirección y no puede crecer sin fin. */
+const IDS_POR_PETICION = 150
+
+type Respuesta<T> = { data: T[] | null; error: { message: string } | null }
+
+/** Lee de página en página hasta que una vuelve incompleta (patrón `todas` de vencimientos.ts). */
+async function paginado<T>(pedir: (desde: number, hasta: number) => PromiseLike<Respuesta<T>>, tope?: number): Promise<Respuesta<T>> {
+  const filas: T[] = []
+  for (let desde = 0; ; desde += PAGINA_TRABAJOS) {
+    const hasta = Math.min(desde + PAGINA_TRABAJOS, tope ?? Infinity) - 1
+    const r = await pedir(desde, hasta)
+    if (r.error) return { data: null, error: r.error }
+    filas.push(...(r.data ?? []))
+    if (!r.data || r.data.length < hasta - desde + 1 || (tope != null && filas.length >= tope)) return { data: filas, error: null }
+  }
+}
+
+/** Lo mismo por trozos de ids: cada trozo, paginado. Un trozo que falla hace fallar el conjunto (no se enseña a medias). */
+async function porIds<T>(ids: (number | string)[], pedir: (trozo: (number | string)[], desde: number, hasta: number) => PromiseLike<Respuesta<T>>): Promise<Respuesta<T>> {
+  const filas: T[] = []
+  for (let i = 0; i < ids.length; i += IDS_POR_PETICION) {
+    const trozo = ids.slice(i, i + IDS_POR_PETICION)
+    const r = await paginado<T>((d, h) => pedir(trozo, d, h))
+    if (r.error) return r
+    filas.push(...(r.data ?? []))
+  }
+  return { data: filas, error: null }
+}
+
 async function leerTrabajosDe(cliente: SupabaseClient, estado: 'ABIERTO' | 'CERRADO', tope?: number): Promise<TrabajoAbierto[]> {
   const cerrados = estado === 'CERRADO'
-  let consulta = cliente.from('trabajos')
-    .select('id, plan_id, tipo, donde_se_hace, tecnico_id, abierto_en, cerrado_en, planes(centros(nombre, clientes(nombre)))')
+  // El centro propio (trabajos.centro_id → centros → clientes) da cliente y centro a los trabajos sin plan (AUD-10).
+  // Los abiertos se leen enteros, de 1000 en 1000; los cerrados, hasta el tope.
+  const trabajos = await paginado<FilaTrabajo>((desde, hasta) => cliente.from('trabajos')
+    .select('id, plan_id, tipo, donde_se_hace, tecnico_id, abierto_en, cerrado_en, centro_id, centros(nombre, clientes(nombre)), planes(centros(nombre, clientes(nombre)))')
     .eq('estado', estado)
-    .order(cerrados ? 'cerrado_en' : 'abierto_en', { ascending: !cerrados, nullsFirst: false })
-  if (tope) consulta = consulta.limit(tope)
-  const [trabajos, progreso, usuarios] = await Promise.all([
-    consulta,
-    // '*': las columnas del cierre (#151) llegan cuando la base de datos las tenga, sin romper antes.
-    cliente.from('v_trabajos_progreso').select('*').eq('estado', estado),
-    cliente.from('usuarios').select('id, nombre'),
-  ])
-  const t = (comprobar(trabajos) ?? []) as unknown as FilaTrabajo[]
-  // Datos de apoyo (tipo de SAT del plan y situación de los equipos): si no se pueden leer, la lista sale igual, sin ellos.
+    // Cerrados: los más recientes, hasta el tope (≤ 1000, una página). Abiertos: por id, que es único y no
+    // deja huecos ni repetidos entre páginas; después se ordenan por apertura, los más antiguos primero.
+    .order(cerrados ? 'cerrado_en' : 'id', cerrados ? { ascending: false, nullsFirst: false } : undefined)
+    .range(desde, hasta) as unknown as PromiseLike<Respuesta<FilaTrabajo>>, tope)
+  const t = comprobar(trabajos) ?? []
+  if (!cerrados) t.sort((a, b) => Date.parse(a.abierto_en) - Date.parse(b.abierto_en) || a.id - b.id)
   const ids = t.map((x) => x.id), planesIds = [...new Set(t.map((x) => x.plan_id).filter((p): p is string => !!p))]
-  const [eqs, mods] = await Promise.all([
-    ids.length ? cliente.from('trabajo_equipos').select('trabajo_id, cantidad, situacion').in('trabajo_id', ids).eq('anulado', false) : Promise.resolve({ data: [], error: null }),
-    planesIds.length ? cliente.from('planes').select('id, modalidad_sat').in('id', planesIds) : Promise.resolve({ data: [], error: null }),
+  const [progreso, usuarios, eqs, mods] = await Promise.all([
+    // '*': las columnas del cierre (#151) llegan cuando la base de datos las tenga, sin romper antes.
+    // Solo los trabajos leídos (por trozos): leer la vista entera se quedaba en las primeras 1000 filas.
+    porIds<Progreso>(ids, (trozo, d, h) => cliente.from('v_trabajos_progreso').select('*').eq('estado', estado).in('trabajo_id', trozo)
+      .order('trabajo_id').range(d, h) as unknown as PromiseLike<Respuesta<Progreso>>),
+    cliente.from('usuarios').select('id, nombre'),
+    // Datos de apoyo (situación de los equipos y tipo de SAT del plan): si no se pueden leer, la lista sale igual, sin ellos.
+    porIds<{ trabajo_id: number; cantidad: number | null; situacion: string; actualizado_en?: string | null }>(ids, (trozo, d, h) =>
+      cliente.from('trabajo_equipos').select('trabajo_id, cantidad, situacion, actualizado_en').in('trabajo_id', trozo).eq('anulado', false)
+        .order('id').range(d, h) as unknown as PromiseLike<Respuesta<{ trabajo_id: number; cantidad: number | null; situacion: string; actualizado_en?: string | null }>>),
+    porIds<{ id: string; modalidad_sat: string | null }>(planesIds, (trozo, d, h) => cliente.from('planes').select('id, modalidad_sat').in('id', trozo)
+      .order('id').range(d, h) as unknown as PromiseLike<Respuesta<{ id: string; modalidad_sat: string | null }>>),
   ])
   const porTrabajo = new Map<number, { cantidad: number | null; situacion: string }[]>()
-  if (!eqs.error && Array.isArray(eqs.data)) {
-    for (const f of eqs.data as { trabajo_id: number; cantidad: number | null; situacion: string }[]) {
-      porTrabajo.set(Number(f.trabajo_id), [...(porTrabajo.get(Number(f.trabajo_id)) ?? []), f])
+  const ultimo = new Map<number, string>()
+  const hayEquipos = !eqs.error && Array.isArray(eqs.data)
+  if (hayEquipos) {
+    for (const f of eqs.data!) {
+      const id = Number(f.trabajo_id)
+      porTrabajo.set(id, [...(porTrabajo.get(id) ?? []), f])
+      if (f.actualizado_en && (!ultimo.has(id) || Date.parse(f.actualizado_en) > Date.parse(ultimo.get(id)!))) ultimo.set(id, f.actualizado_en)
     }
   }
-  const modalidad = !mods.error && Array.isArray(mods.data)
-    ? new Map((mods.data as { id: string; modalidad_sat: string | null }[]).map((m) => [m.id, m.modalidad_sat ?? null])) : null
-  const p = new Map(((comprobar(progreso) ?? []) as Progreso[]).map((x) => [x.trabajo_id, x]))
+  const modalidad = !mods.error && Array.isArray(mods.data) ? new Map(mods.data.map((m) => [m.id, m.modalidad_sat ?? null])) : null
+  const p = new Map((comprobar(progreso) ?? []).map((x) => [Number(x.trabajo_id), x]))
   // Sin poder leer nombres, el trabajo sigue saliendo (con «Técnico asignado»).
   const nombres = new Map(((usuarios.error ? [] : usuarios.data ?? []) as { id: string; nombre: string }[]).map((u) => [u.id, u.nombre]))
-  return t.map((x) => ({
-    id: x.id, plan_id: x.plan_id || null, tipo: x.tipo, donde_se_hace: x.donde_se_hace, tecnico_id: x.tecnico_id,
-    tecnico: x.tecnico_id ? nombres.get(x.tecnico_id) ?? 'Técnico asignado' : null, abierto_en: x.abierto_en,
-    cliente: x.planes?.centros?.clientes?.nombre ?? '', centro: x.planes?.centros?.nombre ?? '',
-    alcance_vigente: p.get(x.id)?.alcance_vigente ?? null, pendientes: p.get(x.id)?.pendientes ?? null,
-    pendientes_entrega: p.get(x.id)?.pendientes_entrega ?? null,
-    ...(modalidad ? { modalidad_sat: (x.plan_id ? modalidad.get(x.plan_id) : null) ?? null } : {}),
-    ...(!eqs.error && Array.isArray(eqs.data) ? { equipos: resumirEquipos(porTrabajo.get(x.id) ?? []) } : {}),
-    ...('se_puede_cerrar' in (p.get(x.id) ?? {}) ? { se_puede_cerrar: p.get(x.id)!.se_puede_cerrar, motivo_no_cerrable: p.get(x.id)!.motivo_no_cerrable ?? null } : {}),
-    ...(x.cerrado_en ? { cerrado_en: x.cerrado_en } : {}),
-  }))
+  return t.map((x) => {
+    // Centro: el propio del trabajo y, si la fila no lo trae (datos anteriores a la 190000), el del plan.
+    const centro = x.centros ?? x.planes?.centros ?? null
+    const mov = ultimo.get(x.id)
+    return {
+      id: x.id, plan_id: x.plan_id || null, tipo: x.tipo, donde_se_hace: x.donde_se_hace, tecnico_id: x.tecnico_id,
+      tecnico: x.tecnico_id ? nombres.get(x.tecnico_id) ?? 'Técnico asignado' : null, abierto_en: x.abierto_en,
+      cliente: centro?.clientes?.nombre ?? '', centro: centro?.nombre ?? '',
+      alcance_vigente: p.get(x.id)?.alcance_vigente ?? null, pendientes: p.get(x.id)?.pendientes ?? null,
+      pendientes_entrega: p.get(x.id)?.pendientes_entrega ?? null,
+      ...(modalidad ? { modalidad_sat: (x.plan_id ? modalidad.get(x.plan_id) : null) ?? null } : {}),
+      ...(hayEquipos ? { equipos: resumirEquipos(porTrabajo.get(x.id) ?? []) } : {}),
+      ...(hayEquipos ? { ultimo_movimiento: mov && Date.parse(mov) > Date.parse(x.abierto_en) ? mov : x.abierto_en } : {}),
+      ...('se_puede_cerrar' in (p.get(x.id) ?? {}) ? { se_puede_cerrar: p.get(x.id)!.se_puede_cerrar, motivo_no_cerrable: p.get(x.id)!.motivo_no_cerrable ?? null } : {}),
+      ...(x.cerrado_en ? { cerrado_en: x.cerrado_en } : {}),
+      ...('centro_id' in x ? { centro_id: x.centro_id ?? null } : {}),
+    }
+  })
+}
+
+/** Días naturales de España que lleva parado un trabajo (desde su último movimiento); null si no se sabe. */
+export function diasParado(t: Pick<TrabajoAbierto, 'ultimo_movimiento'>, ahora: Date = new Date()): number | null {
+  if (!t.ultimo_movimiento) return null
+  const dia = (d: Date) => Date.parse(`${hoyEnEspana(d)}T00:00:00Z`)
+  return Math.max(0, Math.round((dia(ahora) - dia(new Date(t.ultimo_movimiento))) / 86_400_000))
+}
+
+/** Abiertos por tipo (valor de `trabajos.tipo`), para la rejilla de tarjetas. */
+export function contarPorTipo(l: Pick<TrabajoAbierto, 'tipo'>[]): Map<string, number> {
+  const n = new Map<string, number>()
+  for (const t of l) n.set(t.tipo, (n.get(t.tipo) ?? 0) + 1)
+  return n
 }
 
 export type FiltroTrabajos = { tipo: string; sinTecnico: boolean; texto: string; listos?: boolean }

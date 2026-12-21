@@ -13,3 +13,22 @@
 .form-entrega { display: flex; flex-direction: column; gap: 0.5rem; }
 .form-entrega fieldset { border: 0; padding: 0; margin: 0; display: flex; flex-direction: column; gap: 0.3rem; }
 .form-entrega fieldset label { display: inline-flex; align-items: center; gap: 0.4rem; min-height: var(--toque); }
+
+/* Repaso del móvil (21/12/2026): cada equipo en una fila alta (casilla grande, nombre y estado en pastilla a la derecha);
+   «Entregar N de M» es el botón destacado; el resultado, mientras quede algo por entregar, en segundo plano. */
+@media (max-width: 1023.98px) {
+  .entrega .resumen-detalle { margin-bottom: 4px; }
+  .entrega .casilla-todo { display: flex; align-items: center; gap: 0.6rem; min-height: 48px; font-weight: var(--peso-titulo); color: var(--color-tinta); }
+  .entrega .casilla-todo input[type='checkbox'] { width: 1.5rem; height: 1.5rem; flex: none; margin: 0; }
+  .lista-entrega { gap: 0; margin: 4px 0 0; }
+  .fila-entrega { flex-wrap: nowrap; align-items: center; min-height: 56px; padding: 6px 0; gap: 10px; }
+  .fila-entrega > label, .fila-entrega > span:first-child { flex: 1; min-width: 0; overflow-wrap: anywhere; min-height: 48px; display: flex; align-items: center; gap: 0.6rem; }
+  .fila-entrega input[type='checkbox'] { width: 1.5rem; height: 1.5rem; flex: none; margin: 0; }
+  .fila-entrega > .insignia { flex: none; }
+  .entrega .campo input[type='date'] { min-height: 48px; }
+  .form-entrega .botones { margin-top: var(--esp-2); }
+  .entrega .bloque > button.secundario:not(.boton-grande) { width: 100%; }
+  .entrega .bloque > .boton-grande { margin-top: 12px; }
+  .entrega .form-entrega { gap: 10px; }
+  .entrega .form-entrega > p, .entrega .form-entrega .campo { margin: 0; }
+}

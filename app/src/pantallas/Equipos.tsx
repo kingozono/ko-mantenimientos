@@ -1,18 +1,21 @@
-// Las tres preguntas (#36): dónde está cada equipo, qué le queda a su trabajo y cuándo vence su plan,
-// sin llamar al taller. Solo lee `v_equipos_situacion` (#131). Si el perfil no puede ver el trabajo
-// (trabajo_visible = false), solo se dice si el equipo está en el taller o en el cliente, sin enlace.
+// Equipos (#36): dónde está cada equipo, sin llamar al taller. Solo lee `v_equipos_situacion` (#131). Si el perfil no
+// puede ver el trabajo (trabajo_visible = false), solo se dice si el equipo está en el taller o en el cliente, sin enlace.
+// PC (Encargo 2, 2.2): columnas equipo · dónde está · desde cuándo · cliente y centro · último movimiento; los bloques sin
+// identificar de un mismo trabajo, en una línea; cada equipo lleva a su ficha con el historial. El móvil sigue como estaba.
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
 import type { SupabaseClient } from '@supabase/supabase-js'
-import { haceDeTecnico, type Perfil } from '../lib/sesion'
+import { esOficina, haceDeTecnico, type Perfil } from '../lib/sesion'
 import { useCola } from '../lib/cola/ProveedorCola'
 import { hoyEnEspana } from '../lib/fechas'
 import { usePc } from '../lib/pantalla'
 import { TituloSeccion } from '../componentes/ui/Seccion'
 import { Insignia, type TonoInsignia } from '../componentes/ui/Piezas'
 import { TableroTaller } from './TableroTaller'
+import { nombreTipo, useCatalogoTipos, type CatalogoNombres } from '../lib/tiposTrabajo'
+import { codigoTrabajo } from '../lib/trabajoCodigo'
 import { TEXTO_SIN_PLAN, claseEstado, fechaCorta } from '../lib/vencimientos'
-import { leerMovimientos, textosMovimiento, type Movimientos } from '../lib/movimientosEquipos'
+import { leerMovimientos, textosMovimiento, type MovimientoEquipo, type Movimientos } from '../lib/movimientosEquipos'
 import {
   POR_ENTREGAR, desdeCuando, filtrarEquipos, leerEquipos, ordenarEquipos, terminadoEnTaller, textoDonde, type FilaEquipo, type FiltroEquipos, type Situacion,
 } from '../lib/paneles'
@@ -98,6 +101,131 @@ function queQueda(f: FilaEquipo): string {
   return partes.join(' · ') || 'Sin cantidad prevista'
 }
 
+// ----------------------------------------------------------------------------- lista del PC (Encargo 2, 2.2)
+
+/** Una línea de la lista del PC: un equipo identificado, o los bloques sin identificar de un mismo trabajo sumados. */
+export type LineaPc = { clave: string; fila: FilaEquipo; cantidad: number; filas: FilaEquipo[] }
+
+/** Agrupa, sin cambiar el orden: los bloques sin identificar del mismo trabajo (visible) van en la línea del primero. */
+export function lineasPc(filas: FilaEquipo[]): LineaPc[] {
+  const lineas: LineaPc[] = []
+  const bloques = new Map<number, LineaPc>()
+  for (const f of filas) {
+    if (f.equipo_id == null && f.trabajo_visible && f.trabajo_id != null) {
+      const l = bloques.get(f.trabajo_id)
+      if (l) { l.cantidad += f.cantidad; l.filas.push(f); continue }
+      const n = { clave: `b${f.trabajo_id}`, fila: f, cantidad: f.cantidad, filas: [f] }
+      bloques.set(f.trabajo_id, n); lineas.push(n); continue
+    }
+    lineas.push({ clave: f.equipo_id != null ? `e${f.equipo_id}` : `f${f.fila_id}`, fila: f, cantidad: f.cantidad, filas: [f] })
+  }
+  return lineas
+}
+
+const diaIso = (x: string | null) => (!x ? null : x.length > 10 ? hoyEnEspana(new Date(x)) : x)
+const aIso = (ddmmaaaa: string) => { const [d, m, a] = ddmmaaaa.split('/'); return `${a}-${m}-${d}` }
+
+/** El último movimiento del equipo: un intercambio o sustitución (eventos) o el último paso de su trabajo (vista). */
+export function ultimoMovimiento(l: LineaPc, mov: MovimientoEquipo[] | undefined, nombres: Record<number, string>): { texto: string; dia: string } | null {
+  const f = l.fila
+  const candidatos: { texto: string; dia: string }[] = []
+  for (const x of l.filas) {
+    if (!x.trabajo_visible) continue
+    if (x.entregado_en) candidatos.push({ texto: 'Entregado al cliente', dia: x.entregado_en })
+    if (x.terminado_en) candidatos.push({ texto: x.donde_se_hace === 'CENTRO' ? 'Mantenido en el centro' : 'Terminado en el taller', dia: x.terminado_en })
+    const desde = diaIso(x.situacion_desde)
+    if (desde && x.situacion !== 'EN_CLIENTE') {
+      const t = x.situacion === 'RECOGIDO' ? 'Recogido en el cliente' : x.situacion === 'EN_TALLER' || x.situacion === 'PARCIAL' ? 'Entrada en el taller'
+        : x.situacion === 'ENTREGADO' ? 'Entregado al cliente' : x.situacion === 'TERMINADO' ? 'Terminado' : null
+      if (t) candidatos.push({ texto: t, dia: desde })
+    }
+  }
+  const m = mov?.[0]
+  if (m && f.equipo_id != null) {
+    const otro = m.entra === f.equipo_id ? m.sale : m.entra
+    const nombre = otro == null ? 'otro equipo' : nombres[otro] ?? `equipo ${otro}`
+    const texto = m.entra === f.equipo_id
+      ? (m.tipo === 'intercambio' ? `Entró en un intercambio por ${nombre}` : `Entró como sustituto de ${nombre}`)
+      : (m.tipo === 'intercambio' ? `Retirado en un intercambio: entró ${nombre}` : `Retirado por avería: entró ${nombre}`)
+    candidatos.push({ texto, dia: aIso(m.fecha) })
+  }
+  candidatos.sort((a, b) => b.dia.localeCompare(a.dia))
+  return candidatos[0] ?? null
+}
+
+/** Dónde están los bloques sumados, si no están todos igual («2 en el taller · 1 recogido»). */
+function dondeBloques(l: LineaPc): string | null {
+  const n = new Map<string, number>()
+  for (const x of l.filas) n.set(textoDonde(x), (n.get(textoDonde(x)) ?? 0) + x.cantidad)
+  return n.size > 1 ? [...n].map(([t, c]) => `${c} ${t.toLowerCase()}`).join(' · ') : null
+}
+
+function ListaPc({ lineas, movimientos, catalogo, oficina, hoy }: {
+  lineas: LineaPc[]; movimientos: Movimientos | null; catalogo: CatalogoNombres; oficina: boolean; hoy: string
+}) {
+  return (
+    <table className="lista equipos-pc">
+      <thead>
+        <tr><th>Equipo</th><th>Dónde está</th><th>Desde cuándo</th><th>Cliente y centro</th><th>Último movimiento</th></tr>
+      </thead>
+      <tbody>
+        {lineas.map((l) => {
+          const f = l.fila
+          const identificado = f.equipo_id != null
+          const mezcla = identificado ? null : dondeBloques(l)
+          // Desde cuándo: en los bloques, el más reciente (lo último que ha cambiado).
+          const desdes = l.filas.filter((x) => x.trabajo_visible && x.situacion !== 'EN_CLIENTE').map((x) => desdeCuando(x, hoy)).filter((d): d is { dias: number; fecha: string } => !!d)
+          const desde = desdes.sort((a, b) => a.dias - b.dias)[0] ?? null
+          const ultimo = ultimoMovimiento(l, f.equipo_id != null ? movimientos?.porEquipo.get(f.equipo_id) : undefined, movimientos?.nombres ?? {})
+          const trabajo = f.trabajo_visible && f.trabajo_id != null ? f.trabajo_id : null
+          return (
+            <tr key={l.clave}>
+              <td data-etiqueta="Equipo">
+                {identificado ? (
+                  <>
+                    {oficina ? <Link className="valor fuerte" to={`/equipos/${f.equipo_id}`}>{f.modelo ?? 'Equipo'}</Link>
+                      : <span className="valor fuerte">{f.modelo ?? 'Equipo'}</span>}
+                    <br /><span className="suave pequeno">{f.numero_serie ? `Nº ${f.numero_serie}` : 'Sin número de serie'}</span>
+                  </>
+                ) : (
+                  <>
+                    <span className="valor fuerte">{l.cantidad} {l.cantidad === 1 ? 'equipo sin identificar' : 'equipos sin identificar'}</span>
+                    {l.filas.length > 1 && <><br /><span className="suave pequeno">{l.filas.length} bloques del mismo trabajo, sumados</span></>}
+                  </>
+                )}
+              </td>
+              <td data-etiqueta="Dónde está">
+                <Insignia tono={f.trabajo_visible ? TONO[f.situacion] : 'neutra'}>{mezcla ?? textoDonde(f)}</Insignia>
+                {trabajo != null && (
+                  <><br /><span className="pequeno">
+                    {oficina ? <Link to={`/trabajos/${trabajo}`}>{codigoTrabajo(trabajo)}</Link> : codigoTrabajo(trabajo)}
+                    <span className="suave"> · {nombreTipo(f.trabajo_tipo, catalogo)}</span>
+                  </span></>
+                )}
+              </td>
+              <td data-etiqueta="Desde cuándo">
+                {desde ? <>
+                  <span className="valor">{desde.dias === 0 ? 'Hoy' : desde.dias === 1 ? '1 día' : `${desde.dias} días`}</span>
+                  {desde.fecha && <><br /><span className="suave pequeno">desde el {fechaCorta(desde.fecha)}</span></>}
+                </> : <span className="suave">—</span>}
+              </td>
+              <td data-etiqueta="Cliente y centro">
+                {f.cliente ? <span className="valor">{f.cliente}</span> : <span className="suave">Cliente no indicado</span>}
+                {f.centro && <><br /><span className="suave pequeno">{f.centro}{f.poblacion ? ` · ${f.poblacion}` : ''}</span></>}
+              </td>
+              <td data-etiqueta="Último movimiento">
+                {ultimo ? <>
+                  <span className="valor">{ultimo.texto}</span><br /><span className="suave pequeno">{fechaCorta(ultimo.dia)}</span>
+                </> : <span className="suave">—</span>}
+              </td>
+            </tr>
+          )
+        })}
+      </tbody>
+    </table>
+  )
+}
+
 export function Equipos({ cliente, perfil }: { cliente: SupabaseClient; perfil: Perfil }) {
   const [params, setParams] = useSearchParams()
   const filtro: FiltroEquipos = {
@@ -114,10 +242,12 @@ export function Equipos({ cliente, perfil }: { cliente: SupabaseClient; perfil: 
   const puedeAnotar = haceDeTecnico(perfil.rol)
   const { anotaciones } = useCola()
   // Cuando la cola confirma una anotación, se vuelve a leer: la fila cambia sola de situación.
-  const registradas = anotaciones.filter((a) => a.operacion === 'trabajo_equipo_terminar' && a.estado === 'REGISTRADA').length
+  // También la entrada en el taller desde el tablero (trabajo_recibir): la tarjeta pasa sola de columna.
+  const registradas = anotaciones.filter((a) => (a.operacion === 'trabajo_equipo_terminar' || a.operacion === 'trabajo_recibir') && a.estado === 'REGISTRADA').length
   const vistas = useRef(registradas)
   useEffect(() => { if (registradas !== vistas.current) { vistas.current = registradas; setIntento((i) => i + 1) } }, [registradas])
   const [movimientos, setMovimientos] = useState<Movimientos | null>(null)
+  const catalogo = useCatalogoTipos(cliente)
 
   useEffect(() => {
     let vivo = true
@@ -132,13 +262,16 @@ export function Equipos({ cliente, perfil }: { cliente: SupabaseClient; perfil: 
   const visibles = useMemo(() => (Array.isArray(filas) ? ordenarEquipos(filtrarEquipos(filas, filtro, pc)) : []),
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [filas, pc, filtro.situacion, filtro.tipo, filtro.sinTecnico, filtro.conTrabajo, filtro.texto])
+  const lineas = useMemo(() => lineasPc(visibles), [visibles])
+  const totalLineas = useMemo(() => (Array.isArray(filas) ? lineasPc(filas).length : 0), [filas])
   const hayFiltros = !!(zona || filtro.situacion || filtro.tipo || filtro.sinTecnico || filtro.conTrabajo || filtro.texto)
 
   return (
     <section className="equipos-situacion">
       <div className="titulo-con-accion">
-        <TituloSeccion etiqueta="Las tres preguntas" titulo="Equipos"
-          sub="Dónde está cada equipo, qué le queda a su trabajo y cuándo vence su plan." />
+        {pc ? <TituloSeccion titulo="Equipos" sub="Dónde está cada equipo y desde cuándo. Pulsa un equipo para ver su ficha y su historial." />
+          : <TituloSeccion etiqueta="Las tres preguntas" titulo="Equipos"
+              sub="Dónde está cada equipo, qué le queda a su trabajo y cuándo vence su plan." />}
         <span className="acciones-titulo">
           <button type="button" className={tablero ? 'secundario' : ''} aria-pressed={!tablero} onClick={() => poner('vista', '')}>Lista</button>
           {' '}<button type="button" className={tablero ? '' : 'secundario'} aria-pressed={tablero} onClick={() => poner('vista', 'tablero')}>Tablero</button>
@@ -155,8 +288,8 @@ export function Equipos({ cliente, perfil }: { cliente: SupabaseClient; perfil: 
         <label>Trabajo
           <select value={filtro.tipo} onChange={(e) => poner('tipo', e.target.value)}>
             <option value="">Todos</option>
-            <option value="MANTENIMIENTO">Mantenimiento</option>
-            <option value="REPARACION">Reparación</option>
+            {/* R6: los tipos salen del catálogo (`trabajo_tipos`, con el respaldo de la app), no de una lista escrita aquí. */}
+            {[...catalogo].map(([valor, nombre]) => <option key={valor} value={valor}>{nombre}</option>)}
           </select>
         </label>
         {tablero && Array.isArray(filas) && (
@@ -180,7 +313,28 @@ export function Equipos({ cliente, perfil }: { cliente: SupabaseClient; perfil: 
 
       {filas === null ? <p className="suave">Cargando los equipos…</p>
         : !Array.isArray(filas) ? <p className="error" role="alert">No se han podido leer los equipos: {filas.error}</p>
-        : tablero ? <TableroTaller filas={visibles} zona={zona} tecnico={tecnico} oficina={oficina} cliente={cliente} veTodasLasSalidas={!tecnico} />
+        : tablero ? (
+          <>
+            {/* 2.4 c): quien mira dónde están los equipos suele querer saber después qué vence. */}
+            {esOficina(perfil.rol) && <p className="tablero-agenda"><Link className="enlace-ver" to="/vencimientos">Ver qué vence en Agenda Planes</Link></p>}
+            {/* 2.4 b): en el PC, «Dar entrada en el taller» en cada tarjeta de «Recogido, de camino». */}
+            <TableroTaller filas={visibles} zona={zona} tecnico={tecnico} oficina={oficina} cliente={cliente} veTodasLasSalidas={!tecnico}
+              darEntrada={pc} />
+          </>
+        )
+        : pc ? (
+          <>
+            <p className="suave" aria-live="polite">
+              {visibles.length === filas.length ? `${lineas.length} ${lineas.length === 1 ? 'línea' : 'líneas'}` : `${lineas.length} de ${totalLineas} líneas`}
+              {lineas.length > MAX ? ` (se muestran ${MAX}: afina los filtros)` : ''}
+            </p>
+            {movimientos?.error && (
+              <p className="error" role="alert">No se han podido leer los intercambios y sustituciones: {movimientos.error}. El último movimiento puede no ser el más reciente.</p>
+            )}
+            {lineas.length === 0 ? <p>{filas.length === 0 ? 'No hay equipos que puedas ver.' : 'Ningún equipo cumple los filtros.'}</p>
+              : <ListaPc lineas={lineas.slice(0, MAX)} movimientos={movimientos} catalogo={catalogo} oficina={esOficina(perfil.rol)} hoy={hoy} />}
+          </>
+        )
         : (
           <>
             <p className="suave" aria-live="polite">
@@ -211,9 +365,9 @@ export function Equipos({ cliente, perfil }: { cliente: SupabaseClient; perfil: 
                               const sinEnlace = !enlace && f.trabajo_visible && f.trabajo_id != null && !f.plan_id
                               return (
                                 <>
-                                  {enlace ? <Link to={enlace}>{entregar ? 'Entregar trabajo' : f.trabajo_tipo === 'REPARACION' ? 'Reparación' : 'Trabajo'} {f.trabajo_id}</Link>
+                                  {enlace ? <Link to={enlace}>{entregar ? 'Entregar trabajo' : nombreTipo(f.trabajo_tipo, catalogo)} {f.trabajo_id}</Link>
                                     // #403: trabajo sin plan visto por la oficina: no hay adónde enlazar, pero se dice cuál es.
-                                    : sinEnlace ? <span>{f.trabajo_tipo === 'REPARACION' ? 'Reparación' : 'Trabajo'} {f.trabajo_id}</span> : null}
+                                    : sinEnlace ? <span>{nombreTipo(f.trabajo_tipo, catalogo)} {f.trabajo_id}</span> : null}
                                   {desde && <span className="suave pequeno"> desde hace {desde.dias === 1 ? '1 día' : `${desde.dias} días`}{desde.fecha ? ` (${fechaCorta(desde.fecha)})` : ''}</span>}
                                   {(enlace || sinEnlace || desde) && <br />}
                                 </>

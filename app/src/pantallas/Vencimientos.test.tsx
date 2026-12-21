@@ -369,7 +369,9 @@ describe('#337 · Agenda Planes: vistas Meses y Trimestres', () => {
     const desglose = screen.getByRole('region', { name: 'Planes de Enero 2027' })
     expect(within(desglose).getByRole('link', { name: '9001-01-01' })).toHaveAttribute('href', '/planes/9001-01-01')
     expect(within(desglose).getByText('Programada')).toBeInTheDocument()
-    expect(within(desglose).getByText('Sin importe')).toBeInTheDocument()
+    // Sin tarifa fiable no se inventa un precio: el desglose lo dice en su resumen (la maqueta no lleva columna de importe).
+    expect(desglose).toHaveTextContent('importe: Sin estimación (1 sin importe)')
+    expect(desglose).not.toHaveTextContent('€')
     await u.click(within(desglose).getByRole('button', { name: 'Cerrar' }))
     expect(screen.queryByRole('region', { name: /Planes de/ })).toBeNull()
     expect(screen.getByLabelText('Año')).toHaveValue('2027')                 // se conserva el año y la vista
@@ -569,16 +571,17 @@ describe('#344 · fila compacta y cifras que llevan a la Lista filtrada', () => 
     expect(planesEnPantalla()).toHaveLength(6)
   })
 
-  it('fila compacta: vista, año (solo en Meses y Trimestres) y las dos casillas juntas; el panel de Inicio usa los mismos enlaces', async () => {
+  it('fila compacta: año (solo en Meses y Trimestres) y las dos casillas juntas; la vista, en la cabecera (maqueta del 20/12)', async () => {
     montar({ tablas: tablasD } as never, '/vencimientos?vista=meses')
     await screen.findByRole('list', { name: 'Resumen de vencimientos' })
-    const fila = screen.getByRole('group', { name: 'Vista' }).closest('.fila-vista') as HTMLElement
+    expect(screen.getByRole('group', { name: 'Vista' }).closest('.agenda-cabecera')).not.toBeNull()
+    const fila = document.querySelector('.fila-vista') as HTMLElement
     expect(within(fila).getByLabelText('Año')).toBeInTheDocument()
     expect(within(fila).getByRole('checkbox', { name: 'Solo los que reclaman' })).toBeInTheDocument()
     const u = userEvent.setup()
     await u.click(within(fila).getByRole('checkbox', { name: 'Solo los que reclaman' }))
     expect(screen.getByText(/1 de 6 planes en la agenda/)).toBeInTheDocument()
-    await u.click(within(fila).getByRole('button', { name: 'Lista' }))
+    await u.click(screen.getByRole('button', { name: 'Lista' }))
     expect(within(fila).queryByLabelText('Año')).toBeNull()
     expect(within(fila).getByRole('checkbox', { name: 'Solo los que reclaman' })).toBeChecked()
     expect(planesEnPantalla()).toEqual(['9001-21-05'])
@@ -744,5 +747,69 @@ describe('#403 · Agenda Planes: filas sin plan', () => {
     montar({ tablas: { ...tablas, planes } } as never, '/vencimientos?vista=meses&anio=2027')
     await screen.findByRole('list', { name: 'Meses de 2027' })
     expect(screen.queryByText(/sin plan de mantenimiento no entra/)).toBeNull()
+  })
+})
+
+describe('Agenda Planes · maqueta del 20/12 (PC)', () => {
+  beforeEach(() => { vi.useFakeTimers({ toFake: ['Date'] }); vi.setSystemTime(new Date('2026-12-12T10:00:00Z')) })
+  afterEach(() => { vi.useRealTimers() })
+  const conPlanes = { ...tablas, planes: [
+    { id: '9001-01-01', fecha_programada: '2027-01-10', cantidad_prevista: 2 },
+    { id: '9001-02-02', fecha_programada: '2027-05-20', cantidad_prevista: 3 },   // programada después del vencimiento (01/05/2027)
+  ] }
+
+  it('cabecera «Planificar · Agenda Planes» con la vista a la derecha; meses abreviados con su cifra, que abre sus planes', async () => {
+    montar({ tablas: conPlanes } as never, '/vencimientos?vista=meses&anio=2027')
+    expect(await screen.findByRole('heading', { level: 1, name: 'Agenda Planes' })).toBeInTheDocument()
+    expect(document.querySelector('.agenda-cabecera .seccion-etiqueta')).toHaveTextContent('Planificar')
+    const meses = await screen.findByRole('list', { name: 'Meses de 2027' })
+    const tarjetas = within(meses).getAllByRole('button')
+    expect(tarjetas[0].querySelector('.agenda-cifra')).toHaveTextContent('1')
+    expect(tarjetas[0].querySelector('.agenda-periodo [aria-hidden="true"]')).toHaveTextContent(/^Ene$/)
+    expect(tarjetas[1].querySelector('.agenda-cifra')).toHaveTextContent('0')
+    expect(screen.getByText(/en 2027 · 6 planes en la agenda/)).toBeInTheDocument()
+    const u = userEvent.setup({ advanceTimers: vi.advanceTimersByTime })
+    await u.click(tarjetas[4])
+    const desglose = screen.getByRole('region', { name: 'Planes de Mayo 2027' })
+    expect(within(desglose).getByRole('heading', { level: 2 })).toHaveTextContent('Mayo de 2027 · 1 visita')
+    // Pasa del vencimiento: el vencimiento y la fecha, en rojo y con texto (no solo color).
+    expect(within(desglose).getByText('20/05/2027 · pasa del vencimiento')).toHaveClass('agenda-tarde')
+    expect(within(desglose).getByRole('link', { name: '9001-02-02' })).toHaveAttribute('href', '/planes/9001-02-02')
+    expect(screen.getByText(/Nada se mueve solo/)).toBeInTheDocument()   // administración: aviso del pie
+  })
+
+  it('con una sola zona en el filtro, la cuenta y el desglose lo dicen («… de la zona 48.01 …»)', async () => {
+    montar({ tablas: conPlanes } as never, '/vencimientos?vista=meses&anio=2027&zona=48.01&periodo=0')
+    expect(await screen.findByText(/de la zona 48\.01 · Zona ficticia uno en 2027/)).toBeInTheDocument()
+    expect(screen.getByRole('region', { name: 'Planes de Enero 2027' })).toHaveTextContent('Enero de 2027 · zona 48.01 · Zona ficticia uno · 1 visita')
+  })
+
+  it('la sugerencia se ve a la vista (sin desplegar) y «Descartar» la quita sin mover nada', async () => {
+    const planes = [{ id: '9001-01-01', fecha_programada: '2027-04-20', cantidad_prevista: 2 }, { id: '9001-02-02', fecha_programada: null, cantidad_prevista: 1 }]
+    const centros = CENTROS.map((c) => (c.id === 2 ? { ...c, zona_codigo: '48.01.02' } : c))
+    const f = montar({ tablas: { ...tablas, centros, planes } } as never, '/vencimientos?vista=meses&anio=2027')
+    const sug = await screen.findByRole('list', { name: 'Sugerencias por zona' })
+    expect(within(sug).getByRole('button', { name: 'Mover' })).toBeVisible()
+    const u = userEvent.setup({ advanceTimers: vi.advanceTimersByTime })
+    await u.click(within(sug).getByRole('button', { name: 'Descartar' }))
+    expect(screen.queryByRole('list', { name: 'Sugerencias por zona' })).toBeNull()
+    expect(f.rpc.mock.calls.filter(([n]) => n === 'fn_dato_editar')).toEqual([])
+  })
+
+  it('si no se pueden leer los trabajos en marcha, la lista sale y se dice', async () => {
+    montar({ sinColumna: { tabla: 'trabajos', columna: 'plan_id' } } as never)
+    expect(await screen.findByText('6 planes')).toBeInTheDocument()
+    expect(await screen.findByText(/No se ha podido saber qué planes tienen un trabajo en marcha/)).toHaveAttribute('role', 'status')
+  })
+
+  it('trabajos en marcha: se leen todos (más de 1000) y uno sin plan no cuenta como plan en marcha', async () => {
+    const trabajos = [
+      ...Array.from({ length: 1200 }, (_, i) => ({ id: i + 1, plan_id: null, tipo: 'INC', donde_se_hace: 'CENTRO', estado: 'ABIERTO' })),
+      { id: 5000, plan_id: '9001-02-01', tipo: 'MANTENIMIENTO', donde_se_hace: 'TALLER', estado: 'ABIERTO' },
+    ]
+    montar({ tablas: { ...tablas, trabajos } } as never)
+    expect(await screen.findByRole('checkbox', { name: 'Ocultar los que tienen trabajo en marcha (1)' })).toBeInTheDocument()
+    const fila = screen.getAllByRole('row').find((r) => r.textContent?.includes('9001-02-01'))!
+    expect(within(fila).getByText('Trabajo en marcha')).toBeInTheDocument()
   })
 })

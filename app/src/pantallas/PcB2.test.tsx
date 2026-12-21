@@ -42,19 +42,22 @@ describe('#374 · PC B-2 (oficina y administración)', () => {
       const titulos = [...nav.querySelectorAll('.menu-grupo')].map((e) => e.textContent)
       expect(titulos).toEqual(['Planificar', 'Seguir', 'Facturar', 'Configurar'])
       await userEvent.click(within(nav).getByRole('link', { name: 'Trabajos' }))
-      expect(await screen.findByRole('heading', { name: 'Trabajos abiertos' })).toBeInTheDocument()
+      expect(await screen.findByRole('heading', { name: 'Trabajos', level: 1 })).toBeInTheDocument()
       expect(await screen.findByText(/3 trabajos abiertos/)).toBeInTheDocument()
       expect(within(nav).getByRole('link', { name: 'Trabajos' })).toHaveClass('active')
     })
 
-    it(`${rol} · recorrido 2: localizar un equipo por pegatina y por nº de serie desde el panel`, async () => {
+    it(`${rol} · recorrido 2: localizar un equipo por pegatina y por nº de serie desde «Buscar equipo»`, async () => {
       montar('/', rol)
-      const buscador = await screen.findByRole('search', { name: 'Localizar equipo' })
-      await userEvent.type(within(buscador).getByRole('searchbox'), 'ko 7')
-      await userEvent.click(within(buscador).getByRole('button', { name: 'Buscar' }))
-      // Equipos, con la búsqueda puesta: solo el de la pegatina KO-00007, con dónde está.
+      // Encargo 2 (Panel del PC, maqueta del 20/12): se localiza desde el acceso «Buscar equipo» del menú lateral, que
+      // abre Equipos con la búsqueda de serie o pegatina; el Panel ya no repite el buscador.
+      await screen.findByRole('region', { name: 'Hoy' })
+      expect(screen.queryByRole('search', { name: 'Localizar equipo' })).toBeNull()
+      await userEvent.click(screen.getByRole('link', { name: 'Buscar equipo' }))
       expect(await screen.findByRole('heading', { name: 'Equipos' })).toBeInTheDocument()
-      expect(await screen.findByText('1 de 8 filas')).toBeInTheDocument()
+      await userEvent.type(await screen.findByRole('searchbox', { name: 'Buscar' }), 'ko 7')
+      // Solo el de la pegatina KO-00007, con dónde está.
+      expect(await screen.findByText(/^1 de \d+ líneas$/)).toBeInTheDocument()
       const fila = screen.getByText(/KO-00007/).closest('tr') as HTMLElement
       expect(fila).toHaveTextContent('Generador ficticio F')
       expect(fila).toHaveTextContent('En el cliente')
@@ -64,7 +67,7 @@ describe('#374 · PC B-2 (oficina y administración)', () => {
       expect(campo).toHaveAttribute('placeholder', 'Nº de serie, pegatina KO, plan, cliente, centro o modelo')
       await userEvent.clear(campo)
       await userEvent.type(campo, 'fic902')
-      await waitFor(() => expect(screen.getByText('1 de 8 filas')).toBeInTheDocument())
+      await waitFor(() => expect(screen.getByText(/^1 de \d+ líneas$/)).toBeInTheDocument())
       expect(screen.getByText(/FIC-902/).closest('tr')).toHaveTextContent('Generador ficticio A')
     })
   }
@@ -140,6 +143,11 @@ describe('#374 · cambio de anchura (matchMedia simulado)', () => {
       if (rol === 'oficina') {
         expect(enlace()).toBeNull()
         expect(screen.getByRole('heading', { name: 'Solo para el técnico' })).toBeInTheDocument()
+      } else if (rol === 'tecnico') {
+        // 20/12: en el móvil, el técnico llega al Taller desde «Más» (Ruta · Trabajos · Más), que sale marcada.
+        expect(enlace()).toBeNull()
+        expect(within(nav).getByRole('link', { name: 'Más' })).toHaveClass('active')
+        expect(screen.getByRole('heading', { name: 'Taller' })).toBeInTheDocument()
       } else {
         expect(enlace()).toBeInTheDocument()
         expect(screen.getByRole('heading', { name: 'Taller' })).toBeInTheDocument()

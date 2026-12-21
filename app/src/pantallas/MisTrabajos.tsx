@@ -1,0 +1,186 @@
+// «Mis trabajos» (técnico, pestaña «Trabajos» de la barra del móvil; maqueta MovilTrabajos aprobada el 20/12/2026): resumen por tipo
+// arriba (pulsar filtra), y sus trabajos abiertos en tarjetas plegables con «Desplegar todo». Cada tarjeta dice qué le toca y lleva
+// a donde se hace, sin rehacer nada: los equipos se terminan en el Taller, se recogen o se revisan desde la parada de la Ruta, se
+// entregan en su pantalla de entrega, y los tipos sin equipos (INC, DIA, REM, FAB, ALQ, INT) se cierran en el formulario de siempre.
+// Incluye los trabajos sin técnico que la base le deja ver, marcados. Solo lee. [C-MÓVIL]
+import { useEffect, useMemo, useState } from 'react'
+import { Link } from 'react-router-dom'
+import type { SupabaseClient } from '@supabase/supabase-js'
+import { Insignia, type TonoInsignia } from '../componentes/ui/Piezas'
+import { EnlaceTerminar } from '../componentes/EnlaceTerminar'
+import { IconoTipoTrabajo } from '../componentes/IconoTipoTrabajo'
+import { esErrorDeRed, guardarListaMisTrabajos, leerListaMisTrabajos } from '../lib/cerrarTipoNuevo'
+import { avance, cargarMisTrabajos, normalizarCopia, siguientePaso, vaPorElCentro, type Paso, type TrabajoTecnico } from '../lib/misTrabajos'
+import { CATALOGO_TIPOS, type CodigoTipo } from '../lib/nuevoTrabajo'
+import { TEXTO_SITUACION } from '../lib/recogida'
+import { codigoTrabajo } from '../lib/trabajoCodigo'
+import { codigoDeTipo, nombreTipo, useCatalogoTipos } from '../lib/tiposTrabajo'
+
+type Estado = { tipo: 'cargando' } | { tipo: 'ok'; trabajos: TrabajoTecnico[]; copia?: boolean } | { tipo: 'error'; sinRed: boolean; mensaje: string }
+
+const TONO_SITUACION: Partial<Record<string, TonoInsignia>> = { RECOGIDO: 'neutra', EN_TALLER: 'info', PARCIAL: 'aviso', TERMINADO: 'ok', ENTREGADO: 'ok' }
+/** Equipos que se ven en la tarjeta antes de «Ver los N que faltan». */
+const EQUIPOS_A_LA_VISTA = 4
+const ORDEN_TIPO = new Map(CATALOGO_TIPOS.map((t, i) => [t.codigo, i]))
+const esCodigo = (c: string): c is CodigoTipo => ORDEN_TIPO.has(c as CodigoTipo)
+const equipos = (n: number) => (n === 1 ? '1 equipo' : `${n} equipos`)
+
+/** Lo que le toca, en una línea por paso (se ve con la tarjeta plegada). */
+function textoPaso(p: Paso): string {
+  switch (p.tipo) {
+    case 'cerrar': return 'Se termina con una nota de cierre.'
+    case 'centro': return `${equipos(p.cuantos)} por hacer en el centro.`
+    case 'taller': return `${equipos(p.cuantos)} por terminar en el taller.`
+    case 'entregar': return `${equipos(p.cuantos)} ${p.cuantos === 1 ? 'terminado' : 'terminados'}, por entregar.`
+    case 'ruta': return `${equipos(p.cuantos)} en el cliente: se recogen desde su parada.`
+    case 'resultado': return p.comprobado ? 'Falta registrar el resultado del servicio.' : 'No se ha podido comprobar si el resultado está registrado.'
+    case 'oficina': return 'Equipos terminados o entregados: el trabajo lo cierra la oficina.'
+  }
+}
+
+export function MisTrabajos({ cliente, usuarioId }: { cliente: SupabaseClient; usuarioId: string }) {
+  const [estado, setEstado] = useState<Estado>({ tipo: 'cargando' })
+  const [intento, setIntento] = useState(0)
+  const [filtro, setFiltro] = useState<string | null>(null)
+  const [abiertos, setAbiertos] = useState<Set<number>>(new Set())
+  const catalogo = useCatalogoTipos(cliente)
+  useEffect(() => {
+    let vivo = true
+    setEstado({ tipo: 'cargando' })
+    cargarMisTrabajos(cliente, usuarioId)
+      .then((trabajos) => { if (vivo) { guardarListaMisTrabajos(usuarioId, trabajos); setEstado({ tipo: 'ok', trabajos }) } })
+      .catch((e: Error) => {
+        if (!vivo) return
+        const m = String(e?.message ?? e); const sinRed = esErrorDeRed(m)
+        // Sin cobertura: la última lista vista con cobertura (de este usuario y este entorno), dicho claramente.
+        const copia = sinRed ? leerListaMisTrabajos(usuarioId) : null
+        setEstado(copia ? { tipo: 'ok', trabajos: normalizarCopia(copia), copia: true } : { tipo: 'error', sinRed, mensaje: m })
+      })
+    return () => { vivo = false }
+  }, [cliente, usuarioId, intento])
+
+  const trabajos = estado.tipo === 'ok' ? estado.trabajos : []
+  // Resumen por tipo: uno por cada tipo que tiene abierto, en el orden del catálogo.
+  const tipos = useMemo(() => {
+    const n = new Map<string, number>()
+    for (const t of trabajos) n.set(t.tipo, (n.get(t.tipo) ?? 0) + 1)
+    const peso = (tipo: string) => ORDEN_TIPO.get(codigoDeTipo(tipo) as CodigoTipo) ?? 99
+    return [...n].sort(([a], [b]) => peso(a) - peso(b) || a.localeCompare(b))
+  }, [trabajos])
+  const filtroVigente = filtro != null && tipos.some(([t]) => t === filtro) ? filtro : null
+  const vistos = filtroVigente ? trabajos.filter((t) => t.tipo === filtroVigente) : trabajos
+  const todosAbiertos = vistos.length > 0 && vistos.every((t) => abiertos.has(t.id))
+  const alternar = (id: number) => setAbiertos((a) => { const n = new Set(a); if (n.has(id)) n.delete(id); else n.add(id); return n })
+
+  return (
+    <section className="mis-trabajos">
+      <div className="mt-cabecera">
+        <h1>Mis trabajos</h1>
+        <button className="secundario" onClick={() => setIntento((n) => n + 1)} disabled={estado.tipo === 'cargando'}>Actualizar</button>
+      </div>
+      {estado.tipo === 'cargando' && <p className="suave">Cargando tus trabajos…</p>}
+      {estado.tipo === 'error' && (
+        <p className="error" role="alert">
+          {estado.sinRed ? 'Sin cobertura: no se puede leer la lista. Si ya abriste un trabajo con cobertura, puedes terminarlo igualmente desde su enlace.' : `No se ha podido leer la lista: ${estado.mensaje}`}
+        </p>
+      )}
+      {estado.tipo === 'ok' && estado.copia && <p className="suave pequeno" role="status">Sin cobertura: esta es la última lista guardada en este móvil; puede no estar al día.</p>}
+      {estado.tipo === 'ok' && trabajos.length === 0 && <p>No tienes trabajos abiertos.</p>}
+      {estado.tipo === 'ok' && trabajos.length > 0 && (
+        <>
+          <div className="mt-resumen" role="group" aria-label="Trabajos por tipo">
+            <button type="button" className="mt-cifra" aria-pressed={filtroVigente == null} onClick={() => setFiltro(null)}>
+              <span className="mt-cifra-valor">{trabajos.length}</span><span className="mt-cifra-texto">Todos</span>
+            </button>
+            {tipos.map(([tipo, n]) => (
+              <button key={tipo} type="button" className="mt-cifra" aria-pressed={filtroVigente === tipo}
+                onClick={() => setFiltro(filtroVigente === tipo ? null : tipo)}>
+                <span className="mt-cifra-valor">{n}</span><span className="mt-cifra-texto">{nombreTipo(tipo, catalogo)}</span>
+              </button>
+            ))}
+          </div>
+          <p className="mt-herramientas">
+            <button type="button" className="enlace" onClick={() => setAbiertos(todosAbiertos ? new Set() : new Set(vistos.map((t) => t.id)))}>
+              {todosAbiertos ? 'Plegar todo' : 'Desplegar todo'}
+            </button>
+          </p>
+          <ul className="lista-limpia mt-lista">
+            {vistos.map((t) => <TarjetaTrabajo key={t.id} t={t} usuarioId={usuarioId} nombre={nombreTipo(t.tipo, catalogo)}
+              abierta={abiertos.has(t.id)} alternar={() => alternar(t.id)} />)}
+          </ul>
+        </>
+      )}
+    </section>
+  )
+}
+
+function TarjetaTrabajo({ t, usuarioId, nombre, abierta, alternar }: {
+  t: TrabajoTecnico; usuarioId: string; nombre: string; abierta: boolean; alternar: () => void
+}) {
+  const [todos, setTodos] = useState(false)
+  const sig = siguientePaso(t)
+  const pasos = sig.tipo === 'pasos' ? sig.pasos : []
+  const lineas = sig.tipo === 'desconocido' ? ['No se han podido leer sus equipos.']
+    : pasos.length === 0 ? ['Desde el móvil no hay nada pendiente en este trabajo.'] : pasos.map(textoPaso)
+  const av = avance(t)
+  const codigo = codigoDeTipo(t.tipo)
+  const idCuerpo = `mt-cuerpo-${t.id}`
+  const lista = todos ? t.equipos : t.equipos.slice(0, EQUIPOS_A_LA_VISTA)
+  const faltan = t.equipos.length - lista.length
+  return (
+    <li className={`mt-tarjeta${abierta ? ' abierta' : ''}`} aria-label={`Trabajo ${codigoTrabajo(t.id)}`}>
+      <button type="button" className="mt-cabeza" aria-expanded={abierta} aria-controls={idCuerpo} onClick={alternar}>
+        <span className="mt-icono">{esCodigo(codigo) && <IconoTipoTrabajo codigo={codigo} />}</span>
+        <span className="mt-titulo">
+          <strong>{codigoTrabajo(t.id)} · {nombre}</strong>
+          {(t.cliente || t.centro) && <span className="mt-sub">{[t.cliente, t.centro].filter(Boolean).join(' · ')}</span>}
+          {lineas.map((l) => <span key={l} className={`mt-paso${sig.tipo === 'desconocido' ? ' mt-paso-error' : ''}`}>{l}</span>)}
+          {(av || t.sinTecnico) && (
+            <span className="mt-insignias">
+              {av && <Insignia tono="info">{av.hechos} de {av.total} hechos</Insignia>}
+              {t.sinTecnico && <Insignia tono="neutra">Sin técnico asignado</Insignia>}
+            </span>
+          )}
+        </span>
+        <svg className="mt-flecha" viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" strokeWidth={1.75}
+          strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" focusable="false"><path d="M6 9l6 6 6-6" /></svg>
+      </button>
+      {/* Montado aunque esté plegado: «Terminar trabajo» guarda al pintarse la copia para abrir el cierre sin cobertura. */}
+      <div className="mt-cuerpo" id={idCuerpo} hidden={!abierta}>
+        {t.equipos.length > 0 && (
+          <ul className="lista-limpia mt-equipos" aria-label="Equipos">
+            {lista.map((e) => (
+              <li key={e.id}>
+                <span className="mt-equipo">{e.nombre}</span>
+                <Insignia tono={TONO_SITUACION[e.situacion] ?? 'neutra'}>{TEXTO_SITUACION[e.situacion] ?? e.situacion}</Insignia>
+              </li>
+            ))}
+          </ul>
+        )}
+        {faltan > 0 && <button type="button" className="enlace mt-ver" onClick={() => setTodos(true)}>Ver {faltan === 1 ? 'el que falta' : `los ${faltan} que faltan`}</button>}
+        {sig.tipo === 'desconocido' && <p className="error">No se han podido leer los equipos de este trabajo. Pulsa «Actualizar» con cobertura.</p>}
+        {/* Una sola acción principal; si quedan otras cosas (p. ej. equipos en el centro y otros por entregar), en segundo plano. */}
+        {pasos.length > 0 && <Accion t={t} paso={pasos[0]} usuarioId={usuarioId} principal />}
+        {pasos.length > 1 && (
+          <p className="mt-otras">{pasos.slice(1).map((p) => <Accion key={p.tipo} t={t} paso={p} usuarioId={usuarioId} />)}</p>
+        )}
+      </div>
+    </li>
+  )
+}
+
+/** Una acción de la tarjeta: lleva a la pantalla donde se hace (no se rehace aquí). La principal, como botón grande. */
+function Accion({ t, paso, usuarioId, principal = false }: { t: TrabajoTecnico; paso: Paso; usuarioId: string; principal?: boolean }) {
+  const clase = principal ? 'boton mt-accion' : 'mt-accion-otra'
+  // El resultado se registra donde se hizo el trabajo: en el mantenimiento en el centro o en la entrega (como desde la Ruta).
+  const pantalla = vaPorElCentro(t) ? `/trabajos/${t.id}/centro` : `/trabajos/${t.id}/entrega`
+  switch (paso.tipo) {
+    case 'cerrar': return <EnlaceTerminar className={clase} usuarioId={usuarioId} trabajo={t} />
+    case 'centro': return <Link className={clase} to={`/trabajos/${t.id}/centro`}>Seguir el mantenimiento en el centro</Link>
+    case 'taller': return <Link className={clase} to="/taller">Seguir en el taller</Link>
+    case 'entregar': return <Link className={clase} to={`/trabajos/${t.id}/entrega`}>Entregar</Link>
+    case 'ruta': return <Link className={clase} to="/ruta">Ir a la ruta del día</Link>
+    case 'resultado': return <Link className={clase} to={pantalla}>Registrar el resultado</Link>
+    case 'oficina': return null   // ninguna operación del móvil: la base no registra resultado de este tipo
+  }
+}

@@ -325,11 +325,13 @@ describe('Tablero · trabajos sin plan (#403)', () => {
   it.each(['oficina', 'tecnico'] as const)('%s: el tablero se pinta con «Sin plan de mantenimiento», sin enlace a ningún plan y sin «null»', async (rol) => {
     montar('/equipos?vista=tablero', rol, { v_equipos_situacion: sinPlan() })
     const g = await screen.findByRole('group', { name: 'Tablero del taller' })
-    const tarjetasSinPlan = within(g).getAllByText('Sin plan de mantenimiento · trabajo 95')
+    // Encargo 2, 2.4 a): la tarjeta se encabeza con el trabajo; el plan, debajo («Sin plan de mantenimiento» si no lo tiene).
+    const tarjetasSinPlan = within(g).getAllByText('T-00095').map((x) => x.closest('li') as HTMLElement)
     expect(tarjetasSinPlan).toHaveLength(2)                                              // en el taller y por entregar
+    for (const t of tarjetasSinPlan) expect(t).toHaveTextContent('Sin plan de mantenimiento')
     expect(g).not.toHaveTextContent(/null|undefined/)
     expect(within(g).queryAllByRole('link').map((a) => a.getAttribute('href')).filter((h) => /planes\/(null|undefined)?$/.test(h ?? ''))).toEqual([])
-    const tarjeta = tarjetasSinPlan[0].closest('li') as HTMLElement
+    const tarjeta = tarjetasSinPlan[0]
     expect(within(tarjeta).queryByRole('link', { name: /9001/ })).toBeNull()
     expect(tarjeta).toHaveTextContent('Reparación')
     // Los trabajos con plan siguen igual: su código, y enlace a la ficha solo para la oficina.

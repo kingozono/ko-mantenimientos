@@ -11,7 +11,7 @@ import { AgendaPlanes } from '../componentes/AgendaPlanes'
 import { hoyEnEspana } from '../lib/fechas'
 import { Insignia } from '../componentes/ui/Piezas'
 import { usePc } from '../lib/pantalla'
-import { leerEnMarcha, textoEnMarcha, type EnMarcha } from '../lib/enMarcha'
+import { leerEnMarchaConAviso, textoEnMarcha, type EnMarcha } from '../lib/enMarcha'
 import { BotonPrepararPedidos } from './Pedidos'
 import { SelectorMultiple } from '../componentes/ui/SelectorMultiple'
 import { MODALIDADES_SAT, SIN_DEFINIR, TEXTO_MODALIDAD_SAT } from '../lib/modalidadSat'
@@ -24,6 +24,10 @@ export function Vencimientos({ cliente, perfil }: { cliente: SupabaseClient; per
   const [intento, setIntento] = useState(0)
   // #311: planes con un trabajo en marcha (qué trabajo, dónde están los equipos, salida). Ayuda: si falla, no sale.
   const [enMarcha, setEnMarcha] = useState<Map<string, EnMarcha>>(new Map())
+  // Si esa lectura falla, el listado sale igual, pero se dice (una lectura que falla se ve).
+  const [errorEnMarcha, setErrorEnMarcha] = useState<string | null>(null)
+  // Tras mover una visita se vuelve a leer sin vaciar la pantalla; si falla, se dice y se queda lo que había.
+  const [errorRefresco, setErrorRefresco] = useState<string | null>(null)
   // Planes elegidos para preparar sus pedidos (#118); se mantienen al cambiar los filtros.
   const [elegidos, setElegidos] = useState<ReadonlySet<string>>(new Set())
   // Los filtros van en la dirección (?estado=…&prioridad=…): se pueden guardar y compartir.
@@ -65,10 +69,11 @@ export function Vencimientos({ cliente, perfil }: { cliente: SupabaseClient; per
   useEffect(() => {
     let vivo = true
     setCarga({ tipo: 'cargando' })
+    setErrorRefresco(null)
     cargarVencimientos(cliente)
       .then((filas) => vivo && setCarga({ tipo: 'lista', filas }))
       .catch((e: Error) => vivo && setCarga({ tipo: 'error', mensaje: e.message }))
-    leerEnMarcha(cliente).then((m) => vivo && setEnMarcha(m))
+    leerEnMarchaConAviso(cliente).then((r) => { if (vivo) { setEnMarcha(r.mapa); setErrorEnMarcha(r.error) } })
     return () => { vivo = false }
   }, [cliente, intento])
   // #345: tras mover una visita, se recargan los vencimientos sin vaciar la pantalla (la agenda sigue abierta).
@@ -76,7 +81,9 @@ export function Vencimientos({ cliente, perfil }: { cliente: SupabaseClient; per
   useEffect(() => {
     if (refresco === 0) return
     let vivo = true
-    cargarVencimientos(cliente).then((filas) => vivo && setCarga({ tipo: 'lista', filas })).catch(() => { /* se queda lo que había */ })
+    cargarVencimientos(cliente)
+      .then((filas) => { if (vivo) { setCarga({ tipo: 'lista', filas }); setErrorRefresco(null) } })
+      .catch((e: Error) => { if (vivo) setErrorRefresco(e.message) })   // se queda lo que había, avisado
     return () => { vivo = false }
   }, [cliente, refresco])
   const ocultarEnMarcha = params.get('en_marcha') === 'ocultar'
@@ -91,6 +98,16 @@ export function Vencimientos({ cliente, perfil }: { cliente: SupabaseClient; per
     [filas, orden, params.get('estado'), params.get('prioridad'), params.get('zona'), filtros.texto, filtros.reclama, filtros.sat, filtros.dias, ocultarEnMarcha, enMarcha],
   )
   const hayFiltros = filtros.estado.length + filtros.prioridad.length + filtros.zona.length > 0 || filtros.texto !== '' || !!filtros.reclama || !!filtros.sat || filtros.dias != null || ocultarEnMarcha
+  // Maqueta: «27 visitas de la zona Norte en 2027». Solo si hay UNA zona elegida en el filtro (con su nombre).
+  const ambitoZona = useMemo(() => {
+    if (filtros.zona.length !== 1) return undefined
+    const z = filtros.zona[0]
+    if (z === SIN_ZONA) return 'sin zona'
+    const prov = op.provincias.find((p) => p.codigo === z)
+    const nombre = prov ? prov.nombre : op.provincias.flatMap((p) => p.zonas).find((x) => x.codigo === z)?.nombre
+    return `de la zona ${z}${nombre ? ` · ${nombre}` : ''}`
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [params.get('zona'), op])
   // Mayús + clic marca o desmarca el rango; la cabecera marca todo lo visible (con los filtros puestos).
   const idsVisibles = useMemo(() => visibles.map((x) => x.plan_id), [visibles])
   const seleccion = useSeleccionConRango(idsVisibles, elegidos, setElegidos)
@@ -122,12 +139,21 @@ export function Vencimientos({ cliente, perfil }: { cliente: SupabaseClient; per
   }
 
   return (
-    <section className="vencimientos">
-      <div className="titulo-con-accion">
-        <TituloSeccion etiqueta="Agenda Planes" titulo="Vencimientos" />
-        <button className="secundario" onClick={() => setIntento((n) => n + 1)} disabled={carga.tipo === 'cargando'}>
-          Actualizar
-        </button>
+    <section className="vencimientos agenda-pc">
+      {/* Maqueta «Agenda» del 20/12: sección, título y lema; a la derecha, la vista (Lista · Meses · Trimestres). */}
+      <div className="agenda-cabecera">
+        <TituloSeccion etiqueta="Planificar" titulo="Agenda Planes"
+          sub={<>Vencimientos de los planes, en lista o por meses y trimestres.{perfil?.rol === 'administracion' ? ' Mueve visitas para juntar las de la misma zona en una salida.' : ''}</>} />
+        <div className="agenda-cabecera-acciones">
+          <div className="segmentado agenda-vista" role="group" aria-label="Vista">
+            {([['lista', 'Lista'], ['meses', 'Meses'], ['trimestres', 'Trimestres']] as const).map(([v, t]) => (
+              <button key={v} type="button" aria-pressed={vista === v} onClick={() => ponerVarios({ vista: v === 'lista' ? '' : v, periodo: '' })}>{t}</button>
+            ))}
+          </div>
+          <button className="secundario" onClick={() => setIntento((n) => n + 1)} disabled={carga.tipo === 'cargando'}>
+            Actualizar
+          </button>
+        </div>
       </div>
 
       {carga.tipo === 'lista' && filas.length > 0 && (
@@ -213,11 +239,6 @@ export function Vencimientos({ cliente, perfil }: { cliente: SupabaseClient; per
       {/* #344: vista, año y las dos casillas en una sola fila si caben; si no, saltan de línea sin recortar. */}
       <div className="fila-vista">
         <div className="selector-vista">
-          <div className="segmentado" role="group" aria-label="Vista">
-            {([['lista', 'Lista'], ['meses', 'Meses'], ['trimestres', 'Trimestres']] as const).map(([v, t]) => (
-              <button key={v} type="button" aria-pressed={vista === v} onClick={() => ponerVarios({ vista: v === 'lista' ? '' : v, periodo: '' })}>{t}</button>
-            ))}
-          </div>
           {vista !== 'lista' && (
             <label className="campo">Año
               <select value={anio} onChange={(e) => ponerVarios({ anio: Number(e.target.value) === anioActual ? '' : e.target.value, periodo: '' })}>
@@ -241,16 +262,20 @@ export function Vencimientos({ cliente, perfil }: { cliente: SupabaseClient; per
         </div>
       </div>
 
+      {carga.tipo === 'lista' && errorEnMarcha && (
+        <p className="aviso-linea" role="status">No se ha podido saber qué planes tienen un trabajo en marcha ({errorEnMarcha}). La lista sale sin ese dato.</p>
+      )}
+      {carga.tipo === 'lista' && errorRefresco && (
+        <p className="aviso-linea" role="status">No se han podido volver a leer los vencimientos ({errorRefresco}). Lo que ves puede no estar al día: pulsa «Actualizar».</p>
+      )}
       {carga.tipo === 'cargando' && <p className="suave">Cargando…</p>}
       {carga.tipo === 'error' && (
         <p className="error" role="alert">No se han podido leer los vencimientos: {carga.mensaje}</p>
       )}
       {carga.tipo === 'lista' && vista !== 'lista' && (
         <>
-          <p className="suave" aria-live="polite">
-            {visibles.length === filas.length ? `${filas.length} planes` : `${visibles.length} de ${filas.length} planes`} en la agenda de {anio}
-          </p>
-          <AgendaPlanes cliente={cliente} filas={visibles} anio={anio} hoy={hoy} vista={vista} periodo={periodo}
+          <AgendaPlanes cuentaPlanes={`${visibles.length === filas.length ? `${filas.length} planes` : `${visibles.length} de ${filas.length} planes`} en la agenda`}
+            cliente={cliente} filas={visibles} anio={anio} hoy={hoy} vista={vista} periodo={periodo} ambito={ambitoZona}
             alElegir={(p) => ponerVarios({ periodo: p == null ? '' : String(p) })}
             mover={perfil?.rol === 'administracion' ? { usuarioId: perfil.id, alMover: () => setRefresco((n) => n + 1) } : undefined} />
         </>
@@ -263,7 +288,8 @@ export function Vencimientos({ cliente, perfil }: { cliente: SupabaseClient; per
           {visibles.length === 0 ? (
             <p>{filas.length === 0 ? 'No hay planes que puedas ver.' : 'Ningún plan cumple los filtros.'}</p>
           ) : (
-            <table className="lista">
+            <div className="agenda-marco-tabla">
+            <table className="lista agenda-lista">
               <thead>
                 <tr>
                   <th className="elegir"><CasillaTodo todas={seleccion.todas} algunas={seleccion.algunas} alCambiar={seleccion.marcarVisibles} /></th><th>Prioridad</th><th>Estado</th><th>Plan</th><th>Cliente · centro</th>
@@ -298,6 +324,7 @@ export function Vencimientos({ cliente, perfil }: { cliente: SupabaseClient; per
                 ))}
               </tbody>
             </table>
+            </div>
           )}
         </>
       )}

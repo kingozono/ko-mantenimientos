@@ -11,6 +11,7 @@ import { FirmaCliente, textoAcreditado, type ResultadoFirma } from '../component
 import { useFirmaDisponible } from '../lib/firmaDisponible'
 import { JustificantesTrabajo } from '../componentes/JustificantesTrabajo'
 import { RecuperarJustificante } from '../componentes/RecuperarJustificante'
+import { AYUDA_FOTO_EQUIPO, FotosRegistro, TEXTO_FOTO_EQUIPO } from '../componentes/FotosRegistro'
 import { marcarPendiente, quitarPendiente, textoFalloJustificante } from '../lib/cola/justificantePendiente'
 import { useCola } from '../lib/cola/ProveedorCola'
 import { textoParadaCancelada, useParadaCancelada } from '../lib/paradaCancelada'
@@ -273,6 +274,11 @@ function PantallaEntrega({ cliente, trabajoId, usuarioId, soloEntregar = false, 
                     </label>
                   ) : <span>{nombreFilaEntrega(f)}</span>}
                   <Insignia tono={TONO_SITUACION[f.situacion] ?? 'neutra'}>{mantenidoEnCentro(trabajo, f) ? 'Mantenido en el centro' : TEXTO_SITUACION[f.situacion]}</Insignia>
+                  {/* 21/12: al entregar, con el equipo delante, la foto de dónde queda instalado y en qué estado (solo los identificados). */}
+                  {abierto && f.equipo_id != null && (f.situacion === 'TERMINADO' || f.situacion === 'ENTREGADO') && (
+                    <FotosRegistro tabla="trabajo_equipos" registroId={f.id} texto={TEXTO_FOTO_EQUIPO} ayuda={AYUDA_FOTO_EQUIPO}
+                      descripcion={`Foto · ${nombreFilaEntrega(f)} · ${etiqueta}`} />
+                  )}
                 </li>
               ))}
             </ul>

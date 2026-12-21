@@ -12,8 +12,15 @@ const TONO: Record<Anotacion['estado'], string> = {
   PENDIENTE: 'insignia-aviso', REGISTRADA: 'insignia-ok', CONFLICTO: 'insignia-ok', RECHAZADA: 'insignia-error',
 }
 
-export function FotosRegistro({ tabla, registroId, descripcion, texto = 'Foto de la etiqueta', desactivado = false }: {
-  tabla: TablaFoto; registroId: number; descripcion: string; texto?: string; desactivado?: boolean
+/** Texto del botón y ayuda para la foto del equipo en su sitio (21/12): sirve para ver dónde está instalado y en qué estado. */
+export const TEXTO_FOTO_EQUIPO = 'Foto del equipo (entorno y estado)'
+export const AYUDA_FOTO_EQUIPO = 'Para ver dónde está instalado y en qué estado está.'
+
+export function FotosRegistro({ tabla, registroId, descripcion, texto = 'Foto del equipo (entorno y estado)', ayuda, desactivado = false }: {
+  tabla: TablaFoto; registroId: number; descripcion: string; texto?: string
+  /** Una línea bajo el botón que explica para qué es la foto. */
+  ayuda?: string
+  desactivado?: boolean
 }) {
   const { anotaciones, anotarFoto } = useCola()
   const [ocupado, setOcupado] = useState(false)
@@ -58,6 +65,7 @@ export function FotosRegistro({ tabla, registroId, descripcion, texto = 'Foto de
       <label htmlFor={id} className={`boton secundario boton-foto${ocupado || desactivado ? ' desactivado' : ''}`}>
         <Icono nombre="camara" /> {ocupado ? 'Guardando foto…' : texto}
       </label>
+      {ayuda && <span className="suave pequeno fotos-registro-ayuda">{ayuda}</span>}
       <input id={id} className="oculto-visual" type="file" accept="image/jpeg,image/png,image/webp" capture="environment"
              disabled={ocupado || desactivado} onChange={elegir} />
       {propuesta && (

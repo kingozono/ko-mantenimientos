@@ -248,8 +248,9 @@ export const ORIGENES_ENTRADA: { valor: OrigenEntrada; texto: string }[] = [
 /**
  * Orígenes que se pueden LEER (historial «Recibidos», filtros y recuentos): los del formulario más «Lo trae el técnico»
  * (TECNICO), que añade la migración 20261215180000 (#447). Sirve con y sin ella: sin la migración no hay ninguna entrada
- * TECNICO y el filtro simplemente sale a 0. El formulario de recibir sigue ofreciendo solo ORIGENES_ENTRADA: ofrecer
- * TECNICO sin la migración haría fallar el registro. [C-PC] PC-L
+ * TECNICO y el filtro simplemente sale a 0. La migración está aplicada en producción desde el 15/12: el formulario
+ * «Dar entrada en el taller» del tablero de Equipos ya ofrece esta lista entera; el de la pantalla del trabajo (Recogida)
+ * sigue ofreciendo solo ORIGENES_ENTRADA. [C-PC] PC-L
  */
 export type OrigenEntradaLeido = OrigenEntrada | 'TECNICO'
 export const ORIGENES_ENTRADA_LECTURA: { valor: OrigenEntradaLeido; texto: string }[] = [

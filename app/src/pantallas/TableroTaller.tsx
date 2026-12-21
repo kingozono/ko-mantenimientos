@@ -13,7 +13,7 @@ import { hoyEnEspana } from '../lib/fechas'
 import { nombreTipo, useCatalogoTipos } from '../lib/tiposTrabajo'
 import { codigoTrabajo } from '../lib/trabajoCodigo'
 import { useCola } from '../lib/cola/ProveedorCola'
-import { ORIGENES_ENTRADA, admiteRecepcionAmpliada, type OrigenEntrada } from '../lib/recogida'
+import { ORIGENES_ENTRADA_LECTURA, admiteRecepcionAmpliada, type OrigenEntradaLeido } from '../lib/recogida'
 import { cuandoRelativo, diaCorto, diaValido, leerFechasTablero, type FechasTablero, type TrabajoTablero } from '../lib/fechasTrabajo'
 import { terminadoEnTaller, type FilaEquipo } from '../lib/paneles'
 import { TEXTO_SIN_PLAN, compararPlan } from '../lib/vencimientos'
@@ -125,12 +125,14 @@ function Fechas({ t, fechas, hoy, veTodo }: { t: Tarjeta; fechas: FechasTablero 
  * del trabajo (`trabajo_recibir`, #238), por la cola: una anotación por cada fila del trabajo que sigue de camino, entera.
  * Las filas se leen en el momento de confirmar (la tarjeta suma equipos y bloques); si la lectura falla, se dice.
  * Si la base aún no admite la recepción ampliada, se lleva a la pantalla del trabajo, que conserva el paso anterior.
+ * Procedencias: las de la recepción más «Lo trae el técnico» (TECNICO, migración 20261215180000, aplicada desde el 15/12),
+ * con el mismo texto que el historial «Recibidos». fn_trabajo_recibir no pide qué técnico: queda como autor de la anotación.
  */
 function DarEntrada({ cliente, t, ampliada }: { cliente: SupabaseClient; t: Tarjeta; ampliada: boolean | null }) {
   const { anotar, anotaciones } = useCola()
   const id = useId()
   const [abierto, setAbierto] = useState(false)
-  const [origen, setOrigen] = useState<OrigenEntrada | ''>('')
+  const [origen, setOrigen] = useState<OrigenEntradaLeido | ''>('')
   const [notas, setNotas] = useState('')
   const [ocupado, setOcupado] = useState(false)
   const [error, setError] = useState<string | null>(null)
@@ -174,7 +176,7 @@ function DarEntrada({ cliente, t, ampliada }: { cliente: SupabaseClient; t: Tarj
         <form className="form-recibir" aria-label={`Dar entrada en el taller ${nombre}`} onSubmit={(e) => { e.preventDefault(); void confirmar() }}>
           <fieldset className="campo">
             <legend>¿Cómo ha llegado?</legend>
-            {ORIGENES_ENTRADA.map((o) => (
+            {ORIGENES_ENTRADA_LECTURA.map((o) => (
               <label key={o.valor}><input type="radio" name={id} checked={origen === o.valor} onChange={() => setOrigen(o.valor)} /> {o.texto}</label>
             ))}
           </fieldset>
@@ -202,7 +204,8 @@ function DarEntrada({ cliente, t, ampliada }: { cliente: SupabaseClient; t: Tarj
  *  `columna`: #374, enseña solo esa columna (p. ej. Taller → Por entregar). */
 export function TableroTaller({ filas, zona, tecnico, oficina, columna, cliente, veTodasLasSalidas = oficina, darEntrada = false }: {
   filas: FilaEquipo[]; zona: string; tecnico: boolean; oficina: boolean; columna?: Columna
-  /** 2.4 b): «Dar entrada en el taller» en las tarjetas de «Recogido, de camino» (necesita `cliente`). */
+  /** 2.4 b): «Dar entrada en el taller» en las tarjetas de «Recogido, de camino» (necesita `cliente`) y, para lo que llega sin
+   *  recogida, un enlace a la pantalla del trabajo en las de «En el cliente» de los trabajos de taller. */
   darEntrada?: boolean
   /** Con él, el tablero lee las fechas previstas y la de recogida; sin él, solo las que ya traen las filas. */
   cliente?: SupabaseClient
@@ -271,6 +274,12 @@ export function TableroTaller({ filas, zona, tecnico, oficina, columna, cliente,
                     <Fechas t={t} fechas={fechas} hoy={hoy} veTodo={veTodasLasSalidas} />
                     {oficina && col.clave === 'entregar' && <Link to={`/trabajos/${t.trabajo_id}/entrega`}>Entregar trabajo {t.trabajo_id}</Link>}
                     {conEntrada && cliente && col.clave === 'camino' && t.donde_se_hace === 'TALLER' && <DarEntrada cliente={cliente} t={t} ampliada={ampliada} />}
+                    {/* 21/12: lo que llega al taller sin recogida (mensajería del cliente, lo trae él…) sigue «En el cliente»: la entrada se da
+                        en la pantalla del trabajo, que pide cuántos llegan de cada bloque. */}
+                    {darEntrada && col.clave === 'previsto' && t.donde_se_hace === 'TALLER' && (
+                      <p className="dar-entrada-llegado"><Link to={`/trabajos/${t.trabajo_id}/recogida`}
+                        aria-label={`Ha llegado al taller: dar entrada ${codigoTrabajo(t.trabajo_id)}`}>¿Ha llegado al taller? Dar entrada</Link></p>
+                    )}
                   </li>
                 ))}
               </ul>

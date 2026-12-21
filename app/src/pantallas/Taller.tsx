@@ -13,6 +13,7 @@ import { seCierraEnMovil } from '../lib/cerrarTipoNuevo'
 import { EnlaceTerminar } from '../componentes/EnlaceTerminar'
 import { hoyEnEspana } from '../lib/fechas'
 import { TEXTO_SITUACION } from '../lib/recogida'
+import { PiezasCambiadas } from '../componentes/PiezasCambiadas'
 import { DIAS_AVISO_TALLER, POR_HACER, cargarTaller, diasAbierto, nombreFila, resumenTaller, sinIdentificar, type FilaTaller, type TrabajoTaller } from '../lib/taller'
 import { TEXTO_SIN_PLAN } from '../lib/vencimientos'
 import { TituloSeccion } from '../componentes/ui/Seccion'
@@ -520,6 +521,8 @@ function FilaTallerItem({ cliente, fila: f, trabajo: t, usuarioId, enCurso, rech
           </>
         )}
         {f.equipo_id != null && <IntervencionEquipo cliente={cliente} equipoId={f.equipo_id} trabajoEquipoId={f.id} nombre={nombre} />}
+        {/* #545 (P1 del dictamen del 20/12): también en el móvil. */}
+        {f.equipo_id != null && <PiezasCambiadas cliente={cliente} usuarioId={usuarioId} trabajoEquipoId={f.id} nombreEquipo={nombre} puede />}
       </li>
     )
   }
@@ -559,6 +562,10 @@ function FilaTallerItem({ cliente, fila: f, trabajo: t, usuarioId, enCurso, rech
       {f.equipo_id != null && (
         <IntervencionEquipo cliente={cliente} equipoId={f.equipo_id} trabajoEquipoId={f.id} nombre={nombre}
           control={{ abierto: medicionesAbiertas, alCambiar: setMedicionesAbiertas, ayudaConexion: AYUDA_CONEXION }} />
+      )}
+      {/* #545: piezas cambiadas de este equipo (solo si su modelo tiene escandallo y la base ya lo admite). */}
+      {f.equipo_id != null && (
+        <PiezasCambiadas cliente={cliente} usuarioId={usuarioId} trabajoEquipoId={f.id} nombreEquipo={nombre} puede />
       )}
     </li>
   )

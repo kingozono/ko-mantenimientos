@@ -13,6 +13,8 @@ import { TEXTO_SITUACION } from '../lib/recogida'
 import { cargarEntrega, guardarCopiaEntrega, leerCopiaEntrega, nombreFilaEntrega, type TrabajoEntrega } from '../lib/entrega'
 import { textoMotivo } from '../lib/posponer'
 import { FormPosponer } from '../componentes/FormPosponer'
+import { PiezasCambiadas } from '../componentes/PiezasCambiadas'
+import { AYUDA_FOTO_EQUIPO, FotosRegistro, TEXTO_FOTO_EQUIPO } from '../componentes/FotosRegistro'
 import { CabeceraTrabajo } from '../componentes/CabeceraTrabajo'
 import { Insignia } from '../componentes/ui/Piezas'
 import { textoParadaCancelada, useParadaCancelada } from '../lib/paradaCancelada'
@@ -191,6 +193,13 @@ function Pantalla({ cliente, trabajoId, usuarioId }: { cliente: SupabaseClient; 
                   <button className="secundario" disabled={ocupado} onClick={() => void terminar([f])}
                           aria-label={`Equipo hecho: ${nombreFilaEntrega(f)}`}>Equipo hecho</button>
                 )}
+                {/* 21/12: con el equipo delante, la foto de dónde está instalado y en qué estado (solo los identificados). */}
+                {abierto && f.equipo_id != null && (
+                  <FotosRegistro tabla="trabajo_equipos" registroId={f.id} texto={TEXTO_FOTO_EQUIPO} ayuda={AYUDA_FOTO_EQUIPO}
+                    descripcion={`Foto · ${nombreFilaEntrega(f)} · ${etiqueta}`} />
+                )}
+                {/* #545: piezas cambiadas de este equipo (solo si su modelo tiene escandallo y la base ya lo admite). */}
+                <PiezasCambiadas cliente={cliente} usuarioId={usuarioId} trabajoEquipoId={f.id} nombreEquipo={nombreFilaEntrega(f)} puede={puede} />
               </li>
             )
           })}

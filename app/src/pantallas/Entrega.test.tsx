@@ -809,3 +809,26 @@ describe('Entrega · trabajo del centro: solo lo que está en el taller', () => 
     expect(screen.queryByText('Mantenido en el centro')).toBeNull()
   })
 })
+
+// 21/12: al entregar, con el equipo delante, la foto de dónde queda instalado y en qué estado.
+describe('Entrega · foto del equipo (entorno y estado)', () => {
+  const FOTO = 'Foto del equipo (entorno y estado)'
+  it('en los identificados que se entregan; no en los que siguen en el taller ni en los bloques sin identificar', async () => {
+    const { almacen } = montar(71)
+    const fila = (nombre: RegExp) => screen.getByText(nombre).closest('li') as HTMLElement
+    await screen.findByText(/FIC-0001/)
+    expect(within(fila(/FIC-0001/)).getByLabelText(FOTO)).toBeInTheDocument()
+    expect(within(fila(/FIC-0001/)).getByText('Para ver dónde está instalado y en qué estado está.')).toBeInTheDocument()
+    expect(within(fila(/FIC-0003/)).queryByLabelText(FOTO)).toBeNull()        // aún en el taller
+    const archivo = new File([new Uint8Array([0xff, 0xd8, 0xff, 0xd9])], 'equipo.jpg', { type: 'image/jpeg' })
+    await userEvent.upload(within(fila(/FIC-0002/)).getByLabelText(FOTO), archivo)
+    await userEvent.click(within(fila(/FIC-0002/)).getByRole('button', { name: 'Usar foto' }))
+    await waitFor(async () => expect((await almacen.todas()).filter((a) => a.operacion === 'foto_registrar').map((a) => a.args))
+      .toEqual([expect.objectContaining({ tabla: 'trabajo_equipos', registro_id: 2 })]))
+    cleanup()
+    montar(72)
+    await screen.findAllByText(/sin identificar/)
+    expect(screen.queryByLabelText(FOTO)).toBeNull()
+  })
+})
+

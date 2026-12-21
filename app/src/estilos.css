@@ -406,7 +406,8 @@ label.boton { display: inline-flex; align-items: center; gap: 0.4rem; }
   .marco:not(.tecnico) .cabecera nav button.menu-grupo[aria-expanded='false']::after { transform: rotate(-90deg); }
   .marco:not(.tecnico) .cabecera nav button.menu-grupo:hover { background: var(--color-fondo); }
   .marco:not(.tecnico) .cabecera nav button.menu-grupo:focus-visible { outline: 2px solid var(--color-accion); outline-offset: 2px; }
-  .cabecera nav .menu-tarjeta[hidden] { display: none; }
+  /* 21/12: con la misma fuerza que la regla de la tarjeta (display: flex), que si no la pisaba y el apartado no se plegaba. */
+  .marco:not(.tecnico) .cabecera nav .menu-tarjeta[hidden], .cabecera nav .menu-tarjeta[hidden] { display: none; }
 }
 
 /* Movimientos (15/12): pestañas Recogidos · Recibidos · Entregados encima de cada historial. */
@@ -520,3 +521,28 @@ label.boton { display: inline-flex; align-items: center; gap: 0.4rem; }
 .lista-piezas .cantidad { display: inline-flex; align-items: center; gap: var(--esp-2); font-size: 0.85rem; color: var(--color-suave); }
 .lista-piezas .cantidad input { width: 4.5rem; min-height: 2.25rem; padding: 0 0.5rem; border: 1px solid var(--color-borde-fuerte); border-radius: 8px; font: inherit; color: var(--color-tinta); }
 .sugerencias-piezas li { padding: var(--esp-2) 0; }
+
+/* #545 · Coberturas en el escandallo, cobertura del plan y piezas cambiadas del técnico. */
+.grupo-piezas { display: flex; flex-direction: column; gap: var(--esp-2); }
+.grupo-piezas h3 { margin: var(--esp-2) 0 0; font-size: 1rem; }
+.lista-piezas .col-cob { width: 4.5rem; text-align: center; font-size: 0.75rem; letter-spacing: 0.06em; color: var(--color-suave); font-weight: 600; }
+.lista-piezas .col-cob input { width: 1.15rem; height: 1.15rem; }
+.lista-piezas .col-acciones { display: inline-flex; gap: var(--esp-2); }
+.lista-piezas .cabecera-piezas { border-bottom: 1px solid var(--color-borde); padding-bottom: var(--esp-1); }
+.lista-piezas .nombre .cantidad { margin-left: var(--esp-3); }
+.cobertura-plan .fila-cobertura { display: flex; gap: var(--esp-3); align-items: flex-end; flex-wrap: wrap; }
+.piezas-cambiadas { margin-top: var(--esp-2); }
+.piezas-cambiadas button.enlace { background: none; border: 0; padding: 0; min-height: 2.25rem; color: var(--color-accion); text-decoration: underline; font: inherit; cursor: pointer; }
+.panel-piezas { border: 1px solid var(--color-borde); border-radius: 12px; padding: var(--esp-3); background: var(--color-fondo); display: flex; flex-direction: column; gap: var(--esp-2); }
+.panel-piezas p { margin: 0; }
+.panel-piezas ul { list-style: none; margin: 0; padding: 0; }
+.panel-piezas li { display: flex; justify-content: space-between; align-items: center; gap: var(--esp-2); padding: var(--esp-2) 0; border-bottom: 1px solid var(--color-borde); flex-wrap: wrap; }
+.panel-piezas li:last-child { border-bottom: 0; }
+.panel-piezas .filtro-casilla { min-height: 2.75rem; display: inline-flex; align-items: center; gap: var(--esp-2); }
+.panel-piezas .filtro-casilla input { width: 1.35rem; height: 1.35rem; }
+
+.estado-cobertura { display: flex; gap: var(--esp-3); align-items: center; justify-content: space-between; flex-wrap: wrap; padding: var(--esp-2) var(--esp-3);
+  border-radius: 10px; background: var(--color-aviso-fondo); color: var(--color-aviso); font-size: 0.9rem; }
+.estado-cobertura.revisada { background: var(--color-ok-fondo); color: var(--color-ok); }
+.panel-piezas .cantidad-pieza { display: inline-flex; align-items: center; gap: var(--esp-2); font-size: 0.85rem; color: var(--color-suave); }
+.panel-piezas .cantidad-pieza input { width: 4rem; min-height: 2.25rem; padding: 0 0.5rem; border: 1px solid var(--color-borde-fuerte); border-radius: 8px; font: inherit; }

@@ -137,7 +137,7 @@ function TarjetaTrabajo({ t, usuarioId, nombre, abierta, alternar }: {
         <span className="mt-icono">{esCodigo(codigo) && <IconoTipoTrabajo codigo={codigo} />}</span>
         <span className="mt-titulo">
           <strong>{codigoTrabajo(t.id)} · {nombre}</strong>
-          {(t.cliente || t.centro) && <span className="mt-sub">{[t.cliente, t.centro].filter(Boolean).join(' · ')}</span>}
+          {(t.centro || t.cliente) && <span className="mt-sub">{t.centro || t.cliente}</span>}   {/* 21/12: al técnico le sirve el centro; sin centro, el cliente */}
           {lineas.map((l) => <span key={l} className={`mt-paso${sig.tipo === 'desconocido' ? ' mt-paso-error' : ''}`}>{l}</span>)}
           {(av || t.sinTecnico) && (
             <span className="mt-insignias">

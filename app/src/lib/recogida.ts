@@ -6,7 +6,8 @@
 import type { SupabaseClient } from '@supabase/supabase-js'
 
 export type NivelDetalle = 'IDENTIFICADOS' | 'CANTIDAD' | 'MIXTO' | 'SIN_CANTIDAD'
-export type Situacion = 'EN_CLIENTE' | 'RECOGIDO' | 'EN_TALLER' | 'TERMINADO' | 'PARCIAL' | 'ENTREGADO'
+// 2A (21/12): TRASLADADO = el equipo pasó a otro trabajo sin entregarse (la fila de origen de un traslado REP → MTP).
+export type Situacion = 'EN_CLIENTE' | 'RECOGIDO' | 'EN_TALLER' | 'TERMINADO' | 'PARCIAL' | 'ENTREGADO' | 'TRASLADADO'
 
 export type FilaEquipos = {
   id: number
@@ -109,6 +110,7 @@ export const TEXTO_SITUACION: Record<Situacion, string> = {
   TERMINADO: 'Terminado',
   PARCIAL: 'Parcial',
   ENTREGADO: 'Entregado',
+  TRASLADADO: 'Pasó a otro trabajo',
 }
 
 function comprobar<T>(r: { data: T | null; error: { message: string } | null }): T {

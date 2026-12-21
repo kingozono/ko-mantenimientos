@@ -49,7 +49,7 @@
 -- traslada nada sin querer.
 --
 -- Integrar NO aplica nada: aplicarla en producción requiere el «aprobado» expreso de administración, la copia del día y las
--- comprobaciones previas de docs/consultas/2A_custodia_comprobaciones_previas.sql.
+-- comprobaciones previas de supabase/vueltas/comprobaciones_previas_20261222010000.sql.
 -- Vuelta atrás: supabase/vueltas/vuelta_20261222010000_custodia_traslado.sql (ensayo: ensayo_vuelta_20261222010000.sql).
 
 -- ---------------------------------------------------------------------------

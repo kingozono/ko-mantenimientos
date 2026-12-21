@@ -55,7 +55,7 @@ function Plan({ t }: { t: TrabajoAbierto }) {
 /** Dónde están los equipos y, en un trabajo de taller con equipos sin entrar, el acceso a darles entrada. */
 function Equipos({ t }: { t: TrabajoAbierto }) {
   if (!t.equipos) return <span className="suave">No se ha podido leer</span>
-  if (t.equipos.total === 0) return <span className="suave">Sin equipos contados</span>
+  if (t.equipos.total === 0 && !t.equipos.trasladados) return <span className="suave">Sin equipos contados</span>
   const lineas = lineasDondeEstan(t.equipos)
   const faltan = porDarEntrada(t.equipos, t.donde_se_hace)
   return (

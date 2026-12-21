@@ -56,7 +56,8 @@ export async function leerConflictos(cliente: SupabaseClient): Promise<Conflicto
 
 // ----------------------------------------------------------------------------- situación de los equipos
 
-export type Situacion = 'EN_CLIENTE' | 'RECOGIDO' | 'EN_TALLER' | 'PARCIAL' | 'TERMINADO' | 'ENTREGADO'
+// 2A (21/12): TRASLADADO = el equipo pasó a otro trabajo sin entregarse (la fila de origen de un traslado REP → MTP).
+export type Situacion = 'EN_CLIENTE' | 'RECOGIDO' | 'EN_TALLER' | 'PARCIAL' | 'TERMINADO' | 'ENTREGADO' | 'TRASLADADO'
 
 export type FilaEquipo = {
   fila_id: number | null
@@ -182,6 +183,7 @@ export function textoDonde(f: Pick<FilaEquipo, 'situacion' | 'donde_se_hace' | '
     case 'PARCIAL': return 'En el taller, a medias'
     case 'TERMINADO': return f.donde_se_hace === 'CENTRO' && !f.custodia_taller ? 'Mantenido en el centro' : 'Terminado en el taller, por entregar'
     case 'ENTREGADO': return 'Entregado'
+    case 'TRASLADADO': return 'Pasó a otro trabajo'
   }
 }
 
@@ -225,7 +227,7 @@ export function filtrarEquipos(filas: FilaEquipo[], f: FiltroEquipos, busquedaPc
  */
 export function pesoSituacion(x: Pick<FilaEquipo, 'situacion' | 'donde_se_hace'>): number {
   if (x.situacion === 'TERMINADO') return terminadoEnTaller(x) ? 4 : 5
-  const peso: Record<Exclude<Situacion, 'TERMINADO'>, number> = { EN_CLIENTE: 0, RECOGIDO: 1, EN_TALLER: 2, PARCIAL: 3, ENTREGADO: 6 }
+  const peso: Record<Exclude<Situacion, 'TERMINADO'>, number> = { EN_CLIENTE: 0, RECOGIDO: 1, EN_TALLER: 2, PARCIAL: 3, ENTREGADO: 6, TRASLADADO: 7 }
   return peso[x.situacion]
 }
 export function ordenarEquipos(filas: FilaEquipo[]): FilaEquipo[] {

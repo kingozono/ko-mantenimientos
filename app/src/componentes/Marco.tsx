@@ -2,7 +2,7 @@
 import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react'
 import { Link, NavLink, Outlet, useLocation } from 'react-router-dom'
 import { EstadoConexion } from './EstadoConexion'
-import { GRUPOS_MENU, MENU, veEnlace, veEnMenu, type EnlaceMenu } from '../rutas/registro'
+import { GRUPOS_MENU, MENU, enlacesBarra, enlacesMas, veEnlace, veEnMenu, type EnlaceMenu } from '../rutas/registro'
 import { IconoMenu } from './ui/IconoMenu'
 import { usePc } from '../lib/pantalla'
 import logo from '../assets/logo-king-ozono.png'
@@ -14,10 +14,17 @@ export function Marco({ franja, derecha, oficina = false, tecnico = false, campo
   const pc = usePc()
   // El menú lateral de la oficina en el PC: apartados con título, plegables, y sus propios textos y entradas.
   const menuPc = pc && !tecnico
+  // Decisión del 20/12/2026 (maquetas MovilRuta/MovilTrabajos/MovilMas): el técnico, fuera del PC, lleva solo Ruta · Trabajos · Más
+  // abajo; lo demás de su menú está en «Más». En el PC el técnico conserva su menú de siempre.
+  const barra = tecnico && !pc
+  const rol = { oficina, tecnico, campo, pc }
+  const enlaces = barra ? enlacesBarra(rol) : MENU.filter((m) => veEnlace(m.para, rol) && veEnMenu(m, menuPc))
+  // «Más» sale marcada también en las pantallas a las que se llega desde ella (Taller, Equipos…).
+  const enMas = barra && enlacesMas(rol).some((g) => g.items.some((m) => enRuta(pathname, m.a)))
   const [plegados, plegar] = useGruposPlegados()
   useBarraInferior(tecnico, marco, nav, pathname)
   return (
-    <div ref={marco} className={`marco${tecnico ? ' tecnico' : ''}`}>
+    <div ref={marco} className={`marco${tecnico ? ' tecnico' : ''}${barra ? ' con-barra' : ''}`}>
       {franja}
       <header className="cabecera">
         <span className="marca">
@@ -36,7 +43,7 @@ export function Marco({ franja, derecha, oficina = false, tecnico = false, campo
         <nav ref={nav} aria-label="Principal">
           {/* Los enlaces los declara cada pantalla en app/src/rutas/<pantalla>.tsx. En el PC cada apartado va en su
               tarjeta; por debajo de 1024 px y en la barra del técnico las envolturas no cuentan (display: contents). */}
-          {bloquesMenu(MENU.filter((m) => veEnlace(m.para, { oficina, tecnico, campo, pc }) && veEnMenu(m, menuPc))).map((b) => {
+          {bloquesMenu(enlaces).map((b) => {
             // El apartado de la pantalla en la que estás sale siempre abierto, aunque estuviera plegado.
             const actual = b.items.some((m) => (m.exacto ? pathname === m.a : enRuta(pathname, m.a)) || marcadaTambien(pathname, m))
             const abierto = !menuPc || !b.titulo || actual || !plegados.has(b.clave)
@@ -49,7 +56,7 @@ export function Marco({ franja, derecha, oficina = false, tecnico = false, campo
                   : <span className="menu-grupo">{b.titulo}</span>)}
                 <div className="menu-tarjeta" id={idTarjeta} hidden={!abierto}>
                   {b.items.map((m) => <EnlaceMenuItem key={m.a} m={menuPc && m.textoPc ? { ...m, texto: m.textoPc } : m}
-                    marcada={menuPc && marcadaTambien(pathname, m)} />)}
+                    marcada={(menuPc && marcadaTambien(pathname, m)) || (enMas && m.a === '/mas')} />)}
                 </div>
               </div>
             )

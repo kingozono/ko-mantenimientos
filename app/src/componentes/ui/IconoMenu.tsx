@@ -22,6 +22,8 @@ const TRAZOS_MENU = {
   reloj: ['M3 12a9 9 0 1 0 18 0a9 9 0 1 0-18 0', 'M12 7v5l3 2'],
   'reloj-lista': ['M3 11a8 8 0 1 0 16 0a8 8 0 1 0-16 0', 'M11 7v4l2.5 1.5', 'M16 19h6', 'M16 22h6'],
   enviado: ['M4 14.9A7 7 0 1 1 15.7 8h1.8a4.5 4.5 0 0 1 2.5 8.2', 'M12 12v9', 'M16 16l-4-4-4 4'],
+  // «Más» (barra del técnico en el móvil, maqueta MovilMas del 20/12): tres puntos.
+  mas: ['M3.5 12a1.5 1.5 0 1 0 3 0a1.5 1.5 0 1 0-3 0', 'M10.5 12a1.5 1.5 0 1 0 3 0a1.5 1.5 0 1 0-3 0', 'M17.5 12a1.5 1.5 0 1 0 3 0a1.5 1.5 0 1 0-3 0'],
 } as const
 
 export type NombreIconoMenu = keyof typeof TRAZOS_MENU

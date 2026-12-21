@@ -704,3 +704,17 @@ describe('Entrega · parada cancelada por la oficina (F1c)', () => {
     expect(await almacen.todas()).toEqual([])
   })
 })
+
+describe('Entrega · aspecto (repaso del móvil, 21/12/2026)', () => {
+  afterEach(() => { cleanup() })
+  it('cabecera «T-xxxxx · Tipo» con cliente, centro y plan; una sola acción destacada: «Entregar», y el resultado en segundo plano', async () => {
+    montar(71)
+    expect(await screen.findByRole('heading', { level: 1, name: /^T-00071/ })).toBeInTheDocument()
+    expect(screen.getByText('Cliente ficticio 9001 · Centro ficticio 01')).toBeInTheDocument()
+    expect(screen.getByText('9001-01-01')).toBeInTheDocument()
+    const entregar = await screen.findByRole('button', { name: /^Entregar 2 de 2$/ })
+    expect(entregar).not.toHaveClass('secundario')
+    const resultado = within(bloque(/Resultado del trabajo/)).getByRole('button', { name: /servicio/i })
+    expect(resultado).toHaveClass('secundario')
+  })
+})

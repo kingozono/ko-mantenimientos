@@ -43,3 +43,29 @@
 .recogidos-equipos { list-style: none; padding: 0; margin: 0; display: flex; flex-direction: column; gap: 0.25rem; }
 /* Texto que acepta el cliente al firmar (decisión del 13/12): legible, no en letra pequeña. */
 .firma-cliente .texto-firma { margin: 0; font-size: 0.95rem; line-height: 1.4; }
+
+/* Repaso del móvil (21/12/2026): botones de cada equipo (foto, intercambiar, dar entrada, mediciones) en dos columnas
+   de 48 px; si solo hay uno, a lo ancho. Lo que se abre (foto sin enviar, formularios) ocupa toda la fila. El botón
+   destacado de la pantalla es «Registrar recogida», fijo abajo; «Añadir un equipo a la recogida», en segundo plano. */
+@media (max-width: 1023.98px) {
+  .recogida .lista-equipos > li > .fotos-registro, .recogida .lista-equipos > li > .botones,
+  .recogida .lista-equipos > li > button { flex: 1 1 130px; }
+  .recogida .lista-equipos > li > .fotos-registro:has(.foto-propuesta, .fotos-lista, .error) { flex-basis: 100%; }
+  .recogida .lista-equipos > li > .botones { display: flex; margin: 0; }
+  .recogida .lista-equipos > li > .botones > button, .recogida .lista-equipos > li > button,
+  .recogida .lista-equipos .boton-foto { width: 100%; }
+  .recogida .lista-equipos .boton-foto { min-height: 48px; display: flex; align-items: center; gap: 0.4rem; }
+  .recogida .lista-equipos .boton-foto .icono { flex: none; }
+  .recogida .lista-equipos .fotos-registro { margin: 0; }
+  .recogida .resumen-detalle { margin-bottom: 0; }
+  .recogida .lista-conocidos { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }
+  .recogida .lista-conocidos li { display: flex; align-items: center; justify-content: space-between; gap: 10px;
+    border: 1px solid var(--color-borde); border-radius: 12px; padding: 8px 8px 8px 12px; }
+  .recogida .lista-conocidos li > span { min-width: 0; overflow-wrap: anywhere; }
+  .recogida .lista-conocidos li button { flex: none; min-width: 96px; }
+  .recogida form[aria-label='Identificar equipo'] .botones { margin-top: var(--esp-3); }
+  /* Registrar la recogida: fijo abajo y compacto, para tapar lo menos posible la lista. */
+  .marco.tecnico .recogida .bloque-registrar { padding: 12px 16px 14px; }
+  .recogida .bloque-registrar h2 { font-size: 0.75rem; letter-spacing: 1px; text-transform: uppercase; color: var(--color-suave); margin-bottom: 8px; }
+  .recogida .bloque-registrar.firmando h2 { font-size: 1.0625rem; letter-spacing: 0; text-transform: none; color: var(--color-tinta); }
+}

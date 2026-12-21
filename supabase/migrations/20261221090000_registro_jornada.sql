@@ -30,7 +30,7 @@
 --
 -- Sin cambios en políticas existentes ni en la tabla de usuarios. Integrar NO aplica nada: aplicarla en producción
 -- requiere el «aprobado» expreso de administración y la copia del día. Vuelta atrás:
--- supabase/vueltas/vuelta_20261220220000_registro_jornada.sql.
+-- supabase/vueltas/vuelta_20261221090000_registro_jornada.sql.
 
 -- ---------------------------------------------------------------------------
 -- 1. Ajustes (una sola fila) y personas que fichan

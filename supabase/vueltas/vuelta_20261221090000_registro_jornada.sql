@@ -1,4 +1,4 @@
--- Vuelta atrás de 20261220220000_registro_jornada.sql (#541).
+-- Vuelta atrás de 20261221090000_registro_jornada.sql (#541).
 --
 -- SE NIEGA si hay algún fichaje, corrección o persona dada de alta: el registro de jornada es un dato que la ley obliga
 -- a conservar (art. 34.9 ET, 4 años) y en este proyecto los datos no se borran sin decisión expresa. Tampoco si el

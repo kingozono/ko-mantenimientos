@@ -134,7 +134,7 @@ describe('Preparar salida · pospuestos (21/12)', () => {
     await waitFor(() => expect(screen.getByRole('button', { name: 'Guardar borrador' })).toBeEnabled())
     await u.click(screen.getByRole('button', { name: 'Guardar borrador' }))
     await waitFor(() => expect(t.paradas.filter((p) => p.salida_id === 7)).toHaveLength(2))
-    expect(t.paradas.find((p) => p.salida_id === 7 && p.plan_id === '9001-02-01')).toMatchObject({ accion: 'MANTENIMIENTO_CENTRO', trabajo_id: 12, orden: 2 })
+    expect(t.paradas.find((p) => p.salida_id === 7 && p.plan_id === '9001-02-01')).toMatchObject({ accion: 'MANTENIMIENTO_CENTRO', trabajo_id: 12, orden: 2, parada_origen_id: 50 })
   })
 
   it('el trabajo de la pospuesta que ya no está abierto no se enlaza', async () => {

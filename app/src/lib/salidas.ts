@@ -29,6 +29,8 @@ export type ParadaEdicion = {
   cliente?: string | null
   poblacion?: string | null
   zona?: string | null        // código de zona del centro (NN.NN…), si tiene
+  /** Parada nueva que vuelve a poner una aplazada («Pospuestos», 21/12): se guarda como `parada_origen_id` al crearla. */
+  parada_origen_id?: number | null
 }
 
 export type SalidaEdicion = {
@@ -194,7 +196,8 @@ export async function guardarSalida(
     if (p.id !== undefined) {
       comprobar(await cliente.from('paradas').update(valores).eq('id', p.id))
     } else {
-      const r = await cliente.from('paradas').insert({ ...valores, salida_id: id }).select('id').single()
+      const origen = p.parada_origen_id != null ? { parada_origen_id: p.parada_origen_id } : {}
+      const r = await cliente.from('paradas').insert({ ...valores, ...origen, salida_id: id }).select('id').single()
       p.id = (comprobar(r) as { id: number }).id
       progreso({ ...s, paradas: s.paradas.map((x) => ({ ...x })) })
     }

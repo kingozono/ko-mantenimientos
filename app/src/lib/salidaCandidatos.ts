@@ -24,27 +24,34 @@ export type Pospuesto = {
   trabajo_id: number | null     // el de la parada, solo si sigue ABIERTO
   accion: Accion
   notas: string | null
+  /** Parada aplazada de la que viene (se guarda como `parada_origen_id`, como al aplazar desde Llamadas), o null si
+   *  ya tiene alguna parada enlazada (p. ej. en una salida anulada): la base solo admite una por origen. */
+  origen: number | null
 }
 
-type FilaParadaP = { id: number; salida_id: number; plan_id: string; trabajo_id: number | null; accion: Accion; notas: string | null; confirmacion?: string | null }
+type FilaParadaP = {
+  id: number; salida_id: number; plan_id: string; trabajo_id: number | null; accion: Accion; notas: string | null
+  confirmacion?: string | null; parada_origen_id?: number | null; cancelada_en?: string | null
+}
 type FilaSalidaP = { id: number; fecha: string; estado: string }
 
 /** ¿La salida `b` va después de la salida `a`? Por fecha y, el mismo día, por número. */
 const posterior = (a: FilaSalidaP, b: FilaSalidaP) => b.fecha > a.fecha || (b.fecha === a.fecha && b.id > a.id)
 
 /**
- * Lógica pura de «Pospuestos». Una parada aplazada (de una salida no anulada) es pospuesta si su plan no tiene
- * ninguna otra parada en una salida POSTERIOR no anulada (la visita nueva del aplazamiento cuenta: entonces ya está
- * reprogramada). Su trabajo se conserva solo si sigue abierto. De la más antigua a la más reciente.
+ * Lógica pura de «Pospuestos». Una parada aplazada (de una salida no anulada, y no cancelada) es pospuesta si su plan
+ * no tiene ninguna otra parada vigente (no cancelada) en una salida POSTERIOR no anulada (la visita nueva del
+ * aplazamiento cuenta: entonces ya está reprogramada). Su trabajo se conserva solo si sigue abierto. Al añadirla se
+ * enlaza a la aplazada (`origen`) salvo que esta ya tenga alguna parada enlazada. De la más antigua a la más reciente.
  */
 export function calcularPospuestos(aplazadas: FilaParadaP[], otras: FilaParadaP[], salidas: FilaSalidaP[], trabajosAbiertos: Set<number>): Pospuesto[] {
   const porId = new Map(salidas.map((s) => [s.id, s]))
   const resultado: Pospuesto[] = []
   for (const p of aplazadas) {
     const s = porId.get(p.salida_id)
-    if (!s || s.estado === 'ANULADA') continue
+    if (!s || s.estado === 'ANULADA' || p.cancelada_en) continue
     const yaVuelve = otras.some((o) => {
-      if (o.id === p.id || o.plan_id !== p.plan_id) return false
+      if (o.id === p.id || o.plan_id !== p.plan_id || o.cancelada_en) return false
       const so = porId.get(o.salida_id)
       return !!so && so.estado !== 'ANULADA' && posterior(s, so)
     })
@@ -53,6 +60,7 @@ export function calcularPospuestos(aplazadas: FilaParadaP[], otras: FilaParadaP[
       parada_id: p.id, salida_id: s.id, fecha: s.fecha, plan_id: p.plan_id,
       trabajo_id: p.trabajo_id != null && trabajosAbiertos.has(Number(p.trabajo_id)) ? Number(p.trabajo_id) : null,
       accion: p.accion, notas: p.notas,
+      origen: otras.some((o) => o.parada_origen_id != null && Number(o.parada_origen_id) === p.id) ? null : p.id,
     })
   }
   return resultado.sort((a, b) => a.fecha.localeCompare(b.fecha) || a.parada_id - b.parada_id)
@@ -61,10 +69,12 @@ export function calcularPospuestos(aplazadas: FilaParadaP[], otras: FilaParadaP[
 /** Lee los pospuestos. Si algo no se puede leer, lanza (la pantalla sigue sin el bloque). */
 export async function leerPospuestos(cliente: SupabaseClient): Promise<Pospuesto[]> {
   const aplazadas = filas<FilaParadaP>(await cliente.from('paradas')
-    .select('id, salida_id, plan_id, trabajo_id, accion, notas').eq('confirmacion', 'APLAZADA'))
+    .select('id, salida_id, plan_id, trabajo_id, accion, notas, cancelada_en').eq('confirmacion', 'APLAZADA'))
   if (aplazadas.length === 0) return []
   const planes = [...new Set(aplazadas.map((p) => p.plan_id))]
-  const otras = filas<FilaParadaP>(await cliente.from('paradas').select('id, salida_id, plan_id, trabajo_id, accion, notas').in('plan_id', planes))
+  // Todas las paradas de esos planes: las posteriores y las enlazadas a cada aplazada (misma visita, mismo plan).
+  const otras = filas<FilaParadaP>(await cliente.from('paradas')
+    .select('id, salida_id, plan_id, trabajo_id, accion, notas, parada_origen_id, cancelada_en').in('plan_id', planes))
   const idsSalidas = [...new Set([...aplazadas, ...otras].map((p) => p.salida_id))]
   const idsTrabajos = [...new Set(aplazadas.map((p) => p.trabajo_id).filter((x): x is number => x != null))]
   const [sa, tr] = await Promise.all([
@@ -80,7 +90,7 @@ export type TrabajoAbierto = { trabajo_id: number; plan_id: string; donde: 'TALL
 
 type FilaTrabajo = { id: number; plan_id: string; donde_se_hace: string | null }
 type FilaEquipo = { trabajo_id: number; situacion: string; cantidad?: number | null; anulado?: boolean }
-type FilaParadaPend = { salida_id: number; plan_id: string; trabajo_id: number | null; confirmacion?: string | null }
+type FilaParadaPend = { salida_id: number; plan_id: string; trabajo_id: number | null; confirmacion?: string | null; cancelada_en?: string | null }
 
 /**
  * Lógica pura de «Trabajos de mantenimiento abiertos». Por cada trabajo de mantenimiento abierto:
@@ -88,10 +98,10 @@ type FilaParadaPend = { salida_id: number; plan_id: string; trabajo_id: number |
  *  · de taller: «Recogida» si sus equipos siguen en el cliente (o aún no hay ninguno anotado). Si ya no queda
  *    ninguno en el cliente no hace falta ir (los terminados salen en «Equipos por entregar»): no se lista.
  * Se quitan los que ya están en una salida pendiente (salvo `salidaActual`, que la pantalla mira en vivo): por su
- * trabajo, o por su plan en una parada sin trabajo. Una parada aplazada no cuenta (esa visita no se hace).
+ * trabajo, o por su plan en una parada sin trabajo. Una parada aplazada o cancelada no cuenta (esa visita no se hace).
  */
 export function calcularTrabajosAbiertos(trabajos: FilaTrabajo[], equipos: FilaEquipo[], enSalidas: FilaParadaPend[], salidaActual: number | null): TrabajoAbierto[] {
-  const vivas = enSalidas.filter((p) => p.salida_id !== salidaActual && p.confirmacion !== 'APLAZADA')
+  const vivas = enSalidas.filter((p) => p.salida_id !== salidaActual && p.confirmacion !== 'APLAZADA' && !p.cancelada_en)
   const conTrabajo = new Set(vivas.map((p) => p.trabajo_id).filter((x) => x != null).map(Number))
   const planSinTrabajo = new Set(vivas.filter((p) => p.trabajo_id == null).map((p) => p.plan_id))
   const resultado: TrabajoAbierto[] = []
@@ -125,7 +135,7 @@ export async function leerTrabajosAbiertos(cliente: SupabaseClient, salidaActual
   ])
   const salidas = filas<{ id: number }>(sa).map((s) => s.id)
   const enSalidas = salidas.length
-    ? filas<FilaParadaPend>(await cliente.from('paradas').select('salida_id, plan_id, trabajo_id, confirmacion').in('salida_id', salidas))
+    ? filas<FilaParadaPend>(await cliente.from('paradas').select('salida_id, plan_id, trabajo_id, confirmacion, cancelada_en').in('salida_id', salidas))
     : []
   return calcularTrabajosAbiertos(trabajos, filas<FilaEquipo>(eq), enSalidas, salidaActual)
 }

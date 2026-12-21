@@ -245,12 +245,13 @@ export function EditarSalida({ cliente }: { cliente: SupabaseClient }) {
   const cambiarParada = (i: number, p: Partial<ParadaEdicion>) =>
     actualizar((s) => ({ ...s, paradas: s.paradas.map((x, j) => (j === i ? { ...x, ...p } : x)) }))
 
-  async function anadir(planId: string, etiqueta: string, trabajoId: number | null, deAviso?: { accion?: Accion; notas: string | null }) {
+  async function anadir(planId: string, etiqueta: string, trabajoId: number | null, deAviso?: { accion?: Accion; notas: string | null; origen?: number | null }) {
     // La parada entra YA en la lista (con la acción provisional) y después se ajusta su acción.
     const clave = crypto.randomUUID()
     const nuevaParada: ParadaEdicion = {
       clave, plan_id: planId, trabajo_id: trabajoId, accion: deAviso?.accion ?? accionPropuesta(undefined, trabajoId), cita_hora: null,
       notas: deAviso?.notas ?? null, accionManual: deAviso?.accion ? true : undefined, etiqueta,
+      ...(deAviso?.origen != null ? { parada_origen_id: deAviso.origen } : {}),
     }
     actualizar((s) => ({ ...s, paradas: [...s.paradas, nuevaParada] }))
     setAnadiendo((n) => n + 1)
@@ -606,7 +607,7 @@ export function EditarSalida({ cliente }: { cliente: SupabaseClient }) {
                         {lugarPlan(x.plan_id) ? ` · ${lugarPlan(x.plan_id)}` : ''}</span>
                     </span>
                     <button type="button" className="secundario" title={AYUDA.anadirPospuesto}
-                            onClick={() => void anadir(x.plan_id, etiquetaPlan(x.plan_id), x.trabajo_id, { accion: x.accion, notas: x.notas })}>
+                            onClick={() => void anadir(x.plan_id, etiquetaPlan(x.plan_id), x.trabajo_id, { accion: x.accion, notas: x.notas, origen: x.origen })}>
                       Añadir
                     </button>
                   </li>

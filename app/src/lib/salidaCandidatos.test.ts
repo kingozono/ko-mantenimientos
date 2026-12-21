@@ -16,8 +16,8 @@ describe('calcularPospuestos', () => {
   it('sin parada posterior del plan: es pospuesta; con su trabajo solo si sigue abierto', () => {
     const a = [parada(10, 1, '9001-01-01', { trabajo_id: 12 }), parada(11, 1, '9001-02-01', { trabajo_id: 99, accion: 'ENTREGA', notas: 'nota' })]
     expect(calcularPospuestos(a, a, salidas, new Set([12]))).toEqual([
-      { parada_id: 10, salida_id: 1, fecha: '2026-12-01', plan_id: '9001-01-01', trabajo_id: 12, accion: 'RECOGIDA', notas: null },
-      { parada_id: 11, salida_id: 1, fecha: '2026-12-01', plan_id: '9001-02-01', trabajo_id: null, accion: 'ENTREGA', notas: 'nota' },
+      { parada_id: 10, salida_id: 1, fecha: '2026-12-01', plan_id: '9001-01-01', trabajo_id: 12, accion: 'RECOGIDA', notas: null, origen: 10 },
+      { parada_id: 11, salida_id: 1, fecha: '2026-12-01', plan_id: '9001-02-01', trabajo_id: null, accion: 'ENTREGA', notas: 'nota', origen: 11 },
     ])
   })
   it('una parada del plan en una salida posterior (no anulada) la quita; una anterior o anulada, no', () => {
@@ -27,6 +27,18 @@ describe('calcularPospuestos', () => {
     expect(calcularPospuestos([parada(10, 1, '9001-01-01')], [parada(22, 2, '9001-01-01')], salidas, new Set())).toHaveLength(0)
     // El mismo día, una salida de número mayor es posterior.
     expect(calcularPospuestos([parada(10, 1, '9001-01-01')], [parada(23, 4, '9001-01-01')], salidas, new Set())).toHaveLength(0)
+  })
+  it('una parada posterior cancelada no cuenta como vuelta; una aplazada cancelada no es pospuesta', () => {
+    const a = [parada(10, 1, '9001-01-01')]
+    expect(calcularPospuestos(a, [...a, parada(22, 2, '9001-01-01', { cancelada_en: '2026-12-02T10:00:00Z' })], salidas, new Set())).toHaveLength(1)
+    expect(calcularPospuestos([parada(10, 1, '9001-01-01', { cancelada_en: '2026-12-01T10:00:00Z' })], [], salidas, new Set())).toEqual([])
+  })
+  it('se enlaza a la aplazada salvo que ya tenga una parada enlazada (la base admite una por origen)', () => {
+    const a = [parada(10, 2, '9001-01-01')]
+    expect(calcularPospuestos(a, a, salidas, new Set())[0].origen).toBe(10)
+    // Su visita nueva quedó en una salida anulada: sigue pospuesta, pero sin volver a enlazarla.
+    const hija = parada(30, 3, '9001-01-01', { parada_origen_id: 10 })
+    expect(calcularPospuestos(a, [...a, hija], salidas, new Set())[0].origen).toBeNull()
   })
   it('aplazada en una salida anulada: no cuenta', () => {
     expect(calcularPospuestos([parada(10, 3, '9001-01-01')], [], salidas, new Set())).toEqual([])
@@ -58,6 +70,10 @@ describe('calcularTrabajosAbiertos', () => {
     ]
     expect(calcularTrabajosAbiertos(trabajos, equipos, enSalidas, null).map((t) => t.trabajo_id)).toEqual([4])
     expect(calcularTrabajosAbiertos(trabajos, equipos, enSalidas, 7).map((t) => t.trabajo_id)).toEqual([1, 2, 4])
+  })
+  it('una parada cancelada no cuenta: el trabajo vuelve a poder añadirse', () => {
+    const enSalidas = [{ salida_id: 7, plan_id: '9001-01-01', trabajo_id: 1, cancelada_en: '2026-12-20T09:00:00Z' }]
+    expect(calcularTrabajosAbiertos(trabajos, equipos, enSalidas, null).map((t) => t.trabajo_id)).toEqual([1, 2, 4])
   })
   it('trabajoEnSalida: por trabajo enlazado o por el plan en una parada sin trabajo', () => {
     const t = { trabajo_id: 1, plan_id: '9001-01-01' }

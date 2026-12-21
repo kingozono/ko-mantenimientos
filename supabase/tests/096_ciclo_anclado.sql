@@ -2,7 +2,7 @@
 -- El vencimiento sigue el contrato: una visita dentro del margen no mueve el ciclo; fuera, «ciclo por decidir».
 begin;
 create extension if not exists pgtap with schema extensions;
-select plan(59);
+select plan(63);
 
 insert into auth.users(id) values ('00000000-0000-0000-0000-000000094a01'), ('00000000-0000-0000-0000-000000094a02');
 insert into public.usuarios(id,nombre,rol) values
@@ -128,6 +128,15 @@ select pg_temp.mto('9001-01-16', date '2027-12-10');
 select pg_temp.mto_p('9001-01-16', date '2028-06-15', 12::smallint);
 select is((pg_temp.v('9001-01-16', '2028-07-01')).vencimiento, date '2029-06-15', '55. vuelve a anual el 15/06/2028: vence el 15/06/2029');
 select is((pg_temp.v('9001-01-16', '2028-07-01')).ciclo_por_decidir, false, '56. sin nada por decidir');
+
+-- 17: la visita que confirma otra periodicidad queda por decidir: el vencimiento pendiente se conserva hasta decidir.
+select pg_temp.mto('9001-01-17', date '2026-06-15');
+create temp table s17 as select pg_temp.mto_p('9001-01-17', date '2027-09-23', 24::smallint) as id;   -- 100 días tarde
+select is((pg_temp.v('9001-01-17', '2027-10-01')).ciclo_por_decidir, true, '60. visita fuera de margen que confirma 24 meses: por decidir');
+select is((pg_temp.v('9001-01-17', '2027-10-01')).vencimiento, date '2027-06-15', '61. mientras no se decide, el vencimiento pendiente se conserva');
+select is((pg_temp.v('9001-01-17', '2027-10-01')).estado, 'VENCIDO', '62. y el atraso se ve (VENCIDO)');
+insert into public.plan_ciclo_decisiones(plan_id, servicio_id, decision) select '9001-01-17', id, 'MANTENER' from s17;
+select is((pg_temp.v('9001-01-17', '2027-10-01')).vencimiento, date '2029-06-15', '63. decidido MANTENER: cubre 2027 y el cambio a 24 meses se aplica entonces');
 
 -- ===================================================================== Un solo sitio para el cálculo (P0 de la revisión de 53a9ae7)
 select is((select count(*)::int from pg_proc p join pg_namespace n on n.oid = p.pronamespace

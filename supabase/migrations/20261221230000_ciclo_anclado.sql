@@ -48,6 +48,8 @@
 --      cubierto (o la base). Los ciclos ya cubiertos no se reinterpretan ni se reabren como atrasados.
 --      Ejemplo: base 15/06/2026 anual; visita 15/06/2027 (cubre); visita 15/06/2028 confirma 6 meses (cubre el
 --      15/06/2028) → siguiente vencimiento 15/12/2028, sin nada por decidir.
+--      Si la visita que confirma la periodicidad queda por decidir, el cambio espera a la decisión: mientras tanto el
+--      vencimiento pendiente se conserva (no se oculta el atraso).
 --   Solo renueva MANTENIMIENTO REALIZADO no anulado (reparación, incidencia, recogida, entrega... no). Un albarán
 --   histórico solo cuenta hasta ciclo_desde (es historia de antes de la app).
 --   Un plan sin ningún mantenimiento (FALTA FECHA) empieza su ciclo con el primero, como hasta ahora.
@@ -382,7 +384,9 @@ as $$
         case when a.accion in ('INICIO', 'REINICIA', 'CUBRE') then v.fecha else r.visita end as visita
     ) y
     -- Cambio de periodicidad confirmado en esta visita: vale desde aquí, contando desde el último ciclo cubierto.
-    cross join lateral (select (v.pc is not null and v.pc <> r.p) as cambia) x
+    -- Si la visita queda por decidir, todavía no: el vencimiento pendiente se conserva hasta que administración decide
+    -- (con MANTENER o REINICIAR el cambio se aplica entonces).
+    cross join lateral (select (v.pc is not null and v.pc <> r.p and a.accion <> 'DECIDIR') as cambia) x
   ),
   ciclo as (
     select distinct on (r.plan_id) r.*
@@ -439,14 +443,14 @@ as $$
       cp.sp_id                                               as servicio_por_decidir,
       cp.sp_fecha                                            as fecha_por_decidir,
       coalesce(cp.sp_n, 0)                                   as visitas_por_decidir,
-      mg.margen                                              as margen_dias,
+      mg.margen                                              as margen_dias,   -- el de la periodicidad con que se calcula
       t.hay_realizado,
       t.hay_no_realizado,
       t.hay_parcial,
       (pa.plan_id is not null) as parcial_abierto
     from base b
     left join ciclo cp on cp.plan_id = b.plan_id
-    left join margenes mg on mg.p = b.periodicidad_aplicada
+    left join margenes mg on mg.p = case when b.recorre then cp.p else b.periodicidad_aplicada end
     left join tras_programada t on t.plan_id = b.plan_id
     left join parcial_abierto pa on pa.plan_id = b.plan_id
   ),

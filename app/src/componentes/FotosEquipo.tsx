@@ -13,7 +13,20 @@ import { enlaceFoto, leerFotosEquipo, type FotoEquipo } from '../lib/fotosEquipo
 // enlace normal «Abrir en otra pestaña» que se pulsa cuando ya está listo. Si el enlace o la imagen fallan, se dice.
 type Vista = { id: number; estado: 'preparando' } | { id: number; estado: 'lista'; url: string } | { id: number; estado: 'error'; mensaje: string }
 
-export function FotosEquipo({ cliente, equipoId }: { cliente: SupabaseClient; equipoId: number }) {
+/** `equipo` (ficha del equipo, 21/12): todas sus fotos —etiqueta, entorno y estado— bajo «Fotos», en una sección de la ficha.
+ *  `etiqueta` (por defecto): la vista de siempre en Datos → Equipos. Las fotos son las mismas: la base no distingue de qué son. */
+type Variante = 'etiqueta' | 'equipo'
+const TEXTOS: Record<Variante, { titulo: string; foto: string; nota: string }> = {
+  etiqueta: { titulo: 'Fotos de la etiqueta', foto: 'Foto de la etiqueta',
+    nota: 'Todavía no hay foto oficial: la más reciente se señala como «Última foto». Nada se borra.' },
+  equipo: { titulo: 'Fotos', foto: 'Foto del equipo',
+    nota: 'Las que se hacen al recoger, dar entrada, mantener o entregar el equipo. La más reciente se señala como «Última foto». Nada se borra.' },
+}
+
+export function FotosEquipo({ cliente, equipoId, variante = 'etiqueta', className = 'bloque fotos-equipo' }: {
+  cliente: SupabaseClient; equipoId: number; variante?: Variante; className?: string
+}) {
+  const textos = TEXTOS[variante]
   const [fotos, setFotos] = useState<FotoEquipo[] | null>(null)
   const [error, setError] = useState('')
   const [vista, setVista] = useState<Vista | null>(null)
@@ -39,15 +52,15 @@ export function FotosEquipo({ cliente, equipoId }: { cliente: SupabaseClient; eq
   const cerrar = () => { pedida.current++; setVista(null) }
 
   return (
-    <div className="bloque fotos-equipo">
-      <h2>Fotos de la etiqueta</h2>
+    <div className={className}>
+      <h2>{textos.titulo}</h2>
       {error && <p className="error" role="alert">{error}</p>}
       {fotos === null && !error ? <p className="suave">Cargando…</p> : fotos && fotos.length === 0 ? (
         <p className="suave">Sin fotos enviadas de este equipo.</p>
       ) : fotos && (
         <>
-          <p className="suave pequeno">Todavía no hay foto oficial: la más reciente se señala como «Última foto». Nada se borra.</p>
-          <ul className="lista-fotos-equipo" aria-label="Fotos de la etiqueta">
+          <p className="suave pequeno">{textos.nota}</p>
+          <ul className="lista-fotos-equipo" aria-label={textos.titulo}>
             {fotos.map((f, i) => {
               const v = vista?.id === f.id ? vista : null
               return (
@@ -60,7 +73,7 @@ export function FotosEquipo({ cliente, equipoId }: { cliente: SupabaseClient; eq
                   ) : (
                     <button type="button" className="secundario" onClick={() => void ver(f)}>Ver foto</button>
                   )}
-                  {v && <VistaFoto vista={v} fecha={fechaHora(f.creado_en)} alReintentar={() => void ver(f)} />}
+                  {v && <VistaFoto vista={v} nombre={textos.foto} fecha={fechaHora(f.creado_en)} alReintentar={() => void ver(f)} />}
                 </li>
               )
             })}
@@ -71,7 +84,7 @@ export function FotosEquipo({ cliente, equipoId }: { cliente: SupabaseClient; eq
   )
 }
 
-function VistaFoto({ vista, fecha, alReintentar }: { vista: Vista; fecha: string; alReintentar: () => void }) {
+function VistaFoto({ vista, nombre, fecha, alReintentar }: { vista: Vista; nombre: string; fecha: string; alReintentar: () => void }) {
   const [fallo, setFallo] = useState(false)
   useEffect(() => setFallo(false), [vista])
   if (vista.estado === 'preparando') return <p className="foto-equipo-vista suave" role="status">Preparando la foto…</p>
@@ -85,7 +98,7 @@ function VistaFoto({ vista, fecha, alReintentar }: { vista: Vista; fecha: string
   }
   return (
     <figure className="foto-equipo-vista">
-      <img src={vista.url} alt={`Foto de la etiqueta del ${fecha}`} onError={() => setFallo(true)} />
+      <img src={vista.url} alt={`${nombre} del ${fecha}`} onError={() => setFallo(true)} />
       <figcaption>
         <a href={vista.url} target="_blank" rel="noopener noreferrer">Abrir en otra pestaña</a>
         <span className="suave pequeno"> · el enlace caduca en 5 minutos</span>

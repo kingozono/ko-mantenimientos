@@ -218,3 +218,18 @@ describe('Mantenimiento en el centro · aspecto (repaso del móvil, 21/12/2026)'
     expect(await screen.findByRole('button', { name: 'Mantenimiento hecho' })).not.toHaveClass('secundario')
   })
 })
+
+// 21/12: en el centro, con el equipo delante, la foto de dónde está instalado y en qué estado.
+describe('Mantenimiento en el centro · foto del equipo (entorno y estado)', () => {
+  it('cada equipo identificado ofrece la foto y entra en la cola de fotos de su fila', async () => {
+    const almacen = montar(71)
+    const fila = await screen.findByRole('listitem', { name: 'Generador ficticio A · nº FIC-0003' })
+    expect(within(fila).getByText('Para ver dónde está instalado y en qué estado está.')).toBeInTheDocument()
+    const archivo = new File([new Uint8Array([0xff, 0xd8, 0xff, 0xd9])], 'equipo.jpg', { type: 'image/jpeg' })
+    await userEvent.upload(within(fila).getByLabelText('Foto del equipo (entorno y estado)'), archivo)
+    await userEvent.click(within(fila).getByRole('button', { name: 'Usar foto' }))
+    await waitFor(async () => expect((await almacen.todas()).filter((a) => a.operacion === 'foto_registrar').map((a) => a.args))
+      .toEqual([expect.objectContaining({ tabla: 'trabajo_equipos', registro_id: 3 })]))
+  })
+})
+

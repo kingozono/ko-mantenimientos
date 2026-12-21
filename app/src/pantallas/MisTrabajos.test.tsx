@@ -236,4 +236,20 @@ describe('Mis trabajos', () => {
     montar([], 'oficina')
     expect(await screen.findByRole('heading', { name: 'Solo para el técnico' })).toBeInTheDocument()
   })
+
+  // 21/12 (móvil del técnico): llegan al taller por mensajería del cliente los 2 equipos (sin identificar) de un
+  // trabajo de taller que nadie recogió. Antes solo salía «Ir a la ruta del día»; la ficha del trabajo es de oficina.
+  it('trabajo de taller con una fila de 2 sin identificar en el cliente: lo principal es «Ha llegado al taller: dar entrada»', async () => {
+    montar([
+      { id: 98, tipo: 'REPARACION', estado: 'ABIERTO', plan_id: '9001-03-01', centro_id: 1, tecnico_id: YO, donde_se_hace: 'TALLER' },
+    ], 'tecnico', {}, [eq(1, 98, 'EN_CLIENTE', { equipo_id: null, cantidad: 2, equipos: null })])
+    const t98 = await screen.findByRole('listitem', { name: 'Trabajo T-00098' })
+    expect(t98).toHaveTextContent('Si los 2 equipos ya han llegado al taller, falta darles entrada.')   // se ve plegada
+    await abrir('T-00098')
+    const llegado = within(t98).getByRole('link', { name: 'Ha llegado al taller: dar entrada' })
+    expect(llegado).toHaveAttribute('href', '/trabajos/98/recogida')
+    expect(llegado).toHaveClass('mt-accion')                                   // la acción principal, botón grande
+    expect(within(t98).getByRole('link', { name: 'Ir a la ruta del día' })).toHaveClass('mt-accion-otra')   // en segundo plano
+    expect(within(t98).getAllByRole('link').map((a) => a.getAttribute('href'))).toEqual(['/trabajos/98/recogida', '/ruta'])
+  })
 })

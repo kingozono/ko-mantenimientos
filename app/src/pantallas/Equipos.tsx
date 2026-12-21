@@ -393,9 +393,10 @@ export function Equipos({ cliente, perfil }: { cliente: SupabaseClient; perfil: 
           <>
             {/* 2.4 c): quien mira dónde están los equipos suele querer saber después qué vence. */}
             {esOficina(perfil.rol) && <p className="tablero-agenda"><Link className="enlace-ver" to="/vencimientos">Ver qué vence en Agenda Planes</Link></p>}
-            {/* 2.4 b): en el PC, «Dar entrada en el taller» en cada tarjeta de «Recogido, de camino». */}
+            {/* 2.4 b): «Dar entrada en el taller» en cada tarjeta de «Recogido, de camino». 21/12: también en el móvil (lo que llega
+                al taller se recibe con el móvil en la mano), y en «En el cliente» para lo que llega sin recogida. */}
             <TableroTaller filas={visibles} zona={zona} tecnico={tecnico} oficina={oficina} cliente={cliente} veTodasLasSalidas={!tecnico}
-              darEntrada={pc} />
+              darEntrada />
           </>
         )
         : pc ? (

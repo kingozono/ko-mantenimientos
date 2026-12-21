@@ -13,7 +13,7 @@ import { haceDeTecnico, useSesion } from '../lib/sesion'
 import { hoyEnEspana } from '../lib/salidas'
 import { CambiarEquipo } from '../componentes/CambiarEquipo'
 import { IntervencionEquipo } from '../componentes/ConfiguracionEquipo'
-import { FotosRegistro } from '../componentes/FotosRegistro'
+import { AYUDA_FOTO_EQUIPO, FotosRegistro, TEXTO_FOTO_EQUIPO } from '../componentes/FotosRegistro'
 import { FirmaCliente, TEXTO_RECOGIDA_MANTENIMIENTO, textoAcreditado, type LineaJustificante, type ResultadoFirma } from '../componentes/FirmaCliente'
 import { useFirmaDisponible } from '../lib/firmaDisponible'
 import { JustificantesTrabajo } from '../componentes/JustificantesTrabajo'
@@ -393,10 +393,9 @@ function PantallaRecogida({ cliente, trabajoId, usuarioId, soloRecibir = false }
                       : <span>{f.cantidad} sin identificar</span>}
                     <Insignia tono={TONO_SITUACION[f.situacion] ?? 'neutra'}>{TEXTO_SITUACION[f.situacion]}</Insignia>
                   </div>
-                  {!soloRecibir && (
-                    <FotosRegistro tabla="trabajo_equipos" registroId={f.id}
-                      descripcion={`Foto · ${f.equipo_id != null ? (f.modelo ?? 'Equipo') : `${f.cantidad} sin identificar`} · ${etiqueta}`} />
-                  )}
+                  {/* 21/12: también la oficina al dar entrada (fn_foto_permitida deja a la oficina en cualquier fila de trabajo_equipos). */}
+                  <FotosRegistro tabla="trabajo_equipos" registroId={f.id} texto={TEXTO_FOTO_EQUIPO} ayuda={AYUDA_FOTO_EQUIPO}
+                    descripcion={`Foto · ${f.equipo_id != null ? (f.modelo ?? 'Equipo') : `${f.cantidad} sin identificar`} · ${etiqueta}`} />
                   {f.retirado_equipo_id != null && (
                     <p className="pequeno" data-testid="equipo-retirado">
                       Intercambiado: retirado {texto(f.retirado_modelo ?? null, f.retirado_numero_serie ?? null)}, que va al almacén.

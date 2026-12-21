@@ -67,3 +67,6 @@
   .ficha-equipo-acciones > * { flex: 1 1 100%; }
   .baja-equipo-botones button { flex: 1 1 100%; }
 }
+
+/* 21/12: sección «Fotos» de la ficha (etiqueta, entorno y estado), con el lector de Datos → Equipos. */
+.ficha-equipo-fotos .fotos-equipo > .suave { margin-bottom: var(--esp-2); }

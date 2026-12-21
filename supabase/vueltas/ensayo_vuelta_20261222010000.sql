@@ -11,7 +11,7 @@ insert into public.usuarios (id, nombre, rol, activo) values ('00000000-0000-000
 insert into public.clientes (codigo_erp, nombre) values ('9001', 'Cliente ficticio');
 insert into public.centros (cliente_id, numero, nombre) select id, '97', 'Centro ficticio 97' from public.clientes where codigo_erp = '9001';
 insert into public.equipos (centro_id, modelo, numero_serie)
-  select c.id, 'Modelo ficticio 97', 'ENS-97-' || n from public.centros c, generate_series(1, 4) n where c.numero = '97';
+  select c.id, 'Modelo ficticio 97', 'ENS-97-' || n from public.centros c, generate_series(1, 6) n where c.numero = '97';
 create temp table t (n text primary key, v bigint);
 create function pg_temp.eq(n int) returns bigint language sql as $$ select id from public.equipos where numero_serie = 'ENS-97-' || n $$;
 create function pg_temp.c(n int) returns uuid language sql as $$ select ('00000000-0000-0000-0e97-' || lpad(n::text, 12, '0'))::uuid $$;
@@ -19,7 +19,7 @@ create function pg_temp.ce() returns bigint language sql as $$ select id from pu
 create function pg_temp.fila(p_t bigint, p_e bigint) returns bigint language sql as
   $$ select id from public.trabajo_equipos where trabajo_id = p_t and equipo_id = p_e and not anulado $$;
 create function pg_temp.op(p_base int, p_eq int) returns void language plpgsql as $$
-declare r bigint; m bigint;
+declare r bigint; m bigint; b bigint;
 begin
   -- Operar con la 010000 aplicada: REP, recepción, MTP enlazado (traslado), cierre «Pasa a otro trabajo» y MTP completo.
   r := public.fn_trabajo_abrir(pg_temp.c(p_base), null, 'REP', 'IDENTIFICADOS', null, null, array[pg_temp.eq(p_eq)],
@@ -29,7 +29,13 @@ begin
                                '00000000-0000-0000-0000-0000000e9801', 'OFICINA', pg_temp.ce(), r);
   perform public.fn_trabajo_cerrar(pg_temp.c(p_base + 3), r, null, '00000000-0000-0000-0000-0000000e9801');
   perform public.fn_trabajo_equipo_terminar(pg_temp.c(p_base + 4), pg_temp.fila(m, pg_temp.eq(p_eq)), current_date, null, '00000000-0000-0000-0000-0000000e9801');
-  insert into t values ('rep' || p_base, r), ('mtp' || p_base, m);
+  -- Decisión 4: una REP cuyo equipo se da de baja en el taller sin reparar (reciclaje con la nota del cliente) y se cierra.
+  b := public.fn_trabajo_abrir(pg_temp.c(p_base + 10), null, 'REP', 'IDENTIFICADOS', null, null, array[pg_temp.eq(p_eq + 1)],
+                               '00000000-0000-0000-0000-0000000e9801', 'OFICINA', pg_temp.ce());
+  perform public.fn_trabajo_recibir(pg_temp.c(p_base + 11), pg_temp.fila(b, pg_temp.eq(p_eq + 1)), null, 'CLIENTE_EN_PERSONA', null, '00000000-0000-0000-0000-0000000e9801');
+  perform public.fn_equipo_baja(pg_temp.c(p_base + 12), pg_temp.eq(p_eq + 1), 'RECICLAJE', 'El cliente acepta (ensayo)', '00000000-0000-0000-0000-0000000e9801');
+  perform public.fn_trabajo_cerrar(pg_temp.c(p_base + 13), b, null, '00000000-0000-0000-0000-0000000e9801');
+  insert into t values ('rep' || p_base, r), ('mtp' || p_base, m), ('baja' || p_base, b);
 end $$;
 
 -- 1. Operar con la migración aplicada.
@@ -37,6 +43,7 @@ select pg_temp.op(100, 1);
 do $$ begin
   assert (select resuelto from public.trabajo_terminados where trabajo_id = (select v from t where n = 'rep100')) = 'PASA_A_OTRO', 'cierre PASA_A_OTRO';
   assert (select situacion from public.trabajo_equipos where id = pg_temp.fila((select v from t where n = 'mtp100'), pg_temp.eq(1))) = 'TERMINADO', 'MTP terminado';
+  assert (select estado from public.trabajos where id = (select v from t where n = 'baja100')) = 'CERRADO', 'REP de la baja cerrada';
 end $$;
 
 -- 2. Revertir (no hay trabajos abiertos con equipos trasladados: la REP está cerrada).
@@ -53,21 +60,21 @@ end $$;
 select public.fn_trabajo_registrar_resultado(pg_temp.c(200), (select v from t where n = 'mtp100'), current_date, null, null, null, '00000000-0000-0000-0000-0000000e9801');
 select public.fn_trabajo_entregar(pg_temp.c(201), (select v from t where n = 'mtp100'), current_date, null, '00000000-0000-0000-0000-0000000e9801');
 select public.fn_trabajo_cerrar(pg_temp.c(202), (select v from t where n = 'mtp100'), null, '00000000-0000-0000-0000-0000000e9801');
-insert into t select 'a', public.fn_trabajo_abrir(pg_temp.c(203), null, 'REP', 'IDENTIFICADOS', null, null, array[pg_temp.eq(2)], '00000000-0000-0000-0000-0000000e9801', 'OFICINA', pg_temp.ce());
-insert into t select 'b', public.fn_trabajo_abrir(pg_temp.c(204), null, 'REP', 'IDENTIFICADOS', null, null, array[pg_temp.eq(2)], '00000000-0000-0000-0000-0000000e9801', 'OFICINA', pg_temp.ce());
-select public.fn_trabajo_recibir(pg_temp.c(205), pg_temp.fila((select v from t where n = 'a'), pg_temp.eq(2)), null, 'OTRO', 'ensayo', '00000000-0000-0000-0000-0000000e9801');
-select public.fn_trabajo_recibir(pg_temp.c(206), pg_temp.fila((select v from t where n = 'b'), pg_temp.eq(2)), null, 'OTRO', 'ensayo', '00000000-0000-0000-0000-0000000e9801');
+insert into t select 'a', public.fn_trabajo_abrir(pg_temp.c(203), null, 'REP', 'IDENTIFICADOS', null, null, array[pg_temp.eq(3)], '00000000-0000-0000-0000-0000000e9801', 'OFICINA', pg_temp.ce());
+insert into t select 'b', public.fn_trabajo_abrir(pg_temp.c(204), null, 'REP', 'IDENTIFICADOS', null, null, array[pg_temp.eq(3)], '00000000-0000-0000-0000-0000000e9801', 'OFICINA', pg_temp.ce());
+select public.fn_trabajo_recibir(pg_temp.c(205), pg_temp.fila((select v from t where n = 'a'), pg_temp.eq(3)), null, 'OTRO', 'ensayo', '00000000-0000-0000-0000-0000000e9801');
+select public.fn_trabajo_recibir(pg_temp.c(206), pg_temp.fila((select v from t where n = 'b'), pg_temp.eq(3)), null, 'OTRO', 'ensayo', '00000000-0000-0000-0000-0000000e9801');
 
 -- 4. Reaplicar encima (columnas y restricciones ya existen) y operar otra vez.
 \i supabase/migrations/20261222010000_custodia_traslado.sql
-select pg_temp.op(300, 3);
+select pg_temp.op(300, 5);
 do $$ begin
   assert (select resuelto from public.trabajo_terminados where trabajo_id = (select v from t where n = 'rep300')) = 'PASA_A_OTRO', 'cierre PASA_A_OTRO tras reaplicar';
   -- Lo duplicado de antes no bloquea operar en una de sus filas…
-  perform public.fn_trabajo_equipo_terminar(pg_temp.c(351), pg_temp.fila((select v from t where n = 'b'), pg_temp.eq(2)), current_date, null, '00000000-0000-0000-0000-0000000e9801');
+  perform public.fn_trabajo_equipo_terminar(pg_temp.c(351), pg_temp.fila((select v from t where n = 'b'), pg_temp.eq(3)), current_date, null, '00000000-0000-0000-0000-0000000e9801');
   -- …y la guarda vuelve a impedir un tercer trabajo con el equipo en el taller.
   begin
-    perform public.fn_trabajo_abrir(pg_temp.c(352), null, 'REP', 'IDENTIFICADOS', null, null, array[pg_temp.eq(2)], '00000000-0000-0000-0000-0000000e9801', 'OFICINA', pg_temp.ce());
+    perform public.fn_trabajo_abrir(pg_temp.c(352), null, 'REP', 'IDENTIFICADOS', null, null, array[pg_temp.eq(3)], '00000000-0000-0000-0000-0000000e9801', 'OFICINA', pg_temp.ce());
     raise exception 'la guarda no actuó';
   exception when others then
     assert sqlerrm like 'El equipo está en el taller por el trabajo T-%', 'guarda tras reaplicar: ' || sqlerrm;
@@ -93,6 +100,7 @@ select public.fn_trabajo_cerrar(pg_temp.c(403), (select v from t where n = 'r4')
 do $$ begin
   assert not exists (select 1 from pg_trigger where tgname = 'trabajo_equipos_guarda_custodia'), 'segunda vuelta';
   assert (select count(*) from public.trabajo_equipos where situacion = 'TRASLADADO') = 3, 'tres orígenes trasladados conservados';
+  assert (select count(*) from public.equipos where numero_serie like 'ENS-97-%' and not activo and baja_motivo = 'RECICLAJE') = 2, 'bajas conservadas';
 end $$;
 select 'ENSAYO OK' as resultado;
 rollback;

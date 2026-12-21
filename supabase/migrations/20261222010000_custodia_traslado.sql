@@ -1,5 +1,6 @@
 -- SAT-KO · Encargo 2A «custodia completa», parte 1: traslado de un equipo entre trabajos (REP → MTP), guarda contra el
--- mismo equipo en dos trabajos y cierre de la reparación «Pasa a otro trabajo» (decisiones de administración del 21/12/2026).
+-- mismo equipo en dos trabajos, cierre de la reparación «Pasa a otro trabajo» y baja en el taller sin reparar
+-- (decisiones 1 a 4 de administración del 21/12/2026).
 --
 -- Decisiones (21/12, aprobadas):
 --   1. Traslado REP→MTP: solo desde un trabajo de origen ABIERTO; atómico, idempotente (clave de operación), copia
@@ -9,6 +10,8 @@
 --      (el mensaje dice en qué trabajo está y que se traslade desde allí).
 --   3. La reparación cuyo equipo pasa sin reparar al mantenimiento se cierra como «Pasa a otro trabajo», sin reparar, con
 --      enlace al trabajo destino; no genera servicio REPARACION/REALIZADO falso ni pedido de reparación.
+--   4. Baja de un equipo en el taller sin reparar: solo con el motivo Reciclaje / achatarrado (catálogo de #576) y una nota
+--      de que el cliente lo acepta; en otro caso, bloquea.
 --
 -- Qué añade o cambia:
 --   · Situación nueva TRASLADADO en trabajo_equipos («Pasó a otro trabajo»): la fila de origen deja de estar bajo custodia de
@@ -34,15 +37,23 @@
 --     custodia de OTRO trabajo abierto se rechaza. Con un origen CERRADO se sigue admitiendo el enlace (como hasta ahora),
 --     sin traslado.
 --   · fn_equipos_ubicacion: sin las filas TRASLADADO y sin la regla de la última entrega de otro trabajo (decisión 1).
---   · v_trabajos_progreso: lo trasladado no cuenta como pendiente de entregar; lo trasladado sin terminar sale del alcance
---     efectivo (completo y pendientes); columnas nuevas al final: `trasladados` y `pasa_a_otro_trabajo`. Un trabajo cuyos
---     equipos pasaron TODOS a otro trabajo sin terminar se puede cerrar sin servicio REALIZADO.
---   · fn_trabajo_cerrar: en ese caso cierra como «Pasa a otro trabajo» (trabajo_terminados.resuelto = 'PASA_A_OTRO', el
---     mismo valor que ya usan INC, DIA y REM) y el evento guarda los trabajos destino.
---   · fn_trabajo_registrar_resultado: rechaza registrar resultado en un trabajo que pasó entero a otro (no hay servicio
---     falso).
---   · fn_pedidos_contenido: un trabajo que pasó entero a otro sin reparar no lleva pedido.
+--   · v_trabajos_progreso: lo trasladado y lo dado de baja sin reparar no cuentan como pendientes de entregar; lo trasladado
+--     sin terminar y lo dado de baja sin reparar salen del alcance efectivo (completo y pendientes). Columnas nuevas al
+--     final: `trasladados`, `pasa_a_otro_trabajo`, `bajas_sin_reparar` y `cerrable_sin_resultado`. Un trabajo en el que no
+--     queda nada (todos sus equipos pasaron a otro trabajo sin terminar o se dieron de baja sin reparar) se puede cerrar sin
+--     servicio REALIZADO. (Las filas de equipos de baja solo se ven así con un perfil que lee esos equipos; el cierre es de
+--     oficina y administración, que los leen todos.)
+--   · fn_trabajo_cerrar: en ese caso cierra sin servicio; si algún equipo pasó a otro trabajo, como «Pasa a otro trabajo»
+--     (trabajo_terminados.resuelto = 'PASA_A_OTRO', el mismo valor que ya usan INC, DIA y REM) y el evento guarda los
+--     trabajos destino; si no, el evento dice BAJA_SIN_REPARAR.
+--   · fn_trabajo_registrar_resultado: rechaza registrar resultado en esos trabajos (no hay servicio falso).
+--   · fn_pedidos_contenido: esos trabajos no llevan pedido.
 --   · fn_equipo_baja_bloqueos (#576): una fila TRASLADADO no bloquea la baja (la del destino sí).
+--   · fn_equipo_baja_en_taller (interna), fn_equipo_baja y fn_equipo_baja_comprobar (#576): decisión 4. La comprobación
+--     separa lo que está en el taller sin reparar («taller_sin_reparar») de los bloqueos, así que la pantalla de #576 no lo
+--     bloquea y la base exige el motivo y la nota (el error se ve en la pantalla).
+--     Hueco: en una INC, DIA o REM (se terminan con fn_trabajo_terminar, de #576) un equipo dado de baja así sigue contando
+--     como «por entregar»; no se toca fn_trabajo_terminar para no chocar con #576.
 --
 -- Cola del móvil: no hay operación nueva de la cola. Lo que ya esté en vuelo sobre una fila de origen trasladada se rechaza
 -- (P0001) y la app lo muestra como rechazo; la app de hoy no envía `trabajo_origen_id` (abre sin enlace), así que no
@@ -565,7 +576,7 @@ end;
 $function$;
 
 -- ---------------------------------------------------------------------------
--- 7. v_trabajos_progreso: lo trasladado (mismas columnas y dos nuevas al final)
+-- 7. v_trabajos_progreso: lo trasladado y lo dado de baja sin reparar (mismas columnas y cuatro nuevas al final)
 -- ---------------------------------------------------------------------------
 CREATE OR REPLACE VIEW public.v_trabajos_progreso AS
 WITH alcance AS (
@@ -574,26 +585,39 @@ WITH alcance AS (
             a.cantidad
            FROM public.trabajo_alcance a
           ORDER BY a.trabajo_id, a.id DESC
-        ), equipos AS (
-         SELECT te.trabajo_id,
-            -- 2A: el equipo que pasó a otro trabajo YA terminado cuenta como terminado aquí (se hizo este trabajo).
-            sum(te.cantidad) FILTER (WHERE (te.situacion = ANY (ARRAY['TERMINADO'::text, 'ENTREGADO'::text]))
-                                        OR (te.situacion = 'TRASLADADO'::text AND te.terminado_en IS NOT NULL)) AS terminados,
-            sum(te.cantidad) FILTER (WHERE (te.situacion = 'ENTREGADO'::text)) AS entregados,
-            sum(te.cantidad) FILTER (WHERE (te.situacion = 'TERMINADO'::text)) AS pendientes_entrega,
-            sum(te.cantidad) FILTER (WHERE (te.equipo_id IS NULL)) AS sin_identificar,
-            sum(te.cantidad) FILTER (WHERE (te.equipo_id IS NOT NULL)) AS identificados,
-            -- 2A: lo trasladado no está por entregar en este trabajo (se entrega desde el destino).
-            sum(te.cantidad) FILTER (WHERE ((te.situacion <> ALL (ARRAY['ENTREGADO'::text, 'TRASLADADO'::text])) AND ((tw.donde_se_hace = 'TALLER'::text) OR (te.situacion = ANY (ARRAY['RECOGIDO'::text, 'EN_TALLER'::text])) OR (te.recibido_en IS NOT NULL)))) AS por_entregar,
-            max(te.terminado_en) AS fecha_ultimo_terminado,
-            sum(te.cantidad) FILTER (WHERE (te.situacion = 'TRASLADADO'::text)) AS trasladados,
-            -- Pasó a otro trabajo SIN terminar: sale del alcance efectivo de este.
-            sum(te.cantidad) FILTER (WHERE (te.situacion = 'TRASLADADO'::text AND te.terminado_en IS NULL)) AS trasladados_sin_terminar,
-            sum(te.cantidad) FILTER (WHERE (te.situacion <> 'TRASLADADO'::text OR te.terminado_en IS NOT NULL)) AS no_trasladados_sin_terminar
-           FROM (public.trabajo_equipos te
+        ), filas AS (
+         SELECT te.trabajo_id, te.cantidad, te.situacion, te.equipo_id, te.terminado_en, te.recibido_en, tw.donde_se_hace,
+            -- 2A: pasó a otro trabajo SIN terminarse aquí (sale del alcance efectivo de este trabajo).
+            (te.situacion = 'TRASLADADO'::text AND te.terminado_en IS NULL) AS trasladado_sin_terminar,
+            -- 2A (decisión 4): equipo bajo nuestra custodia sin reparar, dado de baja por reciclaje con el visto bueno del
+            -- cliente (fn_equipo_baja): resuelto, no se entrega ni se repara.
+            (te.situacion = ANY (ARRAY['RECOGIDO'::text, 'EN_TALLER'::text, 'PARCIAL'::text])
+             -- (mismo criterio que fn_te_custodia, escrito aquí: la vista es security_invoker y la función es interna)
+             AND (te.situacion = ANY (ARRAY['RECOGIDO'::text, 'EN_TALLER'::text]) OR tw.donde_se_hace = 'TALLER'::text OR te.recibido_en IS NOT NULL)
+             AND eq.activo IS FALSE AND eq.baja_motivo = 'RECICLAJE'::text) AS baja_sin_reparar
+           FROM ((public.trabajo_equipos te
              JOIN public.trabajos tw ON ((tw.id = te.trabajo_id)))
+             LEFT JOIN public.equipos eq ON ((eq.id = te.equipo_id)))
           WHERE (NOT te.anulado)
-          GROUP BY te.trabajo_id
+        ), equipos AS (
+         SELECT f.trabajo_id,
+            -- 2A: el equipo que pasó a otro trabajo YA terminado cuenta como terminado aquí (se hizo este trabajo).
+            sum(f.cantidad) FILTER (WHERE (f.situacion = ANY (ARRAY['TERMINADO'::text, 'ENTREGADO'::text]))
+                                       OR (f.situacion = 'TRASLADADO'::text AND f.terminado_en IS NOT NULL)) AS terminados,
+            sum(f.cantidad) FILTER (WHERE (f.situacion = 'ENTREGADO'::text)) AS entregados,
+            sum(f.cantidad) FILTER (WHERE (f.situacion = 'TERMINADO'::text)) AS pendientes_entrega,
+            sum(f.cantidad) FILTER (WHERE (f.equipo_id IS NULL)) AS sin_identificar,
+            sum(f.cantidad) FILTER (WHERE (f.equipo_id IS NOT NULL)) AS identificados,
+            -- 2A: ni lo trasladado (se entrega desde el destino) ni lo dado de baja sin reparar está por entregar aquí.
+            sum(f.cantidad) FILTER (WHERE ((f.situacion <> ALL (ARRAY['ENTREGADO'::text, 'TRASLADADO'::text])) AND (NOT f.baja_sin_reparar)
+                                          AND ((f.donde_se_hace = 'TALLER'::text) OR (f.situacion = ANY (ARRAY['RECOGIDO'::text, 'EN_TALLER'::text])) OR (f.recibido_en IS NOT NULL)))) AS por_entregar,
+            max(f.terminado_en) AS fecha_ultimo_terminado,
+            sum(f.cantidad) FILTER (WHERE (f.situacion = 'TRASLADADO'::text)) AS trasladados,
+            sum(f.cantidad) FILTER (WHERE f.trasladado_sin_terminar) AS trasladados_sin_terminar,
+            sum(f.cantidad) FILTER (WHERE f.baja_sin_reparar) AS bajas_sin_reparar,
+            sum(f.cantidad) FILTER (WHERE (NOT f.trasladado_sin_terminar) AND (NOT f.baja_sin_reparar)) AS resto
+           FROM filas f
+          GROUP BY f.trabajo_id
         )
  SELECT t.id AS trabajo_id,
     t.plan_id,
@@ -604,27 +628,30 @@ WITH alcance AS (
     (COALESCE(e.identificados, (0)::bigint))::integer AS identificados,
     (COALESCE(e.sin_identificar, (0)::bigint))::integer AS sin_identificar,
     (COALESCE(e.terminados, (0)::bigint))::integer AS terminados,
-    (GREATEST(((COALESCE(al.cantidad, 0) - COALESCE(e.trasladados_sin_terminar, (0)::bigint)) - COALESCE(e.terminados, (0)::bigint)), (0)::bigint))::integer AS pendientes,
+    (GREATEST(((COALESCE(al.cantidad, 0) - q.fuera) - COALESCE(e.terminados, (0)::bigint)), (0)::bigint))::integer AS pendientes,
     (COALESCE(e.pendientes_entrega, (0)::bigint))::integer AS pendientes_entrega,
     (COALESCE(e.entregados, (0)::bigint))::integer AS entregados,
-    ((al.cantidad IS NOT NULL) AND ((al.cantidad - COALESCE(e.trasladados_sin_terminar, (0)::bigint)) > 0)
-      AND (COALESCE(e.terminados, (0)::bigint) >= (al.cantidad - COALESCE(e.trasladados_sin_terminar, (0)::bigint)))) AS completo,
+    ((al.cantidad IS NOT NULL) AND ((al.cantidad - q.fuera) > 0) AND (COALESCE(e.terminados, (0)::bigint) >= (al.cantidad - q.fuera))) AS completo,
     e.fecha_ultimo_terminado,
     (cierre.motivo IS NULL) AS se_puede_cerrar,
     cierre.motivo AS motivo_no_cerrable,
     (COALESCE(e.trasladados, (0)::bigint))::integer AS trasladados,
-    pasa.todo AS pasa_a_otro_trabajo
+    (q.sin_resultado AND (COALESCE(e.trasladados_sin_terminar, (0)::bigint) > 0)) AS pasa_a_otro_trabajo,
+    (COALESCE(e.bajas_sin_reparar, (0)::bigint))::integer AS bajas_sin_reparar,
+    q.sin_resultado AS cerrable_sin_resultado
    FROM (((public.trabajos t
      LEFT JOIN alcance al ON ((al.trabajo_id = t.id)))
      LEFT JOIN equipos e ON ((e.trabajo_id = t.id)))
-     -- 2A (decisión 3): todos sus equipos pasaron a otro trabajo sin terminarse aquí.
-     CROSS JOIN LATERAL ( SELECT ((COALESCE(e.trasladados_sin_terminar, (0)::bigint) > 0)
-                                  AND (COALESCE(e.no_trasladados_sin_terminar, (0)::bigint) = 0)) AS todo) pasa
+     -- fuera: lo que sale del alcance efectivo. sin_resultado (decisiones 3 y 4): TODOS sus equipos pasaron a otro trabajo
+     -- sin terminarse aquí o se dieron de baja sin reparar: no queda nada que hacer ni que facturar en este trabajo.
+     CROSS JOIN LATERAL ( SELECT (COALESCE(e.trasladados_sin_terminar, (0)::bigint) + COALESCE(e.bajas_sin_reparar, (0)::bigint)) AS fuera,
+                                 (((COALESCE(e.trasladados_sin_terminar, (0)::bigint) + COALESCE(e.bajas_sin_reparar, (0)::bigint)) > 0)
+                                  AND (COALESCE(e.resto, (0)::bigint) = 0)) AS sin_resultado) q
      CROSS JOIN LATERAL ( SELECT
                 CASE
                     WHEN ((auth.uid() IS NOT NULL) AND (NOT public.fn_es_oficina())) THEN 'Solo oficina y administración cierran trabajos'::text
                     WHEN (t.estado <> 'ABIERTO'::text) THEN 'El trabajo ya está cerrado'::text
-                    WHEN ((NOT pasa.todo) AND (NOT (EXISTS ( SELECT 1
+                    WHEN ((NOT q.sin_resultado) AND (NOT (EXISTS ( SELECT 1
                        FROM public.servicios s
                       WHERE ((s.trabajo_id = t.id) AND (s.resultado = 'REALIZADO'::text) AND (NOT s.anulado)))))) THEN 'Falta registrar el resultado REALIZADO'::text
                     WHEN (COALESCE(e.por_entregar, (0)::bigint) > 0) THEN format('Quedan %s equipos por entregar'::text, e.por_entregar)
@@ -647,9 +674,11 @@ declare
   v_previo text;
   v_motivo text;
   v_huella text := md5(jsonb_build_array('trabajo_cerrar', p_trabajo_id, p_notas)::text);
-  -- 2A (decisión 3)
+  -- 2A (decisiones 3 y 4)
   v_pasa    boolean;
+  v_trasl   boolean;
   v_destinos jsonb;
+  v_bajas   jsonb;
 begin
   select * into v_quien from public.fn_autor_rol(p_autor);
   if v_quien.rol is null or v_quien.rol not in ('oficina', 'administracion') then
@@ -674,20 +703,28 @@ begin
     raise exception '%', v_motivo;
   end if;
 
-  -- 2A (decisión 3): todos sus equipos pasaron a otro trabajo sin terminarse aquí y no hay servicio REALIZADO: se cierra
-  -- como «Pasa a otro trabajo» (el mismo valor que INC, DIA y REM), sin servicio y con los trabajos destino en el evento.
-  select p.pasa_a_otro_trabajo
-         and not exists (select 1 from public.servicios s where s.trabajo_id = p_trabajo_id and s.resultado = 'REALIZADO' and not s.anulado)
-    into v_pasa
+  -- 2A (decisiones 3 y 4): no queda nada que hacer aquí (todos sus equipos pasaron a otro trabajo sin terminarse o se
+  -- dieron de baja sin reparar) y no hay servicio REALIZADO: se cierra sin servicio. Si alguno pasó a otro trabajo, como
+  -- «Pasa a otro trabajo» (trabajo_terminados.resuelto = 'PASA_A_OTRO', el mismo valor que INC, DIA y REM), con los
+  -- trabajos destino en el evento; si no, como «Dado de baja sin reparar» (solo en el evento).
+  select p.cerrable_sin_resultado, p.pasa_a_otro_trabajo into v_pasa, v_trasl
   from public.v_trabajos_progreso p where p.trabajo_id = p_trabajo_id;
+  v_pasa := coalesce(v_pasa, false)
+            and not exists (select 1 from public.servicios s where s.trabajo_id = p_trabajo_id and s.resultado = 'REALIZADO' and not s.anulado);
   if v_pasa then
     select coalesce(jsonb_agg(distinct d.trabajo_id order by d.trabajo_id), '[]') into v_destinos
       from public.trabajo_equipos o join public.trabajo_equipos d on d.id = o.trasladado_a
      where o.trabajo_id = p_trabajo_id and not o.anulado and o.situacion = 'TRASLADADO';
-    insert into public.trabajo_terminados as x (trabajo_id, nota, resuelto, creado_por)
-    values (p_trabajo_id, nullif(btrim(coalesce(p_notas, '')), ''), 'PASA_A_OTRO', v_quien.autor)
-    on conflict (trabajo_id) do update
-      set resuelto = 'PASA_A_OTRO', nota = coalesce(excluded.nota, x.nota), actualizado_en = now();
+    select coalesce(jsonb_agg(distinct te.equipo_id order by te.equipo_id), '[]') into v_bajas
+      from public.trabajo_equipos te join public.equipos e on e.id = te.equipo_id
+     where te.trabajo_id = p_trabajo_id and not te.anulado and te.situacion in ('RECOGIDO', 'EN_TALLER', 'PARCIAL')
+       and not e.activo and e.baja_motivo = 'RECICLAJE';
+    if v_trasl then
+      insert into public.trabajo_terminados as x (trabajo_id, nota, resuelto, creado_por)
+      values (p_trabajo_id, nullif(btrim(coalesce(p_notas, '')), ''), 'PASA_A_OTRO', v_quien.autor)
+      on conflict (trabajo_id) do update
+        set resuelto = 'PASA_A_OTRO', nota = coalesce(excluded.nota, x.nota), actualizado_en = now();
+    end if;
   end if;
 
   update public.trabajos
@@ -697,7 +734,8 @@ begin
   perform public.fn_evento_registrar(
     p_clave, 'trabajo_cerrar', 'trabajos', p_trabajo_id::text,
     jsonb_build_object('notas', p_notas, 'peticion', v_huella)
-      || case when v_pasa then jsonb_build_object('resultado', 'PASA_A_OTRO_TRABAJO', 'trabajos_destino', v_destinos)
+      || case when v_pasa then jsonb_build_object('resultado', case when v_trasl then 'PASA_A_OTRO_TRABAJO' else 'BAJA_SIN_REPARAR' end,
+                                                  'trabajos_destino', v_destinos, 'equipos_dados_de_baja', v_bajas)
               else '{}'::jsonb end,
     p_origen, v_quien.autor);
   return p_trabajo_id;
@@ -736,10 +774,10 @@ begin
   v_tipo_serv := case v_trabajo.tipo when 'MTP' then 'MANTENIMIENTO' else v_trabajo.tipo end;
 
   select * into v_prog from public.v_trabajos_progreso vp where vp.trabajo_id = p_trabajo_id;
-  -- 2A (decisión 3): si todos sus equipos pasaron a otro trabajo sin terminarse aquí, no hay resultado que registrar (ni un
-  -- servicio REALIZADO o PARCIAL falso): se cierra como «Pasa a otro trabajo».
-  if v_prog.pasa_a_otro_trabajo then
-    raise exception 'Todos los equipos de este trabajo pasaron a otro trabajo sin terminarse aquí: se cierra como «Pasa a otro trabajo», sin resultado';
+  -- 2A (decisiones 3 y 4): si todos sus equipos pasaron a otro trabajo sin terminarse aquí (o se dieron de baja sin
+  -- reparar), no hay resultado que registrar (ni un servicio REALIZADO o PARCIAL falso): se cierra sin resultado.
+  if v_prog.cerrable_sin_resultado then
+    raise exception 'No queda nada que reparar ni mantener en este trabajo (sus equipos pasaron a otro trabajo o se dieron de baja sin reparar): se cierra sin resultado';
   end if;
 
   if v_prog.alcance_vigente is null then
@@ -841,14 +879,14 @@ begin
   if found then
     raise exception 'El trabajo % no lleva pedido: solo mantenimiento, reparación, instalación, desinstalación, presupuesto aceptado y asistencia remota con cargo', v_id;
   end if;
-  -- 2A (decisión 3): un trabajo cuyos equipos pasaron todos a otro trabajo sin repararse aquí no lleva pedido (no hay
-  -- reparación que facturar; lo que se haga, se pide desde el trabajo destino).
+  -- 2A (decisiones 3 y 4): un trabajo cuyos equipos pasaron todos a otro trabajo sin repararse aquí (o se dieron de baja
+  -- sin reparar) no lleva pedido: no hay reparación que facturar; lo que se haga, se pide desde el trabajo destino.
   select p.trabajo_id into v_id from public.v_trabajos_progreso p
-   where p.trabajo_id = any (v_ids) and p.pasa_a_otro_trabajo
+   where p.trabajo_id = any (v_ids) and p.cerrable_sin_resultado
      and not exists (select 1 from public.servicios s where s.trabajo_id = p.trabajo_id and s.resultado = 'REALIZADO' and not s.anulado)
    limit 1;
   if found then
-    raise exception 'El trabajo % pasó entero a otro trabajo sin repararse: no lleva pedido', v_id;
+    raise exception 'El trabajo % se cierra sin reparar nada (sus equipos pasaron a otro trabajo o se dieron de baja): no lleva pedido', v_id;
   end if;
   select w.id into v_id from public.trabajos w left join public.planes pl on pl.id = w.plan_id
    where w.id = any (v_ids) and coalesce(pl.centro_id, w.centro_id) is null limit 1;
@@ -1003,3 +1041,131 @@ AS $function$
     and not (tt.codigo is not distinct from 'DES' and te.situacion in ('RECOGIDO', 'EN_TALLER', 'PARCIAL', 'TERMINADO'))
   order by t.id;
 $function$;
+
+
+-- ---------------------------------------------------------------------------
+-- 12. Baja de un equipo en el taller sin reparar (decisión 4): solo por reciclaje y con la nota del cliente.
+--     fn_equipo_baja_en_taller (interna) y fn_equipo_baja / fn_equipo_baja_comprobar de #576 + lo marcado «2A».
+-- ---------------------------------------------------------------------------
+create or replace function public.fn_equipo_baja_en_taller(p_equipo_id bigint)
+returns jsonb
+language sql
+stable
+set search_path = ''
+as $$
+  select coalesce(jsonb_agg(jsonb_build_object('trabajo_id', t.id, 'tipo', t.tipo, 'codigo_tipo', tt.codigo, 'situacion', te.situacion)
+                            order by t.id), '[]'::jsonb)
+  from public.trabajo_equipos te
+  join public.trabajos t on t.id = te.trabajo_id
+  left join public.trabajo_tipos tt on tt.tipo_valor = t.tipo
+  where te.equipo_id = p_equipo_id and not te.anulado and t.estado = 'ABIERTO'
+    and tt.codigo is distinct from 'DES'
+    and te.situacion in ('RECOGIDO', 'EN_TALLER', 'PARCIAL')
+    and public.fn_te_custodia(te.situacion, t.donde_se_hace, te.recibido_en)
+$$;
+revoke all on function public.fn_equipo_baja_en_taller(bigint) from public, anon, authenticated;
+
+CREATE OR REPLACE FUNCTION public.fn_equipo_baja(p_clave uuid, p_equipo_id bigint, p_motivo text, p_nota text DEFAULT NULL::text, p_autor uuid DEFAULT NULL::uuid, p_origen text DEFAULT 'OFICINA'::text)
+ RETURNS bigint
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO ''
+AS $function$
+declare
+  v_prev text; v_quien record; e public.equipos; m public.motivos_baja_equipo; b record;
+  v_nota text := nullif(btrim(coalesce(p_nota, '')), '');
+  v_hoy date := (now() at time zone 'Europe/Madrid')::date;
+  v_planes jsonb; v_completa boolean;
+  v_taller jsonb;   -- 2A (decisión 4)
+  v_huella text := md5(jsonb_build_array('equipo_baja', p_equipo_id, p_motivo, nullif(btrim(coalesce(p_nota, '')), ''))::text);
+begin
+  v_prev := public.fn_dato_reintento(p_clave, 'equipo_baja', v_huella);
+  if v_prev is not null then return v_prev::bigint; end if;
+  select * into v_quien from public.fn_autor_rol(p_autor);
+  if v_quien.rol is null or v_quien.rol not in ('administracion', 'oficina') then
+    raise exception 'Solo oficina y administración dan de baja un equipo';
+  end if;
+  select * into m from public.motivos_baja_equipo where codigo = p_motivo and activo;
+  if not found then raise exception 'Elige el motivo de la baja'; end if;
+  if m.exige_nota and v_nota is null then
+    raise exception 'Con el motivo «%» hay que escribir una nota', m.nombre;
+  end if;
+  select * into e from public.equipos where id = p_equipo_id for update;
+  if not found then raise exception 'El equipo no existe'; end if;
+
+  v_completa := not e.activo;
+  if v_completa and e.baja_motivo is not null then
+    raise exception 'El equipo ya está de baja';
+  end if;
+  if not v_completa then
+    -- 2A (decisión 4): un equipo en el taller SIN reparar (recogido, en el taller o a medias, bajo nuestra custodia, en un
+    -- trabajo abierto que no es una desinstalación) solo se da de baja con el motivo «Reciclaje / achatarrado» y una nota
+    -- que diga que el cliente lo acepta. Ese trabajo queda resuelto (v_trabajos_progreso: no se entrega ni se repara).
+    v_taller := public.fn_equipo_baja_en_taller(e.id);
+    if jsonb_array_length(v_taller) > 0 and (m.codigo <> 'RECICLAJE' or v_nota is null) then
+      raise exception 'El equipo está en el taller sin reparar (T-%): solo se da de baja con el motivo «Reciclaje / achatarrado» y una nota que diga que el cliente lo acepta',
+        lpad((v_taller -> 0 ->> 'trabajo_id'), 5, '0');
+    end if;
+    select * into b from public.fn_equipo_baja_bloqueos(e.id) x
+     where not exists (select 1 from jsonb_array_elements(v_taller) t where (t ->> 'trabajo_id')::bigint = x.trabajo_id)
+     limit 1;
+    if found then
+      if b.codigo_tipo = 'DES' then
+        raise exception 'El equipo sigue instalado según la desinstalación T-%: termínala (lo da de baja) y después indica aquí el motivo',
+          lpad(b.trabajo_id::text, 5, '0');
+      end if;
+      raise exception 'El equipo tiene trabajo pendiente en T-% (%): ciérralo o entrégalo antes de darlo de baja',
+        lpad(b.trabajo_id::text, 5, '0'), coalesce((select tt.nombre from public.trabajo_tipos tt where tt.tipo_valor = b.tipo), b.tipo);
+    end if;
+  end if;
+
+  update public.equipos
+     set activo = false, baja_motivo = m.codigo, baja_nota = v_nota, baja_por = v_quien.autor
+   where id = e.id;
+
+  -- Sale de sus planes (los vínculos no se borran: se les pone fecha de baja).
+  with fuera as (
+    update public.plan_equipos pe set baja_en = greatest(pe.alta_en, v_hoy)
+     where pe.equipo_id = e.id and pe.baja_en is null
+    returning pe.plan_id
+  )
+  select coalesce(jsonb_agg(plan_id order by plan_id), '[]') into v_planes from fuera;
+
+  perform public.fn_evento_registrar(p_clave, 'equipo_baja', 'equipos', e.id::text,
+    jsonb_build_object('motivo', m.codigo, 'motivo_nombre', m.nombre, 'nota', v_nota, 'fecha', v_hoy, 'planes', v_planes,
+                       'completa_baja_anterior', v_completa,
+                       'taller_sin_reparar', coalesce(v_taller, '[]'::jsonb),
+                       'baja_en_anterior', case when v_completa then e.baja_en end,
+                       'peticion', v_huella), p_origen, v_quien.autor);
+  return e.id;
+end $function$;
+
+CREATE OR REPLACE FUNCTION public.fn_equipo_baja_comprobar(p_equipo_id bigint)
+ RETURNS jsonb
+ LANGUAGE plpgsql
+ STABLE SECURITY DEFINER
+ SET search_path TO ''
+AS $function$
+declare
+  v_quien record; e public.equipos;
+begin
+  select * into v_quien from public.fn_autor_rol(null);
+  if v_quien.rol is null or v_quien.rol not in ('administracion', 'oficina') then
+    raise exception 'Solo oficina y administración dan de baja un equipo';
+  end if;
+  select * into e from public.equipos where id = p_equipo_id;
+  if not found then raise exception 'El equipo no existe'; end if;
+  return jsonb_build_object(
+    'activo', e.activo,
+    'baja_motivo', e.baja_motivo,
+    'planes', coalesce((select jsonb_agg(jsonb_build_object('plan_id', pe.plan_id, 'alta_en', pe.alta_en) order by pe.plan_id)
+                        from public.plan_equipos pe where pe.equipo_id = e.id and pe.baja_en is null), '[]'),
+    -- 2A (decisión 4): lo que está en el taller sin reparar no impide la baja por reciclaje con la nota del cliente: va
+    -- aparte, en «taller_sin_reparar», y no en «bloqueos» (la pantalla de hoy sigue bloqueando solo por «bloqueos»).
+    'bloqueos', coalesce((select jsonb_agg(jsonb_build_object('trabajo_id', b.trabajo_id, 'tipo', b.tipo, 'codigo_tipo', b.codigo_tipo,
+                                                              'situacion', b.situacion) order by b.trabajo_id)
+                          from public.fn_equipo_baja_bloqueos(e.id) b
+                         where not exists (select 1 from jsonb_array_elements(public.fn_equipo_baja_en_taller(e.id)) t
+                                            where (t ->> 'trabajo_id')::bigint = b.trabajo_id)), '[]'),
+    'taller_sin_reparar', public.fn_equipo_baja_en_taller(e.id));
+end $function$;

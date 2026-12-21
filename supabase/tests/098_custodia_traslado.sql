@@ -3,7 +3,7 @@
 -- y la entrega de un trabajo que ya no borra la custodia de otro. Todo con las funciones reales. Solo datos ficticios (9001).
 begin;
 create extension if not exists pgtap with schema extensions;
-select plan(63);
+select plan(71);
 
 insert into auth.users (id) values ('00000000-0000-0000-0000-0000000098a1'), ('00000000-0000-0000-0000-0000000098a2'),
   ('00000000-0000-0000-0000-0000000098a3'), ('00000000-0000-0000-0000-0000000098a4');
@@ -105,11 +105,11 @@ select is(((pg_temp.prog(pg_temp.v('rep1'))).pasa_a_otro_trabajo, (pg_temp.prog(
            (pg_temp.prog(pg_temp.v('rep1'))).trasladados, (pg_temp.prog(pg_temp.v('rep1'))).completo),
   (true, null::text, 1, false), '16. progreso de la REP: pasó entera a otro trabajo, se puede cerrar, no está «completa»');
 select is(pg_temp.intentar($$ select public.fn_trabajo_registrar_resultado(pg_temp.c(8), pg_temp.v('rep1'), current_date, true) $$),
-  'Todos los equipos de este trabajo pasaron a otro trabajo sin terminarse aquí: se cierra como «Pasa a otro trabajo», sin resultado',
+  'No queda nada que reparar ni mantener en este trabajo (sus equipos pasaron a otro trabajo o se dieron de baja sin reparar): se cierra sin resultado',
   '17. no se registra un resultado (ni REALIZADO ni PARCIAL) falso');
 reset role;
 select is(pg_temp.intentar(format('select public.fn_pedidos_contenido(array[%s]::bigint[], current_date)', pg_temp.v('rep1'))),
-  format('El trabajo %s pasó entero a otro trabajo sin repararse: no lleva pedido', pg_temp.v('rep1')), '18. no lleva pedido de reparación');
+  format('El trabajo %s se cierra sin reparar nada (sus equipos pasaron a otro trabajo o se dieron de baja): no lleva pedido', pg_temp.v('rep1')), '18. no lleva pedido de reparación');
 select pg_temp.como('a1');
 set local role authenticated;
 select lives_ok($$ select public.fn_trabajo_cerrar(pg_temp.c(9), pg_temp.v('rep1'), 'Pasa al mantenimiento') $$, '19. la REP se cierra sin entrega ficticia');
@@ -236,18 +236,40 @@ select is(public.fn_trabajo_entregar(pg_temp.c(55), pg_temp.v('rep8'), current_d
 select is(pg_temp.ubic(pg_temp.eq(7)), row('EN_TALLER'::text, pg_temp.v('rep7'), 2)::record,
   '58. la entrega en un trabajo NO borra la custodia del otro: Equipos lo sigue viendo en el taller por la primera REP');
 
--- 6. Baja (#576): la fila trasladada no bloquea; la del destino, sí --------------------------------------------------------
+-- 6. Baja (#576) de un equipo en el taller sin reparar (decisión 4) ------------------------------------------------------
 insert into k values ('rep9', pg_temp.abrir(56, 'REP', array[pg_temp.eq(8)]));
 select pg_temp.recibir(57, (pg_temp.f(pg_temp.v('rep9'), pg_temp.eq(8))).id);
 insert into k values ('mtp9', pg_temp.abrir(58, 'MTP', array[pg_temp.eq(8)], pg_temp.v('rep9')));
-select is((select array_agg(b ->> 'trabajo_id') from jsonb_array_elements(public.fn_equipo_baja_comprobar(pg_temp.eq(8)) -> 'bloqueos') b),
-  array[pg_temp.v('mtp9')::text], '59. la baja la impide el MTP, no la REP de la que salió');
+select is((select array_agg(b ->> 'trabajo_id') from jsonb_array_elements(public.fn_equipo_baja_comprobar(pg_temp.eq(8)) -> 'taller_sin_reparar') b),
+  array[pg_temp.v('mtp9')::text], '59. en el taller sin reparar por el MTP (no por la REP de la que salió)…');
+select is(public.fn_equipo_baja_comprobar(pg_temp.eq(8)) -> 'bloqueos', '[]'::jsonb, '59b. …y no figura como bloqueo de la pantalla');
+select is(pg_temp.intentar(format('select public.fn_equipo_baja(%L, %s, %L, %L)', pg_temp.c(59), pg_temp.eq(8), 'PERDIDO_ROBADO', 'nota')),
+  format('El equipo está en el taller sin reparar (T-%s): solo se da de baja con el motivo «Reciclaje / achatarrado» y una nota que diga que el cliente lo acepta', lpad(pg_temp.v('mtp9')::text, 5, '0')),
+  '59c. con otro motivo: no');
+select is(pg_temp.intentar(format('select public.fn_equipo_baja(%L, %s, %L)', pg_temp.c(60), pg_temp.eq(8), 'RECICLAJE')),
+  format('El equipo está en el taller sin reparar (T-%s): solo se da de baja con el motivo «Reciclaje / achatarrado» y una nota que diga que el cliente lo acepta', lpad(pg_temp.v('mtp9')::text, 5, '0')),
+  '59d. reciclaje sin la nota del cliente: no');
+select lives_ok(format('select public.fn_equipo_baja(%L, %s, %L, %L)', pg_temp.c(61), pg_temp.eq(8), 'RECICLAJE', 'El cliente acepta el reciclaje (ficticio)'),
+  '59e. reciclaje con la nota del cliente: sí');
+select is(((pg_temp.prog(pg_temp.v('mtp9'))).bajas_sin_reparar, (pg_temp.prog(pg_temp.v('mtp9'))).cerrable_sin_resultado,
+           (pg_temp.prog(pg_temp.v('mtp9'))).motivo_no_cerrable),
+  (1, true, null::text), '59f. el MTP queda resuelto: no hay que entregarlo ni registrar resultado');
+select lives_ok(format('select public.fn_trabajo_cerrar(%L, %s, null)', pg_temp.c(62), pg_temp.v('mtp9')), '59g. y se cierra');
+select is(pg_temp.ev(pg_temp.c(62)) ->> 'resultado', 'BAJA_SIN_REPARAR', '59h. como «dado de baja sin reparar», sin servicio');
+-- Un equipo YA reparado (terminado) no entra en esta regla: hay que entregarlo.
+insert into k values ('rep10', pg_temp.abrir(63, 'REP', array[pg_temp.eq(9)]));
+select pg_temp.recibir(64, (pg_temp.f(pg_temp.v('rep10'), pg_temp.eq(9))).id);
+select public.fn_trabajo_equipo_terminar(pg_temp.c(65), (pg_temp.f(pg_temp.v('rep10'), pg_temp.eq(9))).id, current_date);
+select is(pg_temp.intentar(format('select public.fn_equipo_baja(%L, %s, %L, %L)', pg_temp.c(66), pg_temp.eq(9), 'RECICLAJE', 'nota')),
+  format('El equipo tiene trabajo pendiente en T-%s (Reparación): ciérralo o entrégalo antes de darlo de baja', lpad(pg_temp.v('rep10')::text, 5, '0')),
+  '59i. reparado y por entregar: la baja sigue bloqueada');
 
 -- 7. Esquema y permisos --------------------------------------------------------------------------------------------------
 reset role;
 select throws_ok($$ update public.trabajo_equipos set situacion = 'TRASLADADO' where id = pg_temp.v('fmtp1') $$, '23514', null,
   '60. TRASLADADO exige la fila destino');
-select ok(not has_function_privilege('authenticated', 'public.fn_trabajo_traslado_fila(bigint, bigint, uuid, boolean)', 'execute'),
+select ok(not has_function_privilege('authenticated', 'public.fn_trabajo_traslado_fila(bigint, bigint, uuid, boolean)', 'execute')
+          and not has_function_privilege('authenticated', 'public.fn_equipo_baja_en_taller(bigint)', 'execute'),
   '61. la función interna del traslado no se ejecuta a mano');
 select ok(has_function_privilege('authenticated', 'public.fn_trabajo_trasladar(uuid, bigint, bigint, bigint[], uuid, text)', 'execute')
           and not has_function_privilege('anon', 'public.fn_trabajo_trasladar(uuid, bigint, bigint, bigint[], uuid, text)', 'execute'),

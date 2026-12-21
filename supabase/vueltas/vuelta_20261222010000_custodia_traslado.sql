@@ -1,18 +1,19 @@
 -- Vuelta atrás de 20261222010000_custodia_traslado.sql (encargo 2A, parte 1: traslado, guarda de custodia y cierre «Pasa a otro trabajo»).
 --
--- SE NIEGA A CORRER si hay algún equipo TRASLADADO en un trabajo ABIERTO: con las funciones anteriores esa fila contaría
--- como «por entregar» en su trabajo (no se podría cerrar) y cualquier operación sobre ella chocaría con la restricción
--- trabajo_equipos_trasladado_check. Antes de volver atrás hay que cerrar esos trabajos de origen (se cierran como
--- «Pasa a otro trabajo» o con su REALIZADO) o pedir a administración qué hacer con cada uno.
+-- SE NIEGA A CORRER si hay un trabajo ABIERTO con algún equipo TRASLADADO o con algún equipo dado de baja en el taller sin
+-- reparar (decisión 4): con las funciones anteriores esas filas contarían como «por entregar» (el trabajo no se podría
+-- cerrar), y una fila trasladada chocaría además con la restricción trabajo_equipos_trasladado_check. Antes de volver atrás
+-- hay que cerrar esos trabajos (se cierran sin resultado) o pedir a administración qué hacer con cada uno.
 --
 -- Qué hace:
 --   · Quita el disparador trabajo_equipos_guarda_custodia y las funciones fn_trabajo_trasladar, fn_trabajo_traslado_fila,
---     fn_trabajo_equipos_guarda_custodia y fn_te_custodia.
+--     fn_trabajo_equipos_guarda_custodia, fn_equipo_baja_en_taller y fn_te_custodia.
 --   · Repone EXACTAMENTE (texto de pg_get_functiondef antes de la migración) fn_trabajo_abrir, fn_equipos_ubicacion,
---     fn_trabajo_cerrar, fn_trabajo_registrar_resultado, fn_pedidos_contenido y fn_equipo_baja_bloqueos (esta última, la de
---     #576: si #576 cambia antes de integrarse, hay que copiar aquí su versión final).
---   · v_trabajos_progreso vuelve a su cálculo anterior en todas sus columnas; las dos columnas nuevas (trasladados y
---     pasa_a_otro_trabajo) se quedan al final, solo informativas (CREATE OR REPLACE VIEW no puede quitar columnas).
+--     fn_trabajo_cerrar, fn_trabajo_registrar_resultado, fn_pedidos_contenido, fn_equipo_baja_bloqueos, fn_equipo_baja y
+--     fn_equipo_baja_comprobar (estas tres, las de #576: si #576 cambia antes de integrarse, hay que copiar aquí su versión final).
+--   · v_trabajos_progreso vuelve a su cálculo anterior en todas sus columnas; las cuatro columnas nuevas (trasladados,
+--     pasa_a_otro_trabajo, bajas_sin_reparar y cerrable_sin_resultado) se quedan al final, solo informativas
+--     (CREATE OR REPLACE VIEW no puede quitar columnas); bajas_sin_reparar queda a 0.
 --
 -- Qué NO deshace (y por qué es seguro): las columnas trasladado_a y traslado_de, la situación TRASLADADO en la restricción y
 -- las dos restricciones nuevas se conservan, con sus datos: los trabajos ya cerrados como «Pasa a otro trabajo» siguen
@@ -21,17 +22,22 @@
 --
 -- PROTECCIONES QUE SE PIERDEN al volver atrás (1.3 de docs/ANTES_DEL_DICTAMEN.md): vuelve a poder meterse el mismo equipo en
 -- dos trabajos abiertos (B1–B6 del informe del encargo 1) y la entrega en un trabajo vuelve a borrar la custodia del otro
--- en Equipos (A9, B4). Nada se borra ni se corrompe; es el comportamiento de antes.
+-- en Equipos (A9, B4); y un equipo en el taller sin reparar vuelve a no poder darse de baja mientras su trabajo esté
+-- abierto. Nada se borra ni se corrompe; es el comportamiento de antes.
 -- Ensayo: supabase/vueltas/ensayo_vuelta_20261222010000.sql.
 
 do $$
+declare v text;
 begin
-  if exists (select 1 from public.trabajo_equipos te join public.trabajos w on w.id = te.trabajo_id
-             where te.situacion = 'TRASLADADO' and not te.anulado and w.estado = 'ABIERTO') then
-    raise exception 'Vuelta atrás detenida: hay trabajos abiertos con equipos trasladados (%). Ciérralos antes',
-      (select string_agg(distinct 'T-' || lpad(w.id::text, 5, '0'), ', ') from public.trabajo_equipos te
-         join public.trabajos w on w.id = te.trabajo_id
-        where te.situacion = 'TRASLADADO' and not te.anulado and w.estado = 'ABIERTO');
+  select string_agg(distinct 'T-' || lpad(w.id::text, 5, '0'), ', ') into v
+  from public.trabajo_equipos te join public.trabajos w on w.id = te.trabajo_id
+  left join public.equipos e on e.id = te.equipo_id
+  where not te.anulado and w.estado = 'ABIERTO'
+    and (te.situacion = 'TRASLADADO'
+         or (te.situacion in ('RECOGIDO', 'EN_TALLER', 'PARCIAL') and not e.activo and e.baja_motivo = 'RECICLAJE'
+             and w.tipo is distinct from 'DES'));
+  if v is not null then
+    raise exception 'Vuelta atrás detenida: hay trabajos abiertos con equipos trasladados o dados de baja sin reparar (%). Ciérralos antes', v;
   end if;
 end $$;
 
@@ -582,7 +588,99 @@ AS $function$
   order by t.id;
 $function$;
 
--- v_trabajos_progreso (cálculo anterior + las dos columnas informativas al final)
+-- fn_equipo_baja (definición anterior)
+CREATE OR REPLACE FUNCTION public.fn_equipo_baja(p_clave uuid, p_equipo_id bigint, p_motivo text, p_nota text DEFAULT NULL::text, p_autor uuid DEFAULT NULL::uuid, p_origen text DEFAULT 'OFICINA'::text)
+ RETURNS bigint
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO ''
+AS $function$
+declare
+  v_prev text; v_quien record; e public.equipos; m public.motivos_baja_equipo; b record;
+  v_nota text := nullif(btrim(coalesce(p_nota, '')), '');
+  v_hoy date := (now() at time zone 'Europe/Madrid')::date;
+  v_planes jsonb; v_completa boolean;
+  v_huella text := md5(jsonb_build_array('equipo_baja', p_equipo_id, p_motivo, nullif(btrim(coalesce(p_nota, '')), ''))::text);
+begin
+  v_prev := public.fn_dato_reintento(p_clave, 'equipo_baja', v_huella);
+  if v_prev is not null then return v_prev::bigint; end if;
+  select * into v_quien from public.fn_autor_rol(p_autor);
+  if v_quien.rol is null or v_quien.rol not in ('administracion', 'oficina') then
+    raise exception 'Solo oficina y administración dan de baja un equipo';
+  end if;
+  select * into m from public.motivos_baja_equipo where codigo = p_motivo and activo;
+  if not found then raise exception 'Elige el motivo de la baja'; end if;
+  if m.exige_nota and v_nota is null then
+    raise exception 'Con el motivo «%» hay que escribir una nota', m.nombre;
+  end if;
+  select * into e from public.equipos where id = p_equipo_id for update;
+  if not found then raise exception 'El equipo no existe'; end if;
+
+  v_completa := not e.activo;
+  if v_completa and e.baja_motivo is not null then
+    raise exception 'El equipo ya está de baja';
+  end if;
+  if not v_completa then
+    select * into b from public.fn_equipo_baja_bloqueos(e.id) limit 1;
+    if found then
+      if b.codigo_tipo = 'DES' then
+        raise exception 'El equipo sigue instalado según la desinstalación T-%: termínala (lo da de baja) y después indica aquí el motivo',
+          lpad(b.trabajo_id::text, 5, '0');
+      end if;
+      raise exception 'El equipo tiene trabajo pendiente en T-% (%): ciérralo o entrégalo antes de darlo de baja',
+        lpad(b.trabajo_id::text, 5, '0'), coalesce((select tt.nombre from public.trabajo_tipos tt where tt.tipo_valor = b.tipo), b.tipo);
+    end if;
+  end if;
+
+  update public.equipos
+     set activo = false, baja_motivo = m.codigo, baja_nota = v_nota, baja_por = v_quien.autor
+   where id = e.id;
+
+  -- Sale de sus planes (los vínculos no se borran: se les pone fecha de baja).
+  with fuera as (
+    update public.plan_equipos pe set baja_en = greatest(pe.alta_en, v_hoy)
+     where pe.equipo_id = e.id and pe.baja_en is null
+    returning pe.plan_id
+  )
+  select coalesce(jsonb_agg(plan_id order by plan_id), '[]') into v_planes from fuera;
+
+  perform public.fn_evento_registrar(p_clave, 'equipo_baja', 'equipos', e.id::text,
+    jsonb_build_object('motivo', m.codigo, 'motivo_nombre', m.nombre, 'nota', v_nota, 'fecha', v_hoy, 'planes', v_planes,
+                       'completa_baja_anterior', v_completa,
+                       'baja_en_anterior', case when v_completa then e.baja_en end,
+                       'peticion', v_huella), p_origen, v_quien.autor);
+  return e.id;
+end $function$;
+
+-- fn_equipo_baja_comprobar (definición anterior)
+CREATE OR REPLACE FUNCTION public.fn_equipo_baja_comprobar(p_equipo_id bigint)
+ RETURNS jsonb
+ LANGUAGE plpgsql
+ STABLE SECURITY DEFINER
+ SET search_path TO ''
+AS $function$
+declare
+  v_quien record; e public.equipos;
+begin
+  select * into v_quien from public.fn_autor_rol(null);
+  if v_quien.rol is null or v_quien.rol not in ('administracion', 'oficina') then
+    raise exception 'Solo oficina y administración dan de baja un equipo';
+  end if;
+  select * into e from public.equipos where id = p_equipo_id;
+  if not found then raise exception 'El equipo no existe'; end if;
+  return jsonb_build_object(
+    'activo', e.activo,
+    'baja_motivo', e.baja_motivo,
+    'planes', coalesce((select jsonb_agg(jsonb_build_object('plan_id', pe.plan_id, 'alta_en', pe.alta_en) order by pe.plan_id)
+                        from public.plan_equipos pe where pe.equipo_id = e.id and pe.baja_en is null), '[]'),
+    'bloqueos', coalesce((select jsonb_agg(jsonb_build_object('trabajo_id', b.trabajo_id, 'tipo', b.tipo, 'codigo_tipo', b.codigo_tipo,
+                                                              'situacion', b.situacion) order by b.trabajo_id)
+                          from public.fn_equipo_baja_bloqueos(e.id) b), '[]'));
+end $function$;
+
+drop function if exists public.fn_equipo_baja_en_taller(bigint);
+
+-- v_trabajos_progreso (cálculo anterior + las cuatro columnas informativas al final)
 CREATE OR REPLACE VIEW public.v_trabajos_progreso AS
 WITH alcance AS (
          SELECT DISTINCT ON (a.trabajo_id) a.trabajo_id,
@@ -602,7 +700,7 @@ WITH alcance AS (
             max(te.terminado_en) AS fecha_ultimo_terminado,
             sum(te.cantidad) FILTER (WHERE te.situacion = 'TRASLADADO'::text) AS trasladados,
             sum(te.cantidad) FILTER (WHERE te.situacion = 'TRASLADADO'::text AND te.terminado_en IS NULL) AS trasladados_sin_terminar,
-            sum(te.cantidad) FILTER (WHERE te.situacion <> 'TRASLADADO'::text OR te.terminado_en IS NOT NULL) AS no_trasladados_sin_terminar
+            sum(te.cantidad) FILTER (WHERE te.situacion <> 'TRASLADADO'::text OR te.terminado_en IS NOT NULL) AS resto
            FROM trabajo_equipos te
              JOIN trabajos tw ON tw.id = te.trabajo_id
           WHERE NOT te.anulado
@@ -625,7 +723,9 @@ WITH alcance AS (
     cierre.motivo IS NULL AS se_puede_cerrar,
     cierre.motivo AS motivo_no_cerrable,
     COALESCE(e.trasladados, 0::bigint)::integer AS trasladados,
-    COALESCE(e.trasladados_sin_terminar, 0::bigint) > 0 AND COALESCE(e.no_trasladados_sin_terminar, 0::bigint) = 0 AS pasa_a_otro_trabajo
+    COALESCE(e.trasladados_sin_terminar, 0::bigint) > 0 AND COALESCE(e.resto, 0::bigint) = 0 AS pasa_a_otro_trabajo,
+    0 AS bajas_sin_reparar,
+    COALESCE(e.trasladados_sin_terminar, 0::bigint) > 0 AND COALESCE(e.resto, 0::bigint) = 0 AS cerrable_sin_resultado
    FROM trabajos t
      LEFT JOIN alcance al ON al.trabajo_id = t.id
      LEFT JOIN equipos e ON e.trabajo_id = t.id

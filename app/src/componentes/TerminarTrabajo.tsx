@@ -28,10 +28,13 @@ export function TerminarTrabajo({ cliente, usuarioId, trabajoId, tipo, centroId,
   const [error, setError] = useState<string | null>(null)
   const [noDisponible, setNoDisponible] = useState(false)
   const [delCentro, setDelCentro] = useState<{ id: number; texto: string }[] | null | 'error'>(null)
-  const [deBaja, setDeBaja] = useState<{ deBaja: RetiradoDeBaja[]; activos: number } | null>(null)
+  const [deBaja, setDeBaja] = useState<{ deBaja: RetiradoDeBaja[]; activos: number; activosDelTrabajo: { id: number; texto: string }[] } | null>(null)
   const cambiar = (p: Partial<DatosTerminar>) => setD((x) => ({ ...x, ...p }))
   // Baja de equipos (21/12): en una DES, los equipos ya dados de baja con motivo cuentan como retirados.
   const desTodosDeBaja = tipo === 'DES' && !!deBaja && deBaja.deBaja.length > 0 && deBaja.activos === 0
+  // Decisión de administración (21/12 22:30): una DES se puede terminar retirando solo una parte. Los equipos del trabajo que
+  // no se marcan se quedan activos en el centro, y la pantalla lo dice antes de terminar.
+  const seQuedan = tipo === 'DES' && deBaja && d.equipos.length > 0 ? deBaja.activosDelTrabajo.filter((e) => !d.equipos.includes(e.id)) : []
 
   useEffect(() => {
     if (tipo !== 'DES') return
@@ -146,6 +149,12 @@ export function TerminarTrabajo({ cliente, usuarioId, trabajoId, tipo, centroId,
         )}
         {conNota && <label className="campo">Nota de cierre<textarea rows={3} value={d.nota} onChange={(e) => cambiar({ nota: e.target.value })} /></label>}
       </fieldset>
+      {seQuedan.length > 0 && (
+        <div className="aviso-linea" role="status" data-testid="des-se-quedan">
+          <p>Estos equipos de la desinstalación no están marcados y <strong>se quedan activos en el centro</strong>:</p>
+          <ul>{seQuedan.map((e) => <li key={e.id}>{e.texto}</li>)}</ul>
+        </div>
+      )}
       {error && <p className="error" role="alert">{error}</p>}
       <div className="botones">
         <button type="submit" disabled={ocupado || noDisponible}>

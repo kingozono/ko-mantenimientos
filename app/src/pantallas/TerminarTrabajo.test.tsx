@@ -143,6 +143,28 @@ describe('Terminar los tipos nuevos · ficha', () => {
     expect(llamadas(f)).toHaveLength(0)
   })
 
+  it('DES parcial (decisión 21/12): con dos equipos activos y solo uno marcado, avisa de cuál se queda y deja terminar', async () => {
+    const t = tablas('DES')
+    ;(t.trabajos[0] as Record<string, unknown>).planes = { centros: { id: 1, nombre: 'Centro ficticio 01', clientes: { nombre: 'Cliente ficticio 9001' } } }
+    ;(t as Record<string, unknown>).trabajo_equipos = [
+      { id: 503, trabajo_id: 95, equipo_id: 21, anulado: false, situacion: 'EN_CLIENTE',
+        equipos: { id: 21, modelo: 'Modelo ficticio', numero_serie: 'FIC-21', activo: true, baja_motivo: null } },
+      { id: 504, trabajo_id: 95, equipo_id: 22, anulado: false, situacion: 'EN_CLIENTE',
+        equipos: { id: 22, modelo: 'Modelo ficticio', numero_serie: 'FIC-22', activo: true, baja_motivo: null } }]
+    const f = clienteFalso({ sesionInicial: true, tablas: t, rpc: (async (fn: string) => (fn === 'fn_trabajo_terminar' ? ok(95) : ok(null))) as never,
+      perfil: { nombre: 'Persona ficticia', rol: 'oficina', activo: true } })
+    render(<MemoryRouter initialEntries={['/trabajos/95']}><App config={configOk} cliente={f.cliente} almacen={new AlmacenMemoria()} /></MemoryRouter>)
+    const form = await screen.findByRole('form', { name: 'Terminar la desinstalación' })
+    const caja = await within(form).findByRole('group', { name: 'Equipos retirados' })
+    await userEvent.click(await within(caja).findByLabelText(/FIC-21/))
+    const aviso = await within(form).findByTestId('des-se-quedan')
+    expect(aviso).toHaveTextContent('FIC-22')
+    expect(aviso).not.toHaveTextContent('FIC-21')
+    await userEvent.click(within(form).getByRole('button', { name: 'Terminar' }))
+    await waitFor(() => expect(llamadas(f)).toHaveLength(1))
+    expect(llamadas(f)[0]).toMatchObject({ p_equipos: [21] })
+  })
+
   it('PRE: fecha de envío y resultado; «pendiente» guarda sin terminar', async () => {
     const f = montar('PRE', async (fn) => (fn === 'fn_trabajo_terminar' ? ok(95) : ok(null)))
     const form = await screen.findByRole('form', { name: 'Presupuesto enviado' })

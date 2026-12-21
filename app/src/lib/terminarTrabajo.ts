@@ -99,7 +99,7 @@ export type RetiradoDeBaja = { id: number; texto: string; motivo: string }
  * null si no se pueden leer (la pantalla funciona como antes: hay que marcar los retirados).
  */
 export async function equiposDeBajaEnDes(cliente: SupabaseClient, trabajoId: number):
-  Promise<{ deBaja: RetiradoDeBaja[]; activos: number } | null> {
+  Promise<{ deBaja: RetiradoDeBaja[]; activos: number; activosDelTrabajo: { id: number; texto: string }[] } | null> {
   try {
     const r = await cliente.from('trabajo_equipos').select('equipo_id, anulado, equipos!trabajo_equipos_equipo_id_fkey(id, modelo, numero_serie, activo, baja_motivo)')
       .eq('trabajo_id', trabajoId).eq('anulado', false)
@@ -112,6 +112,7 @@ export async function equiposDeBajaEnDes(cliente: SupabaseClient, trabajoId: num
     const nombres = new Map(((!m.error && Array.isArray(m.data) ? m.data : []) as { codigo: string; nombre: string }[]).map((x) => [x.codigo, x.nombre]))
     const vistos = new Set<number>()
     const deBaja: RetiradoDeBaja[] = []
+    const activosDelTrabajo: { id: number; texto: string }[] = []
     let activos = 0
     for (const { e } of filas) {
       if (!e || vistos.has(Number(e.id))) continue
@@ -119,8 +120,11 @@ export async function equiposDeBajaEnDes(cliente: SupabaseClient, trabajoId: num
       if (e.activo === false && e.baja_motivo) {
         deBaja.push({ id: Number(e.id), motivo: nombres.get(e.baja_motivo) ?? e.baja_motivo,
           texto: `${e.modelo ?? 'Sin modelo'} · ${e.numero_serie ? `nº ${e.numero_serie}` : 'sin nº de serie'}` })
-      } else activos++
+      } else {
+        activos++
+        activosDelTrabajo.push({ id: Number(e.id), texto: `${e.modelo ?? 'Sin modelo'} · ${e.numero_serie ? `nº ${e.numero_serie}` : 'sin nº de serie'}` })
+      }
     }
-    return { deBaja, activos }
+    return { deBaja, activos, activosDelTrabajo }
   } catch { return null }
 }

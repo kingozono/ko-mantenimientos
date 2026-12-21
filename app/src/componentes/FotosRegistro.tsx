@@ -16,7 +16,7 @@ const TONO: Record<Anotacion['estado'], string> = {
 export const TEXTO_FOTO_EQUIPO = 'Foto del equipo (entorno y estado)'
 export const AYUDA_FOTO_EQUIPO = 'Para ver dónde está instalado y en qué estado está.'
 
-export function FotosRegistro({ tabla, registroId, descripcion, texto = 'Foto de la etiqueta', ayuda, desactivado = false }: {
+export function FotosRegistro({ tabla, registroId, descripcion, texto = 'Foto del equipo (entorno y estado)', ayuda, desactivado = false }: {
   tabla: TablaFoto; registroId: number; descripcion: string; texto?: string
   /** Una línea bajo el botón que explica para qué es la foto. */
   ayuda?: string

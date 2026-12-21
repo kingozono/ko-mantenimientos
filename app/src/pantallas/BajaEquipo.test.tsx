@@ -132,7 +132,71 @@ describe('Ficha del equipo · Dar de baja', () => {
   })
 })
 
+describe('Ficha del equipo · lecturas que fallan (AUD-06)', () => {
+  /** Hace que una tabla falle con ese error las `veces` primeras lecturas; después lee bien. */
+  function fallar(f: ReturnType<typeof clienteFalso>, tabla: string, error: { message: string; code?: string }, veces = Infinity) {
+    const from = f.cliente.from.bind(f.cliente)
+    let n = 0
+    ;(f.cliente as unknown as { from: (t: string) => unknown }).from = (t: string) => {
+      if (t === tabla && n < veces) { n++; return consultaFalsa([], error as { message: string; code: string }, 500) }
+      return from(t)
+    }
+  }
+  function montarCon(ruta: string, tabla: string, error: { message: string; code?: string }, veces = Infinity) {
+    vi.stubGlobal('matchMedia', (q: string) => ({ matches: q.includes('1024'), media: q, addEventListener() {}, removeEventListener() {} }))
+    const f = clienteFalso({ sesionInicial: true, tablas: tablasConBaja(), perfil: { nombre: 'Oficina ficticia', rol: 'oficina', activo: true },
+      rpc: async () => ({ data: COMPROBACION_OK, error: null, status: 200 }) })
+    fallar(f, tabla, error, veces)
+    render(<MemoryRouter initialEntries={[ruta]}><App config={configOk} cliente={f.cliente} almacen={new AlmacenMemoria()} /></MemoryRouter>)
+  }
+
+  it('un fallo de red al leer los motivos se dice, con «Reintentar», y al reintentar sale el botón', async () => {
+    montarCon('/equipos/907', 'motivos_baja_equipo', { message: 'TypeError: Failed to fetch' }, 1)
+    const aviso = await screen.findByText(/No se ha podido leer si el equipo está de baja/)
+    expect(aviso).toHaveTextContent('Failed to fetch')
+    expect(screen.queryByRole('button', { name: 'Dar de baja' })).toBeNull()
+    await userEvent.setup().click(within(aviso).getByRole('button', { name: 'Reintentar' }))
+    expect(await screen.findByRole('button', { name: 'Dar de baja' })).toBeInTheDocument()
+    expect(screen.queryByText(/No se ha podido leer si el equipo está de baja/)).toBeNull()
+  })
+
+  it('un permiso denegado tampoco se esconde como si faltara el módulo', async () => {
+    montarCon('/equipos/907', 'motivos_baja_equipo', { message: 'permission denied for table motivos_baja_equipo', code: '42501' })
+    expect(await screen.findByText(/No se ha podido leer si el equipo está de baja: permission denied/)).toBeInTheDocument()
+  })
+
+  it.each([
+    ['PGRST205', { message: 'Could not find the table public.motivos_baja_equipo in the schema cache', code: 'PGRST205' }],
+    ['42P01', { message: 'relation "public.motivos_baja_equipo" does not exist', code: '42P01' }],
+  ])('sin la tabla de motivos (%s), no sale ni el botón ni ningún aviso', async (_n, error) => {
+    montarCon('/equipos/907', 'motivos_baja_equipo', error)
+    expect(await screen.findByRole('heading', { level: 1, name: 'Generador ficticio F' })).toBeInTheDocument()
+    await new Promise((r) => setTimeout(r, 50))
+    expect(screen.queryByRole('button', { name: 'Dar de baja' })).toBeNull()
+    expect(screen.queryByText(/No se ha podido leer si el equipo está de baja/)).toBeNull()
+  })
+
+  it('la lista de Equipos dice si no ha podido comprobar cuáles están de baja', async () => {
+    montarCon('/equipos', 'equipos', { message: 'TypeError: Failed to fetch' })
+    const aviso = await screen.findByText(/No se ha podido comprobar qué equipos están de baja/)
+    expect(within(aviso).getByRole('button', { name: 'Reintentar' })).toBeInTheDocument()
+  })
+})
+
 describe('Ficha del equipo · De baja', () => {
+  it('el historial dice «Dado de baja» (motivo y planes) y «Retirado y dado de baja» en el cierre de la desinstalación', async () => {
+    const t = tablasConBaja({ activo: false, baja_en: '2026-12-21T09:30:00Z', baja_motivo: 'RECICLAJE', baja_por: YO })
+    t.eventos.push(
+      { id: 60, tipo: 'equipo_baja', tabla: 'equipos', registro_id: '907', autor: YO, ocurrido_en: '2026-12-21T09:30:00Z', registrado_en: '2026-12-21T09:30:00Z',
+        datos: { motivo: 'RECICLAJE', motivo_nombre: 'Reciclaje / achatarrado', nota: null, planes: ['9001-01-01'] } },
+      { id: 61, tipo: 'trabajo_terminar', tabla: 'trabajos', registro_id: '13', autor: YO, ocurrido_en: '2026-12-21T10:00:00Z', registrado_en: '2026-12-21T10:00:00Z',
+        datos: { codigo_tipo: 'DES', retirados_dados_de_baja: [{ equipo_id: 907, motivo: 'RECICLAJE', motivo_nombre: 'Reciclaje / achatarrado', situacion: 'EN_TALLER' }] } })
+    montar('/equipos/907', { tablas: t })
+    const h = await screen.findByRole('region', { name: 'Historial' })
+    await waitFor(() => expect(within(h).getAllByRole('listitem')[0]).toHaveTextContent(/Retirado y dado de baja.*Reciclaje \/ achatarrado/))
+    expect(within(h).getAllByRole('listitem')[1]).toHaveTextContent(/Dado de baja.*Reciclaje \/ achatarrado.*sale de su plan 9001-01-01.*anotado por Oficina ficticia/)
+  })
+
   const deBaja = () => tablasConBaja({ activo: false, baja_en: '2026-12-21T09:30:00Z', baja_motivo: 'RECICLAJE', baja_nota: 'Viene de una desinstalación (ficticia)', baja_por: YO })
 
   it('dice motivo, fecha y quién; la oficina no puede deshacerla', async () => {
@@ -223,5 +287,17 @@ describe('lib/bajaEquipos', () => {
     const m = await leerMarcasBaja(cliente({ equipos }, true), [7, 8])
     expect([...m]).toEqual([[7, { baja_motivo: null, baja_en: '2026-12-01T00:00:00Z' }]])
     expect((await leerMarcasBaja(cliente({}), [])).size).toBe(0)
+  })
+})
+
+describe('Datos › Equipos ya no cambia «Activo» (21/12, R7)', () => {
+  it('la ficha del dato no ofrece «Activo» y lleva a «Dar de baja» en la ficha del equipo', async () => {
+    montar('/datos/equipos/907', { rol: 'administracion' })
+    const form = await screen.findByRole('form', { name: 'Editar equipo' })
+    expect(within(form).queryByRole('combobox', { name: /Activo/ })).toBeNull()
+    expect(within(form).queryByLabelText(/Activo/)).toBeNull()
+    expect(within(form).getByRole('spinbutton', { name: /Minutos estimados/ })).toBeInTheDocument()
+    expect(within(form).getByRole('link', { name: 'su ficha' })).toHaveAttribute('href', '/equipos/907')
+    expect(form).toHaveTextContent('Para dar de baja o de alta este equipo, usa «Dar de baja» en su ficha.')
   })
 })

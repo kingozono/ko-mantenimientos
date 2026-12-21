@@ -24,11 +24,14 @@ export type Bloqueo = { trabajo_id: number; tipo: string | null; codigo_tipo: st
 export type Comprobacion = { activo: boolean; baja_motivo: string | null; planes: { plan_id: string; alta_en: string }[]; bloqueos: Bloqueo[] }
 
 type ErrorPg = { code?: string; message?: string } | null
-const faltaTabla = (e: ErrorPg) =>
-  !!e && (e.code === '42P01' || e.code === 'PGRST205' || /does not exist|Could not find the table/i.test(e.message ?? ''))
-const faltaColumna = (e: ErrorPg) => !!e && (e.code === '42703' || e.code === 'PGRST204' || /baja_(motivo|nota|por)/.test(e.message ?? ''))
+// AUD-06: SOLO un error de «esto no existe en la base» (migración sin aplicar) esconde el módulo. Cualquier otro (red,
+// permiso, servidor) se lanza: la pantalla lo dice y ofrece reintentar.
+const faltaTabla = (e: ErrorPg) => !!e && (e.code === '42P01' || e.code === 'PGRST205'
+  || (!e.code && /relation .*motivos_baja_equipo.* does not exist|Could not find the table/i.test(e.message ?? '')))
+const faltaColumna = (e: ErrorPg) => !!e && (e.code === '42703' || e.code === 'PGRST204'
+  || (!e.code && /baja_(motivo|nota|por)/.test(e.message ?? '') && /does not exist|Could not find/i.test(e.message ?? '')))
 const faltaFuncion = (e: ErrorPg) =>
-  !!e && (e.code === 'PGRST202' || e.code === '42883' || /Could not find the function/i.test(e.message ?? ''))
+  !!e && (e.code === 'PGRST202' || e.code === '42883' || (!e.code && /Could not find the function/i.test(e.message ?? '')))
 
 /** Motivos de baja (R6: salen de la base). null si la base aún no tiene la migración. */
 export async function leerMotivosBaja(cliente: SupabaseClient): Promise<MotivoBaja[] | null> {

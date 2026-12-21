@@ -22,18 +22,23 @@ const SITUACION: Record<string, string> = {
 }
 
 export type EstadoBaja = { motivos: MotivoBaja[]; baja: BajaDelEquipo } | null
+/** null mientras carga o si la base aún no tiene la baja con motivo (no se enseña nada); `error` si la lectura falló. */
+export type LecturaBaja = { estado: EstadoBaja; error: string | null }
 
-/** Motivos y datos de la baja del equipo. null: la base aún no lo tiene (o no se puede leer): no se enseña nada. */
-export function useBajaEquipo(cliente: SupabaseClient, equipoId: number, intento: number): EstadoBaja {
-  const [estado, setEstado] = useState<EstadoBaja>(null)
+/**
+ * Motivos y datos de la baja del equipo. AUD-06: solo la falta de la migración (tabla, columna o función que no existe)
+ * esconde el módulo; cualquier otro fallo de lectura se devuelve en `error` para decirlo y poder reintentar.
+ */
+export function useBajaEquipo(cliente: SupabaseClient, equipoId: number, intento: number): LecturaBaja {
+  const [lectura, setLectura] = useState<LecturaBaja>({ estado: null, error: null })
   useEffect(() => {
     let vivo = true
     Promise.all([leerMotivosBaja(cliente), leerBajaEquipo(cliente, equipoId)])
-      .then(([motivos, baja]) => { if (vivo) setEstado(motivos && motivos.length > 0 && baja ? { motivos, baja } : null) })
-      .catch(() => { if (vivo) setEstado(null) })
+      .then(([motivos, baja]) => { if (vivo) setLectura({ estado: motivos && motivos.length > 0 && baja ? { motivos, baja } : null, error: null }) })
+      .catch((e: Error) => { if (vivo) setLectura({ estado: null, error: e.message }) })
     return () => { vivo = false }
   }, [cliente, equipoId, intento])
-  return estado
+  return lectura
 }
 
 const nombreMotivo = (motivos: MotivoBaja[], codigo: string | null) => (codigo ? motivos.find((m) => m.codigo === codigo)?.nombre ?? codigo : null)

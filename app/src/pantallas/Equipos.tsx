@@ -36,22 +36,25 @@ const MAX = 300
 type MarcasBaja = Map<number, { baja_motivo: string | null; baja_en: string | null }>
 
 /** Cuáles de los equipos que se ven están de baja. Si no se puede leer, la lista sale igual (sin marcas). */
-function useMarcasBaja(cliente: SupabaseClient, ids: number[]): { marcas: MarcasBaja; motivos: MotivoBaja[] } {
+function useMarcasBaja(cliente: SupabaseClient, ids: number[], intento: number): { marcas: MarcasBaja; motivos: MotivoBaja[]; error: string | null } {
   const [marcas, setMarcas] = useState<MarcasBaja>(new Map())
   const [motivos, setMotivos] = useState<MotivoBaja[]>([])
+  const [error, setError] = useState<string | null>(null)
   const clave = ids.join(',')
   useEffect(() => {
     let vivo = true
-    leerMarcasBaja(cliente, ids).then((m) => { if (vivo) setMarcas(m) }).catch(() => { if (vivo) setMarcas(new Map()) })
+    // Una base sin la migración no falla aquí (se lee sin el motivo); otro fallo se dice, no se pinta como «ninguno de baja».
+    leerMarcasBaja(cliente, ids).then((m) => { if (vivo) { setMarcas(m); setError(null) } })
+      .catch((e: Error) => { if (vivo) { setMarcas(new Map()); setError(e.message) } })
     return () => { vivo = false }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [cliente, clave])
+  }, [cliente, clave, intento])
   useEffect(() => {
     let vivo = true
     leerMotivosBaja(cliente).then((m) => { if (vivo) setMotivos(m ?? []) }).catch(() => { /* sin nombres: se dice solo «De baja» */ })
     return () => { vivo = false }
   }, [cliente])
-  return { marcas, motivos }
+  return { marcas, motivos, error }
 }
 
 const textoBaja = (m: { baja_motivo: string | null }, motivos: MotivoBaja[]) => {
@@ -338,7 +341,7 @@ export function Equipos({ cliente, perfil }: { cliente: SupabaseClient; perfil: 
   // Baja de equipos: marcas de los que se ven (como mucho MAX) y, en la búsqueda de la oficina, los de baja que coinciden.
   const idsVistos = useMemo(() => (pc ? lineas.slice(0, MAX).map((l) => l.fila.equipo_id) : visibles.slice(0, MAX).map((f) => f.equipo_id))
     .filter((x): x is number => x != null), [pc, lineas, visibles])
-  const { marcas, motivos } = useMarcasBaja(cliente, idsVistos)
+  const { marcas, motivos, error: errorMarcas } = useMarcasBaja(cliente, idsVistos, intento)
   const enLista = useMemo(() => new Set((Array.isArray(filas) ? filas : []).map((f) => f.equipo_id).filter((x): x is number => x != null)), [filas])
   const hayFiltros = !!(zona || filtro.situacion || filtro.tipo || filtro.sinTecnico || filtro.conTrabajo || filtro.texto)
 
@@ -387,6 +390,10 @@ export function Equipos({ cliente, perfil }: { cliente: SupabaseClient; perfil: 
         {hayFiltros && <button type="button" className="secundario" onClick={() => setParams(new URLSearchParams(), { replace: true })}>Quitar filtros</button>}
       </form>
 
+      {errorMarcas && Array.isArray(filas) && (
+        <p className="error" role="alert">No se ha podido comprobar qué equipos están de baja: {errorMarcas}.
+          {' '}<button type="button" className="secundario" onClick={() => setIntento((n) => n + 1)}>Reintentar</button></p>
+      )}
       {filas === null ? <p className="suave">Cargando los equipos…</p>
         : !Array.isArray(filas) ? <p className="error" role="alert">No se han podido leer los equipos: {filas.error}</p>
         : tablero ? (

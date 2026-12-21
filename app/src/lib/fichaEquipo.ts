@@ -142,6 +142,9 @@ const TITULOS: Record<string, { titulo: string; tono: ToneEvento }> = {
   trabajo_equipo_intercambiar: { titulo: 'Intercambio de equipo', tono: 'aviso' },
   trabajo_equipo_sustituir: { titulo: 'Sustitución por avería', tono: 'aviso' },
   trabajo_alcance: { titulo: 'Cambio de equipos del trabajo', tono: 'neutra' },
+  // Baja de equipos con motivo (21/12/2026).
+  equipo_baja: { titulo: 'Dado de baja', tono: 'aviso' },
+  equipo_alta_de_nuevo: { titulo: 'Vuelve a estar de alta', tono: 'info' },
 }
 const textoSituacion: Record<string, string> = {
   EN_CLIENTE: 'en el cliente', RECOGIDO: 'recogido', EN_TALLER: 'en el taller', PARCIAL: 'a medias', TERMINADO: 'terminado', ENTREGADO: 'entregado',
@@ -188,7 +191,7 @@ export async function leerFichaEquipo(cliente: SupabaseClient, equipoId: number,
   const lotes = await Promise.all([
     filaIds.length ? leer('el historial de sus trabajos', () => base().eq('tabla', 'trabajo_equipos').in('registro_id', filaIds).order('id')) : Promise.resolve([]),
     trabajoIds.length ? leer('las recogidas', () => base().eq('tabla', 'trabajos').in('registro_id', trabajoIds)
-      .in('tipo', ['trabajo_abrir', 'trabajo_recoger', 'trabajo_cerrar']).order('id')) : Promise.resolve([]),
+      .in('tipo', ['trabajo_abrir', 'trabajo_recoger', 'trabajo_cerrar', 'trabajo_terminar']).order('id')) : Promise.resolve([]),
     trabajoIds.length ? leer('las entregas', () => base().eq('tipo', 'trabajo_entregar').in('datos->>trabajo_id', trabajoIds).order('id')) : Promise.resolve([]),
     leer('el historial del equipo', () => base().eq('tabla', 'equipos').eq('registro_id', id).order('id')),
     leer('las sustituciones (entra)', () => base().in('tipo', ['trabajo_equipo_intercambiar', 'trabajo_equipo_sustituir']).eq('datos->>equipo_dejado_id', id).order('id')),
@@ -264,6 +267,19 @@ export async function leerFichaEquipo(cliente: SupabaseClient, equipoId: number,
       if (typeof e.datos?.notas === 'string' && e.datos.notas) partes.push(e.datos.notas)
     }
     if (e.tipo === 'trabajo_equipo_situacion' && typeof e.datos?.situacion === 'string') partes.push(`pasa a ${textoSituacion[e.datos.situacion] ?? e.datos.situacion}`)
+    if (e.tipo === 'equipo_baja') {
+      if (typeof e.datos?.motivo_nombre === 'string') partes.push(e.datos.motivo_nombre)
+      if (typeof e.datos?.nota === 'string' && e.datos.nota) partes.push(e.datos.nota)
+      const planes = Array.isArray(e.datos?.planes) ? (e.datos!.planes as unknown[]).map(String) : []
+      if (planes.length) partes.push(`sale de ${planes.length === 1 ? 'su plan' : 'sus planes'} ${planes.join(', ')}`)
+      if (e.datos?.completa_baja_anterior === true) titulo = 'Motivo de la baja anotado'
+    }
+    if (e.tipo === 'equipo_alta_de_nuevo' && typeof e.datos?.motivo === 'string') partes.push(e.datos.motivo)
+    // Cierre de una desinstalación con este equipo ya dado de baja (decisión del 21/12: cuenta como resuelto).
+    if (e.tipo === 'trabajo_terminar' && Array.isArray(e.datos?.retirados_dados_de_baja)) {
+      const r = (e.datos!.retirados_dados_de_baja as Record<string, unknown>[]).find((x) => entero(x?.equipo_id) === equipoId)
+      if (r) { titulo = 'Retirado y dado de baja'; if (typeof r.motivo_nombre === 'string') partes.push(r.motivo_nombre) }
+    }
     if (e.tipo === 'trabajo_identificar' && typeof e.datos?.numero_serie === 'string' && e.datos.numero_serie) partes.push(`nº ${e.datos.numero_serie}`)
     return { clave: `e${e.id}`, cuando, titulo, detalle: partes.join(' · '), trabajo_id: t, trabajo_texto: trabajoTexto, autor: e.autor ? nombres.get(e.autor) ?? null : null, tono: conocido?.tono ?? 'neutra' }
   })

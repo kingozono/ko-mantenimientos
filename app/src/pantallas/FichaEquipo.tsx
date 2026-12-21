@@ -76,7 +76,7 @@ export function FichaEquipo({ cliente }: { cliente: SupabaseClient }) {
   const perfil = sesion.tipo === 'dentro' ? sesion.perfil : null
   const admin = perfil?.rol === 'administracion'
   const puedeBaja = admin || perfil?.rol === 'oficina'
-  const baja = useBajaEquipo(cliente, id, intento)
+  const { estado: baja, error: errorBaja } = useBajaEquipo(cliente, id, intento)
   const [formBaja, setFormBaja] = useState(false)
   const [avisoBaja, setAvisoBaja] = useState<string | null>(null)
   const trasBaja = (texto: string) => { setFormBaja(false); setAvisoBaja(texto); setIntento((n) => n + 1) }
@@ -141,6 +141,10 @@ export function FichaEquipo({ cliente }: { cliente: SupabaseClient }) {
       </header>
 
       {avisoBaja && <p className="ok" role="status">{avisoBaja}</p>}
+      {errorBaja && (
+        <p className="error" role="alert">No se ha podido leer si el equipo está de baja: {errorBaja}.
+          {' '}<button type="button" className="secundario" onClick={() => setIntento((n) => n + 1)}>Reintentar</button></p>
+      )}
       {perfil && baja && baja.baja.activo && formBaja && (
         <FormularioBaja cliente={cliente} usuarioId={perfil.id} equipoId={equipo.id} motivos={baja.motivos} completar={false}
           alTerminar={trasBaja} alCancelar={() => setFormBaja(false)} />

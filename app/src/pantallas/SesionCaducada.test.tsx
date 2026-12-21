@@ -103,7 +103,9 @@ describe('Sesión caducada con anotaciones pendientes', () => {
   it('cerrar sesión con anotaciones sin enviar pide confirmación; no se pierden y no se dice «caducada»', async () => {
     const { f, estado } = await montar({ respuestas: [{ data: null, error: { message: 'TypeError: Failed to fetch' }, status: 0 } as never] })
     await screen.findByRole('link', { name: '1 sin enviar' })
-    await userEvent.click(screen.getByRole('button', { name: 'Cerrar sesión' }))
+    // 21/12 (encargo 3A): en el móvil del técnico, «Cerrar sesión» está solo dentro de «Más».
+    await userEvent.click(within(screen.getByRole('navigation', { name: 'Principal' })).getByRole('link', { name: 'Más' }))
+    await userEvent.click(await screen.findByRole('button', { name: 'Cerrar sesión' }))
     const d = screen.getByRole('alertdialog', { name: 'Cerrar sesión con anotaciones sin enviar' })
     expect(d).toHaveTextContent('Tienes 1 anotación sin enviar')
     await userEvent.click(within(d).getByRole('button', { name: 'Seguir dentro' }))

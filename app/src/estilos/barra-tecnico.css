@@ -15,3 +15,13 @@
   }
   .marco.con-barra .cabecera nav .icono { width: 22px; height: 22px; }
 }
+/* 21/12 (encargo 3A): iconos propios de la barra (chincheta, portapapeles, cubos, rayas) y «Actualizar» redondo arriba a la derecha
+   de la cabecera (sustituye al «Cerrar sesión» de la cabecera, que pasa a «Más»). */
+.marco.con-barra .actualizar-cabecera {
+  position: relative; width: 40px; height: 40px; min-height: 0; padding: 0; border-radius: 999px; display: inline-grid; place-items: center;
+  background: var(--color-superficie); color: var(--color-accion-oscuro); border: 1px solid var(--color-boton-secundario-borde);
+}
+.marco.con-barra .actualizar-cabecera::after { content: ''; position: absolute; inset: -4px; }
+.marco.con-barra .actualizar-cabecera:hover:not(:disabled) { background: var(--color-accion-palido); }
+.marco.con-barra .actualizar-cabecera:disabled { opacity: 0.55; }
+.marco.con-barra .actualizar-cabecera:focus-visible { outline: 3px solid var(--color-accion); outline-offset: 2px; }

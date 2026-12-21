@@ -246,3 +246,9 @@
 .agenda-tarjetas.trimestres .agenda-ind-visitas {
   position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0;
 }
+
+/* 21/12: en «Cliente · centro», dos enlaces (a la ficha del cliente y a la del centro) que no compiten con el del plan:
+   mismo color y peso que el texto de antes, subrayado discreto; azul al pasar o con foco. Se parten por palabras. */
+.lista .cliente-centro a.enlace-ficha { font-weight: inherit; color: inherit; text-decoration: underline; text-decoration-thickness: 1px;
+  text-underline-offset: 0.2em; text-decoration-color: var(--color-borde-fuerte); overflow-wrap: anywhere; }
+.lista .cliente-centro a.enlace-ficha:hover, .lista .cliente-centro a.enlace-ficha:focus-visible { color: var(--color-accion); text-decoration-color: currentColor; }

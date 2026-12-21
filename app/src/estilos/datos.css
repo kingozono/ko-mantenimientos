@@ -105,3 +105,7 @@
 .centros-cliente .orden-centros { margin: 0; }
 .centros-cliente table.lista { margin-bottom: .75rem; }
 .migas-dato span { color: inherit; }
+
+/* 21/12: en Centros, el cliente del detalle lleva a su ficha. En el gris del detalle, subrayado discreto; azul al pasar o con foco. */
+.lista-datos a.enlace-ficha { color: inherit; text-decoration-thickness: 1px; text-underline-offset: 0.2em; text-decoration-color: var(--color-borde-fuerte); }
+.lista-datos a.enlace-ficha:hover, .lista-datos a.enlace-ficha:focus-visible { color: var(--color-accion); text-decoration-color: currentColor; }

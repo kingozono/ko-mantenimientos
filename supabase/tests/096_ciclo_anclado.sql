@@ -2,7 +2,7 @@
 -- El vencimiento sigue el contrato: una visita dentro del margen no mueve el ciclo; fuera, «ciclo por decidir».
 begin;
 create extension if not exists pgtap with schema extensions;
-select plan(63);
+select plan(71);
 
 insert into auth.users(id) values ('00000000-0000-0000-0000-000000094a01'), ('00000000-0000-0000-0000-000000094a02');
 insert into public.usuarios(id,nombre,rol) values
@@ -31,6 +31,9 @@ select is((pg_temp.v('9001-01-19', '2027-01-01')).margen_dias, 89, '4. semestral
 select is((pg_temp.v('9001-01-20', '2027-01-01')).margen_dias, 13, '5. mensual: margen 13 (los ciclos no se solapan)');
 
 -- Entra la regla el 01/01/2027 para los casos con fechas fijas.
+-- Los cambios de periodicidad de la preparación se anotan con la fecha de hoy; se fechan antes de ciclo_desde para que
+-- la prueba no dependa del día en que se ejecute.
+update public.plan_periodicidad_cambios set fecha = date '2000-01-01';
 update public.ajustes_empresa set ciclo_desde = date '2027-01-01';
 -- Base de los casos: mantenimiento del 15/06/2026 (antes de ciclo_desde) → vence el 15/06/2027.
 select pg_temp.mto('9001-01-'||lpad(i::text,2,'0'), date '2026-06-15') from generate_series(1,6) i;
@@ -85,6 +88,7 @@ select is((pg_temp.v('9001-01-07', '2027-03-20')).vencimiento, date '2026-03-01'
 
 -- ===================================================================== Semestral
 update public.planes set periodicidad_meses = 6 where id in ('9001-01-08', '9001-01-09');
+update public.plan_periodicidad_cambios set fecha = date '2000-01-01';
 select pg_temp.mto(x, date '2026-10-10') from unnest(array['9001-01-08','9001-01-09']) x;   -- vence el 10/04/2027
 select pg_temp.mto('9001-01-08', date '2027-01-11');   -- 89 días antes
 select pg_temp.mto('9001-01-09', date '2027-01-10');   -- 90 días antes
@@ -94,6 +98,7 @@ select is((pg_temp.v('9001-01-09', '2027-01-20')).margen_dias, 89, '29. el marge
 
 -- ===================================================================== Fin de mes: sin arrastre
 update public.planes set periodicidad_meses = 1 where id = '9001-01-10';
+update public.plan_periodicidad_cambios set fecha = date '2000-01-01';
 insert into public.servicios(plan_id,tipo,resultado,fecha) values ('9001-01-10','MANTENIMIENTO','REALIZADO',date '2026-12-31');
 select is((pg_temp.v('9001-01-10', '2027-01-01')).vencimiento, date '2027-01-31', '30. mensual desde el 31/12: vence el 31/01');
 select pg_temp.mto('9001-01-10', date '2027-01-31');
@@ -135,8 +140,24 @@ create temp table s17 as select pg_temp.mto_p('9001-01-17', date '2027-09-23', 2
 select is((pg_temp.v('9001-01-17', '2027-10-01')).ciclo_por_decidir, true, '60. visita fuera de margen que confirma 24 meses: por decidir');
 select is((pg_temp.v('9001-01-17', '2027-10-01')).vencimiento, date '2027-06-15', '61. mientras no se decide, el vencimiento pendiente se conserva');
 select is((pg_temp.v('9001-01-17', '2027-10-01')).estado, 'VENCIDO', '62. y el atraso se ve (VENCIDO)');
+select is((pg_temp.v('9001-01-17', '2027-10-01')).periodicidad_aplicada::int, 12,
+  '64. por decidir: la periodicidad que se devuelve es la que aplica (12), no la pendiente (24)');
+select is((pg_temp.v('9001-01-17', '2027-10-01')).margen_dias, 90, '65. y su margen');
 insert into public.plan_ciclo_decisiones(plan_id, servicio_id, decision) select '9001-01-17', id, 'MANTENER' from s17;
 select is((pg_temp.v('9001-01-17', '2027-10-01')).vencimiento, date '2029-06-15', '63. decidido MANTENER: cubre 2027 y el cambio a 24 meses se aplica entonces');
+-- 18: cambio de periodicidad en la ficha del plan (sin visita): vale desde su fecha, no hacia atrás.
+select pg_temp.mto('9001-01-18', date '2026-06-15');
+select pg_temp.mto('9001-01-18', date '2027-06-15');   -- cubre el 15/06/2027
+update public.planes set periodicidad_meses = 6 where id = '9001-01-18';
+update public.plan_periodicidad_cambios set fecha = date '2027-08-01' where plan_id = '9001-01-18';
+select is((select anterior::int || '→' || nueva::int from public.plan_periodicidad_cambios where plan_id = '9001-01-18'), '12→6',
+  '66. el cambio en la ficha queda anotado con la periodicidad anterior y la nueva');
+select is((pg_temp.v('9001-01-18', '2027-07-01')).vencimiento, date '2028-06-15', '67. antes de la fecha del cambio, anual (15/06/2028)');
+select is((pg_temp.v('9001-01-18', '2027-09-01')).vencimiento, date '2027-12-15',
+  '68. desde el cambio, semestral contando desde el ciclo cubierto (15/12/2027), no desde 2026');
+select is((pg_temp.v('9001-01-18', '2027-09-01')).visitas_por_decidir, 0, '69. la visita que ya cubrió su ciclo no queda por decidir');
+select is((pg_temp.v('9001-01-18', '2027-09-01')).estado, 'AL DÍA', '70. y no reaparece ningún atraso');
+select is((pg_temp.v('9001-01-18', '2027-09-01')).periodicidad_origen, 'PLAN', '71. periodicidad del plan');
 
 -- ===================================================================== Un solo sitio para el cálculo (P0 de la revisión de 53a9ae7)
 select is((select count(*)::int from pg_proc p join pg_namespace n on n.oid = p.pronamespace

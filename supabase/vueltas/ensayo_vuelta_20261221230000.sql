@@ -37,8 +37,8 @@ begin
   if (select count(*) from public.eventos) <> a.eventos then raise exception 'ENSAYO FALLA: la vuelta tocó eventos'; end if;
   if not exists (select 1 from public.eventos where tipo = 'plan_ciclo_decidir' and datos ->> 'decision' = 'MANTENER' and datos ->> 'plan_id' = '9001-94-01') then
     raise exception 'ENSAYO FALLA: no queda el evento de la decisión'; end if;
-  if to_regclass('public.plan_ciclo_decisiones') is not null or to_regclass('public.v_vencimientos_ciclo') is not null
-     or exists (select 1 from pg_proc where proname in ('fn_ciclo_ajustes', 'fn_plan_ciclo_decidir'))
+  if to_regclass('public.plan_ciclo_decisiones') is not null or to_regclass('public.plan_periodicidad_cambios') is not null or to_regclass('public.v_vencimientos_ciclo') is not null
+     or exists (select 1 from pg_proc where proname in ('fn_ciclo_ajustes', 'fn_plan_ciclo_decidir', 'fn_plan_periodicidad_registrar'))
      or exists (select 1 from information_schema.columns where table_name = 'ajustes_empresa' and column_name in ('ciclo_margen_dias', 'aviso_proximo_dias', 'resultado_antes_dias', 'ciclo_desde')) then
     raise exception 'ENSAYO FALLA: queda algo del ciclo anclado'; end if;
   -- Regla de antes: último mantenimiento + periodicidad.

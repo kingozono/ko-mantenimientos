@@ -2,7 +2,8 @@
 --
 -- Deja el esquema y las funciones como antes de la migración: fn_vencimientos vuelve a «último mantenimiento +
 -- periodicidad» con sus 14 columnas (el texto de 20261213030000, literal) y se quitan la tabla de decisiones, la vista
--- del ciclo, la función de decisión, la lectura de ajustes y los ajustes nuevos de ajustes_empresa.
+-- del ciclo, la función de decisión, la lectura de ajustes, los ajustes nuevos de ajustes_empresa y el registro de
+-- cambios de periodicidad del plan (tabla y disparador; esos cambios ya están aplicados en planes y no se pierden).
 -- Como fn_vencimientos cambia de columnas, se quita y se vuelve a crear, y con ella las vistas que la usan
 -- (v_vencimientos, v_panel_oficina, v_equipos_situacion): se guardan leídas de la base y se vuelven a crear idénticas,
 -- igual que en la migración.
@@ -297,6 +298,9 @@ end $$;
 drop table ciclo_vistas_rehacer;
 
 drop function public.fn_ciclo_ajustes();
+drop trigger planes_periodicidad_cambio on public.planes;
+drop function public.fn_plan_periodicidad_registrar();
+drop table public.plan_periodicidad_cambios;
 drop table public.plan_ciclo_decisiones;
 alter table public.ajustes_empresa
   drop column ciclo_margen_dias,

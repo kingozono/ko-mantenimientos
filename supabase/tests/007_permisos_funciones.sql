@@ -46,6 +46,8 @@ insert into internas values ('fn_articulo_fila');
 insert into internas values ('fn_trabajo_piezas_acceso'), ('fn_trabajo_fijar_cobertura');
 -- #545 (P1 de Codex, 21/12): disparador que pasa las piezas a la fila nueva al rectificar.
 insert into internas values ('fn_rectificacion_piezas');
+-- Ciclo anclado (21/12): disparador que anota los cambios de periodicidad del plan con su fecha.
+insert into internas values ('fn_plan_periodicidad_registrar');
 
 select is(
   (select count(*)::int

@@ -2,7 +2,7 @@
 -- Solo datos ficticios (cliente 9001).
 begin;
 create extension if not exists pgtap with schema extensions;
-select plan(58);
+select plan(59);
 
 -- 1. Todas las tablas del esquema
 select tables_are(
@@ -13,7 +13,7 @@ select tables_are(
     'salidas', 'paradas', 'rectificaciones', 'eventos', 'conflictos', 'fotos', 'pedidos_ficheros',
     'avisos', 'pedido_lineas', 'albaran_lineas_erp', 'rutas_consultas', 'pedido_borradores',
     'modelos_equipos', 'equipos_revision', 'equipos_configuraciones', 'equipos_mediciones',
-    'centros_planos', 'centros_notas_oficina', 'ajustes_empresa', 'plan_ciclo_decisiones',
+    'centros_planos', 'centros_notas_oficina', 'ajustes_empresa', 'plan_ciclo_decisiones', 'plan_periodicidad_cambios',
     'pegatinas_taller', 'justificantes', 'transportes', 'trabajo_tipos', 'trabajo_terminados',
     'fichaje_ajustes', 'fichaje_personas', 'fichajes', 'fichaje_correcciones',
     'articulos', 'modelo_piezas', 'coberturas', 'trabajo_piezas'

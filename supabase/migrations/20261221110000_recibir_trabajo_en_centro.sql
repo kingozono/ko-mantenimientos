@@ -1,3 +1,5 @@
+-- 21/12/2026: renombrada de 20261220235000 a 20261221110000 para aplicarse después de la 20261220230000 (#548) y la 20261221090000 (#547).
+-- Ninguna de las dos redefine lo que esta toca. Añade la sección 7 (fn_trabajo_entregar con el criterio de custodia).
 -- REHECHA el 20/12/2026 por decisión de administración (22:41: «corregir los 4 fallos y rehacer la migración con fecha de
 -- hoy»). Sustituye al PR #495 (20261216130000, fecha anterior a migraciones ya aplicadas). Ninguna migración posterior en
 -- main ni en los PR abiertos redefine las funciones que esta toca (comprobado el 20/12). Corrige los P1 del dictamen del
@@ -11,7 +13,7 @@
 -- D-T3 = A (entregado al dárselo a la agencia), D-T4 (sin justificante) y D-T1 (cada envío lleva su propio medio: transportes.medio) ya los cumple la 170000.
 -- «Lo trae el técnico» (TECNICO) ya está en la 180000. Depende de la 20261215200000 (ver el P1 más abajo).
 -- Integrar NO aplica nada: aplicarla en producción requiere el «aprobado» expreso de administración y la copia del día.
--- Vuelta atrás: supabase/vueltas/vuelta_20261220235000_recibir_trabajo_en_centro.sql.
+-- Vuelta atrás: supabase/vueltas/vuelta_20261221110000_recibir_trabajo_en_centro.sql.
 
 -- P1 de la revisión (16/12/2026): un equipo recibido en el taller desde un trabajo «en el centro» se perdía al cerrar el trabajo (la guarda solo miraba
 -- donde_se_hace = 'TALLER'). Ahora el cierre y la ubicación miran la SITUACIÓN DEL EQUIPO:
@@ -1017,3 +1019,111 @@ end;
 $function$;
 
 
+
+-- ---------------------------------------------------------------------------
+-- 7. Entrega con el criterio de custodia (P1 residual del dictamen sobre c7f7b3f, 21/12/2026)
+--    En un trabajo del CENTRO, los equipos mantenidos en el cliente también quedan TERMINADO, pero no están en nuestro poder: no se
+--    entregan. Solo se entrega lo terminado que sigue bajo custodia del taller (recibido_en), el mismo criterio que el cierre
+--    (v_trabajos_progreso.por_entregar), la ubicación y las pantallas. Los trabajos del TALLER, como hasta ahora.
+--    · Con selección explícita (p_filas): si alguna fila de un trabajo del centro no está bajo custodia, se rechaza TODA la entrega
+--      (P0001 → la cola del móvil lo muestra como rechazo) y no se toca nada.
+--    · Sin selección (null = «todo lo entregable»): solo se entregan las filas bajo custodia; si no hay ninguna, se rechaza como siempre.
+--    Misma firma, mismos permisos y mismo cuerpo que 20261213050000_justificantes.sql salvo esas dos condiciones.
+--    Vuelta: supabase/vueltas/vuelta_20261221110000_recibir_trabajo_en_centro.sql repone la definición de la 20261213050000.
+-- ---------------------------------------------------------------------------
+create or replace function public.fn_trabajo_entregar(
+  p_clave uuid, p_trabajo_id bigint, p_fecha date,
+  p_filas bigint[] default null,          -- null = todas las filas entregables del trabajo (en uno del centro, las bajo custodia)
+  p_autor uuid default null, p_origen text default 'OFICINA'
+)
+returns integer
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  v_prev   text;
+  v_n      integer;
+  v_filas  bigint[];
+  v_malas  bigint[];
+  v_quien  record;
+  v_hoy    date;
+  v_ids    bigint[];
+  v_centro boolean;
+begin
+  v_prev := public.fn_evento_existente(p_clave);
+  if v_prev is not null then
+    return v_prev::integer;
+  end if;
+  perform public.fn_trabajo_abierto(p_trabajo_id);   -- bloquea el trabajo
+  select t.donde_se_hace = 'CENTRO' into v_centro from public.trabajos t where t.id = p_trabajo_id;
+  v_centro := coalesce(v_centro, false);
+
+  -- Fecha de entrega (#247): no futura; hasta 30 días atrás salvo administración, sin límite. «Hoy» es el día
+  -- en España según el SERVIDOR (no la hora del móvil, que la pone el dispositivo y no sirve para un límite).
+  -- `komto.hoy_pruebas` solo lo fijan las pruebas pgTAP (fechas fijas); la API no puede fijar ajustes.
+  select * into v_quien from public.fn_autor_rol(p_autor);
+  v_hoy := coalesce(nullif(current_setting('komto.hoy_pruebas', true), '')::date, (now() at time zone 'Europe/Madrid')::date);
+  if p_fecha is null then
+    raise exception 'Falta la fecha de entrega';
+  end if;
+  if p_fecha > v_hoy then
+    raise exception 'La fecha de entrega no puede ser posterior a hoy';
+  end if;
+  if v_quien.rol is distinct from 'administracion' and p_fecha < v_hoy - 30 then
+    raise exception 'Solo administración puede registrar una entrega de hace más de 30 días';
+  end if;
+
+  if p_filas is not null then
+    select array_agg(distinct f order by f) into v_filas from unnest(p_filas) f where f is not null;
+    if v_filas is null then
+      raise exception 'No hay equipos terminados que entregar';
+    end if;
+    perform 1 from public.trabajo_equipos te where te.id = any (v_filas) for update;
+    select array_agg(f order by f) into v_malas
+    from unnest(v_filas) f
+    where not exists (select 1 from public.trabajo_equipos te
+                      where te.id = f and te.trabajo_id = p_trabajo_id
+                        and not te.anulado and te.situacion = 'TERMINADO');
+    if v_malas is not null then
+      raise exception 'Algún equipo ya no se puede entregar (ha cambiado desde que se anotó): %',
+        array_to_string(v_malas, ', ');
+      -- Código por defecto (P0001 → HTTP 400): la cola del móvil lo trata como RECHAZO visible.
+      -- No se usa 40001, que la API traduce a 409 y la cola tomaría por «ya registrado».
+    end if;
+    -- Trabajo del centro: lo terminado que no está bajo custodia del taller se mantuvo en el cliente y no se entrega.
+    if v_centro then
+      select array_agg(te.id order by te.id) into v_malas
+      from public.trabajo_equipos te
+      where te.id = any (v_filas) and te.recibido_en is null;
+      if v_malas is not null then
+        raise exception 'Algún equipo se ha mantenido en el centro y no está en el taller: no se entrega (%)',
+          array_to_string(v_malas, ', ');
+      end if;
+    end if;
+  end if;
+
+  if exists (select 1 from public.trabajo_equipos te
+             where te.trabajo_id = p_trabajo_id and not te.anulado and te.situacion = 'TERMINADO'
+               and (not v_centro or te.recibido_en is not null)
+               and (v_filas is null or te.id = any (v_filas)) and te.terminado_en > p_fecha) then
+    raise exception 'No se puede entregar antes de terminar';
+  end if;
+
+  with u as (
+    update public.trabajo_equipos te
+       set situacion = 'ENTREGADO', entregado_en = p_fecha, actualizado_por = p_autor, actualizado_en = now()
+     where te.trabajo_id = p_trabajo_id and not te.anulado and te.situacion = 'TERMINADO'
+       and (not v_centro or te.recibido_en is not null)
+       and (v_filas is null or te.id = any (v_filas))
+    returning te.id)
+  select count(*)::integer, array_agg(u.id order by u.id) into v_n, v_ids from u;
+  if v_n = 0 then
+    raise exception 'No hay equipos terminados que entregar';
+  end if;
+
+  perform public.fn_evento_registrar(
+    p_clave, 'trabajo_entregar', 'trabajos', v_n::text,
+    jsonb_build_object('trabajo_id', p_trabajo_id, 'fecha', p_fecha, 'filas', v_n, 'ids', to_jsonb(v_ids)), p_origen, p_autor);
+  return v_n;
+end $$;

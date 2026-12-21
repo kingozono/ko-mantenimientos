@@ -3,7 +3,7 @@
 -- cerrar, entregar, rectificar, recoger, móvil); ningún equipo se lleva a TERMINADO con un UPDATE directo a la tabla. Solo datos ficticios (cliente 9001).
 begin;
 create extension if not exists pgtap with schema extensions;
-select plan(93);
+select plan(121);
 
 insert into auth.users (id) values ('00000000-0000-0000-0000-0000000082a1'), ('00000000-0000-0000-0000-0000000082a2'), ('00000000-0000-0000-0000-0000000082a3');
 insert into public.usuarios (id, nombre, rol, activo) values ('00000000-0000-0000-0000-0000000082a1', 'Oficina ficticia', 'oficina', true),
@@ -220,6 +220,75 @@ select is(pg_temp.intenta(format($$ select public.fn_trabajo_identificar(pg_temp
   pg_temp.t('bl'), (select id from public.trabajo_equipos where trabajo_id = pg_temp.t('bl') and not anulado and recibido_en is not null))), 'ok', '87. eligiendo la fila del taller, sí');
 select is((select (recibido_en is not null)::text from public.trabajo_equipos where trabajo_id = pg_temp.t('bl') and not anulado and equipo_id is not null), 'true',
   '88. y la unidad identificada se queda con la custodia del bloque del taller');
+
+-- ===================== 12. P1 residual (dictamen sobre c7f7b3f): solo se entrega lo que está bajo custodia del taller =====================
+-- Trabajo del CENTRO con 3 equipos identificados: 2 mantenidos en el cliente y 1 recibido y terminado en el taller; los 3 TERMINADO.
+-- Solo el del taller se entrega (con selección explícita, sin ella, desde el móvil y en el justificante). Los otros 2 siguen TERMINADO.
+insert into public.planes (id, centro_id, periodicidad_meses, nivel_detalle, cantidad_prevista, situacion, donde_se_hace)
+select p, c.id, 12, 'CANTIDAD', 3, 'ACTIVO', 'CENTRO' from public.centros c, unnest(array['9001-86-12', '9001-86-13', '9001-86-14']) p where c.numero = '86';
+insert into public.equipos (centro_id, modelo, numero_serie) select id, 'Generador ficticio', 'FIC-86-2' || n from public.centros, generate_series(1, 3) n where numero = '86';
+create function pg_temp.fila(t bigint, serie text) returns bigint language sql as $$
+  select id from public.trabajo_equipos where trabajo_id = t and not anulado and equipo_id = pg_temp.eq(serie) $$;
+create function pg_temp.entrega(k int, t bigint, filas bigint[] default null) returns text language sql as $$
+  select pg_temp.intenta(format($f$ insert into r values (%L, public.fn_trabajo_entregar(pg_temp.k(%s), %s, current_date, %L::bigint[], pg_temp.of(), 'OFICINA')::text) $f$,
+    'ent' || k, k, t, filas)) $$;
+create function pg_temp.foto(t bigint) returns text language sql as $$
+  select string_agg(coalesce(e.numero_serie, 'bloque') || ':' || te.cantidad || ':' || te.situacion || ':' || (te.recibido_en is not null)::text, ',' order by coalesce(e.numero_serie, 'bloque'), te.situacion)
+  from public.trabajo_equipos te left join public.equipos e on e.id = te.equipo_id where te.trabajo_id = t and not te.anulado $$;
+insert into r values ('cx', pg_temp.abre(110, '9001-86-12', 'MTO', 'SIN_CANTIDAD', null, array[pg_temp.eq('FIC-86-21'), pg_temp.eq('FIC-86-22'), pg_temp.eq('FIC-86-23')])::text);
+select is(pg_temp.intenta(format($$ select public.fn_trabajo_recibir(pg_temp.k(111), %s, null, 'TECNICO', null, pg_temp.of(), 'OFICINA') $$, pg_temp.fila(pg_temp.t('cx'), 'FIC-86-23'))), 'ok', '89. el FIC-86-23 se recibe en el taller');
+select is(pg_temp.termina_fila(112, pg_temp.fila(pg_temp.t('cx'), 'FIC-86-21')), 'ok', '90. el FIC-86-21 se mantiene en el cliente y se termina');
+select is(pg_temp.termina_fila(113, pg_temp.fila(pg_temp.t('cx'), 'FIC-86-22')), 'ok', '91. el FIC-86-22 también');
+select is(pg_temp.termina_fila(114, pg_temp.fila(pg_temp.t('cx'), 'FIC-86-23')), 'ok', '92. y el del taller se termina allí');
+select is(pg_temp.foto(pg_temp.t('cx')), 'FIC-86-21:1:TERMINADO:false,FIC-86-22:1:TERMINADO:false,FIC-86-23:1:TERMINADO:true', '93. los 3 TERMINADO; solo el del taller con custodia');
+-- Con selección explícita: los del cliente se rechazan, solos o junto al del taller, y no se toca nada.
+select is(pg_temp.entrega(115, pg_temp.t('cx'), array[pg_temp.fila(pg_temp.t('cx'), 'FIC-86-21')]),
+  format('error:Algún equipo se ha mantenido en el centro y no está en el taller: no se entrega (%s)', pg_temp.fila(pg_temp.t('cx'), 'FIC-86-21')), '94. entregar uno mantenido en el cliente se rechaza');
+select is(pg_temp.entrega(116, pg_temp.t('cx'), array[pg_temp.fila(pg_temp.t('cx'), 'FIC-86-21'), pg_temp.fila(pg_temp.t('cx'), 'FIC-86-22'), pg_temp.fila(pg_temp.t('cx'), 'FIC-86-23')]),
+  format('error:Algún equipo se ha mantenido en el centro y no está en el taller: no se entrega (%s, %s)', pg_temp.fila(pg_temp.t('cx'), 'FIC-86-21'), pg_temp.fila(pg_temp.t('cx'), 'FIC-86-22')),
+  '95. entregar los 3 se rechaza entero (nombra los 2 del cliente)');
+select is(pg_temp.foto(pg_temp.t('cx')), 'FIC-86-21:1:TERMINADO:false,FIC-86-22:1:TERMINADO:false,FIC-86-23:1:TERMINADO:true', '96. tras los rechazos no ha cambiado nada');
+-- Desde el móvil (cola): el mismo rechazo, visible (P0001).
+select pg_temp.sesion(pg_temp.tec());
+set local role authenticated;
+select is(pg_temp.intenta(format($$ select public.fn_movil_enviar(pg_temp.k(117), 'trabajo_entregar', %L::jsonb, now()) $$,
+  json_build_object('trabajo_id', pg_temp.t('cx'), 'fecha', current_date, 'filas', array[pg_temp.fila(pg_temp.t('cx'), 'FIC-86-22')])::text)) like 'error:Algún equipo se ha mantenido en el centro%', true,
+  '97. desde el móvil, entregar uno mantenido en el cliente también se rechaza');
+reset role; select pg_temp.sin_sesion();
+-- El del taller sí se entrega, solo él; los del cliente siguen TERMINADO, con su identidad y sin custodia.
+select is(pg_temp.entrega(118, pg_temp.t('cx'), array[pg_temp.fila(pg_temp.t('cx'), 'FIC-86-23')]), 'ok', '98. entregar el del taller, sí');
+select is(pg_temp.t('ent118')::int, 1, '99. se entrega 1 equipo');
+select is(pg_temp.foto(pg_temp.t('cx')), 'FIC-86-21:1:TERMINADO:false,FIC-86-22:1:TERMINADO:false,FIC-86-23:1:ENTREGADO:true',
+  '100. los 2 del cliente siguen TERMINADO; el del taller ENTREGADO y conserva su marca; identidad y cantidades intactas');
+select is((select (datos -> 'ids')::text from public.eventos where clave_operacion = pg_temp.k(118)), format('[%s]', pg_temp.fila(pg_temp.t('cx'), 'FIC-86-23')), '101. la entrega acredita solo el del taller');
+-- Justificante: solo puede llevar el equipo entregado (los del cliente no coinciden con la entrega).
+select is(pg_temp.intenta(format($$ select public.fn_justificante_registrar(pg_temp.k(119), pg_temp.k(118), %L::bigint[], 3, null, 'Cliente ausente', pg_temp.of(), 'OFICINA') $$,
+  array[pg_temp.fila(pg_temp.t('cx'), 'FIC-86-21'), pg_temp.fila(pg_temp.t('cx'), 'FIC-86-22'), pg_temp.fila(pg_temp.t('cx'), 'FIC-86-23')])),
+  'error:Los equipos del justificante no coinciden con los de esa entrega', '102. un justificante con los 3 no se acepta');
+select is(pg_temp.intenta(format($$ select public.fn_justificante_registrar(pg_temp.k(120), pg_temp.k(118), %L::bigint[], 1, null, 'Cliente ausente', pg_temp.of(), 'OFICINA') $$,
+  array[pg_temp.fila(pg_temp.t('cx'), 'FIC-86-23')])), 'ok', '103. el justificante lleva solo el del taller');
+-- Sin nada más bajo custodia, «entregar todo» no entrega los del cliente.
+select is(pg_temp.entrega(121, pg_temp.t('cx')), 'error:No hay equipos terminados que entregar', '104. sin selección, no queda nada que entregar: los del cliente no se entregan');
+select is(pg_temp.foto(pg_temp.t('cx')), 'FIC-86-21:1:TERMINADO:false,FIC-86-22:1:TERMINADO:false,FIC-86-23:1:ENTREGADO:true', '105. y siguen TERMINADO');
+
+-- Sin selección (null = todo lo entregable) en un bloque por cantidad: solo la unidad del taller.
+insert into r values ('cy', pg_temp.abre(130, '9001-86-13', 'MTO', 'CANTIDAD', 3)::text);
+select is(pg_temp.intenta(format($$ select public.fn_trabajo_recibir(pg_temp.k(131), %s, 1, 'TECNICO', null, pg_temp.of(), 'OFICINA') $$, pg_temp.bloque(pg_temp.t('cy'), 'EN_CLIENTE'))), 'ok', '106. se recibe 1 de 3 en el taller');
+select is(pg_temp.termina_fila(132, pg_temp.bloque(pg_temp.t('cy'), 'EN_TALLER')), 'ok', '107. se termina en el taller');
+select is(pg_temp.termina_fila(133, pg_temp.bloque(pg_temp.t('cy'), 'EN_CLIENTE')), 'ok', '108. y las 2 del cliente allí');
+select is(pg_temp.entrega(134, pg_temp.t('cy')), 'ok', '109. entregar sin selección');
+select is(pg_temp.t('ent134')::int, 1, '110. entrega 1 (la del taller), no 3');
+select is(pg_temp.foto(pg_temp.t('cy')), 'bloque:1:ENTREGADO:true,bloque:2:TERMINADO:false', '111. el bloque de 2 sigue TERMINADO en el cliente; cantidades intactas');
+select is(pg_temp.unidades(pg_temp.t('cy'))::int, 3, '112. siguen siendo 3 unidades');
+
+-- Trabajo del TALLER: como hasta ahora (sin selección, se entrega todo lo terminado, sin mirar la marca).
+insert into public.planes (id, centro_id, periodicidad_meses, nivel_detalle, cantidad_prevista, situacion, donde_se_hace)
+select '9001-86-98', id, 12, 'CANTIDAD', 2, 'ACTIVO', 'TALLER' from public.centros where numero = '86';
+insert into r values ('tz', pg_temp.abre(140, '9001-86-98', 'MTO', 'CANTIDAD', 2)::text);
+select is(pg_temp.intenta(format($$ select public.fn_trabajo_recibir(pg_temp.k(141), %s, null, 'TECNICO', null, pg_temp.of(), 'OFICINA') $$, pg_temp.bloque(pg_temp.t('tz'), 'EN_CLIENTE'))), 'ok', '113. taller: se reciben las 2');
+select is(pg_temp.termina_fila(142, pg_temp.bloque(pg_temp.t('tz'), 'EN_TALLER')), 'ok', '114. y se terminan');
+select is(pg_temp.entrega(143, pg_temp.t('tz')), 'ok', '115. taller: entregar sin selección');
+select is(pg_temp.foto(pg_temp.t('tz')), 'bloque:2:ENTREGADO:true', '116. entrega las 2 unidades, como siempre');
 
 select * from finish();
 rollback;

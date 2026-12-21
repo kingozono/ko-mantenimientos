@@ -1,11 +1,11 @@
--- Ensayo MANUAL de la vuelta atrás de la 20261220235000 con datos creados por las FUNCIONES REALES (BD-16). No lo ejecuta la CI.
--- Solo en una base local desechable con la 20261220235000 aplicada, desde la raíz del repositorio:
---   psql -v ON_ERROR_STOP=1 -f supabase/vueltas/ensayo_vuelta_20261220235000.sql
+-- Ensayo MANUAL de la vuelta atrás de la 20261221110000 con datos creados por las FUNCIONES REALES (BD-16). No lo ejecuta la CI.
+-- Solo en una base local desechable con la 20261221110000 aplicada, desde la raíz del repositorio:
+--   psql -v ON_ERROR_STOP=1 -f supabase/vueltas/ensayo_vuelta_20261221110000.sql
 -- P1-2 (dictamen del 16/12): el ensayo ya no se da por bueno solo porque la columna siga ahí. La vuelta se ejecuta dentro de un
 -- bloque con su propia excepción y se exige que falle CON EL MENSAJE ESPERADO; si la vuelta se ejecuta entera, o falla por otro
 -- motivo, el ensayo FALLA. Todo termina en ROLLBACK: no deja nada.
 \set ON_ERROR_STOP on
-\set vuelta `cat supabase/vueltas/vuelta_20261220235000_recibir_trabajo_en_centro.sql`
+\set vuelta `cat supabase/vueltas/vuelta_20261221110000_recibir_trabajo_en_centro.sql`
 begin;
 select set_config('ensayo.vuelta', :'vuelta', true);
 insert into auth.users (id) values ('00000000-0000-0000-0000-0000000e4001');
@@ -52,6 +52,7 @@ do $$ begin execute current_setting('ensayo.vuelta'); end $$;
 do $$ begin
   if exists (select 1 from information_schema.columns where table_name = 'trabajo_equipos' and column_name = 'recibido_en') then raise exception 'ENSAYO FALLA: la columna sigue'; end if;
   if (select count(*) from public.respaldo_vuelta_recibido where trabajo_id = (select v from e where n = 'mto')) < 2 then raise exception 'ENSAYO FALLA: no respaldó las marcas'; end if;
+  if pg_get_functiondef('public.fn_trabajo_entregar(uuid, bigint, date, bigint[], uuid, text)'::regprocedure) like '%recibido_en%' then raise exception 'ENSAYO FALLA: fn_trabajo_entregar no se ha repuesto'; end if;
   if exists (select 1 from pg_trigger where tgname = 'trabajo_equipos_custodia') or to_regproc('public.fn_trabajo_equipos_custodia') is not null then raise exception 'ENSAYO FALLA: queda el disparador de custodia'; end if;
   if (select coalesce(sum(cantidad), 0) from public.trabajo_equipos where trabajo_id = (select v from e where n = 'mto') and not anulado) <> 3 or (select coalesce(sum(cantidad), 0) from public.trabajo_equipos where trabajo_id = (select v from e where n = 'mto') and not anulado and situacion = 'ENTREGADO') <> 3 then raise exception 'ENSAYO FALLA: las cantidades no se conservan'; end if;
   raise notice 'ENSAYO OK (2/2): entregadas las 3, la vuelta respalda las marcas, quita columna y disparador y conserva las cantidades';

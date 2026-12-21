@@ -21,7 +21,7 @@ const OTRA = '00000000-0000-4000-8000-000000000002'
 const sinRed = { data: null, error: { message: 'TypeError: Failed to fetch' }, status: 0 }
 type Rpc = (fn: string, args: Record<string, unknown>) => Promise<unknown>
 
-function montar(trabajo: number, opciones: { rol?: string; sinRed?: boolean; rpc?: Rpc; tablas?: ReturnType<typeof tablasEntrega>; almacen?: AlmacenMemoria; query?: string; firma?: boolean } = {}) {
+function montar(trabajo: number, opciones: { rol?: string; sinRed?: boolean; rpc?: Rpc; tablas?: Record<string, unknown[]>; almacen?: AlmacenMemoria; query?: string; firma?: boolean } = {}) {
   const almacen = opciones.almacen ?? new AlmacenMemoria()
   const f = clienteFalso({
     sesionInicial: true, tablas: opciones.tablas ?? tablasEntrega(), sinRed: opciones.sinRed, firma: opciones.firma,
@@ -716,5 +716,96 @@ describe('Entrega · aspecto (repaso del móvil, 21/12/2026)', () => {
     expect(entregar).not.toHaveClass('secundario')
     const resultado = within(bloque(/Resultado del trabajo/)).getByRole('button', { name: /servicio/i })
     expect(resultado).toHaveClass('secundario')
+  })
+})
+
+// P1 residual del dictamen sobre c7f7b3f (#554): en un trabajo del CENTRO solo se entrega lo que sigue bajo custodia del taller
+// (recibido_en). Lo mantenido en el cliente también queda TERMINADO, pero no se ofrece ni se anota. Solo datos ficticios.
+describe('Entrega · trabajo del centro: solo lo que está en el taller', () => {
+  const RECIBIDO = '2026-12-20T09:00:00Z'
+  const fila = (id: number, equipo: number, serie: string, recibido_en: string | null) => ({
+    id, trabajo_id: 75, equipo_id: equipo, cantidad: 1, situacion: 'TERMINADO', anulado: false, recibido_en,
+    equipos: { modelo: 'Generador ficticio E', numero_serie: serie } })
+  const tablasCentro = (recibidoTaller: string | null = RECIBIDO) => {
+    const base = tablasEntrega()
+    return {
+      ...base,
+      v_trabajos_progreso: [...base.v_trabajos_progreso, {
+        trabajo_id: 75, plan_id: '9001-05-01', estado: 'ABIERTO', nivel_detalle: 'IDENTIFICADOS', alcance_vigente: 3,
+        identificados: 3, sin_identificar: 0, terminados: 3, entregados: 0, pendientes_entrega: 3, pendientes: 0, completo: true,
+        fecha_ultimo_terminado: '2026-12-04' }],
+      trabajo_equipos: [...base.trabajo_equipos,
+        fila(21, 921, 'FIC-0021', null),            // mantenido en el cliente
+        fila(22, 922, 'FIC-0022', null),            // mantenido en el cliente
+        fila(23, 923, 'FIC-0023', recibidoTaller)], // recibido y terminado en el taller
+      trabajos: [{ id: 75, donde_se_hace: 'CENTRO' }],
+      planes: [...base.planes, { id: '9001-05-01', centros: { nombre: 'Centro ficticio 05', clientes: { nombre: 'Cliente ficticio 9001' } } }],
+    }
+  }
+  const filaDe = (serie: string) => within(bloque(/Equipos/)).getByText(`Generador ficticio E · nº ${serie}`).closest('li') as HTMLElement
+
+  it('2 mantenidos en el cliente y 1 terminado en el taller: solo se ofrece y se entrega el del taller, también en el justificante', async () => {
+    const { almacen } = montar(75, { tablas: tablasCentro() })
+    await screen.findByText(/3 terminados · 0 entregados/)
+    expect(screen.getByRole('checkbox', { name: 'Generador ficticio E · nº FIC-0023' })).toBeChecked()
+    expect(screen.queryByRole('checkbox', { name: 'Generador ficticio E · nº FIC-0021' })).toBeNull()
+    expect(screen.queryByRole('checkbox', { name: 'Generador ficticio E · nº FIC-0022' })).toBeNull()
+    expect(screen.queryByRole('checkbox', { name: 'Marcar todos los terminados' })).toBeNull()   // solo hay uno que entregar
+    expect(within(filaDe('FIC-0021')).getByText('Mantenido en el centro')).toBeInTheDocument()
+    expect(within(filaDe('FIC-0022')).getByText('Mantenido en el centro')).toBeInTheDocument()
+    expect(within(filaDe('FIC-0023')).getByText('Terminado')).toBeInTheDocument()
+    await userEvent.click(screen.getByRole('button', { name: 'Entregar 1 de 1' }))
+    const panel = screen.getByRole('group', { name: 'Justificante de entrega' })
+    const lista = within(panel).getByRole('list', { name: 'Equipos del justificante' })
+    expect(lista).toHaveTextContent('FIC-0023')
+    expect(lista).not.toHaveTextContent('FIC-0021')
+    expect(lista).not.toHaveTextContent('FIC-0022')
+    await userEvent.click(within(panel).getByRole('button', { name: 'Sin firma' }))
+    await userEvent.click(screen.getByRole('radio', { name: 'El cliente no está' }))
+    await userEvent.click(screen.getByRole('button', { name: 'Confirmar entrega' }))
+    await waitFor(async () => expect(await almacen.todas()).toHaveLength(2))
+    const [e, j] = await almacen.todas()
+    expect(e).toMatchObject({ operacion: 'trabajo_entregar', args: { trabajo_id: 75, filas: [23] } })
+    expect(j).toMatchObject({ operacion: 'justificante_registrar', args: { trabajo_id: 75, tipo: 'ENTREGA', filas: [23], cantidad: 1,
+      vistos: [{ texto: 'Generador ficticio E · nº FIC-0023', cantidad: 1, equipo_id: 923 }] } })
+  })
+
+  it('sin nada en el taller, no se ofrece entregar: lo terminado se mantuvo en el centro', async () => {
+    const { almacen } = montar(75, { tablas: tablasCentro(null) })
+    await screen.findByText(/3 terminados · 0 entregados/)
+    expect(screen.queryByRole('checkbox')).toBeNull()
+    expect(screen.queryByRole('button', { name: /^Entregar / })).toBeNull()
+    expect(within(bloque(/^Entregar$/)).getByText('Lo terminado se ha mantenido en el centro: no hay equipos que entregar.')).toBeInTheDocument()
+    expect(await ops(almacen)).toHaveLength(0)
+  })
+
+  it('sin cobertura, con la copia de la última lectura: sigue ofreciendo solo el del taller', async () => {
+    montar(75, { tablas: tablasCentro() })
+    await screen.findByText(/3 terminados/)
+    cleanup()
+    const { almacen } = montar(75, { sinRed: true })
+    expect(await screen.findByText(/Sin conexión: equipos según la lectura de las/)).toBeInTheDocument()
+    expect(screen.queryByRole('checkbox', { name: 'Generador ficticio E · nº FIC-0021' })).toBeNull()
+    await entregarSinFirma('Entregar 1 de 1')
+    await waitFor(async () => expect(await anotadas(almacen)).toEqual([
+      ['trabajo_entregar', { trabajo_id: 75, fecha: FECHA, filas: [23] }]]))
+  })
+
+  it('base sin la columna recibido_en (migración sin aplicar): como antes, se ofrecen los terminados', async () => {
+    const almacen = new AlmacenMemoria()
+    const f = clienteFalso({ sesionInicial: true, tablas: tablasCentro(), sinColumna: { tabla: 'trabajo_equipos', columna: 'recibido_en' },
+      perfil: { nombre: 'Técnico ficticio', rol: 'tecnico', activo: true }, rpc: (async () => sinRed) as never })
+    render(<MemoryRouter initialEntries={['/trabajos/75/entrega']}><App config={configOk} cliente={f.cliente} almacen={almacen} /></MemoryRouter>)
+    await screen.findByText(/3 terminados/)
+    expect(screen.getByRole('button', { name: 'Entregar 3 de 3' })).toBeEnabled()
+    expect(screen.queryByText('Mantenido en el centro')).toBeNull()
+  })
+
+  it('un trabajo del TALLER se comporta como hasta ahora', async () => {
+    const t = tablasCentro()
+    montar(75, { tablas: { ...t, trabajos: [{ id: 75, donde_se_hace: 'TALLER' }] } })
+    await screen.findByText(/3 terminados/)
+    expect(screen.getByRole('button', { name: 'Entregar 3 de 3' })).toBeEnabled()
+    expect(screen.queryByText('Mantenido en el centro')).toBeNull()
   })
 })

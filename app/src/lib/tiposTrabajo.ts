@@ -3,7 +3,7 @@
 // Si el catálogo no se puede leer (sin red, base anterior, sin permiso) se usa el catálogo que ya lleva la app: nunca se rompe una pantalla.
 import { useEffect, useState } from 'react'
 import type { SupabaseClient } from '@supabase/supabase-js'
-import { CATALOGO_TIPOS } from './nuevoTrabajo'
+import { CATALOGO_TIPOS, leerCatalogo, type TipoTrabajo } from './nuevoTrabajo'
 
 /** Valor de `trabajos.tipo` → nombre. */
 export type CatalogoNombres = ReadonlyMap<string, string>
@@ -51,4 +51,21 @@ export function useCatalogoTipos(cliente: SupabaseClient): CatalogoNombres {
     return () => { vivo = false }
   }, [cliente])
   return catalogo
+}
+
+/**
+ * Catálogo completo (código, valor, nombre, orden, activo) para elegir un tipo en el móvil (encargo 3A, «Nuevo trabajo» del
+ * técnico). Lee `trabajo_tipos` (leerCatalogo, en su orden, solo los activos); mientras llega, o si no se puede leer, el catálogo
+ * que lleva la app, dicho con `deRespaldo`. Nunca una lista de tipos escrita a mano en la pantalla (R6).
+ */
+export function useCatalogoCompleto(cliente: SupabaseClient): { tipos: TipoTrabajo[]; deRespaldo: boolean } {
+  const [c, setC] = useState<{ tipos: TipoTrabajo[]; deRespaldo: boolean }>({ tipos: CATALOGO_TIPOS, deRespaldo: true })
+  useEffect(() => {
+    let vivo = true
+    leerCatalogo(cliente)
+      .then((tipos) => { if (vivo) setC({ tipos: tipos.filter((t) => t.activo !== false), deRespaldo: false }) })
+      .catch(() => { /* se queda el de la app */ })
+    return () => { vivo = false }
+  }, [cliente])
+  return c
 }

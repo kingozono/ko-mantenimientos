@@ -6,7 +6,7 @@
 import type { SupabaseClient } from '@supabase/supabase-js'
 import { seCierraEnMovil, type TrabajoACerrar } from './cerrarTipoNuevo'
 import { POR_HACER, SITUACIONES_TALLER_CENTRO, nombreFila, recibidasEnTaller } from './taller'
-import type { Situacion } from './recogida'
+import { SE_RECIBE, type Situacion } from './recogida'
 import { todas } from './vencimientos'
 
 type Fila = { id: number; tipo: string; estado: string; plan_id: string | null; centro_id: number | null; tecnico_id: string | null
@@ -34,6 +34,8 @@ export type Paso =
   | { tipo: 'ruta'; cuantos: number }                    // trabajo de taller con equipos aún en el cliente: se recogen desde la parada
   | { tipo: 'taller'; cuantos: number }                  // equipos que están de verdad en el taller, por terminar
   | { tipo: 'entregar'; cuantos: number }                // equipos terminados en el taller, por entregar
+  | { tipo: 'recibir'; cuantos: number }                 // trabajo de taller con equipos sin entrada (en el cliente o de camino): si han
+                                                         // llegado (p. ej. por mensajería del cliente), se les da entrada en la Recogida
   | { tipo: 'resultado'; comprobado: boolean }           // nada por hacer con los equipos, pero falta el resultado (servicio REALIZADO)
   | { tipo: 'oficina' }                                  // todo hecho o entregado en un tipo sin resultado desde el móvil: lo cierra la oficina
 
@@ -80,6 +82,11 @@ export function siguientePaso(t: TrabajoTecnico): Siguiente {
     if (taller > 0) pasos.push({ tipo: 'taller', cuantos: taller })
     if (entregar > 0) pasos.push({ tipo: 'entregar', cuantos: entregar })
     if (cliente > 0) pasos.push({ tipo: 'ruta', cuantos: cliente })
+    // 21/12 (caso real T-00016): lo que aún no ha entrado en el taller llega a menudo sin recogida (mensajería del cliente, lo trae
+    // él…). Darle entrada es la acción PRINCIPAL; ir a la ruta o seguir en el taller quedan en segundo plano (regla 11.7). Mismas
+    // situaciones que admite «Dar entrada en el taller» en la Recogida (SE_RECIBE).
+    const recibir = con((e) => SE_RECIBE.includes(e.situacion))
+    if (recibir > 0) pasos.unshift({ tipo: 'recibir', cuantos: recibir })
   }
   if (pasos.length === 0) {
     // Sin nada que hacer con los equipos (o sin equipos contados: MantenimientoCentro y la Entrega dejan indicar a mano si está

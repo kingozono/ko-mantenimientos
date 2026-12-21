@@ -6,6 +6,7 @@ import { useEffect, useState } from 'react'
 import { Link, useParams } from 'react-router-dom'
 import type { SupabaseClient } from '@supabase/supabase-js'
 import { Insignia } from '../componentes/ui/Piezas'
+import { FotosEquipo } from '../componentes/FotosEquipo'
 import { hoyEnEspana } from '../lib/fechas'
 import { fechaCorta, TEXTO_SIN_PLAN } from '../lib/vencimientos'
 import { nombreTipo, useCatalogoTipos } from '../lib/tiposTrabajo'
@@ -195,6 +196,11 @@ export function FichaEquipo({ cliente }: { cliente: SupabaseClient }) {
           <Link to={plan ? `/vencimientos?buscar=${encodeURIComponent(plan)}` : '/vencimientos'}>Abrir en Agenda Planes</Link>
         </section>
       </div>
+
+      {/* 21/12: las fotos del equipo (etiqueta, dónde está instalado y en qué estado), con el lector que ya usa Datos → Equipos. */}
+      <section className="ficha-equipo-bloque ficha-equipo-fotos" aria-label="Fotos">
+        <FotosEquipo cliente={cliente} equipoId={equipo.id} variante="equipo" className="fotos-equipo" />
+      </section>
     </section>
   )
 }

@@ -41,3 +41,6 @@
 .ficha-equipo-bloque .ficha-equipo-rotulo-suave + p { margin-bottom: 0.875rem; }
 .ficha-equipo-bloque h2 + p, .ficha-equipo-bloque h2 ~ h2 { margin-top: 0; }
 .ficha-equipo-bloque h2 ~ h2 { margin-top: var(--esp-5); }
+
+/* 21/12: sección «Fotos» de la ficha (etiqueta, entorno y estado), con el lector de Datos → Equipos. */
+.ficha-equipo-fotos .fotos-equipo > .suave { margin-bottom: var(--esp-2); }

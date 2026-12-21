@@ -33,6 +33,8 @@ function textoPaso(p: Paso): string {
     case 'taller': return `${equipos(p.cuantos)} por terminar en el taller.`
     case 'entregar': return `${equipos(p.cuantos)} ${p.cuantos === 1 ? 'terminado' : 'terminados'}, por entregar.`
     case 'ruta': return `${equipos(p.cuantos)} en el cliente: se recogen desde su parada.`
+    case 'recibir': return p.cuantos === 1 ? 'Si el equipo ya ha llegado al taller, falta darle entrada.'
+      : `Si los ${p.cuantos} equipos ya han llegado al taller, falta darles entrada.`
     case 'resultado': return p.comprobado ? 'Falta registrar el resultado del servicio.' : 'No se ha podido comprobar si el resultado está registrado.'
     case 'oficina': return 'Equipos terminados o entregados: el trabajo lo cierra la oficina.'
   }
@@ -180,6 +182,7 @@ function Accion({ t, paso, usuarioId, principal = false }: { t: TrabajoTecnico; 
     case 'taller': return <Link className={clase} to="/taller">Seguir en el taller</Link>
     case 'entregar': return <Link className={clase} to={`/trabajos/${t.id}/entrega`}>Entregar</Link>
     case 'ruta': return <Link className={clase} to="/ruta">Ir a la ruta del día</Link>
+    case 'recibir': return <Link className={clase} to={`/trabajos/${t.id}/recogida`}>Ha llegado al taller: dar entrada</Link>
     case 'resultado': return <Link className={clase} to={pantalla}>Registrar el resultado</Link>
     case 'oficina': return null   // ninguna operación del móvil: la base no registra resultado de este tipo
   }

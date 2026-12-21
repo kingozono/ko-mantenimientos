@@ -204,7 +204,8 @@ function DarEntrada({ cliente, t, ampliada }: { cliente: SupabaseClient; t: Tarj
  *  `columna`: #374, enseña solo esa columna (p. ej. Taller → Por entregar). */
 export function TableroTaller({ filas, zona, tecnico, oficina, columna, cliente, veTodasLasSalidas = oficina, darEntrada = false }: {
   filas: FilaEquipo[]; zona: string; tecnico: boolean; oficina: boolean; columna?: Columna
-  /** 2.4 b): «Dar entrada en el taller» en las tarjetas de «Recogido, de camino» (necesita `cliente`). */
+  /** 2.4 b): «Dar entrada en el taller» en las tarjetas de «Recogido, de camino» (necesita `cliente`) y, para lo que llega sin
+   *  recogida, un enlace a la pantalla del trabajo en las de «En el cliente» de los trabajos de taller. */
   darEntrada?: boolean
   /** Con él, el tablero lee las fechas previstas y la de recogida; sin él, solo las que ya traen las filas. */
   cliente?: SupabaseClient
@@ -273,6 +274,12 @@ export function TableroTaller({ filas, zona, tecnico, oficina, columna, cliente,
                     <Fechas t={t} fechas={fechas} hoy={hoy} veTodo={veTodasLasSalidas} />
                     {oficina && col.clave === 'entregar' && <Link to={`/trabajos/${t.trabajo_id}/entrega`}>Entregar trabajo {t.trabajo_id}</Link>}
                     {conEntrada && cliente && col.clave === 'camino' && t.donde_se_hace === 'TALLER' && <DarEntrada cliente={cliente} t={t} ampliada={ampliada} />}
+                    {/* 21/12: lo que llega al taller sin recogida (mensajería del cliente, lo trae él…) sigue «En el cliente»: la entrada se da
+                        en la pantalla del trabajo, que pide cuántos llegan de cada bloque. */}
+                    {darEntrada && col.clave === 'previsto' && t.donde_se_hace === 'TALLER' && (
+                      <p className="dar-entrada-llegado"><Link to={`/trabajos/${t.trabajo_id}/recogida`}
+                        aria-label={`Ha llegado al taller: dar entrada ${codigoTrabajo(t.trabajo_id)}`}>¿Ha llegado al taller? Dar entrada</Link></p>
+                    )}
                   </li>
                 ))}
               </ul>

@@ -57,3 +57,8 @@
   .mant-centro .bloque > .lista-equipos + .boton-grande { margin-top: 12px; }
   .mant-centro .bloque > p { margin: 0 0 10px; }
 }
+
+/* 21/12: foto del equipo (entorno y estado) en el mantenimiento en el centro: a lo ancho en el móvil. */
+@media (max-width: 1023.98px) {
+  .mant-centro .lista-equipos .boton-foto { width: 100%; min-height: 48px; display: flex; align-items: center; gap: 0.4rem; }
+}

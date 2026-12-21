@@ -460,7 +460,7 @@ describe('Recogida', () => {
     render(<MemoryRouter initialEntries={['/trabajos/53/recogida']}><App config={configOk} cliente={f.cliente} almacen={almacen} /></MemoryRouter>)
     const fila = (await screen.findByText(/Generador ficticio B · nº FIC-0003/)).closest('li') as HTMLElement
     const archivo = new File([new Uint8Array([0xff, 0xd8, 0xff, 0xd9])], 'etiqueta.jpg', { type: 'image/jpeg' })
-    await userEvent.upload(within(fila).getByLabelText('Foto de la etiqueta'), archivo)
+    await userEvent.upload(within(fila).getByLabelText('Foto del equipo (entorno y estado)'), archivo)
     // #339: antes de enviarla, «Usar foto» o «Repetir»; hasta entonces no entra en la cola
     expect(within(fila).getByRole('group', { name: 'Foto sin enviar' })).toBeInTheDocument()
     expect((await almacen.todas()).filter((x) => x.operacion === 'foto_registrar')).toEqual([])
@@ -485,14 +485,14 @@ describe('Recogida', () => {
     const fila = (await screen.findByText('3 sin identificar')).closest('li') as HTMLElement
     const primera = new File([new Uint8Array([0xff, 0xd8, 0xff, 0xd9])], 'borrosa.jpg', { type: 'image/jpeg' })
     const segunda = new File([new Uint8Array([0xff, 0xd8, 0xff, 0xd9])], 'buena.jpg', { type: 'image/jpeg' })
-    await userEvent.upload(within(fila).getByLabelText('Foto de la etiqueta'), primera)
+    await userEvent.upload(within(fila).getByLabelText('Foto del equipo (entorno y estado)'), primera)
     await userEvent.upload(within(fila).getByLabelText('Repetir'), segunda)
     expect(await almacen.todas()).toEqual([])
     await userEvent.click(within(fila).getByRole('button', { name: 'Usar foto' }))
     await waitFor(async () => expect((await almacen.todas()).filter((x) => x.operacion === 'foto_registrar')).toHaveLength(1))
     expect(within(fila).queryByRole('group', { name: 'Foto sin enviar' })).toBeNull()
 
-    await userEvent.upload(within(fila).getByLabelText('Foto de la etiqueta'), primera)
+    await userEvent.upload(within(fila).getByLabelText('Foto del equipo (entorno y estado)'), primera)
     await userEvent.click(within(fila).getByRole('button', { name: 'Descartar' }))
     expect(within(fila).queryByRole('group', { name: 'Foto sin enviar' })).toBeNull()
     expect((await almacen.todas()).filter((x) => x.operacion === 'foto_registrar')).toHaveLength(1)
@@ -503,7 +503,7 @@ describe('Recogida', () => {
     montarCon(almacen, 52)
     const fila = (await screen.findByText('3 sin identificar')).closest('li') as HTMLElement
     const archivo = new File(['x'], 'etiqueta.gif', { type: 'image/gif' })
-    await userEvent.upload(within(fila).getByLabelText('Foto de la etiqueta'), archivo, { applyAccept: false })
+    await userEvent.upload(within(fila).getByLabelText('Foto del equipo (entorno y estado)'), archivo, { applyAccept: false })
     expect(await within(fila).findByRole('alert')).toHaveTextContent('Formato de foto no admitido')
     expect(await ops(almacen)).toEqual([])
   })
@@ -524,6 +524,22 @@ describe('Recogida', () => {
     await userEvent.click(within(form).getByLabelText('Lo entrega el cliente en persona'))
     await userEvent.click(within(form).getByRole('button', { name: 'Dar entrada en el taller…' }))
     await waitFor(async () => expect((await ops(almacen)).map((a) => a.operacion)).toEqual(['trabajo_recibir']))
+  })
+
+  // 21/12: la oficina, al dar entrada, también hace la foto del equipo (fn_foto_permitida deja a la oficina en trabajo_equipos).
+  it('la oficina hace la «Foto del equipo (entorno y estado)» de una fila al dar entrada: entra en la cola de fotos', async () => {
+    const { almacen } = montar(52, { rol: 'oficina' })
+    const fila = (await screen.findByRole('button', { name: 'Dar entrada en el taller: 3 sin identificar' })).closest('li') as HTMLElement
+    expect(within(fila).getByText('Para ver dónde está instalado y en qué estado está.')).toBeInTheDocument()
+    const archivo = new File([new Uint8Array([0xff, 0xd8, 0xff, 0xd9])], 'equipo.jpg', { type: 'image/jpeg' })
+    await userEvent.upload(within(fila).getByLabelText('Foto del equipo (entorno y estado)'), archivo)
+    await userEvent.click(within(fila).getByRole('button', { name: 'Usar foto' }))
+    expect(await within(fila).findByText('Pendiente de enviar')).toBeInTheDocument()
+    const fotos = (await ops(almacen)).filter((a) => a.operacion === 'foto_registrar')
+    expect(fotos).toHaveLength(1)
+    expect(fotos[0].args).toMatchObject({ tabla: 'trabajo_equipos', registro_id: 3 })
+    // Sigue sin recoger ni identificar.
+    expect(screen.queryByRole('button', { name: 'Registrar recogida' })).toBeNull()
   })
 })
 

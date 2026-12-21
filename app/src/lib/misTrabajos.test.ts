@@ -25,3 +25,35 @@ describe('P1 de Codex sobre dfeb236: la pantalla de centro, solo para mantenimie
     expect(siguientePaso(t)).toEqual({ tipo: 'pasos', pasos: [{ tipo: 'centro', cuantos: 1 }] })
   })
 })
+
+// 21/12: los equipos de un trabajo de taller llegan sin recogida (mensajería del cliente). En el móvil el técnico
+// no abre la ficha del trabajo: Mis trabajos tiene que llevarle a darles entrada, como acción PRINCIPAL; la ruta, en segundo plano.
+describe('Mis trabajos · «Ha llegado al taller: dar entrada»', () => {
+  const sinId = (id: number, situacion: TrabajoTecnico['equipos'][number]['situacion'], cantidad: number) =>
+    ({ id, nombre: `${cantidad} sin identificar`, situacion, cantidad })
+
+  it('taller con una fila de 2 sin identificar en el cliente: dar entrada es lo principal y la ruta va detrás', () => {
+    const t = trabajo({ id: 9101, tipo: 'REPARACION', dondeSeHace: 'TALLER', resultado: null, equipos: [sinId(1, 'EN_CLIENTE', 2)] })
+    expect(siguientePaso(t)).toEqual({ tipo: 'pasos', pasos: [{ tipo: 'recibir', cuantos: 2 }, { tipo: 'ruta', cuantos: 2 }] })
+  })
+
+  it('recogido de camino: también lo principal es dar entrada; «Seguir en el taller» detrás', () => {
+    const t = trabajo({ id: 9105, tipo: 'REPARACION', dondeSeHace: 'TALLER', resultado: null, equipos: [sinId(1, 'RECOGIDO', 1)] })
+    expect(siguientePaso(t)).toEqual({ tipo: 'pasos', pasos: [{ tipo: 'recibir', cuantos: 1 }, { tipo: 'taller', cuantos: 1 }] })
+  })
+
+  it('cuenta en el cliente y recogidos de camino; no lo que ya está en el taller ni lo terminado', () => {
+    const t = trabajo({ id: 9102, tipo: 'MANTENIMIENTO', dondeSeHace: 'TALLER', resultado: null,
+      equipos: [sinId(1, 'EN_CLIENTE', 2), sinId(2, 'RECOGIDO', 1), sinId(3, 'EN_TALLER', 4), sinId(4, 'TERMINADO', 1)] })
+    const s = siguientePaso(t)
+    expect(s.tipo === 'pasos' && s.pasos.map((p) => p.tipo)).toEqual(['recibir', 'taller', 'entregar', 'ruta'])
+    expect(s.tipo === 'pasos' && s.pasos[0]).toEqual({ tipo: 'recibir', cuantos: 3 })
+  })
+
+  it('sin equipos por entrar no aparece; en un trabajo del centro tampoco (allí no se da entrada así)', () => {
+    const todo = trabajo({ id: 9103, tipo: 'MANTENIMIENTO', dondeSeHace: 'TALLER', resultado: null, equipos: [sinId(1, 'EN_TALLER', 2)] })
+    expect(siguientePaso(todo)).toEqual({ tipo: 'pasos', pasos: [{ tipo: 'taller', cuantos: 2 }] })
+    const centro = trabajo({ id: 9104, tipo: 'MANTENIMIENTO', dondeSeHace: 'CENTRO', resultado: null, equipos: [sinId(1, 'EN_CLIENTE', 2)] })
+    expect(siguientePaso(centro)).toEqual({ tipo: 'pasos', pasos: [{ tipo: 'centro', cuantos: 2 }] })
+  })
+})

@@ -121,17 +121,17 @@ describe('Ficha del trabajo', () => {
     await screen.findByRole('heading', { level: 1, name: 'T-00003' })
     expect(screen.getByText('2 entregados')).toBeInTheDocument()
     expect(screen.getByText(/Trabajo cerrado: solo consulta/)).toBeInTheDocument()
-    expect(screen.queryByRole('link', { name: 'Recogida' })).toBeNull()
+    expect(screen.queryByRole('link', { name: 'Recogida e identificación' })).toBeNull()
     expect(screen.getByText(/Trabajo cerrado/, { selector: 'li' })).toBeInTheDocument()
   })
 
-  const enlaces = () => ['Recogida', 'Entrega', 'Centro'].filter((n) => screen.queryByRole('link', { name: n }))
+  const enlaces = () => ['Recogida e identificación', 'Entrega', 'Centro'].filter((n) => screen.queryByRole('link', { name: n }))
 
   it.each(['oficina', 'administracion'] as const)('%s · trabajo de taller abierto: Recogida y Entrega, y no Centro', async (rol) => {
     montar('/trabajos/11', rol)
     await screen.findByRole('heading', { level: 1, name: 'T-00011' })
-    expect(enlaces()).toEqual(['Recogida', 'Entrega'])
-    expect(screen.getByRole('link', { name: 'Recogida' })).toHaveAttribute('href', '/trabajos/11/recogida')
+    expect(enlaces()).toEqual(['Recogida e identificación', 'Entrega'])
+    expect(screen.getByRole('link', { name: 'Recogida e identificación' })).toHaveAttribute('href', '/trabajos/11/recogida')
     expect(screen.getByRole('link', { name: 'Entrega' })).toHaveAttribute('href', '/trabajos/11/entrega')
   })
 
@@ -233,5 +233,80 @@ describe('Ficha del trabajo', () => {
     expect(JSON.stringify(t)).toBe(antes)
     await expect(cargarFichaTrabajo(f.cliente, 11)).resolves.toMatchObject({ trabajo: { id: 11 } })
     expect(JSON.stringify(t)).toBe(antes)
+  })
+})
+
+// 21/12: llegan al taller, por mensajería del cliente, los equipos de un trabajo de taller que nadie recogió (siguen «en el
+// cliente», sin identificar). La ficha ofrece, arriba, darles entrada; lleva a la pantalla del trabajo, que ya lo hace.
+describe('Ficha del trabajo · equipos que llegan sin recogida', () => {
+  function tablasLlegada() {
+    const t = tablas()
+    ;(t.trabajos as Record<string, unknown>[]).push({ id: 21, plan_id: '9001-03-01', tipo: 'REPARACION', estado: 'ABIERTO', donde_se_hace: 'TALLER', tecnico_id: null,
+      abierto_en: '2026-12-18T09:00:00Z', cerrado_en: null, notas: null, planes: planes('9001-03-01') })
+    ;(t.trabajo_equipos as Record<string, unknown>[]).push({ id: 31, trabajo_id: 21, equipo_id: null, cantidad: 2, situacion: 'EN_CLIENTE', anulado: false })
+    return {
+      ...t,
+      v_trabajos_progreso: [{ trabajo_id: 21, plan_id: '9001-03-01', tipo: 'REPARACION', estado: 'ABIERTO', nivel_detalle: 'CANTIDAD',
+        alcance_vigente: 2, identificados: 0, sin_identificar: 2 }],
+      planes: [{ id: '9001-03-01', centros: { nombre: 'Centro ficticio 01', clientes: { nombre: 'Cliente ficticio 9001' } } }],
+    } as unknown as Record<string, unknown[]>
+  }
+  function montarLlegada(ruta: string, rol: 'administracion' | 'oficina', t = tablasLlegada()) {
+    const f = clienteFalso({ sesionInicial: true, tablas: t as never, perfil: { nombre: 'Persona ficticia', rol, activo: true },
+      rpc: async (fn) => (fn === 'fn_capacidad_trabajo_recibir' ? { data: true, error: null, status: 200 }
+        : { data: null, error: { message: 'TypeError: Failed to fetch' }, status: 0 }) })
+    render(<MemoryRouter initialEntries={[ruta]}><App config={configOk} cliente={f.cliente} almacen={new AlmacenMemoria()} /></MemoryRouter>)
+  }
+  const boton = (n: number) => `Han llegado: dar entrada en el taller (${n})`
+
+  it.each(['oficina', 'administracion'] as const)('%s · trabajo de taller con 2 sin identificar en el cliente: el botón principal, arriba, lleva a darles entrada', async (rol) => {
+    montarLlegada('/trabajos/21', rol)
+    const enlace = await screen.findByRole('link', { name: boton(2) })
+    expect(enlace).toHaveAttribute('href', '/trabajos/21/recogida')
+    expect(enlace).toHaveClass('boton')
+    expect(enlace).not.toHaveClass('secundario')
+    // Arriba: antes de los datos del trabajo y de la lista de equipos (se ve sin bajar en el móvil).
+    const datos = screen.getByText('Dónde se hace').closest('dl') as HTMLElement
+    expect(enlace.compareDocumentPosition(datos) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    // «Acciones» sigue con la pantalla del trabajo, ya con su nombre completo, en segundo plano.
+    expect(screen.getByRole('link', { name: 'Recogida e identificación' })).toHaveClass('secundario')
+  })
+
+  it('al pulsarlo, la oficina llega a la pantalla del trabajo con «Dar entrada en el taller» para los 2', async () => {
+    montarLlegada('/trabajos/21', 'oficina')
+    await userEvent.click(await screen.findByRole('link', { name: boton(2) }))
+    const dar = await screen.findByRole('button', { name: 'Dar entrada en el taller: 2 sin identificar' })
+    await userEvent.click(dar)
+    const form = screen.getByRole('form', { name: 'Dar entrada en el taller: 2 sin identificar' })
+    expect(within(form).getByLabelText('Mensajería del cliente')).toBeInTheDocument()
+    expect(within(form).getByLabelText('¿Cuántos han llegado? (de 2)')).toHaveValue(2)
+  })
+
+  it('también con los equipos recogidos de camino; no cuenta los ya entrados ni los anulados', async () => {
+    const t = tablasLlegada()
+    ;(t.trabajo_equipos as Record<string, unknown>[]).push(
+      { id: 32, trabajo_id: 21, equipo_id: null, cantidad: 1, situacion: 'RECOGIDO', anulado: false },
+      { id: 33, trabajo_id: 21, equipo_id: null, cantidad: 4, situacion: 'EN_TALLER', anulado: false },
+      { id: 34, trabajo_id: 21, equipo_id: null, cantidad: 5, situacion: 'EN_CLIENTE', anulado: true })
+    montarLlegada('/trabajos/21', 'oficina', t)
+    expect(await screen.findByRole('link', { name: boton(3) })).toBeInTheDocument()
+  })
+
+  it('no sale si no queda nada sin entrar, si el trabajo es del centro del cliente o si está cerrado', async () => {
+    montar('/trabajos/11')                                    // taller: lo suyo ya está en el taller (el EN_CLIENTE está anulado)
+    await screen.findByRole('heading', { level: 1, name: 'T-00011' })
+    expect(screen.queryByRole('link', { name: /Han llegado/ })).toBeNull()
+    cleanup()
+    const centro = tablasLlegada()
+    Object.assign((centro.trabajos as Record<string, unknown>[]).find((x) => x.id === 21)!, { donde_se_hace: 'CENTRO' })
+    montarLlegada('/trabajos/21', 'administracion', centro)
+    await screen.findByRole('heading', { level: 1, name: 'T-00021' })
+    expect(screen.queryByRole('link', { name: /Han llegado/ })).toBeNull()
+    cleanup()
+    const cerrado = tablasLlegada()
+    Object.assign((cerrado.trabajos as Record<string, unknown>[]).find((x) => x.id === 21)!, { estado: 'CERRADO', cerrado_en: '2026-12-20T09:00:00Z' })
+    montarLlegada('/trabajos/21', 'administracion', cerrado)
+    await screen.findByRole('heading', { level: 1, name: 'T-00021' })
+    expect(screen.queryByRole('link', { name: /Han llegado/ })).toBeNull()
   })
 })

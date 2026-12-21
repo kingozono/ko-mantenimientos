@@ -17,17 +17,19 @@ import type { FilaEquipo } from '../lib/paneles'
 const configOk = { ok: true as const, url: 'https://ejemplo.supabase.co', clave: 'sb_publishable_ficticia' }
 const sinRed = { data: null, error: { message: 'TypeError: Failed to fetch' }, status: 0 }
 
-function montar(ruta: string, { rol = 'administracion', tablas = tablasEquipoFicha(), errorTabla, capacidad = true, pc = true, fallaEventos = false }:
-  { rol?: string; tablas?: Record<string, Record<string, unknown>[]>; errorTabla?: string; capacidad?: boolean; pc?: boolean; fallaEventos?: boolean } = {}) {
+function montar(ruta: string, { rol = 'administracion', tablas = tablasEquipoFicha(), errorTabla, capacidad = true, pc = true, fallaEventos = false, fallaFotos = false }:
+  { rol?: string; tablas?: Record<string, Record<string, unknown>[]>; errorTabla?: string; capacidad?: boolean; pc?: boolean; fallaEventos?: boolean
+    fallaFotos?: boolean } = {}) {
   vi.stubGlobal('matchMedia', (q: string) => ({ matches: pc && q.includes('1024'), media: q, addEventListener() {}, removeEventListener() {} }))
   const almacen = new AlmacenMemoria()
   const f = clienteFalso({ sesionInicial: true, tablas, errorTabla, perfil: { nombre: 'Persona ficticia', rol, activo: true },
     // La capacidad de la recepción ampliada responde; el envío de la cola, sin red (la anotación se queda pendiente).
     rpc: async (fn) => (fn === 'fn_capacidad_trabajo_recibir' ? { data: capacidad, error: null, status: 200 } : sinRed) })
-  if (fallaEventos) {
-    // Solo falla la tabla de eventos (permiso o red): el resto se lee.
+  if (fallaEventos || fallaFotos) {
+    // Solo falla la tabla de eventos o la de fotos (permiso o red): el resto se lee.
+    const falla = fallaEventos ? 'eventos' : 'fotos'
     const from = f.cliente.from.bind(f.cliente)
-    ;(f.cliente as unknown as { from: (t: string) => unknown }).from = (t: string) => (t === 'eventos' ? consultaFalsa([], 'permiso denegado (prueba)') : from(t))
+    ;(f.cliente as unknown as { from: (t: string) => unknown }).from = (t: string) => (t === falla ? consultaFalsa([], 'permiso denegado (prueba)') : from(t))
   }
   render(<MemoryRouter initialEntries={[ruta]}><App config={configOk} cliente={f.cliente} almacen={almacen} /></MemoryRouter>)
   return { almacen, f }
@@ -276,9 +278,73 @@ describe('Tablero de Equipos (2.4)', () => {
     expect(await within(camino).findByRole('link', { name: 'Dar entrada en el taller T-00012' })).toHaveAttribute('href', '/trabajos/12/recogida')
   })
 
-  it('en el móvil, el tablero no ofrece el botón', async () => {
-    montar('/equipos?vista=tablero', { pc: false })
-    await screen.findByRole('group', { name: 'Tablero del taller' })
-    expect(screen.queryByRole('button', { name: /Dar entrada en el taller/ })).toBeNull()
+  // 21/12: lo que llega al taller se recibe con el móvil en la mano: el tablero del móvil también ofrece la entrada.
+  it('en el móvil, el tablero también ofrece «Dar entrada en el taller» y anota lo mismo, por la cola', async () => {
+    const { almacen } = montar('/equipos?vista=tablero', { pc: false })
+    const u = userEvent.setup()
+    const camino = await screen.findByRole('region', { name: 'Recogido, de camino' })
+    await u.click(await within(camino).findByRole('button', { name: 'Dar entrada en el taller T-00012' }))
+    const form = within(camino).getByRole('form', { name: 'Dar entrada en el taller T-00012' })
+    await u.click(within(form).getByLabelText('Mensajería del cliente'))
+    await u.click(within(form).getByRole('button', { name: 'Confirmar la entrada' }))
+    await waitFor(async () => expect((await almacen.todas()).map((a) => [a.operacion, a.args])).toEqual([
+      ['trabajo_recibir', { trabajo_id: 12, trabajo_equipo_id: 72, cantidad: null, origen_entrada: 'MENSAJERIA_CLIENTE', notas: null }],
+    ]))
+  })
+
+  // 21/12: los 2 equipos sin identificar de un trabajo de taller llegan por mensajería sin que nadie los recogiera: siguen «En el
+  // cliente». Su tarjeta lleva a la pantalla del trabajo, que pide cuántos llegan del bloque.
+  it.each([true, false])('pc=%s · «En el cliente» de un trabajo de taller: «¿Ha llegado al taller? Dar entrada» lleva a la Recogida', async (pc) => {
+    const tablas = tablasEquipoFicha()
+    tablas.v_equipos_situacion.push({ ...tablas.v_equipos_situacion[0], equipo_id: null, modelo: null, numero_serie: null, fila_id: 80, cantidad: 2,
+      situacion: 'EN_CLIENTE', trabajo_id: 9016, trabajo_tipo: 'REPARACION', plan_id: '9001-02-01' })
+    tablas.v_equipos_situacion.push({ ...tablas.v_equipos_situacion[0], equipo_id: null, modelo: null, numero_serie: null, fila_id: 81, cantidad: 1,
+      situacion: 'EN_CLIENTE', trabajo_id: 17, donde_se_hace: 'CENTRO', plan_id: '9001-02-02' })
+    montar('/equipos?vista=tablero', { tablas, pc })
+    const cliente = await screen.findByRole('region', { name: 'En el cliente' })
+    expect(within(cliente).getByRole('link', { name: 'Ha llegado al taller: dar entrada T-09016' })).toHaveAttribute('href', '/trabajos/9016/recogida')
+    // Un trabajo del centro del cliente no se recibe en el taller.
+    expect(within(cliente).queryByRole('link', { name: /dar entrada T-00017/ })).toBeNull()
+  })
+})
+
+// 21/12: la ficha del equipo enseña sus fotos (etiqueta, entorno y estado) con el lector que ya usa Datos → Equipos.
+describe('Ficha del equipo · Fotos', () => {
+  const U = '00000000-0000-4000-8000-0000000000'
+  const foto = (id: number, tabla: string, registro: number, creado: string, estado = 'ENVIADA') => ({
+    id, tabla, registro_id: registro, creado_en: creado, estado_envio: estado, ruta_storage: `${tabla}/${registro}/${U}${String(id).padStart(2, '0')}.jpg`,
+  })
+
+  it('sección «Fotos» con las del equipo y sus intervenciones, la más reciente primero; se ven en la ficha', async () => {
+    const tablas = tablasEquipoFicha()
+    tablas.fotos = [
+      foto(1, 'trabajo_equipos', 503, '2026-12-19T16:00:00Z'),   // al dar entrada en el trabajo 13
+      foto(2, 'equipos', 907, '2026-12-10T09:00:00Z'),           // desde la ficha
+      foto(3, 'trabajo_equipos', 72, '2026-12-20T09:00:00Z'),    // otra fila (bloque sin identificar de otro trabajo): fuera
+      foto(4, 'trabajo_equipos', 503, '2026-12-20T10:00:00Z', 'PENDIENTE'),   // aún no enviada: fuera
+    ]
+    montar('/equipos/907', { tablas })
+    const seccion = await screen.findByRole('region', { name: 'Fotos' })
+    expect(within(seccion).getByRole('heading', { name: 'Fotos' })).toBeInTheDocument()
+    const lista = await within(seccion).findByRole('list', { name: 'Fotos' })
+    const filas = within(lista).getAllByRole('listitem')
+    expect(filas).toHaveLength(2)
+    expect(filas[0]).toHaveTextContent('trabajo 13')
+    expect(filas[0]).toHaveTextContent('Última foto')
+    expect(filas[1]).toHaveTextContent('desde la ficha')
+    await userEvent.click(within(filas[0]).getByRole('button', { name: 'Ver foto' }))
+    expect(await within(lista).findByRole('img', { name: /^Foto del equipo del/ }))
+      .toHaveAttribute('src', `https://firmado.invalid/fotos/trabajo_equipos/503/${U}01.jpg`)
+  })
+
+  it('sin fotos lo dice; si no se pueden leer, también (no se pinta como vacío)', async () => {
+    montar('/equipos/907')
+    const seccion = await screen.findByRole('region', { name: 'Fotos' })
+    expect(await within(seccion).findByText('Sin fotos enviadas de este equipo.')).toBeInTheDocument()
+    cleanup()
+    montar('/equipos/907', { fallaFotos: true })
+    const otra = await screen.findByRole('region', { name: 'Fotos' })
+    expect(await within(otra).findByRole('alert')).toBeInTheDocument()
+    expect(within(otra).queryByText('Sin fotos enviadas de este equipo.')).toBeNull()
   })
 })

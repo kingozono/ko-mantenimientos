@@ -24,3 +24,12 @@
 .mas-nota { font-size: 0.8125rem; color: var(--color-suave); line-height: 1.4; }
 .mas-flecha { flex: none; color: var(--color-suave); }
 .mas-fila .insignia { flex: none; }
+/* 21/12 (encargo 3A): «Clientes y centros» desactivada mientras el técnico no tenga pantalla permitida, y «Cerrar sesión» al final. */
+.mas-fila-desactivada { cursor: default; opacity: 0.72; }
+.mas-fila-desactivada:hover { background: transparent; }
+.mas-salir { display: flex; }
+.mas-salir .cerrar-sesion-fila {
+  flex: 1; min-height: var(--toque-grande); display: inline-flex; align-items: center; justify-content: center; gap: 0.5rem;
+  border-radius: var(--radio-tarjeta);
+}
+.mas-salir .cerrar-sesion-fila .icono { width: 20px; height: 20px; }

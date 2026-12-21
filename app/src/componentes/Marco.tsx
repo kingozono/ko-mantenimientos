@@ -4,6 +4,8 @@ import { Link, NavLink, Outlet, useLocation } from 'react-router-dom'
 import { EstadoConexion } from './EstadoConexion'
 import { GRUPOS_MENU, MENU, enlacesBarra, enlacesMas, veEnlace, veEnMenu, type EnlaceMenu } from '../rutas/registro'
 import { IconoMenu } from './ui/IconoMenu'
+import { IconoBarra } from './IconoBarra'
+import { BotonActualizar, ProveedorActualizar, useAccionActualizar } from './ActualizarCabecera'
 import { usePc } from '../lib/pantalla'
 import logo from '../assets/logo-king-ozono.png'
 
@@ -14,8 +16,9 @@ export function Marco({ franja, derecha, oficina = false, tecnico = false, campo
   const pc = usePc()
   // El menú lateral de la oficina en el PC: apartados con título, plegables, y sus propios textos y entradas.
   const menuPc = pc && !tecnico
-  // Decisión del 20/12/2026 (maquetas MovilRuta/MovilTrabajos/MovilMas): el técnico, fuera del PC, lleva solo Ruta · Trabajos · Más
-  // abajo; lo demás de su menú está en «Más». En el PC el técnico conserva su menú de siempre.
+  // Decisión del 20/12/2026 (maquetas MovilRuta/MovilTrabajos/MovilMas), ampliada el 21/12 (encargo 3A): el técnico, fuera del PC,
+  // lleva abajo Ruta · Trabajos · Equipos · Más, con sus iconos propios; lo demás de su menú está en «Más». En el PC el técnico
+  // conserva su menú de siempre.
   const barra = tecnico && !pc
   const rol = { oficina, tecnico, campo, pc }
   const enlaces = barra ? enlacesBarra(rol) : MENU.filter((m) => veEnlace(m.para, rol) && veEnMenu(m, menuPc))
@@ -36,6 +39,8 @@ export function Marco({ franja, derecha, oficina = false, tecnico = false, campo
     })
   }
   useBarraInferior(tecnico, marco, nav, pathname)
+  // 21/12 (encargo 3A): «Actualizar» arriba a la derecha en el móvil del técnico; relanza la lectura de la pantalla que se apunta.
+  const [accionActualizar, ctxActualizar] = useAccionActualizar()
   return (
     <div ref={marco} className={`marco${tecnico ? ' tecnico' : ''}${barra ? ' con-barra' : ''}`}>
       {franja}
@@ -70,7 +75,7 @@ export function Marco({ franja, derecha, oficina = false, tecnico = false, campo
                   : <span className="menu-grupo">{b.titulo}</span>)}
                 <div className="menu-tarjeta" id={idTarjeta} hidden={!abierto}>
                   {b.items.map((m) => <EnlaceMenuItem key={m.a} m={menuPc && m.textoPc ? { ...m, texto: m.textoPc } : m}
-                    marcada={(menuPc && marcadaTambien(pathname, m)) || (enMas && m.a === '/mas')} />)}
+                    marcada={(menuPc && marcadaTambien(pathname, m)) || (enMas && m.a === '/mas')} enBarra={barra} />)}
                 </div>
               </div>
             )
@@ -79,10 +84,13 @@ export function Marco({ franja, derecha, oficina = false, tecnico = false, campo
         <div className="cabecera-derecha">
           <EstadoConexion />
           {derecha}
+          {barra && accionActualizar && <BotonActualizar accion={accionActualizar} />}
         </div>
       </header>
       <main className="contenido">
-        <Outlet />
+        <ProveedorActualizar valor={barra ? ctxActualizar : null}>
+          <Outlet />
+        </ProveedorActualizar>
       </main>
     </div>
   )
@@ -188,7 +196,7 @@ export function bloquesMenu(enlaces: EnlaceMenu[]): { clave: string; titulo?: st
   return bloques
 }
 
-function EnlaceMenuItem({ m, marcada = false }: { m: EnlaceMenu; marcada?: boolean }) {
+function EnlaceMenuItem({ m, marcada = false, enBarra = false }: { m: EnlaceMenu; marcada?: boolean; enBarra?: boolean }) {
   const [oculta, setOculta] = useState(false)
   const [pos, setPos] = useState<CSSProperties | undefined>(undefined)
   const id = `ayuda-menu${m.a.replace(/[^a-z0-9]+/gi, '-')}`
@@ -222,7 +230,7 @@ function EnlaceMenuItem({ m, marcada = false }: { m: EnlaceMenu; marcada?: boole
           // Escape oculta la nota del enlace con foco y también la del enlace con el ratón encima (#354), sin mover el foco
           if (e.key === 'Escape') { setOculta(true); window.dispatchEvent(new CustomEvent(EVENTO_AYUDA, { detail: '' })) }
         }} onBlur={() => setOculta(false)}>
-        {m.icono && <IconoMenu nombre={m.icono} />}{m.texto}
+        {enBarra && m.barra ? <IconoBarra nombre={m.barra.icono} /> : m.icono && <IconoMenu nombre={m.icono} />}{m.texto}
       </NavLink>
       {m.ayuda && <span role="tooltip" id={id} className="ayuda-menu" style={pos}>{m.ayuda}</span>}
     </span>

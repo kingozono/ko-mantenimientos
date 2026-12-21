@@ -1,6 +1,6 @@
 import type { IconoDeMenu } from '../componentes/ui/IconoMenu'
 // Registro de rutas: recoge solo todos los ficheros app/src/rutas/*.tsx (ver tipos.ts).
-import type { RutaPantalla, ParaQuien, GrupoMenu, DondeMenu, GrupoMas } from './tipos'
+import type { RutaPantalla, ParaQuien, GrupoMenu, DondeMenu, GrupoMas, BarraMenu } from './tipos'
 
 const modulos = import.meta.glob<{ rutas: RutaPantalla[] }>(['./*.tsx', '!./*.test.tsx'], { eager: true })
 
@@ -13,7 +13,7 @@ export const RUTAS: RutaPantalla[] = Object.entries(modulos)
   })
 
 export type EnlaceMenu = { texto: string; a: string; exacto: boolean; para: ParaQuien; icono?: IconoDeMenu; ayuda?: string; grupo?: GrupoMenu
-  donde?: DondeMenu; textoPc?: string; activaTambien?: string[]; barra?: { orden: number; texto?: string }; mas?: GrupoMas }
+  donde?: DondeMenu; textoPc?: string; activaTambien?: string[]; barra?: BarraMenu; mas?: GrupoMas }
 
 /** Apartados del menú lateral del PC, en su orden, con su título (encargo 1 de la estructura). */
 export const GRUPOS_MENU: { clave: GrupoMenu; titulo: string }[] = [
@@ -41,7 +41,7 @@ export function veEnMenu(m: Pick<EnlaceMenu, 'donde'>, menuPc: boolean): boolean
 
 type Rol = { oficina: boolean; tecnico: boolean; campo?: boolean; pc?: boolean }
 
-/** Barra inferior del técnico en el móvil (decisión del 20/12/2026: Ruta · Trabajos · Más), en su orden y con su texto corto. */
+/** Barra inferior del técnico en el móvil (decisión del 21/12/2026: Ruta · Trabajos · Equipos · Más), en su orden y con su texto corto. */
 export function enlacesBarra(rol: Rol): EnlaceMenu[] {
   return MENU.filter((m) => m.barra && veEnlace(m.para, rol))
     .sort((a, b) => a.barra!.orden - b.barra!.orden)

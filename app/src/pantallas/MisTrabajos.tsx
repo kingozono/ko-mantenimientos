@@ -5,6 +5,7 @@
 // Incluye los trabajos sin técnico que la base le deja ver, marcados. Solo lee. [C-MÓVIL]
 import { useEffect, useMemo, useState } from 'react'
 import { Link } from 'react-router-dom'
+import { useActualizarEnCabecera } from '../componentes/ActualizarCabecera'
 import type { SupabaseClient } from '@supabase/supabase-js'
 import { Insignia, type TonoInsignia } from '../componentes/ui/Piezas'
 import { EnlaceTerminar } from '../componentes/EnlaceTerminar'
@@ -47,6 +48,8 @@ export function MisTrabajos({ cliente, usuarioId }: { cliente: SupabaseClient; u
   const [filtro, setFiltro] = useState<string | null>(null)
   const [abiertos, setAbiertos] = useState<Set<number>>(new Set())
   const catalogo = useCatalogoTipos(cliente)
+  // 21/12 (encargo 3A): en el móvil, «Actualizar» va arriba a la derecha (cabecera común); aquí solo fuera de ella.
+  const enCabecera = useActualizarEnCabecera(() => setIntento((n) => n + 1), estado.tipo === 'cargando')
   useEffect(() => {
     let vivo = true
     setEstado({ tipo: 'cargando' })
@@ -79,7 +82,15 @@ export function MisTrabajos({ cliente, usuarioId }: { cliente: SupabaseClient; u
     <section className="mis-trabajos">
       <div className="mt-cabecera">
         <h1>Mis trabajos</h1>
-        <button className="secundario" onClick={() => setIntento((n) => n + 1)} disabled={estado.tipo === 'cargando'}>Actualizar</button>
+        <span className="mt-acciones">
+          {/* 21/12 (encargo 3A): abrir un trabajo nuevo desde el móvil. Hoy solo enseña los tipos: aún no crea nada. */}
+          <Link to="/mis-trabajos/nuevo" className="boton mt-nuevo">
+            <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round"
+              aria-hidden="true" focusable="false"><path d="M12 5v14M5 12h14" /></svg>
+            Nuevo trabajo
+          </Link>
+          {!enCabecera && <button className="secundario" onClick={() => setIntento((n) => n + 1)} disabled={estado.tipo === 'cargando'}>Actualizar</button>}
+        </span>
       </div>
       <BloqueEntregar cliente={cliente} recarga={intento} catalogo={catalogo} />
       {estado.tipo === 'cargando' && <p className="suave">Cargando tus trabajos…</p>}

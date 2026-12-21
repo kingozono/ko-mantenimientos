@@ -2,6 +2,7 @@
 // puede ver el trabajo (trabajo_visible = false), solo se dice si el equipo está en el taller o en el cliente, sin enlace.
 // PC (Encargo 2, 2.2): columnas equipo · dónde está · desde cuándo · cliente y centro · último movimiento; los bloques sin
 // identificar de un mismo trabajo, en una línea; cada equipo lleva a su ficha con el historial. El móvil sigue como estaba.
+import { useActualizarEnCabecera } from '../componentes/ActualizarCabecera'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
 import type { SupabaseClient } from '@supabase/supabase-js'
@@ -248,6 +249,8 @@ export function Equipos({ cliente, perfil }: { cliente: SupabaseClient; perfil: 
   useEffect(() => { if (registradas !== vistas.current) { vistas.current = registradas; setIntento((i) => i + 1) } }, [registradas])
   const [movimientos, setMovimientos] = useState<Movimientos | null>(null)
   const catalogo = useCatalogoTipos(cliente)
+  // 21/12 (encargo 3A): en el móvil del técnico, «Actualizar» va arriba a la derecha (cabecera común); aquí solo fuera de ella.
+  const enCabecera = useActualizarEnCabecera(() => setIntento((n) => n + 1), filas === null)
 
   useEffect(() => {
     let vivo = true
@@ -275,7 +278,7 @@ export function Equipos({ cliente, perfil }: { cliente: SupabaseClient; perfil: 
         <span className="acciones-titulo">
           <button type="button" className={tablero ? 'secundario' : ''} aria-pressed={!tablero} onClick={() => poner('vista', '')}>Lista</button>
           {' '}<button type="button" className={tablero ? '' : 'secundario'} aria-pressed={tablero} onClick={() => poner('vista', 'tablero')}>Tablero</button>
-          {' '}<button className="secundario" onClick={() => setIntento((n) => n + 1)} disabled={filas === null}>Actualizar</button>
+          {!enCabecera && <>{' '}<button className="secundario" onClick={() => setIntento((n) => n + 1)} disabled={filas === null}>Actualizar</button></>}
         </span>
       </div>
       <form className="filtros" role="search" onSubmit={(e) => e.preventDefault()}>

@@ -312,7 +312,11 @@ export function Vencimientos({ cliente, perfil }: { cliente: SupabaseClient; per
                     </td>
                     <td data-etiqueta="Estado"><span className="valor"><span className={`estado ${claseEstado(x.estado)}`}>{x.estado}</span></span></td>
                     <td data-etiqueta="Plan" className="mono"><span className="valor"><Link to={`/planes/${x.plan_id}`}>{x.plan_id}</Link></span></td>
-                    <td data-etiqueta="Cliente · centro"><span className="valor">{x.cliente}{x.centro ? <span className="suave"> · {x.centro}</span> : null}
+                    <td data-etiqueta="Cliente · centro"><span className="valor cliente-centro">
+                      {/* 21/12: dos enlaces separados, a la ficha del cliente y a la del centro (el del plan sigue en su columna). */}
+                      {x.cliente_id != null && x.cliente
+                        ? <Link className="enlace-ficha" to={`/datos/clientes/${encodeURIComponent(String(x.cliente_id))}`}>{x.cliente}</Link> : x.cliente}
+                      {x.centro ? <span className="suave"> · <Link className="enlace-ficha" to={`/datos/centros/${encodeURIComponent(String(x.centro_id))}`}>{x.centro}</Link></span> : null}
                       {enMarcha.has(x.plan_id) && (
                         <span className="en-marcha"><Insignia tono="info">Trabajo en marcha</Insignia> <span className="pequeno">{textoEnMarcha(enMarcha.get(x.plan_id)!)}</span></span>
                       )}</span></td>

@@ -6,6 +6,8 @@ import userEvent from '@testing-library/user-event'
 import { MemoryRouter, useNavigate } from 'react-router-dom'
 import { MENU, RUTAS, enlacesBarra, enlacesMas, veEnlace, veEnMenu } from './registro'
 import { Marco } from '../componentes/Marco'
+import { existsSync, readFileSync } from 'node:fs'
+import { join } from 'node:path'
 
 describe('registro de rutas', () => {
   it('todas las rutas de las pantallas, sin repetir (recogida sin enlace en el menú)', () => {
@@ -231,15 +233,52 @@ describe('registro de rutas', () => {
       expect(seguir).toHaveAttribute('aria-expanded', 'false')
       expect(within(nav).queryByRole('link', { name: 'Trabajos' })).toBeNull()
       expect(JSON.parse(window.localStorage.getItem('ko-menu-plegados')!)).toEqual(['seguir'])
-      // «Configurar» es el apartado de la pantalla actual (/datos): aunque se pliegue, sigue abierto.
-      await userEvent.click(within(nav).getByRole('button', { name: 'Configurar' }))
-      expect(within(nav).getByRole('button', { name: 'Configurar' })).toHaveAttribute('aria-expanded', 'true')
-      expect(within(nav).getByRole('link', { name: 'Datos' })).toBeInTheDocument()
+      // Se vuelve a desplegar al pulsarlo otra vez.
+      await userEvent.click(seguir)
+      expect(seguir).toHaveAttribute('aria-expanded', 'true')
+      expect(within(nav).getByRole('link', { name: 'Trabajos' })).toBeInTheDocument()
+      await userEvent.click(seguir)
+      // 21/12: «Configurar» es el apartado de la pantalla actual (/datos): sale abierto al entrar, pero se puede plegar.
+      const configurar = within(nav).getByRole('button', { name: 'Configurar' })
+      expect(configurar).toHaveAttribute('aria-expanded', 'true')
+      await userEvent.click(configurar)
+      expect(configurar).toHaveAttribute('aria-expanded', 'false')
+      expect(within(nav).queryByRole('link', { name: 'Datos' })).toBeNull()
       unmount()
+      // Al volver a entrar en /datos, su apartado sale abierto aunque se dejara plegado.
+      const otra = render(<MemoryRouter initialEntries={['/datos']}><Marco oficina /></MemoryRouter>)
+      expect(within(screen.getByRole('navigation', { name: 'Principal' })).getByRole('button', { name: 'Configurar' })).toHaveAttribute('aria-expanded', 'true')
+      otra.unmount()
       // Se recuerda en otra visita.
       render(<MemoryRouter initialEntries={['/']}><Marco oficina /></MemoryRouter>)
       expect(within(screen.getByRole('navigation', { name: 'Principal' })).getByRole('button', { name: 'Seguir' })).toHaveAttribute('aria-expanded', 'false')
       window.localStorage.removeItem('ko-menu-plegados')
+    })
+
+    it('21/12: pulsar «Planificar» oculta sus enlaces y volver a pulsarlo los muestra; la flecha sigue el estado', async () => {
+      comoPc(true)
+      window.localStorage.removeItem('ko-menu-plegados')
+      render(<MemoryRouter initialEntries={['/']}><Marco oficina /></MemoryRouter>)
+      const nav = screen.getByRole('navigation', { name: 'Principal' })
+      const planificar = within(nav).getByRole('button', { name: 'Planificar' })
+      const tarjeta = document.getElementById(planificar.getAttribute('aria-controls')!)!
+      expect(planificar).toHaveAttribute('aria-expanded', 'true')
+      expect(within(tarjeta).getByRole('link', { name: 'Agenda Planes' })).toBeVisible()
+      await userEvent.click(planificar)
+      expect(planificar).toHaveAttribute('aria-expanded', 'false')
+      expect(tarjeta).not.toBeVisible()
+      expect(within(nav).queryByRole('link', { name: 'Agenda Planes' })).toBeNull()
+      await userEvent.click(planificar)
+      expect(planificar).toHaveAttribute('aria-expanded', 'true')
+      expect(within(nav).getByRole('link', { name: 'Agenda Planes' })).toBeVisible()
+      window.localStorage.removeItem('ko-menu-plegados')
+    })
+
+    it('21/12: la regla que esconde la tarjeta plegada pesa al menos como la que la pinta (antes la pisaba y no se plegaba)', () => {
+      // La tarjeta del PC se pinta con «.marco:not(.tecnico) .cabecera nav .menu-tarjeta { display: flex }»; la que la
+      // esconde tiene que llevar el mismo prefijo, o el navegador ignora el atributo hidden.
+      const estilos = readFileSync(join(process.cwd(), existsSync('src/estilos.css') ? 'src/estilos.css' : 'app/src/estilos.css'), 'utf8')
+      expect(estilos).toMatch(/\.marco:not\(\.tecnico\) \.cabecera nav \.menu-tarjeta\[hidden\][^{]*\{\s*display:\s*none/)
     })
 
     it('encargo 1: si lo guardado está roto o el almacenamiento falla, todos los apartados salen abiertos', () => {

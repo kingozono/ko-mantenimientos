@@ -406,7 +406,8 @@ label.boton { display: inline-flex; align-items: center; gap: 0.4rem; }
   .marco:not(.tecnico) .cabecera nav button.menu-grupo[aria-expanded='false']::after { transform: rotate(-90deg); }
   .marco:not(.tecnico) .cabecera nav button.menu-grupo:hover { background: var(--color-fondo); }
   .marco:not(.tecnico) .cabecera nav button.menu-grupo:focus-visible { outline: 2px solid var(--color-accion); outline-offset: 2px; }
-  .cabecera nav .menu-tarjeta[hidden] { display: none; }
+  /* 21/12: con la misma fuerza que la regla de la tarjeta (display: flex), que si no la pisaba y el apartado no se plegaba. */
+  .marco:not(.tecnico) .cabecera nav .menu-tarjeta[hidden], .cabecera nav .menu-tarjeta[hidden] { display: none; }
 }
 
 /* Movimientos (15/12): pestañas Recogidos · Recibidos · Entregados encima de cada historial. */

@@ -26,7 +26,7 @@ describe('P1 de Codex sobre dfeb236: la pantalla de centro, solo para mantenimie
   })
 })
 
-// 21/12 (caso real T-00016): los equipos de un trabajo de taller llegan sin recogida (mensajería del cliente). En el móvil el técnico
+// 21/12: los equipos de un trabajo de taller llegan sin recogida (mensajería del cliente). En el móvil el técnico
 // no abre la ficha del trabajo: Mis trabajos tiene que llevarle a darles entrada, como acción PRINCIPAL; la ruta, en segundo plano.
 describe('Mis trabajos · «Ha llegado al taller: dar entrada»', () => {
   const sinId = (id: number, situacion: TrabajoTecnico['equipos'][number]['situacion'], cantidad: number) =>

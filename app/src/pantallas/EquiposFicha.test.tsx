@@ -297,12 +297,12 @@ describe('Tablero de Equipos (2.4)', () => {
   it.each([true, false])('pc=%s · «En el cliente» de un trabajo de taller: «¿Ha llegado al taller? Dar entrada» lleva a la Recogida', async (pc) => {
     const tablas = tablasEquipoFicha()
     tablas.v_equipos_situacion.push({ ...tablas.v_equipos_situacion[0], equipo_id: null, modelo: null, numero_serie: null, fila_id: 80, cantidad: 2,
-      situacion: 'EN_CLIENTE', trabajo_id: 16, trabajo_tipo: 'REPARACION', plan_id: '9001-02-01' })
+      situacion: 'EN_CLIENTE', trabajo_id: 9016, trabajo_tipo: 'REPARACION', plan_id: '9001-02-01' })
     tablas.v_equipos_situacion.push({ ...tablas.v_equipos_situacion[0], equipo_id: null, modelo: null, numero_serie: null, fila_id: 81, cantidad: 1,
       situacion: 'EN_CLIENTE', trabajo_id: 17, donde_se_hace: 'CENTRO', plan_id: '9001-02-02' })
     montar('/equipos?vista=tablero', { tablas, pc })
     const cliente = await screen.findByRole('region', { name: 'En el cliente' })
-    expect(within(cliente).getByRole('link', { name: 'Ha llegado al taller: dar entrada T-00016' })).toHaveAttribute('href', '/trabajos/16/recogida')
+    expect(within(cliente).getByRole('link', { name: 'Ha llegado al taller: dar entrada T-09016' })).toHaveAttribute('href', '/trabajos/9016/recogida')
     // Un trabajo del centro del cliente no se recibe en el taller.
     expect(within(cliente).queryByRole('link', { name: /dar entrada T-00017/ })).toBeNull()
   })

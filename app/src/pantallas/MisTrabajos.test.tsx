@@ -237,7 +237,7 @@ describe('Mis trabajos', () => {
     expect(await screen.findByRole('heading', { name: 'Solo para el técnico' })).toBeInTheDocument()
   })
 
-  // 21/12 (caso real T-00016, móvil del técnico): llegan al taller por mensajería del cliente los 2 equipos (sin identificar) de un
+  // 21/12 (móvil del técnico): llegan al taller por mensajería del cliente los 2 equipos (sin identificar) de un
   // trabajo de taller que nadie recogió. Antes solo salía «Ir a la ruta del día»; la ficha del trabajo es de oficina.
   it('trabajo de taller con una fila de 2 sin identificar en el cliente: lo principal es «Ha llegado al taller: dar entrada»', async () => {
     montar([

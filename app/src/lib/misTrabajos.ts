@@ -82,7 +82,7 @@ export function siguientePaso(t: TrabajoTecnico): Siguiente {
     if (taller > 0) pasos.push({ tipo: 'taller', cuantos: taller })
     if (entregar > 0) pasos.push({ tipo: 'entregar', cuantos: entregar })
     if (cliente > 0) pasos.push({ tipo: 'ruta', cuantos: cliente })
-    // 21/12 (caso real T-00016): lo que aún no ha entrado en el taller llega a menudo sin recogida (mensajería del cliente, lo trae
+    // 21/12: lo que aún no ha entrado en el taller llega a menudo sin recogida (mensajería del cliente, lo trae
     // él…). Darle entrada es la acción PRINCIPAL; ir a la ruta o seguir en el taller quedan en segundo plano (regla 11.7). Mismas
     // situaciones que admite «Dar entrada en el taller» en la Recogida (SE_RECIBE).
     const recibir = con((e) => SE_RECIBE.includes(e.situacion))

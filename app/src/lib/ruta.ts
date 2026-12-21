@@ -252,6 +252,9 @@ export async function cargarRuta(cliente: SupabaseClient, tecnicoId: string, fec
       if (!r.error && Array.isArray(r.data)) for (const t of r.data as { id: number; tipo: string }[]) if (t.tipo) tipoDe.set(Number(t.id), t.tipo)
     } catch { /* sin etiqueta de tipo */ }
   }
+  // 21/12: los equipos REGISTRADOS del plan (plan_equipos vigentes) mandan sobre el texto previsto del Excel. Es una ayuda: si no se
+  // pueden leer, la parada sale con el texto previsto, como antes.
+  const registrados = await leerEquiposRegistrados(cliente, [...new Set(filas.map((f) => f.plan_id))])
   const ordenSalida = new Map(salidas.map((s, i) => [s.id, i]))
   const paradas = filas
     .map((f): Parada => {
@@ -267,7 +270,7 @@ export async function cargarRuta(cliente: SupabaseClient, tecnicoId: string, fec
           poblacion: valor('poblacion'), provincia: valor('provincia') }),
         telefono: valor('telefono'), telefono_movil: valor('telefono_movil'), contacto: valor('contacto'),
         centro_id: c?.id ?? null, ubicacion_equipos: c?.ubicacion_equipos ?? null,
-        horario: c?.horario ?? null, comentario_tecnico: c?.comentario_tecnico ?? null, equipos: f.planes?.descripcion_equipos ?? null,
+        horario: c?.horario ?? null, comentario_tecnico: c?.comentario_tecnico ?? null, equipos: registrados.get(f.plan_id) ?? f.planes?.descripcion_equipos ?? null,
         ...(CON_TRABAJO.includes(f.accion) ? { trabajos: trabajosDe(f.plan_id) } : {}),
         ...(f.trabajo_id != null && tipoDe.has(Number(f.trabajo_id)) ? { trabajo_tipo: tipoDe.get(Number(f.trabajo_id)) } : {}),
       }
@@ -276,6 +279,45 @@ export async function cargarRuta(cliente: SupabaseClient, tecnicoId: string, fec
 
   const movibles = await leerMovibles(cliente, salidas, paradas)
   return { fecha, salidas, paradas, leida_en: new Date().toISOString(), posponerDisponible, ...(movibles ? { movibles } : {}) }
+}
+
+/**
+ * Texto de los equipos registrados de cada plan, a partir de plan_equipos vigentes y equipos activos:
+ * «1× K-600 nº 435» o, con varios, «2× K-600 (nº 1, nº 2) · 1× K-300 (nº 7)». Sin número de serie: solo el modelo.
+ * Si la lectura falla, devuelve un mapa vacío (la parada usa el texto previsto del plan).
+ */
+export async function leerEquiposRegistrados(cliente: SupabaseClient, planes: string[]): Promise<Map<string, string>> {
+  const m = new Map<string, string>()
+  if (planes.length === 0) return m
+  try {
+    const r = await cliente.from('plan_equipos').select('plan_id, equipo_id, equipos(modelo, numero_serie, activo)')
+      .in('plan_id', planes).is('baja_en', null)
+    if (r.error || !Array.isArray(r.data)) return m
+    const porPlan = new Map<string, { modelo: string; serie: string | null }[]>()
+    type Eq = { modelo: string | null; numero_serie: string | null; activo: boolean | null }
+    for (const x of r.data as unknown as { plan_id: string; equipos: Eq | Eq[] | null }[]) {
+      const e = Array.isArray(x.equipos) ? x.equipos[0] : x.equipos
+      if (!e || e.activo === false) continue
+      const lista = porPlan.get(x.plan_id) ?? []
+      lista.push({ modelo: (e.modelo ?? '').trim() || 'Modelo sin indicar', serie: (e.numero_serie ?? '').trim() || null })
+      porPlan.set(x.plan_id, lista)
+    }
+    for (const [plan, lista] of porPlan) m.set(plan, textoEquiposRegistrados(lista))
+  } catch { /* sin equipos registrados: texto previsto */ }
+  return m
+}
+
+/** «1× K-600 nº 435» · «2× K-600 (nº 1, nº 2) · 1× K-300». Ordena por modelo y por número de serie. */
+export function textoEquiposRegistrados(lista: { modelo: string; serie: string | null }[]): string {
+  const grupos = new Map<string, (string | null)[]>()
+  for (const e of [...lista].sort((a, b) => a.modelo.localeCompare(b.modelo, 'es') || (a.serie ?? '').localeCompare(b.serie ?? '', 'es', { numeric: true }))) {
+    grupos.set(e.modelo, [...(grupos.get(e.modelo) ?? []), e.serie])
+  }
+  return [...grupos].map(([modelo, series]) => {
+    const conSerie = series.filter((x): x is string => !!x).map((x) => `nº ${x}`)
+    const detalle = series.length === 1 ? (conSerie[0] ? ` ${conSerie[0]}` : '') : (conSerie.length ? ` (${conSerie.join(', ')})` : '')
+    return `${series.length}× ${modelo}${detalle}`
+  }).join(' · ')
 }
 
 async function leerProgresos(cliente: SupabaseClient, ids: number[]): Promise<Map<number, ProgresoParada>> {

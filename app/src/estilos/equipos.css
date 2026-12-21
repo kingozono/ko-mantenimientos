@@ -5,3 +5,11 @@
 .equipos-pc th:nth-child(1) { width: 22%; }
 .equipos-pc th:nth-child(2) { width: 24%; }
 .equipos-pc th:nth-child(3) { width: 12%; }
+
+/* Baja de equipos (21/12/2026): equipos de baja que coinciden con la búsqueda */
+.equipos-de-baja { margin-top: var(--esp-5); background: var(--color-superficie); border: 1px solid var(--color-borde); border-radius: var(--radio-tarjeta); padding: var(--esp-4) var(--esp-5); }
+.equipos-de-baja h2 { margin: 0 0 var(--esp-3); font-size: 1.0625rem; }
+.equipos-de-baja ul { list-style: none; margin: 0; padding: 0; }
+.equipos-de-baja li { padding: 0.75rem 0; border-top: 1px solid var(--color-borde); }
+.equipos-de-baja li:first-child { border-top: 0; padding-top: 0; }
+.equipos-de-baja a { min-height: var(--toque); }

@@ -37,6 +37,12 @@ export function consultaFalsa(filas: Fila[], error: string | { message: string; 
     gte: (c: string, v: unknown) => filtro((f) => String(valor(f, c)) >= String(v)),
     lte: (c: string, v: unknown) => filtro((f) => String(valor(f, c)) <= String(v)),
     is: (c: string, v: unknown) => filtro((f) => (valor(f, c) ?? null) === v),
+    // Como Postgres: % y _ son comodines; con barra delante, el carácter tal cual. Sin distinguir mayúsculas.
+    ilike: (c: string, p: string) => {
+      const re = new RegExp(`^${p.replace(/\\(.)|([%_])|([.*+?^${}()|[\]\\])/g, (_m, esc, com, esp) =>
+        esc != null ? esc.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') : com === '%' ? '.*' : com === '_' ? '.' : `\\${esp}`)}$`, 'is')
+      return filtro((f) => typeof valor(f, c) === 'string' && re.test(valor(f, c) as string))
+    },
     // Como Postgres: los nulos van al final al ordenar hacia delante y al principio hacia atrás,
     // salvo que `nullsFirst` diga otra cosa. Sin esto, una prueba no ve el orden real de la base.
     order: (c: string, o: { ascending?: boolean; nullsFirst?: boolean } = {}) => {

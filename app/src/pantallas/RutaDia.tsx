@@ -1,5 +1,6 @@
 // Pantalla del técnico: ruta del día. Pensada para el móvil y una mano: tarjetas grandes, botones
 // de 48 px abajo de cada tarjeta y lo importante arriba (orden, acción, hora y cliente).
+import { useActualizarEnCabecera } from '../componentes/ActualizarCabecera'
 import { ListosParaEntregar } from '../componentes/ListosParaEntregar'
 import { Fragment, useCallback, useEffect, useRef, useState } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
@@ -103,6 +104,8 @@ export function RutaDia({ cliente, usuarioId, tecnico = '', etiqueta = 'Tu ruta'
       })
   }, [cliente, usuarioId, fecha])
   useEffect(() => { leer() }, [leer])
+  // 21/12 (encargo 3A): en el móvil del técnico, «Actualizar» va arriba a la derecha (cabecera común); aquí solo fuera de ella.
+  const enCabecera = useActualizarEnCabecera(leer, estado.tipo === 'cargando')
 
   // #291: cuando una recogida o entrega anotada en este móvil queda registrada en el servidor, se vuelve a
   // leer la ruta: el progreso pasa a contarla (una sola vez) y desaparece el aviso de «pendiente de enviar».
@@ -239,7 +242,7 @@ export function RutaDia({ cliente, usuarioId, tecnico = '', etiqueta = 'Tu ruta'
           {!ordenando && salidasOrdenables(ruta, anotaciones).length > 0 && (
             <button className="secundario" onClick={() => setOrdenando(true)}><Icono nombre="ruta" />Ordenar paradas</button>
           )}
-          <button className="secundario" onClick={leer}>Actualizar</button>
+          {!enCabecera && <button className="secundario" onClick={leer}>Actualizar</button>}
         </div>
       </div>
       {selector}

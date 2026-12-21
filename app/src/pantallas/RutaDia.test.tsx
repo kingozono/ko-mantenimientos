@@ -874,8 +874,10 @@ describe('Ruta del día', () => {
       return q
     }) as never)
     const u = userEvent.setup()
-    await u.click(screen.getByRole('button', { name: 'Actualizar' }))         // se queda esperando
-    await u.click(screen.getByRole('button', { name: 'Cerrar sesión' }))
+    await u.click(screen.getByRole('button', { name: 'Actualizar' }))         // (el de la cabecera) se queda esperando
+    // 21/12 (encargo 3A): en el móvil del técnico, «Cerrar sesión» está solo dentro de «Más».
+    await u.click(within(screen.getByRole('navigation', { name: 'Principal' })).getByRole('link', { name: 'Más' }))
+    await u.click(await screen.findByRole('button', { name: 'Cerrar sesión' }))
     expect(await screen.findByRole('button', { name: 'Entrar' })).toBeInTheDocument()
     expect(localStorage.getItem('ko-mto-ruta')).toBeNull()
     await act(async () => { soltar(); await espera; await new Promise((r) => setTimeout(r, 0)) })

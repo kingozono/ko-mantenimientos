@@ -42,7 +42,9 @@ create temp table t2 as select public.fn_trabajo_abrir('00000000-0000-0000-0000-
 update public.trabajos set tecnico_id = '00000000-0000-0000-0000-0000000027a2' where id = (select id from t1);
 update public.trabajos set tecnico_id = '00000000-0000-0000-0000-0000000027a3' where id = (select id from t2);
 -- Las dos filas del mismo equipo en EN_TALLER: el panel debe contarlo una vez.
+alter table public.trabajo_equipos disable trigger trabajo_equipos_guarda_custodia;   -- 2A: datos heredados (el mismo equipo en dos trabajos), de antes de la guarda
 update public.trabajo_equipos set situacion = 'EN_TALLER' where trabajo_id in ((select id from t1), (select id from t2));
+alter table public.trabajo_equipos enable trigger trabajo_equipos_guarda_custodia;
 
 create temp table r (n text primary key, v text);
 grant all on r to authenticated;
@@ -147,7 +149,8 @@ select pg_temp.como('00000000-0000-0000-0000-0000000027a1');
 insert into r select 'centro', equipos_en_taller || '/' || equipos_por_entregar from public.v_panel_oficina;
 reset role;
 select is((select v from r where n = 'centro'), '1/1', '19. por entregar: solo el terminado en la reparación de taller, no el del trabajo en el centro');
--- Terminado en dos trabajos de taller y entregado desde uno más tarde: la entrega manda (revisión de #131)
+-- Terminado en dos trabajos de taller y entregado desde uno más tarde. Hasta el 2A «la entrega mandaba» (revisión de #131);
+-- desde la decisión de administración del 21/12 (encargo 2A), la entrega en un trabajo NO borra la custodia del otro.
 update public.trabajos set donde_se_hace = 'TALLER' where id = (select id from t1);
 update public.trabajo_equipos set situacion = 'ENTREGADO', entregado_en = current_date, actualizado_en = now() + interval '2 hours'
  where trabajo_id = (select id from t1);
@@ -156,9 +159,9 @@ set local role authenticated;
 select pg_temp.como('00000000-0000-0000-0000-0000000027a1');
 insert into r select 'entrega_panel', equipos_por_entregar::text from public.v_panel_oficina;
 reset role;
-select is((select v from r where n = 'entrega_manda'), 'ENTREGADO:MANTENIMIENTO',
-  '24. una entrega posterior anula el TERMINADO anterior de otro trabajo de taller');
-select is((select v from r where n = 'entrega_panel'), '0', '25. … y el panel ya no lo cuenta por entregar');
+select is((select v from r where n = 'entrega_manda'), 'TERMINADO:REPARACION',
+  '24. (2A) una entrega en un trabajo ya no anula el TERMINADO de otro trabajo de taller: sigue bajo su custodia');
+select is((select v from r where n = 'entrega_panel'), '1', '25. (2A) … y el panel lo sigue contando por entregar');
 -- La entrega la hizo un trabajo que ya se cerró y el otro trabajo de taller sigue con TERMINADO
 update public.trabajos set estado = 'CERRADO', cerrado_en = now() where id = (select id from t1);
 insert into r select 'cerrado_sit', (select situacion || ':' || trabajo_tipo from public.v_equipos_situacion where numero_serie = 'FIC-02-1');
@@ -166,9 +169,9 @@ set local role authenticated;
 select pg_temp.como('00000000-0000-0000-0000-0000000027a1');
 insert into r select 'cerrado_panel', equipos_por_entregar::text from public.v_panel_oficina;
 reset role;
-select is((select v from r where n = 'cerrado_sit'), 'ENTREGADO:REPARACION',
-  '26. con el trabajo de la entrega ya cerrado, el equipo sale ENTREGADO');
-select is((select v from r where n = 'cerrado_panel'), '0', '27. … y no se cuenta por entregar');
+select is((select v from r where n = 'cerrado_sit'), 'TERMINADO:REPARACION',
+  '26. (2A) con el trabajo de la entrega ya cerrado, el otro trabajo sigue mandando: TERMINADO en su reparación');
+select is((select v from r where n = 'cerrado_panel'), '1', '27. (2A) … y se sigue contando por entregar (hasta que se entregue desde la reparación)');
 -- Un plan dado de baja (baja lógica) no cuenta en las cifras del panel (revisión de #131)
 set local role authenticated;
 select pg_temp.como('00000000-0000-0000-0000-0000000027a1');

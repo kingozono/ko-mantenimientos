@@ -1,0 +1,98 @@
+-- Ensayo MANUAL de la vuelta atrás de la 20261222010000 (encargo 2A, parte 1: traslado y guarda de custodia).
+-- Secuencia completa de docs/ANTES_DEL_DICTAMEN.md 1.2: aplicar → operar → revertir → operar → reaplicar → operar → revertir.
+-- No lo ejecuta la CI. Solo en una base local desechable con la 20261222010000 aplicada:
+--   psql -v ON_ERROR_STOP=1 -f supabase/vueltas/ensayo_vuelta_20261222010000.sql   (desde la raíz del repositorio)
+-- Todo va en una transacción que termina en ROLLBACK: no deja nada. Solo datos ficticios (cliente 9001).
+-- La negativa de la vuelta con un trabajo abierto con equipos trasladados se comprueba al final (en un bloque que captura
+-- el error).
+begin;
+insert into auth.users (id) values ('00000000-0000-0000-0000-0000000e9801');
+insert into public.usuarios (id, nombre, rol, activo) values ('00000000-0000-0000-0000-0000000e9801', 'Oficina ficticia (ensayo)', 'oficina', true);
+insert into public.clientes (codigo_erp, nombre) values ('9001', 'Cliente ficticio');
+insert into public.centros (cliente_id, numero, nombre) select id, '97', 'Centro ficticio 97' from public.clientes where codigo_erp = '9001';
+insert into public.equipos (centro_id, modelo, numero_serie)
+  select c.id, 'Modelo ficticio 97', 'ENS-97-' || n from public.centros c, generate_series(1, 4) n where c.numero = '97';
+create temp table t (n text primary key, v bigint);
+create function pg_temp.eq(n int) returns bigint language sql as $$ select id from public.equipos where numero_serie = 'ENS-97-' || n $$;
+create function pg_temp.c(n int) returns uuid language sql as $$ select ('00000000-0000-0000-0e97-' || lpad(n::text, 12, '0'))::uuid $$;
+create function pg_temp.ce() returns bigint language sql as $$ select id from public.centros where numero = '97' $$;
+create function pg_temp.fila(p_t bigint, p_e bigint) returns bigint language sql as
+  $$ select id from public.trabajo_equipos where trabajo_id = p_t and equipo_id = p_e and not anulado $$;
+create function pg_temp.op(p_base int, p_eq int) returns void language plpgsql as $$
+declare r bigint; m bigint;
+begin
+  -- Operar con la 010000 aplicada: REP, recepción, MTP enlazado (traslado), cierre «Pasa a otro trabajo» y MTP completo.
+  r := public.fn_trabajo_abrir(pg_temp.c(p_base), null, 'REP', 'IDENTIFICADOS', null, null, array[pg_temp.eq(p_eq)],
+                               '00000000-0000-0000-0000-0000000e9801', 'OFICINA', pg_temp.ce());
+  perform public.fn_trabajo_recibir(pg_temp.c(p_base + 1), pg_temp.fila(r, pg_temp.eq(p_eq)), null, 'CLIENTE_EN_PERSONA', null, '00000000-0000-0000-0000-0000000e9801');
+  m := public.fn_trabajo_abrir(pg_temp.c(p_base + 2), null, 'MTP', 'IDENTIFICADOS', null, null, array[pg_temp.eq(p_eq)],
+                               '00000000-0000-0000-0000-0000000e9801', 'OFICINA', pg_temp.ce(), r);
+  perform public.fn_trabajo_cerrar(pg_temp.c(p_base + 3), r, null, '00000000-0000-0000-0000-0000000e9801');
+  perform public.fn_trabajo_equipo_terminar(pg_temp.c(p_base + 4), pg_temp.fila(m, pg_temp.eq(p_eq)), current_date, null, '00000000-0000-0000-0000-0000000e9801');
+  insert into t values ('rep' || p_base, r), ('mtp' || p_base, m);
+end $$;
+
+-- 1. Operar con la migración aplicada.
+select pg_temp.op(100, 1);
+do $$ begin
+  assert (select resuelto from public.trabajo_terminados where trabajo_id = (select v from t where n = 'rep100')) = 'PASA_A_OTRO', 'cierre PASA_A_OTRO';
+  assert (select situacion from public.trabajo_equipos where id = pg_temp.fila((select v from t where n = 'mtp100'), pg_temp.eq(1))) = 'TERMINADO', 'MTP terminado';
+end $$;
+
+-- 2. Revertir (no hay trabajos abiertos con equipos trasladados: la REP está cerrada).
+\i supabase/vueltas/vuelta_20261222010000_custodia_traslado.sql
+do $$ begin
+  assert not exists (select 1 from pg_proc where proname in ('fn_trabajo_trasladar', 'fn_trabajo_traslado_fila', 'fn_trabajo_equipos_guarda_custodia', 'fn_te_custodia')), 'funciones fuera';
+  assert not exists (select 1 from pg_trigger where tgname = 'trabajo_equipos_guarda_custodia'), 'disparador fuera';
+  -- Los datos del traslado se conservan.
+  assert (select situacion from public.trabajo_equipos te where te.trabajo_id = (select v from t where n = 'rep100')) = 'TRASLADADO', 'origen TRASLADADO conservado';
+  assert (select trasladado_a from public.trabajo_equipos te where te.trabajo_id = (select v from t where n = 'rep100')) is not null, 'enlace conservado';
+end $$;
+
+-- 3. Operar con las funciones anteriores: el MTP se entrega y se cierra; vuelve a admitirse el mismo equipo en dos trabajos.
+select public.fn_trabajo_registrar_resultado(pg_temp.c(200), (select v from t where n = 'mtp100'), current_date, null, null, null, '00000000-0000-0000-0000-0000000e9801');
+select public.fn_trabajo_entregar(pg_temp.c(201), (select v from t where n = 'mtp100'), current_date, null, '00000000-0000-0000-0000-0000000e9801');
+select public.fn_trabajo_cerrar(pg_temp.c(202), (select v from t where n = 'mtp100'), null, '00000000-0000-0000-0000-0000000e9801');
+insert into t select 'a', public.fn_trabajo_abrir(pg_temp.c(203), null, 'REP', 'IDENTIFICADOS', null, null, array[pg_temp.eq(2)], '00000000-0000-0000-0000-0000000e9801', 'OFICINA', pg_temp.ce());
+insert into t select 'b', public.fn_trabajo_abrir(pg_temp.c(204), null, 'REP', 'IDENTIFICADOS', null, null, array[pg_temp.eq(2)], '00000000-0000-0000-0000-0000000e9801', 'OFICINA', pg_temp.ce());
+select public.fn_trabajo_recibir(pg_temp.c(205), pg_temp.fila((select v from t where n = 'a'), pg_temp.eq(2)), null, 'OTRO', 'ensayo', '00000000-0000-0000-0000-0000000e9801');
+select public.fn_trabajo_recibir(pg_temp.c(206), pg_temp.fila((select v from t where n = 'b'), pg_temp.eq(2)), null, 'OTRO', 'ensayo', '00000000-0000-0000-0000-0000000e9801');
+
+-- 4. Reaplicar encima (columnas y restricciones ya existen) y operar otra vez.
+\i supabase/migrations/20261222010000_custodia_traslado.sql
+select pg_temp.op(300, 3);
+do $$ begin
+  assert (select resuelto from public.trabajo_terminados where trabajo_id = (select v from t where n = 'rep300')) = 'PASA_A_OTRO', 'cierre PASA_A_OTRO tras reaplicar';
+  -- Lo duplicado de antes no bloquea operar en una de sus filas…
+  perform public.fn_trabajo_equipo_terminar(pg_temp.c(351), pg_temp.fila((select v from t where n = 'b'), pg_temp.eq(2)), current_date, null, '00000000-0000-0000-0000-0000000e9801');
+  -- …y la guarda vuelve a impedir un tercer trabajo con el equipo en el taller.
+  begin
+    perform public.fn_trabajo_abrir(pg_temp.c(352), null, 'REP', 'IDENTIFICADOS', null, null, array[pg_temp.eq(2)], '00000000-0000-0000-0000-0000000e9801', 'OFICINA', pg_temp.ce());
+    raise exception 'la guarda no actuó';
+  exception when others then
+    assert sqlerrm like 'El equipo está en el taller por el trabajo T-%', 'guarda tras reaplicar: ' || sqlerrm;
+  end;
+end $$;
+
+-- 5. La vuelta se niega con un trabajo abierto con equipos trasladados.
+insert into t select 'r4', public.fn_trabajo_abrir(pg_temp.c(400), null, 'REP', 'IDENTIFICADOS', null, null, array[pg_temp.eq(4)], '00000000-0000-0000-0000-0000000e9801', 'OFICINA', pg_temp.ce());
+select public.fn_trabajo_recibir(pg_temp.c(401), pg_temp.fila((select v from t where n = 'r4'), pg_temp.eq(4)), null, 'CLIENTE_EN_PERSONA', null, '00000000-0000-0000-0000-0000000e9801');
+select public.fn_trabajo_abrir(pg_temp.c(402), null, 'MTP', 'IDENTIFICADOS', null, null, array[pg_temp.eq(4)], '00000000-0000-0000-0000-0000000e9801', 'OFICINA', pg_temp.ce(), (select v from t where n = 'r4'));
+savepoint antes_de_negarse;
+\set ON_ERROR_STOP off
+\i supabase/vueltas/vuelta_20261222010000_custodia_traslado.sql
+\set ON_ERROR_STOP on
+rollback to savepoint antes_de_negarse;
+do $$ begin
+  assert exists (select 1 from pg_trigger where tgname = 'trabajo_equipos_guarda_custodia'), 'la vuelta no debía correr';
+end $$;
+
+-- 6. Cerrar ese origen y revertir otra vez.
+select public.fn_trabajo_cerrar(pg_temp.c(403), (select v from t where n = 'r4'), null, '00000000-0000-0000-0000-0000000e9801');
+\i supabase/vueltas/vuelta_20261222010000_custodia_traslado.sql
+do $$ begin
+  assert not exists (select 1 from pg_trigger where tgname = 'trabajo_equipos_guarda_custodia'), 'segunda vuelta';
+  assert (select count(*) from public.trabajo_equipos where situacion = 'TRASLADADO') = 3, 'tres orígenes trasladados conservados';
+end $$;
+select 'ENSAYO OK' as resultado;
+rollback;

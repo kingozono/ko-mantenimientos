@@ -1,0 +1,644 @@
+-- Vuelta atrás de 20261222010000_custodia_traslado.sql (encargo 2A, parte 1: traslado, guarda de custodia y cierre «Pasa a otro trabajo»).
+--
+-- SE NIEGA A CORRER si hay algún equipo TRASLADADO en un trabajo ABIERTO: con las funciones anteriores esa fila contaría
+-- como «por entregar» en su trabajo (no se podría cerrar) y cualquier operación sobre ella chocaría con la restricción
+-- trabajo_equipos_trasladado_check. Antes de volver atrás hay que cerrar esos trabajos de origen (se cierran como
+-- «Pasa a otro trabajo» o con su REALIZADO) o pedir a administración qué hacer con cada uno.
+--
+-- Qué hace:
+--   · Quita el disparador trabajo_equipos_guarda_custodia y las funciones fn_trabajo_trasladar, fn_trabajo_traslado_fila,
+--     fn_trabajo_equipos_guarda_custodia y fn_te_custodia.
+--   · Repone EXACTAMENTE (texto de pg_get_functiondef antes de la migración) fn_trabajo_abrir, fn_equipos_ubicacion,
+--     fn_trabajo_cerrar, fn_trabajo_registrar_resultado, fn_pedidos_contenido y fn_equipo_baja_bloqueos (esta última, la de
+--     #576: si #576 cambia antes de integrarse, hay que copiar aquí su versión final).
+--   · v_trabajos_progreso vuelve a su cálculo anterior en todas sus columnas; las dos columnas nuevas (trasladados y
+--     pasa_a_otro_trabajo) se quedan al final, solo informativas (CREATE OR REPLACE VIEW no puede quitar columnas).
+--
+-- Qué NO deshace (y por qué es seguro): las columnas trasladado_a y traslado_de, la situación TRASLADADO en la restricción y
+-- las dos restricciones nuevas se conservan, con sus datos: los trabajos ya cerrados como «Pasa a otro trabajo» siguen
+-- diciendo a dónde pasó cada equipo, y la migración se puede volver a aplicar encima (usa «if not exists»).
+-- trabajo_terminados.resuelto = 'PASA_A_OTRO' de esos cierres se conserva (es un valor que ya existía).
+--
+-- PROTECCIONES QUE SE PIERDEN al volver atrás (1.3 de docs/ANTES_DEL_DICTAMEN.md): vuelve a poder meterse el mismo equipo en
+-- dos trabajos abiertos (B1–B6 del informe del encargo 1) y la entrega en un trabajo vuelve a borrar la custodia del otro
+-- en Equipos (A9, B4). Nada se borra ni se corrompe; es el comportamiento de antes.
+-- Ensayo: supabase/vueltas/ensayo_vuelta_20261222010000.sql.
+
+do $$
+begin
+  if exists (select 1 from public.trabajo_equipos te join public.trabajos w on w.id = te.trabajo_id
+             where te.situacion = 'TRASLADADO' and not te.anulado and w.estado = 'ABIERTO') then
+    raise exception 'Vuelta atrás detenida: hay trabajos abiertos con equipos trasladados (%). Ciérralos antes',
+      (select string_agg(distinct 'T-' || lpad(w.id::text, 5, '0'), ', ') from public.trabajo_equipos te
+         join public.trabajos w on w.id = te.trabajo_id
+        where te.situacion = 'TRASLADADO' and not te.anulado and w.estado = 'ABIERTO');
+  end if;
+end $$;
+
+drop trigger if exists trabajo_equipos_guarda_custodia on public.trabajo_equipos;
+drop function if exists public.fn_trabajo_trasladar(uuid, bigint, bigint, bigint[], uuid, text);
+drop function if exists public.fn_trabajo_traslado_fila(bigint, bigint, uuid, boolean);
+drop function if exists public.fn_trabajo_equipos_guarda_custodia();
+
+-- fn_trabajo_abrir (definición anterior)
+CREATE OR REPLACE FUNCTION public.fn_trabajo_abrir(p_clave uuid, p_plan_id text, p_tipo text, p_nivel_detalle text, p_cantidad integer DEFAULT NULL::integer, p_descripcion text DEFAULT NULL::text, p_equipos bigint[] DEFAULT '{}'::bigint[], p_autor uuid DEFAULT NULL::uuid, p_origen text DEFAULT 'OFICINA'::text, p_centro_id bigint DEFAULT NULL::bigint, p_trabajo_origen_id bigint DEFAULT NULL::bigint)
+ RETURNS bigint
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO ''
+AS $function$
+declare
+  v_prev   text;
+  v_tipo   public.trabajo_tipos;
+  v_centro bigint;
+  v_falta  bigint;
+  v_id     bigint;
+  v_donde  text := 'TALLER';
+  v_n      integer := coalesce(cardinality(p_equipos), 0);
+  v_total  integer;
+  v_origen record;
+begin
+  -- Cerrojo por clave (20261215130000) y «usuario sin perfil activo»: lo hace fn_evento_existente. Un reintento devuelve el mismo trabajo.
+  v_prev := public.fn_evento_existente(p_clave);
+  if v_prev is not null then
+    return v_prev::bigint;
+  end if;
+
+  -- Tipo: acepta el código del catálogo (MTO, REP…) o el valor guardado (MANTENIMIENTO, REPARACION). Las reglas salen del catálogo.
+  select t.* into v_tipo from public.trabajo_tipos t
+   where t.codigo = upper(btrim(p_tipo)) or t.tipo_valor = upper(btrim(p_tipo));
+  if not found then
+    raise exception 'El tipo de trabajo % no existe', coalesce(p_tipo, '(vacío)');
+  end if;
+  if not v_tipo.activo then
+    raise exception 'El tipo de trabajo % no está habilitado', v_tipo.codigo;
+  end if;
+  if v_tipo.plan_regla = 'OBLIGATORIO' and p_plan_id is null then
+    raise exception 'El trabajo % necesita un plan', v_tipo.codigo;
+  end if;
+  if v_tipo.plan_regla = 'PROHIBIDO' and p_plan_id is not null then
+    raise exception 'El trabajo % no admite plan', v_tipo.codigo;
+  end if;
+
+  if p_plan_id is not null then
+    select p.donde_se_hace, p.centro_id into v_donde, v_centro from public.planes p where p.id = p_plan_id;
+    if not found then
+      raise exception 'El plan % no existe', p_plan_id;
+    end if;
+    if p_centro_id is not null and p_centro_id is distinct from v_centro then
+      raise exception 'El centro indicado no es el del plan %', p_plan_id;
+    end if;
+  else
+    v_centro := p_centro_id;
+    if v_centro is not null and not exists (select 1 from public.centros c where c.id = v_centro) then
+      raise exception 'El centro % no existe', v_centro;
+    end if;
+  end if;
+  if v_centro is null and v_tipo.centro_regla = 'OBLIGATORIO' then
+    raise exception 'El trabajo % necesita un centro', v_tipo.codigo;
+  end if;
+
+  -- Enlace con el trabajo que lleva a este (INC no resuelta → REP, PRE aceptado → INS): existe, no está anulado y es del mismo centro.
+  if p_trabajo_origen_id is not null then
+    select w.id, w.estado, coalesce(pl.centro_id, w.centro_id) as centro_id into v_origen
+      from public.trabajos w left join public.planes pl on pl.id = w.plan_id
+     where w.id = p_trabajo_origen_id;
+    if not found then
+      raise exception 'El trabajo de origen % no existe', p_trabajo_origen_id;
+    end if;
+    if v_origen.estado = 'ANULADO' then
+      raise exception 'El trabajo de origen % está anulado', p_trabajo_origen_id;
+    end if;
+    if v_origen.centro_id is distinct from v_centro then
+      raise exception 'El trabajo de origen % no es del mismo centro', p_trabajo_origen_id;
+    end if;
+  end if;
+
+  -- SEG: la lista de equipos tiene que ser de una sola dimensión (P2-1 del revisor sobre #434; 20261215150000).
+  if array_ndims(p_equipos) > 1 then
+    raise exception 'La lista de equipos tiene que ser una lista simple, no una matriz';
+  end if;
+
+  -- SEG: un hueco vacío (NULL) en la lista de equipos se rechaza con su propio mensaje (P2-1 del revisor sobre #425).
+  if array_position(p_equipos, null) is not null then
+    raise exception 'Hay un equipo vacío en la lista';
+  end if;
+
+  -- SEG: un equipo que no existe tiene su propio mensaje (seguimiento de #421).
+  select x.equipo_id into v_falta from unnest(p_equipos) as x(equipo_id)
+   where x.equipo_id is not null and not exists (select 1 from public.equipos q where q.id = x.equipo_id)
+   limit 1;
+  if v_falta is not null then
+    raise exception 'El equipo % no existe', v_falta;
+  end if;
+
+  -- SEG: cada equipo identificado tiene que ser del centro del trabajo o, si hay plan, estar en el plan (sin baja). Todos los roles.
+  if exists (
+       select 1 from unnest(p_equipos) as x(equipo_id)
+         join public.equipos q on q.id = x.equipo_id
+        where (q.centro_id is distinct from v_centro
+               and not exists (select 1 from public.plan_equipos pe
+                                where pe.plan_id = p_plan_id and pe.equipo_id = x.equipo_id and pe.baja_en is null))) then
+    if p_plan_id is null then
+      raise exception 'Hay equipos que no son del centro del trabajo';
+    end if;
+    raise exception 'Hay equipos que no son del centro del plan %', p_plan_id;
+  end if;
+  if p_nivel_detalle in ('CANTIDAD', 'MIXTO') and p_cantidad is null then
+    raise exception 'El nivel % necesita la cantidad prevista', p_nivel_detalle;
+  end if;
+  if p_cantidad is not null and v_n > p_cantidad then
+    raise exception 'Hay % equipos identificados y la cantidad prevista es %', v_n, p_cantidad;
+  end if;
+
+  -- Alcance: la cantidad prevista; si solo hay identificados, su número; sin cantidad, null.
+  v_total := coalesce(p_cantidad, nullif(v_n, 0));
+
+  -- Mensaje propio (castellano) en vez del 23505 en bruto. Se detecta DESPUÉS del cerrojo por clave: un reintento de la misma clave
+  -- ya habrá vuelto antes con su trabajo. Mismo código 23505 y el nombre del índice en el texto: la app lo sigue reconociendo.
+  -- Dos claves distintas a la vez pueden pasar esta comprobación: ahí sigue mandando el índice único.
+  if v_tipo.tipo_valor = 'MANTENIMIENTO' and p_plan_id is not null
+     and exists (select 1 from public.trabajos t where t.plan_id = p_plan_id and t.tipo = 'MANTENIMIENTO' and t.estado = 'ABIERTO') then
+    raise exception 'Este plan ya tiene abierto un mantenimiento (trabajos_uno_abierto_idx)'
+      using errcode = '23505', constraint = 'trabajos_uno_abierto_idx';
+  end if;
+
+  insert into public.trabajos (plan_id, centro_id, tipo, donde_se_hace, trabajo_origen_id)
+  values (p_plan_id, v_centro, v_tipo.tipo_valor, v_donde, p_trabajo_origen_id)
+  returning id into v_id;
+
+  insert into public.trabajo_alcance (trabajo_id, tipo_registro, nivel_detalle, cantidad, descripcion, autor)
+  values (v_id, 'INICIAL', p_nivel_detalle, v_total, p_descripcion, p_autor);
+
+  insert into public.trabajo_equipos (trabajo_id, equipo_id, cantidad, actualizado_por)
+  select v_id, e, 1, p_autor from unnest(p_equipos) as e;
+
+  if p_cantidad is not null and p_cantidad > v_n then
+    insert into public.trabajo_equipos (trabajo_id, equipo_id, cantidad, actualizado_por)
+    values (v_id, null, p_cantidad - v_n, p_autor);
+  end if;
+
+  perform public.fn_evento_registrar(
+    p_clave, 'trabajo_abrir', 'trabajos', v_id::text,
+    jsonb_build_object('plan_id', p_plan_id, 'centro_id', v_centro, 'tipo', v_tipo.tipo_valor, 'codigo_tipo', v_tipo.codigo,
+                       'nivel_detalle', p_nivel_detalle, 'cantidad', v_total, 'identificados', v_n,
+                       'trabajo_origen_id', p_trabajo_origen_id),
+    p_origen, p_autor);
+  return v_id;
+end $function$;
+
+-- fn_equipos_ubicacion (definición anterior)
+CREATE OR REPLACE FUNCTION public.fn_equipos_ubicacion()
+ RETURNS TABLE(equipo_id bigint, plan_id text, situacion text, situacion_desde timestamp with time zone, terminado_en date, entregado_en date, donde_se_hace text, trabajo_id bigint, trabajo_visible boolean, trabajos_abiertos integer)
+ LANGUAGE plpgsql
+ STABLE SECURITY DEFINER
+ SET search_path TO ''
+AS $function$
+begin
+  if auth.uid() is not null and public.fn_mi_rol() is null then
+    return;                   -- cuenta sin perfil activo: nada
+  end if;
+  -- Los datos del trabajo (id, plan, fechas, lugar y recuento) solo si el perfil puede verlo (oficina,
+  -- su técnico o, si no tiene técnico, cualquier técnico); si no, solo la ubicación física;
+  -- la ubicación sí, para todos (revisión de #131).
+  return query
+  select u.equipo_id,
+         case when u.visible then u.plan_id end,
+         -- Sin acceso al trabajo: solo la ubicación física (en el taller o en el cliente)
+         case when u.visible then u.situacion
+              when u.fuera then 'EN_TALLER' else 'EN_CLIENTE' end,
+         case when u.visible then u.actualizado_en end,
+         case when u.visible then u.terminado_en end,
+         case when u.visible then u.entregado_en end,
+         case when u.visible then u.donde_se_hace end,
+         case when u.visible then u.trabajo_id end,
+         u.visible,
+         case when u.visible then u.n end
+  from (
+    select distinct on (b.equipo_id)
+           b.equipo_id, b.plan_id,
+           -- Estado de taller anterior a una entrega (de otro trabajo, aunque ya esté cerrado): el
+           -- equipo ya volvió al cliente, así que sale como ENTREGADO (revisión de #131).
+           case when b.fuera and b.ultima_entrega is not null and b.actualizado_en <= b.ultima_entrega
+                then 'ENTREGADO' else b.situacion end as situacion,
+           b.actualizado_en, b.terminado_en, b.entregado_en,
+           b.donde_se_hace, b.trabajo_id, b.visible,
+           -- Una entrega posterior deja sin valor los estados de taller anteriores de otro trabajo
+           -- (revisión de #131). Solo ENTREGADO cuenta como entrega: TERMINADO en el CENTRO no.
+           (b.fuera and (b.ultima_entrega is null or b.actualizado_en > b.ultima_entrega)) as fuera,
+           -- Recuento solo de los trabajos abiertos que este perfil puede ver (revisión de #131):
+           -- no revela que existe un trabajo ajeno del mismo equipo.
+           (count(*) filter (where b.visible) over (partition by b.equipo_id))::integer as n
+    from (
+      select te.equipo_id, te.id as te_id, w.plan_id, te.situacion, te.actualizado_en, te.terminado_en,
+             te.entregado_en, w.donde_se_hace, w.id as trabajo_id,
+             -- Fuera del cliente: recogido o en taller, o parcial/terminado en un trabajo de TALLER
+             -- (en un trabajo en el CENTRO, terminado significa mantenido allí).
+             (te.situacion in ('RECOGIDO', 'EN_TALLER')
+              or (te.situacion in ('PARCIAL', 'TERMINADO') and (w.donde_se_hace = 'TALLER' or te.recibido_en is not null))) as fuera,
+             -- Mismo criterio que tecnico_lee / fn_trabajo_es_mio: el suyo o uno sin técnico.
+             coalesce(auth.uid() is null or public.fn_es_oficina()
+                      or (public.fn_es_tecnico() and (w.tecnico_id is null or w.tecnico_id = auth.uid())),
+                      false) as visible,
+             -- Última entrega del equipo en cualquier trabajo (abierto o ya cerrado)
+             (select max(x.actualizado_en) from public.trabajo_equipos x
+               where x.equipo_id = te.equipo_id and not x.anulado and x.situacion = 'ENTREGADO') as ultima_entrega
+      from public.trabajo_equipos te
+      join public.trabajos w on w.id = te.trabajo_id
+      where w.estado = 'ABIERTO' and not te.anulado and te.equipo_id is not null
+    ) b
+    order by b.equipo_id,
+             (b.fuera and (b.ultima_entrega is null or b.actualizado_en > b.ultima_entrega)) desc,
+             b.actualizado_en desc, b.te_id desc
+  ) u;
+end;
+$function$;
+
+-- fn_trabajo_cerrar (definición anterior)
+CREATE OR REPLACE FUNCTION public.fn_trabajo_cerrar(p_clave uuid, p_trabajo_id bigint, p_notas text DEFAULT NULL::text, p_autor uuid DEFAULT NULL::uuid, p_origen text DEFAULT 'OFICINA'::text)
+ RETURNS bigint
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO ''
+AS $function$
+declare
+  v_quien record;
+  v_previo text;
+  v_motivo text;
+  v_huella text := md5(jsonb_build_array('trabajo_cerrar', p_trabajo_id, p_notas)::text);
+begin
+  select * into v_quien from public.fn_autor_rol(p_autor);
+  if v_quien.rol is null or v_quien.rol not in ('oficina', 'administracion') then
+    raise exception 'Solo oficina y administración cierran trabajos';
+  end if;
+
+  -- El cierre comparte el bloqueo del trabajo con entrega, resultado y rectificación.
+  perform 1 from public.trabajos t where t.id = p_trabajo_id for update;
+  if not found then
+    raise exception 'El trabajo no existe';
+  end if;
+
+  -- El reintento concurrente lee el evento una vez liberado el bloqueo.
+  v_previo := public.fn_dato_reintento(p_clave, 'trabajo_cerrar', v_huella);
+  if v_previo is not null then
+    return v_previo::bigint;
+  end if;
+
+  select p.motivo_no_cerrable into v_motivo
+  from public.v_trabajos_progreso p where p.trabajo_id = p_trabajo_id;
+  if v_motivo is not null then
+    raise exception '%', v_motivo;
+  end if;
+
+  update public.trabajos
+     set estado = 'CERRADO', cerrado_en = clock_timestamp(), cerrado_por = v_quien.autor
+   where id = p_trabajo_id;
+
+  perform public.fn_evento_registrar(
+    p_clave, 'trabajo_cerrar', 'trabajos', p_trabajo_id::text,
+    jsonb_build_object('notas', p_notas, 'peticion', v_huella),
+    p_origen, v_quien.autor);
+  return p_trabajo_id;
+end;
+$function$;
+
+-- fn_trabajo_registrar_resultado (definición anterior)
+CREATE OR REPLACE FUNCTION public.fn_trabajo_registrar_resultado(p_clave uuid, p_trabajo_id bigint, p_fecha date, p_completo boolean DEFAULT NULL::boolean, p_periodicidad_confirmada smallint DEFAULT NULL::smallint, p_notas text DEFAULT NULL::text, p_autor uuid DEFAULT NULL::uuid, p_origen text DEFAULT 'OFICINA'::text)
+ RETURNS bigint
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO ''
+AS $function$
+declare
+  v_prev       text;
+  v_trabajo    public.trabajos;
+  v_prog       record;
+  v_completo   boolean;
+  v_resultado  text;
+  v_renov      date;
+  v_id         bigint;
+  v_tipo_serv  text;
+begin
+  v_prev := public.fn_evento_existente(p_clave);
+  if v_prev is not null then
+    return v_prev::bigint;
+  end if;
+  v_trabajo := public.fn_trabajo_abierto(p_trabajo_id);
+  -- Mantenimiento, mantenimiento puntual (MTP) y reparación guardan resultado en servicios. El MTP se guarda como servicio de MANTENIMIENTO sin plan
+  -- (no mueve vencimientos hasta que se le ofrezca y cree un plan). El resto de tipos se terminan con fn_trabajo_terminar: no simulan un resultado.
+  if v_trabajo.tipo not in ('MANTENIMIENTO', 'MTP', 'REPARACION') then
+    raise exception 'El registro del resultado de un trabajo de tipo % aún no está habilitado', v_trabajo.tipo;
+  end if;
+  v_tipo_serv := case v_trabajo.tipo when 'MTP' then 'MANTENIMIENTO' else v_trabajo.tipo end;
+
+  select * into v_prog from public.v_trabajos_progreso vp where vp.trabajo_id = p_trabajo_id;
+
+  if v_prog.alcance_vigente is null then
+    -- Sin cantidad: lo dice el técnico.
+    if p_completo is null then
+      raise exception 'Trabajo sin cantidad: hay que indicar si está completo';
+    end if;
+    v_completo := p_completo;
+  else
+    v_completo := v_prog.completo;
+    if p_completo is not null and p_completo <> v_completo then
+      raise exception 'Los equipos dicen % y se ha indicado %: revisa los equipos del trabajo',
+        case when v_completo then 'completo' else 'no completo' end,
+        case when p_completo then 'completo' else 'no completo' end;
+    end if;
+  end if;
+
+  if v_completo then
+    v_resultado := 'REALIZADO';
+    if v_tipo_serv = 'MANTENIMIENTO' then
+      -- Renueva el día en que se terminó el último equipo (sin cantidad: la fecha indicada).
+      v_renov := coalesce(v_prog.fecha_ultimo_terminado, p_fecha);
+    end if;
+    if exists (select 1 from public.servicios s
+               where s.trabajo_id = p_trabajo_id and s.resultado = 'REALIZADO' and not s.anulado) then
+      raise exception 'El trabajo % ya tiene registrado su servicio realizado', p_trabajo_id;
+    end if;
+    insert into public.servicios
+      (plan_id, trabajo_id, tipo, resultado, fecha, fecha_renovacion, periodicidad_confirmada, notas, creado_por)
+    values
+      (v_trabajo.plan_id, p_trabajo_id, v_tipo_serv, 'REALIZADO', p_fecha, v_renov,
+       p_periodicidad_confirmada, p_notas, p_autor)
+    returning id into v_id;
+  else
+    v_resultado := 'PARCIAL';
+    -- Un solo parcial vigente por trabajo: si ya existe, se reutiliza.
+    select s.id into v_id from public.servicios s
+     where s.trabajo_id = p_trabajo_id and s.resultado = 'PARCIAL' and not s.anulado;
+    if v_id is null then
+      insert into public.servicios (plan_id, trabajo_id, tipo, resultado, fecha, notas, creado_por)
+      values (v_trabajo.plan_id, p_trabajo_id, v_tipo_serv, 'PARCIAL', p_fecha, p_notas, p_autor)
+      returning id into v_id;
+    end if;
+  end if;
+
+  perform public.fn_evento_registrar(
+    p_clave, 'trabajo_registrar_resultado', 'servicios', v_id::text,
+    jsonb_build_object('trabajo_id', p_trabajo_id, 'resultado', v_resultado, 'fecha', p_fecha,
+                       'fecha_renovacion', v_renov),
+    p_origen, p_autor);
+  return v_id;
+end $function$;
+
+-- fn_pedidos_contenido (definición anterior)
+CREATE OR REPLACE FUNCTION public.fn_pedidos_contenido(p_trabajo_ids bigint[], p_fecha date, p_referencia text DEFAULT ''::text, p_pvp_centimos integer DEFAULT 0)
+ RETURNS text
+ LANGUAGE plpgsql
+ STABLE
+ SET search_path TO ''
+AS $function$
+declare
+  v_ids     bigint[];
+  v_id      bigint;
+  v_lineas  text[] := '{}';
+  r         record;
+  c         text;
+begin
+  select array_agg(distinct t order by t) into v_ids
+  from unnest(p_trabajo_ids) t where t is not null;
+  if v_ids is null then
+    raise exception 'No hay trabajos para el fichero de pedidos';
+  end if;
+  if p_fecha is null then
+    raise exception 'Falta la fecha del pedido';
+  end if;
+  if p_pvp_centimos is null or p_pvp_centimos < 0 then
+    raise exception 'El precio (en céntimos) no puede ser negativo ni vacío';
+  end if;
+
+  select t into v_id from unnest(v_ids) t
+  where not exists (select 1 from public.trabajos w where w.id = t) limit 1;
+  if found then
+    raise exception 'El trabajo % no existe (o no tienes permiso para verlo)', v_id;
+  end if;
+  select w.id into v_id from public.trabajos w where w.id = any (v_ids) and w.estado = 'ANULADO' limit 1;
+  if found then
+    raise exception 'El trabajo % está anulado: no lleva pedido', v_id;
+  end if;
+  -- Llevan pedido: mantenimiento, reparación, instalación, desinstalación, presupuesto (solo aceptado); la asistencia remota solo si se marcó CON cargo al terminar.
+  -- Incidencia, diagnóstico, estudio técnico, mantenimiento puntual, fabricación, alquiler y trabajo interno no llevan. Con o sin plan (sin plan, campo 19 = T-nnnnn).
+  select w.id into v_id from public.trabajos w
+   where w.id = any (v_ids)
+     and not (w.tipo in ('MANTENIMIENTO', 'REPARACION', 'INS', 'DES')
+              or (w.tipo = 'PRE' and exists (select 1 from public.trabajo_terminados tt where tt.trabajo_id = w.id and tt.resultado = 'ACEPTADO'))
+              or (w.tipo = 'REM' and exists (select 1 from public.trabajo_terminados tt where tt.trabajo_id = w.id and tt.con_cargo is true)))
+   limit 1;
+  if found then
+    raise exception 'El trabajo % no lleva pedido: solo mantenimiento, reparación, instalación, desinstalación, presupuesto aceptado y asistencia remota con cargo', v_id;
+  end if;
+  select w.id into v_id from public.trabajos w left join public.planes pl on pl.id = w.plan_id
+   where w.id = any (v_ids) and coalesce(pl.centro_id, w.centro_id) is null limit 1;
+  if found then
+    raise exception 'El trabajo % no tiene centro: no lleva pedido', v_id;
+  end if;
+  -- Alcance vigente 0 (ajustado a cero): no hay nada que pedir. Sin cantidad (null) sí: va 1.
+  select a.trabajo_id into v_id
+  from (
+    select distinct on (x.trabajo_id) x.trabajo_id, x.cantidad
+    from public.trabajo_alcance x
+    where x.trabajo_id = any (v_ids)
+    order by x.trabajo_id, x.id desc
+  ) a
+  where a.cantidad = 0
+  limit 1;
+  if found then
+    raise exception 'El trabajo % tiene el alcance en 0: no lleva pedido', v_id;
+  end if;
+
+  for r in
+    with alcance as (
+      -- Alcance vigente: el último registro (el id respeta el orden de aplicación).
+      select distinct on (a.trabajo_id) a.trabajo_id, a.cantidad, a.descripcion
+      from public.trabajo_alcance a
+      where a.trabajo_id = any (v_ids)
+      order by a.trabajo_id, a.id desc
+    )
+    select
+      w.id, w.plan_id, w.tipo,
+      cl.codigo_erp, ce.numero, w.su_pedido,
+      -- Zona del ERP: dos niveles (NN.NN); un código de tres niveles se recorta (#117).
+      case when ce.zona_codigo is null then ''
+           else array_to_string((string_to_array(ce.zona_codigo, '.'))[1:2], '.') end as zona_erp,
+      coalesce(ce.nombre, cl.nombre)                       as nombre,
+      coalesce(k.direccion, ce.direccion)                  as direccion,
+      coalesce(k.codigo_postal, ce.codigo_postal)          as codigo_postal,
+      coalesce(k.poblacion, ce.poblacion)                  as poblacion,
+      coalesce(k.provincia, ce.provincia)                  as provincia,
+      coalesce(k.telefono, ce.telefono)                    as telefono,
+      coalesce(k.email, ce.email)                          as email,
+      coalesce(k.contacto, ce.contacto)                    as contacto,
+      al.cantidad,
+      coalesce(al.descripcion, p.descripcion_equipos)      as descripcion
+    from public.trabajos w
+    left join public.planes p on p.id = w.plan_id
+    join public.centros ce  on ce.id = coalesce(p.centro_id, w.centro_id)
+    join public.clientes cl on cl.id = ce.cliente_id
+    left join alcance al    on al.trabajo_id = w.id
+    left join lateral (
+      select
+        max(cc.valor) filter (where cc.campo = 'direccion')      as direccion,
+        max(cc.valor) filter (where cc.campo = 'codigo_postal')  as codigo_postal,
+        max(cc.valor) filter (where cc.campo = 'poblacion')      as poblacion,
+        max(cc.valor) filter (where cc.campo = 'provincia')      as provincia,
+        max(cc.valor) filter (where cc.campo = 'telefono')       as telefono,
+        max(cc.valor) filter (where cc.campo = 'email')          as email,
+        max(cc.valor) filter (where cc.campo = 'contacto')       as contacto
+      from public.correcciones_centro cc
+      where cc.centro_id = ce.id and cc.estado = 'VIGENTE'
+    ) k on true
+    where w.id = any (v_ids)
+    order by w.id
+  loop
+    -- Cabecera: 24 campos
+    c := array_to_string(array[
+      '1',                                                                   -- 1 TIPO
+      upper(replace('C' || r.codigo_erp || 'X' || r.numero, ' ', '')),       -- 2 NIF de la dirección
+      public.fn_pedidos_campo(r.nombre),                                     -- 3 NOMBRE
+      public.fn_pedidos_campo(r.direccion),                                  -- 4 DIRECCIÓN
+      public.fn_pedidos_campo(r.codigo_postal),                              -- 5 CP
+      public.fn_pedidos_campo(r.poblacion),                                  -- 6 POBLACIÓN
+      public.fn_pedidos_campo(r.provincia),                                  -- 7 PROVINCIA
+      public.fn_pedidos_campo(r.telefono),                                   -- 8 TELEFONO
+      '',                                                                    -- 9 MOVIL
+      '',                                                                    -- 10 FAX
+      '',                                                                    -- 11 E-MAIL: siempre vacío (#53)
+      coalesce(nullif(public.fn_pedidos_campo(r.su_pedido), ''),
+               'SAT ' || extract(year from p_fecha)::int::text),             -- 12 SPEDIDO: el del cliente o SAT año
+      '1',                                                                   -- 13 ESDIRECCION
+      (r.codigo_erp::integer)::text,                                         -- 14 CODCLIENTE
+      public.fn_pedidos_campo(r.contacto),                                   -- 15 CONTACTO
+      to_char(p_fecha, 'DD-MM-YYYY'),                                        -- 16 FECHAPEDIDO
+      '',                                                                    -- 17 FECHAENTREGA
+      'KO-MTO trabajo ' || r.id::text,                                       -- 18 COMENTARIO
+      coalesce(r.plan_id, 'T-' || lpad(r.id::text, 5, '0')),                 -- 19 SREFENCIA: el plan o, sin plan, el número de trabajo T-nnnnn
+      '0',                                                                   -- 20 LISTAPRECIOS
+      '0',                                                                   -- 21 CODTRANSPOR
+      'ES',                                                                  -- 22 PAIS (ISO 2 letras)
+      public.fn_pedidos_campo(r.zona_erp),                                   -- 23 ZONA (dos niveles)
+      '2'                                                                     -- 24 SERIE del pedido (servicios)
+    ], ';');
+    v_lineas := v_lineas || c;
+
+    -- Líneas guardadas para el trabajo (#117): una por artículo, con su cantidad y precio.
+    if exists (select 1 from public.pedido_lineas pl where pl.trabajo_id = r.id and not pl.anulada) then
+      for c in
+        select array_to_string(array[
+          '2',
+          public.fn_pedidos_campo(pl.referencia),
+          public.fn_pedidos_campo(pl.descripcion),
+          pl.cantidad_centesimas::text,
+          pl.pvp_centimos::text
+        ], ';')
+        from public.pedido_lineas pl
+        where pl.trabajo_id = r.id and not pl.anulada
+        order by pl.orden, pl.id
+      loop
+        v_lineas := v_lineas || c;
+      end loop;
+      continue;
+    end if;
+
+    -- Sin líneas guardadas: una línea (comportamiento de #50). Línea: 5 campos. Sin cantidad en el alcance (null) → 1 (se factura «mantenimiento equipos
+    -- de ozono»). El alcance 0 ya se ha rechazado arriba.
+    c := array_to_string(array[
+      '2',
+      public.fn_pedidos_campo(p_referencia),
+      public.fn_pedidos_campo(
+        case r.tipo when 'REPARACION' then 'Reparación equipos de ozono'
+                    when 'INS' then 'Instalación equipos de ozono'
+                    when 'DES' then 'Desinstalación equipos de ozono'
+                    when 'PRE' then 'Presupuesto equipos de ozono'
+                    when 'REM' then 'Asistencia remota equipos de ozono'
+                    else 'Mantenimiento equipos de ozono' end
+        || coalesce(' · ' || nullif(btrim(r.descripcion), ''), '')),
+      (coalesce(r.cantidad, 1) * 100)::text,
+      p_pvp_centimos::text
+    ], ';');
+    v_lineas := v_lineas || c;
+  end loop;
+
+  return array_to_string(v_lineas, E'\r\n') || E'\r\n';
+end $function$;
+
+-- fn_equipo_baja_bloqueos (definición anterior)
+CREATE OR REPLACE FUNCTION public.fn_equipo_baja_bloqueos(p_equipo_id bigint)
+ RETURNS TABLE(trabajo_id bigint, tipo text, codigo_tipo text, situacion text)
+ LANGUAGE sql
+ STABLE
+ SET search_path TO ''
+AS $function$
+  select t.id, t.tipo, tt.codigo, te.situacion
+  from public.trabajo_equipos te
+  join public.trabajos t on t.id = te.trabajo_id
+  left join public.trabajo_tipos tt on tt.tipo_valor = t.tipo
+  where te.equipo_id = p_equipo_id and not te.anulado
+    and t.estado = 'ABIERTO'
+    and te.situacion <> 'ENTREGADO'
+    and not (tt.codigo is not distinct from 'DES' and te.situacion in ('RECOGIDO', 'EN_TALLER', 'PARCIAL', 'TERMINADO'))
+  order by t.id;
+$function$;
+
+-- v_trabajos_progreso (cálculo anterior + las dos columnas informativas al final)
+CREATE OR REPLACE VIEW public.v_trabajos_progreso AS
+WITH alcance AS (
+         SELECT DISTINCT ON (a.trabajo_id) a.trabajo_id,
+            a.nivel_detalle,
+            a.cantidad
+           FROM trabajo_alcance a
+          ORDER BY a.trabajo_id, a.id DESC
+        ), equipos AS (
+         SELECT te.trabajo_id,
+            sum(te.cantidad) FILTER (WHERE te.situacion = ANY (ARRAY['TERMINADO'::text, 'ENTREGADO'::text])) AS terminados,
+            sum(te.cantidad) FILTER (WHERE te.situacion = 'ENTREGADO'::text) AS entregados,
+            sum(te.cantidad) FILTER (WHERE te.situacion = 'TERMINADO'::text) AS pendientes_entrega,
+            sum(te.cantidad) FILTER (WHERE te.equipo_id IS NULL) AS sin_identificar,
+            sum(te.cantidad) FILTER (WHERE te.equipo_id IS NOT NULL) AS identificados,
+            sum(te.cantidad) FILTER (WHERE te.situacion <> 'ENTREGADO'::text) AS no_entregados,
+            sum(te.cantidad) FILTER (WHERE te.situacion <> 'ENTREGADO'::text AND (tw.donde_se_hace = 'TALLER'::text OR (te.situacion = ANY (ARRAY['RECOGIDO'::text, 'EN_TALLER'::text])) OR te.recibido_en IS NOT NULL)) AS por_entregar,
+            max(te.terminado_en) AS fecha_ultimo_terminado,
+            sum(te.cantidad) FILTER (WHERE te.situacion = 'TRASLADADO'::text) AS trasladados,
+            sum(te.cantidad) FILTER (WHERE te.situacion = 'TRASLADADO'::text AND te.terminado_en IS NULL) AS trasladados_sin_terminar,
+            sum(te.cantidad) FILTER (WHERE te.situacion <> 'TRASLADADO'::text OR te.terminado_en IS NOT NULL) AS no_trasladados_sin_terminar
+           FROM trabajo_equipos te
+             JOIN trabajos tw ON tw.id = te.trabajo_id
+          WHERE NOT te.anulado
+          GROUP BY te.trabajo_id
+        )
+ SELECT t.id AS trabajo_id,
+    t.plan_id,
+    t.tipo,
+    t.estado,
+    al.nivel_detalle,
+    al.cantidad AS alcance_vigente,
+    COALESCE(e.identificados, 0::bigint)::integer AS identificados,
+    COALESCE(e.sin_identificar, 0::bigint)::integer AS sin_identificar,
+    COALESCE(e.terminados, 0::bigint)::integer AS terminados,
+    GREATEST(COALESCE(al.cantidad, 0) - COALESCE(e.terminados, 0::bigint), 0::bigint)::integer AS pendientes,
+    COALESCE(e.pendientes_entrega, 0::bigint)::integer AS pendientes_entrega,
+    COALESCE(e.entregados, 0::bigint)::integer AS entregados,
+    al.cantidad IS NOT NULL AND al.cantidad > 0 AND COALESCE(e.terminados, 0::bigint) >= al.cantidad AS completo,
+    e.fecha_ultimo_terminado,
+    cierre.motivo IS NULL AS se_puede_cerrar,
+    cierre.motivo AS motivo_no_cerrable,
+    COALESCE(e.trasladados, 0::bigint)::integer AS trasladados,
+    COALESCE(e.trasladados_sin_terminar, 0::bigint) > 0 AND COALESCE(e.no_trasladados_sin_terminar, 0::bigint) = 0 AS pasa_a_otro_trabajo
+   FROM trabajos t
+     LEFT JOIN alcance al ON al.trabajo_id = t.id
+     LEFT JOIN equipos e ON e.trabajo_id = t.id
+     CROSS JOIN LATERAL ( SELECT
+                CASE
+                    WHEN auth.uid() IS NOT NULL AND NOT fn_es_oficina() THEN 'Solo oficina y administración cierran trabajos'::text
+                    WHEN t.estado <> 'ABIERTO'::text THEN 'El trabajo ya está cerrado'::text
+                    WHEN NOT (EXISTS ( SELECT 1
+                       FROM servicios s
+                      WHERE s.trabajo_id = t.id AND s.resultado = 'REALIZADO'::text AND NOT s.anulado)) THEN 'Falta registrar el resultado REALIZADO'::text
+                    WHEN COALESCE(e.por_entregar, 0::bigint) > 0 THEN format('Quedan %s equipos por entregar'::text, e.por_entregar)
+                    ELSE NULL::text
+                END AS motivo) cierre;
+ALTER VIEW public.v_trabajos_progreso SET (security_invoker = true);
+
+drop function if exists public.fn_te_custodia(text, text, timestamptz);

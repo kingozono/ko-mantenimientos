@@ -1,0 +1,257 @@
+-- Encargo 2A, parte 1 (decisiones de administración del 21/12/2026): traslado REP → MTP desde un trabajo abierto, guarda contra
+-- el mismo equipo bajo custodia de dos trabajos, reparación cerrada como «Pasa a otro trabajo» sin servicio falso ni pedido,
+-- y la entrega de un trabajo que ya no borra la custodia de otro. Todo con las funciones reales. Solo datos ficticios (9001).
+begin;
+create extension if not exists pgtap with schema extensions;
+select plan(63);
+
+insert into auth.users (id) values ('00000000-0000-0000-0000-0000000098a1'), ('00000000-0000-0000-0000-0000000098a2'),
+  ('00000000-0000-0000-0000-0000000098a3'), ('00000000-0000-0000-0000-0000000098a4');
+insert into public.usuarios (id, nombre, rol, activo) values
+  ('00000000-0000-0000-0000-0000000098a1', 'Oficina ficticia', 'oficina', true),
+  ('00000000-0000-0000-0000-0000000098a2', 'Administración ficticia', 'administracion', true),
+  ('00000000-0000-0000-0000-0000000098a3', 'Técnico ficticio', 'tecnico', true),
+  ('00000000-0000-0000-0000-0000000098a4', 'Otro técnico ficticio', 'tecnico', true);
+insert into public.clientes (codigo_erp, nombre) values ('9001', 'Cliente ficticio 9001');
+insert into public.centros (cliente_id, numero, nombre) select id, n, 'Centro ficticio ' || n from public.clientes, (values ('98'), ('99')) x(n)
+  where codigo_erp = '9001';
+insert into public.equipos (centro_id, modelo, numero_serie)
+  select c.id, 'Modelo ficticio 98', 'TR-98-' || n from public.centros c, generate_series(1, 12) n where c.numero = '98';
+insert into public.equipos (centro_id, modelo, numero_serie)
+  select c.id, 'Modelo ficticio 98', 'TR-99-1' from public.centros c where c.numero = '99';
+
+create temp table k (n text primary key, v bigint);
+grant all on k to authenticated;
+create function pg_temp.c(n int) returns uuid language sql immutable as
+  $$ select ('00000000-0000-0000-0098-' || lpad(n::text, 12, '0'))::uuid $$;
+create function pg_temp.como(p text) returns void language sql as
+  $$ select set_config('request.jwt.claims', format('{"sub":"00000000-0000-0000-0000-0000000098%s","role":"authenticated"}', p), true) $$;
+create function pg_temp.intentar(p_sql text) returns text language plpgsql as $$
+begin execute p_sql; return 'ok'; exception when others then return sqlerrm; end $$;
+create function pg_temp.codigo(p_sql text) returns text language plpgsql as $$
+begin execute p_sql; return 'ok'; exception when others then return sqlstate; end $$;
+create function pg_temp.eq(n int) returns bigint language sql security definer as
+  $$ select id from public.equipos where numero_serie = 'TR-98-' || n $$;
+create function pg_temp.v(p text) returns bigint language sql security definer as $$ select v from k where n = p $$;
+create function pg_temp.f(p_trabajo bigint, p_equipo bigint) returns public.trabajo_equipos language sql security definer as
+  $$ select * from public.trabajo_equipos where trabajo_id = p_trabajo and equipo_id = p_equipo and not anulado $$;
+create function pg_temp.prog(p_trabajo bigint) returns public.v_trabajos_progreso language sql security definer as
+  $$ select * from public.v_trabajos_progreso where trabajo_id = p_trabajo $$;
+create function pg_temp.ev(p_clave uuid) returns jsonb language sql security definer as
+  $$ select datos from public.eventos where clave_operacion = p_clave $$;
+create function pg_temp.centro(p text) returns bigint language sql security definer as
+  $$ select id from public.centros where numero = p $$;
+create function pg_temp.abrir(p_n int, p_tipo text, p_equipos bigint[], p_origen bigint default null, p_centro text default '98')
+  returns bigint language sql as
+  $$ select public.fn_trabajo_abrir(pg_temp.c(p_n), null, p_tipo, 'IDENTIFICADOS', null, 'ficticio', p_equipos, null, 'OFICINA',
+                                    pg_temp.centro(p_centro), p_origen) $$;
+create function pg_temp.recibir(p_n int, p_fila bigint) returns bigint language sql as
+  $$ select public.fn_trabajo_recibir(pg_temp.c(p_n), p_fila, null, 'MENSAJERIA_CLIENTE', null) $$;
+create function pg_temp.ubic(p_equipo bigint) returns record language sql security definer as
+  $$ select situacion, trabajo_id, trabajos_abiertos from public.v_equipos_situacion where equipo_id = p_equipo $$;
+
+select pg_temp.como('a1');
+set local role authenticated;
+
+-- 1. REP → MTP enlazado: traslado en la misma operación (A1–A5 del informe) ----------------------------------------------
+insert into k values ('rep1', pg_temp.abrir(1, 'REP', array[pg_temp.eq(1)]));
+insert into k values ('frep1', (pg_temp.f(pg_temp.v('rep1'), pg_temp.eq(1))).id);
+select lives_ok($$ select pg_temp.recibir(2, pg_temp.v('frep1')) $$, '1. la REP recibe el equipo en el taller');
+insert into k values ('mtp1', pg_temp.abrir(3, 'MTP', array[pg_temp.eq(1)], pg_temp.v('rep1')));
+insert into k values ('fmtp1', (pg_temp.f(pg_temp.v('mtp1'), pg_temp.eq(1))).id);
+select is((pg_temp.f(pg_temp.v('mtp1'), pg_temp.eq(1))).situacion, 'EN_TALLER', '2. el MTP enlazado nace con el equipo EN_TALLER (sin segunda recepción)');
+select is((pg_temp.f(pg_temp.v('mtp1'), pg_temp.eq(1))).recibido_en, (select recibido_en from public.trabajo_equipos where id = pg_temp.v('frep1')),
+  '3. con la misma marca recibido_en que la REP');
+select is((pg_temp.f(pg_temp.v('mtp1'), pg_temp.eq(1))).traslado_de, pg_temp.v('frep1'), '4. la fila destino apunta a la de origen');
+select is(((select situacion from public.trabajo_equipos where id = pg_temp.v('frep1')),
+           (select trasladado_a from public.trabajo_equipos where id = pg_temp.v('frep1'))),
+  ('TRASLADADO'::text, pg_temp.v('fmtp1')), '5. la fila de la REP queda TRASLADADO hacia la del MTP (no entregada)');
+select is(pg_temp.ev(pg_temp.c(3)) -> 'trasladados' -> 0 ->> 'fila_destino', pg_temp.v('fmtp1')::text, '6. el evento de la apertura dice qué se trasladó');
+select is(pg_temp.abrir(3, 'MTP', array[pg_temp.eq(1)], pg_temp.v('rep1')), pg_temp.v('mtp1'), '7. el reintento con la misma clave devuelve el mismo MTP…');
+reset role;
+select is((select count(*)::int from public.trabajo_equipos where equipo_id = pg_temp.eq(1) and not anulado), 2, '8. …sin crear ni trasladar nada más');
+select is((select array_agg(cantidad) from public.trabajo_alcance where trabajo_id = pg_temp.v('mtp1')), array[1], '8b. el alcance del MTP es el equipo trasladado (sin ajustes)');
+select pg_temp.como('a1');
+set local role authenticated;
+
+-- Equipos y Taller ven UN trabajo, el destino (A4).
+select is(pg_temp.ubic(pg_temp.eq(1)), row('EN_TALLER'::text, pg_temp.v('mtp1'), 1)::record, '9. Equipos: en el taller por el MTP, un solo trabajo abierto');
+reset role;
+select is((select count(*)::int from public.trabajo_equipos te join public.trabajos t on t.id = te.trabajo_id
+           where te.equipo_id = pg_temp.eq(1) and not te.anulado and t.estado = 'ABIERTO'
+             and te.situacion in ('RECOGIDO', 'EN_TALLER', 'PARCIAL', 'TERMINADO')), 1,
+  '10. Taller (sus cuatro situaciones): el equipo aparece una sola vez');
+select pg_temp.como('a1');
+set local role authenticated;
+
+-- Lo que llegue tarde sobre la fila de origen se rechaza de forma visible (P0001).
+select is(pg_temp.intentar($$ select public.fn_trabajo_equipo_terminar(pg_temp.c(4), pg_temp.v('frep1'), current_date) $$),
+  format('El equipo pasó al trabajo T-%s: anótalo allí', lpad(pg_temp.v('mtp1')::text, 5, '0')), '11. terminar en la fila de origen: rechazo con el destino');
+select is(pg_temp.codigo($$ select public.fn_trabajo_equipo_terminar(pg_temp.c(4), pg_temp.v('frep1'), current_date) $$), 'P0001',
+  '12. con código P0001 (la cola lo muestra como rechazo, no como «ya registrado»)');
+select is(pg_temp.intentar($$ select public.fn_trabajo_equipo_situacion(pg_temp.c(5), pg_temp.v('frep1'), 'PARCIAL') $$),
+  format('El equipo pasó al trabajo T-%s: anótalo allí', lpad(pg_temp.v('mtp1')::text, 5, '0')), '13. dejarlo a medias en el origen: rechazo');
+select is(pg_temp.intentar($$ select public.fn_rectificar(pg_temp.c(6), 'trabajo_equipos', pg_temp.v('frep1'), 'prueba', 'EN_TALLER') $$),
+  format('El equipo pasó al trabajo T-%s: anótalo allí', lpad(pg_temp.v('mtp1')::text, 5, '0')), '14. rectificar la fila de origen: rechazo');
+select pg_temp.como('a3');
+select is(pg_temp.intentar($$ select public.fn_movil_enviar(pg_temp.c(7), 'trabajo_equipo_terminar',
+            jsonb_build_object('trabajo_equipo_id', pg_temp.v('frep1'), 'fecha', current_date), now() - interval '1 hour') $$),
+  format('El equipo pasó al trabajo T-%s: anótalo allí', lpad(pg_temp.v('mtp1')::text, 5, '0')),
+  '15. por la cola del móvil (hecho antes del traslado): rechazo visible, no se aplica en silencio');
+select pg_temp.como('a1');
+
+-- 2. Cierre de la REP «Pasa a otro trabajo» (decisión 3) ---------------------------------------------------------------
+select is(((pg_temp.prog(pg_temp.v('rep1'))).pasa_a_otro_trabajo, (pg_temp.prog(pg_temp.v('rep1'))).motivo_no_cerrable,
+           (pg_temp.prog(pg_temp.v('rep1'))).trasladados, (pg_temp.prog(pg_temp.v('rep1'))).completo),
+  (true, null::text, 1, false), '16. progreso de la REP: pasó entera a otro trabajo, se puede cerrar, no está «completa»');
+select is(pg_temp.intentar($$ select public.fn_trabajo_registrar_resultado(pg_temp.c(8), pg_temp.v('rep1'), current_date, true) $$),
+  'Todos los equipos de este trabajo pasaron a otro trabajo sin terminarse aquí: se cierra como «Pasa a otro trabajo», sin resultado',
+  '17. no se registra un resultado (ni REALIZADO ni PARCIAL) falso');
+reset role;
+select is(pg_temp.intentar(format('select public.fn_pedidos_contenido(array[%s]::bigint[], current_date)', pg_temp.v('rep1'))),
+  format('El trabajo %s pasó entero a otro trabajo sin repararse: no lleva pedido', pg_temp.v('rep1')), '18. no lleva pedido de reparación');
+select pg_temp.como('a1');
+set local role authenticated;
+select lives_ok($$ select public.fn_trabajo_cerrar(pg_temp.c(9), pg_temp.v('rep1'), 'Pasa al mantenimiento') $$, '19. la REP se cierra sin entrega ficticia');
+reset role;
+select is((select estado from public.trabajos where id = pg_temp.v('rep1')), 'CERRADO', '20. queda CERRADA');
+select is((select resuelto from public.trabajo_terminados where trabajo_id = pg_temp.v('rep1')), 'PASA_A_OTRO', '21. como «Pasa a otro trabajo»');
+select is(pg_temp.ev(pg_temp.c(9)) -> 'trabajos_destino', jsonb_build_array(pg_temp.v('mtp1')), '22. el evento enlaza el trabajo destino');
+select is((select count(*)::int from public.servicios where trabajo_id = pg_temp.v('rep1')), 0, '23. sin servicio REPARACION de ningún tipo');
+select pg_temp.como('a1');
+set local role authenticated;
+
+-- El MTP sigue solo: terminar, resultado, entregar y cerrar, sin otra recepción (A6–A12).
+select lives_ok($$ select public.fn_trabajo_equipo_terminar(pg_temp.c(10), pg_temp.v('fmtp1'), current_date) $$, '24. el MTP termina el equipo sin recibirlo otra vez');
+select lives_ok($$ select public.fn_trabajo_registrar_resultado(pg_temp.c(11), pg_temp.v('mtp1'), current_date) $$, '25. resultado del MTP');
+select is(public.fn_trabajo_entregar(pg_temp.c(12), pg_temp.v('mtp1'), current_date), 1, '26. se entrega desde el MTP');
+select lives_ok($$ select public.fn_trabajo_cerrar(pg_temp.c(13), pg_temp.v('mtp1'), null) $$, '27. y se cierra');
+
+-- 3. Traslado de un equipo YA reparado a un MTP que ya existe (fn_trabajo_trasladar) ------------------------------------
+insert into k values ('rep2', pg_temp.abrir(20, 'REP', array[pg_temp.eq(2)]));
+select pg_temp.recibir(21, (pg_temp.f(pg_temp.v('rep2'), pg_temp.eq(2))).id);
+select public.fn_trabajo_equipo_terminar(pg_temp.c(22), (pg_temp.f(pg_temp.v('rep2'), pg_temp.eq(2))).id, current_date);
+insert into k values ('mtp2', pg_temp.abrir(23, 'MTP', array[pg_temp.eq(3)]));
+select is(public.fn_trabajo_trasladar(pg_temp.c(24), pg_temp.v('rep2'), pg_temp.v('mtp2'), array[pg_temp.eq(2)]), pg_temp.v('mtp2'),
+  '28. fn_trabajo_trasladar a un MTP abierto');
+select is((pg_temp.f(pg_temp.v('mtp2'), pg_temp.eq(2))).situacion, 'EN_TALLER', '29. en el MTP entra EN_TALLER (su mantenimiento está por hacer)');
+select isnt((pg_temp.f(pg_temp.v('mtp2'), pg_temp.eq(2))).recibido_en, null, '30. con recibido_en copiado');
+reset role;
+select is((select a.cantidad from public.trabajo_alcance a where a.trabajo_id = pg_temp.v('mtp2') order by a.id desc limit 1), 2,
+  '31. el alcance del MTP crece en uno (ajuste con motivo)');
+select is((select terminado_en from public.trabajo_equipos where trabajo_id = pg_temp.v('rep2') and equipo_id = pg_temp.eq(2)), current_date,
+  '32. la fila de la REP conserva su fecha de terminado');
+select pg_temp.como('a1');
+set local role authenticated;
+select is(((pg_temp.prog(pg_temp.v('rep2'))).completo, (pg_temp.prog(pg_temp.v('rep2'))).pasa_a_otro_trabajo), (true, false),
+  '33. la REP reparada sigue completa y no «pasa a otro trabajo»');
+select lives_ok($$ select public.fn_trabajo_registrar_resultado(pg_temp.c(25), pg_temp.v('rep2'), current_date) $$, '34. la REP registra su REALIZADO…');
+select lives_ok($$ select public.fn_trabajo_cerrar(pg_temp.c(26), pg_temp.v('rep2'), null) $$, '35. …y se cierra sin entregar (se entrega desde el MTP)');
+select is(public.fn_trabajo_trasladar(pg_temp.c(24), pg_temp.v('rep2'), pg_temp.v('mtp2'), array[pg_temp.eq(2)]), pg_temp.v('mtp2'),
+  '36. reintento con la misma clave: lo mismo');
+select is(pg_temp.intentar($$ select public.fn_trabajo_trasladar(pg_temp.c(24), pg_temp.v('rep2'), pg_temp.v('mtp2'), array[pg_temp.eq(3)]) $$),
+  format('La clave %s ya se usó con otros datos', pg_temp.c(24)), '37. misma clave con otros datos: error');
+
+-- Reglas del traslado.
+select is(pg_temp.intentar($$ select public.fn_trabajo_trasladar(pg_temp.c(27), pg_temp.v('rep2'), pg_temp.v('mtp2'), array[pg_temp.eq(2)]) $$),
+  format('Solo se traslada desde un trabajo abierto: T-%s está cerrado', lpad(pg_temp.v('rep2')::text, 5, '0')), '38. desde un origen cerrado, no');
+insert into k values ('rep3', pg_temp.abrir(28, 'REP', array[pg_temp.eq(4)]));
+select is(pg_temp.intentar($$ select public.fn_trabajo_trasladar(pg_temp.c(29), pg_temp.v('rep3'), pg_temp.v('mtp2'), array[pg_temp.eq(4)]) $$),
+  format('El equipo no está en el taller por el trabajo T-%s: no hay nada que trasladar (situación EN_CLIENTE)', lpad(pg_temp.v('rep3')::text, 5, '0')),
+  '39. un equipo EN_CLIENTE no se traslada');
+insert into k values ('rep99', pg_temp.abrir(30, 'REP', array[(select id from public.equipos where numero_serie = 'TR-99-1')], null, '99'));
+select pg_temp.recibir(31, (pg_temp.f(pg_temp.v('rep99'), (select id from public.equipos where numero_serie = 'TR-99-1'))).id);
+select is(pg_temp.intentar($$ select public.fn_trabajo_trasladar(pg_temp.c(32), pg_temp.v('rep99'), pg_temp.v('mtp2'),
+                                array[(select id from public.equipos where numero_serie = 'TR-99-1')]) $$),
+  'Los dos trabajos tienen que ser del mismo centro', '40. entre centros distintos, no');
+select is(pg_temp.intentar($$ select public.fn_trabajo_trasladar(pg_temp.c(33), pg_temp.v('mtp2'), pg_temp.v('mtp2'), array[pg_temp.eq(3)]) $$),
+  'El trabajo de origen y el de destino son el mismo', '41. al mismo trabajo, no');
+
+-- 4. Guarda: un equipo bajo custodia no entra en otro trabajo (decisión 2) ------------------------------------------------
+select pg_temp.recibir(34, (pg_temp.f(pg_temp.v('rep3'), pg_temp.eq(4))).id);
+select is(pg_temp.intentar($$ select pg_temp.abrir(35, 'REP', array[pg_temp.eq(4)]) $$),
+  format('El equipo está en el taller por el trabajo T-%s: no puede estar en dos trabajos a la vez. Trasládalo desde ese trabajo', lpad(pg_temp.v('rep3')::text, 5, '0')),
+  '42. abrir otro trabajo con un equipo que está en el taller: se impide');
+select is(pg_temp.intentar($$ select pg_temp.abrir(36, 'MTP', array[pg_temp.eq(4)], pg_temp.v('rep2')) $$),
+  format('El equipo está en el taller por el trabajo T-%s: no puede estar en dos trabajos a la vez. Trasládalo desde ese trabajo', lpad(pg_temp.v('rep3')::text, 5, '0')),
+  '43. tampoco enlazando con OTRO origen (el que no lo tiene)');
+insert into k values ('rep4', public.fn_trabajo_abrir(pg_temp.c(37), null, 'REP', 'CANTIDAD', 1, 'ficticio', '{}', null, 'OFICINA', pg_temp.centro('98')));
+select is(pg_temp.intentar(format('select public.fn_trabajo_identificar(%L, %s, p_equipo_id => %s)', pg_temp.c(38), pg_temp.v('rep4'), pg_temp.eq(4))),
+  format('El equipo está en el taller por el trabajo T-%s: no puede estar en dos trabajos a la vez. Trasládalo desde ese trabajo', lpad(pg_temp.v('rep3')::text, 5, '0')),
+  '44. ni identificarlo en otro trabajo');
+-- Dos trabajos con el mismo equipo en el cliente: se admite; la segunda recepción, no (B1–B3).
+insert into k values ('rep5', pg_temp.abrir(39, 'REP', array[pg_temp.eq(5)]));
+insert into k values ('rep6', pg_temp.abrir(40, 'REP', array[pg_temp.eq(5)]));
+select lives_ok($$ select pg_temp.recibir(41, (pg_temp.f(pg_temp.v('rep5'), pg_temp.eq(5))).id) $$, '45. se recibe en el primero');
+select is(pg_temp.intentar($$ select pg_temp.recibir(42, (pg_temp.f(pg_temp.v('rep6'), pg_temp.eq(5))).id) $$),
+  format('El equipo está en el taller por el trabajo T-%s: no puede estar en dos trabajos a la vez. Trasládalo desde ese trabajo', lpad(pg_temp.v('rep5')::text, 5, '0')),
+  '46. la segunda recepción en otro trabajo: rechazo');
+select is(pg_temp.intentar($$ select public.fn_trabajo_equipo_situacion(pg_temp.c(43), (pg_temp.f(pg_temp.v('rep6'), pg_temp.eq(5))).id, 'EN_TALLER') $$),
+  format('El equipo está en el taller por el trabajo T-%s: no puede estar en dos trabajos a la vez. Trasládalo desde ese trabajo', lpad(pg_temp.v('rep5')::text, 5, '0')),
+  '47. ni pasándolo a EN_TALLER a mano');
+select is(pg_temp.intentar($$ select public.fn_trabajo_recoger(pg_temp.c(44), pg_temp.v('rep6'), current_date) $$),
+  format('El equipo está en el taller por el trabajo T-%s: no puede estar en dos trabajos a la vez. Trasládalo desde ese trabajo', lpad(pg_temp.v('rep5')::text, 5, '0')),
+  '48. ni recogiéndolo');
+-- Al técnico que no ve el trabajo que lo tiene no se le dice cuál.
+select lives_ok($$ select public.fn_trabajo_asignar(pg_temp.c(45), pg_temp.v('rep5'), '00000000-0000-0000-0000-0000000098a3'::uuid, null, 'OFICINA') $$,
+  '49. la REP que lo tiene se asigna a un técnico');
+select pg_temp.como('a4');
+select is(pg_temp.intentar($$ select pg_temp.recibir(46, (pg_temp.f(pg_temp.v('rep6'), pg_temp.eq(5))).id) $$),
+  'El equipo está en el taller por otro trabajo: no puede estar en dos trabajos a la vez. Avisa a la oficina',
+  '50. otro técnico recibe el rechazo sin el número del trabajo ajeno');
+-- Permisos del traslado.
+select is(pg_temp.intentar($$ select public.fn_trabajo_trasladar(pg_temp.c(47), pg_temp.v('rep5'), pg_temp.v('rep6'), array[pg_temp.eq(5)]) $$),
+  'Solo trasladas entre trabajos tuyos o sin asignar', '51. un técnico no traslada desde un trabajo ajeno');
+select pg_temp.como('a3');
+select is(pg_temp.intentar($$ select public.fn_trabajo_trasladar(pg_temp.c(48), pg_temp.v('rep5'), pg_temp.v('rep6'), array[pg_temp.eq(5)]) $$),
+  'ok', '52. el técnico del trabajo sí (el equipo EN_CLIENTE del destino pasa a EN_TALLER)');
+reset role;
+select is(((pg_temp.f(pg_temp.v('rep6'), pg_temp.eq(5))).situacion, (pg_temp.f(pg_temp.v('rep6'), pg_temp.eq(5))).traslado_de),
+  ('EN_TALLER'::text, (select id from public.trabajo_equipos where trabajo_id = pg_temp.v('rep5') and equipo_id = pg_temp.eq(5))),
+  '53. la fila que ya existía en el destino se reutiliza (sin duplicar el equipo)');
+select is((select count(*)::int from public.trabajo_alcance where trabajo_id = pg_temp.v('rep6')), 1, '54. y el alcance del destino no cambia');
+select pg_temp.como('a1');
+set local role authenticated;
+
+-- Enlazar con un origen CERRADO se sigue admitiendo, sin traslado.
+insert into k values ('mtp3', pg_temp.abrir(49, 'MTP', array[pg_temp.eq(6)], pg_temp.v('rep1')));
+select is((pg_temp.f(pg_temp.v('mtp3'), pg_temp.eq(6))).situacion, 'EN_CLIENTE', '55. enlace con un origen cerrado: se admite, sin traslado');
+
+-- 5. Regresión A9/B4: la entrega en un trabajo no borra la custodia de otro (decisión 1) ---------------------------------
+-- Datos heredados de antes de la guarda (el mismo equipo en el taller por dos trabajos): se montan con las funciones reales
+-- y la guarda apagada solo para la segunda recepción.
+insert into k values ('rep7', pg_temp.abrir(50, 'REP', array[pg_temp.eq(7)]));
+insert into k values ('rep8', pg_temp.abrir(51, 'REP', array[pg_temp.eq(7)]));
+select pg_temp.recibir(52, (pg_temp.f(pg_temp.v('rep7'), pg_temp.eq(7))).id);
+reset role;
+alter table public.trabajo_equipos disable trigger trabajo_equipos_guarda_custodia;
+set local role authenticated;
+select pg_temp.recibir(53, (pg_temp.f(pg_temp.v('rep8'), pg_temp.eq(7))).id);
+reset role;
+alter table public.trabajo_equipos enable trigger trabajo_equipos_guarda_custodia;
+set local role authenticated;
+select lives_ok($$ select public.fn_trabajo_equipo_terminar(pg_temp.c(54), (pg_temp.f(pg_temp.v('rep8'), pg_temp.eq(7))).id, current_date) $$,
+  '56. lo ya duplicado no bloquea terminar en uno de los dos…');
+select is(public.fn_trabajo_entregar(pg_temp.c(55), pg_temp.v('rep8'), current_date), 1, '57. …ni entregar');
+select is(pg_temp.ubic(pg_temp.eq(7)), row('EN_TALLER'::text, pg_temp.v('rep7'), 2)::record,
+  '58. la entrega en un trabajo NO borra la custodia del otro: Equipos lo sigue viendo en el taller por la primera REP');
+
+-- 6. Baja (#576): la fila trasladada no bloquea; la del destino, sí --------------------------------------------------------
+insert into k values ('rep9', pg_temp.abrir(56, 'REP', array[pg_temp.eq(8)]));
+select pg_temp.recibir(57, (pg_temp.f(pg_temp.v('rep9'), pg_temp.eq(8))).id);
+insert into k values ('mtp9', pg_temp.abrir(58, 'MTP', array[pg_temp.eq(8)], pg_temp.v('rep9')));
+select is((select array_agg(b ->> 'trabajo_id') from jsonb_array_elements(public.fn_equipo_baja_comprobar(pg_temp.eq(8)) -> 'bloqueos') b),
+  array[pg_temp.v('mtp9')::text], '59. la baja la impide el MTP, no la REP de la que salió');
+
+-- 7. Esquema y permisos --------------------------------------------------------------------------------------------------
+reset role;
+select throws_ok($$ update public.trabajo_equipos set situacion = 'TRASLADADO' where id = pg_temp.v('fmtp1') $$, '23514', null,
+  '60. TRASLADADO exige la fila destino');
+select ok(not has_function_privilege('authenticated', 'public.fn_trabajo_traslado_fila(bigint, bigint, uuid, boolean)', 'execute'),
+  '61. la función interna del traslado no se ejecuta a mano');
+select ok(has_function_privilege('authenticated', 'public.fn_trabajo_trasladar(uuid, bigint, bigint, bigint[], uuid, text)', 'execute')
+          and not has_function_privilege('anon', 'public.fn_trabajo_trasladar(uuid, bigint, bigint, bigint[], uuid, text)', 'execute'),
+  '62. fn_trabajo_trasladar: authenticated sí, anon no');
+
+select * from finish();
+rollback;

@@ -49,6 +49,8 @@ insert into internas values ('fn_rectificacion_piezas');
 -- Baja de equipos (21/12): la regla del trabajo pendiente (la usan fn_equipo_baja y fn_equipo_baja_comprobar) y el
 -- disparador que limpia los datos de la baja al volver a activo.
 insert into internas values ('fn_equipo_baja_bloqueos'), ('fn_equipo_baja_limpiar');
+-- Encargo 2A (21/12): criterio de custodia, disparador de la guarda y traslado de una fila (los usan las operaciones).
+insert into internas values ('fn_te_custodia'), ('fn_trabajo_equipos_guarda_custodia'), ('fn_trabajo_traslado_fila');
 
 select is(
   (select count(*)::int

@@ -3,11 +3,14 @@
 //  · lo ven oficina, administración y el técnico (este, solo los trabajos que la base le deja ver: los suyos o sin asignar);
 //  · en la ficha del trabajo, un BORRADOR de correo para el cliente, SIN PRECIOS, para copiar. La app no envía correos.
 // Solo lectura de lo que ya existe (v_trabajos_progreso y trabajos): sin base de datos nueva. Sin datos reales.
+import { useEffect, useState } from 'react'
 import type { SupabaseClient } from '@supabase/supabase-js'
 import { codigoTrabajo } from './trabajoCodigo'
 import type { EquiposDelTrabajo } from './trabajoEquipos'
 
-export type ListoEntregar = { trabajo_id: number; plan_id: string | null; tipo: string; terminados: number; cliente: string | null; centro: string | null }
+export type ListoEntregar = { trabajo_id: number; plan_id: string | null; tipo: string; terminados: number; cliente: string | null; centro: string | null
+  /** Equipos terminados que aún faltan por entregar (`pendientes_entrega`): puede ser menos que `terminados` si ya se entregó alguno. */
+  porEntregar: number }
 
 type Progreso = { trabajo_id: number; plan_id: string | null; tipo: string; estado: string; completo: boolean | null; terminados: number; pendientes_entrega: number }
 type Trabajo = { id: number; donde_se_hace: string; planes?: { centros?: { nombre: string | null; clientes?: { nombre: string | null } | null } | null } | null }
@@ -29,10 +32,24 @@ export async function leerListosEntregar(cliente: SupabaseClient): Promise<Listo
   return filas.filter((f) => porId.get(Number(f.trabajo_id))?.donde_se_hace === 'TALLER')
     .map((f) => {
       const c = porId.get(Number(f.trabajo_id))?.planes?.centros
-      return { trabajo_id: Number(f.trabajo_id), plan_id: f.plan_id, tipo: f.tipo, terminados: Number(f.terminados),
+      return { trabajo_id: Number(f.trabajo_id), plan_id: f.plan_id, tipo: f.tipo, terminados: Number(f.terminados), porEntregar: Number(f.pendientes_entrega),
         cliente: c?.clientes?.nombre ?? null, centro: c?.nombre ?? null }
     })
     .sort((a, b) => a.trabajo_id - b.trabajo_id)
+}
+
+/**
+ * La misma lectura para todos los sitios que enseñan lo listo para entregar (Ruta del día, Mis trabajos, Avisos, inicio):
+ * `null` mientras lee, `'error'` si no se ha podido leer (se dice, no se pinta como vacío). `recarga` vuelve a leer al cambiar.
+ */
+export function useListosEntregar(cliente: SupabaseClient, recarga: unknown = 0): ListoEntregar[] | 'error' | null {
+  const [listos, setListos] = useState<ListoEntregar[] | 'error' | null>(null)
+  useEffect(() => {
+    let vivo = true
+    leerListosEntregar(cliente).then((l) => { if (vivo) setListos(l) }).catch(() => { if (vivo) setListos('error') })
+    return () => { vivo = false }
+  }, [cliente, recarga])
+  return listos
 }
 
 /** En la ficha: ¿está listo para entregar? Taller, abierto, algo terminado y nada pendiente salvo entregar. */

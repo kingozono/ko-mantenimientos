@@ -14,7 +14,8 @@ import { avance, cargarMisTrabajos, normalizarCopia, siguientePaso, vaPorElCentr
 import { CATALOGO_TIPOS, type CodigoTipo } from '../lib/nuevoTrabajo'
 import { TEXTO_SITUACION } from '../lib/recogida'
 import { codigoTrabajo } from '../lib/trabajoCodigo'
-import { codigoDeTipo, nombreTipo, useCatalogoTipos } from '../lib/tiposTrabajo'
+import { useListosEntregar } from '../lib/listosEntregar'
+import { codigoDeTipo, nombreTipo, useCatalogoTipos, type CatalogoNombres } from '../lib/tiposTrabajo'
 
 type Estado = { tipo: 'cargando' } | { tipo: 'ok'; trabajos: TrabajoTecnico[]; copia?: boolean } | { tipo: 'error'; sinRed: boolean; mensaje: string }
 
@@ -80,6 +81,7 @@ export function MisTrabajos({ cliente, usuarioId }: { cliente: SupabaseClient; u
         <h1>Mis trabajos</h1>
         <button className="secundario" onClick={() => setIntento((n) => n + 1)} disabled={estado.tipo === 'cargando'}>Actualizar</button>
       </div>
+      <BloqueEntregar cliente={cliente} recarga={intento} catalogo={catalogo} />
       {estado.tipo === 'cargando' && <p className="suave">Cargando tus trabajos…</p>}
       {estado.tipo === 'error' && (
         <p className="error" role="alert">
@@ -135,7 +137,7 @@ function TarjetaTrabajo({ t, usuarioId, nombre, abierta, alternar }: {
         <span className="mt-icono">{esCodigo(codigo) && <IconoTipoTrabajo codigo={codigo} />}</span>
         <span className="mt-titulo">
           <strong>{codigoTrabajo(t.id)} · {nombre}</strong>
-          {(t.cliente || t.centro) && <span className="mt-sub">{[t.cliente, t.centro].filter(Boolean).join(' · ')}</span>}
+          {(t.centro || t.cliente) && <span className="mt-sub">{t.centro || t.cliente}</span>}   {/* 21/12: al técnico le sirve el centro; sin centro, el cliente */}
           {lineas.map((l) => <span key={l} className={`mt-paso${sig.tipo === 'desconocido' ? ' mt-paso-error' : ''}`}>{l}</span>)}
           {(av || t.sinTecnico) && (
             <span className="mt-insignias">
@@ -186,4 +188,36 @@ function Accion({ t, paso, usuarioId, principal = false }: { t: TrabajoTecnico; 
     case 'resultado': return <Link className={clase} to={pantalla}>Registrar el resultado</Link>
     case 'oficina': return null   // ninguna operación del móvil: la base no registra resultado de este tipo
   }
+}
+
+/**
+ * Bloque «Entregar» (administración, 21/12): arriba de la pestaña Trabajos, lo mismo que la Ruta enseña en «Listos para entregar»
+ * (misma lectura, `useListosEntregar`): trabajos con todos sus equipos terminados y alguno por entregar. Sin ninguno, no sale; si no
+ * se puede leer, lo dice en una línea.
+ */
+function BloqueEntregar({ cliente, recarga, catalogo }: { cliente: SupabaseClient; recarga: number; catalogo: CatalogoNombres }) {
+  const listos = useListosEntregar(cliente, recarga)
+  if (listos === null) return null
+  if (listos === 'error') return <p className="suave pequeno">No se ha podido comprobar si hay equipos terminados por entregar.</p>
+  if (listos.length === 0) return null
+  return (
+    <section className="mt-entregar" aria-labelledby="mt-entregar-titulo">
+      <h2 id="mt-entregar-titulo">Entregar <span className="mt-entregar-cuenta">({listos.length})</span></h2>
+      <ul className="lista-limpia">
+        {listos.map((l) => {
+          const n = l.porEntregar || l.terminados
+          return (
+            <li key={l.trabajo_id} className="mt-entregar-fila" aria-label={`Entregar ${codigoTrabajo(l.trabajo_id)}`}>
+              <span className="mt-entregar-datos">
+                <strong>{codigoTrabajo(l.trabajo_id)} · {nombreTipo(l.tipo, catalogo)}</strong>
+                <span className="mt-entregar-lugar">{l.centro || l.cliente || l.plan_id || 'Sin plan'}</span>
+                <span className="mt-sub">{equipos(n)} {n === 1 ? 'terminado' : 'terminados'}, por entregar</span>
+              </span>
+              <Link className="boton secundario mt-entregar-accion" to={`/trabajos/${l.trabajo_id}/entrega`}>Entregar</Link>
+            </li>
+          )
+        })}
+      </ul>
+    </section>
+  )
 }

@@ -278,18 +278,20 @@ export function RutaDia({ cliente, usuarioId, tecnico = '', etiqueta = 'Tu ruta'
               const verMapa = enlaceVerMapa(p.direccion)
               const tel = enlaceTelefono(p.telefono)
               const movil = enlaceTelefono(p.telefono_movil)
+              // 21/12 (administración): al técnico le sirve el CENTRO, que es a donde va; el cliente no sale en la tarjeta. Sin
+              // centro, el cliente como respaldo.
+              const lugar = p.centro || p.cliente || ''
               return (
                 <Fragment key={p.id}>
                 {aplazada && i === activas.length && <li className="paradas-separador" role="presentation">Aplazadas: hoy no se hacen</li>}
                 {esCancelada && i === activas.length + aplazadas.length && <li className="paradas-separador" role="presentation">Canceladas por la oficina: no se hacen</li>}
-                <li className={`parada${fuera ? ' aplazada' : ''}${p.id === siguienteId ? ' siguiente' : ''}${situacion.get(p.id) === 'HECHA' ? ' hecha' : ''}`} aria-label={esCancelada ? `Parada cancelada por la oficina: ${ACCION[p.accion]}${[p.cliente, p.centro].filter(Boolean).length ? ` · ${[p.cliente, p.centro].filter(Boolean).join(' · ')}` : ''}` : aplazada ? `Parada aplazada: ${ACCION[p.accion]}${[p.cliente, p.centro].filter(Boolean).length ? ` · ${[p.cliente, p.centro].filter(Boolean).join(' · ')}` : ''}` : `Parada ${i + 1}`}>
+                <li className={`parada${fuera ? ' aplazada' : ''}${p.id === siguienteId ? ' siguiente' : ''}${situacion.get(p.id) === 'HECHA' ? ' hecha' : ''}`} aria-label={esCancelada ? `Parada cancelada por la oficina: ${ACCION[p.accion]}${lugar ? ` · ${lugar}` : ''}` : aplazada ? `Parada aplazada: ${ACCION[p.accion]}${lugar ? ` · ${lugar}` : ''}` : `Parada ${i + 1}`}>
                   <div className="parada-cabeza">
                     <span className="parada-num" aria-hidden="true">{fuera ? '–' : i + 1}</span>
                     <div className="parada-titulos">
-                      <div className="parada-cliente">{p.cliente || p.centro}</div>
+                      <div className="parada-lugar">{lugar}</div>
                       <div className="parada-accion">
                         <span>{ACCION[p.accion]}{p.cita_hora ? ` · ${p.cita_hora.slice(0, 5)}` : ''}</span>
-                        {p.cliente && p.centro && <span className="parada-centro">{p.centro}</span>}
                       </div>
                     </div>
                     <div className="parada-estado">

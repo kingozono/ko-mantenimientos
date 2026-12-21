@@ -22,6 +22,19 @@ export function Marco({ franja, derecha, oficina = false, tecnico = false, campo
   // «Más» sale marcada también en las pantallas a las que se llega desde ella (Taller, Equipos…).
   const enMas = barra && enlacesMas(rol).some((g) => g.items.some((m) => enRuta(pathname, m.a)))
   const [plegados, plegar] = useGruposPlegados()
+  // 21/12 (administración): el apartado de la pantalla en la que estás sale abierto al entrar, pero se puede plegar
+  // después. Lo que se pliega aquí solo cuenta mientras no cambies de pantalla; al entrar en otra, vuelve a mandar
+  // lo guardado más la regla de «el apartado actual, abierto».
+  const [cerradosAqui, setCerradosAqui] = useState<{ ruta: string; claves: Set<string> }>({ ruta: pathname, claves: new Set() })
+  const cerrados = cerradosAqui.ruta === pathname ? cerradosAqui.claves : NINGUNO
+  const alternar = (clave: string, abierto: boolean) => {
+    plegar(clave, abierto)
+    setCerradosAqui((antes) => {
+      const claves = new Set(antes.ruta === pathname ? antes.claves : [])
+      if (abierto) claves.add(clave); else claves.delete(clave)
+      return { ruta: pathname, claves }
+    })
+  }
   useBarraInferior(tecnico, marco, nav, pathname)
   return (
     <div ref={marco} className={`marco${tecnico ? ' tecnico' : ''}${barra ? ' con-barra' : ''}`}>
@@ -44,15 +57,16 @@ export function Marco({ franja, derecha, oficina = false, tecnico = false, campo
           {/* Los enlaces los declara cada pantalla en app/src/rutas/<pantalla>.tsx. En el PC cada apartado va en su
               tarjeta; por debajo de 1024 px y en la barra del técnico las envolturas no cuentan (display: contents). */}
           {bloquesMenu(enlaces).map((b) => {
-            // El apartado de la pantalla en la que estás sale siempre abierto, aunque estuviera plegado.
+            // El apartado de la pantalla en la que estás sale abierto al entrar, aunque estuviera plegado; si lo pliegas
+            // estando en ella, se pliega.
             const actual = b.items.some((m) => (m.exacto ? pathname === m.a : enRuta(pathname, m.a)) || marcadaTambien(pathname, m))
-            const abierto = !menuPc || !b.titulo || actual || !plegados.has(b.clave)
+            const abierto = !menuPc || !b.titulo || (actual ? !cerrados.has(b.clave) : !plegados.has(b.clave))
             const idTarjeta = `menu-grupo-${b.clave}`
             return (
               <div key={b.clave} className={`menu-bloque${abierto ? '' : ' plegado'}`}>
                 {!tecnico && b.titulo && (menuPc
                   ? <button type="button" className="menu-grupo" aria-expanded={abierto} aria-controls={idTarjeta}
-                      onClick={() => plegar(b.clave, abierto)}>{b.titulo}</button>
+                      onClick={() => alternar(b.clave, abierto)}>{b.titulo}</button>
                   : <span className="menu-grupo">{b.titulo}</span>)}
                 <div className="menu-tarjeta" id={idTarjeta} hidden={!abierto}>
                   {b.items.map((m) => <EnlaceMenuItem key={m.a} m={menuPc && m.textoPc ? { ...m, texto: m.textoPc } : m}
@@ -120,6 +134,7 @@ function traerALaVista(n: HTMLElement, el: HTMLElement) {
 /** Dónde se recuerdan los apartados plegados: en el navegador de cada persona. Sin tabla ni columna. */
 export const CLAVE_PLEGADOS = 'ko-menu-plegados'
 
+const NINGUNO: ReadonlySet<string> = new Set()
 const enRuta = (pathname: string, a: string) => pathname === a || pathname.startsWith(`${a}/`)
 /** «Rutas» también sale marcada en /salidas, que en el PC es una de sus pestañas. Solo en el menú del PC. */
 const marcadaTambien = (pathname: string, m: EnlaceMenu) => !!m.activaTambien?.some((a) => enRuta(pathname, a))

@@ -1,6 +1,7 @@
 // Trabajos ficticios (cliente 9001) con equipos en el taller (#30). Sin datos reales.
 export const YO = '00000000-0000-4000-8000-000000000001'       // el técnico de la sesión del cliente falso
-const OTRO = '00000000-0000-4000-8000-000000000009'
+const haceDias = (n: number) => new Date(Date.now() - n * 86400000).toISOString()
+export const OTRO = '00000000-0000-4000-8000-000000000009'      // otro técnico ficticio
 
 const fila = (id: number, trabajo_id: number, situacion: string, extra: Record<string, unknown> = {}) => ({
   id, trabajo_id, equipo_id: null, cantidad: 1, situacion, actualizado_por: YO, anulado: false, equipos: null, ...extra,
@@ -32,9 +33,12 @@ export function tablasTaller() {
       { trabajo_id: 65, plan_id: '9001-05-01', estado: 'ABIERTO', nivel_detalle: 'IDENTIFICADOS' },
     ] as Record<string, unknown>[],
     trabajos: [
-      ...[61, 62, 63, 64].map((id) => ({ id, donde_se_hace: 'TALLER', tipo: id === 63 ? 'REPARACION' : 'MANTENIMIENTO' })),
+      // Encargo 2 · Taller PC: técnico y días abierto ficticios (61: 3 días, 62: 14 días, 63: 1 día, de otro técnico).
+      ...[61, 62, 63, 64].map((id) => ({ id, donde_se_hace: 'TALLER', tipo: id === 63 ? 'REPARACION' : 'MANTENIMIENTO',
+        tecnico_id: id === 63 ? OTRO : YO, abierto_en: haceDias(({ 61: 3, 62: 14, 63: 1, 64: 2 } as Record<number, number>)[id]) })),
       { id: 65, donde_se_hace: 'CENTRO', tipo: 'MANTENIMIENTO' },                                          // mantenimiento en el centro
     ] as Record<string, unknown>[],
+    usuarios: [{ id: YO, nombre: 'Técnico ficticio' }, { id: OTRO, nombre: 'Técnico ficticio B' }] as Record<string, unknown>[],
     planes: [1, 2, 3, 4, 5].map((n) => ({ id: `9001-0${n}-01`,
       centros: { id: n, nombre: `Centro ficticio 0${n}`, clientes: { id: 9001, nombre: 'Cliente ficticio 9001' } } })) as Record<string, unknown>[],
   }

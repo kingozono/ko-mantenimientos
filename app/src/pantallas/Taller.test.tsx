@@ -8,6 +8,7 @@ import { AlmacenMemoria } from '../lib/cola/almacen'
 import { clienteFalso } from '../pruebas/clienteFalso'
 import { YO, tablasTaller } from '../pruebas/tallerFicticio'
 import { cargarTaller } from '../lib/taller'
+import { consultaFalsa } from '../pruebas/consultaFalsa'
 
 const configOk = { ok: true as const, url: 'https://ejemplo.supabase.co', clave: 'sb_publishable_ficticia' }
 const sinRed = { data: null, error: { message: 'TypeError: Failed to fetch' }, status: 0 }
@@ -167,7 +168,7 @@ describe('Taller', () => {
     expect(within(trabajo(62)).getByRole('link', { name: 'Entregar trabajo 62' })).toHaveAttribute('href', '/trabajos/62/entrega')
     expect(within(trabajo(63)).getByRole('link', { name: 'Entregar trabajo 63' })).toHaveAttribute('href', '/trabajos/63/entrega')
     await userEvent.click(within(trabajo(63)).getByRole('link', { name: 'Entregar trabajo 63' }))
-    expect(await screen.findByRole('heading', { name: /trabajo 63/i })).toBeInTheDocument()   // ya en la pantalla de entrega
+    expect(await screen.findByRole('heading', { name: /T-00063/ })).toBeInTheDocument()   // ya en la pantalla de entrega
   })
 
   it('#238: con equipos recogidos, «Dar entrada en el taller» lleva a la pantalla del trabajo', async () => {
@@ -196,7 +197,7 @@ describe('Taller', () => {
     expect(within(trabajo(61)).queryByRole('link', { name: /Identificar equipos/ })).toBeNull()
     expect(within(trabajo(63)).queryByRole('link', { name: /Identificar equipos/ })).toBeNull()
     await userEvent.click(within(trabajo(62)).getByRole('link', { name: 'Identificar equipos trabajo 62' }))
-    expect(await screen.findByRole('heading', { name: /Trabajo 62/ })).toBeInTheDocument()
+    expect(await screen.findByRole('heading', { name: /T-00062/ })).toBeInTheDocument()
   })
 
   it('#237: administración también ve «Entregar»', async () => {
@@ -279,85 +280,120 @@ describe('Taller', () => {
       expect(within(f1).getByRole('button', { name: /Mediciones y ajustes/ })).toBeInTheDocument()
     })
 
-    it('ayuda bajo las cifras: si hay equipos de camino, aclara que cuentan en «Por terminar» y no en «Equipos en el taller»; si no hay, no sale', async () => {
+    const cifra = (texto: RegExp | string) => within(screen.getByRole('group', { name: 'Filtrar el taller' })).getByRole('button', { name: texto })
+    const valorCifra = (texto: RegExp | string) => Number(cifra(texto).querySelector('.valor')!.textContent)
+
+    it('ayuda bajo las cifras: si hay equipos de camino, lo aclara (singular y plural); si no hay, no sale', async () => {
       montar()
-      await screen.findByLabelText('Resumen del taller')
-      expect(screen.getByText(/De los 5 equipos por terminar,\s+1 viene de camino y aún no está en el taller\./)).toBeInTheDocument()
+      expect(await screen.findByText(/^1 equipo por terminar viene de camino y aún no está en el taller\.$/)).toBeInTheDocument()
       cleanup()
-      // Dos de camino: plural.
       const dos = tablasTaller()
       dos.trabajo_equipos.find((f) => f.id === 1)!.situacion = 'RECOGIDO'
       montar({ tablas: dos })
-      await screen.findByLabelText('Resumen del taller')
-      expect(screen.getByText(/De los 5 equipos por terminar,\s+2 vienen de camino y aún no están en el taller\./)).toBeInTheDocument()
+      expect(await screen.findByText(/^2 equipos por terminar vienen de camino y aún no están en el taller\.$/)).toBeInTheDocument()
       cleanup()
-      // Uno solo por terminar y ese viene de camino: «Del equipo» (no «De el equipo»), en singular.
-      const uno = tablasTaller()
-      for (const id of [1, 3]) uno.trabajo_equipos.find((f) => f.id === id)!.situacion = 'TERMINADO'
-      montar({ tablas: uno })
-      await screen.findByLabelText('Resumen del taller')
-      expect(screen.getByText(/^Del equipo por terminar,\s+1 viene de camino y aún no está en el taller\.$/)).toBeInTheDocument()
-      expect(screen.queryByText(/De el equipo/)).toBeNull()
-      cleanup()
-      // Ninguno de camino: las dos cifras ya dicen lo mismo y la ayuda sobra.
       const ninguno = tablasTaller()
       ninguno.trabajo_equipos.find((f) => f.id === 2)!.situacion = 'EN_TALLER'
       montar({ tablas: ninguno })
-      await screen.findByLabelText('Resumen del taller')
+      await screen.findByRole('group', { name: 'Filtrar el taller' })
       expect(screen.queryByText(/de camino y aún no/)).toBeNull()
-      expect(within(screen.getByLabelText('Resumen del taller')).queryByText('De camino')).toBeNull()
     })
 
-    it('cifras arriba (clientes, centros, equipos en el taller, terminados, por terminar, de camino)', async () => {
+    it('cuatro cifras arriba: por terminar, sin identificar, listos para entregar y más de 10 días', async () => {
       montar()
-      const cifras = await screen.findByLabelText('Resumen del taller')
-      const valor = (texto: string) => within(cifras).getByText(texto).parentElement!.querySelector('dd')!.textContent
-      expect([valor('Clientes'), valor('Centros'), valor('Equipos en el taller'), valor('Terminados'), valor('Por terminar'), valor('De camino')])
-        .toEqual(['1', '3', '7', '3', '5', '1'])
+      await screen.findByRole('group', { name: 'Filtrar el taller' })
+      expect([valorCifra(/Equipos por terminar/), valorCifra(/Sin identificar/), valorCifra(/Listos para entregar/), valorCifra(/Más de 10 días/)])
+        .toEqual([5, 3, 3, 1])
+      for (const b of within(screen.getByRole('group', { name: 'Filtrar el taller' })).getAllByRole('button')) expect(b).toHaveAttribute('aria-pressed', 'false')
     })
 
-    it('PC · trabajo sin plan (#403): la cabecera dice «Sin plan de mantenimiento · trabajo N», sin línea de cliente vacía; con plan, su código', async () => {
+    it('PC · trabajo sin plan (#403): cabecera con su código T-xxxxx, «Sin plan de mantenimiento» debajo, sin «null» ni líneas vacías; con plan, su código', async () => {
       const t = tablasTaller()
       t.trabajo_equipos.push({ id: 21, trabajo_id: 66, equipo_id: null, cantidad: 1, situacion: 'EN_TALLER', actualizado_por: null, anulado: false, equipos: null })
       t.v_trabajos_progreso.push({ trabajo_id: 66, plan_id: null, estado: 'ABIERTO', nivel_detalle: 'CANTIDAD' })
       t.trabajos.push({ id: 66, donde_se_hace: 'TALLER' })
       montar({ tablas: t })
       const sinPlan = await screen.findByRole('article', { name: 'Trabajo 66' })
-      expect(within(sinPlan).getByRole('button', { name: /Sin plan de mantenimiento · trabajo 66$/ })).toHaveAttribute('aria-expanded', 'false')
-      expect(sinPlan).not.toHaveTextContent(/null|undefined/)
+      expect(within(sinPlan).getByRole('button', { name: /T-00066/ })).toHaveAttribute('aria-expanded', 'false')
+      expect(sinPlan).toHaveTextContent('Sin plan de mantenimiento')
+      expect(sinPlan).toHaveTextContent('Sin técnico')
+      expect(sinPlan).not.toHaveTextContent(/null|undefined|NaN/)
       for (const p of sinPlan.querySelectorAll('p')) expect(p.textContent?.trim()).not.toBe('')
       const conPlan = screen.getByRole('article', { name: 'Trabajo 62' })
-      expect(within(conPlan).getByRole('button', { name: /9001-02-01 · trabajo 62$/ })).toBeInTheDocument()
-      expect(conPlan).toHaveTextContent('Cliente ficticio 9001 · Centro ficticio 02')
-      // Las cifras: el trabajo sin plan suma equipos y trabajos, no clientes ni centros.
-      const cifras = screen.getByLabelText('Resumen del taller')
-      const valor = (texto: string) => within(cifras).getByText(texto).parentElement!.querySelector('dd')!.textContent
-      expect([valor('Clientes'), valor('Centros'), valor('Equipos en el taller'), valor('Por terminar')]).toEqual(['1', '3', '8', '6'])
+      expect(within(conPlan).getByRole('button', { name: /T-00062/ })).toBeInTheDocument()
+      expect(conPlan).toHaveTextContent('Cliente ficticio 9001 · Centro ficticio 02 · 9001-02-01')
+      expect(valorCifra(/Equipos por terminar/)).toBe(6)
     })
 
     it('«Por terminar» es el mismo número en la cifra, en las insignias de los trabajos y en lo que deja el filtro (incluye el recogido de camino)', async () => {
       montar()
-      const cifras = await screen.findByLabelText('Resumen del taller')
-      const cifra = Number(within(cifras).getByText('Por terminar').parentElement!.querySelector('dd')!.textContent)
+      await screen.findByRole('group', { name: 'Filtrar el taller' })
       const insignias = () => screen.getAllByRole('article')
         .map((a) => Number(/^(\d+) por terminar$/.exec(within(a).queryByText(/^\d+ por terminar$/)?.textContent ?? '')?.[1] ?? 0)).filter((n) => n > 0)
-      expect(insignias().reduce((n, x) => n + x, 0)).toBe(cifra)                       // 61: 2 (uno de camino) + 62: 3
-      expect(cifra).toBe(5)
-      await userEvent.setup().click(screen.getByRole('button', { name: 'Por terminar (2)' }))
-      expect(insignias()).toEqual([2, 3])                                              // el filtro deja justo esos trabajos
-      // Los que ya han llegado: en el taller + de camino = terminados + por terminar.
-      const v = (t: string) => Number(within(cifras).getByText(t).parentElement!.querySelector('dd')!.textContent)
-      expect(v('Equipos en el taller') + v('De camino')).toBe(v('Terminados') + v('Por terminar'))
+      expect(insignias().reduce((n, x) => n + x, 0)).toBe(valorCifra(/Equipos por terminar/))
+      await userEvent.setup().click(cifra(/Equipos por terminar/))
+      expect(cifra(/Equipos por terminar/)).toHaveAttribute('aria-pressed', 'true')
+      expect(screen.getAllByRole('article').map((a) => a.getAttribute('aria-label'))).toEqual(['Trabajo 62', 'Trabajo 61'])
+      expect(screen.getByText(/^2 de 3 trabajos\./)).toBeInTheDocument()
+    })
+
+    it('cabecera de cada trabajo: avance «N de M terminados», días abierto (en rojo si pasa de 10) y técnico', async () => {
+      montar()
+      const t62 = await screen.findByRole('article', { name: 'Trabajo 62' })
+      expect(within(t62).getByLabelText('2 de 5 terminados')).toBeInTheDocument()
+      const dias = within(t62).getByText('14 días')
+      expect(dias).toHaveClass('alerta')
+      expect(t62).toHaveTextContent('Técnico ficticio')
+      expect(within(trabajo(61)).getByText('3 días')).not.toHaveClass('alerta')
+      expect(within(trabajo(63)).getByText('1 día')).toBeInTheDocument()
+      expect(trabajo(63)).toHaveTextContent('Técnico ficticio B')
+      // Orden: a igual urgencia, el que lleva más días abierto va primero.
+      expect(screen.getAllByRole('article').map((a) => a.getAttribute('aria-label'))).toEqual(['Trabajo 62', 'Trabajo 61', 'Trabajo 63'])
+    })
+
+    it('buscador (cliente, equipo, serie o código), técnico y «Ver todos»', async () => {
+      montar()
+      const u = userEvent.setup()
+      const busca = await screen.findByRole('searchbox', { name: 'Buscar en el taller' })
+      await u.type(busca, 'FIC-0001')
+      expect(screen.getAllByRole('article').map((a) => a.getAttribute('aria-label'))).toEqual(['Trabajo 61'])
+      await u.clear(busca); await u.type(busca, 't-00063')
+      expect(screen.getAllByRole('article').map((a) => a.getAttribute('aria-label'))).toEqual(['Trabajo 63'])
+      await u.clear(busca); await u.type(busca, 'nada parecido')
+      expect(screen.getByText('No hay trabajos con este filtro.')).toBeInTheDocument()
+      await u.click(screen.getByRole('button', { name: 'Ver todos' }))
+      expect(screen.getAllByRole('article')).toHaveLength(3)
+      await u.selectOptions(screen.getByRole('combobox', { name: 'Técnico' }), 'Técnico ficticio B')
+      expect(screen.getAllByRole('article').map((a) => a.getAttribute('aria-label'))).toEqual(['Trabajo 63'])
+    })
+
+    it('dictamen del #549 (AUD-10): una reparación sin plan enseña su cliente y centro propios y se encuentra por ellos; un trabajo interno no recibe cliente', async () => {
+      const t = tablasTaller()
+      t.trabajo_equipos.push({ id: 21, trabajo_id: 66, equipo_id: null, cantidad: 1, situacion: 'EN_TALLER', actualizado_por: null, anulado: false, equipos: null },
+        { id: 22, trabajo_id: 67, equipo_id: null, cantidad: 1, situacion: 'EN_TALLER', actualizado_por: null, anulado: false, equipos: null })
+      t.v_trabajos_progreso.push({ trabajo_id: 66, plan_id: null, estado: 'ABIERTO', nivel_detalle: 'CANTIDAD' }, { trabajo_id: 67, plan_id: null, estado: 'ABIERTO', nivel_detalle: 'CANTIDAD' })
+      t.trabajos.push({ id: 66, donde_se_hace: 'TALLER', tipo: 'REPARACION', centro_id: 7 }, { id: 67, donde_se_hace: 'TALLER', tipo: 'FAB', centro_id: null })
+      ;(t as Record<string, unknown[]>).centros = [{ id: 7, nombre: 'Centro ficticio 07', clientes: { id: 9001, nombre: 'Cliente ficticio 9001' } }]
+      montar({ tablas: t })
+      const rep = await screen.findByRole('article', { name: 'Trabajo 66' })
+      expect(rep).toHaveTextContent('Cliente ficticio 9001 · Centro ficticio 07 · Sin plan de mantenimiento')
+      const interno = screen.getByRole('article', { name: 'Trabajo 67' })
+      expect(interno).toHaveTextContent('Sin plan de mantenimiento')
+      expect(interno).not.toHaveTextContent('Cliente ficticio')
+      const u = userEvent.setup()
+      await u.type(screen.getByRole('searchbox', { name: 'Buscar en el taller' }), 'Centro ficticio 07')
+      expect(screen.getAllByRole('article').map((a) => a.getAttribute('aria-label'))).toEqual(['Trabajo 66'])
+      expect(valorCifra(/Equipos por terminar/)).toBe(7)
     })
 
     it('los trabajos salen plegados; pinchar en el trabajo despliega sus equipos y volver a pinchar los pliega; los botones del trabajo se ven plegado', async () => {
       montar()
       const t62 = await screen.findByRole('article', { name: 'Trabajo 62' })
-      expect(within(t62).queryByRole('listitem')).toBeNull()                                   // plegado: sin equipos
-      expect(within(t62).getByRole('link', { name: 'Entregar trabajo 62' })).toBeInTheDocument() // pero con su «Entregar»
+      expect(within(t62).queryByRole('listitem')).toBeNull()
+      expect(within(t62).getByRole('link', { name: 'Entregar trabajo 62' })).toBeInTheDocument()
       expect(t62).toHaveTextContent('3 por terminar')
       const u = userEvent.setup()
-      const cabecera = within(t62).getByRole('button', { name: /trabajo 62/ })
+      const cabecera = within(t62).getByRole('button', { name: /T-00062/ })
       expect(cabecera).toHaveAttribute('aria-expanded', 'false')
       await u.click(cabecera)
       expect(cabecera).toHaveAttribute('aria-expanded', 'true')
@@ -366,20 +402,22 @@ describe('Taller', () => {
       expect(within(t62).queryByRole('listitem')).toBeNull()
     })
 
-    it('Desplegar todo / Plegar todo y filtros Por terminar / Por entregar', async () => {
+    it('Desplegar todo / Plegar todo y las cifras como filtros (pulsar otra vez quita el filtro)', async () => {
       montar()
       const u = userEvent.setup()
       await u.click(await screen.findByRole('button', { name: 'Desplegar todo' }))
       expect(within(trabajo(61)).getAllByRole('listitem').length).toBeGreaterThan(0)
       await u.click(screen.getByRole('button', { name: 'Plegar todo' }))
       expect(within(trabajo(61)).queryByRole('listitem')).toBeNull()
-      expect(screen.getByRole('button', { name: 'Todos (3)' })).toHaveAttribute('aria-pressed', 'true')
-      await u.click(screen.getByRole('button', { name: 'Por terminar (2)' }))
-      expect(screen.getByRole('article', { name: 'Trabajo 61' })).toBeInTheDocument()
-      expect(screen.queryByRole('article', { name: 'Trabajo 63' })).toBeNull()
-      await u.click(screen.getByRole('button', { name: 'Por entregar (2)' }))
+      await u.click(cifra(/Listos para entregar/))
       expect(screen.queryByRole('article', { name: 'Trabajo 61' })).toBeNull()
       expect(screen.getByRole('article', { name: 'Trabajo 63' })).toBeInTheDocument()
+      await u.click(cifra(/Más de 10 días/))
+      expect(screen.getAllByRole('article').map((a) => a.getAttribute('aria-label'))).toEqual(['Trabajo 62'])
+      await u.click(cifra(/Más de 10 días/))
+      expect(screen.getAllByRole('article')).toHaveLength(3)
+      await u.click(cifra(/Sin identificar/))
+      expect(screen.getAllByRole('article').map((a) => a.getAttribute('aria-label'))).toEqual(['Trabajo 62'])
     })
 
     it('con una anotación sin enviar, el trabajo plegado lo avisa', async () => {
@@ -443,11 +481,13 @@ describe('Taller · trabajo sin plan (#403)', () => {
     for (const s of t.querySelectorAll('h2 span')) expect(s.textContent?.trim()).not.toBe('')  // ni un hueco donde iba el plan
   })
 
-  it('con plan, igual que antes: código del plan en el título, y cliente y centro debajo', async () => {
+  it('con plan: «T-xxxxx · Tipo» en el título, y debajo cliente y centro y el código del plan', async () => {
     montar({ tablas: conSinPlan() })
     const t = await screen.findByRole('article', { name: 'Trabajo 62' })
     expect(within(t).getByRole('heading', { level: 2 })).toHaveTextContent(/T-00062 · Mantenimiento$/)
-    expect(t).toHaveTextContent('9001-02-01 · Cliente ficticio 9001 · Centro ficticio 02')
+    // Repaso del móvil (21/12): cliente y centro en su línea y el plan en la siguiente (antes, todo en una).
+    expect(t.querySelector('.taller-lugar')).toHaveTextContent(/^Cliente ficticio 9001 · Centro ficticio 02$/)
+    expect(t.querySelector('.taller-plan')).toHaveTextContent(/^9001-02-01$/)
     expect(t).not.toHaveTextContent('Sin plan de mantenimiento')
   })
 
@@ -529,5 +569,114 @@ describe('Taller · móvil: lista agrupada por trabajo (16/12)', () => {
     const a = await screen.findByRole('article', { name: 'Trabajo 61' })
     expect(within(a).getByRole('button', { name: /T-00061/ })).toHaveAttribute('aria-expanded', 'true')
     expect(within(a).getAllByRole('listitem').length).toBeGreaterThan(0)
+  })
+})
+
+describe('Taller · «Terminar trabajo» de los tipos nuevos (P1-3 de #508)', () => {
+  beforeEach(() => { vi.stubGlobal('matchMedia', (q: string) => ({ matches: false, media: q, addEventListener() {}, removeEventListener() {} })); localStorage.clear() })
+  afterEach(() => { vi.unstubAllGlobals(); localStorage.clear() })
+
+  it('un trabajo de un tipo nuevo en el taller lleva el enlace al mismo formulario; mantenimiento y reparación no', async () => {
+    const tablas = tablasTaller()
+    tablas.trabajos.find((x) => x.id === 62)!.tipo = 'FAB'
+    montar({ tablas })
+    const t = await screen.findByRole('article', { name: 'Trabajo 62' })
+    expect(within(t).getByRole('link', { name: 'Terminar trabajo' })).toHaveAttribute('href', '/trabajos/62/cerrar')
+    expect(within(trabajo(61)).queryByRole('link', { name: 'Terminar trabajo' })).toBeNull()   // MANTENIMIENTO: se termina con sus equipos
+    expect(within(trabajo(63)).queryByRole('link', { name: 'Terminar trabajo' })).toBeNull()   // REPARACION
+  })
+
+  it('al verlo con cobertura queda guardada una copia para abrir el cierre sin red', async () => {
+    const tablas = tablasTaller()
+    tablas.trabajos.find((x) => x.id === 62)!.tipo = 'INT'
+    montar({ tablas })
+    await screen.findByRole('link', { name: 'Terminar trabajo' })
+    const k = Object.keys(localStorage).find((x) => x.startsWith('komto:cierre:') && x.endsWith(':62'))
+    expect(k).toBeTruthy()
+    expect(JSON.parse(localStorage.getItem(k!)!)).toMatchObject({ id: 62, tipo: 'INT', cliente: 'Cliente ficticio 9001', centro: 'Centro ficticio 02' })
+  })
+})
+
+// P1 del revisor sobre e1130e8 (#544): si la urgencia no se puede leer, se avisa; «Actualizar» la recupera (catálogo
+// incluido) sin reiniciar; y una relectura que falla conserva las marcas y avisa. Base sin la migración: como siempre.
+describe('#540 · urgencia en el taller cuando falla la lectura', () => {
+  const CATALOGO = [
+    { codigo: 'URGENTE', nombre: 'Urgente', orden: 1, admite_caducidad: true },
+    { codigo: 'ALTA', nombre: 'Alta', orden: 2, admite_caducidad: true },
+    { codigo: 'NORMAL', nombre: 'Normal', orden: 3, admite_caducidad: false },
+  ]
+  /** El 63 (el de menos días) es urgente: con la urgencia leída, va el primero y marcado. */
+  function tablasConUrgencia() {
+    const t = tablasTaller() as Record<string, Record<string, unknown>[]>
+    t.trabajos = t.trabajos.map((x) => ({ ...x, urgencia: x.id === 63 ? 'URGENTE' : 'NORMAL', urgencia_hasta: null }))
+    t.trabajo_urgencias = CATALOGO
+    return t
+  }
+  /** Sin red solo para lo de la urgencia (catálogo y columnas de urgencia de `trabajos`); el resto del taller se lee bien. */
+  function montarConCorte(caido: { catalogo: boolean; urgencias: boolean }) {
+    const m = montar({ tablas: tablasConUrgencia() })
+    const de = m.f.from as unknown as { getMockImplementation(): (t: string) => ReturnType<typeof consultaFalsa>; mockImplementation(fn: (t: string) => unknown): void }
+    const base = de.getMockImplementation()
+    de.mockImplementation((t: string) => {
+      if (t === 'trabajo_urgencias' && caido.catalogo) return consultaFalsa([], 'TypeError: Failed to fetch', 0)
+      const q = base(t)
+      if (t === 'trabajos' && caido.urgencias) {
+        const select = q.select
+        q.select = (c?: string) => (c?.includes('urgencia') ? consultaFalsa([], 'TypeError: Failed to fetch', 0) : select(c))
+      }
+      return q
+    })
+    return m
+  }
+  const orden = () => screen.getAllByRole('article').map((a) => a.getAttribute('aria-label'))
+  const SIN_COMPROBAR = /No se ha podido comprobar la urgencia de los trabajos/
+  const DESACTUALIZADA = /las marcas que ves pueden estar desactualizadas/
+
+  it('1 · falla la lectura inicial del catálogo: se ve el aviso (no se da a entender que nada es urgente)', async () => {
+    montarConCorte({ catalogo: true, urgencias: false })
+    await screen.findByRole('article', { name: 'Trabajo 63' })
+    expect(await screen.findByText(SIN_COMPROBAR)).toBeInTheDocument()
+    expect(screen.queryByText('Urgente')).toBeNull()
+  })
+
+  it('2 · vuelve la conexión y «Actualizar» trae otra vez el catálogo y las urgencias, sin reiniciar', async () => {
+    const caido = { catalogo: true, urgencias: false }
+    const { f } = montarConCorte(caido)
+    await screen.findByRole('article', { name: 'Trabajo 63' })
+    // La lectura del catálogo ya se intentó (y falló); no se espera al aviso, para que esta prueba mida solo la recuperación.
+    await waitFor(() => expect(f.from.mock.calls.some(([t]) => t === 'trabajo_urgencias')).toBe(true))
+    await new Promise((r) => setTimeout(r, 20))
+    expect(screen.queryByText('Urgente')).toBeNull()
+    caido.catalogo = false
+    await userEvent.click(screen.getByRole('button', { name: 'Actualizar' }))
+    expect(await within(await screen.findByRole('article', { name: 'Trabajo 63' })).findByText('Urgente')).toBeInTheDocument()
+    expect(screen.queryByText(SIN_COMPROBAR)).toBeNull()
+    expect(orden()[0]).toBe('Trabajo 63')
+  })
+
+  it('3 · con urgencias cargadas, falla una relectura: se avisa y las marcas se conservan', async () => {
+    const caido = { catalogo: false, urgencias: false }
+    montarConCorte(caido)
+    expect(await within(await screen.findByRole('article', { name: 'Trabajo 63' })).findByText('Urgente')).toBeInTheDocument()
+    expect(screen.queryByText(DESACTUALIZADA)).toBeNull()
+    caido.catalogo = true; caido.urgencias = true
+    await userEvent.click(screen.getByRole('button', { name: 'Actualizar' }))
+    expect(await screen.findByText(DESACTUALIZADA)).toBeInTheDocument()
+    expect(within(trabajo(63)).getByText('Urgente')).toBeInTheDocument()
+    expect(orden()[0]).toBe('Trabajo 63')
+  })
+
+  it('base sin la migración (tabla que no existe): sin marca y sin aviso, como antes', async () => {
+    const m = montar({ tablas: tablasTaller() })
+    const de = m.f.from as unknown as { getMockImplementation(): (t: string) => unknown; mockImplementation(fn: (t: string) => unknown): void }
+    const base = de.getMockImplementation()
+    de.mockImplementation((t: string) => (t === 'trabajo_urgencias'
+      ? consultaFalsa([], { code: 'PGRST205', message: "Could not find the table 'public.trabajo_urgencias' in the schema cache" }, 404) : base(t)))
+    await userEvent.click(await screen.findByRole('button', { name: 'Actualizar' }))
+    await screen.findByRole('article', { name: 'Trabajo 63' })
+    await new Promise((r) => setTimeout(r, 50))
+    expect(screen.queryByText(SIN_COMPROBAR)).toBeNull()
+    expect(screen.queryByText(DESACTUALIZADA)).toBeNull()
+    expect(screen.queryByText('Urgente')).toBeNull()
   })
 })

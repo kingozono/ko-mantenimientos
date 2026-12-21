@@ -22,7 +22,7 @@ import { sumarDias } from '../lib/fechas'
 import { TEXTO_SITUACION, resumenDetalle, TEXTO_NIVEL } from '../lib/recogida'
 import { cargarEntrega, guardarCopiaEntrega, leerCopiaEntrega, nombreFilaEntrega, textoResultado, type TrabajoEntrega } from '../lib/entrega'
 import { CODIGO_OTRA_CUENTA, rpcComoUsuario } from '../lib/cola/envio'
-import { TituloSeccion } from '../componentes/ui/Seccion'
+import { CabeceraTrabajo } from '../componentes/CabeceraTrabajo'
 import { Insignia, type TonoInsignia } from '../componentes/ui/Piezas'
 import { CasillaTodo, conMayus, estadoTodas, marcarTodas, pulsarConRango, sinSeleccionarTexto } from '../componentes/ui/Casillas'
 
@@ -216,13 +216,14 @@ function PantallaEntrega({ cliente, trabajoId, usuarioId, soloEntregar = false, 
     }, 'Resultado anotado. Se envía solo en cuanto haya cobertura.')
   }
 
+  // Regla 11.7: una sola acción destacada. Mientras haya equipos terminados por entregar, la principal es «Entregar»;
+  // registrar el resultado queda en segundo plano (mismo botón y misma operación, solo cambia su aspecto).
+  const entregaPorHacer = !!trabajo && !entregaEnCurso && terminadas.length > 0 && abierto
   return (
     <section className="entrega">
-      <div className="titulo-con-accion">
-        <TituloSeccion etiqueta="Entrega" titulo={`Trabajo ${trabajoId}`}
-          sub={trabajo ? <><span className="mono">{trabajo.plan_id}</span> · {trabajo.cliente}{trabajo.centro ? ` · ${trabajo.centro}` : ''}</> : undefined} />
-        <Link className="boton secundario" to="/anotaciones">Ver anotaciones</Link>
-      </div>
+      <CabeceraTrabajo etiqueta="Entrega" trabajoId={trabajoId} tipo={trabajo?.tipo}
+        cliente={trabajo?.cliente} centro={trabajo?.centro} planId={trabajo ? trabajo.plan_id : undefined}
+        accion={<Link className="cab-trabajo-enlace" to="/anotaciones">Ver anotaciones</Link>} />
       {estado.tipo === 'sin_datos' && (
         <p className="aviso-linea" role="status">
           {estado.sinRed ? 'Sin conexión no se pueden leer los equipos del trabajo.' : `No se han podido leer los equipos del trabajo (${estado.mensaje}).`}
@@ -351,7 +352,7 @@ function PantallaEntrega({ cliente, trabajoId, usuarioId, soloEntregar = false, 
                 <>
                   <p className="suave pequeno" data-testid="efecto-resultado">{t.linea}</p>
                   <div className="botones">
-                    <button type="submit" className="boton-grande" disabled={ocupado || !abierto || paradaCancelada || (sinCantidad && !completo)}>{t.boton}</button>
+                    <button type="submit" className={`boton-grande${entregaPorHacer ? ' secundario' : ''}`} disabled={ocupado || !abierto || paradaCancelada || (sinCantidad && !completo)}>{t.boton}</button>
                   </div>
                 </>
               )

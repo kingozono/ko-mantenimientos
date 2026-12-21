@@ -4,7 +4,7 @@ import { render, renderHook, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { clienteFalso } from '../pruebas/clienteFalso'
 import { EditarUrgencia, IconoUrgencia, MarcaUrgencia, claseUrgencia } from './Urgencia'
-import { compararUrgencia, hoyMadrid, useUrgenciaDe, leerNivelesUrgencia, leerUrgenciaDe, nivelNormal, tonoUrgencia, urgenciaVigente, type NivelUrgencia } from '../lib/urgencia'
+import { UrgenciaNoLeida, compararUrgencia, faltaEnLaBase, hoyMadrid, useUrgenciaDe, leerNivelesUrgencia, leerUrgenciaDe, nivelNormal, tonoUrgencia, urgenciaVigente, type NivelUrgencia } from '../lib/urgencia'
 
 const YO = '00000000-0000-4000-8000-000000000001'
 const CATALOGO: NivelUrgencia[] = [
@@ -42,6 +42,18 @@ describe('#540 · urgencia vigente', () => {
     // Filas sin la columna (base antigua): no se inventa ninguna urgencia.
     const g = clienteFalso({ sesionInicial: true, tablas: { trabajos: [{ id: 1, plan_id: '9001-01-01' }] } } as never)
     expect((await leerUrgenciaDe(g.cliente, [1]))?.size).toBe(0)
+  })
+})
+
+describe('#540 · P1 del revisor: falta la migración o falla la comunicación', () => {
+  it('solo la tabla o la columna que no existen cuentan como «sin esta parte»; lo demás es un error que se avisa', async () => {
+    expect(faltaEnLaBase({ code: 'PGRST205', message: 'Could not find the table' })).toBe(true)
+    expect(faltaEnLaBase({ code: '42703', message: 'column trabajos.urgencia does not exist' })).toBe(true)
+    expect(faltaEnLaBase({ message: 'TypeError: Failed to fetch' })).toBe(false)
+    expect(faltaEnLaBase({ code: '57014', message: 'canceling statement due to statement timeout' })).toBe(false)
+    const f = clienteFalso({ sesionInicial: true, sinRed: true } as never)
+    await expect(leerNivelesUrgencia(f.cliente)).rejects.toBeInstanceOf(UrgenciaNoLeida)
+    await expect(leerUrgenciaDe(f.cliente, [1])).rejects.toBeInstanceOf(UrgenciaNoLeida)
   })
 })
 

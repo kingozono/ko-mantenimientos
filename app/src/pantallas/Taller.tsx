@@ -9,15 +9,17 @@ import { IntervencionEquipo } from '../componentes/ConfiguracionEquipo'
 import { useCola } from '../lib/cola/ProveedorCola'
 import { TEXTO_ESTADO, type Anotacion, type Operacion } from '../lib/cola/tipos'
 import { haceDeTecnico, useSesion, type Rol } from '../lib/sesion'
+import { seCierraEnMovil } from '../lib/cerrarTipoNuevo'
+import { EnlaceTerminar } from '../componentes/EnlaceTerminar'
 import { hoyEnEspana } from '../lib/fechas'
 import { TEXTO_SITUACION } from '../lib/recogida'
-import { POR_HACER, cargarTaller, nombreFila, resumenTaller, type FilaTaller, type TrabajoTaller } from '../lib/taller'
+import { DIAS_AVISO_TALLER, POR_HACER, cargarTaller, diasAbierto, nombreFila, resumenTaller, sinIdentificar, type FilaTaller, type TrabajoTaller } from '../lib/taller'
 import { TEXTO_SIN_PLAN } from '../lib/vencimientos'
 import { TituloSeccion } from '../componentes/ui/Seccion'
-import { Cifras, Insignia, type TonoInsignia } from '../componentes/ui/Piezas'
+import { Insignia, type TonoInsignia } from '../componentes/ui/Piezas'
 import { usePc } from '../lib/pantalla'
 import { codigoTrabajo } from '../lib/trabajoCodigo'
-import { MarcaUrgencia, claseUrgencia } from '../componentes/Urgencia'
+import { AvisoUrgencia, MarcaUrgencia, claseUrgencia } from '../componentes/Urgencia'
 import { compararUrgencia, useUrgenciaDe } from '../lib/urgencia'
 import { codigoDeTipo, nombreTipo } from '../lib/tiposTrabajo'
 import { leerEquipos, type FilaEquipo } from '../lib/paneles'
@@ -113,13 +115,18 @@ function TallerTablero({ cliente, rol, params, setParams }: {
   )
 }
 
+type FiltroPc = 'todos' | 'por_terminar' | 'sin_identificar' | 'por_entregar' | 'viejos'
+
 function PantallaTaller({ cliente, usuarioId, vistas }: { cliente: SupabaseClient; usuarioId: string; vistas?: ReactNode }) {
   const { anotaciones } = useCola()
   const pc = usePc()
   const [estado, setEstado] = useState<Estado>({ tipo: 'cargando' })
   // PC: qué trabajos están desplegados (lo que el usuario ha elegido; sin elegir, plegados) y qué filtro hay.
   const [manual, setManual] = useState<Record<number, boolean>>({})
-  const [filtro, setFiltro] = useState<'todos' | 'por_terminar' | 'por_entregar'>('todos')
+  const [filtro, setFiltro] = useState<FiltroPc>('todos')
+  const [busca, setBusca] = useState('')
+  const [tecnicoPc, setTecnicoPc] = useState('')
+  const [tipoPc, setTipoPc] = useState('')
   // Móvil: filtro por tipo de trabajo (código de la base; '' = todos). Solo se ofrece si hay más de un tipo.
   const [filtroTipo, setFiltroTipo] = useState('')
   const anotacionesRef = useRef(anotaciones)
@@ -152,9 +159,9 @@ function PantallaTaller({ cliente, usuarioId, vistas }: { cliente: SupabaseClien
   const enCurso = (filaId: number) => anotaciones.find((a) => filaDe(a) === filaId
     && (a.estado === 'PENDIENTE' || (a.estado === 'REGISTRADA' && !reflejadas.has(a.clave))))
   const rechazada = (filaId: number) => anotaciones.find((a) => filaDe(a) === filaId && a.estado === 'RECHAZADA')
-  // #540: urgencia de cada trabajo; lo urgente va primero para saber qué terminar antes. Sin conexión o sin esta parte
-  // en la base de datos, el orden y el aspecto son los de siempre.
-  const urg = useUrgenciaDe(cliente, estado.tipo === 'ok' ? estado.trabajos.map((t) => t.trabajo_id) : [], estado.tipo === 'ok' ? estado.trabajos : null)
+  // #540: urgencia de cada trabajo; lo urgente va primero para saber qué terminar antes. Sin esta parte en la base de
+  // datos, el orden y el aspecto son los de siempre; si no se ha podido leer, se avisa (no se da a entender que nada es urgente).
+  const { marcas: urg, aviso: avisoUrg } = useUrgenciaDe(cliente, estado.tipo === 'ok' ? estado.trabajos.map((t) => t.trabajo_id) : [], estado.tipo === 'ok' ? estado.trabajos : null)
   const porUrgencia = <T extends { trabajo_id: number }>(l: T[]) => (urg ? [...l].sort((a, b) => compararUrgencia(urg.de(a.trabajo_id), urg.de(b.trabajo_id))) : l)
   const marca = (id: number) => (urg ? <MarcaUrgencia nivel={urg.de(id)} catalogo={urg.catalogo} /> : null)
   const conUrgencia = (id: number) => (urg ? claseUrgencia(urg.de(id), urg.catalogo) : '')
@@ -177,48 +184,99 @@ function PantallaTaller({ cliente, usuarioId, vistas }: { cliente: SupabaseClien
         </p>
       )}
       {estado.tipo === 'ok' && estado.trabajos.length === 0 && <p>No tienes trabajos con equipos en el taller.</p>}
+      {estado.tipo === 'ok' && <AvisoUrgencia aviso={avisoUrg} />}
       {estado.tipo === 'ok' && pc && estado.trabajos.length > 0 && (() => {
+        // Encargo 2 · entrega 1 (aprobado el 20/12): cuatro cifras que filtran, buscador, técnico y tipo; orden por urgencia
+        // y días abierto; cada trabajo con su avance, días y técnico, y sus equipos al desplegar.
         const r = resumenTaller(estado.trabajos)
-        const visibles = estado.trabajos.filter((t) => filtro === 'todos' || (filtro === 'por_terminar' ? t.porHacer > 0 : t.terminados > 0))
-        const cuenta = (f: typeof filtro) => estado.trabajos.filter((t) => f === 'todos' || (f === 'por_terminar' ? t.porHacer > 0 : t.terminados > 0)).length
+        const dias = (t: TrabajoTaller) => diasAbierto(t)
+        const pasa = (t: TrabajoTaller, f: FiltroPc) => f === 'todos' || (f === 'por_terminar' ? t.porHacer > 0
+          : f === 'sin_identificar' ? sinIdentificar(t) > 0 : f === 'por_entregar' ? t.terminados > 0 : (dias(t) ?? 0) > DIAS_AVISO_TALLER)
+        const q = busca.trim().toLowerCase()
+        const texto = (t: TrabajoTaller) => [codigoTrabajo(t.trabajo_id), String(t.trabajo_id), t.plan_id ?? '', t.cliente, t.centro,
+          ...t.filas.map((f) => `${f.modelo ?? ''} ${f.numero_serie ?? ''}`)].join(' ').toLowerCase()
+        const tecnicos = [...new Map(estado.trabajos.filter((t) => t.tecnico_id).map((t) => [t.tecnico_id!, t.tecnico ?? 'Técnico'])).entries()]
+        const tipos = [...new Set(estado.trabajos.map((t) => codigoDeTipo(t.tipo)).filter(Boolean))]
+        const visibles = estado.trabajos.filter((t) => pasa(t, filtro) && (!q || texto(t).includes(q))
+          && (!tecnicoPc || (tecnicoPc === 'SIN' ? !t.tecnico_id : t.tecnico_id === tecnicoPc))
+          && (!tipoPc || codigoDeTipo(t.tipo) === tipoPc))
+          .sort((a, b) => (dias(b) ?? -1) - (dias(a) ?? -1))
         const abierto = (t: TrabajoTaller) => manual[t.trabajo_id] ?? (estado.trabajos.length === 1 || sinAplicar(t, anotaciones).rechazadas > 0)
         const todosAbiertos = visibles.length > 0 && visibles.every(abierto)
+        const viejos = estado.trabajos.filter((t) => (dias(t) ?? 0) > DIAS_AVISO_TALLER).length
+        const cifra = (clave: FiltroPc, valor: number, txt: string, rojo = false) => (
+          <button type="button" className={`cifra-filtro${filtro === clave ? ' activa' : ''}${rojo && valor > 0 ? ' alerta' : ''}`} aria-pressed={filtro === clave}
+            onClick={() => setFiltro(filtro === clave ? 'todos' : clave)}>
+            <span className="valor">{valor}</span><span className="texto">{txt}</span>
+          </button>
+        )
         return (
           <>
-            <Cifras etiqueta="Resumen del taller" datos={[
-              { texto: 'Clientes', valor: r.clientes }, { texto: 'Centros', valor: r.centros },
-              { texto: 'Equipos en el taller', valor: r.enTaller }, { texto: 'Terminados', valor: r.terminados },
-              { texto: 'Por terminar', valor: r.porTerminar },
-              ...(r.deCamino > 0 ? [{ texto: 'De camino', valor: r.deCamino }] : []),
-            ]} />
-            {/* «Por terminar» incluye lo recogido que aún no ha llegado; «Equipos en el taller», no. Se aclara solo cuando difieren. */}
+            <div className="cifras-filtro" role="group" aria-label="Filtrar el taller">
+              {cifra('por_terminar', r.porTerminar, r.porTerminar === 1 ? 'Equipo por terminar' : 'Equipos por terminar')}
+              {cifra('sin_identificar', estado.trabajos.reduce((n, t) => n + sinIdentificar(t), 0), 'Sin identificar')}
+              {cifra('por_entregar', r.terminados, 'Listos para entregar')}
+              {cifra('viejos', viejos, `Más de ${DIAS_AVISO_TALLER} días`, true)}
+            </div>
             {r.deCamino > 0 && (
               <p className="suave pequeno ayuda-cifras">
-                {r.porTerminar === 1 ? 'Del equipo' : `De los ${r.porTerminar} equipos`} por terminar,
-                {' '}{r.deCamino === 1 ? '1 viene de camino y aún no está' : `${r.deCamino} vienen de camino y aún no están`} en el taller.
+                {r.deCamino === 1 ? '1 equipo por terminar viene de camino y aún no está' : `${r.deCamino} equipos por terminar vienen de camino y aún no están`} en el taller.
               </p>
             )}
-            <div className="segmentado taller-filtros" role="group" aria-label="Qué trabajos ver">
-              {([['todos', 'Todos'], ['por_terminar', 'Por terminar'], ['por_entregar', 'Por entregar']] as const).map(([clave, texto]) => (
-                <button key={clave} type="button" className={filtro === clave ? '' : 'secundario'} aria-pressed={filtro === clave}
-                        onClick={() => setFiltro(clave)}>{texto} ({cuenta(clave)})</button>
-              ))}
-              <span className="separador-acciones" aria-hidden="true" />
+            <div className="barra-taller">
+              <label className="campo buscar-taller"><span>Buscar en el taller</span>
+                <input type="search" value={busca} placeholder="Buscar cliente, equipo, serie o trabajo" onChange={(e) => setBusca(e.target.value)} />
+              </label>
+              {tecnicos.length > 0 && (
+                <label className="campo"><span>Técnico</span>
+                  <select value={tecnicoPc} onChange={(e) => setTecnicoPc(e.target.value)} aria-label="Técnico">
+                    <option value="">Todos</option>
+                    {tecnicos.map(([id, n]) => <option key={id} value={id}>{n}</option>)}
+                    {estado.trabajos.some((t) => !t.tecnico_id) && <option value="SIN">Sin técnico</option>}
+                  </select>
+                </label>
+              )}
+              {tipos.length > 1 && (
+                <label className="campo"><span>Tipo</span>
+                  <select value={tipoPc} onChange={(e) => setTipoPc(e.target.value)} aria-label="Tipo de trabajo">
+                    <option value="">Todos</option>
+                    {tipos.map((c) => <option key={c} value={c}>{nombreTipo(c)}</option>)}
+                  </select>
+                </label>
+              )}
               <button type="button" className="secundario" disabled={visibles.length === 0}
                       onClick={() => setManual((m) => ({ ...m, ...Object.fromEntries(visibles.map((t) => [t.trabajo_id, !todosAbiertos])) }))}>
                 {todosAbiertos ? 'Plegar todo' : 'Desplegar todo'}
               </button>
             </div>
-            {visibles.length === 0 && <p>No hay trabajos en este filtro.</p>}
+            <p className="suave pequeno" aria-live="polite">
+              {filtro !== 'todos' || q || tecnicoPc || tipoPc
+                ? <>{visibles.length} de {estado.trabajos.length} trabajos. <button type="button" className="enlace" onClick={() => { setFiltro('todos'); setBusca(''); setTecnicoPc(''); setTipoPc('') }}>Ver todos</button></>
+                : `${estado.trabajos.length} trabajos, ordenados por ${urg ? 'urgencia y ' : ''}días abiertos.`}
+            </p>
+            {visibles.length === 0 && <p>No hay trabajos con este filtro.</p>}
             {porUrgencia(visibles).map((t) => {
               const sa = sinAplicar(t, anotaciones)
               const abre = abierto(t)
+              const d = dias(t)
+              const tipo = t.tipo ? nombreTipo(t.tipo) : ''
+              const total = t.porHacer + t.terminados
               return (
                 <TrabajoPlegable key={t.trabajo_id} t={t} abre={abre} alAlternar={() => setManual((m) => ({ ...m, [t.trabajo_id]: !abre }))}
                   clase={`trabajo-taller-pc${conUrgencia(t.trabajo_id)}`} cliente={cliente} usuarioId={usuarioId} enCurso={enCurso} rechazada={rechazada}
-                  cabecera={<>{t.plan_id ? <span className="mono">{t.plan_id}</span> : <span className="suave">{TEXTO_SIN_PLAN}</span>} · trabajo {t.trabajo_id}</>}
-                  extra={<>{marca(t.trabajo_id)}{sa.pendientes + sa.rechazadas > 0
-                    ? <Insignia tono="aviso">{sa.rechazadas > 0 ? 'Hay una anotación sin aplicar' : sa.pendientes === 1 ? '1 anotación sin enviar' : `${sa.pendientes} anotaciones sin enviar`}</Insignia> : null}</>} />
+                  cabecera={<><span className="codigo-trabajo">{codigoTrabajo(t.trabajo_id)}</span>{tipo && <Insignia tono={t.tipo === 'MANTENIMIENTO' ? 'info' : 'neutra'}>{tipo}</Insignia>}{marca(t.trabajo_id)}</>}
+                  linea={<>{[t.cliente, t.centro].filter(Boolean).join(' · ') || TEXTO_SIN_PLAN}{t.plan_id ? <> · <span className="mono">{t.plan_id}</span></>
+                    : (t.cliente || t.centro) ? <> · <span className="suave">{TEXTO_SIN_PLAN}</span></> : null}</>}
+                  lateral={<div className="datos-trabajo-taller">
+                    <div className="avance" aria-label={`${t.terminados} de ${total} terminados`}>
+                      <span><strong>{t.terminados} de {total}</strong> terminados</span>
+                      <span className="barra"><span style={{ width: `${total ? Math.round((100 * t.terminados) / total) : 0}%` }} className={t.porHacer === 0 ? 'completa' : undefined} /></span>
+                    </div>
+                    <div className="dato"><span className="suave pequeno">Abierto hace</span><strong className={d != null && d > DIAS_AVISO_TALLER ? 'alerta' : undefined}>{d == null ? '—' : d === 1 ? '1 día' : `${d} días`}</strong></div>
+                    <div className="dato"><span className="suave pequeno">Técnico</span><span>{t.tecnico ?? (t.tecnico_id ? 'Técnico' : 'Sin técnico')}</span></div>
+                  </div>}
+                  extra={sa.pendientes + sa.rechazadas > 0
+                    ? <Insignia tono="aviso">{sa.rechazadas > 0 ? 'Hay una anotación sin aplicar' : sa.pendientes === 1 ? '1 anotación sin enviar' : `${sa.pendientes} anotaciones sin enviar`}</Insignia> : null} />
               )
             })}
           </>
@@ -247,9 +305,10 @@ function PantallaTaller({ cliente, usuarioId, vistas }: { cliente: SupabaseClien
               return (
                 <TrabajoPlegable key={t.trabajo_id} t={t} abre={abre} alAlternar={() => setManual((m) => ({ ...m, [t.trabajo_id]: !abre }))}
                   clase={`trabajo-taller-movil${conUrgencia(t.trabajo_id)}`} cliente={cliente} usuarioId={usuarioId} enCurso={enCurso} rechazada={rechazada}
-                  cabecera={<><span className="mono">{codigoTrabajo(t.trabajo_id)}</span>{tipo ? ` · ${tipo}` : ''}</>}
+                  cabecera={<span className="taller-titulo"><span className="mono">{codigoTrabajo(t.trabajo_id)}</span>{tipo ? ` · ${tipo}` : ''}</span>}
                   /* #403: un trabajo puede no tener plan; entonces se dice, y no se deja un hueco ni una línea vacía. */
-                  linea={<>{t.plan_id ? <span className="mono">{t.plan_id}</span> : <span>{TEXTO_SIN_PLAN}</span>}{t.cliente || t.centro ? ` · ${[t.cliente, t.centro].filter(Boolean).join(' · ')}` : ''}</>}
+                  linea={<>{t.cliente || t.centro ? <span className="taller-lugar">{[t.cliente, t.centro].filter(Boolean).join(' · ')}</span> : null}
+                    <span className="taller-plan">{t.plan_id ? <span className="mono">{t.plan_id}</span> : TEXTO_SIN_PLAN}</span></>}
                   extra={(() => { const sa = sinAplicar(t, anotaciones)
                     return <>{marca(t.trabajo_id)}{sa.pendientes + sa.rechazadas > 0
                       ? <Insignia tono="aviso">{sa.rechazadas > 0 ? 'Hay una anotación sin aplicar' : sa.pendientes === 1 ? '1 anotación sin enviar' : `${sa.pendientes} anotaciones sin enviar`}</Insignia> : null}</> })()} />
@@ -264,20 +323,28 @@ function PantallaTaller({ cliente, usuarioId, vistas }: { cliente: SupabaseClien
 
 /** Un trabajo del taller como acordeón: cabecera pulsable (chevron, aria-expanded), resumen y botones siempre a la vista,
  *  y los equipos solo desplegados. Lo usan el PC y el móvil. */
-function TrabajoPlegable({ t, abre, alAlternar, clase, cabecera, linea, extra, cliente, usuarioId, enCurso, rechazada }: {
-  t: TrabajoTaller; abre: boolean; alAlternar: () => void; clase: string; cabecera: ReactNode; linea?: ReactNode; extra: ReactNode
+function TrabajoPlegable({ t, abre, alAlternar, clase, cabecera, linea, lateral, extra, cliente, usuarioId, enCurso, rechazada }: {
+  t: TrabajoTaller; abre: boolean; alAlternar: () => void; clase: string; cabecera: ReactNode; linea?: ReactNode; lateral?: ReactNode; extra: ReactNode
   cliente: SupabaseClient; usuarioId: string; enCurso: (id: number) => Anotacion | undefined; rechazada: (id: number) => Anotacion | undefined
 }) {
   return (
     <article className={`bloque trabajo-taller ${clase}${abre ? ' abierto' : ''}`} aria-label={`Trabajo ${t.trabajo_id}`}>
-      <h2>
-        <button type="button" className="cabecera-trabajo" aria-expanded={abre} aria-controls={`equipos-trabajo-${t.trabajo_id}`} onClick={alAlternar}>
-          <span className="chevron" aria-hidden="true">{abre ? '▾' : '▸'}</span>
-          {cabecera}
-        </button>
-      </h2>
-      {linea ? <p className="suave">{linea}</p> : (t.cliente || t.centro) && <p className="suave">{t.cliente}{t.centro ? ` · ${t.centro}` : ''}</p>}
-      <ResumenYBotones t={t} extra={extra} />
+      <div className={lateral ? 'cabeza-trabajo-taller' : undefined}>
+        <div className="titulo-trabajo-taller">
+          <h2>
+            <button type="button" className="cabecera-trabajo" aria-expanded={abre} aria-controls={`equipos-trabajo-${t.trabajo_id}`} onClick={alAlternar}>
+              <span className="chevron" aria-hidden="true">{abre ? '▾' : '▸'}</span>
+              {cabecera}
+            </button>
+          </h2>
+          {linea ? <p className="suave">{linea}</p> : (t.cliente || t.centro) && <p className="suave">{t.cliente}{t.centro ? ` · ${t.centro}` : ''}</p>}
+        </div>
+        {lateral}
+      </div>
+      <ResumenYBotones t={t} extra={extra} movil={clase.includes('movil')} />
+      {clase.includes('movil') && seCierraEnMovil(t.tipo) && (
+        <p className="pequeno"><EnlaceTerminar usuarioId={usuarioId} trabajo={{ id: t.trabajo_id, tipo: t.tipo, cliente: t.cliente, centro: t.centro, plan_id: t.plan_id }} /></p>
+      )}
       {abre && (
         <ul className="filas-taller" id={`equipos-trabajo-${t.trabajo_id}`}>
           {t.filas.map((f) => (
@@ -292,7 +359,7 @@ function TrabajoPlegable({ t, abre, alAlternar, clase, cabecera, linea, extra, c
 
 /** Resumen del trabajo (por terminar / terminados / avisos) y sus botones (identificar, recibir, entregar): igual en
  *  PC y en el móvil. `extra`: avisos de la cola, solo en PC (donde el detalle puede estar plegado). */
-function ResumenYBotones({ t, extra = null }: { t: TrabajoTaller; extra?: ReactNode }) {
+function ResumenYBotones({ t, extra = null, movil = false }: { t: TrabajoTaller; extra?: ReactNode; movil?: boolean }) {
   return (
     <>
     <p className="resumen-taller">
@@ -321,7 +388,9 @@ function ResumenYBotones({ t, extra = null }: { t: TrabajoTaller; extra?: ReactN
                 aria-label={`Dar entrada en el taller trabajo ${t.trabajo_id}`}>Dar entrada en el taller…</Link>
         )}
         {t.terminados > 0 && (
-          <Link className="boton" to={`/trabajos/${t.trabajo_id}/entrega`}
+          // Móvil (regla 11.7): mientras queden equipos por terminar, lo destacado es «Terminado» en cada equipo; «Entregar»
+          // pasa a segundo plano. Con todo terminado, «Entregar» es la acción principal del trabajo. En PC, como siempre.
+          <Link className={`boton${movil && t.porHacer > 0 ? ' secundario' : ''}`} to={`/trabajos/${t.trabajo_id}/entrega`}
                 aria-label={`Entregar trabajo ${t.trabajo_id}`}>Entregar</Link>
         )}
       </div>
@@ -336,6 +405,8 @@ function sinAplicar(t: TrabajoTaller, anotaciones: Anotacion[]) {
   const suyas = anotaciones.filter((a) => { const id = filaDe(a); return id != null && ids.has(id) })
   return { pendientes: suyas.filter((a) => a.estado === 'PENDIENTE').length, rechazadas: suyas.filter((a) => a.estado === 'RECHAZADA').length }
 }
+
+const fechaCorta = (iso: string) => new Date(iso.length === 10 ? `${iso}T12:00:00` : iso).toLocaleDateString('es-ES', { day: '2-digit', month: '2-digit', timeZone: 'Europe/Madrid' })
 
 /** #349: ayuda fija (no es un estado de desconexión): estas dos cosas no van por la cola del móvil. */
 export const AYUDA_CONEXION = 'Guardar mediciones y anotar ajustes requiere conexión.'
@@ -468,7 +539,11 @@ function FilaTallerItem({ cliente, fila: f, trabajo: t, usuarioId, enCurso, rech
     <li className="fila-taller fila-taller-pc" aria-label={nombre}>
       <div className="fila-taller-cabeza">
         <strong className="nombre-equipo">{nombre}</strong>
-        <Insignia tono={TONO_SITUACION[f.situacion] ?? 'neutra'}>{TEXTO_SITUACION[f.situacion]}</Insignia>
+        <span className="estado-fila-taller">
+          <Insignia tono={TONO_SITUACION[f.situacion] ?? 'neutra'}>{TEXTO_SITUACION[f.situacion]}</Insignia>
+          {f.situacion === 'TERMINADO' && f.terminado_en ? <span className="suave pequeno">el {fechaCorta(f.terminado_en)}</span>
+            : f.actualizado_en ? <span className="suave pequeno">sin cambios desde el {fechaCorta(f.actualizado_en)}</span> : null}
+        </span>
       </div>
       {enCursoTexto}
       {!enCurso && rechazadaTexto}

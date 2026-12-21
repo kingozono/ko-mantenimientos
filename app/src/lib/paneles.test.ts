@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { desdeCuando, filtrarEquipos, filtrarTrabajos, leerEquipos, leerTrabajosAbiertos, leerTrabajosCerrados, ordenarEquipos, type FilaEquipo, type TrabajoAbierto } from './paneles'
+import { desdeCuando, diasParado, filtrarEquipos, filtrarTrabajos, leerEquipos, leerTrabajosAbiertos, leerTrabajosCerrados, ordenarEquipos, type FilaEquipo, type TrabajoAbierto } from './paneles'
 import { clienteFalso } from '../pruebas/clienteFalso'
 import { tablasPaneles } from '../pruebas/panelesFicticios'
 
@@ -159,5 +159,49 @@ describe('Trabajos cerrados (#E-12)', () => {
   it('la lista de abiertos sigue sin incluir los cerrados', async () => {
     const l = await leerTrabajosAbiertos(clienteFalso({ tablas: tablas() }).cliente)
     expect(l.map((x) => x.id)).toEqual([81, 82, 83])
+  })
+})
+
+describe('Trabajos (Encargo 2): más de 1000, centro propio y días parado', () => {
+  it('lee los abiertos enteros aunque pasen de 1000 (de página en página), con su avance', async () => {
+    const t = tablasPaneles()
+    for (let i = 0; i < 1205; i++) {
+      t.trabajos.push({ id: 2000 + i, plan_id: null, tipo: 'INT', estado: 'ABIERTO', donde_se_hace: 'TALLER', tecnico_id: null,
+        abierto_en: '2026-12-01T09:00:00Z', centro_id: null, planes: null, centros: null })
+      t.v_trabajos_progreso.push({ trabajo_id: 2000 + i, estado: 'ABIERTO', alcance_vigente: 1, pendientes: 1, pendientes_entrega: 0 })
+    }
+    const f = clienteFalso({ tablas: t })
+    const l = await leerTrabajosAbiertos(f.cliente)
+    expect(l).toHaveLength(1208)
+    expect(new Set(l.map((x) => x.id)).size).toBe(1208)
+    expect(l.find((x) => x.id === 3204)).toMatchObject({ alcance_vigente: 1, pendientes: 1, cliente: '', centro: '', centro_id: null })
+    // Los más antiguos primero, como siempre.
+    expect(l.slice(0, 3).map((x) => x.id)).toEqual([81, 82, 83])
+  })
+
+  it('un trabajo sin plan toma cliente y centro de su propio centro; uno con plan sigue con los suyos', async () => {
+    const t = tablasPaneles()
+    t.trabajos.push({ id: 96, plan_id: null, tipo: 'INC', estado: 'ABIERTO', donde_se_hace: 'CENTRO', tecnico_id: null, abierto_en: '2026-12-01T09:00:00Z',
+      centro_id: 4, planes: null, centros: { nombre: 'Centro ficticio 04', clientes: { nombre: 'Cliente ficticio 9002' } } })
+    const l = await leerTrabajosAbiertos(clienteFalso({ tablas: t }).cliente)
+    expect(l.find((x) => x.id === 96)).toMatchObject({ cliente: 'Cliente ficticio 9002', centro: 'Centro ficticio 04', centro_id: 4 })
+    expect(l.find((x) => x.id === 81)).toMatchObject({ cliente: 'Cliente ficticio 9001', centro: 'Centro ficticio 01' })
+  })
+
+  it('último movimiento: el cambio más reciente de sus equipos o, sin ninguno, la apertura', async () => {
+    const t = { ...tablasPaneles(), trabajo_equipos: [
+      { id: 1, trabajo_id: 81, cantidad: 1, situacion: 'EN_TALLER', anulado: false, actualizado_en: '2026-12-10T08:00:00Z' },
+      { id: 2, trabajo_id: 81, cantidad: 1, situacion: 'TERMINADO', anulado: false, actualizado_en: '2026-12-15T08:00:00Z' },
+    ] }
+    const l = await leerTrabajosAbiertos(clienteFalso({ tablas: t }).cliente)
+    expect(l.find((x) => x.id === 81)!.ultimo_movimiento).toBe('2026-12-15T08:00:00Z')
+    expect(l.find((x) => x.id === 82)!.ultimo_movimiento).toBe('2026-11-25T09:00:00Z')
+  })
+
+  it('diasParado cuenta días naturales de España; sin dato, null', () => {
+    const ahora = new Date('2026-12-20T23:30:00Z')   // ya 21/12 en España
+    expect(diasParado({ ultimo_movimiento: '2026-12-15T08:00:00Z' }, ahora)).toBe(6)
+    expect(diasParado({ ultimo_movimiento: '2026-12-20T23:10:00Z' }, ahora)).toBe(0)
+    expect(diasParado({}, ahora)).toBeNull()
   })
 })

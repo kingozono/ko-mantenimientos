@@ -98,3 +98,9 @@ export function EditarUrgencia({ cliente, usuarioId, trabajoId, catalogo, actual
     </form>
   )
 }
+
+/** Aviso de que la urgencia no se ha podido comprobar (o puede estar desactualizada). Sin aviso, no pinta nada. */
+export function AvisoUrgencia({ aviso }: { aviso: string | null }) {
+  if (!aviso) return null
+  return <p className="aviso-linea aviso-urgencia" role="status">{aviso}</p>
+}

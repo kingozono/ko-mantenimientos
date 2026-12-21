@@ -11,8 +11,8 @@ import { TituloSeccion } from '../componentes/ui/Seccion'
 import { fechaHora, nombreEvento } from '../lib/ficha'
 import { accionesFicha, cargarFichaTrabajo, idDeRuta, lineasEquiposTrabajo, type FichaTrabajo as Ficha } from '../lib/fichaTrabajo'
 import { esOficina, useSesion } from '../lib/sesion'
-import { EditarUrgencia, MarcaUrgencia } from '../componentes/Urgencia'
-import { leerUrgenciaDe, urgenciaVigente, useNivelesUrgencia, type UrgenciaTrabajo } from '../lib/urgencia'
+import { AvisoUrgencia, EditarUrgencia, MarcaUrgencia } from '../componentes/Urgencia'
+import { urgenciaVigente, useUrgenciaDe } from '../lib/urgencia'
 import { TerminarTrabajo } from '../componentes/TerminarTrabajo'
 import { seTerminaAqui } from '../lib/terminarTrabajo'
 import { codigoTrabajo } from '../lib/trabajoCodigo'
@@ -32,15 +32,10 @@ export function FichaTrabajo({ cliente }: { cliente: SupabaseClient }) {
   const [carga, setCarga] = useState<Carga>({ tipo: 'cargando' })
   /** Se vuelve a leer tras terminar el trabajo. */
   const [vez, setVez] = useState(0)
-  // #540: urgencia del trabajo. Sin esta parte en la base de datos, no sale nada.
-  const niveles = useNivelesUrgencia(cliente)
-  const [urgencia, setUrgencia] = useState<UrgenciaTrabajo | null>(null)
-  useEffect(() => {
-    if (id === null) return
-    let vivo = true
-    leerUrgenciaDe(cliente, [id]).then((m) => { if (vivo) setUrgencia(m?.get(id) ?? null) }).catch(() => undefined)
-    return () => { vivo = false }
-  }, [cliente, id, vez])
+  // #540: urgencia del trabajo. Sin esta parte en la base de datos, no sale nada; si no se ha podido leer, se avisa.
+  const { marcas: urg, aviso: avisoUrg } = useUrgenciaDe(cliente, id === null ? [] : [id], vez)
+  const niveles = urg?.catalogo ?? null
+  const urgencia = id === null ? null : urg?.guardada(id) ?? null
   useEffect(() => {
     if (id === null) { setCarga({ tipo: 'no' }); return }
     let vivo = true
@@ -73,6 +68,7 @@ export function FichaTrabajo({ cliente }: { cliente: SupabaseClient }) {
         {abierto && !t.tecnico && <Insignia tono="aviso">Sin técnico</Insignia>}
         {abierto && urgencia && niveles && <MarcaUrgencia nivel={urgenciaVigente(urgencia, niveles)} catalogo={niveles} hasta={urgencia.urgencia_hasta} conNormal />}
       </div>
+      {abierto && <AvisoUrgencia aviso={avisoUrg} />}
       {abierto && urgencia && niveles && sesion.tipo === 'dentro' && esOficina(sesion.perfil.rol) && (
         <EditarUrgencia key={`${urgencia.urgencia}-${urgencia.urgencia_hasta}`} cliente={cliente} usuarioId={sesion.perfil.id} trabajoId={t.id} catalogo={niveles} actual={urgencia}
           alGuardar={() => setVez((n) => n + 1)} />

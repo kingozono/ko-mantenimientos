@@ -17,7 +17,7 @@
 --
 -- No cambia nada de lo que ya existe: los trabajos actuales quedan en Normal y ninguna función ni vista existente se toca.
 -- Integrar NO aplica nada: aplicarla en producción requiere el «aprobado» expreso de administración y la copia del día.
--- Vuelta atrás: supabase/vueltas/vuelta_20261220200000_urgencia_trabajos.sql.
+-- Vuelta atrás: supabase/vueltas/vuelta_20261221100000_urgencia_trabajos.sql.
 
 -- ---------------------------------------------------------------------------
 -- 1. Catálogo de urgencias

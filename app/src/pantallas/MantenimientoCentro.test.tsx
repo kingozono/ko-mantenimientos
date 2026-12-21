@@ -206,3 +206,15 @@ describe('Mantenimiento en el centro · parada cancelada por la oficina (F1c)', 
     expect(screen.queryByText(/La oficina ha cancelado esta parada/)).toBeNull()
   })
 })
+
+describe('Mantenimiento en el centro · aspecto (repaso del móvil, 21/12/2026)', () => {
+  it('cabecera «T-xxxxx · Mantenimiento»; con «Todo hecho» a la vista, ese es el destacado y el resultado queda en segundo plano', async () => {
+    montar(71)
+    expect(await screen.findByRole('heading', { level: 1, name: 'T-00071 · Mantenimiento' })).toBeInTheDocument()
+    expect(screen.getByText('Cliente ficticio 9001 · Centro ficticio 01')).toBeInTheDocument()
+    expect(await screen.findByRole('button', { name: 'Todo hecho (2)' })).not.toHaveClass('secundario')
+    expect(screen.getByRole('button', { name: 'Anotar servicio parcial' })).toHaveClass('secundario')
+    await userEvent.click(screen.getByRole('button', { name: 'Todo hecho (2)' }))
+    expect(await screen.findByRole('button', { name: 'Mantenimiento hecho' })).not.toHaveClass('secundario')
+  })
+})

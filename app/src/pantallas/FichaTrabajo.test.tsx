@@ -213,7 +213,7 @@ describe('Ficha del trabajo', () => {
     montar('/trabajos/11')
     await screen.findByRole('heading', { level: 1, name: 'T-00011' })
     await userEvent.click(screen.getByRole('link', { name: '← Trabajos abiertos' }))
-    expect(await screen.findByRole('heading', { name: 'Trabajos abiertos' })).toBeInTheDocument()
+    expect(await screen.findByRole('heading', { level: 1, name: 'Trabajos' })).toBeInTheDocument()
   })
 
   it('ausencia de escrituras: solo lecturas; las tablas no cambian y no se llama a ninguna función', async () => {

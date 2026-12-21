@@ -5,7 +5,7 @@ import type { SupabaseClient } from '@supabase/supabase-js'
 import { ClaveGuardado, GuardadoPendiente, esRechazoDefinitivo, textoError } from '../lib/escritura'
 import { hoyEnEspana } from '../lib/fechas'
 import {
-  equiposDeBajaEnDes, equiposDelCentro, faltaFuncion, huellaTerminar, terminarTrabajo, validarTerminar, type CodigoTerminar, type DatosTerminar, type RetiradoDeBaja,
+  desTodosResueltos, equiposDeBajaEnDes, equiposDelCentro, faltaFuncion, huellaTerminar, terminarTrabajo, validarTerminar, type CodigoTerminar, type DatosTerminar, type DesLeida,
 } from '../lib/terminarTrabajo'
 
 const VACIO: DatosTerminar = { nota: '', resuelto: '', conCargo: '', fecha: '', fechaEnvio: '', resultado: '', equipos: [], nuevos: [] }
@@ -29,12 +29,12 @@ export function TerminarTrabajo({ cliente, usuarioId, trabajoId, tipo, centroId,
   const [noDisponible, setNoDisponible] = useState(false)
   const [delCentro, setDelCentro] = useState<{ id: number; texto: string }[] | null | 'error'>(null)
   // DES: 'cargando' hasta leer los equipos del trabajo; 'error' si no se pueden leer (no se termina a ciegas).
-  const [estadoDes, setEstadoDes] = useState<{ deBaja: RetiradoDeBaja[]; activos: number; activosDelTrabajo: { id: number; texto: string }[] } | 'cargando' | 'error'>('cargando')
+  const [estadoDes, setEstadoDes] = useState<DesLeida | 'cargando' | 'error'>('cargando')
   const [intentoDes, setIntentoDes] = useState(0)
   const deBaja = typeof estadoDes === 'object' ? estadoDes : null
   const cambiar = (p: Partial<DatosTerminar>) => setD((x) => ({ ...x, ...p }))
   // Baja de equipos (21/12): en una DES, los equipos ya dados de baja con motivo cuentan como retirados.
-  const desTodosDeBaja = tipo === 'DES' && !!deBaja && deBaja.deBaja.length > 0 && deBaja.activos === 0
+  const desTodosDeBaja = tipo === 'DES' && desTodosResueltos(deBaja)
   // Decisión de administración (21/12 22:30): una DES se puede terminar retirando solo una parte. Los equipos del trabajo que
   // no se marcan se quedan activos en el centro, y la pantalla lo dice antes de terminar.
   const seQuedan = tipo === 'DES' && deBaja && d.equipos.length > 0 ? deBaja.activosDelTrabajo.filter((e) => !d.equipos.includes(e.id)) : []
@@ -122,6 +122,12 @@ export function TerminarTrabajo({ cliente, usuarioId, trabajoId, tipo, centroId,
                 <p className="pequeno">Ya dados de baja (cuentan como retirados, no hay que marcarlos):</p>
                 <ul>{deBaja.deBaja.map((e) => <li key={e.id}>{e.texto} · <span className="suave">{e.motivo}</span></li>)}</ul>
                 {desTodosDeBaja && <p className="aviso-linea" role="status">Todos los equipos de esta desinstalación ya están dados de baja: puedes terminarla sin marcar ninguno.</p>}
+              </div>
+            )}
+            {deBaja && deBaja.sinMotivo.length > 0 && (
+              <div className="aviso-linea" role="status" data-testid="des-sin-motivo">
+                <p>De baja <strong>sin motivo</strong> (no cuentan como retirados; para terminar sin marcar, administración tiene que registrar su motivo):</p>
+                <ul>{deBaja.sinMotivo.map((e) => <li key={e.id}>{e.texto}</li>)}</ul>
               </div>
             )}
             {centroId == null ? <p className="suave pequeno">El trabajo no tiene centro: no hay equipos que retirar.</p>

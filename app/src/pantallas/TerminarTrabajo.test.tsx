@@ -193,7 +193,26 @@ describe('Terminar los tipos nuevos · ficha', () => {
   it('DES en una base sin la migración de la baja (sin baja_motivo): lee los equipos igual, sin «de baja con motivo»', async () => {
     const f = clienteFalso({ sinColumna: { tabla: 'trabajo_equipos', columna: 'baja_motivo' }, tablas: { trabajo_equipos: [
       { id: 1, trabajo_id: 95, equipo_id: 21, anulado: false, equipos: { id: 21, modelo: 'Modelo ficticio', numero_serie: 'FIC-21', activo: true } }] } })
-    expect(await equiposDeBajaEnDes(f.cliente, 95)).toEqual({ deBaja: [], activos: 1, activosDelTrabajo: [{ id: 21, texto: 'Modelo ficticio · nº FIC-21' }] })
+    expect(await equiposDeBajaEnDes(f.cliente, 95)).toEqual({ deBaja: [], sinMotivo: [], activos: 1, activosDelTrabajo: [{ id: 21, texto: 'Modelo ficticio · nº FIC-21' }] })
+  })
+
+  it('P2 del dictamen sobre 9292904: con equipos de baja con motivo y otro de baja SIN motivo, no dice que todo está resuelto', async () => {
+    const t = tablas('DES')
+    ;(t.trabajos[0] as Record<string, unknown>).planes = { centros: { id: 3, nombre: 'Centro ficticio 03', clientes: { nombre: 'Cliente ficticio 9001' } } }
+    ;(t as Record<string, unknown>).trabajo_equipos = [
+      { id: 505, trabajo_id: 95, equipo_id: 24, anulado: false, situacion: 'EN_CLIENTE',
+        equipos: { id: 24, modelo: 'Modelo ficticio', numero_serie: 'FIC-24', activo: false, baja_motivo: 'RECICLAJE' } },
+      { id: 506, trabajo_id: 95, equipo_id: 25, anulado: false, situacion: 'EN_CLIENTE',
+        equipos: { id: 25, modelo: 'Modelo ficticio', numero_serie: 'FIC-25', activo: false, baja_motivo: null } }]
+    const f = clienteFalso({ sesionInicial: true, tablas: t, rpc: (async (fn: string) => (fn === 'fn_trabajo_terminar' ? ok(95) : ok(null))) as never,
+      perfil: { nombre: 'Persona ficticia', rol: 'oficina', activo: true } })
+    render(<MemoryRouter initialEntries={['/trabajos/95']}><App config={configOk} cliente={f.cliente} almacen={new AlmacenMemoria()} /></MemoryRouter>)
+    const form = await screen.findByRole('form', { name: 'Terminar la desinstalación' })
+    expect(await within(form).findByTestId('des-sin-motivo')).toHaveTextContent('FIC-25')
+    expect(within(form).queryByText(/puedes terminarla sin marcar ninguno/)).toBeNull()
+    await userEvent.click(within(form).getByRole('button', { name: 'Terminar' }))
+    expect(await within(form).findByRole('alert')).toHaveTextContent('Marca los equipos retirados.')
+    expect(llamadas(f)).toHaveLength(0)
   })
 
   it('DES con la lista del trabajo cargando: no se envía el cierre', async () => {

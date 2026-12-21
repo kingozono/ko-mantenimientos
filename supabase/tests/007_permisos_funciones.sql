@@ -35,6 +35,8 @@ insert into internas values ('fn_transporte_rol'), ('fn_transporte_misma_peticio
 insert into internas values ('fn_trabajo_equipos_origen_marcar'), ('fn_trabajo_equipos_origen_poner');
 -- Tipos de trabajo (BD-13): disparador de las reglas por tipo (plan y centro); no se ejecuta a mano.
 insert into internas values ('fn_trabajo_reglas_tipo');
+-- #541: disparador que impide cambiar o borrar un fichaje.
+insert into internas values ('fn_fichajes_inalterables');
 -- #545: comprobación común de una fila de artículo; la llaman el importador y el alta a mano.
 insert into internas values ('fn_articulo_fila');
 

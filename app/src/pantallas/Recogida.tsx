@@ -237,6 +237,8 @@ function PantallaRecogida({ cliente, trabajoId, usuarioId, soloRecibir = false }
   // #310 (postura B): si se llega desde una parada de la ruta, la operación dice desde qué visita se hizo, y la
   // base de datos enlaza exactamente esa (con dos citas del mismo plan, protege la registrada y deja la otra libre).
   const conParada = paradaId ? { parada_id: paradaId } : {}
+  // 21/12: sin parada de la ruta y con equipos que pueden entrar en el taller → han llegado solos (ver el bloque «Recogida»).
+  const llegaSinRecogida = !paradaId && trabajo != null && trabajo.filas.some((f) => seOfreceRecibir(trabajo, f))
   // P0-04 (auditoría 13/12, #358): la recogida dice qué filas vio el técnico en el cliente (y con qué cantidad). El
   // servidor recoge solo esas; si al llegar ya no coinciden (ampliación, reducción, división), queda para la oficina.
   // Sin datos del trabajo (sin cobertura y sin copia) va como antes, sin selección.
@@ -517,7 +519,7 @@ function PantallaRecogida({ cliente, trabajoId, usuarioId, soloRecibir = false }
                 </>
               )}
               <div className="botones">
-                <button type="submit" className="boton-grande secundario" disabled={ocupado}>Añadir un equipo a la recogida</button>
+                <button type="submit" className="boton-grande secundario" disabled={ocupado}>Identificar y dar de alta este equipo</button>
               </div>
             </form>
           </>
@@ -562,8 +564,18 @@ function PantallaRecogida({ cliente, trabajoId, usuarioId, soloRecibir = false }
         ) : trabajo && yaRecogido(trabajo) ? (
           <p>Ya está recogido.</p>
         ) : (
-          <button className="boton-grande" disabled={ocupado || paradaCancelada || (trabajo != null && trabajo.estado !== 'ABIERTO')}
-                  onClick={() => { if (trabajo && firmaDisponible) { fijarFoto(); setFirmando(true) } else void recoger() }}>Registrar recogida</button>
+          <>
+            {/* 21/12: sin venir de una parada de la ruta y con equipos que pueden entrar en el taller, lo normal es que hayan
+                llegado solos (mensajería, el cliente, el técnico): la acción es «Dar entrada en el taller», no una recogida. */}
+            {llegaSinRecogida && (
+              <p className="suave pequeno" role="note">
+                «Registrar recogida» es solo cuando alguien de la empresa recoge los equipos en el cliente. Si han llegado por
+                mensajería o los ha traído el cliente, usa «Dar entrada en el taller» en cada equipo, arriba.
+              </p>
+            )}
+            <button className={`boton-grande${llegaSinRecogida ? ' secundario' : ''}`} disabled={ocupado || paradaCancelada || (trabajo != null && trabajo.estado !== 'ABIERTO')}
+                    onClick={() => { if (trabajo && firmaDisponible) { fijarFoto(); setFirmando(true) } else void recoger() }}>Registrar recogida</button>
+          </>
         )}
       </div>
       <RecuperarJustificante trabajoId={trabajoId} />

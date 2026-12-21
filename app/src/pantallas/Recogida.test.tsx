@@ -75,6 +75,21 @@ describe('Recogida', () => {
     expect(screen.queryByText(/La oficina ha cancelado esta parada/)).toBeNull()
   })
 
+  it('21/12: sin parada de la ruta, con equipos por entrar en el taller, «Registrar recogida» pasa a secundario y explica cuándo se usa', async () => {
+    montar(52)
+    await screen.findByText('3 equipos previstos, 3 sin identificar')
+    expect(screen.getByRole('button', { name: 'Registrar recogida' })).toHaveClass('secundario')
+    expect(screen.getByRole('note')).toHaveTextContent(/si han llegado por\s+mensajería o los ha traído el cliente, usa «Dar entrada en el taller»/i)
+    expect(screen.getByRole('button', { name: 'Identificar y dar de alta este equipo' })).toBeInTheDocument()
+  })
+
+  it('21/12: desde una parada de la ruta, «Registrar recogida» sigue siendo la acción principal, sin la nota', async () => {
+    montar(52, { query: '?parada=77', tablas: { ...tablasRecogida(), paradas: [{ id: 77, cancelada_en: null }] } })
+    await screen.findByText('3 equipos previstos, 3 sin identificar')
+    expect(screen.getByRole('button', { name: 'Registrar recogida' })).not.toHaveClass('secundario')
+    expect(screen.queryByRole('note')).toBeNull()
+  })
+
   it('#310: entrando desde una parada de la ruta, la recogida dice desde qué visita se hizo (parada_id)', async () => {
     const { almacen } = montar(52, { query: '?parada=77' })
     expect(await screen.findByText('3 equipos previstos, 3 sin identificar')).toBeInTheDocument()
@@ -113,12 +128,12 @@ describe('Recogida', () => {
     const { almacen } = montar(53)
     const form = await screen.findByRole('form', { name: 'Identificar equipo' })
     await userEvent.type(within(form).getByLabelText('Modelo'), 'Generador ficticio C')
-    await userEvent.click(within(form).getByRole('button', { name: 'Añadir un equipo a la recogida' }))
+    await userEvent.click(within(form).getByRole('button', { name: 'Identificar y dar de alta este equipo' }))
     expect(await screen.findByText('Equipo anotado.')).toBeInTheDocument()
 
     // Sin salir de la pantalla, solo el número de serie del siguiente: falta el modelo.
     await userEvent.type(within(form).getByLabelText('Número de serie'), 'FIC-0077')
-    await userEvent.click(within(form).getByRole('button', { name: 'Añadir un equipo a la recogida' }))
+    await userEvent.click(within(form).getByRole('button', { name: 'Identificar y dar de alta este equipo' }))
     expect(await screen.findByRole('alert')).toHaveTextContent(/Escribe el modelo del equipo/)
     expect(screen.queryByText('Equipo anotado.')).toBeNull()
     expect((await ops(almacen)).filter((a) => a.operacion === 'trabajo_identificar')).toHaveLength(1)
@@ -128,7 +143,7 @@ describe('Recogida', () => {
     const { almacen } = montar(53)
     const form = await screen.findByRole('form', { name: 'Identificar equipo' })
     await userEvent.type(within(form).getByLabelText('Número de serie'), 'FIC-0042')
-    const boton = within(form).getByRole('button', { name: 'Añadir un equipo a la recogida' })
+    const boton = within(form).getByRole('button', { name: 'Identificar y dar de alta este equipo' })
     expect(boton).toBeEnabled()
     await userEvent.click(boton)
     expect(await screen.findByText(/Escribe el modelo del equipo/)).toBeInTheDocument()
@@ -136,7 +151,7 @@ describe('Recogida', () => {
     // Lo escrito no se pierde: se completa el modelo y entonces sí se anota.
     expect(within(form).getByLabelText('Número de serie')).toHaveValue('FIC-0042')
     await userEvent.type(within(form).getByLabelText('Modelo'), 'Generador ficticio C')
-    await userEvent.click(within(form).getByRole('button', { name: 'Añadir un equipo a la recogida' }))
+    await userEvent.click(within(form).getByRole('button', { name: 'Identificar y dar de alta este equipo' }))
     await waitFor(async () => expect((await ops(almacen)).filter((a) => a.operacion === 'trabajo_identificar')).toHaveLength(1))
   })
 
@@ -146,7 +161,7 @@ describe('Recogida', () => {
     expect(screen.getByText(/Generador ficticio B · nº FIC-0003/)).toBeInTheDocument()
     const form = screen.getByRole('form', { name: 'Identificar equipo' })
     expect(screen.getByText('Quedan 2 sin identificar. El número de serie es opcional.')).toBeInTheDocument()
-    const boton = within(form).getByRole('button', { name: 'Añadir un equipo a la recogida' })
+    const boton = within(form).getByRole('button', { name: 'Identificar y dar de alta este equipo' })
     // #F-18: el botón ya no se apaga en silencio. Se puede pulsar, dice qué falta y no anota nada.
     await userEvent.click(boton)
     expect(await screen.findByText(/Escribe el modelo del equipo/)).toBeInTheDocument()
@@ -157,7 +172,7 @@ describe('Recogida', () => {
     await userEvent.click(boton)
     expect(await screen.findByText('Quedan 1 sin identificar. El número de serie es opcional.')).toBeInTheDocument()
     await userEvent.type(within(form).getByLabelText('Modelo'), 'Generador ficticio D')
-    await userEvent.click(within(form).getByRole('button', { name: 'Añadir un equipo a la recogida' }))
+    await userEvent.click(within(form).getByRole('button', { name: 'Identificar y dar de alta este equipo' }))
     expect(await screen.findByText('No quedan equipos sin identificar en este trabajo.')).toBeInTheDocument()
 
     const ids = (await ops(almacen)).filter((a) => a.operacion === 'trabajo_identificar')
@@ -180,11 +195,11 @@ describe('Recogida', () => {
     const form = await screen.findByRole('form', { name: 'Identificar equipo' })
     await userEvent.type(within(form).getByLabelText('Modelo'), 'Modelo ficticio')
     // #F-18: sin elegir bloque se puede pulsar, pero la pantalla lo dice y no anota nada.
-    await userEvent.click(within(form).getByRole('button', { name: 'Añadir un equipo a la recogida' }))
+    await userEvent.click(within(form).getByRole('button', { name: 'Identificar y dar de alta este equipo' }))
     expect(await screen.findByText(/Elige primero cuáles estás identificando/)).toBeInTheDocument()
     expect((await almacen.todas()).filter((a) => a.operacion === 'trabajo_identificar')).toHaveLength(0)
     await userEvent.click(screen.getByRole('radio', { name: /1 equipo · en el taller/ }))
-    await userEvent.click(within(form).getByRole('button', { name: 'Añadir un equipo a la recogida' }))
+    await userEvent.click(within(form).getByRole('button', { name: 'Identificar y dar de alta este equipo' }))
     await waitFor(async () => expect((await almacen.todas()).filter((a) => a.operacion === 'trabajo_identificar')).toHaveLength(1))
     const [a] = (await almacen.todas()).filter((x) => x.operacion === 'trabajo_identificar')
     // Corrección defensiva: con la fila va lo que se ve de ella; si en el servidor ya no está así, no se identifica.
@@ -203,12 +218,12 @@ describe('Recogida', () => {
     const form = await screen.findByRole('form', { name: 'Identificar equipo' })
     await userEvent.click(screen.getByRole('radio', { name: /1 equipo · en el cliente/ }))
     await userEvent.type(within(form).getByLabelText('Modelo'), 'Modelo ficticio')
-    await userEvent.click(within(form).getByRole('button', { name: 'Añadir un equipo a la recogida' }))
+    await userEvent.click(within(form).getByRole('button', { name: 'Identificar y dar de alta este equipo' }))
     await waitFor(async () => expect((await almacen.todas()).filter((a) => a.operacion === 'trabajo_identificar')).toHaveLength(1))
     // Queda un solo bloque posible: ya no se pregunta y se usa ese.
     await waitFor(() => expect(screen.queryByRole('radio', { name: /en el cliente/ })).toBeNull())
     await userEvent.type(within(form).getByLabelText('Modelo'), 'Modelo ficticio')
-    await userEvent.click(within(form).getByRole('button', { name: 'Añadir un equipo a la recogida' }))
+    await userEvent.click(within(form).getByRole('button', { name: 'Identificar y dar de alta este equipo' }))
     await waitFor(async () => expect((await almacen.todas()).filter((a) => a.operacion === 'trabajo_identificar')).toHaveLength(2))
     const vistas = (await almacen.todas()).filter((a) => a.operacion === 'trabajo_identificar')
       .map((a) => [a.args.trabajo_equipo_id, a.args.situacion, a.args.cantidad])
@@ -345,7 +360,7 @@ describe('Recogida', () => {
     render(<MemoryRouter initialEntries={['/trabajos/52/recogida']}><App config={configOk} cliente={f.cliente} almacen={almacen} /></MemoryRouter>)
     const form = await screen.findByRole('form', { name: 'Identificar equipo' })
     await userEvent.type(within(form).getByLabelText('Modelo'), 'Generador ficticio E')
-    await userEvent.click(within(form).getByRole('button', { name: 'Añadir un equipo a la recogida' }))
+    await userEvent.click(within(form).getByRole('button', { name: 'Identificar y dar de alta este equipo' }))
     expect(await screen.findByText('Quedan 2 sin identificar. El número de serie es opcional.')).toBeInTheDocument()
     const lecturas = () => f.from.mock.calls.filter(([t]) => t === 'v_trabajos_progreso').length
     const antes = lecturas()
@@ -401,7 +416,7 @@ describe('Recogida', () => {
     render(<MemoryRouter initialEntries={['/trabajos/52/recogida']}><App config={configOk} cliente={f.cliente} almacen={almacen} /></MemoryRouter>)
     const form = await screen.findByRole('form', { name: 'Identificar equipo' })
     await userEvent.type(within(form).getByLabelText('Modelo'), 'Generador ficticio F')
-    await userEvent.click(within(form).getByRole('button', { name: 'Añadir un equipo a la recogida' }))
+    await userEvent.click(within(form).getByRole('button', { name: 'Identificar y dar de alta este equipo' }))
     await waitFor(async () => expect((await ops(almacen))[0].estado).toBe('REGISTRADA'))
     expect(await screen.findByText('No quedan equipos sin identificar en este trabajo.')).toBeInTheDocument()
     expect(screen.queryByRole('form', { name: 'Identificar equipo' })).toBeNull()
@@ -432,11 +447,11 @@ describe('Recogida', () => {
     expect(within(form).getByLabelText('Modelo')).toHaveValue('')
     expect(within(form).getByLabelText('Número de serie')).toHaveValue('')
     // #F-18: con el formulario vacío el botón se puede pulsar; dice qué falta y no anota nada.
-    await userEvent.click(within(form).getByRole('button', { name: 'Añadir un equipo a la recogida' }))
+    await userEvent.click(within(form).getByRole('button', { name: 'Identificar y dar de alta este equipo' }))
     expect(await screen.findByText(/Escribe el modelo del equipo/)).toBeInTheDocument()
 
     await userEvent.type(within(form).getByLabelText('Modelo'), 'Modelo ficticio del B')
-    await userEvent.click(within(form).getByRole('button', { name: 'Añadir un equipo a la recogida' }))
+    await userEvent.click(within(form).getByRole('button', { name: 'Identificar y dar de alta este equipo' }))
     await waitFor(async () => expect(await ops(almacen)).toHaveLength(1))
     const [a] = await ops(almacen)
     expect(a.args).toEqual({ trabajo_id: 52, modelo: 'Modelo ficticio del B', numero_serie: null, trabajo_equipo_id: 3, situacion: 'EN_CLIENTE', cantidad: 3 })
@@ -605,7 +620,7 @@ describe('identificar sin duplicar: equipos conocidos y catálogo de modelos (#1
     await userEvent.type(within(form).getByLabelText('Modelo'), 'generador ficticio a')
     await userEvent.type(within(form).getByLabelText('Número de serie'), 'fic 0011')
     expect(within(form).getByText(/de la lista: se anota ese, sin duplicarlo/)).toBeInTheDocument()
-    await userEvent.click(within(form).getByRole('button', { name: 'Añadir un equipo a la recogida' }))
+    await userEvent.click(within(form).getByRole('button', { name: 'Identificar y dar de alta este equipo' }))
     await waitFor(async () => expect(await identificaciones(almacen)).toEqual([
       { trabajo_id: 52, equipo_id: 911, modelo: 'Generador ficticio A', numero_serie: 'FIC-0011', trabajo_equipo_id: 3, situacion: 'EN_CLIENTE', cantidad: 3 },
     ]))
@@ -619,11 +634,11 @@ describe('identificar sin duplicar: equipos conocidos y catálogo de modelos (#1
     expect(within(form).queryByText(/no está en la lista/)).toBeNull()
     expect(within(form).getByText(/Sin número de serie, administración lo revisará/)).toBeInTheDocument()
     await userEvent.type(within(form).getByLabelText('Número de serie'), 'FIC-0099')
-    await userEvent.click(within(form).getByRole('button', { name: 'Añadir un equipo a la recogida' }))
+    await userEvent.click(within(form).getByRole('button', { name: 'Identificar y dar de alta este equipo' }))
     await waitFor(async () => expect(await identificaciones(almacen)).toHaveLength(1))
     await userEvent.type(within(form).getByLabelText('Modelo'), 'Generdor ficticio Z')
     expect(within(form).getByText(/Ese modelo no está en la lista: se dará de alta y lo revisará administración/)).toBeInTheDocument()
-    await userEvent.click(within(form).getByRole('button', { name: 'Añadir un equipo a la recogida' }))
+    await userEvent.click(within(form).getByRole('button', { name: 'Identificar y dar de alta este equipo' }))
     await waitFor(async () => expect(await identificaciones(almacen)).toEqual([
       { trabajo_id: 52, modelo: 'Generador ficticio B', numero_serie: 'FIC-0099', modelo_id: 2, trabajo_equipo_id: 3, situacion: 'EN_CLIENTE', cantidad: 3 },
       { trabajo_id: 52, modelo: 'Generdor ficticio Z', numero_serie: null, trabajo_equipo_id: 3, situacion: 'EN_CLIENTE', cantidad: 2 },
@@ -652,12 +667,12 @@ describe('intercambio en la visita y sustitución en incidencia (#177)', () => {
     await userEvent.type(within(form).getByLabelText('Número de serie'), '123')
     expect(within(form).getByRole('status')).toHaveTextContent('La pegatina del taller tiene 5 cifras, por ejemplo 00001.')
     // #F-18: al pulsar con la pegatina mal escrita, el error sale en rojo y no se anota nada.
-    await userEvent.click(within(form).getByRole('button', { name: 'Añadir un equipo a la recogida' }))
+    await userEvent.click(within(form).getByRole('button', { name: 'Identificar y dar de alta este equipo' }))
     expect(await screen.findByRole('alert')).toHaveTextContent('La pegatina del taller tiene 5 cifras, por ejemplo 00001.')
     expect((await almacen.todas()).filter((a) => a.operacion === 'trabajo_identificar')).toHaveLength(0)
     await userEvent.clear(within(form).getByLabelText('Número de serie'))
     await userEvent.type(within(form).getByLabelText('Número de serie'), '00001')
-    await userEvent.click(within(form).getByRole('button', { name: 'Añadir un equipo a la recogida' }))
+    await userEvent.click(within(form).getByRole('button', { name: 'Identificar y dar de alta este equipo' }))
     await waitFor(async () => expect((await almacen.todas()).filter((a) => a.operacion === 'trabajo_identificar')).toHaveLength(1))
     const [a] = (await almacen.todas()).filter((x) => x.operacion === 'trabajo_identificar')
     expect(a.args).toEqual({ trabajo_id: 53, modelo: 'Generador ficticio C', numero_serie: 'KO-00001', trabajo_equipo_id: 5, situacion: 'EN_CLIENTE', cantidad: 2 })
@@ -673,7 +688,7 @@ describe('intercambio en la visita y sustitución en incidencia (#177)', () => {
     await userEvent.click(within(form).getByLabelText(/Es la pegatina del taller/))
     await userEvent.type(within(form).getByLabelText('Número de serie'), '00001')
     expect(within(form).getByRole('status')).toHaveTextContent('Es Generador ficticio A · pegatina 00001, de la lista: se anota ese, sin duplicarlo.')
-    await userEvent.click(within(form).getByRole('button', { name: 'Añadir un equipo a la recogida' }))
+    await userEvent.click(within(form).getByRole('button', { name: 'Identificar y dar de alta este equipo' }))
     await waitFor(async () => expect((await almacen.todas()).filter((a) => a.operacion === 'trabajo_identificar')).toHaveLength(1))
     const [a] = (await almacen.todas()).filter((x) => x.operacion === 'trabajo_identificar')
     expect(a.args).toMatchObject({ trabajo_id: 53, equipo_id: 900, numero_serie: 'KO-00001' })   // el equipo existente, no uno nuevo
@@ -685,7 +700,7 @@ describe('intercambio en la visita y sustitución en incidencia (#177)', () => {
     const form = await screen.findByRole('form', { name: 'Identificar equipo' })
     await userEvent.click(within(form).getByLabelText(/Es la pegatina del taller/))
     await userEvent.type(within(form).getByLabelText('Número de serie'), '00001')
-    await userEvent.click(within(form).getByRole('button', { name: 'Añadir un equipo a la recogida' }))
+    await userEvent.click(within(form).getByRole('button', { name: 'Identificar y dar de alta este equipo' }))
     await waitFor(async () => expect((await almacen.todas()).filter((a) => a.operacion === 'trabajo_identificar')).toHaveLength(1))
     expect((await almacen.todas()).find((x) => x.operacion === 'trabajo_identificar')!.args).toMatchObject({ equipo_id: 900 })
   })
@@ -1004,7 +1019,7 @@ describe('#320 · justificante de la recogida', () => {
       const form = screen.getByRole('form', { name: 'Identificar equipo' })
       await userEvent.type(within(form).getByLabelText('Modelo'), modelo)
       await userEvent.type(within(form).getByLabelText('Número de serie'), serie)
-      await userEvent.click(within(form).getByRole('button', { name: 'Añadir un equipo a la recogida' }))
+      await userEvent.click(within(form).getByRole('button', { name: 'Identificar y dar de alta este equipo' }))
     }
     const panel = () => screen.getByRole('group', { name: 'Justificante de recogida' })
     const vistos = async () => ((await almacen.todas()).find((a) => a.operacion === 'justificante_registrar')!.args.vistos as { texto: string; cantidad: number }[])
@@ -1041,7 +1056,7 @@ describe('#320 · justificante de la recogida', () => {
     const form = screen.getByRole('form', { name: 'Identificar equipo' })
     await userEvent.type(within(form).getByLabelText('Modelo'), 'Generador ficticio C')
     await userEvent.type(within(form).getByLabelText('Número de serie'), 'FIC-0009')
-    await userEvent.click(within(form).getByRole('button', { name: 'Añadir un equipo a la recogida' }))
+    await userEvent.click(within(form).getByRole('button', { name: 'Identificar y dar de alta este equipo' }))
     await userEvent.click(await screen.findByRole('button', { name: 'Pedir firma nueva con la lista actual' }))
     const panel = screen.getByRole('group', { name: 'Justificante de recogida' })
     expect(within(panel).getByRole('list', { name: 'Equipos del justificante' }))

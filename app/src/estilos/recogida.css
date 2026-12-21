@@ -69,3 +69,10 @@
   .recogida .bloque-registrar h2 { font-size: 0.75rem; letter-spacing: 1px; text-transform: uppercase; color: var(--color-suave); margin-bottom: 8px; }
   .recogida .bloque-registrar.firmando h2 { font-size: 1.0625rem; letter-spacing: 0; text-transform: none; color: var(--color-tinta); }
 }
+
+/* 21/12: «Dar entrada en el taller» en la pantalla del trabajo (la usa la oficina cuando llegan equipos sin recogida): cada
+   procedencia en una línea, con su botón redondo a la izquierda, como en el tablero de Equipos. */
+.recogida .form-recibir fieldset { border: 0; margin: 0 0 var(--esp-2); padding: 0; display: flex; flex-direction: column; gap: var(--esp-1); }
+.recogida .form-recibir legend { font-weight: var(--peso-medio); margin-bottom: var(--esp-1); padding: 0; }
+.recogida .form-recibir fieldset label { display: flex; flex-direction: row; align-items: center; gap: var(--esp-2); margin: 0; min-height: var(--toque); }
+.recogida .form-recibir fieldset input[type="radio"] { width: 1.25rem; height: 1.25rem; min-height: 0; margin: 0; flex: none; }

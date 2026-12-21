@@ -19,7 +19,7 @@
 }
 .parada.aplazada .parada-accion { color: var(--color-texto); }
 .parada-accion .insignia { text-transform: none; letter-spacing: 0; }
-.parada-cliente { font-weight: var(--peso-titulo); color: var(--color-tinta); font-size: 1.125rem; line-height: 1.3; }
+.parada-lugar { font-weight: var(--peso-titulo); color: var(--color-tinta); font-size: 1.125rem; line-height: 1.3; }
 .parada-direccion { font-size: 1.05rem; color: var(--color-texto); }
 .parada-botones { display: grid; grid-template-columns: repeat(auto-fit, minmax(130px, 1fr)); gap: 0.6rem; margin-top: var(--esp-2); }
 .parada-botones .boton { min-height: var(--toque-grande); font-size: 1.05rem; gap: 0.4rem; padding: 0.35rem 0.6rem; line-height: 1.2; text-align: center; }
@@ -59,7 +59,6 @@
    de antes: lo nuevo del móvil va en la consulta de abajo (por debajo de 1024 px, el mismo corte que lib/pantalla.ts). */
 .parada-titulos { flex: 1; min-width: 0; display: flex; flex-direction: column; }
 .parada-titulos .parada-accion { order: -1; }
-.parada-centro::before { content: '· '; }
 .parada-estado { display: flex; flex-wrap: wrap; gap: 0.35rem; justify-content: flex-end; align-items: center; }
 .parada-trabajo { color: var(--color-suave); font-size: 0.875rem; }
 .parada-posponer:empty { display: none; }
@@ -97,9 +96,8 @@
   .parada { border-radius: var(--radio-tarjeta); padding: 16px; gap: 10px; }
   .parada-cabeza { align-items: flex-start; gap: 12px; }
   .parada-num { width: 2rem; height: 2rem; background: var(--color-neutro-fondo); color: var(--color-texto); font-weight: var(--peso-titulo); margin-top: 2px; }
-  .parada-cliente { font-size: 1.0625rem; line-height: 1.35; overflow-wrap: anywhere; }
+  .parada-lugar { font-size: 1.0625rem; line-height: 1.35; overflow-wrap: anywhere; }
   .parada-titulos .parada-accion { order: 0; display: block; color: var(--color-suave); font-size: 0.875rem; font-weight: var(--peso-normal); letter-spacing: 0; text-transform: none; min-height: 0; }
-  .parada-centro::before { content: ' · '; }
   .parada.aplazada .parada-accion { color: var(--color-suave); }
   .parada-estado { flex: none; flex-direction: column; align-items: flex-end; max-width: 42%; }
   .parada-situacion { display: contents; }
@@ -113,7 +111,7 @@
   .parada.siguiente .parada-num { background: var(--color-accion-palido); color: var(--color-accion-oscuro); }
   /* Hecha: número en verde; se lee menos, pero conserva «Ver o corregir». */
   .parada.hecha .parada-num { background: var(--color-ok-fondo); color: var(--color-ok); }
-  .parada.hecha .parada-cliente { color: var(--color-texto); }
+  .parada.hecha .parada-lugar { color: var(--color-texto); }
 
   /* Botones: «Ver mapa», «Navegar» y «Llamar» en dos columnas (52 px); la acción de la parada abajo, a lo ancho,
      la única destacada de la tarjeta. Posponer, después y en segundo plano. */

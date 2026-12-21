@@ -93,6 +93,9 @@ describe('Listo para entregar · dónde se ve', () => {
     expect(within(bloque).queryByRole('link', { name: 'T-00091' })).toBeNull()
     expect(bloque).toHaveTextContent('T-00091')
     expect(within(bloque).getAllByRole('link', { name: 'Entregar' })).toHaveLength(2)
+    // 21/12: al técnico se le destaca el centro (a donde va), no el cliente.
+    expect([...bloque.querySelectorAll('strong')].map((e) => e.textContent)).toEqual(['Centro ficticio 01', 'Centro ficticio 06'])
+    expect(bloque).not.toHaveTextContent('Cliente ficticio 9001')
   })
 
   it('sin ninguno listo no ocupa sitio', async () => {

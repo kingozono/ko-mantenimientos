@@ -3,7 +3,7 @@
 -- y la entrega de un trabajo que ya no borra la custodia de otro. Todo con las funciones reales. Solo datos ficticios (9001).
 begin;
 create extension if not exists pgtap with schema extensions;
-select plan(76);
+select plan(78);
 
 insert into auth.users (id) values ('00000000-0000-0000-0000-0000000098a1'), ('00000000-0000-0000-0000-0000000098a2'),
   ('00000000-0000-0000-0000-0000000098a3'), ('00000000-0000-0000-0000-0000000098a4');
@@ -16,7 +16,7 @@ insert into public.clientes (codigo_erp, nombre) values ('9001', 'Cliente fictic
 insert into public.centros (cliente_id, numero, nombre) select id, n, 'Centro ficticio ' || n from public.clientes, (values ('98'), ('99')) x(n)
   where codigo_erp = '9001';
 insert into public.equipos (centro_id, modelo, numero_serie)
-  select c.id, 'Modelo ficticio 98', 'TR-98-' || n from public.centros c, generate_series(1, 14) n where c.numero = '98';
+  select c.id, 'Modelo ficticio 98', 'TR-98-' || n from public.centros c, generate_series(1, 16) n where c.numero = '98';
 insert into public.equipos (centro_id, modelo, numero_serie)
   select c.id, 'Modelo ficticio 98', 'TR-99-1' from public.centros c where c.numero = '99';
 
@@ -298,6 +298,19 @@ select is(((pg_temp.prog(pg_temp.v('inc14'))).cerrable_sin_resultado, (pg_temp.p
   '59l. una INC cuyo equipo pasó a la REP no se «cierra sin resultado» (se termina con fn_trabajo_terminar, «Pasa a otro»)');
 select lives_ok(format($q$ select public.fn_trabajo_terminar(%L, %s, 'Pasa a reparación', 'PASA_A_OTRO') $q$, pg_temp.c(84), pg_temp.v('inc14')),
   '59m. y la INC se termina sin que el equipo trasladado cuente «por entregar»');
+
+-- Reparación mixta: un equipo pasa sin reparar, el otro se repara. El pedido cuenta solo el reparado (P1 de Codex sobre 35e1065).
+insert into k values ('rep15', pg_temp.abrir(85, 'REP', array[pg_temp.eq(15), pg_temp.eq(16)]));
+select pg_temp.recibir(86, (pg_temp.f(pg_temp.v('rep15'), pg_temp.eq(15))).id);
+select pg_temp.recibir(87, (pg_temp.f(pg_temp.v('rep15'), pg_temp.eq(16))).id);
+insert into k values ('mtp15', pg_temp.abrir(88, 'MTP', array[pg_temp.eq(15)], pg_temp.v('rep15')));
+select public.fn_trabajo_equipo_terminar(pg_temp.c(89), (pg_temp.f(pg_temp.v('rep15'), pg_temp.eq(16))).id, current_date);
+select lives_ok(format('select public.fn_trabajo_registrar_resultado(%L, %s, current_date)', pg_temp.c(90), pg_temp.v('rep15')),
+  '59n. la REP mixta registra su REALIZADO con el equipo que sí se reparó');
+reset role;
+select ok(public.fn_pedidos_contenido(array[pg_temp.v('rep15')], current_date) like '%Reparación equipos de ozono%;100;0%',
+  '59o. y el pedido lleva 1 reparación, no 2 (sin el equipo que pasó sin reparar)');
+select pg_temp.como('a1');
 
 -- 7. Esquema y permisos --------------------------------------------------------------------------------------------------
 reset role;

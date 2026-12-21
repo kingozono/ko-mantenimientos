@@ -1041,7 +1041,18 @@ begin
                     when 'REM' then 'Asistencia remota equipos de ozono'
                     else 'Mantenimiento equipos de ozono' end
         || coalesce(' · ' || nullif(btrim(r.descripcion), ''), '')),
-      (coalesce(r.cantidad, 1) * 100)::text,
+      -- 2A (P1 de Codex sobre 35e1065): sin los equipos que pasaron a otro trabajo sin terminarse aquí ni los dados de baja
+      -- en el taller sin reparar (mismo criterio que v_trabajos_progreso: no se repararon en este trabajo).
+      (greatest(coalesce(r.cantidad, 1) - case when r.cantidad is null then 0 else coalesce((
+         select sum(te.cantidad) from public.trabajo_equipos te
+           join public.trabajos tw on tw.id = te.trabajo_id
+           left join public.equipos eq on eq.id = te.equipo_id
+          where te.trabajo_id = r.id and not te.anulado
+            and ((te.situacion = 'TRASLADADO' and te.terminado_en is null)
+                 or (te.situacion in ('RECOGIDO', 'EN_TALLER', 'PARCIAL')
+                     and (te.situacion in ('RECOGIDO', 'EN_TALLER') or tw.donde_se_hace = 'TALLER' or te.recibido_en is not null)
+                     and tw.tipo <> 'DES'
+                     and coalesce(eq.activo, true) is false and eq.baja_motivo is not distinct from 'RECICLAJE'))), 0) end, 0) * 100)::text,
       p_pvp_centimos::text
     ], ';');
     v_lineas := v_lineas || c;

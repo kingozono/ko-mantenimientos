@@ -1,0 +1,59 @@
+/* Pantallas de un trabajo del técnico: recogida, entrega y mantenimiento en el centro (repaso del móvil, 21/12/2026).
+   Cabecera «T-xxxxx · Tipo» + cliente y centro (componentes/CabeceraTrabajo.tsx), igual que las tarjetas de «Mis trabajos»
+   y la Ruta (maquetas del 20/12). Lo de fuera de la consulta vale también en el PC; lo del móvil va dentro (< 1024 px). */
+.cab-trabajo { margin: 0 0 var(--esp-4); display: flex; flex-direction: column; gap: 2px; }
+.cab-trabajo-arriba { display: flex; align-items: center; justify-content: space-between; gap: var(--esp-3); min-height: var(--toque); }
+.cab-trabajo-arriba .seccion-etiqueta { margin: 0; }
+.cab-trabajo h1 { margin: 0; font-size: 1.6rem; line-height: 1.2; letter-spacing: -0.01em; color: var(--color-tinta); overflow-wrap: anywhere; }
+.cab-trabajo-lugar { margin: 0.2rem 0 0; color: var(--color-texto); font-size: 1rem; overflow-wrap: anywhere; }
+.cab-trabajo-plan { margin: 0; color: var(--color-suave); font-size: 0.875rem; }
+.cab-trabajo-enlace {
+  flex: none; display: inline-flex; align-items: center; min-height: var(--toque); padding: 0 2px;
+  color: var(--color-accion); font-weight: var(--peso-titulo); font-size: 0.9375rem; text-decoration: none;
+}
+.cab-trabajo-enlace:hover { color: var(--color-accion-oscuro); text-decoration: underline; }
+
+/* Bloques de la pantalla del mantenimiento en el centro (recogida y entrega tienen los suyos en su fichero). */
+.mant-centro .bloque { margin: var(--esp-3) 0; }
+.mant-centro .bloque h2 { margin: 0 0 var(--esp-2); font-size: 1.05rem; font-weight: var(--peso-titulo); color: var(--color-tinta); }
+.mant-centro .lista-equipos { list-style: none; margin: 0; padding: 0; }
+.mant-centro fieldset { border: 0; padding: 0; margin: 0 0 var(--esp-2); display: flex; flex-direction: column; gap: 0.2rem; }
+.mant-centro fieldset label { display: inline-flex; align-items: center; gap: 0.5rem; min-height: var(--toque); }
+
+@media (max-width: 1023.98px) {
+  .cab-trabajo { margin-bottom: 14px; }
+  .cab-trabajo h1 { font-size: 1.375rem; letter-spacing: -0.3px; }
+  .cab-trabajo-lugar { font-size: 0.9375rem; }
+
+  /* Bloques: tarjetas blancas como las de «Mis trabajos»; título de bloque en negrita, no en grande. */
+  .recogida .bloque, .entrega .bloque, .mant-centro .bloque { margin: 0 0 14px; padding: 16px; border-radius: var(--radio-tarjeta); }
+  .recogida .bloque h2, .entrega .bloque h2, .mant-centro .bloque h2 { font-size: 1.0625rem; margin: 0 0 10px; }
+  .recogida .bloque h3, .entrega .bloque h3 { font-size: 0.9375rem; margin: var(--esp-3) 0 var(--esp-2); }
+
+  /* Botones para usar con guantes: 48 px como mínimo; el texto largo parte dentro del botón, no se sale. */
+  .recogida button:not(.enlace), .recogida .boton, .entrega button:not(.enlace), .entrega .boton,
+  .mant-centro button:not(.enlace), .mant-centro .boton {
+    min-height: 48px; border-radius: 12px; font-weight: var(--peso-titulo); white-space: normal; line-height: 1.2;
+    text-align: center; justify-content: center;
+  }
+  .recogida .boton-grande, .entrega .boton-grande, .mant-centro .boton-grande { min-height: 56px; font-size: 1.0625rem; width: 100%; }
+  .recogida .aviso-linea button, .entrega .aviso-linea button, .mant-centro .aviso-linea button { margin-top: var(--esp-2); }
+
+  /* Equipos: cada uno en su tarjeta, con nombre y estado arriba y sus botones debajo, a lo ancho. */
+  .recogida .lista-equipos, .mant-centro .lista-equipos { display: flex; flex-direction: column; gap: 10px; margin: 10px 0 0; }
+  .recogida .lista-equipos > li, .mant-centro .lista-equipos > li {
+    border: 1px solid var(--color-borde); border-radius: 14px; padding: 12px; background: var(--color-superficie);
+    display: flex; flex-wrap: wrap; gap: 8px;
+  }
+  .recogida .lista-equipos > li > *, .mant-centro .lista-equipos > li > * { flex: 1 1 100%; min-width: 0; margin: 0; }
+  .recogida .equipo-cabeza, .mant-centro .equipo-cabeza {
+    display: flex; align-items: flex-start; justify-content: space-between; gap: 10px; flex-wrap: nowrap; font-weight: var(--peso-titulo);
+  }
+  .recogida .equipo-cabeza > span:first-child, .mant-centro .equipo-cabeza > span:first-child { min-width: 0; overflow-wrap: anywhere; color: var(--color-tinta); }
+  .recogida .equipo-cabeza > :last-child, .mant-centro .equipo-cabeza > :last-child { flex: none; max-width: 48%; white-space: normal; text-align: right; }
+}
+@media (max-width: 1023.98px) {
+  .mant-centro .bloque > button { width: 100%; }
+  .mant-centro .bloque > .lista-equipos + .boton-grande { margin-top: 12px; }
+  .mant-centro .bloque > p { margin: 0 0 10px; }
+}

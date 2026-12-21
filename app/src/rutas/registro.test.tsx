@@ -4,7 +4,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { act, fireEvent, render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { MemoryRouter, useNavigate } from 'react-router-dom'
-import { MENU, RUTAS, veEnlace, veEnMenu } from './registro'
+import { MENU, RUTAS, enlacesBarra, enlacesMas, veEnlace, veEnMenu } from './registro'
 import { Marco } from '../componentes/Marco'
 
 describe('registro de rutas', () => {
@@ -12,7 +12,7 @@ describe('registro de rutas', () => {
     const rutas = RUTAS.map((r) => r.ruta)
     expect(new Set(rutas).size).toBe(rutas.length)
     expect([...rutas].sort()).toEqual(
-      ['', 'anotaciones', 'avisos', 'centros-revisar', 'datos', 'datos/:tabla/:registro', 'datos/:tabla/nuevo', 'datos/articulos', 'datos/correcciones', 'entregados', 'enviados', 'equipos', 'equipos-revisar', 'llamadas', 'movimientos', 'movimientos/entregados', 'movimientos/recibidos', 'movimientos/recogidos', 'pedidos', 'pedidos/borradores', 'pedidos/borradores/:trabajoId', 'pedidos/preparar', 'planes/:planId', 'recogidos', 'ruta', 'salidas', 'salidas/:salidaId', 'salidas/:salidaId/ruta', 'salidas/nueva', 'seguimiento-ruta', 'series', 'taller', 'trabajos', 'trabajos/:trabajoId', 'trabajos/:trabajoId/centro', 'trabajos/:trabajoId/entrega', 'trabajos/:trabajoId/recogida', 'trabajos/nuevo', 'usuarios', 'vencimientos'])
+      ['', 'anotaciones', 'avisos', 'centros-revisar', 'datos', 'datos/:tabla/:registro', 'datos/:tabla/nuevo', 'datos/articulos', 'datos/correcciones', 'entregados', 'enviados', 'equipos', 'equipos-revisar', 'equipos/:equipoId', 'llamadas', 'mas', 'mis-trabajos', 'movimientos', 'movimientos/entregados', 'movimientos/recibidos', 'movimientos/recogidos', 'pedidos', 'pedidos/borradores', 'pedidos/borradores/:trabajoId', 'pedidos/preparar', 'planes/:planId', 'recogidos', 'ruta', 'salidas', 'salidas/:salidaId', 'salidas/:salidaId/ruta', 'salidas/nueva', 'seguimiento-ruta', 'series', 'taller', 'trabajos', 'trabajos/:trabajoId', 'trabajos/:trabajoId/centro', 'trabajos/:trabajoId/cerrar', 'trabajos/:trabajoId/entrega', 'trabajos/:trabajoId/recogida', 'trabajos/nuevo', 'usuarios', 'vencimientos'])
   })
 
   it('el menú de cada rol, en orden', () => {
@@ -23,9 +23,9 @@ describe('registro de rutas', () => {
       MENU.filter((m) => veEnlace(m.para, rol) && veEnMenu(m, menuPc)).map((m) => (menuPc && m.textoPc) || m.texto)
     expect(de({ oficina: true, tecnico: false, pc: true }, true)).toEqual(['Panel', 'Agenda Planes', 'Avisos', 'Confirmar visitas', 'Rutas', 'Trabajos', 'Equipos', 'Movimientos', 'Pedidos', 'Revisar', 'Datos', 'Series', 'Usuarios'])
     expect(de({ oficina: true, tecnico: false, campo: true, pc: true }, true)).toEqual(['Panel', 'Agenda Planes', 'Avisos', 'Confirmar visitas', 'Rutas', 'Trabajos', 'Equipos', 'Movimientos', 'Pedidos', 'Revisar', 'Datos', 'Series', 'Usuarios', 'Enviados'])
-    // Fuera del PC: la oficina conserva Salidas; el técnico, su barra de siempre, en el mismo orden.
+    // Fuera del PC: la oficina conserva Salidas. El técnico en el PC, su menú de siempre (en el móvil lleva la barra: ver abajo).
     expect(de({ oficina: true, tecnico: false }, false)).toEqual(['Panel', 'Agenda Planes', 'Avisos', 'Confirmar visitas', 'Salidas', 'Trabajos', 'Equipos', 'Movimientos', 'Pedidos', 'Revisar', 'Datos'])
-    expect(de({ oficina: false, tecnico: true }, false)).toEqual(['Ruta del día', 'Taller', 'Equipos', 'Materiales y cargos', 'Enviado'])
+    expect(de({ oficina: false, tecnico: true }, false)).toEqual(['Ruta del día', 'Taller', 'Mis trabajos', 'Equipos', 'Materiales y cargos', 'Enviado'])
     expect(de({ oficina: true, tecnico: false, campo: true }, false)).toEqual(['Panel', 'Agenda Planes', 'Avisos', 'Confirmar visitas', 'Ruta del día', 'Salidas', 'Trabajos', 'Taller', 'Equipos', 'Movimientos', 'Enviado', 'Pedidos', 'Revisar', 'Datos'])
     expect(MENU.find((m) => m.texto === 'Panel')).toMatchObject({ a: '/', exacto: true })
   })
@@ -42,11 +42,42 @@ describe('registro de rutas', () => {
       .toEqual([['Planificar', 'Agenda Planes'], ['Seguir', 'Trabajos'], ['Facturar', 'Pedidos'], ['Configurar', 'Datos']])
   })
 
-  it('#374: el menú del técnico (barra inferior del móvil) no lleva títulos de apartado ni cambia de orden', () => {
+  it('20/12: la barra inferior del técnico en el móvil es Ruta · Trabajos · Más, sin títulos de apartado', () => {
     render(<MemoryRouter><Marco tecnico /></MemoryRouter>)
     const nav = screen.getByRole('navigation', { name: 'Principal' })
     expect(nav.querySelectorAll('.menu-grupo')).toHaveLength(0)
-    expect(within(nav).getAllByRole('link').map((a) => a.textContent)).toEqual(['Ruta del día', 'Taller', 'Equipos', 'Materiales y cargos', 'Enviado'])
+    expect(within(nav).getAllByRole('link').map((a) => [a.textContent, a.getAttribute('href')]))
+      .toEqual([['Ruta', '/ruta'], ['Trabajos', '/mis-trabajos'], ['Más', '/mas']])
+  })
+
+  it('20/12: nada desaparece: lo que el técnico tenía en su menú y no va en la barra está en «Más», por apartados', () => {
+    const tecnico = { oficina: false, tecnico: true }
+    const antes = MENU.filter((m) => veEnlace(m.para, tecnico) && veEnMenu(m, false)).map((m) => m.a)
+    expect(antes).toEqual(['/ruta', '/taller', '/mis-trabajos', '/equipos', '/pedidos/borradores', '/anotaciones'])
+    const barra = enlacesBarra(tecnico).map((m) => m.a)
+    const mas = enlacesMas(tecnico).flatMap((g) => g.items.map((m) => m.a))
+    expect([...barra, ...mas].filter((a) => a !== '/mas').sort()).toEqual([...antes].sort())
+    expect(enlacesMas(tecnico).map((g) => [g.titulo, g.items.map((m) => m.texto)]))
+      .toEqual([['Mi día', ['Enviado']], ['Trabajo', ['Taller']], ['Consultar', ['Equipos', 'Materiales y cargos']]])
+    // «Más» es solo de la barra: ni la oficina, ni administración, ni el técnico en el PC la ven en su menú.
+    expect(MENU.filter((m) => m.a === '/mas' && veEnMenu(m, false))).toEqual([])
+    expect(enlacesBarra({ oficina: true, tecnico: false, campo: true }).map((m) => m.a)).toEqual(['/ruta'])
+  })
+
+  it('20/12: «Más» sale marcada en las pantallas a las que se llega desde ella', () => {
+    render(<MemoryRouter initialEntries={['/taller']}><Marco tecnico /></MemoryRouter>)
+    const nav = screen.getByRole('navigation', { name: 'Principal' })
+    expect(within(nav).getByRole('link', { name: 'Más' })).toHaveClass('active')
+    expect(within(nav).getByRole('link', { name: 'Trabajos' })).not.toHaveClass('active')
+  })
+
+  it('20/12: el técnico en el PC conserva su menú de siempre (sin «Más»)', () => {
+    vi.stubGlobal('matchMedia', (q: string) => ({ matches: q.includes('1024'), media: q, addEventListener() {}, removeEventListener() {} }))
+    try {
+      render(<MemoryRouter><Marco tecnico /></MemoryRouter>)
+      const nav = screen.getByRole('navigation', { name: 'Principal' })
+      expect(within(nav).getAllByRole('link').map((a) => a.textContent)).toEqual(['Ruta del día', 'Taller', 'Mis trabajos', 'Equipos', 'Materiales y cargos', 'Enviado'])
+    } finally { vi.unstubAllGlobals() }
   })
 
   it('cada enlace del menú lleva su nota breve, como descripción accesible (ratón y teclado)', () => {
@@ -161,8 +192,8 @@ describe('registro de rutas', () => {
   it('también en el menú del técnico', () => {
     render(<MemoryRouter><Marco tecnico /></MemoryRouter>)
     const nav = screen.getByRole('navigation', { name: 'Principal' })
-    expect(within(nav).getByRole('link', { name: 'Taller' }))
-      .toHaveAccessibleDescription('Equipos en el taller: terminar, dejar pendiente o rectificar')
+    expect(within(nav).getByRole('link', { name: 'Trabajos' }))
+      .toHaveAccessibleDescription('Tus trabajos abiertos, por tipo, y cómo seguir con cada uno')
   })
 
   describe('menú lateral del PC (#288)', () => {

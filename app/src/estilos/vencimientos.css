@@ -121,3 +121,128 @@
   .vencimientos .selector-tarjeta { left: auto; bottom: auto; top: 0.6rem; right: 0.6rem; max-width: calc(100% - 4.5rem); }
   .vencimientos li.con-selector > a.cifra { padding-bottom: 1rem; }
 }
+
+/* ---------------------------------------------------------------------------------------------------------------
+   Agenda Planes · maqueta del 20/12 (Agenda.dc.html): cabecera con la vista a la derecha, cifras y meses en tarjetas
+   ligeras (cifra fina y grande), sugerencia en franja azul y tablas en su marco. Valores de tokens.css.
+   --------------------------------------------------------------------------------------------------------------- */
+.contenido:has(.agenda-pc) { max-width: min(1680px, 100%); }
+.agenda-pc { display: flex; flex-direction: column; gap: var(--esp-5); }
+.agenda-pc > * { margin-top: 0; margin-bottom: 0; }
+.agenda-pc > .barra-pedidos { margin: 0; }
+
+/* Cabecera: «PLANIFICAR» en rojo de marca, título grande y lema; a la derecha, la vista y «Actualizar». */
+.agenda-cabecera { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: flex-end; gap: var(--esp-4); }
+.agenda-cabecera .seccion-titulo { margin: 0; }
+.agenda-cabecera .seccion-etiqueta { color: var(--color-marca); }
+.agenda-cabecera h1 { font-size: 1.875rem; font-weight: var(--peso-titulo); color: var(--color-tinta); letter-spacing: -0.02em; }
+.agenda-cabecera-acciones { display: flex; flex-wrap: wrap; align-items: center; gap: var(--esp-3); }
+.agenda-cabecera-acciones > button { min-height: var(--toque); }
+.agenda-vista { display: inline-flex; gap: 4px; padding: 4px; background: var(--color-superficie); border: 1px solid var(--color-borde); border-radius: 12px; }
+.agenda-vista button {
+  min-height: 36px; padding: 0 1rem; border: 0; border-radius: 8px; background: transparent; color: var(--color-texto);
+  font-size: 0.875rem; font-weight: var(--peso-medio); box-shadow: none;
+}
+.agenda-vista button:hover { background: var(--color-fondo); border: 0; color: var(--color-tinta); }
+.agenda-vista button[aria-pressed='true'] { background: var(--color-accion-palido); color: var(--color-accion-oscuro); font-weight: var(--peso-titulo); }
+
+/* Cifras de arriba: etiqueta pequeña en mayúsculas encima y cifra fina y grande, como las tarjetas de los meses. */
+.agenda-pc ul.cifras { margin: 0; gap: var(--esp-3); grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); }
+.agenda-pc a.cifra { display: flex; flex-direction: column-reverse; justify-content: flex-end; gap: 0.5rem; padding: 0.875rem 1.1rem; border-radius: 12px; }
+.agenda-pc a.cifra .cifra-texto { font-size: 0.75rem; font-weight: var(--peso-titulo); letter-spacing: 0.05em; text-transform: uppercase; color: var(--color-suave); }
+.agenda-pc a.cifra .cifra-valor { font-size: 1.875rem; font-weight: var(--peso-fino); line-height: 1; color: var(--color-tinta); font-variant-numeric: tabular-nums; }
+.agenda-pc a.cifra-vencidos:not(.cero) .cifra-valor { color: var(--color-marca); }
+.agenda-pc a.cifra[aria-current='true'] .cifra-texto { color: var(--color-accion-oscuro); }
+.agenda-pc li.con-selector > a.cifra { padding-bottom: 3rem; }
+@media (min-width: 1280px) { .agenda-pc li.con-selector > a.cifra { padding-bottom: 0.875rem; } }
+
+/* Filtros y fila de vista: sin márgenes propios (los pone el hueco de la sección). */
+.agenda-pc .filtros { margin: 0; }
+.agenda-pc .fila-vista { margin: 0; }
+.agenda-pc .fila-vista .selector-vista:empty { display: none; }
+.agenda-pc .filtros > label select, .agenda-pc .filtros > label input:not([type='checkbox']), .agenda-pc .selector-multiple > .selector-multiple-boton,
+.agenda-pc .selector-vista select { border-radius: 10px; }
+.agenda-pc > p.suave { margin-top: calc(-1 * var(--esp-3)); }
+
+/* La tabla, en su marco (como Trabajos), sin desbordar a 1440. */
+.agenda-marco-tabla { overflow-x: auto; border: 1px solid var(--color-borde); border-radius: var(--radio-tarjeta); background: var(--color-superficie); }
+.agenda-marco-tabla .lista { border: 0; border-radius: 0; margin: 0; }
+.agenda-marco-tabla .lista th { background: #fafafa; font-size: 0.75rem; letter-spacing: 0.05em; text-transform: uppercase; color: var(--color-suave); }
+.agenda-marco-tabla .lista td { vertical-align: top; padding-top: 0.875rem; padding-bottom: 0.875rem; }
+.agenda-lista th, .agenda-lista td { padding-left: 0.9rem; padding-right: 0.9rem; }
+
+/* Agenda por meses: la cuenta del año, los avisos y las tarjetas. */
+.agenda-planes { display: flex; flex-direction: column; gap: var(--esp-4); }
+.agenda-planes > * { margin: 0; }
+.agenda-cuenta { color: var(--color-suave); }
+.agenda-cuenta strong { color: var(--color-tinta); font-weight: var(--peso-titulo); }
+.agenda-pc .agenda-tarjetas { margin: 0; gap: var(--esp-2); grid-template-columns: repeat(auto-fit, minmax(76px, 1fr)); }
+.agenda-pc .agenda-tarjetas.trimestres { grid-template-columns: repeat(auto-fit, minmax(14rem, 1fr)); gap: var(--esp-3); }
+.agenda-pc .agenda-tarjeta {
+  gap: 6px; padding: 12px 14px; border: 1px solid var(--color-borde); border-radius: 12px; background: var(--color-superficie);
+  color: var(--color-texto); box-shadow: none; font-weight: var(--peso-normal);
+}
+.agenda-pc .agenda-tarjeta .agenda-periodo { font-size: 0.75rem; font-weight: var(--peso-titulo); letter-spacing: 0.05em; text-transform: uppercase; color: var(--color-suave); }
+.agenda-pc .agenda-tarjeta .agenda-cifra { font-size: 1.625rem; font-weight: var(--peso-fino); line-height: 1; color: var(--color-tinta); font-variant-numeric: tabular-nums; }
+.agenda-pc .agenda-tarjeta.cero .agenda-cifra { color: var(--color-suave); }
+.agenda-pc .agenda-tarjeta:hover { background: var(--color-superficie); border-color: var(--color-accion); color: var(--color-texto); }
+.agenda-pc .agenda-tarjeta.elegida { outline: 0; background: var(--color-accion-palido); border-color: var(--color-accion); }
+.agenda-pc .agenda-tarjeta.elegida .agenda-periodo { color: var(--color-accion-oscuro); }
+/* Meses: el detalle (centros, equipos, zonas, importe) no cabe en 12 tarjetas: va para el lector de pantalla y en el desglose. */
+.agenda-tarjetas.meses .agenda-indicadores {
+  position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0;
+}
+.agenda-pc .agenda-tarjetas.trimestres .agenda-periodo { font-size: 0.875rem; }
+.agenda-pc .agenda-tarjetas.trimestres .agenda-indicadores { margin-top: var(--esp-2); }
+
+/* Sugerencias: franja azul, con la acción principal a la vista («Mover») y «Descartar» como enlace. */
+.agenda-sugerencias { display: grid; gap: var(--esp-2); }
+.agenda-sugerencias-titulo { margin: 0; }
+.agenda-pc .lista-sugerencias { margin: 0; gap: var(--esp-2); }
+.agenda-pc .lista-sugerencias li.agenda-sugerencia {
+  display: flex; flex-wrap: wrap; align-items: center; gap: 0.875rem; padding: 1rem 1.25rem; border: 1px solid #c9d7f5; border-top: 1px solid #c9d7f5;
+  border-radius: var(--radio-tarjeta); background: var(--color-accion-palido);
+}
+.agenda-pc .lista-sugerencias li p { margin: 0; }
+.agenda-sugerencia-texto { flex: 1 1 360px; color: var(--color-texto); }
+.agenda-sugerencia-texto strong { color: var(--color-tinta); }
+.agenda-sugerencia > .error { flex-basis: 100%; }
+.agenda-sugerencia .botones { align-items: center; gap: var(--esp-4); }
+.agenda-sugerencia .agenda-mover { min-height: var(--toque); padding: 0 1.25rem; font-weight: var(--peso-titulo); }
+.agenda-pc button.enlace {
+  background: none; border: 0; padding: 0 0.25rem; min-height: var(--toque); box-shadow: none; color: var(--color-accion);
+  font: inherit; font-weight: var(--peso-titulo); cursor: pointer;
+}
+.agenda-pc button.enlace:hover:not(:disabled) { background: none; color: var(--color-accion-oscuro); text-decoration: underline; }
+.agenda-sugerencias-todas { justify-self: start; }
+
+/* Desglose del mes: título con el periodo y las visitas; tabla como la maqueta (plan y cliente, centro, equipos…). */
+.agenda-pc .agenda-desglose { display: flex; flex-direction: column; gap: var(--esp-3); padding: 0; border: 0; background: transparent; box-shadow: none; }
+.agenda-pc .agenda-desglose > * { margin: 0; }
+.agenda-pc .agenda-desglose h2 { margin: 0; font-size: 1.125rem; font-weight: var(--peso-titulo); color: var(--color-tinta); }
+.agenda-plan { display: block; font-weight: var(--peso-titulo); }
+.agenda-cliente, .agenda-zona, .agenda-tipo { display: block; }
+.agenda-tarde { color: var(--color-marca-oscuro); font-weight: var(--peso-titulo); }
+.agenda-desglose-tabla td.num, .agenda-desglose-tabla th.num { text-align: right; }
+.agenda-desglose-tabla .mover-visita input[type='date'] { min-height: 40px; }
+.agenda-pie { margin: 0; }
+
+@media (max-width: 720px) {
+  .agenda-cabecera-acciones { width: 100%; }
+  .agenda-marco-tabla { border: 0; background: transparent; overflow: visible; }
+  .agenda-pc .agenda-tarjetas { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+  .agenda-cliente, .agenda-zona, .agenda-tipo { text-align: right; }
+}
+/* Cabecera: el título se queda a la izquierda y la vista a la derecha, en la misma fila si cabe. */
+.agenda-cabecera .seccion-titulo { flex: 1 1 420px; min-width: 0; }
+.agenda-cabecera-acciones { flex: none; }
+/* Selector de plazo y prioridad de las tarjetas: abajo a la derecha, junto a la cifra (la etiqueta va arriba, entera). */
+.agenda-pc .selector-tarjeta, .agenda-pc li.con-selector .selector-tarjeta {
+  top: auto; left: auto; right: 0.75rem; bottom: 0.75rem; width: auto; max-width: calc(100% - 5.5rem);
+}
+.agenda-pc li.con-selector > a.cifra { padding-bottom: 0.875rem; }
+.agenda-sugerencia .botones { margin: 0; }
+/* Trimestres: la cifra grande ya son las visitas; la fila «Visitas» queda solo para el lector de pantalla. */
+.agenda-tarjetas.trimestres .agenda-ind-visitas {
+  position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0;
+}

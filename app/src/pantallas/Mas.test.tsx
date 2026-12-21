@@ -20,12 +20,11 @@ describe('Más (técnico)', () => {
     expect(grupos).toEqual(['Mi día', 'Trabajo', 'Consultar'])
     const enlaces = (g: string) => within(screen.getByRole('region', { name: g })).getAllByRole('link')
       .map((a) => [a.querySelector('strong')?.textContent, a.getAttribute('href')])
-    expect(enlaces('Mi día')).toEqual([['Enviado', '/anotaciones']])
+    expect(enlaces('Mi día')).toEqual([['Mi jornada', '/jornada'], ['Enviado', '/anotaciones']])
     expect(enlaces('Trabajo')).toEqual([['Taller', '/taller']])
     expect(enlaces('Consultar')).toEqual([['Equipos', '/equipos'], ['Materiales y cargos', '/pedidos/borradores']])
     expect(screen.getByRole('link', { name: /Taller/ })).toHaveTextContent('Equipos en el taller: terminar, dejar pendiente o rectificar')
-    // Sin «Mi jornada»: el fichaje aún no está en la app.
-    expect(screen.queryByText(/Mi jornada/)).toBeNull()
+    // #541: «Mi jornada» en «Mi día» (decisión del 20/12); mientras el registro no esté en marcha, la pantalla dice «Próximamente».
     // En la barra, «Más» es la opción activa.
     expect(within(screen.getByRole('navigation', { name: 'Principal' })).getByRole('link', { name: 'Más' })).toHaveClass('active')
   })

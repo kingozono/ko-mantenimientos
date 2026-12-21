@@ -135,7 +135,11 @@ begin
         case when v_cant is null then 'SIN_CANTIDAD' else 'CANTIDAD' end, v_cant::integer, null, '{}',
         v_quien.autor, 'OFICINA');
     end if;
-    if nullif(v_p ->> 'tecnico_id', '') is not null or v_plan is not null then
+    -- Técnico elegido: en el trabajo recién abierto, siempre (como antes); en un trabajo que ya existía,
+    -- solo si sigue ABIERTO. Un trabajo cerrado conserva su asignación (no se cambia la historia ni quién lo ve).
+    if v_plan is not null
+       or (nullif(v_p ->> 'tecnico_id', '') is not null
+           and exists (select 1 from public.trabajos w where w.id = v_trabajo and w.estado = 'ABIERTO')) then
       perform public.fn_trabajo_poner_elegido(v_trabajo, nullif(v_p ->> 'tecnico_id', '')::uuid);
     end if;
     perform public.fn_pedido_lineas_guardar(

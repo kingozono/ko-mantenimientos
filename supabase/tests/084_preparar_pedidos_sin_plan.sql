@@ -2,7 +2,7 @@
 -- pedido nunca (decisión del 16/12, 10:23). Solo datos ficticios (cliente 9001, planes 9001-xx-xx).
 begin;
 create extension if not exists pgtap with schema extensions;
-select plan(43);
+select plan(47);
 
 insert into auth.users (id) values ('00000000-0000-0000-0000-0000000084a1'), ('00000000-0000-0000-0000-0000000084a2');
 insert into public.usuarios (id, nombre, rol, activo) values
@@ -130,6 +130,16 @@ select is(pg_temp.intenta_pre(47, (select v::bigint from r where n = 'pre2')), '
 select extensions.alike(pg_temp.prepara(48, jsonb_build_array(jsonb_build_object('trabajo_id', (select v from r where n = 'pre2')::bigint, 'lineas', pg_temp.lineas('REF-PRE')))), 'ok:%', '38. un PRE aceptado sin plan se prepara');
 select is(pg_temp.intenta_rem(49, (select v::bigint from r where n = 'rem')), 'ok', '39. la asistencia remota se termina con cargo');
 select extensions.alike(pg_temp.prepara(50, jsonb_build_array(jsonb_build_object('trabajo_id', (select v from r where n = 'rem')::bigint, 'lineas', pg_temp.lineas('REF-REM')))), 'ok:%', '40. una REM con cargo sin plan se prepara');
+
+-- P1 de Codex sobre d1f0ce6: un trabajo ya cerrado conserva su técnico aunque el pedido traiga tecnico_id
+insert into r values ('rem2', pg_temp.abre(51, 'REM', '91')::text);
+select is(pg_temp.intenta_rem(52, (select v::bigint from r where n = 'rem2')), 'ok', '41. otra asistencia remota se termina con cargo');
+insert into r select 'rem2_tec', coalesce(tecnico_id::text, '-') from public.trabajos where id = (select v::bigint from r where n = 'rem2');
+select isnt((select estado from public.trabajos where id = (select v::bigint from r where n = 'rem2')), 'ABIERTO', '42. y queda cerrada');
+select extensions.alike(pg_temp.prepara(53, jsonb_build_array(jsonb_build_object('trabajo_id', (select v from r where n = 'rem2')::bigint,
+  'tecnico_id', '00000000-0000-0000-0000-0000000084a2', 'lineas', pg_temp.lineas('REF-REM2')))), 'ok:%', '43. su pedido se prepara aunque traiga técnico');
+select is((select coalesce(tecnico_id::text, '-') from public.trabajos where id = (select v::bigint from r where n = 'rem2')),
+  (select v from r where n = 'rem2_tec'), '44. pero el trabajo cerrado conserva su técnico');
 
 select * from finish();
 rollback;

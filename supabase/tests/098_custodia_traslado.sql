@@ -3,7 +3,7 @@
 -- y la entrega de un trabajo que ya no borra la custodia de otro. Todo con las funciones reales. Solo datos ficticios (9001).
 begin;
 create extension if not exists pgtap with schema extensions;
-select plan(71);
+select plan(76);
 
 insert into auth.users (id) values ('00000000-0000-0000-0000-0000000098a1'), ('00000000-0000-0000-0000-0000000098a2'),
   ('00000000-0000-0000-0000-0000000098a3'), ('00000000-0000-0000-0000-0000000098a4');
@@ -16,7 +16,7 @@ insert into public.clientes (codigo_erp, nombre) values ('9001', 'Cliente fictic
 insert into public.centros (cliente_id, numero, nombre) select id, n, 'Centro ficticio ' || n from public.clientes, (values ('98'), ('99')) x(n)
   where codigo_erp = '9001';
 insert into public.equipos (centro_id, modelo, numero_serie)
-  select c.id, 'Modelo ficticio 98', 'TR-98-' || n from public.centros c, generate_series(1, 12) n where c.numero = '98';
+  select c.id, 'Modelo ficticio 98', 'TR-98-' || n from public.centros c, generate_series(1, 14) n where c.numero = '98';
 insert into public.equipos (centro_id, modelo, numero_serie)
   select c.id, 'Modelo ficticio 98', 'TR-99-1' from public.centros c where c.numero = '99';
 
@@ -254,6 +254,12 @@ select lives_ok(format('select public.fn_equipo_baja(%L, %s, %L, %L)', pg_temp.c
 select is(((pg_temp.prog(pg_temp.v('mtp9'))).bajas_sin_reparar, (pg_temp.prog(pg_temp.v('mtp9'))).cerrable_sin_resultado,
            (pg_temp.prog(pg_temp.v('mtp9'))).motivo_no_cerrable),
   (1, true, null::text), '59f. el MTP queda resuelto: no hay que entregarlo ni registrar resultado');
+select pg_temp.como('a3');
+select is(pg_temp.intentar(format($q$ select public.fn_movil_enviar(%L, 'trabajo_equipo_terminar', jsonb_build_object('trabajo_equipo_id', %s, 'fecha', current_date), now() - interval '1 hour') $q$,
+            pg_temp.c(67), (pg_temp.f(pg_temp.v('mtp9'), pg_temp.eq(8))).id)),
+  'El equipo se dio de baja en el taller sin reparar (reciclaje): en este trabajo ya no se anota nada más',
+  '59f2. lo que llegue tarde por la cola sobre el equipo reciclado se rechaza (no se «repara» un equipo de baja)');
+select pg_temp.como('a1');
 select lives_ok(format('select public.fn_trabajo_cerrar(%L, %s, null)', pg_temp.c(62), pg_temp.v('mtp9')), '59g. y se cierra');
 select is(pg_temp.ev(pg_temp.c(62)) ->> 'resultado', 'BAJA_SIN_REPARAR', '59h. como «dado de baja sin reparar», sin servicio');
 -- Un equipo YA reparado (terminado) no entra en esta regla: hay que entregarlo.
@@ -263,6 +269,35 @@ select public.fn_trabajo_equipo_terminar(pg_temp.c(65), (pg_temp.f(pg_temp.v('re
 select is(pg_temp.intentar(format('select public.fn_equipo_baja(%L, %s, %L, %L)', pg_temp.c(66), pg_temp.eq(9), 'RECICLAJE', 'nota')),
   format('El equipo tiene trabajo pendiente en T-%s (Reparación): ciérralo o entrégalo antes de darlo de baja', lpad(pg_temp.v('rep10')::text, 5, '0')),
   '59i. reparado y por entregar: la baja sigue bloqueada');
+
+-- Una baja antigua SIN motivo no cuenta como resuelta (P1 de Codex sobre dc13c47).
+insert into k values ('rep11', pg_temp.abrir(70, 'REP', array[pg_temp.eq(10), pg_temp.eq(11)]));
+select pg_temp.recibir(71, (pg_temp.f(pg_temp.v('rep11'), pg_temp.eq(10))).id);
+select pg_temp.recibir(72, (pg_temp.f(pg_temp.v('rep11'), pg_temp.eq(11))).id);
+insert into k values ('mtp11', pg_temp.abrir(73, 'MTP', array[pg_temp.eq(11)], pg_temp.v('rep11')));
+reset role;
+update public.equipos set activo = false where id = pg_temp.eq(10);   -- dato heredado: baja simple de antes, sin motivo
+select pg_temp.como('a1');
+select is(((pg_temp.prog(pg_temp.v('rep11'))).cerrable_sin_resultado, (pg_temp.prog(pg_temp.v('rep11'))).motivo_no_cerrable),
+  (false, 'Falta registrar el resultado REALIZADO'::text), '59j. con otro equipo de baja SIN motivo en el taller, la REP no se cierra sin resultado');
+-- Un destino que ya tiene su REALIZADO no recibe un equipo pendiente (P1 de Codex sobre dc13c47).
+insert into k values ('rep12', pg_temp.abrir(74, 'REP', array[pg_temp.eq(12)]));
+select pg_temp.recibir(75, (pg_temp.f(pg_temp.v('rep12'), pg_temp.eq(12))).id);
+insert into k values ('mtp13', pg_temp.abrir(76, 'MTP', array[pg_temp.eq(13)]));
+select pg_temp.recibir(77, (pg_temp.f(pg_temp.v('mtp13'), pg_temp.eq(13))).id);
+select public.fn_trabajo_equipo_terminar(pg_temp.c(78), (pg_temp.f(pg_temp.v('mtp13'), pg_temp.eq(13))).id, current_date);
+select public.fn_trabajo_registrar_resultado(pg_temp.c(79), pg_temp.v('mtp13'), current_date);
+select is(pg_temp.intentar(format('select public.fn_trabajo_trasladar(%L, %s, %s, array[%s])', pg_temp.c(80), pg_temp.v('rep12'), pg_temp.v('mtp13'), pg_temp.eq(12))),
+  format('El trabajo T-%s ya tiene su servicio realizado y el traslado lo dejaría incorrecto: rectifica antes ese servicio (con motivo) y vuelve a registrar el resultado cuando esté completo', lpad(pg_temp.v('mtp13')::text, 5, '0')),
+  '59k. un destino con su REALIZADO vigente: no');
+-- Solo los tipos que se cierran con fn_trabajo_cerrar se cierran sin resultado; una INC se sigue terminando a su manera.
+insert into k values ('inc14', pg_temp.abrir(81, 'INC', array[pg_temp.eq(14)]));
+select pg_temp.recibir(82, (pg_temp.f(pg_temp.v('inc14'), pg_temp.eq(14))).id);
+insert into k values ('rep14', pg_temp.abrir(83, 'REP', array[pg_temp.eq(14)], pg_temp.v('inc14')));
+select is(((pg_temp.prog(pg_temp.v('inc14'))).cerrable_sin_resultado, (pg_temp.prog(pg_temp.v('inc14'))).pasa_a_otro_trabajo), (false, false),
+  '59l. una INC cuyo equipo pasó a la REP no se «cierra sin resultado» (se termina con fn_trabajo_terminar, «Pasa a otro»)');
+select lives_ok(format($q$ select public.fn_trabajo_terminar(%L, %s, 'Pasa a reparación', 'PASA_A_OTRO') $q$, pg_temp.c(84), pg_temp.v('inc14')),
+  '59m. y la INC se termina sin que el equipo trasladado cuente «por entregar»');
 
 -- 7. Esquema y permisos --------------------------------------------------------------------------------------------------
 reset role;

@@ -130,6 +130,22 @@ begin
     return new;
   end if;
 
+  -- a2) (decisión 4; P1 de Codex sobre dc13c47) Lo que se dio de baja en el taller sin reparar, con el motivo Reciclaje, queda
+  --     resuelto en su trabajo abierto: no se termina, ni se recibe, ni se entrega, ni se rectifica (tampoco lo que llegue
+  --     tarde por la cola). Si administración vuelve a dar de alta el equipo, la fila vuelve a admitir operaciones.
+  if tg_op = 'UPDATE' and old.equipo_id is not null and not old.anulado and old.situacion in ('RECOGIDO', 'EN_TALLER', 'PARCIAL')
+     and (new.situacion, new.anulado, new.equipo_id, new.trabajo_id, new.cantidad, new.trasladado_a, new.terminado_en,
+          new.entregado_en, new.recibido_en)
+         is distinct from
+         (old.situacion, old.anulado, old.equipo_id, old.trabajo_id, old.cantidad, old.trasladado_a, old.terminado_en,
+          old.entregado_en, old.recibido_en)
+     and exists (select 1 from public.equipos e join public.trabajos w on w.id = old.trabajo_id
+                  where e.id = old.equipo_id and not e.activo and e.baja_motivo is not distinct from 'RECICLAJE'
+                    and w.estado = 'ABIERTO' and w.tipo <> 'DES'
+                    and public.fn_te_custodia(old.situacion, w.donde_se_hace, old.recibido_en)) then
+    raise exception 'El equipo se dio de baja en el taller sin reparar (reciclaje): en este trabajo ya no se anota nada más';
+  end if;
+
   -- b) Equipo bajo custodia de otro trabajo abierto.
   if new.equipo_id is null or new.anulado or new.situacion in ('TRASLADADO', 'ENTREGADO') then
     return new;
@@ -307,6 +323,12 @@ begin
   end if;
   if v_d.estado <> 'ABIERTO' then
     raise exception 'Solo se traslada a un trabajo abierto: T-% está %', lpad(v_d.id::text, 5, '0'), lower(v_d.estado);
+  end if;
+  -- P1 de Codex sobre dc13c47: la misma protección que fn_trabajo_alcance_ajustar. Un destino con su REALIZADO vigente no
+  -- recibe un equipo pendiente (el servicio y la renovación quedarían mal): se rectifica antes ese servicio.
+  if exists (select 1 from public.servicios s where s.trabajo_id = v_d.id and s.resultado = 'REALIZADO' and not s.anulado) then
+    raise exception 'El trabajo T-% ya tiene su servicio realizado y el traslado lo dejaría incorrecto: rectifica antes ese servicio (con motivo) y vuelve a registrar el resultado cuando esté completo',
+      lpad(v_d.id::text, 5, '0');
   end if;
   if coalesce((select pl.centro_id from public.planes pl where pl.id = v_o.plan_id), v_o.centro_id)
      is distinct from coalesce((select pl.centro_id from public.planes pl where pl.id = v_d.plan_id), v_d.centro_id) then
@@ -588,7 +610,7 @@ WITH alcance AS (
            FROM public.trabajo_alcance a
           ORDER BY a.trabajo_id, a.id DESC
         ), filas AS (
-         SELECT te.trabajo_id, te.cantidad, te.situacion, te.equipo_id, te.terminado_en, te.recibido_en, tw.donde_se_hace,
+         SELECT te.trabajo_id, te.cantidad, te.situacion, te.equipo_id, te.terminado_en, te.recibido_en, tw.donde_se_hace, tw.tipo,
             -- 2A: pasó a otro trabajo SIN terminarse aquí (sale del alcance efectivo de este trabajo).
             (te.situacion = 'TRASLADADO'::text AND te.terminado_en IS NULL) AS trasladado_sin_terminar,
             -- 2A (decisión 4): equipo bajo nuestra custodia sin reparar, dado de baja por reciclaje con el visto bueno del
@@ -596,7 +618,9 @@ WITH alcance AS (
             (te.situacion = ANY (ARRAY['RECOGIDO'::text, 'EN_TALLER'::text, 'PARCIAL'::text])
              -- (mismo criterio que fn_te_custodia, escrito aquí: la vista es security_invoker y la función es interna)
              AND (te.situacion = ANY (ARRAY['RECOGIDO'::text, 'EN_TALLER'::text]) OR tw.donde_se_hace = 'TALLER'::text OR te.recibido_en IS NOT NULL)
-             AND eq.activo IS FALSE AND eq.baja_motivo = 'RECICLAJE'::text) AS baja_sin_reparar
+             AND tw.tipo <> 'DES'::text
+             -- Siempre verdadero o falso (P1 de Codex sobre dc13c47): un equipo de baja SIN motivo no cuenta como resuelto.
+             AND COALESCE(eq.activo, true) IS FALSE AND eq.baja_motivo IS NOT DISTINCT FROM 'RECICLAJE'::text) AS baja_sin_reparar
            FROM ((public.trabajo_equipos te
              JOIN public.trabajos tw ON ((tw.id = te.trabajo_id)))
              LEFT JOIN public.equipos eq ON ((eq.id = te.equipo_id)))
@@ -645,9 +669,11 @@ WITH alcance AS (
      LEFT JOIN alcance al ON ((al.trabajo_id = t.id)))
      LEFT JOIN equipos e ON ((e.trabajo_id = t.id)))
      -- fuera: lo que sale del alcance efectivo. sin_resultado (decisiones 3 y 4): TODOS sus equipos pasaron a otro trabajo
-     -- sin terminarse aquí o se dieron de baja sin reparar: no queda nada que hacer ni que facturar en este trabajo.
+     -- sin terminarse aquí o se dieron de baja sin reparar: no queda nada que hacer ni que facturar en este trabajo. Solo en
+     -- los tipos que se cierran con fn_trabajo_cerrar (los que registran servicio); el resto se termina con fn_trabajo_terminar.
      CROSS JOIN LATERAL ( SELECT (COALESCE(e.trasladados_sin_terminar, (0)::bigint) + COALESCE(e.bajas_sin_reparar, (0)::bigint)) AS fuera,
-                                 (((COALESCE(e.trasladados_sin_terminar, (0)::bigint) + COALESCE(e.bajas_sin_reparar, (0)::bigint)) > 0)
+                                 ((t.tipo = ANY (ARRAY['MANTENIMIENTO'::text, 'MTP'::text, 'REPARACION'::text]))
+                                  AND ((COALESCE(e.trasladados_sin_terminar, (0)::bigint) + COALESCE(e.bajas_sin_reparar, (0)::bigint)) > 0)
                                   AND (COALESCE(e.resto, (0)::bigint) = 0)) AS sin_resultado) q
      CROSS JOIN LATERAL ( SELECT
                 CASE

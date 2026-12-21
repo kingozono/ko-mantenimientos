@@ -23,13 +23,17 @@ describe('registro de rutas', () => {
     // Fuera de él (móvil y barra del técnico) todo sigue como estaba.
     const de = (rol: { oficina: boolean; tecnico: boolean; campo?: boolean; pc?: boolean }, menuPc: boolean) =>
       MENU.filter((m) => veEnlace(m.para, rol) && veEnMenu(m, menuPc)).map((m) => (menuPc && m.textoPc) || m.texto)
-    expect(de({ oficina: true, tecnico: false, pc: true }, true)).toEqual(['Panel', 'Mi jornada', 'Agenda Planes', 'Avisos', 'Confirmar visitas', 'Rutas', 'Trabajos', 'Equipos', 'Movimientos', 'Pedidos', 'Revisar', 'Datos', 'Series', 'Usuarios', 'Registro de jornada'])
-    expect(de({ oficina: true, tecnico: false, campo: true, pc: true }, true)).toEqual(['Panel', 'Mi jornada', 'Agenda Planes', 'Avisos', 'Confirmar visitas', 'Rutas', 'Trabajos', 'Equipos', 'Movimientos', 'Pedidos', 'Revisar', 'Datos', 'Series', 'Usuarios', 'Registro de jornada', 'Enviados'])
+    expect(de({ oficina: true, tecnico: false, pc: true }, true)).toEqual(['Panel', 'Mi jornada', 'Agenda Planes', 'Avisos', 'Confirmar visitas', 'Rutas', 'Trabajos', 'Equipos', 'Movimientos', 'Pedidos', 'Revisar datos', 'Datos', 'Series', 'Usuarios', 'Registro de jornada'])
+    expect(de({ oficina: true, tecnico: false, campo: true, pc: true }, true)).toEqual(['Panel', 'Mi jornada', 'Agenda Planes', 'Avisos', 'Confirmar visitas', 'Rutas', 'Trabajos', 'Equipos', 'Movimientos', 'Pedidos', 'Revisar datos', 'Datos', 'Series', 'Usuarios', 'Registro de jornada', 'Enviados'])
     // Fuera del PC: la oficina conserva Salidas. El técnico en el PC, su menú de siempre (en el móvil lleva la barra: ver abajo).
     expect(de({ oficina: true, tecnico: false }, false)).toEqual(['Panel', 'Mi jornada', 'Agenda Planes', 'Avisos', 'Confirmar visitas', 'Salidas', 'Trabajos', 'Equipos', 'Movimientos', 'Pedidos', 'Revisar', 'Datos'])
     expect(de({ oficina: false, tecnico: true }, false)).toEqual(['Mi jornada', 'Ruta del día', 'Taller', 'Mis trabajos', 'Equipos', 'Materiales y cargos', 'Enviado'])
     expect(de({ oficina: true, tecnico: false, campo: true }, false)).toEqual(['Panel', 'Mi jornada', 'Agenda Planes', 'Avisos', 'Confirmar visitas', 'Ruta del día', 'Salidas', 'Trabajos', 'Taller', 'Equipos', 'Movimientos', 'Enviado', 'Pedidos', 'Revisar', 'Datos'])
     expect(MENU.find((m) => m.texto === 'Panel')).toMatchObject({ a: '/', exacto: true })
+    // 21/12 (administración): «Revisar» sale de Facturar y va a Configurar, junto a «Datos», como «Revisar datos» en el PC.
+    // Mismo enlace, mismo icono y mismos permisos (solo oficina).
+    expect(MENU.find((m) => m.a === '/centros-revisar')).toMatchObject(
+      { grupo: 'configurar', texto: 'Revisar', textoPc: 'Revisar datos', para: 'oficina', icono: 'revision' })
   })
 
   it('la cabecera pinta esos enlaces', () => {
@@ -41,7 +45,7 @@ describe('registro de rutas', () => {
        ['Pedidos', '/pedidos'], ['Revisar', '/centros-revisar'], ['Datos', '/datos']])
     // #374 (PC B-2): el título de cada apartado va delante de su primer enlace (el CSS solo lo enseña en el PC).
     expect([...nav.querySelectorAll('.menu-grupo')].map((e) => [e.textContent, e.nextElementSibling?.querySelector('a')?.textContent]))
-      .toEqual([['Planificar', 'Agenda Planes'], ['Seguir', 'Trabajos'], ['Facturar', 'Pedidos'], ['Configurar', 'Datos']])
+      .toEqual([['Planificar', 'Agenda Planes'], ['Seguir', 'Trabajos'], ['Facturar', 'Pedidos'], ['Configurar', 'Revisar']])
   })
 
   it('20/12: la barra inferior del técnico en el móvil es Ruta · Trabajos · Más, sin títulos de apartado', () => {

@@ -8,11 +8,47 @@
 // · Sin Google (sin clave, sin cuota o con error) se devuelve origen 'SIN_GOOGLE', el orden manual y
 //   enlaces a Maps: nunca se presenta como resultado de Google.
 // · enlaces_maps: tramos consecutivos de 3 paradas intermedias como máximo (límite de Maps en el móvil).
+// · Antes de ordenar, cada dirección con código postal se busca en Google (Geocoding API) obligando a ese
+//   código postal y a España, y a Routes va el punto encontrado: una calle con el mismo nombre en otra
+//   población no se confunde. Lo que Google no sitúa en su código postal vuelve como aviso. Si la
+//   búsqueda falla o la clave no la permite, se sigue como antes (texto) y se dice en `nota`.
 // Repositorio público: sin datos ni claves.
 import { createClient } from 'npm:@supabase/supabase-js@2'
 import {
-  CAMPOS_GOOGLE, cuerpoGoogle, enlacesMaps, ordenDesdeGoogle, validarPeticion,
+  type AvisoDireccion, CAMPOS_GOOGLE, codigoPostalDe, cuerpoGoogle, enlacesMaps, ordenDesdeGoogle,
+  parametrosGeocodificar, type Punto, type Puntos, puntoDesdeGeocodificacion, validarPeticion,
 } from '../../../app/src/lib/rutaGoogle.ts'
+
+/** Busca cada dirección con su código postal. Nunca falla: lo que no se puede comprobar va como texto. */
+async function comprobarDirecciones(direcciones: Array<[string, string]>, clave: string):
+  Promise<{ puntos: Puntos; avisos: AvisoDireccion[]; nota: string | null }> {
+  const puntos: Puntos = new Map()
+  const avisos: AvisoDireccion[] = []
+  let nota: string | null = null
+  await Promise.all(direcciones.map(async ([id, direccion]) => {
+    const q = parametrosGeocodificar(direccion)
+    const cp = codigoPostalDe(direccion)
+    if (!q || !cp) return
+    q.set('key', clave)
+    let cuerpo: unknown
+    try {
+      const r = await fetch(`https://maps.googleapis.com/maps/api/geocode/json?${q.toString()}`, { signal: AbortSignal.timeout(8000) })
+      cuerpo = await r.json()
+    } catch {
+      nota = 'No se han podido comprobar las direcciones con su código postal: Google ha usado el texto'
+      return
+    }
+    const estado = (cuerpo as { status?: string } | null)?.status
+    if (estado === 'REQUEST_DENIED' || estado === 'OVER_QUERY_LIMIT' || estado === 'OVER_DAILY_LIMIT' || estado === 'UNKNOWN_ERROR') {
+      nota = `Google no permite comprobar las direcciones (${estado}): ha usado el texto, sin forzar el código postal`
+      return
+    }
+    const { punto, aviso } = puntoDesdeGeocodificacion(cuerpo, cp)
+    if (punto) puntos.set(id, punto as Punto)
+    if (aviso) avisos.push({ id, motivo: aviso })
+  }))
+  return { puntos, avisos, nota }
+}
 
 const CORS = {
   'Access-Control-Allow-Origin': '*',
@@ -51,12 +87,18 @@ Deno.serve(async (req) => {
   const { data: permitido, error: errCuota } = await servidor.rpc('fn_ruta_cuota_consumir')
   if (errCuota || permitido !== true) return sinGoogle('Cuota mensual de Google agotada: orden manual')
 
+  const { puntos, avisos, nota } = await comprobarDirecciones([
+    ['origen', p.origen],
+    ...(p.destino ? [['destino', p.destino] as [string, string]] : []),
+    ...p.paradas.map((x) => [x.id, x.direccion] as [string, string]),
+  ], clave)
+
   let respuesta: Response
   try {
     respuesta = await fetch('https://routes.googleapis.com/directions/v2:computeRoutes', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', 'X-Goog-Api-Key': clave, 'X-Goog-FieldMask': CAMPOS_GOOGLE },
-      body: JSON.stringify(cuerpoGoogle(p)),
+      body: JSON.stringify(cuerpoGoogle(p, puntos)),
     })
   } catch {
     return sinGoogle('No se pudo contactar con Google: orden manual')
@@ -65,5 +107,5 @@ Deno.serve(async (req) => {
 
   const ruta = ordenDesdeGoogle(p, await respuesta.json().catch(() => null))
   if (!ruta) return sinGoogle('Respuesta de Google no válida: orden manual')
-  return json(200, { origen: 'GOOGLE', ...ruta, enlaces_maps: enlacesMaps(p, ruta.orden) })
+  return json(200, { origen: 'GOOGLE', ...ruta, enlaces_maps: enlacesMaps(p, ruta.orden, puntos), avisos, nota })
 })

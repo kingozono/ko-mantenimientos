@@ -2,7 +2,7 @@
 -- Solo datos ficticios (cliente 9001).
 begin;
 create extension if not exists pgtap with schema extensions;
-select plan(56);
+select plan(57);
 
 -- 1. Todas las tablas del esquema
 select tables_are(

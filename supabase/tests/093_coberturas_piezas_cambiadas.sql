@@ -2,7 +2,7 @@
 -- técnico (permiso aprobado el 20/12) con su cargo automático en el pedido. Solo datos ficticios (cliente 9001).
 begin;
 create extension if not exists pgtap with schema extensions;
-select plan(38);
+select plan(41);
 
 insert into auth.users (id) values ('00000000-0000-0000-0000-0000000093a1'), ('00000000-0000-0000-0000-0000000093a2'),
   ('00000000-0000-0000-0000-0000000093a3'), ('00000000-0000-0000-0000-0000000093a4');
@@ -228,6 +228,25 @@ select is((select v from k where n = 'c_sin'), 'El trabajo ya está cerrado: ind
 select is((select v from k where n = 'c_con'), 'ok', '36. con la referencia, el cargo de un trabajo cerrado se resuelve sin reabrirlo');
 select is((select revision || ' ' || revision_nota from public.trabajo_piezas where articulo_id = pg_temp.art('09301003') and baja_en is null),
   'EN_PEDIDO Pedido ficticio 9001-001', '37. y queda la referencia, con quién y cuándo');
+-- ===== P1 de Codex (21/12): «Rectificar» la fila del equipo conserva las piezas anotadas =====
+update public.trabajos set estado = 'ABIERTO', cerrado_en = null where id = (select v from k where n = 'w')::bigint;
+insert into k select 'n_antes', count(*)::text from public.trabajo_piezas where trabajo_equipo_id = pg_temp.te() and baja_en is null;
+select public.fn_rectificar('00000000-0000-0000-0000-000000093f01'::uuid, 'trabajo_equipos', pg_temp.te(),
+  'Rectificación ficticia', 'EN_TALLER', '00000000-0000-0000-0000-0000000093a1'::uuid);
+insert into k select 'te_nueva', r.sustituto_id::text from public.rectificaciones r
+  where r.tabla = 'trabajo_equipos' and r.registro_id = pg_temp.te();
+insert into k select 'te_vieja', v from k where n = 'te';
+update k set v = (select v from k where n = 'te_nueva') where n = 'te';
+select is((select count(*)::text from public.trabajo_piezas where trabajo_equipo_id = pg_temp.te() and baja_en is null),
+  (select v from k where n = 'n_antes'), '38. al rectificar, las piezas vigentes pasan a la fila nueva del equipo');
+select is((select count(*) from public.trabajo_piezas where trabajo_equipo_id = (select v from k where n = 'te_vieja')::bigint and baja_en is null),
+  0::bigint, '39. y no quedan piezas vigentes colgando de la fila anulada');
+select pg_temp.como('00000000-0000-0000-0000-0000000093a3');
+set local role authenticated;
+insert into k values ('re_marca', pg_temp.marcar('00000000-0000-0000-0000-000000093c09', '09301003'));
+reset role;
+select is((select v from k where n = 're_marca'), 'Esa pieza ya está anotada en este equipo',
+  '40. volver a marcar tras rectificar no crea otra anotación ni otro cargo');
 
 select * from finish();
 rollback;

@@ -459,3 +459,28 @@ begin
 end $$;
 revoke all on function public.fn_trabajo_piezas_opciones(bigint) from public, anon;
 grant execute on function public.fn_trabajo_piezas_opciones(bigint) to authenticated;
+
+-- P1 de Codex (21/12, sobre 997b867): «Rectificar» (fn_rectificar) anula la fila de trabajo_equipos y crea otra para el mismo
+-- equipo, y deja constancia en rectificaciones (registro_id = la anulada, sustituto_id = la nueva). Las piezas anotadas y
+-- vigentes pasan a la fila nueva: así se siguen viendo marcadas y volver a marcarlas no crea otra anotación ni otro cargo.
+-- Solo si la nueva es del mismo trabajo y del mismo equipo; las piezas dadas de baja se quedan donde estaban (historial).
+create function public.fn_rectificacion_piezas()
+returns trigger
+language plpgsql
+security definer
+set search_path = ''
+as $$
+begin
+  if new.tabla = 'trabajo_equipos' and new.sustituto_id is not null then
+    update public.trabajo_piezas tp
+       set trabajo_equipo_id = new.sustituto_id
+      from public.trabajo_equipos vieja, public.trabajo_equipos nueva
+     where tp.trabajo_equipo_id = new.registro_id and tp.baja_en is null
+       and vieja.id = new.registro_id and nueva.id = new.sustituto_id
+       and nueva.trabajo_id = vieja.trabajo_id and nueva.equipo_id is not distinct from vieja.equipo_id;
+  end if;
+  return new;
+end $$;
+revoke all on function public.fn_rectificacion_piezas() from public, anon, authenticated;
+create trigger rectificaciones_piezas after insert on public.rectificaciones
+  for each row execute function public.fn_rectificacion_piezas();

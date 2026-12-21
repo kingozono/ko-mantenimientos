@@ -17,6 +17,8 @@ begin
   end if;
 end $$;
 
+drop trigger rectificaciones_piezas on public.rectificaciones;
+drop function public.fn_rectificacion_piezas();
 drop function public.fn_trabajo_piezas_opciones(bigint);
 drop function public.fn_trabajo_pieza_revisar(uuid, bigint, text, text, uuid, text);
 drop function public.fn_trabajo_pieza_quitar(uuid, bigint, uuid, text);

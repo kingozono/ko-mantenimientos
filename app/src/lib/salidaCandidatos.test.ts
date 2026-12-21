@@ -1,0 +1,97 @@
+// Pospuestos, trabajos de mantenimiento abiertos y aviso «sin trabajo abierto» (21/12). Datos ficticios 9001.
+import { describe, expect, it } from 'vitest'
+import { calcularPospuestos, calcularTrabajosAbiertos, sinTrabajoAbierto, textoSinTrabajo, trabajoEnSalida } from './salidaCandidatos'
+import { moverA } from './salidas'
+
+const parada = (id: number, salida_id: number, plan_id: string, extra: Record<string, unknown> = {}) =>
+  ({ id, salida_id, plan_id, trabajo_id: null, accion: 'RECOGIDA' as const, notas: null, ...extra })
+
+describe('calcularPospuestos', () => {
+  const salidas = [
+    { id: 1, fecha: '2026-12-01', estado: 'CERRADA' },
+    { id: 2, fecha: '2026-12-02', estado: 'CERRADA' },
+    { id: 3, fecha: '2026-12-03', estado: 'ANULADA' },
+    { id: 4, fecha: '2026-12-01', estado: 'CERRADA' },
+  ]
+  it('sin parada posterior del plan: es pospuesta; con su trabajo solo si sigue abierto', () => {
+    const a = [parada(10, 1, '9001-01-01', { trabajo_id: 12 }), parada(11, 1, '9001-02-01', { trabajo_id: 99, accion: 'ENTREGA', notas: 'nota' })]
+    expect(calcularPospuestos(a, a, salidas, new Set([12]))).toEqual([
+      { parada_id: 10, salida_id: 1, fecha: '2026-12-01', plan_id: '9001-01-01', trabajo_id: 12, accion: 'RECOGIDA', notas: null },
+      { parada_id: 11, salida_id: 1, fecha: '2026-12-01', plan_id: '9001-02-01', trabajo_id: null, accion: 'ENTREGA', notas: 'nota' },
+    ])
+  })
+  it('una parada del plan en una salida posterior (no anulada) la quita; una anterior o anulada, no', () => {
+    const a = [parada(10, 2, '9001-01-01')]
+    expect(calcularPospuestos(a, [...a, parada(20, 1, '9001-01-01')], salidas, new Set())).toHaveLength(1)   // anterior
+    expect(calcularPospuestos(a, [...a, parada(21, 3, '9001-01-01')], salidas, new Set())).toHaveLength(1)   // anulada
+    expect(calcularPospuestos([parada(10, 1, '9001-01-01')], [parada(22, 2, '9001-01-01')], salidas, new Set())).toHaveLength(0)
+    // El mismo día, una salida de número mayor es posterior.
+    expect(calcularPospuestos([parada(10, 1, '9001-01-01')], [parada(23, 4, '9001-01-01')], salidas, new Set())).toHaveLength(0)
+  })
+  it('aplazada en una salida anulada: no cuenta', () => {
+    expect(calcularPospuestos([parada(10, 3, '9001-01-01')], [], salidas, new Set())).toEqual([])
+  })
+})
+
+describe('calcularTrabajosAbiertos', () => {
+  const trabajos = [
+    { id: 1, plan_id: '9001-01-01', donde_se_hace: 'TALLER' },
+    { id: 2, plan_id: '9001-02-01', donde_se_hace: 'CENTRO' },
+    { id: 3, plan_id: '9001-03-01', donde_se_hace: 'TALLER' },
+    { id: 4, plan_id: '9001-04-01', donde_se_hace: 'TALLER' },
+  ]
+  const equipos = [
+    { trabajo_id: 1, situacion: 'EN_CLIENTE', cantidad: 2 },
+    { trabajo_id: 3, situacion: 'EN_TALLER', cantidad: 1 },
+    { trabajo_id: 3, situacion: 'EN_CLIENTE', cantidad: 1, anulado: true },
+  ]
+  it('taller con equipos en el cliente o sin equipos: Recogida; centro: en el centro; taller sin nada en el cliente: fuera', () => {
+    expect(calcularTrabajosAbiertos(trabajos, equipos, [], null).map((t) => [t.trabajo_id, t.accion])).toEqual([
+      [1, 'RECOGIDA'], [2, 'MANTENIMIENTO_CENTRO'], [4, 'RECOGIDA'],
+    ])
+  })
+  it('fuera si ya está en una salida pendiente (por trabajo o por su plan sin trabajo); la aplazada y la salida actual no cuentan', () => {
+    const enSalidas = [
+      { salida_id: 7, plan_id: '9001-01-01', trabajo_id: 1 },
+      { salida_id: 7, plan_id: '9001-02-01', trabajo_id: null },
+      { salida_id: 7, plan_id: '9001-04-01', trabajo_id: 4, confirmacion: 'APLAZADA' },
+    ]
+    expect(calcularTrabajosAbiertos(trabajos, equipos, enSalidas, null).map((t) => t.trabajo_id)).toEqual([4])
+    expect(calcularTrabajosAbiertos(trabajos, equipos, enSalidas, 7).map((t) => t.trabajo_id)).toEqual([1, 2, 4])
+  })
+  it('trabajoEnSalida: por trabajo enlazado o por el plan en una parada sin trabajo', () => {
+    const t = { trabajo_id: 1, plan_id: '9001-01-01' }
+    expect(trabajoEnSalida(t, [{ plan_id: '9001-01-01', trabajo_id: 1 }])).toBe(true)
+    expect(trabajoEnSalida(t, [{ plan_id: '9001-01-01', trabajo_id: null }])).toBe(true)
+    expect(trabajoEnSalida(t, [{ plan_id: '9001-01-01', trabajo_id: 5 }])).toBe(false)
+  })
+})
+
+describe('sinTrabajoAbierto', () => {
+  const trabajos = [{ id: 1, plan_id: '9001-01-01', estado: 'ABIERTO' }, { id: 2, plan_id: '9001-02-01', estado: 'CERRADO' }]
+  const p = (plan_id: string, trabajo_id: number | null, accion: 'RECOGIDA' | 'ENTREGA' | 'MANTENIMIENTO_CENTRO' = 'RECOGIDA', confirmacion?: string) =>
+    ({ plan_id, trabajo_id, accion, confirmacion })
+  it('recogida o entrega sin trabajo abierto en su plan, o con su trabajo cerrado: avisa', () => {
+    expect(sinTrabajoAbierto(p('9001-01-01', null), trabajos)).toBe(false)
+    expect(sinTrabajoAbierto(p('9001-02-01', null), trabajos)).toBe(true)
+    expect(sinTrabajoAbierto(p('9001-02-01', 2, 'ENTREGA'), trabajos)).toBe(true)
+    expect(sinTrabajoAbierto(p('9001-03-01', null), trabajos)).toBe(true)
+  })
+  it('sin datos, aplazada o acción que no se registra contra un trabajo: no avisa', () => {
+    expect(sinTrabajoAbierto(p('9001-03-01', null), null)).toBe(false)
+    expect(sinTrabajoAbierto(p('9001-03-01', null, 'RECOGIDA', 'APLAZADA'), trabajos)).toBe(false)
+    expect(sinTrabajoAbierto(p('9001-03-01', null, 'MANTENIMIENTO_CENTRO'), trabajos)).toBe(false)
+  })
+  it('texto', () => {
+    expect(textoSinTrabajo('RECOGIDA')).toBe('Sin trabajo abierto: el técnico no podrá registrar la recogida')
+    expect(textoSinTrabajo('ENTREGA')).toBe('Sin trabajo abierto: el técnico no podrá registrar la entrega')
+  })
+})
+
+describe('moverA', () => {
+  it('lleva un elemento a otra posición', () => {
+    expect(moverA(['a', 'b', 'c', 'd'], 3, 0)).toEqual(['d', 'a', 'b', 'c'])
+    expect(moverA(['a', 'b', 'c', 'd'], 0, 2)).toEqual(['b', 'c', 'a', 'd'])
+    expect(moverA(['a', 'b'], 0, 5)).toEqual(['a', 'b'])
+  })
+})

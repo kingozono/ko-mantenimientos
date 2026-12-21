@@ -24,6 +24,11 @@ export type ParadaEdicion = {
   notas: string | null
   confirmacion?: string
   etiqueta: string            // «Cliente · Centro» para la pantalla
+  /** Solo en pantalla (21/12): datos del centro para ordenar de un vistazo. Pueden faltar. */
+  centro?: string | null
+  cliente?: string | null
+  poblacion?: string | null
+  zona?: string | null        // código de zona del centro (NN.NN…), si tiene
 }
 
 export type SalidaEdicion = {
@@ -98,7 +103,7 @@ export async function listarSalidas(cliente: SupabaseClient, filtro: string | Fi
 type FilaParada = {
   id: number; plan_id: string; trabajo_id: number | null; accion: Accion; cita_hora: string | null; notas: string | null
   confirmacion: string; orden: number
-  planes: { centros: { nombre: string | null; clientes: { nombre: string } | null } | null } | null
+  planes: { centros: { nombre: string | null; poblacion?: string | null; zona_codigo?: string | null; clientes: { nombre: string } | null } | null } | null
 }
 
 export async function cargarSalida(cliente: SupabaseClient, id: number): Promise<SalidaEdicion | null> {
@@ -106,7 +111,7 @@ export async function cargarSalida(cliente: SupabaseClient, id: number): Promise
     Omit<SalidaEdicion, 'paradas'> | null
   if (!s) return null
   const filas = comprobar(await cliente.from('paradas')
-    .select('id, plan_id, trabajo_id, accion, cita_hora, notas, confirmacion, orden, planes(centros(nombre, clientes(nombre)))')
+    .select('id, plan_id, trabajo_id, accion, cita_hora, notas, confirmacion, orden, planes(centros(nombre, poblacion, zona_codigo, clientes(nombre)))')
     .eq('salida_id', id).order('orden')) as unknown as FilaParada[]
   return {
     ...s,
@@ -114,6 +119,8 @@ export async function cargarSalida(cliente: SupabaseClient, id: number): Promise
       id: f.id, plan_id: f.plan_id, trabajo_id: f.trabajo_id, accion: f.accion, cita_hora: f.cita_hora?.slice(0, 5) ?? null,
       notas: f.notas, confirmacion: f.confirmacion,
       etiqueta: [f.planes?.centros?.clientes?.nombre, f.planes?.centros?.nombre].filter(Boolean).join(' · '),
+      centro: f.planes?.centros?.nombre ?? null, cliente: f.planes?.centros?.clientes?.nombre ?? null,
+      poblacion: f.planes?.centros?.poblacion ?? null, zona: f.planes?.centros?.zona_codigo ?? null,
     })),
   }
 }
@@ -130,6 +137,15 @@ export function mover<T>(lista: T[], i: number, paso: -1 | 1): T[] {
   if (j < 0 || j >= lista.length) return lista
   const copia = [...lista]
   ;[copia[i], copia[j]] = [copia[j], copia[i]]
+  return copia
+}
+
+/** Lleva la parada de la posición `desde` a la posición `hasta` (arrastrar con el ratón; solo en pantalla). */
+export function moverA<T>(lista: T[], desde: number, hasta: number): T[] {
+  if (desde === hasta || desde < 0 || hasta < 0 || desde >= lista.length || hasta >= lista.length) return lista
+  const copia = [...lista]
+  const [x] = copia.splice(desde, 1)
+  copia.splice(hasta, 0, x)
   return copia
 }
 

@@ -20,6 +20,8 @@ export type FilaVista = {
 }
 
 export type Fila = FilaVista & {
+  /** 21/12: para enlazar a la ficha del cliente desde la lista (null si no se sabe). */
+  cliente_id?: number | null
   cliente: string
   centro: string
   poblacion: string
@@ -99,7 +101,7 @@ export async function todas<T>(cliente: SupabaseClient, tabla: string, columnas:
   }
 }
 
-type Centro = { id: number; nombre: string | null; poblacion: string | null; zona_codigo: string | null; clientes: { nombre: string } | null }
+type Centro = { id: number; cliente_id?: number | null; nombre: string | null; poblacion: string | null; zona_codigo: string | null; clientes: { nombre: string } | null }
 type Zona = { codigo: string; nombre: string }
 
 /** Provincia (nivel 1, NN) a partir del código de cualquier nivel. */
@@ -129,6 +131,7 @@ export function unir(vista: FilaVista[], centros: Centro[], zonas: Zona[], modal
     const provincia = zonaNivel1(c?.zona_codigo ?? null)
     return {
       ...v,
+      cliente_id: c?.cliente_id ?? null,
       cliente: c?.clientes?.nombre ?? '',
       centro: c?.nombre ?? '',
       poblacion: c?.poblacion ?? '',
@@ -162,7 +165,7 @@ export async function cargarVencimientos(cliente: SupabaseClient): Promise<Fila[
   const [vista, centros, zonas, modalidades] = await Promise.all([
     todas<FilaVista>(cliente, 'v_vencimientos',
       'plan_id, centro_id, situacion, reclama, vencimiento, dias, estado, prioridad, ultimo_servicio_vigente, periodicidad_aplicada, periodicidad_origen, activo_efectivo', 'plan_id'),
-    todas<Centro>(cliente, 'centros', 'id, nombre, poblacion, zona_codigo, clientes(nombre)', 'id'),
+    todas<Centro>(cliente, 'centros', 'id, cliente_id, nombre, poblacion, zona_codigo, clientes(nombre)', 'id'),
     todas<Zona>(cliente, 'zonas', 'codigo, nombre', 'codigo'),
     leerModalidades(cliente),
   ])

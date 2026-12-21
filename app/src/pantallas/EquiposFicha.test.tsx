@@ -210,6 +210,48 @@ describe('Tablero de Equipos (2.4)', () => {
     expect(within(camino).queryByRole('button', { name: 'Dar entrada en el taller T-00012' })).toBeNull()
   })
 
+  it('«Lo trae el técnico»: se ofrece entre las procedencias y la anotación lleva origen TECNICO, sin más datos', async () => {
+    const { almacen } = montar('/equipos?vista=tablero')
+    const u = userEvent.setup()
+    const camino = await screen.findByRole('region', { name: 'Recogido, de camino' })
+    await u.click(await within(camino).findByRole('button', { name: 'Dar entrada en el taller T-00012' }))
+    const form = within(camino).getByRole('form', { name: 'Dar entrada en el taller T-00012' })
+    // Las de siempre, en el mismo orden, y «Lo trae el técnico» antes de «Otro» (mismo texto que el historial «Recibidos»).
+    expect(within(form).getAllByRole('radio').map((r) => r.closest('label')!.textContent!.trim())).toEqual([
+      'Lo entrega el cliente en persona', 'Mensajería del cliente', 'Recogida pedida a nuestra agencia', 'Lo trae el técnico', 'Otro',
+    ])
+    await u.click(within(form).getByLabelText('Lo trae el técnico'))
+    // No exige nota (solo «Otro» la exige).
+    expect(within(form).getByText('Notas (opcional)')).toBeInTheDocument()
+    await u.type(within(form).getByRole('textbox'), ' Vino en la furgoneta ')
+    await u.click(within(form).getByRole('button', { name: 'Confirmar la entrada' }))
+    await waitFor(async () => expect((await almacen.todas()).map((a) => [a.operacion, a.args])).toEqual([
+      ['trabajo_recibir', { trabajo_id: 12, trabajo_equipo_id: 72, cantidad: null, origen_entrada: 'TECNICO', notas: 'Vino en la furgoneta' }],
+    ]))
+    expect(await within(camino).findByText(/Entrada en el taller anotada/)).toBeInTheDocument()
+  })
+
+  it('las demás procedencias no cambian: cada una anota su propio origen; «Otro» sigue pidiendo nota', async () => {
+    const casos: [string, string][] = [['Lo entrega el cliente en persona', 'CLIENTE_EN_PERSONA'], ['Recogida pedida a nuestra agencia', 'RECOGIDA_AGENCIA'], ['Otro', 'OTRO']]
+    for (const [texto, valor] of casos) {
+      const { almacen } = montar('/equipos?vista=tablero')
+      const u = userEvent.setup()
+      const camino = await screen.findByRole('region', { name: 'Recogido, de camino' })
+      await u.click(await within(camino).findByRole('button', { name: 'Dar entrada en el taller T-00012' }))
+      const form = within(camino).getByRole('form', { name: 'Dar entrada en el taller T-00012' })
+      await u.click(within(form).getByLabelText(texto))
+      if (valor === 'OTRO') {
+        expect(within(form).getByRole('button', { name: 'Confirmar la entrada' })).toBeDisabled()
+        await u.type(within(form).getByRole('textbox'), 'Nota ficticia')
+      }
+      await u.click(within(form).getByRole('button', { name: 'Confirmar la entrada' }))
+      await waitFor(async () => expect((await almacen.todas()).map((a) => a.args)).toEqual([
+        { trabajo_id: 12, trabajo_equipo_id: 72, cantidad: null, origen_entrada: valor, notas: valor === 'OTRO' ? 'Nota ficticia' : null },
+      ]))
+      cleanup()
+    }
+  })
+
   it('con una búsqueda que deja 1 de 2 equipos del trabajo, solo se recibe el que se ve y se confirma', async () => {
     const tablas = tablasEquipoFicha()
     // Trabajo 13 con dos equipos de camino: 907 (KO-00007) y 908.

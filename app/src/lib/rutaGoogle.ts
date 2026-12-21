@@ -133,7 +133,12 @@ export function codigoPostalDe(direccion: string): string | null {
 export function parametrosGeocodificar(direccion: string): URLSearchParams | null {
   const cp = codigoPostalDe(direccion)
   if (!cp) return null
-  return new URLSearchParams({ address: direccion, components: `postal_code:${cp}|country:ES`, region: 'es', language: 'es' })
+  // Google pide cada componente en address O en components, no en los dos (si se repite puede dar
+  // ZERO_RESULTS): el código postal sale del texto y va solo en el filtro.
+  const i = direccion.lastIndexOf(cp)
+  const sinCp = (direccion.slice(0, i) + direccion.slice(i + cp.length))
+    .replace(/\s+,/g, ',').replace(/,\s*,/g, ',').replace(/\s{2,}/g, ' ').replace(/^[\s,]+|[\s,]+$/g, '')
+  return new URLSearchParams({ address: sinCp, components: `postal_code:${cp}|country:ES`, region: 'es', language: 'es' })
 }
 
 /**

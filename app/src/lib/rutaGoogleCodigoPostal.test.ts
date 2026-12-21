@@ -26,7 +26,11 @@ describe('código postal de la dirección', () => {
   })
   it('la búsqueda obliga al código postal y a España; sin código postal no se busca', () => {
     const q = parametrosGeocodificar(DIR)!
-    expect(q.get('address')).toBe(DIR)
+    // El código postal va solo en el filtro, no repetido en el texto (Google puede dar ZERO_RESULTS).
+    expect(q.get('address')).toBe('Calle Ficticia 5, Municipio ficticio, Provincia ficticia')
+    expect(q.get('address')).not.toContain('28999')
+    expect(parametrosGeocodificar('Calle Ficticia 5, 28999, Provincia ficticia')!.get('address')).toBe('Calle Ficticia 5, Provincia ficticia')
+    expect(parametrosGeocodificar('Calle Ficticia 5 28999')!.get('address')).toBe('Calle Ficticia 5')
     expect(q.get('components')).toBe('postal_code:28999|country:ES')
     expect(q.get('key')).toBeNull()
     expect(parametrosGeocodificar('Calle Ficticia 1, Municipio ficticio')).toBeNull()

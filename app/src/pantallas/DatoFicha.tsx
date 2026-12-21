@@ -13,6 +13,7 @@ import { ConfiguracionEquipo } from '../componentes/ConfiguracionEquipo'
 import { FotosEquipo } from '../componentes/FotosEquipo'
 import { TrabajosDelPlan } from '../componentes/TrabajosDelPlan'
 import { PiezasModelo } from '../componentes/PiezasModelo'
+import { CoberturaPlan } from '../componentes/CoberturaPlan'
 import {
   CAMPOS_CORRECCION, DEF, ETIQUETA_CORRECCION, aTexto, camposDe, crear, datosAlta, diferencias, editar, inicioAlta,
   anidado, esCambioAjeno, esTabla, leerHijos, leerHistorial, leerPropuestas, textoBaja, leerRegistro, listar, mostrar, proponer,
@@ -234,6 +235,8 @@ function Ficha({ cliente, perfil, tabla, registro }: { cliente: SupabaseClient; 
           nota="El alta deja el equipo en el centro de este plan (no lo vincula al plan). «Descripción de los equipos» y «Unidades previstas» no crean equipos."
           alta={admin ? `/datos/equipos/nuevo?centro_id=${encodeURIComponent(String(original.centro_id))}&volver=${encodeURIComponent(`/datos/planes/${registro}`)}` : null} />
       )}
+      {/* #545: cobertura contratada (TOTAL, SELECT o ninguna); la cambia administración. */}
+      {tabla === 'planes' && <CoberturaPlan cliente={cliente} usuarioId={perfil.id} planId={registro} admin={admin} />}
       {tabla === 'planes' && <TrabajosDelPlan cliente={cliente} planId={registro} />}
 
       <div className="bloque">

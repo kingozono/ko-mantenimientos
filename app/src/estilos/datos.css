@@ -112,3 +112,10 @@
 /* 22/12: alta de un centro dentro de la ficha de su cliente. */
 .centros-cliente .alta-en-linea { border-top: 1px solid var(--color-borde); margin-top: .75rem; padding-top: .75rem; }
 .centros-cliente .alta-en-linea h3 { margin: 0 0 .5rem; font-size: 1rem; }
+/* Ficha del centro (22/12): cada plan con el número en negrita y una línea compacta de etiquetas debajo. */
+.planes-centro .plan-centro { flex: 1 1 100%; min-width: 0; display: flex; flex-direction: column; gap: var(--esp-1); }
+.plan-centro-cabeza { display: flex; flex-wrap: wrap; align-items: center; gap: var(--esp-1) var(--esp-2); }
+.plan-centro-num { font-weight: var(--peso-titulo); font-variant-numeric: tabular-nums; }
+.plan-centro-linea { display: flex; flex-wrap: wrap; align-items: center; gap: var(--esp-1) var(--esp-4); }
+.plan-centro-linea .plan-dato { white-space: nowrap; }
+.plan-centro-linea .plan-dato > .suave { text-transform: uppercase; letter-spacing: 0.04em; font-size: 0.75rem; }

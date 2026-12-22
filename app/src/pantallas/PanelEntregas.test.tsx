@@ -169,8 +169,7 @@ describe('lib/sinEntrega y textos del filtro', () => {
 describe('sinEntrega · lectura del detalle (P1 de Codex sobre df6521f)', () => {
   it('nombra la clave foránea de trabajo_equipos → equipos (hay dos: equipo_id y retirado_equipo_id)', async () => {
     const { readFileSync } = await import('node:fs')
-    const { fileURLToPath } = await import('node:url')
-    const fuente = readFileSync(fileURLToPath(new URL('../lib/sinEntrega.ts', import.meta.url)), 'utf8')
+    const fuente = readFileSync('src/lib/sinEntrega.ts', 'utf8')
     expect(fuente).toContain('equipos!trabajo_equipos_equipo_id_fkey(modelo)')
     expect(fuente).not.toMatch(/[^!_]equipos\(modelo\)/)
   })

@@ -1,4 +1,5 @@
 -- SAT-KO · Urgencia de los trabajos (#540). Decisiones de administración del 20/12/2026:
+-- 22/12/2026: renombrada de 20261221100000 a 20261221125000 para quedar detrás de las ya aplicadas (20261221110000, #554) y de la 20261221120000 (#576).
 --   · 18:36 · tres niveles: Urgente, Alta y Normal (Normal por defecto).
 --   · 18:36 · la marcan Administración y Oficina; el técnico la ve y no la cambia.
 --   · 18:36 · caducidad OPCIONAL, «en contadas ocasiones»: sin fecha, la urgencia no caduca; con fecha, a partir del día
@@ -17,7 +18,7 @@
 --
 -- No cambia nada de lo que ya existe: los trabajos actuales quedan en Normal y ninguna función ni vista existente se toca.
 -- Integrar NO aplica nada: aplicarla en producción requiere el «aprobado» expreso de administración y la copia del día.
--- Vuelta atrás: supabase/vueltas/vuelta_20261221100000_urgencia_trabajos.sql.
+-- Vuelta atrás: supabase/vueltas/vuelta_20261221125000_urgencia_trabajos.sql.
 
 -- ---------------------------------------------------------------------------
 -- 1. Catálogo de urgencias

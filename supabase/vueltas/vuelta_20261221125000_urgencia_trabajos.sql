@@ -1,4 +1,4 @@
--- Vuelta atrás de 20261221100000_urgencia_trabajos.sql (#540).
+-- Vuelta atrás de 20261221125000_urgencia_trabajos.sql (#540).
 --
 -- Quita la función para marcar la urgencia, la de la urgencia vigente, las dos columnas del trabajo y el catálogo.
 --

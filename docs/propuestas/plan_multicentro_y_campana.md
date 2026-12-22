@@ -1,8 +1,9 @@
 # Plan multicentro y campaña de mantenimiento · PROPUESTA (22/12/2026)
 
 > Estado: **propuesta con decisiones parciales de administración (22/12/2026)**: aprobado el **plan único** para
-> clientes con varios centros (este caso y futuros), **D3**, **D4**, **D11** y que solo cuentan los planes **ACTIVOS**
-> (ver §7). El resto de dudas siguen abiertas. Lo decidido se anotará en `docs/DECISIONES.md` al integrar.
+> clientes con varios centros (este caso y futuros), **D3**, **D4**, **D11**, **D12** (cantidad 1 en la línea única) y
+> que solo cuentan los planes **ACTIVOS** (ver §7). El resto de dudas siguen abiertas. Lo decidido se anotará en
+> `docs/DECISIONES.md` al integrar.
 > Este PR solo trae la **fase 1** (base de datos, sin pantallas). Ejemplos con datos ficticios: cliente **9001** y sus
 > «estaciones» ficticias.
 
@@ -107,7 +108,7 @@ diciendo de qué estación salió.
 
 - El trabajo de campaña genera **un pedido** a Líder con el NIF de dirección del **centro principal** y Su Ref. = ID
   del plan, como hoy, al **cerrar la campaña**, con **una línea por campaña** (el servicio de mantenimiento anual), no
-  una por estación ni por equipo (**D4, decidido 22/12/2026**). El texto de la línea lo fija administración; no va en el
+  una por estación ni por equipo, y con **cantidad 1** (**D4 y D12, decididas 22/12/2026**). El texto de la línea lo fija administración; no va en el
   repositorio.
 
 ## 4. Informe de campaña
@@ -173,7 +174,7 @@ Cada fase es una migración con su vuelta atrás, sus pruebas y su «aprobado».
 
 Decisiones de administración del **22/12/2026**: plan único para un cliente con varios centros, válido para este caso y
 para los que vengan; **solo planes ACTIVOS** (añadir un centro a un plan ya lo exige con `fn_plan_exigir_activo`, y la
-campaña y su pedido solo se preparan para planes activos); D3, D4 y D11 decididas. El resto, **abiertas**.
+campaña y su pedido solo se preparan para planes activos); D3, D4, D11 y D12 decididas. El resto, **abiertas**.
 
 | # | Duda | Propuesta | Estado |
 |---|---|---|---|
@@ -188,7 +189,7 @@ campaña y su pedido solo se preparan para planes activos); D3, D4 y D11 decidid
 | D9 | ¿El informe se envía al cliente con **fotos**? | Primera versión sin fotos; se añaden si las pide el cliente | Abierta |
 | D10 | En el **móvil**, con «Traslado al taller», ¿se deja otro equipo de reserva en la estación? | Lo decide el técnico: si deja uno, es sustitución completa | Abierta |
 | D11 | ¿Se usará también para **otros clientes** con varios centros y contrato único (cadenas, colegios…)? | Sí: el diseño no es específico de un cliente | **Decidida**: sí, plan único también para casos futuros |
-| D12 | Con «una línea por campaña», ¿la **cantidad** de la línea es 1 (el servicio anual) o el número de equipos? | La que indique administración al fijar la línea | Abierta |
+| D12 | Con «una línea por campaña», ¿la **cantidad** de la línea es 1 (el servicio anual) o el número de equipos? | La que indique administración al fijar la línea | **Decidida**: **cantidad 1** |
 
 ## 8. Relación con otros trabajos abiertos
 

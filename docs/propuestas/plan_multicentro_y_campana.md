@@ -165,10 +165,13 @@ Cada fase es una migración con su vuelta atrás, sus pruebas y su «aprobado».
 - **Vista `v_plan_centros`** con `security_invoker`: respeta los permisos de quien la lee.
 - **`fn_plan_centro_anadir(clave, plan, centro, nota)`** y **`fn_plan_centro_quitar(clave, plan, centro, motivo)`**:
   solo oficina y administración; reintento con la misma clave devuelve lo mismo y con otros datos se rechaza; evento en
-  `eventos`. Quitar exige motivo y rehúsa si el plan aún tiene equipos vigentes de ese centro.
+  `eventos`. Añadir exige que el plan esté de alta **y en situación ACTIVO** (decisión del 22/12; un plan A RECUPERAR,
+  CANAL o TRASPASADO no gana centros). Quitar exige motivo y rehúsa si el plan aún tiene equipos vigentes de ese centro,
+  pero **sí se permite en un plan que ya no está ACTIVO**, para poder limpiar.
 - **Permisos**: oficina, administración y técnico leen; nadie escribe directamente; sin sesión, nada.
 - **No cambia** ninguna función existente ni ningún dato. Vuelta atrás en
-  `supabase/vueltas/vuelta_20261222110000_plan_centros.sql` (rehúsa si queda alguna cobertura vigente).
+  `supabase/vueltas/vuelta_20261222110000_plan_centros.sql`: rehúsa si `plan_centros` tiene **cualquier** fila, vigente o
+  de baja (es historial y no se borra); solo deshace con la tabla vacía.
 
 ## 7. Dudas para administración
 

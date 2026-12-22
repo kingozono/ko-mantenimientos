@@ -1,21 +1,24 @@
 -- ---------------------------------------------------------------------------
 -- Vuelta atrás de 20261222110000_plan_centros.sql (plan multicentro, fase 1, propuesta del 22/12/2026).
 --
--- REHÚSA si algún plan cubre todavía algún centro adicional (fila vigente en plan_centros): antes se quitan con
--- «Quitar centro» (fn_plan_centro_quitar), que deja el motivo y el autor en `eventos`. Así la vuelta no hace desaparecer
--- en silencio una cobertura en uso.
--- Las coberturas ya dadas de baja SÍ se pierden de la tabla, pero siguen enteras en `eventos` (tipos `plan_centro_anadir`
--- y `plan_centro_quitar`, con plan, centro, fechas, nota, motivo y autor), y los eventos no se tocan.
--- La migración no redefinió ninguna función existente: no hay nada que restaurar. planes, plan_equipos, trabajos y
--- paradas no cambian.
+-- REHÚSA si `plan_centros` tiene CUALQUIER fila, vigente o ya dada de baja: esa tabla es el historial de qué centros
+-- cubrió cada plan y cuándo, y la regla del proyecto es que nada se borra. Solo se puede volver atrás mientras la tabla
+-- esté vacía (por ejemplo, justo después de aplicarla y antes de usarla). Si ya se ha usado, la marcha atrás no es esta
+-- vuelta: se decide aparte con administración (corrección hacia delante).
+-- Corrige el P1-2 del dictamen NO APROBABLE sobre 82e8ffb: antes solo miraba las filas vigentes y borraba el histórico.
+-- La migración no redefinió ninguna función existente: no hay nada que restaurar. planes, plan_equipos, trabajos,
+-- paradas y eventos no cambian.
 -- Ensayo: supabase/vueltas/ensayo_vuelta_20261222110000.sql.
 
 do $$
-declare v_n integer;
+declare v_vigentes integer; v_baja integer;
 begin
-  select count(*) into v_n from public.plan_centros where baja_en is null;
-  if v_n > 0 then
-    raise exception 'Hay % centro(s) adicional(es) vigente(s) en planes: quítalos antes con fn_plan_centro_quitar', v_n;
+  select count(*) filter (where baja_en is null), count(*) filter (where baja_en is not null)
+    into v_vigentes, v_baja
+    from public.plan_centros;
+  if v_vigentes + v_baja > 0 then
+    raise exception 'No se vuelve atrás: plan_centros tiene % fila(s) (% vigente(s) y % de baja) y es historial que no se borra. Solo se puede deshacer con la tabla vacía; si ya se usó, hay que decidir con administración una corrección hacia delante',
+      v_vigentes + v_baja, v_vigentes, v_baja;
   end if;
 end $$;
 

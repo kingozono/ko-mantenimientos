@@ -5,7 +5,7 @@
 -- unicidad del código y se crea otro cliente ficticio también con 9001.
 begin;
 create extension if not exists pgtap with schema extensions;
-select plan(38);
+select plan(43);
 
 insert into auth.users (id) values ('00000000-0000-0000-0000-0000000101a1'), ('00000000-0000-0000-0000-0000000101a2'),
   ('00000000-0000-0000-0000-0000000101a3');
@@ -136,6 +136,28 @@ set local role authenticated;
 select is(pg_temp.anadir('00000000-0000-0000-0000-000000101b15', pg_temp.c('61')), 'ok', '37. se puede volver a cubrir (fila nueva)');
 reset role;
 select is((select count(*)::int from public.plan_centros where centro_id = pg_temp.c('61')), 2, '38. historial: una baja y una vigente');
+
+-- Solo planes ACTIVOS (decisión de administración del 22/12/2026; regresión del P1-1 del dictamen sobre 82e8ffb) ----------------
+insert into public.planes (id, centro_id, periodicidad_meses, situacion) values ('9001-63-01', pg_temp.c('63'), 12, 'A RECUPERAR');
+select pg_temp.como('00000000-0000-0000-0000-0000000101a1');
+set local role authenticated;
+select is(pg_temp.intentar(format('select public.fn_plan_centro_anadir(%L, %L, %s)', '00000000-0000-0000-0000-000000101b16',
+  '9001-63-01', pg_temp.c('61'))),
+  'Solo se añaden centros a planes en situación ACTIVO: el plan 9001-63-01 está en «A RECUPERAR»',
+  '39. a un plan A RECUPERAR (de alta) no se le añaden centros');
+reset role;
+select is((select count(*)::int from public.plan_centros where plan_id = '9001-63-01'), 0, '40. …y no queda ninguna fila');
+select is((select count(*)::int from public.eventos where clave_operacion = '00000000-0000-0000-0000-000000101b16'), 0, '41. …ni evento');
+-- Quitar SÍ se permite en un plan que ya no está ACTIVO (para poder limpiar).
+update public.planes set situacion = 'A RECUPERAR' where id = '9001-60-01';
+select pg_temp.como('00000000-0000-0000-0000-0000000101a1');
+set local role authenticated;
+select is(pg_temp.intentar(format('select public.fn_plan_centro_quitar(%L, %L, %s, %L)', '00000000-0000-0000-0000-000000101b17',
+  '9001-60-01', pg_temp.c('61'), 'Limpieza ficticia')), 'ok', '42. de un plan A RECUPERAR sí se quita un centro');
+select is(pg_temp.anadir('00000000-0000-0000-0000-000000101b18', pg_temp.c('63')),
+  'Solo se añaden centros a planes en situación ACTIVO: el plan 9001-60-01 está en «A RECUPERAR»',
+  '43. …pero ya no se le añaden');
+reset role;
 
 select * from finish();
 rollback;

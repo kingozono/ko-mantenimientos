@@ -17,7 +17,8 @@
 --   · `fn_plan_centro_anadir` y `fn_plan_centro_quitar`: solo oficina y administración, con el patrón de siempre
 --     (idempotencia por clave con `fn_dato_reintento`, `fn_autor_rol`, evento con `fn_evento_registrar`, security
 --     definer, search_path vacío, revoke y grant). Quitar exige motivo y rehúsa si el plan aún tiene equipos vigentes de
---     ese centro (primero se sacan del plan).
+--     ese centro (primero se sacan del plan). Añadir exige además que el plan esté en situación ACTIVO (decisión de
+--     administración del 22/12/2026); quitar no, para poder limpiar planes que ya no están ACTIVOS.
 --   · Permisos: oficina, administración y técnico LEEN (como `planes`); nadie escribe directamente.
 --
 -- Qué NO hace (fases siguientes, ver la propuesta): no cambia la apertura del trabajo, las paradas, la sustitución, la
@@ -134,7 +135,13 @@ begin
   -- Cerrojo del plan: dos altas a la vez del mismo centro no pasan las dos (además manda el índice único).
   select * into v_plan from public.planes where id = p_plan_id for update;
   if not found then raise exception 'El plan % no existe', coalesce(p_plan_id, '?'); end if;
-  perform public.fn_plan_exigir_activo(p_plan_id);
+  perform public.fn_plan_exigir_activo(p_plan_id);   -- baja lógica del plan, su centro o su cliente
+  -- Decisión de administración (22/12/2026): solo se añaden centros a planes en situación ACTIVO (no A RECUPERAR, CANAL,
+  -- TRASPASADO…). Quitar un centro de un plan que ya no está ACTIVO sí se permite, para poder limpiar.
+  if v_plan.situacion is distinct from 'ACTIVO' then
+    raise exception 'Solo se añaden centros a planes en situación ACTIVO: el plan % está en «%»', p_plan_id, coalesce(v_plan.situacion, '?')
+      using errcode = 'check_violation';
+  end if;
   select * into v_centro from public.centros where id = p_centro_id;
   if not found then raise exception 'El centro no existe'; end if;
   if not v_centro.activo then raise exception 'El centro está de baja'; end if;
@@ -153,7 +160,7 @@ begin
   return v_id;
 end $$;
 comment on function public.fn_plan_centro_anadir(uuid, text, bigint, text, uuid, text) is
-  'Añade un centro adicional (del mismo cliente) a un plan. Oficina y administración. Devuelve el id de plan_centros.';
+  'Añade un centro adicional (del mismo cliente) a un plan ACTIVO y de alta. Oficina y administración. Devuelve el id de plan_centros.';
 revoke all on function public.fn_plan_centro_anadir(uuid, text, bigint, text, uuid, text) from public, anon;
 grant execute on function public.fn_plan_centro_anadir(uuid, text, bigint, text, uuid, text) to authenticated;
 
@@ -204,6 +211,6 @@ begin
   return v_fila.id;
 end $$;
 comment on function public.fn_plan_centro_quitar(uuid, text, bigint, text, uuid, text) is
-  'Da de baja (con motivo) un centro adicional de un plan. Rehúsa si el plan aún tiene equipos vigentes de ese centro.';
+  'Da de baja (con motivo) un centro adicional de un plan, esté o no ACTIVO (para poder limpiar). Rehúsa si el plan aún tiene equipos vigentes de ese centro.';
 revoke all on function public.fn_plan_centro_quitar(uuid, text, bigint, text, uuid, text) from public, anon;
 grant execute on function public.fn_plan_centro_quitar(uuid, text, bigint, text, uuid, text) to authenticated;

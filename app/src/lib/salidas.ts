@@ -7,6 +7,7 @@ import type { SupabaseClient } from '@supabase/supabase-js'
 export type Accion = 'RECOGIDA' | 'ENTREGA' | 'MANTENIMIENTO_CENTRO' | 'REPARACION' | 'PRESUPUESTO'
 
 import { hoyEnEspana } from './fechas'
+import { todas, zonaNivel2 } from './vencimientos'
 export { hoyEnEspana }
 
 export type EstadoSalida = 'PREPARADA' | 'CONFIRMADA' | 'EN_CURSO' | 'CERRADA' | 'ANULADA'
@@ -42,7 +43,9 @@ export type SalidaEdicion = {
   paradas: ParadaEdicion[]
 }
 
-export type ResumenSalida = { id: number; fecha: string; tecnico_id: string | null; estado: EstadoSalida; paradas: number }
+export type ZonaSalida = { codigo: string; nombre: string }
+/** `zonas`: las zonas que visita, en el orden de sus paradas (22/12). */
+export type ResumenSalida = { id: number; fecha: string; tecnico_id: string | null; estado: EstadoSalida; paradas: number; zonas: ZonaSalida[] }
 
 function comprobar<T>(r: { data: T | null; error: { message: string } | null }): T {
   if (r.error) throw new Error(r.error.message)
@@ -96,10 +99,53 @@ export async function listarSalidas(cliente: SupabaseClient, filtro: string | Fi
   if (f.hasta) q = q.lte('fecha', f.hasta)
   if (!f.anuladas) q = q.neq('estado', 'ANULADA')
   const descendente = f.desde < hoyEnEspana()
-  const salidas = comprobar(await q.order('fecha', { ascending: !descendente }).order('id', { ascending: !descendente })) as Omit<ResumenSalida, 'paradas'>[]
+  const salidas = comprobar(await q.order('fecha', { ascending: !descendente }).order('id', { ascending: !descendente })) as Omit<ResumenSalida, 'paradas' | 'zonas'>[]
   if (salidas.length === 0) return []
-  const paradas = comprobar(await cliente.from('paradas').select('salida_id').in('salida_id', salidas.map((s) => s.id))) as { salida_id: number }[]
-  return salidas.map((s) => ({ ...s, paradas: paradas.filter((p) => p.salida_id === s.id).length }))
+  const [paradas, nombres] = await Promise.all([leerParadasConZona(cliente, salidas.map((s) => s.id)), leerNombresZona(cliente)])
+  return salidas.map((s) => {
+    const suyas = paradas.filter((p) => p.salida_id === s.id)
+    return { ...s, paradas: suyas.length, zonas: zonasDeParadas(suyas, nombres) }
+  })
+}
+
+type ParadaConZona = { salida_id: number; orden: number; planes: { centros: { zona_codigo: string | null } | null } | null }
+const PAGINA = 1000
+const TROZO_IDS = 150
+
+/** Paradas de esas salidas con la zona de su centro (la misma lectura que «Preparar salida»). Por trozos de ids y de
+ *  1000 en 1000 (límite de la API), para que «Todas» no se quede corta. */
+async function leerParadasConZona(cliente: SupabaseClient, ids: number[]): Promise<ParadaConZona[]> {
+  const filas: ParadaConZona[] = []
+  for (let i = 0; i < ids.length; i += TROZO_IDS) {
+    const trozo = ids.slice(i, i + TROZO_IDS)
+    for (let desde = 0; ; desde += PAGINA) {
+      const datos = comprobar(await cliente.from('paradas').select('id, salida_id, orden, planes(centros(zona_codigo))')
+        .in('salida_id', trozo).order('salida_id').order('orden').order('id').range(desde, desde + PAGINA - 1)) as unknown as ParadaConZona[]
+      filas.push(...datos)
+      if (datos.length < PAGINA) break
+    }
+  }
+  return filas
+}
+
+/** Nombres de las zonas para el `title`. Si no se pueden leer, se enseñan solo los códigos (no es imprescindible). */
+async function leerNombresZona(cliente: SupabaseClient): Promise<Map<string, string>> {
+  try {
+    const zonas = await todas<{ codigo: string; nombre: string | null }>(cliente, 'zonas', 'codigo, nombre', 'codigo')
+    return new Map(zonas.map((z) => [z.codigo, z.nombre ?? '']))
+  } catch {
+    return new Map()
+  }
+}
+
+/** Zonas distintas (nivel NN.NN, como en «Preparar salida») en el orden de las paradas. Sin zona: no se inventa. */
+export function zonasDeParadas(paradas: ParadaConZona[], nombres: Map<string, string> = new Map()): ZonaSalida[] {
+  const vistas: ZonaSalida[] = []
+  for (const p of [...paradas].sort((a, b) => a.orden - b.orden)) {
+    const codigo = zonaNivel2(p.planes?.centros?.zona_codigo ?? null)
+    if (codigo && !vistas.some((z) => z.codigo === codigo)) vistas.push({ codigo, nombre: nombres.get(codigo) ?? '' })
+  }
+  return vistas
 }
 
 type FilaParada = {

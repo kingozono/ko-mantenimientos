@@ -34,19 +34,23 @@ function Marca({ v, n }: { v: VisitaSeg; n: number }) {
   return <span className="seg-num" aria-hidden="true">{n}</span>
 }
 
+/** Nombre del centro con altura fija (hasta 2 líneas, recortado; completo en `title`), para que la acción y el estado
+ *  queden a la misma altura en todas las paradas (22/12). */
+function NombreParada({ nombre }: { nombre: string }) {
+  return <strong className="seg-paso-nombre" title={nombre}>{nombre}</strong>
+}
+
 /** Un paso del recorrido. `tramo`: cómo es la línea que llega a este paso desde el anterior. */
 function PasoVisita({ v, n, tramo }: { v: VisitaSeg; n: number; tramo: 'hecho' | 'actual' | 'pendiente' | null }) {
+  const accion = `${TEXTO_ACCION[v.accion] ?? v.accion}${v.cita ? ` · cita ${v.cita}` : ''}${v.aplazadaAntes !== null ? ' · aplazada antes' : ''}`
   return (
     <li className={`seg-paso seg-${v.estado}${v.hecha ? ' hecha' : ''}${tramo ? ` tramo-${tramo}` : ''}`}>
       <Marca v={v} n={n} />
       <div className="seg-visita-texto">
-        <strong>{v.etiqueta || `Plan ${v.planId}`}</strong>
-        <span className="suave">
-          {TEXTO_ACCION[v.accion] ?? v.accion}{v.cita ? ` · cita ${v.cita}` : ''}
-          {v.aplazadaAntes !== null ? ' · aplazada antes' : ''}
-        </span>
-        {v.detalle && <span className="suave">{v.detalle}</span>}
-        <Insignia tono={TONO_VISITA[v.estado]}>{textoEstadoVisita(v)}</Insignia>
+        <NombreParada nombre={v.etiqueta || `Plan ${v.planId}`} />
+        <span className="suave seg-paso-accion" title={accion}>{accion}</span>
+        <span className="seg-paso-estado"><Insignia tono={TONO_VISITA[v.estado]}>{textoEstadoVisita(v)}</Insignia></span>
+        {v.detalle && <span className="suave seg-paso-detalle">{v.detalle}</span>}
       </div>
     </li>
   )
@@ -60,8 +64,8 @@ function PasoAplazada({ etiqueta }: { etiqueta: string }) {
         <svg viewBox="0 0 16 16" width="14" height="14"><path d="M6 4v8M10 4v8" stroke="currentColor" strokeWidth="2" strokeLinecap="round" /></svg>
       </span>
       <div className="seg-visita-texto">
-        <strong>{etiqueta}</strong>
-        <Insignia tono="aviso">Aplazada</Insignia>
+        <NombreParada nombre={etiqueta} />
+        <span className="seg-paso-estado"><Insignia tono="aviso">Aplazada</Insignia></span>
       </div>
     </li>
   )

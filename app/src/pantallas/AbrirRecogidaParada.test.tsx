@@ -65,6 +65,10 @@ describe('lib · abrir trabajo de recogida', () => {
     expect(a).toMatch(/^[0-9a-f]{8}-[0-9a-f]{4}-8[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/)
     expect(await claveRecogidaParada(71)).toBe(a)
     expect(await claveRecogidaParada(72)).not.toBe(a)
+    // Otra persona, otro trabajo previo o una apertura tras uno cerrado: otra clave (fn_evento_existente solo deja reutilizar al autor).
+    const b = await claveRecogidaParada(71, YO)
+    expect(await claveRecogidaParada(71, YO)).toBe(b)
+    expect(new Set([a, b, await claveRecogidaParada(71, 'otra'), await claveRecogidaParada(71, YO, 801), await claveRecogidaParada(71, YO, null, [801])]).size).toBe(5)
   })
 
   it('como Trabajos › Nuevo: MTO del plan, equipos del plan marcados y nunca menos esperados que marcados', () => {
@@ -100,7 +104,7 @@ describe('Editar salida · «Abrir trabajo de recogida» (mejora 1, 21/12)', () 
     await waitFor(() => expect(t.paradas.find((p) => p.id === 71)!.trabajo_id).toBe(801))
     expect(llamadas).toHaveLength(1)
     expect(llamadas[0]).toMatchObject({
-      p_clave: await claveRecogidaParada(71), p_plan_id: '9001-02-01', p_tipo: 'MANTENIMIENTO', p_nivel_detalle: 'MIXTO',
+      p_clave: await claveRecogidaParada(71, YO), p_plan_id: '9001-02-01', p_tipo: 'MANTENIMIENTO', p_nivel_detalle: 'MIXTO',
       p_cantidad: 3, p_equipos: [901, 902], p_autor: YO, p_origen: 'OFICINA', p_centro_id: null,
     })
     expect(await screen.findByText(/Trabajo 801 abierto y enlazado a la parada/)).toBeInTheDocument()
@@ -261,5 +265,40 @@ describe('base sin la columna cancelada_en (anterior a 070000)', () => {
     render(<MemoryRouter initialEntries={['/salidas/7']}><App config={configOk} cliente={f.cliente} /></MemoryRouter>)
     await userEvent.click(await within((await waitFor(() => listaParadas()))[0]).findByRole('button', { name: 'Abrir trabajo de recogida' }))
     await waitFor(() => expect(t.paradas[0].trabajo_id).toBe(801))
+  })
+})
+
+describe('P1 de Codex sobre e3049ad (#599): la clave ya devolvió un trabajo que se cerró', () => {
+  it('si el trabajo recuperado por la clave ya no está abierto, abre otro con la clave siguiente y lo enlaza', async () => {
+    const t = tablas([paradaG(71, 7, 1, '9001-02-01')], 'CONFIRMADA')
+    const primera = await claveRecogidaParada(71, YO)
+    const claves: string[] = []
+    montar(t, async (fn, args) => {
+      if (fn !== 'fn_trabajo_abrir') return { data: null, error: null, status: 200 }
+      claves.push(String(args.p_clave))
+      if (args.p_clave === primera) {
+        // Esa clave ya abrió el 801, que se cerró después: la base devuelve su id sin mirar el estado.
+        if (!t.trabajos.some((x) => x.id === 801)) t.trabajos.push({ id: 801, plan_id: '9001-02-01', estado: 'CERRADO' })
+        return { data: 801, error: null, status: 200 }
+      }
+      if (!t.trabajos.some((x) => x.id === 802)) t.trabajos.push({ id: 802, plan_id: '9001-02-01', estado: 'ABIERTO' })
+      return { data: 802, error: null, status: 200 }
+    })
+    await userEvent.click(await within((await waitFor(() => listaParadas()))[0]).findByRole('button', { name: 'Abrir trabajo de recogida' }))
+    await waitFor(() => expect(t.paradas[0].trabajo_id).toBe(802))
+    expect(claves).toEqual([primera, await claveRecogidaParada(71, YO, null, [801])])
+    expect(await screen.findByText(/Trabajo 802 abierto y enlazado a la parada/)).toBeInTheDocument()
+    expect(screen.queryByText(/Trabajo 801/)).toBeNull()
+  })
+
+  it('con un trabajo cerrado enlazado, abrir de nuevo usa otra clave (no recupera el cerrado)', async () => {
+    const t = tablas([paradaG(71, 7, 1, '9001-02-01', { trabajo_id: 5 })])
+    t.trabajos.push({ id: 5, plan_id: '9001-02-01', estado: 'CERRADO' })
+    const llamadas: Record<string, unknown>[] = []
+    montar(t, rpcBase(t, llamadas))
+    await userEvent.click(await within((await waitFor(() => listaParadas()))[0]).findByRole('button', { name: 'Abrir trabajo de recogida' }))
+    await waitFor(() => expect(t.paradas[0].trabajo_id).toBe(801))
+    expect(llamadas[0].p_clave).toBe(await claveRecogidaParada(71, YO, 5))
+    expect(t.trabajos.find((x) => x.id === t.paradas[0].trabajo_id)?.estado).toBe('ABIERTO')
   })
 })

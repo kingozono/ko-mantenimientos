@@ -45,17 +45,31 @@ export function accionRecogida(p: ParadaRecogida, trabajos: TrabajoDePlan[] | nu
 export const puedeAbrirRecogida = (p: ParadaRecogida, trabajos: TrabajoDePlan[] | null) => accionRecogida(p, trabajos) === 'abrir'
 
 /**
- * Clave estable de la parada para fn_trabajo_abrir (uuid). Se deriva de su id (SHA-256 de un texto fijo con el id), con
- * forma de UUID versión 8: la misma parada da siempre la misma clave, en cualquier equipo y sesión; dos paradas, claves
- * distintas. La base guarda la clave en eventos.clave_operacion: un segundo envío devuelve el trabajo ya abierto.
+ * Clave estable de la parada para fn_trabajo_abrir (uuid). Se deriva (SHA-256, con forma de UUID versión 8) de:
+ *  · la parada;
+ *  · quien la pulsa: fn_evento_existente solo admite reutilizar una clave a su autor. Si dos personas la pulsan, la segunda
+ *    choca con trabajos_uno_abierto_idx (un mantenimiento abierto por plan) y se enlaza el de la primera: nunca hay dos;
+ *  · el trabajo que la parada tenía enlazado al empezar (ninguno o uno cerrado): abrir de nuevo tras cerrar el anterior
+ *    es otra apertura, no un reintento (P1 de Codex, #599);
+ *  · `tras`: trabajos que esta misma clave ya devolvió y no siguen abiertos (se cerraron entretanto), en orden.
+ * Mismos datos, misma clave: un doble clic o un reintento devuelven el mismo trabajo.
  */
-export async function claveRecogidaParada(paradaId: number): Promise<string> {
-  const datos = new TextEncoder().encode(`ko-mto:abrir-trabajo-recogida:parada:${paradaId}`)
-  const h = new Uint8Array(await crypto.subtle.digest('SHA-256', datos)).slice(0, 16)
+export async function claveRecogidaParada(paradaId: number, usuarioId = '', previo: number | null = null, tras: number[] = []): Promise<string> {
+  const texto = `ko-mto:abrir-trabajo-recogida:parada:${paradaId}:usuario:${usuarioId}:previo:${previo ?? '-'}:tras:${tras.join(',')}`
+  const h = new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(texto))).slice(0, 16)
   h[6] = (h[6] & 0x0f) | 0x80   // versión 8
   h[8] = (h[8] & 0x3f) | 0x80   // variante RFC 4122
   const x = [...h].map((b) => b.toString(16).padStart(2, '0')).join('')
   return `${x.slice(0, 8)}-${x.slice(8, 12)}-${x.slice(12, 16)}-${x.slice(16, 20)}-${x.slice(20)}`
+}
+
+/** ¿Sigue abierto el trabajo? null si no se puede leer. */
+async function estaAbierto(cliente: SupabaseClient, id: number): Promise<boolean | null> {
+  try {
+    const { data, error } = await cliente.from('trabajos').select('id, estado').eq('id', id).maybeSingle()
+    if (error) return null
+    return (data as { estado?: string } | null)?.estado === 'ABIERTO'
+  } catch { return null }
 }
 
 /** Lo que se envía a fn_trabajo_abrir: como Trabajos › Nuevo para un mantenimiento (decisión del 15/12, #475). */
@@ -135,27 +149,39 @@ export async function abrirTrabajoRecogida(
   if (p.id === undefined) return { tipo: 'error', mensaje: 'Guarda la salida antes de abrir el trabajo.' }
   const mal = await comprobarParada(cliente, p)
   if (mal) return { tipo: 'error', mensaje: mal }
-  const clave = await claveRecogidaParada(p.id)
   const plan = await leerPlan(cliente, p.plan_id)
   const equipos = plan?.centro_id != null ? await leerEquiposPlan(cliente, p.plan_id, plan.centro_id) : null
   const d = datosRecogida(p.plan_id, plan?.cantidad_prevista ?? null, equipos?.delPlan.map((e) => e.id) ?? [], salidaId)
-  const r = await abrirTrabajo(cliente, usuarioId, clave, d)
+  const previo = p.trabajo_id == null ? null : Number(p.trabajo_id)
+  const tras: number[] = []
   let trabajoId: number | null = null
   let yaAbierto = false
-  if (!r.error) {
-    const id = Number(r.data)
-    if (Number.isInteger(id) && id > 0) trabajoId = id
-  } else if (esYaAbierto(r)) {
-    const mio = await trabajoDeClave(cliente, clave, usuarioId)
-    if (mio.estado === 'ENCONTRADO') trabajoId = mio.id
-    else {
-      trabajoId = await trabajoAbiertoDe(cliente, p.plan_id)
-      yaAbierto = trabajoId != null
+  // Una clave ya usada devuelve su trabajo aunque se haya cerrado después (fn_evento_existente va antes de todo): si el
+  // devuelto no sigue abierto, se pasa a la clave siguiente (`tras`). Pocas vueltas: cada una es un trabajo cerrado.
+  for (let vuelta = 0; vuelta < 5 && trabajoId == null; vuelta++) {
+    const clave = await claveRecogidaParada(p.id, usuarioId, previo, tras)
+    const r = await abrirTrabajo(cliente, usuarioId, clave, d)
+    let id: number | null = null
+    let esDeOtro = false
+    if (!r.error) {
+      const n = Number(r.data)
+      if (Number.isInteger(n) && n > 0) id = n
+    } else if (esYaAbierto(r)) {
+      const mio = await trabajoDeClave(cliente, clave, usuarioId)
+      if (mio.estado === 'ENCONTRADO') id = mio.id
+      else { id = await trabajoAbiertoDe(cliente, p.plan_id); esDeOtro = id != null }
+    } else {
+      return { tipo: 'error', mensaje: `No se ha podido abrir el trabajo: ${textoError(r)}` }
     }
-  } else {
-    return { tipo: 'error', mensaje: `No se ha podido abrir el trabajo: ${textoError(r)}` }
+    if (id == null) return { tipo: 'error', mensaje: 'No se ha podido saber qué trabajo se ha abierto. Vuelve a cargar la salida.' }
+    const abierto = await estaAbierto(cliente, id)
+    if (abierto === null) return { tipo: 'error', mensaje: `No se ha podido comprobar si el trabajo ${id} sigue abierto. Vuelve a pulsar (no se duplicará).` }
+    if (abierto) { trabajoId = id; yaAbierto = esDeOtro }
+    else if (esDeOtro || tras.includes(id) || id === previo) {
+      return { tipo: 'error', mensaje: `El trabajo ${id} ya no está abierto. Vuelve a cargar la salida.` }
+    } else tras.push(id)
   }
-  if (trabajoId == null) return { tipo: 'error', mensaje: 'No se ha podido saber qué trabajo se ha abierto. Vuelve a cargar la salida.' }
+  if (trabajoId == null) return { tipo: 'error', mensaje: 'No se ha podido abrir un trabajo abierto para esta parada. Vuelve a cargar la salida.' }
   const enlazada = await enlazarParada(cliente, p, trabajoId)
   return { tipo: 'ok', trabajoId, enlazada, yaAbierto, sinEquipos: equipos === null, movilPorPlan: p.trabajo_id == null }
 }

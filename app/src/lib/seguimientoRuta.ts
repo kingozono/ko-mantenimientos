@@ -375,6 +375,12 @@ type FilaParadaLeida = Omit<ParadaSeg, 'etiqueta'> & {
   planes: { centros: { nombre: string | null; clientes: { nombre: string | null } | null } | null } | null
 }
 
+/** Nombre de una parada en el seguimiento: solo el del centro (petición del 22/12); si el centro no tiene nombre,
+ *  el del cliente como respaldo. Vacío si no hay ninguno (la pantalla pone entonces «Plan …»). */
+export function nombreParadaSeg(centro: string | null | undefined, cliente: string | null | undefined): string {
+  return centro?.trim() || cliente?.trim() || ''
+}
+
 export type SeguimientoLeido = { grupos: GrupoSeg[]; tecnicos: Record<string, string>; leidoEn: string }
 
 /** Lee las salidas de la fecha, sus paradas y los eventos de los técnicos, y las resume. */
@@ -387,7 +393,7 @@ export async function cargarSeguimiento(cliente: SupabaseClient, fecha: string =
       'planes(centros(nombre, clientes(nombre)))')
     .in('salida_id', salidas.map((s) => s.id)).order('salida_id').order('orden')) as unknown as FilaParadaLeida[]
   const paradas: ParadaSeg[] = filas.map(({ planes, ...p }) => ({
-    ...p, etiqueta: [planes?.centros?.clientes?.nombre, planes?.centros?.nombre].filter(Boolean).join(' · '),
+    ...p, etiqueta: nombreParadaSeg(planes?.centros?.nombre, planes?.centros?.clientes?.nombre),
   }))
   const tecnicosIds = [...new Set(salidas.map((s) => s.tecnico_id).filter((x): x is string => x != null))]
   const desde = `${sumarDias(fecha, -1)}T00:00:00Z`

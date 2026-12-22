@@ -7,7 +7,9 @@
 -- el error).
 begin;
 insert into auth.users (id) values ('00000000-0000-0000-0000-0000000e9801');
-insert into public.usuarios (id, nombre, rol, activo) values ('00000000-0000-0000-0000-0000000e9801', 'Oficina ficticia (ensayo)', 'oficina', true);
+insert into auth.users (id) values ('00000000-0000-0000-0000-0000000e9802');
+insert into public.usuarios (id, nombre, rol, activo) values ('00000000-0000-0000-0000-0000000e9801', 'Oficina ficticia (ensayo)', 'oficina', true),
+  ('00000000-0000-0000-0000-0000000e9802', 'Administración ficticia (ensayo)', 'administracion', true);
 insert into public.clientes (codigo_erp, nombre) values ('9001', 'Cliente ficticio');
 insert into public.centros (cliente_id, numero, nombre) select id, '97', 'Centro ficticio 97' from public.clientes where codigo_erp = '9001';
 insert into public.equipos (centro_id, modelo, numero_serie)
@@ -44,6 +46,8 @@ do $$ begin
   assert (select resuelto from public.trabajo_terminados where trabajo_id = (select v from t where n = 'rep100')) = 'PASA_A_OTRO', 'cierre PASA_A_OTRO';
   assert (select situacion from public.trabajo_equipos where id = pg_temp.fila((select v from t where n = 'mtp100'), pg_temp.eq(1))) = 'TERMINADO', 'MTP terminado';
   assert (select estado from public.trabajos where id = (select v from t where n = 'baja100')) = 'CERRADO', 'REP de la baja cerrada';
+  -- P1 del revisor sobre 58644a3: la fila queda marcada como «dado de baja sin reparar» (histórico).
+  assert (select baja_sin_reparar_motivo from public.trabajo_equipos where id = pg_temp.fila((select v from t where n = 'baja100'), pg_temp.eq(2))) = 'RECICLAJE', 'marca histórica puesta';
 end $$;
 
 -- 2. Revertir (no hay trabajos abiertos con equipos trasladados: la REP está cerrada).
@@ -55,6 +59,7 @@ do $$ begin
   -- Los datos del traslado se conservan.
   assert (select situacion from public.trabajo_equipos te where te.trabajo_id = (select v from t where n = 'rep100')) = 'TRASLADADO', 'origen TRASLADADO conservado';
   assert (select trasladado_a from public.trabajo_equipos te where te.trabajo_id = (select v from t where n = 'rep100')) is not null, 'enlace conservado';
+  assert (select baja_sin_reparar_en from public.trabajo_equipos where id = pg_temp.fila((select v from t where n = 'baja100'), pg_temp.eq(2))) is not null, 'marca histórica conservada';
 end $$;
 
 -- 3. Operar con las funciones anteriores: el MTP se entrega y se cierra; vuelve a admitirse el mismo equipo en dos trabajos.
@@ -79,6 +84,21 @@ do $$ begin
     raise exception 'la guarda no actuó';
   exception when others then
     assert sqlerrm like 'El equipo está en el taller por el trabajo T-%', 'guarda tras reaplicar: ' || sqlerrm;
+  end;
+end $$;
+
+-- 4a. P1 del revisor sobre 58644a3: la REP cerrada sin resultado antes de la vuelta (marca conservada) sigue sin resultado y
+--     sin pedido aunque se vuelva a dar de alta su equipo reciclado.
+select public.fn_equipo_alta_de_nuevo(pg_temp.c(370), pg_temp.eq(2), 'Ensayo ficticio', '00000000-0000-0000-0000-0000000e9802');
+do $$ begin
+  assert (select activo from public.equipos where id = pg_temp.eq(2)), 'equipo de nuevo de alta';
+  assert (select cerrable_sin_resultado and bajas_sin_reparar = 1 from public.v_trabajos_progreso where trabajo_id = (select v from t where n = 'baja100')),
+    'la REP sigue resuelta como baja sin reparar';
+  begin
+    perform public.fn_pedidos_contenido(array[(select v from t where n = 'baja100')], current_date);
+    raise exception 'el pedido no se rechazó';
+  exception when others then
+    assert sqlerrm like '%se cierra sin reparar nada%', 'pedido rechazado: ' || sqlerrm;
   end;
 end $$;
 
@@ -114,7 +134,9 @@ select public.fn_trabajo_cerrar(pg_temp.c(403), (select v from t where n = 'r4')
 do $$ begin
   assert not exists (select 1 from pg_trigger where tgname = 'trabajo_equipos_guarda_custodia'), 'segunda vuelta';
   assert (select count(*) from public.trabajo_equipos where situacion = 'TRASLADADO') = 4, 'cuatro orígenes trasladados conservados (uno, la INC)';
-  assert (select count(*) from public.equipos where numero_serie like 'ENS-97-%' and not activo and baja_motivo = 'RECICLAJE') = 2, 'bajas conservadas';
+  assert (select count(*) from public.equipos where numero_serie like 'ENS-97-%' and not activo and baja_motivo = 'RECICLAJE') = 1, 'baja conservada (la otra se deshizo en 4a)';
+  assert (select count(*) from public.trabajo_equipos te join public.equipos e on e.id = te.equipo_id
+           where e.numero_serie like 'ENS-97-%' and te.baja_sin_reparar_en is not null) = 2, 'las dos marcas históricas conservadas';
   assert position('rectifica primero ese servicio' in pg_get_functiondef('public.fn_equipo_alta_de_nuevo(uuid,bigint,text,uuid,text)'::regprocedure)) = 0,
     'fn_equipo_alta_de_nuevo vuelve a la de #576';
 end $$;

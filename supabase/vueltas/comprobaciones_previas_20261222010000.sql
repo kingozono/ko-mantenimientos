@@ -47,7 +47,7 @@ select count(*) as abiertos_con_origen from public.trabajos where trabajo_origen
 
 -- 5. Que no exista ya nada con los nombres nuevos (columnas, funciones, disparador).
 select (select count(*) from information_schema.columns where table_schema = 'public' and table_name = 'trabajo_equipos'
-          and column_name in ('trasladado_a', 'traslado_de')) as columnas,
+          and column_name in ('trasladado_a', 'traslado_de', 'baja_sin_reparar_en', 'baja_sin_reparar_motivo')) as columnas,
        (select count(*) from pg_proc where proname in ('fn_trabajo_trasladar', 'fn_trabajo_traslado_fila', 'fn_te_custodia',
           'fn_trabajo_equipos_guarda_custodia')) as funciones,
        (select count(*) from pg_trigger where tgname = 'trabajo_equipos_guarda_custodia') as disparador;

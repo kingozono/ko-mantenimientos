@@ -60,17 +60,27 @@
 --   · v_pedidos_afectados (P1 de Codex sobre 280285b): un traslado (en el origen y, con fn_trabajo_trasladar, en el destino)
 --     y una baja en el taller sin reparar avisan, como un ajuste de alcance, de los ficheros de pedidos ya generados con ese
 --     trabajo («TRASLADO DE EQUIPOS» y «BAJA SIN REPARAR»: regenerar o revisar en el ERP). Mismas columnas.
---   · La guarda lee el equipo con FOR SHARE antes de rechazar lo que llega sobre un equipo reciclado: se serializa con
---     fn_equipo_baja (P1 de Codex sobre 280285b: terminar y reciclar a la vez).
+--   · fn_equipo_baja bloquea las filas del equipo (FOR UPDATE) antes de comprobar y marcar, y la guarda rechaza lo que
+--     llega sobre una fila marcada: terminar y reciclar a la vez se serializan (P1 de Codex sobre 280285b).
 --   · fn_equipo_baja_bloqueos (#576): una fila TRASLADADO no bloquea la baja (la del destino sí).
 --   · fn_equipo_baja_en_taller (interna), fn_equipo_baja y fn_equipo_baja_comprobar (#576): decisión 4. La comprobación
 --     separa lo que está en el taller sin reparar («taller_sin_reparar») de los bloqueos, así que la pantalla de #576 no lo
 --     bloquea y la base exige el motivo y la nota (el error se ve en la pantalla).
 --   · fn_equipo_alta_de_nuevo (#576; P1 de Codex sobre 93da3a7): no se vuelve a dar de alta un equipo reciclado sin reparar
---     mientras figure así en un trabajo no anulado que siga abierto o tenga su REALIZADO vigente (ese servicio cuenta con la
---     baja): el mensaje pide rectificar primero ese servicio.
+--     mientras figure así en un trabajo que siga abierto (el mensaje pide cerrarlo primero). Con el trabajo ya cerrado, sí:
+--     la resolución es histórica (ver el punto siguiente) y el servicio o el cierre sin resultado no cambian.
 --     Hueco: en una INC, DIA o REM (se terminan con fn_trabajo_terminar, de #576) un equipo dado de baja así sigue contando
 --     como «por entregar»; no se toca fn_trabajo_terminar para no chocar con #576.
+--   · (22/12; P1 del NO APROBABLE del revisor sobre 58644a3) La resolución «dado de baja sin reparar» es HISTÓRICA y se
+--     guarda en la propia fila: columnas `baja_sin_reparar_en` y `baja_sin_reparar_motivo` de trabajo_equipos, que pone
+--     fn_equipo_baja en la misma operación que la baja (en las filas de `taller_sin_reparar`). v_trabajos_progreso,
+--     fn_trabajo_cerrar, fn_pedidos_contenido, la guarda y fn_equipo_alta_de_nuevo leen esa marca y NO el estado actual
+--     del equipo (`activo`, `baja_motivo`), que se limpia al volver a darlo de alta (equipos_baja_limpiar, de #576). Así,
+--     volver a dar de alta el equipo no reabre la reparación cerrada sin resultado ni la vuelve facturable, y en una
+--     reparación mixta el pedido sigue contando solo lo reparado. La fila marcada no cambia nunca más (como la TRASLADADA)
+--     y la marca no se quita. Sin relleno de filas anteriores: antes de esta migración la baja en el taller sin reparar
+--     estaba bloqueada (#576), así que no hay filas que marcar. fn_trabajo_terminar no lee esta regla (solo opera en
+--     trabajos abiertos y la DES usa su propia regla de #576): no se toca.
 --
 -- Cola del móvil: no hay operación nueva de la cola. Lo que ya esté en vuelo sobre una fila de origen trasladada se rechaza
 -- (P0001) y la app lo muestra como rechazo; la app de hoy no envía `trabajo_origen_id` (abre sin enlace), así que no
@@ -105,6 +115,19 @@ alter table public.trabajo_equipos drop constraint if exists trabajo_equipos_tra
 alter table public.trabajo_equipos add constraint trabajo_equipos_traslado_identificado_check
   check ((trasladado_a is null and traslado_de is null) or equipo_id is not null);
 
+-- Resolución histórica «dado de baja sin reparar» (P1 del revisor sobre 58644a3): la pone fn_equipo_baja y no se quita.
+alter table public.trabajo_equipos
+  add column if not exists baja_sin_reparar_en     timestamptz,
+  add column if not exists baja_sin_reparar_motivo text references public.motivos_baja_equipo (codigo);
+comment on column public.trabajo_equipos.baja_sin_reparar_en is
+  'Cuándo quedó resuelta esta fila como «dado de baja sin reparar» (fn_equipo_baja, decisión 4 del encargo 2A). Histórica: no depende de que el equipo siga de baja.';
+comment on column public.trabajo_equipos.baja_sin_reparar_motivo is
+  'Motivo de la baja sin reparar (hoy siempre RECICLAJE). Va con baja_sin_reparar_en.';
+alter table public.trabajo_equipos drop constraint if exists trabajo_equipos_baja_sin_reparar_check;
+alter table public.trabajo_equipos add constraint trabajo_equipos_baja_sin_reparar_check
+  check ((baja_sin_reparar_en is null) = (baja_sin_reparar_motivo is null)
+         and (baja_sin_reparar_en is null or (equipo_id is not null and situacion in ('RECOGIDO', 'EN_TALLER', 'PARCIAL'))));
+
 -- ---------------------------------------------------------------------------
 -- 2. Criterio de custodia (el mismo que el cierre, la ubicación y la identificación)
 -- ---------------------------------------------------------------------------
@@ -133,7 +156,6 @@ declare
   v_x     record;
   v_dest  bigint;
   v_ve    boolean;
-  v_eq    public.equipos;
 begin
   -- a) Lo trasladado no cambia: la operación va al trabajo destino.
   if tg_op = 'UPDATE' and old.situacion = 'TRASLADADO' then
@@ -148,25 +170,21 @@ begin
     return new;
   end if;
 
-  -- a2) (decisión 4; P1 de Codex sobre dc13c47) Lo que se dio de baja en el taller sin reparar, con el motivo Reciclaje, queda
-  --     resuelto en su trabajo abierto: no se termina, ni se recibe, ni se entrega, ni se rectifica (tampoco lo que llegue
-  --     tarde por la cola). Si administración vuelve a dar de alta el equipo, la fila vuelve a admitir operaciones.
-  if tg_op = 'UPDATE' and old.equipo_id is not null and not old.anulado and old.situacion in ('RECOGIDO', 'EN_TALLER', 'PARCIAL')
+  -- a2) (decisión 4; P1 de Codex sobre dc13c47; P1 del revisor sobre 58644a3) Lo que se dio de baja en el taller sin reparar
+  --     queda resuelto en su trabajo para siempre (marca baja_sin_reparar_en, que pone fn_equipo_baja): no se termina, ni
+  --     se recibe, ni se entrega, ni se rectifica (tampoco lo que llegue tarde por la cola), aunque después se vuelva a dar
+  --     de alta el equipo. La marca tampoco se quita ni cambia.
+  --     Concurrencia (P1 de Codex sobre 280285b): fn_equipo_baja bloquea con FOR UPDATE las filas del equipo ANTES de
+  --     comprobar y marcar. Si la baja va primero, esta operación espera a la fila y la vuelve a leer ya marcada (rechazo);
+  --     si esta va primero, la baja espera y su comprobación ve la fila ya terminada (trabajo pendiente: bloquea). Nunca
+  --     quedan las dos (TERMINADO y reciclado sin reparar).
+  if tg_op = 'UPDATE' and old.baja_sin_reparar_en is not null
      and (new.situacion, new.anulado, new.equipo_id, new.trabajo_id, new.cantidad, new.trasladado_a, new.terminado_en,
-          new.entregado_en, new.recibido_en)
+          new.entregado_en, new.recibido_en, new.baja_sin_reparar_en, new.baja_sin_reparar_motivo)
          is distinct from
          (old.situacion, old.anulado, old.equipo_id, old.trabajo_id, old.cantidad, old.trasladado_a, old.terminado_en,
-          old.entregado_en, old.recibido_en) then
-    -- P1 de Codex sobre 280285b: se lee el equipo con FOR SHARE, que choca con el FOR UPDATE de fn_equipo_baja. Si la baja va
-    -- primero, esto espera y ve el equipo ya de baja (rechazo); si esto va primero, la baja espera a que se confirme y su
-    -- comprobación ve la fila ya terminada (trabajo pendiente: bloquea). Nunca quedan las dos (TERMINADO y reciclado).
-    select * into v_eq from public.equipos e where e.id = old.equipo_id for share;
-    if not v_eq.activo and v_eq.baja_motivo is not distinct from 'RECICLAJE'
-       and exists (select 1 from public.trabajos w
-                    where w.id = old.trabajo_id and w.estado = 'ABIERTO' and w.tipo <> 'DES'
-                      and public.fn_te_custodia(old.situacion, w.donde_se_hace, old.recibido_en)) then
-      raise exception 'El equipo se dio de baja en el taller sin reparar (reciclaje): en este trabajo ya no se anota nada más';
-    end if;
+          old.entregado_en, old.recibido_en, old.baja_sin_reparar_en, old.baja_sin_reparar_motivo) then
+    raise exception 'El equipo se dio de baja en el taller sin reparar (reciclaje): en este trabajo ya no se anota nada más';
   end if;
 
   -- b) Equipo bajo custodia de otro trabajo abierto.
@@ -651,15 +669,12 @@ WITH alcance AS (
             (te.situacion = 'TRASLADADO'::text AND te.terminado_en IS NULL) AS trasladado_sin_terminar,
             -- 2A (decisión 4): equipo bajo nuestra custodia sin reparar, dado de baja por reciclaje con el visto bueno del
             -- cliente (fn_equipo_baja): resuelto, no se entrega ni se repara.
-            (te.situacion = ANY (ARRAY['RECOGIDO'::text, 'EN_TALLER'::text, 'PARCIAL'::text])
-             -- (mismo criterio que fn_te_custodia, escrito aquí: la vista es security_invoker y la función es interna)
-             AND (te.situacion = ANY (ARRAY['RECOGIDO'::text, 'EN_TALLER'::text]) OR tw.donde_se_hace = 'TALLER'::text OR te.recibido_en IS NOT NULL)
-             AND tw.tipo <> 'DES'::text
-             -- Siempre verdadero o falso (P1 de Codex sobre dc13c47): un equipo de baja SIN motivo no cuenta como resuelto.
-             AND COALESCE(eq.activo, true) IS FALSE AND eq.baja_motivo IS NOT DISTINCT FROM 'RECICLAJE'::text) AS baja_sin_reparar
-           FROM ((public.trabajo_equipos te
+            -- P1 del revisor sobre 58644a3: se lee la marca HISTÓRICA de la fila (la pone fn_equipo_baja con los criterios de
+            -- siempre: bajo custodia, sin reparar, no DES, motivo Reciclaje), no el estado actual del equipo: volver a darlo de
+            -- alta no reabre ni vuelve facturable lo que ya se resolvió. Siempre verdadero o falso (P1 de Codex sobre dc13c47).
+            (te.baja_sin_reparar_en IS NOT NULL) AS baja_sin_reparar
+           FROM (public.trabajo_equipos te
              JOIN public.trabajos tw ON ((tw.id = te.trabajo_id)))
-             LEFT JOIN public.equipos eq ON ((eq.id = te.equipo_id)))
           WHERE (NOT te.anulado)
         ), equipos AS (
          SELECT f.trabajo_id,
@@ -779,10 +794,10 @@ begin
     select coalesce(jsonb_agg(distinct d.trabajo_id order by d.trabajo_id), '[]') into v_destinos
       from public.trabajo_equipos o join public.trabajo_equipos d on d.id = o.trasladado_a
      where o.trabajo_id = p_trabajo_id and not o.anulado and o.situacion = 'TRASLADADO';
+    -- (la marca histórica de la fila, no el estado actual del equipo: P1 del revisor sobre 58644a3)
     select coalesce(jsonb_agg(distinct te.equipo_id order by te.equipo_id), '[]') into v_bajas
-      from public.trabajo_equipos te join public.equipos e on e.id = te.equipo_id
-     where te.trabajo_id = p_trabajo_id and not te.anulado and te.situacion in ('RECOGIDO', 'EN_TALLER', 'PARCIAL')
-       and not e.activo and e.baja_motivo = 'RECICLAJE';
+      from public.trabajo_equipos te
+     where te.trabajo_id = p_trabajo_id and not te.anulado and te.baja_sin_reparar_en is not null;
     if v_trasl then
       insert into public.trabajo_terminados as x (trabajo_id, nota, resuelto, creado_por)
       values (p_trabajo_id, nullif(btrim(coalesce(p_notas, '')), ''), 'PASA_A_OTRO', v_quien.autor)
@@ -1078,17 +1093,13 @@ begin
                     else 'Mantenimiento equipos de ozono' end
         || coalesce(' · ' || nullif(btrim(r.descripcion), ''), '')),
       -- 2A (P1 de Codex sobre 35e1065): sin los equipos que pasaron a otro trabajo sin terminarse aquí ni los dados de baja
-      -- en el taller sin reparar (mismo criterio que v_trabajos_progreso: no se repararon en este trabajo).
+      -- en el taller sin reparar (mismo criterio que v_trabajos_progreso: no se repararon en este trabajo). La baja sin
+      -- reparar se lee de la marca histórica de la fila, no del estado actual del equipo (P1 del revisor sobre 58644a3).
       (greatest(coalesce(r.cantidad, 1) - case when r.cantidad is null then 0 else coalesce((
          select sum(te.cantidad) from public.trabajo_equipos te
-           join public.trabajos tw on tw.id = te.trabajo_id
-           left join public.equipos eq on eq.id = te.equipo_id
           where te.trabajo_id = r.id and not te.anulado
             and ((te.situacion = 'TRASLADADO' and te.terminado_en is null)
-                 or (te.situacion in ('RECOGIDO', 'EN_TALLER', 'PARCIAL')
-                     and (te.situacion in ('RECOGIDO', 'EN_TALLER') or tw.donde_se_hace = 'TALLER' or te.recibido_en is not null)
-                     and tw.tipo <> 'DES'
-                     and coalesce(eq.activo, true) is false and eq.baja_motivo is not distinct from 'RECICLAJE'))), 0) end, 0) * 100)::text,
+                 or te.baja_sin_reparar_en is not null)), 0) end, 0) * 100)::text,
       p_pvp_centimos::text
     ], ';');
     v_lineas := v_lineas || c;
@@ -1165,6 +1176,9 @@ begin
   if m.exige_nota and v_nota is null then
     raise exception 'Con el motivo «%» hay que escribir una nota', m.nombre;
   end if;
+  -- 2A (P1 del revisor sobre 58644a3): primero las filas del equipo en trabajos (las que se pueden marcar) y después el
+  -- equipo, para serializarse con terminar, recibir o entregar esas filas (ver la guarda a2).
+  perform 1 from public.trabajo_equipos te where te.equipo_id = p_equipo_id and not te.anulado order by te.id for update;
   select * into e from public.equipos where id = p_equipo_id for update;
   if not found then raise exception 'El equipo no existe'; end if;
 
@@ -1197,6 +1211,16 @@ begin
   update public.equipos
      set activo = false, baja_motivo = m.codigo, baja_nota = v_nota, baja_por = v_quien.autor
    where id = e.id;
+
+  -- 2A (P1 del revisor sobre 58644a3): las filas en el taller sin reparar quedan resueltas como «dado de baja sin reparar»
+  -- para siempre, con fecha y motivo, aunque después se vuelva a dar de alta el equipo.
+  if jsonb_array_length(coalesce(v_taller, '[]'::jsonb)) > 0 then
+    update public.trabajo_equipos te
+       set baja_sin_reparar_en = now(), baja_sin_reparar_motivo = m.codigo, actualizado_por = v_quien.autor, actualizado_en = now()
+     where te.equipo_id = e.id and not te.anulado and te.baja_sin_reparar_en is null
+       and te.situacion in ('RECOGIDO', 'EN_TALLER', 'PARCIAL')
+       and te.trabajo_id in (select (x ->> 'trabajo_id')::bigint from jsonb_array_elements(v_taller) x);
+  end if;
 
   -- Sale de sus planes (los vínculos no se borran: se les pone fecha de baja).
   with fuera as (
@@ -1328,16 +1352,17 @@ where f.estado <> 'ANULADO'
       and (c.cambiado_en is null or r.registrado_en >= c.cambiado_en)));
 
 -- ---------------------------------------------------------------------------
--- 14. fn_equipo_alta_de_nuevo (#576): no se deshace la baja de un equipo reciclado sin reparar mientras un servicio dependa de
---     ella (P1 de Codex sobre 93da3a7). Definición de #576 (20261221120000) + lo marcado «2A».
---     Caso: un mantenimiento de dos equipos termina uno y recicla el otro; se registra el REALIZADO con alcance efectivo de uno.
---     Si después se volviera a dar de alta el equipo reciclado, v_trabajos_progreso lo contaría otra vez en el alcance (trabajo
---     incompleto) pero el REALIZADO seguiría vigente y renovando el plan. Se rechaza mientras el equipo figure como dado de
---     baja sin reparar (mismo criterio que v_trabajos_progreso.baja_sin_reparar) en un trabajo no anulado que siga ABIERTO o
---     que tenga su servicio REALIZADO vigente: primero se rectifica ese servicio. Un trabajo cerrado sin servicio (cerrado
---     «dado de baja sin reparar») o anulado no lo impide.
---     Bloqueos: los trabajos afectados con FOR SHARE (por id ascendente) y después el equipo con FOR UPDATE, como fn_equipo_baja.
---     Toda operación sobre esas filas pasa por la guarda de trabajo_equipos, que lee el equipo con FOR SHARE.
+-- 14. fn_equipo_alta_de_nuevo (#576): no se deshace la baja de un equipo reciclado sin reparar mientras su trabajo siga
+--     abierto (P1 de Codex sobre 93da3a7; P1 del revisor sobre 58644a3). Definición de #576 (20261221120000) + lo marcado «2A».
+--     Desde la corrección del P1 del revisor sobre 58644a3, la resolución «dado de baja sin reparar» es histórica (marca
+--     baja_sin_reparar_en de la fila): volver a dar de alta el equipo ya NO cambia lo que cuentan v_trabajos_progreso, el
+--     cierre ni el pedido de ese trabajo. Por eso:
+--       · con el trabajo ya CERRADO (con o sin servicio REALIZADO) se admite: la reparación cerrada sin resultado sigue sin
+--         resultado y sin pedido, y el REALIZADO de un mantenimiento o reparación mixta sigue completo y cubriendo solo lo
+--         reparado (antes se rechazaba con un REALIZADO vigente porque la vista leía el estado actual del equipo);
+--       · con el trabajo ABIERTO se sigue rechazando: la fila marcada ya no admite operaciones y el equipo, activo otra vez,
+--         seguiría «en el taller» por ese trabajo; primero se cierra el trabajo.
+--     Bloqueos: los trabajos afectados con FOR SHARE (por id ascendente) y después el equipo con FOR UPDATE.
 -- ---------------------------------------------------------------------------
 CREATE OR REPLACE FUNCTION public.fn_equipo_alta_de_nuevo(p_clave uuid, p_equipo_id bigint, p_motivo text,
                                                          p_autor uuid DEFAULT NULL::uuid, p_origen text DEFAULT 'OFICINA'::text)
@@ -1371,30 +1396,18 @@ begin
     raise exception 'Este equipo fue sustituido por otro: no se vuelve a dar de alta';
   end if;
 
-  -- 2A (P1 de Codex sobre 93da3a7): dado de baja en el taller sin reparar (reciclaje) en un trabajo abierto o con su servicio
-  -- REALIZADO vigente: ese servicio cuenta con la baja. Mismo criterio que v_trabajos_progreso.baja_sin_reparar.
-  if e.baja_motivo is not distinct from 'RECICLAJE' then
-    select w.id, w.estado into v_t
-      from public.trabajo_equipos te
-      join public.trabajos w on w.id = te.trabajo_id
-     where te.equipo_id = e.id and not te.anulado
-       and w.estado <> 'ANULADO'
-       and te.situacion in ('RECOGIDO', 'EN_TALLER', 'PARCIAL')
-       and (te.situacion in ('RECOGIDO', 'EN_TALLER') or w.donde_se_hace = 'TALLER' or te.recibido_en is not null)
-       and w.tipo <> 'DES'
-       and (w.estado = 'ABIERTO'
-            or exists (select 1 from public.servicios s
-                        where s.trabajo_id = w.id and s.resultado = 'REALIZADO' and not s.anulado))
-     order by w.id
-     limit 1;
-    if found then
-      if v_t.estado = 'ABIERTO' then
-        raise exception 'El equipo se dio de baja sin reparar (reciclaje) en el trabajo T-%, que sigue abierto y cuenta con esa baja: rectifica primero ese servicio y después vuelve a darlo de alta',
-          lpad(v_t.id::text, 5, '0');
-      end if;
-      raise exception 'El equipo se dio de baja sin reparar (reciclaje) en el trabajo T-%, que tiene registrado su servicio realizado sin él: rectifica primero ese servicio (con motivo) y después vuelve a darlo de alta',
-        lpad(v_t.id::text, 5, '0');
-    end if;
+  -- 2A (P1 de Codex sobre 93da3a7; P1 del revisor sobre 58644a3): dado de baja en el taller sin reparar en un trabajo que
+  -- sigue abierto (marca histórica de la fila, no el motivo actual del equipo).
+  select w.id into v_t
+    from public.trabajo_equipos te
+    join public.trabajos w on w.id = te.trabajo_id
+   where te.equipo_id = e.id and not te.anulado and te.baja_sin_reparar_en is not null
+     and w.estado = 'ABIERTO'
+   order by w.id
+   limit 1;
+  if found then
+    raise exception 'El equipo se dio de baja sin reparar (reciclaje) en el trabajo T-%, que sigue abierto y cuenta con esa baja: cierra primero ese trabajo y después vuelve a darlo de alta',
+      lpad(v_t.id::text, 5, '0');
   end if;
 
   update public.equipos set activo = true where id = e.id;   -- equipos_baja_limpiar quita motivo, nota y quién

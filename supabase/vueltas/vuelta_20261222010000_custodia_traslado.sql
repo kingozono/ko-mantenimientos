@@ -21,12 +21,19 @@
 -- las dos restricciones nuevas se conservan, con sus datos: los trabajos ya cerrados como «Pasa a otro trabajo» siguen
 -- diciendo a dónde pasó cada equipo, y la migración se puede volver a aplicar encima (usa «if not exists»).
 -- trabajo_terminados.resuelto = 'PASA_A_OTRO' de esos cierres se conserva (es un valor que ya existía).
+-- Tampoco quita las columnas baja_sin_reparar_en y baja_sin_reparar_motivo ni su restricción (P1 del revisor sobre 58644a3):
+-- conservan qué filas de trabajos ya cerrados se resolvieron como «dado de baja sin reparar» para cuando se vuelva a
+-- aplicar. Con las funciones anteriores nadie las lee ni las escribe; la restricción solo impide cambiar la situación de
+-- una fila marcada (de un trabajo cerrado) a una que no sea de taller, que con las funciones anteriores tampoco se hace
+-- sobre trabajos cerrados salvo rectificación (que daría el error de la restricción, visible, sin cambiar nada).
 --
 -- PROTECCIONES QUE SE PIERDEN al volver atrás (1.3 de docs/ANTES_DEL_DICTAMEN.md): vuelve a poder meterse el mismo equipo en
 -- dos trabajos abiertos (B1–B6 del informe del encargo 1) y la entrega en un trabajo vuelve a borrar la custodia del otro
 -- en Equipos (A9, B4); y un equipo en el taller sin reparar vuelve a no poder darse de baja mientras su trabajo esté
--- abierto; y vuelve a poder darse de alta un equipo reciclado sin reparar cuyo servicio REALIZADO (o trabajo abierto) cuenta
--- con esa baja (P1 de Codex sobre 93da3a7). Nada se borra ni se corrompe; es el comportamiento de antes.
+-- abierto; y vuelve a poder darse de alta un equipo reciclado sin reparar cuyo trabajo sigue abierto (P1 de Codex sobre
+-- 93da3a7); y fn_pedidos_contenido vuelve a no distinguir lo que se cerró sin reparar (pasa a otro trabajo o baja sin
+-- reparar): no rechaza su pedido ni descuenta esos equipos (la marca de la fila se conserva, pero nadie la lee). Nada se
+-- borra ni se corrompe; es el comportamiento de antes.
 -- Ensayo: supabase/vueltas/ensayo_vuelta_20261222010000.sql.
 
 do $$
@@ -37,6 +44,7 @@ begin
   left join public.equipos e on e.id = te.equipo_id
   where not te.anulado and w.estado = 'ABIERTO'
     and (te.situacion = 'TRASLADADO'
+         or te.baja_sin_reparar_en is not null
          or (te.situacion in ('RECOGIDO', 'EN_TALLER', 'PARCIAL') and not e.activo and e.baja_motivo = 'RECICLAJE'
              and w.tipo is distinct from 'DES'));
   if v is not null then

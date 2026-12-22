@@ -5,7 +5,7 @@
 -- Decisión 6 (22/12, 10:18): y de una incidencia a una reparación (la INC se termina después como «Pasa a otro trabajo»).
 begin;
 create extension if not exists pgtap with schema extensions;
-select plan(108);
+select plan(126);
 
 insert into auth.users (id) values ('00000000-0000-0000-0000-0000000098a1'), ('00000000-0000-0000-0000-0000000098a2'),
   ('00000000-0000-0000-0000-0000000098a3'), ('00000000-0000-0000-0000-0000000098a4');
@@ -453,7 +453,7 @@ select is((select array_agg(format('%s/%s', trabajo_id, cambio)) from public.v_p
 -- Un mantenimiento de dos equipos termina uno y recicla el otro; su REALIZADO cuenta con esa baja.
 reset role;
 insert into public.equipos (centro_id, modelo, numero_serie)
-  select c.id, 'Modelo ficticio 98', 'TR-98-' || n from public.centros c, generate_series(32, 34) n where c.numero = '98';
+  select c.id, 'Modelo ficticio 98', 'TR-98-' || n from public.centros c, generate_series(32, 37) n where c.numero = '98';
 select pg_temp.como('a1');
 set local role authenticated;
 insert into k values ('mtp40', pg_temp.abrir(150, 'MTP', array[pg_temp.eq(32), pg_temp.eq(33)]));
@@ -463,7 +463,7 @@ select public.fn_trabajo_equipo_terminar(pg_temp.c(153), (pg_temp.f(pg_temp.v('m
 select public.fn_equipo_baja(pg_temp.c(154), pg_temp.eq(33), 'RECICLAJE', 'El cliente acepta el reciclaje (ficticio)');
 select pg_temp.como('a2');
 select is(pg_temp.intentar(format('select public.fn_equipo_alta_de_nuevo(%L, %s, %L)', pg_temp.c(155), pg_temp.eq(33), 'Prueba ficticia')),
-  format('El equipo se dio de baja sin reparar (reciclaje) en el trabajo T-%s, que sigue abierto y cuenta con esa baja: rectifica primero ese servicio y después vuelve a darlo de alta',
+  format('El equipo se dio de baja sin reparar (reciclaje) en el trabajo T-%s, que sigue abierto y cuenta con esa baja: cierra primero ese trabajo y después vuelve a darlo de alta',
          lpad(pg_temp.v('mtp40')::text, 5, '0')),
   '80. con el trabajo abierto: no se vuelve a dar de alta');
 select pg_temp.como('a1');
@@ -472,13 +472,14 @@ select lives_ok(format('select public.fn_trabajo_registrar_resultado(%L, %s, cur
 select is(public.fn_trabajo_entregar(pg_temp.c(157), pg_temp.v('mtp40'), current_date), 1, '82. se entrega el equipo terminado…');
 select lives_ok(format('select public.fn_trabajo_cerrar(%L, %s, null)', pg_temp.c(158), pg_temp.v('mtp40')), '83. …y se cierra');
 select pg_temp.como('a2');
-select is(pg_temp.intentar(format('select public.fn_equipo_alta_de_nuevo(%L, %s, %L)', pg_temp.c(159), pg_temp.eq(33), 'Prueba ficticia')),
-  format('El equipo se dio de baja sin reparar (reciclaje) en el trabajo T-%s, que tiene registrado su servicio realizado sin él: rectifica primero ese servicio (con motivo) y después vuelve a darlo de alta',
-         lpad(pg_temp.v('mtp40')::text, 5, '0')),
-  '84. caso de Codex: cerrado con su REALIZADO vigente, tampoco');
+-- P1 del revisor sobre 58644a3: la resolución es histórica (marca de la fila), así que con el trabajo cerrado se admite y el
+-- REALIZADO no cambia (caso de Codex sobre 93da3a7: el servicio sigue completo con alcance efectivo de uno).
+select lives_ok(format('select public.fn_equipo_alta_de_nuevo(%L, %s, %L)', pg_temp.c(159), pg_temp.eq(33), 'Prueba ficticia'),
+  '84. cerrado con su REALIZADO vigente: se vuelve a dar de alta (la baja sin reparar queda en la fila)');
 select is(((select activo from public.equipos where id = pg_temp.eq(33)), (pg_temp.prog(pg_temp.v('mtp40'))).completo,
+           (pg_temp.prog(pg_temp.v('mtp40'))).bajas_sin_reparar, (pg_temp.prog(pg_temp.v('mtp40'))).pendientes,
            (select count(*)::int from public.servicios where trabajo_id = pg_temp.v('mtp40') and resultado = 'REALIZADO' and not anulado)),
-  (false, true, 1), '85. el equipo sigue de baja y el servicio sigue completo y vigente');
+  (true, true, 1, 0, 1), '85. el equipo vuelve a estar activo y el trabajo sigue completo, con su baja sin reparar y su REALIZADO vigente');
 -- Sin servicio afectado sí: el MTP de la sección 6 se cerró «dado de baja sin reparar», sin servicio; y un equipo de baja que
 -- no está en ningún trabajo.
 select lives_ok(format('select public.fn_equipo_alta_de_nuevo(%L, %s, %L)', pg_temp.c(160), pg_temp.eq(8), 'Prueba ficticia'),
@@ -490,6 +491,76 @@ select lives_ok(format('select public.fn_equipo_alta_de_nuevo(%L, %s, %L)', pg_t
   '87. sin trabajos: se vuelve a dar de alta');
 select is((select array_agg(activo order by numero_serie) from public.equipos where id in (pg_temp.eq(8), pg_temp.eq(34))),
   array[true, true], '88. los dos quedan activos');
+select is(((pg_temp.prog(pg_temp.v('mtp9'))).bajas_sin_reparar, (pg_temp.prog(pg_temp.v('mtp9'))).cerrable_sin_resultado),
+  (1, true), '88b. el MTP cerrado «dado de baja sin reparar» sigue así con el equipo otra vez activo');
+select pg_temp.como('a1');
+
+-- 11. P1 del revisor sobre 58644a3: la resolución «dado de baja sin reparar» no depende del estado actual del equipo -------
+-- Recorrido del revisor (9001): REP → recibir → reciclar → cerrar sin servicio → volver a dar de alta → sigue cerrada sin
+-- resultado y no lleva pedido.
+set local role authenticated;
+insert into k values ('rep50', pg_temp.abrir(170, 'REP', array[pg_temp.eq(35)]));
+insert into k values ('frep50', (pg_temp.f(pg_temp.v('rep50'), pg_temp.eq(35))).id);
+select pg_temp.recibir(171, pg_temp.v('frep50'));
+select public.fn_equipo_baja(pg_temp.c(172), pg_temp.eq(35), 'RECICLAJE', 'El cliente acepta el reciclaje (ficticio)');
+reset role;
+select is(((select baja_sin_reparar_motivo from public.trabajo_equipos where id = pg_temp.v('frep50')),
+           (select baja_sin_reparar_en is not null from public.trabajo_equipos where id = pg_temp.v('frep50'))),
+  ('RECICLAJE'::text, true), '89. la baja deja la fila marcada «dado de baja sin reparar», con fecha y motivo');
+select pg_temp.como('a1');
+set local role authenticated;
+select lives_ok(format('select public.fn_trabajo_cerrar(%L, %s, null)', pg_temp.c(173), pg_temp.v('rep50')), '90. la REP se cierra sin servicio');
+select is(pg_temp.ev(pg_temp.c(173)) -> 'equipos_dados_de_baja', jsonb_build_array(pg_temp.eq(35)), '91. el cierre dice qué equipo se dio de baja sin reparar');
+select pg_temp.como('a2');
+select lives_ok(format('select public.fn_equipo_alta_de_nuevo(%L, %s, %L)', pg_temp.c(174), pg_temp.eq(35), 'Prueba ficticia'),
+  '92. se vuelve a dar de alta el equipo');
+reset role;
+select is(((select activo from public.equipos where id = pg_temp.eq(35)), (select estado from public.trabajos where id = pg_temp.v('rep50')),
+           (select count(*)::int from public.servicios where trabajo_id = pg_temp.v('rep50'))),
+  (true, 'CERRADO'::text, 0), '93. el equipo está activo; la REP sigue cerrada y sin servicio');
+select is(((pg_temp.prog(pg_temp.v('rep50'))).cerrable_sin_resultado, (pg_temp.prog(pg_temp.v('rep50'))).bajas_sin_reparar,
+           (pg_temp.prog(pg_temp.v('rep50'))).completo, (pg_temp.prog(pg_temp.v('rep50'))).pendientes),
+  (true, 1, false, 0), '94. progreso: sigue «dado de baja sin reparar», sin resultado y sin nada pendiente');
+select is(pg_temp.intentar(format('select public.fn_pedidos_contenido(array[%s]::bigint[], current_date)', pg_temp.v('rep50'))),
+  format('El trabajo %s se cierra sin reparar nada (sus equipos pasaron a otro trabajo o se dieron de baja): no lleva pedido', pg_temp.v('rep50')),
+  '95. y sigue sin poder generar pedido');
+select is(pg_temp.codigo($$ update public.trabajo_equipos set baja_sin_reparar_en = null, baja_sin_reparar_motivo = null where id = pg_temp.v('frep50') $$),
+  'P0001', '96. la marca no se quita (ni siquiera a mano)');
+select pg_temp.como('a1');
+set local role authenticated;
+select is(pg_temp.intentar(format('select public.fn_rectificar(%L, %L, %s, %L, %L)', pg_temp.c(175), 'trabajo_equipos', pg_temp.v('frep50'), 'prueba', 'EN_CLIENTE')),
+  'El equipo se dio de baja en el taller sin reparar (reciclaje): en este trabajo ya no se anota nada más',
+  '97. ni se rectifica después la fila resuelta (oficina)');
+
+-- Reparación mixta: un equipo reparado y otro reciclado en la misma REP. El pedido cubre solo el reparado, antes y después de
+-- volver a dar de alta el reciclado.
+insert into k values ('rep51', pg_temp.abrir(180, 'REP', array[pg_temp.eq(36), pg_temp.eq(37)]));
+select pg_temp.recibir(181, (pg_temp.f(pg_temp.v('rep51'), pg_temp.eq(36))).id);
+select pg_temp.recibir(182, (pg_temp.f(pg_temp.v('rep51'), pg_temp.eq(37))).id);
+select public.fn_trabajo_equipo_terminar(pg_temp.c(183), (pg_temp.f(pg_temp.v('rep51'), pg_temp.eq(36))).id, current_date);
+select public.fn_equipo_baja(pg_temp.c(184), pg_temp.eq(37), 'RECICLAJE', 'El cliente acepta el reciclaje (ficticio)');
+select lives_ok(format('select public.fn_trabajo_registrar_resultado(%L, %s, current_date)', pg_temp.c(185), pg_temp.v('rep51')),
+  '98. la REP mixta registra su REALIZADO con el equipo reparado');
+reset role;
+select ok(public.fn_pedidos_contenido(array[pg_temp.v('rep51')], current_date) like '%Reparación equipos de ozono%;100;0%',
+  '99. antes de volver a dar de alta: el pedido lleva 1 reparación (sin el reciclado)');
+select pg_temp.como('a2');
+select is(pg_temp.intentar(format('select public.fn_equipo_alta_de_nuevo(%L, %s, %L)', pg_temp.c(186), pg_temp.eq(37), 'Prueba ficticia')),
+  format('El equipo se dio de baja sin reparar (reciclaje) en el trabajo T-%s, que sigue abierto y cuenta con esa baja: cierra primero ese trabajo y después vuelve a darlo de alta',
+         lpad(pg_temp.v('rep51')::text, 5, '0')),
+  '100. con la REP abierta, no se vuelve a dar de alta');
+select pg_temp.como('a1');
+select is(public.fn_trabajo_entregar(pg_temp.c(187), pg_temp.v('rep51'), current_date), 1, '101. se entrega solo el reparado…');
+select lives_ok(format('select public.fn_trabajo_cerrar(%L, %s, null)', pg_temp.c(188), pg_temp.v('rep51')), '102. …y se cierra');
+select pg_temp.como('a2');
+select lives_ok(format('select public.fn_equipo_alta_de_nuevo(%L, %s, %L)', pg_temp.c(189), pg_temp.eq(37), 'Prueba ficticia'),
+  '103. cerrada: se vuelve a dar de alta el reciclado');
+reset role;
+select ok(public.fn_pedidos_contenido(array[pg_temp.v('rep51')], current_date) like '%Reparación equipos de ozono%;100;0%',
+  '104. después de volver a darlo de alta: el pedido sigue llevando 1 reparación');
+select is(((pg_temp.prog(pg_temp.v('rep51'))).completo, (pg_temp.prog(pg_temp.v('rep51'))).terminados,
+           (pg_temp.prog(pg_temp.v('rep51'))).bajas_sin_reparar, (pg_temp.prog(pg_temp.v('rep51'))).cerrable_sin_resultado),
+  (true, 1, 1, false), '105. y el progreso no cambia: completo, un reparado, una baja sin reparar');
 select pg_temp.como('a1');
 
 -- 7. Esquema y permisos --------------------------------------------------------------------------------------------------

@@ -42,7 +42,6 @@ insert into public.trabajo_equipos (trabajo_id, cantidad, situacion, terminado_e
          case when t.letra in ('C', 'F', 'K') then null else date '2026-12-20' end
     from t;
 
-set constraints all immediate; set constraints all deferred;   -- los disparadores son diferidos: se ejecutan aquí
 insert into public.salidas (id, fecha, estado, tecnico_id) overriding system value values
   (910401, date '2026-12-22', 'CONFIRMADA', '00000000-0000-0000-0000-0000000104a2'),
   (910402, date '2026-12-22', 'CERRADA', '00000000-0000-0000-0000-0000000104a2'),
@@ -71,12 +70,10 @@ select set_config('request.jwt.claims', '{"sub":"00000000-0000-0000-0000-0000000
 set local role authenticated;
 select public.fn_trabajo_entregar(gen_random_uuid(), pg_temp.tid('A'), date '2026-12-22',
   array[(select min(id) from public.trabajo_equipos where trabajo_id = pg_temp.tid('A'))], null, 'OFICINA');
-set constraints all immediate; set constraints all deferred;   -- los disparadores son diferidos: se ejecutan aquí
 reset role;
 select is((pg_temp.par('A')).resuelta_como, null, '1a. Entrega a medias: la parada sigue pendiente');
 set local role authenticated;
 select public.fn_trabajo_entregar(gen_random_uuid(), pg_temp.tid('A'), date '2026-12-22', null, null, 'OFICINA');
-set constraints all immediate; set constraints all deferred;   -- los disparadores son diferidos: se ejecutan aquí
 reset role;
 select is((pg_temp.par('A')).resuelta_como, 'HECHA', '1b. Entrega completa desde la oficina: la parada queda HECHA');
 select is((pg_temp.par('A')).resuelta_por, '00000000-0000-0000-0000-0000000104a1'::uuid, '1c. Con quién: la oficina');
@@ -97,7 +94,6 @@ select set_config('request.jwt.claims', '{"sub":"00000000-0000-0000-0000-0000000
 set local role authenticated;
 select public.fn_trabajo_registrar_resultado(gen_random_uuid(), pg_temp.tid('A'), date '2026-12-22', true, null, null, null, 'OFICINA');
 select public.fn_trabajo_cerrar(gen_random_uuid(), pg_temp.tid('A'), null, null, 'OFICINA');
-set constraints all immediate; set constraints all deferred;   -- los disparadores son diferidos: se ejecutan aquí
 reset role;
 select is((select estado from public.trabajos where id = pg_temp.tid('A')), 'CERRADO', '1k0. El trabajo queda cerrado con fn_trabajo_cerrar');
 select is((pg_temp.par('A')).resuelta_como, 'HECHA', '1k. Cerrar después no la cambia');
@@ -106,7 +102,6 @@ select is((select count(*)::int from public.eventos where tipo = 'parada_resuelt
 
 -- 2. Trabajo cerrado sin entregar: ya no hace falta (cancelada con motivo) -----------------------------------------------
 update public.trabajos set estado = 'CERRADO', cerrado_en = now(), cerrado_por = '00000000-0000-0000-0000-0000000104a1' where id = pg_temp.tid('B');
-set constraints all immediate; set constraints all deferred;   -- los disparadores son diferidos: se ejecutan aquí
 select is((pg_temp.par('B')).resuelta_como, 'NO_HACE_FALTA', '2a. Cerrado sin entregar: NO_HACE_FALTA');
 select ok((pg_temp.par('B')).cancelada_en is not null, '2b. Queda cancelada');
 select is((pg_temp.par('B')).cancelada_motivo,
@@ -115,7 +110,6 @@ select is((pg_temp.par('B')).cancelada_por, '00000000-0000-0000-0000-0000000104a
 
 -- 3. Trabajo anulado sin recoger -----------------------------------------------------------------------------------------
 update public.trabajos set estado = 'ANULADO' where id = pg_temp.tid('C');
-set constraints all immediate; set constraints all deferred;   -- los disparadores son diferidos: se ejecutan aquí
 select is((pg_temp.par('C')).resuelta_como, 'NO_HACE_FALTA', '3a. Anulado sin recoger: NO_HACE_FALTA');
 select is((pg_temp.par('C')).cancelada_motivo,
   'Ya no hace falta: el trabajo T-' || lpad(pg_temp.tid('C')::text, 5, '0') || ' se anuló', '3b. Motivo «se anuló»');
@@ -123,12 +117,10 @@ select is((pg_temp.par('C')).confirmacion, 'CONFIRMADA', '3c. Una visita confirm
 
 -- 4. Mantenimiento en el centro: al cerrar el trabajo queda HECHA ---------------------------------------------------------
 update public.trabajos set estado = 'CERRADO', cerrado_en = now() where id = pg_temp.tid('D');
-set constraints all immediate; set constraints all deferred;   -- los disparadores son diferidos: se ejecutan aquí
 select is((pg_temp.par('D')).resuelta_como, 'HECHA', '4. Mantenimiento en el centro con el trabajo cerrado: HECHA');
 
 -- 5. Aplazada, 6. salida cerrada y 7. ya cancelada: no se tocan -----------------------------------------------------------
 update public.trabajos set estado = 'CERRADO', cerrado_en = now() where id in (pg_temp.tid('E'), pg_temp.tid('G'), pg_temp.tid('H'));
-set constraints all immediate; set constraints all deferred;   -- los disparadores son diferidos: se ejecutan aquí
 select is((pg_temp.par('E')).resuelta_como, null, '5a. Una parada aplazada no se resuelve');
 select is((pg_temp.par('E')).cancelada_en, null, '5b. Ni se cancela');
 select is((pg_temp.par('G', 910402)).resuelta_como, null, '6a. Una parada de una salida cerrada no se toca');
@@ -139,10 +131,8 @@ select is((pg_temp.par('H')).resuelta_como, null, '7b. Y no se marca como resuel
 -- 8. Recogida: con lo previsto (2) recogido a medias sigue pendiente; con todo, HECHA -------------------------------------
 update public.trabajo_equipos set situacion = 'RECOGIDO'
  where id = (select min(id) from public.trabajo_equipos where trabajo_id = pg_temp.tid('F'));
-set constraints all immediate; set constraints all deferred;   -- los disparadores son diferidos: se ejecutan aquí
 select is((pg_temp.par('F')).resuelta_como, null, '8a. Recogida de 1 de 2: sigue pendiente');
 update public.trabajo_equipos set situacion = 'RECOGIDO' where trabajo_id = pg_temp.tid('F') and situacion = 'EN_CLIENTE';
-set constraints all immediate; set constraints all deferred;   -- los disparadores son diferidos: se ejecutan aquí
 select is((pg_temp.par('F')).resuelta_como, 'HECHA', '8b. Recogida de 2 de 2: HECHA');
 
 -- 9. Idempotente: volver a pasar la función no hace nada --------------------------------------------------------------------
@@ -164,10 +154,8 @@ select lives_ok(format($$ update public.paradas set orden = 40 where id = %s $$,
 
 -- 11. Enlace tardío: una visita sin trabajo se enlaza a un trabajo ya cerrado sin entregar ---------------------------------
 update public.trabajos set estado = 'CERRADO', cerrado_en = now() where id = pg_temp.tid('I');
-set constraints all immediate; set constraints all deferred;   -- los disparadores son diferidos: se ejecutan aquí
 select is((pg_temp.par('I')).resuelta_como, null, '11a. Sin trabajo enlazado, cerrar no la toca');
 update public.paradas set trabajo_id = pg_temp.tid('I') where id = (pg_temp.par('I')).id;
-set constraints all immediate; set constraints all deferred;   -- los disparadores son diferidos: se ejecutan aquí
 select is((pg_temp.par('I')).resuelta_como, 'NO_HACE_FALTA', '11b. Al enlazarla al trabajo cerrado queda resuelta');
 
 select set_config('request.jwt.claims', '', true);
@@ -211,7 +199,6 @@ select is((select count(*)::int from public.eventos where tipo = 'parada_quitar_
 -- 14. El propio técnico entrega: HECHA con él como autor -----------------------------------------------------------------
 set local role authenticated;
 select public.fn_trabajo_entregar(gen_random_uuid(), pg_temp.tid('L'), date '2026-12-22', null, null, 'MOVIL');
-set constraints all immediate; set constraints all deferred;   -- los disparadores son diferidos: se ejecutan aquí
 reset role;
 select is((pg_temp.par('L')).resuelta_como, 'HECHA', '14a. Entrega del técnico: HECHA');
 select is((pg_temp.par('L')).resuelta_por, '00000000-0000-0000-0000-0000000104a2'::uuid, '14b. Con el técnico como autor');
@@ -223,14 +210,12 @@ set local role authenticated;
 select public.fn_trabajo_entregar(gen_random_uuid(), pg_temp.tid('M'), date '2026-12-22',
   array[(select min(id) from public.trabajo_equipos where trabajo_id = pg_temp.tid('M'))], null, 'OFICINA');
 reset role;
-set constraints all immediate; set constraints all deferred;
 select is((pg_temp.par('M')).resuelta_como, null, '16a. Entrega de 1 de 2: pendiente');
 set local role authenticated;
 select public.fn_rectificar(gen_random_uuid(), 'trabajo_equipos',
   (select max(id) from public.trabajo_equipos where trabajo_id = pg_temp.tid('M') and situacion = 'TERMINADO' and not anulado),
   'Motivo ficticio', 'EN_TALLER', null, 'OFICINA');
 reset role;
-set constraints all immediate; set constraints all deferred;
 select is((select count(*)::int from public.trabajo_equipos where trabajo_id = pg_temp.tid('M') and not anulado and situacion = 'EN_TALLER'), 1,
   '16b. Escenario: la fila rectificada sigue en el taller (sustituta)');
 select is((pg_temp.par('M')).resuelta_como, null, '16c. Tras la rectificación la parada sigue pendiente (no se resuelve en el estado intermedio)');

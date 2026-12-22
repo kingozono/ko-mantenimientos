@@ -16,14 +16,17 @@
 --     cierre de salida, enlace de visitas, ordenar, cambiar la hora) la excluye también.
 -- No cambia `confirmacion` (la llamada al cliente es otro dato) ni toca trabajos, equipos, servicios, pedidos o vencimientos.
 --
--- MECANISMO: disparadores de restricción AFTER, DIFERIDOS al final de la transacción (DEFERRABLE INITIALLY DEFERRED), sobre
--- `trabajos` (estado), `trabajo_equipos` (situación, anulado) y `paradas` (cuando se enlaza su trabajo), que llaman a una sola
--- función común, `fn_paradas_resolver`. Se elige el disparador y no llamar a la función desde cada operación porque el estado
--- cambia por muchos caminos (fn_trabajo_entregar, recoger, terminar, cerrar, rectificar, conflictos, transportes, la anulación
--- por la API de tablas…): así ninguno se queda fuera y no hay que redefinir fn_movil_ejecutar ni fn_trabajo_entregar (que
--- también redefinen PR abiertos). DIFERIDOS porque una operación puede pasar por estados intermedios en varias sentencias
--- (p. ej. fn_rectificar anula la fila y después inserta su sustituta: entre medias no queda nada por entregar); al final de la
--- transacción se ve el resultado completo de la operación (P1 de Codex sobre 9455104).
+-- MECANISMO: disparadores AFTER sobre `trabajos` (estado), `trabajo_equipos` (situación, fila nueva) y `paradas` (cuando se
+-- enlaza su trabajo), que llaman a una sola función común, `fn_paradas_resolver`. Se elige el disparador y no llamar a la
+-- función desde cada operación porque el estado cambia por muchos caminos (fn_trabajo_entregar, recoger, terminar, cerrar,
+-- rectificar, conflictos, transportes, la anulación por la API de tablas…): así ninguno se queda fuera y no hay que redefinir
+-- fn_movil_ejecutar ni fn_trabajo_entregar (que también redefinen PR abiertos). Los AFTER de fila se ejecutan al terminar
+-- cada sentencia: ven el UPDATE entero de varias filas.
+-- ESTADOS INTERMEDIOS (P1 de Codex sobre 9455104): una operación en varias sentencias puede pasar por un estado que no es el
+-- final. El caso conocido es ANULAR una fila y después insertar su sustituta (fn_rectificar, intercambiar): entre medias
+-- puede no quedar nada por entregar. Por eso ANULAR una fila no resuelve nada; lo decide la fila sustituta al insertarse,
+-- o el cierre o la anulación del trabajo. (Se descartó diferir los disparadores al final de la transacción: impediría
+-- cualquier ALTER TABLE posterior en la misma transacción —«pending trigger events»— en migraciones futuras y pruebas.)
 --
 -- Idempotente: solo toca paradas aún pendientes y el evento lleva una clave fija por parada (una parada se resuelve una
 -- sola vez). Una parada resuelta ya no se pospone, ni se cancela, ni cambia de salida (disparador `paradas_resuelta_fija`).
@@ -210,15 +213,17 @@ begin
   return null;
 end $$;
 revoke all on function public.fn_trabajos_resolver_paradas() from public, anon, authenticated;
-create constraint trigger trabajos_resolver_paradas after update of estado on public.trabajos
-  deferrable initially deferred
+create trigger trabajos_resolver_paradas after update of estado on public.trabajos
   for each row when (new.estado in ('CERRADO', 'ANULADO') and old.estado is distinct from new.estado)
   execute function public.fn_trabajos_resolver_paradas();
 
--- Cambia la situación de un equipo del trabajo (recogida, entrega, rectificación…) o se anula una fila.
+-- Cambia la situación de un equipo del trabajo (recogida, entrega…), entra una fila nueva (sustituta de una rectificación o un
+-- intercambio) o una fila anulada vuelve a estar vigente.
 create function public.fn_trabajo_equipos_resolver_paradas()
 returns trigger language plpgsql security definer set search_path = '' as $$
 begin
+  -- Anular una fila no resuelve nada (estado intermedio de rectificar o intercambiar: la sustituta llega después).
+  if new.anulado then return null; end if;
   if tg_op = 'UPDATE' and new.situacion is not distinct from old.situacion and new.anulado is not distinct from old.anulado
      and new.trabajo_id is not distinct from old.trabajo_id then
     return null;
@@ -227,8 +232,7 @@ begin
   return null;
 end $$;
 revoke all on function public.fn_trabajo_equipos_resolver_paradas() from public, anon, authenticated;
-create constraint trigger trabajo_equipos_resolver_paradas after insert or update of situacion, anulado, trabajo_id on public.trabajo_equipos
-  deferrable initially deferred
+create trigger trabajo_equipos_resolver_paradas after insert or update of situacion, anulado, trabajo_id on public.trabajo_equipos
   for each row execute function public.fn_trabajo_equipos_resolver_paradas();
 
 -- Una visita sin trabajo queda enlazada a su trabajo (p. ej. por el primer registro de campo): si ese trabajo ya tiene la
@@ -240,8 +244,7 @@ begin
   return null;
 end $$;
 revoke all on function public.fn_paradas_resolver_al_enlazar() from public, anon, authenticated;
-create constraint trigger paradas_resolver_al_enlazar after update of trabajo_id on public.paradas
-  deferrable initially deferred
+create trigger paradas_resolver_al_enlazar after update of trabajo_id on public.paradas
   for each row when (new.trabajo_id is not null and old.trabajo_id is distinct from new.trabajo_id)
   execute function public.fn_paradas_resolver_al_enlazar();
 

@@ -67,7 +67,6 @@ do $$ begin
   raise notice 'ENSAYO OK (1/4): la corrección resuelve las 2 paradas del caso, con quién y cuándo, y no toca las otras 3';
 end $$;
 
-set constraints all immediate; set constraints all deferred;   -- los disparadores de la migración son diferidos
 \i supabase/vueltas/vuelta_20261222170000_parada_resuelta_oficina.sql
 
 do $$ begin
@@ -97,7 +96,6 @@ end $$;
 insert into public.paradas (salida_id, plan_id, trabajo_id, orden, accion, confirmacion)
   values (917001, '9001-04-01', pg_temp.tid(4), 6, 'ENTREGA', 'PENDIENTE');
 update public.trabajos set estado = 'ANULADO', cerrado_en = null, cerrado_por = null where id = pg_temp.tid(4);
-set constraints all immediate; set constraints all deferred;   -- los disparadores de la migración son diferidos
 do $$ begin
   if (select resuelta_como from pg_temp.par(3)) is distinct from 'NO_HACE_FALTA' then
     raise exception 'ENSAYO FALLA: al reaplicar, la corrección no resuelve la parada que quedó pendiente entre medias';
@@ -113,7 +111,6 @@ do $$ begin
   end if;
   raise notice 'ENSAYO OK (3/4): reaplicada, la corrección resuelve lo pendiente y el disparador vuelve a funcionar';
 end $$;
-set constraints all immediate; set constraints all deferred;   -- los disparadores de la migración son diferidos
 \i supabase/vueltas/vuelta_20261222170000_parada_resuelta_oficina.sql
 do $$ begin
   if exists (select 1 from information_schema.columns where table_schema = 'public' and table_name = 'paradas' and column_name like 'resuelta\_%') then

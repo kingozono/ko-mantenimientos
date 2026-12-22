@@ -49,6 +49,8 @@ insert into internas values ('fn_rectificacion_piezas');
 -- Baja de equipos (21/12): la regla del trabajo pendiente (la usan fn_equipo_baja y fn_equipo_baja_comprobar) y el
 -- disparador que limpia los datos de la baja al volver a activo.
 insert into internas values ('fn_equipo_baja_bloqueos'), ('fn_equipo_baja_limpiar');
+-- Plan multicentro, fase 1 (22/12): disparador de coherencia de los centros adicionales del plan.
+insert into internas values ('fn_plan_centros_coherente');
 
 select is(
   (select count(*)::int

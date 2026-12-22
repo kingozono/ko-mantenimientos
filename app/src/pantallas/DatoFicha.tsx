@@ -13,6 +13,7 @@ import { ConfiguracionEquipo } from '../componentes/ConfiguracionEquipo'
 import { FotosEquipo } from '../componentes/FotosEquipo'
 import { TrabajosDelPlan } from '../componentes/TrabajosDelPlan'
 import { PiezasModelo } from '../componentes/PiezasModelo'
+import { CoberturaPlan } from '../componentes/CoberturaPlan'
 import {
   CAMPOS_CORRECCION, DEF, ETIQUETA_CORRECCION, aTexto, camposDe, crear, datosAlta, diferencias, editar, inicioAlta,
   anidado, esCambioAjeno, esTabla, leerHijos, leerHistorial, leerPropuestas, textoBaja, leerRegistro, listar, mostrar, proponer,
@@ -192,7 +193,10 @@ function Ficha({ cliente, perfil, tabla, registro }: { cliente: SupabaseClient; 
               <button type="button" className="secundario" disabled={ocupado}
                 onClick={() => { setTextos(textosDe(tabla, original)); setError(null); setAviso(null) }}>Deshacer</button>
             </div>
-            {tabla !== 'planes' && <p className="suave pequeno">Dar de baja: quita «{campos.find((c) => c.nombre === 'activo')?.etiqueta ?? 'Activo'}». Nada se borra.</p>}
+            {/* 21/12: un equipo se da de baja (o de alta otra vez) desde su ficha, con motivo; aquí ya no se cambia «Activo». */}
+            {tabla === 'equipos'
+              ? <p className="suave pequeno">Para dar de baja o de alta este equipo, usa «Dar de baja» en <Link to={`/equipos/${registro}`}>su ficha</Link>.</p>
+              : tabla !== 'planes' && <p className="suave pequeno">Dar de baja: quita «{campos.find((c) => c.nombre === 'activo')?.etiqueta ?? 'Activo'}». Nada se borra.</p>}
           </form>
         ) : (
           <dl className="datos-lectura">
@@ -234,6 +238,8 @@ function Ficha({ cliente, perfil, tabla, registro }: { cliente: SupabaseClient; 
           nota="El alta deja el equipo en el centro de este plan (no lo vincula al plan). «Descripción de los equipos» y «Unidades previstas» no crean equipos."
           alta={admin ? `/datos/equipos/nuevo?centro_id=${encodeURIComponent(String(original.centro_id))}&volver=${encodeURIComponent(`/datos/planes/${registro}`)}` : null} />
       )}
+      {/* #545: cobertura contratada (TOTAL, SELECT o ninguna); la cambia administración. */}
+      {tabla === 'planes' && <CoberturaPlan cliente={cliente} usuarioId={perfil.id} planId={registro} admin={admin} />}
       {tabla === 'planes' && <TrabajosDelPlan cliente={cliente} planId={registro} />}
 
       <div className="bloque">

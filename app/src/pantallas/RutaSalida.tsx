@@ -104,7 +104,7 @@ export function RutaSalida({ cliente }: { cliente: SupabaseClient }) {
     <section className="ruta-salida">
       <p className="suave"><Link to={`/salidas/${salida.id}`}>← Salida {salida.id}</Link></p>
       <TituloSeccion etiqueta="Ruta con Google" titulo={`Salida ${salida.id} · ${fechaCorta(salida.fecha)}`}
-        sub="A Google solo van direcciones: nada de teléfonos, emails, NIF ni notas." />
+        sub="A Google solo van direcciones: nada de teléfonos, emails, NIF ni notas. Cada dirección se busca dentro de su código postal." />
 
       {bloqueos.some((b) => b.tipo === 'sin_paradas') ? (
         <p>Esta salida no tiene paradas para ordenar{aplazadas ? ' (todas están aplazadas)' : ''}.</p>
@@ -162,6 +162,15 @@ export function RutaSalida({ cliente }: { cliente: SupabaseClient }) {
               textoDistancia(resultado.distancia_metros) && `Distancia: ${textoDistancia(resultado.distancia_metros)}`]
               .filter(Boolean).join(' · ') || 'Google no ha dado tiempo ni distancia.'}
           </p>
+          {resultado.avisos.length > 0 && (
+            <div className="aviso-linea" role="alert" data-testid="avisos-direcciones">
+              <p><strong>Revisa {resultado.avisos.length === 1 ? 'esta dirección' : 'estas direcciones'} antes de salir:</strong></p>
+              <ul>
+                {resultado.avisos.map((a) => <li key={a.donde}><strong>{a.donde}:</strong> {a.motivo}.</li>)}
+              </ul>
+            </div>
+          )}
+          {resultado.nota && <p className="suave pequeno" role="status">{resultado.nota}.</p>}
           <ListaParadas paradas={resultado.orden} etiqueta="Orden de Google" />
           <p className="suave pequeno">El orden de la salida no cambia: si te vale, ajústalo en la salida con ↑ ↓.</p>
           <TramosMaps tramos={resultado.tramos} />

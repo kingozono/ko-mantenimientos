@@ -16,7 +16,7 @@ import { urgenciaVigente, useUrgenciaDe } from '../lib/urgencia'
 import { TerminarTrabajo } from '../componentes/TerminarTrabajo'
 import { seTerminaAqui } from '../lib/terminarTrabajo'
 import { codigoTrabajo } from '../lib/trabajoCodigo'
-import { TEXTO_DONDE_SE_HACE } from '../lib/trabajoEquipos'
+import { porDarEntrada, TEXTO_DONDE_SE_HACE } from '../lib/trabajoEquipos'
 
 type Carga = { tipo: 'cargando' } | { tipo: 'error'; mensaje: string } | { tipo: 'no' } | { tipo: 'ok'; ficha: Ficha }
 
@@ -56,7 +56,10 @@ export function FichaTrabajo({ cliente }: { cliente: SupabaseClient }) {
   const { trabajo: t, equipos, eventos } = carga.ficha
   const est = ESTADO[t.estado] ?? { texto: t.estado, tono: 'neutra' as const }
   const abierto = t.estado === 'ABIERTO'
-  const acciones = accionesFicha(t, rol)
+  const acciones = accionesFicha(t, rol, equipos?.terminadosEnTaller ?? 0)
+  // 21/12: equipos que llegan al taller sin recogida (p. ej. por mensajería del cliente) y siguen «en el cliente» o «de camino».
+  // La entrada se da en la pantalla del trabajo (Recogida → «Dar entrada en el taller»), que ya admite a la oficina.
+  const porEntrar = abierto && acciones.includes('recogida') && equipos ? porDarEntrada(equipos, t.donde_se_hace) : 0
   return (
     <section className="ficha-trabajo">
       {volver}
@@ -72,6 +75,11 @@ export function FichaTrabajo({ cliente }: { cliente: SupabaseClient }) {
       {abierto && urgencia && niveles && sesion.tipo === 'dentro' && esOficina(sesion.perfil.rol) && (
         <EditarUrgencia key={`${urgencia.urgencia}-${urgencia.urgencia_hasta}`} cliente={cliente} usuarioId={sesion.perfil.id} trabajoId={t.id} catalogo={niveles} actual={urgencia}
           alGuardar={() => setVez((n) => n + 1)} />
+      )}
+      {porEntrar > 0 && (
+        <p className="ficha-trabajo-principal">
+          <Link className="boton" to={`/trabajos/${t.id}/recogida`}>Han llegado: dar entrada en el taller ({porEntrar})</Link>
+        </p>
       )}
 
       <dl className="ficha-trabajo-datos">
@@ -96,7 +104,7 @@ export function FichaTrabajo({ cliente }: { cliente: SupabaseClient }) {
           <>
             <p className="suave pequeno">Consultar esta ficha no cambia nada. Estas pantallas son aparte y cada una pide su confirmación.</p>
             <p className="ficha-trabajo-acciones">
-              {acciones.includes('recogida') && <Link className="boton secundario" to={`/trabajos/${t.id}/recogida`}>Recogida</Link>}
+              {acciones.includes('recogida') && <Link className="boton secundario" to={`/trabajos/${t.id}/recogida`}>Recogida e identificación</Link>}
               {acciones.includes('entrega') && <Link className="boton secundario" to={`/trabajos/${t.id}/entrega`}>Entrega</Link>}
               {acciones.includes('centro') && <Link className="boton secundario" to={`/trabajos/${t.id}/centro`}>Centro</Link>}
             </p>

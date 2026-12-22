@@ -5,7 +5,7 @@ import type { SupabaseClient } from '@supabase/supabase-js'
 import { ClaveGuardado, GuardadoPendiente, esRechazoDefinitivo, textoError } from '../lib/escritura'
 import { hoyEnEspana } from '../lib/fechas'
 import {
-  equiposDelCentro, faltaFuncion, huellaTerminar, terminarTrabajo, validarTerminar, type CodigoTerminar, type DatosTerminar,
+  desTodosResueltos, equiposDeBajaEnDes, equiposDelCentro, faltaFuncion, huellaTerminar, terminarTrabajo, validarTerminar, type CodigoTerminar, type DatosTerminar, type DesLeida,
 } from '../lib/terminarTrabajo'
 
 const VACIO: DatosTerminar = { nota: '', resuelto: '', conCargo: '', fecha: '', fechaEnvio: '', resultado: '', equipos: [], nuevos: [] }
@@ -28,7 +28,24 @@ export function TerminarTrabajo({ cliente, usuarioId, trabajoId, tipo, centroId,
   const [error, setError] = useState<string | null>(null)
   const [noDisponible, setNoDisponible] = useState(false)
   const [delCentro, setDelCentro] = useState<{ id: number; texto: string }[] | null | 'error'>(null)
+  // DES: 'cargando' hasta leer los equipos del trabajo; 'error' si no se pueden leer (no se termina a ciegas).
+  const [estadoDes, setEstadoDes] = useState<DesLeida | 'cargando' | 'error'>('cargando')
+  const [intentoDes, setIntentoDes] = useState(0)
+  const deBaja = typeof estadoDes === 'object' ? estadoDes : null
   const cambiar = (p: Partial<DatosTerminar>) => setD((x) => ({ ...x, ...p }))
+  // Baja de equipos (21/12): en una DES, los equipos ya dados de baja con motivo cuentan como retirados.
+  const desTodosDeBaja = tipo === 'DES' && desTodosResueltos(deBaja)
+  // Decisión de administración (21/12 22:30): una DES se puede terminar retirando solo una parte. Los equipos del trabajo que
+  // no se marcan se quedan activos en el centro, y la pantalla lo dice antes de terminar.
+  const seQuedan = tipo === 'DES' && deBaja && d.equipos.length > 0 ? deBaja.activosDelTrabajo.filter((e) => !d.equipos.includes(e.id)) : []
+
+  useEffect(() => {
+    if (tipo !== 'DES') return
+    let vivo = true
+    setEstadoDes('cargando')
+    equiposDeBajaEnDes(cliente, trabajoId).then((x) => { if (vivo) setEstadoDes(x ?? 'error') })
+    return () => { vivo = false }
+  }, [cliente, tipo, trabajoId, intentoDes])
 
   useEffect(() => {
     if (tipo !== 'DES' || centroId == null) return
@@ -41,7 +58,10 @@ export function TerminarTrabajo({ cliente, usuarioId, trabajoId, tipo, centroId,
     ev.preventDefault()
     if (ocupado) return
     setError(null)
-    const mal = validarTerminar(tipo, d)
+    // P1 del dictamen sobre bd0625d: una DES no se termina hasta saber qué equipos del trabajo se quedan (aviso del cierre parcial).
+    if (tipo === 'DES' && estadoDes === 'cargando') { setError('Espera a que se carguen los equipos de la desinstalación.'); return }
+    if (tipo === 'DES' && estadoDes === 'error') { setError('No se han podido leer los equipos de la desinstalación: pulsa «Reintentar» antes de terminar.'); return }
+    const mal = validarTerminar(tipo, d, { desTodosDeBaja })
     if (mal) { setError(mal); return }
     let k: string
     try { k = clave.para(huellaTerminar(trabajoId, tipo, d), d) } catch (e) {
@@ -92,10 +112,28 @@ export function TerminarTrabajo({ cliente, usuarioId, trabajoId, tipo, centroId,
         {tipo === 'DES' && (
           <fieldset className="campo">
             <legend>Equipos retirados</legend>
+            {estadoDes === 'cargando' && <p className="suave pequeno" role="status">Cargando los equipos de la desinstalación…</p>}
+            {estadoDes === 'error' && (
+              <p className="error" role="alert">No se han podido leer los equipos de la desinstalación.{' '}
+                <button type="button" className="secundario" onClick={() => setIntentoDes((n) => n + 1)}>Reintentar</button></p>
+            )}
+            {deBaja && deBaja.deBaja.length > 0 && (
+              <div className="ya-de-baja" data-testid="des-ya-de-baja">
+                <p className="pequeno">Ya dados de baja (cuentan como retirados, no hay que marcarlos):</p>
+                <ul>{deBaja.deBaja.map((e) => <li key={e.id}>{e.texto} · <span className="suave">{e.motivo}</span></li>)}</ul>
+                {desTodosDeBaja && <p className="aviso-linea" role="status">Todos los equipos de esta desinstalación ya están dados de baja: puedes terminarla sin marcar ninguno.</p>}
+              </div>
+            )}
+            {deBaja && deBaja.sinMotivo.length > 0 && (
+              <div className="aviso-linea" role="status" data-testid="des-sin-motivo">
+                <p>De baja <strong>sin motivo</strong> (no cuentan como retirados; para terminar sin marcar, administración tiene que registrar su motivo):</p>
+                <ul>{deBaja.sinMotivo.map((e) => <li key={e.id}>{e.texto}</li>)}</ul>
+              </div>
+            )}
             {centroId == null ? <p className="suave pequeno">El trabajo no tiene centro: no hay equipos que retirar.</p>
               : delCentro === null ? <p className="suave pequeno">Cargando los equipos del centro…</p>
               : delCentro === 'error' ? <p className="error">No se han podido leer los equipos del centro.</p>
-              : delCentro.length === 0 ? <p className="suave pequeno">El centro no tiene equipos activos.</p>
+              : delCentro.length === 0 ? (desTodosDeBaja ? null : <p className="suave pequeno">El centro no tiene equipos activos.</p>)
               : delCentro.map((e) => (
                 <label key={e.id} className="casilla"><input type="checkbox" checked={d.equipos.includes(e.id)}
                   onChange={(ev) => cambiar({ equipos: ev.target.checked ? [...d.equipos, e.id] : d.equipos.filter((x) => x !== e.id) })} /> {e.texto}</label>
@@ -129,9 +167,15 @@ export function TerminarTrabajo({ cliente, usuarioId, trabajoId, tipo, centroId,
         )}
         {conNota && <label className="campo">Nota de cierre<textarea rows={3} value={d.nota} onChange={(e) => cambiar({ nota: e.target.value })} /></label>}
       </fieldset>
+      {seQuedan.length > 0 && (
+        <div className="aviso-linea" role="status" data-testid="des-se-quedan">
+          <p>Estos equipos de la desinstalación no están marcados y <strong>se quedan activos en el centro</strong>:</p>
+          <ul>{seQuedan.map((e) => <li key={e.id}>{e.texto}</li>)}</ul>
+        </div>
+      )}
       {error && <p className="error" role="alert">{error}</p>}
       <div className="botones">
-        <button type="submit" disabled={ocupado || noDisponible}>
+        <button type="submit" disabled={ocupado || noDisponible || (tipo === 'DES' && estadoDes === 'error')}>
           {ocupado ? 'Guardando…' : sinConfirmar ? 'Comprobar y terminar' : (tipo === 'PRE' || tipo === 'EST') && d.resultado === 'PENDIENTE' ? 'Guardar' : 'Terminar'}
         </button>
       </div>

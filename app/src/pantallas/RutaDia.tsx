@@ -2,6 +2,7 @@
 // de 48 px abajo de cada tarjeta y lo importante arriba (orden, acción, hora y cliente).
 import { AvisoUrgencia, MarcaUrgencia, claseUrgencia } from '../componentes/Urgencia'
 import { useUrgenciaDe } from '../lib/urgencia'
+import { useActualizarEnCabecera } from '../componentes/ActualizarCabecera'
 import { ListosParaEntregar } from '../componentes/ListosParaEntregar'
 import { Fragment, useCallback, useEffect, useRef, useState } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
@@ -105,6 +106,8 @@ export function RutaDia({ cliente, usuarioId, tecnico = '', etiqueta = 'Tu ruta'
       })
   }, [cliente, usuarioId, fecha])
   useEffect(() => { leer() }, [leer])
+  // 21/12 (encargo 3A): en el móvil del técnico, «Actualizar» va arriba a la derecha (cabecera común); aquí solo fuera de ella.
+  const enCabecera = useActualizarEnCabecera(leer, estado.tipo === 'cargando')
 
   // #291: cuando una recogida o entrega anotada en este móvil queda registrada en el servidor, se vuelve a
   // leer la ruta: el progreso pasa a contarla (una sola vez) y desaparece el aviso de «pendiente de enviar».
@@ -247,7 +250,7 @@ export function RutaDia({ cliente, usuarioId, tecnico = '', etiqueta = 'Tu ruta'
           {!ordenando && salidasOrdenables(ruta, anotaciones).length > 0 && (
             <button className="secundario" onClick={() => setOrdenando(true)}><Icono nombre="ruta" />Ordenar paradas</button>
           )}
-          <button className="secundario" onClick={leer}>Actualizar</button>
+          {!enCabecera && <button className="secundario" onClick={leer}>Actualizar</button>}
         </div>
       </div>
       {selector}
@@ -287,18 +290,20 @@ export function RutaDia({ cliente, usuarioId, tecnico = '', etiqueta = 'Tu ruta'
               const verMapa = enlaceVerMapa(p.direccion)
               const tel = enlaceTelefono(p.telefono)
               const movil = enlaceTelefono(p.telefono_movil)
+              // 21/12 (administración): al técnico le sirve el CENTRO, que es a donde va; el cliente no sale en la tarjeta. Sin
+              // centro, el cliente como respaldo.
+              const lugar = p.centro || p.cliente || ''
               return (
                 <Fragment key={p.id}>
                 {aplazada && i === activas.length && <li className="paradas-separador" role="presentation">Aplazadas: hoy no se hacen</li>}
                 {esCancelada && i === activas.length + aplazadas.length && <li className="paradas-separador" role="presentation">Canceladas por la oficina: no se hacen</li>}
-                <li className={`parada${fuera ? ' aplazada' : ''}${p.id === siguienteId ? ' siguiente' : ''}${situacion.get(p.id) === 'HECHA' ? ' hecha' : ''}${!fuera && urg && p.trabajo_id != null ? claseUrgencia(urg.de(p.trabajo_id), urg.catalogo) : ''}`} aria-label={esCancelada ? `Parada cancelada por la oficina: ${ACCION[p.accion]}${[p.cliente, p.centro].filter(Boolean).length ? ` · ${[p.cliente, p.centro].filter(Boolean).join(' · ')}` : ''}` : aplazada ? `Parada aplazada: ${ACCION[p.accion]}${[p.cliente, p.centro].filter(Boolean).length ? ` · ${[p.cliente, p.centro].filter(Boolean).join(' · ')}` : ''}` : `Parada ${i + 1}`}>
+                <li className={`parada${fuera ? ' aplazada' : ''}${p.id === siguienteId ? ' siguiente' : ''}${situacion.get(p.id) === 'HECHA' ? ' hecha' : ''}${!fuera && urg && p.trabajo_id != null ? claseUrgencia(urg.de(p.trabajo_id), urg.catalogo) : ''}`} aria-label={esCancelada ? `Parada cancelada por la oficina: ${ACCION[p.accion]}${lugar ? ` · ${lugar}` : ''}` : aplazada ? `Parada aplazada: ${ACCION[p.accion]}${lugar ? ` · ${lugar}` : ''}` : `Parada ${i + 1}`}>
                   <div className="parada-cabeza">
                     <span className="parada-num" aria-hidden="true">{fuera ? '–' : i + 1}</span>
                     <div className="parada-titulos">
-                      <div className="parada-cliente">{p.cliente || p.centro}</div>
+                      <div className="parada-lugar">{lugar}</div>
                       <div className="parada-accion">
                         <span>{ACCION[p.accion]}{p.cita_hora ? ` · ${p.cita_hora.slice(0, 5)}` : ''}</span>
-                        {p.cliente && p.centro && <span className="parada-centro">{p.centro}</span>}
                       </div>
                     </div>
                     <div className="parada-estado">

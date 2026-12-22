@@ -5,6 +5,7 @@
 // Incluye los trabajos sin técnico que la base le deja ver, marcados. Solo lee. [C-MÓVIL]
 import { useEffect, useMemo, useState } from 'react'
 import { Link } from 'react-router-dom'
+import { useActualizarEnCabecera } from '../componentes/ActualizarCabecera'
 import type { SupabaseClient } from '@supabase/supabase-js'
 import { Insignia, type TonoInsignia } from '../componentes/ui/Piezas'
 import { EnlaceTerminar } from '../componentes/EnlaceTerminar'
@@ -14,7 +15,8 @@ import { avance, cargarMisTrabajos, normalizarCopia, siguientePaso, vaPorElCentr
 import { CATALOGO_TIPOS, type CodigoTipo } from '../lib/nuevoTrabajo'
 import { TEXTO_SITUACION } from '../lib/recogida'
 import { codigoTrabajo } from '../lib/trabajoCodigo'
-import { codigoDeTipo, nombreTipo, useCatalogoTipos } from '../lib/tiposTrabajo'
+import { useListosEntregar } from '../lib/listosEntregar'
+import { codigoDeTipo, nombreTipo, useCatalogoTipos, type CatalogoNombres } from '../lib/tiposTrabajo'
 
 type Estado = { tipo: 'cargando' } | { tipo: 'ok'; trabajos: TrabajoTecnico[]; copia?: boolean } | { tipo: 'error'; sinRed: boolean; mensaje: string }
 
@@ -33,6 +35,8 @@ function textoPaso(p: Paso): string {
     case 'taller': return `${equipos(p.cuantos)} por terminar en el taller.`
     case 'entregar': return `${equipos(p.cuantos)} ${p.cuantos === 1 ? 'terminado' : 'terminados'}, por entregar.`
     case 'ruta': return `${equipos(p.cuantos)} en el cliente: se recogen desde su parada.`
+    case 'recibir': return p.cuantos === 1 ? 'Si el equipo ya ha llegado al taller, falta darle entrada.'
+      : `Si los ${p.cuantos} equipos ya han llegado al taller, falta darles entrada.`
     case 'resultado': return p.comprobado ? 'Falta registrar el resultado del servicio.' : 'No se ha podido comprobar si el resultado está registrado.'
     case 'oficina': return 'Equipos terminados o entregados: el trabajo lo cierra la oficina.'
   }
@@ -44,6 +48,8 @@ export function MisTrabajos({ cliente, usuarioId }: { cliente: SupabaseClient; u
   const [filtro, setFiltro] = useState<string | null>(null)
   const [abiertos, setAbiertos] = useState<Set<number>>(new Set())
   const catalogo = useCatalogoTipos(cliente)
+  // 21/12 (encargo 3A): en el móvil, «Actualizar» va arriba a la derecha (cabecera común); aquí solo fuera de ella.
+  const enCabecera = useActualizarEnCabecera(() => setIntento((n) => n + 1), estado.tipo === 'cargando')
   useEffect(() => {
     let vivo = true
     setEstado({ tipo: 'cargando' })
@@ -76,8 +82,17 @@ export function MisTrabajos({ cliente, usuarioId }: { cliente: SupabaseClient; u
     <section className="mis-trabajos">
       <div className="mt-cabecera">
         <h1>Mis trabajos</h1>
-        <button className="secundario" onClick={() => setIntento((n) => n + 1)} disabled={estado.tipo === 'cargando'}>Actualizar</button>
+        <span className="mt-acciones">
+          {/* 21/12 (encargo 3A): abrir un trabajo nuevo desde el móvil. Hoy solo enseña los tipos: aún no crea nada. */}
+          <Link to="/mis-trabajos/nuevo" className="boton mt-nuevo">
+            <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round"
+              aria-hidden="true" focusable="false"><path d="M12 5v14M5 12h14" /></svg>
+            Nuevo trabajo
+          </Link>
+          {!enCabecera && <button className="secundario" onClick={() => setIntento((n) => n + 1)} disabled={estado.tipo === 'cargando'}>Actualizar</button>}
+        </span>
       </div>
+      <BloqueEntregar cliente={cliente} recarga={intento} catalogo={catalogo} />
       {estado.tipo === 'cargando' && <p className="suave">Cargando tus trabajos…</p>}
       {estado.tipo === 'error' && (
         <p className="error" role="alert">
@@ -133,7 +148,7 @@ function TarjetaTrabajo({ t, usuarioId, nombre, abierta, alternar }: {
         <span className="mt-icono">{esCodigo(codigo) && <IconoTipoTrabajo codigo={codigo} />}</span>
         <span className="mt-titulo">
           <strong>{codigoTrabajo(t.id)} · {nombre}</strong>
-          {(t.cliente || t.centro) && <span className="mt-sub">{[t.cliente, t.centro].filter(Boolean).join(' · ')}</span>}
+          {(t.centro || t.cliente) && <span className="mt-sub">{t.centro || t.cliente}</span>}   {/* 21/12: al técnico le sirve el centro; sin centro, el cliente */}
           {lineas.map((l) => <span key={l} className={`mt-paso${sig.tipo === 'desconocido' ? ' mt-paso-error' : ''}`}>{l}</span>)}
           {(av || t.sinTecnico) && (
             <span className="mt-insignias">
@@ -180,7 +195,40 @@ function Accion({ t, paso, usuarioId, principal = false }: { t: TrabajoTecnico; 
     case 'taller': return <Link className={clase} to="/taller">Seguir en el taller</Link>
     case 'entregar': return <Link className={clase} to={`/trabajos/${t.id}/entrega`}>Entregar</Link>
     case 'ruta': return <Link className={clase} to="/ruta">Ir a la ruta del día</Link>
+    case 'recibir': return <Link className={clase} to={`/trabajos/${t.id}/recogida`}>Ha llegado al taller: dar entrada</Link>
     case 'resultado': return <Link className={clase} to={pantalla}>Registrar el resultado</Link>
     case 'oficina': return null   // ninguna operación del móvil: la base no registra resultado de este tipo
   }
+}
+
+/**
+ * Bloque «Entregar» (administración, 21/12): arriba de la pestaña Trabajos, lo mismo que la Ruta enseña en «Listos para entregar»
+ * (misma lectura, `useListosEntregar`): trabajos con todos sus equipos terminados y alguno por entregar. Sin ninguno, no sale; si no
+ * se puede leer, lo dice en una línea.
+ */
+function BloqueEntregar({ cliente, recarga, catalogo }: { cliente: SupabaseClient; recarga: number; catalogo: CatalogoNombres }) {
+  const listos = useListosEntregar(cliente, recarga)
+  if (listos === null) return null
+  if (listos === 'error') return <p className="suave pequeno">No se ha podido comprobar si hay equipos terminados por entregar.</p>
+  if (listos.length === 0) return null
+  return (
+    <section className="mt-entregar" aria-labelledby="mt-entregar-titulo">
+      <h2 id="mt-entregar-titulo">Entregar <span className="mt-entregar-cuenta">({listos.length})</span></h2>
+      <ul className="lista-limpia">
+        {listos.map((l) => {
+          const n = l.porEntregar || l.terminados
+          return (
+            <li key={l.trabajo_id} className="mt-entregar-fila" aria-label={`Entregar ${codigoTrabajo(l.trabajo_id)}`}>
+              <span className="mt-entregar-datos">
+                <strong>{codigoTrabajo(l.trabajo_id)} · {nombreTipo(l.tipo, catalogo)}</strong>
+                <span className="mt-entregar-lugar">{l.centro || l.cliente || l.plan_id || 'Sin plan'}</span>
+                <span className="mt-sub">{equipos(n)} {n === 1 ? 'terminado' : 'terminados'}, por entregar</span>
+              </span>
+              <Link className="boton secundario mt-entregar-accion" to={`/trabajos/${l.trabajo_id}/entrega`}>Entregar</Link>
+            </li>
+          )
+        })}
+      </ul>
+    </section>
+  )
 }

@@ -14,6 +14,8 @@ insert into internas values ('fn_equipo_exigir_intervencion');
 insert into internas values ('fn_parada_cancelada_fija'), ('fn_parada_para_cambiar'), ('fn_parada_iniciada'), ('fn_evento_enlazar_parada');
 -- #282: disparador de la pegatina del taller (no se ejecuta a mano).
 insert into internas values ('fn_equipo_pegatina_unica');
+-- BD-16: disparador de la custodia de los equipos recibidos (no se ejecuta a mano).
+insert into internas values ('fn_trabajo_equipos_custodia');
 insert into internas values ('fn_evento_existente'), ('fn_evento_registrar'), ('fn_trabajo_abierto'), ('fn_autor_rol'),
   ('fn_movil_ejecutar'), ('fn_movil_trabajo'), ('fn_movil_conflicto'), ('fn_trabajo_equipo_vigente'),
   ('fn_sellar_autor'), ('fn_autoria_inmutable'), ('fn_trabajo_asignar_tecnico'), ('fn_trabajo_sellar_anulacion'), ('fn_centro_registrar_correccion'),
@@ -39,6 +41,14 @@ insert into internas values ('fn_trabajo_reglas_tipo');
 insert into internas values ('fn_fichajes_inalterables');
 -- #545: comprobación común de una fila de artículo; la llaman el importador y el alta a mano.
 insert into internas values ('fn_articulo_fila');
+-- #545 (coberturas y piezas cambiadas): quién puede anotar piezas (la usan marcar, quitar y opciones) y el disparador
+-- que congela la cobertura al abrir un trabajo.
+insert into internas values ('fn_trabajo_piezas_acceso'), ('fn_trabajo_fijar_cobertura');
+-- #545 (P1 de Codex, 21/12): disparador que pasa las piezas a la fila nueva al rectificar.
+insert into internas values ('fn_rectificacion_piezas');
+-- Baja de equipos (21/12): la regla del trabajo pendiente (la usan fn_equipo_baja y fn_equipo_baja_comprobar) y el
+-- disparador que limpia los datos de la baja al volver a activo.
+insert into internas values ('fn_equipo_baja_bloqueos'), ('fn_equipo_baja_limpiar');
 
 select is(
   (select count(*)::int

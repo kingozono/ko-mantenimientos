@@ -2,6 +2,9 @@
 // puede ver el trabajo (trabajo_visible = false), solo se dice si el equipo está en el taller o en el cliente, sin enlace.
 // PC (Encargo 2, 2.2): columnas equipo · dónde está · desde cuándo · cliente y centro · último movimiento; los bloques sin
 // identificar de un mismo trabajo, en una línea; cada equipo lleva a su ficha con el historial. El móvil sigue como estaba.
+// Baja de equipos (21/12/2026): los equipos de baja que aún salen en la lista llevan la marca «De baja» (y su motivo), y la
+// búsqueda de la oficina enseña aparte los equipos de baja que coinciden (ya no salen en la lista: no tienen plan ni trabajo).
+import { useActualizarEnCabecera } from '../componentes/ActualizarCabecera'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
 import type { SupabaseClient } from '@supabase/supabase-js'
@@ -15,9 +18,10 @@ import { TableroTaller } from './TableroTaller'
 import { nombreTipo, useCatalogoTipos, type CatalogoNombres } from '../lib/tiposTrabajo'
 import { codigoTrabajo } from '../lib/trabajoCodigo'
 import { TEXTO_SIN_PLAN, claseEstado, fechaCorta } from '../lib/vencimientos'
+import { buscarEquiposDeBaja, leerMarcasBaja, leerMotivosBaja, type EquipoDeBaja, type MotivoBaja } from '../lib/bajaEquipos'
 import { leerMovimientos, textosMovimiento, type MovimientoEquipo, type Movimientos } from '../lib/movimientosEquipos'
 import {
-  POR_ENTREGAR, desdeCuando, filtrarEquipos, leerEquipos, ordenarEquipos, textoDonde, type FilaEquipo, type FiltroEquipos, type Situacion,
+  POR_ENTREGAR, desdeCuando, filtrarEquipos, leerEquipos, ordenarEquipos, terminadoEnTaller, textoDonde, type FilaEquipo, type FiltroEquipos, type Situacion,
 } from '../lib/paneles'
 
 const TONO: Record<Situacion, TonoInsignia> = {
@@ -29,6 +33,75 @@ const SITUACIONES: { valor: string; texto: string }[] = [
   { valor: 'TERMINADO', texto: 'Terminados (taller o centro)' }, { valor: 'ENTREGADO', texto: 'Entregados' },
 ]
 const MAX = 300
+
+type MarcasBaja = Map<number, { baja_motivo: string | null; baja_en: string | null }>
+
+/** Cuáles de los equipos que se ven están de baja. Si no se puede leer, la lista sale igual (sin marcas). */
+function useMarcasBaja(cliente: SupabaseClient, ids: number[], intento: number): { marcas: MarcasBaja; motivos: MotivoBaja[]; error: string | null } {
+  const [marcas, setMarcas] = useState<MarcasBaja>(new Map())
+  const [motivos, setMotivos] = useState<MotivoBaja[]>([])
+  const [error, setError] = useState<string | null>(null)
+  const clave = ids.join(',')
+  useEffect(() => {
+    let vivo = true
+    // Una base sin la migración no falla aquí (se lee sin el motivo); otro fallo se dice, no se pinta como «ninguno de baja».
+    leerMarcasBaja(cliente, ids).then((m) => { if (vivo) { setMarcas(m); setError(null) } })
+      .catch((e: Error) => { if (vivo) { setMarcas(new Map()); setError(e.message) } })
+    return () => { vivo = false }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [cliente, clave, intento])
+  useEffect(() => {
+    let vivo = true
+    leerMotivosBaja(cliente).then((m) => { if (vivo) setMotivos(m ?? []) }).catch(() => { /* sin nombres: se dice solo «De baja» */ })
+    return () => { vivo = false }
+  }, [cliente])
+  return { marcas, motivos, error }
+}
+
+const textoBaja = (m: { baja_motivo: string | null }, motivos: MotivoBaja[]) => {
+  const n = m.baja_motivo ? motivos.find((x) => x.codigo === m.baja_motivo)?.nombre ?? null : null
+  return n ? `De baja · ${n}` : 'De baja'
+}
+
+/** Marca «De baja» junto al nombre del equipo. */
+function MarcaBaja({ id, marcas, motivos }: { id: number | null; marcas: MarcasBaja; motivos: MotivoBaja[] }) {
+  const m = id != null ? marcas.get(id) : undefined
+  return m ? <> <Insignia tono="aviso">{textoBaja(m, motivos)}</Insignia></> : null
+}
+
+/** Búsqueda de la oficina: equipos de baja que coinciden con el texto (ya no salen en la lista de situación). */
+function EquiposDeBajaBuscados({ cliente, texto, excluir, motivos }: { cliente: SupabaseClient; texto: string; excluir: Set<number>; motivos: MotivoBaja[] }) {
+  const [res, setRes] = useState<EquipoDeBaja[] | { error: string } | null>(null)
+  useEffect(() => {
+    let vivo = true
+    if (texto.trim().length < 3) { setRes(null); return }
+    const t = setTimeout(() => {
+      buscarEquiposDeBaja(cliente, texto).then((r) => { if (vivo) setRes(r) }).catch((e: Error) => { if (vivo) setRes({ error: e.message }) })
+    }, 250)
+    return () => { vivo = false; clearTimeout(t) }
+  }, [cliente, texto])
+  if (!res) return null
+  if (!Array.isArray(res)) return <p className="error" role="alert">No se han podido buscar los equipos de baja: {res.error}</p>
+  const lista = res.filter((x) => !excluir.has(x.id))
+  if (lista.length === 0) return null
+  return (
+    <section className="equipos-de-baja" aria-label="Equipos de baja que coinciden">
+      <h2>Equipos de baja que coinciden <span className="suave">({lista.length})</span></h2>
+      <ul>
+        {lista.map((x) => (
+          <li key={x.id}>
+            <Link className="valor fuerte" to={`/equipos/${x.id}`}>{x.modelo ?? 'Equipo'}</Link>
+            <span className="suave pequeno">{x.numero_serie ? ` · Nº ${x.numero_serie}` : ' · Sin número de serie'}</span>
+            {' '}<Insignia tono="aviso">{textoBaja(x, motivos)}</Insignia>
+            <br /><span className="suave pequeno">
+              {[x.cliente, x.centro, x.baja_en ? `de baja desde el ${fechaCorta(hoyEnEspana(new Date(x.baja_en)))}` : null].filter(Boolean).join(' · ')}
+            </span>
+          </li>
+        ))}
+      </ul>
+    </section>
+  )
+}
 
 const nombreEquipo = (f: FilaEquipo) => (f.equipo_id != null
   ? `${f.modelo ?? 'Equipo'}${f.numero_serie ? ` · nº ${f.numero_serie}` : ''}`
@@ -77,7 +150,7 @@ function AccionTerminar({ cliente, fila: f }: { cliente: SupabaseClient; fila: F
 
 /** La oficina registra entregas pendientes de taller desde Equipos (#247). */
 const entregaOficina = (f: FilaEquipo, oficina: boolean) => oficina && f.trabajo_visible && f.trabajo_id != null
-  && f.situacion === 'TERMINADO' && f.donde_se_hace === 'TALLER'
+  && terminadoEnTaller(f)   // BD-16: también un equipo de un trabajo del centro recibido en el taller
 
 /** Adónde lleva el trabajo: el técnico, a su pantalla; la oficina, al plan (o a la ficha del trabajo si no tiene plan) salvo para entregar. */
 function enlaceTrabajo(f: FilaEquipo, tecnico: boolean, entregar: boolean): string | null {
@@ -160,8 +233,9 @@ function dondeBloques(l: LineaPc): string | null {
   return n.size > 1 ? [...n].map(([t, c]) => `${c} ${t.toLowerCase()}`).join(' · ') : null
 }
 
-function ListaPc({ lineas, movimientos, catalogo, oficina, hoy }: {
+function ListaPc({ lineas, movimientos, catalogo, oficina, hoy, marcas, motivos }: {
   lineas: LineaPc[]; movimientos: Movimientos | null; catalogo: CatalogoNombres; oficina: boolean; hoy: string
+  marcas: MarcasBaja; motivos: MotivoBaja[]
 }) {
   return (
     <table className="lista equipos-pc">
@@ -185,6 +259,7 @@ function ListaPc({ lineas, movimientos, catalogo, oficina, hoy }: {
                   <>
                     {oficina ? <Link className="valor fuerte" to={`/equipos/${f.equipo_id}`}>{f.modelo ?? 'Equipo'}</Link>
                       : <span className="valor fuerte">{f.modelo ?? 'Equipo'}</span>}
+                    <MarcaBaja id={f.equipo_id} marcas={marcas} motivos={motivos} />
                     <br /><span className="suave pequeno">{f.numero_serie ? `Nº ${f.numero_serie}` : 'Sin número de serie'}</span>
                   </>
                 ) : (
@@ -248,6 +323,8 @@ export function Equipos({ cliente, perfil }: { cliente: SupabaseClient; perfil: 
   useEffect(() => { if (registradas !== vistas.current) { vistas.current = registradas; setIntento((i) => i + 1) } }, [registradas])
   const [movimientos, setMovimientos] = useState<Movimientos | null>(null)
   const catalogo = useCatalogoTipos(cliente)
+  // 21/12 (encargo 3A): en el móvil del técnico, «Actualizar» va arriba a la derecha (cabecera común); aquí solo fuera de ella.
+  const enCabecera = useActualizarEnCabecera(() => setIntento((n) => n + 1), filas === null)
 
   useEffect(() => {
     let vivo = true
@@ -264,6 +341,11 @@ export function Equipos({ cliente, perfil }: { cliente: SupabaseClient; perfil: 
     [filas, pc, filtro.situacion, filtro.tipo, filtro.sinTecnico, filtro.conTrabajo, filtro.texto])
   const lineas = useMemo(() => lineasPc(visibles), [visibles])
   const totalLineas = useMemo(() => (Array.isArray(filas) ? lineasPc(filas).length : 0), [filas])
+  // Baja de equipos: marcas de los que se ven (como mucho MAX) y, en la búsqueda de la oficina, los de baja que coinciden.
+  const idsVistos = useMemo(() => (pc ? lineas.slice(0, MAX).map((l) => l.fila.equipo_id) : visibles.slice(0, MAX).map((f) => f.equipo_id))
+    .filter((x): x is number => x != null), [pc, lineas, visibles])
+  const { marcas, motivos, error: errorMarcas } = useMarcasBaja(cliente, idsVistos, intento)
+  const enLista = useMemo(() => new Set((Array.isArray(filas) ? filas : []).map((f) => f.equipo_id).filter((x): x is number => x != null)), [filas])
   const hayFiltros = !!(zona || filtro.situacion || filtro.tipo || filtro.sinTecnico || filtro.conTrabajo || filtro.texto)
 
   return (
@@ -275,7 +357,7 @@ export function Equipos({ cliente, perfil }: { cliente: SupabaseClient; perfil: 
         <span className="acciones-titulo">
           <button type="button" className={tablero ? 'secundario' : ''} aria-pressed={!tablero} onClick={() => poner('vista', '')}>Lista</button>
           {' '}<button type="button" className={tablero ? '' : 'secundario'} aria-pressed={tablero} onClick={() => poner('vista', 'tablero')}>Tablero</button>
-          {' '}<button className="secundario" onClick={() => setIntento((n) => n + 1)} disabled={filas === null}>Actualizar</button>
+          {!enCabecera && <>{' '}<button className="secundario" onClick={() => setIntento((n) => n + 1)} disabled={filas === null}>Actualizar</button></>}
         </span>
       </div>
       <form className="filtros" role="search" onSubmit={(e) => e.preventDefault()}>
@@ -311,15 +393,20 @@ export function Equipos({ cliente, perfil }: { cliente: SupabaseClient; perfil: 
         {hayFiltros && <button type="button" className="secundario" onClick={() => setParams(new URLSearchParams(), { replace: true })}>Quitar filtros</button>}
       </form>
 
+      {errorMarcas && Array.isArray(filas) && (
+        <p className="error" role="alert">No se ha podido comprobar qué equipos están de baja: {errorMarcas}.
+          {' '}<button type="button" className="secundario" onClick={() => setIntento((n) => n + 1)}>Reintentar</button></p>
+      )}
       {filas === null ? <p className="suave">Cargando los equipos…</p>
         : !Array.isArray(filas) ? <p className="error" role="alert">No se han podido leer los equipos: {filas.error}</p>
         : tablero ? (
           <>
             {/* 2.4 c): quien mira dónde están los equipos suele querer saber después qué vence. */}
             {esOficina(perfil.rol) && <p className="tablero-agenda"><Link className="enlace-ver" to="/vencimientos">Ver qué vence en Agenda Planes</Link></p>}
-            {/* 2.4 b): en el PC, «Dar entrada en el taller» en cada tarjeta de «Recogido, de camino». */}
+            {/* 2.4 b): «Dar entrada en el taller» en cada tarjeta de «Recogido, de camino». 21/12: también en el móvil (lo que llega
+                al taller se recibe con el móvil en la mano), y en «En el cliente» para lo que llega sin recogida. */}
             <TableroTaller filas={visibles} zona={zona} tecnico={tecnico} oficina={oficina} cliente={cliente} veTodasLasSalidas={!tecnico}
-              darEntrada={pc} />
+              darEntrada />
           </>
         )
         : pc ? (
@@ -332,7 +419,9 @@ export function Equipos({ cliente, perfil }: { cliente: SupabaseClient; perfil: 
               <p className="error" role="alert">No se han podido leer los intercambios y sustituciones: {movimientos.error}. El último movimiento puede no ser el más reciente.</p>
             )}
             {lineas.length === 0 ? <p>{filas.length === 0 ? 'No hay equipos que puedas ver.' : 'Ningún equipo cumple los filtros.'}</p>
-              : <ListaPc lineas={lineas.slice(0, MAX)} movimientos={movimientos} catalogo={catalogo} oficina={esOficina(perfil.rol)} hoy={hoy} />}
+              : <ListaPc lineas={lineas.slice(0, MAX)} movimientos={movimientos} catalogo={catalogo} oficina={esOficina(perfil.rol)} hoy={hoy}
+                  marcas={marcas} motivos={motivos} />}
+            {esOficina(perfil.rol) && <EquiposDeBajaBuscados cliente={cliente} texto={filtro.texto} excluir={enLista} motivos={motivos} />}
           </>
         )
         : (
@@ -354,6 +443,7 @@ export function Equipos({ cliente, perfil }: { cliente: SupabaseClient; perfil: 
                       <tr key={f.equipo_id != null ? `e${f.equipo_id}` : `f${f.fila_id}`}>
                         <td data-etiqueta="Equipo">
                           <span className="valor">{nombreEquipo(f)}</span>
+                          <MarcaBaja id={f.equipo_id} marcas={marcas} motivos={motivos} />
                           {f.equipo_id != null && movimientos && textosMovimiento(f.equipo_id, movimientos).map((t) => (
                             <span key={t} className="suave pequeno movimiento-equipo"><br />{t}</span>
                           ))}
@@ -400,6 +490,7 @@ export function Equipos({ cliente, perfil }: { cliente: SupabaseClient; perfil: 
                 </tbody>
               </table>
             )}
+            {esOficina(perfil.rol) && <EquiposDeBajaBuscados cliente={cliente} texto={filtro.texto} excluir={enLista} motivos={motivos} />}
           </>
         )}
     </section>

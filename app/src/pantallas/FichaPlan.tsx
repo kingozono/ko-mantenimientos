@@ -54,11 +54,22 @@ export function FichaPlan({ cliente, perfil }: { cliente: SupabaseClient; perfil
 
   const { plan, venc, trabajos, equipos, servicios, eventos, conflictos, equiposMovidos, autoresMovidos, comentarioAdministracion } = carga.ficha
   const c = plan.centros
+  // 21/12 (administración): el nombre del cliente lleva a su ficha y el del centro a la suya (también si están de baja).
+  const nombreCliente = c?.clientes?.nombre ?? '—'
+  const clienteId = c?.cliente_id
+  const direccion = [c?.direccion, [c?.codigo_postal, c?.poblacion].filter(Boolean).join(' ')].filter(Boolean).join(' · ')
   return (
     <section className="ficha">
       <p className="suave"><Link to="/vencimientos">← Vencimientos</Link></p>
-      <TituloSeccion etiqueta="Ficha del plan" titulo={<><span className="mono">{plan.id}</span> · {c?.clientes?.nombre ?? '—'}</>}
-        sub={[c?.nombre, c?.direccion, [c?.codigo_postal, c?.poblacion].filter(Boolean).join(' ')].filter(Boolean).join(' · ') || 'Sin dirección'} />
+      <TituloSeccion etiqueta="Ficha del plan"
+        titulo={<><span className="mono">{plan.id}</span> · {clienteId != null && c?.clientes
+          ? <Link className="enlace-ficha" to={`/datos/clientes/${encodeURIComponent(String(clienteId))}`}>{nombreCliente}</Link> : nombreCliente}</>}
+        sub={<>
+          {c?.id != null && <Link className="enlace-ficha" to={`/datos/centros/${encodeURIComponent(String(c.id))}`}>{c.nombre || 'Centro sin nombre'}</Link>}
+          {c?.id == null && c?.nombre}
+          {(c?.id != null || c?.nombre) && direccion ? ' · ' : ''}
+          {direccion || (c?.id != null || c?.nombre ? '' : 'Sin dirección')}
+        </>} />
       {/* PC-J: nuevo trabajo con este plan ya elegido (Administración y Oficina). */}
       {oficina && <p><Link className="boton" to={`/trabajos/nuevo?plan=${encodeURIComponent(plan.id)}`}>Nuevo trabajo</Link></p>}
 

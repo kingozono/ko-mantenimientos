@@ -11,6 +11,7 @@ import { FirmaCliente, textoAcreditado, type ResultadoFirma } from '../component
 import { useFirmaDisponible } from '../lib/firmaDisponible'
 import { JustificantesTrabajo } from '../componentes/JustificantesTrabajo'
 import { RecuperarJustificante } from '../componentes/RecuperarJustificante'
+import { AYUDA_FOTO_EQUIPO, FotosRegistro, TEXTO_FOTO_EQUIPO } from '../componentes/FotosRegistro'
 import { marcarPendiente, quitarPendiente, textoFalloJustificante } from '../lib/cola/justificantePendiente'
 import { useCola } from '../lib/cola/ProveedorCola'
 import { textoParadaCancelada, useParadaCancelada } from '../lib/paradaCancelada'
@@ -19,7 +20,7 @@ import { TEXTO_ESTADO, type Anotacion } from '../lib/cola/tipos'
 import { haceDeTecnico, useSesion } from '../lib/sesion'
 import { hoyEnEspana } from '../lib/salidas'
 import { sumarDias } from '../lib/fechas'
-import { TEXTO_SITUACION, resumenDetalle, TEXTO_NIVEL } from '../lib/recogida'
+import { TEXTO_SITUACION, resumenDetalle, TEXTO_NIVEL, filaEntregable, mantenidoEnCentro } from '../lib/recogida'
 import { cargarEntrega, guardarCopiaEntrega, leerCopiaEntrega, nombreFilaEntrega, textoResultado, type TrabajoEntrega } from '../lib/entrega'
 import { CODIGO_OTRA_CUENTA, rpcComoUsuario } from '../lib/cola/envio'
 import { CabeceraTrabajo } from '../componentes/CabeceraTrabajo'
@@ -135,7 +136,9 @@ function PantallaEntrega({ cliente, trabajoId, usuarioId, soloEntregar = false, 
   const rechazadas = delTrabajo.filter((a) => a.estado === 'RECHAZADA'
     && (a.operacion === 'trabajo_entregar' || a.operacion === 'trabajo_registrar_resultado'))
 
-  const terminadas = trabajo ? trabajo.filas.filter((f) => f.situacion === 'TERMINADO') : []
+  // Lo que se entrega: lo terminado; en un trabajo del CENTRO, solo lo que sigue bajo custodia del taller (P1 sobre c7f7b3f, #554).
+  // Lo mantenido en el cliente también queda TERMINADO, pero no se entrega: ya está allí.
+  const terminadas = trabajo ? trabajo.filas.filter((f) => filaEntregable(trabajo, f)) : []
   // Las casillas marcan lo que se entrega (= lo terminado que no «se queda»), con Mayús + clic y «todo».
   const idsTerminadas = terminadas.map((f) => f.id)
   const seEntregan = new Set(idsTerminadas.filter((id) => !seQuedan.has(id)))
@@ -263,14 +266,19 @@ function PantallaEntrega({ cliente, trabajoId, usuarioId, soloEntregar = false, 
             <ul className="lista-entrega">
               {trabajo.filas.map((f) => (
                 <li key={f.id} className="fila-entrega">
-                  {f.situacion === 'TERMINADO' && !entregaEnCurso && abierto && !firmando ? (
+                  {filaEntregable(trabajo, f) && !entregaEnCurso && abierto && !firmando ? (
                     <label>
                       <input type="checkbox" checked={!seQuedan.has(f.id)} onMouseDown={sinSeleccionarTexto}
                         onChange={(e) => ponerEntregan(pulsarConRango(idsTerminadas, seEntregan, ultimaPulsada, f.id, e.target.checked, conMayus(e)))} />
                       {' '}{nombreFilaEntrega(f)}
                     </label>
                   ) : <span>{nombreFilaEntrega(f)}</span>}
-                  <Insignia tono={TONO_SITUACION[f.situacion] ?? 'neutra'}>{TEXTO_SITUACION[f.situacion]}</Insignia>
+                  <Insignia tono={TONO_SITUACION[f.situacion] ?? 'neutra'}>{mantenidoEnCentro(trabajo, f) ? 'Mantenido en el centro' : TEXTO_SITUACION[f.situacion]}</Insignia>
+                  {/* 21/12: al entregar, con el equipo delante, la foto de dónde queda instalado y en qué estado (solo los identificados). */}
+                  {abierto && f.equipo_id != null && (f.situacion === 'TERMINADO' || f.situacion === 'ENTREGADO') && (
+                    <FotosRegistro tabla="trabajo_equipos" registroId={f.id} texto={TEXTO_FOTO_EQUIPO} ayuda={AYUDA_FOTO_EQUIPO}
+                      descripcion={`Foto · ${nombreFilaEntrega(f)} · ${etiqueta}`} />
+                  )}
                 </li>
               ))}
             </ul>
@@ -288,7 +296,9 @@ function PantallaEntrega({ cliente, trabajoId, usuarioId, soloEntregar = false, 
         ) : !trabajo ? (
           <p className="suave">Sin los datos del trabajo no se puede elegir qué entregas.</p>
         ) : terminadas.length === 0 ? (
-          <p className="suave">{trabajo.entregados > 0 ? 'Lo terminado ya está entregado.' : 'No hay equipos terminados que entregar.'}</p>
+          <p className="suave">{trabajo.entregados > 0 ? 'Lo terminado ya está entregado.'
+            : trabajo.filas.some((f) => mantenidoEnCentro(trabajo, f)) ? 'Lo terminado se ha mantenido en el centro: no hay equipos que entregar.'
+            : 'No hay equipos terminados que entregar.'}</p>
         ) : (
           <>
           <label className="campo">Fecha de entrega

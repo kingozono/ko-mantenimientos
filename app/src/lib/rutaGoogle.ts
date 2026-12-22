@@ -4,6 +4,8 @@
 //   · A Google solo van direcciones: nunca teléfonos, e-mails, NIF ni observaciones.
 //   · Una ruta sin Google (sin clave, sin cuota o con error) nunca se presenta como resultado de Google:
 //     se devuelve el orden manual y un enlace a Maps.
+//   · Cada dirección se busca antes en Google obligando a su código postal (dos calles iguales en
+//     poblaciones distintas no se confunden); lo que Google no sitúa en su código postal se avisa.
 // Repositorio público: sin datos.
 
 export interface ParadaRuta {
@@ -91,12 +93,95 @@ export function validarPeticion(
   }
 }
 
-/** Cuerpo de la petición a la Routes API de Google (computeRoutes): solo direcciones. */
-export function cuerpoGoogle(p: PeticionRuta) {
+/** Punto del mapa (grados). */
+export interface Punto {
+  lat: number
+  lng: number
+}
+
+/**
+ * Puntos ya comprobados con el código postal: clave 'origen', 'destino' o el id de la parada.
+ * Lo que no está aquí va a Google como texto (como antes).
+ */
+export type Puntos = Map<string, Punto>
+
+/** Aviso sobre una dirección: `id` es 'origen', 'destino' o el id de la parada. */
+export interface AvisoDireccion {
+  id: string
+  motivo: string
+}
+
+/**
+ * Código postal de una dirección escrita como la monta la app («calle, CP población, provincia»):
+ * el último grupo de 5 cifras que sea un código postal español (01000–52999). null si no hay.
+ */
+export function codigoPostalDe(direccion: string): string | null {
+  const todos = direccion.match(/\b\d{5}\b/g)
+  if (!todos) return null
+  for (let i = todos.length - 1; i >= 0; i--) {
+    const n = Number(todos[i].slice(0, 2))
+    if (n >= 1 && n <= 52) return todos[i]
+  }
+  return null
+}
+
+/**
+ * Parámetros para buscar una dirección en Google (Geocoding API) OBLIGANDO a que esté en su código
+ * postal y en España: así una calle que existe con el mismo nombre en otra población no se confunde.
+ * Sin la clave: la añade el servidor. null si la dirección no lleva código postal.
+ */
+export function parametrosGeocodificar(direccion: string): URLSearchParams | null {
+  const cp = codigoPostalDe(direccion)
+  if (!cp) return null
+  // Google pide cada componente en address O en components, no en los dos (si se repite puede dar
+  // ZERO_RESULTS): el código postal sale del texto y va solo en el filtro.
+  const i = direccion.lastIndexOf(cp)
+  const sinCp = (direccion.slice(0, i) + direccion.slice(i + cp.length))
+    .replace(/\s+,/g, ',').replace(/,\s*,/g, ',').replace(/\s{2,}/g, ' ').replace(/^[\s,]+|[\s,]+$/g, '')
+  return new URLSearchParams({ address: sinCp, components: `postal_code:${cp}|country:ES`, region: 'es', language: 'es' })
+}
+
+/**
+ * Qué hacer con la respuesta de Google para una dirección: el punto que se usa y, si hace falta, un aviso.
+ * · Encontrada dentro de su código postal → punto, sin aviso.
+ * · Encontrada solo aproximadamente (sin la calle exacta) → punto del código postal y aviso para revisarla.
+ * · No encontrada, o en otro código postal → sin punto (se manda el texto, como antes) y aviso.
+ */
+export function puntoDesdeGeocodificacion(respuesta: unknown, cp: string): { punto: Punto | null; aviso: string | null } {
+  const r = respuesta as { status?: string; results?: Array<Record<string, unknown>> } | null
+  const primero = r?.status === 'OK' ? r.results?.[0] : undefined
+  if (!primero) return { punto: null, aviso: `Google no encuentra esta dirección en el código postal ${cp}. Revísala` }
+  const componentes = Array.isArray(primero.address_components) ? primero.address_components as Array<{ long_name?: string; types?: string[] }> : []
+  const cpGoogle = componentes.find((c) => Array.isArray(c.types) && c.types.includes('postal_code'))?.long_name
+  if (cpGoogle && cpGoogle !== cp) {
+    return { punto: null, aviso: `Google sitúa esta dirección en otro código postal (${cpGoogle}), no en el ${cp}. Revísala` }
+  }
+  const geometria = primero.geometry as { location?: { lat?: unknown; lng?: unknown }; location_type?: string } | undefined
+  const lat = geometria?.location?.lat
+  const lng = geometria?.location?.lng
+  if (typeof lat !== 'number' || typeof lng !== 'number' || !Number.isFinite(lat) || !Number.isFinite(lng)) {
+    return { punto: null, aviso: `Google no da la ubicación de esta dirección en el código postal ${cp}. Revísala` }
+  }
+  const punto = { lat: Math.round(lat * 1e6) / 1e6, lng: Math.round(lng * 1e6) / 1e6 }
+  if (primero.partial_match === true || geometria?.location_type === 'APPROXIMATE') {
+    return { punto, aviso: `Google no encuentra la calle exacta: usa el centro del código postal ${cp}. Revisa la dirección` }
+  }
+  return { punto, aviso: null }
+}
+
+function puntoGoogle(direccion: string, punto: Punto | undefined) {
+  return punto ? { location: { latLng: { latitude: punto.lat, longitude: punto.lng } } } : { address: direccion }
+}
+
+/**
+ * Cuerpo de la petición a la Routes API de Google (computeRoutes): solo direcciones, o el punto
+ * ya comprobado con su código postal cuando lo hay.
+ */
+export function cuerpoGoogle(p: PeticionRuta, puntos: Puntos = new Map()) {
   return {
-    origin: { address: p.origen },
-    destination: { address: p.destino ?? p.origen },
-    intermediates: p.paradas.map((x) => ({ address: x.direccion })),
+    origin: puntoGoogle(p.origen, puntos.get('origen')),
+    destination: p.destino ? puntoGoogle(p.destino, puntos.get('destino')) : puntoGoogle(p.origen, puntos.get('origen')),
+    intermediates: p.paradas.map((x) => puntoGoogle(x.direccion, puntos.get(x.id))),
     travelMode: 'DRIVE',
     optimizeWaypointOrder: true,
     languageCode: 'es',
@@ -138,10 +223,16 @@ export const MAX_INTERMEDIOS_ENLACE = 3
  * se parte en tramos consecutivos: cada tramo empieza donde acabó el anterior y no se salta
  * ninguna parada. `orden` son los id de las paradas; sin él, el orden de la petición.
  */
-export function enlacesMaps(p: PeticionRuta, orden?: string[]): string[] {
-  const porId = new Map(p.paradas.map((x) => [x.id, x.direccion]))
-  const paradas = orden ? orden.map((id) => porId.get(id)!).filter((d) => d !== undefined) : p.paradas.map((x) => x.direccion)
-  const puntos = [p.origen, ...paradas, p.destino ?? p.origen]
+export function enlacesMaps(p: PeticionRuta, orden?: string[], comprobados: Puntos = new Map()): string[] {
+  // Con punto comprobado, el enlace lleva «lat,lng»: Maps no puede confundir la población.
+  const texto = (clave: string, direccion: string) => {
+    const q = comprobados.get(clave)
+    return q ? `${q.lat},${q.lng}` : direccion
+  }
+  const porId = new Map(p.paradas.map((x) => [x.id, texto(x.id, x.direccion)]))
+  const paradas = orden ? orden.map((id) => porId.get(id)!).filter((d) => d !== undefined) : p.paradas.map((x) => porId.get(x.id)!)
+  const origen = texto('origen', p.origen)
+  const puntos = [origen, ...paradas, p.destino ? texto('destino', p.destino) : origen]
   const porTramo = MAX_INTERMEDIOS_ENLACE + 1 // saltos de un enlace: origen → 3 intermedios → destino
   const enlaces: string[] = []
   for (let i = 0; i < puntos.length - 1; i += porTramo) {

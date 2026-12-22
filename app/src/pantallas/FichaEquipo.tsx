@@ -1,4 +1,6 @@
-// Ficha del equipo con su historial (Encargo 2, 2.3; maqueta aprobada «Equipo», 20/12/2026). Solo lectura.
+// Ficha del equipo con su historial (Encargo 2, 2.3; maqueta aprobada «Equipo», 20/12/2026). Solo lectura, salvo la
+// baja del equipo con motivo (21/12/2026): «Dar de baja» para oficina y administración, y «Volver a dar de alta» para
+// administración (componentes/BajaEquipo). Sin esa migración en la base, no sale.
 // Dónde está ahora, de quién es, cuántos mantenimientos y reparaciones lleva, cuánto tiempo ha estado fuera del cliente,
 // a quién sustituyó y quién le sustituyó, y la línea de tiempo de sus eventos. Lo que la base no da, se dice; no se inventa.
 // Repositorio público: sin datos reales.
@@ -6,11 +8,14 @@ import { useEffect, useState } from 'react'
 import { Link, useParams } from 'react-router-dom'
 import type { SupabaseClient } from '@supabase/supabase-js'
 import { Insignia } from '../componentes/ui/Piezas'
+import { FotosEquipo } from '../componentes/FotosEquipo'
 import { hoyEnEspana } from '../lib/fechas'
 import { fechaCorta, TEXTO_SIN_PLAN } from '../lib/vencimientos'
 import { nombreTipo, useCatalogoTipos } from '../lib/tiposTrabajo'
 import { codigoTrabajo } from '../lib/trabajoCodigo'
 import { desdeCuando, textoDonde } from '../lib/paneles'
+import { useSesion } from '../lib/sesion'
+import { EstadoDeBaja, FormularioBaja, useBajaEquipo } from '../componentes/BajaEquipo'
 import { leerFichaEquipo, type EventoFicha, type FichaEquipo as Ficha, type Sustitucion } from '../lib/fichaEquipo'
 
 /** Cuántos eventos se ven de entrada; el resto, con «Ver los N eventos». */
@@ -67,6 +72,14 @@ export function FichaEquipo({ cliente }: { cliente: SupabaseClient }) {
   const [ficha, setFicha] = useState<Ficha | null | { error: string } | 'cargando'>('cargando')
   const [todos, setTodos] = useState(false)
   const [intento, setIntento] = useState(0)
+  const { estado: sesion } = useSesion()
+  const perfil = sesion.tipo === 'dentro' ? sesion.perfil : null
+  const admin = perfil?.rol === 'administracion'
+  const puedeBaja = admin || perfil?.rol === 'oficina'
+  const { estado: baja, error: errorBaja } = useBajaEquipo(cliente, id, intento)
+  const [formBaja, setFormBaja] = useState(false)
+  const [avisoBaja, setAvisoBaja] = useState<string | null>(null)
+  const trasBaja = (texto: string) => { setFormBaja(false); setAvisoBaja(texto); setIntento((n) => n + 1) }
 
   useEffect(() => {
     if (!Number.isInteger(id) || id <= 0) { setFicha(null); return }
@@ -121,8 +134,25 @@ export function FichaEquipo({ cliente }: { cliente: SupabaseClient }) {
         <div className="ficha-equipo-acciones">
           {trabajo != null && <Link className="boton secundario" to={`/trabajos/${trabajo}`}>Ver trabajo {codigoTrabajo(trabajo)}</Link>}
           {principal && <Link className="boton" to={principal.a}>{principal.texto}</Link>}
+          {puedeBaja && perfil && baja?.baja.activo && !formBaja && (
+            <button type="button" className="secundario" onClick={() => { setFormBaja(true); setAvisoBaja(null) }}>Dar de baja</button>
+          )}
         </div>
       </header>
+
+      {avisoBaja && <p className="ok" role="status">{avisoBaja}</p>}
+      {errorBaja && (
+        <p className="error" role="alert">No se ha podido leer si el equipo está de baja: {errorBaja}.
+          {' '}<button type="button" className="secundario" onClick={() => setIntento((n) => n + 1)}>Reintentar</button></p>
+      )}
+      {perfil && baja && baja.baja.activo && formBaja && (
+        <FormularioBaja cliente={cliente} usuarioId={perfil.id} equipoId={equipo.id} motivos={baja.motivos} completar={false}
+          alTerminar={trasBaja} alCancelar={() => setFormBaja(false)} />
+      )}
+      {perfil && baja && !baja.baja.activo && (
+        <EstadoDeBaja cliente={cliente} usuarioId={perfil.id} equipoId={equipo.id} estado={baja} admin={admin} oficina={puedeBaja}
+          alCambiar={trasBaja} />
+      )}
 
       {avisos.length > 0 && (
         <p className="error" role="alert">No se ha podido leer todo: falta {avisos.join('; ')}. Lo demás se ve abajo.
@@ -195,6 +225,11 @@ export function FichaEquipo({ cliente }: { cliente: SupabaseClient }) {
           <Link to={plan ? `/vencimientos?buscar=${encodeURIComponent(plan)}` : '/vencimientos'}>Abrir en Agenda Planes</Link>
         </section>
       </div>
+
+      {/* 21/12: las fotos del equipo (etiqueta, dónde está instalado y en qué estado), con el lector que ya usa Datos → Equipos. */}
+      <section className="ficha-equipo-bloque ficha-equipo-fotos" aria-label="Fotos">
+        <FotosEquipo cliente={cliente} equipoId={equipo.id} variante="equipo" className="fotos-equipo" />
+      </section>
     </section>
   )
 }

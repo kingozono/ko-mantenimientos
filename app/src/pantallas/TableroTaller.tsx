@@ -15,7 +15,7 @@ import { codigoTrabajo } from '../lib/trabajoCodigo'
 import { useCola } from '../lib/cola/ProveedorCola'
 import { ORIGENES_ENTRADA_LECTURA, admiteRecepcionAmpliada, type OrigenEntradaLeido } from '../lib/recogida'
 import { cuandoRelativo, diaCorto, diaValido, leerFechasTablero, type FechasTablero, type TrabajoTablero } from '../lib/fechasTrabajo'
-import type { FilaEquipo } from '../lib/paneles'
+import { terminadoEnTaller, type FilaEquipo } from '../lib/paneles'
 import { TEXTO_SIN_PLAN, compararPlan } from '../lib/vencimientos'
 
 /** Sin cliente (el tablero se puede montar sin él), el catálogo de tipos se queda con el de la app. */
@@ -29,12 +29,12 @@ export const COLUMNAS: { clave: Columna; titulo: string; ayuda: string }[] = [
   { clave: 'entregar', titulo: 'En el taller, listos para entregar', ayuda: 'Terminado en el taller, falta llevarlo al cliente' },
 ]
 
-export function columnaDe(f: Pick<FilaEquipo, 'situacion' | 'donde_se_hace'>): Columna | null {
+export function columnaDe(f: Pick<FilaEquipo, 'situacion' | 'donde_se_hace' | 'custodia_taller'>): Columna | null {
   switch (f.situacion) {
     case 'EN_CLIENTE': return 'previsto'
     case 'RECOGIDO': return 'camino'
     case 'EN_TALLER': case 'PARCIAL': return 'taller'
-    case 'TERMINADO': return f.donde_se_hace === 'TALLER' ? 'entregar' : null
+    case 'TERMINADO': return terminadoEnTaller(f) ? 'entregar' : null   // BD-16: también del centro recibido en el taller
     default: return null
   }
 }
@@ -204,7 +204,8 @@ function DarEntrada({ cliente, t, ampliada }: { cliente: SupabaseClient; t: Tarj
  *  `columna`: #374, enseña solo esa columna (p. ej. Taller → Por entregar). */
 export function TableroTaller({ filas, zona, tecnico, oficina, columna, cliente, veTodasLasSalidas = oficina, darEntrada = false }: {
   filas: FilaEquipo[]; zona: string; tecnico: boolean; oficina: boolean; columna?: Columna
-  /** 2.4 b): «Dar entrada en el taller» en las tarjetas de «Recogido, de camino» (necesita `cliente`). */
+  /** 2.4 b): «Dar entrada en el taller» en las tarjetas de «Recogido, de camino» (necesita `cliente`) y, para lo que llega sin
+   *  recogida, un enlace a la pantalla del trabajo en las de «En el cliente» de los trabajos de taller. */
   darEntrada?: boolean
   /** Con él, el tablero lee las fechas previstas y la de recogida; sin él, solo las que ya traen las filas. */
   cliente?: SupabaseClient
@@ -273,6 +274,12 @@ export function TableroTaller({ filas, zona, tecnico, oficina, columna, cliente,
                     <Fechas t={t} fechas={fechas} hoy={hoy} veTodo={veTodasLasSalidas} />
                     {oficina && col.clave === 'entregar' && <Link to={`/trabajos/${t.trabajo_id}/entrega`}>Entregar trabajo {t.trabajo_id}</Link>}
                     {conEntrada && cliente && col.clave === 'camino' && t.donde_se_hace === 'TALLER' && <DarEntrada cliente={cliente} t={t} ampliada={ampliada} />}
+                    {/* 21/12: lo que llega al taller sin recogida (mensajería del cliente, lo trae él…) sigue «En el cliente»: la entrada se da
+                        en la pantalla del trabajo, que pide cuántos llegan de cada bloque. */}
+                    {darEntrada && col.clave === 'previsto' && t.donde_se_hace === 'TALLER' && (
+                      <p className="dar-entrada-llegado"><Link to={`/trabajos/${t.trabajo_id}/recogida`}
+                        aria-label={`Ha llegado al taller: dar entrada ${codigoTrabajo(t.trabajo_id)}`}>¿Ha llegado al taller? Dar entrada</Link></p>
+                    )}
                   </li>
                 ))}
               </ul>

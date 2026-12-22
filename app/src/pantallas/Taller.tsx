@@ -2,6 +2,7 @@
 // Por cada fila: terminar (todo o parte de un bloque), dejar pendiente (parcial, con nota) o, si la
 // terminó él, rectificar con motivo. Todo entra en la cola del móvil y funciona sin cobertura.
 // Con equipos terminados, «Entregar» abre la pantalla de entrega del trabajo (#237).
+import { useActualizarEnCabecera } from '../componentes/ActualizarCabecera'
 import { useCallback, useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
 import type { SupabaseClient } from '@supabase/supabase-js'
@@ -13,6 +14,7 @@ import { seCierraEnMovil } from '../lib/cerrarTipoNuevo'
 import { EnlaceTerminar } from '../componentes/EnlaceTerminar'
 import { hoyEnEspana } from '../lib/fechas'
 import { TEXTO_SITUACION } from '../lib/recogida'
+import { PiezasCambiadas } from '../componentes/PiezasCambiadas'
 import { DIAS_AVISO_TALLER, POR_HACER, cargarTaller, diasAbierto, nombreFila, resumenTaller, sinIdentificar, type FilaTaller, type TrabajoTaller } from '../lib/taller'
 import { TEXTO_SIN_PLAN } from '../lib/vencimientos'
 import { TituloSeccion } from '../componentes/ui/Seccion'
@@ -148,6 +150,8 @@ function PantallaTaller({ cliente, usuarioId, vistas }: { cliente: SupabaseClien
     return () => { vivo = false }
   }, [cliente])
   useEffect(() => leer(), [leer])
+  // 21/12 (encargo 3A): en el móvil del técnico, «Actualizar» va arriba a la derecha (cabecera común); aquí solo fuera de ella.
+  const enCabecera = useActualizarEnCabecera(() => { leer() }, estado.tipo === 'cargando')
 
   // Confirmada por el servidor después de leer: se vuelve a leer (sin «Cargando…»).
   const nuevas = anotaciones.filter((a) => filaDe(a) != null && a.estado === 'REGISTRADA' && !reflejadas.has(a.clave))
@@ -171,7 +175,7 @@ function PantallaTaller({ cliente, usuarioId, vistas }: { cliente: SupabaseClien
       <div className="titulo-con-accion">
         <TituloSeccion etiqueta="Trabajo en el taller" titulo="Taller" />
         {vistas}
-        <button className="secundario" onClick={() => { leer() }} disabled={estado.tipo === 'cargando'}>Actualizar</button>
+        {!enCabecera && <button className="secundario" onClick={() => { leer() }} disabled={estado.tipo === 'cargando'}>Actualizar</button>}
       </div>
       <p className="suave"><Link to="/anotaciones">Ver anotaciones</Link></p>
 
@@ -529,6 +533,8 @@ function FilaTallerItem({ cliente, fila: f, trabajo: t, usuarioId, enCurso, rech
           </>
         )}
         {f.equipo_id != null && <IntervencionEquipo cliente={cliente} equipoId={f.equipo_id} trabajoEquipoId={f.id} nombre={nombre} />}
+        {/* #545 (P1 del dictamen del 20/12): también en el móvil. */}
+        {f.equipo_id != null && <PiezasCambiadas cliente={cliente} usuarioId={usuarioId} trabajoEquipoId={f.id} nombreEquipo={nombre} puede />}
       </li>
     )
   }
@@ -568,6 +574,10 @@ function FilaTallerItem({ cliente, fila: f, trabajo: t, usuarioId, enCurso, rech
       {f.equipo_id != null && (
         <IntervencionEquipo cliente={cliente} equipoId={f.equipo_id} trabajoEquipoId={f.id} nombre={nombre}
           control={{ abierto: medicionesAbiertas, alCambiar: setMedicionesAbiertas, ayudaConexion: AYUDA_CONEXION }} />
+      )}
+      {/* #545: piezas cambiadas de este equipo (solo si su modelo tiene escandallo y la base ya lo admite). */}
+      {f.equipo_id != null && (
+        <PiezasCambiadas cliente={cliente} usuarioId={usuarioId} trabajoEquipoId={f.id} nombreEquipo={nombre} puede />
       )}
     </li>
   )

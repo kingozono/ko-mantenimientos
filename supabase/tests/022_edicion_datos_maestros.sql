@@ -146,10 +146,12 @@ select ok((select v from r where n = 'borra') like 'permission denied%', '19. na
 -- ===== Bajas =====
 set local role authenticated;
 select pg_temp.como('00000000-0000-0000-0000-0000000000e1');
-insert into r values ('e121', public.fn_dato_editar('00000000-0000-0000-0000-00000000e121', 'equipos',
-  (select id::text from public.equipos where modelo = 'MODELO-F'), '{"activo": false}', '{"activo": true}'));
 insert into r values ('e122', public.fn_dato_editar('00000000-0000-0000-0000-00000000e122', 'plan_equipos',
   (select id::text from public.plan_equipos), '{"baja_en": "2026-12-01"}', '{"baja_en": null}'));
+-- Desde el 21/12 (baja de equipos con motivo, R7 aprobado por administración), un equipo se da de baja con
+-- fn_equipo_baja, no con la edición genérica (ver 095).
+insert into r values ('e121', public.fn_equipo_baja('00000000-0000-0000-0000-00000000e121',
+  (select id from public.equipos where modelo = 'MODELO-F'), 'RECICLAJE')::text);
 reset role;
 select ok((select baja_en is not null from public.equipos where modelo = 'MODELO-F'), '20. dar de baja un equipo pone la fecha');
 select is((select datos -> 'campos' -> 'baja_en' from public.eventos where clave_operacion = '00000000-0000-0000-0000-00000000e122'),

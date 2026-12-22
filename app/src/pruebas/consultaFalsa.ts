@@ -1,5 +1,5 @@
 // Consultas de mentira sobre tablas en memoria, con la forma de supabase-js (PostgREST):
-// select · eq · neq · in · is · order · limit · range · maybeSingle · single, y `await` directo.
+// select · eq · neq · in · is · not · order · limit · range · maybeSingle · single, y `await` directo.
 // También insert y update (sobre la propia tabla en memoria; los id se numeran solos). No hay delete:
 // en la base de datos nadie borra.
 // Las columnas de select (y los recursos incrustados) se ignoran: las filas de prueba ya traen
@@ -17,7 +17,8 @@ function valor(f: Fila, col: string): unknown {
   return f[col]
 }
 
-export function consultaFalsa(filas: Fila[], error: string | { message: string; code: string } | null = null, estadoError = 400) {
+/** `maxFilas`: como el límite de filas de PostgREST (1.000 en Supabase): una respuesta no trae más, aunque haya. */
+export function consultaFalsa(filas: Fila[], error: string | { message: string; code: string } | null = null, estadoError = 400, maxFilas = Infinity) {
   // Como en supabase-js, nada se ejecuta hasta el `await`: filtros, altas y cambios se aplican entonces,
   // sobre el estado de la tabla en ese momento (así un UPDATE … WHERE se comporta como en PostgreSQL
   // aunque haya dos peticiones a la vez).
@@ -37,6 +38,13 @@ export function consultaFalsa(filas: Fila[], error: string | { message: string; 
     gte: (c: string, v: unknown) => filtro((f) => String(valor(f, c)) >= String(v)),
     lte: (c: string, v: unknown) => filtro((f) => String(valor(f, c)) <= String(v)),
     is: (c: string, v: unknown) => filtro((f) => (valor(f, c) ?? null) === v),
+    // Como Postgres: % y _ son comodines; con barra delante, el carácter tal cual. Sin distinguir mayúsculas.
+    ilike: (c: string, p: string) => {
+      const re = new RegExp(`^${p.replace(/\\(.)|([%_])|([.*+?^${}()|[\]\\])/g, (_m, esc, com, esp) =>
+        esc != null ? esc.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') : com === '%' ? '.*' : com === '_' ? '.' : `\\${esp}`)}$`, 'is')
+      return filtro((f) => typeof valor(f, c) === 'string' && re.test(valor(f, c) as string))
+    },
+    not: (c: string, op: string, v: unknown) => filtro((f) => op === 'is' ? (valor(f, c) ?? null) !== v : String(valor(f, c)) !== String(v)),
     // Como Postgres: los nulos van al final al ordenar hacia delante y al principio hacia atrás,
     // salvo que `nullsFirst` diga otra cosa. Sin esto, una prueba no ve el orden real de la base.
     order: (c: string, o: { ascending?: boolean; nullsFirst?: boolean } = {}) => {
@@ -68,6 +76,7 @@ export function consultaFalsa(filas: Fila[], error: string | { message: string; 
           filas.push(...lista)
         } else lista = [...filas]
         for (const p of pasos) lista = p(lista)
+        if (!nuevas && !cambios) lista = lista.slice(0, maxFilas)
         if (cambios) for (const f of lista) Object.assign(f, cambios)
         if (unico === 'single' && lista.length !== 1) r = { data: null, error: { message: 'no rows' }, status: 406 }
         else if (unico) r = { data: lista[0] ?? null, error: null, status: 200 }

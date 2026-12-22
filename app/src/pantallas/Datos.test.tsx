@@ -12,7 +12,7 @@ import { AlmacenMemoria } from '../lib/cola/almacen'
 import { clienteFalso } from '../pruebas/clienteFalso'
 import { consultaFalsa } from '../pruebas/consultaFalsa'
 import { YO, tablasDatos } from '../pruebas/datosFicticios'
-import { COLUMNAS, COLUMNAS_POSTERIORES, TABLAS_DATOS, diferencias, camposDe, aTexto } from '../lib/datosMaestros'
+import { COLUMNAS, COLUMNAS_POSTERIORES, COLUMNAS_RETIRADAS, TABLAS_DATOS, diferencias, camposDe, aTexto } from '../lib/datosMaestros'
 
 const configOk = { ok: true as const, url: 'https://ejemplo.supabase.co', clave: 'sb_publishable_ficticia' }
 const TOKEN = `Bearer x.${btoa(JSON.stringify({ sub: YO }))}.y`
@@ -44,12 +44,21 @@ describe('Columnas editables', () => {
       const extra = posteriores(t)
       const m = sql.match(new RegExp(`when '${t}' then\\s+case when p_alta then array\\[([^\\]]*)\\] else '\\{\\}' end\\s+\\|\\| array\\[([^\\]]*)\\]`))
       if (!m) { expect(extra.length, t).toBeGreaterThan(0); continue }
-      expect({ alta: lista(m[1]), edicion: lista(m[2]) }, t)
+      const retiradas = COLUMNAS_RETIRADAS.filter((p) => p.tabla === t).flatMap((p) => p.columnas)
+      expect({ alta: lista(m[1]), edicion: lista(m[2]).filter((c) => !retiradas.includes(c)) }, t)
         .toEqual({ alta: COLUMNAS[t].alta, edicion: COLUMNAS[t].edicion.filter((c) => !extra.includes(c)) })
     }
     for (const p of COLUMNAS_POSTERIORES) {
       const mig = readFileSync(join(dir, 'supabase/migrations', p.migracion), 'utf8')
       for (const c of p.columnas) expect(mig, `${p.tabla}.${c}`).toContain(`''${c}''`)
+    }
+    // Lo retirado: la migración que lo quita redefine la lista de esa tabla sin la columna.
+    for (const p of COLUMNAS_RETIRADAS) {
+      const mig = readFileSync(join(dir, 'supabase/migrations', p.migracion), 'utf8')
+      const m = mig.match(new RegExp(`when '${p.tabla}' then\\s+case when p_alta then array\\[([^\\]]*)\\] else '\\{\\}' end\\s+\\|\\| array\\[([^\\]]*)\\]`))
+      expect(m, p.migracion).not.toBeNull()
+      for (const c of p.columnas) expect([...lista(m![1]), ...lista(m![2])], `${p.tabla}.${c}`).not.toContain(c)
+      expect(lista(m![2]), p.tabla).toEqual(COLUMNAS[p.tabla].edicion)
     }
   })
 
@@ -829,7 +838,7 @@ describe('#339 · Ficha del equipo: fotos de la etiqueta (solo lectura)', () => 
 
   it.each(['administracion', 'oficina'])('%s ve en la ficha solo las fotos de ese equipo, sin botones de foto oficial', async (rol) => {
     montar('/datos/equipos/501', { tablas: conFotos() as never, rol })
-    const lista = await screen.findByRole('list', { name: 'Fotos de la etiqueta' })
+    const lista = await screen.findByRole('list', { name: 'Fotos del equipo' })
     const filas = within(lista).getAllByRole('listitem')
     expect(filas).toHaveLength(2)
     expect(filas[0]).toHaveTextContent('desde la ficha')
@@ -837,14 +846,14 @@ describe('#339 · Ficha del equipo: fotos de la etiqueta (solo lectura)', () => 
     expect(filas[1]).toHaveTextContent('trabajo 53')
     expect(screen.queryByText(/trabajo 55/)).toBeNull()
     expect(screen.queryByRole('button', { name: /oficial|Sustituir|Retirar|Borrar/i })).toBeNull()
-    expect(screen.queryByLabelText('Foto de la etiqueta')).toBeNull()        // aquí no se captura
+    expect(screen.queryByLabelText('Foto del equipo')).toBeNull()        // aquí no se captura
   })
 
   it('el equipo sin fotos lo dice claro', async () => {
     const t = conFotos(); t.fotos = t.fotos.filter((f) => f.registro_id !== 501 && f.registro_id !== 4)
     montar('/datos/equipos/501', { tablas: t as never })
     expect(await screen.findByText('Sin fotos enviadas de este equipo.')).toBeInTheDocument()
-    expect(screen.getByRole('heading', { name: 'Fotos de la etiqueta' })).toBeInTheDocument()
+    expect(screen.getByRole('heading', { name: 'Fotos del equipo' })).toBeInTheDocument()
   })
 })
 

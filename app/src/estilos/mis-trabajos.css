@@ -57,3 +57,18 @@
 .mt-accion { width: 100%; min-height: var(--toque-grande); font-size: 1rem; font-weight: var(--peso-titulo); border-radius: 12px; }
 .mt-otras { margin: 0; display: flex; flex-direction: column; gap: 2px; }
 .mt-accion-otra { display: inline-flex; align-items: center; min-height: var(--toque); font-weight: var(--peso-titulo); }
+
+/* Bloque «Entregar» (administración, 21/12): lo terminado por entregar, arriba, como en la Ruta. Tarjeta con borde verde suave
+   (lo de «Terminado» va en verde en toda la app) y una fila por trabajo con su botón grande. */
+.mt-entregar { background: var(--color-superficie); border: 1px solid var(--color-borde); border-left: 4px solid var(--color-ok); border-radius: var(--radio-tarjeta); padding: 12px 16px 4px; }
+.mt-entregar h2 { margin: 0 0 4px; font-size: 1.0625rem; color: var(--color-tinta); }
+.mt-entregar-cuenta { color: var(--color-suave); font-weight: var(--peso-normal); }
+.mt-entregar-fila { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 10px 0; }
+.mt-entregar-fila + .mt-entregar-fila { border-top: 1px solid var(--color-borde); }
+.mt-entregar-datos { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 1px; }
+.mt-entregar-datos strong { color: var(--color-tinta); font-size: 0.9375rem; font-weight: var(--peso-titulo); }
+.mt-entregar-lugar { color: var(--color-tinta); font-size: 0.9375rem; overflow-wrap: anywhere; }
+.mt-entregar-accion { flex: none; min-height: var(--toque-grande); padding: 0 18px; font-weight: var(--peso-titulo); border-radius: 12px; }
+/* 21/12 (encargo 3A): «Nuevo trabajo» arriba, a la derecha del título. */
+.mt-acciones { display: inline-flex; align-items: center; gap: 0.5rem; flex: none; }
+.mt-cabecera .mt-nuevo { display: inline-flex; align-items: center; gap: 0.35rem; min-height: var(--toque); padding-inline: 0.9rem; text-decoration: none; }

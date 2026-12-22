@@ -1,6 +1,8 @@
 # Plan multicentro y campaña de mantenimiento · PROPUESTA (22/12/2026)
 
-> Estado: **propuesta**. Nada de esto es decisión hasta que administración lo apruebe y se anote en `docs/DECISIONES.md`.
+> Estado: **propuesta con decisiones parciales de administración (22/12/2026)**: aprobado el **plan único** para
+> clientes con varios centros (este caso y futuros), **D3**, **D4**, **D11** y que solo cuentan los planes **ACTIVOS**
+> (ver §7). El resto de dudas siguen abiertas. Lo decidido se anotará en `docs/DECISIONES.md` al integrar.
 > Este PR solo trae la **fase 1** (base de datos, sin pantallas). Ejemplos con datos ficticios: cliente **9001** y sus
 > «estaciones» ficticias.
 
@@ -92,7 +94,8 @@ diciendo de qué estación salió.
   apartado para un cliente. Al preparar la campaña, la oficina ve «N equipos de reserva listos para este cliente» y el
   intercambio los propone primero. Los retirados, tras revisarlos en el taller, vuelven al almacén con esa reserva.
 - **Revisión de los retirados en el taller**: un trabajo **interno (INT)** «Revisión de reserva · cliente 9001 · 2027»
-  con los equipos retirados. No renueva el plan (el plan ya renovó con la visita) ni lleva pedido (duda D3).
+  con los equipos retirados. No renueva el plan (el plan ya renovó con la visita) ni lleva pedido: va incluida en el
+  mantenimiento anual (**D3, decidido 22/12/2026**).
 
 ### 3.5 Agenda y vencimientos
 
@@ -103,7 +106,9 @@ diciendo de qué estación salió.
 ### 3.6 Pedido único
 
 - El trabajo de campaña genera **un pedido** a Líder con el NIF de dirección del **centro principal** y Su Ref. = ID
-  del plan, como hoy. Si administración quiere una línea por estación en el pedido, es la duda D4.
+  del plan, como hoy, al **cerrar la campaña**, con **una línea por campaña** (el servicio de mantenimiento anual), no
+  una por estación ni por equipo (**D4, decidido 22/12/2026**). El texto de la línea lo fija administración; no va en el
+  repositorio.
 
 ## 4. Informe de campaña
 
@@ -166,19 +171,24 @@ Cada fase es una migración con su vuelta atrás, sus pruebas y su «aprobado».
 
 ## 7. Dudas para administración
 
-| # | Duda | Propuesta |
-|---|---|---|
-| D1 | ¿Un plan multicentro tiene **un único vencimiento** para todas las estaciones? | Sí, uno (es un contrato anual) |
-| D2 | Si una estación no se puede hacer en la campaña (cerrada, sin acceso), ¿el trabajo se cierra **PARCIAL** y el plan queda «PARCIAL — COMPLETAR», o se quita esa estación del alcance con motivo? | Ajuste de alcance con motivo si no se va a hacer; PARCIAL si se hará más tarde |
-| D3 | La **revisión de los retirados en el taller**, ¿es un trabajo interno (INT) sin pedido, o se cobra aparte? | INT sin pedido (va incluido en el contrato) |
-| D4 | ¿El pedido a Líder lleva **una línea** por campaña o una línea por estación o por equipo? | Una línea por campaña, con la cantidad de equipos |
-| D5 | **Confirmación de visitas**: ¿se llama una vez por día de campaña (a un contacto general) o a cada estación? | Una vez por día, al contacto del centro principal |
-| D6 | **Punto base**: ¿es siempre una estación del propio cliente, o puede ser otra dirección? | Una estación cubierta por el plan |
-| D7 | En las estaciones con **dos equipos**, ¿se sustituyen siempre los dos a la vez? | Cada equipo se decide aparte |
-| D8 | **Reserva para el cliente**: ¿se aparta por cliente o por plan? ¿Puede usarse en otro cliente si hace falta? | Por cliente; usarla en otro pide confirmación de la oficina |
-| D9 | ¿El informe se envía al cliente con **fotos**? | Primera versión sin fotos; se añaden si las pide el cliente |
-| D10 | En el **móvil**, con «Traslado al taller», ¿se deja otro equipo de reserva en la estación? | Lo decide el técnico: si deja uno, es sustitución completa |
-| D11 | ¿Se usará también para **otros clientes** con varios centros y contrato único (cadenas, colegios…)? | Sí: el diseño no es específico de un cliente |
+Decisiones de administración del **22/12/2026**: plan único para un cliente con varios centros, válido para este caso y
+para los que vengan; **solo planes ACTIVOS** (añadir un centro a un plan ya lo exige con `fn_plan_exigir_activo`, y la
+campaña y su pedido solo se preparan para planes activos); D3, D4 y D11 decididas. El resto, **abiertas**.
+
+| # | Duda | Propuesta | Estado |
+|---|---|---|---|
+| D1 | ¿Un plan multicentro tiene **un único vencimiento** para todas las estaciones? | Sí, uno (es un contrato anual) | Abierta |
+| D2 | Si una estación no se puede hacer en la campaña (cerrada, sin acceso), ¿el trabajo se cierra **PARCIAL** y el plan queda «PARCIAL — COMPLETAR», o se quita esa estación del alcance con motivo? | Ajuste de alcance con motivo si no se va a hacer; PARCIAL si se hará más tarde | Abierta |
+| D3 | La **revisión de los retirados en el taller**, ¿es un trabajo interno (INT) sin pedido, o se cobra aparte? | INT sin pedido (va incluido en el contrato) | **Decidida**: va incluida; trabajo interno INT, sin pedido y sin renovar el plan |
+| D4 | ¿El pedido a Líder lleva **una línea** por campaña o una línea por estación o por equipo? | Una línea por campaña, con la cantidad de equipos | **Decidida**: un pedido al cerrar la campaña, con **una línea por campaña** (servicio de mantenimiento anual) |
+| D5 | **Confirmación de visitas**: ¿se llama una vez por día de campaña (a un contacto general) o a cada estación? | Una vez por día, al contacto del centro principal | Abierta |
+| D6 | **Punto base**: ¿es siempre una estación del propio cliente, o puede ser otra dirección? | Una estación cubierta por el plan | Abierta |
+| D7 | En las estaciones con **dos equipos**, ¿se sustituyen siempre los dos a la vez? | Cada equipo se decide aparte | Abierta |
+| D8 | **Reserva para el cliente**: ¿se aparta por cliente o por plan? ¿Puede usarse en otro cliente si hace falta? | Por cliente; usarla en otro pide confirmación de la oficina | Abierta |
+| D9 | ¿El informe se envía al cliente con **fotos**? | Primera versión sin fotos; se añaden si las pide el cliente | Abierta |
+| D10 | En el **móvil**, con «Traslado al taller», ¿se deja otro equipo de reserva en la estación? | Lo decide el técnico: si deja uno, es sustitución completa | Abierta |
+| D11 | ¿Se usará también para **otros clientes** con varios centros y contrato único (cadenas, colegios…)? | Sí: el diseño no es específico de un cliente | **Decidida**: sí, plan único también para casos futuros |
+| D12 | Con «una línea por campaña», ¿la **cantidad** de la línea es 1 (el servicio anual) o el número de equipos? | La que indique administración al fijar la línea | Abierta |
 
 ## 8. Relación con otros trabajos abiertos
 

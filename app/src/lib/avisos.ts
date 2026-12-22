@@ -227,8 +227,10 @@ export type CambiosAviso = Partial<{
   descripcion: string; resolucion: string
 }>
 
-/** ¿Se puede cambiar el tipo y el plan? Solo abierto y nunca una reparación (decisión del 10/12/2026). */
-export const tipoYPlanEditables = (a: Pick<Aviso, 'estado' | 'tipo'>) => a.estado === 'ABIERTO' && a.tipo !== 'REPARACION'
+/** ¿Se puede cambiar el tipo y el plan? Solo abierto, nunca una reparación (decisión del 10/12/2026) y, desde la 20261215220000,
+ *  nunca un aviso que ya abrió un trabajo de cualquier tipo (fn_aviso_editar lo rechaza). Sin trabajo_id leído, como antes. */
+export const tipoYPlanEditables = (a: Pick<Aviso, 'estado' | 'tipo'> & { trabajo_id?: number | null }) =>
+  a.estado === 'ABIERTO' && a.tipo !== 'REPARACION' && a.trabajo_id == null
 
 /** Solo lo que cambia (recortado); vacío si no cambia nada. */
 export function cambiosAviso(a: Aviso, b: BorradorEdicion): CambiosAviso {

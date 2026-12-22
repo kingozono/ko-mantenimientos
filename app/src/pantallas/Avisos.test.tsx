@@ -380,6 +380,24 @@ describe('#299 · editar avisos (oficina y administración)', LARGA, () => {
     await waitFor(() => expect(llamadas(f, 'fn_aviso_editar')[0]?.a.p_cambios).toEqual({ resolucion: 'Resolución ficticia corregida' }))
   })
 
+  it('Codex P1 sobre a394bf9: un aviso (no reparación) que ya abrió un trabajo no ofrece cambiar tipo ni plan, y no los envía', async () => {
+    const tablas = tablasAvisos()
+    Object.assign(tablas.v_avisos[0], { trabajo_id: 91 })            // incidencia que abrió T-00091
+    const { f } = montar('/avisos', { tablas })
+    const u = userEvent.setup()
+    const a1 = await aviso(1)
+    expect(within(a1).getByRole('link', { name: 'T-00091' })).toHaveAttribute('href', '/trabajos/91')
+    await u.click(within(a1).getByRole('button', { name: 'Editar aviso 1' }))
+    const form = screen.getByRole('form', { name: 'Editar aviso 1' })
+    expect(within(form).queryByLabelText('Tipo')).toBeNull()
+    expect(within(form).queryByRole('button', { name: 'Cambiar plan' })).toBeNull()
+    expect(form).toHaveTextContent('Este aviso ya abrió un trabajo: no cambia de tipo ni de plan')
+    await u.type(within(form).getByLabelText('Quién llama'), ' bis')
+    await u.click(within(form).getByRole('button', { name: 'Guardar cambios' }))
+    await waitFor(() => expect(llamadas(f, 'fn_aviso_editar')).toHaveLength(1))
+    expect(Object.keys(llamadas(f, 'fn_aviso_editar')[0].a.p_cambios as object)).toEqual(['quien_llama'])
+  })
+
   it('si el servidor lo rechaza, se ve el motivo y el formulario sigue abierto', async () => {
     montar('/avisos', { rpc: async (fn) => fn === 'fn_aviso_editar'
       ? { data: null, error: { code: 'P0001', message: 'El presupuesto ya consta como enviado: no cambia de tipo' }, status: 400 } : ok(10) })

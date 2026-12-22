@@ -476,7 +476,8 @@ function EditarAviso({ a, cliente, ocupado, error, alCancelar, alGuardar }: {
         ) : (
           <p className="suave pequeno">
             {a.estado === 'CERRADO' ? 'Aviso cerrado: se corrigen los datos y la resolución; el tipo y el plan ya no cambian.'
-              : 'Una reparación no cambia de tipo ni de plan: ya abrió su trabajo. Si está mal, ciérrala y gestiona el trabajo.'}
+              : a.tipo === 'REPARACION' ? 'Una reparación no cambia de tipo ni de plan: ya abrió su trabajo. Si está mal, ciérrala y gestiona el trabajo.'
+              : 'Este aviso ya abrió un trabajo: no cambia de tipo ni de plan. Si está mal, ciérralo y gestiona el trabajo.'}
           </p>
         )}
         <div className="fila-campos">

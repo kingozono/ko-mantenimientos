@@ -67,7 +67,7 @@ export function resolucionParada(p: Parada, tecnicoId: string): ResolucionParada
   return { tipo: 'no_hace_falta', trabajoId: p.trabajo_id, como: t.estado === 'ANULADO' ? 'anuló' : 'cerró', quitada: false }
 }
 
-/** Hora y minutos en España («12:56»). */
+/** Hora y minutos en España («10:15»). */
 export function horaCorta(iso: string | null): string | null {
   if (!iso) return null
   const d = new Date(iso)

@@ -32,11 +32,11 @@ describe('Ruta: parada que ya no hay que hacer (22/12)', () => {
   it('sin la migración: entrega registrada por la oficina y trabajo cerrado → tarjeta verde con la hora, solo «Ver detalle»', async () => {
     const t = tablasRuta() as Tablas
     t.trabajos.find((x) => x.id === 11)!.estado = 'CERRADO'
-    t.trabajo_equipos = [{ trabajo_id: 11, cantidad: 2, situacion: 'ENTREGADO', anulado: false, actualizado_por: OFICINA, actualizado_en: '2026-12-02T11:56:00Z' }]
+    t.trabajo_equipos = [{ trabajo_id: 11, cantidad: 2, situacion: 'ENTREGADO', anulado: false, actualizado_por: OFICINA, actualizado_en: '2026-12-02T09:15:00Z' }]
     montar(t)
     await screen.findByRole('heading', { name: 'Ruta del 02/12/2026' })
     const p = paradas()[1]
-    expect(p).toHaveTextContent('✓ Entregado · registrado por oficina 12:56')
+    expect(p).toHaveTextContent('✓ Entregado · registrado por oficina 10:15')
     expect(p.classList.contains('resuelta-hecha')).toBe(true)
     expect(p).not.toHaveTextContent('Confirmada')
     expect(p).not.toHaveTextContent('avisa a la oficina')
@@ -48,17 +48,17 @@ describe('Ruta: parada que ya no hay que hacer (22/12)', () => {
 
   it('con la migración: la base dice HECHA por la oficina con el trabajo aún abierto → tarjeta verde', async () => {
     const t = tablasRuta() as Tablas
-    Object.assign(entrega(t), { resuelta_como: 'HECHA', resuelta_por: OFICINA, resuelta_en: '2026-12-02T11:56:00Z' })
+    Object.assign(entrega(t), { resuelta_como: 'HECHA', resuelta_por: OFICINA, resuelta_en: '2026-12-02T09:15:00Z' })
     montar(t)
     await screen.findByRole('heading', { name: 'Ruta del 02/12/2026' })
     const p = paradas()[1]
-    expect(p).toHaveTextContent('✓ Entregado · registrado por oficina 12:56')
+    expect(p).toHaveTextContent('✓ Entregado · registrado por oficina 10:15')
     sinBotonesDeIr(p)
   })
 
   it('con la migración: hecha por el propio técnico con el trabajo abierto → se ve como siempre', async () => {
     const t = tablasRuta() as Tablas
-    Object.assign(entrega(t), { resuelta_como: 'HECHA', resuelta_por: TECNICO, resuelta_en: '2026-12-02T11:56:00Z' })
+    Object.assign(entrega(t), { resuelta_como: 'HECHA', resuelta_por: TECNICO, resuelta_en: '2026-12-02T09:15:00Z' })
     montar(t)
     await screen.findByRole('heading', { name: 'Ruta del 02/12/2026' })
     const p = paradas()[1]
@@ -111,8 +111,8 @@ describe('Ruta: parada que ya no hay que hacer (22/12)', () => {
   it('con la migración: ya no hace falta (cancelada por la base) → aparte de las canceladas por la oficina', async () => {
     const t = tablasRuta() as Tablas
     t.trabajos.find((x) => x.id === 11)!.estado = 'CERRADO'
-    Object.assign(entrega(t), { resuelta_como: 'NO_HACE_FALTA', resuelta_en: '2026-12-02T11:56:00Z', resuelta_por: OFICINA,
-      cancelada_en: '2026-12-02T11:56:00Z', cancelada_motivo: 'Ya no hace falta: el trabajo T-00011 se cerró' })
+    Object.assign(entrega(t), { resuelta_como: 'NO_HACE_FALTA', resuelta_en: '2026-12-02T09:15:00Z', resuelta_por: OFICINA,
+      cancelada_en: '2026-12-02T09:15:00Z', cancelada_motivo: 'Ya no hace falta: el trabajo T-00011 se cerró' })
     montar(t)
     await screen.findByRole('heading', { name: 'Ruta del 02/12/2026' })
     expect(screen.getByText('1 parada (y 1 aplazada) · 1 ya no hace falta')).toBeInTheDocument()

@@ -22,7 +22,7 @@ insert into public.centros (cliente_id, numero) select id, lpad(n::text, 2, '0')
 insert into public.planes (id, centro_id, periodicidad_meses) select '9001-' || numero || '-01', id, 12 from public.centros;
 insert into public.trabajos (plan_id, tipo) select id, 'MANTENIMIENTO' from public.planes where id like '9001-0_-01';
 create function pg_temp.tid(n int) returns bigint language sql as $$ select id from public.trabajos where plan_id = '9001-0' || n || '-01' $$;
--- 1: entregado y cerrado por la oficina a las 12:56 (con su evento). 2: cerrado sin entregar. 3: abierto. 4 y 5: cerrados.
+-- 1: entregado y cerrado por la oficina a las 10:15 (con su evento). 2: cerrado sin entregar. 3: abierto. 4 y 5: cerrados.
 insert into public.trabajo_equipos (trabajo_id, cantidad, situacion, terminado_en, entregado_en)
   values (pg_temp.tid(1), 2, 'ENTREGADO', date '2026-12-21', date '2026-12-22'),
          (pg_temp.tid(2), 2, 'TERMINADO', date '2026-12-21', null),
@@ -31,8 +31,8 @@ insert into public.trabajo_equipos (trabajo_id, cantidad, situacion, terminado_e
          (pg_temp.tid(5), 2, 'ENTREGADO', date '2026-12-21', date '2026-12-22');
 insert into public.eventos (clave_operacion, tipo, tabla, registro_id, datos, origen, autor, ocurrido_en)
   values (gen_random_uuid(), 'trabajo_entregar', 'trabajos', '1', jsonb_build_object('trabajo_id', pg_temp.tid(1)), 'OFICINA',
-          '00000000-0000-0000-0000-0000000e1701', timestamptz '2026-12-22 12:56:00+01');
-update public.trabajos set estado = 'CERRADO', cerrado_en = timestamptz '2026-12-22 12:58:00+01', cerrado_por = '00000000-0000-0000-0000-0000000e1701'
+          '00000000-0000-0000-0000-0000000e1701', timestamptz '2026-12-22 10:15:00+01');
+update public.trabajos set estado = 'CERRADO', cerrado_en = timestamptz '2026-12-22 10:17:00+01', cerrado_por = '00000000-0000-0000-0000-0000000e1701'
  where id in (pg_temp.tid(1), pg_temp.tid(2), pg_temp.tid(4), pg_temp.tid(5));
 insert into public.salidas (id, fecha, estado, tecnico_id) overriding system value values
   (917001, date '2026-12-22', 'CONFIRMADA', '00000000-0000-0000-0000-0000000e1702'),
@@ -49,7 +49,7 @@ create function pg_temp.par(n int) returns public.paradas language sql as $$ sel
 
 do $$ begin
   if (select resuelta_como from pg_temp.par(1)) is distinct from 'HECHA'
-     or (select resuelta_en from pg_temp.par(1)) is distinct from timestamptz '2026-12-22 12:56:00+01'
+     or (select resuelta_en from pg_temp.par(1)) is distinct from timestamptz '2026-12-22 10:15:00+01'
      or (select resuelta_por from pg_temp.par(1)) is distinct from '00000000-0000-0000-0000-0000000e1701'::uuid then
     raise exception 'ENSAYO FALLA: la parada entregada por la oficina no queda HECHA con su quién y cuándo';
   end if;

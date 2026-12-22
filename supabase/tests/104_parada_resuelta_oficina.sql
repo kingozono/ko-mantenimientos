@@ -158,15 +158,15 @@ alter table public.trabajos disable trigger trabajos_resolver_paradas;
 update public.trabajo_equipos set situacion = 'ENTREGADO', entregado_en = date '2026-12-22' where trabajo_id = pg_temp.tid('J');
 insert into public.eventos (clave_operacion, tipo, tabla, registro_id, datos, origen, autor, ocurrido_en)
   values (gen_random_uuid(), 'trabajo_entregar', 'trabajos', '2', jsonb_build_object('trabajo_id', pg_temp.tid('J')), 'OFICINA',
-          '00000000-0000-0000-0000-0000000104a1', timestamptz '2026-12-22 12:56:00+01');
-update public.trabajos set estado = 'CERRADO', cerrado_en = timestamptz '2026-12-22 12:57:00+01' where id = pg_temp.tid('J');
+          '00000000-0000-0000-0000-0000000104a1', timestamptz '2026-12-22 10:15:00+01');
+update public.trabajos set estado = 'CERRADO', cerrado_en = timestamptz '2026-12-22 10:16:00+01' where id = pg_temp.tid('J');
 update public.trabajos set estado = 'CERRADO', cerrado_en = now() where id = pg_temp.tid('K');
 alter table public.trabajo_equipos enable trigger trabajo_equipos_resolver_paradas;
 alter table public.trabajos enable trigger trabajos_resolver_paradas;
 select is((pg_temp.par('J')).resuelta_como, null, '12a. Escenario: la parada J sigue pendiente con el trabajo entregado y cerrado');
 select is(public.fn_paradas_resolver(pg_temp.tid('J'), null, null, true), 1, '12b. La corrección la resuelve');
 select is((pg_temp.par('J')).resuelta_como, 'HECHA', '12c. HECHA');
-select is((pg_temp.par('J')).resuelta_en, timestamptz '2026-12-22 12:56:00+01', '12d. Cuándo: la hora de la entrega registrada');
+select is((pg_temp.par('J')).resuelta_en, timestamptz '2026-12-22 10:15:00+01', '12d. Cuándo: la hora de la entrega registrada');
 select is((pg_temp.par('J')).resuelta_por, '00000000-0000-0000-0000-0000000104a1'::uuid, '12e. Quién: quien registró la entrega');
 select is((select origen from public.eventos where tipo = 'parada_resuelta' and registro_id = (pg_temp.par('J')).id::text), 'MIGRACION',
   '12f. El evento de la corrección va con origen MIGRACION');

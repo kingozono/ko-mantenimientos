@@ -12,13 +12,13 @@ const base = (extra: Partial<Parada> = {}): Parada => ({
   telefono_movil: null, contacto: null, equipos: null, trabajos: [], ...extra,
 })
 const cerrado = (progreso = { recogidos: 2, entregados: 2, por_entregar: 0, previstos: 2 }, extra = {}) =>
-  ({ id: 7, estado: 'CERRADO', tecnico_id: TEC, cerrado_en: '2026-12-22T11:58:00Z', anulado_en: null, progreso, ...extra })
+  ({ id: 7, estado: 'CERRADO', tecnico_id: TEC, cerrado_en: '2026-12-22T09:17:00Z', anulado_en: null, progreso, ...extra })
 
 describe('resolucionParada', () => {
   it('base HECHA por la oficina → hecha por oficina con su hora', () => {
-    const r = resolucionParada(base({ resuelta_como: 'HECHA', resuelta_por: OFI, resuelta_en: '2026-12-22T11:56:00Z' }), TEC)
+    const r = resolucionParada(base({ resuelta_como: 'HECHA', resuelta_por: OFI, resuelta_en: '2026-12-22T09:15:00Z' }), TEC)
     expect(r).toMatchObject({ tipo: 'hecha', porOficina: true })
-    expect(textoResolucion(r!)).toBe('✓ Entregado · registrado por oficina 12:56')
+    expect(textoResolucion(r!)).toBe('✓ Entregado · registrado por oficina 10:15')
   })
   it('base HECHA por el técnico con su trabajo abierto → como siempre', () => {
     expect(resolucionParada(base({ resuelta_como: 'HECHA', resuelta_por: TEC, resuelta_en: 'x', trabajos: [{ id: 7, tipo: 'MANTENIMIENTO' }] }), TEC)).toBeNull()
@@ -29,8 +29,8 @@ describe('resolucionParada', () => {
     expect(textoResolucion(r!)).toBe('Ya no hace falta esta parada: el trabajo T-00007 se anuló')
   })
   it('sin la migración: trabajo cerrado con la entrega hecha por otro → hecha por oficina a la hora de la entrega', () => {
-    const r = resolucionParada(base({ trabajo_enlazado: cerrado({ recogidos: 2, entregados: 2, por_entregar: 0, previstos: 2, entregado_en: '2026-12-22T11:56:00Z', entregado_por_otro: true } as never) }), TEC)
-    expect(textoResolucion(r!)).toBe('✓ Entregado · registrado por oficina 12:56')
+    const r = resolucionParada(base({ trabajo_enlazado: cerrado({ recogidos: 2, entregados: 2, por_entregar: 0, previstos: 2, entregado_en: '2026-12-22T09:15:00Z', entregado_por_otro: true } as never) }), TEC)
+    expect(textoResolucion(r!)).toBe('✓ Entregado · registrado por oficina 10:15')
   })
   it('sin la migración: trabajo cerrado con la entrega hecha por el propio técnico → «✓ Entregado» sin «oficina»', () => {
     const r = resolucionParada(base({ trabajo_enlazado: cerrado({ recogidos: 2, entregados: 2, por_entregar: 0, previstos: 2, entregado_en: '2026-12-22T09:00:00Z', entregado_por_otro: false } as never) }), TEC)
@@ -42,7 +42,7 @@ describe('resolucionParada', () => {
   })
   it('sin la migración: mantenimiento en el centro con el trabajo cerrado → «✓ Hecho · trabajo cerrado»', () => {
     const r = resolucionParada(base({ accion: 'MANTENIMIENTO_CENTRO', trabajo_enlazado: cerrado() }), TEC)
-    expect(textoResolucion(r!)).toBe('✓ Hecho · trabajo cerrado 12:58')
+    expect(textoResolucion(r!)).toBe('✓ Hecho · trabajo cerrado 10:17')
   })
   it('trabajo que no se puede leer → de otro técnico; abierto y asignado a otro → también', () => {
     expect(resolucionParada(base({ trabajo_enlazado: null }), TEC)).toEqual({ tipo: 'otro_tecnico', trabajoId: 7 })
@@ -56,7 +56,7 @@ describe('resolucionParada', () => {
   })
   it('trabajo abierto con la entrega completa registrada por otro → hecha; a medias o por el técnico → como siempre', () => {
     const t = (pr: object) => base({ trabajos: [{ id: 7, tipo: 'MANTENIMIENTO', progreso: { recogidos: 2, entregados: 2, por_entregar: 0, previstos: 2, ...pr } }] })
-    expect(resolucionParada(t({ entregado_por_otro: true, entregado_en: '2026-12-22T11:56:00Z' }), TEC)?.tipo).toBe('hecha')
+    expect(resolucionParada(t({ entregado_por_otro: true, entregado_en: '2026-12-22T09:15:00Z' }), TEC)?.tipo).toBe('hecha')
     expect(resolucionParada(t({ entregado_por_otro: true, entregados: 1, por_entregar: 1 }), TEC)).toBeNull()
     expect(resolucionParada(t({ entregado_por_otro: false }), TEC)).toBeNull()
   })

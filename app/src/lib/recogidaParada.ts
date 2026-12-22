@@ -16,6 +16,7 @@ import type { ParadaEdicion } from './salidas'
 import type { TrabajoDePlan } from './salidaCandidatos'
 import { abrirTrabajo, esYaAbierto, leerEquiposPlan, trabajoAbiertoDe, trabajoDeClave, type DatosNuevoTrabajo } from './nuevoTrabajo'
 import { textoError } from './escritura'
+import { faltaCanceladaEn } from './ruta'
 
 type ParadaRecogida = Pick<ParadaEdicion, 'id' | 'plan_id' | 'trabajo_id' | 'accion' | 'confirmacion'> & { cancelada_en?: string | null }
 
@@ -102,6 +103,28 @@ export async function enlazarParada(cliente: SupabaseClient, p: Pick<ParadaEdici
 }
 
 /**
+ * Antes de abrir, lo que dice la base de la parada ahora (P1 de Codex, #599): no se abre un trabajo para una visita
+ * cancelada o aplazada, ni si su enlace ha cambiado desde que se cargó la pantalla. Si no se puede leer, no se abre.
+ */
+export async function comprobarParada(cliente: SupabaseClient, p: Pick<ParadaEdicion, 'id' | 'trabajo_id'>): Promise<string | null> {
+  try {
+    const leer = (conCancelada: boolean) => cliente.from('paradas')
+      .select(conCancelada ? 'id, trabajo_id, confirmacion, cancelada_en' : 'id, trabajo_id, confirmacion').eq('id', p.id!).maybeSingle()
+    let r = await leer(true)
+    if (r.error && faltaCanceladaEn(r.error)) r = await leer(false)
+    if (r.error) return `No se ha podido comprobar la parada: ${r.error.message}`
+    const f = r.data as { trabajo_id: number | null; confirmacion?: string | null; cancelada_en?: string | null } | null
+    if (!f) return 'La parada ya no existe o no tienes permiso para verla. Vuelve a cargar la salida.'
+    if (f.cancelada_en) return 'La visita está cancelada: no se abre ningún trabajo.'
+    if (f.confirmacion === 'APLAZADA') return 'La visita está aplazada: no se abre ningún trabajo.'
+    if ((f.trabajo_id == null ? null : Number(f.trabajo_id)) !== (p.trabajo_id == null ? null : Number(p.trabajo_id))) {
+      return 'La parada ha cambiado desde que abriste la salida. Vuelve a cargarla.'
+    }
+    return null
+  } catch (e) { return `No se ha podido comprobar la parada: ${String((e as Error)?.message ?? e)}` }
+}
+
+/**
  * Abre (o recupera, con la misma clave) el mantenimiento del plan de la parada y lo enlaza a ella.
  * Si el plan ya tenía un mantenimiento abierto (otra persona lo abrió entretanto), no se abre otro: se enlaza ese.
  */
@@ -110,6 +133,8 @@ export async function abrirTrabajoRecogida(
   p: Pick<ParadaEdicion, 'id' | 'plan_id' | 'trabajo_id'>,
 ): Promise<ResultadoRecogida> {
   if (p.id === undefined) return { tipo: 'error', mensaje: 'Guarda la salida antes de abrir el trabajo.' }
+  const mal = await comprobarParada(cliente, p)
+  if (mal) return { tipo: 'error', mensaje: mal }
   const clave = await claveRecogidaParada(p.id)
   const plan = await leerPlan(cliente, p.plan_id)
   const equipos = plan?.centro_id != null ? await leerEquiposPlan(cliente, p.plan_id, plan.centro_id) : null

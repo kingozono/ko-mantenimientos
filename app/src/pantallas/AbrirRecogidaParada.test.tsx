@@ -228,3 +228,38 @@ describe('P1 de Codex sobre 527ad07 (#599)', () => {
     expect(screen.queryByRole('button', { name: /Abrir trabajo de recogida|Enlazar trabajo/ })).toBeNull()
   })
 })
+
+describe('P1 de Codex sobre 9260e68 (#599): visita cancelada', () => {
+  it('con la cancelación cargada, una recogida cancelada no ofrece abrir', async () => {
+    const t = tablas([paradaG(71, 7, 1, '9001-02-01', { cancelada_en: '2026-12-22T08:00:00Z' }), paradaG(72, 7, 2, '9001-01-01', { trabajo_id: 6 })], 'CONFIRMADA')
+    t.trabajos.push({ id: 6, plan_id: '9001-01-01', estado: 'CERRADO' })
+    t.trabajos = t.trabajos.filter((x) => x.id !== 12)
+    montar(t, rpcBase(t, []))
+    await waitFor(() => expect(listaParadas()).toHaveLength(2))
+    expect(await within(listaParadas()[1]).findByRole('button', { name: 'Abrir trabajo de recogida' })).toBeInTheDocument()
+    expect(within(listaParadas()[0]).queryByRole('button', { name: /Abrir trabajo de recogida|Enlazar/ })).toBeNull()
+  })
+
+  it('si la visita se cancela después de cargar la pantalla, no se abre ningún trabajo', async () => {
+    const t = tablas([paradaG(71, 7, 1, '9001-02-01')], 'EN_CURSO')
+    const llamadas: Record<string, unknown>[] = []
+    montar(t, rpcBase(t, llamadas))
+    const boton = await within((await waitFor(() => listaParadas()))[0]).findByRole('button', { name: 'Abrir trabajo de recogida' })
+    t.paradas[0].cancelada_en = '2026-12-22T09:00:00Z'
+    await userEvent.click(boton)
+    expect(await screen.findByText('La visita está cancelada: no se abre ningún trabajo.')).toBeInTheDocument()
+    expect(llamadas).toHaveLength(0)
+    expect(t.trabajos.filter((x) => x.plan_id === '9001-02-01')).toHaveLength(0)
+  })
+})
+
+describe('base sin la columna cancelada_en (anterior a 070000)', () => {
+  it('la salida se carga igual y se puede abrir el trabajo', async () => {
+    const t = tablas([paradaG(71, 7, 1, '9001-02-01')])
+    const f = clienteFalso({ sesionInicial: true, tablas: t, rpc: rpcBase(t, []), sinColumna: { tabla: 'paradas', columna: 'cancelada_en' },
+      perfil: { nombre: 'Persona ficticia', rol: 'oficina', activo: true } })
+    render(<MemoryRouter initialEntries={['/salidas/7']}><App config={configOk} cliente={f.cliente} /></MemoryRouter>)
+    await userEvent.click(await within((await waitFor(() => listaParadas()))[0]).findByRole('button', { name: 'Abrir trabajo de recogida' }))
+    await waitFor(() => expect(t.paradas[0].trabajo_id).toBe(801))
+  })
+})

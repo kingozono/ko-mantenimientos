@@ -93,10 +93,12 @@ export function fueraDelMargen(vencimiento: string | null, margen: number | null
  *   · CUBRE: dentro del margen del vencimiento pendiente (cuenta para él).
  *   · MISMO: dentro del margen del último vencimiento ya cubierto (otra visita del mismo ciclo; no renueva ni pide
  *     decisión). El último cubierto es base + (número − 1) × periodicidad, la misma suma que la base.
- *   · POR_DECIDIR: seguro que queda por decidir. La base también mira la visita que cubrió el último ciclo, que la
- *     pantalla no recibe; esa visita está a ± margen del último cubierto, así que solo es seguro a más de dos márgenes
- *     de él, y solo con número ≥ 2 (con número 1 el margen con que se cubrió pudo ser el de otra periodicidad).
- *   · PUEDE: puede quedar por decidir; lo confirmará el sistema al registrar la visita.
+ *     La base también da MISMO dentro del margen de la visita que cubrió el último ciclo (`visitaCubierta`).
+ *   · POR_DECIDIR: seguro que queda por decidir. Solo cuando la pantalla conoce la fecha efectiva de esa visita y la
+ *     fecha queda fuera del margen del vencimiento pendiente, del último cubierto y de esa visita (la regla del SQL).
+ *   · PUEDE: puede quedar por decidir; lo confirmará el sistema al registrar la visita. Es lo que sale cuando la
+ *     pantalla no conoce la visita que cubrió el último ciclo: esa visita pudo hacerse muy lejos del vencimiento si
+ *     administración decidió MANTENER (P1 de la revisión de 1e59fc9), así que la distancia al cubierto no basta.
  *   · SIN_DATOS: sin vencimiento o sin margen no se dice nada.
  */
 export type PrevisionCiclo = 'SIN_DATOS' | 'CUBRE' | 'MISMO' | 'POR_DECIDIR' | 'PUEDE'
@@ -108,6 +110,9 @@ export type DatosPrevisionCiclo = {
   cicloNumero?: number | null
   /** Periodicidad con que calcula la base (`periodicidad_aplicada` de la fila), en meses. */
   periodicidad?: number | null
+  /** Fecha efectiva de la visita que cubrió el último ciclo (la `visita` del recorrido de la base). La vista no la da
+   *  todavía: sin ella, nunca se afirma POR_DECIDIR. */
+  visitaCubierta?: string | null
 }
 
 /** Último vencimiento ya cubierto (base + (número − 1) × periodicidad); null si faltan datos. */
@@ -121,10 +126,11 @@ export function previsionCiclo(d: DatosPrevisionCiclo, fecha: string): Prevision
   if (!fueraDelMargen(d.vencimiento, d.margen, fecha)) return 'CUBRE'
   const cubierto = ultimoCubierto(d)
   if (!cubierto) return 'PUEDE'
-  const distancia = Math.abs(diasEntre(cubierto, fecha))
-  if (distancia <= d.margen) return 'MISMO'
-  if (d.cicloNumero! >= 2 && distancia > 2 * d.margen) return 'POR_DECIDIR'
-  return 'PUEDE'
+  // Igual que fn_vencimientos: abs(fecha − cubierto) <= margen or abs(fecha − visita) <= margen → MISMO; si no, DECIDIR.
+  if (Math.abs(diasEntre(cubierto, fecha)) <= d.margen) return 'MISMO'
+  if (!d.visitaCubierta) return 'PUEDE'
+  if (Math.abs(diasEntre(d.visitaCubierta, fecha)) <= d.margen) return 'MISMO'
+  return 'POR_DECIDIR'
 }
 
 /** Suma meses a una fecha AAAA-MM-DD igual que Postgres (`date + make_interval(months => n)`): si el día no existe, el último del mes. */

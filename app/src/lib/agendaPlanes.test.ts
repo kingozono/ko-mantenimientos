@@ -292,10 +292,30 @@ describe('ciclo anclado: la agenda no anuncia decisiones que la base no pedirá'
     expect(t).not.toMatch(/quedará por decidir/)
   })
 
-  it('lejos del ciclo cubierto y del próximo vencimiento (15/12/2027) → sí quedará por decidir', () => {
+  it('lejos del ciclo cubierto y del próximo vencimiento (15/12/2027) → quedará por decidir si se conoce la visita que lo cubrió', () => {
     const v = plan('2027-12-15')
-    expect(previsionVisita(v, '2027-12-15')).toBe('POR_DECIDIR')
-    expect(textoMoverFueraDelMargen(v, '2027-12-15')).toMatch(/el ciclo quedará por decidir\.$/)
+    // Con la visita que cubrió el ciclo (15/06/2027, a 183 días): la regla de la base da DECIDIR.
+    const conVisita = { ...v, visitaCubierta: '2027-06-15' }
+    expect(previsionVisita(conVisita, '2027-12-15')).toBe('POR_DECIDIR')
+    expect(textoMoverFueraDelMargen(conVisita, '2027-12-15')).toMatch(/el ciclo quedará por decidir\.$/)
+    // Sin ella (la agenda hoy): aviso prudente.
+    expect(previsionVisita(v, '2027-12-15')).toBe('PUEDE')
+    expect(textoMoverFueraDelMargen(v, '2027-12-15')).toMatch(/puede quedar por decidir; lo confirmará el sistema/)
+  })
+
+  it('P1 de la revisión de 1e59fc9: visita anterior muy retrasada con decisión MANTENER → la agenda no afirma «quedará»', () => {
+    // Cubierto 15/06/2027 por un mantenimiento del 15/01/2028 (MANTENER); próximo vencimiento 15/06/2028; nueva visita
+    // 15/02/2028: a 245 días del cubierto (más de dos márgenes) pero a 31 de la visita anterior → la base da MISMO.
+    const v = plan('2027-11-15')   // la visita del plan en la agenda; se prueba moverla al 15/02/2028
+    expect(pasaDelVencimiento(v, '2028-02-15')).toBe(true)   // 121 días antes del 15/06/2028
+    expect(previsionVisita(v, '2028-02-15')).toBe('PUEDE')
+    const t = textoMoverFueraDelMargen(v, '2028-02-15')
+    expect(t).toMatch(/puede quedar por decidir; lo confirmará el sistema/)
+    expect(t).not.toMatch(/quedará por decidir/)
+    // Si la pantalla conoce la visita efectiva, replica la proximidad del SQL: MISMO.
+    expect(previsionVisita({ ...v, visitaCubierta: '2028-01-15' }, '2028-02-15')).toBe('MISMO')
+    expect(previsionVisita({ ...v, visitaCubierta: '2028-01-15' }, '2027-10-17')).toBe('MISMO')       // 90 días antes: aún dentro
+    expect(previsionVisita({ ...v, visitaCubierta: '2028-01-15' }, '2027-10-16')).toBe('POR_DECIDIR') // 91 antes de la visita
   })
 
   it('entre uno y dos márgenes del ciclo cubierto: la pantalla no lo sabe seguro → «puede quedar por decidir»', () => {

@@ -215,15 +215,19 @@ export const pasaDelVencimiento = (v: Pick<Visita, 'vencimiento'> & { margen?: n
   v.margen != null ? fueraDelMargen(v.vencimiento, v.margen, fecha) : v.vencimiento != null && fecha > v.vencimiento
 
 /** Qué hará la base con un mantenimiento en `fecha` para esta visita (ver `previsionCiclo`: la base es la fuente oficial). */
-export const previsionVisita = (v: Pick<Visita, 'vencimiento' | 'margen' | 'cicloBase' | 'cicloNumero' | 'periodicidad'>, fecha: string): PrevisionCiclo =>
-  previsionCiclo(v, fecha)
+export const previsionVisita = (v: DatosVisitaCiclo, fecha: string): PrevisionCiclo => previsionCiclo(v, fecha)
+
+/** Lo que usa la previsión. `visitaCubierta` (visita que cubrió el último ciclo) aún no llega de la base: sin ella, la
+ *  agenda nunca afirma «quedará por decidir», solo «puede» (P1 de la revisión de 1e59fc9). */
+type DatosVisitaCiclo = Pick<Visita, 'vencimiento' | 'margen' | 'cicloBase' | 'cicloNumero' | 'periodicidad'> & { visitaCubierta?: string | null }
 
 /**
  * Aviso de una fecha fuera del margen del vencimiento pendiente. Solo asegura «quedará por decidir» cuando la regla de la
  * base (replicada en `previsionCiclo`) lo da por seguro; si cae en el ciclo ya cubierto, lo dice; si la pantalla no
- * tiene datos para saberlo, «puede quedar por decidir» y lo confirma el sistema (P1 de la revisión de 8e0de71).
+ * tiene datos para saberlo (p. ej. no conoce la visita que cubrió el último ciclo), «puede quedar por decidir» y lo
+ * confirma el sistema (P1 de las revisiones de 8e0de71 y 1e59fc9).
  */
-export function textoMoverFueraDelMargen(visita: Pick<Visita, 'vencimiento' | 'margen' | 'cicloBase' | 'cicloNumero' | 'periodicidad'>, fecha: string): string {
+export function textoMoverFueraDelMargen(visita: DatosVisitaCiclo, fecha: string): string {
   const inicio = `Fuera del margen (vence el ${fechaCorta(visita.vencimiento!)}, margen ± ${visita.margen} días)`
   switch (previsionVisita(visita, fecha)) {
     case 'POR_DECIDIR': return `${inicio}: si el mantenimiento se hace ese día, el ciclo quedará por decidir.`

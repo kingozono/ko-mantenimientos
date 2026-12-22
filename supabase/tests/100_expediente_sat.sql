@@ -394,12 +394,12 @@ end $$;
 grant execute on function pg_temp.negativas(bigint[], int) to authenticated;
 select pg_temp.como('00000000-0000-0000-0000-0000000100a4');
 set local role authenticated;
-select is(pg_temp.negativas(array[pg_temp.xid('x5'), pg_temp.xid('x6'), pg_temp.xid('x4'), 999999999], 200100),
+select is(pg_temp.negativas(array[pg_temp.xid('x5'), pg_temp.xid('x6'), pg_temp.xid('x4'), -1], 200100),
   repeat('No puedes modificar este expediente|', 8), '91. otro técnico: ajeno EN_CURSO, CERRADO, ANULADO o inexistente, la misma negativa');
 reset role;
 select pg_temp.como('00000000-0000-0000-0000-0000000100a3');
 set local role authenticated;
-select is(pg_temp.negativas(array[pg_temp.xid('x2'), pg_temp.xid('x1'), pg_temp.xid('x6'), pg_temp.xid('x4'), 999999999], 200200),
+select is(pg_temp.negativas(array[pg_temp.xid('x2'), pg_temp.xid('x1'), pg_temp.xid('x6'), pg_temp.xid('x4'), -1], 200200),
   repeat('No puedes modificar este expediente|', 10), '92. el técnico: de la oficina abierto o anulado, suyo cerrado o anulado, o inexistente, la misma negativa');
 select is(pg_temp.intentar(format('select public.fn_expediente_causa(%L, %s, %L)', '00000000-0000-0000-0000-000000200300', pg_temp.xid('x5'), 'INDETERMINADA')),
   'ok', '93. y en el suyo EN_CURSO sí anota la causa');
@@ -407,9 +407,9 @@ reset role;
 select pg_temp.como('00000000-0000-0000-0000-0000000100a4');
 set local role authenticated;
 select is(pg_temp.intentar(format('select public.fn_expediente_desde_aviso(%L, %s)', '00000000-0000-0000-0000-000000200301', pg_temp.av('Aviso ficticio C')))
-       || '|' || pg_temp.intentar(format('select public.fn_expediente_desde_aviso(%L, %s)', '00000000-0000-0000-0000-000000200302', 999999999))
+       || '|' || pg_temp.intentar(format('select public.fn_expediente_desde_aviso(%L, %s)', '00000000-0000-0000-0000-000000200302', -1))
        || '|' || pg_temp.intentar(format('select public.fn_expediente_crear(%L, %s, %L, p_reclamacion_trabajo_id => %s)', '00000000-0000-0000-0000-000000200303', pg_temp.ce('10'), 'Síntoma', pg_temp.tr('T1')))
-       || '|' || pg_temp.intentar(format('select public.fn_expediente_crear(%L, %s, %L, p_reclamacion_trabajo_id => %s)', '00000000-0000-0000-0000-000000200304', pg_temp.ce('10'), 'Síntoma', 999999999)),
+       || '|' || pg_temp.intentar(format('select public.fn_expediente_crear(%L, %s, %L, p_reclamacion_trabajo_id => %s)', '00000000-0000-0000-0000-000000200304', pg_temp.ce('10'), 'Síntoma', -1)),
   'No puedes crear un expediente desde este aviso|No puedes crear un expediente desde este aviso|No puedes reclamar ese trabajo|No puedes reclamar ese trabajo',
   '94. avisos y trabajos reclamados: ajeno o inexistente, la misma negativa');
 reset role;

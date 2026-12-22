@@ -6,7 +6,7 @@
 -- 1) Prepara paradas pendientes en el estado del problema (trabajo entregado y cerrado por la oficina; trabajo cerrado sin
 --    entregar; trabajo abierto; salida cerrada; parada aplazada). 2) Aplica la migración: la corrección resuelve solo las
 --    dos primeras, con quién y cuándo de lo registrado. 3) Aplica la vuelta: no queda nada de la migración, la que ya no
---    hacía falta sigue cancelada con su motivo y los eventos siguen.
+--    hacía falta sigue cancelada con su motivo y los eventos siguen. 4) Reaplica, opera y vuelve a revertir.
 begin;
 do $$ begin
   if exists (select 1 from information_schema.columns where table_schema = 'public' and table_name = 'paradas' and column_name = 'resuelta_como') then
@@ -64,7 +64,7 @@ do $$ begin
   if (select count(*) from public.eventos where tipo = 'parada_resuelta' and origen = 'MIGRACION') <> 2 then
     raise exception 'ENSAYO FALLA: la corrección no deja exactamente 2 eventos';
   end if;
-  raise notice 'ENSAYO OK (1/2): la corrección resuelve las 2 paradas del caso, con quién y cuándo, y no toca las otras 3';
+  raise notice 'ENSAYO OK (1/4): la corrección resuelve las 2 paradas del caso, con quién y cuándo, y no toca las otras 3';
 end $$;
 
 \i supabase/vueltas/vuelta_20261222170000_parada_resuelta_oficina.sql
@@ -83,11 +83,43 @@ do $$ begin
   if (select count(*) from public.eventos where tipo = 'parada_resuelta') <> 2 then
     raise exception 'ENSAYO FALLA: la vuelta tocó los eventos';
   end if;
-  raise notice 'ENSAYO OK (2/2): la vuelta quita todo; la cancelada sigue cancelada con su motivo y los eventos siguen';
+  raise notice 'ENSAYO OK (2/4): la vuelta quita todo; la cancelada sigue cancelada con su motivo y los eventos siguen';
 end $$;
 -- Tras la vuelta, cerrar un trabajo ya no resuelve nada (no queda ningún disparador).
 update public.trabajos set estado = 'CERRADO', cerrado_en = now() where id = pg_temp.tid(3);
 do $$ begin
   if (select cancelada_en from pg_temp.par(3)) is not null then raise exception 'ENSAYO FALLA: sigue algún disparador'; end if;
+end $$;
+
+-- Segunda vuelta completa (docs/ANTES_DEL_DICTAMEN.md 1.2): reaplicar → operar → revertir.
+\i supabase/migrations/20261222170000_parada_resuelta_oficina.sql
+insert into public.paradas (salida_id, plan_id, trabajo_id, orden, accion, confirmacion)
+  values (917001, '9001-04-01', pg_temp.tid(4), 6, 'ENTREGA', 'PENDIENTE');
+update public.trabajos set estado = 'ANULADO', cerrado_en = null, cerrado_por = null where id = pg_temp.tid(4);
+do $$ begin
+  if (select resuelta_como from pg_temp.par(3)) is distinct from 'NO_HACE_FALTA' then
+    raise exception 'ENSAYO FALLA: al reaplicar, la corrección no resuelve la parada que quedó pendiente entre medias';
+  end if;
+  if (select resuelta_como from public.paradas where salida_id = 917001 and orden = 6) is distinct from 'HECHA' then
+    raise exception 'ENSAYO FALLA: tras reaplicar, el disparador no resuelve al anular un trabajo ya entregado';
+  end if;
+  -- La parada 1 perdió su marca HECHA con la vuelta (su evento sigue): al reaplicar, la corrección la vuelve a marcar, sin
+  -- duplicar el evento (clave fija por parada).
+  if (select resuelta_como from pg_temp.par(1)) is distinct from 'HECHA'
+     or (select count(*) from public.eventos where tipo = 'parada_resuelta' and registro_id = (select id::text from pg_temp.par(1))) <> 1 then
+    raise exception 'ENSAYO FALLA: al reaplicar, la parada hecha no vuelve a quedar HECHA con un solo evento';
+  end if;
+  raise notice 'ENSAYO OK (3/4): reaplicada, la corrección resuelve lo pendiente y el disparador vuelve a funcionar';
+end $$;
+\i supabase/vueltas/vuelta_20261222170000_parada_resuelta_oficina.sql
+do $$ begin
+  if exists (select 1 from information_schema.columns where table_schema = 'public' and table_name = 'paradas' and column_name like 'resuelta\_%') then
+    raise exception 'ENSAYO FALLA: la segunda vuelta deja columnas';
+  end if;
+  if (select cancelada_motivo from pg_temp.par(3)) not like 'Ya no hace falta: el trabajo T-% se cerró'
+     or (select count(*) from public.eventos where tipo = 'parada_resuelta') <> 4 then
+    raise exception 'ENSAYO FALLA: la segunda vuelta perdió cancelaciones o eventos';
+  end if;
+  raise notice 'ENSAYO OK (4/4): segunda vuelta limpia, sin perder cancelaciones ni eventos';
 end $$;
 rollback;

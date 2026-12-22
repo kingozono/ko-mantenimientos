@@ -4,7 +4,7 @@
 -- salidas cerradas, ni aplazadas, ni ya canceladas o resueltas. Idempotente. Corrección de datos y «Quitar de mi ruta».
 begin;
 create extension if not exists pgtap with schema extensions;
-select plan(54);
+select plan(55);
 
 select set_config('komto.hoy_pruebas', '2026-12-22', true);
 insert into auth.users (id) values ('00000000-0000-0000-0000-0000000104a1'), ('00000000-0000-0000-0000-0000000104a2'),
@@ -88,7 +88,13 @@ select is((select origen from public.eventos where tipo = 'parada_resuelta' and 
 select is((select autor from public.eventos where tipo = 'parada_resuelta' and registro_id = (pg_temp.par('A')).id::text),
   '00000000-0000-0000-0000-0000000104a1'::uuid, '1j. Autor del evento: la oficina');
 -- Cerrar después el trabajo ya entregado no cambia nada ni duplica el evento.
-update public.trabajos set estado = 'CERRADO', cerrado_en = now(), cerrado_por = '00000000-0000-0000-0000-0000000104a1' where id = pg_temp.tid('A');
+-- El cierre con las funciones de la aplicación (resultado y cerrar), como en el caso real.
+select set_config('request.jwt.claims', '{"sub":"00000000-0000-0000-0000-0000000104a1","role":"authenticated"}', true);
+set local role authenticated;
+select public.fn_trabajo_registrar_resultado(gen_random_uuid(), pg_temp.tid('A'), date '2026-12-22', true, null, null, null, 'OFICINA');
+select public.fn_trabajo_cerrar(gen_random_uuid(), pg_temp.tid('A'), null, null, 'OFICINA');
+reset role;
+select is((select estado from public.trabajos where id = pg_temp.tid('A')), 'CERRADO', '1k0. El trabajo queda cerrado con fn_trabajo_cerrar');
 select is((pg_temp.par('A')).resuelta_como, 'HECHA', '1k. Cerrar después no la cambia');
 select is((select count(*)::int from public.eventos where tipo = 'parada_resuelta' and registro_id = (pg_temp.par('A')).id::text), 1,
   '1l. Ni duplica el evento');

@@ -35,11 +35,18 @@ export const COLUMNAS: Record<Tabla, { alta: string[]; edicion: string[] }> = {
   },
   // `modelo_id`: #178 (20261203190000_identidad_equipos.sql). El formulario usa el texto del modelo,
   // con el catálogo como sugerencias; la base de datos lo asocia (o lo da de alta) en el catálogo.
-  equipos: { alta: ['centro_id'], edicion: ['modelo', 'modelo_id', 'numero_serie', 'donde_se_mantiene', 'minutos_estimados', 'activo'] },
+  // «activo» ya no: desde el 21/12 un equipo se da de baja (o de alta otra vez) solo desde su ficha, con motivo
+  // (20261221120000_baja_equipos.sql; R7 aprobado por administración).
+  equipos: { alta: ['centro_id'], edicion: ['modelo', 'modelo_id', 'numero_serie', 'donde_se_mantiene', 'minutos_estimados'] },
   // Catálogo de modelos (#178).
   modelos_equipos: { alta: [], edicion: ['nombre', 'activo'] },
   zonas: { alta: ['codigo'], edicion: ['nombre', 'codigos_postales', 'activo'] },
 }
+
+/** Columnas que migraciones posteriores a #108 quitaron de `fn_dato_columnas` (la prueba las comprueba aparte). */
+export const COLUMNAS_RETIRADAS: { migracion: string; tabla: Tabla; columnas: string[] }[] = [
+  { migracion: '20261221120000_baja_equipos.sql', tabla: 'equipos', columnas: ['activo'] },
+]
 
 /** Columnas añadidas a `fn_dato_columnas` por migraciones posteriores a #108 (la prueba las comprueba aparte). */
 export const COLUMNAS_POSTERIORES: { migracion: string; tabla: Tabla; columnas: string[] }[] = [

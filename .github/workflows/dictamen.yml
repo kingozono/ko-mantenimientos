@@ -36,8 +36,11 @@
 #     Y; ningún NO APROBABLE sobre un commit entre X e Y; cada commit de la cadena de primeros padres de
 #     X..Y es un merge de dos padres cuyo segundo padre está en main, y la cadena llega a X; y el cambio
 #     propio es idéntico: `git diff $(git merge-base main X) X` frente a `git diff main...Y`, con el mismo
-#     `git patch-id --verbatim` (más estricto que `--stable`: no ignora espacios), y los mismos
-#     archivos, tipo de cambio y modos. Si un conflicto resuelto a mano cambia una
+#     `git patch-id --verbatim` (más estricto que `--stable`: no ignora espacios), el mismo diff
+#     ENTERO con posiciones (patch-id no mira los números de línea), y los mismos archivos, tipo de
+#     cambio y modos. Y cada merge de la cadena es EXACTAMENTE el merge automático limpio de sus dos
+#     padres: `git merge-tree --write-tree` sin conflicto y con el mismo árbol (P1 del revisor sobre
+#     852c38f; necesita git 2.38 o posterior, si no, no se hereda). Si un conflicto resuelto a mano cambia una
 #     sola línea del cambio propio, no se hereda. Un NO APROBABLE nunca se hereda a favor, y uno
 #     posterior anula la herencia. No cambia nada más: la independencia de Codex (su APROBABLE excluido
 #     no llega aquí), CODEX_DICTAMINA, los contradictorios y RUTAS_CON_DICTAMEN siguen igual. Para el
@@ -149,11 +152,25 @@ jobs:
             # el segundo está en main, y la cadena llega a X.
             lineas=$(git -C "$g" rev-list --first-parent --parents "$x..$head") || { echo "no se pudo recorrer X..Y" >&2; return 1; }
             [ -n "$lineas" ] || { echo "no hay commits entre $x y el último" >&2; return 1; }
+            # `git merge-tree --write-tree` necesita git 2.38 o posterior: con uno anterior, no se hereda.
+            local gv gmay gmen tauto tmerge
+            gv=$(git version) || { echo "no se pudo leer la versión de git" >&2; return 1; }
+            [[ "$gv" =~ ^git\ version\ ([0-9]+)\.([0-9]+) ]] || { echo "versión de git no reconocida" >&2; return 1; }
+            gmay=${BASH_REMATCH[1]}; gmen=${BASH_REMATCH[2]}
+            { [ "$gmay" -gt 2 ] || { [ "$gmay" -eq 2 ] && [ "$gmen" -ge 38 ]; }; } \
+              || { echo "git $gmay.$gmen no tiene merge-tree --write-tree (hace falta 2.38)" >&2; return 1; }
             ultimo_p1=""
             while IFS= read -r linea; do
               read -r c p1 p2 resto <<<"$linea"
               [ -n "$p2" ] && [ -z "$resto" ] || { echo "el commit $c no es un merge de dos padres" >&2; return 1; }
               git -C "$g" merge-base --is-ancestor "$p2" "$main" || { echo "el merge $c no trae main (su segundo padre no está en main)" >&2; return 1; }
+              # El árbol del merge tiene que ser EXACTAMENTE el del merge automático limpio de sus dos padres
+              # (P1 del revisor sobre 852c38f). Conflicto, error o cualquier diferencia: no se hereda.
+              tauto=$(git -C "$g" merge-tree --write-tree --no-messages "$p1" "$p2" 2>/dev/null) \
+                || { echo "el merge $c tiene conflictos o no se pudo rehacer de forma automática" >&2; return 1; }
+              [[ "$tauto" =~ ^[0-9a-f]{40}$ ]] || { echo "el merge automático de $c no dio un árbol limpio" >&2; return 1; }
+              tmerge=$(git -C "$g" rev-parse -q --verify "$c^{tree}") || { echo "no se pudo leer el árbol de $c" >&2; return 1; }
+              [ "$tauto" = "$tmerge" ] || { echo "el merge $c no es el merge automático limpio (árbol distinto)" >&2; return 1; }
               ultimo_p1="$p1"
             done <<<"$lineas"
             [ "$ultimo_p1" = "$x" ] || { echo "la cadena de primeros padres no llega a $x" >&2; return 1; }
@@ -163,6 +180,17 @@ jobs:
             px=$(git -C "$g" diff --no-renames --binary --full-index "$bx" "$x" | git patch-id --verbatim | cut -d' ' -f1) || { echo "no se pudo calcular el cambio propio de X" >&2; return 1; }
             py=$(git -C "$g" diff --no-renames --binary --full-index "$by" "$head" | git patch-id --verbatim | cut -d' ' -f1) || { echo "no se pudo calcular el cambio propio de Y" >&2; return 1; }
             [ -n "$px" ] && [ "$px" = "$py" ] || { echo "el cambio propio no es idéntico (patch-id distinto)" >&2; return 1; }
+            # Además, el diff ENTERO con sus posiciones (cabeceras @@ con números de línea) tiene que ser idéntico.
+            # patch-id no mira las posiciones: el mismo texto en otro bloque repetido daría el mismo patch-id
+            # (P1 del revisor sobre 852c38f). Solo se quitan las líneas `index`, que llevan los SHA de los blobs
+            # (cambian por lo que trae main); los modos se comparan abajo. Si main desplaza líneas en un archivo
+            # que toca el PR, las posiciones cambian y no se hereda: se pide dictamen nuevo.
+            local dx dy
+            dx=$(git -C "$g" diff --no-renames --binary --full-index --no-color --no-ext-diff "$bx" "$x" | grep -v '^index ') \
+              || { echo "no se pudo calcular el diff de X" >&2; return 1; }
+            dy=$(git -C "$g" diff --no-renames --binary --full-index --no-color --no-ext-diff "$by" "$head" | grep -v '^index ') \
+              || { echo "no se pudo calcular el diff de Y" >&2; return 1; }
+            [ -n "$dx" ] && [ "$dx" = "$dy" ] || { echo "el cambio propio no es idéntico (diff con posiciones distinto)" >&2; return 1; }
             # Además, mismos archivos, mismo tipo de cambio y mismos modos (de `--raw`, sin los SHA de los blobs).
             [ "$(git -C "$g" diff --no-renames --raw "$bx" "$x" | cut -d' ' -f1,2,5-)" = "$(git -C "$g" diff --no-renames --raw "$by" "$head" | cut -d' ' -f1,2,5-)" ] \
               || { echo "el cambio propio no es idéntico (archivos o modos)" >&2; return 1; }

@@ -29,7 +29,7 @@ fallos=0
 # comprobar NOMBRE ESPERADO(si|no) HEAD DICTAMENES_JSON [X_ESPERADO]
 comprobar() {
   local nombre="$1" esperado="$2" head="$3" dj="$4" xesp="${5:-}" salida motivo res
-  if salida=$(heredar_dictamen "$R" refs/heads/main "$head" "$dj" 2>"$TMP/motivo"); then res=si; else res=no; fi
+  if salida=$(heredar_dictamen "$R" "${MAINREF:-refs/heads/main}" "$head" "$dj" 2>"$TMP/motivo"); then res=si; else res=no; fi
   motivo=$(cat "$TMP/motivo")
   if [ "$res" = "$esperado" ] && { [ "$res" = no ] || [ "$salida" = "$xesp" ]; }; then
     echo "OK     $nombre → $res${motivo:+ ($motivo)}"
@@ -151,6 +151,72 @@ chmod +x "$R/a.txt"
 g add -A && g commit -qm "merge que cambia el modo" --no-edit
 YH=$(sha)
 comprobar "h) merge que cambia el modo de un archivo" no "$YH" "$TMP/a.json"
+
+# --- P1 del revisor sobre 852c38f: patch-id no mira las posiciones, y cada merge tiene que ser el automático ---
+# Historia aparte, con un archivo de bloques repetidos: el mismo texto aparece igual en dos sitios, con el
+# mismo contexto alrededor, así que cambiar uno u otro da el mismo patch-id.
+bloque() { printf '%s\n' "== $1 ==" ctx1 ctx2 ctx3 valor ctx4 ctx5 ctx6; }
+repetidos() { { echo cabecera; bloque A; echo separador; bloque A; echo final; } > "$R/r.txt"; }
+g checkout -qb main-r "$X~1"
+repetidos
+g add -A && g commit -qm "base con bloques repetidos"
+g checkout -qb pr-r
+sed -i '0,/^valor$/s//VALOR-PR/' "$R/r.txt"   # el PR cambia el PRIMER bloque
+g commit -qam "cambio en el primer bloque"
+XR=$(sha)
+g checkout -q main-r
+escribe m.txt main-avanza
+g add -A && g commit -qm "main-r avanza"
+MR=$(sha)
+
+# i) Bloques repetidos: el merge «deshace» el cambio del primer bloque y lo pone en el segundo, con el
+#    mismo texto. Mismo patch-id, mismos archivos y modos: el código de 852c38f lo heredaba. No se hereda.
+g checkout -qb pr-i "$XR"
+g merge -q --no-commit main-r 2>/dev/null
+repetidos
+awk 'BEGIN{n=0} /^valor$/{n++; if(n==2){print "VALOR-PR"; next}} {print}' "$R/r.txt" > "$R/r.tmp" && mv "$R/r.tmp" "$R/r.txt"
+g add -A && g commit -qm "merge que mueve el cambio al otro bloque" --no-edit
+YI=$(sha)
+dict "$TMP/r.json" "2026-12-22T10:00:00Z $XR APROBABLE"
+MAINREF=refs/heads/main-r
+[ "$(g diff "$XR~1" "$XR" | git patch-id --verbatim | cut -d' ' -f1)" = "$(g diff main-r "$YI" | git patch-id --verbatim | cut -d' ' -f1)" ] \
+  || { echo "FALLO: el caso i) tenía que dar el mismo patch-id (si no, no prueba nada)"; fallos=1; }
+comprobar "i) bloques repetidos: mismo texto en otra posición" no "$YI" "$TMP/r.json"
+
+# j) Merge resuelto a mano con un árbol distinto del automático (añade una línea) y otro merge que la
+#    quita: el resultado final coincide con el reviewed, pero un merge de la cadena no es el automático.
+#    El código de 852c38f solo miraba el final y lo heredaba. No se hereda.
+g checkout -qb pr-j "$XR"
+g merge -q --no-commit main-r 2>/dev/null
+escribe m.txt main-avanza linea-colada
+g add -A && g commit -qm "merge a mano con árbol distinto" --no-edit
+g checkout -q main-r
+escribe n.txt main-avanza-mas
+g add -A && g commit -qm "main-r avanza otra vez"
+g checkout -q pr-j
+g merge -q --no-commit main-r 2>/dev/null
+escribe m.txt main-avanza
+g add -A && g commit -qm "merge que deja todo como el automático" --no-edit
+YJ=$(sha)
+comprobar "j) merge resuelto a mano con árbol distinto del automático" no "$YJ" "$TMP/r.json"
+
+# k) Control positivo: merges limpios (los automáticos) de main-r sobre el mismo archivo de bloques: SÍ se hereda.
+g checkout -qb pr-k "$XR"
+g merge -q --no-edit "$MR"
+g merge -q --no-edit main-r
+YK=$(sha)
+comprobar "k) control positivo: merges automáticos limpios" si "$YK" "$TMP/r.json" "$XR"
+
+# l) Conservador, a propósito: main añade líneas ENCIMA del cambio propio en el mismo archivo. El merge es
+#    el automático y el patch-id es igual, pero las posiciones del diff cambian: no se hereda (dictamen nuevo).
+g checkout -q main-r
+{ echo linea-nueva-de-main; cat "$R/r.txt"; } > "$R/r.tmp" && mv "$R/r.tmp" "$R/r.txt"
+g commit -qam "main-r añade una línea arriba de r.txt"
+g checkout -qb pr-l "$YK"
+g merge -q --no-edit main-r
+YL=$(sha)
+comprobar "l) main desplaza las líneas del cambio propio (conservador)" no "$YL" "$TMP/r.json"
+MAINREF=refs/heads/main
 
 # g) Dictamen ya sobre el último commit: no aplica la herencia (lo resuelve SOBRE_HEAD).
 dict "$TMP/g.json" "2026-12-22T10:00:00Z $YA APROBABLE"

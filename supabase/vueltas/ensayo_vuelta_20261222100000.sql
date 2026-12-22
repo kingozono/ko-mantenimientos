@@ -22,8 +22,8 @@ do $$ begin
 end $$;
 
 -- Sin expedientes (se quitan solo dentro de esta transacción de ensayo).
-delete from public.expediente_equipos;
-delete from public.expedientes_sat;
+delete from public.expediente_equipos where id is not null;
+delete from public.expedientes_sat where id is not null;
 \i supabase/vueltas/vuelta_20261222100000_expediente_sat.sql
 do $$ begin
   if to_regclass('public.expedientes_sat') is not null or to_regclass('public.expediente_equipos') is not null then

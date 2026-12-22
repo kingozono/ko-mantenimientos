@@ -18,10 +18,19 @@
 --      `fn_evento_registrar`, security definer, search_path vacío, revoke a public/anon y grant a authenticated):
 --        fn_expediente_crear, fn_expediente_desde_aviso, fn_expediente_clasificar, fn_expediente_estado,
 --        fn_expediente_enlazar_trabajo, fn_expediente_desenlazar_trabajo, fn_expediente_equipo_anadir,
---        fn_expediente_equipo_quitar. Todas: solo Oficina y Administración. Reabrir un expediente CERRADO: solo
---        Administración (igual que D15 con los partes).
---   5. Lectura (RLS): Oficina y Administración, todo. Técnico: solo los expedientes que tienen algún trabajo suyo o sin
---      asignar (mismo criterio que `fn_trabajo_es_mio`) y sus equipos. Nadie escribe directamente en las tablas nuevas.
+--        fn_expediente_equipo_quitar. Oficina y Administración, todas. El TÉCNICO (decisión de administración del
+--        22/12/2026) también CREA expedientes (fn_expediente_crear y fn_expediente_desde_aviso), con las reglas que
+--        tiene hoy para abrir trabajos: cualquier centro (los ve todos, como en fn_trabajo_abrir), sin clasificar
+--        («quién paga» queda PENDIENTE_VALORAR, sin causa y urgencia NORMAL: clasificar es de la oficina, igual que la
+--        urgencia de los trabajos en #540), la reclamación solo de un trabajo que él ve (suyo o sin asignar) y, desde
+--        un aviso, solo si ve el aviso (su trabajo es suyo o está sin asignar). Además puede AÑADIR equipos a un
+--        expediente que abrió él mientras siga ABIERTO o EN_CURSO (el técnico en el centro es quien ve qué equipos
+--        fallan; es dato de entrada, como el síntoma). Lo demás (clasificar, estados, anular, cerrar, enlazar o
+--        desenlazar trabajos y quitar equipos) sigue siendo solo de Oficina y Administración.
+--        Anular: Oficina y Administración, siempre con motivo. Reabrir un expediente CERRADO: solo Administración
+--        (igual que D15 con los partes).
+--   5. Lectura (RLS): Oficina y Administración, todo. Técnico: los expedientes que abrió él y los que tienen algún
+--      trabajo suyo o sin asignar (mismo criterio que `fn_trabajo_es_mio`), y sus equipos. Nadie escribe directamente en las tablas nuevas.
 --
 -- Estados: ABIERTO → EN_CURSO → RESUELTO → CERRADO; ANULADO desde cualquiera salvo CERRADO.
 --   · Enlazar el primer trabajo pasa un ABIERTO a EN_CURSO solo.
@@ -155,7 +164,7 @@ create trigger trabajos_expediente_guarda before insert or update of expediente_
 -- ---------------------------------------------------------------------------
 -- 4. Permisos de lectura (RLS) y sin escritura directa
 -- ---------------------------------------------------------------------------
--- Expediente del técnico de la sesión: tiene algún trabajo suyo o sin asignar (como fn_trabajo_es_mio).
+-- Expediente del técnico de la sesión: lo abrió él o tiene algún trabajo suyo o sin asignar (como fn_trabajo_es_mio).
 create function public.fn_expediente_es_mio(p_expediente_id bigint)
 returns boolean
 language sql
@@ -164,8 +173,10 @@ security definer
 set search_path = ''
 as $$
   select public.fn_es_tecnico()
-     and exists (select 1 from public.trabajos t
-                 where t.expediente_id = p_expediente_id and (t.tecnico_id = auth.uid() or t.tecnico_id is null));
+     and (exists (select 1 from public.expedientes_sat e
+                  where e.id = p_expediente_id and e.creado_por = auth.uid())
+          or exists (select 1 from public.trabajos t
+                     where t.expediente_id = p_expediente_id and (t.tecnico_id = auth.uid() or t.tecnico_id is null)));
 $$;
 revoke all on function public.fn_expediente_es_mio(bigint) from public, anon;
 grant execute on function public.fn_expediente_es_mio(bigint) to authenticated;
@@ -188,8 +199,8 @@ create policy tecnico_lee on public.expediente_equipos for select to authenticat
 -- ---------------------------------------------------------------------------
 -- 5. Ayudantes internos (sin permiso para nadie con sesión)
 -- ---------------------------------------------------------------------------
--- Comprueba el rol (Oficina o Administración) y devuelve autor y rol.
-create function public.fn_expediente_quien(p_autor uuid, out autor uuid, out rol text)
+-- Comprueba el rol (Oficina o Administración; también Técnico si p_tecnico) y devuelve autor y rol.
+create function public.fn_expediente_quien(p_autor uuid, p_tecnico boolean, out autor uuid, out rol text)
 language plpgsql
 security definer
 set search_path = ''
@@ -198,13 +209,13 @@ declare
   v record;
 begin
   select * into v from public.fn_autor_rol(p_autor);
-  if v.rol is null or v.rol not in ('administracion', 'oficina') then
+  if v.rol is null or not (v.rol in ('administracion', 'oficina') or (p_tecnico and v.rol = 'tecnico')) then
     raise exception 'Solo oficina y administración gestionan expedientes SAT';
   end if;
   autor := v.autor;
   rol := v.rol;
 end $$;
-revoke all on function public.fn_expediente_quien(uuid) from public, anon, authenticated;
+revoke all on function public.fn_expediente_quien(uuid, boolean) from public, anon, authenticated;
 
 -- Bloquea el expediente y exige que admita cambios (ni CERRADO ni ANULADO).
 create function public.fn_expediente_vivo(p_expediente_id bigint)
@@ -280,10 +291,11 @@ begin
 end $$;
 revoke all on function public.fn_expediente_equipo_insertar(public.expedientes_sat, jsonb, uuid) from public, anon, authenticated;
 
--- Alta común a crear y crear desde un aviso (ya comprobado el rol). Devuelve el id.
+-- Alta común a crear y crear desde un aviso (ya comprobado el rol, que llega en p_rol). Devuelve el id.
+-- Técnico: sin clasificar (quién paga PENDIENTE_VALORAR, sin causa, urgencia NORMAL) y solo reclama trabajos que ve.
 create function public.fn_expediente_insertar(
   p_centro_id bigint, p_aviso_id bigint, p_sintoma text, p_urgencia text, p_quien_paga text, p_causa text,
-  p_reclamacion_trabajo_id bigint, p_equipos jsonb, p_autor uuid
+  p_reclamacion_trabajo_id bigint, p_equipos jsonb, p_autor uuid, p_rol text
 )
 returns bigint
 language plpgsql
@@ -304,10 +316,18 @@ begin
   if nullif(btrim(coalesce(p_sintoma, '')), '') is null then
     raise exception 'Falta el síntoma';
   end if;
+  if p_rol = 'tecnico'
+     and (coalesce(p_quien_paga, 'PENDIENTE_VALORAR') <> 'PENDIENTE_VALORAR' or p_causa is not null
+          or coalesce(p_urgencia, 'NORMAL') <> 'NORMAL') then
+    raise exception 'El técnico abre el expediente sin clasificar: quién paga, causa y urgencia los pone la oficina';
+  end if;
   if p_reclamacion_trabajo_id is not null then
     select * into v_rec from public.trabajos t where t.id = p_reclamacion_trabajo_id;
     if not found then
       raise exception 'El trabajo reclamado % no existe', p_reclamacion_trabajo_id;
+    end if;
+    if p_rol = 'tecnico' and v_rec.tecnico_id is not null and v_rec.tecnico_id <> p_autor then
+      raise exception 'El trabajo reclamado T-% no es tuyo', lpad(v_rec.id::text, 5, '0');
     end if;
     if v_rec.estado = 'ANULADO' then
       raise exception 'El trabajo reclamado T-% está anulado', lpad(v_rec.id::text, 5, '0');
@@ -332,7 +352,7 @@ begin
   end loop;
   return v_exp.id;
 end $$;
-revoke all on function public.fn_expediente_insertar(bigint, bigint, text, text, text, text, bigint, jsonb, uuid)
+revoke all on function public.fn_expediente_insertar(bigint, bigint, text, text, text, text, bigint, jsonb, uuid, text)
   from public, anon, authenticated;
 
 -- Enlaza un trabajo con el expediente ya bloqueado y vivo. ABIERTO pasa a EN_CURSO.
@@ -394,9 +414,9 @@ begin
   if v_prev is not null then
     return v_prev::bigint;
   end if;
-  select * into v_quien from public.fn_expediente_quien(p_autor);
+  select * into v_quien from public.fn_expediente_quien(p_autor, true);
   v_id := public.fn_expediente_insertar(p_centro_id, null, p_sintoma, p_urgencia, p_quien_paga, p_causa,
-                                        p_reclamacion_trabajo_id, p_equipos, v_quien.autor);
+                                        p_reclamacion_trabajo_id, p_equipos, v_quien.autor, v_quien.rol);
   perform public.fn_evento_registrar(p_clave, 'expediente_crear', 'expedientes_sat', v_id::text,
     jsonb_build_object('centro_id', p_centro_id, 'urgencia', coalesce(p_urgencia, 'NORMAL'),
                        'quien_paga', coalesce(p_quien_paga, 'PENDIENTE_VALORAR'), 'causa', p_causa,
@@ -406,7 +426,7 @@ begin
   return v_id;
 end $$;
 comment on function public.fn_expediente_crear(uuid, bigint, text, text, text, text, bigint, jsonb, uuid, text) is
-  'Crea un expediente SAT en un centro (oficina y administración). Equipos: lista de {equipo_id} o {descripcion, cantidad}.';
+  'Crea un expediente SAT en un centro (oficina, administración y técnico sin clasificar). Equipos: lista de {equipo_id} o {descripcion, cantidad}.';
 revoke all on function public.fn_expediente_crear(uuid, bigint, text, text, text, text, bigint, jsonb, uuid, text) from public, anon;
 grant execute on function public.fn_expediente_crear(uuid, bigint, text, text, text, text, bigint, jsonb, uuid, text) to authenticated;
 
@@ -438,10 +458,16 @@ begin
   if v_prev is not null then
     return v_prev::bigint;
   end if;
-  select * into v_quien from public.fn_expediente_quien(p_autor);
+  select * into v_quien from public.fn_expediente_quien(p_autor, true);
   select * into v_aviso from public.avisos a where a.id = p_aviso_id for update;
   if not found then
     raise exception 'El aviso % no existe', coalesce(p_aviso_id::text, '?');
+  end if;
+  -- Técnico: solo un aviso que ve (como la política tecnico_lee de avisos: con trabajo suyo o sin asignar).
+  if v_quien.rol = 'tecnico' and not exists (
+       select 1 from public.trabajos t
+        where t.id = v_aviso.trabajo_id and (t.tecnico_id = v_quien.autor or t.tecnico_id is null)) then
+    raise exception 'El aviso % no es tuyo', v_aviso.id;
   end if;
   if v_aviso.estado <> 'ABIERTO' then
     raise exception 'El aviso % está cerrado', v_aviso.id;
@@ -452,7 +478,7 @@ begin
   v_id := public.fn_expediente_insertar(v_aviso.centro_id, v_aviso.id,
                                         coalesce(nullif(btrim(coalesce(p_sintoma, '')), ''), v_aviso.descripcion),
                                         p_urgencia, 'PENDIENTE_VALORAR', null, p_reclamacion_trabajo_id, p_equipos,
-                                        v_quien.autor);
+                                        v_quien.autor, v_quien.rol);
   if v_aviso.trabajo_id is not null then
     select * into v_exp from public.expedientes_sat e where e.id = v_id for update;
     perform public.fn_expediente_enlazar_interno(v_exp, v_aviso.trabajo_id);
@@ -465,7 +491,7 @@ begin
   return v_id;
 end $$;
 comment on function public.fn_expediente_desde_aviso(uuid, bigint, text, text, bigint, jsonb, uuid, text) is
-  'Crea el expediente SAT de un aviso abierto (oficina y administración). Enlaza el trabajo que el aviso ya abrió.';
+  'Crea el expediente SAT de un aviso abierto (oficina, administración y técnico si ve el aviso). Enlaza el trabajo que el aviso ya abrió.';
 revoke all on function public.fn_expediente_desde_aviso(uuid, bigint, text, text, bigint, jsonb, uuid, text) from public, anon;
 grant execute on function public.fn_expediente_desde_aviso(uuid, bigint, text, text, bigint, jsonb, uuid, text) to authenticated;
 
@@ -491,7 +517,7 @@ begin
   if v_prev is not null then
     return v_prev::bigint;
   end if;
-  select * into v_quien from public.fn_expediente_quien(p_autor);
+  select * into v_quien from public.fn_expediente_quien(p_autor, false);
   v_exp := public.fn_expediente_vivo(p_expediente_id);
   if p_quien_paga is null or p_urgencia is null then
     raise exception 'Faltan «quién paga» o la urgencia';
@@ -532,7 +558,7 @@ begin
   if v_prev is not null then
     return v_prev::bigint;
   end if;
-  select * into v_quien from public.fn_expediente_quien(p_autor);
+  select * into v_quien from public.fn_expediente_quien(p_autor, false);
   select * into v_exp from public.expedientes_sat e where e.id = p_expediente_id for update;
   if not found then
     raise exception 'El expediente % no existe', coalesce(p_expediente_id::text, '?');
@@ -619,7 +645,7 @@ begin
   if v_prev is not null then
     return v_prev::bigint;
   end if;
-  select * into v_quien from public.fn_expediente_quien(p_autor);
+  select * into v_quien from public.fn_expediente_quien(p_autor, false);
   v_exp := public.fn_expediente_vivo(p_expediente_id);
   perform public.fn_expediente_enlazar_interno(v_exp, p_trabajo_id);
   perform public.fn_evento_registrar(p_clave, 'expediente_enlazar_trabajo', 'trabajos', p_trabajo_id::text,
@@ -650,7 +676,7 @@ begin
   if v_prev is not null then
     return v_prev::bigint;
   end if;
-  select * into v_quien from public.fn_expediente_quien(p_autor);
+  select * into v_quien from public.fn_expediente_quien(p_autor, false);
   if v_motivo is null then
     raise exception 'Para desenlazar un trabajo hay que escribir el motivo';
   end if;
@@ -679,7 +705,7 @@ revoke all on function public.fn_expediente_desenlazar_trabajo(uuid, bigint, tex
 grant execute on function public.fn_expediente_desenlazar_trabajo(uuid, bigint, text, uuid, text) to authenticated;
 
 -- ---------------------------------------------------------------------------
--- 11. Equipos: añadir y quitar (anular con motivo)
+-- 11. Equipos: añadir (también el técnico, en un expediente que abrió él) y quitar (anular con motivo; solo oficina)
 -- ---------------------------------------------------------------------------
 create function public.fn_expediente_equipo_anadir(
   p_clave uuid, p_expediente_id bigint, p_equipo_id bigint default null, p_descripcion text default null,
@@ -701,8 +727,13 @@ begin
   if v_prev is not null then
     return v_prev::bigint;
   end if;
-  select * into v_quien from public.fn_expediente_quien(p_autor);
+  select * into v_quien from public.fn_expediente_quien(p_autor, true);
   v_exp := public.fn_expediente_vivo(p_expediente_id);
+  -- Técnico: solo en un expediente que abrió él y mientras siga ABIERTO o EN_CURSO.
+  if v_quien.rol = 'tecnico'
+     and (v_exp.creado_por is distinct from v_quien.autor or v_exp.estado not in ('ABIERTO', 'EN_CURSO')) then
+    raise exception 'El técnico solo añade equipos a un expediente que abrió él y que sigue abierto o en curso';
+  end if;
   v_id := public.fn_expediente_equipo_insertar(v_exp,
             jsonb_build_object('equipo_id', p_equipo_id, 'descripcion', p_descripcion, 'cantidad', p_cantidad), v_quien.autor);
   perform public.fn_evento_registrar(p_clave, 'expediente_equipo_anadir', 'expediente_equipos', v_id::text,
@@ -733,7 +764,7 @@ begin
   if v_prev is not null then
     return v_prev::bigint;
   end if;
-  select * into v_quien from public.fn_expediente_quien(p_autor);
+  select * into v_quien from public.fn_expediente_quien(p_autor, false);
   if v_motivo is null then
     raise exception 'Para quitar un equipo del expediente hay que escribir el motivo';
   end if;

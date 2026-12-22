@@ -4,7 +4,7 @@
 -- Decisión 5 (22/12): solo se traslada de una reparación a un mantenimiento (MTO o MTP) o de un mantenimiento a una reparación.
 begin;
 create extension if not exists pgtap with schema extensions;
-select plan(92);
+select plan(95);
 
 insert into auth.users (id) values ('00000000-0000-0000-0000-0000000098a1'), ('00000000-0000-0000-0000-0000000098a2'),
   ('00000000-0000-0000-0000-0000000098a3'), ('00000000-0000-0000-0000-0000000098a4');
@@ -17,7 +17,7 @@ insert into public.clientes (codigo_erp, nombre) values ('9001', 'Cliente fictic
 insert into public.centros (cliente_id, numero, nombre) select id, n, 'Centro ficticio ' || n from public.clientes, (values ('98'), ('99')) x(n)
   where codigo_erp = '9001';
 insert into public.equipos (centro_id, modelo, numero_serie)
-  select c.id, 'Modelo ficticio 98', 'TR-98-' || n from public.centros c, generate_series(1, 26) n where c.numero = '98';
+  select c.id, 'Modelo ficticio 98', 'TR-98-' || n from public.centros c, generate_series(1, 30) n where c.numero = '98';
 insert into public.equipos (centro_id, modelo, numero_serie)
   select c.id, 'Modelo ficticio 98', 'TR-99-1' from public.centros c where c.numero = '99';
 
@@ -398,6 +398,36 @@ select is(pg_temp.intentar($$ select public.fn_trabajo_trasladar(pg_temp.c(126),
 insert into k values ('inc28', pg_temp.abrir(127, 'INC', array[pg_temp.eq(26)]));
 select lives_ok($$ select pg_temp.abrir(128, 'REP', array[pg_temp.eq(26)], pg_temp.v('inc28')) $$,
   '76. INC → REP enlazada con el equipo en el cliente: se admite (no hay traslado)');
+
+-- 9. Ficheros de pedidos ya generados: el traslado y la baja sin reparar avisan (P1 de Codex sobre 280285b) ------------
+-- (los ficheros se montan a mano con una hora antes, ficticios: dentro de la transacción now() no avanza)
+insert into k values ('rep30', pg_temp.abrir(130, 'REP', array[pg_temp.eq(27)]));
+select pg_temp.recibir(131, (pg_temp.f(pg_temp.v('rep30'), pg_temp.eq(27))).id);
+insert into k values ('mtp31', pg_temp.abrir(132, 'MTP', array[pg_temp.eq(28)]));
+select pg_temp.recibir(133, (pg_temp.f(pg_temp.v('mtp31'), pg_temp.eq(28))).id);
+insert into k values ('rep31', pg_temp.abrir(134, 'REP', array[pg_temp.eq(29)]));
+insert into k values ('rep32', pg_temp.abrir(135, 'REP', array[pg_temp.eq(30)]));
+select pg_temp.recibir(136, (pg_temp.f(pg_temp.v('rep32'), pg_temp.eq(30))).id);
+reset role;
+insert into public.pedidos_ficheros (nombre_fichero, trabajo_ids, generado_en) values
+  ('PEDIDOS_FICTICIO_9001_A.TXT', array[pg_temp.v('rep30')], now() - interval '1 hour'),
+  ('PEDIDOS_FICTICIO_9001_B.TXT', array[pg_temp.v('mtp31'), pg_temp.v('rep31')], now() - interval '1 hour'),
+  ('PEDIDOS_FICTICIO_9001_C.TXT', array[pg_temp.v('rep32')], now() - interval '1 hour');
+select pg_temp.como('a1');
+set local role authenticated;
+insert into k values ('mtp30', pg_temp.abrir(137, 'MTP', array[pg_temp.eq(27)], pg_temp.v('rep30')));
+select is((select array_agg(format('%s/%s/%s', trabajo_id, cambio, accion)) from public.v_pedidos_afectados where nombre_fichero = 'PEDIDOS_FICTICIO_9001_A.TXT'),
+  array[format('%s/TRASLADO DE EQUIPOS/REGENERAR', pg_temp.v('rep30'))],
+  '77. abrir con traslado: el fichero ya generado con la REP de origen pide regenerarse');
+select public.fn_trabajo_trasladar(pg_temp.c(138), pg_temp.v('mtp31'), pg_temp.v('rep31'), array[pg_temp.eq(28)]);
+select is((select array_agg(trabajo_id order by trabajo_id) from public.v_pedidos_afectados
+            where nombre_fichero = 'PEDIDOS_FICTICIO_9001_B.TXT' and cambio = 'TRASLADO DE EQUIPOS'),
+  array[least(pg_temp.v('mtp31'), pg_temp.v('rep31')), greatest(pg_temp.v('mtp31'), pg_temp.v('rep31'))],
+  '78. fn_trabajo_trasladar: avisa por el origen y por el destino');
+select public.fn_equipo_baja(pg_temp.c(139), pg_temp.eq(30), 'RECICLAJE', 'El cliente acepta el reciclaje (ficticio)');
+select is((select array_agg(format('%s/%s', trabajo_id, cambio)) from public.v_pedidos_afectados where nombre_fichero = 'PEDIDOS_FICTICIO_9001_C.TXT'),
+  array[format('%s/BAJA SIN REPARAR', pg_temp.v('rep32'))],
+  '79. la baja en el taller sin reparar también avisa del fichero de la REP');
 
 -- 7. Esquema y permisos --------------------------------------------------------------------------------------------------
 reset role;

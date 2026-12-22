@@ -53,6 +53,11 @@
 --     trabajos destino; si no, el evento dice BAJA_SIN_REPARAR.
 --   · fn_trabajo_registrar_resultado: rechaza registrar resultado en esos trabajos (no hay servicio falso).
 --   · fn_pedidos_contenido: esos trabajos no llevan pedido.
+--   · v_pedidos_afectados (P1 de Codex sobre 280285b): un traslado (en el origen y, con fn_trabajo_trasladar, en el destino)
+--     y una baja en el taller sin reparar avisan, como un ajuste de alcance, de los ficheros de pedidos ya generados con ese
+--     trabajo («TRASLADO DE EQUIPOS» y «BAJA SIN REPARAR»: regenerar o revisar en el ERP). Mismas columnas.
+--   · La guarda lee el equipo con FOR SHARE antes de rechazar lo que llega sobre un equipo reciclado: se serializa con
+--     fn_equipo_baja (P1 de Codex sobre 280285b: terminar y reciclar a la vez).
 --   · fn_equipo_baja_bloqueos (#576): una fila TRASLADADO no bloquea la baja (la del destino sí).
 --   · fn_equipo_baja_en_taller (interna), fn_equipo_baja y fn_equipo_baja_comprobar (#576): decisión 4. La comprobación
 --     separa lo que está en el taller sin reparar («taller_sin_reparar») de los bloqueos, así que la pantalla de #576 no lo
@@ -121,6 +126,7 @@ declare
   v_x     record;
   v_dest  bigint;
   v_ve    boolean;
+  v_eq    public.equipos;
 begin
   -- a) Lo trasladado no cambia: la operación va al trabajo destino.
   if tg_op = 'UPDATE' and old.situacion = 'TRASLADADO' then
@@ -143,12 +149,17 @@ begin
           new.entregado_en, new.recibido_en)
          is distinct from
          (old.situacion, old.anulado, old.equipo_id, old.trabajo_id, old.cantidad, old.trasladado_a, old.terminado_en,
-          old.entregado_en, old.recibido_en)
-     and exists (select 1 from public.equipos e join public.trabajos w on w.id = old.trabajo_id
-                  where e.id = old.equipo_id and not e.activo and e.baja_motivo is not distinct from 'RECICLAJE'
-                    and w.estado = 'ABIERTO' and w.tipo <> 'DES'
-                    and public.fn_te_custodia(old.situacion, w.donde_se_hace, old.recibido_en)) then
-    raise exception 'El equipo se dio de baja en el taller sin reparar (reciclaje): en este trabajo ya no se anota nada más';
+          old.entregado_en, old.recibido_en) then
+    -- P1 de Codex sobre 280285b: se lee el equipo con FOR SHARE, que choca con el FOR UPDATE de fn_equipo_baja. Si la baja va
+    -- primero, esto espera y ve el equipo ya de baja (rechazo); si esto va primero, la baja espera a que se confirme y su
+    -- comprobación ve la fila ya terminada (trabajo pendiente: bloquea). Nunca quedan las dos (TERMINADO y reciclado).
+    select * into v_eq from public.equipos e where e.id = old.equipo_id for share;
+    if not v_eq.activo and v_eq.baja_motivo is not distinct from 'RECICLAJE'
+       and exists (select 1 from public.trabajos w
+                    where w.id = old.trabajo_id and w.estado = 'ABIERTO' and w.tipo <> 'DES'
+                      and public.fn_te_custodia(old.situacion, w.donde_se_hace, old.recibido_en)) then
+      raise exception 'El equipo se dio de baja en el taller sin reparar (reciclaje): en este trabajo ya no se anota nada más';
+    end if;
   end if;
 
   -- b) Equipo bajo custodia de otro trabajo abierto.
@@ -1225,3 +1236,85 @@ begin
                                             where (t ->> 'trabajo_id')::bigint = b.trabajo_id)), '[]'),
     'taller_sin_reparar', public.fn_equipo_baja_en_taller(e.id));
 end $function$;
+
+-- ---------------------------------------------------------------------------
+-- 13. v_pedidos_afectados: los traslados y las bajas sin reparar también avisan de los ficheros de pedidos ya generados
+--     (P1 de Codex sobre 280285b). Definición de main (20261202140000) + lo marcado «2A»; mismas columnas.
+-- ---------------------------------------------------------------------------
+create or replace view public.v_pedidos_afectados
+with (security_invoker = true) as
+with cambios as (
+  -- Rectificaciones (con su momento)
+  select (e.datos ->> 'trabajo_id')::bigint as trabajo_id,
+         'RECTIFICACION'::text as cambio,
+         e.registrado_en as cambiado_en,
+         e.autor,
+         e.datos ->> 'motivo' as motivo
+  from public.eventos e
+  where e.tipo = 'rectificar' and e.datos ? 'trabajo_id' and e.datos ->> 'trabajo_id' is not null
+  union all
+  -- Ajustes de alcance
+  select e.registro_id::bigint, 'AJUSTE DE ALCANCE', e.registrado_en, e.autor, e.datos ->> 'motivo'
+  from public.eventos e
+  where e.tipo = 'trabajo_alcance_ajustar'
+  union all
+  -- Trabajo anulado, con su momento (sin momento: anulado antes de existir anulado_en, cuenta siempre)
+  select t.id, 'TRABAJO ANULADO', t.anulado_en, null::uuid, null::text
+  from public.trabajos t
+  where t.estado = 'ANULADO'
+  union all
+  -- 2A: el trabajo de origen de un traslado (fn_trabajo_trasladar o apertura con traslado) pierde lo trasladado
+  select (e.datos ->> 'trabajo_origen_id')::bigint, 'TRASLADO DE EQUIPOS', e.registrado_en, e.autor,
+         format('Equipos trasladados de T-%s a T-%s', lpad(e.datos ->> 'trabajo_origen_id', 5, '0'), lpad(e.registro_id, 5, '0'))
+  from public.eventos e
+  where e.tipo in ('trabajo_trasladar', 'trabajo_abrir') and e.datos ? 'trasladados' and e.datos ->> 'trabajo_origen_id' is not null
+  union all
+  -- 2A: el destino que ya existía (fn_trabajo_trasladar) gana lo trasladado (al abrir con traslado, el destino es nuevo)
+  select e.registro_id::bigint, 'TRASLADO DE EQUIPOS', e.registrado_en, e.autor,
+         format('Equipos trasladados de T-%s a T-%s', lpad(e.datos ->> 'trabajo_origen_id', 5, '0'), lpad(e.registro_id, 5, '0'))
+  from public.eventos e
+  where e.tipo = 'trabajo_trasladar'
+  union all
+  -- 2A (decisión 4): baja en el taller sin reparar (el trabajo deja de reparar ese equipo)
+  select (b ->> 'trabajo_id')::bigint, 'BAJA SIN REPARAR', e.registrado_en, e.autor, e.datos ->> 'motivo_nombre'
+  from public.eventos e
+  cross join lateral jsonb_array_elements(case when jsonb_typeof(e.datos -> 'taller_sin_reparar') = 'array'
+                                              then e.datos -> 'taller_sin_reparar' else '[]'::jsonb end) b
+  where e.tipo = 'equipo_baja'
+)
+select
+  f.id                    as fichero_id,
+  f.nombre_fichero,
+  f.estado                as estado_fichero,
+  f.generado_en,
+  f.importado_en,
+  c.trabajo_id,
+  t.plan_id,
+  c.cambio,
+  c.cambiado_en,
+  c.autor,
+  c.motivo,
+  case
+    when f.estado = 'GENERADO' and c.cambio = 'TRABAJO ANULADO' then 'RETIRAR Y REGENERAR SIN ESE TRABAJO'
+    when f.estado = 'GENERADO' then 'REGENERAR'
+    else 'REVISAR EN EL ERP'
+  end as accion
+from public.pedidos_ficheros f
+cross join lateral unnest(f.trabajo_ids) as ft(trabajo_id)
+join cambios c on c.trabajo_id = ft.trabajo_id
+join public.trabajos t on t.id = c.trabajo_id
+where f.estado <> 'ANULADO'
+  and (c.cambiado_en is null or c.cambiado_en > f.generado_en)
+  -- Pendiente de importar y ya regenerado: hay un fichero posterior al cambio con ese trabajo.
+  -- (No vale para un fichero ya importado: el pedido sigue en el ERP hasta que se revise allí.)
+  and not (f.estado = 'GENERADO' and c.cambio <> 'TRABAJO ANULADO' and exists (
+    select 1 from public.pedidos_ficheros f2
+    where f2.id <> f.id and f2.estado <> 'ANULADO'
+      and c.trabajo_id = any (f2.trabajo_ids)
+      and f2.generado_en > f.generado_en
+      and (c.cambiado_en is null or f2.generado_en > c.cambiado_en)))
+  -- Importado y revisado en el ERP después del cambio
+  and not (f.estado = 'IMPORTADO_LIDER' and exists (
+    select 1 from public.eventos r
+    where r.tipo = 'pedidos_confirmar_revision' and r.registro_id = f.id::text
+      and (c.cambiado_en is null or r.registrado_en >= c.cambiado_en)));

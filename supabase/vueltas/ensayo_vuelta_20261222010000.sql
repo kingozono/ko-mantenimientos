@@ -51,6 +51,7 @@ end $$;
 do $$ begin
   assert not exists (select 1 from pg_proc where proname in ('fn_trabajo_trasladar', 'fn_trabajo_traslado_fila', 'fn_trabajo_equipos_guarda_custodia', 'fn_te_custodia')), 'funciones fuera';
   assert not exists (select 1 from pg_trigger where tgname = 'trabajo_equipos_guarda_custodia'), 'disparador fuera';
+  assert pg_get_viewdef('public.v_pedidos_afectados'::regclass) not like '%TRASLADO DE EQUIPOS%', 'v_pedidos_afectados como en main';
   -- Los datos del traslado se conservan.
   assert (select situacion from public.trabajo_equipos te where te.trabajo_id = (select v from t where n = 'rep100')) = 'TRASLADADO', 'origen TRASLADADO conservado';
   assert (select trasladado_a from public.trabajo_equipos te where te.trabajo_id = (select v from t where n = 'rep100')) is not null, 'enlace conservado';

@@ -30,8 +30,12 @@ do $$ begin
     raise exception 'ENSAYO FALLA: quedan tablas'; end if;
   if exists (select 1 from information_schema.columns where table_schema = 'public' and table_name = 'trabajos' and column_name = 'expediente_id') then
     raise exception 'ENSAYO FALLA: queda trabajos.expediente_id'; end if;
-  if exists (select 1 from pg_proc where proname like 'fn_expediente%' or proname = 'fn_trabajos_expediente_guarda') then
+  if exists (select 1 from pg_proc where proname like 'fn_expediente%'
+             or proname in ('fn_trabajos_expediente_guarda', 'fn_trabajos_expediente_cerrado')) then
     raise exception 'ENSAYO FALLA: quedan funciones'; end if;
+  if exists (select 1 from pg_trigger where tgrelid = 'public.trabajos'::regclass
+             and tgname in ('trabajos_expediente_guarda', 'trabajos_expediente_cerrado')) then
+    raise exception 'ENSAYO FALLA: quedan disparadores en trabajos'; end if;
   raise notice 'ENSAYO OK: la vuelta se niega con datos y, sin ellos, quita todo lo añadido';
 end $$;
 rollback;

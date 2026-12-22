@@ -14,6 +14,10 @@
 --   3. `trabajos.expediente_id` (opcional). Solo se cambia con las funciones de esta migración: el disparador
 --      `trabajos_expediente_guarda` rechaza cambiarlo por escritura directa (la oficina conserva su política
 --      «oficina_cambia» sobre `trabajos` para todo lo demás) y vigila que un trabajo enlazado no cambie de centro.
+--      El disparador diferido `trabajos_expediente_cerrado` impide que un expediente CERRADO quede con un trabajo
+--      ABIERTO, venga de donde venga la reapertura (escritura directa de la oficina o cualquier función): primero
+--      Administración reabre el expediente. Se comprueba al confirmar la transacción, así que la reapertura
+--      momentánea de fn_conflicto_resolver (reabre, aplica la anotación y vuelve a cerrar) sigue funcionando.
 --   4. Funciones de negocio (patrón de siempre: clave de operación con `fn_dato_reintento`, `fn_autor_rol`, evento con
 --      `fn_evento_registrar`, security definer, search_path vacío, revoke a public/anon y grant a authenticated):
 --        fn_expediente_crear, fn_expediente_desde_aviso, fn_expediente_clasificar, fn_expediente_estado,
@@ -40,6 +44,9 @@
 --   · CERRADO exige venir de RESUELTO, «quién paga» decidido (no PENDIENTE_VALORAR) y ningún trabajo enlazado ABIERTO.
 --   · ANULADO exige motivo y que no quede ningún trabajo enlazado (se desenlazan antes, con motivo).
 --   · CERRADO y ANULADO no admiten cambios (clasificar, equipos, enlaces) hasta reabrir; ANULADO es definitivo.
+--   · Un trabajo enlazado a un expediente CERRADO no vuelve a ABIERTO hasta que Administración reabra el expediente.
+-- Técnico: en lo que no es suyo recibe siempre la misma negativa («No puedes modificar este expediente»), exista o no
+-- el expediente y esté como esté: la autorización se comprueba antes que el estado y no revela nada de lo ajeno.
 -- Quién paga: PENDIENTE_VALORAR (por defecto) · FACTURABLE · CONTRATO_SAT · GARANTIA · CORTESIA.
 -- Causa (opcional): DESGASTE · DANO_MAL_USO · INTERVENCION_ANTERIOR · FABRICACION · INDETERMINADA.
 -- Urgencia: URGENTE · ALTA · NORMAL (los mismos tres niveles que #540; cuando la urgencia de los trabajos esté en main,
@@ -163,6 +170,39 @@ revoke all on function public.fn_trabajos_expediente_guarda() from public, anon,
 create trigger trabajos_expediente_guarda before insert or update of expediente_id, centro_id on public.trabajos
   for each row execute function public.fn_trabajos_expediente_guarda();
 
+-- Un expediente CERRADO no queda con trabajos ABIERTOS. Cualquier camino que pase un trabajo enlazado a ABIERTO
+-- (escritura directa de la oficina con «oficina_cambia», una futura reapertura D15 o cualquier función) se rechaza si
+-- su expediente está CERRADO: antes, Administración reabre el expediente (fn_expediente_estado → EN_CURSO).
+-- Diferido hasta el final de la transacción: mira el estado FINAL del trabajo, de modo que una reapertura momentánea
+-- dentro de una misma operación que vuelve a cerrarlo (fn_conflicto_resolver) no se rechaza. Bloquea el expediente
+-- en modo compartido para no cruzarse con un cierre simultáneo (fn_expediente_estado lo bloquea FOR UPDATE).
+create function public.fn_trabajos_expediente_cerrado()
+returns trigger
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  v_t    public.trabajos;
+  v_exp  public.expedientes_sat;
+begin
+  select * into v_t from public.trabajos t where t.id = new.id;
+  if not found or v_t.estado <> 'ABIERTO' or v_t.expediente_id is null then
+    return null;
+  end if;
+  select * into v_exp from public.expedientes_sat e where e.id = v_t.expediente_id for share;
+  if v_exp.estado = 'CERRADO' then
+    raise exception 'El trabajo T-% está en el expediente %, que está cerrado: pide a Administración que reabra antes el expediente',
+      lpad(v_t.id::text, 5, '0'), v_exp.codigo;
+  end if;
+  return null;
+end $$;
+revoke all on function public.fn_trabajos_expediente_cerrado() from public, anon, authenticated;
+create constraint trigger trabajos_expediente_cerrado after update of estado on public.trabajos
+  deferrable initially deferred
+  for each row when (new.estado = 'ABIERTO' and new.expediente_id is not null)
+  execute function public.fn_trabajos_expediente_cerrado();
+
 -- ---------------------------------------------------------------------------
 -- 4. Permisos de lectura (RLS) y sin escritura directa
 -- ---------------------------------------------------------------------------
@@ -239,6 +279,28 @@ begin
   return v;
 end $$;
 revoke all on function public.fn_expediente_vivo(bigint) from public, anon, authenticated;
+
+-- Técnico: bloquea un expediente que abrió él y sigue ABIERTO o EN_CURSO. La autorización va en la misma consulta que
+-- el estado: si no es suyo, está cerrado, anulado o resuelto, o no existe, la respuesta es siempre la misma y no
+-- revela nada de un expediente ajeno.
+create function public.fn_expediente_del_tecnico(p_expediente_id bigint, p_autor uuid)
+returns public.expedientes_sat
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  v public.expedientes_sat;
+begin
+  select * into v from public.expedientes_sat e
+   where e.id = p_expediente_id and e.creado_por = p_autor and e.estado in ('ABIERTO', 'EN_CURSO')
+     for update;
+  if not found or p_autor is null then
+    raise exception 'No puedes modificar este expediente';
+  end if;
+  return v;
+end $$;
+revoke all on function public.fn_expediente_del_tecnico(bigint, uuid) from public, anon, authenticated;
 
 -- Añade una fila de equipo ({"equipo_id": n} o {"descripcion": "...", "cantidad": n}) al expediente ya bloqueado.
 create function public.fn_expediente_equipo_insertar(p_expediente public.expedientes_sat, p_fila jsonb, p_autor uuid)
@@ -324,11 +386,12 @@ begin
   end if;
   if p_reclamacion_trabajo_id is not null then
     select * into v_rec from public.trabajos t where t.id = p_reclamacion_trabajo_id;
+    -- Técnico: misma negativa si el trabajo no existe o no lo ve (ni suyo ni sin asignar): no revela trabajos ajenos.
+    if p_rol = 'tecnico' and (not found or (v_rec.tecnico_id is not null and v_rec.tecnico_id <> p_autor)) then
+      raise exception 'No puedes reclamar ese trabajo';
+    end if;
     if not found then
       raise exception 'El trabajo reclamado % no existe', p_reclamacion_trabajo_id;
-    end if;
-    if p_rol = 'tecnico' and v_rec.tecnico_id is not null and v_rec.tecnico_id <> p_autor then
-      raise exception 'El trabajo reclamado T-% no es tuyo', lpad(v_rec.id::text, 5, '0');
     end if;
     if v_rec.estado = 'ANULADO' then
       raise exception 'El trabajo reclamado T-% está anulado', lpad(v_rec.id::text, 5, '0');
@@ -461,14 +524,15 @@ begin
   end if;
   select * into v_quien from public.fn_expediente_quien(p_autor, true);
   select * into v_aviso from public.avisos a where a.id = p_aviso_id for update;
+  -- Técnico: solo un aviso que ve (como la política tecnico_lee de avisos: con trabajo suyo o sin asignar). Si no
+  -- existe o no lo ve, la misma negativa: no revela avisos ajenos. Se comprueba antes que su estado.
+  if v_quien.rol = 'tecnico' and (not found or not exists (
+       select 1 from public.trabajos t
+        where t.id = v_aviso.trabajo_id and (t.tecnico_id = v_quien.autor or t.tecnico_id is null))) then
+    raise exception 'No puedes crear un expediente desde este aviso';
+  end if;
   if not found then
     raise exception 'El aviso % no existe', coalesce(p_aviso_id::text, '?');
-  end if;
-  -- Técnico: solo un aviso que ve (como la política tecnico_lee de avisos: con trabajo suyo o sin asignar).
-  if v_quien.rol = 'tecnico' and not exists (
-       select 1 from public.trabajos t
-        where t.id = v_aviso.trabajo_id and (t.tecnico_id = v_quien.autor or t.tecnico_id is null)) then
-    raise exception 'El aviso % no es tuyo', v_aviso.id;
   end if;
   if v_aviso.estado <> 'ABIERTO' then
     raise exception 'El aviso % está cerrado', v_aviso.id;
@@ -558,10 +622,11 @@ begin
     return v_prev::bigint;
   end if;
   select * into v_quien from public.fn_expediente_quien(p_autor, true);
-  v_exp := public.fn_expediente_vivo(p_expediente_id);
-  if v_quien.rol = 'tecnico'
-     and (v_exp.creado_por is distinct from v_quien.autor or v_exp.estado not in ('ABIERTO', 'EN_CURSO')) then
-    raise exception 'El técnico solo anota la causa en un expediente que abrió él y que sigue abierto o en curso';
+  -- Técnico: autorización antes que el estado, con negativa única (fn_expediente_del_tecnico).
+  if v_quien.rol = 'tecnico' then
+    v_exp := public.fn_expediente_del_tecnico(p_expediente_id, v_quien.autor);
+  else
+    v_exp := public.fn_expediente_vivo(p_expediente_id);
   end if;
   update public.expedientes_sat set causa = p_causa where id = v_exp.id;
   perform public.fn_evento_registrar(p_clave, 'expediente_causa', 'expedientes_sat', v_exp.id::text,
@@ -767,11 +832,12 @@ begin
     return v_prev::bigint;
   end if;
   select * into v_quien from public.fn_expediente_quien(p_autor, true);
-  v_exp := public.fn_expediente_vivo(p_expediente_id);
-  -- Técnico: solo en un expediente que abrió él y mientras siga ABIERTO o EN_CURSO.
-  if v_quien.rol = 'tecnico'
-     and (v_exp.creado_por is distinct from v_quien.autor or v_exp.estado not in ('ABIERTO', 'EN_CURSO')) then
-    raise exception 'El técnico solo añade equipos a un expediente que abrió él y que sigue abierto o en curso';
+  -- Técnico: solo en un expediente que abrió él y mientras siga ABIERTO o EN_CURSO. Autorización antes que el estado,
+  -- con negativa única (fn_expediente_del_tecnico): no revela si existe ni cómo está un expediente ajeno.
+  if v_quien.rol = 'tecnico' then
+    v_exp := public.fn_expediente_del_tecnico(p_expediente_id, v_quien.autor);
+  else
+    v_exp := public.fn_expediente_vivo(p_expediente_id);
   end if;
   v_id := public.fn_expediente_equipo_insertar(v_exp,
             jsonb_build_object('equipo_id', p_equipo_id, 'descripcion', p_descripcion, 'cantidad', p_cantidad), v_quien.autor);

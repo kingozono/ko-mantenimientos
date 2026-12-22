@@ -25,9 +25,12 @@ drop function public.fn_expediente_crear(uuid, bigint, text, text, text, text, b
 drop function public.fn_expediente_enlazar_interno(public.expedientes_sat, bigint);
 drop function public.fn_expediente_insertar(bigint, bigint, text, text, text, text, bigint, jsonb, uuid, text);
 drop function public.fn_expediente_equipo_insertar(public.expedientes_sat, jsonb, uuid);
+drop function public.fn_expediente_del_tecnico(bigint, uuid);
 drop function public.fn_expediente_vivo(bigint);
 drop function public.fn_expediente_quien(uuid, boolean);
 
+drop trigger trabajos_expediente_cerrado on public.trabajos;
+drop function public.fn_trabajos_expediente_cerrado();
 drop trigger trabajos_expediente_guarda on public.trabajos;
 drop function public.fn_trabajos_expediente_guarda();
 alter table public.trabajos drop column expediente_id;

@@ -1,9 +1,10 @@
 -- Expediente SAT · fase 1 (22/12/2026): esquema, permisos por rol, creación (también desde un aviso), reintento,
 -- equipos, enlace de trabajos con su guarda, estados y lectura del técnico. Técnico: crea sin quién paga ni urgencia, anota la
--- causa y añade equipos en los suyos (decisiones del 22/12/2026). Anular: oficina y administración, con motivo. Solo datos ficticios (cliente 9001).
+-- causa y añade equipos en los suyos (decisiones del 22/12/2026). Anular: oficina y administración, con motivo.
+-- Negativa única del técnico en lo ajeno (87-94) y ningún trabajo abierto en un expediente cerrado (95-100). Solo datos ficticios (cliente 9001).
 begin;
 create extension if not exists pgtap with schema extensions;
-select plan(87);
+select plan(101);
 
 insert into auth.users (id) values ('00000000-0000-0000-0000-0000000100a1'), ('00000000-0000-0000-0000-0000000100a2'),
   ('00000000-0000-0000-0000-0000000100a3'), ('00000000-0000-0000-0000-0000000100a4');
@@ -289,7 +290,7 @@ select is(pg_temp.intentar(format('insert into k select %L, public.fn_expediente
   '00000000-0000-0000-0000-000000100b83', pg_temp.xid('x4'), 'Bloque ficticio del técnico')),
   'ok', '69. el técnico añade equipos a su propio expediente');
 select is(pg_temp.intentar(format('select public.fn_expediente_equipo_anadir(%L, %s, %s)', '00000000-0000-0000-0000-000000100b84', pg_temp.xid('x2'), pg_temp.eq('EXP-10-3'))),
-  'El técnico solo añade equipos a un expediente que abrió él y que sigue abierto o en curso', '70. pero no a uno que abrió la oficina');
+  'No puedes modificar este expediente', '70. pero no a uno que abrió la oficina');
 select is(pg_temp.intentar(format('select public.fn_expediente_equipo_quitar(%L, %s, %L)', '00000000-0000-0000-0000-000000100b85', pg_temp.xid('f2'), 'Motivo ficticio'))
        || '|' || pg_temp.intentar(format('select public.fn_expediente_estado(%L, %s, %L, %L)', '00000000-0000-0000-0000-000000100b86', pg_temp.xid('x4'), 'ANULADO', 'Motivo ficticio'))
        || '|' || pg_temp.intentar(format('select public.fn_expediente_clasificar(%L, %s, %L, null, %L)', '00000000-0000-0000-0000-000000100b87', pg_temp.xid('x4'), 'FACTURABLE', 'NORMAL'))
@@ -297,7 +298,7 @@ select is(pg_temp.intentar(format('select public.fn_expediente_equipo_quitar(%L,
   'Solo oficina y administración gestionan expedientes SAT|Solo oficina y administración gestionan expedientes SAT|Solo oficina y administración gestionan expedientes SAT|Solo oficina y administración gestionan expedientes SAT',
   '71. ni en el suyo quita equipos, anula, clasifica ni enlaza trabajos');
 select is(pg_temp.intentar(format('select public.fn_expediente_desde_aviso(%L, %s)', '00000000-0000-0000-0000-000000100b89', pg_temp.av('Aviso ficticio C'))),
-  format('El aviso %s no es tuyo', pg_temp.av('Aviso ficticio C')), '72. desde un aviso que no ve (sin trabajo), no');
+  'No puedes crear un expediente desde este aviso', '72. desde un aviso que no ve (sin trabajo), no');
 select is(pg_temp.intentar(format('insert into k select %L, public.fn_expediente_desde_aviso(%L, %s, p_origen => %L)', 'x5',
   '00000000-0000-0000-0000-000000100b90', pg_temp.av('Aviso ficticio D'), 'MOVIL')), 'ok', '73. desde un aviso que ve (trabajo sin asignar), sí');
 reset role;
@@ -308,7 +309,7 @@ set local role authenticated;
 select is((select count(*)::int from public.expedientes_sat where id = pg_temp.xid('x4')), 0, '75. otro técnico no ve el expediente que abrió el primero');
 select is(pg_temp.intentar(format('select public.fn_expediente_crear(%L, %s, %L, p_reclamacion_trabajo_id => %s)', '00000000-0000-0000-0000-000000100b91', pg_temp.ce('10'), 'Síntoma', pg_temp.tr('T1')))
        || '|' || pg_temp.intentar(format('select public.fn_expediente_equipo_anadir(%L, %s, p_descripcion => %L)', '00000000-0000-0000-0000-000000100b92', pg_temp.xid('x4'), 'Bloque')),
-  format('El trabajo reclamado T-%s no es tuyo|El técnico solo añade equipos a un expediente que abrió él y que sigue abierto o en curso', lpad(pg_temp.tr('T1')::text, 5, '0')),
+  'No puedes reclamar ese trabajo|No puedes modificar este expediente',
   '76. otro técnico no reclama un trabajo ajeno ni añade equipos a un expediente que no abrió');
 reset role;
 
@@ -326,11 +327,11 @@ select pg_temp.como('00000000-0000-0000-0000-0000000100a3');
 set local role authenticated;
 select is(pg_temp.intentar(format('select public.fn_expediente_causa(%L, %s, %L)', '00000000-0000-0000-0000-000000100c02', pg_temp.xid('x2'), 'DESGASTE'))
        || '|' || pg_temp.intentar(format('select public.fn_expediente_causa(%L, %s, %L)', '00000000-0000-0000-0000-000000100c03', pg_temp.xid('x4'), 'NO_EXISTE')),
-  'El técnico solo anota la causa en un expediente que abrió él y que sigue abierto o en curso|new row for relation "expedientes_sat" violates check constraint "expedientes_sat_causa_check"',
+  'No puedes modificar este expediente|new row for relation "expedientes_sat" violates check constraint "expedientes_sat_causa_check"',
   '83. no en uno que abrió la oficina, ni una causa que no existe');
 select pg_temp.como('00000000-0000-0000-0000-0000000100a4');
 select is(pg_temp.intentar(format('select public.fn_expediente_causa(%L, %s, %L)', '00000000-0000-0000-0000-000000100c04', pg_temp.xid('x4'), 'DESGASTE')),
-  'El técnico solo anota la causa en un expediente que abrió él y que sigue abierto o en curso', '84. otro técnico tampoco en el del primero');
+  'No puedes modificar este expediente', '84. otro técnico tampoco en el del primero');
 select pg_temp.como('00000000-0000-0000-0000-0000000100a1');
 select is(pg_temp.intentar(format('select public.fn_expediente_causa(%L, %s, %L)', '00000000-0000-0000-0000-000000100c05', pg_temp.xid('x2'), 'INDETERMINADA')),
   'ok', '85. la oficina anota la causa en cualquier expediente vivo');
@@ -348,11 +349,99 @@ select is(((pg_temp.x('x4')).estado, (pg_temp.x('x4')).anulado_por, (pg_temp.x('
   ('ANULADO'::text, '00000000-0000-0000-0000-0000000100a1'::uuid, 'Anulación ficticia de la oficina'::text), '79. ANULADO, con quién y por qué');
 select pg_temp.como('00000000-0000-0000-0000-0000000100a3');
 set local role authenticated;
-select matches(pg_temp.intentar(format('select public.fn_expediente_equipo_anadir(%L, %s, p_descripcion => %L)', '00000000-0000-0000-0000-000000100b95', pg_temp.xid('x4'), 'Bloque')),
-  'no admite cambios', '80. el técnico ya no añade equipos a su expediente anulado');
-select matches(pg_temp.intentar(format('select public.fn_expediente_causa(%L, %s, %L)', '00000000-0000-0000-0000-000000100c06', pg_temp.xid('x4'), 'DESGASTE')),
-  'no admite cambios', '86. ni cambia la causa de un expediente anulado');
+select is(pg_temp.intentar(format('select public.fn_expediente_equipo_anadir(%L, %s, p_descripcion => %L)', '00000000-0000-0000-0000-000000100b95', pg_temp.xid('x4'), 'Bloque')),
+  'No puedes modificar este expediente', '80. el técnico ya no añade equipos a su expediente anulado');
+select is(pg_temp.intentar(format('select public.fn_expediente_causa(%L, %s, %L)', '00000000-0000-0000-0000-000000100c06', pg_temp.xid('x4'), 'DESGASTE')),
+  'No puedes modificar este expediente', '86. ni cambia la causa de un expediente anulado');
 reset role;
+
+-- Expediente cerrado x6: lo abre el técnico a3 en el centro 10; la oficina enlaza T7, lo clasifica, lo resuelve y lo cierra.
+insert into public.trabajos (centro_id, tipo, notas) values (pg_temp.ce('10'), 'REPARACION', 'T7');
+select pg_temp.como('00000000-0000-0000-0000-0000000100a3');
+set local role authenticated;
+select is(pg_temp.intentar(format('insert into k select %L, public.fn_expediente_crear(%L, %s, %L)', 'x6',
+  '00000000-0000-0000-0000-000000100d01', pg_temp.ce('10'), 'Síntoma ficticio seis')), 'ok', '87. el técnico abre otro expediente (x6)');
+reset role;
+select pg_temp.como('00000000-0000-0000-0000-0000000100a1');
+set local role authenticated;
+select is(pg_temp.intentar(format('select public.fn_expediente_enlazar_trabajo(%L, %s, %s)', '00000000-0000-0000-0000-000000100d02', pg_temp.xid('x6'), pg_temp.tr('T7'))),
+  'ok', '88. la oficina le enlaza el trabajo T7');
+reset role;
+update public.trabajos set estado = 'CERRADO', cerrado_en = now() where id = pg_temp.tr('T7');
+select pg_temp.como('00000000-0000-0000-0000-0000000100a1');
+set local role authenticated;
+select is(pg_temp.intentar(format('select public.fn_expediente_clasificar(%L, %s, %L, null, %L)', '00000000-0000-0000-0000-000000100d03', pg_temp.xid('x6'), 'FACTURABLE', 'NORMAL'))
+       || '|' || pg_temp.intentar(format('select public.fn_expediente_estado(%L, %s, %L)', '00000000-0000-0000-0000-000000100d04', pg_temp.xid('x6'), 'RESUELTO'))
+       || '|' || pg_temp.intentar(format('select public.fn_expediente_estado(%L, %s, %L)', '00000000-0000-0000-0000-000000100d05', pg_temp.xid('x6'), 'CERRADO')),
+  'ok|ok|ok', '89. con T7 cerrado, la oficina clasifica, resuelve y cierra x6');
+reset role;
+select is((pg_temp.x('x6')).estado, 'CERRADO', '90. x6 queda CERRADO');
+
+-- P1-1 · Negativa única del técnico: autorización antes que el estado; ajeno abierto, cerrado, anulado o inexistente,
+-- y lo suyo cerrado o anulado, dan el mismo mensaje con causa y con añadir equipo.
+create function pg_temp.negativas(p_ids bigint[], p_base int) returns text language plpgsql as $$
+declare r text := ''; i int := 0; v bigint;
+begin
+  foreach v in array p_ids loop
+    i := i + 1;
+    r := r || pg_temp.intentar(format('select public.fn_expediente_causa(%L, %s, %L)',
+           format('00000000-0000-0000-0000-000000%s', lpad((p_base + i)::text, 6, '0')), v, 'DESGASTE')) || '|'
+           || pg_temp.intentar(format('select public.fn_expediente_equipo_anadir(%L, %s, p_descripcion => %L)',
+           format('00000000-0000-0000-0000-000000%s', lpad((p_base + 50 + i)::text, 6, '0')), v, 'Bloque ficticio')) || '|';
+  end loop;
+  return r;
+end $$;
+grant execute on function pg_temp.negativas(bigint[], int) to authenticated;
+select pg_temp.como('00000000-0000-0000-0000-0000000100a4');
+set local role authenticated;
+select is(pg_temp.negativas(array[pg_temp.xid('x5'), pg_temp.xid('x6'), pg_temp.xid('x4'), 999999999], 200100),
+  repeat('No puedes modificar este expediente|', 8), '91. otro técnico: ajeno EN_CURSO, CERRADO, ANULADO o inexistente, la misma negativa');
+reset role;
+select pg_temp.como('00000000-0000-0000-0000-0000000100a3');
+set local role authenticated;
+select is(pg_temp.negativas(array[pg_temp.xid('x2'), pg_temp.xid('x1'), pg_temp.xid('x6'), pg_temp.xid('x4'), 999999999], 200200),
+  repeat('No puedes modificar este expediente|', 10), '92. el técnico: de la oficina abierto o anulado, suyo cerrado o anulado, o inexistente, la misma negativa');
+select is(pg_temp.intentar(format('select public.fn_expediente_causa(%L, %s, %L)', '00000000-0000-0000-0000-000000200300', pg_temp.xid('x5'), 'INDETERMINADA')),
+  'ok', '93. y en el suyo EN_CURSO sí anota la causa');
+reset role;
+select pg_temp.como('00000000-0000-0000-0000-0000000100a4');
+set local role authenticated;
+select is(pg_temp.intentar(format('select public.fn_expediente_desde_aviso(%L, %s)', '00000000-0000-0000-0000-000000200301', pg_temp.av('Aviso ficticio C')))
+       || '|' || pg_temp.intentar(format('select public.fn_expediente_desde_aviso(%L, %s)', '00000000-0000-0000-0000-000000200302', 999999999))
+       || '|' || pg_temp.intentar(format('select public.fn_expediente_crear(%L, %s, %L, p_reclamacion_trabajo_id => %s)', '00000000-0000-0000-0000-000000200303', pg_temp.ce('10'), 'Síntoma', pg_temp.tr('T1')))
+       || '|' || pg_temp.intentar(format('select public.fn_expediente_crear(%L, %s, %L, p_reclamacion_trabajo_id => %s)', '00000000-0000-0000-0000-000000200304', pg_temp.ce('10'), 'Síntoma', 999999999)),
+  'No puedes crear un expediente desde este aviso|No puedes crear un expediente desde este aviso|No puedes reclamar ese trabajo|No puedes reclamar ese trabajo',
+  '94. avisos y trabajos reclamados: ajeno o inexistente, la misma negativa');
+reset role;
+
+-- P1-2 · Ningún trabajo ABIERTO en un expediente CERRADO, venga de donde venga la reapertura ---------------------------
+select ok((select tgdeferrable and tginitdeferred from pg_trigger
+            where tgrelid = 'public.trabajos'::regclass and tgname = 'trabajos_expediente_cerrado'),
+  '95. el disparador trabajos_expediente_cerrado es diferido (mira el estado final de la transacción)');
+select pg_temp.como('00000000-0000-0000-0000-0000000100a1');
+set local role authenticated;
+select is(pg_temp.intentar(format('update public.trabajos set estado = %L, cerrado_en = null where id = %s; set constraints public.trabajos_expediente_cerrado immediate',
+  'ABIERTO', pg_temp.tr('T7'))),
+  format('El trabajo T-%s está en el expediente %s, que está cerrado: pide a Administración que reabra antes el expediente',
+         lpad(pg_temp.tr('T7')::text, 5, '0'), (pg_temp.x('x6')).codigo),
+  '96. la oficina no reabre directamente un trabajo de un expediente cerrado');
+reset role;
+select is((select estado from public.trabajos where id = pg_temp.tr('T7')), 'CERRADO', '97. y el trabajo sigue CERRADO');
+select pg_temp.como('00000000-0000-0000-0000-0000000100a1');
+set local role authenticated;
+select is(pg_temp.intentar(format('update public.trabajos set estado = %L, cerrado_en = null where id = %s; '
+                                  'update public.trabajos set estado = %L, cerrado_en = now() where id = %s; '
+                                  'set constraints public.trabajos_expediente_cerrado immediate; set constraints public.trabajos_expediente_cerrado deferred',
+  'ABIERTO', pg_temp.tr('T7'), 'CERRADO', pg_temp.tr('T7'))),
+  'ok', '98. reabrir y volver a cerrar en la misma operación (como fn_conflicto_resolver) sí se admite');
+select pg_temp.como('00000000-0000-0000-0000-0000000100a2');
+select is(pg_temp.intentar(format('select public.fn_expediente_estado(%L, %s, %L, %L)', '00000000-0000-0000-0000-000000200400', pg_temp.xid('x6'), 'EN_CURSO', 'Reapertura ficticia'))
+       || '|' || pg_temp.intentar(format('update public.trabajos set estado = %L, cerrado_en = null where id = %s; set constraints public.trabajos_expediente_cerrado immediate; set constraints public.trabajos_expediente_cerrado deferred',
+                                         'ABIERTO', pg_temp.tr('T7'))),
+  'ok|ok', '99. reabierto el expediente por administración, el trabajo sí se reabre');
+reset role;
+select is(((pg_temp.x('x6')).estado, (select estado from public.trabajos where id = pg_temp.tr('T7'))), ('EN_CURSO'::text, 'ABIERTO'::text),
+  '100. expediente EN_CURSO con su trabajo ABIERTO');
 
 select * from finish();
 rollback;

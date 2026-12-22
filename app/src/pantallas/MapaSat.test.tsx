@@ -1,0 +1,165 @@
+// Mapa de Planes SAT (22/12/2026) con datos ficticios 9001: cifras, cumplido, mapa de provincias (métrica, comunidad o
+// provincia, clic en una provincia y su resumen), tabla alternativa y botón de salidas. Sin datos reales.
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
+import { MemoryRouter, useLocation } from 'react-router-dom'
+import { App } from '../App'
+import { AlmacenMemoria } from '../lib/cola/almacen'
+import { clienteFalso } from '../pruebas/clienteFalso'
+import { consultaFalsa } from '../pruebas/consultaFalsa'
+import { HOY_MAPA, tablasMapaFicticias } from '../pruebas/mapaSatFicticio'
+import { CRITERIO_FACTURACION } from './MapaSat'
+import { ESCALA, SIN_DATOS } from '../lib/mapaSat'
+
+const configOk = { ok: true as const, url: 'https://ejemplo.supabase.co', clave: 'sb_publishable_ficticia' }
+
+function Direccion() {
+  const l = useLocation()
+  return <output data-testid="direccion">{l.pathname}{l.search}</output>
+}
+
+function montar(ruta = '/mapa-sat', rol = 'oficina', falla?: string) {
+  const f = clienteFalso({ sesionInicial: true, tablas: tablasMapaFicticias(), perfil: { nombre: 'Persona ficticia', rol, activo: true } })
+  if (falla) {
+    const original = f.from.getMockImplementation()!
+    f.from.mockImplementation((t: string) => (t === falla ? consultaFalsa([], 'permiso denegado') : original(t)) as never)
+  }
+  render(<MemoryRouter initialEntries={[ruta]}><App config={configOk} cliente={f.cliente} almacen={new AlmacenMemoria()} /><Direccion /></MemoryRouter>)
+  return f
+}
+const cifra = (clave: string) => document.querySelector(`[data-cifra="${clave}"]`)
+const sinEspacios = (s: string | null | undefined) => (s ?? '').replace(/\s/g, ' ')
+
+describe('Mapa de Planes SAT', () => {
+  beforeEach(() => {
+    vi.useFakeTimers({ toFake: ['Date'], now: new Date(`${HOY_MAPA}T10:00:00+01:00`) })
+    vi.stubGlobal('matchMedia', (q: string) => ({ matches: q.includes('1024'), media: q, addEventListener() {}, removeEventListener() {} }))
+  })
+  afterEach(() => { vi.useRealTimers(); vi.unstubAllGlobals() })
+
+  it.each(['oficina', 'administracion'])('%s: título, cifras de la cartera, criterio de facturación y planes sin importe', async (rol) => {
+    montar('/mapa-sat', rol)
+    expect(await screen.findByRole('heading', { level: 1, name: 'Mapa de Planes SAT' })).toBeInTheDocument()
+    await screen.findByText('Cartera de planes')
+    const valores = Object.fromEntries(['clientes', 'centros', 'planes', 'equipos', 'zonas', 'facturacion']
+      .map((c) => [c, sinEspacios(cifra(c)?.querySelector('dd')?.textContent)]))
+    expect(valores).toEqual({ clientes: '3', centros: '6', planes: '6', equipos: '11', zonas: '4', facturacion: '320 €' })
+    expect(screen.getByText(/Estimación anual sin IVA/)).toHaveTextContent(CRITERIO_FACTURACION)
+    expect(screen.getByText('3 planes sin importe conocido (no suman).')).toBeInTheDocument()
+    expect(screen.getByText('1 centro sin código postal válido')).toBeInTheDocument()
+  })
+
+  it('cumplido hasta hoy: % del año, vencidos, próximos 30 días y P1, cada uno a Planes SAT con su filtro', async () => {
+    montar()
+    await screen.findByText('Cumplido hasta hoy · 2026')
+    expect(cifra('cumplido')).toHaveTextContent('40 %')
+    expect(screen.getByText('2 de 5 planes con el servicio del año hecho')).toBeInTheDocument()
+    expect(screen.getByRole('progressbar', { name: 'Cumplido 2026' })).toHaveAttribute('aria-valuenow', '40')
+    expect(cifra('vencidos')).toHaveTextContent('3 vencidos')
+    expect(cifra('vencidos')).toHaveAttribute('href', '/vencimientos?estado=VENCIDO')
+    expect(cifra('proximos')).toHaveTextContent('2 vencen en los próximos 30 días')
+    expect(cifra('proximos')).toHaveAttribute('href', '/vencimientos?dias=30')
+    expect(cifra('p1')).toHaveTextContent('2 P1 pendientes')
+    expect(cifra('p1')).toHaveAttribute('href', '/vencimientos?prioridad=P1')
+  })
+
+  it('«Planificar salidas» lleva a preparar una salida (sin filtros que esa pantalla no admite)', async () => {
+    montar('/mapa-sat?mapa=1&sel=48')
+    const boton = await screen.findByRole('link', { name: 'Planificar salidas' })
+    expect(boton).toHaveAttribute('href', '/salidas/nueva')
+    await userEvent.click(boton)
+    await waitFor(() => expect(screen.getByTestId('direccion')).toHaveTextContent(/^\/salidas\/nueva$/))
+  })
+
+  it('«Mapa» abre el mapa de provincias con la métrica elegida, la leyenda y la tabla alternativa', async () => {
+    montar()
+    const boton = await screen.findByRole('button', { name: 'Mapa' })
+    expect(boton).toHaveAttribute('aria-expanded', 'false')
+    expect(screen.queryByRole('group', { name: /Mapa de España/ })).toBeNull()
+    await userEvent.click(boton)
+    expect(screen.getByRole('button', { name: 'Ocultar mapa' })).toHaveAttribute('aria-expanded', 'true')
+    const mapa = await screen.findByRole('group', { name: /Mapa de España por provincias: Centros/ })
+    // Contorno completo: 52 provincias que se pueden pulsar (Gibraltar, de fondo).
+    expect(within(mapa).getAllByRole('button')).toHaveLength(52)
+    const bizkaia = within(mapa).getByRole('button', { name: 'Bizkaia: 2 (centros)' })
+    expect(bizkaia).toHaveAttribute('fill', ESCALA[4])
+    expect(within(mapa).getByRole('button', { name: 'Gipuzkoa: 1 (centros)' })).toHaveAttribute('fill', ESCALA[2])
+    expect(within(mapa).getByRole('button', { name: 'Sevilla: 0 (centros)' })).toHaveAttribute('fill', SIN_DATOS)
+    expect(screen.getByText('Contorno: © Instituto Geográfico Nacional (CC BY 4.0), paquete es-atlas. Canarias, recolocada.')).toBeInTheDocument()
+    expect(screen.getByLabelText('Leyenda del mapa')).toHaveTextContent('Sin datos')
+    // Tabla alternativa: provincias con planes y todas las métricas.
+    const tabla = screen.getByRole('table', { name: /Los mismos datos del mapa/ })
+    const filas = within(tabla).getAllByRole('row').map((f) => [...f.querySelectorAll('th, td')].map((c) => sinEspacios(c.textContent)).join(' | '))
+    expect(filas).toEqual([
+      'Provincia | Centros | Clientes | Planes | Equipos | Facturación estimada | Vencidos | Cumplido %',
+      'Araba/Álava | 1 | 1 | 1 | 0 | 0 € | 0 | 100 %',
+      'Bizkaia | 2 | 1 | 2 | 7 | 200 € | 2 | 50 %',
+      'Gipuzkoa | 1 | 1 | 1 | 3 | 120 € | 1 | 0 %',
+      'Madrid | 1 | 1 | 1 | 0 | 0 € | 0 | —',
+    ])
+    // Otra métrica: facturación estimada.
+    await userEvent.selectOptions(screen.getByRole('combobox', { name: 'Métrica' }), 'facturacion')
+    expect(screen.getByTestId('direccion')).toHaveTextContent('metrica=facturacion')
+    expect(within(mapa).getByRole('button', { name: /^Bizkaia: 200\s€ \(facturación estimada\)$/ })).toHaveAttribute('fill', ESCALA[4])
+    expect(within(mapa).getByRole('button', { name: /^Gipuzkoa: 120\s€/ })).toHaveAttribute('fill', ESCALA[2])
+    await userEvent.selectOptions(screen.getByRole('combobox', { name: 'Métrica' }), 'cumplido')
+    expect(within(mapa).getByRole('button', { name: 'Araba/Álava: 100 % (cumplido %)' })).toHaveAttribute('fill', ESCALA[4])
+    expect(within(mapa).getByRole('button', { name: 'Gipuzkoa: 0 % (cumplido %)' })).toHaveAttribute('fill', ESCALA[0])
+    expect(within(mapa).getByRole('button', { name: 'Madrid: — (cumplido %)' })).toHaveAttribute('fill', SIN_DATOS)
+  })
+
+  it('clic en una provincia: su resumen, sus zonas con sus centros y el enlace a Planes SAT filtrado', async () => {
+    montar('/mapa-sat?mapa=1')
+    const mapa = await screen.findByRole('group', { name: /Mapa de España/ })
+    await userEvent.click(within(mapa).getByRole('button', { name: /^Bizkaia:/ }))
+    expect(screen.getByTestId('direccion')).toHaveTextContent('sel=48')
+    expect(within(mapa).getByRole('button', { name: /^Bizkaia:/ })).toHaveAttribute('aria-pressed', 'true')
+    const ficha = screen.getByRole('heading', { level: 3, name: 'Bizkaia' }).parentElement!
+    expect(within(ficha).getByText('Facturación estimada').nextElementSibling).toHaveTextContent(/200\s€/)
+    expect(within(ficha).getByText('Cumplido').nextElementSibling).toHaveTextContent('50 %')
+    expect(within(ficha).getByRole('heading', { level: 4 })).toHaveTextContent('Zonas de reparto (2)')
+    expect(within(ficha).getByText(/Sector ficticio uno/).closest('details')).toHaveTextContent('Centro ficticio 01 · Cliente ficticio A')
+    expect(within(ficha).getByRole('link', { name: 'Ver sus planes en Planes SAT' })).toHaveAttribute('href', '/vencimientos?zona=48')
+    expect(within(ficha).getByRole('link', { name: 'Elegir planes para una salida' })).toHaveAttribute('href', '/vencimientos?zona=48&orden=zona')
+    // Con el teclado, otra provincia; volver a pulsar la misma la suelta.
+    fireEvent.keyDown(within(mapa).getByRole('button', { name: /^Gipuzkoa:/ }), { key: 'Enter' })
+    expect(screen.getByRole('heading', { level: 3, name: 'Gipuzkoa' })).toBeInTheDocument()
+    await userEvent.click(within(mapa).getByRole('button', { name: /^Gipuzkoa:/ }))
+    expect(screen.queryByRole('heading', { level: 3 })).toBeNull()
+    // Una provincia sin planes lo dice.
+    await userEvent.click(within(mapa).getByRole('button', { name: /^Sevilla:/ }))
+    expect(screen.getByText(/sin planes activos/)).toHaveTextContent('Sevilla: sin planes activos.')
+    // Desde la tabla alternativa también se elige.
+    await userEvent.click(within(screen.getByRole('table')).getByRole('button', { name: 'Madrid' }))
+    expect(screen.getByRole('heading', { level: 3, name: 'Madrid' })).toBeInTheDocument()
+  })
+
+  it('segmentación por comunidad autónoma: el mapa, la tabla y el enlace juntan sus provincias', async () => {
+    montar('/mapa-sat?mapa=1&sel=48')
+    await screen.findByRole('group', { name: /por provincias/ })
+    await userEvent.click(screen.getByRole('radio', { name: 'Comunidad autónoma' }))
+    const mapa = await screen.findByRole('group', { name: /Mapa de España por comunidades autónomas: Centros/ })
+    expect(screen.getByTestId('direccion')).not.toHaveTextContent('sel=')   // al cambiar de nivel, sin elegida
+    expect(within(mapa).getAllByRole('button')).toHaveLength(19)
+    await userEvent.click(within(mapa).getByRole('button', { name: 'País Vasco: 4 (centros)' }))
+    const ficha = screen.getByRole('heading', { level: 3, name: 'País Vasco' }).parentElement!
+    expect(within(ficha).getByText('Clientes').nextElementSibling).toHaveTextContent('3')
+    expect(within(ficha).getByRole('link', { name: 'Ver sus planes en Planes SAT' })).toHaveAttribute('href', '/vencimientos?zona=01,20,48')
+    expect(within(screen.getByRole('table')).getAllByRole('row').slice(1).map((f) => f.querySelector('th')?.textContent))
+      .toEqual(['Comunidad de Madrid', 'País Vasco'])
+  })
+
+  it('si una lectura falla, lo dice (nunca ceros) y se puede reintentar', async () => {
+    montar('/mapa-sat', 'oficina', 'albaranes')
+    expect(await screen.findByRole('alert')).toHaveTextContent('No se han podido leer los planes: albaranes: permiso denegado')
+    expect(cifra('facturacion')).toBeNull()
+    expect(screen.getByRole('button', { name: 'Reintentar' })).toBeInTheDocument()
+  })
+
+  it('el técnico no entra', async () => {
+    montar('/mapa-sat', 'tecnico')
+    expect(await screen.findByRole('heading', { level: 1, name: 'Solo para la oficina' })).toBeInTheDocument()
+    expect(screen.queryByRole('heading', { level: 1, name: 'Mapa de Planes SAT' })).toBeNull()
+  })
+})

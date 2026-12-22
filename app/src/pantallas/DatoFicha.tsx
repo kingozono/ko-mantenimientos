@@ -14,6 +14,7 @@ import { FotosEquipo } from '../componentes/FotosEquipo'
 import { TrabajosDelPlan } from '../componentes/TrabajosDelPlan'
 import { PiezasModelo } from '../componentes/PiezasModelo'
 import { CoberturaPlan } from '../componentes/CoberturaPlan'
+import { PlanesCentro } from '../componentes/PlanesCentro'
 import {
   CAMPOS_CORRECCION, DEF, ETIQUETA_CORRECCION, aTexto, camposDe, crear, datosAlta, diferencias, editar, inicioAlta,
   anidado, esCambioAjeno, esTabla, leerHijos, leerHistorial, leerPropuestas, textoBaja, leerRegistro, listar, mostrar, proponer,
@@ -218,7 +219,8 @@ function Ficha({ cliente, perfil, tabla, registro }: { cliente: SupabaseClient; 
       )}
       {tabla === 'centros' && (
         <>
-          <Hijos titulo="Planes" tabla="planes" filas={hijo('planes')}
+          {/* 22/12 (administración): cada plan con Tipo de SAT, vencimiento, equipos y otros datos útiles. */}
+          <PlanesCentro cliente={cliente} filas={hijo('planes')}
             alta={admin ? `/datos/planes/nuevo?centro_id=${encodeURIComponent(registro)}` : null} />
           <Hijos titulo="Equipos" tabla="equipos" filas={hijo('equipos')}
             alta={admin ? `/datos/equipos/nuevo?centro_id=${encodeURIComponent(registro)}` : null} />

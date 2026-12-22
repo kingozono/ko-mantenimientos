@@ -105,7 +105,7 @@ describe('Panel del PC', () => {
 
   it('los vencimientos son una sola línea que lleva a la Agenda, sin presentarse como tarea', async () => {
     montar()
-    const linea = await screen.findByRole('link', { name: /Abrir Agenda Planes/ })
+    const linea = await screen.findByRole('link', { name: /Abrir Planes SAT/ })
     expect(linea).toHaveAttribute('href', '/vencimientos')
     await waitFor(() => expect(linea).toHaveTextContent('6 planes vencen en los próximos 45 días · 4 figuran como vencidos: se revisan uno a uno en la Agenda'))
   })

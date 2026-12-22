@@ -107,7 +107,7 @@ describe('Ficha del equipo (2.3)', () => {
     expect(within(sust).getByRole('link', { name: 'Generador ficticio S · nº KO-00021' })).toHaveAttribute('href', '/equipos/921')
     expect(sust).toHaveTextContent('Ha sustituido aNingún equipo')
     expect(sust).toHaveTextContent('Vence el 20/06/2027')
-    expect(within(sust).getByRole('link', { name: 'Abrir en Agenda Planes' })).toHaveAttribute('href', '/vencimientos?buscar=9001-01-01')
+    expect(within(sust).getByRole('link', { name: 'Abrir en Planes SAT' })).toHaveAttribute('href', '/vencimientos?buscar=9001-01-01')
     // Acción principal según dónde está: recogido de un trabajo de taller → dar entrada (en la pantalla del trabajo).
     expect(screen.getByRole('link', { name: 'Dar entrada al taller' })).toHaveAttribute('href', '/trabajos/13/recogida')
     expect(screen.getByRole('link', { name: 'Ver trabajo T-00013' })).toHaveAttribute('href', '/trabajos/13')
@@ -190,7 +190,7 @@ describe('Tablero de Equipos (2.4)', () => {
     expect(t14).toHaveTextContent('Sin plan de mantenimiento')
     const t13 = within(g).getByRole('link', { name: 'T-00013' }).closest('li') as HTMLElement
     expect(within(t13).getByRole('link', { name: '9001-01-01' })).toHaveAttribute('href', '/planes/9001-01-01')
-    expect(screen.getByRole('link', { name: 'Ver qué vence en Agenda Planes' })).toHaveAttribute('href', '/vencimientos')
+    expect(screen.getByRole('link', { name: 'Ver qué vence en Planes SAT' })).toHaveAttribute('href', '/vencimientos')
   })
 
   it('«Dar entrada en el taller» anota trabajo_recibir por cada fila de camino del trabajo, por la cola, y no se repite', async () => {

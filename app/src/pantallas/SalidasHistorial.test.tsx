@@ -88,7 +88,7 @@ describe('Salidas con historial', () => {
     await waitFor(() => expect(filas()).toHaveLength(1))
     expect(filas()[0]).toContain(fechaCorta(pasada))
     expect(filas()[0]).toContain('Cerrada')
-    expect(within(screen.getAllByRole('row')[1]).getByText('2', { selector: '[data-etiqueta="Paradas"] .valor' })).toBeInTheDocument()
+    expect(within(screen.getAllByRole('row')[1]).getByText('2 paradas', { selector: '[data-etiqueta="Paradas y zonas"] .num' })).toBeInTheDocument()
   })
 
   it('«Todas» las enseña de la más reciente a la más antigua; «Incluir anuladas» suma la anulada', async () => {

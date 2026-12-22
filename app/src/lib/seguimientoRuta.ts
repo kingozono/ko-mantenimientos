@@ -5,7 +5,7 @@
 //  · Si pasa más de 1 h sin registros nuevos, avisa (puede ser falta de cobertura).
 import type { SupabaseClient } from '@supabase/supabase-js'
 import type { Accion } from './salidas'
-import { estadoRegistroParada, textoRegistroParada, type ProgresoParada } from './ruta'
+import { estadoRegistroParada, faltaResuelta, textoRegistroParada, type ProgresoParada } from './ruta'
 import { hoyEnEspana, sumarDias } from './fechas'
 
 export type SalidaSeg = { id: number; fecha: string; estado: string; tecnico_id: string | null }
@@ -15,6 +15,30 @@ export type ParadaSeg = {
   confirmacion: string; cita_hora: string | null; parada_origen_id: number | null; etiqueta: string
   /** Cancelada por Administración (no cambia «confirmacion»): no es una visita vigente. */
   cancelada_en?: string | null
+  /** 22/12 (migración 20261222170000): HECHA (su acción ya se hizo, también desde la oficina) o NO_HACE_FALTA (además cancelada).
+   *  `undefined`: base sin la migración; entonces se deduce con `trabajo_estado` y el progreso del trabajo. */
+  resuelta_como?: string | null
+  /** Estado del trabajo enlazado (ABIERTO, CERRADO, ANULADO), si se pudo leer. */
+  trabajo_estado?: string | null
+}
+
+/** 22/12: ¿la acción de la visita ya está hecha según el trabajo, aunque no la haya registrado el técnico? Con la migración lo dice
+ *  la base (`resuelta_como`); sin ella se deduce: trabajo cerrado o anulado con algo entregado o recogido (o cerrado, en el resto de
+ *  acciones), o trabajo abierto con la entrega o la recogida completa. `null`: no se sabe o no aplica. */
+export function resolucionSeguimiento(p: ParadaSeg, progreso: ProgresoParada | undefined): 'HECHA' | 'NO_HACE_FALTA' | null {
+  if (p.resuelta_como !== undefined) return p.resuelta_como === 'HECHA' ? 'HECHA' : p.resuelta_como === 'NO_HACE_FALTA' ? 'NO_HACE_FALTA' : null
+  if (p.trabajo_id == null || p.cancelada_en || p.confirmacion === 'APLAZADA' || !p.trabajo_estado) return null
+  const er = p.accion === 'ENTREGA' || p.accion === 'RECOGIDA'
+  if (p.trabajo_estado === 'CERRADO' || p.trabajo_estado === 'ANULADO') {
+    const hecha = p.accion === 'ENTREGA' ? (progreso?.entregados ?? 0) > 0
+      : p.accion === 'RECOGIDA' ? (progreso?.recogidos ?? 0) > 0 : p.trabajo_estado === 'CERRADO'
+    return hecha ? 'HECHA' : er && !progreso ? null : 'NO_HACE_FALTA'
+  }
+  if (p.trabajo_estado === 'ABIERTO' && er && progreso) {
+    const e = estadoRegistroParada(p.accion as 'ENTREGA' | 'RECOGIDA', progreso, false)
+    return e.tipo === 'registrada' && e.completa ? 'HECHA' : null
+  }
+  return null
 }
 
 export type EventoSeg = {
@@ -233,7 +257,10 @@ function estadoVisita(p: ParadaSeg, progreso: ProgresoParada | undefined, ctx: {
 /** Une las salidas de hoy por técnico y las resume. `ahora` solo se cambia en las pruebas. */
 export function resumirSeguimiento(fecha: string, datos: Datos): GrupoSeg[] {
   // Una parada cancelada por Administración conserva su «confirmacion»: no es una visita vigente (ni pendiente, ni candidata).
-  const d: Datos = { ...datos, paradas: datos.paradas.filter((p) => !p.cancelada_en) }
+  // 22/12: tampoco cuenta la que ya no hace falta (su trabajo se cerró o anuló sin su acción): la base la cancela; sin la migración,
+  // se deduce.
+  const d: Datos = { ...datos, paradas: datos.paradas.filter((p) => !p.cancelada_en
+    && resolucionSeguimiento(p, p.trabajo_id != null ? datos.progresos?.[p.trabajo_id] : undefined) !== 'NO_HACE_FALTA') }
   const ahora = d.ahora ?? new Date()
   const vivas = d.salidas.filter((s) => s.fecha === fecha && s.estado !== 'ANULADA')
   const porTecnico = new Map<string, SalidaSeg[]>()
@@ -304,7 +331,14 @@ export function resumirSeguimiento(fecha: string, datos: Datos): GrupoSeg[] {
   for (const { k, salidas, tecnicoId, eventosDelTecnico, aplazadas, sustituta, origenDe, ordenadas, registros } of preparados) {
     const visitas: VisitaSeg[] = ordenadas.map((p) => {
       const reg = registros.get(p.id) ?? null
-      const { estado, detalle } = reg === null ? { estado: 'pendiente' as const, detalle: null }
+      // 22/12: hecha aunque no la haya registrado el técnico (p. ej. la oficina registró la entrega o cerró el trabajo): cuenta como hecha.
+      // Sin la migración y con el trabajo abierto, solo se deduce en una visita SIN registro propio: una con registro conserva su
+      // propia evidencia (una visita anterior no se completa por lo que se registró después).
+      const resuelta = resolucionSeguimiento(p, p.trabajo_id != null ? d.progresos?.[p.trabajo_id] : undefined) === 'HECHA'
+        && (reg === null || p.resuelta_como !== undefined || p.trabajo_estado !== 'ABIERTO')
+      const { estado, detalle } = resuelta && reg === null ? { estado: 'completa' as const, detalle: 'Hecha · registrada desde la oficina' }
+        : resuelta ? { estado: 'completa' as const, detalle: null }
+        : reg === null ? { estado: 'pendiente' as const, detalle: null }
         : estadoVisita(p, p.trabajo_id != null ? d.progresos?.[p.trabajo_id] : undefined,
           { esUltima: !d.operacionesIncompletas && ultimaDe.get(`${p.trabajo_id}:${p.accion}`)?.id === p.id
             && !((sinAtribuirHasta.get(`${p.trabajo_id}:${p.accion}`) ?? '') >= reg.hora), unidades: reg.unidades, resultado: reg.resultado })
@@ -388,12 +422,26 @@ export async function cargarSeguimiento(cliente: SupabaseClient, fecha: string =
   const salidas = comprobar(await cliente.from('salidas').select('id, fecha, estado, tecnico_id')
     .eq('fecha', fecha).neq('estado', 'ANULADA').order('id')) as SalidaSeg[]
   if (salidas.length === 0) return { grupos: [], tecnicos: {}, leidoEn: new Date().toISOString() }
-  const filas = comprobar(await cliente.from('paradas')
+  // 22/12: `resuelta_como` solo existe con la migración 20261222170000; sin ella se lee como antes (y se deduce).
+  const leerParadas = (conResuelta: boolean) => cliente.from('paradas')
     .select('id, salida_id, orden, plan_id, trabajo_id, accion, confirmacion, cita_hora, parada_origen_id, cancelada_en, ' +
-      'planes(centros(nombre, clientes(nombre)))')
-    .in('salida_id', salidas.map((s) => s.id)).order('salida_id').order('orden')) as unknown as FilaParadaLeida[]
+      (conResuelta ? 'resuelta_como, ' : '') + 'planes(centros(nombre, clientes(nombre)))')
+    .in('salida_id', salidas.map((s) => s.id)).order('salida_id').order('orden')
+  let lecturaParadas = await leerParadas(true)
+  if (lecturaParadas.error && faltaResuelta(lecturaParadas.error)) lecturaParadas = await leerParadas(false)
+  const filas = comprobar(lecturaParadas) as unknown as FilaParadaLeida[]
+  // Estado de los trabajos enlazados (para deducir sin la migración). Si no se puede leer, no se deduce nada.
+  const idsTrabajos = [...new Set(filas.map((f) => f.trabajo_id).filter((x): x is number => x != null))]
+  const estados = new Map<number, string>()
+  if (idsTrabajos.length) {
+    try {
+      const r = await cliente.from('trabajos').select('id, estado').in('id', idsTrabajos)
+      if (!r.error && Array.isArray(r.data)) for (const t of r.data as { id: number; estado: string }[]) estados.set(Number(t.id), t.estado)
+    } catch { /* sin estado: no se deduce */ }
+  }
   const paradas: ParadaSeg[] = filas.map(({ planes, ...p }) => ({
     ...p, etiqueta: nombreParadaSeg(planes?.centros?.nombre, planes?.centros?.clientes?.nombre),
+    ...(p.trabajo_id != null && estados.has(Number(p.trabajo_id)) ? { trabajo_estado: estados.get(Number(p.trabajo_id)) } : {}),
   }))
   const tecnicosIds = [...new Set(salidas.map((s) => s.tecnico_id).filter((x): x is string => x != null))]
   const desde = `${sumarDias(fecha, -1)}T00:00:00Z`

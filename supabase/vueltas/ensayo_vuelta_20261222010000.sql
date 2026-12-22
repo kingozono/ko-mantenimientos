@@ -115,6 +115,8 @@ do $$ begin
   assert not exists (select 1 from pg_trigger where tgname = 'trabajo_equipos_guarda_custodia'), 'segunda vuelta';
   assert (select count(*) from public.trabajo_equipos where situacion = 'TRASLADADO') = 4, 'cuatro orígenes trasladados conservados (uno, la INC)';
   assert (select count(*) from public.equipos where numero_serie like 'ENS-97-%' and not activo and baja_motivo = 'RECICLAJE') = 2, 'bajas conservadas';
+  assert position('rectifica primero ese servicio' in pg_get_functiondef('public.fn_equipo_alta_de_nuevo(uuid,bigint,text,uuid,text)'::regprocedure)) = 0,
+    'fn_equipo_alta_de_nuevo vuelve a la de #576';
 end $$;
 select 'ENSAYO OK' as resultado;
 rollback;

@@ -66,6 +66,9 @@
 --   · fn_equipo_baja_en_taller (interna), fn_equipo_baja y fn_equipo_baja_comprobar (#576): decisión 4. La comprobación
 --     separa lo que está en el taller sin reparar («taller_sin_reparar») de los bloqueos, así que la pantalla de #576 no lo
 --     bloquea y la base exige el motivo y la nota (el error se ve en la pantalla).
+--   · fn_equipo_alta_de_nuevo (#576; P1 de Codex sobre 93da3a7): no se vuelve a dar de alta un equipo reciclado sin reparar
+--     mientras figure así en un trabajo no anulado que siga abierto o tenga su REALIZADO vigente (ese servicio cuenta con la
+--     baja): el mensaje pide rectificar primero ese servicio.
 --     Hueco: en una INC, DIA o REM (se terminan con fn_trabajo_terminar, de #576) un equipo dado de baja así sigue contando
 --     como «por entregar»; no se toca fn_trabajo_terminar para no chocar con #576.
 --
@@ -1323,3 +1326,83 @@ where f.estado <> 'ANULADO'
     select 1 from public.eventos r
     where r.tipo = 'pedidos_confirmar_revision' and r.registro_id = f.id::text
       and (c.cambiado_en is null or r.registrado_en >= c.cambiado_en)));
+
+-- ---------------------------------------------------------------------------
+-- 14. fn_equipo_alta_de_nuevo (#576): no se deshace la baja de un equipo reciclado sin reparar mientras un servicio dependa de
+--     ella (P1 de Codex sobre 93da3a7). Definición de #576 (20261221120000) + lo marcado «2A».
+--     Caso: un mantenimiento de dos equipos termina uno y recicla el otro; se registra el REALIZADO con alcance efectivo de uno.
+--     Si después se volviera a dar de alta el equipo reciclado, v_trabajos_progreso lo contaría otra vez en el alcance (trabajo
+--     incompleto) pero el REALIZADO seguiría vigente y renovando el plan. Se rechaza mientras el equipo figure como dado de
+--     baja sin reparar (mismo criterio que v_trabajos_progreso.baja_sin_reparar) en un trabajo no anulado que siga ABIERTO o
+--     que tenga su servicio REALIZADO vigente: primero se rectifica ese servicio. Un trabajo cerrado sin servicio (cerrado
+--     «dado de baja sin reparar») o anulado no lo impide.
+--     Bloqueos: los trabajos afectados con FOR SHARE (por id ascendente) y después el equipo con FOR UPDATE, como fn_equipo_baja.
+--     Toda operación sobre esas filas pasa por la guarda de trabajo_equipos, que lee el equipo con FOR SHARE.
+-- ---------------------------------------------------------------------------
+CREATE OR REPLACE FUNCTION public.fn_equipo_alta_de_nuevo(p_clave uuid, p_equipo_id bigint, p_motivo text,
+                                                         p_autor uuid DEFAULT NULL::uuid, p_origen text DEFAULT 'OFICINA'::text)
+ RETURNS bigint
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO ''
+AS $function$
+declare
+  v_prev text; v_quien record; e public.equipos;
+  v_motivo text := nullif(btrim(coalesce(p_motivo, '')), '');
+  v_huella text := md5(jsonb_build_array('equipo_alta_de_nuevo', p_equipo_id, nullif(btrim(coalesce(p_motivo, '')), ''))::text);
+  v_t record;   -- 2A
+begin
+  v_prev := public.fn_dato_reintento(p_clave, 'equipo_alta_de_nuevo', v_huella);
+  if v_prev is not null then return v_prev::bigint; end if;
+  select * into v_quien from public.fn_autor_rol(p_autor);
+  if v_quien.rol is distinct from 'administracion' then
+    raise exception 'Solo administración vuelve a dar de alta un equipo';
+  end if;
+  if v_motivo is null then raise exception 'Explica por qué se vuelve a dar de alta'; end if;
+  -- 2A: primero los trabajos en los que figura el equipo (mismo orden que las operaciones de trabajo: trabajo y luego equipo).
+  perform 1 from public.trabajos w
+   where w.id in (select te.trabajo_id from public.trabajo_equipos te where te.equipo_id = p_equipo_id and not te.anulado)
+   order by w.id
+   for share;
+  select * into e from public.equipos where id = p_equipo_id for update;
+  if not found then raise exception 'El equipo no existe'; end if;
+  if e.activo then raise exception 'El equipo no está de baja'; end if;
+  if e.sustituido_por is not null then
+    raise exception 'Este equipo fue sustituido por otro: no se vuelve a dar de alta';
+  end if;
+
+  -- 2A (P1 de Codex sobre 93da3a7): dado de baja en el taller sin reparar (reciclaje) en un trabajo abierto o con su servicio
+  -- REALIZADO vigente: ese servicio cuenta con la baja. Mismo criterio que v_trabajos_progreso.baja_sin_reparar.
+  if e.baja_motivo is not distinct from 'RECICLAJE' then
+    select w.id, w.estado into v_t
+      from public.trabajo_equipos te
+      join public.trabajos w on w.id = te.trabajo_id
+     where te.equipo_id = e.id and not te.anulado
+       and w.estado <> 'ANULADO'
+       and te.situacion in ('RECOGIDO', 'EN_TALLER', 'PARCIAL')
+       and (te.situacion in ('RECOGIDO', 'EN_TALLER') or w.donde_se_hace = 'TALLER' or te.recibido_en is not null)
+       and w.tipo <> 'DES'
+       and (w.estado = 'ABIERTO'
+            or exists (select 1 from public.servicios s
+                        where s.trabajo_id = w.id and s.resultado = 'REALIZADO' and not s.anulado))
+     order by w.id
+     limit 1;
+    if found then
+      if v_t.estado = 'ABIERTO' then
+        raise exception 'El equipo se dio de baja sin reparar (reciclaje) en el trabajo T-%, que sigue abierto y cuenta con esa baja: rectifica primero ese servicio y después vuelve a darlo de alta',
+          lpad(v_t.id::text, 5, '0');
+      end if;
+      raise exception 'El equipo se dio de baja sin reparar (reciclaje) en el trabajo T-%, que tiene registrado su servicio realizado sin él: rectifica primero ese servicio (con motivo) y después vuelve a darlo de alta',
+        lpad(v_t.id::text, 5, '0');
+    end if;
+  end if;
+
+  update public.equipos set activo = true where id = e.id;   -- equipos_baja_limpiar quita motivo, nota y quién
+
+  perform public.fn_evento_registrar(p_clave, 'equipo_alta_de_nuevo', 'equipos', e.id::text,
+    jsonb_build_object('motivo', v_motivo,
+                       'baja_anterior', jsonb_build_object('motivo', e.baja_motivo, 'nota', e.baja_nota, 'baja_en', e.baja_en,
+                                                           'baja_por', e.baja_por),
+                       'peticion', v_huella), p_origen, v_quien.autor);
+  return e.id;
+end $function$;

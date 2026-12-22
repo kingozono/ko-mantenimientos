@@ -10,8 +10,8 @@
 --   · Quita el disparador trabajo_equipos_guarda_custodia y las funciones fn_trabajo_trasladar, fn_trabajo_traslado_fila,
 --     fn_trabajo_equipos_guarda_custodia, fn_equipo_baja_en_taller y fn_te_custodia.
 --   · Repone EXACTAMENTE (texto de pg_get_functiondef antes de la migración) fn_trabajo_abrir, fn_equipos_ubicacion,
---     fn_trabajo_cerrar, fn_trabajo_registrar_resultado, fn_pedidos_contenido, fn_equipo_baja_bloqueos, fn_equipo_baja y
---     fn_equipo_baja_comprobar (estas tres, las de #576: si #576 cambia antes de integrarse, hay que copiar aquí su versión final).
+--     fn_trabajo_cerrar, fn_trabajo_registrar_resultado, fn_pedidos_contenido, fn_equipo_baja_bloqueos, fn_equipo_baja,
+--     fn_equipo_baja_comprobar y fn_equipo_alta_de_nuevo (estas cuatro, las de #576).
 --   · v_pedidos_afectados vuelve a la de main (20261202140000): sin los avisos «TRASLADO DE EQUIPOS» ni «BAJA SIN REPARAR».
 --   · v_trabajos_progreso vuelve a su cálculo anterior en todas sus columnas; las cuatro columnas nuevas (trasladados,
 --     pasa_a_otro_trabajo, bajas_sin_reparar y cerrable_sin_resultado) se quedan al final, solo informativas
@@ -25,7 +25,8 @@
 -- PROTECCIONES QUE SE PIERDEN al volver atrás (1.3 de docs/ANTES_DEL_DICTAMEN.md): vuelve a poder meterse el mismo equipo en
 -- dos trabajos abiertos (B1–B6 del informe del encargo 1) y la entrega en un trabajo vuelve a borrar la custodia del otro
 -- en Equipos (A9, B4); y un equipo en el taller sin reparar vuelve a no poder darse de baja mientras su trabajo esté
--- abierto. Nada se borra ni se corrompe; es el comportamiento de antes.
+-- abierto; y vuelve a poder darse de alta un equipo reciclado sin reparar cuyo servicio REALIZADO (o trabajo abierto) cuenta
+-- con esa baja (P1 de Codex sobre 93da3a7). Nada se borra ni se corrompe; es el comportamiento de antes.
 -- Ensayo: supabase/vueltas/ensayo_vuelta_20261222010000.sql.
 
 do $$
@@ -678,6 +679,42 @@ begin
     'bloqueos', coalesce((select jsonb_agg(jsonb_build_object('trabajo_id', b.trabajo_id, 'tipo', b.tipo, 'codigo_tipo', b.codigo_tipo,
                                                               'situacion', b.situacion) order by b.trabajo_id)
                           from public.fn_equipo_baja_bloqueos(e.id) b), '[]'));
+end $function$;
+
+-- fn_equipo_alta_de_nuevo (definición anterior, la de #576: sin la guarda del servicio que cuenta con la baja)
+CREATE OR REPLACE FUNCTION public.fn_equipo_alta_de_nuevo(p_clave uuid, p_equipo_id bigint, p_motivo text, p_autor uuid DEFAULT NULL::uuid, p_origen text DEFAULT 'OFICINA'::text)
+ RETURNS bigint
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO ''
+AS $function$
+declare
+  v_prev text; v_quien record; e public.equipos;
+  v_motivo text := nullif(btrim(coalesce(p_motivo, '')), '');
+  v_huella text := md5(jsonb_build_array('equipo_alta_de_nuevo', p_equipo_id, nullif(btrim(coalesce(p_motivo, '')), ''))::text);
+begin
+  v_prev := public.fn_dato_reintento(p_clave, 'equipo_alta_de_nuevo', v_huella);
+  if v_prev is not null then return v_prev::bigint; end if;
+  select * into v_quien from public.fn_autor_rol(p_autor);
+  if v_quien.rol is distinct from 'administracion' then
+    raise exception 'Solo administración vuelve a dar de alta un equipo';
+  end if;
+  if v_motivo is null then raise exception 'Explica por qué se vuelve a dar de alta'; end if;
+  select * into e from public.equipos where id = p_equipo_id for update;
+  if not found then raise exception 'El equipo no existe'; end if;
+  if e.activo then raise exception 'El equipo no está de baja'; end if;
+  if e.sustituido_por is not null then
+    raise exception 'Este equipo fue sustituido por otro: no se vuelve a dar de alta';
+  end if;
+
+  update public.equipos set activo = true where id = e.id;   -- equipos_baja_limpiar quita motivo, nota y quién
+
+  perform public.fn_evento_registrar(p_clave, 'equipo_alta_de_nuevo', 'equipos', e.id::text,
+    jsonb_build_object('motivo', v_motivo,
+                       'baja_anterior', jsonb_build_object('motivo', e.baja_motivo, 'nota', e.baja_nota, 'baja_en', e.baja_en,
+                                                           'baja_por', e.baja_por),
+                       'peticion', v_huella), p_origen, v_quien.autor);
+  return e.id;
 end $function$;
 
 drop function if exists public.fn_equipo_baja_en_taller(bigint);

@@ -4,7 +4,7 @@
 // Confirmar solo cambia el estado de la salida: ningún trabajo queda «realizado».
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom'
-import { haceDeTecnico, useSesion } from '../lib/sesion'
+import { esOficina, haceDeTecnico, useSesion } from '../lib/sesion'
 import { leerPredeterminado } from '../lib/tecnicos'
 import type { SupabaseClient } from '@supabase/supabase-js'
 import {
@@ -21,6 +21,7 @@ import { sumarDias, textoFechaSalida } from '../lib/fechas'
 import { TituloSeccion } from '../componentes/ui/Seccion'
 import { leerAvisos, TEXTO_TIPO, type Aviso } from '../lib/avisos'
 import { textoPedido, textoVisita, usePedidosHechos } from '../lib/pedidoParada'
+import { abrirTrabajoRecogida, puedeAbrirRecogida } from '../lib/recogidaParada'
 
 const ACCIONES: { valor: Accion; texto: string }[] = [
   { valor: 'RECOGIDA', texto: 'Recogida' },
@@ -61,6 +62,7 @@ export const AYUDA = {
   volver: 'Vuelve a la salida sin terminarla',
   decidirIgualmente: 'Confirma la salida aunque haya recogidas o entregas sin trabajo abierto',
   volverDecidir: 'Vuelve a la salida sin confirmarla',
+  abrirRecogida: 'Abre el mantenimiento del plan (con sus equipos previstos) y lo enlaza a esta parada, para que el técnico pueda registrar la recogida',
 } as const
 
 function manana(): string {
@@ -83,6 +85,9 @@ export function paradaDeAviso(a: Aviso): { accion?: Accion; notas: string } {
 export function EditarSalida({ cliente }: { cliente: SupabaseClient }) {
   const { estado: sesion } = useSesion()
   const campo = sesion.tipo === 'dentro' && haceDeTecnico(sesion.perfil.rol)
+  // Mejora 1 (21/12): «Abrir trabajo de recogida» solo para oficina y administración.
+  const oficina = sesion.tipo === 'dentro' && esOficina(sesion.perfil.rol)
+  const usuarioId = sesion.tipo === 'dentro' ? sesion.perfil.id : null
   const { salidaId } = useParams()
   const navegar = useNavigate()
   const nueva = salidaId === undefined || salidaId === 'nueva'
@@ -119,6 +124,9 @@ export function EditarSalida({ cliente }: { cliente: SupabaseClient }) {
   const [trabajosPlanes, setTrabajosPlanes] = useState<TrabajoDePlan[] | null>(null)
   // Aviso antes de «Salida decidida» si quedan recogidas o entregas sin trabajo abierto (aviso, no bloqueo).
   const [avisoDecidir, setAvisoDecidir] = useState<ParadaEdicion[] | null>(null)
+  // «Abrir trabajo de recogida»: parada en curso (un solo envío a la vez; la clave estable por parada evita el duplicado en la base).
+  const [abriendo, setAbriendo] = useState<number | null>(null)
+  const abriendoRef = useRef<number | null>(null)
   // Arrastrar paradas: de dónde sale y sobre cuál está.
   const arrastrada = useRef<number | null>(null)
   const [destino, setDestino] = useState<number | null>(null)
@@ -284,6 +292,32 @@ export function EditarSalida({ cliente }: { cliente: SupabaseClient }) {
       return null
     } finally {
       setOcupado(false)
+    }
+  }
+
+  /** Mejora 1 (21/12): abre el mantenimiento del plan de la parada y lo enlaza a ella, sin salir de la pantalla. */
+  async function abrirRecogida(p: ParadaEdicion) {
+    if (p.id === undefined || !usuarioId || abriendoRef.current !== null) return
+    const paradaId = p.id
+    abriendoRef.current = paradaId
+    setAbriendo(paradaId); setError(null); setAviso(null)
+    try {
+      const r = await abrirTrabajoRecogida(cliente, usuarioId, salida?.id ?? null, p)
+      if (r.tipo === 'error') { setError(r.mensaje); return }
+      if (r.enlazada) {
+        setSalida((s) => s && { ...s, paradas: s.paradas.map((x) => (x.id === paradaId ? { ...x, trabajo_id: r.trabajoId } : x)) })
+      }
+      setTrabajosPlanes((t) => (t === null || t.some((x) => Number(x.id) === r.trabajoId) ? t
+        : [...t, { id: r.trabajoId, plan_id: p.plan_id, estado: 'ABIERTO' }]))
+      // Se vuelve a leer lo que dice la base de los trabajos del plan (el aviso «sin trabajo» sale de ahí).
+      leerTrabajosDePlanes(cliente, [...new Set(salida?.paradas.map((x) => x.plan_id) ?? [p.plan_id])])
+        .then((t) => setTrabajosPlanes(t)).catch(() => undefined)
+      const que = r.yaAbierto ? `El plan ya tenía abierto el trabajo ${r.trabajoId}` : `Trabajo ${r.trabajoId} abierto`
+      const enlace = r.enlazada ? 'y enlazado a la parada' : 'pero no se ha podido enlazar a la parada: el móvil lo encuentra igualmente por el plan'
+      setAviso(`${que} ${enlace}. El técnico ya puede registrar la recogida.${r.sinEquipos ? ' No se han podido leer los equipos del plan: se ha abierto por cantidad.' : ''}`)
+    } finally {
+      abriendoRef.current = null
+      setAbriendo(null)
     }
   }
 
@@ -461,6 +495,18 @@ export function EditarSalida({ cliente }: { cliente: SupabaseClient }) {
                     <p key={a} className="aviso-tecnico pequeno" role="note">{a}. No se cambia nada: decide si mantener la salida así.</p>
                   ))}
                   {sinTrabajo && <p className="aviso-sin-trabajo pequeno">{textoSinTrabajo(p.accion)}.</p>}
+                  {oficina && sinTrabajo && salida.estado !== 'ANULADA' && puedeAbrirRecogida(p, trabajosPlanes) && (
+                    <p className="pequeno">
+                      <button type="button" className="secundario" title={AYUDA.abrirRecogida}
+                              disabled={abriendo !== null || ocupado} aria-busy={abriendo === p.id}
+                              onClick={() => void abrirRecogida(p)}>
+                        {abriendo === p.id ? 'Abriendo trabajo…' : 'Abrir trabajo de recogida'}
+                      </button>
+                    </p>
+                  )}
+                  {oficina && sinTrabajo && p.id === undefined && p.accion === 'RECOGIDA' && (
+                    <p className="suave pequeno">Guarda la salida para poder abrir aquí el trabajo de recogida.</p>
+                  )}
                 </div>
                 <div className="fila-campos">
                   <select aria-label="Acción" value={p.accion} disabled={!editable} onChange={(e) => cambiarParada(i, { accion: e.target.value as Accion, accionManual: true })}>

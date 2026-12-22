@@ -91,20 +91,32 @@ export async function equiposDelCentro(cliente: SupabaseClient, centroId: number
   } catch { return null }
 }
 
+/**
+ * Lectura de los equipos de una DES: los de baja con motivo (resueltos), los de baja SIN motivo (P2 del dictamen sobre 9292904:
+ * no cuentan como resueltos y la base rechaza el cierre sin selección mientras los haya) y los activos.
+ */
+export type DesLeida = { deBaja: RetiradoDeBaja[]; sinMotivo: { id: number; texto: string }[]; activos: number; activosDelTrabajo: { id: number; texto: string }[] }
+
+/** ¿Se puede terminar la DES sin marcar ninguno? Solo si hay equipos de baja con motivo y ninguno activo ni de baja sin motivo. */
+export const desTodosResueltos = (x: DesLeida | null) => !!x && x.deBaja.length > 0 && x.activos === 0 && x.sinMotivo.length === 0
+
 /** Equipo identificado de una DES que ya está dado de baja con motivo: cuenta como retirado (21/12). */
 export type RetiradoDeBaja = { id: number; texto: string; motivo: string }
 
 /**
  * Equipos identificados de la desinstalación: los que ya están dados de baja con motivo (resueltos) y cuántos siguen activos.
- * null si no se pueden leer (la pantalla funciona como antes: hay que marcar los retirados).
+ * null si no se pueden leer: la pantalla NO deja terminar la DES a ciegas y ofrece «Reintentar» (P1 del dictamen sobre bd0625d).
  */
 export async function equiposDeBajaEnDes(cliente: SupabaseClient, trabajoId: number):
-  Promise<{ deBaja: RetiradoDeBaja[]; activos: number; activosDelTrabajo: { id: number; texto: string }[] } | null> {
+  Promise<DesLeida | null> {
   try {
-    const r = await cliente.from('trabajo_equipos').select('equipo_id, anulado, equipos!trabajo_equipos_equipo_id_fkey(id, modelo, numero_serie, activo, baja_motivo)')
+    const leer = (columnas: string) => cliente.from('trabajo_equipos').select(`equipo_id, anulado, equipos!trabajo_equipos_equipo_id_fkey(${columnas})`)
       .eq('trabajo_id', trabajoId).eq('anulado', false)
+    let r = await leer('id, modelo, numero_serie, activo, baja_motivo')
+    // Base anterior a la migración de la baja (sin columna baja_motivo): se leen los equipos sin ella (ninguno cuenta como «de baja con motivo»).
+    if (r.error && (r.error.code === '42703' || /baja_motivo/.test(r.error.message ?? ''))) r = await leer('id, modelo, numero_serie, activo')
     if (r.error || !Array.isArray(r.data)) return null
-    type Eq = { id: number; modelo: string | null; numero_serie: string | null; activo: boolean | null; baja_motivo: string | null }
+    type Eq = { id: number; modelo: string | null; numero_serie: string | null; activo: boolean | null; baja_motivo?: string | null }
     const filas = (r.data as unknown as { equipo_id: number | null; equipos: Eq | Eq[] | null }[])
       .map((f) => ({ equipo_id: f.equipo_id, e: Array.isArray(f.equipos) ? f.equipos[0] : f.equipos }))
       .filter((f) => f.equipo_id != null && f.e)
@@ -113,6 +125,7 @@ export async function equiposDeBajaEnDes(cliente: SupabaseClient, trabajoId: num
     const vistos = new Set<number>()
     const deBaja: RetiradoDeBaja[] = []
     const activosDelTrabajo: { id: number; texto: string }[] = []
+    const sinMotivo: { id: number; texto: string }[] = []
     let activos = 0
     for (const { e } of filas) {
       if (!e || vistos.has(Number(e.id))) continue
@@ -120,11 +133,13 @@ export async function equiposDeBajaEnDes(cliente: SupabaseClient, trabajoId: num
       if (e.activo === false && e.baja_motivo) {
         deBaja.push({ id: Number(e.id), motivo: nombres.get(e.baja_motivo) ?? e.baja_motivo,
           texto: `${e.modelo ?? 'Sin modelo'} · ${e.numero_serie ? `nº ${e.numero_serie}` : 'sin nº de serie'}` })
-      } else {
+      } else if (e.activo !== false) {
         activos++
         activosDelTrabajo.push({ id: Number(e.id), texto: `${e.modelo ?? 'Sin modelo'} · ${e.numero_serie ? `nº ${e.numero_serie}` : 'sin nº de serie'}` })
+      } else {
+        sinMotivo.push({ id: Number(e.id), texto: `${e.modelo ?? 'Sin modelo'} · ${e.numero_serie ? `nº ${e.numero_serie}` : 'sin nº de serie'}` })
       }
     }
-    return { deBaja, activos, activosDelTrabajo }
+    return { deBaja, sinMotivo, activos, activosDelTrabajo }
   } catch { return null }
 }

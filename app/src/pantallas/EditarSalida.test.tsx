@@ -32,7 +32,7 @@ describe('Preparar salida', () => {
     expect(screen.getByLabelText('Fecha')).toHaveValue(hoy)
     expect(screen.getByText(textoFechaSalida(hoy, hoy))).toHaveTextContent(/^Salida para hoy /)
     await u.click(within(candidato('9001-01-01')).getByRole('button', { name: 'Añadir' }))
-    await u.click(screen.getByRole('button', { name: 'Preparar salida' }))
+    await u.click(screen.getByRole('button', { name: 'Guardar borrador' }))
     await waitFor(() => expect(tablas.salidas).toHaveLength(1))
     expect((tablas.salidas[0] as { fecha: string }).fecha).toBe(hoy)
   })
@@ -53,7 +53,7 @@ describe('Preparar salida', () => {
     // La entrega (3.ª) sube al primer puesto
     await u.click(within(listaParadas()[2]).getByRole('button', { name: 'Subir' }))
     await u.click(within(listaParadas()[1]).getByRole('button', { name: 'Subir' }))
-    await u.click(screen.getByRole('button', { name: 'Preparar salida' }))
+    await u.click(screen.getByRole('button', { name: 'Guardar borrador' }))
 
     await waitFor(() => expect(tablas.salidas).toHaveLength(1))
     expect(tablas.salidas[0]).toMatchObject({ tecnico_id: T1, estado: 'PREPARADA' })
@@ -106,10 +106,10 @@ describe('Preparar salida', () => {
     }) as never)
     await u.click(within(candidato('9001-02-01')).getByRole('button', { name: 'Añadir' }))
     expect(listaParadas()).toHaveLength(2)                                   // ya está en la lista
-    expect(screen.getByRole('button', { name: 'Preparar salida' })).toBeDisabled()   // pero aún no se puede guardar
+    expect(screen.getByRole('button', { name: 'Guardar borrador' })).toBeDisabled()   // pero aún no se puede guardar
     soltar()
-    await waitFor(() => expect(screen.getByRole('button', { name: 'Preparar salida' })).toBeEnabled())
-    await u.click(screen.getByRole('button', { name: 'Preparar salida' }))
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Guardar borrador' })).toBeEnabled())
+    await u.click(screen.getByRole('button', { name: 'Guardar borrador' }))
     await waitFor(() => expect(tablas.paradas).toHaveLength(2))
     expect(tablas.paradas.map((p) => [p.plan_id, p.accion])).toEqual([['9001-01-01', 'RECOGIDA'], ['9001-02-01', 'MANTENIMIENTO_CENTRO']])
   })
@@ -132,7 +132,7 @@ describe('Preparar salida', () => {
     await u.click(within(candidato('9001-02-01')).getByRole('button', { name: 'Añadir' }))   // se propondría «en el centro»
     await u.selectOptions(within(listaParadas()[0]).getByLabelText('Acción'), 'REPARACION')
     soltar()
-    await waitFor(() => expect(screen.getByRole('button', { name: 'Preparar salida' })).toBeEnabled())
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Guardar borrador' })).toBeEnabled())
     expect(within(listaParadas()[0]).getByLabelText('Acción')).toHaveValue('REPARACION')
   })
 
@@ -186,7 +186,7 @@ describe('Preparar salida', () => {
     await waitFor(() => expect(listaParadas()).toHaveLength(2))
     expect(listaParadas().map((li) => li.textContent)).toEqual([expect.stringContaining('9001-01-01'), expect.stringContaining('9001-02-01')])
     expect(tablas.salidas).toHaveLength(0)                                       // no se guarda sola: la oficina revisa
-    await u.click(screen.getByRole('button', { name: 'Preparar salida' }))
+    await u.click(screen.getByRole('button', { name: 'Guardar borrador' }))
     await waitFor(() => expect(tablas.salidas).toHaveLength(1))
     expect(tablas.paradas.map((p) => p.plan_id)).toEqual(['9001-01-01', '9001-02-01'])
   })
@@ -282,7 +282,7 @@ describe('Preparar salida', () => {
   it('una salida cerrada se ve pero no se cambia', async () => {
     montar(tablasSalida({ salidas: [{ id: 8, fecha: '2026-11-01', tecnico_id: T1, estado: 'CERRADA', notas: null }] }), '/salidas/8')
     await screen.findByRole('heading', { name: /Salida 8/ })
-    expect(screen.queryByRole('button', { name: 'Preparar salida' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Guardar borrador' })).not.toBeInTheDocument()
     expect(screen.getByLabelText('Fecha')).toBeDisabled()
   })
 

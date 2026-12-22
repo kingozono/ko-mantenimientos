@@ -12,6 +12,11 @@
 --      enlace al trabajo destino; no genera servicio REPARACION/REALIZADO falso ni pedido de reparación.
 --   4. Baja de un equipo en el taller sin reparar: solo con el motivo Reciclaje / achatarrado (catálogo de #576) y una nota
 --      de que el cliente lo acepta; en otro caso, bloquea.
+--   5. (22/12, 07:55; P2 del dictamen sobre 824041a) Los traslados solo se permiten de REPARACIÓN a MANTENIMIENTO (de plan,
+--      MTO, o puntual, MTP) y de MANTENIMIENTO (MTO o MTP) a REPARACIÓN. Cualquier otro par (REP→REP, MTP→MTO, INC→REP,
+--      DIA→REP…) se rechaza con un mensaje claro, en las dos vías (fn_trabajo_trasladar y fn_trabajo_abrir con origen
+--      abierto); la comprobación está en fn_trabajo_traslado_fila, por donde pasan las dos. Abrir un trabajo enlazado a otro
+--      SIN traslado (origen cerrado, o equipos que siguen en el cliente) no cambia.
 --
 -- Qué añade o cambia:
 --   · Situación nueva TRASLADADO en trabajo_equipos («Pasó a otro trabajo»): la fila de origen deja de estar bajo custodia de
@@ -211,6 +216,7 @@ declare
   v_sit text;
   v_al  public.trabajo_alcance;
   v_id  bigint;
+  v_tdest text;
 begin
   select * into v_o from public.trabajo_equipos te where te.id = p_fila_origen for update;
   select * into v_wo from public.trabajos w where w.id = v_o.trabajo_id;
@@ -223,6 +229,17 @@ begin
   if not public.fn_te_custodia(v_o.situacion, v_wo.donde_se_hace, v_o.recibido_en) then
     raise exception 'El equipo no está en el taller por el trabajo T-%: no hay nada que trasladar (situación %)',
       lpad(v_o.trabajo_id::text, 5, '0'), v_o.situacion;
+  end if;
+  -- Decisión de administración (22/12, P2 del dictamen sobre 824041a): solo de una reparación a un mantenimiento (de plan o
+  -- puntual) o de un mantenimiento (de plan o puntual) a una reparación. Aquí pasan los dos caminos del traslado
+  -- (fn_trabajo_trasladar y fn_trabajo_abrir con origen abierto): cualquier otro par se rechaza.
+  select w.tipo into v_tdest from public.trabajos w where w.id = p_trabajo_destino;
+  if not ((v_wo.tipo = 'REPARACION' and v_tdest in ('MANTENIMIENTO', 'MTP'))
+          or (v_wo.tipo in ('MANTENIMIENTO', 'MTP') and v_tdest = 'REPARACION')) then
+    -- (el número del destino no se nombra: al abrir con origen, el destino aún no existe si se rechaza)
+    raise exception 'Solo se trasladan equipos de una reparación a un mantenimiento (de plan o puntual) o de un mantenimiento a una reparación: de % (T-%) a % no se puede',
+      coalesce((select lower(tt.nombre) from public.trabajo_tipos tt where tt.tipo_valor = v_wo.tipo), v_wo.tipo), lpad(v_wo.id::text, 5, '0'),
+      coalesce((select lower(tt.nombre) from public.trabajo_tipos tt where tt.tipo_valor = v_tdest), v_tdest);
   end if;
   -- El destino tiene su propio trabajo pendiente: entra en el taller (o recogido, si aún no ha llegado).
   v_sit := case when v_o.situacion = 'RECOGIDO' then 'RECOGIDO' else 'EN_TALLER' end;

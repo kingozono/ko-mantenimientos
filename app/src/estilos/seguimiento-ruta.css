@@ -1,5 +1,5 @@
 /* Seguimiento de rutas (PC, Administración). Estilo actual de KO-MTO: tarjetas blancas, cifras finas, azul para acciones. */
-.seg-rejilla { display: grid; grid-template-columns: repeat(auto-fill, minmax(26rem, 1fr)); gap: var(--esp-3); margin-bottom: var(--esp-3); }
+.seg-rejilla { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--esp-3); margin-bottom: var(--esp-3); }
 .seg-tarjeta {
   background: var(--color-superficie); border: 1px solid var(--color-borde); border-radius: 18px;
   padding: 1.25rem; display: flex; flex-direction: column; gap: 0.75rem;
@@ -29,8 +29,23 @@
 .seg-titulo-pestana { margin: 0; font-size: 1.125rem; }
 .seg-aviso-general { margin-bottom: var(--esp-3); }
 .seg-posicion strong { font-weight: 700; }
-.seg-recorrido { flex-direction: row; gap: 0; overflow-x: auto; padding-top: 0.25rem; }
-.seg-paso { position: relative; flex: 1 0 9.5rem; min-width: 9.5rem; display: flex; flex-direction: column; gap: 0.5rem; padding-right: 0.75rem; }
+/* 22/12: tarjeta a todo el ancho y paradas en rejilla que baja de línea (sin desplazamiento horizontal). La línea que une
+   una parada con la anterior se recorta al empezar fila (overflow: hidden). */
+.seg-recorrido {
+  display: grid; grid-template-columns: repeat(auto-fill, minmax(12rem, 1fr)); column-gap: 0; row-gap: 1.25rem;
+  overflow: hidden; padding-top: 0.25rem;
+}
+.seg-paso { position: relative; min-width: 0; display: flex; flex-direction: column; gap: 0.5rem; padding-right: 1rem; }
+/* Alineación: el nombre ocupa siempre 2 líneas (recortado), la acción 1 línea y el estado justo debajo. */
+.seg-paso .seg-visita-texto { gap: 0.35rem; }
+.seg-paso-nombre {
+  display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; overflow: hidden;
+  line-height: 1.3; height: 2.6em; overflow-wrap: anywhere;
+}
+.seg-paso-accion { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; line-height: 1.4; height: 1.4em; }
+.seg-paso-estado { display: flex; }
+.salida-zonas { color: var(--color-suave); }
+.salida-zona[title] { text-decoration: underline dotted; cursor: help; }
 .seg-paso .seg-num { position: relative; z-index: 1; background: var(--color-superficie); }
 .seg-paso::before { content: ''; position: absolute; top: 0.875rem; left: calc(-100% + 1.75rem); right: 100%; border-top: 2px solid var(--color-borde); }
 .seg-paso:first-child::before { display: none; }

@@ -17,6 +17,22 @@ const TONO_ESTADO_SALIDA: Record<string, TonoInsignia> = {
   PREPARADA: 'neutra', CONFIRMADA: 'info', EN_CURSO: 'aviso', CERRADA: 'ok', ANULADA: 'error',
 }
 
+/** «7 paradas · Zonas 48.01, 48.03»: las zonas que visita, en el orden de las paradas; el nombre de la zona, en `title`. */
+export function ParadasYZonas({ s }: { s: ResumenSalida }) {
+  return (
+    <span className="salida-paradas-zonas">
+      <span className="num">{s.paradas} {s.paradas === 1 ? 'parada' : 'paradas'}</span>
+      {s.zonas.length > 0 && (
+        <span className="salida-zonas"> · {s.zonas.length === 1 ? 'Zona' : 'Zonas'}{' '}
+          {s.zonas.map((z, i) => (
+            <span key={z.codigo}>{i > 0 ? ', ' : ''}<span className="salida-zona" title={z.nombre || undefined}>{z.codigo}</span></span>
+          ))}
+        </span>
+      )}
+    </span>
+  )
+}
+
 export function Salidas({ cliente }: { cliente: SupabaseClient }) {
   const [params, setParams] = useSearchParams()
   const hoy = hoyEnEspana()
@@ -62,7 +78,7 @@ export function Salidas({ cliente }: { cliente: SupabaseClient }) {
       {!datos && !error && <p className="suave">Cargando…</p>}
       {datos && (datos.salidas.length === 0 ? <p>{hayRango ? 'No hay salidas en ese periodo.' : 'No hay salidas en los últimos 10 días ni próximas.'}</p> : (
         <table className="lista">
-          <thead><tr><th>Nº</th><th>Fecha</th><th>Técnico</th><th>Estado</th><th className="num">Paradas</th><th></th></tr></thead>
+          <thead><tr><th>Nº</th><th>Fecha</th><th>Técnico</th><th>Estado</th><th>Paradas y zonas</th><th></th></tr></thead>
           <tbody>
             {datos.salidas.map((s) => (
               <tr key={s.id}>
@@ -70,7 +86,7 @@ export function Salidas({ cliente }: { cliente: SupabaseClient }) {
                 <td data-etiqueta="Fecha"><span className="valor">{fechaCorta(s.fecha)}</span></td>
                 <td data-etiqueta="Técnico"><span className="valor">{nombre(s.tecnico_id)}</span></td>
                 <td data-etiqueta="Estado"><span className="valor"><Insignia tono={TONO_ESTADO_SALIDA[s.estado] ?? 'neutra'}>{TEXTO_ESTADO_SALIDA[s.estado] ?? s.estado}</Insignia></span></td>
-                <td data-etiqueta="Paradas" className="num"><span className="valor">{s.paradas}</span></td>
+                <td data-etiqueta="Paradas y zonas"><span className="valor"><ParadasYZonas s={s} /></span></td>
                 <td data-etiqueta=""><span className="valor"><Link className="enlace-ver" to={`/salidas/${s.id}`}>Abrir</Link></span></td>
               </tr>
             ))}

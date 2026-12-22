@@ -193,7 +193,10 @@ function Ficha({ cliente, perfil, tabla, registro }: { cliente: SupabaseClient; 
               <button type="button" className="secundario" disabled={ocupado}
                 onClick={() => { setTextos(textosDe(tabla, original)); setError(null); setAviso(null) }}>Deshacer</button>
             </div>
-            {tabla !== 'planes' && <p className="suave pequeno">Dar de baja: quita «{campos.find((c) => c.nombre === 'activo')?.etiqueta ?? 'Activo'}». Nada se borra.</p>}
+            {/* 21/12: un equipo se da de baja (o de alta otra vez) desde su ficha, con motivo; aquí ya no se cambia «Activo». */}
+            {tabla === 'equipos'
+              ? <p className="suave pequeno">Para dar de baja o de alta este equipo, usa «Dar de baja» en <Link to={`/equipos/${registro}`}>su ficha</Link>.</p>
+              : tabla !== 'planes' && <p className="suave pequeno">Dar de baja: quita «{campos.find((c) => c.nombre === 'activo')?.etiqueta ?? 'Activo'}». Nada se borra.</p>}
           </form>
         ) : (
           <dl className="datos-lectura">

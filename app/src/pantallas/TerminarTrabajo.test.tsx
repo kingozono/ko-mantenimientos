@@ -6,7 +6,7 @@ import { MemoryRouter } from 'react-router-dom'
 import { App } from '../App'
 import { AlmacenMemoria } from '../lib/cola/almacen'
 import { clienteFalso } from '../pruebas/clienteFalso'
-import { argsTerminar, validarTerminar, type DatosTerminar } from '../lib/terminarTrabajo'
+import { argsTerminar, equiposDeBajaEnDes, validarTerminar, type DatosTerminar } from '../lib/terminarTrabajo'
 
 const configOk = { ok: true as const, url: 'https://ejemplo.supabase.co', clave: 'sb_publishable_ficticia' }
 const YO = '00000000-0000-4000-8000-000000000001'
@@ -46,6 +46,8 @@ describe('Terminar los tipos nuevos · reglas', () => {
     expect(validarTerminar('INS', VACIO)).toBe('Añade los equipos instalados.')
     expect(validarTerminar('INS', { ...VACIO, nuevos: [{ modelo: 'M', numero_serie: '' }] })).toBe('Cada equipo nuevo necesita modelo y número de serie.')
     expect(validarTerminar('DES', VACIO)).toBe('Marca los equipos retirados.')
+    expect(validarTerminar('DES', VACIO, { desTodosDeBaja: true })).toBeNull()   // 21/12: todos ya dados de baja con motivo
+    expect(validarTerminar('INS', VACIO, { desTodosDeBaja: true })).toBe('Añade los equipos instalados.')
     expect(validarTerminar('PRE', { ...VACIO, fechaEnvio: '' })).toBe('Indica la fecha de envío.')
     expect(validarTerminar('EST', VACIO)).toBe('Indica el resultado: aceptado, rechazado o pendiente.')
     expect(validarTerminar('FAB', VACIO)).toBe('Escribe la nota de cierre.')
@@ -99,6 +101,137 @@ describe('Terminar los tipos nuevos · ficha', () => {
     await userEvent.click(within(form).getByRole('button', { name: 'Terminar' }))
     await waitFor(() => expect(llamadas(f)).toHaveLength(1))
     expect(llamadas(f)[0]).toMatchObject({ p_equipos: [22], p_fecha: expect.stringMatching(/^\d{4}-\d{2}-\d{2}$/) })
+  })
+
+  it('DES con TODOS sus equipos ya dados de baja con motivo: se ven como retirados y se termina sin marcar ninguno (P1 del dictamen sobre 45a13ee)', async () => {
+    const t = tablas('DES')
+    ;(t.trabajos[0] as Record<string, unknown>).planes = { centros: { id: 3, nombre: 'Centro ficticio 03', clientes: { nombre: 'Cliente ficticio 9001' } } }
+    ;(t as Record<string, unknown>).trabajo_equipos = [
+      { id: 501, trabajo_id: 95, equipo_id: 24, anulado: false, situacion: 'EN_CLIENTE',
+        equipos: { id: 24, modelo: 'Modelo ficticio', numero_serie: 'FIC-24', activo: false, baja_motivo: 'RECICLAJE' } }]
+    ;(t as Record<string, unknown>).motivos_baja_equipo = [{ codigo: 'RECICLAJE', nombre: 'Reciclaje o achatarrado' }]
+    const f = clienteFalso({ sesionInicial: true, tablas: t, rpc: (async (fn: string) => (fn === 'fn_trabajo_terminar' ? ok(95) : ok(null))) as never,
+      perfil: { nombre: 'Persona ficticia', rol: 'oficina', activo: true } })
+    render(<MemoryRouter initialEntries={['/trabajos/95']}><App config={configOk} cliente={f.cliente} almacen={new AlmacenMemoria()} /></MemoryRouter>)
+    const form = await screen.findByRole('form', { name: 'Terminar la desinstalación' })
+    const ya = await within(form).findByTestId('des-ya-de-baja')
+    expect(ya).toHaveTextContent('FIC-24')
+    expect(ya).toHaveTextContent('Reciclaje o achatarrado')
+    expect(within(form).getByText(/puedes terminarla sin marcar ninguno/)).toBeInTheDocument()
+    expect(within(form).queryAllByRole('checkbox')).toHaveLength(0)
+    await userEvent.click(within(form).getByRole('button', { name: 'Terminar' }))
+    await waitFor(() => expect(llamadas(f)).toHaveLength(1))
+    expect(llamadas(f)[0]).toMatchObject({ p_equipos: [], p_fecha: expect.stringMatching(/^\d{4}-\d{2}-\d{2}$/) })
+  })
+
+  it('DES con un equipo de baja y otro activo: el activo hay que marcarlo', async () => {
+    const t = tablas('DES')
+    ;(t.trabajos[0] as Record<string, unknown>).planes = { centros: { id: 1, nombre: 'Centro ficticio 01', clientes: { nombre: 'Cliente ficticio 9001' } } }
+    ;(t as Record<string, unknown>).trabajo_equipos = [
+      { id: 501, trabajo_id: 95, equipo_id: 24, anulado: false, situacion: 'EN_CLIENTE',
+        equipos: { id: 24, modelo: 'Modelo ficticio', numero_serie: 'FIC-24', activo: false, baja_motivo: 'RECICLAJE' } },
+      { id: 502, trabajo_id: 95, equipo_id: 21, anulado: false, situacion: 'EN_CLIENTE',
+        equipos: { id: 21, modelo: 'Modelo ficticio', numero_serie: 'FIC-21', activo: true, baja_motivo: null } }]
+    const f = clienteFalso({ sesionInicial: true, tablas: t, rpc: (async (fn: string) => (fn === 'fn_trabajo_terminar' ? ok(95) : ok(null))) as never,
+      perfil: { nombre: 'Persona ficticia', rol: 'oficina', activo: true } })
+    render(<MemoryRouter initialEntries={['/trabajos/95']}><App config={configOk} cliente={f.cliente} almacen={new AlmacenMemoria()} /></MemoryRouter>)
+    const form = await screen.findByRole('form', { name: 'Terminar la desinstalación' })
+    await within(form).findByTestId('des-ya-de-baja')
+    expect(within(form).queryByText(/puedes terminarla sin marcar ninguno/)).toBeNull()
+    await userEvent.click(within(form).getByRole('button', { name: 'Terminar' }))
+    expect(await within(form).findByRole('alert')).toHaveTextContent('Marca los equipos retirados.')
+    expect(llamadas(f)).toHaveLength(0)
+  })
+
+  it('DES parcial (decisión 21/12): con dos equipos activos y solo uno marcado, avisa de cuál se queda y deja terminar', async () => {
+    const t = tablas('DES')
+    ;(t.trabajos[0] as Record<string, unknown>).planes = { centros: { id: 1, nombre: 'Centro ficticio 01', clientes: { nombre: 'Cliente ficticio 9001' } } }
+    ;(t as Record<string, unknown>).trabajo_equipos = [
+      { id: 503, trabajo_id: 95, equipo_id: 21, anulado: false, situacion: 'EN_CLIENTE',
+        equipos: { id: 21, modelo: 'Modelo ficticio', numero_serie: 'FIC-21', activo: true, baja_motivo: null } },
+      { id: 504, trabajo_id: 95, equipo_id: 22, anulado: false, situacion: 'EN_CLIENTE',
+        equipos: { id: 22, modelo: 'Modelo ficticio', numero_serie: 'FIC-22', activo: true, baja_motivo: null } }]
+    const f = clienteFalso({ sesionInicial: true, tablas: t, rpc: (async (fn: string) => (fn === 'fn_trabajo_terminar' ? ok(95) : ok(null))) as never,
+      perfil: { nombre: 'Persona ficticia', rol: 'oficina', activo: true } })
+    render(<MemoryRouter initialEntries={['/trabajos/95']}><App config={configOk} cliente={f.cliente} almacen={new AlmacenMemoria()} /></MemoryRouter>)
+    const form = await screen.findByRole('form', { name: 'Terminar la desinstalación' })
+    const caja = await within(form).findByRole('group', { name: 'Equipos retirados' })
+    await userEvent.click(await within(caja).findByLabelText(/FIC-21/))
+    const aviso = await within(form).findByTestId('des-se-quedan')
+    expect(aviso).toHaveTextContent('FIC-22')
+    expect(aviso).not.toHaveTextContent('FIC-21')
+    await userEvent.click(within(form).getByRole('button', { name: 'Terminar' }))
+    await waitFor(() => expect(llamadas(f)).toHaveLength(1))
+    expect(llamadas(f)[0]).toMatchObject({ p_equipos: [21] })
+  })
+
+  // P1 del dictamen sobre bd0625d: no se termina una DES sin saber qué equipos del trabajo se quedan.
+  function desConLectura(modo: 'lenta' | 'falla') {
+    const t = tablas('DES')
+    ;(t.trabajos[0] as Record<string, unknown>).planes = { centros: { id: 1, nombre: 'Centro ficticio 01', clientes: { nombre: 'Cliente ficticio 9001' } } }
+    const f = clienteFalso({ sesionInicial: true, tablas: t, rpc: (async (fn: string) => (fn === 'fn_trabajo_terminar' ? ok(95) : ok(null))) as never,
+      perfil: { nombre: 'Persona ficticia', rol: 'oficina', activo: true } })
+    const original = f.cliente.from.bind(f.cliente) as (tabla: string) => { select: (c?: string) => unknown }
+    ;(f.cliente as unknown as { from: unknown }).from = (tabla: string) => {
+      const q = original(tabla)
+      if (tabla !== 'trabajo_equipos') return q
+      const select = q.select.bind(q)
+      q.select = (c?: string) => {
+        if (!c?.includes('trabajo_equipos_equipo_id_fkey')) return select(c)
+        const encadenable: Record<string, unknown> = {}
+        for (const m of ['eq', 'in', 'is', 'order', 'limit', 'neq', 'not', 'range']) encadenable[m] = () => encadenable
+        encadenable.then = (ok: (v: unknown) => unknown) => (modo === 'lenta' ? new Promise(() => undefined)
+          : Promise.resolve({ data: null, error: { code: 'XX000', message: 'fallo ficticio' }, status: 500 }).then(ok))
+        return encadenable
+      }
+      return q
+    }
+    render(<MemoryRouter initialEntries={['/trabajos/95']}><App config={configOk} cliente={f.cliente} almacen={new AlmacenMemoria()} /></MemoryRouter>)
+    return f
+  }
+
+  it('DES en una base sin la migración de la baja (sin baja_motivo): lee los equipos igual, sin «de baja con motivo»', async () => {
+    const f = clienteFalso({ sinColumna: { tabla: 'trabajo_equipos', columna: 'baja_motivo' }, tablas: { trabajo_equipos: [
+      { id: 1, trabajo_id: 95, equipo_id: 21, anulado: false, equipos: { id: 21, modelo: 'Modelo ficticio', numero_serie: 'FIC-21', activo: true } }] } })
+    expect(await equiposDeBajaEnDes(f.cliente, 95)).toEqual({ deBaja: [], sinMotivo: [], activos: 1, activosDelTrabajo: [{ id: 21, texto: 'Modelo ficticio · nº FIC-21' }] })
+  })
+
+  it('P2 del dictamen sobre 9292904: con equipos de baja con motivo y otro de baja SIN motivo, no dice que todo está resuelto', async () => {
+    const t = tablas('DES')
+    ;(t.trabajos[0] as Record<string, unknown>).planes = { centros: { id: 3, nombre: 'Centro ficticio 03', clientes: { nombre: 'Cliente ficticio 9001' } } }
+    ;(t as Record<string, unknown>).trabajo_equipos = [
+      { id: 505, trabajo_id: 95, equipo_id: 24, anulado: false, situacion: 'EN_CLIENTE',
+        equipos: { id: 24, modelo: 'Modelo ficticio', numero_serie: 'FIC-24', activo: false, baja_motivo: 'RECICLAJE' } },
+      { id: 506, trabajo_id: 95, equipo_id: 25, anulado: false, situacion: 'EN_CLIENTE',
+        equipos: { id: 25, modelo: 'Modelo ficticio', numero_serie: 'FIC-25', activo: false, baja_motivo: null } }]
+    const f = clienteFalso({ sesionInicial: true, tablas: t, rpc: (async (fn: string) => (fn === 'fn_trabajo_terminar' ? ok(95) : ok(null))) as never,
+      perfil: { nombre: 'Persona ficticia', rol: 'oficina', activo: true } })
+    render(<MemoryRouter initialEntries={['/trabajos/95']}><App config={configOk} cliente={f.cliente} almacen={new AlmacenMemoria()} /></MemoryRouter>)
+    const form = await screen.findByRole('form', { name: 'Terminar la desinstalación' })
+    expect(await within(form).findByTestId('des-sin-motivo')).toHaveTextContent('FIC-25')
+    expect(within(form).queryByText(/puedes terminarla sin marcar ninguno/)).toBeNull()
+    await userEvent.click(within(form).getByRole('button', { name: 'Terminar' }))
+    expect(await within(form).findByRole('alert')).toHaveTextContent('Marca los equipos retirados.')
+    expect(llamadas(f)).toHaveLength(0)
+  })
+
+  it('DES con la lista del trabajo cargando: no se envía el cierre', async () => {
+    const f = desConLectura('lenta')
+    const form = await screen.findByRole('form', { name: 'Terminar la desinstalación' })
+    const caja = await within(form).findByRole('group', { name: 'Equipos retirados' })
+    expect(within(caja).getByText(/Cargando los equipos de la desinstalación/)).toBeInTheDocument()
+    await userEvent.click(await within(caja).findByLabelText(/FIC-21/))
+    await userEvent.click(within(form).getByRole('button', { name: 'Terminar' }))
+    expect(await within(form).findByText(/Espera a que se carguen los equipos/)).toBeInTheDocument()
+    expect(llamadas(f)).toHaveLength(0)
+  })
+
+  it('DES con la lista del trabajo sin poder leerse: «Reintentar» y no se envía el cierre', async () => {
+    const f = desConLectura('falla')
+    const form = await screen.findByRole('form', { name: 'Terminar la desinstalación' })
+    expect(await within(form).findByRole('button', { name: 'Reintentar' })).toBeInTheDocument()
+    expect(within(form).getByRole('button', { name: 'Terminar' })).toBeDisabled()
+    expect(llamadas(f)).toHaveLength(0)
   })
 
   it('PRE: fecha de envío y resultado; «pendiente» guarda sin terminar', async () => {

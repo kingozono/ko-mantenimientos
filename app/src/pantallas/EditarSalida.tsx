@@ -111,6 +111,10 @@ export function EditarSalida({ cliente }: { cliente: SupabaseClient }) {
   // Avisos abiertos que piden una visita (#209): incidencia, reparación y presupuesto.
   const [avisos, setAvisos] = useState<Aviso[]>([])
   const avisoInicial = nueva ? Number(params.get('aviso')) || 0 : 0
+  // Desde «Terminados sin entrega asignada» (?entrega=<trabajo>): la entrega entra una sola vez, en una salida nueva o en esta.
+  const entregaInicial = Number(params.get('entrega')) || 0
+  const entregaAnadida = useRef(false)
+  const [avisoEntrega, setAvisoEntrega] = useState<string | null>(null)
   const avisoAnadido = useRef(false)
   // 21/12: pospuestos y trabajos de mantenimiento abiertos. Son una ayuda: si no se pueden leer, sin bloque (null).
   const [pospuestos, setPospuestos] = useState<Pospuesto[] | null>(null)
@@ -189,6 +193,23 @@ export function EditarSalida({ cliente }: { cliente: SupabaseClient }) {
     anadirAviso(a)
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [avisos, salida, avisoInicial])
+
+  useEffect(() => {
+    if (!entregaInicial || entregaAnadida.current || !salida) return
+    entregaAnadida.current = true
+    if (salida.estado !== 'PREPARADA' && salida.estado !== 'CONFIRMADA') {
+      setAvisoEntrega(`No se ha añadido la entrega del trabajo ${entregaInicial}: esta salida ya no se puede cambiar.`); return
+    }
+    if (salida.paradas.some((p) => p.trabajo_id === entregaInicial && p.accion === 'ENTREGA')) {
+      setAvisoEntrega(`La entrega del trabajo ${entregaInicial} ya está en esta salida.`); return
+    }
+    const e = entregas.find((x) => x.trabajo_id === entregaInicial)
+    if (!e) { setAvisoEntrega(`No se ha añadido la entrega del trabajo ${entregaInicial}: no tiene nada pendiente de entregar o no se puede ver.`); return }
+    const c = candidatos.find((x) => x.plan_id === e.plan_id)
+    void anadir(e.plan_id, c ? [c.cliente, c.centro].filter(Boolean).join(' · ') : '', e.trabajo_id, { accion: 'ENTREGA', notas: null })
+    setAvisoEntrega(`Añadida la entrega del trabajo ${e.trabajo_id}. Revisa la salida y pulsa «Guardar».`)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [salida, entregas, entregaInicial])
 
   // #306: técnico habitual y técnico del trabajo de cada parada, para avisar si no es el de la salida (sin reasignar).
   const [tecnicosParadas, setTecnicosParadas] = useState<TecnicosDeParadas>({ habitual: {}, delTrabajo: {} })
@@ -509,6 +530,7 @@ export function EditarSalida({ cliente }: { cliente: SupabaseClient }) {
 
       {error && <p className="error" role="alert">{error}</p>}
       {aviso && <p className="aviso-linea" role="status">{aviso}</p>}
+      {avisoEntrega && <p className="aviso-linea" role="status">{avisoEntrega}</p>}
       {noEncontrados.length > 0 && (
         <p className="error" role="alert">
           No se han añadido {noEncontrados.length === 1 ? 'este plan' : 'estos planes'} (no está{noEncontrados.length === 1 ? '' : 'n'} en

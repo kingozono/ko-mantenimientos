@@ -4,9 +4,9 @@
 // Aquí solo se cuenta; adónde lleva cada cifra lo decide la pantalla (pantallas/Inicio.tsx). Repositorio público: sin datos.
 import type { SupabaseClient } from '@supabase/supabase-js'
 import { hoyEnEspana, sumarDias } from './fechas'
-import { leerListosEntregar } from './listosEntregar'
 import { CATALOGO_TIPOS, tipoPorCodigo } from './nuevoTrabajo'
 import { cargarSeguimiento } from './seguimientoRuta'
+import { contarSinEntrega, leerTerminadosSinEntrega } from './sinEntrega'
 
 /** Días que un trabajo puede llevar abierto antes de salir en «Se escapa» (maqueta del 20/12). */
 export const DIAS_QUIETO = 10
@@ -49,7 +49,7 @@ export async function leerRutasHoy(cliente: SupabaseClient): Promise<RutasHoy> {
   }
 }
 
-// ----------------------------------------------------------------------------- salidas: entregas, visitas y entregas por asignar
+// ----------------------------------------------------------------------------- salidas: entregas de hoy y visitas por confirmar
 
 type ParadaLeida = { id: number; salida_id: number; trabajo_id: number | null; accion: string; confirmacion: string | null; cancelada_en?: string | null }
 export type Salidas = {
@@ -57,18 +57,16 @@ export type Salidas = {
   entregasHoy: number; entregasConfirmadas: number
   /** Visitas de mañana sin confirmar (pendientes de llamar o sin respuesta). */
   porConfirmar: number; sinRespuesta: number
-  /** Trabajos con una entrega ya puesta en una salida de hoy en adelante. */
-  conEntrega: ReadonlySet<number>
 }
 
 const vigente = (p: ParadaLeida) => p.confirmacion !== 'APLAZADA' && !p.cancelada_en
 
-/** Salidas de hoy en adelante (no anuladas) y sus paradas: una sola lectura para tres cifras. */
+/** Salidas de hoy en adelante (no anuladas) y sus paradas: una sola lectura para dos cifras. */
 export async function leerSalidas(cliente: SupabaseClient, hoy: string = hoyEnEspana()): Promise<Salidas> {
   const manana = sumarDias(hoy, 1)
   const salidas = comprobar(await cliente.from('salidas').select('id, fecha, estado').gte('fecha', hoy).neq('estado', 'ANULADA')) as
     { id: number; fecha: string }[]
-  const vacio: Salidas = { entregasHoy: 0, entregasConfirmadas: 0, porConfirmar: 0, sinRespuesta: 0, conEntrega: new Set() }
+  const vacio: Salidas = { entregasHoy: 0, entregasConfirmadas: 0, porConfirmar: 0, sinRespuesta: 0 }
   if (salidas.length === 0) return vacio
   const fecha = new Map(salidas.map((s) => [Number(s.id), s.fecha]))
   const paradas = (comprobar(await cliente.from('paradas').select('id, salida_id, trabajo_id, accion, confirmacion, cancelada_en')
@@ -81,16 +79,17 @@ export async function leerSalidas(cliente: SupabaseClient, hoy: string = hoyEnEs
     entregasConfirmadas: entregas.filter((p) => p.confirmacion === 'CONFIRMADA').length,
     porConfirmar: manan.length,
     sinRespuesta: manan.filter((p) => p.confirmacion === 'SIN_RESPUESTA').length,
-    conEntrega: new Set(paradas.filter((p) => p.accion === 'ENTREGA' && p.trabajo_id != null).map((p) => Number(p.trabajo_id))),
   }
 }
 
 export type SinEntrega = { trabajos: number; equipos: number }
 
-/** Trabajos del taller con todo terminado y algo por entregar que aún no tienen entrega en ninguna salida de hoy en adelante. */
-export async function leerSinEntrega(cliente: SupabaseClient, conEntrega: ReadonlySet<number>): Promise<SinEntrega> {
-  const listos = (await leerListosEntregar(cliente)).filter((l) => !conEntrega.has(l.trabajo_id))
-  return { trabajos: listos.length, equipos: listos.reduce((s, l) => s + l.terminados, 0) }
+/**
+ * Trabajos con todo terminado y algo por entregar que aún no tienen entrega asignada (ni en una salida abierta ni con un envío
+ * previsto). La misma lectura que la pantalla /trabajos/sin-entrega (lib/sinEntrega.ts): el número y la lista coinciden.
+ */
+export async function leerSinEntrega(cliente: SupabaseClient): Promise<SinEntrega> {
+  return contarSinEntrega(await leerTerminadosSinEntrega(cliente))
 }
 
 // ----------------------------------------------------------------------------- trabajos abiertos

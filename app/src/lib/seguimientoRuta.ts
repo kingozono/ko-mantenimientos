@@ -47,6 +47,9 @@ export type VisitaSeg = {
   etiqueta: string
   accion: Accion
   cita: string | null
+  /** Trabajo de la visita (si lo tiene) y confirmación de la cita (PENDIENTE, CONFIRMADA o SIN_RESPUESTA). Para la lista filtrada. */
+  trabajoId?: number | null
+  confirmacion?: string | null
   /** pendiente · parcial (registrada, pero faltan unidades) · completa · sin_detalle (registrada, sin poder saber cuántas unidades). */
   estado: 'pendiente' | 'parcial' | 'completa' | 'sin_detalle'
   /** Para el texto de la tarjeta: «Recogida registrada (2 de 3)». null si no hay nada que decir. */
@@ -310,7 +313,7 @@ export function resumirSeguimiento(fecha: string, datos: Datos): GrupoSeg[] {
             && !((sinAtribuirHasta.get(`${p.trabajo_id}:${p.accion}`) ?? '') >= reg.hora), unidades: reg.unidades, resultado: reg.resultado })
       return {
         id: p.id, salidaId: p.salida_id, planId: p.plan_id, etiqueta: p.etiqueta, accion: p.accion,
-        cita: p.cita_hora?.slice(0, 5) ?? null, estado, detalle, hecha: estado === 'completa',
+        cita: p.cita_hora?.slice(0, 5) ?? null, trabajoId: p.trabajo_id, confirmacion: p.confirmacion, estado, detalle, hecha: estado === 'completa',
         registradaEn: reg?.hora ?? null, aplazadaAntes: origenDe.get(p.id) ?? null,
       }
     })
@@ -450,6 +453,37 @@ async function leerProgresos(cliente: SupabaseClient, paradas: ParadaSeg[]): Pro
     }
   } catch { return {} }
   return m
+}
+
+// ── Filtro por acción (Panel › «Entregas previstas», propuesta del 22/12) ──────────────────────────────────
+
+/** Acciones por las que se puede filtrar el seguimiento desde un enlace (`?accion=`). */
+export const ACCIONES_FILTRO = ['ENTREGA', 'RECOGIDA'] as const
+export type AccionFiltro = (typeof ACCIONES_FILTRO)[number]
+export const esAccionFiltro = (x: string | null | undefined): x is AccionFiltro => ACCIONES_FILTRO.includes(x as AccionFiltro)
+
+export type VisitaFiltrada = VisitaSeg & { tecnicoId: string | null }
+
+/** Las visitas vigentes de hoy de esa acción, de todos los técnicos, por hora de cita (sin cita, al final). Misma cuenta que el Panel:
+ *  sin aplazadas (la que se ha vuelto a citar cuenta una vez) ni canceladas. */
+export function visitasDeAccion(grupos: GrupoSeg[], accion: AccionFiltro): VisitaFiltrada[] {
+  return grupos.flatMap((g) => g.visitas.filter((v) => v.accion === accion).map((v) => ({ ...v, tecnicoId: g.tecnicoId })))
+    .sort((a, b) => (a.cita ?? '99') < (b.cita ?? '99') ? -1 : (a.cita ?? '99') > (b.cita ?? '99') ? 1 : a.salidaId - b.salidaId || a.id - b.id)
+}
+
+/** «Cita confirmada» · «Pendiente de llamar» · «Sin respuesta». */
+export function textoConfirmacion(c: string | null | undefined): string {
+  if (c === 'CONFIRMADA') return 'Cita confirmada'
+  if (c === 'SIN_RESPUESTA') return 'Sin respuesta'
+  return 'Pendiente de llamar'
+}
+
+/** «Hecha» · «Pendiente» · «Parcial (…)» · «Registrada sin detalle». */
+export function textoEstadoVisita(v: Pick<VisitaSeg, 'estado' | 'detalle'>): string {
+  if (v.estado === 'completa') return 'Hecha'
+  if (v.estado === 'parcial') return v.detalle ? `Parcial · ${v.detalle}` : 'Parcial'
+  if (v.estado === 'sin_detalle') return 'Registrada, sin detalle de unidades'
+  return 'Pendiente'
 }
 
 // ── Textos ─────────────────────────────────────────────────────────────────────────────────────────────────

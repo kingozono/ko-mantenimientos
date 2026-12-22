@@ -7,8 +7,9 @@
 //  · fn_trabajo_abrir con una clave ESTABLE por parada: un doble clic o un reintento devuelve el mismo trabajo.
 //  · El enlace es un UPDATE de paradas.trabajo_id, que la oficina ya puede hacer (política oficina_cambia, 20261202110000;
 //    es lo mismo que escribe «Guardar borrador»). Solo si la parada sigue sin ese enlace: repetir no cambia nada.
-//  · Si el enlace no se pudiera escribir, la ruta del móvil (trabajoDeParada en lib/ruta.ts) ya resuelve una parada sin
-//    trabajo por el ÚNICO trabajo abierto de su plan, y la base la enlaza sola al primer registro (fn_evento_enlazar_parada).
+//  · Si el enlace no se pudiera escribir en una parada SIN trabajo, la ruta del móvil (trabajoDeParada en lib/ruta.ts) ya la
+//    resuelve por el ÚNICO trabajo abierto de su plan, y la base la enlaza sola al primer registro (fn_evento_enlazar_parada).
+//    Con un trabajo cerrado puesto, el móvil no busca por el plan: la pantalla ofrece entonces «Enlazar trabajo N».
 // Sin datos reales.
 import type { SupabaseClient } from '@supabase/supabase-js'
 import type { ParadaEdicion } from './salidas'
@@ -16,25 +17,31 @@ import type { TrabajoDePlan } from './salidaCandidatos'
 import { abrirTrabajo, esYaAbierto, leerEquiposPlan, trabajoAbiertoDe, trabajoDeClave, type DatosNuevoTrabajo } from './nuevoTrabajo'
 import { textoError } from './escritura'
 
+type ParadaRecogida = Pick<ParadaEdicion, 'id' | 'plan_id' | 'trabajo_id' | 'accion' | 'confirmacion'> & { cancelada_en?: string | null }
+
 /**
- * ¿Se ofrece «Abrir trabajo de recogida» en esta parada? Recogida guardada (tiene id), no aplazada ni cancelada, y su plan
- * sin NINGÚN trabajo abierto (con uno abierto el móvil ya lo usa; con un enlace a un trabajo cerrado y otro abierto en el
- * plan no se abre un tercero). `trabajos` null (sin datos): no se ofrece.
+ * Qué se ofrece en una parada de recogida sin trabajo abierto con el que registrar (`trabajos` null, sin datos: nada):
+ *  · 'abrir': su plan no tiene NINGÚN trabajo abierto → «Abrir trabajo de recogida».
+ *  · { enlazar: id }: la parada está enlazada a un trabajo que ya no está abierto y su plan tiene UNO abierto. El móvil
+ *    no lo usa (con `trabajo_id` puesto, trabajoDeParada da «enlazado_no_valido»): hay que enlazar ese (P1 de Codex, #599).
+ *  · null: no hace falta (ya tiene uno abierto, o el móvil lo resuelve por el plan) o no se puede decidir solo (varios
+ *    abiertos en el plan: se elige en Trabajos), o no es una recogida guardada, vigente y sin aplazar.
  */
-export function puedeAbrirRecogida(
-  p: Pick<ParadaEdicion, 'id' | 'plan_id' | 'trabajo_id' | 'accion' | 'confirmacion'> & { cancelada_en?: string | null },
-  trabajos: TrabajoDePlan[] | null,
-): boolean {
-  if (trabajos === null || p.id === undefined || p.accion !== 'RECOGIDA') return false
-  if (p.confirmacion === 'APLAZADA' || p.cancelada_en) return false
-  if (trabajos.some((t) => t.plan_id === p.plan_id && t.estado === 'ABIERTO')) return false
-  // Enlazada a un trabajo que sigue abierto (aunque no sea de este plan en la lista leída): no hace falta.
+export function accionRecogida(p: ParadaRecogida, trabajos: TrabajoDePlan[] | null): 'abrir' | { enlazar: number } | null {
+  if (trabajos === null || p.id === undefined || p.accion !== 'RECOGIDA') return null
+  if (p.confirmacion === 'APLAZADA' || p.cancelada_en) return null
+  const abiertos = trabajos.filter((t) => t.plan_id === p.plan_id && t.estado === 'ABIERTO')
   if (p.trabajo_id != null) {
     const t = trabajos.find((x) => Number(x.id) === Number(p.trabajo_id))
-    if (!t || t.estado === 'ABIERTO') return false
+    if (!t || t.estado === 'ABIERTO') return null
+    if (abiertos.length === 1) return { enlazar: Number(abiertos[0].id) }
+    return abiertos.length === 0 ? 'abrir' : null
   }
-  return true
+  return abiertos.length === 0 ? 'abrir' : null
 }
+
+/** ¿Se ofrece «Abrir trabajo de recogida» en esta parada? */
+export const puedeAbrirRecogida = (p: ParadaRecogida, trabajos: TrabajoDePlan[] | null) => accionRecogida(p, trabajos) === 'abrir'
 
 /**
  * Clave estable de la parada para fn_trabajo_abrir (uuid). Se deriva de su id (SHA-256 de un texto fijo con el id), con
@@ -61,7 +68,9 @@ export function datosRecogida(planId: string, cantidadPrevista: number | null, e
 }
 
 export type ResultadoRecogida =
-  | { tipo: 'ok'; trabajoId: number; enlazada: boolean; yaAbierto: boolean; sinEquipos: boolean }
+  | { tipo: 'ok'; trabajoId: number; enlazada: boolean; yaAbierto: boolean; sinEquipos: boolean
+      /** Sin enlace, ¿lo encuentra el móvil por el plan? Solo si la parada no tenía trabajo (con uno cerrado puesto, no). */
+      movilPorPlan: boolean }
   | { tipo: 'error'; mensaje: string }
 
 type Plan = { centro_id: number | null; cantidad_prevista: number | null }
@@ -81,7 +90,7 @@ async function leerPlan(cliente: SupabaseClient, planId: string): Promise<Plan |
  * Enlaza la parada al trabajo, solo si sigue como estaba (sin trabajo, o con el cerrado que tenía). Devuelve true si la
  * parada queda enlazada a ese trabajo (también si ya lo estaba: segundo clic).
  */
-async function enlazar(cliente: SupabaseClient, p: Pick<ParadaEdicion, 'id' | 'trabajo_id'>, trabajoId: number): Promise<boolean> {
+export async function enlazarParada(cliente: SupabaseClient, p: Pick<ParadaEdicion, 'id' | 'trabajo_id'>, trabajoId: number): Promise<boolean> {
   try {
     let q = cliente.from('paradas').update({ trabajo_id: trabajoId }).eq('id', p.id!).is('cancelada_en', null)
     q = p.trabajo_id == null ? q.is('trabajo_id', null) : q.eq('trabajo_id', p.trabajo_id)
@@ -122,6 +131,6 @@ export async function abrirTrabajoRecogida(
     return { tipo: 'error', mensaje: `No se ha podido abrir el trabajo: ${textoError(r)}` }
   }
   if (trabajoId == null) return { tipo: 'error', mensaje: 'No se ha podido saber qué trabajo se ha abierto. Vuelve a cargar la salida.' }
-  const enlazada = await enlazar(cliente, p, trabajoId)
-  return { tipo: 'ok', trabajoId, enlazada, yaAbierto, sinEquipos: equipos === null }
+  const enlazada = await enlazarParada(cliente, p, trabajoId)
+  return { tipo: 'ok', trabajoId, enlazada, yaAbierto, sinEquipos: equipos === null, movilPorPlan: p.trabajo_id == null }
 }

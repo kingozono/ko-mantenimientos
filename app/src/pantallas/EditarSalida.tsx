@@ -21,7 +21,7 @@ import { sumarDias, textoFechaSalida } from '../lib/fechas'
 import { TituloSeccion } from '../componentes/ui/Seccion'
 import { leerAvisos, TEXTO_TIPO, type Aviso } from '../lib/avisos'
 import { textoPedido, textoVisita, usePedidosHechos } from '../lib/pedidoParada'
-import { abrirTrabajoRecogida, puedeAbrirRecogida } from '../lib/recogidaParada'
+import { abrirTrabajoRecogida, accionRecogida, enlazarParada } from '../lib/recogidaParada'
 
 const ACCIONES: { valor: Accion; texto: string }[] = [
   { valor: 'RECOGIDA', texto: 'Recogida' },
@@ -62,6 +62,7 @@ export const AYUDA = {
   volver: 'Vuelve a la salida sin terminarla',
   decidirIgualmente: 'Confirma la salida aunque haya recogidas o entregas sin trabajo abierto',
   volverDecidir: 'Vuelve a la salida sin confirmarla',
+  enlazarRecogida: 'Enlaza esta parada al trabajo abierto de su plan, para que el técnico pueda registrar la recogida',
   abrirRecogida: 'Abre el mantenimiento del plan (con sus equipos previstos) y lo enlaza a esta parada, para que el técnico pueda registrar la recogida',
 } as const
 
@@ -295,14 +296,16 @@ export function EditarSalida({ cliente }: { cliente: SupabaseClient }) {
     }
   }
 
-  /** Mejora 1 (21/12): abre el mantenimiento del plan de la parada y lo enlaza a ella, sin salir de la pantalla. */
-  async function abrirRecogida(p: ParadaEdicion) {
+  /** Mejora 1 (21/12): abre el mantenimiento del plan de la parada (o, si ya hay uno, `enlazar`) y lo enlaza a ella, sin salir. */
+  async function abrirRecogida(p: ParadaEdicion, enlazar?: number) {
     if (p.id === undefined || !usuarioId || abriendoRef.current !== null) return
     const paradaId = p.id
     abriendoRef.current = paradaId
     setAbriendo(paradaId); setError(null); setAviso(null)
     try {
-      const r = await abrirTrabajoRecogida(cliente, usuarioId, salida?.id ?? null, p)
+      const r = enlazar !== undefined
+        ? { tipo: 'ok' as const, trabajoId: enlazar, enlazada: await enlazarParada(cliente, p, enlazar), yaAbierto: true, sinEquipos: false, movilPorPlan: false }
+        : await abrirTrabajoRecogida(cliente, usuarioId, salida?.id ?? null, p)
       if (r.tipo === 'error') { setError(r.mensaje); return }
       if (r.enlazada) {
         setSalida((s) => s && { ...s, paradas: s.paradas.map((x) => (x.id === paradaId ? { ...x, trabajo_id: r.trabajoId } : x)) })
@@ -312,9 +315,15 @@ export function EditarSalida({ cliente }: { cliente: SupabaseClient }) {
       // Se vuelve a leer lo que dice la base de los trabajos del plan (el aviso «sin trabajo» sale de ahí).
       leerTrabajosDePlanes(cliente, [...new Set(salida?.paradas.map((x) => x.plan_id) ?? [p.plan_id])])
         .then((t) => setTrabajosPlanes(t)).catch(() => undefined)
-      const que = r.yaAbierto ? `El plan ya tenía abierto el trabajo ${r.trabajoId}` : `Trabajo ${r.trabajoId} abierto`
-      const enlace = r.enlazada ? 'y enlazado a la parada' : 'pero no se ha podido enlazar a la parada: el móvil lo encuentra igualmente por el plan'
-      setAviso(`${que} ${enlace}. El técnico ya puede registrar la recogida.${r.sinEquipos ? ' No se han podido leer los equipos del plan: se ha abierto por cantidad.' : ''}`)
+      const que = enlazar !== undefined ? `Trabajo ${r.trabajoId}` : r.yaAbierto ? `El plan ya tenía abierto el trabajo ${r.trabajoId}` : `Trabajo ${r.trabajoId} abierto`
+      if (r.enlazada) {
+        setAviso(`${que}${enlazar !== undefined ? '' : ' y'} enlazado a la parada. El técnico ya puede registrar la recogida.${r.sinEquipos ? ' No se han podido leer los equipos del plan: se ha abierto por cantidad.' : ''}`)
+      } else if (r.movilPorPlan) {
+        setAviso(`${que}, pero no se ha podido enlazar a la parada: el móvil lo encuentra igualmente por el plan, así que el técnico ya puede registrar la recogida.`)
+      } else {
+        // La parada sigue apuntando a un trabajo cerrado: el móvil no busca por el plan. Queda «Enlazar trabajo N» para reintentar.
+        setError(`${que}, pero no se ha podido enlazar a la parada: el técnico aún no puede registrar la recogida. Vuelve a pulsar «Enlazar trabajo ${r.trabajoId}».`)
+      }
     } finally {
       abriendoRef.current = null
       setAbriendo(null)
@@ -495,15 +504,20 @@ export function EditarSalida({ cliente }: { cliente: SupabaseClient }) {
                     <p key={a} className="aviso-tecnico pequeno" role="note">{a}. No se cambia nada: decide si mantener la salida así.</p>
                   ))}
                   {sinTrabajo && <p className="aviso-sin-trabajo pequeno">{textoSinTrabajo(p.accion)}.</p>}
-                  {oficina && sinTrabajo && salida.estado !== 'ANULADA' && puedeAbrirRecogida(p, trabajosPlanes) && (
-                    <p className="pequeno">
-                      <button type="button" className="secundario" title={AYUDA.abrirRecogida}
-                              disabled={abriendo !== null || ocupado} aria-busy={abriendo === p.id}
-                              onClick={() => void abrirRecogida(p)}>
-                        {abriendo === p.id ? 'Abriendo trabajo…' : 'Abrir trabajo de recogida'}
-                      </button>
-                    </p>
-                  )}
+                  {(() => {
+                    const a = oficina && sinTrabajo && salida.estado !== 'ANULADA' ? accionRecogida(p, trabajosPlanes) : null
+                    if (a === null) return null
+                    const enlazar = a === 'abrir' ? undefined : a.enlazar
+                    return (
+                      <p className="pequeno">
+                        <button type="button" className="secundario" title={enlazar === undefined ? AYUDA.abrirRecogida : AYUDA.enlazarRecogida}
+                                disabled={abriendo !== null || ocupado} aria-busy={abriendo === p.id}
+                                onClick={() => void abrirRecogida(p, enlazar)}>
+                          {abriendo === p.id ? 'Un momento…' : enlazar === undefined ? 'Abrir trabajo de recogida' : `Enlazar trabajo ${enlazar}`}
+                        </button>
+                      </p>
+                    )
+                  })()}
                   {oficina && sinTrabajo && p.id === undefined && p.accion === 'RECOGIDA' && (
                     <p className="suave pequeno">Guarda la salida para poder abrir aquí el trabajo de recogida.</p>
                   )}

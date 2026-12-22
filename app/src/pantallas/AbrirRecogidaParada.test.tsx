@@ -7,7 +7,7 @@ import { MemoryRouter } from 'react-router-dom'
 import { App } from '../App'
 import { clienteFalso } from '../pruebas/clienteFalso'
 import { T1, tablasSalida } from '../pruebas/salidaFicticia'
-import { claveRecogidaParada, datosRecogida, puedeAbrirRecogida } from '../lib/recogidaParada'
+import { accionRecogida, claveRecogidaParada, datosRecogida, puedeAbrirRecogida } from '../lib/recogidaParada'
 import { AYUDA } from './EditarSalida'
 
 const configOk = { ok: true as const, url: 'https://ejemplo.supabase.co', clave: 'sb_publishable_ficticia' }
@@ -160,5 +160,37 @@ describe('Editar salida · «Abrir trabajo de recogida» (mejora 1, 21/12)', () 
     const t = tablas([paradaG(71, 7, 1, '9001-02-01')], 'EN_CURSO')
     montar(t, rpcBase(t, []))
     expect(await within((await waitFor(() => listaParadas()))[0]).findByRole('button', { name: 'Abrir trabajo de recogida' })).toBeInTheDocument()
+  })
+})
+
+describe('P1 de Codex (#599): parada enlazada a un trabajo cerrado', () => {
+  it('accionRecogida: con uno abierto en el plan ofrece enlazarlo; sin ninguno, abrir; con varios, nada', () => {
+    const p = { id: 71, plan_id: '9001-02-01', trabajo_id: 5, accion: 'RECOGIDA' as const, confirmacion: 'PENDIENTE' }
+    const cerrado = { id: 5, plan_id: '9001-02-01', estado: 'CERRADO' }
+    expect(accionRecogida(p, [cerrado])).toBe('abrir')
+    expect(accionRecogida(p, [cerrado, { id: 801, plan_id: '9001-02-01', estado: 'ABIERTO' }])).toEqual({ enlazar: 801 })
+    expect(accionRecogida(p, [cerrado, { id: 801, plan_id: '9001-02-01', estado: 'ABIERTO' }, { id: 802, plan_id: '9001-02-01', estado: 'ABIERTO' }])).toBeNull()
+    expect(accionRecogida({ ...p, trabajo_id: null }, [{ id: 801, plan_id: '9001-02-01', estado: 'ABIERTO' }])).toBeNull()  // el móvil lo resuelve por el plan
+  })
+
+  it('si el enlace falla con un trabajo cerrado puesto, no dice que el técnico puede registrar y deja «Enlazar trabajo N» para reintentar', async () => {
+    const t = tablas([paradaG(71, 7, 1, '9001-02-01', { trabajo_id: 5 })])
+    t.trabajos.push({ id: 5, plan_id: '9001-02-01', estado: 'CERRADO' })
+    // La primera vez, otra persona cambia el enlace entretanto (el UPDATE condicionado no toca nada); luego se restaura.
+    const base = rpcBase(t, [])
+    montar(t, async (fn, args) => {
+      const r = await base(fn, args)
+      if (fn === 'fn_trabajo_abrir') t.paradas[0].trabajo_id = 6
+      return r
+    })
+    await userEvent.click(await within((await waitFor(() => listaParadas()))[0]).findByRole('button', { name: 'Abrir trabajo de recogida' }))
+    expect(await screen.findByText(/no se ha podido enlazar a la parada: el técnico aún no puede registrar/)).toBeInTheDocument()
+    expect(screen.queryByText(/el móvil lo encuentra igualmente/)).toBeNull()
+    t.paradas[0].trabajo_id = 5
+    const enlazar = await within(listaParadas()[0]).findByRole('button', { name: 'Enlazar trabajo 801' })
+    expect(enlazar).toHaveAttribute('title', AYUDA.enlazarRecogida)
+    await userEvent.click(enlazar)
+    await waitFor(() => expect(t.paradas[0].trabajo_id).toBe(801))
+    expect(await screen.findByText('Trabajo 801 enlazado a la parada. El técnico ya puede registrar la recogida.')).toBeInTheDocument()
   })
 })

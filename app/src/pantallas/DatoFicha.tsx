@@ -1,7 +1,7 @@
 // Ficha de un dato maestro (#109): datos, alta y cambio (solo administración), registros que cuelgan
 // de él, propuestas de corrección (centros) e historial de altas y cambios.
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from 'react'
-import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom'
+import { Link, useLocation, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import type { SupabaseClient } from '@supabase/supabase-js'
 import type { Perfil } from '../lib/sesion'
 import { TituloSeccion } from '../componentes/ui/Seccion'
@@ -74,7 +74,9 @@ function Ficha({ cliente, perfil, tabla, registro }: { cliente: SupabaseClient; 
   const campos = useCamposConModelos(cliente, tabla, camposDe(tabla, false))
   const [carga, setCarga] = useState<Carga>({ tipo: 'cargando' })
   const [textos, setTextos] = useState<Record<string, string>>({})
-  const [aviso, setAviso] = useState<string | null>(null)
+  // 22/12 (administración): tras dar de alta un cliente, su ficha lo dice y ofrece añadir sus centros debajo.
+  const estadoNav = useLocation().state as { aviso?: unknown } | null
+  const [aviso, setAviso] = useState<string | null>(() => (typeof estadoNav?.aviso === 'string' ? estadoNav.aviso : null))
   const [error, setError] = useState<string | null>(null)
   const [ocupado, setOcupado] = useState(false)
   const [historial, setHistorial] = useState<EntradaHistorial[] | null>(null)
@@ -108,6 +110,10 @@ function Ficha({ cliente, perfil, tabla, registro }: { cliente: SupabaseClient; 
     if (tabla === 'centros') leerPropuestas(cliente, Number(registro)).then((p) => setPendientes(p.length)).catch(() => setPendientes(0))
   }, [cliente, tabla, registro])
   useEffect(() => { void leer() }, [leer])
+  // Tras el alta de un centro desde la ficha del cliente: solo se releen los centros (lo que se esté
+  // escribiendo en los datos del cliente no se pierde).
+  const releerHijos = useCallback(() => leerHijos(cliente, tabla, registro).then(setHijos).catch(() => { /* la lista se queda como estaba */ }),
+    [cliente, tabla, registro])
 
   if (carga.tipo === 'cargando') return <p className="suave">Cargando…</p>
   if (carga.tipo === 'no_existe') return <section><h1>No existe</h1><p><Link to={`/datos?tabla=${tabla}`}>Volver a {def.etiqueta.toLowerCase()}</Link></p></section>
@@ -208,8 +214,7 @@ function Ficha({ cliente, perfil, tabla, registro }: { cliente: SupabaseClient; 
       </div>
 
       {tabla === 'clientes' && (
-        <CentrosCliente filas={hijo('centros')}
-          alta={admin ? `/datos/centros/nuevo?cliente_id=${encodeURIComponent(registro)}` : null} />
+        <CentrosCliente filas={hijo('centros')} alta={admin ? { cliente, perfil, clienteId: registro, alCrear: releerHijos } : null} />
       )}
       {tabla === 'centros' && (
         <>
@@ -312,13 +317,28 @@ export const telefonosCentro = (f: Fila) => telefonosLista(f).join(' · ')
 export const hrefTelefono = (t: string) => `tel:${t.replace(/[^\d+]/g, '').replace(/(?!^)\+/g, '')}`
 
 /** PC-Q (13:12): en la ficha del cliente, cada centro con población, zona y teléfonos; se ordena por nombre, población o zona. */
-function CentrosCliente({ filas, alta }: { filas: Fila[]; alta: string | null }) {
+type AltaEnFicha = { cliente: SupabaseClient; perfil: Perfil; clienteId: string; alCrear: () => Promise<void> }
+
+/** Clave con la que el alta de un centro guarda un envío sin confirmar (la misma que la pantalla de alta). */
+const claveAltaCentro = (perfilId: string, clienteId: string) => `ko-mto-alta:${perfilId}:centros:${clienteId}`
+
+/**
+ * PC-Q (13:12): en la ficha del cliente, cada centro con población, zona y teléfonos; se ordena por nombre, población o zona.
+ * 22/12 (administración): «Añadir centro» abre aquí mismo el alta del centro, con el cliente ya puesto (misma función
+ * fn_dato_crear, mismos campos y avisos que la pantalla de alta); al darlo de alta aparece en la lista.
+ */
+function CentrosCliente({ filas, alta }: { filas: Fila[]; alta: AltaEnFicha | null }) {
   const [orden, setOrden] = useState<OrdenCentros>('nombre')
   const lista = useMemo(() => ordenarCentros(filas, orden), [filas, orden])
+  // Si quedó un alta sin confirmar (se perdió la respuesta), el formulario se abre solo para comprobarla.
+  const [abierta, setAbierta] = useState(() => alta != null && new ClaveGuardado(claveAltaCentro(alta.perfil.id, alta.clienteId)).hayPendiente())
+  const [vez, setVez] = useState(0)
+  const [creado, setCreado] = useState<string | null>(null)
+  const nuevo = creado ? filas.find((f) => String(f.id) === creado) : undefined
   return (
     <div className="bloque centros-cliente">
       <div className="cabecera-centros">
-        <h2>Centros</h2>
+        <h2>Centros de este cliente</h2>
         {filas.length > 1 && (
           <label className="campo orden-centros">Ordenar por
             <select value={orden} onChange={(e) => setOrden(e.target.value as OrdenCentros)}>
@@ -348,7 +368,22 @@ function CentrosCliente({ filas, alta }: { filas: Fila[]; alta: string | null })
           </tbody>
         </table>
       )}
-      {alta && <Link className="boton secundario" to={alta}>Nuevo {DEF.centros.singular}</Link>}
+      {creado && (
+        <p className="aviso-linea" role="status">
+          Centro dado de alta{nuevo ? <>: <Link to={`/datos/centros/${encodeURIComponent(creado)}`}>{DEF.centros.titulo(nuevo)}</Link></> : '.'}
+        </p>
+      )}
+      {alta && (abierta ? (
+        <Alta key={vez} cliente={alta.cliente} perfil={alta.perfil} tabla="centros" padre={alta.clienteId}
+          enLinea={{
+            alCrear: async (id) => { setCreado(id); setAbierta(false); await alta.alCrear() },
+            alCerrar: () => setAbierta(false),
+          }} />
+      ) : (
+        <button type="button" className="secundario" onClick={() => { setCreado(null); setVez((n) => n + 1); setAbierta(true) }}>
+          Añadir centro
+        </button>
+      ))}
     </div>
   )
 }
@@ -524,8 +559,12 @@ function mismaSerie(equipos: Fila[], serie: string): Fila[] {
   return equipos.filter((e) => e.activo !== false && serieComparable(e.numero_serie) === s)
 }
 
-function Alta({ cliente, perfil, tabla, padre, inicial, volver }: {
+/** Alta dentro de otra ficha (22/12: centros desde la ficha del cliente): sin cabecera y sin cambiar de pantalla. */
+type EnLinea = { alCrear: (id: string) => void | Promise<void>; alCerrar: () => void }
+
+function Alta({ cliente, perfil, tabla, padre, inicial, volver, enLinea }: {
   cliente: SupabaseClient; perfil: Perfil; tabla: Tabla; padre: string | null; inicial?: Record<string, string>; volver?: string | null
+  enLinea?: EnLinea
 }) {
   const navegar = useNavigate()
   const def = DEF[tabla]
@@ -592,7 +631,10 @@ function Alta({ cliente, perfil, tabla, padre, inicial, volver }: {
   }, [cliente, padre, tabla, tablaPadre])
 
   if (padre && filaPadre === undefined) return <p className="suave">Cargando…</p>
-  if (padre && filaPadre === null) return <section><h1>Nuevo {def.singular}</h1><p className="error">No existe el {DEF[tablaPadre].singular} {padre}.</p></section>
+  if (padre && filaPadre === null) {
+    return enLinea ? <p className="error" role="alert">No se ha podido leer el {DEF[tablaPadre].singular} para dar de alta el {def.singular}.</p>
+      : <section><h1>Nuevo {def.singular}</h1><p className="error">No existe el {DEF[tablaPadre].singular} {padre}.</p></section>
+  }
 
   const nombrePlan = volver ? decodeURIComponent(volver.slice('/datos/planes/'.length)) : null
   const repetidos = tabla === 'equipos' ? mismaSerie(equiposCentro, textos.numero_serie ?? '') : []
@@ -624,31 +666,26 @@ function Alta({ cliente, perfil, tabla, padre, inicial, volver }: {
     setOcupado(false)
     if (!r.error && r.data != null) {
       clave.olvidar()
-      navegar(volver ?? `/datos/${tabla}/${encodeURIComponent(String(r.data))}`)
+      if (enLinea) { await enLinea.alCrear(String(r.data)); return }
+      // 22/12: tras el alta de un cliente, su ficha avisa de que debajo se añaden sus centros.
+      navegar(volver ?? `/datos/${tabla}/${encodeURIComponent(String(r.data))}`,
+        tabla === 'clientes' ? { state: { aviso: 'Cliente dado de alta. Añade sus centros abajo, en «Centros de este cliente».' } } : undefined)
       return
     }
     if (esRechazoDefinitivo(r)) { clave.olvidar(); setSinConfirmar(false) } else setSinConfirmar(true)
     setError(textoError(r))
   }
 
-  return (
-    <section className="datos ficha-dato">
-      <p className="suave pequeno">
-        {volver ? (ocupado ? <span>Plan {nombrePlan}</span> : <Link to={volver}>← Plan {nombrePlan}</Link>)
-          : filaPadre ? <Link to={`/datos/${tablaPadre}/${encodeURIComponent(String(padre))}`}>← {DEF[tablaPadre].titulo(filaPadre)}</Link>
-          : <Link to={`/datos?tabla=${tabla}`}>← {def.etiqueta}</Link>}
-      </p>
-      <TituloSeccion etiqueta="Alta" titulo={`Nuevo ${def.singular}`}
-        sub={filaPadre ? `De ${DEF[tablaPadre].singular} ${DEF[tablaPadre].titulo(filaPadre)}` : undefined} />
-      {sinConfirmar && (
-        <p className="aviso-linea" role="status">
-          Hay un alta sin confirmar con estos datos (no llegó la respuesta). Los datos quedan fijos hasta saber si se hizo:
-          pulsa «Comprobar y dar de alta». Si ya se hizo, no se repetirá.
-          {volver && ' Volver al plan no cancela el envío. Puedes volver a esta alta para comprobarlo.'}
-        </p>
-      )}
-      {error && <p className="error" role="alert">{error}</p>}
-      <div className="bloque">
+  const avisoPendiente = sinConfirmar && (
+    <p className="aviso-linea" role="status">
+      Hay un alta sin confirmar con estos datos (no llegó la respuesta). Los datos quedan fijos hasta saber si se hizo:
+      pulsa «Comprobar y dar de alta». Si ya se hizo, no se repetirá.
+      {volver && ' Volver al plan no cancela el envío. Puedes volver a esta alta para comprobarlo.'}
+      {enLinea && ' Cerrar el formulario no cancela el envío: al volver a abrirlo podrás comprobarlo.'}
+    </p>
+  )
+  const errorAlta = error && <p className="error" role="alert">{error}</p>
+  const formulario = (
         <form onSubmit={(ev) => void guardar(ev)} aria-label={`Nuevo ${def.singular}`} className="form-dato">
             {campos.some((c) => c.obligatorio) && <p className="suave pequeno nota-obligatorio"><span className="obligatorio" aria-hidden="true">*</span> Obligatorio</p>}
           {camposVista.map((c) => (
@@ -674,8 +711,35 @@ function Alta({ cliente, perfil, tabla, padre, inicial, volver }: {
             <button type="submit" disabled={ocupado}>{ocupado ? 'Guardando…' : sinConfirmar ? 'Comprobar y dar de alta' : 'Dar de alta'}</button>
             {volver && (ocupado ? <button type="button" className="boton secundario" disabled>Volver al plan</button>
               : <Link className="boton secundario" to={volver}>{sinConfirmar ? 'Volver al plan' : 'Cancelar'}</Link>)}
+            {enLinea && <button type="button" className="secundario" disabled={ocupado} onClick={enLinea.alCerrar}>{sinConfirmar ? 'Cerrar' : 'Cancelar'}</button>}
           </div>
         </form>
+  )
+
+  if (enLinea) {
+    return (
+      <div className="alta-en-linea">
+        <h3>Nuevo centro de este cliente</h3>
+        {avisoPendiente}
+        {errorAlta}
+        {formulario}
+      </div>
+    )
+  }
+
+  return (
+    <section className="datos ficha-dato">
+      <p className="suave pequeno">
+        {volver ? (ocupado ? <span>Plan {nombrePlan}</span> : <Link to={volver}>← Plan {nombrePlan}</Link>)
+          : filaPadre ? <Link to={`/datos/${tablaPadre}/${encodeURIComponent(String(padre))}`}>← {DEF[tablaPadre].titulo(filaPadre)}</Link>
+          : <Link to={`/datos?tabla=${tabla}`}>← {def.etiqueta}</Link>}
+      </p>
+      <TituloSeccion etiqueta="Alta" titulo={`Nuevo ${def.singular}`}
+        sub={filaPadre ? `De ${DEF[tablaPadre].singular} ${DEF[tablaPadre].titulo(filaPadre)}` : undefined} />
+      {avisoPendiente}
+      {errorAlta}
+      <div className="bloque">
+        {formulario}
       </div>
     </section>
   )

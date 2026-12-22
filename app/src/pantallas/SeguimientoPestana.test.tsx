@@ -190,7 +190,7 @@ describe('Ruta del día · pestaña «Seguimiento de hoy» (PC)', () => {
     montar('oficina', '/')
     expect(await screen.findByRole('region', { name: 'Hoy' })).toBeInTheDocument()
     const menu = within(screen.getByRole('navigation', { name: 'Principal' })).getAllByRole('link').map((a) => a.textContent)
-    expect(menu).toEqual(expect.arrayContaining(['Panel', 'Agenda Planes', 'Avisos', 'Rutas', 'Trabajos', 'Equipos', 'Movimientos']))
+    expect(menu).toEqual(expect.arrayContaining(['Panel', 'Planes SAT', 'Avisos', 'Rutas', 'Trabajos', 'Equipos', 'Movimientos']))
     for (const t of ['Enviado', 'Salidas', 'Taller']) expect(menu).not.toContain(t)
   })
 

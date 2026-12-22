@@ -142,7 +142,7 @@ export function Vencimientos({ cliente, perfil }: { cliente: SupabaseClient; per
     <section className="vencimientos agenda-pc">
       {/* Maqueta «Agenda» del 20/12: sección, título y lema; a la derecha, la vista (Lista · Meses · Trimestres). */}
       <div className="agenda-cabecera">
-        <TituloSeccion etiqueta="Planificar" titulo="Agenda Planes"
+        <TituloSeccion etiqueta="Planificar" titulo="Planes SAT"
           sub={<>Vencimientos de los planes, en lista o por meses y trimestres.{perfil?.rol === 'administracion' ? ' Mueve visitas para juntar las de la misma zona en una salida.' : ''}</>} />
         <div className="agenda-cabecera-acciones">
           <div className="segmentado agenda-vista" role="group" aria-label="Vista">

@@ -90,7 +90,7 @@ export async function leerTrabajosSinEntrega(cliente: SupabaseClient): Promise<T
   const [t, eq, zs] = await Promise.all([
     cliente.from('trabajos').select('id, donde_se_hace, centros(nombre, poblacion, zona_codigo, clientes(nombre)), ' +
       'planes(centros(nombre, poblacion, zona_codigo, clientes(nombre)))').in('id', ids),
-    cliente.from('trabajo_equipos').select('trabajo_id, cantidad, situacion, recibido_en, anulado, equipos(modelo)')
+    cliente.from('trabajo_equipos').select('trabajo_id, cantidad, situacion, recibido_en, anulado, equipos!trabajo_equipos_equipo_id_fkey(modelo)')
       .in('trabajo_id', ids).eq('situacion', 'TERMINADO').eq('anulado', false),
     cliente.from('zonas').select('codigo, nombre'),
   ])

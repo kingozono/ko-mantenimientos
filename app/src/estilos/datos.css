@@ -109,3 +109,6 @@
 /* 21/12: en Centros, el cliente del detalle lleva a su ficha. En el gris del detalle, subrayado discreto; azul al pasar o con foco. */
 .lista-datos a.enlace-ficha { color: inherit; text-decoration-thickness: 1px; text-underline-offset: 0.2em; text-decoration-color: var(--color-borde-fuerte); }
 .lista-datos a.enlace-ficha:hover, .lista-datos a.enlace-ficha:focus-visible { color: var(--color-accion); text-decoration-color: currentColor; }
+/* 22/12: alta de un centro dentro de la ficha de su cliente. */
+.centros-cliente .alta-en-linea { border-top: 1px solid var(--color-borde); margin-top: .75rem; padding-top: .75rem; }
+.centros-cliente .alta-en-linea h3 { margin: 0 0 .5rem; font-size: 1rem; }

@@ -210,17 +210,18 @@ describe('Datos maestros', () => {
     expect(within(screen.getByRole('form', { name: 'Editar plan' })).getByLabelText('Periodicidad (meses)')).toHaveValue(6)
   })
 
-  it('alta de un centro desde la ficha del cliente: fn_dato_crear con su cliente y va a la ficha nueva', async () => {
+  it('alta de un centro desde la ficha del cliente, sin salir de ella: fn_dato_crear con su cliente y aparece en la lista', async () => {
     const { f, tablas } = montar('/datos/clientes/1', { rpc: async (fn, a) => {
       if (fn !== 'fn_dato_crear') return ok(null)
       const d = a.p_datos as Record<string, unknown>
       tablas.centros.push({ id: 4, ...d, clientes: { codigo_erp: '9001', nombre: 'Cliente ficticio 9001' } })
       return ok('4')
     } })
-    const centros = (await screen.findByRole('heading', { name: 'Centros' })).closest('.bloque') as HTMLElement
+    const centros = (await screen.findByRole('heading', { name: 'Centros de este cliente' })).closest('.bloque') as HTMLElement
     expect(within(centros).getByRole('link', { name: '9001-01 · Centro ficticio 01' })).toBeInTheDocument()
-    await userEvent.click(within(centros).getByRole('link', { name: 'Nuevo centro' }))
-    const form = await screen.findByRole('form', { name: 'Nuevo centro' })
+    await userEvent.click(within(centros).getByRole('button', { name: 'Añadir centro' }))
+    const form = await within(centros).findByRole('form', { name: 'Nuevo centro' })
+    expect(screen.getByRole('form', { name: 'Editar cliente' })).toBeInTheDocument()        // sigue en la ficha del cliente
     // #278: propone el siguiente número del cliente (tiene 01, 02 y 03).
     await waitFor(() => expect(within(form).getByLabelText(/Número del centro/)).toHaveValue('04'))
     await userEvent.clear(within(form).getByLabelText(/Número del centro/))
@@ -229,17 +230,74 @@ describe('Datos maestros', () => {
     await userEvent.clear(within(form).getByLabelText(/Número del centro/))
     await userEvent.type(within(form).getByLabelText(/Número del centro/), '4')
     await userEvent.click(within(form).getByRole('button', { name: 'Dar de alta' }))
-    await waitFor(() => expect(screen.getByRole('alert')).toHaveTextContent('«Número del centro»: formato 2 cifras.'))
+    await waitFor(() => expect(within(centros).getByRole('alert')).toHaveTextContent('«Número del centro»: formato 2 cifras.'))
     expect(llamadas(f, 'fn_dato_crear')).toHaveLength(0)
     await userEvent.clear(within(form).getByLabelText(/Número del centro/))
     await userEvent.type(within(form).getByLabelText(/Número del centro/), '04')
     await userEvent.type(within(form).getByLabelText('Nombre'), 'Centro ficticio 04')
     await userEvent.click(within(form).getByRole('button', { name: 'Dar de alta' }))
-    expect(await screen.findByRole('heading', { name: '9001-04 · Centro ficticio 04' })).toBeInTheDocument()
+    const tabla = await within(centros).findByRole('table', { name: 'Centros del cliente' })
+    await waitFor(() => expect(within(tabla).getByRole('link', { name: '9001-04 · Centro ficticio 04' })).toHaveAttribute('href', '/datos/centros/4'))
+    expect(within(centros).getByRole('status')).toHaveTextContent('Centro dado de alta: 9001-04 · Centro ficticio 04')
+    expect(within(centros).queryByRole('form', { name: 'Nuevo centro' })).toBeNull()
+    expect(screen.getByRole('heading', { name: '9001 · Cliente ficticio 9001' })).toBeInTheDocument()
     const [l] = llamadas(f, 'fn_dato_crear')
     expect(l.a).toEqual({ p_clave: expect.any(String), p_tabla: 'centros',
       p_datos: { numero: '04', nombre: 'Centro ficticio 04', cliente_id: 1 } })      // lo no tocado, no se envía
     expect(l.cab.Authorization).toBe(TOKEN)
+    // Otro centro: el formulario vuelve a abrirse limpio y propone el 05.
+    await userEvent.click(within(centros).getByRole('button', { name: 'Añadir centro' }))
+    const otro = await within(centros).findByRole('form', { name: 'Nuevo centro' })
+    await waitFor(() => expect(within(otro).getByLabelText(/Número del centro/)).toHaveValue('05'))
+    expect(within(otro).getByLabelText('Nombre')).toHaveValue('')
+    await userEvent.click(within(centros).getByRole('button', { name: 'Cancelar' }))
+    expect(within(centros).queryByRole('form', { name: 'Nuevo centro' })).toBeNull()
+  })
+
+  it('alta de un centro en la ficha del cliente: el rechazo de la base se ve y no cierra el formulario', async () => {
+    const { f } = montar('/datos/clientes/1', { rpc: async (fn) => (fn === 'fn_dato_crear'
+      ? { data: null, error: { message: 'Ya existe un centro ficticio con ese número' }, status: 400 } : ok(null)) })
+    const centros = (await screen.findByRole('heading', { name: 'Centros de este cliente' })).closest('.bloque') as HTMLElement
+    await userEvent.click(within(centros).getByRole('button', { name: 'Añadir centro' }))
+    const form = await within(centros).findByRole('form', { name: 'Nuevo centro' })
+    await waitFor(() => expect(within(form).getByLabelText(/Número del centro/)).toHaveValue('04'))
+    await userEvent.click(within(form).getByRole('button', { name: 'Dar de alta' }))
+    await waitFor(() => expect(within(centros).getByRole('alert')).toHaveTextContent('Ya existe un centro ficticio con ese número'))
+    expect(llamadas(f, 'fn_dato_crear')).toHaveLength(1)
+    expect(within(centros).getByRole('form', { name: 'Nuevo centro' })).toBeInTheDocument()
+    expect(within(centros).getAllByRole('row')).toHaveLength(4)          // cabecera + los 3 de siempre
+  })
+
+  it('alta de un centro en la ficha del cliente sin respuesta: queda fijo, se reabre solo y el reintento usa la misma clave', async () => {
+    let vez = 0
+    const tablas = tablasDatos()
+    const rpc: Rpc = async (fn, a) => {
+      if (fn !== 'fn_dato_crear') return ok(null)
+      if (vez++ === 0) return sinRed
+      tablas.centros.push({ id: 4, ...(a.p_datos as Record<string, unknown>), clientes: { codigo_erp: '9001', nombre: 'Cliente ficticio 9001' } })
+      return ok('4')
+    }
+    const { f } = montar('/datos/clientes/1', { rpc, tablas })
+    let centros = (await screen.findByRole('heading', { name: 'Centros de este cliente' })).closest('.bloque') as HTMLElement
+    await userEvent.click(within(centros).getByRole('button', { name: 'Añadir centro' }))
+    const form = await within(centros).findByRole('form', { name: 'Nuevo centro' })
+    await waitFor(() => expect(within(form).getByLabelText(/Número del centro/)).toHaveValue('04'))
+    await userEvent.type(within(form).getByLabelText('Nombre'), 'Centro ficticio 04')
+    await userEvent.click(within(form).getByRole('button', { name: 'Dar de alta' }))
+    await waitFor(() => expect(within(centros).getByRole('alert')).toHaveTextContent('Sin conexión'))
+    expect(within(form).getByLabelText('Nombre')).toBeDisabled()
+    // Se recarga la ficha: el formulario se abre solo con el alta pendiente.
+    cleanup()
+    const g = montar('/datos/clientes/1', { rpc, tablas }).f
+    centros = (await screen.findByRole('heading', { name: 'Centros de este cliente' })).closest('.bloque') as HTMLElement
+    const reabierto = await within(centros).findByRole('form', { name: 'Nuevo centro' })
+    expect(within(reabierto).getByLabelText('Nombre')).toHaveValue('Centro ficticio 04')
+    await userEvent.click(within(reabierto).getByRole('button', { name: 'Comprobar y dar de alta' }))
+    const tabla = await within(centros).findByRole('table', { name: 'Centros del cliente' })
+    await waitFor(() => expect(within(tabla).getByRole('link', { name: '9001-04 · Centro ficticio 04' })).toBeInTheDocument())
+    // Misma clave en el reintento: la base de datos devuelve el alta ya hecha en vez de repetirla.
+    expect(llamadas(g, 'fn_dato_crear')[0].a.p_clave).toBe(llamadas(f, 'fn_dato_crear')[0].a.p_clave)
+    expect(localStorage.getItem('ko-mto-alta:' + YO + ':centros:1')).toBeNull()
   })
 
   it('alta de un plan: el ID empieza por cliente y centro; reclama y validado empiezan sin marcar', async () => {
@@ -650,6 +708,40 @@ describe('Tipo de cliente y notas del centro (#188)', () => {
       p_datos: { codigo_erp: '9001', nombre: 'Cliente ficticio nuevo', tipo: 'EMPRESA' } })
   })
 
+  it('22/12 · alta de un cliente y, sin salir de su ficha, la de su primer centro', async () => {
+    const tablas = tablasDatos()
+    const { f } = montar('/datos/clientes/nuevo', { tablas, rpc: async (fn, a) => {
+      if (fn !== 'fn_dato_crear') return ok(null)
+      const d = a.p_datos as Record<string, unknown>
+      if (a.p_tabla === 'clientes') { tablas.clientes.push({ id: 2, activo: true, baja_en: null, notas: null, nif: null, nombre_comercial: null, ...d }); return ok('2') }
+      tablas.centros.push({ id: 9, activo: true, ...d, clientes: { codigo_erp: '9002', nombre: 'Cliente ficticio 9002' } })
+      return ok('9')
+    } })
+    const alta = await screen.findByRole('form', { name: 'Nuevo cliente' })
+    await userEvent.type(within(alta).getByLabelText(/Código cliente/), '9002')
+    await userEvent.type(within(alta).getByLabelText(/Razón social/), 'Cliente ficticio 9002')
+    await userEvent.selectOptions(within(alta).getByLabelText(/Particular o Empresa/), 'EMPRESA')
+    await userEvent.click(within(alta).getByRole('button', { name: 'Dar de alta' }))
+    expect(await screen.findByRole('heading', { name: '9002 · Cliente ficticio 9002' })).toBeInTheDocument()
+    expect(screen.getAllByRole('status')[0]).toHaveTextContent('Cliente dado de alta. Añade sus centros abajo')
+    const centros = screen.getByRole('heading', { name: 'Centros de este cliente' }).closest('.bloque') as HTMLElement
+    expect(within(centros).getByText('Ninguno.')).toBeInTheDocument()
+    await userEvent.click(within(centros).getByRole('button', { name: 'Añadir centro' }))
+    const form = await within(centros).findByRole('form', { name: 'Nuevo centro' })
+    await waitFor(() => expect(within(form).getByLabelText(/Número del centro/)).toHaveValue('01'))
+    await userEvent.type(within(form).getByLabelText('Nombre'), 'Centro ficticio 9002-01')
+    await userEvent.type(within(form).getByLabelText('Dirección'), 'Calle Ficticia 1')
+    await userEvent.type(within(form).getByLabelText('Código postal'), '00001')
+    await userEvent.type(within(form).getByLabelText('Población'), 'Municipio ficticio')
+    await userEvent.type(within(form).getByLabelText('Teléfono'), '000000009')
+    await userEvent.click(within(form).getByRole('button', { name: 'Dar de alta' }))
+    const tabla = await within(centros).findByRole('table', { name: 'Centros del cliente' })
+    await waitFor(() => expect(within(tabla).getByRole('link', { name: '9002-01 · Centro ficticio 9002-01' })).toHaveAttribute('href', '/datos/centros/9'))
+    const centro = llamadas(f, 'fn_dato_crear').find((l) => l.a.p_tabla === 'centros')!
+    expect(centro.a.p_datos).toMatchObject({ cliente_id: 2, numero: '01', nombre: 'Centro ficticio 9002-01', direccion: 'Calle Ficticia 1',
+      codigo_postal: '00001', poblacion: 'Municipio ficticio', telefono: '000000009' })
+  })
+
   it('#340 · ficha del plan: grupos en orden lógico, casillas juntas, Notas al final con 4 líneas; guardar y deshacer siguen igual', async () => {
     const { f } = montar('/datos/planes/9001-01-01')
     const form = await screen.findByRole('form', { name: 'Editar plan' })
@@ -878,7 +970,7 @@ describe('PC-Q · fichas de cliente y centro', () => {
     expect(filas().map((f) => f[1])).toEqual(['Municipio B', 'Municipio C', '—'])   // sin población, al final
     await userEvent.selectOptions(orden, 'zona')
     expect(filas().map((f) => f[2])).toEqual(['99.01', '99.02', '99.10'])          // 99.10 después de 99.02
-    expect(screen.queryByRole('link', { name: 'Nuevo centro' })).toBeNull()         // oficina: sin alta
+    expect(screen.queryByRole('button', { name: 'Añadir centro' })).toBeNull()      // oficina: sin alta
     // P2 de R-049: cada teléfono es un enlace tel: (solo cifras y «+» en el enlace; el texto, tal cual).
     const fila01 = within(tabla).getAllByRole('row').find((r) => r.textContent!.includes('9001-01'))!
     expect(within(fila01).getByRole('link', { name: '000000001' })).toHaveAttribute('href', 'tel:000000001')

@@ -1,10 +1,12 @@
 -- Expediente SAT · fase 1 (22/12/2026): esquema, permisos por rol, creación (también desde un aviso), reintento,
 -- equipos, enlace de trabajos con su guarda, estados y lectura del técnico. Técnico: crea sin quién paga ni urgencia, anota la
 -- causa y añade equipos en los suyos (decisiones del 22/12/2026). Anular: oficina y administración, con motivo.
--- Negativa única del técnico en lo ajeno (87-94) y ningún trabajo abierto en un expediente cerrado (95-100). Solo datos ficticios (cliente 9001).
+-- Negativa única del técnico en lo ajeno (87-94) y ningún trabajo abierto en un expediente cerrado (95-100).
+-- Cerrojo por clave antes del reintento (101-103; la concurrencia real con dos sesiones, en scripts/ensayo_concurrencia.py,
+-- E8-E9). Solo datos ficticios (cliente 9001).
 begin;
 create extension if not exists pgtap with schema extensions;
-select plan(101);
+select plan(104);
 
 insert into auth.users (id) values ('00000000-0000-0000-0000-0000000100a1'), ('00000000-0000-0000-0000-0000000100a2'),
   ('00000000-0000-0000-0000-0000000100a3'), ('00000000-0000-0000-0000-0000000100a4');
@@ -442,6 +444,29 @@ select is(pg_temp.intentar(format('select public.fn_expediente_estado(%L, %s, %L
 reset role;
 select is(((pg_temp.x('x6')).estado, (select estado from public.trabajos where id = pg_temp.tr('T7'))), ('EN_CURSO'::text, 'ABIERTO'::text),
   '100. expediente EN_CURSO con su trabajo ABIERTO');
+
+-- Cerrojo por clave (P1 del dictamen sobre 82216ed). pgTAP no abre dos sesiones: aquí se comprueba que TODAS las
+-- funciones de expediente con clave toman el cerrojo de 20261215130000 antes de leer el reintento, que lo toman de verdad
+-- y que el reintento secuencial devuelve el mismo expediente con un solo evento. La concurrencia real: E8-E9 del ensayo.
+select is((select (count(*) filter (where strpos(p.prosrc, 'perform pg_advisory_xact_lock(hashtextextended(''sat-ko:'' || p_clave::text, 0));') between 1
+                                         and strpos(p.prosrc, 'public.fn_dato_reintento(p_clave') - 1))::int || '/' || count(*)
+             from pg_proc p
+            where p.pronamespace = 'public'::regnamespace and p.proname like 'fn\_expediente\_%'
+              and 'p_clave' = any(p.proargnames)),
+  '9/9', '101. las 9 funciones de expediente con clave toman el cerrojo por clave ANTES de leer el reintento');
+select ok(exists (select 1 from pg_locks l
+                   where l.locktype = 'advisory' and l.pid = pg_backend_pid() and l.granted and l.objsubid = 1
+                     and ((l.classid::bigint << 32) | l.objid::bigint)
+                         = hashtextextended('sat-ko:' || '00000000-0000-0000-0000-000000100b10', 0)),
+  '102. crear el expediente x1 tomó de verdad el cerrojo de su clave (sigue tomado hasta el final de la transacción)');
+select pg_temp.como('00000000-0000-0000-0000-0000000100a1');
+set local role authenticated;
+insert into k values ('x1r', public.fn_expediente_crear('00000000-0000-0000-0000-000000100b10', pg_temp.ce('10'), 'Síntoma ficticio uno',
+  p_equipos => jsonb_build_array(jsonb_build_object('equipo_id', pg_temp.eq('EXP-10-1')), jsonb_build_object('descripcion', 'Bloque ficticio', 'cantidad', 3)))::text);
+reset role;
+select is((pg_temp.xid('x1r'), (select count(*)::int from public.eventos where clave_operacion = '00000000-0000-0000-0000-000000100b10'),
+           (select count(*)::int from public.expedientes_sat where sintoma = 'Síntoma ficticio uno')),
+  (pg_temp.xid('x1'), 1, 1), '103. con el cerrojo, el reintento secuencial devuelve el mismo expediente, con un solo expediente y un solo evento');
 
 select * from finish();
 rollback;

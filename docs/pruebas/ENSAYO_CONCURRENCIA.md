@@ -16,6 +16,8 @@ Complementa a `supabase/tests/074_cerrojo_por_clave.sql`: pgTAP solo mira el cat
 | E5 · `fn_evento_existente` suelta, misma clave | B espera a A y después ve su evento |
 | E6 · `fn_transporte_prever`, misma clave | B espera a A y recibe el mismo transporte; queda un transporte y un evento (transportes, #SEG) |
 | E7 · `fn_transporte_enviar`, misma clave | B espera a A y recibe el mismo resultado; un solo evento de envío, una sola entrega y el transporte en camino |
+| E8 · `fn_expediente_crear`, misma clave y datos | B espera a A y recibe el mismo expediente; queda un expediente y un evento (expediente SAT, #588) |
+| E9 · `fn_expediente_crear`, misma clave y otros datos | B espera a A y se rechaza («ya se usó con otros datos»); sigue habiendo un expediente y un evento |
 
 «Espera» se decide con `pg_blocking_pids`, no con tiempos. En E1 y E2 la espera sola no distingue «con cerrojo» de «sin cerrojo» (sin él, B también espera al índice único y después falla); lo que distingue es el resultado: con el cerrojo B recibe lo de A, sin él recibe un error de clave duplicada. Por eso el ensayo comprueba las dos cosas.
 
@@ -42,3 +44,5 @@ Salida: una línea por comprobación y `total ok/total`; código de salida 0 sol
 ## Cómo verlo fallar (control en rojo)
 
 Aplica todas las migraciones **salvo** `20261215130000_cerrojo_por_clave.sql` y ejecuta el ensayo: E1 y E2 devuelven el error `trabajos_uno_abierto_idx` y E5 no espera ni ve el evento. Con la migración de transportes aplicada, sin el cerrojo de `fn_evento_existente` también fallan E6 (error de clave duplicada de `transportes`) y E7 (B recibe «ya no está previsto»). E6 y E7 necesitan `20261215170000_transportes.sql`; sin ella el ensayo se detiene al intentar crear el transporte.
+
+E8 y E9 necesitan `20261222100000_expediente_sat.sql`. Control en rojo: sin la línea `pg_advisory_xact_lock` de `fn_expediente_crear`, B espera al índice único de `eventos.clave_operacion` y falla con un error de clave duplicada (E8) o de unicidad en vez de «otros datos» (E9). Las nueve funciones de expediente con clave usan el mismo cerrojo; la prueba 100 (101-103) comprueba que lo toman antes de leer el reintento.

@@ -19,7 +19,11 @@
 --      Administración reabre el expediente. Se comprueba al confirmar la transacción, así que la reapertura
 --      momentánea de fn_conflicto_resolver (reabre, aplica la anotación y vuelve a cerrar) sigue funcionando.
 --   4. Funciones de negocio (patrón de siempre: clave de operación con `fn_dato_reintento`, `fn_autor_rol`, evento con
---      `fn_evento_registrar`, security definer, search_path vacío, revoke a public/anon y grant a authenticated):
+--      `fn_evento_registrar`, security definer, search_path vacío, revoke a public/anon y grant a authenticated).
+--      Cada una toma, ANTES de leer el reintento, el cerrojo de transacción por clave de 20261215130000
+--      (pg_advisory_xact_lock(hashtextextended('sat-ko:' || clave, 0))): dos peticiones simultáneas con la misma clave
+--      se atienden de una en una y la segunda recibe el mismo expediente (o el rechazo si trae otros datos), nunca un
+--      error de unicidad de eventos.clave_operacion. fn_dato_reintento no se toca (ya está en producción):
 --        fn_expediente_crear, fn_expediente_desde_aviso, fn_expediente_clasificar, fn_expediente_estado,
 --        fn_expediente_enlazar_trabajo, fn_expediente_desenlazar_trabajo, fn_expediente_equipo_anadir,
 --        fn_expediente_equipo_quitar, fn_expediente_causa. Oficina y Administración, todas. El TÉCNICO (decisión de administración del
@@ -474,6 +478,9 @@ declare
   v_huella text := md5(jsonb_build_array('expediente_crear', p_centro_id, p_sintoma, p_urgencia, p_quien_paga, p_causa,
                                          p_reclamacion_trabajo_id, p_equipos)::text);
 begin
+  -- Reintentos simultáneos con la misma clave: se atienden de uno en uno (cerrojo de 20261215130000); el segundo
+  -- espera a que el primero confirme y, ya con su evento a la vista, recibe el mismo expediente o el rechazo.
+  perform pg_advisory_xact_lock(hashtextextended('sat-ko:' || p_clave::text, 0));
   v_prev := public.fn_dato_reintento(p_clave, 'expediente_crear', v_huella);
   if v_prev is not null then
     return v_prev::bigint;
@@ -518,6 +525,9 @@ declare
   v_huella text := md5(jsonb_build_array('expediente_desde_aviso', p_aviso_id, p_sintoma, p_urgencia,
                                          p_reclamacion_trabajo_id, p_equipos)::text);
 begin
+  -- Reintentos simultáneos con la misma clave: se atienden de uno en uno (cerrojo de 20261215130000); el segundo
+  -- espera a que el primero confirme y, ya con su evento a la vista, recibe el mismo expediente o el rechazo.
+  perform pg_advisory_xact_lock(hashtextextended('sat-ko:' || p_clave::text, 0));
   v_prev := public.fn_dato_reintento(p_clave, 'expediente_desde_aviso', v_huella);
   if v_prev is not null then
     return v_prev::bigint;
@@ -578,6 +588,9 @@ declare
   v_exp    public.expedientes_sat;
   v_huella text := md5(jsonb_build_array('expediente_clasificar', p_expediente_id, p_quien_paga, p_causa, p_urgencia)::text);
 begin
+  -- Reintentos simultáneos con la misma clave: se atienden de uno en uno (cerrojo de 20261215130000); el segundo
+  -- espera a que el primero confirme y, ya con su evento a la vista, recibe el mismo expediente o el rechazo.
+  perform pg_advisory_xact_lock(hashtextextended('sat-ko:' || p_clave::text, 0));
   v_prev := public.fn_dato_reintento(p_clave, 'expediente_clasificar', v_huella);
   if v_prev is not null then
     return v_prev::bigint;
@@ -617,6 +630,9 @@ declare
   v_exp    public.expedientes_sat;
   v_huella text := md5(jsonb_build_array('expediente_causa', p_expediente_id, p_causa)::text);
 begin
+  -- Reintentos simultáneos con la misma clave: se atienden de uno en uno (cerrojo de 20261215130000); el segundo
+  -- espera a que el primero confirme y, ya con su evento a la vista, recibe el mismo expediente o el rechazo.
+  perform pg_advisory_xact_lock(hashtextextended('sat-ko:' || p_clave::text, 0));
   v_prev := public.fn_dato_reintento(p_clave, 'expediente_causa', v_huella);
   if v_prev is not null then
     return v_prev::bigint;
@@ -658,6 +674,9 @@ declare
   v_huella text := md5(jsonb_build_array('expediente_estado', p_expediente_id, p_estado,
                                          nullif(btrim(coalesce(p_motivo, '')), ''))::text);
 begin
+  -- Reintentos simultáneos con la misma clave: se atienden de uno en uno (cerrojo de 20261215130000); el segundo
+  -- espera a que el primero confirme y, ya con su evento a la vista, recibe el mismo expediente o el rechazo.
+  perform pg_advisory_xact_lock(hashtextextended('sat-ko:' || p_clave::text, 0));
   v_prev := public.fn_dato_reintento(p_clave, 'expediente_estado', v_huella);
   if v_prev is not null then
     return v_prev::bigint;
@@ -745,6 +764,9 @@ declare
   v_exp    public.expedientes_sat;
   v_huella text := md5(jsonb_build_array('expediente_enlazar_trabajo', p_expediente_id, p_trabajo_id)::text);
 begin
+  -- Reintentos simultáneos con la misma clave: se atienden de uno en uno (cerrojo de 20261215130000); el segundo
+  -- espera a que el primero confirme y, ya con su evento a la vista, recibe el mismo expediente o el rechazo.
+  perform pg_advisory_xact_lock(hashtextextended('sat-ko:' || p_clave::text, 0));
   v_prev := public.fn_dato_reintento(p_clave, 'expediente_enlazar_trabajo', v_huella);
   if v_prev is not null then
     return v_prev::bigint;
@@ -776,6 +798,9 @@ declare
   v_huella text := md5(jsonb_build_array('expediente_desenlazar_trabajo', p_trabajo_id,
                                          nullif(btrim(coalesce(p_motivo, '')), ''))::text);
 begin
+  -- Reintentos simultáneos con la misma clave: se atienden de uno en uno (cerrojo de 20261215130000); el segundo
+  -- espera a que el primero confirme y, ya con su evento a la vista, recibe el mismo expediente o el rechazo.
+  perform pg_advisory_xact_lock(hashtextextended('sat-ko:' || p_clave::text, 0));
   v_prev := public.fn_dato_reintento(p_clave, 'expediente_desenlazar_trabajo', v_huella);
   if v_prev is not null then
     return v_prev::bigint;
@@ -827,6 +852,9 @@ declare
   v_id     bigint;
   v_huella text := md5(jsonb_build_array('expediente_equipo_anadir', p_expediente_id, p_equipo_id, p_descripcion, p_cantidad)::text);
 begin
+  -- Reintentos simultáneos con la misma clave: se atienden de uno en uno (cerrojo de 20261215130000); el segundo
+  -- espera a que el primero confirme y, ya con su evento a la vista, recibe el mismo expediente o el rechazo.
+  perform pg_advisory_xact_lock(hashtextextended('sat-ko:' || p_clave::text, 0));
   v_prev := public.fn_dato_reintento(p_clave, 'expediente_equipo_anadir', v_huella);
   if v_prev is not null then
     return v_prev::bigint;
@@ -865,6 +893,9 @@ declare
   v_motivo text := nullif(btrim(coalesce(p_motivo, '')), '');
   v_huella text := md5(jsonb_build_array('expediente_equipo_quitar', p_fila_id, nullif(btrim(coalesce(p_motivo, '')), ''))::text);
 begin
+  -- Reintentos simultáneos con la misma clave: se atienden de uno en uno (cerrojo de 20261215130000); el segundo
+  -- espera a que el primero confirme y, ya con su evento a la vista, recibe el mismo expediente o el rechazo.
+  perform pg_advisory_xact_lock(hashtextextended('sat-ko:' || p_clave::text, 0));
   v_prev := public.fn_dato_reintento(p_clave, 'expediente_equipo_quitar', v_huella);
   if v_prev is not null then
     return v_prev::bigint;

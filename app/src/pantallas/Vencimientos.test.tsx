@@ -157,7 +157,7 @@ describe('Pantalla de vencimientos', () => {
   it('el técnico no ve la pantalla ni el enlace', async () => {
     montar({ perfil: { nombre: 'Técnico ficticio', rol: 'tecnico', activo: true } })
     expect(await screen.findByRole('heading', { name: 'Solo para la oficina' })).toBeInTheDocument()
-    expect(screen.queryByRole('link', { name: 'Agenda Planes' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('link', { name: 'Planes SAT' })).not.toBeInTheDocument()
   })
 
   describe('casillas: Mayús + clic y «Marcar todo lo visible»', () => {
@@ -348,7 +348,7 @@ describe('#337 · Agenda Planes: vistas Meses y Trimestres', () => {
   it('menú «Agenda Planes»; Lista por defecto; Meses muestra 12 tarjetas con indicadores y desglose con enlaces', async () => {
     montar({ tablas: conPlanes } as never)
     expect(await screen.findByText('6 planes')).toBeInTheDocument()
-    expect(screen.getByRole('link', { name: 'Agenda Planes' })).toHaveAttribute('href', '/vencimientos')
+    expect(screen.getByRole('link', { name: 'Planes SAT' })).toHaveAttribute('href', '/vencimientos')
     expect(screen.getByRole('button', { name: 'Lista' })).toHaveAttribute('aria-pressed', 'true')
     const u = userEvent.setup()
     await u.click(screen.getByRole('button', { name: 'Meses' }))
@@ -761,7 +761,7 @@ describe('Agenda Planes · maqueta del 20/12 (PC)', () => {
 
   it('cabecera «Planificar · Agenda Planes» con la vista a la derecha; meses abreviados con su cifra, que abre sus planes', async () => {
     montar({ tablas: conPlanes } as never, '/vencimientos?vista=meses&anio=2027')
-    expect(await screen.findByRole('heading', { level: 1, name: 'Agenda Planes' })).toBeInTheDocument()
+    expect(await screen.findByRole('heading', { level: 1, name: 'Planes SAT' })).toBeInTheDocument()
     expect(document.querySelector('.agenda-cabecera .seccion-etiqueta')).toHaveTextContent('Planificar')
     const meses = await screen.findByRole('list', { name: 'Meses de 2027' })
     const tarjetas = within(meses).getAllByRole('button')

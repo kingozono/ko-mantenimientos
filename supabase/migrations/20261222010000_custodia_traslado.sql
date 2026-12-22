@@ -13,10 +13,14 @@
 --   4. Baja de un equipo en el taller sin reparar: solo con el motivo Reciclaje / achatarrado (catálogo de #576) y una nota
 --      de que el cliente lo acepta; en otro caso, bloquea.
 --   5. (22/12, 07:55; P2 del dictamen sobre 824041a) Los traslados solo se permiten de REPARACIÓN a MANTENIMIENTO (de plan,
---      MTO, o puntual, MTP) y de MANTENIMIENTO (MTO o MTP) a REPARACIÓN. Cualquier otro par (REP→REP, MTP→MTO, INC→REP,
+--      MTO, o puntual, MTP) y de MANTENIMIENTO (MTO o MTP) a REPARACIÓN. Cualquier otro par (REP→REP, MTP→MTO,
 --      DIA→REP…) se rechaza con un mensaje claro, en las dos vías (fn_trabajo_trasladar y fn_trabajo_abrir con origen
 --      abierto); la comprobación está en fn_trabajo_traslado_fila, por donde pasan las dos. Abrir un trabajo enlazado a otro
 --      SIN traslado (origen cerrado, o equipos que siguen en el cliente) no cambia.
+--   6. (22/12, 10:18) También se permite de INCIDENCIA (INC) a REPARACIÓN: el técnico se lleva el equipo en la visita de la
+--      incidencia y se repara en el taller. La INC de origen se termina después como «Pasa a otro trabajo»
+--      (fn_trabajo_terminar, resuelto PASA_A_OTRO): su fila TRASLADADO no cuenta como «por entregar» ni bloquea el cierre,
+--      y una INC no lleva pedido ni servicio. INC→MTO, INC→MTP, INC→INC… siguen rechazados.
 --
 -- Qué añade o cambia:
 --   · Situación nueva TRASLADADO en trabajo_equipos («Pasó a otro trabajo»): la fila de origen deja de estar bajo custodia de
@@ -241,14 +245,15 @@ begin
     raise exception 'El equipo no está en el taller por el trabajo T-%: no hay nada que trasladar (situación %)',
       lpad(v_o.trabajo_id::text, 5, '0'), v_o.situacion;
   end if;
-  -- Decisión de administración (22/12, P2 del dictamen sobre 824041a): solo de una reparación a un mantenimiento (de plan o
-  -- puntual) o de un mantenimiento (de plan o puntual) a una reparación. Aquí pasan los dos caminos del traslado
-  -- (fn_trabajo_trasladar y fn_trabajo_abrir con origen abierto): cualquier otro par se rechaza.
+  -- Decisión de administración (22/12, P2 del dictamen sobre 824041a; ampliada a las 10:18): solo de una reparación a un
+  -- mantenimiento (de plan o puntual), de un mantenimiento (de plan o puntual) a una reparación o de una incidencia a una
+  -- reparación. Aquí pasan los dos caminos del traslado (fn_trabajo_trasladar y fn_trabajo_abrir con origen abierto):
+  -- cualquier otro par se rechaza.
   select w.tipo into v_tdest from public.trabajos w where w.id = p_trabajo_destino;
   if not ((v_wo.tipo = 'REPARACION' and v_tdest in ('MANTENIMIENTO', 'MTP'))
-          or (v_wo.tipo in ('MANTENIMIENTO', 'MTP') and v_tdest = 'REPARACION')) then
+          or (v_wo.tipo in ('MANTENIMIENTO', 'MTP', 'INC') and v_tdest = 'REPARACION')) then
     -- (el número del destino no se nombra: al abrir con origen, el destino aún no existe si se rechaza)
-    raise exception 'Solo se trasladan equipos de una reparación a un mantenimiento (de plan o puntual) o de un mantenimiento a una reparación: de % (T-%) a % no se puede',
+    raise exception 'Solo se trasladan equipos de una reparación a un mantenimiento (de plan o puntual), de un mantenimiento (de plan o puntual) a una reparación o de una incidencia a una reparación: de % (T-%) a % no se puede',
       coalesce((select lower(tt.nombre) from public.trabajo_tipos tt where tt.tipo_valor = v_wo.tipo), v_wo.tipo), lpad(v_wo.id::text, 5, '0'),
       coalesce((select lower(tt.nombre) from public.trabajo_tipos tt where tt.tipo_valor = v_tdest), v_tdest);
   end if;

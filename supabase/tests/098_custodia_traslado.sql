@@ -2,9 +2,10 @@
 -- el mismo equipo bajo custodia de dos trabajos, reparación cerrada como «Pasa a otro trabajo» sin servicio falso ni pedido,
 -- y la entrega de un trabajo que ya no borra la custodia de otro. Todo con las funciones reales. Solo datos ficticios (9001).
 -- Decisión 5 (22/12): solo se traslada de una reparación a un mantenimiento (MTO o MTP) o de un mantenimiento a una reparación.
+-- Decisión 6 (22/12, 10:18): y de una incidencia a una reparación (la INC se termina después como «Pasa a otro trabajo»).
 begin;
 create extension if not exists pgtap with schema extensions;
-select plan(95);
+select plan(99);
 
 insert into auth.users (id) values ('00000000-0000-0000-0000-0000000098a1'), ('00000000-0000-0000-0000-0000000098a2'),
   ('00000000-0000-0000-0000-0000000098a3'), ('00000000-0000-0000-0000-0000000098a4');
@@ -17,7 +18,7 @@ insert into public.clientes (codigo_erp, nombre) values ('9001', 'Cliente fictic
 insert into public.centros (cliente_id, numero, nombre) select id, n, 'Centro ficticio ' || n from public.clientes, (values ('98'), ('99')) x(n)
   where codigo_erp = '9001';
 insert into public.equipos (centro_id, modelo, numero_serie)
-  select c.id, 'Modelo ficticio 98', 'TR-98-' || n from public.centros c, generate_series(1, 30) n where c.numero = '98';
+  select c.id, 'Modelo ficticio 98', 'TR-98-' || n from public.centros c, generate_series(1, 31) n where c.numero = '98';
 insert into public.equipos (centro_id, modelo, numero_serie)
   select c.id, 'Modelo ficticio 98', 'TR-99-1' from public.centros c where c.numero = '99';
 
@@ -294,15 +295,27 @@ select is(pg_temp.intentar(format('select public.fn_trabajo_trasladar(%L, %s, %s
 -- Solo los tipos que se cierran con fn_trabajo_cerrar se cierran sin resultado; una INC se sigue terminando a su manera.
 insert into k values ('inc14', pg_temp.abrir(81, 'INC', array[pg_temp.eq(14)]));
 select pg_temp.recibir(82, (pg_temp.f(pg_temp.v('inc14'), pg_temp.eq(14))).id);
--- Decisión 5 (22/12): de una INC no se traslada (solo REP ↔ mantenimiento). Abrir la REP enlazada con el equipo en el taller
--- por la INC se rechaza entero: no se crea la REP ni se mueve el equipo.
-select is(pg_temp.intentar($$ select pg_temp.abrir(83, 'REP', array[pg_temp.eq(14)], pg_temp.v('inc14')) $$),
-  format('Solo se trasladan equipos de una reparación a un mantenimiento (de plan o puntual) o de un mantenimiento a una reparación: de incidencia (T-%s) a reparación no se puede',
-         lpad(pg_temp.v('inc14')::text, 5, '0')),
-  '59l. INC → REP (abrir con origen): rechazo con mensaje claro');
+-- Decisión 6 (22/12, 10:18): de una INC a una REP SÍ se traslada (el técnico se llevó el equipo en la visita de la incidencia).
+-- Abrir la REP enlazada con el equipo en el taller por la INC lo traslada en la misma operación.
+insert into k values ('rep14', pg_temp.abrir(83, 'REP', array[pg_temp.eq(14)], pg_temp.v('inc14')));
+select is(((pg_temp.f(pg_temp.v('rep14'), pg_temp.eq(14))).situacion, (select situacion from public.trabajo_equipos where trabajo_id = pg_temp.v('inc14') and equipo_id = pg_temp.eq(14))),
+  ('EN_TALLER'::text, 'TRASLADADO'::text), '59l. INC → REP (abrir con origen): permitido; el equipo pasa a la REP en el taller');
 reset role;
-select is(((pg_temp.f(pg_temp.v('inc14'), pg_temp.eq(14))).situacion, (select count(*)::int from public.trabajos where trabajo_origen_id = pg_temp.v('inc14'))),
-  ('EN_TALLER'::text, 0), '59m. el equipo sigue en el taller por la INC y no se crea la REP');
+select is(((pg_temp.f(pg_temp.v('rep14'), pg_temp.eq(14))).traslado_de, (select trabajo_origen_id from public.trabajos where id = pg_temp.v('rep14'))),
+  ((select id from public.trabajo_equipos where trabajo_id = pg_temp.v('inc14') and equipo_id = pg_temp.eq(14)), pg_temp.v('inc14')),
+  '59m. la REP queda enlazada a la INC y su fila viene de la de la INC');
+select pg_temp.como('a1');
+set local role authenticated;
+-- La INC de origen se termina como «Pasa a otro trabajo»: el equipo trasladado no queda «por entregar» ni bloquea el cierre.
+select lives_ok($$ select public.fn_trabajo_terminar(pg_temp.c(84), pg_temp.v('inc14'), 'Se lleva al taller para repararlo (ficticio)', 'PASA_A_OTRO') $$,
+  '59m2. la INC se termina como «Pasa a otro trabajo» con su equipo trasladado (no queda por entregar)');
+reset role;
+select is(((select estado from public.trabajos where id = pg_temp.v('inc14')), (select resuelto from public.trabajo_terminados where trabajo_id = pg_temp.v('inc14')),
+           (select count(*)::int from public.servicios where trabajo_id = pg_temp.v('inc14')), (pg_temp.f(pg_temp.v('rep14'), pg_temp.eq(14))).situacion),
+  ('CERRADO'::text, 'PASA_A_OTRO'::text, 0, 'EN_TALLER'::text), '59m3. INC cerrada como PASA_A_OTRO, sin servicio; el equipo sigue en el taller por la REP');
+select is(pg_temp.intentar(format('select public.fn_pedidos_contenido(array[%s]::bigint[], current_date)', pg_temp.v('inc14'))),
+  format('El trabajo %s no lleva pedido: solo mantenimiento, reparación, instalación, desinstalación, presupuesto aceptado y asistencia remota con cargo', pg_temp.v('inc14')),
+  '59m4. la INC no lleva pedido');
 select pg_temp.como('a1');
 set local role authenticated;
 
@@ -320,7 +333,7 @@ select ok(public.fn_pedidos_contenido(array[pg_temp.v('rep15')], current_date) l
 select pg_temp.como('a1');
 
 -- 8. Decisión 5 (22/12, 07:55): qué traslados se permiten ------------------------------------------------------------------
--- Permitidos: REP → MTP (pruebas 1 y 28), REP → MTO, MTO → REP y MTP → REP. Rechazados: cualquier otro par.
+-- Permitidos: REP → MTP (pruebas 1 y 28), REP → MTO, MTO → REP, MTP → REP e INC → REP (59l, decisión 6). Rechazados: cualquier otro par.
 reset role;
 insert into public.planes (id, centro_id, periodicidad_meses) select '9001-98-01', id, 12 from public.centros where numero = '98';
 insert into public.plan_equipos (plan_id, equipo_id) select '9001-98-01', id from public.equipos where numero_serie in ('TR-98-17', 'TR-98-18');
@@ -356,11 +369,11 @@ insert into k values ('rep24', pg_temp.abrir(111, 'REP', array[pg_temp.eq(21)]))
 select pg_temp.recibir(112, (pg_temp.f(pg_temp.v('rep24'), pg_temp.eq(21))).id);
 insert into k values ('rep25', pg_temp.abrir(113, 'REP', array[pg_temp.eq(22)]));
 select is(pg_temp.intentar($$ select public.fn_trabajo_trasladar(pg_temp.c(114), pg_temp.v('rep24'), pg_temp.v('rep25'), array[pg_temp.eq(21)]) $$),
-  format('Solo se trasladan equipos de una reparación a un mantenimiento (de plan o puntual) o de un mantenimiento a una reparación: de reparación (T-%s) a reparación no se puede',
+  format('Solo se trasladan equipos de una reparación a un mantenimiento (de plan o puntual), de un mantenimiento (de plan o puntual) a una reparación o de una incidencia a una reparación: de reparación (T-%s) a reparación no se puede',
          lpad(pg_temp.v('rep24')::text, 5, '0')),
   '68. REP → REP (fn_trabajo_trasladar): rechazo');
 select is(pg_temp.intentar($$ select pg_temp.abrir(115, 'DIA', array[pg_temp.eq(21)], pg_temp.v('rep24')) $$),
-  format('Solo se trasladan equipos de una reparación a un mantenimiento (de plan o puntual) o de un mantenimiento a una reparación: de reparación (T-%s) a diagnóstico no se puede',
+  format('Solo se trasladan equipos de una reparación a un mantenimiento (de plan o puntual), de un mantenimiento (de plan o puntual) a una reparación o de una incidencia a una reparación: de reparación (T-%s) a diagnóstico no se puede',
          lpad(pg_temp.v('rep24')::text, 5, '0')),
   '69. REP → DIA (abrir con origen): rechazo');
 reset role;
@@ -372,18 +385,18 @@ set local role authenticated;
 insert into k values ('mtp26', pg_temp.abrir(116, 'MTP', array[pg_temp.eq(18)]));
 select pg_temp.recibir(117, (pg_temp.f(pg_temp.v('mtp26'), pg_temp.eq(18))).id);
 select is(pg_temp.intentar($$ select public.fn_trabajo_trasladar(pg_temp.c(118), pg_temp.v('mtp26'), pg_temp.v('mto20'), array[pg_temp.eq(18)]) $$),
-  format('Solo se trasladan equipos de una reparación a un mantenimiento (de plan o puntual) o de un mantenimiento a una reparación: de mantenimiento puntual (T-%s) a mantenimiento no se puede',
+  format('Solo se trasladan equipos de una reparación a un mantenimiento (de plan o puntual), de un mantenimiento (de plan o puntual) a una reparación o de una incidencia a una reparación: de mantenimiento puntual (T-%s) a mantenimiento no se puede',
          lpad(pg_temp.v('mtp26')::text, 5, '0')),
   '71. MTP → MTO (fn_trabajo_trasladar): rechazo');
 select is(pg_temp.intentar($$ select pg_temp.abrir(119, 'MTP', array[pg_temp.eq(18)], pg_temp.v('mtp26')) $$),
-  format('Solo se trasladan equipos de una reparación a un mantenimiento (de plan o puntual) o de un mantenimiento a una reparación: de mantenimiento puntual (T-%s) a mantenimiento puntual no se puede',
+  format('Solo se trasladan equipos de una reparación a un mantenimiento (de plan o puntual), de un mantenimiento (de plan o puntual) a una reparación o de una incidencia a una reparación: de mantenimiento puntual (T-%s) a mantenimiento puntual no se puede',
          lpad(pg_temp.v('mtp26')::text, 5, '0')),
   '72. MTP → MTP (abrir con origen): rechazo');
 insert into k values ('dia27', pg_temp.abrir(120, 'DIA', array[pg_temp.eq(23)]));
 select pg_temp.recibir(121, (pg_temp.f(pg_temp.v('dia27'), pg_temp.eq(23))).id);
 insert into k values ('mtp27', pg_temp.abrir(122, 'MTP', array[pg_temp.eq(24)]));
 select is(pg_temp.intentar($$ select public.fn_trabajo_trasladar(pg_temp.c(123), pg_temp.v('dia27'), pg_temp.v('mtp27'), array[pg_temp.eq(23)]) $$),
-  format('Solo se trasladan equipos de una reparación a un mantenimiento (de plan o puntual) o de un mantenimiento a una reparación: de diagnóstico (T-%s) a mantenimiento puntual no se puede',
+  format('Solo se trasladan equipos de una reparación a un mantenimiento (de plan o puntual), de un mantenimiento (de plan o puntual) a una reparación o de una incidencia a una reparación: de diagnóstico (T-%s) a mantenimiento puntual no se puede',
          lpad(pg_temp.v('dia27')::text, 5, '0')),
   '73. DIA → MTP (fn_trabajo_trasladar): rechazo');
 select is(pg_temp.intentar($$ select public.fn_trabajo_trasladar(pg_temp.c(124), pg_temp.v('mtp27'), pg_temp.v('dia27'), array[pg_temp.eq(24)]) $$),
@@ -391,9 +404,16 @@ select is(pg_temp.intentar($$ select public.fn_trabajo_trasladar(pg_temp.c(124),
   '74. (un equipo que sigue en el cliente no se traslada, sea cual sea el par)');
 select pg_temp.recibir(125, (pg_temp.f(pg_temp.v('mtp27'), pg_temp.eq(24))).id);
 select is(pg_temp.intentar($$ select public.fn_trabajo_trasladar(pg_temp.c(126), pg_temp.v('mtp27'), pg_temp.v('dia27'), array[pg_temp.eq(24)]) $$),
-  format('Solo se trasladan equipos de una reparación a un mantenimiento (de plan o puntual) o de un mantenimiento a una reparación: de mantenimiento puntual (T-%s) a diagnóstico no se puede',
+  format('Solo se trasladan equipos de una reparación a un mantenimiento (de plan o puntual), de un mantenimiento (de plan o puntual) a una reparación o de una incidencia a una reparación: de mantenimiento puntual (T-%s) a diagnóstico no se puede',
          lpad(pg_temp.v('mtp27')::text, 5, '0')),
   '75. MTP → DIA (fn_trabajo_trasladar): rechazo');
+-- De una INC solo a una REP: a un mantenimiento, no.
+insert into k values ('inc29', pg_temp.abrir(140, 'INC', array[pg_temp.eq(31)]));
+select pg_temp.recibir(141, (pg_temp.f(pg_temp.v('inc29'), pg_temp.eq(31))).id);
+select is(pg_temp.intentar($$ select public.fn_trabajo_trasladar(pg_temp.c(142), pg_temp.v('inc29'), pg_temp.v('mtp27'), array[pg_temp.eq(31)]) $$),
+  format('Solo se trasladan equipos de una reparación a un mantenimiento (de plan o puntual), de un mantenimiento (de plan o puntual) a una reparación o de una incidencia a una reparación: de incidencia (T-%s) a mantenimiento puntual no se puede',
+         lpad(pg_temp.v('inc29')::text, 5, '0')),
+  '75b. INC → MTP (fn_trabajo_trasladar): rechazo');
 -- Enlazar sin traslado (origen abierto con el equipo aún en el cliente) se sigue admitiendo, sea cual sea el par.
 insert into k values ('inc28', pg_temp.abrir(127, 'INC', array[pg_temp.eq(26)]));
 select lives_ok($$ select pg_temp.abrir(128, 'REP', array[pg_temp.eq(26)], pg_temp.v('inc28')) $$,

@@ -11,7 +11,7 @@ insert into public.usuarios (id, nombre, rol, activo) values ('00000000-0000-000
 insert into public.clientes (codigo_erp, nombre) values ('9001', 'Cliente ficticio');
 insert into public.centros (cliente_id, numero, nombre) select id, '97', 'Centro ficticio 97' from public.clientes where codigo_erp = '9001';
 insert into public.equipos (centro_id, modelo, numero_serie)
-  select c.id, 'Modelo ficticio 97', 'ENS-97-' || n from public.centros c, generate_series(1, 6) n where c.numero = '97';
+  select c.id, 'Modelo ficticio 97', 'ENS-97-' || n from public.centros c, generate_series(1, 7) n where c.numero = '97';
 create temp table t (n text primary key, v bigint);
 create function pg_temp.eq(n int) returns bigint language sql as $$ select id from public.equipos where numero_serie = 'ENS-97-' || n $$;
 create function pg_temp.c(n int) returns uuid language sql as $$ select ('00000000-0000-0000-0e97-' || lpad(n::text, 12, '0'))::uuid $$;
@@ -82,6 +82,19 @@ do $$ begin
   end;
 end $$;
 
+-- 4b. Decisión 6 (22/12, 10:18): INC → REP. El equipo que se llevó la INC pasa a la REP y la INC se termina como «Pasa a otro
+--     trabajo» (su fila TRASLADADO no queda por entregar).
+insert into t select 'inc', public.fn_trabajo_abrir(pg_temp.c(360), null, 'INC', 'IDENTIFICADOS', null, null, array[pg_temp.eq(7)], '00000000-0000-0000-0000-0000000e9801', 'OFICINA', pg_temp.ce());
+select public.fn_trabajo_recibir(pg_temp.c(361), pg_temp.fila((select v from t where n = 'inc'), pg_temp.eq(7)), null, 'CLIENTE_EN_PERSONA', null, '00000000-0000-0000-0000-0000000e9801');
+insert into t select 'rinc', public.fn_trabajo_abrir(pg_temp.c(362), null, 'REP', 'IDENTIFICADOS', null, null, array[pg_temp.eq(7)], '00000000-0000-0000-0000-0000000e9801', 'OFICINA', pg_temp.ce(), (select v from t where n = 'inc'));
+select public.fn_trabajo_terminar(pg_temp.c(363), (select v from t where n = 'inc'), 'Pasa al taller (ensayo)', 'PASA_A_OTRO',
+                                  p_autor => '00000000-0000-0000-0000-0000000e9801');
+do $$ begin
+  assert (select estado from public.trabajos where id = (select v from t where n = 'inc')) = 'CERRADO', 'INC cerrada';
+  assert (select resuelto from public.trabajo_terminados where trabajo_id = (select v from t where n = 'inc')) = 'PASA_A_OTRO', 'INC como PASA_A_OTRO';
+  assert (select situacion from public.trabajo_equipos where id = pg_temp.fila((select v from t where n = 'rinc'), pg_temp.eq(7))) = 'EN_TALLER', 'equipo en la REP';
+end $$;
+
 -- 5. La vuelta se niega con un trabajo abierto con equipos trasladados.
 insert into t select 'r4', public.fn_trabajo_abrir(pg_temp.c(400), null, 'REP', 'IDENTIFICADOS', null, null, array[pg_temp.eq(4)], '00000000-0000-0000-0000-0000000e9801', 'OFICINA', pg_temp.ce());
 select public.fn_trabajo_recibir(pg_temp.c(401), pg_temp.fila((select v from t where n = 'r4'), pg_temp.eq(4)), null, 'CLIENTE_EN_PERSONA', null, '00000000-0000-0000-0000-0000000e9801');
@@ -100,7 +113,7 @@ select public.fn_trabajo_cerrar(pg_temp.c(403), (select v from t where n = 'r4')
 \i supabase/vueltas/vuelta_20261222010000_custodia_traslado.sql
 do $$ begin
   assert not exists (select 1 from pg_trigger where tgname = 'trabajo_equipos_guarda_custodia'), 'segunda vuelta';
-  assert (select count(*) from public.trabajo_equipos where situacion = 'TRASLADADO') = 3, 'tres orígenes trasladados conservados';
+  assert (select count(*) from public.trabajo_equipos where situacion = 'TRASLADADO') = 4, 'cuatro orígenes trasladados conservados (uno, la INC)';
   assert (select count(*) from public.equipos where numero_serie like 'ENS-97-%' and not activo and baja_motivo = 'RECICLAJE') = 2, 'bajas conservadas';
 end $$;
 select 'ENSAYO OK' as resultado;

@@ -3,7 +3,8 @@
 -- SE NIEGA A CORRER si hay un trabajo ABIERTO con algún equipo TRASLADADO o con algún equipo dado de baja en el taller sin
 -- reparar (decisión 4): con las funciones anteriores esas filas contarían como «por entregar» (el trabajo no se podría
 -- cerrar), y una fila trasladada chocaría además con la restricción trabajo_equipos_trasladado_check. Antes de volver atrás
--- hay que cerrar esos trabajos (se cierran sin resultado) o pedir a administración qué hacer con cada uno.
+-- hay que cerrar esos trabajos (se cierran sin resultado; una INC cuyo equipo pasó a una REP se termina como «Pasa a otro
+-- trabajo») o pedir a administración qué hacer con cada uno.
 --
 -- Qué hace:
 --   · Quita el disparador trabajo_equipos_guarda_custodia y las funciones fn_trabajo_trasladar, fn_trabajo_traslado_fila,

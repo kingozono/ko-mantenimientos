@@ -5,6 +5,8 @@
 .nuevo-movil ul { list-style: none; margin: 0; padding: 0; }
 .nuevo-movil section { display: flex; flex-direction: column; gap: 8px; }
 .nm-volver { margin: 0; font-size: 0.9rem; }
+/* Puesta al día del móvil (22/12): «← Mis trabajos» con zona de toque de 44 px (antes 19 px de alto). */
+.nm-volver a { display: inline-flex; align-items: center; min-height: var(--toque); }
 .nm-aviso {
   margin: 0; padding: 10px 14px; border-radius: var(--radio-tarjeta); background: var(--color-aviso-fondo); color: var(--color-aviso);
   font-size: 0.9rem; line-height: 1.45;

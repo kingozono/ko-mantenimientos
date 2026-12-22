@@ -269,7 +269,7 @@ begin
     if not v_e.activo then
       raise exception 'El equipo % está de baja', v_equipo;
     end if;
-    if v_e.centro_id <> p_expediente.centro_id then
+    if v_e.centro_id is distinct from p_expediente.centro_id then
       raise exception 'El equipo % no es del centro del expediente', v_equipo;
     end if;
     if exists (select 1 from public.expediente_equipos x

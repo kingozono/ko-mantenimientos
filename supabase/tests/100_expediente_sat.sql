@@ -3,7 +3,7 @@
 -- a los suyos (decisión del 22/12/2026). Anular: oficina y administración, con motivo. Solo datos ficticios (cliente 9001).
 begin;
 create extension if not exists pgtap with schema extensions;
-select plan(80);
+select plan(81);
 
 insert into auth.users (id) values ('00000000-0000-0000-0000-0000000100a1'), ('00000000-0000-0000-0000-0000000100a2'),
   ('00000000-0000-0000-0000-0000000100a3'), ('00000000-0000-0000-0000-0000000100a4');
@@ -12,27 +12,28 @@ insert into public.usuarios (id, nombre, rol, activo) values
   ('00000000-0000-0000-0000-0000000100a2', 'Administración ficticia', 'administracion', true),
   ('00000000-0000-0000-0000-0000000100a3', 'Técnico ficticio', 'tecnico', true),
   ('00000000-0000-0000-0000-0000000100a4', 'Otro técnico ficticio', 'tecnico', true);
-insert into public.clientes (codigo_erp, nombre) values ('9001', 'Cliente ficticio'), ('9002', 'Otro cliente ficticio');
+insert into public.clientes (codigo_erp, nombre) values ('9001', 'Cliente ficticio');
 insert into public.centros (cliente_id, numero) select id, '10' from public.clientes where codigo_erp = '9001';
 insert into public.centros (cliente_id, numero) select id, '11' from public.clientes where codigo_erp = '9001';
-insert into public.centros (cliente_id, numero) select id, '12' from public.clientes where codigo_erp = '9002';
 create function pg_temp.ce(n text) returns bigint language sql security definer as
   $$ select c.id from public.centros c where c.numero = n $$;
 insert into public.planes (id, centro_id, periodicidad_meses) values ('9001-10-01', pg_temp.ce('10'), 12);
 insert into public.equipos (centro_id, modelo, numero_serie)
   select pg_temp.ce('10'), 'Modelo ficticio 1001', 'EXP-10-' || n from generate_series(1, 3) n;
 insert into public.equipos (centro_id, modelo, numero_serie) values (pg_temp.ce('11'), 'Modelo ficticio 1101', 'EXP-11-1');
+-- Equipo en almacén (sin centro), como tras un intercambio.
+insert into public.equipos (centro_id, modelo, numero_serie) values (null, 'Modelo ficticio 1001', 'EXP-ALM-1');
 create function pg_temp.eq(s text) returns bigint language sql security definer as
   $$ select id from public.equipos where numero_serie = s $$;
 
 -- Trabajos: T1 reparación sin plan en el centro 10 (del técnico a3); T2 mantenimiento con plan en el 10, sin técnico;
--- T3 reparación sin plan en el 11; T4 reparación cerrada en el 10 (la que se reclama); T5 de otro cliente (centro 12);
+-- T3 reparación sin plan en el 11; T4 reparación cerrada en el 10 (la que se reclama); T5 anulada en el 10;
 -- T6 reparación sin plan en el 10, para el aviso.
 insert into public.trabajos (centro_id, tipo, tecnico_id, notas) values (pg_temp.ce('10'), 'REPARACION', '00000000-0000-0000-0000-0000000100a3', 'T1');
 insert into public.trabajos (plan_id, centro_id, tipo, notas) values ('9001-10-01', pg_temp.ce('10'), 'MANTENIMIENTO', 'T2');
 insert into public.trabajos (centro_id, tipo, notas) values (pg_temp.ce('11'), 'REPARACION', 'T3');
 insert into public.trabajos (centro_id, tipo, notas, estado, cerrado_en) values (pg_temp.ce('10'), 'REPARACION', 'T4', 'CERRADO', now());
-insert into public.trabajos (centro_id, tipo, notas) values (pg_temp.ce('12'), 'REPARACION', 'T5');
+insert into public.trabajos (centro_id, tipo, notas, estado) values (pg_temp.ce('10'), 'REPARACION', 'T5', 'ANULADO');
 insert into public.trabajos (centro_id, tipo, notas) values (pg_temp.ce('10'), 'REPARACION', 'T6');
 create function pg_temp.tr(n text) returns bigint language sql security definer as
   $$ select id from public.trabajos where notas = n $$;
@@ -119,12 +120,17 @@ select is(pg_temp.intentar(format('select public.fn_expediente_crear(%L, %s, %L)
 select is(pg_temp.intentar(format('select public.fn_expediente_crear(%L, %s, %L, p_equipos => %L::jsonb)', '00000000-0000-0000-0000-000000100b12', pg_temp.ce('10'), 'Síntoma',
   jsonb_build_array(jsonb_build_object('equipo_id', pg_temp.eq('EXP-11-1'))))),
   format('El equipo %s no es del centro del expediente', pg_temp.eq('EXP-11-1')), '20. un equipo de otro centro no entra');
+select is(pg_temp.intentar(format('select public.fn_expediente_crear(%L, %s, %L, p_equipos => %L::jsonb)', '00000000-0000-0000-0000-000000100b17', pg_temp.ce('10'), 'Síntoma',
+  jsonb_build_array(jsonb_build_object('equipo_id', pg_temp.eq('EXP-ALM-1')))))
+       || '|' || pg_temp.intentar(format('select public.fn_expediente_equipo_anadir(%L, %s, %s)', '00000000-0000-0000-0000-000000100b18', pg_temp.xid('x1'), pg_temp.eq('EXP-ALM-1'))),
+  format('El equipo %s no es del centro del expediente|El equipo %s no es del centro del expediente', pg_temp.eq('EXP-ALM-1'), pg_temp.eq('EXP-ALM-1')),
+  '20b. un equipo de almacén (sin centro) tampoco, ni al crear ni al añadir');
 select matches(pg_temp.intentar(format('select public.fn_expediente_crear(%L, %s, %L, %L)', '00000000-0000-0000-0000-000000100b13', pg_temp.ce('10'), 'Síntoma', 'MUY_URGENTE')),
   'expedientes_sat_urgencia_check', '21. una urgencia que no existe se rechaza');
 select matches(pg_temp.intentar(format('select public.fn_expediente_crear(%L, %s, %L, p_quien_paga => %L)', '00000000-0000-0000-0000-000000100b14', pg_temp.ce('10'), 'Síntoma', 'GRATIS')),
   'expedientes_sat_quien_paga_check', '22. un «quién paga» que no existe se rechaza');
 select is(pg_temp.intentar(format('select public.fn_expediente_crear(%L, %s, %L, p_reclamacion_trabajo_id => %s)', '00000000-0000-0000-0000-000000100b15', pg_temp.ce('10'), 'Síntoma', pg_temp.tr('T5'))),
-  format('El trabajo reclamado T-%s no es de este cliente', lpad(pg_temp.tr('T5')::text, 5, '0')), '23. no se reclama un trabajo de otro cliente');
+  format('El trabajo reclamado T-%s está anulado', lpad(pg_temp.tr('T5')::text, 5, '0')), '23. no se reclama un trabajo anulado');
 select is(pg_temp.intentar(format('insert into k select %L, public.fn_expediente_crear(%L, %s, %L, %L, p_reclamacion_trabajo_id => %s)', 'x2',
   '00000000-0000-0000-0000-000000100b16', pg_temp.ce('10'), 'Vuelve a fallar tras la reparación (ficticio)', 'URGENTE', pg_temp.tr('T4'))),
   'ok', '24. reclamación enlazada al trabajo anterior del mismo cliente');

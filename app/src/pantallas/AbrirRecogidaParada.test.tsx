@@ -194,3 +194,37 @@ describe('P1 de Codex (#599): parada enlazada a un trabajo cerrado', () => {
     expect(await screen.findByText('Trabajo 801 enlazado a la parada. El técnico ya puede registrar la recogida.')).toBeInTheDocument()
   })
 })
+
+describe('P1 de Codex sobre 527ad07 (#599)', () => {
+  it('mientras se abre el trabajo no se puede guardar ni decidir; al guardar después, el enlace se conserva', async () => {
+    const t = tablas([paradaG(71, 7, 1, '9001-02-01')])
+    const base = rpcBase(t, [])
+    let soltar!: () => void
+    const espera = new Promise<void>((r) => { soltar = r })
+    montar(t, async (fn, args) => { if (fn === 'fn_trabajo_abrir') await espera; return base(fn, args) })
+    const u = userEvent.setup()
+    await waitFor(() => expect(listaParadas()).toHaveLength(1))
+    await u.type(within(listaParadas()[0]).getByLabelText('Notas de la parada'), 'Nota ficticia')
+    expect(screen.getByRole('button', { name: 'Guardar borrador' })).toBeEnabled()
+    await u.click(await within(listaParadas()[0]).findByRole('button', { name: 'Abrir trabajo de recogida' }))
+    // Ocupada: la pantalla deja de ser editable (sin «Guardar borrador» ni «Salida decidida») hasta que termina.
+    expect(screen.queryByRole('button', { name: 'Guardar borrador' })).toBeNull()
+    expect(screen.queryByRole('button', { name: 'Salida decidida' })).toBeNull()
+    expect(within(listaParadas()[0]).getByLabelText('Notas de la parada')).toBeDisabled()
+    soltar()
+    await waitFor(() => expect(t.paradas[0].trabajo_id).toBe(801))
+    expect(await screen.findByRole('button', { name: 'Guardar borrador' })).toBeEnabled()
+    await u.click(screen.getByRole('button', { name: 'Guardar borrador' }))
+    await waitFor(() => expect(t.paradas[0].notas).toBe('Nota ficticia'))
+    expect(t.paradas[0].trabajo_id).toBe(801)
+  })
+
+  it.each(['CERRADA', 'ANULADA'])('en una salida %s no se ofrece abrir ni enlazar', async (estado) => {
+    const t = tablas([paradaG(71, 7, 1, '9001-02-01', { trabajo_id: 5 }), paradaG(72, 7, 2, '9001-01-01', { trabajo_id: 6 })], estado)
+    t.trabajos.push({ id: 5, plan_id: '9001-02-01', estado: 'CERRADO' }, { id: 6, plan_id: '9001-01-01', estado: 'CERRADO' })
+    montar(t, rpcBase(t, []))
+    await waitFor(() => expect(listaParadas()).toHaveLength(2))
+    await new Promise((r) => setTimeout(r, 50))
+    expect(screen.queryByRole('button', { name: /Abrir trabajo de recogida|Enlazar trabajo/ })).toBeNull()
+  })
+})

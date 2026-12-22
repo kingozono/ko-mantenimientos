@@ -13,7 +13,7 @@ import {
 } from '../lib/salidas'
 import { cargarVencimientos, filtrar, ordenar, SIN_FILTROS, zonaNivel2, type Fila } from '../lib/vencimientos'
 import {
-  leerPospuestos, leerTrabajosAbiertos, leerTrabajosDePlanes, sinTrabajoAbierto, textoSinTrabajo, trabajoEnSalida,
+  SALIDAS_PENDIENTES, leerPospuestos, leerTrabajosAbiertos, leerTrabajosDePlanes, sinTrabajoAbierto, textoSinTrabajo, trabajoEnSalida,
   type Pospuesto, type TrabajoAbierto, type TrabajoDePlan,
 } from '../lib/salidaCandidatos'
 import { TEXTO_ESTADO_SALIDA } from './Salidas'
@@ -276,6 +276,8 @@ export function EditarSalida({ cliente }: { cliente: SupabaseClient }) {
   }
 
   async function guardar(): Promise<number | null> {
+    // P1 de Codex (#599): mientras se abre o enlaza un trabajo de recogida no se guarda (guardar escribe el trabajo_id de la pantalla).
+    if (abriendoRef.current !== null) return null
     setOcupado(true)
     setError(null)
     try {
@@ -298,10 +300,12 @@ export function EditarSalida({ cliente }: { cliente: SupabaseClient }) {
 
   /** Mejora 1 (21/12): abre el mantenimiento del plan de la parada (o, si ya hay uno, `enlazar`) y lo enlaza a ella, sin salir. */
   async function abrirRecogida(p: ParadaEdicion, enlazar?: number) {
-    if (p.id === undefined || !usuarioId || abriendoRef.current !== null) return
+    if (p.id === undefined || !usuarioId || abriendoRef.current !== null || ocupado) return
+    if (!salida || !(SALIDAS_PENDIENTES as readonly string[]).includes(salida.estado)) return
     const paradaId = p.id
     abriendoRef.current = paradaId
-    setAbriendo(paradaId); setError(null); setAviso(null)
+    // P1 de Codex (#599): «ocupado» bloquea también guardar, decidir y terminar mientras dura la operación.
+    setAbriendo(paradaId); setOcupado(true); setError(null); setAviso(null)
     try {
       const r = enlazar !== undefined
         ? { tipo: 'ok' as const, trabajoId: enlazar, enlazada: await enlazarParada(cliente, p, enlazar), yaAbierto: true, sinEquipos: false, movilPorPlan: false }
@@ -327,6 +331,7 @@ export function EditarSalida({ cliente }: { cliente: SupabaseClient }) {
     } finally {
       abriendoRef.current = null
       setAbriendo(null)
+      setOcupado(false)
     }
   }
 
@@ -505,7 +510,8 @@ export function EditarSalida({ cliente }: { cliente: SupabaseClient }) {
                   ))}
                   {sinTrabajo && <p className="aviso-sin-trabajo pequeno">{textoSinTrabajo(p.accion)}.</p>}
                   {(() => {
-                    const a = oficina && sinTrabajo && salida.estado !== 'ANULADA' ? accionRecogida(p, trabajosPlanes) : null
+                    // Solo en salidas pendientes (preparada, confirmada o en curso): una salida cerrada o anulada no se toca (P1 de Codex, #599).
+                    const a = oficina && sinTrabajo && (SALIDAS_PENDIENTES as readonly string[]).includes(salida.estado) ? accionRecogida(p, trabajosPlanes) : null
                     if (a === null) return null
                     const enlazar = a === 'abrir' ? undefined : a.enlazar
                     return (

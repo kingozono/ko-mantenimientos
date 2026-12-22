@@ -120,8 +120,8 @@ describe('Mapa de Planes SAT', () => {
     expect(within(ficha).getByText('Cumplido').nextElementSibling).toHaveTextContent('50 %')
     expect(within(ficha).getByRole('heading', { level: 4 })).toHaveTextContent('Zonas de reparto (2)')
     expect(within(ficha).getByText(/Sector ficticio uno/).closest('details')).toHaveTextContent('Centro ficticio 01 · Cliente ficticio A')
-    expect(within(ficha).getByRole('link', { name: 'Ver sus planes en Planes SAT' })).toHaveAttribute('href', '/vencimientos?zona=48')
-    expect(within(ficha).getByRole('link', { name: 'Elegir planes para una salida' })).toHaveAttribute('href', '/vencimientos?zona=48&orden=zona')
+    expect(within(ficha).getByRole('link', { name: 'Ver sus planes en Planes SAT' })).toHaveAttribute('href', '/vencimientos?cp=48')
+    expect(within(ficha).getByRole('link', { name: 'Elegir planes para una salida' })).toHaveAttribute('href', '/vencimientos?cp=48&orden=zona')
     // Con el teclado, otra provincia; volver a pulsar la misma la suelta.
     fireEvent.keyDown(within(mapa).getByRole('button', { name: /^Gipuzkoa:/ }), { key: 'Enter' })
     expect(screen.getByRole('heading', { level: 3, name: 'Gipuzkoa' })).toBeInTheDocument()
@@ -135,6 +135,26 @@ describe('Mapa de Planes SAT', () => {
     expect(screen.getByRole('heading', { level: 3, name: 'Madrid' })).toBeInTheDocument()
   })
 
+  it('P1 de Codex: «Ver sus planes» abre Planes SAT con los mismos planes del mapa (por CP), también sin zona de reparto', async () => {
+    montar('/mapa-sat?mapa=1&sel=28')
+    const ficha = (await screen.findByRole('heading', { level: 3, name: 'Madrid' })).parentElement!
+    await userEvent.click(within(ficha).getByRole('link', { name: 'Ver sus planes en Planes SAT' }))
+    expect(await screen.findByText(/Solo los centros con código postal de Madrid/)).toBeInTheDocument()
+    // El centro de Madrid no tiene zona de reparto: con ?zona= se perdía; con ?cp= sale.
+    await screen.findByText('9001-05-01')
+    for (const otro of ['9001-01-01', '9001-02-01', '9001-03-01', '9001-04-01', '9001-06-01']) expect(screen.queryByText(otro)).toBeNull()
+  })
+
+  it('P1 de Codex: Bizkaia por CP deja fuera el centro con zona 48 pero sin código postal válido', async () => {
+    montar('/vencimientos?cp=48')
+    await screen.findByText('9001-01-01')
+    expect(screen.getByText('9001-02-01')).toBeInTheDocument()
+    expect(screen.queryByText('9001-06-01')).toBeNull()   // zona 48.01, CP vacío: no es de Bizkaia en el mapa
+    expect(screen.queryByText('9001-03-01')).toBeNull()
+    await userEvent.click(screen.getByRole('button', { name: 'Quitar este filtro' }))
+    expect(await screen.findByText('9001-06-01')).toBeInTheDocument()
+  })
+
   it('segmentación por comunidad autónoma: el mapa, la tabla y el enlace juntan sus provincias', async () => {
     montar('/mapa-sat?mapa=1&sel=48')
     await screen.findByRole('group', { name: /por provincias/ })
@@ -145,7 +165,7 @@ describe('Mapa de Planes SAT', () => {
     await userEvent.click(within(mapa).getByRole('button', { name: 'País Vasco: 4 (centros)' }))
     const ficha = screen.getByRole('heading', { level: 3, name: 'País Vasco' }).parentElement!
     expect(within(ficha).getByText('Clientes').nextElementSibling).toHaveTextContent('3')
-    expect(within(ficha).getByRole('link', { name: 'Ver sus planes en Planes SAT' })).toHaveAttribute('href', '/vencimientos?zona=01,20,48')
+    expect(within(ficha).getByRole('link', { name: 'Ver sus planes en Planes SAT' })).toHaveAttribute('href', '/vencimientos?cp=01,20,48')
     expect(within(screen.getByRole('table')).getAllByRole('row').slice(1).map((f) => f.querySelector('th')?.textContent))
       .toEqual(['Comunidad de Madrid', 'País Vasco'])
   })

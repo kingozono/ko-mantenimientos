@@ -27,9 +27,10 @@ export const CRITERIO_FACTURACION =
 
 const plural = (n: number, uno: string, varios: string) => `${entero(n)} ${n === 1 ? uno : varios}`
 
-/** Ruta de Planes SAT con los planes de unas provincias (filtro de zona de nivel 1, el código de la provincia). */
+/** Ruta de Planes SAT con los planes de unas provincias por el código postal del centro (`?cp=`), el mismo criterio
+ *  que el mapa (no la zona de reparto: un centro puede no tenerla, o tener una de otra provincia). */
 export const enlacePlanes = (provincias: string[], extra = '') =>
-  `/vencimientos?zona=${provincias.join(',')}${extra}`
+  `/vencimientos?cp=${provincias.join(',')}${extra}`
 
 export function MapaSat({ cliente }: { cliente: SupabaseClient }) {
   const [carga, setCarga] = useState<Carga>({ tipo: 'cargando' })
@@ -269,7 +270,7 @@ function ResumenAmbito({ ambito, nombre, provincias }: { ambito: Ambito; nombre:
         <Link className="boton" to={enlacePlanes(provincias)}>Ver sus planes en Planes SAT</Link>
         <Link className="boton secundario" to={enlacePlanes(provincias, '&orden=zona')}>Elegir planes para una salida</Link>
       </div>
-      <p className="mapa-sat-nota">Planes SAT filtra por la zona de reparto del centro (su provincia); preparar la salida se hace desde allí, eligiendo los planes.</p>
+      <p className="mapa-sat-nota">Planes SAT se abre con los mismos planes (por el código postal del centro); la salida se prepara desde allí, eligiendo los planes.</p>
       <h4>Zonas de reparto ({entero(ambito.zonas.length)})</h4>
       {ambito.zonas.length === 0 && <p className="mapa-sat-nota">Ningún centro tiene zona de reparto asignada.</p>}
       <ul className="mapa-sat-zonas">

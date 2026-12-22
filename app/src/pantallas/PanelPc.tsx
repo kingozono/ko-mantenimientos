@@ -143,7 +143,7 @@ export function PanelPc({ cliente }: { cliente: SupabaseClient }) {
                 {' · '}{plural(p.vencidos, 'figura como vencido', 'figuran como vencidos')}: se revisan uno a uno en la Agenda</>
             : 'Sin datos de vencimientos.'}
         </span>
-        <span className="panel-pc-agenda-ir">Abrir Agenda Planes</span>
+        <span className="panel-pc-agenda-ir">Abrir Planes SAT</span>
       </Link>
 
       <div className="panel-pc-zonas">

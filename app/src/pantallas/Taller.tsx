@@ -21,6 +21,8 @@ import { TituloSeccion } from '../componentes/ui/Seccion'
 import { Insignia, type TonoInsignia } from '../componentes/ui/Piezas'
 import { usePc } from '../lib/pantalla'
 import { codigoTrabajo } from '../lib/trabajoCodigo'
+import { AvisoUrgencia, MarcaUrgencia, claseUrgencia } from '../componentes/Urgencia'
+import { compararUrgencia, useUrgenciaDe } from '../lib/urgencia'
 import { codigoDeTipo, nombreTipo } from '../lib/tiposTrabajo'
 import { leerEquipos, type FilaEquipo } from '../lib/paneles'
 import { COLUMNAS, TableroTaller, tarjetas } from './TableroTaller'
@@ -161,6 +163,12 @@ function PantallaTaller({ cliente, usuarioId, vistas }: { cliente: SupabaseClien
   const enCurso = (filaId: number) => anotaciones.find((a) => filaDe(a) === filaId
     && (a.estado === 'PENDIENTE' || (a.estado === 'REGISTRADA' && !reflejadas.has(a.clave))))
   const rechazada = (filaId: number) => anotaciones.find((a) => filaDe(a) === filaId && a.estado === 'RECHAZADA')
+  // #540: urgencia de cada trabajo; lo urgente va primero para saber qué terminar antes. Sin esta parte en la base de
+  // datos, el orden y el aspecto son los de siempre; si no se ha podido leer, se avisa (no se da a entender que nada es urgente).
+  const { marcas: urg, aviso: avisoUrg } = useUrgenciaDe(cliente, estado.tipo === 'ok' ? estado.trabajos.map((t) => t.trabajo_id) : [], estado.tipo === 'ok' ? estado.trabajos : null)
+  const porUrgencia = <T extends { trabajo_id: number }>(l: T[]) => (urg ? [...l].sort((a, b) => compararUrgencia(urg.de(a.trabajo_id), urg.de(b.trabajo_id))) : l)
+  const marca = (id: number) => (urg ? <MarcaUrgencia nivel={urg.de(id)} catalogo={urg.catalogo} /> : null)
+  const conUrgencia = (id: number) => (urg ? claseUrgencia(urg.de(id), urg.catalogo) : '')
 
   return (
     <section className="taller">
@@ -180,8 +188,9 @@ function PantallaTaller({ cliente, usuarioId, vistas }: { cliente: SupabaseClien
         </p>
       )}
       {estado.tipo === 'ok' && estado.trabajos.length === 0 && <p>No tienes trabajos con equipos en el taller.</p>}
+      {estado.tipo === 'ok' && <AvisoUrgencia aviso={avisoUrg} />}
       {estado.tipo === 'ok' && pc && estado.trabajos.length > 0 && (() => {
-        // Encargo 2 · entrega 1 (aprobado el 20/12): cuatro cifras que filtran, buscador, técnico y tipo; orden por días
+        // Encargo 2 · entrega 1 (aprobado el 20/12): cuatro cifras que filtran, buscador, técnico y tipo; orden por urgencia
         // y días abierto; cada trabajo con su avance, días y técnico, y sus equipos al desplegar.
         const r = resumenTaller(estado.trabajos)
         const dias = (t: TrabajoTaller) => diasAbierto(t)
@@ -247,10 +256,10 @@ function PantallaTaller({ cliente, usuarioId, vistas }: { cliente: SupabaseClien
             <p className="suave pequeno" aria-live="polite">
               {filtro !== 'todos' || q || tecnicoPc || tipoPc
                 ? <>{visibles.length} de {estado.trabajos.length} trabajos. <button type="button" className="enlace" onClick={() => { setFiltro('todos'); setBusca(''); setTecnicoPc(''); setTipoPc('') }}>Ver todos</button></>
-                : `${estado.trabajos.length} trabajos, ordenados por días abiertos.`}
+                : `${estado.trabajos.length} trabajos, ordenados por ${urg ? 'urgencia y ' : ''}días abiertos.`}
             </p>
             {visibles.length === 0 && <p>No hay trabajos con este filtro.</p>}
-            {visibles.map((t) => {
+            {porUrgencia(visibles).map((t) => {
               const sa = sinAplicar(t, anotaciones)
               const abre = abierto(t)
               const d = dias(t)
@@ -258,8 +267,8 @@ function PantallaTaller({ cliente, usuarioId, vistas }: { cliente: SupabaseClien
               const total = t.porHacer + t.terminados
               return (
                 <TrabajoPlegable key={t.trabajo_id} t={t} abre={abre} alAlternar={() => setManual((m) => ({ ...m, [t.trabajo_id]: !abre }))}
-                  clase={`trabajo-taller-pc`} cliente={cliente} usuarioId={usuarioId} enCurso={enCurso} rechazada={rechazada}
-                  cabecera={<><span className="codigo-trabajo">{codigoTrabajo(t.trabajo_id)}</span>{tipo && <Insignia tono={t.tipo === 'MANTENIMIENTO' ? 'info' : 'neutra'}>{tipo}</Insignia>}</>}
+                  clase={`trabajo-taller-pc${conUrgencia(t.trabajo_id)}`} cliente={cliente} usuarioId={usuarioId} enCurso={enCurso} rechazada={rechazada}
+                  cabecera={<><span className="codigo-trabajo">{codigoTrabajo(t.trabajo_id)}</span>{tipo && <Insignia tono={t.tipo === 'MANTENIMIENTO' ? 'info' : 'neutra'}>{tipo}</Insignia>}{marca(t.trabajo_id)}</>}
                   linea={<>{[t.cliente, t.centro].filter(Boolean).join(' · ') || TEXTO_SIN_PLAN}{t.plan_id ? <> · <span className="mono">{t.plan_id}</span></>
                     : (t.cliente || t.centro) ? <> · <span className="suave">{TEXTO_SIN_PLAN}</span></> : null}</>}
                   lateral={<div className="datos-trabajo-taller">
@@ -294,18 +303,18 @@ function PantallaTaller({ cliente, usuarioId, vistas }: { cliente: SupabaseClien
                 ))}
               </div>
             )}
-            {visibles.map((t) => {
+            {porUrgencia(visibles).map((t) => {
               const abre = manual[t.trabajo_id] ?? (estado.trabajos.length === 1 || sinAplicar(t, anotaciones).rechazadas > 0)
               const tipo = t.tipo ? nombreTipo(t.tipo) : ''
               return (
                 <TrabajoPlegable key={t.trabajo_id} t={t} abre={abre} alAlternar={() => setManual((m) => ({ ...m, [t.trabajo_id]: !abre }))}
-                  clase={`trabajo-taller-movil`} cliente={cliente} usuarioId={usuarioId} enCurso={enCurso} rechazada={rechazada}
+                  clase={`trabajo-taller-movil${conUrgencia(t.trabajo_id)}`} cliente={cliente} usuarioId={usuarioId} enCurso={enCurso} rechazada={rechazada}
                   cabecera={<span className="taller-titulo"><span className="mono">{codigoTrabajo(t.trabajo_id)}</span>{tipo ? ` · ${tipo}` : ''}</span>}
                   /* #403: un trabajo puede no tener plan; entonces se dice, y no se deja un hueco ni una línea vacía. */
                   linea={<>{t.cliente || t.centro ? <span className="taller-lugar">{[t.cliente, t.centro].filter(Boolean).join(' · ')}</span> : null}
                     <span className="taller-plan">{t.plan_id ? <span className="mono">{t.plan_id}</span> : TEXTO_SIN_PLAN}</span></>}
                   extra={(() => { const sa = sinAplicar(t, anotaciones)
-                    return <>{sa.pendientes + sa.rechazadas > 0
+                    return <>{marca(t.trabajo_id)}{sa.pendientes + sa.rechazadas > 0
                       ? <Insignia tono="aviso">{sa.rechazadas > 0 ? 'Hay una anotación sin aplicar' : sa.pendientes === 1 ? '1 anotación sin enviar' : `${sa.pendientes} anotaciones sin enviar`}</Insignia> : null}</> })()} />
               )
             })}

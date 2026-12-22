@@ -222,7 +222,7 @@ export function FichaEquipo({ cliente }: { cliente: SupabaseClient }) {
             <p>Vence el <strong>{fechaCorta(s.vencimiento)}</strong>
               {s.estado_plan ? <> · <span className="suave">{s.estado_plan}</span></> : null}</p>
           ) : <p className="suave">{plan ? 'Sin fecha de vencimiento' : TEXTO_SIN_PLAN}</p>}
-          <Link to={plan ? `/vencimientos?buscar=${encodeURIComponent(plan)}` : '/vencimientos'}>Abrir en Agenda Planes</Link>
+          <Link to={plan ? `/vencimientos?buscar=${encodeURIComponent(plan)}` : '/vencimientos'}>Abrir en Planes SAT</Link>
         </section>
       </div>
 

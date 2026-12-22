@@ -128,3 +128,29 @@ describe('Salidas: zonas que visita cada salida', () => {
     expect(z).toEqual([{ codigo: '20.02', nombre: '' }])
   })
 })
+
+describe('Seguimiento de hoy: hasta 8 paradas por fila en PC', () => {
+  it('la rejilla de paradas tiene como máximo 8 columnas, baja de línea en estrecho y la pantalla usa todo el ancho', async () => {
+    const { readFileSync } = await import('node:fs')
+    const css = readFileSync('src/estilos/seguimiento-ruta.css', 'utf8')
+    const bloque = css.match(/\.seg-recorrido\s*\{([^}]*)\}/)?.[1] ?? ''
+    expect(bloque).toMatch(/--seg-max-columnas:\s*8;/)
+    // auto-fill (baja de línea) con columna mínima de max(9rem, 1/8 del ancho): nunca más de 8 por fila.
+    expect(bloque).toMatch(/repeat\(auto-fill, minmax\(max\(9rem, calc\(100% \/ var\(--seg-max-columnas\) - 0\.1px\)\), 1fr\)\)/)
+    expect(bloque).toMatch(/column-gap:\s*0/)
+    expect(bloque).not.toMatch(/12rem/)
+    // Sin el tope general de 1280 px del contenido en PC, solo en esta pantalla.
+    expect(css).toMatch(/\.marco > \.contenido:has\(\.seg-rejilla\)[^{]*\{\s*max-width:\s*none;/)
+  })
+
+  it('cuántas columnas salen: 8 a 1920 px, menos y bajando de línea en pantallas estrechas', () => {
+    // Misma cuenta que hace el navegador con auto-fill: floor(ancho / mínimo de columna), sin hueco entre columnas.
+    const rem = 16
+    const columnas = (ancho: number) => Math.floor(ancho / Math.max(9 * rem, ancho / 8 - 0.1))
+    const anchoTarjetaPc = (ventana: number) => ventana - 248 - 2 * 2.5 * rem - 2 * 1.25 * rem - 2   // menú, márgenes, tarjeta
+    expect(columnas(anchoTarjetaPc(1920))).toBe(8)
+    expect(columnas(anchoTarjetaPc(2560))).toBe(8)
+    expect(columnas(anchoTarjetaPc(1280))).toBe(6)
+    expect(columnas(anchoTarjetaPc(1024))).toBe(4)
+  })
+})

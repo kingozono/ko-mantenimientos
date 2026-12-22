@@ -1114,3 +1114,61 @@ describe('Ruta del día · aspecto del móvil (20/12)', () => {
     expect(screen.queryByText('Siguiente')).toBeNull()
   })
 })
+
+// #540 · P1 de Codex sobre 51e5dec: la urgencia sale también cuando la parada no lleva trabajo_id y el trabajo se resuelve
+// por el plan (`trabajoDeParada`), igual que los botones de recogida, entrega y mantenimiento. Datos ficticios 9001.
+describe('#540 · urgencia en la Ruta del día', () => {
+  const CATALOGO = [
+    { codigo: 'URGENTE', nombre: 'Urgente', orden: 1, admite_caducidad: true },
+    { codigo: 'ALTA', nombre: 'Alta', orden: 2, admite_caducidad: true },
+    { codigo: 'NORMAL', nombre: 'Normal', orden: 3, admite_caducidad: false },
+  ]
+  /** Ruta ficticia con urgencias: `niveles` por id de trabajo (el resto, Normal). */
+  const conUrgencias = (niveles: Record<number, string>, extra: { id: number; plan_id: string; tipo: string; estado: string }[] = []) => {
+    const t = tablasRuta()
+    t.trabajos.push(...extra)
+    return { ...t, trabajo_urgencias: CATALOGO,
+      trabajos: t.trabajos.map((x) => ({ ...x, urgencia: niveles[x.id] ?? 'NORMAL', urgencia_hasta: null })) }
+  }
+
+  it('sin trabajo_id en la parada, el único trabajo abierto del plan urgente marca la parada', async () => {
+    // Parada 51 (recogida, trabajo_id null): su plan 9001-01-01 tiene abierto solo el trabajo 21.
+    montar({ tablas: conUrgencias({ 21: 'URGENTE' }) })
+    await screen.findByRole('heading', { name: 'Ruta del 02/12/2026' })
+    const [p51, p52] = paradas()
+    await waitFor(() => expect(p51).toHaveClass('con-urgencia', 'urgente'))
+    expect(within(p51).getByText('Urgente')).toHaveClass('marca-urgencia', 'urgente')
+    expect(within(p51).getByRole('link', { name: 'Registrar recogida' })).toHaveAttribute('href', '/trabajos/21/recogida?parada=51')
+    // La parada con su trabajo enlazado (11, Normal) no se marca.
+    expect(p52).not.toHaveClass('con-urgencia')
+    expect(within(p52).queryByText('Urgente')).toBeNull()
+  })
+
+  it('con varios trabajos posibles, la parada es urgente si alguno lo es (y sale la marca más alta)', async () => {
+    montar({ tablas: conUrgencias({ 22: 'URGENTE', 21: 'ALTA' }, [{ id: 22, plan_id: '9001-01-01', tipo: 'INC', estado: 'ABIERTO' }]) })
+    await screen.findByRole('heading', { name: 'Ruta del 02/12/2026' })
+    const p51 = paradas()[0]
+    await waitFor(() => expect(p51).toHaveClass('con-urgencia', 'urgente'))
+    expect(within(p51).getByText('Urgente')).toBeInTheDocument()
+    expect(within(p51).queryByText(/^Alta/)).toBeNull()
+    expect(within(p51).getByRole('group', { name: /Elegir trabajo/ })).toBeInTheDocument()
+  })
+
+  it('con varios trabajos y solo uno en Alta, la parada sale en Alta', async () => {
+    montar({ tablas: conUrgencias({ 22: 'ALTA' }, [{ id: 22, plan_id: '9001-01-01', tipo: 'INC', estado: 'ABIERTO' }]) })
+    await screen.findByRole('heading', { name: 'Ruta del 02/12/2026' })
+    const p51 = paradas()[0]
+    await waitFor(() => expect(p51).toHaveClass('con-urgencia', 'alta'))
+    expect(within(p51).getByText('Alta')).toBeInTheDocument()
+  })
+
+  it('el trabajo enlazado sigue marcándose; si todos son Normal, no hay marca', async () => {
+    montar({ tablas: conUrgencias({ 11: 'URGENTE' }) })
+    await screen.findByRole('heading', { name: 'Ruta del 02/12/2026' })
+    const [p51, p52] = paradas()
+    await waitFor(() => expect(p52).toHaveClass('con-urgencia', 'urgente'))
+    expect(within(p52).getByText('Urgente')).toBeInTheDocument()
+    expect(p51).not.toHaveClass('con-urgencia')
+    expect(within(p51).queryByText('Urgente')).toBeNull()
+  })
+})

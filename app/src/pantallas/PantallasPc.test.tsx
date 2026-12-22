@@ -85,7 +85,7 @@ const PANTALLAS: Pantalla[] = [
   { nombre: 'Movimientos · Recogidos', ruta: `/movimientos/recogidos${RANGO}`, tablas: tablasMovimientos, menu: 'Movimientos', soloOficina: false },
   { nombre: 'Movimientos · Recibidos', ruta: `/movimientos/recibidos${RANGO}`, tablas: tablasMovimientos, menu: 'Movimientos', soloOficina: false },
   { nombre: 'Movimientos · Entregados', ruta: `/movimientos/entregados${RANGO}`, tablas: tablasMovimientos, menu: 'Movimientos', soloOficina: false },
-  { nombre: 'Agenda Planes', ruta: '/vencimientos', tablas: tablasPanel, menu: 'Agenda Planes', soloOficina: true },
+  { nombre: 'Planes SAT', ruta: '/vencimientos', tablas: tablasPanel, menu: 'Planes SAT', soloOficina: true },
   { nombre: 'Avisos', ruta: '/avisos', tablas: () => tablasAvisos() as unknown as Tablas, menu: 'Avisos', soloOficina: true },
 ]
 

@@ -8,6 +8,7 @@ import { AlmacenMemoria } from '../lib/cola/almacen'
 import { clienteFalso } from '../pruebas/clienteFalso'
 import { YO, tablasTaller } from '../pruebas/tallerFicticio'
 import { cargarTaller } from '../lib/taller'
+import { consultaFalsa } from '../pruebas/consultaFalsa'
 
 const configOk = { ok: true as const, url: 'https://ejemplo.supabase.co', clave: 'sb_publishable_ficticia' }
 const sinRed = { data: null, error: { message: 'TypeError: Failed to fetch' }, status: 0 }
@@ -593,5 +594,89 @@ describe('Taller · «Terminar trabajo» de los tipos nuevos (P1-3 de #508)', ()
     const k = Object.keys(localStorage).find((x) => x.startsWith('komto:cierre:') && x.endsWith(':62'))
     expect(k).toBeTruthy()
     expect(JSON.parse(localStorage.getItem(k!)!)).toMatchObject({ id: 62, tipo: 'INT', cliente: 'Cliente ficticio 9001', centro: 'Centro ficticio 02' })
+  })
+})
+
+// P1 del revisor sobre e1130e8 (#544): si la urgencia no se puede leer, se avisa; «Actualizar» la recupera (catálogo
+// incluido) sin reiniciar; y una relectura que falla conserva las marcas y avisa. Base sin la migración: como siempre.
+describe('#540 · urgencia en el taller cuando falla la lectura', () => {
+  const CATALOGO = [
+    { codigo: 'URGENTE', nombre: 'Urgente', orden: 1, admite_caducidad: true },
+    { codigo: 'ALTA', nombre: 'Alta', orden: 2, admite_caducidad: true },
+    { codigo: 'NORMAL', nombre: 'Normal', orden: 3, admite_caducidad: false },
+  ]
+  /** El 63 (el de menos días) es urgente: con la urgencia leída, va el primero y marcado. */
+  function tablasConUrgencia() {
+    const t = tablasTaller() as Record<string, Record<string, unknown>[]>
+    t.trabajos = t.trabajos.map((x) => ({ ...x, urgencia: x.id === 63 ? 'URGENTE' : 'NORMAL', urgencia_hasta: null }))
+    t.trabajo_urgencias = CATALOGO
+    return t
+  }
+  /** Sin red solo para lo de la urgencia (catálogo y columnas de urgencia de `trabajos`); el resto del taller se lee bien. */
+  function montarConCorte(caido: { catalogo: boolean; urgencias: boolean }) {
+    const m = montar({ tablas: tablasConUrgencia() })
+    const de = m.f.from as unknown as { getMockImplementation(): (t: string) => ReturnType<typeof consultaFalsa>; mockImplementation(fn: (t: string) => unknown): void }
+    const base = de.getMockImplementation()
+    de.mockImplementation((t: string) => {
+      if (t === 'trabajo_urgencias' && caido.catalogo) return consultaFalsa([], 'TypeError: Failed to fetch', 0)
+      const q = base(t)
+      if (t === 'trabajos' && caido.urgencias) {
+        const select = q.select
+        q.select = (c?: string) => (c?.includes('urgencia') ? consultaFalsa([], 'TypeError: Failed to fetch', 0) : select(c))
+      }
+      return q
+    })
+    return m
+  }
+  const orden = () => screen.getAllByRole('article').map((a) => a.getAttribute('aria-label'))
+  const SIN_COMPROBAR = /No se ha podido comprobar la urgencia de los trabajos/
+  const DESACTUALIZADA = /las marcas que ves pueden estar desactualizadas/
+
+  it('1 · falla la lectura inicial del catálogo: se ve el aviso (no se da a entender que nada es urgente)', async () => {
+    montarConCorte({ catalogo: true, urgencias: false })
+    await screen.findByRole('article', { name: 'Trabajo 63' })
+    expect(await screen.findByText(SIN_COMPROBAR)).toBeInTheDocument()
+    expect(screen.queryByText('Urgente')).toBeNull()
+  })
+
+  it('2 · vuelve la conexión y «Actualizar» trae otra vez el catálogo y las urgencias, sin reiniciar', async () => {
+    const caido = { catalogo: true, urgencias: false }
+    const { f } = montarConCorte(caido)
+    await screen.findByRole('article', { name: 'Trabajo 63' })
+    // La lectura del catálogo ya se intentó (y falló); no se espera al aviso, para que esta prueba mida solo la recuperación.
+    await waitFor(() => expect(f.from.mock.calls.some(([t]) => t === 'trabajo_urgencias')).toBe(true))
+    await new Promise((r) => setTimeout(r, 20))
+    expect(screen.queryByText('Urgente')).toBeNull()
+    caido.catalogo = false
+    await userEvent.click(screen.getByRole('button', { name: 'Actualizar' }))
+    expect(await within(await screen.findByRole('article', { name: 'Trabajo 63' })).findByText('Urgente')).toBeInTheDocument()
+    expect(screen.queryByText(SIN_COMPROBAR)).toBeNull()
+    expect(orden()[0]).toBe('Trabajo 63')
+  })
+
+  it('3 · con urgencias cargadas, falla una relectura: se avisa y las marcas se conservan', async () => {
+    const caido = { catalogo: false, urgencias: false }
+    montarConCorte(caido)
+    expect(await within(await screen.findByRole('article', { name: 'Trabajo 63' })).findByText('Urgente')).toBeInTheDocument()
+    expect(screen.queryByText(DESACTUALIZADA)).toBeNull()
+    caido.catalogo = true; caido.urgencias = true
+    await userEvent.click(screen.getByRole('button', { name: 'Actualizar' }))
+    expect(await screen.findByText(DESACTUALIZADA)).toBeInTheDocument()
+    expect(within(trabajo(63)).getByText('Urgente')).toBeInTheDocument()
+    expect(orden()[0]).toBe('Trabajo 63')
+  })
+
+  it('base sin la migración (tabla que no existe): sin marca y sin aviso, como antes', async () => {
+    const m = montar({ tablas: tablasTaller() })
+    const de = m.f.from as unknown as { getMockImplementation(): (t: string) => unknown; mockImplementation(fn: (t: string) => unknown): void }
+    const base = de.getMockImplementation()
+    de.mockImplementation((t: string) => (t === 'trabajo_urgencias'
+      ? consultaFalsa([], { code: 'PGRST205', message: "Could not find the table 'public.trabajo_urgencias' in the schema cache" }, 404) : base(t)))
+    await userEvent.click(await screen.findByRole('button', { name: 'Actualizar' }))
+    await screen.findByRole('article', { name: 'Trabajo 63' })
+    await new Promise((r) => setTimeout(r, 50))
+    expect(screen.queryByText(SIN_COMPROBAR)).toBeNull()
+    expect(screen.queryByText(DESACTUALIZADA)).toBeNull()
+    expect(screen.queryByText('Urgente')).toBeNull()
   })
 })

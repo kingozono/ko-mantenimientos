@@ -714,31 +714,31 @@ describe('Tipo de cliente y notas del centro (#188)', () => {
       if (fn !== 'fn_dato_crear') return ok(null)
       const d = a.p_datos as Record<string, unknown>
       if (a.p_tabla === 'clientes') { tablas.clientes.push({ id: 2, activo: true, baja_en: null, notas: null, nif: null, nombre_comercial: null, ...d }); return ok('2') }
-      tablas.centros.push({ id: 9, activo: true, ...d, clientes: { codigo_erp: '9002', nombre: 'Cliente ficticio 9002' } })
+      tablas.centros.push({ id: 9, activo: true, ...d, clientes: { codigo_erp: '9001', nombre: 'Cliente ficticio nuevo' } })
       return ok('9')
     } })
     const alta = await screen.findByRole('form', { name: 'Nuevo cliente' })
-    await userEvent.type(within(alta).getByLabelText(/Código cliente/), '9002')
-    await userEvent.type(within(alta).getByLabelText(/Razón social/), 'Cliente ficticio 9002')
+    await userEvent.type(within(alta).getByLabelText(/Código cliente/), '9001')
+    await userEvent.type(within(alta).getByLabelText(/Razón social/), 'Cliente ficticio nuevo')
     await userEvent.selectOptions(within(alta).getByLabelText(/Particular o Empresa/), 'EMPRESA')
     await userEvent.click(within(alta).getByRole('button', { name: 'Dar de alta' }))
-    expect(await screen.findByRole('heading', { name: '9002 · Cliente ficticio 9002' })).toBeInTheDocument()
+    expect(await screen.findByRole('heading', { name: '9001 · Cliente ficticio nuevo' })).toBeInTheDocument()
     expect(screen.getAllByRole('status')[0]).toHaveTextContent('Cliente dado de alta. Añade sus centros abajo')
     const centros = screen.getByRole('heading', { name: 'Centros de este cliente' }).closest('.bloque') as HTMLElement
     expect(within(centros).getByText('Ninguno.')).toBeInTheDocument()
     await userEvent.click(within(centros).getByRole('button', { name: 'Añadir centro' }))
     const form = await within(centros).findByRole('form', { name: 'Nuevo centro' })
     await waitFor(() => expect(within(form).getByLabelText(/Número del centro/)).toHaveValue('01'))
-    await userEvent.type(within(form).getByLabelText('Nombre'), 'Centro ficticio 9002-01')
+    await userEvent.type(within(form).getByLabelText('Nombre'), 'Centro ficticio nuevo 01')
     await userEvent.type(within(form).getByLabelText('Dirección'), 'Calle Ficticia 1')
     await userEvent.type(within(form).getByLabelText('Código postal'), '00001')
     await userEvent.type(within(form).getByLabelText('Población'), 'Municipio ficticio')
     await userEvent.type(within(form).getByLabelText('Teléfono'), '000000009')
     await userEvent.click(within(form).getByRole('button', { name: 'Dar de alta' }))
     const tabla = await within(centros).findByRole('table', { name: 'Centros del cliente' })
-    await waitFor(() => expect(within(tabla).getByRole('link', { name: '9002-01 · Centro ficticio 9002-01' })).toHaveAttribute('href', '/datos/centros/9'))
+    await waitFor(() => expect(within(tabla).getByRole('link', { name: '9001-01 · Centro ficticio nuevo 01' })).toHaveAttribute('href', '/datos/centros/9'))
     const centro = llamadas(f, 'fn_dato_crear').find((l) => l.a.p_tabla === 'centros')!
-    expect(centro.a.p_datos).toMatchObject({ cliente_id: 2, numero: '01', nombre: 'Centro ficticio 9002-01', direccion: 'Calle Ficticia 1',
+    expect(centro.a.p_datos).toMatchObject({ cliente_id: 2, numero: '01', nombre: 'Centro ficticio nuevo 01', direccion: 'Calle Ficticia 1',
       codigo_postal: '00001', poblacion: 'Municipio ficticio', telefono: '000000009' })
   })
 

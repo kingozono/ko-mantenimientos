@@ -34,12 +34,20 @@ select ok((select prosrc ~* 'update\s+_l\s+set\s+h\s*=[^;]*\swhere\s+true\s*;' f
   '4. fn_cargar_albaran_lineas: el UPDATE de la huella lleva WHERE');
 
 -- ===== Cargar safeupdate, como hace la API de Supabase =====
+-- Un usuario que no es superusuario solo puede cargar librerías de $libdir/plugins: se prueban las dos rutas.
 do $$
+declare v_ruta text; v_error text := '';
 begin
-  execute 'load ''safeupdate''';
-  insert into k values ('safeupdate', 'cargado');
-exception when others then
-  insert into k values ('safeupdate', 'no disponible: ' || sqlerrm);
+  foreach v_ruta in array array['safeupdate', '$libdir/plugins/safeupdate'] loop
+    begin
+      execute format('load %L', v_ruta);
+      insert into k values ('safeupdate', 'cargado');
+      return;
+    exception when others then
+      v_error := v_error || v_ruta || ': ' || sqlerrm || '; ';
+    end;
+  end loop;
+  insert into k values ('safeupdate', 'no disponible (' || v_error || ')');
 end $$;
 select diag('safeupdate: ' || (select v from k where n = 'safeupdate'));
 

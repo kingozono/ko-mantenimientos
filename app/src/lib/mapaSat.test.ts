@@ -1,7 +1,8 @@
 // Cifras del Mapa de Planes SAT con los datos ficticios 9001 (cuentas hechas a mano en el fichero de datos).
 import { describe, expect, it } from 'vitest'
 import {
-  ESCALA, SIN_DATOS, anualizar, calcularCartera, colorDe, cumplimiento, equiposPorPlan, haceUnAnio, porcentajeCumplido, textoMetrica, tramos,
+  ESCALA, SIN_DATOS, anualizar, calcularCartera, colorDe, cumplimiento, equiposPorPlan, haceUnAnio, porcentajeCumplido, porcentajeServicios,
+  serviciosEsperados, serviciosHechosPorPlan, textoMetrica, tramos,
   ultimoImportePorPlan, valorMetrica,
 } from './mapaSat'
 import { datosMapaFicticios, HOY_MAPA } from '../pruebas/mapaSatFicticio'
@@ -49,13 +50,29 @@ describe('Mapa de Planes SAT · cálculos', () => {
     expect(p.map((x) => cumplimiento(x, HOY_MAPA))).toEqual(['cumplido', 'pendiente', 'pendiente', 'cumplido', null, 'pendiente', 'pendiente'])
   })
 
+  it('cumplido por servicios: los que tocaban según la periodicidad y los hechos en el año', () => {
+    const base = { vencimiento: '2027-06-01', ultimo_servicio_vigente: '2026-06-01' }
+    expect([12, 6, 4, 3, 2, 1, 5].map((m) => serviciosEsperados({ ...base, periodicidad_aplicada: m }, HOY_MAPA, 0))).toEqual([1, 2, 3, 4, 6, 12, 2])
+    expect(serviciosEsperados({ ...base, periodicidad_aplicada: null }, HOY_MAPA, 0)).toBeNull()
+    // Bienal: 1 si le tocaba este año (vence hasta el 31/12 o se hizo este año); si no, 0.
+    expect(serviciosEsperados({ periodicidad_aplicada: 24, vencimiento: '2026-10-01', ultimo_servicio_vigente: '2024-10-01' }, HOY_MAPA, 0)).toBe(1)
+    expect(serviciosEsperados({ periodicidad_aplicada: 24, vencimiento: '2028-03-01', ultimo_servicio_vigente: '2026-03-01' }, HOY_MAPA, 1)).toBe(1)
+    expect(serviciosEsperados({ periodicidad_aplicada: 24, vencimiento: '2027-05-01', ultimo_servicio_vigente: '2025-05-01' }, HOY_MAPA, 0)).toBe(0)
+    // Hechos: solo MANTENIMIENTO + REALIZADO no anulado, por la fecha que renueva (o la del servicio si no la tiene).
+    expect(Object.fromEntries(serviciosHechosPorPlan(datosMapaFicticios().servicios!, HOY_MAPA)))
+      .toEqual({ '9001-01-01': 1, '9001-03-01': 1, '9001-04-01': 2, '9001-07-01': 1 })
+    // Sin la lectura de servicios, la cifra no se calcula (0 de 0), no se inventa.
+    expect(calcularCartera({ ...datosMapaFicticios(), servicios: undefined }).total).toMatchObject({ serviciosHechos: 0, serviciosEsperados: 0 })
+  })
+
   it('cifras de toda la cartera', () => {
     const c = calcularCartera(datosMapaFicticios())
     expect(c.anio).toBe(2026)
     expect(c.total).toEqual({
       clientes: 3, centros: 6, planes: 6, equipos: 11, facturacion: 32000, sinImporte: 3, zonas: 4,
-      cumplidos: 2, pendientesAnio: 3, vencidos: 3, proximos: 2, p1: 2,
+      cumplidos: 2, pendientesAnio: 3, serviciosHechos: 3, serviciosEsperados: 6, vencidos: 3, proximos: 2, p1: 2,
     })
+    expect(porcentajeServicios(c.total)).toBe(50)
     expect(porcentajeCumplido(c.total)).toBe(40)
     expect(c.centrosSinProvincia).toBe(1)
   })
@@ -71,6 +88,10 @@ describe('Mapa de Planes SAT · cálculos', () => {
     expect(porcentajeCumplido(c.porProvincia.get('20')!.resumen)).toBe(0)
     expect(porcentajeCumplido(c.porProvincia.get('01')!.resumen)).toBe(100)
     expect(porcentajeCumplido(c.porProvincia.get('28')!.resumen)).toBeNull()
+    // Por servicios: Bizkaia 1 de 2, Gipuzkoa (semestral) 1 de 2, Araba 1 de 1, Madrid sin periodicidad → sin dato.
+    expect(['48', '20', '01', '28'].map((k) => porcentajeServicios(c.porProvincia.get(k)!.resumen))).toEqual([50, 50, 100, null])
+    expect(c.porComunidad.get('16')!.resumen).toMatchObject({ serviciosHechos: 3, serviciosEsperados: 5 })
+    expect(porcentajeServicios(c.porComunidad.get('16')!.resumen)).toBe(60)
     expect([...c.porComunidad.keys()]).toEqual(['13', '16'])
     expect(c.porComunidad.get('16')!.resumen).toMatchObject({ clientes: 3, centros: 4, planes: 4, facturacion: 32000, cumplidos: 2, pendientesAnio: 2, zonas: 4 })
   })
@@ -81,6 +102,9 @@ describe('Mapa de Planes SAT · cálculos', () => {
     expect(valorMetrica(r48, 'centros')).toBe(2)
     expect(valorMetrica(r48, 'facturacion')).toBe(20000)
     expect(valorMetrica(r48, 'cumplido')).toBe(50)
+    expect(valorMetrica(c.porProvincia.get('01')!.resumen, 'cumplido_servicios')).toBe(100)
+    expect(textoMetrica(60, 'cumplido_servicios')).toBe('60 %')
+    expect(colorDe(0, 'cumplido_servicios', tramos([0], 'cumplido_servicios'))).toBe(ESCALA[0])
     expect(textoMetrica(20000, 'facturacion').replace(/\s/g, ' ')).toBe('200 €')
     expect(textoMetrica(50, 'cumplido')).toBe('50 %')
     expect(textoMetrica(null, 'cumplido')).toBe('—')

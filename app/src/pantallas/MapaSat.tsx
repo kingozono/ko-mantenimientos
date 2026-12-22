@@ -10,7 +10,7 @@ import type { SupabaseClient } from '@supabase/supabase-js'
 import { TituloSeccion } from '../componentes/ui/Seccion'
 import { hoyEnEspana } from '../lib/fechas'
 import {
-  DIAS_PROXIMOS, ESCALA, METRICAS, SIN_DATOS, calcularCartera, colorDe, entero, esMetrica, euros, leerDatosMapa, porcentajeCumplido,
+  DIAS_PROXIMOS, ESCALA, METRICAS, SIN_DATOS, calcularCartera, colorDe, entero, esMetrica, esPorcentaje, euros, leerDatosMapa, porcentajeCumplido, porcentajeServicios,
   textoMetrica, tramos, valorMetrica, type Ambito, type Cartera, type Metrica, type Resumen,
 } from '../lib/mapaSat'
 import { COMUNIDADES, PROVINCIAS, nombreComunidad, nombreProvincia, provinciasDeComunidad } from '../lib/provinciasEspana'
@@ -23,7 +23,7 @@ type Carga = { tipo: 'cargando' } | { tipo: 'error'; mensaje: string } | { tipo:
 /** Texto de la línea pequeña que explica la facturación estimada (es una propuesta). */
 export const CRITERIO_FACTURACION =
   'Estimación anual sin IVA: por cada plan activo, el importe de su último albarán o pedido de los últimos 12 meses, ' +
-  'multiplicado por las veces que toca al año según su periodicidad (importe × 12 / meses). Criterio propuesto, pendiente de confirmar.'
+  'multiplicado por las veces que toca al año según su periodicidad (importe × 12 / meses). Criterio aprobado por administración el 22/12/2026.'
 
 const plural = (n: number, uno: string, varios: string) => `${entero(n)} ${n === 1 ? uno : varios}`
 
@@ -126,23 +126,41 @@ function CifrasCartera({ r, sinProvincia }: { r: Resumen; sinProvincia: number }
   )
 }
 
+function Barra({ pct, etiqueta, vacio }: { pct: number | null; etiqueta: string; vacio: string }) {
+  return (
+    <div className="mapa-sat-barra" role="progressbar" aria-label={etiqueta} aria-valuemin={0} aria-valuemax={100}
+      aria-valuenow={pct ?? 0} aria-valuetext={pct == null ? vacio : `${pct} %`}>
+      <span style={{ width: `${pct ?? 0}%` }} />
+    </div>
+  )
+}
+
 function Cumplido({ r, anio }: { r: Resumen; anio: number }) {
   const pct = porcentajeCumplido(r)
   const total = r.cumplidos + r.pendientesAnio
+  const pctServ = porcentajeServicios(r)
   return (
     <section className="mapa-sat-bloque" aria-labelledby="mapa-sat-cumplido">
       <h2 id="mapa-sat-cumplido" className="mapa-sat-h2">Cumplido hasta hoy · {anio}</h2>
       <div className="mapa-sat-cumplido">
         <div className="mapa-sat-avance">
+          <h3 className="mapa-sat-h3">Por planes</h3>
           <p className="mapa-sat-pct" data-cifra="cumplido">{pct == null ? '—' : `${pct} %`}</p>
           <p>{entero(r.cumplidos)} de {plural(total, 'plan', 'planes')} con el servicio del año hecho</p>
-          <div className="mapa-sat-barra" role="progressbar" aria-label={`Cumplido ${anio}`} aria-valuemin={0} aria-valuemax={100}
-            aria-valuenow={pct ?? 0} aria-valuetext={pct == null ? 'sin planes que cumplir' : `${pct} %`}>
-            <span style={{ width: `${pct ?? 0}%` }} />
-          </div>
+          <Barra pct={pct} etiqueta={`Cumplido ${anio} por planes`} vacio="sin planes que cumplir" />
           <p className="mapa-sat-nota">
             Hechos: planes activos con el último servicio en {anio} y el siguiente vencimiento ya en {anio + 1}. Pendientes: los que vencen o
-            vencieron hasta el 31/12/{anio} sin hacer ({entero(r.pendientesAnio)}). Todo sale de los vencimientos que calcula la base de datos.
+            vencieron hasta el 31/12/{anio} sin hacer ({entero(r.pendientesAnio)}). Sale de los vencimientos que calcula la base de datos.
+          </p>
+        </div>
+        <div className="mapa-sat-avance">
+          <h3 className="mapa-sat-h3">Por servicios</h3>
+          <p className="mapa-sat-pct" data-cifra="cumplido-servicios">{pctServ == null ? '—' : `${pctServ} %`}</p>
+          <p>{entero(r.serviciosHechos)} de {plural(r.serviciosEsperados, 'servicio', 'servicios')} que tocaban en {anio}</p>
+          <Barra pct={pctServ} etiqueta={`Cumplido ${anio} por servicios`} vacio="sin servicios que tocaran" />
+          <p className="mapa-sat-nota">
+            Tocaban: según la periodicidad de cada plan activo (anual 1, semestral 2, trimestral 4…; bienal, 1 si le tocaba este año).
+            Hechos: mantenimientos realizados en {anio}, sin pasar de los que tocaban en cada plan. Los planes sin periodicidad no cuentan.
           </p>
         </div>
         <ul className="mapa-sat-alertas">
@@ -168,7 +186,7 @@ function PanelMapa({ cartera, metrica, modo, sel, onMetrica, onModo, onElegir }:
     const escala = tramos([...valores.values()], metrica)
     const colores = new Map([...valores.entries()].map(([k, v]) => [k, colorDe(v, metrica, escala)]))
     const etiquetas = new Map(lista.map((x) => [x.codigo,
-      `${x.nombre}: ${textoMetrica(valores.get(x.codigo) ?? (metrica === 'cumplido' ? null : 0), metrica)} (${textoMetricaElegida.toLowerCase()})`]))
+      `${x.nombre}: ${textoMetrica(valores.get(x.codigo) ?? (esPorcentaje(metrica) ? null : 0), metrica)} (${textoMetricaElegida.toLowerCase()})`]))
     return { colores, etiquetas, escala }
   }, [ambitos, metrica, lista, textoMetricaElegida])
   const elegido = sel ? ambitos.get(sel) : undefined
@@ -239,7 +257,7 @@ function Leyenda({ metrica, escala }: { metrica: Metrica; escala: { desde: numbe
   const t = (v: number) => textoMetrica(metrica === 'facturacion' ? Math.round(v / 100) * 100 : Math.round(v), metrica)
   return (
     <div className="mapa-sat-leyenda" aria-label="Leyenda del mapa">
-      <span className="mapa-sat-leyenda-item"><span className="muestra" style={{ background: SIN_DATOS }} aria-hidden="true" />{metrica === 'cumplido' ? 'Sin planes que cumplir' : 'Sin datos'}</span>
+      <span className="mapa-sat-leyenda-item"><span className="muestra" style={{ background: SIN_DATOS }} aria-hidden="true" />{esPorcentaje(metrica) ? 'Sin nada que cumplir' : 'Sin datos'}</span>
       {escala.map((x, i) => (
         <span key={i} className="mapa-sat-leyenda-item">
           <span className="muestra" style={{ background: ESCALA[i] }} aria-hidden="true" />
@@ -253,6 +271,7 @@ function Leyenda({ metrica, escala }: { metrica: Metrica; escala: { desde: numbe
 function ResumenAmbito({ ambito, nombre, provincias }: { ambito: Ambito; nombre: string; provincias: string[] }) {
   const r = ambito.resumen
   const pct = porcentajeCumplido(r)
+  const pctServ = porcentajeServicios(r)
   return (
     <div className="mapa-sat-ficha">
       <h3>{nombre}</h3>
@@ -264,7 +283,8 @@ function ResumenAmbito({ ambito, nombre, provincias }: { ambito: Ambito; nombre:
         <div><dt>Facturación estimada</dt><dd>{euros(r.facturacion)}</dd></div>
         <div><dt>Sin importe</dt><dd>{entero(r.sinImporte)}</dd></div>
         <div><dt>Vencidos</dt><dd>{entero(r.vencidos)}</dd></div>
-        <div><dt>Cumplido</dt><dd>{pct == null ? '—' : `${pct} %`}</dd></div>
+        <div><dt>Cumplido (planes)</dt><dd>{pct == null ? '—' : `${pct} %`}</dd></div>
+        <div><dt>Cumplido (servicios)</dt><dd>{pctServ == null ? '—' : `${pctServ} % · ${entero(r.serviciosHechos)} de ${entero(r.serviciosEsperados)}`}</dd></div>
       </dl>
       <div className="mapa-sat-ficha-acciones">
         <Link className="boton" to={enlacePlanes(provincias)}>Ver sus planes en Planes SAT</Link>

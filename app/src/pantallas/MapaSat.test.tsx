@@ -55,7 +55,11 @@ describe('Mapa de Planes SAT', () => {
     await screen.findByText('Cumplido hasta hoy · 2026')
     expect(cifra('cumplido')).toHaveTextContent('40 %')
     expect(screen.getByText('2 de 5 planes con el servicio del año hecho')).toBeInTheDocument()
-    expect(screen.getByRole('progressbar', { name: 'Cumplido 2026' })).toHaveAttribute('aria-valuenow', '40')
+    expect(screen.getByRole('progressbar', { name: 'Cumplido 2026 por planes' })).toHaveAttribute('aria-valuenow', '40')
+    // Por servicios (administración, 22/12): 3 de 6 servicios que tocaban → 50 %, con su barra.
+    expect(cifra('cumplido-servicios')).toHaveTextContent('50 %')
+    expect(screen.getByText('3 de 6 servicios que tocaban en 2026')).toBeInTheDocument()
+    expect(screen.getByRole('progressbar', { name: 'Cumplido 2026 por servicios' })).toHaveAttribute('aria-valuenow', '50')
     expect(cifra('vencidos')).toHaveTextContent('3 vencidos')
     expect(cifra('vencidos')).toHaveAttribute('href', '/vencimientos?estado=VENCIDO')
     expect(cifra('proximos')).toHaveTextContent('2 vencen en los próximos 30 días')
@@ -92,11 +96,11 @@ describe('Mapa de Planes SAT', () => {
     const tabla = screen.getByRole('table', { name: /Los mismos datos del mapa/ })
     const filas = within(tabla).getAllByRole('row').map((f) => [...f.querySelectorAll('th, td')].map((c) => sinEspacios(c.textContent)).join(' | '))
     expect(filas).toEqual([
-      'Provincia | Centros | Clientes | Planes | Equipos | Facturación estimada | Vencidos | Cumplido %',
-      'Araba/Álava | 1 | 1 | 1 | 0 | 0 € | 0 | 100 %',
-      'Bizkaia | 2 | 1 | 2 | 7 | 200 € | 2 | 50 %',
-      'Gipuzkoa | 1 | 1 | 1 | 3 | 120 € | 1 | 0 %',
-      'Madrid | 1 | 1 | 1 | 0 | 0 € | 0 | —',
+      'Provincia | Centros | Clientes | Planes | Equipos | Facturación estimada | Vencidos | Cumplido % (planes) | Cumplido % (servicios)',
+      'Araba/Álava | 1 | 1 | 1 | 0 | 0 € | 0 | 100 % | 100 %',
+      'Bizkaia | 2 | 1 | 2 | 7 | 200 € | 2 | 50 % | 50 %',
+      'Gipuzkoa | 1 | 1 | 1 | 3 | 120 € | 1 | 0 % | 50 %',
+      'Madrid | 1 | 1 | 1 | 0 | 0 € | 0 | — | —',
     ])
     // Otra métrica: facturación estimada.
     await userEvent.selectOptions(screen.getByRole('combobox', { name: 'Métrica' }), 'facturacion')
@@ -104,9 +108,15 @@ describe('Mapa de Planes SAT', () => {
     expect(within(mapa).getByRole('button', { name: /^Bizkaia: 200\s€ \(facturación estimada\)$/ })).toHaveAttribute('fill', ESCALA[4])
     expect(within(mapa).getByRole('button', { name: /^Gipuzkoa: 120\s€/ })).toHaveAttribute('fill', ESCALA[2])
     await userEvent.selectOptions(screen.getByRole('combobox', { name: 'Métrica' }), 'cumplido')
-    expect(within(mapa).getByRole('button', { name: 'Araba/Álava: 100 % (cumplido %)' })).toHaveAttribute('fill', ESCALA[4])
-    expect(within(mapa).getByRole('button', { name: 'Gipuzkoa: 0 % (cumplido %)' })).toHaveAttribute('fill', ESCALA[0])
-    expect(within(mapa).getByRole('button', { name: 'Madrid: — (cumplido %)' })).toHaveAttribute('fill', SIN_DATOS)
+    expect(within(mapa).getByRole('button', { name: 'Araba/Álava: 100 % (cumplido % (planes))' })).toHaveAttribute('fill', ESCALA[4])
+    expect(within(mapa).getByRole('button', { name: 'Gipuzkoa: 0 % (cumplido % (planes))' })).toHaveAttribute('fill', ESCALA[0])
+    expect(within(mapa).getByRole('button', { name: 'Madrid: — (cumplido % (planes))' })).toHaveAttribute('fill', SIN_DATOS)
+    // Métrica nueva: cumplido por servicios.
+    await userEvent.selectOptions(screen.getByRole('combobox', { name: 'Métrica' }), 'cumplido_servicios')
+    expect(screen.getByTestId('direccion')).toHaveTextContent('metrica=cumplido_servicios')
+    expect(within(mapa).getByRole('button', { name: 'Gipuzkoa: 50 % (cumplido % (servicios))' })).toHaveAttribute('fill', ESCALA[2])
+    expect(within(mapa).getByRole('button', { name: 'Araba/Álava: 100 % (cumplido % (servicios))' })).toHaveAttribute('fill', ESCALA[4])
+    expect(within(mapa).getByRole('button', { name: 'Madrid: — (cumplido % (servicios))' })).toHaveAttribute('fill', SIN_DATOS)
   })
 
   it('clic en una provincia: su resumen, sus zonas con sus centros y el enlace a Planes SAT filtrado', async () => {
@@ -117,7 +127,8 @@ describe('Mapa de Planes SAT', () => {
     expect(within(mapa).getByRole('button', { name: /^Bizkaia:/ })).toHaveAttribute('aria-pressed', 'true')
     const ficha = screen.getByRole('heading', { level: 3, name: 'Bizkaia' }).parentElement!
     expect(within(ficha).getByText('Facturación estimada').nextElementSibling).toHaveTextContent(/200\s€/)
-    expect(within(ficha).getByText('Cumplido').nextElementSibling).toHaveTextContent('50 %')
+    expect(within(ficha).getByText('Cumplido (planes)').nextElementSibling).toHaveTextContent('50 %')
+    expect(within(ficha).getByText('Cumplido (servicios)').nextElementSibling).toHaveTextContent('50 % · 1 de 2')
     expect(within(ficha).getByRole('heading', { level: 4 })).toHaveTextContent('Zonas de reparto (2)')
     expect(within(ficha).getByText(/Sector ficticio uno/).closest('details')).toHaveTextContent('Centro ficticio 01 · Cliente ficticio A')
     expect(within(ficha).getByRole('link', { name: 'Ver sus planes en Planes SAT' })).toHaveAttribute('href', '/vencimientos?cp=48')
@@ -126,7 +137,7 @@ describe('Mapa de Planes SAT', () => {
     fireEvent.keyDown(within(mapa).getByRole('button', { name: /^Gipuzkoa:/ }), { key: 'Enter' })
     expect(screen.getByRole('heading', { level: 3, name: 'Gipuzkoa' })).toBeInTheDocument()
     await userEvent.click(within(mapa).getByRole('button', { name: /^Gipuzkoa:/ }))
-    expect(screen.queryByRole('heading', { level: 3 })).toBeNull()
+    expect(document.querySelector('.mapa-sat-resumen h3')).toBeNull()
     // Una provincia sin planes lo dice.
     await userEvent.click(within(mapa).getByRole('button', { name: /^Sevilla:/ }))
     expect(screen.getByText(/sin planes activos/)).toHaveTextContent('Sevilla: sin planes activos.')

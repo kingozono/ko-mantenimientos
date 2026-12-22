@@ -66,6 +66,23 @@ export function datosMapaFicticios(): DatosMapa {
       { trabajo_id: 10, cantidad_centesimas: 200, pvp_centimos: 5000 },   // 2 × 50 € = 100 €
       { trabajo_id: 11, cantidad_centesimas: 100, pvp_centimos: 8000 },   // 1 × 80 €
     ],
+    // Cumplido por servicios (2026): tocaban 6 (01:1, 02:1, 03 semestral:2, 04:1, 06:1; 05 sin periodicidad no cuenta) y
+    // se hicieron 3 (01:1, 03:1, 04: 2 pero cuenta 1, lo que tocaba) → 50 %.
+    servicios: [
+      { plan_id: '9001-01-01', tipo: 'MANTENIMIENTO', resultado: 'REALIZADO', fecha: '2026-03-10', fecha_renovacion: '2026-03-10', anulado: false },
+      { plan_id: '9001-02-01', tipo: 'MANTENIMIENTO', resultado: 'REALIZADO', fecha: '2025-11-01', fecha_renovacion: null, anulado: false },
+      { plan_id: '9001-02-01', tipo: 'MANTENIMIENTO', resultado: 'REALIZADO', fecha: '2026-05-01', fecha_renovacion: '2026-05-01', anulado: true },  // anulado
+      { plan_id: '9001-02-01', tipo: 'REPARACION', resultado: 'REALIZADO', fecha: '2026-06-01', fecha_renovacion: null, anulado: false },        // reparación
+      { plan_id: '9001-02-01', tipo: 'MANTENIMIENTO', resultado: 'PARCIAL', fecha: '2026-09-01', fecha_renovacion: null, anulado: false },        // parcial
+      { plan_id: '9001-03-01', tipo: 'MANTENIMIENTO', resultado: 'REALIZADO', fecha: '2025-12-15', fecha_renovacion: '2025-12-20', anulado: false },
+      { plan_id: '9001-03-01', tipo: 'MANTENIMIENTO', resultado: 'REALIZADO', fecha: '2026-06-15', fecha_renovacion: '2026-06-15', anulado: false },
+      // Empezado en 2025 y terminado (renueva) en 2026: cuenta en 2026.
+      { plan_id: '9001-04-01', tipo: 'MANTENIMIENTO', resultado: 'REALIZADO', fecha: '2025-12-28', fecha_renovacion: '2026-01-10', anulado: false },
+      { plan_id: '9001-04-01', tipo: 'MANTENIMIENTO', resultado: 'REALIZADO', fecha: '2026-07-01', fecha_renovacion: '2026-07-01', anulado: false },
+      { plan_id: '9001-06-01', tipo: 'MANTENIMIENTO', resultado: 'REALIZADO', fecha: '2025-12-30', fecha_renovacion: '2025-12-30', anulado: false },
+      // A RECUPERAR: no es plan activo.
+      { plan_id: '9001-07-01', tipo: 'MANTENIMIENTO', resultado: 'REALIZADO', fecha: '2026-02-01', fecha_renovacion: '2026-02-01', anulado: false },
+    ],
   }
 }
 
@@ -89,6 +106,7 @@ export function tablasMapaFicticias(): Record<string, Record<string, unknown>[]>
       { id: 12, plan_id: '9001-04-01', abierto_en: '2026-06-01T09:00:00+00:00', tipo: 'REPARACION', estado: 'CERRADO' },
       { id: 13, plan_id: '9001-06-01', abierto_en: '2026-06-01T09:00:00+00:00', tipo: 'MANTENIMIENTO', estado: 'ANULADO' },
     ],
+    servicios: (d.servicios ?? []).map((x, i) => ({ id: i + 1, ...x })),
     pedido_lineas: [
       ...d.lineas.map((l, i) => ({ id: i + 1, ...l, anulada: false })),
       { id: 20, trabajo_id: 12, cantidad_centesimas: 100, pvp_centimos: 40000, anulada: false },

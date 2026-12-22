@@ -1,6 +1,77 @@
 # Estado · SAT-KO
 
-**Actualizado:** 16/12/2026 (00:10) · **Fase:** fase 2 · Piloto: primero el trabajo diario con planes; después, la app entera · Decisiones: `docs/DECISIONES.md` · Tablero: https://github.com/users/kingozono/projects/1
+**Actualizado:** 22/12/2026 (tarde); las secciones de debajo de «Hoy (22/12)» son la foto del 16/12 y se conservan como historia · **Fase:** fase 2 · Piloto: primero el trabajo diario con planes; después, la app entera · Decisiones: `docs/DECISIONES.md` · Tablero: https://github.com/users/kingozono/projects/1
+
+## Hoy (22/12)
+
+### Producción
+
+- **85 migraciones**, iguales que `main` (`a5d15a7`).
+- **21/12:** `20261221110000_recibir_trabajo_en_centro` (#554).
+- **22/12, hacia las 12:20**, con el «aprobado» de administración y la copia del día:
+  - `20261221090000_registro_jornada` (#547): el fichaje está creado, pero **APAGADO**;
+  - `20261221095000_preparar_pedidos_sin_plan` (#553);
+  - `20261221120000_baja_equipos` (#576);
+  - `20261221125000_urgencia_trabajos` (#544).
+- Comprobado por md5 que el texto de las cuatro es idéntico al de `main`. El asesor de seguridad no dio avisos nuevos de otro tipo.
+
+### Integrado del 21 al 22/12 (solo pantallas)
+
+- #582, #583, #584, #586, #587, #589, #591 (el menú «Agenda Planes» pasa a llamarse «Planes SAT») y #594 (bloque Planes de la ficha del centro: Tipo de SAT, vencimiento, equipos y otros datos).
+- **#594 se integró sin la revisión de Codex**, que no tenía cupo. Lo decidió expresamente administración a las 13:29.
+- También se integraron el 21/12 #548 (coberturas y piezas cambiadas), #574, #575, #577, #578, #580 y #581, y los PR con base de datos de la lista de Producción.
+
+### PR abiertos
+
+| PR | Qué | En qué punto está |
+|---|---|---|
+| #593 | Fichaje: UPDATE sin WHERE (es el error de `pg_safeupdate` en producción) | Revisa ChatGPT de trabajo |
+| #585 | Custodia 2A | Dictamen pendiente de ChatGPT personal sobre `4d9592f`. El APROBABLE anterior, sobre `cc86fc3`, no vale |
+| #595 | Entrega por mensajería | Revisa Claude personal. Se aplica **después del #585**, porque los dos redefinen `fn_movil_ejecutar` |
+| #579 | Ciclo anclado | Dictamen pendiente de ChatGPT de trabajo sobre `2a40d6e` |
+| #592 | Mapa de Planes SAT | Revisa Claude personal; se está cambiando |
+| #588 | Expediente SAT, fase 1 | Borrador |
+| #590 | Plan multicentro, fase 1 | Borrador |
+| #549 | Taller PC, encargo 2 | Hay que revisar si sigue vigente |
+
+**Orden de aplicación previsto:** 593 → 585 → 595 → 579. Los borradores (#588 y #590) irán después, cuando los apruebe administración.
+
+**Cerrados el 22/12 (13:42), por decisión de administración:** #372 y #551.
+
+### Decisiones del 22/12
+
+Están en `docs/DECISIONES.md`:
+- modelo «Expediente SAT»;
+- plan único multicentro;
+- quién anula un expediente;
+- mapa de Planes SAT;
+- avisos legales del registro de jornada;
+- cierre de #372 y #551.
+
+### Ramas
+
+- El 22/12 se borraron 8 ramas antiguas.
+- Se conserva `monitor-informativo`.
+- También siguen en el repositorio:
+  - las ramas de los PR abiertos;
+  - `criterios-364` y `docs/estado-20-12`, de los PR cerrados #372 y #551;
+  - `main`.
+
+### Codex y pruebas
+
+- **Codex:** el 22/12 se quedó sin cupo de uso. Varios PR que tocan `supabase/` van con revisor en conversación.
+- **La validación sigue en 1 de 3** (tabla al final). En #547, #553, #554, #576 y #544, Codex y el revisor en conversación no dictaminaron sobre el mismo SHA, así que no suman filas.
+- **Fallos conocidos de las pruebas locales**, ajenos al código: 020, 039 y 078.
+- **Pruebas intermitentes de la app:** Taller, SesionCaducada y TerminarTrabajo.
+
+### Te toca a ti (administración)
+
+1. «Aprobado» para aplicar, una por una y en orden, cuando tengan su dictamen: #593 → #585 → #595 → #579.
+2. Aprobar o corregir los borradores #588 (Expediente SAT) y #590 (plan multicentro).
+3. Decidir si #549 sigue vigente.
+4. Antes de poner en marcha el fichaje:
+   - avisar por escrito a la plantilla;
+   - pedir a la empresa de protección de datos que informe a la AEPD.
 
 ## Cómo se trabaja (desde el 20/12)
 
@@ -85,6 +156,11 @@ Estas fechas sustituyen a las de `docs/PLAN.md` (fases 1–5, hasta el 19/02/202
 - **10/12–12/12:** varios repartos de IA (el último del 12/12: Claude de trabajo construye, Dot revisa); pegatinas, técnico predeterminado, Tipo de SAT, alta de equipos desde el plan.
 - **13/12–14/12:** simulador retirado (#376); reestructuración SAT-KO V3 con D01–D23; ruta del técnico, seguridad de funciones y migraciones 040000–110000 en producción.
 - **15/12:** un solo chat de trabajo; pantallas sin dictamen (#474); migraciones 120000–190000 en producción (13 tipos de trabajo); restauración #43 correcta; prueba del fichero de pedidos en Líder.
+- **20/12–22/12:**
+  - Nuevo reparto: el Director integra y aplica.
+  - Codex pasa a ser revisor vinculante, con la red de validación.
+  - Desde el 16/12 han llegado a producción 14 migraciones más, hasta 85.
+  - Detalle en «Hoy (22/12)».
 - El detalle de cada día está en el historial de Git de este archivo.
 
 ## Validación de Codex como revisor vinculante

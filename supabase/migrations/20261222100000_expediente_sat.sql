@@ -18,14 +18,16 @@
 --      `fn_evento_registrar`, security definer, search_path vacío, revoke a public/anon y grant a authenticated):
 --        fn_expediente_crear, fn_expediente_desde_aviso, fn_expediente_clasificar, fn_expediente_estado,
 --        fn_expediente_enlazar_trabajo, fn_expediente_desenlazar_trabajo, fn_expediente_equipo_anadir,
---        fn_expediente_equipo_quitar. Oficina y Administración, todas. El TÉCNICO (decisión de administración del
+--        fn_expediente_equipo_quitar, fn_expediente_causa. Oficina y Administración, todas. El TÉCNICO (decisión de administración del
 --        22/12/2026) también CREA expedientes (fn_expediente_crear y fn_expediente_desde_aviso), con las reglas que
---        tiene hoy para abrir trabajos: cualquier centro (los ve todos, como en fn_trabajo_abrir), sin clasificar
---        («quién paga» queda PENDIENTE_VALORAR, sin causa y urgencia NORMAL: clasificar es de la oficina, igual que la
---        urgencia de los trabajos en #540), la reclamación solo de un trabajo que él ve (suyo o sin asignar) y, desde
+--        tiene hoy para abrir trabajos: cualquier centro (los ve todos, como en fn_trabajo_abrir), sin «quién paga» ni
+--        urgencia («quién paga» queda PENDIENTE_VALORAR y la urgencia NORMAL: son de la oficina, igual que la urgencia
+--        de los trabajos en #540), la reclamación solo de un trabajo que él ve (suyo o sin asignar) y, desde
 --        un aviso, solo si ve el aviso (su trabajo es suyo o está sin asignar). Además puede AÑADIR equipos a un
 --        expediente que abrió él mientras siga ABIERTO o EN_CURSO (el técnico en el centro es quien ve qué equipos
---        fallan; es dato de entrada, como el síntoma). Lo demás (clasificar, estados, anular, cerrar, enlazar o
+--        fallan; es dato de entrada, como el síntoma). La CAUSA (decisión de administración del 22/12/2026, 14:16) la
+--        puede anotar el técnico al crear y después, con fn_expediente_causa, en un expediente que abrió él mientras
+--        siga ABIERTO o EN_CURSO. Lo demás (clasificar quién paga y urgencia, estados, anular, cerrar, enlazar o
 --        desenlazar trabajos y quitar equipos) sigue siendo solo de Oficina y Administración.
 --        Anular: Oficina y Administración, siempre con motivo. Reabrir un expediente CERRADO: solo Administración
 --        (igual que D15 con los partes).
@@ -292,7 +294,7 @@ end $$;
 revoke all on function public.fn_expediente_equipo_insertar(public.expedientes_sat, jsonb, uuid) from public, anon, authenticated;
 
 -- Alta común a crear y crear desde un aviso (ya comprobado el rol, que llega en p_rol). Devuelve el id.
--- Técnico: sin clasificar (quién paga PENDIENTE_VALORAR, sin causa, urgencia NORMAL) y solo reclama trabajos que ve.
+-- Técnico: sin «quién paga» (PENDIENTE_VALORAR) ni urgencia (NORMAL); la causa sí; solo reclama trabajos que ve.
 create function public.fn_expediente_insertar(
   p_centro_id bigint, p_aviso_id bigint, p_sintoma text, p_urgencia text, p_quien_paga text, p_causa text,
   p_reclamacion_trabajo_id bigint, p_equipos jsonb, p_autor uuid, p_rol text
@@ -317,9 +319,8 @@ begin
     raise exception 'Falta el síntoma';
   end if;
   if p_rol = 'tecnico'
-     and (coalesce(p_quien_paga, 'PENDIENTE_VALORAR') <> 'PENDIENTE_VALORAR' or p_causa is not null
-          or coalesce(p_urgencia, 'NORMAL') <> 'NORMAL') then
-    raise exception 'El técnico abre el expediente sin clasificar: quién paga, causa y urgencia los pone la oficina';
+     and (coalesce(p_quien_paga, 'PENDIENTE_VALORAR') <> 'PENDIENTE_VALORAR' or coalesce(p_urgencia, 'NORMAL') <> 'NORMAL') then
+    raise exception 'El técnico no pone quién paga ni la urgencia: los pone la oficina';
   end if;
   if p_reclamacion_trabajo_id is not null then
     select * into v_rec from public.trabajos t where t.id = p_reclamacion_trabajo_id;
@@ -426,7 +427,7 @@ begin
   return v_id;
 end $$;
 comment on function public.fn_expediente_crear(uuid, bigint, text, text, text, text, bigint, jsonb, uuid, text) is
-  'Crea un expediente SAT en un centro (oficina, administración y técnico sin clasificar). Equipos: lista de {equipo_id} o {descripcion, cantidad}.';
+  'Crea un expediente SAT en un centro (oficina y administración; técnico sin quién paga ni urgencia). Equipos: lista de {equipo_id} o {descripcion, cantidad}.';
 revoke all on function public.fn_expediente_crear(uuid, bigint, text, text, text, text, bigint, jsonb, uuid, text) from public, anon;
 grant execute on function public.fn_expediente_crear(uuid, bigint, text, text, text, text, bigint, jsonb, uuid, text) to authenticated;
 
@@ -533,6 +534,44 @@ begin
 end $$;
 revoke all on function public.fn_expediente_clasificar(uuid, bigint, text, text, text, uuid, text) from public, anon;
 grant execute on function public.fn_expediente_clasificar(uuid, bigint, text, text, text, uuid, text) to authenticated;
+
+-- ---------------------------------------------------------------------------
+-- 8b. Anotar solo la causa (técnico en un expediente que abrió él, ABIERTO o EN_CURSO; oficina y administración en
+--     cualquiera que admita cambios). p_causa null = quitar la causa.
+-- ---------------------------------------------------------------------------
+create function public.fn_expediente_causa(
+  p_clave uuid, p_expediente_id bigint, p_causa text, p_autor uuid default null, p_origen text default 'OFICINA'
+)
+returns bigint
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  v_prev   text;
+  v_quien  record;
+  v_exp    public.expedientes_sat;
+  v_huella text := md5(jsonb_build_array('expediente_causa', p_expediente_id, p_causa)::text);
+begin
+  v_prev := public.fn_dato_reintento(p_clave, 'expediente_causa', v_huella);
+  if v_prev is not null then
+    return v_prev::bigint;
+  end if;
+  select * into v_quien from public.fn_expediente_quien(p_autor, true);
+  v_exp := public.fn_expediente_vivo(p_expediente_id);
+  if v_quien.rol = 'tecnico'
+     and (v_exp.creado_por is distinct from v_quien.autor or v_exp.estado not in ('ABIERTO', 'EN_CURSO')) then
+    raise exception 'El técnico solo anota la causa en un expediente que abrió él y que sigue abierto o en curso';
+  end if;
+  update public.expedientes_sat set causa = p_causa where id = v_exp.id;
+  perform public.fn_evento_registrar(p_clave, 'expediente_causa', 'expedientes_sat', v_exp.id::text,
+    jsonb_build_object('antes', v_exp.causa, 'despues', p_causa, 'peticion', v_huella), p_origen, v_quien.autor);
+  return v_exp.id;
+end $$;
+comment on function public.fn_expediente_causa(uuid, bigint, text, uuid, text) is
+  'Anota o cambia solo la causa del expediente (técnico en uno que abrió él, abierto o en curso; oficina y administración).';
+revoke all on function public.fn_expediente_causa(uuid, bigint, text, uuid, text) from public, anon;
+grant execute on function public.fn_expediente_causa(uuid, bigint, text, uuid, text) to authenticated;
 
 -- ---------------------------------------------------------------------------
 -- 9. Cambiar de estado

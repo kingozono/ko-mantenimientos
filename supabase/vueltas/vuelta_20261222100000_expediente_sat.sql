@@ -18,6 +18,7 @@ drop function public.fn_expediente_equipo_anadir(uuid, bigint, bigint, text, int
 drop function public.fn_expediente_desenlazar_trabajo(uuid, bigint, text, uuid, text);
 drop function public.fn_expediente_enlazar_trabajo(uuid, bigint, bigint, uuid, text);
 drop function public.fn_expediente_estado(uuid, bigint, text, text, uuid, text);
+drop function public.fn_expediente_causa(uuid, bigint, text, uuid, text);
 drop function public.fn_expediente_clasificar(uuid, bigint, text, text, text, uuid, text);
 drop function public.fn_expediente_desde_aviso(uuid, bigint, text, text, bigint, jsonb, uuid, text);
 drop function public.fn_expediente_crear(uuid, bigint, text, text, text, text, bigint, jsonb, uuid, text);

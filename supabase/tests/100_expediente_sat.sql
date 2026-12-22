@@ -1,9 +1,9 @@
 -- Expediente SAT · fase 1 (22/12/2026): esquema, permisos por rol, creación (también desde un aviso), reintento,
--- equipos, enlace de trabajos con su guarda, estados y lectura del técnico. Técnico: crea sin clasificar y añade equipos
--- a los suyos (decisión del 22/12/2026). Anular: oficina y administración, con motivo. Solo datos ficticios (cliente 9001).
+-- equipos, enlace de trabajos con su guarda, estados y lectura del técnico. Técnico: crea sin quién paga ni urgencia, anota la
+-- causa y añade equipos en los suyos (decisiones del 22/12/2026). Anular: oficina y administración, con motivo. Solo datos ficticios (cliente 9001).
 begin;
 create extension if not exists pgtap with schema extensions;
-select plan(81);
+select plan(87);
 
 insert into auth.users (id) values ('00000000-0000-0000-0000-0000000100a1'), ('00000000-0000-0000-0000-0000000100a2'),
   ('00000000-0000-0000-0000-0000000100a3'), ('00000000-0000-0000-0000-0000000100a4');
@@ -80,7 +80,7 @@ select ok(not has_function_privilege('anon', 'public.fn_expediente_crear(uuid, b
 select pg_temp.como('00000000-0000-0000-0000-0000000100a3');
 set local role authenticated;
 select is(pg_temp.intentar(format('select public.fn_expediente_crear(%L, %s, %L, p_quien_paga => %L)', '00000000-0000-0000-0000-000000100b01', pg_temp.ce('10'), 'Síntoma ficticio', 'GARANTIA')),
-  'El técnico abre el expediente sin clasificar: quién paga, causa y urgencia los pone la oficina', '9. el técnico no crea un expediente clasificado');
+  'El técnico no pone quién paga ni la urgencia: los pone la oficina', '9. el técnico no pone quién paga al crear');
 select is(pg_temp.intentar(format('insert into public.expedientes_sat (cliente_id, centro_id, sintoma) select cliente_id, id, %L from public.centros where id = %s',
   'Síntoma ficticio', pg_temp.ce('10'))), 'permission denied for table expedientes_sat', '10. ni escribe directamente en la tabla');
 reset role;
@@ -263,17 +263,17 @@ select is(((pg_temp.x('x3')).aviso_id, (pg_temp.x('x3')).sintoma, (pg_temp.x('x3
   (pg_temp.av('Aviso ficticio A'), 'Aviso ficticio A'::text, pg_temp.ce('10'), 'EN_CURSO'::text, pg_temp.xid('x3')),
   '63. toma el centro y la descripción del aviso y enlaza el trabajo que el aviso ya abrió');
 
--- Técnico: crea sin clasificar, ve lo suyo, añade equipos a lo suyo y nada más ----------------------------------------------
+-- Técnico: crea con causa (sin quién paga ni urgencia), ve lo suyo, anota la causa y añade equipos a lo suyo ----------------------------------------------
 select pg_temp.como('00000000-0000-0000-0000-0000000100a3');
 set local role authenticated;
-select is(pg_temp.intentar(format('insert into k select %L, public.fn_expediente_crear(%L, %s, %L, p_equipos => %L::jsonb, p_origen => %L)', 'x4',
-  '00000000-0000-0000-0000-000000100b80', pg_temp.ce('11'), 'Síntoma ficticio del técnico',
+select is(pg_temp.intentar(format('insert into k select %L, public.fn_expediente_crear(%L, %s, %L, p_causa => %L, p_equipos => %L::jsonb, p_origen => %L)', 'x4',
+  '00000000-0000-0000-0000-000000100b80', pg_temp.ce('11'), 'Síntoma ficticio del técnico', 'DESGASTE',
   jsonb_build_array(jsonb_build_object('equipo_id', pg_temp.eq('EXP-11-1'))), 'MOVIL')),
-  'ok', '64. el técnico crea un expediente desde el móvil, sin clasificar');
+  'ok', '64. el técnico crea un expediente desde el móvil, con la causa anotada');
 reset role;
 select is(((pg_temp.x('x4')).creado_por, (pg_temp.x('x4')).estado, (pg_temp.x('x4')).quien_paga, (pg_temp.x('x4')).urgencia, (pg_temp.x('x4')).causa),
-  ('00000000-0000-0000-0000-0000000100a3'::uuid, 'ABIERTO'::text, 'PENDIENTE_VALORAR'::text, 'NORMAL'::text, null::text),
-  '65. queda ABIERTO, pendiente de valorar, urgencia normal, sin causa y con el técnico de autor');
+  ('00000000-0000-0000-0000-0000000100a3'::uuid, 'ABIERTO'::text, 'PENDIENTE_VALORAR'::text, 'NORMAL'::text, 'DESGASTE'::text),
+  '65. queda ABIERTO, pendiente de valorar, urgencia normal, con su causa y con el técnico de autor');
 select is(((pg_temp.ev('00000000-0000-0000-0000-000000100b80')).autor, (pg_temp.ev('00000000-0000-0000-0000-000000100b80')).origen),
   ('00000000-0000-0000-0000-0000000100a3'::uuid, 'MOVIL'::text), '66. el evento lleva al técnico y el origen MOVIL');
 select pg_temp.como('00000000-0000-0000-0000-0000000100a3');
@@ -282,9 +282,9 @@ select is((select count(*)::int from public.expedientes_sat where id = pg_temp.x
           + (select count(*)::int from public.expediente_equipos where expediente_id = pg_temp.xid('x4')), 2,
   '67. el técnico ve el expediente que abrió y su equipo, aunque no tenga trabajos');
 select is(pg_temp.intentar(format('select public.fn_expediente_crear(%L, %s, %L, %L)', '00000000-0000-0000-0000-000000100b81', pg_temp.ce('10'), 'Síntoma', 'URGENTE'))
-       || '|' || pg_temp.intentar(format('select public.fn_expediente_crear(%L, %s, %L, p_causa => %L)', '00000000-0000-0000-0000-000000100b82', pg_temp.ce('10'), 'Síntoma', 'DESGASTE')),
-  'El técnico abre el expediente sin clasificar: quién paga, causa y urgencia los pone la oficina|El técnico abre el expediente sin clasificar: quién paga, causa y urgencia los pone la oficina',
-  '68. el técnico no pone urgencia ni causa al crear');
+       || '|' || pg_temp.intentar(format('select public.fn_expediente_crear(%L, %s, %L, p_quien_paga => %L)', '00000000-0000-0000-0000-000000100b82', pg_temp.ce('10'), 'Síntoma', 'FACTURABLE')),
+  'El técnico no pone quién paga ni la urgencia: los pone la oficina|El técnico no pone quién paga ni la urgencia: los pone la oficina',
+  '68. el técnico no pone urgencia ni quién paga al crear');
 select is(pg_temp.intentar(format('insert into k select %L, public.fn_expediente_equipo_anadir(%L, %s, p_descripcion => %L, p_cantidad => 2)', 'f2',
   '00000000-0000-0000-0000-000000100b83', pg_temp.xid('x4'), 'Bloque ficticio del técnico')),
   'ok', '69. el técnico añade equipos a su propio expediente');
@@ -312,6 +312,30 @@ select is(pg_temp.intentar(format('select public.fn_expediente_crear(%L, %s, %L,
   '76. otro técnico no reclama un trabajo ajeno ni añade equipos a un expediente que no abrió');
 reset role;
 
+-- Causa: el técnico la anota en lo suyo (abierto o en curso); la oficina en cualquiera vivo -------------------------------
+select pg_temp.como('00000000-0000-0000-0000-0000000100a3');
+set local role authenticated;
+select is(pg_temp.intentar(format('select public.fn_expediente_causa(%L, %s, %L, p_origen => %L)', '00000000-0000-0000-0000-000000100c01', pg_temp.xid('x4'), 'FABRICACION', 'MOVIL')),
+  'ok', '81. el técnico cambia la causa de su expediente');
+reset role;
+select is(((pg_temp.x('x4')).causa, (pg_temp.ev('00000000-0000-0000-0000-000000100c01')).datos ->> 'antes',
+           (pg_temp.ev('00000000-0000-0000-0000-000000100c01')).autor, (pg_temp.x('x4')).urgencia, (pg_temp.x('x4')).quien_paga),
+  ('FABRICACION'::text, 'DESGASTE'::text, '00000000-0000-0000-0000-0000000100a3'::uuid, 'NORMAL'::text, 'PENDIENTE_VALORAR'::text),
+  '82. queda la causa nueva, el evento guarda la anterior y no toca urgencia ni quién paga');
+select pg_temp.como('00000000-0000-0000-0000-0000000100a3');
+set local role authenticated;
+select is(pg_temp.intentar(format('select public.fn_expediente_causa(%L, %s, %L)', '00000000-0000-0000-0000-000000100c02', pg_temp.xid('x2'), 'DESGASTE'))
+       || '|' || pg_temp.intentar(format('select public.fn_expediente_causa(%L, %s, %L)', '00000000-0000-0000-0000-000000100c03', pg_temp.xid('x4'), 'NO_EXISTE')),
+  'El técnico solo anota la causa en un expediente que abrió él y que sigue abierto o en curso|new row for relation "expedientes_sat" violates check constraint "expedientes_sat_causa_check"',
+  '83. no en uno que abrió la oficina, ni una causa que no existe');
+select pg_temp.como('00000000-0000-0000-0000-0000000100a4');
+select is(pg_temp.intentar(format('select public.fn_expediente_causa(%L, %s, %L)', '00000000-0000-0000-0000-000000100c04', pg_temp.xid('x4'), 'DESGASTE')),
+  'El técnico solo anota la causa en un expediente que abrió él y que sigue abierto o en curso', '84. otro técnico tampoco en el del primero');
+select pg_temp.como('00000000-0000-0000-0000-0000000100a1');
+select is(pg_temp.intentar(format('select public.fn_expediente_causa(%L, %s, %L)', '00000000-0000-0000-0000-000000100c05', pg_temp.xid('x2'), 'INDETERMINADA')),
+  'ok', '85. la oficina anota la causa en cualquier expediente vivo');
+reset role;
+
 -- Anular: la oficina, con motivo ----------------------------------------------------------------------------------------
 select pg_temp.como('00000000-0000-0000-0000-0000000100a1');
 set local role authenticated;
@@ -326,6 +350,8 @@ select pg_temp.como('00000000-0000-0000-0000-0000000100a3');
 set local role authenticated;
 select matches(pg_temp.intentar(format('select public.fn_expediente_equipo_anadir(%L, %s, p_descripcion => %L)', '00000000-0000-0000-0000-000000100b95', pg_temp.xid('x4'), 'Bloque')),
   'no admite cambios', '80. el técnico ya no añade equipos a su expediente anulado');
+select matches(pg_temp.intentar(format('select public.fn_expediente_causa(%L, %s, %L)', '00000000-0000-0000-0000-000000100c06', pg_temp.xid('x4'), 'DESGASTE')),
+  'no admite cambios', '86. ni cambia la causa de un expediente anulado');
 reset role;
 
 select * from finish();

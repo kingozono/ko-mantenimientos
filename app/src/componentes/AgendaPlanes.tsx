@@ -10,7 +10,7 @@ import { fechaCorta } from '../lib/vencimientos'
 import { ClaveGuardado, esRechazoDefinitivo, textoError } from '../lib/escritura'
 import { esCambioAjeno } from '../lib/datosMaestros'
 import {
-  NOMBRES_MES, TEXTO_TIPO, construirAgenda, indicadores, leerDatosAgenda, moverVisita, pasaDelVencimiento, avisoPasaDelVencimiento, sugerencias, textoFueraDePlazo,
+  NOMBRES_MES, TEXTO_TIPO, construirAgenda, indicadores, leerDatosAgenda, moverVisita, pasaDelVencimiento, avisoPasaDelVencimiento, textoMoverFueraDelMargen, sugerencias, textoFueraDePlazo,
   textoImporte, visitasTrimestre, type DatosPlanAgenda, type FilaAgenda, type Sugerencia, type Visita,
 } from '../lib/agendaPlanes'
 
@@ -223,7 +223,7 @@ function MoverVisita({ cliente, visita, hoy, mover, alTerminar }: { cliente: Sup
       {fecha < hoy && <span className="error pequeno">No puede ser anterior a hoy.</span>}
       {tarde && valida && (
         <span className="error pequeno" role="alert">{visita.margen != null
-          ? `Fuera del margen (vence el ${fechaCorta(visita.vencimiento!)}, margen ± ${visita.margen} días): si el mantenimiento se hace ese día, el ciclo quedará por decidir.`
+          ? textoMoverFueraDelMargen(visita, fecha)
           : `Pasa del vencimiento (${fechaCorta(visita.vencimiento!)}): el plan quedará fuera de plazo.`}</span>
       )}
       <span className="botones">

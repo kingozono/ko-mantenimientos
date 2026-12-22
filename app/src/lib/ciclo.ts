@@ -80,8 +80,59 @@ export function diasEntre(a: string, b: string): number {
   return Math.round((Date.parse(`${b}T00:00:00Z`) - Date.parse(`${a}T00:00:00Z`)) / 86_400_000)
 }
 
-/** La fecha queda fuera del margen del vencimiento (antes o después). Sin margen conocido, no se puede decir: false. */
+/** La fecha queda fuera del margen del vencimiento (antes o después). Sin margen conocido, no se puede decir: false.
+ *  Ojo: fuera del margen NO quiere decir «quedará por decidir» (puede ser el mismo ciclo ya cubierto): ver `previsionCiclo`. */
 export function fueraDelMargen(vencimiento: string | null, margen: number | null | undefined, fecha: string): boolean {
   if (!vencimiento || margen == null) return false
   return Math.abs(diasEntre(vencimiento, fecha)) > margen
+}
+
+/**
+ * Qué hará la base de datos con un mantenimiento hecho en `fecha`, hasta donde la pantalla lo puede saber (P1 de la
+ * revisión de 8e0de71). La fuente oficial es `fn_vencimientos`; esto solo replica su regla con lo que trae la fila:
+ *   · CUBRE: dentro del margen del vencimiento pendiente (cuenta para él).
+ *   · MISMO: dentro del margen del último vencimiento ya cubierto (otra visita del mismo ciclo; no renueva ni pide
+ *     decisión). El último cubierto es base + (número − 1) × periodicidad, la misma suma que la base.
+ *   · POR_DECIDIR: seguro que queda por decidir. La base también mira la visita que cubrió el último ciclo, que la
+ *     pantalla no recibe; esa visita está a ± margen del último cubierto, así que solo es seguro a más de dos márgenes
+ *     de él, y solo con número ≥ 2 (con número 1 el margen con que se cubrió pudo ser el de otra periodicidad).
+ *   · PUEDE: puede quedar por decidir; lo confirmará el sistema al registrar la visita.
+ *   · SIN_DATOS: sin vencimiento o sin margen no se dice nada.
+ */
+export type PrevisionCiclo = 'SIN_DATOS' | 'CUBRE' | 'MISMO' | 'POR_DECIDIR' | 'PUEDE'
+
+export type DatosPrevisionCiclo = {
+  vencimiento: string | null
+  margen?: number | null
+  cicloBase?: string | null
+  cicloNumero?: number | null
+  /** Periodicidad con que calcula la base (`periodicidad_aplicada` de la fila), en meses. */
+  periodicidad?: number | null
+}
+
+/** Último vencimiento ya cubierto (base + (número − 1) × periodicidad); null si faltan datos. */
+export function ultimoCubierto(d: Pick<DatosPrevisionCiclo, 'cicloBase' | 'cicloNumero' | 'periodicidad'>): string | null {
+  if (!d.cicloBase || d.cicloNumero == null || d.cicloNumero < 1 || !d.periodicidad || d.periodicidad <= 0) return null
+  return sumarMeses(d.cicloBase, (d.cicloNumero - 1) * d.periodicidad)
+}
+
+export function previsionCiclo(d: DatosPrevisionCiclo, fecha: string): PrevisionCiclo {
+  if (!d.vencimiento || d.margen == null) return 'SIN_DATOS'
+  if (!fueraDelMargen(d.vencimiento, d.margen, fecha)) return 'CUBRE'
+  const cubierto = ultimoCubierto(d)
+  if (!cubierto) return 'PUEDE'
+  const distancia = Math.abs(diasEntre(cubierto, fecha))
+  if (distancia <= d.margen) return 'MISMO'
+  if (d.cicloNumero! >= 2 && distancia > 2 * d.margen) return 'POR_DECIDIR'
+  return 'PUEDE'
+}
+
+/** Suma meses a una fecha AAAA-MM-DD igual que Postgres (`date + make_interval(months => n)`): si el día no existe, el último del mes. */
+export function sumarMeses(fecha: string, n: number): string {
+  const [a, m, d] = fecha.split('-').map(Number)
+  const total = a * 12 + (m - 1) + n
+  const anio = Math.floor(total / 12)
+  const mes = total - anio * 12
+  const ultimo = new Date(Date.UTC(anio, mes + 1, 0)).getUTCDate()
+  return `${anio}-${String(mes + 1).padStart(2, '0')}-${String(Math.min(d, ultimo)).padStart(2, '0')}`
 }

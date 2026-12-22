@@ -10,7 +10,9 @@ import { Insignia } from '../componentes/ui/Piezas'
 import { TituloSeccion } from '../componentes/ui/Seccion'
 import { fechaHora, nombreEvento } from '../lib/ficha'
 import { accionesFicha, cargarFichaTrabajo, idDeRuta, lineasEquiposTrabajo, type FichaTrabajo as Ficha } from '../lib/fichaTrabajo'
-import { useSesion } from '../lib/sesion'
+import { esOficina, useSesion } from '../lib/sesion'
+import { AvisoUrgencia, EditarUrgencia, MarcaUrgencia } from '../componentes/Urgencia'
+import { urgenciaVigente, useUrgenciaDe } from '../lib/urgencia'
 import { TerminarTrabajo } from '../componentes/TerminarTrabajo'
 import { seTerminaAqui } from '../lib/terminarTrabajo'
 import { codigoTrabajo } from '../lib/trabajoCodigo'
@@ -30,6 +32,10 @@ export function FichaTrabajo({ cliente }: { cliente: SupabaseClient }) {
   const [carga, setCarga] = useState<Carga>({ tipo: 'cargando' })
   /** Se vuelve a leer tras terminar el trabajo. */
   const [vez, setVez] = useState(0)
+  // #540: urgencia del trabajo. Sin esta parte en la base de datos, no sale nada; si no se ha podido leer, se avisa.
+  const { marcas: urg, aviso: avisoUrg } = useUrgenciaDe(cliente, id === null ? [] : [id], vez)
+  const niveles = urg?.catalogo ?? null
+  const urgencia = id === null ? null : urg?.guardada(id) ?? null
   useEffect(() => {
     if (id === null) { setCarga({ tipo: 'no' }); return }
     let vivo = true
@@ -63,7 +69,13 @@ export function FichaTrabajo({ cliente }: { cliente: SupabaseClient }) {
         <Insignia tono="info">{nombreTipo(t.tipo, tipos)}</Insignia>
         <Insignia tono={est.tono}>{est.texto}</Insignia>
         {abierto && !t.tecnico && <Insignia tono="aviso">Sin técnico</Insignia>}
+        {abierto && urgencia && niveles && <MarcaUrgencia nivel={urgenciaVigente(urgencia, niveles)} catalogo={niveles} hasta={urgencia.urgencia_hasta} conNormal />}
       </div>
+      {abierto && <AvisoUrgencia aviso={avisoUrg} />}
+      {abierto && urgencia && niveles && sesion.tipo === 'dentro' && esOficina(sesion.perfil.rol) && (
+        <EditarUrgencia key={`${urgencia.urgencia}-${urgencia.urgencia_hasta}`} cliente={cliente} usuarioId={sesion.perfil.id} trabajoId={t.id} catalogo={niveles} actual={urgencia}
+          alGuardar={() => setVez((n) => n + 1)} />
+      )}
       {porEntrar > 0 && (
         <p className="ficha-trabajo-principal">
           <Link className="boton" to={`/trabajos/${t.id}/recogida`}>Han llegado: dar entrada en el taller ({porEntrar})</Link>

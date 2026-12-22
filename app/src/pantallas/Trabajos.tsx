@@ -14,6 +14,8 @@ import { Link, useSearchParams } from 'react-router-dom'
 import type { SupabaseClient } from '@supabase/supabase-js'
 import { TituloSeccion } from '../componentes/ui/Seccion'
 import { Taller } from './Taller'
+import { AvisoUrgencia, MarcaUrgencia, claseUrgencia } from '../componentes/Urgencia'
+import { compararUrgencia, useUrgenciaDe } from '../lib/urgencia'
 import { Insignia } from '../componentes/ui/Piezas'
 import { contarPorTipo, diasParado, filtrarTrabajos, leerTrabajosAbiertos, leerTrabajosCerrados, TOPE_CERRADOS, TOPE_CERRADOS_BUSCANDO, type TrabajoAbierto } from '../lib/paneles'
 import { antiguedad, avanceDe, codigoTrabajo, coincideBusqueda } from '../lib/trabajoCodigo'
@@ -216,12 +218,17 @@ export function Trabajos({ cliente }: { cliente: SupabaseClient }) {
   const cuenta = useMemo(() => (listaAbiertos ? contarPorTipo(listaAbiertos) : null), [listaAbiertos])
   const tarjetas = useMemo(() => tarjetasTipos(Array.isArray(catalogo) ? catalogo : null, cuenta, nombres), [catalogo, cuenta, nombres])
   // El texto se aplica aquí (código, plan, cliente, centro o técnico); el resto de filtros, los de siempre.
-  // Los abiertos, por lo que llevan parados (lo olvidado, arriba); los cerrados, como llegan (los últimos primero).
+  // #540: urgencia vigente de cada abierto (con la fecha pasada, Normal). Lo urgente, primero; a igual urgencia, por lo
+  // que llevan parados (lo olvidado, arriba). Los cerrados, como llegan (los últimos primero). Si la urgencia no se ha
+  // podido leer, se avisa encima de la lista.
+  const idsAbiertos = useMemo(() => (Array.isArray(abiertos) ? abiertos.map((t) => t.id) : []), [abiertos])
+  const { marcas: urg, aviso: avisoUrg } = useUrgenciaDe(cliente, idsAbiertos, abiertos)
+  const urgenciaDe = (t: TrabajoAbierto) => (urg ? urg.de(t.id) : null)
   const visibles = useMemo(() => {
     const l = filtrarTrabajos(lista, { ...filtro, texto: '', listos: filtro.listos && !verCerrados }).filter((t) => coincideBusqueda(t, filtro.texto))
-    return verCerrados ? l : [...l].sort((a, b) => (diasParado(b) ?? -1) - (diasParado(a) ?? -1))
+    return verCerrados ? l : [...l].sort((a, b) => compararUrgencia(urgenciaDe(a), urgenciaDe(b)) || (diasParado(b) ?? -1) - (diasParado(a) ?? -1))
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [lista, filtro.tipo, filtro.sinTecnico, filtro.texto, filtro.listos, verCerrados])
+  }, [lista, filtro.tipo, filtro.sinTecnico, filtro.texto, filtro.listos, verCerrados, urg])
   // El cierre se ofrece solo cuando la base de datos ya da el dato (#151).
   const hayCierre = lista.some((t) => t.se_puede_cerrar !== undefined)
   // La lista se ha leído entera hasta el tope: puede haber más cerrados antiguos que no están aquí.
@@ -264,7 +271,7 @@ export function Trabajos({ cliente }: { cliente: SupabaseClient }) {
           <button type="button" role="tab" aria-selected={verCerrados} onClick={() => verPestana('cerrados')}>Cerrados</button>
           <button type="button" role="tab" aria-selected={verTaller} onClick={() => verPestana('taller')}>Taller</button>
         </div>
-        {!verTaller && <span className="suave">{verCerrados ? 'Los últimos cerrados, los más recientes primero.' : 'Ordenado por tiempo parado: lo olvidado, arriba.'}</span>}
+        {!verTaller && <span className="suave">{verCerrados ? 'Los últimos cerrados, los más recientes primero.' : urg ? 'Lo urgente, primero; después, por tiempo parado: lo olvidado, arriba.' : 'Ordenado por tiempo parado: lo olvidado, arriba.'}</span>}
       </div>
 
       {verTaller ? <Taller cliente={cliente} /> : <>
@@ -290,6 +297,7 @@ export function Trabajos({ cliente }: { cliente: SupabaseClient }) {
             <p className="suave" aria-live="polite">{visibles.length === lista.length
               ? `${lista.length} ${queLista}`
               : `${visibles.length} de ${lista.length} ${queLista}`}{nombreElegido && ` · ${nombreElegido}`}</p>
+            {!verCerrados && <AvisoUrgencia aviso={avisoUrg} />}
             {topada && (
               <p className="aviso-linea" role="status">
                 Solo se han leído los {tope} cerrados más recientes{buscando ? '' : '; al buscar se leen más'}. Puede haber otros
@@ -306,11 +314,12 @@ export function Trabajos({ cliente }: { cliente: SupabaseClient }) {
                 <thead><tr><th>Trabajo</th><th>Cliente, centro y plan</th><th>Dónde están los equipos</th><th>Avance</th><th>Técnico</th><th>{verCerrados ? 'Cerrado' : 'Parado'}</th>{hayCierre && !verCerrados && <th><span className="solo-lector">Cerrar</span></th>}</tr></thead>
                 <tbody>
                   {visibles.map((t) => (
-                    <tr key={t.id}>
+                    <tr key={t.id} className={verCerrados ? undefined : claseUrgencia(urgenciaDe(t), urg?.catalogo ?? null).trim() || undefined}>
                       <td data-etiqueta="Trabajo"><div className="valor">
                         <Link className="trab-codigo mono" to={`/trabajos/${t.id}`} aria-label={`Abrir el trabajo ${codigoTrabajo(t.id)}`}>{codigoTrabajo(t.id)}</Link>
                         <div className="trab-etiquetas">
                           <Insignia tono={t.tipo === 'MANTENIMIENTO' ? 'info' : 'neutra'}>{nombreTipo(t.tipo, nombres)}</Insignia>
+                          {!verCerrados && <MarcaUrgencia nivel={urgenciaDe(t)} catalogo={urg?.catalogo ?? null} hasta={urg?.guardada(t.id)?.urgencia_hasta} />}
                         </div>
                         <div className="suave pequeno trab-donde-hace">{TEXTO_DONDE_SE_HACE[t.donde_se_hace]}</div>
                       </div></td>

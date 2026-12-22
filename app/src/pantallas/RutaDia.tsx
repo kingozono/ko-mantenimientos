@@ -1,5 +1,7 @@
 // Pantalla del técnico: ruta del día. Pensada para el móvil y una mano: tarjetas grandes, botones
 // de 48 px abajo de cada tarjeta y lo importante arriba (orden, acción, hora y cliente).
+import { AvisoUrgencia, MarcaUrgencia, claseUrgencia } from '../componentes/Urgencia'
+import { compararUrgencia, seDestaca, useUrgenciaDe, type MarcasUrgencia, type NivelUrgencia } from '../lib/urgencia'
 import { useActualizarEnCabecera } from '../componentes/ActualizarCabecera'
 import { ListosParaEntregar } from '../componentes/ListosParaEntregar'
 import { Fragment, useCallback, useEffect, useRef, useState } from 'react'
@@ -134,6 +136,14 @@ export function RutaDia({ cliente, usuarioId, tecnico = '', etiqueta = 'Tu ruta'
     return () => { vivo = false }
   }, [cliente, centrosRuta])
 
+  // #540: urgencia de los trabajos de la ruta. Necesita conexión: sin ella (también con la copia guardada) no se marca,
+  // pero se avisa de que no se ha podido comprobar. Sin esta parte en la base de datos, no se marca ni se avisa.
+  // P1 de Codex (51e5dec): se leen los trabajos que resuelve `trabajoDeParada` (también los del plan si la parada no lleva
+  // trabajo_id), los mismos que usan los botones de recogida, entrega y mantenimiento.
+  const { marcas: urg, aviso: avisoUrg } = useUrgenciaDe(cliente, estado.tipo === 'ok'
+    ? estado.ruta.paradas.flatMap(trabajosUrgenciaDeParada) : [],
+    estado.tipo === 'ok' ? estado.ruta : null)
+
   // Hoja de ruta en PDF (#48): con lo que hay en pantalla, también si es la copia sin conexión.
   const [hoja, setHoja] = useState<{ tipo: 'libre' } | { tipo: 'generando' } | { tipo: 'error'; mensaje: string }>({ tipo: 'libre' })
   const sacarHoja = async (ruta: Ruta, copia: boolean) => {
@@ -253,6 +263,7 @@ export function RutaDia({ cliente, usuarioId, tecnico = '', etiqueta = 'Tu ruta'
           Sin conexión: es la ruta guardada a las {new Date(ruta.leida_en).toLocaleTimeString('es-ES', { hour: '2-digit', minute: '2-digit' })}.
         </p>
       )}
+      <AvisoUrgencia aviso={avisoUrg} />
       {ruta.salidas.length === 0 ? (
         <p>No tienes salida para este día.</p>
       ) : (
@@ -288,7 +299,7 @@ export function RutaDia({ cliente, usuarioId, tecnico = '', etiqueta = 'Tu ruta'
                 <Fragment key={p.id}>
                 {aplazada && i === activas.length && <li className="paradas-separador" role="presentation">Aplazadas: hoy no se hacen</li>}
                 {esCancelada && i === activas.length + aplazadas.length && <li className="paradas-separador" role="presentation">Canceladas por la oficina: no se hacen</li>}
-                <li className={`parada${fuera ? ' aplazada' : ''}${p.id === siguienteId ? ' siguiente' : ''}${situacion.get(p.id) === 'HECHA' ? ' hecha' : ''}`} aria-label={esCancelada ? `Parada cancelada por la oficina: ${ACCION[p.accion]}${lugar ? ` · ${lugar}` : ''}` : aplazada ? `Parada aplazada: ${ACCION[p.accion]}${lugar ? ` · ${lugar}` : ''}` : `Parada ${i + 1}`}>
+                <li className={`parada${fuera ? ' aplazada' : ''}${p.id === siguienteId ? ' siguiente' : ''}${situacion.get(p.id) === 'HECHA' ? ' hecha' : ''}${!fuera && urg ? claseUrgencia(urgenciaDeParada(p, urg), urg.catalogo) : ''}`} aria-label={esCancelada ? `Parada cancelada por la oficina: ${ACCION[p.accion]}${lugar ? ` · ${lugar}` : ''}` : aplazada ? `Parada aplazada: ${ACCION[p.accion]}${lugar ? ` · ${lugar}` : ''}` : `Parada ${i + 1}`}>
                   <div className="parada-cabeza">
                     <span className="parada-num" aria-hidden="true">{fuera ? '–' : i + 1}</span>
                     <div className="parada-titulos">
@@ -307,9 +318,14 @@ export function RutaDia({ cliente, usuarioId, tecnico = '', etiqueta = 'Tu ruta'
                   {p.trabajo_id != null && (
                     <div className="parada-trabajo">
                       <span className="mono">{codigoTrabajo(p.trabajo_id)}</span>{p.trabajo_tipo ? ` · ${nombreTipo(p.trabajo_tipo)}` : ''}
+                      {urg && <> <MarcaUrgencia nivel={urgenciaDeParada(p, urg)} catalogo={urg.catalogo} /></>}
                       {/* Tipos nuevos que se cierran desde el móvil (INC, DIA, REM, FAB, ALQ, INT): nota y, en algunos, si quedó resuelto. */}
                       {!fuera && seCierraEnMovil(p.trabajo_tipo) && <> · <EnlaceTerminar usuarioId={usuarioId} trabajo={{ id: p.trabajo_id, tipo: p.trabajo_tipo ?? '', cliente: p.cliente, centro: p.centro }} /></>}
                     </div>
+                  )}
+                  {/* Sin trabajo enlazado: la urgencia del trabajo (o de alguno de los trabajos) abierto del plan. */}
+                  {p.trabajo_id == null && urg && seDestaca(urgenciaDeParada(p, urg), urg.catalogo) && (
+                    <div className="parada-trabajo"><MarcaUrgencia nivel={urgenciaDeParada(p, urg)} catalogo={urg.catalogo} /></div>
                   )}
                   <div className="parada-direccion">{p.direccion || 'Sin dirección: llama a la oficina'}</div>
                   <div className="suave pequeno">
@@ -383,6 +399,20 @@ export function RutaDia({ cliente, usuarioId, tecnico = '', etiqueta = 'Tu ruta'
       )}
     </section>
   )
+}
+
+/** #540 · Trabajos cuya urgencia cuenta para la parada: los que resuelve `trabajoDeParada` (el enlazado o, sin él, el único
+ *  abierto del plan; con varios, todos). Un enlazado que ya no está abierto se sigue consultando, como antes. */
+function trabajosUrgenciaDeParada(p: Pick<Parada, 'trabajo_id' | 'trabajos'>): number[] {
+  const r = trabajoDeParada(p)
+  if (r.tipo === 'uno') return [r.id]
+  if (r.tipo === 'varios') return r.trabajos.map((t) => t.id)
+  return p.trabajo_id != null ? [p.trabajo_id] : []
+}
+
+/** La urgencia que se marca en la parada: con varios trabajos posibles, la más alta (si alguno es urgente, la parada lo es). */
+function urgenciaDeParada(p: Pick<Parada, 'trabajo_id' | 'trabajos'>, urg: Pick<MarcasUrgencia, 'de'>): NivelUrgencia | null {
+  return trabajosUrgenciaDeParada(p).map((id) => urg.de(id)).sort(compararUrgencia)[0] ?? null
 }
 
 const TIPO_TRABAJO = (tipo: string) => nombreTipo(tipo).toLowerCase()

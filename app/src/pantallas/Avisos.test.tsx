@@ -506,6 +506,42 @@ describe('H5 · abrir trabajo desde el aviso con su tipo', LARGA, () => {
     expect(tablas.v_avisos.filter((x) => (x.id as number) >= 30)).toHaveLength(1)
   })
 
+  it('Codex P1 sobre c318abd: mientras se lee el trabajo creado, el formulario sigue bloqueado y otro clic no registra otro aviso', async () => {
+    const tablas = tablasAvisos()
+    const real = base(tablas)
+    let registrado = false
+    let abrir!: () => void
+    const puerta = new Promise<void>((r) => { abrir = r })
+    const { f } = montar('/avisos?nuevo=1', { tablas, rpc: async (fn, a) => {
+      const r = await real(fn, a)
+      if (fn === 'fn_aviso_registrar') registrado = true
+      return r
+    } })
+    const impl = f.from.getMockImplementation()!
+    f.from.mockImplementation((t: string) => {
+      const q = impl(t) as { then: (ok: unknown, mal?: unknown) => unknown }
+      if (t === 'v_avisos' && registrado) {
+        const then = q.then.bind(q)
+        q.then = ((ok: unknown, mal?: unknown) => puerta.then(() => then(ok, mal))) as typeof q.then
+      }
+      return q as never
+    })
+    const form = await elegir('9001-01', /^9001-01-01 · /)
+    await userEvent.selectOptions(within(form).getByLabelText(/^Tipo \(obligatorio\)/), 'INCIDENCIA')
+    await userEvent.click(within(form).getByRole('checkbox', { name: /Abrir un trabajo/ }))
+    await userEvent.type(within(form).getByLabelText(/Descripción/), 'Reclamación ficticia')
+    const boton = form.querySelector<HTMLButtonElement>('button[type="submit"]')!
+    await userEvent.click(boton)
+    await waitFor(() => expect(registrado).toBe(true), ESPERA)
+    expect(boton).toBeDisabled()                                   // leyendo el trabajo: sigue ocupado
+    await userEvent.click(boton)
+    expect(llamadas(f, 'fn_aviso_registrar')).toHaveLength(1)
+    abrir()
+    const estado = await screen.findByText(/Aviso registrado: Incidencia/, undefined, ESPERA)
+    expect(within(estado).getByRole('link', { name: 'T-00090' })).toBeInTheDocument()
+    expect(llamadas(f, 'fn_aviso_registrar')).toHaveLength(1)
+  })
+
   it('servidor sin la migración (PGRST202): lo dice, no deja el formulario bloqueado y sin abrir trabajo registra como siempre', async () => {
     const tablas = tablasAvisos()
     const real = base(tablas)

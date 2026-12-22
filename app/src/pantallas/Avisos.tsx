@@ -297,15 +297,16 @@ function NuevoAviso({ cliente, perfil, planInicial, alCancelar, alRegistrar }: {
     }
     setOcupado(true)
     const r = await registrar(cliente, perfil.id, k, a)
-    setOcupado(false)
     if (!r.error) {
-      clave.olvidar()
-      // H5: el aviso queda enlazado al trabajo que abrió (avisos.trabajo_id); se lee para enlazarlo como T-nnnnn.
+      // H5: el aviso queda enlazado al trabajo que abrió (avisos.trabajo_id); se lee para enlazarlo como T-nnnnn. Mientras se lee,
+      // el formulario sigue «ocupado» y la clave sigue guardada: otro clic en ese intervalo no puede registrar un segundo aviso.
       const avisoId = Number(r.data)
       const trabajoId = abreTrabajo(a) && Number.isInteger(avisoId) ? await trabajoDelAviso(cliente, avisoId) : null
+      clave.olvidar()
       alRegistrar(`Aviso registrado: ${TEXTO_TIPO[a.tipo]} · ${a.destino.plan_id ?? a.destino.texto}.`, trabajoId)
       return
     }
+    setOcupado(false)
     // Rechazo seguro propio del registro (servidor sin la función con tipo de trabajo, o un segundo mantenimiento abierto en el plan).
     const rechazo = rechazoRegistrar(r)
     if (rechazo) { clave.olvidar(); setSinConfirmar(false); setError(rechazo); return }

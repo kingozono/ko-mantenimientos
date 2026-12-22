@@ -53,7 +53,7 @@ function ListaPorAccion({ datos, accion }: { datos: SeguimientoLeido; accion: Ac
               <td>{textoConfirmacion(v.confirmacion)}</td>
               <td><strong>{textoEstadoVisita(v)}</strong>{v.registradaEn && <span className="suave"> · {horaEspana(v.registradaEn)}</span>}
                 {v.aplazadaAntes != null && <span className="suave"> · vuelta a citar</span>}</td>
-              <td>{!v.hecha && v.trabajoId != null && <Link to={`/trabajos/${v.trabajoId}/${t.ruta}`}>{t.registrar}</Link>}</td>
+              <td>{!v.hecha && v.trabajoId != null && <Link to={`/trabajos/${v.trabajoId}/${t.ruta}?parada=${v.id}`}>{t.registrar}</Link>}</td>
             </tr>
           ))}
         </tbody>

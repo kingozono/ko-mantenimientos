@@ -59,7 +59,7 @@ describe('Panel › entregas', () => {
     expect(filas).toHaveLength(2)   // la 1 (confirmada) y la 3 (pendiente); la 4 está aplazada y la 2 es una recogida
     expect(filas[0]).toHaveTextContent('Cita confirmada')
     expect(filas[0]).toHaveTextContent('Pendiente')
-    expect(within(filas[0]).getByRole('link', { name: 'Registrar entrega' })).toHaveAttribute('href', '/trabajos/81/entrega')
+    expect(within(filas[0]).getByRole('link', { name: 'Registrar entrega' })).toHaveAttribute('href', expect.stringMatching(/^\/trabajos\/81\/entrega\?parada=\d+$/))
     expect(filas[1]).toHaveTextContent('Pendiente de llamar')
     expect(screen.getByText(/2 previstas · 0 hechas · 1 con cita confirmada/)).toBeInTheDocument()
     expect(screen.getByRole('link', { name: 'Ver todo el seguimiento de hoy' })).toHaveAttribute('href', '/ruta?vista=seguimiento')

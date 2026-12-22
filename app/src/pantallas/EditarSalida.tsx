@@ -1,5 +1,6 @@
-// Oficina: preparar una salida (#26). Técnico por defecto, paradas añadidas desde los vencimientos o
-// desde los trabajos con equipos por entregar, orden manual con ↑ ↓, y confirmar.
+// Oficina: preparar una salida (#26). Técnico por defecto, paradas añadidas desde los vencimientos, desde los
+// trabajos con equipos por entregar, desde los pospuestos y desde los trabajos de mantenimiento abiertos (21/12);
+// orden manual con ↑ ↓ o arrastrando, y confirmar.
 // Confirmar solo cambia el estado de la salida: ningún trabajo queda «realizado».
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom'
@@ -7,10 +8,14 @@ import { haceDeTecnico, useSesion } from '../lib/sesion'
 import { leerPredeterminado } from '../lib/tecnicos'
 import type { SupabaseClient } from '@supabase/supabase-js'
 import {
-  accionPropuesta, cargarSalida, hoyEnEspana, cargarTecnicos, cerrarSalida, confirmarSalida, faltaEnParada, guardarSalida, leerTecnicosDeParadas, avisosTecnicoParada, type TecnicosDeParadas, leerParadasSinRegistrar, mover, tecnicoPorDefecto, motivoTecnicoPorDefecto, ultimoTecnico,
+  accionPropuesta, cargarSalida, hoyEnEspana, cargarTecnicos, cerrarSalida, confirmarSalida, faltaEnParada, guardarSalida, leerTecnicosDeParadas, avisosTecnicoParada, type TecnicosDeParadas, leerParadasSinRegistrar, mover, moverA, tecnicoPorDefecto, motivoTecnicoPorDefecto, ultimoTecnico,
   type Accion, type ParadaEdicion, type SalidaEdicion, type Tecnico,
 } from '../lib/salidas'
-import { cargarVencimientos, filtrar, ordenar, SIN_FILTROS, type Fila } from '../lib/vencimientos'
+import { cargarVencimientos, filtrar, ordenar, SIN_FILTROS, zonaNivel2, type Fila } from '../lib/vencimientos'
+import {
+  leerPospuestos, leerTrabajosAbiertos, leerTrabajosDePlanes, sinTrabajoAbierto, textoSinTrabajo, trabajoEnSalida,
+  type Pospuesto, type TrabajoAbierto, type TrabajoDePlan,
+} from '../lib/salidaCandidatos'
 import { TEXTO_ESTADO_SALIDA } from './Salidas'
 import { sumarDias, textoFechaSalida } from '../lib/fechas'
 import { TituloSeccion } from '../componentes/ui/Seccion'
@@ -26,6 +31,37 @@ const ACCIONES: { valor: Accion; texto: string }[] = [
 ]
 
 type Entrega = { trabajo_id: number; plan_id: string; pendientes_entrega: number }
+
+const TEXTO_ACCION = Object.fromEntries(ACCIONES.map((a) => [a.valor, a.texto])) as Record<Accion, string>
+
+/** Textos de ayuda de los botones (21/12, administración): se ven al pasar el ratón (title). */
+export const AYUDA = {
+  guardarBorrador: 'Guarda la salida como borrador; se puede seguir cambiando',
+  guardar: 'Guarda los cambios de la salida',
+  decidida: 'Guarda y confirma la salida para el técnico; los trabajos no cambian hasta que el técnico registra cada parada',
+  fin: 'Termina la salida: los equipos ya recogidos pasan al taller',
+  hoy: 'Pone la salida para hoy',
+  manana: 'Pone la salida para mañana',
+  ruta: 'Orden propuesto por Google, con tiempo y km',
+  rutaSinGuardar: 'La ruta usa las paradas guardadas: guarda antes los cambios',
+  pedidos: 'Prepara los pedidos de los planes de esta salida',
+  subir: 'Sube la parada un puesto',
+  bajar: 'Baja la parada un puesto',
+  arrastrar: 'Arrastra para cambiar el orden; con el teclado, flecha arriba o abajo',
+  quitar: 'Quita la parada (aún no está guardada)',
+  anadirPlan: 'Añade este plan como parada; la acción se propone según dónde se hace',
+  anadirEntrega: 'Añade una parada de entrega enlazada a este trabajo',
+  anadirAviso: 'Añade el plan del aviso como parada, con su acción y nota',
+  anadirPospuesto: 'Vuelve a poner esta parada pospuesta, con la misma acción y su trabajo si sigue abierto',
+  anadirTrabajo: 'Añade una parada enlazada a este trabajo, con la acción indicada',
+  yaEsta: 'Ya está en esta salida',
+  registrarRecogida: 'Registra la recogida de esta parada (como el técnico)',
+  registrarEntrega: 'Registra la entrega de esta parada (como el técnico)',
+  terminar: 'Termina la salida aunque queden paradas sin registrar',
+  volver: 'Vuelve a la salida sin terminarla',
+  decidirIgualmente: 'Confirma la salida aunque haya recogidas o entregas sin trabajo abierto',
+  volverDecidir: 'Vuelve a la salida sin confirmarla',
+} as const
 
 function manana(): string {
   const [a, m, d] = hoyEnEspana().split('-').map(Number)
@@ -76,6 +112,16 @@ export function EditarSalida({ cliente }: { cliente: SupabaseClient }) {
   const [avisos, setAvisos] = useState<Aviso[]>([])
   const avisoInicial = nueva ? Number(params.get('aviso')) || 0 : 0
   const avisoAnadido = useRef(false)
+  // 21/12: pospuestos y trabajos de mantenimiento abiertos. Son una ayuda: si no se pueden leer, sin bloque (null).
+  const [pospuestos, setPospuestos] = useState<Pospuesto[] | null>(null)
+  const [trabajosAbiertos, setTrabajosAbiertos] = useState<TrabajoAbierto[] | null>(null)
+  // 21/12: trabajos de los planes de las paradas, para avisar de una recogida o entrega sin trabajo abierto.
+  const [trabajosPlanes, setTrabajosPlanes] = useState<TrabajoDePlan[] | null>(null)
+  // Aviso antes de «Salida decidida» si quedan recogidas o entregas sin trabajo abierto (aviso, no bloqueo).
+  const [avisoDecidir, setAvisoDecidir] = useState<ParadaEdicion[] | null>(null)
+  // Arrastrar paradas: de dónde sale y sobre cuál está.
+  const arrastrada = useRef<number | null>(null)
+  const [destino, setDestino] = useState<number | null>(null)
 
   useEffect(() => {
     let vivo = true
@@ -102,6 +148,14 @@ export function EditarSalida({ cliente }: { cliente: SupabaseClient }) {
       // Los avisos son una ayuda: si no se pueden leer, la pantalla sigue sin ellos.
       leerAvisos(cliente, 'ABIERTO').then((a) => vivo && setAvisos(a.filter(visitaDeAviso))).catch(() => undefined)
     })().catch((e: Error) => vivo && setError(e.message))
+    return () => { vivo = false }
+  }, [cliente, nueva, salidaId])
+
+  useEffect(() => {
+    let vivo = true
+    const actual = nueva ? null : Number(salidaId)
+    leerPospuestos(cliente).then((x) => vivo && setPospuestos(x)).catch(() => vivo && setPospuestos(null))
+    leerTrabajosAbiertos(cliente, actual).then((x) => vivo && setTrabajosAbiertos(x)).catch(() => vivo && setTrabajosAbiertos(null))
     return () => { vivo = false }
   }, [cliente, nueva, salidaId])
 
@@ -146,10 +200,18 @@ export function EditarSalida({ cliente }: { cliente: SupabaseClient }) {
     return () => { vivo = false }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [cliente, clavesParadas])
+  const clavesPlanes = [...new Set(salida?.paradas.map((p) => p.plan_id) ?? [])].sort().join(',')
+  useEffect(() => {
+    let vivo = true
+    leerTrabajosDePlanes(cliente, clavesPlanes ? clavesPlanes.split(',') : [])
+      .then((t) => { if (vivo) setTrabajosPlanes(t) }).catch(() => { if (vivo) setTrabajosPlanes(null) })
+    return () => { vivo = false }
+  }, [cliente, clavesPlanes])
   const nombreTecnico = (id: string) => tecnicos.find((t) => t.id === id)?.nombre ?? 'otro técnico (no activo)'
 
   // Planes que ya tienen alguna parada (con o sin trabajo): para no duplicar un aviso sobre un plan ya presente.
   const planesEnSalida = useMemo(() => new Set(salida?.paradas.map((p) => p.plan_id)), [salida])
+  const porPlan = useMemo(() => new Map(candidatos.map((c) => [c.plan_id, c])), [candidatos])
   const enSalida = useMemo(() => new Set(salida?.paradas.map((p) => `${p.plan_id}|${p.trabajo_id ?? ''}`)), [salida])
   const zonasSalida = useMemo(() => {
     const zonaPorPlan = new Map(candidatos.map((c) => [c.plan_id, c.zona]))
@@ -183,12 +245,13 @@ export function EditarSalida({ cliente }: { cliente: SupabaseClient }) {
   const cambiarParada = (i: number, p: Partial<ParadaEdicion>) =>
     actualizar((s) => ({ ...s, paradas: s.paradas.map((x, j) => (j === i ? { ...x, ...p } : x)) }))
 
-  async function anadir(planId: string, etiqueta: string, trabajoId: number | null, deAviso?: { accion?: Accion; notas: string }) {
+  async function anadir(planId: string, etiqueta: string, trabajoId: number | null, deAviso?: { accion?: Accion; notas: string | null; origen?: number | null }) {
     // La parada entra YA en la lista (con la acción provisional) y después se ajusta su acción.
     const clave = crypto.randomUUID()
     const nuevaParada: ParadaEdicion = {
       clave, plan_id: planId, trabajo_id: trabajoId, accion: deAviso?.accion ?? accionPropuesta(undefined, trabajoId), cita_hora: null,
       notas: deAviso?.notas ?? null, accionManual: deAviso?.accion ? true : undefined, etiqueta,
+      ...(deAviso?.origen != null ? { parada_origen_id: deAviso.origen } : {}),
     }
     actualizar((s) => ({ ...s, paradas: [...s.paradas, nuevaParada] }))
     setAnadiendo((n) => n + 1)
@@ -224,7 +287,15 @@ export function EditarSalida({ cliente }: { cliente: SupabaseClient }) {
     }
   }
 
+  /** «Salida decidida»: si quedan recogidas o entregas sin trabajo abierto, primero se avisa (no se bloquea). */
+  function pedirDecidir() {
+    const sinTrabajo = salida!.paradas.filter((p) => sinTrabajoAbierto(p, trabajosPlanes))
+    if (sinTrabajo.length > 0) { setAvisoDecidir(sinTrabajo); return }
+    void confirmar()
+  }
+
   async function confirmar() {
+    setAvisoDecidir(null)
     const id = cambios || salida!.id === null ? await guardar() : salida!.id
     if (id === null) return
     setOcupado(true)
@@ -272,9 +343,27 @@ export function EditarSalida({ cliente }: { cliente: SupabaseClient }) {
   }
 
   const etiquetaPlan = (planId: string) => {
-    const c = candidatos.find((x) => x.plan_id === planId)
+    const c = porPlan.get(planId)
     return c ? [c.cliente, c.centro].filter(Boolean).join(' · ') : ''
   }
+  /** Centro, cliente, población y zona de una parada: de la agenda (vencimientos) o, si no está, de la parada guardada. */
+  const lugar = (p: ParadaEdicion) => {
+    const c = porPlan.get(p.plan_id)
+    const zona = c?.zona || zonaNivel2(p.zona ?? null)
+    return {
+      centro: c?.centro || p.centro || '', cliente: c?.cliente || p.cliente || '', poblacion: c?.poblacion || p.poblacion || '',
+      zona, zonaNombre: c && c.zona === zona ? c.zonaNombre : '',
+    }
+  }
+  const lugarPlan = (planId: string) => {
+    const c = porPlan.get(planId)
+    return c ? [c.poblacion, c.zona ? `zona ${c.zona}` : ''].filter(Boolean).join(' · ') : ''
+  }
+  const reordenar = (desde: number, hasta: number) => actualizar((s) => ({ ...s, paradas: moverA(s.paradas, desde, hasta) }))
+  const pospuestosVisibles = (pospuestos ?? []).filter((x) => !planesEnSalida.has(x.plan_id))
+  // Sin duplicar «Equipos por entregar»: un trabajo con equipos por entregar sale allí.
+  const conEntrega = new Set(entregas.map((e) => e.trabajo_id))
+  const trabajosVisibles = (trabajosAbiertos ?? []).filter((t) => !conEntrega.has(t.trabajo_id) && !trabajoEnSalida(t, salida.paradas))
 
   return (
     <section className="editar-salida">
@@ -291,9 +380,9 @@ export function EditarSalida({ cliente }: { cliente: SupabaseClient }) {
           <strong className="fecha-salida-texto" aria-live="polite">{textoFechaSalida(salida.fecha, hoyEnEspana())}</strong>
           {editable && (
             <span className="botones">
-              <button type="button" className="secundario" aria-pressed={salida.fecha === hoyEnEspana()}
+              <button type="button" className="secundario" aria-pressed={salida.fecha === hoyEnEspana()} title={AYUDA.hoy}
                       onClick={() => cambiar({ fecha: hoyEnEspana() })}>Hoy</button>
-              <button type="button" className="secundario" aria-pressed={salida.fecha === sumarDias(hoyEnEspana(), 1)}
+              <button type="button" className="secundario" aria-pressed={salida.fecha === sumarDias(hoyEnEspana(), 1)} title={AYUDA.manana}
                       onClick={() => cambiar({ fecha: sumarDias(hoyEnEspana(), 1) })}>Mañana</button>
             </span>
           )}
@@ -313,41 +402,65 @@ export function EditarSalida({ cliente }: { cliente: SupabaseClient }) {
         </label>
       </div>
 
+      {editable && salida.estado === 'PREPARADA' && (
+        <p className="orden-uso pequeno" aria-label="Orden de uso">
+          Orden de uso: <strong>Guardar borrador</strong> → <Link to="/llamadas" title="Llamar a los clientes para confirmar cada visita">Confirmar visitas</Link> (llamar
+          a los clientes) → <strong>Salida decidida</strong>.
+        </p>
+      )}
+
       <div className="titulo-con-accion">
         <h2>Paradas ({salida.paradas.length})</h2>
         {!nueva && salida.id != null && salida.paradas.some((p) => p.id !== undefined) && (
           <span className="botones">
-            <Link className="boton secundario" to={`/salidas/${salida.id}/ruta`}
-                  title={cambios ? 'La ruta usa las paradas guardadas: guarda antes los cambios' : 'Orden propuesto por Google, con tiempo y km'}>
+            <Link className="boton secundario" to={`/salidas/${salida.id}/ruta`} title={cambios ? AYUDA.rutaSinGuardar : AYUDA.ruta}>
               Ruta con Google
             </Link>
-            <Link className="boton secundario"
+            <Link className="boton secundario" title={AYUDA.pedidos}
                   to={`/pedidos/preparar?planes=${encodeURIComponent([...new Set(salida.paradas.map((p) => p.plan_id))].join(','))}`}>
               Preparar pedidos
             </Link>
           </span>
         )}
       </div>
+      {editable && salida.paradas.length > 1 && <p className="suave pequeno">Para cambiar el orden, arrastra la parada por ⠿ o usa ↑ ↓.</p>}
       {salida.paradas.length === 0 ? <p className="suave">Añade paradas desde la lista de abajo.</p> : (
         <ol className="paradas-edicion">
-          {salida.paradas.map((p, i) => (
-            <li key={p.id ?? p.clave ?? `nueva-${i}-${p.plan_id}`} aria-label={`Parada ${i + 1}`}>
+          {salida.paradas.map((p, i) => {
+            const l = lugar(p)
+            const sinTrabajo = salida.estado !== 'CERRADA' && sinTrabajoAbierto(p, trabajosPlanes)
+            return (
+            <li key={p.id ?? p.clave ?? `nueva-${i}-${p.plan_id}`} aria-label={`Parada ${i + 1}`}
+                className={destino === i ? 'destino-arrastre' : undefined}
+                onDragOver={editable ? (e) => { if (arrastrada.current === null) return; e.preventDefault(); if (destino !== i) setDestino(i) } : undefined}
+                onDragLeave={editable ? () => setDestino((d) => (d === i ? null : d)) : undefined}
+                onDrop={editable ? (e) => {
+                  e.preventDefault()
+                  const desde = arrastrada.current
+                  arrastrada.current = null; setDestino(null)
+                  if (desde !== null && desde !== i) reordenar(desde, i)
+                } : undefined}>
               <span className="parada-num" aria-hidden="true">{i + 1}</span>
               <div className="parada-datos">
                 <div>
-                  <strong className="mono">{p.plan_id}</strong> {p.etiqueta || etiquetaPlan(p.plan_id)}
+                  {l.centro
+                    ? <><strong className="parada-centro">{l.centro}</strong>{l.cliente && <span className="parada-cliente"> · {l.cliente}</span>}</>
+                    : <span>{p.etiqueta || etiquetaPlan(p.plan_id)}</span>}
+                  {' '}<span className="mono suave">{p.plan_id}</span>
                   {p.trabajo_id && <span className="suave"> · trabajo {p.trabajo_id}</span>}
                   {p.id !== undefined && <>{' '}<span className={`estado ${textoVisita(p.confirmacion).clase}`}>{textoVisita(p.confirmacion).texto}</span></>}
                   {(() => { const m = textoPedido(pedidos, p); return m && <>{' '}<span className={`estado ${m.clase}`}>{m.texto}</span></> })()}
                   {/* Administración registra también lo del técnico (como «Registrar …» en su ruta). */}
                   {campo && p.id !== undefined && p.trabajo_id != null && p.confirmacion !== 'APLAZADA' && (p.accion === 'RECOGIDA' || p.accion === 'ENTREGA') && (
-                    <>{' '}<Link className="enlace-registrar" to={`/trabajos/${p.trabajo_id}/${p.accion === 'RECOGIDA' ? 'recogida' : 'entrega'}`}>
+                    <>{' '}<Link className="enlace-registrar" to={`/trabajos/${p.trabajo_id}/${p.accion === 'RECOGIDA' ? 'recogida' : 'entrega'}`}
+                                 title={p.accion === 'RECOGIDA' ? AYUDA.registrarRecogida : AYUDA.registrarEntrega}>
                       {p.accion === 'RECOGIDA' ? 'Registrar recogida' : 'Registrar entrega'}
                     </Link></>
                   )}
                   {salida.estado !== 'CERRADA' && avisosTecnicoParada(p, salida.tecnico_id, tecnicosParadas, nombreTecnico).map((a) => (
                     <p key={a} className="aviso-tecnico pequeno" role="note">{a}. No se cambia nada: decide si mantener la salida así.</p>
                   ))}
+                  {sinTrabajo && <p className="aviso-sin-trabajo pequeno">{textoSinTrabajo(p.accion)}.</p>}
                 </div>
                 <div className="fila-campos">
                   <select aria-label="Acción" value={p.accion} disabled={!editable} onChange={(e) => cambiarParada(i, { accion: e.target.value as Accion, accionManual: true })}>
@@ -359,17 +472,38 @@ export function EditarSalida({ cliente }: { cliente: SupabaseClient }) {
                          onChange={(e) => cambiarParada(i, { notas: e.target.value })} />
                 </div>
               </div>
-              {editable && (
-                <div className="parada-mover">
-                  <button className="secundario" aria-label="Subir" disabled={i === 0} onClick={() => actualizar((s) => ({ ...s, paradas: mover(s.paradas, i, -1) }))}>↑</button>
-                  <button className="secundario" aria-label="Bajar" disabled={i === salida.paradas.length - 1} onClick={() => actualizar((s) => ({ ...s, paradas: mover(s.paradas, i, 1) }))}>↓</button>
-                  {p.id === undefined && (
-                    <button className="secundario" aria-label="Quitar" onClick={() => actualizar((s) => ({ ...s, paradas: s.paradas.filter((_, j) => j !== i) }))}>✕</button>
-                  )}
-                </div>
-              )}
+              <div className="parada-orden">
+                {(l.poblacion || l.zona) && (
+                  <div className="parada-lugar">
+                    {l.poblacion && <span className="parada-poblacion">{l.poblacion}</span>}
+                    {l.zona && <span className="parada-zona" title={l.zonaNombre || undefined}>Zona {l.zona}</span>}
+                  </div>
+                )}
+                {editable && (
+                  <div className="parada-mover">
+                    <button type="button" className="secundario asa-arrastre" draggable title={AYUDA.arrastrar}
+                            aria-label={`Mover parada ${i + 1}`}
+                            onDragStart={(e) => { arrastrada.current = i; e.dataTransfer?.setData('text/plain', String(i)); if (e.dataTransfer) e.dataTransfer.effectAllowed = 'move' }}
+                            onDragEnd={() => { arrastrada.current = null; setDestino(null) }}
+                            onKeyDown={(e) => {
+                              const paso = e.key === 'ArrowUp' ? -1 : e.key === 'ArrowDown' ? 1 : 0
+                              if (!paso || i + paso < 0 || i + paso >= salida.paradas.length) return
+                              e.preventDefault()
+                              reordenar(i, i + paso)
+                              // El foco sigue a la parada movida.
+                              requestAnimationFrame(() => document.querySelector<HTMLButtonElement>(`[aria-label="Mover parada ${i + 1 + paso}"]`)?.focus())
+                            }}>⠿</button>
+                    <button type="button" className="secundario" aria-label="Subir" title={AYUDA.subir} disabled={i === 0} onClick={() => actualizar((s) => ({ ...s, paradas: mover(s.paradas, i, -1) }))}>↑</button>
+                    <button type="button" className="secundario" aria-label="Bajar" title={AYUDA.bajar} disabled={i === salida.paradas.length - 1} onClick={() => actualizar((s) => ({ ...s, paradas: mover(s.paradas, i, 1) }))}>↓</button>
+                    {p.id === undefined && (
+                      <button type="button" className="secundario" aria-label="Quitar" title={AYUDA.quitar} onClick={() => actualizar((s) => ({ ...s, paradas: s.paradas.filter((_, j) => j !== i) }))}>✕</button>
+                    )}
+                  </div>
+                )}
+              </div>
             </li>
-          ))}
+            )
+          })}
         </ol>
       )}
 
@@ -383,20 +517,40 @@ export function EditarSalida({ cliente }: { cliente: SupabaseClient }) {
       )}
       {editable && (
         <div className="botones">
-          <button onClick={() => void guardar()} disabled={ocupado || !cambios || anadiendo > 0}>
-            {nueva || salida.estado === 'PREPARADA' ? 'Preparar salida' : 'Guardar'}
+          <button type="button" onClick={() => void guardar()} disabled={ocupado || !cambios || anadiendo > 0 || avisoDecidir !== null}
+                  title={nueva || salida.estado === 'PREPARADA' ? AYUDA.guardarBorrador : AYUDA.guardar}>
+            {nueva || salida.estado === 'PREPARADA' ? 'Guardar borrador' : 'Guardar'}
           </button>
           {salida.estado === 'PREPARADA' && (
-            <button className="secundario" onClick={() => void confirmar()}
-                    disabled={ocupado || anadiendo > 0 || salida.paradas.length === 0 || !salida.tecnico_id}>
+            <button type="button" className="secundario" onClick={pedirDecidir} title={AYUDA.decidida}
+                    disabled={ocupado || anadiendo > 0 || salida.paradas.length === 0 || !salida.tecnico_id || avisoDecidir !== null}>
               Salida decidida
             </button>
           )}
           {salida.estado === 'CONFIRMADA' && salida.id !== null && (
-            <button className="secundario" onClick={() => void pedirCierre()} disabled={ocupado || anadiendo > 0 || cambios || porConfirmar !== null}>
+            <button type="button" className="secundario" onClick={() => void pedirCierre()} title={AYUDA.fin}
+                    disabled={ocupado || anadiendo > 0 || cambios || porConfirmar !== null}>
               Fin de salida · los equipos recogidos entran al taller
             </button>
           )}
+        </div>
+      )}
+
+      {avisoDecidir && (
+        <div className="aviso-confirmar" role="alertdialog" aria-label="Confirmar salida decidida">
+          <p>
+            {avisoDecidir.length === 1 ? 'Hay 1 parada' : `Hay ${avisoDecidir.length} paradas`} de recogida o entrega sin trabajo abierto:
+            el técnico no podrá registrarlas. Puedes decidir la salida igualmente.
+          </p>
+          <ul>
+            {avisoDecidir.map((p) => (
+              <li key={p.id ?? p.clave ?? p.plan_id}><span className="mono">{p.plan_id}</span> {p.etiqueta || etiquetaPlan(p.plan_id)} · {TEXTO_ACCION[p.accion]}</li>
+            ))}
+          </ul>
+          <div className="botones">
+            <button type="button" onClick={() => void confirmar()} disabled={ocupado} title={AYUDA.decidirIgualmente}>Decidir igualmente</button>
+            <button type="button" className="secundario" onClick={() => setAvisoDecidir(null)} disabled={ocupado} title={AYUDA.volverDecidir}>Volver</button>
+          </div>
         </div>
       )}
 
@@ -415,8 +569,8 @@ export function EditarSalida({ cliente }: { cliente: SupabaseClient }) {
               </>
             )}
           <div className="botones">
-            <button onClick={() => void cerrar()} disabled={ocupado || cambios}>Terminar igualmente</button>
-            <button className="secundario" onClick={() => setPorConfirmar(null)} disabled={ocupado}>Volver</button>
+            <button type="button" onClick={() => void cerrar()} disabled={ocupado || cambios} title={AYUDA.terminar}>Terminar igualmente</button>
+            <button type="button" className="secundario" onClick={() => setPorConfirmar(null)} disabled={ocupado} title={AYUDA.volver}>Volver</button>
           </div>
         </div>
       )}
@@ -430,7 +584,8 @@ export function EditarSalida({ cliente }: { cliente: SupabaseClient }) {
                 {entregas.map((t) => (
                   <li key={t.trabajo_id} className="candidato">
                     <span><strong className="mono">{t.plan_id}</strong> {etiquetaPlan(t.plan_id)} · trabajo {t.trabajo_id} · {t.pendientes_entrega} por entregar</span>
-                    <button className="secundario" disabled={enSalida.has(`${t.plan_id}|${t.trabajo_id}`)}
+                    <button type="button" className="secundario" disabled={enSalida.has(`${t.plan_id}|${t.trabajo_id}`)}
+                            title={enSalida.has(`${t.plan_id}|${t.trabajo_id}`) ? AYUDA.yaEsta : AYUDA.anadirEntrega}
                             onClick={() => void anadir(t.plan_id, etiquetaPlan(t.plan_id), t.trabajo_id)}>
                       {enSalida.has(`${t.plan_id}|${t.trabajo_id}`) ? 'Ya está' : 'Añadir entrega'}
                     </button>
@@ -438,6 +593,47 @@ export function EditarSalida({ cliente }: { cliente: SupabaseClient }) {
                 ))}
               </ul>
             </>
+          )}
+          {pospuestosVisibles.length > 0 && (
+            <section aria-label="Pospuestos">
+              <h2>Pospuestos</h2>
+              <p className="suave pequeno">Paradas aplazadas en una salida anterior que aún no están en ninguna salida posterior.</p>
+              <ul className="historial">
+                {pospuestosVisibles.map((x) => (
+                  <li key={x.parada_id} className="candidato pospuesto">
+                    <span>
+                      <strong className="mono">{x.plan_id}</strong> {etiquetaPlan(x.plan_id)}
+                      <span className="suave"> · {TEXTO_ACCION[x.accion]}{x.trabajo_id != null ? ` · trabajo ${x.trabajo_id}` : ''} · aplazada en la salida {x.salida_id} ({x.fecha})
+                        {lugarPlan(x.plan_id) ? ` · ${lugarPlan(x.plan_id)}` : ''}</span>
+                    </span>
+                    <button type="button" className="secundario" title={AYUDA.anadirPospuesto}
+                            onClick={() => void anadir(x.plan_id, etiquetaPlan(x.plan_id), x.trabajo_id, { accion: x.accion, notas: x.notas, origen: x.origen })}>
+                      Añadir
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            </section>
+          )}
+          {trabajosVisibles.length > 0 && (
+            <section aria-label="Trabajos de mantenimiento abiertos">
+              <h2>Trabajos de mantenimiento abiertos</h2>
+              <p className="suave pequeno">Trabajos abiertos que no están en ninguna salida pendiente. Se añaden enlazados a su trabajo.</p>
+              <ul className="historial">
+                {trabajosVisibles.map((t) => (
+                  <li key={t.trabajo_id} className="candidato trabajo-abierto">
+                    <span>
+                      <strong className="mono">{t.plan_id}</strong> {etiquetaPlan(t.plan_id)}
+                      <span className="suave"> · trabajo {t.trabajo_id} · {t.motivo}{lugarPlan(t.plan_id) ? ` · ${lugarPlan(t.plan_id)}` : ''}</span>
+                    </span>
+                    <button type="button" className="secundario" title={AYUDA.anadirTrabajo}
+                            onClick={() => void anadir(t.plan_id, etiquetaPlan(t.plan_id), t.trabajo_id, { accion: t.accion, notas: null })}>
+                      Añadir · {TEXTO_ACCION[t.accion]}
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            </section>
           )}
           {avisos.length > 0 && (
             <>
@@ -451,7 +647,8 @@ export function EditarSalida({ cliente }: { cliente: SupabaseClient }) {
                       {[a.cliente, a.centro].filter(Boolean).join(' · ')}
                       {a.descripcion && <span className="suave"> · {a.descripcion.slice(0, 80)}</span>}
                     </span>
-                    <button className="secundario" disabled={!a.plan_id || planesEnSalida.has(a.plan_id)} onClick={() => anadirAviso(a)}>
+                    <button type="button" className="secundario" disabled={!a.plan_id || planesEnSalida.has(a.plan_id)} onClick={() => anadirAviso(a)}
+                            title={!a.plan_id ? 'El aviso no tiene plan: no se puede añadir' : planesEnSalida.has(a.plan_id) ? AYUDA.yaEsta : AYUDA.anadirAviso}>
                       {!a.plan_id ? 'Sin plan' : planesEnSalida.has(a.plan_id) ? 'Ya está' : 'Añadir'}
                     </button>
                   </li>
@@ -475,7 +672,8 @@ export function EditarSalida({ cliente }: { cliente: SupabaseClient }) {
                         <strong className="mono">{c.plan_id}</strong> {c.cliente}{c.centro ? ` · ${c.centro}` : ''}
                         <span className="suave"> · {c.estado}{c.poblacion ? ` · ${c.poblacion}` : ''}</span>
                       </span>
-                      <button className="secundario" disabled={enSalida.has(`${c.plan_id}|`)}
+                      <button type="button" className="secundario" disabled={enSalida.has(`${c.plan_id}|`)}
+                              title={enSalida.has(`${c.plan_id}|`) ? AYUDA.yaEsta : AYUDA.anadirPlan}
                               onClick={() => void anadir(c.plan_id, [c.cliente, c.centro].filter(Boolean).join(' · '), null)}>
                         {enSalida.has(`${c.plan_id}|`) ? 'Ya está' : 'Añadir'}
                       </button>

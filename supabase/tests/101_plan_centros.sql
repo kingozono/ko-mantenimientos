@@ -1,6 +1,8 @@
 -- Plan multicentro · fase 1 (propuesta del 22/12/2026): centros adicionales cubiertos por un plan. Tabla, coherencia
 -- (mismo cliente, distinto del principal), vista, permisos por rol, idempotencia, quitar con motivo y bloqueo por
--- equipos vigentes. Solo datos ficticios (cliente 9001 con «estaciones» ficticias; cliente 9002 para el cruce).
+-- equipos vigentes. Solo datos ficticios: cliente 9001 con «estaciones» ficticias. Para el cruce entre clientes hace falta
+-- un segundo cliente y solo se admite el código 9001: dentro de esta transacción (que acaba en ROLLBACK) se quita la
+-- unicidad del código y se crea otro cliente ficticio también con 9001.
 begin;
 create extension if not exists pgtap with schema extensions;
 select plan(38);
@@ -11,14 +13,16 @@ insert into public.usuarios (id, nombre, rol, activo) values
   ('00000000-0000-0000-0000-0000000101a1', 'Oficina ficticia', 'oficina', true),
   ('00000000-0000-0000-0000-0000000101a2', 'Administración ficticia', 'administracion', true),
   ('00000000-0000-0000-0000-0000000101a3', 'Técnico ficticio', 'tecnico', true);
-insert into public.clientes (codigo_erp, nombre) values ('9001', 'Cliente ficticio'), ('9002', 'Otro cliente ficticio');
--- Estaciones ficticias 60 (principal) a 64 del cliente 9001; la 64, de baja. Centro 60 del cliente 9002.
+alter table public.clientes drop constraint clientes_codigo_erp_key;
+insert into public.clientes (codigo_erp, nombre) values ('9001', 'Cliente ficticio'), ('9001', 'Otro cliente ficticio (cruce)');
+-- Estaciones ficticias 60 (principal) a 64 del cliente ficticio; la 64, de baja. Centro 60 del otro cliente ficticio (cruce).
 insert into public.centros (cliente_id, numero, nombre)
-  select id, n::text, 'Estación ficticia ' || n from public.clientes, generate_series(60, 64) n where codigo_erp = '9001';
+  select id, n::text, 'Estación ficticia ' || n from public.clientes, generate_series(60, 64) n where nombre = 'Cliente ficticio';
 update public.centros set activo = false where numero = '64';
-insert into public.centros (cliente_id, numero, nombre) select id, '60', 'Centro ajeno ficticio' from public.clientes where codigo_erp = '9002';
-create function pg_temp.c(n text, cli text default '9001') returns bigint language sql security definer as
-  $$ select t.id from public.centros t join public.clientes c on c.id = t.cliente_id where t.numero = n and c.codigo_erp = cli $$;
+insert into public.centros (cliente_id, numero, nombre) select id, '60', 'Centro ajeno ficticio' from public.clientes where nombre = 'Otro cliente ficticio (cruce)';
+create function pg_temp.c(n text, ajeno boolean default false) returns bigint language sql security definer as
+  $$ select t.id from public.centros t join public.clientes c on c.id = t.cliente_id
+      where t.numero = n and c.nombre = case when ajeno then 'Otro cliente ficticio (cruce)' else 'Cliente ficticio' end $$;
 insert into public.planes (id, centro_id, periodicidad_meses) values ('9001-60-01', pg_temp.c('60'), 12);
 insert into public.equipos (centro_id, modelo, numero_serie) values (pg_temp.c('62'), 'Modelo ficticio 101', 'MC-101-62');
 
@@ -75,7 +79,7 @@ select is(pg_temp.anadir('00000000-0000-0000-0000-000000101b03', pg_temp.c('61')
   '17. el mismo centro dos veces, no');
 select is(pg_temp.anadir('00000000-0000-0000-0000-000000101b04', pg_temp.c('60')), 'Ese centro ya es el principal del plan 9001-60-01',
   '18. el centro principal no se añade como adicional');
-select is(pg_temp.anadir('00000000-0000-0000-0000-000000101b05', pg_temp.c('60', '9002')),
+select is(pg_temp.anadir('00000000-0000-0000-0000-000000101b05', pg_temp.c('60', true)),
   'El centro no es del mismo cliente que el plan 9001-60-01', '19. un centro de otro cliente, no');
 select is(pg_temp.anadir('00000000-0000-0000-0000-000000101b06', pg_temp.c('64')), 'El centro está de baja', '20. un centro de baja, no');
 select is(pg_temp.anadir('00000000-0000-0000-0000-000000101b07', -1), 'El centro no existe', '21. un centro que no existe, no');

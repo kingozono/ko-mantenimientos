@@ -30,11 +30,16 @@
 .seg-aviso-general { margin-bottom: var(--esp-3); }
 .seg-posicion strong { font-weight: 700; }
 /* 22/12: tarjeta a todo el ancho y paradas en rejilla que baja de línea (sin desplazamiento horizontal). La línea que une
-   una parada con la anterior se recorta al empezar fila (overflow: hidden). */
+   una parada con la anterior se recorta al empezar fila (overflow: hidden).
+   22/12 (tarde): hasta 8 paradas por fila. Columna mínima de 9rem y, como mínimo, 1/8 del ancho (12.5 %, sin hueco entre
+   columnas; −0,1 px para que el redondeo no deje 7): nunca caben más de 8; en pantallas estrechas siguen bajando de línea. */
 .seg-recorrido {
-  display: grid; grid-template-columns: repeat(auto-fill, minmax(12rem, 1fr)); column-gap: 0; row-gap: 1.25rem;
-  overflow: hidden; padding-top: 0.25rem;
+  --seg-max-columnas: 8;
+  display: grid; grid-template-columns: repeat(auto-fill, minmax(max(9rem, calc(100% / var(--seg-max-columnas) - 0.1px)), 1fr));
+  column-gap: 0; row-gap: 1.25rem; overflow: hidden; padding-top: 0.25rem;
 }
+/* La pantalla de seguimiento usa todo el ancho del contenido en PC (sin el tope general de 1280 px), solo aquí. */
+.contenido:has(.seg-rejilla), .marco > .contenido:has(.seg-rejilla) { max-width: none; }
 .seg-paso { position: relative; min-width: 0; display: flex; flex-direction: column; gap: 0.5rem; padding-right: 1rem; }
 /* Alineación: el nombre ocupa siempre 2 líneas (recortado), la acción 1 línea y el estado justo debajo. */
 .seg-paso .seg-visita-texto { gap: 0.35rem; }

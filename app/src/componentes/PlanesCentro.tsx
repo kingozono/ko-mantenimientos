@@ -57,7 +57,7 @@ function PlanCentro({ fila: f, detalle }: { fila: Fila; detalle: DetallePlanes |
       <div className="plan-centro">
         <div className="plan-centro-cabeza">
           <Link className="plan-centro-num" to={`/datos/planes/${encodeURIComponent(id)}`}>{id}</Link>
-          <Insignia tono={f.modalidad_sat ? 'marca' : 'neutra'}>{textoModalidadSat(f.modalidad_sat)}</Insignia>
+          <Insignia tono={f.modalidad_sat ? 'info' : 'neutra'}>{textoModalidadSat(f.modalidad_sat)}</Insignia>
           {f.activo === false && <Insignia tono="neutra">De baja</Insignia>}
           {situacion && situacion !== 'ACTIVO' && <Insignia tono="aviso">{situacion}</Insignia>}
         </div>

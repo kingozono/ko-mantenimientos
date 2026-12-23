@@ -9,6 +9,7 @@ import {
 import { TituloSeccion } from '../componentes/ui/Seccion'
 import { AgendaPlanes } from '../componentes/AgendaPlanes'
 import { hoyEnEspana } from '../lib/fechas'
+import { nombreProvincia } from '../lib/provinciasEspana'
 import { Insignia } from '../componentes/ui/Piezas'
 import { usePc } from '../lib/pantalla'
 import { leerEnMarchaConAviso, textoEnMarcha, type EnMarcha } from '../lib/enMarcha'
@@ -41,6 +42,7 @@ export function Vencimientos({ cliente, perfil }: { cliente: SupabaseClient; per
     reclama: params.get('reclama') === '1',
     sat: params.get('sat') ?? '',
     dias: diasDeParam(params.get('dias')),
+    cp: listaDeParam(params.get('cp')),
   }
   // El orden va también en la dirección (?orden=vencimiento|zona); sin él, por prioridad (#159).
   const orden = ordenDeParam(params.get('orden'))
@@ -95,9 +97,9 @@ export function Vencimientos({ cliente, perfil }: { cliente: SupabaseClient; per
   const visibles = useMemo(
     () => ordenar(filtrar(filas, filtros), orden).filter((x) => !ocultarEnMarcha || !enMarcha.has(x.plan_id)),
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [filas, orden, params.get('estado'), params.get('prioridad'), params.get('zona'), filtros.texto, filtros.reclama, filtros.sat, filtros.dias, ocultarEnMarcha, enMarcha],
+    [filas, orden, params.get('estado'), params.get('prioridad'), params.get('zona'), filtros.texto, filtros.reclama, filtros.sat, filtros.dias, params.get('cp'), ocultarEnMarcha, enMarcha],
   )
-  const hayFiltros = filtros.estado.length + filtros.prioridad.length + filtros.zona.length > 0 || filtros.texto !== '' || !!filtros.reclama || !!filtros.sat || filtros.dias != null || ocultarEnMarcha
+  const hayFiltros = filtros.estado.length + filtros.prioridad.length + filtros.zona.length > 0 || filtros.texto !== '' || !!filtros.reclama || !!filtros.sat || filtros.dias != null || (filtros.cp?.length ?? 0) > 0 || ocultarEnMarcha
   // Maqueta: «27 visitas de la zona Norte en 2027». Solo si hay UNA zona elegida en el filtro (con su nombre).
   const ambitoZona = useMemo(() => {
     if (filtros.zona.length !== 1) return undefined
@@ -221,6 +223,12 @@ export function Vencimientos({ cliente, perfil }: { cliente: SupabaseClient; per
           <p className="filtro-activo" role="status">
             Solo los que vencen de hoy a {filtros.dias} {filtros.dias === 1 ? 'día' : 'días'} (sin los vencidos).
             <button type="button" className="secundario" onClick={() => poner('dias', '')}>Quitar este filtro</button>
+          </p>
+        )}
+        {(filtros.cp?.length ?? 0) > 0 && (
+          <p className="filtro-activo" role="status">
+            Solo los centros con código postal de {filtros.cp!.map(nombreProvincia).join(', ')} (desde el Mapa de Planes SAT).
+            <button type="button" className="secundario" onClick={() => poner('cp', '')}>Quitar este filtro</button>
           </p>
         )}
         {hayFiltros && (

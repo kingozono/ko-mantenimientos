@@ -17,6 +17,8 @@ describe('titularVencimiento', () => {
   it('«AL DÍA · vence 01/03/2027»', () => expect(titularVencimiento(v({}), 'ACTIVO')).toBe('AL DÍA · vence 01/03/2027'))
   it('sin fecha: el estado', () => expect(titularVencimiento(v({ estado: 'FALTA FECHA', vencimiento: null }), 'ACTIVO')).toBe('FALTA FECHA'))
   it('de baja: «— · BAJA»', () => expect(titularVencimiento(v({ estado: '—' }), 'BAJA')).toBe('— · BAJA'))
+  it('ciclo anclado: vencido con visita «VENCIDO · visita 20/01 · vence…»', () =>
+    expect(titularVencimiento(v({ estado: 'VENCIDO' }), 'ACTIVO', '2027-01-20')).toBe('VENCIDO · visita 20/01 · vence 01/03/2027'))
 })
 
 describe('situacionFisica', () => {

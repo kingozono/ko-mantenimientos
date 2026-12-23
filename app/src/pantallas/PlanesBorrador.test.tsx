@@ -200,6 +200,8 @@ describe('Revisar y autorizar', () => {
     expect(screen.getByRole('region', { name: 'Historial' })).toHaveTextContent('Lote viejo')
     await u.click(screen.getByRole('button', { name: 'Proponer por zonas' }))
     const p = screen.getByRole('region', { name: 'Propuesta por zonas' })
+    expect(within(p).getByLabelText('Máximo por día')).toHaveValue(8)
+    expect(within(p).getByRole('checkbox', { name: 'No tocar los que ya tienen fecha puesta' })).toBeChecked()
     expect(within(p).getByRole('list', { name: 'Días propuestos' })).toHaveTextContent('miércoles 20/01/2027 · zona 48.02')
     await u.click(within(p).getByRole('button', { name: 'Añadir 2 al borrador' }))
     await waitFor(() => expect(llamadas(f, 'fn_planes_borrador_anadir')).toHaveLength(1))

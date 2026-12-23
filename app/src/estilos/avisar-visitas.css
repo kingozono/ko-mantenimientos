@@ -1,7 +1,7 @@
 /* «Avisar y confirmar visitas» y el botón «Avisar» de la salida, su ruta y la ficha del trabajo (23/12/2026).
    Prefijo av-. Lleva sus propios colores (los de ficha-v2.css) porque también se usa fuera de .fv. */
 .av, .av-pantalla, .av-tarjeta {
-  --av-tinta: #0a1440; --av-texto: #28304d; --av-suave: #5a6180; --av-linea: #e4e7f0; --av-borde: #7d86a5; --av-azul: #1d4ed8;
+  --av-tinta: var(--fv-tinta); --av-texto: #28304d; --av-suave: #5a6180; --av-linea: #e4e7f0; --av-borde: var(--fv-campo); --av-azul: #1d4ed8;
   --av-ambar: #8a4300; --av-ambar-fondo: #fff0de; --av-rojo: #a8162b; --av-rojo-fondo: #fde8ea; --av-verde: #14653a; --av-verde-fondo: #e2f5e9; --av-gris: #f5f7fc;
 }
 .av-pantalla { display: flex; flex-direction: column; gap: 1.125rem; min-width: 0; }
@@ -69,7 +69,7 @@
   display: inline-flex; align-items: center; justify-content: center; gap: 0.5rem; min-height: 44px; padding: 0.375rem 1.125rem; border-radius: 999px;
   font-size: 0.9375rem; font-weight: 600; line-height: 1.25; text-align: center; text-decoration: none; background: var(--av-tinta); border: 1px solid var(--av-tinta); color: #fff;
 }
-.av button:hover, .av .boton:hover { background: #1c2a66; border-color: #1c2a66; }
+.av button:hover, .av .boton:hover { background: var(--fv-tinta-viva); border-color: var(--fv-tinta-viva); }
 .av button.secundario, .av .boton.secundario { background: #fff; color: var(--av-tinta); border-color: var(--av-tinta); }
 .av button.secundario:hover, .av .boton.secundario:hover { background: #f1f4fb; border-color: var(--av-tinta); }
 .av button.secundario[aria-expanded='true'], .av button.secundario[aria-expanded='true']:hover { background: var(--av-tinta); color: #fff; }

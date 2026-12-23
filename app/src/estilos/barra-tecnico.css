@@ -1,27 +1,29 @@
-/* Barra inferior del técnico en el móvil: Ruta · Trabajos · Más (decisión del 20/12/2026, maquetas MovilTrabajos y MovilMas).
-   Tres botones que reparten el ancho: ya no hace falta desplazar la fila de lado. La opción activa, en azul pálido redondeado.
-   Solo con `.con-barra` (técnico fuera del PC); el resto de la barra (fija abajo, alto medido) sigue en estilos.css. Se carga solo. */
+/* Barra inferior del técnico en el móvil: Ruta · Trabajos · Equipos · Más (decisiones del 20 y 21/12/2026). Estilo de la maqueta
+   V1.2 validada el 23/12/2026 (1A): cuatro botones iguales en rejilla, icono encima del texto, 56 px de alto; la opción activa en
+   azul sobre azul pálido, con esquinas de 12 px. Solo con `.con-barra` (técnico fuera del PC); el resto de la barra (fija abajo,
+   alto medido) sigue en estilos.css. Rutas, orden y textos: los del registro (app/src/rutas/registro.ts). Se carga solo. */
 @media (max-width: 720px) {
   .marco.con-barra .cabecera nav {
-    overflow-x: hidden; padding: 6px 8px calc(10px + env(safe-area-inset-bottom)); gap: 4px; background: var(--color-superficie);
+    display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr);
+    overflow-x: hidden; padding: 7px 7px max(8px, env(safe-area-inset-bottom)); gap: 4px; background: var(--color-superficie);
   }
-  .marco.con-barra .cabecera nav .menu-item { flex: 1 1 0; min-width: 0; }
+  .marco.con-barra .cabecera nav .menu-item { min-width: 0; }
   .marco.con-barra .cabecera nav a {
-    width: 100%; min-width: 0; height: auto; min-height: var(--toque-grande); padding: 4px 6px; gap: 3px;
-    border-top: 0; border-radius: 12px; font-size: 0.8rem; font-weight: var(--peso-medio); color: var(--color-suave);
+    width: 100%; min-width: 0; height: auto; min-height: 56px; padding: 4px 4px; gap: 4px;
+    border-top: 0; border-radius: 12px; font-size: 0.75rem; font-weight: var(--peso-titulo); color: var(--color-suave);
+    overflow: hidden; text-overflow: ellipsis;
   }
   .marco.con-barra .cabecera nav a.active {
-    border-top: 0; border-radius: 12px; background: var(--color-accion-palido); color: var(--color-accion-oscuro); font-weight: var(--peso-titulo);
+    border-top: 0; border-radius: 12px; background: var(--color-accion-palido); color: var(--color-accion-oscuro); font-weight: 700;
   }
   .marco.con-barra .cabecera nav .icono { width: 22px; height: 22px; }
 }
-/* 21/12 (encargo 3A): iconos propios de la barra (chincheta, portapapeles, cubos, rayas) y «Actualizar» redondo arriba a la derecha
-   de la cabecera (sustituye al «Cerrar sesión» de la cabecera, que pasa a «Más»). */
+/* 21/12 (encargo 3A): iconos propios de la barra (chincheta, portapapeles, cubos, rayas) y «Actualizar» arriba a la derecha
+   de la cabecera (sustituye al «Cerrar sesión» de la cabecera, que pasa a «Más»). V1.2 (1A): botón cuadrado de 44 px como en la maqueta. */
 .marco.con-barra .actualizar-cabecera {
-  position: relative; width: 40px; height: 40px; min-height: 0; padding: 0; border-radius: 999px; display: inline-grid; place-items: center;
-  background: var(--color-superficie); color: var(--color-accion-oscuro); border: 1px solid var(--color-boton-secundario-borde);
+  position: relative; width: 44px; height: 44px; min-height: 0; padding: 0; border-radius: 10px; display: inline-grid; place-items: center;
+  background: var(--color-superficie); color: var(--color-accion); border: 1px solid var(--color-borde);
 }
-.marco.con-barra .actualizar-cabecera::after { content: ''; position: absolute; inset: -4px; }
 .marco.con-barra .actualizar-cabecera:hover:not(:disabled) { background: var(--color-accion-palido); }
 .marco.con-barra .actualizar-cabecera:disabled { opacity: 0.55; }
 .marco.con-barra .actualizar-cabecera:focus-visible { outline: 3px solid var(--color-accion); outline-offset: 2px; }

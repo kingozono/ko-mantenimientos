@@ -23,15 +23,12 @@
 .nuevo-movil button.nm-tipo:hover { background: var(--color-fondo); border-color: var(--color-borde-fuerte); }
 .nuevo-movil button.nm-tipo[aria-pressed='true'] { background: var(--color-accion-palido); border-color: var(--color-accion); box-shadow: inset 0 0 0 1px var(--color-accion); }
 .nuevo-movil button.nm-destacado { flex-direction: column; align-items: flex-start; justify-content: flex-start; gap: 6px; min-height: 104px; padding: 14px; }
-.nuevo-movil button.nm-otro { min-height: 64px; padding: 10px 14px; }
 .nm-icono {
   flex: none; width: 40px; height: 40px; border-radius: 12px; background: var(--color-accion-palido); color: var(--color-accion-oscuro);
   display: flex; align-items: center; justify-content: center;
 }
 .nm-tipo strong { color: var(--color-tinta); font-weight: var(--peso-titulo); }
-.nm-texto { display: flex; flex-direction: column; min-width: 0; }
 .nm-nota { font-size: 0.8125rem; color: var(--color-suave); line-height: 1.35; }
-.nm-otros { display: flex; flex-direction: column; gap: 8px; }
 .nm-pie { display: flex; flex-direction: column; gap: 8px; padding-top: 4px; }
 .nm-elegido { margin: 0; }
 .nuevo-movil .nm-crear { width: 100%; min-height: var(--toque-grande); }

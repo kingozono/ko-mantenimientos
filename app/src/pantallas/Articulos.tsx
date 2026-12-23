@@ -4,14 +4,14 @@
 import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react'
 import type { SupabaseClient } from '@supabase/supabase-js'
 import type { Perfil } from '../lib/sesion'
-import { TituloSeccion } from '../componentes/ui/Seccion'
 import { Insignia } from '../componentes/ui/Piezas'
 import { ClaveGuardado, esRechazoDefinitivo, textoError } from '../lib/escritura'
 import {
   CAMPOS_IMPORTACION, aCentimos, aPorcentaje, convertirFilas, euros, guardarArticulo, importarArticulos, leerArticulos,
   leerTabla, reconocerColumnas, type Articulo, type Correspondencia,
 } from '../lib/articulos'
-import { Pestanas } from './Datos'
+import { CabeceraDatos } from '../componentes/datos/CabeceraDatos'
+import { FichaV2 } from '../componentes/ficha/PiezasFicha'
 
 const MAX_LISTA = 150
 
@@ -37,10 +37,10 @@ export function Articulos({ cliente, perfil }: { cliente: SupabaseClient; perfil
   const hecho = (texto: string) => { setAviso(texto); setModo('lista'); setEditar(null); leer() }
 
   return (
-    <section className="datos articulos">
-      <TituloSeccion etiqueta="Datos maestros" titulo="Artículos"
+    <FichaV2>
+      <CabeceraDatos activa="articulos" titulo="Artículos"
         sub="Productos y servicios de Líder. Se importan de Líder; lo nuevo se puede dar de alta aquí hasta que esté en Líder." />
-      <Pestanas activa="articulos" />
+      <section className="articulos">
       {aviso && <p className="ok" role="status">{aviso}</p>}
 
       {lista === undefined ? <p className="suave">Cargando…</p>
@@ -90,7 +90,8 @@ export function Articulos({ cliente, perfil }: { cliente: SupabaseClient; perfil
             )}
           </>
         )}
-    </section>
+      </section>
+    </FichaV2>
   )
 }
 

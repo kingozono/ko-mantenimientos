@@ -5,6 +5,7 @@ import { useRef, useState, type FormEvent } from 'react'
 import type { SupabaseClient } from '@supabase/supabase-js'
 import { anularTrabajo, MINIMO_MOTIVO, motivoValido, NO_SE_PUEDE, QUE_SE_HACE } from '../lib/anularTrabajo'
 import { ClaveGuardado, esRechazoDefinitivo, textoError } from '../lib/escritura'
+import { BotonPeligro } from './ui/BotonPeligro'
 import { codigoTrabajo } from '../lib/trabajoCodigo'
 
 type Paso = 'cerrado' | 'motivo' | 'confirmar'
@@ -48,7 +49,7 @@ export function AnularTrabajo({ cliente, usuarioId, trabajoId, disponible, alAnu
   const cancelar = () => { setPaso('cerrado'); setError(null) }
 
   if (paso === 'cerrado') {
-    return <button type="button" className="secundario peligro" onClick={() => setPaso('motivo')}>Anular trabajo</button>
+    return <BotonPeligro onClick={() => setPaso('motivo')}>Anular trabajo</BotonPeligro>
   }
   if (paso === 'motivo') {
     return (
@@ -73,7 +74,7 @@ export function AnularTrabajo({ cliente, usuarioId, trabajoId, disponible, alAnu
       <ul className="pequeno">{QUE_SE_HACE.map((l) => <li key={l}>{l}</li>)}</ul>
       {error && <p className="error pequeno" role="alert">{error}</p>}
       <span className="botones">
-        <button type="submit" className="peligro" disabled={ocupado}>{ocupado ? 'Anulando…' : 'Sí, anular el trabajo'}</button>
+        <BotonPeligro confirma type="submit" disabled={ocupado}>{ocupado ? 'Anulando…' : 'Sí, anular el trabajo'}</BotonPeligro>
         <button type="button" className="secundario" disabled={ocupado} onClick={() => { setPaso('motivo'); setError(null) }}>Volver</button>
       </span>
     </form>

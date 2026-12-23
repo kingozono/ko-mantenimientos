@@ -95,6 +95,11 @@ describe('Enlaces al cliente y al centro (21/12)', () => {
     montar('/datos?tabla=centros', d as unknown as Record<string, Record<string, unknown>[]>)
     const fila = (await screen.findByRole('link', { name: '9001-02 · Centro ficticio 02' })).closest('li') as HTMLElement
     expect(within(fila).getByRole('link', { name: 'Cliente ficticio 9001' })).toHaveAttribute('href', '/datos/clientes/1')
-    expect(fila).toHaveTextContent('Cliente ficticio 9001 · Municipio ficticio · De baja por su cliente')
+    expect(fila).toHaveTextContent('Cliente ficticio 9001 · Municipio ficticio')
+    expect(within(fila).getByText('De baja por su cliente')).toBeInTheDocument()
+    // En la lista de siempre, el mismo texto de siempre.
+    await userEvent.click(screen.getByRole('button', { name: 'Lista' }))
+    expect(screen.getByRole('link', { name: '9001-02 · Centro ficticio 02' }).closest('li')).toHaveTextContent('Cliente ficticio 9001 · Municipio ficticio · De baja por su cliente')
+    localStorage.clear()
   })
 })

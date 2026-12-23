@@ -1,0 +1,10 @@
+/* Anular y dar de baja, en rojo (administración, 23/12 18:29). ÚNICO sitio con su aspecto; se usa con <BotonPeligro>.
+   `:root` delante: manda sobre los botones de cada pantalla y del diseño nuevo (.fv).
+   Contraste: rojo sobre blanco y blanco sobre rojo, 7,3:1; al pasar el ratón, 6,4:1 y 9,9:1. */
+:root button.secundario.peligro:not(:disabled) { background: #fff; border-color: var(--color-marca-oscuro); color: var(--color-marca-oscuro); }
+:root button.secundario.peligro:not(:disabled):hover { background: var(--color-marca-palido); border-color: var(--color-marca-oscuro); }
+:root button.peligro.peligro:not(.secundario):not(:disabled) { background: var(--color-marca-oscuro); border-color: var(--color-marca-oscuro); color: #fff; }
+:root button.peligro.peligro:not(.secundario):not(:disabled):hover { background: #85082a; border-color: #85082a; }
+:root button.peligro.peligro:not(.secundario):disabled { background: var(--color-marca-oscuro); border-color: var(--color-marca-oscuro); color: #fff; opacity: 0.55; }
+/* Ficha del trabajo: «Anular» es un botón aparte, separado de las demás acciones. */
+.zona-anular { margin-top: 0.75rem; padding-top: 1.25rem; border-top: 1px solid var(--color-borde); }

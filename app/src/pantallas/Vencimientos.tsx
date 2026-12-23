@@ -9,6 +9,9 @@ import {
 import { TituloSeccion } from '../componentes/ui/Seccion'
 import { TEXTO_SIN_CICLO, textoEstado } from '../lib/ciclo'
 import { AgendaPlanes } from '../componentes/AgendaPlanes'
+import { AvisoAnadido, useBorradores } from '../componentes/borradores/AlBorrador'
+import { BorradoresFechas } from '../componentes/borradores/BorradoresFechas'
+import { DialogoVarios } from '../componentes/borradores/DialogoVarios'
 import { hoyEnEspana } from '../lib/fechas'
 import { nombreProvincia } from '../lib/provinciasEspana'
 import { Insignia } from '../componentes/ui/Piezas'
@@ -32,6 +35,9 @@ export function Vencimientos({ cliente, perfil }: { cliente: SupabaseClient; per
   const [errorRefresco, setErrorRefresco] = useState<string | null>(null)
   // Planes elegidos para preparar sus pedidos (#118); se mantienen al cambiar los filtros.
   const [elegidos, setElegidos] = useState<ReadonlySet<string>>(new Set())
+  // 23/12: borradores de cambios de fecha (administración y oficina; sin la migración no se ofrecen).
+  const borradores = useBorradores(cliente, perfil)
+  const [variosAbierto, setVariosAbierto] = useState(false)
   // Los filtros van en la dirección (?estado=…&prioridad=…): se pueden guardar y compartir.
   const [params, setParams] = useSearchParams()
   // Estado, prioridad y zona admiten varios valores: ?prioridad=P1,P2&zona=20.01,20.02
@@ -141,6 +147,18 @@ export function Vencimientos({ cliente, perfil }: { cliente: SupabaseClient; per
     return vista === 'lista' && p.toString() === consulta
   }
 
+  if (params.get('vista') === 'borradores') {
+    if (carga.tipo === 'cargando') return <p className="suave">Cargando…</p>
+    const id = Number(params.get('borrador'))
+    return (
+      <>
+        {carga.tipo === 'error' && <p className="error" role="alert">No se han podido leer los planes: {carga.mensaje}</p>}
+        <BorradoresFechas borradores={borradores} id={Number.isInteger(id) && id > 0 ? id : null} filas={filas} hoy={hoy}
+          enMarcha={new Set(enMarcha.keys())} alMover={() => setRefresco((n) => n + 1)} />
+      </>
+    )
+  }
+
   return (
     <section className="vencimientos agenda-pc">
       {/* Maqueta «Agenda» del 20/12: sección, título y lema; a la derecha, la vista (Lista · Meses · Trimestres). */}
@@ -153,7 +171,10 @@ export function Vencimientos({ cliente, perfil }: { cliente: SupabaseClient; per
               <button key={v} type="button" aria-pressed={vista === v} onClick={() => ponerVarios({ vista: v === 'lista' ? '' : v, periodo: '' })}>{t}</button>
             ))}
           </div>
-          <button className="secundario" onClick={() => setIntento((n) => n + 1)} disabled={carga.tipo === 'cargando'}>
+          {borradores?.disponible && (
+            <Link className="boton secundario" to="/vencimientos?vista=borradores">Borradores{borradores.abiertos.length > 0 ? ` (${borradores.abiertos.length})` : ''}</Link>
+          )}
+          <button className="secundario" onClick={() => { setIntento((n) => n + 1); borradores?.recargar() }} disabled={carga.tipo === 'cargando'}>
             Actualizar
           </button>
         </div>
@@ -183,7 +204,13 @@ export function Vencimientos({ cliente, perfil }: { cliente: SupabaseClient; per
           ))}
         </ul>
       )}
-      <BotonPrepararPedidos planes={[...elegidos]} alLimpiar={() => setElegidos(new Set())} />
+      <AvisoAnadido borradores={borradores} />
+      <BotonPrepararPedidos planes={[...elegidos]} alLimpiar={() => setElegidos(new Set())}
+        otras={borradores?.disponible ? <button type="button" onClick={() => setVariosAbierto(true)}>Cambiar fecha… ({elegidos.size})</button> : undefined} />
+      {variosAbierto && borradores?.disponible && elegidos.size > 0 && (
+        <DialogoVarios borradores={borradores} filas={filas.filter((f) => elegidos.has(f.plan_id))} hoy={hoy}
+          alCerrar={() => setVariosAbierto(false)} alTerminar={() => { setVariosAbierto(false); setElegidos(new Set()) }} />
+      )}
 
       <form className="filtros" role="search" onSubmit={(e) => e.preventDefault()}>
         <SelectorMultiple etiqueta="Estado" unidad="estados" valores={filtros.estado} cambiar={(v) => ponerLista('estado', v)}
@@ -287,7 +314,7 @@ export function Vencimientos({ cliente, perfil }: { cliente: SupabaseClient; per
       {carga.tipo === 'lista' && vista !== 'lista' && (
         <>
           <AgendaPlanes cuentaPlanes={`${visibles.length === filas.length ? `${filas.length} planes` : `${visibles.length} de ${filas.length} planes`} en la agenda`}
-            cliente={cliente} filas={visibles} anio={anio} hoy={hoy} vista={vista} periodo={periodo} ambito={ambitoZona}
+            cliente={cliente} filas={visibles} anio={anio} hoy={hoy} vista={vista} periodo={periodo} ambito={ambitoZona} borradores={borradores}
             alElegir={(p) => ponerVarios({ periodo: p == null ? '' : String(p) })}
             mover={perfil?.rol === 'administracion' ? { usuarioId: perfil.id, alMover: () => setRefresco((n) => n + 1) } : undefined} />
         </>

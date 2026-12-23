@@ -54,6 +54,8 @@ insert into internas values ('fn_equipo_baja_bloqueos'), ('fn_equipo_baja_limpia
 -- Parada resuelta sola (22/12): la función común y sus disparadores (no se ejecutan a mano).
 insert into internas values ('fn_paradas_resolver'), ('fn_parada_resuelta_fija'), ('fn_trabajos_resolver_paradas'),
   ('fn_trabajo_equipos_resolver_paradas'), ('fn_paradas_resolver_al_enlazar');
+-- Borrador de fechas de los planes (23/12): quién puede (la usan todas sus funciones) y el bloqueo de un borrador abierto.
+insert into internas values ('fn_planes_borrador_quien'), ('fn_planes_borrador_abierto');
 
 select is(
   (select count(*)::int

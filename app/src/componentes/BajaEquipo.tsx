@@ -7,6 +7,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { Link } from 'react-router-dom'
 import type { SupabaseClient } from '@supabase/supabase-js'
+import { BotonPeligro } from './ui/BotonPeligro'
 import { Insignia } from './ui/Piezas'
 import { ClaveGuardado, esRechazoDefinitivo, textoError } from '../lib/escritura'
 import { codigoTrabajo } from '../lib/trabajoCodigo'
@@ -138,9 +139,9 @@ export function FormularioBaja({ cliente, usuarioId, equipoId, motivos, completa
       {error && <p className="error" role="alert">{error}</p>}
       <div className="baja-equipo-botones">
         {!bloqueado && lista && (
-          <button type="button" className="peligro" disabled={ocupado || !elegido || faltaNota} onClick={() => void confirmar()}>
+          <BotonPeligro confirma disabled={ocupado || !elegido || faltaNota} onClick={() => void confirmar()}>
             {ocupado ? 'Guardando…' : completar ? 'Guardar el motivo' : 'Confirmar la baja'}
-          </button>
+          </BotonPeligro>
         )}
         <button type="button" className="secundario" disabled={ocupado} onClick={alCancelar}>{bloqueado ? 'Cerrar' : 'Cancelar'}</button>
       </div>

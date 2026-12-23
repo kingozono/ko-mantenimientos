@@ -686,6 +686,9 @@ describe('Datos maestros', () => {
       expect(screen.queryByText(/dejan? de salir en Vencimientos/)).toBeNull()
       await userEvent.click(within(form).getByLabelText('Activo'))
       expect(await within(form).findByText(/su plan deja de salir en Vencimientos/)).toBeInTheDocument()
+      // 23/12: guardar una baja, en rojo.
+      expect(within(form).getByRole('button', { name: 'Guardar cambios' })).toHaveClass('peligro')
+      expect(within(form).getByRole('button', { name: 'Deshacer' })).not.toHaveClass('peligro')
       await userEvent.click(within(form).getByLabelText('Activo'))
       expect(within(form).queryByText(/de salir en Vencimientos/)).toBeNull()
     })

@@ -5,6 +5,7 @@ import { Link, Navigate, useLocation, useNavigate, useParams, useSearchParams } 
 import type { SupabaseClient } from '@supabase/supabase-js'
 import type { Perfil } from '../lib/sesion'
 import { TituloSeccion } from '../componentes/ui/Seccion'
+import { claseConfirmaPeligro } from '../componentes/ui/BotonPeligro'
 import { Insignia } from '../componentes/ui/Piezas'
 import { CampoDato } from '../componentes/CampoDato'
 import { NotasCentroBloque } from '../componentes/NotasCentro'
@@ -141,7 +142,9 @@ function Ficha({ cliente, perfil, tabla, registro }: { cliente: SupabaseClient; 
             ))}
             {bajaNueva && <p className="aviso-linea" role="status">{bajaNueva}</p>}
             <div className="botones">
-              <button type="submit" disabled={ocupado}>{ocupado ? 'Guardando…' : 'Guardar cambios'}</button>
+              {/* 23/12: si lo que se guarda es una baja (se ha quitado «Activo»), el botón va en rojo. */}
+              <button type="submit" className={original.activo !== false && textos.activo === 'no' ? claseConfirmaPeligro : undefined}
+                disabled={ocupado}>{ocupado ? 'Guardando…' : 'Guardar cambios'}</button>
               <button type="button" className="secundario" disabled={ocupado}
                 onClick={edicion.deshacer}>Deshacer</button>
             </div>

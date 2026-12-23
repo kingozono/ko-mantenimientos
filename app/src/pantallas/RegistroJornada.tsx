@@ -4,6 +4,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { SupabaseClient } from '@supabase/supabase-js'
 import type { Perfil } from '../lib/sesion'
 import { TituloSeccion } from '../componentes/ui/Seccion'
+import { claseConfirmaPeligro } from '../componentes/ui/BotonPeligro'
 import { Insignia } from '../componentes/ui/Piezas'
 import { ClaveGuardado, esRechazoDefinitivo, textoError } from '../lib/escritura'
 import { nombrePapel, type UsuarioLista } from './Usuarios'
@@ -173,7 +174,8 @@ function CorreccionPendiente({ c, original, nombre, ocupado, decidir }: {
       <p className="suave pequeno">Motivo: {c.motivo}</p>
       {!rechazando ? (
         <div className="acciones">
-          <button type="button" className="boton pequeno" disabled={ocupado || sinOriginal} onClick={() => void decidir(true, null)}>Aprobar</button>
+          {/* 23/12: aprobar una petición de anular ES anular el fichaje: en rojo. */}
+          <button type="button" className={`boton pequeno${c.accion === 'ANULAR' ? ` ${claseConfirmaPeligro}` : ''}`} disabled={ocupado || sinOriginal} onClick={() => void decidir(true, null)}>Aprobar</button>
           <button type="button" className="boton secundario pequeno" disabled={ocupado} onClick={() => setRechazando(true)}>Rechazar</button>
         </div>
       ) : (

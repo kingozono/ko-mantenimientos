@@ -17,6 +17,7 @@
 import { useEffect, useId, useRef, useState, type ReactNode } from 'react'
 import { Link, useParams } from 'react-router-dom'
 import type { SupabaseClient } from '@supabase/supabase-js'
+import { BotonPeligro } from '../componentes/ui/BotonPeligro'
 import { Insignia } from '../componentes/ui/Piezas'
 import { FotosEquipo } from '../componentes/FotosEquipo'
 import { hoyEnEspana } from '../lib/fechas'
@@ -275,7 +276,7 @@ export function FichaEquipo({ cliente, perfil }: { cliente: SupabaseClient; perf
             </button>
           )}
           {puedeBaja && baja?.baja.activo && !formBaja && (
-            <button type="button" className="peligro" onClick={() => { setFormBaja(true); setAvisoBaja(null) }}>Dar de baja</button>
+            <BotonPeligro onClick={() => { setFormBaja(true); setAvisoBaja(null) }}>Dar de baja</BotonPeligro>
           )}
         </div>
       </header>

@@ -5,6 +5,8 @@
 import type { SupabaseClient } from '@supabase/supabase-js'
 import { hoyEnEspana } from './fechas'
 import type { FilaEquipo } from './paneles'
+import { DEF, mostrar } from './datosMaestros'
+import { leerConfiguraciones, textoConfiguracion, type Configuracion } from './configuracion'
 
 const PAGINA = 1000
 
@@ -145,6 +147,20 @@ const TITULOS: Record<string, { titulo: string; tono: ToneEvento }> = {
   // Baja de equipos con motivo (21/12/2026).
   equipo_baja: { titulo: 'Dado de baja', tono: 'aviso' },
   equipo_alta_de_nuevo: { titulo: 'Vuelve a estar de alta', tono: 'info' },
+  // Ficha única (23/12/2026): las altas y cambios de datos hechos desde la app (lo que contaba el historial de Datos).
+  dato_crear: { titulo: 'Alta del equipo', tono: 'neutra' },
+  dato_editar: { titulo: 'Datos cambiados', tono: 'neutra' },
+}
+
+/** «Modelo: A → B · Nº de serie: C» con las etiquetas y formatos de Datos; en un alta, solo el valor puesto. */
+export function textoCamposDato(datos: Record<string, unknown> | null, alta: boolean): string {
+  const campos = datos?.campos
+  if (!campos || typeof campos !== 'object') return ''
+  return Object.entries(campos as Record<string, { antes?: unknown; despues?: unknown } | null>).map(([nombre, v]) => {
+    const campo = DEF.equipos.campos.find((c) => c.nombre === nombre)
+    const etiqueta = campo?.etiqueta ?? nombre
+    return alta ? `${etiqueta}: ${mostrar(campo, v?.despues ?? null)}` : `${etiqueta}: ${mostrar(campo, v?.antes ?? null)} → ${mostrar(campo, v?.despues ?? null)}`
+  }).join(' · ')
 }
 const textoSituacion: Record<string, string> = {
   EN_CLIENTE: 'en el cliente', RECOGIDO: 'recogido', EN_TALLER: 'en el taller', PARCIAL: 'a medias', TERMINADO: 'terminado', ENTREGADO: 'entregado',
@@ -198,6 +214,10 @@ export async function leerFichaEquipo(cliente: SupabaseClient, equipoId: number,
     leer('las sustituciones (sale)', () => base().eq('tipo', 'trabajo_equipo_intercambiar').eq('datos->>retirado_equipo_id', id).order('id')),
     leer('las sustituciones (avería)', () => base().eq('tipo', 'trabajo_equipo_sustituir').eq('datos->>equipo_averiado_id', id).order('id')),
   ])
+  // Ficha única (23/12/2026): la configuración de referencia y los cambios observados también van en el historial (antes, en
+  // un historial aparte dentro de «Configuración»). Si no se puede leer, se dice.
+  const configuraciones = await leerConfiguraciones(cliente, equipoId)
+    .catch((e: Error) => { avisos.push(`la configuración (${e.message})`); return [] as Configuracion[] })
   const porId = new Map<number, Evento>()
   for (const e of lotes.flat()) porId.set(e.id, e)
   const filaPorId = new Map(vigentes.map((f) => [f.id, f]))
@@ -281,10 +301,26 @@ export async function leerFichaEquipo(cliente: SupabaseClient, equipoId: number,
       if (r) { titulo = 'Retirado y dado de baja'; if (typeof r.motivo_nombre === 'string') partes.push(r.motivo_nombre) }
     }
     if (e.tipo === 'trabajo_identificar' && typeof e.datos?.numero_serie === 'string' && e.datos.numero_serie) partes.push(`nº ${e.datos.numero_serie}`)
+    if (e.tipo === 'dato_crear' || e.tipo === 'dato_editar') {
+      if (e.tipo === 'dato_crear') partes.push('Dado de alta en la app')
+      const c = textoCamposDato(e.datos, e.tipo === 'dato_crear')
+      partes.push(c || 'Sin cambios en los valores')
+    }
     return { clave: `e${e.id}`, cuando, titulo, detalle: partes.join(' · '), trabajo_id: t, trabajo_texto: trabajoTexto, autor: e.autor ? nombres.get(e.autor) ?? null : null, tono: conocido?.tono ?? 'neutra' }
   })
-  // El alta del equipo (no es un evento: es el propio registro).
-  if (q.creado_en) {
+  // Configuración: la referencia (oficina) y los cambios observados en una intervención (con su trabajo).
+  for (const c of configuraciones) {
+    if (!c.creado_en) continue                     // la base siempre la pone; sin ella no hay dónde colocarla
+    const fila = c.trabajo_equipo_id != null ? filaPorId.get(c.trabajo_equipo_id) : undefined
+    const t = fila?.trabajo_id ?? null
+    lineas.push({ clave: `c${c.id}`, cuando: c.creado_en, tono: 'neutra', autor: null,
+      titulo: c.trabajo_equipo_id == null ? 'Configuración de referencia' : 'Cambio de configuración observado',
+      detalle: textoConfiguracion(c) || 'Sin valores', trabajo_id: t,
+      trabajo_texto: t != null ? `Trabajo T-${String(t).padStart(5, '0')}${tipoDe.has(t) ? ` · ${nombreTipo(tipoDe.get(t) ?? null)}` : ''}` : '' })
+  }
+  // El alta del equipo (no es un evento: es el propio registro). Si se dio de alta desde la app, ya está su evento
+  // («Alta del equipo», con quién y qué datos): no se repite.
+  if (q.creado_en && !eventos.some((e) => e.tipo === 'dato_crear')) {
     lineas.push({ clave: 'alta', cuando: q.creado_en, titulo: 'Alta del equipo', trabajo_id: null, trabajo_texto: '', autor: null, tono: 'neutra',
       detalle: q.alta_desde === 'MIGRACION' ? 'Importado del histórico' : q.alta_desde === 'MOVIL' ? 'Dado de alta desde el móvil' : 'Dado de alta en la oficina' })
   }

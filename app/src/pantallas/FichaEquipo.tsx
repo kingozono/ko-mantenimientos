@@ -3,8 +3,12 @@
 // administración (componentes/BajaEquipo). Sin esa migración en la base, no sale.
 // Dónde está ahora, de quién es, cuántos mantenimientos y reparaciones lleva, cuánto tiempo ha estado fuera del cliente,
 // a quién sustituyó y quién le sustituyó, y la línea de tiempo de sus eventos. Lo que la base no da, se dice; no se inventa.
+// Ficha única (23/12/2026): es la única ficha del equipo. «Editar datos» abre «Datos y configuración» (componentes/DatosEquipo,
+// con la lógica de Datos → Equipos); las fotos y el historial salen una sola vez, con todo lo del equipo (eventos de sus
+// trabajos, altas y cambios de datos, configuración y baja). El técnico la ve en el móvil sin editar, sin baja y sin los
+// enlaces a pantallas de la oficina. /datos/equipos/:id redirige aquí.
 // Repositorio público: sin datos reales.
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { Link, useParams } from 'react-router-dom'
 import type { SupabaseClient } from '@supabase/supabase-js'
 import { Insignia } from '../componentes/ui/Piezas'
@@ -14,7 +18,8 @@ import { fechaCorta, TEXTO_SIN_PLAN } from '../lib/vencimientos'
 import { nombreTipo, useCatalogoTipos } from '../lib/tiposTrabajo'
 import { codigoTrabajo } from '../lib/trabajoCodigo'
 import { desdeCuando, textoDonde } from '../lib/paneles'
-import { useSesion } from '../lib/sesion'
+import { esOficina, type Perfil } from '../lib/sesion'
+import { DatosEquipo } from '../componentes/DatosEquipo'
 import { EstadoDeBaja, FormularioBaja, useBajaEquipo } from '../componentes/BajaEquipo'
 import { leerFichaEquipo, type EventoFicha, type FichaEquipo as Ficha, type Sustitucion } from '../lib/fichaEquipo'
 
@@ -45,7 +50,7 @@ function LineaSustitucion({ s, hacia }: { s: Sustitucion; hacia: 'le' | 'a' }) {
   )
 }
 
-function Evento({ e }: { e: EventoFicha }) {
+function Evento({ e, enlaces }: { e: EventoFicha; enlaces: boolean }) {
   const hora = horaDe(e.cuando)
   return (
     <li className="ficha-equipo-evento">
@@ -55,7 +60,8 @@ function Evento({ e }: { e: EventoFicha }) {
         <strong>{e.titulo}</strong>
         <span className="suave pequeno">
           {[
-            e.trabajo_id != null ? <Link key="t" to={`/trabajos/${e.trabajo_id}`}>{e.trabajo_texto || codigoTrabajo(e.trabajo_id)}</Link> : null,
+            e.trabajo_id != null ? (enlaces ? <Link key="t" to={`/trabajos/${e.trabajo_id}`}>{e.trabajo_texto || codigoTrabajo(e.trabajo_id)}</Link>
+              : <span key="t">{e.trabajo_texto || codigoTrabajo(e.trabajo_id)}</span>) : null,
             e.detalle || null,
             e.autor ? `anotado por ${e.autor}` : 'sin autor registrado',
           ].filter((x) => x != null).map((x, i) => <span key={i}>{i > 0 ? ' · ' : ''}{x}</span>)}
@@ -65,17 +71,22 @@ function Evento({ e }: { e: EventoFicha }) {
   )
 }
 
-export function FichaEquipo({ cliente }: { cliente: SupabaseClient }) {
+export function FichaEquipo({ cliente, perfil }: { cliente: SupabaseClient; perfil: Perfil }) {
   const { equipoId } = useParams()
   const id = Number(equipoId)
   const catalogo = useCatalogoTipos(cliente)
   const [ficha, setFicha] = useState<Ficha | null | { error: string } | 'cargando'>('cargando')
   const [todos, setTodos] = useState(false)
   const [intento, setIntento] = useState(0)
-  const { estado: sesion } = useSesion()
-  const perfil = sesion.tipo === 'dentro' ? sesion.perfil : null
-  const admin = perfil?.rol === 'administracion'
-  const puedeBaja = admin || perfil?.rol === 'oficina'
+  const admin = perfil.rol === 'administracion'
+  const oficina = esOficina(perfil.rol)
+  const puedeBaja = oficina
+  // «Editar datos» (administración) o «Ver datos» (oficina): abre «Datos y configuración». Plegado por defecto.
+  const [datosAbiertos, setDatosAbiertos] = useState(false)
+  // Tras guardar datos o una referencia, la ficha se relee sin pasar por «Cargando…» (no se cierra lo abierto).
+  const [refresco, setRefresco] = useState(0)
+  const silencioso = useRef(false)
+  const releer = () => { silencioso.current = true; setRefresco((n) => n + 1) }
   const { estado: baja, error: errorBaja } = useBajaEquipo(cliente, id, intento)
   const [formBaja, setFormBaja] = useState(false)
   const [avisoBaja, setAvisoBaja] = useState<string | null>(null)
@@ -84,12 +95,14 @@ export function FichaEquipo({ cliente }: { cliente: SupabaseClient }) {
   useEffect(() => {
     if (!Number.isInteger(id) || id <= 0) { setFicha(null); return }
     let vivo = true
-    setFicha('cargando')
+    const callado = silencioso.current
+    silencioso.current = false
+    if (!callado) setFicha('cargando')
     leerFichaEquipo(cliente, id, (t) => nombreTipo(t, catalogo))
       .then((f) => { if (vivo) setFicha(f) })
-      .catch((e: Error) => { if (vivo) setFicha({ error: e.message }) })
+      .catch((e: Error) => { if (vivo && !callado) setFicha({ error: e.message }) })
     return () => { vivo = false }
-  }, [cliente, id, catalogo, intento])
+  }, [cliente, id, catalogo, intento, refresco])
 
   if (ficha === 'cargando') return <section className="ficha-equipo"><h1>Equipo</h1><p className="suave">Cargando la ficha del equipo…</p></section>
   if (ficha === null) {
@@ -113,9 +126,12 @@ export function FichaEquipo({ cliente }: { cliente: SupabaseClient }) {
   const { equipo, situacion: s, cuenta, fuera, sustituciones, eventos, avisos } = ficha
   const hoy = hoyEnEspana()
   const trabajo = s?.trabajo_visible && s.trabajo_id != null ? s.trabajo_id : null
+  // La ficha del trabajo y las pantallas de recogida y entrega son de la oficina: el técnico no ve esos enlaces.
+  const enlaceTrabajo = oficina ? trabajo : null
   const desde = s && s.trabajo_visible && s.situacion !== 'EN_CLIENTE' ? desdeCuando(s, hoy) : null
   // La única acción principal: lo que toca hacer con el equipo según dónde está (lo hace la pantalla que ya existe).
   const principal = trabajo == null || !s ? null
+    : !oficina ? null
     : s.situacion === 'RECOGIDO' && s.donde_se_hace === 'TALLER' ? { a: `/trabajos/${trabajo}/recogida`, texto: 'Dar entrada al taller' }
     : s.situacion === 'TERMINADO' && s.donde_se_hace === 'TALLER' ? { a: `/trabajos/${trabajo}/entrega`, texto: 'Entregar' }
     : null
@@ -128,15 +144,21 @@ export function FichaEquipo({ cliente }: { cliente: SupabaseClient }) {
     <section className="ficha-equipo">
       <header className="ficha-equipo-cabecera">
         <div>
-          <p className="seccion-etiqueta"><Link to="/equipos">Seguir · Equipos</Link></p>
+          <p className="seccion-etiqueta"><Link to="/equipos">{oficina ? 'Seguir · Equipos' : 'Equipos'}</Link></p>
           <h1>{equipo.modelo ?? 'Equipo sin modelo'}</h1>
           <p className="suave">{equipo.numero_serie ? `Nº de serie ${equipo.numero_serie}` : 'Sin número de serie'}
             {equipo.activo === false ? <> · <Insignia tono="aviso">{motivoBaja ? `De baja · ${motivoBaja}` : 'De baja'}</Insignia></> : null}</p>
         </div>
         <div className="ficha-equipo-acciones">
-          {trabajo != null && <Link className="boton secundario" to={`/trabajos/${trabajo}`}>Ver trabajo {codigoTrabajo(trabajo)}</Link>}
+          {enlaceTrabajo != null && <Link className="boton secundario" to={`/trabajos/${enlaceTrabajo}`}>Ver trabajo {codigoTrabajo(enlaceTrabajo)}</Link>}
           {principal && <Link className="boton" to={principal.a}>{principal.texto}</Link>}
-          {puedeBaja && perfil && baja?.baja.activo && !formBaja && (
+          {oficina && (
+            <button type="button" className="secundario" aria-expanded={datosAbiertos} aria-controls="ficha-equipo-datos"
+              onClick={() => setDatosAbiertos((a) => !a)}>
+              {datosAbiertos ? 'Cerrar datos' : admin ? 'Editar datos' : 'Ver datos'}
+            </button>
+          )}
+          {puedeBaja && baja?.baja.activo && !formBaja && (
             <button type="button" className="secundario" onClick={() => { setFormBaja(true); setAvisoBaja(null) }}>Dar de baja</button>
           )}
         </div>
@@ -147,13 +169,19 @@ export function FichaEquipo({ cliente }: { cliente: SupabaseClient }) {
         <p className="error" role="alert">No se ha podido leer si el equipo está de baja: {errorBaja}.
           {' '}<button type="button" className="secundario" onClick={() => setIntento((n) => n + 1)}>Reintentar</button></p>
       )}
-      {perfil && baja && baja.baja.activo && formBaja && (
+      {puedeBaja && baja && baja.baja.activo && formBaja && (
         <FormularioBaja cliente={cliente} usuarioId={perfil.id} equipoId={equipo.id} motivos={baja.motivos} completar={false}
           alTerminar={trasBaja} alCancelar={() => setFormBaja(false)} />
       )}
-      {perfil && baja && !baja.baja.activo && (
+      {baja && !baja.baja.activo && (
         <EstadoDeBaja cliente={cliente} usuarioId={perfil.id} equipoId={equipo.id} estado={baja} admin={admin} oficina={puedeBaja}
           alCambiar={trasBaja} />
+      )}
+
+      {oficina && datosAbiertos && (
+        <div id="ficha-equipo-datos">
+          <DatosEquipo cliente={cliente} perfil={perfil} equipoId={equipo.id} alGuardar={releer} />
+        </div>
       )}
 
       {avisos.length > 0 && (
@@ -182,7 +210,7 @@ export function FichaEquipo({ cliente }: { cliente: SupabaseClient }) {
           <strong className="ficha-equipo-cliente">{equipo.cliente || s?.cliente || 'Cliente no indicado'}</strong>
           <p className="suave">
             {equipo.centro || s?.centro || 'Centro no indicado'}
-            {' · '}{plan ? <>Plan <Link className="mono" to={`/planes/${plan}`}>{plan}</Link></> : TEXTO_SIN_PLAN}
+            {' · '}{plan ? <>Plan {oficina ? <Link className="mono" to={`/planes/${plan}`}>{plan}</Link> : <span className="mono">{plan}</span>}</> : TEXTO_SIN_PLAN}
           </p>
         </div>
       </section>
@@ -200,14 +228,15 @@ export function FichaEquipo({ cliente }: { cliente: SupabaseClient }) {
         <section className="ficha-equipo-bloque ficha-equipo-historial" aria-label="Historial">
           <h2>Historial</h2>
           {eventos.length === 0 ? <p className="suave">No hay eventos de este equipo que puedas ver.</p> : (
-            <ul>{vistos.map((e) => <Evento key={e.clave} e={e} />)}</ul>
+            <ul>{vistos.map((e) => <Evento key={e.clave} e={e} enlaces={oficina} />)}</ul>
           )}
           {eventos.length > PRIMEROS && (
             <button type="button" className="enlace" onClick={() => setTodos((t) => !t)}>
               {todos ? 'Ver solo los últimos' : `Ver los ${eventos.length} eventos`}
             </button>
           )}
-          <p className="suave pequeno">Los mantenimientos importados del Excel no están por equipo, sino por plan: se ven en la ficha del plan.</p>
+          {oficina ? <p className="suave pequeno">Los mantenimientos importados del Excel no están por equipo, sino por plan: se ven en la ficha del plan.</p>
+            : <p className="suave pequeno">Ves lo que has anotado tú en este equipo (los permisos no dejan ver lo de otras personas).</p>}
         </section>
 
         <section className="ficha-equipo-bloque" aria-label="Sustituciones y próximo mantenimiento">
@@ -224,13 +253,14 @@ export function FichaEquipo({ cliente }: { cliente: SupabaseClient }) {
             <p>Vence el <strong>{fechaCorta(s.vencimiento)}</strong>
               {s.estado_plan ? <> · <span className="suave">{s.estado_plan}</span></> : null}</p>
           ) : <p className="suave">{plan ? 'Sin fecha de vencimiento' : TEXTO_SIN_PLAN}</p>}
-          <Link to={plan ? `/vencimientos?buscar=${encodeURIComponent(plan)}` : '/vencimientos'}>Abrir en Planes SAT</Link>
+          {oficina && <Link to={plan ? `/vencimientos?buscar=${encodeURIComponent(plan)}` : '/vencimientos'}>Abrir en Planes SAT</Link>}
         </section>
       </div>
 
-      {/* 21/12: las fotos del equipo (etiqueta, dónde está instalado y en qué estado), con el lector que ya usa Datos → Equipos. */}
-      <section className="ficha-equipo-bloque ficha-equipo-fotos" aria-label="Fotos">
+      {/* Las fotos del equipo (dónde está instalado y en qué estado), una sola vez: las de la ficha y las de sus trabajos. */}
+      <section className="ficha-equipo-bloque ficha-equipo-fotos" aria-label="Fotos del equipo">
         <FotosEquipo cliente={cliente} equipoId={equipo.id} variante="equipo" className="fotos-equipo" />
+        {!oficina && <p className="suave pequeno">Solo salen las fotos que has hecho tú.</p>}
       </section>
     </section>
   )

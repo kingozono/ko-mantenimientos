@@ -1,6 +1,6 @@
 // Fotos del equipo (entorno y estado), solo lectura. Decisión de administración del 21/12: las fotos son del equipo,
 // no de su etiqueta; el número de serie se escribe aparte. La más reciente se señala como «Última foto».
-// Se ve en Datos → Equipos → ficha (DatoFicha) y en la ficha del equipo, para oficina y administración (RLS `oficina_lee`).
+// Se ve en la ficha única del equipo (Datos → Equipos lleva a ella desde el 23/12), para oficina y administración (RLS `oficina_lee`).
 // Repositorio público: sin datos.
 import { useEffect, useRef, useState } from 'react'
 import type { SupabaseClient } from '@supabase/supabase-js'
@@ -12,13 +12,13 @@ import { enlaceFoto, leerFotosEquipo, type FotoEquipo } from '../lib/fotosEquipo
 // enlace normal «Abrir en otra pestaña» que se pulsa cuando ya está listo. Si el enlace o la imagen fallan, se dice.
 type Vista = { id: number; estado: 'preparando' } | { id: number; estado: 'lista'; url: string } | { id: number; estado: 'error'; mensaje: string }
 
-/** `equipo` (ficha del equipo, 21/12): todas sus fotos —entorno y estado— bajo «Fotos», en una sección de la ficha.
+/** `equipo` (ficha única del equipo, 21/12 y 23/12): todas sus fotos —entorno y estado— bajo «Fotos del equipo».
  *  `etiqueta` (por defecto, nombre heredado): la vista de Datos → Equipos, con los mismos textos de equipo. */
 type Variante = 'etiqueta' | 'equipo'
 const TEXTOS: Record<Variante, { titulo: string; foto: string; nota: string }> = {
   etiqueta: { titulo: 'Fotos del equipo', foto: 'Foto del equipo',
     nota: 'Fotos del entorno y del estado del equipo. La más reciente se señala como «Última foto». Nada se borra.' },
-  equipo: { titulo: 'Fotos', foto: 'Foto del equipo',
+  equipo: { titulo: 'Fotos del equipo', foto: 'Foto del equipo',
     nota: 'Las que se hacen al recoger, dar entrada, mantener o entregar el equipo. La más reciente se señala como «Última foto». Nada se borra.' },
 }
 

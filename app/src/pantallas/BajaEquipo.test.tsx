@@ -291,13 +291,15 @@ describe('lib/bajaEquipos', () => {
 })
 
 describe('Datos › Equipos ya no cambia «Activo» (21/12, R7)', () => {
-  it('la ficha del dato no ofrece «Activo» y lleva a «Dar de baja» en la ficha del equipo', async () => {
+  it('ficha única (23/12): «Editar datos» no ofrece «Activo»; la baja es el botón «Dar de baja» de la misma ficha', async () => {
     montar('/datos/equipos/907', { rol: 'administracion' })
+    const u = userEvent.setup()
+    await u.click(await screen.findByRole('button', { name: 'Editar datos' }))
     const form = await screen.findByRole('form', { name: 'Editar equipo' })
     expect(within(form).queryByRole('combobox', { name: /Activo/ })).toBeNull()
     expect(within(form).queryByLabelText(/Activo/)).toBeNull()
     expect(within(form).getByRole('spinbutton', { name: /Minutos estimados/ })).toBeInTheDocument()
-    expect(within(form).getByRole('link', { name: 'su ficha' })).toHaveAttribute('href', '/equipos/907')
-    expect(form).toHaveTextContent('Para dar de baja o de alta este equipo, usa «Dar de baja» en su ficha.')
+    expect(form).toHaveTextContent('Para dar de baja o volver a dar de alta el equipo, usa «Dar de baja» arriba.')
+    expect(screen.getByRole('button', { name: 'Dar de baja' })).toBeInTheDocument()
   })
 })

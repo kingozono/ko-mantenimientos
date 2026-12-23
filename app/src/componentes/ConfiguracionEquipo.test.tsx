@@ -36,6 +36,7 @@ describe('Configuración: validaciones', () => {
 })
 
 describe('Configuración en la ficha del equipo', () => {
+  // Ficha única (23/12/2026): /datos/equipos/501 lleva a /equipos/501; la configuración está en «Datos y configuración».
   function montar(rol = 'administracion') {
     const tablas = { ...tablasDatos(), equipos_configuraciones: CONFS.map((c) => ({ ...c })) }
     const f = clienteFalso({ sesionInicial: true, tablas, perfil: { nombre: 'Persona ficticia', rol, activo: true },
@@ -44,21 +45,35 @@ describe('Configuración en la ficha del equipo', () => {
     return { f, tablas }
   }
 
-  it('muestra la referencia vigente (la última sin intervención) y el historial', async () => {
+  const abrirDatos = async (boton: string) => userEvent.click(await screen.findByRole('button', { name: boton }))
+
+  it('muestra la referencia vigente (la última sin intervención); su historial va en el del equipo', async () => {
     montar('oficina')
+    await abrirDatos('Ver datos')
     expect(await screen.findByLabelText('Referencia vigente')).toHaveTextContent('Consigna 2,5 g/h · Modo Automático · Tiempos 30, 15 min')
-    expect(screen.getByText('Historial (2)')).toBeInTheDocument()
+    expect(screen.queryByText('Historial (2)')).toBeNull()                                              // no se repite
+    const historial = screen.getByRole('region', { name: 'Historial' })
+    await waitFor(() => expect(historial).toHaveTextContent('Configuración de referencia'))
+    expect(historial).toHaveTextContent('Consigna 2,5 g/h · Modo Automático · Tiempos 30, 15 min')
+    expect(historial).toHaveTextContent('Cambio de configuración observado')
     expect(screen.queryByRole('form', { name: 'Nueva configuración de referencia' })).toBeNull()      // oficina no la cambia
   })
 
-  it('administración guarda una referencia nueva', async () => {
-    const { tablas } = montar()
+  it('administración guarda una referencia nueva desde la ficha y sale en el historial', async () => {
+    const { tablas, f } = montar()
+    await abrirDatos('Editar datos')
     const form = await screen.findByRole('form', { name: 'Nueva configuración de referencia' })
+    const lecturasFicha = () => f.from.mock.calls.filter(([t]) => t === 'v_equipos_situacion').length
+    const antes = lecturasFicha()
     await userEvent.type(within(form).getByLabelText('Consigna'), '3')
     await userEvent.type(within(form).getByLabelText('Unidad'), 'g/h')
     await userEvent.click(within(form).getByRole('button', { name: 'Guardar referencia' }))
     await waitFor(() => expect(tablas.equipos_configuraciones).toHaveLength(3))
     expect(tablas.equipos_configuraciones[2]).toMatchObject({ equipo_id: 501, trabajo_equipo_id: null, consigna: 3, unidad_consigna: 'g/h', modo: null, tiempos_minutos: null })
+    // La ficha (con su historial) se relee sin cerrar el bloque.
+    await waitFor(() => expect(lecturasFicha()).toBeGreaterThan(antes))
+    expect(screen.getByRole('region', { name: 'Datos y configuración' })).toBeInTheDocument()
+    expect(screen.getByRole('form', { name: 'Nueva configuración de referencia' })).toBeInTheDocument()
   })
 })
 

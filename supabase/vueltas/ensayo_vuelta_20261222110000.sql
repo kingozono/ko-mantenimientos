@@ -5,6 +5,9 @@
 --
 -- Parte A (P1-2 del dictamen sobre 82e8ffb): aplicada, alta, baja → la vuelta se NIEGA aunque no quede nada vigente, y
 --         se conserva todo (filas, vista, funciones, disparador y eventos). Igual con una cobertura vigente.
+--         Cada intento comprueba que psql recibió DE VERDAD el rechazo de la vuelta (texto con las cuentas exactas y
+--         SQLSTATE 23001 en LAST_ERROR_MESSAGE / LAST_ERROR_SQLSTATE, que se vacían antes): si el \i no encontrara el
+--         archivo o fallara por otra cosa, el ensayo falla en vez de dar por buena la negativa.
 -- Parte B: con la tabla vacía la vuelta pasa y no deja nada; se reaplica la migración y un alta repetida con la misma
 --         clave devuelve la misma fila, sin duplicados ni eventos huérfanos.
 begin;
@@ -32,12 +35,23 @@ savepoint vacia;   -- base de la parte B: migración aplicada y tabla vacía
 select public.fn_plan_centro_anadir('00000000-0000-0000-0000-0000000e1021', '9001-70-01', pg_temp.c('71'), 'Nota ficticia', '00000000-0000-0000-0000-0000000e1011', 'OFICINA');
 select public.fn_plan_centro_quitar('00000000-0000-0000-0000-0000000e1022', '9001-70-01', pg_temp.c('71'), 'Motivo ficticio', '00000000-0000-0000-0000-0000000e1011', 'OFICINA');
 
--- A2. Intento de vuelta: debe negarse. Las líneas ERROR que imprime psql en este paso son las esperadas.
+-- A2. Intento de vuelta: debe negarse. La línea ERROR que imprime psql en este paso es la esperada.
+\set LAST_ERROR_MESSAGE ''
+\set LAST_ERROR_SQLSTATE ''
 savepoint intento1;
 \set ON_ERROR_STOP 0
 \i supabase/vueltas/vuelta_20261222110000_plan_centros.sql
 \set ON_ERROR_STOP 1
 rollback to savepoint intento1;
+select set_config('ensayo.error', :'LAST_ERROR_MESSAGE', true), set_config('ensayo.sqlstate', :'LAST_ERROR_SQLSTATE', true) \g /dev/null
+do $$ begin
+  if current_setting('ensayo.sqlstate') <> '23001'
+     or current_setting('ensayo.error') not like 'No se vuelve atrás: plan_centros tiene 1 fila(s) (0 vigente(s) y 1 de baja)%' then
+    raise exception 'ENSAYO FALLA (A1): la vuelta no devolvió su rechazo; último error: [%] [%]',
+      current_setting('ensayo.sqlstate'), current_setting('ensayo.error');
+  end if;
+  raise notice 'ENSAYO OK (A1): psql recibió el rechazo de la vuelta (23001, «1 fila(s) (0 vigente(s) y 1 de baja)»)';
+end $$;
 
 -- A3. Se conserva todo.
 do $$ begin
@@ -52,12 +66,20 @@ end $$;
 
 -- A4. Con una cobertura vigente, también se niega.
 select public.fn_plan_centro_anadir('00000000-0000-0000-0000-0000000e1023', '9001-70-01', pg_temp.c('72'), null, '00000000-0000-0000-0000-0000000e1011', 'OFICINA');
+\set LAST_ERROR_MESSAGE ''
+\set LAST_ERROR_SQLSTATE ''
 savepoint intento2;
 \set ON_ERROR_STOP 0
 \i supabase/vueltas/vuelta_20261222110000_plan_centros.sql
 \set ON_ERROR_STOP 1
 rollback to savepoint intento2;
+select set_config('ensayo.error', :'LAST_ERROR_MESSAGE', true), set_config('ensayo.sqlstate', :'LAST_ERROR_SQLSTATE', true) \g /dev/null
 do $$ begin
+  if current_setting('ensayo.sqlstate') <> '23001'
+     or current_setting('ensayo.error') not like 'No se vuelve atrás: plan_centros tiene 2 fila(s) (1 vigente(s) y 1 de baja)%' then
+    raise exception 'ENSAYO FALLA (A2): la vuelta no devolvió su rechazo; último error: [%] [%]',
+      current_setting('ensayo.sqlstate'), current_setting('ensayo.error');
+  end if;
   if not pg_temp.migracion_entera() or (select count(*) from public.plan_centros) <> 2
      or (select count(*) from public.eventos where tipo in ('plan_centro_anadir', 'plan_centro_quitar')) <> 3 then
     raise exception 'ENSAYO FALLA (A): la vuelta no se negó con una cobertura vigente'; end if;

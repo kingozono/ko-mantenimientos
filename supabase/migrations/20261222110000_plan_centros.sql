@@ -16,7 +16,10 @@
 --     las pantallas.
 --   · `fn_plan_centro_anadir` y `fn_plan_centro_quitar`: solo oficina y administración, con el patrón de siempre
 --     (idempotencia por clave con `fn_dato_reintento`, `fn_autor_rol`, evento con `fn_evento_registrar`, security
---     definer, search_path vacío, revoke y grant). Quitar exige motivo y rehúsa si el plan aún tiene equipos vigentes de
+--     definer, search_path vacío, revoke y grant). Las dos toman, ANTES de leer el reintento, el cerrojo de transacción
+--     por clave de 20261215130000 (pg_advisory_xact_lock(hashtextextended('sat-ko:' || clave, 0)), como el #588): dos
+--     peticiones simultáneas con la misma clave se atienden de una en una y la segunda recibe el mismo id (o el rechazo
+--     «ya se usó con otros datos»), nunca «ya cubre ese centro» ni «no cubre ese centro». Quitar exige motivo y rehúsa si el plan aún tiene equipos vigentes de
 --     ese centro (primero se sacan del plan). Añadir exige además que el plan esté en situación ACTIVO (decisión de
 --     administración del 22/12/2026); quitar no, para poder limpiar planes que ya no están ACTIVOS.
 --   · Permisos: oficina, administración y técnico LEEN (como `planes`); nadie escribe directamente.
@@ -126,6 +129,9 @@ declare
   v_hoy date := (now() at time zone 'Europe/Madrid')::date;
   v_huella text := md5(jsonb_build_array('plan_centro_anadir', p_plan_id, p_centro_id, nullif(btrim(coalesce(p_nota, '')), ''))::text);
 begin
+  -- Reintentos simultáneos con la misma clave: se atienden de uno en uno (cerrojo de 20261215130000, como el #588); el
+  -- segundo espera a que el primero confirme y, ya con su evento a la vista, recibe el mismo id o el rechazo.
+  perform pg_advisory_xact_lock(hashtextextended('sat-ko:' || p_clave::text, 0));
   v_prev := public.fn_dato_reintento(p_clave, 'plan_centro_anadir', v_huella);
   if v_prev is not null then return v_prev::bigint; end if;
   select * into v_quien from public.fn_autor_rol(p_autor);
@@ -176,6 +182,9 @@ declare
   v_hoy date := (now() at time zone 'Europe/Madrid')::date;
   v_huella text := md5(jsonb_build_array('plan_centro_quitar', p_plan_id, p_centro_id, nullif(btrim(coalesce(p_motivo, '')), ''))::text);
 begin
+  -- Reintentos simultáneos con la misma clave: se atienden de uno en uno (cerrojo de 20261215130000, como el #588); el
+  -- segundo espera a que el primero confirme y, ya con su evento a la vista, recibe el mismo id o el rechazo.
+  perform pg_advisory_xact_lock(hashtextextended('sat-ko:' || p_clave::text, 0));
   v_prev := public.fn_dato_reintento(p_clave, 'plan_centro_quitar', v_huella);
   if v_prev is not null then return v_prev::bigint; end if;
   select * into v_quien from public.fn_autor_rol(p_autor);

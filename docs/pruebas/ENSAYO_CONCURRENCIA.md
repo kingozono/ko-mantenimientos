@@ -16,6 +16,11 @@ Complementa a `supabase/tests/074_cerrojo_por_clave.sql`: pgTAP solo mira el cat
 | E5 · `fn_evento_existente` suelta, misma clave | B espera a A y después ve su evento |
 | E6 · `fn_transporte_prever`, misma clave | B espera a A y recibe el mismo transporte; queda un transporte y un evento (transportes, #SEG) |
 | E7 · `fn_transporte_enviar`, misma clave | B espera a A y recibe el mismo resultado; un solo evento de envío, una sola entrega y el transporte en camino |
+| E10 · `fn_plan_centro_anadir`, misma clave y datos | B espera a A y recibe la misma cobertura; queda una cobertura y un evento (plan multicentro, #590) |
+| E11 · `fn_plan_centro_anadir`, misma clave y otros datos | B espera a A y se rechaza («ya se usó con otros datos»), no con «ya cubre ese centro» |
+| E12 · `fn_plan_centro_quitar`, misma clave y datos | B espera a A y recibe la misma cobertura; una sola baja y un evento |
+| E13 · `fn_plan_centro_quitar`, misma clave y otros datos | B espera a A y se rechaza («ya se usó con otros datos»), no con «no cubre ese centro» |
+| E14 · vuelta atrás de `20261222110000` con un alta sin confirmar | la vuelta espera al alta y, al confirmarse, se niega («plan_centros tiene 1 fila(s)»); la tabla, la fila y las funciones siguen. B nunca confirma. Necesita `plan_centros` vacía al empezar (base nueva): si no, se omite y lo dice |
 
 «Espera» se decide con `pg_blocking_pids`, no con tiempos. En E1 y E2 la espera sola no distingue «con cerrojo» de «sin cerrojo» (sin él, B también espera al índice único y después falla); lo que distingue es el resultado: con el cerrojo B recibe lo de A, sin él recibe un error de clave duplicada. Por eso el ensayo comprueba las dos cosas.
 
@@ -42,3 +47,5 @@ Salida: una línea por comprobación y `total ok/total`; código de salida 0 sol
 ## Cómo verlo fallar (control en rojo)
 
 Aplica todas las migraciones **salvo** `20261215130000_cerrojo_por_clave.sql` y ejecuta el ensayo: E1 y E2 devuelven el error `trabajos_uno_abierto_idx` y E5 no espera ni ve el evento. Con la migración de transportes aplicada, sin el cerrojo de `fn_evento_existente` también fallan E6 (error de clave duplicada de `transportes`) y E7 (B recibe «ya no está previsto»). E6 y E7 necesitan `20261215170000_transportes.sql`; sin ella el ensayo se detiene al intentar crear el transporte.
+
+E10-E14 necesitan `20261222110000_plan_centros.sql` (si falta, se omiten y lo dicen). Control en rojo (comprobado el 23/12/2026 con las funciones y la vuelta de 458a858): sin la línea `pg_advisory_xact_lock` de las dos funciones, B espera al cerrojo del plan y falla con «El plan … ya cubre ese centro» (E10, E11) o «El plan … no cubre ese centro» (E12, E13); con la vuelta antigua (cuenta sin bloquear la tabla), B espera al alta en el `drop table`, la vuelta PASA y se llevaría la fila ya confirmada (E14).

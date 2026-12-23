@@ -3,9 +3,11 @@
 -- equipos vigentes. Solo datos ficticios: cliente 9001 con «estaciones» ficticias. Para el cruce entre clientes hace falta
 -- un segundo cliente y solo se admite el código 9001: dentro de esta transacción (que acaba en ROLLBACK) se quita la
 -- unicidad del código y se crea otro cliente ficticio también con 9001.
+-- Cerrojo por clave antes del reintento (44-47, P1 del dictamen sobre 458a858; la concurrencia real con dos sesiones, en
+-- scripts/ensayo_concurrencia.py, E10-E13; la vuelta con un alta en curso, E14).
 begin;
 create extension if not exists pgtap with schema extensions;
-select plan(43);
+select plan(47);
 
 insert into auth.users (id) values ('00000000-0000-0000-0000-0000000101a1'), ('00000000-0000-0000-0000-0000000101a2'),
   ('00000000-0000-0000-0000-0000000101a3');
@@ -158,6 +160,23 @@ select is(pg_temp.anadir('00000000-0000-0000-0000-000000101b18', pg_temp.c('63')
   'Solo se añaden centros a planes en situación ACTIVO: el plan 9001-60-01 está en «A RECUPERAR»',
   '43. …pero ya no se le añaden');
 reset role;
+
+-- Cerrojo por clave (P1 del dictamen sobre 458a858). pgTAP no abre dos sesiones: aquí se comprueba que las dos funciones
+-- toman el cerrojo de 20261215130000 ANTES de leer el reintento y que lo toman de verdad. La concurrencia real: E10-E13.
+select is((select (count(*) filter (where strpos(p.prosrc, 'perform pg_advisory_xact_lock(hashtextextended(''sat-ko:'' || p_clave::text, 0));') between 1
+                                         and strpos(p.prosrc, 'public.fn_dato_reintento(p_clave') - 1))::int || '/' || count(*)
+             from pg_proc p
+            where p.pronamespace = 'public'::regnamespace and p.proname in ('fn_plan_centro_anadir', 'fn_plan_centro_quitar')),
+  '2/2', '44. añadir y quitar toman el cerrojo por clave ANTES de leer el reintento');
+create function pg_temp.cerrojo(p_clave text) returns boolean language sql as
+  $$ select exists (select 1 from pg_locks l
+                     where l.locktype = 'advisory' and l.pid = pg_backend_pid() and l.granted and l.objsubid = 1
+                       and ((l.classid::bigint << 32) | l.objid::bigint) = hashtextextended('sat-ko:' || p_clave, 0)) $$;
+select ok(pg_temp.cerrojo('00000000-0000-0000-0000-000000101b02'),
+  '45. añadir la estación 61 tomó de verdad el cerrojo de su clave (sigue tomado hasta el final de la transacción)');
+select ok(pg_temp.cerrojo('00000000-0000-0000-0000-000000101b14'), '46. quitarla también tomó el cerrojo de su clave');
+select is((select count(*)::int from public.eventos where clave_operacion = '00000000-0000-0000-0000-000000101b02'), 1,
+  '47. con el cerrojo, el reintento secuencial del alta dejó un solo evento');
 
 select * from finish();
 rollback;

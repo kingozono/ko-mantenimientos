@@ -10,6 +10,8 @@ const TEXTO: Record<string, string> = {
   trabajo_asignar: 'Técnico asignado',
   trabajo_urgencia: 'Cambio de urgencia',
   trabajo_no_realizado: 'Visita sin realizar el trabajo',
+  trabajo_trasladar: 'Equipos pasados a otro trabajo',
+  recepcion_directa: 'Recepción directa en el taller',
   trabajo_remoto_cargo: 'Cargo de la asistencia remota decidido',
   trabajo_equipo_diagnosticar: 'Diagnóstico de un equipo',
   trabajo_pieza_marcar: 'Pieza cambiada anotada',

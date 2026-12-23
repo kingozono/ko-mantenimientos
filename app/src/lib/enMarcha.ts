@@ -5,7 +5,8 @@
 import { nombreTipo } from './tiposTrabajo'
 import type { SupabaseClient } from '@supabase/supabase-js'
 
-export type Situacion = 'EN_CLIENTE' | 'RECOGIDO' | 'EN_TALLER' | 'TERMINADO' | 'PARCIAL' | 'ENTREGADO'
+// 2A (21/12): TRASLADADO = el equipo pasó a otro trabajo sin entregarse (la fila de origen de un traslado REP → MTP).
+export type Situacion = 'EN_CLIENTE' | 'RECOGIDO' | 'EN_TALLER' | 'TERMINADO' | 'PARCIAL' | 'ENTREGADO' | 'TRASLADADO'
 export type TrabajoEnMarcha = {
   id: number; tipo: string; donde_se_hace: 'TALLER' | 'CENTRO'
   equipos: Partial<Record<Situacion, number>>

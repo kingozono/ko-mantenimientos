@@ -142,8 +142,10 @@ select is((select v from r where n = 'asig_71'), '(,,EN_TALLER,f,"Centro fictici
 -- Un equipo en dos reparaciones sin plan a la vez (FIC-69-3, del plan activo): una sola fila, sin herencia.
 insert into public.trabajos (plan_id, centro_id, tipo, donde_se_hace, tecnico_id)
 select null, id, 'REPARACION', 'TALLER', '00000000-0000-0000-0000-0000000069a3' from public.centros where numero = '70';
+alter table public.trabajo_equipos disable trigger trabajo_equipos_guarda_custodia;   -- 2A: datos heredados (el mismo equipo en dos trabajos), de antes de la guarda
 insert into public.trabajo_equipos (trabajo_id, equipo_id, cantidad, situacion)
 select (select max(id) from public.trabajos where plan_id is null), e.id, 1, 'EN_TALLER' from public.equipos e where e.numero_serie = 'FIC-69-3';
+alter table public.trabajo_equipos enable trigger trabajo_equipos_guarda_custodia;
 select pg_temp.como('00000000-0000-0000-0000-0000000069a1');
 set local role authenticated;
 insert into r select 'dos_of', count(*) || ',' || max(trabajos_abiertos) || ',' || bool_and(plan_id is null and vencimiento is null and prioridad is null and estado_plan is null)

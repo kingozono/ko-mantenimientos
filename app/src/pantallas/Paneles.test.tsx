@@ -138,25 +138,29 @@ describe('Equipos: las tres preguntas', () => {
     expect(screen.getByText('1 de 7 filas')).toBeInTheDocument()
   })
 
+  // Móvil V1.2 · 1C (23/12/2026): el técnico en el móvil ve la pantalla nueva (EquiposMovil). Las mismas reglas: cada equipo lleva a
+  // su pantalla según el momento y la ficha del plan no se le ofrece. Más casos en EquiposMovil.test.tsx.
   it('el técnico también la ve; el trabajo le lleva a su pantalla según el momento', async () => {
     montar('/equipos', 'tecnico')
-    const r = (await screen.findByText('Generador ficticio A · nº FIC-902')).closest('tr') as HTMLElement
-    expect(within(r).getByRole('link', { name: 'Mantenimiento 81' })).toHaveAttribute('href', '/trabajos/81/entrega')
-    const t = screen.getByText('Generador ficticio A · nº FIC-901').closest('tr') as HTMLElement
-    expect(within(t).getByRole('link', { name: 'Mantenimiento 81' })).toHaveAttribute('href', '/taller')
-    expect(within(t).queryByRole('link', { name: '9001-01-01' })).toBeNull()       // la ficha del plan es de la oficina
-    // Terminado en el centro: a la entrega, donde se registra el resultado (el taller no lo muestra).
-    const c = screen.getByText('Generador ficticio C · nº FIC-904').closest('tr') as HTMLElement
-    expect(within(c).getByRole('link', { name: 'Mantenimiento 81' })).toHaveAttribute('href', '/trabajos/81/entrega')
+    const a = (await screen.findByText('Nº FIC-902')).closest('li') as HTMLElement
+    expect(within(a).getByRole('link', { name: 'Preparar entrega' })).toHaveAttribute('href', '/trabajos/81/entrega')
+    const t = screen.getByText('Nº FIC-901').closest('li') as HTMLElement
+    expect(within(t).getByRole('link', { name: 'Seguir en el taller' })).toHaveAttribute('href', '/taller')
+    expect(screen.queryAllByRole('link').map((x) => x.getAttribute('href')).filter((h) => h?.startsWith('/planes/'))).toEqual([])
+    // Terminado en el centro: no está pendiente (no sale sin buscar); buscándolo, a la entrega, donde se registra el resultado.
+    expect(screen.queryByText('Nº FIC-904')).toBeNull()
+    await userEvent.type(screen.getByRole('searchbox', { name: 'Buscar equipos' }), 'FIC-904')
+    const c = (await screen.findByText('Nº FIC-904')).closest('li') as HTMLElement
+    expect(within(c).getByRole('link', { name: 'Abrir el trabajo' })).toHaveAttribute('href', '/trabajos/81/entrega')
   })
 
   it('técnico: un equipo ya entregado de un trabajo abierto lleva a la entrega (resultado pendiente)', async () => {
     const tablas = tablasPaneles()
     tablas.v_equipos_situacion = tablas.v_equipos_situacion.map((x) => (x.equipo_id === 902 ? { ...x, situacion: 'ENTREGADO' } : x))
     const f = clienteFalso({ sesionInicial: true, tablas, perfil: { nombre: 'Persona ficticia', rol: 'tecnico', activo: true } })
-    render(<MemoryRouter initialEntries={['/equipos']}><App config={configOk} cliente={f.cliente} almacen={new AlmacenMemoria()} /></MemoryRouter>)
-    const r = (await screen.findByText('Generador ficticio A · nº FIC-902')).closest('tr') as HTMLElement
-    expect(within(r).getByRole('link', { name: 'Mantenimiento 81' })).toHaveAttribute('href', '/trabajos/81/entrega')
+    render(<MemoryRouter initialEntries={['/equipos?buscar=FIC-902']}><App config={configOk} cliente={f.cliente} almacen={new AlmacenMemoria()} /></MemoryRouter>)
+    const r = (await screen.findByText('Nº FIC-902')).closest('li') as HTMLElement
+    expect(within(r).getByRole('link', { name: 'Abrir el trabajo' })).toHaveAttribute('href', '/trabajos/81/entrega')
   })
 })
 
@@ -327,7 +331,7 @@ describe('Equipos · filas de un trabajo sin plan (#403)', () => {
   }
   const filaDe = async (texto: string) => (await screen.findByText(texto)).closest('tr') as HTMLElement
 
-  it.each(['oficina', 'administracion', 'tecnico'])('%s: «Sin plan de mantenimiento», sin enlace a ningún plan, vencimiento «—» y sin «null»', async (rol) => {
+  it.each(['oficina', 'administracion'])('%s: «Sin plan de mantenimiento», sin enlace a ningún plan, vencimiento «—» y sin «null»', async (rol) => {
     montarCon(rol)
     const tr = await filaDe('Generador ficticio S · nº FIC-950')
     const celdas = within(tr).getAllByRole('cell')
@@ -347,12 +351,12 @@ describe('Equipos · filas de un trabajo sin plan (#403)', () => {
     expect(within(tr).getByRole('link', { name: 'Reparación 95' })).toHaveAttribute('href', '/trabajos/95')
     expect(within(tr).queryAllByRole('link').map((a) => a.getAttribute('href')).filter((h) => h?.startsWith('/planes/'))).toEqual([])
     cleanup()
-    montarCon('tecnico')
-    const suya = await filaDe('Generador ficticio S · nº FIC-950')
-    expect(within(suya).getByRole('link', { name: 'Reparación 95' })).toHaveAttribute('href', '/taller')
+    montarCon('tecnico')   // Móvil V1.2 · 1C: en su lista nueva, «Seguir en el taller»
+    const suya = (await screen.findByText('Nº FIC-950')).closest('li') as HTMLElement
+    expect(within(suya).getByRole('link', { name: 'Seguir en el taller' })).toHaveAttribute('href', '/taller')
   })
 
-  it.each(['oficina', 'tecnico'])('%s · equipo en un trabajo que el perfil no ve (#412, caso 29): dice «Plan no visible», no «Sin plan de mantenimiento»', async (rol) => {
+  it.each(['oficina'])('%s · equipo en un trabajo que el perfil no ve (#412, caso 29): dice «Plan no visible», no «Sin plan de mantenimiento»', async (rol) => {
     // Como lo da la base: sin trabajo ni plan (no se ven), con su ubicación y su centro.
     const t = tablas()
     const base = (t.v_equipos_situacion as Record<string, unknown>[])[0]

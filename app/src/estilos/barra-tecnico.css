@@ -1,4 +1,4 @@
-/* Barra inferior del técnico en el móvil: Ruta · Trabajos · Equipos · Más (decisiones del 20 y 21/12/2026). Estilo de la maqueta
+/* Barra inferior del técnico en el móvil: Trabajos · Ruta · Equipos · Más (decisiones del 20 y 21/12/2026; orden del 23/12). Estilo de la maqueta
    V1.2 validada el 23/12/2026 (1A): cuatro botones iguales en rejilla, icono encima del texto, 56 px de alto; la opción activa en
    azul sobre azul pálido, con esquinas de 12 px. Solo con `.con-barra` (técnico fuera del PC); el resto de la barra (fija abajo,
    alto medido) sigue en estilos.css. Rutas, orden y textos: los del registro (app/src/rutas/registro.ts). Se carga solo. */

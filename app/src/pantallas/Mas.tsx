@@ -1,4 +1,4 @@
-// «Más» (técnico, móvil): todo lo que el técnico tiene en su menú y no va en la barra de abajo (Ruta · Trabajos · Equipos · Más),
+// «Más» (técnico, móvil): todo lo que el técnico tiene en su menú y no va en la barra de abajo (Trabajos · Ruta · Equipos · Más),
 // agrupado como en la maqueta MovilMas aprobada el 20/12/2026. La lista sale del registro de rutas (app/src/rutas/*.tsx): una pantalla
 // nueva del técnico entra aquí sola, como una fila más, y ninguna desaparece. [C-MÓVIL]
 // 21/12 (encargo 3A): «Clientes y centros» en «Consultar», activo solo si sus permisos le dejan abrir la pantalla de clientes y

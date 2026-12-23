@@ -1,7 +1,7 @@
 -- Encargo #9 · Prioridad P1–P4. Solo datos ficticios (cliente 9001). Fecha simulada: 02/12/2026.
 begin;
 create extension if not exists pgtap with schema extensions;
-select plan(11);
+select plan(12);
 
 insert into public.clientes (codigo_erp, nombre) values ('9001', 'Cliente ficticio');
 insert into public.centros (cliente_id, numero) select id, '01' from public.clientes where codigo_erp = '9001';
@@ -41,7 +41,9 @@ select is((select prioridad from public.fn_vencimientos(date '2026-12-02') where
 select is((select prioridad from public.fn_vencimientos(date '2026-12-02') where plan_id = '9001-01-46'), null, '6. AL DÍA → sin prioridad');
 select is((select prioridad from public.fn_vencimientos(date '2026-12-02') where plan_id = '9001-01-47'), 'P1', '7. reclama → P1 aunque esté al día');
 select is((select prioridad from public.fn_vencimientos(date '2026-12-02') where plan_id = '9001-01-48'), 'P1', '8. PENDIENTE DE RESULTADO → P1');
-select is((select prioridad from public.fn_vencimientos(date '2026-12-02') where plan_id = '9001-01-49'), null, '9. PROGRAMADO → sin prioridad');
+-- Ciclo anclado (21/12/2026, decisión 3): 9001-01-49 vence el 01/06/2026; con visita el 20/12 sigue VENCIDO y P1.
+select is((select prioridad from public.fn_vencimientos(date '2026-12-02') where plan_id = '9001-01-49'), 'P1', '9. vencido con visita futura → sigue P1');
+select is((select prioridad from public.fn_vencimientos(date '2026-05-20') where plan_id = '9001-01-49'), null, '9b. PROGRAMADO (no vencido) → sin prioridad');
 select is((select prioridad from public.fn_vencimientos(date '2026-12-02') where plan_id = '9001-01-50'), null, '10. «—» → sin prioridad');
 select is((select prioridad from public.fn_vencimientos(date '2026-12-02') where plan_id = '9001-01-51'), null, '11. FALTA FECHA → sin prioridad');
 

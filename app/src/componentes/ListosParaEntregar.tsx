@@ -1,11 +1,12 @@
-// Aviso «listo para entregar» (15/12 23:32) en Avisos, en el inicio de la oficina y en la ruta del técnico. [C-PC]
+// Aviso «listo para entregar» (15/12 23:32) en Avisos y en el inicio de la oficina. [C-PC]
+// 23/12 (administración): ya no sale en la Ruta del día del técnico, así que es solo de oficina (enlace a la ficha).
 // Solo lectura. Si no hay ninguno no ocupa sitio; si no se puede leer, lo dice en una línea.
 import { Link } from 'react-router-dom'
 import type { SupabaseClient } from '@supabase/supabase-js'
 import { codigoTrabajo } from '../lib/trabajoCodigo'
 import { useListosEntregar } from '../lib/listosEntregar'
 
-export function ListosParaEntregar({ cliente, oficina }: { cliente: SupabaseClient; oficina: boolean }) {
+export function ListosParaEntregar({ cliente }: { cliente: SupabaseClient }) {
   const listos = useListosEntregar(cliente)
   if (listos === null) return null
   if (listos === 'error') return <p className="suave pequeno">No se ha podido comprobar si hay trabajos listos para entregar.</p>
@@ -17,11 +18,8 @@ export function ListosParaEntregar({ cliente, oficina }: { cliente: SupabaseClie
       <ul>
         {listos.map((l) => (
           <li key={l.trabajo_id}>
-            {oficina ? <Link className="mono" to={`/trabajos/${l.trabajo_id}`}>{codigoTrabajo(l.trabajo_id)}</Link>
-              : <span className="mono">{codigoTrabajo(l.trabajo_id)}</span>}
-            {/* 21/12: al técnico le sirve el centro (a donde va), destacado; el cliente solo si no hay centro. */}
-            {' · '}{oficina ? ([l.cliente, l.centro].filter(Boolean).join(' · ') || (l.plan_id ?? 'Sin plan'))
-              : <strong>{l.centro || l.cliente || l.plan_id || 'Sin plan'}</strong>}
+            <Link className="mono" to={`/trabajos/${l.trabajo_id}`}>{codigoTrabajo(l.trabajo_id)}</Link>
+            {' · '}{[l.cliente, l.centro].filter(Boolean).join(' · ') || (l.plan_id ?? 'Sin plan')}
             {' · '}{l.terminados} {l.terminados === 1 ? 'equipo terminado' : 'equipos terminados'}
             {' · '}<Link to={`/trabajos/${l.trabajo_id}/entrega`}>Entregar</Link>
           </li>

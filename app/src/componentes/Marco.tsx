@@ -115,12 +115,8 @@ export function Marco({ franja, derecha, oficina = false, tecnico = false, campo
             return (
               <div key={b.clave} className={`menu-bloque${abierto ? '' : ' plegado'}`}>
                 {!tecnico && b.titulo && (menuPc
-                  ? <button type="button" className="menu-grupo" aria-expanded={abierto} aria-controls={idTarjeta}
-                      onClick={() => alternar(b.clave, abierto)}>
-                      {ICONO_GRUPO[b.clave] && <IconoMenu nombre={ICONO_GRUPO[b.clave]} />}
-                      <span className="menu-grupo-texto">{b.titulo}</span>
-                      <IconoMenu nombre="flecha" className="icono menu-grupo-flecha" />
-                    </button>
+                  ? <TituloGrupo clave={b.clave} titulo={b.titulo} abierto={abierto} idTarjeta={idTarjeta}
+                      onAlternar={() => alternar(b.clave, abierto)} />
                   : <span className="menu-grupo">{b.titulo}</span>)}
                 <div className="menu-tarjeta" id={idTarjeta} hidden={!abierto}>
                   {b.items.map((m) => <EnlaceMenuItem key={m.a} m={menuPc && m.textoPc ? { ...m, texto: m.textoPc } : m}
@@ -277,6 +273,50 @@ const EVENTO_AYUDA = 'ko-ayuda-menu'
  * #353: al activarlo (clic o Enter) la nota se oculta aunque el enlace conserve el foco, y no vuelve hasta que
  * el ratón vuelva a entrar o se llegue con Tab; tampoco queda la de la página anterior al cambiar de página.
  */
+/** 23/12 (administración): texto de guía de cada apartado del menú del PC, como la nota de las entradas. */
+export const AYUDA_GRUPO: Record<string, string> = {
+  planificar: 'Organizar lo que viene: avisos de clientes, planes de mantenimiento, salidas, confirmar visitas y rutas',
+  seguir: 'Ver cómo va lo que está en marcha: trabajos, taller, equipos y sus movimientos, materiales y cargos',
+  facturar: 'Lo hecho que hay que pasar a pedido en Líder: pedidos, trabajos por facturar y lo ya enviado',
+  configurar: 'Datos de clientes, centros, planes y equipos, revisar datos, usuarios, series y registro de jornada',
+}
+
+/** Título de apartado del menú del PC: pliega y despliega el apartado y enseña su texto de guía al pasar el ratón o con Tab. */
+function TituloGrupo({ clave, titulo, abierto, idTarjeta, onAlternar }:
+  { clave: string; titulo: string; abierto: boolean; idTarjeta: string; onAlternar: () => void }) {
+  const [oculta, setOculta] = useState(false)
+  const [pos, setPos] = useState<CSSProperties | undefined>(undefined)
+  const ayuda = AYUDA_GRUPO[clave]
+  const id = `ayuda-grupo-${clave}`
+  useEffect(() => {
+    const otra = (e: Event) => { if ((e as CustomEvent<string>).detail !== id) setOculta(true) }
+    window.addEventListener(EVENTO_AYUDA, otra)
+    return () => window.removeEventListener(EVENTO_AYUDA, otra)
+  }, [id])
+  function mostrar(el: HTMLElement) {
+    if (ayuda && typeof window.matchMedia === 'function' && window.matchMedia('(min-width: 1024px)').matches) {
+      const r = el.getBoundingClientRect()
+      setPos({ position: 'fixed', top: r.top + r.height / 2, left: r.right + 8, right: 'auto', transform: 'translateY(-50%)' })
+    } else setPos(undefined)
+    setOculta(false)
+    window.dispatchEvent(new CustomEvent(EVENTO_AYUDA, { detail: id }))
+  }
+  return (
+    <span className={`menu-item menu-item-grupo${oculta ? ' sin-ayuda' : ''}`} onMouseEnter={(e) => mostrar(e.currentTarget)}>
+      <button type="button" className="menu-grupo" aria-expanded={abierto} aria-controls={idTarjeta}
+        aria-describedby={ayuda ? id : undefined}
+        onFocus={(e) => mostrar(e.currentTarget.parentElement ?? e.currentTarget)} onBlur={() => setOculta(false)}
+        onKeyDown={(e) => { if (e.key === 'Escape') { setOculta(true); window.dispatchEvent(new CustomEvent(EVENTO_AYUDA, { detail: '' })) } }}
+        onClick={() => { setOculta(true); onAlternar() }}>
+        {ICONO_GRUPO[clave] && <IconoMenu nombre={ICONO_GRUPO[clave]} />}
+        <span className="menu-grupo-texto">{titulo}</span>
+        <IconoMenu nombre="flecha" className="icono menu-grupo-flecha" />
+      </button>
+      {ayuda && <span role="tooltip" id={id} className="ayuda-menu" style={pos}>{ayuda}</span>}
+    </span>
+  )
+}
+
 /** Accesos rápidos de la oficina, arriba del menú lateral del PC (como «Nueva pestaña» en Chrome). */
 const ACCESOS_RAPIDOS: { texto: string; a: string; icono: 'furgoneta' | 'campana' | 'paquete' }[] = [
   { texto: 'Preparar salida', a: '/salidas/nueva', icono: 'furgoneta' },

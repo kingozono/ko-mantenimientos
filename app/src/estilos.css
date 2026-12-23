@@ -410,6 +410,12 @@ label.boton { display: inline-flex; align-items: center; gap: 0.4rem; }
   .marco:not(.tecnico) .cabecera nav button.menu-grupo[aria-expanded='true'] .menu-grupo-flecha { transform: rotate(90deg); }
   .marco:not(.tecnico) .cabecera nav button.menu-grupo:hover { background: var(--color-fondo); }
   .marco:not(.tecnico) .cabecera nav button.menu-grupo:focus-visible { outline: 2px solid var(--color-accion); outline-offset: 2px; }
+  /* 23/12 16:38 (administración): en gris solo los títulos de apartado (Planificar, Seguir, Facturar, Configurar);
+     lo que hay dentro, sobre blanco. */
+  .marco:not(.tecnico) .cabecera nav button.menu-grupo { min-height: 40px; margin-bottom: 2px; background: #f1f3f4; }
+  .marco:not(.tecnico) .cabecera nav button.menu-grupo:hover { background: #e3e5e8; }
+  .marco:not(.tecnico) .cabecera nav .menu-tarjeta { background: var(--color-superficie); }
+  .marco:not(.tecnico) .cabecera nav .menu-tarjeta a:hover:not(.active) { background: #f1f3f4; }
   /* 21/12: con la misma fuerza que la regla de la tarjeta (display: flex), que si no la pisaba y el apartado no se plegaba. */
   .marco:not(.tecnico) .cabecera nav .menu-tarjeta[hidden], .cabecera nav .menu-tarjeta[hidden] { display: none; }
 

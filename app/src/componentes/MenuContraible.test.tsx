@@ -139,3 +139,10 @@ describe('fuera del PC no cambia nada', () => {
     expect(screen.queryByRole('button', { name: /menú$/ })).toBeNull()
   })
 })
+
+describe('Texto de guía de los apartados (23/12)', () => {
+  it('cada apartado del PC tiene su texto de guía', async () => {
+    const { AYUDA_GRUPO } = await import('./Marco')
+    for (const g of ['planificar', 'seguir', 'facturar', 'configurar']) expect(AYUDA_GRUPO[g]?.length).toBeGreaterThan(20)
+  })
+})

@@ -18,7 +18,7 @@ export function Marco({ franja, derecha, oficina = false, tecnico = false, campo
   // El menú lateral de la oficina en el PC: apartados con título, plegables, y sus propios textos y entradas.
   const menuPc = pc && !tecnico
   // Decisión del 20/12/2026 (maquetas MovilRuta/MovilTrabajos/MovilMas), ampliada el 21/12 (encargo 3A): el técnico, fuera del PC,
-  // lleva abajo Ruta · Trabajos · Equipos · Más, con sus iconos propios; lo demás de su menú está en «Más». En el PC el técnico
+  // lleva abajo Trabajos · Ruta · Equipos · Más (orden del 23/12), con sus iconos propios; lo demás de su menú está en «Más». En el PC el técnico
   // conserva su menú de siempre.
   const barra = tecnico && !pc
   const rol = { oficina, tecnico, campo, pc }

@@ -13,3 +13,12 @@
 .equipos-de-baja li { padding: 0.75rem 0; border-top: 1px solid var(--color-borde); }
 .equipos-de-baja li:first-child { border-top: 0; padding-top: 0; }
 .equipos-de-baja a { min-height: var(--toque); }
+
+/* Puesta al día del móvil (22/12/2026): lista de Equipos en tarjetas. El nombre, la marca «De baja · motivo» y los
+   movimientos van en una columna a la derecha (antes la marca se estiraba y tapaba el nombre), los textos largos parten
+   la línea en vez de salirse, y el enlace al trabajo tiene 44 px de alto para el dedo. */
+.equipos-movil .equipo-valor { display: flex; flex-direction: column; align-items: flex-end; gap: 0.25rem; min-width: 0; text-align: right; overflow-wrap: anywhere; }
+.equipos-movil .equipo-valor .insignia { white-space: normal; text-align: right; }
+.equipos-movil .movimiento-equipo { overflow-wrap: anywhere; }
+.equipos-movil td > .valor { min-width: 0; overflow-wrap: anywhere; }
+.equipos-movil td .valor > a { display: inline-flex; align-items: center; min-height: var(--toque); }

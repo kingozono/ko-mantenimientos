@@ -98,10 +98,11 @@ export function textoResultado(t: Pick<TrabajoEntrega, 'tipo' | 'pendientes' | '
     const faltan = t.pendientes > 0 ? `: ${t.pendientes === 1 ? 'falta 1' : `faltan ${t.pendientes}`} por terminar` : ''
     return { boton: 'Anotar servicio parcial', linea: `No renueva el vencimiento del plan${faltan}.` }
   }
-  if (t.tipo === 'REPARACION') return { boton: 'Entregado al centro', linea: 'Es una reparación: no cambia el vencimiento del plan.' }
+  // 23/12: el botón dice lo que registra (el servicio realizado), no la entrega, que puede haberse hecho por otro medio.
+  if (t.tipo === 'REPARACION') return { boton: 'Registrar reparación realizada', linea: 'Es una reparación: no cambia el vencimiento del plan.' }
   // Solo el mantenimiento renueva el vencimiento: los otros tipos (migración 190000) no entran en ese circuito.
-  if (t.tipo !== 'MANTENIMIENTO') return { boton: 'Entregado al centro', linea: `Es ${nombreTipo(t.tipo).toLowerCase()}: no cambia el vencimiento del plan.` }
+  if (t.tipo !== 'MANTENIMIENTO') return { boton: 'Registrar trabajo realizado', linea: `Es ${nombreTipo(t.tipo).toLowerCase()}: no cambia el vencimiento del plan.` }
   const f = t.fecha_ultimo_terminado
   const dia = f ? ` (${f.slice(8, 10)}/${f.slice(5, 7)}/${f.slice(0, 4)})` : ''
-  return { boton: 'Entregado al centro', linea: `Renueva el vencimiento del plan desde el día en que se terminó el último equipo${dia}.` }
+  return { boton: 'Registrar mantenimiento realizado', linea: `Renueva el vencimiento del plan desde el día en que se terminó el último equipo${dia}.` }
 }

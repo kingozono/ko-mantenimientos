@@ -246,6 +246,8 @@ export type TrabajoAbierto = {
   id: number; plan_id: string | null; tipo: 'MANTENIMIENTO' | 'REPARACION'; donde_se_hace: 'TALLER' | 'CENTRO'
   tecnico_id: string | null; tecnico: string | null; abierto_en: string; cliente: string; centro: string
   alcance_vigente: number | null; pendientes: number | null; pendientes_entrega: number | null
+  /** `completo` y `fecha_ultimo_terminado` de v_trabajos_progreso (para registrar el resultado desde la lista); ausentes si no llegan. */
+  completo?: boolean | null; fecha_ultimo_terminado?: string | null
   /** Cierre (#151): solo existen cuando la base de datos ya los da. */
   se_puede_cerrar?: boolean | null; motivo_no_cerrable?: string | null
   /** «Tipo de SAT» del plan (#325): solo si la base de datos ya lo da; null = sin definir. */
@@ -270,8 +272,10 @@ type FilaTrabajo = { id: number; plan_id: string | null; tipo: TrabajoAbierto['t
   tecnico_id: string | null; abierto_en: string; cerrado_en?: string | null; centro_id?: number | null
   centros?: CentroIncrustado | null
   planes: { centros: CentroIncrustado | null } | null }
+type FilaEquipoTrabajo = { trabajo_id: number; cantidad: number | null; situacion: string; actualizado_en?: string | null; recibido_en?: string | null }
 type CentroIncrustado = { nombre: string | null; clientes: { nombre: string | null } | null }
 type Progreso = { trabajo_id: number; alcance_vigente: number | null; pendientes: number | null; pendientes_entrega: number | null
+  completo?: boolean | null; fecha_ultimo_terminado?: string | null
   se_puede_cerrar?: boolean | null; motivo_no_cerrable?: string | null }
 
 /** Los trabajos abiertos, los más antiguos primero: es la lista de lo que queda por hacer. */
@@ -350,13 +354,15 @@ async function leerTrabajosDe(cliente: SupabaseClient, estado: 'ABIERTO' | 'CERR
       .order('trabajo_id').range(d, h) as unknown as PromiseLike<Respuesta<Progreso>>),
     cliente.from('usuarios').select('id, nombre'),
     // Datos de apoyo (situación de los equipos y tipo de SAT del plan): si no se pueden leer, la lista sale igual, sin ellos.
-    porIds<{ trabajo_id: number; cantidad: number | null; situacion: string; actualizado_en?: string | null }>(ids, (trozo, d, h) =>
-      cliente.from('trabajo_equipos').select('trabajo_id, cantidad, situacion, actualizado_en').in('trabajo_id', trozo).eq('anulado', false)
-        .order('id').range(d, h) as unknown as PromiseLike<Respuesta<{ trabajo_id: number; cantidad: number | null; situacion: string; actualizado_en?: string | null }>>),
+    // '*' y no la lista: así trae recibido_en (BD-16) si la base ya lo tiene —para saber qué terminados de un trabajo del centro
+    // hay que entregar— y no falla si aún no (mismo criterio que la ficha del trabajo).
+    porIds<FilaEquipoTrabajo>(ids, (trozo, d, h) =>
+      cliente.from('trabajo_equipos').select('*').in('trabajo_id', trozo).eq('anulado', false)
+        .order('id').range(d, h) as unknown as PromiseLike<Respuesta<FilaEquipoTrabajo>>),
     porIds<{ id: string; modalidad_sat: string | null }>(planesIds, (trozo, d, h) => cliente.from('planes').select('id, modalidad_sat').in('id', trozo)
       .order('id').range(d, h) as unknown as PromiseLike<Respuesta<{ id: string; modalidad_sat: string | null }>>),
   ])
-  const porTrabajo = new Map<number, { cantidad: number | null; situacion: string }[]>()
+  const porTrabajo = new Map<number, FilaEquipoTrabajo[]>()
   const ultimo = new Map<number, string>()
   const hayEquipos = !eqs.error && Array.isArray(eqs.data)
   if (hayEquipos) {
@@ -380,6 +386,8 @@ async function leerTrabajosDe(cliente: SupabaseClient, estado: 'ABIERTO' | 'CERR
       cliente: centro?.clientes?.nombre ?? '', centro: centro?.nombre ?? '',
       alcance_vigente: p.get(x.id)?.alcance_vigente ?? null, pendientes: p.get(x.id)?.pendientes ?? null,
       pendientes_entrega: p.get(x.id)?.pendientes_entrega ?? null,
+      ...(p.get(x.id) && 'completo' in p.get(x.id)! ? { completo: p.get(x.id)!.completo ?? null } : {}),
+      ...(p.get(x.id) && 'fecha_ultimo_terminado' in p.get(x.id)! ? { fecha_ultimo_terminado: p.get(x.id)!.fecha_ultimo_terminado ?? null } : {}),
       ...(modalidad ? { modalidad_sat: (x.plan_id ? modalidad.get(x.plan_id) : null) ?? null } : {}),
       ...(hayEquipos ? { equipos: resumirEquipos(porTrabajo.get(x.id) ?? []) } : {}),
       ...(hayEquipos ? { ultimo_movimiento: mov && Date.parse(mov) > Date.parse(x.abierto_en) ? mov : x.abierto_en } : {}),

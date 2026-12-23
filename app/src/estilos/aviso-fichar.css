@@ -1,0 +1,9 @@
+/* Aviso «No has fichado la entrada» (23/12/2026): arriba en la Ruta y en Mis trabajos. Cabe a 320 px. */
+.aviso-fichar {
+  display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--esp-2, 0.5rem);
+  margin: 0 0 var(--esp-3, 0.75rem); padding: var(--esp-3, 0.75rem); border-radius: var(--radio, 8px);
+  background: var(--color-aviso-fondo); color: var(--color-aviso); border-left: 4px solid currentColor;
+}
+.aviso-fichar-texto { display: flex; align-items: center; gap: 0.5rem; margin: 0; flex: 1 1 12rem; min-width: 0; overflow-wrap: anywhere; }
+.aviso-fichar-texto svg { flex: none; }
+.aviso-fichar .aviso-fichar-boton { min-height: 48px; padding: 0 1rem; flex: 1 1 10rem; max-width: 100%; }

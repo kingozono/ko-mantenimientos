@@ -11,6 +11,7 @@ import {
   textoDistancia, textoDuracion, type ParadaRutaSalida, type Resultado, type SalidaRuta, type Tramo,
 } from '../lib/rutaSalida'
 import { motivoDireccionNoValida } from '../lib/rutaGoogle'
+import { VisitasPorAvisar } from '../componentes/avisar/VisitasPorAvisar'
 import { DIRECCION_TALLER } from '../lib/direccionTaller'
 
 const ACCION: Record<string, string> = {
@@ -150,6 +151,7 @@ export function RutaSalida({ cliente }: { cliente: SupabaseClient }) {
           </Link>
         </p>
       )}
+      <VisitasPorAvisar cliente={cliente} de={{ salidaId: salida.id }} titulo="Avisar a los clientes" />
       {aplazadas > 0 && <p className="suave pequeno">{aplazadas === 1 ? 'Una parada aplazada no entra' : `${aplazadas} paradas aplazadas no entran`} en la ruta.</p>}
 
       {resultado && 'error' in resultado && <p className="error" role="alert">{resultado.error}</p>}

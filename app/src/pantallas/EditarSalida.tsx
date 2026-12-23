@@ -22,6 +22,7 @@ import { sumarDias, textoFechaSalida } from '../lib/fechas'
 import { TituloSeccion } from '../componentes/ui/Seccion'
 import { leerAvisos, TEXTO_TIPO, type Aviso } from '../lib/avisos'
 import { textoPedido, textoVisita, usePedidosHechos } from '../lib/pedidoParada'
+import { AvisoDeVisita, useVisitas } from '../componentes/avisar/VisitasPorAvisar'
 import { abrirTrabajoRecogida, accionRecogida, enlazarParada } from '../lib/recogidaParada'
 
 const ACCIONES: { valor: Accion; texto: string }[] = [
@@ -238,6 +239,8 @@ export function EditarSalida({ cliente }: { cliente: SupabaseClient }) {
       .then((t) => { if (vivo) setTrabajosPlanes(t) }).catch(() => { if (vivo) setTrabajosPlanes(null) })
     return () => { vivo = false }
   }, [cliente, clavesPlanes])
+  // 23/12: avisar al cliente de cada visita ya guardada, con el mismo registro que «Avisar y confirmar visitas».
+  const visitas = useVisitas(cliente, salida?.id != null ? { salidaId: salida.id } : null, cambios)
   const nombreTecnico = (id: string) => tecnicos.find((t) => t.id === id)?.nombre ?? 'otro técnico (no activo)'
 
   // Planes que ya tienen alguna parada (con o sin trabajo): para no duplicar un aviso sobre un plan ya presente.
@@ -474,8 +477,7 @@ export function EditarSalida({ cliente }: { cliente: SupabaseClient }) {
 
       {editable && salida.estado === 'PREPARADA' && (
         <p className="orden-uso pequeno" aria-label="Orden de uso">
-          Orden de uso: <strong>Guardar borrador</strong> → <Link to="/llamadas" title="Llamar a los clientes para confirmar cada visita">Confirmar visitas</Link> (llamar
-          a los clientes) → <strong>Salida decidida</strong>.
+          Orden de uso: <strong>Guardar borrador</strong> → <Link to="/llamadas" title="Avisar a los clientes y anotar si confirman cada visita">Avisar y confirmar visitas</Link> → <strong>Salida decidida</strong>.
         </p>
       )}
 
@@ -498,6 +500,7 @@ export function EditarSalida({ cliente }: { cliente: SupabaseClient }) {
         <ol className="paradas-edicion">
           {salida.paradas.map((p, i) => {
             const l = lugar(p)
+            const visita = visitas.leidas?.salidas.flatMap((x) => x.paradas).find((x) => x.id === p.id)
             const sinTrabajo = salida.estado !== 'CERRADA' && sinTrabajoAbierto(p, trabajosPlanes)
             return (
             <li key={p.id ?? p.clave ?? `nueva-${i}-${p.plan_id}`} aria-label={`Parada ${i + 1}`}
@@ -518,7 +521,7 @@ export function EditarSalida({ cliente }: { cliente: SupabaseClient }) {
                     : <span>{p.etiqueta || etiquetaPlan(p.plan_id)}</span>}
                   {' '}<span className="mono suave">{p.plan_id}</span>
                   {p.trabajo_id && <span className="suave"> · trabajo {p.trabajo_id}</span>}
-                  {p.id !== undefined && <>{' '}<span className={`estado ${textoVisita(p.confirmacion).clase}`}>{textoVisita(p.confirmacion).texto}</span></>}
+                  {p.id !== undefined && <>{' '}<span className={`estado ${textoVisita(visita?.confirmacion ?? p.confirmacion).clase}`}>{textoVisita(visita?.confirmacion ?? p.confirmacion).texto}</span></>}
                   {(() => { const m = textoPedido(pedidos, p); return m && <>{' '}<span className={`estado ${m.clase}`}>{m.texto}</span></> })()}
                   {/* Administración registra también lo del técnico (como «Registrar …» en su ruta). */}
                   {campo && p.id !== undefined && p.trabajo_id != null && p.confirmacion !== 'APLAZADA' && (p.accion === 'RECOGIDA' || p.accion === 'ENTREGA') && (
@@ -589,6 +592,10 @@ export function EditarSalida({ cliente }: { cliente: SupabaseClient }) {
                   </div>
                 )}
               </div>
+              {visita && (
+                <AvisoDeVisita cliente={cliente} visitas={visitas} visita={visita} conRespuesta={false}
+                  bloqueado={cambios ? 'Guarda la salida antes de avisar: el aviso lleva la fecha y la hora guardadas.' : null} />
+              )}
             </li>
             )
           })}

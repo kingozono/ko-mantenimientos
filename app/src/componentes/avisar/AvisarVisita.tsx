@@ -5,7 +5,7 @@
 import { useId, useRef, useState } from 'react'
 import type { SupabaseClient } from '@supabase/supabase-js'
 import { anotarAviso, datosMensaje, ultimoAviso, type Medio, type VisitaAviso } from '../../lib/avisoVisita'
-import { correosDe, enlaceGmail, enlaceLlamar, enlaceMailto, enlaceWhatsApp, numeroWhatsApp, REMITENTE_PREVISTO, textoDestino } from '../../lib/contactoAviso'
+import { correosDe, enlaceGmail, enlaceLlamar, enlaceMailto, enlaceWhatsApp, numeroWhatsApp, textoDestino } from '../../lib/contactoAviso'
 import { mensajeCorreo, mensajeWhatsApp, type DatosPlantilla } from '../../lib/plantillasAviso'
 import { ClaveGuardado, esRechazoDefinitivo, textoError } from '../../lib/escritura'
 import { marcar, posponerYAplazar } from '../../lib/llamadas'
@@ -230,7 +230,7 @@ function PanelCorreo({ cliente, usuarioId, rol, v, disponible, ocupado, msj, alC
         : <p>Para <strong>{para}</strong>{v.contacto ? ` · ${v.contacto}` : ''}</p>}
       <label className="campo">Asunto<input value={asunto} onChange={(e) => setAsunto(e.target.value)} /></label>
       <label className="campo">Mensaje (puedes cambiarlo)<textarea rows={10} value={cuerpo} onChange={(e) => setCuerpo(e.target.value)} /></label>
-      <p className="av-remitente">Envíalo desde <strong>{REMITENTE_PREVISTO}</strong>: elígelo en «De» antes de enviar. La app no puede elegirlo por ti.</p>
+      <p className="av-remitente">Envíalo desde <strong>el buzón de soporte</strong>: elígelo en «De» antes de enviar. La app no puede elegirlo por ti.</p>
       <div className="av-botones">
         <a className={`boton${abierto ? ' secundario' : ''}`} href={enlaceGmail(para, asunto, cuerpo)} target="_blank" rel="noopener noreferrer" onClick={() => setAbierto(true)}>Abrir en Gmail</a>
         <a className="boton secundario" href={enlaceMailto(para, asunto, cuerpo)} onClick={() => setAbierto(true)}>Abrir el programa de correo</a>

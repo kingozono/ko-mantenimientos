@@ -1,9 +1,5 @@
 // A qué número o correo se avisa y los enlaces que abren WhatsApp o el correo con el mensaje puesto (23/12/2026).
 // Solo compone enlaces: no llama a ningún servicio ni envía nada. Repositorio público: sin datos.
-import { DOMINIO_GOOGLE } from './sesion'
-
-/** Remitente previsto de los avisos: el buzón de soporte. La app no puede elegirlo; se recuerda en pantalla. */
-export const REMITENTE_PREVISTO = `soporte@${DOMINIO_GOOGLE}`
 
 /**
  * Número para wa.me (solo cifras, con prefijo) o null si no vale. España: móviles que empiezan por 6 o 7, con o sin prefijo 34.

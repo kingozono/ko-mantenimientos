@@ -76,7 +76,7 @@ describe('Avisar y confirmar visitas', () => {
     const f = montar()
     const li = await visita('9001-01-01')
     await userEvent.click(within(li).getByRole('button', { name: 'Correo' }))
-    expect(li).toHaveTextContent('elígelo en «De» antes de enviar')
+    expect(li).toHaveTextContent('Envíalo desde el buzón de soporte: elígelo en «De» antes de enviar.')
     expect((within(li).getByLabelText('Asunto') as HTMLInputElement).value).toMatch(/^Visita de King-Ozono: /)
     const gmail = new URL(within(li).getByRole('link', { name: 'Abrir en Gmail' }).getAttribute('href')!)
     expect(gmail.searchParams.get('to')).toBe('centro@example.com')

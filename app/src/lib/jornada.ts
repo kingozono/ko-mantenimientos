@@ -157,3 +157,21 @@ export function madridAISO(fecha: string, hora: string): string | null {
   const validos = [2, 1].map((off) => local - off * 3600000).filter((t) => comoMadrid(t) === local)
   return validos.length ? new Date(Math.min(...validos)).toISOString() : null
 }
+
+// ----------------------------------------------------------------------------- aviso «No has fichado la entrada»
+
+/** Fuera de jornada: sin entrada hoy o con la salida como último fichaje (como «Fuera de jornada» en Mi jornada). */
+export const fueraDeJornada = (s: Situacion) => s === 'sin_empezar' || s === 'terminada'
+
+/** ¿Hay que recordar a esta persona que fiche la entrada? (aviso en la Ruta y en Mis trabajos, 23/12/2026).
+ *  Sí solo si el registro está en marcha, la persona está dada de alta y ficha, y hoy está fuera de jornada (misma regla que
+ *  Mi jornada: fichajes vigentes de hoy y resumenDia). Lee lo justo: ajustes, su fila y sus fichajes de hoy.
+ *  Cualquier fallo de lectura se propaga: quien lo llama decide (el aviso, por ejemplo, no se muestra). */
+export async function debeFicharEntrada(cliente: SupabaseClient, usuarioId: string): Promise<boolean> {
+  const ajustes = await leerAjustes(cliente)
+  if (!ajustes?.activo) return false
+  const persona = await leerPersona(cliente, usuarioId)
+  if (!persona?.ficha) return false
+  const hoy = hoyMadrid()
+  return fueraDeJornada(resumenDia(await leerFichajes(cliente, hoy, hoy, usuarioId)).situacion)
+}

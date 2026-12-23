@@ -129,16 +129,16 @@ describe('Hoy', () => {
 })
 
 describe('Rutas', () => {
-  const contacto = { id: 1, nombre: 'Centro ficticio 01', telefono: '900 000 000', direccion: 'Calle Ficticia 1', poblacion: 'Municipio A', clientes: { nombre: 'Cliente ficticio 9001' } }
+  const contacto = { id: 1, nombre: 'Centro ficticio 01', telefono: '000 000 000', direccion: 'Calle Ficticia 1', poblacion: 'Municipio A', clientes: { nombre: 'Cliente ficticio 9001' } }
   const conContacto = () => ({ paradas: tablasPanelPc().paradas.map((p) => ({ ...p, planes: { centros: contacto } })) })
   it('paradas con estado, «Llamar» (con la corrección vigente) y «Cómo llegar»', async () => {
-    montar('/ruta', { tablas: { ...conContacto(), correcciones_centro: [{ centro_id: 1, campo: 'telefono', valor: '900 000 099', estado: 'VIGENTE' }] } })
+    montar('/ruta', { tablas: { ...conContacto(), correcciones_centro: [{ centro_id: 1, campo: 'telefono', valor: '000 000 099', estado: 'VIGENTE' }] } })
     const r = await screen.findByRole('region', { name: 'Ruta de Técnico A ficticio' })
     const paradas = within(r).getAllByRole('listitem')
     expect(paradas).toHaveLength(3)
     expect(paradas[0]).toHaveAttribute('aria-current', 'step')
     expect(paradas[0]).toHaveTextContent('Cita confirmada')
-    expect((await within(paradas[0]).findByRole('link', { name: 'Llamar a Centro ficticio 01' }))).toHaveAttribute('href', 'tel:900000099')
+    expect((await within(paradas[0]).findByRole('link', { name: 'Llamar a Centro ficticio 01' }))).toHaveAttribute('href', 'tel:000000099')
     expect(within(paradas[0]).getByRole('link', { name: 'Cómo llegar a Centro ficticio 01' }).getAttribute('href')).toContain('google.com/maps/dir')
     expect(within(paradas[0]).getByRole('link', { name: 'Centro ficticio 01: abrir el trabajo T-00081' })).toHaveAttribute('href', '/trabajos/81')
   })
@@ -204,7 +204,7 @@ describe('Buscar', () => {
   const cliente9001 = { codigo_erp: '9001', nombre: 'Almacén ficticio' }
   const tablas = (): Tablas => ({
     clientes: [{ id: 1, codigo_erp: '9001', nombre: 'Almacén ficticio', activo: true }],
-    centros: [{ id: 5, cliente_id: 1, numero: '05', nombre: 'Centro ficticio 05', poblacion: 'Municipio E', telefono: '900 000 000', activo: true, clientes: cliente9001 }],
+    centros: [{ id: 5, cliente_id: 1, numero: '05', nombre: 'Centro ficticio 05', poblacion: 'Municipio E', telefono: '000 000 000', activo: true, clientes: cliente9001 }],
     planes: [{ id: '9001-05-01', centro_id: 5, activo: true }],
     trabajos: [{ id: 12, tipo: 'MANTENIMIENTO', estado: 'ABIERTO', plan_id: '9001-05-01', centro_id: 5 }, { id: 7, tipo: 'REPARACION', estado: 'CERRADO', plan_id: null, centro_id: 5, centros: { id: 5, nombre: 'Centro ficticio 05', clientes: cliente9001 } }],
     equipos: [{ id: 3, centro_id: 5, modelo: 'Modelo ficticio', numero_serie: 'FIC-00003', activo: true, centros: { nombre: 'Centro ficticio 05', clientes: cliente9001 } }, { id: 4, centro_id: 5, modelo: 'Modelo ficticio', numero_serie: 'KO-00001', activo: false }],
@@ -220,7 +220,7 @@ describe('Buscar', () => {
     expect((await de('Centros')).getByRole('link', { name: /Centro ficticio 05.*Municipio E/ })).toHaveAttribute('href', '/datos/centros/5')
     expect((await de('Planes')).getByRole('link', { name: /9001-05-01.*Almacén/ })).toHaveAttribute('href', '/planes/9001-05-01')
     expect((await de('Trabajos')).getByRole('link', { name: /T-00012 · Mantenimiento/ })).toHaveAttribute('href', '/trabajos/12')
-    expect((await de('Centros')).getByRole('link', { name: 'Llamar: Centro ficticio 05' })).toHaveAttribute('href', 'tel:900000000')
+    expect((await de('Centros')).getByRole('link', { name: 'Llamar: Centro ficticio 05' })).toHaveAttribute('href', 'tel:000000000')
     expect([veces(f, 'clientes'), veces(f, 'centros'), veces(f, 'planes')]).toEqual([1, 1, 1])
     await waitFor(() => expect(veces(f, 'equipos')).toBe(1))      // siete letras, una sola pregunta
   })

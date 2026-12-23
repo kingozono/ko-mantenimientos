@@ -58,8 +58,14 @@ function FormConfiguracion({ titulo, boton, alGuardar }: {
   )
 }
 
-/** Ficha del equipo: referencia vigente, historial y (administración) nueva referencia. */
-export function ConfiguracionEquipo({ cliente, equipoId, admin }: { cliente: SupabaseClient; equipoId: number; admin: boolean }) {
+/**
+ * Ficha del equipo: referencia vigente, historial y (administración) nueva referencia.
+ * Ficha única (23/12/2026): `conHistorial={false}` cuando el historial de configuración ya sale en el historial del equipo
+ * (no se repite), y `alGuardar` para que la ficha lo relea tras guardar una referencia.
+ */
+export function ConfiguracionEquipo({ cliente, equipoId, admin, conHistorial = true, alGuardar, titulo = 'Configuración' }: {
+  cliente: SupabaseClient; equipoId: number; admin: boolean; conHistorial?: boolean; alGuardar?: () => void; titulo?: string
+}) {
   const [lista, setLista] = useState<Configuracion[] | null>(null)
   const [error, setError] = useState('')
   const [recarga, setRecarga] = useState(0)
@@ -71,12 +77,12 @@ export function ConfiguracionEquipo({ cliente, equipoId, admin }: { cliente: Sup
   const ref = lista ? referenciaVigente(lista) : undefined
   return (
     <div className="bloque configuracion-equipo">
-      <h2>Configuración</h2>
+      <h2>{titulo}</h2>
       {error ? <p className="error" role="alert">{error}</p> : lista === null ? <p className="suave">Cargando…</p> : (
         <>
           <p aria-label="Referencia vigente">{ref ? <><strong>Referencia:</strong> {textoConfiguracion(ref)}
             <span className="suave pequeno"> · {fechaHora(ref.creado_en)}</span></> : <span className="suave">Sin configuración de referencia.</span>}</p>
-          {lista.length > 0 && (
+          {conHistorial && lista.length > 0 && (
             <details>
               <summary>Historial ({lista.length})</summary>
               <ul className="historial-configuracion">
@@ -91,6 +97,7 @@ export function ConfiguracionEquipo({ cliente, equipoId, admin }: { cliente: Sup
               alGuardar={async (d, id) => {
                 await guardarConfiguracion(cliente, { id, equipo_id: equipoId, trabajo_equipo_id: null, ...d })
                 setRecarga((n) => n + 1)
+                alGuardar?.()
               }} />
           )}
         </>

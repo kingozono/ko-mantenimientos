@@ -1,7 +1,7 @@
 // Ficha de un dato maestro (#109): datos, alta y cambio (solo administración), registros que cuelgan
 // de él, propuestas de corrección (centros) e historial de altas y cambios.
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from 'react'
-import { Link, useLocation, useNavigate, useParams, useSearchParams } from 'react-router-dom'
+import { Link, Navigate, useLocation, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import type { SupabaseClient } from '@supabase/supabase-js'
 import type { Perfil } from '../lib/sesion'
 import { TituloSeccion } from '../componentes/ui/Seccion'
@@ -9,47 +9,30 @@ import { Insignia } from '../componentes/ui/Piezas'
 import { CampoDato } from '../componentes/CampoDato'
 import { NotasCentroBloque } from '../componentes/NotasCentro'
 import { PlanosCentro } from '../componentes/PlanosCentro'
-import { ConfiguracionEquipo } from '../componentes/ConfiguracionEquipo'
-import { FotosEquipo } from '../componentes/FotosEquipo'
 import { TrabajosDelPlan } from '../componentes/TrabajosDelPlan'
 import { PiezasModelo } from '../componentes/PiezasModelo'
 import { CoberturaPlan } from '../componentes/CoberturaPlan'
 import { PlanesCentro } from '../componentes/PlanesCentro'
 import {
-  CAMPOS_CORRECCION, DEF, ETIQUETA_CORRECCION, aTexto, camposDe, crear, datosAlta, diferencias, editar, inicioAlta,
-  anidado, esCambioAjeno, esTabla, leerHijos, leerHistorial, leerPropuestas, textoBaja, leerRegistro, listar, mostrar, proponer,
+  CAMPOS_CORRECCION, DEF, ETIQUETA_CORRECCION, camposDe, crear, datosAlta, inicioAlta,
+  anidado, esTabla, leerHijos, leerHistorial, leerPropuestas, textoBaja, leerRegistro, listar, mostrar, proponer,
   type Campo, type CampoCorreccion, type EntradaHistorial, type Fila, type Tabla,
   siguienteNumeroCentro,
 } from '../lib/datosMaestros'
 import { ClaveGuardado, GuardadoPendiente, esRechazoDefinitivo, textoError } from '../lib/escritura'
+import { useCamposConModelos, useEdicionDato } from '../lib/edicionDato'
 import { codigoPropuesto } from '../lib/zonasArbol'
 import { camposConZonaDependiente } from '../lib/zonasCentro'
 
 const fechaHora = (iso: string) => new Date(iso).toLocaleString('es-ES', { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' })
-const textosDe = (tabla: Tabla, fila: Fila, alta = false) =>
-  Object.fromEntries(camposDe(tabla, alta).map((c) => [c.nombre, aTexto(c, fila[c.nombre])]))
 
 export function DatoFicha({ cliente, perfil }: { cliente: SupabaseClient; perfil: Perfil }) {
   const { tabla, registro } = useParams()
   if (!esTabla(tabla) || !registro) return <section><h1>Dato no válido</h1><p><Link to="/datos">Volver a los datos</Link></p></section>
+  // 23/12/2026: los equipos tienen una sola ficha, la de Seguir → Equipos (la ruta ya redirige; esto es por si se monta aquí).
+  if (tabla === 'equipos') return <Navigate to={`/equipos/${encodeURIComponent(registro)}`} replace />
   // Una ficha por usuario y registro: al cambiar de registro (o de cuenta) no quedan borradores.
   return <Ficha key={`${perfil.id}:${tabla}:${registro}`} cliente={cliente} perfil={perfil} tabla={tabla} registro={registro} />
-}
-
-type Carga = { tipo: 'cargando' } | { tipo: 'no_existe' } | { tipo: 'error'; mensaje: string } | { tipo: 'ok'; fila: Fila }
-
-/** En equipos, el campo «Modelo» sugiere los modelos activos del catálogo (#152). */
-function useCamposConModelos(cliente: SupabaseClient, tabla: Tabla, base: Campo[]): Campo[] {
-  const [modelos, setModelos] = useState<string[]>([])
-  useEffect(() => {
-    if (tabla !== 'equipos') return
-    let vivo = true
-    listar(cliente, 'modelos_equipos')
-      .then((f) => { if (vivo) setModelos(f.filter((m) => m.activo !== false).map((m) => String(m.nombre))) })
-      .catch(() => { /* sin sugerencias se escribe igual */ })
-    return () => { vivo = false }
-  }, [cliente, tabla])
-  return modelos.length ? base.map((c) => (c.nombre === 'modelo' ? { ...c, sugerencias: modelos } : c)) : base
 }
 
 /**
@@ -73,44 +56,33 @@ function Ficha({ cliente, perfil, tabla, registro }: { cliente: SupabaseClient; 
   const admin = perfil.rol === 'administracion'
   const def = DEF[tabla]
   const campos = useCamposConModelos(cliente, tabla, camposDe(tabla, false))
-  const [carga, setCarga] = useState<Carga>({ tipo: 'cargando' })
-  const [textos, setTextos] = useState<Record<string, string>>({})
   // 22/12 (administración): tras dar de alta un cliente, su ficha lo dice y ofrece añadir sus centros debajo.
   const estadoNav = useLocation().state as { aviso?: unknown } | null
-  const [aviso, setAviso] = useState<string | null>(() => (typeof estadoNav?.aviso === 'string' ? estadoNav.aviso : null))
-  const [error, setError] = useState<string | null>(null)
-  const [ocupado, setOcupado] = useState(false)
   const [historial, setHistorial] = useState<EntradaHistorial[] | null>(null)
   const [hijos, setHijos] = useState<{ tabla: Tabla; filas: Fila[] }[]>([])
   // #323: en la ficha de un plan, los equipos de su centro (con alta directa).
   const [equiposCentro, setEquiposCentro] = useState<Fila[]>([])
   const [pendientes, setPendientes] = useState(0)
-  const clave = useRef(new ClaveGuardado())
-  const zonas = useZonas(cliente, tabla)
-  const camposVista = useMemo(
-    () => camposConZonaDependiente(campos, zonas, textos.codigo_postal ?? '', textos.zona_codigo ?? '', textos.provincia ?? ''),
-    [campos, zonas, textos.codigo_postal, textos.zona_codigo, textos.provincia])
-
-  // Lee el registro y deja el formulario con sus valores: son los «antes» que se mandarán al guardar.
-  const leer = useCallback(async () => {
-    try {
-      const fila = await leerRegistro(cliente, tabla, registro)
-      if (!fila) { setCarga({ tipo: 'no_existe' }); return }
-      setCarga({ tipo: 'ok', fila })
-      setTextos(textosDe(tabla, fila))
-      if (tabla === 'planes' && fila.centro_id != null) {
+  // Lectura y guardado del dato (lib/edicionDato, compartido con la ficha del equipo); tras cada lectura, lo que cuelga de él.
+  const edicion = useEdicionDato({
+    cliente, perfil, tabla, registro, campos,
+    avisoInicial: typeof estadoNav?.aviso === 'string' ? estadoNav.aviso : null,
+    alLeer: (fila) => {
+      if (fila && tabla === 'planes' && fila.centro_id != null) {
         leerHijos(cliente, 'centros', String(fila.centro_id))
           .then((h) => setEquiposCentro(h.find((x) => x.tabla === 'equipos')?.filas ?? []))
           .catch(() => setEquiposCentro([]))
       }
-    } catch (e) {
-      setCarga({ tipo: 'error', mensaje: (e as Error).message })
-    }
-    leerHistorial(cliente, tabla, registro).then(setHistorial).catch(() => setHistorial([]))
-    leerHijos(cliente, tabla, registro).then(setHijos).catch(() => setHijos([]))
-    if (tabla === 'centros') leerPropuestas(cliente, Number(registro)).then((p) => setPendientes(p.length)).catch(() => setPendientes(0))
-  }, [cliente, tabla, registro])
-  useEffect(() => { void leer() }, [leer])
+      leerHistorial(cliente, tabla, registro).then(setHistorial).catch(() => setHistorial([]))
+      leerHijos(cliente, tabla, registro).then(setHijos).catch(() => setHijos([]))
+      if (tabla === 'centros') leerPropuestas(cliente, Number(registro)).then((p) => setPendientes(p.length)).catch(() => setPendientes(0))
+    },
+  })
+  const { carga, textos, setTextos, aviso, error, ocupado, leer, guardar } = edicion
+  const zonas = useZonas(cliente, tabla)
+  const camposVista = useMemo(
+    () => camposConZonaDependiente(campos, zonas, textos.codigo_postal ?? '', textos.zona_codigo ?? '', textos.provincia ?? ''),
+    [campos, zonas, textos.codigo_postal, textos.zona_codigo, textos.provincia])
   // Tras el alta de un centro desde la ficha del cliente: solo se releen los centros (lo que se esté
   // escribiendo en los datos del cliente no se pierde).
   const releerHijos = useCallback(() => leerHijos(cliente, tabla, registro).then(setHijos).catch(() => { /* la lista se queda como estaba */ }),
@@ -120,33 +92,6 @@ function Ficha({ cliente, perfil, tabla, registro }: { cliente: SupabaseClient; 
   if (carga.tipo === 'no_existe') return <section><h1>No existe</h1><p><Link to={`/datos?tabla=${tabla}`}>Volver a {def.etiqueta.toLowerCase()}</Link></p></section>
   if (carga.tipo === 'error') return <section><h1>{def.etiqueta}</h1><p className="error" role="alert">No se ha podido leer: {carga.mensaje}</p></section>
   const original = carga.fila
-
-  async function guardar(ev: FormEvent) {
-    ev.preventDefault()
-    setAviso(null)
-    setError(null)
-    const d = diferencias(campos, original, textos)
-    if ('error' in d) { setError(d.error); return }
-    if (Object.keys(d.cambios).length === 0) { setAviso('No hay cambios que guardar.'); return }
-    setOcupado(true)
-    const k = clave.current.para(JSON.stringify([tabla, registro, d.cambios, d.antes]))
-    const r = await editar(cliente, perfil.id, k, tabla, registro, d.cambios, d.antes)
-    setOcupado(false)
-    if (!r.error) {
-      clave.current.olvidar()
-      setAviso('Guardado.')
-      await leer()
-      return
-    }
-    if (esCambioAjeno(r)) {
-      clave.current.olvidar()
-      await leer()
-      setError('Otra persona ha cambiado este dato desde que lo abriste. Se ha vuelto a cargar con sus valores actuales: revisa y vuelve a guardar.')
-      return
-    }
-    if (esRechazoDefinitivo(r)) clave.current.olvidar()
-    setError(textoError(r))
-  }
 
   const hijo = (t: Tabla) => hijos.find((h) => h.tabla === t)?.filas ?? []
   // Al dar de baja un centro o un cliente, sus planes dejan de salir en Vencimientos (#173).
@@ -198,12 +143,9 @@ function Ficha({ cliente, perfil, tabla, registro }: { cliente: SupabaseClient; 
             <div className="botones">
               <button type="submit" disabled={ocupado}>{ocupado ? 'Guardando…' : 'Guardar cambios'}</button>
               <button type="button" className="secundario" disabled={ocupado}
-                onClick={() => { setTextos(textosDe(tabla, original)); setError(null); setAviso(null) }}>Deshacer</button>
+                onClick={edicion.deshacer}>Deshacer</button>
             </div>
-            {/* 21/12: un equipo se da de baja (o de alta otra vez) desde su ficha, con motivo; aquí ya no se cambia «Activo». */}
-            {tabla === 'equipos'
-              ? <p className="suave pequeno">Para dar de baja o de alta este equipo, usa «Dar de baja» en <Link to={`/equipos/${registro}`}>su ficha</Link>.</p>
-              : tabla !== 'planes' && <p className="suave pequeno">Dar de baja: quita «{campos.find((c) => c.nombre === 'activo')?.etiqueta ?? 'Activo'}». Nada se borra.</p>}
+            {tabla !== 'planes' && <p className="suave pequeno">Dar de baja: quita «{campos.find((c) => c.nombre === 'activo')?.etiqueta ?? 'Activo'}». Nada se borra.</p>}
           </form>
         ) : (
           <dl className="datos-lectura">
@@ -236,9 +178,6 @@ function Ficha({ cliente, perfil, tabla, registro }: { cliente: SupabaseClient; 
         <PiezasModelo cliente={cliente} usuarioId={perfil.id} modeloId={Number(registro)}
           puedeCambiar={perfil.rol === 'administracion' || perfil.rol === 'oficina'} />
       )}
-      {tabla === 'equipos' && <ConfiguracionEquipo cliente={cliente} equipoId={Number(registro)} admin={admin} />}
-      {/* #339: fotos de la etiqueta, solo lectura (la foto oficial necesita migración y «aprobado»). */}
-      {tabla === 'equipos' && <FotosEquipo cliente={cliente} equipoId={Number(registro)} />}
 
       {tabla === 'planes' && original.centro_id != null && (
         <Hijos titulo="Equipos del centro" tabla="equipos" filas={equiposCentro}
@@ -290,7 +229,7 @@ function Hijos({ titulo, tabla, filas, alta, nota }: { titulo: string; tabla: Ta
         <ul className="lista-datos">
           {filas.map((f) => (
             <li key={String(f[DEF[tabla].clave])}>
-              <Link to={`/datos/${tabla}/${encodeURIComponent(String(f[DEF[tabla].clave]))}`}>{DEF[tabla].titulo(f) || '(sin nombre)'}</Link>
+              <Link to={tabla === 'equipos' ? `/equipos/${encodeURIComponent(String(f.id))}` : `/datos/${tabla}/${encodeURIComponent(String(f[DEF[tabla].clave]))}`}>{DEF[tabla].titulo(f) || '(sin nombre)'}</Link>
               {f.activo === false && <Insignia tono="neutra">De baja</Insignia>}
             </li>
           ))}
@@ -699,7 +638,7 @@ function Alta({ cliente, perfil, tabla, padre, inicial, volver, enLinea }: {
               En este centro ya hay {repetidos.length === 1 ? 'un equipo activo' : `${repetidos.length} equipos activos`} con ese número de serie:{' '}
               {repetidos.map((e, i) => (
                 <span key={String(e.id)}>{i > 0 && ', '}{volver && ocupado ? DEF.equipos.titulo(e)
-                  : <Link to={`/datos/equipos/${encodeURIComponent(String(e.id))}`}>{DEF.equipos.titulo(e)}</Link>}</span>
+                  : <Link to={`/equipos/${encodeURIComponent(String(e.id))}`}>{DEF.equipos.titulo(e)}</Link>}</span>
               ))}. Comprueba que no es el mismo antes de darlo de alta.
             </p>
           )}

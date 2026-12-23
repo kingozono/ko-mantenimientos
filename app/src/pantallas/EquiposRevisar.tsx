@@ -132,11 +132,11 @@ function CasoEquipo({ caso, cliente, perfil, admin, alResolver }: {
       <p><Insignia tono={caso.tipo === 'MOVIMIENTO' ? 'info' : 'aviso'}>{TEXTO_TIPO[caso.tipo]}</Insignia></p>
       {caso.tipo === 'DUPLICADO' ? (
         <ol className="pareja">
-          <li><Link to={`/datos/equipos/${caso.equipo_id}`}>{textoEquipo(e)}</Link> <span className="suave pequeno">· {textoCentro(e?.centros ?? null)} · nº {caso.equipo_id}</span></li>
-          <li><Link to={`/datos/equipos/${caso.otro_equipo_id}`}>{textoEquipo(o)}</Link> <span className="suave pequeno">· {textoCentro(o?.centros ?? null)} · nº {caso.otro_equipo_id}</span></li>
+          <li><Link to={`/equipos/${caso.equipo_id}`}>{textoEquipo(e)}</Link> <span className="suave pequeno">· {textoCentro(e?.centros ?? null)} · nº {caso.equipo_id}</span></li>
+          <li><Link to={`/equipos/${caso.otro_equipo_id}`}>{textoEquipo(o)}</Link> <span className="suave pequeno">· {textoCentro(o?.centros ?? null)} · nº {caso.otro_equipo_id}</span></li>
         </ol>
       ) : (
-        <p><Link to={`/datos/equipos/${caso.equipo_id}`}>{textoEquipo(e)}</Link>
+        <p><Link to={`/equipos/${caso.equipo_id}`}>{textoEquipo(e)}</Link>
           {caso.tipo === 'SIN_IDENTIDAD' && <span className="suave pequeno"> · {textoCentro(e?.centros ?? null)}</span>}</p>
       )}
       {caso.tipo === 'MOVIMIENTO' && (

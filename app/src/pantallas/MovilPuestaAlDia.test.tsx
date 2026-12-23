@@ -48,14 +48,20 @@ describe('Mis trabajos · urgencia (#540 en el móvil)', () => {
     await waitFor(() => expect(orden()).toEqual(['Trabajo T-00073', 'Trabajo T-00072', 'Trabajo T-00071', 'Trabajo T-00075', 'Trabajo T-00074']))
     const urgente = screen.getByRole('listitem', { name: 'Trabajo T-00073' })
     expect(urgente).toHaveTextContent('Urgente')
-    expect(urgente).toHaveClass('con-urgencia', 'urgente')
-    expect(screen.getByRole('listitem', { name: 'Trabajo T-00072' })).toHaveTextContent('Alta · hasta 31/12')
+    // Móvil V1.2 (23/12): la tarjeta lleva barra lateral roja (Urgente) o ámbar (Alta), además de la palabra.
+    const tarjeta = (li: HTMLElement) => li.querySelector('.mv-tarjeta')
+    expect(tarjeta(urgente)).toHaveClass('mv-tarjeta-urgente')
+    const alta = screen.getByRole('listitem', { name: 'Trabajo T-00072' })
+    expect(alta).toHaveTextContent('Alta · hasta 31/12')
+    expect(tarjeta(alta)).toHaveClass('mt-urgente-alta')
+    expect(tarjeta(alta)).not.toHaveClass('mv-tarjeta-urgente')
     for (const n of ['T-00071', 'T-00075']) {
       const li = screen.getByRole('listitem', { name: `Trabajo ${n}` })
       expect(li).not.toHaveTextContent(/Urgente|Alta|Normal/)
-      expect(li).not.toHaveClass('con-urgencia')
+      expect(tarjeta(li)).not.toHaveClass('mv-tarjeta-urgente')
+      expect(tarjeta(li)).not.toHaveClass('mt-urgente-alta')
     }
-    expect(screen.getByRole('listitem', { name: 'Trabajo T-00074' })).toHaveTextContent('Sin técnico asignado')
+    expect(screen.getByRole('region', { name: 'Sin técnico asignado' })).toContainElement(screen.getByRole('listitem', { name: 'Trabajo T-00074' }))
   })
 
   it('sin la parte de la base (migración sin aplicar): la lista sale como antes, sin marcas ni aviso', async () => {
@@ -111,20 +117,20 @@ describe('Mi jornada · estado y mensajes', () => {
     r1.unmount()
     const r2 = render(<MiJornada cliente={jornada([fichaje(1, 'ENTRADA', '07:58')]).cliente} perfil={TECNICO} />)
     expect(await screen.findByText('Trabajando desde las 07:58')).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: 'Fichar pausa' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Pausa' })).toBeInTheDocument()
     r2.unmount()
     render(<MiJornada cliente={jornada([fichaje(1, 'ENTRADA', '07:58'), fichaje(2, 'PAUSA', '10:30')]).cliente} perfil={TECNICO} />)
     expect(await screen.findByText('En pausa desde las 10:30')).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: 'Fichar fin de pausa' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Reanudar' })).toBeInTheDocument()
   })
 
   it('al fichar, solo el botón pulsado dice «Fichando…»', async () => {
     let soltar: (v: { data: unknown; error: unknown; status: number }) => void = () => {}
     const f = jornada([fichaje(1, 'ENTRADA', '07:58')], () => new Promise((r) => { soltar = r }))
     render(<MiJornada cliente={f.cliente} perfil={TECNICO} />)
-    await userEvent.click(await screen.findByRole('button', { name: 'Fichar pausa' }))
+    await userEvent.click(await screen.findByRole('button', { name: 'Pausa' }))
     expect(await screen.findByRole('button', { name: 'Fichando…' })).toBeDisabled()
-    expect(screen.getByRole('button', { name: 'Fichar salida' })).toBeDisabled()
+    expect(screen.getByRole('button', { name: 'Salir' })).toBeDisabled()
     soltar({ data: 1, error: null, status: 200 })
     expect(await screen.findByText('Fichaje registrado')).toBeInTheDocument()
   })
@@ -135,7 +141,7 @@ describe('Mi jornada · estado y mensajes', () => {
     expect(await screen.findByText(/administración ha indicado que tu cuenta no ficha/)).toBeInTheDocument()
     expect(screen.getByText('No fichas')).toBeInTheDocument()
     expect(screen.queryByText('Próximamente')).toBeNull()
-    expect(screen.queryByRole('button', { name: /Fichar/ })).toBeNull()
+    expect(screen.queryByRole('button', { name: /Fichar|Entrar/ })).toBeNull()
   })
 
   it('en marcha y la cuenta sin dar de alta: tampoco dice «Próximamente»', async () => {
@@ -153,9 +159,10 @@ describe('Equipos · motivo de la baja en el móvil', () => {
     return t
   }
   it('en la tarjeta de la lista, la marca va junto al nombre, en el mismo bloque', async () => {
-    montar('/equipos', tablasBaja())
-    const nombre = await screen.findByText('Generador ficticio F · nº KO-00007')
-    const bloque = nombre.closest('.equipo-valor')!
+    // Móvil V1.2 · 1C: la lista nueva del técnico; buscando por la pegatina (sale aunque no esté pendiente). 23/12: la marca va en la misma línea que el nº de serie.
+    montar('/equipos?buscar=KO-00007', tablasBaja())
+    const nombre = await screen.findByText('Nº KO-00007')
+    const bloque = nombre.closest('.mv-equipo-linea')!
     expect(bloque).not.toBeNull()
     await waitFor(() => expect(bloque).toHaveTextContent('De baja · Reciclaje / achatarrado'))
   })

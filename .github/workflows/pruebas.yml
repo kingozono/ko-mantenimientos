@@ -17,6 +17,9 @@ jobs:
       - uses: actions/checkout@v4
       - name: Sin datos reales ni secretos
         run: bash scripts/guardia_datos.sh
+      # Regla 6 de dictamen.yml (herencia del dictamen tras un merge de main, 22/12/2026): repositorio git temporal y ficticio.
+      - name: Herencia del dictamen
+        run: bash scripts/probar_dictamen_herencia.sh
 
   pruebas-bd:
     name: pruebas-bd

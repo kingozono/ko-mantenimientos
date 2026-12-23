@@ -15,7 +15,8 @@ import { ArbolZonas } from './ZonasArbol'
 import { TecnicoPredeterminado } from '../componentes/Tecnicos'
 
 const MAX_LISTA = 100
-const enlace = (t: Tabla, f: Fila) => `/datos/${t}/${encodeURIComponent(String(f[DEF[t].clave]))}`
+// 23/12/2026: un equipo lleva a su ficha única (Seguir → Equipos), donde se consulta, se editan sus datos y se da de baja.
+const enlace = (t: Tabla, f: Fila) => (t === 'equipos' ? `/equipos/${encodeURIComponent(String(f.id))}` : `/datos/${t}/${encodeURIComponent(String(f[DEF[t].clave]))}`)
 const fechaHora = (iso: string) => new Date(iso).toLocaleString('es-ES', { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' })
 
 export function Pestanas({ activa }: { activa: Tabla | 'correcciones' | 'articulos' }) {

@@ -272,6 +272,8 @@ const NOMBRE_EVENTO: Record<string, string> = {
   trabajo_equipo_sustituir: 'Sustitución de equipo en la incidencia',
   trabajo_equipo_diagnosticar: 'Diagnóstico de un equipo',
   trabajo_cerrar: 'Trabajo cerrado',
+  trabajo_anular: 'Trabajo anulado',
+  parada_cancelar: 'Visita cancelada',
   rectificar: 'Rectificación',
   movil_en_conflicto: 'Anotación del móvil en conflicto',
   conflicto_resolver: 'Conflicto resuelto',

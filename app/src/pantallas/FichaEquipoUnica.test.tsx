@@ -251,7 +251,7 @@ describe('Ficha única del equipo', () => {
     t.planes = [{ id: '9001-01-01', modalidad_sat: 'RUTA_TALLER' }]
     montar('/equipos/907', { t })
     expect(await screen.findByText('De alta')).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: 'Dar de baja' })).toHaveClass('peligro')
+    expect(screen.getByRole('button', { name: 'Dar de baja' })).toHaveClass('secundario', 'peligro')   // abre: borde rojo
     const bloque = screen.getByRole('region', { name: 'Situación del equipo' })
     expect(within(bloque).getAllByRole('group').map((g) => g.getAttribute('aria-label'))).toEqual(['De quién es', 'Plan', 'Dónde está ahora'])
     const dueno = within(bloque).getByRole('group', { name: 'De quién es' })
@@ -346,5 +346,16 @@ describe('Ficha única del equipo', () => {
     expect(textoCamposDato({ campos: { minutos_estimados: { antes: null, despues: 20 }, numero_serie: { antes: 'A', despues: 'KO-00001' } } }, false))
       .toBe('Minutos estimados: — → 20 · Número de serie: A → KO-00001')
     expect(textoCamposDato(null, true)).toBe('')
+  })
+})
+
+describe('Ficha del equipo · diseño nuevo (23/12/2026)', () => {
+  it.each([['tecnico', false, false], ['tecnico', true, true], ['oficina', false, true]] as const)('%s, PC %s: diseño nuevo %s (el técnico en el móvil conserva el suyo)', async (rol, pc, nuevo) => {
+    montar('/equipos/907', { rol, pc })
+    const situacion = await screen.findByRole('region', { name: 'Situación del equipo' })
+    expect(document.querySelector('.ficha-equipo')!.classList.contains('fv')).toBe(nuevo)
+    expect(situacion.closest('header') !== null).toBe(nuevo)
+    // En los dos, de quién es · plan · dónde está ahora, en ese orden.
+    expect([...situacion.querySelectorAll('[role=group]')].map((g) => g.getAttribute('aria-label'))).toEqual(['De quién es', 'Plan', 'Dónde está ahora'])
   })
 })

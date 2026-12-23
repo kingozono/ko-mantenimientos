@@ -35,7 +35,7 @@
 .cifras-filtro { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 0.75rem; margin: 0.5rem 0 0.25rem; }
 .cifra-filtro { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; padding: 0.85rem 1rem; border: 1px solid var(--color-borde);
   border-radius: 14px; background: var(--color-superficie); color: var(--color-texto); text-align: left; min-height: 0; cursor: pointer; font: inherit; }
-.cifra-filtro .valor { font-size: 1.75rem; font-weight: 300; line-height: 1.1; color: var(--color-tinta); }
+.cifra-filtro .valor { font-size: 1.75rem; font-weight: var(--peso-fino); line-height: 1.1; color: var(--color-tinta); }
 .cifra-filtro .texto { font-size: 0.85rem; font-weight: 600; }
 .cifra-filtro.activa { border-color: var(--color-accion); background: var(--color-accion-palido); color: var(--color-accion-oscuro); }
 .cifra-filtro.alerta .valor { color: var(--color-marca); }

@@ -74,6 +74,9 @@ describe('Anular trabajo en la ficha', () => {
     const conf = screen.getByRole('form', { name: 'Confirmar la anulación del trabajo T-00011' })
     expect(within(conf).getByText('¿Anular el trabajo T-00011?')).toBeInTheDocument()
     for (const l of QUE_SE_HACE) expect(within(conf).getByText(l)).toBeInTheDocument()
+    expect(within(conf).getByRole('button', { name: 'Sí, anular el trabajo' })).toHaveClass('peligro')
+    expect(within(conf).getByRole('button', { name: 'Sí, anular el trabajo' })).not.toHaveClass('secundario')
+    expect(within(conf).getByRole('button', { name: 'Volver' })).not.toHaveClass('peligro')
     expect(within(conf).getByText(/sus visitas en salidas sin cerrar/i)).toBeInTheDocument()
     expect(llamadasAnular(f)).toHaveLength(0)                              // nada hasta confirmar
     await userEvent.click(within(conf).getByRole('button', { name: 'Sí, anular el trabajo' }))
@@ -136,12 +139,12 @@ describe('Anular trabajo en la lista de trabajos', () => {
     return { ...t, trabajo_tipos: CATALOGO_TIPOS.map((x) => ({ ...x })), ajustes_empresa: [{ tecnico_predeterminado_id: null }] }
   }
 
-  it('administración con la función: un «Anular trabajo» por trabajo abierto, junto a «Cerrar trabajo»', async () => {
+  it('administración con la función: un «Anular trabajo» por trabajo abierto, en la columna de acciones y con borde rojo (no relleno)', async () => {
     montar('/trabajos', 'administracion', conFuncion(), tablasLista())
     await screen.findByText(/3 trabajos abiertos/)
     const botones = await screen.findAllByRole('button', { name: 'Anular trabajo' })
     expect(botones).toHaveLength(3)
-    for (const b of botones) expect(within(b.closest('td') as HTMLElement).getByRole('button', { name: 'Cerrar trabajo' })).toBeInTheDocument()
+    for (const b of botones) { expect(b.closest('td')).toHaveClass('acciones-trabajo'); expect(b).toHaveClass('secundario', 'peligro') }
   })
 
   it('la oficina: sin botón', async () => {

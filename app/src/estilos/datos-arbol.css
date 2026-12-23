@@ -1,0 +1,91 @@
+/* Datos: cabecera y pestañas de todas las pestañas, y árbol de Zonas, Clientes, Centros y Planes (23/12/2026).
+   Va siempre dentro de .fv (ficha-v2.css) y aprovecha las piezas de revisar-v2.css. */
+
+/* Cabecera */
+.rv-pestanas.da-pestanas { display: flex; flex-wrap: wrap; width: fit-content; max-width: 100%; border-radius: 26px; margin-bottom: 1rem; }
+.da-titulo { display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: 0.75rem 1.5rem; }
+.da-titulo > div { min-width: 0; flex: 1 1 18rem; }
+.rv-cabecera .da-tarjetas .fv-dato { padding: 0.75rem 1.125rem; justify-content: flex-start; }
+.rv-cabecera .fv-datos.da-tarjetas { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+.rv-cabecera .fv-datos.da-tarjetas-3 { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+
+/* El técnico predeterminado (Planes) no suma su propio margen. */
+.da-cabecera ~ .bloque { margin: 0; }
+
+/* Barra: buscar, tipo y cómo se ve */
+.fv .da-contenido > * + * { margin-top: 0.875rem; }
+.da-contenido .datos-barra { margin: 0; gap: 0.875rem; }
+.da-contenido .datos-barra .da-tipo { flex: 0 1 11rem; }
+.da-vista { display: inline-flex; gap: 0.25rem; padding: 0.1875rem; background: var(--fv-elegido); border-radius: 999px; margin-left: auto; }
+.fv .da-vista button { background: transparent; border-color: transparent; color: var(--fv-texto); font-weight: 500; }
+.fv .da-vista button:hover { background: #fff; }
+.fv .da-vista button[aria-pressed='true'] { background: var(--fv-tinta); color: #fff; font-weight: 600; }
+.fv .da-contenido .lista-datos { margin-bottom: 0; border-color: var(--fv-linea); border-radius: 14px; }
+.fv .da-contenido .lista-datos li { border-color: var(--fv-linea); }
+.fv .da-contenido > .fv-fila .secundario { flex: none; }
+
+/* Árbol */
+.arbol-barra { display: flex; flex-wrap: wrap; gap: 0.625rem 1rem; align-items: center; justify-content: space-between; margin-bottom: 0.625rem; }
+.arbol-barra > p { flex: 1 1 16rem; }
+.da-cuantos { font-weight: 600; color: var(--fv-tinta); }
+.da-cuantos > span { font-weight: 400; font-size: 0.875rem; }
+.arbol-botones { display: flex; flex-wrap: wrap; gap: 0.5rem; }
+.arbol { list-style: none; margin: 0; padding: 0; }
+.arbol .arbol { margin-left: 1.125rem; padding-left: 0.875rem; border-left: 1px solid #cfd6ea; }
+.arbol.raiz > .nodo { border-top: 1px solid var(--fv-linea); }
+.nodo-fila { display: flex; align-items: flex-start; gap: 0.625rem; padding: 0.4375rem 0.25rem; border-radius: 10px; }
+.nodo-fila:hover { background: var(--fv-pasar); }
+.fv button.nodo-alternar {
+  flex: none; width: 2.25rem; min-height: 2.25rem; padding: 0; display: inline-flex; align-items: center; justify-content: center;
+  background: #fff; color: var(--fv-tinta); border: 1px solid var(--fv-linea-fuerte); border-radius: 10px; font-size: 1rem;
+}
+.fv button.nodo-alternar:hover { background: var(--fv-elegido); border-color: var(--fv-tinta); }
+.fv button.nodo-alternar[aria-expanded='true'] { background: var(--fv-tinta); border-color: var(--fv-tinta); color: #fff; }
+.nodo-hoja { flex: none; width: 2.25rem; }
+.nodo-equipo .nodo-hoja, .nodo-aviso .nodo-hoja { width: 0.125rem; }
+.nodo-cuerpo { flex: 1; min-width: 0; min-height: 2.25rem; display: flex; flex-direction: column; justify-content: center; gap: 0.0625rem; }
+.nodo-equipo .nodo-cuerpo, .nodo-aviso .nodo-cuerpo { min-height: 1.5rem; }
+.nodo-equipo > .nodo-fila { padding-block: 0.25rem; }
+.nodo-titulo { display: flex; flex-wrap: wrap; align-items: center; gap: 0.125rem 0.625rem; }
+.nodo-enlace { color: var(--fv-tinta); font-weight: 500; text-decoration-thickness: 1px; text-underline-offset: 3px; text-decoration-color: var(--fv-subrayado); }
+.arbol.raiz > .nodo > .nodo-fila .nodo-enlace, .nodo-plan > .nodo-fila .nodo-enlace, .nodo-centro > .nodo-fila .nodo-enlace { font-weight: 600; }
+.nodo-enlace:hover { color: var(--fv-azul); }
+.nodo-titulo > strong { color: var(--fv-tinta); }
+.nodo-lugar { color: var(--fv-texto); font-size: 0.875rem; }
+.nodo-datos { color: var(--fv-suave); font-size: 0.875rem; }
+.nodo-lugar a, .nodo-datos a { color: inherit; text-decoration-thickness: 1px; text-underline-offset: 3px; text-decoration-color: var(--fv-subrayado); }
+.nodo-lugar a:hover { color: var(--fv-azul); }
+.nodo-error { color: var(--fv-rojo); }
+.nodo-titulo .insignia, .nodo-titulo .estado { font-size: 0.75rem; font-weight: 600; padding: 0.125rem 0.625rem; }
+.nodo-cps { color: var(--fv-texto); }
+.nodo mark { background: #ffe39a; color: inherit; padding: 0 0.1em; border-radius: 3px; }
+.nodo.coincide > .nodo-fila { background: #fffaeb; }
+.arbol-mas { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem 0.875rem; padding: 0.75rem 0.25rem; }
+.arbol :is(a, button):focus-visible, .da-vista button:focus-visible, .da-pestanas a:focus-visible { outline: 3px solid var(--fv-azul); outline-offset: 2px; border-radius: 6px; }
+
+/* Correcciones y Artículos: mismo contenido, con la letra y los botones nuevos. */
+.fv .lista-propuestas { border-color: var(--fv-linea); border-radius: var(--fv-radio); margin: 0; }
+.fv .articulos button.enlace { background: none; border: 0; padding: 0; min-height: 0; color: var(--fv-azul); font-weight: 500; text-align: left; border-radius: 4px; }
+
+@media (max-width: 1180px) { .rv-cabecera .fv-datos.da-tarjetas-4 { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@media (max-width: 800px) {
+  .rv-pestanas.da-pestanas { gap: 0; margin-bottom: 0.75rem; }
+  .rv-pestanas.da-pestanas a { padding: 0 0.75rem; }
+  .rv-cabecera .da-tarjetas .fv-dato { padding: 0.5rem 0.75rem; }
+  .rv-cabecera .fv-datos.da-tarjetas-3 .fv-dato-detalle { font-size: 0.75rem; }
+  .rv-cabecera .fv-datos.da-tarjetas-1 { grid-template-columns: minmax(0, 1fr); }
+  .da-contenido .datos-barra .da-tipo { flex: 1 1 8rem; }
+  .da-vista { margin-left: 0; }
+  .fv-tarjeta.da-contenido { border: 0; box-shadow: none; padding: 0; }
+  .arbol .arbol { margin-left: 0.375rem; padding-left: 0.5rem; }
+  .nodo-fila { gap: 0.5rem; padding: 0.375rem 0; }
+}
+@media (max-width: 800px), (pointer: coarse) {
+  .fv button.nodo-alternar { width: 44px; min-height: 44px; }
+  .nodo .nodo-cuerpo { min-height: 44px; }
+  .nodo-enlace { display: inline-flex; flex-wrap: wrap; align-items: center; min-height: 44px; }
+  .fv .articulos button.enlace { min-height: 44px; }
+  .nodo-enlace, .nodo-lugar a { padding-block: 0.25rem; }
+}
+/* En el móvil, las hojas (equipos) no dejan hueco de botón: así caben los nombres largos. */
+@media (max-width: 800px) { .nodo-hoja { width: 0.25rem; } }

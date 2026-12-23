@@ -59,7 +59,9 @@ describe('siguientePaso (reglas de la base, sin inventar)', () => {
   const eq = (p: Partial<EquiposDelTrabajo>): EquiposDelTrabajo => ({ enCliente: 0, recogidos: 0, enTaller: 0, aMedias: 0, terminados: 0, entregados: 0, total: 1, ...p })
   const base = { id: 9, estado: 'ABIERTO', donde_se_hace: 'TALLER' as const, se_puede_cerrar: false, motivo_no_cerrable: FALTA }
   it('orden: entrada → entregar → resultado; terminar para los tipos de fn_trabajo_terminar', () => {
-    expect(siguientePaso({ ...base, tipo: 'MANTENIMIENTO', equipos: eq({ enCliente: 1, terminados: 2 }) }, 'administracion')?.tipo).toBe('entrada')
+    expect(siguientePaso({ ...base, tipo: 'MANTENIMIENTO', equipos: eq({ recogidos: 1, terminados: 2 }) }, 'administracion')?.tipo).toBe('entrada')
+    expect(siguientePaso({ ...base, tipo: 'MANTENIMIENTO', equipos: eq({ enCliente: 1, terminados: 2 }) }, 'administracion')).toEqual({ tipo: 'en_cliente', n: 1 })
+    expect(siguientePaso({ ...base, tipo: 'MANTENIMIENTO', equipos: eq({ enCliente: 2, recogidos: 1 }) }, 'administracion')).toMatchObject({ tipo: 'entrada', n: 1, enCliente: 2 })
     expect(siguientePaso({ ...base, tipo: 'MANTENIMIENTO', equipos: eq({ terminados: 2 }) }, 'administracion')).toMatchObject({ tipo: 'entregar', n: 2, a: '/trabajos/9/entrega' })
     expect(siguientePaso({ ...base, tipo: 'MANTENIMIENTO', equipos: eq({ entregados: 2 }) }, 'administracion')).toMatchObject({ tipo: 'resultado', puede: true })
     expect(siguientePaso({ ...base, tipo: 'MANTENIMIENTO', equipos: eq({ entregados: 2 }) }, 'oficina')).toMatchObject({ tipo: 'resultado', puede: false })
@@ -84,7 +86,7 @@ describe('siguientePaso (reglas de la base, sin inventar)', () => {
   })
 })
 
-describe('Trabajos: el paso que falta, a la izquierda de «Cerrar trabajo»', () => {
+describe('Trabajos: el paso que falta', () => {
   beforeEach(() => { vi.stubGlobal('matchMedia', (q: string) => ({ matches: q.includes('1024'), media: q, addEventListener() {}, removeEventListener() {} })) })
   afterEach(() => { vi.unstubAllGlobals() })
 
@@ -99,11 +101,10 @@ describe('Trabajos: el paso que falta, a la izquierda de «Cerrar trabajo»', ()
     const listo = acciones('T-00085')
     expect(within(listo).queryByRole('link')).toBeNull()
     expect(within(listo).getByRole('button', { name: 'Cerrar trabajo' })).toBeEnabled()
-    // El paso va antes (a la izquierda) que el botón de cerrar.
-    const paso = within(acciones('T-00081')).getByRole('button', { name: 'Registrar resultado' })
-    const cerrar = within(acciones('T-00081')).getByRole('button', { name: 'Cerrar trabajo' })
-    expect(cerrar).toBeDisabled()
-    expect(paso.compareDocumentPosition(cerrar) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    // Donde no se puede cerrar no hay botón apagado: se lee qué falta.
+    expect(within(acciones('T-00081')).queryByRole('button', { name: 'Cerrar trabajo' })).toBeNull()
+    expect(filaDe('T-00081')).toHaveTextContent('Para cerrar · Falta registrar el resultado')
+    expect(listo.closest('tr')).not.toHaveTextContent('Para cerrar')
   })
 
   it('administración registra el resultado en la propia lista con fn_trabajo_registrar_resultado y la lista se vuelve a leer', async () => {

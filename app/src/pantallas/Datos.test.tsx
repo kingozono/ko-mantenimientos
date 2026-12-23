@@ -553,7 +553,7 @@ describe('Datos maestros', () => {
       const form = await screen.findByRole('form', { name: 'Nuevo equipo' })
       await userEvent.type(within(form).getByLabelText(/Número de serie/), 'fic 0001')
       expect(await screen.findByText(/ya hay un equipo activo con ese número de serie/)).toBeInTheDocument()
-      expect(screen.getByRole('link', { name: /Generador ficticio A/ })).toHaveAttribute('href', '/datos/equipos/501')
+      expect(screen.getByRole('link', { name: /Generador ficticio A/ })).toHaveAttribute('href', '/equipos/501')
       await userEvent.clear(within(form).getByLabelText(/Número de serie/))
       await userEvent.type(within(form).getByLabelText(/Número de serie/), 'FIC-0002')
       expect(screen.queryByText(/ya hay un equipo activo con ese número de serie/)).toBeNull()
@@ -580,6 +580,7 @@ describe('Datos maestros', () => {
       expect(await screen.findByText('Generador antiguo')).toBeInTheDocument()
       cleanup()
       montar('/datos/equipos/501', { tablas })
+      await userEvent.click(await screen.findByRole('button', { name: 'Editar datos' }))      // ficha única (23/12)
       const form = await screen.findByRole('form', { name: 'Editar equipo' })
       const modelo = within(form).getByLabelText(/Modelo/)
       await waitFor(() => expect(modelo).toHaveAttribute('list'))
@@ -911,7 +912,7 @@ describe('#315 · Editar plan: trabajos del plan (solo lectura)', () => {
 })
 
 
-describe('#339 · Ficha del equipo: fotos de la etiqueta (solo lectura)', () => {
+describe('#339 · Fotos del equipo desde Datos → Equipos (ficha única desde el 23/12; solo lectura)', () => {
   const U = '00000000-0000-4000-8000-0000000000'
   const foto = (id: number, tabla: string, registro: number, creado: string) => ({
     id, tabla, registro_id: registro, creado_en: creado, estado_envio: 'ENVIADA', ruta_storage: `${tabla}/${registro}/${U}${String(id).padStart(2, '0')}.jpg`,

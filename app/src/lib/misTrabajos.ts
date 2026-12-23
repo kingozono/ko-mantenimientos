@@ -79,14 +79,16 @@ export function siguientePaso(t: TrabajoTecnico): Siguiente {
     const cliente = con((e) => e.situacion === 'EN_CLIENTE')
     const taller = con((e) => POR_HACER.includes(e.situacion))
     const entregar = con((e) => e.situacion === 'TERMINADO')
+    // 21/12: lo que aún no ha entrado en el taller llega a menudo sin recogida (mensajería del cliente, lo trae él…): se ofrece
+    // darle entrada. Mismas situaciones que admite «Dar entrada en el taller» en la Recogida (SE_RECIBE).
+    // 23/12, administración: sin recoger primero. Si hay equipos aún EN_CLIENTE, lo primero (y la acción principal de la tarjeta)
+    // es que están sin recoger: la ruta; «Dar entrada» va justo detrás, en segundo plano pero visible (por si ya han llegado).
+    // Sin equipos EN_CLIENTE (p. ej. RECOGIDO de camino), dar entrada sigue siendo lo principal, como desde el 21/12.
+    const recibir = con((e) => SE_RECIBE.includes(e.situacion))
+    if (cliente > 0) pasos.push({ tipo: 'ruta', cuantos: cliente })
+    if (recibir > 0) pasos.push({ tipo: 'recibir', cuantos: recibir })
     if (taller > 0) pasos.push({ tipo: 'taller', cuantos: taller })
     if (entregar > 0) pasos.push({ tipo: 'entregar', cuantos: entregar })
-    if (cliente > 0) pasos.push({ tipo: 'ruta', cuantos: cliente })
-    // 21/12: lo que aún no ha entrado en el taller llega a menudo sin recogida (mensajería del cliente, lo trae
-    // él…). Darle entrada es la acción PRINCIPAL; ir a la ruta o seguir en el taller quedan en segundo plano (regla 11.7). Mismas
-    // situaciones que admite «Dar entrada en el taller» en la Recogida (SE_RECIBE).
-    const recibir = con((e) => SE_RECIBE.includes(e.situacion))
-    if (recibir > 0) pasos.unshift({ tipo: 'recibir', cuantos: recibir })
   }
   if (pasos.length === 0) {
     // Sin nada que hacer con los equipos (o sin equipos contados: MantenimientoCentro y la Entrega dejan indicar a mano si está

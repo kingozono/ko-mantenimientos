@@ -5,6 +5,8 @@
 import type { SupabaseClient } from '@supabase/supabase-js'
 import { hoyEnEspana } from './fechas'
 import type { FilaEquipo } from './paneles'
+import { DEF, mostrar } from './datosMaestros'
+import { leerConfiguraciones, textoConfiguracion, type Configuracion } from './configuracion'
 
 const PAGINA = 1000
 
@@ -27,6 +29,8 @@ export type EquipoFicha = {
   id: number; modelo: string | null; numero_serie: string | null; activo: boolean | null
   creado_en: string | null; alta_desde: string | null
   cliente: string | null; centro: string | null
+  /** Para enlazar a la ficha del centro y a la del cliente (23/12, 13:43). null si la lectura no lo trae: el nombre queda como texto. */
+  centro_id: number | null; cliente_id: number | null
 }
 
 export type TrabajoDelEquipo = {
@@ -51,6 +55,41 @@ export type EventoFicha = {
   tono: ToneEvento
 }
 
+/**
+ * Un trabajo en el que ha estado el equipo (fila de trabajo_equipos no anulada), para «Último trabajo» e «Historial de
+ * trabajos» (petición de administración del 23/12/2026, 12:17). Solo datos que ya existen; lo que no se puede leer, null.
+ */
+export type TrabajoHistorial = {
+  trabajo_id: number; tipo: string | null
+  /** ABIERTO, CERRADO o ANULADO (el del trabajo). */
+  estado: string | null
+  abierto_en: string | null; cerrado_en: string | null; anulado_en: string | null
+  /** Qué fue del equipo en ese trabajo, dicho para la oficina («Entregado el 14/06/2026», «Mantenido en el centro»…). */
+  situacion: string
+  /** Resultado del servicio registrado (REALIZADO, PARCIAL…) y su fecha; null si no hay. */
+  resultado: string | null; resultado_fecha: string | null
+  /** Nombre del técnico asignado; null si no tiene o no se puede leer. */
+  tecnico: string | null
+}
+
+/** Un mantenimiento del plan (tabla servicios) mientras el equipo estaba en él. */
+export type MantenimientoPlan = { id: number; fecha: string; resultado: string; trabajo_id: number | null; importado: boolean }
+
+/**
+ * Un plan en el que ha estado el equipo (fila de plan_equipos), para «Historial de planes» (diseño aprobado el 23/12/2026).
+ * Los mantenimientos se anotan por plan: salen los del plan con fecha dentro del periodo del equipo en él.
+ */
+export type PlanHistorial = {
+  fila_id: number; plan_id: string
+  /** planes.modalidad_sat («Tipo de SAT»); null = sin definir; undefined = no se ha podido leer. */
+  modalidad_sat: string | null | undefined
+  cliente: string | null; centro: string | null
+  desde: string; hasta: string | null
+  periodicidad: number | null
+  vencimiento: string | null; dias: number | null; estado: string | null
+  mantenimientos: MantenimientoPlan[]
+}
+
 export type Sustitucion = { otro_id: number | null; otro: string; dia: string; tipo: 'intercambio' | 'sustitucion'; trabajo_id: number | null }
 
 export type FichaEquipo = {
@@ -64,6 +103,12 @@ export type FichaEquipo = {
   /** Le sustituyó (entró otro en su lugar) y ha sustituido a (entró él en lugar de otro). */
   sustituciones: { leSustituyo: Sustitucion[]; haSustituidoA: Sustitucion[] }
   eventos: EventoFicha[]
+  /** Trabajos del equipo, del más reciente al más antiguo (el primero es el «Último trabajo»). */
+  historialTrabajos: TrabajoHistorial[]
+  /** Tipo de SAT del plan actual (planes.modalidad_sat): null = sin definir; undefined = no se ha podido leer o no hay plan. */
+  modalidadPlan: string | null | undefined
+  /** Planes del equipo, del más reciente al más antiguo. */
+  historialPlanes: PlanHistorial[]
   /** Lecturas parciales que han fallado: la ficha sale igual, pero se dice qué falta. */
   avisos: string[]
 }
@@ -71,7 +116,8 @@ export type FichaEquipo = {
 type Evento = { id: number; tipo: string; tabla: string | null; registro_id: string | null; datos: Record<string, unknown> | null
   autor: string | null; ocurrido_en: string }
 type FilaTe = { id: number; trabajo_id: number; situacion: string; terminado_en: string | null; entregado_en: string | null; anulado: boolean | null
-  trabajos: { id: number; tipo: string | null; estado: string | null; plan_id: string | null; donde_se_hace: string | null; abierto_en: string | null } | null }
+  trabajos: { id: number; tipo: string | null; estado: string | null; plan_id: string | null; donde_se_hace: string | null; abierto_en: string | null
+    cerrado_en?: string | null; anulado_en?: string | null; tecnico_id?: string | null } | null }
 type CentroLeido = { numero: string | null; nombre: string | null; poblacion: string | null; clientes: { codigo_erp: string | null; nombre: string | null } | null }
 
 const COLUMNAS_EVENTO = 'id, tipo, tabla, registro_id, datos, autor, ocurrido_en'
@@ -127,6 +173,113 @@ export function diasFueraDelCliente(filas: FilaFuera[], eventos: EventoFuera[], 
   return { dias, sinFecha }
 }
 
+type FilaPlanEquipo = { id: number; plan_id: string; alta_en: string; baja_en: string | null
+  planes: { id: string; periodicidad_meses?: number | null; modalidad_sat?: string | null; centros?: CentroLeido | null } | null }
+type VencimientoLeido = { plan_id: string; vencimiento: string | null; dias: number | null; estado: string | null; periodicidad_aplicada?: number | null }
+type ServicioPlan = { id: number; plan_id: string; trabajo_id: number | null; tipo: string; resultado: string; fecha: string; origen: string | null; anulado?: boolean }
+
+/**
+ * Planes del equipo (plan_equipos), con su vencimiento (v_vencimientos) y los mantenimientos del plan (servicios no anulados
+ * de tipo MANTENIMIENTO) con fecha dentro del periodo del equipo en el plan. Lo que los permisos no dejan leer llega vacío
+ * (sin error); un fallo de lectura se anota en `avisos` y el bloque sale con lo que haya.
+ */
+export async function leerHistorialPlanes(cliente: SupabaseClient, equipoId: number, avisos: string[]): Promise<PlanHistorial[]> {
+  let filas: FilaPlanEquipo[]
+  try {
+    filas = await todasLasPaginas<FilaPlanEquipo>(() => cliente.from('plan_equipos')
+      .select('id, plan_id, alta_en, baja_en, planes(id, periodicidad_meses, modalidad_sat, centros(numero, nombre, poblacion, clientes(codigo_erp, nombre)))')
+      .eq('equipo_id', equipoId).order('id'))
+  } catch (e) { avisos.push(`sus planes (${(e as Error).message})`); return [] }
+  if (filas.length === 0) return []
+  const planes = [...new Set(filas.map((f) => f.plan_id))]
+  const [venc, servicios] = await Promise.all([
+    todasLasPaginas<VencimientoLeido>(() => cliente.from('v_vencimientos').select('plan_id, vencimiento, dias, estado, periodicidad_aplicada')
+      .in('plan_id', planes).order('plan_id'))
+      .catch((e: Error) => { avisos.push(`el vencimiento de sus planes (${e.message})`); return [] as VencimientoLeido[] }),
+    todasLasPaginas<ServicioPlan>(() => cliente.from('servicios').select('id, plan_id, trabajo_id, tipo, resultado, fecha, origen, anulado')
+      .in('plan_id', planes).eq('anulado', false).eq('tipo', 'MANTENIMIENTO').order('fecha', { ascending: false }).order('id'))
+      .catch((e: Error) => { avisos.push(`los mantenimientos de sus planes (${e.message})`); return [] as ServicioPlan[] }),
+  ])
+  const hoy = hoyEnEspana()
+  return filas.map((f) => {
+    const v = venc.find((x) => x.plan_id === f.plan_id)
+    const c = f.planes?.centros ?? null
+    const hasta = f.baja_en ?? hoy
+    return {
+      fila_id: f.id, plan_id: f.plan_id, modalidad_sat: f.planes ? f.planes.modalidad_sat ?? null : undefined,
+      cliente: c?.clientes ? [c.clientes.codigo_erp, c.clientes.nombre].filter(Boolean).join(' ') || null : null,
+      centro: c ? [c.numero ? `centro ${c.numero}` : null, c.nombre, c.poblacion].filter(Boolean).join(' · ') || null : null,
+      desde: f.alta_en, hasta: f.baja_en,
+      periodicidad: v?.periodicidad_aplicada ?? f.planes?.periodicidad_meses ?? null,
+      // El vencimiento es el del plan hoy: solo tiene sentido mientras el equipo sigue en él.
+      vencimiento: f.baja_en ? null : v?.vencimiento ?? null, dias: f.baja_en ? null : v?.dias ?? null, estado: f.baja_en ? null : v?.estado ?? null,
+      mantenimientos: servicios
+        .filter((x) => x.plan_id === f.plan_id && !x.anulado && x.tipo === 'MANTENIMIENTO' && x.fecha >= f.alta_en && x.fecha <= hasta)
+        .sort((a, b) => b.fecha.localeCompare(a.fecha) || b.id - a.id)
+        .map((x) => ({ id: x.id, fecha: x.fecha, resultado: x.resultado, trabajo_id: x.trabajo_id, importado: x.origen === 'MIGRACION' })),
+    }
+  }).sort((a, b) => (a.hasta == null ? 0 : 1) - (b.hasta == null ? 0 : 1) || b.desde.localeCompare(a.desde) || b.fila_id - a.fila_id)
+}
+
+type ServicioLeido = { id: number; trabajo_id: number | null; resultado: string; fecha: string; anulado?: boolean }
+
+const fechaTexto = (d: string | null) => {
+  if (!d) return null
+  const [a, m, x] = dia(d).split('-')
+  return `${x}/${m}/${a}`
+}
+
+/** Qué fue del equipo en ese trabajo: lo que dicen su fila y, si salió del cliente por sustitución, intercambio o baja, el evento. */
+export function situacionEnTrabajo(f: Pick<FilaTe, 'trabajo_id' | 'situacion' | 'entregado_en' | 'terminado_en'> & { donde_se_hace: string | null; estado: string | null },
+  eventos: Pick<Evento, 'tipo' | 'datos' | 'registro_id' | 'tabla'>[], equipoId: number, filaId: number): string {
+  const deEste = (e: Pick<Evento, 'tipo' | 'datos' | 'registro_id' | 'tabla'>) => (e.tabla === 'trabajo_equipos' ? Number(e.registro_id) === filaId
+    : entero(e.datos?.trabajo_id) === f.trabajo_id || (e.tabla === 'trabajos' && Number(e.registro_id) === f.trabajo_id))
+  // Sustituido por avería: se lo llevan a reparar y vuelve en el mismo trabajo (su fila dice dónde acabó); se añade la nota.
+  let nota = ''
+  for (const e of eventos.filter(deEste)) {
+    if (e.tipo === 'trabajo_terminar' && Array.isArray(e.datos?.retirados_dados_de_baja)
+      && (e.datos!.retirados_dados_de_baja as Record<string, unknown>[]).some((x) => entero(x?.equipo_id) === equipoId)) return 'Retirado y dado de baja'
+    if (e.tipo === 'trabajo_equipo_intercambiar' && entero(e.datos?.retirado_equipo_id) === equipoId) return 'Retirado en un intercambio, al almacén'
+    if (e.tipo === 'trabajo_equipo_sustituir' && entero(e.datos?.equipo_averiado_id) === equipoId) nota = ' · sustituido mientras se reparaba'
+  }
+  return base(f) + nota
+}
+
+function base(f: Pick<FilaTe, 'situacion' | 'entregado_en' | 'terminado_en'> & { donde_se_hace: string | null; estado: string | null }): string {
+  const centro = f.donde_se_hace === 'CENTRO'
+  switch (f.situacion) {
+    case 'ENTREGADO': return f.entregado_en ? `Entregado el ${fechaTexto(f.entregado_en)}` : 'Entregado'
+    case 'TERMINADO': return centro ? `Mantenido en el centro${f.terminado_en ? ` el ${fechaTexto(f.terminado_en)}` : ''}`
+      : `Terminado en el taller${f.terminado_en ? ` el ${fechaTexto(f.terminado_en)}` : ''}, sin entregar`
+    case 'EN_TALLER': return 'En el taller'
+    case 'RECOGIDO': return 'Recogido, de camino al taller'
+    case 'PARCIAL': return 'A medias'
+    default: return f.estado === 'ANULADO' ? 'En el cliente (trabajo anulado)' : f.estado === 'CERRADO' ? 'En el cliente' : 'En el cliente, pendiente'
+  }
+}
+
+const ORDEN_RESULTADO = ['REALIZADO', 'PARCIAL', 'NO REALIZADO', 'REPROGRAMADO']
+
+export function historialDeTrabajos(filas: FilaTe[], eventos: Pick<Evento, 'tipo' | 'datos' | 'registro_id' | 'tabla'>[], servicios: ServicioLeido[],
+  equipoId: number, nombre: (id: string | null | undefined) => string | null): TrabajoHistorial[] {
+  const vistos = new Map<number, TrabajoHistorial>()
+  for (const f of filas) {
+    if (vistos.has(f.trabajo_id)) continue
+    const t = f.trabajos
+    // El resultado: el último servicio registrado del trabajo (por fecha); a igual fecha, el de más peso.
+    const s = servicios.filter((x) => x.trabajo_id === f.trabajo_id && !x.anulado)
+      .sort((a, b) => b.fecha.localeCompare(a.fecha) || ORDEN_RESULTADO.indexOf(a.resultado) - ORDEN_RESULTADO.indexOf(b.resultado))[0]
+    vistos.set(f.trabajo_id, {
+      trabajo_id: f.trabajo_id, tipo: t?.tipo ?? null, estado: t?.estado ?? null,
+      abierto_en: t?.abierto_en ?? null, cerrado_en: t?.cerrado_en ?? null, anulado_en: t?.anulado_en ?? null,
+      situacion: situacionEnTrabajo({ ...f, donde_se_hace: t?.donde_se_hace ?? null, estado: t?.estado ?? null }, eventos, equipoId, f.id),
+      resultado: s?.resultado ?? null, resultado_fecha: s?.fecha ?? null, tecnico: nombre(t?.tecnico_id),
+    })
+  }
+  const clave = (x: TrabajoHistorial) => (x.abierto_en ? Date.parse(x.abierto_en.length > 10 ? x.abierto_en : `${x.abierto_en}T00:00:00Z`) : 0)
+  return [...vistos.values()].sort((a, b) => clave(b) - clave(a) || b.trabajo_id - a.trabajo_id)
+}
+
 /** Qué pasó, dicho para la oficina. Un tipo que esta versión no conoce se dice tal cual (no se esconde). */
 const TITULOS: Record<string, { titulo: string; tono: ToneEvento }> = {
   trabajo_abrir: { titulo: 'Trabajo abierto', tono: 'neutra' },
@@ -145,6 +298,20 @@ const TITULOS: Record<string, { titulo: string; tono: ToneEvento }> = {
   // Baja de equipos con motivo (21/12/2026).
   equipo_baja: { titulo: 'Dado de baja', tono: 'aviso' },
   equipo_alta_de_nuevo: { titulo: 'Vuelve a estar de alta', tono: 'info' },
+  // Ficha única (23/12/2026): las altas y cambios de datos hechos desde la app (lo que contaba el historial de Datos).
+  dato_crear: { titulo: 'Alta del equipo', tono: 'neutra' },
+  dato_editar: { titulo: 'Datos cambiados', tono: 'neutra' },
+}
+
+/** «Modelo: A → B · Nº de serie: C» con las etiquetas y formatos de Datos; en un alta, solo el valor puesto. */
+export function textoCamposDato(datos: Record<string, unknown> | null, alta: boolean): string {
+  const campos = datos?.campos
+  if (!campos || typeof campos !== 'object') return ''
+  return Object.entries(campos as Record<string, { antes?: unknown; despues?: unknown } | null>).map(([nombre, v]) => {
+    const campo = DEF.equipos.campos.find((c) => c.nombre === nombre)
+    const etiqueta = campo?.etiqueta ?? nombre
+    return alta ? `${etiqueta}: ${mostrar(campo, v?.despues ?? null)}` : `${etiqueta}: ${mostrar(campo, v?.antes ?? null)} → ${mostrar(campo, v?.despues ?? null)}`
+  }).join(' · ')
 }
 const textoSituacion: Record<string, string> = {
   EN_CLIENTE: 'en el cliente', RECOGIDO: 'recogido', EN_TALLER: 'en el taller', PARCIAL: 'a medias', TERMINADO: 'terminado', ENTREGADO: 'entregado',
@@ -157,12 +324,12 @@ const textoSituacion: Record<string, string> = {
 export async function leerFichaEquipo(cliente: SupabaseClient, equipoId: number, nombreTipo: (t: string | null) => string): Promise<FichaEquipo | null> {
   const avisos: string[] = []
   const r = await cliente.from('equipos')
-    .select('id, modelo, numero_serie, activo, creado_en, alta_desde, centros(numero, nombre, poblacion, clientes(codigo_erp, nombre))')
+    .select('id, modelo, numero_serie, activo, creado_en, alta_desde, centro_id, centros(id, cliente_id, numero, nombre, poblacion, clientes(id, codigo_erp, nombre))')
     .eq('id', equipoId).maybeSingle()
   if (r.error) throw new Error(r.error.message)
   if (!r.data) return null
   const q = r.data as unknown as { id: number; modelo: string | null; numero_serie: string | null; activo?: boolean | null; creado_en?: string | null
-    alta_desde?: string | null; centros?: CentroLeido | null }
+    alta_desde?: string | null; centro_id?: number | null; centros?: (CentroLeido & { id?: number | null; cliente_id?: number | null; clientes: { id?: number | null } | null }) | null }
   const c = q.centros ?? null
 
   // Situación (la vista ya la calcula) y filas del equipo en los trabajos, a la vez.
@@ -170,7 +337,7 @@ export async function leerFichaEquipo(cliente: SupabaseClient, equipoId: number,
     cliente.from('v_equipos_situacion').select('*').eq('equipo_id', equipoId).limit(1)
       .then((x) => { if (x.error) { avisos.push(`dónde está ahora (${x.error.message})`); return null } return ((x.data ?? []) as FilaEquipo[])[0] ?? null }),
     todasLasPaginas<FilaTe>(() => cliente.from('trabajo_equipos')
-      .select('id, trabajo_id, situacion, terminado_en, entregado_en, anulado, trabajos(id, tipo, estado, plan_id, donde_se_hace, abierto_en)')
+      .select('id, trabajo_id, situacion, terminado_en, entregado_en, anulado, trabajos(id, tipo, estado, plan_id, donde_se_hace, abierto_en, cerrado_en, anulado_en, tecnico_id)')
       .eq('equipo_id', equipoId).order('id'))
       .catch((e: Error) => { avisos.push(`sus trabajos (${e.message})`); return [] as FilaTe[] }),
   ])
@@ -198,6 +365,19 @@ export async function leerFichaEquipo(cliente: SupabaseClient, equipoId: number,
     leer('las sustituciones (sale)', () => base().eq('tipo', 'trabajo_equipo_intercambiar').eq('datos->>retirado_equipo_id', id).order('id')),
     leer('las sustituciones (avería)', () => base().eq('tipo', 'trabajo_equipo_sustituir').eq('datos->>equipo_averiado_id', id).order('id')),
   ])
+  // Ficha única (23/12/2026): la configuración de referencia y los cambios observados también van en el historial (antes, en
+  // un historial aparte dentro de «Configuración»). Si no se puede leer, se dice.
+  // Historial de trabajos (23/12): el resultado de cada trabajo sale de sus servicios (no anulados). Si no se puede leer, se dice.
+  const [configuraciones, servicios, historialPlanes] = await Promise.all([
+    leerConfiguraciones(cliente, equipoId)
+      .catch((e: Error) => { avisos.push(`la configuración (${e.message})`); return [] as Configuracion[] }),
+    trabajoIds.length
+      ? todasLasPaginas<ServicioLeido>(() => cliente.from('servicios').select('id, trabajo_id, resultado, fecha, anulado')
+        .in('trabajo_id', trabajoIds).eq('anulado', false).order('id'))
+        .catch((e: Error) => { avisos.push(`los resultados de sus trabajos (${e.message})`); return [] as ServicioLeido[] })
+      : Promise.resolve([] as ServicioLeido[]),
+    leerHistorialPlanes(cliente, equipoId, avisos),
+  ])
   const porId = new Map<number, Evento>()
   for (const e of lotes.flat()) porId.set(e.id, e)
   const filaPorId = new Map(vigentes.map((f) => [f.id, f]))
@@ -213,7 +393,8 @@ export async function leerFichaEquipo(cliente: SupabaseClient, equipoId: number,
   })
 
   // Nombres de quien lo anotó y de los otros equipos de las sustituciones (si no se pueden leer, se dice el número).
-  const autores = [...new Set(eventos.map((e) => e.autor).filter((a): a is string => !!a))]
+  const tecnicos = vigentes.map((f) => f.trabajos?.tecnico_id).filter((a): a is string => !!a)
+  const autores = [...new Set([...eventos.map((e) => e.autor).filter((a): a is string => !!a), ...tecnicos])]
   const otros = new Set<number>()
   for (const e of eventos) for (const k of ['equipo_dejado_id', 'retirado_equipo_id', 'equipo_averiado_id']) {
     const o = entero(e.datos?.[k]); if (o != null && o !== equipoId) otros.add(o)
@@ -281,14 +462,45 @@ export async function leerFichaEquipo(cliente: SupabaseClient, equipoId: number,
       if (r) { titulo = 'Retirado y dado de baja'; if (typeof r.motivo_nombre === 'string') partes.push(r.motivo_nombre) }
     }
     if (e.tipo === 'trabajo_identificar' && typeof e.datos?.numero_serie === 'string' && e.datos.numero_serie) partes.push(`nº ${e.datos.numero_serie}`)
+    if (e.tipo === 'dato_crear' || e.tipo === 'dato_editar') {
+      if (e.tipo === 'dato_crear') partes.push('Dado de alta en la app')
+      const c = textoCamposDato(e.datos, e.tipo === 'dato_crear')
+      partes.push(c || 'Sin cambios en los valores')
+    }
     return { clave: `e${e.id}`, cuando, titulo, detalle: partes.join(' · '), trabajo_id: t, trabajo_texto: trabajoTexto, autor: e.autor ? nombres.get(e.autor) ?? null : null, tono: conocido?.tono ?? 'neutra' }
   })
-  // El alta del equipo (no es un evento: es el propio registro).
-  if (q.creado_en) {
+  // Configuración: la referencia (oficina) y los cambios observados en una intervención (con su trabajo).
+  for (const c of configuraciones) {
+    if (!c.creado_en) continue                     // la base siempre la pone; sin ella no hay dónde colocarla
+    const fila = c.trabajo_equipo_id != null ? filaPorId.get(c.trabajo_equipo_id) : undefined
+    const t = fila?.trabajo_id ?? null
+    lineas.push({ clave: `c${c.id}`, cuando: c.creado_en, tono: 'neutra', autor: null,
+      titulo: c.trabajo_equipo_id == null ? 'Configuración de referencia' : 'Cambio de configuración observado',
+      detalle: textoConfiguracion(c) || 'Sin valores', trabajo_id: t,
+      trabajo_texto: t != null ? `Trabajo T-${String(t).padStart(5, '0')}${tipoDe.has(t) ? ` · ${nombreTipo(tipoDe.get(t) ?? null)}` : ''}` : '' })
+  }
+  // El alta del equipo (no es un evento: es el propio registro). Si se dio de alta desde la app, ya está su evento
+  // («Alta del equipo», con quién y qué datos): no se repite.
+  if (q.creado_en && !eventos.some((e) => e.tipo === 'dato_crear')) {
     lineas.push({ clave: 'alta', cuando: q.creado_en, titulo: 'Alta del equipo', trabajo_id: null, trabajo_texto: '', autor: null, tono: 'neutra',
       detalle: q.alta_desde === 'MIGRACION' ? 'Importado del histórico' : q.alta_desde === 'MOVIL' ? 'Dado de alta desde el móvil' : 'Dado de alta en la oficina' })
   }
   lineas.sort((a, b) => (Date.parse(b.cuando.length > 10 ? b.cuando : `${b.cuando}T23:59:59Z`) - Date.parse(a.cuando.length > 10 ? a.cuando : `${a.cuando}T23:59:59Z`)) || b.clave.localeCompare(a.clave))
+
+  // Tipo de SAT del plan actual (12:27): el de su fila en el historial de planes o, si no está ahí, el del propio plan.
+  const planActual = vista?.plan_id ?? null
+  let modalidadPlan: string | null | undefined
+  if (planActual) {
+    const enHistorial = historialPlanes.find((p) => p.plan_id === planActual && p.modalidad_sat !== undefined)
+    if (enHistorial) modalidadPlan = enHistorial.modalidad_sat
+    else {
+      const r = await cliente.from('planes').select('id, modalidad_sat').eq('id', planActual).maybeSingle()
+      modalidadPlan = !r.error && r.data ? ((r.data as { modalidad_sat?: string | null }).modalidad_sat ?? null) : undefined
+    }
+  }
+
+  // Historial de trabajos (23/12): una línea por trabajo, del más reciente al más antiguo.
+  const historialTrabajos = historialDeTrabajos(vigentes, eventos, servicios, equipoId, (id) => (id ? nombres.get(id) ?? null : null))
 
   // Mantenimientos y reparaciones: trabajos (no anulados) en los que ha estado este equipo.
   const cuenta = { mantenimientos: 0, reparaciones: 0, otros: 0 }
@@ -310,7 +522,8 @@ export async function leerFichaEquipo(cliente: SupabaseClient, equipoId: number,
   return {
     equipo: { id: q.id, modelo: q.modelo, numero_serie: q.numero_serie, activo: q.activo ?? null, creado_en: q.creado_en ?? null, alta_desde: q.alta_desde ?? null,
       cliente: c?.clientes ? [c.clientes.codigo_erp, c.clientes.nombre].filter(Boolean).join(' ') : null,
-      centro: c ? [c.numero ? `centro ${c.numero}` : null, c.nombre, c.poblacion].filter(Boolean).join(' · ') : null },
-    situacion: vista, trabajos, cuenta, fuera, sustituciones: { leSustituyo, haSustituidoA }, eventos: lineas, avisos,
+      centro: c ? [c.numero ? `centro ${c.numero}` : null, c.nombre, c.poblacion].filter(Boolean).join(' · ') : null,
+      centro_id: entero(q.centro_id ?? c?.id), cliente_id: entero(c?.cliente_id ?? c?.clientes?.id) },
+    situacion: vista, trabajos, cuenta, fuera, sustituciones: { leSustituyo, haSustituidoA }, eventos: lineas, historialTrabajos, historialPlanes, modalidadPlan, avisos,
   }
 }

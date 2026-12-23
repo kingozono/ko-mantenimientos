@@ -311,18 +311,45 @@ describe('Mis trabajos', () => {
 
   // 21/12 (móvil del técnico): llegan al taller por mensajería del cliente los 2 equipos (sin identificar) de un
   // trabajo de taller que nadie recogió. Antes solo salía «Ir a la ruta del día»; la ficha del trabajo es de oficina.
-  it('trabajo de taller con una fila de 2 sin identificar en el cliente: lo principal es «Dar entrada» (V1.2; antes «Ha llegado al taller: dar entrada»)', async () => {
+  // 23/12, administración: sin recoger primero. Con equipos aún en el cliente, primero «en el cliente: se recogen desde su parada»
+  // (acción principal: la ruta) y después «si ya han llegado, falta darles entrada» («Dar entrada», en segundo plano pero visible).
+  it('trabajo de taller con una fila de 2 sin identificar en el cliente: primero «sin recoger» (ruta) y «Dar entrada» detrás, visible', async () => {
     montar([
       { id: 98, tipo: 'REPARACION', estado: 'ABIERTO', plan_id: '9001-03-01', centro_id: 1, tecnico_id: YO, donde_se_hace: 'TALLER' },
     ], 'tecnico', {}, [eq(1, 98, 'EN_CLIENTE', { equipo_id: null, cantidad: 2, equipos: null })])
     const t98 = await screen.findByRole('listitem', { name: 'Trabajo T-00098' })
-    expect(t98).toHaveTextContent('Si los 2 equipos ya han llegado al taller, falta darles entrada.')   // se ve plegada
+    expect([...t98.querySelectorAll('.mt-paso')].map((l) => l.textContent)).toEqual([   // se ve plegada, en este orden
+      '2 equipos en el cliente: se recogen desde su parada.', 'Si los 2 equipos ya han llegado al taller, falta darles entrada.'])
     await abrir('T-00098')
+    const ruta = within(t98).getByRole('link', { name: 'Ir a la ruta del día' })
+    expect(ruta).toHaveClass('mt-accion', 'mv-boton')                          // la acción principal, botón grande del móvil
     const llegado = within(t98).getByRole('link', { name: 'Dar entrada' })
     expect(llegado).toHaveAttribute('href', '/trabajos/98/recogida')
-    expect(llegado).toHaveClass('mt-accion', 'mv-boton')                       // la acción principal, botón grande del móvil
-    expect(within(t98).getByRole('link', { name: 'Ir a la ruta del día' })).toHaveClass('mt-accion-otra')   // en segundo plano
-    expect(within(t98).getAllByRole('link').map((a) => a.getAttribute('href'))).toEqual(['/trabajos/98/recogida', '/ruta'])
+    expect(llegado).toHaveClass('mt-accion-otra')                              // en segundo plano, pero no se pierde
+    expect(within(t98).getAllByRole('link').map((a) => a.getAttribute('href'))).toEqual(['/ruta', '/trabajos/98/recogida'])
+  })
+
+  it('23/12 · como T-00023 (2 equipos en el cliente), en el PC: primero sin recoger; «Ha llegado al taller: dar entrada» detrás', async () => {
+    vi.stubGlobal('matchMedia', (q: string) => ({ matches: q.includes('1024'), media: q, addEventListener() {}, removeEventListener() {} }))
+    montar([
+      { id: 23, tipo: 'MANTENIMIENTO', estado: 'ABIERTO', plan_id: '9001-01-01', centro_id: 1, tecnico_id: YO, donde_se_hace: 'TALLER' },
+    ], 'tecnico', {}, [eq(1, 23, 'EN_CLIENTE'), eq(2, 23, 'EN_CLIENTE')])
+    const t23 = await screen.findByRole('listitem', { name: 'Trabajo T-00023' })
+    expect([...t23.querySelectorAll('.mt-paso')].map((l) => l.textContent)).toEqual([
+      '2 equipos en el cliente: se recogen desde su parada.', 'Si los 2 equipos ya han llegado al taller, falta darles entrada.'])
+    await abrir('T-00023')
+    expect(within(t23).getByRole('link', { name: 'Ir a la ruta del día' })).toHaveClass('boton', 'mt-accion')
+    expect(within(t23).getByRole('link', { name: 'Ha llegado al taller: dar entrada' })).toHaveClass('mt-accion-otra')
+    expect(within(t23).getAllByRole('link').map((a) => a.getAttribute('href'))).toEqual(['/ruta', '/trabajos/23/recogida'])
+  })
+
+  it('recogido de camino (nada en el cliente): «Dar entrada» sigue siendo lo principal, como desde el 21/12', async () => {
+    montar([
+      { id: 97, tipo: 'REPARACION', estado: 'ABIERTO', plan_id: '9001-03-02', centro_id: 1, tecnico_id: YO, donde_se_hace: 'TALLER' },
+    ], 'tecnico', {}, [eq(1, 97, 'RECOGIDO')])
+    const t97 = await abrir('T-00097')
+    expect(within(t97).getByRole('link', { name: 'Dar entrada' })).toHaveClass('mt-accion', 'mv-boton')
+    expect(within(t97).queryByRole('link', { name: 'Ir a la ruta del día' })).toBeNull()
   })
 })
 

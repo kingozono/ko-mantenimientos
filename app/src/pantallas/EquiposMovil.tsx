@@ -4,7 +4,9 @@
 // (Recogida, Taller, Entrega, Mantenimiento en el centro). El PC y la oficina no cambian. [C-MÓVIL]
 // · Buscador único: cliente, centro, modelo, número de serie, pegatina KO o T-nnnnn.
 // · Cuatro cifras pulsables (no se suman). Pulsar otra cambia el filtro; pulsar la elegida lo quita; buscar quita el filtro.
-// · Lista agrupada por trabajo: cliente delante, centro, T-nnnnn · tipo y plan o «Sin plan de mantenimiento».
+// · Lista agrupada por trabajo (petición del 23/12): centro en negrita, cliente debajo, T-nnnnn · tipo, y en una línea el plan a la
+//   izquierda y «N equipos» a la derecha. Dentro, por modelo: el modelo una vez y una fila por nº de serie con dónde está a la
+//   derecha. El plan se pulsa y despliega aquí mismo su resumen (lib/resumenPlanMovil: solo lectura, RLS manda).
 // · El filtro y lo buscado van en la dirección (?cifra=…&buscar=…) y se guardan en la sesión del navegador: al volver a la
 //   pestaña (o atrás desde otra pantalla) sigue igual.
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
@@ -15,13 +17,16 @@ import { useCola } from '../lib/cola/ProveedorCola'
 import { useActualizarEnCabecera } from '../componentes/ActualizarCabecera'
 import { useEnLinea } from '../componentes/EstadoConexion'
 import { AvisoMovil, CifraPulsable, CifrasPulsables, Pildora, TarjetaMovil, TituloSeccionMovil, type TonoMovil } from '../componentes/movil/PiezasMovil'
-import { useCatalogoTipos } from '../lib/tiposTrabajo'
+import { nombreTipo, useCatalogoTipos } from '../lib/tiposTrabajo'
 import { leerMarcasBaja, leerMotivosBaja, type MotivoBaja } from '../lib/bajaEquipos'
 import { esErrorDeRed } from '../lib/cerrarTipoNuevo'
 import { leerEquipos, textoDonde, type FilaEquipo, type Situacion } from '../lib/paneles'
 import {
-  accionEquipo, agruparPorTrabajo, cifraDe, contarCifras, filtrarMovil, type Cifra,
+  accionEquipo, agruparPorModelo, agruparPorTrabajo, cabeceraGrupo, cifraDe, contarCifras, filtrarMovil, type Cifra, type GrupoTrabajo,
 } from '../lib/equiposMovil'
+import { fechaCorta, leerResumenPlan, textoPeriodicidad, textoVencimiento, type ResumenPlan } from '../lib/resumenPlanMovil'
+import { enlaceTelefono } from '../lib/ruta'
+import { codigoTrabajo } from '../lib/trabajoCodigo'
 
 const MAX = 300
 const TONO: Record<Situacion, TonoMovil> = {
@@ -202,23 +207,7 @@ export function EquiposMovil({ cliente, perfil }: { cliente: SupabaseClient; per
             <TarjetaMovil><p className="mv-vacio">{filas.length === 0 ? 'No hay equipos que puedas ver.'
               : texto ? 'Ningún equipo coincide con la búsqueda.' : cifra ? 'No hay equipos en esta cifra.' : 'No tienes equipos pendientes. Busca para ver el historial.'}</p></TarjetaMovil>
           ) : grupos.map((g) => (
-            <TarjetaMovil key={g.clave} className="mv-grupo" etiqueta={g.trabajo ? `${g.titulo} · ${g.trabajo}` : g.titulo}>
-              <header className="mv-grupo-cabeza">
-                <div className="mv-grupo-texto">
-                  <h2>{g.titulo}</h2>
-                  {(g.centros.length > 0 || g.trabajo) && <p>{[g.centros.length > 2 ? `${g.centros.length} centros` : g.centros.join(' · '), g.trabajo].filter(Boolean).join(' · ')}</p>}
-                  {g.plan ? <p className={g.trabajoId != null && !g.filas.some((f) => f.plan_id) ? 'mv-sin-plan' : 'mono'}>{g.plan}</p>
-                    : g.trabajoId == null && <p>{g.filas[0].trabajo_visible ? 'Sin trabajo abierto' : 'Trabajo no visible para tu perfil'}</p>}
-                </div>
-                <Pildora tono="info">{g.unidades === 1 ? '1 equipo' : `${g.unidades} equipos`}</Pildora>
-              </header>
-              <ul className="mv-equipos-lista">
-                {g.filas.map((f) => (
-                  <FilaEquipoMovil key={f.equipo_id != null ? `e${f.equipo_id}:${f.trabajo_id ?? ''}` : `f${f.fila_id}`} f={f} cifra={texto ? null : cifra}
-                    baja={textoBaja(f.equipo_id)} centro={g.centros.length > 1 ? f.centro : null} />
-                ))}
-              </ul>
-            </TarjetaMovil>
+            <GrupoEquiposMovil key={g.clave} g={g} cliente={cliente} cifra={texto ? null : cifra} textoBaja={textoBaja} />
           ))}
           <p className="mv-pie"><Link to="/equipos?vista=tablero">Ver como tablero</Link></p>
         </>
@@ -229,21 +218,110 @@ export function EquiposMovil({ cliente, perfil }: { cliente: SupabaseClient; per
 
 const unidades = (fs: FilaEquipo[]) => { const n = fs.reduce((s, f) => s + f.cantidad, 0); return n === 1 ? '1 equipo' : `${n} equipos` }
 
+/** Un grupo (un trabajo): centro en negrita, cliente debajo, plan a la izquierda y «N equipos» a la derecha; dentro, por modelo. */
+function GrupoEquiposMovil({ g, cliente, cifra, textoBaja }: {
+  g: GrupoTrabajo; cliente: SupabaseClient; cifra: Cifra | null; textoBaja: (id: number | null) => string | null
+}) {
+  const cab = cabeceraGrupo(g)
+  const [abierto, setAbierto] = useState<string | null>(null)
+  const modelos = useMemo(() => agruparPorModelo(g.filas), [g.filas])
+  const sinPlan = g.trabajoId != null && g.planes.length === 0
+  const idBase = `mv-plan-${g.clave.replace(/[^\w-]/g, '_')}`
+  return (
+    <TarjetaMovil className="mv-grupo" etiqueta={g.trabajo ? `${g.titulo} · ${g.trabajo}` : g.titulo}>
+      <header className="mv-grupo-cabeza">
+        <h2 className="mv-grupo-centro">{cab.principal}</h2>
+        {cab.secundario && <p className="mv-grupo-cliente">{cab.secundario}</p>}
+        {g.trabajo && <p className="mv-grupo-trabajo">{g.trabajo}</p>}
+        <div className="mv-grupo-plan-fila">
+          <div className="mv-grupo-planes">
+            {g.planes.length > 0 ? g.planes.map((p) => (
+              <button key={p} type="button" className="mv-plan-boton mono" aria-expanded={abierto === p} aria-controls={`${idBase}-${p}`}
+                aria-label={`Plan ${p}: ${abierto === p ? 'ocultar' : 'ver'} el resumen`} onClick={() => setAbierto(abierto === p ? null : p)}>
+                {p}<span className="mv-plan-flecha" aria-hidden="true">{abierto === p ? '▴' : '▾'}</span>
+              </button>
+            )) : sinPlan ? <span className="mv-sin-plan">{g.plan}</span>
+              : g.trabajoId == null && <span className="mv-grupo-nota">{g.filas[0].trabajo_visible ? 'Sin trabajo abierto' : 'Trabajo no visible para tu perfil'}</span>}
+          </div>
+          <span className="mv-grupo-unidades">{g.unidades === 1 ? '1 equipo' : `${g.unidades} equipos`}</span>
+        </div>
+        {abierto && <ResumenPlanMovil key={abierto} id={`${idBase}-${abierto}`} cliente={cliente} planId={abierto} />}
+      </header>
+      {modelos.map((m) => (
+        <div key={m.clave} className="mv-modelo">
+          <h3 className="mv-modelo-titulo">{m.modelo ?? 'Sin modelo indicado'}{m.unidades > 1 && <span className="mv-modelo-uds"> · {m.unidades} uds.</span>}</h3>
+          <ul className="mv-equipos-lista">
+            {m.identificados.map((f) => (
+              <FilaEquipoMovil key={`e${f.equipo_id}:${f.trabajo_id ?? ''}`} f={f} cifra={cifra} baja={textoBaja(f.equipo_id)} centro={g.centros.length > 1 ? f.centro : null} />
+            ))}
+            {m.sinIdentificar.map((f) => (
+              <FilaEquipoMovil key={`f${f.fila_id}`} f={f} cifra={cifra} baja={null} centro={g.centros.length > 1 ? f.centro : null} />
+            ))}
+          </ul>
+        </div>
+      ))}
+    </TarjetaMovil>
+  )
+}
+
+type EstadoResumen = { tipo: 'cargando' } | { tipo: 'ok'; r: ResumenPlan } | { tipo: 'error' }
+
+/** Resumen del plan desplegado en la propia lista. Lo que los permisos no dejan leer no sale (sin mensaje de error). */
+function ResumenPlanMovil({ id, cliente, planId }: { id: string; cliente: SupabaseClient; planId: string }) {
+  const [e, setE] = useState<EstadoResumen>({ tipo: 'cargando' })
+  const catalogo = useCatalogoTipos(cliente)
+  useEffect(() => {
+    let vivo = true
+    leerResumenPlan(cliente, planId).then((r) => { if (vivo) setE({ tipo: 'ok', r }) }).catch(() => { if (vivo) setE({ tipo: 'error' }) })
+    return () => { vivo = false }
+  }, [cliente, planId])
+  if (e.tipo === 'cargando') return <div id={id} className="mv-resumen-plan" aria-live="polite"><p className="suave">Leyendo el plan…</p></div>
+  if (e.tipo === 'error') return <div id={id} className="mv-resumen-plan"><p className="suave">No hay más datos de este plan a la vista.</p></div>
+  const r = e.r
+  const venc = textoVencimiento(r.vencimiento)
+  const ultimo = r.vencimiento ? (fechaCorta(r.vencimiento.ultimo_servicio_vigente) ?? 'Sin registrar') : null
+  const tel = r.centro?.telefono ?? null
+  const movil = r.centro?.telefono_movil ?? null
+  const datos: [string, ReactNode][] = []
+  if (r.tipoSat) datos.push(['Tipo de SAT', r.tipoSat])
+  const per = textoPeriodicidad(r.periodicidadMeses)
+  if (per) datos.push(['Periodicidad', per])
+  if (venc) datos.push(['Vencimiento', <span className={venc.vencido ? 'mv-vencido' : undefined}>{venc.texto}</span>])
+  if (ultimo) datos.push(['Último mantenimiento', ultimo])
+  if (r.centro?.direccion) datos.push(['Dirección', r.centro.direccion])
+  if (tel || movil) datos.push(['Teléfono', <span className="mv-telefonos">{[tel, movil].filter((x): x is string => !!x).map((t) => {
+    const a = enlaceTelefono(t)
+    return a ? <a key={t} href={a}>{t}</a> : <span key={t}>{t}</span>
+  })}</span>])
+  if (r.centro?.contacto) datos.push(['Contacto', r.centro.contacto])
+  if (r.equipos) datos.push(['Equipos del plan', r.equipos])
+  if (r.trabajos && r.trabajos.length) datos.push(['Trabajo abierto', r.trabajos.map((t) => `${codigoTrabajo(t.id)} · ${nombreTipo(t.tipo, catalogo)}`).join(' · ')])
+  return (
+    <div id={id} className="mv-resumen-plan" role="region" aria-label={`Resumen del plan ${planId}`}>
+      {datos.length === 0 ? <p className="suave">No hay más datos de este plan a la vista.</p> : (
+        <dl>{datos.map(([k, v]) => <div key={k} className="mv-resumen-dato"><dt>{k}</dt><dd>{v}</dd></div>)}</dl>
+      )}
+    </div>
+  )
+}
+
+/** Una fila por equipo: nº de serie (enlace a la ficha) a la izquierda y dónde está a la derecha, en la misma línea. */
 function FilaEquipoMovil({ f, cifra, baja, centro }: { f: FilaEquipo; cifra: Cifra | null; baja: string | null; centro: string | null }) {
   const accion = accionEquipo(f, cifra)
   const identificado = f.equipo_id != null
-  const nombre: ReactNode = identificado ? (f.modelo ?? 'Equipo')
-    : `${f.cantidad} ${f.cantidad === 1 ? 'equipo sin identificar' : 'equipos sin identificar'}`
+  const serie = f.numero_serie ? `Nº ${f.numero_serie}` : 'Sin número de serie'
   return (
     <li className="mv-equipo">
-      <div className="mv-equipo-datos">
-        <strong>{nombre}</strong>
-        <small>{identificado ? (f.numero_serie ? `Nº ${f.numero_serie}` : 'Sin número de serie') : 'Pendiente de identificar'}{centro ? ` · ${centro}` : ''}</small>
+      <div className="mv-equipo-linea">
+        {identificado
+          ? <Link className="mv-equipo-serie mono" to={`/equipos/${f.equipo_id}`} aria-label={`Ver ficha de ${f.modelo ?? 'equipo'}${f.numero_serie ? ` nº ${f.numero_serie}` : ''}`}>{serie}</Link>
+          : <span className="mv-equipo-serie mv-equipo-sin">Sin identificar ({f.cantidad})</span>}
         <span className="mv-equipo-pildoras">
           <Pildora tono={f.trabajo_visible ? TONO[f.situacion] : 'neutra'}>{textoDonde(f)}</Pildora>
           {baja && <Pildora tono="aviso">{baja}</Pildora>}
         </span>
       </div>
+      {centro && <small className="mv-equipo-centro">{centro}</small>}
       {accion && <Link className="mv-boton mv-boton-fila" to={accion.a}>{accion.texto}</Link>}
     </li>
   )

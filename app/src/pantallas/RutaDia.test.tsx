@@ -710,14 +710,15 @@ describe('Ruta del día', () => {
     expect(within(p1).getByText('No hay ningún trabajo abierto de este plan para ti: avisa a la oficina.')).toBeInTheDocument()
   })
 
-  it('#236: trabajo enlazado ya cerrado o ajeno → no lleva a él aunque haya otro abierto del plan', async () => {
+  it('#236 (22/12): trabajo enlazado ya cerrado sin recoger → «ya no hace falta», no lleva a él aunque haya otro abierto del plan', async () => {
     const tablas = tablasRuta()
     tablas.paradas.find((p) => p.id === 51)!.trabajo_id = 19   // cerrado
     montar({ tablas })
     await screen.findByRole('heading', { name: 'Ruta del 02/12/2026' })
     const [p1] = paradas()
     expect(within(p1).queryByRole('link', { name: /Registrar/ })).toBeNull()
-    expect(within(p1).getByText('El trabajo de esta parada ya no está abierto o no es tuyo: avisa a la oficina.')).toBeInTheDocument()
+    expect(within(p1).getByText('Ya no hace falta esta parada: el trabajo T-00019 se cerró')).toBeInTheDocument()
+    expect(within(p1).queryByText(/ya no está abierto o no es tuyo/)).toBeNull()
   })
 
   it('#236: sin cobertura, la copia guardada conserva el trabajo resuelto por plan', async () => {

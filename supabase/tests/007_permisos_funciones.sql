@@ -51,6 +51,9 @@ insert into internas values ('fn_rectificacion_piezas');
 insert into internas values ('fn_equipo_baja_bloqueos'), ('fn_equipo_baja_limpiar');
 -- Plan multicentro, fase 1 (22/12): disparador de coherencia de los centros adicionales del plan.
 insert into internas values ('fn_plan_centros_coherente');
+-- Parada resuelta sola (22/12): la función común y sus disparadores (no se ejecutan a mano).
+insert into internas values ('fn_paradas_resolver'), ('fn_parada_resuelta_fija'), ('fn_trabajos_resolver_paradas'),
+  ('fn_trabajo_equipos_resolver_paradas'), ('fn_paradas_resolver_al_enlazar');
 
 select is(
   (select count(*)::int

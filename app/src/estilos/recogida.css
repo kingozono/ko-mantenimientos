@@ -66,7 +66,7 @@
   .recogida form[aria-label='Identificar equipo'] .botones { margin-top: var(--esp-3); }
   /* Registrar la recogida: fijo abajo y compacto, para tapar lo menos posible la lista. */
   .marco.tecnico .recogida .bloque-registrar { padding: 12px 16px 14px; }
-  .recogida .bloque-registrar h2 { font-size: 0.75rem; letter-spacing: 1px; text-transform: uppercase; color: var(--color-suave); margin-bottom: 8px; }
+  .recogida .bloque-registrar h2 { font-size: max(0.75rem, var(--rotulo-minimo)); letter-spacing: calc(1px * var(--rotulo-espacio)); text-transform: var(--rotulo-mayus); color: var(--color-suave); margin-bottom: 8px; }
   .recogida .bloque-registrar.firmando h2 { font-size: 1.0625rem; letter-spacing: 0; text-transform: none; color: var(--color-tinta); }
 }
 

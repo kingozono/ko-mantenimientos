@@ -77,7 +77,8 @@ describe('Seguimiento de hoy (PC)', () => {
     montar('administracion')
     await screen.findByRole('article', { name: 'Seguimiento de Técnico B ficticio' })
     expect(screen.queryByText(/Centro ficticio 06/)).not.toBeInTheDocument()
-    expect(screen.queryByRole("link", { name: /Navegar|mapa/i })).not.toBeInTheDocument()
+    // En la pantalla (el menú lateral tiene «Mapa de Planes SAT», que no es un mapa del técnico).
+    expect(within(screen.getByRole('main')).queryByRole("link", { name: /Navegar|mapa/i })).not.toBeInTheDocument()
     expect(screen.getByText(/No muestra su ubicación/)).toBeInTheDocument()
   })
 

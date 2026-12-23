@@ -26,33 +26,31 @@ create function pg_temp.intentar(p_sql text) returns text language plpgsql as $$
 begin execute p_sql; return 'ok'; exception when others then return sqlerrm; end $$;
 create function pg_temp.v(p text) returns text language sql security definer as $$ select v from k where n = p $$;
 
--- Trabajos: REP del técnico A, DIA sin técnico, MTO del técnico A, REP del técnico B, REP cerrado del técnico A,
--- y un REP del técnico A para la cola en conflicto. Una fila con equipo por trabajo (dos en el REP de A).
-do $$
-declare v_centro bigint := (select id from public.centros where numero = '93'); w bigint; i int := 0; r record;
-begin
-  for r in select * from (values ('rep_a', 'REPARACION', '00000000-0000-0000-0000-000000103a03'::uuid),
-                                 ('dia', 'DIA', null::uuid),
-                                 ('mto', 'MANTENIMIENTO', '00000000-0000-0000-0000-000000103a03'::uuid),
-                                 ('rep_b', 'REPARACION', '00000000-0000-0000-0000-000000103a04'::uuid),
-                                 ('rep_cerrado', 'REPARACION', '00000000-0000-0000-0000-000000103a03'::uuid),
-                                 ('rep_conflicto', 'REPARACION', '00000000-0000-0000-0000-000000103a03'::uuid)) x(nombre, tipo, tecnico)
-  loop
-    insert into public.trabajos (plan_id, centro_id, tipo, tecnico_id)
-    values (case when r.tipo = 'MANTENIMIENTO' then '9001-93-01' end, v_centro, r.tipo, r.tecnico) returning id into w;
-    insert into k values (r.nombre, w::text);
-    i := i + 1;
-    insert into public.trabajo_equipos (trabajo_id, equipo_id, cantidad, situacion)
-    select w, e.id, 1, 'EN_TALLER' from public.equipos e where e.numero_serie = 'FIC-103-' || i;
-    insert into k select 'te_' || r.nombre, id::text from public.trabajo_equipos where trabajo_id = w;
-  end loop;
-  -- Segunda fila (anulada) en el REP del técnico A.
-  insert into public.trabajo_equipos (trabajo_id, equipo_id, cantidad, situacion, anulado)
-  select (select k.v from k where k.n = 'rep_a')::bigint, e.id, 1, 'EN_TALLER', true from public.equipos e where e.numero_serie = 'FIC-103-6'
-  returning id into w;
-  insert into k values ('te_anulada', w::text);
-  update public.trabajos set estado = 'CERRADO', cerrado_en = now() where id = (select k.v from k where k.n = 'rep_cerrado')::bigint;
-end $$;
+-- Trabajos, con las funciones de la app (la oficina abre y asigna): REP del técnico A (dos equipos), DIA sin técnico, MTO del
+-- técnico A, REP del técnico B, REP del técnico A que se cerrará y REP del técnico A para la cola en conflicto.
+create function pg_temp.equipo(n int) returns bigint language sql security definer as
+  $$ select id from public.equipos where numero_serie = 'FIC-103-' || n $$;
+select pg_temp.como('00000000-0000-0000-0000-000000103a01');
+set local role authenticated;
+insert into k select x.nombre, public.fn_trabajo_abrir(('00000000-0000-0000-0000-000000103b0' || x.i)::uuid,
+    case when x.tipo = 'MTO' then '9001-93-01' end, x.tipo, 'IDENTIFICADOS', null, null, x.equipos, null, 'OFICINA',
+    (select id from public.centros where numero = '93'))::text
+  from (values (1, 'rep_a', 'REP', array[pg_temp.equipo(1), pg_temp.equipo(6)]), (2, 'dia', 'DIA', array[pg_temp.equipo(2)]),
+               (3, 'mto', 'MTO', array[pg_temp.equipo(3)]), (4, 'rep_b', 'REP', array[pg_temp.equipo(4)]),
+               (5, 'rep_cerrado', 'REP', array[pg_temp.equipo(5)]), (6, 'rep_conflicto', 'REP', array[pg_temp.equipo(5)])) x(i, nombre, tipo, equipos);
+select public.fn_trabajo_asignar(('00000000-0000-0000-0000-000000103b1' || x.i)::uuid, pg_temp.v(x.nombre)::bigint, x.tecnico::uuid)
+  from (values (1, 'rep_a', '00000000-0000-0000-0000-000000103a03'), (3, 'mto', '00000000-0000-0000-0000-000000103a03'),
+               (4, 'rep_b', '00000000-0000-0000-0000-000000103a04'), (5, 'rep_cerrado', '00000000-0000-0000-0000-000000103a03'),
+               (6, 'rep_conflicto', '00000000-0000-0000-0000-000000103a03')) x(i, nombre, tecnico);
+reset role;
+insert into k select 'te_' || x.nombre, te.id::text
+  from (values ('rep_a', 1), ('dia', 2), ('mto', 3), ('rep_b', 4), ('rep_cerrado', 5), ('rep_conflicto', 5)) x(nombre, eq)
+  join public.trabajo_equipos te on te.trabajo_id = pg_temp.v(x.nombre)::bigint and te.equipo_id = pg_temp.equipo(x.eq);
+-- Dos estados que con las funciones exigen el circuito entero (recoger, recibir, terminar, entregar): se fabrican aquí
+-- directamente, solo como punto de partida. Una fila anulada (la del segundo equipo del REP de A) y un trabajo cerrado.
+update public.trabajo_equipos set anulado = true where trabajo_id = pg_temp.v('rep_a')::bigint and equipo_id = pg_temp.equipo(6);
+insert into k select 'te_anulada', id::text from public.trabajo_equipos where trabajo_id = pg_temp.v('rep_a')::bigint and equipo_id = pg_temp.equipo(6);
+update public.trabajos set estado = 'CERRADO', cerrado_en = now() where id = pg_temp.v('rep_cerrado')::bigint;
 
 create function pg_temp.diag(p_clave text, p_te text, p_averia text, p_causa text default null, p_necesita text default null,
                              p_horas numeric default null) returns text language sql as $$
@@ -100,7 +98,7 @@ select is(pg_temp.v('a_anulada'), 'Ese equipo no está en el trabajo', '12. en u
 select is(pg_temp.v('a_dia'), 'ok', '13. en un diagnóstico (DIA) sin técnico asignado, sí (como el resto de sus operaciones)');
 select ok(pg_temp.v('a_directo') like 'permission denied%', '14. nadie escribe directamente en la tabla');
 select is((select te.situacion || ' ' || t.estado from public.trabajo_equipos te join public.trabajos t on t.id = te.trabajo_id
-            where te.id = pg_temp.v('te_rep_a')::bigint), 'EN_TALLER ABIERTO',
+            where te.id = pg_temp.v('te_rep_a')::bigint), 'EN_CLIENTE ABIERTO',
   '15. diagnosticar no cambia la situación del equipo ni cierra el trabajo');
 select is((select tipo || ' ' || tabla || ' ' || autor::text from public.eventos where clave_operacion = '00000000-0000-0000-0000-000000103c01'),
   'trabajo_equipo_diagnosticar trabajo_diagnosticos 00000000-0000-0000-0000-000000103a03', '16. queda el evento con su autor');
@@ -158,6 +156,7 @@ select is(pg_temp.v('m_incompatible'), 'Argumentos incompatibles: el trabajo ind
   '29. la cola resuelve el trabajo por la fila y rechaza un trabajo que no es el suyo');
 
 -- ===== Sin red: la oficina cerró el trabajo antes de que llegara el diagnóstico =====
+-- (El cierre se fabrica directamente, como el de arriba: con fn_trabajo_cerrar exigiría entregar antes el equipo.)
 update public.trabajos set estado = 'CERRADO', cerrado_en = now(), cerrado_por = '00000000-0000-0000-0000-000000103a01'
  where id = pg_temp.v('rep_conflicto')::bigint;
 select pg_temp.como('00000000-0000-0000-0000-000000103a03');

@@ -431,7 +431,7 @@ export function Equipos({ cliente, perfil }: { cliente: SupabaseClient; perfil: 
               {visibles.length > MAX ? ` (se muestran ${MAX}: afina los filtros)` : ''}
             </p>
             {visibles.length === 0 ? <p>{filas.length === 0 ? 'No hay equipos que puedas ver.' : 'Ningún equipo cumple los filtros.'}</p> : (
-              <table className="lista">
+              <table className="lista equipos-movil">
                 <thead>
                   <tr><th>Equipo</th><th>Dónde está</th><th>Qué queda</th><th>Cuándo vence</th><th>Plan · cliente</th>{puedeAnotar && <th><span className="solo-lector">Acción</span></th>}</tr>
                 </thead>
@@ -441,12 +441,16 @@ export function Equipos({ cliente, perfil }: { cliente: SupabaseClient; perfil: 
                     const enlace = enlaceTrabajo(f, tecnico, entregar)
                     return (
                       <tr key={f.equipo_id != null ? `e${f.equipo_id}` : `f${f.fila_id}`}>
+                        {/* Puesta al día del móvil (22/12): nombre, «De baja · motivo» y movimientos en UN solo bloque. Sueltos, cada uno
+                            era una columna de la fila de la tarjeta y la marca de baja se estiraba hasta tapar el nombre. */}
                         <td data-etiqueta="Equipo">
-                          <span className="valor">{nombreEquipo(f)}</span>
-                          <MarcaBaja id={f.equipo_id} marcas={marcas} motivos={motivos} />
-                          {f.equipo_id != null && movimientos && textosMovimiento(f.equipo_id, movimientos).map((t) => (
-                            <span key={t} className="suave pequeno movimiento-equipo"><br />{t}</span>
-                          ))}
+                          <span className="equipo-valor">
+                            <span className="valor">{nombreEquipo(f)}</span>
+                            <MarcaBaja id={f.equipo_id} marcas={marcas} motivos={motivos} />
+                            {f.equipo_id != null && movimientos && textosMovimiento(f.equipo_id, movimientos).map((t) => (
+                              <span key={t} className="suave pequeno movimiento-equipo">{t}</span>
+                            ))}
+                          </span>
                         </td>
                         <td data-etiqueta="Dónde está">
                           <span className="valor">

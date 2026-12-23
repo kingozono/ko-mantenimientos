@@ -62,3 +62,7 @@
 @media (max-width: 1023.98px) {
   .mant-centro .lista-equipos .boton-foto { width: 100%; min-height: 48px; display: flex; align-items: center; gap: 0.4rem; }
 }
+
+/* Puesta al día del móvil (22/12/2026): urgencia del trabajo bajo el título (recogida, entrega, centro y cierre). */
+.urgencia-del-trabajo { display: flex; flex-direction: column; align-items: flex-start; gap: var(--esp-1); margin: 0.25rem 0; }
+.urgencia-del-trabajo .marca-urgencia { font-size: 0.95rem; }

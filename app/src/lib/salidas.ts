@@ -7,6 +7,7 @@ import type { SupabaseClient } from '@supabase/supabase-js'
 export type Accion = 'RECOGIDA' | 'ENTREGA' | 'MANTENIMIENTO_CENTRO' | 'REPARACION' | 'PRESUPUESTO'
 
 import { hoyEnEspana } from './fechas'
+import { faltaCanceladaEn } from './ruta'
 import { todas, zonaNivel2 } from './vencimientos'
 export { hoyEnEspana }
 
@@ -32,6 +33,8 @@ export type ParadaEdicion = {
   zona?: string | null        // código de zona del centro (NN.NN…), si tiene
   /** Parada nueva que vuelve a poner una aplazada («Pospuestos», 21/12): se guarda como `parada_origen_id` al crearla. */
   parada_origen_id?: number | null
+  /** Visita cancelada (#310, 070000): solo se lee para decidir acciones (no se guarda con la salida). Sin la columna, falta. */
+  cancelada_en?: string | null
 }
 
 export type SalidaEdicion = {
@@ -150,7 +153,7 @@ export function zonasDeParadas(paradas: ParadaConZona[], nombres: Map<string, st
 
 type FilaParada = {
   id: number; plan_id: string; trabajo_id: number | null; accion: Accion; cita_hora: string | null; notas: string | null
-  confirmacion: string; orden: number
+  confirmacion: string; orden: number; cancelada_en?: string | null
   planes: { centros: { nombre: string | null; poblacion?: string | null; zona_codigo?: string | null; clientes: { nombre: string } | null } | null } | null
 }
 
@@ -158,14 +161,19 @@ export async function cargarSalida(cliente: SupabaseClient, id: number): Promise
   const s = comprobar(await cliente.from('salidas').select('id, fecha, tecnico_id, estado, notas').eq('id', id).maybeSingle()) as
     Omit<SalidaEdicion, 'paradas'> | null
   if (!s) return null
-  const filas = comprobar(await cliente.from('paradas')
-    .select('id, plan_id, trabajo_id, accion, cita_hora, notas, confirmacion, orden, planes(centros(nombre, poblacion, zona_codigo, clientes(nombre)))')
-    .eq('salida_id', id).order('orden')) as unknown as FilaParada[]
+  // `cancelada_en` (070000) para no ofrecer acciones sobre una visita cancelada (P1 de Codex, #599). Solo se tolera su ausencia.
+  const leer = (conCancelada: boolean) => cliente.from('paradas')
+    .select('id, plan_id, trabajo_id, accion, cita_hora, notas, confirmacion, orden, ' + (conCancelada ? 'cancelada_en, ' : '') +
+      'planes(centros(nombre, poblacion, zona_codigo, clientes(nombre)))')
+    .eq('salida_id', id).order('orden')
+  let lectura = await leer(true)
+  if (lectura.error && faltaCanceladaEn(lectura.error)) lectura = await leer(false)
+  const filas = comprobar(lectura) as unknown as FilaParada[]
   return {
     ...s,
     paradas: filas.sort((a, b) => a.orden - b.orden).map((f) => ({
       id: f.id, plan_id: f.plan_id, trabajo_id: f.trabajo_id, accion: f.accion, cita_hora: f.cita_hora?.slice(0, 5) ?? null,
-      notas: f.notas, confirmacion: f.confirmacion,
+      notas: f.notas, confirmacion: f.confirmacion, ...(f.cancelada_en !== undefined ? { cancelada_en: f.cancelada_en } : {}),
       etiqueta: [f.planes?.centros?.clientes?.nombre, f.planes?.centros?.nombre].filter(Boolean).join(' · '),
       centro: f.planes?.centros?.nombre ?? null, cliente: f.planes?.centros?.clientes?.nombre ?? null,
       poblacion: f.planes?.centros?.poblacion ?? null, zona: f.planes?.centros?.zona_codigo ?? null,

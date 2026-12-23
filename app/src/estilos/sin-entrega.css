@@ -1,0 +1,14 @@
+/* Terminados sin entrega asignada (Panel › Me toca decidir, 22/12/2026). */
+.sin-entrega-resumen { font-weight: 600; margin: var(--esp-3) 0; }
+.sin-entrega-lista { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--esp-3); }
+.sin-entrega-fila { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: var(--esp-4); align-items: start;
+  padding: var(--esp-4); border: 1px solid var(--color-borde); border-radius: 12px; background: var(--color-superficie); }
+.sin-entrega-datos p { margin: 0 0 0.25rem; }
+.sin-entrega-titulo .mono { margin-right: 0.25rem; }
+.sin-entrega-n { font-weight: 600; }
+.sin-entrega-acciones { display: grid; gap: var(--esp-2); justify-items: end; }
+.sin-entrega-salida { display: flex; gap: var(--esp-2); align-items: end; flex-wrap: wrap; justify-content: end; }
+.sin-entrega-salida label { display: grid; gap: 0.25rem; font-size: 0.875rem; }
+.sin-entrega-salida select { min-height: 2.5rem; max-width: 22rem; }
+.sin-entrega-enlaces { display: flex; gap: var(--esp-2); }
+@media (max-width: 900px) { .sin-entrega-fila { grid-template-columns: 1fr; } .sin-entrega-acciones { justify-items: start; } }

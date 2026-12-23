@@ -126,3 +126,45 @@ a.trab-codigo:hover, a.trab-codigo:focus-visible { text-decoration: underline; }
   .trab-marco-tabla { border: 0; background: transparent; overflow: visible; }
   .trab-parado { justify-items: end; }
 }
+
+/* 23/12 · Siguiente paso a la izquierda de «Cerrar trabajo» (lista de Trabajos y ficha del trabajo). */
+.trab-acciones { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 0.5rem; }
+.trab-acciones > * { flex: 1 1 0; min-width: 7rem; }
+/* Dos botones en la misma celda sin desbordar la tabla a 1440: botones algo más compactos y columnas algo más estrechas. */
+.trabajos-pc .trab-lista .acciones-trabajo { min-width: 15rem; }
+.trabajos-pc .trab-lista th, .trabajos-pc .trab-lista td { padding-left: 0.6rem; padding-right: 0.6rem; }
+.trabajos-pc .trab-lista .acciones-trabajo button, .trabajos-pc .trab-lista .acciones-trabajo a.boton.paso-trabajo {
+  min-height: 44px; font-size: 0.875rem; padding: 0.3rem 0.6rem;
+}
+.trabajos-pc .trab-avance { min-width: 7rem; }
+.trabajos-pc .trab-equipos { min-width: 8rem; }
+.trabajos-pc .trab-lista td:nth-child(2) { min-width: 11rem; }
+.trabajos-pc .trab-lista td:nth-child(5) { min-width: 8rem; }
+.trabajos-pc .trab-lista td:first-child { min-width: 8rem; }
+.trabajos-pc .trab-lista .acciones-trabajo a.boton.paso-trabajo { white-space: normal; }
+a.boton.paso-trabajo, button.paso-trabajo {
+  display: inline-flex; align-items: center; justify-content: center; text-align: center; min-height: 48px;
+  font-weight: var(--peso-titulo); padding: 0.35rem 0.75rem; line-height: 1.2;
+}
+.trab-lista .acciones-trabajo button.paso-trabajo { width: 100%; }
+.paso-trabajo-nota { align-self: center; }
+/* El formulario del resultado se abre en la propia celda, a lo ancho (sin capas: el marco de la tabla recortaría una capa flotante). */
+.trab-acciones > .paso-resultado { flex: 1 1 100%; }
+.paso-resultado {
+  display: grid; gap: 0.5rem; padding: 0.75rem 0.85rem; text-align: left;
+  background: var(--color-superficie); border: 1px solid var(--color-accion); border-radius: var(--radio-tarjeta);
+}
+.paso-resultado p { margin: 0; }
+.paso-resultado .campo { margin: 0; }
+.paso-resultado fieldset { display: grid; gap: 0.25rem; }
+.trab-lista .acciones-trabajo .paso-resultado button { width: auto; min-height: 40px; }
+.paso-resultado .botones { display: flex; gap: 0.5rem; flex-wrap: wrap; }
+.trab-lista .acciones-trabajo .paso-resultado button.secundario:not(:disabled) {
+  background: var(--color-superficie); color: var(--color-accion); border-color: var(--color-borde); box-shadow: none;
+}
+.ficha-trabajo-paso { margin: 0.75rem 0 1rem; max-width: 34rem; }
+@media (max-width: 720px) {
+  .trab-acciones { flex-direction: column; align-items: stretch; width: 100%; }
+  .trab-acciones > * { flex: none; }
+}
+.paso-resultado-titulo .mono { white-space: nowrap; }

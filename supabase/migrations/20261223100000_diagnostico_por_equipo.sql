@@ -15,6 +15,7 @@
 --   3. fn_movil_trabajo y fn_movil_ejecutar: la operación nueva entra en la cola, con su trabajo resuelto por la fila (así,
 --      si la oficina cierra o rectifica el trabajo mientras el móvil estaba sin red, queda en conflicto y decide la oficina).
 --      No se copian enteras: se añade UNA rama a la definición vigente en la base (ver sección 3), para no pisar otros PR.
+--      En fn_movil_trabajo la rama es propia y solo resuelve el trabajo si quien envía tiene acceso a él.
 --
 -- Estado visible: un equipo con diagnóstico vigente es «Diagnosticado · presupuesto en oficina». Se deduce de la tabla; no
 -- cambia `trabajo_equipos.situacion` (el equipo sigue en el taller, en su situación de siempre) ni cierra el trabajo.
@@ -24,6 +25,9 @@
 --     suyos (asignados a él o sin asignar: fn_trabajo_piezas_acceso, la misma regla que fn_trabajo_es_mio);
 --   · leen: oficina y administración, todo; el técnico, los de sus trabajos (fn_trabajo_es_mio). Sin escritura directa.
 --   NO es un permiso nuevo sobre datos que existían: es una tabla nueva con la misma regla que ya tienen sus trabajos.
+--   · a quien no tiene acceso se le da SIEMPRE la misma negativa («Ese equipo no está en tus trabajos»), antes de mirar si la
+--     fila existe o está anulada, tanto en la función como por la cola del móvil (sin número de trabajo y sin conflicto).
+--     Que la fila está anulada solo se le dice a quien sí tiene acceso al trabajo.
 --
 -- Decisión pendiente de administración (se deja la opción conservadora): diagnosticar NO cierra el trabajo DIA ni el REP.
 -- El trabajo sigue abierto hasta que la oficina decida (terminar el diagnóstico, pasar a reparación…).
@@ -107,10 +111,16 @@ begin
   end if;
   if p_origen is null or p_origen not in ('MOVIL', 'OFICINA') then raise exception 'Origen desconocido'; end if;
 
+  -- Permiso ANTES de decir nada de la fila: a quien no tiene acceso, la misma negativa exista o no, esté anulada o vigente
+  -- (no se revela si la fila existe ni su estado). La anulación solo se cuenta a quien sí tiene acceso al trabajo.
   select * into te from public.trabajo_equipos where id = p_trabajo_equipo_id;
-  if not found or te.anulado then raise exception 'Ese equipo no está en el trabajo'; end if;
-  select * into t from public.trabajos where id = te.trabajo_id for update;
-  if not public.fn_trabajo_piezas_acceso(v_quien.autor, v_quien.rol, t) then raise exception 'Ese trabajo no es tuyo'; end if;
+  if found then select * into t from public.trabajos where id = te.trabajo_id for update; end if;
+  if te.id is null or t.id is null or not public.fn_trabajo_piezas_acceso(v_quien.autor, v_quien.rol, t) then
+    raise exception 'Ese equipo no está en tus trabajos';
+  end if;
+  -- Releída con el trabajo ya bloqueado (la anulación pudo llegar entre la primera lectura y el cerrojo).
+  select * into te from public.trabajo_equipos where id = p_trabajo_equipo_id;
+  if te.anulado then raise exception 'Ese equipo no está en el trabajo'; end if;
   if t.estado <> 'ABIERTO' then raise exception 'Solo se diagnostica en trabajos abiertos'; end if;
   if t.tipo not in ('REPARACION', 'DIA') then
     raise exception 'El diagnóstico es de los trabajos de reparación y de diagnóstico';
@@ -147,18 +157,28 @@ grant execute on function public.fn_trabajo_equipo_diagnosticar(uuid, bigint, te
 -- no se pisan los cambios de otros PR abiertos que también las redefinen (p. ej. la entrega por mensajería). Mismo
 -- procedimiento que 20261203190000 con fn_dato_columnas. Si el punto de anclaje no está, se para (no se aplica a ciegas).
 -- create or replace conserva modo (SECURITY INVOKER), search_path vacío y permisos de las dos funciones.
+-- fn_movil_trabajo: rama PROPIA (no se suma a las de fila) que solo resuelve el trabajo si quien envía tiene acceso a él
+-- (oficina y administración, en cualquiera; el técnico, en los suyos o sin asignar: la regla de fn_trabajo_piezas_acceso).
+-- Si no, devuelve null y la negativa la da fn_trabajo_equipo_diagnosticar, la misma para una fila ajena vigente, anulada o
+-- inexistente: la cola no revela con «El trabajo N no es tuyo» ni con un conflicto que la fila existe ni su estado.
 do $$
 declare
   v_def text := pg_get_functiondef('public.fn_movil_trabajo(text,jsonb)'::regprocedure);
-  v_ancla text := $a$    when 'trabajo_equipo_terminar', 'trabajo_equipo_situacion', 'trabajo_recibir'$a$;
+  v_ancla text := $a$    when 'rectificar' then$a$;
+  v_rama text := $a$    when 'trabajo_equipo_diagnosticar' then
+      select te.trabajo_id into v_destino from public.trabajo_equipos te join public.trabajos t on t.id = te.trabajo_id
+       where te.id = (p_args ->> 'trabajo_equipo_id')::bigint
+         and (auth.uid() is null or public.fn_mi_rol() in ('administracion', 'oficina')
+              or (public.fn_mi_rol() = 'tecnico' and (t.tecnico_id is null or t.tecnico_id = auth.uid())));
+$a$;
 begin
   if position('trabajo_equipo_diagnosticar' in v_def) > 0 then
     raise exception 'fn_movil_trabajo ya conoce trabajo_equipo_diagnosticar: revisa el orden de las migraciones';
   end if;
   if (length(v_def) - length(replace(v_def, v_ancla, ''))) / length(v_ancla) <> 1 then
-    raise exception 'fn_movil_trabajo cambió: no se encuentra una sola vez la rama de las operaciones por fila';
+    raise exception 'fn_movil_trabajo cambió: no se encuentra una sola vez la rama de «rectificar»';
   end if;
-  execute replace(v_def, v_ancla, v_ancla || $a$, 'trabajo_equipo_diagnosticar'$a$);
+  execute replace(v_def, v_ancla, v_rama || v_ancla);
 end;
 $$;
 

@@ -14,6 +14,7 @@ import { nombreFila } from '../lib/taller'
 import { CabeceraTrabajo } from '../componentes/CabeceraTrabajo'
 import { FotosRegistro, TEXTO_FOTO_EQUIPO } from '../componentes/FotosRegistro'
 import { Insignia } from '../componentes/ui/Piezas'
+import { AvisoMovil, Pildora, TarjetaMovil, type TonoMovil } from '../componentes/movil/PiezasMovil'
 import {
   argsDiagnostico, capacidadConfirmada, leerDiagnosticosFilas, recordarCapacidad, seDiagnostica, TEXTO_DIAGNOSTICADO,
   TEXTO_NO_DISPONIBLE, TEXTO_SOLO_DIAGNOSTICO, type Borrador, type Diagnostico as Diag,
@@ -33,6 +34,20 @@ type Carga = { tipo: 'cargando' } | { tipo: 'ok'; datos: Datos; sinRed: boolean 
 const esSinRed = (m: string) => /failed to fetch|networkerror|network request failed|load failed/i.test(m) || !navigator.onLine
 const CLASE: Record<Anotacion['estado'], string> = {
   PENDIENTE: 'estado-ambar', REGISTRADA: 'estado-verde', CONFLICTO: 'estado-azul', RECHAZADA: 'estado-rojo',
+}
+const TONO: Record<Anotacion['estado'], TonoMovil> = { PENDIENTE: 'aviso', REGISTRADA: 'ok', CONFLICTO: 'info', RECHAZADA: 'alerta' }
+
+/** Qué ha pasado con el diagnóstico anotado. CONFLICTO no es «la oficina ya lo tiene»: está guardado en el servidor pero SIN
+ *  aplicar, a la espera de que la oficina lo resuelva (fn_conflicto_resolver). La anotación se conserva tal cual. */
+const TEXTO_DIAG_PENDIENTE_OFICINA = 'Pendiente de resolución por la oficina'
+function estadoDiagnostico(a: Pick<Anotacion, 'estado' | 'ultimo_error'>): { titulo: string; texto: string } {
+  switch (a.estado) {
+    case 'PENDIENTE': return { titulo: 'Pendiente de enviar', texto: 'Se envía a la oficina en cuanto haya cobertura.' }
+    case 'REGISTRADA': return { titulo: 'Recibido en la oficina', texto: 'La oficina ya lo tiene para preparar el presupuesto.' }
+    case 'CONFLICTO': return { titulo: TEXTO_DIAG_PENDIENTE_OFICINA,
+      texto: 'Llegó después de un cambio de la oficina en el trabajo y todavía no se ha aplicado. Se conserva tal como lo anotaste: la oficina decide si lo aplica.' }
+    case 'RECHAZADA': return { titulo: 'No se ha aplicado', texto: a.ultimo_error ?? '' }
+  }
 }
 const VACIO: Borrador = { averia: '', causa: '', necesita: '', horas: '' }
 const deDiagnostico = (d: Pick<Diag, 'averia' | 'causa' | 'necesita' | 'horas_estimadas'>): Borrador => ({
@@ -115,7 +130,8 @@ function Pantalla({ cliente, trabajoId, filaId, usuarioId }: { cliente: Supabase
   const listo = carga.tipo === 'ok'
   useEffect(() => {
     if (carga.tipo !== 'ok') return
-    const pendiente = ultima && (ultima.estado === 'PENDIENTE' || ultima.estado === 'RECHAZADA') ? ultima : undefined
+    // CONFLICTO también: no está aplicado (el vigente no lo incluye), así que se parte de lo que anotó el técnico.
+    const pendiente = ultima && ultima.estado !== 'REGISTRADA' ? ultima : undefined
     setB(pendiente ? deAnotacion(pendiente) : carga.datos.vigente ? deDiagnostico(carga.datos.vigente) : VACIO)
     // Solo al terminar de cargar: luego manda lo que escribe el técnico.
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -160,22 +176,25 @@ function Pantalla({ cliente, trabajoId, filaId, usuarioId }: { cliente: Supabase
       <p className="aviso-linea diag-aviso" role="note">{TEXTO_SOLO_DIAGNOSTICO}</p>
       {carga.sinRed && <p className="aviso-linea" role="status">Sin conexión: el diagnóstico se guarda en el móvil y se envía solo en cuanto haya cobertura.</p>}
 
+      {!enviada && ultima?.estado === 'CONFLICTO' && (
+        <AvisoMovil tono="info" titulo={TEXTO_DIAG_PENDIENTE_OFICINA}>{estadoDiagnostico(ultima).texto}</AvisoMovil>
+      )}
+
       {!d.disponible ? <p className="aviso-linea" role="status">{TEXTO_NO_DISPONIBLE}</p>
         : !abierto ? <p className="aviso-linea" role="status">El trabajo ya no está abierto: el diagnóstico ya no se puede cambiar desde el móvil.</p>
         : !valeTipo ? <p className="aviso-linea" role="status">El diagnóstico es de los trabajos de reparación y de diagnóstico.</p>
         : enviada ? (
-          <div className="bloque diag-hecho" role="status">
-            <p><strong>Diagnóstico guardado.</strong> <span className={`estado ${CLASE[enviada.estado]}`}>{TEXTO_ESTADO[enviada.estado]}</span></p>
-            <p className="suave">{enviada.estado === 'PENDIENTE' ? 'Se envía a la oficina en cuanto haya cobertura.'
-              : enviada.estado === 'RECHAZADA' ? `No se ha aplicado: ${enviada.ultimo_error ?? ''}` : 'La oficina ya lo tiene para preparar el presupuesto.'}</p>
+          <TarjetaMovil className="bloque diag-hecho" etiqueta="Diagnóstico guardado">
+            <p role="status"><strong>Diagnóstico guardado.</strong> <Pildora tono={TONO[enviada.estado]}>{estadoDiagnostico(enviada).titulo}</Pildora></p>
+            <AvisoMovil tono={TONO[enviada.estado]}>{estadoDiagnostico(enviada).texto}</AvisoMovil>
             <div className="botones">
               <Link className="boton" to="/taller">Volver al taller</Link>
               <button type="button" className="secundario" onClick={() => setGuardada(null)}>Corregir</button>
             </div>
-          </div>
+          </TarjetaMovil>
         ) : (
           <form className="bloque diag-form" onSubmit={(e) => void enviar(e)} aria-label="Diagnóstico del equipo">
-            {ultima && ultima.estado !== 'REGISTRADA' && (
+            {ultima && ultima.estado !== 'REGISTRADA' && ultima.estado !== 'CONFLICTO' && (
               <p className="pequeno">Último diagnóstico anotado en este móvil: <span className={`estado ${CLASE[ultima.estado]}`}>{TEXTO_ESTADO[ultima.estado]}</span>
                 {ultima.estado === 'RECHAZADA' && ultima.ultimo_error ? ` · ${ultima.ultimo_error}` : ''}</p>
             )}

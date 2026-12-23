@@ -120,6 +120,24 @@ describe('Pantalla Diagnóstico (móvil)', () => {
     expect(screen.getByText('Pendiente de enviar')).toBeInTheDocument()
   })
 
+  it('si llega en CONFLICTO no dice que la oficina ya lo tiene: queda pendiente de resolución y la anotación se conserva', async () => {
+    const conflicto = { data: { estado: 'CONFLICTO', resultado: null, conflicto_id: 7 }, error: null, status: 200 }
+    const { almacen } = montar('/trabajos/61/diagnostico/1', { rpc: conflicto as unknown as typeof sinRed })
+    await userEvent.type(await screen.findByLabelText('Qué le pasa al equipo'), 'Motor bloqueado (ficticio)')
+    await userEvent.click(screen.getByRole('button', { name: 'Enviar diagnóstico a la oficina' }))
+    expect(await screen.findByText('Diagnóstico guardado.')).toBeInTheDocument()
+    expect(await screen.findByText('Pendiente de resolución por la oficina')).toBeInTheDocument()
+    expect(screen.getByText(/todavía no se ha aplicado/)).toBeInTheDocument()
+    expect(screen.queryByText(/La oficina ya lo tiene/)).toBeNull()
+    const a = (await almacen.todas()).filter((x) => x.operacion === 'trabajo_equipo_diagnosticar')
+    expect(a.map((x) => [x.estado, x.args.averia])).toEqual([['CONFLICTO', 'Motor bloqueado (ficticio)']])
+    // Al corregir se parte de lo anotado (no aplicado) y sigue el aviso de que la oficina lo tiene pendiente.
+    await userEvent.click(screen.getByRole('button', { name: 'Corregir' }))
+    expect(await screen.findByDisplayValue('Motor bloqueado (ficticio)')).toBeInTheDocument()
+    expect(screen.getByText('Pendiente de resolución por la oficina')).toBeInTheDocument()
+    expect(screen.queryByText(/La oficina ya lo tiene/)).toBeNull()
+  })
+
   it('con diagnóstico vigente, lo trae para corregirlo', async () => {
     montar('/trabajos/61/diagnostico/1', { t: tablas([diag(1, 1, 61)]) })
     expect(await screen.findByDisplayValue('No arranca (ficticio)')).toBeInTheDocument()

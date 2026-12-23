@@ -3,7 +3,7 @@
 -- (también en conflicto). Solo datos ficticios (cliente 9001).
 begin;
 create extension if not exists pgtap with schema extensions;
-select plan(34);
+select plan(42);
 
 insert into auth.users (id) values ('00000000-0000-0000-0000-000000103a01'), ('00000000-0000-0000-0000-000000103a02'),
   ('00000000-0000-0000-0000-000000103a03'), ('00000000-0000-0000-0000-000000103a04');
@@ -88,7 +88,7 @@ select is((select count(*)::text from public.trabajo_diagnosticos where trabajo_
   '4. …ni duplica: devuelve el mismo diagnóstico');
 select is(pg_temp.v('a1_otros'), 'La clave 00000000-0000-0000-0000-000000103c01 ya se usó con otros datos',
   '5. la misma clave con otros datos se rechaza');
-select is(pg_temp.v('a_ajeno'), 'Ese trabajo no es tuyo', '6. no diagnostica en el trabajo de otro técnico');
+select is(pg_temp.v('a_ajeno'), 'Ese equipo no está en tus trabajos', '6. no diagnostica en el trabajo de otro técnico');
 select is(pg_temp.v('a_vacio'), 'Escribe qué le pasa al equipo', '7. «qué le pasa» es obligatorio');
 select is(pg_temp.v('a_horas'), 'Las horas estimadas tienen que estar entre 0 y 999 (con dos decimales como mucho)', '8. horas negativas, no');
 select is(pg_temp.v('a_horas3'), 'Las horas estimadas tienen que estar entre 0 y 999 (con dos decimales como mucho)', '9. más de dos decimales, no');
@@ -176,6 +176,35 @@ select is(pg_temp.v('c_aplica'), 'ok', '32. la oficina decide aplicarlo');
 select is((select autor::text || ' ' || averia from public.trabajo_diagnosticos where trabajo_id = pg_temp.v('rep_conflicto')::bigint),
   '00000000-0000-0000-0000-000000103a03 Motor bloqueado', '33. queda a nombre del técnico que lo anotó');
 select is((select estado from public.trabajos where id = pg_temp.v('rep_conflicto')::bigint), 'CERRADO', '34. y el trabajo sigue cerrado');
+
+
+-- ===== Técnico sin acceso: la misma negativa exista o no la fila, esté vigente o anulada (P1-2 del dictamen sobre 487c1dd) =====
+-- El técnico B no tiene acceso al REP del técnico A: ni la función ni la cola le dicen si la fila existe ni cómo está.
+insert into k select 'te_inexistente', (max(id) + 1000)::text from public.trabajo_equipos;
+create function pg_temp.cola(p_clave text, p_te text, p_hecho_en timestamptz) returns text language sql as $$
+  select pg_temp.intentar(format($q$select public.fn_movil_enviar(%L, 'trabajo_equipo_diagnosticar', jsonb_build_object('trabajo_equipo_id', %s, 'averia', 'Ruido'), %L)$q$,
+    p_clave, pg_temp.v(p_te), p_hecho_en)) $$;
+select pg_temp.como('00000000-0000-0000-0000-000000103a04');
+set local role authenticated;
+insert into k values ('n_vigente', pg_temp.diag('00000000-0000-0000-0000-000000103c40', 'te_rep_a', 'Ruido'));
+insert into k values ('n_anulada', pg_temp.diag('00000000-0000-0000-0000-000000103c41', 'te_anulada', 'Ruido'));
+insert into k values ('n_inexistente', pg_temp.diag('00000000-0000-0000-0000-000000103c42', 'te_inexistente', 'Ruido'));
+insert into k values ('nc_vigente', pg_temp.cola('00000000-0000-0000-0000-000000103c43', 'te_rep_a', now()));
+insert into k values ('nc_anulada', pg_temp.cola('00000000-0000-0000-0000-000000103c44', 'te_anulada', now()));
+insert into k values ('nc_inexistente', pg_temp.cola('00000000-0000-0000-0000-000000103c45', 'te_inexistente', now()));
+-- Hecho antes del cierre del trabajo ajeno: sin el permiso por delante quedaría en conflicto (y revelaría el cierre).
+insert into k values ('nc_cerrado', pg_temp.cola('00000000-0000-0000-0000-000000103c46', 'te_rep_cerrado', now() - interval '2 hours'));
+reset role;
+select is(pg_temp.v('n_vigente'), 'Ese equipo no está en tus trabajos', '35. sin acceso, fila ajena vigente: negativa uniforme');
+select is(pg_temp.v('n_anulada'), 'Ese equipo no está en tus trabajos', '36. sin acceso, fila ajena anulada: la misma negativa (no dice que está anulada)');
+select is(pg_temp.v('n_inexistente'), 'Ese equipo no está en tus trabajos', '37. fila inexistente: la misma negativa');
+select is(pg_temp.v('nc_vigente'), 'Ese equipo no está en tus trabajos', '38. por la cola, fila ajena vigente: la misma negativa (sin número de trabajo)');
+select is(pg_temp.v('nc_anulada'), 'Ese equipo no está en tus trabajos', '39. por la cola, fila ajena anulada: la misma negativa');
+select is(pg_temp.v('nc_inexistente'), 'Ese equipo no está en tus trabajos', '40. por la cola, fila inexistente: la misma negativa');
+select is(pg_temp.v('nc_cerrado'), 'Ese equipo no está en tus trabajos', '41. por la cola, trabajo ajeno cerrado después: negativa, no conflicto');
+select is((select count(*)::int from public.eventos where clave_operacion::text like '00000000-0000-0000-0000-000000103c4%')
+          + (select count(*)::int from public.trabajo_diagnosticos where autor = '00000000-0000-0000-0000-000000103a04'), 0,
+  '42. ninguno deja evento, conflicto ni diagnóstico');
 
 select * from finish();
 rollback;

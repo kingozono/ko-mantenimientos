@@ -48,14 +48,20 @@ describe('Mis trabajos · urgencia (#540 en el móvil)', () => {
     await waitFor(() => expect(orden()).toEqual(['Trabajo T-00073', 'Trabajo T-00072', 'Trabajo T-00071', 'Trabajo T-00075', 'Trabajo T-00074']))
     const urgente = screen.getByRole('listitem', { name: 'Trabajo T-00073' })
     expect(urgente).toHaveTextContent('Urgente')
-    expect(urgente).toHaveClass('con-urgencia', 'urgente')
-    expect(screen.getByRole('listitem', { name: 'Trabajo T-00072' })).toHaveTextContent('Alta · hasta 31/12')
+    // Móvil V1.2 (23/12): la tarjeta lleva barra lateral roja (Urgente) o ámbar (Alta), además de la palabra.
+    const tarjeta = (li: HTMLElement) => li.querySelector('.mv-tarjeta')
+    expect(tarjeta(urgente)).toHaveClass('mv-tarjeta-urgente')
+    const alta = screen.getByRole('listitem', { name: 'Trabajo T-00072' })
+    expect(alta).toHaveTextContent('Alta · hasta 31/12')
+    expect(tarjeta(alta)).toHaveClass('mt-urgente-alta')
+    expect(tarjeta(alta)).not.toHaveClass('mv-tarjeta-urgente')
     for (const n of ['T-00071', 'T-00075']) {
       const li = screen.getByRole('listitem', { name: `Trabajo ${n}` })
       expect(li).not.toHaveTextContent(/Urgente|Alta|Normal/)
-      expect(li).not.toHaveClass('con-urgencia')
+      expect(tarjeta(li)).not.toHaveClass('mv-tarjeta-urgente')
+      expect(tarjeta(li)).not.toHaveClass('mt-urgente-alta')
     }
-    expect(screen.getByRole('listitem', { name: 'Trabajo T-00074' })).toHaveTextContent('Sin técnico asignado')
+    expect(screen.getByRole('region', { name: 'Sin técnico asignado' })).toContainElement(screen.getByRole('listitem', { name: 'Trabajo T-00074' }))
   })
 
   it('sin la parte de la base (migración sin aplicar): la lista sale como antes, sin marcas ni aviso', async () => {
@@ -153,9 +159,10 @@ describe('Equipos · motivo de la baja en el móvil', () => {
     return t
   }
   it('en la tarjeta de la lista, la marca va junto al nombre, en el mismo bloque', async () => {
-    montar('/equipos', tablasBaja())
-    const nombre = await screen.findByText('Generador ficticio F · nº KO-00007')
-    const bloque = nombre.closest('.equipo-valor')!
+    // Móvil V1.2 · 1C: la lista nueva del técnico; buscando por la pegatina (sale aunque no esté pendiente).
+    montar('/equipos?buscar=KO-00007', tablasBaja())
+    const nombre = await screen.findByText('Nº KO-00007')
+    const bloque = nombre.closest('.mv-equipo-datos')!
     expect(bloque).not.toBeNull()
     await waitFor(() => expect(bloque).toHaveTextContent('De baja · Reciclaje / achatarrado'))
   })

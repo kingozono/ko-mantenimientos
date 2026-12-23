@@ -129,3 +129,61 @@ button.mv-fila:hover, a.mv-fila:hover { background: none; color: var(--color-acc
 .mv-boton.peligro { background: var(--color-superficie); color: var(--color-marca-oscuro); border-color: var(--color-marca-palido-borde); }
 .mv-boton.peligro:hover { background: var(--color-marca-palido); }
 .mv-boton + .mv-boton { margin-top: 7px; }
+
+/* ---- 1C · Equipos del técnico en el móvil (EquiposMovil.tsx; maqueta V1.2, pantalla #equipos) ---- */
+.mv-equipos { min-width: 0; }
+.mv-cabeza-pantalla { margin: 2px 0 12px; }
+.mv-cabeza-pantalla h1 { margin: 0; font-size: 1.625rem; font-weight: 700; letter-spacing: -0.02em; color: var(--color-tinta); }
+.mv-cabeza-pantalla p { margin: 3px 0 0; font-size: 0.8125rem; color: var(--color-suave); }
+.mv-cabeza-pantalla button { margin-top: 8px; }
+
+.mv-buscador {
+  display: flex; align-items: center; gap: 8px; min-height: var(--toque-grande); margin: 0 0 12px; padding: 0 12px;
+  background: var(--color-superficie); border: 1px solid var(--color-borde); border-radius: 12px; box-shadow: var(--mv-sombra, none);
+  color: var(--color-suave);
+}
+.mv-buscador svg { flex: none; }
+.mv-buscador input {
+  flex: 1; min-width: 0; min-height: 48px; border: 0; padding: 0; background: transparent; font: inherit; font-size: 0.9375rem;
+  color: var(--color-tinta); box-shadow: none;
+}
+.mv-buscador input:focus { outline: none; }
+.mv-buscador:focus-within { border-color: var(--color-accion); box-shadow: 0 0 0 3px var(--color-accion-palido); }
+
+.mv-leyenda { margin: -4px 0 10px; font-size: 0.75rem; color: var(--color-suave); overflow-wrap: anywhere; }
+.mv-botones-dos { display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; margin-bottom: 6px; }
+.mv-botones-dos .mv-boton { min-height: var(--toque); }
+.mv-botones-dos .mv-boton svg { width: 18px; height: 18px; flex: none; }
+
+.mv-enlace {
+  display: inline-flex; align-items: center; min-height: var(--toque); padding: 0 4px; border: 0; background: none;
+  color: var(--color-accion-oscuro); font: inherit; font-size: 0.8125rem; font-weight: 700; text-decoration: underline;
+}
+.mv-enlace:hover { background: none; color: var(--color-accion-oscuro); }
+
+.mv-grupo { padding: 0; }
+.mv-grupo-cabeza {
+  display: flex; align-items: flex-start; justify-content: space-between; gap: 8px; padding: 12px 13px;
+  background: #eef3fd; border-bottom: 1px solid var(--color-borde);
+}
+.mv-grupo-texto { min-width: 0; overflow-wrap: anywhere; }
+.mv-grupo-texto h2 { margin: 0 0 2px; font-size: 1rem; font-weight: 700; color: var(--color-tinta); }
+.mv-grupo-texto p { margin: 0; font-size: 0.75rem; color: var(--color-suave); }
+.mv-grupo-cabeza .mv-pildora { flex: none; }
+.mv-sin-plan { font-style: italic; }
+
+.mv-equipos-lista { list-style: none; margin: 0; padding: 0 13px; }
+.mv-equipo { display: flex; flex-direction: column; gap: 8px; padding: 11px 0; border-bottom: 1px solid var(--color-borde); min-width: 0; }
+.mv-equipo:last-child { border-bottom: 0; }
+.mv-equipo-datos { display: flex; flex-direction: column; gap: 2px; min-width: 0; overflow-wrap: anywhere; }
+.mv-equipo-datos strong { font-size: 0.9375rem; color: var(--color-tinta); }
+.mv-equipo-datos small { font-size: 0.75rem; color: var(--color-suave); }
+.mv-equipo-pildoras { display: flex; flex-wrap: wrap; gap: 5px; margin-top: 4px; }
+.mv-boton.mv-boton-fila, a.mv-boton.mv-boton-fila { min-height: var(--toque); font-size: 0.8125rem; }
+.mv-vacio { margin: 0; color: var(--color-suave); }
+.mv-pie { margin: 4px 0 12px; text-align: center; font-size: 0.8125rem; }
+.mv-pie a { display: inline-flex; align-items: center; min-height: var(--toque); }
+@media (max-width: 350px) {
+  .mv-buscador input { font-size: 0.8125rem; }
+  .mv-grupo-cabeza, .mv-equipos-lista { padding-left: 11px; padding-right: 11px; }
+}

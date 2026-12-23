@@ -23,6 +23,8 @@ import { lineasDondeEstan, porDarEntrada, TEXTO_DONDE_SE_HACE } from '../lib/tra
 import { textoModalidadSat } from '../lib/modalidadSat'
 import { CerrarTrabajo } from '../componentes/CerrarTrabajo'
 import { PasoTrabajo } from '../componentes/PasoTrabajo'
+import { AnularTrabajo } from '../componentes/AnularTrabajo'
+import { useAnularDisponible } from '../lib/anularTrabajo'
 import { useSesion } from '../lib/sesion'
 import { AsignarTecnico } from '../componentes/Tecnicos'
 import { leerPredeterminado, leerTecnicosActivos, type Tecnico } from '../lib/tecnicos'
@@ -154,6 +156,8 @@ export function Trabajos({ cliente }: { cliente: SupabaseClient }) {
   const { estado: sesion } = useSesion()
   const usuarioId = sesion.tipo === 'dentro' ? sesion.perfil.id : ''
   const rol = sesion.tipo === 'dentro' ? sesion.perfil.rol : ''
+  // 23/12: «Anular trabajo» junto a «Cerrar trabajo», solo administración y con la función ya en la base.
+  const anularDisponible = useAnularDisponible(cliente, rol)
   const verCerrados = params.get('estado') === 'cerrados'
   // Encargo 1 de la estructura: «Taller» deja de ser entrada del menú del PC y pasa a ser una pestaña de Trabajos
   // que monta la pantalla de siempre (sin tocarla). /taller sigue respondiendo.
@@ -358,6 +362,8 @@ export function Trabajos({ cliente }: { cliente: SupabaseClient }) {
                           <CerrarTrabajo cliente={cliente} usuarioId={usuarioId}
                             trabajo={{ trabajo_id: t.id, estado: 'ABIERTO', se_puede_cerrar: t.se_puede_cerrar, motivo_no_cerrable: t.motivo_no_cerrable }}
                             alCerrar={() => setRecarga((n) => n + 1)} />
+                          <AnularTrabajo cliente={cliente} usuarioId={usuarioId} trabajoId={t.id} disponible={anularDisponible}
+                            alAnular={() => setRecarga((n) => n + 1)} />
                         </div></td>
                       )}
                     </tr>

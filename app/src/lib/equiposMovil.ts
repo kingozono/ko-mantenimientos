@@ -139,6 +139,8 @@ export function accionEquipo(f: FilaEquipo, cifra: Cifra | null): AccionEquipo |
         // Mantenido en el centro: el resultado del trabajo se registra en la entrega (como hasta ahora).
         : { texto: 'Abrir el trabajo', a: `/trabajos/${t}/entrega` }
     case 'ENTREGADO': return { texto: 'Abrir el trabajo', a: `/trabajos/${t}/entrega` }
+    // 2A (#585): la fila de origen de un traslado (el equipo pasó a otro trabajo sin entregarse aquí). Se abre el trabajo.
+    case 'TRASLADADO': return { texto: 'Abrir el trabajo', a: `/trabajos/${t}/entrega` }
     case 'EN_CLIENTE':
       if (f.donde_se_hace === 'CENTRO' && f.trabajo_tipo === 'MANTENIMIENTO') return { texto: 'Mantenimiento en el centro', a: `/trabajos/${t}/centro` }
       if (f.equipo_id == null) return { texto: 'Identificar', a: `/trabajos/${t}/recogida` }

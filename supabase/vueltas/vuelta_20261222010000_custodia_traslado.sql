@@ -1,10 +1,19 @@
 -- Vuelta atrás de 20261222010000_custodia_traslado.sql (encargo 2A, parte 1: traslado, guarda de custodia y cierre «Pasa a otro trabajo»).
 --
--- SE NIEGA A CORRER si hay un trabajo ABIERTO con algún equipo TRASLADADO o con algún equipo dado de baja en el taller sin
--- reparar (decisión 4): con las funciones anteriores esas filas contarían como «por entregar» (el trabajo no se podría
--- cerrar), y una fila trasladada chocaría además con la restricción trabajo_equipos_trasladado_check. Antes de volver atrás
--- hay que cerrar esos trabajos (se cierran sin resultado; una INC cuyo equipo pasó a una REP se termina como «Pasa a otro
--- trabajo») o pedir a administración qué hacer con cada uno.
+-- SE NIEGA A CORRER (P1 del revisor sobre c61ea70) si existe CUALQUIER fila de trabajo_equipos —de un trabajo abierto,
+-- cerrado o anulado, y aunque la fila esté anulada— que la migración haya dejado con un histórico que las funciones
+-- anteriores no saben leer:
+--   · una baja sin reparar (baja_sin_reparar_en): fn_pedidos_contenido de antes no la distingue y facturaría ese equipo
+--     como si se hubiera reparado (la REP sin resultado entera, o el equipo no reparado de una REP mixta);
+--   · un traslado registrado (situación TRASLADADO, trasladado_a o traslado_de): el origen se cerró como «Pasa a otro
+--     trabajo» sin servicio, y con las funciones anteriores esa fila contaría como «por entregar» o como servida.
+-- Y también si hay un trabajo ABIERTO con un equipo reciclado sin reparar en el taller (la baja aún no se ha cerrado).
+-- Es decir: la vuelta solo es posible mientras la migración no se haya usado para nada de esto (p. ej., justo después de
+-- aplicarla). Si ya hay algún histórico, NO se vuelve atrás: se corrige hacia delante con otra migración, que decide
+-- administración. Así la versión revertida nunca convive con un histórico que pudiera facturar equipos sin servicio.
+-- Las filas que la versión revertida pueda crear después no tienen ese problema: con las funciones anteriores un equipo en
+-- el taller no se puede dar de baja mientras su trabajo esté abierto, ni se puede cerrar un trabajo con equipos sin
+-- entregar, ni trasladar (la función desaparece); el ensayo lo prueba con una REP sin resultado y una REP mixta.
 --
 -- Qué hace:
 --   · Quita el disparador trabajo_equipos_guarda_custodia y las funciones fn_trabajo_trasladar, fn_trabajo_traslado_fila,
@@ -17,38 +26,46 @@
 --     pasa_a_otro_trabajo, bajas_sin_reparar y cerrable_sin_resultado) se quedan al final, solo informativas
 --     (CREATE OR REPLACE VIEW no puede quitar columnas); bajas_sin_reparar queda a 0.
 --
--- Qué NO deshace (y por qué es seguro): las columnas trasladado_a y traslado_de, la situación TRASLADADO en la restricción y
--- las dos restricciones nuevas se conservan, con sus datos: los trabajos ya cerrados como «Pasa a otro trabajo» siguen
--- diciendo a dónde pasó cada equipo, y la migración se puede volver a aplicar encima (usa «if not exists»).
--- trabajo_terminados.resuelto = 'PASA_A_OTRO' de esos cierres se conserva (es un valor que ya existía).
--- Tampoco quita las columnas baja_sin_reparar_en y baja_sin_reparar_motivo ni su restricción (P1 del revisor sobre 58644a3):
--- conservan qué filas de trabajos ya cerrados se resolvieron como «dado de baja sin reparar» para cuando se vuelva a
--- aplicar. Con las funciones anteriores nadie las lee ni las escribe; la restricción solo impide cambiar la situación de
--- una fila marcada (de un trabajo cerrado) a una que no sea de taller, que con las funciones anteriores tampoco se hace
--- sobre trabajos cerrados salvo rectificación (que daría el error de la restricción, visible, sin cambiar nada).
+-- Qué NO deshace: las columnas trasladado_a, traslado_de, baja_sin_reparar_en y baja_sin_reparar_motivo, la situación
+-- TRASLADADO en la restricción y las restricciones nuevas se conservan, para que la migración se pueda volver a aplicar
+-- encima (usa «if not exists»). Como la vuelta solo corre si ninguna fila las usa, quedan vacías; las funciones anteriores
+-- no las leen ni las escriben.
 --
 -- PROTECCIONES QUE SE PIERDEN al volver atrás (1.3 de docs/ANTES_DEL_DICTAMEN.md): vuelve a poder meterse el mismo equipo en
 -- dos trabajos abiertos (B1–B6 del informe del encargo 1) y la entrega en un trabajo vuelve a borrar la custodia del otro
 -- en Equipos (A9, B4); y un equipo en el taller sin reparar vuelve a no poder darse de baja mientras su trabajo esté
--- abierto; y vuelve a poder darse de alta un equipo reciclado sin reparar cuyo trabajo sigue abierto (P1 de Codex sobre
--- 93da3a7); y fn_pedidos_contenido vuelve a no distinguir lo que se cerró sin reparar (pasa a otro trabajo o baja sin
--- reparar): no rechaza su pedido ni descuenta esos equipos (la marca de la fila se conserva, pero nadie la lee). Nada se
--- borra ni se corrompe; es el comportamiento de antes.
+-- abierto (por eso no puede nacer en la versión revertida una REP sin resultado ni mixta); y vuelve a poder darse de alta
+-- un equipo reciclado sin reparar cuyo trabajo sigue abierto (P1 de Codex sobre 93da3a7); y desaparecen el traslado y el
+-- cierre «Pasa a otro trabajo» con traslado. La protección de facturación de las bajas sin reparar y los traslados no se
+-- pierde: no hay ninguno (la vuelta se niega si los hay) y la versión revertida no puede crearlos. Nada se borra ni se corrompe; es el comportamiento de antes.
 -- Ensayo: supabase/vueltas/ensayo_vuelta_20261222010000.sql.
 
 do $$
-declare v text;
+declare v text; n bigint;
 begin
+  -- 1. Histórico que las funciones anteriores no saben leer, en cualquier trabajo (abierto, cerrado o anulado).
+  select count(distinct te.trabajo_id),
+         string_agg(distinct 'T-' || lpad(te.trabajo_id::text, 5, '0'), ', ')
+    into n, v
+  from public.trabajo_equipos te
+  where te.baja_sin_reparar_en is not null
+     or te.baja_sin_reparar_motivo is not null
+     or te.situacion = 'TRASLADADO'
+     or te.trasladado_a is not null
+     or te.traslado_de is not null;
+  if n > 0 then
+    raise exception 'Vuelta atrás detenida: % trabajo(s) con equipos dados de baja sin reparar o trasladados (%). Con las funciones anteriores esos equipos se facturarían sin servicio: no se vuelve atrás, se corrige hacia delante', n, v;
+  end if;
+
+  -- 2. Trabajos abiertos con un equipo reciclado sin reparar en el taller (baja aún sin cerrar en su trabajo).
   select string_agg(distinct 'T-' || lpad(w.id::text, 5, '0'), ', ') into v
   from public.trabajo_equipos te join public.trabajos w on w.id = te.trabajo_id
-  left join public.equipos e on e.id = te.equipo_id
+  join public.equipos e on e.id = te.equipo_id
   where not te.anulado and w.estado = 'ABIERTO'
-    and (te.situacion = 'TRASLADADO'
-         or te.baja_sin_reparar_en is not null
-         or (te.situacion in ('RECOGIDO', 'EN_TALLER', 'PARCIAL') and not e.activo and e.baja_motivo = 'RECICLAJE'
-             and w.tipo is distinct from 'DES'));
+    and te.situacion in ('RECOGIDO', 'EN_TALLER', 'PARCIAL') and not e.activo and e.baja_motivo = 'RECICLAJE'
+    and w.tipo is distinct from 'DES';
   if v is not null then
-    raise exception 'Vuelta atrás detenida: hay trabajos abiertos con equipos trasladados o dados de baja sin reparar (%). Ciérralos antes', v;
+    raise exception 'Vuelta atrás detenida: hay trabajos abiertos con equipos dados de baja sin reparar (%). Ciérralos antes', v;
   end if;
 end $$;
 

@@ -8,6 +8,8 @@ import { IconoMenu, type IconoDeMenu } from './ui/IconoMenu'
 import { IconoBarra } from './IconoBarra'
 import { BotonActualizar, ProveedorActualizar, useAccionActualizar } from './ActualizarCabecera'
 import { usePc } from '../lib/pantalla'
+import { usePantallaEstrecha } from '../lib/movilAdmin'
+import { BarraAdmin } from './movilAdmin/BarraAdmin'
 import logo from '../assets/logo-king-ozono.png'
 
 export function Marco({ franja, derecha, oficina = false, tecnico = false, campo = tecnico }: { franja?: ReactNode; derecha?: ReactNode; oficina?: boolean; tecnico?: boolean; campo?: boolean }) {
@@ -21,6 +23,10 @@ export function Marco({ franja, derecha, oficina = false, tecnico = false, campo
   // lleva abajo Trabajos · Ruta · Equipos · Más (orden del 23/12), con sus iconos propios; lo demás de su menú está en «Más». En el PC el técnico
   // conserva su menú de siempre.
   const barra = tecnico && !pc
+  // 23/12 (administración): fuera del PC, administración (oficina que además hace trabajo de campo) lleva su propia barra de abajo:
+  // Hoy · Rutas · Trabajos · Buscar · Más. La oficina sigue con el menú de siempre.
+  const estrecha = usePantallaEstrecha()
+  const barraAdmin = estrecha && !pc && oficina && campo && !tecnico
   const rol = { oficina, tecnico, campo, pc }
   const enlaces = barra ? enlacesBarra(rol) : MENU.filter((m) => veEnlace(m.para, rol) && veEnMenu(m, menuPc))
   // «Más» sale marcada también en las pantallas a las que se llega desde ella (Taller, Equipos…).
@@ -50,11 +56,11 @@ export function Marco({ franja, derecha, oficina = false, tecnico = false, campo
     setEnfocar(null)
   }, [contraido, enfocar])
   const abrirDesdeIcono = (clave: string) => { alternar(clave, false); contraer(false); setEnfocar(clave) }
-  useBarraInferior(tecnico, marco, nav, pathname)
+  useBarraInferior(tecnico || barraAdmin, marco, nav, pathname)
   // 21/12 (encargo 3A): «Actualizar» arriba a la derecha en el móvil del técnico; relanza la lectura de la pantalla que se apunta.
   const [accionActualizar, ctxActualizar] = useAccionActualizar()
   return (
-    <div ref={marco} className={`marco${tecnico ? ' tecnico' : ''}${barra ? ' con-barra' : ''}${contraido ? ' menu-contraido' : ''}`}>
+    <div ref={marco} className={`marco${tecnico ? ' tecnico' : ''}${barra ? ' con-barra' : ''}${barraAdmin ? ' con-barra-admin' : ''}${contraido ? ' menu-contraido' : ''}`}>
       {franja}
       <header className="cabecera">
         {/* Móvil V1.2 · 1A (23/12/2026): en el móvil del técnico, la marca en texto como en la maqueta validada. */}
@@ -82,7 +88,7 @@ export function Marco({ franja, derecha, oficina = false, tecnico = false, campo
             )}
           </div>
         )}
-        <nav ref={nav} aria-label="Principal" id={menuPc ? 'menu-lateral' : undefined}>
+        {barraAdmin ? <BarraAdmin ref={nav} /> : <nav ref={nav} aria-label="Principal" id={menuPc ? 'menu-lateral' : undefined}>
           {/* Los enlaces los declara cada pantalla en app/src/rutas/<pantalla>.tsx. En el PC cada apartado va en su
               tarjeta; por debajo de 1024 px y en la barra del técnico las envolturas no cuentan (display: contents). */}
           {bloquesMenu(enlaces).map((b) => {
@@ -125,17 +131,17 @@ export function Marco({ franja, derecha, oficina = false, tecnico = false, campo
               </div>
             )
           })}
-        </nav>
+        </nav>}
         <div className="cabecera-derecha">
           {/* Móvil V1.2 · 1A: la píldora de sincronización («Al día» / «n pendientes» / «Sin red · n») lleva a Enviado y
               sustituye en el móvil del técnico al aviso «Sin conexión» y al contador de la cola. */}
           {barra ? <PildoraSincronizacion /> : <EstadoConexion />}
           {derecha}
-          {barra && accionActualizar && <BotonActualizar accion={accionActualizar} />}
+          {(barra || barraAdmin) && accionActualizar && <BotonActualizar accion={accionActualizar} />}
         </div>
       </header>
       <main className="contenido">
-        <ProveedorActualizar valor={barra ? ctxActualizar : null}>
+        <ProveedorActualizar valor={barra || barraAdmin ? ctxActualizar : null}>
           <Outlet />
         </ProveedorActualizar>
       </main>

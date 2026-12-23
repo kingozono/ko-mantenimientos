@@ -3,6 +3,9 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from 'react'
 import { Link, Navigate, useLocation, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import type { SupabaseClient } from '@supabase/supabase-js'
+import { ContactoCentro } from '../componentes/movilAdmin/Piezas'
+import type { CentroLeido } from '../lib/contactosCentro'
+import { useMovilAdmin } from '../lib/movilAdmin'
 import type { Perfil } from '../lib/sesion'
 import { claseConfirmaPeligro } from '../componentes/ui/BotonPeligro'
 import { Insignia } from '../componentes/ui/Piezas'
@@ -80,6 +83,7 @@ function Ficha({ cliente, perfil, tabla, registro }: { cliente: SupabaseClient; 
     },
   })
   const { carga, textos, setTextos, aviso, error, ocupado, leer, guardar } = edicion
+  const movilAdmin = useMovilAdmin()
   const zonas = useZonas(cliente, tabla)
   const camposVista = useMemo(
     () => camposConZonaDependiente(campos, zonas, textos.codigo_postal ?? '', textos.zona_codigo ?? '', textos.provincia ?? ''),
@@ -122,6 +126,7 @@ function Ficha({ cliente, perfil, tabla, registro }: { cliente: SupabaseClient; 
         insignias={baja ? <Insignia tono="aviso">{baja}</Insignia> : <Insignia tono="ok">{activo}</Insignia>}
         principal={!nombreCliente ? undefined : enlaceCliente ? <Link className="enlace-ficha" to={enlaceCliente}>{textoCliente}</Link> : textoCliente}
         secundaria={(tabla === 'centros' ? String(original.poblacion ?? '') : def.detalle(original)) || undefined} />
+      {movilAdmin && tabla === 'centros' && <ContactoCentro cliente={cliente} centro={original as unknown as CentroLeido} />}
       {aviso && <p className="aviso-linea" role="status">{aviso}</p>}
       {error && <p className="error" role="alert">{error}</p>}
 

@@ -4,6 +4,7 @@
 import type { SupabaseClient } from '@supabase/supabase-js'
 import { leerComentariosAdmin } from './notasCentro'
 import { fechaCorta } from './vencimientos'
+import { textoEstado } from './ciclo'
 
 export type Plan = {
   id: string
@@ -199,12 +200,13 @@ export function eventoDelPlan(e: Evento, planId: string, trabajoIds: number[]): 
   return e.tabla === 'trabajos' && trabajoIds.includes(Number(e.registro_id))
 }
 
-/** «AL DÍA · vence 15/12/2026», «FALTA FECHA», «— · BAJA». */
-export function titularVencimiento(v: Vencimiento | null, situacion: string): string {
+/** «AL DÍA · vence 15/12/2026», «FALTA FECHA», «— · BAJA», «VENCIDO · visita 20/01 · vence 15/12/2026» (ciclo anclado). */
+export function titularVencimiento(v: Vencimiento | null, situacion: string, fechaVisita: string | null = null): string {
   if (!v) return 'Sin datos de vencimiento'
   if (v.estado === '—') return `— · ${situacion}`
-  if (!v.vencimiento) return v.estado
-  return `${v.estado} · vence ${fechaCorta(v.vencimiento)}`
+  const estado = textoEstado({ estado: v.estado, fecha_visita: fechaVisita })
+  if (!v.vencimiento) return estado
+  return `${estado} · vence ${fechaCorta(v.vencimiento)}`
 }
 
 const plural = (n: number, uno: string, varios: string) => `${n} ${n === 1 ? uno : varios}`

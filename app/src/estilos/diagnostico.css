@@ -18,3 +18,11 @@
   .diagnostico .boton-grande { min-height: 56px; width: 100%; font-size: 1.0625rem; }
   .diag-ficha dl { grid-template-columns: 1fr; }
 }
+
+/* En la ficha del trabajo (diseño nuevo, .fv): dentro de la tarjeta «Equipos», separado por una línea. */
+.fv .fv-diagnosticos { display: grid; gap: 0.75rem; margin-top: 1rem; padding-top: 1rem; border-top: 1px solid var(--fv-linea); min-width: 0; }
+.fv .fv-diagnosticos h3 { margin: 0; font-size: 0.9375rem; font-weight: 600; color: var(--fv-tinta); }
+.fv .fv-diagnostico { border: 1px solid var(--fv-linea); border-radius: 12px; padding: 0.875rem 1rem; min-width: 0; }
+.fv .fv-diagnostico > strong { color: var(--fv-tinta); }
+.fv .fv-diagnostico dt { color: var(--fv-suave); font-size: 0.875rem; }
+.fv .fv-diagnostico .botones { display: flex; flex-wrap: wrap; gap: 0.625rem; margin-top: 0.75rem; }

@@ -58,9 +58,9 @@ export function DiagnosticosTrabajo({ cliente, trabajoId }: { cliente: SupabaseC
     try { setVista({ ruta, url: await enlaceFoto(cliente, ruta) }) } catch (e) { setErrorFoto((e as Error).message) }
   }
   return (
-    <section className="ficha-trabajo-diagnosticos" aria-labelledby="diag-titulo">
-      <h2 id="diag-titulo">Diagnóstico de los equipos</h2>
-      <p className="suave pequeno">Lo escribe el técnico en el taller. Con este detalle se prepara el presupuesto valorado en la oficina.</p>
+    <section className="fv-diagnosticos" aria-labelledby="diag-titulo">
+      <h3 id="diag-titulo">Diagnóstico de los equipos</h3>
+      <p className="suave pequeno">Lo escribe el técnico. Con este detalle se prepara el presupuesto valorado en la oficina.</p>
       {carga.tipo === 'cargando' ? <p className="suave">Cargando el diagnóstico…</p>
         : carga.tipo === 'error' ? <p className="error" role="alert">No se ha podido leer el diagnóstico: {carga.mensaje}</p>
         : carga.lista.length === 0 ? <p className="suave">Todavía no hay ningún equipo diagnosticado.</p> : (
@@ -68,7 +68,7 @@ export function DiagnosticosTrabajo({ cliente, trabajoId }: { cliente: SupabaseC
             {carga.lista.map((d) => {
               const fotos = carga.extra.fotos.get(d.trabajo_equipo_id) ?? []
               return (
-                <li key={d.id} className="bloque">
+                <li key={d.id} className="fv-diagnostico">
                   <strong>{carga.extra.equipo.get(d.trabajo_equipo_id) ?? 'Equipo del trabajo'}</strong>{' '}
                   <Insignia tono="info">{TEXTO_DIAGNOSTICADO}</Insignia>
                   <dl>

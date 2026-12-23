@@ -4,7 +4,6 @@ import { AvisoFicharEntradaAqui } from '../componentes/AvisoFicharEntrada'
 import { AvisoUrgencia, MarcaUrgencia, claseUrgencia } from '../componentes/Urgencia'
 import { compararUrgencia, seDestaca, useUrgenciaDe, type MarcasUrgencia, type NivelUrgencia } from '../lib/urgencia'
 import { useActualizarEnCabecera } from '../componentes/ActualizarCabecera'
-import { ListosParaEntregar } from '../componentes/ListosParaEntregar'
 import { Fragment, useCallback, useEffect, useRef, useState } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
 import type { SupabaseClient } from '@supabase/supabase-js'
@@ -64,9 +63,7 @@ export function RutaDia(props: Parameters<typeof RutaDiaContenido>[0]) {
   return <>{!props.hojaParaImprimir && <AvisoFicharEntradaAqui cliente={props.cliente} />}<RutaDiaContenido {...props} /></>
 }
 
-function RutaDiaContenido({ cliente, usuarioId, tecnico = '', etiqueta = 'Tu ruta', listosPropios = true, hojaParaImprimir = false, telefonoOficina = null }: {
-  /** Aviso «listo para entregar» (15/12 23:32) en la ruta propia del técnico; no al ver la ruta de otro. */
-  listosPropios?: boolean
+function RutaDiaContenido({ cliente, usuarioId, tecnico = '', etiqueta = 'Tu ruta', hojaParaImprimir = false, telefonoOficina = null }: {
   /** Botón «Hoja de ruta para imprimir» (#48). Decisión de administración del 23/12: el técnico ya no lo tiene en su Ruta
    *  del día del móvil; solo lo conserva la vista de administración (RutaDeTecnico), que lo pide con esta marca. */
   hojaParaImprimir?: boolean
@@ -294,7 +291,8 @@ function RutaDiaContenido({ cliente, usuarioId, tecnico = '', etiqueta = 'Tu rut
         </div>
       </div>
       {selector}
-      {listosPropios && <ListosParaEntregar cliente={cliente} oficina={false} />}
+      {/* 23/12 (administración): sin el bloque «Listos para entregar»; lo terminado por entregar se ve en Mis trabajos
+          (paso «Entregar») y en Equipos (cifra «Por entregar»). */}
       {hojaParaImprimir && hoja.tipo === 'error' && <p className="error" role="alert">No se ha podido preparar la hoja de ruta: {hoja.mensaje}</p>}
       {copia && (
         <p className="aviso-linea" role="status">

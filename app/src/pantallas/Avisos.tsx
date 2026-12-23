@@ -65,7 +65,7 @@ export function Avisos({ cliente, perfil }: { cliente: SupabaseClient; perfil: P
           {aviso.trabajoId != null && <> Trabajo abierto: <Link className="mono" to={`/trabajos/${aviso.trabajoId}`}>{codigoTrabajo(aviso.trabajoId)}</Link>.</>}
         </p>
       )}
-      {estado === 'ABIERTO' && !nuevo && <ListosParaEntregar cliente={cliente} oficina />}
+      {estado === 'ABIERTO' && !nuevo && <ListosParaEntregar cliente={cliente} />}
       {nuevo && (
         <NuevoAviso cliente={cliente} perfil={perfil} planInicial={params.get('plan')}
           alCancelar={() => { const n = new URLSearchParams(params); n.delete('nuevo'); n.delete('plan'); setParams(n, { replace: true }) }}

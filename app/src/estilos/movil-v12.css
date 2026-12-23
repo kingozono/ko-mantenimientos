@@ -210,3 +210,6 @@ button.mv-fila:hover, a.mv-fila:hover { background: none; color: var(--color-acc
   .mv-grupo-cabeza, .mv-modelo { padding-left: 11px; padding-right: 11px; }
   .mv-resumen-dato dt { min-width: 0; flex-basis: 100%; }
 }
+
+/* «Salida de hoy» en Mis trabajos (23/12): texto que parte en varias líneas si no cabe (320 px), botón debajo. */
+.mv-salida-hoy-texto { margin: 0 0 8px; font-size: 0.875rem; overflow-wrap: anywhere; }

@@ -121,7 +121,7 @@ describe('Anular trabajo en la ficha', () => {
     montar('/trabajos/12', 'administracion', conFuncion())
     await screen.findByRole('heading', { level: 1, name: 'T-00012' })
     expect(screen.getByText('Anulado: Abierto de prueba')).toBeInTheDocument()
-    expect(screen.getByText(/· Trabajo anulado/, { selector: 'li' })).toBeInTheDocument()   // cronología
+    expect(screen.getByText('Trabajo anulado', { selector: 'li *' })).toBeInTheDocument()   // cronología
     expect(screen.getByText('Trabajo anulado: solo consulta.')).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: 'Anular trabajo' })).toBeNull()
   })

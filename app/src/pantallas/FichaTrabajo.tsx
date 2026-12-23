@@ -7,14 +7,19 @@ import { useEffect, useState } from 'react'
 import { Link, useLocation, useParams } from 'react-router-dom'
 import type { SupabaseClient } from '@supabase/supabase-js'
 import { Insignia } from '../componentes/ui/Piezas'
-import { TituloSeccion } from '../componentes/ui/Seccion'
-import { fechaHora, nombreEvento } from '../lib/ficha'
-import { accionesFicha, cargarFichaTrabajo, idDeRuta, lineasEquiposTrabajo, type FichaTrabajo as Ficha } from '../lib/fichaTrabajo'
+import { CabeceraFicha, DatoFicha, FichaV2, FilaFicha, TarjetaFicha } from '../componentes/ficha/PiezasFicha'
+import { CronologiaFicha } from '../componentes/ficha/CronologiaFicha'
+import { EquiposFicha } from '../componentes/ficha/EquiposFicha'
+import { diasEntre } from '../lib/cronologia'
+import { situacionEquipos, type SituacionEquipos } from '../lib/equiposFicha'
+import { accionesFicha, cargarFichaTrabajo, idDeRuta, type FichaTrabajo as Ficha } from '../lib/fichaTrabajo'
 import { esOficina, useSesion } from '../lib/sesion'
 import { AvisoUrgencia, EditarUrgencia, MarcaUrgencia } from '../componentes/Urgencia'
 import { urgenciaVigente, useUrgenciaDe } from '../lib/urgencia'
 import { TerminarTrabajo } from '../componentes/TerminarTrabajo'
-import { seTerminaAqui } from '../lib/terminarTrabajo'
+import { leerFilasParaTerminar, seTerminaAqui, type FilaParaTerminar } from '../lib/terminarTrabajo'
+import { estadoCierre } from '../lib/cerrarTrabajo'
+import { faltaResultado } from '../lib/pasoTrabajo'
 import { codigoTrabajo } from '../lib/trabajoCodigo'
 import { porDarEntrada, TEXTO_DONDE_SE_HACE } from '../lib/trabajoEquipos'
 import { PasoTrabajo } from '../componentes/PasoTrabajo'
@@ -53,6 +58,16 @@ export function FichaTrabajo({ cliente }: { cliente: SupabaseClient }) {
       .catch((e: Error) => vivo && setCarga({ tipo: 'error', mensaje: e.message }))
     return () => { vivo = false }
   }, [cliente, id, vez])
+  // Los equipos uno a uno (modelo, serie, si están de baja): la misma lectura que usa «Terminar». Va aparte para que la ficha
+  // no la espere. undefined: leyendo; null: no se ha podido (entonces sale el resumen por situación de siempre).
+  const [filas, setFilas] = useState<FilaParaTerminar[] | null | undefined>(undefined)
+  useEffect(() => {
+    if (id === null) return
+    let vivo = true
+    setFilas(undefined)
+    leerFilasParaTerminar(cliente, id).then((x) => { if (vivo) setFilas(x) })
+    return () => { vivo = false }
+  }, [cliente, id, vez])
   // El botón «Terminar …» de la lista lleva a /trabajos/:id#terminar: al cargar, se baja hasta el formulario.
   const { hash } = useLocation()
   const cargada = carga.tipo === 'ok'
@@ -62,11 +77,11 @@ export function FichaTrabajo({ cliente }: { cliente: SupabaseClient }) {
     if (el && typeof el.scrollIntoView === 'function') el.scrollIntoView({ block: 'start' })
   }, [cargada, hash])
 
-  const volver = <p className="suave"><Link to="/trabajos">← Trabajos abiertos</Link></p>
-  if (carga.tipo === 'cargando') return <section className="ficha-trabajo">{volver}<p className="suave">Cargando…</p></section>
-  if (carga.tipo === 'error') return <section className="ficha-trabajo">{volver}<p className="error" role="alert">No se ha podido leer el trabajo: {carga.mensaje}</p></section>
+  const volver = <Link to="/trabajos">← Trabajos abiertos</Link>
+  if (carga.tipo === 'cargando') return <FichaV2><p className="fv-volver">{volver}</p><p className="suave">Cargando…</p></FichaV2>
+  if (carga.tipo === 'error') return <FichaV2><p className="fv-volver">{volver}</p><FilaFicha tono="error" rol="alert">No se ha podido leer el trabajo: {carga.mensaje}</FilaFicha></FichaV2>
   if (carga.tipo === 'no') {
-    return <section className="ficha-trabajo">{volver}<h1>Trabajo no disponible</h1><p>No existe o no tienes permiso para verlo.</p></section>
+    return <FichaV2><p className="fv-volver">{volver}</p><h1>Trabajo no disponible</h1><p>No existe o no tienes permiso para verlo.</p></FichaV2>
   }
 
   const { trabajo: t, equipos, eventos } = carga.ficha
@@ -79,100 +94,129 @@ export function FichaTrabajo({ cliente }: { cliente: SupabaseClient }) {
   // 23/12: siguiente paso y «Cerrar trabajo», como en la lista (oficina y administración, con el dato de la base).
   const progreso = carga.ficha.progreso
   const conPaso = abierto && !!progreso && progreso.se_puede_cerrar != null && sesion.tipo === 'dentro' && esOficina(sesion.perfil.rol)
-  return (
-    <section className="ficha-trabajo">
-      {volver}
-      <TituloSeccion etiqueta="Trabajo" titulo={<span className="mono">{codigoTrabajo(t.id)}</span>}
-        sub={<>{t.cliente || 'Sin cliente asociado'}{t.centro && <> · {t.centro}</>}</>} />
-      <div className="trab-etiquetas">
-        <Insignia tono="info">{nombreTipo(t.tipo, tipos)}</Insignia>
-        <Insignia tono={est.tono}>{est.texto}</Insignia>
-        {abierto && !t.tecnico && <Insignia tono="aviso">Sin técnico</Insignia>}
-        {abierto && urgencia && niveles && <MarcaUrgencia nivel={urgenciaVigente(urgencia, niveles)} catalogo={niveles} hasta={urgencia.urgencia_hasta} conNormal />}
-      </div>
-      {abierto && <AvisoUrgencia aviso={avisoUrg} />}
-      {abierto && urgencia && niveles && sesion.tipo === 'dentro' && esOficina(sesion.perfil.rol) && (
-        <EditarUrgencia key={`${urgencia.urgencia}-${urgencia.urgencia_hasta}`} cliente={cliente} usuarioId={sesion.perfil.id} trabajoId={t.id} catalogo={niveles} actual={urgencia}
-          alGuardar={() => setVez((n) => n + 1)} />
-      )}
-      {conPaso && sesion.tipo === 'dentro' && progreso && (
-        <div className="trab-acciones ficha-trabajo-paso" role="group" aria-label="Siguiente paso">
-          <PasoTrabajo cliente={cliente} usuarioId={sesion.perfil.id} rol={rol}
-            trabajo={{ id: t.id, tipo: t.tipo, estado: t.estado, donde_se_hace: t.donde_se_hace, equipos,
-              se_puede_cerrar: progreso.se_puede_cerrar, motivo_no_cerrable: progreso.motivo_no_cerrable,
-              alcance_vigente: progreso.alcance_vigente, pendientes: progreso.pendientes, completo: progreso.completo,
-              fecha_ultimo_terminado: progreso.fecha_ultimo_terminado }}
-            alHacer={() => setVez((n) => n + 1)} />
+  const cierre = progreso ? estadoCierre({ estado: t.estado, ...progreso }) : null
+  const situacion = situacionEquipos(equipos, filas ?? null, t)
+  // En una desinstalación el resumen solo no basta (un equipo de baja sigue saliendo «en el taller»): se espera a la lectura.
+  const leyendo = filas === undefined && t.tipo === 'DES'
+  const motivo = motivoAnulacion(eventos)
+  const recargar = () => setVez((n) => n + 1)
+  // Lo que toca hacer: arriba del todo, junto al nombre del trabajo.
+  const ahora = conPaso && sesion.tipo === 'dentro' && progreso ? (
+    <TarjetaFicha titulo="Qué toca ahora" clase="fv-ahora">
+      <div className="fv-ahora-acciones" role="group" aria-label="Siguiente paso">
+        <PasoTrabajo cliente={cliente} usuarioId={sesion.perfil.id} rol={rol}
+          trabajo={{ id: t.id, tipo: t.tipo, estado: t.estado, donde_se_hace: t.donde_se_hace, equipos,
+            se_puede_cerrar: progreso.se_puede_cerrar, motivo_no_cerrable: progreso.motivo_no_cerrable,
+            alcance_vigente: progreso.alcance_vigente, pendientes: progreso.pendientes, completo: progreso.completo,
+            fecha_ultimo_terminado: progreso.fecha_ultimo_terminado }}
+          alHacer={recargar} />
+        {cierre?.tipo === 'si' && (
           <CerrarTrabajo cliente={cliente} usuarioId={sesion.perfil.id}
             trabajo={{ trabajo_id: t.id, estado: t.estado, se_puede_cerrar: progreso.se_puede_cerrar, motivo_no_cerrable: progreso.motivo_no_cerrable }}
-            alCerrar={() => setVez((n) => n + 1)} />
+            alCerrar={recargar} />
+        )}
+      </div>
+      {/* Mientras no se puede cerrar no hay botón apagado: se dice qué falta (el motivo lo da la base). */}
+      {cierre?.tipo === 'no' && <FilaFicha tono="aviso"><strong>Para cerrar el trabajo</strong> · {textoFalta(cierre.motivo)}</FilaFicha>}
+    </TarjetaFicha>
+  ) : porEntrar > 0 ? (
+    <TarjetaFicha titulo="Qué toca ahora" clase="fv-ahora">
+      <div className="fv-ahora-acciones">
+        <Link className="boton" to={`/trabajos/${t.id}/recogida`}>Han llegado: dar entrada en el taller ({porEntrar})</Link>
+      </div>
+    </TarjetaFicha>
+  ) : null
+  return (
+    <FichaV2>
+      <CabeceraFicha volver={volver} etiqueta="Trabajo" titulo={codigoTrabajo(t.id)}
+        principal={t.cliente || 'Sin cliente asociado'} secundaria={t.centro}
+        insignias={<>
+          <Insignia tono="info">{nombreTipo(t.tipo, tipos)}</Insignia>
+          <Insignia tono={est.tono}>{est.texto}</Insignia>
+          {abierto && !t.tecnico && <Insignia tono="aviso">Sin técnico</Insignia>}
+          {abierto && urgencia && niveles && <MarcaUrgencia nivel={urgenciaVigente(urgencia, niveles)} catalogo={niveles} hasta={urgencia.urgencia_hasta} conNormal />}
+        </>}
+        accion={ahora}
+        datos={<DatosTrabajo t={t} situacion={situacion} leyendo={leyendo} />} />
+
+      {abierto && <AvisoUrgencia aviso={avisoUrg} />}
+      {t.estado === 'ANULADO' && motivo && <FilaFicha tono="neutra" rol="status">Anulado: {motivo}</FilaFicha>}
+      {!abierto && <FilaFicha tono="neutra">Trabajo {est.texto.toLowerCase()}: solo consulta.</FilaFicha>}
+
+      <div className={`fv-columnas${abierto ? '' : ' consulta'}`}>
+        <div className="fv-columna">
+          {t.notas && <TarjetaFicha titulo="Notas"><p className="fv-notas">{t.notas}</p></TarjetaFicha>}
+          <EquiposFicha situacion={situacion} leyendo={leyendo}>
+            {esListoParaEntregar(equipos, t) && equipos && <CorreoListo t={t} equipos={equipos.terminados} />}
+            {/* Encargo 3 (móvil V1.2): el diagnóstico de cada equipo, para preparar el presupuesto en la oficina. Solo lectura. */}
+            {seDiagnostica(t.tipo) && <DiagnosticosTrabajo cliente={cliente} trabajoId={t.id} />}
+          </EquiposFicha>
+          {abierto && seTerminaAqui(t.tipo) && sesion.tipo === 'dentro' && (
+            <TerminarTrabajo cliente={cliente} usuarioId={sesion.perfil.id} trabajoId={t.id} tipo={t.tipo} centroId={t.centro_id}
+              marcaCargo={rol !== 'tecnico'} dondeSeHace={t.donde_se_hace} conEntrega={acciones.includes('entrega')}
+              alTerminar={recargar} />
+          )}
         </div>
-      )}
-      {!conPaso && porEntrar > 0 && (
-        <p className="ficha-trabajo-principal">
-          <Link className="boton" to={`/trabajos/${t.id}/recogida`}>Han llegado: dar entrada en el taller ({porEntrar})</Link>
-        </p>
-      )}
 
-      <dl className="ficha-trabajo-datos">
-        <div><dt>Técnico</dt><dd>{t.tecnico ?? 'Sin asignar'}</dd></div>
-        <div><dt>Centro</dt><dd>{t.centro || '—'}</dd></div>
-        <div><dt>Plan</dt><dd>{t.plan_id ? <Link to={`/planes/${t.plan_id}`} className="mono">{t.plan_id}</Link> : 'Sin plan de mantenimiento'}</dd></div>
-        <div><dt>Dónde se hace</dt><dd>{TEXTO_DONDE_SE_HACE[t.donde_se_hace]}</dd></div>
-        <div><dt>Abierto</dt><dd>{fecha(t.abierto_en)}</dd></div>
-        {t.cerrado_en && <div><dt>Cerrado</dt><dd>{fecha(t.cerrado_en)}</dd></div>}
-      </dl>
-      {t.notas && <p className="suave">{t.notas}</p>}
-      {t.estado === 'ANULADO' && motivoAnulacion(eventos) && <p className="aviso-linea" role="status">Anulado: {motivoAnulacion(eventos)}</p>}
-
-      <h2>Equipos</h2>
-      {!equipos ? <p className="suave">No se han podido leer los equipos.</p>
-        : equipos.total === 0 ? <p className="suave">Sin equipos contados.</p>
-        : <ul className="datos">{lineasEquiposTrabajo(equipos, t.donde_se_hace).map((l) => <li key={l}>{l}</li>)}</ul>}
-      {esListoParaEntregar(equipos, t) && equipos && <CorreoListo t={t} equipos={equipos.terminados} />}
-      {/* Encargo 3 (móvil V1.2): el diagnóstico de cada equipo, para preparar el presupuesto en la oficina. Solo lectura. */}
-      {seDiagnostica(t.tipo) && <DiagnosticosTrabajo cliente={cliente} trabajoId={t.id} />}
-
-      <h2>Acciones</h2>
-      {!abierto ? <p className="suave">Trabajo {est.texto.toLowerCase()}: solo consulta.</p>
-        : acciones.length === 0 ? <p className="suave">Desde esta ficha no hay ninguna pantalla de trabajo para tu perfil.</p> : (
-          <>
-            <p className="suave pequeno">Consultar esta ficha no cambia nada. Estas pantallas son aparte y cada una pide su confirmación.</p>
-            <p className="ficha-trabajo-acciones">
-              {acciones.includes('recogida') && <Link className="boton secundario" to={`/trabajos/${t.id}/recogida`}>Recogida e identificación</Link>}
-              {acciones.includes('entrega') && <Link className="boton secundario" to={`/trabajos/${t.id}/entrega`}>Entrega</Link>}
-              {acciones.includes('centro') && <Link className="boton secundario" to={`/trabajos/${t.id}/centro`}>Centro</Link>}
-            </p>
-          </>
+        {abierto && (
+          <div className="fv-columna fv-lado">
+            {urgencia && niveles && sesion.tipo === 'dentro' && esOficina(sesion.perfil.rol) && (
+              <EditarUrgencia key={`${urgencia.urgencia}-${urgencia.urgencia_hasta}`} cliente={cliente} usuarioId={sesion.perfil.id} trabajoId={t.id} catalogo={niveles} actual={urgencia}
+                alGuardar={recargar} />
+            )}
+            <TarjetaFicha titulo="Acciones">
+              {acciones.length === 0 ? <p className="suave">Desde esta ficha no hay ninguna pantalla de trabajo para tu perfil.</p> : (
+                <>
+                  <div className="fv-acciones">
+                    {acciones.includes('recogida') && <Link className="boton secundario" to={`/trabajos/${t.id}/recogida`}>Recogida e identificación</Link>}
+                    {acciones.includes('entrega') && <Link className="boton secundario" to={`/trabajos/${t.id}/entrega`}>Entrega</Link>}
+                    {acciones.includes('centro') && <Link className="boton secundario" to={`/trabajos/${t.id}/centro`}>Centro</Link>}
+                  </div>
+                  <p className="suave pequeno">Consultar esta ficha no cambia nada. Estas pantallas son aparte y cada una pide su confirmación.</p>
+                </>
+              )}
+            </TarjetaFicha>
+            {anularDisponible && sesion.tipo === 'dentro' && (
+              <div className="fv-anular">
+                <AnularTrabajo cliente={cliente} usuarioId={sesion.perfil.id} trabajoId={t.id} disponible={anularDisponible}
+                  alAnular={recargar} />
+              </div>
+            )}
+          </div>
         )}
 
-      {abierto && anularDisponible && sesion.tipo === 'dentro' && (
-        <p className="ficha-trabajo-acciones ficha-trabajo-anular">
-          <AnularTrabajo cliente={cliente} usuarioId={sesion.perfil.id} trabajoId={t.id} disponible={anularDisponible}
-            alAnular={() => setVez((n) => n + 1)} />
-        </p>
-      )}
-
-      {abierto && seTerminaAqui(t.tipo) && sesion.tipo === 'dentro' && (
-        <TerminarTrabajo cliente={cliente} usuarioId={sesion.perfil.id} trabajoId={t.id} tipo={t.tipo} centroId={t.centro_id}
-          marcaCargo={rol !== 'tecnico'} alTerminar={() => setVez((n) => n + 1)} />
-      )}
-
-      <h2>Cronología</h2>
-      {!eventos ? <p className="suave">No se ha podido leer la cronología.</p>
-        : eventos.length === 0 ? <p className="suave">Sin eventos.</p> : (
-          <ul className="historial">
-            {eventos.map((e) => (
-              <li key={e.id}>
-                <span className="mono">{fechaHora(e.ocurrido_en)}</span> · {nombreEvento(e.tipo)}
-                <span className="suave"> · {e.origen === 'MOVIL' ? 'móvil' : e.origen.toLowerCase()}</span>
-              </li>
-            ))}
-          </ul>
-        )}
-    </section>
+        <CronologiaFicha eventos={eventos} />
+      </div>
+    </FichaV2>
   )
 }
+
+/** Las cuatro tarjetas de la cabecera: equipos, plan, técnico y fechas. */
+function DatosTrabajo({ t, situacion: s, leyendo }: { t: Ficha['trabajo']; situacion: SituacionEquipos | null; leyendo: boolean }) {
+  const dias = diasEntre(t.abierto_en, t.cerrado_en ?? new Date())
+  const enDias = dias === 0 ? 'Hoy' : dias === 1 ? '1 día' : `${dias} días`
+  return (
+    <>
+      {s && s.total > 0 && leyendo ? <DatoFicha etiqueta="Situación de los equipos" valor={s.total}>Leyendo dónde están…</DatoFicha>
+        : !s || s.total === 0 ? <DatoFicha etiqueta="Situación de los equipos" valor="—">{s ? 'Sin contar' : 'Sin leer'}</DatoFicha>
+        : s.lineas.length === 1 ? <DatoFicha etiqueta="Situación de los equipos" valor={s.lineas[0]} largo />
+        : <DatoFicha etiqueta="Situación de los equipos" valor={s.total}>{s.lineas.map((l) => <span className="fv-linea" key={l}>{l}</span>)}</DatoFicha>}
+      {t.plan_id
+        ? <DatoFicha etiqueta="Plan" valor={<Link to={`/planes/${t.plan_id}`}>{t.plan_id}</Link>}>Plan de mantenimiento</DatoFicha>
+        : <DatoFicha etiqueta="Plan" valor="Sin plan de mantenimiento" largo />}
+      <DatoFicha etiqueta="Técnico" valor={t.tecnico ?? 'Sin asignar'} largo>{TEXTO_DONDE_SE_HACE[t.donde_se_hace]}</DatoFicha>
+      {t.cerrado_en
+        ? <DatoFicha etiqueta={t.estado === 'ANULADO' ? 'Anulado' : 'Cerrado'} valor={fecha(t.cerrado_en)}>
+            Abierto el {fecha(t.abierto_en)}{dias > 0 && ` · duró ${enDias}`}
+          </DatoFicha>
+        : t.estado === 'ABIERTO' ? <DatoFicha etiqueta="Tiempo abierto" valor={enDias}>Abierto el {fecha(t.abierto_en)}</DatoFicha>
+        : <DatoFicha etiqueta="Abierto" valor={fecha(t.abierto_en)} />}
+    </>
+  )
+}
+
+/** El motivo de la base, sin la palabra interna del final («… el resultado REALIZADO»). */
+const textoFalta = (motivo: string) => (faltaResultado(motivo) ? motivo.replace(/\s+REALIZADO\b/, '') : motivo)
 
 /** 23/12: el motivo con el que se anuló (evento trabajo_anular más reciente), si se puede leer. */
 function motivoAnulacion(eventos: Ficha['eventos']): string | null {
@@ -193,7 +237,7 @@ function CorreoListo({ t, equipos }: { t: { id: number; plan_id: string | null; 
     } catch { setCopia('error') }
   }
   return (
-    <div className="bloque correo-listo">
+    <div className="correo-listo">
       <p className="aviso-linea" role="status"><strong>Listo para entregar:</strong> todos sus equipos están terminados.</p>
       {!abierto ? <button type="button" className="secundario" onClick={() => setAbierto(true)}>Preparar correo para el cliente</button> : (
         <>

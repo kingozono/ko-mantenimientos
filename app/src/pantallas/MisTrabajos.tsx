@@ -6,6 +6,7 @@
 // Móvil V1.2 · 1B (diseño validado por administración el 23/12/2026; maqueta docs/propuestas/movil_v1_2/index.html#trabajos): en el
 // móvil, «Nuevo trabajo» arriba, cifras por tipo que filtran, grupos «Míos» y «Sin técnico asignado» con lo urgente arriba, y tarjetas
 // con «n de m hechos» y una acción principal. Mismos datos, pasos y destinos que antes. En el PC (≥ 1024 px) la pantalla no cambia.
+import { AvisoFicharEntradaAqui } from '../componentes/AvisoFicharEntrada'
 import { useEffect, useMemo, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { useActualizarEnCabecera } from '../componentes/ActualizarCabecera'
@@ -50,7 +51,12 @@ function textoPaso(p: Paso): string {
   }
 }
 
-export function MisTrabajos({ cliente, usuarioId }: { cliente: SupabaseClient; usuarioId: string }) {
+/** 23/12 (administración): arriba, el aviso «No has fichado la entrada» (solo al técnico que ficha y aún no ha entrado). */
+export function MisTrabajos(props: Parameters<typeof MisTrabajosContenido>[0]) {
+  return <><AvisoFicharEntradaAqui cliente={props.cliente} /><MisTrabajosContenido {...props} /></>
+}
+
+function MisTrabajosContenido({ cliente, usuarioId }: { cliente: SupabaseClient; usuarioId: string }) {
   const [estado, setEstado] = useState<Estado>({ tipo: 'cargando' })
   const [intento, setIntento] = useState(0)
   const [filtro, setFiltro] = useState<string | null>(null)

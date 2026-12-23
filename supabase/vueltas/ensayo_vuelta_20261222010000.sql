@@ -122,7 +122,7 @@ do $$ begin
 end $$;
 select pg_temp.proteccion_en_vigor(150);
 
--- 1b. Basta UNA fila: solo la REP sin resultado (cerrada), o solo la mixta.
+-- 1b. Basta UNA fila: una sola REP sin resultado, cerrada (y, más abajo, la misma situación con la REP aún abierta).
 rollback to savepoint con_historico;
 savepoint una_fila;
 insert into t values ('sola', pg_temp.rep(160, array[7]));

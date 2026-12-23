@@ -38,12 +38,35 @@
 -- un equipo reciclado sin reparar cuyo trabajo sigue abierto (P1 de Codex sobre 93da3a7); y desaparecen el traslado y el
 -- cierre «Pasa a otro trabajo» con traslado. La protección de facturación de las bajas sin reparar y los traslados no se
 -- pierde: no hay ninguno (la vuelta se niega si los hay) y la versión revertida no puede crearlos. Nada se borra ni se corrompe; es el comportamiento de antes.
--- Ensayo: supabase/vueltas/ensayo_vuelta_20261222010000.sql.
+--
+-- ATÓMICA Y CON BLOQUEO (P1 del revisor sobre c4ed557): todo el script va en UNA transacción (begin; … commit;) y lo
+-- primero que hace es BLOQUEAR trabajo_equipos (ACCESS EXCLUSIVE) y trabajos y equipos (SHARE: nadie escribe en ellas).
+-- Solo después cuenta el histórico. Una baja sin reparar o un traslado en curso sin confirmar hace ESPERAR a la vuelta y,
+-- al confirmarse, la vuelta lo ve y se niega; mientras dura la vuelta nadie puede crear histórico nuevo, y el bloqueo se
+-- mantiene hasta el commit, después de reponer las funciones. Si se niega (o falla cualquier sentencia), no se ha cambiado
+-- nada. Se ejecuta tal cual: psql -v ON_ERROR_STOP=1 -f <este fichero>. Fallo cerrado: si alguien quitara el begin, el
+-- LOCK TABLE suelto falla («solo en bloques de transacción») y la guarda comprueba además que el bloqueo es suyo.
+-- Ensayo: supabase/vueltas/ensayo_vuelta_20261222010000.sql (secuencial) y
+-- supabase/vueltas/ensayo_concurrencia_20261222010000.py (dos sesiones: baja sin reparar o traslado sin confirmar).
+
+begin;
+
+-- 1. Bloqueo ANTES de contar (no se puede colar histórico entre la comprobación y la reposición de las funciones).
+lock table public.trabajo_equipos in access exclusive mode;
+lock table public.trabajos, public.equipos in share mode;
 
 do $$
 declare v text; n bigint;
 begin
-  -- 1. Histórico que las funciones anteriores no saben leer, en cualquier trabajo (abierto, cerrado o anulado).
+  -- 0. Fallo cerrado: el bloqueo de trabajo_equipos tiene que ser de esta transacción.
+  if not exists (select 1 from pg_locks l
+                  where l.pid = pg_backend_pid() and l.locktype = 'relation' and l.granted
+                    and l.relation = 'public.trabajo_equipos'::regclass and l.mode = 'AccessExclusiveLock') then
+    raise exception 'Vuelta atrás detenida: falta el bloqueo de trabajo_equipos (ejecuta el fichero entero, dentro de su transacción)'
+      using errcode = 'restrict_violation';
+  end if;
+
+  -- 2. Histórico que las funciones anteriores no saben leer, en cualquier trabajo (abierto, cerrado o anulado).
   select count(distinct te.trabajo_id),
          string_agg(distinct 'T-' || lpad(te.trabajo_id::text, 5, '0'), ', ')
     into n, v
@@ -54,10 +77,11 @@ begin
      or te.trasladado_a is not null
      or te.traslado_de is not null;
   if n > 0 then
-    raise exception 'Vuelta atrás detenida: % trabajo(s) con equipos dados de baja sin reparar o trasladados (%). Con las funciones anteriores esos equipos se facturarían sin servicio: no se vuelve atrás, se corrige hacia delante', n, v;
+    raise exception 'Vuelta atrás detenida: % trabajo(s) con equipos dados de baja sin reparar o trasladados (%). Con las funciones anteriores esos equipos se facturarían sin servicio: no se vuelve atrás, se corrige hacia delante', n, v
+      using errcode = 'restrict_violation';
   end if;
 
-  -- 2. Trabajos abiertos con un equipo reciclado sin reparar en el taller (baja aún sin cerrar en su trabajo).
+  -- 3. Trabajos abiertos con un equipo reciclado sin reparar en el taller (baja aún sin cerrar en su trabajo).
   select string_agg(distinct 'T-' || lpad(w.id::text, 5, '0'), ', ') into v
   from public.trabajo_equipos te join public.trabajos w on w.id = te.trabajo_id
   join public.equipos e on e.id = te.equipo_id
@@ -65,7 +89,8 @@ begin
     and te.situacion in ('RECOGIDO', 'EN_TALLER', 'PARCIAL') and not e.activo and e.baja_motivo = 'RECICLAJE'
     and w.tipo is distinct from 'DES';
   if v is not null then
-    raise exception 'Vuelta atrás detenida: hay trabajos abiertos con equipos dados de baja sin reparar (%). Ciérralos antes', v;
+    raise exception 'Vuelta atrás detenida: hay trabajos abiertos con equipos dados de baja sin reparar (%). Ciérralos antes', v
+      using errcode = 'restrict_violation';
   end if;
 end $$;
 
@@ -866,3 +891,5 @@ where f.estado <> 'ANULADO'
       and (c.cambiado_en is null or r.registrado_en >= c.cambiado_en)));
 
 drop function if exists public.fn_te_custodia(text, text, timestamptz);
+
+commit;

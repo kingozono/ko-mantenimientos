@@ -98,7 +98,20 @@ begin
          'REP mixta: el pedido lleva solo el reparado';
 end $$;
 
-\set vuelta `cat supabase/vueltas/vuelta_20261222010000_custodia_traslado.sql`
+-- La vuelta lleva su propia transacción (begin; … commit;). Aquí todo va dentro de la transacción del ensayo, así que se
+-- usa su texto sin esas dos líneas (y solo esas: se comprueba que hay exactamente una de cada, la primera y la última
+-- sentencia) y se ejecuta con pg_temp.intentar: atómico igual, y deja leer el mensaje de la negativa. La espera ante una
+-- baja o un traslado sin confirmar, con dos sesiones, la prueba ensayo_concurrencia_20261222010000.py.
+\set lineas_tx `grep -c -x -e 'begin;' -e 'commit;' supabase/vueltas/vuelta_20261222010000_custodia_traslado.sql`
+\set primera `grep -v -e '^--' -e '^$' supabase/vueltas/vuelta_20261222010000_custodia_traslado.sql | head -1`
+\set ultima `grep -v -e '^--' -e '^$' supabase/vueltas/vuelta_20261222010000_custodia_traslado.sql | tail -1`
+select (:'lineas_tx' = '2' and :'primera' = 'begin;' and :'ultima' = 'commit;') as tx_ok \gset
+\if :tx_ok
+\else
+  \echo 'La vuelta no empieza por begin; y termina en commit;'
+  select 1/0;
+\endif
+\set vuelta `grep -v -x -e 'begin;' -e 'commit;' supabase/vueltas/vuelta_20261222010000_custodia_traslado.sql`
 
 -- 1. Operar con la migración aplicada, sin histórico: una REP completa y la guarda de custodia.
 insert into t values ('limpia100', pg_temp.op_limpio(100, 1));
@@ -153,7 +166,8 @@ do $$ begin
   assert not exists (select 1 from public.trabajo_equipos where baja_sin_reparar_en is not null or situacion = 'TRASLADADO'
                      or trasladado_a is not null or traslado_de is not null), 'sin histórico antes de revertir';
 end $$;
-\i supabase/vueltas/vuelta_20261222010000_custodia_traslado.sql
+insert into neg values ('vuelta_ok_1', pg_temp.intentar(:'vuelta'));
+do $$ begin assert (select m from neg where k = 'vuelta_ok_1') is null, 'la vuelta debía correr: ' || (select m from neg where k = 'vuelta_ok_1'); end $$;
 do $$ begin
   assert not exists (select 1 from pg_proc where proname in ('fn_trabajo_trasladar', 'fn_trabajo_traslado_fila', 'fn_trabajo_equipos_guarda_custodia', 'fn_te_custodia', 'fn_equipo_baja_en_taller')), 'funciones fuera';
   assert not exists (select 1 from pg_trigger where tgname = 'trabajo_equipos_guarda_custodia'), 'disparador fuera';
@@ -262,7 +276,8 @@ rollback to savepoint reaplicada;
 release savepoint reaplicada;
 
 -- 5. Sin histórico, revertir otra vez.
-\i supabase/vueltas/vuelta_20261222010000_custodia_traslado.sql
+insert into neg values ('vuelta_ok_2', pg_temp.intentar(:'vuelta'));
+do $$ begin assert (select m from neg where k = 'vuelta_ok_2') is null, 'la vuelta debía correr: ' || (select m from neg where k = 'vuelta_ok_2'); end $$;
 do $$ begin
   assert not pg_temp.hay_migracion(), 'segunda vuelta';
   assert not exists (select 1 from public.trabajo_equipos where baja_sin_reparar_en is not null or situacion = 'TRASLADADO'

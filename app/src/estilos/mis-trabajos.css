@@ -72,3 +72,6 @@
 /* 21/12 (encargo 3A): «Nuevo trabajo» arriba, a la derecha del título. */
 .mt-acciones { display: inline-flex; align-items: center; gap: 0.5rem; flex: none; }
 .mt-cabecera .mt-nuevo { display: inline-flex; align-items: center; gap: 0.35rem; min-height: var(--toque); padding-inline: 0.9rem; text-decoration: none; }
+
+/* Puesta al día del móvil (22/12/2026): la urgencia (#540) bajo el título de la tarjeta, sin estirarse. */
+.mt-titulo .marca-urgencia { align-self: flex-start; margin: 2px 0; }

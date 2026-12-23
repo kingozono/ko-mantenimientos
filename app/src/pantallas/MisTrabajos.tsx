@@ -17,6 +17,8 @@ import { TEXTO_SITUACION } from '../lib/recogida'
 import { codigoTrabajo } from '../lib/trabajoCodigo'
 import { useListosEntregar } from '../lib/listosEntregar'
 import { codigoDeTipo, nombreTipo, useCatalogoTipos, type CatalogoNombres } from '../lib/tiposTrabajo'
+import { AvisoUrgencia, MarcaUrgencia, claseUrgencia } from '../componentes/Urgencia'
+import { compararUrgencia, useUrgenciaDe, type MarcasUrgencia } from '../lib/urgencia'
 
 type Estado = { tipo: 'cargando' } | { tipo: 'ok'; trabajos: TrabajoTecnico[]; copia?: boolean } | { tipo: 'error'; sinRed: boolean; mensaje: string }
 
@@ -73,8 +75,13 @@ export function MisTrabajos({ cliente, usuarioId }: { cliente: SupabaseClient; u
     const peso = (tipo: string) => ORDEN_TIPO.get(codigoDeTipo(tipo) as CodigoTipo) ?? 99
     return [...n].sort(([a], [b]) => peso(a) - peso(b) || a.localeCompare(b))
   }, [trabajos])
+  // #540 en el móvil (puesta al día del 22/12): la urgencia que marca la oficina se ve en cada tarjeta, y lo urgente va
+  // primero dentro de cada grupo (los suyos y luego los sin técnico, como siempre: P1-1 del 20/12).
+  const { marcas: urg, aviso: avisoUrg } = useUrgenciaDe(cliente, trabajos.map((t) => t.id), estado)
+  const ordenados = useMemo(() => (urg ? trabajos.map((t, i) => ({ t, i })).sort((a, b) =>
+    Number(a.t.sinTecnico) - Number(b.t.sinTecnico) || compararUrgencia(urg.de(a.t.id), urg.de(b.t.id)) || a.i - b.i).map((x) => x.t) : trabajos), [trabajos, urg])
   const filtroVigente = filtro != null && tipos.some(([t]) => t === filtro) ? filtro : null
-  const vistos = filtroVigente ? trabajos.filter((t) => t.tipo === filtroVigente) : trabajos
+  const vistos = filtroVigente ? ordenados.filter((t) => t.tipo === filtroVigente) : ordenados
   const todosAbiertos = vistos.length > 0 && vistos.every((t) => abiertos.has(t.id))
   const alternar = (id: number) => setAbiertos((a) => { const n = new Set(a); if (n.has(id)) n.delete(id); else n.add(id); return n })
 
@@ -101,6 +108,8 @@ export function MisTrabajos({ cliente, usuarioId }: { cliente: SupabaseClient; u
       )}
       {estado.tipo === 'ok' && estado.copia && <p className="suave pequeno" role="status">Sin cobertura: esta es la última lista guardada en este móvil; puede no estar al día.</p>}
       {estado.tipo === 'ok' && trabajos.length === 0 && <p>No tienes trabajos abiertos.</p>}
+      {/* Sin cobertura (lista guardada) ya se avisa de que puede no estar al día: no se repite con la urgencia. */}
+      {estado.tipo === 'ok' && !estado.copia && trabajos.length > 0 && <AvisoUrgencia aviso={avisoUrg} />}
       {estado.tipo === 'ok' && trabajos.length > 0 && (
         <>
           <div className="mt-resumen" role="group" aria-label="Trabajos por tipo">
@@ -120,7 +129,7 @@ export function MisTrabajos({ cliente, usuarioId }: { cliente: SupabaseClient; u
             </button>
           </p>
           <ul className="lista-limpia mt-lista">
-            {vistos.map((t) => <TarjetaTrabajo key={t.id} t={t} usuarioId={usuarioId} nombre={nombreTipo(t.tipo, catalogo)}
+            {vistos.map((t) => <TarjetaTrabajo key={t.id} t={t} usuarioId={usuarioId} nombre={nombreTipo(t.tipo, catalogo)} urg={urg}
               abierta={abiertos.has(t.id)} alternar={() => alternar(t.id)} />)}
           </ul>
         </>
@@ -129,8 +138,8 @@ export function MisTrabajos({ cliente, usuarioId }: { cliente: SupabaseClient; u
   )
 }
 
-function TarjetaTrabajo({ t, usuarioId, nombre, abierta, alternar }: {
-  t: TrabajoTecnico; usuarioId: string; nombre: string; abierta: boolean; alternar: () => void
+function TarjetaTrabajo({ t, usuarioId, nombre, urg, abierta, alternar }: {
+  t: TrabajoTecnico; usuarioId: string; nombre: string; urg: MarcasUrgencia | null; abierta: boolean; alternar: () => void
 }) {
   const [todos, setTodos] = useState(false)
   const sig = siguientePaso(t)
@@ -143,11 +152,12 @@ function TarjetaTrabajo({ t, usuarioId, nombre, abierta, alternar }: {
   const lista = todos ? t.equipos : t.equipos.slice(0, EQUIPOS_A_LA_VISTA)
   const faltan = t.equipos.length - lista.length
   return (
-    <li className={`mt-tarjeta${abierta ? ' abierta' : ''}`} aria-label={`Trabajo ${codigoTrabajo(t.id)}`}>
+    <li className={`mt-tarjeta${abierta ? ' abierta' : ''}${urg ? claseUrgencia(urg.de(t.id), urg.catalogo) : ''}`} aria-label={`Trabajo ${codigoTrabajo(t.id)}`}>
       <button type="button" className="mt-cabeza" aria-expanded={abierta} aria-controls={idCuerpo} onClick={alternar}>
         <span className="mt-icono">{esCodigo(codigo) && <IconoTipoTrabajo codigo={codigo} />}</span>
         <span className="mt-titulo">
           <strong>{codigoTrabajo(t.id)} · {nombre}</strong>
+          {urg && <MarcaUrgencia nivel={urg.de(t.id)} catalogo={urg.catalogo} hasta={urg.guardada(t.id)?.urgencia_hasta} />}
           {(t.centro || t.cliente) && <span className="mt-sub">{t.centro || t.cliente}</span>}   {/* 21/12: al técnico le sirve el centro; sin centro, el cliente */}
           {lineas.map((l) => <span key={l} className={`mt-paso${sig.tipo === 'desconocido' ? ' mt-paso-error' : ''}`}>{l}</span>)}
           {(av || t.sinTecnico) && (

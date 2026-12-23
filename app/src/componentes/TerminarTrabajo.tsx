@@ -4,6 +4,7 @@ import { useEffect, useState, type FormEvent } from 'react'
 import type { SupabaseClient } from '@supabase/supabase-js'
 import { ClaveGuardado, GuardadoPendiente, esRechazoDefinitivo, textoError } from '../lib/escritura'
 import { hoyEnEspana } from '../lib/fechas'
+import { ANCLA_TERMINAR } from '../lib/pasoTrabajo'
 import {
   desTodosResueltos, equiposDeBajaEnDes, equiposDelCentro, faltaFuncion, huellaTerminar, terminarTrabajo, validarTerminar, type CodigoTerminar, type DatosTerminar, type DesLeida,
 } from '../lib/terminarTrabajo'
@@ -85,7 +86,7 @@ export function TerminarTrabajo({ cliente, usuarioId, trabajoId, tipo, centroId,
   const fijo = ocupado || sinConfirmar
   const conNota = ['INC', 'DIA', 'REM', 'FAB', 'ALQ', 'INT'].includes(tipo)
   return (
-    <form className="bloque terminar-trabajo" aria-label={TITULO[tipo]} onSubmit={(ev) => void enviar(ev)}>
+    <form id={ANCLA_TERMINAR} className="bloque terminar-trabajo" aria-label={TITULO[tipo]} onSubmit={(ev) => void enviar(ev)}>
       <h2>{TITULO[tipo]}</h2>
       {noDisponible && (
         <p className="aviso-linea" role="status">Terminar este tipo de trabajo aún no está disponible en la base de datos. No se ha guardado nada.</p>

@@ -263,15 +263,22 @@ describe('Trabajos abiertos: dónde están los equipos, tipo de SAT y trabajo si
     expect(within(f83).queryByRole('link', { name: /Dar entrada/ })).toBeNull()
   })
 
-  it('el aviso «dar entrada antes» acompaña al botón de cerrar atenuado', async () => {
+  // 23/12 (queja del administrador): en vez del aviso «Antes hay que dar entrada…», el botón del paso, junto a «Cerrar trabajo».
+  it('«Dar entrada al taller» va a la izquierda del botón de cerrar atenuado, una sola vez en la fila', async () => {
     const tablas = tablasPaneles()
     tablas.v_trabajos_progreso = tablas.v_trabajos_progreso.map((x) => ({ ...x, se_puede_cerrar: false, motivo_no_cerrable: 'Falta registrar el resultado REALIZADO' }))
     montarCon({ trabajo_equipos: [F(81, 'EN_CLIENTE', 3)] }, tablas)
     await screen.findByText('3 trabajos abiertos')
     const f81 = filaDe('T-00081')
-    expect(f81).toHaveTextContent('Antes hay que dar entrada de los equipos al taller.')
-    expect(within(f81).getByRole('button', { name: 'Cerrar trabajo' })).toBeDisabled()
-    expect(filaDe('T-00083')).not.toHaveTextContent('Antes hay que dar entrada')
+    const acciones = f81.querySelector('.acciones-trabajo') as HTMLElement
+    const entrada = within(acciones).getByRole('link', { name: 'Dar entrada al taller (3)' })
+    expect(entrada).toHaveAttribute('href', '/trabajos/81/recogida')
+    expect(within(f81).getAllByRole('link', { name: /Dar entrada/ })).toHaveLength(1)
+    const cerrar = within(acciones).getByRole('button', { name: 'Cerrar trabajo' })
+    expect(cerrar).toBeDisabled()
+    expect(entrada.compareDocumentPosition(cerrar) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    expect(f81).not.toHaveTextContent('Antes hay que dar entrada')
+    expect(within(filaDe('T-00083')).queryByRole('link', { name: /Dar entrada/ })).toBeNull()
   })
 
   it('sin equipos contados lo dice; si la lectura de apoyo falla, la lista sale igual y no inventa dónde están', async () => {

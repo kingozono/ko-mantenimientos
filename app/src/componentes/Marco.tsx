@@ -2,6 +2,7 @@
 import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react'
 import { Link, NavLink, Outlet, useLocation } from 'react-router-dom'
 import { EstadoConexion } from './EstadoConexion'
+import { PildoraSincronizacion } from './movil/PildoraSincronizacion'
 import { GRUPOS_MENU, MENU, enlacesBarra, enlacesMas, veEnlace, veEnMenu, type EnlaceMenu } from '../rutas/registro'
 import { IconoMenu } from './ui/IconoMenu'
 import { IconoBarra } from './IconoBarra'
@@ -45,10 +46,13 @@ export function Marco({ franja, derecha, oficina = false, tecnico = false, campo
     <div ref={marco} className={`marco${tecnico ? ' tecnico' : ''}${barra ? ' con-barra' : ''}`}>
       {franja}
       <header className="cabecera">
-        <span className="marca">
-          <img src={logo} alt="King Ozono" width={175} height={34} />
-          <span className="marca-app">SAT-KO</span>
-        </span>
+        {/* Móvil V1.2 · 1A (23/12/2026): en el móvil del técnico, la marca en texto como en la maqueta validada. */}
+        {barra
+          ? <span className="marca marca-texto"><strong>KING-OZONO®</strong><small>SAT-KO</small></span>
+          : <span className="marca">
+              <img src={logo} alt="King Ozono" width={175} height={34} />
+              <span className="marca-app">SAT-KO</span>
+            </span>}
         {/* Menú lateral estilo Chrome (15/12): accesos rápidos de la oficina, solo en el PC. */}
         {pc && oficina && !tecnico && (
           <div className="menu-rapidas" role="group" aria-label="Accesos rápidos">
@@ -82,7 +86,9 @@ export function Marco({ franja, derecha, oficina = false, tecnico = false, campo
           })}
         </nav>
         <div className="cabecera-derecha">
-          <EstadoConexion />
+          {/* Móvil V1.2 · 1A: la píldora de sincronización («Al día» / «n pendientes» / «Sin red · n») lleva a Enviado y
+              sustituye en el móvil del técnico al aviso «Sin conexión» y al contador de la cola. */}
+          {barra ? <PildoraSincronizacion /> : <EstadoConexion />}
           {derecha}
           {barra && accionActualizar && <BotonActualizar accion={accionActualizar} />}
         </div>

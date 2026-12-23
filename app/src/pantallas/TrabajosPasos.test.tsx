@@ -115,7 +115,7 @@ describe('Trabajos: el paso que falta, a la izquierda de «Cerrar trabajo»', ()
     expect(dialogo).toHaveTextContent('Renueva el vencimiento del plan desde el día en que se terminó el último equipo (18/12/2026).')
     await userEvent.type(within(dialogo).getByLabelText(/Periodicidad confirmada/), '12')
     await userEvent.type(within(dialogo).getByLabelText(/Notas/), 'Nota ficticia')
-    await userEvent.click(within(dialogo).getByRole('button', { name: 'Entregado al centro' }))
+    await userEvent.click(within(dialogo).getByRole('button', { name: 'Registrar mantenimiento realizado' }))
     await waitFor(() => expect(f.rpc).toHaveBeenCalledWith('fn_trabajo_registrar_resultado', expect.objectContaining({
       p_trabajo_id: 81, p_completo: null, p_periodicidad_confirmada: 12, p_notas: 'Nota ficticia', p_origen: 'OFICINA',
     })))

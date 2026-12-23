@@ -97,7 +97,8 @@ comment on column public.ajustes_empresa.resultado_antes_dias is
 comment on column public.ajustes_empresa.ciclo_desde is
   'Día en que entra el ciclo anclado: lo registrado con fecha hasta este día se calcula como antes. Vacío: como antes.';
 -- Hoy en Madrid: lo que ya existe no cambia (ninguna fecha se mueve el día de la migración).
-update public.ajustes_empresa set ciclo_desde = (now() at time zone 'Europe/Madrid')::date;
+update public.ajustes_empresa set ciclo_desde = (now() at time zone 'Europe/Madrid')::date
+ where id;  -- pg_safeupdate: todo UPDATE lleva WHERE (fila única de ajustes)
 
 -- ---------------------------------------------------------------------------- Decisiones de administración
 create table public.plan_ciclo_decisiones (

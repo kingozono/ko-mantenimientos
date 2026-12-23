@@ -4,23 +4,24 @@
   font-family: var(--fuente);
   font-weight: var(--peso-normal);
   color: var(--color-texto);
-  background: var(--color-fondo);
+  background: var(--color-pagina);
   line-height: var(--interlineado);
   -webkit-text-size-adjust: 100%;
 }
 * { box-sizing: border-box; }
-body { margin: 0; min-height: 100dvh; }
+body { margin: 0; min-height: 100dvh; font-size: var(--letra-base); }
+/* El móvil del técnico cambia los valores en su marco (tokens.css): aquí se vuelven a leer. */
+.marco, .marco ~ * { color: var(--color-texto); font-size: var(--letra-base); line-height: var(--interlineado); }
 h1, h2, h3 { font-weight: var(--peso-titulo); color: var(--color-tinta); }
 h1 { font-size: 1.5rem; margin: 0 0 0.75rem; }
 strong, b, th { font-weight: var(--peso-titulo); }
 a { color: var(--color-accion); }
 
-/* Botones (#288): principal azul con degradado sutil y borde algo más oscuro; secundario blanco con borde
-   gris y texto en tinta. */
+/* Botones: píldora; el principal en azul marino y el secundario en blanco con borde marino (valores en tokens.css). */
 button, .boton {
   font: inherit; font-weight: var(--peso-titulo);
   min-height: var(--toque); padding: 0 1.1rem;
-  border: 1px solid var(--boton-borde); border-radius: var(--radio);
+  border: 1px solid var(--boton-borde); border-radius: var(--radio-boton);
   background: var(--boton-fondo); color: #fff; cursor: pointer;
 }
 button:hover, .boton:hover { background: var(--boton-fondo-hover); border-color: var(--boton-borde); }
@@ -78,7 +79,7 @@ button.secundario:hover, .boton.secundario:hover { background: var(--color-fondo
 .cabecera-derecha .cerrar-sesion { display: inline-flex; align-items: center; gap: 0.4rem; }
 .cabecera-derecha .cerrar-sesion .icono { width: 18px; height: 18px; flex: none; }
 .cabecera-derecha button:hover { background: var(--color-fondo); border-color: var(--color-borde-fuerte); }
-.contenido { flex: 1; width: 100%; max-width: 1200px; margin: 0 auto; padding: 1rem; }
+.contenido { flex: 1; width: 100%; max-width: var(--ancho-ficha); margin: 0 auto; padding: 1rem; }
 
 /* Técnico en el móvil: menú en una barra inferior con botones grandes */
 @media (max-width: 720px) {
@@ -170,8 +171,8 @@ button.secundario:hover, .boton.secundario:hover { background: var(--color-fondo
    --------------------------------------------------------------------------------------------- */
 .seccion-titulo { margin: 0 0 var(--esp-4); }
 .seccion-etiqueta {
-  display: block; color: var(--color-suave); font-size: 0.8125rem; font-weight: var(--peso-titulo);
-  letter-spacing: 0.1em; text-transform: uppercase; margin-bottom: 0.2rem;
+  display: block; color: var(--color-suave); font-size: max(0.8125rem, var(--rotulo-minimo)); font-weight: var(--peso-titulo);
+  letter-spacing: calc(0.1em * var(--rotulo-espacio)); text-transform: var(--rotulo-mayus); margin-bottom: 0.2rem;
 }
 .seccion-titulo h1, .seccion-titulo h2 {
   margin: 0; line-height: 1.2; letter-spacing: -0.01em;
@@ -236,10 +237,10 @@ button.secundario:hover, .boton.secundario:hover { background: var(--color-fondo
   width: 100%; border-collapse: separate; border-spacing: 0; background: var(--color-superficie);
   border: 1px solid var(--color-borde); border-radius: var(--radio-tarjeta); overflow: hidden;
 }
-.lista th, .lista td { text-align: left; padding: 0.75rem 1rem; border-bottom: 1px solid #efeef0; vertical-align: middle; }
+.lista th, .lista td { text-align: left; padding: 0.75rem 1rem; border-bottom: 1px solid var(--color-borde); vertical-align: middle; }
 .lista tbody tr:last-child td { border-bottom: 0; }
-.lista tbody tr:hover td { background: #fbfbfc; }
-.lista th { font-size: 0.75rem; font-weight: var(--peso-titulo); text-transform: uppercase; letter-spacing: 0.06em; color: var(--color-suave); background: var(--color-superficie); border-bottom-color: var(--color-borde); }
+.lista tbody tr:hover td { background: var(--fv-pasar); }
+.lista th { font-size: max(0.75rem, var(--rotulo-minimo)); font-weight: var(--peso-titulo); text-transform: var(--rotulo-mayus); letter-spacing: calc(0.06em * var(--rotulo-espacio)); color: var(--color-suave); background: var(--color-superficie); border-bottom-color: var(--color-borde); }
 .lista a { font-weight: var(--peso-titulo); text-decoration: none; }
 .lista a:hover { text-decoration: underline; }
 .lista .num { text-align: right; font-variant-numeric: tabular-nums; }
@@ -286,7 +287,7 @@ button.secundario:hover, .boton.secundario:hover { background: var(--color-fondo
 .historial { list-style: none; padding: 0; margin: 0; background: var(--color-superficie); border: 1px solid var(--color-borde); border-radius: var(--radio-tarjeta); }
 .historial li { padding: 0.45rem 0.75rem; border-bottom: 1px solid var(--color-borde); }
 .historial li:last-child { border-bottom: 0; }
-.etiqueta { margin-left: 0.4rem; font-size: 0.75rem; font-weight: var(--peso-medio); padding: 0.05rem 0.4rem; border-radius: 999px; background: #eef0f2; text-decoration: none; display: inline-block; }
+.etiqueta { margin-left: 0.4rem; font-size: 0.75rem; font-weight: var(--peso-medio); padding: 0.05rem 0.4rem; border-radius: 999px; background: var(--color-neutro-fondo); text-decoration: none; display: inline-block; }
 .campo textarea { padding: 0.5rem; }
 a.boton { display: inline-flex; align-items: center; justify-content: center; text-decoration: none; }
 .crece { flex: 1; min-width: 200px; }
@@ -337,14 +338,18 @@ label.boton { display: inline-flex; align-items: center; gap: 0.4rem; }
 /* PC (#288): menú lateral fijo a la izquierda. La franja de «Ver como» ocupa todo el ancho arriba. Por debajo
    de 1024 px se queda la cabecera superior de siempre (y en el móvil del técnico, la barra inferior). */
 @media (min-width: 1024px) {
-  .marco { display: grid; grid-template-columns: 248px minmax(0, 1fr); grid-template-rows: auto 1fr; }
+  .marco { display: grid; grid-template-columns: 256px minmax(0, 1fr); grid-template-rows: auto 1fr; }
   .marco > .franja-vista { grid-column: 1 / -1; grid-row: 1; }
   .marco > .cabecera {
-    grid-column: 1; grid-row: 2; position: sticky; top: 0; align-self: start; height: 100dvh; overflow-y: auto;
+    grid-column: 1; grid-row: 2; position: sticky; top: 0; align-self: start; height: 100dvh; overflow: hidden auto; scrollbar-width: thin; scrollbar-color: var(--fv-linea-fuerte) transparent;
     flex-direction: column; align-items: stretch; flex-wrap: nowrap; gap: var(--esp-5);
     padding: 1.5rem 1rem; border-bottom: 0; border-right: 1px solid var(--color-borde);
   }
-  .marco > .contenido { grid-column: 2; grid-row: 2; max-width: 1280px; margin: 0; padding: 2rem 2.5rem 3rem; }
+  /* Pantallas anchas: el contenido va centrado en su columna, no pegado al menú. Las listas aprovechan más ancho; las fichas y los
+     formularios, menos, para que se lean bien. */
+  .marco > .contenido { grid-column: 2; grid-row: 2; max-width: var(--ancho-lista); margin: 0 auto; padding: 2rem 2.5rem 3rem; }
+  .marco > .contenido:has(> :is(.fv, div) .fv-columnas, > .ficha, > .ficha-equipo, > .ficha-dato, > .panel-pc, > .mapa-sat, > .editar-salida) { max-width: var(--ancho-ficha); }
+  .marco > .contenido:has(> :is(.recogida, .entrega, .mant-centro, .cerrar-tipo-nuevo, .registro-jornada, .mi-jornada, .nuevo-trabajo)) { max-width: var(--ancho-formulario); }
   .marca { flex-direction: column; align-items: flex-start; gap: 0.4rem; padding: 0 0.5rem; }
   .marca img { height: 32px; }
   .marca-app { border-left: 0; padding-left: 0; font-size: 0.6875rem; font-weight: var(--peso-titulo); letter-spacing: 0.14em; }
@@ -356,7 +361,7 @@ label.boton { display: inline-flex; align-items: center; gap: 0.4rem; }
   .cabecera nav .icono { width: 18px; height: 18px; }
   .cabecera nav .menu-grupo {
     display: block; margin: var(--esp-4) 0 var(--esp-1); padding: 0 0.75rem;
-    font-size: 0.75rem; font-weight: 700; letter-spacing: 0.1em; text-transform: uppercase; color: var(--color-tinta);   /* títulos de apartado en negrita */
+    font-size: max(0.75rem, var(--rotulo-minimo)); font-weight: 700; letter-spacing: calc(0.1em * var(--rotulo-espacio)); text-transform: var(--rotulo-mayus); color: var(--color-tinta);   /* títulos de apartado en negrita */
   }
   .cabecera nav .menu-item .ayuda-menu,
   .cabecera nav .menu-item:last-child .ayuda-menu, .cabecera nav .menu-item:nth-last-child(2) .ayuda-menu {
@@ -367,18 +372,18 @@ label.boton { display: inline-flex; align-items: center; gap: 0.4rem; }
     padding: var(--esp-3); border: 1px solid var(--color-borde); border-radius: 12px;
   }
   .cabecera-derecha .usuario { display: block; font-weight: var(--peso-titulo); color: var(--color-tinta); }
-  .cabecera-derecha .selector-vista select { flex: 1; min-width: 0; }
+  .cabecera-derecha .selector-vista { flex-direction: column; align-items: stretch; margin: 0; }
+  .cabecera-derecha .selector-vista select { min-width: 0; width: 100%; padding: 0 0.625rem; }
 
   /* Menú estilo Chrome (15/12, propuesta aceptada): fondo gris claro, accesos rápidos arriba, la persona debajo y
      cada apartado en su tarjeta blanca, con el título en frase normal (sin mayúsculas). El técnico no cambia. */
   /* 15/12 (administrador): fondo blanco de arriba abajo; en gris solo los bloques que se pulsan; los títulos sobre blanco. */
   .marco:not(.tecnico) > .cabecera { background: var(--color-superficie); gap: var(--esp-4); }
-  .marco:not(.tecnico) .marca { order: 0; flex-direction: row; align-items: center; gap: 0.6rem; }
   .marco:not(.tecnico) .menu-rapidas { order: 1; display: grid; grid-template-columns: repeat(3, 1fr); gap: 0.5rem; }
   .menu-rapida {
     display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 0.3rem; min-height: 64px; padding: 0.5rem 0.25rem;
-    background: var(--color-superficie); border: 1px solid #c9d7f5; border-radius: 14px;
-    color: var(--color-accion-oscuro); font-size: 0.75rem; font-weight: 600; line-height: 1.2; text-align: center; text-decoration: none;
+    background: var(--color-superficie); border: 1px solid var(--fv-linea-fuerte); border-radius: 14px;
+    color: var(--color-tinta); font-size: 0.75rem; font-weight: 600; line-height: 1.2; text-align: center; text-decoration: none;
   }
   .menu-rapida:hover { background: var(--color-accion-palido); }
   .menu-rapida .icono { width: 20px; height: 20px; }
@@ -387,14 +392,14 @@ label.boton { display: inline-flex; align-items: center; gap: 0.4rem; }
   .marco:not(.tecnico) .cabecera nav { order: 3; gap: var(--esp-3); }
   .marco:not(.tecnico) .cabecera nav .menu-bloque { display: block; }
   .marco:not(.tecnico) .cabecera nav .menu-tarjeta {
-    display: flex; flex-direction: column; gap: 2px; padding: 6px; background: #f1f3f4; border-radius: var(--radio-tarjeta);
+    display: flex; flex-direction: column; gap: 2px; padding: 6px; background: var(--fv-gris-fondo); border-radius: var(--radio-tarjeta);
   }
-  .marco:not(.tecnico) .cabecera nav .menu-tarjeta a:hover:not(.active) { background: #e3e5e8; }   /* la activa conserva su azul pálido (R-036) */
+  .marco:not(.tecnico) .cabecera nav .menu-tarjeta a:hover:not(.active) { background: var(--fv-barra); }   /* la activa conserva su azul pálido (R-036) */
   .marco:not(.tecnico) .cabecera nav .menu-grupo {
     margin: 0 0 var(--esp-1); padding: 0 0.75rem; font-size: 0.9375rem; font-weight: 600; letter-spacing: 0; text-transform: none;
   }
   .marco:not(.tecnico) .cabecera nav a { min-height: 44px; border-radius: 12px; font-size: 0.875rem; font-weight: 400; color: var(--color-tinta); }
-  .marco:not(.tecnico) .cabecera nav a .icono { width: 20px; height: 20px; color: #5f6066; }
+  .marco:not(.tecnico) .cabecera nav a .icono { width: 20px; height: 20px; color: var(--fv-suave); }
   .marco:not(.tecnico) .cabecera nav a.active { border-radius: 12px; background: var(--color-accion-palido); color: var(--color-accion-oscuro); font-weight: 600; }
   .marco:not(.tecnico) .cabecera nav a.active .icono { color: var(--color-accion-oscuro); }
   /* Encargo 1 de la estructura: el título del apartado es un botón que lo pliega y lo despliega. */
@@ -404,7 +409,7 @@ label.boton { display: inline-flex; align-items: center; gap: 0.4rem; }
   }
   /* 23/12 (administración, como en su otra app): icono del apartado, nombre y flecha a la derecha: ‹ abierto, ⌄ plegado. */
   .marco:not(.tecnico) .cabecera nav button.menu-grupo { justify-content: flex-start; gap: 0.6rem; }
-  .marco:not(.tecnico) .cabecera nav button.menu-grupo .icono { width: 18px; height: 18px; flex: none; color: #5f6066; }
+  .marco:not(.tecnico) .cabecera nav button.menu-grupo .icono { width: 18px; height: 18px; flex: none; color: var(--fv-suave); }
   .marco:not(.tecnico) .cabecera nav button.menu-grupo .menu-grupo-texto { flex: 1; min-width: 0; }
   .marco:not(.tecnico) .cabecera nav button.menu-grupo .menu-grupo-flecha { width: 16px; height: 16px; transition: transform 0.15s; }
   .marco:not(.tecnico) .cabecera nav button.menu-grupo[aria-expanded='true'] .menu-grupo-flecha { transform: rotate(90deg); }
@@ -412,26 +417,27 @@ label.boton { display: inline-flex; align-items: center; gap: 0.4rem; }
   .marco:not(.tecnico) .cabecera nav button.menu-grupo:focus-visible { outline: 2px solid var(--color-accion); outline-offset: 2px; }
   /* 23/12 16:38 (administración): en gris solo los títulos de apartado (Planificar, Seguir, Facturar, Configurar);
      lo que hay dentro, sobre blanco. */
-  .marco:not(.tecnico) .cabecera nav button.menu-grupo { min-height: 40px; margin-bottom: 2px; background: #f1f3f4; }
-  .marco:not(.tecnico) .cabecera nav button.menu-grupo:hover { background: #e3e5e8; }
+  .marco:not(.tecnico) .cabecera nav button.menu-grupo { min-height: 44px; margin-bottom: 2px; background: var(--fv-gris-fondo); }
+  .marco:not(.tecnico) .cabecera nav button.menu-grupo:hover { background: var(--fv-barra); }
   .marco:not(.tecnico) .cabecera nav .menu-tarjeta { background: var(--color-superficie); }
-  .marco:not(.tecnico) .cabecera nav .menu-tarjeta a:hover:not(.active) { background: #f1f3f4; }
+  .marco:not(.tecnico) .cabecera nav .menu-tarjeta a:hover:not(.active) { background: var(--fv-gris-fondo); }
   /* 21/12: con la misma fuerza que la regla de la tarjeta (display: flex), que si no la pisaba y el apartado no se plegaba. */
   .marco:not(.tecnico) .cabecera nav .menu-tarjeta[hidden], .cabecera nav .menu-tarjeta[hidden] { display: none; }
 
   /* 23/12 (administración): las 3 rayas arriba a la izquierda contraen el menú a una columna de iconos. */
   .cabecera-arriba { display: flex; align-items: center; gap: 0.5rem; min-width: 0; }
-  .cabecera-arriba .marca { flex-direction: column; align-items: flex-start; gap: 2px; min-width: 0; padding: 0; }
-  .cabecera-arriba .marca img { height: 28px; }
+  /* Logo y «SAT-KO» debajo: al lado no cabía entero. */
+  .cabecera-arriba .marca { flex: 1; flex-direction: column; align-items: flex-start; gap: 0.25rem; min-width: 0; padding: 0; }
+  .cabecera-arriba .marca img { height: 28px; max-width: 100%; }
+  .cabecera-arriba .marca-app { font-size: 0.75rem; letter-spacing: 0.08em; line-height: 1.2; white-space: nowrap; }
   .cabecera .menu-hamburguesa, .cabecera .menu-hamburguesa:hover {
-    flex: none; width: 40px; height: 40px; min-height: 0; padding: 0; display: inline-grid; place-items: center;
+    flex: none; width: 44px; height: 44px; min-height: 0; padding: 0; display: inline-grid; place-items: center;
     border: 0; border-radius: 10px; background: transparent; color: var(--color-tinta); cursor: pointer;
   }
   .cabecera .menu-hamburguesa:hover { background: var(--color-fondo); }
   .cabecera .menu-hamburguesa .icono { width: 22px; height: 22px; }
   .cabecera .menu-hamburguesa:focus-visible { outline: 2px solid var(--color-accion); outline-offset: 2px; }
   .marco.menu-contraido { grid-template-columns: 72px minmax(0, 1fr); }
-  .marco.menu-contraido > .contenido { max-width: calc(1280px + 176px); }   /* el ancho que deja libre el menú */
   .marco.menu-contraido > .cabecera { padding: 1rem 0.5rem; align-items: center; gap: var(--esp-3); overflow-x: hidden; }
   .marco.menu-contraido .cabecera-arriba { justify-content: center; }
   .marco.menu-contraido .cabecera-derecha { display: none; }
@@ -441,10 +447,10 @@ label.boton { display: inline-flex; align-items: center; gap: 0.4rem; }
   .menu-contraido-item { display: flex; justify-content: center; width: 100%; }
   .marco.menu-contraido .cabecera nav .menu-contraido-item > a, .marco.menu-contraido .cabecera nav .menu-contraido-item > button {
     width: 44px; height: 44px; min-height: 44px; padding: 0; display: inline-grid; place-items: center;
-    border: 0; border-radius: 12px; background: transparent; color: #5f6066; cursor: pointer;
+    border: 0; border-radius: 12px; background: transparent; color: var(--fv-suave); cursor: pointer;
   }
   .marco.menu-contraido .cabecera nav .menu-contraido-item > a:hover:not(.active),
-  .marco.menu-contraido .cabecera nav .menu-contraido-item > button:hover:not(.active) { background: #f1f3f4; }
+  .marco.menu-contraido .cabecera nav .menu-contraido-item > button:hover:not(.active) { background: var(--fv-gris-fondo); }
   .marco.menu-contraido .cabecera nav .menu-contraido-item > a.active,
   .marco.menu-contraido .cabecera nav .menu-contraido-item > button.active { background: var(--color-accion-palido); color: var(--color-accion-oscuro); }
   .marco.menu-contraido .cabecera nav .menu-contraido-item .icono { width: 20px; height: 20px; color: inherit; }
@@ -482,7 +488,7 @@ label.boton { display: inline-flex; align-items: center; gap: 0.4rem; }
 .aviso-tecnico { margin: 0.25rem 0 0; color: var(--color-aviso, #8a5300); }
 /* PC-J · selector de los 13 tipos (maqueta V1.2 del administrador): tarjetas en dos columnas por grupos. */
 .tipos-trabajo { display: flex; flex-direction: column; gap: var(--esp-3); max-width: 950px; margin-bottom: var(--esp-4); }
-.grupo-tipos h2 { margin: 0 0 0.5rem; font-size: 0.6875rem; font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase; color: #647183; }
+.grupo-tipos h2 { margin: 0 0 0.5rem; font-size: max(0.6875rem, var(--rotulo-minimo)); font-weight: 600; letter-spacing: calc(0.06em * var(--rotulo-espacio)); text-transform: var(--rotulo-mayus); color: #647183; }
 .tarjetas-tipo { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
 .tarjeta-tipo {
   position: relative; display: flex; flex-direction: column; align-items: flex-start; gap: 3px; min-height: 110px; padding: 14px 16px;
@@ -539,8 +545,8 @@ tr.con-urgencia > :first-child { box-shadow: inherit; }
   display: flex; flex-direction: column; align-items: center; gap: var(--esp-3); text-align: center; }
 .tarjeta-jornada.trabajando { border-color: var(--color-ok); box-shadow: inset 0 4px 0 var(--color-ok); }
 .tarjeta-jornada.en_pausa { border-color: #d97706; box-shadow: inset 0 4px 0 #d97706; }
-.etiqueta-jornada { margin: 0; font-size: 0.75rem; letter-spacing: 0.08em; text-transform: uppercase; color: var(--color-suave); font-weight: 600; }
-.reloj-jornada { margin: 0; font-size: 3.5rem; font-weight: 300; line-height: 1; color: var(--color-tinta); font-variant-numeric: tabular-nums; }
+.etiqueta-jornada { margin: 0; font-size: max(0.75rem, var(--rotulo-minimo)); letter-spacing: calc(0.08em * var(--rotulo-espacio)); text-transform: var(--rotulo-mayus); color: var(--color-suave); font-weight: 600; }
+.reloj-jornada { margin: 0; font-size: 3.5rem; font-weight: var(--peso-fino); line-height: 1; color: var(--color-tinta); font-variant-numeric: tabular-nums; }
 .situacion-jornada { margin: 0; color: var(--color-texto); }
 .botones-jornada { display: flex; flex-direction: column; gap: var(--esp-2); width: 100%; max-width: 22rem; }
 .botones-jornada .boton { min-height: 3.25rem; font-size: 1.05rem; }
@@ -619,3 +625,86 @@ tr.con-urgencia > :first-child { box-shadow: inherit; }
 .estado-cobertura.revisada { background: var(--color-ok-fondo); color: var(--color-ok); }
 .panel-piezas .cantidad-pieza { display: inline-flex; align-items: center; gap: var(--esp-2); font-size: 0.85rem; color: var(--color-suave); }
 .panel-piezas .cantidad-pieza input { width: 4rem; min-height: 2.25rem; padding: 0 0.5rem; border: 1px solid var(--color-borde-fuerte); border-radius: 8px; font: inherit; }
+
+/* ---------------------------------------------------------------------------------------------------------------
+   Diseño nuevo en toda la app (23/12/2026). Lo que no se puede decir solo con los valores de tokens.css. Todo cuelga de
+   :where(:root:not(:has(.marco.con-barra))): no suma fuerza (cada pantalla sigue mandando sobre lo suyo) y el móvil del técnico,
+   con su diseño V1.2, se queda fuera.
+   --------------------------------------------------------------------------------------------------------------- */
+/* Títulos: grandes y sin negrita, como en las fichas */
+:where(:root:not(:has(.marco.con-barra))) h1 { font-size: var(--titulo-letra); font-weight: var(--titulo-peso); line-height: 1.2; letter-spacing: -0.02em; }
+:where(:root:not(:has(.marco.con-barra))) .seccion-titulo h1 { font-size: var(--titulo-letra); letter-spacing: -0.02em; overflow-wrap: break-word; }
+:where(:root:not(:has(.marco.con-barra))) .seccion-titulo h2 { font-size: 1.375rem; font-weight: 500; }
+:where(:root:not(:has(.marco.con-barra))) .seccion-etiqueta { font-weight: var(--peso-medio); font-size: 0.875rem; }
+:where(:root:not(:has(.marco.con-barra))) .seccion-etiqueta::first-letter { text-transform: uppercase; }
+
+:where(:root:not(:has(.marco.con-barra))) .version-app { opacity: 1; }
+
+/* Botones */
+:where(:root:not(:has(.marco.con-barra))) :where(button, .boton) { padding: 0.375rem 1.125rem; line-height: 1.25; text-align: center; }
+:where(:root:not(:has(.marco.con-barra))) button:where(:disabled),
+:where(:root:not(:has(.marco.con-barra))) .boton:where(:disabled),
+:where(:root:not(:has(.marco.con-barra))) button.secundario:where(:disabled) { background: var(--fv-apagado); border-color: var(--fv-apagado); color: var(--fv-suave); opacity: 1; }
+:where(:root:not(:has(.marco.con-barra))) .boton.secundario:hover, :where(:root:not(:has(.marco.con-barra))) button.secundario:where(:not(:disabled)):hover { background: var(--fv-elegido); border-color: var(--fv-tinta); }
+:where(:root:not(:has(.marco.con-barra))) .cabecera-derecha button { border-color: var(--fv-linea-fuerte); }
+
+/* Campos y desplegables. Sin fuerza propia: visten también los que no tenían estilo («Ver como», fechas sueltas). */
+:where(:root:not(:has(.marco.con-barra))) :where(input:not([type='checkbox'], [type='radio'], [type='file'], [type='range'], [type='color']), select, textarea) {
+  font: inherit; color: var(--color-tinta); min-height: var(--toque); max-width: 100%; padding: 0 0.75rem;
+  border: 1px solid var(--color-borde-fuerte); border-radius: var(--radio); background: var(--color-superficie);
+}
+:where(:root:not(:has(.marco.con-barra))) :where(textarea) { padding: 0.625rem 0.75rem; }
+:where(:root:not(:has(.marco.con-barra))) .campo:where(:not(.campo-si-no)) :where(input:not([type='checkbox'], [type='radio']), select) { padding: 0 0.75rem; color: var(--color-tinta); }
+:where(:root:not(:has(.marco.con-barra))) :where(input[type='checkbox'], input[type='radio']) { accent-color: var(--fv-azul); }
+:where(:root:not(:has(.marco.con-barra))) ::placeholder { color: var(--fv-suave); opacity: 1; }
+
+/* Grupos de un formulario */
+:where(:root:not(:has(.marco.con-barra))) :where(fieldset) { min-width: 0; border: 1px solid var(--color-borde); border-radius: var(--fv-radio-fila); padding: 0.75rem 1rem 1rem; }
+:where(:root:not(:has(.marco.con-barra))) :where(legend) { padding: 0 0.375rem; font-weight: var(--peso-medio); color: var(--color-tinta); }
+
+/* Tarjetas */
+:where(:root:not(:has(.marco.con-barra))) :where(.bloque, .tarjeta-ko, .tarjeta, .cifra-panel, .bloque-jornada, .tarjeta-jornada, .lista, .lista-datos) { box-shadow: var(--sombra-tarjeta); }
+:where(:root:not(:has(.marco.con-barra))) .tarjeta { border-radius: var(--fv-radio-cabecera); padding: 2rem; }
+
+/* Tablas: cabecera en frase normal y filas claras */
+:where(:root:not(:has(.marco.con-barra))) :where(table:not([class])) { border-collapse: separate; border-spacing: 0; border: 1px solid var(--color-borde); border-radius: var(--radio-tarjeta); box-shadow: var(--sombra-tarjeta); }
+:where(:root:not(:has(.marco.con-barra))) :where(table:not([class]) :is(th, td)) { padding: 0.75rem 1.25rem; text-align: left; }
+:where(:root:not(:has(.marco.con-barra))) :where(table:not([class]) th) { font-size: 0.8125rem; font-weight: var(--peso-medio); color: var(--color-suave); }
+:where(:root:not(:has(.marco.con-barra))) :where(table:not([class]) td) { border-top: 1px solid var(--color-borde); }
+:where(:root:not(:has(.marco.con-barra))) .lista th { font-weight: var(--peso-medio); }
+:where(:root:not(:has(.marco.con-barra))) .lista th:first-child, :where(:root:not(:has(.marco.con-barra))) .lista td:first-child { padding-left: 1.25rem; }
+
+/* Códigos: en Inter, las cifras de ancho fijo separan los guiones («9001 - 01-01»). */
+:where(:root:not(:has(.marco.con-barra))) .mono { font-variant-numeric: normal; }
+@media (min-width: 1024px) { :where(:root:not(:has(.marco.con-barra))) .filtros > label select { max-width: 15rem; } }
+:where(:root:not(:has(.marco.con-barra))) .filtros > label:has(> input[type='checkbox']) { flex-direction: row; align-items: center; gap: 0.5rem; min-height: var(--toque); }
+
+/* Píldoras e insignias */
+:where(:root:not(:has(.marco.con-barra))) :where(.insignia, .estado, .prioridad, .reclama, .marca-urgencia, .chip-cola) { line-height: 1.4; letter-spacing: 0; }
+:where(:root:not(:has(.marco.con-barra))) .insignia, :where(:root:not(:has(.marco.con-barra))) .estado,
+:where(:root:not(:has(.marco.con-barra))) .prioridad, :where(:root:not(:has(.marco.con-barra))) .reclama { font-size: 0.8125rem; font-weight: var(--peso-titulo); padding: 0.15rem 0.7rem; }
+
+/* Pestañas: píldora con la elegida en blanco. `.pestanas` y `.pestanas-ruta`: enlaces; `.pestanas-movimientos`: enlaces con forma de botón. */
+:where(:root:not(:has(.marco.con-barra))) :is(.pestanas, .pestanas-ruta, .pestanas-movimientos) { display: flex; flex-wrap: wrap; gap: 0.25rem; width: fit-content; max-width: 100%; padding: 0.25rem; border: 0; background: var(--fv-elegido); border-radius: 26px; }
+:where(:root:not(:has(.marco.con-barra))) :is(.pestanas, .pestanas-ruta, .pestanas-movimientos) :is(a, button) {
+  display: inline-flex; align-items: center; min-height: var(--toque); padding: 0 1.125rem; border: 0; border-radius: 999px;
+  background: transparent; color: var(--fv-texto); font-weight: var(--peso-medio); text-decoration: none;
+}
+:where(:root:not(:has(.marco.con-barra))) :is(.pestanas, .pestanas-ruta, .pestanas-movimientos) :is(a, button):hover { background: var(--fv-barra); }
+:where(:root:not(:has(.marco.con-barra))) .pestanas-ruta a.activa,
+:where(:root:not(:has(.marco.con-barra))) .pestanas :is([aria-current='page'], [aria-selected='true'], [aria-pressed='true']),
+:where(:root:not(:has(.marco.con-barra))) .pestanas-movimientos a.boton:not(.secundario) { background: #fff; color: var(--fv-tinta); font-weight: var(--peso-titulo); box-shadow: 0 1px 3px rgb(10 20 64 / 0.16); }
+
+/* Avisos y errores */
+:where(:root:not(:has(.marco.con-barra))) .aviso-linea, :where(:root:not(:has(.marco.con-barra))) p.error, :where(:root:not(:has(.marco.con-barra))) div.error { border-radius: var(--fv-radio-fila); padding: 0.75rem 1rem; }
+
+/* Diálogos, confirmaciones y avisos flotantes */
+:where(:root:not(:has(.marco.con-barra))) .confirmar-salir, :where(:root:not(:has(.marco.con-barra))) .aviso { border-color: var(--fv-linea); box-shadow: var(--fv-sombra-alta); }
+
+/* La oficina en el móvil o en una ventana estrecha: título más pequeño y los botones, debajo. */
+@media (max-width: 800px) {
+  :root:not(:has(.marco.con-barra)) { --titulo-letra: 1.75rem; }
+  :where(:root:not(:has(.marco.con-barra))) .titulo-con-accion { flex-wrap: wrap; gap: 0.75rem; margin-bottom: 0.75rem; }
+  :where(:root:not(:has(.marco.con-barra))) .titulo-con-accion > .seccion-titulo:first-child { flex: 1 1 100%; margin-bottom: 0; }
+  :where(:root:not(:has(.marco.con-barra))) .cabecera nav a { white-space: nowrap; }
+}

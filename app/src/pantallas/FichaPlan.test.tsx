@@ -15,6 +15,11 @@ function montar(opciones: Parameters<typeof clienteFalso>[0] = {}, ruta = '/plan
   return f
 }
 
+/** La línea de un trabajo en «Trabajos», por su código. */
+const linea = (codigo: string) => screen.findByRole('listitem', { name: `Trabajo ${codigo}` })
+/** Lo que toca hacer con un trabajo abierto, en la cabecera. */
+const ahora = (codigo: string) => screen.findByRole('group', { name: `Siguiente paso de ${codigo}` })
+
 describe('Ficha del plan', () => {
   it.each(['administracion', 'oficina', 'tecnico'] as const)('acciones de historial para %s', async (rol) => {
     montar({ perfil: { nombre: 'Persona ficticia', rol, activo: true } })
@@ -38,11 +43,11 @@ describe('Ficha del plan', () => {
   it('Tipo de SAT (#325): su nombre comercial, «Sin definir» si no tiene y nada si la base aún no lo tiene', async () => {
     const t = tablasFicha(); (t.planes[0] as Record<string, unknown>).modalidad_sat = 'RUTA_TALLER'
     montar({ tablas: t })
-    expect(await screen.findByText('Tipo de SAT: SAT Ruta Taller')).toBeInTheDocument()
+    expect((await screen.findByText('Tipo de SAT')).nextElementSibling).toHaveTextContent('SAT Ruta Taller')
     cleanup()
     const t2 = tablasFicha(); (t2.planes[0] as Record<string, unknown>).modalidad_sat = null
     montar({ tablas: t2 })
-    expect(await screen.findByText('Tipo de SAT: Sin definir')).toBeInTheDocument()
+    expect((await screen.findByText('Tipo de SAT')).nextElementSibling).toHaveTextContent('Sin definir')
     cleanup()
     montar()
     await screen.findByText('AL DÍA · vence 01/03/2027')
@@ -53,48 +58,51 @@ describe('Ficha del plan', () => {
     montar()
     expect(await screen.findByText('AL DÍA · vence 01/03/2027')).toBeInTheDocument()
     expect(screen.getByText('2 equipos en taller, pendientes de entrega')).toBeInTheDocument()
-    expect(screen.getByRole('heading', { name: /9001-01-01 · Cliente ficticio 9001/ })).toBeInTheDocument()
+    expect(screen.getByRole('heading', { level: 1, name: '9001-01-01' })).toBeInTheDocument()
+    expect(screen.getByText('Cliente ficticio 9001')).toBeInTheDocument()
   })
 
   it('administración registra el trabajo de campo desde la ficha (solo en los trabajos abiertos); la oficina no', async () => {
     montar()
-    const abierto = (await screen.findByText('11', { selector: '.valor' })).closest('tr') as HTMLElement
-    expect(within(abierto).getByRole('link', { name: 'Recogida' })).toHaveAttribute('href', '/trabajos/11/recogida')
+    const abierto = await linea('T-00011')
+    expect(within(abierto).getByRole('link', { name: /T-00011/ })).toHaveAttribute('href', '/trabajos/11')
+    expect(within(abierto).getByRole('link', { name: 'Recogida e identificación' })).toHaveAttribute('href', '/trabajos/11/recogida')
     expect(within(abierto).getByRole('link', { name: 'Taller' })).toHaveAttribute('href', '/taller')
     expect(within(abierto).getByRole('link', { name: 'Entrega y resultado' })).toHaveAttribute('href', '/trabajos/11/entrega')
-    const cerrado = screen.getByText('3', { selector: '.valor.mono' }).closest('tr') as HTMLElement
-    expect(within(cerrado).queryByRole('link')).toBeNull()
+    // Cerrado: solo el enlace a su ficha.
+    expect(within(await linea('T-00003')).getAllByRole('link')).toHaveLength(1)
     cleanup()
     montar({ perfil: { nombre: 'Persona ficticia', rol: 'oficina', activo: true },
       rpc: async () => ({ data: true, error: null, status: 200 }) })
-    await screen.findByRole('link', { name: 'Dar entrada en el taller…' })
+    const abiertoOficina = await linea('T-00011')
+    // #238: la oficina sí recibe e identifica equipos (solo en trabajos abiertos).
+    expect(await within(abiertoOficina).findByRole('link', { name: 'Recogida e identificación' })).toHaveAttribute('href', '/trabajos/11/recogida')
     expect(screen.queryByRole('link', { name: 'Entrega y resultado' })).toBeNull()
-    // #238: la oficina sí recibe equipos en el taller (solo en trabajos abiertos).
-    const abiertoOficina = screen.getByText('11', { selector: '.valor' }).closest('tr') as HTMLElement
-    expect(within(abiertoOficina).getByRole('link', { name: 'Dar entrada en el taller…' })).toHaveAttribute('href', '/trabajos/11/recogida')
-    expect(within(screen.getByText('3', { selector: '.valor.mono' }).closest('tr') as HTMLElement).queryByRole('link')).toBeNull()
+    // 23/12: con los equipos ya terminados en el taller no se ofrece darles entrada.
+    expect(screen.queryByRole('link', { name: /Dar entrada/ })).toBeNull()
+    expect(within(await linea('T-00003')).getAllByRole('link')).toHaveLength(1)
   })
 
   it('antes de la migración la oficina no tiene enlace de recepción', async () => {
     montar({ perfil: { nombre: 'Persona ficticia', rol: 'oficina', activo: true },
       rpc: async () => ({ data: null, error: { code: 'PGRST202' }, status: 404 }) })
-    await screen.findByText('11', { selector: '.valor' })
-    expect(screen.queryByRole('link', { name: 'Dar entrada en el taller…' })).toBeNull()
+    expect(within(await linea('T-00011')).queryByRole('link', { name: 'Recogida e identificación' })).toBeNull()
   })
 
   it('historial de servicios (con anulados marcados) y de eventos del plan y sus trabajos', async () => {
     montar()
     await screen.findByText('AL DÍA · vence 01/03/2027')
-    const servicios = screen.getByRole('heading', { name: 'Historial de servicios' }).nextElementSibling as HTMLElement
+    const servicios = screen.getByRole('list', { name: 'Servicios del plan' })
     expect(within(servicios).getAllByRole('listitem')).toHaveLength(2)
     expect(within(servicios).getByText('Anulado')).toBeInTheDocument()
-    const eventos = screen.getByRole('heading', { name: 'Eventos' }).nextElementSibling as HTMLElement
+    const eventos = screen.getByRole('region', { name: 'Cronología' })
     const textos = within(eventos).getAllByRole('listitem').map((li) => li.textContent)
     // Los de otro plan no salen, aunque su registro_id coincida con un trabajo de este plan.
     expect(textos).toHaveLength(4)
     expect(textos[0]).toMatch(/Rectificación/)                    // más reciente primero
-    expect(textos[1]).toMatch(/Equipo terminado · móvil/)
-    expect(textos[3]).toMatch(/01\/03\/2026.*Entrega · móvil/)
+    expect(textos[1]).toMatch(/Equipo terminado\s*móvil/)
+    expect(textos[3]).toMatch(/Entrega\s*móvil/)
+    expect(within(eventos).getAllByRole('heading', { level: 3 }).at(-1)).toHaveTextContent('Domingo, 1 de marzo de 2026')
   })
 
   it('aviso de conflicto con las dos actuaciones; decidir exige explicación y llama a fn_conflicto_resolver', async () => {
@@ -191,32 +199,73 @@ describe('Ficha del plan', () => {
     expect(await screen.findByRole('heading', { name: 'Solo para la oficina' })).toBeInTheDocument()
   })
 
+  describe('qué toca ahora, según dónde están los equipos (23/12: la misma lógica que la lista de Trabajos)', () => {
+    const con = (situacion: string, paradas: Record<string, unknown>[] = []) => {
+      const t = tablasFicha()
+      t.trabajo_equipos = [{ id: 21, trabajo_id: 11, equipo_id: null, cantidad: 2, situacion, anulado: false }]
+      t.v_trabajos_progreso = t.v_trabajos_progreso.map((x) => ({ ...x, terminados: 0, pendientes: 2, pendientes_entrega: 0, se_puede_cerrar: false, motivo_no_cerrable: 'Falta registrar el resultado REALIZADO' }))
+      t.trabajos = t.trabajos.map((x) => ({ ...x, abierto_en: '2026-12-18T10:00:00Z' }))
+      return { ...t, paradas } as unknown as Record<string, unknown[]>
+    }
+    const parada = { id: 1, plan_id: '9001-01-01', trabajo_id: null, accion: 'RECOGIDA', confirmacion: 'PENDIENTE', salidas: { id: 5, fecha: '2027-01-08', estado: 'PREPARADA' } }
+
+    it.each(['oficina', 'administracion'] as const)('%s: nadie los ha recogido, no se ofrece darles entrada; se programa la recogida', async (rol) => {
+      montar({ tablas: con('EN_CLIENTE'), perfil: { nombre: 'Persona ficticia', rol, activo: true }, rpc: async () => ({ data: true, error: null, status: 200 }) })
+      const g = await ahora('T-00011')
+      expect(await within(g).findByRole('link', { name: 'Programar recogida' })).toHaveAttribute('href', '/salidas/nueva?planes=9001-01-01')
+      expect(within(g).getByRole('link', { name: 'Han llegado al taller' })).toHaveAttribute('href', '/trabajos/11/recogida')
+      expect(screen.queryByRole('link', { name: /Dar entrada/ })).toBeNull()
+    })
+    it('con la recogida ya en una salida, lleva a esa salida', async () => {
+      montar({ tablas: con('EN_CLIENTE', [parada]) })
+      expect(await within(await ahora('T-00011')).findByRole('link', { name: 'Ver la salida del 08/01' })).toHaveAttribute('href', '/salidas/5')
+    })
+    it('recogidos y de camino: ahí sí, dar entrada al taller', async () => {
+      montar({ tablas: con('RECOGIDO') })
+      expect(within(await ahora('T-00011')).getByRole('link', { name: 'Dar entrada al taller (2)' })).toHaveAttribute('href', '/trabajos/11/recogida')
+      expect(screen.queryByRole('link', { name: 'Programar recogida' })).toBeNull()
+    })
+    it('sin la fecha de apertura no se sabe si la recogida es suya: se dice y no se ofrece programar otra', async () => {
+      const t = con('EN_CLIENTE', [parada])
+      t.trabajos = (t.trabajos as Record<string, unknown>[]).map((x) => ({ ...x, abierto_en: null }))
+      montar({ tablas: t })
+      expect(await screen.findByText(/No se han podido leer las salidas/)).toBeInTheDocument()
+      expect(screen.queryByRole('link', { name: 'Programar recogida' })).toBeNull()
+    })
+    it('sin trabajos abiertos, la acción principal es abrir uno nuevo de este plan', async () => {
+      const t = tablasFicha()
+      t.v_trabajos_progreso = t.v_trabajos_progreso.filter((x) => x.estado !== 'ABIERTO')
+      montar({ tablas: t })
+      const nuevo = await screen.findByRole('link', { name: 'Nuevo trabajo' })
+      expect(nuevo).toHaveAttribute('href', '/trabajos/nuevo?plan=9001-01-01')
+      expect(nuevo).not.toHaveClass('secundario')
+    })
+  })
+
   describe('cerrar el trabajo (#151)', () => {
     const conCierre = (sePuede: boolean | undefined, motivo: string | null = null) => {
       const t = tablasFicha()
       if (sePuede !== undefined) t.v_trabajos_progreso = t.v_trabajos_progreso.map((x) => ({ ...x, se_puede_cerrar: x.estado === 'ABIERTO' ? sePuede : null, motivo_no_cerrable: x.estado === 'ABIERTO' ? motivo : null }))
       return t
     }
-    const fila = async (id: string) => (await screen.findByText(id, { selector: '.valor' })).closest('tr') as HTMLElement
-
     it('sin el dato de la base de datos (migración sin aplicar) no se ofrece cerrar', async () => {
       montar({ tablas: conCierre(undefined) })
-      expect(within(await fila('11')).queryByRole('button', { name: 'Cerrar trabajo' })).toBeNull()
+      expect(within(await ahora('T-00011')).queryByRole('button', { name: 'Cerrar trabajo' })).toBeNull()
     })
 
-    it('si no se puede, el botón sale deshabilitado con el motivo que da la base de datos', async () => {
+    it('si no se puede, no hay botón apagado: se dice qué falta, con el motivo que da la base de datos', async () => {
       montar({ tablas: conCierre(false, 'Quedan 2 equipos por entregar') })
-      const f11 = await fila('11')
-      expect(within(f11).getByRole('button', { name: 'Cerrar trabajo' })).toBeDisabled()
-      expect(f11).toHaveTextContent('Quedan 2 equipos por entregar')
-      expect(within(await fila('3')).queryByRole('button', { name: 'Cerrar trabajo' })).toBeNull()   // ya cerrado
+      const t11 = await ahora('T-00011')
+      expect(within(t11).queryByRole('button', { name: 'Cerrar trabajo' })).toBeNull()
+      expect(t11).toHaveTextContent('Para cerrar el trabajo · Quedan 2 equipos por entregar')
+      expect(screen.queryByRole('group', { name: 'Siguiente paso de T-00003' })).toBeNull()   // ya cerrado
     })
 
     it('oficina confirma y cierra: fn_trabajo_cerrar con clave, trabajo y nota; un reintento lleva la misma clave', async () => {
       const respuestas = [{ data: null, error: { message: 'Failed to fetch' }, status: 0 }, { data: 11, error: null, status: 200 }]
       const f = montar({ tablas: conCierre(true), perfil: { nombre: 'Persona ficticia', rol: 'oficina', activo: true },
         rpc: async (fn) => fn === 'fn_trabajo_cerrar' ? respuestas.shift()! : { data: null, error: { code: 'PGRST202' }, status: 404 } })
-      await userEvent.click(within(await fila('11')).getByRole('button', { name: 'Cerrar trabajo' }))
+      await userEvent.click(within(await ahora('T-00011')).getByRole('button', { name: 'Cerrar trabajo' }))
       const form = screen.getByRole('form', { name: 'Cerrar el trabajo 11' })
       await userEvent.type(within(form).getByLabelText(/Nota/), 'Todo entregado')
       await userEvent.click(within(form).getByRole('button', { name: 'Confirmar cierre' }))
@@ -227,7 +276,7 @@ describe('Ficha del plan', () => {
       expect(llamadas[0]).toMatchObject({ p_trabajo_id: 11, p_notas: 'Todo entregado' })
       expect(llamadas[1].p_clave).toBe(llamadas[0].p_clave)
       // Tras cerrar se recarga la ficha.
-      expect(await screen.findByText('11', { selector: '.valor' })).toBeInTheDocument()
+      expect(await linea('T-00011')).toBeInTheDocument()
     })
   })
 
@@ -269,7 +318,7 @@ describe('Ficha del plan · intercambio y sustitución (#177)', () => {
           datos: { trabajo_id: 11, plan_id: '9001-01-01', equipo_averiado_id: 901, equipo_dejado_id: 903, renueva_plan: false },
           ocurrido_en: '2026-12-05T10:00:00Z', registrado_en: '2026-12-05T10:00:00Z' },
       ] } })
-    await screen.findByRole('heading', { name: 'Eventos' })
+    await screen.findByRole('heading', { name: 'Cronología' })
     expect(screen.getByText(/Intercambio de equipo en la visita/)).toBeInTheDocument()
     expect(screen.getByText('Entra Generador ficticio B · nº FIC-0002 · sale Generador ficticio A · nº FIC-0001 (al almacén) · el mantenimiento cuenta el 05/12/2026 · por Técnico ficticio'))
       .toBeInTheDocument()

@@ -2,7 +2,7 @@
 // el último precio como propuesta, editable) y lista de ficheros generados (descargar, marcar
 // importado, retirar o confirmar la revisión si un trabajo cambió después). Solo funciones de la base
 // de datos; sus mensajes de error se muestran tal cual.
-import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react'
+import { useCallback, useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react'
 import { Link, useNavigate, useSearchParams } from 'react-router-dom'
 import type { SupabaseClient } from '@supabase/supabase-js'
 import type { Perfil } from '../lib/sesion'
@@ -483,7 +483,7 @@ function FicheroItem({ f, cliente, perfil, alCambiar, afectado }: {
 }
 
 /** Barra de Vencimientos: con los planes elegidos, preparar una salida o sus pedidos. */
-export function BotonPrepararPedidos({ planes, alLimpiar }: { planes: string[]; alLimpiar: () => void }) {
+export function BotonPrepararPedidos({ planes, alLimpiar, otras }: { planes: string[]; alLimpiar: () => void; otras?: ReactNode }) {
   const navegar = useNavigate()
   if (planes.length === 0) return null
   return (
@@ -495,6 +495,7 @@ export function BotonPrepararPedidos({ planes, alLimpiar }: { planes: string[]; 
       <button onClick={() => navegar(`/pedidos/preparar?planes=${encodeURIComponent(planes.join(','))}`)}>
         Preparar pedidos ({planes.length})
       </button>
+      {otras}
       <button className="secundario" onClick={alLimpiar}>Quitar la selección</button>
     </div>
   )

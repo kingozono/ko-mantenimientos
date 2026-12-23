@@ -7,7 +7,7 @@
 .seg-cabeza { display: flex; justify-content: space-between; gap: var(--esp-3); align-items: flex-start; }
 .seg-cabeza h2 { margin: 0; font-size: 1.125rem; }
 .seg-progreso-texto { display: flex; flex-direction: column; align-items: flex-end; }
-.seg-cifra { font-size: 2.5rem; font-weight: 300; line-height: 1; font-variant-numeric: tabular-nums; }
+.seg-cifra { font-size: 2.5rem; font-weight: var(--peso-fino); line-height: 1; font-variant-numeric: tabular-nums; }
 .seg-cifra small { font-size: 1.25rem; color: var(--color-suave); }
 .seg-barra { height: 8px; border-radius: 999px; background: var(--color-neutro-fondo); overflow: hidden; }
 .seg-barra span { display: block; height: 100%; background: var(--color-accion); border-radius: 999px; }
@@ -59,9 +59,7 @@
 .seg-paso.hecha .seg-num { background: var(--color-ok); color: #fff; }
 .seg-paso.seg-aplazada .seg-num { border-style: dashed; color: var(--color-aviso); }
 .seg-paso .insignia { align-self: flex-start; }
-.pestanas-ruta { display: flex; gap: var(--esp-4); border-bottom: 1px solid var(--color-borde); margin-bottom: var(--esp-4); }
-.pestanas-ruta a { padding: 0.75rem 0.25rem; text-decoration: none; color: var(--color-texto); font-weight: 600; border-bottom: 3px solid transparent; }
-.pestanas-ruta a.activa { color: var(--color-accion-oscuro); border-bottom-color: var(--color-accion); }
+.pestanas-ruta { margin-bottom: var(--esp-4); }
 .rutas-hoy-lista { list-style: none; margin: 0; padding: 0; display: grid; gap: 0.5rem; }
 .rutas-hoy-lista li { display: flex; justify-content: space-between; gap: var(--esp-3); }
 /* Panel › «Entregas previstas»: solo las entregas de hoy (propuesta del 22/12). */

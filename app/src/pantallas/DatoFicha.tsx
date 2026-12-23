@@ -4,10 +4,10 @@ import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } fro
 import { Link, Navigate, useLocation, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import type { SupabaseClient } from '@supabase/supabase-js'
 import type { Perfil } from '../lib/sesion'
-import { TituloSeccion } from '../componentes/ui/Seccion'
 import { claseConfirmaPeligro } from '../componentes/ui/BotonPeligro'
 import { Insignia } from '../componentes/ui/Piezas'
-import { CampoDato } from '../componentes/CampoDato'
+import { CamposAgrupados, LecturaAgrupada } from '../componentes/datos/CamposAgrupados'
+import { CabeceraFicha, FichaV2 } from '../componentes/ficha/PiezasFicha'
 import { NotasCentroBloque } from '../componentes/NotasCentro'
 import { PlanosCentro } from '../componentes/PlanosCentro'
 import { TrabajosDelPlan } from '../componentes/TrabajosDelPlan'
@@ -17,7 +17,7 @@ import { PlanesCentro } from '../componentes/PlanesCentro'
 import {
   CAMPOS_CORRECCION, DEF, ETIQUETA_CORRECCION, camposDe, crear, datosAlta, inicioAlta,
   anidado, esTabla, leerHijos, leerHistorial, leerPropuestas, textoBaja, leerRegistro, listar, mostrar, proponer,
-  type Campo, type CampoCorreccion, type EntradaHistorial, type Fila, type Tabla,
+  type CampoCorreccion, type EntradaHistorial, type Fila, type Tabla,
   siguienteNumeroCentro,
 } from '../lib/datosMaestros'
 import { ClaveGuardado, GuardadoPendiente, esRechazoDefinitivo, textoError } from '../lib/escritura'
@@ -29,7 +29,7 @@ const fechaHora = (iso: string) => new Date(iso).toLocaleString('es-ES', { day: 
 
 export function DatoFicha({ cliente, perfil }: { cliente: SupabaseClient; perfil: Perfil }) {
   const { tabla, registro } = useParams()
-  if (!esTabla(tabla) || !registro) return <section><h1>Dato no válido</h1><p><Link to="/datos">Volver a los datos</Link></p></section>
+  if (!esTabla(tabla) || !registro) return <FichaV2><h1>Dato no válido</h1><p><Link to="/datos">Volver a los datos</Link></p></FichaV2>
   // 23/12/2026: los equipos tienen una sola ficha, la de Seguir → Equipos (la ruta ya redirige; esto es por si se monta aquí).
   if (tabla === 'equipos') return <Navigate to={`/equipos/${encodeURIComponent(registro)}`} replace />
   // Una ficha por usuario y registro: al cambiar de registro (o de cuenta) no quedan borradores.
@@ -90,8 +90,8 @@ function Ficha({ cliente, perfil, tabla, registro }: { cliente: SupabaseClient; 
     [cliente, tabla, registro])
 
   if (carga.tipo === 'cargando') return <p className="suave">Cargando…</p>
-  if (carga.tipo === 'no_existe') return <section><h1>No existe</h1><p><Link to={`/datos?tabla=${tabla}`}>Volver a {def.etiqueta.toLowerCase()}</Link></p></section>
-  if (carga.tipo === 'error') return <section><h1>{def.etiqueta}</h1><p className="error" role="alert">No se ha podido leer: {carga.mensaje}</p></section>
+  if (carga.tipo === 'no_existe') return <FichaV2><h1>No existe</h1><p><Link to={`/datos?tabla=${tabla}`}>Volver a {def.etiqueta.toLowerCase()}</Link></p></FichaV2>
+  if (carga.tipo === 'error') return <FichaV2><h1>{def.etiqueta}</h1><p className="error" role="alert">No se ha podido leer: {carga.mensaje}</p></FichaV2>
   const original = carga.fila
 
   const hijo = (t: Tabla) => hijos.find((h) => h.tabla === t)?.filas ?? []
@@ -104,58 +104,47 @@ function Ficha({ cliente, perfil, tabla, registro }: { cliente: SupabaseClient; 
         ? `Al guardar, los planes de ${activos('centros') === 1 ? 'su centro activo dejan' : `sus ${activos('centros')} centros activos dejan`} de salir en Vencimientos (no cambian: vuelven si reactivas el cliente).`
         : tabla === 'planes' ? 'Al guardar, el plan deja de salir en Vencimientos.' : null
     : null
+  const baja = textoBaja(tabla, original)
+  // 23/12: si lo que se va a guardar es una baja (se ha quitado «Activo»), el grupo «Estado» y el botón de guardar van en rojo.
+  const daDeBaja = original.activo !== false && textos.activo === 'no'
+  const nombreCliente = tabla === 'centros' ? anidado(original, 'clientes', 'nombre') : null
+  const enlaceCliente = tabla === 'centros' && original.cliente_id != null ? `/datos/clientes/${encodeURIComponent(String(original.cliente_id))}` : null
+  const textoCliente = [anidado(original, 'clientes', 'codigo_erp'), nombreCliente].filter(Boolean).join(' ')
+  const activo = def.campos.find((c) => c.nombre === 'activo')?.etiqueta ?? 'Activo'
   return (
-    <section className="datos ficha-dato">
-      <p className="suave pequeno migas-dato">
-        <Link to={`/datos?tabla=${tabla}`}>← {def.etiqueta}</Link>
-        {/* PC-Q (13:15): desde la ficha del centro, volver a la de su cliente. */}
-        {tabla === 'centros' && original.cliente_id != null && (
-          <>{' · '}<Link to={`/datos/clientes/${encodeURIComponent(String(original.cliente_id))}`}>← Cliente</Link>
-            {anidado(original, 'clientes', 'nombre') ? <span> {String(anidado(original, 'clientes', 'codigo_erp') ?? '')} {String(anidado(original, 'clientes', 'nombre'))}</span> : null}</>
-        )}
-      </p>
-      <TituloSeccion etiqueta={def.singular} titulo={def.titulo(original) || registro} sub={def.detalle(original) || undefined} />
-      {textoBaja(tabla, original) && <p><Insignia tono="neutra">{textoBaja(tabla, original)}</Insignia></p>}
+    <section className="datos ficha-dato fv">
+      <CabeceraFicha etiqueta={def.singular.charAt(0).toUpperCase() + def.singular.slice(1)} titulo={def.titulo(original) || registro}
+        volver={<span className="fd-migas">
+          <Link to={`/datos?tabla=${tabla}`}>← {def.etiqueta}</Link>
+          {/* PC-Q (13:15): desde la ficha del centro, volver a la de su cliente. */}
+          {enlaceCliente && <Link to={enlaceCliente}>← Cliente</Link>}
+        </span>}
+        insignias={baja ? <Insignia tono="aviso">{baja}</Insignia> : <Insignia tono="ok">{activo}</Insignia>}
+        principal={!nombreCliente ? undefined : enlaceCliente ? <Link className="enlace-ficha" to={enlaceCliente}>{textoCliente}</Link> : textoCliente}
+        secundaria={(tabla === 'centros' ? String(original.poblacion ?? '') : def.detalle(original)) || undefined} />
       {aviso && <p className="aviso-linea" role="status">{aviso}</p>}
       {error && <p className="error" role="alert">{error}</p>}
 
+      {/* Centros y planes tienen con qué llenar una segunda columna; los demás, todo seguido. */}
+      <div className={tabla === 'centros' || tabla === 'planes' ? 'fd-columnas' : 'fd-columnas una'}>
+      <div className="fv-columna">
       <div className="bloque">
         <h2>Datos</h2>
         {admin ? (
-          <form onSubmit={(ev) => void guardar(ev)} aria-label={`Editar ${def.singular}`} className={tabla === 'planes' ? 'form-dato form-plan' : 'form-dato'}>
+          <form onSubmit={(ev) => void guardar(ev)} aria-label={`Editar ${def.singular}`} className="form-dato form-plan">
             {campos.some((c) => c.obligatorio) && <p className="suave pequeno nota-obligatorio"><span className="obligatorio" aria-hidden="true">*</span> Obligatorio</p>}
-            {tabla === 'planes' ? (
-              // #340: la ficha del plan, en grupos con orden lógico (mismo orden de tabulación que se ve).
-              gruposPlan(campos).map((g) => (
-                <fieldset key={g.clase} className={`grupo-plan ${g.clase}`}>
-                  <legend>{g.titulo}</legend>
-                  {g.campos.map((c) => (
-                    <CampoDato key={c.nombre} campo={c} valor={textos[c.nombre] ?? ''} desactivado={ocupado} filas={c.tipo === 'largo' ? 4 : undefined}
-                      cambiar={(v) => setTextos((t) => ({ ...t, [c.nombre]: v }))} />
-                  ))}
-                  {g.clase === 'grupo-estado' && <p className="suave pequeno nota-baja">Dar de baja: quita «Activo». Nada se borra.</p>}
-                </fieldset>
-              ))
-            ) : camposVista.map((c) => (
-              <CampoDato key={c.nombre} campo={c} valor={textos[c.nombre] ?? ''} desactivado={ocupado}
-                cambiar={(v) => setTextos((t) => ({ ...t, [c.nombre]: v }))} />
-            ))}
+            <CamposAgrupados tabla={tabla} campos={camposVista} textos={textos} desactivado={ocupado} bajaPendiente={daDeBaja}
+              cambiar={(n, v) => setTextos((t) => ({ ...t, [n]: v }))} notaBaja={`Dar de baja: quita «${activo}». Nada se borra.`} />
             {bajaNueva && <p className="aviso-linea" role="status">{bajaNueva}</p>}
             <div className="botones">
-              {/* 23/12: si lo que se guarda es una baja (se ha quitado «Activo»), el botón va en rojo. */}
-              <button type="submit" className={original.activo !== false && textos.activo === 'no' ? claseConfirmaPeligro : undefined}
+              <button type="submit" className={daDeBaja ? claseConfirmaPeligro : undefined}
                 disabled={ocupado}>{ocupado ? 'Guardando…' : 'Guardar cambios'}</button>
               <button type="button" className="secundario" disabled={ocupado}
                 onClick={edicion.deshacer}>Deshacer</button>
             </div>
-            {tabla !== 'planes' && <p className="suave pequeno">Dar de baja: quita «{campos.find((c) => c.nombre === 'activo')?.etiqueta ?? 'Activo'}». Nada se borra.</p>}
           </form>
         ) : (
-          <dl className="datos-lectura">
-            {DEF[tabla].campos.filter((c) => c.tipo !== 'referencia').map((c) => (
-              <div key={c.nombre}><dt>{c.etiqueta}</dt><dd>{mostrar(c, original[c.nombre])}</dd></div>
-            ))}
-          </dl>
+          <LecturaAgrupada tabla={tabla} campos={DEF[tabla].campos.filter((c) => c.tipo !== 'referencia')} fila={original} />
         )}
       </div>
 
@@ -167,29 +156,34 @@ function Ficha({ cliente, perfil, tabla, registro }: { cliente: SupabaseClient; 
           {/* 22/12 (administración): cada plan con Tipo de SAT, vencimiento, equipos y otros datos útiles. */}
           <PlanesCentro cliente={cliente} filas={hijo('planes')}
             alta={admin ? `/datos/planes/nuevo?centro_id=${encodeURIComponent(registro)}` : null} />
-          <Hijos titulo="Equipos" tabla="equipos" filas={hijo('equipos')}
-            alta={admin ? `/datos/equipos/nuevo?centro_id=${encodeURIComponent(registro)}` : null} />
           <NotasCentroBloque cliente={cliente} perfil={perfil} centroId={Number(registro)} fila={original} alGuardar={() => void leer()} />
-          <PlanosCentro cliente={cliente} perfil={perfil} centroId={Number(registro)} />
-          <ProponerCorreccion cliente={cliente} perfil={perfil} centroId={Number(registro)} fila={original}
-            pendientes={pendientes} alProponer={() => setPendientes((n) => n + 1)} />
         </>
       )}
-
       {/* #545: escandallo del modelo. Oficina y administración lo cambian (la ruta ya es solo de oficina). */}
       {tabla === 'modelos_equipos' && (
         <PiezasModelo cliente={cliente} usuarioId={perfil.id} modeloId={Number(registro)}
           puedeCambiar={perfil.rol === 'administracion' || perfil.rol === 'oficina'} />
       )}
+      {tabla === 'planes' && <TrabajosDelPlan cliente={cliente} planId={registro} />}
+      </div>
 
+      <div className="fv-columna">
+      {tabla === 'centros' && (
+        <>
+          <Hijos titulo="Equipos" tabla="equipos" filas={hijo('equipos')}
+            alta={admin ? `/datos/equipos/nuevo?centro_id=${encodeURIComponent(registro)}` : null} />
+          <PlanosCentro cliente={cliente} perfil={perfil} centroId={Number(registro)} />
+          <ProponerCorreccion cliente={cliente} perfil={perfil} centroId={Number(registro)} fila={original}
+            pendientes={pendientes} alProponer={() => setPendientes((n) => n + 1)} />
+        </>
+      )}
+      {/* #545: cobertura contratada (TOTAL, SELECT o ninguna); la cambia administración. */}
+      {tabla === 'planes' && <CoberturaPlan cliente={cliente} usuarioId={perfil.id} planId={registro} admin={admin} />}
       {tabla === 'planes' && original.centro_id != null && (
         <Hijos titulo="Equipos del centro" tabla="equipos" filas={equiposCentro}
           nota="El alta deja el equipo en el centro de este plan (no lo vincula al plan). «Descripción de los equipos» y «Unidades previstas» no crean equipos."
           alta={admin ? `/datos/equipos/nuevo?centro_id=${encodeURIComponent(String(original.centro_id))}&volver=${encodeURIComponent(`/datos/planes/${registro}`)}` : null} />
       )}
-      {/* #545: cobertura contratada (TOTAL, SELECT o ninguna); la cambia administración. */}
-      {tabla === 'planes' && <CoberturaPlan cliente={cliente} usuarioId={perfil.id} planId={registro} admin={admin} />}
-      {tabla === 'planes' && <TrabajosDelPlan cliente={cliente} planId={registro} />}
 
       <div className="bloque">
         <h2>Historial</h2>
@@ -218,6 +212,8 @@ function Ficha({ cliente, perfil, tabla, registro }: { cliente: SupabaseClient; 
               ))}
             </ol>
           )}
+      </div>
+      </div>
       </div>
     </section>
   )
@@ -413,16 +409,16 @@ function ProponerCorreccion({ cliente, perfil, centroId, fila, pendientes, alPro
 export function DatoAlta({ cliente, perfil }: { cliente: SupabaseClient; perfil: Perfil }) {
   const { tabla } = useParams()
   const [params] = useSearchParams()
-  if (!esTabla(tabla)) return <section><h1>Dato no válido</h1></section>
+  if (!esTabla(tabla)) return <section className="fv"><h1>Dato no válido</h1></section>
   if (perfil.rol !== 'administracion') {
-    return <section><h1>Solo para administración</h1><p>Las altas de datos maestros las hace administración.</p></section>
+    return <section className="fv"><h1>Solo para administración</h1><p>Las altas de datos maestros las hace administración.</p></section>
   }
   const padre = tabla === 'centros' ? params.get('cliente_id') : tabla === 'planes' || tabla === 'equipos' ? params.get('centro_id') : null
   // Planes y equipos (#171): sin centro, primero se elige el centro.
   if ((tabla === 'planes' || tabla === 'equipos') && !padre) return <ElegirCentro cliente={cliente} tabla={tabla} />
   if (tabla === 'centros' && !padre) {
     return (
-      <section><h1>Nuevo {DEF[tabla].singular}</h1>
+      <section className="fv"><h1>Nuevo {DEF[tabla].singular}</h1>
         <p>Da de alta el centro desde la ficha de su cliente.</p>
         <p><Link to="/datos?tabla=clientes">Ir a la lista</Link></p>
       </section>
@@ -464,9 +460,10 @@ function ElegirCentro({ cliente, tabla }: { cliente: SupabaseClient; tabla: 'pla
   const texto = sinAcentos(q.trim())
   const encontrados = (centros ?? []).filter((c) => !texto || sinAcentos(`${DEF.centros.titulo(c)} ${DEF.centros.detalle(c)}`).includes(texto))
   return (
-    <section className="datos ficha-dato">
-      <p className="suave pequeno"><Link to={`/datos?tabla=${tabla}`}>← {DEF[tabla].etiqueta}</Link></p>
-      <TituloSeccion etiqueta="Alta" titulo={`Nuevo ${DEF[tabla].singular}`} sub="Primero, el centro donde está." />
+    <section className="datos ficha-dato fd-alta fv">
+      <CabeceraFicha volver={<Link to={`/datos?tabla=${tabla}`}>← {DEF[tabla].etiqueta}</Link>} etiqueta="Alta" titulo={`Nuevo ${DEF[tabla].singular}`}
+        secundaria="Primero, el centro donde está." />
+      <div className="bloque">
       <label className="campo">Buscar el centro
         <input type="search" value={q} autoFocus placeholder="Código del cliente, cliente, centro o población"
           onChange={(e) => setQ(e.target.value)} />
@@ -489,6 +486,7 @@ function ElegirCentro({ cliente, tabla }: { cliente: SupabaseClient; tabla: 'pla
             </ul>
           </>
         )}
+      </div>
     </section>
   )
 }
@@ -577,7 +575,7 @@ function Alta({ cliente, perfil, tabla, padre, inicial, volver, enLinea }: {
   if (padre && filaPadre === undefined) return <p className="suave">Cargando…</p>
   if (padre && filaPadre === null) {
     return enLinea ? <p className="error" role="alert">No se ha podido leer el {DEF[tablaPadre].singular} para dar de alta el {def.singular}.</p>
-      : <section><h1>Nuevo {def.singular}</h1><p className="error">No existe el {DEF[tablaPadre].singular} {padre}.</p></section>
+      : <section className="fv"><h1>Nuevo {def.singular}</h1><p className="error">No existe el {DEF[tablaPadre].singular} {padre}.</p></section>
   }
 
   const nombrePlan = volver ? decodeURIComponent(volver.slice('/datos/planes/'.length)) : null
@@ -630,12 +628,10 @@ function Alta({ cliente, perfil, tabla, padre, inicial, volver, enLinea }: {
   )
   const errorAlta = error && <p className="error" role="alert">{error}</p>
   const formulario = (
-        <form onSubmit={(ev) => void guardar(ev)} aria-label={`Nuevo ${def.singular}`} className="form-dato">
+        <form onSubmit={(ev) => void guardar(ev)} aria-label={`Nuevo ${def.singular}`} className="form-dato form-plan">
             {campos.some((c) => c.obligatorio) && <p className="suave pequeno nota-obligatorio"><span className="obligatorio" aria-hidden="true">*</span> Obligatorio</p>}
-          {camposVista.map((c) => (
-            <CampoDato key={c.nombre} campo={c} valor={textos[c.nombre] ?? ''} desactivado={ocupado || sinConfirmar}
-              cambiar={(v) => { setTextos((t) => ({ ...t, [c.nombre]: v })); setTocados((x) => new Set(x).add(c.nombre)) }} />
-          ))}
+          <CamposAgrupados tabla={tabla} campos={camposVista} textos={textos} desactivado={ocupado || sinConfirmar}
+            cambiar={(n, v) => { setTextos((t) => ({ ...t, [n]: v })); setTocados((x) => new Set(x).add(n)) }} />
           {repetidos.length > 0 && (
             <p className="aviso-linea" role="status">
               En este centro ya hay {repetidos.length === 1 ? 'un equipo activo' : `${repetidos.length} equipos activos`} con ese número de serie:{' '}
@@ -672,14 +668,12 @@ function Alta({ cliente, perfil, tabla, padre, inicial, volver, enLinea }: {
   }
 
   return (
-    <section className="datos ficha-dato">
-      <p className="suave pequeno">
-        {volver ? (ocupado ? <span>Plan {nombrePlan}</span> : <Link to={volver}>← Plan {nombrePlan}</Link>)
+    <section className="datos ficha-dato fd-alta fv">
+      <CabeceraFicha etiqueta="Alta" titulo={`Nuevo ${def.singular}`}
+        volver={volver ? (ocupado ? <span>Plan {nombrePlan}</span> : <Link to={volver}>← Plan {nombrePlan}</Link>)
           : filaPadre ? <Link to={`/datos/${tablaPadre}/${encodeURIComponent(String(padre))}`}>← {DEF[tablaPadre].titulo(filaPadre)}</Link>
           : <Link to={`/datos?tabla=${tabla}`}>← {def.etiqueta}</Link>}
-      </p>
-      <TituloSeccion etiqueta="Alta" titulo={`Nuevo ${def.singular}`}
-        sub={filaPadre ? `De ${DEF[tablaPadre].singular} ${DEF[tablaPadre].titulo(filaPadre)}` : undefined} />
+        secundaria={filaPadre ? `De ${DEF[tablaPadre].singular} ${DEF[tablaPadre].titulo(filaPadre)}` : undefined} />
       {avisoPendiente}
       {errorAlta}
       <div className="bloque">
@@ -687,20 +681,4 @@ function Alta({ cliente, perfil, tabla, padre, inicial, volver, enLinea }: {
       </div>
     </section>
   )
-}
-
-/** #340: grupos de la ficha del plan (solo la edición de planes). Un campo editable que no esté aquí va al final. */
-const GRUPOS_PLAN: { titulo: string; clase: string; campos: string[] }[] = [
-  { titulo: 'Planificación', clase: 'grupo-planificacion', campos: ['situacion', 'periodicidad_meses', 'nivel_periodicidad', 'fecha_programada'] },
-  { titulo: 'Estado', clase: 'grupo-estado', campos: ['activo', 'reclama', 'validado'] },
-  { titulo: 'Servicio', clase: 'grupo-servicio', campos: ['modalidad_sat', 'donde_se_hace'] },
-  { titulo: 'Equipos previstos', clase: 'grupo-equipos', campos: ['nivel_detalle', 'cantidad_prevista', 'descripcion_equipos'] },
-  { titulo: 'Notas', clase: 'grupo-notas', campos: ['notas'] },
-]
-export function gruposPlan(campos: Campo[]) {
-  const por = new Map(campos.map((c) => [c.nombre, c]))
-  const usados = new Set(GRUPOS_PLAN.flatMap((g) => g.campos))
-  const grupos = GRUPOS_PLAN.map((g) => ({ ...g, campos: g.campos.map((n) => por.get(n)).filter((c): c is Campo => !!c) })).filter((g) => g.campos.length > 0)
-  const resto = campos.filter((c) => !usados.has(c.nombre))
-  return resto.length ? [...grupos, { titulo: 'Otros datos', clase: 'grupo-otros', campos: resto }] : grupos
 }

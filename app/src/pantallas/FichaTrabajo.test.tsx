@@ -240,7 +240,8 @@ describe('Ficha del trabajo', () => {
 })
 
 // 21/12: llegan al taller, por mensajería del cliente, los equipos de un trabajo de taller que nadie recogió (siguen «en el
-// cliente», sin identificar). La ficha ofrece, arriba, darles entrada; lleva a la pantalla del trabajo, que ya lo hace.
+// cliente», sin identificar). La ficha ofrece, arriba, «Han llegado al taller»; lleva a la pantalla del trabajo.
+// 23/12 (18:29): como nadie los ha recogido, lo principal es programar la recogida, y «Han llegado» es la segunda opción.
 describe('Ficha del trabajo · equipos que llegan sin recogida', () => {
   function tablasLlegada() {
     const t = tablas()
@@ -260,14 +261,16 @@ describe('Ficha del trabajo · equipos que llegan sin recogida', () => {
         : { data: null, error: { message: 'TypeError: Failed to fetch' }, status: 0 }) })
     render(<MemoryRouter initialEntries={[ruta]}><App config={configOk} cliente={f.cliente} almacen={new AlmacenMemoria()} /></MemoryRouter>)
   }
-  const boton = (n: number) => `Han llegado: dar entrada en el taller (${n})`
+  const boton = 'Han llegado al taller'
 
-  it.each(['oficina', 'administracion'] as const)('%s · trabajo de taller con 2 sin identificar en el cliente: el botón principal, arriba, lleva a darles entrada', async (rol) => {
+  it.each(['oficina', 'administracion'] as const)('%s · trabajo de taller con 2 sin identificar en el cliente: arriba, «Programar recogida» y, de segunda, «Han llegado al taller»', async (rol) => {
     montarLlegada('/trabajos/21', rol)
-    const enlace = await screen.findByRole('link', { name: boton(2) })
+    const enlace = await screen.findByRole('link', { name: boton })
     expect(enlace).toHaveAttribute('href', '/trabajos/21/recogida')
-    expect(enlace).toHaveClass('boton')
-    expect(enlace).not.toHaveClass('secundario')
+    expect(enlace).toHaveClass('boton', 'secundario')
+    const programar = await screen.findByRole('link', { name: 'Programar recogida' })
+    expect(programar).toHaveAttribute('href', '/salidas/nueva?planes=9001-03-01')
+    expect(programar).not.toHaveClass('secundario')
     // Arriba: antes de los datos del trabajo y de la lista de equipos (se ve sin bajar en el móvil).
     const datos = screen.getByText('Tiempo abierto').closest('dl') as HTMLElement
     expect(enlace.compareDocumentPosition(datos) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
@@ -277,7 +280,7 @@ describe('Ficha del trabajo · equipos que llegan sin recogida', () => {
 
   it('al pulsarlo, la oficina llega a la pantalla del trabajo con «Dar entrada en el taller» para los 2', async () => {
     montarLlegada('/trabajos/21', 'oficina')
-    await userEvent.click(await screen.findByRole('link', { name: boton(2) }))
+    await userEvent.click(await screen.findByRole('link', { name: boton }))
     const dar = await screen.findByRole('button', { name: 'Dar entrada en el taller: 2 sin identificar' })
     await userEvent.click(dar)
     const form = screen.getByRole('form', { name: 'Dar entrada en el taller: 2 sin identificar' })
@@ -292,7 +295,8 @@ describe('Ficha del trabajo · equipos que llegan sin recogida', () => {
       { id: 33, trabajo_id: 21, equipo_id: null, cantidad: 4, situacion: 'EN_TALLER', anulado: false },
       { id: 34, trabajo_id: 21, equipo_id: null, cantidad: 5, situacion: 'EN_CLIENTE', anulado: true })
     montarLlegada('/trabajos/21', 'oficina', t)
-    expect(await screen.findByRole('link', { name: boton(3) })).toBeInTheDocument()
+    expect(await screen.findByRole('link', { name: 'Dar entrada al taller (1)' })).toBeInTheDocument()
+    expect(screen.getByText(/Quedan 2 en el cliente/)).toBeInTheDocument()
   })
 
   it('no sale si no queda nada sin entrar, si el trabajo es del centro del cliente o si está cerrado', async () => {

@@ -44,9 +44,6 @@
 .ficha-equipo-bloque h2 ~ h2 { margin-top: var(--esp-5); }
 
 /* Baja del equipo con motivo (21/12/2026) */
-.ficha-equipo button.peligro { background: var(--color-marca); border-color: var(--color-marca); color: #fff; }
-.ficha-equipo button.peligro:hover { background: var(--color-marca-oscuro); border-color: var(--color-marca-oscuro); }
-.ficha-equipo button.peligro:disabled { opacity: 0.55; }
 .baja-equipo-formulario, .baja-equipo-estado { display: flex; flex-direction: column; gap: var(--esp-4); }
 .baja-equipo-formulario h2 { margin: 0; }
 .baja-equipo-motivos { border: 0; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: var(--esp-2); }

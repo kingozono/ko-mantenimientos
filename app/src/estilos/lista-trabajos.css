@@ -1,0 +1,149 @@
+/* Lista de Trabajos con el diseño nuevo (23/12/2026). Se apoya en ficha-v2.css (.fv) y todo cuelga de .tl, menos las notas del
+   siguiente paso, que también salen en la ficha. Los anchos se miran en la propia lista (@container): con el menú lateral
+   abierto queda mucho menos sitio que el de la ventana. */
+.contenido:has(.trabajos-abiertos) { max-width: min(1680px, 100%); }
+.tl-pantalla { display: flex; flex-direction: column; gap: 1.125rem; min-width: 0; }
+.tl a { text-underline-offset: 3px; }
+
+/* Cabecera */
+.tl .fv-cabecera-arriba { grid-template-columns: minmax(0, 1fr) auto; }
+.fv .boton.tl-nuevo { min-height: 48px; padding: 0.5rem 1.5rem; }
+.tl .fv-dato-valor { font-variant-numeric: tabular-nums; }
+
+/* Tipos: con abiertos, tarjetas; sin abiertos, solo el nombre y su «+», discretos. */
+.trab-tipos { display: grid; gap: 0.875rem; }
+.trab-tipos ul { list-style: none; margin: 0; padding: 0; }
+.trab-tipos-con { display: grid; grid-template-columns: repeat(auto-fill, minmax(15rem, 1fr)); gap: 0.75rem; }
+.trab-tipos-con:empty { display: none; }
+.trab-tipo { position: relative; min-width: 0; }
+.trab-tipo-ver { display: flex; color: var(--fv-tinta); text-decoration: none; border-radius: 14px; }
+.trab-tipos-con .trab-tipo-ver { align-items: center; gap: 0.75rem; min-height: 60px; height: 100%; padding: 0.625rem 3.5rem 0.625rem 1rem; border: 1px solid var(--fv-linea); background: #fff; box-shadow: 0 1px 2px rgb(10 20 64 / 0.04); }
+.trab-tipos-con .trab-tipo-ver:hover { border-color: #aeb8d8; }
+.trab-tipo-cabeza { display: inline-flex; align-items: center; gap: 0.75rem; color: var(--fv-suave); }
+.trab-tipo-icono, .trab-tipo-icono svg { display: inline-flex; width: 22px; height: 22px; }
+.trab-tipo-cifra { font-size: 1.5rem; line-height: 1; color: var(--fv-tinta); font-variant-numeric: tabular-nums; }
+.trab-tipo-ver strong { font-weight: 500; line-height: 1.25; overflow-wrap: normal; }
+.tl .trab-tipo.elegido .trab-tipo-ver { border-color: var(--fv-tinta); background: #eef1f9; }
+.trab-tipo-nuevo {
+  position: absolute; right: 0.5rem; top: 50%; transform: translateY(-50%); display: inline-flex; align-items: center; justify-content: center;
+  width: 44px; height: 44px; border-radius: 50%; color: var(--fv-azul); font-size: 1.375rem; line-height: 1; text-decoration: none;
+}
+.trab-tipo-nuevo:hover { background: var(--fv-azul-fondo); }
+.trab-tipos-pie { display: flex; flex-wrap: wrap; align-items: center; gap: 0.25rem 0.375rem; }
+.trab-todos {
+  display: inline-flex; align-items: center; min-height: 44px; padding: 0 1.125rem; margin-right: 0.75rem; border-radius: 999px;
+  border: 1px solid #c9cee0; background: #fff; color: var(--fv-tinta); font-weight: 600; font-size: 0.875rem; text-decoration: none;
+}
+.trab-todos:hover { border-color: var(--fv-tinta); }
+.trab-todos.elegido { border-color: var(--fv-tinta); background: #eef1f9; }
+.trab-tipos-sin { display: contents; }
+.trab-tipos-sin .trab-tipo-ver { align-items: center; gap: 0.375rem; min-height: 44px; padding: 0 2.375rem 0 0.5rem; color: var(--fv-suave); font-size: 0.8125rem; border: 1px solid transparent; }
+.trab-tipos-sin .trab-tipo-ver:hover { color: var(--fv-tinta); }
+.trab-tipos-sin .trab-tipo-ver strong { font-weight: 400; white-space: nowrap; }
+.trab-tipos-sin .trab-tipo-cifra { display: none; }
+.trab-tipos-sin .trab-tipo-icono, .trab-tipos-sin .trab-tipo-icono svg { width: 16px; height: 16px; }
+.trab-tipos-sin .trab-tipo-nuevo { right: 0; width: 36px; font-size: 1.125rem; }
+
+/* Pestañas y filtros */
+.trab-barra-vista { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 0.75rem; }
+.trab-barra-vista > .suave { font-size: 0.875rem; }
+.trab-pestanas { display: inline-flex; gap: 4px; padding: 4px; background: #f1f3f9; border-radius: 999px; }
+.tl .trab-pestanas button { min-height: 44px; padding: 0 1.125rem; border: 0; background: transparent; color: var(--fv-texto); font-weight: 500; box-shadow: none; }
+.tl .trab-pestanas button:hover { background: #e4e8f3; }
+.tl .trab-pestanas button[aria-selected='true'] { background: #fff; color: var(--fv-tinta); font-weight: 600; box-shadow: 0 1px 3px rgb(10 20 64 / 0.16); }
+.tl .tl-filtros { margin: 0; gap: 0.5rem 1.25rem; align-items: center; }
+.tl .tl-filtros .filtro-casilla { align-self: center; }
+.tl .tl-filtros .buscar { flex-direction: row; align-items: center; gap: 0.75rem; }
+.tl .tl-filtros .buscar input { flex: 1; min-width: 0; min-height: 44px; border: 1px solid #7d86a5; border-radius: 999px; padding: 0 1.125rem; }
+
+/* Lista. Con sitio, tabla; con menos, cada trabajo es una tarjeta (dos columnas y, en el móvil, una). */
+.tl-marco { container-type: inline-size; }
+.tl-lista { width: 100%; table-layout: fixed; border-collapse: separate; border-spacing: 0; border: 1px solid var(--fv-linea); border-radius: var(--fv-radio); background: #fff; box-shadow: 0 1px 2px rgb(10 20 64 / 0.04); }
+.tl-lista th { padding: 0.875rem 0.75rem; text-align: left; font-size: 0.8125rem; font-weight: 500; color: var(--fv-suave); }
+.tl-lista td { padding: 1.125rem 0.75rem; vertical-align: top; border-top: 1px solid var(--fv-linea); }
+.tl-lista :is(th, td):first-child { padding-left: 1.25rem; }
+.tl-lista :is(th, td):last-child { padding-right: 1.25rem; }
+.tl-trabajo { width: 9.75rem; }
+.tl-equipos { width: 22%; }
+.tl-tecnico { width: 8.5rem; }
+.tl-parado { width: 6.75rem; }
+.tl-lista .acciones-trabajo { width: 15rem; }
+.tl-codigo { display: inline-flex; align-items: center; font-size: 1.125rem; font-weight: 600; color: var(--fv-tinta); text-decoration: none; }
+.tl-codigo:hover { text-decoration: underline; }
+.tl-etiquetas { display: flex; flex-wrap: wrap; gap: 0.375rem; margin: 0.375rem 0; }
+.trab-cliente { display: block; font-size: 1rem; color: var(--fv-tinta); line-height: 1.35; }
+.tl-cliente > .suave { display: block; margin-top: 0.25rem; }
+.trab-sat { color: var(--fv-texto); }
+.tl-donde { list-style: none; margin: 0; padding: 0; color: var(--fv-tinta); font-weight: 500; }
+.trab-avance { display: grid; gap: 0.25rem; margin-top: 0.5rem; font-size: 0.875rem; }
+.trab-barra { height: 6px; border-radius: 999px; background: #e4e8f3; overflow: hidden; }
+.trab-barra > span { display: block; height: 100%; background: var(--fv-azul); }
+.tl-equipos > .suave { display: block; }
+.fv p.tl-falta { margin-top: 0.625rem; color: var(--fv-ambar); font-size: 0.875rem; }
+.trab-parado { display: grid; gap: 0.125rem; }
+.trab-parado strong { color: var(--fv-tinta); font-size: 1rem; }
+.tl-tecnico button { margin-top: 0.5rem; }
+
+/* Una acción principal en azul marino, la segunda en blanco y, separada, «Anular» en rojo. */
+.tl-acciones { display: flex; flex-direction: column; align-items: stretch; gap: 0.5rem; }
+.tl .tl-acciones > :is(button, a.boton) { min-height: 44px; padding: 0.375rem 1rem; font-size: 0.875rem; white-space: normal; }
+.tl .tl-acciones > button.secundario:not(.peligro) { background: var(--fv-tinta); border-color: var(--fv-tinta); color: #fff; }
+.tl .tl-acciones > button.secundario:not(.peligro):hover { background: #1c2a66; }
+.tl .tl-acciones > button.peligro { align-self: flex-start; margin-top: 0.5rem; }
+.tl .tl-acciones form { max-width: none; }
+.tl .tl-acciones .botones { flex-wrap: wrap; }
+.tl .tl-acciones .botones button { padding: 0.375rem 0.875rem; font-size: 0.875rem; }
+
+/* Notas del siguiente paso (lista y ficha) */
+.paso-notas { display: grid; gap: 0.25rem; font-size: 0.8125rem; }
+.fv p.paso-nota { color: var(--fv-suave); }
+.fv p.paso-nota.ambar { color: var(--fv-ambar); }
+.fv .fv-ahora-acciones > .paso-notas { flex: 1 1 100%; font-size: 0.875rem; }
+
+@container (max-width: 919px) {
+  .tl-lista, .tl-lista tbody { display: block; }
+  .tl-lista { border: 0; background: none; box-shadow: none; }
+  .tl-lista thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+  .tl-lista tr {
+    display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) 14rem; grid-template-rows: auto auto 1fr; gap: 0.875rem 1.25rem; margin-bottom: 0.875rem; padding: 1.125rem 1.25rem;
+    border: 1px solid var(--fv-linea); border-radius: var(--fv-radio); box-shadow: 0 1px 2px rgb(10 20 64 / 0.04);
+    grid-template-areas: 'trabajo equipos acciones' 'cliente equipos acciones' 'tecnico parado acciones';
+  }
+  .tl-lista tr:not(:has(> .acciones-trabajo)) { grid-template-columns: repeat(2, minmax(0, 1fr)); grid-template-areas: 'trabajo equipos' 'cliente equipos' 'tecnico parado'; }
+  .tl-lista tr:last-child { margin-bottom: 0; }
+  .tl .tl-lista td { display: block; width: auto; min-width: 0; padding: 0; border: 0; box-shadow: none; }
+  .tl-lista tr.con-urgencia.urgente { box-shadow: inset 4px 0 0 var(--color-marca); }
+  .tl-lista tr.con-urgencia.alta { box-shadow: inset 4px 0 0 #d97706; }
+  .tl-trabajo { grid-area: trabajo; }
+  .tl-cliente { grid-area: cliente; }
+  .tl-equipos { grid-area: equipos; }
+  .tl-tecnico { grid-area: tecnico; }
+  .tl-parado { grid-area: parado; }
+  .tl-lista .acciones-trabajo { grid-area: acciones; }
+  .tl-lista td[data-etiqueta]::before { content: attr(data-etiqueta); display: block; color: var(--fv-suave); font-size: 0.8125rem; }
+}
+@container (max-width: 639px) {
+  .tl-lista tr, .tl-lista tr:not(:has(> .acciones-trabajo)) {
+    grid-template-columns: repeat(2, minmax(0, 1fr)); grid-template-rows: none; padding: 1rem;
+    grid-template-areas: 'trabajo trabajo' 'cliente cliente' 'equipos equipos' 'tecnico parado' 'acciones acciones';
+  }
+  .tl-codigo { min-height: 44px; }
+  .tl-cliente a { display: inline-flex; align-items: center; min-height: 44px; }
+  .tl .tl-acciones > :is(button, a.boton) { min-height: 48px; font-size: 0.9375rem; }
+  .tl .tl-acciones > button.peligro { align-self: stretch; margin-top: 0.75rem; }
+}
+@media (max-width: 800px) {
+  .tl-pantalla { gap: 0.875rem; }
+  .tl .fv-cabecera { padding-top: 1.125rem; }
+  .tl .fv-cabecera-arriba { grid-template-columns: minmax(0, 1fr); gap: 0.875rem; }
+  .fv .boton.tl-nuevo { width: 100%; }
+  .trab-tipos-con { grid-template-columns: minmax(0, 1fr); }
+  .trab-tipos-sin .trab-tipo-nuevo { width: 44px; }
+  .trab-tipos-sin .trab-tipo-ver { padding-right: 2.75rem; }
+  .trab-pestanas { display: flex; width: 100%; }
+  .tl .trab-pestanas button { flex: 1 1 auto; padding: 0 0.5rem; }
+  .tl .tl-filtros .buscar { flex: 1 1 100%; flex-direction: column; align-items: stretch; gap: 0.25rem; }
+  .tl .tl-filtros .buscar input { flex: none; width: 100%; font-size: 16px; }
+}
+/* Sin cifras de ancho fijo: en Inter separan «T-000…». */
+.tl .mono { font-variant-numeric: normal; }

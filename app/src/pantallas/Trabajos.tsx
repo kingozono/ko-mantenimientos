@@ -6,20 +6,26 @@
 // Encargo 2 (bloque 1) y maqueta «Trabajos» del 20/12: arriba, una tarjeta por tipo (del catálogo de la base) con sus abiertos
 // y el botón de abrir uno de ese tipo; los tipos sin abiertos, atenuados y al final; debajo, «Todos». La lista dice cuánto
 // lleva parado cada trabajo (días desde su último movimiento) y se ordena por eso: lo olvidado, arriba.
+// 23/12 (18:29, administración): el diseño de la ficha nueva (letra Inter, cabecera con lo útil, filas claras). Una sola acción
+// principal por fila; lo que falta para cerrar se lee en ámbar en vez de un botón apagado; «Anular», en rojo. Mismas funciones.
+// Estilos: estilos/lista-trabajos.css (prefijo `tl-`), sobre los del diseño nuevo (`fv-`).
 import { codigoDeTipo, nombreTipo, useCatalogoTipos } from '../lib/tiposTrabajo'
 import { leerCatalogo, type CodigoTipo, type TipoTrabajo } from '../lib/nuevoTrabajo'
 import { IconoTipoTrabajo } from '../componentes/IconoTipoTrabajo'
 import { useEffect, useMemo, useState } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
 import type { SupabaseClient } from '@supabase/supabase-js'
-import { TituloSeccion } from '../componentes/ui/Seccion'
+import { CabeceraFicha, DatoFicha } from '../componentes/ficha/PiezasFicha'
 import { Taller } from './Taller'
 import { AvisoUrgencia, MarcaUrgencia, claseUrgencia } from '../componentes/Urgencia'
 import { compararUrgencia, useUrgenciaDe } from '../lib/urgencia'
 import { Insignia } from '../componentes/ui/Piezas'
 import { contarPorTipo, diasParado, filtrarTrabajos, leerTrabajosAbiertos, leerTrabajosCerrados, TOPE_CERRADOS, TOPE_CERRADOS_BUSCANDO, type TrabajoAbierto } from '../lib/paneles'
 import { antiguedad, avanceDe, codigoTrabajo, coincideBusqueda } from '../lib/trabajoCodigo'
-import { lineasDondeEstan, porDarEntrada, TEXTO_DONDE_SE_HACE } from '../lib/trabajoEquipos'
+import { lineasDondeEstan, TEXTO_DONDE_SE_HACE } from '../lib/trabajoEquipos'
+import { terminadosPorEntregar, textoFalta } from '../lib/pasoTrabajo'
+import { faltaRecoger, useRecogidas } from '../lib/recogidaPrevista'
+import { estadoCierre } from '../lib/cerrarTrabajo'
 import { textoModalidadSat } from '../lib/modalidadSat'
 import { CerrarTrabajo } from '../componentes/CerrarTrabajo'
 import { PasoTrabajo } from '../componentes/PasoTrabajo'
@@ -57,23 +63,43 @@ function Plan({ t }: { t: TrabajoAbierto }) {
   )
 }
 
-/** Dónde están los equipos y, en un trabajo de taller con equipos sin entrar, el acceso a darles entrada. Desde el 23/12 ese
- *  acceso va en la columna de acciones, a la izquierda de «Cerrar trabajo» (PasoTrabajo); aquí solo queda si esa columna no sale
- *  (base sin el dato del cierre). */
-function Equipos({ t, conEntrada }: { t: TrabajoAbierto; conEntrada: boolean }) {
-  if (!t.equipos) return <span className="suave">No se ha podido leer</span>
+/** Dónde están los equipos. Lo que toca hacer con ellos va en la columna de acciones (PasoTrabajo). */
+function Equipos({ t }: { t: TrabajoAbierto }) {
+  if (!t.equipos) return <span className="suave">No se ha podido leer dónde están</span>
   if (t.equipos.total === 0) return <span className="suave">Sin equipos contados</span>
-  const lineas = lineasDondeEstan(t.equipos)
-  const faltan = porDarEntrada(t.equipos, t.donde_se_hace)
+  return <ul className="tl-donde">{lineasDondeEstan(t.equipos).map((l) => <li key={l}>{l}</li>)}</ul>
+}
+
+/** Lo que falta para poder cerrarlo, dicho por la base: en ámbar, en vez de un botón apagado. */
+function FaltaParaCerrar({ t }: { t: TrabajoAbierto }) {
+  const c = estadoCierre({ estado: 'ABIERTO', se_puede_cerrar: t.se_puede_cerrar, motivo_no_cerrable: t.motivo_no_cerrable })
+  if (c.tipo !== 'no') return null
+  return <p className="tl-falta"><strong>Para cerrar</strong> · {textoFalta(c.motivo)}</p>
+}
+
+/** Las tarjetas de la cabecera: solo cuentan lo que la lista ya ha leído. Sin leer, «—»; nunca un cero inventado. */
+function Resumen({ lista, a }: { lista: TrabajoAbierto[] | null; a: (k: 'listos' | 'sin_tecnico') => string }) {
+  if (!lista) return <><DatoFicha etiqueta="Abiertos" valor="—" /><DatoFicha etiqueta="Listos para cerrar" valor="—" />
+    <DatoFicha etiqueta="Equipos por entregar" valor="—" /><DatoFicha etiqueta="Trabajos sin técnico" valor="—" /></>
+  const dias = lista.map((t) => diasParado(t)).filter((n): n is number => n !== null)
+  const mayor = dias.length ? Math.max(...dias) : null
+  const conCierre = lista.some((t) => t.se_puede_cerrar !== undefined)
+  const listos = lista.filter((t) => t.se_puede_cerrar === true).length
+  const sinTecnico = lista.filter((t) => t.tecnico_id == null).length
+  const equiposLeidos = lista.every((t) => t.equipos)
+  const porEntregar = lista.map((t) => (t.equipos ? terminadosPorEntregar(t.equipos, t.donde_se_hace) : 0))
+  const enTrabajos = porEntregar.filter((n) => n > 0).length
   return (
-    <div className="trab-equipos">
-      <ul>{lineas.map((l) => <li key={l}>{l}</li>)}</ul>
-      {conEntrada && faltan > 0 && (
-        <Link className="boton secundario trab-entrada" to={`/trabajos/${t.id}/recogida`}>
-          Dar entrada al taller ({faltan})
-        </Link>
-      )}
-    </div>
+    <>
+      <DatoFicha etiqueta="Abiertos" valor={lista.length}>
+        {mayor === null ? null : mayor === 0 ? 'Todos se han movido hoy' : `El más parado, ${mayor === 1 ? '1 día' : `${mayor} días`}`}</DatoFicha>
+      <DatoFicha etiqueta="Listos para cerrar" valor={!conCierre ? '—' : listos === 0 ? 0
+        : <Link to={a('listos')} aria-label={`Ver los listos para cerrar: ${listos}`}>{listos}</Link>}>{!conCierre ? 'Sin leer' : listos === 0 ? 'Ninguno por ahora' : 'Ya no les falta nada'}</DatoFicha>
+      <DatoFicha etiqueta="Equipos por entregar" valor={equiposLeidos ? porEntregar.reduce((n, x) => n + x, 0) : '—'}>
+        {!equiposLeidos ? 'Sin leer' : enTrabajos === 0 ? 'Ninguno terminado sin entregar' : enTrabajos === 1 ? 'En 1 trabajo' : `En ${enTrabajos} trabajos`}</DatoFicha>
+      <DatoFicha etiqueta="Trabajos sin técnico" valor={sinTecnico === 0 ? 0
+        : <Link to={a('sin_tecnico')} aria-label={`Ver los trabajos que no tienen técnico: ${sinTecnico}`}>{sinTecnico}</Link>}>{sinTecnico === 0 ? 'Todos asignados' : 'Por asignar'}</DatoFicha>
+    </>
   )
 }
 
@@ -176,6 +202,8 @@ export function Trabajos({ cliente }: { cliente: SupabaseClient }) {
     const q = p.toString()
     return q ? `?${q}` : '?'
   }
+  /** Los abiertos con un filtro puesto, desde las tarjetas de la cabecera. */
+  const conFiltro = (k: 'listos' | 'sin_tecnico') => `?${k}=1`
   /** Cambiar de pestaña suelta «listos para cerrar»: ningún trabajo cerrado lo está, y el filtro
    *  arrastrado dejaba la lista vacía aunque hubiera trabajos que enseñar. */
   const verPestana = (v: string) => {
@@ -237,6 +265,9 @@ export function Trabajos({ cliente }: { cliente: SupabaseClient }) {
     return verCerrados ? l : [...l].sort((a, b) => compararUrgencia(urgenciaDe(a), urgenciaDe(b)) || (diasParado(b) ?? -1) - (diasParado(a) ?? -1))
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [lista, filtro.tipo, filtro.sinTecnico, filtro.texto, filtro.listos, verCerrados, urg])
+  // Equipos aún en el cliente: si hay una recogida prevista. Una lectura para todos los trabajos, no una por fila.
+  const porRecoger = useMemo(() => (listaAbiertos ?? []).filter((t) => faltaRecoger({ ...t, estado: 'ABIERTO' })), [listaAbiertos])
+  const recogidas = useRecogidas(cliente, porRecoger, recarga)
   // El cierre se ofrece solo cuando la base de datos ya da el dato (#151).
   const hayCierre = lista.some((t) => t.se_puede_cerrar !== undefined)
   // La lista se ha leído entera hasta el tope: puede haber más cerrados antiguos que no están aquí.
@@ -245,11 +276,11 @@ export function Trabajos({ cliente }: { cliente: SupabaseClient }) {
   const queLista = verCerrados ? 'trabajos cerrados' : 'trabajos abiertos'
 
   return (
-    <section className="trabajos-abiertos trabajos-pc">
-      <div className="titulo-con-accion">
-        <TituloSeccion etiqueta="Seguir" titulo="Trabajos" sub="Qué trabajos hay y en qué punto está cada uno." />
-        <Link className="boton" to="/trabajos/nuevo">Nuevo trabajo</Link>
-      </div>
+    <div className="tl-pantalla">
+    <section className="fv trabajos-abiertos tl">
+      <CabeceraFicha etiqueta="Seguir" titulo="Trabajos" secundaria="Qué trabajos hay y en qué punto está cada uno."
+        accion={<Link className="boton tl-nuevo" to="/trabajos/nuevo">Nuevo trabajo</Link>}
+        datos={<Resumen lista={listaAbiertos} a={conFiltro} />} />
 
       {catalogo !== null && 'error' in catalogo && (
         <p className="error" role="alert">No se ha podido leer el catálogo de tipos de trabajo: {catalogo.error}. Las tarjetas enseñan solo los tipos con trabajos abiertos.</p>
@@ -282,8 +313,8 @@ export function Trabajos({ cliente }: { cliente: SupabaseClient }) {
         {!verTaller && <span className="suave">{verCerrados ? 'Los últimos cerrados, los más recientes primero.' : urg ? 'Lo urgente, primero; después, por tiempo parado: lo olvidado, arriba.' : 'Ordenado por tiempo parado: lo olvidado, arriba.'}</span>}
       </div>
 
-      {verTaller ? <Taller cliente={cliente} /> : <>
-      <form className="filtros" onSubmit={(e) => e.preventDefault()} aria-label="Filtros">
+      {!verTaller && <>
+      <form className="filtros tl-filtros" onSubmit={(e) => e.preventDefault()} aria-label="Filtros">
         <label className="filtro-casilla">
           <input type="checkbox" checked={filtro.sinTecnico} onChange={(e) => poner('sin_tecnico', e.target.checked ? '1' : '')} />
           Solo sin técnico
@@ -317,51 +348,58 @@ export function Trabajos({ cliente }: { cliente: SupabaseClient }) {
               : filtro.tipo && !filtro.texto && !filtro.sinTecnico && !filtro.listos
                 ? `No hay ${queLista} de ${nombreElegido}.`
                 : 'Ningún trabajo cumple los filtros.'}</p> : (
-              <div className="trab-marco-tabla">
-              <table className="lista trab-lista">
-                <thead><tr><th>Trabajo</th><th>Cliente, centro y plan</th><th>Dónde están los equipos</th><th>Avance</th><th>Técnico</th><th>{verCerrados ? 'Cerrado' : 'Parado'}</th>{hayCierre && !verCerrados && <th><span className="solo-lector">Siguiente paso y cerrar</span></th>}</tr></thead>
+              <div className="tl-marco">
+              <table className="tl-lista">
+                <thead><tr><th className="tl-trabajo">Trabajo</th><th>Cliente, centro y plan</th><th className="tl-equipos">Equipos y avance</th><th className="tl-tecnico">Técnico</th>
+                  <th className="tl-parado">{verCerrados ? 'Cerrado' : 'Parado'}</th>{!verCerrados && <th className="acciones-trabajo">Qué toca ahora</th>}</tr></thead>
                 <tbody>
                   {visibles.map((t) => (
                     <tr key={t.id} className={verCerrados ? undefined : claseUrgencia(urgenciaDe(t), urg?.catalogo ?? null).trim() || undefined}>
-                      <td data-etiqueta="Trabajo"><div className="valor">
-                        <Link className="trab-codigo mono" to={`/trabajos/${t.id}`} aria-label={`Abrir el trabajo ${codigoTrabajo(t.id)}`}>{codigoTrabajo(t.id)}</Link>
-                        <div className="trab-etiquetas">
+                      <td className="tl-trabajo">
+                        <Link className="tl-codigo mono" to={`/trabajos/${t.id}`} aria-label={`Abrir el trabajo ${codigoTrabajo(t.id)}`}>{codigoTrabajo(t.id)}</Link>
+                        <div className="tl-etiquetas">
                           <Insignia tono={t.tipo === 'MANTENIMIENTO' ? 'info' : 'neutra'}>{nombreTipo(t.tipo, nombres)}</Insignia>
                           {!verCerrados && <MarcaUrgencia nivel={urgenciaDe(t)} catalogo={urg?.catalogo ?? null} hasta={urg?.guardada(t.id)?.urgencia_hasta} />}
                         </div>
-                        <div className="suave pequeno trab-donde-hace">{TEXTO_DONDE_SE_HACE[t.donde_se_hace]}</div>
-                      </div></td>
-                      <td data-etiqueta="Cliente y centro"><div className="valor">
+                        <div className="suave pequeno">{TEXTO_DONDE_SE_HACE[t.donde_se_hace]}</div>
+                      </td>
+                      <td className="tl-cliente">
                         <ClienteCentro t={t} />
                         <Plan t={t} />
-                      </div></td>
-                      <td data-etiqueta="Dónde están los equipos"><div className="valor"><Equipos t={t} conEntrada={!hayCierre || verCerrados} /></div></td>
-                      <td data-etiqueta="Avance"><div className="valor"><Avance t={t} /></div></td>
-                      <td data-etiqueta="Técnico"><div className="valor">{t.tecnico ?? <>
+                      </td>
+                      <td className="tl-equipos">
+                        <Equipos t={t} />
+                        <Avance t={t} />
+                        {!verCerrados && <FaltaParaCerrar t={t} />}
+                      </td>
+                      <td className="tl-tecnico" data-etiqueta="Técnico">{t.tecnico ?? <>
                         <Insignia tono="aviso">Sin técnico</Insignia>
                         {!verCerrados && tecnicos && tecnicos.length > 0 && usuarioId && (
                           <AsignarTecnico cliente={cliente} usuarioId={usuarioId} trabajoId={t.id} tecnicos={tecnicos} alAsignar={() => setRecarga((n) => n + 1)} />
                         )}
-                      </>}</div></td>
-                      <td data-etiqueta={verCerrados ? 'Cerrado' : 'Parado'}><div className="valor">
+                      </>}</td>
+                      <td className="tl-parado" data-etiqueta={verCerrados ? 'Cerrado' : 'Parado'}>
                         {verCerrados
                           ? (!t.cerrado_en ? <span className="suave">—</span> : <>
                             {fecha(t.cerrado_en)}
                             <div className="suave pequeno">{antiguedad(t.cerrado_en)}</div>
                           </>)
                           : <Parado t={t} />}
-                      </div></td>
-                      {hayCierre && !verCerrados && (
-                        <td className="acciones-trabajo"><div className="trab-acciones">
-                          {/* 23/12 (queja del administrador): el paso que falta, a la izquierda de «Cerrar trabajo». */}
-                          <PasoTrabajo cliente={cliente} usuarioId={usuarioId} rol={rol}
+                      </td>
+                      {!verCerrados && (
+                        <td className="acciones-trabajo"><div className="tl-acciones">
+                          <PasoTrabajo cliente={cliente} usuarioId={usuarioId} rol={rol} recogidas={recogidas}
                             trabajo={{ id: t.id, tipo: t.tipo, estado: 'ABIERTO', donde_se_hace: t.donde_se_hace, equipos: t.equipos,
+                              plan_id: t.plan_id, abierto_en: t.abierto_en,
                               se_puede_cerrar: t.se_puede_cerrar, motivo_no_cerrable: t.motivo_no_cerrable,
                               alcance_vigente: t.alcance_vigente, pendientes: t.pendientes, completo: t.completo, fecha_ultimo_terminado: t.fecha_ultimo_terminado }}
                             alHacer={() => setRecarga((n) => n + 1)} />
-                          <CerrarTrabajo cliente={cliente} usuarioId={usuarioId}
-                            trabajo={{ trabajo_id: t.id, estado: 'ABIERTO', se_puede_cerrar: t.se_puede_cerrar, motivo_no_cerrable: t.motivo_no_cerrable }}
-                            alCerrar={() => setRecarga((n) => n + 1)} />
+                          {/* «Cerrar trabajo» sale solo cuando ya se puede: entonces es la acción principal. */}
+                          {t.se_puede_cerrar === true && (
+                            <CerrarTrabajo cliente={cliente} usuarioId={usuarioId}
+                              trabajo={{ trabajo_id: t.id, estado: 'ABIERTO', se_puede_cerrar: t.se_puede_cerrar, motivo_no_cerrable: t.motivo_no_cerrable }}
+                              alCerrar={() => setRecarga((n) => n + 1)} />
+                          )}
                           <AnularTrabajo cliente={cliente} usuarioId={usuarioId} trabajoId={t.id} disponible={anularDisponible}
                             alAnular={() => setRecarga((n) => n + 1)} />
                         </div></td>
@@ -376,5 +414,8 @@ export function Trabajos({ cliente }: { cliente: SupabaseClient }) {
         )}
       </>}
     </section>
+    {/* El Taller es la pantalla de siempre: va fuera del diseño nuevo para no cambiarle los botones. */}
+    {verTaller && <Taller cliente={cliente} />}
+    </div>
   )
 }

@@ -251,7 +251,7 @@ describe('Ficha única del equipo', () => {
     t.planes = [{ id: '9001-01-01', modalidad_sat: 'RUTA_TALLER' }]
     montar('/equipos/907', { t })
     expect(await screen.findByText('De alta')).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: 'Dar de baja' })).toHaveClass('peligro')
+    expect(screen.getByRole('button', { name: 'Dar de baja' })).toHaveClass('secundario', 'peligro')   // abre: borde rojo
     const bloque = screen.getByRole('region', { name: 'Situación del equipo' })
     expect(within(bloque).getAllByRole('group').map((g) => g.getAttribute('aria-label'))).toEqual(['De quién es', 'Plan', 'Dónde está ahora'])
     const dueno = within(bloque).getByRole('group', { name: 'De quién es' })

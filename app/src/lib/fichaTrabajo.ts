@@ -18,6 +18,13 @@ export type FichaTrabajo = {
   equipos?: EquiposDelTrabajo
   /** Cronología; ausente si no se ha podido leer. De más reciente a más antigua. */
   eventos?: Evento[]
+  /** Avance y cierre según v_trabajos_progreso (siguiente paso y «Cerrar trabajo»); ausente si no se ha podido leer. */
+  progreso?: ProgresoFicha
+}
+
+export type ProgresoFicha = {
+  alcance_vigente: number | null; pendientes: number | null; completo?: boolean | null; fecha_ultimo_terminado?: string | null
+  se_puede_cerrar?: boolean | null; motivo_no_cerrable?: string | null
 }
 
 type FilaTrabajo = {
@@ -77,12 +84,14 @@ export async function cargarFichaTrabajo(cliente: SupabaseClient, id: number): P
   const f = r.data as unknown as FilaTrabajo | null
   if (!f) return null
 
-  const [tec, eqs, evT, evD] = await Promise.all([
+  const [tec, eqs, evT, evD, prog] = await Promise.all([
     f.tecnico_id ? cliente.from('usuarios').select('id, nombre').eq('id', f.tecnico_id) : Promise.resolve({ data: [], error: null }),
     // '*' y no la lista: así trae recibido_en (BD-16) si la base ya lo tiene, y no falla si aún no.
     cliente.from('trabajo_equipos').select('*').eq('trabajo_id', id).eq('anulado', false),
     cliente.from('eventos').select('*').eq('tabla', 'trabajos').eq('registro_id', String(id)).order('ocurrido_en', { ascending: false }).limit(200),
     cliente.from('eventos').select('*').eq('datos->>trabajo_id', String(id)).order('ocurrido_en', { ascending: false }).limit(200),
+    // '*': las columnas del cierre llegan cuando la base las tenga, sin romper antes (como la lista de Trabajos).
+    cliente.from('v_trabajos_progreso').select('*').eq('trabajo_id', id),
   ])
   const nombre = !tec.error && Array.isArray(tec.data) ? (tec.data as { nombre: string }[])[0]?.nombre : undefined
   const centro = f.planes?.centros ?? null
@@ -93,6 +102,8 @@ export async function cargarFichaTrabajo(cliente: SupabaseClient, id: number): P
   }
   const ficha: FichaTrabajo = { trabajo }
   if (!eqs.error && Array.isArray(eqs.data)) ficha.equipos = resumirEquipos(eqs.data as { cantidad: number | null; situacion: string; recibido_en?: string | null }[])
+  const filaProg = !prog.error && Array.isArray(prog.data) ? (prog.data as (ProgresoFicha & { trabajo_id: number })[]).find((x) => Number(x.trabajo_id) === id) : undefined
+  if (filaProg) ficha.progreso = filaProg
   if (!evT.error && !evD.error && Array.isArray(evT.data) && Array.isArray(evD.data)) {
     const porId = new Map<number, Evento>()
     for (const e of [...(evT.data as Evento[]), ...(evD.data as Evento[])]) {

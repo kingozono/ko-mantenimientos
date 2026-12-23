@@ -159,9 +159,10 @@ describe('Equipos · motivo de la baja en el móvil', () => {
     return t
   }
   it('en la tarjeta de la lista, la marca va junto al nombre, en el mismo bloque', async () => {
-    montar('/equipos', tablasBaja())
-    const nombre = await screen.findByText('Generador ficticio F · nº KO-00007')
-    const bloque = nombre.closest('.equipo-valor')!
+    // Móvil V1.2 · 1C: la lista nueva del técnico; buscando por la pegatina (sale aunque no esté pendiente).
+    montar('/equipos?buscar=KO-00007', tablasBaja())
+    const nombre = await screen.findByText('Nº KO-00007')
+    const bloque = nombre.closest('.mv-equipo-datos')!
     expect(bloque).not.toBeNull()
     await waitFor(() => expect(bloque).toHaveTextContent('De baja · Reciclaje / achatarrado'))
   })

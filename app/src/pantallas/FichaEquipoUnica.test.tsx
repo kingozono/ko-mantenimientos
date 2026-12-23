@@ -263,9 +263,10 @@ describe('Ficha única del equipo', () => {
     expect(plan).toHaveTextContent('Vence el 20/06/2027 · AL DÍA')
     expect(plan).toHaveTextContent('quedan 180 días')
     expect(within(bloque).getByRole('group', { name: 'Dónde está ahora' })).toHaveTextContent('Recogido, de camino al taller')
-    // Lo de abajo, en su orden: historiales, fotos y, al final, «Datos y configuración» (plegado).
+    // Lo de abajo, en su orden: historiales, fotos, otros equipos del centro (23/12, 13:43) y, al final, «Datos y configuración» (plegado).
+    await screen.findByRole('region', { name: 'Otros equipos de este centro' })
     const titulos = [...document.querySelectorAll('.ficha-equipo h2')].map((h) => h.textContent)
-    expect(titulos).toEqual(['Historial de trabajos', 'Historial de planes', 'Sustituciones', 'Fotos del equipo'])
+    expect(titulos).toEqual(['Historial de trabajos', 'Historial de planes', 'Sustituciones', 'Fotos del equipo', 'Otros equipos de este centro (1)'])
     await userEvent.click(screen.getByRole('button', { name: 'Editar datos' }))
     const datos = await screen.findByRole('region', { name: 'Datos y configuración' })
     const fotos = screen.getByRole('region', { name: 'Fotos del equipo' })

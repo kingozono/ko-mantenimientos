@@ -402,12 +402,57 @@ label.boton { display: inline-flex; align-items: center; gap: 0.4rem; }
     display: flex; align-items: center; justify-content: space-between; width: 100%; min-height: 32px;
     border: 0; border-radius: 8px; cursor: pointer; color: var(--color-tinta); font-family: inherit; text-align: left;
   }
-  .marco:not(.tecnico) .cabecera nav button.menu-grupo::after { content: '▾'; font-size: 0.75rem; color: #5f6066; transition: transform 0.15s; }
-  .marco:not(.tecnico) .cabecera nav button.menu-grupo[aria-expanded='false']::after { transform: rotate(-90deg); }
+  /* 23/12 (administración, como en su otra app): icono del apartado, nombre y flecha a la derecha: ‹ abierto, ⌄ plegado. */
+  .marco:not(.tecnico) .cabecera nav button.menu-grupo { justify-content: flex-start; gap: 0.6rem; }
+  .marco:not(.tecnico) .cabecera nav button.menu-grupo .icono { width: 18px; height: 18px; flex: none; color: #5f6066; }
+  .marco:not(.tecnico) .cabecera nav button.menu-grupo .menu-grupo-texto { flex: 1; min-width: 0; }
+  .marco:not(.tecnico) .cabecera nav button.menu-grupo .menu-grupo-flecha { width: 16px; height: 16px; transition: transform 0.15s; }
+  .marco:not(.tecnico) .cabecera nav button.menu-grupo[aria-expanded='true'] .menu-grupo-flecha { transform: rotate(90deg); }
   .marco:not(.tecnico) .cabecera nav button.menu-grupo:hover { background: var(--color-fondo); }
   .marco:not(.tecnico) .cabecera nav button.menu-grupo:focus-visible { outline: 2px solid var(--color-accion); outline-offset: 2px; }
+  /* 23/12 16:38 (administración): en gris solo los títulos de apartado (Planificar, Seguir, Facturar, Configurar);
+     lo que hay dentro, sobre blanco. */
+  .marco:not(.tecnico) .cabecera nav button.menu-grupo { min-height: 40px; margin-bottom: 2px; background: #f1f3f4; }
+  .marco:not(.tecnico) .cabecera nav button.menu-grupo:hover { background: #e3e5e8; }
+  .marco:not(.tecnico) .cabecera nav .menu-tarjeta { background: var(--color-superficie); }
+  .marco:not(.tecnico) .cabecera nav .menu-tarjeta a:hover:not(.active) { background: #f1f3f4; }
   /* 21/12: con la misma fuerza que la regla de la tarjeta (display: flex), que si no la pisaba y el apartado no se plegaba. */
   .marco:not(.tecnico) .cabecera nav .menu-tarjeta[hidden], .cabecera nav .menu-tarjeta[hidden] { display: none; }
+
+  /* 23/12 (administración): las 3 rayas arriba a la izquierda contraen el menú a una columna de iconos. */
+  .cabecera-arriba { display: flex; align-items: center; gap: 0.5rem; min-width: 0; }
+  .cabecera-arriba .marca { flex-direction: column; align-items: flex-start; gap: 2px; min-width: 0; padding: 0; }
+  .cabecera-arriba .marca img { height: 28px; }
+  .cabecera .menu-hamburguesa, .cabecera .menu-hamburguesa:hover {
+    flex: none; width: 40px; height: 40px; min-height: 0; padding: 0; display: inline-grid; place-items: center;
+    border: 0; border-radius: 10px; background: transparent; color: var(--color-tinta); cursor: pointer;
+  }
+  .cabecera .menu-hamburguesa:hover { background: var(--color-fondo); }
+  .cabecera .menu-hamburguesa .icono { width: 22px; height: 22px; }
+  .cabecera .menu-hamburguesa:focus-visible { outline: 2px solid var(--color-accion); outline-offset: 2px; }
+  .marco.menu-contraido { grid-template-columns: 72px minmax(0, 1fr); }
+  .marco.menu-contraido > .contenido { max-width: calc(1280px + 176px); }   /* el ancho que deja libre el menú */
+  .marco.menu-contraido > .cabecera { padding: 1rem 0.5rem; align-items: center; gap: var(--esp-3); overflow-x: hidden; }
+  .marco.menu-contraido .cabecera-arriba { justify-content: center; }
+  .marco.menu-contraido .cabecera-derecha { display: none; }
+  .marco.menu-contraido:not(.tecnico) .menu-rapidas { grid-template-columns: 1fr; gap: 4px; width: 100%; justify-items: center; }
+  .marco.menu-contraido:not(.tecnico) .menu-rapidas .menu-rapida { width: 44px; min-height: 44px; height: 44px; padding: 0; border-radius: 12px; }
+  .marco.menu-contraido:not(.tecnico) .cabecera nav { gap: 4px; width: 100%; align-items: center; }
+  .menu-contraido-item { display: flex; justify-content: center; width: 100%; }
+  .marco.menu-contraido .cabecera nav .menu-contraido-item > a, .marco.menu-contraido .cabecera nav .menu-contraido-item > button {
+    width: 44px; height: 44px; min-height: 44px; padding: 0; display: inline-grid; place-items: center;
+    border: 0; border-radius: 12px; background: transparent; color: #5f6066; cursor: pointer;
+  }
+  .marco.menu-contraido .cabecera nav .menu-contraido-item > a:hover:not(.active),
+  .marco.menu-contraido .cabecera nav .menu-contraido-item > button:hover:not(.active) { background: #f1f3f4; }
+  .marco.menu-contraido .cabecera nav .menu-contraido-item > a.active,
+  .marco.menu-contraido .cabecera nav .menu-contraido-item > button.active { background: var(--color-accion-palido); color: var(--color-accion-oscuro); }
+  .marco.menu-contraido .cabecera nav .menu-contraido-item .icono { width: 20px; height: 20px; color: inherit; }
+  .marco.menu-contraido .cabecera nav .menu-contraido-item > :focus-visible { outline: 2px solid var(--color-accion); outline-offset: 2px; }
+  .nota-contraido {
+    position: fixed; z-index: 50; transform: translateY(-50%); padding: 4px 8px; border-radius: 6px; pointer-events: none;
+    background: var(--color-tinta); color: #fff; font-size: 0.8125rem; font-weight: 500; white-space: nowrap;
+  }
 }
 
 /* Movimientos (15/12): pestañas Recogidos · Recibidos · Entregados encima de cada historial. */

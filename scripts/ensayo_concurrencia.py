@@ -8,6 +8,15 @@ Qué comprueba, con DOS sesiones PostgreSQL reales y un observador:
   E3  Claves distintas en planes distintos: la segunda NO espera (el cerrojo es por clave, no global).
   E4  Claves distintas en el mismo plan: la segunda se rechaza sin crear un segundo trabajo abierto.
   E5  fn_evento_existente suelta, misma clave: la segunda espera y, tras confirmar la primera, ve su evento.
+  E6-E7 fn_transporte_prever y fn_transporte_enviar, misma clave: un solo transporte, un solo envío.
+  E10 fn_plan_centro_anadir, misma clave y datos: la segunda ESPERA y recibe la misma cobertura; una fila, un evento
+      (antes: «El plan … ya cubre ese centro», plan multicentro #590).
+  E11 fn_plan_centro_anadir, misma clave y OTROS datos: la segunda espera y se rechaza («ya se usó con otros datos»).
+  E12 fn_plan_centro_quitar, misma clave y datos: la segunda espera y recibe la misma cobertura; una sola baja y un
+      evento (antes: «El plan … no cubre ese centro»).
+  E13 fn_plan_centro_quitar, misma clave y OTROS datos: la segunda espera y se rechaza («ya se usó con otros datos»).
+  E14 Vuelta atrás de 20261222110000 con un alta SIN confirmar: la vuelta espera al alta y, al confirmarse, se niega;
+      la tabla, la fila y las funciones siguen. Necesita plan_centros vacía al empezar (base nueva); si no, se omite.
 
 «Espera» se mide con pg_blocking_pids desde una tercera conexión, no con tiempos.
 
@@ -152,6 +161,10 @@ def ejecutar_como(uid, llamada):
         con.close()
 
 
+def centro_de(plan):
+    return sql("select centro_id from public.planes where id = %s", (plan,))[0][0]
+
+
 def prever(trabajo, clave):
     return ("select public.fn_transporte_prever(%s::uuid, %s, 'SALIDA', 'AGENCIA_NUESTRA', 'Agencia ficticia', null, 1, current_date, null)",
             (clave, trabajo))
@@ -159,6 +172,62 @@ def prever(trabajo, clave):
 
 def enviar_transporte(transporte, clave):
     return ("select public.fn_transporte_enviar(%s::uuid, %s, current_date, null, null)", (clave, transporte))
+
+
+def anadir_centro(plan, centro, clave, nota=None):
+    return ("select public.fn_plan_centro_anadir(%s::uuid, %s, %s, %s)", (clave, plan, centro, nota))
+
+
+def quitar_centro(plan, centro, clave, motivo="Motivo ficticio de ensayo"):
+    return ("select public.fn_plan_centro_quitar(%s::uuid, %s, %s, %s)", (clave, plan, centro, motivo))
+
+
+VUELTA_PLAN_CENTROS = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "supabase", "vueltas",
+                                   "vuelta_20261222110000_plan_centros.sql")
+
+
+def vuelta_con_alta_en_curso(uid, plan, centro, clave):
+    """E14: A añade un centro y NO confirma; B (propietario) lanza la vuelta atrás. Devuelve (id de A, resultado de B,
+    si B esperó a A). B nunca confirma: si la vuelta pasara, se deshace igualmente (la base no pierde la migración)."""
+    with open(VUELTA_PLAN_CENTROS, encoding="utf-8") as f:
+        vuelta = f.read()
+    con_a, cur_a, pid_a = sesion(uid)
+    con_b, cur_b, pid_b = sesion(uid, como_cliente=False)
+    obs = conectar()
+    obs.autocommit = True
+    cur_o = obs.cursor()
+    salida = {}
+
+    def lanzar_b():
+        try:
+            cur_b.execute(vuelta)
+            salida["b"] = ("ok", None)
+        except Exception as e:  # noqa: BLE001
+            salida["b"] = ("error", str(e).strip().splitlines()[0])
+        finally:
+            con_b.rollback()
+
+    try:
+        cur_a.execute(*anadir_centro(plan, centro, clave))
+        res_a = cur_a.fetchone()[0]
+        hilo = threading.Thread(target=lanzar_b)
+        hilo.start()
+        espero = False
+        limite = time.time() + 10
+        while time.time() < limite and hilo.is_alive():
+            cur_o.execute("select %s = any(pg_blocking_pids(%s))", (pid_a, pid_b))
+            if cur_o.fetchone()[0]:
+                espero = True
+                break
+            time.sleep(0.05)
+        con_a.commit()
+        hilo.join(15)
+        if hilo.is_alive():
+            sys.exit("RECHAZADO: la sesión B no terminó en 15 s")
+        return res_a, salida["b"], espero
+    finally:
+        for c in (con_a, con_b, obs):
+            c.close()
 
 
 def duelo(llamada_a, llamada_b, uid, esperar, b_como_cliente=True):
@@ -296,6 +365,63 @@ def main():
     comprobar("E7 fn_transporte_enviar, misma clave: B recibe el mismo resultado", b == ("ok", a), f"A={a} B={b}")
     comprobar("E7 un solo evento de envío, una sola entrega y el transporte en camino",
               n_ev == 1 and n_ent == 1 and estado == "EN_CAMINO", f"eventos={n_ev} entregas={n_ent} estado={estado}")
+
+    # ---- Plan multicentro (#590). Va primero E14, que necesita plan_centros vacía.
+    if sql("select to_regclass('public.plan_centros') is null")[0][0]:
+        print("OMITIDO E10-E14: falta la migración 20261222110000_plan_centros.sql")
+    else:
+        # E14 · vuelta atrás con un alta sin confirmar: espera y, al confirmarse el alta, se niega
+        if sql("select count(*) from public.plan_centros")[0][0] != 0:
+            print("OMITIDO E14: plan_centros ya tiene filas (usa una base nueva para este escenario)")
+        else:
+            plan, centro, k = nuevo_plan(), centro_de(nuevo_plan()), str(uuid.uuid4())
+            a, b, espero = vuelta_con_alta_en_curso(uid, plan, centro, k)
+            n_pc = sql("select count(*) from public.plan_centros where plan_id = %s", (plan,))[0][0]
+            n_fn = sql("select count(*) from pg_proc where proname in ('fn_plan_centro_anadir', 'fn_plan_centro_quitar')")[0][0]
+            comprobar("E14 vuelta con un alta sin confirmar: la vuelta espera de verdad al alta", espero)
+            comprobar("E14 la vuelta se niega al ver el alta ya confirmada (no se cuela entre contar y eliminar)",
+                      b[0] == "error" and "No se vuelve atrás: plan_centros tiene 1 fila(s)" in str(b[1]), f"B={b}")
+            comprobar("E14 la tabla, la fila del alta y las funciones siguen", n_pc == 1 and n_fn == 2, f"filas={n_pc} funciones={n_fn}")
+
+        # E10 · fn_plan_centro_anadir, misma clave y mismos datos
+        plan, centro, k = nuevo_plan(), centro_de(nuevo_plan()), str(uuid.uuid4())
+        a, b, espero = duelo(anadir_centro(plan, centro, k), anadir_centro(plan, centro, k), uid, esperar=True)
+        n_pc = sql("select count(*) from public.plan_centros where plan_id = %s", (plan,))[0][0]
+        n_ev = sql("select count(*) from public.eventos where clave_operacion = %s", (k,))[0][0]
+        comprobar("E10 fn_plan_centro_anadir, misma clave: B espera de verdad a A", espero)
+        comprobar("E10 fn_plan_centro_anadir, misma clave: B recibe la misma cobertura", b == ("ok", a), f"A={a} B={b}")
+        comprobar("E10 una sola cobertura y un solo evento", n_pc == 1 and n_ev == 1, f"coberturas={n_pc} eventos={n_ev}")
+
+        # E11 · fn_plan_centro_anadir, misma clave y otros datos
+        plan, centro, k = nuevo_plan(), centro_de(nuevo_plan()), str(uuid.uuid4())
+        a, b, espero = duelo(anadir_centro(plan, centro, k), anadir_centro(plan, centro, k, "Otra nota ficticia"), uid, esperar=True)
+        n_pc = sql("select count(*) from public.plan_centros where plan_id = %s", (plan,))[0][0]
+        n_ev = sql("select count(*) from public.eventos where clave_operacion = %s", (k,))[0][0]
+        comprobar("E11 fn_plan_centro_anadir, misma clave y otros datos: B espera de verdad a A", espero)
+        comprobar("E11 B se rechaza por otros datos (no por «ya cubre ese centro»)",
+                  b[0] == "error" and "ya se usó con otros datos" in str(b[1]), f"B={b}")
+        comprobar("E11 una sola cobertura y un solo evento", n_pc == 1 and n_ev == 1, f"coberturas={n_pc} eventos={n_ev}")
+
+        # E12 · fn_plan_centro_quitar, misma clave y mismos datos
+        plan, centro, ka, k = nuevo_plan(), centro_de(nuevo_plan()), str(uuid.uuid4()), str(uuid.uuid4())
+        pc = ejecutar_como(uid, anadir_centro(plan, centro, ka))
+        a, b, espero = duelo(quitar_centro(plan, centro, k), quitar_centro(plan, centro, k), uid, esperar=True)
+        n_baja = sql("select count(*) from public.plan_centros where plan_id = %s and baja_en is not null", (plan,))[0][0]
+        n_ev = sql("select count(*) from public.eventos where clave_operacion = %s", (k,))[0][0]
+        comprobar("E12 fn_plan_centro_quitar, misma clave: B espera de verdad a A", espero)
+        comprobar("E12 fn_plan_centro_quitar, misma clave: B recibe la misma cobertura", b == ("ok", a) and a == pc, f"alta={pc} A={a} B={b}")
+        comprobar("E12 una sola baja y un solo evento", n_baja == 1 and n_ev == 1, f"bajas={n_baja} eventos={n_ev}")
+
+        # E13 · fn_plan_centro_quitar, misma clave y otros datos
+        plan, centro, ka, k = nuevo_plan(), centro_de(nuevo_plan()), str(uuid.uuid4()), str(uuid.uuid4())
+        ejecutar_como(uid, anadir_centro(plan, centro, ka))
+        a, b, espero = duelo(quitar_centro(plan, centro, k), quitar_centro(plan, centro, k, "Otro motivo ficticio"), uid, esperar=True)
+        n_baja = sql("select count(*) from public.plan_centros where plan_id = %s and baja_en is not null", (plan,))[0][0]
+        n_ev = sql("select count(*) from public.eventos where clave_operacion = %s", (k,))[0][0]
+        comprobar("E13 fn_plan_centro_quitar, misma clave y otros datos: B espera de verdad a A", espero)
+        comprobar("E13 B se rechaza por otros datos (no por «no cubre ese centro»)",
+                  b[0] == "error" and "ya se usó con otros datos" in str(b[1]), f"B={b}")
+        comprobar("E13 una sola baja y un solo evento", n_baja == 1 and n_ev == 1, f"bajas={n_baja} eventos={n_ev}")
 
     print(f"\ntotal {sum(resultados)}/{len(resultados)}")
     sys.exit(0 if all(resultados) else 1)

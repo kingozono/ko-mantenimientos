@@ -14,6 +14,7 @@ import { esOficina, haceDeTecnico, type Perfil } from '../lib/sesion'
 import { useCola } from '../lib/cola/ProveedorCola'
 import { hoyEnEspana } from '../lib/fechas'
 import { usePc } from '../lib/pantalla'
+import { CabeceraEquipos } from '../componentes/equipos/CabeceraEquipos'
 import { TituloSeccion } from '../componentes/ui/Seccion'
 import { Insignia, type TonoInsignia } from '../componentes/ui/Piezas'
 import { TableroTaller } from './TableroTaller'
@@ -361,17 +362,28 @@ function EquiposClasico({ cliente, perfil }: { cliente: SupabaseClient; perfil: 
   const hayFiltros = !!(zona || filtro.situacion || filtro.tipo || filtro.sinTecnico || filtro.conTrabajo || filtro.texto)
 
   return (
-    <section className="equipos-situacion">
+    <section className={pc ? 'equipos-situacion fv eq-pantalla' : 'equipos-situacion'}>
+      {pc ? (
+        <CabeceraEquipos filas={Array.isArray(filas) ? filas : null} elegida={filtro.situacion}
+          a={(s) => { const n = new URLSearchParams(params); n.set('situacion', s); return `?${n.toString()}` }}
+          acciones={<>
+            <span className="eq-vista">
+              <button type="button" aria-pressed={!tablero} onClick={() => poner('vista', '')}>Lista</button>
+              <button type="button" aria-pressed={tablero} onClick={() => poner('vista', 'tablero')}>Tablero</button>
+            </span>
+            {!enCabecera && <button type="button" className="secundario" onClick={() => setIntento((n) => n + 1)} disabled={filas === null}>Actualizar</button>}
+          </>} />
+      ) : (
       <div className="titulo-con-accion">
-        {pc ? <TituloSeccion titulo="Equipos" sub="Dónde está cada equipo y desde cuándo. Pulsa un equipo para ver su ficha y su historial." />
-          : <TituloSeccion etiqueta="Las tres preguntas" titulo="Equipos"
-              sub="Dónde está cada equipo, qué le queda a su trabajo y cuándo vence su plan." />}
+        <TituloSeccion etiqueta="Las tres preguntas" titulo="Equipos"
+          sub="Dónde está cada equipo, qué le queda a su trabajo y cuándo vence su plan." />
         <span className="acciones-titulo">
           <button type="button" className={tablero ? 'secundario' : ''} aria-pressed={!tablero} onClick={() => poner('vista', '')}>Lista</button>
           {' '}<button type="button" className={tablero ? '' : 'secundario'} aria-pressed={tablero} onClick={() => poner('vista', 'tablero')}>Tablero</button>
           {!enCabecera && <>{' '}<button className="secundario" onClick={() => setIntento((n) => n + 1)} disabled={filas === null}>Actualizar</button></>}
         </span>
       </div>
+      )}
       <form className="filtros" role="search" onSubmit={(e) => e.preventDefault()}>
         <label>Dónde está
           <select value={filtro.situacion} onChange={(e) => poner('situacion', e.target.value)}>

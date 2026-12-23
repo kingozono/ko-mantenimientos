@@ -348,3 +348,14 @@ describe('Ficha única del equipo', () => {
     expect(textoCamposDato(null, true)).toBe('')
   })
 })
+
+describe('Ficha del equipo · diseño nuevo (23/12/2026)', () => {
+  it.each([['tecnico', false, false], ['tecnico', true, true], ['oficina', false, true]] as const)('%s, PC %s: diseño nuevo %s (el técnico en el móvil conserva el suyo)', async (rol, pc, nuevo) => {
+    montar('/equipos/907', { rol, pc })
+    const situacion = await screen.findByRole('region', { name: 'Situación del equipo' })
+    expect(document.querySelector('.ficha-equipo')!.classList.contains('fv')).toBe(nuevo)
+    expect(situacion.closest('header') !== null).toBe(nuevo)
+    // En los dos, de quién es · plan · dónde está ahora, en ese orden.
+    expect([...situacion.querySelectorAll('[role=group]')].map((g) => g.getAttribute('aria-label'))).toEqual(['De quién es', 'Plan', 'Dónde está ahora'])
+  })
+})

@@ -14,7 +14,8 @@ import { fechaActual, type FilaNueva } from './borradorPlanes'
 import { sumarDias } from './fechas'
 import { fechaCorta, type Fila } from './vencimientos'
 
-export const MAXIMO_POR_DIA = 6
+/** Valor de partida; se cambia en la pantalla cada vez (administración, 23/12/2026: 6 se quedaba justo). */
+export const MAXIMO_POR_DIA = 8
 
 export type OpcionesPropuesta = {
   hoy: string

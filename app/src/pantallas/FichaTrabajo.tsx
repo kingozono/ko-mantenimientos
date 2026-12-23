@@ -151,7 +151,8 @@ export function FichaTrabajo({ cliente }: { cliente: SupabaseClient }) {
 
       {abierto && seTerminaAqui(t.tipo) && sesion.tipo === 'dentro' && (
         <TerminarTrabajo cliente={cliente} usuarioId={sesion.perfil.id} trabajoId={t.id} tipo={t.tipo} centroId={t.centro_id}
-          marcaCargo={rol !== 'tecnico'} alTerminar={() => setVez((n) => n + 1)} />
+          marcaCargo={rol !== 'tecnico'} dondeSeHace={t.donde_se_hace} conEntrega={acciones.includes('entrega')}
+          alTerminar={() => setVez((n) => n + 1)} />
       )}
 
       <h2>Cronología</h2>

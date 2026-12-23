@@ -52,6 +52,13 @@ describe('Equipos por revisar', () => {
     expect(within(nav).getByRole('link', { name: 'Centros' })).toHaveAttribute('href', '/centros-revisar')
   })
 
+  it('arriba, cuántos casos hay de cada tipo (sin contar los resueltos)', async () => {
+    montar()
+    await screen.findByRole('list', { name: 'Casos pendientes' })
+    const tipos = ['Posible duplicado', 'Cambio de centro por confirmar', 'Sin modelo o sin número de serie']
+    expect(tipos.map((t) => screen.getByText(t, { selector: 'dt' }).nextElementSibling?.textContent)).toEqual(['1', '1', '1'])
+  })
+
   it('unir un duplicado pide motivo y envía el destino elegido; un corte de red reintenta con la misma clave', async () => {
     let fallos = 1
     const f = montar('administracion', async () => (fallos-- > 0

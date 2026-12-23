@@ -64,3 +64,8 @@
 .pestanas-ruta a.activa { color: var(--color-accion-oscuro); border-bottom-color: var(--color-accion); }
 .rutas-hoy-lista { list-style: none; margin: 0; padding: 0; display: grid; gap: 0.5rem; }
 .rutas-hoy-lista li { display: flex; justify-content: space-between; gap: var(--esp-3); }
+/* Panel › «Entregas previstas»: solo las entregas de hoy (propuesta del 22/12). */
+.seg-filtro-quitar { margin: 0 0 var(--esp-3); }
+.seg-filtro-resumen { margin: 0 0 var(--esp-3); }
+.seg-filtro-tabla { width: 100%; }
+.seg-filtro-tabla tr.seg-filtro-hecha td { color: var(--color-suave); }

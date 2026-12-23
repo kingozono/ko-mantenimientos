@@ -13,6 +13,7 @@ import { consultaFalsa } from '../pruebas/consultaFalsa'
 import { tablasEquipoFicha } from '../pruebas/equipoFichaFicticia'
 import { buscarEquiposDeBaja, leerMarcasBaja } from '../lib/bajaEquipos'
 import type { SupabaseClient } from '@supabase/supabase-js'
+import { abrirHistorial, pasos } from '../pruebas/fichaEquipoPruebas'
 
 const configOk = { ok: true as const, url: 'https://ejemplo.supabase.co', clave: 'sb_publishable_ficticia' }
 const YO = '00000000-0000-4000-8000-000000000001'
@@ -192,9 +193,12 @@ describe('Ficha del equipo · De baja', () => {
       { id: 61, tipo: 'trabajo_terminar', tabla: 'trabajos', registro_id: '13', autor: YO, ocurrido_en: '2026-12-21T10:00:00Z', registrado_en: '2026-12-21T10:00:00Z',
         datos: { codigo_tipo: 'DES', retirados_dados_de_baja: [{ equipo_id: 907, motivo: 'RECICLAJE', motivo_nombre: 'Reciclaje / achatarrado', situacion: 'EN_TALLER' }] } })
     montar('/equipos/907', { tablas: t })
-    const h = await screen.findByRole('region', { name: 'Historial' })
-    await waitFor(() => expect(within(h).getAllByRole('listitem')[0]).toHaveTextContent(/Retirado y dado de baja.*Reciclaje \/ achatarrado/))
-    expect(within(h).getAllByRole('listitem')[1]).toHaveTextContent(/Dado de baja.*Reciclaje \/ achatarrado.*sale de su plan 9001-01-01.*anotado por Oficina ficticia/)
+    // Diseño del 23/12: el cierre va en los pasos de su trabajo (T-00013) y la baja, en «Del equipo».
+    const h = await abrirHistorial()
+    const t13 = within(h).getByRole('listitem', { name: 'T-00013 · Mantenimiento' })
+    expect(t13).toHaveTextContent('Retirado y dado de baja')                                  // situación del equipo en ese trabajo
+    await waitFor(() => expect(pasos(h).some((x) => /Retirado y dado de baja.*Reciclaje \/ achatarrado/.test(x))).toBe(true))
+    expect(pasos(h).some((x) => /Dado de baja.*Reciclaje \/ achatarrado.*sale de su plan 9001-01-01.*anotado por Oficina ficticia/.test(x))).toBe(true)
   })
 
   const deBaja = () => tablasConBaja({ activo: false, baja_en: '2026-12-21T09:30:00Z', baja_motivo: 'RECICLAJE', baja_nota: 'Viene de una desinstalación (ficticia)', baja_por: YO })

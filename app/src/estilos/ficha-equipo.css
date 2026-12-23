@@ -23,6 +23,7 @@
 .ficha-equipo-cifra-nota { font-size: 0.75rem; color: var(--color-suave); margin-top: 0.25rem; }
 .ficha-equipo-columnas { display: flex; flex-wrap: wrap; gap: var(--esp-5); align-items: flex-start; }
 .ficha-equipo-columnas > .ficha-equipo-bloque { flex: 1 1 260px; }
+.ficha-equipo-lateral > .ficha-equipo-bloque { min-width: 0; }
 .ficha-equipo-columnas > .ficha-equipo-historial { flex: 2 1 420px; }
 .ficha-equipo-historial ul { list-style: none; margin: 0; padding: 0; }
 .ficha-equipo-evento { display: flex; gap: var(--esp-4); padding: 0.875rem 0; border-top: 1px solid var(--color-borde); }
@@ -86,3 +87,26 @@
   .ficha-equipo-evento { gap: var(--esp-3); }
   .ficha-equipo-evento .cuando { width: 72px; }
 }
+
+/* Diseño aprobado de la ficha única (23/12/2026): historial de trabajos (tarjetas plegables), historial de planes y lateral. */
+.ficha-equipo-ahora { align-items: flex-start; }
+.ficha-equipo-ahora > div { min-width: 0; overflow-wrap: anywhere; }
+.ficha-equipo-plan-titulo { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0.375rem; }
+.ficha-equipo-sat { color: var(--color-tinta); }
+.ficha-equipo-sat.suave { color: var(--color-suave); }
+.ficha-equipo-lateral { flex: 1 1 300px; display: flex; flex-direction: column; gap: var(--esp-5); min-width: 0; }
+.ficha-equipo-trabajos, .ficha-equipo-planes ul { list-style: none; margin: 0; padding: 0; }
+.ficha-equipo-trabajo, .ficha-equipo-plan { display: flex; flex-direction: column; gap: 0.125rem; padding: 0.75rem 0; border-top: 1px solid var(--color-borde); min-width: 0; overflow-wrap: anywhere; }
+.ficha-equipo-trabajo-cabeza { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem; }
+.ficha-equipo-plegable { margin-top: var(--esp-2); }
+.ficha-equipo-plegable-boton { display: flex; flex-wrap: wrap; align-items: center; gap: 0.25rem 0.625rem; width: 100%; min-height: var(--toque); padding: 0 0.75rem;
+  background: var(--color-fondo, transparent); border: 1px solid var(--color-borde); border-radius: 10px; color: var(--color-accion); font: inherit; text-align: left; cursor: pointer; }
+.ficha-equipo-plegable-titulo { font-weight: var(--peso-titulo); }
+.ficha-equipo-plegable-flecha { margin-left: auto; }
+.ficha-equipo-plegable-panel { padding-top: var(--esp-2); }
+.ficha-equipo-historial .ficha-equipo-pasos .ficha-equipo-evento { padding: 0.5rem 0; }
+.ficha-equipo-historial > .ficha-equipo-plegable { margin-top: var(--esp-4); }
+.ficha-equipo-mantenimientos li { display: flex; flex-wrap: wrap; gap: 0.125rem 0.75rem; padding: 0.375rem 0; border-top: 1px dashed var(--color-borde); }
+.ficha-equipo-mantenimientos li > :first-child { min-width: 5.75rem; }
+.ficha-equipo-mantenimientos li > :last-child { margin-left: auto; }
+.ficha-equipo-planes > .pequeno { margin-top: var(--esp-2); }

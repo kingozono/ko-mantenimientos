@@ -10,6 +10,7 @@ import { clienteFalso } from '../pruebas/clienteFalso'
 import { tablasDatos } from '../pruebas/datosFicticios'
 import { numero, textoConfiguracion, tiempos, validarConfiguracion } from '../lib/configuracion'
 import { IntervencionEquipo } from './ConfiguracionEquipo'
+import { abrirHistorial } from '../pruebas/fichaEquipoPruebas'
 
 const configOk = { ok: true as const, url: 'https://ejemplo.supabase.co', clave: 'sb_publishable_ficticia' }
 const conf = (id: string, creado: string, extra: Record<string, unknown>) => ({
@@ -52,7 +53,7 @@ describe('Configuración en la ficha del equipo', () => {
     await abrirDatos('Ver datos')
     expect(await screen.findByLabelText('Referencia vigente')).toHaveTextContent('Consigna 2,5 g/h · Modo Automático · Tiempos 30, 15 min')
     expect(screen.queryByText('Historial (2)')).toBeNull()                                              // no se repite
-    const historial = screen.getByRole('region', { name: 'Historial' })
+    const historial = await abrirHistorial()
     await waitFor(() => expect(historial).toHaveTextContent('Configuración de referencia'))
     expect(historial).toHaveTextContent('Consigna 2,5 g/h · Modo Automático · Tiempos 30, 15 min')
     expect(historial).toHaveTextContent('Cambio de configuración observado')

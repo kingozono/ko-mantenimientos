@@ -49,6 +49,11 @@ insert into internas values ('fn_rectificacion_piezas');
 -- Baja de equipos (21/12): la regla del trabajo pendiente (la usan fn_equipo_baja y fn_equipo_baja_comprobar) y el
 -- disparador que limpia los datos de la baja al volver a activo.
 insert into internas values ('fn_equipo_baja_bloqueos'), ('fn_equipo_baja_limpiar');
+-- Expediente SAT (22/12): ayudas internas de las funciones fn_expediente_* y disparador que guarda trabajos.expediente_id.
+insert into internas values ('fn_expediente_quien'), ('fn_expediente_vivo'), ('fn_expediente_equipo_insertar'),
+  ('fn_expediente_insertar'), ('fn_expediente_enlazar_interno'), ('fn_trabajos_expediente_guarda');
+-- P1 del dictamen sobre 756fc85: negativa única del técnico y disparador diferido «ningún trabajo abierto en un expediente cerrado».
+insert into internas values ('fn_expediente_del_tecnico'), ('fn_trabajos_expediente_cerrado');
 
 select is(
   (select count(*)::int

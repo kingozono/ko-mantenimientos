@@ -8,6 +8,11 @@ Qué comprueba, con DOS sesiones PostgreSQL reales y un observador:
   E3  Claves distintas en planes distintos: la segunda NO espera (el cerrojo es por clave, no global).
   E4  Claves distintas en el mismo plan: la segunda se rechaza sin crear un segundo trabajo abierto.
   E5  fn_evento_existente suelta, misma clave: la segunda espera y, tras confirmar la primera, ve su evento.
+  E6-E7 fn_transporte_prever y fn_transporte_enviar, misma clave: un solo transporte, un solo envío.
+  E8  fn_expediente_crear, misma clave y mismos datos: la segunda ESPERA y recibe el mismo expediente; queda un solo
+      expediente y un solo evento (antes: error de unicidad de eventos.clave_operacion).
+  E9  fn_expediente_crear, misma clave y OTROS datos: la segunda espera y se rechaza («ya se usó con otros datos»);
+      sigue habiendo un solo expediente y un solo evento.
 
 «Espera» se mide con pg_blocking_pids desde una tercera conexión, no con tiempos.
 
@@ -150,6 +155,14 @@ def ejecutar_como(uid, llamada):
         return res
     finally:
         con.close()
+
+
+def centro_de(plan):
+    return sql("select centro_id from public.planes where id = %s", (plan,))[0][0]
+
+
+def expediente(centro, clave, sintoma="Síntoma ficticio de ensayo"):
+    return ("select public.fn_expediente_crear(%s::uuid, %s, %s)", (clave, centro, sintoma))
 
 
 def prever(trabajo, clave):
@@ -296,6 +309,24 @@ def main():
     comprobar("E7 fn_transporte_enviar, misma clave: B recibe el mismo resultado", b == ("ok", a), f"A={a} B={b}")
     comprobar("E7 un solo evento de envío, una sola entrega y el transporte en camino",
               n_ev == 1 and n_ent == 1 and estado == "EN_CAMINO", f"eventos={n_ev} entregas={n_ent} estado={estado}")
+
+    # E8 · fn_expediente_crear, misma clave y mismos datos: el mismo expediente, uno solo y un solo evento
+    centro, k = centro_de(nuevo_plan()), str(uuid.uuid4())
+    a, b, espero = duelo(expediente(centro, k), expediente(centro, k), uid, esperar=True)
+    n_exp = sql("select count(*) from public.expedientes_sat where centro_id = %s", (centro,))[0][0]
+    n_ev = sql("select count(*) from public.eventos where clave_operacion = %s", (k,))[0][0]
+    comprobar("E8 fn_expediente_crear, misma clave: B espera de verdad a A", espero)
+    comprobar("E8 fn_expediente_crear, misma clave: B recibe el mismo expediente", b == ("ok", a), f"A={a} B={b}")
+    comprobar("E8 un solo expediente y un solo evento", n_exp == 1 and n_ev == 1, f"expedientes={n_exp} eventos={n_ev}")
+
+    # E9 · fn_expediente_crear, misma clave y otros datos: B espera y se rechaza, sin segundo expediente
+    centro, k = centro_de(nuevo_plan()), str(uuid.uuid4())
+    a, b, espero = duelo(expediente(centro, k), expediente(centro, k, "Otro síntoma ficticio"), uid, esperar=True)
+    n_exp = sql("select count(*) from public.expedientes_sat where centro_id = %s", (centro,))[0][0]
+    n_ev = sql("select count(*) from public.eventos where clave_operacion = %s", (k,))[0][0]
+    comprobar("E9 fn_expediente_crear, misma clave y otros datos: B espera de verdad a A", espero)
+    comprobar("E9 B se rechaza por otros datos (no por unicidad)", b[0] == "error" and "ya se usó con otros datos" in str(b[1]), f"B={b}")
+    comprobar("E9 un solo expediente y un solo evento", n_exp == 1 and n_ev == 1, f"expedientes={n_exp} eventos={n_ev}")
 
     print(f"\ntotal {sum(resultados)}/{len(resultados)}")
     sys.exit(0 if all(resultados) else 1)

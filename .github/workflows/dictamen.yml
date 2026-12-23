@@ -28,11 +28,32 @@
 #     en conversación, administración designa TAMBIÉN uno en conversación en los PR que tocan
 #     supabase/, .github/, scripts/ y gobierno. Esa red NO la aplica este fichero: es regla del
 #     flujo, está en CLAUDE.md, y el estado `dictamen` no puede comprobarla.
+#  6. HERENCIA TRAS UN MERGE DE MAIN (administración, 22/12/2026, 17:51). Si no hay dictamen sobre el
+#     último commit Y, el último dictamen del PR es APROBABLE sobre un commit X anterior y entre X e Y
+#     solo ha entrado main, el estado toma ese dictamen: «APROBABLE heredado de <X corto>: solo merge de
+#     main». Criterio técnico, sin juicio (función `heredar_dictamen`): base del PR = main; X es el
+#     último dictamen del PR por fecha, y todos los dictámenes sobre X son APROBABLE; X es antecesor de
+#     Y; ningún NO APROBABLE sobre un commit entre X e Y; cada commit de la cadena de primeros padres de
+#     X..Y es un merge de dos padres cuyo segundo padre está en main, y la cadena llega a X; y el cambio
+#     propio es idéntico: `git diff $(git merge-base main X) X` frente a `git diff main...Y`, con el mismo
+#     `git patch-id --verbatim` (más estricto que `--stable`: no ignora espacios), el mismo diff
+#     ENTERO con posiciones (patch-id no mira los números de línea), y los mismos archivos, tipo de
+#     cambio y modos. Y cada merge de la cadena es EXACTAMENTE el merge automático limpio de sus dos
+#     padres: `git merge-tree --write-tree` sin conflicto y con el mismo árbol (P1 del revisor sobre
+#     852c38f; necesita git 2.38 o posterior, si no, no se hereda). Si un conflicto resuelto a mano cambia una
+#     sola línea del cambio propio, no se hereda. Un NO APROBABLE nunca se hereda a favor, y uno
+#     posterior anula la herencia: sobre X o entre X e Y, o con fecha igual o posterior al primer dictamen
+#     sobre X, sobre el commit que sea (P1 del revisor sobre de0cb9b); sin fecha ISO válida, no se hereda.
+#     No cambia nada más: la independencia de Codex (su APROBABLE excluido
+#     no llega aquí), CODEX_DICTAMINA, los contradictorios y RUTAS_CON_DICTAMEN siguen igual. Para el
+#     historial se descargan los objetos de git de main y del PR en un repositorio vacío: son datos;
+#     nunca se extraen a disco ni se ejecutan. Si la descarga falla, no se hereda.
 #
 # Excepción (administración, 15/12/2026): si el PR solo toca pantallas y textos (RUTAS_SIN_DICTAMEN) y no hay
 # dictamen sobre ese SHA, el estado es success. Un NO APROBABLE sobre ese SHA sigue dando failure, y si el último
 # dictamen del PR (sobre cualquier commit) fue NO APROBABLE, el estado queda pending hasta un dictamen nuevo.
-# No usa secretos, no descarga ni ejecuta código del PR y no llama a ningún servicio externo.
+# No usa secretos, no ejecuta código del PR y no llama a ningún servicio externo. Para la regla 6 descarga los objetos
+# de git de main y del PR (como datos, sin extraerlos ni ejecutarlos) del propio repositorio, sin credenciales.
 # El trabajo se llama «calcular-dictamen» a propósito: el único nombre `dictamen` es el ESTADO que publica,
 # para que el ruleset exija ese estado y no el verde del propio trabajo.
 # Solo cuentan los dictámenes publicados por las cuentas de AUTORES_DICTAMEN (repositorio público: un comentario
@@ -96,7 +117,100 @@ jobs:
           RUTAS_CON_DICTAMEN: '^(docs/DECISIONES\.md$|app/src/lib/(clave|config|supabase|sesion|soloLectura|escritura|seguimientoAcceso)|app/src/lib/cola/|app/src/rutas/|app/src/(App|main)\.(test\.)?tsx$|app/src/componentes/Guardas\.(test\.)?tsx$)'
         run: |
           set -euo pipefail
+
+          # >>> heredar_dictamen (regla 6). La prueba scripts/probar_dictamen_herencia.sh extrae este bloque
+          # entre los marcadores: no cambiarlos de forma.
+          # heredar_dictamen GITDIR MAIN HEAD DICTAMENES_JSON
+          # Imprime el SHA X del dictamen heredado y devuelve 0 solo si se cumple TODO el criterio. Si no,
+          # devuelve 1 y deja el motivo en stderr. Ante cualquier duda o error, no se hereda.
+          heredar_dictamen() {
+            local g="$1" main="$2" head="$3" dj="$4"
+            local x v n bx by px py lineas linea c p1 p2 resto ultimo_p1 s
+            git -C "$g" rev-parse -q --verify "$main^{commit}" >/dev/null || { echo "sin historial de main" >&2; return 1; }
+            [[ "$head" =~ ^[0-9a-f]{40}$ ]] || { echo "SHA del último commit no válido" >&2; return 1; }
+            x=$(jq -r 'sort_by(.t) | last // empty | .sha' "$dj") || { echo "no se pudieron leer los dictámenes" >&2; return 1; }
+            v=$(jq -r 'sort_by(.t) | last // empty | .v' "$dj") || { echo "no se pudieron leer los dictámenes" >&2; return 1; }
+            [ "$v" = "APROBABLE" ] || { echo "el último dictamen del PR no es APROBABLE" >&2; return 1; }
+            [[ "$x" =~ ^[0-9a-f]{40}$ ]] || { echo "SHA del dictamen no válido" >&2; return 1; }
+            [ "$x" != "$head" ] || { echo "el dictamen ya es sobre el último commit" >&2; return 1; }
+            # Sobre X, solo APROBABLE: un NO APROBABLE sobre X nunca se hereda a favor.
+            n=$(jq -r --arg x "$x" '[ .[] | select(.sha == $x) | .v ] | unique | if . == ["APROBABLE"] then "si" else "no" end' "$dj") \
+              || { echo "no se pudieron leer los dictámenes" >&2; return 1; }
+            [ "$n" = "si" ] || { echo "sobre $x hay también un NO APROBABLE" >&2; return 1; }
+            # Un NO APROBABLE POSTERIOR en el tiempo al primer dictamen sobre X (o a la misma hora), sobre el commit
+            # que sea, anula la herencia (P1 del revisor sobre de0cb9b). Fechas que falten o no sean ISO: no se hereda.
+            n=$(jq -r '[ .[] | select((.t | type) != "string" or ((.t | test("^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$")) | not)) ] | length' "$dj") \
+              || { echo "no se pudieron leer los dictámenes" >&2; return 1; }
+            [ "$n" = "0" ] || { echo "hay dictámenes sin fecha válida" >&2; return 1; }
+            n=$(jq -r --arg x "$x" '([ .[] | select(.sha == $x) | .t ] | min) as $tx
+              | if $tx == null then "sin-fecha" else ([ .[] | select(.v != "APROBABLE" and .t >= $tx) ] | length | tostring) end' "$dj") \
+              || { echo "no se pudieron leer los dictámenes" >&2; return 1; }
+            [ "$n" = "0" ] || { echo "hay un NO APROBABLE posterior al dictamen sobre $x" >&2; return 1; }
+            git -C "$g" cat-file -e "$x^{commit}" 2>/dev/null || { echo "el commit $x no está en el historial" >&2; return 1; }
+            git -C "$g" cat-file -e "$head^{commit}" 2>/dev/null || { echo "el último commit no está en el historial" >&2; return 1; }
+            git -C "$g" merge-base --is-ancestor "$x" "$head" || { echo "$x no es antecesor del último commit" >&2; return 1; }
+            # Un NO APROBABLE sobre cualquier commit entre X y el último anula la herencia.
+            local noap
+            noap=$(jq -r '.[] | select(.v != "APROBABLE") | .sha' "$dj") || { echo "no se pudieron leer los dictámenes" >&2; return 1; }
+            while IFS= read -r s; do
+              [[ "$s" =~ ^[0-9a-f]{40}$ ]] || continue
+              git -C "$g" cat-file -e "$s^{commit}" 2>/dev/null || continue
+              if git -C "$g" merge-base --is-ancestor "$x" "$s" && git -C "$g" merge-base --is-ancestor "$s" "$head"; then
+                echo "hay un NO APROBABLE sobre $s, entre $x y el último commit" >&2; return 1
+              fi
+            done <<<"$noap"
+            # Entre X e Y, solo merges de main: cada commit de la cadena de primeros padres tiene dos padres,
+            # el segundo está en main, y la cadena llega a X.
+            lineas=$(git -C "$g" rev-list --first-parent --parents "$x..$head") || { echo "no se pudo recorrer X..Y" >&2; return 1; }
+            [ -n "$lineas" ] || { echo "no hay commits entre $x y el último" >&2; return 1; }
+            # `git merge-tree --write-tree` necesita git 2.38 o posterior: con uno anterior, no se hereda.
+            local gv gmay gmen tauto tmerge
+            gv=$(git version) || { echo "no se pudo leer la versión de git" >&2; return 1; }
+            [[ "$gv" =~ ^git\ version\ ([0-9]+)\.([0-9]+) ]] || { echo "versión de git no reconocida" >&2; return 1; }
+            gmay=${BASH_REMATCH[1]}; gmen=${BASH_REMATCH[2]}
+            { [ "$gmay" -gt 2 ] || { [ "$gmay" -eq 2 ] && [ "$gmen" -ge 38 ]; }; } \
+              || { echo "git $gmay.$gmen no tiene merge-tree --write-tree (hace falta 2.38)" >&2; return 1; }
+            ultimo_p1=""
+            while IFS= read -r linea; do
+              read -r c p1 p2 resto <<<"$linea"
+              [ -n "$p2" ] && [ -z "$resto" ] || { echo "el commit $c no es un merge de dos padres" >&2; return 1; }
+              git -C "$g" merge-base --is-ancestor "$p2" "$main" || { echo "el merge $c no trae main (su segundo padre no está en main)" >&2; return 1; }
+              # El árbol del merge tiene que ser EXACTAMENTE el del merge automático limpio de sus dos padres
+              # (P1 del revisor sobre 852c38f). Conflicto, error o cualquier diferencia: no se hereda.
+              tauto=$(git -C "$g" merge-tree --write-tree --no-messages "$p1" "$p2" 2>/dev/null) \
+                || { echo "el merge $c tiene conflictos o no se pudo rehacer de forma automática" >&2; return 1; }
+              [[ "$tauto" =~ ^[0-9a-f]{40}$ ]] || { echo "el merge automático de $c no dio un árbol limpio" >&2; return 1; }
+              tmerge=$(git -C "$g" rev-parse -q --verify "$c^{tree}") || { echo "no se pudo leer el árbol de $c" >&2; return 1; }
+              [ "$tauto" = "$tmerge" ] || { echo "el merge $c no es el merge automático limpio (árbol distinto)" >&2; return 1; }
+              ultimo_p1="$p1"
+            done <<<"$lineas"
+            [ "$ultimo_p1" = "$x" ] || { echo "la cadena de primeros padres no llega a $x" >&2; return 1; }
+            # Cambio propio idéntico. Una sola base de merge en cada lado; si hay varias, no se hereda.
+            bx=$(git -C "$g" merge-base --all "$main" "$x") && [[ "$bx" =~ ^[0-9a-f]{40}$ ]] || { echo "base de merge de X ambigua" >&2; return 1; }
+            by=$(git -C "$g" merge-base --all "$main" "$head") && [[ "$by" =~ ^[0-9a-f]{40}$ ]] || { echo "base de merge de Y ambigua" >&2; return 1; }
+            px=$(git -C "$g" diff --no-renames --binary --full-index "$bx" "$x" | git patch-id --verbatim | cut -d' ' -f1) || { echo "no se pudo calcular el cambio propio de X" >&2; return 1; }
+            py=$(git -C "$g" diff --no-renames --binary --full-index "$by" "$head" | git patch-id --verbatim | cut -d' ' -f1) || { echo "no se pudo calcular el cambio propio de Y" >&2; return 1; }
+            [ -n "$px" ] && [ "$px" = "$py" ] || { echo "el cambio propio no es idéntico (patch-id distinto)" >&2; return 1; }
+            # Además, el diff ENTERO con sus posiciones (cabeceras @@ con números de línea) tiene que ser idéntico.
+            # patch-id no mira las posiciones: el mismo texto en otro bloque repetido daría el mismo patch-id
+            # (P1 del revisor sobre 852c38f). Solo se quitan las líneas `index`, que llevan los SHA de los blobs
+            # (cambian por lo que trae main); los modos se comparan abajo. Si main desplaza líneas en un archivo
+            # que toca el PR, las posiciones cambian y no se hereda: se pide dictamen nuevo.
+            local dx dy
+            dx=$(git -C "$g" diff --no-renames --binary --full-index --no-color --no-ext-diff "$bx" "$x" | grep -v '^index ') \
+              || { echo "no se pudo calcular el diff de X" >&2; return 1; }
+            dy=$(git -C "$g" diff --no-renames --binary --full-index --no-color --no-ext-diff "$by" "$head" | grep -v '^index ') \
+              || { echo "no se pudo calcular el diff de Y" >&2; return 1; }
+            [ -n "$dx" ] && [ "$dx" = "$dy" ] || { echo "el cambio propio no es idéntico (diff con posiciones distinto)" >&2; return 1; }
+            # Además, mismos archivos, mismo tipo de cambio y mismos modos (de `--raw`, sin los SHA de los blobs).
+            [ "$(git -C "$g" diff --no-renames --raw "$bx" "$x" | cut -d' ' -f1,2,5-)" = "$(git -C "$g" diff --no-renames --raw "$by" "$head" | cut -d' ' -f1,2,5-)" ] \
+              || { echo "el cambio propio no es idéntico (archivos o modos)" >&2; return 1; }
+            echo "$x"
+          }
+          # <<< heredar_dictamen
+
           HEAD=$(gh api "repos/$REPO/pulls/$PR" -q .head.sha)
+          BASE=$(gh api "repos/$REPO/pulls/$PR" -q .base.ref)
           RAMA=$(gh api "repos/$REPO/pulls/$PR" -q .head.ref)
           # Los textos de los comentarios son datos no fiables: solo pasan por jq, nunca por la shell.
           # `editado` sale de comparar cuándo se creó y cuándo se actualizó (regla 2). Se ordena por la
@@ -208,6 +322,27 @@ jobs:
               else .[0] end' dictamenes.json)
           # Último dictamen del PR sobre CUALQUIER commit: un NO APROBABLE anterior no se borra subiendo otro commit.
           ULTIMO=$(jq -r 'sort_by(.t) | last // empty | .v' dictamenes.json)
+          # Regla 6, en un solo punto: sin dictamen sobre el último commit, se intenta heredar el último
+          # dictamen del PR si entre su commit y el último solo ha entrado main. Solo con base main.
+          HEREDADO=""
+          if [ "$SOBRE_HEAD" = "ninguno" ] && [ "$BASE" = "main" ]; then
+            G="$RUNNER_TEMP/historial.git"
+            if git init -q --bare "$G" \
+               && GIT_TERMINAL_PROMPT=0 git -C "$G" fetch -q --no-tags "https://github.com/$REPO.git" \
+                    "+refs/heads/main:refs/remotes/origin/main" "+refs/pull/$PR/head:refs/pr/head" \
+               && [ "$(git -C "$G" rev-parse refs/pr/head)" = "$HEAD" ]; then
+              if HEREDADO=$(heredar_dictamen "$G" refs/remotes/origin/main "$HEAD" dictamenes.json) \
+                 && [[ "$HEREDADO" =~ ^[0-9a-f]{40}$ ]]; then
+                SOBRE_HEAD="APROBABLE"
+                echo "Dictamen heredado de $HEREDADO: entre ese commit y el último solo ha entrado main"
+              else
+                HEREDADO=""
+                echo "No se hereda el dictamen (motivo arriba)"
+              fi
+            else
+              echo "No se hereda el dictamen: no se pudo leer el historial de git"
+            fi
+          fi
           # Decisión de administración del 15/12/2026: un PR que SOLO toca pantallas y textos no necesita dictamen.
           # «Solo pantallas y textos» = todos sus archivos (y el nombre anterior de los renombrados) están bajo
           # RUTAS_SIN_DICTAMEN. Ante la duda (lista vacía, o no coincide con el número de archivos del PR), no.
@@ -220,7 +355,9 @@ jobs:
                 elif all(.[]; (.f | libre) and (.p == "" or (.p | libre))) then "si"
                 else "no" end')
           case "$SOBRE_HEAD" in
-            "APROBABLE")       STATE=success; DESC="Dictamen APROBABLE sobre el último commit" ;;
+            "APROBABLE")       STATE=success
+                               if [ -n "$HEREDADO" ]; then DESC="APROBABLE heredado de ${HEREDADO:0:7}: solo merge de main"
+                               else DESC="Dictamen APROBABLE sobre el último commit"; fi ;;
             "NO APROBABLE")    STATE=failure; DESC="Dictamen NO APROBABLE sobre el último commit" ;;
             "CONTRADICTORIOS") STATE=failure; DESC="Dictámenes contradictorios sobre el último commit" ;;
             *)                 if [ "$SOLO_PANTALLAS" = "si" ] && [ "$ULTIMO" = "NO APROBABLE" ]; then

@@ -9,6 +9,8 @@
 //  · «Historial de trabajos»: una tarjeta plegable por trabajo con sus pasos, y «Del equipo» (alta, datos, configuración, baja).
 //  · «Historial de planes» (plan_equipos y los mantenimientos del plan en ese periodo) y «Sustituciones» (solo si hay).
 //  · Fotos y, al final, «Datos y configuración» (componentes/DatosEquipo, con la lógica de Datos → Equipos).
+// Petición del 23/12/2026, 13:43: nº de serie y estado con letra grande; el cliente y el centro enlazan a sus fichas (oficina);
+// debajo, los otros equipos del centro y del cliente (componentes/OtrosEquipos).
 // El técnico la ve en el móvil sin editar, sin baja y sin enlaces a pantallas de la oficina; lo que RLS no le deja leer no
 // sale (sin errores). /datos/equipos/:id redirige aquí.
 // Repositorio público: sin datos reales.
@@ -25,6 +27,7 @@ import { SIN_DEFINIR, textoModalidadSat } from '../lib/modalidadSat'
 import { desdeCuando, textoDonde } from '../lib/paneles'
 import { esOficina, type Perfil } from '../lib/sesion'
 import { DatosEquipo } from '../componentes/DatosEquipo'
+import { OtrosEquipos } from '../componentes/OtrosEquipos'
 import { EstadoDeBaja, FormularioBaja, useBajaEquipo } from '../componentes/BajaEquipo'
 import { leerFichaEquipo, type EventoFicha, type FichaEquipo as Ficha, type PlanHistorial, type Sustitucion, type TrabajoHistorial } from '../lib/fichaEquipo'
 
@@ -258,7 +261,8 @@ export function FichaEquipo({ cliente, perfil }: { cliente: SupabaseClient; perf
         <div>
           <p className="seccion-etiqueta"><Link to="/equipos">{oficina ? 'Seguir · Equipos' : 'Equipos'}</Link></p>
           <h1>{equipo.modelo ?? 'Equipo sin modelo'}</h1>
-          <p className="suave">{equipo.numero_serie ? `Nº de serie ${equipo.numero_serie}` : 'Sin número de serie'}
+          {/* 23/12, 13:43: el nº de serie y el estado, con letra grande (que se lea bien, también en el móvil). */}
+          <p className="ficha-equipo-serie">{equipo.numero_serie ? <>Nº de serie <span className="mono">{equipo.numero_serie}</span></> : 'Sin número de serie'}
             {' · '}{equipo.activo === false ? <Insignia tono="aviso">{motivoBaja ? `De baja · ${motivoBaja}` : 'De baja'}</Insignia>
               : <Insignia tono="ok">De alta</Insignia>}</p>
         </div>
@@ -299,8 +303,18 @@ export function FichaEquipo({ cliente, perfil }: { cliente: SupabaseClient; perf
       <section className="ficha-equipo-bloque ficha-equipo-ahora" aria-label="Situación del equipo">
         <div role="group" aria-label="De quién es">
           <p className="ficha-equipo-rotulo">De quién es</p>
-          <strong className="ficha-equipo-cliente">{equipo.cliente || s?.cliente || 'Cliente no indicado'}</strong>
-          <p className="suave">{equipo.centro || s?.centro || 'Centro no indicado'}</p>
+          {/* 23/12, 13:43: el cliente y el centro llevan a sus fichas (las de Datos, como en la ficha del plan); el técnico no
+              tiene esas fichas: texto sin enlace. Sin el número del cliente o del centro, tampoco se inventa el enlace. */}
+          <strong className="ficha-equipo-cliente">
+            {oficina && equipo.cliente_id != null && (equipo.cliente || s?.cliente)
+              ? <Link className="enlace-ficha" to={`/datos/clientes/${encodeURIComponent(String(equipo.cliente_id))}`}>{equipo.cliente || s?.cliente}</Link>
+              : equipo.cliente || s?.cliente || 'Cliente no indicado'}
+          </strong>
+          <p className="suave">
+            {oficina && equipo.centro_id != null && (equipo.centro || s?.centro)
+              ? <Link className="enlace-ficha" to={`/datos/centros/${encodeURIComponent(String(equipo.centro_id))}`}>{equipo.centro || s?.centro}</Link>
+              : equipo.centro || s?.centro || 'Centro no indicado'}
+          </p>
         </div>
         <div role="group" aria-label="Plan">
           <p className="ficha-equipo-rotulo">Plan</p>
@@ -395,6 +409,9 @@ export function FichaEquipo({ cliente, perfil }: { cliente: SupabaseClient; perf
         <FotosEquipo cliente={cliente} equipoId={equipo.id} variante="equipo" className="fotos-equipo" />
         {!oficina && <p className="suave pequeno">Solo salen las fotos que has hecho tú.</p>}
       </section>
+
+      {/* 23/12, 13:43: los demás equipos del mismo centro y del mismo cliente (lo que RLS deje ver; si nada, no sale). */}
+      <OtrosEquipos cliente={cliente} equipoId={equipo.id} centroId={equipo.centro_id} clienteId={equipo.cliente_id} />
 
       {oficina && datosAbiertos && (
         <div id="ficha-equipo-datos">

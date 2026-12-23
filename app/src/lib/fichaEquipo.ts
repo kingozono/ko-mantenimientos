@@ -29,6 +29,8 @@ export type EquipoFicha = {
   id: number; modelo: string | null; numero_serie: string | null; activo: boolean | null
   creado_en: string | null; alta_desde: string | null
   cliente: string | null; centro: string | null
+  /** Para enlazar a la ficha del centro y a la del cliente (23/12, 13:43). null si la lectura no lo trae: el nombre queda como texto. */
+  centro_id: number | null; cliente_id: number | null
 }
 
 export type TrabajoDelEquipo = {
@@ -322,12 +324,12 @@ const textoSituacion: Record<string, string> = {
 export async function leerFichaEquipo(cliente: SupabaseClient, equipoId: number, nombreTipo: (t: string | null) => string): Promise<FichaEquipo | null> {
   const avisos: string[] = []
   const r = await cliente.from('equipos')
-    .select('id, modelo, numero_serie, activo, creado_en, alta_desde, centros(numero, nombre, poblacion, clientes(codigo_erp, nombre))')
+    .select('id, modelo, numero_serie, activo, creado_en, alta_desde, centro_id, centros(id, cliente_id, numero, nombre, poblacion, clientes(id, codigo_erp, nombre))')
     .eq('id', equipoId).maybeSingle()
   if (r.error) throw new Error(r.error.message)
   if (!r.data) return null
   const q = r.data as unknown as { id: number; modelo: string | null; numero_serie: string | null; activo?: boolean | null; creado_en?: string | null
-    alta_desde?: string | null; centros?: CentroLeido | null }
+    alta_desde?: string | null; centro_id?: number | null; centros?: (CentroLeido & { id?: number | null; cliente_id?: number | null; clientes: { id?: number | null } | null }) | null }
   const c = q.centros ?? null
 
   // Situación (la vista ya la calcula) y filas del equipo en los trabajos, a la vez.
@@ -520,7 +522,8 @@ export async function leerFichaEquipo(cliente: SupabaseClient, equipoId: number,
   return {
     equipo: { id: q.id, modelo: q.modelo, numero_serie: q.numero_serie, activo: q.activo ?? null, creado_en: q.creado_en ?? null, alta_desde: q.alta_desde ?? null,
       cliente: c?.clientes ? [c.clientes.codigo_erp, c.clientes.nombre].filter(Boolean).join(' ') : null,
-      centro: c ? [c.numero ? `centro ${c.numero}` : null, c.nombre, c.poblacion].filter(Boolean).join(' · ') : null },
+      centro: c ? [c.numero ? `centro ${c.numero}` : null, c.nombre, c.poblacion].filter(Boolean).join(' · ') : null,
+      centro_id: entero(q.centro_id ?? c?.id), cliente_id: entero(c?.cliente_id ?? c?.clientes?.id) },
     situacion: vista, trabajos, cuenta, fuera, sustituciones: { leSustituyo, haSustituidoA }, eventos: lineas, historialTrabajos, historialPlanes, modalidadPlan, avisos,
   }
 }

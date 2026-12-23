@@ -884,10 +884,12 @@ describe('Ruta del día', () => {
     expect(localStorage.getItem('ko-mto-ruta')).toBeNull()                     // la respuesta tardía se ignora
   })
 
-  it('el técnico entra directamente en su ruta', async () => {
+  it('23/12: el técnico entra en «Mis trabajos» (no en su ruta), con «Trabajos» marcada en la barra', async () => {
     montar({}, '/')
-    expect(await screen.findByRole('heading', { name: /^Ruta del / })).toBeInTheDocument()
-    expect(screen.getByRole('link', { name: 'Ruta' })).toHaveClass('active')   // 20/12: barra Ruta · Trabajos · Más
+    expect(await screen.findByRole('heading', { name: 'Mis trabajos' })).toBeInTheDocument()
+    expect(screen.queryByRole('heading', { name: /^Ruta del / })).toBeNull()
+    expect(screen.getByRole('link', { name: 'Trabajos' })).toHaveClass('active')
+    expect(screen.getByRole('link', { name: 'Ruta' })).not.toHaveClass('active')
   })
 
   it('la oficina no ve la pantalla del técnico', async () => {

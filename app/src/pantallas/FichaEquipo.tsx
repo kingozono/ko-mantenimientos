@@ -121,6 +121,8 @@ export function FichaEquipo({ cliente }: { cliente: SupabaseClient }) {
     : null
   const vistos = todos ? eventos : eventos.slice(0, PRIMEROS)
   const plan = s?.plan_id ?? null
+  // Puesta al día del móvil (22/12): el motivo de la baja también arriba, junto al nombre (el detalle sigue en «Baja»).
+  const motivoBaja = baja?.baja.baja_motivo ? baja.motivos.find((m) => m.codigo === baja.baja.baja_motivo)?.nombre ?? null : null
 
   return (
     <section className="ficha-equipo">
@@ -129,7 +131,7 @@ export function FichaEquipo({ cliente }: { cliente: SupabaseClient }) {
           <p className="seccion-etiqueta"><Link to="/equipos">Seguir · Equipos</Link></p>
           <h1>{equipo.modelo ?? 'Equipo sin modelo'}</h1>
           <p className="suave">{equipo.numero_serie ? `Nº de serie ${equipo.numero_serie}` : 'Sin número de serie'}
-            {equipo.activo === false ? <> · <Insignia tono="aviso">De baja</Insignia></> : null}</p>
+            {equipo.activo === false ? <> · <Insignia tono="aviso">{motivoBaja ? `De baja · ${motivoBaja}` : 'De baja'}</Insignia></> : null}</p>
         </div>
         <div className="ficha-equipo-acciones">
           {trabajo != null && <Link className="boton secundario" to={`/trabajos/${trabajo}`}>Ver trabajo {codigoTrabajo(trabajo)}</Link>}

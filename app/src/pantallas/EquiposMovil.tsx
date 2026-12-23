@@ -237,7 +237,7 @@ function FilaEquipoMovil({ f, cifra, baja, centro }: { f: FilaEquipo; cifra: Cif
   return (
     <li className="mv-equipo">
       <div className="mv-equipo-datos">
-        <strong>{nombre}</strong>
+        <strong>{identificado ? <Link to={`/equipos/${f.equipo_id}`} aria-label={`Ver ficha de ${f.modelo ?? 'equipo'}${f.numero_serie ? ` nº ${f.numero_serie}` : ''}`}>{nombre}</Link> : nombre}</strong>
         <small>{identificado ? (f.numero_serie ? `Nº ${f.numero_serie}` : 'Sin número de serie') : 'Pendiente de identificar'}{centro ? ` · ${centro}` : ''}</small>
         <span className="mv-equipo-pildoras">
           <Pildora tono={f.trabajo_visible ? TONO[f.situacion] : 'neutra'}>{textoDonde(f)}</Pildora>

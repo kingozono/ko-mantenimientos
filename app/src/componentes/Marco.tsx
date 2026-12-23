@@ -4,7 +4,7 @@ import { Link, NavLink, Outlet, useLocation } from 'react-router-dom'
 import { EstadoConexion } from './EstadoConexion'
 import { PildoraSincronizacion } from './movil/PildoraSincronizacion'
 import { GRUPOS_MENU, MENU, enlacesBarra, enlacesMas, veEnlace, veEnMenu, type EnlaceMenu } from '../rutas/registro'
-import { IconoMenu } from './ui/IconoMenu'
+import { IconoMenu, type IconoDeMenu } from './ui/IconoMenu'
 import { IconoBarra } from './IconoBarra'
 import { BotonActualizar, ProveedorActualizar, useAccionActualizar } from './ActualizarCabecera'
 import { usePc } from '../lib/pantalla'
@@ -39,30 +39,50 @@ export function Marco({ franja, derecha, oficina = false, tecnico = false, campo
       return { ruta: pathname, claves }
     })
   }
+  // 23/12 (administración): en el PC, el menú lateral se contrae a una columna de iconos con las 3 rayas de arriba.
+  const [contraidoGuardado, contraer] = useMenuContraido()
+  const contraido = menuPc && contraidoGuardado
+  const [enfocar, setEnfocar] = useState<string | null>(null)
+  // Al desplegar desde el icono de un apartado, el foco pasa a su título (para seguir con el teclado).
+  useEffect(() => {
+    if (contraido || !enfocar) return
+    nav.current?.querySelector<HTMLElement>(`[aria-controls="menu-grupo-${enfocar}"]`)?.focus()
+    setEnfocar(null)
+  }, [contraido, enfocar])
+  const abrirDesdeIcono = (clave: string) => { alternar(clave, false); contraer(false); setEnfocar(clave) }
   useBarraInferior(tecnico, marco, nav, pathname)
   // 21/12 (encargo 3A): «Actualizar» arriba a la derecha en el móvil del técnico; relanza la lectura de la pantalla que se apunta.
   const [accionActualizar, ctxActualizar] = useAccionActualizar()
   return (
-    <div ref={marco} className={`marco${tecnico ? ' tecnico' : ''}${barra ? ' con-barra' : ''}`}>
+    <div ref={marco} className={`marco${tecnico ? ' tecnico' : ''}${barra ? ' con-barra' : ''}${contraido ? ' menu-contraido' : ''}`}>
       {franja}
       <header className="cabecera">
         {/* Móvil V1.2 · 1A (23/12/2026): en el móvil del técnico, la marca en texto como en la maqueta validada. */}
         {barra
           ? <span className="marca marca-texto"><strong>KING-OZONO®</strong><small>SAT-KO</small></span>
-          : <span className="marca">
-              <img src={logo} alt="King Ozono" width={175} height={34} />
-              <span className="marca-app">SAT-KO</span>
-            </span>}
+          : menuPc
+            ? <div className="cabecera-arriba">
+                <button type="button" className="menu-hamburguesa" aria-controls="menu-lateral" aria-expanded={!contraido}
+                  aria-label={contraido ? 'Expandir menú' : 'Contraer menú'} title={contraido ? 'Expandir menú' : 'Contraer menú'}
+                  onClick={() => contraer(!contraido)}>
+                  <IconoMenu nombre="hamburguesa" />
+                </button>
+                {!contraido && <Marca />}
+              </div>
+            : <Marca />}
         {/* Menú lateral estilo Chrome (15/12): accesos rápidos de la oficina, solo en el PC. */}
         {pc && oficina && !tecnico && (
           <div className="menu-rapidas" role="group" aria-label="Accesos rápidos">
-            {ACCESOS_RAPIDOS.map((r) => (
+            {ACCESOS_RAPIDOS.map((r) => contraido
+              ? <ConNota key={r.a} texto={r.texto}>
+                  <Link to={r.a} className="menu-rapida" aria-label={r.texto}><IconoMenu nombre={r.icono} /></Link>
+                </ConNota>
               // Link, no NavLink: son acciones, no secciones; no se marcan como «activas» (P2-1 de #435).
-              <Link key={r.a} to={r.a} className="menu-rapida"><IconoMenu nombre={r.icono} />{r.texto}</Link>
-            ))}
+              : <Link key={r.a} to={r.a} className="menu-rapida"><IconoMenu nombre={r.icono} />{r.texto}</Link>
+            )}
           </div>
         )}
-        <nav ref={nav} aria-label="Principal">
+        <nav ref={nav} aria-label="Principal" id={menuPc ? 'menu-lateral' : undefined}>
           {/* Los enlaces los declara cada pantalla en app/src/rutas/<pantalla>.tsx. En el PC cada apartado va en su
               tarjeta; por debajo de 1024 px y en la barra del técnico las envolturas no cuentan (display: contents). */}
           {bloquesMenu(enlaces).map((b) => {
@@ -71,11 +91,36 @@ export function Marco({ franja, derecha, oficina = false, tecnico = false, campo
             const actual = b.items.some((m) => (m.exacto ? pathname === m.a : enRuta(pathname, m.a)) || marcadaTambien(pathname, m))
             const abierto = !menuPc || !b.titulo || (actual ? !cerrados.has(b.clave) : !plegados.has(b.clave))
             const idTarjeta = `menu-grupo-${b.clave}`
+            // Contraído (solo PC): un icono por apartado y uno por cada entrada suelta, con su nombre al pasar el ratón.
+            if (contraido) {
+              if (!b.titulo) return b.items.map((m) => {
+                const texto = m.textoPc ?? m.texto
+                return (
+                  <ConNota key={m.a} texto={texto}>
+                    <NavLink to={m.a} end={m.exacto} aria-label={texto} className={({ isActive }) => (isActive || marcadaTambien(pathname, m) ? 'active' : '')}>
+                      {m.icono && <IconoMenu nombre={m.icono} />}
+                    </NavLink>
+                  </ConNota>
+                )
+              })
+              return (
+                <ConNota key={b.clave} texto={b.titulo}>
+                  <button type="button" className={`menu-grupo-icono${actual ? ' active' : ''}`} aria-label={b.titulo}
+                    aria-expanded={false} onClick={() => abrirDesdeIcono(b.clave)}>
+                    <IconoMenu nombre={ICONO_GRUPO[b.clave] ?? 'panel'} />
+                  </button>
+                </ConNota>
+              )
+            }
             return (
               <div key={b.clave} className={`menu-bloque${abierto ? '' : ' plegado'}`}>
                 {!tecnico && b.titulo && (menuPc
                   ? <button type="button" className="menu-grupo" aria-expanded={abierto} aria-controls={idTarjeta}
-                      onClick={() => alternar(b.clave, abierto)}>{b.titulo}</button>
+                      onClick={() => alternar(b.clave, abierto)}>
+                      {ICONO_GRUPO[b.clave] && <IconoMenu nombre={ICONO_GRUPO[b.clave]} />}
+                      <span className="menu-grupo-texto">{b.titulo}</span>
+                      <IconoMenu nombre="flecha" className="icono menu-grupo-flecha" />
+                    </button>
                   : <span className="menu-grupo">{b.titulo}</span>)}
                 <div className="menu-tarjeta" id={idTarjeta} hidden={!abierto}>
                   {b.items.map((m) => <EnlaceMenuItem key={m.a} m={menuPc && m.textoPc ? { ...m, texto: m.textoPc } : m}
@@ -143,6 +188,55 @@ function traerALaVista(n: HTMLElement, el: HTMLElement) {
   const a = el.getBoundingClientRect(), b = n.getBoundingClientRect()
   if (a.left < b.left) n.scrollLeft -= b.left - a.left + 16
   else if (a.right > b.right) n.scrollLeft += a.right - b.right + 16
+}
+
+function Marca() {
+  return (
+    <span className="marca">
+      <img src={logo} alt="King Ozono" width={175} height={34} />
+      <span className="marca-app">SAT-KO</span>
+    </span>
+  )
+}
+
+/** Icono de cada apartado del menú lateral del PC (se ve en su título y, con el menú contraído, solo). Aquí y no en
+ *  app/src/rutas: solo es presentación. */
+const ICONO_GRUPO: Record<string, IconoDeMenu> = { planificar: 'planificar', seguir: 'seguir', facturar: 'facturar', configurar: 'configurar' }
+
+/** Dónde se recuerda si el menú lateral del PC está contraído: en el navegador de cada persona. */
+export const CLAVE_CONTRAIDO = 'ko-menu-contraido'
+
+/** ¿Menú contraído? Si no hay nada guardado o el almacenamiento falla, expandido. */
+export function leerContraido(): boolean {
+  try { return window.localStorage.getItem(CLAVE_CONTRAIDO) === '1' } catch { return false }
+}
+
+function useMenuContraido(): [boolean, (v: boolean) => void] {
+  const [contraido, setContraido] = useState<boolean>(leerContraido)
+  const contraer = (v: boolean) => {
+    setContraido(v)
+    try { window.localStorage.setItem(CLAVE_CONTRAIDO, v ? '1' : '0') } catch { /* sin almacenamiento: solo esta visita */ }
+  }
+  return [contraido, contraer]
+}
+
+/** Con el menú contraído: el nombre del icono al pasar el ratón o llegar con el teclado. Va en posición fija (la
+ *  columna tiene desplazamiento propio y la recortaría). El nombre accesible ya lo da aria-label: la nota es visual. */
+function ConNota({ texto, children }: { texto: string; children: ReactNode }) {
+  const [pos, setPos] = useState<CSSProperties | undefined>(undefined)
+  const mostrar = (el: HTMLElement) => {
+    const r = el.getBoundingClientRect()
+    setPos({ top: r.top + r.height / 2, left: r.right + 8 })
+  }
+  const ocultar = () => setPos(undefined)
+  return (
+    <span className="menu-contraido-item" onMouseEnter={(e) => mostrar(e.currentTarget)} onMouseLeave={ocultar}
+      onFocus={(e) => mostrar(e.currentTarget)} onBlur={ocultar} onClick={ocultar}
+      onKeyDown={(e) => { if (e.key === 'Escape') ocultar() }}>
+      {children}
+      {pos && <span className="nota-contraido" aria-hidden="true" style={pos}>{texto}</span>}
+    </span>
+  )
 }
 
 /** Dónde se recuerdan los apartados plegados: en el navegador de cada persona. Sin tabla ni columna. */

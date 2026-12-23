@@ -12,6 +12,7 @@
     "test": "vitest run"
   },
   "dependencies": {
+    "@fontsource/inter": "^5.3.2",
     "@fontsource/open-sans": "^5.3.0",
     "@supabase/supabase-js": "^2.119.2",
     "d3-composite-projections": "^2.0.0",

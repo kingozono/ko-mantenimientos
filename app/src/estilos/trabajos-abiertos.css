@@ -162,7 +162,6 @@ a.boton.paso-trabajo, button.paso-trabajo {
 .trab-lista .acciones-trabajo .paso-resultado button.secundario:not(:disabled) {
   background: var(--color-superficie); color: var(--color-accion); border-color: var(--color-borde); box-shadow: none;
 }
-.ficha-trabajo-paso { margin: 0.75rem 0 1rem; max-width: 34rem; }
 @media (max-width: 720px) {
   .trab-acciones { flex-direction: column; align-items: stretch; width: 100%; }
   .trab-acciones > * { flex: none; }

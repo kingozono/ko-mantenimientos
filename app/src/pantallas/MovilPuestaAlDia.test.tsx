@@ -117,20 +117,20 @@ describe('Mi jornada · estado y mensajes', () => {
     r1.unmount()
     const r2 = render(<MiJornada cliente={jornada([fichaje(1, 'ENTRADA', '07:58')]).cliente} perfil={TECNICO} />)
     expect(await screen.findByText('Trabajando desde las 07:58')).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: 'Fichar pausa' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Pausa' })).toBeInTheDocument()
     r2.unmount()
     render(<MiJornada cliente={jornada([fichaje(1, 'ENTRADA', '07:58'), fichaje(2, 'PAUSA', '10:30')]).cliente} perfil={TECNICO} />)
     expect(await screen.findByText('En pausa desde las 10:30')).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: 'Fichar fin de pausa' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Reanudar' })).toBeInTheDocument()
   })
 
   it('al fichar, solo el botón pulsado dice «Fichando…»', async () => {
     let soltar: (v: { data: unknown; error: unknown; status: number }) => void = () => {}
     const f = jornada([fichaje(1, 'ENTRADA', '07:58')], () => new Promise((r) => { soltar = r }))
     render(<MiJornada cliente={f.cliente} perfil={TECNICO} />)
-    await userEvent.click(await screen.findByRole('button', { name: 'Fichar pausa' }))
+    await userEvent.click(await screen.findByRole('button', { name: 'Pausa' }))
     expect(await screen.findByRole('button', { name: 'Fichando…' })).toBeDisabled()
-    expect(screen.getByRole('button', { name: 'Fichar salida' })).toBeDisabled()
+    expect(screen.getByRole('button', { name: 'Salir' })).toBeDisabled()
     soltar({ data: 1, error: null, status: 200 })
     expect(await screen.findByText('Fichaje registrado')).toBeInTheDocument()
   })
@@ -141,7 +141,7 @@ describe('Mi jornada · estado y mensajes', () => {
     expect(await screen.findByText(/administración ha indicado que tu cuenta no ficha/)).toBeInTheDocument()
     expect(screen.getByText('No fichas')).toBeInTheDocument()
     expect(screen.queryByText('Próximamente')).toBeNull()
-    expect(screen.queryByRole('button', { name: /Fichar/ })).toBeNull()
+    expect(screen.queryByRole('button', { name: /Fichar|Entrar/ })).toBeNull()
   })
 
   it('en marcha y la cuenta sin dar de alta: tampoco dice «Próximamente»', async () => {

@@ -110,3 +110,24 @@
 .ficha-equipo-mantenimientos li > :first-child { min-width: 5.75rem; }
 .ficha-equipo-mantenimientos li > :last-child { margin-left: auto; }
 .ficha-equipo-planes > .pequeno { margin-top: var(--esp-2); }
+
+/* Petición del 23/12/2026, 13:43: nº de serie y estado grandes; cliente y centro con enlace; otros equipos del centro y del cliente. */
+.ficha-equipo-cabecera .ficha-equipo-serie { margin-top: 0.5rem; display: flex; flex-wrap: wrap; align-items: center; gap: 0.25rem 0.5rem;
+  font-size: 1.125rem; font-weight: var(--peso-medio); color: var(--color-tinta); overflow-wrap: anywhere; }
+.ficha-equipo-serie .insignia { font-size: 0.9375rem; padding: 0.2rem 0.75rem; white-space: normal; }
+.ficha-equipo-ahora a.enlace-ficha { color: inherit; text-decoration: underline; text-decoration-thickness: 1px; text-underline-offset: 0.2em;
+  text-decoration-color: var(--color-borde-fuerte); }
+.ficha-equipo-ahora a.enlace-ficha:hover, .ficha-equipo-ahora a.enlace-ficha:focus-visible { color: var(--color-accion); text-decoration-color: currentColor; }
+.ficha-equipo-otros-bloques { display: flex; flex-direction: column; gap: var(--esp-5); }
+.ficha-equipo-otros ul { list-style: none; margin: 0; padding: 0; }
+.ficha-equipo-otros li { display: grid; grid-template-columns: minmax(0, 3fr) minmax(0, 3fr) auto; align-items: center; gap: 0.25rem 1rem;
+  padding: 0.5rem 0; border-top: 1px solid var(--color-borde); min-width: 0; overflow-wrap: anywhere; }
+.ficha-equipo-otro-nombre, .ficha-equipo-otro-donde { min-width: 0; }
+.ficha-equipo-otro-nombre a { font-weight: var(--peso-titulo); }
+.ficha-equipo-otros li > .insignia { justify-self: end; }
+.ficha-equipo-otros li.de-baja { opacity: 0.6; }
+.ficha-equipo-otros > button { margin-top: var(--esp-3); min-height: var(--toque); padding: 0 1.25rem; }
+@media (max-width: 640px) {
+  .ficha-equipo-otros li { grid-template-columns: minmax(0, 1fr) auto; }
+  .ficha-equipo-otro-donde { grid-column: 1 / -1; grid-row: 2; }
+}

@@ -1,4 +1,5 @@
 import { SoloTecnico } from '../componentes/Guardas'
+import { AvisoFicharEntrada } from '../componentes/AvisoFicharEntrada'
 import { RutaDia } from '../pantallas/RutaDia'
 import { RutaDeTecnico } from '../pantallas/RutaDeTecnico'
 import { RutaConSeguimiento } from '../pantallas/RutaConSeguimiento'
@@ -15,7 +16,7 @@ import type { RutaPantalla } from './tipos'
 function RutaDelDia({ cliente, perfil }: { cliente: SupabaseClient; perfil: Perfil }) {
   const pc = usePc()
   const miRuta = perfil.rol === 'administracion' ? <RutaDeTecnico cliente={cliente} />
-    : perfil.rol === 'tecnico' ? <SoloTecnico>{(id) => <RutaDia cliente={cliente} usuarioId={id} tecnico={perfil.nombre} />}</SoloTecnico>
+    : perfil.rol === 'tecnico' ? <SoloTecnico>{(id) => <><AvisoFicharEntrada cliente={cliente} perfil={perfil} /><RutaDia cliente={cliente} usuarioId={id} tecnico={perfil.nombre} /></>}</SoloTecnico>
     : null
   // Encargo 1 de la estructura: en el PC, «Salidas» es una pestaña de Rutas para la oficina (la misma pantalla).
   const salidas = esOficina(perfil.rol) ? <Salidas cliente={cliente} /> : null

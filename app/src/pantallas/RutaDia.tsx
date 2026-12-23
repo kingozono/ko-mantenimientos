@@ -1,5 +1,6 @@
 // Pantalla del técnico: ruta del día. Pensada para el móvil y una mano: tarjetas grandes, botones
 // de 48 px abajo de cada tarjeta y lo importante arriba (orden, acción, hora y cliente).
+import { AvisoFicharEntradaAqui } from '../componentes/AvisoFicharEntrada'
 import { AvisoUrgencia, MarcaUrgencia, claseUrgencia } from '../componentes/Urgencia'
 import { compararUrgencia, seDestaca, useUrgenciaDe, type MarcasUrgencia, type NivelUrgencia } from '../lib/urgencia'
 import { useActualizarEnCabecera } from '../componentes/ActualizarCabecera'
@@ -57,7 +58,12 @@ type Estado =
   | { tipo: 'ok'; de: De; ruta: Ruta; copia: boolean }
   | { tipo: 'error'; de: De; mensaje: string }
 
-export function RutaDia({ cliente, usuarioId, tecnico = '', etiqueta = 'Tu ruta', listosPropios = true, hojaParaImprimir = false }: {
+/** 23/12 (administración): arriba, el aviso «No has fichado la entrada» (solo al técnico que ficha y aún no ha entrado). */
+export function RutaDia(props: Parameters<typeof RutaDiaContenido>[0]) {
+  return <>{!props.hojaParaImprimir && <AvisoFicharEntradaAqui cliente={props.cliente} />}<RutaDiaContenido {...props} /></>
+}
+
+function RutaDiaContenido({ cliente, usuarioId, tecnico = '', etiqueta = 'Tu ruta', listosPropios = true, hojaParaImprimir = false }: {
   /** Aviso «listo para entregar» (15/12 23:32) en la ruta propia del técnico; no al ver la ruta de otro. */
   listosPropios?: boolean
   /** Botón «Hoja de ruta para imprimir» (#48). Decisión de administración del 23/12: el técnico ya no lo tiene en su Ruta

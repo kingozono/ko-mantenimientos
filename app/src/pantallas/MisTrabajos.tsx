@@ -3,6 +3,7 @@
 // a donde se hace, sin rehacer nada: los equipos se terminan en el Taller, se recogen o se revisan desde la parada de la Ruta, se
 // entregan en su pantalla de entrega, y los tipos sin equipos (INC, DIA, REM, FAB, ALQ, INT) se cierran en el formulario de siempre.
 // Incluye los trabajos sin técnico que la base le deja ver, marcados. Solo lee. [C-MÓVIL]
+import { AvisoFicharEntradaAqui } from '../componentes/AvisoFicharEntrada'
 import { useEffect, useMemo, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { useActualizarEnCabecera } from '../componentes/ActualizarCabecera'
@@ -44,7 +45,12 @@ function textoPaso(p: Paso): string {
   }
 }
 
-export function MisTrabajos({ cliente, usuarioId }: { cliente: SupabaseClient; usuarioId: string }) {
+/** 23/12 (administración): arriba, el aviso «No has fichado la entrada» (solo al técnico que ficha y aún no ha entrado). */
+export function MisTrabajos(props: Parameters<typeof MisTrabajosContenido>[0]) {
+  return <><AvisoFicharEntradaAqui cliente={props.cliente} /><MisTrabajosContenido {...props} /></>
+}
+
+function MisTrabajosContenido({ cliente, usuarioId }: { cliente: SupabaseClient; usuarioId: string }) {
   const [estado, setEstado] = useState<Estado>({ tipo: 'cargando' })
   const [intento, setIntento] = useState(0)
   const [filtro, setFiltro] = useState<string | null>(null)

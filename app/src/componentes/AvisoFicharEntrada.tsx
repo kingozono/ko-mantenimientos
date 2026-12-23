@@ -8,7 +8,7 @@ import { useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
 import type { SupabaseClient } from '@supabase/supabase-js'
 import { debeFicharEntrada } from '../lib/jornada'
-import { esOficina, type Perfil } from '../lib/sesion'
+import { esOficina, useSesion, type Perfil } from '../lib/sesion'
 
 export function AvisoFicharEntrada({ cliente, perfil }: { cliente: SupabaseClient; perfil: Pick<Perfil, 'id' | 'rol' | 'rolReal'> }) {
   const [mostrar, setMostrar] = useState(false)
@@ -32,4 +32,18 @@ export function AvisoFicharEntrada({ cliente, perfil }: { cliente: SupabaseClien
       <Link to="/jornada" className="boton aviso-fichar-boton">Fichar entrada</Link>
     </div>
   )
+}
+
+/** Perfil de la sesión si la pantalla va dentro de la app; fuera (una pantalla montada sola en una prueba), ninguno. */
+function usePerfilSiHay(): Perfil | null {
+  try {
+    const { estado } = useSesion()
+    return estado.tipo === 'dentro' ? estado.perfil : null
+  } catch { return null }
+}
+
+/** El aviso montado dentro de la propia pantalla (Ruta del día, Mis trabajos), con el perfil de la sesión. Sin sesión, nada. */
+export function AvisoFicharEntradaAqui({ cliente }: { cliente: SupabaseClient }) {
+  const perfil = usePerfilSiHay()
+  return perfil ? <AvisoFicharEntrada cliente={cliente} perfil={perfil} /> : null
 }

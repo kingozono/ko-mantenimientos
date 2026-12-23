@@ -1,0 +1,76 @@
+// Datos → Artículos → Nuevo o Editar (#545): solo los dados de alta a mano. Los de Líder se corrigen en Líder. [C-PC]
+import { useEffect, useId, useMemo, useRef, useState, type FormEvent } from 'react'
+import type { SupabaseClient } from '@supabase/supabase-js'
+import type { Perfil } from '../../lib/sesion'
+import { ClaveGuardado, esRechazoDefinitivo, textoError } from '../../lib/escritura'
+import { aCentimos, aPorcentaje, guardarArticulo, type Articulo } from '../../lib/articulos'
+
+/** Alta a mano (o cambio de uno dado de alta a mano). Queda «pendiente de Líder» hasta que llegue en una importación. */
+export function FormArticulo({ cliente, perfil, actual, existentes, alTerminar, alCancelar }: {
+  cliente: SupabaseClient; perfil: Perfil; actual: Articulo | null; existentes: Articulo[]; alTerminar: (t: string) => void; alCancelar: () => void
+}) {
+  const [codigo, setCodigo] = useState(actual?.codigo ?? '')
+  const [descripcion, setDescripcion] = useState(actual?.descripcion ?? '')
+  const [pvp, setPvp] = useState(actual?.pvp_centimos == null ? '' : (actual.pvp_centimos / 100).toFixed(2).replace('.', ','))
+  const [iva, setIva] = useState(actual ? String(actual.iva_porcentaje ?? '').replace('.', ',') : '21')
+  const [servicio, setServicio] = useState<boolean | null>(actual ? actual.es_servicio : false)
+  const [unidad, setUnidad] = useState(actual?.unidad ?? '')
+  const [familia, setFamilia] = useState(actual?.familia_nombre ?? '')
+  const [vigente, setVigente] = useState(actual?.vigente ?? true)
+  const [ocupado, setOcupado] = useState(false)
+  const [error, setError] = useState<string | null>(null)
+  const clave = useRef(new ClaveGuardado())
+
+  const titulo = useRef<HTMLHeadingElement>(null)
+  useEffect(() => { titulo.current?.focus() }, [])
+  // Las familias que ya hay, para elegir la misma y no crear otra con una letra distinta; con su código, si lo tiene.
+  const idFamilias = useId()
+  const familias = useMemo(() => new Map(existentes.filter((a) => a.familia_nombre).map((a) => [a.familia_nombre!, a.familia_codigo])), [existentes])
+
+  const cod = codigo.trim()
+  const choca = !actual && existentes.find((a) => a.codigo === cod)
+  const pvpC = aCentimos(pvp), ivaP = aPorcentaje(iva)
+  const mal = !cod || !descripcion.trim() || Number.isNaN(pvpC) || Number.isNaN(ivaP) || !!choca
+
+  async function enviar(ev: FormEvent) {
+    ev.preventDefault()
+    if (mal) return
+    const datos = { codigo: cod, descripcion: descripcion.trim(), pvp_centimos: pvpC, iva_porcentaje: ivaP, es_servicio: servicio,
+      vigente, unidad: unidad.trim() || null, familia_nombre: familia.trim() || null, 
+      familia_codigo: familia.trim() === (actual?.familia_nombre ?? '') ? actual?.familia_codigo ?? null : familias.get(familia.trim()) ?? null }
+    setOcupado(true); setError(null)
+    const r = await guardarArticulo(cliente, perfil.id, clave.current.para(JSON.stringify(datos)), datos)
+    setOcupado(false)
+    if (!r.error) { clave.current.olvidar(); alTerminar(actual ? `Guardado el artículo ${cod}.` : `Dado de alta el artículo ${cod}, pendiente de darlo de alta en Líder.`); return }
+    if (esRechazoDefinitivo(r)) clave.current.olvidar()
+    setError(textoError(r))
+  }
+
+  return (
+    <form className="fv-tarjeta form-articulo" onSubmit={(e) => void enviar(e)} aria-label={actual ? 'Cambiar artículo' : 'Nuevo artículo'}>
+      <h2 ref={titulo} tabIndex={-1}>{actual ? `Artículo ${actual.codigo}` : 'Nuevo artículo'}</h2>
+      <p className="suave pequeno">Queda como «pendiente de Líder». Cuando se dé de alta en Líder con el mismo código y se importe, pasará a ser de Líder.</p>
+      <fieldset disabled={ocupado}>
+        <label className="campo">Código *
+          <input value={codigo} onChange={(e) => setCodigo(e.target.value)} disabled={!!actual} required spellCheck={false} />
+        </label>
+        {choca && <p className="error" role="alert">Ya existe el artículo {choca.codigo}: {choca.descripcion}.</p>}
+        <label className="campo">Descripción *<input value={descripcion} onChange={(e) => setDescripcion(e.target.value)} required /></label>
+        <label className="campo">Precio de venta (€)<input inputMode="decimal" value={pvp} onChange={(e) => setPvp(e.target.value)} placeholder="0,00" /></label>
+        {Number.isNaN(pvpC) && <p className="error">El precio no se entiende.</p>}
+        <label className="campo">IVA (%)<input inputMode="decimal" value={iva} onChange={(e) => setIva(e.target.value)} /></label>
+        {Number.isNaN(ivaP) && <p className="error">El IVA no se entiende.</p>}
+        <label className="campo">Unidad<input value={unidad} onChange={(e) => setUnidad(e.target.value)} placeholder="Unidades, horas…" /></label>
+        <label className="campo">Familia<input value={familia} onChange={(e) => setFamilia(e.target.value)} list={idFamilias} /></label>
+        <datalist id={idFamilias}>{[...familias.keys()].sort().map((f) => <option key={f} value={f} />)}</datalist>
+        <label className="filtro-casilla"><input type="checkbox" checked={servicio === true} onChange={(e) => setServicio(e.target.checked)} /> Es un servicio (mano de obra, desplazamiento…)</label>
+        <label className="filtro-casilla"><input type="checkbox" checked={vigente} onChange={(e) => setVigente(e.target.checked)} /> Vigente</label>
+      </fieldset>
+      {error && <p className="error" role="alert">{error}</p>}
+      <div className="art-acciones">
+        <button type="submit" className="boton" disabled={ocupado || mal}>{ocupado ? 'Guardando…' : 'Guardar'}</button>
+        <button type="button" className="boton secundario" disabled={ocupado} onClick={alCancelar}>Cancelar</button>
+      </div>
+    </form>
+  )
+}

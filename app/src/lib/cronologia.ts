@@ -56,6 +56,13 @@ const TEXTO: Record<string, string> = {
   correccion_decidir: 'Corrección de datos decidida',
   plano_activar: 'Plano del centro guardado',
   plano_retirar: 'Plano del centro retirado',
+  planes_borrador_crear: 'Borrador de fechas creado',
+  planes_borrador_anadir: 'Planes añadidos al borrador de fechas',
+  planes_borrador_cambiar: 'Borrador de fechas modificado',
+  planes_borrador_quitar: 'Planes quitados del borrador de fechas',
+  planes_borrador_descartar: 'Borrador de fechas descartado',
+  planes_borrador_autorizar: 'Cambios de fecha autorizados',
+  planes_borrador_deshacer: 'Cambios de fecha deshechos',
   dato_crear: 'Dato creado',
   dato_editar: 'Dato modificado',
   // Catálogos y ajustes (no son de un trabajo; están por si alguno llegara)

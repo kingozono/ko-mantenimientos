@@ -1,8 +1,8 @@
 /* Panel de oficina (#49) y situación de los equipos (#36) */
 .panel-oficina .grupo-panel { margin: var(--esp-3) 0; padding: var(--esp-4); }
 .panel-oficina .grupo-panel h2 {
-  margin: 0 0 var(--esp-3); font-size: 0.8125rem; font-weight: var(--peso-titulo); letter-spacing: 0.1em;
-  text-transform: uppercase; color: var(--color-suave);
+  margin: 0 0 var(--esp-3); font-size: max(0.8125rem, var(--rotulo-minimo)); font-weight: var(--peso-titulo); letter-spacing: calc(0.1em * var(--rotulo-espacio));
+  text-transform: var(--rotulo-mayus); color: var(--color-suave);
 }
 .cifras-panel { list-style: none; padding: 0; margin: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)); gap: var(--esp-3); }
 .cifra-panel {

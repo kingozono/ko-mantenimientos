@@ -111,6 +111,10 @@ export function clienteFalso(opciones: {
   // usuarios: el perfil de quien entra. Resto: tablas en memoria (ver consultaFalsa.ts).
   const from = vi.fn((tabla: string) => {
     if (opciones.sinRed) return consultaFalsa([], 'TypeError: Failed to fetch', 0)
+    // Borrador de fechas (20261223190000): si la prueba no pone la vista, la base es una sin esa migración.
+    if (tabla === 'v_planes_borradores' && !opciones.tablas?.[tabla]) {
+      return consultaFalsa([], { code: 'PGRST205', message: `Could not find the table 'public.${tabla}' in the schema cache` }, 404)
+    }
     if (tabla !== 'usuarios') {
       const filas = (opciones.tablas?.[tabla] ?? []) as Record<string, unknown>[]
       const q = consultaFalsa(filas, opciones.errorTabla ?? null, 400, opciones.maxFilas)

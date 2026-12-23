@@ -11,7 +11,7 @@ export function EquiposFicha({ situacion, leyendo = false, children }: { situaci
   return (
     <TarjetaFicha titulo="Equipos" dato={s && s.total > 0 ? `${s.total} en este trabajo` : undefined}>
       {!s ? <p className="suave">No se han podido leer los equipos.</p>
-        : s.total === 0 ? <p className="suave">Sin equipos contados.</p>
+        : s.total === 0 && s.lineas.length === 0 ? <p className="suave">Sin equipos contados.</p>
         : leyendo ? <p className="suave">Leyendo los equipos…</p>
         : s.filas.length === 0 ? <ul className="fv-lista">{s.lineas.map((l) => <li key={l}><strong>{l}</strong></li>)}</ul>
         : (

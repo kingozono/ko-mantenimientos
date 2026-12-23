@@ -66,7 +66,7 @@ function Plan({ t }: { t: TrabajoAbierto }) {
 /** Dónde están los equipos. Lo que toca hacer con ellos va en la columna de acciones (PasoTrabajo). */
 function Equipos({ t }: { t: TrabajoAbierto }) {
   if (!t.equipos) return <span className="suave">No se ha podido leer dónde están</span>
-  if (t.equipos.total === 0) return <span className="suave">Sin equipos contados</span>
+  if (t.equipos.total === 0 && !t.equipos.trasladados) return <span className="suave">Sin equipos contados</span>
   return <ul className="tl-donde">{lineasDondeEstan(t.equipos).map((l) => <li key={l}>{l}</li>)}</ul>
 }
 

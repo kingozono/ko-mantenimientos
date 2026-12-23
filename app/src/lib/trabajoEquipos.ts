@@ -2,13 +2,16 @@
 // Se cuenta desde `trabajo_equipos` (situación de cada fila): no se inventa nada. La etiqueta «Se trabaja en el taller»
 // del trabajo (`donde_se_hace`) NO dice dónde están los equipos: un trabajo de taller con los equipos aún en el cliente
 // necesita que alguien dé entrada al taller (pantalla «Recibir en taller»).
-export type SituacionEquipo = 'EN_CLIENTE' | 'RECOGIDO' | 'EN_TALLER' | 'PARCIAL' | 'TERMINADO' | 'ENTREGADO'
+// 2A (21/12): TRASLADADO = el equipo pasó a otro trabajo sin entregarse (la fila de origen de un traslado REP → MTP).
+export type SituacionEquipo = 'EN_CLIENTE' | 'RECOGIDO' | 'EN_TALLER' | 'PARCIAL' | 'TERMINADO' | 'ENTREGADO' | 'TRASLADADO'
 
 export type EquiposDelTrabajo = {
   enCliente: number; recogidos: number; enTaller: number; aMedias: number; terminados: number; entregados: number
   total: number
   /** BD-16: terminados que siguen en el taller (con la marca recibido_en), en un trabajo del centro. */
   terminadosEnTaller?: number
+  /** 2A: equipos que pasaron a otro trabajo (no cuentan en el total de este). Solo si hay alguno. */
+  trasladados?: number
 }
 
 export function resumirEquipos(filas: { cantidad: number | null; situacion: string; recibido_en?: string | null }[]): EquiposDelTrabajo {
@@ -26,6 +29,7 @@ export function resumirEquipos(filas: { cantidad: number | null; situacion: stri
       case 'PARCIAL': r.aMedias += n; break
       case 'TERMINADO': r.terminados += n; break
       case 'ENTREGADO': r.entregados += n; break
+      case 'TRASLADADO': r.trasladados = (r.trasladados ?? 0) + n; continue
       default: continue
     }
     r.total += n
@@ -49,6 +53,7 @@ export function lineasDondeEstan(e: EquiposDelTrabajo): string[] {
   if (e.aMedias) l.push(`${e.aMedias} en el taller, a medias`)
   if (e.terminados) l.push(`${uno(e.terminados, 'terminado', 'terminados')}, por entregar`)
   if (e.entregados) l.push(`${uno(e.entregados, 'entregado', 'entregados')}`)
+  if (e.trasladados) l.push(`${uno(e.trasladados, 'pasado', 'pasados')} a otro trabajo`)
   return l
 }
 

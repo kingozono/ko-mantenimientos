@@ -218,6 +218,20 @@ YL=$(sha)
 comprobar "l) main desplaza las líneas del cambio propio (conservador)" no "$YL" "$TMP/r.json"
 MAINREF=refs/heads/main
 
+# m) P1 del revisor sobre de0cb9b, en la función del estado: NO APROBABLE sobre Z (anterior a X en la historia)
+#    con fecha posterior al dictamen sobre X. Último dictamen NO APROBABLE: no se hereda. A la misma hora: tampoco.
+ZF=$(g rev-parse "$X~1")
+dict "$TMP/m1.json" "2026-12-22T10:00:00Z $X APROBABLE" "2026-12-22T11:00:00Z $ZF NO APROBABLE"
+comprobar "m) NO APROBABLE posterior en el tiempo sobre Z anterior a X" no "$YA" "$TMP/m1.json"
+dict "$TMP/m2.json" "2026-12-22T10:00:00Z $X APROBABLE" "2026-12-22T10:00:00Z $ZF NO APROBABLE"
+comprobar "m2) NO APROBABLE a la misma hora que el dictamen sobre X" no "$YA" "$TMP/m2.json"
+dict "$TMP/m3.json" "2026-12-22T10:00:00Z $ZF NO APROBABLE" "2026-12-22T10:00:00Z $X APROBABLE"
+comprobar "m3) ídem, en el otro orden" no "$YA" "$TMP/m3.json"
+dict "$TMP/m4.json" "2026-12-22T09:00:00Z $ZF NO APROBABLE" "2026-12-22T10:00:00Z $X APROBABLE"
+comprobar "m4) control positivo: NO APROBABLE anterior en el tiempo sobre Z" si "$YA" "$TMP/m4.json" "$X"
+dict "$TMP/m5.json" "2026-12-22T09:00:00+01:00 $ZF NO APROBABLE" "2026-12-22T10:00:00Z $X APROBABLE"
+comprobar "m5) fecha no válida en el historial (fallo cerrado)" no "$YA" "$TMP/m5.json"
+
 # g) Dictamen ya sobre el último commit: no aplica la herencia (lo resuelve SOBRE_HEAD).
 dict "$TMP/g.json" "2026-12-22T10:00:00Z $YA APROBABLE"
 comprobar "g) el dictamen ya es sobre el último commit" no "$YA" "$TMP/g.json"
@@ -293,10 +307,11 @@ comprobar_estado "workflow: dictamen directo sobre el último commit (sin herenc
 # controles del estado (cada merge idéntico a merge-tree, patch-id --verbatim, diff con posiciones, archivos y
 # modos) y fallar cerrado. Escenario del P1: Codex aprueba directamente Y (estado en verde) y la red es sobre X.
 CH="$RAIZ/scripts/comprobar_herencia.sh"
-manual() { # manual NOMBRE ESPERADO(si|no) MAINREF X Y [NO_APROBABLES...]
-  local nombre="$1" esperado="$2" mref="$3" res out
-  shift 3
-  if out=$(bash "$CH" -C "$R" --main "$mref" "$@" 2>&1); then res=si; else res=no; fi
+lineas() { local f="$1"; shift; printf '%s\n' "$@" > "$f"; } # lineas FICHERO "FECHA SHA VEREDICTO" ...
+manual() { # manual NOMBRE ESPERADO(si|no) MAINREF FICHERO_DICTAMENES X [Y]
+  local nombre="$1" esperado="$2" mref="$3" df="$4" res out
+  shift 4
+  if out=$(bash "$CH" -C "$R" --main "$mref" --dictamenes "$df" "$@" 2>&1); then res=si; else res=no; fi
   if [ "$res" = "$esperado" ] && { { [ "$res" = si ] && [[ "$out" == HEREDA:* ]]; } || { [ "$res" = no ] && [[ "$out" == "NO HAY HERENCIA:"* ]]; }; }; then
     echo "OK     manual $nombre → $res ($out)"
   else
@@ -306,23 +321,55 @@ manual() { # manual NOMBRE ESPERADO(si|no) MAINREF X Y [NO_APROBABLES...]
 C_YI=$(jq -n --arg x "$YI" '[{created_at: "2026-12-22T12:00:00Z", updated_at: "2026-12-22T12:00:00Z", user: {login: "kingozono"}, body: ("Dictamen sobre " + $x + ": APROBABLE")}]')
 flujo "$YI" "$C_YI"
 comprobar_estado "red: APROBABLE directo sobre Y manipulado (el estado no mira la red)" success "Dictamen APROBABLE sobre el último commit"
-manual "red: X → Y con el cambio movido de bloque (mismo patch-id)" no refs/heads/main-r "$XR" "$YI"
-manual "red: merge resuelto a mano con árbol distinto del automático" no refs/heads/main-r "$XR" "$YJ"
-manual "red: main desplaza las posiciones del cambio propio" no refs/heads/main-r "$XR" "$YL"
-manual "red: merge con un cambio propio colado" no refs/heads/main "$X" "$YB2"
-manual "red: conflicto resuelto a mano" no refs/heads/main "$X" "$YB"
-manual "red: commit propio después de X" no refs/heads/main "$X" "$YC"
-manual "red: merge de una rama que no es main" no refs/heads/main "$X" "$YE"
-manual "red: merge que cambia el modo" no refs/heads/main "$X" "$YH"
-manual "red: X no es antecesor de Y" no refs/heads/main "$X" "$YF"
-manual "red: NO APROBABLE sobre X" no refs/heads/main "$X" "$YA2" "$X"
-manual "red: NO APROBABLE sobre un commit entre X e Y" no refs/heads/main "$X" "$YA2" "$YA"
-manual "red: fallo cerrado, SHA abreviado" no refs/heads/main "${X:0:7}" "$YA2"
-manual "red: fallo cerrado, main inexistente" no refs/heads/no-existe "$X" "$YA2"
-manual "red: fallo cerrado, Y inexistente" no refs/heads/main "$X" 0123456789012345678901234567890123456789
-manual "red: fallo cerrado, sin Y" no refs/heads/main "$X"
-manual "red: control positivo, merges automáticos limpios de main" si refs/heads/main "$X" "$YA2"
-manual "red: control positivo, bloques repetidos sin mover" si refs/heads/main-r "$XR" "$YK"
+H="$TMP/h"; mkdir -p "$H"
+lineas "$H/xr.txt" "2026-12-22T10:00:00Z $XR APROBABLE" "2026-12-22T12:00:00Z $YI APROBABLE"
+manual "red: X → Y con el cambio movido de bloque (mismo patch-id)" no refs/heads/main-r "$H/xr.txt" "$XR" "$YI"
+manual "red: merge resuelto a mano con árbol distinto del automático" no refs/heads/main-r "$H/xr.txt" "$XR" "$YJ"
+manual "red: main desplaza las posiciones del cambio propio" no refs/heads/main-r "$H/xr.txt" "$XR" "$YL"
+lineas "$H/x.txt" "2026-12-22T10:00:00Z $X APROBABLE"
+manual "red: merge con un cambio propio colado" no refs/heads/main "$H/x.txt" "$X" "$YB2"
+manual "red: conflicto resuelto a mano" no refs/heads/main "$H/x.txt" "$X" "$YB"
+manual "red: commit propio después de X" no refs/heads/main "$H/x.txt" "$X" "$YC"
+manual "red: merge de una rama que no es main" no refs/heads/main "$H/x.txt" "$X" "$YE"
+manual "red: merge que cambia el modo" no refs/heads/main "$H/x.txt" "$X" "$YH"
+manual "red: X no es antecesor de Y" no refs/heads/main "$H/x.txt" "$X" "$YF"
+lineas "$H/nx.txt" "2026-12-22T09:00:00Z $X NO APROBABLE" "2026-12-22T10:00:00Z $X APROBABLE"
+manual "red: NO APROBABLE sobre X" no refs/heads/main "$H/nx.txt" "$X" "$YA2"
+lineas "$H/nyb.txt" "2026-12-22T09:00:00Z $YA NO APROBABLE" "2026-12-22T10:00:00Z $X APROBABLE"
+manual "red: NO APROBABLE (anterior en fecha) sobre un commit entre X e Y" no refs/heads/main "$H/nyb.txt" "$X" "$YA2"
+# P1 del revisor sobre de0cb9b: Z ANTERIOR a X en la historia, pero rechazado DESPUÉS en el tiempo, y Codex
+# aprueba directamente Y tras un merge limpio. Con las fechas ficticias de de0cb9b daba HEREDA.
+Z=$(g rev-parse "$X~1")
+lineas "$H/z.txt" "2026-12-22T10:00:00Z $X APROBABLE" "2026-12-22T11:00:00Z $Z NO APROBABLE" "2026-12-22T12:00:00Z $YA2 APROBABLE"
+manual "red: Z anterior a X con NO APROBABLE posterior en el tiempo y Codex APROBABLE sobre Y" no refs/heads/main "$H/z.txt" "$X" "$YA2"
+lineas "$H/z2.txt" "2026-12-22T10:00:00Z $X APROBABLE" "2026-12-22T11:00:00Z $Z NO APROBABLE"
+manual "red: Z anterior a X con NO APROBABLE posterior en el tiempo" no refs/heads/main "$H/z2.txt" "$X" "$YA2"
+lineas "$H/z3.txt" "2026-12-22T10:00:00Z $Z NO APROBABLE" "2026-12-22T10:00:00Z $X APROBABLE"
+manual "red: NO APROBABLE a la misma hora que el dictamen sobre X" no refs/heads/main "$H/z3.txt" "$X" "$YA2"
+lineas "$H/z4.txt" "2026-12-22T10:00:00Z $X APROBABLE" "2026-12-22T11:00:00Z $YA2 NO APROBABLE"
+manual "red: NO APROBABLE posterior sobre el propio Y" no refs/heads/main "$H/z4.txt" "$X" "$YA2"
+# Fallo cerrado: historial que falta, vacío, mal formado, sin el dictamen sobre X, o argumentos mal dados.
+: > "$H/vacio.txt"
+manual "red: fallo cerrado, historial vacío" no refs/heads/main "$H/vacio.txt" "$X" "$YA2"
+manual "red: fallo cerrado, historial inexistente" no refs/heads/main "$H/no-existe.txt" "$X" "$YA2"
+lineas "$H/mal.txt" "2026-12-22T10:00:00Z $X APROBABLE" "ayer $Z NO APROBABLE"
+manual "red: fallo cerrado, fecha no ISO" no refs/heads/main "$H/mal.txt" "$X" "$YA2"
+lineas "$H/mal2.txt" "2026-12-22T10:00:00Z $X APROBABLE" "2026-12-22T11:00:00Z ${Z:0:7} NO APROBABLE"
+manual "red: fallo cerrado, SHA abreviado en el historial" no refs/heads/main "$H/mal2.txt" "$X" "$YA2"
+lineas "$H/sinx.txt" "2026-12-22T12:00:00Z $YA2 APROBABLE"
+manual "red: fallo cerrado, sin dictamen sobre X en el historial" no refs/heads/main "$H/sinx.txt" "$X" "$YA2"
+if out=$(bash "$CH" -C "$R" --main refs/heads/main "$X" "$YA2" 2>&1); then echo "FALLO  manual red: sin --dictamenes → HEREDA ($out)"; fallos=1
+else echo "OK     manual red: fallo cerrado, sin --dictamenes → no ($out)"; fi
+manual "red: fallo cerrado, SHA abreviado" no refs/heads/main "$H/x.txt" "${X:0:7}" "$YA2"
+manual "red: fallo cerrado, main inexistente" no refs/heads/no-existe "$H/x.txt" "$X" "$YA2"
+manual "red: fallo cerrado, Y inexistente" no refs/heads/main "$H/x.txt" "$X" 0123456789012345678901234567890123456789
+manual "red: fallo cerrado, sin Y" no refs/heads/main "$H/x.txt" "$X"
+# Controles positivos.
+manual "red: control positivo, merges automáticos limpios de main" si refs/heads/main "$H/x.txt" "$X" "$YA2"
+lineas "$H/p.txt" "2026-12-22T09:00:00Z $Z NO APROBABLE" "2026-12-22T10:00:00Z $X APROBABLE" "2026-12-22T12:00:00Z $YA2 APROBABLE"
+manual "red: control positivo, rechazo anterior en el tiempo sobre Z y Codex APROBABLE sobre Y" si refs/heads/main "$H/p.txt" "$X" "$YA2"
+lineas "$H/xrk.txt" "2026-12-22T10:00:00Z $XR APROBABLE"
+manual "red: control positivo, bloques repetidos sin mover" si refs/heads/main-r "$H/xrk.txt" "$XR" "$YK"
 
 if [ "$fallos" -ne 0 ]; then echo "Herencia del dictamen: HAY FALLOS"; exit 1; fi
 echo "Herencia del dictamen: todas las pruebas en verde"

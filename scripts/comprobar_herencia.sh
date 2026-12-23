@@ -4,7 +4,8 @@
 # si Codex aprueba directamente el último commit Y y el dictamen en conversación (la red) es sobre un X anterior.
 # Ejecuta EXACTAMENTE la función `heredar_dictamen` del propio .github/workflows/dictamen.yml (la extrae entre
 # sus marcadores), así que aplica TODOS los controles del estado y ninguno menos:
-#   · X es antecesor de Y; ningún NO APROBABLE sobre X ni sobre un commit entre X e Y;
+#   · X es antecesor de Y; ningún NO APROBABLE sobre X ni sobre un commit entre X e Y, ni ninguno, sobre el
+#     commit que sea, con fecha igual o posterior al primer dictamen sobre X (un rechazo posterior anula);
 #   · cada commit de la cadena de primeros padres de X..Y es un merge de dos padres cuyo segundo padre está
 #     en main, la cadena llega a X, y el árbol de cada merge es IDÉNTICO al de `git merge-tree --write-tree`
 #     de sus dos padres (sin conflicto);
@@ -14,10 +15,13 @@
 # dictamen nuevo sobre Y. Solo «HEREDA» (código 0) permite dar por bueno el dictamen sobre X.
 #
 # Uso (antes, `git fetch origin` para tener main y el PR al día):
-#   bash scripts/comprobar_herencia.sh [-C REPO] [--main REF] X Y [SHA_NO_APROBABLE ...]
-#   X  = SHA completo del dictamen APROBABLE en conversación.
+#   bash scripts/comprobar_herencia.sh [-C REPO] [--main REF] --dictamenes FICHERO X Y
+#   X  = SHA completo del dictamen APROBABLE en conversación que se quiere heredar.
 #   Y  = SHA completo del último commit del PR (el que se va a integrar).
-#   SHA_NO_APROBABLE = cada commit del PR con un NO APROBABLE de cualquier revisor (Codex incluido).
+#   FICHERO (obligatorio) = TODOS los dictámenes del PR, de todos los revisores (en conversación y Codex, sus
+#     hallazgos incluidos), uno por línea: `FECHA SHA VEREDICTO`, con la FECHA REAL de GitHub en UTC
+#     (AAAA-MM-DDTHH:MM:SSZ), el SHA completo y APROBABLE o NO APROBABLE. Tiene que estar el de X.
+#     Si no se tiene el historial completo, o hay cualquier duda sobre él, NO hay herencia.
 #   REF por defecto: refs/remotes/origin/main.
 set -uo pipefail
 
@@ -28,18 +32,23 @@ RAIZ=$(cd "$(dirname "$0")/.." && pwd) || no_hereda "no se encontró la raíz de
 WF="$RAIZ/.github/workflows/dictamen.yml"
 REPO=$(pwd)
 MAIN=refs/remotes/origin/main
+DICT=""
 while [ $# -gt 0 ]; do
   case "$1" in
     -C) [ $# -ge 2 ] || no_hereda "falta el valor de -C"; REPO="$2"; shift 2 ;;
     --main) [ $# -ge 2 ] || no_hereda "falta el valor de --main"; MAIN="$2"; shift 2 ;;
+    --dictamenes) [ $# -ge 2 ] || no_hereda "falta el valor de --dictamenes"; DICT="$2"; shift 2 ;;
     --) shift; break ;;
     -*) no_hereda "opción desconocida: $1" ;;
     *) break ;;
   esac
 done
-[ $# -ge 2 ] || no_hereda "uso: comprobar_herencia.sh [-C REPO] [--main REF] X Y [SHA_NO_APROBABLE ...]"
-X="$1"; Y="$2"; shift 2
-for s in "$X" "$Y" "$@"; do
+USO="uso: comprobar_herencia.sh [-C REPO] [--main REF] --dictamenes FICHERO X Y"
+[ $# -eq 2 ] || no_hereda "$USO"
+[ -n "$DICT" ] || no_hereda "falta --dictamenes con el historial completo de dictámenes del PR ($USO)"
+[ -f "$DICT" ] && [ -r "$DICT" ] || no_hereda "no se puede leer el fichero de dictámenes «$DICT»"
+X="$1"; Y="$2"
+for s in "$X" "$Y"; do
   [[ "$s" =~ ^[0-9a-f]{40}$ ]] || no_hereda "«$s» no es un SHA completo de 40 caracteres"
 done
 command -v jq >/dev/null || no_hereda "falta jq"
@@ -52,12 +61,26 @@ grep -q '^heredar_dictamen() {' "$TMP/funcion.sh" || no_hereda "no se encontró 
 # shellcheck disable=SC1091
 source "$TMP/funcion.sh"
 
-# Dictámenes: los NO APROBABLE indicados (antes en fecha) y el APROBABLE sobre X como último.
-{
-  for s in "$@"; do printf '2000-01-01T00:00:00Z %s NO APROBABLE\n' "$s"; done
-  printf '2000-01-02T00:00:00Z %s APROBABLE\n' "$X"
-} | jq -R -s 'split("\n") | map(select(length > 0) | split(" ") | {t: .[0], sha: .[1], v: (.[2:] | join(" ")), quien: "conversacion"})' \
-  > "$TMP/dictamenes.json" || no_hereda "no se pudieron preparar los dictámenes"
+# Historial con FECHAS REALES. Cualquier línea mal formada: fallo cerrado.
+nl=0
+while IFS= read -r linea || [ -n "$linea" ]; do
+  linea=${linea%$'\r'}
+  [[ "$linea" =~ ^[[:space:]]*$ ]] && continue
+  [[ "$linea" =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z\ [0-9a-f]{40}\ (APROBABLE|NO\ APROBABLE)$ ]] \
+    || no_hereda "línea de dictámenes mal formada: «$linea» (FECHA SHA VEREDICTO)"
+  nl=$((nl + 1))
+done < "$DICT"
+[ "$nl" -gt 0 ] || no_hereda "el fichero de dictámenes está vacío"
+jq -R -s 'split("\n") | map(gsub("\r"; "") | select(test("\\S")) | split(" ") | {t: .[0], sha: .[1], v: (.[2:] | join(" ")), quien: "historial"})' \
+  < "$DICT" > "$TMP/todos.json" || no_hereda "no se pudieron leer los dictámenes"
+[ "$(jq --arg x "$X" '[ .[] | select(.sha == $x and .v == "APROBABLE") ] | length' "$TMP/todos.json")" -gt 0 ] \
+  || no_hereda "en el historial no hay un APROBABLE sobre ${X:0:7}"
+# Se apartan solo los APROBABLE sobre OTROS commits con fecha posterior al último sobre X (p. ej., el de Codex
+# directo sobre Y): no anulan nada y harían que el «último dictamen» no fuese el de X. Todo NO APROBABLE se queda,
+# con su fecha real, y la función rechaza cualquiera sobre X, entre X e Y, o igual o posterior al dictamen sobre X.
+jq --arg x "$X" '([ .[] | select(.sha == $x) | .t ] | max) as $tm
+  | [ .[] | select(.sha == $x or .v != "APROBABLE" or .t <= $tm) ]' "$TMP/todos.json" > "$TMP/dictamenes.json" \
+  || no_hereda "no se pudieron preparar los dictámenes"
 
 trap - ERR
 if salida=$(heredar_dictamen "$REPO" "$MAIN" "$Y" "$TMP/dictamenes.json" 2>"$TMP/motivo") && [ "$salida" = "$X" ]; then

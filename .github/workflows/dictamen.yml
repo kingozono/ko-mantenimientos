@@ -42,7 +42,9 @@
 #     padres: `git merge-tree --write-tree` sin conflicto y con el mismo árbol (P1 del revisor sobre
 #     852c38f; necesita git 2.38 o posterior, si no, no se hereda). Si un conflicto resuelto a mano cambia una
 #     sola línea del cambio propio, no se hereda. Un NO APROBABLE nunca se hereda a favor, y uno
-#     posterior anula la herencia. No cambia nada más: la independencia de Codex (su APROBABLE excluido
+#     posterior anula la herencia: sobre X o entre X e Y, o con fecha igual o posterior al primer dictamen
+#     sobre X, sobre el commit que sea (P1 del revisor sobre de0cb9b); sin fecha ISO válida, no se hereda.
+#     No cambia nada más: la independencia de Codex (su APROBABLE excluido
 #     no llega aquí), CODEX_DICTAMINA, los contradictorios y RUTAS_CON_DICTAMEN siguen igual. Para el
 #     historial se descargan los objetos de git de main y del PR en un repositorio vacío: son datos;
 #     nunca se extraen a disco ni se ejecutan. Si la descarga falla, no se hereda.
@@ -135,6 +137,15 @@ jobs:
             n=$(jq -r --arg x "$x" '[ .[] | select(.sha == $x) | .v ] | unique | if . == ["APROBABLE"] then "si" else "no" end' "$dj") \
               || { echo "no se pudieron leer los dictámenes" >&2; return 1; }
             [ "$n" = "si" ] || { echo "sobre $x hay también un NO APROBABLE" >&2; return 1; }
+            # Un NO APROBABLE POSTERIOR en el tiempo al primer dictamen sobre X (o a la misma hora), sobre el commit
+            # que sea, anula la herencia (P1 del revisor sobre de0cb9b). Fechas que falten o no sean ISO: no se hereda.
+            n=$(jq -r '[ .[] | select((.t | type) != "string" or ((.t | test("^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$")) | not)) ] | length' "$dj") \
+              || { echo "no se pudieron leer los dictámenes" >&2; return 1; }
+            [ "$n" = "0" ] || { echo "hay dictámenes sin fecha válida" >&2; return 1; }
+            n=$(jq -r --arg x "$x" '([ .[] | select(.sha == $x) | .t ] | min) as $tx
+              | if $tx == null then "sin-fecha" else ([ .[] | select(.v != "APROBABLE" and .t >= $tx) ] | length | tostring) end' "$dj") \
+              || { echo "no se pudieron leer los dictámenes" >&2; return 1; }
+            [ "$n" = "0" ] || { echo "hay un NO APROBABLE posterior al dictamen sobre $x" >&2; return 1; }
             git -C "$g" cat-file -e "$x^{commit}" 2>/dev/null || { echo "el commit $x no está en el historial" >&2; return 1; }
             git -C "$g" cat-file -e "$head^{commit}" 2>/dev/null || { echo "el último commit no está en el historial" >&2; return 1; }
             git -C "$g" merge-base --is-ancestor "$x" "$head" || { echo "$x no es antecesor del último commit" >&2; return 1; }

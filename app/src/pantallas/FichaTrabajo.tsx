@@ -4,7 +4,7 @@
 import { nombreTipo, useCatalogoTipos } from '../lib/tiposTrabajo'
 import { borradorCorreoListo, esListoParaEntregar } from '../lib/listosEntregar'
 import { useEffect, useState } from 'react'
-import { Link, useParams } from 'react-router-dom'
+import { Link, useLocation, useParams } from 'react-router-dom'
 import type { SupabaseClient } from '@supabase/supabase-js'
 import { Insignia } from '../componentes/ui/Piezas'
 import { TituloSeccion } from '../componentes/ui/Seccion'
@@ -17,6 +17,8 @@ import { TerminarTrabajo } from '../componentes/TerminarTrabajo'
 import { seTerminaAqui } from '../lib/terminarTrabajo'
 import { codigoTrabajo } from '../lib/trabajoCodigo'
 import { porDarEntrada, TEXTO_DONDE_SE_HACE } from '../lib/trabajoEquipos'
+import { PasoTrabajo } from '../componentes/PasoTrabajo'
+import { CerrarTrabajo } from '../componentes/CerrarTrabajo'
 
 type Carga = { tipo: 'cargando' } | { tipo: 'error'; mensaje: string } | { tipo: 'no' } | { tipo: 'ok'; ficha: Ficha }
 
@@ -45,6 +47,14 @@ export function FichaTrabajo({ cliente }: { cliente: SupabaseClient }) {
       .catch((e: Error) => vivo && setCarga({ tipo: 'error', mensaje: e.message }))
     return () => { vivo = false }
   }, [cliente, id, vez])
+  // El botón «Terminar …» de la lista lleva a /trabajos/:id#terminar: al cargar, se baja hasta el formulario.
+  const { hash } = useLocation()
+  const cargada = carga.tipo === 'ok'
+  useEffect(() => {
+    if (!cargada || !hash) return
+    const el = document.getElementById(decodeURIComponent(hash.slice(1)))
+    if (el && typeof el.scrollIntoView === 'function') el.scrollIntoView({ block: 'start' })
+  }, [cargada, hash])
 
   const volver = <p className="suave"><Link to="/trabajos">← Trabajos abiertos</Link></p>
   if (carga.tipo === 'cargando') return <section className="ficha-trabajo">{volver}<p className="suave">Cargando…</p></section>
@@ -60,6 +70,9 @@ export function FichaTrabajo({ cliente }: { cliente: SupabaseClient }) {
   // 21/12: equipos que llegan al taller sin recogida (p. ej. por mensajería del cliente) y siguen «en el cliente» o «de camino».
   // La entrada se da en la pantalla del trabajo (Recogida → «Dar entrada en el taller»), que ya admite a la oficina.
   const porEntrar = abierto && acciones.includes('recogida') && equipos ? porDarEntrada(equipos, t.donde_se_hace) : 0
+  // 23/12: siguiente paso y «Cerrar trabajo», como en la lista (oficina y administración, con el dato de la base).
+  const progreso = carga.ficha.progreso
+  const conPaso = abierto && !!progreso && progreso.se_puede_cerrar != null && sesion.tipo === 'dentro' && esOficina(sesion.perfil.rol)
   return (
     <section className="ficha-trabajo">
       {volver}
@@ -76,7 +89,20 @@ export function FichaTrabajo({ cliente }: { cliente: SupabaseClient }) {
         <EditarUrgencia key={`${urgencia.urgencia}-${urgencia.urgencia_hasta}`} cliente={cliente} usuarioId={sesion.perfil.id} trabajoId={t.id} catalogo={niveles} actual={urgencia}
           alGuardar={() => setVez((n) => n + 1)} />
       )}
-      {porEntrar > 0 && (
+      {conPaso && sesion.tipo === 'dentro' && progreso && (
+        <div className="trab-acciones ficha-trabajo-paso" role="group" aria-label="Siguiente paso">
+          <PasoTrabajo cliente={cliente} usuarioId={sesion.perfil.id} rol={rol}
+            trabajo={{ id: t.id, tipo: t.tipo, estado: t.estado, donde_se_hace: t.donde_se_hace, equipos,
+              se_puede_cerrar: progreso.se_puede_cerrar, motivo_no_cerrable: progreso.motivo_no_cerrable,
+              alcance_vigente: progreso.alcance_vigente, pendientes: progreso.pendientes, completo: progreso.completo,
+              fecha_ultimo_terminado: progreso.fecha_ultimo_terminado }}
+            alHacer={() => setVez((n) => n + 1)} />
+          <CerrarTrabajo cliente={cliente} usuarioId={sesion.perfil.id}
+            trabajo={{ trabajo_id: t.id, estado: t.estado, se_puede_cerrar: progreso.se_puede_cerrar, motivo_no_cerrable: progreso.motivo_no_cerrable }}
+            alCerrar={() => setVez((n) => n + 1)} />
+        </div>
+      )}
+      {!conPaso && porEntrar > 0 && (
         <p className="ficha-trabajo-principal">
           <Link className="boton" to={`/trabajos/${t.id}/recogida`}>Han llegado: dar entrada en el taller ({porEntrar})</Link>
         </p>

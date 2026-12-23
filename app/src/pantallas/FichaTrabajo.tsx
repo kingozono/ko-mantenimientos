@@ -19,6 +19,8 @@ import { codigoTrabajo } from '../lib/trabajoCodigo'
 import { porDarEntrada, TEXTO_DONDE_SE_HACE } from '../lib/trabajoEquipos'
 import { PasoTrabajo } from '../componentes/PasoTrabajo'
 import { CerrarTrabajo } from '../componentes/CerrarTrabajo'
+import { DiagnosticosTrabajo } from '../componentes/DiagnosticosTrabajo'
+import { seDiagnostica } from '../lib/diagnostico'
 
 type Carga = { tipo: 'cargando' } | { tipo: 'error'; mensaje: string } | { tipo: 'no' } | { tipo: 'ok'; ficha: Ficha }
 
@@ -123,6 +125,8 @@ export function FichaTrabajo({ cliente }: { cliente: SupabaseClient }) {
         : equipos.total === 0 ? <p className="suave">Sin equipos contados.</p>
         : <ul className="datos">{lineasEquiposTrabajo(equipos, t.donde_se_hace).map((l) => <li key={l}>{l}</li>)}</ul>}
       {esListoParaEntregar(equipos, t) && equipos && <CorreoListo t={t} equipos={equipos.terminados} />}
+      {/* Encargo 3 (móvil V1.2): el diagnóstico de cada equipo, para preparar el presupuesto en la oficina. Solo lectura. */}
+      {seDiagnostica(t.tipo) && <DiagnosticosTrabajo cliente={cliente} trabajoId={t.id} />}
 
       <h2>Acciones</h2>
       {!abierto ? <p className="suave">Trabajo {est.texto.toLowerCase()}: solo consulta.</p>

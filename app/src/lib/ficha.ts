@@ -270,6 +270,7 @@ const NOMBRE_EVENTO: Record<string, string> = {
   trabajo_entregar: 'Entrega',
   trabajo_equipo_intercambiar: 'Intercambio de equipo en la visita',
   trabajo_equipo_sustituir: 'Sustitución de equipo en la incidencia',
+  trabajo_equipo_diagnosticar: 'Diagnóstico de un equipo',
   trabajo_cerrar: 'Trabajo cerrado',
   rectificar: 'Rectificación',
   movil_en_conflicto: 'Anotación del móvil en conflicto',
@@ -292,6 +293,7 @@ const NOMBRE_OPERACION: Record<string, string> = {
   trabajo_entregar: 'registrar la entrega',
   trabajo_equipo_intercambiar: 'intercambiar un equipo',
   trabajo_equipo_sustituir: 'sustituir un equipo',
+  trabajo_equipo_diagnosticar: 'diagnosticar un equipo',
   rectificar: 'rectificar',
 }
 export const nombreOperacion = (op: string | null) => (op ? NOMBRE_OPERACION[op] ?? op : '?')

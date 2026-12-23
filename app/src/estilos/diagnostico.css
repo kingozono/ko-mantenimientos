@@ -1,0 +1,20 @@
+/* Diagnóstico de un equipo (encargo 3 del móvil V1.2). Estilos sobrios sobre los comunes; se ajustarán con la base visual 1A. */
+.diagnostico .diag-equipo { margin: 0 0 var(--esp-2); font-size: 1.05rem; font-weight: var(--peso-titulo); color: var(--color-tinta); overflow-wrap: anywhere; }
+.diagnostico .bloque { margin: 0 0 14px; }
+.diagnostico .diag-form { display: flex; flex-direction: column; gap: var(--esp-3); }
+.diagnostico .diag-form textarea { width: 100%; min-height: 88px; resize: vertical; }
+.diagnostico .diag-form input { width: 100%; }
+.diagnostico .diag-fotos h3 { margin: 0 0 var(--esp-2); font-size: 0.9375rem; }
+.diag-ficha { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--esp-3); }
+.diag-ficha dl { margin: var(--esp-2) 0 0; display: grid; grid-template-columns: max-content 1fr; gap: 2px var(--esp-3); }
+.diag-ficha dt { color: var(--color-suave); }
+.diag-ficha dd { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
+.diag-ficha .botones { margin-top: var(--esp-2); }
+.diag-ficha .diag-foto { display: block; max-width: 100%; max-height: 420px; margin-top: var(--esp-2); border-radius: 8px; }
+
+@media (max-width: 1023.98px) {
+  .diagnostico .bloque { padding: 16px; border-radius: var(--radio-tarjeta); }
+  .diagnostico button:not(.enlace), .diagnostico .boton { min-height: 48px; border-radius: 12px; white-space: normal; line-height: 1.2; }
+  .diagnostico .boton-grande { min-height: 56px; width: 100%; font-size: 1.0625rem; }
+  .diag-ficha dl { grid-template-columns: 1fr; }
+}

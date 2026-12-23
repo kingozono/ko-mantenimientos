@@ -24,13 +24,14 @@ describe('Centros a revisar', () => {
     expect(await screen.findByText('4 centros')).toBeInTheDocument()
     expect(f.from).toHaveBeenCalledWith('v_centros_revisar')
     expect(screen.getAllByRole('columnheader').map((th) => th.textContent)).toEqual(
-      ['Cliente', 'Centro', 'Dirección', 'CP', 'Población', 'Estado de la dirección', 'Zona', 'Motivos', 'Planes'])
+      ['Cliente y centro', 'Dirección, CP y población', 'Estado de la dirección', 'Zona', 'Motivos', 'Planes'])
     const [c1, c2, c3, c4] = filas()                 // por cliente y número de centro
     expect(c1).toHaveTextContent('Centro ficticio 01')
     expect(c1).toHaveTextContent('Calle Ficticia 1')
-    expect(c1).toHaveTextContent('99001')
+    expect(c1).toHaveTextContent('Cliente ficticio 9001')
+    expect(c1).toHaveTextContent('99001 · Municipio ficticio')
     expect(c1).toHaveTextContent('Por confirmar')
-    expect(c1).toHaveTextContent('99.01.01 · Propuesta')
+    expect(c1).toHaveTextContent('99.01.01 Propuesta')
     expect(within(c1).getByText('Dirección por confirmar')).toHaveClass('insignia')
     expect(within(c2).getByText('Zona a revisar')).toBeInTheDocument()
     expect(c3).toHaveTextContent('Sin dirección')
@@ -66,10 +67,48 @@ describe('Centros a revisar', () => {
     expect(filas()[0]).toHaveTextContent('Centro ficticio 02')
   })
 
+  it('las tarjetas cuentan los centros de cada motivo y, al pulsarlas, ponen el mismo filtro que el desplegable', async () => {
+    const f = montar()
+    await screen.findByText('4 centros')
+    const lecturas = f.from.mock.calls.length
+    const u = userEvent.setup()
+    const grupo = screen.getByRole('group', { name: 'Filtrar por motivo' })
+    expect(within(grupo).getAllByRole('button').map((b) => b.textContent)).toEqual(
+      ['Todos 4', 'Dirección por confirmar 1', 'Dirección a revisar 1', 'Sin dirección 1', 'Zona a revisar 1', 'Sin zona 1'])
+    expect(within(grupo).getByRole('button', { name: 'Todos 4' })).toHaveAttribute('aria-pressed', 'true')
+    const sinDireccion = within(grupo).getByRole('button', { name: 'Sin dirección 1' })
+    await u.click(sinDireccion)
+    expect(sinDireccion).toHaveAttribute('aria-pressed', 'true')
+    expect(screen.getByLabelText('Motivo')).toHaveValue('SIN DIRECCION')
+    expect(screen.getByText('1 de 4 centros')).toBeInTheDocument()
+    expect(filas()[0]).toHaveTextContent('Centro ficticio 03')
+    await u.click(sinDireccion)                                        // otra vez: se quita
+    expect(screen.getByText('4 centros')).toBeInTheDocument()
+    await u.selectOptions(screen.getByLabelText('Motivo'), 'SIN ZONA')   // y al revés: el desplegable marca la tarjeta
+    expect(within(grupo).getByRole('button', { name: 'Sin zona 1' })).toHaveAttribute('aria-pressed', 'true')
+    await u.click(within(grupo).getByRole('button', { name: 'Todos 4' }))
+    expect(filas()).toHaveLength(4)
+    expect(f.from.mock.calls.length).toBe(lecturas)                      // filtrar no vuelve a leer
+  })
+
+  it('un nombre larguísimo se recorta a la vista, con el texto entero en la página y al pasar el ratón', async () => {
+    const cliente = 'Cliente ficticio 9001 con un nombre larguísimo '.repeat(4).trim()
+    montar('oficina', '/centros-revisar', { tablas: { v_centros_revisar: [{ ...CENTROS_REVISAR[0], cliente }] } })
+    expect(await screen.findByText(cliente)).toHaveAttribute('title', cliente)
+  })
+
+  it('lista vacía: lo dice y no saca tarjetas', async () => {
+    montar('oficina', '/centros-revisar', { tablas: { v_centros_revisar: [] } })
+    expect(await screen.findByText('No hay centros por revisar.')).toBeInTheDocument()
+    expect(screen.queryByRole('group', { name: 'Filtrar por motivo' })).toBeNull()
+  })
+
   it('solo lectura: sin botones para cambiar datos', async () => {
     montar()
     await screen.findByText('4 centros')
-    expect(screen.getAllByRole('button').map((b) => b.textContent)).toEqual(['Cerrar sesión', 'Actualizar'])
+    // Las tarjetas de recuento solo filtran; no hay ningún otro botón.
+    const tarjetas = within(screen.getByRole('group', { name: 'Filtrar por motivo' })).getAllByRole('button')
+    expect(screen.getAllByRole('button').filter((b) => !tarjetas.includes(b)).map((b) => b.textContent)).toEqual(['Cerrar sesión', 'Actualizar'])
     expect(screen.queryByRole('textbox')).toBeNull()
   })
 

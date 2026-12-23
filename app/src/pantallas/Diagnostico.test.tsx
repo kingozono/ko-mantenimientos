@@ -199,7 +199,8 @@ describe('Ficha del trabajo (oficina): diagnóstico de cada equipo, solo lectura
     cleanup()
     montar('/trabajos/61', { rol: 'oficina', t: tablasFicha([]), envolver: sinTabla })
     expect(await screen.findByText('Equipos')).toBeInTheDocument()
-    expect(screen.queryByRole('region', { name: 'Diagnóstico de los equipos' })).toBeNull()
+    // Mientras lee, el apartado dice «Cargando el diagnóstico…»; al saber que la tabla no existe, desaparece.
+    await waitFor(() => expect(screen.queryByRole('region', { name: 'Diagnóstico de los equipos' })).toBeNull())
     cleanup()
     const t = tablasFicha([diag(1, 1, 61)]); t.trabajos[0].tipo = 'MANTENIMIENTO'
     montar('/trabajos/61', { rol: 'oficina', t })

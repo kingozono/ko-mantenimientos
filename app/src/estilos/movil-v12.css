@@ -162,28 +162,51 @@ button.mv-fila:hover, a.mv-fila:hover { background: none; color: var(--color-acc
 .mv-enlace:hover { background: none; color: var(--color-accion-oscuro); }
 
 .mv-grupo { padding: 0; }
-.mv-grupo-cabeza {
-  display: flex; align-items: flex-start; justify-content: space-between; gap: 8px; padding: 12px 13px;
-  background: #eef3fd; border-bottom: 1px solid var(--color-borde);
+/* Cabecera del grupo (23/12): centro en negrita, cliente debajo; plan a la izquierda y «N equipos» a la derecha en la misma línea. */
+.mv-grupo-cabeza { padding: 12px 13px 8px; background: #eef3fd; border-bottom: 1px solid var(--color-borde); min-width: 0; overflow-wrap: anywhere; }
+.mv-grupo-centro { margin: 0; font-size: 1rem; font-weight: 700; color: var(--color-tinta); }
+.mv-grupo-cliente { margin: 2px 0 0; font-size: 0.8125rem; font-weight: 400; color: var(--color-tinta); }
+.mv-grupo-trabajo { margin: 2px 0 0; font-size: 0.75rem; color: var(--color-suave); }
+.mv-grupo-plan-fila { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-top: 4px; min-width: 0; }
+.mv-grupo-planes { display: flex; flex-wrap: wrap; align-items: center; gap: 0 10px; min-width: 0; font-size: 0.8125rem; color: var(--color-suave); }
+.mv-grupo-unidades { flex: none; margin-left: auto; font-size: 0.8125rem; font-weight: 600; color: var(--color-tinta); white-space: nowrap; }
+.mv-plan-boton {
+  display: inline-flex; align-items: center; gap: 4px; min-height: var(--toque); padding: 0; border: 0; background: none;
+  color: var(--color-accion-oscuro); font-size: 0.875rem; font-weight: 600; text-decoration: underline; text-underline-offset: 3px; cursor: pointer;
 }
-.mv-grupo-texto { min-width: 0; overflow-wrap: anywhere; }
-.mv-grupo-texto h2 { margin: 0 0 2px; font-size: 1rem; font-weight: 700; color: var(--color-tinta); }
-.mv-grupo-texto p { margin: 0; font-size: 0.75rem; color: var(--color-suave); }
-.mv-grupo-cabeza .mv-pildora { flex: none; }
+.mv-plan-flecha { font-size: 0.75rem; text-decoration: none; }
 .mv-sin-plan { font-style: italic; }
+.mv-grupo-nota { font-size: 0.75rem; }
+.mv-resumen-plan { margin: 2px 0 4px; padding: 8px 10px; background: var(--color-superficie); border: 1px solid var(--color-borde); border-radius: 10px; }
+.mv-resumen-plan p { margin: 0; font-size: 0.8125rem; }
+.mv-resumen-plan dl { margin: 0; }
+.mv-resumen-dato { display: flex; flex-wrap: wrap; gap: 0 8px; padding: 3px 0; font-size: 0.8125rem; }
+.mv-resumen-dato dt { flex: 0 0 auto; min-width: 9.5em; color: var(--color-suave); }
+.mv-resumen-dato dd { flex: 1 1 12em; margin: 0; min-width: 0; color: var(--color-tinta); overflow-wrap: anywhere; }
+.mv-resumen-dato a { display: inline-flex; align-items: center; min-height: var(--toque); margin-right: 12px; }
+.mv-vencido { color: var(--color-error); font-weight: 600; }
 
-.mv-equipos-lista { list-style: none; margin: 0; padding: 0 13px; }
-.mv-equipo { display: flex; flex-direction: column; gap: 8px; padding: 11px 0; border-bottom: 1px solid var(--color-borde); min-width: 0; }
+/* Dentro del grupo, por modelo: el modelo una vez y una fila por nº de serie, con dónde está a la derecha en la misma línea. */
+.mv-modelo { padding: 0 13px; border-bottom: 1px solid var(--color-borde); }
+.mv-modelo:last-child { border-bottom: 0; }
+.mv-modelo-titulo { margin: 0; padding: 10px 0 2px; font-size: 0.875rem; font-weight: 700; color: var(--color-tinta); overflow-wrap: anywhere; }
+.mv-modelo-uds { font-weight: 400; color: var(--color-suave); }
+.mv-equipos-lista { list-style: none; margin: 0; padding: 0 0 4px; }
+.mv-equipo { display: flex; flex-direction: column; gap: 2px; padding: 2px 0; border-bottom: 1px dashed var(--color-borde); min-width: 0; }
 .mv-equipo:last-child { border-bottom: 0; }
-.mv-equipo-datos { display: flex; flex-direction: column; gap: 2px; min-width: 0; overflow-wrap: anywhere; }
-.mv-equipo-datos strong { font-size: 0.9375rem; color: var(--color-tinta); }
-.mv-equipo-datos small { font-size: 0.75rem; color: var(--color-suave); }
-.mv-equipo-pildoras { display: flex; flex-wrap: wrap; gap: 5px; margin-top: 4px; }
+/* Nº de serie a la izquierda y píldora a la derecha. Si no caben (320 px y serie larga), la píldora baja pero sigue a la derecha. */
+.mv-equipo-linea { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0 8px; min-width: 0; }
+.mv-equipo-serie { display: inline-flex; align-items: center; min-height: var(--toque); min-width: 0; font-size: 0.9375rem; font-weight: 600; overflow-wrap: anywhere; }
+.mv-equipo-sin { color: var(--color-suave); font-weight: 600; }
+.mv-equipo-pildoras { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 5px; margin-left: auto; }
+.mv-equipo-centro { font-size: 0.75rem; color: var(--color-suave); }
+.mv-equipo .mv-boton-fila { align-self: flex-end; margin-bottom: 6px; padding-left: 14px; padding-right: 14px; }
 .mv-boton.mv-boton-fila, a.mv-boton.mv-boton-fila { min-height: var(--toque); font-size: 0.8125rem; }
 .mv-vacio { margin: 0; color: var(--color-suave); }
 .mv-pie { margin: 4px 0 12px; text-align: center; font-size: 0.8125rem; }
 .mv-pie a { display: inline-flex; align-items: center; min-height: var(--toque); }
 @media (max-width: 350px) {
   .mv-buscador input { font-size: 0.8125rem; }
-  .mv-grupo-cabeza, .mv-equipos-lista { padding-left: 11px; padding-right: 11px; }
+  .mv-grupo-cabeza, .mv-modelo { padding-left: 11px; padding-right: 11px; }
+  .mv-resumen-dato dt { min-width: 0; flex-basis: 100%; }
 }

@@ -159,10 +159,10 @@ describe('Equipos · motivo de la baja en el móvil', () => {
     return t
   }
   it('en la tarjeta de la lista, la marca va junto al nombre, en el mismo bloque', async () => {
-    // Móvil V1.2 · 1C: la lista nueva del técnico; buscando por la pegatina (sale aunque no esté pendiente).
+    // Móvil V1.2 · 1C: la lista nueva del técnico; buscando por la pegatina (sale aunque no esté pendiente). 23/12: la marca va en la misma línea que el nº de serie.
     montar('/equipos?buscar=KO-00007', tablasBaja())
     const nombre = await screen.findByText('Nº KO-00007')
-    const bloque = nombre.closest('.mv-equipo-datos')!
+    const bloque = nombre.closest('.mv-equipo-linea')!
     expect(bloque).not.toBeNull()
     await waitFor(() => expect(bloque).toHaveTextContent('De baja · Reciclaje / achatarrado'))
   })

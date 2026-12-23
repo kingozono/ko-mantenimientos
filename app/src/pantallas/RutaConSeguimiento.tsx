@@ -6,6 +6,7 @@ import type { SupabaseClient } from '@supabase/supabase-js'
 import type { Perfil } from '../lib/sesion'
 import { TituloSeccion } from '../componentes/ui/Seccion'
 import { SeguimientoRuta } from './SeguimientoRuta'
+import { esAccionFiltro } from '../lib/seguimientoRuta'
 
 export const VISTA_SEGUIMIENTO = 'seguimiento'
 export const VISTA_MI_RUTA = 'mi-ruta'
@@ -18,7 +19,10 @@ export function RutaConSeguimiento({ cliente, miRuta, salidas = null }: {
   const [params] = useSearchParams()
   const pedida = params.get('vista')
   const vista = miRuta && pedida === VISTA_MI_RUTA ? VISTA_MI_RUTA : salidas && pedida === VISTA_SALIDAS ? VISTA_SALIDAS : VISTA_SEGUIMIENTO
-  const a = (v: string) => { const p = new URLSearchParams(params); p.set('vista', v); return `/ruta?${p.toString()}` }
+  // Desde el Panel («Entregas previstas»): solo esa acción. Al cambiar de pestaña, el filtro no se arrastra.
+  const pedidaAccion = params.get('accion')
+  const accion = esAccionFiltro(pedidaAccion) ? pedidaAccion : null
+  const a = (v: string) => { const p = new URLSearchParams(params); p.set('vista', v); p.delete('accion'); return `/ruta?${p.toString()}` }
   return (
     <section className="ruta-con-seguimiento">
       <TituloSeccion etiqueta="Planificar" titulo="Rutas" sub="Cómo van las salidas de hoy y la preparación de las próximas." />
@@ -27,7 +31,7 @@ export function RutaConSeguimiento({ cliente, miRuta, salidas = null }: {
         {miRuta && <Link to={a(VISTA_MI_RUTA)} className={vista === VISTA_MI_RUTA ? 'activa' : ''} aria-current={vista === VISTA_MI_RUTA ? 'page' : undefined}>Mi ruta</Link>}
         {salidas && <Link to={a(VISTA_SALIDAS)} className={vista === VISTA_SALIDAS ? 'activa' : ''} aria-current={vista === VISTA_SALIDAS ? 'page' : undefined}>Salidas</Link>}
       </nav>
-      {vista === VISTA_SEGUIMIENTO ? <SeguimientoRuta cliente={cliente} enPestana /> : vista === VISTA_SALIDAS ? salidas : miRuta}
+      {vista === VISTA_SEGUIMIENTO ? <SeguimientoRuta cliente={cliente} enPestana accion={accion} /> : vista === VISTA_SALIDAS ? salidas : miRuta}
     </section>
   )
 }

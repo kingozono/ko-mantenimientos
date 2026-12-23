@@ -1,4 +1,4 @@
--- SAT-KO · v_pedidos_afectados: los avisos de #585 y los de #604 a la vez (aprobado por administración, 23/12/2026).
+-- SAT-KO · v_pedidos_afectados: los avisos de #585 y los de #604 a la vez (solución técnica del Director, 23/12/2026).
 -- Repositorio público: sin datos.
 --
 -- Dos migraciones redefinen esta vista partiendo de la misma versión anterior y ninguna lleva lo de la otra:

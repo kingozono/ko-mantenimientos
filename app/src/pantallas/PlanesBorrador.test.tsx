@@ -156,7 +156,7 @@ describe('Revisar y autorizar', () => {
     const f = montar(DETALLE, dos())
     const u = usuario()
     fireEvent.change(await screen.findByLabelText('Fecha propuesta de 9001-02-02'), { target: { value: '2027-04-20' } })
-    await u.click(screen.getByRole('button', { name: 'Guardar fecha' }))
+    await u.click(await screen.findByRole('button', { name: 'Guardar fecha' }))
     await waitFor(() => expect(llamadas(f, 'fn_planes_borrador_filas_cambiar')).toHaveLength(1))
     expect(llamadas(f, 'fn_planes_borrador_filas_cambiar')[0]).toMatchObject({ p_planes: ['9001-02-02'], p_cambios: { fecha: '2027-04-20' } })
     const quitar = screen.getByRole('button', { name: 'Quitar 9001-01-01 del borrador' })

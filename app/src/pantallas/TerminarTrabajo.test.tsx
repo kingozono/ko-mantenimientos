@@ -96,7 +96,9 @@ describe('Terminar los tipos nuevos · ficha', () => {
     const f = montar('DES', async (fn) => (fn === 'fn_trabajo_terminar' ? ok(95) : ok(null)))
     const form = await screen.findByRole('form', { name: 'Terminar la desinstalación' })
     const caja = await within(form).findByRole('group', { name: 'Equipos retirados' })
-    expect(within(caja).getAllByRole('checkbox')).toHaveLength(2)   // el del otro centro no sale
+    // El grupo sale antes que sus casillas: los equipos del centro y los de la desinstalación se leen aparte. Se espera a los dos.
+    expect(await within(caja).findAllByRole('checkbox')).toHaveLength(2)   // el del otro centro no sale
+    await waitFor(() => expect(within(caja).queryByText('Cargando los equipos de la desinstalación…')).toBeNull())
     await userEvent.click(within(caja).getByLabelText(/FIC-22/))
     await userEvent.click(within(form).getByRole('button', { name: 'Terminar' }))
     await waitFor(() => expect(llamadas(f)).toHaveLength(1))

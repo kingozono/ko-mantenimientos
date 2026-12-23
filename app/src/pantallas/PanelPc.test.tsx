@@ -75,6 +75,9 @@ describe('Panel del PC', () => {
     // 82, 83, 87 y 88; el más antiguo, el 82 (25/11).
     expect(sin).toHaveTextContent('4Trabajos sin técnicoEl más antiguo, de hace 19 días')
     expect(sin).toHaveAttribute('href', '/trabajos?sin_tecnico=1')
+    // 23/12: lo que pide una decisión, destacado. Lo de hoy no se tinta.
+    expect(sin).toHaveClass('pide')
+    expect(await cifra('Hoy', 'Rutas en marcha')).not.toHaveClass('pide')
     // Listos para entregar: el 81 ya tiene entrega hoy; el 82 solo en una salida pasada → sin entrega asignada.
     const entrega = await cifra('Me toca decidir', 'Terminados sin entrega asignada')
     expect(entrega).toHaveTextContent('1Terminados sin entrega asignada2 equipos listos en el taller')

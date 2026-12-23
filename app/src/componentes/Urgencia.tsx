@@ -4,7 +4,7 @@
 import { useRef, useState, type FormEvent } from 'react'
 import type { SupabaseClient } from '@supabase/supabase-js'
 import { ClaveGuardado, esRechazoDefinitivo, textoError } from '../lib/escritura'
-import { hoyMadrid, marcarUrgencia, nivelNormal, seDestaca, tonoUrgencia, type NivelUrgencia, type UrgenciaTrabajo } from '../lib/urgencia'
+import { hoyMadrid, marcarUrgencia, nivelNormal, seDestaca, tonoUrgencia, useUrgenciaDe, type NivelUrgencia, type UrgenciaTrabajo } from '../lib/urgencia'
 
 const fecha = (iso: string) => new Date(`${iso}T12:00:00`).toLocaleDateString('es-ES', { day: '2-digit', month: '2-digit' })
 
@@ -103,4 +103,22 @@ export function EditarUrgencia({ cliente, usuarioId, trabajoId, catalogo, actual
 export function AvisoUrgencia({ aviso }: { aviso: string | null }) {
   if (!aviso) return null
   return <p className="aviso-linea aviso-urgencia" role="status">{aviso}</p>
+}
+
+/** Urgencia de UN trabajo para las pantallas del técnico (cabecera de recogida, entrega, mantenimiento en el centro y
+ *  cierre; puesta al día del móvil, 22/12/2026). Solo se ve si destaca (Urgente, Alta): Normal no lleva marca. Sin la parte
+ *  de la base, nada; si no se ha podido comprobar, lo dice en una línea (como en las listas). */
+export function UrgenciaDelTrabajo({ cliente, trabajoId }: { cliente: SupabaseClient; trabajoId: number }) {
+  const { marcas, aviso } = useUrgenciaDe(cliente, [trabajoId])
+  const guardada = marcas?.guardada(trabajoId) ?? null
+  const nivel = marcas?.de(trabajoId) ?? null
+  const destaca = !!marcas && seDestaca(nivel, marcas.catalogo)
+  if (!destaca && !aviso) return null
+  return (
+    <div className="urgencia-del-trabajo">
+      {destaca && <MarcaUrgencia nivel={nivel} catalogo={marcas!.catalogo} hasta={guardada?.urgencia_hasta} />}
+      {/* Sin role="status": la pantalla ya tiene su propio aviso de cobertura y no se anuncia dos veces. */}
+      {aviso && <p className="aviso-linea aviso-urgencia pequeno">{aviso}</p>}
+    </div>
+  )
 }

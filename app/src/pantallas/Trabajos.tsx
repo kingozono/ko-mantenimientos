@@ -22,6 +22,7 @@ import { antiguedad, avanceDe, codigoTrabajo, coincideBusqueda } from '../lib/tr
 import { lineasDondeEstan, porDarEntrada, TEXTO_DONDE_SE_HACE } from '../lib/trabajoEquipos'
 import { textoModalidadSat } from '../lib/modalidadSat'
 import { CerrarTrabajo } from '../componentes/CerrarTrabajo'
+import { PasoTrabajo } from '../componentes/PasoTrabajo'
 import { useSesion } from '../lib/sesion'
 import { AsignarTecnico } from '../componentes/Tecnicos'
 import { leerPredeterminado, leerTecnicosActivos, type Tecnico } from '../lib/tecnicos'
@@ -54,8 +55,10 @@ function Plan({ t }: { t: TrabajoAbierto }) {
   )
 }
 
-/** Dónde están los equipos y, en un trabajo de taller con equipos sin entrar, el acceso a darles entrada. */
-function Equipos({ t }: { t: TrabajoAbierto }) {
+/** Dónde están los equipos y, en un trabajo de taller con equipos sin entrar, el acceso a darles entrada. Desde el 23/12 ese
+ *  acceso va en la columna de acciones, a la izquierda de «Cerrar trabajo» (PasoTrabajo); aquí solo queda si esa columna no sale
+ *  (base sin el dato del cierre). */
+function Equipos({ t, conEntrada }: { t: TrabajoAbierto; conEntrada: boolean }) {
   if (!t.equipos) return <span className="suave">No se ha podido leer</span>
   if (t.equipos.total === 0) return <span className="suave">Sin equipos contados</span>
   const lineas = lineasDondeEstan(t.equipos)
@@ -63,7 +66,7 @@ function Equipos({ t }: { t: TrabajoAbierto }) {
   return (
     <div className="trab-equipos">
       <ul>{lineas.map((l) => <li key={l}>{l}</li>)}</ul>
-      {faltan > 0 && (
+      {conEntrada && faltan > 0 && (
         <Link className="boton secundario trab-entrada" to={`/trabajos/${t.id}/recogida`}>
           Dar entrada al taller ({faltan})
         </Link>
@@ -150,6 +153,7 @@ export function Trabajos({ cliente }: { cliente: SupabaseClient }) {
   const [params, setParams] = useSearchParams()
   const { estado: sesion } = useSesion()
   const usuarioId = sesion.tipo === 'dentro' ? sesion.perfil.id : ''
+  const rol = sesion.tipo === 'dentro' ? sesion.perfil.rol : ''
   const verCerrados = params.get('estado') === 'cerrados'
   // Encargo 1 de la estructura: «Taller» deja de ser entrada del menú del PC y pasa a ser una pestaña de Trabajos
   // que monta la pantalla de siempre (sin tocarla). /taller sigue respondiendo.
@@ -311,7 +315,7 @@ export function Trabajos({ cliente }: { cliente: SupabaseClient }) {
                 : 'Ningún trabajo cumple los filtros.'}</p> : (
               <div className="trab-marco-tabla">
               <table className="lista trab-lista">
-                <thead><tr><th>Trabajo</th><th>Cliente, centro y plan</th><th>Dónde están los equipos</th><th>Avance</th><th>Técnico</th><th>{verCerrados ? 'Cerrado' : 'Parado'}</th>{hayCierre && !verCerrados && <th><span className="solo-lector">Cerrar</span></th>}</tr></thead>
+                <thead><tr><th>Trabajo</th><th>Cliente, centro y plan</th><th>Dónde están los equipos</th><th>Avance</th><th>Técnico</th><th>{verCerrados ? 'Cerrado' : 'Parado'}</th>{hayCierre && !verCerrados && <th><span className="solo-lector">Siguiente paso y cerrar</span></th>}</tr></thead>
                 <tbody>
                   {visibles.map((t) => (
                     <tr key={t.id} className={verCerrados ? undefined : claseUrgencia(urgenciaDe(t), urg?.catalogo ?? null).trim() || undefined}>
@@ -327,7 +331,7 @@ export function Trabajos({ cliente }: { cliente: SupabaseClient }) {
                         <ClienteCentro t={t} />
                         <Plan t={t} />
                       </div></td>
-                      <td data-etiqueta="Dónde están los equipos"><div className="valor"><Equipos t={t} /></div></td>
+                      <td data-etiqueta="Dónde están los equipos"><div className="valor"><Equipos t={t} conEntrada={!hayCierre || verCerrados} /></div></td>
                       <td data-etiqueta="Avance"><div className="valor"><Avance t={t} /></div></td>
                       <td data-etiqueta="Técnico"><div className="valor">{t.tecnico ?? <>
                         <Insignia tono="aviso">Sin técnico</Insignia>
@@ -344,12 +348,17 @@ export function Trabajos({ cliente }: { cliente: SupabaseClient }) {
                           : <Parado t={t} />}
                       </div></td>
                       {hayCierre && !verCerrados && (
-                        <td className="acciones-trabajo">
-                          {t.equipos && porDarEntrada(t.equipos, t.donde_se_hace) > 0 && <p className="suave pequeno trab-antes-cerrar">Antes hay que dar entrada de los equipos al taller.</p>}
+                        <td className="acciones-trabajo"><div className="trab-acciones">
+                          {/* 23/12 (queja del administrador): el paso que falta, a la izquierda de «Cerrar trabajo». */}
+                          <PasoTrabajo cliente={cliente} usuarioId={usuarioId} rol={rol}
+                            trabajo={{ id: t.id, tipo: t.tipo, estado: 'ABIERTO', donde_se_hace: t.donde_se_hace, equipos: t.equipos,
+                              se_puede_cerrar: t.se_puede_cerrar, motivo_no_cerrable: t.motivo_no_cerrable,
+                              alcance_vigente: t.alcance_vigente, pendientes: t.pendientes, completo: t.completo, fecha_ultimo_terminado: t.fecha_ultimo_terminado }}
+                            alHacer={() => setRecarga((n) => n + 1)} />
                           <CerrarTrabajo cliente={cliente} usuarioId={usuarioId}
                             trabajo={{ trabajo_id: t.id, estado: 'ABIERTO', se_puede_cerrar: t.se_puede_cerrar, motivo_no_cerrable: t.motivo_no_cerrable }}
                             alCerrar={() => setRecarga((n) => n + 1)} />
-                        </td>
+                        </div></td>
                       )}
                     </tr>
                   ))}

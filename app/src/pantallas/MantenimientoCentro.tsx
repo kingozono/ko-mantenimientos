@@ -166,7 +166,7 @@ function Pantalla({ cliente, trabajoId, usuarioId }: { cliente: SupabaseClient; 
 
   return (
     <section className="centro mant-centro">
-      <CabeceraTrabajo etiqueta="Mantenimiento en el centro" trabajoId={trabajoId} tipo={trabajo.tipo}
+      <CabeceraTrabajo etiqueta="Mantenimiento en el centro" trabajoId={trabajoId} tipo={trabajo.tipo} supabase={cliente}
         cliente={trabajo.cliente} centro={trabajo.centro} planId={trabajo.plan_id} />
       {copia && <p className="aviso-linea" role="status">Sin conexión: según la lectura de las {new Date(copia).toLocaleTimeString('es-ES', { hour: '2-digit', minute: '2-digit' })}. Lo que anotes se envía solo.</p>}
       {aviso && <p className="aviso-linea" role="status">{aviso}</p>}

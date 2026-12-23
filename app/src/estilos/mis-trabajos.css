@@ -72,3 +72,43 @@
 /* 21/12 (encargo 3A): «Nuevo trabajo» arriba, a la derecha del título. */
 .mt-acciones { display: inline-flex; align-items: center; gap: 0.5rem; flex: none; }
 .mt-cabecera .mt-nuevo { display: inline-flex; align-items: center; gap: 0.35rem; min-height: var(--toque); padding-inline: 0.9rem; text-decoration: none; }
+
+/* Puesta al día del móvil (22/12/2026): la urgencia (#540) bajo el título de la tarjeta, sin estirarse. */
+.mt-titulo .marca-urgencia { align-self: flex-start; margin: 2px 0; }
+
+/* ---- Móvil V1.2 · 1B (diseño validado por administración el 23/12/2026; maqueta docs/propuestas/movil_v1_2/index.html#trabajos) ----
+   Solo la vista del móvil (`.mt-v12`); en el PC la pantalla no cambia. Piezas comunes «mv-…» en movil-v12.css. */
+.mt-v12 { gap: 0; }
+.mt-v12 > * { margin-top: 0; }
+.mt-v12-cabecera { margin: 2px 0 12px; min-width: 0; display: flex; flex-direction: column; }
+.mt-v12-cabecera h1 { margin: 0; font-size: 1.5rem; letter-spacing: -0.03em; }
+.mt-v12-resumen { margin: 2px 0 0; font-size: 0.75rem; color: var(--color-suave); }
+.mt-v12 .mt-nuevo { margin-top: 12px; }
+.mt-v12 > .mv-boton.secundario { margin: -4px 0 12px; }
+.mt-v12 > .mt-entregar, .mt-v12 > .suave, .mt-v12 > .aviso-linea { margin-bottom: 12px; }
+.mt-v12 .mv-cifra .icono-tipo, .mt-v12 .mv-cifra-icono svg { width: 23px; height: 23px; }
+.mt-v12 .mv-cifra { color: var(--color-tinta); }
+.mt-v12 .mv-cifra .mv-cifra-valor, .mt-v12 .mv-cifra .mv-cifra-icono { color: var(--color-accion); }
+.mt-v12-herramientas { margin: -4px 0 0; justify-content: space-between; gap: 8px; }
+.mt-v12 .mt-v12-herramientas button.enlace { font-size: 0.8125rem; padding: 0.4rem 2px; text-decoration: none; }
+.mt-v12 .mt-grupo .mv-titulo-seccion { margin-top: 10px; }
+.mt-v12 .mt-lista { gap: 0; }
+.mt-v12 .mt-vacio { color: var(--color-suave); }
+
+/* Tarjeta: la `li` solo agrupa; la tarjeta blanca es la pieza común. Barra lateral roja (Urgente) o ámbar (Alta). */
+.mt-v12 .mt-tarjeta, .mt-v12 .mt-tarjeta.abierta { background: none; border: 0; border-radius: 0; overflow: visible; }
+.mt-v12 .mv-tarjeta.mt-urgente-alta { border-left: 4px solid var(--color-aviso); }
+.mt-v12 .mt-cabeza { min-height: var(--toque); padding: 0; gap: 8px; }
+.mt-v12 .mt-cabeza:hover { background: none; }
+.mt-v12 .mt-cabeza:focus-visible { outline-offset: 2px; }
+.mt-v12 .mt-titulo strong { font-size: 0.9375rem; overflow-wrap: anywhere; }
+.mt-v12 .mt-sub { overflow-wrap: anywhere; }
+.mt-v12 .mt-paso { font-size: 0.8125rem; margin-top: 3px; overflow-wrap: anywhere; }
+.mt-v12 .mt-flecha { align-self: flex-start; margin-top: 2px; }
+.mt-v12 .mt-cuerpo { padding: 0; gap: 8px; }
+.mt-v12 .mt-equipos { margin-top: 4px; border-top: 1px solid var(--color-borde); }
+.mt-v12 .mt-equipos li { border-top: 0; min-height: 36px; padding: 4px 0; gap: 8px; }
+.mt-v12 .mt-equipos li .mv-pildora { flex: none; }
+.mt-v12 .mt-equipo { font-size: 0.8125rem; color: var(--color-suave); }
+.mt-v12 .mt-accion { margin-top: 2px; font-size: 0.875rem; }
+.mt-v12 .mt-accion-otra { font-size: 0.875rem; color: var(--color-accion); }

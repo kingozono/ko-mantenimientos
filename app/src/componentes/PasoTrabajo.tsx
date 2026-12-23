@@ -1,0 +1,100 @@
+// Botón del siguiente paso de un trabajo, a la izquierda de «Cerrar trabajo» (queja del administrador del 23/12). [C-PC]
+// Qué paso toca lo decide lib/pasoTrabajo con lo que da la base. Dar entrada, entregar y terminar llevan a su pantalla de siempre;
+// «Registrar resultado» se hace aquí mismo, en un formulario pequeño con la misma función que Entrega (fn_trabajo_registrar_resultado).
+import { useId, useRef, useState, type FormEvent } from 'react'
+import { Link } from 'react-router-dom'
+import type { SupabaseClient } from '@supabase/supabase-js'
+import { siguientePaso, type DatosPaso } from '../lib/pasoTrabajo'
+import { argsResultado, registrarResultado, validarResultado, type DatosResultado } from '../lib/registrarResultado'
+import { ClaveGuardado, esRechazoDefinitivo, textoError } from '../lib/escritura'
+import { hoyEnEspana } from '../lib/fechas'
+import { textoResultado } from '../lib/entrega'
+import { codigoTrabajo } from '../lib/trabajoCodigo'
+
+/** Lo que hace falta para el formulario del resultado (de v_trabajos_progreso). */
+export type DatosResultadoTrabajo = {
+  alcance_vigente: number | null; pendientes: number | null
+  /** `completo` de v_trabajos_progreso; si no llega, se toma «sin pendientes». */
+  completo?: boolean | null
+  fecha_ultimo_terminado?: string | null
+}
+
+export function PasoTrabajo({ cliente, usuarioId, rol, trabajo, alHacer }: {
+  cliente: SupabaseClient; usuarioId: string; rol: string
+  trabajo: DatosPaso & DatosResultadoTrabajo
+  alHacer: () => void
+}) {
+  const paso = siguientePaso(trabajo, rol)
+  if (!paso) return null
+  if (paso.tipo === 'resultado') {
+    if (!paso.puede) return <span className="suave pequeno paso-trabajo-nota">Falta el resultado: lo registra el técnico o administración.</span>
+    return <RegistrarResultado cliente={cliente} usuarioId={usuarioId} trabajo={trabajo} alRegistrar={alHacer} />
+  }
+  return <Link className="boton paso-trabajo" to={paso.a}>{paso.texto}</Link>
+}
+
+function RegistrarResultado({ cliente, usuarioId, trabajo, alRegistrar }: {
+  cliente: SupabaseClient; usuarioId: string; trabajo: DatosPaso & DatosResultadoTrabajo; alRegistrar: () => void
+}) {
+  const [abierto, setAbierto] = useState(false)
+  const [d, setD] = useState<DatosResultado>({ completo: '', periodicidad: '', notas: '' })
+  const [ocupado, setOcupado] = useState(false)
+  const [error, setError] = useState<string | null>(null)
+  const clave = useRef(new ClaveGuardado())
+  const idTitulo = useId()
+  const { id, tipo } = trabajo
+  const sinCantidad = trabajo.alcance_vigente == null
+  const pendientes = trabajo.pendientes ?? 0
+  const completoSistema = trabajo.completo ?? (trabajo.alcance_vigente != null && trabajo.alcance_vigente > 0 && pendientes === 0)
+  const completo = sinCantidad ? (d.completo === 'si' ? true : d.completo === 'no' ? false : null) : completoSistema
+  const efecto = textoResultado({ tipo, pendientes, fecha_ultimo_terminado: trabajo.fecha_ultimo_terminado ?? null }, completo)
+
+  if (!abierto) return <button type="button" className="paso-trabajo" onClick={() => setAbierto(true)}>Registrar resultado</button>
+
+  const enviar = async (ev: FormEvent) => {
+    ev.preventDefault()
+    if (ocupado) return
+    const fallo = validarResultado(sinCantidad, tipo, d)
+    if (fallo) { setError(fallo); return }
+    setOcupado(true)
+    setError(null)
+    const fecha = hoyEnEspana()
+    const k = clave.current
+    const args = argsResultado('', usuarioId, id, fecha, sinCantidad, tipo, d)
+    const r = await registrarResultado(cliente, usuarioId, { ...args, p_clave: k.para(JSON.stringify(args)) })
+    setOcupado(false)
+    if (!r.error) { k.olvidar(); setAbierto(false); setD({ completo: '', periodicidad: '', notas: '' }); alRegistrar(); return }
+    if (esRechazoDefinitivo(r)) k.olvidar()
+    setError(textoError(r))
+  }
+
+  return (
+    <form className="paso-resultado" role="dialog" aria-labelledby={idTitulo} onSubmit={(ev) => void enviar(ev)}>
+      <p className="paso-resultado-titulo" id={idTitulo}><strong>Resultado del trabajo <span className="mono">{codigoTrabajo(id)}</span></strong></p>
+      {sinCantidad ? (
+        <fieldset className="campo">
+          <legend>¿Está completo? (el trabajo no tiene cantidad)</legend>
+          <label><input type="radio" name={`completo-${id}`} checked={d.completo === 'si'} onChange={() => setD({ ...d, completo: 'si' })} /> Sí, completo</label>
+          <label><input type="radio" name={`completo-${id}`} checked={d.completo === 'no'} onChange={() => setD({ ...d, completo: 'no' })} /> No, queda parte</label>
+        </fieldset>
+      ) : (
+        <p className="pequeno">{completoSistema ? 'Completo: todos los equipos previstos están terminados.' : `Parcial: faltan ${pendientes} por terminar.`}
+          <span className="suave"> Lo calcula el sistema con los equipos terminados.</span></p>
+      )}
+      {tipo === 'MANTENIMIENTO' && (
+        <label className="campo">Periodicidad confirmada en meses (opcional)
+          <input type="number" inputMode="numeric" min={1} max={60} value={d.periodicidad} onChange={(e) => setD({ ...d, periodicidad: e.target.value })} />
+        </label>
+      )}
+      <label className="campo">Notas (opcional)
+        <input value={d.notas} maxLength={500} onChange={(e) => setD({ ...d, notas: e.target.value })} />
+      </label>
+      <p className="suave pequeno" data-testid="efecto-resultado">{efecto.linea}</p>
+      {error && <p className="error pequeno" role="alert">{error}</p>}
+      <span className="botones">
+        <button type="submit" disabled={ocupado || (sinCantidad && !d.completo)}>{ocupado ? 'Guardando…' : efecto.boton}</button>
+        <button type="button" className="secundario" disabled={ocupado} onClick={() => { setAbierto(false); setError(null) }}>Cancelar</button>
+      </span>
+    </form>
+  )
+}

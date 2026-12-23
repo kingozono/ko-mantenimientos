@@ -4,7 +4,7 @@
 // Confirmar solo cambia el estado de la salida: ningún trabajo queda «realizado».
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom'
-import { haceDeTecnico, useSesion } from '../lib/sesion'
+import { esOficina, haceDeTecnico, useSesion } from '../lib/sesion'
 import { leerPredeterminado } from '../lib/tecnicos'
 import type { SupabaseClient } from '@supabase/supabase-js'
 import {
@@ -13,7 +13,7 @@ import {
 } from '../lib/salidas'
 import { cargarVencimientos, filtrar, ordenar, SIN_FILTROS, zonaNivel2, type Fila } from '../lib/vencimientos'
 import {
-  leerPospuestos, leerTrabajosAbiertos, leerTrabajosDePlanes, sinTrabajoAbierto, textoSinTrabajo, trabajoEnSalida,
+  SALIDAS_PENDIENTES, leerPospuestos, leerTrabajosAbiertos, leerTrabajosDePlanes, sinTrabajoAbierto, textoSinTrabajo, trabajoEnSalida,
   type Pospuesto, type TrabajoAbierto, type TrabajoDePlan,
 } from '../lib/salidaCandidatos'
 import { TEXTO_ESTADO_SALIDA } from './Salidas'
@@ -21,6 +21,7 @@ import { sumarDias, textoFechaSalida } from '../lib/fechas'
 import { TituloSeccion } from '../componentes/ui/Seccion'
 import { leerAvisos, TEXTO_TIPO, type Aviso } from '../lib/avisos'
 import { textoPedido, textoVisita, usePedidosHechos } from '../lib/pedidoParada'
+import { abrirTrabajoRecogida, accionRecogida, enlazarParada } from '../lib/recogidaParada'
 
 const ACCIONES: { valor: Accion; texto: string }[] = [
   { valor: 'RECOGIDA', texto: 'Recogida' },
@@ -61,6 +62,8 @@ export const AYUDA = {
   volver: 'Vuelve a la salida sin terminarla',
   decidirIgualmente: 'Confirma la salida aunque haya recogidas o entregas sin trabajo abierto',
   volverDecidir: 'Vuelve a la salida sin confirmarla',
+  enlazarRecogida: 'Enlaza esta parada al trabajo abierto de su plan, para que el técnico pueda registrar la recogida',
+  abrirRecogida: 'Abre el mantenimiento del plan (con sus equipos previstos) y lo enlaza a esta parada, para que el técnico pueda registrar la recogida',
 } as const
 
 function manana(): string {
@@ -83,6 +86,9 @@ export function paradaDeAviso(a: Aviso): { accion?: Accion; notas: string } {
 export function EditarSalida({ cliente }: { cliente: SupabaseClient }) {
   const { estado: sesion } = useSesion()
   const campo = sesion.tipo === 'dentro' && haceDeTecnico(sesion.perfil.rol)
+  // Mejora 1 (21/12): «Abrir trabajo de recogida» solo para oficina y administración.
+  const oficina = sesion.tipo === 'dentro' && esOficina(sesion.perfil.rol)
+  const usuarioId = sesion.tipo === 'dentro' ? sesion.perfil.id : null
   const { salidaId } = useParams()
   const navegar = useNavigate()
   const nueva = salidaId === undefined || salidaId === 'nueva'
@@ -111,6 +117,10 @@ export function EditarSalida({ cliente }: { cliente: SupabaseClient }) {
   // Avisos abiertos que piden una visita (#209): incidencia, reparación y presupuesto.
   const [avisos, setAvisos] = useState<Aviso[]>([])
   const avisoInicial = nueva ? Number(params.get('aviso')) || 0 : 0
+  // Desde «Terminados sin entrega asignada» (?entrega=<trabajo>): la entrega entra una sola vez, en una salida nueva o en esta.
+  const entregaInicial = Number(params.get('entrega')) || 0
+  const entregaAnadida = useRef(false)
+  const [avisoEntrega, setAvisoEntrega] = useState<string | null>(null)
   const avisoAnadido = useRef(false)
   // 21/12: pospuestos y trabajos de mantenimiento abiertos. Son una ayuda: si no se pueden leer, sin bloque (null).
   const [pospuestos, setPospuestos] = useState<Pospuesto[] | null>(null)
@@ -119,6 +129,9 @@ export function EditarSalida({ cliente }: { cliente: SupabaseClient }) {
   const [trabajosPlanes, setTrabajosPlanes] = useState<TrabajoDePlan[] | null>(null)
   // Aviso antes de «Salida decidida» si quedan recogidas o entregas sin trabajo abierto (aviso, no bloqueo).
   const [avisoDecidir, setAvisoDecidir] = useState<ParadaEdicion[] | null>(null)
+  // «Abrir trabajo de recogida»: parada en curso (un solo envío a la vez; la clave estable por parada evita el duplicado en la base).
+  const [abriendo, setAbriendo] = useState<number | null>(null)
+  const abriendoRef = useRef<number | null>(null)
   // Arrastrar paradas: de dónde sale y sobre cuál está.
   const arrastrada = useRef<number | null>(null)
   const [destino, setDestino] = useState<number | null>(null)
@@ -189,6 +202,23 @@ export function EditarSalida({ cliente }: { cliente: SupabaseClient }) {
     anadirAviso(a)
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [avisos, salida, avisoInicial])
+
+  useEffect(() => {
+    if (!entregaInicial || entregaAnadida.current || !salida) return
+    entregaAnadida.current = true
+    if (salida.estado !== 'PREPARADA' && salida.estado !== 'CONFIRMADA') {
+      setAvisoEntrega(`No se ha añadido la entrega del trabajo ${entregaInicial}: esta salida ya no se puede cambiar.`); return
+    }
+    if (salida.paradas.some((p) => p.trabajo_id === entregaInicial && p.accion === 'ENTREGA')) {
+      setAvisoEntrega(`La entrega del trabajo ${entregaInicial} ya está en esta salida.`); return
+    }
+    const e = entregas.find((x) => x.trabajo_id === entregaInicial)
+    if (!e) { setAvisoEntrega(`No se ha añadido la entrega del trabajo ${entregaInicial}: no tiene nada pendiente de entregar o no se puede ver.`); return }
+    const c = candidatos.find((x) => x.plan_id === e.plan_id)
+    void anadir(e.plan_id, c ? [c.cliente, c.centro].filter(Boolean).join(' · ') : '', e.trabajo_id, { accion: 'ENTREGA', notas: null })
+    setAvisoEntrega(`Añadida la entrega del trabajo ${e.trabajo_id}. Revisa la salida y pulsa «Guardar».`)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [salida, entregas, entregaInicial])
 
   // #306: técnico habitual y técnico del trabajo de cada parada, para avisar si no es el de la salida (sin reasignar).
   const [tecnicosParadas, setTecnicosParadas] = useState<TecnicosDeParadas>({ habitual: {}, delTrabajo: {} })
@@ -267,6 +297,8 @@ export function EditarSalida({ cliente }: { cliente: SupabaseClient }) {
   }
 
   async function guardar(): Promise<number | null> {
+    // P1 de Codex (#599): mientras se abre o enlaza un trabajo de recogida no se guarda (guardar escribe el trabajo_id de la pantalla).
+    if (abriendoRef.current !== null) return null
     setOcupado(true)
     setError(null)
     try {
@@ -283,6 +315,43 @@ export function EditarSalida({ cliente }: { cliente: SupabaseClient }) {
       setError(`No se ha podido guardar: ${(e as Error).message}`)
       return null
     } finally {
+      setOcupado(false)
+    }
+  }
+
+  /** Mejora 1 (21/12): abre el mantenimiento del plan de la parada (o, si ya hay uno, `enlazar`) y lo enlaza a ella, sin salir. */
+  async function abrirRecogida(p: ParadaEdicion, enlazar?: number) {
+    if (p.id === undefined || !usuarioId || abriendoRef.current !== null || ocupado) return
+    if (!salida || !(SALIDAS_PENDIENTES as readonly string[]).includes(salida.estado)) return
+    const paradaId = p.id
+    abriendoRef.current = paradaId
+    // P1 de Codex (#599): «ocupado» bloquea también guardar, decidir y terminar mientras dura la operación.
+    setAbriendo(paradaId); setOcupado(true); setError(null); setAviso(null)
+    try {
+      const r = enlazar !== undefined
+        ? { tipo: 'ok' as const, trabajoId: enlazar, enlazada: await enlazarParada(cliente, p, enlazar), yaAbierto: true, sinEquipos: false, movilPorPlan: false }
+        : await abrirTrabajoRecogida(cliente, usuarioId, salida?.id ?? null, p)
+      if (r.tipo === 'error') { setError(r.mensaje); return }
+      if (r.enlazada) {
+        setSalida((s) => s && { ...s, paradas: s.paradas.map((x) => (x.id === paradaId ? { ...x, trabajo_id: r.trabajoId } : x)) })
+      }
+      setTrabajosPlanes((t) => (t === null || t.some((x) => Number(x.id) === r.trabajoId) ? t
+        : [...t, { id: r.trabajoId, plan_id: p.plan_id, estado: 'ABIERTO' }]))
+      // Se vuelve a leer lo que dice la base de los trabajos del plan (el aviso «sin trabajo» sale de ahí).
+      leerTrabajosDePlanes(cliente, [...new Set(salida?.paradas.map((x) => x.plan_id) ?? [p.plan_id])])
+        .then((t) => setTrabajosPlanes(t)).catch(() => undefined)
+      const que = enlazar !== undefined ? `Trabajo ${r.trabajoId}` : r.yaAbierto ? `El plan ya tenía abierto el trabajo ${r.trabajoId}` : `Trabajo ${r.trabajoId} abierto`
+      if (r.enlazada) {
+        setAviso(`${que}${enlazar !== undefined ? '' : ' y'} enlazado a la parada. El técnico ya puede registrar la recogida.${r.sinEquipos ? ' No se han podido leer los equipos del plan: se ha abierto por cantidad.' : ''}`)
+      } else if (r.movilPorPlan) {
+        setAviso(`${que}, pero no se ha podido enlazar a la parada: el móvil lo encuentra igualmente por el plan, así que el técnico ya puede registrar la recogida.`)
+      } else {
+        // La parada sigue apuntando a un trabajo cerrado: el móvil no busca por el plan. Queda «Enlazar trabajo N» para reintentar.
+        setError(`${que}, pero no se ha podido enlazar a la parada: el técnico aún no puede registrar la recogida. Vuelve a pulsar «Enlazar trabajo ${r.trabajoId}».`)
+      }
+    } finally {
+      abriendoRef.current = null
+      setAbriendo(null)
       setOcupado(false)
     }
   }
@@ -461,6 +530,24 @@ export function EditarSalida({ cliente }: { cliente: SupabaseClient }) {
                     <p key={a} className="aviso-tecnico pequeno" role="note">{a}. No se cambia nada: decide si mantener la salida así.</p>
                   ))}
                   {sinTrabajo && <p className="aviso-sin-trabajo pequeno">{textoSinTrabajo(p.accion)}.</p>}
+                  {(() => {
+                    // Solo en salidas pendientes (preparada, confirmada o en curso): una salida cerrada o anulada no se toca (P1 de Codex, #599).
+                    const a = oficina && sinTrabajo && (SALIDAS_PENDIENTES as readonly string[]).includes(salida.estado) ? accionRecogida(p, trabajosPlanes) : null
+                    if (a === null) return null
+                    const enlazar = a === 'abrir' ? undefined : a.enlazar
+                    return (
+                      <p className="pequeno">
+                        <button type="button" className="secundario" title={enlazar === undefined ? AYUDA.abrirRecogida : AYUDA.enlazarRecogida}
+                                disabled={abriendo !== null || ocupado} aria-busy={abriendo === p.id}
+                                onClick={() => void abrirRecogida(p, enlazar)}>
+                          {abriendo === p.id ? 'Un momento…' : enlazar === undefined ? 'Abrir trabajo de recogida' : `Enlazar trabajo ${enlazar}`}
+                        </button>
+                      </p>
+                    )
+                  })()}
+                  {oficina && sinTrabajo && p.id === undefined && p.accion === 'RECOGIDA' && (
+                    <p className="suave pequeno">Guarda la salida para poder abrir aquí el trabajo de recogida.</p>
+                  )}
                 </div>
                 <div className="fila-campos">
                   <select aria-label="Acción" value={p.accion} disabled={!editable} onChange={(e) => cambiarParada(i, { accion: e.target.value as Accion, accionManual: true })}>
@@ -509,6 +596,7 @@ export function EditarSalida({ cliente }: { cliente: SupabaseClient }) {
 
       {error && <p className="error" role="alert">{error}</p>}
       {aviso && <p className="aviso-linea" role="status">{aviso}</p>}
+      {avisoEntrega && <p className="aviso-linea" role="status">{avisoEntrega}</p>}
       {noEncontrados.length > 0 && (
         <p className="error" role="alert">
           No se han añadido {noEncontrados.length === 1 ? 'este plan' : 'estos planes'} (no está{noEncontrados.length === 1 ? '' : 'n'} en

@@ -12,18 +12,21 @@ import {
 } from '../lib/jornada'
 
 const TEXTO_SITUACION = { sin_empezar: 'Todavía no has fichado la entrada', trabajando: 'Trabajando', en_pausa: 'En pausa', terminada: 'Jornada terminada' }
+/** Estado de un vistazo (puesta al día del móvil, 22/12): fuera de jornada, trabajando o en pausa, con la hora desde la que vale. */
+const ESTADO_CORTO = { sin_empezar: 'Fuera de jornada', trabajando: 'Trabajando', en_pausa: 'En pausa', terminada: 'Fuera de jornada' }
+const TONO_ESTADO_JORNADA = { sin_empezar: 'neutra', trabajando: 'ok', en_pausa: 'aviso', terminada: 'neutra' } as const
 const fechaLarga = (d: string) => new Date(`${d}T12:00:00`).toLocaleDateString('es-ES', { weekday: 'long', day: 'numeric', month: 'long' })
 const fechaCorta = (d: string) => new Date(`${d}T12:00:00`).toLocaleDateString('es-ES', { weekday: 'short', day: '2-digit', month: '2-digit' })
 
 /** La pantalla que se ve mientras el registro de jornada no está en marcha. */
-export function Proximamente({ texto }: { texto?: string }) {
+export function Proximamente({ texto, insignia = 'Próximamente' }: { texto?: string; insignia?: string }) {
   return (
     <div className="jornada-proximamente" role="status">
       <svg aria-hidden="true" viewBox="0 0 24 24" width="40" height="40" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round">
         <circle cx="12" cy="12" r="9" /><path d="M12 7v5l3 2" />
       </svg>
       <div>
-        <p className="titulo">Registro de jornada <Insignia tono="info">Próximamente</Insignia></p>
+        <p className="titulo">Registro de jornada <Insignia tono="info">{insignia}</Insignia></p>
         <p>{texto ?? 'Aquí podrás fichar la entrada, las pausas y la salida, ver tu historial y pedir correcciones. Administración lo pondrá en marcha cuando esté todo listo.'}</p>
       </div>
     </div>
@@ -39,6 +42,7 @@ export function MiJornada({ cliente, perfil }: { cliente: SupabaseClient; perfil
   const [error, setError] = useState<string | null>(null)
   const [aviso, setAviso] = useState<string | null>(null)
   const [verOtros, setVerOtros] = useState(false)
+  const [pulsado, setPulsado] = useState<TipoFichaje | null>(null)
   const claves = useRef(new Map<TipoFichaje, ClaveGuardado>())
 
   const leerTodo = useCallback(async () => {
@@ -74,44 +78,56 @@ export function MiJornada({ cliente, perfil }: { cliente: SupabaseClient; perfil
   if (base === undefined) return pantalla(<p className="suave">Cargando…</p>)
   if ('error' in base) return pantalla(<p className="error" role="alert">No se ha podido leer tu jornada: {base.error}</p>)
   if (!base.ajustes?.activo) return pantalla(<Proximamente />)
-  if (!base.persona?.ficha) return pantalla(<Proximamente texto="El registro de jornada ya está en marcha, pero tu cuenta todavía no está dada de alta. Habla con administración." />)
+  // El registro ya está en marcha: no es «Próximamente» para quien no ficha (puesta al día del 22/12). Sin fila, aún no está
+  // dada de alta; con la fila y «no ficha», lo ha decidido administración.
+  if (!base.persona) return pantalla(<Proximamente insignia="Sin dar de alta" texto="El registro de jornada ya está en marcha, pero tu cuenta todavía no está dada de alta. Habla con administración." />)
+  if (!base.persona.ficha) return pantalla(<Proximamente insignia="No fichas" texto="El registro de jornada está en marcha, pero administración ha indicado que tu cuenta no ficha. Si crees que es un error, habla con administración." />)
   const ajustes = base.ajustes
 
   async function pulsar(tipo: TipoFichaje) {
     if (typeof navigator !== 'undefined' && navigator.onLine === false) {
       setError('Sin conexión no se puede fichar: la hora la pone el servidor. Inténtalo en cuanto tengas cobertura.'); return
     }
-    setOcupado(true); setError(null); setAviso(null)
+    setOcupado(true); setPulsado(tipo); setError(null); setAviso(null)
     const punto = ajustes.guardar_ubicacion ? await unPunto() : null
     const k = claves.current.get(tipo) ?? new ClaveGuardado()
     claves.current.set(tipo, k)
     const r = await fichar(cliente, perfil.id, k.para(tipo), tipo, punto)
-    setOcupado(false)
+    setOcupado(false); setPulsado(null)
     if (!r.error) { k.olvidar(); setVerOtros(false); setAviso('Fichaje registrado') /* decisión del 20/12, 22:35: tras pinchar, solo esto */; void leerTodo(); return }
     if (esRechazoDefinitivo(r)) k.olvidar()
     setError(textoError(r))
   }
 
   const botones = siguientes(dia.situacion)
+  // Hora del último fichaje que cambia el estado (entrada, pausa o fin de pausa): «Trabajando desde las 07:58».
+  const ultimo = deHoy.length > 0 ? deHoy[deHoy.length - 1] : null
+  const desde = ultimo && (dia.situacion === 'trabajando' || dia.situacion === 'en_pausa') ? horaMadrid(ultimo.hora) : null
   return pantalla(
     <>
       <div className={`tarjeta-jornada ${dia.situacion}`}>
         <p className="etiqueta-jornada">Tu jornada</p>
+        <p className={`estado-jornada ${dia.situacion}`}>
+          <Insignia tono={TONO_ESTADO_JORNADA[dia.situacion]}>{ESTADO_CORTO[dia.situacion]}{desde ? ` desde las ${desde}` : ''}</Insignia>
+        </p>
         <p className="reloj-jornada" aria-label="Hora actual">{ahora.toLocaleTimeString('es-ES', { hour: '2-digit', minute: '2-digit', timeZone: 'Europe/Madrid' })}</p>
-        <p className="situacion-jornada">{TEXTO_SITUACION[dia.situacion]}{dia.minutos > 0 && ` · ${horas(dia.minutos)} hoy`}</p>
+        <p className="situacion-jornada">
+          {dia.situacion === 'trabajando' || dia.situacion === 'en_pausa' ? `${horas(dia.minutos)} trabajadas hoy`
+            : `${TEXTO_SITUACION[dia.situacion]}${dia.minutos > 0 ? ` · ${horas(dia.minutos)} hoy` : ''}`}
+        </p>
         <div className="botones-jornada">
           {botones.map((t, i) => (
             <button key={t} type="button" className={`boton${i > 0 ? ' secundario' : ''}`} disabled={ocupado} onClick={() => void pulsar(t)}>
-              {ocupado ? 'Fichando…' : `Fichar ${TEXTO_FICHAJE[t].toLowerCase()}`}
+              {pulsado === t ? 'Fichando…' : `Fichar ${TEXTO_FICHAJE[t].toLowerCase()}`}
             </button>
           ))}
         </div>
         {!verOtros ? (
-          <button type="button" className="enlace pequeno" onClick={() => setVerOtros(true)}>Otro fichaje</button>
+          <button type="button" className="enlace otro-fichaje" onClick={() => setVerOtros(true)}>Otro fichaje</button>
         ) : (
           <div className="otros-fichajes" aria-label="Otros fichajes">
             {(['ENTRADA', 'PAUSA', 'FIN_PAUSA', 'SALIDA'] as TipoFichaje[]).filter((t) => !botones.includes(t)).map((t) => (
-              <button key={t} type="button" className="boton secundario pequeno" disabled={ocupado} onClick={() => void pulsar(t)}>{TEXTO_FICHAJE[t]}</button>
+              <button key={t} type="button" className="boton secundario" disabled={ocupado} onClick={() => void pulsar(t)}>{pulsado === t ? 'Fichando…' : TEXTO_FICHAJE[t]}</button>
             ))}
           </div>
         )}

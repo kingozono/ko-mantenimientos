@@ -27,14 +27,23 @@ describe('P1 de Codex sobre dfeb236: la pantalla de centro, solo para mantenimie
 })
 
 // 21/12: los equipos de un trabajo de taller llegan sin recogida (mensajería del cliente). En el móvil el técnico
-// no abre la ficha del trabajo: Mis trabajos tiene que llevarle a darles entrada, como acción PRINCIPAL; la ruta, en segundo plano.
+// no abre la ficha del trabajo: Mis trabajos tiene que llevarle a darles entrada. 23/12 (administración): si hay equipos aún en el
+// cliente, primero la ruta (sin recoger) y dar entrada detrás; sin nada en el cliente, dar entrada sigue siendo lo principal.
 describe('Mis trabajos · «Ha llegado al taller: dar entrada»', () => {
   const sinId = (id: number, situacion: TrabajoTecnico['equipos'][number]['situacion'], cantidad: number) =>
     ({ id, nombre: `${cantidad} sin identificar`, situacion, cantidad })
 
-  it('taller con una fila de 2 sin identificar en el cliente: dar entrada es lo principal y la ruta va detrás', () => {
+  // 23/12, administración: sin recoger primero. Con equipos EN_CLIENTE, primero la ruta (están sin recoger) y después dar entrada.
+  it('taller con una fila de 2 sin identificar en el cliente: primero «sin recoger» (ruta) y dar entrada detrás', () => {
     const t = trabajo({ id: 9101, tipo: 'REPARACION', dondeSeHace: 'TALLER', resultado: null, equipos: [sinId(1, 'EN_CLIENTE', 2)] })
-    expect(siguientePaso(t)).toEqual({ tipo: 'pasos', pasos: [{ tipo: 'recibir', cuantos: 2 }, { tipo: 'ruta', cuantos: 2 }] })
+    expect(siguientePaso(t)).toEqual({ tipo: 'pasos', pasos: [{ tipo: 'ruta', cuantos: 2 }, { tipo: 'recibir', cuantos: 2 }] })
+  })
+
+  it('23/12 · como T-00023: 2 equipos identificados en el cliente → ruta primero, «Dar entrada» segundo', () => {
+    const t = trabajo({ id: 9023, tipo: 'MANTENIMIENTO', dondeSeHace: 'TALLER', resultado: null, equipos: [
+      { id: 1, nombre: 'Generador ficticio 9001-01-01 A', situacion: 'EN_CLIENTE', cantidad: 1 },
+      { id: 2, nombre: 'Generador ficticio 9001-01-01 B', situacion: 'EN_CLIENTE', cantidad: 1 }] })
+    expect(siguientePaso(t)).toEqual({ tipo: 'pasos', pasos: [{ tipo: 'ruta', cuantos: 2 }, { tipo: 'recibir', cuantos: 2 }] })
   })
 
   it('recogido de camino: también lo principal es dar entrada; «Seguir en el taller» detrás', () => {
@@ -46,8 +55,10 @@ describe('Mis trabajos · «Ha llegado al taller: dar entrada»', () => {
     const t = trabajo({ id: 9102, tipo: 'MANTENIMIENTO', dondeSeHace: 'TALLER', resultado: null,
       equipos: [sinId(1, 'EN_CLIENTE', 2), sinId(2, 'RECOGIDO', 1), sinId(3, 'EN_TALLER', 4), sinId(4, 'TERMINADO', 1)] })
     const s = siguientePaso(t)
-    expect(s.tipo === 'pasos' && s.pasos.map((p) => p.tipo)).toEqual(['recibir', 'taller', 'entregar', 'ruta'])
-    expect(s.tipo === 'pasos' && s.pasos[0]).toEqual({ tipo: 'recibir', cuantos: 3 })
+    // 23/12: hay equipos en el cliente, así que la ruta va primero; dar entrada (en el cliente + de camino) justo después.
+    expect(s.tipo === 'pasos' && s.pasos.map((p) => p.tipo)).toEqual(['ruta', 'recibir', 'taller', 'entregar'])
+    expect(s.tipo === 'pasos' && s.pasos[0]).toEqual({ tipo: 'ruta', cuantos: 2 })
+    expect(s.tipo === 'pasos' && s.pasos[1]).toEqual({ tipo: 'recibir', cuantos: 3 })
   })
 
   it('sin equipos por entrar no aparece; en un trabajo del centro tampoco (allí no se da entrada así)', () => {

@@ -13,6 +13,7 @@ import { diasFueraDelCliente, todasLasPaginas } from '../lib/fichaEquipo'
 import { consultaFalsa } from '../pruebas/consultaFalsa'
 import { lineasPc } from './Equipos'
 import type { FilaEquipo } from '../lib/paneles'
+import { abrirHistorial, titulosPasos } from '../pruebas/fichaEquipoPruebas'
 
 const configOk = { ok: true as const, url: 'https://ejemplo.supabase.co', clave: 'sb_publishable_ficticia' }
 const sinRed = { data: null, error: { message: 'TypeError: Failed to fetch' }, status: 0 }
@@ -92,7 +93,7 @@ describe('Equipos en el PC (2.2)', () => {
 })
 
 describe('Ficha del equipo (2.3)', () => {
-  it('cuentas, días fuera, sustituciones, próximo mantenimiento e historial del más nuevo al más viejo', async () => {
+  it('cuentas, días fuera, plan, sustituciones e historial de trabajos del más nuevo al más viejo (diseño del 23/12)', async () => {
     montar('/equipos/907')
     expect(await screen.findByRole('heading', { level: 1, name: 'Generador ficticio F' })).toBeInTheDocument()
     expect(contenido()).toHaveTextContent('Nº de serie KO-00007')
@@ -103,16 +104,21 @@ describe('Ficha del equipo (2.3)', () => {
     expect(resumen).toHaveTextContent('1Reparación')
     expect(resumen).toHaveTextContent(`${dias}Días fuera del cliente`)
     expect(resumen).toHaveTextContent('1Vez sustituido')
-    const sust = screen.getByRole('region', { name: 'Sustituciones y próximo mantenimiento' })
+    // Sustituciones: solo lo que hay (no sale «Ha sustituido a» vacío).
+    const sust = screen.getByRole('region', { name: 'Sustituciones' })
     expect(within(sust).getByRole('link', { name: 'Generador ficticio S · nº KO-00021' })).toHaveAttribute('href', '/equipos/921')
-    expect(sust).toHaveTextContent('Ha sustituido aNingún equipo')
-    expect(sust).toHaveTextContent('Vence el 20/06/2027')
-    expect(within(sust).getByRole('link', { name: 'Abrir en Planes SAT' })).toHaveAttribute('href', '/vencimientos?buscar=9001-01-01')
+    expect(sust).not.toHaveTextContent('Ha sustituido a')
+    // El plan va en el primer bloque (ya no hay «Próximo mantenimiento» suelto).
+    const plan = screen.getByRole('group', { name: 'Plan' })
+    expect(within(plan).getByRole('link', { name: '9001-01-01' })).toHaveAttribute('href', '/planes/9001-01-01')
+    expect(plan).toHaveTextContent('Vence el 20/06/2027 · AL DÍA')
+    expect(plan).toHaveTextContent('quedan 180 días')
+    expect(screen.queryByRole('heading', { name: 'Próximo mantenimiento' })).toBeNull()
     // Acción principal según dónde está: recogido de un trabajo de taller → dar entrada (en la pantalla del trabajo).
     expect(screen.getByRole('link', { name: 'Dar entrada al taller' })).toHaveAttribute('href', '/trabajos/13/recogida')
-    expect(screen.getByRole('link', { name: 'Ver trabajo T-00013' })).toHaveAttribute('href', '/trabajos/13')
-    const historial = screen.getByRole('region', { name: 'Historial' })
-    const titulos = within(historial).getAllByRole('listitem').map((li) => li.querySelector('strong')?.textContent)
+    expect(screen.getByRole('link', { name: 'Ver último trabajo T-00013' })).toHaveAttribute('href', '/trabajos/13')
+    const historial = await abrirHistorial()
+    const titulos = titulosPasos(historial)
     expect(titulos[0]).toBe('Recogido en el cliente')
     expect(titulos.at(-1)).toBe('Alta del equipo')
     expect(titulos).toContain('Retirado por avería, a reparación')
@@ -127,7 +133,7 @@ describe('Ficha del equipo (2.3)', () => {
     tablas.eventos.push({ id: 50, tipo: 'trabajo_recoger', tabla: 'trabajos', registro_id: '13', datos: { fecha: '2026-12-20', seleccion: [{ fila: 999, cantidad: 1 }] },
       autor: null, ocurrido_en: '2026-12-20T09:00:00Z', registrado_en: '2026-12-20T09:00:00Z' })
     montar('/equipos/907', { tablas })
-    const historial = await screen.findByRole('region', { name: 'Historial' })
+    const historial = await abrirHistorial()
     expect(within(historial).queryByText('20/12/2026')).toBeNull()
   })
 
@@ -146,9 +152,16 @@ describe('Ficha del equipo (2.3)', () => {
     expect(await screen.findByRole('heading', { name: 'Equipo no encontrado' })).toBeInTheDocument()
   })
 
-  it('el técnico no la abre (es de la oficina)', async () => {
-    montar('/equipos/907', { rol: 'tecnico' })
-    expect(await screen.findByRole('heading', { name: 'Solo para la oficina' })).toBeInTheDocument()
+  it('ficha única (23/12): el técnico la consulta, sin editar, sin baja y sin enlaces a pantallas de la oficina', async () => {
+    montar('/equipos/907', { rol: 'tecnico', pc: false })
+    expect(await screen.findByRole('heading', { level: 1, name: 'Generador ficticio F' })).toBeInTheDocument()
+    expect(screen.queryByRole('heading', { name: 'Solo para la oficina' })).toBeNull()
+    expect(screen.queryByRole('button', { name: /Editar datos|Ver datos|Dar de baja/ })).toBeNull()
+    expect(screen.queryByRole('link', { name: /Ver trabajo|Dar entrada al taller|Abrir en Planes SAT/ })).toBeNull()
+    expect(screen.queryByRole('region', { name: 'Datos y configuración' })).toBeNull()
+    const historial = await abrirHistorial()
+    expect(within(historial).queryAllByRole('link', { name: /T-000/ })).toHaveLength(0)
+    expect(historial).toHaveTextContent('T-00013')
   })
 
   it('días fuera: intervalos físicos, cerrados con la entrega de cualquier trabajo y sin contar dos veces los solapados', () => {
@@ -324,9 +337,11 @@ describe('Ficha del equipo · Fotos', () => {
       foto(4, 'trabajo_equipos', 503, '2026-12-20T10:00:00Z', 'PENDIENTE'),   // aún no enviada: fuera
     ]
     montar('/equipos/907', { tablas })
-    const seccion = await screen.findByRole('region', { name: 'Fotos' })
-    expect(within(seccion).getByRole('heading', { name: 'Fotos' })).toBeInTheDocument()
-    const lista = await within(seccion).findByRole('list', { name: 'Fotos' })
+    // Ficha única (23/12): «Fotos del equipo», una sola vez, con las de la ficha y las de sus trabajos.
+    const seccion = await screen.findByRole('region', { name: 'Fotos del equipo' })
+    expect(within(seccion).getByRole('heading', { name: 'Fotos del equipo' })).toBeInTheDocument()
+    expect(screen.getAllByRole('heading', { name: /^Fotos/ })).toHaveLength(1)
+    const lista = await within(seccion).findByRole('list', { name: 'Fotos del equipo' })
     const filas = within(lista).getAllByRole('listitem')
     expect(filas).toHaveLength(2)
     expect(filas[0]).toHaveTextContent('trabajo 13')
@@ -339,11 +354,11 @@ describe('Ficha del equipo · Fotos', () => {
 
   it('sin fotos lo dice; si no se pueden leer, también (no se pinta como vacío)', async () => {
     montar('/equipos/907')
-    const seccion = await screen.findByRole('region', { name: 'Fotos' })
+    const seccion = await screen.findByRole('region', { name: 'Fotos del equipo' })
     expect(await within(seccion).findByText('Sin fotos enviadas de este equipo.')).toBeInTheDocument()
     cleanup()
     montar('/equipos/907', { fallaFotos: true })
-    const otra = await screen.findByRole('region', { name: 'Fotos' })
+    const otra = await screen.findByRole('region', { name: 'Fotos del equipo' })
     expect(await within(otra).findByRole('alert')).toBeInTheDocument()
     expect(within(otra).queryByText('Sin fotos enviadas de este equipo.')).toBeNull()
   })

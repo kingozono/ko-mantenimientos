@@ -144,10 +144,11 @@ describe('Trabajos: el paso que falta, a la izquierda de «Cerrar trabajo»', ()
     expect(within(acciones('T-00082')).getByRole('link', { name: 'Entregar (1)' })).toBeInTheDocument()
   })
 
-  it('la ficha del trabajo enseña el mismo paso junto a «Cerrar trabajo»', async () => {
+  it('la ficha del trabajo enseña el mismo paso y, sin botón apagado, qué falta para cerrar', async () => {
     montar('administracion', '/trabajos/82')
     const bloque = await screen.findByRole('group', { name: 'Siguiente paso' })
     expect(within(bloque).getByRole('link', { name: 'Entregar (1)' })).toHaveAttribute('href', '/trabajos/82/entrega')
-    expect(within(bloque).getByRole('button', { name: 'Cerrar trabajo' })).toBeDisabled()
+    expect(screen.queryByRole('button', { name: 'Cerrar trabajo' })).toBeNull()
+    expect(within(screen.getByRole('region', { name: 'Qué toca ahora' })).getByText(/Para cerrar el trabajo/).closest('p')).toHaveTextContent(/·\s*\S+/)
   })
 })

@@ -31,8 +31,8 @@ describe('Enlaces al cliente y al centro (21/12)', () => {
     const t = tablasFicha() as unknown as Record<string, Record<string, unknown>[]>
     Object.assign(t.planes[0].centros as Record<string, unknown>, { id: 1, cliente_id: 1, activo: false })
     montar('/planes/9001-01-01', { ...t, clientes: d.clientes, centros: d.centros, eventos: [] })
-    const titulo = await screen.findByRole('heading', { name: /9001-01-01 · Cliente ficticio 9001/ })
-    const enlaceCliente = within(titulo).getByRole('link', { name: 'Cliente ficticio 9001' })
+    await screen.findByRole('heading', { level: 1, name: '9001-01-01' })
+    const enlaceCliente = screen.getByRole('link', { name: 'Cliente ficticio 9001' })
     expect(enlaceCliente).toHaveAttribute('href', '/datos/clientes/1')
     const enlaceCentro = screen.getByRole('link', { name: 'Centro ficticio 01' })
     expect(enlaceCentro).toHaveAttribute('href', '/datos/centros/1')
@@ -45,8 +45,9 @@ describe('Enlaces al cliente y al centro (21/12)', () => {
 
   it('ficha del plan: sin número de cliente o de centro, el nombre queda como texto (no se inventa el enlace)', async () => {
     montar('/planes/9001-01-01', tablasFicha() as unknown as Record<string, Record<string, unknown>[]>)
-    const titulo = await screen.findByRole('heading', { name: /9001-01-01 · Cliente ficticio 9001/ })
-    expect(within(titulo).queryByRole('link')).toBeNull()
+    await screen.findByRole('heading', { level: 1, name: '9001-01-01' })
+    expect(screen.getByText('Cliente ficticio 9001')).toBeInTheDocument()
+    expect(screen.queryByRole('link', { name: 'Cliente ficticio 9001' })).toBeNull()
     expect(screen.queryByRole('link', { name: 'Centro ficticio 01' })).toBeNull()
     expect(screen.getByText('Centro ficticio 01 · Calle Ficticia 1 · 00001 Municipio ficticio')).toBeInTheDocument()
   })

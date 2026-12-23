@@ -21,6 +21,7 @@ import { BotonPeligro } from '../componentes/ui/BotonPeligro'
 import { Insignia } from '../componentes/ui/Piezas'
 import { FotosEquipo } from '../componentes/FotosEquipo'
 import { hoyEnEspana } from '../lib/fechas'
+import { usePc } from '../lib/pantalla'
 import { fechaCorta } from '../lib/vencimientos'
 import { nombreTipo, useCatalogoTipos } from '../lib/tiposTrabajo'
 import { codigoTrabajo } from '../lib/trabajoCodigo'
@@ -191,6 +192,9 @@ export function FichaEquipo({ cliente, perfil }: { cliente: SupabaseClient; perf
   const admin = perfil.rol === 'administracion'
   const oficina = esOficina(perfil.rol)
   const puedeBaja = oficina
+  // Diseño nuevo (23/12/2026) en el PC y para la oficina; el técnico, en el móvil, conserva su diseño V1.2.
+  const pc = usePc()
+  const nuevo = pc || perfil.rol !== 'tecnico'
   // «Editar datos» (administración) o «Ver datos» (oficina): abre «Datos y configuración». Plegado por defecto.
   const [datosAbiertos, setDatosAbiertos] = useState(false)
   // Tras guardar datos o una referencia, la ficha se relee sin pasar por «Cargando…» (no se cierra lo abierto).
@@ -214,10 +218,10 @@ export function FichaEquipo({ cliente, perfil }: { cliente: SupabaseClient; perf
     return () => { vivo = false }
   }, [cliente, id, catalogo, intento, refresco])
 
-  if (ficha === 'cargando') return <section className="ficha-equipo"><h1>Equipo</h1><p className="suave">Cargando la ficha del equipo…</p></section>
+  if (ficha === 'cargando') return <section className={nuevo ? 'ficha-equipo fv' : 'ficha-equipo'}><h1>Equipo</h1><p className="suave">Cargando la ficha del equipo…</p></section>
   if (ficha === null) {
     return (
-      <section className="ficha-equipo">
+      <section className={nuevo ? 'ficha-equipo fv' : 'ficha-equipo'}>
         <h1>Equipo no encontrado</h1>
         <p>No existe un equipo con ese número o no lo puedes ver. <Link to="/equipos">Volver a Equipos</Link></p>
       </section>
@@ -225,7 +229,7 @@ export function FichaEquipo({ cliente, perfil }: { cliente: SupabaseClient; perf
   }
   if ('error' in ficha) {
     return (
-      <section className="ficha-equipo">
+      <section className={nuevo ? 'ficha-equipo fv' : 'ficha-equipo'}>
         <h1>Equipo</h1>
         <p className="error" role="alert">No se ha podido leer el equipo: {ficha.error}</p>
         <button type="button" className="secundario" onClick={() => setIntento((n) => n + 1)}>Volver a intentarlo</button>
@@ -256,15 +260,65 @@ export function FichaEquipo({ cliente, perfil }: { cliente: SupabaseClient; perf
     if (!datosAbiertos) setTimeout(() => document.getElementById('ficha-equipo-datos')?.scrollIntoView?.({ behavior: 'smooth', block: 'start' }), 0)
   }
 
+  // Diseño aprobado (23/12): de quién es · plan · dónde está ahora (en el móvil, apilados en este orden).
+  const situacion = (
+    <section className="ficha-equipo-bloque ficha-equipo-ahora" aria-label="Situación del equipo">
+      <div role="group" aria-label="De quién es">
+        <p className="ficha-equipo-rotulo">De quién es</p>
+        {/* 23/12, 13:43: el cliente y el centro llevan a sus fichas (las de Datos, como en la ficha del plan); el técnico no
+            tiene esas fichas: texto sin enlace. Sin el número del cliente o del centro, tampoco se inventa el enlace. */}
+        <strong className="ficha-equipo-cliente">
+          {oficina && equipo.cliente_id != null && (equipo.cliente || s?.cliente)
+            ? <Link className="enlace-ficha" to={`/datos/clientes/${encodeURIComponent(String(equipo.cliente_id))}`}>{equipo.cliente || s?.cliente}</Link>
+            : equipo.cliente || s?.cliente || 'Cliente no indicado'}
+        </strong>
+        <p className="suave">
+          {oficina && equipo.centro_id != null && (equipo.centro || s?.centro)
+            ? <Link className="enlace-ficha" to={`/datos/centros/${encodeURIComponent(String(equipo.centro_id))}`}>{equipo.centro || s?.centro}</Link>
+            : equipo.centro || s?.centro || 'Centro no indicado'}
+        </p>
+      </div>
+      <div role="group" aria-label="Plan">
+        <p className="ficha-equipo-rotulo">Plan</p>
+        {plan ? (
+          <>
+            <p className="ficha-equipo-plan-titulo">
+              <strong className="ficha-equipo-cliente">{oficina ? <Link className="mono" to={`/planes/${plan}`}>{plan}</Link> : <span className="mono">{plan}</span>}</strong>
+              {modalidadPlan !== undefined && <> · <TipoSat modalidad={modalidadPlan} /></>}
+            </p>
+            <p className="suave">{s?.vencimiento ? <>Vence el {fechaCorta(s.vencimiento)}{s.estado_plan ? <> · <EstadoPlan estado={s.estado_plan} /></> : null}</> : 'Sin fecha de vencimiento'}</p>
+            {s?.dias_vencimiento != null && <p className="suave">{textoDias(s.dias_vencimiento)}</p>}
+          </>
+        ) : <p className="suave">Sin plan de mantenimiento</p>}
+      </div>
+      <div role="group" aria-label="Dónde está ahora">
+        <p className="ficha-equipo-rotulo">Dónde está ahora</p>
+        {s ? (
+          <>
+            <p className="ficha-equipo-donde">
+              <span>{textoDonde(s)}</span>
+              {desde && <Insignia tono="aviso">{desde.dias === 1 ? '1 día' : `${desde.dias} días`}</Insignia>}
+            </p>
+            <p className="suave">
+              {desde?.fecha ? `Desde el ${fechaCorta(desde.fecha)}` : s.situacion === 'EN_CLIENTE' ? 'En su centro' : 'Sin fecha de cuándo llegó aquí'}
+              {trabajo != null ? ` · ${codigoTrabajo(trabajo)} · ${nombreTipo(s.trabajo_tipo, catalogo)}` : ''}
+            </p>
+          </>
+        ) : <p className="suave">No consta su situación.</p>}
+      </div>
+    </section>
+  )
+
   return (
-    <section className="ficha-equipo">
-      <header className="ficha-equipo-cabecera">
+    <section className={nuevo ? 'ficha-equipo fv' : 'ficha-equipo'}>
+      <header className={nuevo ? 'fv-cabecera fe-cabecera' : undefined}>
+      <div className="ficha-equipo-cabecera">
         <div>
           <p className="seccion-etiqueta"><Link to="/equipos">{oficina ? 'Seguir · Equipos' : 'Equipos'}</Link></p>
           <h1>{equipo.modelo ?? 'Equipo sin modelo'}</h1>
           {/* 23/12, 13:43: el nº de serie y el estado, con letra grande (que se lea bien, también en el móvil). */}
-          <p className="ficha-equipo-serie">{equipo.numero_serie ? <>Nº de serie <span className="mono">{equipo.numero_serie}</span></> : 'Sin número de serie'}
-            {' · '}{equipo.activo === false ? <Insignia tono="aviso">{motivoBaja ? `De baja · ${motivoBaja}` : 'De baja'}</Insignia>
+          <p className="ficha-equipo-serie">{equipo.numero_serie ? <><span className="fe-serie-rotulo">Nº de serie</span> <span className="mono">{equipo.numero_serie}</span></> : 'Sin número de serie'}
+            <span className="fe-punto">{' · '}</span>{equipo.activo === false ? <Insignia tono="aviso">{motivoBaja ? `De baja · ${motivoBaja}` : 'De baja'}</Insignia>
               : <Insignia tono="ok">De alta</Insignia>}</p>
         </div>
         <div className="ficha-equipo-acciones">
@@ -279,6 +333,8 @@ export function FichaEquipo({ cliente, perfil }: { cliente: SupabaseClient; perf
             <BotonPeligro onClick={() => { setFormBaja(true); setAvisoBaja(null) }}>Dar de baja</BotonPeligro>
           )}
         </div>
+      </div>
+      {nuevo && situacion}
       </header>
 
       {avisoBaja && <p className="ok" role="status">{avisoBaja}</p>}
@@ -300,52 +356,7 @@ export function FichaEquipo({ cliente, perfil }: { cliente: SupabaseClient; perf
           {' '}<button type="button" className="secundario" onClick={() => setIntento((n) => n + 1)}>Volver a intentarlo</button></p>
       )}
 
-      {/* Diseño aprobado (23/12): de quién es · plan · dónde está ahora (en el móvil, apilados en este orden). */}
-      <section className="ficha-equipo-bloque ficha-equipo-ahora" aria-label="Situación del equipo">
-        <div role="group" aria-label="De quién es">
-          <p className="ficha-equipo-rotulo">De quién es</p>
-          {/* 23/12, 13:43: el cliente y el centro llevan a sus fichas (las de Datos, como en la ficha del plan); el técnico no
-              tiene esas fichas: texto sin enlace. Sin el número del cliente o del centro, tampoco se inventa el enlace. */}
-          <strong className="ficha-equipo-cliente">
-            {oficina && equipo.cliente_id != null && (equipo.cliente || s?.cliente)
-              ? <Link className="enlace-ficha" to={`/datos/clientes/${encodeURIComponent(String(equipo.cliente_id))}`}>{equipo.cliente || s?.cliente}</Link>
-              : equipo.cliente || s?.cliente || 'Cliente no indicado'}
-          </strong>
-          <p className="suave">
-            {oficina && equipo.centro_id != null && (equipo.centro || s?.centro)
-              ? <Link className="enlace-ficha" to={`/datos/centros/${encodeURIComponent(String(equipo.centro_id))}`}>{equipo.centro || s?.centro}</Link>
-              : equipo.centro || s?.centro || 'Centro no indicado'}
-          </p>
-        </div>
-        <div role="group" aria-label="Plan">
-          <p className="ficha-equipo-rotulo">Plan</p>
-          {plan ? (
-            <>
-              <p className="ficha-equipo-plan-titulo">
-                <strong className="ficha-equipo-cliente">{oficina ? <Link className="mono" to={`/planes/${plan}`}>{plan}</Link> : <span className="mono">{plan}</span>}</strong>
-                {modalidadPlan !== undefined && <> · <TipoSat modalidad={modalidadPlan} /></>}
-              </p>
-              <p className="suave">{s?.vencimiento ? <>Vence el {fechaCorta(s.vencimiento)}{s.estado_plan ? <> · <EstadoPlan estado={s.estado_plan} /></> : null}</> : 'Sin fecha de vencimiento'}</p>
-              {s?.dias_vencimiento != null && <p className="suave">{textoDias(s.dias_vencimiento)}</p>}
-            </>
-          ) : <p className="suave">Sin plan de mantenimiento</p>}
-        </div>
-        <div role="group" aria-label="Dónde está ahora">
-          <p className="ficha-equipo-rotulo">Dónde está ahora</p>
-          {s ? (
-            <>
-              <p className="ficha-equipo-donde">
-                <span>{textoDonde(s)}</span>
-                {desde && <Insignia tono="aviso">{desde.dias === 1 ? '1 día' : `${desde.dias} días`}</Insignia>}
-              </p>
-              <p className="suave">
-                {desde?.fecha ? `Desde el ${fechaCorta(desde.fecha)}` : s.situacion === 'EN_CLIENTE' ? 'En su centro' : 'Sin fecha de cuándo llegó aquí'}
-                {trabajo != null ? ` · ${codigoTrabajo(trabajo)} · ${nombreTipo(s.trabajo_tipo, catalogo)}` : ''}
-              </p>
-            </>
-          ) : <p className="suave">No consta su situación.</p>}
-        </div>
-      </section>
+      {!nuevo && situacion}
 
       <div className="ficha-equipo-cifras" role="group" aria-label="Resumen del equipo">
         <Cifra valor={cuenta.mantenimientos} texto={cuenta.mantenimientos === 1 ? 'Mantenimiento' : 'Mantenimientos'} />

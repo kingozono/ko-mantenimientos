@@ -1,0 +1,68 @@
+/* Datos: fichas y altas de cliente, centro, plan, equipo, modelo y zona con el diseño nuevo (23/12/2026). Va dentro de .fv y usa los
+   valores de tokens.css. Los grupos de campos comparten las clases del formulario del plan (#340, datos.css). */
+.ficha-dato.fv { margin: 0; padding: 0; }   /* `.datos` es también la lista de la ficha del plan, con su sangría */
+.fd-migas { display: inline-flex; flex-wrap: wrap; gap: 0 1.25rem; }
+.ficha-dato .fv-titulo h1 { font-size: 2.25rem; }
+.ficha-dato .fv-principal .enlace-ficha { color: inherit; text-decoration-thickness: 1px; text-underline-offset: 4px; text-decoration-color: var(--fv-subrayado); }
+.ficha-dato .fv-principal .enlace-ficha:hover { color: var(--fv-azul); }
+.fd-columnas { display: grid; grid-template-columns: minmax(0, 1fr) minmax(300px, 380px); gap: 1.125rem; align-items: start; }
+.fd-columnas.una { grid-template-columns: minmax(0, 1fr); }
+
+/* Tarjetas. Los bloques son los de siempre, con esta ropa. */
+.ficha-dato.fv :is(.bloque, .piezas-modelo) { margin: 0; padding: 1.25rem; border: 1px solid var(--fv-linea); border-radius: var(--fv-radio); box-shadow: var(--fv-sombra); min-width: 0; }
+.ficha-dato.fv .bloque h2 { margin: 0 0 0.75rem; font-size: 1.0625rem; font-weight: 600; letter-spacing: 0; text-transform: none; color: var(--fv-tinta); }
+.ficha-dato.fv .bloque > * + :is(p, form, .lista-datos, .boton, button, .fila-cobertura, details) { margin-top: 0.75rem; }
+.ficha-dato.fv .bloque h3 { margin: 0 0 0.5rem; font-size: 0.9375rem; font-weight: 600; color: var(--fv-tinta); }
+.ficha-dato.fv .lista-datos { margin: 0; border: 0; box-shadow: none; }
+.ficha-dato.fv .lista-datos li { padding: 0.75rem 0; border-color: var(--fv-linea); }
+.ficha-dato.fv .lista-datos li > a { color: var(--fv-tinta); font-weight: 600; text-decoration-thickness: 1px; text-underline-offset: 3px; text-decoration-color: var(--fv-subrayado); }
+
+/* Grupos de campos: título y una línea que los separa */
+.ficha-dato.fv .form-dato { gap: 0.75rem 1rem; }
+.ficha-dato.fv .form-plan { gap: 1.25rem; }
+.ficha-dato.fv .form-plan .grupo-plan { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(12.5rem, 100%), 1fr)); gap: 0.875rem 1rem; border: 0; border-top: 1px solid var(--fv-linea); border-radius: 0; padding: 1.125rem 0 0; }
+.ficha-dato.fv .form-plan .grupo-plan > legend { float: left; width: 100%; grid-column: 1 / -1; margin: 0; padding: 0; font-size: 1rem; font-weight: 600; letter-spacing: 0; text-transform: none; color: var(--fv-tinta); }
+.ficha-dato.fv .form-plan .grupo-direccion { grid-template-columns: repeat(6, minmax(0, 1fr)); }
+.grupo-direccion > .campo { grid-column: span 2; }
+.grupo-direccion > .campo:nth-of-type(1) { grid-column: span 4; }
+.ficha-dato.fv .form-plan :is(.grupo-identificacion, .grupo-contacto) { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.ficha-dato.fv .form-plan .grupo-planificacion { grid-template-columns: repeat(auto-fit, minmax(min(14rem, 100%), 1fr)); }
+.ficha-dato.fv .form-plan .grupo-equipos { grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr) minmax(0, 2fr); }
+.ficha-dato.fv .form-plan :is(.grupo-notas, .grupo-tecnico) { grid-template-columns: minmax(0, 1fr); }
+.ficha-dato.fv .form-plan .grupo-estado { display: flex; flex-wrap: wrap; align-items: center; gap: 0.25rem 1.5rem; }
+.ficha-dato.fv .form-plan .grupo-estado > legend { margin-bottom: 0.25rem; }
+.ficha-dato.fv .campo-si-no { padding-top: 0; gap: 0.625rem; font-size: 0.9375rem; }
+.ficha-dato.fv .form-plan .nota-baja { flex: 1 1 100%; margin: 0; }
+/* Se ha quitado «Activo» y falta guardar: es una baja. */
+.ficha-dato.fv .form-plan .grupo-estado.baja-pendiente { border: 1px solid var(--color-marca-oscuro); border-radius: var(--fv-radio-fila); background: var(--fv-rojo-fondo); padding: 0.875rem 1rem; }
+.ficha-dato.fv .form-plan .baja-pendiente :is(legend, .campo, .nota-baja) { color: var(--color-marca-oscuro); }
+.ficha-dato.fv .form-plan > .botones { border-top: 1px solid var(--fv-linea); padding-top: 1.125rem; margin: 0; width: 100%; }
+.ficha-dato.fv input[type='file'] { padding: 0.4375rem 0.5rem; }
+.ficha-dato.fv input[type='file']::file-selector-button { font: inherit; font-weight: 600; margin-right: 0.625rem; padding: 0.1875rem 0.75rem; border: 1px solid var(--fv-linea-fuerte); border-radius: 999px; background: #fff; color: var(--fv-tinta); cursor: pointer; }
+.ficha-dato.fv .subir-plano > * + * { margin-top: 0.75rem; }
+
+/* Solo consulta */
+.fd-lectura { display: grid; gap: 1.125rem; }
+.fd-lectura > section + section { border-top: 1px solid var(--fv-linea); padding-top: 1.125rem; }
+
+/* Planes del centro: una tarjeta por plan */
+.ficha-dato.fv .planes-centro { display: grid; gap: 0.75rem; overflow: visible; background: none; }
+.ficha-dato.fv .planes-centro > li { border: 0; border-radius: var(--fv-radio-dato); background: var(--fv-panel); padding: 1rem 1.125rem; }
+.ficha-dato.fv .planes-centro .plan-centro { gap: 0.75rem; }
+.ficha-dato.fv .plan-centro-num { color: var(--fv-tinta); font-size: 1.1875rem; font-weight: 600; font-variant-numeric: normal; text-decoration-thickness: 1px; text-underline-offset: 3px; text-decoration-color: var(--fv-subrayado); }
+.ficha-dato.fv .plan-centro-linea { align-items: flex-start; gap: 0.75rem 1.5rem; color: var(--fv-tinta); font-size: 0.875rem; }
+.ficha-dato.fv .plan-dato { white-space: normal; min-width: 0; }
+.ficha-dato.fv .plan-dato > .suave:first-child { display: block; margin-bottom: 0.125rem; font-size: 0.8125rem; }
+
+.ficha-dato .historial-dato > li { border-left: 2px solid var(--fv-linea-fuerte); }
+.ficha-dato .centros-cliente table.lista { box-shadow: none; overflow-wrap: break-word; }
+
+@media (max-width: 1240px) { .fd-columnas { grid-template-columns: minmax(0, 1fr); } }
+@media (max-width: 800px) {
+  .fd-columnas { gap: 0.875rem; }
+  .ficha-dato .fv-titulo h1 { font-size: 1.625rem; }
+  .ficha-dato.fv :is(.bloque, .piezas-modelo) { padding: 1rem; }
+  .ficha-dato.fv .form-plan :is(.grupo-identificacion, .grupo-direccion, .grupo-contacto, .grupo-equipos) { grid-template-columns: minmax(0, 1fr); }
+  .ficha-dato.fv .grupo-direccion > .campo { grid-column: auto; }
+  .ficha-dato.fv .form-plan > .botones > button { flex: 1 1 auto; }
+}

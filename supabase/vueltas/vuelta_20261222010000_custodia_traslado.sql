@@ -21,7 +21,8 @@
 --   · Repone EXACTAMENTE (texto de pg_get_functiondef antes de la migración) fn_trabajo_abrir, fn_equipos_ubicacion,
 --     fn_trabajo_cerrar, fn_trabajo_registrar_resultado, fn_pedidos_contenido, fn_equipo_baja_bloqueos, fn_equipo_baja,
 --     fn_equipo_baja_comprobar y fn_equipo_alta_de_nuevo (estas cuatro, las de #576).
---   · v_pedidos_afectados vuelve a la de main (20261202140000): sin los avisos «TRASLADO DE EQUIPOS» ni «BAJA SIN REPARAR».
+--   · v_pedidos_afectados vuelve a la de main (20261223090000, #604): sin los avisos «TRASLADO DE EQUIPOS» ni «BAJA SIN
+--     REPARAR», y con quién anuló el trabajo y por qué. Si está aplicada la 20261223110000 (la unión), se deshace ANTES.
 --   · v_trabajos_progreso vuelve a su cálculo anterior en todas sus columnas; las cuatro columnas nuevas (trasladados,
 --     pasa_a_otro_trabajo, bajas_sin_reparar y cerrable_sin_resultado) se quedan al final, solo informativas
 --     (CREATE OR REPLACE VIEW no puede quitar columnas); bajas_sin_reparar queda a 0.
@@ -830,7 +831,7 @@ WITH alcance AS (
                 END AS motivo) cierre;
 ALTER VIEW public.v_trabajos_progreso SET (security_invoker = true);
 
--- v_pedidos_afectados: la de main (20261202140000), sin los avisos de traslado ni de baja sin reparar.
+-- v_pedidos_afectados: la de main (20261223090000, #604), sin los avisos de traslado ni de baja sin reparar.
 create or replace view public.v_pedidos_afectados
 with (security_invoker = true) as
 with cambios as (
@@ -849,8 +850,15 @@ with cambios as (
   where e.tipo = 'trabajo_alcance_ajustar'
   union all
   -- Trabajo anulado, con su momento (sin momento: anulado antes de existir anulado_en, cuenta siempre)
-  select t.id, 'TRABAJO ANULADO', t.anulado_en, null::uuid, null::text
+  select t.id, 'TRABAJO ANULADO', t.anulado_en, ea.autor, ea.motivo
   from public.trabajos t
+  left join lateral (
+    select e.autor, e.datos ->> 'motivo' as motivo
+    from public.eventos e
+    where e.tipo = 'trabajo_anular' and e.tabla = 'trabajos' and e.registro_id = t.id::text
+    order by e.id desc
+    limit 1
+  ) ea on true
   where t.estado = 'ANULADO'
 )
 select

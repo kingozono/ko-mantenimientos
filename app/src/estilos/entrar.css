@@ -7,3 +7,4 @@
 }
 .con-boton { display: flex; gap: 0.5rem; }
 .con-boton input { flex: 1; min-width: 0; }
+.formulario .enlace-boton { min-height: var(--toque); }

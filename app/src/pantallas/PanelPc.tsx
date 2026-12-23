@@ -65,7 +65,7 @@ function Cifra({ valor, texto, sub, a, tono }: {
         strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round"><path d="M9 6l6 6-6 6" /></svg>
     </>
   )
-  const clase = `panel-pc-cifra tono-${tono}${n === 0 ? ' cero' : ''}${error ? ' con-error' : ''}`
+  const clase = `panel-pc-cifra tono-${tono}${n === 0 ? ' cero' : n !== null && tono !== 'hoy' ? ' pide' : ''}${error ? ' con-error' : ''}`
   return (
     <li>
       {a.startsWith('#') ? <a className={clase} href={a}>{contenido}</a> : <Link className={clase} to={a}>{contenido}</Link>}
@@ -75,7 +75,7 @@ function Cifra({ valor, texto, sub, a, tono }: {
 
 function Zona({ titulo, sub, children }: { titulo: string; sub: string; children: ReactNode }) {
   return (
-    <section className="panel-pc-zona" aria-label={titulo}>
+    <section className={`panel-pc-zona${titulo === 'Me toca decidir' ? ' decidir' : ''}`} aria-label={titulo}>
       <h2>{titulo}</h2>
       <p className="panel-pc-zona-sub">{sub}</p>
       {children}
@@ -114,8 +114,9 @@ export function PanelPc({ cliente }: { cliente: SupabaseClient }) {
   const aConflictos = lista.length === 1 && lista[0].plan_id ? `/planes/${lista[0].plan_id}` : '#conflictos'
 
   return (
-    <section className="panel-pc">
-      <header className="panel-pc-cabecera">
+    <section className="panel-pc fv">
+      <header className="fv-cabecera">
+      <div className="panel-pc-cabecera">
         <div>
           <p className="panel-pc-fecha">{fechaLarga(hoy)}</p>
           <h1>Panel</h1>
@@ -125,11 +126,7 @@ export function PanelPc({ cliente }: { cliente: SupabaseClient }) {
           <Link className="boton secundario" to="/avisos?nuevo=1">Nuevo aviso</Link>
           <Link className="boton" to="/salidas/nueva">Preparar salida</Link>
         </div>
-      </header>
-
-      {algunFallo && (
-        <p className="error" role="alert">Algunas cifras no se han podido leer: salen con «—» y el motivo. Las demás son correctas.</p>
-      )}
+      </div>
 
       <Link className="panel-pc-agenda" to="/vencimientos">
         <svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7"
@@ -143,6 +140,11 @@ export function PanelPc({ cliente }: { cliente: SupabaseClient }) {
         </span>
         <span className="panel-pc-agenda-ir">Abrir Planes SAT</span>
       </Link>
+      </header>
+
+      {algunFallo && (
+        <p className="error" role="alert">Algunas cifras no se han podido leer: salen con «—» y el motivo. Las demás son correctas.</p>
+      )}
 
       <div className="panel-pc-zonas">
         <Zona titulo="Hoy" sub="Lo que está en marcha">

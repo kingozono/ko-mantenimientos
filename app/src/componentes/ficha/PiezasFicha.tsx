@@ -2,10 +2,6 @@
 // Empieza por la ficha del trabajo; están hechas para usarse en las demás. Solo apariencia: ni leen ni escriben datos.
 // Los estilos (prefijo `fv-`) están en estilos/ficha-v2.css y solo valen dentro de <FichaV2>.
 import { useId, type ReactNode } from 'react'
-// Letra Inter alojada en la propia app, como Open Sans (@fontsource, sin CDN): cumple la CSP font-src 'self' y va sin conexión.
-import '@fontsource/inter/latin-400.css'
-import '@fontsource/inter/latin-500.css'
-import '@fontsource/inter/latin-600.css'
 
 /** Marco de la pantalla: activa la letra y los colores del diseño nuevo en todo lo que lleva dentro. */
 export function FichaV2({ children }: { children: ReactNode }) {

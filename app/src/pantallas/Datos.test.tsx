@@ -774,11 +774,30 @@ describe('Tipo de cliente y notas del centro (#188)', () => {
     expect(llamadas(f, 'fn_dato_editar')[0].a).toMatchObject({ p_tabla: 'planes', p_cambios: { notas: 'Nota ficticia' } })
   })
 
-  it('#340 · las demás fichas (p. ej. centro) siguen con el formulario de siempre', async () => {
+  it('23/12 · la ficha del centro agrupa sus campos por sentido y no falta ninguno de los que se editan', async () => {
     montar('/datos/centros/1')
     const form = await screen.findByRole('form', { name: 'Editar centro' })
-    expect(within(form).queryAllByRole('group')).toHaveLength(0)
-    expect(within(form).getByText(/Dar de baja: quita/)).toBeInTheDocument()
+    expect(within(form).getAllByRole('group').map((g) => g.querySelector('legend')?.textContent))
+      .toEqual(['Identificación', 'Dirección y zona', 'Contacto', 'Para el técnico', 'Estado'])
+    const enGrupo = (g: string, etiqueta: RegExp) => expect(within(within(form).getByRole('group', { name: g })).getByLabelText(etiqueta)).toBeInTheDocument()
+    for (const e of [/^Dirección/, /^Código postal/, /^Población/, /^Provincia/, /^Zona/, /^Estado de la zona/, /^Estado de la dirección/]) enGrupo('Dirección y zona', e)
+    for (const e of [/^Contacto/, /^Teléfono/, /^Tel\. móvil/, /^Email/]) enGrupo('Contacto', e)
+    enGrupo('Para el técnico', /^Dónde están los equipos/)
+    expect(form.querySelectorAll('.campo')).toHaveLength(camposDe('centros', false).length)
+    expect(within(form).getByText('Dar de baja: quita «Activo». Nada se borra.')).toBeInTheDocument()
+  })
+
+  it('23/12 · la baja sigue siendo quitar «Activo» y guardar: se marca en rojo, pero no se guarda nada hasta pulsar', async () => {
+    const { f } = montar('/datos/centros/1')
+    const form = await screen.findByRole('form', { name: 'Editar centro' })
+    const estado = within(form).getByRole('group', { name: 'Estado' })
+    expect(estado).not.toHaveClass('baja-pendiente')
+    await userEvent.click(within(estado).getByRole('checkbox', { name: 'Activo' }))
+    expect(estado).toHaveClass('baja-pendiente')
+    expect(within(form).getByRole('button', { name: 'Guardar cambios' })).toHaveClass('peligro')
+    expect(f.rpc.mock.calls.filter(([n]) => n === 'fn_dato_editar')).toHaveLength(0)
+    await userEvent.click(within(form).getByRole('button', { name: 'Deshacer' }))
+    expect(estado).not.toHaveClass('baja-pendiente')
   })
 
   it('Tipo de SAT del plan (#325): «Sin definir» de partida, las cinco modalidades y se guarda con fn_dato_editar', async () => {
@@ -1005,7 +1024,8 @@ describe('PC-Q · fichas de cliente y centro', () => {
     montar('/datos/centros/2', { rol: 'oficina' })
     const enlace = await screen.findByRole('link', { name: '← Cliente' })
     expect(enlace).toHaveAttribute('href', '/datos/clientes/1')
-    expect(enlace.parentElement).toHaveTextContent('9001 Cliente ficticio 9001')
+    // 23/12: el cliente, con su código, va en la cabecera y también lleva a su ficha.
+    expect(screen.getByRole('link', { name: '9001 Cliente ficticio 9001' })).toHaveAttribute('href', '/datos/clientes/1')
     await userEvent.click(enlace)
     expect(await screen.findByRole('table', { name: 'Centros del cliente' })).toBeInTheDocument()
   })

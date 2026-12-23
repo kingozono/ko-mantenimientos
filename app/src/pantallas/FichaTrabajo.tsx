@@ -25,6 +25,8 @@ import { codigoTrabajo } from '../lib/trabajoCodigo'
 import { porDarEntrada, TEXTO_DONDE_SE_HACE } from '../lib/trabajoEquipos'
 import { PasoTrabajo } from '../componentes/PasoTrabajo'
 import { CerrarTrabajo } from '../componentes/CerrarTrabajo'
+import { DiagnosticosTrabajo } from '../componentes/DiagnosticosTrabajo'
+import { seDiagnostica } from '../lib/diagnostico'
 import { AnularTrabajo } from '../componentes/AnularTrabajo'
 import { VisitasPorAvisar } from '../componentes/avisar/VisitasPorAvisar'
 import { useAnularDisponible } from '../lib/anularTrabajo'
@@ -153,6 +155,8 @@ export function FichaTrabajo({ cliente }: { cliente: SupabaseClient }) {
           {t.notas && <TarjetaFicha titulo="Notas"><p className="fv-notas">{t.notas}</p></TarjetaFicha>}
           <EquiposFicha situacion={situacion} leyendo={leyendo}>
             {esListoParaEntregar(equipos, t) && equipos && <CorreoListo t={t} equipos={equipos.terminados} />}
+            {/* Encargo 3 (móvil V1.2): el diagnóstico de cada equipo, para preparar el presupuesto en la oficina. Solo lectura. */}
+            {seDiagnostica(t.tipo) && <DiagnosticosTrabajo cliente={cliente} trabajoId={t.id} />}
           </EquiposFicha>
           {abierto && <VisitasPorAvisar cliente={cliente} de={{ trabajoId: t.id, planId: t.plan_id }} titulo="Visitas previstas" />}
           {abierto && seTerminaAqui(t.tipo) && sesion.tipo === 'dentro' && (

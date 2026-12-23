@@ -23,7 +23,7 @@
 /* Cumplido del año */
 .mapa-sat-cumplido { display: flex; flex-wrap: wrap; gap: var(--esp-5); align-items: flex-start; }
 .mapa-sat-avance { flex: 1 1 320px; }
-.mapa-sat-h3 { margin: 0 0 var(--esp-1); font-size: 0.8125rem; font-weight: var(--peso-titulo); letter-spacing: 0.06em; text-transform: uppercase; color: var(--color-suave); }
+.mapa-sat-h3 { margin: 0 0 var(--esp-1); font-size: max(0.8125rem, var(--rotulo-minimo)); font-weight: var(--peso-titulo); letter-spacing: calc(0.06em * var(--rotulo-espacio)); text-transform: var(--rotulo-mayus); color: var(--color-suave); }
 .mapa-sat-avance p { margin: 0; }
 .mapa-sat-pct { font-size: 2.25rem; font-weight: var(--peso-titulo); color: var(--color-tinta); font-variant-numeric: tabular-nums; }
 .mapa-sat-barra { height: 10px; margin-top: var(--esp-3); background: var(--color-neutro-fondo); border-radius: 999px; overflow: hidden; }

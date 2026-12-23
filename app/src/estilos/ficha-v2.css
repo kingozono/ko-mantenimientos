@@ -1,15 +1,10 @@
-/* Diseño nuevo de las fichas (23/12/2026). Todo cuelga de .fv: ninguna otra pantalla cambia.
+/* Diseño nuevo de las fichas (23/12/2026). Todo cuelga de .fv; los valores (--fv-…) están en tokens.css.
    Contraste medido en Chromium en todos los textos de la ficha: AA (4,5:1 o más). */
 .fv {
-  --fv-tinta: #0a1440; --fv-texto: #28304d; --fv-suave: #5a6180; --fv-linea: #e4e7f0; --fv-radio: 16px;
-  --fv-azul: #1d4ed8; --fv-azul-fondo: #e8eefe; --fv-ambar: #8a4300; --fv-ambar-fondo: #fff0de;
-  --fv-rojo: #a8162b; --fv-rojo-fondo: #fde8ea; --fv-verde: #14653a; --fv-verde-fondo: #e2f5e9;
   --color-suave: var(--fv-suave); --color-texto: var(--fv-texto); --color-tinta: var(--fv-tinta); --color-accion: var(--fv-azul);
   display: flex; flex-direction: column; gap: 1.125rem; min-width: 0;
-  font-family: 'Inter', var(--fuente); font-size: 0.9375rem; line-height: 1.5; color: var(--fv-texto); overflow-wrap: anywhere;
+  font-size: 0.9375rem; line-height: 1.5; color: var(--fv-texto); overflow-wrap: anywhere;
 }
-/* Fondo blanco solo mientras se ve una de estas fichas. */
-:root:has(.fv) { background: #fff; }
 .fv p { margin: 0; }
 .fv h1 { font-size: 1.75rem; font-weight: 400; color: var(--fv-tinta); margin: 0; }
 .fv h2, .fv legend { font-size: 1.0625rem; font-weight: 600; color: var(--fv-tinta); margin: 0; line-height: 1.35; }
@@ -17,7 +12,7 @@
 .fv .suave { color: var(--fv-suave); }
 
 /* Cabecera */
-.fv-cabecera { background: linear-gradient(100deg, #e3ecff 0%, #e6f3fd 55%, #dcf6f8 100%); border-radius: 20px; padding: 1.5rem 1.75rem 1.75rem; }
+.fv-cabecera { background: var(--fv-degradado); border-radius: 20px; padding: 1.5rem 1.75rem 1.75rem; }
 .fv-cabecera-arriba { display: grid; grid-template-columns: minmax(0, 1fr); gap: 1rem 2rem; align-items: start; }
 @media (min-width: 1181px) { .fv-cabecera-arriba:has(> .fv-ahora) { grid-template-columns: minmax(0, 1fr) minmax(0, 25rem); } }
 .fv-volver a { display: inline-flex; align-items: center; min-height: 44px; color: var(--fv-texto); font-weight: 500; text-decoration: none; }
@@ -29,12 +24,12 @@
 .fv-principal { margin-top: 0.625rem !important; font-size: 1.1875rem; font-weight: 600; color: var(--fv-tinta); }
 .fv-secundaria { font-size: 1rem; color: var(--fv-texto); }
 .fv-datos { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 0.875rem; margin: 1.25rem 0 0; }
-.fv-dato { background: #fff; border-radius: 14px; padding: 1rem 1.125rem; box-shadow: 0 1px 2px rgb(10 20 64 / 0.05); min-width: 0; }
+.fv-dato { background: #fff; border-radius: 14px; padding: 1rem 1.125rem; box-shadow: var(--fv-sombra); min-width: 0; }
 .fv-dato dt { color: var(--fv-suave); font-size: 0.8125rem; font-weight: 500; }
 .fv-dato dd { margin: 0; }
 .fv-dato-valor { font-size: 1.75rem; line-height: 1.25; letter-spacing: -0.015em; color: var(--fv-tinta); }
 .fv-dato-valor.largo { font-size: 1.375rem; }
-.fv-dato-valor a { color: inherit; text-decoration: underline; text-decoration-thickness: 1px; text-underline-offset: 4px; text-decoration-color: #8d9ac4; }
+.fv-dato-valor a { color: inherit; text-decoration: underline; text-decoration-thickness: 1px; text-underline-offset: 4px; text-decoration-color: var(--fv-subrayado); }
 .fv-dato-valor a:hover { color: var(--fv-azul); }
 .fv-dato-detalle { margin-top: 0.25rem !important; color: var(--fv-suave); font-size: 0.8125rem; }
 .fv-linea { display: block; }
@@ -44,13 +39,13 @@
 .fv .insignia-info { background: var(--fv-azul-fondo); color: var(--fv-azul); }
 .fv .insignia-ok { background: var(--fv-verde-fondo); color: var(--fv-verde); }
 .fv .insignia-aviso, .fv .marca-urgencia.alta { background: var(--fv-ambar-fondo); color: var(--fv-ambar); }
-.fv .insignia-neutra, .fv .marca-urgencia.normal { background: #eef0f6; color: #454c69; }
+.fv .insignia-neutra, .fv .marca-urgencia.normal { background: var(--fv-gris-fondo); color: var(--fv-gris); }
 .fv .marca-urgencia.urgente { background: var(--fv-rojo-fondo); color: var(--fv-rojo); }
 .fv-cabecera .insignia-info, .fv-cabecera .marca-urgencia.normal, .fv-cabecera .insignia-neutra { background: #fff; }
 
 /* Tarjetas. El formulario de terminar y el de urgencia son los de siempre, con esta misma ropa. */
 .fv-tarjeta, .fv form.terminar-trabajo, .fv form.editar-urgencia {
-  background: #fff; border: 1px solid var(--fv-linea); border-radius: var(--fv-radio); padding: 1.125rem 1.25rem; box-shadow: 0 1px 2px rgb(10 20 64 / 0.04); min-width: 0;
+  background: #fff; border: 1px solid var(--fv-linea); border-radius: var(--fv-radio); padding: 1.125rem 1.25rem; box-shadow: var(--fv-sombra); min-width: 0;
 }
 .fv-tarjeta-cab { display: flex; align-items: baseline; justify-content: space-between; gap: 1rem; margin-bottom: 0.75rem; }
 .fv-tarjeta-dato { color: var(--fv-suave); font-size: 0.875rem; text-align: right; }
@@ -61,7 +56,7 @@
   border-radius: 12px; padding: 0.875rem 1rem; font-size: 0.9375rem; background: var(--fv-azul-fondo); color: var(--fv-azul);
 }
 .fv-fila { display: flex; align-items: center; justify-content: space-between; gap: 0.75rem 1rem; }
-.fv-fila.tono-neutra { background: #f3f5fa; color: #454c69; }
+.fv-fila.tono-neutra { background: var(--fv-gris-fondo); color: var(--fv-gris); }
 .fv-fila.tono-aviso, .fv .aviso-linea { background: var(--fv-ambar-fondo); color: var(--fv-ambar); }
 .fv-fila.tono-error, .fv div.error, .fv p.error { background: var(--fv-rojo-fondo); color: var(--fv-rojo); }
 .fv .aviso-linea .suave, .fv .aviso-linea strong, .fv .error strong { color: inherit; }
@@ -71,10 +66,10 @@
   min-height: 44px; padding: 0.375rem 1.125rem; border-radius: 999px; font-size: 0.9375rem; font-weight: 600; line-height: 1.25;
   background: var(--fv-tinta); border: 1px solid var(--fv-tinta); color: #fff; text-align: center;
 }
-.fv button:hover, .fv .boton:hover { background: #1c2a66; border-color: #1c2a66; }
+.fv button:hover, .fv .boton:hover { background: var(--fv-tinta-viva); border-color: var(--fv-tinta-viva); }
 .fv button.secundario, .fv .boton.secundario { background: #fff; color: var(--fv-tinta); border-color: var(--fv-tinta); }
-.fv button.secundario:hover, .fv .boton.secundario:hover { background: #f1f4fb; border-color: var(--fv-tinta); }
-.fv button:disabled { background: #eceef4; border-color: #eceef4; color: #5a6180; opacity: 1; }
+.fv button.secundario:hover, .fv .boton.secundario:hover { background: var(--fv-elegido); border-color: var(--fv-tinta); }
+.fv button:disabled { background: var(--fv-apagado); border-color: var(--fv-apagado); color: var(--fv-suave); opacity: 1; }
 .fv button.peligro:not(.secundario):not(:disabled) { background: var(--fv-rojo); border-color: var(--fv-rojo); color: #fff; }
 
 /* Qué toca ahora */
@@ -86,7 +81,7 @@
 .fv .fv-ahora-acciones > button, .fv .fv-ahora-acciones > a.boton { min-height: 52px; padding: 0.5rem 1.75rem; font-size: 1.0625rem; }
 /* «Cerrar trabajo» solo sale aquí cuando ya se puede: entonces es la acción principal. */
 .fv .fv-ahora-acciones > button.secundario { background: var(--fv-tinta); color: #fff; }
-.fv .fv-ahora-acciones > button.secundario:hover { background: #1c2a66; }
+.fv .fv-ahora-acciones > button.secundario:hover { background: var(--fv-tinta-viva); }
 .fv .fv-ahora-acciones > form { flex: 1 1 100%; max-width: 34rem; }
 .fv .paso-resultado { border-color: var(--fv-linea); }
 
@@ -103,7 +98,7 @@
 .fv-lista li:last-child { padding-bottom: 0.125rem; }
 .fv-lista-texto { display: flex; flex-direction: column; min-width: 0; }
 .fv-lista-texto > a, .fv-lista-texto > strong, .fv-lista strong { color: var(--fv-tinta); font-weight: 600; }
-.fv-lista-texto > a { text-decoration-thickness: 1px; text-underline-offset: 3px; text-decoration-color: #8d9ac4; }
+.fv-lista-texto > a { text-decoration-thickness: 1px; text-underline-offset: 3px; text-decoration-color: var(--fv-subrayado); }
 .fv-lista-texto > span { color: var(--fv-suave); font-size: 0.875rem; }
 .fv-acciones { display: grid; gap: 0.625rem; margin-bottom: 0.75rem; }
 .fv .pequeno { font-size: 0.8125rem; }
@@ -115,17 +110,17 @@
 .fv-anular > button.secundario.peligro { background: transparent; border-color: transparent; color: var(--fv-rojo); font-weight: 500; padding: 0 1rem; }
 .fv-anular > button.secundario.peligro:hover { background: var(--fv-rojo-fondo); }
 .fv .anular-trabajo { max-width: none; border: 1px solid var(--fv-linea); border-radius: var(--fv-radio); padding: 1.125rem 1.25rem; }
-.fv .anular-trabajo textarea, .fv .cerrar-trabajo-confirmar input { font: inherit; width: 100%; border: 1px solid #7d86a5; border-radius: 10px; padding: 0.5rem 0.75rem; min-height: 44px; }
+.fv .anular-trabajo textarea, .fv .cerrar-trabajo-confirmar input { font: inherit; width: 100%; border: 1px solid var(--fv-campo); border-radius: 10px; padding: 0.5rem 0.75rem; min-height: 44px; }
 
 /* Urgencia, compacta */
 .fv .editar-urgencia fieldset { border: 0; padding: 0; margin: 0; min-width: 0; gap: 0.75rem; }
 .fv .editar-urgencia legend { padding: 0; margin-bottom: 0.75rem; }
 .fv .opciones-urgencia { display: grid; grid-template-columns: repeat(auto-fit, minmax(5rem, 1fr)); gap: 0.375rem; }
-.fv .opcion-urgencia { position: relative; justify-content: center; gap: 0.35rem; padding: 0 0.375rem; border-radius: 999px; border-color: #c9cee0; font-size: 0.875rem; font-weight: 500; white-space: nowrap; }
+.fv .opcion-urgencia { position: relative; justify-content: center; gap: 0.35rem; padding: 0 0.375rem; border-radius: 999px; border-color: var(--fv-linea-fuerte); font-size: 0.875rem; font-weight: 500; white-space: nowrap; }
 .fv .opcion-urgencia input { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: pointer; }
 .fv .opcion-urgencia:focus-within { outline: 3px solid var(--fv-azul); outline-offset: 2px; }
 .fv .opcion-urgencia.elegida { font-weight: 600; }
-.fv .opcion-urgencia.elegida.normal { border-color: var(--fv-tinta); background: #eef1f9; color: var(--fv-tinta); }
+.fv .opcion-urgencia.elegida.normal { border-color: var(--fv-tinta); background: var(--fv-elegido); color: var(--fv-tinta); }
 .fv .opcion-urgencia.elegida.alta { border-color: var(--fv-ambar); background: var(--fv-ambar-fondo); color: var(--fv-ambar); }
 .fv .opcion-urgencia.elegida.urgente { border-color: var(--fv-rojo); background: var(--fv-rojo-fondo); color: var(--fv-rojo); }
 .fv .editar-urgencia button[type='submit'] { align-self: stretch; }
@@ -144,7 +139,7 @@
 .fv .terminar-trabajo li + li { margin-top: 0.625rem; }
 .fv .terminar-trabajo li .boton { margin: 0.375rem 0.25rem 0 0; font-size: 0.875rem; }
 .fv .campo { font-size: 0.875rem; font-weight: 500; }
-.fv .campo input:not([type='checkbox']):not([type='radio']), .fv .campo select, .fv .campo textarea { border-color: #7d86a5; border-radius: 10px; color: var(--fv-tinta); max-width: 100%; }
+.fv .campo input:not([type='checkbox']):not([type='radio']), .fv .campo select, .fv .campo textarea { border-color: var(--fv-campo); border-radius: 10px; color: var(--fv-tinta); max-width: 100%; }
 .fv .campo .pequeno, .fv .casilla { font-weight: 400; }
 .fv .terminar-trabajo .casilla { display: block; position: relative; min-height: 44px; margin: 0; padding: 0.625rem 0 0.625rem 2rem; font-size: 0.9375rem; }
 .fv .terminar-trabajo .casilla input { min-height: 0; padding: 0; position: absolute; left: 0; top: 0.6875rem; width: 1.25rem; height: 1.25rem; margin: 0; }

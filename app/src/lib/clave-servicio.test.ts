@@ -15,7 +15,8 @@ function compilar(clave: string) {
   try {
     execFileSync(process.execPath, [vite, 'build', '--outDir', salida, '--emptyOutDir', '--logLevel', 'error'], {
       cwd: raiz,
-      env: { ...process.env, VITE_SUPABASE_URL: 'https://ejemplo.supabase.co', VITE_SUPABASE_ANON_KEY: clave },
+      // Como en producción: con NODE_ENV=test React va sin reducir y el JS pasa del límite de 2 MB de la caché sin conexión.
+      env: { ...process.env, NODE_ENV: 'production', VITE_SUPABASE_URL: 'https://ejemplo.supabase.co', VITE_SUPABASE_ANON_KEY: clave },
       stdio: 'pipe',
     })
     const js = readdirSync(join(salida, 'assets')).filter((f: string) => f.endsWith('.js'))

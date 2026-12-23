@@ -1,68 +1,144 @@
-/* KO-MTO · tokens de diseño (colores, tipografía, espaciados y radios). ÚNICO sitio con valores:
-   el resto de los estilos usa estas variables. Copiados de la web de King-Ozono 2027 (su :root y sus
-   estilos calculados), adaptados a una herramienta de trabajo (tablas densas en PC, tarjetas
-   grandes en el móvil). Contraste AA comprobado (texto normal ≥ 4,5:1; grande y gráficos ≥ 3:1), salvo la
-   parte alta del degradado del botón principal (ver --boton-fondo). */
+/* KO-MTO · tokens de diseño. ÚNICO sitio con valores comunes: el resto de los estilos usa estas variables.
+   Diseño nuevo aprobado por administración el 23/12/2026 (fichas, Trabajos, Revisar datos y Datos) y llevado a toda la app.
+   Contraste AA comprobado: texto normal 4,5:1 o más; bordes de campo y gráficos, 3:1 o más.
+   Dos apartados: 1) la app; 2) el móvil del técnico, que conserva su diseño V1.2 (también del 23/12/2026) salvo la letra. */
 :root {
-  /* Marca (web: --red, --red-dark, --red-tint). #D3123E da 5,35:1 sobre blanco. Desde #288 el rojo queda
-     para el logo, lo vencido, la prioridad alta y los avisos importantes; las acciones van en azul. */
+  /* ---- Paleta. --fv-… son los nombres que ya usan las pantallas nuevas (ficha-v2.css, revisar-v2.css…). ---- */
+  --fv-tinta: #0a1440;                /* azul marino: titulares y botón principal (17,6:1 sobre blanco) */
+  --fv-tinta-viva: #1c2a66;           /* botón principal con el ratón encima */
+  --fv-texto: #28304d;                /* texto normal (12,8:1) */
+  --fv-suave: #5a6180;                /* texto secundario (6:1; 5,2:1 sobre gris) */
+  --fv-linea: #e4e7f0;                /* líneas y bordes de tarjeta */
+  --fv-linea-fuerte: #c9cee0;         /* bordes de píldoras y botones de apoyo */
+  --fv-campo: #7d86a5;                /* borde de los campos (3,6:1) */
+  --fv-subrayado: #8d9ac4;            /* subrayado discreto de los enlaces */
+  --fv-azul: #1d4ed8; --fv-azul-fondo: #e8eefe;
+  --fv-ambar: #8a4300; --fv-ambar-fondo: #fff0de;
+  --fv-rojo: #a8162b; --fv-rojo-fondo: #fde8ea;
+  --fv-verde: #14653a; --fv-verde-fondo: #e2f5e9;
+  --fv-gris: #454c69; --fv-gris-fondo: #eef0f6;
+  --fv-apagado: #eceef4;              /* botón que no se puede pulsar */
+  --fv-elegido: #eef1f9;              /* opción elegida, pista de las pestañas */
+  --fv-pasar: #f7f9fe;                /* fila con el ratón encima */
+  --fv-panel: #f6f8fc;                /* recuadro dentro de una tarjeta */
+  --fv-barra: #e4e8f3;                /* fondo de las barras de avance */
+  --fv-degradado: linear-gradient(100deg, #e3ecff 0%, #e6f3fd 55%, #dcf6f8 100%);   /* cabecera de cada pantalla */
+  --fv-radio: 16px; --fv-radio-cabecera: 20px; --fv-radio-dato: 14px; --fv-radio-fila: 12px;
+  --fv-sombra: 0 1px 2px rgb(10 20 64 / 0.05);
+  --fv-sombra-alta: 0 12px 32px rgb(10 20 64 / 0.16);   /* diálogos, listas desplegadas y avisos flotantes */
+
+  /* Marca: el rojo queda para el logo, lo vencido, la prioridad alta, anular y dar de baja. */
   --color-marca: #d3123e;
   --color-marca-oscuro: #ad0b31;      /* texto rojo sobre tinte (6,4:1) */
-  --color-marca-palido: #fdecf0;      /* fondo de lo vencido o urgente */
+  --color-marca-palido: #fdecf0;
   --color-marca-palido-borde: #f6c3cf; /* solo decorativo */
 
-  /* Acción (#288): enlaces, opción activa, selección y foco en azul (#2563EB: 5,2:1 sobre blanco). */
-  --color-accion: #2563eb;
-  --color-accion-oscuro: #1d4ed8;     /* hover / pulsado (6,7:1) */
-  --color-accion-palido: #eaf1fe;     /* fondo de la opción activa o elegida */
-  /* Botón principal: copia del botón «Verify» de Cloudflare aprobada por administración (10/12/2026).
-     Ojo: el texto blanco sobre la parte alta (#5D9CFF) no llega a 4,5:1; aceptado por administración,
-     a vigilar al sol en el móvil (#288). */
-  --boton-fondo: linear-gradient(180deg, #5d9cff 0%, #0f70ff 100%);
-  --boton-fondo-hover: linear-gradient(180deg, #4a8df5 0%, #0a62e6 100%);
-  --boton-borde: #045ede;
-  --color-boton-secundario-borde: #d9d8db;
+  /* Acción: enlaces, opción activa y foco en azul; el botón principal, en azul marino. */
+  --color-accion: var(--fv-azul);
+  --color-accion-oscuro: #1a43bd;
+  --color-accion-palido: var(--fv-azul-fondo);
+  --boton-fondo: var(--fv-tinta);
+  --boton-fondo-hover: var(--fv-tinta-viva);
+  --boton-borde: var(--fv-tinta);
+  --color-boton-secundario-borde: var(--fv-tinta);
   --degradado-destacado: linear-gradient(135deg, #d3123e 0%, #ad0b31 100%);   /* texto blanco ≥ 5,3:1 */
 
-  /* Texto y superficies (web: --ink, --text, --muted, --line, --soft) */
-  --color-tinta: #2b2a2c;             /* titulares (14,3:1) */
-  --color-texto: #4a494c;             /* texto normal (8,9:1) */
-  --color-suave: #6f6e71;             /* texto secundario (5,1:1 sobre blanco; 4,65:1 sobre el fondo) */
-  --color-borde: #e5e4e6;             /* gris claro, 1 px */
-  --color-borde-fuerte: #8a8c90;      /* campos de formulario: 3,4:1 frente al blanco (WCAG 1.4.11) */
-  --color-fondo: #f5f5f6;             /* gris muy claro */
+  /* Texto y superficies */
+  --color-tinta: var(--fv-tinta);
+  --color-texto: var(--fv-texto);
+  --color-suave: var(--fv-suave);
+  --color-borde: var(--fv-linea);
+  --color-borde-fuerte: var(--fv-campo);
+  --color-pagina: #ffffff;            /* fondo de la pantalla */
+  --color-fondo: var(--fv-panel);     /* recuadros y ratón encima */
   --color-superficie: #ffffff;
 
-  /* Estados (siempre acompañados de texto o icono, nunca solo color) */
-  --color-error: #b42318;
-  --color-error-fondo: #fef3f2;
-  --color-ok: #1b6b3a;
-  --color-ok-fondo: #e3f6ea;
-  --color-aviso: #7a5200;             /* web: --amber #9A5A00 sobre --amber-tint; este, más oscuro para AA en 13 px */
-  --color-aviso-fondo: #fff3dc;
-  --color-info: #1d4e9e;
-  --color-info-fondo: #e5effd;
-  --color-neutro: #4a494c;
-  --color-neutro-fondo: #eeedef;
+  /* Tonos de aviso (siempre acompañados de texto o icono, nunca solo color) */
+  --color-error: var(--fv-rojo);
+  --color-error-fondo: var(--fv-rojo-fondo);
+  --color-ok: var(--fv-verde);
+  --color-ok-fondo: var(--fv-verde-fondo);
+  --color-aviso: var(--fv-ambar);
+  --color-aviso-fondo: var(--fv-ambar-fondo);
+  --color-info: var(--fv-azul);
+  --color-info-fondo: var(--fv-azul-fondo);
+  --color-neutro: var(--fv-gris);
+  --color-neutro-fondo: var(--fv-gris-fondo);
 
-  /* Tipografía: Open Sans, como la web, pero alojada en la app (@fontsource, sin CDN: funciona sin
-     conexión y cumple la CSP font-src 'self'). Titulares 600, texto 400, cifras 300. */
-  --fuente: 'Open Sans', 'Segoe UI', system-ui, -apple-system, Roboto, sans-serif;
-  --peso-fino: 300;                   /* cifras grandes («3 años») */
-  --peso-normal: 400;                 /* texto */
-  --peso-medio: 500;                  /* menú, botones, etiquetas de campo */
-  --peso-titulo: 600;                 /* titulares y etiqueta de sección */
-  --interlineado: 1.55;
+  /* Letra: Inter, alojada en la app (@fontsource, sin CDN: funciona sin conexión y cumple la CSP font-src 'self').
+     Se carga en estilos/pantallas.ts. */
+  --fuente: 'Inter', 'Segoe UI', system-ui, -apple-system, Roboto, sans-serif;
+  --letra-base: 0.9375rem;
+  --peso-fino: 400;                   /* cifras grandes */
+  --peso-normal: 400;
+  --peso-medio: 500;                  /* menú, etiquetas de campo */
+  --peso-titulo: 600;                 /* títulos de tarjeta, botones */
+  --interlineado: 1.5;
+  --titulo-letra: 2.125rem;           /* título de la pantalla: grande y sin negrita */
+  --titulo-peso: 400;
+  /* Rótulos pequeños (cabeceras de tabla, títulos de grupo): en frase normal, sin mayúsculas ni separación. */
+  --rotulo-mayus: none;
+  --rotulo-espacio: 0;
+  --rotulo-minimo: 0.8125rem;
+  --rotulo-color: var(--fv-suave);
 
-  /* Espaciados, radios y medidas táctiles */
+  /* Espacios, radios y medidas táctiles */
   --esp-1: 0.25rem;
   --esp-2: 0.5rem;
   --esp-3: 0.75rem;
   --esp-4: 1rem;
   --esp-5: 1.5rem;
-  --radio: 8px;                       /* campos, botones, insignias de tabla */
-  --radio-tarjeta: 16px;              /* tarjetas y bloques (web: --rad) */
+  --radio: 10px;                      /* campos y recuadros pequeños */
+  --radio-boton: 999px;               /* botones, en píldora */
+  --radio-tarjeta: var(--fv-radio);
+  --sombra-tarjeta: var(--fv-sombra);
   --toque: 44px;                      /* altura mínima de un control */
   --toque-grande: 52px;               /* botones del técnico en el móvil */
   --alto-barra-inferior: 64px;
+
+  /* Ancho del contenido en el PC: las listas aprovechan la pantalla; las fichas y los formularios, centrados. */
+  --ancho-lista: 1800px;
+  --ancho-ficha: 1400px;
+  --ancho-formulario: 1040px;
 }
+
+/* Móvil del técnico (Marco: `.con-barra`, por debajo de 1024 px): su diseño V1.2 aprobado. Mismos nombres, con los valores de siempre;
+   solo cambia la letra. Lo propio de V1.2 sigue en estilos/movil-v12.css, que va después. El aviso de versión nueva va fuera del marco. */
+.marco.con-barra, .marco.con-barra ~ * {
+  --color-accion: #2563eb;
+  --color-accion-oscuro: #1d4ed8;
+  --color-accion-palido: #eaf1fe;
+  --boton-fondo: linear-gradient(180deg, #5d9cff 0%, #0f70ff 100%);
+  --boton-fondo-hover: linear-gradient(180deg, #4a8df5 0%, #0a62e6 100%);
+  --boton-borde: #045ede;
+  --color-boton-secundario-borde: #d9d8db;
+  --color-tinta: #2b2a2c;
+  --color-texto: #4a494c;
+  --color-suave: #6f6e71;
+  --color-borde: #e5e4e6;
+  --color-borde-fuerte: #8a8c90;
+  --color-fondo: #f5f5f6;
+  --color-error: #b42318;
+  --color-error-fondo: #fef3f2;
+  --color-ok: #1b6b3a;
+  --color-ok-fondo: #e3f6ea;
+  --color-aviso: #7a5200;
+  --color-aviso-fondo: #fff3dc;
+  --color-info: #1d4e9e;
+  --color-info-fondo: #e5effd;
+  --color-neutro: #4a494c;
+  --color-neutro-fondo: #eeedef;
+  --peso-fino: 300;
+  --interlineado: 1.55;
+  --radio: 8px;
+  --letra-base: 1rem;
+  --titulo-letra: 1.875rem;
+  --titulo-peso: 600;
+  --rotulo-mayus: uppercase;
+  --rotulo-espacio: 1;
+  --rotulo-minimo: 0rem;
+  --rotulo-color: var(--color-marca);
+  --radio-boton: 8px;
+  --sombra-tarjeta: none;
+}
+:root:has(.marco.con-barra) { --color-pagina: #f5f5f6; }

@@ -287,5 +287,42 @@ C_Y=$(jq -n --arg x "$YA" '[{created_at: "2026-12-22T10:00:00Z", updated_at: "20
 flujo "$YA" "$C_Y"
 comprobar_estado "workflow: dictamen directo sobre el último commit (sin herencia)" success "Dictamen APROBABLE sobre el último commit"
 
+# --- Segunda revisión (red) a mano: scripts/comprobar_herencia.sh (dictamen NO APROBABLE sobre d7fd4a4) ---
+# Prueba de aceptación del procedimiento manual de CLAUDE.md, AGENTS.md y docs/DECISIONES.md: quien integra
+# comprueba con este script que el dictamen en conversación sobre X vale para Y. Tiene que aplicar TODOS los
+# controles del estado (cada merge idéntico a merge-tree, patch-id --verbatim, diff con posiciones, archivos y
+# modos) y fallar cerrado. Escenario del P1: Codex aprueba directamente Y (estado en verde) y la red es sobre X.
+CH="$RAIZ/scripts/comprobar_herencia.sh"
+manual() { # manual NOMBRE ESPERADO(si|no) MAINREF X Y [NO_APROBABLES...]
+  local nombre="$1" esperado="$2" mref="$3" res out
+  shift 3
+  if out=$(bash "$CH" -C "$R" --main "$mref" "$@" 2>&1); then res=si; else res=no; fi
+  if [ "$res" = "$esperado" ] && { { [ "$res" = si ] && [[ "$out" == HEREDA:* ]]; } || { [ "$res" = no ] && [[ "$out" == "NO HAY HERENCIA:"* ]]; }; }; then
+    echo "OK     manual $nombre → $res ($out)"
+  else
+    echo "FALLO  manual $nombre → $res (esperado $esperado) $out"; fallos=1
+  fi
+}
+C_YI=$(jq -n --arg x "$YI" '[{created_at: "2026-12-22T12:00:00Z", updated_at: "2026-12-22T12:00:00Z", user: {login: "kingozono"}, body: ("Dictamen sobre " + $x + ": APROBABLE")}]')
+flujo "$YI" "$C_YI"
+comprobar_estado "red: APROBABLE directo sobre Y manipulado (el estado no mira la red)" success "Dictamen APROBABLE sobre el último commit"
+manual "red: X → Y con el cambio movido de bloque (mismo patch-id)" no refs/heads/main-r "$XR" "$YI"
+manual "red: merge resuelto a mano con árbol distinto del automático" no refs/heads/main-r "$XR" "$YJ"
+manual "red: main desplaza las posiciones del cambio propio" no refs/heads/main-r "$XR" "$YL"
+manual "red: merge con un cambio propio colado" no refs/heads/main "$X" "$YB2"
+manual "red: conflicto resuelto a mano" no refs/heads/main "$X" "$YB"
+manual "red: commit propio después de X" no refs/heads/main "$X" "$YC"
+manual "red: merge de una rama que no es main" no refs/heads/main "$X" "$YE"
+manual "red: merge que cambia el modo" no refs/heads/main "$X" "$YH"
+manual "red: X no es antecesor de Y" no refs/heads/main "$X" "$YF"
+manual "red: NO APROBABLE sobre X" no refs/heads/main "$X" "$YA2" "$X"
+manual "red: NO APROBABLE sobre un commit entre X e Y" no refs/heads/main "$X" "$YA2" "$YA"
+manual "red: fallo cerrado, SHA abreviado" no refs/heads/main "${X:0:7}" "$YA2"
+manual "red: fallo cerrado, main inexistente" no refs/heads/no-existe "$X" "$YA2"
+manual "red: fallo cerrado, Y inexistente" no refs/heads/main "$X" 0123456789012345678901234567890123456789
+manual "red: fallo cerrado, sin Y" no refs/heads/main "$X"
+manual "red: control positivo, merges automáticos limpios de main" si refs/heads/main "$X" "$YA2"
+manual "red: control positivo, bloques repetidos sin mover" si refs/heads/main-r "$XR" "$YK"
+
 if [ "$fallos" -ne 0 ]; then echo "Herencia del dictamen: HAY FALLOS"; exit 1; fi
 echo "Herencia del dictamen: todas las pruebas en verde"

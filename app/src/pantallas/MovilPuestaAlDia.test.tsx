@@ -48,14 +48,20 @@ describe('Mis trabajos · urgencia (#540 en el móvil)', () => {
     await waitFor(() => expect(orden()).toEqual(['Trabajo T-00073', 'Trabajo T-00072', 'Trabajo T-00071', 'Trabajo T-00075', 'Trabajo T-00074']))
     const urgente = screen.getByRole('listitem', { name: 'Trabajo T-00073' })
     expect(urgente).toHaveTextContent('Urgente')
-    expect(urgente).toHaveClass('con-urgencia', 'urgente')
-    expect(screen.getByRole('listitem', { name: 'Trabajo T-00072' })).toHaveTextContent('Alta · hasta 31/12')
+    // Móvil V1.2 (23/12): la tarjeta lleva barra lateral roja (Urgente) o ámbar (Alta), además de la palabra.
+    const tarjeta = (li: HTMLElement) => li.querySelector('.mv-tarjeta')
+    expect(tarjeta(urgente)).toHaveClass('mv-tarjeta-urgente')
+    const alta = screen.getByRole('listitem', { name: 'Trabajo T-00072' })
+    expect(alta).toHaveTextContent('Alta · hasta 31/12')
+    expect(tarjeta(alta)).toHaveClass('mt-urgente-alta')
+    expect(tarjeta(alta)).not.toHaveClass('mv-tarjeta-urgente')
     for (const n of ['T-00071', 'T-00075']) {
       const li = screen.getByRole('listitem', { name: `Trabajo ${n}` })
       expect(li).not.toHaveTextContent(/Urgente|Alta|Normal/)
-      expect(li).not.toHaveClass('con-urgencia')
+      expect(tarjeta(li)).not.toHaveClass('mv-tarjeta-urgente')
+      expect(tarjeta(li)).not.toHaveClass('mt-urgente-alta')
     }
-    expect(screen.getByRole('listitem', { name: 'Trabajo T-00074' })).toHaveTextContent('Sin técnico asignado')
+    expect(screen.getByRole('region', { name: 'Sin técnico asignado' })).toContainElement(screen.getByRole('listitem', { name: 'Trabajo T-00074' }))
   })
 
   it('sin la parte de la base (migración sin aplicar): la lista sale como antes, sin marcas ni aviso', async () => {

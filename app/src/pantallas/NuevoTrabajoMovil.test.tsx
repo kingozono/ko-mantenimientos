@@ -39,26 +39,29 @@ describe('Nuevo trabajo (técnico, móvil)', () => {
     expect(await screen.findByRole('heading', { level: 1, name: 'Nuevo trabajo' })).toBeInTheDocument()
   })
 
-  it('4 destacados y «Otros tipos» del catálogo, sin Mantenimiento (el puntual sí); Presupuesto y Diagnóstico abrirán una Reparación', async () => {
+  it('solo los 4 tipos del técnico, en orden: Reparación, Diagnóstico, Instalación y Trabajo interno (nombres del catálogo); sin «Otros tipos»', async () => {
     montar('/mis-trabajos/nuevo')
-    const destacados = await screen.findByRole('group', { name: 'Tipos destacados' })
-    expect(within(destacados).getAllByRole('button').map((b) => b.querySelector('strong')?.textContent))
-      .toEqual(['Reparación', 'Incidencia', 'Presupuesto', 'Diagnóstico'])
-    expect(within(destacados).getByRole('button', { name: /Presupuesto/ })).toHaveTextContent('Abrirá una Reparación en fase de presupuesto')
-    expect(within(destacados).getByRole('button', { name: /Diagnóstico/ })).toHaveTextContent('Abrirá una Reparación en fase de diagnóstico')
-    expect(destacados.querySelector('[data-tipo="REP"]')).not.toHaveTextContent('Abrirá')
-    // Otros tipos: salen de la base (nombre cambiado, y sin el dado de baja), en su orden; ni Mantenimiento ni los destacados.
-    const otros = screen.getByRole('region', { name: 'Otros tipos' })
-    await waitFor(() => expect(otros).toHaveTextContent('Instalación (de la base)'))
-    const codigos = [...otros.querySelectorAll('[data-tipo]')].map((b) => b.getAttribute('data-tipo'))
-    expect(codigos).toEqual(CATALOGO_BASE.filter((t) => t.activo && !['MTO', 'REP', 'INC', 'PRE', 'DIA'].includes(t.codigo)).map((t) => t.codigo))
-    expect(codigos).toContain('MTP')
-    expect(codigos).not.toContain('MTO')
-    expect(codigos).not.toContain('ALQ')
-    expect(screen.queryByRole('button', { name: /^Mantenimiento$/ })).toBeNull()
-    expect(within(otros).getByRole('button', { name: /Mantenimiento puntual/ })).toBeInTheDocument()
+    const grupo = await screen.findByRole('group', { name: 'Tipos de trabajo' })
+    await waitFor(() => expect(grupo).toHaveTextContent('Instalación (de la base)'))   // el nombre sale de la base, no de la app
+    expect([...grupo.querySelectorAll('[data-tipo]')].map((b) => b.getAttribute('data-tipo'))).toEqual(['REP', 'DIA', 'INS', 'INT'])
+    expect(within(grupo).getAllByRole('button').map((b) => b.querySelector('strong')?.textContent))
+      .toEqual(['Reparación', 'Diagnóstico', 'Instalación (de la base)', 'Trabajo interno'])
+    expect(within(grupo).getByRole('button', { name: /Diagnóstico/ })).toHaveTextContent('Abrirá una Reparación en fase de diagnóstico')
+    expect(grupo.querySelector('[data-tipo="REP"]')).not.toHaveTextContent('Abrirá')
+    expect(screen.queryByRole('region', { name: 'Otros tipos' })).toBeNull()
+    expect(screen.queryByText('Otros tipos')).toBeNull()
+    expect(document.querySelectorAll('[data-tipo]')).toHaveLength(4)
     // Iconos de los tipos: los de siempre (IconoTipoTrabajo).
-    expect(otros.querySelector('[data-tipo="MTP"] svg')?.getAttribute('data-icono-tipo')).toBe('MTP')
+    expect(grupo.querySelector('[data-tipo="INT"] svg')?.getAttribute('data-icono-tipo')).toBe('INT')
+  })
+
+  it('fuera del móvil (23/12): ni Presupuesto (oficina), ni Incidencia (Expediente SAT), ni Mantenimiento ni el resto, aunque estén activos', async () => {
+    for (const c of ['PRE', 'INC', 'MTO', 'MTP']) expect(CATALOGO_BASE.find((t) => t.codigo === c)?.activo).toBe(true)
+    montar('/mis-trabajos/nuevo')
+    const grupo = await screen.findByRole('group', { name: 'Tipos de trabajo' })
+    await waitFor(() => expect(grupo).toHaveTextContent('Instalación (de la base)'))
+    for (const c of ['PRE', 'INC', 'MTO', 'MTP', 'REM', 'EST', 'DES', 'FAB', 'ALQ']) expect(document.querySelector(`[data-tipo="${c}"]`)).toBeNull()
+    expect(screen.queryByRole('button', { name: /Presupuesto|Incidencia|Mantenimiento/ })).toBeNull()
   })
 
   it('no simula éxito: elegir un tipo no escribe nada y «Crear trabajo» sigue desactivado con la explicación', async () => {
@@ -67,10 +70,10 @@ describe('Nuevo trabajo (técnico, móvil)', () => {
     expect(crear).toBeDisabled()
     expect(crear).toHaveAccessibleDescription(TEXTO_PROXIMAMENTE)
     expect(TEXTO_PROXIMAMENTE).toMatch(/^Próximamente: la oficina tiene que confirmar/)
-    const presupuesto = within(screen.getByRole('group', { name: 'Tipos destacados' })).getByRole('button', { name: /Presupuesto/ })
-    await userEvent.click(presupuesto)
-    expect(presupuesto).toHaveAttribute('aria-pressed', 'true')
-    expect(screen.getByRole('status')).toHaveTextContent('Has elegido Presupuesto: se abrirá como Reparación en fase de presupuesto.')
+    const diagnostico = within(screen.getByRole('group', { name: 'Tipos de trabajo' })).getByRole('button', { name: /Diagnóstico/ })
+    await userEvent.click(diagnostico)
+    expect(diagnostico).toHaveAttribute('aria-pressed', 'true')
+    expect(screen.getByRole('status')).toHaveTextContent('Has elegido Diagnóstico: se abrirá como Reparación en fase de diagnóstico.')
     expect(screen.getByRole('button', { name: 'Crear trabajo' })).toBeDisabled()
     await userEvent.click(screen.getByRole('button', { name: 'Crear trabajo' }))
     // Nada a la base ni a la cola, y ningún «creado».

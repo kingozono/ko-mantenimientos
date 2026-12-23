@@ -1,24 +1,27 @@
-// «Nuevo trabajo» del técnico en el móvil (encargo 3A; decisiones de administración del 21/12/2026). [C-MÓVIL]
-// Solo elegir el tipo: 4 destacados (Reparación, Incidencia, Presupuesto, Diagnóstico) y «Otros tipos» con todo el catálogo menos
-// Mantenimiento (el mantenimiento puntual sí entra). Los tipos salen del catálogo (lib/tiposTrabajo.ts → trabajo_tipos), nunca de
-// una lista escrita aquí (R6). «Presupuesto» y «Diagnóstico» abrirán una Reparación en esa fase (decisión 1 bis del 21/12).
-// TODAVÍA NO CREA NADA: faltan en la base la marca «creado desde el móvil», el estado «pendiente de confirmar» y las fases de la
-// reparación (encargos 2B y 2C). El botón de crear sale desactivado con la explicación; no simula éxito ni escribe en la cola.
+// «Nuevo trabajo» del técnico en el móvil (encargo 3A; decisiones de administración del 21/12 y del 23/12/2026). [C-MÓVIL]
+// Solo elegir el tipo, entre los CUATRO que puede abrir el técnico (decisión de administración del 23/12), en este orden:
+// Reparación, Diagnóstico, Instalación y Trabajo interno. No hay bloque «Otros tipos». El nombre de cada uno sale del catálogo
+// (lib/tiposTrabajo.ts → trabajo_tipos), nunca de un texto escrito aquí (R6); aquí solo se elige cuáles se ofrecen.
+// «Diagnóstico» abrirá una Reparación en esa fase (decisión 1 bis del 21/12).
+// Fuera del móvil (23/12): Presupuesto (lo hace la oficina con el detalle del diagnóstico; en el móvil basta con el diagnóstico),
+// Incidencia (pasa a ser el Expediente SAT, #588, con su propio acceso más adelante) y el resto del catálogo. En la oficina
+// (trabajos/nuevo) todo sigue igual.
+// TODAVÍA NO CREA NADA: faltan en la base la marca «creado desde el móvil», el estado «pendiente de confirmar», las fases de la
+// reparación y los permisos para crear desde el móvil (encargo aparte con BD). El botón de crear sale desactivado con la
+// explicación; no simula éxito ni escribe en la cola.
 // No es `trabajos/nuevo` (la de la oficina): esta pantalla no comparte ruta, permisos ni lógica con ella.
 import { useState } from 'react'
 import { Link } from 'react-router-dom'
 import type { SupabaseClient } from '@supabase/supabase-js'
 import { IconoTipoTrabajo } from '../componentes/IconoTipoTrabajo'
 import { nombreTipo, useCatalogoCompleto } from '../lib/tiposTrabajo'
-import type { CodigoTipo, TipoTrabajo } from '../lib/nuevoTrabajo'
+import type { CodigoTipo } from '../lib/nuevoTrabajo'
 
-/** Los cuatro destacados, en este orden (decisión de administración). Solo se elige cuáles van arriba: el nombre de cada uno sale
- *  del catálogo. `fase`: abrirá una Reparación en esa fase en lugar de un trabajo de su tipo. */
-export const DESTACADOS: { codigo: CodigoTipo; fase?: string }[] = [
-  { codigo: 'REP' }, { codigo: 'INC' }, { codigo: 'PRE', fase: 'presupuesto' }, { codigo: 'DIA', fase: 'diagnóstico' },
+/** Los cuatro tipos que abre el técnico, en este orden (decisión de administración del 23/12). Solo se elige cuáles se ofrecen:
+ *  el nombre de cada uno sale del catálogo. `fase`: abrirá una Reparación en esa fase en lugar de un trabajo de su tipo. */
+export const TIPOS_TECNICO: { codigo: CodigoTipo; fase?: string }[] = [
+  { codigo: 'REP' }, { codigo: 'DIA', fase: 'diagnóstico' }, { codigo: 'INS' }, { codigo: 'INT' },
 ]
-/** El mantenimiento periódico (con plan) no lo abre el técnico: lo abre la oficina desde el plan. */
-const esMantenimiento = (t: TipoTrabajo) => t.tipo_valor === 'MANTENIMIENTO'
 
 export const TEXTO_PROXIMAMENTE = 'Próximamente: la oficina tiene que confirmar los trabajos que se abren desde el móvil, y eso todavía no está preparado. Por ahora no se crea nada: si lo necesitas ya, pide a la oficina que lo abra.'
 
@@ -29,8 +32,7 @@ export function NuevoTrabajoMovil({ cliente }: { cliente: SupabaseClient }) {
   const [elegido, setElegido] = useState<Elegido | null>(null)
   const nombreDe = (codigo: CodigoTipo) => tipos.find((t) => t.codigo === codigo)?.nombre ?? nombreTipo(codigo)
   const reparacion = nombreDe('REP')
-  const destacados = DESTACADOS.map((d) => ({ ...d, nombre: nombreDe(d.codigo) }))
-  const otros = tipos.filter((t) => !esMantenimiento(t) && !DESTACADOS.some((d) => d.codigo === t.codigo))
+  const opciones = TIPOS_TECNICO.map((d) => ({ ...d, nombre: nombreDe(d.codigo) }))
   const esElegido = (codigo: CodigoTipo) => elegido?.codigo === codigo
   const elegir = (e: Elegido) => setElegido(esElegido(e.codigo) ? null : e)
 
@@ -44,10 +46,10 @@ export function NuevoTrabajoMovil({ cliente }: { cliente: SupabaseClient }) {
         <strong>Todavía no se pueden abrir trabajos desde el móvil.</strong> Puedes ver los tipos que tendrás, pero no se guarda nada.
       </p>
 
-      <section aria-labelledby="nm-destacados">
-        <h2 id="nm-destacados" className="nm-titulo">Lo más habitual</h2>
-        <div className="nm-destacados" role="group" aria-label="Tipos destacados">
-          {destacados.map((d) => (
+      <section aria-labelledby="nm-tipos">
+        <h2 id="nm-tipos" className="nm-titulo">Tipo de trabajo</h2>
+        <div className="nm-destacados" role="group" aria-label="Tipos de trabajo">
+          {opciones.map((d) => (
             <button key={d.codigo} type="button" className="nm-tipo nm-destacado" aria-pressed={esElegido(d.codigo)} data-tipo={d.codigo}
               onClick={() => elegir(d)}>
               <span className="nm-icono"><IconoTipoTrabajo codigo={d.codigo} /></span>
@@ -56,21 +58,6 @@ export function NuevoTrabajoMovil({ cliente }: { cliente: SupabaseClient }) {
             </button>
           ))}
         </div>
-      </section>
-
-      <section aria-labelledby="nm-otros">
-        <h2 id="nm-otros" className="nm-titulo">Otros tipos</h2>
-        <ul className="lista-limpia nm-otros">
-          {otros.map((t) => (
-            <li key={t.codigo}>
-              <button type="button" className="nm-tipo nm-otro" aria-pressed={esElegido(t.codigo)} data-tipo={t.codigo}
-                onClick={() => elegir({ codigo: t.codigo, nombre: t.nombre })}>
-                <span className="nm-icono"><IconoTipoTrabajo codigo={t.codigo} /></span>
-                <span className="nm-texto"><strong>{t.nombre}</strong><span className="nm-nota">{t.descripcion}</span></span>
-              </button>
-            </li>
-          ))}
-        </ul>
       </section>
 
       <div className="nm-pie">

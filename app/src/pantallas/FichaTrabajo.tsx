@@ -17,6 +17,8 @@ import { TerminarTrabajo } from '../componentes/TerminarTrabajo'
 import { seTerminaAqui } from '../lib/terminarTrabajo'
 import { codigoTrabajo } from '../lib/trabajoCodigo'
 import { porDarEntrada, TEXTO_DONDE_SE_HACE } from '../lib/trabajoEquipos'
+import { AnularTrabajo } from '../componentes/AnularTrabajo'
+import { useAnularDisponible } from '../lib/anularTrabajo'
 
 type Carga = { tipo: 'cargando' } | { tipo: 'error'; mensaje: string } | { tipo: 'no' } | { tipo: 'ok'; ficha: Ficha }
 
@@ -35,6 +37,8 @@ export function FichaTrabajo({ cliente }: { cliente: SupabaseClient }) {
   // #540: urgencia del trabajo. Sin esta parte en la base de datos, no sale nada; si no se ha podido leer, se avisa.
   const { marcas: urg, aviso: avisoUrg } = useUrgenciaDe(cliente, id === null ? [] : [id], vez)
   const niveles = urg?.catalogo ?? null
+  // 23/12: «Anular trabajo», solo administración y con la función ya en la base.
+  const anularDisponible = useAnularDisponible(cliente, rol)
   const urgencia = id === null ? null : urg?.guardada(id) ?? null
   useEffect(() => {
     if (id === null) { setCarga({ tipo: 'no' }); return }
@@ -91,6 +95,7 @@ export function FichaTrabajo({ cliente }: { cliente: SupabaseClient }) {
         {t.cerrado_en && <div><dt>Cerrado</dt><dd>{fecha(t.cerrado_en)}</dd></div>}
       </dl>
       {t.notas && <p className="suave">{t.notas}</p>}
+      {t.estado === 'ANULADO' && motivoAnulacion(eventos) && <p className="aviso-linea" role="status">Anulado: {motivoAnulacion(eventos)}</p>}
 
       <h2>Equipos</h2>
       {!equipos ? <p className="suave">No se han podido leer los equipos.</p>
@@ -111,6 +116,13 @@ export function FichaTrabajo({ cliente }: { cliente: SupabaseClient }) {
           </>
         )}
 
+      {abierto && anularDisponible && sesion.tipo === 'dentro' && (
+        <p className="ficha-trabajo-acciones ficha-trabajo-anular">
+          <AnularTrabajo cliente={cliente} usuarioId={sesion.perfil.id} trabajoId={t.id} disponible={anularDisponible}
+            alAnular={() => setVez((n) => n + 1)} />
+        </p>
+      )}
+
       {abierto && seTerminaAqui(t.tipo) && sesion.tipo === 'dentro' && (
         <TerminarTrabajo cliente={cliente} usuarioId={sesion.perfil.id} trabajoId={t.id} tipo={t.tipo} centroId={t.centro_id}
           marcaCargo={rol !== 'tecnico'} alTerminar={() => setVez((n) => n + 1)} />
@@ -130,6 +142,13 @@ export function FichaTrabajo({ cliente }: { cliente: SupabaseClient }) {
         )}
     </section>
   )
+}
+
+/** 23/12: el motivo con el que se anuló (evento trabajo_anular más reciente), si se puede leer. */
+function motivoAnulacion(eventos: Ficha['eventos']): string | null {
+  const e = eventos?.find((x) => x.tipo === 'trabajo_anular')
+  const m = e?.datos?.motivo
+  return typeof m === 'string' && m.trim() ? m : null
 }
 
 /** Listo para entregar (15/12 23:32): borrador de correo para el cliente, SIN PRECIOS, para copiar. La app no lo envía. */

@@ -87,6 +87,14 @@
 .cerrar-trabajo-confirmar { display: flex; flex-direction: column; gap: var(--esp-2); max-width: 22rem; padding: var(--esp-2) 0; }
 .cerrar-trabajo-confirmar label { display: flex; flex-direction: column; gap: var(--esp-1); font-size: 0.9rem; }
 .cerrar-trabajo-confirmar .botones { margin: 0; }
+/* Anular trabajo (23/12): mismo formato que la confirmación de cierre; el botón que anula, en el color de aviso. */
+.anular-trabajo { display: flex; flex-direction: column; gap: var(--esp-2); max-width: 26rem; padding: var(--esp-2) 0; }
+.anular-trabajo label { display: flex; flex-direction: column; gap: var(--esp-1); font-size: 0.9rem; }
+.anular-trabajo ul { margin: 0; padding-left: 1.2rem; }
+.anular-trabajo .botones { margin: 0; }
+button.peligro:not(.secundario) { background: var(--color-marca); border-color: var(--color-marca); color: #fff; }
+button.peligro:not(.secundario):hover { background: var(--color-marca-oscuro); border-color: var(--color-marca-oscuro); }
+button.secundario.peligro { color: var(--color-marca); }
 /* Borradores de pedidos (#162, #165): lista de trabajos tocable en el móvil */
 .lista-borradores { list-style: none; padding: 0; margin: 0; display: flex; flex-direction: column; gap: var(--esp-2); }
 .lista-borradores li { background: var(--color-superficie); border: 1px solid var(--color-borde); border-radius: var(--radio-tarjeta);

@@ -117,6 +117,7 @@
 .ma-linea { display: flex; gap: 0.5rem; }
 .ma-linea select { flex: 1; min-height: 44px; padding: 0 0.75rem; font-size: 0.9375rem; }
 .ma-linea .boton { flex: none; margin-left: auto; }
+.ma.ma-sobre-taller { margin-bottom: 1rem; }
 .ma-tarjetas { display: grid; gap: 0.75rem; }
 .ma-tarjeta { display: flex; flex-direction: column; background: var(--color-superficie); border: 1px solid var(--fv-linea); border-radius: var(--fv-radio); padding: 0.5rem 1rem 1rem; box-shadow: var(--fv-sombra); min-width: 0; }
 .ma-tarjeta.con-urgencia { box-shadow: none; border-left: 4px solid var(--fv-ambar); }

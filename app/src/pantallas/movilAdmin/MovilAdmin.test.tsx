@@ -155,6 +155,15 @@ describe('Rutas', () => {
     montar('/ruta?vista=mi-ruta', { tablas: conContacto() })
     expect(await screen.findByRole('heading', { name: /Ruta del 14\/12\/2026/ })).toBeInTheDocument()
   })
+  it('al hacer la ruta, cambiar de día no saca de ella ni cambia de técnico', async () => {
+    montar('/ruta?vista=mi-ruta&tecnico=00000000-0000-4000-8000-0000000000a2', { tablas: conContacto() })
+    const u = usuario()
+    await u.click(await screen.findByRole('button', { name: /Día siguiente/ }))
+    expect(await screen.findByRole('heading', { name: /Ruta del 15\/12\/2026/ })).toBeInTheDocument()
+    expect(screen.getByLabelText('Técnico')).toHaveValue('00000000-0000-4000-8000-0000000000a2')
+    await u.click(screen.getByRole('button', { name: 'Hoy' }))
+    expect(await screen.findByRole('heading', { name: /Ruta del 14\/12\/2026/ })).toBeInTheDocument()
+  })
 })
 
 describe('Trabajos', () => {
@@ -170,6 +179,18 @@ describe('Trabajos', () => {
     for (const b of within(grupo).getAllByRole('button')) expect(b.textContent).not.toMatch(/\s0$/)
     await usuario().click(within(grupo).getByRole('button', { name: /^Todos/ }))
     expect(tarjetas().length).toBeGreaterThan(n)
+  })
+  it('al volver de Taller sigue estando «Actualizar», y vuelve a leer los trabajos', async () => {
+    const f = montar('/trabajos')
+    const u = usuario()
+    await screen.findByRole('list', { name: 'Trabajos abiertos' })
+    await u.click(screen.getByRole('button', { name: 'Taller' }))
+    expect(await screen.findByRole('heading', { name: 'Taller' })).toBeInTheDocument()
+    await u.click(screen.getByRole('button', { name: 'Abiertos' }))
+    await screen.findByRole('list', { name: 'Trabajos abiertos' })
+    const veces = () => f.from.mock.calls.filter(([t]) => t === 'trabajos').length, antes = veces()
+    await u.click(await screen.findByRole('button', { name: 'Actualizar' }))
+    await waitFor(() => expect(veces()).toBeGreaterThan(antes))
   })
   it('sin resultados: lo dice y deja quitar los filtros', async () => {
     montar('/trabajos?buscar=zzzz')

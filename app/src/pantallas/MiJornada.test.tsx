@@ -15,7 +15,7 @@ describe('#541 · Mi jornada', () => {
   it('sin la base instalada: Próximamente', async () => {
     render(<MiJornada cliente={clienteFalso({ sesionInicial: true, errorTabla: { code: 'PGRST205', message: 'Could not find the table' } } as never).cliente} perfil={TECNICO} />)
     expect(await screen.findByText('Próximamente')).toBeInTheDocument()
-    expect(screen.queryByRole('button', { name: /Fichar/ })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /Fichar|Entrar/ })).not.toBeInTheDocument()
   })
 
   it('con la base instalada pero apagada: Próximamente', async () => {
@@ -34,7 +34,7 @@ describe('#541 · Mi jornada', () => {
       rpc: async () => ({ data: 1, error: null, status: 200 }) } as never)
     render(<MiJornada cliente={f.cliente} perfil={TECNICO} />)
     expect(await screen.findByText('Todavía no has fichado la entrada')).toBeInTheDocument()
-    await userEvent.click(screen.getByRole('button', { name: 'Fichar entrada' }))
+    await userEvent.click(screen.getByRole('button', { name: 'Entrar' }))
     await waitFor(() => expect(f.rpc).toHaveBeenCalledWith('fn_fichar', expect.objectContaining({ p_tipo: 'ENTRADA', p_latitud: null, p_longitud: null })))
     expect(await screen.findByText('Fichaje registrado')).toBeInTheDocument()
   })

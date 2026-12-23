@@ -239,14 +239,16 @@ describe('Trabajos abiertos: dónde están los equipos, tipo de SAT y trabajo si
   const F = (trabajo_id: number, situacion: string, cantidad = 1) => ({ trabajo_id, situacion, cantidad, anulado: false })
   const filaDe = (cod: string) => screen.getByText(cod).closest('tr') as HTMLElement
 
-  it('«Se trabaja en el taller» no es dónde están: un trabajo de taller con equipos en el cliente ofrece «Dar entrada al taller»', async () => {
+  it('«Se trabaja en el taller» no es dónde están: un trabajo de taller con equipos en el cliente ofrece dar entrada a los recogidos y programar el resto', async () => {
     montarCon({ trabajo_equipos: [F(81, 'EN_CLIENTE', 2), F(81, 'RECOGIDO', 1)], planes: [{ id: '9001-01-01', modalidad_sat: 'RUTA_TALLER' }] })
     await screen.findByText('3 trabajos abiertos')
     const f81 = filaDe('T-00081')
     expect(f81).toHaveTextContent('Se trabaja en el taller')
     expect(f81).toHaveTextContent('2 en el cliente')
     expect(f81).toHaveTextContent('1 recogido, de camino al taller')
-    expect(within(f81).getByRole('link', { name: 'Dar entrada al taller (3)' })).toHaveAttribute('href', '/trabajos/81/recogida')
+    expect(within(f81).getByRole('link', { name: 'Dar entrada al taller (1)' })).toHaveAttribute('href', '/trabajos/81/recogida')
+    expect(await within(f81).findByRole('link', { name: 'Programar recogida' })).toHaveClass('secundario')
+    expect(f81).toHaveTextContent('Quedan 2 en el cliente')
     expect(f81).toHaveTextContent('Plan 9001-01-01 · SAT Ruta Taller')
   })
 
@@ -268,19 +270,19 @@ describe('Trabajos abiertos: dónde están los equipos, tipo de SAT y trabajo si
   })
 
   // 23/12 (queja del administrador): en vez del aviso «Antes hay que dar entrada…», el botón del paso, junto a «Cerrar trabajo».
-  it('«Dar entrada al taller» va a la izquierda del botón de cerrar atenuado, una sola vez en la fila', async () => {
+  it('«Dar entrada al taller» sale una sola vez en la fila; lo que falta para cerrar se lee, sin botón apagado', async () => {
     const tablas = tablasPaneles()
     tablas.v_trabajos_progreso = tablas.v_trabajos_progreso.map((x) => ({ ...x, se_puede_cerrar: false, motivo_no_cerrable: 'Falta registrar el resultado REALIZADO' }))
-    montarCon({ trabajo_equipos: [F(81, 'EN_CLIENTE', 3)] }, tablas)
+    montarCon({ trabajo_equipos: [F(81, 'RECOGIDO', 3)] }, tablas)
     await screen.findByText('3 trabajos abiertos')
     const f81 = filaDe('T-00081')
     const acciones = f81.querySelector('.acciones-trabajo') as HTMLElement
     const entrada = within(acciones).getByRole('link', { name: 'Dar entrada al taller (3)' })
     expect(entrada).toHaveAttribute('href', '/trabajos/81/recogida')
     expect(within(f81).getAllByRole('link', { name: /Dar entrada/ })).toHaveLength(1)
-    const cerrar = within(acciones).getByRole('button', { name: 'Cerrar trabajo' })
-    expect(cerrar).toBeDisabled()
-    expect(entrada.compareDocumentPosition(cerrar) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    expect(within(f81).queryByRole('button', { name: 'Cerrar trabajo' })).toBeNull()
+    expect(f81).toHaveTextContent('Para cerrar · Falta registrar el resultado')
+    expect(f81).not.toHaveTextContent('REALIZADO')
     expect(f81).not.toHaveTextContent('Antes hay que dar entrada')
     expect(within(filaDe('T-00083')).queryByRole('link', { name: /Dar entrada/ })).toBeNull()
   })

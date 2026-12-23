@@ -19,7 +19,8 @@ import { urgenciaVigente, useUrgenciaDe } from '../lib/urgencia'
 import { TerminarTrabajo } from '../componentes/TerminarTrabajo'
 import { leerFilasParaTerminar, seTerminaAqui, type FilaParaTerminar } from '../lib/terminarTrabajo'
 import { estadoCierre } from '../lib/cerrarTrabajo'
-import { faltaResultado } from '../lib/pasoTrabajo'
+import { siguientePaso, textoFalta } from '../lib/pasoTrabajo'
+import { faltaRecoger, useRecogidas } from '../lib/recogidaPrevista'
 import { codigoTrabajo } from '../lib/trabajoCodigo'
 import { porDarEntrada, TEXTO_DONDE_SE_HACE } from '../lib/trabajoEquipos'
 import { PasoTrabajo } from '../componentes/PasoTrabajo'
@@ -66,6 +67,10 @@ export function FichaTrabajo({ cliente }: { cliente: SupabaseClient }) {
     leerFilasParaTerminar(cliente, id).then((x) => { if (vivo) setFilas(x) })
     return () => { vivo = false }
   }, [cliente, id, vez])
+  // 23/12 (18:29): con equipos aún en el cliente, si hay una recogida prevista en alguna salida.
+  const leida = carga.tipo === 'ok' ? carga.ficha : null
+  const recogidas = useRecogidas(cliente, sesion.tipo === 'dentro' && esOficina(sesion.perfil.rol) && leida
+    && faltaRecoger({ ...leida.trabajo, equipos: leida.equipos, se_puede_cerrar: leida.progreso?.se_puede_cerrar }) ? [leida.trabajo] : [], vez)
   // El botón «Terminar …» de la lista lleva a /trabajos/:id#terminar: al cargar, se baja hasta el formulario.
   const { hash } = useLocation()
   const cargada = carga.tipo === 'ok'
@@ -91,7 +96,13 @@ export function FichaTrabajo({ cliente }: { cliente: SupabaseClient }) {
   const porEntrar = abierto && acciones.includes('recogida') && equipos ? porDarEntrada(equipos, t.donde_se_hace) : 0
   // 23/12: siguiente paso y «Cerrar trabajo», como en la lista (oficina y administración, con el dato de la base).
   const progreso = carga.ficha.progreso
-  const conPaso = abierto && !!progreso && progreso.se_puede_cerrar != null && sesion.tipo === 'dentro' && esOficina(sesion.perfil.rol)
+  const datosPaso = { id: t.id, tipo: t.tipo, estado: t.estado, donde_se_hace: t.donde_se_hace, equipos, plan_id: t.plan_id, abierto_en: t.abierto_en,
+    se_puede_cerrar: progreso?.se_puede_cerrar, motivo_no_cerrable: progreso?.motivo_no_cerrable,
+    alcance_vigente: progreso?.alcance_vigente ?? null, pendientes: progreso?.pendientes ?? null, completo: progreso?.completo,
+    fecha_ultimo_terminado: progreso?.fecha_ultimo_terminado }
+  // Sin el dato del cierre solo se enseña el paso de los equipos que aún no están en el taller.
+  const fuera = ['entrada', 'en_cliente'].includes(siguientePaso(datosPaso, rol)?.tipo ?? '')
+  const conPaso = abierto && (progreso?.se_puede_cerrar != null || fuera) && sesion.tipo === 'dentro' && esOficina(sesion.perfil.rol)
   const cierre = progreso ? estadoCierre({ estado: t.estado, ...progreso }) : null
   const situacion = situacionEquipos(equipos, filas ?? null, t)
   // En una desinstalación el resumen solo no basta (un equipo de baja sigue saliendo «en el taller»): se espera a la lectura.
@@ -99,18 +110,13 @@ export function FichaTrabajo({ cliente }: { cliente: SupabaseClient }) {
   const motivo = motivoAnulacion(eventos)
   const recargar = () => setVez((n) => n + 1)
   // Lo que toca hacer: arriba del todo, junto al nombre del trabajo.
-  const ahora = conPaso && sesion.tipo === 'dentro' && progreso ? (
+  const ahora = conPaso && sesion.tipo === 'dentro' ? (
     <TarjetaFicha titulo="Qué toca ahora" clase="fv-ahora">
       <div className="fv-ahora-acciones" role="group" aria-label="Siguiente paso">
-        <PasoTrabajo cliente={cliente} usuarioId={sesion.perfil.id} rol={rol}
-          trabajo={{ id: t.id, tipo: t.tipo, estado: t.estado, donde_se_hace: t.donde_se_hace, equipos,
-            se_puede_cerrar: progreso.se_puede_cerrar, motivo_no_cerrable: progreso.motivo_no_cerrable,
-            alcance_vigente: progreso.alcance_vigente, pendientes: progreso.pendientes, completo: progreso.completo,
-            fecha_ultimo_terminado: progreso.fecha_ultimo_terminado }}
-          alHacer={recargar} />
+        <PasoTrabajo cliente={cliente} usuarioId={sesion.perfil.id} rol={rol} trabajo={datosPaso} recogidas={recogidas} alHacer={recargar} />
         {cierre?.tipo === 'si' && (
           <CerrarTrabajo cliente={cliente} usuarioId={sesion.perfil.id}
-            trabajo={{ trabajo_id: t.id, estado: t.estado, se_puede_cerrar: progreso.se_puede_cerrar, motivo_no_cerrable: progreso.motivo_no_cerrable }}
+            trabajo={{ trabajo_id: t.id, estado: t.estado, se_puede_cerrar: progreso?.se_puede_cerrar, motivo_no_cerrable: progreso?.motivo_no_cerrable }}
             alCerrar={recargar} />
         )}
       </div>
@@ -173,7 +179,7 @@ export function FichaTrabajo({ cliente }: { cliente: SupabaseClient }) {
               )}
             </TarjetaFicha>
             {anularDisponible && sesion.tipo === 'dentro' && (
-              <div className="fv-anular">
+              <div className="zona-anular">
                 <AnularTrabajo cliente={cliente} usuarioId={sesion.perfil.id} trabajoId={t.id} disponible={anularDisponible}
                   alAnular={recargar} />
               </div>
@@ -210,9 +216,6 @@ function DatosTrabajo({ t, situacion: s, leyendo }: { t: Ficha['trabajo']; situa
     </>
   )
 }
-
-/** El motivo de la base, sin la palabra interna del final («… el resultado REALIZADO»). */
-const textoFalta = (motivo: string) => (faltaResultado(motivo) ? motivo.replace(/\s+REALIZADO\b/, '') : motivo)
 
 /** 23/12: el motivo con el que se anuló (evento trabajo_anular más reciente), si se puede leer. */
 function motivoAnulacion(eventos: Ficha['eventos']): string | null {

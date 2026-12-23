@@ -1,10 +1,12 @@
 // Botón del siguiente paso de un trabajo, a la izquierda de «Cerrar trabajo» (queja del administrador del 23/12). [C-PC]
 // Qué paso toca lo decide lib/pasoTrabajo con lo que da la base. Dar entrada, entregar y terminar llevan a su pantalla de siempre;
+// Con los equipos aún en el cliente, el botón sale de lib/recogidaPrevista (programar la recogida, ver su salida o «Han llegado»).
 // «Registrar resultado» se hace aquí mismo, en un formulario pequeño con la misma función que Entrega (fn_trabajo_registrar_resultado).
 import { useId, useRef, useState, type FormEvent } from 'react'
 import { Link } from 'react-router-dom'
 import type { SupabaseClient } from '@supabase/supabase-js'
 import { siguientePaso, type DatosPaso } from '../lib/pasoTrabajo'
+import { opcionesEnCliente, type LecturaRecogidas, type TrabajoRecogida } from '../lib/recogidaPrevista'
 import { argsResultado, registrarResultado, validarResultado, type DatosResultado } from '../lib/registrarResultado'
 import { ClaveGuardado, esRechazoDefinitivo, textoError } from '../lib/escritura'
 import { hoyEnEspana } from '../lib/fechas'
@@ -19,9 +21,11 @@ export type DatosResultadoTrabajo = {
   fecha_ultimo_terminado?: string | null
 }
 
-export function PasoTrabajo({ cliente, usuarioId, rol, trabajo, alHacer }: {
+export function PasoTrabajo({ cliente, usuarioId, rol, trabajo, recogidas, alHacer }: {
   cliente: SupabaseClient; usuarioId: string; rol: string
-  trabajo: DatosPaso & DatosResultadoTrabajo
+  trabajo: DatosPaso & DatosResultadoTrabajo & TrabajoRecogida
+  /** Paradas de recogida ya leídas por la pantalla (useRecogidas): una lectura para todos sus trabajos. */
+  recogidas: LecturaRecogidas
   alHacer: () => void
 }) {
   const paso = siguientePaso(trabajo, rol)
@@ -30,7 +34,34 @@ export function PasoTrabajo({ cliente, usuarioId, rol, trabajo, alHacer }: {
     if (!paso.puede) return <span className="suave pequeno paso-trabajo-nota">Falta el resultado: lo registra el técnico o administración.</span>
     return <RegistrarResultado cliente={cliente} usuarioId={usuarioId} trabajo={trabajo} alRegistrar={alHacer} />
   }
-  return <Link className="boton paso-trabajo" to={paso.a}>{paso.texto}</Link>
+  if (paso.tipo === 'en_cliente') {
+    const o = opcionesEnCliente(trabajo, rol, recogidas)
+    return (
+      <>
+        {o.principal && <Link className="boton paso-trabajo" to={o.principal.a}>{o.principal.texto}</Link>}
+        {o.secundaria && <Link className="boton secundario paso-secundario" to={o.secundaria.a}>{o.secundaria.texto}</Link>}
+        <NotasPaso notas={o.notas} />
+      </>
+    )
+  }
+  const principal = <Link className="boton paso-trabajo" to={paso.a}>{paso.texto}</Link>
+  if (paso.tipo !== 'entrada' || paso.enCliente === 0) return principal
+  // Unos de camino y otros aún en el cliente: manda dar entrada a los recogidos; ir a por el resto, de segunda opción.
+  const resto = opcionesEnCliente(trabajo, rol, recogidas)
+  const ir = resto.principal && resto.secundaria ? resto.principal : null       // si solo queda «Han llegado», es la misma pantalla
+  const quedan = paso.enCliente === 1 ? 'Queda 1 en el cliente' : `Quedan ${paso.enCliente} en el cliente`
+  return (
+    <>
+      {principal}
+      {ir && <Link className="boton secundario paso-secundario" to={ir.a}>{ir.texto}</Link>}
+      <NotasPaso notas={[{ texto: `${quedan}: si también han llegado, dales entrada en la misma pantalla.`, aviso: false }, ...resto.notas]} />
+    </>
+  )
+}
+
+function NotasPaso({ notas }: { notas: { texto: string; aviso: boolean }[] }) {
+  if (notas.length === 0) return null
+  return <div className="paso-notas">{notas.map((n) => <p key={n.texto} className={n.aviso ? 'paso-nota ambar' : 'paso-nota'}>{n.texto}</p>)}</div>
 }
 
 function RegistrarResultado({ cliente, usuarioId, trabajo, alRegistrar }: {

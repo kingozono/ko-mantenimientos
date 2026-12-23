@@ -85,6 +85,9 @@ describe('#541 · Registro de jornada (administración)', () => {
     expect(a).toHaveTextContent(/Fichaje original: Entrada del .*18\/12 08:02/)
     expect(b).toHaveTextContent(/Fichaje original: Salida del .*18\/12 16:31/)
     expect(within(a).getByRole('button', { name: 'Aprobar' })).toBeEnabled()
+    // 23/12: aprobar una anulación es anular: relleno rojo. «Rechazar» no.
+    expect(within(a).getByRole('button', { name: 'Aprobar' })).toHaveClass('peligro')
+    expect(within(a).getByRole('button', { name: 'Rechazar' })).not.toHaveClass('peligro')
   })
 
   it('P1-2 del dictamen: si no se encuentra el fichaje original, no se puede aprobar (sí rechazar)', async () => {

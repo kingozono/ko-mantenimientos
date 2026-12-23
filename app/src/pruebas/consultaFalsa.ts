@@ -17,6 +17,28 @@ function valor(f: Fila, col: string): unknown {
   return f[col]
 }
 
+/** Trocea por las comas que no van entre paréntesis y convierte cada condición en una función. */
+function condiciones(texto: string): ((f: Fila) => boolean)[] {
+  const trozos: string[] = []
+  let nivel = 0, actual = ''
+  for (const ch of texto) {
+    if (ch === ',' && nivel === 0) { trozos.push(actual); actual = ''; continue }
+    if (ch === '(') nivel++
+    if (ch === ')') nivel--
+    actual += ch
+  }
+  trozos.push(actual)
+  return trozos.map((t) => {
+    if (t.startsWith('and(')) { const todas = condiciones(t.slice(4, -1)); return (f: Fila) => todas.every((c) => c(f)) }
+    const m = t.match(/^(\w+)\.(in|is|eq)\.(.*)$/)
+    if (!m) throw new Error(`or: condición no admitida en las pruebas: ${t}`)
+    const [, col, op, v] = m
+    if (op === 'is') return (f: Fila) => (valor(f, col) ?? null) === null
+    const lista = new Set(op === 'in' ? v.slice(1, -1).split(',').map((x) => x.replace(/"/g, '')) : [v])
+    return (f: Fila) => valor(f, col) != null && lista.has(String(valor(f, col)))
+  })
+}
+
 /** `maxFilas`: como el límite de filas de PostgREST (1.000 en Supabase): una respuesta no trae más, aunque haya. */
 export function consultaFalsa(filas: Fila[], error: string | { message: string; code: string } | null = null, estadoError = 400, maxFilas = Infinity) {
   // Como en supabase-js, nada se ejecuta hasta el `await`: filtros, altas y cambios se aplican entonces,
@@ -35,6 +57,8 @@ export function consultaFalsa(filas: Fila[], error: string | { message: string; 
     neq: (c: string, v: unknown) => filtro((f) => valor(f, c) !== v),
     in: (c: string, vs: unknown[]) => { const s = new Set(vs.map(String)); return filtro((f) => s.has(String(valor(f, c)))) },
     overlaps: (c: string, vs: unknown[]) => { const q2 = new Set(vs.map(String)); return filtro((f) => Array.isArray(f[c]) && (f[c] as unknown[]).some((x) => q2.has(String(x)))) },
+    // Filtro `or` de PostgREST, solo con lo que usa la app: `col.in.(a,b)`, `col.is.null`, `col.eq.x` y `and(…)`.
+    or: (texto: string) => { const f = condiciones(texto); return filtro((x) => f.some((c) => c(x))) },
     gte: (c: string, v: unknown) => filtro((f) => String(valor(f, c)) >= String(v)),
     lte: (c: string, v: unknown) => filtro((f) => String(valor(f, c)) <= String(v)),
     is: (c: string, v: unknown) => filtro((f) => (valor(f, c) ?? null) === v),

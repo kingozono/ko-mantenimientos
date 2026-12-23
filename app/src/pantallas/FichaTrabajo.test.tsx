@@ -69,7 +69,8 @@ describe('Ficha del trabajo', () => {
     expect(screen.getByText(/Cliente ficticio 9001/)).toBeInTheDocument()
     const datos = screen.getByText('Técnico').closest('dl') as HTMLElement
     expect(within(datos).getByText('Técnico ficticio')).toBeInTheDocument()
-    expect(within(datos).getByText('Centro ficticio 01')).toBeInTheDocument()
+    expect(within(datos).getByText('Se trabaja en el taller')).toBeInTheDocument()
+    expect(screen.getByText('Centro ficticio 01')).toBeInTheDocument()   // una sola vez, junto al cliente
     expect(within(datos).getByRole('link', { name: '9001-01-01' })).toHaveAttribute('href', '/planes/9001-01-01')
     expect(screen.getByText('Mantenimiento')).toBeInTheDocument()
     expect(screen.getByText('Abierto', { selector: 'span' })).toBeInTheDocument()
@@ -89,7 +90,7 @@ describe('Ficha del trabajo', () => {
     expect(screen.getByText('2 terminados, por entregar')).toBeInTheDocument()
     expect(screen.getByText('1 en el taller')).toBeInTheDocument()
     expect(screen.queryByText(/en el cliente/)).toBeNull()
-    const crono = screen.getByRole('heading', { name: 'Cronología' }).nextElementSibling as HTMLElement
+    const crono = screen.getByRole('region', { name: 'Cronología' })
     const lineas = within(crono).getAllByRole('listitem').map((li) => li.textContent)
     expect(lineas).toHaveLength(2)
     expect(lineas[0]).toMatch(/Equipo terminado/)   // la más reciente, arriba
@@ -102,7 +103,7 @@ describe('Ficha del trabajo', () => {
     await screen.findByRole('heading', { level: 1, name: 'T-00012' })
     expect(screen.getByText('2 equipos mantenidos en el cliente')).toBeInTheDocument()
     expect(screen.getByText('1 equipo a medias (trabajo en el centro del cliente)')).toBeInTheDocument()
-    const lista = screen.getByRole('heading', { name: 'Equipos' }).nextElementSibling as HTMLElement
+    const lista = screen.getByRole('region', { name: 'Equipos' })
     expect(lista).not.toHaveTextContent(/por entregar|taller/)
   })
 
@@ -122,7 +123,7 @@ describe('Ficha del trabajo', () => {
     expect(screen.getByText('2 entregados')).toBeInTheDocument()
     expect(screen.getByText(/Trabajo cerrado: solo consulta/)).toBeInTheDocument()
     expect(screen.queryByRole('link', { name: 'Recogida e identificación' })).toBeNull()
-    expect(screen.getByText(/Trabajo cerrado/, { selector: 'li' })).toBeInTheDocument()
+    expect(within(screen.getByRole('region', { name: 'Cronología' })).getByText('Trabajo cerrado')).toBeInTheDocument()
   })
 
   const enlaces = () => ['Recogida e identificación', 'Entrega', 'Centro'].filter((n) => screen.queryByRole('link', { name: n }))
@@ -228,7 +229,9 @@ describe('Ficha del trabajo', () => {
     render(<MemoryRouter initialEntries={['/trabajos/11']}><App config={configOk} cliente={f.cliente} almacen={new AlmacenMemoria()} /></MemoryRouter>)
     await screen.findByRole('heading', { level: 1, name: 'T-00011' })
     expect(escrituras).toEqual([])
-    expect(f.rpc).not.toHaveBeenCalled()
+    // 23/12: la única llamada es la sonda de «Anular trabajo» (administración): con la clave vacía, la función rechaza
+    // antes de leer ni tocar nada.
+    for (const [fn, args] of f.rpc.mock.calls) expect([fn, args]).toEqual(['fn_trabajo_anular', { p_clave: null, p_trabajo_id: 0, p_motivo: '' }])
     expect(f.functions.invoke).not.toHaveBeenCalled()
     expect(JSON.stringify(t)).toBe(antes)
     await expect(cargarFichaTrabajo(f.cliente, 11)).resolves.toMatchObject({ trabajo: { id: 11 } })
@@ -266,7 +269,7 @@ describe('Ficha del trabajo · equipos que llegan sin recogida', () => {
     expect(enlace).toHaveClass('boton')
     expect(enlace).not.toHaveClass('secundario')
     // Arriba: antes de los datos del trabajo y de la lista de equipos (se ve sin bajar en el móvil).
-    const datos = screen.getByText('Dónde se hace').closest('dl') as HTMLElement
+    const datos = screen.getByText('Tiempo abierto').closest('dl') as HTMLElement
     expect(enlace.compareDocumentPosition(datos) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
     // «Acciones» sigue con la pantalla del trabajo, ya con su nombre completo, en segundo plano.
     expect(screen.getByRole('link', { name: 'Recogida e identificación' })).toHaveClass('secundario')
@@ -308,5 +311,44 @@ describe('Ficha del trabajo · equipos que llegan sin recogida', () => {
     montarLlegada('/trabajos/21', 'administracion', cerrado)
     await screen.findByRole('heading', { level: 1, name: 'T-00021' })
     expect(screen.queryByRole('link', { name: /Han llegado/ })).toBeNull()
+  })
+})
+
+// 23/12 · Diseño nuevo: los equipos uno a uno, los dados de baja y la cronología sin nombres técnicos.
+describe('Ficha del trabajo · diseño nuevo', () => {
+  const equipo = (id: number, activo: boolean) => ({ id, modelo: `Modelo ficticio ${id}`, numero_serie: `F-${id}`, activo, baja_motivo: activo ? null : 'DESGUACE' })
+  function tablasDes(estado: 'ABIERTO' | 'CERRADO', activos: [boolean, boolean]) {
+    const t = tablas() as unknown as Record<string, Record<string, unknown>[]>
+    t.trabajos.push({ id: 30, plan_id: '9001-04-01', tipo: 'DES', estado, donde_se_hace: 'TALLER', tecnico_id: null,
+      abierto_en: '2026-12-16T09:00:00Z', cerrado_en: estado === 'CERRADO' ? '2026-12-23T09:00:00Z' : null, notas: null, planes: planes('9001-04-01') })
+    activos.forEach((a, i) => t.trabajo_equipos.push({ id: 40 + i, trabajo_id: 30, equipo_id: 70 + i, cantidad: 1, situacion: 'EN_TALLER', anulado: false, equipos: equipo(70 + i, a) }))
+    t.eventos.push({ id: 201, tipo: 'trabajo_terminar', tabla: 'trabajos', registro_id: '30', datos: { trabajo_id: 30 }, origen: 'OFICINA', ocurrido_en: '2026-12-23T16:03:00Z', registrado_en: '2026-12-23T16:03:00Z' },
+      { id: 202, tipo: 'algo_que_no_existe', tabla: 'trabajos', registro_id: '30', datos: { trabajo_id: 30 }, origen: 'MOVIL', ocurrido_en: '2026-12-21T16:03:00Z', registrado_en: '2026-12-21T16:03:00Z' })
+    return t as Record<string, unknown[]>
+  }
+
+  it('desinstalación cerrada con sus 2 equipos de baja: «2 dados de baja», no «2 en el taller»; cada equipo enlaza a su ficha', async () => {
+    montar('/trabajos/30', 'oficina', tablasDes('CERRADO', [false, false]))
+    expect(await screen.findByText('2 dados de baja')).toBeInTheDocument()
+    expect(screen.queryByText('2 en el taller')).toBeNull()
+    const lista = screen.getByRole('region', { name: 'Equipos' })
+    expect(within(lista).getByRole('link', { name: 'Modelo ficticio 70' })).toHaveAttribute('href', '/equipos/70')
+    expect(within(lista).getByText('Nº de serie F-70')).toBeInTheDocument()
+    expect(within(lista).getAllByText('Dado de baja')).toHaveLength(2)
+  })
+
+  it('desinstalación abierta con uno de baja y otro en el taller: se cuentan aparte', async () => {
+    montar('/trabajos/30', 'oficina', tablasDes('ABIERTO', [false, true]))
+    expect(await screen.findByText('1 dado de baja')).toBeInTheDocument()
+    expect(screen.getByText('1 en el taller')).toBeInTheDocument()
+  })
+
+  it('la cronología va por días y nunca enseña un nombre técnico', async () => {
+    montar('/trabajos/30', 'oficina', tablasDes('CERRADO', [false, false]))
+    const crono = await screen.findByRole('region', { name: 'Cronología' })
+    expect(within(crono).getByRole('heading', { name: 'Miércoles, 23 de diciembre de 2026' })).toBeInTheDocument()
+    expect(within(crono).getByText('Trabajo terminado')).toBeInTheDocument()
+    expect(within(crono).getByText('Otra anotación del trabajo')).toBeInTheDocument()
+    expect(crono.textContent).not.toMatch(/[a-z]_[a-z]/)
   })
 })

@@ -24,6 +24,14 @@ const TRAZOS_MENU = {
   enviado: ['M4 14.9A7 7 0 1 1 15.7 8h1.8a4.5 4.5 0 0 1 2.5 8.2', 'M12 12v9', 'M16 16l-4-4-4 4'],
   // «Más» (barra del técnico en el móvil, maqueta MovilMas del 20/12): tres puntos.
   mas: ['M3.5 12a1.5 1.5 0 1 0 3 0a1.5 1.5 0 1 0-3 0', 'M10.5 12a1.5 1.5 0 1 0 3 0a1.5 1.5 0 1 0-3 0', 'M17.5 12a1.5 1.5 0 1 0 3 0a1.5 1.5 0 1 0-3 0'],
+  // 23/12 (administración, menú lateral contraíble del PC): las 3 rayas, la flecha de los apartados y un icono por apartado.
+  hamburguesa: ['M4 6h16', 'M4 12h16', 'M4 18h16'],
+  flecha: ['M6 9l6 6 6-6'],
+  planificar: ['M9 3h6v3H9z', 'M9 4.5H7a2 2 0 0 0-2 2V19a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V6.5a2 2 0 0 0-2-2h-2', 'M9 13l2 2 4-4'],
+  seguir: ['M22 12h-4l-3 9L9 3l-3 9H2'],
+  facturar: ['M17.5 6.5a7 7 0 1 0 0 11', 'M4 10h9', 'M4 14h9'],
+  configurar: ['M12.2 2h-.4a2 2 0 0 0-2 2v.2a2 2 0 0 1-1 1.7l-.4.3a2 2 0 0 1-2 0l-.2-.1a2 2 0 0 0-2.7.7l-.2.4a2 2 0 0 0 .7 2.7l.2.1a2 2 0 0 1 1 1.7v.5a2 2 0 0 1-1 1.7l-.2.1a2 2 0 0 0-.7 2.7l.2.4a2 2 0 0 0 2.7.7l.2-.1a2 2 0 0 1 2 0l.4.3a2 2 0 0 1 1 1.7v.2a2 2 0 0 0 2 2h.4a2 2 0 0 0 2-2v-.2a2 2 0 0 1 1-1.7l.4-.3a2 2 0 0 1 2 0l.2.1a2 2 0 0 0 2.7-.7l.2-.4a2 2 0 0 0-.7-2.7l-.2-.1a2 2 0 0 1-1-1.7v-.5a2 2 0 0 1 1-1.7l.2-.1a2 2 0 0 0 .7-2.7l-.2-.4a2 2 0 0 0-2.7-.7l-.2.1a2 2 0 0 1-2 0l-.4-.3a2 2 0 0 1-1-1.7V4a2 2 0 0 0-2-2z',
+    'M9 12a3 3 0 1 0 6 0a3 3 0 1 0-6 0'],
 } as const
 
 export type NombreIconoMenu = keyof typeof TRAZOS_MENU

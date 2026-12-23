@@ -85,6 +85,10 @@ export type GrupoTrabajo = {
   trabajo: string | null
   /** Planes del trabajo, «Sin plan de mantenimiento» o, si el trabajo no se ve, null. */
   plan: string | null
+  /** Los ID de plan que se pueden desplegar (resumen del plan). Vacío si no hay plan a la vista. */
+  planes: string[]
+  /** Cliente de los equipos (o null): va debajo del centro en la cabecera. */
+  cliente: string | null
   unidades: number
   filas: FilaEquipo[]
 }
@@ -115,10 +119,39 @@ export function agruparPorTrabajo(filas: FilaEquipo[], catalogo?: CatalogoNombre
       centros: unicos(fs.map((x) => x.centro)),
       trabajo: visible ? `${codigoTrabajo(Number(f.trabajo_id))} · ${nombreTipo(f.trabajo_tipo, catalogo)}` : null,
       plan: visible ? (planes.length ? planes.join(' · ') : TEXTO_SIN_PLAN) : f.trabajo_visible ? (planes.join(' · ') || null) : null,
+      planes: visible || f.trabajo_visible ? planes : [],
+      cliente: clientes[0] ?? null,
       unidades: fs.reduce((n, x) => n + x.cantidad, 0),
       filas: fs,
     }
   })
+}
+
+/** Cabecera del grupo (petición del 23/12): primero el centro y debajo el cliente. Con varios centros, los dos nombres o «N centros».
+ *  Sin centro (trabajo interno o fila sin centro), delante lo que había (cliente o «Trabajo interno») y nada debajo. */
+export function cabeceraGrupo(g: GrupoTrabajo): { principal: string; secundario: string | null } {
+  if (g.centros.length === 0) return { principal: g.titulo, secundario: null }
+  const principal = g.centros.length > 2 ? `${g.centros.length} centros` : g.centros.join(' · ')
+  return { principal, secundario: g.cliente ?? (g.titulo !== principal ? g.titulo : null) }
+}
+
+/** Un modelo dentro de un grupo: el modelo una vez y debajo sus equipos (una fila por número de serie) y, si los hay, el bloque
+ *  «Sin identificar». `modelo` null = filas sin modelo (bloques sin identificar sin modelo): van al final. */
+export type GrupoModelo = { clave: string; modelo: string | null; unidades: number; identificados: FilaEquipo[]; sinIdentificar: FilaEquipo[] }
+
+/** Agrupa por modelo sin cambiar el orden (el modelo sale donde sale su primer equipo); lo que no tiene modelo, al final. */
+export function agruparPorModelo(filas: FilaEquipo[]): GrupoModelo[] {
+  const m = new Map<string, GrupoModelo>()
+  for (const f of filas) {
+    const modelo = f.modelo?.trim() || null
+    const clave = modelo ? `m:${normalizar(modelo)}` : 'sin-modelo'
+    const g = m.get(clave) ?? { clave, modelo, unidades: 0, identificados: [], sinIdentificar: [] }
+    g.unidades += f.cantidad
+    if (f.equipo_id != null) g.identificados.push(f); else g.sinIdentificar.push(f)
+    m.set(clave, g)
+  }
+  const lista = [...m.values()]
+  return [...lista.filter((g) => g.modelo), ...lista.filter((g) => !g.modelo)]
 }
 
 /** La acción de un equipo: UNA, a la pantalla que ya existe para ese momento (no se rehace nada aquí). */

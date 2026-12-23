@@ -10,8 +10,9 @@ import { consultaFalsa } from '../pruebas/consultaFalsa'
 import { tablasPaneles } from '../pruebas/panelesFicticios'
 import type { FilaEquipo } from '../lib/paneles'
 import {
-  accionEquipo, agruparPorTrabajo, coincideBusqueda, contarCifras, filtrarMovil, trabajoBuscado,
+  accionEquipo, agruparPorModelo, agruparPorTrabajo, cabeceraGrupo, coincideBusqueda, contarCifras, filtrarMovil, trabajoBuscado,
 } from '../lib/equiposMovil'
+import { fechaCorta, textoPeriodicidad, textoVencimiento } from '../lib/resumenPlanMovil'
 
 const configOk = { ok: true as const, url: 'https://ejemplo.supabase.co', clave: 'sb_publishable_ficticia' }
 const filas = (extra: Record<string, unknown>[] = []) => [...tablasPaneles().v_equipos_situacion, ...extra] as unknown as FilaEquipo[]
@@ -94,7 +95,7 @@ describe('Equipos móvil · reglas (sin base de datos)', () => {
 })
 
 describe('Equipos móvil · pantalla', () => {
-  it('buscador, cuatro cifras que no se suman y lista por trabajo con el cliente delante', async () => {
+  it('buscador, cuatro cifras que no se suman y lista por trabajo con el centro delante', async () => {
     montar()
     expect(await screen.findByRole('heading', { level: 1, name: 'Equipos' })).toBeInTheDocument()
     expect(buscador()).toHaveAttribute('placeholder', expect.stringContaining('KO'))
@@ -105,9 +106,10 @@ describe('Equipos móvil · pantalla', () => {
     expect(cifra(/Sin identificar/)).toHaveTextContent('2')
     expect(screen.getByText(/no se suman/)).toBeInTheDocument()
     const t81 = screen.getByRole('region', { name: 'Cliente ficticio 9001 · T-00081 · Mantenimiento' })
-    expect(within(t81).getByRole('heading', { level: 2, name: 'Cliente ficticio 9001' })).toBeInTheDocument()
-    expect(within(t81).getByText('9001-01-01')).toBeInTheDocument()
-    expect(within(t81).getByText('2 equipos sin identificar')).toBeInTheDocument()
+    expect(within(t81).getByRole('heading', { level: 2, name: 'Centro ficticio 01' })).toBeInTheDocument()
+    expect(within(t81).getByText('Cliente ficticio 9001')).toBeInTheDocument()
+    expect(within(t81).getByRole('button', { name: /Plan 9001-01-01/ })).toBeInTheDocument()
+    expect(within(t81).getByText('Sin identificar (2)')).toBeInTheDocument()
     expect(screen.getByRole('button', { name: /Buscar e historial/ })).toBeInTheDocument()
     // Hoy el técnico no tiene un alta de equipo suelta (solo dentro de la recogida de un trabajo): no se pone el botón.
     expect(screen.queryByRole('link', { name: /Registrar equipo/ })).toBeNull()
@@ -172,5 +174,152 @@ describe('Equipos móvil · pantalla', () => {
     render(<MemoryRouter initialEntries={['/equipos']}><App config={configOk} cliente={f.cliente} almacen={new AlmacenMemoria()} /></MemoryRouter>)
     expect(await screen.findByText('Generador ficticio B · nº FIC-903')).toBeInTheDocument()
     expect(screen.queryByRole('searchbox', { name: 'Buscar equipos' })).toBeNull()
+  })
+})
+
+// Petición de administración del 23/12/2026 (14:46): centro primero, plan y nº de equipos en una línea, agrupado por modelo,
+// nº de serie y dónde está en la misma línea, y el plan desplegable con su resumen. Datos ficticios 9001.
+const conPlanes = (extra: Record<string, unknown[]> = {}) => ({
+  ...tablasPaneles(),
+  planes: [{ id: '9001-01-01', modalidad_sat: 'RUTA_TALLER', periodicidad_meses: 12, nivel_detalle: 'IDENTIFICADOS', cantidad_prevista: null,
+    centros: { id: 1, nombre: 'Centro ficticio 01', direccion: 'Calle Ficticia 1', codigo_postal: '00001', poblacion: 'Municipio ficticio',
+      provincia: 'Provincia ficticia', telefono: '000000001', telefono_movil: null, contacto: 'Persona ficticia' } }],
+  correcciones_centro: [{ centro_id: 1, campo: 'telefono', valor: '000000009', estado: 'VIGENTE' }],
+  v_vencimientos: [{ plan_id: '9001-01-01', estado: 'PRÓXIMO', prioridad: 'P2', vencimiento: '2026-12-20', dias: 19,
+    ultimo_servicio_vigente: '2025-12-20', periodicidad_aplicada: 12 }],
+  plan_equipos: [901, 902, 903].map((equipo_id) => ({ plan_id: '9001-01-01', equipo_id, baja_en: null })),
+  ...extra,
+}) as Record<string, unknown[]>
+
+describe('Equipos móvil · centro primero, por modelo y resumen del plan', () => {
+  it('cabecera: el centro delante y el cliente debajo; varios centros o ninguno', () => {
+    const g = agruparPorTrabajo(filtrarMovil(filas(), null, ''))
+    const t81 = g.find((x) => x.trabajoId === 81)!
+    expect(cabeceraGrupo(t81)).toEqual({ principal: 'Centro ficticio 01', secundario: 'Cliente ficticio 9001' })
+    expect(t81.planes).toEqual(['9001-01-01'])
+    const interno = agruparPorTrabajo([{ ...filas()[0], equipo_id: 970, trabajo_id: 97, trabajo_tipo: 'INT', plan_id: null, cliente: null, centro: null }])[0]
+    expect(cabeceraGrupo(interno)).toEqual({ principal: 'Trabajo interno', secundario: null })
+    expect(interno.planes).toEqual([])
+    // Trabajo no visible: no se ofrece el plan.
+    const oculto = agruparPorTrabajo(filas().filter((f) => f.equipo_id === 905))[0]
+    expect(oculto.planes).toEqual([])
+  })
+
+  it('agrupa por modelo sin cambiar el orden; lo sin identificar va en su modelo o al final', () => {
+    const extra = [
+      { ...base, equipo_id: 911, numero_serie: 'FIC-911', modelo: 'Generador ficticio B' },
+      { ...base, equipo_id: null, fila_id: 78, cantidad: 3, numero_serie: null, modelo: 'Generador ficticio A' },
+    ]
+    const m = agruparPorModelo(filtrarMovil(filas(extra), null, '').filter((f) => f.trabajo_id === 81))
+    expect(m.map((x) => [x.modelo, x.unidades, x.identificados.map((f) => f.equipo_id), x.sinIdentificar.map((f) => f.cantidad)])).toEqual([
+      ['Generador ficticio A', 5, [901, 902], [3]],
+      ['Generador ficticio B', 1, [911], []],
+      [null, 2, [], [2]],
+    ])
+  })
+
+  it('pantalla: el modelo una vez con sus unidades y una fila por nº de serie con dónde está en la misma línea', async () => {
+    const { container } = montar()
+    await screen.findByText('Nº FIC-903')
+    const t81 = screen.getByRole('region', { name: 'Cliente ficticio 9001 · T-00081 · Mantenimiento' })
+    // Plan a la izquierda y «N equipos» a la derecha, en la misma fila.
+    const fila = t81.querySelector('.mv-grupo-plan-fila')!
+    expect(fila.children[0]).toHaveClass('mv-grupo-planes')
+    expect(fila.children[0]).toHaveTextContent('9001-01-01')
+    expect(fila.children[1]).toHaveClass('mv-grupo-unidades')
+    expect(fila.children[1]).toHaveTextContent('4 equipos')
+    // El centro en negrita (h2) va antes que el cliente.
+    const cab = t81.querySelector('.mv-grupo-cabeza')!
+    expect(cab.children[0]).toHaveClass('mv-grupo-centro')
+    expect(cab.children[1]).toHaveClass('mv-grupo-cliente')
+    // Modelo una vez (con «2 uds.») y debajo sus números de serie.
+    const modelos = within(t81).getAllByRole('heading', { level: 3 })
+    expect(modelos.map((h) => h.textContent)).toEqual(['Generador ficticio A · 2 uds.', 'Sin modelo indicado · 2 uds.'])
+    const bloqueA = modelos[0].closest('.mv-modelo')!
+    const filasA = within(bloqueA as HTMLElement).getAllByRole('listitem')
+    expect(filasA).toHaveLength(2)
+    for (const li of filasA) {
+      const linea = li.querySelector('.mv-equipo-linea')!
+      // Serie a la izquierda (enlace a la ficha) y píldora a la derecha en la misma línea.
+      expect(linea.children[0]).toHaveClass('mv-equipo-serie')
+      expect(linea.children[1]).toHaveClass('mv-equipo-pildoras')
+      expect(linea.children[1].querySelector('.mv-pildora')).not.toBeNull()
+    }
+    expect(within(filasA[0]).getByRole('link', { name: /Ver ficha de Generador ficticio A nº FIC-901/ })).toHaveAttribute('href', '/equipos/901')
+    // La acción va debajo, fuera de la línea de serie y píldora.
+    const accion = within(filasA[0]).getByRole('link', { name: 'Seguir en el taller' })
+    expect(accion.closest('.mv-equipo-linea')).toBeNull()
+    expect(container).not.toHaveTextContent(/null|undefined|NaN/)
+  })
+
+  it('el plan se pulsa y despliega su resumen aquí mismo; se vuelve a plegar', async () => {
+    montar('/equipos', conPlanes())
+    await screen.findByText('Nº FIC-903')
+    const t81 = screen.getByRole('region', { name: 'Cliente ficticio 9001 · T-00081 · Mantenimiento' })
+    const plan = within(t81).getByRole('button', { name: /Plan 9001-01-01/ })
+    expect(plan).toHaveAttribute('aria-expanded', 'false')
+    await userEvent.click(plan)
+    expect(plan).toHaveAttribute('aria-expanded', 'true')
+    const r = await within(t81).findByRole('region', { name: 'Resumen del plan 9001-01-01' })
+    await within(r).findByText('SAT Ruta Taller')
+    const dato = (k: string) => within(r).getByText(k).nextElementSibling
+    expect(dato('Tipo de SAT')).toHaveTextContent('SAT Ruta Taller')
+    expect(dato('Periodicidad')).toHaveTextContent('Cada 12 meses')
+    expect(dato('Vencimiento')).toHaveTextContent('20/12/2026 · quedan 19 días')
+    expect(dato('Último mantenimiento')).toHaveTextContent('20/12/2025')
+    expect(dato('Dirección')).toHaveTextContent('Calle Ficticia 1, 00001 Municipio ficticio, Provincia ficticia')
+    // Teléfono corregido (vigente) manda, como en la Ruta del día, y se puede llamar.
+    expect(within(r).getByRole('link', { name: '000000009' })).toHaveAttribute('href', 'tel:000000009')
+    expect(dato('Equipos del plan')).toHaveTextContent('3 equipos en el plan')
+    expect(dato('Trabajo abierto')).toHaveTextContent('T-00081 · Mantenimiento · T-00082 · Reparación')
+    // No se navega a pantallas de oficina.
+    expect(within(r).queryByRole('link', { name: /plan|ficha/i })).toBeNull()
+    await userEvent.click(plan)
+    expect(plan).toHaveAttribute('aria-expanded', 'false')
+    expect(within(t81).queryByRole('region', { name: 'Resumen del plan 9001-01-01' })).toBeNull()
+  })
+
+  it('técnico sin permiso para leer el plan ni el vencimiento: no sale ese dato y no hay error', async () => {
+    const f = clienteFalso({ sesionInicial: true, tablas: conPlanes(), perfil: { nombre: 'Técnico ficticio', rol: 'tecnico', activo: true } })
+    const original = f.cliente.from.bind(f.cliente)
+    // RLS: el plan no se devuelve (sin fila) y las vistas que no deja leer fallan.
+    ;(f.cliente as unknown as { from: (t: string) => unknown }).from = (t: string) =>
+      (t === 'planes' ? consultaFalsa([]) : t === 'v_vencimientos' || t === 'correcciones_centro' ? consultaFalsa([], 'permiso denegado') : original(t))
+    render(<MemoryRouter initialEntries={['/equipos']}><App config={configOk} cliente={f.cliente} almacen={new AlmacenMemoria()} /></MemoryRouter>)
+    await screen.findByText('Nº FIC-903')
+    const t81 = screen.getByRole('region', { name: 'Cliente ficticio 9001 · T-00081 · Mantenimiento' })
+    await userEvent.click(within(t81).getByRole('button', { name: /Plan 9001-01-01/ }))
+    const r = await within(t81).findByRole('region', { name: 'Resumen del plan 9001-01-01' })
+    await within(r).findByText('Equipos del plan')
+    expect(r).toHaveTextContent('3 equipos en el plan')
+    for (const k of ['Tipo de SAT', 'Periodicidad', 'Vencimiento', 'Último mantenimiento', 'Dirección', 'Teléfono']) expect(within(r).queryByText(k)).toBeNull()
+    expect(screen.queryByRole('alert')).toBeNull()
+    expect(r).not.toHaveTextContent(/permiso|error|null|undefined/i)
+    cleanup()
+    // Nada legible: un texto tranquilo, sin error.
+    const g = clienteFalso({ sesionInicial: true, tablas: tablasPaneles() as Record<string, unknown[]>, perfil: { nombre: 'Técnico ficticio', rol: 'tecnico', activo: true } })
+    const orig2 = g.cliente.from.bind(g.cliente)
+    ;(g.cliente as unknown as { from: (t: string) => unknown }).from = (t: string) =>
+      (['planes', 'v_vencimientos', 'plan_equipos', 'correcciones_centro'].includes(t) ? consultaFalsa([], 'permiso denegado') : orig2(t))
+    render(<MemoryRouter initialEntries={['/equipos']}><App config={configOk} cliente={g.cliente} almacen={new AlmacenMemoria()} /></MemoryRouter>)
+    await screen.findByText('Nº FIC-903')
+    const t81b = screen.getByRole('region', { name: 'Cliente ficticio 9001 · T-00081 · Mantenimiento' })
+    await userEvent.click(within(t81b).getByRole('button', { name: /Plan 9001-01-01/ }))
+    const r2 = await within(t81b).findByRole('region', { name: 'Resumen del plan 9001-01-01' })
+    await within(r2).findByText('Trabajo abierto')
+    expect(screen.queryByRole('alert')).toBeNull()
+  })
+
+  it('textos del resumen: fechas, periodicidad y vencimiento con días o vencido', () => {
+    expect(fechaCorta('2026-12-20')).toBe('20/12/2026')
+    expect(fechaCorta(null)).toBeNull()
+    expect(textoPeriodicidad(1)).toBe('Cada mes')
+    expect(textoPeriodicidad(6)).toBe('Cada 6 meses')
+    expect(textoPeriodicidad(null)).toBeNull()
+    const v = { plan_id: '9001-01-01', estado: 'VENCIDO', prioridad: 'P1', vencimiento: '2026-12-20', dias: -3, ultimo_servicio_vigente: null, periodicidad_aplicada: 12 }
+    expect(textoVencimiento(v)).toEqual({ texto: '20/12/2026 · vencido hace 3 días', vencido: true })
+    expect(textoVencimiento({ ...v, dias: 0 })).toEqual({ texto: '20/12/2026 · vence hoy', vencido: false })
+    expect(textoVencimiento({ ...v, dias: 1 })).toEqual({ texto: '20/12/2026 · queda 1 día', vencido: false })
+    expect(textoVencimiento({ ...v, vencimiento: null, dias: null, estado: 'FALTA FECHA' })).toEqual({ texto: 'FALTA FECHA', vencido: false })
   })
 })

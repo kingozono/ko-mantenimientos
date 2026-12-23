@@ -3,12 +3,14 @@ import { Link, useSearchParams } from 'react-router-dom'
 import type { SupabaseClient } from '@supabase/supabase-js'
 import type { Perfil } from '../lib/sesion'
 import {
-  INDICADORES, ORDENES, PLAZOS_TARJETA, PRIORIDADES_TARJETA, tarjetaPlazo, tarjetaPrioridad, POR_RESOLVER, SIN_FILTROS, diasDeParam, SAT_SIN_DEFINIR, SIN_PRIORIDAD, SIN_ZONA, listaDeParam, ordenDeParam, cargarVencimientos, claseEstado, fechaCorta, filtrar, opciones, ordenar,
+  INDICADORES, ORDENES, PLAZOS_TARJETA, PRIORIDADES_TARJETA, tarjetaPlazo, tarjetaPrioridad, POR_RESOLVER, SIN_FILTROS, diasDeParam, SAT_SIN_DEFINIR, SIN_PRIORIDAD, SIN_ZONA, listaDeParam, ordenDeParam, cargarVencimientos, cicloDisponible, claseEstado, fechaCorta, filtrar, opciones, ordenar,
   type Fila, type Filtros,
 } from '../lib/vencimientos'
 import { TituloSeccion } from '../componentes/ui/Seccion'
+import { TEXTO_SIN_CICLO, textoEstado } from '../lib/ciclo'
 import { AgendaPlanes } from '../componentes/AgendaPlanes'
 import { hoyEnEspana } from '../lib/fechas'
+import { nombreProvincia } from '../lib/provinciasEspana'
 import { Insignia } from '../componentes/ui/Piezas'
 import { usePc } from '../lib/pantalla'
 import { leerEnMarchaConAviso, textoEnMarcha, type EnMarcha } from '../lib/enMarcha'
@@ -41,6 +43,7 @@ export function Vencimientos({ cliente, perfil }: { cliente: SupabaseClient; per
     reclama: params.get('reclama') === '1',
     sat: params.get('sat') ?? '',
     dias: diasDeParam(params.get('dias')),
+    cp: listaDeParam(params.get('cp')),
   }
   // El orden va también en la dirección (?orden=vencimiento|zona); sin él, por prioridad (#159).
   const orden = ordenDeParam(params.get('orden'))
@@ -95,9 +98,9 @@ export function Vencimientos({ cliente, perfil }: { cliente: SupabaseClient; per
   const visibles = useMemo(
     () => ordenar(filtrar(filas, filtros), orden).filter((x) => !ocultarEnMarcha || !enMarcha.has(x.plan_id)),
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [filas, orden, params.get('estado'), params.get('prioridad'), params.get('zona'), filtros.texto, filtros.reclama, filtros.sat, filtros.dias, ocultarEnMarcha, enMarcha],
+    [filas, orden, params.get('estado'), params.get('prioridad'), params.get('zona'), filtros.texto, filtros.reclama, filtros.sat, filtros.dias, params.get('cp'), ocultarEnMarcha, enMarcha],
   )
-  const hayFiltros = filtros.estado.length + filtros.prioridad.length + filtros.zona.length > 0 || filtros.texto !== '' || !!filtros.reclama || !!filtros.sat || filtros.dias != null || ocultarEnMarcha
+  const hayFiltros = filtros.estado.length + filtros.prioridad.length + filtros.zona.length > 0 || filtros.texto !== '' || !!filtros.reclama || !!filtros.sat || filtros.dias != null || (filtros.cp?.length ?? 0) > 0 || ocultarEnMarcha
   // Maqueta: «27 visitas de la zona Norte en 2027». Solo si hay UNA zona elegida en el filtro (con su nombre).
   const ambitoZona = useMemo(() => {
     if (filtros.zona.length !== 1) return undefined
@@ -223,6 +226,12 @@ export function Vencimientos({ cliente, perfil }: { cliente: SupabaseClient; per
             <button type="button" className="secundario" onClick={() => poner('dias', '')}>Quitar este filtro</button>
           </p>
         )}
+        {(filtros.cp?.length ?? 0) > 0 && (
+          <p className="filtro-activo" role="status">
+            Solo los centros con código postal de {filtros.cp!.map(nombreProvincia).join(', ')} (desde el Mapa de Planes SAT).
+            <button type="button" className="secundario" onClick={() => poner('cp', '')}>Quitar este filtro</button>
+          </p>
+        )}
         {hayFiltros && (
           <button type="button" className="secundario" onClick={() => {
             // Quita los filtros, pero conserva el orden y la vista de la Agenda (vista, año y periodo, #337).
@@ -264,6 +273,9 @@ export function Vencimientos({ cliente, perfil }: { cliente: SupabaseClient; per
 
       {carga.tipo === 'lista' && errorEnMarcha && (
         <p className="aviso-linea" role="status">No se ha podido saber qué planes tienen un trabajo en marcha ({errorEnMarcha}). La lista sale sin ese dato.</p>
+      )}
+      {carga.tipo === 'lista' && !cicloDisponible(carga.filas) && (
+        <p className="aviso-linea" role="status">{TEXTO_SIN_CICLO}</p>
       )}
       {carga.tipo === 'lista' && errorRefresco && (
         <p className="aviso-linea" role="status">No se han podido volver a leer los vencimientos ({errorRefresco}). Lo que ves puede no estar al día: pulsa «Actualizar».</p>
@@ -310,7 +322,7 @@ export function Vencimientos({ cliente, perfil }: { cliente: SupabaseClient; per
                         {x.reclama && <span className="reclama" title="El cliente reclama">Reclama</span>}
                       </span>
                     </td>
-                    <td data-etiqueta="Estado"><span className="valor"><span className={`estado ${claseEstado(x.estado)}`}>{x.estado}</span></span></td>
+                    <td data-etiqueta="Estado"><span className="valor"><span className={`estado ${claseEstado(x.estado)}`}>{textoEstado(x)}</span></span></td>
                     <td data-etiqueta="Plan" className="mono"><span className="valor"><Link to={`/planes/${x.plan_id}`}>{x.plan_id}</Link></span></td>
                     <td data-etiqueta="Cliente · centro"><span className="valor cliente-centro">
                       {/* 21/12: dos enlaces separados, a la ficha del cliente y a la del centro (el del plan sigue en su columna). */}

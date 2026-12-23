@@ -1,12 +1,14 @@
 // Terminar un trabajo de los tipos nuevos desde su ficha (plan de noche del 15/12, punto 4). [C-PC]
 // Llama a fn_trabajo_terminar (BD-14). Si la base aún no la tiene, lo dice y no guarda nada. Respuesta perdida: la misma clave.
 import { useEffect, useState, type FormEvent } from 'react'
+import { Link } from 'react-router-dom'
 import type { SupabaseClient } from '@supabase/supabase-js'
 import { ClaveGuardado, GuardadoPendiente, esRechazoDefinitivo, textoError } from '../lib/escritura'
 import { hoyEnEspana } from '../lib/fechas'
 import { ANCLA_TERMINAR } from '../lib/pasoTrabajo'
 import {
-  desTodosResueltos, equiposDeBajaEnDes, equiposDelCentro, faltaFuncion, huellaTerminar, terminarTrabajo, validarTerminar, type CodigoTerminar, type DatosTerminar, type DesLeida,
+  desTodosResueltos, dondeEsta, equiposDeBajaEnDes, equiposDelCentro, equiposQueBloquean, faltaFuncion, huellaTerminar, leerFilasParaTerminar, quedanPorEntregar,
+  terminarCierra, terminarTrabajo, validarTerminar, type CodigoTerminar, type DatosTerminar, type DesLeida, type EquipoQueBloquea, type FilaParaTerminar,
 } from '../lib/terminarTrabajo'
 
 const VACIO: DatosTerminar = { nota: '', resuelto: '', conCargo: '', fecha: '', fechaEnvio: '', resultado: '', equipos: [], nuevos: [] }
@@ -16,10 +18,14 @@ const TITULO: Record<CodigoTerminar, string> = {
   ALQ: 'Terminar el alquiler o la cesión', INT: 'Terminar el trabajo interno',
 }
 
-export function TerminarTrabajo({ cliente, usuarioId, trabajoId, tipo, centroId, alTerminar, marcaCargo = true }: {
+export function TerminarTrabajo({ cliente, usuarioId, trabajoId, tipo, centroId, alTerminar, marcaCargo = true, dondeSeHace = null, conEntrega = false }: {
   cliente: SupabaseClient; usuarioId: string; trabajoId: number; tipo: CodigoTerminar; centroId: number | null; alTerminar: () => void
   /** El cargo de una asistencia remota lo marca solo la oficina o administración (la base lo rechaza al técnico). */
   marcaCargo?: boolean
+  /** donde_se_hace del trabajo (CENTRO o TALLER): la regla de la base para los equipos sin entregar depende de ello. */
+  dondeSeHace?: string | null
+  /** Si la ficha ofrece la pantalla de entrega de este trabajo: entonces el aviso enlaza «Entregar». */
+  conEntrega?: boolean
 }) {
   const [clave] = useState(() => new ClaveGuardado<DatosTerminar>(`ko-mto-terminar:${usuarioId}:${trabajoId}`, { bloquear: true }))
   const pendiente = clave.pendiente()
@@ -33,6 +39,11 @@ export function TerminarTrabajo({ cliente, usuarioId, trabajoId, tipo, centroId,
   const [estadoDes, setEstadoDes] = useState<DesLeida | 'cargando' | 'error'>('cargando')
   const [intentoDes, setIntentoDes] = useState(0)
   const deBaja = typeof estadoDes === 'object' ? estadoDes : null
+  // 23/12 (T-00014): equipos del trabajo que harían que la base respondiera «Quedan N equipos por entregar».
+  const [filas, setFilas] = useState<FilaParaTerminar[] | null>(null)
+  const [intentoFilas, setIntentoFilas] = useState(0)
+  /** N de «Quedan N equipos por entregar» si la base ha rechazado el cierre por eso. */
+  const [quedanBase, setQuedanBase] = useState<number | null>(null)
   const cambiar = (p: Partial<DatosTerminar>) => setD((x) => ({ ...x, ...p }))
   // Baja de equipos (21/12): en una DES, los equipos ya dados de baja con motivo cuentan como retirados.
   const desTodosDeBaja = tipo === 'DES' && desTodosResueltos(deBaja)
@@ -49,6 +60,14 @@ export function TerminarTrabajo({ cliente, usuarioId, trabajoId, tipo, centroId,
   }, [cliente, tipo, trabajoId, intentoDes])
 
   useEffect(() => {
+    let vivo = true
+    leerFilasParaTerminar(cliente, trabajoId).then((x) => { if (vivo) setFilas(x) })
+    return () => { vivo = false }
+  }, [cliente, trabajoId, intentoFilas])
+  const bloquean = filas && terminarCierra(tipo, d) ? equiposQueBloquean(filas, tipo, dondeSeHace) : []
+  const idsBloquean = new Set(bloquean.map((b) => b.equipoId).filter((x): x is number => x != null))
+
+  useEffect(() => {
     if (tipo !== 'DES' || centroId == null) return
     let vivo = true
     equiposDelCentro(cliente, centroId).then((l) => { if (vivo) setDelCentro(l ?? 'error') })
@@ -59,6 +78,7 @@ export function TerminarTrabajo({ cliente, usuarioId, trabajoId, tipo, centroId,
     ev.preventDefault()
     if (ocupado) return
     setError(null)
+    setQuedanBase(null)
     // P1 del dictamen sobre bd0625d: una DES no se termina hasta saber qué equipos del trabajo se quedan (aviso del cierre parcial).
     if (tipo === 'DES' && estadoDes === 'cargando') { setError('Espera a que se carguen los equipos de la desinstalación.'); return }
     if (tipo === 'DES' && estadoDes === 'error') { setError('No se han podido leer los equipos de la desinstalación: pulsa «Reintentar» antes de terminar.'); return }
@@ -79,6 +99,12 @@ export function TerminarTrabajo({ cliente, usuarioId, trabajoId, tipo, centroId,
         return
       }
       if (esRechazoDefinitivo(r)) { clave.olvidar(); setSinConfirmar(false) } else setSinConfirmar(true)
+      const n = quedanPorEntregar(r.error.message)
+      if (n != null) {
+        // Se traduce al aviso con la lista (vuelve a leer los equipos: puede que algo haya cambiado desde que se abrió la ficha).
+        setQuedanBase(n); setIntentoFilas((x) => x + 1)
+        return
+      }
       setError(textoError(r))
     } finally { setOcupado(false) }
   }
@@ -113,6 +139,9 @@ export function TerminarTrabajo({ cliente, usuarioId, trabajoId, tipo, centroId,
         {tipo === 'DES' && (
           <fieldset className="campo">
             <legend>Equipos retirados</legend>
+            <p className="suave pequeno" data-testid="des-retirado-explica">Marcar un equipo como retirado lo da de baja al terminar, pero <strong>si
+              el equipo ya está en el taller</strong> (se recogió) marcarlo no basta: antes hay que darlo de baja desde su ficha
+              («Dar de baja», con su motivo) o entregarlo.</p>
             {estadoDes === 'cargando' && <p className="suave pequeno" role="status">Cargando los equipos de la desinstalación…</p>}
             {estadoDes === 'error' && (
               <p className="error" role="alert">No se han podido leer los equipos de la desinstalación.{' '}
@@ -137,7 +166,8 @@ export function TerminarTrabajo({ cliente, usuarioId, trabajoId, tipo, centroId,
               : delCentro.length === 0 ? (desTodosDeBaja ? null : <p className="suave pequeno">El centro no tiene equipos activos.</p>)
               : delCentro.map((e) => (
                 <label key={e.id} className="casilla"><input type="checkbox" checked={d.equipos.includes(e.id)}
-                  onChange={(ev) => cambiar({ equipos: ev.target.checked ? [...d.equipos, e.id] : d.equipos.filter((x) => x !== e.id) })} /> {e.texto}</label>
+                  onChange={(ev) => cambiar({ equipos: ev.target.checked ? [...d.equipos, e.id] : d.equipos.filter((x) => x !== e.id) })} /> {e.texto}
+                  {idsBloquean.has(e.id) && <span className="pequeno"> · <strong>está en el taller</strong>: hay que darlo de baja, marcarlo no basta</span>}</label>
               ))}
           </fieldset>
         )}
@@ -174,6 +204,9 @@ export function TerminarTrabajo({ cliente, usuarioId, trabajoId, tipo, centroId,
           <ul>{seQuedan.map((e) => <li key={e.id}>{e.texto}</li>)}</ul>
         </div>
       )}
+      {(bloquean.length > 0 || quedanBase != null) && (
+        <EquiposPorResolver bloquean={bloquean} quedanBase={quedanBase} tipo={tipo} trabajoId={trabajoId} conEntrega={conEntrega} />
+      )}
       {error && <p className="error" role="alert">{error}</p>}
       <div className="botones">
         <button type="submit" disabled={ocupado || noDisponible || (tipo === 'DES' && estadoDes === 'error')}>
@@ -181,5 +214,44 @@ export function TerminarTrabajo({ cliente, usuarioId, trabajoId, tipo, centroId,
         </button>
       </div>
     </form>
+  )
+}
+
+/** Aviso «qué equipo falta y cómo resolverlo» (23/12, T-00014). Antes de pulsar, como aviso; tras el rechazo de la base, como error. */
+function EquiposPorResolver({ bloquean, quedanBase, tipo, trabajoId, conEntrega }: {
+  bloquean: EquipoQueBloquea[]; quedanBase: number | null; tipo: CodigoTerminar; trabajoId: number; conEntrega: boolean
+}) {
+  const des = tipo === 'DES'
+  const rechazo = quedanBase != null
+  const entregar = conEntrega ? <Link className="boton secundario" to={`/trabajos/${trabajoId}/entrega`}>Entregar</Link> : null
+  return (
+    <div className={rechazo ? 'error' : 'aviso-linea'} role={rechazo ? 'alert' : undefined} data-testid="terminar-equipos-pendientes">
+      <p><strong>{rechazo
+        ? `No se ha podido terminar: ${quedanBase === 1 ? 'queda 1 equipo' : `quedan ${quedanBase} equipos`} del trabajo sin entregar.`
+        : 'Antes de terminar hay que resolver estos equipos (si no, la base no dejará terminar):'}</strong></p>
+      {bloquean.length > 0 ? (
+        <ul>
+          {bloquean.map((b, i) => (
+            <li key={b.equipoId ?? `sin-${i}`}>
+              {b.equipoId == null
+                ? <>{b.texto} {b.cantidad === 1 ? dondeEsta(b.situacion) : dondeEsta(b.situacion).replace(/^está /, 'están ').replace(/^sigue /, 'siguen ')}: {b.cantidad === 1 ? 'entrégalo' : 'entrégalos'} antes de terminar.</>
+                : des && b.bajaSinMotivo
+                  ? <>El equipo {b.texto} {dondeEsta(b.situacion)} y está de baja <strong>sin motivo</strong>: indica el motivo de la baja en su ficha o entrégalo antes de terminar.</>
+                  : des
+                    ? <>El equipo {b.texto} {dondeEsta(b.situacion)}: dalo de baja o entrégalo antes de terminar.</>
+                    : <>El equipo {b.texto} {dondeEsta(b.situacion)}: entrégalo antes de terminar.</>}
+              {' '}
+              {b.equipoId != null && (
+                <Link className="boton secundario" to={`/equipos/${b.equipoId}`}>{des ? (b.bajaSinMotivo ? 'Ficha del equipo (motivo de la baja)' : 'Ficha del equipo (Dar de baja)') : 'Ficha del equipo'}</Link>
+              )}
+              {' '}{entregar}
+            </li>
+          ))}
+        </ul>
+      ) : (
+        <p>Entrégalos{des ? ' o, si ya están en el taller, dalos de baja desde su ficha («Dar de baja»)' : ''} antes de terminar.{' '}{entregar}</p>
+      )}
+      {des && <p className="pequeno">Marcar un equipo como retirado no lo da de baja mientras esté en el taller: hay que usar «Dar de baja» en su ficha.</p>}
+    </div>
   )
 }

@@ -5,6 +5,7 @@ import { MemoryRouter, useNavigate } from 'react-router-dom'
 import { App } from '../App'
 import { clienteFalso } from '../pruebas/clienteFalso'
 import { CENTROS, VISTA, ZONAS } from '../pruebas/vencimientosFicticios'
+import { consultaFalsa } from '../pruebas/consultaFalsa'
 
 const configOk = { ok: true as const, url: 'https://ejemplo.supabase.co', clave: 'sb_publishable_ficticia' }
 const tablas = { v_vencimientos: VISTA, centros: CENTROS, zonas: ZONAS }
@@ -811,5 +812,27 @@ describe('Agenda Planes · maqueta del 20/12 (PC)', () => {
     expect(await screen.findByRole('checkbox', { name: 'Ocultar los que tienen trabajo en marcha (1)' })).toBeInTheDocument()
     const fila = screen.getAllByRole('row').find((r) => r.textContent?.includes('9001-02-01'))!
     expect(within(fila).getByText('Trabajo en marcha')).toBeInTheDocument()
+  })
+})
+
+describe('Vencimientos · ciclo anclado (21/12/2026)', () => {
+  const ciclo = (plan: string, x: Record<string, unknown> = {}) => ({ plan_id: plan, fecha_visita: null, margen_dias: 90, ciclo_por_decidir: false,
+    servicio_por_decidir: null, fecha_por_decidir: null, ciclo_base: null, ciclo_numero: 1, ...x })
+  it('un vencido con visita sale «VENCIDO · visita dd/mm» y el ciclo por decidir se ve', async () => {
+    montar({ tablas: { ...tablas, v_vencimientos_ciclo: [
+      ciclo('9001-01-02', { fecha_visita: '2027-01-20' }), ciclo('9001-03-02', { ciclo_por_decidir: true, servicio_por_decidir: 5 }),
+    ] } })
+    expect(await screen.findByText('VENCIDO · visita 20/01')).toBeInTheDocument()
+    expect(screen.getByText('VENCIDO · ciclo por decidir')).toBeInTheDocument()
+    expect(screen.queryByText(/aún no tiene el ciclo anclado/)).toBeNull()
+  })
+  it('sin el ciclo en la base: la lista sale como antes y lo avisa (AUD-06)', async () => {
+    const f = clienteFalso({ sesionInicial: true, tablas })
+    const from = f.cliente.from.bind(f.cliente)
+    ;(f.cliente as unknown as { from: (t: string) => unknown }).from = (t: string) => t === 'v_vencimientos_ciclo'
+      ? consultaFalsa([], { code: 'PGRST205', message: 'Could not find the table public.v_vencimientos_ciclo' }) : from(t)
+    render(<MemoryRouter initialEntries={['/vencimientos']}><App config={configOk} cliente={f.cliente} /></MemoryRouter>)
+    expect(await screen.findByText('6 planes')).toBeInTheDocument()
+    expect(screen.getByText(/aún no tiene el ciclo anclado/)).toBeInTheDocument()
   })
 })

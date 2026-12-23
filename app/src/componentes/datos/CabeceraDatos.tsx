@@ -20,8 +20,10 @@ function Pestanas({ activa }: { activa: PestanaDatos }) {
   )
 }
 
-export function CabeceraDatos({ activa, titulo, sub, accion, tarjetas = [] }: {
+export function CabeceraDatos({ activa, titulo, sub, accion, tarjetas = [], children }: {
   activa: PestanaDatos; titulo: string; sub: string; accion?: ReactNode; tarjetas?: Tarjeta[]
+  /** Debajo del título, dentro de la cabecera (el buscador de Artículos). */
+  children?: ReactNode
 }) {
   return (
     <header className="fv-cabecera rv-cabecera da-cabecera">
@@ -34,6 +36,7 @@ export function CabeceraDatos({ activa, titulo, sub, accion, tarjetas = [] }: {
         </div>
         {accion}
       </div>
+      {children}
       {tarjetas.length > 0 && (
         <dl className={`fv-datos da-tarjetas da-tarjetas-${tarjetas.length}`}>
           {tarjetas.map((t) => <DatoFicha key={t.etiqueta} etiqueta={t.etiqueta} valor={t.valor}>{t.detalle}</DatoFicha>)}

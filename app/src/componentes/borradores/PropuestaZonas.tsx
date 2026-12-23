@@ -18,7 +18,7 @@ export function PropuestaZonas({ borradores, filas, hoy, enMarcha, alCerrar, alT
   const [hasta, setHasta] = useState(meses[2])
   const [zona, setZona] = useState('')
   const [maximo, setMaximo] = useState(MAXIMO_POR_DIA)
-  const [respetar, setRespetar] = useState(false)
+  const [respetar, setRespetar] = useState(true)
   const [quitados, setQuitados] = useState<ReadonlySet<string>>(new Set())
   const provincias = useMemo(() => opciones(filas).provincias, [filas])
   const propuesta = useMemo(() => {

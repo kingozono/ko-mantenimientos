@@ -256,7 +256,9 @@ function FilaPlan({ f, abierto, hoy, ocupado, alMarcar, alCambiar, alQuitar }: {
   alCambiar: (c: { fecha?: string; revisada?: true }) => Promise<boolean>; alQuitar: () => void
 }) {
   const [fecha, setFecha] = useState(f.fecha_propuesta)
-  useEffect(() => { setFecha(f.fecha_propuesta) }, [f.fecha_propuesta])
+  // Si al releer llega otra fecha propuesta, manda esa. Sin efecto: así no pisa lo que se acaba de escribir.
+  const [leida, setLeida] = useState(f.fecha_propuesta)
+  if (leida !== f.fecha_propuesta) { setLeida(f.fecha_propuesta); setFecha(f.fecha_propuesta) }
   const parada = textoCambio(f)
   const valida = /^\d{4}-\d{2}-\d{2}$/.test(fecha) && fecha >= hoy && fecha < '2100'
   const avisos = conAvisosVivos(f) ? avisosFila(f) : []

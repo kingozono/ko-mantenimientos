@@ -23,6 +23,9 @@
 .form-aviso .campo { display: flex; flex-direction: column; gap: var(--esp-1); }
 .form-aviso fieldset { border: 0; padding: 0; margin: 0; }
 .form-aviso legend { margin-bottom: var(--esp-1); font-weight: var(--peso-medio); }
+/* H5 · «Abrir trabajo»: la casilla en la misma línea que su texto. */
+.form-aviso .abrir-trabajo .filtro-casilla { display: flex; flex-direction: row; align-items: center; gap: 0.4rem; min-height: var(--toque); }
+.form-aviso .abrir-trabajo .filtro-casilla input { width: 1.2rem; height: 1.2rem; min-height: 0; }
 .form-aviso .fila-campos { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: var(--esp-3); }
 .destinos { list-style: none; padding: 0; margin: var(--esp-2) 0 0; display: flex; flex-direction: column; gap: var(--esp-1); max-height: 22rem; overflow: auto; }
 .destinos button { width: 100%; text-align: left; justify-content: flex-start; }

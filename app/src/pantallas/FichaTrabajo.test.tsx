@@ -228,7 +228,9 @@ describe('Ficha del trabajo', () => {
     render(<MemoryRouter initialEntries={['/trabajos/11']}><App config={configOk} cliente={f.cliente} almacen={new AlmacenMemoria()} /></MemoryRouter>)
     await screen.findByRole('heading', { level: 1, name: 'T-00011' })
     expect(escrituras).toEqual([])
-    expect(f.rpc).not.toHaveBeenCalled()
+    // 23/12: la única llamada es la sonda de «Anular trabajo» (administración): con la clave vacía, la función rechaza
+    // antes de leer ni tocar nada.
+    for (const [fn, args] of f.rpc.mock.calls) expect([fn, args]).toEqual(['fn_trabajo_anular', { p_clave: null, p_trabajo_id: 0, p_motivo: '' }])
     expect(f.functions.invoke).not.toHaveBeenCalled()
     expect(JSON.stringify(t)).toBe(antes)
     await expect(cargarFichaTrabajo(f.cliente, 11)).resolves.toMatchObject({ trabajo: { id: 11 } })

@@ -359,7 +359,7 @@ function PantallaRecogida({ cliente, trabajoId, usuarioId, soloRecibir = false }
 
   return (
     <section className="recogida">
-      <CabeceraTrabajo etiqueta="Recogida" trabajoId={trabajoId} tipo={trabajo?.tipo}
+      <CabeceraTrabajo etiqueta="Recogida" trabajoId={trabajoId} tipo={trabajo?.tipo} supabase={cliente}
         cliente={trabajo?.cliente} centro={trabajo?.centro} planId={trabajo ? trabajo.plan_id : undefined}
         accion={<Link className="cab-trabajo-enlace" to="/anotaciones">Ver anotaciones</Link>} />
       {estado.tipo === 'sin_datos' && (

@@ -1,5 +1,6 @@
 // Pantalla del técnico: ruta del día. Pensada para el móvil y una mano: tarjetas grandes, botones
 // de 48 px abajo de cada tarjeta y lo importante arriba (orden, acción, hora y cliente).
+import { AvisoFicharEntradaAqui } from '../componentes/AvisoFicharEntrada'
 import { AvisoUrgencia, MarcaUrgencia, claseUrgencia } from '../componentes/Urgencia'
 import { compararUrgencia, seDestaca, useUrgenciaDe, type MarcasUrgencia, type NivelUrgencia } from '../lib/urgencia'
 import { useActualizarEnCabecera } from '../componentes/ActualizarCabecera'
@@ -57,9 +58,17 @@ type Estado =
   | { tipo: 'ok'; de: De; ruta: Ruta; copia: boolean }
   | { tipo: 'error'; de: De; mensaje: string }
 
-export function RutaDia({ cliente, usuarioId, tecnico = '', etiqueta = 'Tu ruta', listosPropios = true }: {
+/** 23/12 (administración): arriba, el aviso «No has fichado la entrada» (solo al técnico que ficha y aún no ha entrado). */
+export function RutaDia(props: Parameters<typeof RutaDiaContenido>[0]) {
+  return <>{!props.hojaParaImprimir && <AvisoFicharEntradaAqui cliente={props.cliente} />}<RutaDiaContenido {...props} /></>
+}
+
+function RutaDiaContenido({ cliente, usuarioId, tecnico = '', etiqueta = 'Tu ruta', listosPropios = true, hojaParaImprimir = false }: {
   /** Aviso «listo para entregar» (15/12 23:32) en la ruta propia del técnico; no al ver la ruta de otro. */
   listosPropios?: boolean
+  /** Botón «Hoja de ruta para imprimir» (#48). Decisión de administración del 23/12: el técnico ya no lo tiene en su Ruta
+   *  del día del móvil; solo lo conserva la vista de administración (RutaDeTecnico), que lo pide con esta marca. */
+  hojaParaImprimir?: boolean
   cliente: SupabaseClient; usuarioId: string; tecnico?: string; etiqueta?: string
 }) {
   const [params, setParams] = useSearchParams()
@@ -144,7 +153,8 @@ export function RutaDia({ cliente, usuarioId, tecnico = '', etiqueta = 'Tu ruta'
     ? estado.ruta.paradas.flatMap(trabajosUrgenciaDeParada) : [],
     estado.tipo === 'ok' ? estado.ruta : null)
 
-  // Hoja de ruta en PDF (#48): con lo que hay en pantalla, también si es la copia sin conexión.
+  // Hoja de ruta en PDF (#48): con lo que hay en pantalla, también si es la copia sin conexión. Solo con `hojaParaImprimir`
+  // (vista de administración); el técnico ya no la tiene en su ruta (decisión de administración del 23/12).
   const [hoja, setHoja] = useState<{ tipo: 'libre' } | { tipo: 'generando' } | { tipo: 'error'; mensaje: string }>({ tipo: 'libre' })
   const sacarHoja = async (ruta: Ruta, copia: boolean) => {
     setHoja({ tipo: 'generando' })
@@ -244,7 +254,7 @@ export function RutaDia({ cliente, usuarioId, tecnico = '', etiqueta = 'Tu ruta'
           <TituloSeccion etiqueta={etiqueta} titulo={`Ruta del ${fechaCorta(fecha)}`} sub={fechaLarga(fecha) || undefined} />
         </div>
         <div className="ruta-acciones">
-          {ruta.paradas.length > 0 && (
+          {hojaParaImprimir && ruta.paradas.length > 0 && (
             <button className="secundario" onClick={() => sacarHoja(ruta, copia)} disabled={hoja.tipo === 'generando'}>
               <Icono nombre="documento" />{hoja.tipo === 'generando' ? 'Preparando…' : 'Hoja de ruta para imprimir'}
             </button>
@@ -257,7 +267,7 @@ export function RutaDia({ cliente, usuarioId, tecnico = '', etiqueta = 'Tu ruta'
       </div>
       {selector}
       {listosPropios && <ListosParaEntregar cliente={cliente} oficina={false} />}
-      {hoja.tipo === 'error' && <p className="error" role="alert">No se ha podido preparar la hoja de ruta: {hoja.mensaje}</p>}
+      {hojaParaImprimir && hoja.tipo === 'error' && <p className="error" role="alert">No se ha podido preparar la hoja de ruta: {hoja.mensaje}</p>}
       {copia && (
         <p className="aviso-linea" role="status">
           Sin conexión: es la ruta guardada a las {new Date(ruta.leida_en).toLocaleTimeString('es-ES', { hour: '2-digit', minute: '2-digit' })}.

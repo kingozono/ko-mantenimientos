@@ -87,15 +87,12 @@ describe('Listo para entregar · dónde se ve', () => {
     expect(await screen.findByRole('region', { name: 'Listos para entregar' })).toHaveTextContent('T-00096')
   })
 
-  it('el técnico lo ve en su ruta (sin enlace a la ficha, que es de oficina)', async () => {
+  it('el técnico ya no lo ve en su Ruta del día (23/12: está en Mis trabajos y en Equipos)', async () => {
     montar('tecnico', '/ruta?fecha=2026-12-02', conListos(tablasRuta() as unknown as Record<string, unknown[]>))
-    const bloque = await screen.findByRole('region', { name: 'Listos para entregar' })
-    expect(within(bloque).queryByRole('link', { name: 'T-00091' })).toBeNull()
-    expect(bloque).toHaveTextContent('T-00091')
-    expect(within(bloque).getAllByRole('link', { name: 'Entregar' })).toHaveLength(2)
-    // 21/12: al técnico se le destaca el centro (a donde va), no el cliente.
-    expect([...bloque.querySelectorAll('strong')].map((e) => e.textContent)).toEqual(['Centro ficticio 01', 'Centro ficticio 06'])
-    expect(bloque).not.toHaveTextContent('Cliente ficticio 9001')
+    await screen.findByRole('heading', { name: 'Ruta del 02/12/2026' })
+    await new Promise((r) => setTimeout(r, 20))
+    expect(screen.queryByRole('region', { name: 'Listos para entregar' })).toBeNull()
+    expect(screen.queryByText(/Listos para entregar/)).toBeNull()
   })
 
   it('sin ninguno listo no ocupa sitio', async () => {

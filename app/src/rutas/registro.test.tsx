@@ -48,19 +48,19 @@ describe('registro de rutas', () => {
       .toEqual([['Planificar', 'Planes SAT'], ['Seguir', 'Trabajos'], ['Facturar', 'Pedidos'], ['Configurar', 'Revisar']])
   })
 
-  it('21/12: la barra inferior del técnico en el móvil es Ruta · Trabajos · Equipos · Más, sin títulos de apartado', () => {
+  it('23/12: la barra inferior del técnico en el móvil es Trabajos · Ruta · Equipos · Más, sin títulos de apartado', () => {
     render(<MemoryRouter><Marco tecnico /></MemoryRouter>)
     const nav = screen.getByRole('navigation', { name: 'Principal' })
     expect(nav.querySelectorAll('.menu-grupo')).toHaveLength(0)
     expect(within(nav).getAllByRole('link').map((a) => [a.textContent, a.getAttribute('href')]))
-      .toEqual([['Ruta', '/ruta'], ['Trabajos', '/mis-trabajos'], ['Equipos', '/equipos'], ['Más', '/mas']])
+      .toEqual([['Trabajos', '/mis-trabajos'], ['Ruta', '/ruta'], ['Equipos', '/equipos'], ['Más', '/mas']])
   })
 
-  it('21/12: cada pestaña de la barra lleva su icono propio (chincheta, portapapeles, tres cubos, tres rayas), fijado por data-icono', () => {
+  it('21/12: cada pestaña de la barra lleva su icono propio (portapapeles, chincheta, tres cubos, tres rayas), fijado por data-icono', () => {
     render(<MemoryRouter initialEntries={['/equipos']}><Marco tecnico /></MemoryRouter>)
     const nav = screen.getByRole('navigation', { name: 'Principal' })
     expect(within(nav).getAllByRole('link').map((a) => [a.textContent, [...a.querySelectorAll('svg')].map((s) => s.getAttribute('data-icono'))]))
-      .toEqual([['Ruta', ['chincheta']], ['Trabajos', ['portapapeles']], ['Equipos', ['cubos']], ['Más', ['rayas']]])
+      .toEqual([['Trabajos', ['portapapeles']], ['Ruta', ['chincheta']], ['Equipos', ['cubos']], ['Más', ['rayas']]])
     // La activa, una sola, en azul con fondo claro (clase .active; el estilo está en estilos/barra-tecnico.css).
     expect(within(nav).getAllByRole('link').filter((a) => a.classList.contains('active')).map((a) => a.textContent)).toEqual(['Equipos'])
     // Fuera de la barra (oficina) los iconos siguen siendo los del menú de siempre.
@@ -85,7 +85,7 @@ describe('registro de rutas', () => {
     const mas = enlacesMas(tecnico).flatMap((g) => g.items.map((m) => m.a))
     expect([...barra, ...mas].filter((a) => a !== '/mas').sort()).toEqual([...antes].sort())
     // 21/12: Equipos pasa a la barra; ya no sale también en «Más» (ninguna pantalla dos veces).
-    expect(barra).toEqual(['/ruta', '/mis-trabajos', '/equipos', '/mas'])
+    expect(barra).toEqual(['/mis-trabajos', '/ruta', '/equipos', '/mas'])   // 23/12: Trabajos a la izquierda, Ruta después
     expect(mas).not.toContain('/equipos')
     expect(enlacesMas(tecnico).map((g) => [g.titulo, g.items.map((m) => m.texto)]))
       .toEqual([['Mi día', ['Mi jornada', 'Enviado']], ['Trabajo', ['Taller']], ['Consultar', ['Materiales y cargos']]])

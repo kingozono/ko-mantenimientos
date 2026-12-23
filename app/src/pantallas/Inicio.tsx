@@ -84,7 +84,7 @@ function PanelMovil({ cliente }: { cliente: SupabaseClient }) {
           {' '}<button className="secundario" onClick={() => { setPanel(null); leer() }}>Actualizar</button>
         </span>
       </div>
-      <ListosParaEntregar cliente={cliente} oficina />
+      <ListosParaEntregar cliente={cliente} />
       {panel === null ? <p className="suave">Cargando las cifras…</p>
         : 'error' in panel ? <p className="error" role="alert">No se han podido leer las cifras: {panel.error}</p>
         : (

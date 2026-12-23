@@ -7,6 +7,7 @@
 // móvil, «Nuevo trabajo» arriba, cifras por tipo que filtran, grupos «Míos» y «Sin técnico asignado» con lo urgente arriba, y tarjetas
 // con «n de m hechos» y una acción principal. Mismos datos, pasos y destinos que antes. En el PC (≥ 1024 px) la pantalla no cambia.
 import { AvisoFicharEntradaAqui } from '../componentes/AvisoFicharEntrada'
+import { SalidaDeHoy } from '../componentes/movil/SalidaDeHoy'
 import { useEffect, useMemo, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { useActualizarEnCabecera } from '../componentes/ActualizarCabecera'
@@ -51,9 +52,10 @@ function textoPaso(p: Paso): string {
   }
 }
 
-/** 23/12 (administración): arriba, el aviso «No has fichado la entrada» (solo al técnico que ficha y aún no ha entrado). */
+/** 23/12 (administración): arriba, el aviso «No has fichado la entrada» (solo al técnico que ficha y aún no ha entrado) y, debajo,
+ *  en el móvil, la tarjeta «Salida de hoy» si tiene salida hoy. */
 export function MisTrabajos(props: Parameters<typeof MisTrabajosContenido>[0]) {
-  return <><AvisoFicharEntradaAqui cliente={props.cliente} /><MisTrabajosContenido {...props} /></>
+  return <><AvisoFicharEntradaAqui cliente={props.cliente} /><SalidaDeHoy cliente={props.cliente} usuarioId={props.usuarioId} /><MisTrabajosContenido {...props} /></>
 }
 
 function MisTrabajosContenido({ cliente, usuarioId }: { cliente: SupabaseClient; usuarioId: string }) {

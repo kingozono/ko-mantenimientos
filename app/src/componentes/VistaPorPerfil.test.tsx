@@ -27,7 +27,9 @@ describe('Vista por perfil (#252)', () => {
     expect(menu()).toContain('Taller')
 
     await userEvent.selectOptions(selector, 'tecnico')
-    expect(menu()).toEqual(['Ruta', 'Trabajos', 'Equipos', 'Más'])      // 21/12: barra del técnico en el móvil; lo demás, en «Más»
+    expect(menu()).toEqual(['Trabajos', 'Ruta', 'Equipos', 'Más'])      // 23/12: barra del técnico en el móvil; lo demás, en «Más»
+    // 23/12: desde el inicio, la vista de técnico entra en «Mis trabajos» (antes, en la Ruta del día).
+    expect(await screen.findByRole('heading', { name: 'Mis trabajos' })).toBeInTheDocument()
     expect(screen.getByRole('status')).toHaveTextContent('Estás viendo la app como Técnico: solo lectura')
     expect(screen.getByText(/Persona ficticia · Administrador/)).toBeInTheDocument()     // el rol real no cambia
 

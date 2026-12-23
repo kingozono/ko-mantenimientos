@@ -66,7 +66,8 @@
 .tl-trabajo { width: 9.75rem; }
 .tl-equipos { width: 22%; }
 .tl-tecnico { width: 8.5rem; }
-.tl-parado { width: 6.75rem; }
+.tl-parado { width: 7.25rem; }
+.tl-parado, .tl-codigo { overflow-wrap: normal; }
 .tl-lista .acciones-trabajo { width: 15rem; }
 .tl-codigo { display: inline-flex; align-items: center; font-size: 1.125rem; font-weight: 600; color: var(--fv-tinta); text-decoration: none; }
 .tl-codigo:hover { text-decoration: underline; }
@@ -82,6 +83,7 @@
 .fv p.tl-falta { margin-top: 0.625rem; color: var(--fv-ambar); font-size: 0.875rem; }
 .trab-parado { display: grid; gap: 0.125rem; }
 .trab-parado strong { color: var(--fv-tinta); font-size: 1rem; }
+.tl-tecnico .insignia { margin-right: 0.375rem; }
 .tl-tecnico button { margin-top: 0.5rem; }
 
 /* Una acción principal en azul marino, la segunda en blanco y, separada, «Anular» en rojo. */
@@ -100,7 +102,7 @@
 .fv p.paso-nota.ambar { color: var(--fv-ambar); }
 .fv .fv-ahora-acciones > .paso-notas { flex: 1 1 100%; font-size: 0.875rem; }
 
-@container (max-width: 919px) {
+@container (max-width: 1039px) {
   .tl-lista, .tl-lista tbody { display: block; }
   .tl-lista { border: 0; background: none; box-shadow: none; }
   .tl-lista thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }

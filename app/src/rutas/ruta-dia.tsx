@@ -26,5 +26,5 @@ function RutaDelDia({ cliente, perfil }: { cliente: SupabaseClient; perfil: Perf
 export const rutas: RutaPantalla[] = [
   // Técnico: su ruta. Administración (trabajo de campo): la del técnico que elija.
   { ruta: 'ruta', elemento: ({ cliente, perfil }) => <RutaDelDia cliente={cliente} perfil={perfil} />,
-    menu: { grupo: 'planificar', texto: 'Ruta del día', textoPc: 'Rutas', orden: 40, activaTambien: ['/salidas'], para: 'campo_o_oficina_pc', barra: { orden: 10, texto: 'Ruta', icono: 'chincheta' }, icono: 'ruta-dia', ayuda: 'Paradas del día: cómo llegar, llamar y registrar la recogida o la entrega' } },
+    menu: { grupo: 'planificar', texto: 'Ruta del día', textoPc: 'Rutas', orden: 40, activaTambien: ['/salidas'], para: 'campo_o_oficina_pc', barra: { orden: 20, texto: 'Ruta', icono: 'chincheta' }, icono: 'ruta-dia', ayuda: 'Paradas del día: cómo llegar, llamar y registrar la recogida o la entrega' } },
 ]

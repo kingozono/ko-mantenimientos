@@ -73,14 +73,14 @@ describe('Píldora de sincronización', () => {
 })
 
 describe('Cabecera y barra del móvil del técnico', () => {
-  it('marca KING-OZONO® en texto y barra Ruta · Trabajos · Equipos · Más con su icono, en ese orden', () => {
+  it('marca KING-OZONO® en texto y barra Trabajos · Ruta · Equipos · Más con su icono, en ese orden', () => {
     render(<MemoryRouter initialEntries={['/mis-trabajos']}><Marco tecnico /></MemoryRouter>)
     const cabecera = screen.getByRole('banner')
     expect(cabecera).toHaveTextContent('KING-OZONO®')
     expect(within(cabecera).queryByRole('img', { name: 'King Ozono' })).not.toBeInTheDocument()
     const nav = screen.getByRole('navigation', { name: 'Principal' })
     const enlaces = within(nav).getAllByRole('link')
-    expect(enlaces.map((a) => a.textContent)).toEqual(['Ruta', 'Trabajos', 'Equipos', 'Más'])
+    expect(enlaces.map((a) => a.textContent)).toEqual(['Trabajos', 'Ruta', 'Equipos', 'Más'])
     for (const a of enlaces) expect(a.querySelector('svg.icono-barra')).not.toBeNull()
   })
 

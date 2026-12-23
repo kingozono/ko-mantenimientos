@@ -130,7 +130,7 @@ describe('fuera del PC no cambia nada', () => {
     expect(screen.queryByRole('button', { name: /menú$/ })).toBeNull()
     expect(container.querySelector('.marco')).toHaveClass('con-barra')
     expect(container.querySelector('.marco')).not.toHaveClass('menu-contraido')
-    expect(within(nav()).getAllByRole('link').map((a) => a.textContent)).toEqual(['Ruta', 'Trabajos', 'Equipos', 'Más'])
+    expect(within(nav()).getAllByRole('link').map((a) => a.textContent)).toEqual(['Trabajos', 'Ruta', 'Equipos', 'Más'])
   })
 
   it('técnico en el PC: su menú de siempre, sin 3 rayas', () => {

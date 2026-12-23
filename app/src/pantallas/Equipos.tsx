@@ -1,7 +1,9 @@
 // Equipos (#36): dónde está cada equipo, sin llamar al taller. Solo lee `v_equipos_situacion` (#131). Si el perfil no
 // puede ver el trabajo (trabajo_visible = false), solo se dice si el equipo está en el taller o en el cliente, sin enlace.
 // PC (Encargo 2, 2.2): columnas equipo · dónde está · desde cuándo · cliente y centro · último movimiento; los bloques sin
-// identificar de un mismo trabajo, en una línea; cada equipo lleva a su ficha con el historial. El móvil sigue como estaba.
+// identificar de un mismo trabajo, en una línea; cada equipo lleva a su ficha con el historial.
+// Móvil V1.2 · 1C (23/12/2026): el técnico en el móvil ve EquiposMovil (buscador, cifras que filtran y lista por trabajo); la
+// oficina en el móvil y el tablero siguen como estaban.
 // Baja de equipos (21/12/2026): los equipos de baja que aún salen en la lista llevan la marca «De baja» (y su motivo), y la
 // búsqueda de la oficina enseña aparte los equipos de baja que coinciden (ya no salen en la lista: no tienen plan ni trabajo).
 import { useActualizarEnCabecera } from '../componentes/ActualizarCabecera'
@@ -15,6 +17,7 @@ import { usePc } from '../lib/pantalla'
 import { TituloSeccion } from '../componentes/ui/Seccion'
 import { Insignia, type TonoInsignia } from '../componentes/ui/Piezas'
 import { TableroTaller } from './TableroTaller'
+import { EquiposMovil } from './EquiposMovil'
 import { nombreTipo, useCatalogoTipos, type CatalogoNombres } from '../lib/tiposTrabajo'
 import { codigoTrabajo } from '../lib/trabajoCodigo'
 import { TEXTO_SIN_PLAN, claseEstado, fechaCorta } from '../lib/vencimientos'
@@ -301,7 +304,16 @@ function ListaPc({ lineas, movimientos, catalogo, oficina, hoy, marcas, motivos 
   )
 }
 
+/** Móvil V1.2 · 1C (23/12/2026): el técnico en el móvil ve la pantalla nueva (EquiposMovil); el tablero, el PC y la oficina,
+ *  la de siempre. */
 export function Equipos({ cliente, perfil }: { cliente: SupabaseClient; perfil: Perfil }) {
+  const pc = usePc()
+  const [params] = useSearchParams()
+  if (!pc && perfil.rol === 'tecnico' && params.get('vista') !== 'tablero') return <EquiposMovil cliente={cliente} perfil={perfil} />
+  return <EquiposClasico cliente={cliente} perfil={perfil} />
+}
+
+function EquiposClasico({ cliente, perfil }: { cliente: SupabaseClient; perfil: Perfil }) {
   const [params, setParams] = useSearchParams()
   const filtro: FiltroEquipos = {
     situacion: params.get('situacion') ?? '', tipo: params.get('tipo') ?? '',

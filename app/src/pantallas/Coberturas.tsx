@@ -22,7 +22,7 @@ function textoAlcance(c: Cobertura, nombre: (id: number) => string): string {
   if (c.familias.length === 0) return 'Todavía nada: faltan las familias'
   const grupos = new Map<number | null, string[]>()
   for (const f of c.familias) grupos.set(f.modelo_familia_id, [...(grupos.get(f.modelo_familia_id) ?? []), nombre(f.familia_id)])
-  const lista = (x: string[]) => (x.length < 2 ? x.join('') : `${x.slice(0, -1).join(', ')} y ${x[x.length - 1]}`)
+  const lista = (x: string[]) => new Intl.ListFormat('es').format(x)
   const general = grupos.get(null)
   return [general && lista(general), ...[...grupos].filter(([m]) => m !== null).map(([m, x]) => `en ${nombre(m!)}, ${general ? 'también ' : ''}${lista(x)}`)].filter(Boolean).join('; ')
 }

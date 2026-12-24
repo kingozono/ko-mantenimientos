@@ -24,7 +24,10 @@ button, .boton {
   border: 1px solid var(--boton-borde); border-radius: var(--radio-boton);
   background: var(--boton-fondo); color: #fff; cursor: pointer;
 }
-button:hover, .boton:hover { background: var(--boton-fondo-hover); border-color: var(--boton-borde); }
+/* Solo con ratón: al tocar una pantalla, el :hover se queda puesto y el botón sin fondo salía como un recuadro azul (24/12/2026). */
+@media (hover: hover) and (pointer: fine) {
+  button:hover, .boton:hover { background: var(--boton-fondo-hover); border-color: var(--boton-borde); }
+}
 button:disabled { opacity: 0.6; cursor: default; }
 button.secundario, .boton.secundario { background: var(--color-superficie); color: var(--color-tinta); border-color: var(--color-boton-secundario-borde); }
 button.secundario:hover, .boton.secundario:hover { background: var(--color-fondo); border-color: var(--color-borde-fuerte); }

@@ -46,6 +46,7 @@ select public.fn_plan_cobertura(pg_temp.c(8), '9001-97-01', 'TOTAL', pg_temp.yo(
 select pg_temp.abrir(10, 1), pg_temp.abrir(11, 2);
 select public.fn_trabajo_pieza_marcar(pg_temp.c(12), pg_temp.te(1), pg_temp.art('9001-971'), 1, pg_temp.yo(), 'OFICINA', 'TRANSPORTE', 'AGENCIA');
 select public.fn_trabajo_pieza_marcar(pg_temp.c(13), pg_temp.te(1), pg_temp.art('9001-972'), 1, pg_temp.yo(), 'OFICINA', 'CAIDA');
+select public.fn_trabajo_pieza_marcar(pg_temp.c(23), pg_temp.te(2), pg_temp.art('9001-971'), 1, pg_temp.yo(), 'OFICINA', 'MAL_USO');
 select public.fn_cobertura_guardar(pg_temp.c(14), '{"nombre": "Otra ficticia", "viajes_ida": 1, "viajes_vuelta": 1, "alcance": "TODAS"}', pg_temp.yo());
 select public.fn_modelo_cobertura_definida(pg_temp.c(15), pg_temp.modelo(), true, pg_temp.yo());
 select public.fn_plan_cobertura(pg_temp.c(16), '9001-97-03', 'OTRAFICTICIA', pg_temp.yo());
@@ -72,15 +73,16 @@ select pg_temp.espera('marcas', pg_temp.marcas(), '9001-971:11 9001-972:10 9001-
 \i supabase/vueltas/vuelta_20261224130000_coberturas.sql
 select pg_temp.sin_rastro(1);
 select pg_temp.espera('marcas tras la vuelta', pg_temp.marcas(), '9001-971:11 9001-972:10 9001-973:00 revisado');
-select pg_temp.espera('piezas tras la vuelta', pg_temp.piezas(), '9001-971:POR_REVISAR:false:NO_SE_COBRA 9001-972:SIN_CARGO:true:-');
+select pg_temp.espera('piezas tras la vuelta', pg_temp.piezas(), '9001-971:POR_REVISAR:false:NO_SE_COBRA 9001-972:SIN_CARGO:true:- 9001-971:POR_REVISAR:false:-');
 select pg_temp.espera('coberturas', (select string_agg(codigo || nombre || orden, ' ' order by orden) from public.coberturas), 'TOTALCobertura TOTAL1 SELECTCobertura SELECT2');
 select pg_temp.espera('respaldo', (select string_agg(que || n, ' ' order by que) from (select que, count(*) n from public.respaldo_vuelta_24130000 group by 1) z),
-  'coberturas3 coberturas_familias1 modelo_piezas_excepciones1 trabajo_piezas2 trabajos2');
+  'coberturas3 coberturas_familias1 modelo_piezas_excepciones1 trabajo_piezas3 trabajos2');
 
--- 4. Operar como antes.
+-- 4. Operar como antes. La marcada como mal uso se quita y se anota otra vez: sin causa, como siempre.
+select public.fn_trabajo_pieza_quitar(pg_temp.c(24), (select max(id) from public.trabajo_piezas), pg_temp.yo());
 select public.fn_trabajo_pieza_marcar(pg_temp.c(20), pg_temp.te(2), pg_temp.art('9001-972'), 1, pg_temp.yo(), 'OFICINA');
 select public.fn_trabajo_pieza_marcar(pg_temp.c(21), pg_temp.te(2), pg_temp.art('9001-971'), 1, pg_temp.yo(), 'OFICINA');
-select pg_temp.espera('la regla de antes', pg_temp.piezas(), '9001-971:POR_REVISAR:false:NO_SE_COBRA 9001-972:SIN_CARGO:true:- 9001-972:POR_REVISAR:false:- 9001-971:SIN_CARGO:true:-');
+select pg_temp.espera('la regla de antes', pg_temp.piezas(), '9001-971:POR_REVISAR:false:NO_SE_COBRA 9001-972:SIN_CARGO:true:- 9001-971:POR_REVISAR:false:- 9001-972:POR_REVISAR:false:- 9001-971:SIN_CARGO:true:-');
 
 -- 5. Reaplicar: las marcas de los modelos se conservan (a mano donde no coinciden con la regla) y el modelo sigue revisado.
 \i supabase/migrations/20261224130000_coberturas.sql
@@ -93,7 +95,7 @@ select pg_temp.espera('operar otra vez', (select cargo || causa from public.trab
 -- 6. Segunda vuelta: el respaldo conserva lo de la primera y añade lo nuevo.
 \i supabase/vueltas/vuelta_20261224130000_coberturas.sql
 select pg_temp.sin_rastro(2);
-select pg_temp.espera('respaldo de las dos vueltas', (select count(*) filter (where que = 'coberturas') || '|' || count(*) filter (where que = 'trabajo_piezas') || '|' || count(*) filter (where que = 'modelo_piezas_excepciones') from public.respaldo_vuelta_24130000), '5|3|3');
+select pg_temp.espera('respaldo de las dos vueltas', (select count(*) filter (where que = 'coberturas') || '|' || count(*) filter (where que = 'trabajo_piezas') || '|' || count(*) filter (where que = 'modelo_piezas_excepciones') from public.respaldo_vuelta_24130000), '5|4|3');
 select pg_temp.espera('marcas al final', pg_temp.marcas(), '9001-971:11 9001-972:10 9001-973:00 revisado');
 do $$ begin raise notice 'ENSAYO CORRECTO: se niega cuando debe, dos vueltas, nada mal entendido'; end $$;
 rollback;

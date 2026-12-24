@@ -2,7 +2,7 @@
 -- pieza cambiada (también por la cola del móvil) y viajes incluidos. Solo datos ficticios (cliente 9001).
 begin;
 create extension if not exists pgtap with schema extensions;
-select plan(74);
+select plan(80);
 
 insert into auth.users (id) select ('00000000-0000-0000-0000-0000000111a' || n)::uuid from generate_series(1, 5) n;
 insert into public.usuarios (id, nombre, rol, activo) values
@@ -38,10 +38,10 @@ create function pg_temp.cob(p_quien int, p_n text, p_c int, p jsonb) returns voi
   select pg_temp.como(p_quien, p_n, format('select public.fn_cobertura_guardar(%s, %L)', pg_temp.c(p_c), p)) $$;
 create function pg_temp.piezas(p_quien int, p_n text, p_c int, p_modelo text, p jsonb) returns void language sql as $$
   select pg_temp.como(p_quien, p_n, format('select public.fn_modelo_piezas_guardar(%s, %s, %L)', pg_temp.c(p_c), pg_temp.mod(p_modelo), p)) $$;
--- «A:si*» cubierta a mano, «B:no» por la regla; entre paréntesis, las causas que quedan fuera.
+-- «A:si*» cubierta a mano, «B:no» por la regla; entre paréntesis, las causas que quedan fuera (menos el mal uso, que lo está en todas).
 create function pg_temp.cubre(p_modelo text, p_cob text) returns text language sql security definer as $$
   select string_agg(replace(a.codigo, '9001-', '') || ':' || case when q.cubre then 'si' else 'no' end || case when q.excepcion is not null then '*' else '' end
-                    || case when q.causas_fuera <> '{}' then '(' || array_to_string(q.causas_fuera, '+') || ')' else '' end, ' ' order by a.codigo)
+                    || coalesce('(' || nullif(array_to_string(array_remove(q.causas_fuera, 'MAL_USO'), '+'), '') || ')', ''), ' ' order by a.codigo)
   from public.fn_coberturas_calculo(pg_temp.mod(p_modelo)) q join public.articulos a on a.id = q.articulo_id where q.cobertura = p_cob $$;
 create function pg_temp.copia(p_modelo text) returns text language sql security definer as $$
   select string_agg(replace(a.codigo, '9001-', '') || ':' || mp.cubre_total::int || mp.cubre_select::int, ' ' order by a.codigo)
@@ -52,8 +52,8 @@ create function pg_temp.pieza(p text) returns text language sql security definer
 
 -- ===== Carga inicial =====
 select is((select string_agg(codigo || '|' || nombre || '|' || alcance || '|' || coalesce(viajes_ida::text, '-') || '|' || coalesce(viajes_vuelta::text, '-') || '|' || cubre_mal_uso, ' · ' order by orden)
-           from public.coberturas), 'TOTAL|Cobertura TOTAL|TODAS|-|-|true · SELECT|Cobertura BÁSICA|FAMILIAS|1|1|true',
-  '1. la TOTAL cubre todo, sin límite de viajes; la BÁSICA (código SELECT), por familias, con 1 de ida y 1 de vuelta');
+           from public.coberturas), 'TOTAL|Cobertura TOTAL|TODAS|-|-|false · SELECT|Cobertura BÁSICA|FAMILIAS|1|1|false',
+  '1. la TOTAL cubre todo, sin límite de viajes; la BÁSICA (código SELECT), por familias, con 1 de ida y 1 de vuelta; ninguna incluye el mal uso');
 select is((select count(*)::int from public.coberturas_familias) + (select count(*)::int from public.coberturas_exclusiones), 0, '2. no se carga ninguna familia: las pone administración');
 
 select pg_temp.como(1, 'f' || n, format('select public.fn_familia_articulos_guardar(%s, %L)', pg_temp.c(n), jsonb_build_object('nombre', f)))
@@ -180,11 +180,26 @@ select is(pg_temp.v('rt'), pg_temp.v('m5'), '40. la oficina la revisa como cualq
 select pg_temp.marcar('m7', 78, 'w2', '9001-CAR');
 select is(pg_temp.pieza('9001-CAR'), 'false POR_REVISAR DESGASTE', '41. la BÁSICA no cubre la carcasa');
 select pg_temp.como(3, 'opc', format('select string_agg(codigo || '':'' || cubierta || '':'' || array_to_string(causas_fuera, ''+''), '' '' order by codigo) || '' · '' || max(cobertura_nombre) || '' · '' || max(array_to_string(causas, ''+'')) from public.fn_trabajo_piezas_opciones(%s) where codigo in (''9001-CAR'', ''9001-PLA'')', pg_temp.te('w1')));
-select is(pg_temp.v('opc'), '9001-CAR:true:CAIDA+TRANSPORTE 9001-PLA:true: · Cobertura TOTAL · DESGASTE+CAIDA+TRANSPORTE', '42. el técnico sabe qué pasará con cada causa; «mal uso» no se ofrece mientras todas lo cubran');
-select pg_temp.cob(1, 'mal', 79, '{"codigo": "TOTAL", "cubre_mal_uso": false}');
-select pg_temp.revisar(80, 'Generador ficticio');
+select is(pg_temp.v('opc'), '9001-CAR:true:CAIDA+MAL_USO+TRANSPORTE 9001-PLA:true:MAL_USO · Cobertura TOTAL · DESGASTE+CAIDA+TRANSPORTE+MAL_USO', '42. el técnico sabe qué pasará con cada causa; el mal uso se ofrece el último');
 select pg_temp.marcar('m8', 81, 'w1', '9001-PLA', ', p_causa => ''MAL_USO''');
-select is(pg_temp.pieza('9001-PLA'), 'false POR_REVISAR MAL_USO', '43. si administración decide que el mal uso no entra, queda por revisar');
+select is(pg_temp.pieza('9001-PLA'), 'false POR_REVISAR MAL_USO', '43. TOTAL: marcada como mal uso, la revisa la oficina');
+select pg_temp.quitar(150, '9001-PLA');
+select pg_temp.marcar('m9', 151, 'w1', '9001-PLA', ', p_causa => ''DESGASTE''');
+select is(pg_temp.pieza('9001-PLA'), 'true SIN_CARGO DESGASTE', '43b. TOTAL: en la duda, desgaste, y se cubre');
+select pg_temp.quitar(152, '9001-PLA');
+select pg_temp.marcar('m10', 153, 'w2', '9001-FIL');
+select is(pg_temp.pieza('9001-FIL'), 'true SIN_CARGO DESGASTE', '43c. BÁSICA: un móvil que no manda la causa sigue cubriendo');
+select pg_temp.quitar(154, '9001-FIL');
+select pg_temp.marcar('m11', 155, 'w2', '9001-FIL', ', p_causa => ''MAL_USO''');
+select is(pg_temp.pieza('9001-FIL'), 'false POR_REVISAR MAL_USO', '43d. BÁSICA: marcada como mal uso, también la revisa la oficina');
+-- Sigue siendo un parámetro: si una cobertura lo incluyera, se cubriría; si lo incluyen todas, no se ofrece.
+select pg_temp.cob(1, 'mt' || c, 156 + n, jsonb_build_object('codigo', c, 'cubre_mal_uso', true)) from (values (1, 'TOTAL'), (2, 'SELECT')) x(n, c);
+select pg_temp.revisar(79, 'Generador ficticio');
+select pg_temp.marcar('m12', 159, 'w1', '9001-PLA', ', p_causa => ''MAL_USO''');
+select pg_temp.como(3, 'opc2', format('select max(array_to_string(causas, ''+'')) from public.fn_trabajo_piezas_opciones(%s)', pg_temp.te('w1')));
+select is(pg_temp.pieza('9001-PLA') || ' · ' || pg_temp.v('opc2'), 'true SIN_CARGO MAL_USO · DESGASTE+CAIDA+TRANSPORTE', '43e. con el parámetro puesto se cubre, y si lo cubren todas no se ofrece');
+select pg_temp.cob(1, 'mf' || c, 160 + n, jsonb_build_object('codigo', c, 'cubre_mal_uso', false)) from (values (1, 'TOTAL'), (2, 'SELECT')) x(n, c);
+select pg_temp.revisar(80, 'Generador ficticio'); select pg_temp.revisar(163, 'Mural ficticio');
 
 -- ===== Cola del móvil =====
 create function pg_temp.enviar(p_quien int, p_n text, p_c int, p_op text, p_args jsonb) returns void language sql as $$
@@ -198,6 +213,8 @@ select pg_temp.enviar(3, 'c2r', 91, 'trabajo_pieza_quitar', jsonb_build_object('
 select is(pg_temp.v('c2') || pg_temp.v('c2r') || (select count(*) from public.trabajo_piezas where articulo_id = pg_temp.art('9001-SIN') and baja_en is null), 'APLICADAAPLICADA0', '46. y se quita, también reenviándolo');
 select pg_temp.enviar(3, 'c3', 92, 'trabajo_pieza_marcar', jsonb_build_object('trabajo_equipo_id', pg_temp.te('w1'), 'articulo_id', pg_temp.art('9001-SIN')));
 select is(pg_temp.pieza('9001-SIN'), 'true SIN_CARGO DESGASTE', '47. sin causa, desgaste');
+select pg_temp.enviar(3, 'c3m', 164, 'trabajo_pieza_marcar', jsonb_build_object('trabajo_equipo_id', pg_temp.te('w2'), 'articulo_id', pg_temp.art('9001-LAM'), 'causa', 'MAL_USO'));
+select is(pg_temp.v('c3m') || ' ' || pg_temp.pieza('9001-LAM') || ' ' || (select count(*) from public.pedido_lineas), 'APLICADA false POR_REVISAR MAL_USO 0', '47b. mal uso por la cola: por revisar, sin escribir nada en el pedido');
 select pg_temp.enviar(4, 'c4', 93, 'trabajo_pieza_marcar', jsonb_build_object('trabajo_equipo_id', pg_temp.te('w1'), 'articulo_id', pg_temp.art('9001-FIL')));
 select is(pg_temp.v('c4') || (select count(*) from public.conflictos), 'Ese trabajo no es tuyo0', '48. otro técnico no puede, ni deja un conflicto');
 select pg_temp.enviar(3, 'c5', 94, 'trabajo_equipo_diagnosticar', jsonb_build_object('trabajo_equipo_id', pg_temp.te('w1'), 'averia', 'Ficticia'));
@@ -208,6 +225,7 @@ select pg_temp.cob(1, 'n1', 100, '{"nombre": "Cobertura Plata ficticia"}');
 select is(pg_temp.v('n1'), 'Di cuántos viajes de ida y de vuelta incluye, o que no hay límite', '50. los viajes no se suponen');
 select pg_temp.cob(1, 'n2', 101, jsonb_build_object('nombre', 'Cobertura Plata ficticia', 'viajes_ida', 2, 'viajes_vuelta', null, 'familias', jsonb_build_array(jsonb_build_object('familia_id', pg_temp.fam('Otras')))));
 select is(pg_temp.v('n2'), 'PLATAFICTICIA', '51. la clave sale del nombre');
+select is((select cubre_mal_uso from public.coberturas where codigo = 'PLATAFICTICIA'), false, '51b. y nace sin incluir el mal uso');
 select pg_temp.cob(1, 'n2r', 101, jsonb_build_object('nombre', 'Cobertura Plata ficticia', 'viajes_ida', 2, 'viajes_vuelta', null, 'familias', jsonb_build_array(jsonb_build_object('familia_id', pg_temp.fam('Otras')))));
 select is(pg_temp.v('n2r') || (select count(*) from public.coberturas), 'PLATAFICTICIA3', '52. reintentar no crea otra');
 select pg_temp.cob(1, 'n3', 102, '{"nombre": "cobertura plata FICTICIA", "viajes_ida": 1, "viajes_vuelta": 1}');

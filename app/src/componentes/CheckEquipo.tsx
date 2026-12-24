@@ -1,7 +1,7 @@
 // El check que contesta el técnico al terminar un equipo (24/12/2026): líneas grandes, un toque por línea. [MÓVIL y PC]
 // Solo el formulario: ni lee ni guarda. Lo usan la ventana de «Terminado» (TerminarConCheck) y la vista previa de la ficha del modelo.
 import { useId, useRef, useState, type ReactNode } from 'react'
-import { TEXTO_CAUSA, TEXTO_TRANSPORTE, type Causa, type TransportePor } from '../lib/coberturas'
+import { AYUDA_CAUSA, TEXTO_CAUSA, TEXTO_TRANSPORTE, type Causa, type TransportePor } from '../lib/coberturas'
 import { deEnviado, paraEnviar, queFalta, respuestaNueva, respuestasIniciales, textoRespuesta,
   type CheckDeEquipo, type CheckEnviado, type LineaCheck, type Respuesta, type Respuestas } from '../lib/checks'
 import { Insignia } from './ui/Piezas'
@@ -131,6 +131,7 @@ function Linea({ l, x, causas, falta, alPoner }: {
               {[...new Set([...causas, x.causa])].map((c) => <option key={c} value={c}>{TEXTO_CAUSA[c]}</option>)}
             </select>
           </label>
+          {AYUDA_CAUSA[x.causa] && <p className="causa-ayuda" role="status">{AYUDA_CAUSA[x.causa]}</p>}
           {x.causa === 'TRANSPORTE' && (
             <label className="campo">Quién lo llevaba
               <select value={x.por} onChange={(e) => alPoner({ respuesta: 'SI', por: e.target.value as TransportePor })}>

@@ -160,7 +160,7 @@ export function PiezasModelo({ cliente, usuarioId, modeloId, puedeCambiar, admin
       <h2>Piezas y coberturas</h2>
       {datos.calculo && (
         <>
-          <p className="suave pequeno">Lo que cubre cada cobertura sale de su regla (Datos → Coberturas).{admin ? ' Aquí solo se ponen las excepciones de este modelo.' : ' Las excepciones las pone administración.'} Lo que no esté cubierto será cargo cuando el técnico lo anote, una vez declaradas revisadas las coberturas.</p>
+          <p className="suave pequeno">Lo que cubre cada cobertura sale de su regla (Datos → Coberturas).{admin ? ' Aquí solo se ponen las excepciones de este modelo.' : ' Las excepciones las pone administración.'} Lo que no esté cubierto será cargo cuando el técnico lo anote, una vez declaradas revisadas las coberturas.{datos.coberturas.some((c) => c.activa !== false && c.cubre_mal_uso === false) && ` El mal uso evidente no entra en: ${datos.coberturas.filter((c) => c.activa !== false && c.cubre_mal_uso === false).map((c) => c.nombre).join(', ')}.`}</p>
           <FamiliaModelo cliente={cliente} usuarioId={usuarioId} modeloId={modeloId} admin={admin} bloqueado={cambiado} alGuardar={() => setVez((v) => v + 1)} />
         </>
       )}

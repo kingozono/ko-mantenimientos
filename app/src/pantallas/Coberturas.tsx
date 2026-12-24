@@ -29,7 +29,7 @@ function textoAlcance(c: Cobertura, nombre: (id: number) => string): string {
 function textoFuera(c: Cobertura, nombre: (id: number) => string): string[] {
   const grupos = new Map<number, Causa[]>()
   for (const e of c.exclusiones) grupos.set(e.familia_id, [...(grupos.get(e.familia_id) ?? []), e.causa])
-  return [...[...grupos].map(([f, causas]) => `${nombre(f)} por ${textoCausas(causas)}`), ...(c.cubre_mal_uso ? [] : ['Nada por mal uso o manipulación'])]
+  return [...(c.alcance === 'FAMILIAS' ? ['Lo demás'] : []), ...[...grupos].map(([f, causas]) => `${nombre(f)} por ${textoCausas(causas)}`), ...(c.cubre_mal_uso ? [] : ['Mal uso evidente'])]
 }
 
 export function Coberturas({ cliente, perfil }: { cliente: SupabaseClient; perfil: Perfil }) {
@@ -85,7 +85,7 @@ function Lista({ coberturas, familias, alEditar }: Lectura & { alEditar?: (c: Co
                 <th scope="row"><span className="ts-nombre">{c.nombre}</span> {c.activa ? <Insignia tono="ok">Activa</Insignia> : <Insignia tono="neutra">Desactivada</Insignia>}
                   {c.explicacion && <span className="ts-explicacion">{c.explicacion}</span>}</th>
                 <td data-titulo="Cubre"><span>{textoAlcance(c, nombre)}</span></td>
-                <td data-titulo="No cubre">{fuera.length === 0 ? <span className="suave">{c.alcance === 'TODAS' ? 'Nada puesto' : 'Lo demás'}</span> : <span>{fuera.map((x) => <span key={x} className="cob-renglon">{x}</span>)}</span>}</td>
+                <td data-titulo="No cubre">{fuera.length === 0 ? <span className="suave">Nada puesto</span> : <span>{fuera.map((x) => <span key={x} className="cob-renglon">{x}</span>)}</span>}</td>
                 <td data-titulo="Viajes incluidos">{textoViajes(c)}</td>
                 <td data-titulo="Planes">{textoPlanes(c.planes)}</td>
                 {alEditar && <td className="ts-accion"><button type="button" className="secundario" aria-label={`Editar ${c.nombre}`} onClick={() => alEditar(c)}>Editar</button></td>}
@@ -110,7 +110,7 @@ function FormCobertura({ cliente, perfil, actual, familias, alTerminar, alCancel
   const [alcance, setAlcance] = useState<Cobertura['alcance']>(actual?.alcance ?? 'FAMILIAS')
   const [cubre, setCubre] = useState<FilaFamilia[]>(() => (actual?.familias ?? []).map((f) => ({ clave: ++siguiente, familia: f.familia_id, modelo: f.modelo_familia_id })))
   const [fuera, setFuera] = useState<FilaExclusion[]>(() => (actual?.exclusiones ?? []).map((e) => ({ clave: ++siguiente, familia: e.familia_id, causa: e.causa })))
-  const [malUso, setMalUso] = useState(actual?.cubre_mal_uso ?? true)
+  const [malUso, setMalUso] = useState(actual?.cubre_mal_uso ?? false)
   const [ida, setIda] = useState(actual ? String(actual.viajes_ida ?? '') : '1')
   const [vuelta, setVuelta] = useState(actual ? String(actual.viajes_vuelta ?? '') : '1')
   const [orden, setOrden] = useState(actual ? String(actual.orden) : '')
@@ -213,7 +213,8 @@ function FormCobertura({ cliente, perfil, actual, familias, alTerminar, alCancel
           </div>
         ))}
         <button type="button" className="secundario cob-anadir" disabled={ocupado || familias.length === 0} onClick={() => setFuera([...fuera, { clave: ++siguiente, familia: null, causa: '' }])}>Añadir lo que no cubre</button>
-        <label className="filtro-casilla"><input type="checkbox" checked={malUso} disabled={ocupado} onChange={(e) => setMalUso(e.target.checked)} /> Cubre también lo que se estropea por mal uso o manipulación</label>
+        <label className="filtro-casilla"><input type="checkbox" checked={malUso} disabled={ocupado} onChange={(e) => setMalUso(e.target.checked)} /> Cubre también el mal uso evidente</label>
+        <p className="suave pequeno">Sin marcar, lo que el técnico anote como «Mal uso evidente» lo revisa la oficina; en la duda se anota Desgaste y se cubre.</p>
       </section>
 
       <fieldset disabled={ocupado}>

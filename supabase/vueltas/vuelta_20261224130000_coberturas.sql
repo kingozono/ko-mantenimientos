@@ -3,6 +3,7 @@
 -- SE NIEGA a correr, y dice por qué, si hay datos que la versión anterior entendería mal:
 --   · planes, trabajos o piezas con una cobertura que no sea TOTAL ni SELECT (la app anterior no las conoce);
 --   · piezas rotas en el transporte que la oficina todavía no ha revisado (la app anterior las enseñaría como un cargo al cliente).
+-- Una pieza marcada como mal uso sigue «por revisar», pero la app anterior no enseña la causa: queda en el respaldo.
 -- Los modelos conservan lo que cubría cada cobertura en cada pieza (era una copia de lectura y vuelve a ser el dato), y si estaban revisados.
 -- Antes de quitar nada COPIA los parámetros, las familias, las exclusiones, las excepciones, la familia de cada modelo, la causa de cada
 -- pieza y las revisiones de viajes a tablas de respaldo sin permisos para la app; se crean una vez y CADA vuelta añade lo suyo.

@@ -144,7 +144,7 @@ export function CheckModelo({ cliente, usuarioId, modeloId, admin, vez = 0, alCa
 const deCheck = (check: Check | null, articulos: ArticuloModelo[]): Linea[] => (check?.lineas ?? []).filter((l) => articulos.some((a) => a.articulo_id === Number(l.articulo_id)))
   .map((l) => ({ articulo_id: Number(l.articulo_id), obligatorio: l.obligatorio }))
 const deMuestra = (lineas: Linea[], porId: Map<number, ArticuloModelo>): CheckDeEquipo => ({
-  trabajo_equipo_id: 0, equipo_id: 0, modelo_id: 0, modelo: null, sin_check: null, check_id: 0, version: null, causas: ['DESGASTE', 'CAIDA', 'TRANSPORTE'], otras: [], anterior: null,
+  trabajo_equipo_id: 0, equipo_id: 0, modelo_id: 0, modelo: null, sin_check: null, check_id: 0, version: null, causas: ['DESGASTE', 'CAIDA', 'TRANSPORTE', 'MAL_USO'], otras: [], anterior: null,
   lineas: lineas.map((l) => { const a = porId.get(l.articulo_id)!; return { linea_id: l.articulo_id, articulo_id: l.articulo_id, clase: a.clase, descripcion: a.descripcion, obligatorio: l.obligatorio, habitual: a.cantidad } }),
 })
 

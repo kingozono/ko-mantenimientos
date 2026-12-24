@@ -8,6 +8,8 @@
 --     modelo, cada una tenga un precio dependiente del tipo de servicio [...]»
 --   · 10:47 «El desplazamiento va dentro del precio del servicio 1 de ida y 1 de vuelta para basico y sin limite para total.»
 --     Cobertura TOTAL: «Todo menos carcasa por caida o rotura en el transporte.»
+--   · 14:07 «TOTAL y la BÁSICA DIFICIL saber si es por mal uso, al menos que sea muy evidente, asi que no se incluye mal uso pero por
+--     defecto si se cubre». Ninguna incluye el mal uso, pero solo cuenta si se marca expresamente; sin marcarlo es desgaste y se cubre.
 --
 -- Qué añade:
 --   1. `coberturas`: explicación, activa, viajes de ida y de vuelta incluidos (vacío = sin límite), qué cubre (todas las piezas o solo
@@ -43,7 +45,7 @@ alter table public.coberturas
   add column viajes_ida     smallint check (viajes_ida between 0 and 99),
   add column viajes_vuelta  smallint check (viajes_vuelta between 0 and 99),
   add column alcance        text not null default 'FAMILIAS' check (alcance in ('TODAS', 'FAMILIAS')),
-  add column cubre_mal_uso  boolean not null default true,
+  add column cubre_mal_uso  boolean not null default false,
   add column creado_en      timestamptz not null default now(),
   add column creado_por     uuid references public.usuarios (id),
   add column actualizado_en timestamptz not null default now();
@@ -53,7 +55,7 @@ comment on column public.coberturas.codigo is 'Clave estable (planes, trabajos y
 comment on column public.coberturas.viajes_ida is 'Viajes de ida incluidos. Vacío: sin límite.';
 comment on column public.coberturas.viajes_vuelta is 'Viajes de vuelta incluidos. Vacío: sin límite.';
 comment on column public.coberturas.alcance is 'TODAS: cubre todas las piezas. FAMILIAS: solo las de las familias de coberturas_familias.';
-comment on column public.coberturas.cubre_mal_uso is 'Si cubre también lo que se estropea por mal uso o manipulación. Pendiente de confirmar por administración.';
+comment on column public.coberturas.cubre_mal_uso is 'Si cubre también el mal uso evidente. Por defecto, no (administración, 24/12/2026, 14:07). Ante la duda la causa es DESGASTE y se cubre: solo cuenta lo que se marca expresamente como MAL_USO.';
 -- Dos coberturas pueden compartir número de orden mientras se reordenan (a igual orden, por código).
 alter table public.coberturas drop constraint coberturas_orden_key;
 create index coberturas_creado_por_idx on public.coberturas (creado_por);
@@ -314,7 +316,7 @@ begin
     if not found then raise exception 'La cobertura no existe'; end if;
     n := a;
   else
-    n.activa := true; n.cubre_mal_uso := true; n.alcance := 'FAMILIAS';
+    n.activa := true; n.cubre_mal_uso := false; n.alcance := 'FAMILIAS';
     if not (p_cobertura ? 'viajes_ida' and p_cobertura ? 'viajes_vuelta') then
       raise exception 'Di cuántos viajes de ida y de vuelta incluye, o que no hay límite';
     end if;

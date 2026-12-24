@@ -12,13 +12,14 @@ import { AlmacenMemoria } from '../lib/cola/almacen'
 import type { Anotacion } from '../lib/cola/tipos'
 import { clienteFalso } from '../pruebas/clienteFalso'
 import { YO, tablasTaller } from '../pruebas/tallerFicticio'
+import { AYUDA_CAUSA } from '../lib/coberturas'
 
 const configOk = { ok: true as const, url: 'https://ejemplo.supabase.co', clave: 'sb_publishable_ficticia' }
 const sinRed = { data: null, error: { message: 'TypeError: Failed to fetch' }, status: 0 }
 const ok = (data: unknown) => ({ data, error: null, status: 200 })
 const linea = (linea_id: number, descripcion: string, mas = {}) => ({ linea_id, articulo_id: linea_id + 100, clase: 'PIEZA' as const, descripcion, obligatorio: true, habitual: 1, anotada: null, ...mas })
 const check = (id: number, mas: Partial<CheckDeEquipo> = {}): CheckDeEquipo => ({ trabajo_equipo_id: id, equipo_id: 900 + id, modelo_id: 7, modelo: 'Generador ficticio A', sin_check: null, check_id: 5, version: 2,
-  causas: ['DESGASTE', 'CAIDA', 'TRANSPORTE'], otras: [], anterior: null,
+  causas: ['DESGASTE', 'CAIDA', 'TRANSPORTE', 'MAL_USO'], otras: [], anterior: null,
   lineas: [linea(1, 'Lámpara ficticia', { habitual: 2 }), linea(2, 'Filtro ficticio', { obligatorio: false }), linea(3, 'Limpieza ficticia', { clase: 'TAREA' })], ...mas })
 const sin = (id: number, sin_check: CheckDeEquipo['sin_check']) => check(id, { sin_check, check_id: null, lineas: null })
 
@@ -68,6 +69,20 @@ describe('Terminado con su check', () => {
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
     expect(await args(almacen)).toEqual([{ trabajo_equipo_id: 1, fecha: expect.any(String), check: { check_id: 5, ninguna: false, respuestas: [
       { linea_id: 1, respuesta: 'SI', cantidad: 1, causa: 'TRANSPORTE', transporte_por: 'AGENCIA' }, { linea_id: 3, respuesta: 'SI' }] } }])
+  })
+
+  it('la causa parte de desgaste; al elegir mal uso evidente sale la misma ayuda que en las piezas cambiadas', async () => {
+    const { almacen } = montar([check(1), check(2)])
+    await terminado('FIC-0001'); await ventana()
+    await pulsar('Lámpara ficticia', 'Cambiada')
+    const causa = screen.getByLabelText('Por qué')
+    expect(causa).toHaveDisplayValue('Desgaste')
+    expect(screen.queryByText(AYUDA_CAUSA.MAL_USO!)).not.toBeInTheDocument()
+    await userEvent.selectOptions(causa, 'Mal uso evidente')
+    expect(screen.getByText(AYUDA_CAUSA.MAL_USO!)).toBeInTheDocument()
+    await pulsar('Limpieza ficticia', 'Hecha')
+    await terminar()
+    await waitFor(async () => expect(await args(almacen)).toMatchObject([{ check: { respuestas: [{ linea_id: 1, causa: 'MAL_USO' }, { linea_id: 3 }] } }]))
   })
 
   it('«No he cambiado ninguna pieza» contesta todas; el siguiente igual ofrece repetirlo y lo enseña antes', async () => {

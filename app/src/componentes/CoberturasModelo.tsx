@@ -22,6 +22,8 @@ export function CoberturasPieza({ nombre, pieza, coberturas, calculo, admin, alC
       {visibles.map((c) => {
         const q = calculo.find((x) => x.cobertura === c.codigo)
         const aMano = c.codigo in excepciones
+        // El mal uso que no incluye la cobertura entera se dice una vez arriba, no en cada pieza.
+        const fuera = (q?.causas_fuera ?? []).filter((x) => x !== 'MAL_USO' || c.cubre_mal_uso !== false)
         const cubre = aMano ? excepciones[c.codigo] : q?.regla
         return (
           <span key={c.codigo} className="cob-celda">
@@ -37,7 +39,7 @@ export function CoberturasPieza({ nombre, pieza, coberturas, calculo, admin, alC
               <span className="cob-valor">{cubre === undefined ? '—' : siNo(cubre)} {aMano ? <Insignia tono="aviso">A mano</Insignia> : <span className="suave pequeno">por la regla</span>}</span>
             )}
             {admin && aMano && q && <span className="suave pequeno">La regla dice: {siNo(q.regla).toLowerCase()}</span>}
-            {cubre && q && q.causas_fuera.length > 0 && <span className="suave pequeno">Salvo {textoCausas(q.causas_fuera)}</span>}
+            {cubre && fuera.length > 0 && <span className="suave pequeno">Salvo {textoCausas(fuera)}</span>}
           </span>
         )
       })}

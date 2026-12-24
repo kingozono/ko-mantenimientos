@@ -2,7 +2,7 @@
 -- móvil; cuándo no bloquea; rectificar; permisos. Solo datos ficticios (cliente 9001). Todo con las funciones que usa la app.
 begin;
 create extension if not exists pgtap with schema extensions;
-select plan(60);
+select plan(61);
 
 insert into auth.users (id) select ('00000000-0000-0000-0000-0000000113a' || n)::uuid from generate_series(1, 5) n;
 insert into public.usuarios (id, nombre, rol, activo) values
@@ -126,6 +126,8 @@ select pg_temp.opc(3, 'o5', 'S5', 'sin_check'); select is(pg_temp.v('o5'), 'NO_A
 select pg_temp.opc(4, 'ob', 'S1', 'lineas'); select is(pg_temp.v('ob'), null, 'el equipo de un trabajo ajeno no sale');
 
 -- ===== Terminar con el check, por la cola =====
+select pg_temp.como(3, 'causas', format('select array_to_string(causas, ''+'') from public.fn_trabajo_checks_opciones(array[%s]::bigint[])', pg_temp.te('S1')));
+select is(pg_temp.v('causas'), 'DESGASTE+CAIDA+TRANSPORTE+MAL_USO', 'el check ofrece las mismas causas que las piezas cambiadas; desgaste, la primera');
 select pg_temp.movil(3, 'falta', 50, pg_temp.args('S1', jsonb_build_object('check_id', pg_temp.chk('Mural ficticio'), 'respuestas', jsonb_build_array(pg_temp.r(pg_temp.chk('Mural ficticio'), 'L', 'SI')))));
 select is(pg_temp.v('falta'), 'Falta contestar en el check: Transformador ficticio', 'si falta algo obligatorio, dice qué');
 select is(pg_temp.sit('S1') || coalesce(pg_temp.piezas('S1'), ' sin piezas') || (select count(*) from public.trabajo_checks), 'EN_CLIENTE sin piezas0', 'y no entra nada: ni terminado, ni piezas, ni check');

@@ -68,7 +68,7 @@ Las pruebas de este encargo comprueban la estructura (tablas, RLS, restricciones
 - `coberturas_familias`: familias de artículos que cubre, en todos los modelos o solo en los de una familia (`modelos_equipos.familia_id`, de la misma tabla `familias_articulos`). `coberturas_exclusiones`: familia + causa que no cubre.
 - La regla está en un solo sitio, `fn_coberturas_calculo`. `modelo_piezas_excepciones` es lo puesto a mano y manda sobre la regla. `modelo_piezas.cubre_total` y `cubre_select` son una copia de lectura.
 - Un modelo sin revisar no calcula cobertura. Si cambia lo que se cubre en él (la regla, una familia, una pieza o una excepción), deja de estar revisado.
-- `trabajo_piezas.causa`: `DESGASTE`, `CAIDA`, `TRANSPORTE` o `MAL_USO`. Lo roto en el transporte queda siempre por revisar, con quién lo llevaba.
+- `trabajo_piezas.causa`: `DESGASTE`, `CAIDA`, `TRANSPORTE` o `MAL_USO`. Lo roto en el transporte queda siempre por revisar, con quién lo llevaba. Ninguna cobertura incluye el mal uso (`cubre_mal_uso`), pero solo cuenta si se marca: sin causa o en la duda es `DESGASTE` y se cubre.
 - `v_viajes_trabajo` cuenta los viajes hechos frente a `trabajos.viajes_incluidos`, congelados al abrir. Una recogida es una ida; una entrega, una vuelta; un mantenimiento en el centro, las dos. Una visita fallida no cuenta. Nada se cobra solo.
 
 ## Check del técnico (24/12/2026)

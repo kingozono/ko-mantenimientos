@@ -1,7 +1,7 @@
 // Catálogo de artículos (#545) e importador del fichero de Líder.
 // Se leen directamente; se escriben SOLO con las funciones de la base de datos:
-//   · fn_articulos_importar(p_clave, p_filas)   alta o actualización por código (Oficina y Administración)
-//   · fn_articulo_guardar(p_clave, p_articulo)  alta a mano, pendiente de dar de alta en Líder
+//   · fn_articulos_importar(p_clave, p_filas)   alta o actualización por código (Oficina y Administración); no pisa familia ni grupo
+//   · fn_articulo_guardar(p_clave, p_articulo)  alta a mano, pendiente de dar de alta en Líder; de uno de Líder, solo familia y grupo
 //   · fn_modelo_piezas_guardar(p_clave, p_modelo_id, p_piezas)  escandallo de un modelo
 // Sin la migración aplicada, las lecturas devuelven null y las pantallas lo dicen: nada se rompe.
 // Repositorio público: sin datos.
@@ -42,7 +42,7 @@ export type ArticuloEntrada = {
   iva_porcentaje?: number | null
   es_servicio?: boolean | null
   vigente?: boolean | null
-  /** Solo a mano: el fichero trae código o nombre. */
+  /** A mano, o de un respaldo; un fichero de Líder trae código o nombre. */
   familia_id?: number | null
   grupo_id?: number | null
   grupo_codigo?: string | null
@@ -120,8 +120,10 @@ export async function leerPiezas(cliente: SupabaseClient, modeloId: number): Pro
     (cubre_total === undefined ? { articulo_id, cantidad } : { articulo_id, cantidad, cubre_total: !!cubre_total, cubre_select: !!cubre_select }))
 }
 
-export const importarArticulos = (cliente: SupabaseClient, usuarioId: string, clave: string, filas: ArticuloEntrada[]) =>
-  rpcComoUsuario(cliente, usuarioId, 'fn_articulos_importar', { p_clave: clave, p_filas: filas })
+/** `cambiarApartados`: cambia también la familia y el grupo de los artículos que ya los tienen. Sin él, la base solo rellena los que
+ *  faltan. Solo se manda si se pide: la base sin la migración no conoce ese parámetro. */
+export const importarArticulos = (cliente: SupabaseClient, usuarioId: string, clave: string, filas: ArticuloEntrada[], cambiarApartados = false) =>
+  rpcComoUsuario(cliente, usuarioId, 'fn_articulos_importar', { p_clave: clave, p_filas: filas, ...(cambiarApartados && { p_cambiar_apartados: true }) })
 
 export const guardarArticulo = (cliente: SupabaseClient, usuarioId: string, clave: string, articulo: ArticuloEntrada) =>
   rpcComoUsuario(cliente, usuarioId, 'fn_articulo_guardar', { p_clave: clave, p_articulo: articulo })
@@ -232,6 +234,14 @@ export function columnaOrigen(cabecera: string[], datos: string[][]): number | n
   return valores.length > 0 && valores.every((v) => v === 'LIDER' || v === 'MANUAL') ? i : null
 }
 
+/** Los números internos de la familia y del grupo, que solo lleva un respaldo de SAT-KO. */
+export const TITULO_INTERNO = { familia: 'Número interno de la familia', grupo: 'Número interno del grupo/modelo' } as const
+export type Internos = { familia: number; grupo: number }
+export const columnasInternas = (cabecera: string[]): Internos => {
+  const de = (t: string) => cabecera.findIndex((c) => normalizar(c) === normalizar(t))
+  return { familia: de(TITULO_INTERNO.familia), grupo: de(TITULO_INTERNO.grupo) }
+}
+
 export type Lectura = {
   filas: ArticuloEntrada[]; errores: string[]; columnas: CampoImportacion[]
   /** Códigos que el respaldo trae como MANUAL (pendientes de Líder): no pueden ir por la importación de Líder. */
@@ -243,11 +253,13 @@ const ERROR_EXCEL = /^#(N\/[AD]|¡?REF!|¡?VALUE!|¡?VALOR!|¡?DIV\/0!|¿?NAME\?
 /** Convierte las filas del fichero (sin la cabecera) en artículos, y lista lo que está mal, con su número de fila.
  *  Una columna que no viene, o una celda vacía, NO se manda: el dato guardado se conserva (en un artículo nuevo queda
  *  vacío, y «vigente» por defecto). Un valor que no se entiende es un error: no se adivina. */
-export function convertirFilas(datos: string[][], col: Correspondencia, { primera = 2, origen = null }: {
+export function convertirFilas(datos: string[][], col: Correspondencia, { primera = 2, origen = null, internos = null }: {
   /** Número de fila del fichero de la primera fila de `datos` (2 si la cabecera es la 1). */
   primera?: number
   /** Columna «Origen», si es un respaldo de SAT-KO (columnaOrigen). */
   origen?: number | null
+  /** Columnas con los números internos (columnasInternas). Solo se miran en un respaldo. */
+  internos?: Internos | null
 } = {}): Lectura {
   const manuales = new Set<string>()
   const filas: ArticuloEntrada[] = []
@@ -274,6 +286,7 @@ export function convertirFilas(datos: string[][], col: Correspondencia, { primer
     if (celda(f, 'familia_nombre')) a.familia_nombre = celda(f, 'familia_nombre')
     if (celda(f, 'grupo_codigo')) a.grupo_codigo = celda(f, 'grupo_codigo')
     if (celda(f, 'grupo_nombre')) a.grupo_nombre = celda(f, 'grupo_nombre')
+    if (origen != null && internos) for (const que of ['familia', 'grupo'] as const) { const v = (f[internos[que]] ?? '').trim(); if (/^\d{1,15}$/.test(v)) a[`${que}_id`] = Number(v) }
     if (celda(f, 'unidad')) a.unidad = celda(f, 'unidad')
     if (origen != null && (f[origen] ?? '').trim().toUpperCase() === 'MANUAL') manuales.add(codigo)
     filas.push(a)

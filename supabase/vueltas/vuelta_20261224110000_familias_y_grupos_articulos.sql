@@ -5,6 +5,8 @@
 -- El grupo/modelo no existía antes en los artículos: deja de verse y solo queda en el respaldo.
 -- Antes de quitar nada COPIA las familias (con su árbol y si están activas), los grupos y qué familia y qué grupo tenía cada
 -- artículo a tres tablas de respaldo, con RLS y sin permisos para nadie de la app. Se crean vacías una vez y CADA vuelta añade lo suyo (columna copiado_en).
+-- La familia puesta en la app a un artículo de Líder se conserva como texto, pero desde entonces la próxima importación la cambia por
+-- la que traiga el fichero, como antes, y de esos artículos ya no se cambia nada en la app.
 -- No toca los eventos. Ninguna protección depende de lo que se quita: los permisos de artículos no cambian.
 -- La app sigue funcionando sin la migración: la familia vuelve a ser un texto en el alta y no salen familias ni grupos.
 -- Si después se vuelve a aplicar la migración, las familias se rehacen desde los textos de los artículos. Las que no tenían
@@ -93,7 +95,8 @@ begin
   return r;
 end $$;
 
-create or replace function public.fn_articulos_importar(p_clave uuid, p_filas jsonb, p_autor uuid default null,
+drop function public.fn_articulos_importar(uuid, jsonb, uuid, text, boolean);
+create function public.fn_articulos_importar(p_clave uuid, p_filas jsonb, p_autor uuid default null,
                                              p_origen text default 'OFICINA')
 returns jsonb language plpgsql security definer set search_path = '' as $$
 declare
@@ -166,6 +169,10 @@ begin
     jsonb_build_object('resultado', v_res, 'filas', jsonb_array_length(p_filas), 'peticion', v_huella), p_origen, v_quien.autor);
   return v_res;
 end $$;
+comment on function public.fn_articulos_importar(uuid, jsonb, uuid, text) is
+  'Importa artículos del fichero de Líder por código: alta o actualización. No da de baja los que no vienen. Oficina y Administración.';
+revoke all on function public.fn_articulos_importar(uuid, jsonb, uuid, text) from public, anon;
+grant execute on function public.fn_articulos_importar(uuid, jsonb, uuid, text) to authenticated;
 
 create or replace function public.fn_articulo_guardar(p_clave uuid, p_articulo jsonb, p_autor uuid default null,
                                            p_origen text default 'OFICINA')

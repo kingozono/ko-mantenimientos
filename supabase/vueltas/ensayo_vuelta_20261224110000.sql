@@ -39,17 +39,27 @@ select pg_temp.fam(12, '{"nombre": "Sin artículos ficticia"}');
 select pg_temp.art(10, jsonb_build_object('codigo', '9001-A', 'descripcion', 'A', 'familia_id', (select id from public.familias_articulos where codigo = '01-01')));
 select pg_temp.gru(10, '{"codigo": "007", "nombre": "Grupo ficticio"}');
 select pg_temp.art(11, jsonb_build_object('codigo', '9001-B', 'descripcion', 'B', 'grupo_id', (select id from public.grupos_articulos where codigo = '007')));
+-- Un artículo de Líder con la familia y el grupo puestos en la app.
+create function pg_temp.imp(clave int, filas jsonb) returns jsonb language plpgsql as $$ begin
+  return public.fn_articulos_importar(('00000000-0000-0000-0000-0000e11040' || clave)::uuid, filas, '00000000-0000-0000-0000-0000000e1101'); end $$;
+select pg_temp.imp(10, '[{"codigo": "9001-L", "descripcion": "L"}]');
+select pg_temp.art(12, jsonb_build_object('codigo', '9001-L', 'descripcion', 'L', 'familia_id', (select id from public.familias_articulos where codigo = '01'),
+  'grupo_id', (select id from public.grupos_articulos where codigo = '007')));
+select pg_temp.imp(11, '[{"codigo": "9001-L", "descripcion": "L", "familia_codigo": "01-01"}]');
+select pg_temp.espera('importar no pisa', (select familia_codigo from public.articulos where codigo = '9001-L'), '01');
 create temp table n as select count(*) as eventos from public.eventos;
 
 -- 2. Vuelta: los artículos conservan su familia como texto; las familias y su árbol, en el respaldo.
 \i supabase/vueltas/vuelta_20261224110000_familias_y_grupos_articulos.sql
 select pg_temp.sin_rastro(1);
-select pg_temp.espera('textos tras la 1.ª vuelta', pg_temp.textos(), '9001-A=01-01/Lámparas · 9001-B=-/-');
+select pg_temp.espera('textos tras la 1.ª vuelta', pg_temp.textos(), '9001-A=01-01/Lámparas · 9001-B=-/- · 9001-L=01/Repuestos ficticios');
 select pg_temp.espera('eventos', (select count(*) from public.eventos)::text, (select eventos from n)::text);
 select pg_temp.espera('respaldo', (select count(*) || '|' || count(familia_padre_id) from public.respaldo_vuelta_24110000_familias), '3|1');
-select pg_temp.espera('respaldo de los grupos', (select g.nombre || ' > ' || a.codigo from public.respaldo_vuelta_24110000_grupos g join public.respaldo_vuelta_24110000_articulos a on a.grupo_id = g.id), 'Grupo ficticio > 9001-B');
+select pg_temp.espera('respaldo de los grupos', (select string_agg(g.nombre || ' > ' || a.codigo, ', ' order by a.codigo) from public.respaldo_vuelta_24110000_grupos g join public.respaldo_vuelta_24110000_articulos a on a.grupo_id = g.id), 'Grupo ficticio > 9001-B, Grupo ficticio > 9001-L');
 
 -- 3. Operar como antes de la migración: textos libres, repetidos y distintos.
+select pg_temp.imp(12, '[{"codigo": "9001-L", "descripcion": "L", "familia_codigo": "01-01", "familia_nombre": "Lámparas"}]');
+select pg_temp.espera('sin la migración, importar vuelve a cambiar la familia', (select familia_codigo from public.articulos where codigo = '9001-L'), '01-01');
 select pg_temp.art(20, '{"codigo": "9001-C", "descripcion": "C", "familia_nombre": "Filtros ficticios"}');
 select pg_temp.art(21, '{"codigo": "9001-D", "descripcion": "D", "familia_nombre": "FILTROS  ficticios"}');
 select pg_temp.art(22, '{"codigo": "9001-E", "descripcion": "E", "familia_nombre": "lamparas"}');
@@ -60,7 +70,7 @@ create temp table antes as select id, familia_codigo, familia_nombre from public
 -- 4. Reaplicar: convierte sin perder nada.
 \i supabase/migrations/20261224110000_familias_y_grupos_articulos.sql
 select pg_temp.espera('conversión', pg_temp.textos(), '9001-A=01-01/Lámparas · 9001-B=-/- · 9001-C=-/' || (select nombre from public.familias_articulos where nombre_norm = 'filtros ficticios')
-  || ' · 9001-D=-/' || (select nombre from public.familias_articulos where nombre_norm = 'filtros ficticios') || ' · 9001-E=01-01/Lámparas · 9001-F=02/Lámparas (02) · 9001-G=03/03');
+  || ' · 9001-D=-/' || (select nombre from public.familias_articulos where nombre_norm = 'filtros ficticios') || ' · 9001-E=01-01/Lámparas · 9001-F=02/Lámparas (02) · 9001-G=03/03 · 9001-L=01-01/Lámparas');
 select pg_temp.espera('familias creadas', (select count(*) from public.familias_articulos)::text, '4');
 select pg_temp.espera('originales guardados', (select string_agg(o ->> 'familia_nombre', ',' order by (o ->> 'articulo_id')::bigint) from public.eventos e, jsonb_array_elements(e.datos -> 'originales') o
   where e.tipo = 'familias_articulos_convertir'), (select string_agg(familia_nombre, ',' order by id) from antes where familia_codigo is not null or familia_nombre is not null));

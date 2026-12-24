@@ -35,16 +35,25 @@ const nombresFamilia = (lista: Articulo[]) => {
   return m
 }
 
-export type Indice = { a: Articulo; texto: string; familia: string; grupo: string }[]
+export type Indice = { a: Articulo; texto: string; familia: string; grupo: string
+  /** Su familia y todas de las que cuelga: al filtrar por una salen también los de las que cuelgan de ella. */
+  familias: string[] }[]
 
 /** El catálogo preparado para buscar. La familia es la suya (familia_id). Sin las familias en la base, se identifica
  *  por su código, y un alta a mano, que solo trae el nombre, se junta con la que se llame igual. */
-export function indexar(lista: Articulo[]): Indice {
+export function indexar(lista: Articulo[], familias: Apartado[] = []): Indice {
   const porNombre = nombresFamilia(lista)
+  const padre = new Map(familias.map((f) => [f.id, f.familia_padre_id])), cadenas = new Map<number, string[]>()
+  const cadena = (id: number): string[] => {
+    let c = cadenas.get(id)
+    if (!c) { const p = padre.get(id); c = [`f${id}`, ...(p == null ? [] : cadena(p))]; cadenas.set(id, c) }
+    return c
+  }
   return lista.map((a) => ({
     a, texto: plano(`${a.codigo} ${a.descripcion} ${a.familia_nombre ?? ''} ${a.familia_codigo ?? ''} ${a.grupo_nombre ?? ''} ${a.grupo_codigo ?? ''}`),
     grupo: a.grupo_id != null ? `g${a.grupo_id}` : SIN_FAMILIA,
     familia: a.familia_id != null ? `f${a.familia_id}` : a.familia_codigo ?? (a.familia_nombre ? porNombre.get(plano(a.familia_nombre)) ?? a.familia_nombre : SIN_FAMILIA),
+    familias: a.familia_id != null ? cadena(a.familia_id) : [],
   }))
 }
 
@@ -55,10 +64,10 @@ export function buscar(indice: Indice, q: string): Indice {
 }
 
 export function filtrar(indice: Indice, f: Filtros): Indice {
-  return indice.filter(({ a, familia, grupo }) =>
+  return indice.filter(({ a, familia, familias, grupo }) =>
     (f.estado === 'todos' || a.vigente === (f.estado === ''))
     && f.tipo.includes(tipoDe(a))
-    && (!f.familia || familia === f.familia)
+    && (!f.familia || familia === f.familia || familias.includes(f.familia))
     && (!f.grupo || grupo === f.grupo)
     && (!f.pendientes || a.origen === 'MANUAL'))
 }
@@ -83,24 +92,28 @@ export function ordenar(indice: Indice, por: Orden, sentido: Sentido, q = ''): A
 
 export type Opcion = { clave: string; nombre: string; cuantos: number }
 
-/** Las familias (o los grupos) con cuántos artículos se verían al elegirlos (con la búsqueda y los demás filtros puestos).
- *  `rutas`: el nombre entero, con de quién cuelga, para distinguir dos que se llamen igual. */
-export function opciones(que: Que, indice: Indice, encontrados: Indice, f: Filtros, rutas?: Map<string, string>): Opcion[] {
+/** Las familias (o los grupos) con cuántos artículos se verían al elegirlos (con la búsqueda y los demás filtros puestos). Una familia
+ *  cuenta también los de las que cuelgan de ella y, con el árbol, salen en su orden y sangradas. */
+export function opciones(que: Que, indice: Indice, encontrados: Indice, f: Filtros, apartados: Apartado[] = []): Opcion[] {
   const m = new Map<string, Opcion>()
+  const sumar = (clave: string, nombre: string, cuantos: number) => {
+    const o = m.get(clave) ?? { clave, nombre: '', cuantos: 0 }
+    o.nombre ||= nombre
+    o.cuantos += cuantos
+    m.set(clave, o)
+  }
   for (const x of filtrar(encontrados, { ...f, [que]: '' })) {
-    const o = m.get(x[que]) ?? { clave: x[que], nombre: '', cuantos: 0 }
-    o.nombre ||= x.a[`${que}_nombre`] ?? ''
-    o.cuantos++
-    m.set(o.clave, o)
+    sumar(x[que], x.a[`${que}_nombre`] ?? '', 1)
+    if (que === 'familia') for (const c of x.familias.slice(1)) sumar(c, '', 1)
   }
   // La elegida no desaparece de la lista aunque ahora no tenga ninguno.
-  const elegida = f[que]
-  if (elegida && !m.has(elegida)) m.set(elegida, { clave: elegida, nombre: indice.find((x) => x[que] === elegida)?.a[`${que}_nombre`] ?? '', cuantos: 0 })
-  const veces = new Map<string, number>()
-  for (const x of m.values()) veces.set(x.nombre, (veces.get(x.nombre) ?? 0) + 1)
-  const nombre = (x: Opcion) => (x.clave === SIN_FAMILIA ? TEXTO[que].sin : ((veces.get(x.nombre)! > 1 || !x.nombre) && rutas?.get(x.clave)) || x.nombre || x.clave)
-  return [...m.values()].map((x) => ({ ...x, nombre: nombre(x) }))
-    .sort((a, b) => Number(a.clave === SIN_FAMILIA) - Number(b.clave === SIN_FAMILIA) || letras.compare(a.nombre, b.nombre))
+  if (f[que]) sumar(f[que], indice.find((x) => x[que] === f[que])?.a[`${que}_nombre`] ?? '', 0)
+  const arbol = que === 'familia' ? new Map(arbolApartados(apartados).enOrden.map((x, i) => [`f${x.f.id}`, { ...x, i }])) : null
+  return [...m.values()].map((x) => {
+    const e = arbol?.get(x.clave)
+    return { ...x, nombre: x.clave === SIN_FAMILIA ? TEXTO[que].sin : e ? '\u2003'.repeat(e.nivel) + e.f.nombre : x.nombre || x.clave }
+  }).sort((a, b) => Number(a.clave === SIN_FAMILIA) - Number(b.clave === SIN_FAMILIA)
+    || (arbol?.get(a.clave)?.i ?? 0) - (arbol?.get(b.clave)?.i ?? 0) || letras.compare(a.nombre, b.nombre))
 }
 
 export type Bloque = { clave: string; nombre: string; codigo: string | null; encima: string; lista: Articulo[] }

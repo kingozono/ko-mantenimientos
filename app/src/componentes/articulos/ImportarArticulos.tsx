@@ -8,17 +8,18 @@ import type { SupabaseClient } from '@supabase/supabase-js'
 import type { Perfil } from '../../lib/sesion'
 import { ClaveGuardado, esRechazoDefinitivo, textoError } from '../../lib/escritura'
 import {
-  CAMPOS_IMPORTACION, columnaOrigen, convertirFilas, euros, filaCabecera, guardarArticulo, importarArticulos, leerCatalogoEntero, leerTabla,
+  CAMPOS_IMPORTACION, columnaOrigen, columnasInternas, convertirFilas, euros, filaCabecera, guardarArticulo, importarArticulos, leerCatalogoEntero, leerTabla,
   reconocerColumnas, type Articulo, type ArticuloEntrada, type CampoImportacion, type Correspondencia,
 } from '../../lib/articulos'
 import { comparar, nombresCampos, repartir, type Cambio } from '../../lib/articulosRespaldo'
-import { TEXTO, apartadosNuevos, buscadorApartados, guardarApartado, leerApartados, limpiarNombre, problemasApartados, type Apartados, type ApartadoNuevo, type Que } from '../../lib/clasificacionArticulos'
+import { TEXTO, apartadosNuevos, buscadorApartados, conInternos, guardarApartado, leerApartados, limpiarNombre, problemasApartados, type Apartados, type ApartadoNuevo, type Que } from '../../lib/clasificacionArticulos'
 import { FilaFicha } from '../ficha/PiezasFicha'
 import { Insignia } from '../ui/Piezas'
 import { BotonRespaldo } from './ExportarArticulos'
 import { ApartadosDelFichero } from './ApartadosDelFichero'
 
 const POR_PAGINA = 50
+const n0 = (n: number) => n.toLocaleString('es-ES')
 const cuantos = (n: number, uno: string, varios: string) => `${n.toLocaleString('es-ES')} ${n === 1 ? uno : varios}`
 
 type Fichero = { nombre: string; filas: string[][]; nota: string | null; numericas: number[] }
@@ -29,6 +30,8 @@ type Proceso = {
   apartados: (ApartadoNuevo & { que: Que })[]
   /** El número de cada uno ya guardado, por su clave (con «familia» o «grupo» delante). */
   creadas: Record<string, number>
+  /** Cambiar también la familia y el grupo de los que ya los tienen. */
+  cambiarApartados: boolean
   lider: ArticuloEntrada[]; resultado: Resultado | null; manuales: ArticuloEntrada[]; hechos: number; rechazados: string[]
 }
 
@@ -73,6 +76,8 @@ export function ImportarArticulos({ cliente, perfil, existentes, apartadosHoy = 
   // Lo que se cambia de las propuestas (nombre y de quién cuelga) y si están confirmadas. Se olvida si cambian las propuestas.
   const [ajustes, setAjustes] = useState<Record<Que, Ajuste>>({ familia: SIN_AJUSTE, grupo: SIN_AJUSTE })
   const [texto, setTexto] = useState('')
+  // Lo puesto en la app no se pisa si no se pide (Director, 24/12/2026). Desmarcada con cada fichero.
+  const [pideCambiar, setPideCambiar] = useState(false)
   const [fichero, setFichero] = useState<Fichero | null>(null)
   const [leyendo, setLeyendo] = useState(false)
   const [errorFichero, setErrorFichero] = useState<string | null>(null)
@@ -86,20 +91,27 @@ export function ImportarArticulos({ cliente, perfil, existentes, apartadosHoy = 
   const titulo = useRef<HTMLHeadingElement>(null)
   useEffect(() => { titulo.current?.focus() }, [])
 
-  const { cabecera, datos, primera, reconocidas, origen } = useMemo(() => {
+  const { cabecera, datos, primera, reconocidas, origen, internos } = useMemo(() => {
     const tabla = fichero ? fichero.filas : leerTabla(texto)
     const i = filaCabecera(tabla)
     const cab = tabla[i] ?? [], filas = i < 0 ? [] : tabla.slice(i + 1)
-    return { cabecera: cab, datos: filas, primera: i + 2, reconocidas: columnasDe(cab, !!apartados), origen: columnaOrigen(cab, filas) }
+    return { cabecera: cab, datos: filas, primera: i + 2, reconocidas: columnasDe(cab, !!apartados), origen: columnaOrigen(cab, filas), internos: columnasInternas(cab) }
   }, [texto, fichero, apartados])
   useEffect(() => { setCol(reconocidas) }, [reconocidas])
   const respaldo = origen != null
+  // Un respaldo se recupera para dejarlo todo como estaba: ahí se cambian siempre.
+  const cambiarApartados = !!apartados && (respaldo || pideCambiar)
   const faltan = CAMPOS_IMPORTACION.filter((c) => c.obligatorio && col[c.campo] == null)
   const faltaba = CAMPOS_IMPORTACION.some((c) => c.obligatorio && reconocidas[c.campo] == null)
-  const lectura = useMemo(() => (faltan.length ? null : convertirFilas(datos, col, { primera, origen })), [datos, col, primera, origen, faltan.length])
-  const cambios = useMemo(() => (lectura && !lectura.errores.length ? comparar(lectura, catalogo, apartados) : null), [lectura, catalogo, apartados])
+  const lectura = useMemo(() => {
+    if (faltan.length) return null
+    const l = convertirFilas(datos, col, { primera, origen, internos })
+    return { ...l, filas: conInternos(l.filas, apartados) }
+  }, [datos, col, primera, origen, internos, apartados, faltan.length])
+  const cambios = useMemo(() => (lectura && !lectura.errores.length ? comparar(lectura, catalogo, apartados, cambiarApartados) : null), [lectura, catalogo, apartados, cambiarApartados])
+  const conSuyos = cambios?.filter((c) => c.suyos.length > 0 && !c.manual) ?? []
   const reparto = useMemo(() => (cambios ? repartir(cambios, catalogo, respaldo, !!apartados) : null), [cambios, catalogo, respaldo, apartados])
-  const faltantes = useMemo(() => loQueFalta(reparto, catalogo, apartados), [reparto, catalogo, apartados])
+  const faltantes = useMemo(() => loQueFalta(reparto, catalogo, apartados, cambiarApartados), [reparto, catalogo, apartados, cambiarApartados])
   const nuevosDe = QUE.map((que) => {
     const de = JSON.stringify(faltantes[que].propuestas), suyo = ajustes[que].de === de ? ajustes[que] : { ...SIN_AJUSTE, de }
     const nuevas = faltantes[que].propuestas.map((x) => ({ ...x, ...suyo.m[x.clave] }))
@@ -118,7 +130,7 @@ export function ImportarArticulos({ cliente, perfil, existentes, apartadosHoy = 
   async function elegir(f: File | undefined) {
     if (!f) return
     const mio = ++turno.current
-    setLeyendo(true); setErrorFichero(null); setAviso(null); setError(null); setFichero(null); setTexto('')
+    setLeyendo(true); setErrorFichero(null); setAviso(null); setError(null); setFichero(null); setTexto(''); setPideCambiar(false)
     try {
       const leido = await leerFichero(f)
       if (mio === turno.current) setFichero(leido)
@@ -138,9 +150,10 @@ export function ImportarArticulos({ cliente, perfil, existentes, apartadosHoy = 
       setOcupado('Comprobando…')
       try {
         ;[ahora, apartadosAhora] = await Promise.all([leerCatalogoEntero(cliente), leerApartados(cliente)])
-        const cambiosAhora = comparar(lectura!, ahora, apartadosAhora)
+        // Si en este rato se le ha cambiado el nombre a una, su número ya no vale: sale distinto y se vuelve a enseñar.
+        const cambiosAhora = comparar({ ...lectura!, filas: conInternos(lectura!.filas, apartadosAhora) }, ahora, apartadosAhora, cambiarApartados)
         if (JSON.stringify(cambiosAhora) !== JSON.stringify(cambios)
-          || JSON.stringify(loQueFalta(repartir(cambiosAhora, ahora, respaldo, !!apartadosAhora), ahora, apartadosAhora)) !== JSON.stringify(faltantes)) {
+          || JSON.stringify(loQueFalta(repartir(cambiosAhora, ahora, respaldo, !!apartadosAhora), ahora, apartadosAhora, cambiarApartados)) !== JSON.stringify(faltantes)) {
           setCatalogo(ahora); setApartados(apartadosAhora); setOcupado(null)
           setAviso('El catálogo ha cambiado mientras lo revisabas y no se ha guardado nada. Esto es lo que cambiaría ahora: míralo y vuelve a pulsar.')
           return
@@ -150,7 +163,7 @@ export function ImportarArticulos({ cliente, perfil, existentes, apartadosHoy = 
         return
       }
       // Con lo recién leído: lo que el fichero no trae de un pendiente de Líder se rellena con lo que hay ahora mismo.
-      p = { ...repartir(cambios!, ahora, respaldo, !!apartadosAhora), apartados: nuevosDe.flatMap((x) => x.nuevas.map((y) => ({ ...y, que: x.que }))), creadas: {}, resultado: null, hechos: 0, rechazados: [] }
+      p = { ...repartir(cambios!, ahora, respaldo, !!apartadosAhora), apartados: nuevosDe.flatMap((x) => x.nuevas.map((y) => ({ ...y, que: x.que }))), creadas: {}, cambiarApartados, resultado: null, hechos: 0, rechazados: [] }
     }
 
     // Primero las familias y los grupos confirmados, cada familia después de la que cuelga; si no, la base rechazaría los artículos.
@@ -179,7 +192,7 @@ export function ImportarArticulos({ cliente, perfil, existentes, apartadosHoy = 
 
     if (p.lider.length && !p.resultado) {
       setOcupado('Importando…')
-      const r = await importarArticulos(cliente, perfil.id, clave.current.para(JSON.stringify(p.lider)), p.lider)
+      const r = await importarArticulos(cliente, perfil.id, clave.current.para(JSON.stringify([p.lider, p.cambiarApartados])), p.lider, p.cambiarApartados)
       if (r.error) {
         // Rechazo claro: no se guardó nada. Sin respuesta segura: se conserva para repetir exactamente lo mismo.
         if (esRechazoDefinitivo(r)) {
@@ -232,7 +245,7 @@ export function ImportarArticulos({ cliente, perfil, existentes, apartadosHoy = 
         </label>
         <label className="campo">O pega aquí lo copiado de Excel
           <textarea rows={3} value={texto} spellCheck={false}
-            onChange={(e) => { turno.current++; setLeyendo(false); setFichero(null); setErrorFichero(null); setAviso(null); setError(null); setTexto(e.target.value) }} />
+            onChange={(e) => { turno.current++; setLeyendo(false); setFichero(null); setErrorFichero(null); setAviso(null); setError(null); setPideCambiar(false); setTexto(e.target.value) }} />
         </label>
       </fieldset>
       {leyendo && <p className="suave" role="status">Leyendo el fichero…</p>}
@@ -241,7 +254,7 @@ export function ImportarArticulos({ cliente, perfil, existentes, apartadosHoy = 
       {respaldo && (
         <FilaFicha tono="info">
           Es un respaldo de SAT-KO. Solo se guarda lo que haya cambiado; los que estaban pendientes de Líder siguen pendientes de Líder.
-          Un respaldo no vacía datos: si hoy un artículo tiene un dato que en el respaldo está en blanco, se conserva el de hoy.
+          Un respaldo no vacía datos: si hoy un artículo tiene un dato que en el respaldo está en blanco, se conserva el de hoy.{apartados && ' También repone la familia y el grupo que tenía cada uno.'}
         </FilaFicha>
       )}
 
@@ -287,6 +300,19 @@ export function ImportarArticulos({ cliente, perfil, existentes, apartadosHoy = 
       )}
       {cambios && !hayCambios && <FilaFicha tono="neutra" rol="status">{cambios.length ? 'Sin cambios: todo lo que trae el fichero está igual en el catálogo.' : 'El fichero no trae ningún artículo.'}</FilaFicha>}
 
+      {apartados && !respaldo && conSuyos.length > 0 && !proceso && (
+        <section className="fam-fichero" aria-label="Artículos que ya tienen familia o grupo">
+          <h3>{conSuyos.length === 1 ? '1 artículo ya tiene otra familia u otro grupo' : `${n0(conSuyos.length)} artículos ya tienen otra familia u otro grupo`}</h3>
+          <p className="suave">{pideCambiar ? 'Se cambiarán por los del fichero.' : 'Se quedan como están: el fichero solo los pone en los que no tienen.'}</p>
+          <Paginado titulo="Ver las diferencias" lista={conSuyos} pintar={(c) => (
+            <li key={c.codigo}>
+              <span className="art-cambio-cab"><span className="art-codigo">{c.codigo}</span> <strong>{c.descripcion}</strong></span>
+              <ul>{c.suyos.map((d) => <li key={d.clave}><span className="art-que">{d.texto}:</span> hoy <strong>{d.antes}</strong>, en el fichero <strong>{d.despues}</strong></li>)}</ul>
+            </li>
+          )} />
+          <label className="filtro-casilla fam-si"><input type="checkbox" checked={pideCambiar} disabled={!!ocupado} onChange={(e) => setPideCambiar(e.target.checked)} /> Cambiar también la familia y el grupo de los artículos que ya los tienen</label>
+        </section>
+      )}
       {nuevosDe.map(({ que, suyo, nuevas, dudas, problemas }) => (
         <Fragment key={que}>
           {dudas.length > 0 && (
@@ -325,13 +351,14 @@ export function ImportarArticulos({ cliente, perfil, existentes, apartadosHoy = 
 
 type Falta = { propuestas: ApartadoNuevo[]; dudas: string[] }
 /** Las familias y los grupos que faltan para lo que se va a guardar, y los nombres que podrían ser de varios. */
-function loQueFalta(reparto: { lider: ArticuloEntrada[]; manuales: ArticuloEntrada[] } | null, catalogo: Articulo[], apartados: Apartados): Record<Que, Falta> {
+function loQueFalta(reparto: { lider: ArticuloEntrada[]; manuales: ArticuloEntrada[] } | null, catalogo: Articulo[], apartados: Apartados, cambiarApartados: boolean): Record<Que, Falta> {
   const de = (que: Que): Falta => {
     if (!reparto || !apartados) return { propuestas: [], dudas: [] }
-    const filas = [...reparto.lider, ...reparto.manuales]
     const hoy = new Map(catalogo.map((a) => [a.codigo, a[`${que}_id`]]))
+    // Uno que ya tiene la suya no necesita la del fichero, si no se va a cambiar.
+    const filas = [...reparto.lider.filter((f) => cambiarApartados || hoy.get(f.codigo) == null), ...reparto.manuales]
     const buscar = buscadorApartados(apartados[que]), dudas = new Set<string>()
-    for (const f of filas) { const r = buscar(f[`${que}_codigo`], f[`${que}_nombre`], hoy.get(f.codigo)); if (r && 'varias' in r) dudas.add(f[`${que}_nombre`]!) }
+    for (const f of filas) { const r = buscar(f[`${que}_codigo`], f[`${que}_nombre`], hoy.get(f.codigo), f[`${que}_id`]); if (r && 'varias' in r) dudas.add(f[`${que}_nombre`]!) }
     return { propuestas: apartadosNuevos(que, filas, apartados[que], (c) => hoy.get(c)), dudas: [...dudas] }
   }
   return { familia: de('familia'), grupo: de('grupo') }

@@ -7,6 +7,9 @@ import { MemoryRouter, useLocation } from 'react-router-dom'
 import { clienteFalso } from '../pruebas/clienteFalso'
 import type { Perfil } from '../lib/sesion'
 import type { Que } from '../lib/clasificacionArticulos'
+import type { Articulo } from '../lib/articulos'
+import { tablaRespaldo } from '../lib/articulosRespaldo'
+import { escribirExcel } from '../lib/excel'
 import { Articulos } from './Articulos'
 import { ApartadosArticulos } from './ApartadosArticulos'
 
@@ -251,6 +254,22 @@ describe('Importar con familias y grupos', () => {
     await waitFor(() => expect(llamadas(f)).toHaveLength(2))
     expect(llamadas(f)[0]).toEqual(['fn_articulos_importar', expect.objectContaining({ p_cambiar_apartados: true, p_filas: [expect.objectContaining({ codigo: '9001-A', familia_codigo: '01', grupo_nombre: 'Grupo B' })] })])
     expect(llamadas(f)[1]).toEqual(['fn_articulo_guardar', expect.objectContaining({ p_articulo: expect.objectContaining({ codigo: '9001-B', familia_codigo: '01', grupo_nombre: 'Grupo B' }) })])
+  })
+
+  it('un respaldo repone la familia que era, aunque hoy tenga otra que se llama igual y ninguna tenga código', async () => {
+    const familias = [...FAM(), { id: 8, codigo: null, nombre: 'Iguales', familia_padre_id: 1, activo: true, articulos: 0 }, { id: 9, codigo: null, nombre: 'Iguales', familia_padre_id: 3, activo: true, articulos: 2 }]
+    const de = (id: number) => ({ familia_id: id, familia_codigo: null, familia_nombre: 'Iguales' })
+    const antes = [ART(1, '9001-A', de(8)), ART(2, '9001-B', { ...de(8), origen: 'MANUAL' }), ART(3, '9001-C', de(9))]
+    const f = base({ familias, articulos: antes.map((a) => ({ ...a, ...de(9) })) })
+    enArticulos(f)
+    await userEvent.click(await screen.findByRole('button', { name: 'Importar de Líder' }))
+    const t = tablaRespaldo(antes as unknown as Articulo[])
+    await userEvent.upload(screen.getByLabelText(/Fichero de Excel/), new File([escribirExcel('Artículos', t.columnas, t.filas) as BlobPart], 'respaldo ficticio.xlsx'))
+    expect((await screen.findAllByText('Repuestos › Iguales')).length).toBe(2)
+    await userEvent.click(screen.getByRole('button', { name: 'Importar: 2 cambios' }))
+    await waitFor(() => expect(llamadas(f)).toHaveLength(2))
+    expect(llamadas(f)[0][1].p_filas).toEqual([expect.objectContaining({ codigo: '9001-A', familia_id: 8, familia_nombre: 'Iguales' })])
+    expect(llamadas(f)[1][1].p_articulo).toMatchObject({ codigo: '9001-B', familia_id: 8, familia_nombre: 'Iguales' })
   })
 
   it('sin la migración aplicada, no manda el grupo (la base lo rechazaría)', async () => {

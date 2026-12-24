@@ -1,7 +1,7 @@
 // Datos → Artículos: el respaldo en Excel y la comparación antes de importar (23/12/2026). Sin red ni datos reales.
-import { CAMPOS_IMPORTACION, euros, type Articulo, type ArticuloEntrada, type Lectura } from './articulos'
+import { CAMPOS_IMPORTACION, TITULO_INTERNO, euros, type Articulo, type ArticuloEntrada, type Lectura } from './articulos'
 import type { CeldaExcel, ColumnaExcel } from './excel'
-import { TEXTO, buscadorApartados, type Apartados } from './clasificacionArticulos'
+import { TEXTO, arbolApartados, buscadorApartados, type Apartados } from './clasificacionArticulos'
 
 // ----------------------------------------------------------------------------- el fichero
 
@@ -27,6 +27,9 @@ const COLUMNAS: (ColumnaExcel & { valor: (a: Articulo) => CeldaExcel })[] = [
   { titulo: 'Alta en la app', tipo: 'fecha', ancho: 18, valor: (a) => fecha(a.creado_en) },
   { titulo: 'Último cambio', tipo: 'fecha', ancho: 18, valor: (a) => fecha(a.actualizado_en) },
   { titulo: 'Número interno', tipo: 'numero', ancho: 15, valor: (a) => a.id },
+  // Para reponer la que era cuando dos se llaman igual y no tienen código.
+  { titulo: TITULO_INTERNO.familia, tipo: 'numero', ancho: 26, valor: (a) => a.familia_id ?? null },
+  { titulo: TITULO_INTERNO.grupo, tipo: 'numero', ancho: 28, valor: (a) => a.grupo_id ?? null },
 ]
 
 export const tablaRespaldo = (lista: Articulo[]): { columnas: ColumnaExcel[]; filas: CeldaExcel[][] } =>
@@ -92,19 +95,24 @@ export function comparar({ filas, manuales }: Pick<Lectura, 'filas' | 'manuales'
   const claves = buscar ? CLAVES.filter((c) => c.clave !== 'familia_codigo' && c.clave !== 'familia_nombre') : CLAVES
   const hoy = new Map(catalogo.map((a) => [a.codigo, a]))
   const pelados = new Map(catalogo.map((a) => [sinCeros(a.codigo), a.codigo]))
+  const arbol = apartados && arbolApartados(apartados.familia)
+  const sitios = arbol && new Map(arbol.enOrden.map(({ f }) => [f.id, arbol.ruta(f)]))
   return filas.map((fila) => {
     const a = hoy.get(fila.codigo)
     const manual = manuales.has(fila.codigo)
     const c: Cambio = { codigo: fila.codigo, descripcion: fila.descripcion, estado: 'nuevo', diferencias: [], precio: null, manual, fila, suyos: [], parecido: null }
     if (!a) return { ...c, parecido: pelados.get(sinCeros(fila.codigo)) ?? null }
     if (manual && a.origen === 'LIDER') return { ...c, estado: 'ya_lider' }
+    const sitio = (que: 'familia' | 'grupo', id: number | null | undefined) => (que === 'familia' && id != null ? sitios?.get(id) : undefined)
     const diferencias: Diferencia[] = claves.filter(({ clave }) => clave in fila && fila[clave] !== a[clave])
       .map(({ clave, texto, ver }) => ({ clave, texto, antes: vacio(a[clave]) ? 'vacío' : ver(a[clave]), despues: ver(fila[clave]) }))
     for (const { que, de, nombres } of buscar ?? []) {
-      const suyo = de(fila[`${que}_codigo`], fila[`${que}_nombre`], a[`${que}_id`])
+      const suyo = de(fila[`${que}_codigo`], fila[`${que}_nombre`], a[`${que}_id`], fila[`${que}_id`])
       if (!suyo || ('id' in suyo && suyo.id === a[`${que}_id`])) continue
       const d: Diferencia = { clave: que, texto: TEXTO[que].Uno, antes: a[`${que}_nombre`] ?? 'vacío',
         despues: 'id' in suyo ? nombres.get(suyo.id)! : `${fila[`${que}_nombre`] ?? fila[`${que}_codigo`]}${'nueva' in suyo ? ` (${TEXTO[que].nuevo})` : ''}` }
+      // Dos que se llaman igual: se dice de quién cuelga cada una, para ver qué cambia.
+      if (d.antes === d.despues && 'id' in suyo) { d.antes = sitio(que, a[`${que}_id`]) ?? d.antes; d.despues = sitio(que, suyo.id) ?? d.despues }
       const yaTiene = a[`${que}_id`] != null
       if (yaTiene) c.suyos.push(d)
       if (!yaTiene || cambiarApartados || manual) diferencias.push(d)

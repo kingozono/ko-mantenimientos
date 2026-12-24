@@ -3,7 +3,7 @@
 -- Todo se hace con las funciones que usa la app. Solo usuarios, artículos y familias ficticios.
 begin;
 create extension if not exists pgtap with schema extensions;
-select plan(105);
+select plan(112);
 
 insert into auth.users (id) values ('00000000-0000-0000-0000-0000000109a1'), ('00000000-0000-0000-0000-0000000109a2'),
   ('00000000-0000-0000-0000-0000000109a3'), ('00000000-0000-0000-0000-0000000109a4');
@@ -183,8 +183,8 @@ select is(pg_temp.v('i4'), '{"nuevos": 0, "sin_cambios": 1, "actualizados": 0}',
 select pg_temp.fam(1, 'des77', 32, jsonb_build_object('id', pg_temp.id('f77'), 'activo', false));
 select pg_temp.imp(1, 'i5', 5, '[{"codigo": "09001916", "descripcion": "F", "familia_codigo": "77"}]');
 select is(pg_temp.de('09001916'), 't|77|Nueva ficticia', '60. un fichero sí puede traer una desactivada: así el respaldo se puede volver a cargar');
-select pg_temp.imp(1, 'i6', 6, '[{"codigo": "09001917", "descripcion": "G", "familia_id": 1}]');
-select is(pg_temp.v('i6'), 'La familia y el grupo/modelo de un fichero van por su código o su nombre', '61. el fichero no trae números internos');
+select pg_temp.imp(1, 'i6', 6, '[{"codigo": "09001917", "descripcion": "G", "familia_id": 0}]');
+select is(pg_temp.v('i6'), 'El fichero trae un número interno de familia o de grupo/modelo que no existe. No se ha guardado nada', '61. un número interno que no existe se rechaza');
 select pg_temp.imp(1, 'i1b', 1, '[
   {"codigo": "09001911", "descripcion": "A", "familia_codigo": "01-09", "familia_nombre": "Como la llame Líder"},
   {"codigo": "09001912", "descripcion": "B", "familia_nombre": "SIN CODIGO FICTICIA"},
@@ -300,6 +300,29 @@ select is((select datos ->> 'peticion' from public.eventos where clave_operacion
 select ok((select count(*) = 1 from pg_proc where pronamespace = 'public'::regnamespace and proname = 'fn_articulos_importar')
   and not has_function_privilege('anon', 'public.fn_articulos_importar(uuid, jsonb, uuid, text, boolean)', 'execute')
   and has_function_privilege('authenticated', 'public.fn_articulos_importar(uuid, jsonb, uuid, text, boolean)', 'execute'), '105. hay una sola función de importar, con los permisos de siempre');
+
+-- ===== Respaldo: dos familias sin código que se llaman igual en sitios distintos (P1 de Codex, 24/12/2026) =====
+select pg_temp.fam(1, 'ig1', 50, jsonb_build_object('nombre', 'Iguales ficticias', 'familia_padre_id', pg_temp.id('rep')));
+select pg_temp.fam(1, 'ig2', 51, jsonb_build_object('nombre', 'Iguales ficticias', 'familia_padre_id', pg_temp.id('f_otra')))
+from (select pg_temp.fam(1, 'f_otra', 52, '{"nombre": "Otra raíz ficticia"}')) x;
+select pg_temp.art(1, 'r1', 50, jsonb_build_object('codigo', '09001970', 'descripcion', 'R', 'familia_id', pg_temp.id('ig2')));
+select pg_temp.imp(1, 'r2', 50, '[{"codigo": "09001970", "descripcion": "R"}]');
+select pg_temp.imp_cambiar('r3', 51, jsonb_build_array(jsonb_build_object('codigo', '09001970', 'descripcion', 'R', 'familia_nombre', 'Iguales ficticias', 'familia_id', pg_temp.id('ig1'))));
+select is((select familia_id from public.articulos where codigo = '09001970'), pg_temp.id('ig1'), '106. con el número interno se repone la que era, no la de hoy que se llama igual');
+select pg_temp.imp(1, 'r4', 52, jsonb_build_array(jsonb_build_object('codigo', '09001970', 'descripcion', 'R', 'familia_nombre', 'Iguales ficticias', 'familia_id', pg_temp.id('ig2'))));
+select is((select familia_id from public.articulos where codigo = '09001970'), pg_temp.id('ig1'), '107. sin pedir el cambio, tampoco el número pisa la que tiene');
+select pg_temp.imp(1, 'r5', 53, jsonb_build_array(jsonb_build_object('codigo', '09001971', 'descripcion', 'R', 'familia_nombre', 'Iguales ficticias', 'familia_id', pg_temp.id('ig2'))));
+select is((select familia_id from public.articulos where codigo = '09001971'), pg_temp.id('ig2'), '108. en un artículo que ya no está, también');
+select pg_temp.art(1, 'r6', 51, jsonb_build_object('codigo', '09001972', 'descripcion', 'M', 'familia_id', pg_temp.id('ig1')));
+select pg_temp.fam(1, 'ig2_des', 53, jsonb_build_object('id', pg_temp.id('ig2'), 'activo', false));
+select pg_temp.art(1, 'r7', 52, jsonb_build_object('codigo', '09001972', 'descripcion', 'M', 'familia_id', pg_temp.id('ig2')));
+select is(pg_temp.v('r7'), 'La familia elegida no existe o está desactivada', '109. a mano no se elige una desactivada');
+select pg_temp.art(1, 'r8', 53, jsonb_build_object('codigo', '09001972', 'descripcion', 'M', 'familia_id', pg_temp.id('ig2'), 'familia_nombre', 'Iguales ficticias'));
+select is((select familia_id from public.articulos where codigo = '09001972'), pg_temp.id('ig2'), '110. con su número y su nombre, como la trae un respaldo, sí se repone');
+select pg_temp.imp_cambiar('r9', 54, jsonb_build_array(jsonb_build_object('codigo', '09001970', 'descripcion', 'R', 'grupo_nombre', 'Como sea', 'grupo_id', pg_temp.id('g_y'))));
+select is((select grupo_id from public.articulos where codigo = '09001970'), pg_temp.id('g_y'), '111. y lo mismo con el grupo');
+select pg_temp.imp_cambiar('r10', 55, '[{"codigo": "09001970", "descripcion": "R", "grupo_id": 0}]');
+select ok(pg_temp.v('r10') like '%número interno%' and (select grupo_id from public.articulos where codigo = '09001970') = pg_temp.id('g_y'), '112. un número de grupo que no existe se rechaza sin guardar nada');
 
 select * from finish();
 rollback;

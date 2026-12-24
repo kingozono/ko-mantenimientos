@@ -8,11 +8,11 @@ import type { SupabaseClient } from '@supabase/supabase-js'
 import type { Perfil } from '../../lib/sesion'
 import { ClaveGuardado, esRechazoDefinitivo, textoError } from '../../lib/escritura'
 import {
-  CAMPOS_IMPORTACION, columnaOrigen, convertirFilas, euros, filaCabecera, guardarArticulo, importarArticulos, leerCatalogoEntero, leerTabla,
+  CAMPOS_IMPORTACION, columnaOrigen, columnasInternas, convertirFilas, euros, filaCabecera, guardarArticulo, importarArticulos, leerCatalogoEntero, leerTabla,
   reconocerColumnas, type Articulo, type ArticuloEntrada, type CampoImportacion, type Correspondencia,
 } from '../../lib/articulos'
 import { comparar, nombresCampos, repartir, type Cambio } from '../../lib/articulosRespaldo'
-import { TEXTO, apartadosNuevos, buscadorApartados, guardarApartado, leerApartados, limpiarNombre, problemasApartados, type Apartados, type ApartadoNuevo, type Que } from '../../lib/clasificacionArticulos'
+import { TEXTO, apartadosNuevos, buscadorApartados, conInternos, guardarApartado, leerApartados, limpiarNombre, problemasApartados, type Apartados, type ApartadoNuevo, type Que } from '../../lib/clasificacionArticulos'
 import { FilaFicha } from '../ficha/PiezasFicha'
 import { Insignia } from '../ui/Piezas'
 import { BotonRespaldo } from './ExportarArticulos'
@@ -91,11 +91,11 @@ export function ImportarArticulos({ cliente, perfil, existentes, apartadosHoy = 
   const titulo = useRef<HTMLHeadingElement>(null)
   useEffect(() => { titulo.current?.focus() }, [])
 
-  const { cabecera, datos, primera, reconocidas, origen } = useMemo(() => {
+  const { cabecera, datos, primera, reconocidas, origen, internos } = useMemo(() => {
     const tabla = fichero ? fichero.filas : leerTabla(texto)
     const i = filaCabecera(tabla)
     const cab = tabla[i] ?? [], filas = i < 0 ? [] : tabla.slice(i + 1)
-    return { cabecera: cab, datos: filas, primera: i + 2, reconocidas: columnasDe(cab, !!apartados), origen: columnaOrigen(cab, filas) }
+    return { cabecera: cab, datos: filas, primera: i + 2, reconocidas: columnasDe(cab, !!apartados), origen: columnaOrigen(cab, filas), internos: columnasInternas(cab) }
   }, [texto, fichero, apartados])
   useEffect(() => { setCol(reconocidas) }, [reconocidas])
   const respaldo = origen != null
@@ -103,7 +103,11 @@ export function ImportarArticulos({ cliente, perfil, existentes, apartadosHoy = 
   const cambiarApartados = !!apartados && (respaldo || pideCambiar)
   const faltan = CAMPOS_IMPORTACION.filter((c) => c.obligatorio && col[c.campo] == null)
   const faltaba = CAMPOS_IMPORTACION.some((c) => c.obligatorio && reconocidas[c.campo] == null)
-  const lectura = useMemo(() => (faltan.length ? null : convertirFilas(datos, col, { primera, origen })), [datos, col, primera, origen, faltan.length])
+  const lectura = useMemo(() => {
+    if (faltan.length) return null
+    const l = convertirFilas(datos, col, { primera, origen, internos })
+    return { ...l, filas: conInternos(l.filas, apartados) }
+  }, [datos, col, primera, origen, internos, apartados, faltan.length])
   const cambios = useMemo(() => (lectura && !lectura.errores.length ? comparar(lectura, catalogo, apartados, cambiarApartados) : null), [lectura, catalogo, apartados, cambiarApartados])
   const conSuyos = cambios?.filter((c) => c.suyos.length > 0 && !c.manual) ?? []
   const reparto = useMemo(() => (cambios ? repartir(cambios, catalogo, respaldo, !!apartados) : null), [cambios, catalogo, respaldo, apartados])
@@ -146,7 +150,8 @@ export function ImportarArticulos({ cliente, perfil, existentes, apartadosHoy = 
       setOcupado('Comprobando…')
       try {
         ;[ahora, apartadosAhora] = await Promise.all([leerCatalogoEntero(cliente), leerApartados(cliente)])
-        const cambiosAhora = comparar(lectura!, ahora, apartadosAhora, cambiarApartados)
+        // Si en este rato se le ha cambiado el nombre a una, su número ya no vale: sale distinto y se vuelve a enseñar.
+        const cambiosAhora = comparar({ ...lectura!, filas: conInternos(lectura!.filas, apartadosAhora) }, ahora, apartadosAhora, cambiarApartados)
         if (JSON.stringify(cambiosAhora) !== JSON.stringify(cambios)
           || JSON.stringify(loQueFalta(repartir(cambiosAhora, ahora, respaldo, !!apartadosAhora), ahora, apartadosAhora, cambiarApartados)) !== JSON.stringify(faltantes)) {
           setCatalogo(ahora); setApartados(apartadosAhora); setOcupado(null)
@@ -353,7 +358,7 @@ function loQueFalta(reparto: { lider: ArticuloEntrada[]; manuales: ArticuloEntra
     // Uno que ya tiene la suya no necesita la del fichero, si no se va a cambiar.
     const filas = [...reparto.lider.filter((f) => cambiarApartados || hoy.get(f.codigo) == null), ...reparto.manuales]
     const buscar = buscadorApartados(apartados[que]), dudas = new Set<string>()
-    for (const f of filas) { const r = buscar(f[`${que}_codigo`], f[`${que}_nombre`], hoy.get(f.codigo)); if (r && 'varias' in r) dudas.add(f[`${que}_nombre`]!) }
+    for (const f of filas) { const r = buscar(f[`${que}_codigo`], f[`${que}_nombre`], hoy.get(f.codigo), f[`${que}_id`]); if (r && 'varias' in r) dudas.add(f[`${que}_nombre`]!) }
     return { propuestas: apartadosNuevos(que, filas, apartados[que], (c) => hoy.get(c)), dudas: [...dudas] }
   }
   return { familia: de('familia'), grupo: de('grupo') }

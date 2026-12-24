@@ -41,7 +41,7 @@ export type ArticuloEntrada = {
   iva_porcentaje?: number | null
   es_servicio?: boolean | null
   vigente?: boolean | null
-  /** Solo a mano: el fichero trae código o nombre. */
+  /** A mano, o de un respaldo; un fichero de Líder trae código o nombre. */
   familia_id?: number | null
   grupo_id?: number | null
   grupo_codigo?: string | null
@@ -231,6 +231,14 @@ export function columnaOrigen(cabecera: string[], datos: string[][]): number | n
   return valores.length > 0 && valores.every((v) => v === 'LIDER' || v === 'MANUAL') ? i : null
 }
 
+/** Los números internos de la familia y del grupo, que solo lleva un respaldo de SAT-KO. */
+export const TITULO_INTERNO = { familia: 'Número interno de la familia', grupo: 'Número interno del grupo/modelo' } as const
+export type Internos = { familia: number; grupo: number }
+export const columnasInternas = (cabecera: string[]): Internos => {
+  const de = (t: string) => cabecera.findIndex((c) => normalizar(c) === normalizar(t))
+  return { familia: de(TITULO_INTERNO.familia), grupo: de(TITULO_INTERNO.grupo) }
+}
+
 export type Lectura = {
   filas: ArticuloEntrada[]; errores: string[]; columnas: CampoImportacion[]
   /** Códigos que el respaldo trae como MANUAL (pendientes de Líder): no pueden ir por la importación de Líder. */
@@ -242,11 +250,13 @@ const ERROR_EXCEL = /^#(N\/[AD]|¡?REF!|¡?VALUE!|¡?VALOR!|¡?DIV\/0!|¿?NAME\?
 /** Convierte las filas del fichero (sin la cabecera) en artículos, y lista lo que está mal, con su número de fila.
  *  Una columna que no viene, o una celda vacía, NO se manda: el dato guardado se conserva (en un artículo nuevo queda
  *  vacío, y «vigente» por defecto). Un valor que no se entiende es un error: no se adivina. */
-export function convertirFilas(datos: string[][], col: Correspondencia, { primera = 2, origen = null }: {
+export function convertirFilas(datos: string[][], col: Correspondencia, { primera = 2, origen = null, internos = null }: {
   /** Número de fila del fichero de la primera fila de `datos` (2 si la cabecera es la 1). */
   primera?: number
   /** Columna «Origen», si es un respaldo de SAT-KO (columnaOrigen). */
   origen?: number | null
+  /** Columnas con los números internos (columnasInternas). Solo se miran en un respaldo. */
+  internos?: Internos | null
 } = {}): Lectura {
   const manuales = new Set<string>()
   const filas: ArticuloEntrada[] = []
@@ -273,6 +283,7 @@ export function convertirFilas(datos: string[][], col: Correspondencia, { primer
     if (celda(f, 'familia_nombre')) a.familia_nombre = celda(f, 'familia_nombre')
     if (celda(f, 'grupo_codigo')) a.grupo_codigo = celda(f, 'grupo_codigo')
     if (celda(f, 'grupo_nombre')) a.grupo_nombre = celda(f, 'grupo_nombre')
+    if (origen != null && internos) for (const que of ['familia', 'grupo'] as const) { const v = (f[internos[que]] ?? '').trim(); if (/^\d{1,15}$/.test(v)) a[`${que}_id`] = Number(v) }
     if (celda(f, 'unidad')) a.unidad = celda(f, 'unidad')
     if (origen != null && (f[origen] ?? '').trim().toUpperCase() === 'MANUAL') manuales.add(codigo)
     filas.push(a)

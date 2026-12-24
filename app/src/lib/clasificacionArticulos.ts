@@ -134,14 +134,16 @@ export const repetidaEn = (lista: Apartado[], nombre: string, padre: number | nu
 
 /** id: existe · completar: existe sin código y el fichero trae el que le falta · nueva: no existe · varias: hay más de una y no se adivina. */
 export type Encontrada = { id: number; completar?: boolean } | { nueva: string } | { varias: number }
-export type Buscador = (codigo: string | null | undefined, nombre: string | null | undefined, actual?: number | null) => Encontrada | null
+export type Buscador = (codigo: string | null | undefined, nombre: string | null | undefined, actual?: number | null, interno?: number | null) => Encontrada | null
 
-/** Qué familia o qué grupo dice una fila, con la misma regla que fn_familia_buscar y fn_grupo_buscar: manda el código; sin código, el nombre. */
+/** Qué familia o qué grupo dice una fila, con la misma regla que fn_familia_buscar y fn_grupo_buscar: manda el código; sin código, el nombre.
+ *  `interno`: el número que trae un respaldo (ya comprobado por conInternos); distingue dos que se llaman igual y no tienen código. */
 export function buscadorApartados(lista: Apartado[]): Buscador {
   const porCodigo = new Map(lista.flatMap((f) => (f.codigo ? [[f.codigo, f] as const] : [])))
   const porNombre = new Map<string, Apartado[]>()
   for (const f of lista) { const n = normalizarNombre(f.nombre); porNombre.set(n, [...(porNombre.get(n) ?? []), f]) }
-  return (codigo, nombre, actual) => {
+  return (codigo, nombre, actual, interno) => {
+    if (interno != null) return { id: interno }
     const n = nombre ? normalizarNombre(nombre) : ''
     const iguales = porNombre.get(n) ?? []
     if (codigo) {
@@ -157,6 +159,21 @@ export function buscadorApartados(lista: Apartado[]): Buscador {
   }
 }
 
+/** Deja en cada fila el número interno solo si hace falta y es de fiar: sin código, y si esa familia (o ese grupo) se sigue llamando
+ *  igual. En otra base, o si se le ha cambiado el nombre, se vuelve al nombre del fichero. */
+export function conInternos<T extends FilaDeFichero>(filas: T[], apartados: Apartados): T[] {
+  const nombres = { familia: new Map(apartados?.familia.map((x) => [x.id, normalizarNombre(x.nombre)])), grupo: new Map(apartados?.grupo.map((x) => [x.id, normalizarNombre(x.nombre)])) }
+  return filas.map((f) => {
+    const n = { ...f }
+    for (const que of ['familia', 'grupo'] as const) {
+      const id = f[`${que}_id`], nombre = f[`${que}_nombre`]
+      if (id === undefined) continue
+      if (id === null || f[`${que}_codigo`] || !nombre || nombres[que].get(id) !== normalizarNombre(nombre)) delete n[`${que}_id`]
+    }
+    return n
+  })
+}
+
 export type ApartadoNuevo = {
   clave: string; codigo: string | null; nombre: string
   /** Cuántos artículos del fichero la llevan. */
@@ -170,7 +187,7 @@ export type ApartadoNuevo = {
   padre: string
 }
 
-type FilaDeFichero = { codigo: string; familia_codigo?: string | null; familia_nombre?: string | null; grupo_codigo?: string | null; grupo_nombre?: string | null }
+export type FilaDeFichero = { codigo: string; familia_codigo?: string | null; familia_nombre?: string | null; grupo_codigo?: string | null; grupo_nombre?: string | null; familia_id?: number | null; grupo_id?: number | null }
 
 /** Los que habría que crear (o completar con su código) para esas filas. En las familias, con códigos como «01-01-02» propone
  *  colgarla de «01-01». */
@@ -179,7 +196,7 @@ export function apartadosNuevos(que: Que, filas: FilaDeFichero[], lista: Apartad
   const m = new Map<string, ApartadoNuevo>()
   for (const a of filas) {
     const codigo = a[`${que}_codigo`], nombre = a[`${que}_nombre`]
-    const r = buscar(codigo, nombre, actualDe(a.codigo))
+    const r = buscar(codigo, nombre, actualDe(a.codigo), a[`${que}_id`])
     if (!r || 'varias' in r || ('id' in r && !r.completar)) continue
     const clave = 'nueva' in r ? r.nueva : `c:${codigo}`
     const x = m.get(clave) ?? { clave, codigo: codigo || null, nombre: '', cuantos: 0, completa: 'id' in r ? porId.get(r.id)! : null, fijo: !codigo, padre: '' }

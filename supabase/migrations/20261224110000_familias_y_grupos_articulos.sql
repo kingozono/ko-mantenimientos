@@ -507,14 +507,18 @@ begin
 
   -- La familia y el grupo/modelo se buscan; si no existen, NO se crean en silencio: se dice cuáles faltan y no se guarda nada.
   -- Solo cuentan las que se van a poner: la de un artículo que ya tiene la suya no hace falta si no se pide cambiarla.
-  if exists (select 1 from jsonb_array_elements(p_filas) x where x ? 'familia_id' or x ? 'grupo_id') then
-    raise exception 'La familia y el grupo/modelo de un fichero van por su código o su nombre';
+  -- El número interno solo lo trae un respaldo: distingue dos que se llaman igual y no tienen código. Manda sobre el nombre.
+  if exists (select 1 from jsonb_array_elements(p_filas) x where x ->> 'familia_id' is not null
+             and not exists (select 1 from public.familias_articulos fa where fa.id = (x ->> 'familia_id')::bigint))
+     or exists (select 1 from jsonb_array_elements(p_filas) x where x ->> 'grupo_id' is not null
+                and not exists (select 1 from public.grupos_articulos g where g.id = (x ->> 'grupo_id')::bigint)) then
+    raise exception 'El fichero trae un número interno de familia o de grupo/modelo que no existe. No se ha guardado nada';
   end if;
   select string_agg(q.texto, ', ' order by q.texto) into v_faltan
   from (select distinct concat_ws(' ', d.codigo, d.nombre) as texto
         from (select distinct nullif(btrim(x ->> 'familia_codigo'), '') as codigo, nullif(btrim(x ->> 'familia_nombre'), '') as nombre
               from jsonb_array_elements(p_filas) x left join public.articulos y on y.codigo = btrim(x ->> 'codigo')
-              where v_cambiar or y.familia_id is null) d
+              where x ->> 'familia_id' is null and (v_cambiar or y.familia_id is null)) d
         where coalesce(d.codigo, d.nombre) is not null
           and not exists (select 1 from public.familias_articulos fa
                           where case when d.codigo is not null then fa.codigo = d.codigo
@@ -527,7 +531,7 @@ begin
   from (select distinct concat_ws(' ', d.codigo, d.nombre) as texto
         from (select distinct nullif(btrim(x ->> 'grupo_codigo'), '') as codigo, nullif(btrim(x ->> 'grupo_nombre'), '') as nombre
               from jsonb_array_elements(p_filas) x left join public.articulos y on y.codigo = btrim(x ->> 'codigo')
-              where v_cambiar or y.grupo_id is null) d
+              where x ->> 'grupo_id' is null and (v_cambiar or y.grupo_id is null)) d
         where coalesce(d.codigo, d.nombre) is not null
           and not exists (select 1 from public.grupos_articulos g
                           where case when d.codigo is not null then g.codigo = d.codigo
@@ -545,8 +549,8 @@ begin
                                     familia_id, grupo_id, unidad, origen, importado_en)
       values (f ->> 'codigo', f ->> 'descripcion', (f ->> 'pvp_centimos')::integer, (f ->> 'iva_porcentaje')::numeric,
               (f ->> 'es_servicio')::boolean, coalesce((f ->> 'vigente')::boolean, true),
-              public.fn_familia_buscar(f ->> 'familia_codigo', f ->> 'familia_nombre', null),
-              public.fn_grupo_buscar(f ->> 'grupo_codigo', f ->> 'grupo_nombre', null), f ->> 'unidad', 'LIDER', now());
+              coalesce((f ->> 'familia_id')::bigint, public.fn_familia_buscar(f ->> 'familia_codigo', f ->> 'familia_nombre', null)),
+              coalesce((f ->> 'grupo_id')::bigint, public.fn_grupo_buscar(f ->> 'grupo_codigo', f ->> 'grupo_nombre', null)), f ->> 'unidad', 'LIDER', now());
       n_nuevos := n_nuevos + 1;
     else
       -- Existente: solo cambia lo que viene en la fila; lo demás se conserva tal cual.
@@ -557,11 +561,13 @@ begin
       if f ? 'es_servicio' then n.es_servicio := (f ->> 'es_servicio')::boolean; end if;
       if f ? 'vigente' then n.vigente := (f ->> 'vigente')::boolean; end if;
       -- Lo puesto en la app no se pisa: el fichero solo rellena lo que falta, salvo que se pida cambiarlo.
-      if (f ? 'familia_codigo' or f ? 'familia_nombre') and (v_cambiar or a.familia_id is null) then
-        n.familia_id := public.fn_familia_buscar(f ->> 'familia_codigo', f ->> 'familia_nombre', a.familia_id);
+      if (f ->> 'familia_id' is not null or f ? 'familia_codigo' or f ? 'familia_nombre') and (v_cambiar or a.familia_id is null) then
+        n.familia_id := case when f ->> 'familia_id' is not null then (f ->> 'familia_id')::bigint
+                       else public.fn_familia_buscar(f ->> 'familia_codigo', f ->> 'familia_nombre', a.familia_id) end;
       end if;
-      if (f ? 'grupo_codigo' or f ? 'grupo_nombre') and (v_cambiar or a.grupo_id is null) then
-        n.grupo_id := public.fn_grupo_buscar(f ->> 'grupo_codigo', f ->> 'grupo_nombre', a.grupo_id);
+      if (f ->> 'grupo_id' is not null or f ? 'grupo_codigo' or f ? 'grupo_nombre') and (v_cambiar or a.grupo_id is null) then
+        n.grupo_id := case when f ->> 'grupo_id' is not null then (f ->> 'grupo_id')::bigint
+                       else public.fn_grupo_buscar(f ->> 'grupo_codigo', f ->> 'grupo_nombre', a.grupo_id) end;
       end if;
       if f ? 'unidad' then n.unidad := f ->> 'unidad'; end if;
       n.origen := 'LIDER';
@@ -621,10 +627,12 @@ begin
                             'familia_codigo', null, 'familia_nombre', null, 'unidad', null) || f;
   end if;
   -- La familia: por su número interno (la app) o, si no viene, por código o nombre (respaldo y app anterior).
+  -- Una desactivada no se pone a un artículo que no la tenía, salvo que venga también su nombre: así la repone un respaldo.
   if f ? 'familia_id' then
     v_familia := (f ->> 'familia_id')::bigint;
     if v_familia is distinct from a.familia_id and v_familia is not null
-       and not exists (select 1 from public.familias_articulos where id = v_familia and activo) then
+       and not exists (select 1 from public.familias_articulos where id = v_familia
+                       and (activo or nombre_norm = public.fn_catalogo_normalizar(f ->> 'familia_nombre'))) then
       raise exception 'La familia elegida no existe o está desactivada';
     end if;
   elsif not (f ? 'familia_codigo' or f ? 'familia_nombre') then
@@ -640,7 +648,8 @@ begin
   if f ? 'grupo_id' then
     v_grupo := (f ->> 'grupo_id')::bigint;
     if v_grupo is distinct from a.grupo_id and v_grupo is not null
-       and not exists (select 1 from public.grupos_articulos where id = v_grupo and activo) then
+       and not exists (select 1 from public.grupos_articulos where id = v_grupo
+                       and (activo or nombre_norm = public.fn_catalogo_normalizar(f ->> 'grupo_nombre'))) then
       raise exception 'El grupo/modelo elegido no existe o está desactivado';
     end if;
   elsif f ? 'grupo_codigo' or f ? 'grupo_nombre' then

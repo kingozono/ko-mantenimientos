@@ -1,6 +1,6 @@
 // Familias y grupos/modelos de artículos (24/12/2026): árbol, parecidos y qué falta en un fichero. Solo datos ficticios.
 import { describe, expect, it } from 'vitest'
-import { arbolApartados, apartadosNuevos, buscadorApartados, leerApartados, normalizarNombre, parecidas, problemasApartados, type Apartado } from './clasificacionArticulos'
+import { arbolApartados, apartadosNuevos, buscadorApartados, conInternos, leerApartados, normalizarNombre, parecidas, problemasApartados, type Apartado, type FilaDeFichero } from './clasificacionArticulos'
 import { comparar, manualCompleto } from './articulosRespaldo'
 import { leerArticulos, reconocerColumnas, type Articulo } from './articulos'
 import { clienteFalso } from '../pruebas/clienteFalso'
@@ -88,5 +88,16 @@ describe('respaldo con familias y grupos', () => {
     const con = manualCompleto({ ...f, familia_nombre: 'Lámparas' }, { ...A, familia_codigo: '01-10' }, true)
     expect(con).toMatchObject({ familia_nombre: 'Lámparas' })
     for (const k of ['familia_codigo', 'familia_id', 'grupo_id', 'grupo_nombre']) expect(con).not.toHaveProperty(k)
+  })
+  it('el número interno solo vale sin código y si se sigue llamando igual', () => {
+    const f = (x: Omit<FilaDeFichero, 'codigo'>): FilaDeFichero => conInternos([{ codigo: 'a', ...x }], { familia: L, grupo: G })[0]
+    expect(f({ familia_nombre: 'filtros', familia_id: 5 }).familia_id).toBe(5)
+    expect(f({ familia_nombre: 'Filtros', familia_codigo: '01-10', familia_id: 5 })).not.toHaveProperty('familia_id')
+    expect(f({ familia_nombre: 'Lámparas', familia_id: 5 })).not.toHaveProperty('familia_id')
+    expect(f({ familia_nombre: 'Filtros', familia_id: 999 })).not.toHaveProperty('familia_id')
+    expect(f({ familia_id: 5 })).not.toHaveProperty('familia_id')
+    expect(f({ grupo_nombre: 'Grupo B', grupo_id: 2 }).grupo_id).toBe(2)
+    // Sin la migración, la base rechazaría el campo: no se manda.
+    expect(conInternos([{ codigo: 'a', familia_nombre: 'Filtros', familia_id: 5 }], null)[0]).not.toHaveProperty('familia_id')
   })
 })

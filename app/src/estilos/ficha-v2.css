@@ -66,9 +66,10 @@
   min-height: 44px; padding: 0.375rem 1.125rem; border-radius: 999px; font-size: 0.9375rem; font-weight: 600; line-height: 1.25;
   background: var(--fv-tinta); border: 1px solid var(--fv-tinta); color: #fff; text-align: center;
 }
-.fv button:hover, .fv .boton:hover { background: var(--fv-tinta-viva); border-color: var(--fv-tinta-viva); }
+/* Los :hover, solo con ratón: al tocar se quedaban puestos (como #634). */
+@media (hover: hover) and (pointer: fine) { .fv button:hover, .fv .boton:hover { background: var(--fv-tinta-viva); border-color: var(--fv-tinta-viva); } }
 .fv button.secundario, .fv .boton.secundario { background: #fff; color: var(--fv-tinta); border-color: var(--fv-tinta); }
-.fv button.secundario:hover, .fv .boton.secundario:hover { background: var(--fv-elegido); border-color: var(--fv-tinta); }
+@media (hover: hover) and (pointer: fine) { .fv button.secundario:hover, .fv .boton.secundario:hover { background: var(--fv-elegido); border-color: var(--fv-tinta); } }
 .fv button:disabled { background: var(--fv-apagado); border-color: var(--fv-apagado); color: var(--fv-suave); opacity: 1; }
 .fv button.peligro:not(.secundario):not(:disabled) { background: var(--fv-rojo); border-color: var(--fv-rojo); color: #fff; }
 

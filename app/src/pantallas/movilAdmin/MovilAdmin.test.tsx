@@ -89,6 +89,9 @@ describe('Más', () => {
     await waitFor(async () => expect(await barra()).toEqual(['Trabajos', 'Ruta', 'Equipos', 'Más']))
     await usuario().click(screen.getByRole('button', { name: 'Volver a mi vista' }))
     await waitFor(async () => expect(await barra()).toEqual(['Hoy', 'Rutas', 'Trabajos', 'Buscar', 'Más']))
+    // Vuelve a «Hoy», no a una pantalla del técnico.
+    expect(await screen.findByRole('region', { name: 'Me toca decidir' })).toBeInTheDocument()
+    expect(screen.queryByRole('heading', { name: 'Solo para el técnico' })).toBeNull()
   })
 })
 

@@ -3,11 +3,11 @@ import { Link, useSearchParams } from 'react-router-dom'
 import type { SupabaseClient } from '@supabase/supabase-js'
 import type { Perfil } from '../lib/sesion'
 import {
-  INDICADORES, ORDENES, PLAZOS_TARJETA, PRIORIDADES_TARJETA, tarjetaPlazo, tarjetaPrioridad, POR_RESOLVER, SIN_FILTROS, diasDeParam, SAT_SIN_DEFINIR, SIN_PRIORIDAD, SIN_ZONA, listaDeParam, ordenDeParam, cargarVencimientos, cicloDisponible, claseEstado, fechaCorta, filtrar, opciones, ordenar,
+  ESTADOS_POR_RESOLVER, INDICADORES, ORDENES, PLAZOS_TARJETA, PRIORIDADES_TARJETA, tarjetaPlazo, tarjetaPrioridad, POR_RESOLVER, SIN_FILTROS, diasDeParam, SAT_SIN_DEFINIR, SIN_PRIORIDAD, SIN_ZONA, listaDeParam, ordenDeParam, cargarVencimientos, cicloDisponible, claseEstado, fechaCorta, filtrar, opciones, ordenar,
   type Fila, type Filtros,
 } from '../lib/vencimientos'
-import { TituloSeccion } from '../componentes/ui/Seccion'
-import { TEXTO_SIN_CICLO, textoEstado } from '../lib/ciclo'
+import { TEXTO_SIN_CICLO, diasEntre, textoEstado } from '../lib/ciclo'
+import { ESTADO_NO_OPERATIVO, leerDatosAgenda, type DatosPlanAgenda } from '../lib/agendaPlanes'
 import { AgendaPlanes } from '../componentes/AgendaPlanes'
 import { AvisoAnadido, useBorradores } from '../componentes/borradores/AlBorrador'
 import { BorradoresFechas } from '../componentes/borradores/BorradoresFechas'
@@ -21,6 +21,18 @@ import { BotonPrepararPedidos } from './Pedidos'
 import { SelectorMultiple } from '../componentes/ui/SelectorMultiple'
 import { MODALIDADES_SAT, SIN_DEFINIR, TEXTO_MODALIDAD_SAT } from '../lib/modalidadSat'
 import { CasillaTodo, conMayus, sinSeleccionarTexto, useSeleccionConRango } from '../componentes/ui/Casillas'
+
+/** «hace 43 días», «hoy» o «en 8 días»: los días oficiales de la base, dichos con palabras. */
+const textoDias = (d: number) => (d === 0 ? 'hoy' : `${d < 0 ? 'hace' : 'en'} ${Math.abs(d)} ${Math.abs(d) === 1 ? 'día' : 'días'}`)
+
+/** Fecha de visita del plan. Ya pasada: se dice, y en ámbar si el plan sigue sin resolver o vencido. */
+function FechaVisita({ fila, fecha, hoy }: { fila: Fila; fecha: string | null | undefined; hoy: string }) {
+  if (fecha === undefined) return <span className="suave">—</span>
+  if (fecha === null) return <span className="suave">Sin fecha</span>
+  if (fecha >= hoy) return <>{fechaCorta(fecha)}<span className="ps-detalle">{textoDias(diasEntre(hoy, fecha))}</span></>
+  const pendiente = fila.estado === 'VENCIDO' || ESTADOS_POR_RESOLVER.includes(fila.estado)
+  return <span className={pendiente ? 'ps-visita-pasada' : undefined}>{fechaCorta(fecha)}<span className="ps-detalle">ya pasó</span></span>
+}
 
 type Carga = { tipo: 'cargando' } | { tipo: 'error'; mensaje: string } | { tipo: 'lista'; filas: Fila[] }
 
@@ -95,6 +107,19 @@ export function Vencimientos({ cliente, perfil }: { cliente: SupabaseClient; per
       .catch((e: Error) => { if (vivo) setErrorRefresco(e.message) })   // se queda lo que había, avisado
     return () => { vivo = false }
   }, [cliente, refresco])
+  // Nº de equipos previsto de cada plan (y su fecha de visita, si la vista del ciclo no la da). Solo para la lista: la agenda lee lo
+  // suyo. Si falla, la lista sale igual, con «—», y se dice.
+  const [datosPlan, setDatosPlan] = useState<Map<string, DatosPlanAgenda> | null>(null)
+  const [errorDatosPlan, setErrorDatosPlan] = useState<string | null>(null)
+  const enLista = vista === 'lista' && params.get('vista') !== 'borradores'
+  useEffect(() => {
+    if (!enLista) return
+    let vivo = true
+    leerDatosAgenda(cliente)
+      .then((d) => { if (vivo) { setDatosPlan(d); setErrorDatosPlan(null) } })
+      .catch((e: Error) => { if (vivo) { setDatosPlan(null); setErrorDatosPlan(e.message) } })
+    return () => { vivo = false }
+  }, [cliente, intento, refresco, enLista])
   const ocultarEnMarcha = params.get('en_marcha') === 'ocultar'
 
   const filas = carga.tipo === 'lista' ? carga.filas : []
@@ -160,26 +185,29 @@ export function Vencimientos({ cliente, perfil }: { cliente: SupabaseClient; per
   }
 
   return (
-    <section className="vencimientos agenda-pc">
-      {/* Maqueta «Agenda» del 20/12: sección, título y lema; a la derecha, la vista (Lista · Meses · Trimestres). */}
-      <div className="agenda-cabecera">
-        <TituloSeccion etiqueta="Planificar" titulo="Planes SAT"
-          sub={<>Vencimientos de los planes, en lista o por meses y trimestres.{perfil?.rol === 'administracion' ? ' Mueve visitas para juntar las de la misma zona en una salida.' : ''}</>} />
-        <div className="agenda-cabecera-acciones">
-          <div className="segmentado agenda-vista" role="group" aria-label="Vista">
-            {([['lista', 'Lista'], ['meses', 'Meses'], ['trimestres', 'Trimestres']] as const).map(([v, t]) => (
-              <button key={v} type="button" aria-pressed={vista === v} onClick={() => ponerVarios({ vista: v === 'lista' ? '' : v, periodo: '' })}>{t}</button>
-            ))}
+    <section className="vencimientos agenda-pc fv ps">
+      {/* La cabecera de Equipos, Trabajos y Panel: título y lema, la vista (Lista · Meses · Trimestres) y las cuatro cifras. */}
+      <header className="fv-cabecera agenda-cabecera">
+        <div className="fv-cabecera-arriba">
+          <div>
+            <p className="fv-etiqueta seccion-etiqueta">Planificar</p>
+            <div className="fv-titulo"><h1>Planes SAT</h1></div>
+            <p className="fv-secundaria">Cuándo vence cada plan y cuándo es su visita.{perfil?.rol === 'administracion' ? ' Mueve visitas para juntar las de la misma zona en una salida.' : ''}</p>
           </div>
-          {borradores?.disponible && (
-            <Link className="boton secundario" to="/vencimientos?vista=borradores">Borradores{borradores.abiertos.length > 0 ? ` (${borradores.abiertos.length})` : ''}</Link>
-          )}
-          <button className="secundario" onClick={() => { setIntento((n) => n + 1); borradores?.recargar() }} disabled={carga.tipo === 'cargando'}>
-            Actualizar
-          </button>
+          <div className="eq-acciones">
+            <div className="eq-vista" role="group" aria-label="Vista">
+              {([['lista', 'Lista'], ['meses', 'Meses'], ['trimestres', 'Trimestres']] as const).map(([v, t]) => (
+                <button key={v} type="button" aria-pressed={vista === v} onClick={() => ponerVarios({ vista: v === 'lista' ? '' : v, periodo: '' })}>{t}</button>
+              ))}
+            </div>
+            {borradores?.disponible && (
+              <Link className="boton secundario" to="/vencimientos?vista=borradores">Borradores{borradores.abiertos.length > 0 ? ` (${borradores.abiertos.length})` : ''}</Link>
+            )}
+            <button className="secundario" onClick={() => { setIntento((n) => n + 1); borradores?.recargar() }} disabled={carga.tipo === 'cargando'}>
+              Actualizar
+            </button>
+          </div>
         </div>
-      </div>
-
       {carga.tipo === 'lista' && filas.length > 0 && (
         <ul className="cifras resumen-vencimientos" aria-label="Resumen de vencimientos">
           {resumen.map((c) => (
@@ -204,6 +232,7 @@ export function Vencimientos({ cliente, perfil }: { cliente: SupabaseClient; per
           ))}
         </ul>
       )}
+      </header>
       <AvisoAnadido borradores={borradores} />
       <BotonPrepararPedidos planes={[...elegidos]} alLimpiar={() => setElegidos(new Set())}
         otras={borradores?.disponible ? <button type="button" onClick={() => setVariosAbierto(true)}>Cambiar fecha… ({elegidos.size})</button> : undefined} />
@@ -301,6 +330,9 @@ export function Vencimientos({ cliente, perfil }: { cliente: SupabaseClient; per
       {carga.tipo === 'lista' && errorEnMarcha && (
         <p className="aviso-linea" role="status">No se ha podido saber qué planes tienen un trabajo en marcha ({errorEnMarcha}). La lista sale sin ese dato.</p>
       )}
+      {carga.tipo === 'lista' && enLista && errorDatosPlan && (
+        <p className="aviso-linea" role="status">No se ha podido leer cuántos equipos tiene cada plan ({errorDatosPlan}). La lista sale sin ese dato.</p>
+      )}
       {carga.tipo === 'lista' && !cicloDisponible(carga.filas) && (
         <p className="aviso-linea" role="status">{TEXTO_SIN_CICLO}</p>
       )}
@@ -331,8 +363,8 @@ export function Vencimientos({ cliente, perfil }: { cliente: SupabaseClient; per
             <table className="lista agenda-lista">
               <thead>
                 <tr>
-                  <th className="elegir"><CasillaTodo todas={seleccion.todas} algunas={seleccion.algunas} alCambiar={seleccion.marcarVisibles} /></th><th>Prioridad</th><th>Estado</th><th>Plan</th><th>Cliente · centro</th>
-                  <th>Población</th><th>Zona</th><th>Vence</th><th className="num">Días</th>
+                  <th className="elegir"><CasillaTodo todas={seleccion.todas} algunas={seleccion.algunas} alCambiar={seleccion.marcarVisibles} /></th><th>Prioridad</th><th>Estado</th><th>Plan</th><th>Cliente y centro</th>
+                  <th>Localidad y zona</th><th className="num">Equipos</th><th>Vence</th><th>Visita</th>
                 </tr>
               </thead>
               <tbody>
@@ -351,18 +383,21 @@ export function Vencimientos({ cliente, perfil }: { cliente: SupabaseClient; per
                     </td>
                     <td data-etiqueta="Estado"><span className="valor"><span className={`estado ${claseEstado(x.estado)}`}>{textoEstado(x)}</span></span></td>
                     <td data-etiqueta="Plan" className="mono"><span className="valor"><Link to={`/planes/${x.plan_id}`}>{x.plan_id}</Link></span></td>
-                    <td data-etiqueta="Cliente · centro"><span className="valor cliente-centro">
+                    <td data-etiqueta="Cliente y centro"><span className="valor cliente-centro">
                       {/* 21/12: dos enlaces separados, a la ficha del cliente y a la del centro (el del plan sigue en su columna). */}
                       {x.cliente_id != null && x.cliente
                         ? <Link className="enlace-ficha" to={`/datos/clientes/${encodeURIComponent(String(x.cliente_id))}`}>{x.cliente}</Link> : x.cliente}
-                      {x.centro ? <span className="suave"> · <Link className="enlace-ficha" to={`/datos/centros/${encodeURIComponent(String(x.centro_id))}`}>{x.centro}</Link></span> : null}
+                      {x.centro ? <><span className="solo-lector"> · </span><span className="ps-centro"><Link className="enlace-ficha" to={`/datos/centros/${encodeURIComponent(String(x.centro_id))}`}>{x.centro}</Link></span></> : null}
                       {enMarcha.has(x.plan_id) && (
-                        <span className="en-marcha"><Insignia tono="info">Trabajo en marcha</Insignia> <span className="pequeno">{textoEnMarcha(enMarcha.get(x.plan_id)!)}</span></span>
+                        <span className="en-marcha"><Insignia tono="info">Trabajo en marcha</Insignia> <span className="ps-detalle">{textoEnMarcha(enMarcha.get(x.plan_id)!)}</span></span>
                       )}</span></td>
-                    <td data-etiqueta="Población"><span className="valor">{x.poblacion || '—'}</span></td>
-                    <td data-etiqueta="Zona"><span className="valor">{x.zona || '—'}</span></td>
-                    <td data-etiqueta="Vence"><span className="valor">{fechaCorta(x.vencimiento)}</span></td>
-                    <td data-etiqueta="Días" className="num"><span className="valor">{x.dias ?? '—'}</span></td>
+                    <td data-etiqueta="Localidad y zona"><span className="valor">{x.poblacion || 'Sin localidad'}
+                      <span className="ps-detalle">{x.zona ? `Zona ${x.zona}${x.zonaNombre ? ` · ${x.zonaNombre}` : ''}` : 'Sin zona'}</span></span></td>
+                    <td data-etiqueta="Equipos" className="num"><span className="valor">{datosPlan?.get(x.plan_id)?.cantidad_prevista ?? '—'}</span></td>
+                    <td data-etiqueta="Vence"><span className={`valor${x.dias != null && x.dias < 0 && x.estado !== ESTADO_NO_OPERATIVO ? ' ps-vencido' : ''}`}>{fechaCorta(x.vencimiento)}
+                      {x.dias != null && <span className="ps-detalle">{textoDias(x.dias)}</span>}</span></td>
+                    <td data-etiqueta="Visita"><span className="valor">
+                      <FechaVisita fila={x} hoy={hoy} fecha={x.fecha_visita ?? (datosPlan ? datosPlan.get(x.plan_id)?.fecha_programada ?? null : x.fecha_visita)} /></span></td>
                   </tr>
                 ))}
               </tbody>

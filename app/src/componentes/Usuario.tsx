@@ -4,7 +4,8 @@ import { useCola } from '../lib/cola/ProveedorCola'
 import { borrarCopia } from '../lib/ruta'
 import { Icono } from './ui/Icono'
 import { usePc } from '../lib/pantalla'
-import { useMovilAdmin } from '../lib/movilAdmin'
+import { useNavigate } from 'react-router-dom'
+import { useMovilAdmin, usePantallaEstrecha } from '../lib/movilAdmin'
 import { borrarCopiaEntrega } from '../lib/entrega'
 import { borrarCopiaRecogida } from '../lib/recogida'
 
@@ -12,12 +13,17 @@ export const ETIQUETA_ROL: Record<Rol, string> = { administracion: 'Administrado
 
 export function FranjaVista() {
   const { estado, cambiarVista } = useSesion()
+  const estrecha = usePantallaEstrecha()
+  const navegar = useNavigate()
   if (estado.tipo !== 'dentro' || !estado.perfil.rolReal) return null
+  const eraTecnico = estado.perfil.rol === 'tecnico'
+  // 24/12: en el móvil, al volver de la vista del técnico se va a «Hoy»: sus pantallas no son de administración.
+  const volver = () => { cambiarVista('administracion'); if (estrecha && eraTecnico) navegar('/') }
 
   return (
     <div className="franja-vista">
       <span role="status">Estás viendo la app como <strong>{ETIQUETA_ROL[estado.perfil.rol]}</strong>: solo lectura, no se guarda ningún cambio.</span>
-      <button className="secundario" onClick={() => cambiarVista('administracion')}>Volver a mi vista</button>
+      <button className="secundario" onClick={volver}>Volver a mi vista</button>
     </div>
   )
 }

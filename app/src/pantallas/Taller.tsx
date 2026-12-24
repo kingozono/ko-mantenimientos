@@ -26,6 +26,8 @@ import { compararUrgencia, useUrgenciaDe } from '../lib/urgencia'
 import { codigoDeTipo, nombreTipo } from '../lib/tiposTrabajo'
 import { leerEquipos, type FilaEquipo } from '../lib/paneles'
 import { COLUMNAS, TableroTaller, tarjetas } from './TableroTaller'
+import { leerDiagnosticosFilas, seDiagnostica, TEXTO_DIAGNOSTICADO, type Lectura } from '../lib/diagnostico'
+import type { EstadoNavegacion } from './Diagnostico'
 
 type Estado =
   | { tipo: 'cargando' }
@@ -169,6 +171,19 @@ function PantallaTaller({ cliente, usuarioId, vistas }: { cliente: SupabaseClien
   const porUrgencia = <T extends { trabajo_id: number }>(l: T[]) => (urg ? [...l].sort((a, b) => compararUrgencia(urg.de(a.trabajo_id), urg.de(b.trabajo_id))) : l)
   const marca = (id: number) => (urg ? <MarcaUrgencia nivel={urg.de(id)} catalogo={urg.catalogo} /> : null)
   const conUrgencia = (id: number) => (urg ? claseUrgencia(urg.de(id), urg.catalogo) : '')
+  // Encargo 3 (móvil V1.2): diagnósticos vigentes de los equipos de reparaciones y diagnósticos, para el estado
+  // «Diagnosticado · presupuesto en oficina». Si la base aún no los tiene o no se pueden leer, no se marca nada (no se inventa).
+  const filasDiag = estado.tipo === 'ok' ? estado.trabajos.filter((t) => seDiagnostica(t.tipo)).flatMap((t) => t.filas.map((f) => f.id)) : []
+  const claveDiag = filasDiag.join(',')
+  const confirmadasDiag = anotaciones.filter((a) => a.operacion === 'trabajo_equipo_diagnosticar' && a.estado === 'REGISTRADA').length
+  const [diagnosticos, setDiagnosticos] = useState<Lectura | undefined>(undefined)
+  useEffect(() => {
+    if (!claveDiag) { setDiagnosticos(undefined); return }
+    let vivo = true
+    leerDiagnosticosFilas(cliente, claveDiag.split(',').map(Number))
+      .then((l) => { if (vivo) setDiagnosticos(l) }).catch(() => { if (vivo) setDiagnosticos(undefined) })
+    return () => { vivo = false }
+  }, [cliente, claveDiag, confirmadasDiag])
 
   return (
     <section className="taller">
@@ -267,7 +282,7 @@ function PantallaTaller({ cliente, usuarioId, vistas }: { cliente: SupabaseClien
               const total = t.porHacer + t.terminados
               return (
                 <TrabajoPlegable key={t.trabajo_id} t={t} abre={abre} alAlternar={() => setManual((m) => ({ ...m, [t.trabajo_id]: !abre }))}
-                  clase={`trabajo-taller-pc${conUrgencia(t.trabajo_id)}`} cliente={cliente} usuarioId={usuarioId} enCurso={enCurso} rechazada={rechazada}
+                  clase={`trabajo-taller-pc${conUrgencia(t.trabajo_id)}`} cliente={cliente} usuarioId={usuarioId} enCurso={enCurso} rechazada={rechazada} diagnosticos={diagnosticos}
                   cabecera={<><span className="codigo-trabajo">{codigoTrabajo(t.trabajo_id)}</span>{tipo && <Insignia tono={t.tipo === 'MANTENIMIENTO' ? 'info' : 'neutra'}>{tipo}</Insignia>}{marca(t.trabajo_id)}</>}
                   linea={<>{[t.cliente, t.centro].filter(Boolean).join(' · ') || TEXTO_SIN_PLAN}{t.plan_id ? <> · <span className="mono">{t.plan_id}</span></>
                     : (t.cliente || t.centro) ? <> · <span className="suave">{TEXTO_SIN_PLAN}</span></> : null}</>}
@@ -308,7 +323,7 @@ function PantallaTaller({ cliente, usuarioId, vistas }: { cliente: SupabaseClien
               const tipo = t.tipo ? nombreTipo(t.tipo) : ''
               return (
                 <TrabajoPlegable key={t.trabajo_id} t={t} abre={abre} alAlternar={() => setManual((m) => ({ ...m, [t.trabajo_id]: !abre }))}
-                  clase={`trabajo-taller-movil${conUrgencia(t.trabajo_id)}`} cliente={cliente} usuarioId={usuarioId} enCurso={enCurso} rechazada={rechazada}
+                  clase={`trabajo-taller-movil${conUrgencia(t.trabajo_id)}`} cliente={cliente} usuarioId={usuarioId} enCurso={enCurso} rechazada={rechazada} diagnosticos={diagnosticos}
                   cabecera={<span className="taller-titulo"><span className="mono">{codigoTrabajo(t.trabajo_id)}</span>{tipo ? ` · ${tipo}` : ''}</span>}
                   /* #403: un trabajo puede no tener plan; entonces se dice, y no se deja un hueco ni una línea vacía. */
                   linea={<>{t.cliente || t.centro ? <span className="taller-lugar">{[t.cliente, t.centro].filter(Boolean).join(' · ')}</span> : null}
@@ -327,9 +342,10 @@ function PantallaTaller({ cliente, usuarioId, vistas }: { cliente: SupabaseClien
 
 /** Un trabajo del taller como acordeón: cabecera pulsable (chevron, aria-expanded), resumen y botones siempre a la vista,
  *  y los equipos solo desplegados. Lo usan el PC y el móvil. */
-function TrabajoPlegable({ t, abre, alAlternar, clase, cabecera, linea, lateral, extra, cliente, usuarioId, enCurso, rechazada }: {
+function TrabajoPlegable({ t, abre, alAlternar, clase, cabecera, linea, lateral, extra, cliente, usuarioId, enCurso, rechazada, diagnosticos }: {
   t: TrabajoTaller; abre: boolean; alAlternar: () => void; clase: string; cabecera: ReactNode; linea?: ReactNode; lateral?: ReactNode; extra: ReactNode
   cliente: SupabaseClient; usuarioId: string; enCurso: (id: number) => Anotacion | undefined; rechazada: (id: number) => Anotacion | undefined
+  diagnosticos?: Lectura
 }) {
   return (
     <article className={`bloque trabajo-taller ${clase}${abre ? ' abierto' : ''}`} aria-label={`Trabajo ${t.trabajo_id}`}>
@@ -353,7 +369,7 @@ function TrabajoPlegable({ t, abre, alAlternar, clase, cabecera, linea, lateral,
         <ul className="filas-taller" id={`equipos-trabajo-${t.trabajo_id}`}>
           {t.filas.map((f) => (
             <FilaTallerItem key={f.id} cliente={cliente} fila={f} trabajo={t} usuarioId={usuarioId}
-              enCurso={enCurso(f.id)} rechazada={rechazada(f.id)} />
+              enCurso={enCurso(f.id)} rechazada={rechazada(f.id)} diagnosticos={diagnosticos} />
           ))}
         </ul>
       )}
@@ -415,10 +431,11 @@ const fechaCorta = (iso: string) => new Date(iso.length === 10 ? `${iso}T12:00:0
 /** #349: ayuda fija (no es un estado de desconexión): estas dos cosas no van por la cola del móvil. */
 export const AYUDA_CONEXION = 'Guardar mediciones y anotar ajustes requiere conexión.'
 
-function FilaTallerItem({ cliente, fila: f, trabajo: t, usuarioId, enCurso, rechazada }: {
+function FilaTallerItem({ cliente, fila: f, trabajo: t, usuarioId, enCurso, rechazada, diagnosticos }: {
   cliente: SupabaseClient; fila: FilaTaller; trabajo: TrabajoTaller; usuarioId: string; enCurso?: Anotacion; rechazada?: Anotacion
+  diagnosticos?: Lectura
 }) {
-  const { anotar } = useCola()
+  const { anotar, anotaciones } = useCola()
   const [modo, setModo] = useState<'terminar' | 'parcial' | 'rectificar' | null>(null)
   const [cantidad, setCantidad] = useState(String(f.cantidad))
   const [texto, setTexto] = useState('')
@@ -510,6 +527,17 @@ function FilaTallerItem({ cliente, fila: f, trabajo: t, usuarioId, enCurso, rech
   )
   const rechazadaTexto = rechazada && <p className="error pequeno">No se aplicó «{rechazada.descripcion.split(' · ')[0]}»: {rechazada.ultimo_error}</p>
 
+  // Encargo 3 (móvil V1.2): en reparaciones y diagnósticos, «Diagnóstico» por equipo. En un DIA es la acción principal.
+  const conDiagnostico = seDiagnostica(t.tipo) && f.situacion !== 'ENTREGADO'
+  const esDia = t.tipo === 'DIA'
+  const diagPendiente = anotaciones.some((a) => a.operacion === 'trabajo_equipo_diagnosticar' && Number(a.args.trabajo_equipo_id) === f.id && a.estado === 'PENDIENTE')
+  const diagnosticado = !!diagnosticos?.get(f.id)
+  const navDiag: EstadoNavegacion = { nombre, tipo: t.tipo, cliente: t.cliente, centro: t.centro, plan_id: t.plan_id }
+  const botonDiagnostico = conDiagnostico && (
+    <Link className={`boton${esDia ? ' boton-grande' : ' secundario'}`} to={`/trabajos/${t.trabajo_id}/diagnostico/${f.id}`} state={navDiag}
+      aria-label={`Diagnóstico de ${nombre}`}>{diagnosticado || diagPendiente ? 'Ver o corregir diagnóstico' : 'Diagnóstico'}</Link>
+  )
+
   if (!pc) {
     // Móvil del técnico (y pantallas estrechas): exactamente como antes de #349 (P1 de revisión sobre d70a730).
     return (
@@ -518,12 +546,16 @@ function FilaTallerItem({ cliente, fila: f, trabajo: t, usuarioId, enCurso, rech
           <span>{nombre}</span>
           <Insignia tono={TONO_SITUACION[f.situacion] ?? 'neutra'}>{TEXTO_SITUACION[f.situacion]}</Insignia>
         </div>
+        {conDiagnostico && (diagPendiente
+          ? <p className="pequeno"><Insignia tono="aviso">Diagnóstico pendiente de enviar</Insignia></p>
+          : diagnosticado ? <p className="pequeno"><Insignia tono="info">{TEXTO_DIAGNOSTICADO}</Insignia></p> : null)}
         {enCurso ? enCursoTexto : (
           <>
             {rechazadaTexto}
             {modo === null && (
               <div className="botones">
-                {porHacer && <button className="boton-grande" disabled={ocupado} onClick={() => (esBloque ? setModo('terminar') : terminar())}>Terminado</button>}
+                {botonDiagnostico}
+                {porHacer && <button className={esDia && conDiagnostico ? 'secundario' : 'boton-grande'} disabled={ocupado} onClick={() => (esBloque ? setModo('terminar') : terminar())}>Terminado</button>}
                 {porHacer && f.situacion !== 'PARCIAL' && <button className="secundario" disabled={ocupado} onClick={() => setModo('parcial')}>Dejar pendiente</button>}
                 {f.situacion === 'TERMINADO' && f.actualizado_por === usuarioId &&
                   <button className="secundario" disabled={ocupado} onClick={() => setModo('rectificar')}>Rectificar</button>}
@@ -553,12 +585,15 @@ function FilaTallerItem({ cliente, fila: f, trabajo: t, usuarioId, enCurso, rech
       </div>
       {enCursoTexto}
       {!enCurso && rechazadaTexto}
-      {(f.equipo_id != null || (!enCurso && modo === null)) && (
+      {conDiagnostico && (diagPendiente ? <p className="pequeno"><Insignia tono="aviso">Diagnóstico pendiente de enviar</Insignia></p>
+        : diagnosticado ? <p className="pequeno"><Insignia tono="info">{TEXTO_DIAGNOSTICADO}</Insignia></p> : null)}
+      {(f.equipo_id != null || conDiagnostico || (!enCurso && modo === null)) && (
         <div className="botones acciones-fila-taller">
           {f.equipo_id != null && (
             <button type="button" className="secundario" aria-expanded={medicionesAbiertas} aria-label={`Mediciones y ajustes de ${nombre}`}
               onClick={() => setMedicionesAbiertas((x) => !x)}>Mediciones y ajustes</button>
           )}
+          {botonDiagnostico}
           <span className="separador-acciones" aria-hidden="true" />
           {!enCurso && modo === null && (
             <>

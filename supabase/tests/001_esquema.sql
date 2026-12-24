@@ -2,7 +2,7 @@
 -- Solo datos ficticios (cliente 9001).
 begin;
 create extension if not exists pgtap with schema extensions;
-select plan(72);
+select plan(76);
 
 -- 1. Todas las tablas del esquema
 select tables_are(
@@ -22,7 +22,8 @@ select tables_are(
     'planes_borradores', 'planes_borradores_filas',
     'familias_articulos', 'grupos_articulos',
     'tipos_servicio',
-    'coberturas_familias', 'coberturas_exclusiones', 'modelo_piezas_excepciones', 'trabajo_viajes_revisiones'
+    'coberturas_familias', 'coberturas_exclusiones', 'modelo_piezas_excepciones', 'trabajo_viajes_revisiones',
+    'tarifa_grupos', 'tarifa_conceptos', 'tarifa_precios', 'plan_precios'
   ],
   'el esquema public contiene exactamente las tablas previstas'
 );

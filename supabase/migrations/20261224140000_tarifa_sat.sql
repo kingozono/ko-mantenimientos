@@ -1,0 +1,479 @@
+-- SAT-KO · Tarifa SAT y precios pactados. Segunda de dos: necesita 20261224130000_coberturas.sql y 20261224120000 (tipos de servicio).
+--
+-- Encargo de administración (24/12/2026), literal:
+--   · 10:40 «[...] como se asigna por modelo, cada una tenga un precio dependiente del tipo de servicio SAT Ruta Centro Basico tendra un
+--     precio distinto a SAT Ruta Centro TOTAL, y asi con el resto»
+--   · 10:47 «El desplazamiento va dentro del precio del servicio [...]» «A los clientes que hoy pagan otro precio, se lo respetamos como
+--     precio pactado.»
+--
+-- Qué añade:
+--   1. `tarifa_grupos` y `modelos_equipos.tarifa_grupo_id`: modelos que comparten precio (los colores de uno mismo). No son los
+--      grupos/modelos de artículos (`grupos_articulos`) ni se enlazan con ellos.
+--   2. `tarifa_conceptos`: precios sin modelo (asistencia remota, viaje extra…). Se cargan esos dos nombres, sin precio.
+--   3. `tarifa_precios`: precio por modelo o grupo + tipo de servicio + cobertura (vacía = sin cobertura), con fecha de inicio. Un precio
+--      nuevo es una fila nueva; precio vacío = sin precio desde esa fecha. Es NETO, como los del pedido, y no hay precio de compra.
+--   4. `plan_precios`: precio pactado por plan y modelo, con fecha y autor.
+--   5. `fn_plan_precios` (qué precio toca a cada modelo de un plan y de dónde sale) y `fn_pedido_propuesta` (las líneas de siempre, con ese
+--      precio): pactado del plan → tarifa vigente → último precio cobrado.
+--   6. Cierra dos sitios por los que un técnico podía leer precios: la tabla `articulos` (PVP) y los borradores de pedido.
+--
+-- Lo que NO hace:
+--   · No carga ningún precio. No cambia ningún pedido, borrador ni trabajo: los pedidos guardan su propio precio.
+--   · No admite una tarifa con fecha pasada. En un trabajo ya abierto vale la tarifa del día en que se abrió.
+--   · `fn_pedido_lineas_propuesta` no se toca: la app anterior la sigue usando y `fn_pedido_propuesta` parte de ella. Sus precios ya vienen
+--     con el descuento aplicado y los de la tarifa y los pactados son netos: aquí no se descuenta nada.
+--
+-- Permisos: la tarifa y los pactados los cambia SOLO administración; la oficina los lee; el técnico no los ve ni por tablas ni por
+-- funciones; anon, nada. El técnico deja de leer directamente `articulos` (su app no lo hace: las piezas le llegan por
+-- fn_trabajo_piezas_opciones, sin precio) y los borradores le llegan sin precio (ya no se le enseñaba).
+-- Integrar NO aplica nada: aplicarla en producción requiere el «aprobado» expreso de administración y la copia del día.
+-- Vuelta atrás: supabase/vueltas/vuelta_20261224140000_tarifa_sat.sql.
+
+-- ---------------------------------------------------------------------------
+-- 1. Tablas
+-- ---------------------------------------------------------------------------
+create table public.tarifa_grupos (
+  id             bigint generated always as identity primary key,
+  nombre         text not null check (nombre = btrim(nombre) and length(nombre) between 1 and 80),
+  nombre_norm    text generated always as (public.fn_catalogo_normalizar(nombre)) stored not null,
+  activo         boolean not null default true,
+  creado_en      timestamptz not null default now(),
+  creado_por     uuid references public.usuarios (id),
+  actualizado_en timestamptz not null default now()
+);
+comment on table public.tarifa_grupos is 'Modelos de equipo que comparten precio en la tarifa SAT (p. ej. los colores de uno mismo). No son los grupos/modelos de artículos.';
+create unique index tarifa_grupos_nombre_idx on public.tarifa_grupos (nombre_norm) where activo;
+create index tarifa_grupos_creado_por_idx on public.tarifa_grupos (creado_por);
+alter table public.modelos_equipos add column tarifa_grupo_id bigint references public.tarifa_grupos (id);
+comment on column public.modelos_equipos.tarifa_grupo_id is 'Grupo de tarifa: el modelo toma los precios del grupo. Vacío: los suyos propios.';
+create index modelos_equipos_tarifa_grupo_idx on public.modelos_equipos (tarifa_grupo_id) where tarifa_grupo_id is not null;
+
+create table public.tarifa_conceptos (
+  codigo     text primary key check (codigo ~ '^[A-Z0-9_]{1,60}$'),
+  nombre     text not null check (nombre = btrim(nombre) and length(nombre) between 1 and 80),
+  activo     boolean not null default true,
+  creado_en  timestamptz not null default now(),
+  creado_por uuid references public.usuarios (id)
+);
+comment on table public.tarifa_conceptos is 'Precios de la tarifa SAT que no dependen del modelo: asistencia remota, viaje extra…';
+create unique index tarifa_conceptos_nombre_idx on public.tarifa_conceptos (public.fn_catalogo_normalizar(nombre)) where activo;
+create index tarifa_conceptos_creado_por_idx on public.tarifa_conceptos (creado_por);
+insert into public.tarifa_conceptos (codigo, nombre) values ('ASISTENCIA_REMOTA', 'Asistencia remota'), ('VIAJE_EXTRA', 'Viaje extra');
+
+create table public.tarifa_precios (
+  id              bigint generated always as identity primary key,
+  modelo_id       bigint references public.modelos_equipos (id),
+  grupo_id        bigint references public.tarifa_grupos (id),
+  concepto        text references public.tarifa_conceptos (codigo),
+  tipo_servicio   text references public.tipos_servicio (codigo),
+  cobertura       text references public.coberturas (codigo),
+  desde           date not null,
+  precio_centimos integer check (precio_centimos between 0 and 100000000),
+  alta_en         timestamptz not null default now(),
+  alta_por        uuid references public.usuarios (id),
+  baja_en         timestamptz,
+  baja_por        uuid references public.usuarios (id),
+  constraint tarifa_precios_de_uno check (num_nonnulls(modelo_id, grupo_id, concepto) = 1),
+  constraint tarifa_precios_tipo check ((concepto is null) = (tipo_servicio is not null) and (concepto is null or cobertura is null)),
+  constraint tarifa_precios_baja check (baja_por is null or baja_en is not null)
+);
+comment on table public.tarifa_precios is
+  'Tarifa SAT: precio NETO por modelo o grupo, tipo de servicio y cobertura, desde una fecha. Vale el de fecha más reciente que haya llegado. Corregir uno es una baja y un alta.';
+comment on column public.tarifa_precios.precio_centimos is 'Vacío: sin precio desde esa fecha.';
+comment on column public.tarifa_precios.cobertura is 'Vacía: planes sin cobertura.';
+create unique index tarifa_precios_vigente on public.tarifa_precios
+  (coalesce(modelo_id, 0), coalesce(grupo_id, 0), coalesce(concepto, ''), coalesce(tipo_servicio, ''), coalesce(cobertura, ''), desde) where baja_en is null;
+create index tarifa_precios_modelo_idx on public.tarifa_precios (modelo_id);
+create index tarifa_precios_grupo_idx on public.tarifa_precios (grupo_id);
+create index tarifa_precios_concepto_idx on public.tarifa_precios (concepto);
+create index tarifa_precios_tipo_idx on public.tarifa_precios (tipo_servicio);
+create index tarifa_precios_cobertura_idx on public.tarifa_precios (cobertura);
+
+create table public.plan_precios (
+  id              bigint generated always as identity primary key,
+  plan_id         text not null references public.planes (id),
+  modelo_id       bigint not null references public.modelos_equipos (id),
+  precio_centimos integer not null check (precio_centimos between 0 and 100000000),
+  nota            text check (nota = btrim(nota) and length(nota) between 1 and 300),
+  alta_en         timestamptz not null default now(),
+  alta_por        uuid references public.usuarios (id),
+  baja_en         timestamptz,
+  baja_por        uuid references public.usuarios (id),
+  constraint plan_precios_baja check (baja_por is null or baja_en is not null)
+);
+comment on table public.plan_precios is 'Precio NETO pactado con el cliente, por plan y modelo: manda sobre la tarifa. Con fecha y autor; cambiarlo o quitarlo es una baja.';
+create unique index plan_precios_vigente on public.plan_precios (plan_id, modelo_id) where baja_en is null;
+create index plan_precios_modelo_idx on public.plan_precios (modelo_id);
+
+do $$
+declare t text;
+begin
+  foreach t in array array['tarifa_grupos', 'tarifa_conceptos', 'tarifa_precios', 'plan_precios'] loop
+    execute format('alter table public.%I enable row level security', t);
+    execute format('revoke all on public.%I from public, anon, authenticated', t);
+    execute format('grant select on public.%I to authenticated', t);
+    execute format('create policy oficina_lee on public.%I for select to authenticated using ((select public.fn_es_oficina()))', t);
+  end loop;
+end $$;
+
+-- ---------------------------------------------------------------------------
+-- 2. Qué precio toca
+-- ---------------------------------------------------------------------------
+-- La tarifa en vigor en una fecha y, si lo hay, el próximo cambio ya puesto. Interna.
+create function public.fn_tarifa_en(p_fecha date)
+returns table (modelo_id bigint, grupo_id bigint, concepto text, tipo_servicio text, cobertura text, precio_centimos integer, desde date,
+               proximo_centimos integer, proximo_desde date)
+language sql stable security definer set search_path = '' as $$
+  with v as (
+    select t.*, row_number() over (partition by t.modelo_id, t.grupo_id, t.concepto, t.tipo_servicio, t.cobertura, t.desde <= p_fecha
+                                   order by case when t.desde <= p_fecha then p_fecha - t.desde else t.desde - p_fecha end) as n
+    from public.tarifa_precios t where t.baja_en is null
+  ),
+  hoy as (select * from v where v.n = 1 and v.desde <= p_fecha), luego as (select * from v where v.n = 1 and v.desde > p_fecha)
+  select coalesce(h.modelo_id, l.modelo_id), coalesce(h.grupo_id, l.grupo_id), coalesce(h.concepto, l.concepto), coalesce(h.tipo_servicio, l.tipo_servicio),
+         coalesce(h.cobertura, l.cobertura), h.precio_centimos, h.desde, l.precio_centimos, l.desde
+  from hoy h full join luego l
+    on (coalesce(h.modelo_id, 0), coalesce(h.grupo_id, 0), coalesce(h.concepto, ''), coalesce(h.tipo_servicio, ''), coalesce(h.cobertura, ''))
+     = (coalesce(l.modelo_id, 0), coalesce(l.grupo_id, 0), coalesce(l.concepto, ''), coalesce(l.tipo_servicio, ''), coalesce(l.cobertura, ''))
+$$;
+revoke all on function public.fn_tarifa_en(date) from public, anon, authenticated;
+
+create function public.fn_hoy_madrid() returns date language sql stable set search_path = '' as $$
+  select coalesce(nullif(current_setting('komto.hoy_pruebas', true), '')::date, (now() at time zone 'Europe/Madrid')::date)
+$$;
+revoke all on function public.fn_hoy_madrid() from public, anon, authenticated;
+
+create function public.fn_tarifa_lista(p_fecha date default null)
+returns table (modelo_id bigint, grupo_id bigint, concepto text, tipo_servicio text, cobertura text, precio_centimos integer, desde date,
+               proximo_centimos integer, proximo_desde date)
+language plpgsql stable security definer set search_path = '' as $$
+begin
+  if not public.fn_es_oficina() then raise exception 'Solo oficina y administración ven la tarifa'; end if;
+  return query select * from public.fn_tarifa_en(coalesce(p_fecha, public.fn_hoy_madrid()));
+end $$;
+revoke all on function public.fn_tarifa_lista(date) from public, anon;
+grant execute on function public.fn_tarifa_lista(date) to authenticated;
+
+-- Los modelos de cada plan (los de sus equipos y los que tengan precio pactado), con el pactado y la tarifa que les toca.
+--   · sin plan: todos los planes activos (Datos → Tarifa SAT → Precios pactados y su Excel);
+--   · con trabajo: la cobertura congelada del trabajo y la tarifa del día en que se abrió, no la de hoy.
+create function public.fn_plan_precios(p_plan_id text default null, p_trabajo_id bigint default null)
+returns table (plan_id text, cliente text, centro text, modelo_id bigint, modelo text, equipos integer, tipo_servicio text, cobertura text,
+               pactado_centimos integer, pactado_en timestamptz, pactado_por text, pactado_nota text,
+               tarifa_centimos integer, tarifa_desde date, tarifa_grupo text)
+language plpgsql stable security definer set search_path = '' as $$
+declare t public.trabajos; v_plan text := p_plan_id; v_fecha date := public.fn_hoy_madrid();
+begin
+  if not public.fn_es_oficina() then raise exception 'Solo oficina y administración ven los precios'; end if;
+  if p_trabajo_id is not null then
+    select * into t from public.trabajos w where w.id = p_trabajo_id;
+    if t.plan_id is null or (p_plan_id is not null and p_plan_id <> t.plan_id) then return; end if;
+    v_plan := t.plan_id; v_fecha := (t.abierto_en at time zone 'Europe/Madrid')::date;
+  end if;
+  return query
+  with uno as (
+    select pe.plan_id, e.modelo_id, count(*)::integer as n from public.plan_equipos pe join public.equipos e on e.id = pe.equipo_id
+     where pe.baja_en is null and e.activo and e.modelo_id is not null and (v_plan is null or pe.plan_id = v_plan) group by 1, 2
+    union all
+    select pp.plan_id, pp.modelo_id, 0 from public.plan_precios pp where pp.baja_en is null and (v_plan is null or pp.plan_id = v_plan)
+  ), filas as (select u.plan_id, u.modelo_id, max(u.n) as n from uno u group by 1, 2)
+  select p.id, cl.nombre, ce.nombre, m.id, m.nombre, f.n, p.modalidad_sat, x.cob, pp.precio_centimos, pp.alta_en, us.nombre, pp.nota,
+         ta.precio_centimos, case when ta.precio_centimos is not null then ta.desde end, g.nombre
+  from filas f
+  join public.planes p on p.id = f.plan_id and (v_plan is not null or p.activo)
+  join public.modelos_equipos m on m.id = f.modelo_id
+  left join public.centros ce on ce.id = p.centro_id
+  left join public.clientes cl on cl.id = ce.cliente_id
+  left join public.plan_precios pp on pp.plan_id = p.id and pp.modelo_id = m.id and pp.baja_en is null
+  left join public.usuarios us on us.id = pp.alta_por
+  left join public.tarifa_grupos g on g.id = m.tarifa_grupo_id
+  cross join lateral (select case when t.cobertura_fijada_en is not null then t.cobertura else p.cobertura end as cob) x
+  left join public.fn_tarifa_en(v_fecha) ta
+    on ta.tipo_servicio = p.modalidad_sat and ta.cobertura is not distinct from x.cob
+   and case when m.tarifa_grupo_id is not null then ta.grupo_id = m.tarifa_grupo_id else ta.modelo_id = m.id end
+  order by p.id, m.nombre;
+end $$;
+revoke all on function public.fn_plan_precios(text, bigint) from public, anon;
+grant execute on function public.fn_plan_precios(text, bigint) to authenticated;
+
+-- Las líneas que se proponen para el pedido de un plan. Parte de las de siempre (fn_pedido_lineas_propuesta) y cambia el precio de la línea
+-- del servicio por el pactado o el de tarifa de cada modelo. Solo si no hay duda de cuál es esa línea: la única que hay, o la única de un
+-- artículo de servicio, con tantas unidades como equipos tiene el plan. Con varios modelos, esa línea se parte en una por modelo, sin
+-- cambiar las unidades. Un modelo sin pactado ni tarifa conserva el último precio cobrado. Si hay duda, no se toca nada.
+create function public.fn_pedido_propuesta(p_plan_id text)
+returns table (orden smallint, referencia text, descripcion text, cantidad_centesimas integer, pvp_centimos integer, origen text,
+               precio_plan_id text, precio_fecha date, precio_origen text)
+language plpgsql stable security definer set search_path = '' as $$
+declare v_equipos int; v_sin_modelo int; v_lineas int; v_linea smallint; v_modelos int; v_con_precio int;
+begin
+  if not public.fn_es_oficina() then raise exception 'Solo oficina y administración preparan pedidos'; end if;
+  select count(*), count(*) filter (where e.modelo_id is null) into v_equipos, v_sin_modelo
+    from public.plan_equipos pe join public.equipos e on e.id = pe.equipo_id where pe.plan_id = p_plan_id and pe.baja_en is null and e.activo;
+  select count(*), count(*) filter (where coalesce(x.pactado_centimos, x.tarifa_centimos) is not null) into v_modelos, v_con_precio
+    from public.fn_plan_precios(p_plan_id) x where x.equipos > 0;
+  select count(*) into v_lineas from public.fn_pedido_lineas_propuesta(p_plan_id);
+  if v_con_precio > 0 and v_sin_modelo = 0 and v_lineas > 0 then
+    select case when count(*) = 1 then min(l.orden) end into v_linea
+      from public.fn_pedido_lineas_propuesta(p_plan_id) l
+     where (l.cantidad_centesimas = v_equipos * 100 or (l.cantidad_centesimas is null and v_lineas = 1))
+       and (v_lineas = 1 or exists (select 1 from public.articulos a where upper(a.codigo) = upper(l.referencia) and a.es_servicio));
+  end if;
+  return query
+  with lineas as (
+    select l.orden::int as o, 0 as sub, l.referencia, l.descripcion, l.cantidad_centesimas, l.pvp_centimos, l.origen, l.precio_plan_id, l.precio_fecha, l.precio_origen
+      from public.fn_pedido_lineas_propuesta(p_plan_id) l where l.orden is distinct from v_linea
+    union all
+    select l.orden::int, (row_number() over (order by x.modelo))::int, l.referencia,
+           case when v_modelos > 1 then l.descripcion || ' · ' || x.modelo else l.descripcion end, x.equipos * 100,
+           coalesce(x.pactado_centimos, x.tarifa_centimos, l.pvp_centimos), l.origen,
+           case when coalesce(x.pactado_centimos, x.tarifa_centimos) is null then l.precio_plan_id end,
+           case when x.pactado_centimos is not null then (x.pactado_en at time zone 'Europe/Madrid')::date when x.tarifa_centimos is not null then x.tarifa_desde else l.precio_fecha end,
+           case when x.pactado_centimos is not null then 'PACTADO' when x.tarifa_centimos is not null then 'TARIFA' else l.precio_origen end
+      from public.fn_pedido_lineas_propuesta(p_plan_id) l join public.fn_plan_precios(p_plan_id) x on x.equipos > 0 where l.orden = v_linea
+    union all
+    -- El cliente no tiene ningún pedido ni albarán: una línea por modelo con precio; la referencia la pone la oficina.
+    select 1, (row_number() over (order by x.modelo))::int, '', 'Mantenimiento ' || x.modelo, x.equipos * 100, coalesce(x.pactado_centimos, x.tarifa_centimos), 'TARIFA', null,
+           case when x.pactado_centimos is not null then (x.pactado_en at time zone 'Europe/Madrid')::date else x.tarifa_desde end,
+           case when x.pactado_centimos is not null then 'PACTADO' when x.tarifa_centimos is not null then 'TARIFA' end
+      from public.fn_plan_precios(p_plan_id) x where v_lineas = 0 and v_con_precio > 0 and v_sin_modelo = 0 and x.equipos > 0
+  )
+  select (row_number() over (order by z.o, z.sub))::smallint, z.referencia, z.descripcion, z.cantidad_centesimas, z.pvp_centimos, z.origen, z.precio_plan_id, z.precio_fecha, z.precio_origen
+  from lineas z order by 1;
+end $$;
+revoke all on function public.fn_pedido_propuesta(text) from public, anon;
+grant execute on function public.fn_pedido_propuesta(text) to authenticated;
+
+-- ---------------------------------------------------------------------------
+-- 3. Escritura (solo administración)
+-- ---------------------------------------------------------------------------
+-- p_grupo: {id, nombre, activo, modelos: [números]}. Sin id lo crea. La lista de modelos que viene sustituye a la anterior.
+create function public.fn_tarifa_grupo_guardar(p_clave uuid, p_grupo jsonb, p_autor uuid default null, p_origen text default 'OFICINA')
+returns bigint language plpgsql security definer set search_path = '' as $$
+declare
+  v_prev text; v_quien record; a public.tarifa_grupos; n public.tarifa_grupos; v_antes jsonb; v_modelos bigint[]; v_otro text;
+  v_huella text := md5(jsonb_build_array('tarifa_grupo_guardar', p_grupo)::text);
+begin
+  v_prev := public.fn_dato_reintento(p_clave, 'tarifa_grupo_guardar', v_huella);
+  if v_prev is not null then return v_prev::bigint; end if;
+  select * into v_quien from public.fn_autor_rol(p_autor);
+  if v_quien.rol is distinct from 'administracion' then raise exception 'Solo administración cambia la tarifa'; end if;
+  if jsonb_typeof(p_grupo) is distinct from 'object' or exists (select 1 from jsonb_object_keys(p_grupo) k where k not in ('id', 'nombre', 'activo', 'modelos'))
+     or (p_grupo ? 'modelos' and (jsonb_typeof(p_grupo -> 'modelos') <> 'array' or exists (select 1 from jsonb_array_elements_text(p_grupo -> 'modelos') x where x !~ '^[0-9]{1,18}$')))
+     or (p_grupo ? 'activo' and jsonb_typeof(p_grupo -> 'activo') <> 'boolean') then
+    raise exception 'Los datos del grupo no están completos';
+  end if;
+  lock table public.tarifa_grupos in share row exclusive mode;
+  if p_grupo ->> 'id' is not null then
+    select * into a from public.tarifa_grupos where id = (p_grupo ->> 'id')::bigint for update;
+    if not found then raise exception 'El grupo no existe'; end if;
+    n := a;
+  else n.activo := true; end if;
+  if p_grupo ? 'nombre' then n.nombre := btrim(regexp_replace(p_grupo ->> 'nombre', '\s+', ' ', 'g')); end if;
+  if p_grupo ? 'activo' then n.activo := (p_grupo ->> 'activo')::boolean; end if;
+  if coalesce(n.nombre, '') = '' or length(n.nombre) > 80 then raise exception 'El grupo necesita un nombre de 80 letras como mucho'; end if;
+  if n.activo and exists (select 1 from public.tarifa_grupos g where g.activo and g.id is distinct from a.id and g.nombre_norm = public.fn_catalogo_normalizar(n.nombre)) then
+    raise exception 'Ya hay un grupo que se llama «%»', n.nombre;
+  end if;
+  if p_grupo ? 'modelos' then
+    v_modelos := array(select x::bigint from jsonb_array_elements_text(p_grupo -> 'modelos') x);
+    if exists (select 1 from unnest(v_modelos) x where not exists (select 1 from public.modelos_equipos m where m.id = x)) then raise exception 'Algún modelo no existe'; end if;
+    select string_agg(m.nombre || ' (' || g.nombre || ')', ', ' order by m.nombre) into v_otro
+      from public.modelos_equipos m join public.tarifa_grupos g on g.id = m.tarifa_grupo_id where m.id = any (v_modelos) and g.id is distinct from a.id;
+    if v_otro is not null then raise exception 'Ya están en otro grupo: %. Quítalos antes de ese', v_otro; end if;
+  end if;
+  if a.id is null then
+    insert into public.tarifa_grupos (nombre, activo, creado_por) values (n.nombre, n.activo, v_quien.autor) returning * into n;
+  else
+    v_antes := to_jsonb(a) || jsonb_build_object('modelos', array(select m.id from public.modelos_equipos m where m.tarifa_grupo_id = a.id order by 1));
+    update public.tarifa_grupos set nombre = n.nombre, activo = n.activo, actualizado_en = now() where id = a.id returning * into n;
+  end if;
+  if v_modelos is not null then
+    update public.modelos_equipos set tarifa_grupo_id = null where tarifa_grupo_id = n.id and id <> all (v_modelos);
+    update public.modelos_equipos set tarifa_grupo_id = n.id where id = any (v_modelos) and tarifa_grupo_id is distinct from n.id;
+  end if;
+  if not n.activo and exists (select 1 from public.modelos_equipos m where m.tarifa_grupo_id = n.id) then
+    raise exception 'El grupo todavía tiene modelos: quítalos antes de desactivarlo';
+  end if;
+  perform public.fn_evento_registrar(p_clave, 'tarifa_grupo_guardar', 'tarifa_grupos', n.id::text, jsonb_build_object('antes', v_antes,
+    'despues', to_jsonb(n) || jsonb_build_object('modelos', array(select m.id from public.modelos_equipos m where m.tarifa_grupo_id = n.id order by 1)), 'peticion', v_huella), p_origen, v_quien.autor);
+  return n.id;
+end $$;
+
+-- p_concepto: {codigo, nombre, activo}. Sin código lo crea y el código sale del nombre.
+create function public.fn_tarifa_concepto_guardar(p_clave uuid, p_concepto jsonb, p_autor uuid default null, p_origen text default 'OFICINA')
+returns text language plpgsql security definer set search_path = '' as $$
+declare
+  v_prev text; v_quien record; a public.tarifa_conceptos; n public.tarifa_conceptos; v_base text; i int := 1;
+  v_huella text := md5(jsonb_build_array('tarifa_concepto_guardar', p_concepto)::text);
+begin
+  v_prev := public.fn_dato_reintento(p_clave, 'tarifa_concepto_guardar', v_huella);
+  if v_prev is not null then return v_prev; end if;
+  select * into v_quien from public.fn_autor_rol(p_autor);
+  if v_quien.rol is distinct from 'administracion' then raise exception 'Solo administración cambia la tarifa'; end if;
+  if jsonb_typeof(p_concepto) is distinct from 'object' or exists (select 1 from jsonb_object_keys(p_concepto) k where k not in ('codigo', 'nombre', 'activo'))
+     or (p_concepto ? 'activo' and jsonb_typeof(p_concepto -> 'activo') <> 'boolean') then raise exception 'Los datos del concepto no están completos'; end if;
+  lock table public.tarifa_conceptos in share row exclusive mode;
+  if p_concepto ->> 'codigo' is not null then
+    select * into a from public.tarifa_conceptos where codigo = p_concepto ->> 'codigo' for update;
+    if not found then raise exception 'El concepto no existe'; end if;
+    n := a;
+  else n.activo := true; end if;
+  if p_concepto ? 'nombre' then n.nombre := btrim(regexp_replace(p_concepto ->> 'nombre', '\s+', ' ', 'g')); end if;
+  if p_concepto ? 'activo' then n.activo := (p_concepto ->> 'activo')::boolean; end if;
+  if public.fn_tipo_servicio_normalizar(n.nombre) is null or length(n.nombre) > 80 then raise exception 'El concepto necesita un nombre de 80 letras como mucho'; end if;
+  if n.activo and exists (select 1 from public.tarifa_conceptos c where c.activo and c.codigo is distinct from a.codigo
+                          and public.fn_catalogo_normalizar(c.nombre) = public.fn_catalogo_normalizar(n.nombre)) then raise exception 'Ya hay un concepto que se llama «%»', n.nombre; end if;
+  if a.codigo is null then
+    v_base := btrim(left(public.fn_tipo_servicio_normalizar(n.nombre, '_'), 50), '_'); n.codigo := v_base;
+    while exists (select 1 from public.tarifa_conceptos c where c.codigo = n.codigo) loop i := i + 1; n.codigo := v_base || '_' || i; end loop;
+    insert into public.tarifa_conceptos (codigo, nombre, activo, creado_por) values (n.codigo, n.nombre, n.activo, v_quien.autor) returning * into n;
+  else
+    update public.tarifa_conceptos set nombre = n.nombre, activo = n.activo where codigo = a.codigo returning * into n;
+  end if;
+  perform public.fn_evento_registrar(p_clave, 'tarifa_concepto_guardar', 'tarifa_conceptos', n.codigo,
+    jsonb_build_object('antes', case when a.codigo is not null then to_jsonb(a) end, 'despues', to_jsonb(n), 'peticion', v_huella), p_origen, v_quien.autor);
+  return n.codigo;
+end $$;
+
+-- Varios precios a la vez (la tabla o un Excel), todo o nada, desde una fecha que no sea pasada.
+-- p_cambios: [{modelo_id | grupo_id | concepto, tipo_servicio, cobertura, precio_centimos (vacío = sin precio), antes}].
+-- «antes»: el precio que se veía en esa casilla. Si ya no es ese, no se guarda nada. Devuelve cuántas casillas han cambiado.
+create function public.fn_tarifa_guardar(p_clave uuid, p_desde date, p_cambios jsonb, p_autor uuid default null, p_origen text default 'OFICINA')
+returns integer language plpgsql security definer set search_path = '' as $$
+declare
+  v_prev text; v_quien record; x jsonb; c record; v_hay integer; v_antes integer; v_n int := 0; v_hechos jsonb := '[]';
+  v_huella text := md5(jsonb_build_array('tarifa_guardar', p_desde, p_cambios)::text);
+begin
+  v_prev := public.fn_dato_reintento(p_clave, 'tarifa_guardar', v_huella);
+  if v_prev is not null then return (select (e.datos ->> 'cambios')::int from public.eventos e where e.clave_operacion = p_clave); end if;
+  select * into v_quien from public.fn_autor_rol(p_autor);
+  if v_quien.rol is distinct from 'administracion' then raise exception 'Solo administración cambia la tarifa'; end if;
+  if p_desde is null or p_desde < public.fn_hoy_madrid() then raise exception 'La tarifa tiene que empezar hoy o más adelante: lo anterior no se toca'; end if;
+  if p_desde > public.fn_hoy_madrid() + 1100 then raise exception 'La fecha de inicio es demasiado lejana'; end if;
+  if jsonb_typeof(p_cambios) is distinct from 'array' or jsonb_array_length(p_cambios) not between 1 and 20000 then raise exception 'No hay precios que guardar'; end if;
+  if exists (select 1 from jsonb_array_elements(p_cambios) y where jsonb_typeof(y) <> 'object' or not y ? 'precio_centimos'
+             or coalesce(y ->> 'precio_centimos', '0') !~ '^[0-9]{1,9}$' or coalesce(y ->> 'antes', '0') !~ '^[0-9]{1,9}$'
+             or coalesce(y ->> 'modelo_id', '0') !~ '^[0-9]{1,18}$' or coalesce(y ->> 'grupo_id', '0') !~ '^[0-9]{1,18}$'
+             or num_nonnulls(y ->> 'modelo_id', y ->> 'grupo_id', y ->> 'concepto') <> 1) then
+    raise exception 'Cada precio necesita su modelo, grupo o concepto y un importe en céntimos (o vacío, si no hay precio)';
+  end if;
+  if (select count(*) from jsonb_array_elements(p_cambios)) <> (select count(distinct (y ->> 'modelo_id', y ->> 'grupo_id', y ->> 'concepto', y ->> 'tipo_servicio', y ->> 'cobertura'))
+      from jsonb_array_elements(p_cambios) y) then raise exception 'Hay una casilla repetida'; end if;
+  lock table public.tarifa_precios in share row exclusive mode;
+  for x in select y from jsonb_array_elements(p_cambios) y loop
+    select (x ->> 'modelo_id')::bigint as modelo, (x ->> 'grupo_id')::bigint as grupo, x ->> 'concepto' as concepto, x ->> 'tipo_servicio' as tipo,
+           x ->> 'cobertura' as cob, (x ->> 'precio_centimos')::integer as precio into c;
+    if c.concepto is not null then
+      if not exists (select 1 from public.tarifa_conceptos k where k.codigo = c.concepto) then raise exception 'El concepto % no existe', c.concepto; end if;
+      if c.tipo is not null or c.cob is not null then raise exception 'Un precio sin modelo no lleva tipo de servicio ni cobertura'; end if;
+    else
+      if not exists (select 1 from public.tipos_servicio k where k.codigo = c.tipo) then raise exception 'Falta el tipo de servicio de un precio, o no existe'; end if;
+      if c.cob is not null and not exists (select 1 from public.coberturas k where k.codigo = c.cob) then raise exception 'La cobertura % no existe', c.cob; end if;
+      if c.grupo is not null and not exists (select 1 from public.tarifa_grupos k where k.id = c.grupo and k.activo) then raise exception 'Un grupo de la tarifa no existe o está desactivado'; end if;
+      if c.modelo is not null then
+        if not exists (select 1 from public.modelos_equipos k where k.id = c.modelo) then raise exception 'Un modelo de la tarifa no existe'; end if;
+        if exists (select 1 from public.modelos_equipos k where k.id = c.modelo and k.tarifa_grupo_id is not null) then
+          raise exception 'El modelo «%» toma el precio de su grupo: cámbialo en el grupo', (select k.nombre from public.modelos_equipos k where k.id = c.modelo);
+        end if;
+      end if;
+    end if;
+    -- Lo que valdría ese día sin este cambio, y lo que había antes de ese día.
+    select t.precio_centimos into v_hay from public.tarifa_precios t where t.baja_en is null and t.modelo_id is not distinct from c.modelo and t.grupo_id is not distinct from c.grupo
+       and t.concepto is not distinct from c.concepto and t.tipo_servicio is not distinct from c.tipo and t.cobertura is not distinct from c.cob and t.desde <= p_desde order by t.desde desc limit 1;
+    if x ? 'antes' and (x ->> 'antes')::integer is distinct from v_hay then
+      raise exception 'La tarifa ha cambiado mientras la mirabas: vuelve a abrirla. No se ha guardado nada';
+    end if;
+    if c.precio is not distinct from v_hay then continue; end if;
+    update public.tarifa_precios t set baja_en = now(), baja_por = v_quien.autor where t.baja_en is null and t.modelo_id is not distinct from c.modelo and t.grupo_id is not distinct from c.grupo
+       and t.concepto is not distinct from c.concepto and t.tipo_servicio is not distinct from c.tipo and t.cobertura is not distinct from c.cob and t.desde = p_desde;
+    select t.precio_centimos into v_antes from public.tarifa_precios t where t.baja_en is null and t.modelo_id is not distinct from c.modelo and t.grupo_id is not distinct from c.grupo
+       and t.concepto is not distinct from c.concepto and t.tipo_servicio is not distinct from c.tipo and t.cobertura is not distinct from c.cob and t.desde < p_desde order by t.desde desc limit 1;
+    if c.precio is distinct from v_antes then
+      insert into public.tarifa_precios (modelo_id, grupo_id, concepto, tipo_servicio, cobertura, desde, precio_centimos, alta_por)
+      values (c.modelo, c.grupo, c.concepto, c.tipo, c.cob, p_desde, c.precio, v_quien.autor);
+    end if;
+    v_n := v_n + 1;
+    v_hechos := v_hechos || jsonb_build_array((x - 'antes') || jsonb_build_object('antes', v_hay));
+  end loop;
+  perform public.fn_evento_registrar(p_clave, 'tarifa_guardar', 'tarifa_precios', p_desde::text,
+    jsonb_build_object('desde', p_desde, 'cambios', v_n, 'precios', v_hechos, 'peticion', v_huella), p_origen, v_quien.autor);
+  return v_n;
+end $$;
+
+-- Precios pactados, uno o muchos, todo o nada. p_cambios: [{plan_id, modelo_id, precio_centimos (vacío = quitarlo), nota, antes}].
+create function public.fn_plan_precios_guardar(p_clave uuid, p_cambios jsonb, p_autor uuid default null, p_origen text default 'OFICINA')
+returns integer language plpgsql security definer set search_path = '' as $$
+declare
+  v_prev text; v_quien record; x jsonb; a public.plan_precios; v_precio integer; v_nota text; v_n int := 0; v_hechos jsonb := '[]';
+  v_huella text := md5(jsonb_build_array('plan_precios_guardar', p_cambios)::text);
+begin
+  v_prev := public.fn_dato_reintento(p_clave, 'plan_precios_guardar', v_huella);
+  if v_prev is not null then return (select (e.datos ->> 'cambios')::int from public.eventos e where e.clave_operacion = p_clave); end if;
+  select * into v_quien from public.fn_autor_rol(p_autor);
+  if v_quien.rol is distinct from 'administracion' then raise exception 'Solo administración cambia los precios pactados'; end if;
+  if jsonb_typeof(p_cambios) is distinct from 'array' or jsonb_array_length(p_cambios) not between 1 and 20000 then raise exception 'No hay precios que guardar'; end if;
+  if exists (select 1 from jsonb_array_elements(p_cambios) y where jsonb_typeof(y) <> 'object' or not y ? 'precio_centimos' or coalesce(y ->> 'precio_centimos', '0') !~ '^[0-9]{1,9}$'
+             or coalesce(y ->> 'antes', '0') !~ '^[0-9]{1,9}$' or coalesce(y ->> 'modelo_id', '') !~ '^[0-9]{1,18}$' or y ->> 'plan_id' is null or length(btrim(y ->> 'nota')) > 300) then
+    raise exception 'Cada precio pactado necesita su plan, su modelo y un importe en céntimos (o vacío, para quitarlo)';
+  end if;
+  if (select count(*) from jsonb_array_elements(p_cambios)) <> (select count(distinct (y ->> 'plan_id', y ->> 'modelo_id')) from jsonb_array_elements(p_cambios) y) then
+    raise exception 'Hay un plan y modelo repetidos';
+  end if;
+  lock table public.plan_precios in share row exclusive mode;
+  for x in select y from jsonb_array_elements(p_cambios) y loop
+    if not exists (select 1 from public.planes p where p.id = x ->> 'plan_id') then raise exception 'El plan % no existe', x ->> 'plan_id'; end if;
+    if not exists (select 1 from public.modelos_equipos m where m.id = (x ->> 'modelo_id')::bigint) then raise exception 'Un modelo no existe'; end if;
+    select * into a from public.plan_precios pp where pp.plan_id = x ->> 'plan_id' and pp.modelo_id = (x ->> 'modelo_id')::bigint and pp.baja_en is null;
+    if x ? 'antes' and (x ->> 'antes')::integer is distinct from a.precio_centimos then
+      raise exception 'El precio pactado del plan % ha cambiado mientras lo mirabas: vuelve a abrirlo. No se ha guardado nada', x ->> 'plan_id';
+    end if;
+    v_precio := (x ->> 'precio_centimos')::integer;
+    v_nota := case when x ? 'nota' then nullif(btrim(x ->> 'nota'), '') else a.nota end;
+    if v_precio is not distinct from a.precio_centimos and (v_precio is null or v_nota is not distinct from a.nota) then continue; end if;
+    update public.plan_precios set baja_en = now(), baja_por = v_quien.autor where id = a.id;
+    if v_precio is not null then
+      insert into public.plan_precios (plan_id, modelo_id, precio_centimos, nota, alta_por) values (x ->> 'plan_id', (x ->> 'modelo_id')::bigint, v_precio, v_nota, v_quien.autor);
+    end if;
+    v_n := v_n + 1;
+    v_hechos := v_hechos || jsonb_build_array(jsonb_build_object('plan_id', x ->> 'plan_id', 'modelo_id', x -> 'modelo_id', 'antes', a.precio_centimos, 'despues', v_precio, 'nota', v_nota));
+  end loop;
+  perform public.fn_evento_registrar(p_clave, 'plan_precios_guardar', 'plan_precios', case when jsonb_array_length(p_cambios) = 1 then p_cambios -> 0 ->> 'plan_id' else 'varios' end,
+    jsonb_build_object('cambios', v_n, 'precios', v_hechos, 'peticion', v_huella), p_origen, v_quien.autor);
+  return v_n;
+end $$;
+do $$
+declare f regprocedure;
+begin
+  foreach f in array array['public.fn_tarifa_grupo_guardar(uuid,jsonb,uuid,text)', 'public.fn_tarifa_concepto_guardar(uuid,jsonb,uuid,text)',
+                           'public.fn_tarifa_guardar(uuid,date,jsonb,uuid,text)', 'public.fn_plan_precios_guardar(uuid,jsonb,uuid,text)']::regprocedure[] loop
+    execute format('revoke all on function %s from public, anon', f);
+    execute format('grant execute on function %s to authenticated', f);
+  end loop;
+end $$;
+
+-- ---------------------------------------------------------------------------
+-- 4. El técnico no lee precios por ningún camino
+-- ---------------------------------------------------------------------------
+drop policy todos_leen on public.articulos;
+create policy oficina_lee on public.articulos for select to authenticated using ((select public.fn_es_oficina()));
+
+-- Borradores de pedido: la lectura de siempre pasa a ser interna (con el precio, que hace falta para conservarlo cuando el técnico guarda
+-- cantidades) y la que se llama desde la app se lo quita al técnico. No se copian enteras: salen de la definición vigente.
+do $$
+declare v_def text := pg_get_functiondef('public.fn_pedido_borrador_abrir(bigint)'::regprocedure);
+begin
+  execute replace(v_def, 'FUNCTION public.fn_pedido_borrador_abrir(', 'FUNCTION public.fn_pedido_borrador_leer(');
+  v_def := pg_get_functiondef('public.fn_pedido_borrador_guardar(uuid,bigint,integer,jsonb)'::regprocedure);
+  if (length(v_def) - length(replace(v_def, 'public.fn_pedido_borrador_abrir(p_trabajo_id)', ''))) <> length('public.fn_pedido_borrador_abrir(p_trabajo_id)') then
+    raise exception 'fn_pedido_borrador_guardar cambió: no se encuentra una sola vez la lectura del borrador';
+  end if;
+  execute replace(v_def, 'public.fn_pedido_borrador_abrir(p_trabajo_id)', 'public.fn_pedido_borrador_leer(p_trabajo_id)');
+end $$;
+revoke all on function public.fn_pedido_borrador_leer(bigint) from public, anon, authenticated;
+create or replace function public.fn_pedido_borrador_abrir(p_trabajo_id bigint)
+returns jsonb language plpgsql security definer set search_path = '' as $$
+declare v jsonb := public.fn_pedido_borrador_leer(p_trabajo_id);
+begin
+  if public.fn_es_oficina() or auth.uid() is null then return v; end if;
+  return v || jsonb_build_object('lineas', (select coalesce(jsonb_agg(l || '{"pvp_centimos": null}' order by n), '[]') from jsonb_array_elements(v -> 'lineas') with ordinality as x(l, n)));
+end $$;

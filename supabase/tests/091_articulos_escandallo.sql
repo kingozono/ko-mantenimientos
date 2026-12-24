@@ -1,5 +1,5 @@
 -- Catálogo de artículos, importador de Líder y escandallo por modelo. Los dan de alta y cambian Oficina y Administración;
--- el técnico los lee y no los toca. Solo usuarios y artículos ficticios (códigos 9001-…).
+-- el técnico no los toca ni los lee directamente (llevan precio). Solo usuarios y artículos ficticios (códigos 9001-…).
 begin;
 create extension if not exists pgtap with schema extensions;
 select plan(40);
@@ -109,7 +109,7 @@ insert into k values ('tec_lee', (select count(*)::text from public.articulos wh
 reset role;
 select is((select v from k where n = 'tec_imp'), 'Solo oficina y administración importan artículos', '15. el técnico no importa');
 select is(pg_temp.art('09001001'), 'Lámpara ficticia · 1300 · LIDER · true', '16. ni escribe directamente en la tabla');
-select is((select v from k where n = 'tec_lee'), '4', '17. pero sí lee el catálogo');
+select is((select v from k where n = 'tec_lee'), '0', '17. ni lee el catálogo directamente: lleva el PVP (24/12). Sus piezas le llegan por fn_trabajo_piezas_opciones, sin precio');
 
 -- ===== Alta a mano =====
 select pg_temp.como('00000000-0000-0000-0000-0000000091a1');

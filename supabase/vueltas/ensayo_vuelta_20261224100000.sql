@@ -1,6 +1,6 @@
--- Ensayo MANUAL de la vuelta atrás de la 20261222130000 (entrega por mensajería · medio de la entrega).
--- No lo ejecuta la CI. Solo en una base local desechable con la 130000 aplicada, desde la raíz del repositorio:
---   psql -v ON_ERROR_STOP=1 -f supabase/vueltas/ensayo_vuelta_20261222130000.sql
+-- Ensayo MANUAL de la vuelta atrás de la 20261224100000 (entrega por mensajería · medio de la entrega).
+-- No lo ejecuta la CI. Solo en una base local desechable con la 20261224100000 aplicada, desde la raíz del repositorio:
+--   psql -v ON_ERROR_STOP=1 -f supabase/vueltas/ensayo_vuelta_20261224100000.sql
 -- Todo va en una transacción que termina en ROLLBACK: no deja nada. Solo datos ficticios (cliente 9001).
 --   A. Con una entrega por mensajería registrada, la vuelta SE NIEGA (se comprueba con un punto de guardado).
 --   B. Sin entregas con medio, la vuelta se aplica, la entrega vuelve a ser la de antes y la migración se puede reaplicar.
@@ -23,12 +23,12 @@ select public.fn_trabajo_entregar('00000000-0000-4000-8000-0000000e1310', (selec
 -- La vuelta, tal cual, TIENE QUE FALLAR con «Ya hay entregas registradas con medio…» (los errores que siguen son de la
 -- transacción abortada y se esperan); se vuelve al punto de guardado.
 \set ON_ERROR_STOP 0
-\i supabase/vueltas/vuelta_20261222130000_entrega_medio.sql
+\i supabase/vueltas/vuelta_20261224100000_entrega_medio.sql
 \set ON_ERROR_STOP 1
 rollback to savepoint antes_de_entregar;
 
 -- B. Sin entregas con medio: la vuelta se aplica y la entrega de 6 parámetros vuelve a ser la de antes.
-\i supabase/vueltas/vuelta_20261222130000_entrega_medio.sql
+\i supabase/vueltas/vuelta_20261224100000_entrega_medio.sql
 select case when count(*) = 1 then 'B. correcto: queda una sola fn_trabajo_entregar' else 'B. FALLIDO' end
   from pg_proc where proname = 'fn_trabajo_entregar' and pronamespace = 'public'::regnamespace;
 select case when not exists (select 1 from information_schema.columns where table_schema = 'public' and table_name = 'justificantes'
@@ -36,6 +36,6 @@ select case when not exists (select 1 from information_schema.columns where tabl
 select public.fn_trabajo_entregar('00000000-0000-4000-8000-0000000e1311', (select id from public.trabajos where plan_id = '9001-13-01'),
   current_date, null, '00000000-0000-0000-0000-0000000e1301', 'OFICINA') as "B. entrega como antes (1)";
 -- Y la migración se puede volver a aplicar encima.
-\i supabase/migrations/20261222130000_entrega_medio.sql
+\i supabase/migrations/20261224100000_entrega_medio.sql
 select 'B. correcto: la migración se reaplica' as resultado;
 rollback;

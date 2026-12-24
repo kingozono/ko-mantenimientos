@@ -1,10 +1,10 @@
--- Entrega por mensajería · medio de la entrega (encargo de administración del 22/12/2026, migración 20261222130000).
+-- Entrega por mensajería · medio de la entrega (encargo de administración del 22/12/2026, migración 20261224100000).
 -- EN_MANO y RECOGE_CLIENTE llevan justificante (firma o «Sin firma»); MENSAJERIA no: agencia y nº de seguimiento, y un
 -- transporte de SALIDA «en camino». Reintento por clave y evento. Solo datos ficticios 9001. Fechas relativas a hoy (la
 -- llegada de un transporte usa el día real del servidor).
 begin;
 create extension if not exists pgtap with schema extensions;
-select plan(42);
+select plan(60);
 
 insert into auth.users(id) values ('00000000-0000-0000-0000-0000000a1031'), ('00000000-0000-0000-0000-0000000a1032'),
   ('00000000-0000-0000-0000-0000000a1033');
@@ -155,6 +155,85 @@ select throws_ok($$ insert into public.justificantes (clave_operacion, operacion
     motivo_sin_firma, cantidad_firmada, creado_por, medio_entrega)
   values (gen_random_uuid(), gen_random_uuid(), 'RECOGIDA', pg_temp.t(), current_date, false, 'Motivo ficticio', 1,
     '00000000-0000-0000-0000-0000000a1032', 'EN_MANO') $$, '23514', null, '42. una recogida no lleva medio de entrega');
+
+-- 43-60. Con lo que ya hay en main (#585 custodia, #597 paradas resueltas, cola del móvil con conflictos), con las funciones
+-- reales: el envío por mensajería solo mueve lo TERMINADO; no toca lo TRASLADADO ni lo dado de baja sin reparar.
+create temp table k (n text primary key, v bigint);
+grant all on k to authenticated;
+create function pg_temp.c(n int) returns uuid language sql immutable as
+  $$ select ('00000000-0000-4000-8103-' || lpad(n::text, 12, '0'))::uuid $$;
+create function pg_temp.v(p text) returns bigint language sql security definer as $$ select v from k where n = p $$;
+create function pg_temp.fila(p_trabajo text, p_equipo text) returns public.trabajo_equipos language sql security definer as
+  $$ select * from public.trabajo_equipos where trabajo_id = pg_temp.v(p_trabajo) and equipo_id = pg_temp.v(p_equipo) and not anulado $$;
+insert into public.equipos (centro_id, modelo, numero_serie)
+  select c.id, 'Modelo ficticio 103', 'EM-103-' || n from public.centros c, generate_series(1, 4) n;
+insert into k select 'e' || right(numero_serie, 1), id from public.equipos where numero_serie like 'EM-103-%';
+select set_config('request.jwt.claims', '{"sub":"00000000-0000-0000-0000-0000000a1032","role":"authenticated"}', true);
+set local role authenticated;
+
+-- Reparación con dos equipos: uno se da de baja sin reparar y el otro se termina y se envía.
+insert into k values ('rep1', public.fn_trabajo_abrir(pg_temp.c(1), null, 'REP', 'IDENTIFICADOS', null, 'ficticio',
+  array[pg_temp.v('e1'), pg_temp.v('e2')], null, 'OFICINA', (select min(id) from public.centros)));
+select lives_ok($$ select public.fn_trabajo_recibir(pg_temp.c(2), (pg_temp.fila('rep1', 'e1')).id, null, 'MENSAJERIA_CLIENTE', null);
+                   select public.fn_trabajo_recibir(pg_temp.c(3), (pg_temp.fila('rep1', 'e2')).id, null, 'MENSAJERIA_CLIENTE', null) $$,
+  '43. la reparación recibe sus dos equipos en el taller');
+select lives_ok($$ select public.fn_equipo_baja(pg_temp.c(4), pg_temp.v('e1'), 'RECICLAJE', 'El cliente acepta el reciclaje (ficticio)') $$,
+  '44. uno se da de baja en el taller sin reparar');
+select lives_ok($$ select public.fn_trabajo_equipo_terminar(pg_temp.c(5), (pg_temp.fila('rep1', 'e2')).id, current_date) $$, '45. el otro se termina');
+select is(public.fn_trabajo_entregar(pg_temp.c(6), pg_temp.v('rep1'), current_date, null, null, 'OFICINA', 'MENSAJERIA', 'Agencia ficticia', 'SEG-FICT-4'),
+  1, '46. por mensajería, todo lo entregable: solo sale el terminado');
+reset role;
+select ok((pg_temp.fila('rep1', 'e1')).baja_sin_reparar_en is not null and (pg_temp.fila('rep1', 'e1')).entregado_en is null
+  and (pg_temp.fila('rep1', 'e1')).situacion <> 'ENTREGADO', '47. la baja sin reparar no se entrega ni pierde su marca');
+select is((select filas from public.transportes where clave_envio = pg_temp.c(6)), array[(pg_temp.fila('rep1', 'e2')).id],
+  '48. y no va en el transporte');
+
+-- Reparación con dos equipos: uno pasa al mantenimiento (TRASLADADO) y el otro se envía.
+set local role authenticated;
+insert into k values ('rep2', public.fn_trabajo_abrir(pg_temp.c(10), null, 'REP', 'IDENTIFICADOS', null, 'ficticio',
+  array[pg_temp.v('e3'), pg_temp.v('e4')], null, 'OFICINA', (select min(id) from public.centros)));
+select lives_ok($$ select public.fn_trabajo_recibir(pg_temp.c(11), (pg_temp.fila('rep2', 'e3')).id, null, 'MENSAJERIA_CLIENTE', null);
+                   select public.fn_trabajo_recibir(pg_temp.c(12), (pg_temp.fila('rep2', 'e4')).id, null, 'MENSAJERIA_CLIENTE', null) $$,
+  '49. otra reparación recibe sus dos equipos');
+insert into k values ('mtp', public.fn_trabajo_abrir(pg_temp.c(13), null, 'MTP', 'IDENTIFICADOS', null, 'ficticio',
+  array[pg_temp.v('e3')], null, 'OFICINA', (select min(id) from public.centros), pg_temp.v('rep2')));
+select is((pg_temp.fila('rep2', 'e3')).situacion, 'TRASLADADO', '50. uno pasa al mantenimiento: TRASLADADO en la reparación');
+select lives_ok($$ select public.fn_trabajo_equipo_terminar(pg_temp.c(14), (pg_temp.fila('rep2', 'e4')).id, current_date) $$, '51. el otro se termina');
+reset role;
+insert into public.salidas (id, fecha, estado, tecnico_id) overriding system value
+  values (910301, current_date, 'CONFIRMADA', '00000000-0000-0000-0000-0000000a1033');
+insert into public.paradas (salida_id, plan_id, trabajo_id, orden, accion, confirmacion)
+  values (910301, '9001-01-01', pg_temp.v('rep2'), 1, 'ENTREGA', 'PENDIENTE');
+set local role authenticated;
+select is(public.fn_trabajo_entregar(pg_temp.c(15), pg_temp.v('rep2'), current_date, null, null, 'OFICINA', 'MENSAJERIA', 'Agencia ficticia', null),
+  1, '52. por mensajería solo sale el terminado');
+reset role;
+select is((select row(resuelta_como, resuelta_por)::text from public.paradas where salida_id = 910301),
+  row('HECHA'::text, '00000000-0000-0000-0000-0000000a1032'::uuid)::text, '53. la parada de entrega pendiente queda HECHA, por la oficina (#597)');
+set local role authenticated;
+select is(row((pg_temp.fila('rep2', 'e3')).situacion, (pg_temp.fila('mtp', 'e3')).situacion)::text, row('TRASLADADO'::text, 'EN_TALLER'::text)::text,
+  '54. lo trasladado sigue TRASLADADO y bajo custodia del mantenimiento');
+select throws_ok($$ select public.fn_trabajo_entregar(pg_temp.c(16), pg_temp.v('rep2'), current_date, array[(pg_temp.fila('rep2', 'e3')).id], null,
+  'OFICINA', 'MENSAJERIA', 'Agencia ficticia', null) $$, 'P0001', null, '55. ni se puede enviar pidiéndolo por su fila');
+
+-- Cola del móvil de verdad (fn_movil_enviar): en conflicto no se aplica, y administración la aplica después con su medio.
+select lives_ok($$ select public.fn_trabajo_equipo_terminar(pg_temp.c(20), (pg_temp.fila('mtp', 'e3')).id, current_date) $$, '56. el mantenimiento termina el suyo');
+-- Administración rectifica (y se vuelve a terminar) después de lo que la oficina dejó anotado.
+select set_config('request.jwt.claims', '{"sub":"00000000-0000-0000-0000-0000000a1031","role":"authenticated"}', true);
+select public.fn_rectificar(pg_temp.c(21), 'trabajo_equipos', (pg_temp.fila('mtp', 'e3')).id, 'Prueba ficticia', 'EN_TALLER');
+select public.fn_trabajo_equipo_terminar(pg_temp.c(24), (pg_temp.fila('mtp', 'e3')).id, current_date);
+select set_config('request.jwt.claims', '{"sub":"00000000-0000-0000-0000-0000000a1032","role":"authenticated"}', true);
+select is(public.fn_movil_enviar(pg_temp.c(22), 'trabajo_entregar', jsonb_build_object('trabajo_id', pg_temp.v('mtp'), 'fecha', current_date,
+  'filas', jsonb_build_array((pg_temp.fila('mtp', 'e3')).id), 'medio', 'MENSAJERIA', 'agencia', 'Agencia ficticia', 'seguimiento', 'SEG-FICT-5'),
+  now() - interval '1 hour') ->> 'estado', 'CONFLICTO', '57. anotada antes de la rectificación: queda en CONFLICTO');
+select is((select count(*)::int from public.transportes where trabajo_id = pg_temp.v('mtp')), 0, '58. sin transporte todavía');
+select set_config('request.jwt.claims', '{"sub":"00000000-0000-0000-0000-0000000a1031","role":"authenticated"}', true);
+select is(public.fn_conflicto_resolver(pg_temp.c(23), (select max(id) from public.conflictos where trabajo_id = pg_temp.v('mtp')), 'APLICAR',
+  'Se envió de verdad (ficticio)'), to_jsonb(1), '59. administración la aplica: se entrega');
+select is((select row(agencia, seguimiento, estado, creado_por)::text from public.transportes where trabajo_id = pg_temp.v('mtp')),
+  row('Agencia ficticia'::text, 'SEG-FICT-5'::text, 'EN_CAMINO'::text, '00000000-0000-0000-0000-0000000a1032'::uuid)::text,
+  '60. con su agencia, su nº de seguimiento y el autor de la anotación');
+reset role;
 
 select * from finish();
 rollback;

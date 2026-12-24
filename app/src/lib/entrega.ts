@@ -97,7 +97,7 @@ export function errorEnvio(agencia: string, seguimiento: string): string | null 
   return null
 }
 
-// El selector de medio solo se ofrece si el servidor ya lo admite (migración 20261222130000): se pregunta con una función
+// El selector de medio solo se ofrece si el servidor ya lo admite (migración 20261224100000): se pregunta con una función
 // de solo lectura y la respuesta buena se recuerda en este dispositivo (para entregar sin cobertura). Mientras no se sepa,
 // la entrega se anota como siempre, sin medio.
 const CLAVE_MEDIO = 'ko-mto-entrega-medio'

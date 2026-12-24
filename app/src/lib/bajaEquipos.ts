@@ -91,7 +91,7 @@ export async function leerMarcasBaja(cliente: SupabaseClient, ids: number[]): Pr
 }
 
 /** Patrón ilike con el texto tal cual (los comodines que escriba la persona no cuentan como comodines). */
-const patron = (t: string) => `%${t.replace(/[\\%_]/g, (c) => `\\${c}`)}%`
+export const patron = (t: string) => `%${t.replace(/[\\%_]/g, (c) => `\\${c}`)}%`
 
 /**
  * Equipos de baja que coinciden con lo que se busca (nº de serie o modelo): ya no salen en la lista de situación (no

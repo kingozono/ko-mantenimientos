@@ -4,9 +4,17 @@ import { useEffect, useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
 import type { SupabaseClient } from '@supabase/supabase-js'
 import { cargarTecnicos, tecnicoPorDefecto, type Tecnico } from '../lib/salidas'
+import { useMovilAdmin } from '../lib/movilAdmin'
+import { RutasMovil } from './movilAdmin/RutasMovil'
 import { RutaDia } from './RutaDia'
 
+/** 23/12: en el móvil de administración, «Rutas» es el seguimiento del día; hacer la ruta de un técnico es `?vista=mi-ruta`. */
 export function RutaDeTecnico({ cliente }: { cliente: SupabaseClient }) {
+  const [params] = useSearchParams()
+  return useMovilAdmin() && params.get('vista') !== 'mi-ruta' ? <RutasMovil cliente={cliente} /> : <HacerRuta cliente={cliente} />
+}
+
+function HacerRuta({ cliente }: { cliente: SupabaseClient }) {
   const [params, setParams] = useSearchParams()
   const [tecnicos, setTecnicos] = useState<Tecnico[] | null>(null)
   const [error, setError] = useState('')

@@ -4,10 +4,11 @@ import { useCola } from '../lib/cola/ProveedorCola'
 import { borrarCopia } from '../lib/ruta'
 import { Icono } from './ui/Icono'
 import { usePc } from '../lib/pantalla'
+import { useMovilAdmin } from '../lib/movilAdmin'
 import { borrarCopiaEntrega } from '../lib/entrega'
 import { borrarCopiaRecogida } from '../lib/recogida'
 
-const ETIQUETA_ROL: Record<Rol, string> = { administracion: 'Administrador', oficina: 'Oficina', tecnico: 'Técnico' }
+export const ETIQUETA_ROL: Record<Rol, string> = { administracion: 'Administrador', oficina: 'Oficina', tecnico: 'Técnico' }
 
 export function FranjaVista() {
   const { estado, cambiarVista } = useSesion()
@@ -24,7 +25,9 @@ export function FranjaVista() {
 export function Usuario() {
   const { estado, cambiarVista } = useSesion()
   const pc = usePc()
-  if (estado.tipo !== 'dentro') return null
+  // 23/12: en el móvil de administración, el nombre, «Ver como» y «Cerrar sesión» van en «Más»; la cabecera queda libre.
+  const movilAdmin = useMovilAdmin()
+  if (estado.tipo !== 'dentro' || movilAdmin) return null
   const { nombre, rol, rolReal } = estado.perfil
   const esAdmin = (rolReal ?? rol) === 'administracion'
   // 21/12 (encargo 3A): en el móvil del técnico (la barra de abajo), «Cerrar sesión» va solo dentro de «Más».
@@ -33,18 +36,23 @@ export function Usuario() {
   return (
     <>
       <span className="usuario">{nombre} · {ETIQUETA_ROL[rolReal ?? rol]}</span>
-      {esAdmin && (
-        <label className="selector-vista">
-          <span className="suave pequeno">Ver como</span>
-          <select aria-label="Ver la app como" value={rol} onChange={(e) => cambiarVista(e.target.value as Rol)}>
-            <option value="administracion">Administración</option>
-            <option value="oficina">Oficina</option>
-            <option value="tecnico">Técnico</option>
-          </select>
-        </label>
-      )}
+      {esAdmin && <VerComo rol={rol} alCambiar={cambiarVista} />}
       {!enMas && <CerrarSesion />}
     </>
+  )
+}
+
+/** «Ver como» (solo administración): en la cabecera o, en su móvil, en «Más». */
+export function VerComo({ rol, alCambiar }: { rol: Rol; alCambiar: (rol: Rol) => void }) {
+  return (
+    <label className="selector-vista">
+      <span className="suave pequeno">Ver como</span>
+      <select aria-label="Ver la app como" value={rol} onChange={(e) => alCambiar(e.target.value as Rol)}>
+        <option value="administracion">Administración</option>
+        <option value="oficina">Oficina</option>
+        <option value="tecnico">Técnico</option>
+      </select>
+    </label>
   )
 }
 

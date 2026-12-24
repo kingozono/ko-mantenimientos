@@ -11,6 +11,7 @@ import { fechaCorta, type Fila } from '../../lib/vencimientos'
 import { CabeceraFicha, DatoFicha, FichaV2, FilaFicha, TarjetaFicha } from '../ficha/PiezasFicha'
 import { CasillaTodo } from '../ui/Casillas'
 import { Insignia } from '../ui/Piezas'
+import { useMovilAdmin } from '../../lib/movilAdmin'
 import { AlBorrador, AvisoAnadido, Dialogo, rutaBorrador, type Borradores } from './AlBorrador'
 import { TONO_ESTADO, ultimoPaso } from './BorradoresFechas'
 
@@ -25,6 +26,8 @@ export function RevisionBorrador({ borradores: b, borrador, filasPlanes, hoy, al
   borradores: Borradores; borrador: Borrador; filasPlanes: Fila[]; hoy: string; alMover: () => void
 }) {
   const navegar = useNavigate()
+  // 23/12: en el móvil de administración, el botón de autorizar va abajo, siempre a la vista mientras se repasan los planes.
+  const movilAdmin = useMovilAdmin()
   const { quien, esAdmin, recargar } = b
   const [filas, setFilas] = useState<FilaBorrador[] | null>(null)
   const [error, setError] = useState<string | null>(null)
@@ -85,6 +88,11 @@ export function RevisionBorrador({ borradores: b, borrador, filasPlanes, hoy, al
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [abierto, filas, filasPlanes, hoy])
 
+  const botonAutorizar = (
+    <button type="button" disabled={ocupados > 0 || marcadas.length === 0 || paradasMarcadas.length > 0} onClick={() => setDialogo('autorizar')}>
+      Autorizar y mover {plural(marcadas.length, 'plan', 'planes')}
+    </button>
+  )
   return (
     <FichaV2>
       <CabeceraFicha volver={<Link to={rutaBorrador()}>← Borradores</Link>} etiqueta="Borrador de fechas" titulo={borrador.nombre}
@@ -93,13 +101,7 @@ export function RevisionBorrador({ borradores: b, borrador, filasPlanes, hoy, al
         accion={filas && (abierto || (borrador.estado === 'AUTORIZADO' && esAdmin)) ? (
           <section className="fv-tarjeta fv-ahora" aria-label="Qué toca ahora">
             {abierto ? <>
-              {esAdmin ? (
-                <div className="fv-ahora-acciones">
-                  <button type="button" disabled={ocupados > 0 || marcadas.length === 0 || paradasMarcadas.length > 0} onClick={() => setDialogo('autorizar')}>
-                    Autorizar y mover {plural(marcadas.length, 'plan', 'planes')}
-                  </button>
-                </div>
-              ) : <FilaFicha tono="info">Lo autoriza administración. Aquí puedes prepararlo.</FilaFicha>}
+              {esAdmin ? (movilAdmin ? <p>Repasa los planes y autoriza con el botón de abajo.</p> : <div className="fv-ahora-acciones">{botonAutorizar}</div>) : <FilaFicha tono="info">Lo autoriza administración. Aquí puedes prepararlo.</FilaFicha>}
               {paradasMarcadas.length > 0
                 ? <FilaFicha tono="error">{plural(paradasMarcadas.length, 'plan marcado ha cambiado o tiene', 'planes marcados han cambiado o tienen')} la fecha pasada: revísalo{paradasMarcadas.length === 1 ? '' : 's'}, desmárcalo{paradasMarcadas.length === 1 ? '' : 's'} o quítalo{paradasMarcadas.length === 1 ? '' : 's'}.</FilaFicha>
                 : <p className="suave pequeno">Hasta entonces ningún plan cambia de fecha.</p>}
@@ -173,6 +175,7 @@ export function RevisionBorrador({ borradores: b, borrador, filasPlanes, hoy, al
       {abierto && (esAdmin || borrador.creado_por === quien.usuarioId) && (
         <div className="fv-anular"><button type="button" className="secundario peligro" disabled={ocupados > 0} onClick={() => setDialogo('descartar')}>Descartar el borrador</button></div>
       )}
+      {movilAdmin && abierto && esAdmin && lista.length > 0 && <div className="ma-autorizar">{botonAutorizar}</div>}
 
       {dialogo === 'autorizar' && (
         <Dialogo titulo={`¿Mover ${plural(marcadas.length, 'plan', 'planes')} de fecha?`} ancho ocupado={ocupados > 0} alCerrar={() => setDialogo(null)}>

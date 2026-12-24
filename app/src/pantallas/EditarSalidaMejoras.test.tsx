@@ -38,8 +38,8 @@ describe('Preparar salida · ayudas y orden de uso (21/12)', () => {
     expect(screen.getByRole('button', { name: 'Guardar borrador' })).toHaveAttribute('title', 'Guarda la salida como borrador; se puede seguir cambiando')
     expect(screen.queryByRole('button', { name: 'Preparar salida' })).toBeNull()
     const orden = screen.getByLabelText('Orden de uso')
-    expect(orden).toHaveTextContent('Guardar borrador → Confirmar visitas (llamar a los clientes) → Salida decidida')
-    expect(within(orden).getByRole('link', { name: 'Confirmar visitas' })).toHaveAttribute('href', '/llamadas')
+    expect(orden).toHaveTextContent('Guardar borrador → Avisar y confirmar visitas → Salida decidida')
+    expect(within(orden).getByRole('link', { name: 'Avisar y confirmar visitas' })).toHaveAttribute('href', '/llamadas')
     const seccion = document.querySelector('section.editar-salida') as HTMLElement
     for (const b of within(seccion).getAllByRole('button')) expect(b.getAttribute('title'), b.textContent ?? '').toBeTruthy()
     for (const a of seccion.querySelectorAll('a.boton')) expect(a.getAttribute('title')).toBeTruthy()

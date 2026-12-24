@@ -591,8 +591,10 @@ describe('Taller · «Terminar trabajo» de los tipos nuevos (P1-3 de #508)', ()
     tablas.trabajos.find((x) => x.id === 62)!.tipo = 'INT'
     montar({ tablas })
     await screen.findByRole('link', { name: 'Terminar trabajo' })
-    const k = Object.keys(localStorage).find((x) => x.startsWith('komto:cierre:') && x.endsWith(':62'))
-    expect(k).toBeTruthy()
+    // La copia se guarda en un efecto, justo después de pintar el enlace: con la máquina cargada puede tardar un instante más.
+    const clave = () => Object.keys(localStorage).find((x) => x.startsWith('komto:cierre:') && x.endsWith(':62'))
+    await waitFor(() => expect(clave()).toBeTruthy())
+    const k = clave()
     expect(JSON.parse(localStorage.getItem(k!)!)).toMatchObject({ id: 62, tipo: 'INT', cliente: 'Cliente ficticio 9001', centro: 'Centro ficticio 02' })
   })
 })

@@ -14,7 +14,7 @@ describe('registro de rutas', () => {
     const rutas = RUTAS.map((r) => r.ruta)
     expect(new Set(rutas).size).toBe(rutas.length)
     expect([...rutas].sort()).toEqual(
-      ['', 'anotaciones', 'avisos', 'buscar', 'centros-revisar', 'datos', 'datos/:tabla/:registro', 'datos/:tabla/nuevo', 'datos/articulos', 'datos/correcciones', 'datos/equipos/:registro', 'entregados', 'enviados', 'equipos', 'equipos-revisar', 'equipos/:equipoId', 'jornada', 'llamadas', 'mapa-sat', 'mas', 'menu', 'mis-trabajos', 'mis-trabajos/nuevo', 'movimientos', 'movimientos/entregados', 'movimientos/recibidos', 'movimientos/recogidos', 'pedidos', 'pedidos/borradores', 'pedidos/borradores/:trabajoId', 'pedidos/preparar', 'planes/:planId', 'recogidos', 'registro-jornada', 'ruta', 'salidas', 'salidas/:salidaId', 'salidas/:salidaId/ruta', 'salidas/nueva', 'seguimiento-ruta', 'series', 'taller', 'trabajos', 'trabajos/:trabajoId', 'trabajos/:trabajoId/centro', 'trabajos/:trabajoId/cerrar', 'trabajos/:trabajoId/entrega', 'trabajos/:trabajoId/recogida', 'trabajos/nuevo', 'trabajos/sin-entrega', 'usuarios', 'vencimientos'])
+      ['', 'anotaciones', 'avisos', 'buscar', 'centros-revisar', 'datos', 'datos/:tabla/:registro', 'datos/:tabla/nuevo', 'datos/articulos', 'datos/correcciones', 'datos/equipos/:registro', 'entregados', 'enviados', 'equipos', 'equipos-revisar', 'equipos/:equipoId', 'jornada', 'llamadas', 'mapa-sat', 'mas', 'menu', 'mis-trabajos', 'mis-trabajos/nuevo', 'movimientos', 'movimientos/entregados', 'movimientos/recibidos', 'movimientos/recogidos', 'pedidos', 'pedidos/borradores', 'pedidos/borradores/:trabajoId', 'pedidos/preparar', 'planes/:planId', 'recogidos', 'registro-jornada', 'ruta', 'salidas', 'salidas/:salidaId', 'salidas/:salidaId/ruta', 'salidas/nueva', 'seguimiento-ruta', 'series', 'taller', 'trabajos', 'trabajos/:trabajoId', 'trabajos/:trabajoId/centro', 'trabajos/:trabajoId/cerrar', 'trabajos/:trabajoId/diagnostico/:filaId', 'trabajos/:trabajoId/entrega', 'trabajos/:trabajoId/recogida', 'trabajos/nuevo', 'trabajos/sin-entrega', 'usuarios', 'vencimientos'])
   })
 
   it('el menú de cada rol, en orden', () => {
@@ -23,12 +23,12 @@ describe('registro de rutas', () => {
     // Fuera de él (móvil y barra del técnico) todo sigue como estaba.
     const de = (rol: { oficina: boolean; tecnico: boolean; campo?: boolean; pc?: boolean }, menuPc: boolean) =>
       MENU.filter((m) => veEnlace(m.para, rol) && veEnMenu(m, menuPc)).map((m) => (menuPc && m.textoPc) || m.texto)
-    expect(de({ oficina: true, tecnico: false, pc: true }, true)).toEqual(['Panel', 'Mi jornada', 'Planes SAT', 'Mapa de Planes SAT', 'Avisos', 'Confirmar visitas', 'Rutas', 'Trabajos', 'Equipos', 'Movimientos', 'Pedidos', 'Revisar datos', 'Datos', 'Series', 'Usuarios', 'Registro de jornada'])
-    expect(de({ oficina: true, tecnico: false, campo: true, pc: true }, true)).toEqual(['Panel', 'Mi jornada', 'Planes SAT', 'Mapa de Planes SAT', 'Avisos', 'Confirmar visitas', 'Rutas', 'Trabajos', 'Equipos', 'Movimientos', 'Pedidos', 'Revisar datos', 'Datos', 'Series', 'Usuarios', 'Registro de jornada', 'Enviados'])
+    expect(de({ oficina: true, tecnico: false, pc: true }, true)).toEqual(['Panel', 'Mi jornada', 'Planes SAT', 'Mapa de Planes SAT', 'Avisos', 'Avisar y confirmar visitas', 'Rutas', 'Trabajos', 'Equipos', 'Movimientos', 'Pedidos', 'Revisar datos', 'Datos', 'Series', 'Usuarios', 'Registro de jornada'])
+    expect(de({ oficina: true, tecnico: false, campo: true, pc: true }, true)).toEqual(['Panel', 'Mi jornada', 'Planes SAT', 'Mapa de Planes SAT', 'Avisos', 'Avisar y confirmar visitas', 'Rutas', 'Trabajos', 'Equipos', 'Movimientos', 'Pedidos', 'Revisar datos', 'Datos', 'Series', 'Usuarios', 'Registro de jornada', 'Enviados'])
     // Fuera del PC: la oficina conserva Salidas. El técnico en el PC, su menú de siempre (en el móvil lleva la barra: ver abajo).
-    expect(de({ oficina: true, tecnico: false }, false)).toEqual(['Panel', 'Mi jornada', 'Planes SAT', 'Avisos', 'Confirmar visitas', 'Salidas', 'Trabajos', 'Equipos', 'Movimientos', 'Pedidos', 'Revisar', 'Datos'])
+    expect(de({ oficina: true, tecnico: false }, false)).toEqual(['Panel', 'Mi jornada', 'Planes SAT', 'Avisos', 'Avisar y confirmar visitas', 'Salidas', 'Trabajos', 'Equipos', 'Movimientos', 'Pedidos', 'Revisar', 'Datos'])
     expect(de({ oficina: false, tecnico: true }, false)).toEqual(['Mi jornada', 'Ruta del día', 'Taller', 'Mis trabajos', 'Equipos', 'Materiales y cargos', 'Enviado'])
-    expect(de({ oficina: true, tecnico: false, campo: true }, false)).toEqual(['Panel', 'Mi jornada', 'Planes SAT', 'Avisos', 'Confirmar visitas', 'Ruta del día', 'Salidas', 'Trabajos', 'Taller', 'Equipos', 'Movimientos', 'Enviado', 'Pedidos', 'Revisar', 'Datos'])
+    expect(de({ oficina: true, tecnico: false, campo: true }, false)).toEqual(['Panel', 'Mi jornada', 'Planes SAT', 'Avisos', 'Avisar y confirmar visitas', 'Ruta del día', 'Salidas', 'Trabajos', 'Taller', 'Equipos', 'Movimientos', 'Enviado', 'Pedidos', 'Revisar', 'Datos'])
     expect(MENU.find((m) => m.texto === 'Panel')).toMatchObject({ a: '/', exacto: true })
     // 21/12 (administración): «Revisar» sale de Facturar y va a Configurar, junto a «Datos», como «Revisar datos» en el PC.
     // Mismo enlace, mismo icono y mismos permisos (solo oficina).
@@ -40,7 +40,7 @@ describe('registro de rutas', () => {
     render(<MemoryRouter><Marco oficina /></MemoryRouter>)
     const nav = screen.getByRole('navigation', { name: 'Principal' })
     expect(within(nav).getAllByRole('link').map((a) => [a.textContent, a.getAttribute('href')])).toEqual(
-      [['Panel', '/'], ['Mi jornada', '/jornada'], ['Planes SAT', '/vencimientos'], ['Avisos', '/avisos'], ['Confirmar visitas', '/llamadas'], ['Salidas', '/salidas'],
+      [['Panel', '/'], ['Mi jornada', '/jornada'], ['Planes SAT', '/vencimientos'], ['Avisos', '/avisos'], ['Avisar y confirmar visitas', '/llamadas'], ['Salidas', '/salidas'],
        ['Trabajos', '/trabajos'], ['Equipos', '/equipos'], ['Movimientos', '/movimientos'],
        ['Pedidos', '/pedidos'], ['Revisar', '/centros-revisar'], ['Datos', '/datos']])
     // #374 (PC B-2): el título de cada apartado va delante de su primer enlace (el CSS solo lo enseña en el PC).
@@ -115,8 +115,8 @@ describe('registro de rutas', () => {
     expect(MENU.filter((m) => !m.ayuda).map((m) => m.texto)).toEqual([])
     render(<MemoryRouter><Marco oficina /></MemoryRouter>)
     const nav = screen.getByRole('navigation', { name: 'Principal' })
-    expect(within(nav).getByRole('link', { name: 'Confirmar visitas' }))
-      .toHaveAccessibleDescription('Llamar al cliente el día antes para confirmar o aplazar la visita')
+    expect(within(nav).getByRole('link', { name: 'Avisar y confirmar visitas' }))
+      .toHaveAccessibleDescription('Avisar al cliente de la visita por teléfono, WhatsApp o correo y anotar si la confirma o la aplaza')
     expect(within(nav).getByRole('link', { name: 'Avisos' }))
       .toHaveAccessibleDescription('Llamadas que recibimos del cliente: incidencia, pedido de mantenimiento, reparación o presupuesto')
     expect(within(nav).getByRole('link', { name: 'Salidas' }))
@@ -143,13 +143,13 @@ describe('registro de rutas', () => {
     expect(item('Salidas')).toHaveClass('sin-ayuda')
     // Ratón a «Confirmar visitas»: la de Confirmar visitas se ve y la de Salidas sigue oculta (ya no quedan dos)
     fireEvent.mouseLeave(item('Salidas'))
-    fireEvent.mouseEnter(item('Confirmar visitas'))
+    fireEvent.mouseEnter(item('Avisar y confirmar visitas'))
     expect(item('Salidas')).toHaveClass('sin-ayuda')
-    expect(item('Confirmar visitas')).not.toHaveClass('sin-ayuda')
+    expect(item('Avisar y confirmar visitas')).not.toHaveClass('sin-ayuda')
     // Volver con el ratón a «Salidas»: su nota vuelve y la de Confirmar visitas se esconde
     fireEvent.mouseEnter(item('Salidas'))
     expect(item('Salidas')).not.toHaveClass('sin-ayuda')
-    expect(item('Confirmar visitas')).toHaveClass('sin-ayuda')
+    expect(item('Avisar y confirmar visitas')).toHaveClass('sin-ayuda')
     // Clic en el enlace ya activo: también se oculta
     fireEvent.click(salidas)
     expect(item('Salidas')).toHaveClass('sin-ayuda')
@@ -166,7 +166,7 @@ describe('registro de rutas', () => {
   it('#353: al cambiar de página no queda la nota del enlace que conserva el foco', async () => {
     render(<MemoryRouter initialEntries={['/']}><Marco oficina /></MemoryRouter>)
     const nav = screen.getByRole('navigation', { name: 'Principal' })
-    const confirmar = within(nav).getByRole('link', { name: 'Confirmar visitas' })
+    const confirmar = within(nav).getByRole('link', { name: 'Avisar y confirmar visitas' })
     act(() => confirmar.focus())
     expect(confirmar.parentElement).not.toHaveClass('sin-ayuda')
     await userEvent.keyboard('{Enter}')                      // navega: cambia la ruta con el foco en Confirmar visitas
@@ -194,7 +194,7 @@ describe('registro de rutas', () => {
     expect(avisos.parentElement).toHaveClass('sin-ayuda')
     expect(document.activeElement).toBe(avisos)
     // Con el ratón encima de otro enlace al ir Atrás: tampoco queda; vuelve al entrar otra vez el ratón
-    const confirmar = within(nav).getByRole('link', { name: 'Confirmar visitas' }).parentElement as HTMLElement
+    const confirmar = within(nav).getByRole('link', { name: 'Avisar y confirmar visitas' }).parentElement as HTMLElement
     fireEvent.mouseEnter(confirmar)
     expect(confirmar).not.toHaveClass('sin-ayuda')
     act(() => ir!(-1))
@@ -236,12 +236,12 @@ describe('registro de rutas', () => {
       render(<MemoryRouter><Marco oficina /></MemoryRouter>)
       const nav = screen.getByRole('navigation', { name: 'Principal' })
       // En el PC, Salidas va dentro de «Rutas» (encargo 1 de la estructura): se prueba con «Confirmar visitas».
-      const salidas = within(nav).getByRole('link', { name: 'Confirmar visitas' })
+      const salidas = within(nav).getByRole('link', { name: 'Avisar y confirmar visitas' })
       const nota = document.getElementById(salidas.getAttribute('aria-describedby')!)!
       expect(nota.style.position).toBe('')
       fireEvent.mouseEnter(salidas.parentElement!)
       expect(nota.style.position).toBe('fixed')
-      expect(nota.textContent).toBe('Llamar al cliente el día antes para confirmar o aplazar la visita')
+      expect(nota.textContent).toBe('Avisar al cliente de la visita por teléfono, WhatsApp o correo y anotar si la confirma o la aplaza')
       const datos = within(nav).getByRole('link', { name: 'Datos' })
       const notaDatos = document.getElementById(datos.getAttribute('aria-describedby')!)!
       fireEvent.focus(datos)

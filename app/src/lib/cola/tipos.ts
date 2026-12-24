@@ -20,6 +20,7 @@ export type Operacion =
   | 'salida_reordenar'                // el técnico cambia el orden de sus paradas pendientes: {salida_id, antes, nuevo} (#297, F3)
   | 'trabajo_terminar'                // cerrar un trabajo de los tipos nuevos (INC, DIA, REM, FAB, ALQ, INT): {trabajo_id, nota, resuelto?} (BD-14, #487)
   | 'trabajo_recibir'                 // recibir en el taller con origen y, en bloques, una parte (#238)
+  | 'trabajo_equipo_diagnosticar'     // diagnóstico de un equipo de REP o DIA: {trabajo_equipo_id, averia, causa?, necesita?, horas_estimadas?} (23/12)
   | 'foto_registrar'                  // foto (#41): subida a Storage + fn_foto_registrar, no fn_movil_enviar
   | 'justificante_registrar'          // firma del cliente o «Sin firma» de una recogida o entrega (#320): depósito «firmas» + fn_justificante_registrar
 

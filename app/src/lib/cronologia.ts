@@ -34,6 +34,7 @@ const TEXTO: Record<string, string> = {
   parada_resuelta: 'Visita resuelta',
   parada_posponer: 'Visita pospuesta',
   parada_cambiar_hora: 'Cambio de hora de la visita',
+  visita_avisar: 'Cliente avisado de la visita',
   parada_quitar_de_ruta: 'Visita quitada de la ruta',
   salida_cerrar: 'Salida cerrada',
   salida_reordenar: 'Orden de la ruta cambiado',

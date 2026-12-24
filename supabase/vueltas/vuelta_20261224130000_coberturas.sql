@@ -56,6 +56,17 @@ begin
   execute regexp_replace(v_def, E'\n    when ''trabajo_pieza_marcar'' then return [^\n]*\n    when ''trabajo_pieza_quitar'' then return [^\n]*', '');
 end $$;
 
+-- La copia del nombre de la familia en los artículos, como en 20261224110000.
+create or replace function public.fn_articulo_familia_copia()
+returns trigger language plpgsql security invoker set search_path = '' as $$
+begin
+  new.familia_codigo := null; new.familia_nombre := null;
+  if new.familia_id is not null then
+    select f.codigo, f.nombre into new.familia_codigo, new.familia_nombre from public.familias_articulos f where f.id = new.familia_id;
+  end if;
+  return new;
+end $$;
+
 -- Viajes.
 drop function public.fn_viaje_revisar(uuid, bigint, text, text, uuid, text);
 drop view public.v_viajes_trabajo;

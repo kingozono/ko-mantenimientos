@@ -870,3 +870,17 @@ begin
 end $$;
 revoke all on function public.fn_viaje_revisar(uuid, bigint, text, text, uuid, text) from public, anon;
 grant execute on function public.fn_viaje_revisar(uuid, bigint, text, text, uuid, text) to authenticated;
+
+-- ---------------------------------------------------------------------------
+-- Arreglo de #641 (P2 de R-105): si una familia cambia de nombre justo mientras otro guarda un artículo suyo, el artículo podía quedarse
+-- con el nombre antiguo. «for share» espera a que termine el cambio y lee la familia ya cambiada. Lo demás de la función es igual.
+-- ---------------------------------------------------------------------------
+create or replace function public.fn_articulo_familia_copia()
+returns trigger language plpgsql security invoker set search_path = '' as $$
+begin
+  new.familia_codigo := null; new.familia_nombre := null;
+  if new.familia_id is not null then
+    select f.codigo, f.nombre into new.familia_codigo, new.familia_nombre from public.familias_articulos f where f.id = new.familia_id for share;
+  end if;
+  return new;
+end $$;

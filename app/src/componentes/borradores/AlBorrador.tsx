@@ -139,7 +139,7 @@ export function AlBorrador({ borradores: b, filas, bloqueado = false, alTerminar
 }
 
 /** Diálogo sencillo: Esc, «Cancelar» o pulsar fuera lo cierran (salvo si `ocupado`). */
-export function Dialogo({ titulo, ocupado = false, ancho = false, alCerrar, children }: { titulo: string; ocupado?: boolean; ancho?: boolean; alCerrar: () => void; children: ReactNode }) {
+export function Dialogo({ titulo, ocupado = false, ancho = false, clase = '', alCerrar, children }: { titulo: string; ocupado?: boolean; ancho?: boolean; clase?: string; alCerrar: () => void; children: ReactNode }) {
   const id = useId()
   const caja = useRef<HTMLDivElement>(null)
   useEffect(() => {
@@ -160,7 +160,7 @@ export function Dialogo({ titulo, ocupado = false, ancho = false, alCerrar, chil
           else if (!e.shiftKey && document.activeElement === f[f.length - 1]) { e.preventDefault(); f[0].focus() }
         }
       }}>
-      <div ref={caja} tabIndex={-1} className={`dialogo dialogo-borrador${ancho ? ' ancho' : ''}`} role="dialog" aria-modal="true" aria-labelledby={id}>
+      <div ref={caja} tabIndex={-1} className={`dialogo dialogo-borrador${ancho ? ' ancho' : ''}${clase && ` ${clase}`}`} role="dialog" aria-modal="true" aria-labelledby={id}>
         <h2 id={id}>{titulo}</h2>
         {children}
       </div>

@@ -2,6 +2,8 @@
 // trabajo (servicio REALIZADO o PARCIAL). Ambas cosas se anotan en la cola del móvil
 // (trabajo_entregar y trabajo_registrar_resultado). El ajuste de alcance, en cambio, solo con
 // cobertura: llamada directa a fn_trabajo_alcance_ajustar (no está en la cola).
+import { leerTiposServicio } from './tiposServicio'
+import { useEffect, useState } from 'react'
 import { nombreTipo } from './tiposTrabajo'
 import type { SupabaseClient } from '@supabase/supabase-js'
 import { cargarTrabajo, type TrabajoRecogida } from './recogida'
@@ -18,6 +20,10 @@ export type TrabajoEntrega = TrabajoRecogida & {
   fecha_ultimo_terminado?: string | null
   /** Servicio vigente del trabajo, si ya hay uno (REALIZADO manda sobre PARCIAL). */
   resultado: ResultadoServicio | null
+  /** Tipo de SAT del plan (planes.modalidad_sat): su código. Sin dato, null. */
+  modalidad_sat?: string | null
+  /** El tipo de servicio del plan mueve el equipo por agencia (tipos_servicio.movimiento), se llame como se llame. */
+  por_agencia?: boolean
 }
 
 function comprobar<T>(r: { data: T | null; error: { message: string } | null }): T {
@@ -35,6 +41,7 @@ export async function cargarEntrega(cliente: SupabaseClient, trabajoId: number):
     { terminados: number; pendientes: number; pendientes_entrega: number; entregados: number; completo: boolean | null; fecha_ultimo_terminado?: string | null } | null,
     { id: number; resultado: string }[] | null]
   if (!t || !p) return null
+  const [modalidad, tipos] = await Promise.all([leerModalidad(cliente, t.plan_id), leerTiposServicio(cliente)])
   const res = (servicios ?? []).map((s) => s.resultado)
   return {
     ...t,
@@ -45,7 +52,85 @@ export async function cargarEntrega(cliente: SupabaseClient, trabajoId: number):
     completo: p.completo === true,
     fecha_ultimo_terminado: p.fecha_ultimo_terminado ?? null,
     resultado: res.includes('REALIZADO') ? 'REALIZADO' : res.includes('PARCIAL') ? 'PARCIAL' : null,
+    modalidad_sat: modalidad,
+    por_agencia: tipos.find((x) => x.codigo === modalidad)?.movimiento === 'AGENCIA',
   }
+}
+
+/** Tipo de SAT del plan. Solo sirve para proponer el medio: si no se puede leer, null (y se propone «En mano»). */
+async function leerModalidad(cliente: SupabaseClient, planId: string | null | undefined): Promise<string | null> {
+  if (!planId) return null
+  try {
+    const { data, error } = await cliente.from('planes').select('modalidad_sat').eq('id', planId).maybeSingle()
+    if (error) return null
+    return (data as { modalidad_sat?: string | null } | null)?.modalidad_sat ?? null
+  } catch {
+    return null
+  }
+}
+
+// ----------------------------------------------------------------- medio de la entrega (22/12/2026)
+// Espejo del origen de la entrada al taller. En mano y «lo recoge el cliente» llevan justificante (firma o «Sin firma»);
+// por mensajería no se pide firma: consta la agencia y el nº de seguimiento, y la fecha es la de envío (entregado al
+// dárselo a la agencia, D-T3). Solo oficina y administración registran un envío por mensajería (como los transportes).
+export type MedioEntrega = 'EN_MANO' | 'RECOGE_CLIENTE' | 'MENSAJERIA'
+
+export const TEXTO_MEDIO: Record<MedioEntrega, string> = {
+  EN_MANO: 'En mano',
+  RECOGE_CLIENTE: 'Lo recoge el cliente en el taller',
+  MENSAJERIA: 'Por mensajería / agencia nuestra',
+}
+
+/** Medio que se propone: «Por mensajería» si el tipo de servicio del plan va por agencia y quien entrega puede registrarla; si no, «En mano». */
+export function medioPorDefecto(porAgencia: boolean | undefined, puedeMensajeria: boolean): MedioEntrega {
+  return porAgencia && puedeMensajeria ? 'MENSAJERIA' : 'EN_MANO'
+}
+
+/** «Enviado por mensajería · agencia · nº seguimiento» (lo que dice el justificante de un envío). */
+export function textoEnvio(agencia: string | null | undefined, seguimiento: string | null | undefined): string {
+  const a = (agencia ?? '').trim()
+  const s = (seguimiento ?? '').trim()
+  return `Enviado por mensajería${a ? ` · ${a}` : ''}${s ? ` · nº ${s}` : ' · sin nº de seguimiento'}`
+}
+
+/** Datos del envío por mensajería: null si valen; si no, el texto del error. */
+export function errorEnvio(agencia: string, seguimiento: string): string | null {
+  if (agencia.trim().length === 0) return 'Escribe la agencia o mensajería.'
+  if (agencia.trim().length > 100) return 'El nombre de la agencia es demasiado largo (máximo 100).'
+  if (seguimiento.trim().length > 100) return 'El nº de seguimiento es demasiado largo (máximo 100).'
+  return null
+}
+
+// El selector de medio solo se ofrece si el servidor ya lo admite (migración 20261224100000): se pregunta con una función
+// de solo lectura y la respuesta buena se recuerda en este dispositivo (para entregar sin cobertura). Mientras no se sepa,
+// la entrega se anota como siempre, sin medio.
+const CLAVE_MEDIO = 'ko-mto-entrega-medio'
+
+export async function admiteMedioEntrega(cliente: SupabaseClient): Promise<boolean | null> {
+  try {
+    const { data, error } = await cliente.rpc('fn_capacidad_entrega_medio', {}, { get: true })
+    if (error) {
+      const codigo = (error as { code?: string }).code
+      return codigo === 'PGRST202' || codigo === '42883' ? false : null
+    }
+    return data === true
+  } catch {
+    return null
+  }
+}
+
+export function useMedioEntregaDisponible(cliente: SupabaseClient): boolean {
+  const [si, setSi] = useState(() => { try { return localStorage.getItem(CLAVE_MEDIO) === '1' } catch { return false } })
+  useEffect(() => {
+    let vivo = true
+    void admiteMedioEntrega(cliente).then((r) => {
+      if (!vivo || r === null) return
+      try { if (r) localStorage.setItem(CLAVE_MEDIO, '1'); else localStorage.removeItem(CLAVE_MEDIO) } catch { /* nada */ }
+      setSi(r)
+    })
+    return () => { vivo = false }
+  }, [cliente])
+  return si
 }
 
 /** Nombre de una fila para el técnico. */

@@ -13,6 +13,7 @@ import {
   type Fila, type Propuesta, type Tabla,
 } from '../lib/datosMaestros'
 import { NIVELES_ARBOL, NOMBRE_NIVEL, esTablaArbol, leerNivel, tarjetasDatos, type Lecturas, type Nivel } from '../lib/arbolDatos'
+import { leerModelosConCheck } from '../lib/checks'
 import { ClaveGuardado, esRechazoDefinitivo, textoError } from '../lib/escritura'
 import { useTiposServicio } from '../lib/tiposServicio'
 import { ArbolZonas } from './ZonasArbol'
@@ -45,6 +46,18 @@ function useLecturas(cliente: SupabaseClient, tabla: Tabla, niveles: Nivel[]) {
 }
 const SIN_LEER: Lecturas = {}
 
+/** 24/12: qué modelos tienen check del técnico (cuántas líneas). null: sin leer, o la base aún no los tiene. */
+function useModelosConCheck(cliente: SupabaseClient, si: boolean): Map<number, number> | null {
+  const [m, setM] = useState<Map<number, number> | null>(null)
+  useEffect(() => {
+    if (!si) return
+    let vivo = true
+    leerModelosConCheck(cliente).then((l) => { if (vivo) setM(l && new Map(l.map((c) => [c.modelo_id, c.lineas.length]))) }).catch(() => { if (vivo) setM(null) })
+    return () => { vivo = false }
+  }, [cliente, si])
+  return m
+}
+
 type Vista = 'arbol' | 'lista'
 const CLAVE_VISTA = 'ko-mto-datos-vista'
 function vistaGuardada(): Vista {
@@ -69,6 +82,8 @@ export function DatosLista({ cliente, perfil }: { cliente: SupabaseClient; perfi
   const { lecturas, reintentar } = useLecturas(cliente, tabla, enArbol ? NIVELES_ARBOL[enArbol] : [tabla])
   const propia = lecturas[tabla]
   const tipos = useTiposServicio(cliente)
+  const conCheck = useModelosConCheck(cliente, tabla === 'modelos_equipos')
+  const [soloCheck, setSoloCheck] = useState<'' | 'con' | 'sin'>('')
   // Escribir no espera a que se repinte el árbol.
   const buscarArbol = useDeferredValue(buscar)
 
@@ -77,9 +92,9 @@ export function DatosLista({ cliente, perfil }: { cliente: SupabaseClient; perfi
   const encontradas = useMemo(() => {
     if (!Array.isArray(propia)) return []
     const q = buscar.trim().toLowerCase()
-    const l = porTipo ?? propia
+    const l = tabla === 'modelos_equipos' && conCheck && soloCheck ? propia.filter((f) => conCheck.has(Number(f.id)) === (soloCheck === 'con')) : porTipo ?? propia
     return q ? l.filter((f) => `${DEF[tabla].titulo(f)} ${DEF[tabla].detalle(f)}`.toLowerCase().includes(q)) : l
-  }, [propia, porTipo, buscar, tabla])
+  }, [propia, porTipo, buscar, tabla, conCheck, soloCheck])
   const fallidos = (Object.keys(lecturas) as Nivel[]).filter((n) => n !== tabla && lecturas[n] && !Array.isArray(lecturas[n]))
 
   return (
@@ -103,6 +118,15 @@ export function DatosLista({ cliente, perfil }: { cliente: SupabaseClient; perfi
                 <option value="SIN">Sin indicar</option>
                 <option value="PARTICULAR">Particular</option>
                 <option value="EMPRESA">Empresa</option>
+              </select>
+            </label>
+          )}
+          {tabla === 'modelos_equipos' && conCheck && (
+            <label className="campo da-tipo">Check del técnico
+              <select value={soloCheck} onChange={(e) => setSoloCheck(e.target.value as typeof soloCheck)}>
+                <option value="">Todos</option>
+                <option value="con">Con check</option>
+                <option value="sin">Sin check</option>
               </select>
             </label>
           )}
@@ -138,6 +162,7 @@ export function DatosLista({ cliente, perfil }: { cliente: SupabaseClient; perfi
                   <li key={String(f[DEF[tabla].clave])}>
                     <Link to={enlace(tabla, f)}>{DEF[tabla].titulo(f) || '(sin nombre)'}</Link>
                     {f.activo === false && <Insignia tono="neutra">De baja</Insignia>}
+                    {tabla === 'modelos_equipos' && conCheck && (conCheck.has(Number(f.id)) ? <Insignia tono="ok">Con check</Insignia> : <Insignia tono="aviso">Sin check</Insignia>)}
                     {tabla === 'centros' ? <DetalleCentro f={f} /> : <span className="suave pequeno">{DEF[tabla].detalle(f)}</span>}
                   </li>
                 ))}

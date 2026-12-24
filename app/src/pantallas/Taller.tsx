@@ -15,6 +15,7 @@ import { EnlaceTerminar } from '../componentes/EnlaceTerminar'
 import { hoyEnEspana } from '../lib/fechas'
 import { TEXTO_SITUACION } from '../lib/recogida'
 import { PiezasCambiadas } from '../componentes/PiezasCambiadas'
+import { useTerminarConCheck, type EquipoATerminar } from '../componentes/TerminarConCheck'
 import { DIAS_AVISO_TALLER, POR_HACER, cargarTaller, diasAbierto, nombreFila, resumenTaller, sinIdentificar, type FilaTaller, type TrabajoTaller } from '../lib/taller'
 import { TEXTO_SIN_PLAN } from '../lib/vencimientos'
 import { TituloSeccion } from '../componentes/ui/Seccion'
@@ -137,6 +138,8 @@ function PantallaTaller({ cliente, usuarioId, vistas }: { cliente: SupabaseClien
   anotacionesRef.current = anotaciones
   // Anotaciones del taller ya confirmadas cuando se leyó: esas ya están en los datos leídos.
   const [reflejadas, setReflejadas] = useState<ReadonlySet<string>>(new Set())
+  // 24/12: el check de cada equipo por terminar. Se lee al abrir y se guarda en el móvil para contestarlo sin conexión.
+  const conCheck = useTerminarConCheck(cliente, usuarioId, estado.tipo === 'ok' ? estado.trabajos.flatMap((t) => t.filas.filter((f) => POR_HACER.includes(f.situacion)).map((f) => f.id)) : [])
 
   const leer = useCallback((silencioso = false) => {
     let vivo = true
@@ -187,6 +190,7 @@ function PantallaTaller({ cliente, usuarioId, vistas }: { cliente: SupabaseClien
 
   return (
     <section className="taller">
+      {conCheck.dialogo}
       <div className="titulo-con-accion">
         <TituloSeccion etiqueta="Trabajo en el taller" titulo="Taller" />
         {vistas}
@@ -282,7 +286,7 @@ function PantallaTaller({ cliente, usuarioId, vistas }: { cliente: SupabaseClien
               const total = t.porHacer + t.terminados
               return (
                 <TrabajoPlegable key={t.trabajo_id} t={t} abre={abre} alAlternar={() => setManual((m) => ({ ...m, [t.trabajo_id]: !abre }))}
-                  clase={`trabajo-taller-pc${conUrgencia(t.trabajo_id)}`} cliente={cliente} usuarioId={usuarioId} enCurso={enCurso} rechazada={rechazada} diagnosticos={diagnosticos}
+                  clase={`trabajo-taller-pc${conUrgencia(t.trabajo_id)}`} cliente={cliente} usuarioId={usuarioId} enCurso={enCurso} rechazada={rechazada} diagnosticos={diagnosticos} conCheck={conCheck.terminar}
                   cabecera={<><span className="codigo-trabajo">{codigoTrabajo(t.trabajo_id)}</span>{tipo && <Insignia tono={t.tipo === 'MANTENIMIENTO' ? 'info' : 'neutra'}>{tipo}</Insignia>}{marca(t.trabajo_id)}</>}
                   linea={<>{[t.cliente, t.centro].filter(Boolean).join(' · ') || TEXTO_SIN_PLAN}{t.plan_id ? <> · <span className="mono">{t.plan_id}</span></>
                     : (t.cliente || t.centro) ? <> · <span className="suave">{TEXTO_SIN_PLAN}</span></> : null}</>}
@@ -323,7 +327,7 @@ function PantallaTaller({ cliente, usuarioId, vistas }: { cliente: SupabaseClien
               const tipo = t.tipo ? nombreTipo(t.tipo) : ''
               return (
                 <TrabajoPlegable key={t.trabajo_id} t={t} abre={abre} alAlternar={() => setManual((m) => ({ ...m, [t.trabajo_id]: !abre }))}
-                  clase={`trabajo-taller-movil${conUrgencia(t.trabajo_id)}`} cliente={cliente} usuarioId={usuarioId} enCurso={enCurso} rechazada={rechazada} diagnosticos={diagnosticos}
+                  clase={`trabajo-taller-movil${conUrgencia(t.trabajo_id)}`} cliente={cliente} usuarioId={usuarioId} enCurso={enCurso} rechazada={rechazada} diagnosticos={diagnosticos} conCheck={conCheck.terminar}
                   cabecera={<span className="taller-titulo"><span className="mono">{codigoTrabajo(t.trabajo_id)}</span>{tipo ? ` · ${tipo}` : ''}</span>}
                   /* #403: un trabajo puede no tener plan; entonces se dice, y no se deja un hueco ni una línea vacía. */
                   linea={<>{t.cliente || t.centro ? <span className="taller-lugar">{[t.cliente, t.centro].filter(Boolean).join(' · ')}</span> : null}
@@ -342,10 +346,10 @@ function PantallaTaller({ cliente, usuarioId, vistas }: { cliente: SupabaseClien
 
 /** Un trabajo del taller como acordeón: cabecera pulsable (chevron, aria-expanded), resumen y botones siempre a la vista,
  *  y los equipos solo desplegados. Lo usan el PC y el móvil. */
-function TrabajoPlegable({ t, abre, alAlternar, clase, cabecera, linea, lateral, extra, cliente, usuarioId, enCurso, rechazada, diagnosticos }: {
+function TrabajoPlegable({ t, abre, alAlternar, clase, cabecera, linea, lateral, extra, cliente, usuarioId, enCurso, rechazada, diagnosticos, conCheck }: {
   t: TrabajoTaller; abre: boolean; alAlternar: () => void; clase: string; cabecera: ReactNode; linea?: ReactNode; lateral?: ReactNode; extra: ReactNode
   cliente: SupabaseClient; usuarioId: string; enCurso: (id: number) => Anotacion | undefined; rechazada: (id: number) => Anotacion | undefined
-  diagnosticos?: Lectura
+  diagnosticos?: Lectura; conCheck: ConCheck
 }) {
   return (
     <article className={`bloque trabajo-taller ${clase}${abre ? ' abierto' : ''}`} aria-label={`Trabajo ${t.trabajo_id}`}>
@@ -369,7 +373,7 @@ function TrabajoPlegable({ t, abre, alAlternar, clase, cabecera, linea, lateral,
         <ul className="filas-taller" id={`equipos-trabajo-${t.trabajo_id}`}>
           {t.filas.map((f) => (
             <FilaTallerItem key={f.id} cliente={cliente} fila={f} trabajo={t} usuarioId={usuarioId}
-              enCurso={enCurso(f.id)} rechazada={rechazada(f.id)} diagnosticos={diagnosticos} />
+              enCurso={enCurso(f.id)} rechazada={rechazada(f.id)} diagnosticos={diagnosticos} conCheck={conCheck} />
           ))}
         </ul>
       )}
@@ -431,9 +435,11 @@ const fechaCorta = (iso: string) => new Date(iso.length === 10 ? `${iso}T12:00:0
 /** #349: ayuda fija (no es un estado de desconexión): estas dos cosas no van por la cola del móvil. */
 export const AYUDA_CONEXION = 'Guardar mediciones y anotar ajustes requiere conexión.'
 
-function FilaTallerItem({ cliente, fila: f, trabajo: t, usuarioId, enCurso, rechazada, diagnosticos }: {
+type ConCheck = (equipos: EquipoATerminar[]) => Promise<number>
+
+function FilaTallerItem({ cliente, fila: f, trabajo: t, usuarioId, enCurso, rechazada, diagnosticos, conCheck }: {
   cliente: SupabaseClient; fila: FilaTaller; trabajo: TrabajoTaller; usuarioId: string; enCurso?: Anotacion; rechazada?: Anotacion
-  diagnosticos?: Lectura
+  diagnosticos?: Lectura; conCheck: ConCheck
 }) {
   const { anotar, anotaciones } = useCola()
   const [modo, setModo] = useState<'terminar' | 'parcial' | 'rectificar' | null>(null)
@@ -468,7 +474,11 @@ function FilaTallerItem({ cliente, fila: f, trabajo: t, usuarioId, enCurso, rech
     if (!Number.isInteger(n) || n < 1 || n > f.cantidad) { setError(`Indica cuántos, de 1 a ${f.cantidad}.`); return }
     const args: Record<string, unknown> = { trabajo_equipo_id: f.id, fecha: hoyEnEspana() }
     if (esBloque && n < f.cantidad) args.cantidad = n
-    void hacer('trabajo_equipo_terminar', args, `Terminado${esBloque ? ` (${n} de ${f.cantidad})` : ''} · ${etiqueta}`)
+    setOcupado(true); setError(null)
+    conCheck([{ id: f.id, nombre, enviar: (check) => anotar('trabajo_equipo_terminar', { ...args, ...(check && { check }) },
+      `Terminado${esBloque ? ` (${n} de ${f.cantidad})` : ''} · ${etiqueta}`) }])
+      .then((hechos) => { if (hechos > 0) { setModo(null); setTexto('') } }, (e: Error) => setError(e.message))
+      .finally(() => setOcupado(false))
   }
   const parcial = (ev: FormEvent) => {
     ev.preventDefault()

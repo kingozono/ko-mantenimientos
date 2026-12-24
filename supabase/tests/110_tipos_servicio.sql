@@ -1,7 +1,7 @@
 -- Tipos de servicio en Datos (20261224120000). Solo datos ficticios 9001. Todo con las funciones reales de la app.
 begin;
 create extension if not exists pgtap with schema extensions;
-select plan(64);
+select plan(70);
 insert into auth.users(id) values ('00000000-0000-0000-0000-00000000ae01'), ('00000000-0000-0000-0000-00000000ae02'),
   ('00000000-0000-0000-0000-00000000ae03'), ('00000000-0000-0000-0000-00000000ae04');
 insert into public.usuarios(id,nombre,rol,activo) values
@@ -145,5 +145,25 @@ reset role;
 select is((select count(*)::int from public.eventos where tipo = 'tipo_servicio_guardar' and autor = '00000000-0000-0000-0000-00000000ae01'), 6, '63. Un evento por cada cambio, con su autor');
 select results_eq($$ select datos -> 'antes' ->> 'nombre', datos -> 'despues' ->> 'nombre' from public.eventos where clave_operacion = '00000000-0000-0000-0000-000000110021' $$,
   $$ values ('SAT Ruta Centro','En casa del cliente') $$, '64. con el antes y el después');
+
+-- La carga del Excel: gana la app. El 05 ya era TALLER al ponerle un tipo de TALLER, así que no hay evento de «Dónde se hace» que lo proteja.
+create function pg_temp.carga(p_donde text, p_notas text) returns jsonb language sql as $$
+  select migracion.fn_cargar_excel(jsonb_build_object(
+    'clientes', jsonb_build_array(jsonb_build_object('codigo_erp', '9001', 'nombre', 'Cliente ficticio')),
+    'centros', jsonb_build_array(jsonb_build_object('codigo_erp', '9001', 'numero', '01')),
+    'planes', jsonb_build_array(
+      jsonb_build_object('id', '9001-01-05', 'periodicidad_meses', 12, 'donde_se_hace', p_donde, 'notas', p_notas),
+      jsonb_build_object('id', '9001-01-06', 'periodicidad_meses', 12, 'donde_se_hace', p_donde, 'notas', p_notas)),
+    'servicios', '[]'::jsonb)) $$;
+set local role authenticated;
+select public.fn_dato_editar('00000000-0000-0000-0000-000000110030','planes','9001-01-05','{"modalidad_sat":"RUTA_TALLER"}','{"modalidad_sat":null}');
+reset role;
+select lives_ok($$ select pg_temp.carga('TALLER', 'Primera') $$, '65. La carga con lo mismo entra');
+create temp table c as select pg_temp.carga('CENTRO', 'Segunda') as j;
+select is(pg_temp.donde('9001-01-05'), 'RUTA_TALLER/TALLER', '66. Si el Excel trae otro «Dónde se hace», manda el tipo');
+select is(pg_temp.donde('9001-01-06'), '-/CENTRO', '67. y el resto de la carga entra: el plan sin tipo sí toma el del Excel');
+select is((select notas from public.planes where id = '9001-01-05'), 'Segunda', '68. lo demás de ese plan también entra');
+select is((select (j ->> 'respetados_app')::int from c), 1, '69. y se cuenta como respetado');
+select is(pg_temp.carga('CENTRO', 'Segunda') -> 'planes', '{"nuevos": 0, "actualizados": 0}'::jsonb, '70. Si no trae nada más, el plan no se toca');
 select * from finish();
 rollback;

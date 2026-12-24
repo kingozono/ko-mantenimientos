@@ -10,7 +10,9 @@ export const CODIGO_SOLO_LECTURA = 'KOMTO_SOLO_LECTURA'
 
 /** Funciones de la base de datos que solo leen (stable): se permiten en la vista prestada. */
 // fn_trabajo_piezas_opciones (#545): solo lee las piezas del modelo y lo anotado (función STABLE); la vista prestada puede verlas.
-export const RPC_LECTURA = new Set(['fn_equipos_para_recogida', 'fn_pedido_lineas_propuesta', 'fn_pedido_borrador_abrir', 'fn_trabajo_piezas_opciones', 'fn_modelo_coberturas'])
+export const RPC_LECTURA = new Set(['fn_equipos_para_recogida', 'fn_pedido_lineas_propuesta', 'fn_pedido_borrador_abrir', 'fn_trabajo_piezas_opciones', 'fn_modelo_coberturas',
+  'fn_tarifa_lista', 'fn_plan_precios', 'fn_pedido_propuesta',
+  'fn_trabajo_checks_opciones'])
 const ESCRITURA_TABLA = new Set(['insert', 'update', 'upsert', 'delete'])
 const ESCRITURA_DEPOSITO = new Set(['upload', 'update', 'remove', 'move', 'copy', 'uploadToSignedUrl', 'createSignedUploadUrl'])
 

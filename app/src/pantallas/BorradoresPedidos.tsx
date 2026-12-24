@@ -14,6 +14,7 @@ import { hoyEnEspana } from '../lib/fechas'
 import { rpcComoUsuario } from '../lib/cola/envio'
 import { ClaveGuardado, GuardadoPendiente, esRechazoDefinitivo, textoError } from '../lib/escritura'
 import { DESCRIPCION_POR_DEFECTO, aCentesimas, aCentimos, textoCantidad, textoPrecio } from '../lib/pedidos'
+import { PreciosDelPlan } from '../componentes/PreciosPlan'
 import { TotalPedido } from './Pedidos'
 
 type Centro = { nombre: string | null; poblacion: string | null; clientes: { nombre: string } | null }
@@ -247,6 +248,7 @@ function BorradorTrabajo({ cliente, perfil, id }: { cliente: SupabaseClient; per
       {borrador && (
         <form aria-label="Borrador de pedido" onSubmit={(ev) => void guardar(ev)}>
           <fieldset className="sin-marco" disabled={ocupado || borrador.bloqueado || pendienteGenerar}>
+            {!tecnico && borrador.plan_id && !borrador.bloqueado && <PreciosDelPlan cliente={cliente} trabajoId={id} />}
             <table className="lineas-pedido">
               <thead><tr>
                 <th>Referencia</th><th>Descripción</th><th className="num">Cantidad</th>

@@ -23,7 +23,7 @@ Migración: `supabase/migrations/20261130100000_esquema_v3.sql`. 20 tablas (las 
 `tipos_servicio` (24/12/2026) guarda los tipos que se eligen en un plan (`planes.modalidad_sat`, su código). Cada empresa pone los suyos en Datos → Tipos de servicio.
 
 - La lógica va por sus parámetros, nunca por el nombre ni por el código: `donde_se_hace` (`CENTRO` | `TALLER` | `REMOTO`) y `movimiento` (`NO_SE_MUEVE` | `TECNICO` | `CLIENTE` | `AGENCIA`).
-- Al poner el tipo, `planes.donde_se_hace` sale de él si es `CENTRO` o `TALLER` (disparador `planes_tipo_servicio`); sin tipo o a distancia se pone a mano. Los trabajos ya abiertos no cambian.
+- Al poner el tipo, `planes.donde_se_hace` sale de él si es `CENTRO` o `TALLER` (disparador `planes_tipo_servicio`); sin tipo o a distancia se pone a mano. Los trabajos ya abiertos no cambian. En la carga del Excel gana la app: si trae otro «Dónde se hace», manda el del tipo.
 - Los parámetros de un tipo que usa algún plan no se cambian: se crea otro y se desactiva ese.
 
 ## Por qué `trabajo_equipos` es así
@@ -70,3 +70,22 @@ Las pruebas de este encargo comprueban la estructura (tablas, RLS, restricciones
 - Un modelo sin revisar no calcula cobertura. Si cambia lo que se cubre en él (la regla, una familia, una pieza o una excepción), deja de estar revisado.
 - `trabajo_piezas.causa`: `DESGASTE`, `CAIDA`, `TRANSPORTE` o `MAL_USO`. Lo roto en el transporte queda siempre por revisar, con quién lo llevaba. Ninguna cobertura incluye el mal uso (`cubre_mal_uso`), pero solo cuenta si se marca: sin causa o en la duda es `DESGASTE` y se cubre.
 - `v_viajes_trabajo` cuenta los viajes hechos frente a `trabajos.viajes_incluidos`, congelados al abrir. Una recogida es una ida; una entrega, una vuelta; un mantenimiento en el centro, las dos. Una visita fallida no cuenta. Nada se cobra solo.
+
+## Tarifa SAT y precios pactados (24/12/2026)
+
+- `tarifa_precios`: precio neto por modelo de equipo o grupo de modelos (`tarifa_grupos`, `modelos_equipos.tarifa_grupo_id`), tipo de servicio y cobertura (vacía = sin cobertura), desde una fecha. Vale el de fecha más reciente que haya llegado; vacío es «sin precio». Los precios sin modelo van por `tarifa_conceptos`.
+- `tarifa_grupos` no es `grupos_articulos`: el primero agrupa modelos de equipo que comparten precio; el segundo, artículos.
+- `plan_precios`: precio pactado por plan y modelo, con fecha y autor. Manda sobre la tarifa.
+- `fn_plan_precios` dice qué toca a cada modelo de un plan. En un trabajo ya abierto valen su cobertura congelada y la tarifa del día en que se abrió.
+- `fn_pedido_propuesta` propone el pedido: pactado → tarifa → último precio cobrado. Solo cambia la línea del servicio cuando no hay duda de cuál es. Los pedidos guardan su propio precio: una tarifa nueva no los toca.
+- El técnico no lee precios: ni estas tablas y funciones, ni `articulos`, ni el precio de los borradores de pedido.
+
+## Check del técnico (24/12/2026)
+
+- `modelo_checks` son las versiones del check de cada modelo (vigente, la que no tiene baja) y `modelo_check_lineas`, sus líneas. Una versión no se cambia: guardar otra lista crea la siguiente. `clase` sale del artículo: `TAREA` si es un servicio, `PIEZA` si no. `obligatorio` es que hay que contestar.
+- Solo administración lo cambia (`fn_modelo_check_guardar`, `fn_modelo_check_copiar`), y solo con artículos de `modelo_piezas`.
+- `trabajo_checks` es un registro por equipo terminado: el check hecho (`check_id`, su versión) o `sin_check`, por qué no lo hay. `trabajo_check_respuestas`, lo contestado. Los escribe solo `fn_trabajo_equipo_terminar`, en la misma transacción que el equipo terminado.
+- Las piezas cambiadas van a `trabajo_piezas` con `fn_trabajo_pieza_marcar`: el cargo sale de la regla de coberturas y de ningún otro sitio. Si la oficina ya revisó un cargo, no se cambia y la respuesta lleva `aviso`.
+- Vale la versión que vio el técnico, aunque al llegar ya no sea la vigente (`version_anterior`). Rectificar el equipo da de baja su check y lo conserva.
+- Tipos de trabajo con check: `fn_trabajo_lleva_check` (MANTENIMIENTO y MTP). En los demás no se anota nada.
+- `v_trabajo_checks` es lo que ve la oficina, con los terminados sin check. Sin precios.

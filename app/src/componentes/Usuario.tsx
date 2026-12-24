@@ -8,6 +8,7 @@ import { useNavigate } from 'react-router-dom'
 import { useMovilAdmin, usePantallaEstrecha } from '../lib/movilAdmin'
 import { borrarCopiaEntrega } from '../lib/entrega'
 import { borrarCopiaPiezas } from '../lib/copiaPiezas'
+import { borrarCopiaChecks } from '../lib/checks'
 import { borrarCopiaRecogida } from '../lib/recogida'
 
 export const ETIQUETA_ROL: Record<Rol, string> = { administracion: 'Administrador', oficina: 'Oficina', tecnico: 'Técnico' }
@@ -88,6 +89,7 @@ export function CerrarSesion({ fila = false }: { fila?: boolean }) {
       borrarCopia()
       borrarCopiaEntrega()
       borrarCopiaPiezas()
+      borrarCopiaChecks()
       borrarCopiaRecogida()
     }
   }

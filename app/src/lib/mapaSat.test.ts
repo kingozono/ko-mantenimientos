@@ -1,6 +1,6 @@
 // Cifras del Mapa de Planes SAT con los datos ficticios 9001 (cuentas hechas a mano en el fichero de datos).
 import { describe, expect, it } from 'vitest'
-import {
+import { textoOtros,
   ESCALA, SIN_DATOS, anualizar, calcularCartera, colorDe, cumplimiento, equiposPorPlan, haceUnAnio, porcentajeCumplido, porcentajeServicios,
   serviciosEsperados, serviciosHechosPorPlan, textoMetrica, tramos,
   ultimoImportePorPlan, valorMetrica,
@@ -70,17 +70,26 @@ describe('Mapa de Planes SAT · cálculos', () => {
     expect(c.anio).toBe(2026)
     expect(c.total).toEqual({
       clientes: 3, centros: 6, planes: 6, equipos: 11, facturacion: 32000, sinImporte: 3, zonas: 4,
-      cumplidos: 2, pendientesAnio: 3, serviciosHechos: 3, serviciosEsperados: 6, vencidos: 3, proximos: 2, p1: 2,
+      cumplidos: 2, pendientesAnio: 3, serviciosHechos: 3, serviciosEsperados: 6, vencidos: 2, proximos: 2, p1: 2,
+      // El plan A RECUPERAR no suma en «vencidos»: va aparte.
+      otros: { vencidos: { 'A RECUPERAR': 1 }, proximos: {}, p1: {} },
     })
     expect(porcentajeServicios(c.total)).toBe(50)
     expect(porcentajeCumplido(c.total)).toBe(40)
     expect(c.centrosSinProvincia).toBe(1)
   })
 
+  it('texto de los planes de otra situación: cuántos y cuáles; sin ninguno, nada', () => {
+    expect(textoOtros({ 'A RECUPERAR': 81, DUDOSO: 25 })).toBe('y 106 más a recuperar o dudosos')
+    expect(textoOtros({ DUDOSO: 1 })).toBe('y 1 más dudoso')
+    expect(textoOtros({ 'A RECUPERAR': 2 })).toBe('y 2 más a recuperar')
+    expect(textoOtros({})).toBeNull()
+  })
+
   it('por provincia (del código postal) y por comunidad', () => {
     const c = calcularCartera(datosMapaFicticios())
     expect([...c.porProvincia.keys()]).toEqual(['01', '20', '28', '48'])
-    expect(c.porProvincia.get('48')!.resumen).toMatchObject({ clientes: 1, centros: 2, planes: 2, equipos: 7, facturacion: 20000, vencidos: 2, cumplidos: 1, pendientesAnio: 1, zonas: 2 })
+    expect(c.porProvincia.get('48')!.resumen).toMatchObject({ clientes: 1, centros: 2, planes: 2, equipos: 7, facturacion: 20000, vencidos: 1, otros: { vencidos: { 'A RECUPERAR': 1 } }, cumplidos: 1, pendientesAnio: 1, zonas: 2 })
     expect(c.porProvincia.get('48')!.zonas).toEqual([
       { codigo: '48.01', nombre: 'Sector ficticio uno', centros: [{ id: 1, nombre: 'Centro ficticio 01', cliente: 'Cliente ficticio A' }] },
       { codigo: '48.02', nombre: 'Sector ficticio dos', centros: [{ id: 2, nombre: 'Centro ficticio 02', cliente: 'Cliente ficticio A' }] },

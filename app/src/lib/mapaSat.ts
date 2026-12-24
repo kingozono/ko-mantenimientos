@@ -128,10 +128,25 @@ export type Resumen = {
    *  en cada plan) frente a los que tocaban en el año según la periodicidad de cada plan (semestral 2, trimestral 4…). */
   serviciosHechos: number
   serviciosEsperados: number
-  /** Como en Planes SAT (todos los planes de la vista, no solo los ACTIVO). */
+  /** Solo planes ACTIVO, como el resto de las cifras (administración, 24/12/2026). */
   vencidos: number
   proximos: number
   p1: number
+  /** Los de otra situación (A RECUPERAR, DUDOSO…), que Planes SAT también enseña: cuántos hay de cada una. */
+  otros: { vencidos: OtrasSituaciones; proximos: OtrasSituaciones; p1: OtrasSituaciones }
+}
+export type OtrasSituaciones = Record<string, number>
+
+/** «y 106 más a recuperar o dudosos», o null si no hay ninguno de otra situación. */
+export function textoOtros(o: OtrasSituaciones): string | null {
+  const con = Object.entries(o).filter(([, n]) => n > 0).sort(([x, a], [y, b]) => b - a || x.localeCompare(y, 'es'))
+  if (con.length === 0) return null
+  const total = con.reduce((t, [, n]) => t + n, 0)
+  const nombre = (x: string) => x === 'DUDOSO' ? (total === 1 ? 'dudoso' : 'dudosos') : x === 'CANAL' || x === 'BAJA' ? `de ${x.toLowerCase()}`
+    : x === 'TRASPASADO' ? (total === 1 ? 'traspasado' : 'traspasados') : x.toLowerCase()
+  const nombres = con.map(([x]) => nombre(x))
+  const lista = nombres.length === 1 ? nombres[0] : `${nombres.slice(0, -1).join(', ')} o ${nombres[nombres.length - 1]}`
+  return `y ${total} más ${lista}`
 }
 
 /** % cumplido por servicios (0–100, entero) o null si no tocaba ningún servicio. */
@@ -175,7 +190,7 @@ export function cumplimiento(p: PlanVista, hoy: string): 'cumplido' | 'pendiente
 }
 
 const vacio = (): Resumen => ({ clientes: 0, centros: 0, planes: 0, equipos: 0, facturacion: 0, sinImporte: 0, zonas: 0, cumplidos: 0,
-  pendientesAnio: 0, serviciosHechos: 0, serviciosEsperados: 0, vencidos: 0, proximos: 0, p1: 0 })
+  pendientesAnio: 0, serviciosHechos: 0, serviciosEsperados: 0, vencidos: 0, proximos: 0, p1: 0, otros: { vencidos: {}, proximos: {}, p1: {} } })
 
 /**
  * Servicios que tocaban en el año a un plan, según su periodicidad aplicada (la de v_vencimientos):
@@ -243,14 +258,16 @@ export function calcularCartera(d: DatosMapa): Cartera {
     const destinos = [total]
     if (prov) { if (!porProvincia.has(prov)) porProvincia.set(prov, nuevoAcumulador()); destinos.push(porProvincia.get(prov)!) }
     if (com) { if (!porComunidad.has(com)) porComunidad.set(com, nuevoAcumulador()); destinos.push(porComunidad.get(com)!) }
-    // Vencidos, próximos y P1: los mismos que cuenta Planes SAT (toda la vista).
+    // Vencidos, próximos y P1: los ACTIVO en la cifra y el resto aparte; sumados, los mismos que enseña Planes SAT.
     const vencido = p.estado === 'VENCIDO'
     const proximo = !vencido && p.dias != null && p.dias >= 0 && p.dias <= DIAS_PROXIMOS
     const p1 = p.prioridad === 'P1'
     for (const a of destinos) {
-      if (vencido) a.r.vencidos++
-      if (proximo) a.r.proximos++
-      if (p1) a.r.p1++
+      for (const [clave, si] of [['vencidos', vencido], ['proximos', proximo], ['p1', p1]] as const) {
+        if (!si) continue
+        if (esPlanActivo(p)) a.r[clave]++
+        else a.r.otros[clave][p.situacion] = (a.r.otros[clave][p.situacion] ?? 0) + 1
+      }
     }
     if (!esPlanActivo(p)) continue
     if (!prov) sinProvincia.add(p.centro_id)

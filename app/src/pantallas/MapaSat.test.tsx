@@ -60,11 +60,11 @@ describe('Mapa de Planes SAT', () => {
     expect(cifra('cumplido-servicios')).toHaveTextContent('50 %')
     expect(screen.getByText('3 de 6 servicios que tocaban en 2026')).toBeInTheDocument()
     expect(screen.getByRole('progressbar', { name: 'Cumplido 2026 por servicios' })).toHaveAttribute('aria-valuenow', '50')
-    expect(cifra('vencidos')).toHaveTextContent('3 vencidos')
+    expect(cifra('vencidos')).toHaveTextContent('2 vencidos y 1 más a recuperar')
     expect(cifra('vencidos')).toHaveAttribute('href', '/vencimientos?estado=VENCIDO')
-    expect(cifra('proximos')).toHaveTextContent('2 vencen en los próximos 30 días')
+    expect(cifra('proximos')).toHaveTextContent(/^2 vencen en los próximos 30 días$/)
     expect(cifra('proximos')).toHaveAttribute('href', '/vencimientos?dias=30')
-    expect(cifra('p1')).toHaveTextContent('2 P1 pendientes')
+    expect(cifra('p1')).toHaveTextContent(/^2 P1 pendientes$/)
     expect(cifra('p1')).toHaveAttribute('href', '/vencimientos?prioridad=P1')
   })
 
@@ -98,7 +98,7 @@ describe('Mapa de Planes SAT', () => {
     expect(filas).toEqual([
       'Provincia | Centros | Clientes | Planes | Equipos | Facturación estimada | Vencidos | Cumplido % (planes) | Cumplido % (servicios)',
       'Araba/Álava | 1 | 1 | 1 | 0 | 0 € | 0 | 100 % | 100 %',
-      'Bizkaia | 2 | 1 | 2 | 7 | 200 € | 2 | 50 % | 50 %',
+      'Bizkaia | 2 | 1 | 2 | 7 | 200 € | 1 | 50 % | 50 %',
       'Gipuzkoa | 1 | 1 | 1 | 3 | 120 € | 1 | 0 % | 50 %',
       'Madrid | 1 | 1 | 1 | 0 | 0 € | 0 | — | —',
     ])

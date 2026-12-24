@@ -34,6 +34,7 @@
   color: var(--color-texto); text-decoration: none;
 }
 .mapa-sat-alertas a:hover, .mapa-sat-alertas a:focus-visible { border-color: var(--color-accion); }
+.mapa-sat-otros { display: block; margin-top: 2px; color: var(--color-suave); font-size: 0.8125rem; font-weight: 400; }
 .mapa-sat-alertas strong { font-size: 1.25rem; color: var(--color-tinta); margin-right: var(--esp-1); }
 
 /* Mapa */

@@ -11,7 +11,7 @@ import { TituloSeccion } from '../componentes/ui/Seccion'
 import { hoyEnEspana } from '../lib/fechas'
 import {
   DIAS_PROXIMOS, ESCALA, METRICAS, SIN_DATOS, calcularCartera, colorDe, entero, esMetrica, esPorcentaje, euros, leerDatosMapa, porcentajeCumplido, porcentajeServicios,
-  textoMetrica, tramos, valorMetrica, type Ambito, type Cartera, type Metrica, type Resumen,
+  textoMetrica, tramos, valorMetrica, type Ambito, type Cartera, type Metrica, type Resumen, textoOtros, type OtrasSituaciones,
 } from '../lib/mapaSat'
 import { COMUNIDADES, PROVINCIAS, nombreComunidad, nombreProvincia, provinciasDeComunidad } from '../lib/provinciasEspana'
 import type { ModoMapa } from '../componentes/MapaEspana'
@@ -135,6 +135,12 @@ function Barra({ pct, etiqueta, vacio }: { pct: number | null; etiqueta: string;
   )
 }
 
+/** Debajo de la cifra de los planes activos, en pequeño: los de otra situación, que Planes SAT también enseña al entrar. */
+function Otros({ de }: { de: OtrasSituaciones }) {
+  const texto = textoOtros(de)
+  return texto ? <small className="mapa-sat-otros"> {texto}</small> : null
+}
+
 function Cumplido({ r, anio }: { r: Resumen; anio: number }) {
   const pct = porcentajeCumplido(r)
   const total = r.cumplidos + r.pendientesAnio
@@ -164,9 +170,9 @@ function Cumplido({ r, anio }: { r: Resumen; anio: number }) {
           </p>
         </div>
         <ul className="mapa-sat-alertas">
-          <li><Link to="/vencimientos?estado=VENCIDO" data-cifra="vencidos"><strong>{entero(r.vencidos)}</strong> vencidos</Link></li>
-          <li><Link to={`/vencimientos?dias=${DIAS_PROXIMOS}`} data-cifra="proximos"><strong>{entero(r.proximos)}</strong> vencen en los próximos {DIAS_PROXIMOS} días</Link></li>
-          <li><Link to="/vencimientos?prioridad=P1" data-cifra="p1"><strong>{entero(r.p1)}</strong> P1 pendientes</Link></li>
+          <li><Link to="/vencimientos?estado=VENCIDO" data-cifra="vencidos"><strong>{entero(r.vencidos)}</strong> vencidos<Otros de={r.otros.vencidos} /></Link></li>
+          <li><Link to={`/vencimientos?dias=${DIAS_PROXIMOS}`} data-cifra="proximos"><strong>{entero(r.proximos)}</strong> vencen en los próximos {DIAS_PROXIMOS} días<Otros de={r.otros.proximos} /></Link></li>
+          <li><Link to="/vencimientos?prioridad=P1" data-cifra="p1"><strong>{entero(r.p1)}</strong> P1 pendientes<Otros de={r.otros.p1} /></Link></li>
         </ul>
       </div>
     </section>
@@ -282,7 +288,7 @@ function ResumenAmbito({ ambito, nombre, provincias }: { ambito: Ambito; nombre:
         <div><dt>Equipos</dt><dd>{entero(r.equipos)}</dd></div>
         <div><dt>Facturación estimada</dt><dd>{euros(r.facturacion)}</dd></div>
         <div><dt>Sin importe</dt><dd>{entero(r.sinImporte)}</dd></div>
-        <div><dt>Vencidos</dt><dd>{entero(r.vencidos)}</dd></div>
+        <div><dt>Vencidos</dt><dd>{entero(r.vencidos)}<Otros de={r.otros.vencidos} /></dd></div>
         <div><dt>Cumplido (planes)</dt><dd>{pct == null ? '—' : `${pct} %`}</dd></div>
         <div><dt>Cumplido (servicios)</dt><dd>{pctServ == null ? '—' : `${pctServ} % · ${entero(r.serviciosHechos)} de ${entero(r.serviciosEsperados)}`}</dd></div>
       </dl>

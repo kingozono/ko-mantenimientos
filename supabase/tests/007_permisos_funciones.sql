@@ -58,6 +58,8 @@ insert into internas values ('fn_paradas_resolver'), ('fn_parada_resuelta_fija')
   ('fn_trabajo_equipos_resolver_paradas'), ('fn_paradas_resolver_al_enlazar');
 -- Borrador de fechas de los planes (23/12): quién puede (la usan todas sus funciones) y el bloqueo de un borrador abierto.
 insert into internas values ('fn_planes_borrador_quien'), ('fn_planes_borrador_abierto');
+-- Tipos de servicio (24/12): disparador que pone «Dónde se hace» según el tipo, y el nombre normalizado.
+insert into internas values ('fn_plan_tipo_servicio'), ('fn_tipo_servicio_normalizar');
 
 select is(
   (select count(*)::int

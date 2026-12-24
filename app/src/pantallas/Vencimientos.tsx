@@ -19,7 +19,7 @@ import { usePc } from '../lib/pantalla'
 import { leerEnMarchaConAviso, textoEnMarcha, type EnMarcha } from '../lib/enMarcha'
 import { BotonPrepararPedidos } from './Pedidos'
 import { SelectorMultiple } from '../componentes/ui/SelectorMultiple'
-import { MODALIDADES_SAT, SIN_DEFINIR, TEXTO_MODALIDAD_SAT } from '../lib/modalidadSat'
+import { SIN_DEFINIR, tiposElegibles, useTiposServicio } from '../lib/tiposServicio'
 import { CasillaTodo, conMayus, sinSeleccionarTexto, useSeleccionConRango } from '../componentes/ui/Casillas'
 
 /** «hace 43 días», «hoy» o «en 8 días»: los días oficiales de la base, dichos con palabras. */
@@ -125,6 +125,9 @@ export function Vencimientos({ cliente, perfil }: { cliente: SupabaseClient; per
   const filas = carga.tipo === 'lista' ? carga.filas : []
   // #326: el filtro «Tipo de SAT» solo si la base ya guarda la modalidad del plan (#325).
   const hayModalidad = filas.some((x) => x.modalidad_sat !== undefined)
+  const tipos = useTiposServicio(cliente)
+  // Los activos y los que, aun desactivados, tiene algún plan o ya están elegidos en la dirección.
+  const tiposSat = useMemo(() => tiposElegibles(tipos, filtros.sat, ...new Set(filas.map((x) => x.modalidad_sat))), [tipos, filas, filtros.sat])
   const op = useMemo(() => opciones(filas), [filas])
   const visibles = useMemo(
     () => ordenar(filtrar(filas, filtros), orden).filter((x) => !ocultarEnMarcha || !enMarcha.has(x.plan_id)),
@@ -262,7 +265,7 @@ export function Vencimientos({ cliente, perfil }: { cliente: SupabaseClient; per
           <label className="tipo-sat">Tipo de SAT
             <select value={filtros.sat} onChange={(e) => poner('sat', e.target.value)}>
               <option value="">Todos</option>
-              {MODALIDADES_SAT.map((m) => <option key={m} value={m}>{TEXTO_MODALIDAD_SAT[m]}</option>)}
+              {tiposSat.map((t) => <option key={t.codigo} value={t.codigo}>{t.nombre}</option>)}
               <option value={SAT_SIN_DEFINIR}>{SIN_DEFINIR}</option>
             </select>
           </label>

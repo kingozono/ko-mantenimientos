@@ -6,7 +6,7 @@ import { Link } from 'react-router-dom'
 import type { SupabaseClient } from '@supabase/supabase-js'
 import { Insignia } from './ui/Piezas'
 import type { Fila } from '../lib/datosMaestros'
-import { textoModalidadSat } from '../lib/modalidadSat'
+import { textoTipoServicio, useTiposServicio } from '../lib/tiposServicio'
 import { claseEstado, fechaCorta } from '../lib/vencimientos'
 import { codigoTrabajo } from '../lib/trabajoCodigo'
 import { leerDetallePlanes, textoDias, textoEquiposPlan, type DetallePlanes } from '../lib/planesCentro'
@@ -15,6 +15,7 @@ const DONDE: Record<string, string> = { TALLER: 'En taller', CENTRO: 'En el cent
 
 export function PlanesCentro({ cliente, filas, alta }: { cliente: SupabaseClient; filas: Fila[]; alta: string | null }) {
   const [detalle, setDetalle] = useState<DetallePlanes | null>(null)
+  const tipos = useTiposServicio(cliente)
   const ids = filas.map((f) => String(f.id))
   const claveIds = ids.join('|')
   useEffect(() => {
@@ -31,7 +32,7 @@ export function PlanesCentro({ cliente, filas, alta }: { cliente: SupabaseClient
       <h2>Planes</h2>
       {filas.length === 0 ? <p className="suave">Ninguno.</p> : (
         <ul className="lista-datos planes-centro" aria-label="Planes del centro">
-          {filas.map((f) => <PlanCentro key={String(f.id)} fila={f} detalle={detalle} />)}
+          {filas.map((f) => <PlanCentro key={String(f.id)} fila={f} detalle={detalle} tipoSat={textoTipoServicio(tipos, f.modalidad_sat)} />)}
         </ul>
       )}
       {alta && <Link className="boton secundario" to={alta}>Nuevo plan</Link>}
@@ -43,7 +44,7 @@ function Dato({ titulo, children }: { titulo: string; children: ReactNode }) {
   return <span className="plan-dato"><span className="suave">{titulo}</span> {children}</span>
 }
 
-function PlanCentro({ fila: f, detalle }: { fila: Fila; detalle: DetallePlanes | null }) {
+function PlanCentro({ fila: f, detalle, tipoSat }: { fila: Fila; detalle: DetallePlanes | null; tipoSat: string }) {
   const id = String(f.id)
   const v = detalle?.venc?.get(id)
   const trabajos = detalle?.trabajos?.get(id) ?? []
@@ -57,7 +58,7 @@ function PlanCentro({ fila: f, detalle }: { fila: Fila; detalle: DetallePlanes |
       <div className="plan-centro">
         <div className="plan-centro-cabeza">
           <Link className="plan-centro-num" to={`/datos/planes/${encodeURIComponent(id)}`}>{id}</Link>
-          <Insignia tono={f.modalidad_sat ? 'info' : 'neutra'}>{textoModalidadSat(f.modalidad_sat)}</Insignia>
+          <Insignia tono={f.modalidad_sat ? 'info' : 'neutra'}>{tipoSat}</Insignia>
           {f.activo === false && <Insignia tono="neutra">De baja</Insignia>}
           {situacion && situacion !== 'ACTIVO' && <Insignia tono="aviso">{situacion}</Insignia>}
         </div>

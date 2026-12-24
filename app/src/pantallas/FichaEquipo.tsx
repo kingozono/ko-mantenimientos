@@ -25,7 +25,7 @@ import { usePc } from '../lib/pantalla'
 import { fechaCorta } from '../lib/vencimientos'
 import { nombreTipo, useCatalogoTipos } from '../lib/tiposTrabajo'
 import { codigoTrabajo } from '../lib/trabajoCodigo'
-import { SIN_DEFINIR, textoModalidadSat } from '../lib/modalidadSat'
+import { SIN_DEFINIR, textoTipoServicio, useTiposServicio, type TipoServicio } from '../lib/tiposServicio'
 import { desdeCuando, textoDonde } from '../lib/paneles'
 import { esOficina, type Perfil } from '../lib/sesion'
 import { DatosEquipo } from '../componentes/DatosEquipo'
@@ -108,10 +108,10 @@ function TarjetaTrabajo({ t, tipo, enlace, pasos }: { t: TrabajoHistorial; tipo:
 }
 
 /** Tipo de SAT del plan (mismo texto que Trabajos): en negrita; «Sin definir» sin negrita; nada si no se ha podido leer. */
-function TipoSat({ modalidad }: { modalidad: string | null | undefined }) {
+function TipoSat({ modalidad, tipos }: { modalidad: string | null | undefined; tipos: TipoServicio[] }) {
   if (modalidad === undefined) return null
-  const texto = textoModalidadSat(modalidad)
-  return texto === SIN_DEFINIR ? <span className="ficha-equipo-sat suave">{texto}</span> : <strong className="ficha-equipo-sat">{texto}</strong>
+  const texto = textoTipoServicio(tipos, modalidad)
+  return !modalidad ? <span className="ficha-equipo-sat suave">{SIN_DEFINIR}</span> : <strong className="ficha-equipo-sat">{texto}</strong>
 }
 
 const TONO_PLAN: Record<string, 'ok' | 'aviso' | 'error' | 'neutra'> = { 'AL DÍA': 'ok', 'PRÓXIMO': 'aviso', VENCIDO: 'error' }
@@ -119,12 +119,12 @@ function EstadoPlan({ estado }: { estado: string }) { return <Insignia tono={TON
 const textoDias = (d: number) => (d < 0 ? `vencido hace ${-d} ${d === -1 ? 'día' : 'días'}` : d === 0 ? 'vence hoy' : `quedan ${d} ${d === 1 ? 'día' : 'días'}`)
 
 /** Tarjeta de un plan en el que ha estado el equipo, con los mantenimientos del plan en ese periodo. */
-function TarjetaPlan({ p, enlace }: { p: PlanHistorial; enlace: boolean }) {
+function TarjetaPlan({ p, enlace, tipos }: { p: PlanHistorial; enlace: boolean; tipos: TipoServicio[] }) {
   return (
     <li className="ficha-equipo-plan" aria-label={`Plan ${p.plan_id}`}>
       <div className="ficha-equipo-trabajo-cabeza">
         <strong>{enlace ? <Link className="mono" to={`/planes/${p.plan_id}`}>{p.plan_id}</Link> : <span className="mono">{p.plan_id}</span>}</strong>
-        <TipoSat modalidad={p.modalidad_sat} />
+        <TipoSat modalidad={p.modalidad_sat} tipos={tipos} />
         {p.hasta == null ? <Insignia tono="info">Actual</Insignia> : <Insignia>Anterior</Insignia>}
       </div>
       <div className="suave pequeno">{[p.cliente, p.centro].filter(Boolean).join(' · ') || 'Cliente y centro no indicados'}</div>
@@ -187,6 +187,7 @@ export function FichaEquipo({ cliente, perfil }: { cliente: SupabaseClient; perf
   const { equipoId } = useParams()
   const id = Number(equipoId)
   const catalogo = useCatalogoTipos(cliente)
+  const tiposServicio = useTiposServicio(cliente)
   const [ficha, setFicha] = useState<Ficha | null | { error: string } | 'cargando'>('cargando')
   const [intento, setIntento] = useState(0)
   const admin = perfil.rol === 'administracion'
@@ -284,7 +285,7 @@ export function FichaEquipo({ cliente, perfil }: { cliente: SupabaseClient; perf
           <>
             <p className="ficha-equipo-plan-titulo">
               <strong className="ficha-equipo-cliente">{oficina ? <Link className="mono" to={`/planes/${plan}`}>{plan}</Link> : <span className="mono">{plan}</span>}</strong>
-              {modalidadPlan !== undefined && <> · <TipoSat modalidad={modalidadPlan} /></>}
+              {modalidadPlan !== undefined && <> · <TipoSat modalidad={modalidadPlan} tipos={tiposServicio} /></>}
             </p>
             <p className="suave">{s?.vencimiento ? <>Vence el {fechaCorta(s.vencimiento)}{s.estado_plan ? <> · <EstadoPlan estado={s.estado_plan} /></> : null}</> : 'Sin fecha de vencimiento'}</p>
             {s?.dias_vencimiento != null && <p className="suave">{textoDias(s.dias_vencimiento)}</p>}
@@ -393,7 +394,7 @@ export function FichaEquipo({ cliente, perfil }: { cliente: SupabaseClient; perf
               <h2>Historial de planes</h2>
               {historialPlanes.length === 0 ? <p className="suave">No ha estado en ningún plan.</p> : (
                 <ul aria-label="Planes del equipo">
-                  {historialPlanes.map((p) => <TarjetaPlan key={p.fila_id} p={p} enlace={oficina} />)}
+                  {historialPlanes.map((p) => <TarjetaPlan key={p.fila_id} p={p} enlace={oficina} tipos={tiposServicio} />)}
                 </ul>
               )}
               <p className="suave pequeno">Los mantenimientos se anotan por plan: salen los del plan mientras el equipo estaba en él (también los importados del Excel).</p>

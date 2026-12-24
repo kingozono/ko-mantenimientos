@@ -18,6 +18,14 @@ Migración: `supabase/migrations/20261130100000_esquema_v3.sql`. 20 tablas (las 
 - Cada registro que crea o cambia alguien (`trabajo_equipos.actualizado_por`, `servicios.creado_por`, `trabajo_alcance.autor`, `rectificaciones.autor`, `eventos.autor`) apunta a `usuarios`. Así se puede aplicar la regla de rectificación: el técnico rectifica **sus** registros mientras el trabajo está abierto; la oficina, siempre.
 - Dar de baja a alguien es `activo = false`: su historial se conserva.
 
+## Tipos de servicio
+
+`tipos_servicio` (24/12/2026) guarda los tipos que se eligen en un plan (`planes.modalidad_sat`, su código). Cada empresa pone los suyos en Datos → Tipos de servicio.
+
+- La lógica va por sus parámetros, nunca por el nombre ni por el código: `donde_se_hace` (`CENTRO` | `TALLER` | `REMOTO`) y `movimiento` (`NO_SE_MUEVE` | `TECNICO` | `CLIENTE` | `AGENCIA`).
+- Al poner el tipo, `planes.donde_se_hace` sale de él si es `CENTRO` o `TALLER` (disparador `planes_tipo_servicio`); sin tipo o a distancia se pone a mano. Los trabajos ya abiertos no cambian.
+- Los parámetros de un tipo que usa algún plan no se cambian: se crea otro y se desactiva ese.
+
 ## Por qué `trabajo_equipos` es así
 
 Una fila es **o bien un equipo identificado** (`equipo_id` con cantidad 1) **o bien un bloque sin identificar** (`equipo_id` vacío con cantidad n). Cada fila lleva su situación física (en cliente, recogido, en taller, terminado, parcial, entregado) y la fecha en que se terminó.

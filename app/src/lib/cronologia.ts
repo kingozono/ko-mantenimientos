@@ -71,6 +71,7 @@ const TEXTO: Record<string, string> = {
   // Catálogos y ajustes (no son de un trabajo; están por si alguno llegara)
   articulo_guardar: 'Artículo guardado',
   articulos_importar: 'Artículos importados',
+  tipo_servicio_guardar: 'Tipo de servicio guardado',
   modelo_cobertura_definida: 'Cobertura del modelo definida',
   modelo_piezas_guardar: 'Piezas del modelo guardadas',
   ajuste_tecnico_predeterminado: 'Técnico predeterminado cambiado',

@@ -6,7 +6,7 @@
 import type { SupabaseClient } from '@supabase/supabase-js'
 import { leerDetallePlanes, textoEquiposPlan, type TrabajoAbiertoPlan, type VencPlan } from './planesCentro'
 import { lineaDireccion } from './ruta'
-import { textoModalidadSat } from './modalidadSat'
+import { leerTiposServicio, textoTipoServicio } from './tiposServicio'
 
 export type ResumenPlan = {
   planId: string
@@ -31,11 +31,12 @@ type PlanLeido = {
 const sinRed = () => ({ data: null, error: { message: 'sin red' } })
 
 export async function leerResumenPlan(cliente: SupabaseClient, planId: string): Promise<ResumenPlan> {
-  const [p, detalle] = await Promise.all([
+  const [p, detalle, tipos] = await Promise.all([
     cliente.from('planes')
       .select('id, modalidad_sat, periodicidad_meses, nivel_detalle, cantidad_prevista, centros(id, nombre, direccion, codigo_postal, poblacion, provincia, telefono, telefono_movil, contacto)')
       .eq('id', planId).maybeSingle().then((r) => r, sinRed),
     leerDetallePlanes(cliente, [planId]).catch(() => ({ venc: null, equipos: null, trabajos: null })),
+    leerTiposServicio(cliente),
   ])
   const plan = !p.error && p.data ? p.data as unknown as PlanLeido : null
   const c = plan ? (Array.isArray(plan.centros) ? plan.centros[0] : plan.centros) ?? null : null
@@ -57,7 +58,7 @@ export async function leerResumenPlan(cliente: SupabaseClient, planId: string): 
   const vigentes = detalle.equipos ? detalle.equipos.get(planId) ?? 0 : null
   return {
     planId,
-    tipoSat: plan ? textoModalidadSat(plan.modalidad_sat ?? null) : null,
+    tipoSat: plan ? textoTipoServicio(tipos, plan.modalidad_sat) : null,
     periodicidadMeses: venc?.periodicidad_aplicada ?? plan?.periodicidad_meses ?? null,
     vencimiento: venc,
     centro: c ? { nombre: valor('nombre'), direccion: direccion || null, telefono: valor('telefono'), telefono_movil: valor('telefono_movil'), contacto: valor('contacto') } : null,

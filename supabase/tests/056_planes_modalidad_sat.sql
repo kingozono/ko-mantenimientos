@@ -27,7 +27,7 @@ select is((select modalidad_sat from public.planes where id = '9001-01-01'), 'RU
 select lives_ok($$ select public.fn_dato_editar('00000000-0000-0000-0000-000000056012','planes','9001-01-01',
   '{"modalidad_sat":"MENSAJERIA"}','{"modalidad_sat":"RUTA_TALLER"}') $$, '5. Administración la cambia a «SAT Mensajería»');
 select throws_ok($$ select public.fn_dato_editar('00000000-0000-0000-0000-000000056013','planes','9001-01-01',
-  '{"modalidad_sat":"DIRECT"}','{"modalidad_sat":"MENSAJERIA"}') $$, '23514', null, '6. Un valor fuera de las cinco se rechaza');
+  '{"modalidad_sat":"DIRECT"}','{"modalidad_sat":"MENSAJERIA"}') $$, '23503', null, '6. Un tipo que no existe se rechaza (desde 20261224120000, clave ajena a tipos_servicio)');
 reset role;
 select is((select count(*)::int from public.eventos where registro_id = '9001-01-01'
   and clave_operacion in ('00000000-0000-0000-0000-000000056011', '00000000-0000-0000-0000-000000056012')), 2,

@@ -654,7 +654,7 @@ comment on function public.fn_trabajo_pieza_marcar(uuid, bigint, bigint, integer
 revoke all on function public.fn_trabajo_pieza_marcar(uuid, bigint, bigint, integer, uuid, text, text, text) from public, anon;
 grant execute on function public.fn_trabajo_pieza_marcar(uuid, bigint, bigint, integer, uuid, text, text, text) to authenticated;
 
--- La misma función que en 20261220230000 con la regla nueva y cuatro columnas más al final (la app anterior no las mira).
+-- La misma función que en 20261220230000 con la regla nueva y cinco columnas más al final (la app anterior no las mira).
 -- causas_fuera: con qué causas la pieza NO está cubierta (para decirlo también sin conexión). causas: las que se pueden elegir;
 -- «mal uso» solo se ofrece si alguna cobertura activa lo trata aparte.
 drop function public.fn_trabajo_piezas_opciones(bigint);

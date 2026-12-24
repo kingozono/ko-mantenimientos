@@ -260,13 +260,15 @@ export function convertirFilas(datos: string[][], col: Correspondencia, { primer
 // ----------------------------------------------------------------------------- coberturas y piezas cambiadas (#545)
 
 export type CodigoCobertura = 'TOTAL' | 'SELECT'
-export const TEXTO_COBERTURA: Record<CodigoCobertura, string> = { TOTAL: 'Cobertura TOTAL', SELECT: 'Cobertura SELECT' }
+// Administración, 24/12/2026: la «SELECT» pasa a llamarse BÁSICA. Es solo el nombre que se ve: el código en la base sigue siendo SELECT.
+export const TEXTO_COBERTURA: Record<CodigoCobertura, string> = { TOTAL: 'Cobertura TOTAL', SELECT: 'Cobertura BÁSICA' }
 
 /** Catálogo de coberturas (R6). null si la base aún no lo tiene. */
 export async function leerCoberturas(cliente: SupabaseClient): Promise<{ codigo: CodigoCobertura; nombre: string }[] | null> {
   const { data, error } = await cliente.from('coberturas').select('codigo, nombre, orden').order('orden')
   if (error) { if (faltaTabla(error)) return null; throw new Error(error.message) }
-  return (data ?? []) as { codigo: CodigoCobertura; nombre: string }[]
+  // El nombre que se enseña es el de TEXTO_COBERTURA, uno solo en toda la app; un código nuevo saldría con el de la base.
+  return ((data ?? []) as { codigo: CodigoCobertura; nombre: string }[]).map((c) => ({ codigo: c.codigo, nombre: TEXTO_COBERTURA[c.codigo] ?? c.nombre }))
 }
 
 /** Cobertura contratada de un plan. undefined si la base aún no tiene la columna. */

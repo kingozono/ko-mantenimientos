@@ -12,14 +12,15 @@
 .av-periodo { display: grid; grid-template-columns: repeat(2, minmax(9.5rem, 1fr)); gap: 0.75rem; }
 .av-rapidos { grid-column: 1 / -1; display: flex; gap: 4px; padding: 4px; background: rgb(255 255 255 / 0.7); border-radius: 999px; }
 .fv .av-rapidos button { flex: 1; padding: 0 0.875rem; background: transparent; border-color: transparent; color: var(--av-texto); font-weight: 500; }
-.fv .av-rapidos button:hover { background: #fff; }
+/* Los :hover, solo con ratón: al tocar se quedaban puestos (como #634). */
+@media (hover: hover) and (pointer: fine) { .fv .av-rapidos button:hover { background: #fff; } }
 .fv .av-rapidos button[aria-pressed='true'] { background: var(--av-tinta); color: #fff; font-weight: 600; }
 .av-filtros { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 0.75rem; }
 .fv .av-filtros button {
   display: flex; align-items: center; justify-content: space-between; gap: 0.75rem; min-height: 56px; padding: 0.5rem 1rem; text-align: left;
   background: #fff; border: 1px solid var(--av-linea); border-radius: 14px; color: var(--av-tinta); font-size: 0.875rem; font-weight: 500;
 }
-.fv .av-filtros button:hover { border-color: #aeb8d8; background: #fff; }
+@media (hover: hover) and (pointer: fine) { .fv .av-filtros button:hover { border-color: #aeb8d8; background: #fff; } }
 .fv .av-filtros button[aria-pressed='true'] { border-color: var(--av-tinta); background: #eef1f9; }
 .fv .av-filtros strong { font-size: 1.5rem; font-weight: 400; line-height: 1; font-variant-numeric: tabular-nums; }
 .av-resumen { color: var(--av-suave); }
@@ -69,13 +70,13 @@
   display: inline-flex; align-items: center; justify-content: center; gap: 0.5rem; min-height: 44px; padding: 0.375rem 1.125rem; border-radius: 999px;
   font-size: 0.9375rem; font-weight: 600; line-height: 1.25; text-align: center; text-decoration: none; background: var(--av-tinta); border: 1px solid var(--av-tinta); color: #fff;
 }
-.av button:hover, .av .boton:hover { background: var(--fv-tinta-viva); border-color: var(--fv-tinta-viva); }
+@media (hover: hover) and (pointer: fine) { .av button:hover, .av .boton:hover { background: var(--fv-tinta-viva); border-color: var(--fv-tinta-viva); } }
 .av button.secundario, .av .boton.secundario { background: #fff; color: var(--av-tinta); border-color: var(--av-tinta); }
-.av button.secundario:hover, .av .boton.secundario:hover { background: #f1f4fb; border-color: var(--av-tinta); }
+@media (hover: hover) and (pointer: fine) { .av button.secundario:hover, .av .boton.secundario:hover { background: #f1f4fb; border-color: var(--av-tinta); } }
 .av button.secundario[aria-expanded='true'], .av button.secundario[aria-expanded='true']:hover { background: var(--av-tinta); color: #fff; }
 .av button:disabled, .av button.secundario:disabled { background: #eceef4; border-color: #eceef4; color: var(--av-suave); opacity: 1; }
 .av button.av-suave { background: #eef1f9; border-color: #eef1f9; color: var(--av-tinta); font-weight: 500; font-size: 0.875rem; }
-.av button.av-suave:hover { background: #e0e6f4; border-color: #e0e6f4; }
+@media (hover: hover) and (pointer: fine) { .av button.av-suave:hover { background: #e0e6f4; border-color: #e0e6f4; } }
 .av button.av-suave:disabled { background: transparent; border-color: var(--av-linea); color: var(--av-suave); }
 .av button.av-suave[aria-expanded='true'] { border-color: var(--av-tinta); }
 .av .icono { width: 18px; height: 18px; flex: none; }

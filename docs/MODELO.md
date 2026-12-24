@@ -45,3 +45,10 @@ El **alcance** (qué incluía el trabajo) va aparte, en `trabajo_alcance`: una f
 La regla «un solo servicio vigente por trabajo y resultado» (índice único en `servicios`) impide que una rectificación cree un segundo parcial: se recupera el que había.
 
 Las pruebas de este encargo comprueban la estructura (tablas, RLS, restricciones). Las del caso B completo con fecha simulada llegan con el encargo «Caso B».
+
+## Familias y grupos/modelos de artículos (24/12/2026)
+
+- `familias_articulos` es un árbol (`familia_padre_id`, sin ciclos) y `grupos_articulos` es el Grupo/Modelo de Líder, sin árbol y con familia opcional. Los grupos no son los modelos de equipos (`modelos_equipos`) ni se enlazan con ellos.
+- Un artículo tiene como mucho una familia (`articulos.familia_id`) y como mucho un grupo (`articulos.grupo_id`), independientes entre sí.
+- `articulos.familia_codigo` y `familia_nombre` son una copia de lectura que pone un disparador a partir de `familia_id`: no se escriben.
+- Se crean, cambian y desactivan solo con `fn_familia_articulos_guardar` y `fn_grupo_articulos_guardar`. La importación nunca crea ninguna: si falta, se niega y dice cuál.

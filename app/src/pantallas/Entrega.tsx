@@ -158,7 +158,7 @@ function PantallaEntrega({ cliente, trabajoId, usuarioId, soloEntregar = false, 
   const selCambiada = firmando && firmaSel.some((f) => !terminadas.some((t) => t.id === f.id))
   const sinCantidad = trabajo != null && trabajo.alcance == null
   // Medio de la entrega: el elegido o el propuesto (por mensajería si el plan es de mensajería y quien entrega puede registrarla).
-  const medio: MedioEntrega | null = !medioDisponible ? null : medioElegido ?? medioPorDefecto(trabajo?.modalidad_sat, puedeMensajeria)
+  const medio: MedioEntrega | null = !medioDisponible ? null : medioElegido ?? medioPorDefecto(trabajo?.por_agencia, puedeMensajeria)
   const porMensajeria = medio === 'MENSAJERIA'
   const errorDelEnvio = porMensajeria ? errorEnvio(agencia, seguimiento) : null
   const conMedio = (args: Record<string, unknown>) => medio == null ? args
@@ -335,7 +335,7 @@ function PantallaEntrega({ cliente, trabajoId, usuarioId, soloEntregar = false, 
               {(['EN_MANO', 'RECOGE_CLIENTE', ...(puedeMensajeria ? ['MENSAJERIA' as const] : [])] as MedioEntrega[]).map((m) => (
                 <label key={m}><input type="radio" name="medio-entrega" checked={medio === m} onChange={() => setMedioElegido(m)} /> {TEXTO_MEDIO[m]}</label>
               ))}
-              {trabajo.modalidad_sat === 'MENSAJERIA' && (
+              {trabajo.por_agencia && (
                 <p className="suave pequeno">{puedeMensajeria ? 'El plan es de mensajería: se propone «Por mensajería».'
                   : 'El plan es de mensajería: el envío por mensajería lo registra la oficina.'}</p>
               )}

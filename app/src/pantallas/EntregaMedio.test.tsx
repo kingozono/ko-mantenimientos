@@ -155,11 +155,20 @@ describe('Justificantes · envíos por mensajería y medio', () => {
 })
 
 describe('medio · ayudas', () => {
+  it('un tipo de servicio propio que va por agencia también propone «Por mensajería»', async () => {
+    const t = { ...tablas('PAQUETERIA_FICTICIA'), tipos_servicio: [{ codigo: 'PAQUETERIA_FICTICIA', nombre: 'Paquetería ficticia', explicacion: null,
+      donde_se_hace: 'TALLER', movimiento: 'AGENCIA', orden: 60, activo: true }] }
+    const f = clienteFalso({ sesionInicial: true, tablas: t, perfil: { nombre: 'Persona ficticia', rol: 'oficina', activo: true }, rpc: conMedio as never })
+    render(<MemoryRouter initialEntries={['/trabajos/71/entrega']}><App config={configOk} cliente={f.cliente} almacen={new AlmacenMemoria()} /></MemoryRouter>)
+    const medio = await screen.findByRole('group', { name: '¿Cómo se entrega?' })
+    await waitFor(() => expect(within(medio).getByRole('radio', { name: 'Por mensajería / agencia nuestra' })).toBeChecked())
+  })
+
   it('medioPorDefecto: mensajería solo con plan de mensajería y permiso', () => {
-    expect(medioPorDefecto('MENSAJERIA', true)).toBe('MENSAJERIA')
-    expect(medioPorDefecto('MENSAJERIA', false)).toBe('EN_MANO')
-    expect(medioPorDefecto('RUTA_TALLER', true)).toBe('EN_MANO')
-    expect(medioPorDefecto(null, true)).toBe('EN_MANO')
+    expect(medioPorDefecto(true, true)).toBe('MENSAJERIA')
+    expect(medioPorDefecto(true, false)).toBe('EN_MANO')
+    expect(medioPorDefecto(false, true)).toBe('EN_MANO')
+    expect(medioPorDefecto(undefined, true)).toBe('EN_MANO')
   })
   it('textoEnvio y errorEnvio', () => {
     expect(textoEnvio(' Agencia ficticia ', ' SEG-1 ')).toBe('Enviado por mensajería · Agencia ficticia · nº SEG-1')

@@ -7,7 +7,7 @@
 // persona lo cambió entretanto, la función no guarda nada y responde «Otra persona ha cambiado…».
 // Repositorio público: sin datos.
 import type { SupabaseClient } from '@supabase/supabase-js'
-import { MODALIDADES_SAT, SIN_DEFINIR, TEXTO_MODALIDAD_SAT } from './modalidadSat'
+import { SIN_DEFINIR, TIPOS_DE_SIEMPRE } from './tiposServicio'
 import { rpcComoUsuario } from './cola/envio'
 import { todas } from './vencimientos'
 
@@ -77,6 +77,8 @@ export type Campo = {
   etiquetasOpciones?: Record<string, string>
   /** Obligatorio solo en el alta (los datos que ya existen pueden seguir sin él). */
   obligatorioAlta?: boolean
+  /** Sale de otro campo: se ve, no se cambia, y esto explica de dónde sale. */
+  derivado?: string
   /** Cómo se rotula el valor vacío de un campo no obligatorio (si no, «—»). */
   vacio?: string
 }
@@ -183,8 +185,9 @@ export const DEF: Record<Tabla, Def> = {
         ayuda: 'Obligatoria si el detalle es «CANTIDAD» o «MIXTO».' },
       { nombre: 'descripcion_equipos', etiqueta: 'Descripción de los equipos', tipo: 'texto' },
       { nombre: 'donde_se_hace', etiqueta: 'Dónde se hace', tipo: 'opciones', obligatorio: true, opciones: ['TALLER', 'CENTRO'] },
-      { nombre: 'modalidad_sat', etiqueta: 'Tipo de SAT', tipo: 'opciones', opciones: [...MODALIDADES_SAT], etiquetasOpciones: TEXTO_MODALIDAD_SAT,
-        vacio: SIN_DEFINIR, ayuda: 'Modalidad habitual del plan. No cambia los trabajos ni «Dónde se hace». Los planes que ya existían quedan «Sin definir».' },
+      { nombre: 'modalidad_sat', etiqueta: 'Tipo de SAT', tipo: 'opciones', opciones: TIPOS_DE_SIEMPRE.map((t) => t.codigo),
+        etiquetasOpciones: Object.fromEntries(TIPOS_DE_SIEMPRE.map((t) => [t.codigo, t.nombre])),   // las pantallas ponen los de la base (camposConTipos)
+        vacio: SIN_DEFINIR, ayuda: 'Se configuran en Datos → Tipos de servicio. No cambia los trabajos ya abiertos.' },
       { nombre: 'notas', etiqueta: 'Notas', tipo: 'largo' },
       { nombre: 'activo', etiqueta: 'Activo', tipo: 'si_no' },
     ],

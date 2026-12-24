@@ -5,7 +5,7 @@
 import type { SupabaseClient } from '@supabase/supabase-js'
 import type { TonoInsignia } from '../componentes/ui/Piezas'
 import { DEF, anidado, listar, textoBaja, textoTipoCliente, type Fila, type Tabla } from './datosMaestros'
-import { textoModalidadSat } from './modalidadSat'
+import { TIPOS_DE_SIEMPRE, textoTipoServicio, type TipoServicio } from './tiposServicio'
 import { textoDias, textoEquiposPlan } from './planesCentro'
 import { claseEstado, fechaCorta, todas } from './vencimientos'
 
@@ -102,7 +102,7 @@ function agrupar(filas: Fila[], col: string): Map<string, Fila[]> {
   return m
 }
 
-export function arbolDatos(tabla: TablaArbol, l: Lecturas): NodoDatos[] {
+export function arbolDatos(tabla: TablaArbol, l: Lecturas, tipos: TipoServicio[] = TIPOS_DE_SIEMPRE): NodoDatos[] {
   const centros = lista(l.centros), planes = lista(l.planes), equipos = lista(l.equipos), asignaciones = lista(l.asignaciones)
   const centroDe = new Map((centros ?? []).map((c) => [String(c.id), c]))
   const planDe = new Map((planes ?? []).map((p) => [String(p.id), p]))
@@ -162,11 +162,11 @@ export function arbolDatos(tabla: TablaArbol, l: Lecturas): NodoDatos[] {
     ])
     const textoEquipos = textoEquiposPlan(f.nivel_detalle, f.cantidad_prevista, sabido ? activos : null)
     const bajas = suyos.length - activos
-    const resto = [textoModalidadSat(f.modalidad_sat), ...(raiz ? lugar.map((x) => x.texto) : []), situacion, baja].join(' ')
+    const resto = [textoTipoServicio(tipos, f.modalidad_sat), ...(raiz ? lugar.map((x) => x.texto) : []), situacion, baja].join(' ')
     return {
       clave, tipo: 'plan', id, titulo: id, href: ficha('planes', f.id), lugar,
       marcas: [
-        { texto: f.modalidad_sat ? textoModalidadSat(f.modalidad_sat) : 'Tipo de SAT sin definir', tono: f.modalidad_sat ? 'info' : 'neutra' },
+        { texto: f.modalidad_sat ? textoTipoServicio(tipos, f.modalidad_sat) : 'Tipo de SAT sin definir', tono: f.modalidad_sat ? 'info' : 'neutra' },
         ...(v && txt(v.estado) !== '—' ? [{ texto: txt(v.estado), clase: `estado ${claseEstado(txt(v.estado))}` }] : []),
         ...(situacion && situacion !== 'ACTIVO' ? [{ texto: situacion, tono: 'aviso' as const }] : []),
         ...marcaBaja(baja),

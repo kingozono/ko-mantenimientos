@@ -18,13 +18,14 @@ import { PiezasModelo } from '../componentes/PiezasModelo'
 import { CoberturaPlan } from '../componentes/CoberturaPlan'
 import { PlanesCentro } from '../componentes/PlanesCentro'
 import {
-  CAMPOS_CORRECCION, DEF, ETIQUETA_CORRECCION, camposDe, crear, datosAlta, inicioAlta,
+  CAMPOS_CORRECCION, DEF, DEFECTO_ALTA, ETIQUETA_CORRECCION, camposDe, crear, datosAlta, inicioAlta,
   anidado, esTabla, leerHijos, leerHistorial, leerPropuestas, textoBaja, leerRegistro, listar, mostrar, proponer,
   type CampoCorreccion, type EntradaHistorial, type Fila, type Tabla,
   siguienteNumeroCentro,
 } from '../lib/datosMaestros'
 import { ClaveGuardado, GuardadoPendiente, esRechazoDefinitivo, textoError } from '../lib/escritura'
 import { useCamposConModelos, useEdicionDato } from '../lib/edicionDato'
+import { cambioDePlan, camposConTipos, useTiposServicio } from '../lib/tiposServicio'
 import { codigoPropuesto } from '../lib/zonasArbol'
 import { camposConZonaDependiente } from '../lib/zonasCentro'
 
@@ -59,7 +60,8 @@ function useZonas(cliente: SupabaseClient, tabla: Tabla): Fila[] {
 function Ficha({ cliente, perfil, tabla, registro }: { cliente: SupabaseClient; perfil: Perfil; tabla: Tabla; registro: string }) {
   const admin = perfil.rol === 'administracion'
   const def = DEF[tabla]
-  const campos = useCamposConModelos(cliente, tabla, camposDe(tabla, false))
+  const tipos = useTiposServicio(cliente)
+  const campos = camposConTipos(useCamposConModelos(cliente, tabla, camposDe(tabla, false)), tipos)
   // 22/12 (administración): tras dar de alta un cliente, su ficha lo dice y ofrece añadir sus centros debajo.
   const estadoNav = useLocation().state as { aviso?: unknown } | null
   const [historial, setHistorial] = useState<EntradaHistorial[] | null>(null)
@@ -83,11 +85,12 @@ function Ficha({ cliente, perfil, tabla, registro }: { cliente: SupabaseClient; 
     },
   })
   const { carga, textos, setTextos, aviso, error, ocupado, leer, guardar } = edicion
+  const tipoOriginal = carga.tipo === 'ok' ? carga.fila.modalidad_sat : undefined
   const movilAdmin = useMovilAdmin()
   const zonas = useZonas(cliente, tabla)
   const camposVista = useMemo(
-    () => camposConZonaDependiente(campos, zonas, textos.codigo_postal ?? '', textos.zona_codigo ?? '', textos.provincia ?? ''),
-    [campos, zonas, textos.codigo_postal, textos.zona_codigo, textos.provincia])
+    () => camposConTipos(camposConZonaDependiente(campos, zonas, textos.codigo_postal ?? '', textos.zona_codigo ?? '', textos.provincia ?? ''), tipos, textos, tipoOriginal),
+    [campos, zonas, tipos, textos, tipoOriginal])
   // Tras el alta de un centro desde la ficha del cliente: solo se releen los centros (lo que se esté
   // escribiendo en los datos del cliente no se pierde).
   const releerHijos = useCallback(() => leerHijos(cliente, tabla, registro).then(setHijos).catch(() => { /* la lista se queda como estaba */ }),
@@ -139,7 +142,7 @@ function Ficha({ cliente, perfil, tabla, registro }: { cliente: SupabaseClient; 
           <form onSubmit={(ev) => void guardar(ev)} aria-label={`Editar ${def.singular}`} className="form-dato form-plan">
             {campos.some((c) => c.obligatorio) && <p className="suave pequeno nota-obligatorio"><span className="obligatorio" aria-hidden="true">*</span> Obligatorio</p>}
             <CamposAgrupados tabla={tabla} campos={camposVista} textos={textos} desactivado={ocupado} bajaPendiente={daDeBaja}
-              cambiar={(n, v) => setTextos((t) => ({ ...t, [n]: v }))} notaBaja={`Dar de baja: quita «${activo}». Nada se borra.`} />
+              cambiar={(n, v) => setTextos((t) => ({ ...t, ...cambioDePlan(tipos, t, n, v, String(original.donde_se_hace ?? '')) }))} notaBaja={`Dar de baja: quita «${activo}». Nada se borra.`} />
             {bajaNueva && <p className="aviso-linea" role="status">{bajaNueva}</p>}
             <div className="botones">
               <button type="submit" className={daDeBaja ? claseConfirmaPeligro : undefined}
@@ -149,7 +152,7 @@ function Ficha({ cliente, perfil, tabla, registro }: { cliente: SupabaseClient; 
             </div>
           </form>
         ) : (
-          <LecturaAgrupada tabla={tabla} campos={DEF[tabla].campos.filter((c) => c.tipo !== 'referencia')} fila={original} />
+          <LecturaAgrupada tabla={tabla} campos={camposConTipos(DEF[tabla].campos.filter((c) => c.tipo !== 'referencia'), tipos)} fila={original} />
         )}
       </div>
 
@@ -202,7 +205,7 @@ function Ficha({ cliente, perfil, tabla, registro }: { cliente: SupabaseClient; 
                   {h.campos.length === 0 ? <div className="suave pequeno">Sin cambios en los valores.</div> : (
                     <ul>
                       {h.campos.map((c) => {
-                        const campo = DEF[tabla].campos.find((x) => x.nombre === c.campo)
+                        const campo = camposConTipos(DEF[tabla].campos, tipos).find((x) => x.nombre === c.campo)
                         return (
                           <li key={c.campo}>
                             <strong>{campo?.etiqueta ?? c.campo}</strong>:{' '}
@@ -517,7 +520,8 @@ function Alta({ cliente, perfil, tabla, padre, inicial, volver, enLinea }: {
   const def = DEF[tabla]
   const colPadre = tabla === 'centros' ? 'cliente_id' : 'centro_id'
   const tablaPadre: Tabla = tabla === 'centros' ? 'clientes' : 'centros'
-  const campos = useCamposConModelos(cliente, tabla, camposDe(tabla, true).filter((c) => c.tipo !== 'referencia'))
+  const tipos = useTiposServicio(cliente)
+  const campos = camposConTipos(useCamposConModelos(cliente, tabla, camposDe(tabla, true).filter((c) => c.tipo !== 'referencia')), tipos)
   const [filaPadre, setFilaPadre] = useState<Fila | null | undefined>(padre ? undefined : null)
   // La clave de un alta sin confirmar (y su borrador) se guarda por cuenta, tabla y padre: si se perdió
   // la respuesta y se recarga la pantalla, se recupera y el reintento no duplica el alta.
@@ -531,8 +535,8 @@ function Alta({ cliente, perfil, tabla, padre, inicial, volver, enLinea }: {
   const [sinConfirmar, setSinConfirmar] = useState(pendiente != null)
   const zonas = useZonas(cliente, tabla)
   const camposVista = useMemo(
-    () => camposConZonaDependiente(campos, zonas, textos.codigo_postal ?? '', textos.zona_codigo ?? '', textos.provincia ?? ''),
-    [campos, zonas, textos.codigo_postal, textos.zona_codigo, textos.provincia])
+    () => camposConTipos(camposConZonaDependiente(campos, zonas, textos.codigo_postal ?? '', textos.zona_codigo ?? '', textos.provincia ?? ''), tipos, textos),
+    [campos, zonas, tipos, textos])
   const [ocupado, setOcupado] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [equiposCentro, setEquiposCentro] = useState<Fila[]>([])
@@ -636,7 +640,7 @@ function Alta({ cliente, perfil, tabla, padre, inicial, volver, enLinea }: {
         <form onSubmit={(ev) => void guardar(ev)} aria-label={`Nuevo ${def.singular}`} className="form-dato form-plan">
             {campos.some((c) => c.obligatorio) && <p className="suave pequeno nota-obligatorio"><span className="obligatorio" aria-hidden="true">*</span> Obligatorio</p>}
           <CamposAgrupados tabla={tabla} campos={camposVista} textos={textos} desactivado={ocupado || sinConfirmar}
-            cambiar={(n, v) => { setTextos((t) => ({ ...t, [n]: v })); setTocados((x) => new Set(x).add(n)) }} />
+            cambiar={(n, v) => { const c = cambioDePlan(tipos, textos, n, v, DEFECTO_ALTA.donde_se_hace); setTextos((t) => ({ ...t, ...c })); setTocados((x) => new Set([...x, ...Object.keys(c)])) }} />
           {repetidos.length > 0 && (
             <p className="aviso-linea" role="status">
               En este centro ya hay {repetidos.length === 1 ? 'un equipo activo' : `${repetidos.length} equipos activos`} con ese número de serie:{' '}

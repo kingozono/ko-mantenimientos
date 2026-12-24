@@ -74,6 +74,7 @@ const TEXTO: Record<string, string> = {
   familia_articulos_guardar: 'Familia de artículos guardada',
   grupo_articulos_guardar: 'Grupo/modelo de artículos guardado',
   familias_articulos_convertir: 'Familias de artículos creadas a partir de sus textos',
+  tipo_servicio_guardar: 'Tipo de servicio guardado',
   modelo_cobertura_definida: 'Cobertura del modelo definida',
   modelo_piezas_guardar: 'Piezas del modelo guardadas',
   ajuste_tecnico_predeterminado: 'Técnico predeterminado cambiado',

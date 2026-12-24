@@ -6,6 +6,7 @@ import { Arbol, BotonesArbol, resaltar, useRamas } from '../arbol/Arbol'
 import { Insignia } from '../ui/Piezas'
 import { NIVELES_ARBOL, NOMBRE_NIVEL, arbolDatos, buscarEnArbol, contar, type Dato, type Lecturas, type NodoDatos, type TablaArbol } from '../../lib/arbolDatos'
 import { DEF, textoBaja, type Fila } from '../../lib/datosMaestros'
+import type { TipoServicio } from '../../lib/tiposServicio'
 
 const POR_PAGINA = 100
 const TIPO: Record<NodoDatos['tipo'], string> = { cliente: 'Cliente', centro: 'Centro', plan: 'Plan', equipo: 'Equipo', grupo: '', aviso: '' }
@@ -37,12 +38,14 @@ function fila(n: NodoDatos, q: string): ReactNode {
   )
 }
 
-export const ArbolDatos = memo(function ArbolDatos({ tabla, lecturas, q, incluye }: {
+export const ArbolDatos = memo(function ArbolDatos({ tabla, lecturas, q, incluye, tipos }: {
   tabla: TablaArbol; lecturas: Lecturas; q: string
+  /** Tipos de servicio, para decir el de cada plan. Estable entre pintados. */
+  tipos: TipoServicio[]
   /** Filtro de la pestaña (tipo de cliente); null = todos. Tiene que ser estable entre pintados. */
   incluye: ReadonlySet<string> | null
 }) {
-  const todas = useMemo(() => arbolDatos(tabla, lecturas), [tabla, lecturas])
+  const todas = useMemo(() => arbolDatos(tabla, lecturas, tipos), [tabla, lecturas, tipos])
   const raices = useMemo(() => (incluye ? todas.filter((n) => incluye.has(n.id)) : todas), [todas, incluye])
   const busqueda = useMemo(() => (q.trim() ? buscarEnArbol(raices, q) : null), [raices, q])
   const ramas = useRamas(q, busqueda?.abiertas)

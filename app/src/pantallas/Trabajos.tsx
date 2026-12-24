@@ -26,7 +26,7 @@ import { lineasDondeEstan, TEXTO_DONDE_SE_HACE } from '../lib/trabajoEquipos'
 import { terminadosPorEntregar, textoFalta } from '../lib/pasoTrabajo'
 import { faltaRecoger, useRecogidas } from '../lib/recogidaPrevista'
 import { estadoCierre } from '../lib/cerrarTrabajo'
-import { textoModalidadSat } from '../lib/modalidadSat'
+import { textoTipoServicio, useTiposServicio, type TipoServicio } from '../lib/tiposServicio'
 import { CerrarTrabajo } from '../componentes/CerrarTrabajo'
 import { PasoTrabajo } from '../componentes/PasoTrabajo'
 import { AnularTrabajo } from '../componentes/AnularTrabajo'
@@ -55,12 +55,12 @@ function Avance({ t }: { t: TrabajoAbierto }) {
 }
 
 /** El plan es una referencia, no la identidad del trabajo: va con su tipo de SAT (SAT Ruta Taller, SAT Taller…) si la base ya lo da. */
-function Plan({ t }: { t: TrabajoAbierto }) {
+function Plan({ t, tipos }: { t: TrabajoAbierto; tipos: TipoServicio[] }) {
   if (!t.plan_id) return <span className="suave pequeno">Sin plan de mantenimiento</span>
   return (
     <span className="suave pequeno">
       {t.tipo === 'MANTENIMIENTO' ? 'Plan' : 'Plan asociado'} <Link to={`/planes/${t.plan_id}`} className="mono">{t.plan_id}</Link>
-      {'modalidad_sat' in t && <> · <span className="trab-sat">{textoModalidadSat(t.modalidad_sat)}</span></>}
+      {'modalidad_sat' in t && <> · <span className="trab-sat">{textoTipoServicio(tipos, t.modalidad_sat)}</span></>}
     </span>
   )
 }
@@ -185,6 +185,7 @@ export function Trabajos({ cliente }: { cliente: SupabaseClient }) {
 
 function TrabajosLista({ cliente }: { cliente: SupabaseClient }) {
   const nombres = useCatalogoTipos(cliente)
+  const tiposServicio = useTiposServicio(cliente)
   const [params, setParams] = useSearchParams()
   const { estado: sesion } = useSesion()
   const usuarioId = sesion.tipo === 'dentro' ? sesion.perfil.id : ''
@@ -372,7 +373,7 @@ function TrabajosLista({ cliente }: { cliente: SupabaseClient }) {
                       </td>
                       <td className="tl-cliente">
                         <ClienteCentro t={t} />
-                        <Plan t={t} />
+                        <Plan t={t} tipos={tiposServicio} />
                       </td>
                       <td className="tl-equipos">
                         <Equipos t={t} />

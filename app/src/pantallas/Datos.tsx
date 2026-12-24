@@ -14,6 +14,7 @@ import {
 } from '../lib/datosMaestros'
 import { NIVELES_ARBOL, NOMBRE_NIVEL, esTablaArbol, leerNivel, tarjetasDatos, type Lecturas, type Nivel } from '../lib/arbolDatos'
 import { ClaveGuardado, esRechazoDefinitivo, textoError } from '../lib/escritura'
+import { useTiposServicio } from '../lib/tiposServicio'
 import { ArbolZonas } from './ZonasArbol'
 import { TecnicoPredeterminado } from '../componentes/Tecnicos'
 
@@ -67,6 +68,7 @@ export function DatosLista({ cliente, perfil }: { cliente: SupabaseClient; perfi
   }
   const { lecturas, reintentar } = useLecturas(cliente, tabla, enArbol ? NIVELES_ARBOL[enArbol] : [tabla])
   const propia = lecturas[tabla]
+  const tipos = useTiposServicio(cliente)
   // Escribir no espera a que se repinte el árbol.
   const buscarArbol = useDeferredValue(buscar)
 
@@ -123,7 +125,7 @@ export function DatosLista({ cliente, perfil }: { cliente: SupabaseClient; perfi
           : !Array.isArray(propia) ? <p className="error" role="alert">No se han podido leer los datos: {propia.error}</p>
           // Zonas (#136): árbol con todas las zonas, sin límite de «100 de N».
           : tabla === 'zonas' ? <ArbolZonas filas={propia} q={buscar} admin={admin} />
-          : enArbol ? <ArbolDatos key={enArbol} tabla={enArbol} lecturas={lecturas} q={buscarArbol} incluye={incluye} />
+          : enArbol ? <ArbolDatos key={enArbol} tabla={enArbol} lecturas={lecturas} q={buscarArbol} incluye={incluye} tipos={tipos} />
           : (
             <>
               <p className="suave pequeno" aria-live="polite">

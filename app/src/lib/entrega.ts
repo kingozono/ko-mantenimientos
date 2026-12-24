@@ -2,6 +2,7 @@
 // trabajo (servicio REALIZADO o PARCIAL). Ambas cosas se anotan en la cola del móvil
 // (trabajo_entregar y trabajo_registrar_resultado). El ajuste de alcance, en cambio, solo con
 // cobertura: llamada directa a fn_trabajo_alcance_ajustar (no está en la cola).
+import { leerTiposServicio } from './tiposServicio'
 import { useEffect, useState } from 'react'
 import { nombreTipo } from './tiposTrabajo'
 import type { SupabaseClient } from '@supabase/supabase-js'
@@ -19,8 +20,10 @@ export type TrabajoEntrega = TrabajoRecogida & {
   fecha_ultimo_terminado?: string | null
   /** Servicio vigente del trabajo, si ya hay uno (REALIZADO manda sobre PARCIAL). */
   resultado: ResultadoServicio | null
-  /** Tipo de SAT del plan (planes.modalidad_sat): con MENSAJERIA la entrega propone «Por mensajería». Sin dato, null. */
+  /** Tipo de SAT del plan (planes.modalidad_sat): su código. Sin dato, null. */
   modalidad_sat?: string | null
+  /** El tipo de servicio del plan mueve el equipo por agencia (tipos_servicio.movimiento), se llame como se llame. */
+  por_agencia?: boolean
 }
 
 function comprobar<T>(r: { data: T | null; error: { message: string } | null }): T {
@@ -38,7 +41,7 @@ export async function cargarEntrega(cliente: SupabaseClient, trabajoId: number):
     { terminados: number; pendientes: number; pendientes_entrega: number; entregados: number; completo: boolean | null; fecha_ultimo_terminado?: string | null } | null,
     { id: number; resultado: string }[] | null]
   if (!t || !p) return null
-  const modalidad = await leerModalidad(cliente, t.plan_id)
+  const [modalidad, tipos] = await Promise.all([leerModalidad(cliente, t.plan_id), leerTiposServicio(cliente)])
   const res = (servicios ?? []).map((s) => s.resultado)
   return {
     ...t,
@@ -50,6 +53,7 @@ export async function cargarEntrega(cliente: SupabaseClient, trabajoId: number):
     fecha_ultimo_terminado: p.fecha_ultimo_terminado ?? null,
     resultado: res.includes('REALIZADO') ? 'REALIZADO' : res.includes('PARCIAL') ? 'PARCIAL' : null,
     modalidad_sat: modalidad,
+    por_agencia: tipos.find((x) => x.codigo === modalidad)?.movimiento === 'AGENCIA',
   }
 }
 
@@ -77,9 +81,9 @@ export const TEXTO_MEDIO: Record<MedioEntrega, string> = {
   MENSAJERIA: 'Por mensajería / agencia nuestra',
 }
 
-/** Medio que se propone: «Por mensajería» si el plan es de mensajería y quien entrega puede registrarla; si no, «En mano». */
-export function medioPorDefecto(modalidad: string | null | undefined, puedeMensajeria: boolean): MedioEntrega {
-  return modalidad === 'MENSAJERIA' && puedeMensajeria ? 'MENSAJERIA' : 'EN_MANO'
+/** Medio que se propone: «Por mensajería» si el tipo de servicio del plan va por agencia y quien entrega puede registrarla; si no, «En mano». */
+export function medioPorDefecto(porAgencia: boolean | undefined, puedeMensajeria: boolean): MedioEntrega {
+  return porAgencia && puedeMensajeria ? 'MENSAJERIA' : 'EN_MANO'
 }
 
 /** «Enviado por mensajería · agencia · nº seguimiento» (lo que dice el justificante de un envío). */

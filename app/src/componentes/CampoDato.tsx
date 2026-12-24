@@ -25,6 +25,14 @@ export function CampoDato({ campo: c, valor, cambiar, desactivado, filas = 3 }: 
       </label>
     )
   }
+  if (c.derivado) {
+    return (
+      <label className="campo campo-derivado">{etiqueta}
+        <input readOnly value={c.etiquetasOpciones?.[valor] ?? valor} />
+        <span className="campo-ayuda suave pequeno">{c.derivado}</span>
+      </label>
+    )
+  }
   if (c.tipo === 'opciones') {
     return (
       <label className="campo">{etiqueta}

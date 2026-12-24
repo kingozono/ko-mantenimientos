@@ -259,6 +259,17 @@ describe('Pantalla de vencimientos', () => {
       expect(await screen.findByText('6 planes')).toBeInTheDocument()
     })
 
+    it('24/12: con los tipos de la base, sus nombres; uno desactivado sale solo si lo tiene algún plan', async () => {
+      const T = (codigo: string, nombre: string, orden: number, activo = true) => ({ codigo, nombre, explicacion: null, donde_se_hace: 'TALLER', movimiento: 'TECNICO', orden, activo })
+      montar({ tablas: { ...conSat, tipos_servicio: [T('RUTA_TALLER', 'Recogida ficticia', 2), T('PROPIO', 'Tipo propio', 1), T('TALLER', 'Con plan', 3, false), T('REMOTO', 'Sin planes', 4, false)] } } as never)
+      expect(await screen.findByText('6 planes')).toBeInTheDocument()
+      await screen.findByRole('option', { name: 'Tipo propio' })
+      const sel = screen.getByLabelText('Tipo de SAT') as HTMLSelectElement
+      expect([...sel.options].map((o) => o.textContent)).toEqual(['Todos', 'Tipo propio', 'Recogida ficticia', 'Con plan', 'Sin definir'])
+      await userEvent.selectOptions(sel, 'Recogida ficticia')
+      expect(planesEnPantalla()).toEqual(['9001-01-02'])
+    })
+
     it('se combina con prioridad y reclaman desde la dirección; el resumen no cambia', async () => {
       montar({ tablas: conSat } as never, '/vencimientos?sat=RUTA_CENTRO&prioridad=P1&reclama=1')
       expect(await screen.findByText('1 de 6 planes')).toBeInTheDocument()

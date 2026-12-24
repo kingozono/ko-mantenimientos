@@ -9,7 +9,7 @@ import { CabeceraFicha, DatoFicha, FichaV2, FilaFicha, TarjetaFicha } from '../c
 import { CronologiaPlan, ServiciosPlan } from '../componentes/plan/HistorialPlan'
 import { AhoraPlan, TrabajosPlan } from '../componentes/plan/TrabajosPlan'
 import { TecnicoHabitual } from '../componentes/Tecnicos'
-import { textoModalidadSat } from '../lib/modalidadSat'
+import { textoTipoServicio, useTiposServicio } from '../lib/tiposServicio'
 import { esOficina, haceDeTecnico, type Perfil } from '../lib/sesion'
 import { CicloPlan } from '../componentes/CicloPlan'
 import { claseEstado, fechaCorta } from '../lib/vencimientos'
@@ -41,6 +41,7 @@ export function FichaPlan({ cliente, perfil }: { cliente: SupabaseClient; perfil
   const oficina = esOficina(perfil.rol)
   const admin = perfil.rol === 'administracion'
   const catalogo = useCatalogoTipos(cliente)
+  const tiposServicio = useTiposServicio(cliente)
   const { planId = '' } = useParams()
   const [carga, setCarga] = useState<Carga>({ tipo: 'cargando' })
 
@@ -92,7 +93,7 @@ export function FichaPlan({ cliente, perfil }: { cliente: SupabaseClient; perfil
           <DatoFicha etiqueta="Vence" valor={venc?.vencimiento ? fechaCorta(venc.vencimiento) : '—'}>{venc?.vencimiento ? textoDias(venc.dias) : 'Sin fecha de vencimiento'}</DatoFicha>
           <DatoFicha etiqueta="Equipos ahora" valor={<ul className="fp-equipos">{situacionFisica(trabajos, equipos).map((f) => <li key={f}>{f}</li>)}</ul>} largo />
           {plan.modalidad_sat !== undefined && (
-            <DatoFicha etiqueta="Tipo de SAT" valor={textoModalidadSat(plan.modalidad_sat)} largo>Mantenimiento en {plan.donde_se_hace === 'CENTRO' ? 'el centro del cliente' : 'taller'}</DatoFicha>
+            <DatoFicha etiqueta="Tipo de SAT" valor={textoTipoServicio(tiposServicio, plan.modalidad_sat)} largo>Mantenimiento en {plan.donde_se_hace === 'CENTRO' ? 'el centro del cliente' : 'taller'}</DatoFicha>
           )}
           <DatoFicha etiqueta="Periodicidad" valor={venc?.periodicidad_aplicada ? `${venc.periodicidad_aplicada} meses` : '—'}>
             {venc?.periodicidad_origen ? `Del ${venc.periodicidad_origen.toLowerCase()} · ` : ''}{plan.nivel_periodicidad.toLowerCase()}

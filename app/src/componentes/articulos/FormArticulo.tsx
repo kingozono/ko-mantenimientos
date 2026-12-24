@@ -1,12 +1,20 @@
 // Datos → Artículos → Nuevo o Editar (#545): solo los dados de alta a mano. Los de Líder se corrigen en Líder. [C-PC]
-import { useEffect, useId, useMemo, useRef, useState, type FormEvent } from 'react'
+// Desde el 24/12/2026 la familia y el grupo/modelo se eligen de los que existen y, si no está, se crea confirmándolo, sin perder lo escrito.
+import { Fragment, useEffect, useId, useMemo, useRef, useState, type FormEvent } from 'react'
 import type { SupabaseClient } from '@supabase/supabase-js'
 import type { Perfil } from '../../lib/sesion'
 import { ClaveGuardado, esRechazoDefinitivo, textoError } from '../../lib/escritura'
 import { aCentimos, aPorcentaje, guardarArticulo, type Articulo } from '../../lib/articulos'
+import { TEXTO, type Apartados, type Que } from '../../lib/clasificacionArticulos'
+import { FormApartado } from './FormApartado'
+import { SelectorApartado, sinElegir, type Elegido } from './SelectorApartado'
+
+const QUE = ['familia', 'grupo'] as const
 
 /** Alta a mano (o cambio de uno dado de alta a mano). Queda «pendiente de Líder» hasta que llegue en una importación. */
-export function FormArticulo({ cliente, perfil, actual, existentes, alTerminar, alCancelar }: {
+export function FormArticulo({ cliente, perfil, actual, existentes, apartados = null, alTerminar, alCancelar }: {
+  /** null: la base aún no los tiene; la familia es un texto y no hay grupos. */
+  apartados?: Apartados
   cliente: SupabaseClient; perfil: Perfil; actual: Articulo | null; existentes: Articulo[]; alTerminar: (t: string) => void; alCancelar: () => void
 }) {
   const [codigo, setCodigo] = useState(actual?.codigo ?? '')
@@ -16,6 +24,11 @@ export function FormArticulo({ cliente, perfil, actual, existentes, alTerminar, 
   const [servicio, setServicio] = useState<boolean | null>(actual ? actual.es_servicio : false)
   const [unidad, setUnidad] = useState(actual?.unidad ?? '')
   const [familia, setFamilia] = useState(actual?.familia_nombre ?? '')
+  const [elegidos, setElegidos] = useState<Record<Que, Elegido>>({
+    familia: { id: actual?.familia_id ?? null, texto: actual?.familia_nombre ?? '' }, grupo: { id: actual?.grupo_id ?? null, texto: actual?.grupo_nombre ?? '' } })
+  const [hay, setHay] = useState(apartados)
+  const [creando, setCreando] = useState<{ que: Que; nombre: string } | null>(null)
+  const cajas = { familia: useRef<HTMLInputElement>(null), grupo: useRef<HTMLInputElement>(null) }
   const [vigente, setVigente] = useState(actual?.vigente ?? true)
   const [ocupado, setOcupado] = useState(false)
   const [error, setError] = useState<string | null>(null)
@@ -30,14 +43,15 @@ export function FormArticulo({ cliente, perfil, actual, existentes, alTerminar, 
   const cod = codigo.trim()
   const choca = !actual && existentes.find((a) => a.codigo === cod)
   const pvpC = aCentimos(pvp), ivaP = aPorcentaje(iva)
-  const mal = !cod || !descripcion.trim() || Number.isNaN(pvpC) || Number.isNaN(ivaP) || !!choca
+  const mal = !cod || !descripcion.trim() || Number.isNaN(pvpC) || Number.isNaN(ivaP) || !!choca || (!!hay && QUE.some((q) => sinElegir(elegidos[q])))
 
   async function enviar(ev: FormEvent) {
     ev.preventDefault()
     if (mal) return
     const datos = { codigo: cod, descripcion: descripcion.trim(), pvp_centimos: pvpC, iva_porcentaje: ivaP, es_servicio: servicio,
-      vigente, unidad: unidad.trim() || null, familia_nombre: familia.trim() || null, 
-      familia_codigo: familia.trim() === (actual?.familia_nombre ?? '') ? actual?.familia_codigo ?? null : familias.get(familia.trim()) ?? null }
+      vigente, unidad: unidad.trim() || null,
+      ...(hay ? { familia_id: elegidos.familia.id, grupo_id: elegidos.grupo.id } : { familia_nombre: familia.trim() || null,
+        familia_codigo: familia.trim() === (actual?.familia_nombre ?? '') ? actual?.familia_codigo ?? null : familias.get(familia.trim()) ?? null }) }
     setOcupado(true); setError(null)
     const r = await guardarArticulo(cliente, perfil.id, clave.current.para(JSON.stringify(datos)), datos)
     setOcupado(false)
@@ -61,11 +75,28 @@ export function FormArticulo({ cliente, perfil, actual, existentes, alTerminar, 
         <label className="campo">IVA (%)<input inputMode="decimal" value={iva} onChange={(e) => setIva(e.target.value)} /></label>
         {Number.isNaN(ivaP) && <p className="error">El IVA no se entiende.</p>}
         <label className="campo">Unidad<input value={unidad} onChange={(e) => setUnidad(e.target.value)} placeholder="Unidades, horas…" /></label>
-        <label className="campo">Familia<input value={familia} onChange={(e) => setFamilia(e.target.value)} list={idFamilias} /></label>
-        <datalist id={idFamilias}>{[...familias.keys()].sort().map((f) => <option key={f} value={f} />)}</datalist>
+        {hay ? QUE.map((q) => (
+          <Fragment key={q}>
+            <SelectorApartado que={q} lista={hay[q]} familias={hay.familia} valor={elegidos[q]} creando={creando?.que === q} entrada={cajas[q]}
+              alCambiar={(v) => { setElegidos((e) => ({ ...e, [q]: v })); if (creando?.que === q) setCreando(null) }} alCrear={(nombre) => setCreando({ que: q, nombre })} />
+            {creando?.que === q && (
+              <FormApartado key={creando.nombre} que={q} confirmar cliente={cliente} perfil={perfil} lista={hay[q]} familias={hay.familia} nombreInicial={creando.nombre}
+                alTerminar={(x) => { setHay({ ...hay, [q]: [...hay[q], x] }); setElegidos((e) => ({ ...e, [q]: { id: x.id, texto: x.nombre } })); setCreando(null); cajas[q].current?.focus() }}
+                alCancelar={() => { setCreando(null); cajas[q].current?.focus() }} />
+            )}
+          </Fragment>
+        )) : (
+          <>
+            <label className="campo">Familia<input value={familia} onChange={(e) => setFamilia(e.target.value)} list={idFamilias} /></label>
+            <datalist id={idFamilias}>{[...familias.keys()].sort().map((f) => <option key={f} value={f} />)}</datalist>
+          </>
+        )}
         <label className="filtro-casilla"><input type="checkbox" checked={servicio === true} onChange={(e) => setServicio(e.target.checked)} /> Es un servicio (mano de obra, desplazamiento…)</label>
         <label className="filtro-casilla"><input type="checkbox" checked={vigente} onChange={(e) => setVigente(e.target.checked)} /> Vigente</label>
       </fieldset>
+      {hay && !creando && QUE.filter((q) => sinElegir(elegidos[q])).map((q) => (
+        <p key={q} className="suave">Para guardar el artículo, elige {TEXTO[q].el} {TEXTO[q].uno} de la lista, créal{q === 'familia' ? 'a' : 'o'} o deja la casilla vacía.</p>
+      ))}
       {error && <p className="error" role="alert">{error}</p>}
       <div className="art-acciones">
         <button type="submit" className="boton" disabled={ocupado || mal}>{ocupado ? 'Guardando…' : 'Guardar'}</button>

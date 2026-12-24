@@ -1,0 +1,118 @@
+/* Familias y grupos/modelos de artículos (24/12/2026): sus listas de Datos, el desplegable del artículo, la confirmación y las de un fichero.
+   Va siempre dentro de .fv (ficha-v2.css). */
+.fam-form { display: grid; gap: 1rem; }
+.fam-form h2:focus, .fam-confirmar h2:focus { outline: 0; }
+.fam-campos { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(15rem, 100%), 1fr)); gap: 0.75rem; align-items: end; }
+.fam-campos .campo { min-width: 0; }
+.fam-campos select, .fam-campos input { width: 100%; }
+
+/* Desplegable con búsqueda */
+.fam-selector { display: grid; gap: 0.375rem; align-content: start; min-width: 0; }
+.fam-caja { position: relative; }
+.fv .campo .fam-caja input { width: 100%; padding-right: 3rem; }
+.fv .fam-caja > button.fam-abrir { position: absolute; right: 0; top: 0; width: 44px; height: 100%; min-height: 44px; padding: 0; background: transparent; border-color: transparent; color: var(--fv-tinta); }
+.fam-panel {
+  position: absolute; left: 0; right: 0; top: calc(100% + 0.25rem); z-index: 15; padding: 0.375rem;
+  background: var(--color-superficie); border: 1px solid var(--fv-linea-fuerte); border-radius: var(--fv-radio-fila); box-shadow: var(--fv-sombra-alta);
+}
+.fam-panel[hidden] { display: none; }
+.fam-lista { max-height: 17rem; overflow-y: auto; list-style: none; margin: 0; padding: 0; }
+.fv .fam-panel .fam-crear { width: 100%; margin-top: 0.375rem; }
+.fam-lista li { display: flex; flex-direction: column; justify-content: center; min-height: var(--toque); padding: 0.375rem 0.75rem; border-radius: var(--radio); color: var(--fv-tinta); cursor: pointer; }
+.fam-lista li .suave { font-weight: 400; }
+.fam-lista li[aria-selected='true'] { background: var(--fv-elegido); font-weight: 600; }
+.fam-lista li.marcada { background: var(--fv-azul-fondo); box-shadow: inset 3px 0 0 var(--fv-azul); }
+.fam-nota:empty { display: none; }
+.fam-crear { justify-self: start; }
+
+/* Confirmar una nueva, dentro del artículo: ocupa todo el ancho y se distingue. */
+.fam-confirmar { grid-column: 1 / -1; display: grid; gap: 0.875rem; padding: 1.125rem 1.25rem; background: var(--fv-panel); border: 1px solid var(--fv-azul); border-radius: var(--fv-radio); }
+
+/* Las que trae un fichero */
+.fam-fichero { display: grid; gap: 0.75rem; padding: 1.125rem 1.25rem; background: var(--fv-panel); border: 1px solid var(--fv-azul); border-radius: var(--fv-radio); }
+.fam-fichero h3 { margin: 0; font-size: 1rem; }
+.fam-fichero ul { list-style: none; margin: 0; padding: 0; max-height: 32rem; overflow-y: auto; background: var(--color-superficie); border: 1px solid var(--fv-linea); border-radius: var(--fv-radio-fila); }
+.fam-fichero li { display: grid; gap: 0.5rem; padding: 0.875rem 1rem; }
+.fam-fichero li + li { border-top: 1px solid var(--fv-linea); }
+.fam-fichero-cab { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0.125rem 0.75rem; }
+.fam-fichero-cab strong { color: var(--fv-tinta); }
+.fam-parecida { color: var(--fv-ambar); }
+.fv .fam-si { font-weight: 600; color: var(--fv-tinta); font-size: 0.9375rem; }
+
+/* La lista de Datos */
+.fam-contenido { container-type: inline-size; }
+.fam-contenido .datos-barra .filtro-casilla { align-self: flex-end; }
+.fam-tabla { width: 100%; border-collapse: collapse; }
+.fam-tabla thead th { text-align: left; padding: 0.5rem 0.75rem; font-size: 0.8125rem; font-weight: 500; color: var(--fv-suave); }
+.fam-tabla tbody :is(td, th) { padding: 0.5rem 0.75rem; border-top: 1px solid var(--fv-linea); vertical-align: middle; text-align: left; }
+.fam-tabla tbody th { color: var(--fv-tinta); font-size: 1rem; font-weight: 600; }
+.fam-tabla .apagada th { color: var(--fv-suave); font-weight: 500; }
+.fam-tabla .fam-c-codigo { width: 8rem; font-variant-numeric: tabular-nums; }
+.fam-tabla .fam-c-padre { color: var(--fv-suave); }
+.fam-tabla :is(td, th).fam-c-cuantos { width: 7rem; text-align: right; font-variant-numeric: tabular-nums; }
+.fam-c-cuantos a { display: inline-flex; align-items: center; min-height: var(--toque); color: var(--fv-tinta); text-decoration-thickness: 1px; text-underline-offset: 3px; text-decoration-color: var(--fv-subrayado); }
+.fam-tabla .fam-c-estado { width: 8.5rem; }
+.fam-tabla .fam-c-acciones { width: 15rem; text-align: right; white-space: nowrap; }
+.fam-c-acciones button + button { margin-left: 0.5rem; }
+.fam-solo-movil { display: none; }
+@container (max-width: 760px) {
+  .fam-tabla, .fam-tabla tbody { display: block; }
+  .fam-tabla thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  .fam-tabla tbody tr { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 0.25rem 0.75rem; align-items: center; padding: 0.875rem 1rem; margin-top: 0.625rem; border: 1px solid var(--fv-linea); border-radius: var(--fv-radio-dato); }
+  .fam-tabla tbody :is(td, th) { display: block; width: auto; padding: 0; border: 0; }
+  .fam-tabla tbody :is(td, th):empty { display: none; }
+  .fam-tabla tbody th { grid-column: 1; grid-row: 1; }
+  .fam-tabla tbody td.fam-c-estado { grid-column: 2; grid-row: 1; width: auto; }
+  .fam-tabla tbody td.fam-c-codigo, .fam-tabla tbody td.fam-c-padre { grid-column: 1 / -1; width: auto; }
+  .fam-tabla tbody td.fam-c-codigo::before { content: 'Código '; }
+  .fam-tabla tbody td.fam-c-padre::before { content: 'Cuelga de '; }
+  .fam-tabla.fam-de-grupo tbody td.fam-c-padre::before { content: 'Familia: '; }
+  .fam-tabla tbody td.fam-c-cuantos { grid-column: 1 / -1; width: auto; text-align: left; }
+  .fam-solo-movil { display: inline; }
+  .fam-tabla tbody td.fam-c-acciones { grid-column: 1 / -1; width: auto; display: flex; gap: 0.5rem; }
+  .fam-c-acciones button { flex: 1 1 auto; }
+  .fam-c-acciones button + button { margin-left: 0; }
+}
+@media (hover: hover) and (pointer: fine) {
+  .fam-lista li:hover { background: var(--fv-pasar); }
+  .fam-tabla tbody tr:hover { background: var(--fv-pasar); }
+  .fam-c-cuantos a:hover { color: var(--fv-azul); }
+  .fv .fam-caja > button.fam-abrir:hover { background: var(--fv-elegido); border-color: transparent; border-radius: var(--radio); }
+}
+@media (max-width: 800px) { .art-lista > .fv-fila { flex-wrap: wrap; } .fam-confirmar, .fam-fichero { padding: 1rem; } .fam-crear { justify-self: stretch; } }
+
+/* Artículos: casillas de servicios y productos, y agrupados por familia o por grupo/modelo */
+.art-tipos { display: flex; flex-wrap: wrap; gap: 0 1.5rem; margin-bottom: 0.625rem; }
+.fv .art-tipos .filtro-casilla { font-size: 1rem; font-weight: 500; color: var(--fv-tinta); cursor: pointer; }
+.art-lista .art-orden.siempre { display: flex; }
+.art-lista > .fv-fila > button { flex: none; }
+.art-bloques { display: grid; gap: 0.625rem; }
+.art-bloques-barra { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0.5rem 1rem; }
+.art-bloque { min-width: 0; border: 1px solid var(--fv-linea); border-radius: var(--fv-radio-dato); background: var(--color-superficie); }
+.fv .art-bloque > h2 > button {
+  width: 100%; min-height: 56px; display: flex; align-items: center; gap: 0.75rem; padding: 0.625rem 1rem; text-align: left;
+  background: var(--fv-panel); border-color: transparent; border-radius: var(--fv-radio-dato); color: var(--fv-tinta); font-size: 1.0625rem;
+}
+.fv .art-bloque > h2 > button[aria-expanded='true'] { background: var(--fv-elegido); border-radius: var(--fv-radio-dato) var(--fv-radio-dato) 0 0; }
+.art-bloque-flecha { flex: none; width: 1.25rem; text-align: center; color: var(--fv-suave); }
+.art-bloque-nombre { flex: 1 1 auto; min-width: 0; }
+.art-bloque-mas { display: block; font-size: 0.875rem; font-weight: 400; color: var(--fv-suave); }
+.art-bloque-cuantos { flex: none; font-size: 0.875rem; font-weight: 500; color: var(--fv-texto); font-variant-numeric: tabular-nums; }
+.art-tabla.en-bloque thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); visibility: hidden; }
+.art-bloque .art-tabla tbody tr:first-child td { border-top: 0; }
+.art-bloque .arbol-mas { padding-inline: 0.75rem; }
+@container (max-width: 620px) { .art-bloque > div { padding: 0 0.625rem 0.625rem; } .art-lista-cab .art-orden { flex: 1 1 100%; } }
+@media (hover: hover) and (pointer: fine) { .fv .art-bloque > h2 > button:hover { background: var(--fv-elegido); border-color: transparent; } }
+
+/* Datos: los artículos de una familia o de un grupo, debajo de su fila */
+.fv .fam-tabla .fam-nombre { background: none; border: 0; border-radius: 4px; padding: 0.25rem 0; min-height: var(--toque); color: inherit; font-size: inherit; font-weight: inherit; text-align: left; text-decoration: underline; text-decoration-thickness: 1px; text-underline-offset: 3px; text-decoration-color: var(--fv-subrayado); }
+.fam-tabla tbody tr.fam-detalle > td { border-top: 0; padding: 0 0.75rem 0.875rem; }
+.fam-articulos { display: grid; gap: 0.625rem; padding: 0.875rem 1.125rem; background: var(--fv-panel); border-radius: var(--fv-radio-fila); }
+.fam-articulos ul { list-style: none; margin: 0; padding: 0; columns: 22rem; column-gap: 2rem; }
+.fam-articulos li { break-inside: avoid; padding: 0.1875rem 0; }
+.fam-articulos .boton { justify-self: start; }
+@container (max-width: 760px) {
+  .fam-tabla tbody tr.fam-detalle { margin-top: 0; border: 0; padding: 0; }
+  .fam-tabla tbody tr.fam-detalle > td { grid-column: 1 / -1; padding: 0; }
+}
+@media (hover: hover) and (pointer: fine) { .fv .fam-tabla .fam-nombre:hover { color: var(--fv-azul); background: none; } .fam-tabla tbody tr.fam-detalle:hover { background: none; } }

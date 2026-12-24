@@ -1,13 +1,14 @@
 // Datos → Artículos: el respaldo en Excel y la comparación antes de importar (23/12/2026). Sin red ni datos reales.
 import { CAMPOS_IMPORTACION, euros, type Articulo, type ArticuloEntrada, type Lectura } from './articulos'
 import type { CeldaExcel, ColumnaExcel } from './excel'
+import { TEXTO, buscadorApartados, type Apartados } from './clasificacionArticulos'
 
 // ----------------------------------------------------------------------------- el fichero
 
 const fecha = (t: string | null | undefined) => (t ? new Date(t) : null)
 const siNo = (v: boolean | null) => (v == null ? null : v ? 'Sí' : 'No')
 
-/** Todos los campos de la tabla. Los títulos de los nueve primeros son los que el importador reconoce solo
+/** Todos los campos de la tabla. Los títulos de los once primeros son los que el importador reconoce solo
  *  (CAMPOS_IMPORTACION); una prueba lo comprueba. El precio de compra no existe en la base y no sale. */
 const COLUMNAS: (ColumnaExcel & { valor: (a: Articulo) => CeldaExcel })[] = [
   { titulo: 'Código', tipo: 'texto', ancho: 16, valor: (a) => a.codigo },
@@ -18,6 +19,8 @@ const COLUMNAS: (ColumnaExcel & { valor: (a: Articulo) => CeldaExcel })[] = [
   { titulo: '¿Vigente?', tipo: 'texto', ancho: 11, valor: (a) => siNo(a.vigente) },
   { titulo: 'Código de la familia', tipo: 'texto', ancho: 20, valor: (a) => a.familia_codigo },
   { titulo: 'Nombre de la familia', tipo: 'texto', ancho: 28, valor: (a) => a.familia_nombre },
+  { titulo: 'Código del grupo/modelo', tipo: 'texto', ancho: 22, valor: (a) => a.grupo_codigo ?? null },
+  { titulo: 'Nombre del grupo/modelo', tipo: 'texto', ancho: 28, valor: (a) => a.grupo_nombre ?? null },
   { titulo: 'Unidad', tipo: 'texto', ancho: 12, valor: (a) => a.unidad },
   { titulo: 'Origen', tipo: 'texto', ancho: 10, valor: (a) => a.origen },
   { titulo: 'Última importación', tipo: 'fecha', ancho: 18, valor: (a) => fecha(a.importado_en) },
@@ -48,7 +51,7 @@ export function descargarExcel(nombre: string, bytes: Uint8Array) {
 
 // ----------------------------------------------------------------------------- qué va a cambiar
 
-type Clave = Exclude<keyof ArticuloEntrada, 'codigo'>
+type Clave = Exclude<keyof ArticuloEntrada, 'codigo' | 'familia_id' | 'grupo_id' | 'grupo_codigo' | 'grupo_nombre'>
 const CLAVES: { clave: Clave; texto: string; ver: (v: unknown) => string }[] = [
   { clave: 'pvp_centimos', texto: 'Precio de venta', ver: (v) => euros(v as number | null) },
   { clave: 'descripcion', texto: 'Descripción', ver: String },
@@ -60,7 +63,7 @@ const CLAVES: { clave: Clave; texto: string; ver: (v: unknown) => string }[] = [
   { clave: 'unidad', texto: 'Unidad', ver: String },
 ]
 
-export type Diferencia = { clave: Clave | 'origen'; texto: string; antes: string; despues: string }
+export type Diferencia = { clave: Clave | 'origen' | 'familia' | 'grupo'; texto: string; antes: string; despues: string }
 export type Cambio = {
   codigo: string; descripcion: string
   /** ya_lider: el respaldo lo trae como MANUAL, pero hoy ya es de Líder: no se toca. */
@@ -78,8 +81,12 @@ export type Cambio = {
 const sinCeros = (c: string) => c.replace(/^0+(?=.)/, '')
 const vacio = (v: unknown) => v == null || v === ''
 
-/** Compara lo leído con el catálogo de ahora, con la misma regla que la base: lo que no viene (o viene vacío) se conserva. */
-export function comparar({ filas, manuales }: Pick<Lectura, 'filas' | 'manuales'>, catalogo: Articulo[]): Cambio[] {
+/** Compara lo leído con el catálogo de ahora, con la misma regla que la base: lo que no viene (o viene vacío) se conserva.
+ *  Con familias y grupos en la base, lo que cuenta es cuál es, no cómo esté escrito en el fichero. */
+export function comparar({ filas, manuales }: Pick<Lectura, 'filas' | 'manuales'>, catalogo: Articulo[], apartados: Apartados = null): Cambio[] {
+  const buscar = apartados && (['familia', 'grupo'] as const).map((que) =>
+    ({ que, de: buscadorApartados(apartados[que]), nombres: new Map(apartados[que].map((x) => [x.id, x.nombre])) }))
+  const claves = buscar ? CLAVES.filter((c) => c.clave !== 'familia_codigo' && c.clave !== 'familia_nombre') : CLAVES
   const hoy = new Map(catalogo.map((a) => [a.codigo, a]))
   const pelados = new Map(catalogo.map((a) => [sinCeros(a.codigo), a.codigo]))
   return filas.map((fila) => {
@@ -88,8 +95,14 @@ export function comparar({ filas, manuales }: Pick<Lectura, 'filas' | 'manuales'
     const c: Cambio = { codigo: fila.codigo, descripcion: fila.descripcion, estado: 'nuevo', diferencias: [], precio: null, manual, fila, parecido: null }
     if (!a) return { ...c, parecido: pelados.get(sinCeros(fila.codigo)) ?? null }
     if (manual && a.origen === 'LIDER') return { ...c, estado: 'ya_lider' }
-    const diferencias: Diferencia[] = CLAVES.filter(({ clave }) => clave in fila && fila[clave] !== a[clave])
+    const diferencias: Diferencia[] = claves.filter(({ clave }) => clave in fila && fila[clave] !== a[clave])
       .map(({ clave, texto, ver }) => ({ clave, texto, antes: vacio(a[clave]) ? 'vacío' : ver(a[clave]), despues: ver(fila[clave]) }))
+    for (const { que, de, nombres } of buscar ?? []) {
+      const suyo = de(fila[`${que}_codigo`], fila[`${que}_nombre`], a[`${que}_id`])
+      if (!suyo || ('id' in suyo && suyo.id === a[`${que}_id`])) continue
+      diferencias.push({ clave: que, texto: TEXTO[que].Uno, antes: a[`${que}_nombre`] ?? 'vacío',
+        despues: 'id' in suyo ? nombres.get(suyo.id)! : `${fila[`${que}_nombre`] ?? fila[`${que}_codigo`]}${'nueva' in suyo ? ` (${TEXTO[que].nuevo})` : ''}` })
+    }
     if (!manual && a.origen === 'MANUAL') diferencias.push({ clave: 'origen', texto: 'Origen', antes: 'Pendiente de Líder', despues: 'De Líder' })
     const precio = diferencias.some((d) => d.clave === 'pvp_centimos') && a.pvp_centimos != null ? fila.pvp_centimos! - a.pvp_centimos : null
     return { ...c, estado: diferencias.length ? 'cambia' : 'igual', diferencias, precio }
@@ -98,21 +111,25 @@ export function comparar({ filas, manuales }: Pick<Lectura, 'filas' | 'manuales'
 
 /** Lo que se manda a guardar de un MANUAL: esa función sustituye el artículo ENTERO, así que lo que el fichero no trae se
  *  rellena con lo que hay hoy. Sin esto, una celda vacía borraría el dato. */
-export function manualCompleto(fila: ArticuloEntrada, a: Articulo | undefined): ArticuloEntrada {
+export function manualCompleto(fila: ArticuloEntrada, a: Articulo | undefined, conApartados = false): ArticuloEntrada {
   const base = { pvp_centimos: a?.pvp_centimos ?? null, iva_porcentaje: a?.iva_porcentaje ?? null, es_servicio: a?.es_servicio ?? null,
-    vigente: a?.vigente ?? true, familia_codigo: a?.familia_codigo ?? null, familia_nombre: a?.familia_nombre ?? null, unidad: a?.unidad ?? null }
+    vigente: a?.vigente ?? true, unidad: a?.unidad ?? null,
+    // Con familias: la del fichero, sin mezclarla con la de hoy; y si el fichero no la trae, la de hoy. El grupo no hace falta:
+    // si no viene, esa función conserva el que tiene.
+    ...(!conApartados ? { familia_codigo: a?.familia_codigo ?? null, familia_nombre: a?.familia_nombre ?? null }
+      : fila.familia_codigo || fila.familia_nombre ? {} : { familia_id: a?.familia_id ?? null }) }
   return { ...base, ...fila }
 }
 
 /** Qué hay que mandar. De un fichero de Líder va todo (la base anota cuándo llegó cada artículo). De un respaldo, solo lo
  *  que cambia: si no, quedaría escrito que hoy ha llegado de Líder algo que no ha llegado. */
-export function repartir(cambios: Cambio[], catalogo: Articulo[], respaldo: boolean): { lider: ArticuloEntrada[]; manuales: ArticuloEntrada[] } {
+export function repartir(cambios: Cambio[], catalogo: Articulo[], respaldo: boolean, conApartados = false): { lider: ArticuloEntrada[]; manuales: ArticuloEntrada[] } {
   const hoy = new Map(catalogo.map((a) => [a.codigo, a]))
   const toca = (c: Cambio) => c.estado === 'nuevo' || c.estado === 'cambia'
   return {
     lider: cambios.filter((c) => !c.manual && (!respaldo || toca(c))).map((c) => c.fila),
-    manuales: cambios.filter((c) => c.manual && toca(c)).map((c) => manualCompleto(c.fila, hoy.get(c.codigo))),
+    manuales: cambios.filter((c) => c.manual && toca(c)).map((c) => manualCompleto(c.fila, hoy.get(c.codigo), conApartados)),
   }
 }
 
-export const nombresCampos = (l: Lectura, vienen: boolean) => CAMPOS_IMPORTACION.filter((c) => l.columnas.includes(c.campo) === vienen).map((c) => c.texto).join(', ')
+export const nombresCampos = (l: Lectura, vienen: boolean, conGrupos = true) => CAMPOS_IMPORTACION.filter((c) => (conGrupos || !c.campo.startsWith('grupo_')) && l.columnas.includes(c.campo) === vienen).map((c) => c.texto).join(', ')

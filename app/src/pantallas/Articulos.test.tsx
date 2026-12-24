@@ -34,6 +34,14 @@ describe('#545 · Datos → Artículos', () => {
     expect(screen.getByRole('button', { name: 'Pendientes de Líder (1)' })).toBeInTheDocument()
   })
 
+  it('con el catálogo vacío dice que el buscador y los filtros salen al cargar artículos, y ofrece importar o crear', async () => {
+    pintar(clienteFalso({ sesionInicial: true, tablas: { articulos: [] } } as never))
+    expect(await screen.findByText(/El buscador, los filtros y «Agrupar por» salen aquí en cuanto haya alguno/)).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Importar de Líder' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Nuevo artículo' })).toBeInTheDocument()
+    expect(screen.queryByLabelText('Buscar artículos')).not.toBeInTheDocument()
+  })
+
   it('importa lo pegado de Excel: revisa, enseña la vista previa y manda los artículos a la base de datos', async () => {
     const f = clienteFalso({ sesionInicial: true, tablas: { articulos: [] },
       rpc: async () => ({ data: { nuevos: 2, actualizados: 0, sin_cambios: 0 }, error: null, status: 200 }) } as never)
@@ -149,12 +157,36 @@ describe('Artículos · lista (23/12/2026)', () => {
     await screen.findByText('Junta retirada')
     await userEvent.type(screen.getByLabelText('Buscar artículos'), 'JUNTA')
     await waitFor(() => expect(filas()).toEqual(['Junta sin tipo', 'Junta retirada']))
-    await userEvent.selectOptions(screen.getByLabelText('Tipo'), 'sin')
+    await userEvent.click(screen.getByRole('checkbox', { name: 'Productos (1)' }))
     await waitFor(() => expect(filas()).toEqual(['Junta sin tipo']))
-    expect(screen.getByTestId('url')).toHaveTextContent('?q=JUNTA&tipo=sin&estado=todos')
+    expect(screen.getByTestId('url')).toHaveTextContent('?q=JUNTA&tipo=servicio.sin&estado=todos')
     await userEvent.click(screen.getByRole('button', { name: 'Quitar filtros' }))
     expect(screen.getByTestId('url').textContent).toBe('?q=JUNTA')
     expect(screen.queryByRole('button', { name: 'Quitar filtros' })).not.toBeInTheDocument()
+  })
+
+  it('casillas «Servicios» y «Productos» con su cuenta: quitar una filtra, y si no queda ninguna lo dice', async () => {
+    pintarEn(con())
+    const casilla = (n: RegExp) => screen.getByRole('checkbox', { name: n })
+    await screen.findByText('Lámpara ficticia')
+    for (const n of ['Servicios (1)', 'Productos (2)', 'Sin clasificar (1)']) expect(screen.getByRole('checkbox', { name: n })).toBeChecked()
+    await userEvent.click(casilla(/^Productos/))
+    await waitFor(() => expect(filas()).toEqual(['Hora ficticia', 'Junta sin tipo']))
+    await userEvent.click(casilla(/^Sin clasificar/))
+    await waitFor(() => expect(filas()).toEqual(['Hora ficticia']))
+    expect(screen.getByTestId('url').textContent).toBe('?tipo=servicio')
+    await userEvent.click(casilla(/^Servicios/))
+    expect(await screen.findByText(/Has quitado «Servicios», «Productos», «Sin clasificar»: por eso no sale/)).toBeInTheDocument()
+    await userEvent.click(screen.getByRole('button', { name: 'Marcar todas' }))
+    await waitFor(() => expect(filas()).toHaveLength(4))
+    expect(screen.getByTestId('url').textContent).toBe('')
+  })
+
+  it('una dirección guardada con el tipo anterior sigue valiendo, y sin artículos sin clasificar no sale su casilla', async () => {
+    pintarEn(clienteFalso({ sesionInicial: true, tablas: { articulos: [L[0], L[1]] } } as never), '/datos/articulos?tipo=servicio')
+    await waitFor(() => expect(filas()).toEqual(['Hora ficticia']))
+    expect(screen.getByRole('checkbox', { name: 'Productos (1)' })).not.toBeChecked()
+    expect(screen.queryByRole('checkbox', { name: /Sin clasificar/ })).not.toBeInTheDocument()
   })
 
   it('escribiendo deprisa no se pierden letras, pasa a la dirección al parar, y «atrás» devuelve la búsqueda', async () => {

@@ -23,6 +23,7 @@ export function DetalleArticulo({ cliente, a, alEditar }: { cliente: SupabaseCli
     ['Unidad', a.unidad ?? 'Sin indicar'],
     ['Tipo', a.es_servicio == null ? 'Sin clasificar' : a.es_servicio ? 'Servicio' : 'Producto'],
     ['Familia', [a.familia_nombre, a.familia_codigo && (a.familia_nombre ? `(${a.familia_codigo})` : a.familia_codigo)].filter(Boolean).join(' ') || 'Sin familia'],
+    ...(a.grupo_id === undefined ? [] : [['Grupo/modelo', a.grupo_nombre ? `${a.grupo_nombre}${a.grupo_codigo ? ` (${a.grupo_codigo})` : ''}` : 'Sin grupo'] as [string, ReactNode]]),
     ['Vigente', a.vigente ? 'Sí' : 'No'],
     ['De dónde viene', manual ? 'Dado de alta a mano' : 'Líder'],
     ['Última importación', momento(a.importado_en) ?? 'Nunca ha llegado de Líder'],

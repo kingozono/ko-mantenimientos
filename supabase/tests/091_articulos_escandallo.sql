@@ -41,6 +41,8 @@ create function pg_temp.ficha(p_codigo text) returns text language sql security 
 -- ===== Importar =====
 select pg_temp.como('00000000-0000-0000-0000-0000000091a1');
 set local role authenticated;
+-- Desde 20261224110000 la familia tiene que existir: se crea con su función.
+insert into k select 'fam', public.fn_familia_articulos_guardar('00000000-0000-0000-0000-000000091b00', '{"codigo": "F9", "nombre": "Familia ficticia"}')::text;
 insert into k select 'x1', pg_temp.importar('00000000-0000-0000-0000-000000091b01', '[
   {"codigo": "09001001", "descripcion": "Lámpara ficticia", "pvp_centimos": 1250, "iva_porcentaje": 21, "es_servicio": false, "vigente": true, "familia_codigo": "F9", "familia_nombre": "Familia ficticia", "unidad": "UD"},
   {"codigo": "09001002", "descripcion": "Filtro ficticio", "pvp_centimos": "300", "iva_porcentaje": "21.00"},

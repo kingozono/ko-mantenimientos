@@ -89,7 +89,7 @@ export function PiezasModelo({ cliente, usuarioId, modeloId, puedeCambiar }: {
         {filas.length === 0 ? <p className="suave">{vacio}</p> : (
           <ul className="lista-piezas">
             {datos.conCobertura && (
-              <li className="cabecera-piezas" aria-hidden="true"><span className="nombre" /><span className="col-cob">TOTAL</span><span className="col-cob">SELECT</span>{puedeCambiar && <span className="col-acciones" />}</li>
+              <li className="cabecera-piezas" aria-hidden="true"><span className="nombre" /><span className="col-cob">TOTAL</span><span className="col-cob">BÁSICA</span>{puedeCambiar && <span className="col-acciones" />}</li>
             )}
             {filas.map((p, i) => {
               const a = porId.get(p.articulo_id)
@@ -107,7 +107,7 @@ export function PiezasModelo({ cliente, usuarioId, modeloId, puedeCambiar }: {
                   {datos.conCobertura && (['cubre_total', 'cubre_select'] as const).map((c) => (
                     <span key={c} className="col-cob">
                       <input type="checkbox" checked={!!p[c]} disabled={!puedeCambiar}
-                        aria-label={`${nombre} entra en la Cobertura ${c === 'cubre_total' ? 'TOTAL' : 'SELECT'}`}
+                        aria-label={`${nombre} entra en la Cobertura ${c === 'cubre_total' ? 'TOTAL' : 'BÁSICA'}`}
                         onChange={(e) => cambiar(p.articulo_id, { [c]: e.target.checked })} />
                     </span>
                   ))}

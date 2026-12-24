@@ -1,5 +1,6 @@
 // Panel del PC (encargo 2, bloque 3; maqueta aprobada del 20/12, Main.dc.html): oficina y administración.
-// Tres zonas, en este orden —Hoy, Me toca decidir, Se escapa—, con mantenimiento arriba y lo comercial debajo.
+// Tres zonas, en este orden —Hoy, Me toca decidir, Se escapa—, con mantenimiento arriba. Debajo, solo donde hay algo que contar:
+// «Comercial» (presupuestos) en «Me toca decidir» y «Fabricación» en «Se escapa».
 // Regla 11.8: cada cifra abre la pantalla donde se resuelve, no un listado para mirar. Regla 11.7: una sola acción
 // principal (Preparar salida). Los vencimientos, en una línea con enlace a la Agenda: hasta que se revisen uno a uno
 // no son una tarea que se despache hoy. Solo lee lo que la base ya da (lib/panelPc.ts); cada lectura va por su lado y,
@@ -11,8 +12,9 @@ import { hoyEnEspana } from '../lib/fechas'
 import { leerConflictos, leerPanel, type ConflictoPanel, type Panel } from '../lib/paneles'
 import {
   DIAS_PRESUPUESTO, DIAS_QUIETO, TIPO_FABRICACION, fechaLarga, leerPresupuestos, leerRecogidos, leerRutasHoy, leerSalidas,
-  leerSinEntrega, leerTrabajos, type Contada, type RutasHoy, type Salidas, type SinEntrega, type Trabajos,
+  leerSinEntrega, leerTrabajos, leerVencidos, type Contada, type RutasHoy, type Salidas, type SinEntrega, type Trabajos, type Vencidos,
 } from '../lib/panelPc'
+import { textoOtros } from '../lib/mapaSat'
 import { useSesion } from '../lib/sesion'
 import { puedeVerSeguimiento } from '../lib/seguimientoAcceso'
 import { codigoTrabajo } from '../lib/trabajoCodigo'
@@ -83,7 +85,7 @@ function Zona({ titulo, sub, children }: { titulo: string; sub: string; children
   )
 }
 
-function Grupo({ titulo, children }: { titulo: 'Mantenimiento' | 'Comercial'; children: ReactNode }) {
+function Grupo({ titulo, children }: { titulo: 'Mantenimiento' | 'Comercial' | 'Fabricación'; children: ReactNode }) {
   return (
     <div className="panel-pc-grupo" role="group" aria-label={titulo}>
       <p className="panel-pc-grupo-titulo">{titulo}</p>
@@ -97,6 +99,7 @@ export function PanelPc({ cliente }: { cliente: SupabaseClient }) {
   const verRutas = sesion.tipo === 'dentro' && puedeVerSeguimiento(sesion.perfil.rol)
   const hoy = hoyEnEspana()
   const panel = useLectura<Panel | null>(() => leerPanel(cliente), [cliente])
+  const vencidos = useLectura<Vencidos>(() => leerVencidos(cliente), [cliente])
   const conflictos = useLectura<ConflictoPanel[]>(() => leerConflictos(cliente), [cliente])
   const rutas = useLectura<RutasHoy>(verRutas ? () => leerRutasHoy(cliente) : null, [cliente, verRutas])
   const salidas = useLectura<Salidas>(() => leerSalidas(cliente, hoy), [cliente, hoy])
@@ -107,9 +110,10 @@ export function PanelPc({ cliente }: { cliente: SupabaseClient }) {
   const presupuestos = useLectura<Contada>(() => leerPresupuestos(cliente, hoy), [cliente, hoy])
 
   const ok = <T,>(l: Lectura<T>): T | null => (l !== null && !fallo(l) ? l as T : null)
-  const r = ok(rutas), s = ok(salidas), t = ok(trabajos), p = ok(panel)
+  const r = ok(rutas), s = ok(salidas), t = ok(trabajos), p = ok(panel), v = ok(vencidos)
+  const otrosVencidos = v && textoOtros(v.otros)
   const lista = ok(conflictos) ?? []
-  const algunFallo = [panel, conflictos, rutas, salidas, sinEntregaValor, trabajos, recogidos, presupuestos].some(fallo)
+  const algunFallo = [panel, vencidos, conflictos, rutas, salidas, sinEntregaValor, trabajos, recogidos, presupuestos].some(fallo)
   // Un solo plan con conflictos: a su ficha, donde se decide. Varios: a la lista de abajo, que lleva a cada ficha.
   const aConflictos = lista.length === 1 && lista[0].plan_id ? `/planes/${lista[0].plan_id}` : '#conflictos'
 
@@ -135,7 +139,9 @@ export function PanelPc({ cliente }: { cliente: SupabaseClient }) {
           {panel === null ? 'Leyendo los vencimientos…'
             : fallo(panel) ? <span className="error">No se han podido leer los vencimientos: {panel.error}</span>
             : p ? <><strong>{plural(p.proximos, 'plan vence', 'planes vencen')} en los próximos 45 días</strong>
-                {' · '}{plural(p.vencidos, 'figura como vencido', 'figuran como vencidos')}: se revisan uno a uno en la Agenda</>
+                {' · '}{fallo(vencidos) ? <span className="error">No se han podido leer los vencidos: {vencidos.error}</span>
+                  : v ? <>{plural(v.activos, 'vencido', 'vencidos')}{otrosVencidos && ` ${otrosVencidos}`}: se revisan uno a uno en Planes SAT</>
+                  : 'leyendo los vencidos…'}</>
             : 'Sin datos de vencimientos.'}
         </span>
         <span className="panel-pc-agenda-ir">Abrir Planes SAT</span>
@@ -159,10 +165,6 @@ export function PanelPc({ cliente }: { cliente: SupabaseClient }) {
               sub={s && (s.entregasHoy === 0 ? 'Ninguna hoy' : `${s.entregasConfirmadas} con cita confirmada`)} />
             <Cifra tono="hoy" texto="Visitas por confirmar" a="/llamadas" valor={de(salidas, (d) => d.porConfirmar)}
               sub={s && (s.sinRespuesta > 0 ? `Para mañana · ${s.sinRespuesta} sin respuesta` : 'Para mañana')} />
-          </Grupo>
-          <Grupo titulo="Comercial">
-            {/* Hueco: los presupuestos aún no tienen fecha de validez en la base; no se puede contar «el que vence hoy». */}
-            <li className="panel-pc-hueco">Nada que contar hoy: los presupuestos aún no llevan fecha de validez.</li>
           </Grupo>
         </Zona>
 
@@ -193,7 +195,7 @@ export function PanelPc({ cliente }: { cliente: SupabaseClient }) {
             <Cifra tono="escapa" texto={`Trabajos abiertos hace más de ${DIAS_QUIETO} días`} a="/trabajos" valor={de(trabajos, (d) => d.quietos.n)}
               sub={t && t.quietos.dias != null ? `El mayor, ${dias(t.quietos.dias)}` : undefined} />
           </Grupo>
-          <Grupo titulo="Comercial">
+          <Grupo titulo="Fabricación">
             <Cifra tono="escapa" texto={`Fabricación abierta hace más de ${DIAS_QUIETO} días`}
               a={TIPO_FABRICACION ? `/trabajos?tipo=${encodeURIComponent(TIPO_FABRICACION)}` : '/trabajos'} valor={de(trabajos, (d) => d.fabricacion.n)}
               sub={t && t.fabricacion.dias != null ? `La mayor, ${dias(t.fabricacion.dias)}` : undefined} />

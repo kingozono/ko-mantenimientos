@@ -6,7 +6,7 @@ import type { Perfil } from '../lib/sesion'
 import { TituloSeccion } from '../componentes/ui/Seccion'
 import { claseConfirmaPeligro } from '../componentes/ui/BotonPeligro'
 import { Insignia } from '../componentes/ui/Piezas'
-import { useMovilAdmin } from '../lib/movilAdmin'
+import { usePantallaEstrecha } from '../lib/movilAdmin'
 import { ClaveGuardado, esRechazoDefinitivo, textoError } from '../lib/escritura'
 import { nombrePapel, type UsuarioLista } from './Usuarios'
 import { Proximamente } from './MiJornada'
@@ -153,8 +153,9 @@ export function RegistroJornada({ cliente, perfil }: { cliente: SupabaseClient; 
 
 /** En el móvil de administración las tablas salen en tarjetas, sin cabecera: cada dato lleva su nombre delante. */
 function useRotulo() {
-  const movilAdmin = useMovilAdmin()
-  return (texto: string) => (movilAdmin ? texto : undefined)
+  // Las dos tablas solo las ve administración: aquí basta con saber si la pantalla es estrecha.
+  const estrecha = usePantallaEstrecha()
+  return (texto: string) => (estrecha ? texto : undefined)
 }
 
 const diaHora = (iso: string) =>

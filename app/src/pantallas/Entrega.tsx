@@ -21,7 +21,8 @@ import { haceDeTecnico, useSesion } from '../lib/sesion'
 import { hoyEnEspana } from '../lib/salidas'
 import { sumarDias } from '../lib/fechas'
 import { TEXTO_SITUACION, resumenDetalle, TEXTO_NIVEL, filaEntregable, mantenidoEnCentro } from '../lib/recogida'
-import { cargarEntrega, guardarCopiaEntrega, leerCopiaEntrega, nombreFilaEntrega, textoResultado, type TrabajoEntrega } from '../lib/entrega'
+import { cargarEntrega, errorEnvio, guardarCopiaEntrega, leerCopiaEntrega, medioPorDefecto, nombreFilaEntrega, textoEnvio, textoResultado,
+  TEXTO_MEDIO, useMedioEntregaDisponible, type MedioEntrega, type TrabajoEntrega } from '../lib/entrega'
 import { CODIGO_OTRA_CUENTA, rpcComoUsuario } from '../lib/cola/envio'
 import { CabeceraTrabajo } from '../componentes/CabeceraTrabajo'
 import { Insignia, type TonoInsignia } from '../componentes/ui/Piezas'
@@ -52,11 +53,14 @@ export function Entrega({ cliente }: { cliente: SupabaseClient }) {
   // Una pantalla por usuario y trabajo: al cambiar de trabajo o de cuenta se monta otra, sin borradores.
   return <PantallaEntrega key={`${sesion.perfil.id}:${trabajoId}`} cliente={cliente}
     trabajoId={Number(trabajoId)} usuarioId={sesion.perfil.id}
-    soloEntregar={!haceDeTecnico(sesion.perfil.rol)} admin={sesion.perfil.rol === 'administracion'} />
+    soloEntregar={!haceDeTecnico(sesion.perfil.rol)} admin={sesion.perfil.rol === 'administracion'}
+    puedeMensajeria={sesion.perfil.rol === 'administracion' || sesion.perfil.rol === 'oficina'} />
 }
 
-function PantallaEntrega({ cliente, trabajoId, usuarioId, soloEntregar = false, admin = false }: {
+function PantallaEntrega({ cliente, trabajoId, usuarioId, soloEntregar = false, admin = false, puedeMensajeria = false }: {
   cliente: SupabaseClient; trabajoId: number; usuarioId: string
+  /** Oficina y administración: pueden registrar un envío por mensajería (como el resto de los transportes). */
+  puedeMensajeria?: boolean
   /** Oficina: solo entregar (sin resultado ni ajuste de alcance). */
   soloEntregar?: boolean
   /** Administración: sin límite de días hacia atrás en la fecha de entrega. */
@@ -67,6 +71,11 @@ function PantallaEntrega({ cliente, trabajoId, usuarioId, soloEntregar = false, 
   const paradaCancelada = useParadaCancelada(cliente, usuarioId, paradaId)   // F1: la oficina la canceló
   const { anotaciones, anotar, anotarJustificante } = useCola()
   const firmaDisponible = useFirmaDisponible(cliente)   // #322: sin servidor compatible no se ofrece la firma
+  // 22/12/2026: medio de la entrega (en mano, lo recoge el cliente, por mensajería). Sin servidor compatible no se ofrece.
+  const medioDisponible = useMedioEntregaDisponible(cliente)
+  const [medioElegido, setMedioElegido] = useState<MedioEntrega | null>(null)   // null = el propuesto
+  const [agencia, setAgencia] = useState('')
+  const [seguimiento, setSeguimiento] = useState('')
   const [firmando, setFirmando] = useState(false)
   // #322: lo que se enseña al cliente queda FIJO al abrir la firma: no se cambia la selección mientras firma.
   const [firmaSel, setFirmaSel] = useState<TrabajoEntrega['filas']>([])
@@ -148,6 +157,12 @@ function PantallaEntrega({ cliente, trabajoId, usuarioId, soloEntregar = false, 
   // Si mientras se firma algún equipo de los enseñados deja de estar terminado (datos nuevos), no se confirma.
   const selCambiada = firmando && firmaSel.some((f) => !terminadas.some((t) => t.id === f.id))
   const sinCantidad = trabajo != null && trabajo.alcance == null
+  // Medio de la entrega: el elegido o el propuesto (por mensajería si el plan es de mensajería y quien entrega puede registrarla).
+  const medio: MedioEntrega | null = !medioDisponible ? null : medioElegido ?? medioPorDefecto(trabajo?.modalidad_sat, puedeMensajeria)
+  const porMensajeria = medio === 'MENSAJERIA'
+  const errorDelEnvio = porMensajeria ? errorEnvio(agencia, seguimiento) : null
+  const conMedio = (args: Record<string, unknown>) => medio == null ? args
+    : porMensajeria ? { ...args, medio, agencia: agencia.trim(), seguimiento: seguimiento.trim() || null } : { ...args, medio }
 
   async function hacer(f: () => Promise<unknown>, ok: string, salto = false) {
     setOcupado(true)
@@ -173,8 +188,8 @@ function PantallaEntrega({ cliente, trabajoId, usuarioId, soloEntregar = false, 
     const filas = sel.map((f) => f.id)
     const n = sel.reduce((s, f) => s + f.cantidad, 0)
     return hacer(async () => {
-      const op = await anotar('trabajo_entregar', { trabajo_id: trabajoId, fecha: fechaEntrega, filas, ...(paradaId ? { parada_id: paradaId } : {}) },
-        `Entrega (${n} ${n === 1 ? 'equipo' : 'equipos'}${fechaEntrega !== hoyEnEspana() ? `, ${fechaCortaIso(fechaEntrega)}` : ''}) · ${etiqueta}`)
+      const op = await anotar('trabajo_entregar', conMedio({ trabajo_id: trabajoId, fecha: fechaEntrega, filas, ...(paradaId ? { parada_id: paradaId } : {}) }),
+        `Entrega${medio === 'RECOGE_CLIENTE' ? ' en el taller' : ''} (${n} ${n === 1 ? 'equipo' : 'equipos'}${fechaEntrega !== hoyEnEspana() ? `, ${fechaCortaIso(fechaEntrega)}` : ''}) · ${etiqueta}`)
       setFirmando(false)
       const datos = { operacion: op, trabajo_id: trabajoId, tipo: 'ENTREGA' as const, filas, cantidad: n }
       // #322: si falla solo el guardado del justificante, queda constancia para volver a firmar sin repetir la entrega.
@@ -192,9 +207,22 @@ function PantallaEntrega({ cliente, trabajoId, usuarioId, soloEntregar = false, 
     if (!trabajo || aEntregar.length === 0) return Promise.resolve()
     const n = aEntregar.reduce((s, f) => s + f.cantidad, 0)
     return hacer(
-      () => anotar('trabajo_entregar', { trabajo_id: trabajoId, fecha: fechaEntrega, filas: aEntregar.map((f) => f.id), ...(paradaId ? { parada_id: paradaId } : {}) },
-        `Entrega (${n} ${n === 1 ? 'equipo' : 'equipos'}${fechaEntrega !== hoyEnEspana() ? `, ${fechaCortaIso(fechaEntrega)}` : ''}) · ${etiqueta}`),
+      () => anotar('trabajo_entregar', conMedio({ trabajo_id: trabajoId, fecha: fechaEntrega, filas: aEntregar.map((f) => f.id), ...(paradaId ? { parada_id: paradaId } : {}) }),
+        `Entrega${medio === 'RECOGE_CLIENTE' ? ' en el taller' : ''} (${n} ${n === 1 ? 'equipo' : 'equipos'}${fechaEntrega !== hoyEnEspana() ? `, ${fechaCortaIso(fechaEntrega)}` : ''}) · ${etiqueta}`),
       'Entrega anotada. Se envía sola en cuanto haya cobertura.',
+      true,
+    )
+  }
+
+  // 22/12/2026: por mensajería no se pide firma ni hay justificante: consta el envío (agencia y nº de seguimiento) y la fecha
+  // de envío es la de entrega (D-T3: entregado al dárselo a la agencia). El servidor crea el transporte «en camino».
+  const entregarPorMensajeria = () => {
+    if (!trabajo || aEntregar.length === 0 || errorDelEnvio) return Promise.resolve()
+    const n = aEntregar.reduce((s, f) => s + f.cantidad, 0)
+    return hacer(
+      () => anotar('trabajo_entregar', conMedio({ trabajo_id: trabajoId, fecha: fechaEntrega, filas: aEntregar.map((f) => f.id), ...(paradaId ? { parada_id: paradaId } : {}) }),
+        `Envío por mensajería (${n} ${n === 1 ? 'equipo' : 'equipos'}${fechaEntrega !== hoyEnEspana() ? `, ${fechaCortaIso(fechaEntrega)}` : ''}) · ${textoEnvio(agencia, seguimiento).replace('Enviado por mensajería · ', '')} · ${etiqueta}`),
+      `Envío por mensajería anotado, sin firma: ${textoEnvio(agencia, seguimiento)}. Se envía solo en cuanto haya cobertura.`,
       true,
     )
   }
@@ -301,16 +329,45 @@ function PantallaEntrega({ cliente, trabajoId, usuarioId, soloEntregar = false, 
             : 'No hay equipos terminados que entregar.'}</p>
         ) : (
           <>
-          <label className="campo">Fecha de entrega
+          {medio && (
+            <fieldset className="campo medio-entrega" disabled={firmando}>
+              <legend>¿Cómo se entrega?</legend>
+              {(['EN_MANO', 'RECOGE_CLIENTE', ...(puedeMensajeria ? ['MENSAJERIA' as const] : [])] as MedioEntrega[]).map((m) => (
+                <label key={m}><input type="radio" name="medio-entrega" checked={medio === m} onChange={() => setMedioElegido(m)} /> {TEXTO_MEDIO[m]}</label>
+              ))}
+              {trabajo.modalidad_sat === 'MENSAJERIA' && (
+                <p className="suave pequeno">{puedeMensajeria ? 'El plan es de mensajería: se propone «Por mensajería».'
+                  : 'El plan es de mensajería: el envío por mensajería lo registra la oficina.'}</p>
+              )}
+            </fieldset>
+          )}
+          {porMensajeria && (
+            <>
+              <label className="campo">Agencia o mensajería (obligatoria)
+                <input value={agencia} maxLength={100} autoComplete="off" onChange={(e) => setAgencia(e.target.value)} />
+              </label>
+              <label className="campo">Nº de seguimiento o expedición (recomendado)
+                <input value={seguimiento} maxLength={100} autoComplete="off" onChange={(e) => setSeguimiento(e.target.value)} />
+              </label>
+              {!seguimiento.trim() && <p className="suave pequeno">Sin nº de seguimiento se puede registrar, pero conviene anotarlo para localizar el envío.</p>}
+              <p className="suave pequeno">Por mensajería no se pide firma: el justificante será «{textoEnvio(agencia || 'agencia', seguimiento)}». Se da por entregado el día del envío.</p>
+            </>
+          )}
+          <label className="campo">{porMensajeria ? 'Fecha de envío' : 'Fecha de entrega'}
             <input type="date" value={fechaEntrega} max={hoyEnEspana()} min={admin ? undefined : sumarDias(hoyEnEspana(), -30)}
                    disabled={firmando} onChange={(e) => setFechaEntrega(e.target.value)} />
           </label>
-          {errorFecha && <p className="error pequeno" role="alert">{errorFecha}</p>}
-          {firmando ? (
+          {errorFecha && <p className="error pequeno" role="alert">{porMensajeria ? errorFecha.replace('fecha de entrega', 'fecha de envío').replace('una entrega', 'un envío') : errorFecha}</p>}
+          {porMensajeria ? (
+            <button className="boton-grande" disabled={ocupado || !abierto || paradaCancelada || aEntregar.length === 0 || !!errorFecha || !!errorDelEnvio}
+                    onClick={() => { void entregarPorMensajeria() }}>
+              {`Registrar envío por mensajería (${aEntregar.reduce((s, f) => s + f.cantidad, 0)} de ${terminadas.reduce((s, f) => s + f.cantidad, 0)})`}
+            </button>
+          ) : firmando ? (
             <>
             <p className="suave pequeno">Mientras el cliente firma, la selección de equipos queda fija. Para cambiarla, «Cancelar».</p>
             {selCambiada && <p className="error" role="alert">Algún equipo de los que se enseñaron ha cambiado de situación. Cancela y vuelve a preparar la entrega.</p>}
-            <FirmaCliente titulo="Justificante de entrega" cantidad={firmaSel.reduce((s, f) => s + f.cantidad, 0)}
+            <FirmaCliente titulo={medio === 'RECOGE_CLIENTE' ? 'Justificante de entrega · lo recoge el cliente en el taller' : 'Justificante de entrega'} cantidad={firmaSel.reduce((s, f) => s + f.cantidad, 0)}
               lineas={firmaSel.map((f) => ({ texto: nombreFilaEntrega(f), cantidad: 1, equipo_id: f.equipo_id }))}
               botonConfirmar="Confirmar entrega" desactivado={ocupado || !abierto || paradaCancelada || !!errorFecha || selCambiada}
               alConfirmar={entregarConJustificante} alCancelar={() => setFirmando(false)} />
@@ -379,7 +436,7 @@ function PantallaEntrega({ cliente, trabajoId, usuarioId, soloEntregar = false, 
         <AjusteAlcance cliente={cliente} trabajo={trabajo} usuarioId={usuarioId} alAjustar={() => { leer(true) }} />
       )}
       <RecuperarJustificante trabajoId={trabajoId} />
-      {trabajo && <JustificantesTrabajo cliente={cliente} trabajoId={trabajoId} />}
+      {trabajo && <JustificantesTrabajo cliente={cliente} trabajoId={trabajoId} conEnvios />}
     </section>
   )
 }

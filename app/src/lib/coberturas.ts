@@ -8,7 +8,9 @@ import { rpcComoUsuario } from './cola/envio'
 
 export type Causa = 'DESGASTE' | 'CAIDA' | 'TRANSPORTE' | 'MAL_USO'
 export type TransportePor = 'KING_OZONO' | 'AGENCIA' | 'CLIENTE'
-export const TEXTO_CAUSA: Record<Causa, string> = { DESGASTE: 'Desgaste', CAIDA: 'Caída o golpe', TRANSPORTE: 'Rotura en el transporte', MAL_USO: 'Mal uso o manipulación' }
+export const TEXTO_CAUSA: Record<Causa, string> = { DESGASTE: 'Desgaste', CAIDA: 'Caída o golpe', TRANSPORTE: 'Rotura en el transporte', MAL_USO: 'Mal uso evidente' }
+/** Ayuda que sale al elegir la causa, igual en todos los sitios donde se elige. Mal uso (administración, 24/12/2026): en la duda, se cubre. */
+export const AYUDA_CAUSA: Partial<Record<Causa, string>> = { MAL_USO: 'Márcalo solo si es muy evidente y haz una foto. Si dudas, deja Desgaste.' }
 export const TEXTO_TRANSPORTE: Record<TransportePor, string> = { KING_OZONO: 'King-Ozono', AGENCIA: 'La agencia', CLIENTE: 'El cliente' }
 export const CAUSAS = Object.keys(TEXTO_CAUSA) as Causa[]
 const enFrase = (c: Causa) => TEXTO_CAUSA[c].toLowerCase()

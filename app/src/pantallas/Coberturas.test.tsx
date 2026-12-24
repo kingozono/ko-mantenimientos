@@ -18,7 +18,7 @@ const YO = '00000000-0000-4000-8000-000000000001'
 const configOk = { ok: true as const, url: 'https://ejemplo.supabase.co', clave: 'sb_publishable_ficticia' }
 const fam = (id: number, nombre: string) => ({ id, codigo: null, nombre, activo: true, familia_padre_id: null, articulos: 0 })
 const FAMILIAS = [fam(1, 'Filtros'), fam(2, 'Lámparas'), fam(3, 'Carcasas'), fam(4, 'Murales ambiente')]
-const TOTAL: Cobertura = { codigo: 'TOTAL', nombre: 'Cobertura TOTAL', explicacion: null, activa: true, orden: 1, viajes_ida: null, viajes_vuelta: null, alcance: 'TODAS', cubre_mal_uso: true,
+const TOTAL: Cobertura = { codigo: 'TOTAL', nombre: 'Cobertura TOTAL', explicacion: null, activa: true, orden: 1, viajes_ida: null, viajes_vuelta: null, alcance: 'TODAS', cubre_mal_uso: false,
   familias: [], exclusiones: [{ familia_id: 3, causa: 'CAIDA' }, { familia_id: 3, causa: 'TRANSPORTE' }], planes: 2 }
 const BASICA: Cobertura = { ...TOTAL, codigo: 'SELECT', nombre: 'Cobertura BÁSICA', orden: 2, viajes_ida: 1, viajes_vuelta: 1, alcance: 'FAMILIAS', planes: 0,
   familias: [{ familia_id: 1, modelo_familia_id: null }, { familia_id: 2, modelo_familia_id: 4 }], exclusiones: [] }
@@ -48,9 +48,11 @@ describe('Datos → Coberturas', () => {
     const total = await screen.findByRole('row', { name: /Cobertura TOTAL/ })
     expect(total).toHaveTextContent('Todas las piezas')
     expect(total).toHaveTextContent('Carcasas por caída o golpe y rotura en el transporte')
+    expect(total).toHaveTextContent('Mal uso evidente')
     expect(total).toHaveTextContent('Sin límite')
     const basica = screen.getByRole('row', { name: /Cobertura BÁSICA/ })
     expect(basica).toHaveTextContent('Filtros; en Murales ambiente, también Lámparas')
+    expect(basica).toHaveTextContent('Lo demásMal uso evidente')
     expect(basica).toHaveTextContent('1 de ida y 1 de vuelta')
   })
   it('la oficina la ve sin poder cambiarla', async () => {
@@ -85,7 +87,8 @@ describe('Datos → Coberturas', () => {
     await userEvent.click(within(form).getByRole('button', { name: 'Añadir lo que no cubre' }))
     await userEvent.selectOptions(within(form).getByLabelText('Familia que no cubre 1'), 'Lámparas')
     await userEvent.selectOptions(within(form).getByLabelText('Causa 1'), 'Caída o golpe')
-    await userEvent.click(within(form).getByRole('checkbox', { name: /mal uso/ }))
+    expect(within(form).getByRole('checkbox', { name: /mal uso/ })).not.toBeChecked()
+    expect(form).toHaveTextContent('en la duda se anota Desgaste y se cubre')
     await userEvent.click(within(form).getByRole('button', { name: 'Guardar' }))
     await waitFor(() => expect(guardado(f, 'fn_cobertura_guardar')).toHaveLength(1))
     expect(guardado(f, 'fn_cobertura_guardar')[0].p_cobertura).toEqual({ nombre: 'Cobertura ficticia', explicacion: null, activa: true, alcance: 'TODAS', cubre_mal_uso: false,
@@ -101,7 +104,7 @@ describe('Ficha del modelo con la regla en la base', () => {
       tablas: { coberturas: [TOTAL, BASICA], modelos_equipos: [{ id: 7, cobertura_definida_en: null, familia_id: 4 }], v_familias_articulos: FAMILIAS, v_grupos_articulos: [],
         modelo_piezas: [1, 2].map((id) => ({ modelo_id: 7, articulo_id: id, cantidad: 1, orden: id, cubre_total: true, cubre_select: false, baja_en: null })), articulos: [art(1, 'Carcasa ficticia'), art(2, 'Placa ficticia'), art(3, 'Filtro ficticio')] },
       rpc: async (fn: string, a: Record<string, unknown>) => (fn === 'fn_modelo_coberturas'
-        ? ok((a.p_articulos ? [q(3, 'TOTAL', true), q(3, 'SELECT', true)] : [q(1, 'TOTAL', true, null, ['CAIDA']), q(1, 'SELECT', false), q(2, 'TOTAL', true), q(2, 'SELECT', false, true)])) : ok(7)) } as never)
+        ? ok((a.p_articulos ? [q(3, 'TOTAL', true), q(3, 'SELECT', true)] : [q(1, 'TOTAL', true, null, ['CAIDA', 'MAL_USO']), q(1, 'SELECT', false), q(2, 'TOTAL', true), q(2, 'SELECT', false, true)])) : ok(7)) } as never)
     render(<PiezasModelo cliente={f.cliente} usuarioId={YO} modeloId={7} puedeCambiar admin={admin} />)
     return f
   }
@@ -112,6 +115,7 @@ describe('Ficha del modelo con la regla en la base', () => {
     expect(screen.getByLabelText('Cobertura BÁSICA: Placa ficticia')).toHaveDisplayValue('Sí, a mano')
     expect(screen.getByText('La regla dice: no')).toBeInTheDocument()
     expect(screen.getByText('Salvo caída o golpe')).toBeInTheDocument()
+    expect(screen.getByText(/El mal uso evidente no entra en: Cobertura TOTAL, Cobertura BÁSICA/)).toBeInTheDocument()
     await userEvent.selectOptions(carcasa, 'si')
     await userEvent.selectOptions(screen.getByLabelText('Cobertura BÁSICA: Placa ficticia'), '')
     await userEvent.type(screen.getByLabelText('Añadir pieza'), 'filtro')
@@ -134,7 +138,7 @@ describe('Ficha del modelo con la regla en la base', () => {
 
 describe('Pieza cambiada, con su causa', () => {
   const OPC = [{ articulo_id: 1, codigo: '9001-1', descripcion: 'Carcasa ficticia', cantidad_habitual: 1, cobertura: 'TOTAL', cobertura_nombre: 'Cobertura TOTAL', cubierta: true, anotada_id: null as number | null, anotada_cantidad: null as number | null,
-    cargo: null as string | null, causas: ['DESGASTE', 'CAIDA', 'TRANSPORTE'], causas_fuera: ['CAIDA', 'TRANSPORTE'], anotada_causa: null as string | null, anotada_transporte_por: null as string | null }]
+    cargo: null as string | null, causas: ['DESGASTE', 'CAIDA', 'TRANSPORTE', 'MAL_USO'], causas_fuera: ['CAIDA', 'MAL_USO', 'TRANSPORTE'], anotada_causa: null as string | null, anotada_transporte_por: null as string | null }]
   function montarPieza(red: () => boolean) {
     let opc = OPC
     const almacen = new AlmacenMemoria()
@@ -165,6 +169,19 @@ describe('Pieza cambiada, con su causa', () => {
     expect(await screen.findByText('La revisa la oficina')).toBeInTheDocument()
     expect(screen.getByText('Rotura en el transporte · lo llevaba: La agencia')).toBeInTheDocument()
     expect(enviadas).toEqual([{ operacion: 'trabajo_pieza_marcar', trabajo_equipo_id: 5, articulo_id: 1, cantidad: 1, causa: 'TRANSPORTE', transporte_por: 'AGENCIA' }])
+  })
+  it('mal uso evidente: parte de desgaste, y al elegirlo pide que sea claro y dice que lo revisa la oficina', async () => {
+    const { ver, enviadas } = montarPieza(() => true)
+    ver()
+    await userEvent.click(await screen.findByRole('button', { name: 'Piezas cambiadas' }))
+    const causa = screen.getByLabelText('Por qué se cambia Carcasa ficticia')
+    expect(causa).toHaveDisplayValue('Desgaste')
+    expect(screen.queryByText(/Si dudas, deja Desgaste/)).not.toBeInTheDocument()
+    await userEvent.selectOptions(causa, 'Mal uso evidente')
+    expect(screen.getByText('Márcalo solo si es muy evidente y haz una foto. Si dudas, deja Desgaste.')).toBeInTheDocument()
+    expect(screen.getByText('No cubierta: la revisa la oficina')).toBeInTheDocument()
+    await userEvent.click(screen.getByRole('checkbox', { name: /Carcasa ficticia/ }))
+    await waitFor(() => expect(enviadas).toEqual([{ operacion: 'trabajo_pieza_marcar', trabajo_equipo_id: 5, articulo_id: 1, cantidad: 1, causa: 'MAL_USO' }]))
   })
   it('sin conexión se anota con lo que ya se había visto y se envía al volver', async () => {
     let red = true

@@ -9,7 +9,7 @@ import type { SupabaseClient } from '@supabase/supabase-js'
 import { Insignia } from './ui/Piezas'
 import { ClaveGuardado, esRechazoDefinitivo, textoError } from '../lib/escritura'
 import { leerOpcionesPiezas, marcarPieza, nombreCobertura, quitarPieza, type OpcionPieza } from '../lib/articulos'
-import { TEXTO_CAUSA, TEXTO_TRANSPORTE, type Causa, type TransportePor } from '../lib/coberturas'
+import { AYUDA_CAUSA, TEXTO_CAUSA, TEXTO_TRANSPORTE, type Causa, type TransportePor } from '../lib/coberturas'
 import { useColaSiHay } from '../lib/cola/ProveedorCola'
 import { TEXTO_ESTADO, type Anotacion } from '../lib/cola/tipos'
 import { guardarCopiaPiezas, leerCopiaPiezas } from '../lib/copiaPiezas'
@@ -31,6 +31,7 @@ const textoMotivo = (causa?: Causa | null, por?: TransportePor | null) => (causa
 function textoSiSeAnota(o: OpcionPieza, causa: Causa): string {
   if (o.cubierta === null) return 'Cobertura sin revisar: se anota, sin cargo por ahora'
   if (causa === 'TRANSPORTE') return 'Rota en el transporte: la revisa la oficina'
+  if (causa === 'MAL_USO' && o.cubierta && o.causas_fuera?.includes('MAL_USO')) return 'No cubierta: la revisa la oficina'
   const cubierta = o.causas_fuera && o.cobertura ? !o.causas_fuera.includes(causa) : o.cubierta
   return cubierta ? 'Cubierta' : 'Sería cargo'
 }
@@ -195,6 +196,7 @@ export function PiezasCambiadas({ cliente, usuarioId, trabajoEquipoId, nombreEqu
                     </select>
                   </label>
                 )}
+                {conCausa && o.anotada_id == null && AYUDA_CAUSA[motivo.causa] && <p className="causa-ayuda" role="status">{AYUDA_CAUSA[motivo.causa]}</p>}
                 {conCausa && o.anotada_id == null && motivo.causa === 'TRANSPORTE' && (
                   <label className="cantidad-pieza">Quién lo llevaba
                     <select value={motivo.por} disabled={!puede || ocupado !== null} aria-label={`Quién llevaba el equipo cuando se rompió ${o.descripcion}`}

@@ -306,11 +306,11 @@ export const nombreCobertura = (codigo: string, deLaBase?: string | null) => deL
 
 export type CoberturaElegible = { codigo: CodigoCobertura; nombre: string
   /** Sin definir si la base aún no tiene los parámetros (migración 20261224130000 sin aplicar). */
-  activa?: boolean; explicacion?: string | null; viajes_ida?: number | null; viajes_vuelta?: number | null }
+  activa?: boolean; explicacion?: string | null; viajes_ida?: number | null; viajes_vuelta?: number | null; cubre_mal_uso?: boolean }
 /** Catálogo de coberturas (R6), también las desactivadas. null si la base aún no lo tiene. */
 export async function leerCoberturas(cliente: SupabaseClient): Promise<CoberturaElegible[] | null> {
   const leer = (c: string) => cliente.from('coberturas').select(c).order('orden')
-  let { data, error } = await leer('codigo, nombre, orden, activa, explicacion, viajes_ida, viajes_vuelta')
+  let { data, error } = await leer('codigo, nombre, orden, activa, explicacion, viajes_ida, viajes_vuelta, cubre_mal_uso')
   if (error?.code === '42703') ({ data, error } = await leer('codigo, nombre, orden'))
   if (error) { if (faltaTabla(error)) return null; throw new Error(error.message) }
   // Sin parámetros en la base, el nombre de SELECT todavía es el antiguo: se enseña el nuevo.

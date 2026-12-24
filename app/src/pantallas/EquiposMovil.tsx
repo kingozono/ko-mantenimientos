@@ -30,7 +30,7 @@ import { codigoTrabajo } from '../lib/trabajoCodigo'
 
 const MAX = 300
 const TONO: Record<Situacion, TonoMovil> = {
-  EN_CLIENTE: 'neutra', RECOGIDO: 'aviso', EN_TALLER: 'info', PARCIAL: 'aviso', TERMINADO: 'ok', ENTREGADO: 'neutra',
+  EN_CLIENTE: 'neutra', RECOGIDO: 'aviso', EN_TALLER: 'info', PARCIAL: 'aviso', TERMINADO: 'ok', ENTREGADO: 'neutra', TRASLADADO: 'neutra',
 }
 
 const ICONOS: Record<Cifra | 'buscar', string[]> = {

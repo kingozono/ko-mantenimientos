@@ -39,6 +39,8 @@ const SITUACION: Record<string, { taller: string; centro: string; tono: TonoInsi
   PARCIAL: { taller: 'A medias', centro: 'A medias', tono: 'aviso' },
   TERMINADO: { taller: 'Terminado, sin entregar', centro: 'Mantenido', tono: 'ok' },
   ENTREGADO: { taller: 'Entregado', centro: 'Terminado', tono: 'ok' },
+  // 2A: la fila de origen de un traslado (el equipo sigue en otro trabajo).
+  TRASLADADO: { taller: 'Pasó a otro trabajo', centro: 'Pasó a otro trabajo', tono: 'neutra' },
 }
 
 function filaEquipo(f: FilaParaTerminar, i: number, t: T): FilaEquipo {

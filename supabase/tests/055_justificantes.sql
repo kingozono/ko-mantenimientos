@@ -189,6 +189,7 @@ insert into public.planes(id, centro_id, periodicidad_meses, nivel_detalle)
 select '9001-01-03', c.id, 12, 'IDENTIFICADOS' from public.centros c;
 insert into public.trabajos(plan_id, tipo, tecnico_id) values ('9001-01-03', 'MANTENIMIENTO', '00000000-0000-0000-0000-00000000d003');
 insert into k select 'tw', max(id)::text from public.trabajos;
+alter table public.trabajo_equipos disable trigger trabajo_equipos_guarda_custodia;   -- 2A: datos heredados (el mismo equipo en dos trabajos), de antes de la guarda
 insert into public.trabajo_equipos(trabajo_id, equipo_id, cantidad)
 select pg_temp.k('tw')::bigint, min(e.id), 1 from public.equipos e;
 insert into k select 'fw', max(id)::text from public.trabajo_equipos;
@@ -199,6 +200,7 @@ select public.fn_trabajo_recoger('00000000-0000-4000-8000-00000000e020', pg_temp
 update public.trabajo_equipos set anulado = true where id = pg_temp.k('fw')::bigint;
 insert into public.trabajo_equipos(trabajo_id, equipo_id, cantidad, situacion)
 select pg_temp.k('tw')::bigint, max(e.id), 1, 'RECOGIDO' from public.equipos e;
+alter table public.trabajo_equipos enable trigger trabajo_equipos_guarda_custodia;
 insert into k select 'jw', public.fn_justificante_registrar('00000000-0000-4000-8000-00000000f030', '00000000-0000-4000-8000-00000000e020',
   array[pg_temp.k('fw')::bigint], 1, null, 'El cliente no está', '00000000-0000-0000-0000-00000000d003', 'MOVIL',
   jsonb_build_array(jsonb_build_object('texto', 'MODELO-FICTICIO · nº F-001', 'cantidad', 1, 'equipo_id', pg_temp.k('ew')::bigint)))::text;

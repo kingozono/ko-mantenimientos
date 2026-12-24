@@ -51,6 +51,8 @@ insert into internas values ('fn_plan_periodicidad_registrar');
 -- Baja de equipos (21/12): la regla del trabajo pendiente (la usan fn_equipo_baja y fn_equipo_baja_comprobar) y el
 -- disparador que limpia los datos de la baja al volver a activo.
 insert into internas values ('fn_equipo_baja_bloqueos'), ('fn_equipo_baja_limpiar');
+-- Encargo 2A (21/12): criterio de custodia, disparador de la guarda y traslado de una fila (los usan las operaciones).
+insert into internas values ('fn_te_custodia'), ('fn_trabajo_equipos_guarda_custodia'), ('fn_trabajo_traslado_fila'), ('fn_equipo_baja_en_taller');
 -- Parada resuelta sola (22/12): la función común y sus disparadores (no se ejecutan a mano).
 insert into internas values ('fn_paradas_resolver'), ('fn_parada_resuelta_fija'), ('fn_trabajos_resolver_paradas'),
   ('fn_trabajo_equipos_resolver_paradas'), ('fn_paradas_resolver_al_enlazar');

@@ -14,7 +14,7 @@
 --      nuevo es una fila nueva; precio vacío = sin precio desde esa fecha. Es NETO, como los del pedido, y no hay precio de compra.
 --   4. `plan_precios`: precio pactado por plan y modelo, con fecha y autor.
 --   5. `fn_plan_precios` (qué precio toca a cada modelo de un plan y de dónde sale) y `fn_pedido_propuesta` (las líneas de siempre, con ese
---      precio): pactado del plan → tarifa vigente → último precio cobrado.
+--      precio): pactado del plan → tarifa vigente → último precio cobrado. Con `modelos_nombres`, un modelo se reconoce aunque se le cambie el nombre.
 --   6. Cierra dos sitios por los que un técnico podía leer precios: la tabla `articulos` (PVP) y los borradores de pedido.
 --
 -- Lo que NO hace:
@@ -196,27 +196,66 @@ end $$;
 revoke all on function public.fn_plan_precios(text, bigint) from public, anon;
 grant execute on function public.fn_plan_precios(text, bigint) to authenticated;
 
--- Una línea del servicio partida por modelo se escribe «Servicio · Modelo». Devuelve ese modelo, o vacío si no es de ninguno. Interna.
+-- Nombres que tuvo cada modelo y hasta cuándo. Una línea del servicio partida por modelo se escribe «Servicio · Modelo», y en un pedido ya
+-- hecho queda el nombre de entonces: con esto se sigue sabiendo de qué modelo es aunque se le cambie. No la lee la app.
+create table if not exists public.modelos_nombres (
+  id        bigint generated always as identity primary key,
+  modelo_id bigint not null references public.modelos_equipos (id),
+  nombre    text not null,
+  hasta     timestamptz not null default clock_timestamp()
+);
+comment on table public.modelos_nombres is 'Nombres anteriores de los modelos de equipo, con la fecha hasta la que valieron. Los apunta un disparador.';
+create index if not exists modelos_nombres_modelo_idx on public.modelos_nombres (modelo_id, hasta);
+alter table public.modelos_nombres enable row level security;
+revoke all on public.modelos_nombres from public, anon, authenticated;
+create or replace function public.fn_modelo_nombre_anterior()
+returns trigger language plpgsql security definer set search_path = '' as $$
+begin
+  insert into public.modelos_nombres (modelo_id, nombre) values (old.id, old.nombre);
+  return null;
+end $$;
+revoke all on function public.fn_modelo_nombre_anterior() from public, anon, authenticated;
+create or replace trigger modelos_equipos_nombre_anterior after update of nombre on public.modelos_equipos
+  for each row when (old.nombre is distinct from new.nombre) execute function public.fn_modelo_nombre_anterior();
+
+-- De una línea «Servicio · Modelo»: el modelo y el nombre con que está escrito. Nada si no es de ninguno. Con fecha, manda quien se llamaba
+-- así ese día (dos modelos pueden haber usado el mismo nombre); sin fecha, el nombre de ahora y luego el más reciente. Internas.
+create or replace function public.fn_pedido_linea_partida(p_descripcion text, p_en timestamptz default null)
+returns table (modelo_id bigint, nombre text) language sql stable security definer set search_path = '' as $$
+  with nombres as (
+    select m.id, m.nombre, (select max(a.hasta) from public.modelos_nombres a where a.modelo_id = m.id) as desde, 'infinity'::timestamptz as hasta from public.modelos_equipos m
+    union all
+    select a.modelo_id, a.nombre, lag(a.hasta) over (partition by a.modelo_id order by a.hasta, a.id), a.hasta from public.modelos_nombres a
+  )
+  select n.id, n.nombre from nombres n
+   where right(p_descripcion, length(n.nombre) + 3) = ' · ' || n.nombre and length(p_descripcion) > length(n.nombre) + 3
+   order by coalesce(p_en, 'infinity'::timestamptz) <= n.hasta and (n.desde is null or coalesce(p_en, 'infinity'::timestamptz) > n.desde) desc,
+            length(n.nombre) desc, n.hasta desc, n.id limit 1 $$;
+revoke all on function public.fn_pedido_linea_partida(text, timestamptz) from public, anon, authenticated;
 create or replace function public.fn_pedido_linea_modelo(p_descripcion text)
-returns bigint language sql stable security definer set search_path = '' as $$
-  select m.id from public.modelos_equipos m
-   where right(p_descripcion, length(m.nombre) + 3) = ' · ' || m.nombre and length(p_descripcion) > length(m.nombre) + 3
-   order by length(m.nombre) desc, m.id limit 1 $$;
+returns bigint language sql stable security definer set search_path = '' as $$ select x.modelo_id from public.fn_pedido_linea_partida(p_descripcion) x $$;
 revoke all on function public.fn_pedido_linea_modelo(text) from public, anon, authenticated;
 
 -- Las líneas que se proponen para el pedido de un plan. Parte de las de siempre (fn_pedido_lineas_propuesta) y cambia el precio de la línea
--- del servicio por el pactado o el de tarifa de cada modelo. Solo si no hay duda de cuál es: la única referencia que hay, o la única de un
--- artículo de servicio, con tantas unidades como equipos tiene el plan. Con varios modelos sale una línea por modelo, con las mismas unidades.
+-- del servicio por el pactado o el de tarifa de cada modelo. Solo si no hay duda de cuál es: la única referencia que hay, la que ya iba
+-- partida por modelo o la única de un artículo de servicio, con tantas unidades como equipos tiene el plan. Con varios modelos sale una
+-- línea por modelo, con las mismas unidades.
 --   · Si el pedido anterior ya iba partido por modelo, esas líneas se reconocen y se vuelven a juntar: cuentan como una sola.
 --   · Un modelo sin pactado ni tarifa conserva lo último que se le cobró A ÉL. Si solo se sabe el precio de otro modelo, queda sin precio.
---   · Si las unidades ya no cuadran con los equipos, las líneas partidas conservan sus unidades y cada una lleva el precio de su modelo.
+--   · Nunca se propone una línea de un modelo que el plan no tiene, venga de su pedido anterior o del de otro plan del cliente.
+--   · Si las unidades del pedido partido ya no cuadran con los equipos, cada modelo que sigue conserva las suyas, los nuevos van con sus
+--     equipos y todas llevan `aviso`.
 --   · Una referencia repetida en el pedido anterior conserva en cada línea su propio precio: el último «por referencia» sería el de otra.
--- Si hay duda, no se toca nada.
+-- Si hay duda no se toca nada, y si el plan tiene pactado o tarifa sin aplicar, las líneas de servicio llevan `aviso`: nunca un precio
+-- antiguo sin decirlo.
 create function public.fn_pedido_propuesta(p_plan_id text)
 returns table (orden smallint, referencia text, descripcion text, cantidad_centesimas integer, pvp_centimos integer, origen text,
-               precio_plan_id text, precio_fecha date, precio_origen text)
+               precio_plan_id text, precio_fecha date, precio_origen text, aviso text)
 language plpgsql stable security definer set search_path = '' as $$
-declare v_equipos int; v_sin_modelo int; v_modelos int; v_con_precio int;
+declare
+  v_equipos int; v_sin_modelo int; v_modelos int; v_con_precio int;
+  v_sin_aplicar constant text := 'Este plan tiene precio pactado o de tarifa y no se ha podido aplicar aquí: no se sabe qué línea es de cada modelo. Revisa el precio.';
+  v_unidades constant text := 'Los equipos del plan no son los del último pedido: revisa las líneas y las unidades.';
 begin
   if not public.fn_es_oficina() then raise exception 'Solo oficina y administración preparan pedidos'; end if;
   select count(*), count(*) filter (where e.modelo_id is null) into v_equipos, v_sin_modelo
@@ -224,54 +263,74 @@ begin
   select count(*), count(*) filter (where coalesce(x.pactado_centimos, x.tarifa_centimos) is not null) into v_modelos, v_con_precio
     from public.fn_plan_precios(p_plan_id) x where x.equipos > 0;
   return query
-  with ultimo as (      -- el mismo pedido del que salen las líneas de siempre
+  with precios as (select * from public.fn_plan_precios(p_plan_id) x where x.equipos > 0),
+  ultimo as (      -- el mismo pedido del que salen las líneas de siempre
     select w.id from public.trabajos w
      where w.plan_id = p_plan_id and w.estado <> 'ANULADO' and exists (select 1 from public.pedido_lineas pl where pl.trabajo_id = w.id and not pl.anulada)
      order by w.abierto_en desc, w.id desc limit 1
   ), base as (
-    select l.*, upper(btrim(l.referencia)) as ref, public.fn_pedido_linea_modelo(l.descripcion) as linea_modelo,
+    select l.*, upper(btrim(l.referencia)) as ref, l.origen = 'ULTIMO_PEDIDO_PLAN' as propia, m.modelo_id as linea_modelo,
+           case when m.modelo_id is null then l.descripcion else left(l.descripcion, length(l.descripcion) - length(m.nombre) - 3) end as servicio,
+           m.modelo_id is not null and not exists (select 1 from precios x where x.modelo_id = m.modelo_id) as ajena,
            count(*) over (partition by upper(btrim(l.referencia))) as veces
       from public.fn_pedido_lineas_propuesta(p_plan_id) l
+      -- Cuándo se escribió la línea: el modelo es el que se llamaba así ese día.
+      left join lateral (select max(pl.creado_en) as en from public.pedido_lineas pl join public.trabajos w on w.id = pl.trabajo_id
+                          where w.plan_id = case when l.origen = 'ULTIMO_PEDIDO_PLAN' then p_plan_id else l.precio_plan_id end and w.estado <> 'ANULADO' and not pl.anulada
+                            and upper(btrim(pl.referencia)) = upper(btrim(l.referencia)) and pl.descripcion = l.descripcion) e on true
+      left join lateral public.fn_pedido_linea_partida(l.descripcion, coalesce(e.en, l.precio_fecha::timestamptz)) m on true
   ), lineas as (
-    select b.orden::int as o, b.ref, b.referencia, b.linea_modelo, b.veces, b.descripcion, b.cantidad_centesimas, b.origen,
-           case when m.id is null then b.descripcion else left(b.descripcion, length(b.descripcion) - length(m.nombre) - 3) end as servicio,
-           coalesce(su.pvp_centimos, b.pvp_centimos) as pvp, case when su.id is null then b.precio_plan_id else p_plan_id end as de_plan,
-           case when su.id is null then b.precio_fecha else su.creado_en::date end as de_fecha, case when su.id is null then b.precio_origen else 'PEDIDO' end as de_origen
+    select b.orden::int as o, b.ref, b.referencia, b.linea_modelo, b.propia, b.ajena, b.descripcion, b.cantidad_centesimas, b.origen, b.servicio,
+           case when z.nada then null else coalesce(su.pvp_centimos, b.pvp_centimos) end as pvp,
+           case when z.nada then null when su.id is null then b.precio_plan_id else p_plan_id end as de_plan,
+           case when z.nada then null when su.id is null then b.precio_fecha else su.creado_en::date end as de_fecha,
+           case when z.nada then null when su.id is null then b.precio_origen else 'PEDIDO' end as de_origen
       from base b
-      left join public.modelos_equipos m on m.id = b.linea_modelo
+      -- El precio de otro plan por un modelo que este no tiene no dice nada de este.
+      cross join lateral (select b.ajena and not b.propia as nada) z
       -- Su propio precio: si la referencia se repite en este pedido, o en el del plan del que venía el último precio.
       left join lateral (
         select pl.id, pl.pvp_centimos, pl.creado_en from public.pedido_lineas pl join ultimo u on u.id = pl.trabajo_id
-         where b.origen = 'ULTIMO_PEDIDO_PLAN' and not pl.anulada and pl.orden = b.orden and upper(btrim(pl.referencia)) = b.ref and pl.descripcion = b.descripcion
-           and (b.veces > 1 or exists (select 1 from public.pedido_lineas o join public.trabajos w on w.id = o.trabajo_id
-                                        where w.plan_id = b.precio_plan_id and w.estado <> 'ANULADO' and not o.anulada and upper(btrim(o.referencia)) = b.ref
-                                        group by o.trabajo_id having count(*) > 1))
+         where b.propia and not pl.anulada and pl.orden = b.orden and upper(btrim(pl.referencia)) = b.ref and pl.descripcion = b.descripcion
+           and (b.veces > 1 or b.linea_modelo is not null
+                or exists (select 1 from public.pedido_lineas o join public.trabajos w on w.id = o.trabajo_id
+                            where w.plan_id = b.precio_plan_id and w.estado <> 'ANULADO' and not o.anulada and upper(btrim(o.referencia)) = b.ref
+                            group by o.trabajo_id having count(*) > 1))
          order by pl.id desc limit 1) su on true
   ), refs as (
-    select g.ref, min(g.o) as o, sum(g.cantidad_centesimas) as unidades, bool_or(g.cantidad_centesimas is null) as sin_unidades, count(*) as n,
-           count(*) = 1 or (count(distinct g.linea_modelo) = count(*) and count(distinct g.servicio) = 1) as clara, count(*) over () as cuantas
+    select g.ref, min(g.o) as o, sum(g.cantidad_centesimas) as unidades, bool_or(g.cantidad_centesimas is null) as sin_unidades,
+           bool_or(g.linea_modelo is not null) as con_modelo, bool_and(g.propia) as propia, count(*) = 1 or (count(distinct g.linea_modelo) = count(*) and count(distinct g.servicio) = 1) as clara,
+           count(*) over () as cuantas, sum(case when bool_or(g.linea_modelo is not null) then 1 else 0 end) over () as partidas,
+           exists (select 1 from public.articulos a where upper(a.codigo) = g.ref and a.es_servicio) as es_servicio
       from lineas g group by g.ref
   ), posibles as (
-    select r.ref, r.o, r.n > 1 as partida, (not r.sin_unidades and r.unidades = v_equipos * 100) or (r.sin_unidades and r.cuantas = 1) as cuadra
+    select r.ref, r.o, r.con_modelo and r.propia as partida,
+           (not r.sin_unidades and r.unidades = v_equipos * 100) or (r.sin_unidades and (r.cuantas = 1 or (r.con_modelo and r.partidas = 1))) as cuadra
       from refs r
-     where r.clara and v_con_precio > 0 and v_sin_modelo = 0
-       and (r.cuantas = 1 or exists (select 1 from public.articulos a where upper(a.codigo) = r.ref and a.es_servicio))
+     where r.clara and v_equipos > 0 and v_sin_modelo = 0 and (v_con_precio > 0 or r.con_modelo) and (r.cuantas = 1 or r.con_modelo or r.es_servicio)
   ), elegida as (       -- la referencia del servicio, si no hay duda: la única que cuadra o, si no cuadra ninguna, la única que ya iba partida
     select c.ref, c.o, c.cuadra from posibles c where c.cuadra and (select count(*) from posibles q where q.cuadra) = 1
     union all
     select c.ref, c.o, false from posibles c where c.partida and not exists (select 1 from posibles q where q.cuadra) and (select count(*) from posibles q where q.partida) = 1
-  ), precios as (select * from public.fn_plan_precios(p_plan_id) x where x.equipos > 0),
-  salida as (
-    -- Lo que no es la línea del servicio, como siempre.
-    select l.o, 0 as sub, l.referencia, l.descripcion, l.cantidad_centesimas, l.pvp, l.origen, l.de_plan, l.de_fecha, l.de_origen
-      from lineas l where not exists (select 1 from elegida e where e.ref = l.ref)
+  ), salida as (
+    -- Lo que no es la línea del servicio, como siempre. Con duda, tampoco se nombra un modelo que el plan no tiene (si se conocen sus equipos).
+    select l.o, 0 as sub, l.referencia, case when z.quitar then l.servicio else l.descripcion end as d, l.cantidad_centesimas, case when not z.quitar then l.pvp end as pvp, l.origen,
+           case when not z.quitar then l.de_plan end as de_plan, case when not z.quitar then l.de_fecha end as de_fecha, case when not z.quitar then l.de_origen end as de_origen,
+           case when not exists (select 1 from elegida) and (z.quitar or (v_con_precio > 0 and (r.cuantas = 1 or r.con_modelo or r.es_servicio))) then v_sin_aplicar end as aviso
+      from lineas l join refs r on r.ref = l.ref
+      cross join lateral (select l.ajena and (not l.propia or (v_equipos > 0 and v_sin_modelo = 0)) as quitar) z
+     where not exists (select 1 from elegida e where e.ref = l.ref)
     union all
-    -- Partida y sin cuadrar: las mismas líneas y unidades, cada una con el precio de su modelo.
-    select l.o, 0, l.referencia, l.descripcion, l.cantidad_centesimas, coalesce(x.pactado_centimos, x.tarifa_centimos, l.pvp), l.origen,
+    -- Partida y sin cuadrar: los modelos que siguen, con sus unidades; los nuevos, con sus equipos; los que ya no están, fuera.
+    select coalesce(l.o, e.o), case when l.o is null then 100 + (row_number() over (order by x.modelo))::int else 0 end, c.referencia, c.servicio || ' · ' || x.modelo,
+           case when l.o is null then x.equipos * 100 else l.cantidad_centesimas end, coalesce(x.pactado_centimos, x.tarifa_centimos, l.pvp), c.origen,
            case when coalesce(x.pactado_centimos, x.tarifa_centimos) is null then l.de_plan end,
            case when x.pactado_centimos is not null then (x.pactado_en at time zone 'Europe/Madrid')::date when x.tarifa_centimos is not null then x.tarifa_desde else l.de_fecha end,
-           case when x.pactado_centimos is not null then 'PACTADO' when x.tarifa_centimos is not null then 'TARIFA' else l.de_origen end
-      from lineas l join elegida e on e.ref = l.ref and not e.cuadra left join precios x on x.modelo_id = l.linea_modelo
+           case when x.pactado_centimos is not null then 'PACTADO' when x.tarifa_centimos is not null then 'TARIFA' else l.de_origen end, v_unidades
+      from elegida e
+      join lateral (select n.referencia, n.servicio, n.origen from lineas n where n.ref = e.ref order by n.o limit 1) c on true
+      cross join precios x left join lineas l on l.ref = e.ref and l.linea_modelo = x.modelo_id
+     where not e.cuadra
     union all
     -- El servicio: una línea por modelo del plan.
     select e.o, (row_number() over (order by x.modelo))::int, c.referencia,
@@ -279,7 +338,7 @@ begin
            coalesce(x.pactado_centimos, x.tarifa_centimos, suya.pvp), c.origen,
            case when coalesce(x.pactado_centimos, x.tarifa_centimos) is null then suya.de_plan end,
            case when x.pactado_centimos is not null then (x.pactado_en at time zone 'Europe/Madrid')::date when x.tarifa_centimos is not null then x.tarifa_desde else suya.de_fecha end,
-           case when x.pactado_centimos is not null then 'PACTADO' when x.tarifa_centimos is not null then 'TARIFA' else suya.de_origen end
+           case when x.pactado_centimos is not null then 'PACTADO' when x.tarifa_centimos is not null then 'TARIFA' else suya.de_origen end, null
       from elegida e
       join lateral (select l.referencia, l.servicio, l.origen from lineas l where l.ref = e.ref order by l.o limit 1) c on true
       cross join precios x
@@ -290,10 +349,10 @@ begin
     -- El cliente no tiene ningún pedido ni albarán: una línea por modelo con precio; la referencia la pone la oficina.
     select 1, (row_number() over (order by x.modelo))::int, '', 'Mantenimiento ' || x.modelo, x.equipos * 100, coalesce(x.pactado_centimos, x.tarifa_centimos), 'TARIFA', null,
            case when x.pactado_centimos is not null then (x.pactado_en at time zone 'Europe/Madrid')::date else x.tarifa_desde end,
-           case when x.pactado_centimos is not null then 'PACTADO' when x.tarifa_centimos is not null then 'TARIFA' end
+           case when x.pactado_centimos is not null then 'PACTADO' when x.tarifa_centimos is not null then 'TARIFA' end, null
       from precios x where not exists (select 1 from base) and v_con_precio > 0 and v_sin_modelo = 0
   )
-  select (row_number() over (order by z.o, z.sub))::smallint, z.referencia, z.descripcion, z.cantidad_centesimas, z.pvp, z.origen, z.de_plan, z.de_fecha, z.de_origen
+  select (row_number() over (order by z.o, z.sub))::smallint, z.referencia, z.d, z.cantidad_centesimas, z.pvp, z.origen, z.de_plan, z.de_fecha, z.de_origen, z.aviso
   from salida z order by 1;
 end $$;
 revoke all on function public.fn_pedido_propuesta(text) from public, anon;

@@ -151,6 +151,9 @@ describe('De dónde sale el precio del pedido', () => {
   it('usa la propuesta nueva y, sin ella en la base, la de siempre', async () => {
     const f = clienteFalso({ sesionInicial: true, tablas: planes, rpc: async (fn: string) => (fn === 'fn_pedido_propuesta' ? ok([linea]) : no) } as never)
     expect((await cargarPreparacion(f.cliente, ['9001-01-01']))[0].lineas[0]).toMatchObject({ precio: '70,00', precioDe: { origen: 'PACTADO' } })
+    // P2-1 de R-111: si no se ha podido aplicar el precio, el aviso de la base llega a la línea.
+    const a = clienteFalso({ sesionInicial: true, tablas: planes, rpc: async () => ok([{ ...linea, precio_origen: 'PEDIDO', aviso: 'Revisa el precio (ficticio)' }]) } as never)
+    expect((await cargarPreparacion(a.cliente, ['9001-01-01']))[0].lineas[0].aviso).toBe('Revisa el precio (ficticio)')
     const v = clienteFalso({ sesionInicial: true, tablas: planes, rpc: async (fn: string) => (fn === 'fn_pedido_lineas_propuesta' ? ok([{ ...linea, precio_origen: 'ALBARAN' }]) : no) } as never)
     expect((await cargarPreparacion(v.cliente, ['9001-01-01']))[0].lineas[0].precioDe).toMatchObject({ origen: 'ALBARAN' })
   })

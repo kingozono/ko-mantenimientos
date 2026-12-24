@@ -2,7 +2,7 @@
 -- pieza cambiada (también por la cola del móvil) y viajes incluidos. Solo datos ficticios (cliente 9001).
 begin;
 create extension if not exists pgtap with schema extensions;
-select plan(80);
+select plan(83);
 
 insert into auth.users (id) select ('00000000-0000-0000-0000-0000000111a' || n)::uuid from generate_series(1, 5) n;
 insert into public.usuarios (id, nombre, rol, activo) values
@@ -296,6 +296,12 @@ select pg_temp.como(2, 'reco', format('select public.fn_trabajo_recoger(%s, %s, 
 select pg_temp.como(2, 'tero', format('select public.fn_trabajo_equipo_terminar(%s, %s, current_date)', pg_temp.c(141), pg_temp.te('w1')));
 select pg_temp.como(2, 'ento', format('select public.fn_trabajo_entregar(%s, %s, current_date, array[%s]::bigint[])', pg_temp.c(142), pg_temp.v('w1'), pg_temp.te('w1')));
 select is(pg_temp.viajes('w1'), 'RECOGIDA:1/-,0/- · ENTREGA:1/-,1/-', '73. registrado por la oficina: una entrega es un viaje, aunque hubiera dos visitas previstas');
+-- P2 de R-108: un trabajo abierto antes de que se contaran los viajes. La migración le pone `viajes_desde`; aquí, a mano.
+update public.trabajos set viajes_desde = now() + interval '1 hour' where id = pg_temp.v('w3')::bigint;
+select is(pg_temp.viajes('w3'), 'RECOGIDA:1/1,0/1 · ENTREGA:1/1,1/1 · ENTREGA:1/1,2/1', '73b. lo hecho antes se ve y se cuenta, pero no sale como cargo por revisar');
+update public.trabajos set viajes_desde = now() - interval '1 hour' where id = pg_temp.v('w3')::bigint;
+select is(pg_temp.viajes('w3'), 'RECOGIDA:1/1,0/1 · ENTREGA:1/1,1/1 · ENTREGA:1/1,2/1 de más', '73c. lo hecho después se cuenta con normalidad');
+select is((select count(*)::int from public.trabajos where viajes_desde is not null), 1, '73d. los trabajos nuevos no llevan esa fecha');
 select pg_temp.como(4, 'v_tec', 'select count(*) from public.trabajo_viajes_revisiones');
 select is(pg_temp.v('v_tec'), '0', '74. el técnico no ve las revisiones de cargos');
 select * from finish();

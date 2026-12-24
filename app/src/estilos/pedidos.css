@@ -125,3 +125,4 @@
 .pedidos .aviso-ya-pedido { margin: 0 0 .5rem; padding: .5rem .75rem; border-radius: 8px; background: #fff3dc; color: #7a5200; font-weight: 600; }
 .pedidos .aviso-pedido-previo { display: flex; flex-wrap: wrap; gap: .75rem; align-items: center; justify-content: space-between; padding: .75rem 1rem; margin-bottom: 1rem; border: 1px solid #f2c46d; border-radius: 12px; background: #fff8e8; color: #7a5200; }
 .pedidos .aviso-pedido-previo p { margin: 0; }
+.lineas-pedido .precio-aviso { color: var(--color-aviso); font-weight: 600; }

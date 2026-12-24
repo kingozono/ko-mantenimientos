@@ -763,6 +763,11 @@ $$;
 alter table public.trabajos add column viajes_incluidos jsonb;
 comment on column public.trabajos.viajes_incluidos is
   'Viajes incluidos por la cobertura al abrir el trabajo, congelados: {"ida": 1, "vuelta": 1}; nulo dentro = sin límite. Vacío: sin cobertura, o abierto antes de esto.';
+-- Los trabajos que ya existen: sus viajes hechos hasta ahora no se revisan, porque nadie los contaba. Los de después, como en cualquier otro.
+-- (Con el valor por defecto se rellenan sin tocar las filas ni disparar nada; luego se quita: un trabajo nuevo lo lleva vacío.)
+alter table public.trabajos add column viajes_desde timestamptz default now();
+alter table public.trabajos alter column viajes_desde drop default;
+comment on column public.trabajos.viajes_desde is 'Trabajo anterior a los viajes: solo salen «de más» los hechos después de este momento. Vacío: todos.';
 create function public.fn_trabajo_fijar_viajes()
 returns trigger language plpgsql security definer set search_path = '' as $$
 begin
@@ -798,16 +803,19 @@ create policy oficina_lee on public.trabajo_viajes_revisiones for select to auth
 create index eventos_parada_idx on public.eventos ((datos ->> 'parada_id')) where datos ? 'parada_id';
 
 create view public.v_viajes_trabajo with (security_invoker = true) as
-  with registradas as (          -- paradas con su acción registrada desde ellas (el móvil dice en qué parada se hizo)
-    select p.id, p.trabajo_id, p.accion from public.paradas p
-    where p.trabajo_id is not null and exists (
-      select 1 from public.eventos e where e.datos ? 'parada_id' and e.datos ->> 'parada_id' = p.id::text
+  with registradas as (          -- paradas con su acción registrada desde ellas (el móvil dice en qué parada se hizo) y cuándo
+    select p.id, p.trabajo_id, p.accion, h.hecha_en from public.paradas p
+    cross join lateral (
+      select min(e.ocurrido_en) as hecha_en from public.eventos e where e.datos ? 'parada_id' and e.datos ->> 'parada_id' = p.id::text
         and e.tipo = any (case p.accion when 'RECOGIDA' then array['trabajo_recoger'] when 'ENTREGA' then array['trabajo_entregar']
-                                        else array['trabajo_registrar_resultado', 'trabajo_equipo_terminar'] end))
+                                        else array['trabajo_registrar_resultado', 'trabajo_equipo_terminar'] end)) h
+    where p.trabajo_id is not null and h.hecha_en is not null
   ),
   hechas as (
     select p.id as parada_id, p.trabajo_id, p.plan_id, p.accion, p.salida_id, s.fecha, t.estado as trabajo_estado, t.cobertura, c.nombre as cobertura_nombre,
-           coalesce(t.viajes_incluidos, jsonb_build_object('ida', c.viajes_ida, 'vuelta', c.viajes_vuelta)) as incluidos
+           coalesce(t.viajes_incluidos, jsonb_build_object('ida', c.viajes_ida, 'vuelta', c.viajes_vuelta)) as incluidos,
+           -- Hecha antes de que se contaran los viajes. Resuelta por la oficina: cuenta el día de la salida, que es cuando se fue.
+           coalesce(coalesce((select r.hecha_en from registradas r where r.id = p.id), s.fecha::timestamp at time zone 'Europe/Madrid') <= t.viajes_desde, false) as previa
     from public.paradas p
     join public.salidas s on s.id = p.salida_id and s.estado <> 'ANULADA'
     join public.trabajos t on t.id = p.trabajo_id and t.estado <> 'ANULADO'
@@ -834,8 +842,8 @@ create view public.v_viajes_trabajo with (security_invoker = true) as
   )
   select q.parada_id, q.trabajo_id, q.plan_id, q.accion, q.fecha, q.trabajo_estado, q.cobertura, q.cobertura_nombre,
          q.idas::integer, q.vueltas::integer, q.idas_incluidas, q.vueltas_incluidas,
-         coalesce(q.ida and q.idas > q.idas_incluidas, false) as ida_de_mas, coalesce(q.vuelta and q.vueltas > q.vueltas_incluidas, false) as vuelta_de_mas,
-         coalesce((q.ida and q.idas > q.idas_incluidas) or (q.vuelta and q.vueltas > q.vueltas_incluidas), false) as de_mas,
+         coalesce(q.ida and q.idas > q.idas_incluidas, false) and not q.previa as ida_de_mas, coalesce(q.vuelta and q.vueltas > q.vueltas_incluidas, false) and not q.previa as vuelta_de_mas,
+         coalesce((q.ida and q.idas > q.idas_incluidas) or (q.vuelta and q.vueltas > q.vueltas_incluidas), false) and not q.previa as de_mas,
          r.revision, r.nota
   from cuenta q left join public.trabajo_viajes_revisiones r on r.parada_id = q.parada_id;
 comment on view public.v_viajes_trabajo is
@@ -873,14 +881,20 @@ grant execute on function public.fn_viaje_revisar(uuid, bigint, text, text, uuid
 
 -- ---------------------------------------------------------------------------
 -- Arreglo de #641 (P2 de R-105): si una familia cambia de nombre justo mientras otro guarda un artículo suyo, el artículo podía quedarse
--- con el nombre antiguo. «for share» espera a que termine el cambio y lee la familia ya cambiada. Lo demás de la función es igual.
+-- con el nombre antiguo. Quien guarda o importa artículos toma primero la tabla de familias en modo compartido, y quien cambia una familia
+-- ya la toma en exclusiva antes de tocar nada: van uno detrás de otro y ninguno espera teniendo algo que el otro necesita. Varios pueden
+-- guardar artículos a la vez. Lo demás de las dos funciones es igual.
 -- ---------------------------------------------------------------------------
-create or replace function public.fn_articulo_familia_copia()
-returns trigger language plpgsql security invoker set search_path = '' as $$
+do $$
+declare
+  f regprocedure; v_def text;
+  v_antes constant text := E'\n  select * into v_quien from public.fn_autor_rol(p_autor);';
+  v_cerrojo constant text := E'\n  lock table public.familias_articulos in share mode;   -- antes que ningún artículo';
 begin
-  new.familia_codigo := null; new.familia_nombre := null;
-  if new.familia_id is not null then
-    select f.codigo, f.nombre into new.familia_codigo, new.familia_nombre from public.familias_articulos f where f.id = new.familia_id for share;
-  end if;
-  return new;
+  foreach f in array array['public.fn_articulo_guardar(uuid,jsonb,uuid,text)', 'public.fn_articulos_importar(uuid,jsonb,uuid,text,boolean)']::regprocedure[] loop
+    v_def := pg_get_functiondef(f);
+    if strpos(v_def, v_cerrojo) > 0 then continue; end if;
+    if length(v_def) - length(replace(v_def, v_antes, '')) <> length(v_antes) then raise exception '% cambió: no se encuentra una sola vez dónde poner el cerrojo', f; end if;
+    execute replace(v_def, v_antes, v_cerrojo || v_antes);
+  end loop;
 end $$;

@@ -1,4 +1,5 @@
--- Vuelta atrás de 20261224140000_tarifa_sat.sql (tarifa SAT y precios pactados, 24/12/2026). Va ANTES que la de 20261224130000.
+-- Vuelta atrás de 20261224140000_tarifa_sat.sql (tarifa SAT y precios pactados, 24/12/2026). ORDEN: después de la vuelta de
+-- 20261224150000 (check) y antes que la de 20261224130000 (coberturas).
 --
 -- Copia la tarifa, los grupos con sus modelos, los conceptos y los precios pactados a una tabla de respaldo sin permisos para la app (se crea
 -- una vez y CADA vuelta añade lo suyo) y quita las tablas y sus funciones. Los pedidos y los borradores no se tocan: guardan su propio precio.
@@ -15,7 +16,7 @@ insert into public.respaldo_vuelta_24140000 (que, fila)
   union all select 'tarifa_precios', to_jsonb(x) from public.tarifa_precios x
   union all select 'plan_precios', to_jsonb(x) from public.plan_precios x;
 
--- fn_pedido_linea_modelo se queda: la usa el borrador, que sigue admitiendo el servicio partido por modelo (puede haber borradores así).
+-- fn_pedido_linea_modelo, con los nombres anteriores de los modelos (modelos_nombres), se queda: la usa el borrador, que sigue admitiendo el servicio partido por modelo (puede haber borradores así).
 drop function public.fn_pedido_propuesta(text);
 drop function public.fn_plan_precios(text, bigint);
 drop function public.fn_tarifa_lista(date);

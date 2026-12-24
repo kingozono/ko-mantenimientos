@@ -67,6 +67,7 @@ insert into internas values ('fn_planes_borrador_quien'), ('fn_planes_borrador_a
 insert into internas values ('fn_plan_tipo_servicio'), ('fn_tipo_servicio_normalizar');
 -- Coberturas con parámetros (24/12): la regla y sus ayudas, y los disparadores que la mantienen al día.
 insert into internas values ('fn_pedido_linea_modelo');
+insert into internas values ('fn_pedido_linea_partida'), ('fn_modelo_nombre_anterior');
 insert into internas values ('fn_coberturas_calculo'), ('fn_modelo_cobertura_huella'), ('fn_modelo_cobertura_vigente'), ('fn_modelo_cobertura_sellar'),
   ('fn_coberturas_refrescar'), ('fn_coberturas_al_cambiar_familia'), ('fn_cobertura_json'), ('fn_plan_cobertura_activa'), ('fn_trabajo_fijar_viajes');
 -- Tarifa SAT (24/12): la tarifa en una fecha, la fecha de hoy y la lectura del borrador con precio (la usan las demás).

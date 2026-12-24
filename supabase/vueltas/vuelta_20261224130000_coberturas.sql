@@ -10,8 +10,10 @@
 -- No toca los eventos. Los viajes dejan de verse. Las piezas ya anotadas conservan su cargo y su revisión.
 -- Al reaplicar, los parámetros y las familias NO vuelven solos (están en el respaldo): las marcas de los modelos quedan como puestas a mano.
 -- ANTES de correrla: que los móviles hayan enviado lo pendiente. Una pieza anotada en la cola después de la vuelta se rechaza (se ve en el móvil).
--- Se ejecuta entera en una sola transacción (psql -1 -v ON_ERROR_STOP=1), para que al negarse no quede nada a medias. Si 20261224140000
--- (tarifa) está aplicada, su vuelta va antes. Ensayo: supabase/vueltas/ensayo_vuelta_20261224130000.sql.
+-- ORDEN: primero la vuelta de 20261224150000 (check), después la de 20261224140000 (tarifa) y al final esta. Con alguna de las dos aplicada
+-- no debe correrse; con el check, se para sin cambiar nada.
+-- Al reaplicar, los viajes hechos hasta ese momento cuentan como anteriores y no salen como cargo por revisar.
+-- Se ejecuta entera en una sola transacción (psql -1 -v ON_ERROR_STOP=1), para que al negarse no quede nada a medias. Ensayo: supabase/vueltas/ensayo_vuelta_20261224130000.sql.
 lock table public.planes, public.trabajos, public.trabajo_piezas, public.coberturas in share row exclusive mode;
 do $$
 declare v text;
@@ -56,15 +58,13 @@ begin
   execute regexp_replace(v_def, E'\n    when ''trabajo_pieza_marcar'' then return [^\n]*\n    when ''trabajo_pieza_quitar'' then return [^\n]*', '');
 end $$;
 
--- La copia del nombre de la familia en los artículos, como en 20261224110000.
-create or replace function public.fn_articulo_familia_copia()
-returns trigger language plpgsql security invoker set search_path = '' as $$
+-- Guardar e importar artículos, como en 20261224110000: sin el cerrojo de las familias.
+do $$
+declare f regprocedure; v_cerrojo constant text := E'\n  lock table public.familias_articulos in share mode;   -- antes que ningún artículo';
 begin
-  new.familia_codigo := null; new.familia_nombre := null;
-  if new.familia_id is not null then
-    select f.codigo, f.nombre into new.familia_codigo, new.familia_nombre from public.familias_articulos f where f.id = new.familia_id;
-  end if;
-  return new;
+  foreach f in array array['public.fn_articulo_guardar(uuid,jsonb,uuid,text)', 'public.fn_articulos_importar(uuid,jsonb,uuid,text,boolean)']::regprocedure[] loop
+    execute replace(pg_get_functiondef(f), v_cerrojo, '');
+  end loop;
 end $$;
 
 -- Viajes.
@@ -74,7 +74,7 @@ drop index public.eventos_parada_idx;
 drop table public.trabajo_viajes_revisiones;
 drop trigger trabajos_fijar_viajes on public.trabajos;
 drop function public.fn_trabajo_fijar_viajes();
-alter table public.trabajos drop column viajes_incluidos;
+alter table public.trabajos drop column viajes_incluidos, drop column viajes_desde;
 
 -- Piezas: vuelven las funciones de 20261220230000 (iguales). Una pieza rota en el transporte y cubierta pasa a «no cubierta»: ya está revisada.
 drop function public.fn_trabajo_pieza_marcar(uuid, bigint, bigint, integer, uuid, text, text, text);

@@ -2,7 +2,7 @@
 -- pedido. Solo datos ficticios (cliente 9001) y precios inventados.
 begin;
 create extension if not exists pgtap with schema extensions;
-select plan(74);
+select plan(84);
 insert into auth.users (id) select ('00000000-0000-0000-0000-0000000112a' || n)::uuid from generate_series(1, 3) n;
 insert into public.usuarios (id, nombre, rol) values ('00000000-0000-0000-0000-0000000112a1', 'Administración ficticia', 'administracion'),
   ('00000000-0000-0000-0000-0000000112a2', 'Oficina ficticia', 'oficina'), ('00000000-0000-0000-0000-0000000112a3', 'Técnico ficticio', 'tecnico');
@@ -241,5 +241,44 @@ select pg_temp.como(3, 'vistas', $$select count(*) from information_schema.colum
 select is(pg_temp.v('vistas'), '0', '72. ninguna vista tiene columnas de precio');
 select pg_temp.como(2, 'art', 'select count(*) from public.articulos'); select is(pg_temp.v('art'), '2', '73. la oficina sigue leyendo los artículos');
 select pg_temp.como(2, 'todos', 'select count(distinct plan_id) from public.fn_plan_precios()'); select is(pg_temp.v('todos'), '3', '74. y los precios de todos los planes, para el Excel');
+
+-- ===== El modelo cambia de nombre o la línea se retoca (P2-1 de R-111) =====
+create function pg_temp.avisos(p_plan text) returns text language plpgsql as $$ begin
+  perform pg_temp.como(2, 'avisos', format('select string_agg(referencia || '' '' || coalesce(left(aviso, 24), ''-''), '' | '' order by orden) from public.fn_pedido_propuesta(%L)', p_plan));
+  return pg_temp.v('avisos'); end $$;
+update public.trabajos set estado = 'CERRADO', cerrado_en = now() where id = pg_temp.v('w')::bigint;
+update public.plan_equipos set baja_en = null where plan_id = '9001-12-01';
+select pg_temp.como(1, 'm1', format('select public.fn_trabajo_abrir(%s, ''9001-12-01'', ''MANTENIMIENTO'', ''CANTIDAD'', 3)', pg_temp.c(200)));
+update public.trabajos set abierto_en = now() + interval '1 minute' where id = pg_temp.v('m1')::bigint;   -- el último del plan
+create function pg_temp.lineas_m1(p_c int, p_mural text) returns void language sql as $$
+  select pg_temp.como(2, 'm1_l', format('select public.fn_pedido_lineas_guardar(%s, %s, %L)::text', pg_temp.c(p_c), pg_temp.v('m1'), jsonb_build_array(pg_temp.lin('Generador ficticio', 1, 20000),
+    pg_temp.lin('Mural ficticio', 2, 7000) || jsonb_build_object('descripcion', p_mural), '{"referencia": "9001-DES", "descripcion": "Desplazamiento", "cantidad_centesimas": 100, "pvp_centimos": 2500}'::jsonb))) $$;
+select pg_temp.lineas_m1(201, 'Servicio ficticio · Mural ficticio');
+select pg_temp.pacta(1, 'm2', 202, jsonb_build_array(jsonb_build_object('plan_id', '9001-12-01', 'modelo_id', pg_temp.m('Mural ficticio'), 'precio_centimos', 9999)));
+create temp table antes_nombre as select md5(string_agg(to_jsonb(pl)::text, '|' order by id)) as h from public.pedido_lineas pl;
+update public.modelos_equipos set nombre = 'Mural ficticio renombrado' where nombre = 'Mural ficticio';
+select is(pg_temp.propone('9001-12-01'), '9001-SAT Servicio ficticio · Generador ficticio 1 x 21000 TARIFA | 9001-SAT Servicio ficticio · Mural ficticio renombrado 2 x 9999 PACTADO | 9001-DES Desplazamiento 1 x 2500 PEDIDO',
+  '75. con el modelo renombrado se siguen aplicando su pactado y la tarifa del otro, y la línea sale con el nombre nuevo');
+select is(pg_temp.avisos('9001-12-01'), '9001-SAT - | 9001-SAT - | 9001-DES -', '76. sin nada que avisar');
+select is((select md5(string_agg(to_jsonb(pl)::text, '|' order by id)) from public.pedido_lineas pl), (select h from antes_nombre), '77. el pedido ya hecho no cambia');
+insert into public.modelos_equipos (nombre) values ('Mural ficticio');
+select is(pg_temp.propone('9001-12-01'), '9001-SAT Servicio ficticio · Generador ficticio 1 x 21000 TARIFA | 9001-SAT Servicio ficticio · Mural ficticio renombrado 2 x 9999 PACTADO | 9001-DES Desplazamiento 1 x 2500 PEDIDO',
+  '78. aunque después otro modelo se llame como se llamaba el primero');
+delete from public.modelos_equipos where nombre = 'Mural ficticio';
+select pg_temp.lineas_m1(204, 'Servicio ficticio Mural (planta 2)');
+select is(pg_temp.propone('9001-12-01'), '9001-SAT Servicio ficticio · Generador ficticio 1 x 20000 PEDIDO | 9001-SAT Servicio ficticio Mural (planta 2) 2 x 7000 PEDIDO | 9001-DES Desplazamiento 1 x 2500 PEDIDO',
+  '79. con la descripción retocada no se sabe qué modelo es: no se adivina');
+select is(pg_temp.avisos('9001-12-01'), '9001-SAT Este plan tiene precio p | 9001-SAT Este plan tiene precio p | 9001-DES Este plan tiene precio p', '80. y se avisa de que hay un precio sin aplicar');
+
+-- ===== Nunca un modelo que el plan no tiene (P2-2 de R-111) =====
+select pg_temp.lineas_m1(205, 'Servicio ficticio · Mural ficticio renombrado');
+select is(pg_temp.propone('9001-12-03'), '9001-DES Desplazamiento ? x 2500 PEDIDO | 9001-SAT Servicio ficticio 1 x 11000 TARIFA | 9001-ALB Albarán ficticio ? x 8000 ALBARAN', '81. un plan sin pedidos propios toma el servicio, no el modelo de otro plan: sale su tarifa');
+update public.trabajos set estado = 'ANULADO' where id = pg_temp.v('w3')::bigint;
+select pg_temp.tarifa(1, 'm5', 206, '2026-12-24', jsonb_build_array(jsonb_build_object('grupo_id', pg_temp.v('g1')::bigint, 'tipo_servicio', 'RUTA_TALLER', 'cobertura', 'TOTAL', 'precio_centimos', 15500)));
+select is(pg_temp.propone('9001-12-02'), '9001-DES Desplazamiento ? x 2500 PEDIDO | 9001-SAT Servicio ficticio 1 x 15500 TARIFA | 9001-ALB Albarán ficticio ? x 8000 ALBARAN', '82. el del mural gris, también');
+select pg_temp.tarifa(1, 'm6', 207, '2026-12-24', jsonb_build_array(jsonb_build_object('grupo_id', pg_temp.v('g1')::bigint, 'tipo_servicio', 'RUTA_TALLER', 'cobertura', 'TOTAL', 'precio_centimos', null)));
+select is(pg_temp.propone('9001-12-02'), '9001-DES Desplazamiento ? x 2500 PEDIDO | 9001-SAT Servicio ficticio 1 x - - | 9001-ALB Albarán ficticio ? x 8000 ALBARAN', '83. y sin precio conocido queda vacío: no toma el de otro modelo');
+update public.plan_equipos set baja_en = now() where plan_id = '9001-12-01' and equipo_id = (select id from public.equipos where numero_serie = 'A3');
+select is(pg_temp.propone('9001-12-01') || ' ' || pg_temp.avisos('9001-12-01'), '9001-SAT Servicio ficticio · Mural ficticio renombrado 2 x 9999 PACTADO | 9001-DES Desplazamiento 1 x 2500 PEDIDO 9001-SAT Los equipos del plan no  | 9001-DES -', '84. si un modelo sale del plan, su línea ya no se propone aunque estuviera en su último pedido, y se avisa');
 select * from finish();
 rollback;

@@ -18,7 +18,7 @@ select tables_are(
     'pegatinas_taller', 'justificantes', 'transportes', 'trabajo_tipos', 'trabajo_terminados', 'trabajo_urgencias',
     'fichaje_ajustes', 'fichaje_personas', 'fichajes', 'fichaje_correcciones',
     'articulos', 'modelo_piezas', 'coberturas', 'trabajo_piezas', 'trabajo_diagnosticos',
-    'modelo_checks', 'modelo_check_lineas', 'trabajo_checks', 'trabajo_check_respuestas',
+    'modelos_nombres', 'modelo_checks', 'modelo_check_lineas', 'trabajo_checks', 'trabajo_check_respuestas',
     'motivos_baja_equipo',
     'avisos_visita',
     'planes_borradores', 'planes_borradores_filas',

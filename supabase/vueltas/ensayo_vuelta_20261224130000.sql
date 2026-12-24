@@ -1,5 +1,6 @@
 -- Ensayo MANUAL de la vuelta atrás de la 20261224130000 (coberturas). No lo ejecuta la CI. Solo en una base local desechable con la
--- 20261224130000 aplicada y sin la 20261224140000, desde la raíz del repositorio:
+-- 20261224130000 aplicada y SIN las posteriores, desde la raíz del repositorio. Si están, antes van sus vueltas, en este orden:
+-- 20261224150000 (check), 20261224140000 (tarifa) y, la última, 20261224130000 (esta).
 --   psql -v ON_ERROR_STOP=1 -f supabase/vueltas/ensayo_vuelta_20261224130000.sql
 -- Secuencia: aplicada → operar → se niega (cobertura nueva) → se niega (transporte sin revisar) → vuelta → operar como antes →
 -- reaplicar → operar → vuelta. Todo en una transacción que termina en ROLLBACK. Solo datos ficticios (cliente 9001), con las funciones reales.
@@ -27,7 +28,7 @@ create function pg_temp.abrir(k int, n int) returns void language sql as $$
 create function pg_temp.sin_rastro(n int) returns void language plpgsql as $$ begin
   if to_regclass('public.v_coberturas') is not null or to_regclass('public.coberturas_familias') is not null or to_regclass('public.modelo_piezas_excepciones') is not null
      or to_regclass('public.v_viajes_trabajo') is not null or to_regclass('public.trabajo_viajes_revisiones') is not null
-     or exists (select 1 from pg_attribute where attname in ('causa', 'viajes_incluidos', 'cobertura_huella', 'cubre_mal_uso') and not attisdropped and attrelid in ('public.trabajo_piezas'::regclass, 'public.trabajos'::regclass, 'public.modelos_equipos'::regclass, 'public.coberturas'::regclass))
+     or exists (select 1 from pg_attribute where attname in ('causa', 'viajes_incluidos', 'viajes_desde', 'cobertura_huella', 'cubre_mal_uso') and not attisdropped and attrelid in ('public.trabajo_piezas'::regclass, 'public.trabajos'::regclass, 'public.modelos_equipos'::regclass, 'public.coberturas'::regclass))
      or position('trabajo_pieza' in pg_get_functiondef('public.fn_movil_ejecutar(uuid,text,jsonb,uuid,text)'::regprocedure) || pg_get_functiondef('public.fn_movil_trabajo(text,jsonb)'::regprocedure)) > 0
      or position('trabajo_equipo_diagnosticar' in pg_get_functiondef('public.fn_movil_ejecutar(uuid,text,jsonb,uuid,text)'::regprocedure)) = 0 then
     raise exception 'ENSAYO FALLA (%): queda algo, o se ha quitado de más', n; end if;

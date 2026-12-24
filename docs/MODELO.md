@@ -69,7 +69,7 @@ Las pruebas de este encargo comprueban la estructura (tablas, RLS, restricciones
 - La regla está en un solo sitio, `fn_coberturas_calculo`. `modelo_piezas_excepciones` es lo puesto a mano y manda sobre la regla. `modelo_piezas.cubre_total` y `cubre_select` son una copia de lectura.
 - Un modelo sin revisar no calcula cobertura. Si cambia lo que se cubre en él (la regla, una familia, una pieza o una excepción), deja de estar revisado.
 - `trabajo_piezas.causa`: `DESGASTE`, `CAIDA`, `TRANSPORTE` o `MAL_USO`. Lo roto en el transporte queda siempre por revisar, con quién lo llevaba. Ninguna cobertura incluye el mal uso (`cubre_mal_uso`), pero solo cuenta si se marca: sin causa o en la duda es `DESGASTE` y se cubre.
-- `v_viajes_trabajo` cuenta los viajes hechos frente a `trabajos.viajes_incluidos`, congelados al abrir. Una recogida es una ida; una entrega, una vuelta; un mantenimiento en el centro, las dos. Una visita fallida no cuenta. Nada se cobra solo.
+- `v_viajes_trabajo` cuenta los viajes hechos frente a `trabajos.viajes_incluidos`, congelados al abrir. Una recogida es una ida; una entrega, una vuelta; un mantenimiento en el centro, las dos. Una visita fallida no cuenta. Nada se cobra solo. En los trabajos anteriores a esto, `viajes_desde` marca desde cuándo se revisan: lo hecho antes se ve, pero no sale como cargo.
 
 ## Tarifa SAT y precios pactados (24/12/2026)
 
@@ -77,7 +77,8 @@ Las pruebas de este encargo comprueban la estructura (tablas, RLS, restricciones
 - `tarifa_grupos` no es `grupos_articulos`: el primero agrupa modelos de equipo que comparten precio; el segundo, artículos.
 - `plan_precios`: precio pactado por plan y modelo, con fecha y autor. Manda sobre la tarifa.
 - `fn_plan_precios` dice qué toca a cada modelo de un plan. En un trabajo ya abierto valen su cobertura congelada y la tarifa del día en que se abrió.
-- `fn_pedido_propuesta` propone el pedido: pactado → tarifa → último precio cobrado. Solo cambia la línea del servicio cuando no hay duda de cuál es. Los pedidos guardan su propio precio: una tarifa nueva no los toca.
+- `fn_pedido_propuesta` propone el pedido: pactado → tarifa → último precio cobrado. Solo cambia la línea del servicio cuando no hay duda de cuál es. Los pedidos guardan su propio precio: una tarifa nueva no los toca. Nunca propone un modelo que el plan no tiene, y si hay precio sin aplicar o los equipos han cambiado, la línea lleva `aviso`.
+- `modelos_nombres` guarda los nombres anteriores de cada modelo (los apunta un disparador): así una línea «Servicio · Modelo» de un pedido antiguo se reconoce aunque el modelo se renombre.
 - El técnico no lee precios: ni estas tablas y funciones, ni `articulos`, ni el precio de los borradores de pedido.
 
 ## Check del técnico (24/12/2026)

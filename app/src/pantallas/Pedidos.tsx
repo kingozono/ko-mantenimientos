@@ -74,7 +74,7 @@ export function PrepararPedidos({ cliente, perfil }: { cliente: SupabaseClient; 
     setPedidos((ps) => ps && ps.map((p, j) => (j === i ? f(p) : p)))
   const cambiarLinea = (i: number, k: number, campo: 'referencia' | 'descripcion' | 'cantidad' | 'precio', v: string) =>
     cambiar(i, (p) => ({ ...p, lineas: p.lineas.map((l, m) => (m === k
-      ? { ...l, [campo]: v, ...(campo === 'precio' || campo === 'referencia' ? { precioDe: null } : {}) } : l)) }))
+      ? { ...l, [campo]: v, ...(campo === 'precio' || campo === 'referencia' ? { precioDe: null, aviso: null } : {}) } : l)) }))
 
   async function generar(ev: FormEvent) {
     ev.preventDefault()
@@ -190,6 +190,7 @@ export function PrepararPedidos({ cliente, perfil }: { cliente: SupabaseClient; 
                       <td className="num"><label><span className="etiqueta-movil" aria-hidden="true">Cantidad</span><input aria-label={`Cantidad, línea ${k + 1}`} inputMode="decimal" value={l.cantidad} onChange={(e) => cambiarLinea(i, k, 'cantidad', e.target.value)} /></label></td>
                       <td className="num"><label><span className="etiqueta-movil" aria-hidden="true">Precio neto unitario (€)</span><input aria-label={`Precio neto unitario, línea ${k + 1}`} inputMode="decimal" value={l.precio} onChange={(e) => cambiarLinea(i, k, 'precio', e.target.value)} /></label>
                         {l.precioDe && <span className="precio-de">{textoPrecioDe(l.precioDe, fechaCorta)}</span>}
+                        {l.aviso && <span className="precio-de precio-aviso" role="note">{l.aviso}</span>}
                       </td>
                       <td>
                         <button type="button" className="quitar-linea" disabled={p.lineas.length === 1}

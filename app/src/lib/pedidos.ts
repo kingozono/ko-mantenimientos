@@ -17,7 +17,9 @@ import { faltaEnLaBase } from './coberturas'
  */
 /** Desde el 24/12/2026 también 'PACTADO' (precio pactado del plan) y 'TARIFA' (tarifa SAT en vigor); la fecha es la suya. */
 export type PrecioDe = { origen: 'PACTADO' | 'TARIFA' | 'PEDIDO' | 'ALBARAN' | null; plan_id: string | null; fecha: string | null }
-export type Linea = { referencia: string; descripcion: string; cantidad: string; precio: string; precioDe?: PrecioDe | null }
+export type Linea = { referencia: string; descripcion: string; cantidad: string; precio: string; precioDe?: PrecioDe | null
+  /** Por qué hay que revisar la línea antes de usarla (lo dice la base); se quita al escribir el precio. */
+  aviso?: string | null }
 
 /** «Último pedido: 9001-01-01 · 02/12/2026» o «Último albarán · 15/10/2026». */
 export function textoPrecioDe(d: PrecioDe, fecha: (iso: string) => string): string {
@@ -95,7 +97,7 @@ type PlanBD = { id: string; cantidad_prevista: number | null; descripcion_equipo
   centros: { nombre: string | null; clientes: { nombre: string; codigo_erp: string } | null } | null }
 type PropuestaBD = { orden: number; referencia: string; descripcion: string; cantidad_centesimas: number | null; pvp_centimos: number | null
   origen: 'ULTIMO_PEDIDO_PLAN' | 'CLIENTE'; precio_plan_id: string | null; precio_fecha: string | null
-  precio_origen?: PrecioDe['origen'] }
+  precio_origen?: PrecioDe['origen']; aviso?: string | null }
 
 /** Las líneas propuestas: pactado del plan → tarifa vigente → último precio cobrado. Sin la tarifa en la base, las de siempre. */
 async function proponer(cliente: SupabaseClient, planId: string): Promise<PropuestaBD[]> {
@@ -128,6 +130,7 @@ export async function cargarPreparacion(cliente: SupabaseClient, planIds: string
           precio: l.pvp_centimos == null ? '' : textoPrecio(l.pvp_centimos),
           precioDe: l.precio_origen || l.precio_plan_id
             ? { origen: l.precio_origen ?? (l.precio_plan_id ? 'PEDIDO' : null), plan_id: l.precio_plan_id, fecha: l.precio_fecha } : null,
+          ...(l.aviso ? { aviso: l.aviso } : {}),
         }))
       : [{ referencia: '', descripcion: DESCRIPCION_POR_DEFECTO, cantidad: String(p.cantidad_prevista ?? 1), precio: '' }]
     const propuesta: OrigenPropuesta = prop.length === 0 ? null : prop.some((l) => l.origen === 'ULTIMO_PEDIDO_PLAN') ? 'PLAN' : 'CLIENTE'

@@ -18,8 +18,8 @@ function Situacion({ c }: { c: CargoPorRevisar }) {
   const causa = c.causa && c.causa !== 'DESGASTE' ? TEXTO_CAUSA[c.causa] : ''
   if (c.cargo === 'PENDIENTE_COBERTURA') return <><Insignia tono="aviso">Cobertura sin revisar{c.cobertura ? ` (${cob(c)})` : ''}: aún no se sabe si es cargo</Insignia>{causa && <span className="suave pequeno"> {causa}</span>}</>
   if (c.causa === 'TRANSPORTE') {
-    return <><Insignia tono="aviso">Rotura en el transporte · decidir quién lo paga</Insignia>
-      <span className="suave pequeno cargo-detalle">Lo llevaba: {c.transporte_por ? TEXTO_TRANSPORTE[c.transporte_por] : 'no consta'}.{c.cobertura ? ` ${cob(c)} ${c.cubierta ? 'la cubre' : 'no la cubre'}.` : ' Sin cobertura.'}</span></>
+    return <><Insignia tono="aviso">Rotura en el transporte</Insignia>
+      <span className="suave pequeno cargo-detalle">Falta decidir quién lo paga. Lo llevaba: {c.transporte_por ? TEXTO_TRANSPORTE[c.transporte_por] : 'no consta'}.{c.cobertura ? ` ${cob(c)} ${c.cubierta ? 'la cubre' : 'no la cubre'}.` : ' Sin cobertura.'}</span></>
   }
   return <><Insignia tono="info">Cargo{c.cobertura ? ` · fuera de ${cob(c)}` : ' · sin cobertura'}</Insignia>{causa && <span className="suave pequeno cargo-detalle">Causa: {causa.toLowerCase()}.</span>}</>
 }
@@ -82,7 +82,7 @@ export function CargosPorRevisar({ cliente, usuarioId }: { cliente: SupabaseClie
     <section className="bloque cargos-revisar" aria-label="Cargos por revisar">
       <h2>Cargos por revisar <Insignia tono="aviso">{lista.length + viajes.length}</Insignia></h2>
       <p className="suave pequeno">
-        Piezas cambiadas que la cobertura no incluye{viajes.length > 0 ? ', viajes que pasan de los incluidos' : ''}{pendientes > 0 ? ', y piezas cuya cobertura aún está sin revisar (todavía no se sabe si se cobran)' : ''}.
+        Piezas cambiadas que la cobertura no incluye{viajes.length > 0 ? ' y viajes que pasan de los incluidos' : ''}{pendientes > 0 ? ', y piezas cuya cobertura aún está sin revisar (todavía no se sabe si se cobran)' : ''}.
         {' '}Cuando pases un cargo al pedido del trabajo («Borradores de trabajos»), márcalo aquí «Ya está en el pedido»; si el trabajo ya está cerrado, pásalo a mano en Líder y anota la referencia del pedido. Si no se cobra, di por qué.
         Lo revisado sale de esta lista.
       </p>
@@ -102,7 +102,7 @@ export function CargosPorRevisar({ cliente, usuarioId }: { cliente: SupabaseClie
               <td>{c.articulo ? <><span className="mono">{c.articulo.codigo}</span> {c.articulo.descripcion}</> : '—'}</td>
               <td className="num">{c.cantidad}</td>
               <td className="num">{euros(c.articulo?.pvp_centimos)}</td>
-              <td><Situacion c={c} /></td>
+              <td><span className="cargo-situacion"><Situacion c={c} /></span></td>
               <td>
                 {noCobra?.id === c.id ? (
                   <span className="acciones">
@@ -124,7 +124,7 @@ export function CargosPorRevisar({ cliente, usuarioId }: { cliente: SupabaseClie
                   <span className="acciones">
                     <button type="button" className="secundario pequeno" disabled={ocupado !== null}
                       onClick={() => (cerrado(c) ? setPedidoLider({ id: c.id, ref: '' }) : void revisar(c, 'EN_PEDIDO', null))}>Ya está en el pedido</button>
-                    <button type="button" className="enlace pequeno" disabled={ocupado !== null}
+                    <button type="button" className="secundario pequeno" disabled={ocupado !== null}
                       onClick={() => setNoCobra({ id: c.id, nota: '' })}>No se cobra</button>
                   </span>
                 )}
@@ -143,7 +143,7 @@ export function CargosPorRevisar({ cliente, usuarioId }: { cliente: SupabaseClie
               <tr key={v.parada_id} aria-label={`Viaje de más ${enlaceTrabajo(v.trabajo_id)}`}>
                 <td><Link to={v.trabajo_estado === 'ABIERTO' ? `/pedidos/borradores/${v.trabajo_id}` : `/trabajos/${v.trabajo_id}`}>{enlaceTrabajo(v.trabajo_id)}</Link></td>
                 <td>{textoAccionViaje(v)} · {new Date(`${v.fecha}T12:00:00`).toLocaleDateString('es-ES')}</td>
-                <td><Insignia tono="info">{textoViajeDeMas(v)}</Insignia><span className="suave pequeno cargo-detalle">{v.cobertura_nombre}. Si la visita se repitió por culpa nuestra, no se cobra.</span></td>
+                <td><span className="cargo-situacion"><Insignia tono="info">{textoViajeDeMas(v)}</Insignia><span className="suave pequeno cargo-detalle">{v.cobertura_nombre}. Si la visita se repitió por culpa nuestra, no se cobra.</span></span></td>
                 <td><RevisarViaje cliente={cliente} usuarioId={usuarioId} viaje={v} alRevisar={() => { setViajes((x) => x.filter((y) => y.parada_id !== v.parada_id)); leer() }} /></td>
               </tr>
             ))}
@@ -181,7 +181,7 @@ function RevisarViaje({ cliente, usuarioId, viaje, alRevisar }: { cliente: Supab
       ) : (
         <>
           <button type="button" className="secundario pequeno" disabled={ocupado} onClick={() => (viaje.trabajo_estado === 'ABIERTO' ? void enviar('EN_PEDIDO', null) : setPide('EN_PEDIDO'))}>Ya está en el pedido</button>
-          <button type="button" className="enlace pequeno" disabled={ocupado} onClick={() => setPide('NO_SE_COBRA')}>No se cobra</button>
+          <button type="button" className="secundario pequeno" disabled={ocupado} onClick={() => setPide('NO_SE_COBRA')}>No se cobra</button>
         </>
       )}
       {error && <span className="error pequeno" role="alert">{error}</span>}

@@ -61,3 +61,12 @@ Las pruebas de este encargo comprueban la estructura (tablas, RLS, restricciones
 - `articulos.familia_codigo` y `familia_nombre` son una copia de lectura que pone un disparador a partir de `familia_id`: no se escriben.
 - De un artículo de Líder, en la app solo se cambian la familia y el grupo (`fn_articulo_guardar`). La importación rellena los que falten y no cambia los que ya hay, salvo con `p_cambiar_apartados`, que es lo que usa la recuperación de un respaldo.
 - Se crean, cambian y desactivan solo con `fn_familia_articulos_guardar` y `fn_grupo_articulos_guardar`. La importación nunca crea ninguna: si falta, se niega y dice cuál.
+
+## Coberturas (24/12/2026)
+
+- `coberturas` son las que se contratan en el plan (`planes.cobertura`). La clave no cambia: la BÁSICA es `SELECT`. Sus parámetros: viajes de ida y de vuelta incluidos (vacío = sin límite), `alcance` (`TODAS` o `FAMILIAS`) y `cubre_mal_uso`.
+- `coberturas_familias`: familias de artículos que cubre, en todos los modelos o solo en los de una familia (`modelos_equipos.familia_id`, de la misma tabla `familias_articulos`). `coberturas_exclusiones`: familia + causa que no cubre.
+- La regla está en un solo sitio, `fn_coberturas_calculo`. `modelo_piezas_excepciones` es lo puesto a mano y manda sobre la regla. `modelo_piezas.cubre_total` y `cubre_select` son una copia de lectura.
+- Un modelo sin revisar no calcula cobertura. Si cambia lo que se cubre en él (la regla, una familia, una pieza o una excepción), deja de estar revisado.
+- `trabajo_piezas.causa`: `DESGASTE`, `CAIDA`, `TRANSPORTE` o `MAL_USO`. Lo roto en el transporte queda siempre por revisar, con quién lo llevaba.
+- `v_viajes_trabajo` cuenta los viajes hechos frente a `trabajos.viajes_incluidos`, congelados al abrir. Una recogida es una ida; una entrega, una vuelta; un mantenimiento en el centro, las dos. Una visita fallida no cuenta. Nada se cobra solo.

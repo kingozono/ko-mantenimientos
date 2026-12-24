@@ -193,7 +193,7 @@ describe('Cargos por revisar', () => {
       { id: 1, trabajo_id: 13, cantidad: 1, cargo: 'POR_REVISAR', cobertura: 'TOTAL', cubierta: true, causa: 'TRANSPORTE', transporte_por: 'AGENCIA', catalogo: { nombre: 'Cobertura TOTAL' }, anotado_en: '2026-12-20T10:00:00Z', baja_en: null, revision: null, articulo: { codigo: '9001-1', descripcion: 'Lámpara ficticia', pvp_centimos: 100 } }] } } as never)
     render(<MemoryRouter><CargosPorRevisar cliente={f.cliente} usuarioId={YO} /></MemoryRouter>)
     const fila = await screen.findByRole('row', { name: 'Cargo Lámpara ficticia' })
-    expect(fila).toHaveTextContent('decidir quién lo paga')
+    expect(fila).toHaveTextContent('Falta decidir quién lo paga')
     expect(fila).toHaveTextContent('Lo llevaba: La agencia. Cobertura TOTAL la cubre.')
     const v = await screen.findByRole('row', { name: 'Viaje de más T-00013' })
     expect(v).toHaveTextContent(textoViajeDeMas(viaje))

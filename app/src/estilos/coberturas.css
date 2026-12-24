@@ -1,6 +1,6 @@
 /* Coberturas (24/12/2026): Datos → Coberturas (dentro de .fv, con la tabla y el formulario de tipos-servicio.css), la ficha del modelo, la causa
    de una pieza cambiada y los cargos por revisar. */
-.cob-lista .ts-tabla tbody th { width: 26%; }
+@container (min-width: 701px) { .cob-lista .ts-tabla tbody th { width: 26%; } }
 .cob-lista .ts-tabla td:nth-child(5) { white-space: nowrap; }
 .cob-renglon { display: block; }
 .cob-bloque { display: grid; gap: 0.75rem; padding: 1rem 1.125rem; background: var(--fv-panel); border: 1px solid var(--fv-linea); border-radius: var(--fv-radio-fila); min-width: 0; }
@@ -26,8 +26,10 @@
 .pieza-motivo, .cargo-detalle { display: block; }
 .panel-piezas .cantidad-pieza select { min-height: 2.75rem; max-width: 100%; padding: 0 0.5rem; border: 1px solid var(--color-borde-fuerte); border-radius: var(--radio); background: var(--color-superficie); color: var(--color-tinta); font: inherit; }
 .panel-piezas .cantidad-pieza input { min-height: 2.75rem; }
+.cargo-situacion { display: block; min-width: 0; }
 
 @media (max-width: 700px) {
+  .piezas-cambiadas > button.enlace, .piezas-modelo .lista-piezas .cantidad input { min-height: 44px; }
   .cob-fila { grid-template-columns: minmax(0, 1fr); padding-bottom: 0.75rem; border-bottom: 1px solid var(--fv-linea); }
   .cob-bloque > .campo { max-width: none; }
   .cob-anadir, .cob-familia button { justify-self: stretch; flex: 1 1 100%; min-height: 44px; }

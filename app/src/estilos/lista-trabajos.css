@@ -17,7 +17,9 @@
 .trab-tipo { position: relative; min-width: 0; }
 .trab-tipo-ver { display: flex; color: var(--fv-tinta); text-decoration: none; border-radius: 14px; }
 .trab-tipos-con .trab-tipo-ver { align-items: center; gap: 0.75rem; min-height: 60px; height: 100%; padding: 0.625rem 3.5rem 0.625rem 1rem; border: 1px solid var(--fv-linea); background: #fff; box-shadow: var(--fv-sombra); }
-.trab-tipos-con .trab-tipo-ver:hover { border-color: #aeb8d8; }
+/* Borde azul al pasar el ratón o llegar con el teclado, como en Mapa de Planes SAT (administración, 24/12/2026). */
+.tl .trab-tipo .trab-tipo-ver:focus-visible { border-color: var(--color-accion); }
+@media (hover: hover) and (pointer: fine) { .tl .trab-tipo .trab-tipo-ver:hover { border-color: var(--color-accion); } }
 .trab-tipo-cabeza { display: inline-flex; align-items: center; gap: 0.75rem; color: var(--fv-suave); }
 .trab-tipo-icono, .trab-tipo-icono svg { display: inline-flex; width: 22px; height: 22px; }
 .trab-tipo-cifra { font-size: 1.5rem; line-height: 1; color: var(--fv-tinta); font-variant-numeric: tabular-nums; }
@@ -37,7 +39,7 @@
 .trab-todos.elegido { border-color: var(--fv-tinta); background: var(--fv-elegido); }
 .trab-tipos-sin { display: contents; }
 .trab-tipos-sin .trab-tipo-ver { align-items: center; gap: 0.375rem; min-height: 44px; padding: 0 2.375rem 0 0.5rem; color: var(--fv-suave); font-size: 0.8125rem; border: 1px solid transparent; }
-.trab-tipos-sin .trab-tipo-ver:hover { color: var(--fv-tinta); }
+@media (hover: hover) and (pointer: fine) { .trab-tipos-sin .trab-tipo-ver:hover { color: var(--fv-tinta); } }
 .trab-tipos-sin .trab-tipo-ver strong { font-weight: 400; white-space: nowrap; }
 .trab-tipos-sin .trab-tipo-cifra { display: none; }
 .trab-tipos-sin .trab-tipo-icono, .trab-tipos-sin .trab-tipo-icono svg { width: 16px; height: 16px; }

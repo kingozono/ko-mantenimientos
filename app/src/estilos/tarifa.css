@@ -1,0 +1,56 @@
+/* Tarifa SAT (24/12/2026): Datos → Tarifa SAT (dentro de .fv), los precios en la ficha del plan y su resumen en los pedidos. */
+.tar-precios { display: grid; grid-template-columns: minmax(0, 1fr); gap: 1rem; container-type: inline-size; }
+.tar-precios h2 { margin: 0; font-size: 1.125rem; }
+.tar-precios p { margin: 0; }
+.fv form.tar-precios { max-width: none; }
+.tar-barra { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 0.75rem 1rem; }
+.tar-barra .campo { display: flex; flex-direction: column; gap: 0.25rem; flex: 1 1 11rem; max-width: 18rem; min-width: 0; }
+.tar-barra .campo :is(input, select), .tar-nombre input { width: 100%; min-height: 44px; }
+.tar-barra .filtro-casilla { min-height: 44px; }
+.tar-nombre { max-width: 28rem; }
+.tar-excel { display: flex; flex-wrap: wrap; gap: 0.5rem; margin-left: auto; }
+.tar-excel p { flex: 1 1 100%; }
+.tar-tabla { width: 100%; border-collapse: collapse; }
+.tar-tabla thead th { text-align: left; padding: 0.5rem 0.75rem; font-size: 0.8125rem; font-weight: 500; color: var(--fv-suave); }
+.tar-tabla tbody :is(th, td) { text-align: left; padding: 0.5rem 0.75rem; border-top: 1px solid var(--fv-linea); vertical-align: middle; font-variant-numeric: tabular-nums; }
+.tar-tabla tbody th { color: var(--fv-tinta); font-weight: 600; min-width: 11rem; }
+.tar-tabla td input { width: 100%; max-width: 9rem; min-height: 44px; text-align: right; font-variant-numeric: tabular-nums; }
+.tar-tabla td input.cambiada { background: var(--fv-elegido); border-color: var(--fv-azul); font-weight: 600; }
+.tar-modelos, .tar-luego { display: block; font-weight: 400; }
+.tar-sueltos { max-width: 32rem; }
+.tar-previa { display: grid; grid-template-columns: minmax(0, 1fr); gap: 0.75rem; padding: 1.125rem 1.25rem; background: var(--fv-panel); border: 1px solid var(--fv-azul); border-radius: var(--fv-radio); }
+.tar-cambios { background: var(--color-superficie); }
+.tar-errores ul { margin: 0.375rem 0 0; padding-left: 1.25rem; }
+.tar-guardar { position: sticky; top: 0; z-index: 5; padding: 0.625rem 0; background: var(--color-superficie); }
+.tar-grupos { list-style: none; margin: 0; padding: 0; }
+.tar-grupos li { display: flex; align-items: center; justify-content: space-between; gap: 1rem; padding: 0.75rem 0; border-top: 1px solid var(--fv-linea); }
+.tar-elegir { border: 1px solid var(--fv-linea); border-radius: var(--fv-radio-fila); padding: 0.75rem 1rem; margin: 0; min-width: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(min(16rem, 100%), 1fr)); gap: 0 1rem; }
+.tar-elegir .filtro-casilla { min-height: 44px; }
+
+.precios-plan ul { list-style: none; margin: 0; padding: 0; }
+.precios-plan li { padding: 0.75rem 0; border-top: 1px solid var(--fv-linea); }
+.precios-plan li p { margin: 0 0 0.25rem; }
+.precios-campos { display: grid; grid-template-columns: minmax(7rem, 1fr) minmax(0, 2fr); gap: 0.75rem; margin: 0.375rem 0; }
+.precios-campos .campo { display: flex; flex-direction: column; gap: 0.25rem; min-width: 0; }
+.precios-campos input { width: 100%; min-height: 44px; }
+.precios-pedido { margin: 0.5rem 0 0.75rem; padding: 0.625rem 0.875rem; border: 1px solid var(--color-borde); border-radius: var(--radio); background: var(--color-fondo); }
+.precios-pedido p { margin: 0; }
+.precios-pedido ul { margin: 0.25rem 0 0; padding-left: 1.25rem; }
+
+@container (max-width: 700px) {
+  .tar-tabla, .tar-tabla tbody { display: block; }
+  .tar-tabla thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  .tar-tabla tbody tr { display: block; padding: 0.875rem 1rem; border: 1px solid var(--fv-linea); border-radius: var(--fv-radio-dato); }
+  .tar-tabla tbody tr + tr { margin-top: 0.625rem; }
+  .tar-tabla tbody th { display: block; border: 0; padding: 0 0 0.375rem; }
+  .tar-tabla tbody td { display: flex; align-items: center; justify-content: space-between; gap: 1rem; border: 0; padding: 0.25rem 0; text-align: right; }
+  .tar-tabla td[data-titulo]::before { content: attr(data-titulo); color: var(--fv-suave); text-align: left; }
+  .tar-tabla td input { max-width: 8rem; }
+}
+@media (max-width: 700px) {
+  .tar-guardar { position: static; }
+  .tar-barra .campo { flex: 1 1 100%; max-width: none; }
+  .tar-excel { margin-left: 0; flex: 1 1 100%; }
+  .tar-excel button { flex: 1 1 auto; min-height: 44px; }
+  .precios-plan button { width: 100%; min-height: 44px; }
+}

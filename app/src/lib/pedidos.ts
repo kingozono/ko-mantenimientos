@@ -1,6 +1,7 @@
 // Pedidos para el ERP (#118). La pantalla solo llama a funciones de la base de datos (#117, #50, #51):
 //   · fn_pedido_lineas_propuesta(p_plan_id)           artículos del último pedido del plan (o, si nunca tuvo,
 //     los del cliente sin cantidad) con el último precio de ese artículo para el cliente y de dónde sale
+//   · fn_pedido_propuesta(p_plan_id)                  las mismas, con el precio pactado o el de tarifa si lo hay (24/12/2026)
 //   · fn_pedidos_preparar(p_clave, p_pedidos, p_fecha) abre un trabajo por plan, guarda sus líneas y
 //     genera el fichero en una operación; devuelve fichero_id, nombre_fichero y contenido (bytes cp1252)
 //   · fn_pedidos_marcar_importado / fn_pedidos_retirar / fn_pedidos_confirmar_revision
@@ -8,17 +9,21 @@
 // Repositorio público: sin datos.
 import type { SupabaseClient } from '@supabase/supabase-js'
 import { rpcComoUsuario } from './cola/envio'
+import { faltaEnLaBase } from './coberturas'
 
 /**
  * precioDe: de dónde sale el precio propuesto. 'PEDIDO': último pedido de KO-MTO del cliente con ese
  * artículo (plan y fecha); 'ALBARAN': último albarán del ERP (precio neto; sin plan).
  */
-export type PrecioDe = { origen: 'PEDIDO' | 'ALBARAN' | null; plan_id: string | null; fecha: string | null }
+/** Desde el 24/12/2026 también 'PACTADO' (precio pactado del plan) y 'TARIFA' (tarifa SAT en vigor); la fecha es la suya. */
+export type PrecioDe = { origen: 'PACTADO' | 'TARIFA' | 'PEDIDO' | 'ALBARAN' | null; plan_id: string | null; fecha: string | null }
 export type Linea = { referencia: string; descripcion: string; cantidad: string; precio: string; precioDe?: PrecioDe | null }
 
 /** «Último pedido: 9001-01-01 · 02/12/2026» o «Último albarán · 15/10/2026». */
 export function textoPrecioDe(d: PrecioDe, fecha: (iso: string) => string): string {
   const f = d.fecha ? ` · ${fecha(d.fecha)}` : ''
+  if (d.origen === 'PACTADO') return `Precio pactado${f}`
+  if (d.origen === 'TARIFA') return `Tarifa SAT${d.fecha ? ` desde el ${fecha(d.fecha)}` : ''}`
   if (d.origen === 'ALBARAN') return `Último albarán${f}`
   return `Último pedido${d.plan_id ? `: ${d.plan_id}` : ''}${f}`
 }
@@ -90,7 +95,15 @@ type PlanBD = { id: string; cantidad_prevista: number | null; descripcion_equipo
   centros: { nombre: string | null; clientes: { nombre: string; codigo_erp: string } | null } | null }
 type PropuestaBD = { orden: number; referencia: string; descripcion: string; cantidad_centesimas: number | null; pvp_centimos: number | null
   origen: 'ULTIMO_PEDIDO_PLAN' | 'CLIENTE'; precio_plan_id: string | null; precio_fecha: string | null
-  precio_origen?: 'PEDIDO' | 'ALBARAN' | null }
+  precio_origen?: PrecioDe['origen'] }
+
+/** Las líneas propuestas: pactado del plan → tarifa vigente → último precio cobrado. Sin la tarifa en la base, las de siempre. */
+async function proponer(cliente: SupabaseClient, planId: string): Promise<PropuestaBD[]> {
+  const r = await cliente.rpc('fn_pedido_propuesta', { p_plan_id: planId })
+  if (!r.error && Array.isArray(r.data)) return r.data as PropuestaBD[]
+  if (r.error && !faltaEnLaBase(r.error)) throw new Error(r.error.message)
+  return (comprobar(await cliente.rpc('fn_pedido_lineas_propuesta', { p_plan_id: planId })) ?? []) as PropuestaBD[]
+}
 
 /**
  * Planes elegidos con su propuesta: los artículos y cantidades del último pedido del plan o, si nunca
@@ -103,7 +116,7 @@ export async function cargarPreparacion(cliente: SupabaseClient, planIds: string
     .in('id', planIds)) ?? []) as unknown as PlanBD[]
   const porId = new Map(planes.map((p) => [p.id, p]))
   const propuestas = await Promise.all(planIds.map(async (id) =>
-    (comprobar(await cliente.rpc('fn_pedido_lineas_propuesta', { p_plan_id: id })) ?? []) as PropuestaBD[]))
+    await proponer(cliente, id)))
   return planIds.filter((id) => porId.has(id)).map((id) => {
     const p = porId.get(id)!
     const prop = propuestas[planIds.indexOf(id)]

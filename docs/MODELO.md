@@ -70,3 +70,12 @@ Las pruebas de este encargo comprueban la estructura (tablas, RLS, restricciones
 - Un modelo sin revisar no calcula cobertura. Si cambia lo que se cubre en él (la regla, una familia, una pieza o una excepción), deja de estar revisado.
 - `trabajo_piezas.causa`: `DESGASTE`, `CAIDA`, `TRANSPORTE` o `MAL_USO`. Lo roto en el transporte queda siempre por revisar, con quién lo llevaba.
 - `v_viajes_trabajo` cuenta los viajes hechos frente a `trabajos.viajes_incluidos`, congelados al abrir. Una recogida es una ida; una entrega, una vuelta; un mantenimiento en el centro, las dos. Una visita fallida no cuenta. Nada se cobra solo.
+
+## Tarifa SAT y precios pactados (24/12/2026)
+
+- `tarifa_precios`: precio neto por modelo de equipo o grupo de modelos (`tarifa_grupos`, `modelos_equipos.tarifa_grupo_id`), tipo de servicio y cobertura (vacía = sin cobertura), desde una fecha. Vale el de fecha más reciente que haya llegado; vacío es «sin precio». Los precios sin modelo van por `tarifa_conceptos`.
+- `tarifa_grupos` no es `grupos_articulos`: el primero agrupa modelos de equipo que comparten precio; el segundo, artículos.
+- `plan_precios`: precio pactado por plan y modelo, con fecha y autor. Manda sobre la tarifa.
+- `fn_plan_precios` dice qué toca a cada modelo de un plan. En un trabajo ya abierto valen su cobertura congelada y la tarifa del día en que se abrió.
+- `fn_pedido_propuesta` propone el pedido: pactado → tarifa → último precio cobrado. Solo cambia la línea del servicio cuando no hay duda de cuál es. Los pedidos guardan su propio precio: una tarifa nueva no los toca.
+- El técnico no lee precios: ni estas tablas y funciones, ni `articulos`, ni el precio de los borradores de pedido.

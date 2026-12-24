@@ -16,6 +16,7 @@ import { PlanosCentro } from '../componentes/PlanosCentro'
 import { TrabajosDelPlan } from '../componentes/TrabajosDelPlan'
 import { PiezasModelo } from '../componentes/PiezasModelo'
 import { CoberturaPlan } from '../componentes/CoberturaPlan'
+import { PreciosPlan } from '../componentes/PreciosPlan'
 import { PlanesCentro } from '../componentes/PlanesCentro'
 import {
   CAMPOS_CORRECCION, DEF, DEFECTO_ALTA, ETIQUETA_CORRECCION, camposDe, crear, datosAlta, inicioAlta,
@@ -187,6 +188,7 @@ function Ficha({ cliente, perfil, tabla, registro }: { cliente: SupabaseClient; 
       )}
       {/* #545: cobertura contratada (TOTAL, SELECT o ninguna); la cambia administración. */}
       {tabla === 'planes' && <CoberturaPlan cliente={cliente} usuarioId={perfil.id} planId={registro} admin={admin} />}
+      {tabla === 'planes' && <PreciosPlan cliente={cliente} usuarioId={perfil.id} planId={registro} admin={admin} />}
       {tabla === 'planes' && original.centro_id != null && (
         <Hijos titulo="Equipos del centro" tabla="equipos" filas={equiposCentro}
           nota="El alta deja el equipo en el centro de este plan (no lo vincula al plan). «Descripción de los equipos» y «Unidades previstas» no crean equipos."

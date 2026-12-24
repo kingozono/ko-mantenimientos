@@ -104,7 +104,6 @@
 .fv .panel-pc-cifra.tono-escapa.pide { background: var(--fv-rojo-fondo); }
 .fv .panel-pc-cifra.pide .panel-pc-sub { color: var(--fv-texto); }
 .fv .panel-pc-cifra.tono-escapa.pide .panel-pc-valor { color: var(--fv-rojo); }
-.fv .panel-pc-hueco { border: 0; padding: 0.25rem 0.875rem; }
 .fv .panel-pc-conflictos { background: #fff; }
 
 @media (max-width: 1180px) {

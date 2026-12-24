@@ -1,9 +1,9 @@
 // Pantalla del técnico: ruta del día. Pensada para el móvil y una mano: tarjetas grandes, botones
 // de 48 px abajo de cada tarjeta y lo importante arriba (orden, acción, hora y cliente).
+import { AvisoFicharEntradaAqui } from '../componentes/AvisoFicharEntrada'
 import { AvisoUrgencia, MarcaUrgencia, claseUrgencia } from '../componentes/Urgencia'
 import { compararUrgencia, seDestaca, useUrgenciaDe, type MarcasUrgencia, type NivelUrgencia } from '../lib/urgencia'
 import { useActualizarEnCabecera } from '../componentes/ActualizarCabecera'
-import { ListosParaEntregar } from '../componentes/ListosParaEntregar'
 import { Fragment, useCallback, useEffect, useRef, useState } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
 import type { SupabaseClient } from '@supabase/supabase-js'
@@ -27,6 +27,7 @@ import { OrdenarParadas, salidasOrdenables } from '../componentes/OrdenarParadas
 import { paradasConOrdenPendiente, reordenesPendientes, textoOrdenRechazado } from '../lib/reordenar'
 import { lineaAplazamiento } from '../lib/posponer'
 import { anotadaEnCola, situacionSig, type SituacionSig } from '../lib/siguienteParada'
+import { horaCorta, resolucionParada, textoErrorQuitar, textoResolucion, type ResolucionParada } from '../lib/paradaResuelta'
 
 const ACCION: Record<Accion, string> = {
   RECOGIDA: 'Recogida',
@@ -57,10 +58,18 @@ type Estado =
   | { tipo: 'ok'; de: De; ruta: Ruta; copia: boolean }
   | { tipo: 'error'; de: De; mensaje: string }
 
-export function RutaDia({ cliente, usuarioId, tecnico = '', etiqueta = 'Tu ruta', listosPropios = true }: {
-  /** Aviso «listo para entregar» (15/12 23:32) en la ruta propia del técnico; no al ver la ruta de otro. */
-  listosPropios?: boolean
+/** 23/12 (administración): arriba, el aviso «No has fichado la entrada» (solo al técnico que ficha y aún no ha entrado). */
+export function RutaDia(props: Parameters<typeof RutaDiaContenido>[0]) {
+  return <>{!props.hojaParaImprimir && <AvisoFicharEntradaAqui cliente={props.cliente} />}<RutaDiaContenido {...props} /></>
+}
+
+function RutaDiaContenido({ cliente, usuarioId, tecnico = '', etiqueta = 'Tu ruta', hojaParaImprimir = false, telefonoOficina = null }: {
+  /** Botón «Hoja de ruta para imprimir» (#48). Decisión de administración del 23/12: el técnico ya no lo tiene en su Ruta
+   *  del día del móvil; solo lo conserva la vista de administración (RutaDeTecnico), que lo pide con esta marca. */
+  hojaParaImprimir?: boolean
   cliente: SupabaseClient; usuarioId: string; tecnico?: string; etiqueta?: string
+  /** 22/12: teléfono de la oficina para «Llamar a oficina». Hoy no hay ninguno configurado en la app: sin él, no se ofrece. */
+  telefonoOficina?: string | null
 }) {
   const [params, setParams] = useSearchParams()
   // Sin cola (pantalla montada sola) no se ofrece posponer.
@@ -70,9 +79,18 @@ export function RutaDia({ cliente, usuarioId, tecnico = '', etiqueta = 'Tu ruta'
   // Posponer (#235): qué parada tiene el formulario abierto y el error de la última anotación.
   const [posponiendo, setPosponiendo] = useState<number | null>(null)
   const [errorPosponer, setErrorPosponer] = useState<string | null>(null)
+  // 22/12: «Quitar de mi ruta» (parada cuyo trabajo se cerró o anuló sin su acción). Necesita conexión.
+  const [quitando, setQuitando] = useState<number | null>(null)
+  const [errorQuitar, setErrorQuitar] = useState<{ id: number; texto: string } | null>(null)
   const fecha = params.get('fecha') ?? hoyEnEspana()
   const [estado, setEstado] = useState<Estado>({ tipo: 'cargando' })
-  const irA = (f: string) => { if (/^\d{4}-\d{2}-\d{2}$/.test(f)) setParams(f === hoyEnEspana() ? {} : { fecha: f }) }
+  // Al cambiar de día se conserva lo demás de la dirección: administración sigue en «Hacer la ruta» y con el técnico elegido.
+  const irA = (f: string) => {
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(f)) return
+    const p = new URLSearchParams(params)
+    if (f === hoyEnEspana()) p.delete('fecha'); else p.set('fecha', f)
+    setParams(p)
+  }
   const selector = (
     <div className="ruta-dia-selector" role="group" aria-label="Día de la ruta">
       <button className="secundario ruta-dia-anterior" onClick={() => irA(sumarDias(fecha, -1))}>←<span className="ruta-dia-texto"> Día anterior</span></button>
@@ -144,7 +162,8 @@ export function RutaDia({ cliente, usuarioId, tecnico = '', etiqueta = 'Tu ruta'
     ? estado.ruta.paradas.flatMap(trabajosUrgenciaDeParada) : [],
     estado.tipo === 'ok' ? estado.ruta : null)
 
-  // Hoja de ruta en PDF (#48): con lo que hay en pantalla, también si es la copia sin conexión.
+  // Hoja de ruta en PDF (#48): con lo que hay en pantalla, también si es la copia sin conexión. Solo con `hojaParaImprimir`
+  // (vista de administración); el técnico ya no la tiene en su ruta (decisión de administración del 23/12).
   const [hoja, setHoja] = useState<{ tipo: 'libre' } | { tipo: 'generando' } | { tipo: 'error'; mensaje: string }>({ tipo: 'libre' })
   const sacarHoja = async (ruta: Ruta, copia: boolean) => {
     setHoja({ tipo: 'generando' })
@@ -217,9 +236,28 @@ export function RutaDia({ cliente, usuarioId, tecnico = '', etiqueta = 'Tu ruta'
   }
   // F3 (#297): un orden anotado en este móvil y aún sin reflejar en la ruta leída se ve ya aplicado (y se dice).
   const paradasVistas = paradasConOrdenPendiente(ruta, anotaciones)
+  // 22/12: la base quitó la parada porque su trabajo se cerró o anuló sin su acción: va aparte de las canceladas por la oficina.
+  const quitada = (p: Parada) => p.resuelta_como === 'NO_HACE_FALTA' && cancelada(p)
   const activas = paradasVistas.filter((p) => !cancelada(p) && !aplazadaEfectiva(p))
   const aplazadas = paradasVistas.filter((p) => !cancelada(p) && aplazadaEfectiva(p))
-  const canceladas = paradasVistas.filter(cancelada)
+  const canceladas = paradasVistas.filter((p) => cancelada(p) && !quitada(p))
+  const quitadas = paradasVistas.filter(quitada)
+  // Hecha desde la oficina, ya no hace falta o de otro técnico (lib/paradaResuelta): sin botones de ir ni posponer.
+  const resoluciones = new Map<number, ResolucionParada | null>(paradasVistas.map((p) => [p.id, resolucionParada(p, usuarioId)]))
+  const noSeHace = (p: Parada) => { const r = resoluciones.get(p.id); return r != null && r.tipo !== 'hecha' }
+  const quitar = async (p: Parada) => {
+    setErrorQuitar(null)
+    setQuitando(p.id)
+    try {
+      const r = await cliente.rpc('fn_parada_quitar_de_ruta', { p_clave: crypto.randomUUID(), p_parada_id: p.id }) as { error: { code?: string; message?: string } | null }
+      if (r.error) setErrorQuitar({ id: p.id, texto: textoErrorQuitar(r.error) })
+      else leer()
+    } catch (e) {
+      setErrorQuitar({ id: p.id, texto: textoErrorQuitar({ message: e instanceof Error ? e.message : String(e) }) })
+    } finally {
+      setQuitando(null)
+    }
+  }
   const ordenPendiente = ruta.salidas.some((x) => reordenesPendientes(ruta, x.id, anotaciones).length > 0)
   // Rechazo del orden por el servidor (p. ej. «La ruta ha cambiado»): se dice mientras no haya un orden más nuevo de esa salida.
   const ordenRechazado = anotaciones.filter((a) => a.operacion === 'salida_reordenar' && a.estado === 'RECHAZADA' && ruta.salidas.some((x) => x.id === Number(a.args.salida_id)))
@@ -230,13 +268,16 @@ export function RutaDia({ cliente, usuarioId, tecnico = '', etiqueta = 'Tu ruta'
     setOrdenando(false)
   }
   // Las aplazadas no se hacen hoy: van al final, aparte, y no gastan número; después, las canceladas por la oficina.
-  const ordenadas = [...activas, ...aplazadas, ...canceladas]
+  const ordenadas = [...activas, ...aplazadas, ...canceladas, ...quitadas]
   // Aspecto (encargo de pantallas del 20/12): avance de la ruta y «siguiente parada». Se calcula con la misma regla que el salto
   // tras confirmar (lib/siguienteParada): hecha = recogida o entrega registrada completa; lo anotado sin enviar cuenta como empezada.
   // No cambia qué se puede hacer en cada parada. La «siguiente» solo se marca hoy o en un día futuro (en uno pasado no hay siguiente).
-  const situacion = new Map<number, SituacionSig>(activas.map((p) => [p.id, situacionSig(p, anotadaEnCola(anotaciones))]))
-  const hechas = activas.filter((p) => situacion.get(p.id) === 'HECHA').length
-  const siguienteId = fecha >= hoyEnEspana() ? activas.find((p) => situacion.get(p.id) !== 'HECHA')?.id ?? null : null
+  // 22/12: una parada hecha desde la oficina cuenta como hecha; una que ya no hace falta o es de otro técnico no cuenta en el avance.
+  const situacion = new Map<number, SituacionSig>(activas.map((p) => [p.id,
+    resoluciones.get(p.id)?.tipo === 'hecha' ? 'HECHA' : situacionSig(p, anotadaEnCola(anotaciones))]))
+  const contables = activas.filter((p) => !noSeHace(p))
+  const hechas = contables.filter((p) => situacion.get(p.id) === 'HECHA').length
+  const siguienteId = fecha >= hoyEnEspana() ? contables.find((p) => situacion.get(p.id) !== 'HECHA')?.id ?? null : null
   return (
     <section className="ruta">
       <div className="titulo-con-accion">
@@ -244,7 +285,7 @@ export function RutaDia({ cliente, usuarioId, tecnico = '', etiqueta = 'Tu ruta'
           <TituloSeccion etiqueta={etiqueta} titulo={`Ruta del ${fechaCorta(fecha)}`} sub={fechaLarga(fecha) || undefined} />
         </div>
         <div className="ruta-acciones">
-          {ruta.paradas.length > 0 && (
+          {hojaParaImprimir && ruta.paradas.length > 0 && (
             <button className="secundario" onClick={() => sacarHoja(ruta, copia)} disabled={hoja.tipo === 'generando'}>
               <Icono nombre="documento" />{hoja.tipo === 'generando' ? 'Preparando…' : 'Hoja de ruta para imprimir'}
             </button>
@@ -256,8 +297,9 @@ export function RutaDia({ cliente, usuarioId, tecnico = '', etiqueta = 'Tu ruta'
         </div>
       </div>
       {selector}
-      {listosPropios && <ListosParaEntregar cliente={cliente} oficina={false} />}
-      {hoja.tipo === 'error' && <p className="error" role="alert">No se ha podido preparar la hoja de ruta: {hoja.mensaje}</p>}
+      {/* 23/12 (administración): sin el bloque «Listos para entregar»; lo terminado por entregar se ve en Mis trabajos
+          (paso «Entregar») y en Equipos (cifra «Por entregar»). */}
+      {hojaParaImprimir && hoja.tipo === 'error' && <p className="error" role="alert">No se ha podido preparar la hoja de ruta: {hoja.mensaje}</p>}
       {copia && (
         <p className="aviso-linea" role="status">
           Sin conexión: es la ruta guardada a las {new Date(ruta.leida_en).toLocaleTimeString('es-ES', { hour: '2-digit', minute: '2-digit' })}.
@@ -268,13 +310,13 @@ export function RutaDia({ cliente, usuarioId, tecnico = '', etiqueta = 'Tu ruta'
         <p>No tienes salida para este día.</p>
       ) : (
         <>
-          {activas.length > 0 && (
+          {contables.length > 0 && (
             <div className="ruta-avance">
-              <span className="ruta-avance-texto">{hechas === activas.length ? 'Ruta hecha: ' : ''}{hechas} de {activas.length} {activas.length === 1 ? 'hecha' : 'hechas'}</span>
-              <span className="ruta-avance-barra" aria-hidden="true"><span style={{ width: `${Math.round((hechas / activas.length) * 100)}%` }} /></span>
+              <span className="ruta-avance-texto">{hechas === contables.length ? 'Ruta hecha: ' : ''}{hechas} de {contables.length} {contables.length === 1 ? 'hecha' : 'hechas'}</span>
+              <span className="ruta-avance-barra" aria-hidden="true"><span style={{ width: `${Math.round((hechas / contables.length) * 100)}%` }} /></span>
             </div>
           )}
-          <p className="suave ruta-recuento">{activas.length === 1 ? '1 parada' : `${activas.length} paradas`}{aplazadas.length ? ` (y ${aplazadas.length} aplazada${aplazadas.length > 1 ? 's' : ''})` : ''}{canceladas.length ? ` · ${canceladas.length} cancelada${canceladas.length > 1 ? 's' : ''} por la oficina` : ''}</p>
+          <p className="suave ruta-recuento">{activas.length === 1 ? '1 parada' : `${activas.length} paradas`}{aplazadas.length ? ` (y ${aplazadas.length} aplazada${aplazadas.length > 1 ? 's' : ''})` : ''}{canceladas.length ? ` · ${canceladas.length} cancelada${canceladas.length > 1 ? 's' : ''} por la oficina` : ''}{quitadas.length ? ` · ${quitadas.length} ya no ${quitadas.length > 1 ? 'hacen' : 'hace'} falta` : ''}</p>
           {ordenRechazado && (
             <p className="error" role="alert">{textoOrdenRechazado(ordenRechazado.ultimo_error)} <Link to="/anotaciones">Ver anotaciones</Link></p>
           )}
@@ -286,8 +328,11 @@ export function RutaDia({ cliente, usuarioId, tecnico = '', etiqueta = 'Tu ruta'
           <ol className="paradas">
             {ordenadas.map((p, i) => {
               const esCancelada = cancelada(p)
+              const esQuitada = quitada(p)
               const aplazada = !esCancelada && aplazadaEfectiva(p)
               const fuera = aplazada || esCancelada
+              const res = aplazada ? null : resoluciones.get(p.id) ?? null
+              const salidaAbierta = !['CERRADA', 'ANULADA'].includes(ruta.salidas.find((s) => s.id === p.salida_id)?.estado ?? '')
               const mapa = enlaceMapas(p.direccion)
               const verMapa = enlaceVerMapa(p.direccion)
               const tel = enlaceTelefono(p.telefono)
@@ -298,8 +343,9 @@ export function RutaDia({ cliente, usuarioId, tecnico = '', etiqueta = 'Tu ruta'
               return (
                 <Fragment key={p.id}>
                 {aplazada && i === activas.length && <li className="paradas-separador" role="presentation">Aplazadas: hoy no se hacen</li>}
-                {esCancelada && i === activas.length + aplazadas.length && <li className="paradas-separador" role="presentation">Canceladas por la oficina: no se hacen</li>}
-                <li className={`parada${fuera ? ' aplazada' : ''}${p.id === siguienteId ? ' siguiente' : ''}${situacion.get(p.id) === 'HECHA' ? ' hecha' : ''}${!fuera && urg ? claseUrgencia(urgenciaDeParada(p, urg), urg.catalogo) : ''}`} aria-label={esCancelada ? `Parada cancelada por la oficina: ${ACCION[p.accion]}${lugar ? ` · ${lugar}` : ''}` : aplazada ? `Parada aplazada: ${ACCION[p.accion]}${lugar ? ` · ${lugar}` : ''}` : `Parada ${i + 1}`}>
+                {esCancelada && !esQuitada && i === activas.length + aplazadas.length && <li className="paradas-separador" role="presentation">Canceladas por la oficina: no se hacen</li>}
+                {esQuitada && i === activas.length + aplazadas.length + canceladas.length && <li className="paradas-separador" role="presentation">Ya no hacen falta: fuera de la ruta</li>}
+                <li className={`parada${fuera ? ' aplazada' : ''}${p.id === siguienteId ? ' siguiente' : ''}${situacion.get(p.id) === 'HECHA' ? ' hecha' : ''}${res ? (res.tipo === 'hecha' ? ' resuelta-hecha' : ' resuelta-aviso') : ''}${!fuera && !res && urg ? claseUrgencia(urgenciaDeParada(p, urg), urg.catalogo) : ''}`} aria-label={esQuitada ? `Parada que ya no hace falta: ${ACCION[p.accion]}${lugar ? ` · ${lugar}` : ''}` : esCancelada ? `Parada cancelada por la oficina: ${ACCION[p.accion]}${lugar ? ` · ${lugar}` : ''}` : aplazada ? `Parada aplazada: ${ACCION[p.accion]}${lugar ? ` · ${lugar}` : ''}` : `Parada ${i + 1}`}>
                   <div className="parada-cabeza">
                     <span className="parada-num" aria-hidden="true">{fuera ? '–' : i + 1}</span>
                     <div className="parada-titulos">
@@ -311,7 +357,11 @@ export function RutaDia({ cliente, usuarioId, tecnico = '', etiqueta = 'Tu ruta'
                     <div className="parada-estado">
                       {p.id === siguienteId && <span className="parada-situacion"><Insignia tono="info">{situacion.get(p.id) === 'EMPEZADA' ? 'En curso' : 'Siguiente'}</Insignia></span>}
                       {situacion.get(p.id) === 'HECHA' && <span className="parada-situacion"><Insignia tono="ok">Hecha</Insignia></span>}
-                      {esCancelada ? <Insignia tono="aviso">Cancelada por la oficina</Insignia>
+                      {esQuitada ? <Insignia tono="neutra">Ya no hace falta</Insignia>
+                        : esCancelada ? <Insignia tono="aviso">Cancelada por la oficina</Insignia>
+                        : res?.tipo === 'otro_tecnico' ? <Insignia tono="aviso">De otro técnico</Insignia>
+                        : res?.tipo === 'no_hace_falta' ? <Insignia tono="aviso">Ya no hace falta</Insignia>
+                        : res ? null
                         : CONFIRMACION[p.confirmacion] && <Insignia tono={CONFIRMACION[p.confirmacion].tono}>{CONFIRMACION[p.confirmacion].texto}</Insignia>}
                     </div>
                   </div>
@@ -320,7 +370,7 @@ export function RutaDia({ cliente, usuarioId, tecnico = '', etiqueta = 'Tu ruta'
                       <span className="mono">{codigoTrabajo(p.trabajo_id)}</span>{p.trabajo_tipo ? ` · ${nombreTipo(p.trabajo_tipo)}` : ''}
                       {urg && <> <MarcaUrgencia nivel={urgenciaDeParada(p, urg)} catalogo={urg.catalogo} /></>}
                       {/* Tipos nuevos que se cierran desde el móvil (INC, DIA, REM, FAB, ALQ, INT): nota y, en algunos, si quedó resuelto. */}
-                      {!fuera && seCierraEnMovil(p.trabajo_tipo) && <> · <EnlaceTerminar usuarioId={usuarioId} trabajo={{ id: p.trabajo_id, tipo: p.trabajo_tipo ?? '', cliente: p.cliente, centro: p.centro }} /></>}
+                      {!fuera && !res && seCierraEnMovil(p.trabajo_tipo) && <> · <EnlaceTerminar usuarioId={usuarioId} trabajo={{ id: p.trabajo_id, tipo: p.trabajo_tipo ?? '', cliente: p.cliente, centro: p.centro }} /></>}
                     </div>
                   )}
                   {/* Sin trabajo enlazado: la urgencia del trabajo (o de alguno de los trabajos) abierto del plan. */}
@@ -344,8 +394,7 @@ export function RutaDia({ cliente, usuarioId, tecnico = '', etiqueta = 'Tu ruta'
                     // Posponer (#235): anotado en este móvil (también sin conexión) y aún no reflejado en la ruta leída.
                     const a = anotacionPosponer(p.id)
                     const rechazada = a?.estado === 'RECHAZADA' ? a : null
-                    const salidaAbierta = !['CERRADA', 'ANULADA'].includes(ruta.salidas.find((s) => s.id === p.salida_id)?.estado ?? '')
-                    if (esCancelada) return null
+                    if (esCancelada || res) return null
                     if (a && aplazada && p.confirmacion !== 'APLAZADA') return <p className="pequeno">Pospuesta <span className="estado estado-ambar">{TEXTO_ESTADO[a.estado]}</span></p>
                     if (p.confirmacion === 'APLAZADA' || !salidaAbierta || !cola || !ruta.posponerDisponible) return null
                     if (posponiendo === p.id) {
@@ -377,7 +426,12 @@ export function RutaDia({ cliente, usuarioId, tecnico = '', etiqueta = 'Tu ruta'
                       {planos.get(p.centro_id)!.map((pl) => <VerPlano key={pl.id} cliente={cliente} plano={pl} />)}
                     </div>
                   )}
-                  {!esCancelada && <div className="parada-botones">
+                  {res && (
+                    <BloqueResolucion r={res} parada={p} telefonoOficina={telefonoOficina}
+                      puedeQuitar={!copia && salidaAbierta} quitando={quitando === p.id}
+                      error={errorQuitar?.id === p.id ? errorQuitar.texto : null} onQuitar={() => void quitar(p)} />
+                  )}
+                  {!esCancelada && !res && <div className="parada-botones">
                     {(p.accion === 'RECOGIDA' || p.accion === 'ENTREGA' || p.accion === 'MANTENIMIENTO_CENTRO') && !aplazada && (
                       ruta.salidas.find((s) => s.id === p.salida_id)?.estado === 'CERRADA'
                         ? <p className="suave pequeno">Salida cerrada: no hay nada que registrar aquí.</p>
@@ -464,4 +518,42 @@ function BotonesTrabajo({ parada: p, anotadas }: { parada: Parada; anotadas: (tr
     case 'sin_datos':
       return <p className="aviso-linea">Actualiza la ruta con cobertura para {texto.toLowerCase()}.</p>
   }
+}
+
+/** 22/12 (administración): lo que se ve en una parada que ya no hay que hacer, en lugar de la acción, «Ver mapa», «Navegar»,
+ *  «Llamar» y «Posponer» (solo tienen sentido cuando todavía hay que ir). «Llamar a oficina» solo con un teléfono de la oficina
+ *  configurado: no se inventa. */
+function BloqueResolucion({ r, parada: p, telefonoOficina, puedeQuitar, quitando, error, onQuitar }: {
+  r: ResolucionParada; parada: Parada; telefonoOficina: string | null
+  puedeQuitar: boolean; quitando: boolean; error: string | null; onQuitar: () => void
+}) {
+  const telOficina = enlaceTelefono(telefonoOficina)
+  const quitada = r.tipo === 'no_hace_falta' && r.quitada
+  return (
+    <div className={`parada-resolucion ${r.tipo === 'hecha' ? 'parada-resolucion--ok' : 'parada-resolucion--aviso'}`}>
+      <p className="parada-resolucion-texto">{textoResolucion(r)}{quitada ? ' · ya no está en tu ruta' : ''}</p>
+      {r.tipo === 'hecha' ? (
+        <details className="parada-detalle">
+          <summary>Ver detalle</summary>
+          <dl>
+            {r.trabajoId != null && <><dt>Trabajo</dt><dd className="mono">{codigoTrabajo(r.trabajoId)}</dd></>}
+            <dt>Registrado por</dt><dd>{r.porOficina ? 'la oficina' : 'ti'}</dd>
+            {horaCorta(r.hora) && <><dt>Hora</dt><dd>{horaCorta(r.hora)}</dd></>}
+            {r.trabajoCerrado && <><dt>Trabajo</dt><dd>cerrado</dd></>}
+            {p.equipos && <><dt>Equipos</dt><dd>{p.equipos}</dd></>}
+          </dl>
+        </details>
+      ) : (
+        (((r.tipo === 'no_hace_falta' && !r.quitada && puedeQuitar)) || (telOficina && !quitada)) && (
+          <div className="parada-botones">
+            {r.tipo === 'no_hace_falta' && !r.quitada && puedeQuitar && (
+              <button type="button" className="secundario" disabled={quitando} onClick={onQuitar}>{quitando ? 'Quitando…' : 'Quitar de mi ruta'}</button>
+            )}
+            {telOficina && !quitada && <a className="boton secundario" href={telOficina}><Icono nombre="telefono" />Llamar a oficina</a>}
+          </div>
+        )
+      )}
+      {error && <p className="error pequeno" role="alert">{error}</p>}
+    </div>
+  )
 }

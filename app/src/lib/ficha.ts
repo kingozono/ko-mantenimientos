@@ -4,6 +4,7 @@
 import type { SupabaseClient } from '@supabase/supabase-js'
 import { leerComentariosAdmin } from './notasCentro'
 import { fechaCorta } from './vencimientos'
+import { textoEstado } from './ciclo'
 
 export type Plan = {
   id: string
@@ -199,12 +200,13 @@ export function eventoDelPlan(e: Evento, planId: string, trabajoIds: number[]): 
   return e.tabla === 'trabajos' && trabajoIds.includes(Number(e.registro_id))
 }
 
-/** «AL DÍA · vence 15/12/2026», «FALTA FECHA», «— · BAJA». */
-export function titularVencimiento(v: Vencimiento | null, situacion: string): string {
+/** «AL DÍA · vence 15/12/2026», «FALTA FECHA», «— · BAJA», «VENCIDO · visita 20/01 · vence 15/12/2026» (ciclo anclado). */
+export function titularVencimiento(v: Vencimiento | null, situacion: string, fechaVisita: string | null = null): string {
   if (!v) return 'Sin datos de vencimiento'
   if (v.estado === '—') return `— · ${situacion}`
-  if (!v.vencimiento) return v.estado
-  return `${v.estado} · vence ${fechaCorta(v.vencimiento)}`
+  const estado = textoEstado({ estado: v.estado, fecha_visita: fechaVisita })
+  if (!v.vencimiento) return estado
+  return `${estado} · vence ${fechaCorta(v.vencimiento)}`
 }
 
 const plural = (n: number, uno: string, varios: string) => `${n} ${n === 1 ? uno : varios}`
@@ -216,6 +218,8 @@ const TEXTO_TALLER: Record<string, (n: number) => string> = {
   PARCIAL: (n) => `${plural(n, 'equipo', 'equipos')} en taller, a medias`,
   TERMINADO: (n) => `${plural(n, 'equipo', 'equipos')} en taller, ${n === 1 ? 'pendiente' : 'pendientes'} de entrega`,
   ENTREGADO: (n) => `${plural(n, 'equipo entregado', 'equipos entregados')}`,
+  // 2A: la fila de origen de un traslado (el equipo sigue en otro trabajo).
+  TRASLADADO: (n) => `${plural(n, 'equipo pasado', 'equipos pasados')} a otro trabajo`,
 }
 // En el centro del cliente el equipo no se mueve: «terminado» es «hecho allí», sin entrega pendiente.
 export const TEXTO_CENTRO: Record<string, (n: number) => string> = {
@@ -226,8 +230,9 @@ export const TEXTO_CENTRO: Record<string, (n: number) => string> = {
   PARCIAL: (n) => `${plural(n, 'equipo', 'equipos')} a medias (trabajo en el centro del cliente)`,
   TERMINADO: (n) => `${plural(n, 'equipo mantenido', 'equipos mantenidos')} en el cliente`,
   ENTREGADO: (n) => `${plural(n, 'equipo', 'equipos')} en el cliente, terminados`,
+  TRASLADADO: (n) => `${plural(n, 'equipo pasado', 'equipos pasados')} a otro trabajo`,
 }
-export const ORDEN_SITUACION = ['TERMINADO', 'PARCIAL', 'EN_TALLER', 'RECOGIDO', 'EN_CLIENTE', 'ENTREGADO']
+export const ORDEN_SITUACION = ['TERMINADO', 'PARCIAL', 'EN_TALLER', 'RECOGIDO', 'EN_CLIENTE', 'ENTREGADO', 'TRASLADADO']
 
 /**
  * Dónde están los equipos de los trabajos abiertos, en frases: «2 equipos en taller, pendientes de
@@ -270,7 +275,10 @@ const NOMBRE_EVENTO: Record<string, string> = {
   trabajo_entregar: 'Entrega',
   trabajo_equipo_intercambiar: 'Intercambio de equipo en la visita',
   trabajo_equipo_sustituir: 'Sustitución de equipo en la incidencia',
+  trabajo_equipo_diagnosticar: 'Diagnóstico de un equipo',
   trabajo_cerrar: 'Trabajo cerrado',
+  trabajo_anular: 'Trabajo anulado',
+  parada_cancelar: 'Visita cancelada',
   rectificar: 'Rectificación',
   movil_en_conflicto: 'Anotación del móvil en conflicto',
   conflicto_resolver: 'Conflicto resuelto',
@@ -292,6 +300,7 @@ const NOMBRE_OPERACION: Record<string, string> = {
   trabajo_entregar: 'registrar la entrega',
   trabajo_equipo_intercambiar: 'intercambiar un equipo',
   trabajo_equipo_sustituir: 'sustituir un equipo',
+  trabajo_equipo_diagnosticar: 'diagnosticar un equipo',
   rectificar: 'rectificar',
 }
 export const nombreOperacion = (op: string | null) => (op ? NOMBRE_OPERACION[op] ?? op : '?')

@@ -43,6 +43,22 @@ export type Parada = {
   /** F1 (#310): cancelada por la oficina (no cambia «confirmacion»). Una parada cancelada no es una visita vigente: no es
    *  pendiente ni se puede registrar. Sin el campo (copia antigua o base sin la migración 070000) = no consta cancelada. */
   cancelada_en?: string | null
+  /** Motivo de la cancelación (#310). Sin el campo: copia antigua. */
+  cancelada_motivo?: string | null
+  /** 22/12 (migración 20261222170000): la parada quedó resuelta sola porque su acción ya se hizo (HECHA) o su trabajo se cerró
+   *  o anuló sin ella (NO_HACE_FALTA, además cancelada). Quién y cuándo. Sin el campo: base anterior o copia antigua. */
+  resuelta_como?: 'HECHA' | 'NO_HACE_FALTA' | null
+  resuelta_en?: string | null
+  resuelta_por?: string | null
+  /** 22/12: el trabajo enlazado cuando NO está entre los abiertos que ve este usuario. `null`: no se puede leer (de otro técnico).
+   *  Sin el campo (`undefined`): no se sabe (copia antigua o lectura fallida); entonces la parada sale como antes. */
+  trabajo_enlazado?: TrabajoEnlazado | null
+}
+
+/** 22/12: el trabajo enlazado a una parada que ya no está entre los abiertos del usuario (cerrado, anulado o ajeno). */
+export type TrabajoEnlazado = {
+  id: number; estado: string; tecnico_id: string | null; cerrado_en: string | null; anulado_en: string | null
+  progreso?: ProgresoParada
 }
 
 /** `tipo`: lo que guarda `trabajos.tipo` (MANTENIMIENTO, REPARACION o el código de los tipos nuevos: INC, DIA, PRE…). */
@@ -52,7 +68,11 @@ export type TrabajoParada = { id: number; tipo: string; progreso?: ProgresoParad
  *  entregados, por entregar (terminados sin entregar) y previstos (alcance; null si no se sabe). */
 export type ProgresoParada = { recogidos: number; entregados: number; por_entregar: number; previstos: number | null
   /** #362 (P1-05): unidades aún en el taller sin terminar (recogidas, en taller, a medias): no se pueden entregar. */
-  en_taller?: number }
+  en_taller?: number
+  /** 22/12: última hora en que se entregó algo y si lo registró alguien distinto del técnico de la ruta (la oficina). Lo mismo con
+   *  lo recogido que aún está «recogido». Solo constan si la fila dice quién la cambió. */
+  entregado_en?: string | null; entregado_por_otro?: boolean
+  recogido_en?: string | null; recogido_por_otro?: boolean }
 
 /** Qué muestra una parada de recogida o entrega (#283, decisión de administración 10/12/2026: opción B).
  *  Nada registrado → el botón de siempre. Algo registrado → «Recogida registrada (N de M)» y «Registrar más»;
@@ -126,7 +146,8 @@ export type Ruta = {
 type FilaParada = {
   id: number; salida_id: number; orden: number; plan_id: string; trabajo_id: number | null; accion: Accion
   confirmacion: Parada['confirmacion']; cita_hora: string | null; notas: string | null
-  aplazada_motivo?: string | null; aplazada_notas?: string | null; cancelada_en?: string | null
+  aplazada_motivo?: string | null; aplazada_notas?: string | null; cancelada_en?: string | null; cancelada_motivo?: string | null
+  resuelta_como?: Parada['resuelta_como']; resuelta_en?: string | null; resuelta_por?: string | null
   planes: {
     descripcion_equipos: string | null
     centros: {
@@ -175,7 +196,12 @@ function comprobar<T>(r: { data: T | null; error: { message: string } | null }):
 
 /** Solo la ausencia de la columna de #310 indica la base anterior a 070000; no oculta otros errores. */
 export function faltaCanceladaEn(error: { code?: string; message: string } | null): boolean {
-  return error?.code === '42703' && /\bcancelada_en\b/.test(error.message)
+  return error?.code === '42703' && /\bcancelada_(en|motivo)\b/.test(error.message)
+}
+
+/** 22/12: base sin la migración 20261222170000 (columnas `resuelta_*`). Solo eso se tolera. */
+export function faltaResuelta(error: { code?: string; message: string } | null): boolean {
+  return error?.code === '42703' && /\bresuelta_(como|en|por)\b/.test(error.message)
 }
 
 /** F3 (#297): paradas movibles de cada salida en curso. Una salida cuya lectura falla (función ausente en la base, sin permiso,
@@ -203,18 +229,20 @@ export async function cargarRuta(cliente: SupabaseClient, tecnicoId: string, fec
 
   // Columnas opcionales según la versión de la base: los motivos de aplazamiento (#235) y `cancelada_en` (#310, 070000).
   // Solo la ausencia de esas columnas se tolera; cualquier otro error se propaga.
-  const leerParadas = (conMotivo: boolean, conCancelada: boolean) => cliente.from('paradas')
+  const leerParadas = (conMotivo: boolean, conCancelada: boolean, conResuelta: boolean) => cliente.from('paradas')
     .select('id, salida_id, orden, plan_id, trabajo_id, accion, confirmacion, cita_hora, notas, ' +
-      (conMotivo ? 'aplazada_motivo, aplazada_notas, ' : '') + (conCancelada ? 'cancelada_en, ' : '') +
+      (conMotivo ? 'aplazada_motivo, aplazada_notas, ' : '') + (conCancelada ? 'cancelada_en, cancelada_motivo, ' : '') +
+      (conResuelta ? 'resuelta_como, resuelta_en, resuelta_por, ' : '') +
       'planes(descripcion_equipos, centros(id, nombre, direccion, codigo_postal, poblacion, provincia, telefono, telefono_movil, contacto, ubicacion_equipos, horario, comentario_tecnico, clientes(nombre)))')
     .in('salida_id', salidas.map((s) => s.id)).order('salida_id').order('orden')
-  let conMotivo = true, conCancelada = true
-  let lectura = await leerParadas(conMotivo, conCancelada)
+  let conMotivo = true, conCancelada = true, conResuelta = true
+  let lectura = await leerParadas(conMotivo, conCancelada, conResuelta)
   while (lectura.error) {
-    if (conCancelada && faltaCanceladaEn(lectura.error)) conCancelada = false
+    if (conResuelta && faltaResuelta(lectura.error)) conResuelta = false
+    else if (conCancelada && faltaCanceladaEn(lectura.error)) conCancelada = false
     else if (conMotivo && faltanColumnasPosponer(lectura.error)) conMotivo = false
     else break
-    lectura = await leerParadas(conMotivo, conCancelada)
+    lectura = await leerParadas(conMotivo, conCancelada, conResuelta)
   }
   const posponerDisponible = conMotivo
   const filas = comprobar(lectura) as unknown as FilaParada[]
@@ -234,24 +262,34 @@ export async function cargarRuta(cliente: SupabaseClient, tecnicoId: string, fec
     ? comprobar(await cliente.from('trabajos').select('id, plan_id, tipo')
         .in('plan_id', planesConTrabajo).eq('estado', 'ABIERTO').order('id')) as (TrabajoParada & { plan_id: string })[]
     : []
-  // Lo ya registrado de cada trabajo (#283). Es una ayuda: si no se puede leer, la parada sale como antes.
-  const progresos = await leerProgresos(cliente, abiertos.map((t) => Number(t.id)))
+  // Tipo del trabajo de cada parada (16/12, tipos nuevos) y, desde el 22/12, el estado de los trabajos enlazados que no están entre
+  // los abiertos de este usuario (cerrados, anulados o de otro técnico: estos últimos no se pueden leer). Es una ayuda: si la lectura
+  // falla, la parada sale sin tipo y como antes.
+  const tipoDe = new Map<number, string>(abiertos.map((t) => [Number(t.id), t.tipo]))
+  const enlazados = new Map<number, Omit<TrabajoEnlazado, 'progreso'>>()
+  let enlazadosLeidos = false
+  const faltan = [...new Set(filas.map((f) => f.trabajo_id).filter((x): x is number => x != null && !tipoDe.has(Number(x))))]
+  if (faltan.length) {
+    try {
+      const r = await cliente.from('trabajos').select('id, tipo, estado, tecnico_id, cerrado_en, anulado_en').in('id', faltan)
+      if (!r.error && Array.isArray(r.data)) {
+        enlazadosLeidos = true
+        for (const t of r.data as { id: number; tipo: string; estado?: string; tecnico_id?: string | null; cerrado_en?: string | null; anulado_en?: string | null }[]) {
+          if (t.tipo) tipoDe.set(Number(t.id), t.tipo)
+          if (t.estado) enlazados.set(Number(t.id), { id: Number(t.id), estado: t.estado, tecnico_id: t.tecnico_id ?? null, cerrado_en: t.cerrado_en ?? null, anulado_en: t.anulado_en ?? null })
+        }
+      }
+    } catch { /* sin etiqueta de tipo ni estado del trabajo enlazado */ }
+  }
+  // Lo ya registrado de cada trabajo (#283), también de los enlazados no abiertos (22/12). Es una ayuda: si no se puede leer, la
+  // parada sale como antes.
+  const progresos = await leerProgresos(cliente, [...abiertos.map((t) => Number(t.id)), ...enlazados.keys()], tecnicoId)
   const trabajosDe = (plan: string): TrabajoParada[] =>
     abiertos.filter((t) => t.plan_id === plan).map((t) => {
       const progreso = progresos.get(Number(t.id))
       return { id: Number(t.id), tipo: t.tipo, ...(progreso ? { progreso } : {}) }
     })
 
-  // Tipo del trabajo de cada parada (16/12, tipos nuevos): los abiertos ya leídos y, para los demás trabajos enlazados, una lectura corta.
-  // Es una ayuda para la etiqueta: si no se puede leer, la parada sale sin tipo, como antes.
-  const tipoDe = new Map<number, string>(abiertos.map((t) => [Number(t.id), t.tipo]))
-  const faltan = [...new Set(filas.map((f) => f.trabajo_id).filter((x): x is number => x != null && !tipoDe.has(Number(x))))]
-  if (faltan.length) {
-    try {
-      const r = await cliente.from('trabajos').select('id, tipo').in('id', faltan)
-      if (!r.error && Array.isArray(r.data)) for (const t of r.data as { id: number; tipo: string }[]) if (t.tipo) tipoDe.set(Number(t.id), t.tipo)
-    } catch { /* sin etiqueta de tipo */ }
-  }
   // 21/12: los equipos REGISTRADOS del plan (plan_equipos vigentes) mandan sobre el texto previsto del Excel. Es una ayuda: si no se
   // pueden leer, la parada sale con el texto previsto, como antes.
   const registrados = await leerEquiposRegistrados(cliente, [...new Set(filas.map((f) => f.plan_id))])
@@ -265,6 +303,8 @@ export async function cargarRuta(cliente: SupabaseClient, tecnicoId: string, fec
         id: f.id, salida_id: f.salida_id, orden: f.orden, plan_id: f.plan_id, trabajo_id: f.trabajo_id, accion: f.accion,
         confirmacion: f.confirmacion, cita_hora: f.cita_hora, notas: f.notas,
         aplazada_motivo: f.aplazada_motivo ?? null, aplazada_notas: f.aplazada_notas ?? null, cancelada_en: f.cancelada_en ?? null,
+        ...(f.cancelada_motivo !== undefined ? { cancelada_motivo: f.cancelada_motivo } : {}),
+        ...(f.resuelta_como !== undefined ? { resuelta_como: f.resuelta_como, resuelta_en: f.resuelta_en ?? null, resuelta_por: f.resuelta_por ?? null } : {}),
         cliente: c?.clientes?.nombre ?? '', centro: c?.nombre ?? '',
         direccion: lineaDireccion({ direccion: valor('direccion'), codigo_postal: valor('codigo_postal'),
           poblacion: valor('poblacion'), provincia: valor('provincia') }),
@@ -273,6 +313,11 @@ export async function cargarRuta(cliente: SupabaseClient, tecnicoId: string, fec
         horario: c?.horario ?? null, comentario_tecnico: c?.comentario_tecnico ?? null, equipos: registrados.get(f.plan_id) ?? f.planes?.descripcion_equipos ?? null,
         ...(CON_TRABAJO.includes(f.accion) ? { trabajos: trabajosDe(f.plan_id) } : {}),
         ...(f.trabajo_id != null && tipoDe.has(Number(f.trabajo_id)) ? { trabajo_tipo: tipoDe.get(Number(f.trabajo_id)) } : {}),
+        ...(f.trabajo_id != null && enlazadosLeidos && !abiertos.some((t) => Number(t.id) === Number(f.trabajo_id))
+          ? { trabajo_enlazado: enlazados.has(Number(f.trabajo_id))
+              ? { ...enlazados.get(Number(f.trabajo_id))!, ...(progresos.has(Number(f.trabajo_id)) ? { progreso: progresos.get(Number(f.trabajo_id)) } : {}) }
+              : null }
+          : {}),
       }
     })
     .sort((a, b) => (ordenSalida.get(a.salida_id)! - ordenSalida.get(b.salida_id)!) || a.orden - b.orden)
@@ -320,23 +365,34 @@ export function textoEquiposRegistrados(lista: { modelo: string; serie: string |
   }).join(' · ')
 }
 
-async function leerProgresos(cliente: SupabaseClient, ids: number[]): Promise<Map<number, ProgresoParada>> {
+async function leerProgresos(cliente: SupabaseClient, ids: number[], tecnicoId?: string): Promise<Map<number, ProgresoParada>> {
   const m = new Map<number, ProgresoParada>()
   if (ids.length === 0) return m
   try {
     const [eq, pr] = await Promise.all([
-      cliente.from('trabajo_equipos').select('trabajo_id, cantidad, situacion').in('trabajo_id', ids).eq('anulado', false),
+      cliente.from('trabajo_equipos').select('trabajo_id, cantidad, situacion, actualizado_por, actualizado_en').in('trabajo_id', ids).eq('anulado', false),
       cliente.from('v_trabajos_progreso').select('trabajo_id, alcance_vigente').in('trabajo_id', ids),
     ])
     if (eq.error || !Array.isArray(eq.data)) return m
     const previstos = new Map(((Array.isArray(pr.data) && !pr.error ? pr.data : []) as { trabajo_id: number; alcance_vigente: number | null }[])
       .map((x) => [Number(x.trabajo_id), x.alcance_vigente]))
     for (const id of ids) m.set(id, { recogidos: 0, entregados: 0, por_entregar: 0, en_taller: 0, previstos: previstos.get(id) ?? null })
-    for (const f of eq.data as { trabajo_id: number; cantidad: number | null; situacion: string }[]) {
+    const masTarde = (a: string | null | undefined, b: string | null | undefined) => (!a ? b ?? null : !b ? a : a >= b ? a : b)
+    // «Otro» solo si la fila dice quién la cambió y no es el técnico de la ruta (sin el dato no se supone nada).
+    const deOtro = (por: string | null | undefined) => typeof por === 'string' && por !== '' && tecnicoId != null && por !== tecnicoId
+    for (const f of eq.data as { trabajo_id: number; cantidad: number | null; situacion: string; actualizado_por?: string | null; actualizado_en?: string | null }[]) {
       const p = m.get(Number(f.trabajo_id)); if (!p) continue
       const n = Number(f.cantidad ?? 1)
       if (f.situacion !== 'EN_CLIENTE') p.recogidos += n
-      if (f.situacion === 'ENTREGADO') p.entregados += n
+      if (f.situacion === 'ENTREGADO') {
+        p.entregados += n
+        p.entregado_en = masTarde(p.entregado_en, f.actualizado_en)
+        if (deOtro(f.actualizado_por)) p.entregado_por_otro = true
+      }
+      if (f.situacion === 'RECOGIDO') {
+        p.recogido_en = masTarde(p.recogido_en, f.actualizado_en)
+        if (deOtro(f.actualizado_por)) p.recogido_por_otro = true
+      }
       // Por entregar = lo que la pantalla de entrega deja elegir (TERMINADO); lo demás del taller, aparte (#362).
       if (f.situacion === 'TERMINADO') p.por_entregar += n
       if (f.situacion === 'RECOGIDO' || f.situacion === 'EN_TALLER' || f.situacion === 'PARCIAL') p.en_taller = (p.en_taller ?? 0) + n

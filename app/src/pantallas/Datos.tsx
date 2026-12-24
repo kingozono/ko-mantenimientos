@@ -1,33 +1,53 @@
 // Datos maestros (#109): lista por tabla y propuestas de corrección de dirección.
 // Oficina y administración la ven; solo administración da de alta, cambia y decide las propuestas.
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
 import type { SupabaseClient } from '@supabase/supabase-js'
 import type { Perfil } from '../lib/sesion'
-import { TituloSeccion } from '../componentes/ui/Seccion'
+import { CabeceraDatos } from '../componentes/datos/CabeceraDatos'
+import { ArbolDatos } from '../componentes/datos/ArbolDatos'
+import { FichaV2, FilaFicha } from '../componentes/ficha/PiezasFicha'
 import { Insignia } from '../componentes/ui/Piezas'
 import {
-  DEF, ETIQUETA_CORRECCION, TABLAS_DATOS, anidado, decidir, esTabla, leerPropuestas, listar, textoBaja,
+  DEF, ETIQUETA_CORRECCION, anidado, decidir, esTabla, leerPropuestas, textoBaja,
   type Fila, type Propuesta, type Tabla,
 } from '../lib/datosMaestros'
+import { NIVELES_ARBOL, NOMBRE_NIVEL, esTablaArbol, leerNivel, tarjetasDatos, type Lecturas, type Nivel } from '../lib/arbolDatos'
 import { ClaveGuardado, esRechazoDefinitivo, textoError } from '../lib/escritura'
 import { ArbolZonas } from './ZonasArbol'
 import { TecnicoPredeterminado } from '../componentes/Tecnicos'
 
 const MAX_LISTA = 100
-const enlace = (t: Tabla, f: Fila) => `/datos/${t}/${encodeURIComponent(String(f[DEF[t].clave]))}`
+// 23/12/2026: un equipo lleva a su ficha única (Seguir → Equipos), donde se consulta, se editan sus datos y se da de baja.
+const enlace = (t: Tabla, f: Fila) => (t === 'equipos' ? `/equipos/${encodeURIComponent(String(f.id))}` : `/datos/${t}/${encodeURIComponent(String(f[DEF[t].clave]))}`)
 const fechaHora = (iso: string) => new Date(iso).toLocaleString('es-ES', { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' })
 
-export function Pestanas({ activa }: { activa: Tabla | 'correcciones' | 'articulos' }) {
-  return (
-    <nav className="pestanas" aria-label="Tablas">
-      {TABLAS_DATOS.map((t) => (
-        <Link key={t} to={`/datos?tabla=${t}`} aria-current={activa === t ? 'page' : undefined}>{DEF[t].etiqueta}</Link>
-      ))}
-      <Link to="/datos/articulos" aria-current={activa === 'articulos' ? 'page' : undefined}>Artículos</Link>
-      <Link to="/datos/correcciones" aria-current={activa === 'correcciones' ? 'page' : undefined}>Correcciones</Link>
-    </nav>
-  )
+/** Lo leído para la pestaña, nivel a nivel: cada uno llega (o falla) por su cuenta y «Reintentar» solo repite los que fallaron. */
+function useLecturas(cliente: SupabaseClient, tabla: Tabla, niveles: Nivel[]) {
+  const [estado, setEstado] = useState<{ tabla: Tabla; l: Lecturas }>({ tabla, l: {} })
+  const ultimo = useRef(estado)
+  ultimo.current = estado
+  const [vez, setVez] = useState(0)
+  const clave = niveles.join(',')
+  useEffect(() => {
+    let vivo = true
+    const previas = ultimo.current.tabla === tabla ? ultimo.current.l : {}
+    const buenas = Object.fromEntries(Object.entries(previas).filter(([, v]) => Array.isArray(v))) as Lecturas
+    setEstado({ tabla, l: buenas })
+    const poner = (n: Nivel, v: Fila[] | { error: string }) => { if (vivo) setEstado((e) => ({ tabla, l: { ...e.l, [n]: v } })) }
+    for (const n of clave.split(',') as Nivel[]) {
+      if (buenas[n] === undefined) leerNivel(cliente, n).then((f) => poner(n, f), (e: Error) => poner(n, { error: e.message }))
+    }
+    return () => { vivo = false }
+  }, [cliente, tabla, clave, vez])
+  return { lecturas: estado.tabla === tabla ? estado.l : SIN_LEER, reintentar: () => setVez((v) => v + 1) }
+}
+const SIN_LEER: Lecturas = {}
+
+type Vista = 'arbol' | 'lista'
+const CLAVE_VISTA = 'ko-mto-datos-vista'
+function vistaGuardada(): Vista {
+  try { return localStorage.getItem(CLAVE_VISTA) === 'lista' ? 'lista' : 'arbol' } catch { return 'arbol' }
 }
 
 export function DatosLista({ cliente, perfil }: { cliente: SupabaseClient; perfil: Perfil }) {
@@ -37,76 +57,93 @@ export function DatosLista({ cliente, perfil }: { cliente: SupabaseClient; perfi
   const buscar = params.get('q') ?? ''
   // Filtro de clientes por tipo (#188): «Sin indicar» para ir completando los que ya existían.
   const tipo = tabla === 'clientes' ? params.get('tipo') ?? '' : ''
-  const [estado, setEstado] = useState<{ tabla: Tabla; filas: Fila[] } | { tabla: Tabla; error: string } | null>(null)
   const admin = perfil.rol === 'administracion'
+  // 23/12/2026: Clientes, Centros y Planes se ven en árbol, como Zonas; la lista de siempre sigue con el conmutador.
+  const [vista, setVista] = useState<Vista>(vistaGuardada)
+  const enArbol = esTablaArbol(tabla) && vista === 'arbol' ? tabla : null
+  const elegirVista = (v: Vista) => {
+    setVista(v)
+    try { localStorage.setItem(CLAVE_VISTA, v) } catch { /* sin almacenamiento: vale solo para esta visita */ }
+  }
+  const { lecturas, reintentar } = useLecturas(cliente, tabla, enArbol ? NIVELES_ARBOL[enArbol] : [tabla])
+  const propia = lecturas[tabla]
+  // Escribir no espera a que se repinte el árbol.
+  const buscarArbol = useDeferredValue(buscar)
 
-  useEffect(() => {
-    let vivo = true
-    setEstado(null)
-    listar(cliente, tabla)
-      .then((filas) => { if (vivo) setEstado({ tabla, filas }) })
-      .catch((e: Error) => { if (vivo) setEstado({ tabla, error: e.message }) })
-    return () => { vivo = false }
-  }, [cliente, tabla])
-
+  const porTipo = useMemo(() => (Array.isArray(propia) && tipo ? propia.filter((f) => (tipo === 'SIN' ? !f.tipo : f.tipo === tipo)) : null), [propia, tipo])
+  const incluye = useMemo(() => porTipo && new Set(porTipo.map((f) => String(f.id))), [porTipo])
   const encontradas = useMemo(() => {
-    if (!estado || 'error' in estado || estado.tabla !== tabla) return null
+    if (!Array.isArray(propia)) return []
     const q = buscar.trim().toLowerCase()
-    const porTipo = tipo ? estado.filas.filter((f) => (tipo === 'SIN' ? !f.tipo : f.tipo === tipo)) : estado.filas
-    return q ? porTipo.filter((f) => `${DEF[tabla].titulo(f)} ${DEF[tabla].detalle(f)}`.toLowerCase().includes(q)) : porTipo
-  }, [estado, buscar, tabla, tipo])
+    const l = porTipo ?? propia
+    return q ? l.filter((f) => `${DEF[tabla].titulo(f)} ${DEF[tabla].detalle(f)}`.toLowerCase().includes(q)) : l
+  }, [propia, porTipo, buscar, tabla])
+  const fallidos = (Object.keys(lecturas) as Nivel[]).filter((n) => n !== tabla && lecturas[n] && !Array.isArray(lecturas[n]))
 
   return (
-    <section className="datos">
-      <TituloSeccion etiqueta="Datos maestros" titulo={DEF[tabla].etiqueta}
-        sub={admin ? 'Altas y cambios quedan en el historial de cada registro.' : 'Solo lectura. Las correcciones de dirección se proponen desde la ficha del centro.'} />
-      <Pestanas activa={tabla} />
-      {tabla === 'planes' && <TecnicoPredeterminado cliente={cliente} perfil={perfil} />}
-      <div className="datos-barra">
-        <label className="campo">Buscar
-          <input type="search" value={buscar} placeholder={tabla === 'zonas' ? 'Código, nombre o CP…' : 'Código, nombre, población…'}
-            onChange={(e) => { const n = new URLSearchParams(params); if (e.target.value) n.set('q', e.target.value); else n.delete('q'); setParams(n, { replace: true }) }} />
-        </label>
-        {tabla === 'clientes' && (
-          <label className="campo">Tipo
-            <select value={tipo} onChange={(e) => { const n = new URLSearchParams(params); if (e.target.value) n.set('tipo', e.target.value); else n.delete('tipo'); setParams(n, { replace: true }) }}>
-              <option value="">Todos</option>
-              <option value="SIN">Sin indicar</option>
-              <option value="PARTICULAR">Particular</option>
-              <option value="EMPRESA">Empresa</option>
-            </select>
-          </label>
-        )}
-        {admin && (tabla === 'clientes' || tabla === 'planes' || tabla === 'equipos' || tabla === 'modelos_equipos') && (
+    <FichaV2>
+      <CabeceraDatos activa={tabla} titulo={DEF[tabla].etiqueta} tarjetas={tarjetasDatos(tabla, lecturas, enArbol !== null)}
+        sub={admin ? 'Altas y cambios quedan en el historial de cada registro.' : 'Solo lectura. Las correcciones de dirección se proponen desde la ficha del centro.'}
+        accion={admin && (tabla === 'clientes' || tabla === 'planes' || tabla === 'equipos' || tabla === 'modelos_equipos') && (
           <Link className="boton" to={`/datos/${tabla}/nuevo`}>Nuevo {DEF[tabla].singular}</Link>
+        )} />
+      {tabla === 'planes' && <TecnicoPredeterminado cliente={cliente} perfil={perfil} />}
+      <div className="fv-tarjeta da-contenido">
+        <div className="datos-barra">
+          <label className="campo">Buscar
+            <input type="search" value={buscar} placeholder={tabla === 'zonas' ? 'Código, nombre o CP…' : enArbol ? 'Nombre, localidad, plan, nº de serie…' : 'Código, nombre, población…'}
+              onChange={(e) => { const n = new URLSearchParams(params); if (e.target.value) n.set('q', e.target.value); else n.delete('q'); setParams(n, { replace: true }) }} />
+          </label>
+          {tabla === 'clientes' && (
+            <label className="campo da-tipo">Tipo
+              <select value={tipo} onChange={(e) => { const n = new URLSearchParams(params); if (e.target.value) n.set('tipo', e.target.value); else n.delete('tipo'); setParams(n, { replace: true }) }}>
+                <option value="">Todos</option>
+                <option value="SIN">Sin indicar</option>
+                <option value="PARTICULAR">Particular</option>
+                <option value="EMPRESA">Empresa</option>
+              </select>
+            </label>
+          )}
+          {esTablaArbol(tabla) && (
+            <div className="da-vista" role="group" aria-label="Cómo se ve">
+              <button type="button" aria-pressed={vista === 'arbol'} onClick={() => elegirVista('arbol')}>Árbol</button>
+              <button type="button" aria-pressed={vista === 'lista'} onClick={() => elegirVista('lista')}>Lista</button>
+            </div>
+          )}
+        </div>
+        {admin && tabla === 'centros' && (
+          <p className="suave pequeno">Un centro nuevo se da de alta desde la ficha de su cliente.</p>
         )}
+        {fallidos.length > 0 && (
+          <FilaFicha tono="error" rol="alert" accion={<button type="button" className="secundario" onClick={reintentar}>Reintentar</button>}>
+            No se han podido leer {fallidos.map((n) => NOMBRE_NIVEL[n]).join(', ')}. No quiere decir que no haya: falta leerlo.
+          </FilaFicha>
+        )}
+        {propia === undefined ? <p className="suave">Cargando…</p>
+          : !Array.isArray(propia) ? <p className="error" role="alert">No se han podido leer los datos: {propia.error}</p>
+          // Zonas (#136): árbol con todas las zonas, sin límite de «100 de N».
+          : tabla === 'zonas' ? <ArbolZonas filas={propia} q={buscar} admin={admin} />
+          : enArbol ? <ArbolDatos key={enArbol} tabla={enArbol} lecturas={lecturas} q={buscarArbol} incluye={incluye} />
+          : (
+            <>
+              <p className="suave pequeno" aria-live="polite">
+                {encontradas.length === 0 ? 'Ninguno coincide.'
+                  : encontradas.length > MAX_LISTA ? `Mostrando ${MAX_LISTA} de ${encontradas.length}: afina la búsqueda.`
+                  : `${encontradas.length} ${encontradas.length === 1 ? 'registro' : 'registros'}.`}
+              </p>
+              <ul className="lista-datos">
+                {encontradas.slice(0, MAX_LISTA).map((f) => (
+                  <li key={String(f[DEF[tabla].clave])}>
+                    <Link to={enlace(tabla, f)}>{DEF[tabla].titulo(f) || '(sin nombre)'}</Link>
+                    {f.activo === false && <Insignia tono="neutra">De baja</Insignia>}
+                    {tabla === 'centros' ? <DetalleCentro f={f} /> : <span className="suave pequeno">{DEF[tabla].detalle(f)}</span>}
+                  </li>
+                ))}
+              </ul>
+            </>
+          )}
       </div>
-      {admin && tabla === 'centros' && (
-        <p className="suave pequeno">Un centro nuevo se da de alta desde la ficha de su cliente.</p>
-      )}
-      {!estado || estado.tabla !== tabla ? <p className="suave">Cargando…</p>
-        : 'error' in estado ? <p className="error" role="alert">No se han podido leer los datos: {estado.error}</p>
-        // Zonas (#136): árbol con todas las zonas, sin límite de «100 de N».
-        : tabla === 'zonas' ? <ArbolZonas filas={estado.filas} q={buscar} admin={admin} />
-        : encontradas && (
-          <>
-            <p className="suave pequeno" aria-live="polite">
-              {encontradas.length === 0 ? 'Ninguno coincide.'
-                : encontradas.length > MAX_LISTA ? `Mostrando ${MAX_LISTA} de ${encontradas.length}: afina la búsqueda.`
-                : `${encontradas.length} ${encontradas.length === 1 ? 'registro' : 'registros'}.`}
-            </p>
-            <ul className="lista-datos">
-              {encontradas.slice(0, MAX_LISTA).map((f) => (
-                <li key={String(f[DEF[tabla].clave])}>
-                  <Link to={enlace(tabla, f)}>{DEF[tabla].titulo(f) || '(sin nombre)'}</Link>
-                  {f.activo === false && <Insignia tono="neutra">De baja</Insignia>}
-                  {tabla === 'centros' ? <DetalleCentro f={f} /> : <span className="suave pequeno">{DEF[tabla].detalle(f)}</span>}
-                </li>
-              ))}
-            </ul>
-          </>
-        )}
-    </section>
+    </FichaV2>
   )
 }
 
@@ -165,10 +202,9 @@ export function Correcciones({ cliente, perfil }: { cliente: SupabaseClient; per
   }
 
   return (
-    <section className="datos">
-      <TituloSeccion etiqueta="Datos maestros" titulo="Correcciones propuestas"
+    <FichaV2>
+      <CabeceraDatos activa="correcciones" titulo="Correcciones propuestas"
         sub={admin ? 'Al aceptarla, se aplica al centro y queda en su historial de direcciones.' : 'Solo administración las acepta o rechaza.'} />
-      <Pestanas activa="correcciones" />
       {centro != null && <p className="suave">Solo las del centro {centro}. <Link to="/datos/correcciones">Ver todas</Link></p>}
       {aviso && <p className="aviso-linea" role="status">{aviso}</p>}
       {error && <p className="error" role="alert">{error}</p>}
@@ -194,6 +230,6 @@ export function Correcciones({ cliente, perfil }: { cliente: SupabaseClient; per
             ))}
           </ul>
         )}
-    </section>
+    </FichaV2>
   )
 }

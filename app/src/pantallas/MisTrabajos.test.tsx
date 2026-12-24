@@ -27,7 +27,7 @@ async function abrir(codigo: string) {
   return li
 }
 beforeEach(() => { localStorage.clear(); vi.stubEnv('VITE_SUPABASE_URL', 'https://ejemplo.supabase.co') })
-afterEach(() => { localStorage.clear(); vi.unstubAllEnvs() })
+afterEach(() => { localStorage.clear(); vi.unstubAllEnvs(); vi.unstubAllGlobals() })
 
 describe('Mis trabajos', () => {
   it('lista mis trabajos abiertos de todos los tipos y los sin técnico (marcados, al final); nunca los cerrados ni los de otro', async () => {
@@ -41,14 +41,20 @@ describe('Mis trabajos', () => {
     ])
     const a = await abrir('T-00071')
     expect(within(a).getByRole('link', { name: 'Terminar trabajo' })).toHaveAttribute('href', '/trabajos/71/cerrar')
-    expect(a).toHaveTextContent('Centro ficticio 01')
-    expect(a).not.toHaveTextContent('Cliente ficticio 9001')         // 21/12: al técnico, el centro (no el cliente)
+    expect(a).toHaveTextContent('Cliente ficticio 9001 · Centro ficticio 01')   // V1.2 (23/12): cliente · centro, como la maqueta
     expect(screen.getAllByRole('listitem').filter((l) => l.classList.contains('mt-tarjeta')).map((l) => l.getAttribute('aria-label')))
       .toEqual(['Trabajo T-00071', 'Trabajo T-00072', 'Trabajo T-00073', 'Trabajo T-00076'])
+    // V1.2 (23/12): dos grupos, «Míos» y «Sin técnico asignado», cada uno con su cuenta.
+    const mios = screen.getByRole('region', { name: 'Míos' })
+    const libres = screen.getByRole('region', { name: 'Sin técnico asignado' })
+    expect(within(mios).getByRole('heading', { level: 2 })).toHaveTextContent('Míos')
+    expect(mios).toHaveTextContent(/Míos\s*3/)
+    expect(libres).toHaveTextContent(/Sin técnico asignado\s*1/)
+    expect(within(mios).queryByRole('listitem', { name: 'Trabajo T-00076' })).toBeNull()
     const sin = await abrir('T-00076')
-    expect(sin).toHaveTextContent('Sin técnico asignado')
+    expect(libres).toContainElement(sin)
     expect(within(sin).getByRole('link', { name: 'Terminar trabajo' })).toHaveAttribute('href', '/trabajos/76/cerrar')
-    expect(a).not.toHaveTextContent('Sin técnico asignado')
+    expect(mios).toContainElement(a)
     // Plegadas también guardan la copia local para abrir el cierre sin red (un enlace por tipo que se cierra en el móvil).
     expect(Object.keys(localStorage).filter((k) => k.startsWith('komto:cierre:')).length).toBe(3)
   })
@@ -69,6 +75,7 @@ describe('Mis trabajos', () => {
     expect(t81).toHaveTextContent('1 de 3 hechos')                             // sin el anulado
     await abrir('T-00081')
     expect(within(t81).getByRole('link', { name: 'Seguir en el taller' })).toHaveAttribute('href', '/taller')
+    expect(within(t81).getByRole('progressbar', { name: '1 de 3 hechos' })).toHaveAttribute('aria-valuenow', '1')
     expect(within(t81).queryByRole('checkbox')).toBeNull()
     expect(within(within(t81).getByRole('list', { name: 'Equipos' })).getAllByRole('listitem')).toHaveLength(3)
     const t82 = await abrir('T-00082')
@@ -98,16 +105,16 @@ describe('Mis trabajos', () => {
     ])
     const t91 = await abrir('T-00091')
     expect(within(t91).getAllByRole('link').map((a) => [a.textContent, a.getAttribute('href')]))
-      .toEqual([['Seguir el mantenimiento en el centro', '/trabajos/91/centro']])
+      .toEqual([['Abrir visita', '/trabajos/91/centro']])   // V1.2: texto de la maqueta; mismo destino
     expect(t91).toHaveTextContent('1 equipo por hacer en el centro.')
     const t92 = await abrir('T-00092')
     expect(within(t92).getAllByRole('link').map((a) => [a.textContent, a.getAttribute('href')]))
-      .toEqual([['Seguir el mantenimiento en el centro', '/trabajos/92/centro']])
+      .toEqual([['Abrir visita', '/trabajos/92/centro']])
     const t93 = await abrir('T-00093')
     expect(within(t93).getAllByRole('link').map((a) => [a.textContent, a.getAttribute('href')])).toEqual([['Seguir en el taller', '/taller']])
     const t94 = await abrir('T-00094')
     expect(within(t94).getAllByRole('link').map((a) => [a.textContent, a.getAttribute('href'), a.classList.contains('mt-accion')]))
-      .toEqual([['Seguir el mantenimiento en el centro', '/trabajos/94/centro', true], ['Entregar', '/trabajos/94/entrega', false]])
+      .toEqual([['Abrir visita', '/trabajos/94/centro', true], ['Entregar', '/trabajos/94/entrega', false]])
   })
 
   it('P1 de Codex (#568): con todo entregado pero sin el resultado registrado, la tarjeta no dice que no queda nada', async () => {
@@ -176,14 +183,15 @@ describe('Mis trabajos', () => {
     expect(within(await abrir('T-00071')).getByRole('link', { name: 'Terminar trabajo' })).toBeInTheDocument()
   })
 
-  it('resumen por tipo: pulsar filtra (y otra vez, quita el filtro); «Desplegar todo» abre las tarjetas a la vista', async () => {
+  it('cifras por tipo: pulsar filtra (y otra vez, o «Todos los tipos», quita el filtro); «Desplegar todo» abre las tarjetas a la vista', async () => {
     montar([
       { id: 71, tipo: 'FAB', estado: 'ABIERTO', plan_id: null, centro_id: 1, tecnico_id: YO },
       { id: 73, tipo: 'MANTENIMIENTO', estado: 'ABIERTO', plan_id: null, centro_id: 1, tecnico_id: YO },
       { id: 77, tipo: 'MANTENIMIENTO', estado: 'ABIERTO', plan_id: null, centro_id: 1, tecnico_id: YO },
     ])
     const resumen = await screen.findByRole('group', { name: 'Trabajos por tipo' })
-    expect(within(resumen).getAllByRole('button').map((b) => b.textContent)).toEqual(['3Todos', '2Mantenimiento', '1Fabricación'])
+    expect(within(resumen).getAllByRole('button').map((b) => b.textContent)).toEqual(['2Mantenimiento', '1Fabricación'])
+    expect(screen.getByText('3 trabajos abiertos')).toBeInTheDocument()
     const tarjetas = () => screen.getAllByRole('listitem').filter((l) => l.classList.contains('mt-tarjeta')).map((l) => l.getAttribute('aria-label'))
     await userEvent.click(within(resumen).getByRole('button', { name: /Mantenimiento/ }))
     expect(within(resumen).getByRole('button', { name: /Mantenimiento/ })).toHaveAttribute('aria-pressed', 'true')
@@ -195,6 +203,13 @@ describe('Mis trabajos', () => {
     expect(screen.queryAllByRole('button', { expanded: true })).toHaveLength(0)
     await userEvent.click(within(resumen).getByRole('button', { name: /Mantenimiento/ }))
     expect(tarjetas()).toHaveLength(3)
+    expect(within(resumen).getByRole('button', { name: /Mantenimiento/ })).toHaveAttribute('aria-pressed', 'false')
+    // «Todos los tipos» también quita el filtro.
+    await userEvent.click(within(resumen).getByRole('button', { name: /Fabricación/ }))
+    expect(tarjetas()).toEqual(['Trabajo T-00071'])
+    await userEvent.click(screen.getByRole('button', { name: 'Todos los tipos' }))
+    expect(tarjetas()).toHaveLength(3)
+    expect(within(resumen).getByRole('button', { name: /Fabricación/ })).toHaveAttribute('aria-pressed', 'false')
   })
 
   describe('bloque «Entregar» (21/12): lo mismo que «Listos para entregar» de la Ruta, arriba de Trabajos', () => {
@@ -296,17 +311,86 @@ describe('Mis trabajos', () => {
 
   // 21/12 (móvil del técnico): llegan al taller por mensajería del cliente los 2 equipos (sin identificar) de un
   // trabajo de taller que nadie recogió. Antes solo salía «Ir a la ruta del día»; la ficha del trabajo es de oficina.
-  it('trabajo de taller con una fila de 2 sin identificar en el cliente: lo principal es «Ha llegado al taller: dar entrada»', async () => {
+  // 23/12, administración: sin recoger primero. Con equipos aún en el cliente, primero «en el cliente: se recogen desde su parada»
+  // (acción principal: la ruta) y después «si ya han llegado, falta darles entrada» («Dar entrada», en segundo plano pero visible).
+  it('trabajo de taller con una fila de 2 sin identificar en el cliente: primero «sin recoger» (ruta) y «Dar entrada» detrás, visible', async () => {
     montar([
       { id: 98, tipo: 'REPARACION', estado: 'ABIERTO', plan_id: '9001-03-01', centro_id: 1, tecnico_id: YO, donde_se_hace: 'TALLER' },
     ], 'tecnico', {}, [eq(1, 98, 'EN_CLIENTE', { equipo_id: null, cantidad: 2, equipos: null })])
     const t98 = await screen.findByRole('listitem', { name: 'Trabajo T-00098' })
-    expect(t98).toHaveTextContent('Si los 2 equipos ya han llegado al taller, falta darles entrada.')   // se ve plegada
+    expect([...t98.querySelectorAll('.mt-paso')].map((l) => l.textContent)).toEqual([   // se ve plegada, en este orden
+      '2 equipos en el cliente: se recogen desde su parada.', 'Si los 2 equipos ya han llegado al taller, falta darles entrada.'])
     await abrir('T-00098')
-    const llegado = within(t98).getByRole('link', { name: 'Ha llegado al taller: dar entrada' })
+    const ruta = within(t98).getByRole('link', { name: 'Ir a la ruta del día' })
+    expect(ruta).toHaveClass('mt-accion', 'mv-boton')                          // la acción principal, botón grande del móvil
+    const llegado = within(t98).getByRole('link', { name: 'Dar entrada' })
     expect(llegado).toHaveAttribute('href', '/trabajos/98/recogida')
-    expect(llegado).toHaveClass('mt-accion')                                   // la acción principal, botón grande
-    expect(within(t98).getByRole('link', { name: 'Ir a la ruta del día' })).toHaveClass('mt-accion-otra')   // en segundo plano
-    expect(within(t98).getAllByRole('link').map((a) => a.getAttribute('href'))).toEqual(['/trabajos/98/recogida', '/ruta'])
+    expect(llegado).toHaveClass('mt-accion-otra')                              // en segundo plano, pero no se pierde
+    expect(within(t98).getAllByRole('link').map((a) => a.getAttribute('href'))).toEqual(['/ruta', '/trabajos/98/recogida'])
+  })
+
+  it('23/12 · como T-00023 (2 equipos en el cliente), en el PC: primero sin recoger; «Ha llegado al taller: dar entrada» detrás', async () => {
+    vi.stubGlobal('matchMedia', (q: string) => ({ matches: q.includes('1024'), media: q, addEventListener() {}, removeEventListener() {} }))
+    montar([
+      { id: 23, tipo: 'MANTENIMIENTO', estado: 'ABIERTO', plan_id: '9001-01-01', centro_id: 1, tecnico_id: YO, donde_se_hace: 'TALLER' },
+    ], 'tecnico', {}, [eq(1, 23, 'EN_CLIENTE'), eq(2, 23, 'EN_CLIENTE')])
+    const t23 = await screen.findByRole('listitem', { name: 'Trabajo T-00023' })
+    expect([...t23.querySelectorAll('.mt-paso')].map((l) => l.textContent)).toEqual([
+      '2 equipos en el cliente: se recogen desde su parada.', 'Si los 2 equipos ya han llegado al taller, falta darles entrada.'])
+    await abrir('T-00023')
+    expect(within(t23).getByRole('link', { name: 'Ir a la ruta del día' })).toHaveClass('boton', 'mt-accion')
+    expect(within(t23).getByRole('link', { name: 'Ha llegado al taller: dar entrada' })).toHaveClass('mt-accion-otra')
+    expect(within(t23).getAllByRole('link').map((a) => a.getAttribute('href'))).toEqual(['/ruta', '/trabajos/23/recogida'])
+  })
+
+  it('recogido de camino (nada en el cliente): «Dar entrada» sigue siendo lo principal, como desde el 21/12', async () => {
+    montar([
+      { id: 97, tipo: 'REPARACION', estado: 'ABIERTO', plan_id: '9001-03-02', centro_id: 1, tecnico_id: YO, donde_se_hace: 'TALLER' },
+    ], 'tecnico', {}, [eq(1, 97, 'RECOGIDO')])
+    const t97 = await abrir('T-00097')
+    expect(within(t97).getByRole('link', { name: 'Dar entrada' })).toHaveClass('mt-accion', 'mv-boton')
+    expect(within(t97).queryByRole('link', { name: 'Ir a la ruta del día' })).toBeNull()
+  })
+})
+
+describe('Mis trabajos · móvil V1.2 (1B, 23/12) y PC sin cambios', () => {
+  const trabajos = [
+    { id: 71, tipo: 'FAB', estado: 'ABIERTO', plan_id: null, centro_id: 1, tecnico_id: YO },
+    { id: 81, tipo: 'MANTENIMIENTO', estado: 'ABIERTO', plan_id: '9001-01-01', centro_id: 1, tecnico_id: YO },
+    { id: 76, tipo: 'DIA', estado: 'ABIERTO', plan_id: null, centro_id: 1, tecnico_id: null },
+  ]
+  const equipos = [eq(1, 81, 'TERMINADO'), eq(2, 81, 'EN_TALLER')]
+
+  it('móvil: «Nuevo trabajo» arriba, antes de las cifras; tarjetas plegadas con su avance (sin equipos, sin barra)', async () => {
+    montar(trabajos, 'tecnico', {}, equipos)
+    const resumen = await screen.findByRole('group', { name: 'Trabajos por tipo' })
+    const nuevo = screen.getByRole('link', { name: 'Nuevo trabajo' })
+    expect(nuevo).toHaveAttribute('href', '/mis-trabajos/nuevo')
+    expect(nuevo).toHaveClass('mv-boton')
+    expect(nuevo.compareDocumentPosition(resumen) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    const t81 = screen.getByRole('listitem', { name: 'Trabajo T-00081' })
+    expect(within(t81).getByRole('button', { name: /T-00081/ })).toHaveAttribute('aria-expanded', 'false')
+    expect(within(t81).getByRole('progressbar')).toHaveAccessibleName('1 de 2 hechos')
+    expect(within(screen.getByRole('listitem', { name: 'Trabajo T-00071' })).queryByRole('progressbar')).toBeNull()
+    // Plegada: los equipos y la acción no se ven; al desplegar, cada equipo con su situación y UNA acción principal.
+    expect(within(t81).queryByRole('list', { name: 'Equipos' })).toBeNull()
+    await abrir('T-00081')
+    const filas = within(within(t81).getByRole('list', { name: 'Equipos' })).getAllByRole('listitem')
+    expect(filas.map((f) => f.querySelector('.mv-pildora')?.textContent)).toHaveLength(2)
+    expect(t81.querySelectorAll('.mt-accion')).toHaveLength(1)
+  })
+
+  it('PC (≥ 1024 px): la pantalla de siempre, sin grupos ni piezas del móvil', async () => {
+    vi.stubGlobal('matchMedia', (q: string) => ({ matches: q.includes('1024'), media: q, addEventListener() {}, removeEventListener() {} }))
+    montar(trabajos, 'tecnico', {}, equipos)
+    const resumen = await screen.findByRole('group', { name: 'Trabajos por tipo' })
+    expect(within(resumen).getAllByRole('button').map((b) => b.textContent)).toEqual(['3Todos', '1Mantenimiento', '1Diagnóstico', '1Fabricación'])
+    expect(screen.queryByRole('region', { name: 'Míos' })).toBeNull()
+    expect(screen.queryByRole('button', { name: 'Todos los tipos' })).toBeNull()
+    const sin = screen.getByRole('listitem', { name: 'Trabajo T-00076' })
+    expect(sin).toHaveTextContent('Sin técnico asignado')
+    expect(document.querySelector('.mv-tarjeta, .mv-cifra, .mt-v12')).toBeNull()
+    const t81 = await abrir('T-00081')
+    expect(within(t81).getByRole('link', { name: 'Seguir en el taller' })).toHaveClass('boton', 'mt-accion')
   })
 })

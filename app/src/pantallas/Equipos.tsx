@@ -1,7 +1,9 @@
 // Equipos (#36): dónde está cada equipo, sin llamar al taller. Solo lee `v_equipos_situacion` (#131). Si el perfil no
 // puede ver el trabajo (trabajo_visible = false), solo se dice si el equipo está en el taller o en el cliente, sin enlace.
 // PC (Encargo 2, 2.2): columnas equipo · dónde está · desde cuándo · cliente y centro · último movimiento; los bloques sin
-// identificar de un mismo trabajo, en una línea; cada equipo lleva a su ficha con el historial. El móvil sigue como estaba.
+// identificar de un mismo trabajo, en una línea; cada equipo lleva a su ficha con el historial.
+// Móvil V1.2 · 1C (23/12/2026): el técnico en el móvil ve EquiposMovil (buscador, cifras que filtran y lista por trabajo); la
+// oficina en el móvil y el tablero siguen como estaban.
 // Baja de equipos (21/12/2026): los equipos de baja que aún salen en la lista llevan la marca «De baja» (y su motivo), y la
 // búsqueda de la oficina enseña aparte los equipos de baja que coinciden (ya no salen en la lista: no tienen plan ni trabajo).
 import { useActualizarEnCabecera } from '../componentes/ActualizarCabecera'
@@ -12,9 +14,11 @@ import { esOficina, haceDeTecnico, type Perfil } from '../lib/sesion'
 import { useCola } from '../lib/cola/ProveedorCola'
 import { hoyEnEspana } from '../lib/fechas'
 import { usePc } from '../lib/pantalla'
+import { CabeceraEquipos } from '../componentes/equipos/CabeceraEquipos'
 import { TituloSeccion } from '../componentes/ui/Seccion'
 import { Insignia, type TonoInsignia } from '../componentes/ui/Piezas'
 import { TableroTaller } from './TableroTaller'
+import { EquiposMovil } from './EquiposMovil'
 import { nombreTipo, useCatalogoTipos, type CatalogoNombres } from '../lib/tiposTrabajo'
 import { codigoTrabajo } from '../lib/trabajoCodigo'
 import { TEXTO_SIN_PLAN, claseEstado, fechaCorta } from '../lib/vencimientos'
@@ -25,7 +29,7 @@ import {
 } from '../lib/paneles'
 
 const TONO: Record<Situacion, TonoInsignia> = {
-  EN_CLIENTE: 'neutra', RECOGIDO: 'info', EN_TALLER: 'info', PARCIAL: 'aviso', TERMINADO: 'ok', ENTREGADO: 'ok',
+  EN_CLIENTE: 'neutra', RECOGIDO: 'info', EN_TALLER: 'info', PARCIAL: 'aviso', TERMINADO: 'ok', ENTREGADO: 'ok', TRASLADADO: 'neutra',
 }
 const SITUACIONES: { valor: string; texto: string }[] = [
   { valor: 'EN_CLIENTE', texto: 'En el cliente' }, { valor: 'RECOGIDO', texto: 'Recogidos' }, { valor: 'EN_TALLER', texto: 'En el taller' },
@@ -301,7 +305,16 @@ function ListaPc({ lineas, movimientos, catalogo, oficina, hoy, marcas, motivos 
   )
 }
 
+/** Móvil V1.2 · 1C (23/12/2026): el técnico en el móvil ve la pantalla nueva (EquiposMovil); el tablero, el PC y la oficina,
+ *  la de siempre. */
 export function Equipos({ cliente, perfil }: { cliente: SupabaseClient; perfil: Perfil }) {
+  const pc = usePc()
+  const [params] = useSearchParams()
+  if (!pc && perfil.rol === 'tecnico' && params.get('vista') !== 'tablero') return <EquiposMovil cliente={cliente} perfil={perfil} />
+  return <EquiposClasico cliente={cliente} perfil={perfil} />
+}
+
+function EquiposClasico({ cliente, perfil }: { cliente: SupabaseClient; perfil: Perfil }) {
   const [params, setParams] = useSearchParams()
   const filtro: FiltroEquipos = {
     situacion: params.get('situacion') ?? '', tipo: params.get('tipo') ?? '',
@@ -349,17 +362,28 @@ export function Equipos({ cliente, perfil }: { cliente: SupabaseClient; perfil: 
   const hayFiltros = !!(zona || filtro.situacion || filtro.tipo || filtro.sinTecnico || filtro.conTrabajo || filtro.texto)
 
   return (
-    <section className="equipos-situacion">
+    <section className={pc ? 'equipos-situacion fv eq-pantalla' : 'equipos-situacion'}>
+      {pc ? (
+        <CabeceraEquipos filas={Array.isArray(filas) ? filas : null} elegida={filtro.situacion}
+          a={(s) => { const n = new URLSearchParams(params); n.set('situacion', s); return `?${n.toString()}` }}
+          acciones={<>
+            <span className="eq-vista">
+              <button type="button" aria-pressed={!tablero} onClick={() => poner('vista', '')}>Lista</button>
+              <button type="button" aria-pressed={tablero} onClick={() => poner('vista', 'tablero')}>Tablero</button>
+            </span>
+            {!enCabecera && <button type="button" className="secundario" onClick={() => setIntento((n) => n + 1)} disabled={filas === null}>Actualizar</button>}
+          </>} />
+      ) : (
       <div className="titulo-con-accion">
-        {pc ? <TituloSeccion titulo="Equipos" sub="Dónde está cada equipo y desde cuándo. Pulsa un equipo para ver su ficha y su historial." />
-          : <TituloSeccion etiqueta="Las tres preguntas" titulo="Equipos"
-              sub="Dónde está cada equipo, qué le queda a su trabajo y cuándo vence su plan." />}
+        <TituloSeccion etiqueta="Las tres preguntas" titulo="Equipos"
+          sub="Dónde está cada equipo, qué le queda a su trabajo y cuándo vence su plan." />
         <span className="acciones-titulo">
           <button type="button" className={tablero ? 'secundario' : ''} aria-pressed={!tablero} onClick={() => poner('vista', '')}>Lista</button>
           {' '}<button type="button" className={tablero ? '' : 'secundario'} aria-pressed={tablero} onClick={() => poner('vista', 'tablero')}>Tablero</button>
           {!enCabecera && <>{' '}<button className="secundario" onClick={() => setIntento((n) => n + 1)} disabled={filas === null}>Actualizar</button></>}
         </span>
       </div>
+      )}
       <form className="filtros" role="search" onSubmit={(e) => e.preventDefault()}>
         <label>Dónde está
           <select value={filtro.situacion} onChange={(e) => poner('situacion', e.target.value)}>
@@ -431,7 +455,7 @@ export function Equipos({ cliente, perfil }: { cliente: SupabaseClient; perfil: 
               {visibles.length > MAX ? ` (se muestran ${MAX}: afina los filtros)` : ''}
             </p>
             {visibles.length === 0 ? <p>{filas.length === 0 ? 'No hay equipos que puedas ver.' : 'Ningún equipo cumple los filtros.'}</p> : (
-              <table className="lista">
+              <table className="lista equipos-movil">
                 <thead>
                   <tr><th>Equipo</th><th>Dónde está</th><th>Qué queda</th><th>Cuándo vence</th><th>Plan · cliente</th>{puedeAnotar && <th><span className="solo-lector">Acción</span></th>}</tr>
                 </thead>
@@ -441,12 +465,16 @@ export function Equipos({ cliente, perfil }: { cliente: SupabaseClient; perfil: 
                     const enlace = enlaceTrabajo(f, tecnico, entregar)
                     return (
                       <tr key={f.equipo_id != null ? `e${f.equipo_id}` : `f${f.fila_id}`}>
+                        {/* Puesta al día del móvil (22/12): nombre, «De baja · motivo» y movimientos en UN solo bloque. Sueltos, cada uno
+                            era una columna de la fila de la tarjeta y la marca de baja se estiraba hasta tapar el nombre. */}
                         <td data-etiqueta="Equipo">
-                          <span className="valor">{nombreEquipo(f)}</span>
-                          <MarcaBaja id={f.equipo_id} marcas={marcas} motivos={motivos} />
-                          {f.equipo_id != null && movimientos && textosMovimiento(f.equipo_id, movimientos).map((t) => (
-                            <span key={t} className="suave pequeno movimiento-equipo"><br />{t}</span>
-                          ))}
+                          <span className="equipo-valor">
+                            <span className="valor">{nombreEquipo(f)}</span>
+                            <MarcaBaja id={f.equipo_id} marcas={marcas} motivos={motivos} />
+                            {f.equipo_id != null && movimientos && textosMovimiento(f.equipo_id, movimientos).map((t) => (
+                              <span key={t} className="suave pequeno movimiento-equipo">{t}</span>
+                            ))}
+                          </span>
                         </td>
                         <td data-etiqueta="Dónde está">
                           <span className="valor">

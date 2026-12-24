@@ -44,12 +44,19 @@ describe('Equipos por revisar', () => {
     expect(within(lista).getAllByRole('listitem', { name: /:/ })).toHaveLength(3)
     expect(screen.queryByText(/Resuelto/)).toBeNull()
     const dup = caso(/^Posible duplicado/)
-    expect(within(dup).getByRole('link', { name: 'Generador ficticio A · nº FIC-0001' })).toHaveAttribute('href', '/datos/equipos/701')
-    expect(within(dup).getByRole('link', { name: 'Generador ficticio A · nº FIC 0001' })).toHaveAttribute('href', '/datos/equipos/702')
+    expect(within(dup).getByRole('link', { name: 'Generador ficticio A · nº FIC-0001' })).toHaveAttribute('href', '/equipos/701')
+    expect(within(dup).getByRole('link', { name: 'Generador ficticio A · nº FIC 0001' })).toHaveAttribute('href', '/equipos/702')
     expect(caso(/^Cambio de centro/)).toHaveTextContent('De Cliente ficticio · Centro ficticio 01, Municipio A a Cliente ficticio · Centro ficticio 02, Municipio A (recogida del trabajo 55)')
     expect(caso(/^Sin modelo o sin número de serie/)).toHaveTextContent('Generador ficticio A · sin nº de serie')
     const nav = screen.getByRole('navigation', { name: 'Qué revisar' })
     expect(within(nav).getByRole('link', { name: 'Centros' })).toHaveAttribute('href', '/centros-revisar')
+  })
+
+  it('arriba, cuántos casos hay de cada tipo (sin contar los resueltos)', async () => {
+    montar()
+    await screen.findByRole('list', { name: 'Casos pendientes' })
+    const tipos = ['Posible duplicado', 'Cambio de centro por confirmar', 'Sin modelo o sin número de serie']
+    expect(tipos.map((t) => screen.getByText(t, { selector: 'dt' }).nextElementSibling?.textContent)).toEqual(['1', '1', '1'])
   })
 
   it('unir un duplicado pide motivo y envía el destino elegido; un corte de red reintenta con la misma clave', async () => {

@@ -23,6 +23,9 @@
 .ficha .historial li { position: relative; border-bottom: 0; padding: 0.5rem 0 0.5rem 1rem; }
 .ficha .historial li::before { content: ''; position: absolute; left: -0.6rem; top: 0.95rem; width: 0.6rem; height: 0.6rem; border-radius: 50%; background: var(--color-superficie); border: 2px solid var(--color-borde-fuerte); }
 
+/* Ciclo anclado (21/12/2026): aviso «ciclo por decidir» en la ficha del plan. */
+.ciclo-plan .ciclo-por-decidir { margin: var(--esp-2) 0; }
+.ciclo-plan .ciclo-por-decidir .acciones { display: flex; flex-wrap: wrap; gap: var(--esp-2); margin: var(--esp-2) 0; }
 /* 21/12: el cliente del título lleva a su ficha. Con el color del título, subrayado discreto; azul al pasar o con foco. */
 .ficha .seccion-titulo h1 a.enlace-ficha { color: inherit; text-decoration-thickness: 1px; text-underline-offset: 0.2em; text-decoration-color: var(--color-borde-fuerte); }
 .ficha .seccion-titulo h1 a.enlace-ficha:hover, .ficha .seccion-titulo h1 a.enlace-ficha:focus-visible { color: var(--color-accion); text-decoration-color: currentColor; }

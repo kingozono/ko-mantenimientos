@@ -1,0 +1,217 @@
+/* Móvil V1.2 · 1A · Base visual del móvil del técnico (diseño validado por administración el 23/12/2026; maqueta en
+   docs/propuestas/movil_v1_2/index.html). Dos partes:
+   1) Tokens y cabecera, SOLO con `.marco.con-barra` (técnico fuera del PC): el PC y la oficina no cambian.
+   2) Piezas «mv-…» (tarjeta, píldora, aviso, fila rápida, cifra pulsable, avance, botón principal) para los bloques 1B–1E.
+      Solo pintan donde una pantalla las usa (componentes/movil/PiezasMovil.tsx). Valores siempre con tokens. [C-MÓVIL] */
+
+/* ---- 1) Tokens del móvil: fondo gris claro, superficies blancas, azul #2563EB para acciones, rojo #D3123E marca ---- */
+.marco.con-barra {
+  --color-fondo: #f4f5f7;
+  --color-borde: #e4e6eb;
+  --color-tinta: #21242b;             /* 15,6:1 sobre blanco */
+  --color-suave: #626a77;             /* 5,4:1 sobre blanco; 5,0:1 sobre el fondo */
+  /* Botón principal en azul liso (maqueta V1.2): el texto blanco da 5,2:1 en todo el botón, también al sol. */
+  --boton-fondo: var(--color-accion);
+  --boton-fondo-hover: var(--color-accion-oscuro);
+  --boton-borde: var(--color-accion-oscuro);
+  --mv-sombra: 0 2px 6px rgb(32 37 45 / 0.04);
+  background: var(--color-fondo);
+}
+
+/* ---- Cabecera: KING-OZONO® + SAT-KO a la izquierda; sincronización y Actualizar a la derecha ---- */
+.marca-texto { display: flex; flex-direction: column; align-items: flex-start; gap: 0; line-height: 1.04; min-width: 0; text-decoration: none; }
+.marca-texto strong { color: var(--color-marca); font-size: 1.0625rem; font-weight: 700; letter-spacing: -0.04em; white-space: nowrap; }
+.marca-texto small { margin-top: 5px; font-size: 0.5625rem; font-weight: 700; letter-spacing: 0.14em; color: var(--color-suave); white-space: nowrap; }
+.marco.con-barra .cabecera { min-height: 58px; padding: max(9px, env(safe-area-inset-top)) 12px 9px; gap: 8px; flex-wrap: nowrap; }
+.marco.con-barra .cabecera-derecha { gap: 8px; min-width: 0; }
+/* La píldora ya dice cuántas quedan y si hay red: el aviso antiguo y el nombre no se repiten en la cabecera. */
+.marco.con-barra .cabecera-derecha .chip-cola,
+.marco.con-barra .cabecera-derecha .usuario { display: none; }
+
+.pildora-sinc {
+  position: relative; display: inline-flex; align-items: center; gap: 5px; min-height: 36px; padding: 8px 9px; border-radius: 8px;
+  font-size: 0.6875rem; font-weight: var(--peso-titulo); line-height: 1.2; text-decoration: none; white-space: nowrap;
+}
+.pildora-sinc::after { content: ''; position: absolute; inset: -4px 0; }   /* zona táctil de 44 px sin agrandar la cabecera */
+.pildora-sinc svg { width: 16px; height: 16px; flex: none; }
+.pildora-sinc-ok { background: var(--color-ok-fondo); color: var(--color-ok); }
+.pildora-sinc-aviso { background: var(--color-aviso-fondo); color: var(--color-aviso); }
+.pildora-sinc-alerta { background: var(--color-marca-palido); color: var(--color-marca-oscuro); }
+.pildora-sinc:focus-visible { outline: 3px solid var(--color-accion); outline-offset: 2px; }
+
+@media (max-width: 350px) {
+  .marca-texto strong { font-size: 0.875rem; }
+  .marco.con-barra .cabecera { gap: 4px; padding-left: 8px; padding-right: 8px; }
+  .marco.con-barra .cabecera-derecha { gap: 4px; }
+  .pildora-sinc { padding: 7px 5px; font-size: 0.625rem; }
+}
+
+/* ---- 2) Piezas comunes (para 1B–1E) ---- */
+.mv-tarjeta {
+  background: var(--color-superficie); border: 1px solid var(--color-borde); border-radius: var(--radio-tarjeta);
+  padding: 13px; margin-bottom: 10px; box-shadow: var(--mv-sombra, none); overflow: hidden; min-width: 0;
+}
+.mv-tarjeta-ajustada { padding: 10px 12px; }
+.mv-tarjeta-urgente { border-left: 4px solid var(--color-marca); }
+
+.mv-pildora {
+  display: inline-flex; align-items: center; gap: 4px; border-radius: 6px; padding: 4px 7px;
+  font-size: 0.6875rem; font-weight: 700; line-height: 1.3; background: var(--color-neutro-fondo); color: var(--color-neutro);
+}
+.mv-pildora .icono, .mv-pildora svg { width: 12px; height: 12px; flex: none; }
+.mv-pildora-ok { background: var(--color-ok-fondo); color: var(--color-ok); }
+.mv-pildora-info { background: var(--color-accion-palido); color: var(--color-info); }
+.mv-pildora-aviso { background: var(--color-aviso-fondo); color: var(--color-aviso); }
+.mv-pildora-alerta { background: var(--color-marca-palido); color: var(--color-marca-oscuro); }
+
+.mv-aviso {
+  display: flex; gap: 8px; align-items: flex-start; padding: 11px 12px; margin-bottom: 11px; border-radius: 10px;
+  font-size: 0.8125rem; background: var(--color-aviso-fondo); color: var(--color-aviso); overflow-wrap: anywhere;
+}
+.mv-aviso-titulo { display: block; }
+.mv-aviso-info { background: var(--color-accion-palido); color: var(--color-info); }
+.mv-aviso-ok { background: var(--color-ok-fondo); color: var(--color-ok); }
+.mv-aviso-alerta { background: var(--color-marca-palido); color: var(--color-marca-oscuro); }
+.mv-aviso-neutra { background: var(--color-neutro-fondo); color: var(--color-neutro); }
+
+.mv-filas { padding: 0 12px; }
+.mv-fila {
+  display: flex; align-items: center; gap: 10px; width: 100%; min-height: 63px; padding: 9px 0; text-align: left;
+  border: 0; border-bottom: 1px solid var(--color-borde); border-radius: 0; background: none; color: var(--color-tinta);
+  font: inherit; font-weight: var(--peso-normal); text-decoration: none;
+}
+button.mv-fila:hover, a.mv-fila:hover { background: none; color: var(--color-accion-oscuro); border-color: var(--color-borde); }
+.mv-fila:last-child { border-bottom: 0; }
+.mv-fila-texto { flex: 1; min-width: 0; display: flex; flex-direction: column; overflow-wrap: anywhere; }
+.mv-fila-texto strong { font-size: 0.9375rem; }
+.mv-fila-texto small { font-size: 0.75rem; color: var(--color-suave); }
+.mv-fila-flecha { flex: none; color: #9ba3af; }
+.mv-icono-caja {
+  flex: none; width: 39px; height: 39px; display: grid; place-items: center; border-radius: 10px;
+  background: var(--color-accion-palido); color: var(--color-accion);
+}
+.mv-icono-caja svg { width: 21px; height: 21px; }
+
+.mv-cifras { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 9px; margin-bottom: 12px; }
+.mv-cifra {
+  display: flex; flex-direction: column; justify-content: space-between; gap: 9px; min-height: 80px; min-width: 0; padding: 11px;
+  text-align: left; border: 1px solid var(--color-borde); border-radius: 13px; background: var(--color-superficie);
+  color: var(--color-tinta); box-shadow: var(--mv-sombra, none); font-weight: var(--peso-normal);
+}
+.mv-cifra:hover { background: var(--color-superficie); border-color: var(--color-borde-fuerte); }
+.mv-cifra-elegida, .mv-cifra-elegida:hover { border: 2px solid var(--color-accion); padding: 10px; background: #f4f8ff; }
+.mv-cifra-fila { display: flex; align-items: center; justify-content: space-between; gap: 6px; }
+.mv-cifra-valor { font-size: 1.625rem; font-weight: 700; line-height: 1; letter-spacing: -0.04em; font-variant-numeric: tabular-nums; }
+.mv-cifra-icono svg { width: 23px; height: 23px; }
+.mv-cifra-texto { font-size: 0.8125rem; font-weight: 700; overflow-wrap: anywhere; }
+.mv-tono-info .mv-cifra-valor, .mv-tono-info .mv-cifra-icono { color: var(--color-accion); }
+.mv-tono-aviso .mv-cifra-valor, .mv-tono-aviso .mv-cifra-icono { color: var(--color-aviso); }
+.mv-tono-ok .mv-cifra-valor, .mv-tono-ok .mv-cifra-icono { color: var(--color-ok); }
+.mv-tono-alerta .mv-cifra-valor, .mv-tono-alerta .mv-cifra-icono { color: var(--color-marca-oscuro); }
+
+.mv-avance { margin: 9px 0 4px; }
+.mv-avance-barra { height: 7px; border-radius: 10px; background: #e7ebf1; overflow: hidden; margin-bottom: 4px; }
+.mv-avance-barra i { display: block; height: 100%; border-radius: 10px; background: var(--color-accion); }
+.mv-avance small { font-size: 0.75rem; color: var(--color-suave); }
+
+.mv-titulo-seccion { display: flex; align-items: center; justify-content: space-between; gap: 6px; margin: 13px 0 7px; }
+.mv-titulo-seccion h2 { margin: 0; font-size: 0.8125rem; font-weight: 700; }
+
+/* Botón principal del móvil: ancho completo, 52 px, azul. `.secundario`: blanco con borde azul; `.peligro`: rojo sobre blanco. */
+.mv-boton, a.mv-boton {
+  display: flex; align-items: center; justify-content: center; gap: 8px; width: 100%; min-height: var(--toque-grande); padding: 9px 10px;
+  border: 1px solid var(--color-accion-oscuro); border-radius: 10px; background: var(--color-accion); color: #fff;
+  font-size: 0.875rem; font-weight: var(--peso-titulo); text-align: center; text-decoration: none;
+}
+.mv-boton:hover { background: var(--color-accion-oscuro); }
+.mv-boton.secundario { background: var(--color-superficie); color: var(--color-accion-oscuro); border-color: #ccd8f0; }
+.mv-boton.secundario:hover { background: var(--color-accion-palido); }
+.mv-boton.peligro { background: var(--color-superficie); color: var(--color-marca-oscuro); border-color: var(--color-marca-palido-borde); }
+.mv-boton.peligro:hover { background: var(--color-marca-palido); }
+.mv-boton + .mv-boton { margin-top: 7px; }
+
+/* ---- 1C · Equipos del técnico en el móvil (EquiposMovil.tsx; maqueta V1.2, pantalla #equipos) ---- */
+.mv-equipos { min-width: 0; }
+.mv-cabeza-pantalla { margin: 2px 0 12px; }
+.mv-cabeza-pantalla h1 { margin: 0; font-size: 1.625rem; font-weight: 700; letter-spacing: -0.02em; color: var(--color-tinta); }
+.mv-cabeza-pantalla p { margin: 3px 0 0; font-size: 0.8125rem; color: var(--color-suave); }
+.mv-cabeza-pantalla button { margin-top: 8px; }
+
+.mv-buscador {
+  display: flex; align-items: center; gap: 8px; min-height: var(--toque-grande); margin: 0 0 12px; padding: 0 12px;
+  background: var(--color-superficie); border: 1px solid var(--color-borde); border-radius: 12px; box-shadow: var(--mv-sombra, none);
+  color: var(--color-suave);
+}
+.mv-buscador svg { flex: none; }
+.mv-buscador input {
+  flex: 1; min-width: 0; min-height: 48px; border: 0; padding: 0; background: transparent; font: inherit; font-size: 0.9375rem;
+  color: var(--color-tinta); box-shadow: none;
+}
+.mv-buscador input:focus { outline: none; }
+.mv-buscador:focus-within { border-color: var(--color-accion); box-shadow: 0 0 0 3px var(--color-accion-palido); }
+
+.mv-leyenda { margin: -4px 0 10px; font-size: 0.75rem; color: var(--color-suave); overflow-wrap: anywhere; }
+.mv-botones-dos { display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; margin-bottom: 6px; }
+.mv-botones-dos .mv-boton { min-height: var(--toque); }
+.mv-botones-dos .mv-boton svg { width: 18px; height: 18px; flex: none; }
+
+.mv-enlace {
+  display: inline-flex; align-items: center; min-height: var(--toque); padding: 0 4px; border: 0; background: none;
+  color: var(--color-accion-oscuro); font: inherit; font-size: 0.8125rem; font-weight: 700; text-decoration: underline;
+}
+.mv-enlace:hover { background: none; color: var(--color-accion-oscuro); }
+
+.mv-grupo { padding: 0; }
+/* Cabecera del grupo (23/12): centro en negrita, cliente debajo; plan a la izquierda y «N equipos» a la derecha en la misma línea. */
+.mv-grupo-cabeza { padding: 12px 13px 8px; background: #eef3fd; border-bottom: 1px solid var(--color-borde); min-width: 0; overflow-wrap: anywhere; }
+.mv-grupo-centro { margin: 0; font-size: 1rem; font-weight: 700; color: var(--color-tinta); }
+.mv-grupo-cliente { margin: 2px 0 0; font-size: 0.8125rem; font-weight: 400; color: var(--color-tinta); }
+.mv-grupo-trabajo { margin: 2px 0 0; font-size: 0.75rem; color: var(--color-suave); }
+.mv-grupo-plan-fila { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-top: 4px; min-width: 0; }
+.mv-grupo-planes { display: flex; flex-wrap: wrap; align-items: center; gap: 0 10px; min-width: 0; font-size: 0.8125rem; color: var(--color-suave); }
+.mv-grupo-unidades { flex: none; margin-left: auto; font-size: 0.8125rem; font-weight: 600; color: var(--color-tinta); white-space: nowrap; }
+.mv-plan-boton {
+  display: inline-flex; align-items: center; gap: 4px; min-height: var(--toque); padding: 0; border: 0; background: none;
+  color: var(--color-accion-oscuro); font-size: 0.875rem; font-weight: 600; text-decoration: underline; text-underline-offset: 3px; cursor: pointer;
+}
+/* Por si el móvil dice tener ratón (algunos Android): el plan nunca se rellena de azul. */
+button.mv-plan-boton:hover, button.mv-plan-boton:active { background: none; border-color: transparent; }
+.mv-plan-flecha { font-size: 0.75rem; text-decoration: none; }
+.mv-sin-plan { font-style: italic; }
+.mv-grupo-nota { font-size: 0.75rem; }
+.mv-resumen-plan { margin: 2px 0 4px; padding: 8px 10px; background: var(--color-superficie); border: 1px solid var(--color-borde); border-radius: 10px; }
+.mv-resumen-plan p { margin: 0; font-size: 0.8125rem; }
+.mv-resumen-plan dl { margin: 0; }
+.mv-resumen-dato { display: flex; flex-wrap: wrap; gap: 0 8px; padding: 3px 0; font-size: 0.8125rem; }
+.mv-resumen-dato dt { flex: 0 0 auto; min-width: 9.5em; color: var(--color-suave); }
+.mv-resumen-dato dd { flex: 1 1 12em; margin: 0; min-width: 0; color: var(--color-tinta); overflow-wrap: anywhere; }
+.mv-resumen-dato a { display: inline-flex; align-items: center; min-height: var(--toque); margin-right: 12px; }
+.mv-vencido { color: var(--color-error); font-weight: 600; }
+
+/* Dentro del grupo, por modelo: el modelo una vez y una fila por nº de serie, con dónde está a la derecha en la misma línea. */
+.mv-modelo { padding: 0 13px; border-bottom: 1px solid var(--color-borde); }
+.mv-modelo:last-child { border-bottom: 0; }
+.mv-modelo-titulo { margin: 0; padding: 10px 0 2px; font-size: 0.875rem; font-weight: 700; color: var(--color-tinta); overflow-wrap: anywhere; }
+.mv-modelo-uds { font-weight: 400; color: var(--color-suave); }
+.mv-equipos-lista { list-style: none; margin: 0; padding: 0 0 4px; }
+.mv-equipo { display: flex; flex-direction: column; gap: 2px; padding: 2px 0; border-bottom: 1px dashed var(--color-borde); min-width: 0; }
+.mv-equipo:last-child { border-bottom: 0; }
+/* Nº de serie a la izquierda y píldora a la derecha. Si no caben (320 px y serie larga), la píldora baja pero sigue a la derecha. */
+.mv-equipo-linea { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0 8px; min-width: 0; }
+.mv-equipo-serie { display: inline-flex; align-items: center; min-height: var(--toque); min-width: 0; font-size: 0.9375rem; font-weight: 600; overflow-wrap: anywhere; }
+.mv-equipo-sin { color: var(--color-suave); font-weight: 600; }
+.mv-equipo-pildoras { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 5px; margin-left: auto; }
+.mv-equipo-centro { font-size: 0.75rem; color: var(--color-suave); }
+.mv-equipo .mv-boton-fila { align-self: flex-end; margin-bottom: 6px; padding-left: 14px; padding-right: 14px; }
+.mv-boton.mv-boton-fila, a.mv-boton.mv-boton-fila { min-height: var(--toque); font-size: 0.8125rem; }
+.mv-vacio { margin: 0; color: var(--color-suave); }
+.mv-pie { margin: 4px 0 12px; text-align: center; font-size: 0.8125rem; }
+.mv-pie a { display: inline-flex; align-items: center; min-height: var(--toque); }
+@media (max-width: 350px) {
+  .mv-buscador input { font-size: 0.8125rem; }
+  .mv-grupo-cabeza, .mv-modelo { padding-left: 11px; padding-right: 11px; }
+  .mv-resumen-dato dt { min-width: 0; flex-basis: 100%; }
+}
+
+/* «Salida de hoy» en Mis trabajos (23/12): texto que parte en varias líneas si no cabe (320 px), botón debajo. */
+.mv-salida-hoy-texto { margin: 0 0 8px; font-size: 0.875rem; overflow-wrap: anywhere; }

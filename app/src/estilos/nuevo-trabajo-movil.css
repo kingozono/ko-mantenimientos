@@ -5,12 +5,14 @@
 .nuevo-movil ul { list-style: none; margin: 0; padding: 0; }
 .nuevo-movil section { display: flex; flex-direction: column; gap: 8px; }
 .nm-volver { margin: 0; font-size: 0.9rem; }
+/* Puesta al día del móvil (22/12): «← Mis trabajos» con zona de toque de 44 px (antes 19 px de alto). */
+.nm-volver a { display: inline-flex; align-items: center; min-height: var(--toque); }
 .nm-aviso {
   margin: 0; padding: 10px 14px; border-radius: var(--radio-tarjeta); background: var(--color-aviso-fondo); color: var(--color-aviso);
   font-size: 0.9rem; line-height: 1.45;
 }
 .nm-titulo {
-  margin: 0; font-size: 0.75rem; font-weight: var(--peso-titulo); letter-spacing: 1px; text-transform: uppercase; color: var(--color-suave);
+  margin: 0; font-size: max(0.75rem, var(--rotulo-minimo)); font-weight: var(--peso-titulo); letter-spacing: calc(1px * var(--rotulo-espacio)); text-transform: var(--rotulo-mayus); color: var(--color-suave);
 }
 .nm-destacados { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
 .nuevo-movil button.nm-tipo {
@@ -21,15 +23,12 @@
 .nuevo-movil button.nm-tipo:hover { background: var(--color-fondo); border-color: var(--color-borde-fuerte); }
 .nuevo-movil button.nm-tipo[aria-pressed='true'] { background: var(--color-accion-palido); border-color: var(--color-accion); box-shadow: inset 0 0 0 1px var(--color-accion); }
 .nuevo-movil button.nm-destacado { flex-direction: column; align-items: flex-start; justify-content: flex-start; gap: 6px; min-height: 104px; padding: 14px; }
-.nuevo-movil button.nm-otro { min-height: 64px; padding: 10px 14px; }
 .nm-icono {
   flex: none; width: 40px; height: 40px; border-radius: 12px; background: var(--color-accion-palido); color: var(--color-accion-oscuro);
   display: flex; align-items: center; justify-content: center;
 }
 .nm-tipo strong { color: var(--color-tinta); font-weight: var(--peso-titulo); }
-.nm-texto { display: flex; flex-direction: column; min-width: 0; }
 .nm-nota { font-size: 0.8125rem; color: var(--color-suave); line-height: 1.35; }
-.nm-otros { display: flex; flex-direction: column; gap: 8px; }
 .nm-pie { display: flex; flex-direction: column; gap: 8px; padding-top: 4px; }
 .nm-elegido { margin: 0; }
 .nuevo-movil .nm-crear { width: 100%; min-height: var(--toque-grande); }

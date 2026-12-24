@@ -245,3 +245,94 @@ describe('sin plan (#403): fuera de la previsión, sin cifras falsas', () => {
     expect(solo.meses[3].map((v) => v.plan_id)).toEqual(['9001-01-01', '9001-02-01'])
   })
 })
+
+import { textoFueraDePlazo } from './agendaPlanes'
+describe('ciclo anclado (21/12/2026): fuera del margen y proyección por contrato', () => {
+  it('con margen: avisa si la nueva fecha se aleja del vencimiento más que el margen (antes o después)', () => {
+    const v = { vencimiento: '2027-06-15', margen: 90 }
+    expect(pasaDelVencimiento(v, '2027-09-13')).toBe(false)   // 90 días después: aún dentro (antes avisaba «pasa del vencimiento»)
+    expect(pasaDelVencimiento(v, '2027-09-14')).toBe(true)
+    expect(pasaDelVencimiento(v, '2027-03-16')).toBe(true)    // 91 días antes también queda fuera
+    expect(textoFueraDePlazo(v)).toBe('fuera del margen')
+  })
+  it('sin el ciclo en la base: como antes («pasa del vencimiento»)', () => {
+    expect(pasaDelVencimiento({ vencimiento: '2027-06-15' }, '2027-06-16')).toBe(true)
+    expect(textoFueraDePlazo({})).toBe('pasa del vencimiento')
+  })
+  it('el aviso del desglose usa el margen de la visita', () => {
+    const a = construirAgenda([fila('9001-01-01', { vencimiento: '2026-06-15', fecha_programada: '2026-08-01', margen_dias: 90 })], 2026, HOY)
+    expect(avisoPasaDelVencimiento(a.meses[7][0])).toBe(false)
+    const b = construirAgenda([fila('9001-01-01', { vencimiento: '2026-06-15', fecha_programada: '2026-10-01', margen_dias: 90 })], 2026, HOY)
+    expect(avisoPasaDelVencimiento(b.meses[9][0])).toBe(true)
+  })
+  it('las siguientes visitas siguen el calendario del contrato, no la visita adelantada', () => {
+    // Trimestral, base 15/01/2026 y ciclo 2 pendiente (15/07/2026); visita adelantada al 01/06.
+    const a = construirAgenda([fila('9001-02-01', { vencimiento: '2026-07-15', fecha_programada: '2026-06-01', periodicidad_aplicada: 3,
+      periodicidad_origen: 'PLAN', ciclo_base: '2026-01-15', ciclo_numero: 2, margen_dias: 43 })], 2026, HOY)
+    const fechas = a.meses.flat().map((v) => `${v.fecha} ${v.tipo}`)
+    expect(fechas).toEqual(['2026-06-01 PROGRAMADA', '2026-10-15 PROYECCION'])
+  })
+})
+
+import { previsionVisita, textoMoverFueraDelMargen } from './agendaPlanes'
+// P1 de la revisión de 8e0de71: fuera del margen del próximo vencimiento NO asegura «ciclo por decidir». La base
+// (fn_vencimientos) también da por buena una visita dentro del margen del último ciclo ya cubierto (MISMO).
+describe('ciclo anclado: la agenda no anuncia decisiones que la base no pedirá', () => {
+  // Anual: base 15/06/2026, ciclo 2 cubierto el 15/06/2027 (visita ese mismo día), próximo vencimiento 15/06/2028, margen 90.
+  const plan = (fecha_programada: string, x: Partial<FilaAgenda> = {}) => construirAgenda([fila('9001-01-01', {
+    vencimiento: '2028-06-15', fecha_programada, periodicidad_aplicada: 12, periodicidad_origen: 'PLAN',
+    ciclo_base: '2026-06-15', ciclo_numero: 2, margen_dias: 90, ...x })], 2027, '2027-01-10').meses.flat()[0]
+
+  it('ejemplo de la revisión: visita el 15/07/2027 → MISMO (ciclo cubierto), sin «quedará por decidir»', () => {
+    const v = plan('2027-07-15')
+    expect(pasaDelVencimiento(v, '2027-07-15')).toBe(true)   // sigue fuera del margen del 15/06/2028
+    expect(previsionVisita(v, '2027-07-15')).toBe('MISMO')
+    const t = textoMoverFueraDelMargen(v, '2027-07-15')
+    expect(t).toContain('ciclo ya cubierto')
+    expect(t).not.toMatch(/quedará por decidir/)
+  })
+
+  it('lejos del ciclo cubierto y del próximo vencimiento (15/12/2027) → quedará por decidir si se conoce la visita que lo cubrió', () => {
+    const v = plan('2027-12-15')
+    // Con la visita que cubrió el ciclo (15/06/2027, a 183 días): la regla de la base da DECIDIR.
+    const conVisita = { ...v, visitaCubierta: '2027-06-15' }
+    expect(previsionVisita(conVisita, '2027-12-15')).toBe('POR_DECIDIR')
+    expect(textoMoverFueraDelMargen(conVisita, '2027-12-15')).toMatch(/el ciclo quedará por decidir\.$/)
+    // Sin ella (la agenda hoy): aviso prudente.
+    expect(previsionVisita(v, '2027-12-15')).toBe('PUEDE')
+    expect(textoMoverFueraDelMargen(v, '2027-12-15')).toMatch(/puede quedar por decidir; lo confirmará el sistema/)
+  })
+
+  it('P1 de la revisión de 1e59fc9: visita anterior muy retrasada con decisión MANTENER → la agenda no afirma «quedará»', () => {
+    // Cubierto 15/06/2027 por un mantenimiento del 15/01/2028 (MANTENER); próximo vencimiento 15/06/2028; nueva visita
+    // 15/02/2028: a 245 días del cubierto (más de dos márgenes) pero a 31 de la visita anterior → la base da MISMO.
+    const v = plan('2027-11-15')   // la visita del plan en la agenda; se prueba moverla al 15/02/2028
+    expect(pasaDelVencimiento(v, '2028-02-15')).toBe(true)   // 121 días antes del 15/06/2028
+    expect(previsionVisita(v, '2028-02-15')).toBe('PUEDE')
+    const t = textoMoverFueraDelMargen(v, '2028-02-15')
+    expect(t).toMatch(/puede quedar por decidir; lo confirmará el sistema/)
+    expect(t).not.toMatch(/quedará por decidir/)
+    // Si la pantalla conoce la visita efectiva, replica la proximidad del SQL: MISMO.
+    expect(previsionVisita({ ...v, visitaCubierta: '2028-01-15' }, '2028-02-15')).toBe('MISMO')
+    expect(previsionVisita({ ...v, visitaCubierta: '2028-01-15' }, '2027-10-17')).toBe('MISMO')       // 90 días antes: aún dentro
+    expect(previsionVisita({ ...v, visitaCubierta: '2028-01-15' }, '2027-10-16')).toBe('POR_DECIDIR') // 91 antes de la visita
+  })
+
+  it('entre uno y dos márgenes del ciclo cubierto: la pantalla no lo sabe seguro → «puede quedar por decidir»', () => {
+    // La visita que cubrió el ciclo pudo ser cualquier día a ± 90 del 15/06/2027; la base la mira y la pantalla no la tiene.
+    const v = plan('2027-10-15')
+    expect(previsionVisita(v, '2027-10-15')).toBe('PUEDE')
+    expect(textoMoverFueraDelMargen(v, '2027-10-15')).toMatch(/puede quedar por decidir; lo confirmará el sistema/)
+  })
+
+  it('sin base o número del ciclo, o con número 1 (pudo cambiar la periodicidad): mensaje prudente, nunca «quedará»', () => {
+    expect(previsionVisita(plan('2027-12-15', { ciclo_base: null, ciclo_numero: null }), '2027-12-15')).toBe('PUEDE')
+    expect(previsionVisita(plan('2027-12-15', { ciclo_base: '2027-06-15', ciclo_numero: 1 }), '2027-12-15')).toBe('PUEDE')
+    expect(textoMoverFueraDelMargen(plan('2027-12-15', { ciclo_numero: null }), '2027-12-15')).not.toMatch(/quedará por decidir/)
+  })
+
+  it('dentro del margen del próximo vencimiento: lo cubre; sin margen no se dice nada', () => {
+    expect(previsionVisita(plan('2027-07-15'), '2028-04-01')).toBe('CUBRE')   // 75 días antes del 15/06/2028
+    expect(previsionVisita({ vencimiento: '2028-06-15', margen: null }, '2027-12-15')).toBe('SIN_DATOS')
+  })
+})

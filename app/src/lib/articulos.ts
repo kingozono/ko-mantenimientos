@@ -20,6 +20,10 @@ export type Articulo = {
   familia_nombre: string | null
   unidad: string | null
   origen: 'LIDER' | 'MANUAL'
+  /** Última vez que llegó en una importación (vacío si nunca), alta en la app y último cambio. */
+  importado_en?: string | null
+  creado_en?: string
+  actualizado_en?: string
 }
 
 /** Lo que se manda a la base de datos por cada artículo (las mismas claves que espera fn_articulo_fila).
@@ -38,7 +42,7 @@ export type ArticuloEntrada = {
 
 export type Pieza = { articulo_id: number; cantidad: number; cubre_total?: boolean; cubre_select?: boolean }
 
-const COLUMNAS_ARTICULO = 'id, codigo, descripcion, pvp_centimos, iva_porcentaje, es_servicio, vigente, familia_codigo, familia_nombre, unidad, origen'
+const COLUMNAS_ARTICULO = 'id, codigo, descripcion, pvp_centimos, iva_porcentaje, es_servicio, vigente, familia_codigo, familia_nombre, unidad, origen, importado_en, creado_en, actualizado_en'
 
 /** Base sin la migración: la tabla no existe. No es un fallo de la app; la pantalla lo explica. */
 const faltaTabla = (e: { code?: string; message?: string } | null) =>
@@ -53,6 +57,34 @@ export async function leerArticulos(cliente: SupabaseClient): Promise<Articulo[]
     todos.push(...((data ?? []) as Articulo[]))
     if (!data || data.length < 1000) return todos
   }
+}
+
+/** El catálogo ENTERO y al momento, para el respaldo y para comparar antes de importar. Va por orden de alta (id): como
+ *  nada se borra, un alta a media lectura solo puede quedar al final y no descoloca las páginas. Cualquier fallo, o leer
+ *  menos artículos de los que la base dice tener, es un error: nunca devuelve una parte. */
+export async function leerCatalogoEntero(cliente: SupabaseClient): Promise<Articulo[]> {
+  const todos: Articulo[] = []
+  for (;;) {
+    const { data, error, count } = await cliente.from('articulos').select(COLUMNAS_ARTICULO, { count: 'exact' }).order('id').range(todos.length, todos.length + 999)
+    if (error) throw new Error(error.message)
+    const pagina = (data ?? []) as Articulo[]
+    todos.push(...pagina)
+    // Se acaba con una página sin llenar, y solo si está todo lo que la base dice tener.
+    const faltan = typeof count === 'number' && todos.length < count
+    if (pagina.length < 1000 && !faltan) return todos
+    if (!pagina.length) throw new Error(`solo se han podido leer ${todos.length} de ${count} artículos`)
+  }
+}
+
+export type ModeloConPieza = { id: number; nombre: string; cantidad: number }
+
+/** Modelos que llevan este artículo en su lista de piezas vigente. null si la base aún no tiene la tabla. */
+export async function leerModelosConPieza(cliente: SupabaseClient, articuloId: number): Promise<ModeloConPieza[] | null> {
+  const { data, error } = await cliente.from('modelo_piezas').select('cantidad, modelo:modelos_equipos(id, nombre)')
+    .eq('articulo_id', articuloId).is('baja_en', null)
+  if (error) { if (faltaTabla(error)) return null; throw new Error(error.message) }
+  return ((data ?? []) as unknown as { cantidad: number; modelo: { id: number; nombre: string } | null }[])
+    .flatMap((p) => (p.modelo ? [{ ...p.modelo, cantidad: p.cantidad }] : [])).sort((a, b) => a.nombre.localeCompare(b.nombre, 'es'))
 }
 
 /** Piezas de un modelo, en su orden. null si la base aún no tiene la tabla. Con las coberturas (#545) si la base ya
@@ -162,20 +194,49 @@ export function reconocerColumnas(cabecera: string[]): Correspondencia {
   return r
 }
 
-export type Lectura = { filas: ArticuloEntrada[]; errores: string[]; columnas: CampoImportacion[] }
+/** Fila (posición en la lista) donde está la cabecera: la primera, entre las diez primeras, con código y descripción. Si
+ *  no hay ninguna así, la primera que no esté vacía y se eligen las columnas a mano. -1 si no hay nada. */
+export function filaCabecera(tabla: string[][]): number {
+  const buena = tabla.slice(0, 10).findIndex((f) => { const c = reconocerColumnas(f); return c.codigo != null && c.descripcion != null })
+  return buena > -1 ? buena : tabla.findIndex((f) => f.some((x) => x.trim() !== ''))
+}
+
+/** Columna «Origen» de un respaldo de SAT-KO: solo si todo lo que trae es LIDER o MANUAL. null en un fichero de Líder. */
+export function columnaOrigen(cabecera: string[], datos: string[][]): number | null {
+  const i = cabecera.findIndex((c) => normalizar(c) === 'origen')
+  if (i < 0) return null
+  const valores = datos.map((f) => (f[i] ?? '').trim().toUpperCase()).filter(Boolean)
+  return valores.length > 0 && valores.every((v) => v === 'LIDER' || v === 'MANUAL') ? i : null
+}
+
+export type Lectura = {
+  filas: ArticuloEntrada[]; errores: string[]; columnas: CampoImportacion[]
+  /** Códigos que el respaldo trae como MANUAL (pendientes de Líder): no pueden ir por la importación de Líder. */
+  manuales: Set<string>
+}
+
+const ERROR_EXCEL = /^#(N\/[AD]|¡?REF!|¡?VALUE!|¡?VALOR!|¡?DIV\/0!|¿?NAME\?|¿?NOMBRE\?|¡?NUM!|¡?NULL!|¡?NULO!)$/
 
 /** Convierte las filas del fichero (sin la cabecera) en artículos, y lista lo que está mal, con su número de fila.
  *  Una columna que no viene, o una celda vacía, NO se manda: el dato guardado se conserva (en un artículo nuevo queda
  *  vacío, y «vigente» por defecto). Un valor que no se entiende es un error: no se adivina. */
-export function convertirFilas(datos: string[][], col: Correspondencia): Lectura {
+export function convertirFilas(datos: string[][], col: Correspondencia, { primera = 2, origen = null }: {
+  /** Número de fila del fichero de la primera fila de `datos` (2 si la cabecera es la 1). */
+  primera?: number
+  /** Columna «Origen», si es un respaldo de SAT-KO (columnaOrigen). */
+  origen?: number | null
+} = {}): Lectura {
+  const manuales = new Set<string>()
   const filas: ArticuloEntrada[] = []
   const errores: string[] = []
   const vistos = new Map<string, number>()
   const celda = (f: string[], c: CampoImportacion) => (col[c] == null ? '' : (f[col[c]!] ?? '').trim())
   datos.forEach((f, i) => {
-    const n = i + 2 // fila del fichero: la 1 es la cabecera
+    const n = i + primera
     const codigo = celda(f, 'codigo'), descripcion = celda(f, 'descripcion')
     if (!f.some((x) => x.trim() !== '')) return
+    const rota = CAMPOS_IMPORTACION.find((c) => ERROR_EXCEL.test(celda(f, c.campo)))
+    if (rota) { errores.push(`Fila ${n}: la celda de ${rota.texto} tiene un error de Excel («${celda(f, rota.campo)}»)`); return }
     if (!codigo) { errores.push(`Fila ${n}: sin código`); return }
     if (!descripcion) { errores.push(`Fila ${n}: el artículo ${codigo} no tiene descripción`); return }
     if (vistos.has(codigo)) { errores.push(`Fila ${n}: el código ${codigo} ya venía en la fila ${vistos.get(codigo)}`); return }
@@ -189,10 +250,11 @@ export function convertirFilas(datos: string[][], col: Correspondencia): Lectura
     if (celda(f, 'familia_codigo')) a.familia_codigo = celda(f, 'familia_codigo')
     if (celda(f, 'familia_nombre')) a.familia_nombre = celda(f, 'familia_nombre')
     if (celda(f, 'unidad')) a.unidad = celda(f, 'unidad')
+    if (origen != null && (f[origen] ?? '').trim().toUpperCase() === 'MANUAL') manuales.add(codigo)
     filas.push(a)
   })
   const columnas = CAMPOS_IMPORTACION.map((c) => c.campo).filter((c) => col[c] != null)
-  return { filas, errores, columnas }
+  return { filas, errores, columnas, manuales }
 }
 
 // ----------------------------------------------------------------------------- coberturas y piezas cambiadas (#545)

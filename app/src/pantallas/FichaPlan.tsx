@@ -1,18 +1,23 @@
-import { useCallback, useEffect, useState } from 'react'
+// Ficha del plan (#25). Diseño nuevo del 23/12/2026: arriba, el vencimiento, dónde están los equipos y qué toca ahora; debajo, los
+// trabajos, los avisos y los historiales, con el contacto y los datos del plan a la derecha. Repositorio público: sin datos.
+import { useCallback, useEffect, useMemo, useState } from 'react'
 import { Link, useParams } from 'react-router-dom'
 import type { SupabaseClient } from '@supabase/supabase-js'
 import { AvisoConflictos } from '../componentes/AvisoConflictos'
 import { AvisosPlan } from '../componentes/AvisosPlan'
+import { CabeceraFicha, DatoFicha, FichaV2, FilaFicha, TarjetaFicha } from '../componentes/ficha/PiezasFicha'
+import { CronologiaPlan, ServiciosPlan } from '../componentes/plan/HistorialPlan'
+import { AhoraPlan, TrabajosPlan } from '../componentes/plan/TrabajosPlan'
 import { TecnicoHabitual } from '../componentes/Tecnicos'
 import { textoModalidadSat } from '../lib/modalidadSat'
 import { esOficina, haceDeTecnico, type Perfil } from '../lib/sesion'
-import { CerrarTrabajo } from '../componentes/CerrarTrabajo'
-import { ServicioHistorico } from '../componentes/ServicioHistorico'
-import { TituloSeccion } from '../componentes/ui/Seccion'
+import { CicloPlan } from '../componentes/CicloPlan'
 import { claseEstado, fechaCorta } from '../lib/vencimientos'
 import { admiteRecepcionAmpliada } from '../lib/recogida'
 import { enlaceTelefono } from '../lib/ruta'
-import { cargarFicha, ES_CAMBIO_EQUIPO, fechaHora, nombreEvento, textoCambioEquipo, situacionFisica, titularVencimiento, type Ficha } from '../lib/ficha'
+import { trabajoDelPlan, useRecogidasDelPlan } from '../lib/pasoPlan'
+import { useCatalogoTipos } from '../lib/tiposTrabajo'
+import { cargarFicha, situacionFisica, titularVencimiento, type Ficha } from '../lib/ficha'
 
 type Carga = { tipo: 'cargando' } | { tipo: 'error'; mensaje: string } | { tipo: 'no' } | { tipo: 'ok'; ficha: Ficha }
 
@@ -35,6 +40,7 @@ export function FichaPlan({ cliente, perfil }: { cliente: SupabaseClient; perfil
   }, [cliente, perfil.id, perfil.rol])
   const oficina = esOficina(perfil.rol)
   const admin = perfil.rol === 'administracion'
+  const catalogo = useCatalogoTipos(cliente)
   const { planId = '' } = useParams()
   const [carga, setCarga] = useState<Carga>({ tipo: 'cargando' })
 
@@ -48,9 +54,15 @@ export function FichaPlan({ cliente, perfil }: { cliente: SupabaseClient; perfil
   }, [cliente, planId])
   useEffect(leer, [leer])
 
-  if (carga.tipo === 'cargando') return <p className="suave">Cargando…</p>
-  if (carga.tipo === 'error') return <p className="error" role="alert">No se ha podido leer el plan: {carga.mensaje}</p>
-  if (carga.tipo === 'no') return <section><h1>Plan {planId}</h1><p>No existe o no tienes permiso para verlo.</p></section>
+  // Los trabajos abiertos con sus equipos y, si los hay aún en el cliente, sus recogidas previstas (la misma lógica que Trabajos).
+  const abiertos = useMemo(() => (carga.tipo === 'ok'
+    ? carga.ficha.trabajos.filter((t) => t.estado === 'ABIERTO').map((t) => trabajoDelPlan(t, carga.ficha.equipos)) : []), [carga])
+  const { lectura: recogidas, aperturas } = useRecogidasDelPlan(cliente, abiertos, 0)
+
+  const volver = <Link to="/vencimientos">← Vencimientos</Link>
+  if (carga.tipo === 'cargando') return <FichaV2><p className="fv-volver">{volver}</p><p className="suave">Cargando…</p></FichaV2>
+  if (carga.tipo === 'error') return <FichaV2><p className="fv-volver">{volver}</p><FilaFicha tono="error" rol="alert">No se ha podido leer el plan: {carga.mensaje}</FilaFicha></FichaV2>
+  if (carga.tipo === 'no') return <FichaV2><p className="fv-volver">{volver}</p><h1>Plan {planId}</h1><p>No existe o no tienes permiso para verlo.</p></FichaV2>
 
   const { plan, venc, trabajos, equipos, servicios, eventos, conflictos, equiposMovidos, autoresMovidos, comentarioAdministracion } = carga.ficha
   const c = plan.centros
@@ -59,153 +71,82 @@ export function FichaPlan({ cliente, perfil }: { cliente: SupabaseClient; perfil
   const clienteId = c?.cliente_id
   const direccion = [c?.direccion, [c?.codigo_postal, c?.poblacion].filter(Boolean).join(' ')].filter(Boolean).join(' · ')
   return (
-    <section className="ficha">
-      <p className="suave"><Link to="/vencimientos">← Vencimientos</Link></p>
-      <TituloSeccion etiqueta="Ficha del plan"
-        titulo={<><span className="mono">{plan.id}</span> · {clienteId != null && c?.clientes
-          ? <Link className="enlace-ficha" to={`/datos/clientes/${encodeURIComponent(String(clienteId))}`}>{nombreCliente}</Link> : nombreCliente}</>}
-        sub={<>
+    <FichaV2>
+      <CabeceraFicha volver={volver} etiqueta="Ficha del plan" titulo={plan.id}
+        insignias={<>
+          <span className={`estado ${claseEstado(venc?.estado ?? '—')}`}>{titularVencimiento(venc, plan.situacion, plan.fecha_programada)}</span>
+          {venc?.prioridad && <span className={`prioridad p${venc.prioridad.slice(1)}`}>{venc.prioridad}</span>}
+          {(venc?.reclama ?? plan.reclama) && <span className="reclama">Reclama</span>}
+        </>}
+        principal={clienteId != null && c?.clientes
+          ? <Link className="enlace-ficha" to={`/datos/clientes/${encodeURIComponent(String(clienteId))}`}>{nombreCliente}</Link> : nombreCliente}
+        secundaria={<>
           {c?.id != null && <Link className="enlace-ficha" to={`/datos/centros/${encodeURIComponent(String(c.id))}`}>{c.nombre || 'Centro sin nombre'}</Link>}
           {c?.id == null && c?.nombre}
           {(c?.id != null || c?.nombre) && direccion ? ' · ' : ''}
           {direccion || (c?.id != null || c?.nombre ? '' : 'Sin dirección')}
+        </>}
+        accion={oficina ? <AhoraPlan cliente={cliente} perfil={perfil} planId={plan.id} abiertos={abiertos} catalogo={catalogo}
+          recogidas={recogidas} aperturas={aperturas} alHacer={leer} /> : undefined}
+        datos={<>
+          <DatoFicha etiqueta="Vence" valor={venc?.vencimiento ? fechaCorta(venc.vencimiento) : '—'}>{venc?.vencimiento ? textoDias(venc.dias) : 'Sin fecha de vencimiento'}</DatoFicha>
+          <DatoFicha etiqueta="Equipos ahora" valor={<ul className="fp-equipos">{situacionFisica(trabajos, equipos).map((f) => <li key={f}>{f}</li>)}</ul>} largo />
+          {plan.modalidad_sat !== undefined && (
+            <DatoFicha etiqueta="Tipo de SAT" valor={textoModalidadSat(plan.modalidad_sat)} largo>Mantenimiento en {plan.donde_se_hace === 'CENTRO' ? 'el centro del cliente' : 'taller'}</DatoFicha>
+          )}
+          <DatoFicha etiqueta="Periodicidad" valor={venc?.periodicidad_aplicada ? `${venc.periodicidad_aplicada} meses` : '—'}>
+            {venc?.periodicidad_origen ? `Del ${venc.periodicidad_origen.toLowerCase()} · ` : ''}{plan.nivel_periodicidad.toLowerCase()}
+          </DatoFicha>
         </>} />
-      {/* PC-J: nuevo trabajo con este plan ya elegido (Administración y Oficina). */}
-      {oficina && <p><Link className="boton" to={`/trabajos/nuevo?plan=${encodeURIComponent(plan.id)}`}>Nuevo trabajo</Link></p>}
 
-      <ContactoCentro telefono={c?.telefono ?? null} movil={c?.telefono_movil ?? null} contacto={c?.contacto ?? null} />
-      {c?.ubicacion_equipos && <p className="ubicacion-equipos"><strong>Dónde están los equipos:</strong> {c.ubicacion_equipos}</p>}
-      {c?.horario && <p className="horario-centro"><strong>Horario:</strong> {c.horario}</p>}
-      {c?.comentario_tecnico && <p className="comentario-centro"><strong>Comentario para el técnico:</strong> {c.comentario_tecnico}</p>}
-      {oficina && comentarioAdministracion && (
-        <p className="comentario-centro"><strong>Comentario para administración:</strong> {comentarioAdministracion}</p>
-      )}
-      {admin && (
-        <p><Link className="boton secundario" to={`/datos/planes/${encodeURIComponent(plan.id)}`}>Editar plan</Link></p>
-      )}
       <AvisoConflictos conflictos={conflictos} cliente={cliente} alResolver={leer} />
-      <AvisosPlan cliente={cliente} perfil={perfil} planId={plan.id} alCambiar={leer} />
-      {oficina && <TecnicoHabitual cliente={cliente} perfil={perfil} planId={plan.id} />}
 
-      <div className="resumen-plan">
-        <div className="bloque">
-          <h2>Vencimiento</h2>
-          <p className="titular">
-            <span className={`estado ${claseEstado(venc?.estado ?? '—')}`}>{titularVencimiento(venc, plan.situacion)}</span>
-            {venc?.prioridad && <span className={`prioridad p${venc.prioridad.slice(1)}`}>{venc.prioridad}</span>}
-            {(venc?.reclama ?? plan.reclama) && <span className="reclama">Reclama</span>}
-          </p>
-          <ul className="datos">
-            <li>Último servicio vigente: {fechaCorta(venc?.ultimo_servicio_vigente ?? null)}</li>
-            <li>Periodicidad: {venc?.periodicidad_aplicada ? `${venc.periodicidad_aplicada} meses` : '—'}
-              {venc?.periodicidad_origen ? ` (${venc.periodicidad_origen.toLowerCase()})` : ''} · {plan.nivel_periodicidad.toLowerCase()}</li>
-            {plan.fecha_programada && <li>Programado: {fechaCorta(plan.fecha_programada)}</li>}
-            <li>Situación del cliente: {plan.situacion}</li>
-          </ul>
+      <div className="fv-columnas fp-columnas">
+        <div className="fv-columna">
+          <TrabajosPlan planId={plan.id} trabajos={trabajos} catalogo={catalogo} campo={campo} recibe={soloRecibe} oficina={oficina} />
+          <AvisosPlan cliente={cliente} perfil={perfil} planId={plan.id} alCambiar={leer} />
+          <ServiciosPlan servicios={servicios} catalogo={catalogo} cliente={cliente} usuarioId={perfil.id} planId={plan.id} admin={admin} alGuardar={leer} />
         </div>
-        <div className="bloque">
-          <h2>Equipos ahora</h2>
-          <ul className="situacion-fisica">
-            {situacionFisica(trabajos, equipos).map((f) => <li key={f}>{f}</li>)}
-          </ul>
-          <ul className="datos suave">
-            <li>{TEXTO_DETALLE[plan.nivel_detalle] ?? plan.nivel_detalle}
-              {plan.cantidad_prevista != null ? ` · ${plan.cantidad_prevista} previstos` : ''}
-              {plan.descripcion_equipos ? ` · ${plan.descripcion_equipos}` : ''}</li>
-            <li>Mantenimiento en {plan.donde_se_hace === 'CENTRO' ? 'el centro del cliente' : 'taller'}</li>
-            {plan.modalidad_sat !== undefined && <li>Tipo de SAT: {textoModalidadSat(plan.modalidad_sat)}</li>}
-          </ul>
+
+        <div className="fv-columna fv-lado">
+          <TarjetaFicha titulo="Vencimiento">
+            {oficina && <CicloPlan cliente={cliente} perfil={perfil} planId={plan.id} vencimiento={venc?.vencimiento ?? null} alDecidir={leer} />}
+            <ul className="datos">
+              <li>Último servicio vigente: <strong>{fechaCorta(venc?.ultimo_servicio_vigente ?? null)}</strong></li>
+              {plan.fecha_programada && <li>Visita: <strong>{fechaCorta(plan.fecha_programada)}</strong></li>}
+              <li>Situación del cliente: <strong>{plan.situacion}</strong></li>
+            </ul>
+          </TarjetaFicha>
+          <TarjetaFicha titulo="Equipos del plan">
+            <ul className="datos">
+              <li>{TEXTO_DETALLE[plan.nivel_detalle] ?? plan.nivel_detalle}
+                {plan.cantidad_prevista != null ? ` · ${plan.cantidad_prevista} previstos` : ''}
+                {plan.descripcion_equipos ? ` · ${plan.descripcion_equipos}` : ''}</li>
+              {plan.modalidad_sat === undefined && <li>Mantenimiento en {plan.donde_se_hace === 'CENTRO' ? 'el centro del cliente' : 'taller'}</li>}
+              {c?.ubicacion_equipos && <li className="ubicacion-equipos"><strong>Dónde están los equipos:</strong> <span>{c.ubicacion_equipos}</span></li>}
+            </ul>
+          </TarjetaFicha>
+          <TarjetaFicha titulo="Contacto y visita">
+            <ContactoCentro telefono={c?.telefono ?? null} movil={c?.telefono_movil ?? null} contacto={c?.contacto ?? null} />
+            {c?.horario && <p className="horario-centro"><strong>Horario:</strong> <span>{c.horario}</span></p>}
+            {c?.comentario_tecnico && <p className="comentario-centro"><strong>Comentario para el técnico:</strong> <span>{c.comentario_tecnico}</span></p>}
+            {oficina && comentarioAdministracion && (
+              <p className="comentario-centro"><strong>Comentario para administración:</strong> <span>{comentarioAdministracion}</span></p>
+            )}
+            {!c?.telefono && !c?.telefono_movil && !c?.contacto && !c?.horario && !c?.comentario_tecnico && !(oficina && comentarioAdministracion)
+              && <p className="suave">Sin contacto ni horario anotados.</p>}
+          </TarjetaFicha>
+          {oficina && <TecnicoHabitual cliente={cliente} perfil={perfil} planId={plan.id} />}
+          {admin && <Link className="boton secundario" to={`/datos/planes/${encodeURIComponent(plan.id)}`}>Editar plan</Link>}
         </div>
+
+        <CronologiaPlan eventos={eventos} equipos={equiposMovidos} autores={autoresMovidos} />
       </div>
-
-      {trabajos.length > 0 && (
-        <>
-          <h2>Trabajos</h2>
-          <table className="lista">
-            <thead><tr><th>Trabajo</th><th>Tipo</th><th>Estado</th><th className="num">Alcance</th><th className="num">Terminados</th><th className="num">Pend. entrega</th><th className="num">Entregados</th>{(campo || soloRecibe) && <th><span className="solo-lector">Registrar</span></th>}{oficina && <th><span className="solo-lector">Cerrar</span></th>}</tr></thead>
-            <tbody>
-              {trabajos.map((t) => (
-                <tr key={t.trabajo_id}>
-                  <td data-etiqueta="Trabajo"><span className="valor mono">{t.trabajo_id}</span></td>
-                  <td data-etiqueta="Tipo"><span className="valor">{t.tipo}</span></td>
-                  <td data-etiqueta="Estado"><span className="valor">{t.estado}</span></td>
-                  <td data-etiqueta="Alcance" className="num"><span className="valor">{t.alcance_vigente ?? 'sin cantidad'}</span></td>
-                  <td data-etiqueta="Terminados" className="num"><span className="valor">{t.terminados}</span></td>
-                  <td data-etiqueta="Pend. entrega" className="num"><span className="valor">{t.pendientes_entrega}</span></td>
-                  <td data-etiqueta="Entregados" className="num"><span className="valor">{t.entregados}</span></td>
-                  {soloRecibe && (
-                    <td className="acciones-trabajo">
-                      {t.estado === 'ABIERTO' && (
-                        <span className="botones">
-                          <Link className="boton secundario" to={`/trabajos/${t.trabajo_id}/recogida`}>Dar entrada en el taller…</Link>
-                        </span>
-                      )}
-                    </td>
-                  )}
-                  {campo && (
-                    <td className="acciones-trabajo">
-                      {/* Administración hace también el trabajo de campo (lo mismo que el técnico desde su ruta). */}
-                      {t.estado === 'ABIERTO' && (
-                        <span className="botones">
-                          <Link className="boton secundario" to={`/trabajos/${t.trabajo_id}/recogida`}>Recogida</Link>
-                          <Link className="boton secundario" to="/taller">Taller</Link>
-                          <Link className="boton secundario" to={`/trabajos/${t.trabajo_id}/entrega`}>Entrega y resultado</Link>
-                        </span>
-                      )}
-                    </td>
-                  )}
-                  {oficina && (
-                    <td className="acciones-trabajo">
-                      <CerrarTrabajo cliente={cliente} usuarioId={perfil.id} trabajo={t} alCerrar={() => { leer() }} />
-                    </td>
-                  )}
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </>
-      )}
-
-      <h2>Historial de servicios</h2>
-      {servicios.length === 0 ? <p className="suave">Sin servicios.</p> : (
-        <ul className="historial">
-          {servicios.map((s) => (
-            <li key={s.id} className={s.anulado ? 'anulado' : undefined}>
-              <span className="mono">{fechaCorta(s.fecha)}</span> · {s.tipo} · {s.resultado}
-              <span className="suave"> · {s.origen.toLowerCase()}{s.trabajo_id ? ` · trabajo ${s.trabajo_id}` : ''}</span>
-              {s.anulado && <span className="etiqueta">Anulado</span>}
-              {s.revisar && <span className="etiqueta">Revisar</span>}
-              {s.notas && <div className="suave pequeno">{s.notas}</div>}
-              {admin && !s.anulado && (
-                <ServicioHistorico cliente={cliente} usuarioId={perfil.id} planId={plan.id} servicio={s} alGuardar={leer} />
-              )}
-            </li>
-          ))}
-        </ul>
-      )}
-      {admin && <ServicioHistorico cliente={cliente} usuarioId={perfil.id} planId={plan.id} alGuardar={leer} />}
-
-      <h2>Eventos</h2>
-      {eventos.length === 0 ? <p className="suave">Sin eventos.</p> : (
-        <ul className="historial">
-          {eventos.map((e) => (
-            <li key={e.id}>
-              <span className="mono">{fechaHora(e.ocurrido_en)}</span> · {nombreEvento(e.tipo)}
-              <span className="suave"> · {e.origen === 'MOVIL' ? 'móvil' : e.origen.toLowerCase()}</span>
-              {ES_CAMBIO_EQUIPO(e.tipo) && <div className="suave pequeno">{textoCambioEquipo(e, equiposMovidos, autoresMovidos)}</div>}
-              {e.tipo === 'servicio_historico_guardar' && (
-                <div className="suave pequeno">
-                  {e.datos.fecha_anterior ? `${fechaCorta(String(e.datos.fecha_anterior))} → ` : ''}
-                  {fechaCorta(String(e.datos.fecha_nueva))} · {String(e.datos.motivo)}
-                </div>
-              )}
-            </li>
-          ))}
-        </ul>
-      )}
-    </section>
+    </FichaV2>
   )
 }
+
+const textoDias = (d: number | null) => (d == null ? '' : d < 0 ? `Venció hace ${-d} ${d === -1 ? 'día' : 'días'}` : d === 0 ? 'Vence hoy' : `Quedan ${d} ${d === 1 ? 'día' : 'días'}`)
 
 /** Teléfono, móvil (#170) y contacto del centro, con enlace para llamar. */
 function ContactoCentro({ telefono, movil, contacto }: { telefono: string | null; movil: string | null; contacto: string | null }) {

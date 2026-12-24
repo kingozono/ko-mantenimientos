@@ -553,7 +553,7 @@ describe('Datos maestros', () => {
       const form = await screen.findByRole('form', { name: 'Nuevo equipo' })
       await userEvent.type(within(form).getByLabelText(/Número de serie/), 'fic 0001')
       expect(await screen.findByText(/ya hay un equipo activo con ese número de serie/)).toBeInTheDocument()
-      expect(screen.getByRole('link', { name: /Generador ficticio A/ })).toHaveAttribute('href', '/datos/equipos/501')
+      expect(screen.getByRole('link', { name: /Generador ficticio A/ })).toHaveAttribute('href', '/equipos/501')
       await userEvent.clear(within(form).getByLabelText(/Número de serie/))
       await userEvent.type(within(form).getByLabelText(/Número de serie/), 'FIC-0002')
       expect(screen.queryByText(/ya hay un equipo activo con ese número de serie/)).toBeNull()
@@ -580,6 +580,7 @@ describe('Datos maestros', () => {
       expect(await screen.findByText('Generador antiguo')).toBeInTheDocument()
       cleanup()
       montar('/datos/equipos/501', { tablas })
+      await userEvent.click(await screen.findByRole('button', { name: 'Editar datos' }))      // ficha única (23/12)
       const form = await screen.findByRole('form', { name: 'Editar equipo' })
       const modelo = within(form).getByLabelText(/Modelo/)
       await waitFor(() => expect(modelo).toHaveAttribute('list'))
@@ -685,6 +686,9 @@ describe('Datos maestros', () => {
       expect(screen.queryByText(/dejan? de salir en Vencimientos/)).toBeNull()
       await userEvent.click(within(form).getByLabelText('Activo'))
       expect(await within(form).findByText(/su plan deja de salir en Vencimientos/)).toBeInTheDocument()
+      // 23/12: guardar una baja, en rojo.
+      expect(within(form).getByRole('button', { name: 'Guardar cambios' })).toHaveClass('peligro')
+      expect(within(form).getByRole('button', { name: 'Deshacer' })).not.toHaveClass('peligro')
       await userEvent.click(within(form).getByLabelText('Activo'))
       expect(within(form).queryByText(/de salir en Vencimientos/)).toBeNull()
     })
@@ -770,11 +774,30 @@ describe('Tipo de cliente y notas del centro (#188)', () => {
     expect(llamadas(f, 'fn_dato_editar')[0].a).toMatchObject({ p_tabla: 'planes', p_cambios: { notas: 'Nota ficticia' } })
   })
 
-  it('#340 · las demás fichas (p. ej. centro) siguen con el formulario de siempre', async () => {
+  it('23/12 · la ficha del centro agrupa sus campos por sentido y no falta ninguno de los que se editan', async () => {
     montar('/datos/centros/1')
     const form = await screen.findByRole('form', { name: 'Editar centro' })
-    expect(within(form).queryAllByRole('group')).toHaveLength(0)
-    expect(within(form).getByText(/Dar de baja: quita/)).toBeInTheDocument()
+    expect(within(form).getAllByRole('group').map((g) => g.querySelector('legend')?.textContent))
+      .toEqual(['Identificación', 'Dirección y zona', 'Contacto', 'Para el técnico', 'Estado'])
+    const enGrupo = (g: string, etiqueta: RegExp) => expect(within(within(form).getByRole('group', { name: g })).getByLabelText(etiqueta)).toBeInTheDocument()
+    for (const e of [/^Dirección/, /^Código postal/, /^Población/, /^Provincia/, /^Zona/, /^Estado de la zona/, /^Estado de la dirección/]) enGrupo('Dirección y zona', e)
+    for (const e of [/^Contacto/, /^Teléfono/, /^Tel\. móvil/, /^Email/]) enGrupo('Contacto', e)
+    enGrupo('Para el técnico', /^Dónde están los equipos/)
+    expect(form.querySelectorAll('.campo')).toHaveLength(camposDe('centros', false).length)
+    expect(within(form).getByText('Dar de baja: quita «Activo». Nada se borra.')).toBeInTheDocument()
+  })
+
+  it('23/12 · la baja sigue siendo quitar «Activo» y guardar: se marca en rojo, pero no se guarda nada hasta pulsar', async () => {
+    const { f } = montar('/datos/centros/1')
+    const form = await screen.findByRole('form', { name: 'Editar centro' })
+    const estado = within(form).getByRole('group', { name: 'Estado' })
+    expect(estado).not.toHaveClass('baja-pendiente')
+    await userEvent.click(within(estado).getByRole('checkbox', { name: 'Activo' }))
+    expect(estado).toHaveClass('baja-pendiente')
+    expect(within(form).getByRole('button', { name: 'Guardar cambios' })).toHaveClass('peligro')
+    expect(f.rpc.mock.calls.filter(([n]) => n === 'fn_dato_editar')).toHaveLength(0)
+    await userEvent.click(within(form).getByRole('button', { name: 'Deshacer' }))
+    expect(estado).not.toHaveClass('baja-pendiente')
   })
 
   it('Tipo de SAT del plan (#325): «Sin definir» de partida, las cinco modalidades y se guarda con fn_dato_editar', async () => {
@@ -911,7 +934,7 @@ describe('#315 · Editar plan: trabajos del plan (solo lectura)', () => {
 })
 
 
-describe('#339 · Ficha del equipo: fotos de la etiqueta (solo lectura)', () => {
+describe('#339 · Fotos del equipo desde Datos → Equipos (ficha única desde el 23/12; solo lectura)', () => {
   const U = '00000000-0000-4000-8000-0000000000'
   const foto = (id: number, tabla: string, registro: number, creado: string) => ({
     id, tabla, registro_id: registro, creado_en: creado, estado_envio: 'ENVIADA', ruta_storage: `${tabla}/${registro}/${U}${String(id).padStart(2, '0')}.jpg`,
@@ -1001,7 +1024,8 @@ describe('PC-Q · fichas de cliente y centro', () => {
     montar('/datos/centros/2', { rol: 'oficina' })
     const enlace = await screen.findByRole('link', { name: '← Cliente' })
     expect(enlace).toHaveAttribute('href', '/datos/clientes/1')
-    expect(enlace.parentElement).toHaveTextContent('9001 Cliente ficticio 9001')
+    // 23/12: el cliente, con su código, va en la cabecera y también lleva a su ficha.
+    expect(screen.getByRole('link', { name: '9001 Cliente ficticio 9001' })).toHaveAttribute('href', '/datos/clientes/1')
     await userEvent.click(enlace)
     expect(await screen.findByRole('table', { name: 'Centros del cliente' })).toBeInTheDocument()
   })

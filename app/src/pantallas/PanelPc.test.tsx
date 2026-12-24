@@ -61,7 +61,7 @@ describe('Panel del PC', () => {
     expect(rutas).toHaveAttribute('href', '/ruta?vista=seguimiento')
     const entregas = await cifra('Hoy', 'Entregas previstas')
     expect(entregas).toHaveTextContent('2Entregas previstas1 con cita confirmada')
-    expect(entregas).toHaveAttribute('href', '/ruta?vista=seguimiento')
+    expect(entregas).toHaveAttribute('href', '/ruta?vista=seguimiento&accion=ENTREGA')
     const visitas = await cifra('Hoy', 'Visitas por confirmar')
     expect(visitas).toHaveTextContent('2Visitas por confirmarPara mañana · 1 sin respuesta')
     expect(visitas).toHaveAttribute('href', '/llamadas')
@@ -75,10 +75,13 @@ describe('Panel del PC', () => {
     // 82, 83, 87 y 88; el más antiguo, el 82 (25/11).
     expect(sin).toHaveTextContent('4Trabajos sin técnicoEl más antiguo, de hace 19 días')
     expect(sin).toHaveAttribute('href', '/trabajos?sin_tecnico=1')
+    // 23/12: lo que pide una decisión, destacado. Lo de hoy no se tinta.
+    expect(sin).toHaveClass('pide')
+    expect(await cifra('Hoy', 'Rutas en marcha')).not.toHaveClass('pide')
     // Listos para entregar: el 81 ya tiene entrega hoy; el 82 solo en una salida pasada → sin entrega asignada.
     const entrega = await cifra('Me toca decidir', 'Terminados sin entrega asignada')
     expect(entrega).toHaveTextContent('1Terminados sin entrega asignada2 equipos listos en el taller')
-    expect(entrega).toHaveAttribute('href', '/trabajos?estado=taller&vista=tablero&columna=entregar')
+    expect(entrega).toHaveAttribute('href', '/trabajos/sin-entrega')
     expect(await cifra('Me toca decidir', 'Ficheros de pedidos sin importar')).toHaveAttribute('href', '/pedidos')
     // Los dos conflictos son de un solo plan: a su ficha, donde se deciden.
     const conf = await cifra('Me toca decidir', 'Conflictos por decidir')

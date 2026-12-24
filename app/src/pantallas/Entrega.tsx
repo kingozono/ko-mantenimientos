@@ -252,7 +252,7 @@ function PantallaEntrega({ cliente, trabajoId, usuarioId, soloEntregar = false, 
   const entregaPorHacer = !!trabajo && !entregaEnCurso && terminadas.length > 0 && abierto
   return (
     <section className="entrega">
-      <CabeceraTrabajo etiqueta="Entrega" trabajoId={trabajoId} tipo={trabajo?.tipo}
+      <CabeceraTrabajo etiqueta="Entrega" trabajoId={trabajoId} tipo={trabajo?.tipo} supabase={cliente}
         cliente={trabajo?.cliente} centro={trabajo?.centro} planId={trabajo ? trabajo.plan_id : undefined}
         accion={<Link className="cab-trabajo-enlace" to="/anotaciones">Ver anotaciones</Link>} />
       {estado.tipo === 'sin_datos' && (
@@ -417,6 +417,9 @@ function PantallaEntrega({ cliente, trabajoId, usuarioId, soloEntregar = false, 
               const t = textoResultado(trabajo, sinCantidad ? (completo === 'si' ? true : completo === 'no' ? false : null) : trabajo.completo)
               return (
                 <>
+                  {(entregaEnCurso || (terminadas.length === 0 && trabajo.entregados > 0)) && (
+                    <p className="pequeno" data-testid="entrega-anotada">La entrega ya está anotada. Falta registrar el resultado del servicio.</p>
+                  )}
                   <p className="suave pequeno" data-testid="efecto-resultado">{t.linea}</p>
                   <div className="botones">
                     <button type="submit" className={`boton-grande${entregaPorHacer ? ' secundario' : ''}`} disabled={ocupado || !abierto || paradaCancelada || (sinCantidad && !completo)}>{t.boton}</button>

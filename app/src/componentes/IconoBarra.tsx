@@ -8,6 +8,9 @@ export const TRAZOS_BARRA = {
     'M8 19h.01', 'M11 19h3'],
   cubos: ['M12 2l4.5 2.25v5L12 11.5l-4.5-2.25v-5z', 'M7.5 4.25L12 6.5l4.5-2.25', 'M12 6.5v5', 'M7.5 12.25l4.5 2.25v5L7.5 21.75l-4.5-2.25v-5z', 'M3.0 14.5L7.5 16.75l4.5-2.25', 'M7.5 16.75v5', 'M16.5 12.25l4.5 2.25v5L16.5 21.75l-4.5-2.25v-5z', 'M12.0 14.5L16.5 16.75l4.5-2.25', 'M16.5 16.75v5'],
   rayas: ['M4 6h16', 'M4 12h16', 'M4 18h16'],
+  // Barra del móvil de administración (23/12/2026): Hoy y Buscar; las otras tres son las de arriba.
+  casa: ['M4 10.5L12 4l8 6.5', 'M6 9v9.5a1.5 1.5 0 0 0 1.5 1.5h9a1.5 1.5 0 0 0 1.5-1.5V9', 'M10 20v-5.5h4V20'],
+  lupa: ['M11 18a7 7 0 1 0 0-14a7 7 0 0 0 0 14z', 'M20.5 20.5l-4.5-4.5'],
 } as const
 
 export type NombreIconoBarra = keyof typeof TRAZOS_BARRA

@@ -1,12 +1,20 @@
 // Ruta del día vista por administración (que también hace trabajo de campo): elige el técnico y ve
-// su ruta con las mismas acciones. La recogida y la entrega quedan a nombre de quien las registra.
+// su ruta con las mismas acciones (y, solo aquí, la «Hoja de ruta para imprimir»; el técnico ya no la tiene desde el 23/12). La recogida y la entrega quedan a nombre de quien las registra.
 import { useEffect, useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
 import type { SupabaseClient } from '@supabase/supabase-js'
 import { cargarTecnicos, tecnicoPorDefecto, type Tecnico } from '../lib/salidas'
+import { useMovilAdmin } from '../lib/movilAdmin'
+import { RutasMovil } from './movilAdmin/RutasMovil'
 import { RutaDia } from './RutaDia'
 
+/** 23/12: en el móvil de administración, «Rutas» es el seguimiento del día; hacer la ruta de un técnico es `?vista=mi-ruta`. */
 export function RutaDeTecnico({ cliente }: { cliente: SupabaseClient }) {
+  const [params] = useSearchParams()
+  return useMovilAdmin() && params.get('vista') !== 'mi-ruta' ? <RutasMovil cliente={cliente} /> : <HacerRuta cliente={cliente} />
+}
+
+function HacerRuta({ cliente }: { cliente: SupabaseClient }) {
   const [params, setParams] = useSearchParams()
   const [tecnicos, setTecnicos] = useState<Tecnico[] | null>(null)
   const [error, setError] = useState('')
@@ -38,7 +46,7 @@ export function RutaDeTecnico({ cliente }: { cliente: SupabaseClient }) {
           </label>
         </form>
       )}
-      <RutaDia key={elegido.id} cliente={cliente} usuarioId={elegido.id} tecnico={elegido.nombre} etiqueta={`Ruta de ${elegido.nombre}`} listosPropios={false} />
+      <RutaDia key={elegido.id} cliente={cliente} usuarioId={elegido.id} tecnico={elegido.nombre} etiqueta={`Ruta de ${elegido.nombre}`} hojaParaImprimir />
     </>
   )
 }

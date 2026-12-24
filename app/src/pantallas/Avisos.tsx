@@ -11,9 +11,13 @@ import { TituloSeccion } from '../componentes/ui/Seccion'
 import { Insignia, type TonoInsignia } from '../componentes/ui/Piezas'
 import { hoyEnEspana } from '../lib/fechas'
 import { TecnicoAlAbrir } from '../componentes/Tecnicos'
+import { codigoTrabajo } from '../lib/trabajoCodigo'
+import { useCatalogoCompleto } from '../lib/tiposTrabajo'
+import type { CodigoTipo } from '../lib/nuevoTrabajo'
 import { ClaveGuardado, GuardadoPendiente, esRechazoDefinitivo, textoError } from '../lib/escritura'
 import {
-  EFECTO_TIPO, TEXTO_TIPO, TIPOS_AVISO, TIPOS_EDITABLES, antiguedad, buscarDestinos, cambiosAviso, cargarDestinos, cerrar, editar, leerAvisos,
+  EFECTO_TIPO, TEXTO_TIPO, TIPOS_AVISO, TIPOS_EDITABLES, TIPO_TRABAJO_PROPUESTO, abreTrabajo, antiguedad, rechazoRegistrar, tipoTrabajoEnviado,
+  tiposTrabajoAviso, trabajoDelAviso, buscarDestinos, cambiosAviso, cargarDestinos, cerrar, editar, leerAvisos,
   presupuestoEnviado, registrar, tipoYPlanEditables, validarAviso, validarEdicion,
   type Aviso, type BorradorEdicion, type Destino, type NuevoAviso as NuevoAvisoDatos, type TipoAviso,
 } from '../lib/avisos'
@@ -30,7 +34,7 @@ export function Avisos({ cliente, perfil }: { cliente: SupabaseClient; perfil: P
   const tipo = (TIPOS_AVISO as string[]).includes(params.get('tipo') ?? '') ? params.get('tipo') as TipoAviso : null
   const nuevo = params.get('nuevo') === '1'
   const [lista, setLista] = useState<{ de: string; avisos: Aviso[] } | { de: string; error: string } | null>(null)
-  const [aviso, setAviso] = useState<string | null>(null)
+  const [aviso, setAviso] = useState<{ texto: string; trabajoId: number | null } | null>(null)
 
   const leer = useCallback(() => {
     let vivo = true
@@ -52,16 +56,21 @@ export function Avisos({ cliente, perfil }: { cliente: SupabaseClient; perfil: P
     <section className="avisos">
       <div className="titulo-con-accion">
         <TituloSeccion etiqueta="Llamadas recibidas" titulo="Avisos"
-          sub="Incidencias, pedidos de mantenimiento, reparaciones y presupuestos que piden los clientes." />
+          sub="Incidencias (reclamaciones del cliente sobre su plan), pedidos de mantenimiento, reparaciones y presupuestos que piden los clientes." />
         {!nuevo && <button onClick={() => { setAviso(null); cambiar('nuevo', '1') }}>Nuevo aviso</button>}
       </div>
-      {aviso && <p className="aviso-linea" role="status">{aviso}</p>}
-      {estado === 'ABIERTO' && !nuevo && <ListosParaEntregar cliente={cliente} oficina />}
+      {aviso && (
+        <p className="aviso-linea" role="status">
+          {aviso.texto}
+          {aviso.trabajoId != null && <> Trabajo abierto: <Link className="mono" to={`/trabajos/${aviso.trabajoId}`}>{codigoTrabajo(aviso.trabajoId)}</Link>.</>}
+        </p>
+      )}
+      {estado === 'ABIERTO' && !nuevo && <ListosParaEntregar cliente={cliente} />}
       {nuevo && (
         <NuevoAviso cliente={cliente} perfil={perfil} planInicial={params.get('plan')}
           alCancelar={() => { const n = new URLSearchParams(params); n.delete('nuevo'); n.delete('plan'); setParams(n, { replace: true }) }}
-          alRegistrar={(texto) => {
-            setAviso(texto)
+          alRegistrar={(texto, trabajoId) => {
+            setAviso({ texto, trabajoId })
             const n = new URLSearchParams(params); n.delete('nuevo'); n.delete('plan'); n.delete('estado'); setParams(n, { replace: true })
             leer()
           }} />
@@ -147,7 +156,7 @@ export function AvisoItem({ a, cliente, perfil, alCambiar, sinPlan = false }: {
       <p className="aviso-descripcion">{a.descripcion}</p>
       <div className="suave pequeno">
         {[a.quien_llama && `Llamó ${a.quien_llama}`, a.telefono].filter(Boolean).join(' · ') || 'Sin datos de quien llamó'}
-        {a.trabajo_id != null && <> · Trabajo de reparación {a.trabajo_id}</>}
+        {a.trabajo_id != null && <> · Trabajo <Link className="mono" to={`/trabajos/${a.trabajo_id}`}>{codigoTrabajo(a.trabajo_id)}</Link></>}
         {a.tipo === 'PRESUPUESTO' && <> · {a.presupuesto_enviado_en ? `Presupuesto enviado el ${fechaCorta(a.presupuesto_enviado_en)}` : 'Presupuesto sin enviar'}</>}
       </div>
       {a.estado === 'CERRADO' && a.resolucion && <p className="aviso-resolucion"><strong>Resolución:</strong> {a.resolucion}</p>}
@@ -214,7 +223,8 @@ export function AvisoItem({ a, cliente, perfil, alCambiar, sinPlan = false }: {
 type BorradorAviso = NuevoAvisoDatos
 
 function NuevoAviso({ cliente, perfil, planInicial, alCancelar, alRegistrar }: {
-  cliente: SupabaseClient; perfil: Perfil; planInicial: string | null; alCancelar: () => void; alRegistrar: (texto: string) => void
+  cliente: SupabaseClient; perfil: Perfil; planInicial: string | null; alCancelar: () => void
+  alRegistrar: (texto: string, trabajoId: number | null) => void
 }) {
   // Un aviso sin confirmar (se perdió la respuesta) conserva su clave y su borrador por cuenta: al
   // volver a abrir el formulario se recupera y el reintento no registra el aviso dos veces. Mientras
@@ -230,6 +240,21 @@ function NuevoAviso({ cliente, perfil, planInicial, alCancelar, alRegistrar }: {
   const [telefono, setTelefono] = useState(pendiente?.telefono ?? '')
   const [descripcion, setDescripcion] = useState(pendiente?.descripcion ?? '')
   const [tecnicoElegido, setTecnicoElegido] = useState(pendiente?.tecnico_id ?? '')
+  // H5: tipo de trabajo que se abre con el aviso ('' = no abrir; en una reparación siempre hay uno, REP de entrada).
+  const [tipoTrabajo, setTipoTrabajo] = useState<CodigoTipo | ''>(pendiente?.tipo_trabajo ?? (pendiente?.tipo === 'REPARACION' ? 'REP' : ''))
+  const { tipos: catalogo } = useCatalogoCompleto(cliente)
+  const tiposPosibles = useMemo(() => tiposTrabajoAviso(catalogo, !!destino?.plan_id), [catalogo, destino])
+  /** El propuesto para ese tipo de aviso si se puede abrir sobre el destino; si no, el primero posible. */
+  const propuesto = (t: TipoAviso | ''): CodigoTipo | '' => {
+    if (!t) return ''
+    const p = TIPO_TRABAJO_PROPUESTO[t]
+    return tiposPosibles.some((x) => x.codigo === p) ? p : (tiposPosibles[0]?.codigo ?? p)
+  }
+  const cambiarTipo = (t: TipoAviso | '') => {
+    setTipo(t)
+    setTipoTrabajo(t === 'REPARACION' ? 'REP' : '')
+  }
+  const abre = !!tipo && abreTrabajo({ tipo, tipo_trabajo: tipoTrabajo || null })
   const [sinConfirmar, setSinConfirmar] = useState(pendiente != null)
   const [ocupado, setOcupado] = useState(false)
   const [error, setError] = useState<string | null>(null)
@@ -251,14 +276,18 @@ function NuevoAviso({ cliente, perfil, planInicial, alCancelar, alRegistrar }: {
     setError(null)
     // Sin confirmar: se repite EXACTAMENTE el envío pendiente (el formulario está fijo).
     const datos = sinConfirmar && pendiente ? pendiente
-      : { tipo: tipo || undefined, destino: destino ?? undefined, quien_llama: quien, telefono, descripcion, tecnico_id: tecnicoElegido || null }
+      : { tipo: tipo || undefined, destino: destino ?? undefined, quien_llama: quien, telefono, descripcion, tecnico_id: tecnicoElegido || null,
+          tipo_trabajo: tipoTrabajo || null }
     const mal = validarAviso(datos)
     if (mal || !datos.tipo || !datos.destino) { setError(mal); return }
+    const tipoTrabajoDatos = datos.tipo_trabajo ?? (datos.tipo === 'REPARACION' ? 'REP' : null)
     const a: NuevoAvisoDatos = { tipo: datos.tipo, destino: datos.destino, quien_llama: datos.quien_llama, telefono: datos.telefono, descripcion: datos.descripcion,
-      tecnico_id: datos.tipo === 'REPARACION' ? datos.tecnico_id ?? null : null }
-    // Sin técnico elegido, la huella es la de siempre: un aviso pendiente de antes de #306 se recupera con su clave.
+      tipo_trabajo: tipoTrabajoDatos,
+      tecnico_id: abreTrabajo({ tipo: datos.tipo, tipo_trabajo: tipoTrabajoDatos }) ? datos.tecnico_id ?? null : null }
+    // Sin técnico ni tipo de trabajo elegidos, la huella es la de siempre: un aviso pendiente de antes de #306 (o de H5) se recupera con su clave.
+    const enviado = tipoTrabajoEnviado(a)
     const huella = JSON.stringify([a.tipo, a.destino.plan_id, a.destino.centro_id, a.quien_llama.trim(), a.telefono.trim(), a.descripcion.trim(),
-      ...(a.tecnico_id ? [a.tecnico_id] : [])])
+      ...(a.tecnico_id ? [a.tecnico_id] : []), ...(enviado ? [`tipo_trabajo:${enviado}`] : [])])
     let k: string
     try {
       k = clave.para(huella, a)
@@ -268,12 +297,19 @@ function NuevoAviso({ cliente, perfil, planInicial, alCancelar, alRegistrar }: {
     }
     setOcupado(true)
     const r = await registrar(cliente, perfil.id, k, a)
-    setOcupado(false)
     if (!r.error) {
+      // H5: el aviso queda enlazado al trabajo que abrió (avisos.trabajo_id); se lee para enlazarlo como T-nnnnn. Mientras se lee,
+      // el formulario sigue «ocupado» y la clave sigue guardada: otro clic en ese intervalo no puede registrar un segundo aviso.
+      const avisoId = Number(r.data)
+      const trabajoId = abreTrabajo(a) && Number.isInteger(avisoId) ? await trabajoDelAviso(cliente, avisoId) : null
       clave.olvidar()
-      alRegistrar(`Aviso registrado: ${TEXTO_TIPO[a.tipo]} · ${a.destino.plan_id ?? a.destino.texto}.`)
+      alRegistrar(`Aviso registrado: ${TEXTO_TIPO[a.tipo]} · ${a.destino.plan_id ?? a.destino.texto}.`, trabajoId)
       return
     }
+    setOcupado(false)
+    // Rechazo seguro propio del registro (servidor sin la función con tipo de trabajo, o un segundo mantenimiento abierto en el plan).
+    const rechazo = rechazoRegistrar(r)
+    if (rechazo) { clave.olvidar(); setSinConfirmar(false); setError(rechazo); return }
     if (esRechazoDefinitivo(r)) { clave.olvidar(); setSinConfirmar(false) } else setSinConfirmar(true)
     setError(textoError(r))
   }
@@ -314,13 +350,43 @@ function NuevoAviso({ cliente, perfil, planInicial, alCancelar, alRegistrar }: {
           </fieldset>
         )}
         <label className="campo">Tipo (obligatorio)
-          <select value={tipo} onChange={(e) => setTipo(e.target.value as TipoAviso | '')}>
+          <select value={tipo} onChange={(e) => cambiarTipo(e.target.value as TipoAviso | '')}>
             <option value="">Elige…</option>
             {TIPOS_AVISO.map((t) => <option key={t} value={t}>{TEXTO_TIPO[t]}</option>)}
           </select>
         </label>
         {tipo && <p className="suave pequeno">{EFECTO_TIPO[tipo]}</p>}
-        {tipo === 'REPARACION' && destino?.plan_id && (
+        {tipo && destino && (
+          <fieldset className="campo abrir-trabajo">
+            <legend>Abrir trabajo</legend>
+            {tipo === 'REPARACION' ? (
+              <p className="suave pequeno">Una reparación siempre abre un trabajo. Elige de qué tipo (de entrada, Reparación).</p>
+            ) : (
+              <label className="filtro-casilla">
+                <input type="checkbox" checked={!!tipoTrabajo}
+                  onChange={(e) => setTipoTrabajo(e.target.checked ? propuesto(tipo) : '')} />
+                {' '}Abrir un trabajo con este aviso
+              </label>
+            )}
+            {abre && (
+              <label className="campo">Tipo de trabajo que se abre
+                <select value={tipoTrabajo} onChange={(e) => setTipoTrabajo(e.target.value as CodigoTipo)}>
+                  {tipoTrabajo && !tiposPosibles.some((t) => t.codigo === tipoTrabajo) && (
+                    <option value={tipoTrabajo}>{catalogo.find((t) => t.codigo === tipoTrabajo)?.nombre ?? tipoTrabajo} (no encaja con el destino)</option>
+                  )}
+                  {tiposPosibles.map((t) => (
+                    <option key={t.codigo} value={t.codigo}>{t.nombre}{t.codigo === TIPO_TRABAJO_PROPUESTO[tipo] ? ' (propuesto)' : ''}</option>
+                  ))}
+                </select>
+              </label>
+            )}
+            <p className="suave pequeno">
+              {abre ? 'Al registrar el aviso se abre el trabajo y el aviso queda enlazado a él (T-nnnnn). Pulsar dos veces no abre dos trabajos.'
+                : 'Sin marcar, solo se apunta el aviso; el trabajo se puede abrir después desde «Trabajos».'}
+            </p>
+          </fieldset>
+        )}
+        {abre && destino?.plan_id && (
           <TecnicoAlAbrir cliente={cliente} planId={destino.plan_id} valor={tecnicoElegido} cambiar={setTecnicoElegido} deshabilitado={sinConfirmar} />
         )}
         <div className="fila-campos">
@@ -410,7 +476,8 @@ function EditarAviso({ a, cliente, ocupado, error, alCancelar, alGuardar }: {
         ) : (
           <p className="suave pequeno">
             {a.estado === 'CERRADO' ? 'Aviso cerrado: se corrigen los datos y la resolución; el tipo y el plan ya no cambian.'
-              : 'Una reparación no cambia de tipo ni de plan: ya abrió su trabajo. Si está mal, ciérrala y gestiona el trabajo.'}
+              : a.tipo === 'REPARACION' ? 'Una reparación no cambia de tipo ni de plan: ya abrió su trabajo. Si está mal, ciérrala y gestiona el trabajo.'
+              : 'Este aviso ya abrió un trabajo: no cambia de tipo ni de plan. Si está mal, ciérralo y gestiona el trabajo.'}
           </p>
         )}
         <div className="fila-campos">

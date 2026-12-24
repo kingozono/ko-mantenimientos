@@ -7,6 +7,8 @@ import type { SupabaseClient } from '@supabase/supabase-js'
 import { TituloSeccion } from '../componentes/ui/Seccion'
 import { usePc } from '../lib/pantalla'
 import { PanelPc } from './PanelPc'
+import { HoyMovil } from './movilAdmin/HoyMovil'
+import { useMovilAdmin } from '../lib/movilAdmin'
 import { leerConflictos, leerPanel, POR_ENTREGAR, type Panel, type ConflictoPanel } from '../lib/paneles'
 import { codigoTrabajo } from '../lib/trabajoCodigo'
 import { POR_RESOLVER, TEXTO_SIN_PLAN, consultaIndicador } from '../lib/vencimientos'
@@ -61,7 +63,9 @@ function grupos(): { titulo: string; filas: Cifra[][] }[] {
 
 export function Inicio({ cliente }: { cliente: SupabaseClient }) {
   // Encargo 2 (bloque 3): el PC tiene su Panel nuevo (PanelPc.tsx); en el móvil, la oficina sigue con el de siempre.
-  return usePc() ? <PanelPc cliente={cliente} /> : <PanelMovil cliente={cliente} />
+  // 23/12: administración, en el móvil, entra en «Hoy».
+  const movilAdmin = useMovilAdmin()
+  return usePc() ? <PanelPc cliente={cliente} /> : movilAdmin ? <HoyMovil cliente={cliente} /> : <PanelMovil cliente={cliente} />
 }
 
 function PanelMovil({ cliente }: { cliente: SupabaseClient }) {
@@ -84,7 +88,7 @@ function PanelMovil({ cliente }: { cliente: SupabaseClient }) {
           {' '}<button className="secundario" onClick={() => { setPanel(null); leer() }}>Actualizar</button>
         </span>
       </div>
-      <ListosParaEntregar cliente={cliente} oficina />
+      <ListosParaEntregar cliente={cliente} />
       {panel === null ? <p className="suave">Cargando las cifras…</p>
         : 'error' in panel ? <p className="error" role="alert">No se han podido leer las cifras: {panel.error}</p>
         : (

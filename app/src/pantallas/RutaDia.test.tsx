@@ -710,14 +710,15 @@ describe('Ruta del día', () => {
     expect(within(p1).getByText('No hay ningún trabajo abierto de este plan para ti: avisa a la oficina.')).toBeInTheDocument()
   })
 
-  it('#236: trabajo enlazado ya cerrado o ajeno → no lleva a él aunque haya otro abierto del plan', async () => {
+  it('#236 (22/12): trabajo enlazado ya cerrado sin recoger → «ya no hace falta», no lleva a él aunque haya otro abierto del plan', async () => {
     const tablas = tablasRuta()
     tablas.paradas.find((p) => p.id === 51)!.trabajo_id = 19   // cerrado
     montar({ tablas })
     await screen.findByRole('heading', { name: 'Ruta del 02/12/2026' })
     const [p1] = paradas()
     expect(within(p1).queryByRole('link', { name: /Registrar/ })).toBeNull()
-    expect(within(p1).getByText('El trabajo de esta parada ya no está abierto o no es tuyo: avisa a la oficina.')).toBeInTheDocument()
+    expect(within(p1).getByText('Ya no hace falta esta parada: el trabajo T-00019 se cerró')).toBeInTheDocument()
+    expect(within(p1).queryByText(/ya no está abierto o no es tuyo/)).toBeNull()
   })
 
   it('#236: sin cobertura, la copia guardada conserva el trabajo resuelto por plan', async () => {
@@ -884,10 +885,12 @@ describe('Ruta del día', () => {
     expect(localStorage.getItem('ko-mto-ruta')).toBeNull()                     // la respuesta tardía se ignora
   })
 
-  it('el técnico entra directamente en su ruta', async () => {
+  it('23/12: el técnico entra en «Mis trabajos» (no en su ruta), con «Trabajos» marcada en la barra', async () => {
     montar({}, '/')
-    expect(await screen.findByRole('heading', { name: /^Ruta del / })).toBeInTheDocument()
-    expect(screen.getByRole('link', { name: 'Ruta' })).toHaveClass('active')   // 20/12: barra Ruta · Trabajos · Más
+    expect(await screen.findByRole('heading', { name: 'Mis trabajos' })).toBeInTheDocument()
+    expect(screen.queryByRole('heading', { name: /^Ruta del / })).toBeNull()
+    expect(screen.getByRole('link', { name: 'Trabajos' })).toHaveClass('active')
+    expect(screen.getByRole('link', { name: 'Ruta' })).not.toHaveClass('active')
   })
 
   it('la oficina no ve la pantalla del técnico', async () => {
@@ -992,6 +995,23 @@ async function textoPdf(b: Blob): Promise<string> {
 
 describe('Hoja de ruta en PDF (#48)', () => {
   afterEach(() => { vi.restoreAllMocks() })
+  // Decisión de administración del 23/12: el técnico ya no tiene el botón en su Ruta del día del móvil. Solo lo conserva la vista
+  // de administración (RutaDeTecnico), que es la que se monta aquí para probar el PDF.
+  const admin = { nombre: 'Administración ficticia', rol: 'administracion', activo: true }
+  const conTecnicos = (t: ReturnType<typeof tablasRuta> = tablasRuta()) => ({ ...t, usuarios: [{ id: TECNICO, nombre: 'Técnico ficticio', rol: 'tecnico', activo: true }] })
+  function montarAdmin(opciones: Parameters<typeof clienteFalso>[0] = {}, ruta = '/ruta?fecha=2026-12-02', almacen?: AlmacenMemoria) {
+    const f = clienteFalso({ sesionInicial: true, perfil: admin, tablas: conTecnicos(), ...opciones })
+    render(<MemoryRouter initialEntries={[ruta]}><App config={configOk} cliente={f.cliente} almacen={almacen} /></MemoryRouter>)
+    return f
+  }
+
+  it('el técnico ya no tiene «Hoja de ruta para imprimir» en su Ruta del día (decisión del 23/12)', async () => {
+    montar()
+    await screen.findByRole('heading', { name: 'Ruta del 02/12/2026' })
+    expect(paradas()).toHaveLength(3)
+    expect(screen.queryByRole('button', { name: /Hoja de ruta/ })).toBeNull()
+    expect(screen.queryByText(/hoja de ruta/i)).toBeNull()
+  })
   function espiarDescarga() {
     const descargas: { nombre: string; blob: Blob }[] = []
     let ultimo: Blob | null = null
@@ -1002,9 +1022,9 @@ describe('Hoja de ruta en PDF (#48)', () => {
     return descargas
   }
 
-  it('desde la ruta del día se descarga el PDF con su fecha', async () => {
+  it('administración (Ruta del técnico) sí la conserva: se descarga el PDF con su fecha', async () => {
     const descargas = espiarDescarga()
-    montar()
+    montarAdmin()
     await userEvent.click(await screen.findByRole('button', { name: 'Hoja de ruta para imprimir' }))
     await vi.waitFor(() => expect(descargas).toHaveLength(1))
     expect(descargas[0].nombre).toBe('hoja-de-ruta-2026-12-02.pdf')
@@ -1015,8 +1035,7 @@ describe('Hoja de ruta en PDF (#48)', () => {
   it('una parada pospuesta en el móvil (aún sin enviar) sale en la hoja como aplazada, al final y sin número, igual que en la pantalla', async () => {
     const descargas = espiarDescarga()
     const almacen = new AlmacenMemoria()
-    const f = clienteFalso({ sesionInicial: true, perfil: tecnico, tablas: tablasRuta(), rpc: async () => ({ data: null, error: { message: 'TypeError: Failed to fetch' }, status: 0 }) })
-    render(<MemoryRouter initialEntries={['/ruta?fecha=2026-12-02']}><App config={configOk} cliente={f.cliente} almacen={almacen} /></MemoryRouter>)
+    montarAdmin({ rpc: async () => ({ data: null, error: { message: 'TypeError: Failed to fetch' }, status: 0 }) }, undefined, almacen)
     await screen.findByRole('heading', { name: 'Ruta del 02/12/2026' })
     const u = userEvent.setup()
     await u.click(within(paradas()[0]).getByRole('button', { name: 'Posponer parada 1' }))
@@ -1035,19 +1054,19 @@ describe('Hoja de ruta en PDF (#48)', () => {
   })
 
   it('también sin cobertura, con la ruta guardada', async () => {
-    montar()
+    montarAdmin()
     await screen.findByText('2 paradas (y 1 aplazada)')
     document.body.innerHTML = ''
     const descargas = espiarDescarga()
-    montar({ errorTabla: 'Failed to fetch' })
+    montarAdmin({ errorTabla: 'Failed to fetch' })
     await waitFor(() => expect(screen.getByRole('status')).toHaveTextContent('Sin conexión: es la ruta guardada'))
     await userEvent.click(screen.getByRole('button', { name: 'Hoja de ruta para imprimir' }))
     await vi.waitFor(() => expect(descargas).toHaveLength(1))
   })
 
-  it('sin salida ese día no se ofrece', async () => {
-    montar({}, '/ruta?fecha=2026-12-10')
-    await screen.findByText('No tienes salida para este día.')
+  it('sin salida ese día no se ofrece (tampoco a administración)', async () => {
+    montarAdmin({}, '/ruta?fecha=2026-12-10')
+    await screen.findByText(/salida para este día/)
     expect(screen.queryByRole('button', { name: 'Hoja de ruta para imprimir' })).toBeNull()
   })
 

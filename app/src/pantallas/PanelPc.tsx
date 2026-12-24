@@ -65,7 +65,7 @@ function Cifra({ valor, texto, sub, a, tono }: {
         strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round"><path d="M9 6l6 6-6 6" /></svg>
     </>
   )
-  const clase = `panel-pc-cifra tono-${tono}${n === 0 ? ' cero' : ''}${error ? ' con-error' : ''}`
+  const clase = `panel-pc-cifra tono-${tono}${n === 0 ? ' cero' : n !== null && tono !== 'hoy' ? ' pide' : ''}${error ? ' con-error' : ''}`
   return (
     <li>
       {a.startsWith('#') ? <a className={clase} href={a}>{contenido}</a> : <Link className={clase} to={a}>{contenido}</Link>}
@@ -75,7 +75,7 @@ function Cifra({ valor, texto, sub, a, tono }: {
 
 function Zona({ titulo, sub, children }: { titulo: string; sub: string; children: ReactNode }) {
   return (
-    <section className="panel-pc-zona" aria-label={titulo}>
+    <section className={`panel-pc-zona${titulo === 'Me toca decidir' ? ' decidir' : ''}`} aria-label={titulo}>
       <h2>{titulo}</h2>
       <p className="panel-pc-zona-sub">{sub}</p>
       {children}
@@ -100,10 +100,8 @@ export function PanelPc({ cliente }: { cliente: SupabaseClient }) {
   const conflictos = useLectura<ConflictoPanel[]>(() => leerConflictos(cliente), [cliente])
   const rutas = useLectura<RutasHoy>(verRutas ? () => leerRutasHoy(cliente) : null, [cliente, verRutas])
   const salidas = useLectura<Salidas>(() => leerSalidas(cliente, hoy), [cliente, hoy])
-  // Sin entrega asignada: necesita saber qué entregas hay ya puestas en las salidas de hoy en adelante.
-  const conEntrega = salidas !== null && !fallo(salidas) ? salidas.conEntrega : null
-  const sinEntrega = useLectura<SinEntrega>(conEntrega ? () => leerSinEntrega(cliente, conEntrega) : null, [cliente, conEntrega])
-  const sinEntregaValor: Lectura<SinEntrega> = fallo(salidas) ? salidas : sinEntrega
+  // Sin entrega asignada: la misma lectura que su pantalla (/trabajos/sin-entrega), para que el número y la lista coincidan.
+  const sinEntregaValor = useLectura<SinEntrega>(() => leerSinEntrega(cliente), [cliente])
   const trabajos = useLectura<Trabajos>(() => leerTrabajos(cliente, hoy), [cliente, hoy])
   const recogidos = useLectura<Contada>(() => leerRecogidos(cliente, hoy), [cliente, hoy])
   const presupuestos = useLectura<Contada>(() => leerPresupuestos(cliente, hoy), [cliente, hoy])
@@ -116,8 +114,9 @@ export function PanelPc({ cliente }: { cliente: SupabaseClient }) {
   const aConflictos = lista.length === 1 && lista[0].plan_id ? `/planes/${lista[0].plan_id}` : '#conflictos'
 
   return (
-    <section className="panel-pc">
-      <header className="panel-pc-cabecera">
+    <section className="panel-pc fv">
+      <header className="fv-cabecera">
+      <div className="panel-pc-cabecera">
         <div>
           <p className="panel-pc-fecha">{fechaLarga(hoy)}</p>
           <h1>Panel</h1>
@@ -127,11 +126,7 @@ export function PanelPc({ cliente }: { cliente: SupabaseClient }) {
           <Link className="boton secundario" to="/avisos?nuevo=1">Nuevo aviso</Link>
           <Link className="boton" to="/salidas/nueva">Preparar salida</Link>
         </div>
-      </header>
-
-      {algunFallo && (
-        <p className="error" role="alert">Algunas cifras no se han podido leer: salen con «—» y el motivo. Las demás son correctas.</p>
-      )}
+      </div>
 
       <Link className="panel-pc-agenda" to="/vencimientos">
         <svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7"
@@ -145,6 +140,11 @@ export function PanelPc({ cliente }: { cliente: SupabaseClient }) {
         </span>
         <span className="panel-pc-agenda-ir">Abrir Planes SAT</span>
       </Link>
+      </header>
+
+      {algunFallo && (
+        <p className="error" role="alert">Algunas cifras no se han podido leer: salen con «—» y el motivo. Las demás son correctas.</p>
+      )}
 
       <div className="panel-pc-zonas">
         <Zona titulo="Hoy" sub="Lo que está en marcha">
@@ -155,7 +155,7 @@ export function PanelPc({ cliente }: { cliente: SupabaseClient }) {
                   : r.enMarcha === 0 ? `${plural(r.terminadas, 'ruta terminada', 'rutas terminadas')} hoy`
                   : `${plural(r.paradas, 'parada', 'paradas')}, ${plural(r.hechas, 'hecha', 'hechas')}`)} />
             )}
-            <Cifra tono="hoy" texto="Entregas previstas" a="/ruta?vista=seguimiento" valor={de(salidas, (d) => d.entregasHoy)}
+            <Cifra tono="hoy" texto="Entregas previstas" a="/ruta?vista=seguimiento&accion=ENTREGA" valor={de(salidas, (d) => d.entregasHoy)}
               sub={s && (s.entregasHoy === 0 ? 'Ninguna hoy' : `${s.entregasConfirmadas} con cita confirmada`)} />
             <Cifra tono="hoy" texto="Visitas por confirmar" a="/llamadas" valor={de(salidas, (d) => d.porConfirmar)}
               sub={s && (s.sinRespuesta > 0 ? `Para mañana · ${s.sinRespuesta} sin respuesta` : 'Para mañana')} />
@@ -170,7 +170,7 @@ export function PanelPc({ cliente }: { cliente: SupabaseClient }) {
           <Grupo titulo="Mantenimiento">
             <Cifra tono="decidir" texto="Trabajos sin técnico" a="/trabajos?sin_tecnico=1" valor={de(trabajos, (d) => d.sinTecnico.n)}
               sub={t && t.sinTecnico.dias != null && (t.sinTecnico.dias === 0 ? 'El más antiguo, de hoy' : `El más antiguo, de hace ${dias(t.sinTecnico.dias)}`)} />
-            <Cifra tono="decidir" texto="Terminados sin entrega asignada" a="/trabajos?estado=taller&vista=tablero&columna=entregar"
+            <Cifra tono="decidir" texto="Terminados sin entrega asignada" a="/trabajos/sin-entrega"
               valor={de(sinEntregaValor, (d) => d.trabajos)}
               sub={!fallo(sinEntregaValor) && sinEntregaValor && sinEntregaValor.trabajos > 0
                 ? `${plural(sinEntregaValor.equipos, 'equipo listo', 'equipos listos')} en el taller` : undefined} />

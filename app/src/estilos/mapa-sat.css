@@ -1,0 +1,84 @@
+/* Mapa de Planes SAT (22/12/2026). Valores de tokens.css; escala del mapa: un solo tono azul, de claro a oscuro. */
+.mapa-sat { display: flex; flex-direction: column; gap: var(--esp-5); }
+.mapa-sat-cabecera { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: flex-end; gap: var(--esp-4); }
+.mapa-sat-acciones { display: flex; align-items: center; gap: var(--esp-3); }
+.mapa-sat-acciones .boton { min-height: var(--toque); }
+.mapa-sat-planificar { font-size: 1rem; padding-inline: 1.25rem; }
+
+.mapa-sat-bloque {
+  padding: var(--esp-5); background: var(--color-superficie); border: 1px solid var(--color-borde); border-radius: var(--radio-tarjeta);
+}
+.mapa-sat-h2 { margin: 0 0 var(--esp-4); font-size: 1.125rem; font-weight: var(--peso-titulo); color: var(--color-tinta); }
+.mapa-sat-nota { margin: var(--esp-2) 0 0; font-size: 0.8125rem; color: var(--color-suave); }
+.mapa-sat-nota strong { color: var(--color-texto); }
+
+/* Fila de cifras */
+.mapa-sat-cifras { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: var(--esp-3); margin: 0; }
+.mapa-sat-cifra { padding: var(--esp-3) var(--esp-4); background: var(--color-fondo); border-radius: var(--radio-tarjeta); }
+.mapa-sat-cifra dt { font-size: 0.8125rem; color: var(--color-suave); }
+.mapa-sat-cifra dd { margin: var(--esp-1) 0 0; font-size: 1.75rem; font-weight: var(--peso-titulo); color: var(--color-tinta); font-variant-numeric: tabular-nums; }
+.mapa-sat-cifra.dinero dd { color: var(--color-accion-oscuro); }
+@media (max-width: 1100px) { .mapa-sat-cifras { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
+
+/* Cumplido del año */
+.mapa-sat-cumplido { display: flex; flex-wrap: wrap; gap: var(--esp-5); align-items: flex-start; }
+.mapa-sat-avance { flex: 1 1 320px; }
+.mapa-sat-h3 { margin: 0 0 var(--esp-1); font-size: max(0.8125rem, var(--rotulo-minimo)); font-weight: var(--peso-titulo); letter-spacing: calc(0.06em * var(--rotulo-espacio)); text-transform: var(--rotulo-mayus); color: var(--color-suave); }
+.mapa-sat-avance p { margin: 0; }
+.mapa-sat-pct { font-size: 2.25rem; font-weight: var(--peso-titulo); color: var(--color-tinta); font-variant-numeric: tabular-nums; }
+.mapa-sat-barra { height: 10px; margin-top: var(--esp-3); background: var(--color-neutro-fondo); border-radius: 999px; overflow: hidden; }
+.mapa-sat-barra > span { display: block; height: 100%; background: var(--color-ok); border-radius: 999px; }
+.mapa-sat-alertas { flex: 1 1 260px; list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--esp-2); }
+.mapa-sat-alertas a {
+  display: block; padding: var(--esp-2) var(--esp-3); border: 1px solid var(--color-borde); border-radius: var(--radio-tarjeta);
+  color: var(--color-texto); text-decoration: none;
+}
+.mapa-sat-alertas a:hover, .mapa-sat-alertas a:focus-visible { border-color: var(--color-accion); }
+.mapa-sat-alertas strong { font-size: 1.25rem; color: var(--color-tinta); margin-right: var(--esp-1); }
+
+/* Mapa */
+.mapa-sat-controles { display: flex; flex-wrap: wrap; gap: var(--esp-5); align-items: center; margin-bottom: var(--esp-4); }
+.mapa-sat-controles select { margin-left: var(--esp-2); min-height: 2.25rem; }
+.mapa-sat-segmento { display: flex; gap: 0; border: 0; padding: 0; margin: 0; align-items: center; }
+.mapa-sat-segmento legend { float: left; margin-right: var(--esp-2); padding: 0; }
+.mapa-sat-segmento label {
+  display: inline-flex; align-items: center; gap: var(--esp-1); padding: 0.375rem 0.75rem; border: 1px solid var(--color-boton-secundario-borde);
+  cursor: pointer;
+}
+.mapa-sat-segmento label:first-of-type { border-radius: var(--radio-tarjeta) 0 0 var(--radio-tarjeta); }
+.mapa-sat-segmento label:last-of-type { border-radius: 0 var(--radio-tarjeta) var(--radio-tarjeta) 0; border-left: 0; }
+.mapa-sat-segmento label.activo { background: var(--color-accion-palido); border-color: var(--color-accion); color: var(--color-accion-oscuro); }
+
+.mapa-sat-cuerpo { display: grid; grid-template-columns: minmax(0, 2fr) minmax(300px, 1fr); gap: var(--esp-5); align-items: start; }
+@media (max-width: 1100px) { .mapa-sat-cuerpo { grid-template-columns: 1fr; } }
+.mapa-espana { margin: 0; }
+.mapa-espana-svg { display: block; width: 100%; height: auto; }
+.mapa-forma { stroke: var(--color-superficie); stroke-width: 1; cursor: pointer; transition: opacity 0.1s; }
+.mapa-forma:hover { opacity: 0.85; }
+.mapa-forma:focus-visible { outline: none; stroke: var(--color-tinta); stroke-width: 2.5; }
+.mapa-forma.elegida { stroke: var(--color-marca); stroke-width: 3; }
+.mapa-forma.fuera { fill: var(--color-fondo); cursor: default; }
+.mapa-recuadro { fill: none; stroke: var(--color-borde-fuerte); stroke-width: 1; }
+.mapa-atribucion { font-size: 0.75rem; color: var(--color-suave); }
+.mapa-sat-leyenda { display: flex; flex-wrap: wrap; gap: var(--esp-3); margin-top: var(--esp-2); font-size: 0.8125rem; color: var(--color-texto); }
+.mapa-sat-leyenda-item { display: inline-flex; align-items: center; gap: var(--esp-1); }
+.mapa-sat-leyenda .muestra { width: 14px; height: 14px; border-radius: 3px; border: 1px solid var(--color-borde); }
+
+.mapa-sat-resumen { padding: var(--esp-4); background: var(--color-fondo); border-radius: var(--radio-tarjeta); min-height: 200px; }
+.mapa-sat-ficha h3 { margin: 0 0 var(--esp-3); font-size: 1.25rem; color: var(--color-tinta); }
+.mapa-sat-ficha h4 { margin: var(--esp-4) 0 var(--esp-2); font-size: 0.9375rem; color: var(--color-tinta); }
+.mapa-sat-mini { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--esp-2) var(--esp-4); margin: 0; }
+.mapa-sat-mini dt { font-size: 0.75rem; color: var(--color-suave); }
+.mapa-sat-mini dd { margin: 0; font-weight: var(--peso-titulo); color: var(--color-tinta); font-variant-numeric: tabular-nums; }
+.mapa-sat-ficha-acciones { display: flex; flex-wrap: wrap; gap: var(--esp-2); margin-top: var(--esp-4); }
+.mapa-sat-zonas { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--esp-1); }
+.mapa-sat-zonas summary { cursor: pointer; }
+.mapa-sat-zonas ul { margin: var(--esp-1) 0 var(--esp-2); padding-left: 1.25rem; font-size: 0.875rem; }
+.mapa-sat-cliente { color: var(--color-suave); }
+
+.mapa-sat-tabla { width: 100%; margin-top: var(--esp-5); border-collapse: collapse; font-size: 0.875rem; }
+.mapa-sat-tabla caption { text-align: left; font-weight: var(--peso-titulo); color: var(--color-tinta); margin-bottom: var(--esp-2); }
+.mapa-sat-tabla th, .mapa-sat-tabla td { padding: 0.375rem 0.5rem; border-bottom: 1px solid var(--color-borde); text-align: right; font-variant-numeric: tabular-nums; }
+.mapa-sat-tabla th:first-child { text-align: left; }
+.mapa-sat-tabla tr.elegida { background: var(--color-accion-palido); }
+.mapa-sat-tabla .enlace { background: none; border: 0; padding: 0; color: var(--color-accion); cursor: pointer; font: inherit; text-align: left; }

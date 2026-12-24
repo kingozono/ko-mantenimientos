@@ -3,6 +3,7 @@
 -- transporte de SALIDA «en camino». Reintento por clave y evento. Solo datos ficticios 9001. Fechas relativas a hoy (la
 -- llegada de un transporte usa el día real del servidor).
 begin;
+set local timezone = 'Europe/Madrid';   -- «hoy» es el de España: en UTC fallaba entre las 00:00 y las 01:00 (02:00 en verano)
 create extension if not exists pgtap with schema extensions;
 select plan(60);
 

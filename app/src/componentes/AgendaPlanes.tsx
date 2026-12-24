@@ -87,11 +87,6 @@ export function AgendaPlanes({ cliente, filas, anio, hoy, vista, periodo, alEleg
       <p className="agenda-cuenta" aria-live="polite">
         <strong>{visitasAnio} {visitasAnio === 1 ? 'visita' : 'visitas'}</strong>{` ${ambito ? `${ambito} ` : ''}en ${anio}${cuentaPlanes ? ` · ${cuentaPlanes}` : ''}`}
       </p>
-      <p className="suave pequeno agenda-explica">
-        Previsión del trabajo recurrente (no es la agenda del técnico). Fecha: la programada o, si no hay, el vencimiento oficial;
-        las siguientes visitas del año solo se proyectan si la periodicidad es conocida. <strong>Importe:</strong> sin IVA y no facturado;
-        hoy no hay una tarifa fiable por servicio, por eso sale «Sin estimación» en vez de un precio inventado.
-      </p>
       {(agenda.atrasados.length > 0 || agenda.sinFecha.length > 0) && (
         <p className="aviso-linea" role="note">
           {agenda.atrasados.length > 0 && <>{agenda.atrasados.length} {agenda.atrasados.length === 1 ? 'plan vencido o con la fecha programada pasada' : 'planes vencidos o con la fecha programada pasada'} (no se pasan a un mes futuro: están en «Lista»). </>}
@@ -106,7 +101,7 @@ export function AgendaPlanes({ cliente, filas, anio, hoy, vista, periodo, alEleg
         </p>
       )}
       {(agenda.noOperativos > 0 || noOperativos) && (
-        <label className="pequeno">
+        <label className="filtro-casilla">
           <input type="checkbox" checked={noOperativos} onChange={(e) => setNoOperativos(e.target.checked)} />{' '}
           Incluir planes activos en BAJA, CANAL o TRASPASADO{!noOperativos ? ` (${agenda.noOperativos} fuera de la previsión)` : ''}
         </label>
@@ -165,7 +160,6 @@ export function AgendaPlanes({ cliente, filas, anio, hoy, vista, periodo, alEleg
       {borradores?.disponible === false && (
         <p className="suave pequeno">{borradores.error ? `No se han podido leer los borradores de fechas (${borradores.error}): por ahora no se ofrecen.` : TEXTO_SIN_BORRADOR}</p>
       )}
-      {acciones && vista === 'meses' && <Sugerencias cliente={cliente} agenda={agenda} hoy={hoy} acciones={acciones} />}
       {elegido && <Desglose cliente={cliente} nombre={elegido.nombre} titulo={`${elegido.titulo}${ambito ? ` · ${ambito.replace(/^de la /, '')}` : ''}`}
         visitas={elegido.visitas} hoy={hoy} acciones={acciones} alCerrar={() => alElegir(null)}
         arrastrar={arrastre && periodo != null ? {
@@ -173,6 +167,8 @@ export function AgendaPlanes({ cliente, filas, anio, hoy, vista, periodo, alEleg
           // Soltar fuera de un mes o pulsar Esc durante el arrastre: el navegador no suelta nada y aquí se olvida.
           terminar: () => { setArrastrando(null); setDestino(null) },
         } : undefined} />}
+      {/* Primero los planes del mes que se ha pulsado; las sugerencias, detrás (antes los empujaban fuera de la vista). */}
+      {acciones && vista === 'meses' && <Sugerencias cliente={cliente} agenda={agenda} hoy={hoy} acciones={acciones} />}
       {arrastre && soltado && acciones && (
         <DialogoArrastre cliente={cliente} visita={soltado.visita} anio={anio} mes={soltado.mes} hoy={hoy} acciones={acciones}
           alCerrar={() => setSoltado(null)} />
@@ -181,6 +177,14 @@ export function AgendaPlanes({ cliente, filas, anio, hoy, vista, periodo, alEleg
         <p className="suave pequeno agenda-pie">Nada se mueve solo: lo decide Administración, y queda anotado quién movió cada visita y cuándo. La regla del
           vencimiento no cambia.{alBorrador ? ' Los cambios se preparan en un borrador y ningún plan cambia hasta que Administración lo autoriza.' : ''}{arrastre ? ' En PC también puedes arrastrar con el ratón una visita del desglose a otro mes.' : ''}</p>
       )}
+      <details className="agenda-explica">
+        <summary>Cómo se calcula esta previsión</summary>
+        <p>
+          Previsión del trabajo recurrente (no es la agenda del técnico). Fecha: la programada o, si no hay, el vencimiento oficial;
+          las siguientes visitas del año solo se proyectan si la periodicidad es conocida. <strong>Importe:</strong> sin IVA y no facturado;
+          hoy no hay una tarifa fiable por servicio, por eso sale «Sin estimación» en vez de un precio inventado.
+        </p>
+      </details>
     </div>
   )
 }
@@ -201,7 +205,7 @@ function Desglose({ cliente, nombre, titulo, visitas, hoy, acciones, alCerrar, a
   const ref = useRef<HTMLElement>(null)
   useEffect(() => { if (typeof ref.current?.scrollIntoView === 'function') ref.current.scrollIntoView({ block: 'nearest' }) }, [nombre])
   return (
-    <section ref={ref} id="agenda-desglose" className="bloque agenda-desglose" aria-label={`Planes de ${nombre}`}>
+    <section ref={ref} id="agenda-desglose" className="fv-tarjeta agenda-desglose" aria-label={`Planes de ${nombre}`}>
       <div className="titulo-con-accion">
         <h2>{titulo} · {visitas.length} {visitas.length === 1 ? 'visita' : 'visitas'}</h2>
         <button type="button" className="secundario" onClick={alCerrar}>Cerrar</button>
@@ -216,7 +220,7 @@ function Desglose({ cliente, nombre, titulo, visitas, hoy, acciones, alCerrar, a
             equipos {ind.equipos}{ind.equiposParcial ? ' (previsión parcial: hay planes sin unidades)' : ''} · importe: {textoImporte(ind)}
           </p>
           <div className="agenda-marco-tabla">
-          <table className="lista agenda-desglose-tabla">
+          <table className={`lista agenda-desglose-tabla${acciones ? ' con-mover' : ''}`}>
             <thead><tr><th>Plan y cliente</th><th>Centro</th><th className="num">Equipos</th><th>Vence</th><th>Fecha prevista</th>{acciones && <th>Mover</th>}</tr></thead>
             <tbody>
               {visitas.map((v) => {
@@ -232,15 +236,15 @@ function Desglose({ cliente, nombre, titulo, visitas, hoy, acciones, alCerrar, a
                   } : {})}>
                   <td data-etiqueta="Plan y cliente"><span className="valor">
                     <Link className="mono agenda-plan" to={`/planes/${v.plan_id}`}>{v.plan_id}</Link>
-                    <span className="suave pequeno agenda-cliente">{v.cliente || 'Cliente sin nombre'}</span>
+                    <span className="agenda-cliente">{v.cliente || 'Cliente sin nombre'}</span>
                   </span></td>
                   <td data-etiqueta="Centro"><span className="valor">{v.centro || '—'}
-                    <span className="suave pequeno agenda-zona">{v.zona ? `Zona ${v.zona}` : 'Sin zona'}</span></span></td>
+                    <span className="ps-detalle agenda-zona">{v.poblacion ? `${v.poblacion} · ` : ''}{v.zona ? `Zona ${v.zona}${v.zonaNombre ? ` · ${v.zonaNombre}` : ''}` : 'Sin zona'}</span></span></td>
                   <td data-etiqueta="Equipos" className="num"><span className="valor">{v.equipos ?? '—'}</span></td>
                   <td data-etiqueta="Vence"><span className="valor">{tarde ? <span className="agenda-tarde">{fechaCorta(v.vencimiento)}</span> : fechaCorta(v.vencimiento)}</span></td>
                   <td data-etiqueta="Fecha prevista"><span className="valor">
                     {tarde ? <span className="agenda-tarde">{fechaCorta(v.fecha)} · {textoFueraDePlazo(v)}</span> : fechaCorta(v.fecha)}
-                    <span className="suave pequeno agenda-tipo">{TEXTO_TIPO[v.tipo]}</span>
+                    <span className="ps-detalle agenda-tipo">{TEXTO_TIPO[v.tipo]}</span>
                     {enBorrador && <Link className="pequeno agenda-en-borrador" to={rutaBorrador(enBorrador.borrador_id)}>En borrador: {fechaCorta(enBorrador.fecha_propuesta)}</Link>}
                   </span></td>
                   {acciones && (
@@ -481,8 +485,8 @@ function FilaSugerencia({ cliente, s, acciones, alIgnorar }: { cliente: Supabase
           </>} />
       ) : (
       <span className="botones">
-        {borradores ? <button type="button" className="agenda-mover" onClick={() => setAbierta(true)}>Al borrador…</button>
-          : <button type="button" className="agenda-mover" disabled={ocupado} onClick={() => void guardar(s.visitas, s.fecha)}>{ocupado ? 'Moviendo…' : 'Mover'}</button>}
+        {borradores ? <button type="button" className="secundario agenda-mover" onClick={() => setAbierta(true)}>Al borrador…</button>
+          : <button type="button" className="secundario agenda-mover" disabled={ocupado} onClick={() => void guardar(s.visitas, s.fecha)}>{ocupado ? 'Moviendo…' : 'Mover'}</button>}
         <button type="button" className="enlace" disabled={ocupado} onClick={alIgnorar}>Descartar</button>
       </span>
       )}

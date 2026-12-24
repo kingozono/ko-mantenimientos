@@ -29,6 +29,8 @@ export type Visita = {
   centro: string
   zona: string
   zonaNombre: string
+  /** Localidad del centro; '' si no la tiene. */
+  poblacion?: string
   fecha: string
   tipo: TipoFecha
   /** Unidades previstas del plan; null si el plan no las tiene. */
@@ -147,7 +149,7 @@ export function construirAgenda(filas: FilaAgenda[], anio: number, hoy: string, 
     if (f.dias != null && f.dias < 0) vencidosConCita.push(f)
     const tipo: TipoFecha = programadaPendiente ? 'PROGRAMADA' : 'ESTIMADA'
     const visita = (fecha: string, t: TipoFecha): Visita => ({
-      plan_id: f.plan_id, centro_id: f.centro_id, cliente: f.cliente, centro: f.centro, zona: f.zona, zonaNombre: f.zonaNombre,
+      plan_id: f.plan_id, centro_id: f.centro_id, cliente: f.cliente, centro: f.centro, zona: f.zona, zonaNombre: f.zonaNombre, poblacion: f.poblacion,
       fecha, tipo: t, equipos: f.cantidad_prevista ?? null, importe: importeConocido(f),
       vencimiento: f.vencimiento ?? null, programada: f.fecha_programada ?? null, movible: t !== 'PROYECCION',
       margen: f.margen_dias ?? null,

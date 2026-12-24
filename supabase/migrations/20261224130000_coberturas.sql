@@ -833,10 +833,11 @@ create view public.v_viajes_trabajo with (security_invoker = true) as
   select q.parada_id, q.trabajo_id, q.plan_id, q.accion, q.fecha, q.trabajo_estado, q.cobertura, q.cobertura_nombre,
          q.idas::integer, q.vueltas::integer, q.idas_incluidas, q.vueltas_incluidas,
          coalesce(q.ida and q.idas > q.idas_incluidas, false) as ida_de_mas, coalesce(q.vuelta and q.vueltas > q.vueltas_incluidas, false) as vuelta_de_mas,
+         coalesce((q.ida and q.idas > q.idas_incluidas) or (q.vuelta and q.vueltas > q.vueltas_incluidas), false) as de_mas,
          r.revision, r.nota
   from cuenta q left join public.trabajo_viajes_revisiones r on r.parada_id = q.parada_id;
 comment on view public.v_viajes_trabajo is
-  'Viajes hechos en cada trabajo con cobertura, frente a los que incluye. ida_de_mas / vuelta_de_mas: pasa de lo incluido y lo revisa la oficina. Nada se cobra solo.';
+  'Viajes hechos en cada trabajo con cobertura, frente a los que incluye. de_mas: pasa de lo incluido y lo revisa la oficina. Nada se cobra solo.';
 revoke all on public.v_viajes_trabajo from public, anon, authenticated;
 grant select on public.v_viajes_trabajo to authenticated;
 
@@ -855,7 +856,7 @@ begin
   if p_revision = 'NO_SE_COBRA' and v_nota is null then raise exception 'Explica por qué no se cobra'; end if;
   perform 1 from public.paradas where id = p_parada_id for update;
   select * into v from public.v_viajes_trabajo x where x.parada_id = p_parada_id;
-  if not found or not (v.ida_de_mas or v.vuelta_de_mas) then raise exception 'Ese viaje no pasa de los incluidos: no hay cargo que revisar'; end if;
+  if not found or not v.de_mas then raise exception 'Ese viaje no pasa de los incluidos: no hay cargo que revisar'; end if;
   if v.revision is not null then raise exception 'Ese viaje ya está revisado'; end if;
   if p_revision = 'EN_PEDIDO' and v_nota is null and v.trabajo_estado <> 'ABIERTO' then
     raise exception 'El trabajo ya está cerrado: indica la referencia del pedido de Líder en el que has pasado el cargo';

@@ -7,6 +7,7 @@ import { usePc } from '../lib/pantalla'
 import { useNavigate } from 'react-router-dom'
 import { useMovilAdmin, usePantallaEstrecha } from '../lib/movilAdmin'
 import { borrarCopiaEntrega } from '../lib/entrega'
+import { borrarCopiaPiezas } from '../lib/copiaPiezas'
 import { borrarCopiaRecogida } from '../lib/recogida'
 
 export const ETIQUETA_ROL: Record<Rol, string> = { administracion: 'Administrador', oficina: 'Oficina', tecnico: 'Técnico' }
@@ -86,6 +87,7 @@ export function CerrarSesion({ fila = false }: { fila?: boolean }) {
     else {                      // lo guardado para ir sin cobertura no se queda en el móvil
       borrarCopia()
       borrarCopiaEntrega()
+      borrarCopiaPiezas()
       borrarCopiaRecogida()
     }
   }

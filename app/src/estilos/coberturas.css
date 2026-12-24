@@ -1,0 +1,35 @@
+/* Coberturas (24/12/2026): Datos → Coberturas (dentro de .fv, con la tabla y el formulario de tipos-servicio.css), la ficha del modelo, la causa
+   de una pieza cambiada y los cargos por revisar. */
+.cob-lista .ts-tabla tbody th { width: 26%; }
+.cob-lista .ts-tabla td:nth-child(5) { white-space: nowrap; }
+.cob-renglon { display: block; }
+.cob-bloque { display: grid; gap: 0.75rem; padding: 1rem 1.125rem; background: var(--fv-panel); border: 1px solid var(--fv-linea); border-radius: var(--fv-radio-fila); min-width: 0; }
+.cob-bloque h3 { margin: 0; font-size: 1rem; }
+.cob-bloque p { margin: 0; }
+.cob-bloque .campo { display: flex; flex-direction: column; gap: 0.25rem; min-width: 0; }
+.cob-bloque .campo select { width: 100%; min-height: 44px; }
+.cob-bloque > .campo { max-width: 24rem; }
+.cob-fila { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) auto; gap: 0.75rem; align-items: end; }
+.cob-anadir { justify-self: start; }
+
+/* Ficha del modelo */
+.cob-familia { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 0.5rem 0.75rem; }
+.cob-familia .campo { display: flex; flex-direction: column; gap: 0.25rem; flex: 0 1 22rem; min-width: 0; }
+.cob-familia .campo select { width: 100%; min-height: 44px; }
+.cob-familia p { flex: 1 1 100%; margin: 0; }
+.cob-pieza { display: flex; flex-wrap: wrap; gap: 0.5rem 1rem; flex: 2 1 20rem; min-width: 0; }
+.cob-celda { display: flex; flex-direction: column; gap: 0.125rem; flex: 1 1 10rem; min-width: 0; }
+.cob-nombre { font-size: 0.8125rem; font-weight: 500; color: var(--color-suave); }
+.cob-celda select { width: 100%; min-height: 44px; }
+
+/* Pieza cambiada y cargos */
+.pieza-motivo, .cargo-detalle { display: block; }
+.panel-piezas .cantidad-pieza select { min-height: 2.75rem; max-width: 100%; padding: 0 0.5rem; border: 1px solid var(--color-borde-fuerte); border-radius: var(--radio); background: var(--color-superficie); color: var(--color-tinta); font: inherit; }
+.panel-piezas .cantidad-pieza input { min-height: 2.75rem; }
+
+@media (max-width: 700px) {
+  .cob-fila { grid-template-columns: minmax(0, 1fr); padding-bottom: 0.75rem; border-bottom: 1px solid var(--fv-linea); }
+  .cob-bloque > .campo { max-width: none; }
+  .cob-anadir, .cob-familia button { justify-self: stretch; flex: 1 1 100%; min-height: 44px; }
+  .cob-lista .ts-tabla td[data-titulo]::before { flex: none; }
+}

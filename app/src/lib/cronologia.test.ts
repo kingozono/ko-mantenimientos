@@ -11,7 +11,7 @@ const DE_UN_TRABAJO = `trabajo_abrir trabajo_asignar trabajo_recoger trabajo_rec
  trabajo_equipo_diagnosticar justificante_registrar foto_registrar pedido_lineas_guardar pedido_borrador_guardar pedidos_generar pedidos_preparar
  rectificar movil_en_conflicto conflicto_resolver parada_cancelar parada_resuelta parada_quitar_de_ruta parada_posponer salida_cerrar albaran_vincular
  aviso_registrar plan_crear_desde_trabajo transporte_prever transporte_enviar transporte_estado transporte_llegada servicio_historico_guardar
- equipo_baja trabajo_trasladar recepcion_directa MIGRACION_SERVICIO MIGRACION_SERVICIO_ANULADO MIGRACION_SERVICIO_REACTIVADO`.split(/\s+/)
+ equipo_baja trabajo_trasladar recepcion_directa viaje_revisar MIGRACION_SERVICIO MIGRACION_SERVICIO_ANULADO MIGRACION_SERVICIO_REACTIVADO`.split(/\s+/)
 
 describe('textos de la cronología', () => {
   it.each(DE_UN_TRABAJO)('%s tiene texto propio en español', (tipo) => {

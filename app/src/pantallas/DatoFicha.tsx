@@ -169,7 +169,7 @@ function Ficha({ cliente, perfil, tabla, registro }: { cliente: SupabaseClient; 
       )}
       {/* #545: escandallo del modelo. Oficina y administración lo cambian (la ruta ya es solo de oficina). */}
       {tabla === 'modelos_equipos' && (
-        <PiezasModelo cliente={cliente} usuarioId={perfil.id} modeloId={Number(registro)}
+        <PiezasModelo cliente={cliente} usuarioId={perfil.id} modeloId={Number(registro)} admin={admin}
           puedeCambiar={perfil.rol === 'administracion' || perfil.rol === 'oficina'} />
       )}
       {tabla === 'planes' && <TrabajosDelPlan cliente={cliente} planId={registro} />}

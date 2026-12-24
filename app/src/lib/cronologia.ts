@@ -81,6 +81,8 @@ const TEXTO: Record<string, string> = {
   cobertura_guardar: 'Cobertura guardada',
   viaje_revisar: 'Viaje de más revisado',
   modelo_piezas_guardar: 'Piezas del modelo guardadas',
+  modelo_check_guardar: 'Check del técnico guardado',
+  modelo_check_copiar: 'Check del técnico copiado de otro modelo',
   ajuste_tecnico_predeterminado: 'Técnico predeterminado cambiado',
   fichaje_ajustes_guardar: 'Ajustes de jornada guardados',
   fichaje_persona_guardar: 'Datos de jornada guardados',

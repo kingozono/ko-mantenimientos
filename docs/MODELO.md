@@ -70,3 +70,13 @@ Las pruebas de este encargo comprueban la estructura (tablas, RLS, restricciones
 - Un modelo sin revisar no calcula cobertura. Si cambia lo que se cubre en él (la regla, una familia, una pieza o una excepción), deja de estar revisado.
 - `trabajo_piezas.causa`: `DESGASTE`, `CAIDA`, `TRANSPORTE` o `MAL_USO`. Lo roto en el transporte queda siempre por revisar, con quién lo llevaba.
 - `v_viajes_trabajo` cuenta los viajes hechos frente a `trabajos.viajes_incluidos`, congelados al abrir. Una recogida es una ida; una entrega, una vuelta; un mantenimiento en el centro, las dos. Una visita fallida no cuenta. Nada se cobra solo.
+
+## Check del técnico (24/12/2026)
+
+- `modelo_checks` son las versiones del check de cada modelo (vigente, la que no tiene baja) y `modelo_check_lineas`, sus líneas. Una versión no se cambia: guardar otra lista crea la siguiente. `clase` sale del artículo: `TAREA` si es un servicio, `PIEZA` si no. `obligatorio` es que hay que contestar.
+- Solo administración lo cambia (`fn_modelo_check_guardar`, `fn_modelo_check_copiar`), y solo con artículos de `modelo_piezas`.
+- `trabajo_checks` es un registro por equipo terminado: el check hecho (`check_id`, su versión) o `sin_check`, por qué no lo hay. `trabajo_check_respuestas`, lo contestado. Los escribe solo `fn_trabajo_equipo_terminar`, en la misma transacción que el equipo terminado.
+- Las piezas cambiadas van a `trabajo_piezas` con `fn_trabajo_pieza_marcar`: el cargo sale de la regla de coberturas y de ningún otro sitio. Si la oficina ya revisó un cargo, no se cambia y la respuesta lleva `aviso`.
+- Vale la versión que vio el técnico, aunque al llegar ya no sea la vigente (`version_anterior`). Rectificar el equipo da de baja su check y lo conserva.
+- Tipos de trabajo con check: `fn_trabajo_lleva_check` (MANTENIMIENTO y MTP). En los demás no se anota nada.
+- `v_trabajo_checks` es lo que ve la oficina, con los terminados sin check. Sin precios.

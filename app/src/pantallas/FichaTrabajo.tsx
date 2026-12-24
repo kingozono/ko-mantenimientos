@@ -26,6 +26,7 @@ import { porDarEntrada, TEXTO_DONDE_SE_HACE } from '../lib/trabajoEquipos'
 import { PasoTrabajo } from '../componentes/PasoTrabajo'
 import { CerrarTrabajo } from '../componentes/CerrarTrabajo'
 import { DiagnosticosTrabajo } from '../componentes/DiagnosticosTrabajo'
+import { ChecksHechos, hayChecks, useChecksHechos } from '../componentes/ChecksHechos'
 import { seDiagnostica } from '../lib/diagnostico'
 import { AnularTrabajo } from '../componentes/AnularTrabajo'
 import { VisitasPorAvisar } from '../componentes/avisar/VisitasPorAvisar'
@@ -74,6 +75,7 @@ export function FichaTrabajo({ cliente }: { cliente: SupabaseClient }) {
   const leida = carga.tipo === 'ok' ? carga.ficha : null
   const recogidas = useRecogidas(cliente, sesion.tipo === 'dentro' && esOficina(sesion.perfil.rol) && leida
     && faltaRecoger({ ...leida.trabajo, equipos: leida.equipos, se_puede_cerrar: leida.progreso?.se_puede_cerrar }) ? [leida.trabajo] : [], vez)
+  const checks = useChecksHechos(cliente, id === null ? null : { trabajoId: id }, vez)
   // El botón «Terminar …» de la lista lleva a /trabajos/:id#terminar: al cargar, se baja hasta el formulario.
   const { hash } = useLocation()
   const cargada = carga.tipo === 'ok'
@@ -158,6 +160,8 @@ export function FichaTrabajo({ cliente }: { cliente: SupabaseClient }) {
             {/* Encargo 3 (móvil V1.2): el diagnóstico de cada equipo, para preparar el presupuesto en la oficina. Solo lectura. */}
             {seDiagnostica(t.tipo) && <DiagnosticosTrabajo cliente={cliente} trabajoId={t.id} />}
           </EquiposFicha>
+          {/* 24/12: qué se contestó al terminar cada equipo, y los terminados sin check. */}
+          {hayChecks(checks) && <TarjetaFicha titulo="Check de los equipos"><ChecksHechos estado={checks} por="trabajo" /></TarjetaFicha>}
           {abierto && <VisitasPorAvisar cliente={cliente} de={{ trabajoId: t.id, planId: t.plan_id }} titulo="Visitas previstas" />}
           {abierto && seTerminaAqui(t.tipo) && sesion.tipo === 'dentro' && (
             <TerminarTrabajo cliente={cliente} usuarioId={sesion.perfil.id} trabajoId={t.id} tipo={t.tipo} centroId={t.centro_id}

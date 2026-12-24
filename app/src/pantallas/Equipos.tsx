@@ -22,6 +22,7 @@ import { EquiposMovil } from './EquiposMovil'
 import { nombreTipo, useCatalogoTipos, type CatalogoNombres } from '../lib/tiposTrabajo'
 import { codigoTrabajo } from '../lib/trabajoCodigo'
 import { TEXTO_SIN_PLAN, claseEstado, fechaCorta } from '../lib/vencimientos'
+import { useTerminarConCheck } from '../componentes/TerminarConCheck'
 import { buscarEquiposDeBaja, leerMarcasBaja, leerMotivosBaja, type EquipoDeBaja, type MotivoBaja } from '../lib/bajaEquipos'
 import { leerMovimientos, textosMovimiento, type MovimientoEquipo, type Movimientos } from '../lib/movimientosEquipos'
 import {
@@ -115,9 +116,13 @@ const nombreEquipo = (f: FilaEquipo) => (f.equipo_id != null
 const SE_TERMINA: Situacion[] = ['RECOGIDO', 'EN_TALLER', 'PARCIAL']
 export const sePuedeTerminar = (f: FilaEquipo) => f.trabajo_visible && f.trabajo_id != null && (f.fila_id != null || f.equipo_id != null) && SE_TERMINA.includes(f.situacion)
 
+const SIN_FILAS: number[] = []
+
 /** «Terminado»: termina toda la fila con la fecha elegida (hoy por defecto) por la cola de anotaciones. */
-function AccionTerminar({ cliente, fila: f }: { cliente: SupabaseClient; fila: FilaEquipo }) {
+function AccionTerminar({ cliente, usuarioId, fila: f }: { cliente: SupabaseClient; usuarioId: string; fila: FilaEquipo }) {
   const { anotar } = useCola()
+  // 24/12: su check se lee al confirmar (aquí hay muchos equipos y se termina alguno suelto).
+  const conCheck = useTerminarConCheck(cliente, usuarioId, SIN_FILAS)
   const [abierto, setAbierto] = useState(false)
   const [fecha, setFecha] = useState(hoyEnEspana())
   const [ocupado, setOcupado] = useState(false)
@@ -137,13 +142,15 @@ function AccionTerminar({ cliente, fila: f }: { cliente: SupabaseClient; fila: F
         if (r.error || filas.length !== 1) throw new Error('No se encuentra la fila de este equipo en su trabajo. Vuelve a intentarlo o termínalo en Taller.')
         filaId = filas[0].id
       }
-      await anotar('trabajo_equipo_terminar', { trabajo_equipo_id: filaId, fecha },
-        `Terminado · ${nombreEquipo(f)} · ${f.plan_id ?? TEXTO_SIN_PLAN} · trabajo ${f.trabajo_id}`)
-      setHecho(true)
+      const id = filaId
+      const hechos = await conCheck.terminar([{ id, nombre: nombreEquipo(f), enviar: (check) => anotar('trabajo_equipo_terminar', { trabajo_equipo_id: id, fecha, ...(check && { check }) },
+        `Terminado · ${nombreEquipo(f)} · ${f.plan_id ?? TEXTO_SIN_PLAN} · trabajo ${f.trabajo_id}`) }])
+      if (hechos > 0) setHecho(true)
     } catch (e) { setError((e as Error).message) } finally { setOcupado(false) }
   }
   return (
     <span className="acciones-fila">
+      {conCheck.dialogo}
       <label>Terminado el <input type="date" value={fecha} max={hoyEnEspana()} onChange={(e) => setFecha(e.target.value)} /></label>
       {' '}<button type="button" disabled={ocupado} onClick={() => { void confirmar() }}>Confirmar</button>
       {' '}<button type="button" className="secundario" disabled={ocupado} onClick={() => setAbierto(false)}>Cancelar</button>
@@ -511,7 +518,7 @@ function EquiposClasico({ cliente, perfil }: { cliente: SupabaseClient; perfil: 
                             {' '}{f.cliente}{f.centro ? <span className="suave"> · {f.centro}</span> : null}
                           </span>
                         </td>
-                        {puedeAnotar && <td data-etiqueta="Acción">{sePuedeTerminar(f) ? <AccionTerminar cliente={cliente} fila={f} /> : null}</td>}
+                        {puedeAnotar && <td data-etiqueta="Acción">{sePuedeTerminar(f) ? <AccionTerminar cliente={cliente} usuarioId={perfil.id} fila={f} /> : null}</td>}
                       </tr>
                     )
                   })}

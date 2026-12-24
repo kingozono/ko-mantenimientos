@@ -15,10 +15,12 @@ type Datos = { piezas: Pieza[]; articulos: Articulo[]; conCobertura: boolean; de
   /** Lo que calcula la base, por artículo. null: aún no lo calcula y valen las casillas de siempre. */
   calculo: CalculoPieza[] | null; coberturas: CoberturaElegible[] }
 
-export function PiezasModelo({ cliente, usuarioId, modeloId, puedeCambiar, admin = false }: {
+export function PiezasModelo({ cliente, usuarioId, modeloId, puedeCambiar, admin = false, alGuardar }: {
   cliente: SupabaseClient; usuarioId: string; modeloId: number; puedeCambiar: boolean
   /** Solo administración pone excepciones y la familia del modelo. */
   admin?: boolean
+  /** El check del técnico sale de estas piezas: se vuelve a leer. */
+  alGuardar?: () => void
 }) {
   const [datos, setDatos] = useState<Datos | null | { error: string } | undefined>(undefined)
   const [piezas, setPiezas] = useState<Pieza[]>([])
@@ -94,6 +96,7 @@ export function PiezasModelo({ cliente, usuarioId, modeloId, puedeCambiar, admin
       const definida = await leerCoberturaDefinida(cliente, modeloId).catch(() => antes)
       setDatos({ ...(datos as Datos), piezas, definida })
       if ((datos as Datos).calculo) setVez((v) => v + 1)
+      alGuardar?.()
       setAviso(antes && !definida ? 'Guardado. Al cambiar lo que cubre cada cobertura, hay que volver a revisarlas: hasta entonces lo que anote el técnico queda pendiente.' : 'Guardado.')
       return
     }

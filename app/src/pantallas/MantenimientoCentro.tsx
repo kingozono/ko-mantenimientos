@@ -14,6 +14,7 @@ import { cargarEntrega, guardarCopiaEntrega, leerCopiaEntrega, nombreFilaEntrega
 import { textoMotivo } from '../lib/posponer'
 import { FormPosponer } from '../componentes/FormPosponer'
 import { PiezasCambiadas } from '../componentes/PiezasCambiadas'
+import { useTerminarConCheck } from '../componentes/TerminarConCheck'
 import { AYUDA_FOTO_EQUIPO, FotosRegistro, TEXTO_FOTO_EQUIPO } from '../componentes/FotosRegistro'
 import { CabeceraTrabajo } from '../componentes/CabeceraTrabajo'
 import { Insignia } from '../componentes/ui/Piezas'
@@ -52,6 +53,8 @@ function Pantalla({ cliente, trabajoId, usuarioId }: { cliente: SupabaseClient; 
   const [noRealizado, setNoRealizado] = useState(false)
   useEffect(() => { setNoRealizado(false) }, [paradaId])   // F1e: el formulario abierto para una parada no pasa a la siguiente
   const [completoManual, setCompletoManual] = useState<'si' | 'no' | ''>('')
+  // 24/12: el check de cada equipo por terminar. Se lee al abrir y se guarda en el móvil para contestarlo sin conexión.
+  const conCheck = useTerminarConCheck(cliente, usuarioId, estado.tipo === 'ok' ? estado.trabajo.filas.filter((f) => !HECHAS.includes(f.situacion)).map((f) => f.id) : [])
   const anotacionesRef = useRef(anotaciones)
   anotacionesRef.current = anotaciones
   const [reflejadas, setReflejadas] = useState<ReadonlySet<string>>(new Set())
@@ -157,15 +160,20 @@ function Pantalla({ cliente, trabajoId, usuarioId }: { cliente: SupabaseClient; 
     setOcupado(true); setError(null); setAviso(null)
     try { await f(); setAviso(ok) } catch (e) { setError((e as Error).message) } finally { setOcupado(false) }
   }
-  const terminar = (filas: typeof pendientes) => hacer(async () => {
-    for (const f of filas) {
-      await anotar('trabajo_equipo_terminar', { trabajo_id: trabajoId, trabajo_equipo_id: f.id, fecha: hoyEnEspana() },
-        `Hecho · ${nombreFilaEntrega(f)} · ${etiqueta}`)
-    }
-  }, filas.length === 1 ? 'Anotado como hecho.' : `Anotados ${filas.length} como hechos.`)
+  // El check va dentro de la misma anotación. Con varios, uno detrás de otro; si se cancela a medias, lo anotado queda.
+  async function terminar(filas: typeof pendientes) {
+    setOcupado(true); setError(null); setAviso(null)
+    try {
+      const n = await conCheck.terminar(filas.map((f) => ({ id: f.id, nombre: nombreFilaEntrega(f),
+        enviar: (check) => anotar('trabajo_equipo_terminar', { trabajo_id: trabajoId, trabajo_equipo_id: f.id, fecha: hoyEnEspana(), ...(check && { check }) },
+          `Hecho · ${nombreFilaEntrega(f)} · ${etiqueta}`) })))
+      if (n > 0) setAviso(n === 1 ? 'Anotado como hecho.' : `Anotados ${n} como hechos.`)
+    } catch (e) { setError((e as Error).message) } finally { setOcupado(false) }
+  }
 
   return (
     <section className="centro mant-centro">
+      {conCheck.dialogo}
       <CabeceraTrabajo etiqueta="Mantenimiento en el centro" trabajoId={trabajoId} tipo={trabajo.tipo} supabase={cliente}
         cliente={trabajo.cliente} centro={trabajo.centro} planId={trabajo.plan_id} />
       {copia && <p className="aviso-linea" role="status">Sin conexión: según la lectura de las {new Date(copia).toLocaleTimeString('es-ES', { hour: '2-digit', minute: '2-digit' })}. Lo que anotes se envía solo.</p>}

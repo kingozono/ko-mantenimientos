@@ -17,6 +17,7 @@
 import { useEffect, useId, useRef, useState, type ReactNode } from 'react'
 import { Link, useParams } from 'react-router-dom'
 import type { SupabaseClient } from '@supabase/supabase-js'
+import { ChecksHechos, hayChecks, useChecksHechos } from '../componentes/ChecksHechos'
 import { BotonPeligro } from '../componentes/ui/BotonPeligro'
 import { Insignia } from '../componentes/ui/Piezas'
 import { FotosEquipo } from '../componentes/FotosEquipo'
@@ -203,6 +204,7 @@ export function FichaEquipo({ cliente, perfil }: { cliente: SupabaseClient; perf
   const silencioso = useRef(false)
   const releer = () => { silencioso.current = true; setRefresco((n) => n + 1) }
   const { estado: baja, error: errorBaja } = useBajaEquipo(cliente, id, intento)
+  const checks = useChecksHechos(cliente, Number.isInteger(id) && id > 0 ? { equipoId: id } : null, intento)
   const [formBaja, setFormBaja] = useState(false)
   const [avisoBaja, setAvisoBaja] = useState<string | null>(null)
   const trasBaja = (texto: string) => { setFormBaja(false); setAvisoBaja(texto); setIntento((n) => n + 1) }
@@ -389,6 +391,12 @@ export function FichaEquipo({ cliente, perfil }: { cliente: SupabaseClient; perf
         </section>
 
         <div className="ficha-equipo-lateral">
+          {hayChecks(checks) && (
+            <section className="ficha-equipo-bloque" aria-label="Check del técnico">
+              <h2>Check del técnico</h2>
+              <ChecksHechos estado={checks} por="equipo" />
+            </section>
+          )}
           {(oficina || historialPlanes.length > 0) && (
             <section className="ficha-equipo-bloque ficha-equipo-planes" aria-label="Historial de planes">
               <h2>Historial de planes</h2>

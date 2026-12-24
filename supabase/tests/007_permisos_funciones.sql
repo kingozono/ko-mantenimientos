@@ -63,6 +63,9 @@ insert into internas values ('fn_paradas_resolver'), ('fn_parada_resuelta_fija')
 insert into internas values ('fn_planes_borrador_quien'), ('fn_planes_borrador_abierto');
 -- Tipos de servicio (24/12): disparador que pone «Dónde se hace» según el tipo, y el nombre normalizado.
 insert into internas values ('fn_plan_tipo_servicio'), ('fn_tipo_servicio_normalizar');
+-- Coberturas con parámetros (24/12): la regla y sus ayudas, y los disparadores que la mantienen al día.
+insert into internas values ('fn_coberturas_calculo'), ('fn_modelo_cobertura_huella'), ('fn_modelo_cobertura_vigente'), ('fn_modelo_cobertura_sellar'),
+  ('fn_coberturas_refrescar'), ('fn_coberturas_al_cambiar_familia'), ('fn_cobertura_json'), ('fn_plan_cobertura_activa'), ('fn_trabajo_fijar_viajes');
 
 select is(
   (select count(*)::int

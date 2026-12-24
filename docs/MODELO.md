@@ -51,4 +51,5 @@ Las pruebas de este encargo comprueban la estructura (tablas, RLS, restricciones
 - `familias_articulos` es un árbol (`familia_padre_id`, sin ciclos) y `grupos_articulos` es el Grupo/Modelo de Líder, sin árbol y con familia opcional. Los grupos no son los modelos de equipos (`modelos_equipos`) ni se enlazan con ellos.
 - Un artículo tiene como mucho una familia (`articulos.familia_id`) y como mucho un grupo (`articulos.grupo_id`), independientes entre sí.
 - `articulos.familia_codigo` y `familia_nombre` son una copia de lectura que pone un disparador a partir de `familia_id`: no se escriben.
+- De un artículo de Líder, en la app solo se cambian la familia y el grupo (`fn_articulo_guardar`). La importación rellena los que falten y no cambia los que ya hay, salvo con `p_cambiar_apartados`, que es lo que usa la recuperación de un respaldo.
 - Se crean, cambian y desactivan solo con `fn_familia_articulos_guardar` y `fn_grupo_articulos_guardar`. La importación nunca crea ninguna: si falta, se niega y dice cuál.

@@ -31,9 +31,9 @@
 /* Las que trae un fichero */
 .fam-fichero { display: grid; gap: 0.75rem; padding: 1.125rem 1.25rem; background: var(--fv-panel); border: 1px solid var(--fv-azul); border-radius: var(--fv-radio); }
 .fam-fichero h3 { margin: 0; font-size: 1rem; }
-.fam-fichero ul { list-style: none; margin: 0; padding: 0; max-height: 32rem; overflow-y: auto; background: var(--color-superficie); border: 1px solid var(--fv-linea); border-radius: var(--fv-radio-fila); }
-.fam-fichero li { display: grid; gap: 0.5rem; padding: 0.875rem 1rem; }
-.fam-fichero li + li { border-top: 1px solid var(--fv-linea); }
+.fam-fichero > ul { list-style: none; margin: 0; padding: 0; max-height: 32rem; overflow-y: auto; background: var(--color-superficie); border: 1px solid var(--fv-linea); border-radius: var(--fv-radio-fila); }
+.fam-fichero > ul > li { display: grid; gap: 0.5rem; padding: 0.875rem 1rem; }
+.fam-fichero > ul > li + li { border-top: 1px solid var(--fv-linea); }
 .fam-fichero-cab { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0.125rem 0.75rem; }
 .fam-fichero-cab strong { color: var(--fv-tinta); }
 .fam-parecida { color: var(--fv-ambar); }

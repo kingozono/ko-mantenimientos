@@ -148,6 +148,32 @@ describe('Artículo → Familia y Grupo/modelo', () => {
   })
 })
 
+describe('Artículo de Líder → familia y grupo', () => {
+  const abrir = async (f: ReturnType<typeof base>) => {
+    enArticulos(f)
+    await userEvent.click(await screen.findByRole('button', { name: 'Artículo ficticio 9001-A' }))
+    await userEvent.click(screen.getByRole('button', { name: 'Cambiar familia o grupo' }))
+  }
+  it('se cambian en la app, sin nada más que editar, y se manda solo lo que cambia', async () => {
+    const f = base({ articulos: [ART(1, '9001-A', LAMPARA)] })
+    await abrir(f)
+    expect(screen.queryByLabelText(/Precio de venta/)).not.toBeInTheDocument()
+    expect(screen.queryByLabelText(/Descripción/)).not.toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Guardar' })).toBeDisabled()
+    await userEvent.type(screen.getByRole('combobox', { name: 'Grupo/modelo' }), 'grupo b')
+    await userEvent.click(screen.getByRole('option'))
+    await userEvent.click(screen.getByRole('button', { name: 'Guardar' }))
+    expect(await screen.findByText('Guardados la familia y el grupo del artículo 9001-A.')).toBeInTheDocument()
+    expect(llamadas(f)).toEqual([['fn_articulo_guardar', expect.objectContaining({ p_articulo: { codigo: '9001-A', descripcion: 'Artículo ficticio 9001-A', grupo_id: 2 } })]])
+  })
+  it('sin la migración aplicada no se ofrece', async () => {
+    const { grupo_id: _g, grupo: _n, familia_id: _f, ...viejo } = ART(1, '9001-A')
+    enArticulos(base({ articulos: [viejo], sinMigracion: true }))
+    await userEvent.click(await screen.findByRole('button', { name: 'Artículo ficticio 9001-A' }))
+    expect(screen.queryByRole('button', { name: 'Cambiar familia o grupo' })).not.toBeInTheDocument()
+  })
+})
+
 describe('Importar con familias y grupos', () => {
   const pegar = async (f: ReturnType<typeof base>, texto: string) => {
     enArticulos(f)
@@ -189,6 +215,42 @@ describe('Importar con familias y grupos', () => {
     expect(ll.map((c) => c[0])).toEqual(['fn_familia_articulos_guardar', 'fn_grupo_articulos_guardar', 'fn_articulos_importar'])
     expect(ll[1][1].p_grupo).toEqual({ nombre: 'Grupo nuevo', codigo: '88', familia_id: 1 })
     expect(ll[2][1].p_filas).toEqual([{ codigo: '9001-A', descripcion: 'A', familia_nombre: 'Nueva ficticia', grupo_codigo: '88', grupo_nombre: 'Grupo nuevo' }, { codigo: '9001-B', descripcion: 'B', grupo_codigo: '7', grupo_nombre: 'Grupo A' }])
+  })
+
+  it('no pisa lo puesto en la app: enseña la diferencia y solo lo cambia si se marca, y entonces sí pide confirmar lo que falte', async () => {
+    const f = base({ articulos: [ART(1, '9001-A', { ...LAMPARA, ...GRUPO_A }), ART(2, '9001-B')] })
+    await pegar(f, 'Código\tDescripción\tCódigo de la familia\tNombre del grupo/modelo\n9001-A\tArtículo ficticio 9001-A\t01\tInventado\n9001-B\tArtículo ficticio 9001-B\t01\t')
+    const s = await screen.findByRole('region', { name: 'Artículos que ya tienen familia o grupo' })
+    expect(within(s).getByText('Se quedan como están: el fichero solo los pone en los que no tienen.')).toBeInTheDocument()
+    expect(within(s).getAllByRole('listitem').map((l) => l.textContent).slice(1)).toEqual(['Familia: hoy Lámparas, en el fichero Repuestos', 'Grupo/modelo: hoy Grupo A, en el fichero Inventado (nuevo)'])
+    // Solo cambia el que no tenía, y no pide crear un grupo que no se va a poner.
+    expect(screen.getByRole('button', { name: 'Importar: 1 cambio' })).toBeEnabled()
+    const casilla = within(s).getByRole('checkbox', { name: 'Cambiar también la familia y el grupo de los artículos que ya los tienen' })
+    expect(casilla).not.toBeChecked()
+    await userEvent.click(casilla)
+    expect(screen.getByRole('button', { name: 'Importar: 2 cambios' })).toBeDisabled()
+    await userEvent.click(screen.getByRole('checkbox', { name: /Sí, crear 1 grupo\/modelo/ }))
+    await userEvent.click(screen.getByRole('button', { name: 'Importar: 2 cambios' }))
+    await waitFor(() => expect(llamadas(f).at(-1)).toEqual(['fn_articulos_importar', expect.objectContaining({ p_cambiar_apartados: true })]))
+  })
+
+  it('sin marcarla, no se manda la opción', async () => {
+    const f = base({ articulos: [ART(1, '9001-A', LAMPARA)] })
+    await pegar(f, `${CAB}9001-A\tOtra descripción\t01\tRepuestos`)
+    await userEvent.click(await screen.findByRole('button', { name: 'Importar: 1 cambio' }))
+    await waitFor(() => expect(llamadas(f)).toHaveLength(1))
+    expect(llamadas(f)[0][1]).not.toHaveProperty('p_cambiar_apartados')
+  })
+
+  it('un respaldo lo repone todo, también la familia y el grupo, sin tener que marcar nada', async () => {
+    const f = base({ articulos: [ART(1, '9001-A', { ...LAMPARA, ...GRUPO_A }), ART(2, '9001-B', { ...LAMPARA, origen: 'MANUAL' })] })
+    await pegar(f, 'Código\tDescripción\tCódigo de la familia\tNombre del grupo/modelo\tOrigen\n9001-A\tArtículo ficticio 9001-A\t01\tGrupo B\tLIDER\n9001-B\tArtículo ficticio 9001-B\t01\tGrupo B\tMANUAL')
+    expect(await screen.findByText(/También repone la familia y el grupo que tenía cada uno/)).toBeInTheDocument()
+    expect(screen.queryByRole('checkbox', { name: /Cambiar también/ })).not.toBeInTheDocument()
+    await userEvent.click(screen.getByRole('button', { name: 'Importar: 2 cambios' }))
+    await waitFor(() => expect(llamadas(f)).toHaveLength(2))
+    expect(llamadas(f)[0]).toEqual(['fn_articulos_importar', expect.objectContaining({ p_cambiar_apartados: true, p_filas: [expect.objectContaining({ codigo: '9001-A', familia_codigo: '01', grupo_nombre: 'Grupo B' })] })])
+    expect(llamadas(f)[1]).toEqual(['fn_articulo_guardar', expect.objectContaining({ p_articulo: expect.objectContaining({ codigo: '9001-B', familia_codigo: '01', grupo_nombre: 'Grupo B' }) })])
   })
 
   it('sin la migración aplicada, no manda el grupo (la base lo rechazaría)', async () => {
@@ -248,14 +310,18 @@ describe('Lista de artículos: filtrar y agrupar', () => {
   const TRES = [ART(1, '9001-A', { ...LAMPARA, ...GRUPO_A }), ART(2, '9001-B', GRUPO_A), ART(3, '9001-C', { ...LAMPARA, es_servicio: true })]
   const bloques = () => screen.getAllByRole('heading', { level: 2 }).map((h) => h.textContent)
 
-  it('filtra por la familia de cada uno, aunque dos se llamen igual', async () => {
+  it('filtra por una familia con las que cuelgan de ella, con la cuenta acorde y el árbol sangrado, aunque dos se llamen igual', async () => {
     const familias = [...FAM(), { id: 9, codigo: '05', nombre: 'Lámparas', familia_padre_id: null, activo: true, articulos: 1 }]
-    enArticulos(base({ familias, articulos: [ART(1, '9001-A', LAMPARA), ART(2, '9001-B', { ...LAMPARA, familia_id: 9, familia_codigo: '05' })] }))
+    enArticulos(base({ familias, articulos: [ART(1, '9001-A', LAMPARA), ART(2, '9001-B', { ...LAMPARA, familia_id: 9, familia_codigo: '05' }), ART(3, '9001-C', { familia_id: 1, familia_codigo: '01', familia_nombre: 'Repuestos' })] }))
     const filtro = await screen.findByLabelText('Familia')
-    expect(within(filtro).getAllByRole('option').map((o) => o.textContent)).toEqual(['Todas', 'Lámparas (1)', 'Repuestos › Lámparas (1)'])
-    await userEvent.selectOptions(filtro, 'Repuestos › Lámparas (1)')
+    expect(within(filtro).getAllByRole('option').map((o) => o.textContent)).toEqual(['Todas', 'Repuestos (2)', '\u2003Lámparas (1)', 'Lámparas (1)'])
+    await userEvent.selectOptions(filtro, 'f1')
     await waitFor(() => expect(screen.queryByText('Artículo ficticio 9001-B')).not.toBeInTheDocument())
     expect(screen.getByText('Artículo ficticio 9001-A')).toBeInTheDocument()
+    expect(screen.getByText('Artículo ficticio 9001-C')).toBeInTheDocument()
+    // Agrupada, cada familia sigue por separado, solo con los suyos.
+    await userEvent.selectOptions(screen.getByLabelText('Agrupar por'), 'Familia')
+    expect(bloques()).toEqual(['▸RepuestosCódigo 011 artículo', '▸LámparasCódigo 01-02 · Cuelga de Repuestos1 artículo'])
   })
 
   it('agrupa por familia, plegado; se abre uno a uno o todo, y se combina con las casillas y el filtro de grupo en la dirección', async () => {
@@ -309,6 +375,13 @@ describe('Datos → Familias y Grupos/modelos de artículos', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Grupo A' }))
     expect(within(await screen.findByRole('list', { name: 'Artículos de Grupo A' })).getAllByRole('listitem')).toHaveLength(50)
     expect(screen.getByRole('link', { name: 'Ver los 60 en Artículos' })).toHaveAttribute('href', '/datos/articulos?grupo=g1&estado=todos')
+  })
+
+  it('una familia de la que cuelgan otras enlaza a Artículos con los de todas, aunque ella no tenga ninguno', async () => {
+    enDatos(base({ articulos: [ART(1, '9001-A', LAMPARA)] }))
+    await userEvent.click(await screen.findByRole('button', { name: 'Repuestos' }))
+    expect(await screen.findByText('No tiene ningún artículo directamente.')).toBeInTheDocument()
+    expect(screen.getByRole('link', { name: 'Ver en Artículos, con los de las que cuelgan de ella' })).toHaveAttribute('href', '/datos/articulos?familia=f1&estado=todos')
   })
 
   it('al cambiarla manda solo lo que cambia, y no deja colgarla de sí misma ni de las suyas', async () => {

@@ -74,6 +74,8 @@ export type Cambio = {
   /** MANUAL: se guarda uno a uno como pendiente de Líder, no por la importación. */
   manual: boolean
   fila: ArticuloEntrada
+  /** La familia o el grupo que ya tiene y el fichero trae distintos. Solo están también en `diferencias` si se pide cambiarlos. */
+  suyos: Diferencia[]
   /** Un alta cuyo código, sin los ceros de delante, es el de otro que ya está: seguramente el Excel se comió los ceros. */
   parecido: string | null
 }
@@ -82,8 +84,9 @@ const sinCeros = (c: string) => c.replace(/^0+(?=.)/, '')
 const vacio = (v: unknown) => v == null || v === ''
 
 /** Compara lo leído con el catálogo de ahora, con la misma regla que la base: lo que no viene (o viene vacío) se conserva.
- *  Con familias y grupos en la base, lo que cuenta es cuál es, no cómo esté escrito en el fichero. */
-export function comparar({ filas, manuales }: Pick<Lectura, 'filas' | 'manuales'>, catalogo: Articulo[], apartados: Apartados = null): Cambio[] {
+ *  Con familias y grupos en la base, lo que cuenta es cuál es, no cómo esté escrito en el fichero. Los que un
+ *  artículo ya tiene no se cambian salvo con `cambiarApartados`, como en la base; uno que se guarda como MANUAL va siempre entero. */
+export function comparar({ filas, manuales }: Pick<Lectura, 'filas' | 'manuales'>, catalogo: Articulo[], apartados: Apartados = null, cambiarApartados = false): Cambio[] {
   const buscar = apartados && (['familia', 'grupo'] as const).map((que) =>
     ({ que, de: buscadorApartados(apartados[que]), nombres: new Map(apartados[que].map((x) => [x.id, x.nombre])) }))
   const claves = buscar ? CLAVES.filter((c) => c.clave !== 'familia_codigo' && c.clave !== 'familia_nombre') : CLAVES
@@ -92,7 +95,7 @@ export function comparar({ filas, manuales }: Pick<Lectura, 'filas' | 'manuales'
   return filas.map((fila) => {
     const a = hoy.get(fila.codigo)
     const manual = manuales.has(fila.codigo)
-    const c: Cambio = { codigo: fila.codigo, descripcion: fila.descripcion, estado: 'nuevo', diferencias: [], precio: null, manual, fila, parecido: null }
+    const c: Cambio = { codigo: fila.codigo, descripcion: fila.descripcion, estado: 'nuevo', diferencias: [], precio: null, manual, fila, suyos: [], parecido: null }
     if (!a) return { ...c, parecido: pelados.get(sinCeros(fila.codigo)) ?? null }
     if (manual && a.origen === 'LIDER') return { ...c, estado: 'ya_lider' }
     const diferencias: Diferencia[] = claves.filter(({ clave }) => clave in fila && fila[clave] !== a[clave])
@@ -100,8 +103,11 @@ export function comparar({ filas, manuales }: Pick<Lectura, 'filas' | 'manuales'
     for (const { que, de, nombres } of buscar ?? []) {
       const suyo = de(fila[`${que}_codigo`], fila[`${que}_nombre`], a[`${que}_id`])
       if (!suyo || ('id' in suyo && suyo.id === a[`${que}_id`])) continue
-      diferencias.push({ clave: que, texto: TEXTO[que].Uno, antes: a[`${que}_nombre`] ?? 'vacío',
-        despues: 'id' in suyo ? nombres.get(suyo.id)! : `${fila[`${que}_nombre`] ?? fila[`${que}_codigo`]}${'nueva' in suyo ? ` (${TEXTO[que].nuevo})` : ''}` })
+      const d: Diferencia = { clave: que, texto: TEXTO[que].Uno, antes: a[`${que}_nombre`] ?? 'vacío',
+        despues: 'id' in suyo ? nombres.get(suyo.id)! : `${fila[`${que}_nombre`] ?? fila[`${que}_codigo`]}${'nueva' in suyo ? ` (${TEXTO[que].nuevo})` : ''}` }
+      const yaTiene = a[`${que}_id`] != null
+      if (yaTiene) c.suyos.push(d)
+      if (!yaTiene || cambiarApartados || manual) diferencias.push(d)
     }
     if (!manual && a.origen === 'MANUAL') diferencias.push({ clave: 'origen', texto: 'Origen', antes: 'Pendiente de Líder', despues: 'De Líder' })
     const precio = diferencias.some((d) => d.clave === 'pvp_centimos') && a.pvp_centimos != null ? fila.pvp_centimos! - a.pvp_centimos : null

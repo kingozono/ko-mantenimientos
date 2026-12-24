@@ -11,7 +11,7 @@ import { leerArticulos, type Articulo } from '../lib/articulos'
 import {
   SIN_FILTROS, TIPOS, agrupar, buscar, escribirVista, filtrar, hayFiltros, indexar, leerVista, opciones, ordenar, type Filtros, type Orden, type Sentido, type Tipo, type Vista,
 } from '../lib/articulosLista'
-import { arbolApartados, leerApartados, type Apartados } from '../lib/clasificacionArticulos'
+import { leerApartados, type Apartado, type Apartados } from '../lib/clasificacionArticulos'
 import { CabeceraDatos } from '../componentes/datos/CabeceraDatos'
 import { FichaV2, FilaFicha } from '../componentes/ficha/PiezasFicha'
 import { ExportarArticulos } from '../componentes/articulos/ExportarArticulos'
@@ -22,6 +22,7 @@ import { BloquesArticulos } from '../componentes/articulos/BloquesArticulos'
 
 type Modo = { tipo: 'lista' } | { tipo: 'importar' } | { tipo: 'form'; articulo: Articulo | null }
 const NINGUNO: Articulo[] = []
+const SIN_ARBOL: Apartado[] = []
 const TEXTO_TIPO: Record<Tipo, string> = { servicio: 'Servicios', producto: 'Productos', sin: 'Sin clasificar' }
 const n = (x: number) => x.toLocaleString('es-ES')
 
@@ -67,13 +68,13 @@ export function Articulos({ cliente, perfil }: { cliente: SupabaseClient; perfil
   const q = useDeferredValue(texto)
   const { filtros, por, sentido } = vista
   const clave = JSON.stringify(filtros)
-  const indice = useMemo(() => indexar(lista), [lista])
+  const deArbol = apartados?.familia ?? SIN_ARBOL
+  const indice = useMemo(() => indexar(lista, deArbol), [lista, deArbol])
   // Para exportar lo que se ve, lo mismo sobre el catálogo recién leído.
-  const ver = useCallback((l: Articulo[]) => ordenar(filtrar(buscar(indexar(l), q), JSON.parse(clave) as Filtros), por, sentido, q), [q, clave, por, sentido])
+  const ver = useCallback((l: Articulo[]) => ordenar(filtrar(buscar(indexar(l, deArbol), q), JSON.parse(clave) as Filtros), por, sentido, q), [q, clave, por, sentido, deArbol])
   const encontrados = useMemo(() => buscar(indice, q), [indice, q])
   const visibles = useMemo(() => ordenar(filtrar(encontrados, JSON.parse(clave) as Filtros), por, sentido, q), [encontrados, clave, por, sentido, q])
-  const rutas = useMemo(() => { const x = arbolApartados(apartados?.familia ?? []); return new Map(x.enOrden.map(({ f }) => [`f${f.id}`, x.ruta(f)])) }, [apartados])
-  const deFamilia = useMemo(() => opciones('familia', indice, encontrados, JSON.parse(clave) as Filtros, rutas), [indice, encontrados, clave, rutas])
+  const deFamilia = useMemo(() => opciones('familia', indice, encontrados, JSON.parse(clave) as Filtros, deArbol), [indice, encontrados, clave, deArbol])
   const deGrupo = useMemo(() => (apartados ? opciones('grupo', indice, encontrados, JSON.parse(clave) as Filtros) : []), [indice, encontrados, clave, apartados])
   // Sin grupos en la base, agrupar por grupo no se ofrece (ni vale si viene en la dirección).
   const agrupado = vista.agrupar === 'grupo' && !apartados ? '' : vista.agrupar

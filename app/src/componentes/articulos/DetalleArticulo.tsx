@@ -1,4 +1,5 @@
-// Datos → Artículos: todo lo de un artículo, debajo de su fila (23/12/2026). Solo lectura; «Editar», solo si es de alta a mano. [C-PC]
+// Datos → Artículos: todo lo de un artículo, debajo de su fila (23/12/2026). Solo lectura; «Editar», solo si es de alta a mano; de uno de
+// Líder, «Cambiar familia o grupo» (24/12/2026). [C-PC]
 import { useEffect, useState, type ReactNode } from 'react'
 import { Link } from 'react-router-dom'
 import type { SupabaseClient } from '@supabase/supabase-js'
@@ -16,6 +17,7 @@ export function DetalleArticulo({ cliente, a, alEditar }: { cliente: SupabaseCli
   }, [cliente, a.id])
 
   const manual = a.origen === 'MANUAL'
+  const conGrupos = a.grupo_id !== undefined // la base ya tiene familias y grupos
   const datos: [string, ReactNode][] = [
     ['Código', a.codigo],
     ['Precio de venta', a.pvp_centimos == null ? 'Sin precio' : euros(a.pvp_centimos)],
@@ -45,8 +47,8 @@ export function DetalleArticulo({ cliente, a, alEditar }: { cliente: SupabaseCli
       <div className="art-detalle-pie">
         <p className="suave">{manual
           ? 'Pendiente de Líder: cuando se dé de alta allí con este mismo código y se importe, pasará a ser de Líder.'
-          : 'Es de Líder: si algo está mal, se corrige en Líder y se vuelve a importar.'}</p>
-        {manual && <button type="button" className="secundario" onClick={alEditar}>Editar</button>}
+          : `Es de Líder: si algo está mal, se corrige en Líder y se vuelve a importar.${conGrupos ? ' La familia y el grupo se ponen aquí.' : ''}`}</p>
+        {(manual || conGrupos) && <button type="button" className="secundario" onClick={alEditar}>{manual ? 'Editar' : 'Cambiar familia o grupo'}</button>}
       </div>
     </div>
   )

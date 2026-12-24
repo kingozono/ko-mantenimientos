@@ -3,7 +3,7 @@
 -- Todo se hace con las funciones que usa la app. Solo usuarios, artículos y familias ficticios.
 begin;
 create extension if not exists pgtap with schema extensions;
-select plan(86);
+select plan(105);
 
 insert into auth.users (id) values ('00000000-0000-0000-0000-0000000109a1'), ('00000000-0000-0000-0000-0000000109a2'),
   ('00000000-0000-0000-0000-0000000109a3'), ('00000000-0000-0000-0000-0000000109a4');
@@ -247,6 +247,59 @@ select pg_temp.gru(1, 'g_nom', 31, jsonb_build_object('id', pg_temp.id('g2'), 'n
 select is((select datos -> 'antes' ->> 'nombre' || ' > ' || (datos -> 'despues' ->> 'nombre') from public.eventos where tipo = 'grupo_articulos_guardar' and datos -> 'despues' ->> 'nombre' = 'Grupo C'), 'Grupo B > Grupo C', '85. el evento guarda el antes y el después');
 select is((select count(*)::int from pg_constraint where contype = 'f' and (conrelid = 'public.grupos_articulos'::regclass and confrelid = 'public.modelos_equipos'::regclass
   or conrelid = 'public.modelos_equipos'::regclass and confrelid = 'public.grupos_articulos'::regclass)), 0, '86. no tienen relación con los modelos de equipos');
+
+-- ===== Artículos de Líder: en la app solo se cambian su familia y su grupo =====
+create function pg_temp.imp_cambiar(p_nombre text, p_n int, p_filas jsonb) returns void language sql as $$
+  select pg_temp.hacer(1, p_nombre, format('select public.fn_articulos_importar(%L, %L, p_cambiar_apartados => true)::text', '00000000-0000-0000-0000-' || lpad('109d' || p_n, 12, '0'), p_filas)) $$;
+create function pg_temp.todo(p_codigo text) returns jsonb language sql as $$
+  select to_jsonb(a) - array['familia_id', 'grupo_id', 'familia_codigo', 'familia_nombre', 'actualizado_en'] from public.articulos a where a.codigo = p_codigo $$;
+select pg_temp.gru(1, 'g_x', 40, '{"codigo": "20", "nombre": "Grupo X"}');
+select pg_temp.gru(1, 'g_y', 41, '{"codigo": "21", "nombre": "Grupo Y"}');
+select pg_temp.imp(1, 'l0', 30, '[{"codigo": "09001960", "descripcion": "De Líder", "pvp_centimos": 1000, "iva_porcentaje": 21, "es_servicio": false, "unidad": "UD"}]');
+create temp table lider as select pg_temp.todo('09001960') as antes;
+select pg_temp.art(1, 'l1', 30, jsonb_build_object('codigo', '09001960', 'descripcion', 'De Líder', 'familia_id', pg_temp.id('lam'), 'grupo_id', pg_temp.id('g_x')));
+select is(pg_temp.g('09001960'), '01-09|20|Grupo X', '87. a un artículo de Líder se le ponen familia y grupo en la app');
+select is(pg_temp.todo('09001960'), (select antes from lider), '88. sin tocar nada más: sigue siendo de Líder, con su precio, su IVA y su fecha de importación');
+select pg_temp.art(1, 'l2', 31, jsonb_build_object('codigo', '09001960', 'descripcion', 'De Líder', 'grupo_id', pg_temp.id('g_y')));
+select is(pg_temp.g('09001960'), '01-09|21|Grupo Y', '89. mandando solo el grupo, la familia se queda');
+select pg_temp.art(1, 'l3', 32, jsonb_build_object('codigo', '09001960', 'descripcion', 'De Líder', 'familia_id', pg_temp.id('rep')));
+select is(pg_temp.g('09001960'), '01|21|Grupo Y', '90. y mandando solo la familia, el grupo se queda');
+select pg_temp.art(1, 'l4', 33, jsonb_build_object('codigo', '09001960', 'descripcion', 'De Líder', 'pvp_centimos', 1, 'grupo_id', pg_temp.id('g_x')));
+select is(pg_temp.v('l4'), 'El artículo 09001960 viene de Líder: aquí solo se cambian su familia y su grupo/modelo. Lo demás se corrige en Líder y se vuelve a importar', '91. con otro dato cambiado se rechaza');
+select pg_temp.art(1, 'l5', 34, jsonb_build_object('codigo', '09001960', 'descripcion', 'Otra descripción', 'grupo_id', pg_temp.id('g_x')));
+select pg_temp.art(1, 'l5b', 35, jsonb_build_object('codigo', '09001960', 'descripcion', 'De Líder', 'vigente', false, 'grupo_id', pg_temp.id('g_x')));
+select ok(pg_temp.v('l5') like '%viene de Líder%' and pg_temp.v('l5b') like '%viene de Líder%' and pg_temp.g('09001960') = '01|21|Grupo Y' and pg_temp.todo('09001960') = (select antes from lider),
+  '92. también la descripción o «vigente», y no se guarda ni el grupo');
+select pg_temp.art(1, 'l6', 36, '{"codigo": "09001960", "descripcion": "De Líder"}');
+select matches(pg_temp.v('l6'), 'viene de Líder', '93. sin familia ni grupo no hay nada que guardar: se rechaza como antes');
+select pg_temp.art(3, 'l7', 37, jsonb_build_object('codigo', '09001960', 'descripcion', 'De Líder', 'grupo_id', pg_temp.id('g_x')));
+select is(pg_temp.v('l7'), 'Solo oficina y administración dan de alta o cambian artículos', '94. el técnico tampoco cambia la familia ni el grupo');
+select is((select (datos -> 'antes' ->> 'grupo_id')::bigint = pg_temp.id('g_x') and (datos -> 'despues' ->> 'grupo_id')::bigint = pg_temp.id('g_y') from public.eventos
+  where clave_operacion = '00000000-0000-0000-0000-000000109c31'), true, '95. queda en un evento, con el antes y el después');
+
+-- Importar no pisa lo puesto en la app
+select pg_temp.imp(1, 'n1', 31, '[{"codigo": "09001960", "descripcion": "De Líder", "pvp_centimos": 1100, "familia_codigo": "01-09", "grupo_codigo": "20"}]');
+select is(pg_temp.g('09001960') || ' ' || (select pvp_centimos from public.articulos where codigo = '09001960'), '01|21|Grupo Y 1100', '96. el fichero cambia el precio, pero no la familia ni el grupo que ya tenía');
+select pg_temp.imp(1, 'n2', 32, '[{"codigo": "09001960", "descripcion": "De Líder", "familia_codigo": "999", "familia_nombre": "Inventada", "grupo_nombre": "Inventado"}]');
+select is(pg_temp.v('n2'), '{"nuevos": 0, "sin_cambios": 1, "actualizados": 0}', '97. ni exige crear una familia o un grupo que no se van a poner');
+select pg_temp.art(1, 'n3a', 38, jsonb_build_object('codigo', '09001960', 'descripcion', 'De Líder', 'familia_id', null));
+select pg_temp.imp(1, 'n3', 33, '[{"codigo": "09001960", "descripcion": "De Líder", "familia_codigo": "01-09", "grupo_codigo": "20"}]');
+select is(pg_temp.g('09001960'), '01-09|21|Grupo Y', '98. rellena la que falta y respeta la que hay, cada una por su lado');
+select pg_temp.imp_cambiar('n4', 34, '[{"codigo": "09001960", "descripcion": "De Líder", "familia_codigo": "01", "grupo_codigo": "20"}]');
+select is(pg_temp.g('09001960'), '01|20|Grupo X', '99. si se pide, cambia las dos');
+select pg_temp.imp_cambiar('n5', 35, '[{"codigo": "09001960", "descripcion": "De Líder"}]');
+select is(pg_temp.g('09001960'), '01|20|Grupo X', '100. aun pidiéndolo, lo que el fichero no trae no se borra');
+select pg_temp.imp_cambiar('n6', 36, '[{"codigo": "09001960", "descripcion": "De Líder", "grupo_nombre": "Inventado"}]');
+select matches(pg_temp.v('n6'), 'grupos/modelos que no existen todavía: Inventado', '101. y pidiéndolo, uno que no existe sí se rechaza');
+select pg_temp.imp(1, 'n7', 34, '[{"codigo": "09001960", "descripcion": "De Líder", "familia_codigo": "01", "grupo_codigo": "20"}]');
+select matches(pg_temp.v('n7'), 'ya se usó con otros datos', '102. la misma clave con la opción cambiada no pasa por un reintento');
+select is((select datos ->> 'cambiar_apartados' from public.eventos where clave_operacion = '00000000-0000-0000-0000-000000109d34'), 'true', '103. el evento dice si se pidió');
+select is((select datos ->> 'peticion' from public.eventos where clave_operacion = '00000000-0000-0000-0000-000000109d31'),
+  md5(jsonb_build_array('articulos_importar', '[{"codigo": "09001960", "descripcion": "De Líder", "pvp_centimos": 1100, "familia_codigo": "01-09", "grupo_codigo": "20"}]'::jsonb)::text),
+  '104. sin pedirlo, la huella es la de antes: un reintento de la app anterior se reconoce');
+select ok((select count(*) = 1 from pg_proc where pronamespace = 'public'::regnamespace and proname = 'fn_articulos_importar')
+  and not has_function_privilege('anon', 'public.fn_articulos_importar(uuid, jsonb, uuid, text, boolean)', 'execute')
+  and has_function_privilege('authenticated', 'public.fn_articulos_importar(uuid, jsonb, uuid, text, boolean)', 'execute'), '105. hay una sola función de importar, con los permisos de siempre');
 
 select * from finish();
 rollback;

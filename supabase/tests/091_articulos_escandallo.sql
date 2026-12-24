@@ -120,7 +120,7 @@ insert into k values ('lider', pg_temp.intentar($$select public.fn_articulo_guar
   '{"codigo": "09001001", "descripcion": "Cambiada a mano"}')$$));
 reset role;
 select is(pg_temp.art('09001010'), 'Interruptor ficticio · 500 · MANUAL · true', '18. alta a mano: queda pendiente de Líder (MANUAL)');
-select is((select v from k where n = 'lider'), 'El artículo 09001001 viene de Líder: se corrige en Líder y se vuelve a importar',
+select is((select v from k where n = 'lider'), 'El artículo 09001001 viene de Líder: aquí solo se cambian su familia y su grupo/modelo. Lo demás se corrige en Líder y se vuelve a importar',
   '19. un artículo importado no se cambia a mano');
 select pg_temp.como('00000000-0000-0000-0000-0000000091a2');
 set local role authenticated;

@@ -130,7 +130,7 @@ export function ApartadosArticulos({ que, cliente, perfil }: { que: Que; cliente
                             : <button type="button" className="secundario" aria-label={`Activar ${f.nombre}`} disabled={ocupado} onClick={() => void activar(f, true)}>Activar</button>}
                         </td>
                       </tr>
-                      {abierto === f.id && <tr className="fam-detalle"><td colSpan={6}><SusArticulos que={que} cliente={cliente} uno={f} /></td></tr>}
+                      {abierto === f.id && <tr className="fam-detalle"><td colSpan={6}><SusArticulos que={que} cliente={cliente} uno={f} conMas={que === 'familia' && arbol.debajo(f.id).size > 0} /></td></tr>}
                     </Fragment>
                   ))}
                 </tbody>
@@ -143,7 +143,11 @@ export function ApartadosArticulos({ que, cliente, perfil }: { que: Que; cliente
 }
 
 /** Los primeros artículos y el enlace a todos, en Artículos y con el filtro puesto. */
-function SusArticulos({ que, cliente, uno }: { que: Que; cliente: SupabaseClient; uno: Apartado }) {
+function SusArticulos({ que, cliente, uno, conMas }: {
+  que: Que; cliente: SupabaseClient; uno: Apartado
+  /** De esta familia cuelgan otras: en Artículos salen también los suyos. */
+  conMas: boolean
+}) {
   const [lista, setLista] = useState<ArticuloDeApartado[] | { error: string } | undefined>(undefined)
   useEffect(() => {
     let vivo = true
@@ -154,13 +158,18 @@ function SusArticulos({ que, cliente, uno }: { que: Que; cliente: SupabaseClient
     <div className="fam-articulos">
       {lista === undefined ? <p className="suave">Leyendo sus artículos…</p>
         : 'error' in lista ? <p className="error" role="alert">No se han podido leer sus artículos: {lista.error}</p>
-        : lista.length === 0 ? <p className="suave">No tiene ningún artículo{que === 'familia' && ' directamente'}.</p>
         : (
           <>
-            <ul aria-label={`Artículos de ${uno.nombre}`}>
-              {lista.map((x) => <li key={x.id}><span className="art-codigo">{x.codigo}</span> {x.descripcion}{!x.vigente && <span className="suave pequeno"> · no vigente</span>}</li>)}
-            </ul>
-            <Link className="boton secundario" to={enlace(que, uno)}>{uno.articulos > lista.length ? `Ver los ${n(uno.articulos)} en Artículos` : 'Ver en Artículos'}</Link>
+            {lista.length === 0 ? <p className="suave">No tiene ningún artículo{conMas && ' directamente'}.</p> : (
+              <ul aria-label={`Artículos de ${uno.nombre}`}>
+                {lista.map((x) => <li key={x.id}><span className="art-codigo">{x.codigo}</span> {x.descripcion}{!x.vigente && <span className="suave pequeno"> · no vigente</span>}</li>)}
+              </ul>
+            )}
+            {(lista.length > 0 || conMas) && (
+              <Link className="boton secundario" to={enlace(que, uno)}>
+                {conMas ? 'Ver en Artículos, con los de las que cuelgan de ella' : uno.articulos > lista.length ? `Ver los ${n(uno.articulos)} en Artículos` : 'Ver en Artículos'}
+              </Link>
+            )}
           </>
         )}
     </div>

@@ -14,7 +14,7 @@
 --      siempre un disparador a partir de familia_id. Nadie puede escribir en ellas otra cosa. Motivo: la app ya publicada y el
 --      respaldo en Excel las leen, y así nada se rompe al aplicar esta migración ni al deshacerla. Se podrán quitar más adelante.
 --   4. `fn_familia_articulos_guardar`: crear, editar, desactivar y volver a activar. Oficina y Administración, como los artículos.
---   5. `fn_articulo_guardar` acepta `familia_id`; `fn_articulos_importar` busca la familia por código y, si no viene código, por
+--   5. `fn_articulo_guardar` acepta `familia_id` y `grupo_id`, también en los artículos de Líder; `fn_articulos_importar` busca la familia por código y, si no viene código, por
 --      nombre. Una familia que no existe NO se crea en silencio: se rechaza diciendo cuál es.
 --   6. `grupos_articulos`: el «Grupo/Modelo» de Líder. Código opcional, nombre, familia opcional y si está activo. Sin árbol, sin
 --      precios y sin web. Un artículo tiene como mucho una familia y como mucho un grupo (`articulos.grupo_id`), independientes:
@@ -409,7 +409,11 @@ grant execute on function public.fn_grupo_articulos_guardar(uuid, jsonb, uuid, t
 
 -- ---------------------------------------------------------------------------
 -- 7. Artículos: la familia y el grupo por su número. Las tres funciones son las de 20261220210000 (la última versión de main);
---    solo cambia lo de la familia y el grupo. create or replace conserva sus permisos.
+--    solo cambia lo de la familia y el grupo.
+--    · De un artículo de Líder, fn_articulo_guardar admite cambiar SOLO la familia y el grupo (decisión del Director, 24/12/2026).
+--    · fn_articulos_importar no pisa lo puesto en la app: rellena lo que falta y solo cambia lo que ya hay con p_cambiar_apartados
+--      (lo marca la persona, o la app al recuperar un respaldo). Lleva un parámetro más, así que se quita y se crea otra vez, con los
+--      mismos permisos; la llamada de la app anterior, sin ese parámetro, sigue valiendo.
 -- ---------------------------------------------------------------------------
 create or replace function public.fn_articulo_fila(p jsonb)
 returns jsonb language plpgsql immutable security invoker set search_path = '' as $$
@@ -470,13 +474,17 @@ begin
   return r;
 end $$;
 
-create or replace function public.fn_articulos_importar(p_clave uuid, p_filas jsonb, p_autor uuid default null,
-                                             p_origen text default 'OFICINA')
+drop function public.fn_articulos_importar(uuid, jsonb, uuid, text);
+create function public.fn_articulos_importar(p_clave uuid, p_filas jsonb, p_autor uuid default null,
+                                             p_origen text default 'OFICINA', p_cambiar_apartados boolean default false)
 returns jsonb language plpgsql security definer set search_path = '' as $$
 declare
   v_prev text; v_quien record; f jsonb; a public.articulos; n public.articulos;
   n_nuevos int := 0; n_cambiados int := 0; n_iguales int := 0; v_res jsonb; v_codigos text[]; v_faltan text;
-  v_huella text := md5(jsonb_build_array('articulos_importar', p_filas)::text);
+  v_cambiar boolean := coalesce(p_cambiar_apartados, false);
+  -- Sin la opción nueva, la huella es la de siempre: un reintento empezado antes de aplicar esto se sigue reconociendo.
+  v_huella text := md5(case when coalesce(p_cambiar_apartados, false) then jsonb_build_array('articulos_importar', p_filas, true)
+                            else jsonb_build_array('articulos_importar', p_filas) end::text);
 begin
   v_prev := public.fn_dato_reintento(p_clave, 'articulos_importar', v_huella);
   if v_prev is not null then
@@ -498,13 +506,15 @@ begin
   end if;
 
   -- La familia y el grupo/modelo se buscan; si no existen, NO se crean en silencio: se dice cuáles faltan y no se guarda nada.
+  -- Solo cuentan las que se van a poner: la de un artículo que ya tiene la suya no hace falta si no se pide cambiarla.
   if exists (select 1 from jsonb_array_elements(p_filas) x where x ? 'familia_id' or x ? 'grupo_id') then
     raise exception 'La familia y el grupo/modelo de un fichero van por su código o su nombre';
   end if;
   select string_agg(q.texto, ', ' order by q.texto) into v_faltan
   from (select distinct concat_ws(' ', d.codigo, d.nombre) as texto
         from (select distinct nullif(btrim(x ->> 'familia_codigo'), '') as codigo, nullif(btrim(x ->> 'familia_nombre'), '') as nombre
-              from jsonb_array_elements(p_filas) x) d
+              from jsonb_array_elements(p_filas) x left join public.articulos y on y.codigo = btrim(x ->> 'codigo')
+              where v_cambiar or y.familia_id is null) d
         where coalesce(d.codigo, d.nombre) is not null
           and not exists (select 1 from public.familias_articulos fa
                           where case when d.codigo is not null then fa.codigo = d.codigo
@@ -516,7 +526,8 @@ begin
   select string_agg(q.texto, ', ' order by q.texto) into v_faltan
   from (select distinct concat_ws(' ', d.codigo, d.nombre) as texto
         from (select distinct nullif(btrim(x ->> 'grupo_codigo'), '') as codigo, nullif(btrim(x ->> 'grupo_nombre'), '') as nombre
-              from jsonb_array_elements(p_filas) x) d
+              from jsonb_array_elements(p_filas) x left join public.articulos y on y.codigo = btrim(x ->> 'codigo')
+              where v_cambiar or y.grupo_id is null) d
         where coalesce(d.codigo, d.nombre) is not null
           and not exists (select 1 from public.grupos_articulos g
                           where case when d.codigo is not null then g.codigo = d.codigo
@@ -545,10 +556,11 @@ begin
       if f ? 'iva_porcentaje' then n.iva_porcentaje := (f ->> 'iva_porcentaje')::numeric; end if;
       if f ? 'es_servicio' then n.es_servicio := (f ->> 'es_servicio')::boolean; end if;
       if f ? 'vigente' then n.vigente := (f ->> 'vigente')::boolean; end if;
-      if f ? 'familia_codigo' or f ? 'familia_nombre' then
+      -- Lo puesto en la app no se pisa: el fichero solo rellena lo que falta, salvo que se pida cambiarlo.
+      if (f ? 'familia_codigo' or f ? 'familia_nombre') and (v_cambiar or a.familia_id is null) then
         n.familia_id := public.fn_familia_buscar(f ->> 'familia_codigo', f ->> 'familia_nombre', a.familia_id);
       end if;
-      if f ? 'grupo_codigo' or f ? 'grupo_nombre' then
+      if (f ? 'grupo_codigo' or f ? 'grupo_nombre') and (v_cambiar or a.grupo_id is null) then
         n.grupo_id := public.fn_grupo_buscar(f ->> 'grupo_codigo', f ->> 'grupo_nombre', a.grupo_id);
       end if;
       if f ? 'unidad' then n.unidad := f ->> 'unidad'; end if;
@@ -574,9 +586,13 @@ begin
   v_res := jsonb_build_object('nuevos', n_nuevos, 'actualizados', n_cambiados, 'sin_cambios', n_iguales);
   -- El registro es la propia importación (su clave): así un reintento la reconoce y devuelve el mismo resultado.
   perform public.fn_evento_registrar(p_clave, 'articulos_importar', 'articulos', p_clave::text,
-    jsonb_build_object('resultado', v_res, 'filas', jsonb_array_length(p_filas), 'peticion', v_huella), p_origen, v_quien.autor);
+    jsonb_build_object('resultado', v_res, 'filas', jsonb_array_length(p_filas), 'cambiar_apartados', v_cambiar, 'peticion', v_huella), p_origen, v_quien.autor);
   return v_res;
 end $$;
+comment on function public.fn_articulos_importar(uuid, jsonb, uuid, text, boolean) is
+  'Importa artículos del fichero de Líder por código: alta o actualización. No da de baja los que no vienen ni cambia la familia o el grupo que ya tengan, salvo que se pida. Oficina y Administración.';
+revoke all on function public.fn_articulos_importar(uuid, jsonb, uuid, text, boolean) from public, anon;
+grant execute on function public.fn_articulos_importar(uuid, jsonb, uuid, text, boolean) to authenticated;
 
 create or replace function public.fn_articulo_guardar(p_clave uuid, p_articulo jsonb, p_autor uuid default null,
                                            p_origen text default 'OFICINA')
@@ -592,11 +608,17 @@ begin
     raise exception 'Solo oficina y administración dan de alta o cambian artículos';
   end if;
   f := public.fn_articulo_fila(p_articulo);
-  f := jsonb_build_object('pvp_centimos', null, 'iva_porcentaje', null, 'es_servicio', null, 'vigente', true,
-                          'familia_codigo', null, 'familia_nombre', null, 'unidad', null) || f;
   select * into a from public.articulos where codigo = f ->> 'codigo' for update;
-  if found and a.origen = 'LIDER' then
-    raise exception 'El artículo % viene de Líder: se corrige en Líder y se vuelve a importar', a.codigo;
+  -- De un artículo de Líder solo se cambian su familia y su grupo/modelo. Cualquier otro dato distinto se rechaza.
+  if a.origen = 'LIDER' then
+    if not (f ?| array['familia_id', 'familia_codigo', 'familia_nombre', 'grupo_id', 'grupo_codigo', 'grupo_nombre'])
+       or exists (select 1 from jsonb_each(f) e where e.key not in ('familia_id', 'familia_codigo', 'familia_nombre', 'grupo_id',
+                  'grupo_codigo', 'grupo_nombre') and e.value is distinct from to_jsonb(a) -> e.key) then
+      raise exception 'El artículo % viene de Líder: aquí solo se cambian su familia y su grupo/modelo. Lo demás se corrige en Líder y se vuelve a importar', a.codigo;
+    end if;
+  else
+    f := jsonb_build_object('pvp_centimos', null, 'iva_porcentaje', null, 'es_servicio', null, 'vigente', true,
+                            'familia_codigo', null, 'familia_nombre', null, 'unidad', null) || f;
   end if;
   -- La familia: por su número interno (la app) o, si no viene, por código o nombre (respaldo y app anterior).
   if f ? 'familia_id' then
@@ -605,6 +627,8 @@ begin
        and not exists (select 1 from public.familias_articulos where id = v_familia and activo) then
       raise exception 'La familia elegida no existe o está desactivada';
     end if;
+  elsif not (f ? 'familia_codigo' or f ? 'familia_nombre') then
+    v_familia := a.familia_id; -- de Líder y solo se cambia el grupo
   else
     v_familia := public.fn_familia_buscar(f ->> 'familia_codigo', f ->> 'familia_nombre', a.familia_id);
     if v_familia is null and coalesce(f ->> 'familia_codigo', f ->> 'familia_nombre') is not null then
@@ -630,7 +654,9 @@ begin
   end if;
   f := (f - 'familia_codigo' - 'familia_nombre' - 'grupo_codigo' - 'grupo_nombre')
        || jsonb_build_object('familia_id', v_familia, 'grupo_id', v_grupo);
-  if a.id is not null then
+  if a.origen = 'LIDER' then
+    update public.articulos set familia_id = v_familia, grupo_id = v_grupo, actualizado_en = now() where id = a.id returning id into v_id;
+  elsif a.id is not null then
     update public.articulos set descripcion = f ->> 'descripcion', pvp_centimos = (f ->> 'pvp_centimos')::integer,
       iva_porcentaje = (f ->> 'iva_porcentaje')::numeric, es_servicio = (f ->> 'es_servicio')::boolean,
       vigente = (f ->> 'vigente')::boolean, familia_id = v_familia, grupo_id = v_grupo,

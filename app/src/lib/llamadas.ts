@@ -1,9 +1,9 @@
-// Llamadas y aplazamientos (#27). La oficina llama el día anterior a cada parada y la marca:
+// Avisar y confirmar visitas: lectura de las visitas, respuesta del cliente y aplazamientos (#27; avisos, 23/12/2026: lib/avisoVisita.ts).
+// La oficina llama el día anterior a cada parada y la marca:
 // CONFIRMADA, SIN_RESPUESTA o APLAZADA. Al aplazar, la visita se reprograma en otra fecha como una
 // parada NUEVA enlazada a la original (parada_origen_id); la original queda visible como aplazada y
 // las demás paradas no se tocan. La oficina edita directamente salidas y paradas (datos maestros).
 import type { SupabaseClient } from '@supabase/supabase-js'
-import { faltanColumnasPosponer } from './posponer'
 import { leerComentariosAdmin } from './notasCentro'
 
 export type Confirmacion = 'PENDIENTE' | 'CONFIRMADA' | 'SIN_RESPUESTA' | 'APLAZADA'
@@ -39,42 +39,92 @@ export type ParadaLlamada = {
   aplazada_a: { fecha: string; salida_id: number } | null
   /** Más visitas enlazadas a esta (no debería haberlas): se muestran para revisarlas, no se ocultan. */
   otras_aplazadas: { fecha: string; salida_id: number }[]
+  centro_id: number | null
+  correo: string | null
+  /** Cancelada (o su salida anulada). En la lista solo sale si se había avisado y falta decir que no se hará. */
+  cancelada: boolean
+  cancelada_motivo?: string | null
+  /** Ya resuelta sola: hecha, o no hace falta (22/12). */
+  resuelta_como?: string | null
+  /** «3 equipos · descripción del plan»; nulo si no consta. */
+  equipos: string | null
+  /** El trabajo enlazado no es un mantenimiento (reparación, diagnóstico…). */
+  otroTrabajo: boolean
 }
 
 export type SalidaLlamadas = { id: number; fecha: string; tecnico_id: string | null; estado: string; paradas: ParadaLlamada[] }
 
-type FilaParada = Omit<ParadaLlamada, 'cliente' | 'centro' | 'telefono' | 'telefono_movil' | 'contacto' | 'horario' | 'comentario_tecnico'
-  | 'comentario_administracion' | 'viene_de' | 'aplazada_a' | 'otras_aplazadas'> & {
-  planes: { centros: { id: number; nombre: string | null; telefono: string | null; telefono_movil?: string | null; contacto: string | null
-    horario?: string | null; comentario_tecnico?: string | null; clientes: { nombre: string } | null } | null } | null
+type FilaParada = Pick<ParadaLlamada, 'id' | 'salida_id' | 'orden' | 'plan_id' | 'trabajo_id' | 'accion' | 'confirmacion' | 'cita_hora' | 'notas'
+  | 'parada_origen_id' | 'aplazada_motivo' | 'aplazada_notas' | 'cancelada_motivo' | 'resuelta_como'> & {
+  cancelada_en?: string | null
+  planes: { cantidad_prevista?: number | null; descripcion_equipos?: string | null
+    centros: { id: number; nombre: string | null; telefono: string | null; telefono_movil?: string | null; email?: string | null; contacto: string | null
+      horario?: string | null; comentario_tecnico?: string | null; clientes: { nombre: string } | null } | null } | null
 }
+type FilaSalida = Omit<SalidaLlamadas, 'paradas'>
 
 function comprobar<T>(r: { data: T | null; error: { message: string } | null }): T {
   if (r.error) throw new Error(r.error.message)
   return (r.data ?? []) as T
 }
 
-const columnas = (conMotivo: boolean) => 'id, salida_id, orden, plan_id, trabajo_id, accion, confirmacion, cita_hora, notas, parada_origen_id, ' +
-  (conMotivo ? 'aplazada_motivo, aplazada_notas, ' : '') +
-  'planes(centros(id, nombre, telefono, telefono_movil, contacto, horario, comentario_tecnico, clientes(nombre)))'
+/** Columnas de migraciones que podrían faltar en una base anterior: si falta alguna, se lee sin ella (y sin nada más). */
+const OPCIONALES = [['aplazada_motivo', 'aplazada_notas'], ['cancelada_en', 'cancelada_motivo'], ['resuelta_como']]
+const COLUMNAS = 'id, salida_id, orden, plan_id, trabajo_id, accion, confirmacion, cita_hora, notas, parada_origen_id'
+const DEL_PLAN = 'planes(cantidad_prevista, descripcion_equipos, centros(id, nombre, telefono, telefono_movil, email, contacto, horario, comentario_tecnico, clientes(nombre)))'
 
-export async function cargarLlamadas(cliente: SupabaseClient, fecha: string): Promise<SalidaLlamadas[]> {
-  const salidas = comprobar(await cliente.from('salidas').select('id, fecha, tecnico_id, estado')
-    .eq('fecha', fecha).neq('estado', 'ANULADA').order('id')) as Omit<SalidaLlamadas, 'paradas'>[]
-  if (salidas.length === 0) return []
-  const leerParadas = (conMotivo: boolean) => cliente.from('paradas').select(columnas(conMotivo))
-    .in('salida_id', salidas.map((s) => s.id)).order('orden')
-  const conMotivo = await leerParadas(true)
-  const posponerDisponible = !faltanColumnasPosponer(conMotivo.error)
-  const filas = comprobar(posponerDisponible ? conMotivo : await leerParadas(false)) as unknown as FilaParada[]
+type Lectura = PromiseLike<{ data: unknown; error: { code?: string; message: string } | null }>
+async function leerFilas(leer: (columnas: string) => Lectura): Promise<{ filas: FilaParada[]; conMotivo: boolean }> {
+  let grupos = OPCIONALES
+  for (;;) {
+    const r = await leer([COLUMNAS, ...grupos.flat(), DEL_PLAN].join(', '))
+    const falta = r.error?.code === '42703' ? grupos.find((g) => g.some((c) => new RegExp(`\\b${c}\\b`).test(r.error!.message))) : undefined
+    if (falta) { grupos = grupos.filter((g) => g !== falta); continue }
+    return { filas: comprobar(r) as FilaParada[], conMotivo: grupos.includes(OPCIONALES[0]) }
+  }
+}
+
+const SALIDA = 'id, fecha, tecnico_id, estado'
+const TROZO = 25
+
+/** Visitas de las salidas entre esas fechas (o de un día), con sus paradas en orden. Las salidas anuladas también se leen: sus visitas cuentan como canceladas. */
+export async function cargarLlamadas(cliente: SupabaseClient, desde: string, hasta: string = desde, conAnuladas = false): Promise<SalidaLlamadas[]> {
+  let q = cliente.from('salidas').select(SALIDA).gte('fecha', desde).lte('fecha', hasta)
+  if (!conAnuladas) q = q.neq('estado', 'ANULADA')
+  const salidas = comprobar(await q.order('fecha').order('id')) as FilaSalida[]
+  const todas: ParadaLlamada[] = []
+  for (let i = 0; i < salidas.length; i += TROZO) {
+    const trozo = salidas.slice(i, i + TROZO)
+    const { filas, conMotivo } = await leerFilas((c) => cliente.from('paradas').select(c).in('salida_id', trozo.map((s) => s.id)).order('orden'))
+    todas.push(...await completar(cliente, filas, conMotivo, trozo))
+  }
+  return salidas.map((s) => ({ ...s, paradas: todas.filter((p) => p.salida_id === s.id).sort((a, b) => a.orden - b.orden) }))
+}
+
+/** Las mismas visitas, buscadas por salida o por trabajo (la ficha del trabajo, la salida y su ruta). */
+export async function cargarVisitasDe(cliente: SupabaseClient, de: { salidaId: number } | { trabajoId: number; planId: string | null }): Promise<SalidaLlamadas[]> {
+  const { filas, conMotivo } = await leerFilas((c) => {
+    const q = cliente.from('paradas').select(c)
+    if ('salidaId' in de) return q.eq('salida_id', de.salidaId).order('orden')
+    // Muchas visitas se guardan sin su trabajo (#236): entonces se buscan por el plan.
+    return q.or([`trabajo_id.in.(${de.trabajoId})`, ...(de.planId ? [`and(trabajo_id.is.null,plan_id.in.("${de.planId}"))`] : [])].join(',')).order('id', { ascending: false }).limit(100)
+  })
+  if (filas.length === 0) return []
+  const salidas = comprobar(await cliente.from('salidas').select(SALIDA).in('id', [...new Set(filas.map((f) => f.salida_id))]).order('fecha').order('id')) as FilaSalida[]
+  const paradas = await completar(cliente, filas, conMotivo, salidas)
+  return salidas.map((s) => ({ ...s, paradas: paradas.filter((p) => p.salida_id === s.id).sort((a, b) => a.orden - b.orden) }))
+}
+
+async function completar(cliente: SupabaseClient, filas: FilaParada[], posponerDisponible: boolean, salidas: FilaSalida[]): Promise<ParadaLlamada[]> {
   const ids = filas.map((f) => f.id)
 
   // Enlaces: de dónde viene cada parada aplazada y a dónde se aplazó cada una.
   const origenes = [...new Set(filas.map((f) => f.parada_origen_id).filter((x): x is number => x != null))]
-  const [hijas, madres] = await Promise.all([
+  const [hijas, madres, deTrabajos] = await Promise.all([
     ids.length ? cliente.from('paradas').select('id, salida_id, parada_origen_id').in('parada_origen_id', ids).then(comprobar) : [],
     origenes.length ? cliente.from('paradas').select('id, salida_id').in('id', origenes).then(comprobar) : [],
-  ]) as [{ id: number; salida_id: number; parada_origen_id: number }[], { id: number; salida_id: number }[]]
+    leerTrabajos(cliente, [...new Set(filas.map((f) => f.trabajo_id).filter((x): x is number => x != null))]),
+  ]) as [{ id: number; salida_id: number; parada_origen_id: number }[], { id: number; salida_id: number }[], Map<number, DatosTrabajo>]
   const otrasSalidas = [...new Set([...hijas, ...madres].map((p) => p.salida_id))]
   const fechas = otrasSalidas.length
     ? new Map((comprobar(await cliente.from('salidas').select('id, fecha').in('id', otrasSalidas)) as { id: number; fecha: string }[])
@@ -88,28 +138,58 @@ export async function cargarLlamadas(cliente: SupabaseClient, fecha: string): Pr
     : []
   const corregido = (c: number | undefined, campo: string) => correcciones.find((x) => x.centro_id === c && x.campo === campo)?.valor
   const comentariosAdmin = await leerComentariosAdmin(cliente, centros)
+  const anulada = new Set(salidas.filter((s) => s.estado === 'ANULADA').map((s) => s.id))
 
-  const paradas = filas.map((f): ParadaLlamada => {
+  return filas.map((f): ParadaLlamada => {
     const c = f.planes?.centros
     const suyas = hijas.filter((h) => h.parada_origen_id === f.id).sort((a, b) => a.id - b.id)
       .map((h) => ({ fecha: fechas.get(h.salida_id) ?? '', salida_id: h.salida_id }))
     const madre = madres.find((m) => m.id === f.parada_origen_id)
-    const { planes: _p, ...resto } = f
+    const trabajo = f.trabajo_id == null ? undefined : deTrabajos.get(f.trabajo_id)
+    const { planes: _p, cancelada_en, ...resto } = f
     return {
       ...resto,
       posponerDisponible,
       cliente: c?.clientes?.nombre ?? '', centro: c?.nombre ?? '',
       telefono: corregido(c?.id, 'telefono') ?? c?.telefono ?? null,
       telefono_movil: corregido(c?.id, 'telefono_movil') ?? c?.telefono_movil ?? null,
+      correo: corregido(c?.id, 'email') ?? c?.email ?? null,
       contacto: corregido(c?.id, 'contacto') ?? c?.contacto ?? null,
+      centro_id: c?.id ?? null,
       horario: c?.horario ?? null, comentario_tecnico: c?.comentario_tecnico ?? null,
       comentario_administracion: c?.id != null ? comentariosAdmin.get(c.id) ?? null : null,
+      cancelada: !!cancelada_en || anulada.has(f.salida_id),
+      equipos: textoEquipos(f, trabajo),
+      otroTrabajo: trabajo?.tipo != null && trabajo.tipo !== 'MANTENIMIENTO' && trabajo.tipo !== 'MTP',
       viene_de: madre ? fechas.get(madre.salida_id) ?? null : null,
       aplazada_a: suyas[0] ?? null,
       otras_aplazadas: suyas.slice(1),
     }
   })
-  return salidas.map((s) => ({ ...s, paradas: paradas.filter((p) => p.salida_id === s.id).sort((a, b) => a.orden - b.orden) }))
+}
+
+type DatosTrabajo = { tipo: string | null; equipos: number | null; porEntregar: number | null }
+/** Tipo y equipos de los trabajos enlazados. Es una ayuda: si no se puede leer, la visita sale sin ese dato. */
+async function leerTrabajos(cliente: SupabaseClient, ids: number[]): Promise<Map<number, DatosTrabajo>> {
+  const m = new Map<number, DatosTrabajo>()
+  if (ids.length === 0) return m
+  const [t, p] = await Promise.all([
+    cliente.from('trabajos').select('id, tipo').in('id', ids),
+    cliente.from('v_trabajos_progreso').select('trabajo_id, alcance_vigente, pendientes_entrega').in('trabajo_id', ids),
+  ])
+  const progreso = new Map(((p.error ? [] : p.data ?? []) as { trabajo_id: number; alcance_vigente: number | null; pendientes_entrega: number | null }[])
+    .map((x) => [Number(x.trabajo_id), x]))
+  for (const x of (t.error ? [] : t.data ?? []) as { id: number; tipo?: string | null }[]) {
+    const g = progreso.get(Number(x.id))
+    m.set(Number(x.id), { tipo: x.tipo ?? null, equipos: g?.alcance_vigente ?? null, porEntregar: g?.pendientes_entrega ?? null })
+  }
+  return m
+}
+
+function textoEquipos(f: FilaParada, t: DatosTrabajo | undefined): string | null {
+  const n = (f.accion === 'ENTREGA' && t?.porEntregar) || t?.equipos || f.planes?.cantidad_prevista || null
+  const cuantos = n ? `${n} ${n === 1 ? 'equipo' : 'equipos'}` : null
+  return [cuantos, f.planes?.descripcion_equipos?.trim()].filter(Boolean).join(' · ') || null
 }
 
 /** Confirmada o sin respuesta: solo esa parada. */

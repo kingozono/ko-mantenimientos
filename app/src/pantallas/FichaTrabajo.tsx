@@ -28,6 +28,7 @@ import { CerrarTrabajo } from '../componentes/CerrarTrabajo'
 import { DiagnosticosTrabajo } from '../componentes/DiagnosticosTrabajo'
 import { seDiagnostica } from '../lib/diagnostico'
 import { AnularTrabajo } from '../componentes/AnularTrabajo'
+import { VisitasPorAvisar } from '../componentes/avisar/VisitasPorAvisar'
 import { useAnularDisponible } from '../lib/anularTrabajo'
 
 type Carga = { tipo: 'cargando' } | { tipo: 'error'; mensaje: string } | { tipo: 'no' } | { tipo: 'ok'; ficha: Ficha }
@@ -157,6 +158,7 @@ export function FichaTrabajo({ cliente }: { cliente: SupabaseClient }) {
             {/* Encargo 3 (móvil V1.2): el diagnóstico de cada equipo, para preparar el presupuesto en la oficina. Solo lectura. */}
             {seDiagnostica(t.tipo) && <DiagnosticosTrabajo cliente={cliente} trabajoId={t.id} />}
           </EquiposFicha>
+          {abierto && <VisitasPorAvisar cliente={cliente} de={{ trabajoId: t.id, planId: t.plan_id }} titulo="Visitas previstas" />}
           {abierto && seTerminaAqui(t.tipo) && sesion.tipo === 'dentro' && (
             <TerminarTrabajo cliente={cliente} usuarioId={sesion.perfil.id} trabajoId={t.id} tipo={t.tipo} centroId={t.centro_id}
               marcaCargo={rol !== 'tecnico'} dondeSeHace={t.donde_se_hace} conEntrega={acciones.includes('entrega')}

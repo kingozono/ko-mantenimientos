@@ -23,6 +23,8 @@ import { TituloSeccion } from '../componentes/ui/Seccion'
 import { leerAvisos, TEXTO_TIPO, type Aviso } from '../lib/avisos'
 import { textoPedido, textoVisita, usePedidosHechos } from '../lib/pedidoParada'
 import { AvisoDeVisita, useVisitas } from '../componentes/avisar/VisitasPorAvisar'
+import { useMovilAdmin } from '../lib/movilAdmin'
+import { useOrdenarConDedo } from '../componentes/movilAdmin/useOrdenarConDedo'
 import { abrirTrabajoRecogida, accionRecogida, enlazarParada } from '../lib/recogidaParada'
 
 const ACCIONES: { valor: Accion; texto: string }[] = [
@@ -48,6 +50,8 @@ export const AYUDA = {
   ruta: 'Orden propuesto por Google, con tiempo y km',
   rutaSinGuardar: 'La ruta usa las paradas guardadas: guarda antes los cambios',
   pedidos: 'Prepara los pedidos de los planes de esta salida',
+  irAAnadir: 'Baja hasta lo que se puede añadir a la salida',
+  ordenar: 'Deja la lista corta para cambiar el orden con el dedo',
   subir: 'Sube la parada un puesto',
   bajar: 'Baja la parada un puesto',
   arrastrar: 'Arrastra para cambiar el orden; con el teclado, flecha arriba o abajo',
@@ -137,6 +141,11 @@ export function EditarSalida({ cliente }: { cliente: SupabaseClient }) {
   // Arrastrar paradas: de dónde sale y sobre cuál está.
   const arrastrada = useRef<number | null>(null)
   const [destino, setDestino] = useState<number | null>(null)
+  // 24/12: en el móvil de administración, las paradas se ordenan con el dedo (en una lista corta) y guardar va siempre abajo.
+  const movilAdmin = useMovilAdmin()
+  const [ordenando, setOrdenando] = useState(false)
+  const conDedo = useOrdenarConDedo({ alPasar: setDestino, alSoltar: (desde, hasta) => actualizar((s) => ({ ...s, paradas: moverA(s.paradas, desde, hasta) })) })
+  const candidatosRef = useRef<HTMLDivElement>(null)
 
   useEffect(() => {
     let vivo = true
@@ -438,8 +447,78 @@ export function EditarSalida({ cliente }: { cliente: SupabaseClient }) {
   const conEntrega = new Set(entregas.map((e) => e.trabajo_id))
   const trabajosVisibles = (trabajosAbiertos ?? []).filter((t) => !conEntrega.has(t.trabajo_id) && !trabajoEnSalida(t, salida.paradas))
 
+  const mensajes = (
+    <>
+      {error && <p className="error" role="alert">{error}</p>}
+      {aviso && <p className="aviso-linea" role="status">{aviso}</p>}
+    </>
+  )
+  const acciones = (
+    <>
+      {editable && (
+        <div className="botones">
+          <button type="button" onClick={() => void guardar()} disabled={ocupado || !cambios || anadiendo > 0 || avisoDecidir !== null}
+                  title={nueva || salida.estado === 'PREPARADA' ? AYUDA.guardarBorrador : AYUDA.guardar}>
+            {nueva || salida.estado === 'PREPARADA' ? 'Guardar borrador' : 'Guardar'}
+          </button>
+          {salida.estado === 'PREPARADA' && (
+            <button type="button" className="secundario" onClick={pedirDecidir} title={AYUDA.decidida}
+                    disabled={ocupado || anadiendo > 0 || salida.paradas.length === 0 || !salida.tecnico_id || avisoDecidir !== null}>
+              Salida decidida
+            </button>
+          )}
+          {salida.estado === 'CONFIRMADA' && salida.id !== null && (
+            <button type="button" className="secundario" onClick={() => void pedirCierre()} title={AYUDA.fin}
+                    disabled={ocupado || anadiendo > 0 || cambios || porConfirmar !== null}>
+              Fin de salida · los equipos recogidos entran al taller
+            </button>
+          )}
+        </div>
+      )}
+
+      {avisoDecidir && (
+        <div className="aviso-confirmar" role="alertdialog" aria-label="Confirmar salida decidida">
+          <p>
+            {avisoDecidir.length === 1 ? 'Hay 1 parada' : `Hay ${avisoDecidir.length} paradas`} de recogida o entrega sin trabajo abierto:
+            el técnico no podrá registrarlas. Puedes decidir la salida igualmente.
+          </p>
+          <ul>
+            {avisoDecidir.map((p) => (
+              <li key={p.id ?? p.clave ?? p.plan_id}><span className="mono">{p.plan_id}</span> {p.etiqueta || etiquetaPlan(p.plan_id)} · {TEXTO_ACCION[p.accion]}</li>
+            ))}
+          </ul>
+          <div className="botones">
+            <button type="button" onClick={() => void confirmar()} disabled={ocupado} title={AYUDA.decidirIgualmente}>Decidir igualmente</button>
+            <button type="button" className="secundario" onClick={() => setAvisoDecidir(null)} disabled={ocupado} title={AYUDA.volverDecidir}>Volver</button>
+          </div>
+        </div>
+      )}
+
+      {porConfirmar && (
+        <div className="aviso-confirmar" role="alertdialog" aria-label="Confirmar fin de salida">
+          {porConfirmar.pendientes === null
+            ? <p>No se ha podido comprobar si quedan paradas sin registrar. ¿Terminar la salida igualmente?</p>
+            : (
+              <>
+                <p>{porConfirmar.pendientes.length === 1 ? 'Queda 1 parada sin registrar' : `Quedan ${porConfirmar.pendientes.length} paradas sin registrar`}. Si terminas la salida, solo llegan al taller los equipos ya recogidos; lo que falte se registra después.</p>
+                <ul>
+                  {porConfirmar.pendientes.map((p) => (
+                    <li key={p.id}><span className="mono">{p.plan_id}</span> {p.etiqueta || etiquetaPlan(p.plan_id)} · {faltaEnParada(p)}</li>
+                  ))}
+                </ul>
+              </>
+            )}
+          <div className="botones">
+            <button type="button" onClick={() => void cerrar()} disabled={ocupado || cambios} title={AYUDA.terminar}>Terminar igualmente</button>
+            <button type="button" className="secundario" onClick={() => setPorConfirmar(null)} disabled={ocupado} title={AYUDA.volver}>Volver</button>
+          </div>
+        </div>
+      )}
+    </>
+  )
+
   return (
-    <section className="editar-salida">
+    <section className={`editar-salida${movilAdmin ? ' ma-salida' : ''}`}>
       <p className="suave"><Link to="/salidas">← Salidas</Link></p>
       <TituloSeccion etiqueta="Preparar salida"
         titulo={<>{nueva ? 'Nueva salida' : `Salida ${salida.id}`} <span className="etiqueta">{TEXTO_ESTADO_SALIDA[salida.estado]}</span></>} />
@@ -495,9 +574,18 @@ export function EditarSalida({ cliente }: { cliente: SupabaseClient }) {
           </span>
         )}
       </div>
-      {editable && salida.paradas.length > 1 && <p className="suave pequeno">Para cambiar el orden, arrastra la parada por ⠿ o usa ↑ ↓.</p>}
+      {movilAdmin && editable && (
+        <div className="botones">
+          <button type="button" className="secundario" title={AYUDA.irAAnadir} onClick={() => candidatosRef.current?.scrollIntoView({ block: 'start', behavior: 'smooth' })}>Añadir paradas</button>
+          {salida.paradas.length > 1 && (
+            <button type="button" className="secundario" aria-pressed={ordenando} title={AYUDA.ordenar} onClick={() => setOrdenando((x) => !x)}>{ordenando ? 'Terminar de ordenar' : 'Ordenar paradas'}</button>
+          )}
+        </div>
+      )}
+      {movilAdmin ? editable && ordenando && <p className="suave pequeno">Coge la parada por ⠿ y llévala a su sitio, o usa ↑ ↓. Después, guarda.</p>
+        : editable && salida.paradas.length > 1 && <p className="suave pequeno">Para cambiar el orden, arrastra la parada por ⠿ o usa ↑ ↓.</p>}
       {salida.paradas.length === 0 ? <p className="suave">Añade paradas desde la lista de abajo.</p> : (
-        <ol className="paradas-edicion">
+        <ol className={`paradas-edicion${movilAdmin && ordenando && editable ? ' ordenando' : ''}`}>
           {salida.paradas.map((p, i) => {
             const l = lugar(p)
             const visita = visitas.leidas?.salidas.flatMap((x) => x.paradas).find((x) => x.id === p.id)
@@ -572,7 +660,7 @@ export function EditarSalida({ cliente }: { cliente: SupabaseClient }) {
                 )}
                 {editable && (
                   <div className="parada-mover">
-                    <button type="button" className="secundario asa-arrastre" draggable title={AYUDA.arrastrar}
+                    <button type="button" className="secundario asa-arrastre" draggable={!movilAdmin} {...(movilAdmin ? conDedo(i) : {})} title={AYUDA.arrastrar}
                             aria-label={`Mover parada ${i + 1}`}
                             onDragStart={(e) => { arrastrada.current = i; e.dataTransfer?.setData('text/plain', String(i)); if (e.dataTransfer) e.dataTransfer.effectAllowed = 'move' }}
                             onDragEnd={() => { arrastrada.current = null; setDestino(null) }}
@@ -602,8 +690,7 @@ export function EditarSalida({ cliente }: { cliente: SupabaseClient }) {
         </ol>
       )}
 
-      {error && <p className="error" role="alert">{error}</p>}
-      {aviso && <p className="aviso-linea" role="status">{aviso}</p>}
+      {!movilAdmin && mensajes}
       {avisoEntrega && <p className="aviso-linea" role="status">{avisoEntrega}</p>}
       {noEncontrados.length > 0 && (
         <p className="error" role="alert">
@@ -611,68 +698,11 @@ export function EditarSalida({ cliente }: { cliente: SupabaseClient }) {
           los vencimientos que puedes ver): {noEncontrados.join(', ')}.
         </p>
       )}
-      {editable && (
-        <div className="botones">
-          <button type="button" onClick={() => void guardar()} disabled={ocupado || !cambios || anadiendo > 0 || avisoDecidir !== null}
-                  title={nueva || salida.estado === 'PREPARADA' ? AYUDA.guardarBorrador : AYUDA.guardar}>
-            {nueva || salida.estado === 'PREPARADA' ? 'Guardar borrador' : 'Guardar'}
-          </button>
-          {salida.estado === 'PREPARADA' && (
-            <button type="button" className="secundario" onClick={pedirDecidir} title={AYUDA.decidida}
-                    disabled={ocupado || anadiendo > 0 || salida.paradas.length === 0 || !salida.tecnico_id || avisoDecidir !== null}>
-              Salida decidida
-            </button>
-          )}
-          {salida.estado === 'CONFIRMADA' && salida.id !== null && (
-            <button type="button" className="secundario" onClick={() => void pedirCierre()} title={AYUDA.fin}
-                    disabled={ocupado || anadiendo > 0 || cambios || porConfirmar !== null}>
-              Fin de salida · los equipos recogidos entran al taller
-            </button>
-          )}
-        </div>
-      )}
-
-      {avisoDecidir && (
-        <div className="aviso-confirmar" role="alertdialog" aria-label="Confirmar salida decidida">
-          <p>
-            {avisoDecidir.length === 1 ? 'Hay 1 parada' : `Hay ${avisoDecidir.length} paradas`} de recogida o entrega sin trabajo abierto:
-            el técnico no podrá registrarlas. Puedes decidir la salida igualmente.
-          </p>
-          <ul>
-            {avisoDecidir.map((p) => (
-              <li key={p.id ?? p.clave ?? p.plan_id}><span className="mono">{p.plan_id}</span> {p.etiqueta || etiquetaPlan(p.plan_id)} · {TEXTO_ACCION[p.accion]}</li>
-            ))}
-          </ul>
-          <div className="botones">
-            <button type="button" onClick={() => void confirmar()} disabled={ocupado} title={AYUDA.decidirIgualmente}>Decidir igualmente</button>
-            <button type="button" className="secundario" onClick={() => setAvisoDecidir(null)} disabled={ocupado} title={AYUDA.volverDecidir}>Volver</button>
-          </div>
-        </div>
-      )}
-
-      {porConfirmar && (
-        <div className="aviso-confirmar" role="alertdialog" aria-label="Confirmar fin de salida">
-          {porConfirmar.pendientes === null
-            ? <p>No se ha podido comprobar si quedan paradas sin registrar. ¿Terminar la salida igualmente?</p>
-            : (
-              <>
-                <p>{porConfirmar.pendientes.length === 1 ? 'Queda 1 parada sin registrar' : `Quedan ${porConfirmar.pendientes.length} paradas sin registrar`}. Si terminas la salida, solo llegan al taller los equipos ya recogidos; lo que falte se registra después.</p>
-                <ul>
-                  {porConfirmar.pendientes.map((p) => (
-                    <li key={p.id}><span className="mono">{p.plan_id}</span> {p.etiqueta || etiquetaPlan(p.plan_id)} · {faltaEnParada(p)}</li>
-                  ))}
-                </ul>
-              </>
-            )}
-          <div className="botones">
-            <button type="button" onClick={() => void cerrar()} disabled={ocupado || cambios} title={AYUDA.terminar}>Terminar igualmente</button>
-            <button type="button" className="secundario" onClick={() => setPorConfirmar(null)} disabled={ocupado} title={AYUDA.volver}>Volver</button>
-          </div>
-        </div>
-      )}
+      {!movilAdmin && acciones}
 
       {editable && (
         <>
+          <div ref={candidatosRef} className="ma-ancla" />
           {entregas.length > 0 && (
             <>
               <h2>Equipos por entregar</h2>
@@ -780,6 +810,10 @@ export function EditarSalida({ cliente }: { cliente: SupabaseClient }) {
             ))}
           </div>
         </>
+      )}
+      {/* En el móvil de administración, los mensajes, las confirmaciones y guardar van juntos abajo, siempre a la vista. */}
+      {movilAdmin && (editable || error || aviso || porConfirmar) && (
+        <div className="ma-guardar" role="group" aria-label="Guardar la salida">{mensajes}{acciones}</div>
       )}
     </section>
   )

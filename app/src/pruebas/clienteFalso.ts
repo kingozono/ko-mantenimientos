@@ -112,7 +112,8 @@ export function clienteFalso(opciones: {
   const from = vi.fn((tabla: string) => {
     if (opciones.sinRed) return consultaFalsa([], 'TypeError: Failed to fetch', 0)
     // Borrador de fechas (20261223190000): si la prueba no pone la vista, la base es una sin esa migración.
-    if (tabla === 'v_planes_borradores' && !opciones.tablas?.[tabla]) {
+    // Y lo mismo con las familias y grupos de artículos (20261224110000).
+    if (['v_planes_borradores', 'v_familias_articulos', 'v_grupos_articulos'].includes(tabla) && !opciones.tablas?.[tabla]) {
       return consultaFalsa([], { code: 'PGRST205', message: `Could not find the table 'public.${tabla}' in the schema cache` }, 404)
     }
     if (tabla !== 'usuarios') {

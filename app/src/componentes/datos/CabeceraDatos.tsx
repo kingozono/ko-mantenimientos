@@ -3,10 +3,11 @@
 import type { ReactNode } from 'react'
 import { Link } from 'react-router-dom'
 import { DatoFicha } from '../ficha/PiezasFicha'
+import { TEXTO } from '../../lib/clasificacionArticulos'
 import type { Tarjeta } from '../../lib/arbolDatos'
 import { DEF, TABLAS_DATOS, type Tabla } from '../../lib/datosMaestros'
 
-export type PestanaDatos = Tabla | 'correcciones' | 'articulos'
+export type PestanaDatos = Tabla | 'correcciones' | 'articulos' | 'familia' | 'grupo'
 
 function Pestanas({ activa }: { activa: PestanaDatos }) {
   return (
@@ -15,6 +16,9 @@ function Pestanas({ activa }: { activa: PestanaDatos }) {
         <Link key={t} to={`/datos?tabla=${t}`} aria-current={activa === t ? 'page' : undefined}>{DEF[t].etiqueta}</Link>
       ))}
       <Link to="/datos/articulos" aria-current={activa === 'articulos' ? 'page' : undefined}>Artículos</Link>
+      {(['familia', 'grupo'] as const).map((que) => (
+        <Link key={que} to={`/datos/${TEXTO[que].ruta}`} aria-current={activa === que ? 'page' : undefined}>{TEXTO[que].pestana}</Link>
+      ))}
       <Link to="/datos/correcciones" aria-current={activa === 'correcciones' ? 'page' : undefined}>Correcciones</Link>
     </nav>
   )

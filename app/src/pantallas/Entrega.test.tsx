@@ -284,7 +284,7 @@ describe('Entrega', () => {
       }
       return { data: { estado: 'APLICADA', resultado: 1, conflicto_id: null }, error: null, status: 200 }
     } })
-    await entregarSinFirma('Entregar 4 de 4')
+    await entregarSinFirma('Solo entregar 4 de 4')
     red = true
     await act(async () => { window.dispatchEvent(new Event('online')) })
     expect(await screen.findByText('Lo terminado ya está entregado.')).toBeInTheDocument()
@@ -294,7 +294,7 @@ describe('Entrega', () => {
     montar(72, { rpc: async () => sinRed })
     const form = await screen.findByRole('form', { name: 'Registrar el resultado del servicio' })
     expect(within(form).queryByTestId('entrega-anotada')).toBeNull()
-    await entregarSinFirma('Entregar 4 de 4')
+    await entregarSinFirma('Solo entregar 4 de 4')
     expect(await within(form).findByTestId('entrega-anotada')).toHaveTextContent('La entrega ya está anotada. Falta registrar el resultado del servicio.')
     expect(within(form).getByRole('button', { name: 'Registrar mantenimiento realizado' })).toBeEnabled()
   })
@@ -763,7 +763,7 @@ describe('Entrega · trabajo del centro: solo lo que está en el taller', () => 
     expect(within(filaDe('FIC-0021')).getByText('Mantenido en el centro')).toBeInTheDocument()
     expect(within(filaDe('FIC-0022')).getByText('Mantenido en el centro')).toBeInTheDocument()
     expect(within(filaDe('FIC-0023')).getByText('Terminado')).toBeInTheDocument()
-    await userEvent.click(screen.getByRole('button', { name: 'Entregar 1 de 1' }))
+    await userEvent.click(screen.getByRole('button', { name: 'Solo entregar 1 de 1' }))
     const panel = screen.getByRole('group', { name: 'Justificante de entrega' })
     const lista = within(panel).getByRole('list', { name: 'Equipos del justificante' })
     expect(lista).toHaveTextContent('FIC-0023')
@@ -795,7 +795,7 @@ describe('Entrega · trabajo del centro: solo lo que está en el taller', () => 
     const { almacen } = montar(75, { sinRed: true })
     expect(await screen.findByText(/Sin conexión: equipos según la lectura de las/)).toBeInTheDocument()
     expect(screen.queryByRole('checkbox', { name: 'Generador ficticio E · nº FIC-0021' })).toBeNull()
-    await entregarSinFirma('Entregar 1 de 1')
+    await entregarSinFirma('Solo entregar 1 de 1')
     await waitFor(async () => expect(await anotadas(almacen)).toEqual([
       ['trabajo_entregar', { trabajo_id: 75, fecha: FECHA, filas: [23] }]]))
   })
@@ -806,7 +806,7 @@ describe('Entrega · trabajo del centro: solo lo que está en el taller', () => 
       perfil: { nombre: 'Técnico ficticio', rol: 'tecnico', activo: true }, rpc: (async () => sinRed) as never })
     render(<MemoryRouter initialEntries={['/trabajos/75/entrega']}><App config={configOk} cliente={f.cliente} almacen={almacen} /></MemoryRouter>)
     await screen.findByText(/3 terminados/)
-    expect(screen.getByRole('button', { name: 'Entregar 3 de 3' })).toBeEnabled()
+    expect(screen.getByRole('button', { name: 'Solo entregar 3 de 3' })).toBeEnabled()
     expect(screen.queryByText('Mantenido en el centro')).toBeNull()
   })
 
@@ -814,7 +814,7 @@ describe('Entrega · trabajo del centro: solo lo que está en el taller', () => 
     const t = tablasCentro()
     montar(75, { tablas: { ...t, trabajos: [{ id: 75, donde_se_hace: 'TALLER' }] } })
     await screen.findByText(/3 terminados/)
-    expect(screen.getByRole('button', { name: 'Entregar 3 de 3' })).toBeEnabled()
+    expect(screen.getByRole('button', { name: 'Solo entregar 3 de 3' })).toBeEnabled()
     expect(screen.queryByText('Mantenido en el centro')).toBeNull()
   })
 })
@@ -841,3 +841,103 @@ describe('Entrega · foto del equipo (entorno y estado)', () => {
   })
 })
 
+
+// 25/12/2026 (administración: «algún botón que haga 2 pasos para evitar tantas pulsaciones»).
+describe('Entrega · todo seguido con un botón', () => {
+  /** Base de mentira: aplica entrega y resultado (o lo que diga `falla`) y apunta el orden de las llamadas. */
+  function base(opciones: { falla?: string; cierre?: () => unknown } = {}) {
+    const tablas = tablasEntrega()
+    const orden: string[] = []
+    const rpc: Rpc = async (fn, args) => {
+      const op = fn === 'fn_movil_enviar' ? String(args.p_operacion) : fn
+      if (fn === 'fn_trabajo_cerrar') { orden.push(op); return opciones.cierre?.() ?? { data: 72, error: null, status: 200 } }
+      if (fn === 'fn_justificante_registrar') { orden.push(op); return { data: 1, error: null, status: 200 } }
+      if (fn !== 'fn_movil_enviar') return { data: null, error: { message: fn }, status: 500 }
+      orden.push(op)
+      if (op === opciones.falla) return { data: null, error: { message: 'Rechazo ficticio' }, status: 400 }
+      if (op === 'trabajo_entregar') {
+        tablas.trabajo_equipos.find((x) => x.id === 4)!.situacion = 'ENTREGADO'
+        Object.assign(tablas.v_trabajos_progreso.find((x) => x.trabajo_id === 72)!, { entregados: 4, pendientes_entrega: 0 })
+      }
+      if (op === 'trabajo_registrar_resultado') tablas.servicios.push({ id: 802, trabajo_id: 72, resultado: 'REALIZADO', anulado: false })
+      return { data: { estado: 'APLICADA', resultado: 1, conflicto_id: null }, error: null, status: 200 }
+    }
+    return { tablas, orden, rpc }
+  }
+  async function seguido(boton: string, confirmar: string) {
+    await userEvent.click(await screen.findByRole('button', { name: boton }))
+    await userEvent.click(await screen.findByRole('button', { name: 'Sin firma' }))
+    await userEvent.click(screen.getByRole('radio', { name: 'El cliente no está' }))
+    await userEvent.click(screen.getByRole('button', { name: confirmar }))
+  }
+
+  it('administración: «Entregar y cerrar» entrega, registra el resultado con lo escrito abajo y cierra, por ese orden', async () => {
+    const { tablas, orden, rpc } = base()
+    const { almacen } = montar(72, { rol: 'administracion', tablas, rpc })
+    await userEvent.type(await screen.findByLabelText(/Periodicidad confirmada/), '6')
+    expect(screen.getByTestId('efecto-seguido')).toHaveTextContent('Renueva el vencimiento del plan desde el día en que se terminó el último equipo (04/12/2026)')
+    await seguido('Entregar y cerrar', 'Confirmar y cerrar')
+    expect(await screen.findByText(/Trabajo cerrado\./)).toBeInTheDocument()
+    expect(orden).toEqual(['trabajo_entregar', 'trabajo_registrar_resultado', 'fn_justificante_registrar', 'fn_trabajo_cerrar'])
+    const a = await ops(almacen)
+    expect(a.map((x) => x.operacion)).toEqual(['trabajo_entregar', 'trabajo_registrar_resultado'])
+    expect(a[1].args).toMatchObject({ trabajo_id: 72, periodicidad_confirmada: 6 })
+  })
+
+  it('periodicidad no válida: no se entrega nada', async () => {
+    const { almacen } = montar(72, { rol: 'administracion' })
+    await userEvent.type(await screen.findByLabelText(/Periodicidad confirmada/), '99')
+    await userEvent.click(screen.getByRole('button', { name: 'Entregar y cerrar' }))
+    expect(await screen.findByText('La periodicidad va en meses, de 1 a 60.')).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Sin firma' })).toBeNull()
+    expect(await ops(almacen)).toHaveLength(0)
+  })
+
+  it('el técnico entrega y registra de una vez, también sin cobertura, pero no cierra', async () => {
+    const { almacen, f } = montar(72)
+    await seguido('Entregar y registrar', 'Confirmar entrega y resultado')
+    await waitFor(async () => expect((await ops(almacen)).map((a) => a.operacion)).toEqual(['trabajo_entregar', 'trabajo_registrar_resultado']))
+    expect(screen.queryByText(/se cerrará/)).toBeNull()
+    expect(f.rpc).not.toHaveBeenCalledWith('fn_trabajo_cerrar', expect.anything())
+  })
+
+  it('la oficina no registra resultados: sin él solo entrega; si ya está registrado, entrega y cierra', async () => {
+    montar(72, { rol: 'oficina' })
+    expect(await screen.findByRole('button', { name: 'Entregar 4 de 4' })).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /y cerrar|y registrar/ })).toBeNull()
+    cleanup()
+    const { tablas, orden, rpc } = base()
+    tablas.servicios.push({ id: 803, trabajo_id: 72, resultado: 'REALIZADO', anulado: false })
+    montar(72, { rol: 'oficina', tablas, rpc })
+    await seguido('Entregar y cerrar', 'Confirmar y cerrar')
+    expect(await screen.findByText(/Trabajo cerrado\./)).toBeInTheDocument()
+    expect(orden).not.toContain('trabajo_registrar_resultado')
+  })
+
+  it('con algo por terminar o sin entregar todo, solo el botón de siempre', async () => {
+    montar(71, { rol: 'administracion' })
+    expect(await screen.findByRole('button', { name: 'Entregar 2 de 2' })).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Entregar y cerrar' })).toBeNull()
+  })
+
+  it('si el servidor rechaza una anotación, no se cierra y se dice', async () => {
+    const { tablas, orden, rpc } = base({ falla: 'trabajo_registrar_resultado' })
+    montar(72, { rol: 'administracion', tablas, rpc })
+    await seguido('Entregar y cerrar', 'Confirmar y cerrar')
+    expect(await screen.findByText(/El trabajo sigue abierto: Alguna de las anotaciones no se ha aplicado/)).toBeInTheDocument()
+    expect(orden).not.toContain('fn_trabajo_cerrar')
+  })
+
+  it('si falla el cierre, se dice y se repite solo el cierre, con la misma clave', async () => {
+    let n = 0
+    const { tablas, orden, rpc } = base({ cierre: () => (n++ === 0 ? sinRed : { data: 72, error: null, status: 200 }) })
+    const { f } = montar(72, { rol: 'administracion', tablas, rpc })
+    await seguido('Entregar y cerrar', 'Confirmar y cerrar')
+    await userEvent.click(await screen.findByRole('button', { name: 'Reintentar el cierre' }))
+    expect(await screen.findByText(/Trabajo cerrado\./)).toBeInTheDocument()
+    expect(orden.filter((o) => o === 'trabajo_entregar')).toHaveLength(1)
+    const claves = f.rpc.mock.calls.filter((c: unknown[]) => c[0] === 'fn_trabajo_cerrar').map((c: unknown[]) => (c[1] as { p_clave: string }).p_clave)
+    expect(claves).toHaveLength(2)
+    expect(claves[0]).toBe(claves[1])
+  })
+})

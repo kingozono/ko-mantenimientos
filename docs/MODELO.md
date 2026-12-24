@@ -23,7 +23,7 @@ Migración: `supabase/migrations/20261130100000_esquema_v3.sql`. 20 tablas (las 
 `tipos_servicio` (24/12/2026) guarda los tipos que se eligen en un plan (`planes.modalidad_sat`, su código). Cada empresa pone los suyos en Datos → Tipos de servicio.
 
 - La lógica va por sus parámetros, nunca por el nombre ni por el código: `donde_se_hace` (`CENTRO` | `TALLER` | `REMOTO`) y `movimiento` (`NO_SE_MUEVE` | `TECNICO` | `CLIENTE` | `AGENCIA`).
-- Al poner el tipo, `planes.donde_se_hace` sale de él si es `CENTRO` o `TALLER` (disparador `planes_tipo_servicio`); sin tipo o a distancia se pone a mano. Los trabajos ya abiertos no cambian.
+- Al poner el tipo, `planes.donde_se_hace` sale de él si es `CENTRO` o `TALLER` (disparador `planes_tipo_servicio`); sin tipo o a distancia se pone a mano. Los trabajos ya abiertos no cambian. En la carga del Excel gana la app: si trae otro «Dónde se hace», manda el del tipo.
 - Los parámetros de un tipo que usa algún plan no se cambian: se crea otro y se desactiva ese.
 
 ## Por qué `trabajo_equipos` es así
@@ -53,3 +53,11 @@ El **alcance** (qué incluía el trabajo) va aparte, en `trabajo_alcance`: una f
 La regla «un solo servicio vigente por trabajo y resultado» (índice único en `servicios`) impide que una rectificación cree un segundo parcial: se recupera el que había.
 
 Las pruebas de este encargo comprueban la estructura (tablas, RLS, restricciones). Las del caso B completo con fecha simulada llegan con el encargo «Caso B».
+
+## Familias y grupos/modelos de artículos (24/12/2026)
+
+- `familias_articulos` es un árbol (`familia_padre_id`, sin ciclos) y `grupos_articulos` es el Grupo/Modelo de Líder, sin árbol y con familia opcional. Los grupos no son los modelos de equipos (`modelos_equipos`) ni se enlazan con ellos.
+- Un artículo tiene como mucho una familia (`articulos.familia_id`) y como mucho un grupo (`articulos.grupo_id`), independientes entre sí.
+- `articulos.familia_codigo` y `familia_nombre` son una copia de lectura que pone un disparador a partir de `familia_id`: no se escriben.
+- De un artículo de Líder, en la app solo se cambian la familia y el grupo (`fn_articulo_guardar`). La importación rellena los que falten y no cambia los que ya hay, salvo con `p_cambiar_apartados`, que es lo que usa la recuperación de un respaldo.
+- Se crean, cambian y desactivan solo con `fn_familia_articulos_guardar` y `fn_grupo_articulos_guardar`. La importación nunca crea ninguna: si falta, se niega y dice cuál.

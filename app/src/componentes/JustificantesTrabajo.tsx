@@ -6,6 +6,7 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import type { SupabaseClient } from '@supabase/supabase-js'
 import { useColaSiHay } from '../lib/cola/ProveedorCola'
 import { TEXTO_ESTADO_FOTO } from '../lib/cola/tipos'
+import { textoEnvio } from '../lib/entrega'
 
 type EquipoJ = { id: number; equipo_id: number | null; modelo: string | null; numero_serie: string | null; cantidad: number
   /** #322: en una entrega, si es el mismo equipo recogido, un equivalente revisado o no consta. */
@@ -19,8 +20,17 @@ type Justificante = { id: number; tipo: 'RECOGIDA' | 'ENTREGA'; fecha: string; f
   /** #322: qué acredita ese acto de firma (recogida: TRASLADO y, solo con la cláusula de renovación firmada, ENCARGO; entrega: DEVOLUCION). */
   acredita?: ('TRASLADO' | 'ENCARGO' | 'DEVOLUCION')[]
   /** #322: OPERACION (los equipos de esa operación) o SIN_DETALLE (recogida antigua: no consta qué movió). */
-  detalle_equipos?: 'OPERACION' | 'SIN_DETALLE' }
+  detalle_equipos?: 'OPERACION' | 'SIN_DETALLE'
+  /** 22/12/2026: medio de la entrega (EN_MANO o RECOGE_CLIENTE); null en recogidas, en entregas anteriores o sin la migración. */
+  medio_entrega?: 'EN_MANO' | 'RECOGE_CLIENTE' | null }
+/** 22/12/2026: envío por mensajería de una entrega (transporte de SALIDA por agencia nuestra). No lleva firma. */
+type Envio = { id: number; estado: string; agencia: string | null; seguimiento: string | null; fecha_salida: string | null
+  fecha_llegada: string | null; filas: number[] | null }
 type Carga = { tipo: 'cargando' } | { tipo: 'sin_tabla' } | { tipo: 'error'; mensaje: string } | { tipo: 'ok'; lista: Justificante[] }
+
+const COLUMNAS = 'id, tipo, fecha, firmado, ruta_storage, motivo_sin_firma, cantidad_firmada, equipos, equipos_vistos, equipos_movidos, acredita, detalle_equipos, operacion_clave'
+const MEDIO = { EN_MANO: 'en mano', RECOGE_CLIENTE: 'lo recogió el cliente en el taller' } as const
+const ESTADO_ENVIO: Record<string, string> = { EN_CAMINO: 'en camino', RECIBIDO: 'recibido por el cliente', PREVISTO: 'previsto' }
 
 const TIPO = { RECOGIDA: 'Recogida', ENTREGA: 'Entrega' } as const
 const fechaCorta = (f: string) => { const [a, m, d] = f.slice(0, 10).split('-'); return `${d}/${m}/${a}` }
@@ -28,17 +38,23 @@ const ENTREGA_LINEA = { MISMO: 'el mismo equipo recogido', EQUIVALENTE: 'equival
 const ACREDITA = { TRASLADO: 'traslado de los equipos', ENCARGO: 'encargo de renovación (texto aceptado)', DEVOLUCION: 'devolución' } as const
 const textoEquipo = (e: EquipoJ) => `${e.modelo ?? (e.equipo_id ? 'Equipo' : 'Sin identificar')}${e.numero_serie ? ` · nº ${e.numero_serie}` : ''}${e.cantidad > 1 ? ` × ${e.cantidad}` : ''}${e.entrega ? ` (${ENTREGA_LINEA[e.entrega]})` : ''}`
 
-export function JustificantesTrabajo({ cliente, trabajoId }: { cliente: SupabaseClient; trabajoId: number }) {
+export function JustificantesTrabajo({ cliente, trabajoId, conEnvios = false }: {
+  cliente: SupabaseClient; trabajoId: number
+  /** En la entrega: también los envíos por mensajería (sin firma: «Enviado por mensajería · agencia · nº»). */
+  conEnvios?: boolean
+}) {
   const cola = useColaSiHay()
   const [carga, setCarga] = useState<Carga>({ tipo: 'cargando' })
+  const [envios, setEnvios] = useState<Envio[]>([])
   const [firmas, setFirmas] = useState<Record<number, string | { error: string }>>({})
 
   const leer = useCallback(() => {
     let vivo = true
     setCarga({ tipo: 'cargando' })
-    cliente.from('justificantes')
-      .select('id, tipo, fecha, firmado, ruta_storage, motivo_sin_firma, cantidad_firmada, equipos, equipos_vistos, equipos_movidos, acredita, detalle_equipos, operacion_clave')
-      .eq('trabajo_id', trabajoId).order('id')
+    // Con el medio de la entrega; si la base aún no tiene la columna (migración sin aplicar), sin él.
+    const consulta = (cols: string) => cliente.from('justificantes').select(cols).eq('trabajo_id', trabajoId).order('id')
+    Promise.resolve(consulta(`${COLUMNAS}, medio_entrega`))
+      .then((r) => r.error && (r.error.code === '42703' || /medio_entrega/.test(r.error.message)) ? consulta(COLUMNAS) : r)
       .then(({ data, error }) => {
         if (!vivo) return
         if (error) {
@@ -47,12 +63,20 @@ export function JustificantesTrabajo({ cliente, trabajoId }: { cliente: Supabase
           else setCarga({ tipo: 'error', mensaje: error.message })
           return
         }
-        setCarga({ tipo: 'ok', lista: (data ?? []) as Justificante[] })
+        setCarga({ tipo: 'ok', lista: (data ?? []) as unknown as Justificante[] })
       }, (e: Error) => vivo && setCarga({ tipo: 'error', mensaje: e.message }))
+    // Envíos por mensajería del trabajo: solo informan; si no se pueden leer, no se enseñan (sin alarma).
+    if (conEnvios) {
+      Promise.resolve(cliente.from('transportes').select('id, estado, agencia, seguimiento, fecha_salida, fecha_llegada, filas')
+        .eq('trabajo_id', trabajoId).eq('sentido', 'SALIDA').eq('medio', 'AGENCIA_NUESTRA').eq('contenido', 'EQUIPOS').order('id'))
+        .then(({ data, error }) => { if (vivo) setEnvios(error ? [] : ((data ?? []) as Envio[]).filter((e) => e.estado !== 'ANULADO')) },
+          () => { if (vivo) setEnvios([]) })
+    }
     return () => { vivo = false }
-  }, [cliente, trabajoId])
+  }, [cliente, trabajoId, conEnvios])
   // Cuando un justificante de este móvil llega al servidor, se vuelve a leer la lista (pasa de «en este móvil» a registrado).
-  const llegados = (cola?.anotaciones ?? []).filter((a) => a.operacion === 'justificante_registrar'
+  const llegados = (cola?.anotaciones ?? []).filter((a) => (a.operacion === 'justificante_registrar'
+    || (conEnvios && a.operacion === 'trabajo_entregar' && a.args.medio === 'MENSAJERIA'))
     && Number(a.args.trabajo_id) === trabajoId && a.estado === 'REGISTRADA').length
   useEffect(() => leer(), [leer, llegados])
 
@@ -73,7 +97,7 @@ export function JustificantesTrabajo({ cliente, trabajoId }: { cliente: Supabase
   const locales = (cola?.anotaciones ?? []).filter((a) => a.operacion === 'justificante_registrar'
     && Number(a.args.trabajo_id) === trabajoId && a.estado !== 'REGISTRADA' && !enServidor.has(String(a.args.operacion)))
 
-  if (carga.tipo === 'sin_tabla' && locales.length === 0) return null
+  if (carga.tipo === 'sin_tabla' && locales.length === 0 && envios.length === 0) return null
   return (
     <section className="bloque justificantes" aria-labelledby={`justificantes-${trabajoId}`}>
       <h2 id={`justificantes-${trabajoId}`}>Justificantes</h2>
@@ -93,7 +117,18 @@ export function JustificantesTrabajo({ cliente, trabajoId }: { cliente: Supabase
         <p className="error" role="alert">No se han podido leer los justificantes: {carga.mensaje}{' '}
           <button type="button" className="secundario" onClick={() => leer()}>Reintentar</button></p>
       )}
-      {carga.tipo === 'ok' && carga.lista.length === 0 && locales.length === 0 && <p className="suave">Todavía no hay justificantes de este trabajo.</p>}
+      {envios.length > 0 && (
+        <ul className="lista-justificantes" aria-label="Envíos por mensajería">
+          {envios.map((e) => (
+            <li key={`envio-${e.id}`}>
+              <strong>Entrega{e.fecha_salida ? ` del ${fechaCorta(e.fecha_salida)}` : ''}</strong> · {textoEnvio(e.agencia, e.seguimiento)}
+              <div className="suave pequeno">Sin firma: se da por entregado al dárselo a la agencia. Envío {ESTADO_ENVIO[e.estado] ?? e.estado.toLowerCase()}
+                {e.fecha_llegada ? ` (${fechaCorta(e.fecha_llegada)})` : ''} · {e.filas?.length ?? 0} {(e.filas?.length ?? 0) === 1 ? 'línea' : 'líneas'} de equipos.</div>
+            </li>
+          ))}
+        </ul>
+      )}
+      {carga.tipo === 'ok' && carga.lista.length === 0 && locales.length === 0 && envios.length === 0 && <p className="suave">Todavía no hay justificantes de este trabajo.</p>}
       {carga.tipo === 'ok' && carga.lista.length > 0 && (
         <ul className="lista-justificantes" aria-label="Justificantes registrados">
           {carga.lista.map((j) => {
@@ -104,7 +139,7 @@ export function JustificantesTrabajo({ cliente, trabajoId }: { cliente: Supabase
             const firma = firmas[j.id]
             return (
               <li key={j.id}>
-                <strong>{TIPO[j.tipo]} del {fechaCorta(j.fecha)}</strong> · {j.firmado ? 'firmado por el cliente' : <>sin firma: {j.motivo_sin_firma}</>}
+                <strong>{TIPO[j.tipo]} del {fechaCorta(j.fecha)}</strong>{j.medio_entrega ? ` (${MEDIO[j.medio_entrega]})` : ''} · {j.firmado ? 'firmado por el cliente' : <>sin firma: {j.motivo_sin_firma}</>}
                 {j.acredita && j.acredita.length > 0 && (
                   <div className="suave pequeno">Acredita: {j.acredita.map((a) => ACREDITA[a]).join(' y ')}</div>
                 )}

@@ -1,7 +1,7 @@
 // Catálogo de artículos (#545) e importador del fichero de Líder.
 // Se leen directamente; se escriben SOLO con las funciones de la base de datos:
-//   · fn_articulos_importar(p_clave, p_filas)   alta o actualización por código (Oficina y Administración)
-//   · fn_articulo_guardar(p_clave, p_articulo)  alta a mano, pendiente de dar de alta en Líder
+//   · fn_articulos_importar(p_clave, p_filas)   alta o actualización por código (Oficina y Administración); no pisa familia ni grupo
+//   · fn_articulo_guardar(p_clave, p_articulo)  alta a mano, pendiente de dar de alta en Líder; de uno de Líder, solo familia y grupo
 //   · fn_modelo_piezas_guardar(p_clave, p_modelo_id, p_piezas)  escandallo de un modelo
 // Sin la migración aplicada, las lecturas devuelven null y las pantallas lo dicen: nada se rompe.
 // Repositorio público: sin datos.
@@ -18,6 +18,12 @@ export type Articulo = {
   vigente: boolean
   familia_codigo: string | null
   familia_nombre: string | null
+  /** La familia de verdad (24/12/2026); código y nombre son su copia. Sin definir si la base aún no la tiene. */
+  familia_id?: number | null
+  /** Grupo/modelo de artículos (24/12/2026), aparte de la familia. Sin definir si la base aún no lo tiene. */
+  grupo_id?: number | null
+  grupo_codigo?: string | null
+  grupo_nombre?: string | null
   unidad: string | null
   origen: 'LIDER' | 'MANUAL'
   /** Última vez que llegó en una importación (vacío si nunca), alta en la app y último cambio. */
@@ -35,6 +41,11 @@ export type ArticuloEntrada = {
   iva_porcentaje?: number | null
   es_servicio?: boolean | null
   vigente?: boolean | null
+  /** A mano, o de un respaldo; un fichero de Líder trae código o nombre. */
+  familia_id?: number | null
+  grupo_id?: number | null
+  grupo_codigo?: string | null
+  grupo_nombre?: string | null
   familia_codigo?: string | null
   familia_nombre?: string | null
   unidad?: string | null
@@ -43,6 +54,13 @@ export type ArticuloEntrada = {
 export type Pieza = { articulo_id: number; cantidad: number; cubre_total?: boolean; cubre_select?: boolean }
 
 const COLUMNAS_ARTICULO = 'id, codigo, descripcion, pvp_centimos, iva_porcentaje, es_servicio, vigente, familia_codigo, familia_nombre, unidad, origen, importado_en, creado_en, actualizado_en'
+/** Con su familia y su grupo y, si la base aún no los tiene (migración 20261224110000 sin aplicar), sin ellos. */
+async function conApartados<R extends { error: { code?: string; message?: string } | null }>(leer: (columnas: string) => PromiseLike<R>): Promise<R> {
+  const r = await leer(`${COLUMNAS_ARTICULO}, familia_id, grupo_id, grupo:grupos_articulos(codigo, nombre)`)
+  return r.error && (r.error.code === '42703' || r.error.code === 'PGRST200') ? leer(COLUMNAS_ARTICULO) : r
+}
+const articulo = ({ grupo, ...a }: Articulo & { grupo?: { codigo: string | null; nombre: string } | null }): Articulo =>
+  (grupo === undefined ? a : { ...a, grupo_codigo: grupo?.codigo ?? null, grupo_nombre: grupo?.nombre ?? null })
 
 /** Base sin la migración: la tabla no existe. No es un fallo de la app; la pantalla lo explica. */
 const faltaTabla = (e: { code?: string; message?: string } | null) =>
@@ -52,9 +70,9 @@ const faltaTabla = (e: { code?: string; message?: string } | null) =>
 export async function leerArticulos(cliente: SupabaseClient): Promise<Articulo[] | null> {
   const todos: Articulo[] = []
   for (let desde = 0; ; desde += 1000) {
-    const { data, error } = await cliente.from('articulos').select(COLUMNAS_ARTICULO).order('codigo').range(desde, desde + 999)
+    const { data, error } = await conApartados((c) => cliente.from('articulos').select(c).order('codigo').range(desde, desde + 999))
     if (error) { if (faltaTabla(error)) return null; throw new Error(error.message) }
-    todos.push(...((data ?? []) as Articulo[]))
+    todos.push(...((data ?? []) as unknown as Articulo[]).map(articulo))
     if (!data || data.length < 1000) return todos
   }
 }
@@ -65,9 +83,9 @@ export async function leerArticulos(cliente: SupabaseClient): Promise<Articulo[]
 export async function leerCatalogoEntero(cliente: SupabaseClient): Promise<Articulo[]> {
   const todos: Articulo[] = []
   for (;;) {
-    const { data, error, count } = await cliente.from('articulos').select(COLUMNAS_ARTICULO, { count: 'exact' }).order('id').range(todos.length, todos.length + 999)
+    const { data, error, count } = await conApartados((c) => cliente.from('articulos').select(c, { count: 'exact' }).order('id').range(todos.length, todos.length + 999))
     if (error) throw new Error(error.message)
-    const pagina = (data ?? []) as Articulo[]
+    const pagina = ((data ?? []) as unknown as Articulo[]).map(articulo)
     todos.push(...pagina)
     // Se acaba con una página sin llenar, y solo si está todo lo que la base dice tener.
     const faltan = typeof count === 'number' && todos.length < count
@@ -99,8 +117,10 @@ export async function leerPiezas(cliente: SupabaseClient, modeloId: number): Pro
     (cubre_total === undefined ? { articulo_id, cantidad } : { articulo_id, cantidad, cubre_total: !!cubre_total, cubre_select: !!cubre_select }))
 }
 
-export const importarArticulos = (cliente: SupabaseClient, usuarioId: string, clave: string, filas: ArticuloEntrada[]) =>
-  rpcComoUsuario(cliente, usuarioId, 'fn_articulos_importar', { p_clave: clave, p_filas: filas })
+/** `cambiarApartados`: cambia también la familia y el grupo de los artículos que ya los tienen. Sin él, la base solo rellena los que
+ *  faltan. Solo se manda si se pide: la base sin la migración no conoce ese parámetro. */
+export const importarArticulos = (cliente: SupabaseClient, usuarioId: string, clave: string, filas: ArticuloEntrada[], cambiarApartados = false) =>
+  rpcComoUsuario(cliente, usuarioId, 'fn_articulos_importar', { p_clave: clave, p_filas: filas, ...(cambiarApartados && { p_cambiar_apartados: true }) })
 
 export const guardarArticulo = (cliente: SupabaseClient, usuarioId: string, clave: string, articulo: ArticuloEntrada) =>
   rpcComoUsuario(cliente, usuarioId, 'fn_articulo_guardar', { p_clave: clave, p_articulo: articulo })
@@ -154,6 +174,8 @@ export const CAMPOS_IMPORTACION = [
   { campo: 'vigente', texto: '¿Vigente?', obligatorio: false, nombres: ['vigente', '¿vigente?', 'activo'] },
   { campo: 'familia_codigo', texto: 'Familia (código)', obligatorio: false, nombres: ['familia', 'cod familia', 'codigo familia', 'familia codigo', 'codigo de la familia'] },
   { campo: 'familia_nombre', texto: 'Familia (nombre)', obligatorio: false, nombres: ['nombre familia', 'familia nombre', 'descripcion familia', 'nombre de la familia'] },
+  { campo: 'grupo_codigo', texto: 'Grupo/modelo (código)', obligatorio: false, nombres: ['grupo/modelo', 'grupo', 'codigo grupo/modelo', 'cod grupo/modelo', 'codigo de grupo/modelo', 'codigo del grupo/modelo', 'codigo grupo', 'codigo del grupo'] },
+  { campo: 'grupo_nombre', texto: 'Grupo/modelo (nombre)', obligatorio: false, nombres: ['nombre grupo/modelo', 'nombre de grupo/modelo', 'nombre del grupo/modelo', 'descripcion grupo/modelo', 'descripcion del grupo/modelo', 'nombre grupo', 'nombre del grupo'] },
   { campo: 'unidad', texto: 'Unidad', obligatorio: false, nombres: ['unidad', 'unidades', 'ud', 'unidad venta'] },
 ] as const
 export type CampoImportacion = (typeof CAMPOS_IMPORTACION)[number]['campo']
@@ -209,6 +231,14 @@ export function columnaOrigen(cabecera: string[], datos: string[][]): number | n
   return valores.length > 0 && valores.every((v) => v === 'LIDER' || v === 'MANUAL') ? i : null
 }
 
+/** Los números internos de la familia y del grupo, que solo lleva un respaldo de SAT-KO. */
+export const TITULO_INTERNO = { familia: 'Número interno de la familia', grupo: 'Número interno del grupo/modelo' } as const
+export type Internos = { familia: number; grupo: number }
+export const columnasInternas = (cabecera: string[]): Internos => {
+  const de = (t: string) => cabecera.findIndex((c) => normalizar(c) === normalizar(t))
+  return { familia: de(TITULO_INTERNO.familia), grupo: de(TITULO_INTERNO.grupo) }
+}
+
 export type Lectura = {
   filas: ArticuloEntrada[]; errores: string[]; columnas: CampoImportacion[]
   /** Códigos que el respaldo trae como MANUAL (pendientes de Líder): no pueden ir por la importación de Líder. */
@@ -220,11 +250,13 @@ const ERROR_EXCEL = /^#(N\/[AD]|¡?REF!|¡?VALUE!|¡?VALOR!|¡?DIV\/0!|¿?NAME\?
 /** Convierte las filas del fichero (sin la cabecera) en artículos, y lista lo que está mal, con su número de fila.
  *  Una columna que no viene, o una celda vacía, NO se manda: el dato guardado se conserva (en un artículo nuevo queda
  *  vacío, y «vigente» por defecto). Un valor que no se entiende es un error: no se adivina. */
-export function convertirFilas(datos: string[][], col: Correspondencia, { primera = 2, origen = null }: {
+export function convertirFilas(datos: string[][], col: Correspondencia, { primera = 2, origen = null, internos = null }: {
   /** Número de fila del fichero de la primera fila de `datos` (2 si la cabecera es la 1). */
   primera?: number
   /** Columna «Origen», si es un respaldo de SAT-KO (columnaOrigen). */
   origen?: number | null
+  /** Columnas con los números internos (columnasInternas). Solo se miran en un respaldo. */
+  internos?: Internos | null
 } = {}): Lectura {
   const manuales = new Set<string>()
   const filas: ArticuloEntrada[] = []
@@ -249,6 +281,9 @@ export function convertirFilas(datos: string[][], col: Correspondencia, { primer
     if (celda(f, 'vigente')) { const v = aSiNo(celda(f, 'vigente')); if (v == null) return void mal('«vigente»', 'vigente'); a.vigente = v }
     if (celda(f, 'familia_codigo')) a.familia_codigo = celda(f, 'familia_codigo')
     if (celda(f, 'familia_nombre')) a.familia_nombre = celda(f, 'familia_nombre')
+    if (celda(f, 'grupo_codigo')) a.grupo_codigo = celda(f, 'grupo_codigo')
+    if (celda(f, 'grupo_nombre')) a.grupo_nombre = celda(f, 'grupo_nombre')
+    if (origen != null && internos) for (const que of ['familia', 'grupo'] as const) { const v = (f[internos[que]] ?? '').trim(); if (/^\d{1,15}$/.test(v)) a[`${que}_id`] = Number(v) }
     if (celda(f, 'unidad')) a.unidad = celda(f, 'unidad')
     if (origen != null && (f[origen] ?? '').trim().toUpperCase() === 'MANUAL') manuales.add(codigo)
     filas.push(a)

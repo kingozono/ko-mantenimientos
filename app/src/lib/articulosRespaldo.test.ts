@@ -41,9 +41,9 @@ describe('respaldo de artículos', () => {
   })
   it('lleva todos los campos, con las cabeceras que el importador reconoce solo y sin precio de compra', () => {
     const { cabecera } = leer(exportar(CATALOGO))
-    expect(Object.keys(reconocerColumnas(cabecera))).toHaveLength(9)
+    expect(Object.keys(reconocerColumnas(cabecera))).toHaveLength(11)
     expect(cabecera).toEqual(['Código', 'Descripción', 'Precio de venta', '% de IVA', '¿Es de servicio?', '¿Vigente?', 'Código de la familia', 'Nombre de la familia',
-      'Unidad', 'Origen', 'Última importación', 'Alta en la app', 'Último cambio', 'Número interno'])
+      'Código del grupo/modelo', 'Nombre del grupo/modelo', 'Unidad', 'Origen', 'Última importación', 'Alta en la app', 'Último cambio', 'Número interno', 'Número interno de la familia', 'Número interno del grupo/modelo'])
     expect(cabecera.join()).not.toMatch(/compra|coste/i)
   })
   it('el nombre lleva la hora de Madrid, y lo filtrado lo dice', () => {

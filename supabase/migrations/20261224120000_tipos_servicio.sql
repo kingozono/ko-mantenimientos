@@ -11,7 +11,7 @@
 --   2. Los cinco tipos que ya había (#325), con sus mismos códigos y textos.
 --   3. `planes.modalidad_sat` deja de tener una lista fija y apunta a esta tabla. La columna se llama igual y sus datos no se tocan.
 --   4. Al poner o cambiar el tipo de un plan, su «Dónde se hace» sale del tipo si es CENTRO o TALLER. A distancia o sin tipo, no se
---      cambia. Vale para cualquier vía de escritura (también la app anterior): lo hace un disparador.
+--      cambia. Vale para cualquier vía de escritura (también la app anterior): lo hace un disparador. En la carga del Excel gana la app.
 --   5. `fn_tipo_servicio_guardar`: crear, editar, desactivar y volver a activar. SOLO administración.
 --
 -- Lo que NO hace:
@@ -115,6 +115,14 @@ begin
     raise exception 'El tipo de servicio «%» está desactivado: elige otro', t.nombre;
   end if;
   if t.donde_se_hace = 'REMOTO' or t.donde_se_hace = new.donde_se_hace then return new; end if;
+  -- Carga del Excel (ko.carga, 20261202190000): «gana la app» (01/12/2026). Si el Excel trae otro «Dónde se hace», manda el del tipo y se
+  -- cuenta como respetado; un solo plan no para la carga entera. Si no cambia nada más, la fila no se toca.
+  if not v_cambia and current_setting('ko.carga', true) = 'on' then
+    new.donde_se_hace := t.donde_se_hace;
+    perform set_config('ko.respetados', (coalesce(nullif(current_setting('ko.respetados', true), ''), '0')::integer + 1)::text, true);
+    if to_jsonb(new) = to_jsonb(old) then return null; end if;
+    return new;
+  end if;
   if not v_cambia then
     raise exception 'El plan % es «%», que se hace en %: para cambiar «Dónde se hace», cambia el tipo de servicio', new.id, t.nombre,
       case t.donde_se_hace when 'CENTRO' then 'el centro del cliente' else 'el taller' end;

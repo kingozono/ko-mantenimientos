@@ -29,7 +29,7 @@ import {
 } from '../lib/paneles'
 
 const TONO: Record<Situacion, TonoInsignia> = {
-  EN_CLIENTE: 'neutra', RECOGIDO: 'info', EN_TALLER: 'info', PARCIAL: 'aviso', TERMINADO: 'ok', ENTREGADO: 'ok',
+  EN_CLIENTE: 'neutra', RECOGIDO: 'info', EN_TALLER: 'info', PARCIAL: 'aviso', TERMINADO: 'ok', ENTREGADO: 'ok', TRASLADADO: 'neutra',
 }
 const SITUACIONES: { valor: string; texto: string }[] = [
   { valor: 'EN_CLIENTE', texto: 'En el cliente' }, { valor: 'RECOGIDO', texto: 'Recogidos' }, { valor: 'EN_TALLER', texto: 'En el taller' },

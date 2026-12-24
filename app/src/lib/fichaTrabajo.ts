@@ -34,7 +34,7 @@ type FilaTrabajo = {
 }
 
 const CLAVE: Record<string, keyof EquiposDelTrabajo> = {
-  EN_CLIENTE: 'enCliente', RECOGIDO: 'recogidos', EN_TALLER: 'enTaller', PARCIAL: 'aMedias', TERMINADO: 'terminados', ENTREGADO: 'entregados',
+  EN_CLIENTE: 'enCliente', RECOGIDO: 'recogidos', EN_TALLER: 'enTaller', PARCIAL: 'aMedias', TERMINADO: 'terminados', ENTREGADO: 'entregados', TRASLADADO: 'trasladados',
 }
 
 /**

@@ -84,7 +84,13 @@ function RutaDiaContenido({ cliente, usuarioId, tecnico = '', etiqueta = 'Tu rut
   const [errorQuitar, setErrorQuitar] = useState<{ id: number; texto: string } | null>(null)
   const fecha = params.get('fecha') ?? hoyEnEspana()
   const [estado, setEstado] = useState<Estado>({ tipo: 'cargando' })
-  const irA = (f: string) => { if (/^\d{4}-\d{2}-\d{2}$/.test(f)) setParams(f === hoyEnEspana() ? {} : { fecha: f }) }
+  // Al cambiar de día se conserva lo demás de la dirección: administración sigue en «Hacer la ruta» y con el técnico elegido.
+  const irA = (f: string) => {
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(f)) return
+    const p = new URLSearchParams(params)
+    if (f === hoyEnEspana()) p.delete('fecha'); else p.set('fecha', f)
+    setParams(p)
+  }
   const selector = (
     <div className="ruta-dia-selector" role="group" aria-label="Día de la ruta">
       <button className="secundario ruta-dia-anterior" onClick={() => irA(sumarDias(fecha, -1))}>←<span className="ruta-dia-texto"> Día anterior</span></button>

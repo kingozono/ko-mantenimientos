@@ -34,6 +34,8 @@ import { useAnularDisponible } from '../lib/anularTrabajo'
 import { useSesion } from '../lib/sesion'
 import { AsignarTecnico } from '../componentes/Tecnicos'
 import { leerPredeterminado, leerTecnicosActivos, type Tecnico } from '../lib/tecnicos'
+import { useMovilAdmin } from '../lib/movilAdmin'
+import { TrabajosMovil } from './movilAdmin/TrabajosMovil'
 
 const fecha = (iso: string) => new Date(iso).toLocaleDateString('es-ES', { day: '2-digit', month: '2-digit', year: 'numeric', timeZone: 'Europe/Madrid' })
 
@@ -66,7 +68,7 @@ function Plan({ t }: { t: TrabajoAbierto }) {
 /** Dónde están los equipos. Lo que toca hacer con ellos va en la columna de acciones (PasoTrabajo). */
 function Equipos({ t }: { t: TrabajoAbierto }) {
   if (!t.equipos) return <span className="suave">No se ha podido leer dónde están</span>
-  if (t.equipos.total === 0) return <span className="suave">Sin equipos contados</span>
+  if (t.equipos.total === 0 && !t.equipos.trasladados) return <span className="suave">Sin equipos contados</span>
   return <ul className="tl-donde">{lineasDondeEstan(t.equipos).map((l) => <li key={l}>{l}</li>)}</ul>
 }
 
@@ -176,7 +178,12 @@ function ClienteCentro({ t }: { t: TrabajoAbierto }) {
   )
 }
 
+/** 23/12: administración, en el móvil, lleva la lista en tarjetas (pantallas/movilAdmin); en lo demás, la de siempre. */
 export function Trabajos({ cliente }: { cliente: SupabaseClient }) {
+  return useMovilAdmin() ? <TrabajosMovil cliente={cliente} /> : <TrabajosLista cliente={cliente} />
+}
+
+function TrabajosLista({ cliente }: { cliente: SupabaseClient }) {
   const nombres = useCatalogoTipos(cliente)
   const [params, setParams] = useSearchParams()
   const { estado: sesion } = useSesion()

@@ -13,11 +13,13 @@ const COLUMNAS: { orden: Orden | null; texto: string; clase: string }[] = [
   { orden: null, texto: 'Familia', clase: 'art-c-familia' }, { orden: 'pvp', texto: 'PVP', clase: 'art-c-pvp' },
 ]
 
-export function ListaArticulos({ cliente, lista, por, sentido, alOrdenar, alEditar }: {
+export function ListaArticulos({ cliente, lista, por, sentido, alOrdenar, alEditar, enBloque = false }: {
   /** Ya buscada, filtrada y ordenada. Cambia de identidad solo cuando cambia lo que se ve. */
   lista: Articulo[]
   cliente: SupabaseClient; por: Orden; sentido: Sentido
   alOrdenar: (por: Orden, sentido: Sentido) => void; alEditar: (a: Articulo) => void
+  /** Dentro de una familia o de un grupo: sin cabeceras de columna (se ordena arriba, para todos los bloques a la vez). */
+  enBloque?: boolean
 }) {
   const [hasta, setHasta] = useState(POR_PAGINA)
   const [abierto, setAbierto] = useState<number | null>(null)
@@ -25,7 +27,7 @@ export function ListaArticulos({ cliente, lista, por, sentido, alOrdenar, alEdit
 
   return (
     <>
-      <table className="art-tabla">
+      <table className={`art-tabla${enBloque ? ' en-bloque' : ''}`}>
         <thead>
           <tr>
             {COLUMNAS.map((c) => (

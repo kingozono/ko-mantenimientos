@@ -2,7 +2,7 @@
 // Lo usan «Avisar y confirmar visitas», la salida, su ruta y la ficha del trabajo: mismo componente y mismo registro.
 // La app NO envía nada: abre WhatsApp o el correo con el mensaje puesto y, como no puede saber si se ha enviado, pregunta. Solo
 // con el «Sí» se anota el aviso. Avisar no confirma; una llamada contestada sí puede dejar la visita avisada y confirmada.
-import { useId, useRef, useState } from 'react'
+import { useEffect, useId, useRef, useState } from 'react'
 import type { SupabaseClient } from '@supabase/supabase-js'
 import { anotarAviso, datosMensaje, ultimoAviso, type Medio, type VisitaAviso } from '../../lib/avisoVisita'
 import { correosDe, enlaceGmail, enlaceLlamar, enlaceMailto, enlaceWhatsApp, numeroWhatsApp, textoDestino } from '../../lib/contactoAviso'
@@ -11,6 +11,7 @@ import { ClaveGuardado, esRechazoDefinitivo, textoError } from '../../lib/escrit
 import { marcar, posponerYAplazar } from '../../lib/llamadas'
 import { rpcComoUsuario } from '../../lib/cola/envio'
 import { fechaCorta } from '../../lib/vencimientos'
+import { useMovilAdmin } from '../../lib/movilAdmin'
 import { Icono } from '../ui/Icono'
 import { AnadirContacto } from './AnadirContacto'
 import { FormAplazar, type DatosAplazar } from './FormAplazar'
@@ -242,10 +243,14 @@ function PanelCorreo({ cliente, usuarioId, rol, v, disponible, ocupado, msj, alC
 
 /** Abrir no es enviar: hasta el «Sí» no se anota nada. */
 function Pregunta({ abierto, disponible, ocupado, si, no }: { abierto: boolean; disponible: boolean; ocupado: boolean; si: () => void; no: () => void }) {
+  // En el móvil de administración, al volver de WhatsApp o del correo la pregunta queda a la vista.
+  const caja = useRef<HTMLDivElement>(null)
+  const movilAdmin = useMovilAdmin()
+  useEffect(() => { if (abierto && movilAdmin) caja.current?.scrollIntoView?.({ block: 'nearest' }) }, [abierto, movilAdmin])
   if (!disponible) return <p className="av-nota">{SIN_ANOTAR}</p>
   if (!abierto) return <p className="av-nota">La app no envía nada: lo envías tú. Después te preguntará si lo has enviado.</p>
   return (
-    <div className="av-enviado" role="group" aria-label="¿Lo has enviado?">
+    <div ref={caja} className="av-enviado" role="group" aria-label="¿Lo has enviado?">
       <p>¿Lo has enviado?</p>
       <div className="av-botones">
         <button type="button" disabled={ocupado} onClick={si}>{ocupado ? 'Anotando…' : 'Sí, anotar el aviso'}</button>

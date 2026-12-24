@@ -6,6 +6,7 @@ import type { Perfil } from '../lib/sesion'
 import { TituloSeccion } from '../componentes/ui/Seccion'
 import { claseConfirmaPeligro } from '../componentes/ui/BotonPeligro'
 import { Insignia } from '../componentes/ui/Piezas'
+import { usePantallaEstrecha } from '../lib/movilAdmin'
 import { ClaveGuardado, esRechazoDefinitivo, textoError } from '../lib/escritura'
 import { nombrePapel, type UsuarioLista } from './Usuarios'
 import { Proximamente } from './MiJornada'
@@ -22,6 +23,7 @@ export function RegistroJornada({ cliente, perfil }: { cliente: SupabaseClient; 
   const admin = perfil.rol === 'administracion'
   const [ajustes, setAjustes] = useState<Ajustes | null | undefined | { error: string }>(undefined)
   const [usuarios, setUsuarios] = useState<UsuarioLista[]>([])
+  const rotulo = useRotulo()
   const [personas, setPersonas] = useState<Persona[]>([])
   const [pendientes, setPendientes] = useState<Correccion[]>([])
   const [originales, setOriginales] = useState<Map<number, FichajeOriginal> | { error: string }>(new Map())
@@ -116,9 +118,9 @@ export function RegistroJornada({ cliente, perfil }: { cliente: SupabaseClient; 
                 const guardar = (n: Persona) => void ejecutar(`persona-${u.id}`, n, (k) => guardarPersona(cliente, perfil.id, k, n))
                 return (
                   <tr key={u.id}>
-                    <td>{u.nombre}</td><td>{nombrePapel(u.rol)}</td>
-                    <td><input type="checkbox" aria-label={`${u.nombre} ficha`} checked={p.ficha} disabled={ocupado} onChange={(e) => guardar({ ...p, ficha: e.target.checked })} /></td>
-                    <td>
+                    <td data-etiqueta={rotulo('Persona')}>{u.nombre}</td><td data-etiqueta={rotulo('Papel')}>{nombrePapel(u.rol)}</td>
+                    <td data-etiqueta={rotulo('Ficha')}><input type="checkbox" aria-label={`${u.nombre} ficha`} checked={p.ficha} disabled={ocupado} onChange={(e) => guardar({ ...p, ficha: e.target.checked })} /></td>
+                    <td data-etiqueta={rotulo('Dónde empieza')}>
                       <select aria-label={`Dónde empieza la jornada de ${u.nombre}`} value={p.inicio_jornada} disabled={ocupado}
                         onChange={(e) => guardar({ ...p, inicio_jornada: e.target.value as Persona['inicio_jornada'] })}>
                         {(Object.keys(TEXTO_INICIO) as Persona['inicio_jornada'][]).map((k) => <option key={k} value={k}>{TEXTO_INICIO[k]}</option>)}
@@ -147,6 +149,13 @@ export function RegistroJornada({ cliente, perfil }: { cliente: SupabaseClient; 
       <InformeMes cliente={cliente} usuarios={usuarios} version={version} />
     </section>
   )
+}
+
+/** En el móvil de administración las tablas salen en tarjetas, sin cabecera: cada dato lleva su nombre delante. */
+function useRotulo() {
+  // Las dos tablas solo las ve administración: aquí basta con saber si la pantalla es estrecha.
+  const estrecha = usePantallaEstrecha()
+  return (texto: string) => (estrecha ? texto : undefined)
 }
 
 const diaHora = (iso: string) =>
@@ -190,6 +199,7 @@ function CorreccionPendiente({ c, original, nombre, ocupado, decidir }: {
 }
 
 function InformeMes({ cliente, usuarios, version }: { cliente: SupabaseClient; usuarios: UsuarioLista[]; version: number }) {
+  const rotulo = useRotulo()
   const [mes, setMes] = useState(() => new Date().toLocaleDateString('sv-SE', { timeZone: 'Europe/Madrid' }).slice(0, 7))
   const [fichajes, setFichajes] = useState<Fichaje[] | { error: string } | null>(null)
   useEffect(() => {
@@ -230,8 +240,8 @@ function InformeMes({ cliente, usuarios, version }: { cliente: SupabaseClient; u
             <tbody>
               {filas.map((f) => (
                 <tr key={f.id}>
-                  <td>{f.nombre}</td><td className="num">{f.dias}</td><td className="num">{horas(f.minutos)}</td>
-                  <td>{f.revisar > 0 ? <Insignia tono="aviso">{f.revisar} {f.revisar === 1 ? 'día' : 'días'}</Insignia> : '—'}</td>
+                  <td data-etiqueta={rotulo('Persona')}>{f.nombre}</td><td className="num" data-etiqueta={rotulo('Días')}>{f.dias}</td><td className="num" data-etiqueta={rotulo('Horas')}>{horas(f.minutos)}</td>
+                  <td data-etiqueta={rotulo('Revisar')}>{f.revisar > 0 ? <Insignia tono="aviso">{f.revisar} {f.revisar === 1 ? 'día' : 'días'}</Insignia> : '—'}</td>
                 </tr>
               ))}
             </tbody>

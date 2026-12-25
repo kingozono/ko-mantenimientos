@@ -1,11 +1,11 @@
 // Panel del PC (encargo 2, bloque 3; maqueta del 20/12) con datos ficticios 9001: tres zonas en orden, mantenimiento
-// arriba y comercial debajo, cada cifra a la pantalla donde se actúa y las lecturas que fallan, visibles. Sin datos reales.
+// arriba y, debajo, comercial o fabricación donde toca, cada cifra a la pantalla donde se actúa y las lecturas que fallan, visibles. Sin datos reales.
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { render, screen, waitFor, within } from '@testing-library/react'
 import { MemoryRouter } from 'react-router-dom'
 import { App } from '../App'
 import { AlmacenMemoria } from '../lib/cola/almacen'
-import { diasDesde, fechaLarga } from '../lib/panelPc'
+import { diasDesde, fechaLarga, leerVencidos } from '../lib/panelPc'
 import { clienteFalso } from '../pruebas/clienteFalso'
 import { consultaFalsa } from '../pruebas/consultaFalsa'
 import { HOY_PANEL, tablasPanelPc } from '../pruebas/panelPcFicticio'
@@ -36,15 +36,16 @@ describe('Panel del PC', () => {
   })
   afterEach(() => { vi.useRealTimers(); vi.unstubAllGlobals() })
 
-  it.each(['oficina', 'administracion'])('%s: se llama Panel, con la fecha, y tres zonas en orden; en cada una, mantenimiento arriba y comercial debajo', async (rol) => {
+  it.each(['oficina', 'administracion'])('%s: se llama Panel, con la fecha, y tres zonas en orden; mantenimiento arriba; comercial solo en «Me toca decidir» y fabricación solo en «Se escapa»', async (rol) => {
     montar(rol)
     expect(await screen.findByRole('heading', { level: 1, name: 'Panel' })).toBeInTheDocument()
     expect(screen.getByText('Lunes 14 de diciembre')).toBeInTheDocument()
     const zonas = [...document.querySelectorAll('.panel-pc-zona')].map((z) => z.querySelector('h2')?.textContent)
     expect(zonas).toEqual(['Hoy', 'Me toca decidir', 'Se escapa'])
-    for (const z of zonas) {
-      expect(within(await zona(z!)).getAllByRole('group').map((g) => g.getAttribute('aria-label'))).toEqual(['Mantenimiento', 'Comercial'])
-    }
+    const grupos = async (z: string) => within(await zona(z)).getAllByRole('group').map((g) => g.getAttribute('aria-label'))
+    expect(await grupos('Hoy')).toEqual(['Mantenimiento'])
+    expect(await grupos('Me toca decidir')).toEqual(['Mantenimiento', 'Comercial'])
+    expect(await grupos('Se escapa')).toEqual(['Mantenimiento', 'Fabricación'])
     // Una sola acción principal (Preparar salida); Nuevo aviso, en segundo plano. Sin las cifras sueltas de antes.
     const acciones = document.querySelector('.panel-pc-acciones') as HTMLElement
     expect(within(acciones).getByRole('link', { name: 'Preparar salida' })).toHaveAttribute('href', '/salidas/nueva')
@@ -65,8 +66,6 @@ describe('Panel del PC', () => {
     const visitas = await cifra('Hoy', 'Visitas por confirmar')
     expect(visitas).toHaveTextContent('2Visitas por confirmarPara mañana · 1 sin respuesta')
     expect(visitas).toHaveAttribute('href', '/llamadas')
-    // Comercial de hoy: hueco escrito, sin cifra inventada.
-    expect(within(await zona('Hoy')).getByRole('group', { name: 'Comercial' })).toHaveTextContent('los presupuestos aún no llevan fecha de validez')
   })
 
   it('Me toca decidir: cada cifra lleva a donde se resuelve', async () => {
@@ -110,7 +109,27 @@ describe('Panel del PC', () => {
     montar()
     const linea = await screen.findByRole('link', { name: /Abrir Planes SAT/ })
     expect(linea).toHaveAttribute('href', '/vencimientos')
-    await waitFor(() => expect(linea).toHaveTextContent('6 planes vencen en los próximos 45 días · 4 figuran como vencidos: se revisan uno a uno en la Agenda'))
+    await waitFor(() => expect(linea).toHaveTextContent('6 planes vencen en los próximos 45 días · 1 vencido y 1 más a recuperar: se revisan uno a uno en Planes SAT'))
+  })
+
+  it('vencidos: los activos, aparte de los que están a recuperar o son dudosos', async () => {
+    const tablas = tablasPanelPc()
+    tablas.v_vencimientos = [
+      { plan_id: '9001-01-01', situacion: 'ACTIVO', estado: 'VENCIDO' }, { plan_id: '9001-01-02', situacion: 'ACTIVO', estado: 'VENCIDO' },
+      { plan_id: '9001-01-03', situacion: 'DUDOSO', estado: 'VENCIDO' }, { plan_id: '9001-01-04', situacion: 'A RECUPERAR', estado: 'VENCIDO' },
+      { plan_id: '9001-01-05', situacion: 'A RECUPERAR', estado: 'VENCIDO' }, { plan_id: '9001-01-06', situacion: 'ACTIVO', estado: 'AL DÍA' },
+    ]
+    expect(await leerVencidos(clienteFalso({ tablas }).cliente)).toEqual({ activos: 2, otros: { DUDOSO: 1, 'A RECUPERAR': 2 } })
+    montar('oficina', { tablas })
+    const linea = await screen.findByRole('link', { name: /Abrir Planes SAT/ })
+    await waitFor(() => expect(linea).toHaveTextContent('2 vencidos y 3 más a recuperar o dudosos:'))
+  })
+
+  it('si no se pueden leer los vencidos, se dice y no se da ninguna cifra', async () => {
+    montar('oficina', { falla: ['v_vencimientos'] })
+    const linea = await screen.findByRole('link', { name: /Abrir Planes SAT/ })
+    await waitFor(() => expect(linea).toHaveTextContent('No se han podido leer los vencidos: permiso denegado'))
+    expect(linea).toHaveTextContent('6 planes vencen')
   })
 
   it('una lectura que falla se ve («—» y el motivo), nunca como un cero; las demás cifras salen', async () => {

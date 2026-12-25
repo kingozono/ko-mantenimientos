@@ -39,3 +39,7 @@
 @media (max-width: 1023.98px) {
   .fila-entrega .boton-foto { width: 100%; min-height: 48px; display: flex; align-items: center; gap: 0.4rem; }
 }
+
+/* 25/12/2026: el botón que entrega y sigue, y debajo «Solo entregar». */
+.entregar-seguido { display: grid; gap: var(--esp-2); margin-top: var(--esp-3); }
+.entregar-seguido p { margin: 0; }

@@ -123,6 +123,22 @@ describe('Trabajos: el paso que falta', () => {
     await waitFor(() => expect(within(acciones('T-00081')).queryByRole('dialog')).toBeNull())
   })
 
+  it('25/12: «Registrar y cerrar» registra y cierra; si el cierre falla, no repite el resultado', async () => {
+    let n = 0
+    const f = montar('administracion', '/trabajos', async (fn) => {
+      if (fn === 'fn_trabajo_cerrar' && n++ === 0) return { data: null, error: { message: 'TypeError: Failed to fetch' }, status: 0 }
+      return { data: 501, error: null, status: 200 }
+    })
+    await screen.findByText('6 trabajos abiertos')
+    await userEvent.click(within(acciones('T-00081')).getByRole('button', { name: 'Registrar resultado' }))
+    await userEvent.click(within(acciones('T-00081')).getByRole('button', { name: 'Registrar y cerrar' }))
+    expect(await within(acciones('T-00081')).findByRole('alert')).toHaveTextContent('El resultado está registrado, pero el trabajo sigue abierto')
+    await userEvent.click(within(acciones('T-00081')).getByRole('button', { name: 'Reintentar el cierre' }))
+    await waitFor(() => expect(within(acciones('T-00081')).queryByRole('dialog')).toBeNull())
+    const llamadas = f.rpc.mock.calls.map((c: unknown[]) => c[0]).filter((x: unknown) => /resultado|cerrar/.test(String(x)))
+    expect(llamadas).toEqual(['fn_trabajo_registrar_resultado', 'fn_trabajo_cerrar', 'fn_trabajo_cerrar'])
+  })
+
   it('sin cantidad prevista hay que decir si está completo; un error de la base se enseña', async () => {
     montar('administracion', '/trabajos', async (fn) => (fn === 'fn_trabajo_registrar_resultado'
       ? { data: null, error: { message: 'El trabajo 83 ya tiene registrado su servicio realizado', code: 'P0001' }, status: 400 }

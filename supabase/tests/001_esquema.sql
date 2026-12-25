@@ -2,7 +2,8 @@
 -- Solo datos ficticios (cliente 9001).
 begin;
 create extension if not exists pgtap with schema extensions;
-select plan(68);
+-- Una comprobación de RLS por tabla y 12 más: así dos ramas que añaden tablas no se pisan el número.
+select plan(12 + (select count(*)::int from pg_class c where c.relnamespace = 'public'::regnamespace and c.relkind = 'r'));
 
 -- 1. Todas las tablas del esquema
 select tables_are(
@@ -17,11 +18,14 @@ select tables_are(
     'pegatinas_taller', 'justificantes', 'transportes', 'trabajo_tipos', 'trabajo_terminados', 'trabajo_urgencias',
     'fichaje_ajustes', 'fichaje_personas', 'fichajes', 'fichaje_correcciones',
     'articulos', 'modelo_piezas', 'coberturas', 'trabajo_piezas', 'trabajo_diagnosticos',
+    'modelos_nombres', 'modelo_checks', 'modelo_check_lineas', 'trabajo_checks', 'trabajo_check_respuestas',
     'motivos_baja_equipo',
     'avisos_visita',
     'planes_borradores', 'planes_borradores_filas',
     'familias_articulos', 'grupos_articulos',
-    'tipos_servicio'
+    'tipos_servicio',
+    'coberturas_familias', 'coberturas_exclusiones', 'modelo_piezas_excepciones', 'trabajo_viajes_revisiones',
+    'tarifa_grupos', 'tarifa_conceptos', 'tarifa_precios', 'plan_precios'
   ],
   'el esquema public contiene exactamente las tablas previstas'
 );

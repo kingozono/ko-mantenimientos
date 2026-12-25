@@ -47,8 +47,8 @@ select throws_ok($$ select public.fn_pedido_borrador_guardar('00000000-0000-0000
 select is(public.fn_pedido_borrador_guardar('00000000-0000-0000-0000-0000000034c3', pg_temp.trabajo(1), 1,
   '[{"referencia":"ART-1","descripcion":"Servicio ficticio","cantidad_centesimas":200}]'), 2,
   'El técnico guarda cantidades en su trabajo');
-select is((public.fn_pedido_borrador_abrir(pg_temp.trabajo(1))->'lineas'->0->>'pvp_centimos')::int,
-  1250, 'Se conserva el precio fijado');
+-- 24/12: el técnico ya no recibe el precio; que se conserva lo comprueba también la 112.
+select is(public.fn_pedido_borrador_abrir(pg_temp.trabajo(1))->'lineas'->0->>'pvp_centimos', null, 'El técnico no ve el precio fijado');
 select throws_ok($$ select * from public.fn_pedido_borrador_generar('00000000-0000-0000-0000-0000000034c4',
   pg_temp.trabajo(1), 2, date '2026-12-03') $$,
   'P0001', 'Solo oficina y administración generan pedidos', 'El técnico no genera el TXT');

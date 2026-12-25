@@ -7,6 +7,7 @@
 // Repositorio público: sin datos.
 import type { SupabaseClient } from '@supabase/supabase-js'
 import { rpcComoUsuario } from './cola/envio'
+import type { Causa, TransportePor } from './coberturas'
 
 export type Articulo = {
   id: number
@@ -51,7 +52,9 @@ export type ArticuloEntrada = {
   unidad?: string | null
 }
 
-export type Pieza = { articulo_id: number; cantidad: number; cubre_total?: boolean; cubre_select?: boolean }
+export type Pieza = { articulo_id: number; cantidad: number; cubre_total?: boolean; cubre_select?: boolean
+  /** Coberturas puestas a mano, por código (24/12/2026). Las que no salen heredan la regla de la cobertura. Solo si la base ya las calcula. */
+  excepciones?: Record<string, boolean> }
 
 const COLUMNAS_ARTICULO = 'id, codigo, descripcion, pvp_centimos, iva_porcentaje, es_servicio, vigente, familia_codigo, familia_nombre, unidad, origen, importado_en, creado_en, actualizado_en'
 /** Con su familia y su grupo y, si la base aún no los tiene (migración 20261224110000 sin aplicar), sin ellos. */
@@ -294,16 +297,24 @@ export function convertirFilas(datos: string[][], col: Correspondencia, { primer
 
 // ----------------------------------------------------------------------------- coberturas y piezas cambiadas (#545)
 
-export type CodigoCobertura = 'TOTAL' | 'SELECT'
+/** Código de una cobertura: TOTAL, SELECT (la BÁSICA) o las que cree administración en Datos → Coberturas. */
+export type CodigoCobertura = string
 // Administración, 24/12/2026: la «SELECT» pasa a llamarse BÁSICA. Es solo el nombre que se ve: el código en la base sigue siendo SELECT.
-export const TEXTO_COBERTURA: Record<CodigoCobertura, string> = { TOTAL: 'Cobertura TOTAL', SELECT: 'Cobertura BÁSICA' }
+const NOMBRES_DE_SIEMPRE: Record<string, string> = { TOTAL: 'Cobertura TOTAL', SELECT: 'Cobertura BÁSICA' }
+/** Nombre de una cobertura: el de la base si se tiene; si no, el de siempre. */
+export const nombreCobertura = (codigo: string, deLaBase?: string | null) => deLaBase || NOMBRES_DE_SIEMPRE[codigo] || codigo
 
-/** Catálogo de coberturas (R6). null si la base aún no lo tiene. */
-export async function leerCoberturas(cliente: SupabaseClient): Promise<{ codigo: CodigoCobertura; nombre: string }[] | null> {
-  const { data, error } = await cliente.from('coberturas').select('codigo, nombre, orden').order('orden')
+export type CoberturaElegible = { codigo: CodigoCobertura; nombre: string
+  /** Sin definir si la base aún no tiene los parámetros (migración 20261224130000 sin aplicar). */
+  activa?: boolean; explicacion?: string | null; viajes_ida?: number | null; viajes_vuelta?: number | null; cubre_mal_uso?: boolean }
+/** Catálogo de coberturas (R6), también las desactivadas. null si la base aún no lo tiene. */
+export async function leerCoberturas(cliente: SupabaseClient): Promise<CoberturaElegible[] | null> {
+  const leer = (c: string) => cliente.from('coberturas').select(c).order('orden')
+  let { data, error } = await leer('codigo, nombre, orden, activa, explicacion, viajes_ida, viajes_vuelta, cubre_mal_uso')
+  if (error?.code === '42703') ({ data, error } = await leer('codigo, nombre, orden'))
   if (error) { if (faltaTabla(error)) return null; throw new Error(error.message) }
-  // El nombre que se enseña es el de TEXTO_COBERTURA, uno solo en toda la app; un código nuevo saldría con el de la base.
-  return ((data ?? []) as { codigo: CodigoCobertura; nombre: string }[]).map((c) => ({ codigo: c.codigo, nombre: TEXTO_COBERTURA[c.codigo] ?? c.nombre }))
+  // Sin parámetros en la base, el nombre de SELECT todavía es el antiguo: se enseña el nuevo.
+  return ((data ?? []) as unknown as CoberturaElegible[]).map((c) => (c.activa === undefined ? { codigo: c.codigo, nombre: nombreCobertura(c.codigo) } : c))
 }
 
 /** Cobertura contratada de un plan. undefined si la base aún no tiene la columna. */
@@ -323,6 +334,11 @@ export type OpcionPieza = {
   cargo: 'SIN_CARGO' | 'POR_REVISAR' | 'PENDIENTE_COBERTURA' | null
   /** false: la pieza está anotada pero ya no forma parte del escandallo del modelo. */
   en_escandallo?: boolean
+  // Desde el 24/12/2026 (20261224130000). Sin definir: la base aún no pide la causa y las piezas van en línea, sin cola.
+  cobertura_nombre?: string | null
+  /** Las causas que se pueden elegir y, de ellas, con cuáles la pieza no está cubierta. */
+  causas?: Causa[]; causas_fuera?: Causa[]
+  anotada_causa?: Causa | null; anotada_transporte_por?: TransportePor | null
 }
 
 /** Piezas del modelo de un equipo del trabajo, con su cobertura y si ya están anotadas. null si la base aún no tiene la
@@ -336,9 +352,12 @@ export async function leerOpcionesPiezas(cliente: SupabaseClient, trabajoEquipoI
   return (data ?? []) as OpcionPieza[]
 }
 
-export const marcarPieza = (cliente: SupabaseClient, usuarioId: string, clave: string, trabajoEquipoId: number, articuloId: number, cantidad: number) =>
+export const marcarPieza = (cliente: SupabaseClient, usuarioId: string, clave: string, trabajoEquipoId: number, articuloId: number, cantidad: number,
+  /** Solo si la base ya la pide (24/12/2026). */
+  causa: { causa: Causa; transporte_por?: TransportePor } | null = null) =>
   rpcComoUsuario(cliente, usuarioId, 'fn_trabajo_pieza_marcar',
-    { p_clave: clave, p_trabajo_equipo_id: trabajoEquipoId, p_articulo_id: articuloId, p_cantidad: cantidad })
+    { p_clave: clave, p_trabajo_equipo_id: trabajoEquipoId, p_articulo_id: articuloId, p_cantidad: cantidad,
+      ...(causa ? { p_causa: causa.causa, p_transporte_por: causa.transporte_por ?? null } : {}) })
 
 export const quitarPieza = (cliente: SupabaseClient, usuarioId: string, clave: string, trabajoPiezaId: number) =>
   rpcComoUsuario(cliente, usuarioId, 'fn_trabajo_pieza_quitar', { p_clave: clave, p_trabajo_pieza_id: trabajoPiezaId })
@@ -356,6 +375,7 @@ export const marcarCoberturaDefinida = (cliente: SupabaseClient, usuarioId: stri
 export type CargoPorRevisar = {
   id: number; trabajo_id: number; cantidad: number; cargo: 'POR_REVISAR' | 'PENDIENTE_COBERTURA'; cobertura: CodigoCobertura | null
   anotado_en: string; articulo: { codigo: string; descripcion: string; pvp_centimos: number | null } | null
+  causa?: Causa; transporte_por?: TransportePor | null; cubierta?: boolean | null; catalogo?: { nombre: string } | null
   /** Estado del trabajo: cerrado = el cargo se pasa a mano en Líder (P1-1 del dictamen, 3.ª vuelta). */
   trabajo?: { estado: string } | null
 }
@@ -363,9 +383,11 @@ export type CargoPorRevisar = {
 /** Piezas anotadas con cargo, o con la cobertura sin revisar, que la oficina todavía no ha tratado. Las ya revisadas
  *  («ya está en el pedido» o «no se cobra») no salen: así la lista no invita a cobrar dos veces. null si la base aún no lo admite. */
 export async function leerCargosPorRevisar(cliente: SupabaseClient): Promise<CargoPorRevisar[] | null> {
-  const { data, error } = await cliente.from('trabajo_piezas')
-    .select('id, trabajo_id, cantidad, cargo, cobertura, anotado_en, articulo:articulos(codigo, descripcion, pvp_centimos), trabajo:trabajos(estado)')
+  const base = 'id, trabajo_id, cantidad, cargo, cobertura, anotado_en, articulo:articulos(codigo, descripcion, pvp_centimos), trabajo:trabajos(estado)'
+  const leer = (c: string) => cliente.from('trabajo_piezas').select(c)
     .is('baja_en', null).is('revision', null).neq('cargo', 'SIN_CARGO').order('anotado_en', { ascending: false }).limit(200)
+  let { data, error } = await leer(`${base}, causa, transporte_por, cubierta, catalogo:coberturas(nombre)`)
+  if (error?.code === '42703') ({ data, error } = await leer(base))
   if (error) { if (faltaTabla(error)) return null; throw new Error(error.message) }
   return (data ?? []) as unknown as CargoPorRevisar[]
 }

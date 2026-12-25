@@ -61,3 +61,32 @@ Las pruebas de este encargo comprueban la estructura (tablas, RLS, restricciones
 - `articulos.familia_codigo` y `familia_nombre` son una copia de lectura que pone un disparador a partir de `familia_id`: no se escriben.
 - De un artículo de Líder, en la app solo se cambian la familia y el grupo (`fn_articulo_guardar`). La importación rellena los que falten y no cambia los que ya hay, salvo con `p_cambiar_apartados`, que es lo que usa la recuperación de un respaldo.
 - Se crean, cambian y desactivan solo con `fn_familia_articulos_guardar` y `fn_grupo_articulos_guardar`. La importación nunca crea ninguna: si falta, se niega y dice cuál.
+
+## Coberturas (24/12/2026)
+
+- `coberturas` son las que se contratan en el plan (`planes.cobertura`). La clave no cambia: la BÁSICA es `SELECT`. Sus parámetros: viajes de ida y de vuelta incluidos (vacío = sin límite), `alcance` (`TODAS` o `FAMILIAS`) y `cubre_mal_uso`.
+- `coberturas_familias`: familias de artículos que cubre, en todos los modelos o solo en los de una familia (`modelos_equipos.familia_id`, de la misma tabla `familias_articulos`). `coberturas_exclusiones`: familia + causa que no cubre.
+- La regla está en un solo sitio, `fn_coberturas_calculo`. `modelo_piezas_excepciones` es lo puesto a mano y manda sobre la regla. `modelo_piezas.cubre_total` y `cubre_select` son una copia de lectura.
+- Un modelo sin revisar no calcula cobertura. Si cambia lo que se cubre en él (la regla, una familia, una pieza o una excepción), deja de estar revisado.
+- `trabajo_piezas.causa`: `DESGASTE`, `CAIDA`, `TRANSPORTE` o `MAL_USO`. Lo roto en el transporte queda siempre por revisar, con quién lo llevaba. Ninguna cobertura incluye el mal uso (`cubre_mal_uso`), pero solo cuenta si se marca: sin causa o en la duda es `DESGASTE` y se cubre.
+- `v_viajes_trabajo` cuenta los viajes hechos frente a `trabajos.viajes_incluidos`, congelados al abrir. Una recogida es una ida; una entrega, una vuelta; un mantenimiento en el centro, las dos. Una visita fallida no cuenta. Nada se cobra solo. En los trabajos anteriores a esto, `viajes_desde` marca desde cuándo se revisan: lo hecho antes se ve, pero no sale como cargo.
+
+## Tarifa SAT y precios pactados (24/12/2026)
+
+- `tarifa_precios`: precio neto por modelo de equipo o grupo de modelos (`tarifa_grupos`, `modelos_equipos.tarifa_grupo_id`), tipo de servicio y cobertura (vacía = sin cobertura), desde una fecha. Vale el de fecha más reciente que haya llegado; vacío es «sin precio». Los precios sin modelo van por `tarifa_conceptos`.
+- `tarifa_grupos` no es `grupos_articulos`: el primero agrupa modelos de equipo que comparten precio; el segundo, artículos.
+- `plan_precios`: precio pactado por plan y modelo, con fecha y autor. Manda sobre la tarifa.
+- `fn_plan_precios` dice qué toca a cada modelo de un plan. En un trabajo ya abierto valen su cobertura congelada y la tarifa del día en que se abrió.
+- `fn_pedido_propuesta` propone el pedido: pactado → tarifa → último precio cobrado. Solo cambia la línea del servicio cuando no hay duda de cuál es. Los pedidos guardan su propio precio: una tarifa nueva no los toca. Nunca propone un modelo que el plan no tiene, y si hay precio sin aplicar o los equipos han cambiado, la línea lleva `aviso`.
+- `modelos_nombres` guarda los nombres anteriores de cada modelo (los apunta un disparador): así una línea «Servicio · Modelo» de un pedido antiguo se reconoce aunque el modelo se renombre.
+- El técnico no lee precios: ni estas tablas y funciones, ni `articulos`, ni el precio de los borradores de pedido.
+
+## Check del técnico (24/12/2026)
+
+- `modelo_checks` son las versiones del check de cada modelo (vigente, la que no tiene baja) y `modelo_check_lineas`, sus líneas. Una versión no se cambia: guardar otra lista crea la siguiente. `clase` sale del artículo: `TAREA` si es un servicio, `PIEZA` si no. `obligatorio` es que hay que contestar.
+- Solo administración lo cambia (`fn_modelo_check_guardar`, `fn_modelo_check_copiar`), y solo con artículos de `modelo_piezas`.
+- `trabajo_checks` es un registro por equipo terminado: el check hecho (`check_id`, su versión) o `sin_check`, por qué no lo hay. `trabajo_check_respuestas`, lo contestado. Los escribe solo `fn_trabajo_equipo_terminar`, en la misma transacción que el equipo terminado.
+- Las piezas cambiadas van a `trabajo_piezas` con `fn_trabajo_pieza_marcar`: el cargo sale de la regla de coberturas y de ningún otro sitio. Si la oficina ya revisó un cargo, no se cambia y la respuesta lleva `aviso`.
+- Vale la versión que vio el técnico, aunque al llegar ya no sea la vigente (`version_anterior`). Rectificar el equipo da de baja su check y lo conserva.
+- Tipos de trabajo con check: `fn_trabajo_lleva_check` (MANTENIMIENTO y MTP). En los demás no se anota nada.
+- `v_trabajo_checks` es lo que ve la oficina, con los terminados sin check. Sin precios.

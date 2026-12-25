@@ -54,6 +54,8 @@ insert into internas values ('fn_plan_periodicidad_registrar');
 -- Baja de equipos (21/12): la regla del trabajo pendiente (la usan fn_equipo_baja y fn_equipo_baja_comprobar) y el
 -- disparador que limpia los datos de la baja al volver a activo.
 insert into internas values ('fn_equipo_baja_bloqueos'), ('fn_equipo_baja_limpiar');
+-- Check del técnico (24/12): poner y copiar comparten la escritura; registrar solo la llama fn_trabajo_equipo_terminar; y el disparador al rectificar.
+insert into internas values ('fn_modelo_check_json'), ('fn_modelo_check_poner'), ('fn_trabajo_check_motivo'), ('fn_trabajo_check_registrar'), ('fn_rectificacion_check');
 -- Encargo 2A (21/12): criterio de custodia, disparador de la guarda y traslado de una fila (los usan las operaciones).
 insert into internas values ('fn_te_custodia'), ('fn_trabajo_equipos_guarda_custodia'), ('fn_trabajo_traslado_fila'), ('fn_equipo_baja_en_taller');
 -- Parada resuelta sola (22/12): la función común y sus disparadores (no se ejecutan a mano).
@@ -63,6 +65,13 @@ insert into internas values ('fn_paradas_resolver'), ('fn_parada_resuelta_fija')
 insert into internas values ('fn_planes_borrador_quien'), ('fn_planes_borrador_abierto');
 -- Tipos de servicio (24/12): disparador que pone «Dónde se hace» según el tipo, y el nombre normalizado.
 insert into internas values ('fn_plan_tipo_servicio'), ('fn_tipo_servicio_normalizar');
+-- Coberturas con parámetros (24/12): la regla y sus ayudas, y los disparadores que la mantienen al día.
+insert into internas values ('fn_pedido_linea_modelo');
+insert into internas values ('fn_pedido_linea_partida'), ('fn_modelo_nombre_anterior');
+insert into internas values ('fn_coberturas_calculo'), ('fn_modelo_cobertura_huella'), ('fn_modelo_cobertura_vigente'), ('fn_modelo_cobertura_sellar'),
+  ('fn_coberturas_refrescar'), ('fn_coberturas_al_cambiar_familia'), ('fn_cobertura_json'), ('fn_plan_cobertura_activa'), ('fn_trabajo_fijar_viajes');
+-- Tarifa SAT (24/12): la tarifa en una fecha, la fecha de hoy y la lectura del borrador con precio (la usan las demás).
+insert into internas values ('fn_tarifa_en'), ('fn_hoy_madrid'), ('fn_pedido_borrador_leer');
 
 select is(
   (select count(*)::int

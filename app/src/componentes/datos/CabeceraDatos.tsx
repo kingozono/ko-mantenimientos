@@ -7,7 +7,7 @@ import { TEXTO } from '../../lib/clasificacionArticulos'
 import type { Tarjeta } from '../../lib/arbolDatos'
 import { DEF, TABLAS_DATOS, type Tabla } from '../../lib/datosMaestros'
 
-export type PestanaDatos = Tabla | 'correcciones' | 'articulos' | 'familia' | 'grupo' | 'tipos-servicio'
+export type PestanaDatos = Tabla | 'correcciones' | 'articulos' | 'familia' | 'grupo' | 'tipos-servicio' | 'coberturas' | 'tarifa-sat'
 
 function Pestanas({ activa }: { activa: PestanaDatos }) {
   return (
@@ -16,10 +16,12 @@ function Pestanas({ activa }: { activa: PestanaDatos }) {
         <Link key={t} to={`/datos?tabla=${t}`} aria-current={activa === t ? 'page' : undefined}>{DEF[t].etiqueta}</Link>
       ))}
       <Link to="/datos/articulos" aria-current={activa === 'articulos' ? 'page' : undefined}>Artículos</Link>
+      <Link to="/datos/tipos-servicio" aria-current={activa === 'tipos-servicio' ? 'page' : undefined}>Tipos de servicio</Link>
+      <Link to="/datos/coberturas" aria-current={activa === 'coberturas' ? 'page' : undefined}>Coberturas</Link>
+      <Link to="/datos/tarifa-sat" aria-current={activa === 'tarifa-sat' ? 'page' : undefined}>Tarifa SAT</Link>
       {(['familia', 'grupo'] as const).map((que) => (
         <Link key={que} to={`/datos/${TEXTO[que].ruta}`} aria-current={activa === que ? 'page' : undefined}>{TEXTO[que].pestana}</Link>
       ))}
-      <Link to="/datos/tipos-servicio" aria-current={activa === 'tipos-servicio' ? 'page' : undefined}>Tipos de servicio</Link>
       <Link to="/datos/correcciones" aria-current={activa === 'correcciones' ? 'page' : undefined}>Correcciones</Link>
     </nav>
   )

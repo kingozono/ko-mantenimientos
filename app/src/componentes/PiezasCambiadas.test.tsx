@@ -143,7 +143,8 @@ describe('#545 · Coberturas revisadas en la ficha del modelo', () => {
         modelo_piezas: [{ modelo_id: 7, articulo_id: 1, cantidad: 1, orden: 1, cubre_total: true, cubre_select: false, baja_en: null }],
         articulos: [{ id: 1, codigo: '09301001', descripcion: 'Lámpara ficticia', pvp_centimos: 1, iva_porcentaje: 21, es_servicio: false, vigente: true, familia_codigo: null, familia_nombre: null, unidad: null, origen: 'LIDER' }] },
       // La base quita la marca de revisadas al cambiar una cobertura (lo comprueba la prueba pgTAP 093).
-      rpc: async () => { me[0].cobertura_definida_en = null as never; return { data: 7, error: null, status: 200 } } } as never)
+      rpc: async (fn: string) => { if (fn === 'fn_modelo_coberturas') return { data: null, error: { code: 'PGRST202', message: 'Could not find the function' }, status: 404 }
+        me[0].cobertura_definida_en = null as never; return { data: 7, error: null, status: 200 } } } as never)
     render(<PiezasModelo cliente={f.cliente} usuarioId={YO} modeloId={7} puedeCambiar />)
     expect(await screen.findByText(/Coberturas revisadas el/)).toBeInTheDocument()
     await userEvent.click(screen.getByRole('checkbox', { name: 'Lámpara ficticia entra en la Cobertura BÁSICA' }))

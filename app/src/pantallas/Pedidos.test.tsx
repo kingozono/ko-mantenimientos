@@ -25,6 +25,8 @@ const rpcBase = (extra?: Rpc): Rpc => async (fn, a) => {
   if (fn === 'fn_pedido_lineas_propuesta') return ok(a.p_plan_id === '9001-01-01' ? PROPUESTA_0101 : PROPUESTA_0201)
   // Ayuda de #306 (técnico al abrir): en estas pruebas, como si la base no la tuviera. Se prueba en Tecnicos.test.tsx.
   if (fn === 'fn_tecnico_para_plan') return { data: null, error: { code: 'PGRST202', message: 'sin #306' }, status: 404 }
+  // Tarifa SAT (24/12/2026): aquí, como si la base no la tuviera. Se prueba en TarifaSat.test.tsx.
+  if (fn === 'fn_pedido_propuesta' || fn === 'fn_plan_precios') return { data: null, error: { code: 'PGRST202', message: 'sin tarifa' }, status: 404 }
   if (extra) return extra(fn, a)
   if (fn === 'fn_pedidos_preparar') return ok([FICHERO])
   return ok(1)

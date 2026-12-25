@@ -8,6 +8,7 @@ import type { SupabaseClient } from '@supabase/supabase-js'
 import type { Perfil } from '../lib/sesion'
 import { TituloSeccion } from '../componentes/ui/Seccion'
 import { CargosPorRevisar } from '../componentes/CargosPorRevisar'
+import { PreciosDelPlan } from '../componentes/PreciosPlan'
 import { Insignia, type TonoInsignia } from '../componentes/ui/Piezas'
 import { hoyEnEspana } from '../lib/fechas'
 import { TecnicoAlAbrir } from '../componentes/Tecnicos'
@@ -73,7 +74,7 @@ export function PrepararPedidos({ cliente, perfil }: { cliente: SupabaseClient; 
     setPedidos((ps) => ps && ps.map((p, j) => (j === i ? f(p) : p)))
   const cambiarLinea = (i: number, k: number, campo: 'referencia' | 'descripcion' | 'cantidad' | 'precio', v: string) =>
     cambiar(i, (p) => ({ ...p, lineas: p.lineas.map((l, m) => (m === k
-      ? { ...l, [campo]: v, ...(campo === 'precio' || campo === 'referencia' ? { precioDe: null } : {}) } : l)) }))
+      ? { ...l, [campo]: v, ...(campo === 'precio' || campo === 'referencia' ? { precioDe: null, aviso: null } : {}) } : l)) }))
 
   async function generar(ev: FormEvent) {
     ev.preventDefault()
@@ -132,7 +133,7 @@ export function PrepararPedidos({ cliente, perfil }: { cliente: SupabaseClient; 
     <section className="pedidos">
       <p className="suave pequeno"><Link to="/vencimientos">← Vencimientos</Link></p>
       <TituloSeccion etiqueta="Pedidos para el ERP" titulo="Preparar pedidos"
-        sub="Un pedido por plan: se abre su trabajo y se genera el fichero para importar en el ERP. El precio propuesto es neto (con el descuento del cliente): el del último pedido de SAT-KO al cliente o, si no hay, el neto del último albarán del ERP." />
+        sub="Un pedido por plan: se abre su trabajo y se genera el fichero para importar en el ERP. El precio propuesto es neto: el pactado con el cliente; si no hay, el de la tarifa SAT; y si no, el último cobrado (con su descuento ya hecho). Debajo de cada precio dice de dónde sale y se puede cambiar." />
       {sinConfirmar && (
         <p className="aviso-linea" role="status">
           Hay una preparación sin confirmar (no llegó la respuesta). Los datos quedan fijos hasta saber si se hizo:
@@ -165,10 +166,11 @@ export function PrepararPedidos({ cliente, perfil }: { cliente: SupabaseClient; 
               {previoDe(p.plan_id) && <p className="aviso-ya-pedido">{textoPedidoPrevio(previoDe(p.plan_id)!)}</p>}
               <p className="suave pequeno">
                 {p.equipos != null ? `${p.equipos} ${p.equipos === 1 ? 'equipo previsto' : 'equipos previstos'}. ` : 'Sin cantidad prevista. '}
-                {p.propuesta === 'PLAN' ? 'Artículos y cantidades del último pedido del plan; precio, el último puesto al cliente. Revísalos.'
+                {p.propuesta === 'PLAN' ? 'Artículos y cantidades del último pedido del plan; debajo de cada precio, de dónde sale. Revísalos.'
                   : p.propuesta === 'CLIENTE' ? 'El plan nunca tuvo pedido: artículos que ha pedido el cliente. Pon la cantidad y quita las líneas que no van.'
-                  : 'Sin pedidos anteriores del cliente: pon la referencia, la cantidad y el precio.'}
+                  : 'Sin pedidos anteriores del cliente: pon la referencia y revisa la cantidad y el precio.'}
               </p>
+              <PreciosDelPlan cliente={cliente} planId={p.plan_id} />
               <div className="referencias-pedido">
                 {/* #316 (opción A): S/Referencia = ID del plan (decisión del 01/12/2026); se ve, pero no se cambia. */}
                 <label className="campo su-referencia">Su referencia
@@ -188,6 +190,7 @@ export function PrepararPedidos({ cliente, perfil }: { cliente: SupabaseClient; 
                       <td className="num"><label><span className="etiqueta-movil" aria-hidden="true">Cantidad</span><input aria-label={`Cantidad, línea ${k + 1}`} inputMode="decimal" value={l.cantidad} onChange={(e) => cambiarLinea(i, k, 'cantidad', e.target.value)} /></label></td>
                       <td className="num"><label><span className="etiqueta-movil" aria-hidden="true">Precio neto unitario (€)</span><input aria-label={`Precio neto unitario, línea ${k + 1}`} inputMode="decimal" value={l.precio} onChange={(e) => cambiarLinea(i, k, 'precio', e.target.value)} /></label>
                         {l.precioDe && <span className="precio-de">{textoPrecioDe(l.precioDe, fechaCorta)}</span>}
+                        {l.aviso && <span className="precio-de precio-aviso" role="note">{l.aviso}</span>}
                       </td>
                       <td>
                         <button type="button" className="quitar-linea" disabled={p.lineas.length === 1}

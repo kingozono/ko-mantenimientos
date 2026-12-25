@@ -15,7 +15,9 @@ import { NotasCentroBloque } from '../componentes/NotasCentro'
 import { PlanosCentro } from '../componentes/PlanosCentro'
 import { TrabajosDelPlan } from '../componentes/TrabajosDelPlan'
 import { PiezasModelo } from '../componentes/PiezasModelo'
+import { CheckModelo } from '../componentes/CheckModelo'
 import { CoberturaPlan } from '../componentes/CoberturaPlan'
+import { PreciosPlan } from '../componentes/PreciosPlan'
 import { PlanesCentro } from '../componentes/PlanesCentro'
 import {
   CAMPOS_CORRECCION, DEF, DEFECTO_ALTA, ETIQUETA_CORRECCION, camposDe, crear, datosAlta, inicioAlta,
@@ -65,6 +67,9 @@ function Ficha({ cliente, perfil, tabla, registro }: { cliente: SupabaseClient; 
   // 22/12 (administración): tras dar de alta un cliente, su ficha lo dice y ofrece añadir sus centros debajo.
   const estadoNav = useLocation().state as { aviso?: unknown } | null
   const [historial, setHistorial] = useState<EntradaHistorial[] | null>(null)
+  // Ficha del modelo: sus piezas y su check se avisan cuando el otro cambia lo que lee.
+  const [piezasVez, setPiezasVez] = useState(0)
+  const [checkVez, setCheckVez] = useState(0)
   const [hijos, setHijos] = useState<{ tabla: Tabla; filas: Fila[] }[]>([])
   // #323: en la ficha de un plan, los equipos de su centro (con alta directa).
   const [equiposCentro, setEquiposCentro] = useState<Fila[]>([])
@@ -169,8 +174,12 @@ function Ficha({ cliente, perfil, tabla, registro }: { cliente: SupabaseClient; 
       )}
       {/* #545: escandallo del modelo. Oficina y administración lo cambian (la ruta ya es solo de oficina). */}
       {tabla === 'modelos_equipos' && (
-        <PiezasModelo cliente={cliente} usuarioId={perfil.id} modeloId={Number(registro)}
-          puedeCambiar={perfil.rol === 'administracion' || perfil.rol === 'oficina'} />
+        <>
+          <PiezasModelo key={`piezas-${piezasVez}`} cliente={cliente} usuarioId={perfil.id} modeloId={Number(registro)} admin={admin}
+            puedeCambiar={perfil.rol === 'administracion' || perfil.rol === 'oficina'} alGuardar={() => setCheckVez((n) => n + 1)} />
+          {/* 24/12: lo que el técnico contesta al terminar un equipo de este modelo. Lo cambia administración. */}
+          <CheckModelo cliente={cliente} usuarioId={perfil.id} modeloId={Number(registro)} admin={admin} vez={checkVez} alCambiarPiezas={() => setPiezasVez((n) => n + 1)} />
+        </>
       )}
       {tabla === 'planes' && <TrabajosDelPlan cliente={cliente} planId={registro} />}
       </div>
@@ -187,6 +196,7 @@ function Ficha({ cliente, perfil, tabla, registro }: { cliente: SupabaseClient; 
       )}
       {/* #545: cobertura contratada (TOTAL, SELECT o ninguna); la cambia administración. */}
       {tabla === 'planes' && <CoberturaPlan cliente={cliente} usuarioId={perfil.id} planId={registro} admin={admin} />}
+      {tabla === 'planes' && <PreciosPlan cliente={cliente} usuarioId={perfil.id} planId={registro} admin={admin} />}
       {tabla === 'planes' && original.centro_id != null && (
         <Hijos titulo="Equipos del centro" tabla="equipos" filas={equiposCentro}
           nota="El alta deja el equipo en el centro de este plan (no lo vincula al plan). «Descripción de los equipos» y «Unidades previstas» no crean equipos."

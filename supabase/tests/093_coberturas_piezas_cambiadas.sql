@@ -42,6 +42,10 @@ insert into k select 'imp', public.fn_articulos_importar('00000000-0000-0000-000
   {"codigo": "09301003", "descripcion": "Filtro ficticio sin precio"},
   {"codigo": "09301004", "descripcion": "Interruptor ficticio", "pvp_centimos": 400},
   {"codigo": "09301005", "descripcion": "Limpieza ficticia", "pvp_centimos": 2000, "es_servicio": true}]')::text;
+-- 24/12: qué cubre cada cobertura en un modelo lo cambia administración.
+reset role;
+select pg_temp.como('00000000-0000-0000-0000-0000000093a2');
+set local role authenticated;
 insert into k values ('esc', pg_temp.intentar(format('select public.fn_modelo_piezas_guardar(%L, %s, %L)', '00000000-0000-0000-0000-000000093b02', pg_temp.modelo(),
   jsonb_build_array(
     jsonb_build_object('articulo_id', pg_temp.art('09301001'), 'cantidad', 2, 'cubre_total', true, 'cubre_select', true),
@@ -49,11 +53,14 @@ insert into k values ('esc', pg_temp.intentar(format('select public.fn_modelo_pi
     jsonb_build_object('articulo_id', pg_temp.art('09301003'), 'cubre_total', true),
     jsonb_build_object('articulo_id', pg_temp.art('09301004'), 'cubre_total', true),
     jsonb_build_object('articulo_id', pg_temp.art('09301005'), 'cubre_total', true, 'cubre_select', true)))));
+reset role;
+select pg_temp.como('00000000-0000-0000-0000-0000000093a1');
+set local role authenticated;
 insert into k values ('ofi_plan', pg_temp.intentar($$select public.fn_plan_cobertura('00000000-0000-0000-0000-000000093b03', '9001-93-01', 'SELECT')$$));
 reset role;
-select is((select string_agg(nombre, ', ' order by orden) from public.coberturas), 'Cobertura TOTAL, Cobertura SELECT',
-  '1. las dos coberturas, con su nombre nuevo');
-select is((select v from k where n = 'esc'), 'ok', '2. la oficina marca qué cubre cada modalidad en el escandallo del modelo');
+select is((select string_agg(nombre, ', ' order by orden) from public.coberturas), 'Cobertura TOTAL, Cobertura BÁSICA',
+  '1. las dos coberturas, con su nombre (la BÁSICA es la de código SELECT, 24/12)');
+select is((select v from k where n = 'esc'), 'ok', '2. administración marca qué cubre cada modalidad en el escandallo del modelo');
 select is((select v from k where n = 'ofi_plan'), 'Solo administración cambia la cobertura de un plan', '3. la oficina no cambia la cobertura de un plan');
 
 select pg_temp.como('00000000-0000-0000-0000-0000000093a2');
@@ -135,7 +142,7 @@ select is((select count(*)::int || ' ' || bool_and(baja_en is not null) from pub
   '21. no se borra: queda de baja');
 
 -- ===== Cambiar el escandallo no cambia lo anotado, ni lo esconde =====
-select pg_temp.como('00000000-0000-0000-0000-0000000093a1');
+select pg_temp.como('00000000-0000-0000-0000-0000000093a2');
 set local role authenticated;
 select public.fn_modelo_piezas_guardar('00000000-0000-0000-0000-000000093b07', pg_temp.modelo(),
   jsonb_build_array(

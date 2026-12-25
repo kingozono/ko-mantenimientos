@@ -1,12 +1,14 @@
 // Panel del PC (encargo 2, bloque 3; maqueta del 20/12): tres zonas —Hoy, Me toca decidir, Se escapa— con
-// mantenimiento arriba y lo comercial debajo. Solo lee lo que la base ya da (sin vistas ni columnas nuevas) y cada
+// mantenimiento arriba y, debajo, lo comercial (presupuestos) o la fabricación. Solo lee lo que la base ya da (sin vistas ni columnas nuevas) y cada
 // lectura va por separado: si una falla, sus cifras dicen que no se han podido leer (nunca un cero) y las demás salen.
 // Aquí solo se cuenta; adónde lleva cada cifra lo decide la pantalla (pantallas/Inicio.tsx). Repositorio público: sin datos.
 import type { SupabaseClient } from '@supabase/supabase-js'
 import { hoyEnEspana, sumarDias } from './fechas'
 import { CATALOGO_TIPOS, tipoPorCodigo } from './nuevoTrabajo'
 import { cargarSeguimiento } from './seguimientoRuta'
+import { esPlanActivo, type OtrasSituaciones } from './mapaSat'
 import { contarSinEntrega, leerTerminadosSinEntrega } from './sinEntrega'
+import { todas } from './vencimientos'
 
 /** Días que un trabajo puede llevar abierto antes de salir en «Se escapa» (maqueta del 20/12). */
 export const DIAS_QUIETO = 10
@@ -30,6 +32,23 @@ export function fechaLarga(hoy: string): string {
   const [a, m, d] = hoy.split('-').map(Number)
   const t = new Intl.DateTimeFormat('es-ES', { weekday: 'long', day: 'numeric', month: 'long', timeZone: 'UTC' }).format(new Date(Date.UTC(a, m - 1, d)))
   return (t.charAt(0).toUpperCase() + t.slice(1)).replace(',', '')
+}
+
+// ----------------------------------------------------------------------------- planes vencidos
+
+/** Planes vencidos: los ACTIVO, y aparte cuántos hay de cada otra situación (A RECUPERAR, DUDOSO…). */
+export type Vencidos = { activos: number; otros: OtrasSituaciones }
+
+/** Los vencidos de v_vencimientos (los mismos que Planes SAT), separados como en el Mapa SAT: los activos y el resto. */
+export async function leerVencidos(cliente: SupabaseClient): Promise<Vencidos> {
+  const filas = (await todas<{ situacion: string; estado: string }>(cliente, 'v_vencimientos', 'plan_id, situacion, estado', 'plan_id'))
+    .filter((p) => p.estado === 'VENCIDO')
+  const r: Vencidos = { activos: 0, otros: {} }
+  for (const p of filas) {
+    if (esPlanActivo(p)) r.activos++
+    else r.otros[p.situacion] = (r.otros[p.situacion] ?? 0) + 1
+  }
+  return r
 }
 
 // ----------------------------------------------------------------------------- rutas de hoy
@@ -102,7 +121,7 @@ const TIPO_FABRICACION = tipoPorCodigo('FAB', CATALOGO_TIPOS)?.tipo_valor ?? nul
 
 /**
  * Trabajos abiertos (los que este perfil puede ver), con la misma cuenta de días de la lista de Trabajos (desde que se
- * abrió). `dias`: el más antiguo de cada grupo. La fabricación va aparte, en lo comercial.
+ * abrió). `dias`: el más antiguo de cada grupo. La fabricación va aparte, en su grupo.
  */
 export async function leerTrabajos(cliente: SupabaseClient, hoy: string = hoyEnEspana()): Promise<Trabajos> {
   const filas = comprobar(await cliente.from('trabajos').select('id, tipo, tecnico_id, abierto_en').eq('estado', 'ABIERTO')) as

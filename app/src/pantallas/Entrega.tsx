@@ -215,18 +215,29 @@ function PantallaEntrega({ cliente, trabajoId, usuarioId, soloEntregar = false, 
     const r = s?.resultado ? argsDelResultado() : null
     if (r && 'error' in r) { setError(r.error); return }
     setError(null)
-    setSeguido(s)
-    void entregar(s)
+    const fijo = s && r ? { ...s, args: r.args } : s
+    setSeguido(fijo)
+    void entregar(fijo)
   }
-  /** Tras anotar la entrega: el resultado, a la cola detrás de ella. Devuelve las claves que el cierre tiene que esperar. */
-  const anotarSeguido = async (s: Seguido | null, op: string): Promise<string[]> => {
-    if (!s?.resultado) return [op]
-    const r = argsDelResultado()
-    if ('error' in r) throw new Error(r.error)
-    const res = await anotar('trabajo_registrar_resultado', r.args, `Resultado (según los equipos) · ${etiqueta}`)
-    setNotas('')
-    setPeriodicidad('')
-    return [op, res]
+  /**
+   * Tras anotar la entrega: el resultado, a la cola detrás de ella. Un fallo aquí NUNCA interrumpe la entrega ni su justificante
+   * (P1 de Codex sobre 276be89): se devuelve en `fallo` y se dice al final. `claves`: lo que el cierre tiene que esperar.
+   */
+  const anotarSeguido = async (s: Seguido | null, op: string): Promise<{ claves: string[]; fallo: string | null }> => {
+    if (!s?.args) return { claves: [op], fallo: null }
+    try {
+      const res = await anotar('trabajo_registrar_resultado', s.args, `Resultado (según los equipos) · ${etiqueta}`)
+      setNotas('')
+      setPeriodicidad('')
+      return { claves: [op, res], fallo: null }
+    } catch (e) {
+      return { claves: [op], fallo: `La entrega ha quedado anotada, pero el resultado no (${(e as Error)?.message ?? 'error desconocido'}). Regístralo abajo${s.cerrar ? '; el trabajo no se cierra solo' : ''}.` }
+    }
+  }
+  /** Fin de la entrega: si el resultado falló, se dice; si no, el cierre espera a las claves. */
+  const terminarSeguido = (s: Seguido | null, { claves, fallo }: { claves: string[]; fallo: string | null }) => {
+    if (fallo) throw new Error(fallo)
+    if (s?.cerrar) setCierre({ tipo: 'esperando', claves })
   }
   const textoSeguido = (s: Seguido | null) => (s?.resultado ? ' El resultado también queda anotado.' : '') + (s?.cerrar ? ' Al confirmarse, el trabajo se cierra solo: espera en esta pantalla.' : '')
 
@@ -258,16 +269,16 @@ function PantallaEntrega({ cliente, trabajoId, usuarioId, soloEntregar = false, 
       const op = await anotar('trabajo_entregar', conMedio({ trabajo_id: trabajoId, fecha: fechaEntrega, filas, ...(paradaId ? { parada_id: paradaId } : {}) }),
         `Entrega${medio === 'RECOGE_CLIENTE' ? ' en el taller' : ''} (${n} ${n === 1 ? 'equipo' : 'equipos'}${fechaEntrega !== hoyEnEspana() ? `, ${fechaCortaIso(fechaEntrega)}` : ''}) · ${etiqueta}`)
       setFirmando(false)
-      const claves = await anotarSeguido(s, op)
       const datos = { operacion: op, trabajo_id: trabajoId, tipo: 'ENTREGA' as const, filas, cantidad: n }
       // #322: si falla solo el guardado del justificante, queda constancia para volver a firmar sin repetir la entrega.
       const vistos = sel.map((f) => ({ texto: nombreFilaEntrega(f), cantidad: 1, equipo_id: f.equipo_id }))
       marcarPendiente({ datos, lineas: vistos, etiqueta })
+      const hecho = await anotarSeguido(s, op)
       try {
-        claves.push(await anotarJustificante({ ...datos, motivo, vistos, texto: textoAcreditado('Justificante de entrega') }, firma, `Justificante de entrega (${firma ? 'firmado' : 'sin firma'}) · ${etiqueta}`))
+        hecho.claves.push(await anotarJustificante({ ...datos, motivo, vistos, texto: textoAcreditado('Justificante de entrega') }, firma, `Justificante de entrega (${firma ? 'firmado' : 'sin firma'}) · ${etiqueta}`))
       } catch (e) { throw new Error(textoFalloJustificante('ENTREGA', e)) }
       quitarPendiente(op)
-      if (s?.cerrar) setCierre({ tipo: 'esperando', claves })
+      terminarSeguido(s, hecho)
     }, `Entrega anotada${firma ? ' con la firma del cliente' : ' sin firma'}. Se envía sola en cuanto haya cobertura.${textoSeguido(s)}`, true)
   }
 
@@ -279,8 +290,7 @@ function PantallaEntrega({ cliente, trabajoId, usuarioId, soloEntregar = false, 
       async () => {
         const op = await anotar('trabajo_entregar', conMedio({ trabajo_id: trabajoId, fecha: fechaEntrega, filas: aEntregar.map((f) => f.id), ...(paradaId ? { parada_id: paradaId } : {}) }),
         `Entrega${medio === 'RECOGE_CLIENTE' ? ' en el taller' : ''} (${n} ${n === 1 ? 'equipo' : 'equipos'}${fechaEntrega !== hoyEnEspana() ? `, ${fechaCortaIso(fechaEntrega)}` : ''}) · ${etiqueta}`)
-        const claves = await anotarSeguido(s, op)
-        if (s?.cerrar) setCierre({ tipo: 'esperando', claves })
+        terminarSeguido(s, await anotarSeguido(s, op))
       },
       `Entrega anotada. Se envía sola en cuanto haya cobertura.${textoSeguido(s)}`,
       true,
@@ -296,8 +306,7 @@ function PantallaEntrega({ cliente, trabajoId, usuarioId, soloEntregar = false, 
       async () => {
         const op = await anotar('trabajo_entregar', conMedio({ trabajo_id: trabajoId, fecha: fechaEntrega, filas: aEntregar.map((f) => f.id), ...(paradaId ? { parada_id: paradaId } : {}) }),
         `Envío por mensajería (${n} ${n === 1 ? 'equipo' : 'equipos'}${fechaEntrega !== hoyEnEspana() ? `, ${fechaCortaIso(fechaEntrega)}` : ''}) · ${textoEnvio(agencia, seguimiento).replace('Enviado por mensajería · ', '')} · ${etiqueta}`)
-        const claves = await anotarSeguido(s, op)
-        if (s?.cerrar) setCierre({ tipo: 'esperando', claves })
+        terminarSeguido(s, await anotarSeguido(s, op))
       },
       `Envío por mensajería anotado, sin firma: ${textoEnvio(agencia, seguimiento)}. Se envía solo en cuanto haya cobertura.${textoSeguido(s)}`,
       true,
@@ -491,11 +500,11 @@ function PantallaEntrega({ cliente, trabajoId, usuarioId, soloEntregar = false, 
             )}
             {trabajo.tipo === 'MANTENIMIENTO' && (
               <label className="campo">Periodicidad confirmada en meses (opcional)
-                <input type="number" inputMode="numeric" min={1} max={60} value={periodicidad} onChange={(e) => setPeriodicidad(e.target.value)} />
+                <input type="number" inputMode="numeric" min={1} max={60} disabled={firmando && !!seguido?.resultado} value={periodicidad} onChange={(e) => setPeriodicidad(e.target.value)} />
               </label>
             )}
             <label className="campo">Notas (opcional)
-              <input value={notas} onChange={(e) => setNotas(e.target.value)} />
+              <input value={notas} disabled={firmando && !!seguido?.resultado} onChange={(e) => setNotas(e.target.value)} />
             </label>
             {(() => {
               // #246: el botón dice lo que va a pasar (realizado y renovación, o parcial).
@@ -527,7 +536,9 @@ function PantallaEntrega({ cliente, trabajoId, usuarioId, soloEntregar = false, 
 }
 
 /** Lo que sigue a la entrega con el mismo botón. */
-type Seguido = { resultado: boolean; cerrar: boolean }
+type Seguido = { resultado: boolean; cerrar: boolean
+  /** El resultado, comprobado y FIJADO al pulsar: lo que se escriba mientras se firma ya no cambia nada. */
+  args?: Record<string, unknown> }
 type Cierre = null | { tipo: 'esperando'; claves: string[] } | { tipo: 'cerrando' } | { tipo: 'cerrado' } | { tipo: 'fallo'; texto: string; reintentar: boolean }
 
 /** El botón de siempre o, si se puede hacer todo seguido, el que lo hace todo y debajo «Solo …». */

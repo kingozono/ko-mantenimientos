@@ -893,6 +893,38 @@ describe('Entrega · todo seguido con un botón', () => {
     expect(await ops(almacen)).toHaveLength(0)
   })
 
+  it('P1 de Codex sobre 276be89: mientras se firma, la periodicidad y las notas quedan fijas', async () => {
+    const { almacen } = montar(72, { rol: 'administracion' })
+    await userEvent.type(await screen.findByLabelText(/Periodicidad confirmada/), '6')
+    await userEvent.click(screen.getByRole('button', { name: 'Entregar y cerrar' }))
+    await screen.findByRole('button', { name: 'Sin firma' })
+    expect(screen.getByLabelText(/Periodicidad confirmada/)).toBeDisabled()
+    expect(screen.getByLabelText(/Notas/)).toBeDisabled()
+    // Aunque el campo cambiara, vale lo comprobado al pulsar.
+    fireEvent.change(screen.getByLabelText(/Periodicidad confirmada/), { target: { value: '99' } })
+    await userEvent.click(screen.getByRole('button', { name: 'Sin firma' }))
+    await userEvent.click(screen.getByRole('radio', { name: 'El cliente no está' }))
+    await userEvent.click(screen.getByRole('button', { name: 'Confirmar y cerrar' }))
+    await waitFor(async () => expect((await almacen.todas()).map((x) => x.operacion).sort()).toEqual(['justificante_registrar', 'trabajo_entregar', 'trabajo_registrar_resultado']))
+    expect((await almacen.todas()).find((x) => x.operacion === 'trabajo_registrar_resultado')!.args).toMatchObject({ periodicidad_confirmada: 6 })
+  })
+
+  it('P1 de Codex sobre 276be89: si no se puede guardar el resultado, el justificante no se pierde y no se cierra', async () => {
+    class SinResultado extends AlmacenMemoria {
+      async guardar(a: Parameters<AlmacenMemoria['guardar']>[0]) {
+        if (a.operacion === 'trabajo_registrar_resultado') throw new Error('sin espacio ficticio')
+        return super.guardar(a)
+      }
+    }
+    const { tablas, orden, rpc } = base()
+    const { almacen } = montar(72, { rol: 'administracion', tablas, rpc, almacen: new SinResultado() })
+    await seguido('Entregar y cerrar', 'Confirmar y cerrar')
+    expect(await screen.findByText(/La entrega ha quedado anotada, pero el resultado no \(sin espacio ficticio\)\. Regístralo abajo/)).toBeInTheDocument()
+    expect((await almacen.todas()).map((x) => x.operacion)).toEqual(['trabajo_entregar', 'justificante_registrar'])
+    await waitFor(() => expect(orden).toContain('fn_justificante_registrar'))
+    expect(orden).not.toContain('fn_trabajo_cerrar')
+  })
+
   it('el técnico entrega y registra de una vez, también sin cobertura, pero no cierra', async () => {
     const { almacen, f } = montar(72)
     await seguido('Entregar y registrar', 'Confirmar entrega y resultado')

@@ -352,6 +352,8 @@ label.boton { display: inline-flex; align-items: center; gap: 0.4rem; }
      formularios, menos, para que se lean bien. */
   .marco > .contenido { grid-column: 2; grid-row: 2; max-width: var(--ancho-lista); margin: 0 auto; padding: 2rem 2.5rem 3rem; }
   .marco > .contenido:has(> :is(.fv, div) .fv-columnas, > .ficha, > .ficha-equipo, > .ficha-dato, > .panel-pc, > .mapa-sat, > .editar-salida) { max-width: var(--ancho-ficha); }
+  /* 28/12 (administración): las fichas de Datos con columna lateral, tan anchas como las listas. */
+  .marco > .contenido:has(> .ficha-dato > .fd-columnas:not(.una)) { max-width: var(--ancho-lista); }
   .marco > .contenido:has(> :is(.recogida, .entrega, .mant-centro, .cerrar-tipo-nuevo, .registro-jornada, .mi-jornada, .nuevo-trabajo)) { max-width: var(--ancho-formulario); }
   .marca { flex-direction: column; align-items: flex-start; gap: 0.4rem; padding: 0 0.5rem; }
   .marca img { height: 32px; }

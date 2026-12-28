@@ -57,6 +57,12 @@ export function aCentesimas(texto: string): number | null {
   return c > 0 ? c : null
 }
 
+/** Importe de una línea que se está escribiendo, en céntimos; null si aún falta la cantidad o el precio. */
+export function importeLinea(l: { cantidad: string; precio: string }): number | null {
+  const t = totalPedido([l])
+  return t.incompletas ? null : t.centimos
+}
+
 /** Precio unitario en euros → céntimos (0 o más); null si no vale. */
 export function aCentimos(texto: string): number | null {
   const n = numero(texto)
@@ -199,7 +205,11 @@ export type Fichero = { id: number; nombre_fichero: string; trabajo_ids: number[
   importable: boolean
   motivo: MotivoNoImportable | null
   /** Fichero posterior que lleva alguno de sus trabajos (motivo SUSTITUIDO). */
-  sustituido_por: string | null }
+  sustituido_por: string | null
+  /** Importe valorado en céntimos, sin los trabajos anulados; null si no se sabe. */
+  importe?: number | null
+  /** Los planes de sus pedidos, en el orden del fichero. */
+  planes?: string[] }
 
 export type MotivoNoImportable = 'RETIRADO' | 'YA_IMPORTADO' | 'SUSTITUIDO' | 'CON_AVISOS'
 type Regla = { fichero_id: number; importable: boolean; motivo: MotivoNoImportable | null; sustituido_por: string | null }
@@ -249,7 +259,37 @@ export async function leerFicheros(cliente: SupabaseClient, afectados: number[] 
     f.motivo = x?.motivo ?? null
     f.sustituido_por = x?.sustituido_por ?? null
   }
+  await ponerImportes(cliente, ficheros)
   return { ficheros, hayMas: r.length > limite }
+}
+
+/**
+ * Importe de cada fichero, en céntimos (28/12/2026: «que salga el importe valorado»): sus líneas vigentes, sin los trabajos anulados.
+ * Es informativo: si no se puede leer, la lista sale igual, sin importe.
+ */
+async function ponerImportes(cliente: SupabaseClient, ficheros: Fichero[]): Promise<void> {
+  const ids = [...new Set(ficheros.flatMap((f) => f.trabajo_ids ?? []).map(Number))]
+  if (ids.length === 0) return
+  try {
+    const [trabajos, lineas] = await Promise.all([
+      cliente.from('trabajos').select('id, plan_id, estado').in('id', ids).then(comprobar),
+      cliente.from('pedido_lineas').select('trabajo_id, cantidad_centesimas, pvp_centimos').in('trabajo_id', ids).eq('anulada', false).then(comprobar),
+    ]) as [{ id: number; plan_id: string | null; estado: string }[] | null, (LineaPedido & { trabajo_id: number })[] | null]
+    const vivos = new Set((trabajos ?? []).filter((t) => t.estado !== 'ANULADO').map((t) => Number(t.id)))
+    const plan = new Map((trabajos ?? []).map((t) => [Number(t.id), t.plan_id]))
+    for (const f of ficheros) {
+      f.planes = (f.trabajo_ids ?? []).flatMap((x) => plan.get(Number(x)) ?? [])
+      const suyos = new Set((f.trabajo_ids ?? []).map(Number).filter((x) => vivos.has(x)))
+      const ls = (lineas ?? []).filter((l) => suyos.has(Number(l.trabajo_id)))
+      f.importe = ls.length > 0 ? importeLineas(ls) : null
+    }
+  } catch { /* sin importe */ }
+}
+
+/** Los trabajos de un fichero, para enseñar su desglose recién generado. */
+export async function trabajosDelFichero(cliente: SupabaseClient, id: number): Promise<number[]> {
+  const f = comprobar(await cliente.from('pedidos_ficheros').select('trabajo_ids').eq('id', id).maybeSingle()) as { trabajo_ids: number[] | null } | null
+  return (f?.trabajo_ids ?? []).map(Number)
 }
 
 // ----------------------------------------------------------------------------- desglose de un fichero

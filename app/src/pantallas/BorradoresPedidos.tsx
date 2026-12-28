@@ -15,7 +15,7 @@ import { rpcComoUsuario } from '../lib/cola/envio'
 import { ClaveGuardado, GuardadoPendiente, esRechazoDefinitivo, textoError } from '../lib/escritura'
 import { DESCRIPCION_POR_DEFECTO, aCentesimas, aCentimos, textoCantidad, textoPrecio } from '../lib/pedidos'
 import { PreciosDelPlan } from '../componentes/PreciosPlan'
-import { TotalPedido } from './Pedidos'
+import { ImporteLinea, TotalPedido } from './Pedidos'
 
 type Centro = { nombre: string | null; poblacion: string | null; clientes: { nombre: string } | null }
 type TrabajoLista = { id: number; plan_id: string; tipo: string | null; planes: { centros: Centro | null } | null }
@@ -253,6 +253,7 @@ function BorradorTrabajo({ cliente, perfil, id }: { cliente: SupabaseClient; per
               <thead><tr>
                 <th>Referencia</th><th>Descripción</th><th className="num">Cantidad</th>
                 {!tecnico && <th className="num">Precio neto unitario (€)</th>}
+                {!tecnico && <th className="num">Importe</th>}
                 <th><span className="solo-lector">Quitar</span></th>
               </tr></thead>
               <tbody>
@@ -272,6 +273,7 @@ function BorradorTrabajo({ cliente, perfil, id }: { cliente: SupabaseClient; per
                         <input aria-label={`Precio neto unitario, línea ${i + 1}`} inputMode="decimal" value={l.precio}
                           onChange={(e) => cambiarLinea(i, 'precio', e.target.value)} /></label></td>
                     )}
+                    {!tecnico && <ImporteLinea l={l} />}
                     <td>
                       <button type="button" className="secundario" disabled={lineas.length === 1}
                         onClick={() => editar(lineas.filter((_, j) => j !== i))}>Quitar</button>

@@ -15,8 +15,8 @@ import { TecnicoAlAbrir } from '../componentes/Tecnicos'
 import { ClaveGuardado, GuardadoPendiente, esRechazoDefinitivo, textoError } from '../lib/escritura'
 import {
   DESCRIPCION_POR_DEFECTO, PAGINA_FICHEROS, TEXTO_ESTADO_FICHERO, aPedidos, cargarPreparacion, confirmarRevision, contenidoFichero,
-  contenidoParaImportar, importeLineas, leerDesglose, nombreCopia, situacionTrabajo, textoCantidad, textoEuros, textoMotivo, textoPrecio,
-  textoPrecioDe, totalPedido, type PedidoDelFichero,
+  contenidoParaImportar, importeLinea, importeLineas, leerDesglose, nombreCopia, situacionTrabajo, textoCantidad, textoEuros, textoMotivo, textoPrecio,
+  textoPrecioDe, totalPedido, trabajosDelFichero, type PedidoDelFichero,
   descargar, leerAfectados, leerFicheros, marcarImportado, preparar, retirar,
   type Afectado, type Fichero, type PedidoBorrador,
 } from '../lib/pedidos'
@@ -43,7 +43,7 @@ export function PrepararPedidos({ cliente, perfil }: { cliente: SupabaseClient; 
   const [carga, setCarga] = useState<string | null>(null)
   const [ocupado, setOcupado] = useState(false)
   const [error, setError] = useState<string | null>(null)
-  const [hecho, setHecho] = useState<{ nombre: string; n: number; motivo: string | null } | null>(null)
+  const [hecho, setHecho] = useState<{ nombre: string; n: number; motivo: string | null; trabajos: number[] } | null>(null)
   const clavePlanes = planes.join(',')
   // PC-S: planes cuyo trabajo abierto ya tiene un pedido generado (como «Pedido hecho» en la salida). Solo se avisa:
   // decide la persona con «Quitar este plan». null = aún sin leer; 'error' = no se pudo comprobar.
@@ -108,7 +108,8 @@ export function PrepararPedidos({ cliente, perfil }: { cliente: SupabaseClient; 
       } catch (e) {
         motivo = `No se ha podido comprobar si sigue vigente (${(e as Error).message}). Descárgalo desde la lista.`
       }
-      setHecho({ nombre: fila.nombre_fichero, n: pedidos.length, motivo })
+      const trabajos = await trabajosDelFichero(cliente, fila.fichero_id).catch(() => [])
+      setHecho({ nombre: fila.nombre_fichero, n: pedidos.length, motivo, trabajos })
       return
     }
     if (r.error && esRechazoDefinitivo(r)) { clave.olvidar(); setSinConfirmar(false) } else setSinConfirmar(true)
@@ -124,6 +125,7 @@ export function PrepararPedidos({ cliente, perfil }: { cliente: SupabaseClient; 
           {hecho.motivo ? '' : ' Si no se ha descargado, descárgalo desde la lista.'}
         </p>
         {hecho.motivo && <p className="error" role="alert">No se ha descargado para importar: {hecho.motivo}</p>}
+        {hecho.trabajos.length > 0 && <DesgloseFichero cliente={cliente} trabajoIds={hecho.trabajos} desplegado />}
         <p><Link className="boton" to="/pedidos">Ver ficheros de pedidos</Link> <Link className="boton secundario" to="/vencimientos">Volver a vencimientos</Link></p>
       </section>
     )
@@ -181,7 +183,7 @@ export function PrepararPedidos({ cliente, perfil }: { cliente: SupabaseClient; 
                 </label>
               </div>
               <table className="lineas-pedido">
-                <thead><tr><th>Referencia</th><th>Descripción</th><th className="num">Cantidad</th><th className="num">Precio neto unitario (€)</th><th><span className="solo-lector">Quitar</span></th></tr></thead>
+                <thead><tr><th>Referencia</th><th>Descripción</th><th className="num">Cantidad</th><th className="num">Precio neto unitario (€)</th><th className="num">Importe</th><th><span className="solo-lector">Quitar</span></th></tr></thead>
                 <tbody>
                   {p.lineas.map((l, k) => (
                     <tr key={k}>
@@ -192,6 +194,7 @@ export function PrepararPedidos({ cliente, perfil }: { cliente: SupabaseClient; 
                         {l.precioDe && <span className="precio-de">{textoPrecioDe(l.precioDe, fechaCorta)}</span>}
                         {l.aviso && <span className="precio-de precio-aviso" role="note">{l.aviso}</span>}
                       </td>
+                      <ImporteLinea l={l} />
                       <td>
                         <button type="button" className="quitar-linea" disabled={p.lineas.length === 1}
                           aria-label={`Quitar la línea ${k + 1}`} title="Quitar esta línea"
@@ -218,6 +221,7 @@ export function PrepararPedidos({ cliente, perfil }: { cliente: SupabaseClient; 
             deshabilitado={sinConfirmar || ocupado} />
           {error && <p className="error" role="alert">{error}</p>}
           <div className="botones">
+            {pedidos.length > 1 && <TotalPedido etiqueta={`Total de los ${pedidos.length} pedidos`} lineas={pedidos.flatMap((p) => p.lineas)} />}
             <button type="submit" disabled={ocupado}>
               {ocupado ? 'Generando…' : sinConfirmar ? 'Comprobar y generar' : `Abrir trabajos y generar TXT (${pedidos.length})`}
             </button>
@@ -228,12 +232,18 @@ export function PrepararPedidos({ cliente, perfil }: { cliente: SupabaseClient; 
   )
 }
 
+/** Cantidad × precio de una línea; «—» mientras falte alguno. */
+export function ImporteLinea({ l }: { l: { cantidad: string; precio: string } }) {
+  const c = importeLinea(l)
+  return <td className="num importe-linea"><span className="etiqueta-movil" aria-hidden="true">Importe</span><span>{c == null ? '—' : textoEuros(c)}</span></td>
+}
+
 /** Importe total del pedido, a la derecha de «Añadir línea» y «Quitar este plan», bajo la columna del precio. */
-export function TotalPedido({ lineas }: { lineas: { cantidad: string; precio: string }[] }) {
+export function TotalPedido({ lineas, etiqueta = 'Importe total' }: { lineas: { cantidad: string; precio: string }[]; etiqueta?: string }) {
   const { centimos, incompletas } = totalPedido(lineas)
   return (
     <p className="total-pedido" aria-live="polite">
-      <span className="total-pedido-etiqueta">Importe total</span>{' '}
+      <span className="total-pedido-etiqueta">{etiqueta}</span>{' '}
       <strong className="total-pedido-cifra">{textoEuros(centimos)}</strong>
       {incompletas > 0 && (
         <span className="total-pedido-falta">
@@ -249,8 +259,8 @@ export function TotalPedido({ lineas }: { lineas: { cantidad: string; precio: st
 const TONO_TRABAJO: Record<PedidoDelFichero['estado'], TonoInsignia> = { ABIERTO: 'aviso', CERRADO: 'ok', ANULADO: 'neutra' }
 
 /** Desglose de un fichero: cada pedido con su plan, «Su pedido», líneas, importe y en qué está su trabajo. */
-function DesgloseFichero({ cliente, trabajoIds }: { cliente: SupabaseClient; trabajoIds: number[] }) {
-  const [abierto, setAbierto] = useState(false)
+function DesgloseFichero({ cliente, trabajoIds, desplegado = false }: { cliente: SupabaseClient; trabajoIds: number[]; desplegado?: boolean }) {
+  const [abierto, setAbierto] = useState(desplegado)
   const [datos, setDatos] = useState<PedidoDelFichero[] | { error: string } | null>(null)
   const n = trabajoIds.length
   const clave = trabajoIds.join(',')
@@ -279,6 +289,7 @@ function DesgloseFichero({ cliente, trabajoIds }: { cliente: SupabaseClient; tra
                 <Link className="mono" to={`/planes/${p.plan_id}`}>{p.plan_id}</Link>
                 <span>{p.titulo || '—'}</span>
                 <Insignia tono={TONO_TRABAJO[p.estado]}>{situacionTrabajo(p)}</Insignia>
+                {p.lineas.length > 0 && <span className="pedido-importe"><span className="solo-lector">Importe total </span>{textoEuros(importeLineas(p.lineas))}</span>}
               </div>
               <div className="suave pequeno">
                 Su pedido: {p.su_pedido || 'SAT'} · trabajo abierto el {fechaCorta(p.abierto_en)}
@@ -286,7 +297,7 @@ function DesgloseFichero({ cliente, trabajoIds }: { cliente: SupabaseClient; tra
               </div>
               {p.lineas.length > 0 ? (
                 <table className="lineas-guardadas">
-                  <thead><tr><th>Referencia</th><th>Descripción</th><th className="num">Cantidad</th><th className="num">Precio neto unitario</th><th className="num">Importe</th></tr></thead>
+                  <thead className="solo-lector"><tr><th>Referencia</th><th>Descripción</th><th className="num">Cantidad</th><th className="num">Precio neto unitario</th><th className="num">Importe</th></tr></thead>
                   <tbody>
                     {p.lineas.map((l, k) => (
                       <tr key={k}>
@@ -297,7 +308,6 @@ function DesgloseFichero({ cliente, trabajoIds }: { cliente: SupabaseClient; tra
                       </tr>
                     ))}
                   </tbody>
-                  <tfoot><tr><th colSpan={4} className="num">Importe total</th><td className="num"><strong>{textoEuros(importeLineas(p.lineas))}</strong></td></tr></tfoot>
                 </table>
               ) : <p className="suave pequeno">Sin líneas guardadas.</p>}
             </li>
@@ -332,42 +342,60 @@ export function Pedidos({ cliente, perfil }: { cliente: SupabaseClient; perfil: 
   }, [cliente, limite])
   useEffect(() => leer(), [leer])
 
+  const lista = datos && 'ficheros' in datos ? datos : null
+  // Si al descargar resulta que otra sesión lo retiró o importó, el fichero cambia de apartado: el porqué se dice arriba.
+  const [noDescargado, setNoDescargado] = useState<{ id: number; motivo: string } | null>(null)
+  const movido = noDescargado && lista?.ficheros.find((f) => f.id === noDescargado.id && f.estado !== 'GENERADO')
+  const cambiosDe = (f: Fichero) => lista?.afectados.filter((a) => a.fichero_id === f.id) ?? []
+  const pendientes = lista?.ficheros.filter((f) => f.estado === 'GENERADO') ?? []
+  const porRevisar = lista?.ficheros.filter((f) => f.estado !== 'GENERADO' && cambiosDe(f).length > 0) ?? []
+  const resto = lista?.ficheros.filter((f) => f.estado !== 'GENERADO' && cambiosDe(f).length === 0) ?? []
+  // Las cifras, solo de lo que de verdad se puede importar (un fichero sustituido o con avisos no se importa).
+  const importables = pendientes.filter((f) => f.importable)
+  const nPedidos = importables.reduce((s, f) => s + (f.trabajo_ids?.length ?? 0), 0)
+  const conImporte = importables.every((f) => f.importe != null)
+  const bloque = (titulo: string, etiqueta: string, ficheros: Fichero[], nota?: string) => ficheros.length > 0 && (
+    <section className="ficheros-bloque" aria-label={etiqueta}>
+      <h2>{titulo} <span className="suave">{ficheros.length}</span></h2>
+      {nota && <p className="suave pequeno">{nota}</p>}
+      <ul className="lista-ficheros">
+        {ficheros.map((f) => <FicheroItem key={f.id} f={f} cliente={cliente} perfil={perfil} alCambiar={(motivo) => { setNoDescargado(motivo ? { id: f.id, motivo } : null); leer() }} cambios={cambiosDe(f)} />)}
+      </ul>
+    </section>
+  )
+
   return (
-    <section className="pedidos">
-      <div className="titulo-con-accion">
-        <TituloSeccion etiqueta="Pedidos para el ERP" titulo="Ficheros de pedidos"
-          sub="Se importan a mano en el ERP. Marca cada fichero como importado cuando lo hayas hecho." />
-        <div className="botones">
-          <Link className="boton secundario" to="/pedidos/borradores">Borradores de trabajos</Link>
-          <Link className="boton secundario" to="/vencimientos">Preparar desde vencimientos</Link>
+    <section className="pedidos fv pf">
+      <header className="fv-cabecera">
+        <div className="fv-cabecera-arriba">
+          <div>
+            <p className="fv-etiqueta">Facturar</p>
+            <div className="fv-titulo"><h1>Ficheros de pedidos</h1></div>
+            <p className="fv-secundaria">Se importan a mano en el ERP. Marca cada fichero como importado cuando lo hayas hecho.</p>
+          </div>
+          <div className="pf-acciones">
+            <Link className="boton secundario" to="/pedidos/borradores">Borradores de trabajos</Link>
+            <Link className="boton secundario" to="/vencimientos">Preparar desde Planes SAT</Link>
+          </div>
         </div>
-      </div>
+        {lista && (
+          <dl className="pf-cifras" aria-label="Resumen de pedidos">
+            <div><dt>Importe por importar</dt><dd>{conImporte ? textoEuros(importables.reduce((s, f) => s + (f.importe ?? 0), 0)) : '—'}</dd></div>
+            <div><dt>Pedidos por importar</dt><dd>{nPedidos}</dd></div>
+            <div className={porRevisar.length > 0 ? 'pf-alerta' : undefined}><dt>Por revisar en el ERP</dt><dd>{porRevisar.length}</dd></div>
+          </dl>
+        )}
+      </header>
+      {movido && noDescargado && <p className="error" role="alert">No se ha descargado {movido.nombre_fichero}: {noDescargado.motivo}</p>}
       <CargosPorRevisar cliente={cliente} usuarioId={perfil.id} />
       {datos === null ? <p className="suave">Cargando…</p>
         : 'error' in datos ? <p className="error" role="alert">No se han podido leer los ficheros: {datos.error}</p>
         : (
           <>
-            {datos.afectados.length > 0 && (
-              <div className="bloque afectados" role="region" aria-label="Pedidos afectados">
-                <h2>Pedidos afectados por cambios</h2>
-                <ul>
-                  {datos.afectados.map((a) => (
-                    <li key={`${a.fichero_id}:${a.trabajo_id}:${a.cambio}`}>
-                      <strong>{a.accion}</strong>: {a.nombre_fichero} · trabajo {a.trabajo_id} (<span className="mono">{a.plan_id}</span>) · {a.cambio.toLowerCase()}
-                      {a.motivo ? ` (${a.motivo})` : ''}
-                    </li>
-                  ))}
-                </ul>
-              </div>
-            )}
-            {datos.ficheros.length === 0 ? <p>Aún no hay ficheros de pedidos.</p> : (
-              <ul className="lista-ficheros">
-                {datos.ficheros.map((f) => (
-                  <FicheroItem key={f.id} f={f} cliente={cliente} perfil={perfil} alCambiar={leer}
-                    afectado={datos.afectados.find((a) => a.fichero_id === f.id) ?? null} />
-                ))}
-              </ul>
-            )}
+            {datos.ficheros.length === 0 && <p>Aún no hay ficheros de pedidos.</p>}
+            {bloque('Pendientes de importar', 'Pendientes de importar', pendientes)}
+            {bloque('Por revisar en el ERP', 'Pedidos afectados', porRevisar, 'Cambiaron después de importarlos. Corrige el pedido en el ERP y confirma la revisión.')}
+            {bloque('Importados y retirados', 'Importados y retirados', resto)}
             {datos.hayMas && (
               <p><button className="secundario" onClick={() => setLimite((n) => n + PAGINA_FICHEROS)}>Ver ficheros más antiguos</button></p>
             )}
@@ -377,9 +405,10 @@ export function Pedidos({ cliente, perfil }: { cliente: SupabaseClient; perfil: 
   )
 }
 
-function FicheroItem({ f, cliente, perfil, alCambiar, afectado }: {
-  f: Fichero; cliente: SupabaseClient; perfil: Perfil; alCambiar: () => void; afectado: Afectado | null
+function FicheroItem({ f, cliente, perfil, alCambiar, cambios }: {
+  f: Fichero; cliente: SupabaseClient; perfil: Perfil; alCambiar: (motivo?: string) => void; cambios: Afectado[]
 }) {
+  const afectado = cambios[0] ?? null
   const admin = perfil.rol === 'administracion'
   const [modo, setModo] = useState<'retirar' | 'revisar' | null>(null)
   const [texto, setTexto] = useState('')
@@ -406,7 +435,7 @@ function FicheroItem({ f, cliente, perfil, alCambiar, afectado }: {
     try {
       const r = await contenidoParaImportar(cliente, f.id)
       if ('bytes' in r) descargar(f.nombre_fichero, r.bytes)
-      else { setError(r.motivo); alCambiar() }
+      else { setError(r.motivo); alCambiar(r.motivo) }
     } catch (e) {
       setError((e as Error).message)
     }
@@ -426,17 +455,29 @@ function FicheroItem({ f, cliente, perfil, alCambiar, afectado }: {
   const n = f.trabajo_ids?.length ?? 0
   return (
     <li className="fichero" aria-label={`Fichero ${f.nombre_fichero}`}>
-      <div className="fichero-cabeza">
-        <span className="mono">{f.nombre_fichero}</span>
-        <Insignia tono={TONO_FICHERO[f.estado]}>{TEXTO_ESTADO_FICHERO[f.estado]}</Insignia>
-        {afectado && <Insignia tono="error">{afectado.accion}</Insignia>}
-        {f.motivo === 'SUSTITUIDO' && <Insignia tono="neutra">Sustituido, no importar</Insignia>}
+      <div className="fichero-arriba">
+        <div>
+          <div className="fichero-cabeza">
+            <strong>{n === 1 ? (f.planes?.length ? `Pedido del plan ${f.planes[0]}` : '1 pedido') : `${n} pedidos`}</strong>
+            <Insignia tono={TONO_FICHERO[f.estado]}>{TEXTO_ESTADO_FICHERO[f.estado]}</Insignia>
+            {afectado && <Insignia tono="error">{afectado.accion}</Insignia>}
+            {f.motivo === 'SUSTITUIDO' && <Insignia tono="neutra">Sustituido, no importar</Insignia>}
+          </div>
+          <p className="suave pequeno">
+            Generado el {fechaHora(f.generado_en)}{f.importado_en ? ` · importado el ${fechaHora(f.importado_en)}` : ''} · <span className="mono">{f.nombre_fichero}</span>
+          </p>
+        </div>
+        {f.importe != null && <p className="fichero-importe"><span className="solo-lector">Importe </span>{textoEuros(f.importe)}</p>}
       </div>
-      <div className="suave pequeno">
-        Generado el {fechaHora(f.generado_en)} · {n === 1 ? '1 pedido' : `${n} pedidos`}
-        {f.importado_en ? ` · importado el ${fechaHora(f.importado_en)}` : ''}
-      </div>
-      {n > 0 && <DesgloseFichero cliente={cliente} trabajoIds={f.trabajo_ids} />}
+      {cambios.length > 0 && (
+        <ul className="fichero-cambios" aria-label="Qué ha cambiado">
+          {cambios.map((a) => (
+            <li key={`${a.trabajo_id}:${a.cambio}`}>
+              Trabajo {a.trabajo_id} (<Link className="mono" to={`/planes/${a.plan_id}`}>{a.plan_id}</Link>): {a.cambio.toLowerCase()}{a.motivo ? ` (${a.motivo})` : ''}
+            </li>
+          ))}
+        </ul>
+      )}
       {f.estado === 'GENERADO' && afectado && (
         <p className="error pequeno">No importes este fichero: {afectado.accion.toLowerCase()}.</p>
       )}
@@ -481,6 +522,7 @@ function FicheroItem({ f, cliente, perfil, alCambiar, afectado }: {
         </form>
       )}
       {error && <p className="error" role="alert">{error}</p>}
+      {n > 0 && <DesgloseFichero cliente={cliente} trabajoIds={f.trabajo_ids} desplegado={vale} />}
     </li>
   )
 }

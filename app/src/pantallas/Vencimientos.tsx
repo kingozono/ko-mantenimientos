@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react'
+import { Fragment, useEffect, useMemo, useState } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
 import type { SupabaseClient } from '@supabase/supabase-js'
 import type { Perfil } from '../lib/sesion'
@@ -13,6 +13,7 @@ import { AvisoAnadido, useBorradores } from '../componentes/borradores/AlBorrado
 import { BorradoresFechas } from '../componentes/borradores/BorradoresFechas'
 import { DialogoVarios } from '../componentes/borradores/DialogoVarios'
 import { hoyEnEspana } from '../lib/fechas'
+import { agruparPorLocalidad, MARGEN_LOCALIDAD } from '../lib/localidades'
 import { nombreProvincia } from '../lib/provinciasEspana'
 import { Insignia } from '../componentes/ui/Piezas'
 import { usePc } from '../lib/pantalla'
@@ -20,7 +21,7 @@ import { leerEnMarchaConAviso, textoEnMarcha, type EnMarcha } from '../lib/enMar
 import { BotonPrepararPedidos } from './Pedidos'
 import { SelectorMultiple } from '../componentes/ui/SelectorMultiple'
 import { SIN_DEFINIR, tiposElegibles, useTiposServicio } from '../lib/tiposServicio'
-import { CasillaTodo, conMayus, sinSeleccionarTexto, useSeleccionConRango } from '../componentes/ui/Casillas'
+import { CasillaTodo, conMayus, estadoTodas, marcarTodas, sinSeleccionarTexto, useSeleccionConRango } from '../componentes/ui/Casillas'
 
 /** «hace 43 días», «hoy» o «en 8 días»: los días oficiales de la base, dichos con palabras. */
 const textoDias = (d: number) => (d === 0 ? 'hoy' : `${d < 0 ? 'hace' : 'en'} ${Math.abs(d)} ${Math.abs(d) === 1 ? 'día' : 'días'}`)
@@ -146,7 +147,13 @@ export function Vencimientos({ cliente, perfil }: { cliente: SupabaseClient; per
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [params.get('zona'), op])
   // Mayús + clic marca o desmarca el rango; la cabecera marca todo lo visible (con los filtros puestos).
-  const idsVisibles = useMemo(() => visibles.map((x) => x.plan_id), [visibles])
+  // 28/12: con una zona elegida, la lista va por localidades. Lo que vence más tarde se abre aparte y no entra en «Marcar todo».
+  const [abiertas, setAbiertas] = useState<ReadonlySet<string>>(new Set())
+  const grupos = useMemo(() => (filtros.zona.length > 0 ? agruparPorLocalidad(visibles, filtros.texto !== '') : null),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [visibles, params.get('zona'), filtros.texto])
+  const idsVisibles = useMemo(() => (grupos ? grupos.flatMap((g) => [...g.dentro, ...(abiertas.has(g.clave) ? g.despues : [])]) : visibles).map((x) => x.plan_id),
+    [grupos, abiertas, visibles])
   const seleccion = useSeleccionConRango(idsVisibles, elegidos, setElegidos)
   // Resumen de todos los planes que se ven (sin filtros): lo urgente de un vistazo. #344: cada cifra lleva a la Lista
   // con solo su filtro (los demás se quitan para que no la contradigan) y se cuenta con ese mismo filtro.
@@ -174,6 +181,39 @@ export function Vencimientos({ cliente, perfil }: { cliente: SupabaseClient; per
     const p = new URLSearchParams(params); p.delete('orden')
     return vista === 'lista' && p.toString() === consulta
   }
+
+  const filaPlan = (x: Fila) => (
+    <tr key={x.plan_id} className={elegidos.has(x.plan_id) ? 'elegida' : undefined}>
+      <td className="elegir">
+        <input type="checkbox" aria-label={`Elegir ${x.plan_id}`} checked={elegidos.has(x.plan_id)}
+          title="Mayús + clic: marca o desmarca desde la última pulsada" onMouseDown={sinSeleccionarTexto}
+          onChange={(e) => seleccion.pulsar(x.plan_id, e.target.checked, conMayus(e))} />
+      </td>
+      <td data-etiqueta="Prioridad">
+        <span className="valor">
+          {x.prioridad ? <span className={`prioridad p${x.prioridad.slice(1)}`}>{x.prioridad}</span> : <span className="suave">—</span>}
+          {x.reclama && <span className="reclama" title="El cliente reclama">Reclama</span>}
+        </span>
+      </td>
+      <td data-etiqueta="Estado"><span className="valor"><span className={`estado ${claseEstado(x.estado)}`}>{textoEstado(x)}</span></span></td>
+      <td data-etiqueta="Plan" className="mono"><span className="valor"><Link to={`/planes/${x.plan_id}`}>{x.plan_id}</Link></span></td>
+      <td data-etiqueta="Cliente y centro"><span className="valor cliente-centro">
+        {/* 21/12: dos enlaces separados, a la ficha del cliente y a la del centro (el del plan sigue en su columna). */}
+        {x.cliente_id != null && x.cliente
+          ? <Link className="enlace-ficha" to={`/datos/clientes/${encodeURIComponent(String(x.cliente_id))}`}>{x.cliente}</Link> : x.cliente}
+        {x.centro ? <><span className="solo-lector"> · </span><span className="ps-centro"><Link className="enlace-ficha" to={`/datos/centros/${encodeURIComponent(String(x.centro_id))}`}>{x.centro}</Link></span></> : null}
+        {enMarcha.has(x.plan_id) && (
+          <span className="en-marcha"><Insignia tono="info">Trabajo en marcha</Insignia> <span className="ps-detalle">{textoEnMarcha(enMarcha.get(x.plan_id)!)}</span></span>
+        )}</span></td>
+      <td data-etiqueta="Localidad y zona"><span className="valor">{x.poblacion || 'Sin localidad'}
+        <span className="ps-detalle">{x.zona ? `Zona ${x.zona}${x.zonaNombre ? ` · ${x.zonaNombre}` : ''}` : 'Sin zona'}</span></span></td>
+      <td data-etiqueta="Equipos" className="num"><span className="valor">{datosPlan?.get(x.plan_id)?.cantidad_prevista ?? '—'}</span></td>
+      <td data-etiqueta="Vence"><span className={`valor${x.dias != null && x.dias < 0 && x.estado !== ESTADO_NO_OPERATIVO ? ' ps-vencido' : ''}`}>{fechaCorta(x.vencimiento)}
+        {x.dias != null && <span className="ps-detalle">{textoDias(x.dias)}</span>}</span></td>
+      <td data-etiqueta="Visita"><span className="valor">
+        <FechaVisita fila={x} hoy={hoy} fecha={x.fecha_visita ?? (datosPlan ? datosPlan.get(x.plan_id)?.fecha_programada ?? null : x.fecha_visita)} /></span></td>
+    </tr>
+  )
 
   if (params.get('vista') === 'borradores') {
     if (carga.tipo === 'cargando') return <p className="suave">Cargando…</p>
@@ -357,7 +397,7 @@ export function Vencimientos({ cliente, perfil }: { cliente: SupabaseClient; per
       {carga.tipo === 'lista' && vista === 'lista' && (
         <>
           <p className="suave" aria-live="polite">
-            {visibles.length === filas.length ? `${filas.length} planes` : `${visibles.length} de ${filas.length} planes`}
+            {visibles.length === filas.length ? `${filas.length} planes` : `${visibles.length} de ${filas.length} planes`}{grupos && grupos.length > 0 && `, en ${grupos.length === 1 ? '1 localidad' : `${grupos.length} localidades`}`}
           </p>
           {visibles.length === 0 ? (
             <p>{filas.length === 0 ? 'No hay planes que puedas ver.' : 'Ningún plan cumple los filtros.'}</p>
@@ -371,38 +411,30 @@ export function Vencimientos({ cliente, perfil }: { cliente: SupabaseClient; per
                 </tr>
               </thead>
               <tbody>
-                {visibles.map((x) => (
-                  <tr key={x.plan_id} className={elegidos.has(x.plan_id) ? 'elegida' : undefined}>
-                    <td className="elegir">
-                      <input type="checkbox" aria-label={`Elegir ${x.plan_id}`} checked={elegidos.has(x.plan_id)}
-                        title="Mayús + clic: marca o desmarca desde la última pulsada" onMouseDown={sinSeleccionarTexto}
-                        onChange={(e) => seleccion.pulsar(x.plan_id, e.target.checked, conMayus(e))} />
-                    </td>
-                    <td data-etiqueta="Prioridad">
-                      <span className="valor">
-                        {x.prioridad ? <span className={`prioridad p${x.prioridad.slice(1)}`}>{x.prioridad}</span> : <span className="suave">—</span>}
-                        {x.reclama && <span className="reclama" title="El cliente reclama">Reclama</span>}
-                      </span>
-                    </td>
-                    <td data-etiqueta="Estado"><span className="valor"><span className={`estado ${claseEstado(x.estado)}`}>{textoEstado(x)}</span></span></td>
-                    <td data-etiqueta="Plan" className="mono"><span className="valor"><Link to={`/planes/${x.plan_id}`}>{x.plan_id}</Link></span></td>
-                    <td data-etiqueta="Cliente y centro"><span className="valor cliente-centro">
-                      {/* 21/12: dos enlaces separados, a la ficha del cliente y a la del centro (el del plan sigue en su columna). */}
-                      {x.cliente_id != null && x.cliente
-                        ? <Link className="enlace-ficha" to={`/datos/clientes/${encodeURIComponent(String(x.cliente_id))}`}>{x.cliente}</Link> : x.cliente}
-                      {x.centro ? <><span className="solo-lector"> · </span><span className="ps-centro"><Link className="enlace-ficha" to={`/datos/centros/${encodeURIComponent(String(x.centro_id))}`}>{x.centro}</Link></span></> : null}
-                      {enMarcha.has(x.plan_id) && (
-                        <span className="en-marcha"><Insignia tono="info">Trabajo en marcha</Insignia> <span className="ps-detalle">{textoEnMarcha(enMarcha.get(x.plan_id)!)}</span></span>
-                      )}</span></td>
-                    <td data-etiqueta="Localidad y zona"><span className="valor">{x.poblacion || 'Sin localidad'}
-                      <span className="ps-detalle">{x.zona ? `Zona ${x.zona}${x.zonaNombre ? ` · ${x.zonaNombre}` : ''}` : 'Sin zona'}</span></span></td>
-                    <td data-etiqueta="Equipos" className="num"><span className="valor">{datosPlan?.get(x.plan_id)?.cantidad_prevista ?? '—'}</span></td>
-                    <td data-etiqueta="Vence"><span className={`valor${x.dias != null && x.dias < 0 && x.estado !== ESTADO_NO_OPERATIVO ? ' ps-vencido' : ''}`}>{fechaCorta(x.vencimiento)}
-                      {x.dias != null && <span className="ps-detalle">{textoDias(x.dias)}</span>}</span></td>
-                    <td data-etiqueta="Visita"><span className="valor">
-                      <FechaVisita fila={x} hoy={hoy} fecha={x.fecha_visita ?? (datosPlan ? datosPlan.get(x.plan_id)?.fecha_programada ?? null : x.fecha_visita)} /></span></td>
-                  </tr>
-                ))}
+                {!grupos ? visibles.map(filaPlan) : grupos.map((g) => {
+                  const ids = g.dentro.map((x) => x.plan_id)
+                  const equipos = datosPlan ? g.dentro.reduce((n, x) => n + (datosPlan.get(x.plan_id)?.cantidad_prevista ?? 0), 0) : 0
+                  const abierta = abiertas.has(g.clave)
+                  return (
+                    <Fragment key={g.clave}>
+                      <tr className="ps-localidad">
+                        <td colSpan={9}><div>
+                          {ids.length > 0 && <CasillaTodo etiqueta={`Elegir los de ${g.nombre}`} {...estadoTodas(ids, elegidos)} alCambiar={(m) => setElegidos(marcarTodas(ids, elegidos, m))} />}
+                          <strong>{g.nombre}</strong>
+                          <span className="suave">{ids.length === 0 ? `Nada en ${MARGEN_LOCALIDAD} días` : ids.length === 1 ? '1 plan' : `${ids.length} planes`}{equipos > 0 ? ` · ${equipos === 1 ? '1 equipo' : `${equipos} equipos`}` : ''}</span>
+                          {g.despues.length > 0 && (
+                            <button type="button" className="secundario" aria-expanded={abierta}
+                              onClick={() => setAbiertas((a) => { const n = new Set(a); if (!n.delete(g.clave)) n.add(g.clave); return n })}>
+                              {abierta ? 'Ocultar' : 'Ver'} {g.despues.length === 1 ? 'el que vence' : `los ${g.despues.length} que vencen`} dentro de más de {MARGEN_LOCALIDAD} días
+                            </button>
+                          )}
+                        </div></td>
+                      </tr>
+                      {g.dentro.map(filaPlan)}
+                      {abierta && g.despues.map(filaPlan)}
+                    </Fragment>
+                  )
+                })}
               </tbody>
             </table>
             </div>

@@ -23,7 +23,7 @@ async function marcar(u: ReturnType<typeof userEvent.setup>, etiqueta: string, .
   await u.keyboard('{Escape}')
 }
 const planesEnPantalla = () =>
-  screen.getAllByRole('row').slice(1).map((r) => within(r).getAllByRole('cell')[3].textContent)
+  screen.getAllByRole('row').slice(1).map((r) => within(r).getAllByRole('cell')).filter((c) => c.length > 1).map((c) => c[3].textContent)   // sin las franjas de localidad
 
 describe('Pantalla de vencimientos', () => {
   it('lista los planes ordenados por prioridad y días, leyendo la vista', async () => {
@@ -52,6 +52,27 @@ describe('Pantalla de vencimientos', () => {
     expect(screen.getByRole('checkbox', { name: 'Elegir 9001-02-02' })).toBeChecked()
     await u.selectOptions(screen.getByLabelText('Ordenar por'), 'prioridad')
     expect(planesEnPantalla()).toEqual(['9001-01-02', '9001-03-01', '9001-01-01', '9001-03-02', '9001-02-02', '9001-02-01'])
+  })
+
+  it('con una zona elegida, agrupa por localidad y aparta lo que vence dentro de más de 100 días (28/12)', async () => {
+    const base = VISTA[0]
+    const vista = [['9001-01-01', 1, -30, 'P2'], ['9001-02-01', 2, 5, 'P2'], ['9001-03-01', 3, 90, null], ['9001-04-01', 4, 200, null]]
+      .map(([plan_id, centro_id, dias, prioridad]) => ({ ...base, plan_id, centro_id, dias, prioridad, reclama: false }))
+    const c = CENTROS[0]
+    const centros = [[1, 'Villaficticia'], [2, 'Puebla Ficticia'], [3, 'Villaficticia - Norte'], [4, 'Villaficticia']].map(([id, poblacion]) => ({ ...c, id, poblacion }))
+    montar({ tablas: { ...tablas, v_vencimientos: vista, centros } })
+    expect(await screen.findByText('4 planes')).toBeInTheDocument()
+    expect(screen.queryByRole('checkbox', { name: 'Elegir los de Villaficticia' })).toBeNull()
+    cleanup()
+    montar({ tablas: { ...tablas, v_vencimientos: vista, centros } }, `/vencimientos?zona=${c.zona_codigo!.slice(0, 2)}`)
+    expect(await screen.findByText('4 planes, en 2 localidades')).toBeInTheDocument()
+    expect(planesEnPantalla()).toEqual(['9001-01-01', '9001-03-01', '9001-02-01'])
+    const u = userEvent.setup()
+    await u.click(screen.getByRole('checkbox', { name: 'Elegir los de Villaficticia' }))
+    expect(screen.getByRole('button', { name: 'Preparar salida (2)' })).toBeInTheDocument()
+    await u.click(screen.getByRole('button', { name: 'Ver el que vence dentro de más de 100 días' }))
+    expect(planesEnPantalla()).toEqual(['9001-01-01', '9001-03-01', '9001-04-01', '9001-02-01'])
+    expect(screen.getByRole('checkbox', { name: 'Elegir 9001-04-01' })).not.toBeChecked()
   })
 
   it('el orden se lee de la dirección (?orden=vencimiento)', async () => {
@@ -123,7 +144,7 @@ describe('Pantalla de vencimientos', () => {
     expect(planesEnPantalla()).toEqual(['9001-01-02', '9001-03-01', '9001-01-01'])
     expect(screen.getByRole('button', { name: /^Prioridad/ })).toHaveTextContent('P1, P2')
     await marcar(u, 'Zona', '48.01 · Zona ficticia uno', 'Sin zona')
-    expect(planesEnPantalla()).toEqual(['9001-01-02', '9001-03-01', '9001-01-01'])
+    expect(planesEnPantalla()).toEqual(['9001-01-02', '9001-01-01', '9001-03-01'])   // por localidades
     expect(screen.getByRole('button', { name: /^Zona/ })).toHaveTextContent('48.01, Sin zona')
     await marcar(u, 'Estado', 'VENCIDO', 'PRÓXIMO', 'AL DÍA')
     expect(screen.getByRole('button', { name: /^Estado/ })).toHaveTextContent('3 estados')

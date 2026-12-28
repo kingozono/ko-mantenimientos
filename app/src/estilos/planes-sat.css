@@ -141,6 +141,19 @@
   .ps .lista td:is([data-etiqueta='Equipos'], [data-etiqueta='Vence'], [data-etiqueta='Visita'], [data-etiqueta='Fecha prevista'])::before { content: attr(data-etiqueta) ' '; font-size: 0.8125rem; color: var(--fv-suave); }
 }
 
+/* ---------- Con zona elegida: una franja por localidad (28/12) */
+.ps .agenda-lista tbody tr.ps-localidad { display: table-row; background: var(--fv-barra); }
+.ps .agenda-lista tbody tr.ps-localidad > td { padding: 0.5rem 1.25rem; vertical-align: middle; }
+.ps-localidad > td > div { display: flex; flex-wrap: wrap; align-items: center; gap: 0.375rem 0.875rem; min-height: var(--toque); }
+.ps-localidad input { width: 1.25rem; height: 1.25rem; accent-color: var(--fv-tinta); }
+.ps-localidad strong { font-size: 1.0625rem; }
+.ps-localidad button { margin-left: auto; }
+@media (max-width: 1240px) {
+  .ps .agenda-lista tbody tr.ps-localidad { display: block; padding: 0.375rem 1.25rem; }
+  .ps .agenda-lista tbody tr.ps-localidad > td:nth-child(n) { display: block; width: auto; padding: 0; border: 0; }
+  .ps .agenda-lista tbody tr.ps-localidad > td::before { content: none; }
+}
+
 /* ---------- Meses y trimestres */
 .ps .agenda-planes { display: flex; flex-direction: column; gap: 1.125rem; }
 .ps .agenda-planes > * { margin: 0; }

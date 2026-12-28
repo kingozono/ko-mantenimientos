@@ -26,7 +26,7 @@ select is((select activo_efectivo from public.fn_vencimientos(date '2026-12-03')
 select is((select array_agg(plan_id order by plan_id) from public.v_vencimientos),
  array['9001-02-01'], 'La baja del centro no afecta a los demás centros');
 select is((select estado from public.trabajos where plan_id='9001-01-01'), 'ABIERTO', 'El trabajo previo sigue abierto');
-select ok((select activo from public.planes where id='9001-01-01'), 'El indicador propio del plan no se altera');
+select ok((select not activo and baja_por_centro from public.planes where id='9001-01-01'), 'El plan se da de baja con su centro (28/12/2026)');
 select throws_ok($$ select * from public.fn_pedidos_preparar(gen_random_uuid(),
  '[{"plan_id":"9001-01-01","lineas":[{"referencia":"FICTICIO","cantidad_centesimas":100,"pvp_centimos":100}]}]',
  date '2026-12-03','00000000-0000-0000-0000-00000000ab01') $$, 'P0001',

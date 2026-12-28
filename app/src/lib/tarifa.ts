@@ -171,7 +171,7 @@ export function leerExcelPactados(lista: PrecioPlan[], filas: string[][]): { cam
     const precio = aCentimos(f[iPrecio]), nota = iNota < 0 ? p.pactado_nota : (f[iNota] ?? '').trim() || null
     if (Number.isNaN(precio) || (precio ?? 0) > 100000000) { errores.push(`Fila ${n + 2}: «${f[iPrecio]}» no es un precio`); return }
     if ((nota?.length ?? 0) > 300) { errores.push(`Fila ${n + 2}: la nota pasa de 300 letras`); return }
-    if (precio === p.pactado_centimos && (precio == null || nota === p.pactado_nota)) return
+    if (precio === p.pactado_centimos && nota === p.pactado_nota) return
     cambios.push({ plan, modelo: p.modelo, antes: p.pactado_centimos, tarifa: p.tarifa_centimos, cambio: { plan_id: plan, modelo_id: p.modelo_id, precio_centimos: precio, antes: p.pactado_centimos, nota } })
   })
   return { cambios, errores }

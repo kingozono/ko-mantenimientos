@@ -68,11 +68,16 @@ function useGuardar() {
   const clave = useRef(new ClaveGuardado())
   const [ocupado, setOcupado] = useState(false)
   const [error, setError] = useState<string | null>(null)
-  const guardar = async (huella: unknown, f: (clave: string) => ReturnType<typeof guardarTarifa>): Promise<boolean> => {
+  const guardar = async (huella: unknown, f: (clave: string) => ReturnType<typeof guardarTarifa>, pedidos?: number): Promise<boolean> => {
     setOcupado(true); setError(null)
     const r = await f(clave.current.para(JSON.stringify(huella)))
     setOcupado(false)
-    if (!r.error) { clave.current.olvidar(); return true }
+    if (!r.error) {
+      clave.current.olvidar()
+      if (pedidos == null || typeof r.data !== 'number' || r.data >= pedidos) return true
+      setError(`Se han guardado ${r.data} de ${pedidos}: las notas sin precio pactado necesitan que se actualice la base de datos.`)
+      return false
+    }
     if (esRechazoDefinitivo(r)) clave.current.olvidar()
     setError(textoError(r))
     return false
@@ -287,10 +292,10 @@ function Pactados({ cliente, perfil, admin, alGuardar }: { cliente: SupabaseClie
   const envolver = (x: ReactNode) => <section className="fv-tarjeta tar-precios" aria-label="Precios pactados">{x}</section>
   if (error) return envolver(<p className="error" role="alert">No se han podido leer los precios pactados: {error}</p>)
   if (!lista) return envolver(<p className="suave">Cargando…</p>)
-  const filas = lista.filter((p) => (!solo || p.pactado_centimos != null) && normalizarNombre(`${p.plan_id} ${p.cliente ?? ''} ${p.centro ?? ''} ${p.modelo}`).includes(normalizarNombre(buscar)))
+  const filas = lista.filter((p) => (!solo || p.pactado_centimos != null || p.pactado_nota != null) && normalizarNombre(`${p.plan_id} ${p.cliente ?? ''} ${p.centro ?? ''} ${p.modelo}`).includes(normalizarNombre(buscar)))
   async function guardar() {
     const datos = previa!.cambios.map((c) => c.cambio)
-    if (await g.guardar(datos, (k) => guardarPactados(cliente, perfil.id, k, datos))) alGuardar(`${cuantos(datos.length, 'precio pactado guardado', 'precios pactados guardados')}.`)
+    if (await g.guardar(datos, (k) => guardarPactados(cliente, perfil.id, k, datos), datos.length)) alGuardar(`${cuantos(datos.length, 'precio pactado guardado', 'precios pactados guardados')}.`)
   }
   return envolver(
     <>
@@ -318,7 +323,7 @@ function Pactados({ cliente, perfil, admin, alGuardar }: { cliente: SupabaseClie
               <tr key={`${p.plan_id}|${p.modelo_id}`}>
                 <th scope="row"><Link to={`/datos/planes/${encodeURIComponent(p.plan_id)}`}>{p.plan_id}</Link> · {p.modelo}<span className="suave pequeno tar-modelos">{[p.cliente, p.centro].filter(Boolean).join(' · ')}</span></th>
                 <td data-titulo="Equipos">{p.equipos}</td><td data-titulo="Tarifa">{textoPrecioTarifa(p.tarifa_centimos)}</td>
-                <td data-titulo="Pactado"><span>{p.pactado_centimos == null ? <span className="suave">no</span> : <strong>{euros(p.pactado_centimos)}</strong>}{p.pactado_en && <span className="suave pequeno tar-luego">{new Date(p.pactado_en).toLocaleDateString('es-ES')}{p.pactado_por && `, ${p.pactado_por}`}</span>}</span></td>
+                <td data-titulo="Pactado"><span>{p.pactado_centimos == null ? <span className="suave">no</span> : <strong>{euros(p.pactado_centimos)}</strong>}{p.pactado_nota && <span className="pequeno tar-luego">{p.pactado_nota}</span>}{p.pactado_en && <span className="suave pequeno tar-luego">{new Date(p.pactado_en).toLocaleDateString('es-ES')}{p.pactado_por && `, ${p.pactado_por}`}</span>}</span></td>
               </tr>
             ))}
           </tbody>

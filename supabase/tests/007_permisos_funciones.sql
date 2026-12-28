@@ -56,6 +56,8 @@ insert into internas values ('fn_plan_periodicidad_registrar');
 insert into internas values ('fn_equipo_baja_bloqueos'), ('fn_equipo_baja_limpiar');
 -- Check del técnico (24/12): poner y copiar comparten la escritura; registrar solo la llama fn_trabajo_equipo_terminar; y el disparador al rectificar.
 insert into internas values ('fn_modelo_check_json'), ('fn_modelo_check_poner'), ('fn_trabajo_check_motivo'), ('fn_trabajo_check_registrar'), ('fn_rectificacion_check');
+-- Baja del centro y «Reclama» (28/12): los tres disparadores y lo que quita la marca.
+insert into internas values ('fn_centro_baja_planes'), ('fn_plan_alta_quita_marca'), ('fn_plan_reclama_atender'), ('fn_trabajo_cerrado_reclama');
 -- Encargo 2A (21/12): criterio de custodia, disparador de la guarda y traslado de una fila (los usan las operaciones).
 insert into internas values ('fn_te_custodia'), ('fn_trabajo_equipos_guarda_custodia'), ('fn_trabajo_traslado_fila'), ('fn_equipo_baja_en_taller');
 -- Parada resuelta sola (22/12): la función común y sus disparadores (no se ejecutan a mano).

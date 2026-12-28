@@ -16,16 +16,16 @@ export function PreciosPlan({ cliente, usuarioId, planId, admin }: { cliente: Su
   const [error, setError] = useState<string | null>(null)
   const [aviso, setAviso] = useState<string | null>(null)
   const clave = useRef(new ClaveGuardado())
-  const leer = useCallback(() => {
+  const leer = useCallback((conservar = false) => {
     let vivo = true
-    leerPreciosPlan(cliente, { plan: planId }).then((l) => { if (vivo) { setLista(l); setTextos({}) } }).catch((e: Error) => { if (vivo) setError(`No se han podido leer los precios: ${e.message}`) })
+    leerPreciosPlan(cliente, { plan: planId }).then((l) => { if (vivo) { setLista(l); if (!conservar) setTextos({}) } }).catch((e: Error) => { if (vivo) setError(`No se han podido leer los precios: ${e.message}`) })
     return () => { vivo = false }
   }, [cliente, planId])
   useEffect(() => leer(), [leer])
   if (!lista) return error ? <section className="bloque" aria-label="Precios del plan"><h2>Precios</h2><p className="error" role="alert">{error}</p></section> : null
 
   const de = (p: PrecioPlan) => textos[p.modelo_id] ?? { precio: enTexto(p.pactado_centimos), nota: p.pactado_nota ?? '' }
-  const cambia = (p: PrecioPlan) => { const t = de(p), c = aCentimos(t.precio); return c !== p.pactado_centimos || (c != null && (t.nota.trim() || null) !== p.pactado_nota) }
+  const cambia = (p: PrecioPlan) => { const t = de(p), c = aCentimos(t.precio); return c !== p.pactado_centimos || (t.nota.trim() || null) !== p.pactado_nota }
   const cambiados = lista.filter(cambia)
 
   async function guardar(ev: FormEvent) {
@@ -38,6 +38,11 @@ export function PreciosPlan({ cliente, usuarioId, planId, admin }: { cliente: Su
     setOcupado(true)
     const r = await guardarPactados(cliente, usuarioId, clave.current.para(JSON.stringify(cambios)), cambios)
     setOcupado(false)
+    // Una base sin la 20261228110000 se salta las notas sin precio y lo dice en la cuenta: lo que falte sigue escrito, y nunca se da por guardado.
+    if (!r.error && typeof r.data === 'number' && r.data < cambios.length) {
+      clave.current.olvidar(); setError(`${r.data === 0 ? 'No se ha guardado' : 'Los precios se han guardado, pero alguna nota no'}: una nota sin precio pactado necesita que se actualice la base de datos.`)
+      leer(true); return
+    }
     if (!r.error) { clave.current.olvidar(); setAviso('Guardado. Vale para los pedidos que se preparen desde ahora.'); leer(); return }
     if (esRechazoDefinitivo(r)) clave.current.olvidar()
     setError(textoError(r))
@@ -57,11 +62,11 @@ export function PreciosPlan({ cliente, usuarioId, planId, admin }: { cliente: Su
                   <div className="precios-campos">
                     <label className="campo">Precio pactado (€)<input inputMode="decimal" aria-label={`Precio pactado de ${p.modelo}`} value={de(p).precio} disabled={ocupado} placeholder="Sin pactar"
                       onChange={(e) => setTextos({ ...textos, [p.modelo_id]: { ...de(p), precio: e.target.value } })} /></label>
-                    <label className="campo">Nota<input aria-label={`Nota del precio de ${p.modelo}`} maxLength={300} value={de(p).nota} disabled={ocupado || !de(p).precio.trim()}
+                    <label className="campo">Nota<input aria-label={`Nota del precio de ${p.modelo}`} maxLength={300} value={de(p).nota} disabled={ocupado}
                       onChange={(e) => setTextos({ ...textos, [p.modelo_id]: { ...de(p), nota: e.target.value } })} /></label>
                   </div>
                 ) : <p>Pactado: <strong>{p.pactado_centimos == null ? 'no' : euros(p.pactado_centimos)}</strong>{p.pactado_nota && <span className="suave pequeno"> · {p.pactado_nota}</span>}</p>}
-                {p.pactado_en && <p className="suave pequeno">Pactado el {dia(p.pactado_en)}{p.pactado_por && `, puesto por ${p.pactado_por}`}.</p>}
+                {p.pactado_en && <p className="suave pequeno">{p.pactado_centimos == null ? 'Nota del' : 'Pactado el'} {dia(p.pactado_en)}{p.pactado_por && `, puesto por ${p.pactado_por}`}.</p>}
               </li>
             ))}
           </ul>

@@ -16,9 +16,9 @@ export function PreciosPlan({ cliente, usuarioId, planId, admin }: { cliente: Su
   const [error, setError] = useState<string | null>(null)
   const [aviso, setAviso] = useState<string | null>(null)
   const clave = useRef(new ClaveGuardado())
-  const leer = useCallback(() => {
+  const leer = useCallback((conservar = false) => {
     let vivo = true
-    leerPreciosPlan(cliente, { plan: planId }).then((l) => { if (vivo) { setLista(l); setTextos({}) } }).catch((e: Error) => { if (vivo) setError(`No se han podido leer los precios: ${e.message}`) })
+    leerPreciosPlan(cliente, { plan: planId }).then((l) => { if (vivo) { setLista(l); if (!conservar) setTextos({}) } }).catch((e: Error) => { if (vivo) setError(`No se han podido leer los precios: ${e.message}`) })
     return () => { vivo = false }
   }, [cliente, planId])
   useEffect(() => leer(), [leer])
@@ -38,8 +38,11 @@ export function PreciosPlan({ cliente, usuarioId, planId, admin }: { cliente: Su
     setOcupado(true)
     const r = await guardarPactados(cliente, usuarioId, clave.current.para(JSON.stringify(cambios)), cambios)
     setOcupado(false)
-    // Una base sin la 20261228110000 no guarda notas sin precio: responde 0. Nunca se dice «Guardado» si no lo está.
-    if (!r.error && r.data === 0) { clave.current.olvidar(); setError('No se ha guardado: la nota necesita un precio pactado hasta que se actualice la base de datos.'); return }
+    // Una base sin la 20261228110000 se salta las notas sin precio y lo dice en la cuenta: lo que falte sigue escrito, y nunca se da por guardado.
+    if (!r.error && typeof r.data === 'number' && r.data < cambios.length) {
+      clave.current.olvidar(); setError(`${r.data === 0 ? 'No se ha guardado' : 'Los precios se han guardado, pero alguna nota no'}: una nota sin precio pactado necesita que se actualice la base de datos.`)
+      leer(true); return
+    }
     if (!r.error) { clave.current.olvidar(); setAviso('Guardado. Vale para los pedidos que se preparen desde ahora.'); leer(); return }
     if (esRechazoDefinitivo(r)) clave.current.olvidar()
     setError(textoError(r))

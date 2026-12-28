@@ -2,7 +2,7 @@
 --
 -- Los planes que se dieron de baja con su centro vuelven a estar marcados como activos, que es como estaban antes: siguen sin contar mientras
 -- el centro siga de baja (baja heredada, #173, que no se ha tocado). Los que dio de baja una persona siguen de baja.
--- Las marcas «Reclama» ya quitadas NO vuelven solas: se ven en los eventos `plan_reclama_atendida` y se ponen a mano si hace falta.
+-- Las marcas «Reclama» ya quitadas NO vuelven solas: se ven en el historial del plan (`por` = TRABAJO) y se ponen a mano si hace falta.
 -- Las notas sin precio pactado se dan de baja (no se borran) y ya no se admiten nuevas.
 -- Ningún evento se borra. Ensayo: supabase/vueltas/ensayo_vuelta_20261228110000.sql.
 drop trigger trabajos_cerrado_reclama on public.trabajos;

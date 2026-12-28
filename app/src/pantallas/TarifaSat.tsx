@@ -68,11 +68,16 @@ function useGuardar() {
   const clave = useRef(new ClaveGuardado())
   const [ocupado, setOcupado] = useState(false)
   const [error, setError] = useState<string | null>(null)
-  const guardar = async (huella: unknown, f: (clave: string) => ReturnType<typeof guardarTarifa>): Promise<boolean> => {
+  const guardar = async (huella: unknown, f: (clave: string) => ReturnType<typeof guardarTarifa>, pedidos?: number): Promise<boolean> => {
     setOcupado(true); setError(null)
     const r = await f(clave.current.para(JSON.stringify(huella)))
     setOcupado(false)
-    if (!r.error) { clave.current.olvidar(); return true }
+    if (!r.error) {
+      clave.current.olvidar()
+      if (pedidos == null || typeof r.data !== 'number' || r.data >= pedidos) return true
+      setError(`Se han guardado ${r.data} de ${pedidos}: las notas sin precio pactado necesitan que se actualice la base de datos.`)
+      return false
+    }
     if (esRechazoDefinitivo(r)) clave.current.olvidar()
     setError(textoError(r))
     return false
@@ -290,7 +295,7 @@ function Pactados({ cliente, perfil, admin, alGuardar }: { cliente: SupabaseClie
   const filas = lista.filter((p) => (!solo || p.pactado_centimos != null || p.pactado_nota != null) && normalizarNombre(`${p.plan_id} ${p.cliente ?? ''} ${p.centro ?? ''} ${p.modelo}`).includes(normalizarNombre(buscar)))
   async function guardar() {
     const datos = previa!.cambios.map((c) => c.cambio)
-    if (await g.guardar(datos, (k) => guardarPactados(cliente, perfil.id, k, datos))) alGuardar(`${cuantos(datos.length, 'precio pactado guardado', 'precios pactados guardados')}.`)
+    if (await g.guardar(datos, (k) => guardarPactados(cliente, perfil.id, k, datos), datos.length)) alGuardar(`${cuantos(datos.length, 'precio pactado guardado', 'precios pactados guardados')}.`)
   }
   return envolver(
     <>

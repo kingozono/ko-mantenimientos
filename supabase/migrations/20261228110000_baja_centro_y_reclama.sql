@@ -3,7 +3,8 @@
 -- 1. Al dar de baja un centro, sus planes activos se dan de baja con él. Literal: «si damos de baja al centro, que de baja automaticamente al
 --    plan de mantenimiento». Hasta ahora el plan seguía marcado como activo y solo dejaba de contar (baja heredada, #173).
 --    · Al volver a dar de alta el centro, vuelven SOLO los planes que se dieron de baja con él; los que ya estaban de baja, no.
---    · `planes.baja_por_centro` guarda esa diferencia. Cada plan deja su evento (`plan_baja_por_centro`, `plan_alta_por_centro`).
+--    · `planes.baja_por_centro` guarda esa diferencia. Cada cambio queda como cualquier otro del plan (`dato_editar`, con `por`): sale
+--      en su historial y una recarga de datos no lo pisa.
 --    · Los trabajos abiertos y las visitas no se tocan: se terminan o se anulan como siempre (con la baja heredada ya era así).
 --    · Los planes activos de centros que ya están de baja se ponen al día aquí, con la fecha de baja de su centro.
 -- 2. «Reclama» se quita sola al cerrar un mantenimiento o una reparación del plan con resultado REALIZADO. Literal: «esta realizado, se puede
@@ -12,7 +13,7 @@
 --      porque la oficina cierre ese trabajo más tarde.
 --    · Un trabajo anulado, parcial o sin resultado no la quita. La reclamación que viene de un aviso abierto no es esta marca: sigue hasta
 --      que se cierra el aviso.
---    · Los planes con la marca que ya cumplen la regla se ponen al día aquí. Cada uno deja su evento (`plan_reclama_atendida`).
+--    · Los planes con la marca que ya cumplen la regla se ponen al día aquí. También como `dato_editar`, con el trabajo.
 -- 3. En los precios del plan se puede escribir una nota sin pactar un precio. Literal: «haz que pueda escribir nota».
 --    · `plan_precios.precio_centimos` admite vacío si hay nota. Una nota sola no es un precio: vale la tarifa, como si no hubiera pactado.
 --    · Quitar el precio sin mandar la nota quita las dos cosas, como hasta ahora.
@@ -51,8 +52,9 @@ begin
      where p.centro_id = new.id and case when new.activo then p.baja_por_centro else p.activo end
     returning p.id
   loop
-    perform public.fn_evento_registrar(gen_random_uuid(), case when new.activo then 'plan_alta_por_centro' else 'plan_baja_por_centro' end,
-      'planes', v_plan, jsonb_build_object('centro_id', new.id), 'SISTEMA', v_autor);
+    perform public.fn_evento_registrar(gen_random_uuid(), 'dato_editar', 'planes', v_plan,
+      jsonb_build_object('campos', jsonb_build_object('activo', jsonb_build_object('antes', not new.activo, 'despues', new.activo)),
+                         'por', 'CENTRO', 'centro_id', new.id), 'SISTEMA', v_autor);
   end loop;
   return null;
 end $$;
@@ -83,8 +85,8 @@ begin
     return false;
   end if;
   update public.planes set reclama = false where id = v_plan;
-  perform public.fn_evento_registrar(gen_random_uuid(), 'plan_reclama_atendida', 'planes', v_plan,
-    jsonb_build_object('trabajo_id', p_trabajo_id, 'marcada_en', v_marcada), 'SISTEMA', p_autor);
+  perform public.fn_evento_registrar(gen_random_uuid(), 'dato_editar', 'planes', v_plan,
+    jsonb_build_object('campos', '{"reclama": {"antes": true, "despues": false}}'::jsonb, 'por', 'TRABAJO', 'trabajo_id', p_trabajo_id, 'marcada_en', v_marcada), 'SISTEMA', p_autor);
   return true;
 end $$;
 comment on function public.fn_plan_reclama_atender(bigint, uuid) is
@@ -138,8 +140,8 @@ begin
   for r in select p.id, c.id as centro_id, c.baja_en from public.planes p join public.centros c on c.id = p.centro_id where p.activo and not c.activo loop
     update public.planes set activo = false, baja_por_centro = true where id = r.id;
     update public.planes set baja_en = coalesce(r.baja_en, baja_en) where id = r.id;   -- la fecha, la de su centro
-    perform public.fn_evento_registrar(gen_random_uuid(), 'plan_baja_por_centro', 'planes', r.id,
-      jsonb_build_object('centro_id', r.centro_id, 'puesta_al_dia', true), 'SISTEMA', null);
+    perform public.fn_evento_registrar(gen_random_uuid(), 'dato_editar', 'planes', r.id,
+      jsonb_build_object('campos', '{"activo": {"antes": true, "despues": false}}'::jsonb, 'por', 'CENTRO', 'centro_id', r.centro_id, 'puesta_al_dia', true), 'SISTEMA', null);
   end loop;
   for r in select t.id from public.trabajos t join public.planes p on p.id = t.plan_id where p.reclama and t.estado = 'CERRADO' order by t.id loop
     perform public.fn_plan_reclama_atender(r.id, null);

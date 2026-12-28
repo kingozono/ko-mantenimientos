@@ -22,14 +22,14 @@ select is(pg_temp.activos(), '9001-02-01 9001-02-02 9001-02-03', '1. la baja del
 select is((select string_agg(id || baja_por_centro::text, ' ' order by id) from public.planes where id like '9001-01-%'),
   '9001-01-01true 9001-01-02true 9001-01-03false', '2. se distingue el que dio de baja una persona');
 select ok((select bool_and(baja_en is not null) from public.planes where id like '9001-01-%'), '3. con su fecha de baja');
-select is((select count(*)::int from public.eventos where tipo = 'plan_baja_por_centro' and autor = pg_temp.yo() and tabla = 'planes'), 2, '4. un evento por plan, con su autor');
+select is((select count(*)::int from public.eventos where tipo = 'dato_editar' and datos ->> 'por' = 'CENTRO' and datos -> 'campos' -> 'activo' -> 'despues' = 'false' and autor = pg_temp.yo() and tabla = 'planes'), 2, '4. un evento por plan, con su autor');
 select is((select estado from public.trabajos where plan_id = '9001-01-01'), 'ABIERTO', '5. el trabajo abierto no se toca');
 select is((select count(*)::int from public.v_vencimientos), 3, '6. en Vencimientos solo quedan los del otro centro');
 select pg_temp.centro('01', true);
 select is(pg_temp.activos(), '9001-01-01 9001-01-02 9001-02-01 9001-02-02 9001-02-03', '7. al volver el centro vuelven los suyos, y no el que dio de baja una persona');
 select ok(not exists (select 1 from public.planes where baja_por_centro), '8. sin marca');
 select is((select count(*)::int from public.planes where activo and baja_en is not null), 0, '9. ni fecha de baja');
-select is((select count(*)::int from public.eventos where tipo = 'plan_alta_por_centro'), 2, '10. y su evento');
+select is((select count(*)::int from public.eventos where tipo = 'dato_editar' and datos ->> 'por' = 'CENTRO' and datos -> 'campos' -> 'activo' -> 'despues' = 'true'), 2, '10. y su evento');
 select pg_temp.centro('01', false);
 select lives_ok($$ select public.fn_dato_editar(gen_random_uuid(), 'planes', '9001-01-02', '{"activo": true}', '{"activo": false}', pg_temp.yo()) $$, '11. un plan se puede dar de alta a mano');
 select ok((select not baja_por_centro from public.planes where id = '9001-01-02'), '12. y pierde la marca');
@@ -60,7 +60,7 @@ select pg_temp.cerrar('9001-02-01', 'MANTENIMIENTO', 'REALIZADO', pg_temp.hoy() 
 select ok(pg_temp.reclama('9001-02-01'), '17. ni un trabajo hecho antes de la reclamación, aunque se registre después');
 select pg_temp.cerrar('9001-02-01', 'MANTENIMIENTO', 'REALIZADO', pg_temp.hoy());
 select ok(not pg_temp.reclama('9001-02-01'), '18. un mantenimiento realizado después la quita');
-select is((select count(*)::int from public.eventos where tipo = 'plan_reclama_atendida' and registro_id = '9001-02-01' and autor = pg_temp.yo() and datos ? 'trabajo_id'), 1, '19. queda anotado con su trabajo y quién lo cerró');
+select is((select count(*)::int from public.eventos where tipo = 'dato_editar' and datos ->> 'por' = 'TRABAJO' and datos -> 'campos' -> 'reclama' -> 'despues' = 'false' and registro_id = '9001-02-01' and autor = pg_temp.yo() and datos ? 'trabajo_id'), 1, '19. queda anotado con su trabajo y quién lo cerró');
 select ok(pg_temp.reclama('9001-02-02'), '20. la de otro plan no se toca');
 select pg_temp.cerrar('9001-02-02', 'REPARACION', 'REALIZADO', pg_temp.hoy());
 select ok(not pg_temp.reclama('9001-02-02'), '21. una reparación realizada también la quita');

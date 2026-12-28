@@ -664,6 +664,10 @@ describe('Datos maestros', () => {
       cleanup()
       montar(`/datos/planes/${String(plan.id)}`, { tablas })
       expect(await screen.findByText('De baja por su centro')).toBeInTheDocument()
+      cleanup()
+      plan.activo = false   // 28/12: el plan se da de baja con su centro
+      montar(`/datos/planes/${String(plan.id)}`, { tablas })
+      expect(await screen.findByText('De baja, como su centro')).toBeInTheDocument()
     })
 
     it('el plan de un cliente de baja: «De baja por su cliente»; la baja propia manda', async () => {

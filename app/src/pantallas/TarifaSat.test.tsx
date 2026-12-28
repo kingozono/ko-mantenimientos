@@ -134,6 +134,20 @@ describe('Precio pactado en el plan', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Guardar precios' }))
     await waitFor(() => expect(guardado(f, 'fn_plan_precios_guardar')[0].p_cambios).toEqual([{ plan_id: '9001-01-01', modelo_id: 10, precio_centimos: 7200, antes: 7000, nota: 'De siempre' }]))
   })
+  it('se puede escribir una nota sin precio pactado, y no dice «Guardado» si la base no la guarda (28/12)', async () => {
+    let filas = 1
+    const f = clienteFalso({ sesionInicial: true, rpc: async (fn: string) => ok(fn === 'fn_plan_precios' ? [{ ...PLAN2, plan_id: '9001-01-01' }] : filas) } as never)
+    render(<PreciosPlan cliente={f.cliente} usuarioId={YO} planId="9001-01-01" admin />)
+    await userEvent.type(await screen.findByLabelText('Nota del precio de Generador ficticio'), 'Nota ficticia')
+    await userEvent.click(screen.getByRole('button', { name: 'Guardar precios' }))
+    await waitFor(() => expect(guardado(f, 'fn_plan_precios_guardar')[0].p_cambios).toEqual([{ plan_id: '9001-01-01', modelo_id: 12, precio_centimos: null, antes: null, nota: 'Nota ficticia' }]))
+    expect(await screen.findByText(/^Guardado/)).toBeInTheDocument()
+    filas = 0
+    await userEvent.type(await screen.findByLabelText('Nota del precio de Generador ficticio'), 'Otra')
+    await userEvent.click(screen.getByRole('button', { name: 'Guardar precios' }))
+    expect(await screen.findByRole('alert')).toHaveTextContent('No se ha guardado')
+    expect(screen.queryByText(/^Guardado/)).toBeNull()
+  })
   it('la oficina solo lo lee', async () => {
     ver(false)
     expect(await screen.findByText(/70,00/)).toBeInTheDocument()

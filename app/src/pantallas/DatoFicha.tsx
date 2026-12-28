@@ -111,7 +111,7 @@ function Ficha({ cliente, perfil, tabla, registro }: { cliente: SupabaseClient; 
   const activos = (t: Tabla) => hijo(t).filter((f) => f.activo !== false).length
   const bajaNueva = original.activo !== false && textos.activo === 'no'
     ? tabla === 'centros'
-      ? `Al guardar, ${activos('planes') === 1 ? 'su plan deja' : `sus ${activos('planes')} planes dejan`} de salir en Vencimientos (los planes no cambian: vuelven si reactivas el centro).`
+      ? `Al guardar, ${activos('planes') === 1 ? 'su plan deja' : `sus ${activos('planes')} planes dejan`} de salir en Vencimientos y ${activos('planes') === 1 ? 'queda' : 'quedan'} de baja con el centro. Si lo vuelves a dar de alta, ${activos('planes') === 1 ? 'vuelve' : 'vuelven'}.`
       : tabla === 'clientes'
         ? `Al guardar, los planes de ${activos('centros') === 1 ? 'su centro activo dejan' : `sus ${activos('centros')} centros activos dejan`} de salir en Vencimientos (no cambian: vuelven si reactivas el cliente).`
         : tabla === 'planes' ? 'Al guardar, el plan deja de salir en Vencimientos.' : null

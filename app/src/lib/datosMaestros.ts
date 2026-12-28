@@ -109,7 +109,8 @@ export const anidado = (f: Fila, ...ruta: string[]) => ruta.reduce<unknown>((v, 
  * están el plan, su centro y su cliente. La regla la aplica la base de datos; aquí solo se rotula.
  */
 export function textoBaja(tabla: Tabla, f: Fila): string {
-  if (f.activo === false) return 'De baja'
+  // 28/12 (administración): la baja del centro da de baja sus planes. Vale también si el plan ya lo estaba.
+  if (f.activo === false) return tabla === 'planes' && anidado(f, 'centros', 'activo') === false ? 'De baja, como su centro' : 'De baja'
   if (tabla === 'planes') {
     if (anidado(f, 'centros', 'activo') === false) return 'De baja por su centro'
     if (anidado(f, 'centros', 'clientes', 'activo') === false) return 'De baja por su cliente'

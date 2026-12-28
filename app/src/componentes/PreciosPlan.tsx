@@ -25,7 +25,7 @@ export function PreciosPlan({ cliente, usuarioId, planId, admin }: { cliente: Su
   if (!lista) return error ? <section className="bloque" aria-label="Precios del plan"><h2>Precios</h2><p className="error" role="alert">{error}</p></section> : null
 
   const de = (p: PrecioPlan) => textos[p.modelo_id] ?? { precio: enTexto(p.pactado_centimos), nota: p.pactado_nota ?? '' }
-  const cambia = (p: PrecioPlan) => { const t = de(p), c = aCentimos(t.precio); return c !== p.pactado_centimos || (c != null && (t.nota.trim() || null) !== p.pactado_nota) }
+  const cambia = (p: PrecioPlan) => { const t = de(p), c = aCentimos(t.precio); return c !== p.pactado_centimos || (t.nota.trim() || null) !== p.pactado_nota }
   const cambiados = lista.filter(cambia)
 
   async function guardar(ev: FormEvent) {
@@ -38,6 +38,8 @@ export function PreciosPlan({ cliente, usuarioId, planId, admin }: { cliente: Su
     setOcupado(true)
     const r = await guardarPactados(cliente, usuarioId, clave.current.para(JSON.stringify(cambios)), cambios)
     setOcupado(false)
+    // Una base sin la 20261228110000 no guarda notas sin precio: responde 0. Nunca se dice «Guardado» si no lo está.
+    if (!r.error && r.data === 0) { clave.current.olvidar(); setError('No se ha guardado: la nota necesita un precio pactado hasta que se actualice la base de datos.'); return }
     if (!r.error) { clave.current.olvidar(); setAviso('Guardado. Vale para los pedidos que se preparen desde ahora.'); leer(); return }
     if (esRechazoDefinitivo(r)) clave.current.olvidar()
     setError(textoError(r))
@@ -57,11 +59,11 @@ export function PreciosPlan({ cliente, usuarioId, planId, admin }: { cliente: Su
                   <div className="precios-campos">
                     <label className="campo">Precio pactado (€)<input inputMode="decimal" aria-label={`Precio pactado de ${p.modelo}`} value={de(p).precio} disabled={ocupado} placeholder="Sin pactar"
                       onChange={(e) => setTextos({ ...textos, [p.modelo_id]: { ...de(p), precio: e.target.value } })} /></label>
-                    <label className="campo">Nota<input aria-label={`Nota del precio de ${p.modelo}`} maxLength={300} value={de(p).nota} disabled={ocupado || !de(p).precio.trim()}
+                    <label className="campo">Nota<input aria-label={`Nota del precio de ${p.modelo}`} maxLength={300} value={de(p).nota} disabled={ocupado}
                       onChange={(e) => setTextos({ ...textos, [p.modelo_id]: { ...de(p), nota: e.target.value } })} /></label>
                   </div>
                 ) : <p>Pactado: <strong>{p.pactado_centimos == null ? 'no' : euros(p.pactado_centimos)}</strong>{p.pactado_nota && <span className="suave pequeno"> · {p.pactado_nota}</span>}</p>}
-                {p.pactado_en && <p className="suave pequeno">Pactado el {dia(p.pactado_en)}{p.pactado_por && `, puesto por ${p.pactado_por}`}.</p>}
+                {p.pactado_en && <p className="suave pequeno">{p.pactado_centimos == null ? 'Nota del' : 'Pactado el'} {dia(p.pactado_en)}{p.pactado_por && `, puesto por ${p.pactado_por}`}.</p>}
               </li>
             ))}
           </ul>

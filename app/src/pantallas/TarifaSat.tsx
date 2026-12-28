@@ -287,7 +287,7 @@ function Pactados({ cliente, perfil, admin, alGuardar }: { cliente: SupabaseClie
   const envolver = (x: ReactNode) => <section className="fv-tarjeta tar-precios" aria-label="Precios pactados">{x}</section>
   if (error) return envolver(<p className="error" role="alert">No se han podido leer los precios pactados: {error}</p>)
   if (!lista) return envolver(<p className="suave">Cargando…</p>)
-  const filas = lista.filter((p) => (!solo || p.pactado_centimos != null) && normalizarNombre(`${p.plan_id} ${p.cliente ?? ''} ${p.centro ?? ''} ${p.modelo}`).includes(normalizarNombre(buscar)))
+  const filas = lista.filter((p) => (!solo || p.pactado_centimos != null || p.pactado_nota != null) && normalizarNombre(`${p.plan_id} ${p.cliente ?? ''} ${p.centro ?? ''} ${p.modelo}`).includes(normalizarNombre(buscar)))
   async function guardar() {
     const datos = previa!.cambios.map((c) => c.cambio)
     if (await g.guardar(datos, (k) => guardarPactados(cliente, perfil.id, k, datos))) alGuardar(`${cuantos(datos.length, 'precio pactado guardado', 'precios pactados guardados')}.`)
@@ -318,7 +318,7 @@ function Pactados({ cliente, perfil, admin, alGuardar }: { cliente: SupabaseClie
               <tr key={`${p.plan_id}|${p.modelo_id}`}>
                 <th scope="row"><Link to={`/datos/planes/${encodeURIComponent(p.plan_id)}`}>{p.plan_id}</Link> · {p.modelo}<span className="suave pequeno tar-modelos">{[p.cliente, p.centro].filter(Boolean).join(' · ')}</span></th>
                 <td data-titulo="Equipos">{p.equipos}</td><td data-titulo="Tarifa">{textoPrecioTarifa(p.tarifa_centimos)}</td>
-                <td data-titulo="Pactado"><span>{p.pactado_centimos == null ? <span className="suave">no</span> : <strong>{euros(p.pactado_centimos)}</strong>}{p.pactado_en && <span className="suave pequeno tar-luego">{new Date(p.pactado_en).toLocaleDateString('es-ES')}{p.pactado_por && `, ${p.pactado_por}`}</span>}</span></td>
+                <td data-titulo="Pactado"><span>{p.pactado_centimos == null ? <span className="suave">no</span> : <strong>{euros(p.pactado_centimos)}</strong>}{p.pactado_nota && <span className="pequeno tar-luego">{p.pactado_nota}</span>}{p.pactado_en && <span className="suave pequeno tar-luego">{new Date(p.pactado_en).toLocaleDateString('es-ES')}{p.pactado_por && `, ${p.pactado_por}`}</span>}</span></td>
               </tr>
             ))}
           </tbody>

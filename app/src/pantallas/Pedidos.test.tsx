@@ -341,6 +341,18 @@ describe('Ficheros de pedidos', () => {
   })
 
 
+  it('el importe suma todas las líneas aunque pasen de una página de 1.000, y no da un total a medias', async () => {
+    const tablas: Record<string, Record<string, unknown>[]> = { ...tablasPedidos(), v_vencimientos: VISTA, centros: CENTROS, zonas: ZONAS }
+    const t = tablas.trabajos[0]
+    tablas.trabajos.push({ ...t, id: 801, estado: 'ABIERTO' }, { ...t, id: 802, estado: 'ABIERTO' })
+    for (let i = 0; i < 1500; i++) tablas.pedido_lineas.push({ id: 5000 + i, trabajo_id: 801, orden: i, referencia: 'FIC', descripcion: '', cantidad_centesimas: 100, pvp_centimos: 100, anulada: false })
+    const base = { estado: 'GENERADO', generado_en: '2026-12-05T10:00:00Z', importado_en: null, contenido: CONTENIDO_HEX }
+    tablas.pedidos_ficheros.push({ ...base, id: 80, nombre_fichero: 'F80.txt', trabajo_ids: [801] }, { ...base, id: 81, nombre_fichero: 'F81.txt', trabajo_ids: [801, 802] })
+    montar('/pedidos', { tablas })
+    expect((await screen.findByRole('listitem', { name: 'Fichero F80.txt' })).querySelector('.fichero-importe')).toHaveTextContent('Importe 1.500,00 €')
+    expect(screen.getByRole('listitem', { name: 'Fichero F81.txt' }).querySelector('.fichero-importe')).toBeNull()
+  })
+
   it('recién generado, enseña los pedidos valorados; con un fichero sin líneas, el resumen no inventa el total (28/12)', async () => {
     montar('/pedidos/preparar?planes=9001-01-01', { rpc: rpcBase(async (fn) => ok(fn === 'fn_pedidos_preparar'
       ? [{ fichero_id: 2, nombre_fichero: 'PEDIDOS_KO-MTO_20261130_00002.txt', contenido: CONTENIDO_HEX }] : 1)) })

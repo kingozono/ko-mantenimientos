@@ -7,6 +7,7 @@
 //   · fn_pedidos_marcar_importado / fn_pedidos_retirar / fn_pedidos_confirmar_revision
 // Cantidades × 100 (centésimas) y precios en céntimos, como el fichero del ERP. Nada se escribe en el ERP.
 // Repositorio público: sin datos.
+import { paginadaEn } from './salidaCandidatos'
 import type { SupabaseClient } from '@supabase/supabase-js'
 import { rpcComoUsuario } from './cola/envio'
 import { faltaEnLaBase } from './coberturas'
@@ -271,17 +272,21 @@ async function ponerImportes(cliente: SupabaseClient, ficheros: Fichero[]): Prom
   const ids = [...new Set(ficheros.flatMap((f) => f.trabajo_ids ?? []).map(Number))]
   if (ids.length === 0) return
   try {
+    // Por páginas y en trozos: con más de 1.000 líneas, una sola lectura daría un total corto sin avisar.
     const [trabajos, lineas] = await Promise.all([
-      cliente.from('trabajos').select('id, plan_id, estado').in('id', ids).then(comprobar),
-      cliente.from('pedido_lineas').select('trabajo_id, cantidad_centesimas, pvp_centimos').in('trabajo_id', ids).eq('anulada', false).then(comprobar),
-    ]) as [{ id: number; plan_id: string | null; estado: string }[] | null, (LineaPedido & { trabajo_id: number })[] | null]
-    const vivos = new Set((trabajos ?? []).filter((t) => t.estado !== 'ANULADO').map((t) => Number(t.id)))
-    const plan = new Map((trabajos ?? []).map((t) => [Number(t.id), t.plan_id]))
+      paginadaEn<{ id: number; plan_id: string | null; estado: string }, number>(ids, (t) => cliente.from('trabajos').select('id, plan_id, estado').in('id', t)),
+      paginadaEn<LineaPedido & { id: number; trabajo_id: number }, number>(ids, (t) => cliente.from('pedido_lineas')
+        .select('id, trabajo_id, cantidad_centesimas, pvp_centimos').in('trabajo_id', t).eq('anulada', false)),
+    ])
+    const trabajo = new Map(trabajos.map((t) => [Number(t.id), t]))
+    const lineasDe = new Map<number, LineaPedido[]>()
+    for (const l of lineas) lineasDe.set(Number(l.trabajo_id), [...(lineasDe.get(Number(l.trabajo_id)) ?? []), l])
     for (const f of ficheros) {
-      f.planes = (f.trabajo_ids ?? []).flatMap((x) => plan.get(Number(x)) ?? [])
-      const suyos = new Set((f.trabajo_ids ?? []).map(Number).filter((x) => vivos.has(x)))
-      const ls = (lineas ?? []).filter((l) => suyos.has(Number(l.trabajo_id)))
-      f.importe = ls.length > 0 ? importeLineas(ls) : null
+      const suyos = (f.trabajo_ids ?? []).map(Number)
+      f.planes = suyos.flatMap((x) => trabajo.get(x)?.plan_id ?? [])
+      const vivos = suyos.filter((x) => trabajo.get(x)?.estado !== 'ANULADO')
+      // Un pedido sin líneas a la vista: no se da un total incompleto.
+      f.importe = vivos.length > 0 && vivos.every((x) => lineasDe.has(x)) ? vivos.reduce((n, x) => n + importeLineas(lineasDe.get(x)!), 0) : null
     }
   } catch { /* sin importe */ }
 }

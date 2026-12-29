@@ -64,7 +64,7 @@ describe('Seguimiento de hoy: solo el nombre del centro y acción/estado alinead
     }
     expect(pasos[0].querySelector('.seg-paso-accion')).toHaveTextContent('Entrega · cita 09:40')
     expect(pasos[1].querySelector('.seg-paso-accion')).toHaveTextContent(/^Recogida$/)
-    expect(within(pasos[0].querySelector('.seg-paso-estado') as HTMLElement).getByText('Pendiente')).toBeInTheDocument()
+    expect(within(pasos[0].querySelector('.seg-paso-estado') as HTMLElement).getByText('Siguiente')).toBeInTheDocument()
   })
 
   it('nombreParadaSeg: centro; si no, cliente; si no, vacío', () => {

@@ -41,8 +41,8 @@ function tablas() {
   }
 }
 
-function montar(rol: string, url = '/seguimiento-ruta') {
-  const f = clienteFalso({ sesionInicial: true, tablas: tablas(), perfil: { nombre: 'Persona ficticia', rol, activo: true } })
+function montar(rol: string, url = '/seguimiento-ruta', t: Record<string, Record<string, unknown>[]> = tablas()) {
+  const f = clienteFalso({ sesionInicial: true, tablas: t, perfil: { nombre: 'Persona ficticia', rol, activo: true } })
   render(<MemoryRouter initialEntries={[url]}><App config={configOk} cliente={f.cliente} /></MemoryRouter>)
   return f
 }
@@ -52,6 +52,42 @@ describe('Seguimiento de hoy (PC)', () => {
   const pantalla = (pc: boolean) => vi.stubGlobal('matchMedia', (q: string) => ({ matches: pc && q.includes('1024'), media: q, addEventListener() {}, removeEventListener() {} }))
   beforeEach(() => { vi.useFakeTimers({ toFake: ['Date'], now: new Date('2026-12-14T11:30:00+01:00') }); pantalla(true) })
   afterEach(() => { vi.useRealTimers(); vi.unstubAllGlobals() })
+
+  it('salida preparada antes de abrir los trabajos: sin enlace, cuenta lo registrado; y dice empezada, sin registrar y siguiente (29/12)', async () => {
+    const plan = (n: number) => `9001-0${n}-01`
+    const reg = (trabajo: number, parada_id: number, hora: string) => ev(trabajo, T1, hora, { datos: { parada_id, equipos: [{ cantidad: 1 }] } })
+    montar('administracion', undefined, {
+      ...tablas(),
+      salidas: [{ id: 1, fecha: '2026-12-14', estado: 'PREPARADA', tecnico_id: T1 }],
+      paradas: [1, 2, 3, 4, 5, 6].map((n) => par(n, 1, n, plan(n), { trabajo_id: null, resuelta_como: null })),
+      trabajos: [1, 2, 3, 4, 5, 6].map((n) => ({ id: n * 10, plan_id: plan(n), estado: 'ABIERTO' })),
+      eventos: [reg(10, 1, '09:07'), ev(20, T1, '09:42', { tipo: 'trabajo_identificar', tabla: 'equipos', registro_id: '7', datos: { parada_id: 2, trabajo_id: 20 } }),
+        reg(40, 4, '11:03')],
+      trabajo_equipos: [1, 2, 3, 4, 5, 6].map((n) => ({ trabajo_id: n * 10, cantidad: 1, situacion: n === 1 || n === 4 ? 'RECOGIDO' : 'EN_CLIENTE', anulado: false })),
+      v_trabajos_progreso: [1, 2, 3, 4, 5, 6].map((n) => ({ trabajo_id: n * 10, alcance_vigente: 1 })),
+    })
+    const a = await screen.findByRole('article', { name: 'Seguimiento de Técnico A ficticio' })
+    const estados = [...a.querySelectorAll('.seg-paso-estado')].map((x) => x.textContent)
+    expect(estados).toEqual(['Registrada 09:07', 'Empezada 09:42', 'Sin registrar', 'Registrada 11:03', 'Siguiente', 'Pendiente'])
+    expect(a).toHaveTextContent('2 de 6 paradas')
+    expect(a).toHaveTextContent('Salida 1 · En curso')
+    expect(a).toHaveTextContent('Ha seguido la ruta sin terminar de registrar las paradas 2 y 3.')
+    expect(a).toHaveTextContent('Equipo identificado; falta registrar la recogida')
+  })
+
+  it('el trabajo deducido de una visita no quita su registro a otra que sí lo tiene enlazado', async () => {
+    montar('administracion', undefined, {
+      ...tablas(),
+      salidas: [{ id: 1, fecha: '2026-12-14', estado: 'EN_CURSO', tecnico_id: T1 }],
+      paradas: [par(1, 1, 1, '9001-01-01'), par(2, 1, 2, '9001-01-01', { trabajo_id: null })],
+      trabajos: [{ id: 10, plan_id: '9001-01-01', estado: 'ABIERTO' }],
+      eventos: [ev(10, T1, '09:00', { datos: { equipos: [{ cantidad: 1 }] } })],   // sin parada_id
+      trabajo_equipos: [{ trabajo_id: 10, cantidad: 1, situacion: 'RECOGIDO', anulado: false }, { trabajo_id: 10, cantidad: 1, situacion: 'EN_CLIENTE', anulado: false }],
+      v_trabajos_progreso: [{ trabajo_id: 10, alcance_vigente: 2 }],
+    })
+    const a = await screen.findByRole('article', { name: 'Seguimiento de Técnico A ficticio' })
+    expect([...a.querySelectorAll('.seg-paso-estado')].map((x) => x.textContent)).toEqual(['Parcial 09:00', 'Pendiente'])
+  })
 
   it('Administración ve una tarjeta por técnico con progreso, último registro y último envío del móvil', async () => {
     montar('administracion')

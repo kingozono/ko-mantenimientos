@@ -27,7 +27,7 @@ create table public.dias_no_laborables (
   creado_por   uuid not null references public.usuarios (id),
   quitado_en   timestamptz,
   quitado_por  uuid references public.usuarios (id),
-  constraint dias_no_laborables_fechas check (hasta >= desde and hasta - desde <= 366 and desde >= date '2020-01-01' and hasta < date '2100-01-01'),
+  constraint dias_no_laborables_fechas check (hasta >= desde and hasta - desde <= 366 and desde >= date '2020-01-01' and hasta <= date '2099-12-31'),
   -- De la empresa, con nombre («Reyes»). De una persona, nunca: no se guarda el motivo.
   constraint dias_no_laborables_nombre check ((persona is null) = (nombre is not null)),
   constraint dias_no_laborables_quitado check ((quitado_en is null) = (quitado_por is null))

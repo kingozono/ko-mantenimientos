@@ -12,14 +12,27 @@ const TEXTO_ESTADO: Record<string, string> = {
   PREPARADA: 'Preparada', CONFIRMADA: 'Decidida', EN_CURSO: 'En curso', CERRADA: 'Cerrada',
 }
 
-const TONO_VISITA = { pendiente: 'neutra', parcial: 'aviso', completa: 'ok', sin_detalle: 'info' } as const
+type Insig = { tono: 'neutra' | 'aviso' | 'ok' | 'info'; texto: string }
 
-function textoEstadoVisita(v: VisitaSeg): string {
+/** Lo que dice la insignia de cada parada. 29/12 (administración): «Pendiente» se reparte en empezada (equipos identificados, falta
+ *  registrar), sin registrar (el técnico ya ha hecho una parada posterior), siguiente y pendiente. */
+function insigniaVisita(g: GrupoSeg, i: number): Insig {
+  const v = g.visitas[i]
   const hora = v.registradaEn ? ` ${horaEspana(v.registradaEn)}` : ''
-  if (v.estado === 'completa') return `Registrada${hora}`
-  if (v.estado === 'parcial') return `Parcial${hora}`
-  if (v.estado === 'sin_detalle') return `Registrada${hora} · sin detalle de unidades`
-  return 'Pendiente'
+  if (v.estado === 'completa') return { tono: 'ok', texto: `Registrada${hora}` }
+  if (v.estado === 'parcial') return { tono: 'aviso', texto: `Parcial${hora}` }
+  if (v.estado === 'sin_detalle') return { tono: 'info', texto: `Registrada${hora} · sin detalle de unidades` }
+  if (v.empezadaEn) return { tono: 'aviso', texto: `Empezada ${horaEspana(v.empezadaEn)}` }
+  if (g.visitas.slice(i + 1).some((x) => x.hecha)) return { tono: 'aviso', texto: 'Sin registrar' }
+  if ((g.posicion.tipo === 'entre' || g.posicion.tipo === 'antes_de_la_primera') && g.posicion.hasta === i + 1) return { tono: 'info', texto: 'Siguiente' }
+  return { tono: 'neutra', texto: 'Pendiente' }
+}
+
+/** Paradas anteriores a la última hecha que siguen sin registrar o a medias: «2 y 3». */
+function atrasadas(g: GrupoSeg): string {
+  const ultima = g.visitas.map((v) => v.hecha).lastIndexOf(true)
+  const n = g.visitas.flatMap((v, i) => (i < ultima && !v.hecha ? [i + 1] : []))
+  return n.length > 1 ? `las paradas ${n.slice(0, -1).join(', ')} y ${n[n.length - 1]}` : n.length === 1 ? `la parada ${n[0]}` : ''
 }
 
 /** Marca del paso: ✓ hecha, número si no; la parcial y la «sin detalle» llevan su tono. */
@@ -41,7 +54,7 @@ function NombreParada({ nombre }: { nombre: string }) {
 }
 
 /** Un paso del recorrido. `tramo`: cómo es la línea que llega a este paso desde el anterior. */
-function PasoVisita({ v, n, tramo }: { v: VisitaSeg; n: number; tramo: 'hecho' | 'actual' | 'pendiente' | null }) {
+function PasoVisita({ v, n, insignia, tramo }: { v: VisitaSeg; n: number; insignia: Insig; tramo: 'hecho' | 'actual' | 'pendiente' | null }) {
   const accion = `${TEXTO_ACCION[v.accion] ?? v.accion}${v.cita ? ` · cita ${v.cita}` : ''}${v.aplazadaAntes !== null ? ' · aplazada antes' : ''}`
   return (
     <li className={`seg-paso seg-${v.estado}${v.hecha ? ' hecha' : ''}${tramo ? ` tramo-${tramo}` : ''}`}>
@@ -49,7 +62,8 @@ function PasoVisita({ v, n, tramo }: { v: VisitaSeg; n: number; tramo: 'hecho' |
       <div className="seg-visita-texto">
         <NombreParada nombre={v.etiqueta || `Plan ${v.planId}`} />
         <span className="suave seg-paso-accion" title={accion}>{accion}</span>
-        <span className="seg-paso-estado"><Insignia tono={TONO_VISITA[v.estado]}>{textoEstadoVisita(v)}</Insignia></span>
+        <span className="seg-paso-estado"><Insignia tono={insignia.tono}>{insignia.texto}</Insignia></span>
+        {v.empezadaEn && <span className="suave seg-paso-detalle">Equipo identificado; falta registrar la {v.accion === 'ENTREGA' ? 'entrega' : v.accion === 'RECOGIDA' ? 'recogida' : 'visita'}</span>}
         {v.detalle && <span className="suave seg-paso-detalle">{v.detalle}</span>}
       </div>
     </li>
@@ -84,8 +98,10 @@ export function TarjetaSeguimiento({ g, tecnico }: { g: GrupoSeg; tecnico: strin
   const registro = horaEspana(g.ultimoRegistro)
   const envio = horaEspana(g.ultimoEnvioMovil)
   const salidasTexto = g.salidas.length === 1
-    ? `Salida ${g.salidas[0].id} · ${TEXTO_ESTADO[g.salidas[0].estado] ?? g.salidas[0].estado}`
+    // Con visitas ya registradas la salida está en marcha, aunque nadie haya pulsado empezar.
+    ? `Salida ${g.salidas[0].id} · ${['PREPARADA', 'CONFIRMADA'].includes(g.salidas[0].estado) && g.visitas.some((v) => v.registradaEn) ? 'En curso' : TEXTO_ESTADO[g.salidas[0].estado] ?? g.salidas[0].estado}`
     : `Salidas ${g.salidas.map((s) => s.id).join(' + ')}`
+  const pendientesAntes = atrasadas(g)
   const pct = g.total > 0 ? Math.round((g.hechas / g.total) * 100) : 0
   return (
     <article className="seg-tarjeta" aria-label={`Seguimiento de ${tecnico}`}>
@@ -105,6 +121,7 @@ export function TarjetaSeguimiento({ g, tecnico }: { g: GrupoSeg; tecnico: strin
       </div>
       <p className="seg-posicion">Posición estimada: <strong>{textoPosicion(g.posicion)}</strong>
         {g.posicion.tipo === 'entre' && <span className="suave"> (tramo discontinuo, sin GPS)</span>}</p>
+      {pendientesAntes && g.posicion.tipo === 'entre' && <p className="seg-aviso" role="status">Ha seguido la ruta sin terminar de registrar {pendientesAntes}.</p>}
       <dl className="seg-datos">
         <div><dt>Último registro</dt><dd>{registro ? `${registro}` : 'Ninguno hoy'}</dd></div>
         <div><dt>Último envío del móvil</dt><dd>{envio ? `${envio}` : 'Ninguno hoy'}</dd></div>
@@ -120,7 +137,7 @@ export function TarjetaSeguimiento({ g, tecnico }: { g: GrupoSeg; tecnico: strin
         </p>
       )}
       <ol className="seg-visitas seg-recorrido" aria-label={`Paradas de ${tecnico}`}>
-        {g.visitas.map((v, i) => <PasoVisita key={v.id} v={v} n={i + 1} tramo={tramoHacia(g, i)} />)}
+        {g.visitas.map((v, i) => <PasoVisita key={v.id} v={v} n={i + 1} insignia={insigniaVisita(g, i)} tramo={tramoHacia(g, i)} />)}
       </ol>
       {g.aplazadas.length > 0 && (
         <>

@@ -355,13 +355,15 @@ function RutaDiaContenido({ cliente, usuarioId, tecnico = '', etiqueta = 'Tu rut
                       </div>
                     </div>
                     <div className="parada-estado">
-                      {p.id === siguienteId && <span className="parada-situacion"><Insignia tono="info">{situacion.get(p.id) === 'EMPEZADA' ? 'En curso' : 'Siguiente'}</Insignia></span>}
+                      {p.id === siguienteId && <span className="parada-situacion parada-situacion--siguiente"><Insignia tono="info">{situacion.get(p.id) === 'EMPEZADA' ? 'En curso' : 'Siguiente'}</Insignia></span>}
                       {situacion.get(p.id) === 'HECHA' && <span className="parada-situacion"><Insignia tono="ok">Hecha</Insignia></span>}
                       {esQuitada ? <Insignia tono="neutra">Ya no hace falta</Insignia>
                         : esCancelada ? <Insignia tono="aviso">Cancelada por la oficina</Insignia>
                         : res?.tipo === 'otro_tecnico' ? <Insignia tono="aviso">De otro técnico</Insignia>
                         : res?.tipo === 'no_hace_falta' ? <Insignia tono="aviso">Ya no hace falta</Insignia>
                         : res ? null
+                        // Ya hecha: «Sin confirmar» no dice nada (29/12).
+                        : situacion.get(p.id) === 'HECHA' && p.confirmacion === 'PENDIENTE' ? null
                         : CONFIRMACION[p.confirmacion] && <Insignia tono={CONFIRMACION[p.confirmacion].tono}>{CONFIRMACION[p.confirmacion].texto}</Insignia>}
                     </div>
                   </div>

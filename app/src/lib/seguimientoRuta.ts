@@ -18,6 +18,8 @@ export type ParadaSeg = {
   /** 22/12 (migración 20261222170000): HECHA (su acción ya se hizo, también desde la oficina) o NO_HACE_FALTA (además cancelada).
    *  `undefined`: base sin la migración; entonces se deduce con `trabajo_estado` y el progreso del trabajo. */
   resuelta_como?: string | null
+  /** 29/12: `trabajo_id` no venía enlazado: se ha deducido (`completarTrabajos`). No compite con una visita que sí lo tiene enlazado. */
+  trabajo_deducido?: boolean
   /** Estado del trabajo enlazado (ABIERTO, CERRADO, ANULADO), si se pudo leer. */
   trabajo_estado?: string | null
 }
@@ -82,6 +84,8 @@ export type VisitaSeg = {
   hecha: boolean
   /** Hora (ISO) del último registro de esta visita, si lo hay. */
   registradaEn: string | null
+  /** Hora (ISO) del último equipo identificado en esta visita, si aún no hay recogida ni entrega registrada (29/12). */
+  empezadaEn?: string | null
   /** Si esta visita sustituye a otra aplazada antes ese día: su id (el historial no se borra). */
   aplazadaAntes: number | null
 }
@@ -216,8 +220,10 @@ function repartirEventos(visitas: ParadaSeg[], eventos: EventoSeg[], autor: stri
     }
     // «Única visita posible» se mide en TODO el día (todos los grupos), no solo en este grupo: si otra visita de otro
     // grupo (p. ej. una salida sin técnico) también podría ser la de este evento, no se atribuye a ninguna.
-    const posibles = delDia.filter((x) => x.p.trabajo_id === trabajo
+    const candidatas = delDia.filter((x) => x.p.trabajo_id === trabajo
       && (EVENTOS_POR_ACCION[x.p.accion] ?? []).includes(e.tipo) && (x.tecnico === null || !e.autor || e.autor === x.tecnico))
+    const enlazadas = candidatas.filter((x) => !x.p.trabajo_deducido)
+    const posibles = enlazadas.length > 0 ? enlazadas : candidatas
     if (posibles.length === 1 && porId.has(posibles[0].p.id)) poner(posibles[0].p.id, e)
   }
   return asignado
@@ -348,7 +354,11 @@ export function resumirSeguimiento(fecha: string, datos: Datos): GrupoSeg[] {
       return {
         id: p.id, salidaId: p.salida_id, planId: p.plan_id, etiqueta: p.etiqueta, accion: p.accion,
         cita: p.cita_hora?.slice(0, 5) ?? null, trabajoId: p.trabajo_id, confirmacion: p.confirmacion, estado, detalle, hecha: estado === 'completa',
-        registradaEn: reg?.hora ?? null, aplazadaAntes: origenDe.get(p.id) ?? null,
+        registradaEn: reg?.hora ?? null,
+        empezadaEn: estado !== 'pendiente' ? null : eventosDelTecnico
+          .filter((e) => e.tipo === 'trabajo_identificar' && paradaDelEvento(e) === p.id)
+          .reduce<string | null>((h, e) => maxIso(h, e.ocurrido_en), null),
+        aplazadaAntes: origenDe.get(p.id) ?? null,
       }
     })
     const sueltas = aplazadas.filter((a) => !sustituta.has(a.id))
@@ -472,8 +482,32 @@ export async function cargarSeguimiento(cliente: SupabaseClient, fecha: string =
   const clave = (e: EventoSeg) => `${e.tipo}|${e.tabla}|${e.registro_id}|${e.autor}|${e.ocurrido_en}|${e.registrado_en}|${JSON.stringify(e.datos)}`
   const vistos = new Set(delTecnico.map(clave))
   const evs = [...delTecnico, ...deOtros.filter((e) => !vistos.has(clave(e)))]
+  await completarTrabajos(cliente, paradas, evs)
   const progresos = await leerProgresos(cliente, paradas)
   return { grupos: resumirSeguimiento(fecha, { salidas, paradas, eventos: evs, progresos, operacionesIncompletas: lecturaFallida }), tecnicos: nombres, leidoEn: new Date().toISOString() }
+}
+
+/**
+ * 29/12: una salida preparada antes de abrir los trabajos (al generar los pedidos) deja sus paradas sin `trabajo_id`. El técnico trabaja
+ * igual, porque su ruta usa el único trabajo abierto del plan; aquí se resuelve lo mismo, y si no la parada saldría «Pendiente» ya hecha.
+ * Manda el trabajo que dice el registro hecho desde esa parada; si no hay, el único abierto del plan. Con dudas, se queda sin trabajo.
+ */
+async function completarTrabajos(cliente: SupabaseClient, paradas: ParadaSeg[], eventos: EventoSeg[]): Promise<void> {
+  const sin = paradas.filter((p) => p.trabajo_id == null && !p.cancelada_en)
+  if (sin.length === 0) return
+  const abiertos = new Map<string, number[]>()
+  try {
+    const r = await cliente.from('trabajos').select('id, plan_id').in('plan_id', [...new Set(sin.map((p) => p.plan_id))]).eq('estado', 'ABIERTO')
+    if (!r.error && Array.isArray(r.data)) {
+      for (const t of r.data as { id: number; plan_id: string }[]) abiertos.set(t.plan_id, [...(abiertos.get(t.plan_id) ?? []), Number(t.id)])
+    }
+  } catch { /* sin trabajos: solo lo que digan los registros */ }
+  for (const p of sin) {
+    const tipos = [...(EVENTOS_POR_ACCION[p.accion] ?? []), 'trabajo_identificar']
+    const dichos = new Set(eventos.filter((e) => tipos.includes(e.tipo) && paradaDelEvento(e) === p.id).map(trabajoDelEvento).filter((x): x is number => x !== null))
+    const candidatos = dichos.size > 0 ? [...dichos] : abiertos.get(p.plan_id) ?? []
+    if (candidatos.length === 1) { p.trabajo_id = candidatos[0]; p.trabajo_deducido = true }
+  }
 }
 
 /** Unidades registradas de los trabajos de las recogidas y entregas (misma cuenta que la ruta del técnico). Solo SELECT.

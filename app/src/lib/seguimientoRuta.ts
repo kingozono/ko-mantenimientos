@@ -18,6 +18,8 @@ export type ParadaSeg = {
   /** 22/12 (migración 20261222170000): HECHA (su acción ya se hizo, también desde la oficina) o NO_HACE_FALTA (además cancelada).
    *  `undefined`: base sin la migración; entonces se deduce con `trabajo_estado` y el progreso del trabajo. */
   resuelta_como?: string | null
+  /** 29/12: `trabajo_id` no venía enlazado: se ha deducido (`completarTrabajos`). No compite con una visita que sí lo tiene enlazado. */
+  trabajo_deducido?: boolean
   /** Estado del trabajo enlazado (ABIERTO, CERRADO, ANULADO), si se pudo leer. */
   trabajo_estado?: string | null
 }
@@ -218,8 +220,10 @@ function repartirEventos(visitas: ParadaSeg[], eventos: EventoSeg[], autor: stri
     }
     // «Única visita posible» se mide en TODO el día (todos los grupos), no solo en este grupo: si otra visita de otro
     // grupo (p. ej. una salida sin técnico) también podría ser la de este evento, no se atribuye a ninguna.
-    const posibles = delDia.filter((x) => x.p.trabajo_id === trabajo
+    const candidatas = delDia.filter((x) => x.p.trabajo_id === trabajo
       && (EVENTOS_POR_ACCION[x.p.accion] ?? []).includes(e.tipo) && (x.tecnico === null || !e.autor || e.autor === x.tecnico))
+    const enlazadas = candidatas.filter((x) => !x.p.trabajo_deducido)
+    const posibles = enlazadas.length > 0 ? enlazadas : candidatas
     if (posibles.length === 1 && porId.has(posibles[0].p.id)) poner(posibles[0].p.id, e)
   }
   return asignado
@@ -502,7 +506,7 @@ async function completarTrabajos(cliente: SupabaseClient, paradas: ParadaSeg[], 
     const tipos = [...(EVENTOS_POR_ACCION[p.accion] ?? []), 'trabajo_identificar']
     const dichos = new Set(eventos.filter((e) => tipos.includes(e.tipo) && paradaDelEvento(e) === p.id).map(trabajoDelEvento).filter((x): x is number => x !== null))
     const candidatos = dichos.size > 0 ? [...dichos] : abiertos.get(p.plan_id) ?? []
-    if (candidatos.length === 1) p.trabajo_id = candidatos[0]
+    if (candidatos.length === 1) { p.trabajo_id = candidatos[0]; p.trabajo_deducido = true }
   }
 }
 

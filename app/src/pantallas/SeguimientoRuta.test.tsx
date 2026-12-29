@@ -75,6 +75,20 @@ describe('Seguimiento de hoy (PC)', () => {
     expect(a).toHaveTextContent('Equipo identificado; falta registrar la recogida')
   })
 
+  it('el trabajo deducido de una visita no quita su registro a otra que sí lo tiene enlazado', async () => {
+    montar('administracion', undefined, {
+      ...tablas(),
+      salidas: [{ id: 1, fecha: '2026-12-14', estado: 'EN_CURSO', tecnico_id: T1 }],
+      paradas: [par(1, 1, 1, '9001-01-01'), par(2, 1, 2, '9001-01-01', { trabajo_id: null })],
+      trabajos: [{ id: 10, plan_id: '9001-01-01', estado: 'ABIERTO' }],
+      eventos: [ev(10, T1, '09:00', { datos: { equipos: [{ cantidad: 1 }] } })],   // sin parada_id
+      trabajo_equipos: [{ trabajo_id: 10, cantidad: 1, situacion: 'RECOGIDO', anulado: false }, { trabajo_id: 10, cantidad: 1, situacion: 'EN_CLIENTE', anulado: false }],
+      v_trabajos_progreso: [{ trabajo_id: 10, alcance_vigente: 2 }],
+    })
+    const a = await screen.findByRole('article', { name: 'Seguimiento de Técnico A ficticio' })
+    expect([...a.querySelectorAll('.seg-paso-estado')].map((x) => x.textContent)).toEqual(['Parcial 09:00', 'Pendiente'])
+  })
+
   it('Administración ve una tarjeta por técnico con progreso, último registro y último envío del móvil', async () => {
     montar('administracion')
     expect(await screen.findByRole('heading', { name: 'Seguimiento de hoy' })).toBeInTheDocument()

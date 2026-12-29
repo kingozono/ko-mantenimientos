@@ -66,9 +66,9 @@
 .ruta-avance-texto { font-weight: var(--peso-titulo); color: var(--color-tinta); white-space: nowrap; }
 .ruta-avance-barra { flex: 1; height: 8px; border-radius: 999px; background: var(--color-neutro-fondo); overflow: hidden; max-width: 320px; }
 .ruta-avance-barra > span { display: block; height: 100%; border-radius: inherit; background: var(--color-ok); }
-/* En el PC la ruta se queda como estaba: el avance y las pastillas «Siguiente» / «Hecha» son del móvil. */
 @media (min-width: 1024px) {
-  .ruta-avance, .parada-situacion { display: none; }
+  /* «Siguiente» es para el técnico en el móvil; en el PC, por dónde va se ve en «Seguimiento de hoy». */
+  .ruta-avance, .parada-situacion--siguiente { display: none; }
 }
 /* #283: lo ya registrado ocupa toda la fila (antes se salía de su casilla junto a «Ver mapa»). */
 .parada-botones > .parada-registrada { order: 2; grid-column: 1 / -1; }
@@ -138,3 +138,22 @@
 .parada-detalle dl { margin: 4px 0 0; display: grid; grid-template-columns: auto 1fr; gap: 4px 12px; font-size: 0.9375rem; }
 .parada-detalle dt { color: var(--color-suave); }
 .parada-detalle dd { margin: 0; }
+
+/* 29/12 (administración): en el PC, primero «1 · RECOGIDA» destacado y a su lado el estado; debajo el nombre del centro y, justo
+   después, su dirección. Todos los botones en una fila, con la acción de la visita la primera y «Posponer» al final. */
+@media (min-width: 1024px) {
+  .parada { flex-direction: row; flex-wrap: wrap; align-items: center; gap: 0.5rem 0.75rem; padding: 1.125rem 1.25rem; }
+  .parada > * { flex: 1 0 100%; min-width: 0; margin: 0; }
+  .parada-cabeza { order: -2; flex-wrap: wrap; align-items: center; gap: 0.5rem 0.75rem; }
+  .parada-titulos { display: contents; }
+  .parada-titulos .parada-accion { order: 0; font-size: 1.125rem; letter-spacing: 0.04em; min-height: 0; }
+  .parada-estado { justify-content: flex-start; }
+  .parada-cabeza .parada-lugar { order: 1; flex: 1 0 100%; font-size: 1.25rem; margin-top: 0.25rem; overflow-wrap: anywhere; }
+  .parada-direccion { order: -1; margin-top: -0.25rem; }
+  .parada > .parada-botones { order: 5; flex: 0 1 auto; display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem; margin-top: 0.5rem; }
+  .parada-botones .boton, .parada-botones .accion-visita { min-height: var(--toque); font-size: 1rem; padding: 0.35rem 1.1rem; }
+  .parada-botones > .accion-visita, .parada-botones > .parada-registrada, .parada-botones > .parada-elegir-trabajo { order: -1; }
+  .parada-botones > p, .parada-botones > .parada-elegir-trabajo { flex: 1 0 100%; }
+  .parada > .parada-posponer { order: 6; flex: 0 0 auto; margin: 0.5rem 0 0 auto; }
+  .parada > .parada-posponer:has(form, .error) { flex: 1 0 100%; }
+}

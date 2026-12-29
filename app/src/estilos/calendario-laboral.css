@@ -1,0 +1,23 @@
+/* Calendario laboral (29/12/2026) y su aviso al preparar una salida. */
+.cal { display: flex; flex-direction: column; gap: 1.25rem; }
+.fv.cal > * { margin: 0; }
+@media (min-width: 1101px) { .cal .fv-cabecera-arriba { grid-template-columns: minmax(0, 1fr) auto; align-items: end; } }
+.cal-mandos { display: flex; flex-wrap: wrap; align-items: end; gap: 0.5rem; }
+.cal-siguiente { margin: 0.75rem 0 0; font-weight: 500; color: var(--fv-tinta); }
+.cal-leyenda { display: flex; flex-wrap: wrap; align-items: center; gap: 0.375rem 0.625rem; }
+.cal-leyenda .cal-dia:not(:first-child) { margin-left: 0.75rem; }
+.cal-meses { display: grid; grid-template-columns: repeat(auto-fill, minmax(15.5rem, 1fr)); gap: 0.875rem; }
+.cal .cal-mes { width: 100%; border-collapse: collapse; background: var(--color-superficie); border-radius: var(--fv-radio-dato); box-shadow: var(--fv-sombra); padding: 0.625rem; border-spacing: 0; }
+.cal-mes caption { padding: 0.25rem 0.625rem 0.5rem; text-align: left; font-weight: 600; color: var(--fv-tinta); }
+.cal .cal-mes :is(th, td) { padding: 0.1875rem; border: 0; text-align: center; background: none; }
+.cal .cal-mes th { font-size: 0.8125rem; font-weight: 500; color: var(--fv-suave); }
+.cal-dia { display: inline-grid; place-items: center; width: 1.875rem; height: 1.875rem; border-radius: 8px; font-size: 0.875rem; font-variant-numeric: tabular-nums; color: var(--fv-tinta); }
+.cal-dia.cal-finde { color: var(--fv-suave); background: var(--color-neutro-fondo); }
+.cal-dia.cal-empresa { color: var(--fv-rojo); background: var(--fv-rojo-fondo); font-weight: 600; }
+.cal-dia.cal-persona { color: var(--color-aviso); background: var(--color-aviso-fondo); font-weight: 600; }
+.cal-dia.cal-hoy { outline: 2px solid var(--fv-azul); }
+.cal-form fieldset { display: flex; flex-wrap: wrap; align-items: end; gap: 0.75rem; margin: 0; padding: 0; border: 0; }
+.cal .fv-tarjeta h2 { margin-top: 0; }
+.cal-lista { list-style: none; margin: 0; padding: 0; }
+.cal-lista li { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0.25rem 1rem; padding: 0.5rem 0; border-top: 1px solid var(--fv-linea); }
+.aviso-no-laborable { flex-basis: 100%; }

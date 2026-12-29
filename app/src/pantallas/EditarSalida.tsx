@@ -19,6 +19,7 @@ import {
 import { textoEstado } from '../lib/ciclo'
 import { TEXTO_ESTADO_SALIDA } from './Salidas'
 import { sumarDias, textoFechaSalida } from '../lib/fechas'
+import { AvisoNoLaborable } from '../componentes/AvisoNoLaborable'
 import { TituloSeccion } from '../componentes/ui/Seccion'
 import { leerAvisos, TEXTO_TIPO, type Aviso } from '../lib/avisos'
 import { textoPedido, textoVisita, usePedidosHechos } from '../lib/pedidoParada'
@@ -546,6 +547,8 @@ export function EditarSalida({ cliente }: { cliente: SupabaseClient }) {
             {tecnicos.map((t) => <option key={t.id} value={t.id}>{t.nombre}</option>)}
           </select>
         </label>
+        <AvisoNoLaborable cliente={cliente} fecha={salida.fecha} tecnicoId={salida.tecnico_id} tecnico={tecnicos.find((t) => t.id === salida.tecnico_id)?.nombre ?? null}
+          alCambiar={editable ? (fecha) => cambiar({ fecha }) : undefined} />
         {motivoTecnico && motivoTecnico.tecnico === salida.tecnico_id && (
           <p id="motivo-tecnico" className="suave pequeno motivo-tecnico">{motivoTecnico.texto}</p>
         )}

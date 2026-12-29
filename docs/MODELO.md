@@ -26,6 +26,14 @@ Migración: `supabase/migrations/20261130100000_esquema_v3.sql`. 20 tablas (las 
 - Al poner el tipo, `planes.donde_se_hace` sale de él si es `CENTRO` o `TALLER` (disparador `planes_tipo_servicio`); sin tipo o a distancia se pone a mano. Los trabajos ya abiertos no cambian. En la carga del Excel gana la app: si trae otro «Dónde se hace», manda el del tipo.
 - Los parámetros de un tipo que usa algún plan no se cambian: se crea otro y se desactiva ese.
 
+## Calendario laboral
+
+`dias_no_laborables` (29/12/2026) guarda los días que no se trabaja, de una fecha a otra: de toda la empresa (`persona` vacía, con nombre) o de una persona.
+
+- De una persona no se guarda el motivo (una baja es un dato de salud). La tabla no lo admite.
+- Lo cambia solo administración; oficina lo ve entero; cada persona ve los festivos y sus días.
+- Los fines de semana no se guardan. La app avisa al preparar una salida; no bloquea ni mueve fechas.
+
 ## Por qué `trabajo_equipos` es así
 
 Una fila es **o bien un equipo identificado** (`equipo_id` con cantidad 1) **o bien un bloque sin identificar** (`equipo_id` vacío con cantidad n). Cada fila lleva su situación física (en cliente, recogido, en taller, terminado, parcial, entregado) y la fecha en que se terminó.

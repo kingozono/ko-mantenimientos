@@ -72,6 +72,7 @@ const TEXTO: Record<string, string> = {
   articulo_guardar: 'Artículo guardado',
   articulos_importar: 'Artículos importados',
   tipo_servicio_guardar: 'Tipo de servicio guardado',
+  calendario_anadir: 'Días añadidos al calendario laboral', calendario_quitar: 'Días quitados del calendario laboral',
   familia_articulos_guardar: 'Familia de artículos guardada',
   grupo_articulos_guardar: 'Grupo/modelo de artículos guardado',
   familias_articulos_convertir: 'Familias de artículos creadas a partir de sus textos',

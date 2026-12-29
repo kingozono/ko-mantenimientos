@@ -7,6 +7,7 @@
 //   · fn_pedidos_marcar_importado / fn_pedidos_retirar / fn_pedidos_confirmar_revision
 // Cantidades × 100 (centésimas) y precios en céntimos, como el fichero del ERP. Nada se escribe en el ERP.
 // Repositorio público: sin datos.
+import { paginadaEn } from './salidaCandidatos'
 import type { SupabaseClient } from '@supabase/supabase-js'
 import { rpcComoUsuario } from './cola/envio'
 import { faltaEnLaBase } from './coberturas'
@@ -55,6 +56,12 @@ export function aCentesimas(texto: string): number | null {
   if (n == null) return null
   const c = Math.round(n * 100)
   return c > 0 ? c : null
+}
+
+/** Importe de una línea que se está escribiendo, en céntimos; null si aún falta la cantidad o el precio. */
+export function importeLinea(l: { cantidad: string; precio: string }): number | null {
+  const t = totalPedido([l])
+  return t.incompletas ? null : t.centimos
 }
 
 /** Precio unitario en euros → céntimos (0 o más); null si no vale. */
@@ -199,7 +206,11 @@ export type Fichero = { id: number; nombre_fichero: string; trabajo_ids: number[
   importable: boolean
   motivo: MotivoNoImportable | null
   /** Fichero posterior que lleva alguno de sus trabajos (motivo SUSTITUIDO). */
-  sustituido_por: string | null }
+  sustituido_por: string | null
+  /** Importe valorado en céntimos, sin los trabajos anulados; null si no se sabe. */
+  importe?: number | null
+  /** Los planes de sus pedidos, en el orden del fichero. */
+  planes?: string[] }
 
 export type MotivoNoImportable = 'RETIRADO' | 'YA_IMPORTADO' | 'SUSTITUIDO' | 'CON_AVISOS'
 type Regla = { fichero_id: number; importable: boolean; motivo: MotivoNoImportable | null; sustituido_por: string | null }
@@ -249,7 +260,41 @@ export async function leerFicheros(cliente: SupabaseClient, afectados: number[] 
     f.motivo = x?.motivo ?? null
     f.sustituido_por = x?.sustituido_por ?? null
   }
+  await ponerImportes(cliente, ficheros)
   return { ficheros, hayMas: r.length > limite }
+}
+
+/**
+ * Importe de cada fichero, en céntimos (28/12/2026: «que salga el importe valorado»): sus líneas vigentes, sin los trabajos anulados.
+ * Es informativo: si no se puede leer, la lista sale igual, sin importe.
+ */
+async function ponerImportes(cliente: SupabaseClient, ficheros: Fichero[]): Promise<void> {
+  const ids = [...new Set(ficheros.flatMap((f) => f.trabajo_ids ?? []).map(Number))]
+  if (ids.length === 0) return
+  try {
+    // Por páginas y en trozos: con más de 1.000 líneas, una sola lectura daría un total corto sin avisar.
+    const [trabajos, lineas] = await Promise.all([
+      paginadaEn<{ id: number; plan_id: string | null; estado: string }, number>(ids, (t) => cliente.from('trabajos').select('id, plan_id, estado').in('id', t)),
+      paginadaEn<LineaPedido & { id: number; trabajo_id: number }, number>(ids, (t) => cliente.from('pedido_lineas')
+        .select('id, trabajo_id, cantidad_centesimas, pvp_centimos').in('trabajo_id', t).eq('anulada', false)),
+    ])
+    const trabajo = new Map(trabajos.map((t) => [Number(t.id), t]))
+    const lineasDe = new Map<number, LineaPedido[]>()
+    for (const l of lineas) lineasDe.set(Number(l.trabajo_id), [...(lineasDe.get(Number(l.trabajo_id)) ?? []), l])
+    for (const f of ficheros) {
+      const suyos = (f.trabajo_ids ?? []).map(Number)
+      f.planes = suyos.flatMap((x) => trabajo.get(x)?.plan_id ?? [])
+      const vivos = suyos.filter((x) => trabajo.get(x)?.estado !== 'ANULADO')
+      // Un pedido sin líneas a la vista: no se da un total incompleto.
+      f.importe = vivos.length > 0 && vivos.every((x) => lineasDe.has(x)) ? vivos.reduce((n, x) => n + importeLineas(lineasDe.get(x)!), 0) : null
+    }
+  } catch { /* sin importe */ }
+}
+
+/** Los trabajos de un fichero, para enseñar su desglose recién generado. */
+export async function trabajosDelFichero(cliente: SupabaseClient, id: number): Promise<number[]> {
+  const f = comprobar(await cliente.from('pedidos_ficheros').select('trabajo_ids').eq('id', id).maybeSingle()) as { trabajo_ids: number[] | null } | null
+  return (f?.trabajo_ids ?? []).map(Number)
 }
 
 // ----------------------------------------------------------------------------- desglose de un fichero

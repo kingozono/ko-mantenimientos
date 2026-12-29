@@ -20,7 +20,10 @@
 .lineas-pedido th:nth-child(1) { width: 8rem; }
 .lineas-pedido th:nth-child(3) { width: 7rem; }
 .lineas-pedido th:nth-child(4) { width: 11rem; }
-.lineas-pedido th:nth-child(5) { width: 3.5rem; }
+.lineas-pedido th:nth-child(5) { width: 7.5rem; }
+.lineas-pedido th:nth-child(6) { width: 3.5rem; }
+.lineas-pedido :is(.importe-linea, th:nth-child(5)) { text-align: right; }
+.lineas-pedido .importe-linea { padding-top: 0.875rem; font-variant-numeric: tabular-nums; }
 .lineas-pedido th { text-align: left; font-size: 0.85rem; color: var(--color-suave); font-weight: var(--peso-medio); padding: 0 var(--esp-1) var(--esp-1); }
 .lineas-pedido td { padding: var(--esp-1); vertical-align: top; } /* arriba: la nota del precio no descuadra la línea */
 .lineas-pedido input { width: 100%; min-height: var(--toque); font: inherit; padding: 0 var(--esp-2);
@@ -39,6 +42,7 @@
   .lineas-pedido td:nth-child(1), .lineas-pedido td:nth-child(2) { grid-column: 1 / -1; }
   .lineas-pedido td:last-child { grid-column: 3; justify-self: end; }
   .lineas-pedido td:last-child button { min-width: 44px; }
+  .lineas-pedido .importe-linea { grid-column: 1 / -1; order: 1; display: flex; justify-content: space-between; padding-top: var(--esp-1); }
   .lineas-pedido .etiqueta-movil { display: block; font-size: 0.85rem; color: var(--color-suave); margin-bottom: var(--esp-1); }
 }
 .lista-ficheros { list-style: none; padding: 0; margin: 0; display: flex; flex-direction: column; gap: var(--esp-2); }
@@ -126,3 +130,46 @@
 .pedidos .aviso-pedido-previo { display: flex; flex-wrap: wrap; gap: .75rem; align-items: center; justify-content: space-between; padding: .75rem 1rem; margin-bottom: 1rem; border: 1px solid #f2c46d; border-radius: 12px; background: #fff8e8; color: #7a5200; }
 .pedidos .aviso-pedido-previo p { margin: 0; }
 .lineas-pedido .precio-aviso { color: var(--color-aviso); font-weight: 600; }
+
+/* ---------- Ficheros de pedidos con el diseño nuevo (28/12/2026) */
+.pf { display: flex; flex-direction: column; gap: 1.5rem; }
+.fv.pf > * { margin: 0; }
+.pf-acciones { display: flex; flex-wrap: wrap; gap: 0.5rem; }
+@media (min-width: 1101px) { .pf .fv-cabecera-arriba { grid-template-columns: minmax(0, 1fr) auto; align-items: end; } }
+.pf-cifras { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 0.875rem; margin: 1.25rem 0 0; }
+.pf-cifras > div { padding: 1rem 1.125rem; background: var(--color-superficie); border-radius: var(--fv-radio-dato); box-shadow: var(--fv-sombra); }
+.pf-cifras dt { font-size: 0.8125rem; font-weight: 500; color: var(--fv-suave); }
+.pf-cifras dd { margin: 0; font-size: 1.75rem; line-height: 1.5; color: var(--fv-tinta); font-variant-numeric: tabular-nums; }
+.pf-cifras .pf-alerta dd { color: var(--fv-rojo); }
+.pf .ficheros-bloque h2 { margin: 0 0 0.25rem; font-size: 1.25rem; font-weight: 500; color: var(--fv-tinta); }
+.pf .ficheros-bloque h2 .suave { font-weight: 400; margin-left: 0.25rem; }
+.pf .ficheros-bloque > p { margin: 0; }
+.pf .lista-ficheros { margin-top: 0.75rem; gap: 0.75rem; }
+.pf .lista-ficheros .fichero { padding: 1rem 1.25rem; gap: 0.625rem; border-color: var(--fv-linea); border-radius: var(--fv-radio); box-shadow: var(--fv-sombra); }
+.fichero-arriba { display: flex; justify-content: space-between; align-items: flex-start; gap: 0.5rem 1.5rem; }
+.fichero-arriba > div { min-width: 0; }
+.fichero-arriba p { margin: 0.25rem 0 0; overflow-wrap: anywhere; }
+.fichero-arriba .fichero-cabeza strong { font-size: 1.0625rem; }
+.fichero-arriba .fichero-importe { flex: none; margin: 0; font-size: 1.375rem; color: var(--fv-tinta); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.pf .fichero .botones { margin: 0; }
+.pf .fichero .fichero-cambios { margin: 0; padding: 0.625rem 1rem; list-style: none; background: var(--fv-rojo-fondo); border-radius: 10px; color: var(--fv-rojo); }
+.fichero-cambios a { color: inherit; }
+/* Un pedido del fichero: plan, cliente y, a la derecha, su importe. */
+.desglose-fichero .pedidos-del-fichero { margin: 0; }
+.desglose-fichero .fichero-cabeza { position: relative; padding-right: 7rem; }
+.pedido-importe { position: absolute; top: 0; right: 0.25rem; font-weight: 600; color: var(--fv-tinta); font-variant-numeric: tabular-nums; }
+.desglose-fichero .lineas-guardadas { position: relative; table-layout: auto; }
+.desglose-fichero .lineas-guardadas td { overflow-wrap: anywhere; }
+.desglose-fichero .lineas-guardadas td:nth-child(1) { width: 8rem; }
+.desglose-fichero .lineas-guardadas td:nth-child(3) { width: 4rem; }
+.desglose-fichero .lineas-guardadas td:is(:nth-child(4), :nth-child(5)) { width: 7rem; }
+.pedidos form > .botones { align-items: center; }
+/* «Ver el pedido» es un enlace, y va en la misma línea que las acciones mientras está plegado. */
+.fv.pf .desglose-fichero > .enlace-boton { min-height: var(--toque); padding: 0; border: 0; background: none; color: var(--fv-azul); font-weight: 500; text-decoration: underline; text-underline-offset: 3px; }
+@media (min-width: 721px) {
+  .pf .lista-ficheros .fichero { flex-direction: row; flex-wrap: wrap; align-items: center; gap: 0.625rem 1.25rem; }
+  .pf .fichero > * { flex: 1 0 100%; min-width: 0; }
+  .pf .fichero > .botones, .pf .fichero > .desglose-fichero { flex: 0 1 auto; margin: 0; }
+  .pf .fichero > .desglose-fichero:has(> ul) { flex: 1 0 100%; }
+}
+@media (max-width: 720px) { .pf-cifras { grid-template-columns: repeat(2, minmax(0, 1fr)); } .pf-cifras > div:first-child { grid-column: 1 / -1; } }

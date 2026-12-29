@@ -29,7 +29,7 @@ async function paginada<T>(construir: () => Consulta): Promise<T[]> {
 }
 
 /** Igual que `paginada`, con la lista de `in(...)` partida en trozos. */
-async function paginadaEn<T, V>(valores: V[], construir: (trozo: V[]) => Consulta): Promise<T[]> {
+export async function paginadaEn<T, V>(valores: V[], construir: (trozo: V[]) => Consulta): Promise<T[]> {
   const todas: T[] = []
   for (let i = 0; i < valores.length; i += TROZO) todas.push(...await paginada<T>(() => construir(valores.slice(i, i + TROZO))))
   return todas

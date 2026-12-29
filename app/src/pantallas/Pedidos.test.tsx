@@ -341,12 +341,40 @@ describe('Ficheros de pedidos', () => {
   })
 
 
-  it('desglose de un fichero: cada pedido con su plan, líneas, importe y la situación de su trabajo', async () => {
+  it('el importe suma todas las líneas aunque pasen de una página de 1.000, y no da un total a medias', async () => {
+    const tablas: Record<string, Record<string, unknown>[]> = { ...tablasPedidos(), v_vencimientos: VISTA, centros: CENTROS, zonas: ZONAS }
+    const t = tablas.trabajos[0]
+    tablas.trabajos.push({ ...t, id: 801, estado: 'ABIERTO' }, { ...t, id: 802, estado: 'ABIERTO' })
+    for (let i = 0; i < 1500; i++) tablas.pedido_lineas.push({ id: 5000 + i, trabajo_id: 801, orden: i, referencia: 'FIC', descripcion: '', cantidad_centesimas: 100, pvp_centimos: 100, anulada: false })
+    const base = { estado: 'GENERADO', generado_en: '2026-12-05T10:00:00Z', importado_en: null, contenido: CONTENIDO_HEX }
+    tablas.pedidos_ficheros.push({ ...base, id: 80, nombre_fichero: 'F80.txt', trabajo_ids: [801] }, { ...base, id: 81, nombre_fichero: 'F81.txt', trabajo_ids: [801, 802] })
+    montar('/pedidos', { tablas })
+    expect((await screen.findByRole('listitem', { name: 'Fichero F80.txt' })).querySelector('.fichero-importe')).toHaveTextContent('Importe 1.500,00 €')
+    expect(screen.getByRole('listitem', { name: 'Fichero F81.txt' }).querySelector('.fichero-importe')).toBeNull()
+  })
+
+  it('recién generado, enseña los pedidos valorados; con un fichero sin líneas, el resumen no inventa el total (28/12)', async () => {
+    montar('/pedidos/preparar?planes=9001-01-01', { rpc: rpcBase(async (fn) => ok(fn === 'fn_pedidos_preparar'
+      ? [{ fichero_id: 2, nombre_fichero: 'PEDIDOS_KO-MTO_20261130_00002.txt', contenido: CONTENIDO_HEX }] : 1)) })
+    const p = await pedido('9001-01-01')
+    expect([...p.querySelectorAll('.importe-linea')].map((x) => x.textContent)).not.toHaveLength(0)
+    await userEvent.click(screen.getByRole('button', { name: 'Abrir trabajos y generar TXT (1)' }))
+    expect(await screen.findByText('Fichero generado')).toBeInTheDocument()
+    expect(await screen.findByText('1.499,85 €')).toBeInTheDocument()
+    cleanup()
     montar('/pedidos')
+    expect(await screen.findByLabelText('Resumen de pedidos')).toHaveTextContent('Importe por importar—')
+  })
+
+  it('desglose de un fichero: cada pedido con su plan, líneas, importe y la situación de su trabajo', async () => {
+    const tablas: Record<string, Record<string, unknown>[]> = { ...tablasPedidos(), v_vencimientos: VISTA, centros: CENTROS, zonas: ZONAS }
+    tablas.pedidos_ficheros = tablas.pedidos_ficheros.filter((x) => x.id !== 3)   // el 3 no tiene líneas: con él no se da un total
+    montar('/pedidos', { tablas })
     const f2 = await screen.findByRole('listitem', { name: 'Fichero PEDIDOS_KO-MTO_20261130_00002.txt' })
-    const ver = within(f2).getByRole('button', { name: 'Ver los 2 pedidos y su situación' })
-    expect(ver).toHaveAttribute('aria-expanded', 'false')
-    await userEvent.click(ver)
+    // Pendiente de importar: sale ya desplegado, con el importe de cada pedido y el del fichero (28/12).
+    expect(within(f2).getByRole('button', { name: 'Ocultar el desglose' })).toHaveAttribute('aria-expanded', 'true')
+    expect(f2.querySelector('.fichero-importe')).toHaveTextContent('Importe 1.499,85 €')
+    expect(screen.getByLabelText('Resumen de pedidos')).toHaveTextContent('Importe por importar1.499,85 €')
     const p1 = await within(f2).findByRole('listitem', { name: 'Pedido 9001-01-01' })
     expect(within(p1).getByRole('link', { name: '9001-01-01' })).toHaveAttribute('href', '/planes/9001-01-01')
     expect(p1).toHaveTextContent('Cliente ficticio 9001 · Centro ficticio 01')
@@ -355,13 +383,13 @@ describe('Ficheros de pedidos', () => {
     const filas = within(p1).getAllByRole('row').map((r) => r.textContent)
     expect(filas.slice(1)).toEqual([
       'FIC-MTO-AMantenimiento ficticio A245,00 €90,00 €',
-      'FIC-MTO-BMantenimiento ficticio B1,539,90 €59,85 €',
-      'Importe total149,85 €'])
+      'FIC-MTO-BMantenimiento ficticio B1,539,90 €59,85 €'])
+    expect(p1).toHaveTextContent('Importe total 149,85 €')
     expect(p1).not.toHaveTextContent('Línea anulada')
     const p2 = within(f2).getByRole('listitem', { name: 'Pedido 9001-02-01' })
     expect(p2).toHaveTextContent('Abierto: sin equipos terminados todavía')
     expect(p2).toHaveTextContent('Su pedido: SAT')
-    expect(p2).toHaveTextContent('Importe total1.350,00 €')
+    expect(p2).toHaveTextContent('Importe total 1.350,00 €')
     expect(f2).toHaveTextContent('Total del fichero: 1.499,85 €')
     await userEvent.click(within(f2).getByRole('button', { name: 'Ocultar el desglose' }))
     expect(within(f2).queryByRole('listitem', { name: 'Pedido 9001-01-01' })).toBeNull()
@@ -375,7 +403,7 @@ describe('Ficheros de pedidos', () => {
     const f1 = screen.getByRole('listitem', { name: 'Fichero PEDIDOS_KO-MTO_20261120_00001.txt' })
     expect(f1).toHaveTextContent('Importado en el ERP')
     expect(f1).toHaveTextContent('REVISAR EN EL ERP')
-    expect(screen.getByRole('region', { name: 'Pedidos afectados' })).toHaveTextContent('trabajo 61')
+    expect(screen.getByRole('region', { name: 'Pedidos afectados' })).toHaveTextContent('Trabajo 61')
     await userEvent.click(within(f2).getByRole('button', { name: 'Descargar para importar' }))
     await waitFor(() => expect(descargas).toHaveLength(1))
     expect(descargas[0].nombre).toBe('PEDIDOS_KO-MTO_20261130_00002.txt')
@@ -411,7 +439,8 @@ describe('Ficheros de pedidos', () => {
     const f2 = await screen.findByRole('listitem', { name: 'Fichero PEDIDOS_KO-MTO_20261130_00002.txt' })
     ;(tablas.pedidos_ficheros as Record<string, unknown>[]).find((x) => x.id === 2)!.estado = 'ANULADO'   // otra sesión
     await userEvent.click(within(f2).getByRole('button', { name: 'Descargar para importar' }))
-    await waitFor(() => expect(within(f2).getByRole('alert')).toHaveTextContent('El fichero ya está retirado: no vale para importar.'))
+    // El fichero pasa a «Importados y retirados»: el porqué se dice arriba y no se pierde.
+    expect(await screen.findByText(/^No se ha descargado PEDIDOS_KO-MTO_20261130_00002\.txt: El fichero ya está retirado: no vale para importar\./)).toHaveAttribute('role', 'alert')
     expect(descargas).toHaveLength(0)
     await waitFor(() => expect(within(screen.getByRole('listitem', { name: 'Fichero PEDIDOS_KO-MTO_20261130_00002.txt' })).getByText('Retirado')).toBeInTheDocument())
   })

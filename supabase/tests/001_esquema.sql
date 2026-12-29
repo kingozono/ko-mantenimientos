@@ -17,7 +17,7 @@ select tables_are(
     'centros_planos', 'centros_notas_oficina', 'ajustes_empresa', 'plan_ciclo_decisiones', 'plan_periodicidad_cambios',
     'pegatinas_taller', 'justificantes', 'transportes', 'trabajo_tipos', 'trabajo_terminados', 'trabajo_urgencias',
     'fichaje_ajustes', 'fichaje_personas', 'fichajes', 'fichaje_correcciones',
-    'articulos', 'modelo_piezas', 'coberturas', 'trabajo_piezas', 'trabajo_diagnosticos',
+    'articulos', 'modelo_piezas', 'coberturas', 'dias_no_laborables', 'trabajo_piezas', 'trabajo_diagnosticos',
     'modelos_nombres', 'modelo_checks', 'modelo_check_lineas', 'trabajo_checks', 'trabajo_check_respuestas',
     'motivos_baja_equipo',
     'avisos_visita',

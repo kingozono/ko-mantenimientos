@@ -17,12 +17,28 @@ export function textoVisita(confirmacion: string | undefined): { texto: string; 
   }
 }
 
-export type PedidosHechos = { trabajos: Set<number>; planes: Set<string> }
+/** `abiertos`: trabajo abierto de cada plan de las paradas sin trabajo enlazado. */
+export type PedidosHechos = { trabajos: Set<number>; planes: Set<string>; abiertos?: Map<string, number> }
 export const SIN_PEDIDOS: PedidosHechos = { trabajos: new Set(), planes: new Set() }
 
 /** ¿Tiene pedido esta parada? */
 export function tienePedido(h: PedidosHechos, p: ParadaPedido): boolean {
   return p.trabajo_id != null ? h.trabajos.has(p.trabajo_id) : h.planes.has(p.plan_id)
+}
+
+/**
+ * Lo que falta de pedir en una salida (30/12): los trabajos ya abiertos se piden desde su trabajo (nunca se abre otro) y solo los planes
+ * sin trabajo abierto van a «Preparar pedidos». Una entrega sin trabajo enlazado no se pide desde su plan: abriría un mantenimiento nuevo.
+ */
+export function pedidosQueFaltan(h: PedidosHechos, paradas: (ParadaPedido & { accion: string; cancelada_en?: string | null })[]): { trabajos: number[]; planes: string[] } {
+  const trabajos = new Set<number>(); const planes = new Set<string>()
+  for (const p of paradas) {
+    if (p.cancelada_en || tienePedido(h, p)) continue
+    const t = p.trabajo_id ?? h.abiertos?.get(p.plan_id) ?? null
+    if (t != null) trabajos.add(t)
+    else if (p.accion !== 'ENTREGA') planes.add(p.plan_id)
+  }
+  return { trabajos: [...trabajos], planes: [...planes] }
 }
 
 export async function leerPedidosHechos(cliente: SupabaseClient, paradas: ParadaPedido[]): Promise<PedidosHechos> {
@@ -33,18 +49,20 @@ export async function leerPedidosHechos(cliente: SupabaseClient, paradas: Parada
     : { data: [] as { id: number; plan_id: string }[], error: null }
   if (abiertos.error) throw new Error(abiertos.error.message)
   const trabajoDePlan = new Map(((abiertos.data ?? []) as { id: number; plan_id: string }[]).map((t) => [t.id, t.plan_id]))
+  const vacio: PedidosHechos = { trabajos: new Set(), planes: new Set(), abiertos: new Map([...trabajoDePlan].map(([id, plan]) => [plan, Number(id)])) }
   const ids = [...new Set([...directos, ...trabajoDePlan.keys()])]
   if (ids.length === 0) return SIN_PEDIDOS
   const lineas = await cliente.from('pedido_lineas').select('trabajo_id').in('trabajo_id', ids).eq('anulada', false)
   if (lineas.error) throw new Error(lineas.error.message)
   const conLineas = [...new Set(((lineas.data ?? []) as { trabajo_id: number }[]).map((l) => Number(l.trabajo_id)))]
-  if (conLineas.length === 0) return SIN_PEDIDOS
+  if (conLineas.length === 0) return vacio
   const ficheros = await cliente.from('v_pedidos_ficheros_importables').select('trabajo_ids')
     .in('estado', ['GENERADO', 'IMPORTADO_LIDER']).overlaps('trabajo_ids', conLineas)
   if (ficheros.error) throw new Error(ficheros.error.message)
   const enFichero = new Set(((ficheros.data ?? []) as { trabajo_ids: number[] }[]).flatMap((f) => f.trabajo_ids.map(Number)))
   const con = new Set(conLineas.filter((id) => enFichero.has(id)))
   return {
+    ...vacio,
     trabajos: new Set(directos.filter((id) => con.has(id))),
     planes: new Set([...trabajoDePlan].filter(([id]) => con.has(Number(id))).map(([, plan]) => plan)),
   }
@@ -71,8 +89,11 @@ export function textoPedido(h: PedidosHechos | null, p: ParadaPedido): { texto: 
   return tienePedido(h, p) ? { texto: 'Pedido hecho', clase: 'estado-verde' } : { texto: 'Sin pedido', clase: 'estado-gris' }
 }
 
-/** PC-S: pedido ya generado del trabajo abierto de un plan (el mismo criterio que «Pedido hecho» en la salida). */
-export type PedidoPrevio = { trabajo_id: number; fichero: string; generado_en: string | null }
+/** PC-S: pedido ya generado del trabajo abierto de un plan (el mismo criterio que «Pedido hecho» en la salida) o, desde el 30/12, de un
+ *  mantenimiento cerrado hace poco: pedir otra vez abriría un mantenimiento nuevo. */
+export type PedidoPrevio = { trabajo_id: number; fichero: string; generado_en: string | null; cerrado?: boolean }
+/** Días en que un mantenimiento cerrado con pedido todavía se avisa. */
+export const DIAS_CERRADO_RECIENTE = 60
 
 /**
  * PC-S: para cada plan, el pedido vigente (fichero GENERADO o IMPORTADO_LIDER) de su trabajo ABIERTO con líneas sin anular.
@@ -84,7 +105,12 @@ export async function leerPedidosPrevios(cliente: SupabaseClient, planes: string
   if (lista.length === 0) return res
   const abiertos = await cliente.from('trabajos').select('id, plan_id').in('plan_id', lista).eq('estado', 'ABIERTO')
   if (abiertos.error) throw new Error(abiertos.error.message)
-  const planDe = new Map(((abiertos.data ?? []) as { id: number; plan_id: string }[]).map((t) => [Number(t.id), t.plan_id]))
+  const desde = new Date(Date.now() - DIAS_CERRADO_RECIENTE * 86_400_000).toISOString()
+  const recientes = await cliente.from('trabajos').select('id, plan_id').in('plan_id', lista).eq('estado', 'CERRADO').eq('tipo', 'MANTENIMIENTO').gte('cerrado_en', desde)
+  if (recientes.error) throw new Error(recientes.error.message)
+  // Primero los abiertos: si un plan tiene los dos, manda el abierto.
+  const cerrados = new Set(((recientes.data ?? []) as { id: number }[]).map((t) => Number(t.id)))
+  const planDe = new Map(([...(abiertos.data ?? []), ...(recientes.data ?? [])] as { id: number; plan_id: string }[]).map((t) => [Number(t.id), t.plan_id]))
   if (planDe.size === 0) return res
   const lineas = await cliente.from('pedido_lineas').select('trabajo_id').in('trabajo_id', [...planDe.keys()]).eq('anulada', false)
   if (lineas.error) throw new Error(lineas.error.message)
@@ -95,10 +121,10 @@ export async function leerPedidosPrevios(cliente: SupabaseClient, planes: string
   if (ficheros.error) throw new Error(ficheros.error.message)
   const filas = ((ficheros.data ?? []) as { nombre_fichero: string; generado_en: string | null; trabajo_ids: number[] }[])
     .sort((a, b) => String(b.generado_en ?? '').localeCompare(String(a.generado_en ?? '')))
-  for (const id of conLineas) {
+  for (const id of [...planDe.keys()].filter((x) => conLineas.includes(x))) {
     const f = filas.find((x) => x.trabajo_ids.map(Number).includes(id))
     const plan = planDe.get(id)
-    if (f && plan && !res.has(plan)) res.set(plan, { trabajo_id: id, fichero: f.nombre_fichero, generado_en: f.generado_en })
+    if (f && plan && !res.has(plan)) res.set(plan, { trabajo_id: id, fichero: f.nombre_fichero, generado_en: f.generado_en, ...(cerrados.has(id) ? { cerrado: true } : {}) })
   }
   return res
 }
@@ -106,5 +132,6 @@ export async function leerPedidosPrevios(cliente: SupabaseClient, planes: string
 /** Texto del aviso de pedido posiblemente duplicado. */
 export function textoPedidoPrevio(p: PedidoPrevio): string {
   const dia = p.generado_en ? ` del ${p.generado_en.slice(0, 10).split('-').reverse().slice(0, 2).join('/')}` : ''
+  if (p.cerrado) return `Ya tiene pedido de un mantenimiento cerrado hace poco (fichero ${p.fichero}${dia}, trabajo ${p.trabajo_id}): si sigues, se abre otro mantenimiento y se pide otra vez.`
   return `Ya tiene pedido (fichero ${p.fichero}${dia}, trabajo ${p.trabajo_id}): si lo generas otra vez se duplica en el ERP.`
 }

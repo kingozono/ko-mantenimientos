@@ -12,7 +12,8 @@ const configOk = { ok: true as const, url: 'https://ejemplo.supabase.co', clave:
 const parada = { id: 70, salida_id: 7, orden: 1, plan_id: '9001-03-01', trabajo_id: 11, accion: 'RECOGIDA', confirmacion: 'PENDIENTE', cita_hora: null, notas: null, planes: null }
 
 const RECOGIDO = [{ trabajo_id: 11, situacion: 'RECOGIDO', anulado: false }]
-const BOTON = 'Fin de salida · los equipos recogidos entran al taller'
+// Solo con recogidas lleva el texto largo; con alguna entrega, «Fin de salida» (30/12).
+const BOTON = /^Fin de salida/
 
 function montar(estado: string, rpc?: (fn: string, args: Record<string, unknown>) => Promise<{ data: unknown; error: unknown; status: number }>,
   trabajo_equipos: Record<string, unknown>[] = RECOGIDO, paradas: Record<string, unknown>[] = [parada], servicios: Record<string, unknown>[] = []) {
@@ -69,6 +70,39 @@ describe('Fin de salida · los equipos recogidos entran al taller', () => {
     await u.click(await screen.findByRole('button', { name: 'Terminar igualmente' }))
     expect(await screen.findByRole('status')).toHaveTextContent('Fin de salida. No había equipos recogidos')
     expect(f.rpc).toHaveBeenCalledWith('fn_salida_cerrar', expect.objectContaining({ p_salida_id: 7 }))
+  })
+
+  it('30/12: una recogida que no se pudo hacer se pospone desde el aviso; después se termina la salida', async () => {
+    const entrega = { ...parada, id: 71, orden: 2, plan_id: '9001-02-01', trabajo_id: 12, accion: 'ENTREGA' }
+    const t: { tablas?: ReturnType<typeof tablasSalida> } = {}
+    const { tablas, f } = montar('CONFIRMADA', async (fn, args) => {
+      if (fn === 'fn_parada_posponer') {
+        Object.assign(t.tablas!.paradas.find((x) => x.id === args.p_parada_id)!, { confirmacion: 'APLAZADA' }); return { data: args.p_parada_id, error: null, status: 200 }
+      }
+      return { data: 0, error: null, status: 200 }
+    }, [{ trabajo_id: 11, situacion: 'EN_CLIENTE', anulado: false }, { trabajo_id: 12, situacion: 'ENTREGADO', anulado: false }], [{ ...parada }, entrega])
+    t.tablas = tablas
+    const u = userEvent.setup()
+    await u.click(await screen.findByRole('button', { name: 'Fin de salida' }))
+    const dialogo = await screen.findByRole('alertdialog', { name: 'Confirmar fin de salida' })
+    expect(dialogo).toHaveTextContent('Terminar la salida no entrega ni recoge nada')
+    expect(screen.getByRole('button', { name: 'Terminar igualmente' })).toHaveClass('secundario')
+    await u.click(screen.getByRole('button', { name: 'Posponer 9001-03-01' }))
+    await u.click(screen.getByLabelText('Centro cerrado'))
+    await u.click(screen.getByRole('button', { name: 'Posponer' }))
+    await screen.findByText('No queda ninguna parada sin registrar ni sin posponer.')
+    expect(f.rpc).toHaveBeenCalledWith('fn_parada_posponer', expect.objectContaining({ p_parada_id: 70, p_motivo: 'CENTRO_CERRADO' }))
+    expect(f.rpc).not.toHaveBeenCalledWith('fn_salida_cerrar', expect.anything())
+    await u.click(screen.getByRole('button', { name: 'Terminar la salida' }))
+    expect(await screen.findByRole('status')).toHaveTextContent('Fin de salida. No había equipos recogidos')
+  })
+
+  it('30/12: una salida de un día que no ha llegado avisa aunque no quede nada pendiente', async () => {
+    const { tablas, f } = montar('CONFIRMADA')
+    tablas.salidas[0].fecha = '2099-01-15'
+    await userEvent.setup().click(await screen.findByRole('button', { name: BOTON }))
+    expect(await screen.findByRole('alertdialog', { name: 'Confirmar fin de salida' })).toHaveTextContent('Esta salida es del 15/01/2099 y aún no ha llegado ese día')
+    expect(f.rpc).not.toHaveBeenCalledWith('fn_salida_cerrar', expect.anything())
   })
 
   it('un mantenimiento en el centro sin resultado también se avisa; con resultado no', async () => {

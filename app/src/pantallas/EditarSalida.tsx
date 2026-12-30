@@ -8,7 +8,7 @@ import { esOficina, haceDeTecnico, useSesion } from '../lib/sesion'
 import { leerPredeterminado } from '../lib/tecnicos'
 import type { SupabaseClient } from '@supabase/supabase-js'
 import {
-  accionPropuesta, cargarSalida, hoyEnEspana, cargarTecnicos, cerrarSalida, confirmarSalida, faltaEnParada, guardarSalida, leerTecnicosDeParadas, avisosTecnicoParada, type TecnicosDeParadas, leerParadasSinRegistrar, mover, moverA, tecnicoPorDefecto, motivoTecnicoPorDefecto, ultimoTecnico,
+  accionPropuesta, cargarSalida, hoyEnEspana, cargarTecnicos, cerrarSalida, confirmarSalida, guardarSalida, leerTecnicosDeParadas, avisosTecnicoParada, type TecnicosDeParadas, leerParadasSinRegistrar, mover, moverA, tecnicoPorDefecto, motivoTecnicoPorDefecto, ultimoTecnico,
   type Accion, type ParadaEdicion, type SalidaEdicion, type Tecnico,
 } from '../lib/salidas'
 import { cargarVencimientos, filtrar, ordenar, SIN_FILTROS, zonaNivel2, type Fila } from '../lib/vencimientos'
@@ -23,6 +23,9 @@ import { AvisoNoLaborable } from '../componentes/AvisoNoLaborable'
 import { TituloSeccion } from '../componentes/ui/Seccion'
 import { leerAvisos, TEXTO_TIPO, type Aviso } from '../lib/avisos'
 import { textoPedido, textoVisita, usePedidosHechos } from '../lib/pedidoParada'
+import type { MotivoAplazamiento } from '../lib/posponer'
+import { FinDeSalida } from '../componentes/FinDeSalida'
+import { PedidosDeSalida } from '../componentes/PedidosDeSalida'
 import { AvisoDeVisita, useVisitas } from '../componentes/avisar/VisitasPorAvisar'
 import { useMovilAdmin } from '../lib/movilAdmin'
 import { useOrdenarConDedo } from '../componentes/movilAdmin/useOrdenarConDedo'
@@ -45,12 +48,11 @@ export const AYUDA = {
   guardarBorrador: 'Guarda la salida como borrador; se puede seguir cambiando',
   guardar: 'Guarda los cambios de la salida',
   decidida: 'Guarda y confirma la salida para el técnico; los trabajos no cambian hasta que el técnico registra cada parada',
-  fin: 'Termina la salida: los equipos ya recogidos pasan al taller',
+  fin: 'Termina la salida: los equipos ya recogidos pasan al taller. No da por entregado nada; si queda algo sin hacer, te lo dice antes',
   hoy: 'Pone la salida para hoy',
   manana: 'Pone la salida para mañana',
   ruta: 'Orden propuesto por Google, con tiempo y km',
   rutaSinGuardar: 'La ruta usa las paradas guardadas: guarda antes los cambios',
-  pedidos: 'Prepara los pedidos de los planes de esta salida',
   irAAnadir: 'Baja hasta lo que se puede añadir a la salida',
   ordenar: 'Deja la lista corta para cambiar el orden con el dedo',
   subir: 'Sube la parada un puesto',
@@ -400,8 +402,22 @@ export function EditarSalida({ cliente }: { cliente: SupabaseClient }) {
     setError(null)
     const pendientes = await leerParadasSinRegistrar(cliente, salida!.paradas).catch(() => null)
     setOcupado(false)
-    if (pendientes !== null && pendientes.length === 0) return cerrar()
+    if (pendientes !== null && pendientes.length === 0 && salida!.fecha <= hoyEnEspana()) return cerrar()
     setPorConfirmar({ pendientes })
+  }
+
+  /** Posponer una visita desde el fin de salida (30/12): la misma operación que en la ruta; después se vuelve a mirar qué queda. */
+  async function posponerEnCierre(p: ParadaEdicion, motivo: MotivoAplazamiento, notas: string) {
+    setOcupado(true); setError(null)
+    try {
+      const r = await cliente.rpc('fn_parada_posponer', { p_clave: crypto.randomUUID(), p_parada_id: p.id, p_motivo: motivo, p_notas: notas || null })
+      // Si se perdió la respuesta de un intento anterior, ya está pospuesta.
+      if (r.error && !r.error.message.includes('ya está aplazada')) throw new Error(r.error.message)
+      const leida = await cargarSalida(cliente, salida!.id!)
+      if (!leida) throw new Error('la salida ya no se puede leer')
+      setSalida(leida)
+      setPorConfirmar({ pendientes: await leerParadasSinRegistrar(cliente, leida.paradas).catch(() => null) })
+    } catch (e) { setError(`No se ha podido posponer la visita: ${(e as Error).message}`) } finally { setOcupado(false) }
   }
 
   async function cerrar() {
@@ -471,7 +487,7 @@ export function EditarSalida({ cliente }: { cliente: SupabaseClient }) {
           {salida.estado === 'CONFIRMADA' && salida.id !== null && (
             <button type="button" className="secundario" onClick={() => void pedirCierre()} title={AYUDA.fin}
                     disabled={ocupado || anadiendo > 0 || cambios || porConfirmar !== null}>
-              Fin de salida · los equipos recogidos entran al taller
+              {salida.paradas.some((p) => p.accion !== 'RECOGIDA') ? 'Fin de salida' : 'Fin de salida · los equipos recogidos entran al taller'}
             </button>
           )}
         </div>
@@ -496,24 +512,9 @@ export function EditarSalida({ cliente }: { cliente: SupabaseClient }) {
       )}
 
       {porConfirmar && (
-        <div className="aviso-confirmar" role="alertdialog" aria-label="Confirmar fin de salida">
-          {porConfirmar.pendientes === null
-            ? <p>No se ha podido comprobar si quedan paradas sin registrar. ¿Terminar la salida igualmente?</p>
-            : (
-              <>
-                <p>{porConfirmar.pendientes.length === 1 ? 'Queda 1 parada sin registrar' : `Quedan ${porConfirmar.pendientes.length} paradas sin registrar`}. Si terminas la salida, solo llegan al taller los equipos ya recogidos; lo que falte se registra después.</p>
-                <ul>
-                  {porConfirmar.pendientes.map((p) => (
-                    <li key={p.id}><span className="mono">{p.plan_id}</span> {p.etiqueta || etiquetaPlan(p.plan_id)} · {faltaEnParada(p)}</li>
-                  ))}
-                </ul>
-              </>
-            )}
-          <div className="botones">
-            <button type="button" onClick={() => void cerrar()} disabled={ocupado || cambios} title={AYUDA.terminar}>Terminar igualmente</button>
-            <button type="button" className="secundario" onClick={() => setPorConfirmar(null)} disabled={ocupado} title={AYUDA.volver}>Volver</button>
-          </div>
-        </div>
+        <FinDeSalida pendientes={porConfirmar.pendientes} etiqueta={(p) => p.etiqueta || etiquetaPlan(p.plan_id)}
+          futura={salida.fecha > hoyEnEspana() ? salida.fecha : null} ocupado={ocupado || cambios} ayuda={AYUDA}
+          alPosponer={posponerEnCierre} alTerminar={() => void cerrar()} alVolver={() => setPorConfirmar(null)} />
       )}
     </>
   )
@@ -570,10 +571,7 @@ export function EditarSalida({ cliente }: { cliente: SupabaseClient }) {
             <Link className="boton secundario" to={`/salidas/${salida.id}/ruta`} title={cambios ? AYUDA.rutaSinGuardar : AYUDA.ruta}>
               Ruta con Google
             </Link>
-            <Link className="boton secundario" title={AYUDA.pedidos}
-                  to={`/pedidos/preparar?planes=${encodeURIComponent([...new Set(salida.paradas.map((p) => p.plan_id))].join(','))}`}>
-              Preparar pedidos
-            </Link>
+            <PedidosDeSalida hechos={pedidos} paradas={salida.paradas.filter((p) => p.id !== undefined)} />
           </span>
         )}
       </div>

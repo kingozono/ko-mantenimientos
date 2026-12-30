@@ -173,3 +173,4 @@
   .pf .fichero > .desglose-fichero:has(> ul) { flex: 1 0 100%; }
 }
 @media (max-width: 720px) { .pf-cifras { grid-template-columns: repeat(2, minmax(0, 1fr)); } .pf-cifras > div:first-child { grid-column: 1 / -1; } }
+.pedidos .repetir-pedido { display: flex; align-items: center; gap: .5rem; min-height: 44px; font-weight: 600; }

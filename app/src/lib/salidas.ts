@@ -279,7 +279,7 @@ type FilaServicio = { trabajo_id: number | null; anulado?: boolean }
  *  · mantenimiento en el centro, reparación y presupuesto: ningún servicio (resultado) vigente de su trabajo. */
 export function paradasSinRegistrar(paradas: ParadaEdicion[], equipos: FilaEquipo[], servicios: FilaServicio[]): ParadaEdicion[] {
   return paradas.filter((p) => {
-    if (p.id === undefined || p.confirmacion === 'APLAZADA') return false
+    if (p.id === undefined || p.confirmacion === 'APLAZADA' || p.cancelada_en) return false
     if (p.trabajo_id == null) return true
     const suyas = equipos.filter((f) => f.trabajo_id === p.trabajo_id && !f.anulado)
     if (p.accion === 'RECOGIDA') return suyas.length === 0 || suyas.some((f) => f.situacion === 'EN_CLIENTE')

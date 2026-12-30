@@ -92,6 +92,28 @@ describe('Recogida', () => {
     expect(within(form).getByRole('button', { name: 'Los he recogido yo en el cliente' })).toHaveClass('secundario')
   })
 
+  it('30/12: los que ya constan recogidos entran en el taller todos de una pulsación, uno por anotación y sin preguntar cómo han llegado', async () => {
+    const tablas = tablasRecogida()
+    const base = tablas.trabajo_equipos.find((x) => x.trabajo_id === 52)!
+    tablas.trabajo_equipos = [...tablas.trabajo_equipos.filter((x) => x.trabajo_id !== 52),
+      ...[901, 902, 903].map((id) => ({ ...base, id, cantidad: 1, situacion: 'RECOGIDO' })), { ...base, id: 904, cantidad: 1, situacion: 'EN_TALLER' }]
+    const { almacen } = montar(52, { tablas })
+    await userEvent.click(await screen.findByRole('button', { name: 'Dar entrada en el taller a los 3 equipos recogidos' }))
+    await waitFor(async () => expect((await ops(almacen)).map((a) => [a.operacion, a.args.trabajo_equipo_id, a.args.origen_entrada, a.args.cantidad]))
+      .toEqual([901, 902, 903].map((id) => ['trabajo_recibir', id, 'TECNICO', null])))
+    expect(await screen.findByText(/^Entrada anotada de los 3 equipos\./)).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /equipos? recogidos?$/ })).toBeNull()   // no se repite
+    cleanup()
+    // Desde la parada de la ruta se está en el cliente: no se ofrece. Con todo aún en el cliente, tampoco.
+    montar(52, { tablas: { ...tablas, paradas: [{ id: 77, cancelada_en: null }] } as never, query: '?parada=77' })
+    await screen.findByRole('heading', { name: 'Recepción de equipos' })
+    expect(screen.queryByRole('button', { name: /equipos? recogidos?$/ })).toBeNull()
+    cleanup()
+    montar(52)
+    await screen.findByRole('form', { name: 'Dar recepción de equipos' })
+    expect(screen.queryByRole('button', { name: /equipos? recogidos?$/ })).toBeNull()
+  })
+
   it('21/12: desde una parada de la ruta, «Registrar recogida» sigue siendo la acción principal, sin la nota', async () => {
     const tablas = { ...tablasRecogida(), paradas: [{ id: 77, cancelada_en: null }] }
     montar(52, { query: '?parada=77', tablas })
@@ -887,16 +909,26 @@ describe('intercambio en la visita y sustitución en incidencia (#177)', () => {
       expect(screen.getByRole('button', { name: 'Dar entrada en el taller: Generador ficticio A' })).toBeInTheDocument()
     })
 
-    it('recogido que llega antes de cerrar la salida: pide un origen aprobado sin preseleccionar', async () => {
+    it('30/12: un equipo ya recogido entra de una pulsación, traído por el técnico y sin preguntar cómo ha llegado', async () => {
       const { almacen } = montar(55)
       await userEvent.click(await screen.findByRole('button', { name: 'Dar entrada en el taller: 1 sin identificar' }))
-      const form = screen.getByRole('form', { name: 'Dar entrada en el taller: 1 sin identificar' })
-      expect(within(form).getByLabelText('Lo trae el técnico')).not.toBeChecked()   // 21/12: también en la pantalla del trabajo (migración del 15/12 aplicada)
-      expect(within(form).getByRole('button', { name: 'Dar entrada en el taller…' })).toBeDisabled()
-      await userEvent.click(within(form).getByLabelText('Recogida pedida a nuestra agencia'))
+      expect(screen.queryByRole('radio', { name: 'Lo trae el técnico' })).toBeNull()
+      await waitFor(async () => expect(await ops(almacen)).toHaveLength(1))
+      expect((await ops(almacen))[0].args).toEqual({ trabajo_id: 55, trabajo_equipo_id: 6, cantidad: null, origen_entrada: 'TECNICO', notas: null })
+    })
+
+    it('30/12: un bloque recogido sin identificar solo pregunta cuántos han llegado', async () => {
+      const tablas = tablasRecogida()
+      tablas.trabajo_equipos.find((x) => x.id === 3)!.situacion = 'RECOGIDO'
+      const { almacen } = montar(52, { tablas })
+      await userEvent.click(await screen.findByRole('button', { name: 'Dar entrada en el taller: 3 sin identificar' }))
+      const form = screen.getByRole('form', { name: 'Dar entrada en el taller: 3 sin identificar' })
+      expect(within(form).queryByRole('radio')).toBeNull()
+      const cuantos = within(form).getByLabelText(/Cuántos han llegado/)
+      await userEvent.clear(cuantos); await userEvent.type(cuantos, '2')
       await userEvent.click(within(form).getByRole('button', { name: 'Dar entrada en el taller…' }))
       await waitFor(async () => expect(await ops(almacen)).toHaveLength(1))
-      expect((await ops(almacen))[0].args).toMatchObject({ trabajo_equipo_id: 6, cantidad: null, origen_entrada: 'RECOGIDA_AGENCIA' })
+      expect((await ops(almacen))[0].args).toMatchObject({ trabajo_equipo_id: 3, cantidad: 2, origen_entrada: 'TECNICO' })
     })
 
     it('bloque: se reciben solo los que llegan (2 de 3); «Otro» exige nota; cantidad fuera de rango no vale', async () => {
@@ -967,9 +999,6 @@ describe('intercambio en la visita y sustitución en incidencia (#177)', () => {
       const { almacen } = montar(55, { sinRed: true })
       expect(await screen.findByText(/Sin conexión: equipos según la lectura de las/)).toBeInTheDocument()
       await userEvent.click(screen.getByRole('button', { name: 'Dar entrada en el taller: 1 sin identificar' }))
-      const form = screen.getByRole('form', { name: 'Dar entrada en el taller: 1 sin identificar' })
-      await userEvent.click(within(form).getByLabelText('Lo entrega el cliente en persona'))
-      await userEvent.click(within(form).getByRole('button', { name: 'Dar entrada en el taller…' }))
       await waitFor(async () => expect(await ops(almacen)).toHaveLength(1))
       expect((await ops(almacen))[0]).toMatchObject({ operacion: 'trabajo_recibir', estado: 'PENDIENTE' })
     })

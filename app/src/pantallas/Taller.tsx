@@ -3,7 +3,7 @@
 // terminó él, rectificar con motivo. Todo entra en la cola del móvil y funciona sin cobertura.
 // Con equipos terminados, «Entregar» abre la pantalla de entrega del trabajo (#237).
 import { useActualizarEnCabecera } from '../componentes/ActualizarCabecera'
-import { useCallback, useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react'
+import { Fragment, useCallback, useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
 import type { SupabaseClient } from '@supabase/supabase-js'
 import { IntervencionEquipo } from '../componentes/ConfiguracionEquipo'
@@ -29,13 +29,14 @@ import { leerEquipos, type FilaEquipo } from '../lib/paneles'
 import { COLUMNAS, TableroTaller, tarjetas } from './TableroTaller'
 import { leerDiagnosticosFilas, seDiagnostica, TEXTO_DIAGNOSTICADO, type Lectura } from '../lib/diagnostico'
 import type { EstadoNavegacion } from './Diagnostico'
+import { DarEntradaRecogidos } from '../componentes/DarEntradaRecogidos'
 
 type Estado =
   | { tipo: 'cargando' }
   | { tipo: 'ok'; trabajos: TrabajoTaller[] }
   | { tipo: 'sin_datos'; sinRed: boolean; mensaje: string }
 
-const OPERACIONES: Operacion[] = ['trabajo_equipo_terminar', 'trabajo_equipo_situacion', 'rectificar']
+const OPERACIONES: Operacion[] = ['trabajo_recibir', 'trabajo_equipo_terminar', 'trabajo_equipo_situacion', 'rectificar']
 const TONO_SITUACION: Record<string, TonoInsignia> = { RECOGIDO: 'neutra', EN_TALLER: 'info', PARCIAL: 'aviso', TERMINADO: 'ok' }
 const CLASE: Record<Anotacion['estado'], string> = {
   PENDIENTE: 'estado-ambar', REGISTRADA: 'estado-verde', CONFLICTO: 'estado-azul', RECHAZADA: 'estado-rojo',
@@ -125,6 +126,7 @@ type FiltroPc = 'todos' | 'por_terminar' | 'sin_identificar' | 'por_entregar' | 
 function PantallaTaller({ cliente, usuarioId, vistas }: { cliente: SupabaseClient; usuarioId: string; vistas?: ReactNode }) {
   const { anotaciones } = useCola()
   const pc = usePc()
+  const [params, setParams] = useSearchParams()
   const [estado, setEstado] = useState<Estado>({ tipo: 'cargando' })
   // PC: qué trabajos están desplegados (lo que el usuario ha elegido; sin elegir, plegados) y qué filtro hay.
   const [manual, setManual] = useState<Record<number, boolean>>({})
@@ -310,11 +312,15 @@ function PantallaTaller({ cliente, usuarioId, vistas }: { cliente: SupabaseClien
         const tipos = [...new Set(estado.trabajos.map((t) => codigoDeTipo(t.tipo)))]
         const hayVarios = tipos.length > 1
         const elegido = hayVarios && tipos.includes(filtroTipo) ? filtroTipo : ''
-        const visibles = estado.trabajos.filter((t) => !elegido || codigoDeTipo(t.tipo) === elegido)
+        // «Seguir en el taller» desde Equipos: se abre ese trabajo, no la lista entera.
+        const solo = estado.trabajos.find((t) => String(t.trabajo_id) === params.get('trabajo'))
+        const visibles = solo ? [solo] : estado.trabajos.filter((t) => !elegido || codigoDeTipo(t.tipo) === elegido)
+        const deCamino = (t: TrabajoTaller) => t.filas.every((f) => f.situacion === 'RECOGIDO')
         const cuentaTipo = (c: string) => estado.trabajos.filter((t) => !c || codigoDeTipo(t.tipo) === c).length
         return (
           <>
-            {hayVarios && (
+            {solo && estado.trabajos.length > 1 && <button type="button" className="secundario taller-todos" onClick={() => setParams({}, { replace: true })}>Ver todo el taller ({estado.trabajos.length} trabajos)</button>}
+            {hayVarios && !solo && (
               <div className="segmentado taller-filtros" role="group" aria-label="Tipo de trabajo">
                 {[['', 'Todos'] as const, ...tipos.map((c) => [c, c ? nombreTipo(c) : 'Sin tipo'] as const)].map(([c, texto]) => (
                   <button key={c || 'todos'} type="button" className={elegido === c ? '' : 'secundario'} aria-pressed={elegido === c}
@@ -322,8 +328,11 @@ function PantallaTaller({ cliente, usuarioId, vistas }: { cliente: SupabaseClien
                 ))}
               </div>
             )}
-            {porUrgencia(visibles).map((t) => {
-              const abre = manual[t.trabajo_id] ?? (estado.trabajos.length === 1 || sinAplicar(t, anotaciones).rechazadas > 0)
+            {([['En el taller', visibles.filter((t) => !deCamino(t))], ['Falta darles entrada en el taller', visibles.filter(deCamino)]] as const).map(([titulo, lista], _i, todas) => lista.length > 0 && (
+              <Fragment key={titulo}>
+              {todas.every(([, l]) => l.length > 0) && <h2 className="taller-apartado">{titulo} <span className="suave">({lista.length})</span></h2>}
+              {porUrgencia([...lista]).map((t) => {
+              const abre = manual[t.trabajo_id] ?? (!!solo || estado.trabajos.length === 1 || sinAplicar(t, anotaciones).rechazadas > 0)
               const tipo = t.tipo ? nombreTipo(t.tipo) : ''
               return (
                 <TrabajoPlegable key={t.trabajo_id} t={t} abre={abre} alAlternar={() => setManual((m) => ({ ...m, [t.trabajo_id]: !abre }))}
@@ -336,7 +345,9 @@ function PantallaTaller({ cliente, usuarioId, vistas }: { cliente: SupabaseClien
                     return <>{marca(t.trabajo_id)}{sa.pendientes + sa.rechazadas > 0
                       ? <Insignia tono="aviso">{sa.rechazadas > 0 ? 'Hay una anotación sin aplicar' : sa.pendientes === 1 ? '1 anotación sin enviar' : `${sa.pendientes} anotaciones sin enviar`}</Insignia> : null}</> })()} />
               )
-            })}
+              })}
+              </Fragment>
+            ))}
           </>
         )
       })()}
@@ -365,7 +376,7 @@ function TrabajoPlegable({ t, abre, alAlternar, clase, cabecera, linea, lateral,
         </div>
         {lateral}
       </div>
-      <ResumenYBotones t={t} extra={extra} movil={clase.includes('movil')} />
+      <ResumenYBotones cliente={cliente} t={t} extra={extra} movil={clase.includes('movil')} />
       {clase.includes('movil') && seCierraEnMovil(t.tipo) && (
         <p className="pequeno"><EnlaceTerminar usuarioId={usuarioId} trabajo={{ id: t.trabajo_id, tipo: t.tipo, cliente: t.cliente, centro: t.centro, plan_id: t.plan_id }} /></p>
       )}
@@ -383,7 +394,8 @@ function TrabajoPlegable({ t, abre, alAlternar, clase, cabecera, linea, lateral,
 
 /** Resumen del trabajo (por terminar / terminados / avisos) y sus botones (identificar, recibir, entregar): igual en
  *  PC y en el móvil. `extra`: avisos de la cola, solo en PC (donde el detalle puede estar plegado). */
-function ResumenYBotones({ t, extra = null, movil = false }: { t: TrabajoTaller; extra?: ReactNode; movil?: boolean }) {
+function ResumenYBotones({ cliente, t, extra = null, movil = false }: { cliente: SupabaseClient; t: TrabajoTaller; extra?: ReactNode; movil?: boolean }) {
+  const porEntrar = t.filas.filter((f) => f.situacion === 'RECOGIDO').reduce((n, f) => n + f.cantidad, 0)
   return (
     <>
     <p className="resumen-taller">
@@ -401,15 +413,12 @@ function ResumenYBotones({ t, extra = null, movil = false }: { t: TrabajoTaller;
         entrega, con su entrega parcial por casillas y su cola; aquí no se anota nada. */}
     {(t.terminados > 0 || t.filas.some((f) => f.situacion === 'RECOGIDO') || t.filas.some((f) => f.equipo_id == null)) && (
       <div className="botones">
+        {/* 30/12: lo pendiente, destacado. Los recogidos entran todos de una pulsación (antes, enlace a la pantalla del trabajo, #238). */}
+        {porEntrar > 0 && <DarEntradaRecogidos cliente={cliente} trabajoId={t.trabajo_id} unidades={porEntrar} clase="boton-pendiente" />}
         {/* #248: con equipos sin identificar, identificarlos en la pantalla del trabajo (misma lógica, sin duplicar). */}
         {t.filas.some((f) => f.equipo_id == null) && (
           <Link className="boton secundario" to={`/trabajos/${t.trabajo_id}/recogida`}
                 aria-label={`Identificar equipos trabajo ${t.trabajo_id}`}>Identificar equipos</Link>
-        )}
-        {/* #238: recogidos que ya han llegado, sin esperar al cierre de la salida: se anota en la pantalla del trabajo. */}
-        {t.filas.some((f) => f.situacion === 'RECOGIDO') && (
-          <Link className="boton secundario" to={`/trabajos/${t.trabajo_id}/recogida`}
-                aria-label={`Dar entrada en el taller trabajo ${t.trabajo_id}`}>Dar entrada en el taller…</Link>
         )}
         {t.terminados > 0 && (
           // Móvil (regla 11.7): mientras queden equipos por terminar, lo destacado es «Terminado» en cada equipo; «Entregar»
@@ -565,7 +574,7 @@ function FilaTallerItem({ cliente, fila: f, trabajo: t, usuarioId, enCurso, rech
             {modo === null && (
               <div className="botones">
                 {botonDiagnostico}
-                {porHacer && <button className={esDia && conDiagnostico ? 'secundario' : 'boton-grande'} disabled={ocupado} onClick={() => (esBloque ? setModo('terminar') : terminar())}>Terminado</button>}
+                {porHacer && <button className={(esDia && conDiagnostico) || f.situacion === 'RECOGIDO' ? 'secundario' : 'boton-grande'} disabled={ocupado} onClick={() => (esBloque ? setModo('terminar') : terminar())}>Terminado</button>}
                 {porHacer && f.situacion !== 'PARCIAL' && <button className="secundario" disabled={ocupado} onClick={() => setModo('parcial')}>Dejar pendiente</button>}
                 {f.situacion === 'TERMINADO' && f.actualizado_por === usuarioId &&
                   <button className="secundario" disabled={ocupado} onClick={() => setModo('rectificar')}>Rectificar</button>}

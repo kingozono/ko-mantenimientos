@@ -5,7 +5,7 @@
 // Encargo 2, 2.4: la tarjeta se encabeza con el trabajo (T-xxxxx · Tipo) y el plan va debajo («Sin plan de mantenimiento» si
 // no lo tiene); con `darEntrada`, cada tarjeta de «Recogido, de camino» da entrada en el taller sin salir de la pantalla,
 // con la misma operación que ya existe (`trabajo_recibir`, por la cola).
-import { useEffect, useId, useState, type ReactNode } from 'react'
+import { useEffect, useState, type ReactNode } from 'react'
 import { Link } from 'react-router-dom'
 import type { SupabaseClient } from '@supabase/supabase-js'
 import { Insignia } from '../componentes/ui/Piezas'
@@ -13,7 +13,7 @@ import { hoyEnEspana } from '../lib/fechas'
 import { nombreTipo, useCatalogoTipos } from '../lib/tiposTrabajo'
 import { codigoTrabajo } from '../lib/trabajoCodigo'
 import { useCola } from '../lib/cola/ProveedorCola'
-import { ORIGENES_ENTRADA_LECTURA, admiteRecepcionAmpliada, type OrigenEntradaLeido } from '../lib/recogida'
+import { admiteRecepcionAmpliada } from '../lib/recogida'
 import { cuandoRelativo, diaCorto, diaValido, leerFechasTablero, type FechasTablero, type TrabajoTablero } from '../lib/fechasTrabajo'
 import { terminadoEnTaller, type FilaEquipo } from '../lib/paneles'
 import { TEXTO_SIN_PLAN, compararPlan } from '../lib/vencimientos'
@@ -125,15 +125,11 @@ function Fechas({ t, fechas, hoy, veTodo }: { t: Tarjeta; fechas: FechasTablero 
  * del trabajo (`trabajo_recibir`, #238), por la cola: una anotación por cada fila del trabajo que sigue de camino, entera.
  * Las filas se leen en el momento de confirmar (la tarjeta suma equipos y bloques); si la lectura falla, se dice.
  * Si la base aún no admite la recepción ampliada, se lleva a la pantalla del trabajo, que conserva el paso anterior.
- * Procedencias: las de la recepción más «Lo trae el técnico» (TECNICO, migración 20261215180000, aplicada desde el 15/12),
- * con el mismo texto que el historial «Recibidos». fn_trabajo_recibir no pide qué técnico: queda como autor de la anotación.
+ * 30/12 (administración): no se pregunta cómo han llegado. Constan recogidos por el técnico: los trae él (origen TECNICO).
  */
 function DarEntrada({ cliente, t, ampliada }: { cliente: SupabaseClient; t: Tarjeta; ampliada: boolean | null }) {
   const { anotar, anotaciones } = useCola()
-  const id = useId()
   const [abierto, setAbierto] = useState(false)
-  const [origen, setOrigen] = useState<OrigenEntradaLeido | ''>('')
-  const [notas, setNotas] = useState('')
   const [ocupado, setOcupado] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const nombre = codigoTrabajo(t.trabajo_id)
@@ -146,9 +142,7 @@ function DarEntrada({ cliente, t, ampliada }: { cliente: SupabaseClient; t: Tarj
     return <Link className="boton secundario" to={`/trabajos/${t.trabajo_id}/recogida`} aria-label={`Dar entrada en el taller ${nombre}`}>Dar entrada en el taller…</Link>
   }
   if (pendiente) return <p className="pequeno" role="status">Entrada en el taller anotada: se envía sola en cuanto haya conexión.</p>
-  const falta = !origen ? 'Elige cómo ha llegado.' : origen === 'OTRO' && !notas.trim() ? 'Con «Otro» hay que escribir una nota.' : null
   const confirmar = async () => {
-    if (falta || !origen) return
     setOcupado(true); setError(null)
     try {
       const r = await cliente.from('trabajo_equipos').select('id, equipo_id, cantidad, situacion')
@@ -161,7 +155,7 @@ function DarEntrada({ cliente, t, ampliada }: { cliente: SupabaseClient; t: Tarj
         .filter((f) => vistos.some((v) => (v.equipo_id != null ? v.equipo_id === f.equipo_id : v.fila_id === f.id)))
       if (!filas.length) throw new Error('Los equipos de esta tarjeta ya no están de camino. Pulsa «Actualizar».')
       for (const f of filas) {
-        await anotar('trabajo_recibir', { trabajo_id: t.trabajo_id, trabajo_equipo_id: f.id, cantidad: null, origen_entrada: origen, notas: notas.trim() || null },
+        await anotar('trabajo_recibir', { trabajo_id: t.trabajo_id, trabajo_equipo_id: f.id, cantidad: null, origen_entrada: 'TECNICO', notas: null },
           `Recibido en taller · ${f.equipo_id != null ? 'equipo' : `${f.cantidad} sin identificar`} · ${nombre}`)
       }
       setAbierto(false)
@@ -174,23 +168,13 @@ function DarEntrada({ cliente, t, ampliada }: { cliente: SupabaseClient; t: Tarj
         <button type="button" className="secundario" onClick={() => setAbierto(true)} aria-label={`Dar entrada en el taller ${nombre}`}>Dar entrada en el taller</button>
       ) : (
         <form className="form-recibir" aria-label={`Dar entrada en el taller ${nombre}`} onSubmit={(e) => { e.preventDefault(); void confirmar() }}>
-          <fieldset className="campo">
-            <legend>¿Cómo ha llegado?</legend>
-            {ORIGENES_ENTRADA_LECTURA.map((o) => (
-              <label key={o.valor}><input type="radio" name={id} checked={origen === o.valor} onChange={() => setOrigen(o.valor)} /> {o.texto}</label>
-            ))}
-          </fieldset>
-          <label className="campo">Notas{origen === 'OTRO' ? ' (obligatorias)' : ' (opcional)'}
-            <input value={notas} onChange={(e) => setNotas(e.target.value)} />
-          </label>
           <div className="pequeno">
             <p>{t.equipos === 1 ? 'Entra este equipo:' : `Entran estos ${t.equipos} equipos:`}</p>
             <ul className="dar-entrada-lista">{(t.equiposTarjeta ?? []).map((e, i) => <li key={i}>{e.nombre}</li>)}</ul>
             <p className="suave">Solo los de esta tarjeta; si has filtrado, los demás del trabajo no se tocan.</p>
           </div>
-          {origen && falta && <p className="suave pequeno" role="status">{falta}</p>}
           <div className="botones">
-            <button type="submit" disabled={ocupado || !!falta}>Confirmar la entrada</button>
+            <button type="submit" disabled={ocupado}>Confirmar la entrada</button>
             <button type="button" className="secundario" disabled={ocupado} onClick={() => setAbierto(false)}>Cancelar</button>
           </div>
         </form>

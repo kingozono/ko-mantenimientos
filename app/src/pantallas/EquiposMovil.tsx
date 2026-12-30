@@ -22,11 +22,12 @@ import { leerMarcasBaja, leerMotivosBaja, type MotivoBaja } from '../lib/bajaEqu
 import { esErrorDeRed } from '../lib/cerrarTipoNuevo'
 import { leerEquipos, textoDonde, type FilaEquipo, type Situacion } from '../lib/paneles'
 import {
-  accionEquipo, agruparPorModelo, agruparPorTrabajo, cabeceraGrupo, cifraDe, contarCifras, filtrarMovil, type Cifra, type GrupoTrabajo,
+  accionesGrupo, agruparPorModelo, enCifra, agruparPorTrabajo, cabeceraGrupo, cifraDe, contarCifras, filtrarMovil, type Cifra, type GrupoTrabajo,
 } from '../lib/equiposMovil'
 import { fechaCorta, leerResumenPlan, textoPeriodicidad, textoVencimiento, type ResumenPlan } from '../lib/resumenPlanMovil'
 import { enlaceTelefono } from '../lib/ruta'
 import { codigoTrabajo } from '../lib/trabajoCodigo'
+import { DarEntradaRecogidos } from '../componentes/DarEntradaRecogidos'
 
 const MAX = 300
 const TONO: Record<Situacion, TonoMovil> = {
@@ -200,14 +201,14 @@ export function EquiposMovil({ cliente, perfil }: { cliente: SupabaseClient; per
             {titulo}
           </TituloSeccionMovil>
           <p className="mv-leyenda" aria-live="polite">
-            {unidades(visibles)} · {grupos.length === 1 ? '1 trabajo' : `${grupos.length} trabajos`} · agrupados por trabajo
+            {unidades(!texto && cifra ? visibles.filter((f) => enCifra(f, cifra)) : visibles)} · {grupos.length === 1 ? '1 trabajo' : `${grupos.length} trabajos`} · agrupados por trabajo
             {visibles.length > MAX ? ` (se muestran ${MAX}: afina la búsqueda)` : ''}
           </p>
           {grupos.length === 0 ? (
             <TarjetaMovil><p className="mv-vacio">{filas.length === 0 ? 'No hay equipos que puedas ver.'
               : texto ? 'Ningún equipo coincide con la búsqueda.' : cifra ? 'No hay equipos en esta cifra.' : 'No tienes equipos pendientes. Busca para ver el historial.'}</p></TarjetaMovil>
           ) : grupos.map((g) => (
-            <GrupoEquiposMovil key={g.clave} g={g} cliente={cliente} cifra={texto ? null : cifra} textoBaja={textoBaja} />
+            <GrupoEquiposMovil key={g.clave} g={g} todas={filas} cliente={cliente} cifra={texto ? null : cifra} textoBaja={textoBaja} />
           ))}
           <p className="mv-pie"><Link to="/equipos?vista=tablero">Ver como tablero</Link></p>
         </>
@@ -219,13 +220,17 @@ export function EquiposMovil({ cliente, perfil }: { cliente: SupabaseClient; per
 const unidades = (fs: FilaEquipo[]) => { const n = fs.reduce((s, f) => s + f.cantidad, 0); return n === 1 ? '1 equipo' : `${n} equipos` }
 
 /** Un grupo (un trabajo): centro en negrita, cliente debajo, plan a la izquierda y «N equipos» a la derecha; dentro, por modelo. */
-function GrupoEquiposMovil({ g, cliente, cifra, textoBaja }: {
-  g: GrupoTrabajo; cliente: SupabaseClient; cifra: Cifra | null; textoBaja: (id: number | null) => string | null
+function GrupoEquiposMovil({ g, todas, cliente, cifra, textoBaja }: {
+  g: GrupoTrabajo; todas: FilaEquipo[]; cliente: SupabaseClient; cifra: Cifra | null; textoBaja: (id: number | null) => string | null
 }) {
   const cab = cabeceraGrupo(g)
   const [abierto, setAbierto] = useState<string | null>(null)
   const modelos = useMemo(() => agruparPorModelo(g.filas), [g.filas])
   const sinPlan = g.trabajoId != null && g.planes.length === 0
+  const deCifra = cifra ? g.filas.filter((f) => enCifra(f, cifra)).reduce((n, f) => n + f.cantidad, 0) : g.unidades
+  const { acciones } = accionesGrupo(g.filas, cifra)
+  // «Dar entrada» es de todo el trabajo: también al buscar un solo equipo, el botón dice cuántos van a entrar.
+  const { porEntrar } = accionesGrupo(g.trabajoId == null ? [] : todas.filter((f) => f.trabajo_id === g.trabajoId), null)
   const idBase = `mv-plan-${g.clave.replace(/[^\w-]/g, '_')}`
   return (
     <TarjetaMovil className="mv-grupo" etiqueta={g.trabajo ? `${g.titulo} · ${g.trabajo}` : g.titulo}>
@@ -243,7 +248,7 @@ function GrupoEquiposMovil({ g, cliente, cifra, textoBaja }: {
             )) : sinPlan ? <span className="mv-sin-plan">{g.plan}</span>
               : g.trabajoId == null && <span className="mv-grupo-nota">{g.filas[0].trabajo_visible ? 'Sin trabajo abierto' : 'Trabajo no visible para tu perfil'}</span>}
           </div>
-          <span className="mv-grupo-unidades">{g.unidades === 1 ? '1 equipo' : `${g.unidades} equipos`}</span>
+          <span className="mv-grupo-unidades">{deCifra < g.unidades ? `${deCifra} de ${g.unidades} equipos` : g.unidades === 1 ? '1 equipo' : `${g.unidades} equipos`}</span>
         </div>
         {abierto && <ResumenPlanMovil key={abierto} id={`${idBase}-${abierto}`} cliente={cliente} planId={abierto} />}
       </header>
@@ -252,14 +257,20 @@ function GrupoEquiposMovil({ g, cliente, cifra, textoBaja }: {
           <h3 className="mv-modelo-titulo">{m.modelo ?? 'Sin modelo indicado'}{m.unidades > 1 && <span className="mv-modelo-uds"> · {m.unidades} uds.</span>}</h3>
           <ul className="mv-equipos-lista">
             {m.identificados.map((f) => (
-              <FilaEquipoMovil key={`e${f.equipo_id}:${f.trabajo_id ?? ''}`} f={f} cifra={cifra} baja={textoBaja(f.equipo_id)} centro={g.centros.length > 1 ? f.centro : null} />
+              <FilaEquipoMovil key={`e${f.equipo_id}:${f.trabajo_id ?? ''}`} f={f} baja={textoBaja(f.equipo_id)} centro={g.centros.length > 1 ? f.centro : null} />
             ))}
             {m.sinIdentificar.map((f) => (
-              <FilaEquipoMovil key={`f${f.fila_id}`} f={f} cifra={cifra} baja={null} centro={g.centros.length > 1 ? f.centro : null} />
+              <FilaEquipoMovil key={`f${f.fila_id}`} f={f} baja={null} centro={g.centros.length > 1 ? f.centro : null} />
             ))}
           </ul>
         </div>
       ))}
+      {(porEntrar > 0 || acciones.length > 0) && (
+        <div className="mv-grupo-acciones">
+          {porEntrar > 0 && g.trabajoId != null && <DarEntradaRecogidos cliente={cliente} trabajoId={g.trabajoId} unidades={porEntrar} clase="mv-boton" />}
+          {acciones.map((a, i) => <Link key={a.texto} className={`mv-boton${porEntrar > 0 || i > 0 ? ' secundario' : ''}`} to={a.a}>{a.texto}</Link>)}
+        </div>
+      )}
     </TarjetaMovil>
   )
 }
@@ -306,8 +317,7 @@ function ResumenPlanMovil({ id, cliente, planId }: { id: string; cliente: Supaba
 }
 
 /** Una fila por equipo: nº de serie (enlace a la ficha) a la izquierda y dónde está a la derecha, en la misma línea. */
-function FilaEquipoMovil({ f, cifra, baja, centro }: { f: FilaEquipo; cifra: Cifra | null; baja: string | null; centro: string | null }) {
-  const accion = accionEquipo(f, cifra)
+function FilaEquipoMovil({ f, baja, centro }: { f: FilaEquipo; baja: string | null; centro: string | null }) {
   const identificado = f.equipo_id != null
   const serie = f.numero_serie ? `Nº ${f.numero_serie}` : 'Sin número de serie'
   return (
@@ -322,7 +332,6 @@ function FilaEquipoMovil({ f, cifra, baja, centro }: { f: FilaEquipo; cifra: Cif
         </span>
       </div>
       {centro && <small className="mv-equipo-centro">{centro}</small>}
-      {accion && <Link className="mv-boton mv-boton-fila" to={accion.a}>{accion.texto}</Link>}
     </li>
   )
 }

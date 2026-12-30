@@ -121,6 +121,10 @@ function comprobar<T>(r: { data: T | null; error: { message: string } | null }):
 /** Resumen de lo que hay en el trabajo, según su forma de detalle. */
 export function resumenDetalle(t: Pick<TrabajoRecogida, 'nivel_detalle' | 'alcance' | 'identificados' | 'sin_identificar'>): string {
   const n = (x: number, uno: string, varios: string) => `${x} ${x === 1 ? uno : varios}`
+  // Ya identificados todos (30/12): no se habla de lo que falta.
+  if (t.identificados > 0 && t.sin_identificar === 0) {
+    return `${n(t.identificados, 'equipo identificado', 'equipos identificados')}${(t.alcance ?? 0) > t.identificados ? ` (${t.alcance} previstos)` : ''}`
+  }
   switch (t.nivel_detalle) {
     case 'IDENTIFICADOS': return n(t.identificados, 'equipo identificado', 'equipos identificados')
     case 'CANTIDAD': return `${n(t.alcance ?? 0, 'equipo previsto', 'equipos previstos')}, ${t.sin_identificar} sin identificar`

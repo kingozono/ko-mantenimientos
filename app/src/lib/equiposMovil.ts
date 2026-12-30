@@ -66,11 +66,13 @@ export function coincideBusqueda(f: FilaEquipo, texto: string): boolean {
 
 /** Lo que se ve sin buscar ni filtrar: lo pendiente de los trabajos que ve el técnico (sin lo entregado ni lo mantenido en el
  *  centro). Buscando, todo lo que coincide (también lo entregado, lo que no tiene trabajo abierto y lo de trabajos que no ve):
- *  es el «historial» de la búsqueda. Con una cifra elegida, solo lo de esa cifra. */
+ *  es el «historial» de la búsqueda. Con una cifra elegida, los trabajos que tienen algo de esa cifra, enteros. */
 export function filtrarMovil(filas: FilaEquipo[], cifra: Cifra | null, texto: string): FilaEquipo[] {
+  const pendiente = (f: FilaEquipo) => conTrabajo(f) && f.situacion !== 'ENTREGADO' && !mantenidoEnCentro(f)
+  // 30/12 (administración): una cifra elige los trabajos, y de cada uno se ven todos sus equipos pendientes, no solo los de la cifra.
+  const deLaCifra = cifra ? new Set(filas.filter((f) => enCifra(f, cifra)).map((f) => f.trabajo_id)) : null
   const lista = texto.trim() ? filas.filter((f) => coincideBusqueda(f, texto))
-    : cifra ? filas.filter((f) => enCifra(f, cifra))
-    : filas.filter((f) => conTrabajo(f) && f.situacion !== 'ENTREGADO' && !mantenidoEnCentro(f))
+    : filas.filter((f) => pendiente(f) && (!deLaCifra || deLaCifra.has(f.trabajo_id)))
   return ordenarEquipos(lista)
 }
 
@@ -166,7 +168,7 @@ export function accionEquipo(f: FilaEquipo, cifra: Cifra | null): AccionEquipo |
   switch (f.situacion) {
     case 'RECOGIDO': return { texto: 'Dar entrada en el taller', a: `/trabajos/${t}/recogida` }
     case 'EN_TALLER':
-    case 'PARCIAL': return { texto: 'Seguir en el taller', a: '/taller' }
+    case 'PARCIAL': return { texto: 'Seguir en el taller', a: `/taller?trabajo=${t}` }
     case 'TERMINADO':
       return terminadoEnTaller(f) ? { texto: 'Preparar entrega', a: `/trabajos/${t}/entrega` }
         // Mantenido en el centro: el resultado del trabajo se registra en la entrega (como hasta ahora).
@@ -179,6 +181,20 @@ export function accionEquipo(f: FilaEquipo, cifra: Cifra | null): AccionEquipo |
       if (f.equipo_id == null) return { texto: 'Identificar', a: `/trabajos/${t}/recogida` }
       return { texto: f.donde_se_hace === 'TALLER' ? 'Recoger' : 'Abrir el trabajo', a: `/trabajos/${t}/recogida` }
   }
+}
+
+/** Lo que se puede hacer con un trabajo de la lista (30/12): cada acción una vez, no repetida en cada equipo. Primero lo que hay que hacer
+ *  antes. «Dar entrada» no va aquí: es un botón que la anota (`porEntrar`). */
+export function accionesGrupo(filas: FilaEquipo[], cifra: Cifra | null): { porEntrar: number; acciones: AccionEquipo[] } {
+  const acciones = new Map<string, AccionEquipo>()
+  const recogidos = filas.filter((f) => conTrabajo(f) && f.situacion === 'RECOGIDO')
+  for (const f of filas) {
+    const a = accionEquipo(f, cifra)
+    if (a && a.texto !== 'Dar entrada en el taller') acciones.set(a.texto, a)
+  }
+  const orden = ['Preparar entrega', 'Seguir en el taller']
+  const puesto = (a: AccionEquipo) => { const i = orden.indexOf(a.texto); return i < 0 ? orden.length : i }
+  return { porEntrar: recogidos.reduce((n, f) => n + f.cantidad, 0), acciones: [...acciones.values()].sort((a, b) => puesto(a) - puesto(b)) }
 }
 
 /** Valor de la cifra en la dirección (?cifra=…); cualquier otra cosa, ninguna. */

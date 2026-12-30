@@ -1,5 +1,5 @@
 // Móvil V1.2 · 1C · Equipos del técnico en el móvil. Datos ficticios 9001 (pruebas/panelesFicticios). [C-MÓVIL]
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import { cleanup, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { MemoryRouter } from 'react-router-dom'
@@ -82,15 +82,59 @@ describe('Equipos móvil · reglas (sin base de datos)', () => {
   it('una sola acción por equipo, a la pantalla que ya existe', () => {
     const de = (id: number) => filas().find((f) => f.equipo_id === id)!
     expect(accionEquipo(de(903), null)).toEqual({ texto: 'Dar entrada en el taller', a: '/trabajos/82/recogida' })
-    expect(accionEquipo(de(901), null)).toEqual({ texto: 'Seguir en el taller', a: '/taller' })
+    expect(accionEquipo(de(901), null)).toEqual({ texto: 'Seguir en el taller', a: '/taller?trabajo=81' })
     expect(accionEquipo(de(902), null)).toEqual({ texto: 'Preparar entrega', a: '/trabajos/81/entrega' })
     expect(accionEquipo(de(905), null)).toBeNull()                         // trabajo no visible: nada que hacer
     expect(accionEquipo(de(906), null)).toBeNull()                         // sin trabajo
     const bloque = filas().find((f) => f.fila_id === 77)!
     expect(accionEquipo(bloque, 'sin_identificar')).toEqual({ texto: 'Identificar', a: '/trabajos/81/recogida' })
-    expect(accionEquipo(bloque, null)).toEqual({ texto: 'Seguir en el taller', a: '/taller' })
+    expect(accionEquipo(bloque, null)).toEqual({ texto: 'Seguir en el taller', a: '/taller?trabajo=81' })
     const enCentro = { ...de(906), trabajo_id: 83, trabajo_tipo: 'MANTENIMIENTO', donde_se_hace: 'CENTRO' as const }
     expect(accionEquipo(enCentro, null)).toEqual({ texto: 'Mantenimiento en el centro', a: '/trabajos/83/centro' })
+  })
+})
+
+describe('Equipos móvil · dar entrada y lista completa (30/12/2026)', () => {
+  const cinco = () => {
+    const t = tablasPaneles() as unknown as Record<string, Record<string, unknown>[]>
+    const f903 = t.v_equipos_situacion.find((f) => f.equipo_id === 903)!
+    t.v_equipos_situacion.push({ ...f903, equipo_id: 913, numero_serie: 'FIC-913' }, { ...f903, equipo_id: 914, numero_serie: 'FIC-914', situacion: 'EN_TALLER' })
+    t.trabajo_equipos = [903, 913].map((e, i) => ({ id: 500 + i, trabajo_id: 82, equipo_id: e, cantidad: 1, situacion: 'RECOGIDO', anulado: false }))
+    return t
+  }
+
+  it('con una cifra se ve el trabajo entero: «2 de 3 equipos»', async () => {
+    montar('/equipos', cinco())
+    await screen.findByText('Nº FIC-903')
+    await userEvent.click(cifra(/Por recibir/))
+    for (const n of ['903', '913', '914']) expect(screen.getByText(`Nº FIC-${n}`)).toBeInTheDocument()
+    expect(screen.getByText('2 de 3 equipos')).toBeInTheDocument()
+    expect(screen.queryByText('Nº FIC-901')).toBeNull()
+  })
+
+  it('una pulsación da entrada a todos los recogidos del trabajo, sin preguntar quién los trae', async () => {
+    const f = clienteFalso({ sesionInicial: true, tablas: cinco(), perfil: { nombre: 'Técnico ficticio', rol: 'tecnico', activo: true } })
+    const almacen = new AlmacenMemoria()
+    const anotadas = vi.spyOn(almacen, 'guardar')
+    // Buscando uno solo, el botón sigue diciendo cuántos entran.
+    render(<MemoryRouter initialEntries={['/equipos?buscar=FIC-903']}><App config={configOk} cliente={f.cliente} almacen={almacen} /></MemoryRouter>)
+    const boton = await screen.findByRole('button', { name: 'Dar entrada en el taller trabajo 82' })
+    expect(boton).toHaveTextContent('Dar entrada en el taller a los 2')
+    expect(screen.getByRole('link', { name: 'Solo han llegado algunos trabajo 82' })).toHaveAttribute('href', '/trabajos/82/recogida')
+    await userEvent.click(boton)
+    await waitFor(() => {
+      const args = anotadas.mock.calls.map(([a]) => a).filter((a) => a.operacion === 'trabajo_recibir')
+      expect([...new Set(args.map((a) => a.args.trabajo_equipo_id))].sort()).toEqual([500, 501])
+      expect(args.every((a) => a.args.origen_entrada === 'TECNICO')).toBe(true)
+    })
+  })
+
+  it('si ahora hay más recogidos de los que decía el botón, no entra nada y se avisa', async () => {
+    const t = cinco()
+    t.trabajo_equipos.push({ id: 502, trabajo_id: 82, equipo_id: 915, cantidad: 1, situacion: 'RECOGIDO', anulado: false })
+    montar('/equipos', t)
+    await userEvent.click(await screen.findByRole('button', { name: 'Dar entrada en el taller trabajo 82' }))
+    expect(await screen.findByText(/Ahora constan 3 recogidos, no 2/)).toBeInTheDocument()
   })
 })
 
@@ -246,9 +290,10 @@ describe('Equipos móvil · centro primero, por modelo y resumen del plan', () =
       expect(linea.children[1].querySelector('.mv-pildora')).not.toBeNull()
     }
     expect(within(filasA[0]).getByRole('link', { name: /Ver ficha de Generador ficticio A nº FIC-901/ })).toHaveAttribute('href', '/equipos/901')
-    // La acción va debajo, fuera de la línea de serie y píldora.
-    const accion = within(filasA[0]).getByRole('link', { name: 'Seguir en el taller' })
-    expect(accion.closest('.mv-equipo-linea')).toBeNull()
+    // 30/12: las acciones son del trabajo, una vez cada una al final de la tarjeta; la primera, destacada.
+    expect(within(filasA[0]).queryByRole('link', { name: 'Seguir en el taller' })).toBeNull()
+    expect(within(t81).getByRole('link', { name: 'Preparar entrega' })).not.toHaveClass('secundario')
+    expect(within(t81).getByRole('link', { name: 'Seguir en el taller' })).toHaveClass('secundario')
     expect(container).not.toHaveTextContent(/null|undefined|NaN/)
   })
 

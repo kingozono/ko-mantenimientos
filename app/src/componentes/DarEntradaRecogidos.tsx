@@ -24,7 +24,7 @@ export function DarEntradaRecogidos({ cliente, trabajoId, unidades, clase = 'bot
       const r = await cliente.from('trabajo_equipos').select('id, equipo_id, cantidad').eq('trabajo_id', trabajoId).eq('situacion', 'RECOGIDO').eq('anulado', false).order('id')
       if (r.error) throw new Error(`No se han podido leer los equipos del trabajo: ${r.error.message}`)
       const filas = ((r.data ?? []) as FilaEntrada[]).filter((f) => !enCurso.some((a) => Number(a.args.trabajo_equipo_id) === Number(f.id)))
-      if (filas.length === 0) throw new Error('Ya no hay equipos por entrar. Pulsa «Actualizar».')
+      if (filas.length === 0) throw new Error(enConflicto ? 'Solo queda el equipo que está en conflicto: lo revisa administración.' : 'Ya no hay equipos por entrar. Pulsa «Actualizar».')
       // Nunca entra más de lo que decía el botón (p. ej. otro equipo recogido hace un momento).
       const ahora = filas.reduce((n, f) => n + f.cantidad, 0)
       if (ahora > unidades) throw new Error(`Ahora constan ${ahora} recogidos, no ${unidades}. Pulsa «Actualizar» y vuelve a darles entrada.`)
@@ -34,12 +34,16 @@ export function DarEntradaRecogidos({ cliente, trabajoId, unidades, clase = 'bot
       }
     } catch (e) { setError((e as Error).message) } finally { setOcupado(false) }
   }
-  if (enCurso.length > 0 && !ocupado) return <p className="pequeno" role="status">Entrada en el taller anotada: se envía sola en cuanto haya conexión.</p>
+  // Por enviar: se espera. En conflicto (lo revisa administración) solo se aparta ese equipo: los demás pueden entrar.
+  const porEnviar = suyas.some((a) => a.estado === 'PENDIENTE')
+  const enConflicto = suyas.some((a) => a.estado === 'CONFLICTO')
+  if (porEnviar && !ocupado) return <p className="pequeno" role="status">Entrada en el taller anotada: se envía sola en cuanto haya conexión.</p>
   return (
     <>
       <button type="button" className={clase} disabled={ocupado} onClick={() => void dar()} aria-label={`Dar entrada en el taller trabajo ${trabajoId}`}>
         {ocupado ? 'Anotando…' : unidades === 1 ? 'Dar entrada en el taller' : `Dar entrada en el taller a los ${unidades}`}</button>
-      {unidades > 1 && <Link className="entrada-parcial" to={`/trabajos/${trabajoId}/recogida`} aria-label={`Solo han llegado algunos trabajo ${trabajoId}`}>Solo han llegado algunos</Link>}
+      {(unidades > 1 || enConflicto) && <Link className="entrada-parcial" to={`/trabajos/${trabajoId}/recogida`} aria-label={`Solo han llegado algunos trabajo ${trabajoId}`}>Solo han llegado algunos</Link>}
+      {enConflicto && <p className="pequeno" role="status">Hay una entrada en conflicto: la revisa administración. Los demás equipos sí pueden entrar.</p>}
       {!error && !ocupado && suyas.some((a) => a.estado === 'RECHAZADA') && <p className="error pequeno" role="alert">La última entrada no se aceptó. Vuelve a pulsar; si se repite, míralo en «No aplicadas».</p>}
       {error && <p className="error pequeno" role="alert">{error}</p>}
     </>

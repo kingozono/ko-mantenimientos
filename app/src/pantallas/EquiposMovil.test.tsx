@@ -129,6 +129,27 @@ describe('Equipos móvil · dar entrada y lista completa (30/12/2026)', () => {
     })
   })
 
+  it('una entrada en conflicto no bloquea la de los demás equipos del trabajo', async () => {
+    const f = clienteFalso({ sesionInicial: true, tablas: cinco(), perfil: { nombre: 'Técnico ficticio', rol: 'tecnico', activo: true } })
+    const almacen = new AlmacenMemoria()
+    const guardar = vi.spyOn(almacen, 'guardar')
+    render(<MemoryRouter initialEntries={['/equipos']}><App config={configOk} cliente={f.cliente} almacen={almacen} /></MemoryRouter>)
+    await userEvent.click(await screen.findByRole('button', { name: 'Dar entrada en el taller trabajo 82' }))
+    await waitFor(() => expect(guardar.mock.calls.some(([a]) => a.args.trabajo_equipo_id === 501)).toBe(true))
+    const una = guardar.mock.calls.map(([a]) => a).find((a) => a.args.trabajo_equipo_id === 500)!
+    cleanup()
+    const otro = new AlmacenMemoria()
+    await otro.guardar({ ...una, estado: 'CONFLICTO' })
+    const guardar2 = vi.spyOn(otro, 'guardar')
+    const g = clienteFalso({ sesionInicial: true, tablas: cinco(), perfil: { nombre: 'Técnico ficticio', rol: 'tecnico', activo: true } })
+    render(<MemoryRouter initialEntries={['/equipos']}><App config={configOk} cliente={g.cliente} almacen={otro} /></MemoryRouter>)
+    expect(await screen.findByText(/Hay una entrada en conflicto/)).toBeInTheDocument()
+    expect(screen.getByRole('link', { name: 'Solo han llegado algunos trabajo 82' })).toBeInTheDocument()
+    await userEvent.click(screen.getByRole('button', { name: 'Dar entrada en el taller trabajo 82' }))
+    await waitFor(() => expect(guardar2.mock.calls.map(([a]) => a.args.trabajo_equipo_id)).toContain(501))
+    expect(guardar2.mock.calls.map(([a]) => a.args.trabajo_equipo_id)).not.toContain(500)
+  })
+
   it('si ahora hay más recogidos de los que decía el botón, no entra nada y se avisa', async () => {
     const t = cinco()
     t.trabajo_equipos.push({ id: 502, trabajo_id: 82, equipo_id: 915, cantidad: 1, situacion: 'RECOGIDO', anulado: false })

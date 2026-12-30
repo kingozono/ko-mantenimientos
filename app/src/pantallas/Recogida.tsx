@@ -664,7 +664,9 @@ function RecibirEnTaller({ nombre, bloque, recogido, desactivado, alRecibir }: {
 }) {
   const [abierto, setAbierto] = useState(false)
   const id = useId()
-  const [origen, setOrigen] = useState<OrigenEntradaLeido | ''>(recogido ? 'TECNICO' : '')
+  const [elegido, setOrigen] = useState<OrigenEntradaLeido | ''>('')
+  // Se deduce en cada pintado: el bloque puede pasar a «recogido» con esta misma fila en pantalla.
+  const origen: OrigenEntradaLeido | '' = recogido ? 'TECNICO' : elegido
   const [cantidad, setCantidad] = useState(bloque != null ? String(bloque) : '')
   const [notas, setNotas] = useState('')
   const n = bloque != null ? Number(cantidad) : null

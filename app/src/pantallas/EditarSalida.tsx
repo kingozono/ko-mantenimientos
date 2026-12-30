@@ -8,7 +8,7 @@ import { esOficina, haceDeTecnico, useSesion } from '../lib/sesion'
 import { leerPredeterminado } from '../lib/tecnicos'
 import type { SupabaseClient } from '@supabase/supabase-js'
 import {
-  accionPropuesta, cargarSalida, hoyEnEspana, cargarTecnicos, cerrarSalida, confirmarSalida, guardarSalida, leerTecnicosDeParadas, avisosTecnicoParada, type TecnicosDeParadas, leerParadasSinRegistrar, mover, moverA, tecnicoPorDefecto, motivoTecnicoPorDefecto, ultimoTecnico,
+  accionPropuesta, cargarSalida, hoyEnEspana, cargarTecnicos, cerrarSalida, confirmarSalida, guardarSalida, leerTecnicosDeParadas, avisosTecnicoParada, type TecnicosDeParadas, leerParadasSinRegistrar, paradasConRecogidos, mover, moverA, tecnicoPorDefecto, motivoTecnicoPorDefecto, ultimoTecnico,
   type Accion, type ParadaEdicion, type SalidaEdicion, type Tecnico,
 } from '../lib/salidas'
 import { cargarVencimientos, filtrar, ordenar, SIN_FILTROS, zonaNivel2, type Fila } from '../lib/vencimientos'
@@ -111,7 +111,7 @@ export function EditarSalida({ cliente }: { cliente: SupabaseClient }) {
   const [error, setError] = useState<string | null>(null)
   const [aviso, setAviso] = useState<string | null>(null)
   // #279: antes de terminar la salida, si quedan recogidas o entregas sin registrar, se pide confirmación.
-  const [porConfirmar, setPorConfirmar] = useState<{ pendientes: ParadaEdicion[] | null } | null>(null)
+  const [porConfirmar, setPorConfirmar] = useState<{ pendientes: ParadaEdicion[] | null; aMedias: Set<number> | null } | null>(null)
   const [ocupado, setOcupado] = useState(false)
   const [cambios, setCambios] = useState(false)
   // «Añadir» consulta el plan para proponer la acción: mientras haya alguna consulta en curso no se
@@ -396,27 +396,39 @@ export function EditarSalida({ cliente }: { cliente: SupabaseClient }) {
     }
   }
 
+  /** Lo que queda sin registrar y, de eso, las recogidas a medias. */
+  async function mirarPendientes(paradas: ParadaEdicion[]) {
+    const pendientes = await leerParadasSinRegistrar(cliente, paradas).catch(() => null)
+    const aMedias = pendientes?.length ? await paradasConRecogidos(cliente, pendientes).catch(() => null) : new Set<number>()
+    return { pendientes, aMedias }
+  }
+
   async function pedirCierre() {
     if (salida!.id === null || cambios) return
     setOcupado(true)
     setError(null)
-    const pendientes = await leerParadasSinRegistrar(cliente, salida!.paradas).catch(() => null)
+    const { pendientes, aMedias } = await mirarPendientes(salida!.paradas)
     setOcupado(false)
     if (pendientes !== null && pendientes.length === 0 && salida!.fecha <= hoyEnEspana()) return cerrar()
-    setPorConfirmar({ pendientes })
+    setPorConfirmar({ pendientes, aMedias })
   }
 
   /** Posponer una visita desde el fin de salida (30/12): la misma operación que en la ruta; después se vuelve a mirar qué queda. */
   async function posponerEnCierre(p: ParadaEdicion, motivo: MotivoAplazamiento, notas: string) {
     setOcupado(true); setError(null)
     try {
+      // Puede haberse recogido algo mientras el aviso estaba abierto.
+      if ((await paradasConRecogidos(cliente, [p])).size > 0) {
+        setPorConfirmar(await mirarPendientes(salida!.paradas))
+        throw new Error('ya constan equipos recogidos en esta visita')
+      }
       const r = await cliente.rpc('fn_parada_posponer', { p_clave: crypto.randomUUID(), p_parada_id: p.id, p_motivo: motivo, p_notas: notas || null })
       // Si se perdió la respuesta de un intento anterior, ya está pospuesta.
       if (r.error && !r.error.message.includes('ya está aplazada')) throw new Error(r.error.message)
       const leida = await cargarSalida(cliente, salida!.id!)
       if (!leida) throw new Error('la salida ya no se puede leer')
       setSalida(leida)
-      setPorConfirmar({ pendientes: await leerParadasSinRegistrar(cliente, leida.paradas).catch(() => null) })
+      setPorConfirmar(await mirarPendientes(leida.paradas))
     } catch (e) { setError(`No se ha podido posponer la visita: ${(e as Error).message}`) } finally { setOcupado(false) }
   }
 
@@ -512,7 +524,7 @@ export function EditarSalida({ cliente }: { cliente: SupabaseClient }) {
       )}
 
       {porConfirmar && (
-        <FinDeSalida pendientes={porConfirmar.pendientes} etiqueta={(p) => p.etiqueta || etiquetaPlan(p.plan_id)}
+        <FinDeSalida pendientes={porConfirmar.pendientes} aMedias={porConfirmar.aMedias} etiqueta={(p) => p.etiqueta || etiquetaPlan(p.plan_id)}
           futura={salida.fecha > hoyEnEspana() ? salida.fecha : null} ocupado={ocupado || cambios} ayuda={AYUDA}
           alPosponer={posponerEnCierre} alTerminar={() => void cerrar()} alVolver={() => setPorConfirmar(null)} />
       )}

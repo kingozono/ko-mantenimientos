@@ -6,9 +6,11 @@ import { faltaEnParada, type ParadaEdicion } from '../lib/salidas'
 import type { MotivoAplazamiento } from '../lib/posponer'
 import { fechaCorta } from '../lib/resumenPlanMovil'
 
-export function FinDeSalida({ pendientes, etiqueta, futura, ocupado, alPosponer, alTerminar, alVolver, ayuda }: {
+export function FinDeSalida({ pendientes, aMedias, etiqueta, futura, ocupado, alPosponer, alTerminar, alVolver, ayuda }: {
   /** null = no se ha podido comprobar. */
   pendientes: ParadaEdicion[] | null
+  /** Recogidas con equipos ya recogidos: no se posponen (null = no se ha podido comprobar). */
+  aMedias: Set<number> | null
   etiqueta: (p: ParadaEdicion) => string
   /** Fecha de la salida si todavía no ha llegado. */
   futura: string | null
@@ -32,10 +34,11 @@ export function FinDeSalida({ pendientes, etiqueta, futura, ocupado, alPosponer,
               {pendientes.map((p) => (
                 <li key={p.id}>
                   <span className="mono">{p.plan_id}</span> {etiqueta(p)} · {faltaEnParada(p)}{' '}
-                  {p.id !== undefined && posponiendo !== p.id && (
+                  {p.id !== undefined && aMedias?.has(p.id) && <strong>Ya hay equipos recogidos: esos entran en el taller al terminar; el resto sigue en el cliente.</strong>}
+                  {p.id !== undefined && aMedias !== null && !aMedias.has(p.id) && posponiendo !== p.id && (
                     <button type="button" className="secundario" disabled={ocupado} aria-label={`Posponer ${p.plan_id}`} onClick={() => setPosponiendo(p.id!)}>Posponer</button>
                   )}
-                  {p.id !== undefined && posponiendo === p.id && (
+                  {p.id !== undefined && aMedias !== null && !aMedias.has(p.id) && posponiendo === p.id && (
                     <FormPosponer etiqueta={`Posponer la parada ${p.plan_id}`} onCancelar={() => setPosponiendo(null)}
                       onPosponer={async (motivo, notas) => { await alPosponer(p, motivo, notas); setPosponiendo(null) }} />
                   )}

@@ -17,8 +17,9 @@ export function textoVisita(confirmacion: string | undefined): { texto: string; 
   }
 }
 
-/** `abiertos`: trabajo abierto de cada plan de las paradas sin trabajo enlazado. */
-export type PedidosHechos = { trabajos: Set<number>; planes: Set<string>; abiertos?: Map<string, number> }
+export type TrabajoDelPlan = { id: number; tipo: string | null; pedido: boolean }
+/** `abiertos`: trabajos abiertos de cada plan de las paradas sin trabajo enlazado (puede haber un mantenimiento y una reparación a la vez). */
+export type PedidosHechos = { trabajos: Set<number>; planes: Set<string>; abiertos?: Map<string, TrabajoDelPlan[]> }
 export const SIN_PEDIDOS: PedidosHechos = { trabajos: new Set(), planes: new Set() }
 
 /** ¿Tiene pedido esta parada? */
@@ -33,10 +34,14 @@ export function tienePedido(h: PedidosHechos, p: ParadaPedido): boolean {
 export function pedidosQueFaltan(h: PedidosHechos, paradas: (ParadaPedido & { accion: string; cancelada_en?: string | null })[]): { trabajos: number[]; planes: string[] } {
   const trabajos = new Set<number>(); const planes = new Set<string>()
   for (const p of paradas) {
-    if (p.cancelada_en || tienePedido(h, p)) continue
-    const t = p.trabajo_id ?? h.abiertos?.get(p.plan_id) ?? null
-    if (t != null) trabajos.add(t)
-    else if (p.accion !== 'ENTREGA') planes.add(p.plan_id)
+    if (p.cancelada_en) continue
+    if (p.trabajo_id != null) { if (!tienePedido(h, p)) trabajos.add(p.trabajo_id); continue }
+    const abiertos = h.abiertos?.get(p.plan_id) ?? []
+    // El trabajo que corresponde a la acción; si no lo hay, los que tenga abiertos el plan, a la vista (no se elige uno al azar).
+    const tipo = p.accion === 'REPARACION' ? 'REPARACION' : 'MANTENIMIENTO'
+    const suyos = abiertos.filter((t) => t.tipo === tipo)
+    for (const t of suyos.length ? suyos : abiertos) if (!t.pedido) trabajos.add(t.id)
+    if (abiertos.length === 0 && p.accion !== 'ENTREGA' && !tienePedido(h, p)) planes.add(p.plan_id)
   }
   return { trabajos: [...trabajos], planes: [...planes] }
 }
@@ -45,24 +50,30 @@ export async function leerPedidosHechos(cliente: SupabaseClient, paradas: Parada
   const planes = [...new Set(paradas.filter((p) => p.trabajo_id == null).map((p) => p.plan_id))]
   const directos = [...new Set(paradas.map((p) => p.trabajo_id).filter((x): x is number => x != null))]
   const abiertos = planes.length
-    ? await cliente.from('trabajos').select('id, plan_id').in('plan_id', planes).eq('estado', 'ABIERTO')
-    : { data: [] as { id: number; plan_id: string }[], error: null }
+    ? await cliente.from('trabajos').select('id, plan_id, tipo').in('plan_id', planes).eq('estado', 'ABIERTO').order('id')
+    : { data: [] as { id: number; plan_id: string; tipo?: string | null }[], error: null }
   if (abiertos.error) throw new Error(abiertos.error.message)
   const trabajoDePlan = new Map(((abiertos.data ?? []) as { id: number; plan_id: string }[]).map((t) => [t.id, t.plan_id]))
-  const vacio: PedidosHechos = { trabajos: new Set(), planes: new Set(), abiertos: new Map([...trabajoDePlan].map(([id, plan]) => [plan, Number(id)])) }
+  const conPedidos = (con: Set<number>) => {
+    const m = new Map<string, TrabajoDelPlan[]>()
+    for (const t of (abiertos.data ?? []) as { id: number; plan_id: string; tipo?: string | null }[]) {
+      m.set(t.plan_id, [...(m.get(t.plan_id) ?? []), { id: Number(t.id), tipo: t.tipo ?? null, pedido: con.has(Number(t.id)) }])
+    }
+    return m
+  }
   const ids = [...new Set([...directos, ...trabajoDePlan.keys()])]
   if (ids.length === 0) return SIN_PEDIDOS
   const lineas = await cliente.from('pedido_lineas').select('trabajo_id').in('trabajo_id', ids).eq('anulada', false)
   if (lineas.error) throw new Error(lineas.error.message)
   const conLineas = [...new Set(((lineas.data ?? []) as { trabajo_id: number }[]).map((l) => Number(l.trabajo_id)))]
-  if (conLineas.length === 0) return vacio
+  if (conLineas.length === 0) return { ...SIN_PEDIDOS, abiertos: conPedidos(new Set()) }
   const ficheros = await cliente.from('v_pedidos_ficheros_importables').select('trabajo_ids')
     .in('estado', ['GENERADO', 'IMPORTADO_LIDER']).overlaps('trabajo_ids', conLineas)
   if (ficheros.error) throw new Error(ficheros.error.message)
   const enFichero = new Set(((ficheros.data ?? []) as { trabajo_ids: number[] }[]).flatMap((f) => f.trabajo_ids.map(Number)))
   const con = new Set(conLineas.filter((id) => enFichero.has(id)))
   return {
-    ...vacio,
+    abiertos: conPedidos(con),
     trabajos: new Set(directos.filter((id) => con.has(id))),
     planes: new Set([...trabajoDePlan].filter(([id]) => con.has(Number(id))).map(([, plan]) => plan)),
   }

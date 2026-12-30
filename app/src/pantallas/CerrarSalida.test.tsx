@@ -97,6 +97,13 @@ describe('Fin de salida · los equipos recogidos entran al taller', () => {
     expect(await screen.findByRole('status')).toHaveTextContent('Fin de salida. No había equipos recogidos')
   })
 
+  it('30/12: una recogida a medias no se puede posponer (lo recogido no entraría en el taller)', async () => {
+    montar('CONFIRMADA', undefined, [{ trabajo_id: 11, situacion: 'EN_CLIENTE', anulado: false }, { trabajo_id: 11, situacion: 'RECOGIDO', anulado: false }])
+    await userEvent.setup().click(await screen.findByRole('button', { name: BOTON }))
+    expect(await screen.findByText(/Ya hay equipos recogidos: esos entran en el taller al terminar/)).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /^Posponer/ })).toBeNull()
+  })
+
   it('30/12: una salida de un día que no ha llegado avisa aunque no quede nada pendiente', async () => {
     const { tablas, f } = montar('CONFIRMADA')
     tablas.salidas[0].fecha = '2099-01-15'

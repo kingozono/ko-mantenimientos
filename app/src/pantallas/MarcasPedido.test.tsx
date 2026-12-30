@@ -71,10 +71,16 @@ describe('Marcas de pedido en Confirmar visitas', () => {
 
 describe('Pedidos de una salida (30/12/2026)', () => {
   it('salida de entregas: lo ya pedido no se ofrece; lo que falta se pide desde su trabajo, nunca desde el plan', () => {
-    const h = { trabajos: new Set([26, 33]), planes: new Set<string>(), abiertos: new Map([['9001-05-01', 41]]) }
+    const h = { trabajos: new Set([26, 33]), planes: new Set<string>(), abiertos: new Map([
+      ['9001-05-01', [{ id: 41, tipo: 'MANTENIMIENTO', pedido: false }, { id: 42, tipo: 'REPARACION', pedido: false }]],
+      ['9001-09-01', [{ id: 51, tipo: 'MANTENIMIENTO', pedido: false }, { id: 52, tipo: 'REPARACION', pedido: true }]]]) }
     const p = (trabajo_id: number | null, accion: string, plan_id = '9001-01-01', extra = {}) => ({ trabajo_id, accion, plan_id, ...extra })
     expect(pedidosQueFaltan(h, [p(26, 'ENTREGA'), p(33, 'RECOGIDA')])).toEqual({ trabajos: [], planes: [] })
     expect(pedidosQueFaltan(h, [p(26, 'ENTREGA'), p(35, 'ENTREGA')])).toEqual({ trabajos: [35], planes: [] })
+    // Plan con mantenimiento y reparación abiertos: el de la acción de la parada, y con su propio pedido.
+    expect(pedidosQueFaltan(h, [p(null, 'REPARACION', '9001-05-01')]).trabajos).toEqual([42])
+    expect(pedidosQueFaltan(h, [p(null, 'RECOGIDA', '9001-09-01')]).trabajos).toEqual([51])
+    expect(pedidosQueFaltan(h, [p(null, 'REPARACION', '9001-09-01')])).toEqual({ trabajos: [], planes: [] })
     expect(pedidosQueFaltan(h, [p(null, 'RECOGIDA', '9001-05-01'), p(null, 'RECOGIDA', '9001-06-01'), p(null, 'ENTREGA', '9001-07-01'),
       p(null, 'RECOGIDA', '9001-08-01', { cancelada_en: '2026-12-30' })])).toEqual({ trabajos: [41], planes: ['9001-06-01'] })
   })

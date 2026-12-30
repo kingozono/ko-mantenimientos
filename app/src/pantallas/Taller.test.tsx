@@ -83,7 +83,7 @@ describe('Taller', () => {
     montar({ tablas })
     const t = await screen.findByRole('article', { name: 'Trabajo 65' })
     expect(t).toHaveTextContent('Trabajo «en el centro»: estos equipos están en el taller')
-    expect(within(t).queryByRole('link', { name: /Dar entrada en el taller/ })).toBeNull()
+    expect(within(t).queryByRole('button', { name: /Dar entrada en el taller/ })).toBeNull()
     expect(await screen.findByRole('article', { name: 'Trabajo 61' })).not.toHaveTextContent('Trabajo «en el centro»')
   })
 
@@ -171,11 +171,13 @@ describe('Taller', () => {
     expect(await screen.findByRole('heading', { name: /T-00063/ })).toBeInTheDocument()   // ya en la pantalla de entrega
   })
 
-  it('#238: con equipos recogidos, «Dar entrada en el taller» lleva a la pantalla del trabajo', async () => {
+  it('#238: con equipos recogidos, «Dar entrada en el taller» está a la vista y entra de una pulsación (30/12)', async () => {
     montar()
     await screen.findByRole('article', { name: 'Trabajo 61' })
-    expect(within(trabajo(61)).getByRole('link', { name: 'Dar entrada en el taller trabajo 61' })).toHaveAttribute('href', '/trabajos/61/recogida')
-    expect(within(trabajo(63)).queryByRole('link', { name: /Dar entrada en el taller/ })).toBeNull()
+    expect(within(trabajo(61)).getByRole('button', { name: 'Dar entrada en el taller trabajo 61' })).toHaveClass('boton-pendiente')
+    expect(within(trabajo(63)).queryByRole('button', { name: /Dar entrada en el taller/ })).toBeNull()
+    await userEvent.click(within(trabajo(61)).getByRole('button', { name: 'Dar entrada en el taller trabajo 61' }))
+    await waitFor(() => expect(within(trabajo(61)).queryByRole('button', { name: 'Dar entrada en el taller trabajo 61' })).toBeNull())
   })
 
   it('#359 (P1-02): un recogido sin salida en curso avisa de confirmar la llegada; sin la vista, nada cambia', async () => {
@@ -183,7 +185,7 @@ describe('Taller', () => {
     montar({ tablas })
     await screen.findByRole('article', { name: 'Trabajo 61' })
     expect(within(trabajo(61)).getByText('Recogido después de cerrar la salida: confirma que ha llegado')).toBeInTheDocument()
-    expect(within(trabajo(61)).getByRole('link', { name: 'Dar entrada en el taller trabajo 61' })).toBeInTheDocument()
+    expect(within(trabajo(61)).getByRole('button', { name: 'Dar entrada en el taller trabajo 61' })).toBeInTheDocument()
     cleanup()
     montar()
     await screen.findByRole('article', { name: 'Trabajo 61' })

@@ -60,6 +60,10 @@ export function PrepararPedidos({ cliente, perfil }: { cliente: SupabaseClient; 
   const previoDe = (plan: string) => (previos instanceof Map ? previos.get(plan) ?? null : null)
   const conPedido = pedidos && previos instanceof Map ? pedidos.filter((p) => previos.has(p.plan_id)).length : 0
 
+  // 30/12: con el mantenimiento ya cerrado la base sí dejaría repetir (abriría otro): no basta con avisar, hay que decirlo.
+  const repetidos = pedidos && previos instanceof Map ? pedidos.filter((p) => previos.get(p.plan_id)?.cerrado).length : 0
+  const [repetir, setRepetir] = useState(false)
+
   const leer = useCallback(() => {
     let vivo = true
     setCarga(null)
@@ -80,6 +84,7 @@ export function PrepararPedidos({ cliente, perfil }: { cliente: SupabaseClient; 
     ev.preventDefault()
     setError(null)
     if (!pedidos) return
+    if (repetidos > 0 && !repetir && !sinConfirmar) { setError('Hay planes con el pedido ya hecho en un mantenimiento cerrado hace poco: quítalos o marca que quieres pedirlos otra vez.'); return }
     const r1 = aPedidos(pedidos)
     if ('error' in r1) { setError(r1.error); return }
     const r0 = tecnico ? { pedidos: r1.pedidos.map((p) => ({ ...p, tecnico_id: tecnico })) } : r1
@@ -157,6 +162,7 @@ export function PrepararPedidos({ cliente, perfil }: { cliente: SupabaseClient; 
             <div className="aviso-pedido-previo" role="status">
               <p><strong>{conPedido === 1 ? '1 plan ya tiene pedido' : `${conPedido} planes ya tienen pedido`}</strong> (marcados en ámbar). Si los generas otra vez, el pedido se duplica en el ERP.</p>
               <button type="button" className="secundario" onClick={() => setPedidos((ps) => ps && ps.filter((p) => !previoDe(p.plan_id)))}>Quitar los que ya tienen pedido</button>
+              {repetidos > 0 && <label className="repetir-pedido"><input type="checkbox" checked={repetir} onChange={(e) => setRepetir(e.target.checked)} /> Quiero abrir otro mantenimiento y pedirlos otra vez</label>}
             </div>
           )}
           <label className="campo fecha-pedido">Fecha del pedido

@@ -51,3 +51,8 @@
 .paradas-edicion li.destino-arrastre { outline: 2px dashed var(--color-accion, currentColor); outline-offset: 2px; }
 .aviso-sin-trabajo { margin: 0.25rem 0 0; color: var(--color-error, #a40000); font-weight: var(--peso-medio); }
 .candidato > button { flex: none; white-space: nowrap; }
+.aviso-confirmar li { margin: 0.5rem 0; }
+.aviso-confirmar .form-posponer { margin: 0.5rem 0; padding: 0.75rem; border-radius: var(--radio); background: var(--color-superficie, #fff); color: var(--color-texto); }
+.aviso-confirmar .form-posponer fieldset label { display: flex; align-items: center; gap: 0.5rem; min-height: 44px; margin: 0; }
+.aviso-confirmar .form-posponer fieldset input[type='radio'] { width: 1.25rem; min-height: 0; height: 1.25rem; margin: 0; flex: none; }
+.aviso-confirmar .form-posponer button { width: auto; min-width: 9rem; }

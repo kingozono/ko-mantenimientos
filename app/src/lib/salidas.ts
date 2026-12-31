@@ -279,13 +279,32 @@ type FilaServicio = { trabajo_id: number | null; anulado?: boolean }
  *  · mantenimiento en el centro, reparación y presupuesto: ningún servicio (resultado) vigente de su trabajo. */
 export function paradasSinRegistrar(paradas: ParadaEdicion[], equipos: FilaEquipo[], servicios: FilaServicio[]): ParadaEdicion[] {
   return paradas.filter((p) => {
-    if (p.id === undefined || p.confirmacion === 'APLAZADA') return false
+    if (p.id === undefined || p.confirmacion === 'APLAZADA' || p.cancelada_en) return false
     if (p.trabajo_id == null) return true
     const suyas = equipos.filter((f) => f.trabajo_id === p.trabajo_id && !f.anulado)
     if (p.accion === 'RECOGIDA') return suyas.length === 0 || suyas.some((f) => f.situacion === 'EN_CLIENTE')
     if (p.accion === 'ENTREGA') return suyas.some((f) => f.situacion === 'TERMINADO' || f.situacion === 'PARCIAL')
     return !servicios.some((s) => s.trabajo_id === p.trabajo_id && !s.anulado)
   })
+}
+
+/**
+ * Recogidas a medias (30/12): visitas con algún equipo que ya consta recogido y aún no está en el taller. No se pueden posponer desde el fin
+ * de salida: al terminar, la base no mira las visitas pospuestas y esos equipos se quedarían sin entrar. Devuelve los id de las paradas.
+ */
+export async function paradasConRecogidos(cliente: SupabaseClient, paradas: ParadaEdicion[]): Promise<Set<number>> {
+  const recogidas = paradas.filter((p) => p.id !== undefined && p.accion === 'RECOGIDA')
+  if (recogidas.length === 0) return new Set()
+  const sinEnlace = [...new Set(recogidas.filter((p) => p.trabajo_id == null).map((p) => p.plan_id))]
+  const delPlan = sinEnlace.length
+    ? (comprobar(await cliente.from('trabajos').select('id, plan_id').in('plan_id', sinEnlace).eq('estado', 'ABIERTO')) as { id: number; plan_id: string }[])
+    : []
+  const ids = [...new Set([...recogidas.map((p) => p.trabajo_id).filter((x): x is number => x != null), ...delPlan.map((t) => Number(t.id))])]
+  if (ids.length === 0) return new Set()
+  const filas = comprobar(await cliente.from('trabajo_equipos').select('trabajo_id').in('trabajo_id', ids).eq('situacion', 'RECOGIDO').eq('anulado', false)) as { trabajo_id: number }[]
+  const con = new Set(filas.map((f) => Number(f.trabajo_id)))
+  return new Set(recogidas.filter((p) => (p.trabajo_id != null ? con.has(Number(p.trabajo_id))
+    : delPlan.some((t) => t.plan_id === p.plan_id && con.has(Number(t.id))))).map((p) => p.id!))
 }
 
 /** Qué falta en una parada sin registrar, para el aviso. */

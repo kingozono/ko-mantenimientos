@@ -6,7 +6,7 @@ import { App } from '../App'
 import { clienteFalso } from '../pruebas/clienteFalso'
 import { consultaFalsa } from '../pruebas/consultaFalsa'
 import { tablasLlamadas } from '../pruebas/llamadasFicticias'
-import { SIN_PEDIDOS, textoPedido, textoVisita, tienePedido } from '../lib/pedidoParada'
+import { leerPedidosPrevios, pedidosQueFaltan, SIN_PEDIDOS, textoPedido, textoPedidoPrevio, textoVisita, tienePedido } from '../lib/pedidoParada'
 
 const configOk = { ok: true as const, url: 'https://ejemplo.supabase.co', clave: 'sb_publishable_ficticia' }
 const parada = (plan: string) => screen.getByRole('listitem', { name: `Parada ${plan}` })
@@ -66,6 +66,36 @@ describe('Marcas de pedido en Confirmar visitas', () => {
     await waitFor(() => expect(f.from).toHaveBeenCalledWith('trabajos'))
     expect(screen.queryByText('Pedido hecho')).not.toBeInTheDocument()
     expect(screen.queryByText('Sin pedido')).not.toBeInTheDocument()
+  })
+})
+
+describe('Pedidos de una salida (30/12/2026)', () => {
+  it('salida de entregas: lo ya pedido no se ofrece; lo que falta se pide desde su trabajo, nunca desde el plan', () => {
+    const h = { trabajos: new Set([26, 33]), planes: new Set<string>(), abiertos: new Map([
+      ['9001-05-01', [{ id: 41, tipo: 'MANTENIMIENTO', pedido: false }, { id: 42, tipo: 'REPARACION', pedido: false }]],
+      ['9001-09-01', [{ id: 51, tipo: 'MANTENIMIENTO', pedido: false }, { id: 52, tipo: 'REPARACION', pedido: true }]]]) }
+    const p = (trabajo_id: number | null, accion: string, plan_id = '9001-01-01', extra = {}) => ({ trabajo_id, accion, plan_id, ...extra })
+    expect(pedidosQueFaltan(h, [p(26, 'ENTREGA'), p(33, 'RECOGIDA')])).toEqual({ trabajos: [], planes: [] })
+    expect(pedidosQueFaltan(h, [p(26, 'ENTREGA'), p(35, 'ENTREGA')])).toEqual({ trabajos: [35], planes: [] })
+    // Plan con mantenimiento y reparación abiertos: el de la acción de la parada, y con su propio pedido.
+    expect(pedidosQueFaltan(h, [p(null, 'REPARACION', '9001-05-01')]).trabajos).toEqual([42])
+    expect(pedidosQueFaltan(h, [p(null, 'RECOGIDA', '9001-09-01')]).trabajos).toEqual([51])
+    expect(pedidosQueFaltan(h, [p(null, 'REPARACION', '9001-09-01')])).toEqual({ trabajos: [], planes: [] })
+    expect(pedidosQueFaltan(h, [p(null, 'RECOGIDA', '9001-05-01'), p(null, 'RECOGIDA', '9001-06-01'), p(null, 'ENTREGA', '9001-07-01'),
+      p(null, 'RECOGIDA', '9001-08-01', { cancelada_en: '2026-12-30' })])).toEqual({ trabajos: [41], planes: ['9001-06-01'] })
+  })
+
+  it('un mantenimiento cerrado hace poco con pedido también se avisa; uno antiguo, no', async () => {
+    const hace = (dias: number) => new Date(Date.now() - dias * 86_400_000).toISOString()
+    const f = clienteFalso({ sesionInicial: true, perfil: { nombre: 'Persona ficticia', rol: 'oficina', activo: true }, tablas: {
+      trabajos: [{ id: 26, plan_id: '9001-01-01', estado: 'CERRADO', tipo: 'MANTENIMIENTO', cerrado_en: hace(1) },
+        { id: 5, plan_id: '9001-02-01', estado: 'CERRADO', tipo: 'MANTENIMIENTO', cerrado_en: hace(300) }],
+      pedido_lineas: [{ id: 1, trabajo_id: 26, anulada: false }, { id: 2, trabajo_id: 5, anulada: false }],
+      v_pedidos_ficheros_importables: [{ fichero_id: 1, nombre_fichero: 'F1.txt', generado_en: hace(2), estado: 'IMPORTADO_LIDER', trabajo_ids: [26, 5] }] } })
+    const m = await leerPedidosPrevios(f.cliente, ['9001-01-01', '9001-02-01'])
+    expect([...m.keys()]).toEqual(['9001-01-01'])
+    expect(m.get('9001-01-01')).toMatchObject({ trabajo_id: 26, cerrado: true })
+    expect(textoPedidoPrevio(m.get('9001-01-01')!)).toMatch(/se abre otro mantenimiento y se pide otra vez/)
   })
 })
 

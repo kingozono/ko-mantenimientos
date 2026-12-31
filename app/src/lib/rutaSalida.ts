@@ -14,6 +14,9 @@ export type ParadaRutaSalida = {
   id: number
   orden: number
   plan_id: string
+  /** Trabajo enlazado: para saber si su pedido ya está hecho (30/12). */
+  trabajo_id: number | null
+  cancelada_en?: string | null
   accion: Accion
   cita_hora: string | null
   confirmacion: string
@@ -25,7 +28,7 @@ export type ParadaRutaSalida = {
 export type SalidaRuta = { id: number; fecha: string; estado: string; paradas: ParadaRutaSalida[] }
 
 type FilaParada = {
-  id: number; orden: number; plan_id: string; accion: Accion; cita_hora: string | null; confirmacion: string
+  id: number; orden: number; plan_id: string; trabajo_id?: number | null; cancelada_en?: string | null; accion: Accion; cita_hora: string | null; confirmacion: string
   planes: { centros: { id: number; nombre: string | null; direccion: string | null; codigo_postal: string | null
     poblacion: string | null; provincia: string | null; clientes: { nombre: string | null } | null } | null } | null
 }
@@ -42,7 +45,7 @@ export async function cargarSalidaRuta(cliente: SupabaseClient, salidaId: number
     Omit<SalidaRuta, 'paradas'> | null
   if (!s) return null
   const filas = (comprobar(await cliente.from('paradas')
-    .select('id, orden, plan_id, accion, cita_hora, confirmacion, ' +
+    .select('id, orden, plan_id, trabajo_id, cancelada_en, accion, cita_hora, confirmacion, ' +
       'planes(centros(id, nombre, direccion, codigo_postal, poblacion, provincia, clientes(nombre)))')
     .eq('salida_id', salidaId).order('orden')) ?? []) as unknown as FilaParada[]
   const centros = [...new Set(filas.map((f) => f.planes?.centros?.id).filter((x): x is number => x != null))]
@@ -58,7 +61,7 @@ export async function cargarSalidaRuta(cliente: SupabaseClient, salidaId: number
     paradas: filas.sort((a, b) => a.orden - b.orden).map((f) => {
       const c = f.planes?.centros ?? undefined
       return {
-        id: f.id, orden: f.orden, plan_id: f.plan_id, accion: f.accion, cita_hora: f.cita_hora?.slice(0, 5) ?? null,
+        id: f.id, orden: f.orden, plan_id: f.plan_id, trabajo_id: f.trabajo_id ?? null, cancelada_en: f.cancelada_en ?? null, accion: f.accion, cita_hora: f.cita_hora?.slice(0, 5) ?? null,
         confirmacion: f.confirmacion, centro_id: c?.id ?? null,
         etiqueta: [c?.clientes?.nombre, c?.nombre].filter(Boolean).join(' · '),
         direccion: lineaDireccion({ direccion: valor(c, 'direccion'), codigo_postal: valor(c, 'codigo_postal'),

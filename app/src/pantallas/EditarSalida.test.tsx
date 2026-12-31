@@ -228,7 +228,7 @@ describe('Preparar salida', () => {
     expect(within(listaParadas()[2]).getByText(/Técnico habitual del plan: Técnico ficticio uno/)).toBeInTheDocument()
   })
 
-  it('salida guardada: «Preparar pedidos» lleva a los pedidos de sus planes', async () => {
+  it('salida guardada: con planes sin trabajo abierto ni pedido, lleva a preparar esos pedidos', async () => {
     const tablas = tablasSalida({
       salidas: [{ id: 7, fecha: '2026-12-03', tecnico_id: T1, estado: 'PREPARADA', notas: null }],
       paradas: [
@@ -237,7 +237,7 @@ describe('Preparar salida', () => {
       ],
     })
     montar(tablas, '/salidas/7')
-    expect(await screen.findByRole('link', { name: 'Preparar pedidos' })).toHaveAttribute('href', `/pedidos/preparar?planes=${encodeURIComponent('9001-03-01,9001-01-01')}`)
+    expect(await screen.findByRole('link', { name: 'Preparar 2 pedidos que faltan' })).toHaveAttribute('href', `/pedidos/preparar?planes=${encodeURIComponent('9001-03-01,9001-01-01')}`)
   })
 
   it('salida guardada: enlace a «Ruta con Google» (#47); en una nueva, no', async () => {

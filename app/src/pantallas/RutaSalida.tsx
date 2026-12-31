@@ -3,6 +3,8 @@
 // (sin optimizar) y «Abrir en Google Maps». Más de 25 paradas: no se pide y se explica por qué.
 import { useEffect, useMemo, useState, type FormEvent } from 'react'
 import { Link, useParams } from 'react-router-dom'
+import { PedidosDeSalida } from '../componentes/PedidosDeSalida'
+import { usePedidosHechos } from '../lib/pedidoParada'
 import type { SupabaseClient } from '@supabase/supabase-js'
 import { TituloSeccion } from '../componentes/ui/Seccion'
 import { fechaCorta } from '../lib/vencimientos'
@@ -58,6 +60,7 @@ export function RutaSalida({ cliente }: { cliente: SupabaseClient }) {
   const { salidaId } = useParams()
   const id = Number(salidaId)
   const [salida, setSalida] = useState<SalidaRuta | null | undefined>(undefined)
+  const pedidos = usePedidosHechos(cliente, salida?.paradas ?? [])
   const [errorCarga, setErrorCarga] = useState<string | null>(null)
   // PC-R: cada salida empieza en el taller; se puede cambiar solo para esta salida (no se recuerda).
   const [origen, setOrigen] = useState(DIRECCION_TALLER)
@@ -146,9 +149,7 @@ export function RutaSalida({ cliente }: { cliente: SupabaseClient }) {
       )}
       {paradas.length > 0 && (
         <p className="ruta-siguiente">
-          <Link className="boton secundario" to={`/pedidos/preparar?planes=${encodeURIComponent([...new Set(paradas.map((p) => p.plan_id))].join(','))}`}>
-            Preparar pedidos de esta salida ({new Set(paradas.map((p) => p.plan_id)).size})
-          </Link>
+          <PedidosDeSalida hechos={pedidos} paradas={paradas} />
         </p>
       )}
       <VisitasPorAvisar cliente={cliente} de={{ salidaId: salida.id }} titulo="Avisar a los clientes" />

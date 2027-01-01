@@ -1,8 +1,5 @@
 /* Mapa de Planes SAT (22/12/2026). Valores de tokens.css; escala del mapa: un solo tono azul, de claro a oscuro. */
 .mapa-sat { display: flex; flex-direction: column; gap: var(--esp-5); }
-.mapa-sat-cabecera { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: flex-end; gap: var(--esp-4); }
-.mapa-sat-acciones { display: flex; align-items: center; gap: var(--esp-3); }
-.mapa-sat-acciones .boton { min-height: var(--toque); }
 .mapa-sat-planificar { font-size: 1rem; padding-inline: 1.25rem; }
 
 .mapa-sat-bloque {

@@ -168,7 +168,7 @@ describe('1D · Enviado', () => {
 
   it('en el PC (/enviados) y sin técnico, la pantalla de siempre', async () => {
     montar({ hay: true }, false)
-    expect(await screen.findByRole('heading', { name: 'Anotaciones' })).toBeInTheDocument()
+    expect(await screen.findByRole('heading', { name: 'Enviados' })).toBeInTheDocument()
     expect(document.querySelector('.mv-cifras')).toBeNull()
   })
 })

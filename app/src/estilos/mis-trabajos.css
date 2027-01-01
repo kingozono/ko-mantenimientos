@@ -86,7 +86,7 @@
 .mt-v12 .mt-nuevo { margin-top: 12px; }
 .mt-v12 > .mv-boton.secundario { margin: -4px 0 12px; }
 .mt-v12 > .mt-entregar, .mt-v12 > .suave, .mt-v12 > .aviso-linea { margin-bottom: 12px; }
-.mt-v12 .mv-cifra .icono-tipo, .mt-v12 .mv-cifra-icono svg { width: 23px; height: 23px; }
+.mt-v12 .mv-cifra-icono svg { width: 23px; height: 23px; }
 .mt-v12 .mv-cifra { color: var(--color-tinta); }
 .mt-v12 .mv-cifra .mv-cifra-valor, .mt-v12 .mv-cifra .mv-cifra-icono { color: var(--color-accion); }
 .mt-v12-herramientas { margin: -4px 0 0; justify-content: space-between; gap: 8px; }

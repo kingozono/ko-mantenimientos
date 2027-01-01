@@ -72,15 +72,19 @@
 /* Ruta con Google: los botones de pedido, con su separación */
 .ruta-salida .ruta-siguiente { display: flex; flex-wrap: wrap; gap: 0.625rem; }
 
-/* Pantallas de un trabajo (recogida, entrega, en el centro, terminar) para oficina y administración. El móvil del técnico
+/* Pantallas de un trabajo (recogida, entrega, en el centro, terminar) y Mi jornada, para oficina y administración. El móvil del técnico
    (.marco.con-barra) conserva su diseño, sin ningún cambio. */
-:where(:root:not(:has(.marco.con-barra))) :is(.cab-trabajo, .cerrar-tipo-nuevo > .seccion-titulo) {
+:where(:root:not(:has(.marco.con-barra))) :is(.cab-trabajo, .cerrar-tipo-nuevo > .seccion-titulo, .mi-jornada > .seccion-titulo) {
   margin: 0 0 1.125rem; padding: 1.25rem 1.5rem 1.5rem; background: var(--fv-degradado); border: 0; border-radius: var(--fv-radio-cabecera);
 }
 :where(:root:not(:has(.marco.con-barra))) .cab-trabajo h1 { margin: 0; font-size: var(--titulo-letra); font-weight: 400; letter-spacing: -0.02em; line-height: 1.2; color: var(--fv-tinta); }
 :where(:root:not(:has(.marco.con-barra))) .cab-trabajo .cab-trabajo-lugar { margin: 0.375rem 0 0; font-size: 1.0625rem; font-weight: 600; color: var(--fv-tinta); }
 :where(:root:not(:has(.marco.con-barra))) .cab-trabajo .cab-trabajo-plan { margin: 0.125rem 0 0; color: var(--fv-suave); }
 @media (max-width: 1023px) {
-  :where(:root:not(:has(.marco.con-barra))) :is(.cab-trabajo, .cerrar-tipo-nuevo > .seccion-titulo) { padding: 1rem 1rem 1.125rem; border-radius: var(--fv-radio); }
+  :where(:root:not(:has(.marco.con-barra))) :is(.cab-trabajo, .cerrar-tipo-nuevo > .seccion-titulo, .mi-jornada > .seccion-titulo) { padding: 1rem 1rem 1.125rem; border-radius: var(--fv-radio); }
   :where(:root:not(:has(.marco.con-barra))) .cab-trabajo h1 { font-size: 1.625rem; }
 }
+
+/* Movimientos: la pestaña elegida se distingue de las demás */
+:where(:root:not(:has(.marco.con-barra))) .pestanas-movimientos .boton.secundario { background: transparent; border-color: transparent; box-shadow: none; }
+.cp-cabecera + .pestanas-movimientos { margin-bottom: 1rem; }

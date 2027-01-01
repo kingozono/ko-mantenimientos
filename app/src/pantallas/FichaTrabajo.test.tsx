@@ -213,7 +213,7 @@ describe('Ficha del trabajo', () => {
   it('volver al listado; y desde el listado, el código abre la ficha', async () => {
     montar('/trabajos/11')
     await screen.findByRole('heading', { level: 1, name: 'T-00011' })
-    await userEvent.click(screen.getByRole('link', { name: '← Trabajos abiertos' }))
+    await userEvent.click(screen.getByRole('link', { name: '← Trabajos' }))
     expect(await screen.findByRole('heading', { level: 1, name: 'Trabajos' })).toBeInTheDocument()
   })
 

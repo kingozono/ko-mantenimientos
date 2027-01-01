@@ -9,6 +9,7 @@
 // Repositorio público: sin datos.
 import { paginadaEn } from './salidaCandidatos'
 import type { SupabaseClient } from '@supabase/supabase-js'
+import { enTrozos } from './enTrozos'
 import { rpcComoUsuario } from './cola/envio'
 import { faltaEnLaBase } from './coberturas'
 
@@ -233,6 +234,18 @@ export type Afectado = { fichero_id: number; nombre_fichero: string; estado_fich
 const COLUMNAS_FICHERO = 'id, nombre_fichero, trabajo_ids, estado, generado_en, importado_en'
 export const PAGINA_FICHEROS = 100
 
+/** La API devuelve como mucho 1.000 filas de una vez: se pide por páginas hasta `tope` (o hasta el final). */
+async function porPaginas(pedir: (desde: number, hasta: number) => PromiseLike<{ data: unknown; error: { message: string } | null }>, tope = Infinity): Promise<Fichero[]> {
+  const todas: Fichero[] = []
+  while (todas.length < tope) {
+    const n = Math.min(1000, tope - todas.length)
+    const lote = (comprobar((await pedir(todas.length, todas.length + n - 1)) as { data: Fichero[] | null; error: { message: string } | null }) ?? []) as Fichero[]
+    todas.push(...lote)
+    if (lote.length < n) break
+  }
+  return todas
+}
+
 /**
  * Ficheros para la lista: TODOS los pendientes de importar y los afectados por cambios (tengan la
  * antigüedad que tengan: necesitan una acción) y, además, los `limite` más recientes.
@@ -241,8 +254,8 @@ export const PAGINA_FICHEROS = 100
 export async function leerFicheros(cliente: SupabaseClient, afectados: number[] = [], limite = PAGINA_FICHEROS):
   Promise<{ ficheros: Fichero[]; hayMas: boolean }> {
   const [recientes, pendientes, conAviso] = await Promise.all([
-    cliente.from('pedidos_ficheros').select(COLUMNAS_FICHERO).order('generado_en', { ascending: false }).limit(limite + 1).then(comprobar),
-    cliente.from('pedidos_ficheros').select(COLUMNAS_FICHERO).eq('estado', 'GENERADO').order('generado_en', { ascending: false }).then(comprobar),
+    porPaginas((d, h) => cliente.from('pedidos_ficheros').select(COLUMNAS_FICHERO).order('generado_en', { ascending: false }).order('id', { ascending: false }).range(d, h), limite + 1),
+    porPaginas((d, h) => cliente.from('pedidos_ficheros').select(COLUMNAS_FICHERO).eq('estado', 'GENERADO').order('generado_en', { ascending: false }).order('id', { ascending: false }).range(d, h)),
     afectados.length === 0 ? Promise.resolve([])
       : cliente.from('pedidos_ficheros').select(COLUMNAS_FICHERO).in('id', afectados).then(comprobar),
   ]) as [Fichero[] | null, Fichero[] | null, Fichero[] | null]
@@ -251,8 +264,7 @@ export async function leerFicheros(cliente: SupabaseClient, afectados: number[] 
   for (const f of [...r.slice(0, limite), ...(pendientes ?? []), ...(conAviso ?? [])]) todos.set(f.id, f)
   const ficheros = [...todos.values()].sort((a, b) => (a.generado_en < b.generado_en ? 1 : a.generado_en > b.generado_en ? -1 : b.id - a.id))
   // Si se puede importar (y por qué no), de la vista. Un fichero sin fila en la vista no se importa.
-  const reglas = ficheros.length === 0 ? [] : (comprobar(await cliente.from('v_pedidos_ficheros_importables').select(COLUMNAS_REGLA)
-    .in('fichero_id', ficheros.map((f) => f.id))) ?? []) as Regla[]
+  const reglas = await enTrozos<Regla, number>(ficheros.map((f) => f.id), (t) => cliente.from('v_pedidos_ficheros_importables').select(COLUMNAS_REGLA).in('fichero_id', t))
   const porId = new Map(reglas.map((x) => [Number(x.fichero_id), x]))
   for (const f of ficheros) {
     const x = porId.get(f.id)

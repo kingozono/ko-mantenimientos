@@ -4,7 +4,7 @@ import { ListosParaEntregar } from '../componentes/ListosParaEntregar'
 import { useCallback, useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
 import type { SupabaseClient } from '@supabase/supabase-js'
-import { TituloSeccion } from '../componentes/ui/Seccion'
+import { CabeceraPantalla } from '../componentes/ui/CabeceraPantalla'
 import { usePc } from '../lib/pantalla'
 import { PanelPc } from './PanelPc'
 import { HoyMovil } from './movilAdmin/HoyMovil'
@@ -81,13 +81,9 @@ function PanelMovil({ cliente }: { cliente: SupabaseClient }) {
 
   return (
     <section className="panel-oficina">
-      <div className="titulo-con-accion">
-        <TituloSeccion etiqueta="Panel de oficina" titulo="Mantenimientos" sub="Las cifras clave de hoy. Pulsa una para ver el detalle." />
-        <span className="acciones-titulo">
-          <Link className="boton" to="/trabajos/nuevo">Nuevo trabajo</Link>
-          {' '}<button className="secundario" onClick={() => { setPanel(null); leer() }}>Actualizar</button>
-        </span>
-      </div>
+      <CabeceraPantalla etiqueta="Panel de oficina" titulo="Mantenimientos" sub="Las cifras clave de hoy. Pulsa una para ver el detalle."
+        acciones={<><Link className="boton" to="/trabajos/nuevo">Nuevo trabajo</Link>
+          <button className="secundario" onClick={() => { setPanel(null); leer() }}>Actualizar</button></>} />
       <ListosParaEntregar cliente={cliente} />
       {panel === null ? <p className="suave">Cargando las cifras…</p>
         : 'error' in panel ? <p className="error" role="alert">No se han podido leer las cifras: {panel.error}</p>

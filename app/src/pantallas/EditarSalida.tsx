@@ -22,7 +22,7 @@ import { sumarDias, textoFechaSalida } from '../lib/fechas'
 import { CabeceraPantalla } from '../componentes/ui/CabeceraPantalla'
 import { usePc } from '../lib/pantalla'
 import { AvisoNoLaborable } from '../componentes/AvisoNoLaborable'
-import { leerAvisos, TEXTO_TIPO, type Aviso } from '../lib/avisos'
+import { leerAvisosAbiertos, TEXTO_TIPO, type Aviso } from '../lib/avisos'
 import { textoPedido, textoVisita, usePedidosHechos } from '../lib/pedidoParada'
 import type { MotivoAplazamiento } from '../lib/posponer'
 import { FinDeSalida } from '../componentes/FinDeSalida'
@@ -179,7 +179,7 @@ export function EditarSalida({ cliente }: { cliente: SupabaseClient }) {
       setEntregas(progreso.filter((p) => p.pendientes_entrega > 0))
       setSalida(s)
       // Los avisos son una ayuda: si no se pueden leer, la pantalla sigue sin ellos.
-      leerAvisos(cliente, 'ABIERTO').then((a) => vivo && setAvisos(a.filter(visitaDeAviso))).catch(() => undefined)
+      leerAvisosAbiertos(cliente).then((a) => vivo && setAvisos(a.filter(visitaDeAviso))).catch(() => undefined)
     })().catch((e: Error) => vivo && setError(e.message))
     return () => { vivo = false }
   }, [cliente, nueva, salidaId])

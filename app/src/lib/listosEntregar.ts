@@ -5,6 +5,7 @@
 // Solo lectura de lo que ya existe (v_trabajos_progreso y trabajos): sin base de datos nueva. Sin datos reales.
 import { useEffect, useState } from 'react'
 import type { SupabaseClient } from '@supabase/supabase-js'
+import { enTrozos } from './enTrozos'
 import { codigoTrabajo } from './trabajoCodigo'
 import type { EquiposDelTrabajo } from './trabajoEquipos'
 import { terminadasEnCustodia } from './paneles'
@@ -26,10 +27,9 @@ export async function leerListosEntregar(cliente: SupabaseClient): Promise<Listo
   if (p.error) throw new Error(p.error.message)
   const filas = ((p.data ?? []) as Progreso[]).filter((f) => f.completo === true && Number(f.pendientes_entrega) > 0)
   if (filas.length === 0) return []
-  const t = await cliente.from('trabajos').select('id, donde_se_hace, planes(centros(nombre, clientes(nombre)))')
-    .in('id', filas.map((f) => f.trabajo_id))
-  if (t.error) throw new Error(t.error.message)
-  const porId = new Map(((t.data ?? []) as Trabajo[]).map((x) => [Number(x.id), x]))
+  const t = await enTrozos<Trabajo, number>(filas.map((f) => f.trabajo_id), (ids) => cliente.from('trabajos')
+    .select('id, donde_se_hace, planes(centros(nombre, clientes(nombre)))').in('id', ids))
+  const porId = new Map(t.map((x) => [Number(x.id), x]))
   // BD-16 (P1-1 del dictamen sobre #554): un trabajo del CENTRO cuenta si tiene equipos terminados que siguen en el taller.
   const delCentro = filas.filter((f) => porId.get(Number(f.trabajo_id))?.donde_se_hace === 'CENTRO').map((f) => Number(f.trabajo_id))
   const enTaller = new Set(delCentro.length ? ((await terminadasEnCustodia(cliente, delCentro)) ?? []).map((m) => m.trabajo_id) : [])

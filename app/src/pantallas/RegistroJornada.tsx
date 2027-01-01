@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { SupabaseClient } from '@supabase/supabase-js'
 import type { Perfil } from '../lib/sesion'
-import { TituloSeccion } from '../componentes/ui/Seccion'
+import { CabeceraPantalla } from '../componentes/ui/CabeceraPantalla'
 import { claseConfirmaPeligro } from '../componentes/ui/BotonPeligro'
 import { Insignia } from '../componentes/ui/Piezas'
 import { usePantallaEstrecha } from '../lib/movilAdmin'
@@ -62,7 +62,7 @@ export function RegistroJornada({ cliente, perfil }: { cliente: SupabaseClient; 
     return false
   }
 
-  const cabecera = <TituloSeccion etiqueta="Configurar" titulo="Registro de jornada" sub="Fichaje de entrada, pausas y salida. La hora la pone el servidor y ningún fichaje se borra." />
+  const cabecera = <CabeceraPantalla etiqueta="Configurar" titulo="Registro de jornada" sub="Fichaje de entrada, pausas y salida. La hora la pone el servidor y ningún fichaje se borra." />
   if (ajustes === undefined) return <section className="registro-jornada">{cabecera}<p className="suave">Cargando…</p></section>
   if (ajustes === null) return <section className="registro-jornada">{cabecera}<Proximamente texto="La base del registro de jornada todavía no está instalada. Cuando se aplique, desde aquí se pondrá en marcha." /></section>
   if ('error' in ajustes) return <section className="registro-jornada">{cabecera}<p className="error" role="alert">No se ha podido leer: {ajustes.error}</p></section>

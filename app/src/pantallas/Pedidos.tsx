@@ -6,7 +6,7 @@ import { useCallback, useEffect, useRef, useState, type FormEvent, type ReactNod
 import { Link, useNavigate, useSearchParams } from 'react-router-dom'
 import type { SupabaseClient } from '@supabase/supabase-js'
 import type { Perfil } from '../lib/sesion'
-import { TituloSeccion } from '../componentes/ui/Seccion'
+import { CabeceraPantalla } from '../componentes/ui/CabeceraPantalla'
 import { CargosPorRevisar } from '../componentes/CargosPorRevisar'
 import { PreciosDelPlan } from '../componentes/PreciosPlan'
 import { Insignia, type TonoInsignia } from '../componentes/ui/Piezas'
@@ -128,7 +128,7 @@ export function PrepararPedidos({ cliente, perfil }: { cliente: SupabaseClient; 
   if (hecho) {
     return (
       <section className="pedidos">
-        <TituloSeccion etiqueta="Pedidos para el ERP" titulo="Fichero generado" />
+        <CabeceraPantalla etiqueta="Pedidos para el ERP" titulo="Fichero generado" />
         <p className="aviso-linea" role="status">
           {hecho.n === 1 ? 'Se ha abierto 1 trabajo' : `Se han abierto ${hecho.n} trabajos`} y se ha generado {hecho.nombre}.
           {hecho.motivo ? '' : ' Si no se ha descargado, descárgalo desde la lista.'}
@@ -142,8 +142,7 @@ export function PrepararPedidos({ cliente, perfil }: { cliente: SupabaseClient; 
 
   return (
     <section className="pedidos">
-      <p className="suave pequeno"><Link to="/vencimientos">← Planes SAT</Link></p>
-      <TituloSeccion etiqueta="Pedidos para el ERP" titulo="Preparar pedidos"
+      <CabeceraPantalla volver={<Link to="/vencimientos">← Planes SAT</Link>} titulo="Preparar pedidos"
         sub="Un pedido por plan: se abre su trabajo y se genera el fichero para importar en el ERP. El precio propuesto es neto: el pactado con el cliente; si no hay, el de la tarifa SAT; y si no, el último cobrado (con su descuento ya hecho). Debajo de cada precio dice de dónde sale y se puede cambiar." />
       {sinConfirmar && (
         <p className="aviso-linea" role="status">

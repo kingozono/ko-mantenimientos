@@ -7,6 +7,7 @@ import { useCola } from '../lib/cola/ProveedorCola'
 import { TEXTO_ESTADO, type Anotacion } from '../lib/cola/tipos'
 import { usePc } from '../lib/pantalla'
 import { TituloSeccion } from '../componentes/ui/Seccion'
+import { CabeceraPantalla } from '../componentes/ui/CabeceraPantalla'
 import { Cifras } from '../componentes/ui/Piezas'
 import { AvisoMovil, CifraPulsable, CifrasPulsables, Pildora, TarjetaMovil, TituloSeccionMovil, type TonoMovil } from '../componentes/movil/PiezasMovil'
 
@@ -29,12 +30,8 @@ function AnotacionesClasica() {
   const { anotaciones, pendientes, pendientesOtros, enviando, parada, enviarAhora } = useCola()
   return (
     <section className="anotaciones">
-      <div className="titulo-con-accion">
-        <TituloSeccion etiqueta="Cola del móvil" titulo="Anotaciones" />
-        <button onClick={() => void enviarAhora()} disabled={enviando || pendientes === 0}>
-          {enviando ? 'Enviando…' : 'Enviar ahora'}
-        </button>
-      </div>
+      <CabeceraPantalla etiqueta="Lo anotado en este equipo" titulo="Enviados" sub="Lo que se ha registrado desde aquí y si ya ha llegado a la oficina."
+        acciones={<button onClick={() => void enviarAhora()} disabled={enviando || pendientes === 0}>{enviando ? 'Enviando…' : 'Enviar ahora'}</button>} />
       <p className="suave" aria-live="polite">
         {pendientes === 0
           ? 'Todo enviado.'
@@ -54,7 +51,7 @@ function AnotacionesClasica() {
         ]} />
       )}
       {anotaciones.length === 0 ? (
-        <p>No hay anotaciones en este móvil.</p>
+        <p>No hay anotaciones en este equipo.</p>
       ) : (
         <ul className="lista-anotaciones">
           {anotaciones.map((a) => (

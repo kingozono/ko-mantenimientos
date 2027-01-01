@@ -4,6 +4,7 @@
 // el que guardó el evento (desde la migración 20261211150000; los anteriores dicen que no tienen detalle).
 // Repositorio público: sin datos.
 import type { SupabaseClient } from '@supabase/supabase-js'
+import { enTrozos } from './enTrozos'
 
 export type EquipoRecogido = { fila: number; equipo_id: number | null; cantidad: number }
 
@@ -73,10 +74,10 @@ export async function leerRecogidos(cliente: SupabaseClient, desde: string, hast
   const equipoIds = [...new Set(enRango.flatMap((e) => e.datos?.equipos?.map((q) => q.equipo_id) ?? []).filter((x): x is number => x != null))]
 
   const [trabajos, usuarios, filas, equipos] = await Promise.all([
-    cliente.from('trabajos').select('id, tipo, estado, plan_id, centro_id, centros(numero, nombre, poblacion, clientes(codigo_erp, nombre)), planes(centros(numero, nombre, poblacion, clientes(codigo_erp, nombre)))').in('id', trabajoIds).then(comprobar),
+    enTrozos(trabajoIds, (t) => cliente.from('trabajos').select('id, tipo, estado, plan_id, centro_id, centros(numero, nombre, poblacion, clientes(codigo_erp, nombre)), planes(centros(numero, nombre, poblacion, clientes(codigo_erp, nombre)))').in('id', t)),
     autores.length ? cliente.from('usuarios').select('id, nombre').in('id', autores).then(comprobar) : Promise.resolve([]),
-    filasIds.length ? cliente.from('trabajo_equipos').select('id, situacion, cantidad, anulado').in('id', filasIds).then(comprobar) : Promise.resolve([]),
-    equipoIds.length ? cliente.from('equipos').select('id, modelo, numero_serie').in('id', equipoIds).then(comprobar) : Promise.resolve([]),
+    enTrozos(filasIds, (t) => cliente.from('trabajo_equipos').select('id, situacion, cantidad, anulado').in('id', t)),
+    enTrozos(equipoIds, (t) => cliente.from('equipos').select('id, modelo, numero_serie').in('id', t)),
   ])
   type CentroLeido = { numero: string; nombre: string | null; poblacion: string | null; clientes: { codigo_erp: string; nombre: string } | null }
   type T = { id: number; tipo: string; estado: 'ABIERTO' | 'CERRADO' | 'ANULADO'; plan_id: string | null

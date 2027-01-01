@@ -9,6 +9,7 @@ import { Link, useParams, useSearchParams } from 'react-router-dom'
 import type { SupabaseClient } from '@supabase/supabase-js'
 import type { Perfil } from '../lib/sesion'
 import { TituloSeccion } from '../componentes/ui/Seccion'
+import { CabeceraPantalla } from '../componentes/ui/CabeceraPantalla'
 import { Insignia } from '../componentes/ui/Piezas'
 import { hoyEnEspana } from '../lib/fechas'
 import { rpcComoUsuario } from '../lib/cola/envio'
@@ -96,10 +97,9 @@ function ListaBorradores({ cliente, perfil }: { cliente: SupabaseClient; perfil:
     <section className="pedidos borradores">
       {tecnico
         ? <TituloSeccion etiqueta="Para revisión de administración" titulo={TITULO_TECNICO} sub={SUB_TECNICO} />
-        : <TituloSeccion etiqueta="Pedidos para Líder" titulo="Borradores de pedidos"
+        : <CabeceraPantalla volver={<Link to="/pedidos">← Ficheros de pedidos</Link>} titulo="Borradores de pedidos"
             sub="Trabajos abiertos: revisa las líneas, pon el precio y genera el pedido y el TXT. Un borrador no es un presupuesto." />}
       {tecnico && <p className="suave pequeno">Tus trabajos abiertos y los que no tienen técnico. El precio lo pone la oficina.</p>}
-      {!tecnico && <p><Link to="/pedidos">Ficheros de pedidos</Link></p>}
       {trabajos && trabajos.length > 0 && estados && (
         <nav className="pestanas" aria-label="Estado del borrador">
           {FILTROS.map((x) => (
@@ -234,9 +234,12 @@ function BorradorTrabajo({ cliente, perfil, id }: { cliente: SupabaseClient; per
 
   return (
     <section className="pedidos borradores">
-      <p><Link to="/pedidos/borradores">{tecnico ? `← ${TITULO_TECNICO}` : '← Borradores de pedidos'}</Link></p>
-      <TituloSeccion etiqueta={tecnico ? TITULO_TECNICO : 'Borrador de pedido'} titulo={<span className="mono">{borrador?.plan_id ?? '…'}</span>}
-        sub={tecnico ? `Trabajo ${id} · ${SUB_TECNICO}` : `Trabajo ${id}`} />
+      {tecnico ? (
+        <>
+          <p><Link to="/pedidos/borradores">← {TITULO_TECNICO}</Link></p>
+          <TituloSeccion etiqueta={TITULO_TECNICO} titulo={<span className="mono">{borrador?.plan_id ?? '…'}</span>} sub={`Trabajo ${id} · ${SUB_TECNICO}`} />
+        </>
+      ) : <CabeceraPantalla volver={<Link to="/pedidos/borradores">← Borradores de pedidos</Link>} titulo={<>Borrador · <span className="mono">{borrador?.plan_id ?? '…'}</span></>} sub={`Trabajo ${id}`} />}
       {borrador && !borrador.bloqueado && (
         <p><Insignia tono={TONO_ESTADO[estadoBorrador(borrador)]}>{TEXTO_ESTADO[estadoBorrador(borrador)]}</Insignia></p>
       )}

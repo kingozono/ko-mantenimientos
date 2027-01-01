@@ -59,11 +59,28 @@ function comprobar<T>(r: { data: T | null; error: { message: string } | null }):
   return r.data as T
 }
 
-/** Avisos abiertos (o cerrados), los más antiguos primero en los abiertos y los últimos primero en los cerrados. */
-export async function leerAvisos(cliente: SupabaseClient, estado: 'ABIERTO' | 'CERRADO'): Promise<Aviso[]> {
-  const q = cliente.from('v_avisos').select('*').eq('estado', estado)
-  const r = estado === 'ABIERTO' ? await q.order('recibido_en') : await q.order('recibido_en', { ascending: false }).limit(200)
-  return (comprobar(r) ?? []) as Aviso[]
+/** Lo que se pide de una vez a la API (devuelve como mucho 1.000 filas). */
+const PAGINA = 1000
+/** Avisos cerrados que se enseñan de una vez; «Ver más antiguos» trae los siguientes. */
+export const PAGINA_CERRADOS = 200
+
+/** Todos los avisos abiertos, los más antiguos primero. */
+export async function leerAvisosAbiertos(cliente: SupabaseClient): Promise<Aviso[]> {
+  const todos: Aviso[] = []
+  for (let i = 0; ; i += PAGINA) {
+    const lote = (comprobar(await cliente.from('v_avisos').select('*').eq('estado', 'ABIERTO').order('recibido_en').order('id').range(i, i + PAGINA - 1)) ?? []) as Aviso[]
+    todos.push(...lote)
+    if (lote.length < PAGINA) return todos
+  }
+}
+
+/** Avisos cerrados, los últimos primero, a partir de `desde`. El tipo se filtra en la base: filtrar después de cortar dejaría fuera los más
+ *  antiguos de ese tipo (auditoría I06). `hayMas`: quedan más antiguos. */
+export async function leerAvisosCerrados(cliente: SupabaseClient, tipo: TipoAviso | null, desde = 0): Promise<{ avisos: Aviso[]; hayMas: boolean }> {
+  let q = cliente.from('v_avisos').select('*').eq('estado', 'CERRADO')
+  if (tipo) q = q.eq('tipo', tipo)
+  const l = (comprobar(await q.order('recibido_en', { ascending: false }).order('id', { ascending: false }).range(desde, desde + PAGINA_CERRADOS)) ?? []) as Aviso[]
+  return { avisos: l.slice(0, PAGINA_CERRADOS), hayMas: l.length > PAGINA_CERRADOS }
 }
 
 export async function leerAvisosPlan(cliente: SupabaseClient, planId: string): Promise<Aviso[]> {

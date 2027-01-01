@@ -1,12 +1,8 @@
 /* Ficha del plan */
 .ficha h2 { font-size: 1.1rem; margin: 1.5rem 0 0.6rem; }
-.resumen-plan { display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 1.25rem; }
 /* Dentro de un bloque, el título sin margen arriba (la regla común .bloque h2 pierde frente a .ficha h2). */
 .ficha .bloque h2 { margin-top: 0; font-size: 1.05rem; font-weight: var(--peso-titulo); color: var(--color-tinta); }
-.titular { display: flex; gap: 0.4rem; flex-wrap: wrap; align-items: center; margin: 0 0 0.5rem; }
-.titular .estado { font-size: 1rem; }
 .datos { margin: 0; padding-left: 1.1rem; }
-.situacion-fisica { margin: 0 0 0.5rem; padding-left: 1.1rem; font-weight: var(--peso-titulo); color: var(--color-tinta); }
 .historial li.anulado { text-decoration: line-through; color: var(--color-suave); }
 /* Conflictos por decidir: bloque destacado (degradado rojo de marca, solo para avisos importantes) */
 .aviso-conflictos { background: var(--degradado-destacado); color: #fff; border-radius: var(--radio-tarjeta); padding: var(--esp-4) var(--esp-5); margin: 1rem 0; }

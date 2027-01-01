@@ -96,7 +96,7 @@ describe('Panel del PC', () => {
     montar()
     const rec = await cifra('Se escapa', 'Equipos recogidos sin entrar al taller')
     expect(rec).toHaveTextContent('1Equipos recogidos sin entrar al tallerEl que más, 16 días')
-    expect(rec).toHaveAttribute('href', '/trabajos?estado=taller&vista=tablero')
+    expect(rec).toHaveAttribute('href', '/trabajos?estado=tablero&columna=camino')
     const quietos = await cifra('Se escapa', 'Trabajos abiertos hace más de 10 días')
     expect(quietos).toHaveTextContent('4Trabajos abiertos hace más de 10 díasEl mayor, 24 días')
     expect(quietos).toHaveAttribute('href', '/trabajos')

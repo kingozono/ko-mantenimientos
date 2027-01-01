@@ -11,6 +11,8 @@
 // Estilos: estilos/lista-trabajos.css (prefijo `tl-`), sobre los del diseño nuevo (`fv-`).
 import { codigoDeTipo, nombreTipo, useCatalogoTipos } from '../lib/tiposTrabajo'
 import { leerCatalogo, type CodigoTipo, type TipoTrabajo } from '../lib/nuevoTrabajo'
+import { usePc } from '../lib/pantalla'
+import { TableroTrabajos } from './TableroTrabajos'
 import { IconoTipoTrabajo } from '../componentes/IconoTipoTrabajo'
 import { useEffect, useMemo, useState } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
@@ -195,7 +197,13 @@ function TrabajosLista({ cliente }: { cliente: SupabaseClient }) {
   const verCerrados = params.get('estado') === 'cerrados'
   // Encargo 1 de la estructura: «Taller» deja de ser entrada del menú del PC y pasa a ser una pestaña de Trabajos
   // que monta la pantalla de siempre (sin tocarla). /taller sigue respondiendo.
-  const verTaller = params.get('estado') === 'taller'
+  // 01/01/2027 (administración): el tablero deja de estar dentro de Taller y es «Trabajos en marcha», pestaña «Tablero» (solo PC).
+  // Los enlaces de antes (`estado=taller&vista=tablero` y, en la oficina, `estado=taller`) llevan a él.
+  const pc = usePc()
+  const estadoVista = params.get('estado')
+  const verTablero = pc && (rol === 'oficina' || rol === 'administracion')
+    && (estadoVista === 'tablero' || (estadoVista === 'taller' && (rol === 'oficina' || params.get('vista') === 'tablero')))
+  const verTaller = estadoVista === 'taller' && !verTablero
   const filtro = { tipo: params.get('tipo') ?? '', sinTecnico: params.get('sin_tecnico') === '1', texto: params.get('buscar') ?? '', listos: params.get('listos') === '1' }
   const poner = (k: string, v: string) => {
     const p = new URLSearchParams(params)
@@ -217,7 +225,7 @@ function TrabajosLista({ cliente }: { cliente: SupabaseClient }) {
   const verPestana = (v: string) => {
     const p = new URLSearchParams(params)
     if (v) p.set('estado', v); else p.delete('estado')
-    p.delete('listos')
+    for (const k of ['listos', 'vista', 'columna', 'tecnico', 'tipo_trabajo']) p.delete(k)
     setParams(p, { replace: true })
   }
   // Los abiertos se leen siempre: dan las cifras de las tarjetas aunque se miren los cerrados.
@@ -283,6 +291,21 @@ function TrabajosLista({ cliente }: { cliente: SupabaseClient }) {
   const nombreElegido = filtro.tipo ? nombreTipo(filtro.tipo, nombres) : ''
   const queLista = verCerrados ? 'trabajos cerrados' : 'trabajos abiertos'
 
+  const pestanas = (
+        <div className="trab-pestanas" role="tablist" aria-label="Qué trabajos se ven">
+          {pc && (rol === 'oficina' || rol === 'administracion') && <button type="button" role="tab" aria-selected={verTablero} onClick={() => verPestana('tablero')}>Tablero</button>}
+          <button type="button" role="tab" aria-selected={!verCerrados && !verTaller && !verTablero} onClick={() => verPestana('')}>
+            Abiertos{listaAbiertos ? ` · ${filtro.tipo ? (cuenta?.get(filtro.tipo) ?? 0) : listaAbiertos.length}` : ''}
+          </button>
+          <button type="button" role="tab" aria-selected={verCerrados} onClick={() => verPestana('cerrados')}>Cerrados</button>
+          {/* La oficina no trabaja en el banco: en el PC, su pestaña es el tablero. */}
+          {!(pc && rol === 'oficina') && <button type="button" role="tab" aria-selected={verTaller} onClick={() => verPestana('taller')}>Taller</button>}
+        </div>
+  )
+  if (verTablero) {
+    return <TableroTrabajos cliente={cliente} usuarioId={usuarioId} rol={rol as 'oficina' | 'administracion'} params={params} setParams={setParams}
+      pestanas={<div className="tl">{pestanas}</div>} />
+  }
   return (
     <div className="tl-pantalla">
     <section className="fv trabajos-abiertos tl">
@@ -311,13 +334,7 @@ function TrabajosLista({ cliente }: { cliente: SupabaseClient }) {
       </nav>
 
       <div className="trab-barra-vista">
-        <div className="trab-pestanas" role="tablist" aria-label="Qué trabajos se ven">
-          <button type="button" role="tab" aria-selected={!verCerrados && !verTaller} onClick={() => verPestana('')}>
-            Abiertos{listaAbiertos ? ` · ${filtro.tipo ? (cuenta?.get(filtro.tipo) ?? 0) : listaAbiertos.length}` : ''}
-          </button>
-          <button type="button" role="tab" aria-selected={verCerrados} onClick={() => verPestana('cerrados')}>Cerrados</button>
-          <button type="button" role="tab" aria-selected={verTaller} onClick={() => verPestana('taller')}>Taller</button>
-        </div>
+        {pestanas}
         {!verTaller && <span className="suave">{verCerrados ? 'Los últimos cerrados, los más recientes primero.' : urg ? 'Lo urgente, primero; después, por tiempo parado: lo olvidado, arriba.' : 'Ordenado por tiempo parado: lo olvidado, arriba.'}</span>}
       </div>
 

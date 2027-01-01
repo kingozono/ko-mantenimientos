@@ -72,38 +72,41 @@ describe('#374 · PC B-2 (oficina y administración)', () => {
     })
   }
 
-  it('oficina · recorrido 3: Taller (tablero) → Por entregar → entrega del trabajo', async () => {
+  it('oficina · recorrido 3: Trabajos → Tablero → Por entregar → entrega del trabajo', async () => {
     montar('/', 'oficina')
-    // Encargo 1 de la estructura: en el PC, Taller es una pestaña de Trabajos.
     await userEvent.click(within(await menu()).getByRole('link', { name: 'Trabajos' }))
-    await userEvent.click(await screen.findByRole('tab', { name: 'Taller' }))
-    expect(await screen.findByRole('heading', { name: 'Taller' })).toBeInTheDocument()
-    const tablero = await screen.findByRole('group', { name: 'Tablero del taller' })
-    expect(within(tablero).getAllByRole('heading', { level: 2 }).map((h) => h.textContent?.replace(/\d+$/, '').trim()))
-      .toEqual(['En el cliente', 'Recogido, de camino', 'En el taller, sin terminar', 'En el taller, listos para entregar', 'Entregado o hecho, falta cerrar'])
+    await userEvent.click(await screen.findByRole('tab', { name: 'Tablero' }))
+    expect(await screen.findByRole('heading', { name: 'Trabajos en marcha', level: 1 })).toBeInTheDocument()
+    const tablero = await screen.findByRole('group', { name: 'Trabajos en marcha' })
+    expect(within(tablero).getAllByRole('heading', { level: 2 }).map((h) => h.textContent?.replace(/^\d+/, '').trim()))
+      .toEqual(['En el cliente', 'De camino', 'En el taller', 'Por entregar', 'Falta cerrar'])
     await userEvent.click(screen.getByRole('button', { name: 'Por entregar (1)' }))
-    const solo = screen.getByRole('group', { name: 'Tablero del taller' })
+    const solo = screen.getByRole('group', { name: 'Trabajos en marcha' })
     expect(within(solo).getAllByRole('heading', { level: 2 })).toHaveLength(1)
     expect(within(solo).getByRole('link', { name: 'Entregar trabajo 81' })).toHaveAttribute('href', '/trabajos/81/entrega')
-    // Sin «Trabajo / Tablero»: la oficina no hace el trabajo del taller.
-    expect(screen.queryByRole('group', { name: 'Vista del taller' })).toBeNull()
+    // La oficina no hace el trabajo del taller: no tiene esa pestaña.
+    expect(screen.queryByRole('tab', { name: 'Taller' })).toBeNull()
+    await userEvent.click(screen.getByRole('tab', { name: /^Abiertos/ }))
+    expect(await screen.findByRole('heading', { name: 'Trabajos', level: 1 })).toBeInTheDocument()
   })
 
-  it('administración · recorrido 3: Taller → Tablero → Por entregar → entrega; su vista de trabajo sigue ahí', async () => {
+  it('administración · recorrido 3: Tablero y Taller son dos pestañas; en Taller sigue su trabajo de siempre', async () => {
     montar('/', 'administracion')
     await userEvent.click(within(await menu()).getByRole('link', { name: 'Trabajos' }))
-    await userEvent.click(await screen.findByRole('tab', { name: 'Taller' }))
-    const vistas = await screen.findByRole('group', { name: 'Vista del taller' })
-    expect(within(vistas).getByRole('link', { name: 'Trabajo' })).toHaveAttribute('aria-current', 'page')
-    await userEvent.click(within(vistas).getByRole('link', { name: 'Tablero' }))
-    await screen.findByRole('group', { name: 'Tablero del taller' })
-    await userEvent.click(screen.getByRole('button', { name: 'Por entregar (1)' }))
-    expect(within(screen.getByRole('group', { name: 'Tablero del taller' })).getByRole('link', { name: 'Entregar trabajo 81' }))
+    await userEvent.click(await screen.findByRole('tab', { name: 'Tablero' }))
+    await userEvent.click(await screen.findByRole('button', { name: 'Por entregar (1)' }))
+    expect(within(screen.getByRole('group', { name: 'Trabajos en marcha' })).getByRole('link', { name: 'Entregar trabajo 81' }))
       .toHaveAttribute('href', '/trabajos/81/entrega')
-    await userEvent.click(within(screen.getByRole('group', { name: 'Vista del taller' })).getByRole('link', { name: 'Trabajo' }))
+    await userEvent.click(screen.getByRole('tab', { name: 'Taller' }))
     expect(await screen.findByRole('heading', { name: 'Taller' })).toBeInTheDocument()
-    expect(screen.queryByRole('group', { name: 'Tablero del taller' })).toBeNull()
+    expect(screen.queryByRole('group', { name: 'Trabajos en marcha' })).toBeNull()
   })
+
+  it.each([['administracion', '/trabajos?estado=taller&vista=tablero'], ['oficina', '/trabajos?estado=taller'], ['administracion', '/taller?vista=tablero'], ['oficina', '/taller']])(
+    '%s: el enlace de antes %s sigue llevando al tablero', async (rol, ruta) => {
+      montar(ruta, rol)
+      expect(await screen.findByRole('group', { name: 'Trabajos en marcha' })).toBeInTheDocument()
+    })
 })
 
 describe('#374 · cambio de anchura (matchMedia simulado)', () => {
@@ -124,11 +127,10 @@ describe('#374 · cambio de anchura (matchMedia simulado)', () => {
       })
       montar('/taller?vista=tablero&columna=entregar', rol)
       const nav = await menu()
-      const tablero = () => screen.queryByRole('group', { name: 'Tablero del taller' })
+      const tablero = () => screen.queryByRole('group', { name: 'Trabajos en marcha' })
       const enlace = () => within(nav).queryByRole('link', { name: 'Taller' })
-      const vistas = () => screen.queryByRole('group', { name: 'Vista del taller' })
       if (rol !== 'tecnico') {
-        expect(await screen.findByRole('group', { name: 'Tablero del taller' })).toBeInTheDocument()
+        expect(await screen.findByRole('group', { name: 'Trabajos en marcha' })).toBeInTheDocument()
       } else {
         expect(await screen.findByRole('heading', { name: 'Taller' })).toBeInTheDocument()
         expect(tablero()).toBeNull()
@@ -138,7 +140,6 @@ describe('#374 · cambio de anchura (matchMedia simulado)', () => {
       if (rol === 'tecnico') expect(enlace()).toBeInTheDocument(); else expect(enlace()).toBeNull()
       cambiar(false)
       expect(tablero()).toBeNull()
-      expect(vistas()).toBeNull()
       expect(screen.queryByRole('button', { name: /^Por entregar/ })).toBeNull()
       if (rol === 'oficina') {
         expect(enlace()).toBeNull()
@@ -155,12 +156,11 @@ describe('#374 · cambio de anchura (matchMedia simulado)', () => {
       cambiar(true)
       if (rol === 'tecnico') expect(enlace()).toBeInTheDocument(); else expect(enlace()).toBeNull()
       if (rol !== 'tecnico') {
-        expect(await screen.findByRole('group', { name: 'Tablero del taller' })).toBeInTheDocument()
+        expect(await screen.findByRole('group', { name: 'Trabajos en marcha' })).toBeInTheDocument()
         expect(screen.getByRole('button', { name: /^Por entregar/ })).toHaveAttribute('aria-pressed', 'true')
       } else {
         expect(tablero()).toBeNull()
-        expect(vistas()).toBeNull()
-      }
+        }
     })
   }
 })

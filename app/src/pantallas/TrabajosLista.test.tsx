@@ -88,7 +88,7 @@ describe('Diseño nuevo de la lista: no se pierde nada', () => {
     expect(dato('Equipos por entregar')).toHaveTextContent('3En 1 trabajo')
     expect(screen.getByRole('link', { name: 'Nuevo trabajo' })).toHaveAttribute('href', '/trabajos/nuevo')
     expect(screen.getByRole('link', { name: 'Nuevo trabajo de Mantenimiento' })).toBeInTheDocument()
-    expect(screen.getAllByRole('tab').map((x) => x.textContent)).toEqual(['Abiertos · 5', 'Cerrados', 'Taller'])
+    expect(screen.getAllByRole('tab').map((x) => x.textContent)).toEqual(['Tablero', 'Abiertos · 5', 'Cerrados', 'Taller'])
     expect(screen.getByLabelText('Buscar')).toBeInTheDocument()
     expect(screen.getByRole('checkbox', { name: /Listos para cerrar/ })).toBeInTheDocument()
     const f = fila('T-00085')

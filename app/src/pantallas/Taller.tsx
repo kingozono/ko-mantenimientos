@@ -4,7 +4,7 @@
 // Con equipos terminados, «Entregar» abre la pantalla de entrega del trabajo (#237).
 import { useActualizarEnCabecera } from '../componentes/ActualizarCabecera'
 import { Fragment, useCallback, useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react'
-import { Link, useSearchParams } from 'react-router-dom'
+import { Link, useSearchParams, useLocation } from 'react-router-dom'
 import type { SupabaseClient } from '@supabase/supabase-js'
 import { IntervencionEquipo } from '../componentes/ConfiguracionEquipo'
 import { useCola } from '../lib/cola/ProveedorCola'
@@ -52,6 +52,8 @@ export function Taller({ cliente }: { cliente: SupabaseClient }) {
   const { estado: sesion } = useSesion()
   const [params, setParams] = useSearchParams()
   const pc = usePc()
+  // Dentro de Trabajos ya están sus pestañas; por su dirección propia se ofrece el enlace al tablero.
+  const enTrabajos = useLocation().pathname.startsWith('/trabajos')
   if (sesion.tipo !== 'dentro') return <section><h1>Solo para el técnico</h1><p>Esta pantalla es del técnico (y de administración).</p></section>
   const rol: Rol = sesion.perfil.rol
   // #374 (PC B-2): la oficina ve el tablero del taller (TableroTrabajos) y avanza cada trabajo desde su tarjeta.
@@ -62,21 +64,11 @@ export function Taller({ cliente }: { cliente: SupabaseClient }) {
   // #374: administración en el PC elige entre su trabajo en el taller (como siempre) y el tablero. El técnico y el
   // móvil, sin cambios.
   if (rol === 'administracion' && pc && params.get('vista') === 'tablero') {
-    return <TableroTrabajos cliente={cliente} usuarioId={sesion.perfil.id} rol={rol} params={params} setParams={setParams} vistas={<VistasTaller tablero />} />
+    return <TableroTrabajos cliente={cliente} usuarioId={sesion.perfil.id} rol={rol} params={params} setParams={setParams} />
   }
   // Una pantalla por usuario: al cambiar de cuenta se monta otra (sin borradores ni datos de la anterior).
   return <PantallaTaller key={sesion.perfil.id} cliente={cliente} usuarioId={sesion.perfil.id}
-    vistas={rol === 'administracion' && pc ? <VistasTaller tablero={false} /> : undefined} />
-}
-
-/** #374: «Trabajo / Tablero» de administración en el PC. */
-function VistasTaller({ tablero }: { tablero: boolean }) {
-  return (
-    <span className="acciones-titulo" role="group" aria-label="Vista del taller">
-      <Link className={`boton${tablero ? ' secundario' : ''}`} aria-current={!tablero ? 'page' : undefined} to="/taller">Trabajo</Link>
-      {' '}<Link className={`boton${tablero ? '' : ' secundario'}`} aria-current={tablero ? 'page' : undefined} to="/taller?vista=tablero">Tablero</Link>
-    </span>
-  )
+    vistas={rol === 'administracion' && pc && !enTrabajos ? <Link className="boton secundario" to="/trabajos?estado=tablero">Trabajos en marcha</Link> : undefined} />
 }
 
 type FiltroPc = 'todos' | 'por_terminar' | 'sin_identificar' | 'por_entregar' | 'viejos'

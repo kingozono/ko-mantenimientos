@@ -1,4 +1,4 @@
-// Taller · Tablero de oficina y administración en el PC. Datos ficticios 9001-xx-xx.
+// Trabajos en marcha: el tablero de oficina y administración en el PC. Datos ficticios 9001-xx-xx.
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
@@ -30,6 +30,9 @@ function montar(ruta: string, rol = 'administracion', t = tablas()) {
   render(<MemoryRouter initialEntries={[ruta]}><App config={configOk} cliente={f.cliente} almacen={new AlmacenMemoria()} /></MemoryRouter>)
   return f
 }
+/** Abre la tarjeta de un trabajo (sale resumida). */
+const abrir = async (codigo: string) => userEvent.click((await screen.findAllByRole('button', { name: new RegExp(codigo) }))[0])
+const resumen = (codigo: string) => screen.queryAllByRole('button', { name: new RegExp(codigo) })
 const columna = (n: string) => screen.getByRole('region', { name: n })
 const CERRAR = 'Entregado o hecho, falta cerrar', LISTOS = 'En el taller, listos para entregar'
 
@@ -56,16 +59,17 @@ describe('faltaCerrar', () => {
   })
 })
 
-describe('Tablero de Taller en el PC', () => {
-  beforeEach(() => { vi.stubGlobal('matchMedia', (q: string) => ({ matches: q.includes('1024'), media: q, addEventListener: () => undefined, removeEventListener: () => undefined })) })
+describe('Trabajos en marcha, en el PC', () => {
+  beforeEach(() => { localStorage.removeItem('taller-tablero-detalle'); vi.stubGlobal('matchMedia', (q: string) => ({ matches: q.includes('1024'), media: q, addEventListener: () => undefined, removeEventListener: () => undefined })) })
   afterEach(() => { vi.unstubAllGlobals() })
 
   it.each(['oficina', 'administracion'])('%s: lo entregado y sin cerrar sale en su columna y se cierra desde la tarjeta', async (rol) => {
-    const f = montar('/taller?vista=tablero', rol)
-    await screen.findByRole('group', { name: 'Tablero del taller' })
+    const f = montar('/trabajos?estado=tablero', rol)
+    await screen.findByRole('group', { name: 'Trabajos en marcha' })
     const c = columna(CERRAR)
-    expect(within(c).getByRole('link', { name: 'T-00085' })).toHaveAttribute('href', '/trabajos/85')
-    expect(c).toHaveTextContent('Todo entregado')
+    expect(c).toHaveTextContent('Listo para cerrar')
+    await abrir('T-00085')
+    expect(within(c).getByRole('link', { name: 'Abrir T-00085' })).toHaveAttribute('href', '/trabajos/85')
     await userEvent.click(within(c).getByRole('button', { name: 'Cerrar trabajo' }))
     expect(f.rpc).not.toHaveBeenCalledWith('fn_trabajo_cerrar', expect.anything())         // pide confirmación
     await userEvent.click(within(c).getByRole('button', { name: 'Confirmar cierre' }))
@@ -74,57 +78,74 @@ describe('Tablero de Taller en el PC', () => {
 
   it('sin resultado: administración lo registra ahí mismo; la oficina ve que falta', async () => {
     const sin = { se_puede_cerrar: false, motivo_no_cerrable: 'Falta registrar el resultado REALIZADO' }
-    montar('/taller?vista=tablero&columna=cerrar', 'administracion', tablas({}, sin))
+    montar('/trabajos?estado=tablero&columna=cerrar', 'administracion', tablas({}, sin))
     expect(await screen.findByRole('button', { name: 'Registrar resultado' })).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: 'Cerrar trabajo' })).toBeNull()
   })
   it('oficina, sin resultado: no se le ofrece un botón que la base rechazaría', async () => {
-    montar('/taller', 'oficina', tablas({}, { se_puede_cerrar: false, motivo_no_cerrable: 'Falta registrar el resultado REALIZADO' }))
+    montar('/trabajos?estado=tablero&columna=cerrar', 'oficina', tablas({}, { se_puede_cerrar: false, motivo_no_cerrable: 'Falta registrar el resultado REALIZADO' }))
     expect(await screen.findByText(/Falta el resultado: lo registra/)).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: 'Registrar resultado' })).toBeNull()
   })
 
   it('listo y sin salida: manda «Preparar entrega»; con salida puesta, «Entregar»', async () => {
-    montar('/taller?vista=tablero')
-    await screen.findByRole('group', { name: 'Tablero del taller' })
-    expect(await within(columna(LISTOS)).findByRole('link', { name: 'Preparar la entrega de T-00081' })).toHaveAttribute('href', '/salidas/nueva?entrega=81')
-    expect(columna(LISTOS)).toHaveTextContent('Sin entrega prevista')
+    montar('/trabajos?estado=tablero')
+    await screen.findByRole('group', { name: 'Trabajos en marcha' })
+    expect(await within(columna(LISTOS)).findByText('Sin salida')).toBeInTheDocument()
+    expect(within(columna(LISTOS)).queryByRole('link')).toBeNull()                                     // resumida: sin botones
+    await userEvent.click(within(columna(LISTOS)).getByRole('button', { name: /T-00081/ }))
+    expect(within(columna(LISTOS)).getByRole('link', { name: 'Preparar la entrega de T-00081' })).toHaveAttribute('href', '/salidas/nueva?entrega=81')
   })
   it('con la entrega en una salida, no se invita a preparar otra', async () => {
-    montar('/taller?vista=tablero', 'administracion', tablas({ salidas: [{ id: 1, fecha: '2026-12-16', estado: 'PREPARADA' }],
+    montar('/trabajos?estado=tablero', 'administracion', tablas({ salidas: [{ id: 1, fecha: '2026-12-16', estado: 'PREPARADA' }],
       paradas: [{ id: 1, salida_id: 1, plan_id: '9001-01-01', trabajo_id: 81, accion: 'ENTREGA', confirmacion: 'PENDIENTE' }] }))
-    await screen.findByRole('group', { name: 'Tablero del taller' })
-    expect(await within(columna(LISTOS)).findByText(/Entrega prevista 16\/12/)).toBeInTheDocument()
+    await screen.findByRole('group', { name: 'Trabajos en marcha' })
+    expect(await within(columna(LISTOS)).findByText(/^Entrega .*16\/12/)).toBeInTheDocument()
+    await userEvent.click(within(columna(LISTOS)).getByRole('button', { name: /T-00081/ }))
     expect(within(columna(LISTOS)).queryByRole('link', { name: /Preparar la entrega/ })).toBeNull()
     expect(within(columna(LISTOS)).getByRole('link', { name: 'Entregar trabajo 81' })).toHaveClass('boton')
   })
 
   it('listo y sin plan: no se ofrece una salida que no se podría guardar; se entrega directamente', async () => {
     const t = tablas(); const base = (t.v_equipos_situacion as Fila[]).find((x) => x.situacion === 'TERMINADO')!
-    montar('/taller?vista=tablero', 'administracion', { ...t, v_equipos_situacion: [...(t.v_equipos_situacion as Fila[]), { ...base, equipo_id: 950, trabajo_id: 95, trabajo_tipo: 'REPARACION', plan_id: null }] })
-    await screen.findByRole('group', { name: 'Tablero del taller' })
+    montar('/trabajos?estado=tablero', 'administracion', { ...t, v_equipos_situacion: [...(t.v_equipos_situacion as Fila[]), { ...base, equipo_id: 950, trabajo_id: 95, trabajo_tipo: 'REPARACION', plan_id: null }] })
+    await screen.findByRole('group', { name: 'Trabajos en marcha' })
+    await userEvent.click(screen.getByRole('button', { name: 'Detalle' }))
     await within(columna(LISTOS)).findByRole('link', { name: 'Preparar la entrega de T-00081' })        // las salidas ya se han leído
     expect(within(columna(LISTOS)).getByRole('link', { name: 'Entregar trabajo 95' })).toHaveClass('boton')
     expect(within(columna(LISTOS)).queryByRole('link', { name: 'Preparar la entrega de T-00095' })).toBeNull()
   })
 
   it('los botones de arriba filtran, y «Quitar filtros» lo deja todo', async () => {
-    montar('/taller?vista=tablero')
-    await screen.findByRole('group', { name: 'Tablero del taller' })
+    montar('/trabajos?estado=tablero')
+    await screen.findByRole('group', { name: 'Trabajos en marcha' })
     await userEvent.click(screen.getByRole('button', { name: 'Falta cerrar (1)' }))
     expect(screen.getAllByRole('heading', { level: 2 })).toHaveLength(1)
-    expect(screen.queryByRole('link', { name: 'T-00081' })).toBeNull()
+    expect(resumen('T-00081')).toHaveLength(0)
     await userEvent.click(screen.getByRole('button', { name: 'Quitar filtros' }))
-    expect(screen.getAllByRole('link', { name: 'T-00081' }).length).toBeGreaterThan(0)
+    expect(resumen('T-00081').length).toBeGreaterThan(0)
     await userEvent.type(screen.getByRole('searchbox', { name: 'Buscar' }), 'T-00085')
-    await waitFor(() => expect(screen.queryByRole('link', { name: 'T-00081' })).toBeNull())
-    expect(screen.getByRole('link', { name: 'T-00085' })).toBeInTheDocument()
+    await waitFor(() => expect(resumen('T-00081')).toHaveLength(0))
+    expect(resumen('T-00085')).toHaveLength(1)
+  })
+
+  it('en resumen se abre una a la vez; «Detalle» las abre todas y se recuerda', async () => {
+    montar('/trabajos?estado=tablero')
+    await screen.findByRole('group', { name: 'Trabajos en marcha' })
+    const abiertas = () => screen.getByRole('group', { name: 'Trabajos en marcha' }).querySelectorAll('[aria-expanded="true"]').length
+    expect(abiertas()).toBe(0)
+    await abrir('T-00085'); expect(abiertas()).toBe(1)
+    await abrir('T-00082'); expect(abiertas()).toBe(1)
+    await abrir('T-00082'); expect(abiertas()).toBe(0)
+    await userEvent.click(screen.getByRole('button', { name: 'Detalle' }))
+    expect(abiertas()).toBeGreaterThan(2)
+    expect(localStorage.getItem('taller-tablero-detalle')).toBe('1')
   })
 
   it('un trabajo sin técnico se dice y se puede filtrar', async () => {
-    montar('/taller?vista=tablero&tecnico=-')
-    await screen.findByRole('group', { name: 'Tablero del taller' })
+    montar('/trabajos?estado=tablero&tecnico=-')
+    await screen.findByRole('group', { name: 'Trabajos en marcha' })
     expect(screen.getAllByText('Sin técnico', { selector: '.insignia' }).length).toBeGreaterThan(0)
-    expect(screen.queryByRole('link', { name: 'T-00085' })).toBeNull()
+    expect(resumen('T-00085')).toHaveLength(0)
   })
 })

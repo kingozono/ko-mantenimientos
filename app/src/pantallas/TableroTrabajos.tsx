@@ -1,36 +1,40 @@
-// Taller · Tablero de oficina y administración en el PC (01/01/2027, administración: «mejorar y completar la pantalla taller tablero»).
+// «Trabajos en marcha»: el tablero de oficina y administración en el PC, pestaña «Tablero» de Trabajos (01/01/2027, administración: «mejorar y completar la pantalla taller tablero»).
 // Cinco columnas: las cuatro de siempre (dónde están los equipos) y «Falta cerrar»: lo ya entregado, o hecho en el centro, que sigue
 // abierto. Antes desaparecía del tablero. En «Listos para entregar» va primero lo que nadie ha decidido cómo vuelve (decisión 16/12).
+// Vista de conjunto (administración, 01/01/2027, 12:23): cada trabajo sale resumido (código, tipo, centro y lo que le pasa) y al pulsarlo se
+// abre su detalle con el botón que toca. «Detalle» los abre todos; una columna sola, también.
 // Cada tarjeta lleva UN botón destacado, el que hace avanzar el trabajo (decisión 16/12, 11.7), y son los mismos de siempre:
 // PasoTrabajo, CerrarTrabajo, DarEntrada y las pantallas de entrega y salidas. Aquí no hay reglas nuevas ni escrituras propias.
 // El tablero de Equipos (TableroTaller), que también usa el técnico, no cambia. Repositorio público: sin datos.
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
-import { Link, useLocation, type useSearchParams } from 'react-router-dom'
+import { Link, type useSearchParams } from 'react-router-dom'
 import type { SupabaseClient } from '@supabase/supabase-js'
 import { AvisoUrgencia, MarcaUrgencia, claseUrgencia } from '../componentes/Urgencia'
 import { CerrarTrabajo } from '../componentes/CerrarTrabajo'
 import { PasoTrabajo } from '../componentes/PasoTrabajo'
-import { CabeceraFicha } from '../componentes/ficha/PiezasFicha'
-import { Insignia } from '../componentes/ui/Piezas'
+import { IconoTipoTrabajo } from '../componentes/IconoTipoTrabajo'
+import { Insignia, type TonoInsignia } from '../componentes/ui/Piezas'
 import { useCola } from '../lib/cola/ProveedorCola'
 import { hoyEnEspana } from '../lib/fechas'
 import { cuandoRelativo, diaCorto, leerFechasTablero, type FechasTablero, type TrabajoTablero } from '../lib/fechasTrabajo'
 import { diasParado, leerEquipos, leerTrabajosAbiertos, type FilaEquipo, type TrabajoAbierto } from '../lib/paneles'
-import { terminadosPorEntregar } from '../lib/pasoTrabajo'
+import { faltaResultado, terminadosPorEntregar } from '../lib/pasoTrabajo'
 import { usePedidosHechos } from '../lib/pedidoParada'
 import { admiteRecepcionAmpliada } from '../lib/recogida'
 import { opcionesEnCliente, useRecogidas } from '../lib/recogidaPrevista'
 import { DIAS_AVISO_TALLER } from '../lib/taller'
-import { nombreTipo, useCatalogoTipos } from '../lib/tiposTrabajo'
+import { codigoDeTipo, nombreTipo, useCatalogoTipos } from '../lib/tiposTrabajo'
 import { codigoTrabajo } from '../lib/trabajoCodigo'
 import { compararUrgencia, useUrgenciaDe } from '../lib/urgencia'
 import { TEXTO_SIN_PLAN } from '../lib/vencimientos'
 import { COLUMNAS, DarEntrada, tarjetas, type Columna, type Tarjeta } from './TableroTaller'
 
 export type ColumnaTrabajo = Columna | 'cerrar'
-export const COLUMNAS_TRABAJO: { clave: ColumnaTrabajo; titulo: string; ayuda: string }[] = [
-  ...COLUMNAS,
-  { clave: 'cerrar', titulo: 'Entregado o hecho, falta cerrar', ayuda: 'No queda ningún equipo por mover, pero el trabajo sigue abierto' },
+/** `corto`: el rótulo de la cabecera; `titulo`, el de siempre, para lectores de pantalla y la ayuda. */
+const CORTO: Record<ColumnaTrabajo, string> = { previsto: 'En el cliente', camino: 'De camino', taller: 'En el taller', entregar: 'Por entregar', cerrar: 'Falta cerrar' }
+export const COLUMNAS_TRABAJO: { clave: ColumnaTrabajo; titulo: string; ayuda: string; corto: string }[] = [
+  ...COLUMNAS.map((c) => ({ ...c, corto: CORTO[c.clave] })),
+  { clave: 'cerrar', titulo: 'Entregado o hecho, falta cerrar', ayuda: 'No queda ningún equipo por mover, pero el trabajo sigue abierto', corto: CORTO.cerrar },
 ]
 
 /** ¿Solo queda cerrarlo (o registrar su resultado)? Ningún equipo por recoger, arreglar ni entregar. Sin equipos leídos, no se afirma. */
@@ -62,24 +66,43 @@ export function coincideTarjeta(t: TarjetaTrabajo, texto: string): boolean {
     ...(t.equiposTarjeta ?? []).map((e) => e.nombre)].filter(Boolean).join(' ')).includes(q)
 }
 
-type Ver = '' | 'sin_salida' | 'entregar' | 'cerrar' | 'viejos'
-const VER: Ver[] = ['', 'sin_salida', 'entregar', 'cerrar', 'viejos']
+type Aviso = 'sin_salida' | 'sin_pedido' | 'urgentes' | 'viejos'
+/** Una columna sola (se pulsa su cabecera) o un aviso. Va en la dirección: `columna=entregar` ya existía. */
+type Ver = '' | ColumnaTrabajo | Aviso
+const AVISOS: { v: Aviso; texto: string }[] = [
+  { v: 'urgentes', texto: 'Urgentes' }, { v: 'sin_salida', texto: 'Sin salida puesta' },
+  { v: 'sin_pedido', texto: 'Sin pedido' }, { v: 'viejos', texto: `Más de ${DIAS_AVISO_TALLER} días parados` },
+]
+const esColumna = (v: string): v is ColumnaTrabajo => COLUMNAS_TRABAJO.some((c) => c.clave === v)
+const esVer = (v: string): v is Ver => v === '' || esColumna(v) || AVISOS.some((a) => a.v === v)
+
+/** Resumen o detalle: lo que eligió esta persona en este navegador. Sin almacenamiento, resumen. */
+const CLAVE_MODO = 'taller-tablero-detalle'
+const leerModo = () => { try { return localStorage.getItem(CLAVE_MODO) === '1' } catch { return false } }
+const guardarModo = (x: boolean) => { try { localStorage.setItem(CLAVE_MODO, x ? '1' : '0') } catch { /* sin almacenamiento: vale hasta salir */ } }
+/** Al volver a la ventana, el tablero se relee si lo que enseña tiene más de este tiempo. */
+const CADUCA_MS = 60_000
 const SIN_TECNICO = '-'
 const plural = (n: number, uno: string, varios: string) => `${n} ${n === 1 ? uno : varios}`
 
-export function TableroTrabajos({ cliente, usuarioId, rol, params, setParams, vistas }: {
+export function TableroTrabajos({ cliente, usuarioId, rol, params, setParams, pestanas }: {
   cliente: SupabaseClient; usuarioId: string; rol: 'oficina' | 'administracion'
   params: URLSearchParams; setParams: ReturnType<typeof useSearchParams>[1]
-  /** «Trabajo / Tablero» (solo administración). */
-  vistas?: ReactNode
+  /** Las pestañas de Trabajos; por /taller (enlaces antiguos) no vienen y se ofrece volver a Trabajos. */
+  pestanas?: ReactNode
 }) {
   const hoy = hoyEnEspana()
-  const dentroDeTrabajos = useLocation().pathname.startsWith('/trabajos')
   const [filas, setFilas] = useState<FilaEquipo[] | { error: string } | null>(null)
   const [abiertos, setAbiertos] = useState<TrabajoAbierto[] | { error: string } | null>(null)
   const [vez, setVez] = useState(0)
   const [leyendo, setLeyendo] = useState(true)
+  const [leido, setLeido] = useState<Date | null>(null)
   const releer = () => setVez((n) => n + 1)
+  useEffect(() => {
+    const alVolver = () => { if (document.visibilityState === 'visible' && leido && Date.now() - leido.getTime() > CADUCA_MS) setVez((n) => n + 1) }
+    document.addEventListener('visibilitychange', alVolver)
+    return () => document.removeEventListener('visibilitychange', alVolver)
+  }, [leido])
   useEffect(() => {
     let vivo = true
     setLeyendo(true)
@@ -87,7 +110,7 @@ export function TableroTrabajos({ cliente, usuarioId, rol, params, setParams, vi
     Promise.all([
       leerEquipos(cliente).catch((e: Error) => ({ error: e.message })),
       leerTrabajosAbiertos(cliente).catch((e: Error) => ({ error: e.message })),
-    ]).then(([f, t]) => { if (vivo) { setFilas(f); setAbiertos(t); setLeyendo(false) } })
+    ]).then(([f, t]) => { if (vivo) { setFilas(f); setAbiertos(t); setLeyendo(false); setLeido(new Date()) } })
     return () => { vivo = false }
   }, [cliente, vez])
   // «Dar entrada» va por la cola: cuando deja de estar pendiente, el tablero se relee solo.
@@ -150,8 +173,10 @@ export function TableroTrabajos({ cliente, usuarioId, rol, params, setParams, vi
   const viejo = (t: TarjetaTrabajo) => (parado(t) ?? 0) > DIAS_AVISO_TALLER
 
   const busca = params.get('buscar') ?? '', tecnico = params.get('tecnico') ?? '', tipo = params.get('tipo_trabajo') ?? ''
-  const pedido = (params.get('columna') ?? '') as Ver
-  const ver: Ver = VER.includes(pedido) ? pedido : ''
+  const enDireccion = params.get('columna') ?? ''
+  const ver: Ver = esVer(enDireccion) ? enDireccion : ''
+  const sinPedido = (t: TarjetaTrabajo) => !!pedidos && !!t.plan_id && (t.columna === 'entregar' || t.columna === 'cerrar') && !pedidos.trabajos.has(t.trabajo_id)
+  const destacado = (t: TarjetaTrabajo) => !!claseUrgencia(urg?.de(t.trabajo_id) ?? null, urg?.catalogo ?? null)
   const poner = (cambios: Record<string, string>) => {
     const n = new URLSearchParams(params)
     for (const [k, v] of Object.entries(cambios)) if (v) n.set(k, v); else n.delete(k)
@@ -159,109 +184,145 @@ export function TableroTrabajos({ cliente, usuarioId, rol, params, setParams, vi
   }
   const filtradas = todas.filter((t) => coincideTarjeta(t, busca) && (!tipo || t.trabajo_tipo === tipo)
     && (!tecnico || (tecnico === SIN_TECNICO ? !!t.trabajo && !t.trabajo.tecnico_id : t.trabajo?.tecnico_id === tecnico)))
-  const pasa: Record<Ver, (t: TarjetaTrabajo) => boolean> = {
-    '': () => true, sin_salida: (t) => t.columna === 'previsto' && sinSalida(t), entregar: (t) => t.columna === 'entregar',
-    cerrar: (t) => t.columna === 'cerrar', viejos: viejo,
-  }
-  const cuantos = (v: Ver) => new Set(filtradas.filter(pasa[v]).map((t) => t.trabajo_id)).size
-  const visibles = filtradas.filter(pasa[ver]).sort((a, b) =>
+  const pasa: Record<Aviso, (t: TarjetaTrabajo) => boolean> = { sin_salida: sinSalida, sin_pedido: sinPedido, urgentes: destacado, viejos: viejo }
+  const pasaVer = (t: TarjetaTrabajo) => (ver === '' ? true : esColumna(ver) ? t.columna === ver : pasa[ver](t))
+  const cuantos = (f: (t: TarjetaTrabajo) => boolean) => new Set(filtradas.filter(f).map((t) => t.trabajo_id)).size
+  const visibles = filtradas.filter(pasaVer).sort((a, b) =>
     // En «Listos para entregar», lo que nadie ha decidido cómo vuelve va primero. Después, urgencia y tiempo parado.
     (a.columna === 'entregar' && b.columna === 'entregar' ? Number(sinSalida(b)) - Number(sinSalida(a)) : 0)
     || compararUrgencia(urg?.de(a.trabajo_id) ?? null, urg?.de(b.trabajo_id) ?? null) || (parado(b) ?? -1) - (parado(a) ?? -1) || a.trabajo_id - b.trabajo_id)
-  const columnas = COLUMNAS_TRABAJO.filter((c) => (ver === 'sin_salida' ? c.clave === 'previsto' : ver === 'entregar' || ver === 'cerrar' ? c.clave === ver : true))
+  const columnas = COLUMNAS_TRABAJO.filter((c) => !esColumna(ver) || c.clave === ver)
   const tecnicos = [...new Map((lista ?? []).filter((t) => t.tecnico_id).map((t) => [t.tecnico_id!, t.tecnico ?? 'Técnico asignado'])).entries()]
   const tipos = [...new Set(todas.map((t) => t.trabajo_tipo).filter((x): x is NonNullable<typeof x> => !!x))]
   const conFiltros = !!(busca || tecnico || tipo || ver)
 
-  const botones: { v: Ver; texto: string; aviso?: boolean }[] = [
-    { v: '', texto: 'Todo' }, { v: 'sin_salida', texto: 'Por recoger sin salida', aviso: true }, { v: 'entregar', texto: 'Por entregar' },
-    { v: 'cerrar', texto: 'Falta cerrar', aviso: true }, { v: 'viejos', texto: `Más de ${DIAS_AVISO_TALLER} días parados`, aviso: true },
-  ]
-  const actualizar = <button type="button" className="secundario" onClick={releer} disabled={leyendo}>{leyendo ? 'Actualizando…' : 'Actualizar'}</button>
-  const sub = 'Dónde está cada trabajo y qué le falta para terminar.'
+  // Abiertas: en «Detalle» o con una columna sola, todas; en «Resumen», la que se pulsa (una a la vez, para no perder el conjunto).
+  const [detalle, setDetalle] = useState(leerModo)
+  const todasAbiertas = detalle || columnas.length === 1
+  const [pulsadas, setPulsadas] = useState<Record<string, boolean>>({})
+  useEffect(() => { setPulsadas({}) }, [todasAbiertas])
+  const abierta = (t: TarjetaTrabajo) => pulsadas[t.clave] ?? todasAbiertas
+  const pulsar = (t: TarjetaTrabajo) => setPulsadas((p) => (todasAbiertas ? { ...p, [t.clave]: !abierta(t) } : { [t.clave]: !abierta(t) }))
+  const cambiarModo = (x: boolean) => { setDetalle(x); guardarModo(x) }
+  const ancho = (c: ColumnaTrabajo) => {
+    const suyas = visibles.filter((t) => t.columna === c)
+    return suyas.length === 0 ? 'minmax(104px, 0.6fr)' : !todasAbiertas && suyas.some(abierta) ? 'minmax(0, 1.9fr)' : 'minmax(0, 1fr)'
+  }
+  const avisos = AVISOS.map((a) => ({ ...a, n: cuantos(pasa[a.v]) })).filter((a) => a.n > 0 || ver === a.v)
+  const trabajos = cuantos(() => true)
+  const totalEquipos = filtradas.reduce((n, t) => n + t.equipos, 0)
 
   return (
     <section className="fv tt">
-      {dentroDeTrabajos
-        ? <div className="tt-titulo"><div><h1>Taller</h1><p className="suave">{sub}</p></div><div className="tt-acciones-cab">{vistas}{actualizar}</div></div>
-        : <CabeceraFicha etiqueta="Trabajos" titulo="Taller" secundaria={sub} accion={<div className="tt-acciones-cab">{vistas}{actualizar}</div>} />}
-      <div className="tt-ver" role="group" aria-label="Qué ver">
-        {botones.map(({ v, texto, aviso }) => {
-          const n = Array.isArray(filas) ? cuantos(v) : null
-          return (
-            <button key={v} type="button" className={`tt-chip${aviso && n ? ' pendiente' : ''}`} aria-pressed={ver === v}
-              onClick={() => poner({ columna: ver === v ? '' : v })}>{texto}{n != null ? ` (${n})` : ''}</button>
-          )
-        })}
-      </div>
+      <header className="tt-cab">
+        <div className="tt-cab-texto">
+          <h1>Trabajos en marcha</h1>
+          {Array.isArray(filas) && <p>{plural(trabajos, 'trabajo', 'trabajos')} y {plural(totalEquipos, 'equipo', 'equipos')}, del cliente al cierre.</p>}
+        </div>
+        <div className="tt-acciones-cab">
+          {leido && <span className="suave pequeno">A las {leido.toLocaleTimeString('es-ES', { hour: '2-digit', minute: '2-digit', timeZone: 'Europe/Madrid' })}</span>}
+          <button type="button" className="secundario" onClick={releer} disabled={leyendo}>{leyendo ? 'Actualizando…' : 'Actualizar'}</button>
+          <Link className="boton" to="/trabajos/nuevo">Nuevo trabajo</Link>
+        </div>
+      </header>
+      {pestanas ?? <p><Link to="/trabajos">Ir a Trabajos</Link></p>}
       <form className="tt-filtros" aria-label="Filtros del tablero" onSubmit={(e) => e.preventDefault()}>
-        <label className="tt-buscar">Buscar
-          <input type="search" value={busca} placeholder="Cliente, centro, plan, nº de serie o código T" onChange={(e) => poner({ buscar: e.target.value })} />
-        </label>
-        <label>Técnico
-          <select value={tecnico} onChange={(e) => poner({ tecnico: e.target.value })}>
-            <option value="">Todos</option>{tecnicos.map(([id, n]) => <option key={id} value={id}>{n}</option>)}<option value={SIN_TECNICO}>Sin técnico</option>
-          </select>
-        </label>
-        <label>Tipo
-          <select value={tipo} onChange={(e) => poner({ tipo_trabajo: e.target.value })}>
-            <option value="">Todos</option>{tipos.map((t) => <option key={t} value={t}>{nombreTipo(t, catalogo)}</option>)}
-          </select>
-        </label>
-        {conFiltros && <button type="button" className="secundario" onClick={() => poner({ buscar: '', tecnico: '', tipo_trabajo: '', columna: '' })}>Quitar filtros</button>}
+        <input type="search" aria-label="Buscar" value={busca} placeholder="Buscar cliente, centro, plan, nº de serie o código T" onChange={(e) => poner({ buscar: e.target.value })} />
+        <select aria-label="Técnico" value={tecnico} onChange={(e) => poner({ tecnico: e.target.value })}>
+          <option value="">Todos los técnicos</option>{tecnicos.map(([id, n]) => <option key={id} value={id}>{n}</option>)}<option value={SIN_TECNICO}>Sin técnico</option>
+        </select>
+        <select aria-label="Tipo" value={tipo} onChange={(e) => poner({ tipo_trabajo: e.target.value })}>
+          <option value="">Todos los tipos</option>{tipos.map((t) => <option key={t} value={t}>{nombreTipo(t, catalogo)}</option>)}
+        </select>
+        <div className="tt-modo" role="group" aria-label="Cómo se ven los trabajos">
+          <button type="button" aria-pressed={!detalle} onClick={() => cambiarModo(false)}>Resumen</button>
+          <button type="button" aria-pressed={detalle} onClick={() => cambiarModo(true)}>Detalle</button>
+        </div>
       </form>
+      {(avisos.length > 0 || conFiltros) && (
+        <div className="tt-ver" role="group" aria-label="Avisos">
+          {avisos.map((a) => (
+            <button key={a.v} type="button" className={`tt-chip${a.v === 'urgentes' || a.v === 'viejos' ? ' rojo' : ''}`} aria-pressed={ver === a.v}
+              onClick={() => poner({ columna: ver === a.v ? '' : a.v })}>{a.texto} ({a.n})</button>
+          ))}
+          {conFiltros && <button type="button" className="tt-quitar" onClick={() => poner({ buscar: '', tecnico: '', tipo_trabajo: '', columna: '' })}>Quitar filtros</button>}
+        </div>
+      )}
       <AvisoUrgencia aviso={avisoUrg} />
       {abiertos && 'error' in abiertos && (
         <p className="error" role="alert">No se han podido leer los trabajos abiertos: {abiertos.error}. Falta la columna de los que están por cerrar.</p>
       )}
-      {filas === null ? <p className="suave">Cargando el taller…</p>
-        : !Array.isArray(filas) ? <p className="error" role="alert">No se ha podido leer el taller: {filas.error}</p>
-        : visibles.length === 0 ? (
-          <p className="tt-nada">{todas.length === 0 ? 'No hay ningún trabajo en marcha.' : ver === 'entregar' && !busca && !tecnico && !tipo ? 'No hay nada terminado por entregar.'
-            : ver === 'cerrar' && !busca && !tecnico && !tipo ? 'No queda ningún trabajo por cerrar.' : 'Ningún trabajo cumple esos filtros.'}</p>
-        ) : (
-          <div className={`tt-tablero${columnas.length === 1 ? ' una' : ''}`} role="group" aria-label="Tablero del taller"
-            style={columnas.length === 1 ? undefined : { ['--tt-columnas' as string]: columnas.map((c) => (visibles.some((t) => t.columna === c.clave) ? 'minmax(0, 1.5fr)' : 'minmax(0, 1fr)')).join(' ') }}>
+      {filas === null ? <p className="suave">Cargando los trabajos…</p>
+        : !Array.isArray(filas) ? <p className="error" role="alert">No se han podido leer los equipos: {filas.error}</p>
+        : todas.length === 0 ? <p className="tt-nada">No hay ningún trabajo en marcha.</p>
+        : (
+          <div className={`tt-tablero${columnas.length === 1 ? ' una' : ''}`} role="group" aria-label="Trabajos en marcha"
+            style={columnas.length === 1 ? undefined : { ['--tt-columnas' as string]: columnas.map((c) => ancho(c.clave)).join(' ') }}>
             {columnas.map((col) => {
               const suyas = visibles.filter((t) => t.columna === col.clave)
-              const equipos = suyas.reduce((n, t) => n + t.equipos, 0)
               return (
-                <section key={col.clave} className={`tt-columna tt-${col.clave}`} aria-label={col.titulo}>
-                  <div className="tt-columna-cab">
-                    <h2>{col.titulo} <span className="tt-n">{suyas.length}</span></h2>
-                    <p>{suyas.length ? plural(equipos, 'equipo', 'equipos') : 'Nada aquí'}</p>
-                  </div>
-                  {suyas.length > 0 && <ul>{suyas.map((t) => (
-                    <li key={t.clave} className={`tt-tarjeta${claseUrgencia(urg?.de(t.trabajo_id) ?? null, urg?.catalogo ?? null)}`}>
-                      <div className="tt-tarjeta-cab">
-                        <Link className="tt-codigo mono" to={`/trabajos/${t.trabajo_id}`}>{codigoTrabajo(t.trabajo_id)}</Link>
-                        <span className="suave">{nombreTipo(t.trabajo_tipo, catalogo)}</span>
-                        <MarcaUrgencia nivel={urg?.de(t.trabajo_id) ?? null} catalogo={urg?.catalogo ?? null} hasta={urg?.guardada(t.trabajo_id)?.urgencia_hasta} />
-                      </div>
-                      {t.cliente && <p className="tt-cliente">{t.cliente}</p>}
-                      <p className="suave pequeno">{[t.centro, t.poblacion].filter(Boolean).join(' · ')}</p>
-                      <p className="pequeno tt-plan">{t.plan_id ? <Link className="mono" to={`/planes/${t.plan_id}`}>{t.plan_id}</Link> : <span className="suave">{TEXTO_SIN_PLAN}</span>}
-                        {t.zona && <span className="suave">zona {t.zona}</span>}</p>
-                      <Equipos t={t} />
-                      <Linea t={t} fechas={fechas} hoy={hoy} sinSalida={sinSalida(t)} />
-                      <p className="pequeno tt-pie">
-                        {t.trabajo && (t.trabajo.tecnico ? <span>{t.trabajo.tecnico}</span> : <Insignia tono="aviso">Sin técnico</Insignia>)}
-                        {parado(t) != null && <span className={viejo(t) ? 'tt-viejo' : 'suave'}>{parado(t) === 0 ? 'Movido hoy' : `${plural(parado(t)!, 'día', 'días')} parado`}</span>}
-                      </p>
-                      {pedidos && t.plan_id && (t.columna === 'entregar' || t.columna === 'cerrar') && !pedidos.trabajos.has(t.trabajo_id) && (
-                        <p className="tt-pedido pequeno">Sin pedido. <Link to={`/pedidos/borradores/${t.trabajo_id}`}>Preparar pedido</Link></p>
-                      )}
-                      <div className="tt-hacer">{accion(t)}</div>
-                    </li>
-                  ))}</ul>}
+                <section key={col.clave} className={`tt-columna tt-${col.clave}${suyas.length ? '' : ' vacia'}`} aria-label={col.titulo}>
+                  <h2><button type="button" className="tt-etapa" title={`${col.titulo}. ${col.ayuda}`} aria-pressed={ver === col.clave}
+                    aria-label={`${col.corto} (${suyas.length})`} onClick={() => poner({ columna: ver === col.clave ? '' : col.clave })}>
+                    <span className="tt-etapa-icono"><IconoEtapa etapa={col.clave} /></span>
+                    <span className="tt-etapa-n">{suyas.length}</span>
+                    <span className="tt-etapa-texto">{col.corto}</span>
+                  </button></h2>
+                  {suyas.length === 0 ? <p className="tt-nadie">Nada</p> : <ul>{suyas.map(ficha)}</ul>}
                 </section>
               )
             })}
           </div>
         )}
-      <p className="suave pequeno">Para ver los equipos uno a uno, <Link to="/equipos">Equipos</Link>.</p>
+      <p className="suave pequeno">{columnas.length === 1 ? 'Pulsa otra vez la cabecera para volver al tablero entero. ' : 'Pulsa un trabajo para abrirlo, o la cabecera de una columna para verla sola. '}
+        Los equipos, uno a uno, en <Link to="/equipos">Equipos</Link>.</p>
     </section>
   )
+
+  /** La tarjeta: resumen siempre a la vista (todo él es el botón) y, abierta, el detalle con lo que toca hacer.
+   *  Función de pintado y no componente: un componente declarado aquí dentro perdería lo escrito en sus formularios al releer. */
+  function ficha(t: TarjetaTrabajo) {
+    const nivel = urg?.de(t.trabajo_id) ?? null, dias = parado(t), ab = abierta(t), id = `tt-${t.clave.replace('|', '-')}`
+    const senal = senalDe(t, fechas, hoy, sinSalida(t))
+    const tipoNombre = nombreTipo(t.trabajo_tipo, catalogo)
+    const e = t.trabajo?.equipos
+    return (
+      <li key={t.clave} className={`tt-tarjeta${claseUrgencia(nivel, urg?.catalogo ?? null)}${ab ? ' abierta' : ''}`}>
+        <button type="button" className="tt-resumen" aria-expanded={ab} aria-controls={id} onClick={() => pulsar(t)}>
+          <span className="tt-linea1">
+            <span className="tt-tipo" aria-hidden="true"><IconoTipoTrabajo codigo={codigoDeTipo(t.trabajo_tipo) as Parameters<typeof IconoTipoTrabajo>[0]['codigo']} /></span>
+            <span className="tt-codigo mono">{codigoTrabajo(t.trabajo_id)}</span>
+            {!!dias && <span className={`tt-dias${viejo(t) ? ' viejo' : ''}`} title={`${plural(dias, 'día', 'días')} sin moverse`}>{dias} d</span>}
+          </span>
+          <span className="tt-centro">{t.centro || t.cliente || 'Sin centro'}</span>
+          <span className="tt-nombre-tipo">{tipoNombre} · {plural(t.equipos, 'equipo', 'equipos')}</span>
+          <span className="tt-senales">
+            <MarcaUrgencia nivel={nivel} catalogo={urg?.catalogo ?? null} hasta={urg?.guardada(t.trabajo_id)?.urgencia_hasta} />
+            {senal && <Insignia tono={senal.tono}>{senal.texto}</Insignia>}
+            {sinPedido(t) && <Insignia tono="aviso">Sin pedido</Insignia>}
+            {t.trabajo && !t.trabajo.tecnico_id && <Insignia tono="aviso">Sin técnico</Insignia>}
+          </span>
+          {t.columna === 'taller' && e && e.total > 0 && (
+            <span className="tt-avance"><progress value={e.terminados + e.entregados} max={e.total} aria-label={`Terminados de ${codigoTrabajo(t.trabajo_id)}`} />{e.terminados + e.entregados} de {e.total}</span>
+          )}
+        </button>
+        {ab && (
+          <div className="tt-detalle" id={id}>
+            <div className="tt-hacer">{accion(t)}</div>
+            <dl>
+              {t.cliente && <div><dt>Cliente</dt><dd>{t.cliente}{t.poblacion && <span className="suave"> · {t.poblacion}</span>}</dd></div>}
+              <div><dt>Plan</dt><dd>{t.plan_id ? <Link className="mono" to={`/planes/${t.plan_id}`}>{t.plan_id}</Link> : TEXTO_SIN_PLAN}{t.zona && <span className="suave"> · zona {t.zona}</span>}</dd></div>
+              {t.trabajo?.tecnico && <div><dt>Técnico</dt><dd>{t.trabajo.tecnico}</dd></div>}
+              {fechasDe(t, fechas, hoy).map(([que, cuando]) => <div key={que}><dt>{que}</dt><dd>{cuando}</dd></div>)}
+              {(t.equiposTarjeta ?? []).length > 0 && <div><dt>{t.equipos === 1 ? 'Equipo' : 'Equipos'}</dt><dd><ul className="tt-equipos">{t.equiposTarjeta!.map((n, i) => <li key={i}>{n.nombre}</li>)}</ul></dd></div>}
+              {sinPedido(t) && <div><dt>Pedido</dt><dd>Sin hacer. <Link to={`/pedidos/borradores/${t.trabajo_id}`}>Preparar pedido</Link></dd></div>}
+            </dl>
+            <Link className="tt-abrir" to={`/trabajos/${t.trabajo_id}`}>Abrir {codigoTrabajo(t.trabajo_id)}</Link>
+          </div>
+        )}
+      </li>
+    )
+  }
 
   /** El botón que hace avanzar el trabajo en su columna y, en segundo plano, la otra salida posible. */
   function accion(t: TarjetaTrabajo): ReactNode {
@@ -300,44 +361,40 @@ export function TableroTrabajos({ cliente, usuarioId, rol, params, setParams, vi
   }
 }
 
-/** Cuántos y cuáles: se despliega para ver los números de serie. Con parte ya terminada, la barra de avance. */
-function Equipos({ t }: { t: TarjetaTrabajo }) {
-  const e = t.trabajo?.equipos
-  const total = e?.total ?? 0, hechos = e ? e.terminados + e.entregados : 0
-  const nombres = t.equiposTarjeta ?? []
-  return (
-    <>
-      {nombres.length === 0 ? <p className="pequeno">{plural(t.equipos, 'equipo', 'equipos')}</p> : (
-        <details className="tt-equipos"><summary>{plural(t.equipos, 'equipo', 'equipos')}{total > t.equipos ? ` de ${total}` : ''}</summary>
-          <ul>{nombres.map((n, i) => <li key={i}>{n.nombre}</li>)}</ul></details>
-      )}
-      {t.columna === 'taller' && total > 0 && (
-        <div className="tt-avance"><progress value={hechos} max={total} aria-label={`Terminados de ${codigoTrabajo(t.trabajo_id)}`} /><span className="suave pequeno">{hechos} de {total} terminados</span></div>
-      )}
-    </>
-  )
+/** Lo que hay que saber de un vistazo, según la columna. */
+function senalDe(t: TarjetaTrabajo, fechas: FechasTablero | null, hoy: string, sinSalida: boolean): { texto: string; tono: TonoInsignia } | null {
+  const f = fechas?.porTrabajo.get(t.trabajo_id)
+  const cuando = (d: string) => { const r = cuandoRelativo(d, hoy); return r === 'hoy' || r === 'mañana' || r === 'ayer' ? r : diaCorto(d, hoy) }
+  const puesta = (que: string, d: string) => (d < hoy ? { texto: `${que} del ${diaCorto(d, hoy)} sin hacer`, tono: 'aviso' as const } : { texto: `${que} ${cuando(d)}`, tono: 'info' as const })
+  if (t.columna === 'previsto') {
+    if (t.donde_se_hace === 'CENTRO') return { texto: 'Se hace allí', tono: 'neutra' }
+    return f?.recogidaPrevista ? puesta('Recogida', f.recogidaPrevista) : sinSalida ? { texto: 'Sin salida', tono: 'aviso' } : null
+  }
+  if (t.columna === 'camino') return { texto: 'Falta darle entrada', tono: 'aviso' }
+  if (t.columna === 'taller') return null
+  if (t.columna === 'entregar') return f?.entregaPrevista ? puesta('Entrega', f.entregaPrevista) : sinSalida ? { texto: 'Sin salida', tono: 'aviso' } : null
+  return t.trabajo?.se_puede_cerrar === true ? { texto: 'Listo para cerrar', tono: 'ok' } : faltaResultado(t.trabajo?.motivo_no_cerrable) ? { texto: 'Falta el resultado', tono: 'aviso' } : null
 }
 
-/** La fecha que importa en cada columna. */
-function Linea({ t, fechas, hoy, sinSalida }: { t: TarjetaTrabajo; fechas: FechasTablero | null; hoy: string; sinSalida: boolean }) {
+/** Las fechas que constan, con cuánto hace o cuánto falta. */
+function fechasDe(t: TarjetaTrabajo, fechas: FechasTablero | null, hoy: string): [string, string][] {
   const f = fechas?.porTrabajo.get(t.trabajo_id)
-  const el = (texto: string, d: string) => <span>{texto} {diaCorto(d, hoy)} <span className="suave">({cuandoRelativo(d, hoy)})</span></span>
-  const partes: ReactNode[] = []
-  if (t.columna === 'previsto') {
-    if (t.donde_se_hace === 'CENTRO') partes.push(<span>Se hace en el centro</span>)
-    else if (f?.recogidaPrevista) partes.push(el('Recogida prevista', f.recogidaPrevista))
-    else if (sinSalida) partes.push(<Insignia tono="aviso">Sin salida prevista</Insignia>)
-  } else if (t.columna === 'camino') {
-    const d = f?.recogido ?? t.desde; if (d) partes.push(el('Recogido el', d))
-  } else if (t.columna === 'taller') {
-    if (f?.recogido) partes.push(el('Recogido el', f.recogido))
-  } else if (t.columna === 'entregar') {
-    if (t.terminado) partes.push(el('Terminado el', t.terminado))
-    if (f?.entregaPrevista) partes.push(el('Entrega prevista', f.entregaPrevista))
-    else if (sinSalida) partes.push(<Insignia tono="aviso">Sin entrega prevista</Insignia>)
-  } else {
-    const e = t.trabajo?.equipos
-    partes.push(<span>{e && e.entregados > 0 ? 'Todo entregado' : t.donde_se_hace === 'CENTRO' ? 'Hecho en el centro' : 'Sin equipos por mover'}</span>)
+  const l: [string, string | null | undefined][] = []
+  if (t.columna === 'previsto') l.push(['Recogida', f?.recogidaPrevista])
+  if (t.columna === 'camino') l.push(['Recogido', f?.recogido ?? t.desde])
+  if (t.columna === 'taller') l.push(['Recogido', f?.recogido])
+  if (t.columna === 'entregar') l.push(['Terminado', t.terminado], ['Entrega', f?.entregaPrevista])
+  return l.filter((x): x is [string, string] => !!x[1]).map(([que, d]) => [que, `${diaCorto(d, hoy)} (${cuandoRelativo(d, hoy)})`])
+}
+
+/** El recorrido del equipo: el cliente, la furgoneta, la herramienta, la caja lista y el visto. */
+function IconoEtapa({ etapa }: { etapa: ColumnaTrabajo }) {
+  const trazo: Record<ColumnaTrabajo, ReactNode> = {
+    previsto: <path d="M4 10v10h16V10M3 10l2-6h14l2 6zM9 20v-6h6v6" />,
+    camino: <><path d="M2 6h12v11H2zM14 10h4l4 4v3h-8z" /><circle cx="7" cy="18" r="2" /><circle cx="17.5" cy="18" r="2" /></>,
+    taller: <path d="M15 4a5 5 0 0 0-5 6.5L3.5 17 7 20.5l6.500-6.500A5 5 0 0 0 20 8l-3 2.500-3-1-1-3z" />,
+    entregar: <path d="M3 8l9-4 9 4v9l-9 4-9-4zM3 8l9 4 9-4M12 12v9" />,
+    cerrar: <><circle cx="12" cy="12" r="9" /><path d="M8 12.500l3 3 5-6" /></>,
   }
-  return partes.length ? <p className="pequeno tt-fechas">{partes.map((p, i) => <span key={i}>{p}</span>)}</p> : null
+  return <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">{trazo[etapa]}</svg>
 }

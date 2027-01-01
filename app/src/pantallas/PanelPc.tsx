@@ -189,7 +189,7 @@ export function PanelPc({ cliente }: { cliente: SupabaseClient }) {
 
         <Zona titulo="Se escapa" sub="Lleva demasiado tiempo quieto">
           <Grupo titulo="Mantenimiento">
-            <Cifra tono="escapa" texto="Equipos recogidos sin entrar al taller" a="/trabajos?estado=taller&vista=tablero"
+            <Cifra tono="escapa" texto="Equipos recogidos sin entrar al taller" a="/trabajos?estado=tablero&columna=camino"
               valor={de(recogidos, (d) => d.n)}
               sub={!fallo(recogidos) && recogidos && recogidos.dias != null ? `El que más, ${dias(recogidos.dias)}` : 'Desde ayer o antes'} />
             <Cifra tono="escapa" texto={`Trabajos abiertos hace más de ${DIAS_QUIETO} días`} a="/trabajos" valor={de(trabajos, (d) => d.quietos.n)}

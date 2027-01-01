@@ -167,7 +167,8 @@ begin
     raise exception 'El equipo original tiene que estar terminado en el taller';
   end if;
   if v_fila.terminado_en > p_fecha then raise exception 'No se puede entregar antes de terminar'; end if;
-  if exists (select 1 from public.equipos_prestamos p where p.trabajo_equipo_id = p_trabajo_equipo_id and p.recogido_en is null) then
+  -- Por el equipo y no solo por la fila: al rectificar, la fila es otra y el préstamo sigue.
+  if exists (select 1 from public.equipos_prestamos p where (p.trabajo_equipo_id = p_trabajo_equipo_id or p.equipo_original_id = p_equipo_retirado_id) and p.recogido_en is null) then
     raise exception 'Ya hay un equipo prestado en lugar de este: recógelo antes de dejar otro';
   end if;
   v_centro := coalesce((select pl.centro_id from public.planes pl where pl.id = v_trabajo.plan_id), v_trabajo.centro_id);

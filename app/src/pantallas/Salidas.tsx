@@ -5,7 +5,7 @@ import type { SupabaseClient } from '@supabase/supabase-js'
 import { cargarTecnicos, hoyEnEspana, listarSalidas, type ResumenSalida, type Tecnico } from '../lib/salidas'
 import { fechaCorta } from '../lib/vencimientos'
 import { sumarDias } from '../lib/fechas'
-import { TituloSeccion } from '../componentes/ui/Seccion'
+import { CabeceraPantalla } from '../componentes/ui/CabeceraPantalla'
 import { Insignia, type TonoInsignia } from '../componentes/ui/Piezas'
 import { FechaFiltro } from '../componentes/FechaFiltro'
 
@@ -33,7 +33,8 @@ export function ParadasYZonas({ s }: { s: ResumenSalida }) {
   )
 }
 
-export function Salidas({ cliente }: { cliente: SupabaseClient }) {
+/** `enPestana`: dentro de Rutas, que ya pone la cabecera y «Preparar salida». */
+export function Salidas({ cliente, enPestana = false }: { cliente: SupabaseClient; enPestana?: boolean }) {
   const [params, setParams] = useSearchParams()
   const hoy = hoyEnEspana()
   const [datos, setDatos] = useState<{ salidas: ResumenSalida[]; tecnicos: Tecnico[] } | null>(null)
@@ -61,10 +62,10 @@ export function Salidas({ cliente }: { cliente: SupabaseClient }) {
   const nombre = (id: string | null) => datos?.tecnicos.find((t) => t.id === id)?.nombre ?? 'Sin técnico'
   return (
     <section>
-      <div className="titulo-con-accion">
-        <TituloSeccion etiqueta="Rutas del técnico" titulo="Salidas" />
-        <Link className="boton" to="/salidas/nueva">Nueva salida</Link>
-      </div>
+      {!enPestana && (
+        <CabeceraPantalla etiqueta="Planificar" titulo="Salidas" sub="Las rutas del técnico: qué día sale, con qué paradas y cómo va."
+          acciones={<Link className="boton" to="/salidas/nueva">Preparar salida</Link>} />
+      )}
       <div className="filtros" role="group" aria-label="Filtro de fechas">
         <FechaFiltro etiqueta="Desde" valor={desde} max={hasta || undefined} onAplicar={(f) => cambiar({ desde: f || null })} />
         <FechaFiltro etiqueta="Hasta" valor={hasta} min={desde} onAplicar={(f) => cambiar({ hasta: f || null })} />

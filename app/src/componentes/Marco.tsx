@@ -284,7 +284,7 @@ export const AYUDA_GRUPO: Record<string, string> = {
   planificar: 'Organizar lo que viene: avisos de clientes, planes de mantenimiento, salidas, confirmar visitas y rutas',
   seguir: 'Ver cómo va lo que está en marcha: trabajos, taller, equipos y sus movimientos, materiales y cargos',
   facturar: 'Lo hecho que hay que pasar a pedido en Líder: pedidos, trabajos por facturar y lo ya enviado',
-  configurar: 'Datos de clientes, centros, planes y equipos, revisar datos, usuarios, series y registro de jornada',
+  configurar: 'Datos de clientes, centros, planes y equipos, revisar datos, usuarios y registro de jornada',
 }
 
 /** Título de apartado del menú del PC: pliega y despliega el apartado y enseña su texto de guía al pasar el ratón o con Tab. */

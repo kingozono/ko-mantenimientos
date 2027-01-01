@@ -177,7 +177,8 @@ describe('Ruta del día · pestaña «Seguimiento de hoy» (PC)', () => {
     montar('oficina', '/ruta?vista=salidas')
     const pestanas = await screen.findByRole('navigation', { name: 'Rutas' })
     expect(within(pestanas).getByRole('link', { name: 'Salidas' })).toHaveAttribute('aria-current', 'page')
-    expect(await screen.findByRole('heading', { name: 'Salidas' })).toBeInTheDocument()
+    expect(await screen.findByRole('group', { name: 'Filtro de fechas' })).toBeInTheDocument()
+    expect(within(document.querySelector('.cp-cabecera') as HTMLElement).getByRole('link', { name: 'Preparar salida' })).toHaveAttribute('href', '/salidas/nueva')
     expect(within(screen.getByRole('navigation', { name: 'Principal' })).getByRole('link', { name: 'Rutas' })).toHaveClass('active')
   })
 

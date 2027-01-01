@@ -6,7 +6,7 @@ import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react'
 import { Link, useNavigate, useSearchParams } from 'react-router-dom'
 import type { SupabaseClient } from '@supabase/supabase-js'
 import type { Perfil } from '../lib/sesion'
-import { TituloSeccion } from '../componentes/ui/Seccion'
+import { CabeceraPantalla } from '../componentes/ui/CabeceraPantalla'
 import { codigoTrabajo } from '../lib/trabajoCodigo'
 import { IconoTipoTrabajo } from '../componentes/IconoTipoTrabajo'
 import { buscarDestinos, cargarDestinos, type Destino } from '../lib/avisos'
@@ -267,7 +267,7 @@ export function NuevoTrabajo({ cliente, perfil }: { cliente: SupabaseClient; per
 
   return (
     <section className="nuevo-trabajo">
-      <TituloSeccion etiqueta="Trabajos" titulo="Nuevo trabajo" sub="Elige el tipo de trabajo. Cada tipo pide lo que dice el catálogo: plan, o cliente y centro, o nada." />
+      <CabeceraPantalla volver={<Link to="/trabajos">← Trabajos</Link>} titulo="Nuevo trabajo" sub="Elige el tipo: cada uno pide lo suyo (un plan, un cliente y su centro, o nada)." />
       {sinConfirmar && (
         <p className="aviso-linea" role="status">
           Hay un trabajo sin confirmar con estos datos (no llegó la respuesta). Pulsa «Comprobar y abrir»: si ya se abrió, no se repetirá.

@@ -18,7 +18,7 @@ import type { CodigoTipo } from '../lib/nuevoTrabajo'
 import { ClaveGuardado, GuardadoPendiente, esRechazoDefinitivo, textoError } from '../lib/escritura'
 import {
   EFECTO_TIPO, TEXTO_TIPO, TIPOS_AVISO, TIPOS_EDITABLES, TIPO_TRABAJO_PROPUESTO, abreTrabajo, antiguedad, rechazoRegistrar, tipoTrabajoEnviado,
-  tiposTrabajoAviso, trabajoDelAviso, buscarDestinos, cambiosAviso, cargarDestinos, cerrar, editar, leerAvisos,
+  tiposTrabajoAviso, trabajoDelAviso, buscarDestinos, cambiosAviso, cargarDestinos, cerrar, editar, leerAvisosAbiertos, leerAvisosCerrados,
   presupuestoEnviado, registrar, tipoYPlanEditables, validarAviso, validarEdicion,
   type Aviso, type BorradorEdicion, type Destino, type NuevoAviso as NuevoAvisoDatos, type TipoAviso,
 } from '../lib/avisos'
@@ -34,24 +34,39 @@ export function Avisos({ cliente, perfil }: { cliente: SupabaseClient; perfil: P
   const estado = params.get('estado') === 'cerrados' ? 'CERRADO' : 'ABIERTO'
   const tipo = (TIPOS_AVISO as string[]).includes(params.get('tipo') ?? '') ? params.get('tipo') as TipoAviso : null
   const nuevo = params.get('nuevo') === '1'
-  const [lista, setLista] = useState<{ de: string; avisos: Aviso[] } | { de: string; error: string } | null>(null)
+  const [lista, setLista] = useState<{ de: string; avisos: Aviso[]; hayMas?: boolean } | { de: string; error: string } | null>(null)
+  const [trayendo, setTrayendo] = useState(false)
+  const [errorMas, setErrorMas] = useState<string | null>(null)
+  // Los cerrados se piden ya filtrados por tipo; los abiertos se leen todos y se filtran aquí.
+  const de = estado === 'CERRADO' ? `CERRADO ${tipo ?? ''}` : 'ABIERTO'
   const [aviso, setAviso] = useState<{ texto: string; trabajoId: number | null } | null>(null)
 
   const leer = useCallback(() => {
     let vivo = true
-    leerAvisos(cliente, estado)
-      .then((avisos) => { if (vivo) setLista({ de: estado, avisos }) })
-      .catch((e: Error) => { if (vivo) setLista({ de: estado, error: e.message }) })
+    setErrorMas(null)
+    ;(estado === 'CERRADO' ? leerAvisosCerrados(cliente, tipo) : leerAvisosAbiertos(cliente).then((avisos) => ({ avisos, hayMas: false })))
+      .then((r) => { if (vivo) setLista({ de, ...r }) })
+      .catch((e: Error) => { if (vivo) setLista({ de, error: e.message }) })
     return () => { vivo = false }
-  }, [cliente, estado])
+  }, [cliente, estado, tipo, de])
   useEffect(() => leer(), [leer])
+
+  async function masAntiguos() {
+    if (!lista || !('avisos' in lista) || trayendo) return
+    setTrayendo(true); setErrorMas(null)
+    try {
+      const r = await leerAvisosCerrados(cliente, tipo, lista.avisos.length)
+      setLista((l) => (l && 'avisos' in l && l.de === de
+        ? { de, hayMas: r.hayMas, avisos: [...l.avisos, ...r.avisos.filter((a) => !l.avisos.some((x) => x.id === a.id))] } : l))
+    } catch (e) { setErrorMas((e as Error).message) } finally { setTrayendo(false) }
+  }
 
   const cambiar = (k: string, v: string | null) => {
     const n = new URLSearchParams(params)
     if (v) n.set(k, v); else n.delete(k)
     setParams(n, { replace: true })
   }
-  const visibles = lista && 'avisos' in lista && lista.de === estado ? lista.avisos.filter((a) => !tipo || a.tipo === tipo)
+  const visibles = lista && 'avisos' in lista && lista.de === de ? lista.avisos.filter((a) => !tipo || a.tipo === tipo)
     .sort((a, b) => Number(!!b.por_decidir_desde) - Number(!!a.por_decidir_desde)) : null
 
   return (
@@ -87,7 +102,7 @@ export function Avisos({ cliente, perfil }: { cliente: SupabaseClient; perfil: P
           </select>
         </label>
       </div>
-      {!lista || lista.de !== estado ? <p className="suave">Cargando los avisos…</p>
+      {!lista || lista.de !== de ? <p className="suave">Cargando los avisos…</p>
         : 'error' in lista ? <p className="error" role="alert">No se han podido leer los avisos: {lista.error}</p>
         : visibles!.length === 0 ? <p>{`No hay avisos ${estado === 'ABIERTO' ? 'abiertos' : 'cerrados'}${tipo ? ' de este tipo' : ''}.`}
           {tipo && <>{' '}<button type="button" className="secundario" onClick={() => cambiar('tipo', null)}>Ver todos</button></>}</p>
@@ -96,6 +111,10 @@ export function Avisos({ cliente, perfil }: { cliente: SupabaseClient; perfil: P
             {visibles!.map((a) => <AvisoItem key={a.id} a={a} cliente={cliente} perfil={perfil} alCambiar={leer} />)}
           </ul>
         )}
+      {lista && 'avisos' in lista && lista.de === de && lista.hayMas && (
+        <p><button type="button" className="secundario" disabled={trayendo} onClick={() => void masAntiguos()}>{trayendo ? 'Cargando…' : 'Ver avisos más antiguos'}</button></p>
+      )}
+      {errorMas && <p className="error" role="alert">No se han podido leer los avisos más antiguos: {errorMas}</p>}
     </section>
   )
 }

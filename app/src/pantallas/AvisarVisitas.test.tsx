@@ -1,4 +1,4 @@
-// Avisar y confirmar visitas (administración, 23/12/2026), en pantalla y con datos ficticios. Lo que no puede fallar: abrir
+// Confirmar visitas (administración, 23/12/2026), en pantalla y con datos ficticios. Lo que no puede fallar: abrir
 // WhatsApp o el correo NO anota nada; avisar no confirma; y sin la migración la pantalla sirve igual.
 import { beforeAll, describe, expect, it } from 'vitest'
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
@@ -45,7 +45,7 @@ const filtro = (n: RegExp) => within(screen.getByRole('group', { name: 'Filtrar 
 // jsdom no abre enlaces: se corta la navegación, como si se abriera otra pestaña.
 beforeAll(() => document.addEventListener('click', (e) => { if ((e.target as Element).closest?.('a[target=_blank],a[href^="mailto:"],a[href^="tel:"]')) e.preventDefault() }))
 
-describe('Avisar y confirmar visitas', () => {
+describe('Confirmar visitas', () => {
   it('por WhatsApp: el enlace lleva el mensaje; abrir no anota nada; con «Sí» se anota una vez y no se confirma', async () => {
     const t = tablas()
     const f = montar(t)

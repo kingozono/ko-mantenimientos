@@ -54,6 +54,23 @@ async function elegir(texto: string, opcion: RegExp | string) {
 }
 
 describe('Avisos', LARGA, () => {
+  it('cerrados: con 500 no falta ninguno; el tipo se pide a la base y los más antiguos salen al pulsar (auditoría I06)', async () => {
+    const t = tablasAvisos() as unknown as Record<string, Record<string, unknown>[]>
+    const base = t.v_avisos.find((a) => a.estado === 'CERRADO') ?? { ...t.v_avisos[0], estado: 'CERRADO', resolucion: 'Hecho', cerrado_en: '2026-01-01T10:00:00Z' }
+    // El más antiguo de todos es el único presupuesto: con el corte de antes (200 y después filtrar) no salía.
+    t.v_avisos = Array.from({ length: 500 }, (_, i) => ({ ...base, id: 9000 + i, tipo: i === 0 ? 'PRESUPUESTO' : 'INCIDENCIA', recibido_en: new Date(Date.UTC(2025, 0, 1, 0, i)).toISOString() }))
+    montar('/avisos?estado=cerrados&tipo=PRESUPUESTO', { tablas: t as never })
+    expect(await aviso(9000)).toBeInTheDocument()
+    cleanup()
+    montar('/avisos?estado=cerrados', { tablas: t as never })
+    expect(await aviso(9499)).toBeInTheDocument()
+    for (const n of [400, 500]) {
+      await userEvent.click(screen.getByRole('button', { name: 'Ver avisos más antiguos' }))
+      await waitFor(() => expect(screen.getAllByRole('listitem', { name: /^Aviso / })).toHaveLength(n), ESPERA)
+    }
+    expect(screen.queryByRole('button', { name: 'Ver avisos más antiguos' })).toBeNull()
+  })
+
   it('sin avisos del tipo elegido, lo dice así (no «no hay avisos») y deja quitar el filtro (auditoría M02)', async () => {
     const t = tablasAvisos()
     for (const n of ['v_avisos', 'avisos'] as const) {

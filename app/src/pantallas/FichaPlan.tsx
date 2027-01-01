@@ -60,7 +60,7 @@ export function FichaPlan({ cliente, perfil }: { cliente: SupabaseClient; perfil
     ? carga.ficha.trabajos.filter((t) => t.estado === 'ABIERTO').map((t) => trabajoDelPlan(t, carga.ficha.equipos)) : []), [carga])
   const { lectura: recogidas, aperturas } = useRecogidasDelPlan(cliente, abiertos, 0)
 
-  const volver = <Link to="/vencimientos">← Vencimientos</Link>
+  const volver = <Link to="/vencimientos">← Planes SAT</Link>
   if (carga.tipo === 'cargando') return <FichaV2><p className="fv-volver">{volver}</p><p className="suave">Cargando…</p></FichaV2>
   if (carga.tipo === 'error') return <FichaV2><p className="fv-volver">{volver}</p><FilaFicha tono="error" rol="alert">No se ha podido leer el plan: {carga.mensaje}</FilaFicha></FichaV2>
   if (carga.tipo === 'no') return <FichaV2><p className="fv-volver">{volver}</p><h1>Plan {planId}</h1><p>No existe o no tienes permiso para verlo.</p></FichaV2>

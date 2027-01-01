@@ -3,6 +3,7 @@
 // uno que terminó, con motivo. Todo va por la cola del móvil (#32) y fn_movil_enviar
 // (trabajo_equipo_terminar, trabajo_equipo_situacion, rectificar): aquí solo se LEE.
 import type { SupabaseClient } from '@supabase/supabase-js'
+import { enTrozos } from './enTrozos'
 import { compararPlan, todas } from './vencimientos'
 import type { FilaEquipos, NivelDetalle, Situacion } from './recogida'
 
@@ -53,22 +54,18 @@ export const SITUACIONES_TALLER_CENTRO: Situacion[] = ['EN_TALLER', 'PARCIAL', '
 /** Filas recibidas en el taller (BD-16). Vacío si la columna aún no existe (42703) o no hay candidatas. */
 export async function recibidasEnTaller(cliente: SupabaseClient, ids: number[]): Promise<Set<number>> {
   if (ids.length === 0) return new Set()
-  const r = await cliente.from('trabajo_equipos').select('id, recibido_en').in('id', ids)
-  if (r.error) {
-    if ((r.error as { code?: string }).code === '42703') return new Set()   // BD-16 sin aplicar: nada de un trabajo del centro ha entrado
-    throw new Error(r.error.message)
+  try {
+    const filas = await enTrozos<{ id: number; recibido_en: string | null }, number>(ids, (t) => cliente.from('trabajo_equipos').select('id, recibido_en').in('id', t))
+    return new Set(filas.filter((f) => f.recibido_en).map((f) => Number(f.id)))
+  } catch (e) {
+    if ((e as { code?: string }).code === '42703') return new Set()   // BD-16 sin aplicar: nada de un trabajo del centro ha entrado
+    throw e
   }
-  return new Set(((r.data ?? []) as { id: number; recibido_en: string | null }[]).filter((f) => f.recibido_en).map((f) => Number(f.id)))
 }
 
 type FilaBD = { id: number; trabajo_id: number; equipo_id: number | null; cantidad: number; situacion: Situacion;
   actualizado_por: string | null; anulado: boolean; equipos: { modelo: string | null; numero_serie: string | null } | null
   actualizado_en?: string | null; terminado_en?: string | null; baja_sin_reparar_en?: string | null }
-
-function comprobar<T>(r: { data: T | null; error: { message: string } | null }): T {
-  if (r.error) throw new Error(r.error.message)
-  return r.data as T
-}
 
 export async function cargarTaller(cliente: SupabaseClient): Promise<TrabajoTaller[]> {
   // Por RLS, el técnico solo ve las filas de sus trabajos (o de los sin asignar).
@@ -81,8 +78,8 @@ export async function cargarTaller(cliente: SupabaseClient): Promise<TrabajoTall
   // Los trabajos de taller, enteros. D-T2 = C: de los trabajos «en el centro», solo los equipos que de verdad han entrado en el
   // taller (recibido_en, BD-16); ver SITUACIONES_TALLER_CENTRO.
   const [progreso, donde] = await Promise.all([
-    cliente.from('v_trabajos_progreso').select('trabajo_id, plan_id, estado, nivel_detalle').in('trabajo_id', ids).then(comprobar),
-    cliente.from('trabajos').select('id, donde_se_hace, tipo, tecnico_id, abierto_en, centro_id').in('id', ids).then(comprobar),
+    enTrozos(ids, (t) => cliente.from('v_trabajos_progreso').select('trabajo_id, plan_id, estado, nivel_detalle').in('trabajo_id', t)),
+    enTrozos(ids, (t) => cliente.from('trabajos').select('id, donde_se_hace, tipo, tecnico_id, abierto_en, centro_id').in('id', t)),
   ]) as [{ trabajo_id: number; plan_id: string | null; estado: string; nivel_detalle: NivelDetalle }[],
     { id: number; donde_se_hace: string; tipo?: string | null; tecnico_id?: string | null; abierto_en?: string | null; centro_id?: number | null }[]]
   const trabajoDe = new Map((donde ?? []).map((t) => [Number(t.id), t]))
@@ -98,16 +95,16 @@ export async function cargarTaller(cliente: SupabaseClient): Promise<TrabajoTall
   const abiertos = (progreso ?? []).filter((p) => p.estado === 'ABIERTO' && conFilas.has(p.trabajo_id))
   // #403: un trabajo puede no tener plan. Solo se piden los planes que existen (nunca un `in` con vacíos).
   const planesIds = [...new Set(abiertos.map((p) => p.plan_id).filter((x): x is string => !!x))]
-  const planes = planesIds.length === 0 ? [] : comprobar(await cliente.from('planes')
-    .select('id, centros(id, nombre, clientes(id, nombre))').in('id', planesIds)) as unknown as
+  const planes = planesIds.length === 0 ? [] : await enTrozos(planesIds, (t) => cliente.from('planes')
+    .select('id, centros(id, nombre, clientes(id, nombre))').in('id', t)) as unknown as
     { id: string; centros: { id?: number | null; nombre: string | null; clientes: { id?: number | null; nombre: string } | null } | null }[]
   const plan = new Map(planes.map((p) => [p.id, p]))
   // AUD-10 y dictamen del #549: un trabajo SIN plan con centro propio (reparación, incidencia…) enseña su cliente y su centro, y se
   // encuentra por ellos. Uno interno sin centro (FAB, INT) se queda sin cliente: no se inventa nada.
   const centrosIds = [...new Set(abiertos.filter((p) => !p.plan_id).map((p) => trabajoDe.get(p.trabajo_id)?.centro_id)
     .filter((x): x is number => x != null))]
-  const centros = centrosIds.length === 0 ? [] : comprobar(await cliente.from('centros')
-    .select('id, nombre, clientes(id, nombre)').in('id', centrosIds)) as unknown as
+  const centros = centrosIds.length === 0 ? [] : await enTrozos(centrosIds, (t) => cliente.from('centros')
+    .select('id, nombre, clientes(id, nombre)').in('id', t)) as unknown as
     { id: number; nombre: string | null; clientes: { id?: number | null; nombre: string } | null }[]
   const centroDe = new Map(centros.map((c) => [Number(c.id), c]))
   const sinSalida = await recogidosSinSalida(cliente, abiertos.map((p) => p.trabajo_id))
@@ -171,9 +168,7 @@ async function recogidosSinSalida(cliente: SupabaseClient, ids: number[]): Promi
   const m = new Map<number, 'TRAS_CIERRE' | 'SIN_SALIDA'>()
   if (ids.length === 0) return m
   try {
-    const r = await cliente.from('v_recogidos_sin_salida').select('trabajo_id, tras_cierre').in('trabajo_id', ids)
-    if (r.error) return m
-    for (const f of (r.data ?? []) as { trabajo_id: number; tras_cierre: boolean }[]) {
+    for (const f of await enTrozos<{ trabajo_id: number; tras_cierre: boolean }, number>(ids, (t) => cliente.from('v_recogidos_sin_salida').select('trabajo_id, tras_cierre').in('trabajo_id', t))) {
       if (f.tras_cierre || !m.has(f.trabajo_id)) m.set(f.trabajo_id, f.tras_cierre ? 'TRAS_CIERRE' : 'SIN_SALIDA')
     }
   } catch { /* sin la vista: sin marca */ }

@@ -9,7 +9,8 @@ import type { Perfil } from '../lib/sesion'
 import { hoyEnEspana, sumarDias } from '../lib/fechas'
 import { TEXTO_SIN_PLAN, fechaCorta } from '../lib/vencimientos'
 import { TEXTO_SITUACION } from '../lib/recogida'
-import { TituloSeccion } from '../componentes/ui/Seccion'
+import { CabeceraPantalla } from '../componentes/ui/CabeceraPantalla'
+import { PestanasMovimientos } from '../componentes/PestanasMovimientos'
 import { Insignia } from '../componentes/ui/Piezas'
 import {
   REPARTIDO, diaEnEspana, filtrarRecogidos, horaEnEspana, leerRecogidos, llegoMasTarde, totalRecogido, type Recogida,
@@ -49,14 +50,10 @@ export function Recogidos({ cliente, perfil }: { cliente: SupabaseClient; perfil
 
   return (
     <section className="equipos-recogidos">
-      <div className="titulo-con-accion">
-        <TituloSeccion etiqueta="Historial" titulo="Equipos recogidos"
-          sub="Cada recogida registrada entre dos fechas, con su hora y quién la hizo, aunque el equipo ya esté en el taller o entregado. Solo consulta." />
-        <span className="acciones-titulo">
-          <Link to="/equipos" className="boton secundario">Dónde está cada equipo</Link>
-          {' '}<button className="secundario" onClick={() => setIntento((n) => n + 1)} disabled={filas === null && !fechasMal}>Actualizar</button>
-        </span>
-      </div>
+      <CabeceraPantalla etiqueta="Movimientos" titulo="Equipos recogidos" sub="Cada recogida registrada entre dos fechas, con su hora y quién la hizo, aunque el equipo ya esté en el taller o entregado. Solo consulta."
+        acciones={<><Link to="/equipos" className="boton secundario">Dónde está cada equipo</Link>
+          <button className="secundario" onClick={() => setIntento((n) => n + 1)} disabled={filas === null && !fechasMal}>Actualizar</button></>} />
+      <PestanasMovimientos />
       <form className="filtros" role="search" onSubmit={(e) => e.preventDefault()}>
         <label>Recogidos desde <input type="date" value={desde} max={hoy} onChange={(e) => poner('desde', e.target.value)} /></label>
         <label>hasta <input type="date" value={hasta} max={hoy} onChange={(e) => poner('hasta', e.target.value)} /></label>

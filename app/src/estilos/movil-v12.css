@@ -202,8 +202,6 @@ button.mv-plan-boton:hover, button.mv-plan-boton:active { background: none; bord
 .mv-equipo-sin { color: var(--color-suave); font-weight: 600; }
 .mv-equipo-pildoras { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 5px; margin-left: auto; }
 .mv-equipo-centro { font-size: 0.75rem; color: var(--color-suave); }
-.mv-equipo .mv-boton-fila { align-self: flex-end; margin-bottom: 6px; padding-left: 14px; padding-right: 14px; }
-.mv-boton.mv-boton-fila, a.mv-boton.mv-boton-fila { min-height: var(--toque); font-size: 0.8125rem; }
 .mv-vacio { margin: 0; color: var(--color-suave); }
 .mv-pie { margin: 4px 0 12px; text-align: center; font-size: 0.8125rem; }
 .mv-pie a { display: inline-flex; align-items: center; min-height: var(--toque); }

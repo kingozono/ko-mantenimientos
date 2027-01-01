@@ -7,7 +7,8 @@ import type { SupabaseClient } from '@supabase/supabase-js'
 import type { Perfil } from '../lib/sesion'
 import { hoyEnEspana, sumarDias } from '../lib/fechas'
 import { TEXTO_SIN_PLAN, fechaCorta } from '../lib/vencimientos'
-import { TituloSeccion } from '../componentes/ui/Seccion'
+import { CabeceraPantalla } from '../componentes/ui/CabeceraPantalla'
+import { PestanasMovimientos } from '../componentes/PestanasMovimientos'
 import { Insignia } from '../componentes/ui/Piezas'
 import {
   filtrarEntregados, leerEntregados, nombreEntregado, textoClienteCentro, totalEquipos, type FilaEntregada,
@@ -43,14 +44,10 @@ export function Entregados({ cliente, perfil }: { cliente: SupabaseClient; perfi
 
   return (
     <section className="equipos-entregados">
-      <div className="titulo-con-accion">
-        <TituloSeccion etiqueta="Historial" titulo="Equipos entregados"
-          sub="Todo lo entregado entre dos fechas, aunque el trabajo ya esté cerrado. Solo consulta." />
-        <span className="acciones-titulo">
-          <Link to="/equipos" className="boton secundario">Dónde está cada equipo</Link>
-          {' '}<button className="secundario" onClick={() => setIntento((n) => n + 1)} disabled={filas === null && !fechasMal}>Actualizar</button>
-        </span>
-      </div>
+      <CabeceraPantalla etiqueta="Movimientos" titulo="Equipos entregados" sub="Todo lo entregado entre dos fechas, aunque el trabajo ya esté cerrado. Solo consulta."
+        acciones={<><Link to="/equipos" className="boton secundario">Dónde está cada equipo</Link>
+          <button className="secundario" onClick={() => setIntento((n) => n + 1)} disabled={filas === null && !fechasMal}>Actualizar</button></>} />
+      <PestanasMovimientos />
       <form className="filtros" role="search" onSubmit={(e) => e.preventDefault()}>
         <label>Entregados desde <input type="date" value={desde} max={hoy} onChange={(e) => poner('desde', e.target.value)} /></label>
         <label>hasta <input type="date" value={hasta} max={hoy} onChange={(e) => poner('hasta', e.target.value)} /></label>

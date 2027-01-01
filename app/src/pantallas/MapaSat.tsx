@@ -2,12 +2,12 @@
 // Arriba, las cifras de la cartera (clientes, centros, planes, equipos, zonas y facturación estimada) y lo cumplido
 // del año. Con «Mapa», el mapa de provincias de España, coloreado por la métrica que se elija, por provincia o por
 // comunidad; al pinchar una, su resumen con sus zonas de reparto y sus centros, y el enlace a Planes SAT filtrado.
-// «Planificar salidas» lleva a preparar una salida (la pantalla de siempre). Solo lee: los cálculos, en lib/mapaSat.ts.
+// «Preparar salida» lleva a preparar una salida (la pantalla de siempre). Solo lee: los cálculos, en lib/mapaSat.ts.
 // El estado del mapa va en la dirección (?mapa=1&metrica=…&por=…&sel=…): se puede guardar y compartir.
 import { Suspense, lazy, useEffect, useMemo, useState } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
 import type { SupabaseClient } from '@supabase/supabase-js'
-import { TituloSeccion } from '../componentes/ui/Seccion'
+import { CabeceraPantalla } from '../componentes/ui/CabeceraPantalla'
 import { hoyEnEspana } from '../lib/fechas'
 import {
   DIAS_PROXIMOS, ESCALA, METRICAS, SIN_DATOS, calcularCartera, colorDe, entero, esMetrica, esPorcentaje, euros, leerDatosMapa, porcentajeCumplido, porcentajeServicios,
@@ -60,17 +60,15 @@ export function MapaSat({ cliente }: { cliente: SupabaseClient }) {
 
   return (
     <div className="mapa-sat">
-      <div className="mapa-sat-cabecera">
-        <TituloSeccion etiqueta="Planificar" titulo="Mapa de Planes SAT"
-          sub="La cartera de planes de mantenimiento: lo que hay, lo que vale y lo que llevamos hecho este año." />
-        <div className="mapa-sat-acciones">
+      <CabeceraPantalla lisa etiqueta="Planificar" titulo="Mapa de Planes SAT"
+        sub="La cartera de planes de mantenimiento: lo que hay, lo que vale y lo que llevamos hecho este año."
+        acciones={<>
           <button type="button" className="boton secundario" aria-expanded={abierto} aria-controls="mapa-sat-mapa"
             onClick={() => poner({ mapa: abierto ? null : '1' })}>
             {abierto ? 'Ocultar mapa' : 'Mapa'}
           </button>
-          <Link className="boton mapa-sat-planificar" to="/salidas/nueva">Planificar salidas</Link>
-        </div>
-      </div>
+          <Link className="boton mapa-sat-planificar" to="/salidas/nueva">Preparar salida</Link>
+        </>} />
 
       {carga.tipo === 'cargando' && <p role="status">Leyendo los planes…</p>}
       {carga.tipo === 'error' && (

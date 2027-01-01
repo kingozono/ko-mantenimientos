@@ -3,6 +3,7 @@
 // anotó y qué equipo. Solo lectura. [Rediseño App PC] Movimientos.
 // Lo que llega con la furgoneta al cerrar una salida NO es un «recibido»: sale en «Recogidos». Repositorio público: sin datos.
 import type { SupabaseClient } from '@supabase/supabase-js'
+import { enTrozos } from './enTrozos'
 import { ORIGENES_ENTRADA_LECTURA, type OrigenEntradaLeido } from './recogida'
 import { diaEnEspana } from './recogidos'
 
@@ -55,15 +56,15 @@ export async function leerRecibidos(cliente: SupabaseClient, desde: string, hast
   const filasIds = [...new Set(enRango.map((e) => Number(e.registro_id)).filter(Number.isFinite))]
   const autores = [...new Set(enRango.map((e) => e.autor).filter((a): a is string => !!a))]
   const [trabajos, filas, usuarios] = await Promise.all([
-    trabajoIds.length ? cliente.from('trabajos').select('id, tipo, estado, plan_id, centro_id, centros(numero, nombre, poblacion, clientes(codigo_erp, nombre)), planes(centros(numero, nombre, poblacion, clientes(codigo_erp, nombre)))')
-      .in('id', trabajoIds).then(comprobar) : Promise.resolve([]),
-    filasIds.length ? cliente.from('trabajo_equipos').select('id, equipo_id').in('id', filasIds).then(comprobar) : Promise.resolve([]),
+    enTrozos(trabajoIds, (t) => cliente.from('trabajos').select('id, tipo, estado, plan_id, centro_id, centros(numero, nombre, poblacion, clientes(codigo_erp, nombre)), planes(centros(numero, nombre, poblacion, clientes(codigo_erp, nombre)))')
+      .in('id', t)),
+    enTrozos(filasIds, (t) => cliente.from('trabajo_equipos').select('id, equipo_id').in('id', t)),
     autores.length ? cliente.from('usuarios').select('id, nombre').in('id', autores).then(comprobar) : Promise.resolve([]),
   ])
   const equipoDeFila = new Map((filas as { id: number; equipo_id: number | null }[]).map((f) => [f.id, f.equipo_id]))
   const equipoIds = [...new Set([...equipoDeFila.values()].filter((x): x is number => x != null))]
-  const equipos = equipoIds.length ? comprobar(await cliente.from('equipos').select('id, modelo, numero_serie').in('id', equipoIds)) as
-    { id: number; modelo: string | null; numero_serie: string | null }[] : []
+  const equipos = await enTrozos<{ id: number; modelo: string | null; numero_serie: string | null }, number>(equipoIds,
+    (t) => cliente.from('equipos').select('id, modelo, numero_serie').in('id', t))
   type CentroLeido = { numero: string; nombre: string | null; poblacion: string | null; clientes: { codigo_erp: string; nombre: string } | null }
   type T = { id: number; tipo: string; estado: 'ABIERTO' | 'CERRADO' | 'ANULADO'; plan_id: string | null
     planes: { centros: CentroLeido | null } | null

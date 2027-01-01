@@ -4,7 +4,7 @@
 import { Link, useSearchParams } from 'react-router-dom'
 import type { SupabaseClient } from '@supabase/supabase-js'
 import type { Perfil } from '../lib/sesion'
-import { TituloSeccion } from '../componentes/ui/Seccion'
+import { CabeceraPantalla } from '../componentes/ui/CabeceraPantalla'
 import { SeguimientoRuta } from './SeguimientoRuta'
 import { esAccionFiltro } from '../lib/seguimientoRuta'
 
@@ -25,7 +25,8 @@ export function RutaConSeguimiento({ cliente, miRuta, salidas = null }: {
   const a = (v: string) => { const p = new URLSearchParams(params); p.set('vista', v); p.delete('accion'); return `/ruta?${p.toString()}` }
   return (
     <section className="ruta-con-seguimiento">
-      <TituloSeccion etiqueta="Planificar" titulo="Rutas" sub="Cómo van las salidas de hoy y la preparación de las próximas." />
+      <CabeceraPantalla etiqueta="Planificar" titulo="Rutas" sub="Cómo van las salidas de hoy y la preparación de las próximas."
+        acciones={salidas && <Link className="boton" to="/salidas/nueva">Preparar salida</Link>} />
       <nav className="pestanas-ruta" aria-label="Rutas">
         <Link to={a(VISTA_SEGUIMIENTO)} className={vista === VISTA_SEGUIMIENTO ? 'activa' : ''} aria-current={vista === VISTA_SEGUIMIENTO ? 'page' : undefined}>Seguimiento de hoy</Link>
         {miRuta && <Link to={a(VISTA_MI_RUTA)} className={vista === VISTA_MI_RUTA ? 'activa' : ''} aria-current={vista === VISTA_MI_RUTA ? 'page' : undefined}>Mi ruta</Link>}

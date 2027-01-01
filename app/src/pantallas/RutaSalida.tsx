@@ -6,7 +6,7 @@ import { Link, useParams } from 'react-router-dom'
 import { PedidosDeSalida } from '../componentes/PedidosDeSalida'
 import { usePedidosHechos } from '../lib/pedidoParada'
 import type { SupabaseClient } from '@supabase/supabase-js'
-import { TituloSeccion } from '../componentes/ui/Seccion'
+import { CabeceraPantalla } from '../componentes/ui/CabeceraPantalla'
 import { fechaCorta } from '../lib/vencimientos'
 import {
   MAX_PARADAS, cargarSalidaRuta, paradasDeRuta, pedirRuta, problemas,
@@ -83,7 +83,7 @@ export function RutaSalida({ cliente }: { cliente: SupabaseClient }) {
 
   if (errorCarga) return <section><h1>Ruta de la salida</h1><p className="error" role="alert">No se ha podido leer la salida: {errorCarga}</p></section>
   if (salida === undefined) return <p className="suave">Cargando…</p>
-  if (salida === null) return <section><h1>Ruta de la salida</h1><p>No existe la salida {salidaId}.</p><p><Link to="/salidas">← Salidas</Link></p></section>
+  if (salida === null) return <section><h1>Ruta de la salida</h1><p>No existe la salida {salidaId}.</p><p><Link to="/salidas">← Rutas</Link></p></section>
 
   async function pedir(ev: FormEvent) {
     ev.preventDefault()
@@ -106,8 +106,7 @@ export function RutaSalida({ cliente }: { cliente: SupabaseClient }) {
 
   return (
     <section className="ruta-salida">
-      <p className="suave"><Link to={`/salidas/${salida.id}`}>← Salida {salida.id}</Link></p>
-      <TituloSeccion etiqueta="Ruta con Google" titulo={`Salida ${salida.id} · ${fechaCorta(salida.fecha)}`}
+      <CabeceraPantalla volver={<Link to={`/salidas/${salida.id}`}>← Salida {salida.id}</Link>} titulo={`Ruta con Google · ${fechaCorta(salida.fecha)}`}
         sub="A Google solo van direcciones: nada de teléfonos, emails, NIF ni notas. Cada dirección se busca dentro de su código postal." />
 
       {bloqueos.some((b) => b.tipo === 'sin_paradas') ? (

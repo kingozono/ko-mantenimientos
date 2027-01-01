@@ -2,7 +2,7 @@
 // Hoy solo guarda nombre, papel y si está activo: no se inventan columnas. Editar llega en el encargo 2.
 import { useEffect, useState } from 'react'
 import type { SupabaseClient } from '@supabase/supabase-js'
-import { TituloSeccion } from '../componentes/ui/Seccion'
+import { CabeceraPantalla } from '../componentes/ui/CabeceraPantalla'
 import { Insignia } from '../componentes/ui/Piezas'
 
 export type UsuarioLista = { id: string; nombre: string; rol: string; activo: boolean }
@@ -20,19 +20,19 @@ export function Usuarios({ cliente }: { cliente: SupabaseClient }) {
   }, [cliente])
   return (
     <section>
-      <TituloSeccion etiqueta="Configurar" titulo="Usuarios" sub="Las cuentas de acceso, en solo lectura." />
+      <CabeceraPantalla lisa etiqueta="Configurar" titulo="Usuarios" sub="Las cuentas de acceso, en solo lectura." />
       {estado === null ? <p className="suave">Cargando…</p>
-        : 'error' in estado ? <p role="alert">No se pudieron leer los usuarios: {estado.error}</p>
+        : 'error' in estado ? <p className="error" role="alert">No se pudieron leer los usuarios: {estado.error}</p>
         : estado.length === 0 ? <p className="suave">No hay usuarios que enseñar.</p>
         : (
-          <table>
+          <table className="lista">
             <thead><tr><th>Nombre</th><th>Papel</th><th>Estado</th></tr></thead>
             <tbody>
               {estado.map((u) => (
                 <tr key={u.id}>
-                  <td>{u.nombre}</td>
-                  <td>{nombrePapel(u.rol)}</td>
-                  <td><Insignia tono={u.activo ? 'ok' : 'neutra'}>{u.activo ? 'Activo' : 'Inactivo'}</Insignia></td>
+                  <td data-etiqueta="Nombre"><span className="valor">{u.nombre}</span></td>
+                  <td data-etiqueta="Papel"><span className="valor">{nombrePapel(u.rol)}</span></td>
+                  <td data-etiqueta="Estado"><span className="valor"><Insignia tono={u.activo ? 'ok' : 'neutra'}>{u.activo ? 'Activo' : 'Inactivo'}</Insignia></span></td>
                 </tr>
               ))}
             </tbody>

@@ -92,7 +92,7 @@ describe('Cola sin conexión', () => {
     const red = { hay: true }
     const llamadas: string[] = []
     montar(red, llamadas, null)
-    await waitFor(() => expect(screen.getByText('No hay anotaciones en este móvil.')).toBeInTheDocument())
+    await waitFor(() => expect(screen.getByText('No hay anotaciones en este equipo.')).toBeInTheDocument())
     act(() => { window.dispatchEvent(new Event('online')) })
     expect(llamadas).toHaveLength(0)
   })

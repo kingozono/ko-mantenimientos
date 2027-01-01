@@ -68,9 +68,10 @@ describe('Mapa de Planes SAT', () => {
     expect(cifra('p1')).toHaveAttribute('href', '/vencimientos?prioridad=P1')
   })
 
-  it('«Planificar salidas» lleva a preparar una salida (sin filtros que esa pantalla no admite)', async () => {
+  it('«Preparar salida» lleva a preparar una salida (sin filtros que esa pantalla no admite)', async () => {
     montar('/mapa-sat?mapa=1&sel=48')
-    const boton = await screen.findByRole('link', { name: 'Planificar salidas' })
+    await screen.findByRole('heading', { name: 'Mapa de Planes SAT' })
+    const boton = within(document.querySelector('.cp-cabecera') as HTMLElement).getByRole('link', { name: 'Preparar salida' })
     expect(boton).toHaveAttribute('href', '/salidas/nueva')
     await userEvent.click(boton)
     await waitFor(() => expect(screen.getByTestId('direccion')).toHaveTextContent(/^\/salidas\/nueva$/))

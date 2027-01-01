@@ -30,7 +30,6 @@
 .nm-tipo strong { color: var(--color-tinta); font-weight: var(--peso-titulo); }
 .nm-nota { font-size: 0.8125rem; color: var(--color-suave); line-height: 1.35; }
 .nm-pie { display: flex; flex-direction: column; gap: 8px; padding-top: 4px; }
-.nm-elegido { margin: 0; }
 .nuevo-movil .nm-crear { width: 100%; min-height: var(--toque-grande); }
 .nm-proximamente { margin: 0; font-size: 0.875rem; color: var(--color-suave); }
 /* 01/01/2027: los datos del trabajo (centro, equipos y qué pasa). */

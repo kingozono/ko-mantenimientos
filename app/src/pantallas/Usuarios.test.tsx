@@ -1,6 +1,7 @@
 // Configurar → Usuarios y Series (encargo 1 de la estructura): solo lectura, sin columnas inventadas. Datos ficticios.
 import { describe, expect, it, vi } from 'vitest'
 import { render, screen, within } from '@testing-library/react'
+import { MemoryRouter } from 'react-router-dom'
 import type { SupabaseClient } from '@supabase/supabase-js'
 import { Usuarios, nombrePapel } from './Usuarios'
 import { Series } from './Series'
@@ -34,8 +35,9 @@ describe('Configurar · Usuarios y Series', () => {
 
   it('papeles con su nombre y Series pendiente de definir', () => {
     expect(['administracion', 'oficina', 'tecnico', 'otro'].map(nombrePapel)).toEqual(['Administración', 'Oficina', 'Técnico', 'otro'])
-    render(<Series />)
+    render(<MemoryRouter><Series /></MemoryRouter>)
     expect(screen.getByRole('heading', { name: 'Series' })).toBeInTheDocument()
     expect(screen.getByText('Pendiente de definir.')).toBeInTheDocument()
+    expect(screen.getByRole('link', { name: 'Series' })).toHaveAttribute('href', '/datos/series')   // dentro de Datos (01/01/2027)
   })
 })

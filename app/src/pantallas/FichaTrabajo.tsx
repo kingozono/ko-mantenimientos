@@ -100,7 +100,7 @@ export function FichaTrabajo({ cliente }: { cliente: SupabaseClient }) {
     if (el && typeof el.scrollIntoView === 'function') el.scrollIntoView({ block: 'start' })
   }, [cargada, hash])
 
-  const volver = <Link to="/trabajos">← Trabajos abiertos</Link>
+  const volver = <Link to="/trabajos">← Trabajos</Link>
   if (carga.tipo === 'cargando') return <FichaV2><p className="fv-volver">{volver}</p><p className="suave">Cargando…</p></FichaV2>
   if (carga.tipo === 'error') return <FichaV2><p className="fv-volver">{volver}</p><FilaFicha tono="error" rol="alert">No se ha podido leer el trabajo: {carga.mensaje}</FilaFicha></FichaV2>
   if (carga.tipo === 'no') {

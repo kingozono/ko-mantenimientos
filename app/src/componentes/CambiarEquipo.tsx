@@ -2,6 +2,7 @@
 // (la fila del trabajo) e indica el que deja: modelo del catálogo + número de serie. Todo va a la
 // cola del móvil y sale solo con cobertura; el reintento no duplica (clave de operación).
 //   · Intercambio (trabajo de mantenimiento): el mantenimiento cuenta como hecho el día de la visita.
+//   · Entregar otro (01/01/2027, desde Entrega): el original ya está terminado en el taller y se deja otro en su lugar.
 //   · Sustitución (trabajo de reparación, incidencia): el averiado queda en la reparación y NO renueva el plan.
 // Repositorio público: sin datos reales.
 import { useState, type FormEvent } from 'react'
@@ -11,21 +12,28 @@ import { useCola } from '../lib/cola/ProveedorCola'
 import { hoyEnEspana } from '../lib/fechas'
 import { modeloDe, type Modelo } from '../lib/recogida'
 
-export type TipoCambio = 'intercambiar' | 'sustituir'
+export type TipoCambio = 'intercambiar' | 'sustituir' | 'entregar_otro'
 
 const TEXTO: Record<TipoCambio, {
-  boton: string; formulario: string; enviar: string; operacion: 'trabajo_equipo_intercambiar' | 'trabajo_equipo_sustituir'
+  boton: string; formulario: string; enviar: string; operacion: 'trabajo_equipo_intercambiar' | 'trabajo_equipo_sustituir' | 'trabajo_entregar_otro'
   accion: string; nota: string
+  /** El equipo de la fila: «Retiras» en la visita; al entregar, el que se queda en el taller. */
+  deLaFila: string; enLugarDe: string
 }> = {
   intercambiar: {
     boton: 'Intercambiar equipo', formulario: 'Intercambiar equipo', enviar: 'Anotar intercambio',
     operacion: 'trabajo_equipo_intercambiar', accion: 'Intercambio',
-    nota: 'El que retiras sale del plan. El mantenimiento cuenta como hecho hoy.',
+    nota: 'El que retiras sale del plan. El mantenimiento cuenta como hecho hoy.', deLaFila: 'Retiras', enLugarDe: 'retira',
   },
   sustituir: {
     boton: 'Sustituir equipo', formulario: 'Sustituir equipo', enviar: 'Anotar sustitución',
     operacion: 'trabajo_equipo_sustituir', accion: 'Sustitución',
-    nota: 'El averiado sale del plan y va a reparación. No cuenta como mantenimiento.',
+    nota: 'El averiado sale del plan y va a reparación. No cuenta como mantenimiento.', deLaFila: 'Retiras', enLugarDe: 'retira',
+  },
+  entregar_otro: {
+    boton: 'Entregar otro en su lugar', formulario: 'Entregar otro en lugar de', enviar: 'Anotar el equipo que dejas',
+    operacion: 'trabajo_entregar_otro', accion: 'Otro equipo en su lugar',
+    nota: '', deLaFila: 'En lugar de', enLugarDe: 'en lugar de',
   },
 }
 
@@ -37,7 +45,13 @@ export const TEXTO_COBERTURA: Record<Cobertura, { opcion: string; consecuencia: 
   TEMPORAL: { opcion: 'No, es un préstamo: vuelve', consecuencia: 'Se recupera más adelante: no entra en el mantenimiento del plan y queda marcado como préstamo.' },
 }
 
-export function CambiarEquipo({ tipo, trabajoId, filaId, retiradoId, nombre, etiqueta, modelos, desactivado }: {
+/** Con el original ya terminado en el taller, las consecuencias son otras. */
+const CONSECUENCIA_ENTREGA: Record<Cobertura, string> = {
+  SE_QUEDA: 'Pasa a ser del cliente y entra en su plan. El original cuenta como entregado y pasa al almacén.',
+  TEMPORAL: 'El original sigue por entregar. Cuando lo lleves, recoges el prestado desde esta misma pantalla.',
+}
+
+export function CambiarEquipo({ tipo, trabajoId, filaId, retiradoId, nombre, etiqueta, modelos, desactivado, fecha }: {
   tipo: TipoCambio
   trabajoId: number
   filaId: number
@@ -46,6 +60,8 @@ export function CambiarEquipo({ tipo, trabajoId, filaId, retiradoId, nombre, eti
   etiqueta: string              // «9001-01-01 · trabajo 51»
   modelos: Modelo[]
   desactivado?: boolean
+  /** Solo al entregar: la fecha de la visita elegida en la pantalla. */
+  fecha?: string
 }) {
   const { anotar } = useCola()
   const t = TEXTO[tipo]
@@ -77,10 +93,10 @@ export function CambiarEquipo({ tipo, trabajoId, filaId, retiradoId, nombre, eti
         trabajo_id: trabajoId, trabajo_equipo_id: filaId, equipo_retirado_id: retiradoId,
         modelo: nombreModelo, numero_serie: s, cobertura,
         ...(elegido ? { modelo_id: elegido.id } : {}),
-        ...(tipo === 'intercambiar' ? { fecha: hoyEnEspana() } : {}),
+        ...(tipo === 'intercambiar' ? { fecha: hoyEnEspana() } : tipo === 'entregar_otro' ? { fecha: fecha ?? hoyEnEspana() } : {}),
       }
       await anotar(t.operacion, args,
-        `${t.accion} · deja ${nombreModelo} · nº ${s} (${cobertura === 'SE_QUEDA' ? 'se queda' : 'préstamo'}) · retira ${nombre} · ${etiqueta}`)
+        `${t.accion} · deja ${nombreModelo} · nº ${s} (${cobertura === 'SE_QUEDA' ? 'se queda' : 'préstamo'}) · ${t.enLugarDe} ${nombre} · ${etiqueta}`)
       cerrar()
     } catch (e) {
       setError((e as Error).message)
@@ -99,7 +115,7 @@ export function CambiarEquipo({ tipo, trabajoId, filaId, retiradoId, nombre, eti
   }
   return (
     <form onSubmit={(ev) => void enviar(ev)} aria-label={`${t.formulario}: ${nombre}`} className="form-cambio-equipo">
-      <p className="suave pequeno">Retiras: {nombre}</p>
+      <p className="suave pequeno">{t.deLaFila}: {nombre}</p>
       <label className="campo">Modelo del equipo que dejas
         <input value={modelo} onChange={(e) => setModelo(e.target.value)} autoComplete="off" list={modelos.length > 0 ? listaId : undefined} />
       </label>
@@ -113,9 +129,9 @@ export function CambiarEquipo({ tipo, trabajoId, filaId, retiradoId, nombre, eti
             {' '}{TEXTO_COBERTURA[c].opcion}
           </label>
         ))}
-        {cobertura && <p className="suave pequeno">{TEXTO_COBERTURA[cobertura].consecuencia}</p>}
+        {cobertura && <p className="suave pequeno">{tipo === 'entregar_otro' ? CONSECUENCIA_ENTREGA[cobertura] : TEXTO_COBERTURA[cobertura].consecuencia}</p>}
       </fieldset>
-      <p className="suave pequeno">{t.nota}</p>
+      {t.nota && <p className="suave pequeno">{t.nota}</p>}
       {modelos.length > 0 && modelo.trim() && !elegido && (
         <p className="aviso-linea" role="status">Ese modelo no está en la lista: se dará de alta y lo revisará administración. Si es uno de la lista, elígelo.</p>
       )}

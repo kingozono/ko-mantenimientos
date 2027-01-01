@@ -294,6 +294,9 @@ const TITULOS: Record<string, { titulo: string; tono: ToneEvento }> = {
   trabajo_identificar: { titulo: 'Identificado', tono: 'neutra' },
   trabajo_equipo_intercambiar: { titulo: 'Intercambio de equipo', tono: 'aviso' },
   trabajo_equipo_sustituir: { titulo: 'Sustitución por avería', tono: 'aviso' },
+  trabajo_entregar_otro: { titulo: 'Se entrega otro equipo en su lugar', tono: 'aviso' },
+  prestamo_recoger: { titulo: 'Préstamo recogido, al almacén', tono: 'info' },
+  trabajo_confirmar: { titulo: 'Trabajo confirmado por la oficina', tono: 'neutra' },
   trabajo_alcance: { titulo: 'Cambio de equipos del trabajo', tono: 'neutra' },
   // Baja de equipos con motivo (21/12/2026).
   equipo_baja: { titulo: 'Dado de baja', tono: 'aviso' },
@@ -362,6 +365,10 @@ export async function leerFichaEquipo(cliente: SupabaseClient, equipoId: number,
     trabajoIds.length ? leer('las entregas', () => base().eq('tipo', 'trabajo_entregar').in('datos->>trabajo_id', trabajoIds).order('id')) : Promise.resolve([]),
     leer('el historial del equipo', () => base().eq('tabla', 'equipos').eq('registro_id', id).order('id')),
     leer('las sustituciones (entra)', () => base().in('tipo', ['trabajo_equipo_intercambiar', 'trabajo_equipo_sustituir']).eq('datos->>equipo_dejado_id', id).order('id')),
+    // Otro equipo en lugar del terminado (01/01/2027): en la historia de los dos, y la recogida del prestado.
+    leer('los préstamos y cambios (entra)', () => base().eq('tipo', 'trabajo_entregar_otro').eq('datos->>equipo_dejado_id', id).order('id')),
+    leer('los préstamos y cambios (sale)', () => base().eq('tipo', 'trabajo_entregar_otro').eq('datos->>equipo_original_id', id).order('id')),
+    leer('los préstamos recogidos', () => base().eq('tipo', 'prestamo_recoger').eq('datos->>equipo_id', id).order('id')),
     leer('las sustituciones (sale)', () => base().eq('tipo', 'trabajo_equipo_intercambiar').eq('datos->>retirado_equipo_id', id).order('id')),
     leer('las sustituciones (avería)', () => base().eq('tipo', 'trabajo_equipo_sustituir').eq('datos->>equipo_averiado_id', id).order('id')),
   ])
@@ -396,7 +403,7 @@ export async function leerFichaEquipo(cliente: SupabaseClient, equipoId: number,
   const tecnicos = vigentes.map((f) => f.trabajos?.tecnico_id).filter((a): a is string => !!a)
   const autores = [...new Set([...eventos.map((e) => e.autor).filter((a): a is string => !!a), ...tecnicos])]
   const otros = new Set<number>()
-  for (const e of eventos) for (const k of ['equipo_dejado_id', 'retirado_equipo_id', 'equipo_averiado_id']) {
+  for (const e of eventos) for (const k of ['equipo_dejado_id', 'retirado_equipo_id', 'equipo_averiado_id', 'equipo_original_id']) {
     const o = entero(e.datos?.[k]); if (o != null && o !== equipoId) otros.add(o)
   }
   const [us, eqs] = await Promise.all([
@@ -426,6 +433,7 @@ export async function leerFichaEquipo(cliente: SupabaseClient, equipoId: number,
       : e.tipo === 'trabajo_entregar' && typeof e.datos?.fecha === 'string' ? e.datos.fecha
       : e.tipo === 'trabajo_equipo_terminar' && typeof e.datos?.fecha === 'string' ? e.datos.fecha
       : e.tipo === 'trabajo_equipo_intercambiar' && typeof e.datos?.fecha_visita === 'string' ? e.datos.fecha_visita
+      : (e.tipo === 'trabajo_entregar_otro' || e.tipo === 'prestamo_recoger') && typeof e.datos?.fecha === 'string' ? e.datos.fecha
       : e.ocurrido_en
     if (e.tipo === 'trabajo_equipo_intercambiar' || e.tipo === 'trabajo_equipo_sustituir') {
       const sust = e.tipo === 'trabajo_equipo_sustituir'
@@ -442,6 +450,12 @@ export async function leerFichaEquipo(cliente: SupabaseClient, equipoId: number,
         titulo = sust ? 'Retirado por avería, a reparación' : 'Retirado en un intercambio, al almacén'
         partes.push(`entra ${s.otro}`)
       }
+    }
+    if (e.tipo === 'trabajo_entregar_otro') {
+      const entra = entero(e.datos?.equipo_dejado_id), original = entero(e.datos?.equipo_original_id), prestado = e.datos?.cobertura === 'TEMPORAL'
+      const nombre = (x: number | null) => nombreEquipo(x != null ? equipos.get(x) : undefined, x)
+      if (entra === equipoId) { titulo = prestado ? 'Prestado al centro' : 'Se queda en el centro'; partes.push(`en lugar de ${nombre(original)}`) }
+      else if (original === equipoId) { titulo = prestado ? 'Se presta otro mientras se entrega' : 'Cambiado por otro, al almacén'; partes.push(`se deja ${nombre(entra)}`) }
     }
     if (e.tipo === 'trabajo_recibir') {
       const n = entero(e.datos?.cantidad); if (n && n > 1) partes.push(`${n} equipos`)

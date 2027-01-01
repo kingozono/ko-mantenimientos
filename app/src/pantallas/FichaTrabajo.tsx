@@ -28,6 +28,9 @@ import { CerrarTrabajo } from '../componentes/CerrarTrabajo'
 import { DiagnosticosTrabajo } from '../componentes/DiagnosticosTrabajo'
 import { ChecksHechos, hayChecks, useChecksHechos } from '../componentes/ChecksHechos'
 import { seDiagnostica } from '../lib/diagnostico'
+import { ConfirmarTrabajo } from '../componentes/ConfirmarTrabajo'
+import { usePorConfirmar } from '../lib/porConfirmar'
+import { leerPrestamos, type Prestamo } from '../lib/prestamos'
 import { AnularTrabajo } from '../componentes/AnularTrabajo'
 import { VisitasPorAvisar } from '../componentes/avisar/VisitasPorAvisar'
 import { useAnularDisponible } from '../lib/anularTrabajo'
@@ -75,6 +78,15 @@ export function FichaTrabajo({ cliente }: { cliente: SupabaseClient }) {
   const leida = carga.tipo === 'ok' ? carga.ficha : null
   const recogidas = useRecogidas(cliente, sesion.tipo === 'dentro' && esOficina(sesion.perfil.rol) && leida
     && faltaRecoger({ ...leida.trabajo, equipos: leida.equipos, se_puede_cerrar: leida.progreso?.se_puede_cerrar }) ? [leida.trabajo] : [], vez)
+  // 01/01/2027: abierto por el técnico y sin confirmar; y equipos prestados que siguen en el centro. Sin la migración, nada.
+  const porConfirmar = usePorConfirmar(cliente, vez)
+  const [prestamos, setPrestamos] = useState<Prestamo[]>([])
+  useEffect(() => {
+    if (id === null) return
+    let vivo = true
+    leerPrestamos(cliente, id).then((p) => { if (vivo) setPrestamos(p ?? []) }).catch(() => { /* la cronología lo sigue contando */ })
+    return () => { vivo = false }
+  }, [cliente, id, vez])
   const checks = useChecksHechos(cliente, id === null ? null : { trabajoId: id }, vez)
   // El botón «Terminar …» de la lista lleva a /trabajos/:id#terminar: al cargar, se baja hasta el formulario.
   const { hash } = useLocation()
@@ -114,6 +126,7 @@ export function FichaTrabajo({ cliente }: { cliente: SupabaseClient }) {
   const leyendo = filas === undefined && t.tipo === 'DES'
   const motivo = motivoAnulacion(eventos)
   const recargar = () => setVez((n) => n + 1)
+  const confirmable = porConfirmar?.get(t.id)
   // Lo que toca hacer: arriba del todo, junto al nombre del trabajo.
   const ahora = conPaso && sesion.tipo === 'dentro' ? (
     <TarjetaFicha titulo="Qué toca ahora" clase="fv-ahora">
@@ -143,13 +156,17 @@ export function FichaTrabajo({ cliente }: { cliente: SupabaseClient }) {
           <Insignia tono="info">{nombreTipo(t.tipo, tipos)}</Insignia>
           <Insignia tono={est.tono}>{est.texto}</Insignia>
           {abierto && !t.tecnico && <Insignia tono="aviso">Sin técnico</Insignia>}
+          {t.estado !== 'ANULADO' && confirmable && <Insignia tono="aviso">Por confirmar</Insignia>}
           {abierto && urgencia && niveles && <MarcaUrgencia nivel={urgenciaVigente(urgencia, niveles)} catalogo={niveles} hasta={urgencia.urgencia_hasta} conNormal />}
         </>}
-        accion={ahora}
+        accion={confirmable && t.estado !== 'ANULADO' && sesion.tipo === 'dentro' ? (
+          <><ConfirmarTrabajo cliente={cliente} usuarioId={sesion.perfil.id} dato={confirmable} alConfirmar={recargar} />{ahora}</>
+        ) : ahora}
         datos={<DatosTrabajo t={t} situacion={situacion} leyendo={leyendo} />} />
 
       {abierto && <AvisoUrgencia aviso={avisoUrg} />}
       {t.estado === 'ANULADO' && motivo && <FilaFicha tono="neutra" rol="status">Anulado: {motivo}</FilaFicha>}
+      {prestamos.map((p) => <FilaFicha key={p.id} tono="aviso"><strong>Equipo prestado en el centro</strong> · {p.nombre}, desde el {p.dejado_en.split('-').reverse().join('/')}. Se recoge en <Link to={`/trabajos/${t.id}/entrega`}>Entrega</Link>.</FilaFicha>)}
       {!abierto && <FilaFicha tono="neutra">Trabajo {est.texto.toLowerCase()}: solo consulta.</FilaFicha>}
 
       <div className={`fv-columnas${abierto ? '' : ' consulta'}`}>

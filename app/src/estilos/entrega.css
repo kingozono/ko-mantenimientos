@@ -43,3 +43,9 @@
 /* 25/12/2026: el botón que entrega y sigue, y debajo «Solo entregar». */
 .entregar-seguido { display: grid; gap: var(--esp-2); margin-top: var(--esp-3); }
 .entregar-seguido p { margin: 0; }
+
+/* 01/01/2027: dejar otro equipo en su lugar y recoger el prestado: debajo del equipo, a todo el ancho. */
+.fila-entrega:has(> .form-cambio-equipo, > .botones, > .prestamo-fila) { flex-wrap: wrap; }
+.fila-entrega > .form-cambio-equipo, .fila-entrega > .botones, .fila-entrega > .prestamo-fila { flex: 1 1 100%; min-width: 0; margin: 0 0 var(--esp-1); }
+.prestamo-fila { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; }
+.prestamo-fila p { margin: 0; }

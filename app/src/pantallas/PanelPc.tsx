@@ -17,6 +17,7 @@ import {
 import { textoOtros } from '../lib/mapaSat'
 import { useSesion } from '../lib/sesion'
 import { puedeVerSeguimiento } from '../lib/seguimientoAcceso'
+import { leerPorConfirmar } from '../lib/porConfirmar'
 import { codigoTrabajo } from '../lib/trabajoCodigo'
 import { TEXTO_SIN_PLAN } from '../lib/vencimientos'
 
@@ -107,6 +108,8 @@ export function PanelPc({ cliente }: { cliente: SupabaseClient }) {
   const sinEntregaValor = useLectura<SinEntrega>(() => leerSinEntrega(cliente), [cliente])
   const trabajos = useLectura<Trabajos>(() => leerTrabajos(cliente, hoy), [cliente, hoy])
   const recogidos = useLectura<Contada>(() => leerRecogidos(cliente, hoy), [cliente, hoy])
+  // 01/01/2027: abiertos por el técnico, a la espera de la oficina. false: la base aún no los lleva y la cifra no sale.
+  const porConfirmar = useLectura<number[] | false>(() => leerPorConfirmar(cliente).then((m) => (m ? [...m.keys()] : false)), [cliente])
   const presupuestos = useLectura<Contada>(() => leerPresupuestos(cliente, hoy), [cliente, hoy])
 
   const ok = <T,>(l: Lectura<T>): T | null => (l !== null && !fallo(l) ? l as T : null)
@@ -170,6 +173,10 @@ export function PanelPc({ cliente }: { cliente: SupabaseClient }) {
 
         <Zona titulo="Me toca decidir" sub="Espera una decisión de la oficina">
           <Grupo titulo="Mantenimiento">
+            {Array.isArray(porConfirmar) && porConfirmar.length > 0 && (
+              <Cifra tono="decidir" texto="Trabajos del técnico por confirmar" valor={porConfirmar.length} sub="Hasta entonces no llevan pedido"
+                a={porConfirmar.length === 1 ? `/trabajos/${porConfirmar[0]}` : '#por-confirmar'} />
+            )}
             <Cifra tono="decidir" texto="Trabajos sin técnico" a="/trabajos?sin_tecnico=1" valor={de(trabajos, (d) => d.sinTecnico.n)}
               sub={t && t.sinTecnico.dias != null && (t.sinTecnico.dias === 0 ? 'El más antiguo, de hoy' : `El más antiguo, de hace ${dias(t.sinTecnico.dias)}`)} />
             <Cifra tono="decidir" texto="Terminados sin entrega asignada" a="/trabajos/sin-entrega"
@@ -202,6 +209,13 @@ export function PanelPc({ cliente }: { cliente: SupabaseClient }) {
           </Grupo>
         </Zona>
       </div>
+
+      {Array.isArray(porConfirmar) && porConfirmar.length > 1 && (
+        <div className="bloque panel-pc-conflictos" id="por-confirmar" role="group" aria-label="Trabajos del técnico por confirmar">
+          <h2>Trabajos del técnico por confirmar</h2>
+          <ul>{porConfirmar.map((id) => <li key={id}><Link className="mono" to={`/trabajos/${id}`}>{codigoTrabajo(id)}</Link></li>)}</ul>
+        </div>
+      )}
 
       {lista.length > 0 && aConflictos === '#conflictos' && (
         <div className="bloque panel-pc-conflictos" id="conflictos" role="group" aria-label="Conflictos por decidir">

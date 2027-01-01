@@ -31,7 +31,7 @@ const TEXTO: Record<TipoCambio, {
     nota: 'El averiado sale del plan y va a reparación. No cuenta como mantenimiento.', deLaFila: 'Retiras', enLugarDe: 'retira',
   },
   entregar_otro: {
-    boton: 'Entregar otro en su lugar', formulario: 'Entregar otro en lugar de', enviar: 'Anotar el equipo que dejas',
+    boton: 'Dejar otro en su lugar', formulario: 'Dejar otro en lugar de', enviar: 'Anotar el equipo que dejas',
     operacion: 'trabajo_entregar_otro', accion: 'Otro equipo en su lugar',
     nota: '', deLaFila: 'En lugar de', enLugarDe: 'en lugar de',
   },

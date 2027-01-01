@@ -19,7 +19,9 @@ function AvisoDelCliente({ aviso: a, contestar, desactivado }: { aviso: AvisoTra
   const [cambiar, setCambiar] = useState(false)
   const [ocupado, setOcupado] = useState(false)
   const [error, setError] = useState<string | null>(null)
-  const suyas = anotaciones.filter((x) => x.operacion === 'aviso_responder' && Number(x.args.aviso_id) === a.id).sort((x, y) => y.orden - x.orden)
+  const suyas = anotaciones.filter((x) => x.operacion === 'aviso_responder' && Number(x.args.aviso_id) === a.id
+    && Number(x.args.trabajo_id) === a.trabajo_id)   // de ESTE trabajo: si el aviso pasó a otro, se vuelve a preguntar
+   .sort((x, y) => y.orden - x.orden)
   const ultima = suyas[0]
   const enviada = ultima && (ultima.estado === 'PENDIENTE' || ultima.estado === 'REGISTRADA') ? ultima : null
   const dicho = (enviada ? enviada.args.respuesta as RespuestaAviso : a.respuesta) ?? null

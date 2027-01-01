@@ -48,6 +48,7 @@ drop function public.fn_avisos_atender(bigint, uuid);
 drop function public.fn_aviso_enganchar(bigint, bigint, uuid);
 drop function public.fn_aviso_lo_atiende(public.avisos, public.trabajos);
 drop function public.fn_trabajo_todo_devuelto(bigint);
+drop function public.fn_fila_devuelta(bigint);
 
 drop view public.v_avisos;
 create view public.v_avisos with (security_invoker = true) as

@@ -11,8 +11,7 @@ import { tablasEntrega } from '../pruebas/entregaFicticia'
 const configOk = { ok: true as const, url: 'https://ejemplo.supabase.co', clave: 'sb_publishable_ficticia' }
 const YO = '00000000-0000-4000-8000-000000000001'
 const AVISO = { id: 7, trabajo_id: 71, tipo: 'INCIDENCIA', estado: 'ABIERTO', descripcion: 'El equipo hace ruido', quien_llama: null, recibido_en: '2026-12-10T10:00:00Z', respuesta: null, respuesta_nota: null }
-function montar(ruta: string, rol: string, tablas: Record<string, unknown[]>, mas: Partial<NonNullable<Parameters<typeof clienteFalso>[0]>> = {}) {
-  const almacen = new AlmacenMemoria()
+function montar(ruta: string, rol: string, tablas: Record<string, unknown[]>, mas: Partial<NonNullable<Parameters<typeof clienteFalso>[0]>> = {}, almacen = new AlmacenMemoria()) {
   const f = clienteFalso({ sesionInicial: true, tablas, perfil: { nombre: 'Persona ficticia', rol, activo: true },
     rpc: (async () => ({ data: null, error: { message: 'TypeError: Failed to fetch' }, status: 0 })) as never, ...mas })
   render(<MemoryRouter initialEntries={[ruta]}><App config={configOk} cliente={f.cliente} almacen={almacen} /></MemoryRouter>)
@@ -35,6 +34,14 @@ describe('Aviso del cliente (técnico)', () => {
     await userEvent.click(within(caja).getByRole('button', { name: 'Guardar la respuesta' }))
     await waitFor(async () => expect(await respuestas(almacen)).toEqual([{ aviso_id: 7, trabajo_id: 71, respuesta: 'NO_SE_NOTA', nota: 'Probado, sin ruido' }]))
     expect(await within(caja).findByText('No se ha notado el fallo')).toBeInTheDocument()
+  })
+
+  it('si el aviso pasó a otro trabajo, la respuesta del anterior no vale: se vuelve a preguntar', async () => {
+    const almacen = new AlmacenMemoria()
+    await almacen.guardar({ clave: '00000000-0000-4000-8000-0000000000f1', operacion: 'aviso_responder', args: { aviso_id: 7, trabajo_id: 60, respuesta: 'SIGUE', nota: 'x' },
+      hecho_en: new Date().toISOString(), usuario_id: YO, descripcion: 'Respuesta', orden: 1, estado: 'REGISTRADA', intentos: 1, enviada_en: new Date().toISOString() })
+    montar('/trabajos/71/entrega', 'tecnico', { ...tablasEntrega(), avisos: [AVISO] }, {}, almacen)
+    expect(within(await screen.findByRole('region', { name: 'Aviso del cliente' })).getAllByRole('radio')).toHaveLength(3)
   })
 
   it('en la recogida se ve, sin preguntar; y en un pedido de mantenimiento no se pregunta nunca', async () => {

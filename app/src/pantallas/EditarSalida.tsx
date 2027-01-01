@@ -20,6 +20,7 @@ import { textoEstado } from '../lib/ciclo'
 import { TEXTO_ESTADO_SALIDA } from './Salidas'
 import { sumarDias, textoFechaSalida } from '../lib/fechas'
 import { CabeceraPantalla } from '../componentes/ui/CabeceraPantalla'
+import { usePc } from '../lib/pantalla'
 import { AvisoNoLaborable } from '../componentes/AvisoNoLaborable'
 import { leerAvisos, TEXTO_TIPO, type Aviso } from '../lib/avisos'
 import { textoPedido, textoVisita, usePedidosHechos } from '../lib/pedidoParada'
@@ -146,6 +147,7 @@ export function EditarSalida({ cliente }: { cliente: SupabaseClient }) {
   const [destino, setDestino] = useState<number | null>(null)
   // 24/12: en el móvil de administración, las paradas se ordenan con el dedo (en una lista corta) y guardar va siempre abajo.
   const movilAdmin = useMovilAdmin()
+  const pc = usePc()   // en el PC, las salidas están dentro de Rutas
   const [ordenando, setOrdenando] = useState(false)
   const conDedo = useOrdenarConDedo({ alPasar: setDestino, alSoltar: (desde, hasta) => actualizar((s) => ({ ...s, paradas: moverA(s.paradas, desde, hasta) })) })
   // En el PC, lo que hay que confirmar sale bajo la cabecera: si se ha bajado, se lleva a la vista.
@@ -536,7 +538,7 @@ export function EditarSalida({ cliente }: { cliente: SupabaseClient }) {
 
   return (
     <section className={`editar-salida${movilAdmin ? ' ma-salida' : ''}`}>
-      <CabeceraPantalla volver={<Link to="/salidas">← Rutas</Link>} titulo={nueva ? 'Preparar salida' : `Salida ${salida.id}`}
+      <CabeceraPantalla volver={<Link to={pc ? '/ruta?vista=salidas' : '/salidas'}>← Rutas</Link>} titulo={nueva ? 'Preparar salida' : `Salida ${salida.id}`}
         insignias={<span className="etiqueta">{TEXTO_ESTADO_SALIDA[salida.estado]}</span>} acciones={!movilAdmin && botones}
         mensajes={!movilAdmin && mensajes} fija={!movilAdmin}>
       <div className="cp-tarjeta">
@@ -575,7 +577,7 @@ export function EditarSalida({ cliente }: { cliente: SupabaseClient }) {
 
       {editable && salida.estado === 'PREPARADA' && (
         <p className="orden-uso pequeno" aria-label="Orden de uso">
-          Orden de uso: <strong>Guardar borrador</strong> → <Link to="/llamadas" title="Avisar a los clientes y anotar si confirman cada visita">Avisar y confirmar visitas</Link> → <strong>Salida decidida</strong>.
+          Orden de uso: <strong>Guardar borrador</strong> → <Link to="/llamadas" title="Avisar a los clientes y anotar si confirman cada visita">Confirmar visitas</Link> → <strong>Salida decidida</strong>.
         </p>
       )}
 

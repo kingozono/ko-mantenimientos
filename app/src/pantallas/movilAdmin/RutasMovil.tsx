@@ -76,7 +76,7 @@ export function RutasMovil({ cliente }: { cliente: SupabaseClient }) {
           tecnico={g.tecnicoId ? dia.datos!.tecnicos[g.tecnicoId] ?? 'Técnico' : 'Sin técnico'} />
       ))}
       <nav className="ma-enlaces" aria-label="Más de rutas">
-        <Link to={`/llamadas?fecha=${fecha >= hoy ? fecha : hoy}`}>Avisar y confirmar visitas</Link>
+        <Link to={`/llamadas?fecha=${fecha >= hoy ? fecha : hoy}`}>Confirmar visitas</Link>
         <Link to="/salidas">Todas las salidas</Link>
       </nav>
       {dia.datos && grupos.length > 0 && <p className="ma-nota">Se deduce de lo que registra cada técnico; no es su ubicación. Leído a las {horaEspana(dia.datos.leidoEn)}.</p>}

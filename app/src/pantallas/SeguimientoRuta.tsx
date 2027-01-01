@@ -9,7 +9,7 @@ import { hoyEnEspana } from '../lib/fechas'
 import { Link } from 'react-router-dom'
 import { cargarSeguimiento, horaEspana, textoConfirmacion, textoEstadoVisita, visitasDeAccion, type AccionFiltro, type SeguimientoLeido } from '../lib/seguimientoRuta'
 import { codigoTrabajo } from '../lib/trabajoCodigo'
-import { TituloSeccion } from '../componentes/ui/Seccion'
+import { CabeceraPantalla } from '../componentes/ui/CabeceraPantalla'
 import { TarjetaSeguimiento } from '../componentes/seguimiento/TarjetaSeguimiento'
 
 /** Quién lo ve lo decide `lib/seguimientoAcceso.ts` (Administración y Oficina desde el 15/12). */
@@ -80,16 +80,18 @@ export function SeguimientoRuta({ cliente, enPestana = false, accion = null }: {
     return () => { vivo = false }
   }, [cliente, hoy])
   useEffect(() => leer(), [leer])
+  const actualizar = <button type="button" className="secundario" onClick={() => leer()} disabled={cargando}>{cargando ? 'Actualizando…' : 'Actualizar'}</button>
 
   return (
     <section>
-      <div className="titulo-con-accion">
+      {!enPestana && !accion ? (
+        <CabeceraPantalla etiqueta="Rutas" titulo="Seguimiento de hoy" acciones={actualizar}
+          sub="Qué ha registrado cada técnico hoy. No muestra su ubicación: la posición se deduce de lo registrado." />
+      ) : <div className="titulo-con-accion">
         {accion ? <h2 className="seg-titulo-pestana">{TITULO_ACCION[accion].titulo}</h2>
-          : enPestana ? <h2 className="seg-titulo-pestana">Seguimiento de hoy</h2>
-          : <TituloSeccion etiqueta="Rutas" titulo="Seguimiento de hoy"
-              sub="Qué ha registrado cada técnico hoy. No muestra su ubicación: la posición se deduce de lo registrado." />}
-        <button type="button" className="secundario" onClick={() => leer()} disabled={cargando}>{cargando ? 'Actualizando…' : 'Actualizar'}</button>
-      </div>
+          : <h2 className="seg-titulo-pestana">Seguimiento de hoy</h2>}
+        {actualizar}
+      </div>}
       {accion && <p className="seg-filtro-quitar"><Link to="/ruta?vista=seguimiento">Ver todo el seguimiento de hoy</Link></p>}
       <p className="seg-aviso seg-aviso-general">Sin ubicación exacta del técnico: la posición se deduce de lo que registra en su ruta
         (recogidas, entregas, aplazamientos). Si el móvil no tiene cobertura, lo anotado llega más tarde.</p>

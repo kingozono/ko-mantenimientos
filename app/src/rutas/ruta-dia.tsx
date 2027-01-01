@@ -18,7 +18,7 @@ function RutaDelDia({ cliente, perfil }: { cliente: SupabaseClient; perfil: Perf
     : perfil.rol === 'tecnico' ? <SoloTecnico>{(id) => <RutaDia cliente={cliente} usuarioId={id} tecnico={perfil.nombre} />}</SoloTecnico>
     : null
   // Encargo 1 de la estructura: en el PC, «Salidas» es una pestaña de Rutas para la oficina (la misma pantalla).
-  const salidas = esOficina(perfil.rol) ? <Salidas cliente={cliente} /> : null
+  const salidas = esOficina(perfil.rol) ? <Salidas cliente={cliente} enPestana /> : null
   if (pc && puedeVerSeguimiento(perfil.rol)) return <RutaConSeguimiento cliente={cliente} perfil={perfil} miRuta={miRuta} salidas={salidas} />
   return miRuta ?? <SoloTecnico>{() => null}</SoloTecnico>
 }

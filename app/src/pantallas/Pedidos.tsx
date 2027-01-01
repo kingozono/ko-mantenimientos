@@ -135,14 +135,14 @@ export function PrepararPedidos({ cliente, perfil }: { cliente: SupabaseClient; 
         </p>
         {hecho.motivo && <p className="error" role="alert">No se ha descargado para importar: {hecho.motivo}</p>}
         {hecho.trabajos.length > 0 && <DesgloseFichero cliente={cliente} trabajoIds={hecho.trabajos} desplegado />}
-        <p><Link className="boton" to="/pedidos">Ver ficheros de pedidos</Link> <Link className="boton secundario" to="/vencimientos">Volver a vencimientos</Link></p>
+        <p><Link className="boton" to="/pedidos">Ver ficheros de pedidos</Link> <Link className="boton secundario" to="/vencimientos">Volver a Planes SAT</Link></p>
       </section>
     )
   }
 
   return (
     <section className="pedidos">
-      <p className="suave pequeno"><Link to="/vencimientos">← Vencimientos</Link></p>
+      <p className="suave pequeno"><Link to="/vencimientos">← Planes SAT</Link></p>
       <TituloSeccion etiqueta="Pedidos para el ERP" titulo="Preparar pedidos"
         sub="Un pedido por plan: se abre su trabajo y se genera el fichero para importar en el ERP. El precio propuesto es neto: el pactado con el cliente; si no hay, el de la tarifa SAT; y si no, el último cobrado (con su descuento ya hecho). Debajo de cada precio dice de dónde sale y se puede cambiar." />
       {sinConfirmar && (
@@ -154,7 +154,7 @@ export function PrepararPedidos({ cliente, perfil }: { cliente: SupabaseClient; 
       {carga && <p className="error" role="alert">No se han podido leer los planes: {carga}</p>}
       {!carga && pedidos === null && <p className="suave">Cargando los planes y sus últimos precios…</p>}
       {pedidos && pedidos.length === 0 && (
-        <p>No hay planes elegidos. Elígelos en <Link to="/vencimientos">Vencimientos</Link> con su casilla.</p>
+        <p>No hay planes elegidos. Elígelos en <Link to="/vencimientos">Planes SAT</Link> con su casilla.</p>
       )}
       {pedidos && pedidos.length > 0 && (
         <form onSubmit={(ev) => void generar(ev)} aria-label="Preparar pedidos">

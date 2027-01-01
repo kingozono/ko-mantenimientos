@@ -1,11 +1,13 @@
-// Configurar → Series (encargo 1 de la estructura, 16/12/2026): de momento solo la entrada y su título.
-// El contenido llega en el encargo 2; no se inventa ninguna tabla.
-import { TituloSeccion } from '../componentes/ui/Seccion'
+// Datos → Series (01/01/2027, administración: «mantén SERIES en datos»). Antes era una entrada propia del menú Configurar. De momento solo
+// su sitio y su título: el contenido está por definir y no se inventa ninguna tabla.
+import { CabeceraDatos } from '../componentes/datos/CabeceraDatos'
+import { FichaV2, FilaFicha } from '../componentes/ficha/PiezasFicha'
 
 export function Series() {
   return (
-    <section>
-      <TituloSeccion etiqueta="Configurar" titulo="Series" sub="Pendiente de definir." />
-    </section>
+    <FichaV2>
+      <CabeceraDatos activa="series" titulo="Series" sub="Series de numeración." />
+      <FilaFicha tono="neutra">Pendiente de definir.</FilaFicha>
+    </FichaV2>
   )
 }

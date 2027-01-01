@@ -68,3 +68,6 @@
   .cp-linea .filtro-tipo select { width: 100%; min-width: 0; }
   .avisos .lista-avisos .botones > :is(.boton, button:not(.discreto)) { flex: 1 1 auto; }
 }
+
+/* Ruta con Google: los botones de pedido, con su separación */
+.ruta-salida .ruta-siguiente { display: flex; flex-wrap: wrap; gap: 0.625rem; }

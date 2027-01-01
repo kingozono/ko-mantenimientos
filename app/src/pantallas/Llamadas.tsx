@@ -96,7 +96,7 @@ export function Llamadas({ cliente }: { cliente: SupabaseClient }) {
   return (
     <FichaV2>
       <div className="av-pantalla">
-        <CabeceraFicha etiqueta="Planificar" titulo="Avisar y confirmar visitas"
+        <CabeceraFicha etiqueta="Planificar" titulo="Confirmar visitas"
           secundaria="Avisa por teléfono, WhatsApp o correo y anota lo que responde el cliente. La app no envía nada por su cuenta."
           datos={null}
           accion={(

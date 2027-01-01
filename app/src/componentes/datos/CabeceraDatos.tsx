@@ -7,7 +7,7 @@ import { TEXTO } from '../../lib/clasificacionArticulos'
 import type { Tarjeta } from '../../lib/arbolDatos'
 import { DEF, TABLAS_DATOS, type Tabla } from '../../lib/datosMaestros'
 
-export type PestanaDatos = Tabla | 'correcciones' | 'articulos' | 'familia' | 'grupo' | 'tipos-servicio' | 'coberturas' | 'tarifa-sat'
+export type PestanaDatos = Tabla | 'correcciones' | 'articulos' | 'familia' | 'grupo' | 'tipos-servicio' | 'coberturas' | 'tarifa-sat' | 'series'
 
 function Pestanas({ activa }: { activa: PestanaDatos }) {
   return (
@@ -23,6 +23,7 @@ function Pestanas({ activa }: { activa: PestanaDatos }) {
         <Link key={que} to={`/datos/${TEXTO[que].ruta}`} aria-current={activa === que ? 'page' : undefined}>{TEXTO[que].pestana}</Link>
       ))}
       <Link to="/datos/correcciones" aria-current={activa === 'correcciones' ? 'page' : undefined}>Correcciones</Link>
+      <Link to="/datos/series" aria-current={activa === 'series' ? 'page' : undefined}>Series</Link>
     </nav>
   )
 }

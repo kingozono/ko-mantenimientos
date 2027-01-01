@@ -127,7 +127,11 @@ function Fechas({ t, fechas, hoy, veTodo }: { t: Tarjeta; fechas: FechasTablero 
  * Si la base aún no admite la recepción ampliada, se lleva a la pantalla del trabajo, que conserva el paso anterior.
  * 30/12 (administración): no se pregunta cómo han llegado. Constan recogidos por el técnico: los trae él (origen TECNICO).
  */
-function DarEntrada({ cliente, t, ampliada }: { cliente: SupabaseClient; t: Tarjeta; ampliada: boolean | null }) {
+export function DarEntrada({ cliente, t, ampliada, destacado = false }: {
+  cliente: SupabaseClient; t: Tarjeta; ampliada: boolean | null
+  /** Como acción principal de la tarjeta (tablero de Taller). */
+  destacado?: boolean
+}) {
   const { anotar, anotaciones } = useCola()
   const [abierto, setAbierto] = useState(false)
   const [ocupado, setOcupado] = useState(false)
@@ -139,7 +143,7 @@ function DarEntrada({ cliente, t, ampliada }: { cliente: SupabaseClient; t: Tarj
   const rechazada = enCamino.find((a) => a.estado === 'RECHAZADA')
   if (ampliada === null) return null
   if (!ampliada) {
-    return <Link className="boton secundario" to={`/trabajos/${t.trabajo_id}/recogida`} aria-label={`Dar entrada en el taller ${nombre}`}>Dar entrada en el taller…</Link>
+    return <Link className={destacado ? 'boton' : 'boton secundario'} to={`/trabajos/${t.trabajo_id}/recogida`} aria-label={`Dar entrada en el taller ${nombre}`}>Dar entrada en el taller…</Link>
   }
   if (pendiente) return <p className="pequeno" role="status">Entrada en el taller anotada: se envía sola en cuanto haya conexión.</p>
   const confirmar = async () => {
@@ -165,7 +169,7 @@ function DarEntrada({ cliente, t, ampliada }: { cliente: SupabaseClient; t: Tarj
     <div className="dar-entrada">
       {rechazada && !abierto && <p className="error pequeno" role="alert">No se aplicó la entrada en el taller: {rechazada.ultimo_error ?? 'rechazada'}</p>}
       {!abierto ? (
-        <button type="button" className="secundario" onClick={() => setAbierto(true)} aria-label={`Dar entrada en el taller ${nombre}`}>Dar entrada en el taller</button>
+        <button type="button" className={destacado ? undefined : 'secundario'} onClick={() => setAbierto(true)} aria-label={`Dar entrada en el taller ${nombre}`}>Dar entrada en el taller</button>
       ) : (
         <form className="form-recibir" aria-label={`Dar entrada en el taller ${nombre}`} onSubmit={(e) => { e.preventDefault(); void confirmar() }}>
           <div className="pequeno">
@@ -184,10 +188,10 @@ function DarEntrada({ cliente, t, ampliada }: { cliente: SupabaseClient; t: Tarj
   )
 }
 
-/** `oficina`: ofrece «Entregar trabajo N» en «Por entregar» (la pantalla de entrega admite oficina y administración).
- *  `columna`: #374, enseña solo esa columna (p. ej. Taller → Por entregar). */
-export function TableroTaller({ filas, zona, tecnico, oficina, columna, cliente, veTodasLasSalidas = oficina, darEntrada = false }: {
-  filas: FilaEquipo[]; zona: string; tecnico: boolean; oficina: boolean; columna?: Columna
+/** El tablero de Equipos. El de Taller en el PC es TableroTrabajos (01/01/2027).
+ *  `oficina`: ofrece «Entregar trabajo N» en «Por entregar» (la pantalla de entrega admite oficina y administración). */
+export function TableroTaller({ filas, zona, tecnico, oficina, cliente, veTodasLasSalidas = oficina, darEntrada = false }: {
+  filas: FilaEquipo[]; zona: string; tecnico: boolean; oficina: boolean
   /** 2.4 b): «Dar entrada en el taller» en las tarjetas de «Recogido, de camino» (necesita `cliente`) y, para lo que llega sin
    *  recogida, un enlace a la pantalla del trabajo en las de «En el cliente» de los trabajos de taller. */
   darEntrada?: boolean
@@ -230,8 +234,8 @@ export function TableroTaller({ filas, zona, tecnico, oficina, columna, cliente,
   const todas = completas.filter((t) => !zona || t.zona === zona)
   if (todas.length === 0) return <p>No hay trabajos en marcha con esos filtros.</p>
   return (
-    <div className={`tablero-taller${columna ? ' una-columna' : ''}`} role="group" aria-label="Tablero del taller">
-      {COLUMNAS.filter((col) => !columna || col.clave === columna).map((col) => {
+    <div className="tablero-taller" role="group" aria-label="Tablero del taller">
+      {COLUMNAS.map((col) => {
         const lista = todas.filter((t) => t.columna === col.clave)
         return (
           <section key={col.clave} className="columna-tablero" aria-label={col.titulo}>

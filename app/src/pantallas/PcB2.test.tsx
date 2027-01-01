@@ -80,7 +80,7 @@ describe('#374 · PC B-2 (oficina y administración)', () => {
     expect(await screen.findByRole('heading', { name: 'Taller' })).toBeInTheDocument()
     const tablero = await screen.findByRole('group', { name: 'Tablero del taller' })
     expect(within(tablero).getAllByRole('heading', { level: 2 }).map((h) => h.textContent?.replace(/\d+$/, '').trim()))
-      .toEqual(['En el cliente', 'Recogido, de camino', 'En el taller, sin terminar', 'En el taller, listos para entregar'])
+      .toEqual(['En el cliente', 'Recogido, de camino', 'En el taller, sin terminar', 'En el taller, listos para entregar', 'Entregado o hecho, falta cerrar'])
     await userEvent.click(screen.getByRole('button', { name: 'Por entregar (1)' }))
     const solo = screen.getByRole('group', { name: 'Tablero del taller' })
     expect(within(solo).getAllByRole('heading', { level: 2 })).toHaveLength(1)

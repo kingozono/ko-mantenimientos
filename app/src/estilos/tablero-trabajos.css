@@ -1,0 +1,59 @@
+/* Taller · Tablero (TableroTrabajos, 01/01/2027). Ropa del diseño nuevo (.fv, estilos/ficha-v2.css). Se carga solo. */
+.tt-titulo, .tt-acciones-cab, .tt-ver, .tt-filtros { display: flex; flex-wrap: wrap; gap: 0.625rem; align-items: center; }
+.tt-titulo { justify-content: space-between; }
+@media (min-width: 1024px) { .tt .fv-cabecera-arriba { grid-template-columns: minmax(0, 1fr) auto; align-items: center; } }
+.tt .fv-cabecera { padding-block: 1.25rem; }
+.tt .tt-acciones-cab { justify-content: flex-end; }
+.tt .tt-chip { min-height: 44px; padding: 0 1.125rem; border-radius: 999px; border: 1px solid var(--fv-campo); background: #fff; color: var(--fv-tinta); font-weight: 500; box-shadow: none; }
+.tt .tt-chip.pendiente { background: var(--fv-ambar-fondo); color: var(--fv-ambar); border-color: transparent; font-weight: 600; }
+.tt .tt-chip[aria-pressed='true'] { background: var(--fv-tinta); color: #fff; border-color: var(--fv-tinta); font-weight: 600; }
+.tt-filtros { align-items: end; }
+.tt-filtros label { display: flex; flex-direction: column; gap: 0.25rem; margin: 0; font-size: 0.875rem; color: var(--fv-suave); }
+.tt-filtros .tt-buscar { flex: 1 1 260px; }
+.tt-filtros input, .tt-filtros select { min-height: 44px; width: 100%; margin: 0; }
+
+.tt-tablero { display: grid; grid-template-columns: var(--tt-columnas); gap: 0.75rem; align-items: start; }
+.tt-columna { background: var(--fv-barra); border-radius: 16px; padding: 0.875rem 0.625rem 0.625rem; min-width: 0; }
+.tt-columna-cab { padding: 0 0.375rem 0.625rem; }
+.tt .tt-columna-cab h2 { font-size: 0.9375rem; display: flex; justify-content: space-between; align-items: flex-start; gap: 0.5rem; min-height: 2.7em; }
+.tt-columna-cab p { color: var(--fv-suave); font-size: 0.8125rem; }
+.tt-n { flex: none; min-width: 1.75rem; text-align: center; background: #fff; border-radius: 999px; padding: 0.05rem 0.5rem; font-variant-numeric: tabular-nums; }
+.tt-columna ul { list-style: none; margin: 0; padding: 0; }
+.tt-columna > ul { display: grid; gap: 0.625rem; }
+.tt-tablero.una { grid-template-columns: minmax(0, 1fr); }
+.tt-tablero.una .tt-columna > ul { grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); align-items: start; }
+.tt-tablero.una .tt-columna-cab h2 { min-height: 0; justify-content: flex-start; }
+
+.tt-tarjeta { background: #fff; border: 1px solid var(--fv-linea); border-radius: 12px; padding: 0.875rem; box-shadow: var(--fv-sombra); display: grid; grid-template-columns: minmax(0, 1fr); gap: 0.3rem; min-width: 0; }
+.tt-tarjeta.con-urgencia.urgente { border-color: var(--fv-rojo); }
+.tt-tarjeta.con-urgencia.alta { border-color: var(--fv-ambar); }
+.tt-tarjeta-cab { display: flex; flex-wrap: wrap; gap: 0.25rem 0.5rem; align-items: center; }
+.tt .tt-codigo { font-weight: 600; font-size: 1rem; color: var(--fv-azul); white-space: nowrap; }
+.tt .tt-cliente { font-weight: 600; color: var(--fv-tinta); line-height: 1.3; }
+.tt-plan, .tt-fechas, .tt-pie { display: flex; flex-wrap: wrap; gap: 0.15rem 0.75rem; align-items: center; }
+.tt-plan a { white-space: nowrap; }
+.tt-pie { justify-content: space-between; }
+.tt .tt-viejo { color: var(--fv-rojo); font-weight: 600; }
+.tt .tt-pedido { background: var(--fv-ambar-fondo); color: var(--fv-ambar); border-radius: 8px; padding: 0.375rem 0.625rem; }
+.tt .tt-pedido a { color: inherit; font-weight: 600; }
+.tt-equipos summary { min-height: 32px; display: flex; align-items: center; gap: 0.35rem; cursor: pointer; font-size: 0.875rem; font-weight: 500; color: var(--fv-tinta); }
+.tt-equipos summary::after { content: '▾'; color: var(--fv-suave); }
+.tt-equipos[open] summary::after { content: '▴'; }
+.tt-equipos li { font-size: 0.8125rem; padding: 0.2rem 0; border-top: 1px solid var(--fv-linea); }
+.tt-avance { display: grid; gap: 0.15rem; }
+.tt-avance progress { width: 100%; height: 6px; accent-color: var(--fv-azul); }
+.tt-hacer { display: grid; grid-template-columns: minmax(0, 1fr); gap: 0.4rem; margin-top: 0.375rem; }
+.tt-hacer:empty { display: none; }
+.tt .tt-hacer > .boton, .tt .tt-hacer > button, .tt .dar-entrada > button, .tt .dar-entrada .botones > button, .tt .tt-cerrar-boton > button {
+  width: 100%; min-height: 44px; justify-content: center; text-align: center; padding: 0.3rem 0.75rem; line-height: 1.2; margin: 0;
+}
+/* Cuando ya se puede cerrar, cerrar es lo que toca: botón lleno. */
+.tt .tt-cerrar-boton > button { background: var(--fv-tinta); color: #fff; border-color: var(--fv-tinta); }
+.tt .tt-cerrar-boton form, .tt .dar-entrada .form-recibir, .tt .tt-cerrar-boton .botones, .tt .dar-entrada .botones { display: grid; gap: 0.5rem; }
+.tt .tt-cerrar-boton input { width: 100%; }
+.tt .paso-resultado { grid-template-columns: minmax(0, 1fr); padding: 0.625rem; }
+.tt .paso-resultado .botones button, .tt .paso-resultado input[type='number'], .tt .paso-resultado label > input:not([type='radio']) { width: 100%; }
+.tt .paso-nota { font-size: 0.8125rem; }
+.tt-nada { background: var(--fv-barra); border-radius: 16px; padding: 1.5rem; }
+/* Ventana estrecha: las columnas bajan de fila antes que apretar las tarjetas. */
+@media (max-width: 1279px) { .tt-tablero:not(.una) { grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); } }

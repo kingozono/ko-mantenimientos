@@ -25,8 +25,7 @@ import { codigoTrabajo } from '../lib/trabajoCodigo'
 import { AvisoUrgencia, MarcaUrgencia, claseUrgencia } from '../componentes/Urgencia'
 import { compararUrgencia, useUrgenciaDe } from '../lib/urgencia'
 import { codigoDeTipo, nombreTipo } from '../lib/tiposTrabajo'
-import { leerEquipos, type FilaEquipo } from '../lib/paneles'
-import { COLUMNAS, TableroTaller, tarjetas } from './TableroTaller'
+import { TableroTrabajos } from './TableroTrabajos'
 import { leerDiagnosticosFilas, seDiagnostica, TEXTO_DIAGNOSTICADO, type Lectura } from '../lib/diagnostico'
 import type { EstadoNavegacion } from './Diagnostico'
 import { DarEntradaRecogidos } from '../componentes/DarEntradaRecogidos'
@@ -55,15 +54,15 @@ export function Taller({ cliente }: { cliente: SupabaseClient }) {
   const pc = usePc()
   if (sesion.tipo !== 'dentro') return <section><h1>Solo para el técnico</h1><p>Esta pantalla es del técnico (y de administración).</p></section>
   const rol: Rol = sesion.perfil.rol
-  // #374 (PC B-2): la oficina ve el tablero del taller (el mismo de Equipos, solo lectura) y entrega desde «Por entregar».
-  if (rol === 'oficina' && pc) return <TallerTablero cliente={cliente} rol={rol} params={params} setParams={setParams} />
+  // #374 (PC B-2): la oficina ve el tablero del taller (TableroTrabajos) y avanza cada trabajo desde su tarjeta.
+  if (rol === 'oficina' && pc) return <TableroTrabajos cliente={cliente} usuarioId={sesion.perfil.id} rol={rol} params={params} setParams={setParams} />
   if (!haceDeTecnico(rol)) {
     return <section><h1>Solo para el técnico</h1><p>Esta pantalla es del técnico (y de administración).</p></section>
   }
   // #374: administración en el PC elige entre su trabajo en el taller (como siempre) y el tablero. El técnico y el
   // móvil, sin cambios.
   if (rol === 'administracion' && pc && params.get('vista') === 'tablero') {
-    return <TallerTablero cliente={cliente} rol={rol} params={params} setParams={setParams} />
+    return <TableroTrabajos cliente={cliente} usuarioId={sesion.perfil.id} rol={rol} params={params} setParams={setParams} vistas={<VistasTaller tablero />} />
   }
   // Una pantalla por usuario: al cambiar de cuenta se monta otra (sin borradores ni datos de la anterior).
   return <PantallaTaller key={sesion.perfil.id} cliente={cliente} usuarioId={sesion.perfil.id}
@@ -77,47 +76,6 @@ function VistasTaller({ tablero }: { tablero: boolean }) {
       <Link className={`boton${tablero ? ' secundario' : ''}`} aria-current={!tablero ? 'page' : undefined} to="/taller">Trabajo</Link>
       {' '}<Link className={`boton${tablero ? '' : ' secundario'}`} aria-current={tablero ? 'page' : undefined} to="/taller?vista=tablero">Tablero</Link>
     </span>
-  )
-}
-
-/** #374 (PC B-2): tablero del taller para oficina y administración (lee lo mismo que Equipos: v_equipos_situacion).
- *  «Por entregar» deja solo esa columna; desde cada trabajo se abre su entrega (la misma pantalla de siempre). */
-function TallerTablero({ cliente, rol, params, setParams }: {
-  cliente: SupabaseClient; rol: Rol; params: URLSearchParams; setParams: ReturnType<typeof useSearchParams>[1]
-}) {
-  const [filas, setFilas] = useState<FilaEquipo[] | { error: string } | null>(null)
-  const [intento, setIntento] = useState(0)
-  useEffect(() => {
-    let vivo = true
-    setFilas(null)
-    leerEquipos(cliente).then((f) => { if (vivo) setFilas(f) }).catch((e: Error) => { if (vivo) setFilas({ error: e.message }) })
-    return () => { vivo = false }
-  }, [cliente, intento])
-  const porEntregar = params.get('columna') === 'entregar'
-  const poner = (v: boolean) => { const n = new URLSearchParams(params); if (v) n.set('columna', 'entregar'); else n.delete('columna'); setParams(n, { replace: true }) }
-  const cuantos = Array.isArray(filas) ? tarjetas(filas).filter((t) => t.columna === 'entregar').length : null
-  return (
-    <section className="taller-tablero">
-      <div className="titulo-con-accion">
-        <TituloSeccion etiqueta="Trabajos" titulo="Taller"
-          sub="Dónde está cada trabajo: en el cliente, de camino, en el taller o terminado y por entregar." />
-        {rol === 'administracion' ? <VistasTaller tablero /> : null}
-      </div>
-      <div className="segmentado" role="group" aria-label="Qué ver">
-        <button type="button" className={porEntregar ? 'secundario' : ''} aria-pressed={!porEntregar} onClick={() => poner(false)}>Todo</button>
-        <button type="button" className={porEntregar ? '' : 'secundario'} aria-pressed={porEntregar} onClick={() => poner(true)}>
-          Por entregar{cuantos != null ? ` (${cuantos})` : ''}
-        </button>
-        <button type="button" className="secundario" onClick={() => setIntento((n) => n + 1)} disabled={filas === null}>Actualizar</button>
-      </div>
-      {filas === null ? <p className="suave">Cargando el taller…</p>
-        : !Array.isArray(filas) ? <p className="error" role="alert">No se ha podido leer el taller: {filas.error}</p>
-        : porEntregar && cuantos === 0 ? <p>No hay nada terminado por entregar.</p>
-        : <TableroTaller filas={filas} zona="" tecnico={false} oficina columna={porEntregar ? 'entregar' : undefined} cliente={cliente} />}
-      <p className="suave pequeno">
-        {porEntregar ? `${COLUMNAS.find((c) => c.clave === 'entregar')!.ayuda}. ` : ''}Para ver cada equipo, <Link to="/equipos">Equipos</Link>.
-      </p>
-    </section>
   )
 }
 

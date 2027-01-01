@@ -10,7 +10,8 @@ import { TEXTO_SIN_PLAN, fechaCorta } from '../lib/vencimientos'
 import { ORIGENES_ENTRADA_LECTURA } from '../lib/recogida'
 import { diaEnEspana, horaEnEspana } from '../lib/recogidos'
 import { SIN_ANOTAR, TEXTO_ORIGEN, filtrarRecibidos, leerRecibidos, recuentoPorOrigen, type Recibido } from '../lib/recibidos'
-import { TituloSeccion } from '../componentes/ui/Seccion'
+import { CabeceraPantalla } from '../componentes/ui/CabeceraPantalla'
+import { PestanasMovimientos } from '../componentes/PestanasMovimientos'
 import { Insignia } from '../componentes/ui/Piezas'
 
 const MAX = 500
@@ -47,13 +48,10 @@ export function Recibidos({ cliente, perfil }: { cliente: SupabaseClient; perfil
 
   return (
     <section className="equipos-recibidos">
-      <div className="titulo-con-accion">
-        <TituloSeccion etiqueta="Historial" titulo="Equipos recibidos en el taller"
-          sub="Lo que llega al taller sin pasar por una salida: lo trae el cliente, por mensajería o por agencia. Lo que trae la furgoneta sale en «Recogidos». Solo consulta." />
-        <span className="acciones-titulo">
-          <button className="secundario" onClick={() => setIntento((n) => n + 1)} disabled={filas === null && !fechasMal}>Actualizar</button>
-        </span>
-      </div>
+      <CabeceraPantalla etiqueta="Movimientos" titulo="Equipos recibidos en el taller" sub="Lo que llega al taller sin pasar por una salida: lo trae el cliente, por mensajería o por agencia. Lo que trae la furgoneta sale en «Recogidos». Solo consulta."
+        acciones={<>
+          <button className="secundario" onClick={() => setIntento((n) => n + 1)} disabled={filas === null && !fechasMal}>Actualizar</button></>} />
+      <PestanasMovimientos />
       <form className="filtros" role="search" onSubmit={(e) => e.preventDefault()}>
         <label>Recibidos desde <input type="date" value={desde} max={hoy} onChange={(e) => poner('desde', e.target.value)} /></label>
         <label>hasta <input type="date" value={hasta} max={hoy} onChange={(e) => poner('hasta', e.target.value)} /></label>

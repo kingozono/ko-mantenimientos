@@ -5,7 +5,7 @@
 import { useEffect, useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import type { SupabaseClient } from '@supabase/supabase-js'
-import { TituloSeccion } from '../componentes/ui/Seccion'
+import { CabeceraPantalla } from '../componentes/ui/CabeceraPantalla'
 import { codigoTrabajo } from '../lib/trabajoCodigo'
 import { fechaCorta, TEXTO_SIN_PLAN } from '../lib/vencimientos'
 import { leerSalidasElegibles, leerTrabajosSinEntrega, type SalidaElegible, type TrabajoSinEntrega } from '../lib/sinEntrega'
@@ -88,16 +88,11 @@ export function TerminadosSinEntrega({ cliente }: { cliente: SupabaseClient }) {
   const equipos = lista.reduce((n, t) => n + porEntregar(t), 0)
   return (
     <section className="sin-entrega">
-      <div className="titulo-con-accion">
-        <TituloSeccion etiqueta="Me toca decidir" titulo="Terminados sin entrega asignada"
-          sub="Trabajos con todo terminado que aún no están en ninguna salida como entrega ni tienen un envío previsto." />
-        <span className="acciones-titulo">
-          <Link to="/" className="boton secundario">Volver al Panel</Link>
-          {' '}<button type="button" className="secundario" onClick={() => setIntento((n) => n + 1)} disabled={trabajos === null}>Actualizar</button>
-        </span>
-      </div>
+      <CabeceraPantalla volver={<Link to="/">← Panel</Link>} titulo="Terminados sin entrega asignada"
+        sub="Trabajos con todo terminado que aún no están en ninguna salida como entrega ni tienen un envío previsto."
+        acciones={<button type="button" className="secundario" onClick={() => setIntento((n) => n + 1)} disabled={trabajos === null}>Actualizar</button>} />
       <p className="suave pequeno">En los trabajos que se hacen en el centro solo cuentan los equipos que están en el taller.
-        Añadir a una salida abre «Editar salida» con la entrega puesta: se revisa y se guarda allí.</p>
+        Añadir a una salida la abre con la entrega puesta: se revisa y se guarda allí.</p>
       {esError(salidas) && <p className="error" role="alert">No se han podido leer las salidas abiertas: {salidas.error}. Puedes crear una salida nueva.</p>}
       {trabajos === null && <p className="suave">Cargando…</p>}
       {esError(trabajos) && <p className="error" role="alert">No se ha podido leer la lista: {trabajos.error}</p>}

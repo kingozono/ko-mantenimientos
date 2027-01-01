@@ -41,9 +41,9 @@ const bloque = (titulo: RegExp) => screen.getByRole('heading', { name: titulo })
 
 // #320: registrar la recogida pasa por el justificante; aquí, «Sin firma» (la firma se prueba en FirmaCliente y Justificante).
 async function registrarRecogida() {
-  // 21/12: sin parada y con equipos por llegar al taller, la recogida es «Los he recogido yo en el cliente»; si no, «Dar recepción de equipos».
-  await screen.findByRole('button', { name: /^(Dar recepción de equipos|Los he recogido yo en el cliente)$/ })
-  await userEvent.click(screen.queryByRole('button', { name: 'Los he recogido yo en el cliente' }) ?? screen.getByRole('button', { name: 'Dar recepción de equipos' }))
+  // 21/12: sin parada y con equipos por llegar al taller, la recogida es «Los he recogido yo en el cliente»; si no, «Registrar recogida».
+  await screen.findByRole('button', { name: /^(Registrar recogida|Los he recogido yo en el cliente)$/ })
+  await userEvent.click(screen.queryByRole('button', { name: 'Los he recogido yo en el cliente' }) ?? screen.getByRole('button', { name: 'Registrar recogida' }))
   // Sin datos del trabajo (sin cobertura y sin copia) no hay justificante: la recogida se anota directamente.
   const sinFirma = screen.queryByRole('button', { name: 'Sin firma' })
   if (!sinFirma) return
@@ -65,7 +65,7 @@ describe('Recogida', () => {
     const { almacen } = montar(52, { query: '?parada=77', tablas })
     expect(await screen.findByText('3 equipos previstos, 3 sin identificar')).toBeInTheDocument()
     expect(await screen.findByRole('alert')).toHaveTextContent('La oficina ha cancelado esta parada')
-    expect(screen.getByRole('button', { name: 'Dar recepción de equipos' })).toBeDisabled()
+    expect(screen.getByRole('button', { name: 'Registrar recogida' })).toBeDisabled()
     expect(await ops(almacen)).toHaveLength(0)
   })
 
@@ -73,7 +73,7 @@ describe('Recogida', () => {
     const tablas = { ...tablasRecogida(), paradas: [{ id: 77, cancelada_en: null }] }
     montar(52, { query: '?parada=77', tablas })
     await screen.findByText('3 equipos previstos, 3 sin identificar')
-    expect(screen.getByRole('button', { name: 'Dar recepción de equipos' })).toBeEnabled()
+    expect(screen.getByRole('button', { name: 'Registrar recogida' })).toBeEnabled()
     expect(screen.queryByText(/La oficina ha cancelado esta parada/)).toBeNull()
   })
 
@@ -118,7 +118,7 @@ describe('Recogida', () => {
     const tablas = { ...tablasRecogida(), paradas: [{ id: 77, cancelada_en: null }] }
     montar(52, { query: '?parada=77', tablas })
     await screen.findByText('3 equipos previstos, 3 sin identificar')
-    expect(screen.getByRole('button', { name: 'Dar recepción de equipos' })).not.toHaveClass('secundario')
+    expect(screen.getByRole('button', { name: 'Registrar recogida' })).not.toHaveClass('secundario')
     expect(screen.queryByRole('form', { name: 'Dar recepción de equipos' })).toBeNull()
   })
 
@@ -324,7 +324,7 @@ describe('Recogida', () => {
   it('ya recogido: no ofrece registrarlo otra vez', async () => {
     montar(55)
     expect(await screen.findByText('Ya está recogido.')).toBeInTheDocument()
-    expect(screen.queryByRole('button', { name: 'Dar recepción de equipos' })).toBeNull()
+    expect(screen.queryByRole('button', { name: 'Registrar recogida' })).toBeNull()
   })
 
   it('sin cobertura: avisa, deja anotar la recogida y no ofrece identificar a ciegas', async () => {
@@ -343,9 +343,9 @@ describe('Recogida', () => {
     const f = clienteFalso({ sesionInicial: true, tablas: tablasRecogida(), firma: false,
       perfil: { nombre: 'Técnico ficticio', rol: 'tecnico', activo: true }, rpc: async () => sinRed })
     render(<MemoryRouter initialEntries={['/trabajos/53/recogida']}><App config={configOk} cliente={f.cliente} almacen={almacen} /></MemoryRouter>)
-    await screen.findByRole('button', { name: 'Dar recepción de equipos' })
+    await screen.findByRole('button', { name: 'Registrar recogida' })
     await waitFor(() => expect(f.rpc.mock.calls.some(([fn]) => fn === 'fn_capacidad_justificantes')).toBe(true))
-    await userEvent.click(screen.getByRole('button', { name: 'Dar recepción de equipos' }))
+    await userEvent.click(screen.getByRole('button', { name: 'Registrar recogida' }))
     expect(screen.queryByRole('img', { name: 'Firma del cliente (con el dedo)' })).toBeNull()
     await waitFor(async () => expect(await almacen.todas()).toHaveLength(1))
     const [a] = await almacen.todas()
@@ -369,7 +369,7 @@ describe('Recogida', () => {
     expect(await screen.findByText(/No se han podido leer los equipos del trabajo \(permission denied/)).toBeInTheDocument()
     expect(screen.queryByText(/Sin conexión/)).toBeNull()
     expect(screen.getByRole('button', { name: 'Reintentar' })).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: 'Dar recepción de equipos' })).toBeEnabled()
+    expect(screen.getByRole('button', { name: 'Registrar recogida' })).toBeEnabled()
   })
 
   it('con cobertura, al confirmarse la identificación vuelve a leer el trabajo: el contador no se recupera', async () => {
@@ -420,14 +420,14 @@ describe('Recogida', () => {
       },
     })
     render(<MemoryRouter initialEntries={['/trabajos/53/recogida']}><App config={configOk} cliente={f.cliente} almacen={almacen} /></MemoryRouter>)
-    await screen.findByRole('button', { name: 'Dar recepción de equipos' })
+    await screen.findByRole('button', { name: 'Registrar recogida' })
     // #322: se espera a saber que el servidor no admite la firma (el dispositivo puede recordar un «sí» anterior).
     await waitFor(() => expect(f.rpc.mock.calls.some(([fn]) => fn === 'fn_capacidad_justificantes')).toBe(true))
-    await userEvent.click(screen.getByRole('button', { name: 'Dar recepción de equipos' }))
+    await userEvent.click(screen.getByRole('button', { name: 'Registrar recogida' }))
     await waitFor(async () => expect((await almacen.todas())[0]?.estado).toBe('REGISTRADA'))
     // Releída tras confirmarse: queda un bloque en el cliente y vuelve el botón (sin repetir la primera).
-    expect(await screen.findByRole('button', { name: 'Dar recepción de equipos' })).toBeEnabled()
-    await userEvent.click(screen.getByRole('button', { name: 'Dar recepción de equipos' }))
+    expect(await screen.findByRole('button', { name: 'Registrar recogida' })).toBeEnabled()
+    await userEvent.click(screen.getByRole('button', { name: 'Registrar recogida' }))
     await waitFor(async () => expect((await almacen.todas()).filter((a) => a.operacion === 'trabajo_recoger')).toHaveLength(2))
     const [, segunda] = (await almacen.todas()).filter((a) => a.operacion === 'trabajo_recoger')
     expect(segunda.args.filas).toEqual([{ fila: 5, cantidad: 2, equipo: null }])
@@ -565,7 +565,7 @@ describe('Recogida', () => {
   it('la oficina entra solo para recibir en el taller (#238): no recoge, no identifica, no cambia equipos', async () => {
     const { almacen } = montar(52, { rol: 'oficina' })
     await userEvent.click(await screen.findByRole('button', { name: 'Dar entrada en el taller: 3 sin identificar' }))
-    expect(screen.queryByRole('button', { name: 'Dar recepción de equipos' })).toBeNull()
+    expect(screen.queryByRole('button', { name: 'Registrar recogida' })).toBeNull()
     expect(screen.queryByRole('heading', { name: /Identificar equipos/ })).toBeNull()
     const form = screen.getByRole('form', { name: 'Dar entrada en el taller: 3 sin identificar' })
     await userEvent.click(within(form).getByLabelText('Lo entrega el cliente en persona'))
@@ -586,7 +586,7 @@ describe('Recogida', () => {
     expect(fotos).toHaveLength(1)
     expect(fotos[0].args).toMatchObject({ tabla: 'trabajo_equipos', registro_id: 3 })
     // Sigue sin recoger ni identificar.
-    expect(screen.queryByRole('button', { name: 'Dar recepción de equipos' })).toBeNull()
+    expect(screen.queryByRole('button', { name: 'Registrar recogida' })).toBeNull()
   })
 })
 
@@ -1135,12 +1135,12 @@ describe('#322 · recuperar el justificante de una recogida ya anotada', () => {
     const almacen = new AlmacenSinEspacio()
     montarCon(almacen, 53)
     expect(await screen.findByText('1 identificado y 2 sin identificar (3 previstos)')).toBeInTheDocument()
-    await userEvent.click(screen.getByRole('button', { name: 'Dar recepción de equipos' }))
+    await userEvent.click(screen.getByRole('button', { name: 'Registrar recogida' }))
     firmar()
     await userEvent.click(screen.getByRole('button', { name: 'Confirmar recogida' }))
     expect(await screen.findByText(/La recogida ha quedado anotada, pero no se ha podido guardar el justificante/)).toBeInTheDocument()
     expect((await almacen.todas()).map((a) => a.operacion)).toEqual(['trabajo_recoger'])
-    expect(screen.queryByRole('button', { name: 'Dar recepción de equipos' })).toBeNull()        // no se puede repetir la recogida
+    expect(screen.queryByRole('button', { name: 'Registrar recogida' })).toBeNull()        // no se puede repetir la recogida
     const falta = screen.getByRole('heading', { name: 'Falta el justificante' }).closest('section') as HTMLElement
     await userEvent.click(within(falta).getByRole('button', { name: 'Firmar el justificante' }))
     expect(within(falta).getByText('3 equipos:')).toBeInTheDocument()
@@ -1165,7 +1165,7 @@ describe('#322 · recuperar el justificante de una recogida ya anotada', () => {
     const almacen = new AlmacenSinEspacio()
     montarCon(almacen, 53)
     expect(await screen.findByText('1 identificado y 2 sin identificar (3 previstos)')).toBeInTheDocument()
-    await userEvent.click(screen.getByRole('button', { name: 'Dar recepción de equipos' }))
+    await userEvent.click(screen.getByRole('button', { name: 'Registrar recogida' }))
     firmar()
     await userEvent.click(screen.getByRole('button', { name: 'Confirmar recogida' }))
     expect(await screen.findByText(/no se ha podido guardar el justificante/)).toBeInTheDocument()
@@ -1200,7 +1200,7 @@ describe('#322 · dictamen R13 sobre f517ffe (P0): la firma acredita solo lo que
     const f = clienteFalso({ sesionInicial: true, tablas, perfil: { nombre: 'Técnico ficticio', rol: 'tecnico', activo: true },
       rpc: async () => sinRed })
     render(<MemoryRouter initialEntries={['/trabajos/53/recogida']}><App config={configOk} cliente={f.cliente} almacen={almacen} /></MemoryRouter>)
-    await userEvent.click(await screen.findByRole('button', { name: 'Dar recepción de equipos' }))
+    await userEvent.click(await screen.findByRole('button', { name: 'Registrar recogida' }))
     const panel = screen.getByRole('group', { name: 'Justificante de recogida' })
     expect(within(panel).getByRole('list', { name: 'Equipos del justificante' })).toHaveTextContent('Sin identificar × 2')
     expect(within(panel).getByRole('list', { name: 'Equipos del justificante' })).not.toHaveTextContent('Generador ficticio B')
@@ -1240,7 +1240,7 @@ describe('Recogida · parada cancelada por la oficina (F1c)', () => {
     await screen.findByText('1 identificado y 2 sin identificar (3 previstos)')
     expect(screen.getByRole('alert')).toHaveTextContent('La oficina ha cancelado esta parada')
     expect(screen.getByRole('alert')).toHaveTextContent('Desde aquí no se puede registrar la recogida.')     // F1d (3): dice solo lo que bloquea
-    expect(screen.getByRole('button', { name: 'Dar recepción de equipos' })).toBeDisabled()
+    expect(screen.getByRole('button', { name: 'Registrar recogida' })).toBeDisabled()
     expect(await ops(almacen)).toHaveLength(0)
   })
 
@@ -1249,7 +1249,7 @@ describe('Recogida · parada cancelada por la oficina (F1c)', () => {
     vi.spyOn(HTMLCanvasElement.prototype, 'toBlob').mockImplementation(function (cb: BlobCallback) { cb(new Blob(['png ficticio'], { type: 'image/png' })) })
     const almacen = new AlmacenMemoria()
     const soltar = montarTardia(almacen)
-    await userEvent.click(await screen.findByRole('button', { name: 'Dar recepción de equipos' }))    // la base aún no ha contestado: se abre la firma
+    await userEvent.click(await screen.findByRole('button', { name: 'Registrar recogida' }))    // la base aún no ha contestado: se abre la firma
     firmar()
     expect(screen.getByRole('button', { name: 'Confirmar recogida' })).toBeEnabled()
     await soltar('2026-12-15T08:00:00Z')
@@ -1265,7 +1265,7 @@ describe('Recogida · parada cancelada por la oficina (F1c)', () => {
     const soltar = montarTardia(almacen)
     await screen.findByText('1 identificado y 2 sin identificar (3 previstos)')
     await soltar(null)
-    expect(screen.getByRole('button', { name: 'Dar recepción de equipos' })).toBeEnabled()
+    expect(screen.getByRole('button', { name: 'Registrar recogida' })).toBeEnabled()
     expect(screen.queryByText(/La oficina ha cancelado esta parada/)).toBeNull()
   })
 })

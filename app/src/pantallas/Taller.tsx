@@ -24,6 +24,7 @@ import { usePc } from '../lib/pantalla'
 import { codigoTrabajo } from '../lib/trabajoCodigo'
 import { AvisosDelCliente } from '../componentes/AvisoDelCliente'
 import { useAvisosDeTrabajos, type AvisoTrabajo } from '../lib/avisosTrabajo'
+import { CabeceraPantalla } from '../componentes/ui/CabeceraPantalla'
 import { AvisoUrgencia, MarcaUrgencia, claseUrgencia } from '../componentes/Urgencia'
 import { compararUrgencia, useUrgenciaDe } from '../lib/urgencia'
 import { codigoDeTipo, nombreTipo } from '../lib/tiposTrabajo'
@@ -149,12 +150,22 @@ function PantallaTaller({ cliente, usuarioId, vistas }: { cliente: SupabaseClien
   return (
     <section className="taller">
       {conCheck.dialogo}
-      <div className="titulo-con-accion">
-        <TituloSeccion etiqueta="Trabajo en el taller" titulo="Taller" />
-        {vistas}
-        {!enCabecera && <button className="secundario" onClick={() => { leer() }} disabled={estado.tipo === 'cargando'}>Actualizar</button>}
-      </div>
-      <p className="suave"><Link to="/anotaciones">Ver anotaciones</Link></p>
+      {pc ? (
+        <CabeceraPantalla etiqueta="Seguir" titulo="Taller" sub="Lo que hay en el taller: qué falta, de quién es y cuánto lleva."
+          acciones={<><Link className="cp-enlace" to="/anotaciones">Ver anotaciones</Link>{vistas}
+            <button className="secundario" onClick={() => { leer() }} disabled={estado.tipo === 'cargando'}>Actualizar</button></>}>
+          {estado.tipo === 'ok' && estado.trabajos.length > 0 && <CifrasTaller trabajos={estado.trabajos} filtro={filtro} elegir={setFiltro} />}
+        </CabeceraPantalla>
+      ) : (
+        <>
+          <div className="titulo-con-accion">
+            <TituloSeccion etiqueta="Trabajo en el taller" titulo="Taller" />
+            {vistas}
+            {!enCabecera && <button className="secundario" onClick={() => { leer() }} disabled={estado.tipo === 'cargando'}>Actualizar</button>}
+          </div>
+          <p className="suave"><Link to="/anotaciones">Ver anotaciones</Link></p>
+        </>
+      )}
 
       {estado.tipo === 'cargando' && <p className="suave">Cargando los trabajos del taller…</p>}
       {estado.tipo === 'sin_datos' && (
@@ -169,7 +180,6 @@ function PantallaTaller({ cliente, usuarioId, vistas }: { cliente: SupabaseClien
       {estado.tipo === 'ok' && pc && estado.trabajos.length > 0 && (() => {
         // Encargo 2 · entrega 1 (aprobado el 20/12): cuatro cifras que filtran, buscador, técnico y tipo; orden por urgencia
         // y días abierto; cada trabajo con su avance, días y técnico, y sus equipos al desplegar.
-        const r = resumenTaller(estado.trabajos)
         const dias = (t: TrabajoTaller) => diasAbierto(t)
         const pasa = (t: TrabajoTaller, f: FiltroPc) => f === 'todos' || (f === 'por_terminar' ? t.porHacer > 0
           : f === 'sin_identificar' ? sinIdentificar(t) > 0 : f === 'por_entregar' ? t.terminados > 0 : (dias(t) ?? 0) > DIAS_AVISO_TALLER)
@@ -184,26 +194,8 @@ function PantallaTaller({ cliente, usuarioId, vistas }: { cliente: SupabaseClien
           .sort((a, b) => (dias(b) ?? -1) - (dias(a) ?? -1))
         const abierto = (t: TrabajoTaller) => manual[t.trabajo_id] ?? (estado.trabajos.length === 1 || sinAplicar(t, anotaciones).rechazadas > 0)
         const todosAbiertos = visibles.length > 0 && visibles.every(abierto)
-        const viejos = estado.trabajos.filter((t) => (dias(t) ?? 0) > DIAS_AVISO_TALLER).length
-        const cifra = (clave: FiltroPc, valor: number, txt: string, rojo = false) => (
-          <button type="button" className={`cifra-filtro${filtro === clave ? ' activa' : ''}${rojo && valor > 0 ? ' alerta' : ''}`} aria-pressed={filtro === clave}
-            onClick={() => setFiltro(filtro === clave ? 'todos' : clave)}>
-            <span className="valor">{valor}</span><span className="texto">{txt}</span>
-          </button>
-        )
         return (
           <>
-            <div className="cifras-filtro" role="group" aria-label="Filtrar el taller">
-              {cifra('por_terminar', r.porTerminar, r.porTerminar === 1 ? 'Equipo por terminar' : 'Equipos por terminar')}
-              {cifra('sin_identificar', estado.trabajos.reduce((n, t) => n + sinIdentificar(t), 0), 'Sin identificar')}
-              {cifra('por_entregar', r.terminados, 'Listos para entregar')}
-              {cifra('viejos', viejos, `Más de ${DIAS_AVISO_TALLER} días`, true)}
-            </div>
-            {r.deCamino > 0 && (
-              <p className="suave pequeno ayuda-cifras">
-                {r.deCamino === 1 ? '1 equipo por terminar viene de camino y aún no está' : `${r.deCamino} equipos por terminar vienen de camino y aún no están`} en el taller.
-              </p>
-            )}
             <div className="barra-taller">
               <label className="campo buscar-taller"><span>Buscar en el taller</span>
                 <input type="search" value={busca} placeholder="Buscar cliente, equipo, serie o trabajo" onChange={(e) => setBusca(e.target.value)} />
@@ -308,6 +300,33 @@ function PantallaTaller({ cliente, usuarioId, vistas }: { cliente: SupabaseClien
         )
       })()}
     </section>
+  )
+}
+
+/** Las cuatro cifras de la cabecera (PC). Cada una filtra la lista; pulsada otra vez, la deja entera. */
+function CifrasTaller({ trabajos, filtro, elegir }: { trabajos: TrabajoTaller[]; filtro: FiltroPc; elegir: (f: FiltroPc) => void }) {
+  const r = resumenTaller(trabajos)
+  const viejos = trabajos.filter((t) => (diasAbierto(t) ?? 0) > DIAS_AVISO_TALLER).length
+  const cifra = (clave: FiltroPc, valor: number, txt: string, rojo = false) => (
+    <button type="button" className={`cifra-filtro${filtro === clave ? ' activa' : ''}${rojo && valor > 0 ? ' alerta' : ''}`} aria-pressed={filtro === clave}
+      onClick={() => elegir(filtro === clave ? 'todos' : clave)}>
+      <span className="valor">{valor}</span><span className="texto">{txt}</span>
+    </button>
+  )
+  return (
+    <>
+      <div className="cp-cifras" role="group" aria-label="Filtrar el taller">
+        {cifra('por_terminar', r.porTerminar, r.porTerminar === 1 ? 'Equipo por terminar' : 'Equipos por terminar')}
+        {cifra('sin_identificar', trabajos.reduce((n, t) => n + sinIdentificar(t), 0), 'Sin identificar')}
+        {cifra('por_entregar', r.terminados, 'Listos para entregar')}
+        {cifra('viejos', viejos, `Más de ${DIAS_AVISO_TALLER} días`, true)}
+      </div>
+      {r.deCamino > 0 && (
+        <p className="suave pequeno ayuda-cifras">
+          {r.deCamino === 1 ? '1 equipo por terminar viene de camino y aún no está' : `${r.deCamino} equipos por terminar vienen de camino y aún no están`} en el taller.
+        </p>
+      )}
+    </>
   )
 }
 

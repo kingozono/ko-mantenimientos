@@ -54,6 +54,18 @@ async function elegir(texto: string, opcion: RegExp | string) {
 }
 
 describe('Avisos', LARGA, () => {
+  it('sin avisos del tipo elegido, lo dice así (no «no hay avisos») y deja quitar el filtro (auditoría M02)', async () => {
+    const t = tablasAvisos()
+    for (const n of ['v_avisos', 'avisos'] as const) {
+      const l = (t as unknown as Record<string, { tipo: string }[]>)[n]
+      if (l) (t as unknown as Record<string, unknown[]>)[n] = l.filter((a) => a.tipo !== 'PRESUPUESTO')
+    }
+    montar('/avisos?tipo=PRESUPUESTO', { tablas: t })
+    expect(await screen.findByText(/No hay avisos abiertos de este tipo\./)).toBeInTheDocument()
+    await userEvent.click(screen.getByRole('button', { name: 'Ver todos' }))
+    expect(await aviso(1)).toBeInTheDocument()
+  })
+
   it('lista los abiertos con tipo, antigüedad y plan; filtra por tipo; los cerrados con su resolución', async () => {
     montar('/avisos')
     const a1 = await aviso(1)

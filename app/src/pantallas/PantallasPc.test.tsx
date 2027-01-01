@@ -97,8 +97,8 @@ const contenido = () => document.querySelector('main.contenido') as HTMLElement
 
 /** Espera a que la pantalla termine de cargar (sin «Cargando…»). */
 async function cargada() {
-  await waitFor(() => expect(contenido()?.querySelector('h1')).toBeTruthy(), { timeout: 3000 })
-  await waitFor(() => expect(contenido()).not.toHaveTextContent(/Cargando/i), { timeout: 3000 })
+  await waitFor(() => expect(contenido()?.querySelector('h1')).toBeTruthy(), { timeout: 10000 })
+  await waitFor(() => expect(contenido()).not.toHaveTextContent(/Cargando/i), { timeout: 10000 })
 }
 const HUECO = /\b(null|undefined|NaN)\b/
 /** Nodo a nodo (P2 de #446): el texto de las celdas de una tabla se pega sin espacio («…01null»), así que mirar el

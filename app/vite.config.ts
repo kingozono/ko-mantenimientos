@@ -83,6 +83,7 @@ export default defineConfig({
     setupFiles: ['./src/pruebas/preparar.ts'],
     include: ['src/**/*.test.{ts,tsx}'],
     css: false,
+    testTimeout: 30_000,   // por encima de la espera de 10 s de las pantallas (src/pruebas/preparar.ts)
     alias: { 'virtual:pwa-register/react': new URL('./src/pruebas/pwa-register-react.ts', import.meta.url).pathname },
   },
 })

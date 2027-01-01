@@ -63,7 +63,7 @@ export async function recibidasEnTaller(cliente: SupabaseClient, ids: number[]):
 
 type FilaBD = { id: number; trabajo_id: number; equipo_id: number | null; cantidad: number; situacion: Situacion;
   actualizado_por: string | null; anulado: boolean; equipos: { modelo: string | null; numero_serie: string | null } | null
-  actualizado_en?: string | null; terminado_en?: string | null }
+  actualizado_en?: string | null; terminado_en?: string | null; baja_sin_reparar_en?: string | null }
 
 function comprobar<T>(r: { data: T | null; error: { message: string } | null }): T {
   if (r.error) throw new Error(r.error.message)
@@ -73,8 +73,9 @@ function comprobar<T>(r: { data: T | null; error: { message: string } | null }):
 export async function cargarTaller(cliente: SupabaseClient): Promise<TrabajoTaller[]> {
   // Por RLS, el técnico solo ve las filas de sus trabajos (o de los sin asignar).
   const filas = (await todas<FilaBD>(cliente, 'trabajo_equipos',
-    'id, trabajo_id, equipo_id, cantidad, situacion, actualizado_por, actualizado_en, terminado_en, anulado, equipos!trabajo_equipos_equipo_id_fkey(modelo, numero_serie)', 'id'))
-    .filter((f) => !f.anulado && SITUACIONES_TALLER.includes(f.situacion))
+    'id, trabajo_id, equipo_id, cantidad, situacion, actualizado_por, actualizado_en, terminado_en, baja_sin_reparar_en, anulado, equipos!trabajo_equipos_equipo_id_fkey(modelo, numero_serie)', 'id'))
+    // Un equipo dado de baja sin reparar conserva su situación (la base no deja cambiarla), pero ya no hay nada que hacer con él.
+    .filter((f) => !f.anulado && !f.baja_sin_reparar_en && SITUACIONES_TALLER.includes(f.situacion))
   const ids = [...new Set(filas.map((f) => f.trabajo_id))]
   if (ids.length === 0) return []
   // Los trabajos de taller, enteros. D-T2 = C: de los trabajos «en el centro», solo los equipos que de verdad han entrado en el

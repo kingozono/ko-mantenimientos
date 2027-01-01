@@ -75,16 +75,16 @@ export async function leerEnMarchaConAviso(cliente: SupabaseClient): Promise<{ m
       porId.set(x.id, w)
       mapa.set(x.plan_id, m)
     }
-    type E = { trabajo_id: number; situacion: Situacion; cantidad: number | null; anulado?: boolean }
+    type E = { trabajo_id: number; situacion: Situacion; cantidad: number | null; anulado?: boolean; baja_sin_reparar_en?: string | null }
     type P = { plan_id: string; trabajo_id: number | null; confirmacion: string; salidas: { fecha: string; estado: string } | null }
     const [eq, pa] = await Promise.allSettled([
-      porTrozos<E, number>([...porId.keys()], (ids) => cliente.from('trabajo_equipos').select('trabajo_id, situacion, cantidad, anulado').in('trabajo_id', ids).order('id') as unknown as Consulta),
+      porTrozos<E, number>([...porId.keys()], (ids) => cliente.from('trabajo_equipos').select('trabajo_id, situacion, cantidad, anulado, baja_sin_reparar_en').in('trabajo_id', ids).order('id') as unknown as Consulta),
       porTrozos<P, string>([...mapa.keys()], (ids) => cliente.from('paradas').select('plan_id, trabajo_id, confirmacion, salidas(fecha, estado)').in('plan_id', ids).order('id') as unknown as Consulta),
     ])
     if (eq.status === 'fulfilled') {
       for (const e of eq.value) {
         const w = porId.get(e.trabajo_id)
-        if (w && !e.anulado) w.equipos[e.situacion] = (w.equipos[e.situacion] ?? 0) + (e.cantidad ?? 1)
+        if (w && !e.anulado && !e.baja_sin_reparar_en) w.equipos[e.situacion] = (w.equipos[e.situacion] ?? 0) + (e.cantidad ?? 1)
       }
     } else error = `dónde están los equipos: ${(eq.reason as Error).message}`
     if (pa.status === 'fulfilled') {

@@ -25,6 +25,7 @@ describe('Aviso del cliente (técnico)', () => {
     const { almacen } = montar('/trabajos/71/entrega', 'tecnico', { ...tablasEntrega(), avisos: [AVISO] })
     const caja = await screen.findByRole('region', { name: 'Aviso del cliente' })
     expect(caja).toHaveTextContent('El equipo hace ruido')
+    expect(screen.getByRole('note')).toHaveTextContent('Falta decir arriba')
     await userEvent.click(within(caja).getByRole('radio', { name: 'Sigue igual' }))
     await userEvent.click(within(caja).getByRole('button', { name: 'Guardar la respuesta' }))
     expect(within(caja).getByRole('alert')).toHaveTextContent('Escribe qué pasa')
@@ -34,6 +35,7 @@ describe('Aviso del cliente (técnico)', () => {
     await userEvent.click(within(caja).getByRole('button', { name: 'Guardar la respuesta' }))
     await waitFor(async () => expect(await respuestas(almacen)).toEqual([{ aviso_id: 7, trabajo_id: 71, respuesta: 'NO_SE_NOTA', nota: 'Probado, sin ruido' }]))
     expect(await within(caja).findByText('No se ha notado el fallo')).toBeInTheDocument()
+    expect(screen.queryByText(/Falta decir arriba/)).toBeNull()
   })
 
   it('si el aviso pasó a otro trabajo, la respuesta del anterior no vale: se vuelve a preguntar', async () => {
@@ -42,6 +44,15 @@ describe('Aviso del cliente (técnico)', () => {
       hecho_en: new Date().toISOString(), usuario_id: YO, descripcion: 'Respuesta', orden: 1, estado: 'REGISTRADA', intentos: 1, enviada_en: new Date().toISOString() })
     montar('/trabajos/71/entrega', 'tecnico', { ...tablasEntrega(), avisos: [AVISO] }, {}, almacen)
     expect(within(await screen.findByRole('region', { name: 'Aviso del cliente' })).getAllByRole('radio')).toHaveLength(3)
+  })
+
+  it('si los equipos pasaron a otro trabajo, el aviso se ve y se contesta desde el que los tiene', async () => {
+    const t = tablasEntrega() as Record<string, Record<string, unknown>[]>
+    const { almacen } = montar('/trabajos/71/entrega', 'tecnico', { ...t, trabajos: [{ ...(t.trabajos ?? []).find((x) => x.id === 71), id: 71, trabajo_origen_id: 60 }], avisos: [{ ...AVISO, trabajo_id: 60 }] })
+    const caja = await screen.findByRole('region', { name: 'Aviso del cliente' })
+    await userEvent.click(within(caja).getByRole('radio', { name: 'Resuelto' }))
+    await userEvent.click(within(caja).getByRole('button', { name: 'Guardar la respuesta' }))
+    await waitFor(async () => expect(await respuestas(almacen)).toEqual([{ aviso_id: 7, trabajo_id: 60, respuesta: 'RESUELTO', nota: null }]))
   })
 
   it('en la recogida se ve, sin preguntar; y en un pedido de mantenimiento no se pregunta nunca', async () => {

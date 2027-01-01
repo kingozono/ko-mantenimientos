@@ -243,7 +243,7 @@ function PantallaTaller({ cliente, usuarioId, vistas }: { cliente: SupabaseClien
               const tipo = t.tipo ? nombreTipo(t.tipo) : ''
               const total = t.porHacer + t.terminados
               return (
-                <TrabajoPlegable key={t.trabajo_id} avisos={avisosCliente.filter((a) => a.trabajo_id === t.trabajo_id)} t={t} abre={abre} alAlternar={() => setManual((m) => ({ ...m, [t.trabajo_id]: !abre }))}
+                <TrabajoPlegable key={t.trabajo_id} avisos={avisosCliente.filter((a) => a.en === t.trabajo_id)} t={t} abre={abre} alAlternar={() => setManual((m) => ({ ...m, [t.trabajo_id]: !abre }))}
                   clase={`trabajo-taller-pc${conUrgencia(t.trabajo_id)}`} cliente={cliente} usuarioId={usuarioId} enCurso={enCurso} rechazada={rechazada} diagnosticos={diagnosticos} conCheck={conCheck.terminar}
                   cabecera={<><span className="codigo-trabajo">{codigoTrabajo(t.trabajo_id)}</span>{tipo && <Insignia tono={t.tipo === 'MANTENIMIENTO' ? 'info' : 'neutra'}>{tipo}</Insignia>}{marca(t.trabajo_id)}</>}
                   linea={<>{[t.cliente, t.centro].filter(Boolean).join(' · ') || TEXTO_SIN_PLAN}{t.plan_id ? <> · <span className="mono">{t.plan_id}</span></>
@@ -291,7 +291,7 @@ function PantallaTaller({ cliente, usuarioId, vistas }: { cliente: SupabaseClien
               const abre = manual[t.trabajo_id] ?? (!!solo || estado.trabajos.length === 1 || sinAplicar(t, anotaciones).rechazadas > 0)
               const tipo = t.tipo ? nombreTipo(t.tipo) : ''
               return (
-                <TrabajoPlegable key={t.trabajo_id} avisos={avisosCliente.filter((a) => a.trabajo_id === t.trabajo_id)} t={t} abre={abre} alAlternar={() => setManual((m) => ({ ...m, [t.trabajo_id]: !abre }))}
+                <TrabajoPlegable key={t.trabajo_id} avisos={avisosCliente.filter((a) => a.en === t.trabajo_id)} t={t} abre={abre} alAlternar={() => setManual((m) => ({ ...m, [t.trabajo_id]: !abre }))}
                   clase={`trabajo-taller-movil${conUrgencia(t.trabajo_id)}`} cliente={cliente} usuarioId={usuarioId} enCurso={enCurso} rechazada={rechazada} diagnosticos={diagnosticos} conCheck={conCheck.terminar}
                   cabecera={<span className="taller-titulo"><span className="mono">{codigoTrabajo(t.trabajo_id)}</span>{tipo ? ` · ${tipo}` : ''}</span>}
                   /* #403: un trabajo puede no tener plan; entonces se dice, y no se deja un hueco ni una línea vacía. */

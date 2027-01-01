@@ -25,7 +25,7 @@ import { hoyEnEspana } from '../lib/salidas'
 import { sumarDias } from '../lib/fechas'
 import { CambiarEquipo } from '../componentes/CambiarEquipo'
 import { AvisosDelCliente } from '../componentes/AvisoDelCliente'
-import { useAvisosDeTrabajos } from '../lib/avisosTrabajo'
+import { sinContestar, useAvisosDeTrabajos } from '../lib/avisosTrabajo'
 import { useHayTabla } from '../lib/tablaNueva'
 import { leerPrestamos, TABLA_PRESTAMOS, type Prestamo } from '../lib/prestamos'
 import { TEXTO_SITUACION, cargarAyudaIdentificar, type Modelo, resumenDetalle, TEXTO_NIVEL, filaEntregable, mantenidoEnCentro } from '../lib/recogida'
@@ -469,6 +469,9 @@ function PantallaEntrega({ cliente, trabajoId, usuarioId, soloEntregar = false, 
 
       <div className="bloque">
         <h2>Entregar</h2>
+        {entregaPorHacer && !soloEntregar && sinContestar(avisosCliente, anotaciones).length > 0 && (
+          <p className="aviso-linea" role="note">Falta decir arriba si lo que avisó el cliente está resuelto. Se puede entregar igual, pero el aviso quedará pendiente de la oficina.</p>
+        )}
         {entregaEnCurso ? (
           <p>{entregaEnCurso.descripcion.split(' · ')[0]} <span className={`estado ${CLASE[entregaEnCurso.estado]}`}>{TEXTO_ESTADO[entregaEnCurso.estado]}</span></p>
         ) : !trabajo ? (

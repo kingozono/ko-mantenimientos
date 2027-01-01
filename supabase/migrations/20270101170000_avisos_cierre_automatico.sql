@@ -51,9 +51,11 @@ begin
     if v_f.situacion <> 'TRASLADADO' then
       return v_f.situacion = 'ENTREGADO' or (v_f.situacion = 'TERMINADO' and not public.fn_te_custodia(v_f.situacion, v_donde, v_f.recibido_en));
     end if;
-    -- La fila vigente de ese equipo en el trabajo de destino (al rectificar, su fila es otra).
+    -- La fila vigente de ese equipo en el trabajo de destino (al rectificar, su fila es otra; si se dejó otro en su lugar,
+    -- el original consta como retirado).
     select te.id into v_id from public.trabajo_equipos te
-     where te.trabajo_id = (select d.trabajo_id from public.trabajo_equipos d where d.id = v_f.trasladado_a) and te.equipo_id = v_f.equipo_id and not te.anulado
+     where te.trabajo_id = (select d.trabajo_id from public.trabajo_equipos d where d.id = v_f.trasladado_a)
+       and v_f.equipo_id in (te.equipo_id, te.retirado_equipo_id) and not te.anulado
      order by te.id desc limit 1;
     v_i := v_i + 1;
     if v_id is null or v_i > 20 then return false; end if;
@@ -89,25 +91,26 @@ end $$;
 -- Cierra los avisos de un trabajo que ya esté devuelto o cerrado, o los deja «por decidir».
 create function public.fn_avisos_atender(p_trabajo_id bigint, p_autor uuid) returns void
 language plpgsql security definer set search_path = '' as $$
-declare v_t public.trabajos; v_a public.avisos; v_devuelto boolean; v_texto text; v_terminado date; v_entregado date; v_marcada timestamptz; v_sigue bigint;
+declare v_t public.trabajos; v_a public.avisos; v_devuelto boolean; v_texto text; v_terminado date; v_entregado date; v_marcada timestamptz; v_espera boolean;
 begin
   if not exists (select 1 from public.avisos a where a.trabajo_id = p_trabajo_id and a.estado = 'ABIERTO' and a.tipo <> 'PRESUPUESTO') then return; end if;
   select * into v_t from public.trabajos t where t.id = p_trabajo_id;
   v_devuelto := public.fn_trabajo_todo_devuelto(p_trabajo_id);
+  v_espera := exists (select 1 from public.trabajo_equipos o join public.trabajo_equipos d on d.id = o.trasladado_a join public.trabajos w on w.id = d.trabajo_id
+    where o.trabajo_id = p_trabajo_id and not o.anulado and o.situacion = 'TRASLADADO' and w.estado = 'ABIERTO' and not public.fn_fila_devuelta(o.id));
   for v_a in select * from public.avisos a where a.trabajo_id = p_trabajo_id and a.estado = 'ABIERTO' and a.tipo <> 'PRESUPUESTO' order by a.id for update loop
     if v_t.estado = 'ANULADO' then continue; end if;
-    -- Cerrado con equipos que pasaron a otro trabajo aún abierto: el aviso sigue a esos equipos.
-    if v_t.estado = 'CERRADO' and not v_devuelto then
-      select max(d.trabajo_id) into v_sigue from public.trabajo_equipos o join public.trabajo_equipos d on d.id = o.trasladado_a
-        join public.trabajos w on w.id = d.trabajo_id
-       where o.trabajo_id = p_trabajo_id and not o.anulado and o.situacion = 'TRASLADADO' and w.estado = 'ABIERTO';
-      if v_sigue is not null then perform public.fn_aviso_enganchar(v_a.id, v_sigue, p_autor); continue; end if;
+    -- Cerrado con equipos que siguen en otro trabajo abierto (uno o varios): se espera a que se devuelvan todos.
+    if v_t.estado = 'CERRADO' and not v_devuelto and v_espera then
+      update public.avisos set por_decidir_desde = null where id = v_a.id and por_decidir_desde is not null;
+      continue;
     end if;
     -- Incidencia, diagnóstico y asistencia remota ya preguntan «¿Resuelto?» al terminarlos: no se pregunta dos veces.
+    -- «Pasa a otro trabajo» no es una respuesta: el aviso queda por decidir y se engancha al trabajo que se abra después.
     if v_t.estado = 'CERRADO' and v_a.respuesta is null then
-      update public.avisos a set respuesta = case tm.resuelto when 'RESUELTO' then 'RESUELTO' else 'SIGUE' end, respuesta_nota = nullif(btrim(tm.nota), ''),
+      update public.avisos a set respuesta = 'RESUELTO', respuesta_nota = nullif(btrim(tm.nota), ''),
           respuesta_por = tm.creado_por, respuesta_en = now()
-        from public.trabajo_terminados tm where tm.trabajo_id = p_trabajo_id and tm.resuelto is not null and a.id = v_a.id;
+        from public.trabajo_terminados tm where tm.trabajo_id = p_trabajo_id and tm.resuelto = 'RESUELTO' and a.id = v_a.id;
       select * into v_a from public.avisos a where a.id = v_a.id;
     end if;
     if not v_devuelto and v_t.estado <> 'CERRADO' then
@@ -147,6 +150,24 @@ begin
   end loop;
 end $$;
 
+-- Los avisos de los trabajos de los que vinieron sus equipos: se cierran cuando se devuelve el último, esté donde esté.
+create function public.fn_avisos_atender_origen(p_trabajo_id bigint, p_autor uuid) returns void
+language plpgsql security definer set search_path = '' as $$
+declare v_id bigint;
+begin
+  for v_id in
+    with recursive o as (
+      select te.trabajo_id from public.trabajo_equipos d join public.trabajo_equipos te on te.trasladado_a = d.id and te.situacion = 'TRASLADADO' and not te.anulado
+       where d.trabajo_id = p_trabajo_id
+      union
+      select te.trabajo_id from o join public.trabajo_equipos d on d.trabajo_id = o.trabajo_id
+        join public.trabajo_equipos te on te.trasladado_a = d.id and te.situacion = 'TRASLADADO' and not te.anulado)
+    select distinct o.trabajo_id from o where o.trabajo_id <> p_trabajo_id order by 1
+  loop
+    perform public.fn_avisos_atender(v_id, p_autor);
+  end loop;
+end $$;
+
 -- Disparadores ----------------------------------------------------------------------------------------------------------------------------
 create function public.fn_aviso_buscar_trabajo() returns trigger language plpgsql security definer set search_path = '' as $$
 declare v_t bigint;
@@ -178,19 +199,12 @@ end $$;
 create trigger trabajos_recoge_avisos after insert on public.trabajos for each row execute function public.fn_trabajo_recoge_avisos();
 
 create function public.fn_trabajo_equipos_avisos() returns trigger language plpgsql security definer set search_path = '' as $$
-declare v_id bigint;
 begin
   -- Anular una fila no cierra nada: es el paso intermedio de rectificar, y su sustituta llega después (por eso también al insertar).
   if new.anulado then return null; end if;
   if tg_op = 'UPDATE' and old.situacion is not distinct from new.situacion and old.anulado is not distinct from new.anulado then return null; end if;
   perform public.fn_avisos_atender(new.trabajo_id, new.actualizado_por);
-  -- Y los trabajos de los que vino ese equipo.
-  if new.equipo_id is not null then
-    for v_id in select distinct te.trabajo_id from public.trabajo_equipos te where te.equipo_id = new.equipo_id and te.trabajo_id <> new.trabajo_id
-        and te.situacion = 'TRASLADADO' and not te.anulado order by 1 loop
-      perform public.fn_avisos_atender(v_id, new.actualizado_por);
-    end loop;
-  end if;
+  perform public.fn_avisos_atender_origen(new.trabajo_id, new.actualizado_por);
   return null;
 end $$;
 create trigger trabajo_equipos_avisos after insert or update of situacion, anulado on public.trabajo_equipos for each row
@@ -200,6 +214,7 @@ create function public.fn_trabajo_estado_avisos() returns trigger language plpgs
 declare v_id bigint;
 begin
   if new.estado = 'CERRADO' then perform public.fn_avisos_atender(new.id, new.cerrado_por);
+    perform public.fn_avisos_atender_origen(new.id, new.cerrado_por);
   elsif new.estado = 'ANULADO' then
     for v_id in select a.id from public.avisos a where a.trabajo_id = new.id and a.estado = 'ABIERTO' order by a.id for update loop
       perform public.fn_aviso_enganchar(v_id, null, auth.uid());
@@ -243,7 +258,7 @@ begin
 end $$;
 
 revoke all on function public.fn_fila_devuelta(bigint), public.fn_trabajo_todo_devuelto(bigint), public.fn_aviso_lo_atiende(public.avisos, public.trabajos), public.fn_aviso_enganchar(bigint, bigint, uuid),
-  public.fn_avisos_atender(bigint, uuid), public.fn_aviso_buscar_trabajo(), public.fn_trabajo_recoge_avisos(), public.fn_trabajo_equipos_avisos(),
+  public.fn_avisos_atender(bigint, uuid), public.fn_avisos_atender_origen(bigint, uuid), public.fn_aviso_buscar_trabajo(), public.fn_trabajo_recoge_avisos(), public.fn_trabajo_equipos_avisos(),
   public.fn_trabajo_estado_avisos() from public, anon, authenticated;
 revoke all on function public.fn_aviso_responder(uuid, bigint, bigint, text, text, uuid, text) from public, anon;
 grant execute on function public.fn_aviso_responder(uuid, bigint, bigint, text, text, uuid, text) to authenticated, service_role;

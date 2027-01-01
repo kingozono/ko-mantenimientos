@@ -199,7 +199,8 @@ function TarjetaTrabajo({ t, usuarioId, nombre, urg, abierta, alternar }: {
             {lista.map((e) => (
               <li key={e.id}>
                 <span className="mt-equipo">{e.nombre}</span>
-                <Insignia tono={TONO_SITUACION[e.situacion] ?? 'neutra'}>{TEXTO_SITUACION[e.situacion] ?? e.situacion}</Insignia>
+                {e.baja ? <Insignia tono="neutra">De baja, sin reparar</Insignia>
+                  : <Insignia tono={TONO_SITUACION[e.situacion] ?? 'neutra'}>{TEXTO_SITUACION[e.situacion] ?? e.situacion}</Insignia>}
               </li>
             ))}
           </ul>
@@ -380,7 +381,8 @@ function TarjetaTrabajoMovil({ t, usuarioId, nombre, urg, abierta, alternar }: {
               {lista.map((e) => (
                 <li key={e.id}>
                   <span className="mt-equipo">{e.nombre}</span>
-                  <Pildora tono={TONO_SITUACION[e.situacion] ?? 'neutra'}>{TEXTO_SITUACION[e.situacion] ?? e.situacion}</Pildora>
+                  {e.baja ? <Pildora tono="neutra">De baja, sin reparar</Pildora>
+                  : <Pildora tono={TONO_SITUACION[e.situacion] ?? 'neutra'}>{TEXTO_SITUACION[e.situacion] ?? e.situacion}</Pildora>}
                 </li>
               ))}
             </ul>

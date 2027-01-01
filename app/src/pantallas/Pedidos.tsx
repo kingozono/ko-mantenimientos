@@ -47,6 +47,7 @@ export function PrepararPedidos({ cliente, perfil }: { cliente: SupabaseClient; 
   const clavePlanes = planes.join(',')
   // PC-S: planes cuyo trabajo abierto ya tiene un pedido generado (como «Pedido hecho» en la salida). Solo se avisa:
   // decide la persona con «Quitar este plan». null = aún sin leer; 'error' = no se pudo comprobar.
+  const [otraVez, setOtraVez] = useState(0)   // volver a comprobar los pedidos previos
   const [previos, setPrevios] = useState<Map<string, PedidoPrevio> | 'error' | null>(null)
   useEffect(() => {
     if (sinConfirmar || !clavePlanes) { setPrevios(null); return }
@@ -56,7 +57,9 @@ export function PrepararPedidos({ cliente, perfil }: { cliente: SupabaseClient; 
       .then((m) => { if (vivo) setPrevios(m) })
       .catch(() => { if (vivo) setPrevios('error') })
     return () => { vivo = false }
-  }, [cliente, clavePlanes, sinConfirmar])
+  }, [cliente, clavePlanes, sinConfirmar, otraVez])
+  // Auditoría G03: sin saber si ya tienen pedido no se genera (la base no avisa de un mantenimiento cerrado hace poco).
+  const sinComprobar = !sinConfirmar && !(previos instanceof Map)
   const previoDe = (plan: string) => (previos instanceof Map ? previos.get(plan) ?? null : null)
   const conPedido = pedidos && previos instanceof Map ? pedidos.filter((p) => previos.has(p.plan_id)).length : 0
 
@@ -84,6 +87,7 @@ export function PrepararPedidos({ cliente, perfil }: { cliente: SupabaseClient; 
     ev.preventDefault()
     setError(null)
     if (!pedidos) return
+    if (sinComprobar) { setError('Aún no se sabe si estos planes ya tienen pedido: espera a que termine la comprobación o repítela.'); return }
     if (repetidos > 0 && !repetir && !sinConfirmar) { setError('Hay planes con el pedido ya hecho en un mantenimiento cerrado hace poco: quítalos o marca que quieres pedirlos otra vez.'); return }
     const r1 = aPedidos(pedidos)
     if ('error' in r1) { setError(r1.error); return }
@@ -156,7 +160,8 @@ export function PrepararPedidos({ cliente, perfil }: { cliente: SupabaseClient; 
         <form onSubmit={(ev) => void generar(ev)} aria-label="Preparar pedidos">
           <fieldset className="sin-marco" disabled={sinConfirmar || ocupado}>
           {previos === 'error' && (
-            <p className="aviso-linea" role="status">No se ha podido comprobar si algún plan ya tiene pedido. Revísalo en la salida («Pedido hecho») antes de generar.</p>
+            <p className="aviso-linea" role="alert">No se ha podido comprobar si algún plan ya tiene pedido, y sin saberlo no se genera.{' '}
+              <button type="button" className="secundario" onClick={() => { setError(null); setOtraVez((n) => n + 1) }}>Volver a comprobar</button></p>
           )}
           {conPedido > 0 && (
             <div className="aviso-pedido-previo" role="status">
@@ -228,8 +233,8 @@ export function PrepararPedidos({ cliente, perfil }: { cliente: SupabaseClient; 
           {error && <p className="error" role="alert">{error}</p>}
           <div className="botones">
             {pedidos.length > 1 && <TotalPedido etiqueta={`Total de los ${pedidos.length} pedidos`} lineas={pedidos.flatMap((p) => p.lineas)} />}
-            <button type="submit" disabled={ocupado}>
-              {ocupado ? 'Generando…' : sinConfirmar ? 'Comprobar y generar' : `Abrir trabajos y generar TXT (${pedidos.length})`}
+            <button type="submit" disabled={ocupado || sinComprobar}>
+              {ocupado ? 'Generando…' : previos === null && sinComprobar ? 'Comprobando si ya tienen pedido…' : sinConfirmar ? 'Comprobar y generar' : `Abrir trabajos y generar TXT (${pedidos.length})`}
             </button>
           </div>
         </form>

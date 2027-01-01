@@ -20,7 +20,7 @@ function AvisoDelCliente({ aviso: a, contestar, desactivado }: { aviso: AvisoTra
   const [ocupado, setOcupado] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const suyas = anotaciones.filter((x) => x.operacion === 'aviso_responder' && Number(x.args.aviso_id) === a.id
-    && Number(x.args.trabajo_id) === a.trabajo_id)   // de ESTE trabajo: si el aviso pasó a otro, se vuelve a preguntar
+    && Number(x.args.trabajo_id) === a.en)   // de ESTE trabajo: si el aviso pasó a otro, se vuelve a preguntar
    .sort((x, y) => y.orden - x.orden)
   const ultima = suyas[0]
   const enviada = ultima && (ultima.estado === 'PENDIENTE' || ultima.estado === 'REGISTRADA') ? ultima : null
@@ -33,7 +33,7 @@ function AvisoDelCliente({ aviso: a, contestar, desactivado }: { aviso: AvisoTra
     setOcupado(true)
     setError(null)
     try {
-      await anotar('aviso_responder', { aviso_id: a.id, trabajo_id: a.trabajo_id, respuesta, nota: nota.trim() || null },
+      await anotar('aviso_responder', { aviso_id: a.id, trabajo_id: a.en, respuesta, nota: nota.trim() || null },
         `Respuesta al aviso del cliente · ${TEXTO_RESPUESTA[respuesta]}`)
       setCambiar(false)
     } catch (e) { setError((e as Error).message) } finally { setOcupado(false) }

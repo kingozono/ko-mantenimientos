@@ -61,7 +61,7 @@ insert into internas values ('fn_centro_baja_planes'), ('fn_plan_alta_quita_marc
 -- Trabajos del técnico y préstamos (01/01/2027): dos disparadores y la comprobación de la fecha.
 insert into internas values ('fn_trabajo_marcar_por_confirmar'), ('fn_pedidos_ficheros_confirmados'), ('fn_fecha_visita_valida');
 -- Cierre automático de avisos (01/01/2027): ayudas internas y disparadores.
-insert into internas values ('fn_fila_devuelta'), ('fn_avisos_atender_origen'), ('fn_trabajo_todo_devuelto'), ('fn_aviso_lo_atiende'), ('fn_aviso_enganchar'), ('fn_avisos_atender'), ('fn_aviso_buscar_trabajo'),
+insert into internas values ('fn_fila_vigente'), ('fn_trabajo_cadena'), ('fn_fila_devuelta'), ('fn_avisos_atender_origen'), ('fn_trabajo_todo_devuelto'), ('fn_aviso_lo_atiende'), ('fn_aviso_enganchar'), ('fn_avisos_atender'), ('fn_aviso_buscar_trabajo'),
   ('fn_trabajo_recoge_avisos'), ('fn_trabajo_equipos_avisos'), ('fn_trabajo_estado_avisos');
 -- Encargo 2A (21/12): criterio de custodia, disparador de la guarda y traslado de una fila (los usan las operaciones).
 insert into internas values ('fn_te_custodia'), ('fn_trabajo_equipos_guarda_custodia'), ('fn_trabajo_traslado_fila'), ('fn_equipo_baja_en_taller');

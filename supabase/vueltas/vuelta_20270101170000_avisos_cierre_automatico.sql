@@ -39,6 +39,8 @@ E'    -- Un pedido de mantenimiento es de un plan. Una incidencia o una reparaci
 E'    if p_tipo = ''REPARACION'' then\n      raise exception ''Una reparación necesita el plan'';\n    end if;\n    -- Una incidencia o un pedido de mantenimiento cuentan en vencimientos: sin plan no tendrían efecto.\n    if p_tipo in (''INCIDENCIA'', ''PEDIDO_MANTENIMIENTO'') then\n      raise exception ''Una incidencia o un pedido de mantenimiento necesitan el plan'';');
 drop function pg_temp.cambiar(regprocedure, text, text);
 
+drop view public.v_avisos_trabajo;
+drop function public.fn_avisos_por_trabajo();
 drop function public.fn_aviso_responder(uuid, bigint, bigint, text, text, uuid, text);
 drop function public.fn_trabajo_estado_avisos();
 drop function public.fn_trabajo_equipos_avisos();
@@ -50,6 +52,8 @@ drop function public.fn_aviso_enganchar(bigint, bigint, uuid);
 drop function public.fn_aviso_lo_atiende(public.avisos, public.trabajos);
 drop function public.fn_trabajo_todo_devuelto(bigint);
 drop function public.fn_fila_devuelta(bigint);
+drop function public.fn_fila_vigente(bigint);
+drop function public.fn_trabajo_cadena(bigint);
 
 drop view public.v_avisos;
 create view public.v_avisos with (security_invoker = true) as

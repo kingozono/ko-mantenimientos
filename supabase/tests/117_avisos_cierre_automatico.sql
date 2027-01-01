@@ -2,7 +2,7 @@
 begin;
 do $$ begin perform set_config('komto.hoy_pruebas', '2026-12-31', true); end $$;
 create extension if not exists pgtap with schema extensions;
-select plan(54);
+select plan(56);
 insert into auth.users (id) values ('00000000-0000-0000-0000-00000000af01'), ('00000000-0000-0000-0000-00000000af02'), ('00000000-0000-0000-0000-00000000af03');
 insert into public.usuarios (id, nombre, rol) values
   ('00000000-0000-0000-0000-00000000af01', 'Administración ficticia', 'administracion'),
@@ -136,43 +136,60 @@ select is((select situacion from public.trabajo_equipos where trabajo_id = pg_te
 select is((pg_temp.a(pg_temp.v('ea1'))).estado, 'ABIERTO', '40. el pedido de mantenimiento no se cierra: falta ese equipo');
 select pg_temp.en_taller(pg_temp.v('e1r'), 'FIC-2'); select pg_temp.entregar(pg_temp.v('e1r'));
 select is((pg_temp.a(pg_temp.v('ea1'))).estado, 'CERRADO', '41. se cierra al devolverlo desde la reparación');
-reset role; update public.trabajos set tecnico_id = '00000000-0000-0000-0000-00000000af02' where id in (pg_temp.v('e2'), pg_temp.v('e2r')); update public.trabajos set estado = 'CERRADO', cerrado_en = now() where id = pg_temp.v('e2'); set local role authenticated;
+reset role; update public.trabajos set tecnico_id = '00000000-0000-0000-0000-00000000af03' where id = pg_temp.v('e2');
+update public.trabajos set tecnico_id = '00000000-0000-0000-0000-00000000af02' where id = pg_temp.v('e2r');
+update public.trabajos set estado = 'CERRADO', cerrado_en = now() where id = pg_temp.v('e2'); set local role authenticated;
 select ok((pg_temp.a(pg_temp.v('ea2'))).estado = 'ABIERTO' and (pg_temp.a(pg_temp.v('ea2'))).por_decidir_desde is null, '42. si el mantenimiento se cierra antes, el aviso espera a la reparación');
 select pg_temp.soy('af02');
-select is((select count(*)::int from public.avisos where id = pg_temp.v('ea2')), 1, '43. y el técnico lo sigue viendo');
-select is(pg_temp.responder('af210', pg_temp.v('ea2'), pg_temp.v('e2'), 'RESUELTO'), 'APLICADA', '44. se contesta aunque el mantenimiento ya esté cerrado');
+select is((select string_agg(en::text, ',') from public.v_avisos_trabajo where id = pg_temp.v('ea2')), pg_temp.v('e2r')::text, '43. el técnico de la reparación, que es otro, lo ve en su trabajo');
+select is(pg_temp.responder('af210', pg_temp.v('ea2'), pg_temp.v('e2r'), 'RESUELTO'), 'APLICADA', '44. y lo contesta desde él');
 select pg_temp.en_taller(pg_temp.v('e2r'), 'FIC-4');
 -- En la reparación se deja otro equipo en lugar del original, para siempre: también cuenta como devuelto.
 select public.fn_trabajo_entregar_otro(gen_random_uuid(), pg_temp.v('e2r'), pg_temp.fila(pg_temp.v('e2r'), 1), pg_temp.eq('FIC-4'), 'Modelo ficticio', 'FIC-NUEVO', '2026-12-31', 'SE_QUEDA');
 select is((pg_temp.a(pg_temp.v('ea2'))).estado, 'CERRADO', '45. se deja otro en su lugar: todo devuelto, se cierra');
 select pg_temp.soy('af01');
 
+-- E2 · Cadena de traslados: mantenimiento → reparación → mantenimiento puntual. Aunque se cierren los dos primeros, se espera al último.
+reset role; update public.equipos set centro_id = pg_temp.centro('02') where id in (pg_temp.eq('FIC-1'), pg_temp.eq('FIC-2'));
+update public.trabajos set estado = 'CERRADO', cerrado_en = now() where id in (pg_temp.v('e1'), pg_temp.v('e1r')); set local role authenticated;
+insert into k values ('h1', public.fn_trabajo_abrir(gen_random_uuid(), '9001-02-01', 'MTO', 'IDENTIFICADOS', null, null, array[pg_temp.eq('FIC-1')]));
+insert into k values ('ha', pg_temp.aviso('INCIDENCIA', '9001-02-01'));
+select pg_temp.en_taller(pg_temp.v('h1'), 'ninguno');
+insert into k values ('h2', public.fn_trabajo_abrir(gen_random_uuid(), '9001-02-01', 'REP', 'IDENTIFICADOS', null, null, array[pg_temp.eq('FIC-1')], p_trabajo_origen_id => pg_temp.v('h1')));
+select public.fn_aviso_responder(gen_random_uuid(), pg_temp.v('ha'), pg_temp.v('h2'), 'RESUELTO');
+insert into k values ('h3', public.fn_trabajo_abrir(gen_random_uuid(), null, 'MTP', 'IDENTIFICADOS', null, null, array[pg_temp.eq('FIC-1')], null, 'OFICINA', pg_temp.centro('02'), pg_temp.v('h2')));
+reset role; update public.trabajos set estado = 'CERRADO', cerrado_en = now() where id = pg_temp.v('h1');
+update public.trabajos set estado = 'CERRADO', cerrado_en = now() where id = pg_temp.v('h2'); set local role authenticated;
+select is((pg_temp.a(pg_temp.v('ha'))).estado, 'ABIERTO', '46. cerrar los trabajos intermedios no cierra el aviso');
+select pg_temp.en_taller(pg_temp.v('h3'), 'FIC-1'); select pg_temp.entregar(pg_temp.v('h3'));
+select is((pg_temp.a(pg_temp.v('ha'))).estado, 'CERRADO', '47. se cierra al entregar desde el último');
+
 -- F · Rectificar un equipo terminado (se anula su fila y llega otra) con el otro ya entregado: no se cierra a medias.
 insert into k values ('f1', pg_temp.abrir('9001-03-01'));
 insert into k values ('fa', pg_temp.aviso('PEDIDO_MANTENIMIENTO', '9001-03-01'));
 reset role; select pg_temp.terminar(pg_temp.v('f1')); set local role authenticated;
-select is(pg_temp.entregar(pg_temp.v('f1'), array[pg_temp.fila(pg_temp.v('f1'), 1)]), 1, '46. se entrega uno');
+select is(pg_temp.entregar(pg_temp.v('f1'), array[pg_temp.fila(pg_temp.v('f1'), 1)]), 1, '48. se entrega uno');
 select public.fn_rectificar(p_clave => gen_random_uuid(), p_tabla => 'trabajo_equipos', p_registro_id => pg_temp.fila(pg_temp.v('f1'), 2), p_motivo => 'No estaba terminado', p_situacion => 'EN_TALLER');
-select is((pg_temp.a(pg_temp.v('fa'))).estado, 'ABIERTO', '47. rectificar el otro no cierra el aviso');
+select is((pg_temp.a(pg_temp.v('fa'))).estado, 'ABIERTO', '49. rectificar el otro no cierra el aviso');
 
 insert into k values ('a7', pg_temp.aviso('INCIDENCIA', '9001-04-01'));
 insert into k values ('t7', (pg_temp.a(pg_temp.v('a7'))).trabajo_id);
 reset role; update public.avisos set trabajo_id = null, enganchado = false where id = pg_temp.v('a7'); set local role authenticated;
 insert into k values ('t8', pg_temp.abrir('9001-04-01', 'DIA'));
-select is((pg_temp.a(pg_temp.v('a7'))).trabajo_id, pg_temp.v('t8'), '48. un diagnóstico también recoge el aviso');
+select is((pg_temp.a(pg_temp.v('a7'))).trabajo_id, pg_temp.v('t8'), '50. un diagnóstico también recoge el aviso');
 select public.fn_trabajo_terminar(p_clave => gen_random_uuid(), p_trabajo_id => pg_temp.v('t8'), p_nota => 'Se ajustó la toma', p_resuelto => 'RESUELTO');
-select ok((pg_temp.a(pg_temp.v('a7'))).estado = 'CERRADO' and (pg_temp.a(pg_temp.v('a7'))).resolucion like '%resuelto. Se ajustó la toma', '49. y vale el «¿Resuelto?» con que se termina');
+select ok((pg_temp.a(pg_temp.v('a7'))).estado = 'CERRADO' and (pg_temp.a(pg_temp.v('a7'))).resolucion like '%resuelto. Se ajustó la toma', '51. y vale el «¿Resuelto?» con que se termina');
 insert into k values ('g1', pg_temp.abrir('9001-04-01', 'INC'));
 insert into k values ('ga', pg_temp.aviso('INCIDENCIA', '9001-04-01'));
 reset role; update public.avisos set trabajo_id = pg_temp.v('g1') where id = pg_temp.v('ga'); set local role authenticated;
 select public.fn_trabajo_terminar(p_clave => gen_random_uuid(), p_trabajo_id => pg_temp.v('g1'), p_nota => 'Hay que repararlo', p_resuelto => 'PASA_A_OTRO');
-select ok((pg_temp.a(pg_temp.v('ga'))).respuesta is null and (pg_temp.a(pg_temp.v('ga'))).por_decidir_desde is not null, '50. «pasa a otro» no cierra el aviso ni cuenta como respuesta');
+select ok((pg_temp.a(pg_temp.v('ga'))).respuesta is null and (pg_temp.a(pg_temp.v('ga'))).por_decidir_desde is not null, '52. «pasa a otro» no cierra el aviso ni cuenta como respuesta');
 insert into k values ('g2', pg_temp.abrir('9001-04-01', 'REP'));
-select is((pg_temp.a(pg_temp.v('ga'))).trabajo_id, pg_temp.v('g2'), '51. y el aviso pasa a la reparación que se abre después');
+select is((pg_temp.a(pg_temp.v('ga'))).trabajo_id, pg_temp.v('g2'), '53. y el aviso pasa a la reparación que se abre después');
 reset role;
-select is((select count(*)::int from public.eventos where tipo = 'aviso_cerrar' and datos ->> 'por' = 'TRABAJO'), 6, '52. cada cierre automático deja su evento');
-select ok(not has_function_privilege('anon', 'public.fn_aviso_responder(uuid,bigint,bigint,text,text,uuid,text)', 'execute'), '53. sin acceso anónimo');
+select is((select count(*)::int from public.eventos where tipo = 'aviso_cerrar' and datos ->> 'por' = 'TRABAJO'), 7, '54. cada cierre automático deja su evento');
+select ok(not has_function_privilege('anon', 'public.fn_aviso_responder(uuid,bigint,bigint,text,text,uuid,text)', 'execute'), '55. sin acceso anónimo');
 select ok(not has_function_privilege('authenticated', 'public.fn_avisos_atender(bigint,uuid)', 'execute')
-  and not has_function_privilege('authenticated', 'public.fn_aviso_enganchar(bigint,bigint,uuid)', 'execute'), '54. ni se ejecutan a mano las internas');
+  and not has_function_privilege('authenticated', 'public.fn_aviso_enganchar(bigint,bigint,uuid)', 'execute'), '56. ni se ejecutan a mano las internas');
 select * from finish();
 rollback;

@@ -13,7 +13,7 @@ export const TEXTO_RESPUESTA: Record<RespuestaAviso, string> = { RESUELTO: 'Resu
 export type AvisoTrabajo = {
   id: number; trabajo_id: number; tipo: string; descripcion: string; quien_llama: string | null; recibido_en: string
   respuesta: RespuestaAviso | null; respuesta_nota: string | null
-  /** El trabajo en cuya pantalla se enseña: el del aviso o el que siguió con sus equipos (trabajo_origen_id). */
+  /** El trabajo en cuya pantalla se enseña: el del aviso o el que siguió con sus equipos. Desde él se contesta. */
   en: number
 }
 /** Un pedido de mantenimiento se cierra al entregar, sin preguntar. */
@@ -21,20 +21,15 @@ export const seContesta = (a: Pick<AvisoTrabajo, 'tipo'>) => a.tipo === 'INCIDEN
 
 /** Los que el técnico aún no ha contestado (ni en la base ni en este móvil). */
 export const sinContestar = (avisos: AvisoTrabajo[], anotaciones: readonly Anotacion[]) => avisos.filter((a) => seContesta(a) && !a.respuesta
-  && !anotaciones.some((x) => x.operacion === 'aviso_responder' && x.estado !== 'RECHAZADA' && Number(x.args.aviso_id) === a.id && Number(x.args.trabajo_id) === a.trabajo_id))
+  && !anotaciones.some((x) => x.operacion === 'aviso_responder' && x.estado !== 'RECHAZADA' && Number(x.args.aviso_id) === a.id && Number(x.args.trabajo_id) === a.en))
 
 /** Avisos abiertos de esos trabajos. null si la base aún no los lleva. */
 export async function leerAvisosDeTrabajos(cliente: SupabaseClient, ids: number[]): Promise<AvisoTrabajo[] | null> {
   if (ids.length === 0) return []
-  // Si los equipos pasaron a otro trabajo, el aviso sigue en el primero y se ve también en el que los tiene.
-  const o = await cliente.from('trabajos').select('id, trabajo_origen_id').in('id', ids)
-  const origenes = ((o.error ? [] : o.data ?? []) as { id: number; trabajo_origen_id?: number | null }[])
-    .filter((t) => t.trabajo_origen_id != null).map((t) => ({ id: Number(t.id), origen: Number(t.trabajo_origen_id) }))
-  const r = await cliente.from('avisos').select('id, trabajo_id, tipo, descripcion, quien_llama, recibido_en, respuesta, respuesta_nota')
-    .in('trabajo_id', [...new Set([...ids, ...origenes.map((x) => x.origen)])]).eq('estado', 'ABIERTO').order('id')
+  const r = await cliente.from('v_avisos_trabajo').select('id, trabajo_id, en, tipo, descripcion, quien_llama, recibido_en, respuesta, respuesta_nota')
+    .in('en', ids).order('id')
   if (r.error) { if (faltaTabla(r.error)) return null; throw new Error(r.error.message) }
-  const avisos = ((r.data ?? []) as Omit<AvisoTrabajo, 'en'>[]).filter((a) => a.tipo !== 'PRESUPUESTO')
-  return ids.flatMap((id) => avisos.filter((a) => a.trabajo_id === id || origenes.some((x) => x.id === id && x.origen === a.trabajo_id)).map((a) => ({ ...a, en: id })))
+  return ((r.data ?? []) as AvisoTrabajo[]).map((a) => ({ ...a, id: Number(a.id), en: Number(a.en) }))
 }
 
 // Copia en el móvil, del mismo técnico: sin cobertura también se ve qué decía el cliente y se contesta. Se borra al cerrar sesión.

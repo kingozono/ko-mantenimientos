@@ -10,7 +10,7 @@ import { tablasEntrega } from '../pruebas/entregaFicticia'
 
 const configOk = { ok: true as const, url: 'https://ejemplo.supabase.co', clave: 'sb_publishable_ficticia' }
 const YO = '00000000-0000-4000-8000-000000000001'
-const AVISO = { id: 7, trabajo_id: 71, tipo: 'INCIDENCIA', estado: 'ABIERTO', descripcion: 'El equipo hace ruido', quien_llama: null, recibido_en: '2026-12-10T10:00:00Z', respuesta: null, respuesta_nota: null }
+const AVISO = { id: 7, trabajo_id: 71, en: 71, tipo: 'INCIDENCIA', estado: 'ABIERTO', descripcion: 'El equipo hace ruido', quien_llama: null, recibido_en: '2026-12-10T10:00:00Z', respuesta: null, respuesta_nota: null }
 function montar(ruta: string, rol: string, tablas: Record<string, unknown[]>, mas: Partial<NonNullable<Parameters<typeof clienteFalso>[0]>> = {}, almacen = new AlmacenMemoria()) {
   const f = clienteFalso({ sesionInicial: true, tablas, perfil: { nombre: 'Persona ficticia', rol, activo: true },
     rpc: (async () => ({ data: null, error: { message: 'TypeError: Failed to fetch' }, status: 0 })) as never, ...mas })
@@ -22,7 +22,7 @@ beforeEach(() => { localStorage.clear(); vi.stubEnv('VITE_SUPABASE_URL', 'https:
 
 describe('Aviso del cliente (técnico)', () => {
   it('en la entrega se ve y se contesta; «Sigue igual» pide qué pasa', async () => {
-    const { almacen } = montar('/trabajos/71/entrega', 'tecnico', { ...tablasEntrega(), avisos: [AVISO] })
+    const { almacen } = montar('/trabajos/71/entrega', 'tecnico', { ...tablasEntrega(), v_avisos_trabajo: [AVISO] })
     const caja = await screen.findByRole('region', { name: 'Aviso del cliente' })
     expect(caja).toHaveTextContent('El equipo hace ruido')
     expect(screen.getByRole('note')).toHaveTextContent('Falta decir arriba')
@@ -42,32 +42,31 @@ describe('Aviso del cliente (técnico)', () => {
     const almacen = new AlmacenMemoria()
     await almacen.guardar({ clave: '00000000-0000-4000-8000-0000000000f1', operacion: 'aviso_responder', args: { aviso_id: 7, trabajo_id: 60, respuesta: 'SIGUE', nota: 'x' },
       hecho_en: new Date().toISOString(), usuario_id: YO, descripcion: 'Respuesta', orden: 1, estado: 'REGISTRADA', intentos: 1, enviada_en: new Date().toISOString() })
-    montar('/trabajos/71/entrega', 'tecnico', { ...tablasEntrega(), avisos: [AVISO] }, {}, almacen)
+    montar('/trabajos/71/entrega', 'tecnico', { ...tablasEntrega(), v_avisos_trabajo: [AVISO] }, {}, almacen)
     expect(within(await screen.findByRole('region', { name: 'Aviso del cliente' })).getAllByRole('radio')).toHaveLength(3)
   })
 
   it('si los equipos pasaron a otro trabajo, el aviso se ve y se contesta desde el que los tiene', async () => {
-    const t = tablasEntrega() as Record<string, Record<string, unknown>[]>
-    const { almacen } = montar('/trabajos/71/entrega', 'tecnico', { ...t, trabajos: [{ ...(t.trabajos ?? []).find((x) => x.id === 71), id: 71, trabajo_origen_id: 60 }], avisos: [{ ...AVISO, trabajo_id: 60 }] })
+    const { almacen } = montar('/trabajos/71/entrega', 'tecnico', { ...tablasEntrega(), v_avisos_trabajo: [{ ...AVISO, trabajo_id: 60 }] })
     const caja = await screen.findByRole('region', { name: 'Aviso del cliente' })
     await userEvent.click(within(caja).getByRole('radio', { name: 'Resuelto' }))
     await userEvent.click(within(caja).getByRole('button', { name: 'Guardar la respuesta' }))
-    await waitFor(async () => expect(await respuestas(almacen)).toEqual([{ aviso_id: 7, trabajo_id: 60, respuesta: 'RESUELTO', nota: null }]))
+    await waitFor(async () => expect(await respuestas(almacen)).toEqual([{ aviso_id: 7, trabajo_id: 71, respuesta: 'RESUELTO', nota: null }]))
   })
 
   it('en la recogida se ve, sin preguntar; y en un pedido de mantenimiento no se pregunta nunca', async () => {
-    montar('/trabajos/71/recogida', 'tecnico', { ...tablasEntrega(), avisos: [AVISO] })
+    montar('/trabajos/71/recogida', 'tecnico', { ...tablasEntrega(), v_avisos_trabajo: [AVISO] })
     const caja = await screen.findByRole('region', { name: 'Aviso del cliente' })
     expect(within(caja).queryByRole('radio')).toBeNull()
     cleanup()
-    montar('/trabajos/71/entrega', 'tecnico', { ...tablasEntrega(), avisos: [{ ...AVISO, tipo: 'PEDIDO_MANTENIMIENTO' }] })
+    montar('/trabajos/71/entrega', 'tecnico', { ...tablasEntrega(), v_avisos_trabajo: [{ ...AVISO, tipo: 'PEDIDO_MANTENIMIENTO' }] })
     const pedido = await screen.findByRole('region', { name: 'Aviso del cliente' })
     expect(pedido).toHaveTextContent('El cliente pidió el mantenimiento')
     expect(within(pedido).queryByRole('radio')).toBeNull()
   })
 
   it('sin cobertura se sigue viendo lo último leído', async () => {
-    montar('/trabajos/71/entrega', 'tecnico', { ...tablasEntrega(), avisos: [AVISO] })
+    montar('/trabajos/71/entrega', 'tecnico', { ...tablasEntrega(), v_avisos_trabajo: [AVISO] })
     await screen.findByRole('region', { name: 'Aviso del cliente' })
     cleanup()
     localStorage.setItem('ko-mto-perfil', JSON.stringify({ id: YO, nombre: 'Persona ficticia', rol: 'tecnico' }))
@@ -76,7 +75,7 @@ describe('Aviso del cliente (técnico)', () => {
   })
 
   it('sin la migración en la base no sale nada', async () => {
-    montar('/trabajos/71/entrega', 'tecnico', { ...tablasEntrega(), avisos: [AVISO] }, { sinColumna: { tabla: 'avisos', columna: 'respuesta' } })
+    montar('/trabajos/71/entrega', 'tecnico', { ...tablasEntrega(), v_avisos_trabajo: [AVISO] }, { sinColumna: { tabla: 'v_avisos_trabajo', columna: 'respuesta' } })
     await screen.findByRole('button', { name: 'Entregar 2 de 2' })
     expect(screen.queryByRole('region', { name: 'Aviso del cliente' })).toBeNull()
   })

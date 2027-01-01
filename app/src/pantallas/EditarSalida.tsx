@@ -19,8 +19,8 @@ import {
 import { textoEstado } from '../lib/ciclo'
 import { TEXTO_ESTADO_SALIDA } from './Salidas'
 import { sumarDias, textoFechaSalida } from '../lib/fechas'
+import { CabeceraPantalla } from '../componentes/ui/CabeceraPantalla'
 import { AvisoNoLaborable } from '../componentes/AvisoNoLaborable'
-import { TituloSeccion } from '../componentes/ui/Seccion'
 import { leerAvisos, TEXTO_TIPO, type Aviso } from '../lib/avisos'
 import { textoPedido, textoVisita, usePedidosHechos } from '../lib/pedidoParada'
 import type { MotivoAplazamiento } from '../lib/posponer'
@@ -148,8 +148,12 @@ export function EditarSalida({ cliente }: { cliente: SupabaseClient }) {
   const movilAdmin = useMovilAdmin()
   const [ordenando, setOrdenando] = useState(false)
   const conDedo = useOrdenarConDedo({ alPasar: setDestino, alSoltar: (desde, hasta) => actualizar((s) => ({ ...s, paradas: moverA(s.paradas, desde, hasta) })) })
+  // En el PC, lo que hay que confirmar sale bajo la cabecera: si se ha bajado, se lleva a la vista.
+  const confirmarRef = useRef<HTMLDivElement>(null)
   const candidatosRef = useRef<HTMLDivElement>(null)
 
+  const hayQueConfirmar = avisoDecidir !== null || porConfirmar !== null
+  useEffect(() => { if (hayQueConfirmar) confirmarRef.current?.scrollIntoView?.({ block: 'center', behavior: 'smooth' }) }, [hayQueConfirmar])
   useEffect(() => {
     let vivo = true
     ;(async () => {
@@ -207,7 +211,7 @@ export function EditarSalida({ cliente }: { cliente: SupabaseClient }) {
     if (!a.plan_id) return
     void anadir(a.plan_id, [a.cliente, a.centro].filter(Boolean).join(' · '), null, paradaDeAviso(a))
   }
-  // Desde Avisos («Preparar salida con este aviso»): entra una sola vez al abrir una salida nueva.
+  // Desde Avisos («Preparar salida»): entra una sola vez al abrir una salida nueva.
   useEffect(() => {
     if (!avisoInicial || avisoAnadido.current || !salida || salida.id !== null) return
     const a = avisos.find((x) => x.id === avisoInicial)
@@ -482,29 +486,28 @@ export function EditarSalida({ cliente }: { cliente: SupabaseClient }) {
       {aviso && <p className="aviso-linea" role="status">{aviso}</p>}
     </>
   )
-  const acciones = (
-    <>
-      {editable && (
-        <div className="botones">
-          <button type="button" onClick={() => void guardar()} disabled={ocupado || !cambios || anadiendo > 0 || avisoDecidir !== null}
-                  title={nueva || salida.estado === 'PREPARADA' ? AYUDA.guardarBorrador : AYUDA.guardar}>
-            {nueva || salida.estado === 'PREPARADA' ? 'Guardar borrador' : 'Guardar'}
-          </button>
-          {salida.estado === 'PREPARADA' && (
-            <button type="button" className="secundario" onClick={pedirDecidir} title={AYUDA.decidida}
-                    disabled={ocupado || anadiendo > 0 || salida.paradas.length === 0 || !salida.tecnico_id || avisoDecidir !== null}>
-              Salida decidida
-            </button>
-          )}
-          {salida.estado === 'CONFIRMADA' && salida.id !== null && (
-            <button type="button" className="secundario" onClick={() => void pedirCierre()} title={AYUDA.fin}
-                    disabled={ocupado || anadiendo > 0 || cambios || porConfirmar !== null}>
-              {salida.paradas.some((p) => p.accion !== 'RECOGIDA') ? 'Fin de salida' : 'Fin de salida · los equipos recogidos entran al taller'}
-            </button>
-          )}
-        </div>
+  const botones = editable && (
+    <div className="botones">
+      <button type="button" onClick={() => void guardar()} disabled={ocupado || !cambios || anadiendo > 0 || avisoDecidir !== null}
+              title={nueva || salida.estado === 'PREPARADA' ? AYUDA.guardarBorrador : AYUDA.guardar}>
+        {nueva || salida.estado === 'PREPARADA' ? 'Guardar borrador' : 'Guardar'}
+      </button>
+      {salida.estado === 'PREPARADA' && (
+        <button type="button" className="secundario" onClick={pedirDecidir} title={AYUDA.decidida}
+                disabled={ocupado || anadiendo > 0 || salida.paradas.length === 0 || !salida.tecnico_id || avisoDecidir !== null}>
+          Salida decidida
+        </button>
       )}
-
+      {salida.estado === 'CONFIRMADA' && salida.id !== null && (
+        <button type="button" className="secundario" onClick={() => void pedirCierre()} title={AYUDA.fin}
+                disabled={ocupado || anadiendo > 0 || cambios || porConfirmar !== null}>
+          {salida.paradas.some((p) => p.accion !== 'RECOGIDA') ? 'Fin de salida' : 'Fin de salida · los equipos recogidos entran al taller'}
+        </button>
+      )}
+    </div>
+  )
+  const confirmaciones = (
+    <>
       {avisoDecidir && (
         <div className="aviso-confirmar" role="alertdialog" aria-label="Confirmar salida decidida">
           <p>
@@ -533,10 +536,10 @@ export function EditarSalida({ cliente }: { cliente: SupabaseClient }) {
 
   return (
     <section className={`editar-salida${movilAdmin ? ' ma-salida' : ''}`}>
-      <p className="suave"><Link to="/salidas">← Salidas</Link></p>
-      <TituloSeccion etiqueta="Preparar salida"
-        titulo={<>{nueva ? 'Nueva salida' : `Salida ${salida.id}`} <span className="etiqueta">{TEXTO_ESTADO_SALIDA[salida.estado]}</span></>} />
-
+      <CabeceraPantalla volver={<Link to="/salidas">← Rutas</Link>} titulo={nueva ? 'Preparar salida' : `Salida ${salida.id}`}
+        insignias={<span className="etiqueta">{TEXTO_ESTADO_SALIDA[salida.estado]}</span>} acciones={!movilAdmin && botones}
+        mensajes={!movilAdmin && mensajes} fija={!movilAdmin}>
+      <div className="cp-tarjeta">
       <div className="fila-campos">
         <label className="campo">Fecha
           <input type="date" value={salida.fecha} disabled={!editable} onChange={(e) => cambiar({ fecha: e.target.value })} />
@@ -576,6 +579,9 @@ export function EditarSalida({ cliente }: { cliente: SupabaseClient }) {
         </p>
       )}
 
+      </div>
+      </CabeceraPantalla>
+      {!movilAdmin && (avisoDecidir || porConfirmar) && <div ref={confirmarRef} className="cp-confirmar">{confirmaciones}</div>}
       <div className="titulo-con-accion">
         <h2>Paradas ({salida.paradas.length})</h2>
         {!nueva && salida.id != null && salida.paradas.some((p) => p.id !== undefined) && (
@@ -703,7 +709,6 @@ export function EditarSalida({ cliente }: { cliente: SupabaseClient }) {
         </ol>
       )}
 
-      {!movilAdmin && mensajes}
       {avisoEntrega && <p className="aviso-linea" role="status">{avisoEntrega}</p>}
       {noEncontrados.length > 0 && (
         <p className="error" role="alert">
@@ -711,13 +716,12 @@ export function EditarSalida({ cliente }: { cliente: SupabaseClient }) {
           los vencimientos que puedes ver): {noEncontrados.join(', ')}.
         </p>
       )}
-      {!movilAdmin && acciones}
 
       {editable && (
         <>
           <div ref={candidatosRef} className="ma-ancla" />
           {entregas.length > 0 && (
-            <>
+            <section className="cp-lista">
               <h2>Equipos por entregar</h2>
               <ul className="historial">
                 {entregas.map((t) => (
@@ -731,10 +735,10 @@ export function EditarSalida({ cliente }: { cliente: SupabaseClient }) {
                   </li>
                 ))}
               </ul>
-            </>
+            </section>
           )}
           {pospuestosVisibles.length > 0 && (
-            <section aria-label="Pospuestos">
+            <section className="cp-lista" aria-label="Pospuestos">
               <h2>Pospuestos</h2>
               <p className="suave pequeno">Paradas aplazadas en una salida anterior que aún no están en ninguna salida posterior.</p>
               <ul className="historial">
@@ -755,7 +759,7 @@ export function EditarSalida({ cliente }: { cliente: SupabaseClient }) {
             </section>
           )}
           {trabajosVisibles.length > 0 && (
-            <section aria-label="Trabajos de mantenimiento abiertos">
+            <section className="cp-lista" aria-label="Trabajos de mantenimiento abiertos">
               <h2>Trabajos de mantenimiento abiertos</h2>
               <p className="suave pequeno">Trabajos abiertos que no están en ninguna salida pendiente. Se añaden enlazados a su trabajo.</p>
               <ul className="historial">
@@ -775,7 +779,7 @@ export function EditarSalida({ cliente }: { cliente: SupabaseClient }) {
             </section>
           )}
           {avisos.length > 0 && (
-            <>
+            <section className="cp-lista">
               <h2>Avisos abiertos</h2>
               <ul className="historial">
                 {avisos.map((a) => (
@@ -793,8 +797,9 @@ export function EditarSalida({ cliente }: { cliente: SupabaseClient }) {
                   </li>
                 ))}
               </ul>
-            </>
+            </section>
           )}
+          <section className="cp-lista" aria-label="Añadir planes">
           <h2>Añadir planes</h2>
           <label className="campo">Buscar
             <input type="search" placeholder="Plan, cliente, centro o población" value={buscar} onChange={(e) => setBuscar(e.target.value)} />
@@ -822,11 +827,12 @@ export function EditarSalida({ cliente }: { cliente: SupabaseClient }) {
               </section>
             ))}
           </div>
+          </section>
         </>
       )}
       {/* En el móvil de administración, los mensajes, las confirmaciones y guardar van juntos abajo, siempre a la vista. */}
       {movilAdmin && (editable || error || aviso || porConfirmar) && (
-        <div className="ma-guardar" role="group" aria-label="Guardar la salida">{mensajes}{acciones}</div>
+        <div className="ma-guardar" role="group" aria-label="Guardar la salida">{mensajes}{botones}{confirmaciones}</div>
       )}
     </section>
   )

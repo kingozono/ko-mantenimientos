@@ -41,7 +41,7 @@ describe('Preparar salida', () => {
     const tablas = tablasSalida()
     montar(tablas)
     const u = userEvent.setup()
-    expect(await screen.findByRole('heading', { name: /Nueva salida/ })).toBeInTheDocument()
+    expect(await screen.findByRole('heading', { name: /Preparar salida/ })).toBeInTheDocument()
     expect(screen.getByLabelText('Técnico')).toHaveValue(T1)                    // el único técnico activo
 
     await u.click(within(candidato('9001-01-01')).getByRole('button', { name: 'Añadir' }))
@@ -69,7 +69,7 @@ describe('Preparar salida', () => {
   it('dos «Añadir» seguidos mientras se espera la respuesta: se quedan las dos paradas', async () => {
     const tablas = tablasSalida()
     const f = montar(tablas)
-    await screen.findByRole('heading', { name: /Nueva salida/ })
+    await screen.findByRole('heading', { name: /Preparar salida/ })
     let soltar: () => void = () => {}
     const espera = new Promise<void>((ok) => { soltar = ok })
     const original = f.from.getMockImplementation()!
@@ -91,7 +91,7 @@ describe('Preparar salida', () => {
   it('mientras se está añadiendo una parada no se puede guardar; al terminar, se guarda con ella', async () => {
     const tablas = tablasSalida()
     const f = montar(tablas)
-    await screen.findByRole('heading', { name: /Nueva salida/ })
+    await screen.findByRole('heading', { name: /Preparar salida/ })
     const u = userEvent.setup()
     await u.click(within(candidato('9001-01-01')).getByRole('button', { name: 'Añadir' }))   // cambios guardables
     let soltar: () => void = () => {}
@@ -117,7 +117,7 @@ describe('Preparar salida', () => {
   it('si la oficina cambia la acción mientras se consulta el plan, se respeta su elección', async () => {
     const tablas = tablasSalida()
     const f = montar(tablas)
-    await screen.findByRole('heading', { name: /Nueva salida/ })
+    await screen.findByRole('heading', { name: /Preparar salida/ })
     let soltar: () => void = () => {}
     const espera = new Promise<void>((ok) => { soltar = ok })
     const original = f.from.getMockImplementation()!
@@ -138,7 +138,7 @@ describe('Preparar salida', () => {
 
   it('con varios técnicos, por defecto el de la última salida', async () => {
     montar(tablasSalida({ tecnicos: 2, salidas: [{ id: 4, fecha: '2026-11-20', tecnico_id: T2, estado: 'CERRADA', notas: null }] }))
-    await screen.findByRole('heading', { name: /Nueva salida/ })
+    await screen.findByRole('heading', { name: /Preparar salida/ })
     expect(screen.getByLabelText('Técnico')).toHaveValue(T2)
   })
 
@@ -182,7 +182,7 @@ describe('Preparar salida', () => {
     await u.click(await screen.findByRole('checkbox', { name: 'Elegir 9001-01-01' }))
     await u.click(screen.getByRole('checkbox', { name: 'Elegir 9001-02-01' }))
     await u.click(screen.getByRole('button', { name: 'Preparar salida (2)' }))
-    expect(await screen.findByRole('heading', { name: /Nueva salida/ })).toBeInTheDocument()
+    expect(await screen.findByRole('heading', { name: /Preparar salida/ })).toBeInTheDocument()
     await waitFor(() => expect(listaParadas()).toHaveLength(2))
     expect(listaParadas().map((li) => li.textContent)).toEqual([expect.stringContaining('9001-01-01'), expect.stringContaining('9001-02-01')])
     expect(tablas.salidas).toHaveLength(0)                                       // no se guarda sola: la oficina revisa
@@ -251,7 +251,7 @@ describe('Preparar salida', () => {
 
   it('salida nueva: sin enlace a la ruta hasta guardarla', async () => {
     montar(tablasSalida())
-    await screen.findByRole('heading', { name: /Nueva salida/ })
+    await screen.findByRole('heading', { name: /Preparar salida/ })
     expect(screen.queryByRole('link', { name: 'Ruta con Google' })).toBeNull()
   })
 
@@ -288,7 +288,7 @@ describe('Preparar salida', () => {
 
   it('el rol oficina también prepara salidas; el técnico no', async () => {
     montar(tablasSalida(), '/salidas/nueva', 'oficina')
-    expect(await screen.findByRole('heading', { name: /Nueva salida/ })).toBeInTheDocument()
+    expect(await screen.findByRole('heading', { name: /Preparar salida/ })).toBeInTheDocument()
     document.body.innerHTML = ''
     montar(tablasSalida(), '/salidas/nueva', 'tecnico')
     expect(await screen.findByRole('heading', { name: 'Solo para la oficina' })).toBeInTheDocument()

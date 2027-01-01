@@ -63,7 +63,7 @@ describe('Avisos abiertos en Preparar salida', () => {
     expect(paradas()).toHaveLength(1)
   })
 
-  it('desde Avisos: «Preparar salida con este aviso» abre una salida nueva con ese aviso ya añadido, una sola vez', async () => {
+  it('desde Avisos: «Preparar salida» abre una salida nueva con ese aviso ya añadido, una sola vez', async () => {
     montar('/salidas/nueva?aviso=3')
     await screen.findByRole('heading', { name: 'Avisos abiertos' })
     await waitFor(() => expect(paradas()).toHaveLength(1))
@@ -74,13 +74,13 @@ describe('Avisos abiertos en Preparar salida', () => {
   it('en Avisos, el botón sale solo en incidencia, reparación y presupuesto con plan', async () => {
     montar('/avisos')
     await screen.findByText('El generador ficticio no arranca')
-    const enlaces = screen.getAllByRole('link', { name: 'Preparar salida con este aviso' })
+    const enlaces = screen.getAllByRole('link', { name: 'Preparar salida' })
     expect(new Set(enlaces.map((a) => a.getAttribute('href')))).toEqual(new Set(['/salidas/nueva?aviso=1', '/salidas/nueva?aviso=3']))
   })
 
   it('si no se pueden leer los avisos, la pantalla sigue sin esa sección', async () => {
     montar('/salidas/nueva', 'oficina', { v_avisos: [] })
-    expect(await screen.findByRole('heading', { name: /Nueva salida/ })).toBeInTheDocument()
+    expect(await screen.findByRole('heading', { name: /Preparar salida/ })).toBeInTheDocument()
     expect(screen.queryByRole('heading', { name: 'Avisos abiertos' })).not.toBeInTheDocument()
   })
 })

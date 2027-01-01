@@ -208,7 +208,7 @@
 
 /* ---------- 5) Preparar y editar salida (24/12/2026) */
 .ma-salida .fila-campos { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0.75rem 0.5rem; align-items: end; }
-.ma-salida > .fila-campos > :not(.fecha-salida, .campo:first-child) { grid-column: 1 / -1; min-width: 0; }
+.ma-salida .cp-tarjeta > .fila-campos > :not(.fecha-salida, .campo:first-child) { grid-column: 1 / -1; min-width: 0; }
 .ma-salida .fila-campos :is(input, select) { width: 100%; min-width: 0; min-height: 48px; font-size: 16px; background: var(--color-superficie); }
 .ma-salida .fecha-salida .botones { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
 .ma-salida .fecha-salida .botones button { min-height: 48px; padding: 0 0.25rem; }

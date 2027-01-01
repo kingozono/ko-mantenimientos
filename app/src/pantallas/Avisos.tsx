@@ -3,12 +3,12 @@
 // con las funciones de la base de datos, con su clave y el mismo criterio de reintento que los datos
 // maestros (una clave por acción y la misma en sus reintentos).
 import { TEXTO_RESPUESTA } from '../lib/avisosTrabajo'
+import { CabeceraPantalla } from '../componentes/ui/CabeceraPantalla'
 import { ListosParaEntregar } from '../componentes/ListosParaEntregar'
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
 import type { SupabaseClient } from '@supabase/supabase-js'
 import type { Perfil } from '../lib/sesion'
-import { TituloSeccion } from '../componentes/ui/Seccion'
 import { Insignia, type TonoInsignia } from '../componentes/ui/Piezas'
 import { hoyEnEspana } from '../lib/fechas'
 import { TecnicoAlAbrir } from '../componentes/Tecnicos'
@@ -56,11 +56,8 @@ export function Avisos({ cliente, perfil }: { cliente: SupabaseClient; perfil: P
 
   return (
     <section className="avisos">
-      <div className="titulo-con-accion">
-        <TituloSeccion etiqueta="Llamadas recibidas" titulo="Avisos"
-          sub="Incidencias (reclamaciones del cliente sobre su plan), pedidos de mantenimiento, reparaciones y presupuestos que piden los clientes." />
-        {!nuevo && <button onClick={() => { setAviso(null); cambiar('nuevo', '1') }}>Nuevo aviso</button>}
-      </div>
+      <CabeceraPantalla etiqueta="Planificar" titulo="Avisos" sub="Lo que piden los clientes. Se cierran solos al entregar."
+        acciones={!nuevo && <button onClick={() => { setAviso(null); cambiar('nuevo', '1') }}>Nuevo aviso</button>} />
       {aviso && (
         <p className="aviso-linea" role="status">
           {aviso.texto}
@@ -78,20 +75,22 @@ export function Avisos({ cliente, perfil }: { cliente: SupabaseClient; perfil: P
           }} />
       )}
 
-      <nav className="pestanas" aria-label="Estado de los avisos">
-        <Link to="/avisos" aria-current={estado === 'ABIERTO' ? 'page' : undefined}>Abiertos</Link>
-        <Link to="/avisos?estado=cerrados" aria-current={estado === 'CERRADO' ? 'page' : undefined}>Cerrados</Link>
-      </nav>
-      <label className="campo filtro-tipo">Tipo
-        <select value={tipo ?? ''} onChange={(e) => cambiar('tipo', e.target.value || null)}>
-          <option value="">Todos</option>
-          {TIPOS_AVISO.map((t) => <option key={t} value={t}>{TEXTO_TIPO[t]}</option>)}
-        </select>
-      </label>
-
+      <div className="cp-linea">
+        <nav className="pestanas" aria-label="Estado de los avisos">
+          <Link to="/avisos" aria-current={estado === 'ABIERTO' ? 'page' : undefined}>Abiertos</Link>
+          <Link to="/avisos?estado=cerrados" aria-current={estado === 'CERRADO' ? 'page' : undefined}>Cerrados</Link>
+        </nav>
+        <label className="campo filtro-tipo"><span>Tipo</span>
+          <select value={tipo ?? ''} onChange={(e) => cambiar('tipo', e.target.value || null)}>
+            <option value="">Todos</option>
+            {TIPOS_AVISO.map((t) => <option key={t} value={t}>{TEXTO_TIPO[t]}</option>)}
+          </select>
+        </label>
+      </div>
       {!lista || lista.de !== estado ? <p className="suave">Cargando los avisos…</p>
         : 'error' in lista ? <p className="error" role="alert">No se han podido leer los avisos: {lista.error}</p>
-        : visibles!.length === 0 ? <p>{estado === 'ABIERTO' ? 'No hay avisos abiertos.' : 'No hay avisos cerrados.'}</p>
+        : visibles!.length === 0 ? <p>{`No hay avisos ${estado === 'ABIERTO' ? 'abiertos' : 'cerrados'}${tipo ? ' de este tipo' : ''}.`}
+          {tipo && <>{' '}<button type="button" className="secundario" onClick={() => cambiar('tipo', null)}>Ver todos</button></>}</p>
         : (
           <ul className="lista-avisos">
             {visibles!.map((a) => <AvisoItem key={a.id} a={a} cliente={cliente} perfil={perfil} alCambiar={leer} />)}
@@ -139,7 +138,8 @@ export function AvisoItem({ a, cliente, perfil, alCambiar, sinPlan = false }: {
     void hacer('presupuesto', [a.id, fecha], (clave) => presupuestoEnviado(cliente, perfil.id, clave, a.id, fecha))
   }
 
-  const donde = `${a.cliente_codigo}-${a.centro_numero} · ${[a.cliente, a.centro, a.poblacion].filter(Boolean).join(' · ')}`
+  // Con plan, su número ya lleva el cliente y el centro; sin plan, el código se dice aparte.
+  const donde = [a.cliente, a.centro, a.poblacion, a.plan_id ? null : `${a.cliente_codigo}-${a.centro_numero}`].filter(Boolean).join(' · ')
   return (
     <li className={`tarjeta-aviso tipo-${a.tipo.toLowerCase()}`} aria-label={`Aviso ${a.id}`}>
       <div className="aviso-cabeza">
@@ -150,13 +150,12 @@ export function AvisoItem({ a, cliente, perfil, alCambiar, sinPlan = false }: {
           {' · '}{fechaHora(a.recibido_en)}
         </span>
       </div>
+      <p className="aviso-descripcion">{a.descripcion}</p>
       {!sinPlan && (
         <div className="aviso-donde">
-          {a.plan_id ? <Link className="mono" to={`/planes/${a.plan_id}`}>{a.plan_id}</Link> : <span className="suave">Sin plan</span>}
-          {' '}<span>{donde}</span>
+          <span>{donde}</span>{' · '}{a.plan_id ? <Link className="mono" to={`/planes/${a.plan_id}`}>{a.plan_id}</Link> : <span className="suave">Sin plan</span>}
         </div>
       )}
-      <p className="aviso-descripcion">{a.descripcion}</p>
       <div className="suave pequeno">
         {[a.quien_llama && `Llamó ${a.quien_llama}`, a.telefono].filter(Boolean).join(' · ') || 'Sin datos de quien llamó'}
         {a.trabajo_id != null && <> · Trabajo <Link className="mono" to={`/trabajos/${a.trabajo_id}`}>{codigoTrabajo(a.trabajo_id)}</Link></>}
@@ -177,14 +176,13 @@ export function AvisoItem({ a, cliente, perfil, alCambiar, sinPlan = false }: {
       )}
       {a.estado === 'ABIERTO' && modo === null && (
         <div className="botones">
-          {puedeEditar && <button className="secundario discreto" aria-label={`Editar aviso ${a.id}`} onClick={() => { setError(null); setModo('editar') }}>Editar</button>}
           {a.tipo === 'PRESUPUESTO' && (
             <button className="secundario" onClick={() => { setError(null); setModo('presupuesto') }}>
               {a.presupuesto_enviado_en ? 'Cambiar fecha de envío' : 'Presupuesto enviado'}
             </button>
           )}
           {a.plan_id && a.tipo !== 'PEDIDO_MANTENIMIENTO' && (
-            <Link className="boton secundario" to={`/salidas/nueva?aviso=${a.id}`}>Preparar salida con este aviso</Link>
+            <Link className="boton secundario" to={`/salidas/nueva?aviso=${a.id}`} title="Abre una salida nueva con este aviso ya añadido">Preparar salida</Link>
           )}
           {a.tipo === 'PRESUPUESTO' && a.presupuesto_enviado_en && (
             <>
@@ -193,6 +191,7 @@ export function AvisoItem({ a, cliente, perfil, alCambiar, sinPlan = false }: {
             </>
           )}
           <button className="secundario" onClick={() => { setError(null); setTexto(''); setModo('cerrar') }}>Cerrar aviso</button>
+          {puedeEditar && <button className="secundario discreto" aria-label={`Editar aviso ${a.id}`} onClick={() => { setError(null); setModo('editar') }}>Editar</button>}
         </div>
       )}
       {modo === 'cerrar' && (

@@ -153,8 +153,9 @@ describe('#374 · cambio de anchura (matchMedia simulado)', () => {
         expect(within(nav).getByRole('link', { name: 'Más' })).toHaveClass('active')
         expect(screen.getByRole('heading', { name: 'Taller' })).toBeInTheDocument()
       } else {
+        // 01/01/2027: el enlace guardado del tablero lleva a Trabajos; en el móvil se ve su lista.
         expect(enlace()).toBeInTheDocument()
-        expect(screen.getByRole('heading', { name: 'Taller' })).toBeInTheDocument()
+        expect(screen.queryByRole('heading', { name: 'Taller' })).toBeNull()
       }
       cambiar(true)
       if (rol === 'tecnico') expect(enlace()).toBeInTheDocument(); else expect(enlace()).toBeNull()

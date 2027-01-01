@@ -4,7 +4,7 @@
 // Con equipos terminados, «Entregar» abre la pantalla de entrega del trabajo (#237).
 import { useActualizarEnCabecera } from '../componentes/ActualizarCabecera'
 import { Fragment, useCallback, useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react'
-import { Link, useSearchParams, useLocation } from 'react-router-dom'
+import { Navigate, Link, useSearchParams, useLocation } from 'react-router-dom'
 import type { SupabaseClient } from '@supabase/supabase-js'
 import { IntervencionEquipo } from '../componentes/ConfiguracionEquipo'
 import { useCola } from '../lib/cola/ProveedorCola'
@@ -64,7 +64,10 @@ export function Taller({ cliente }: { cliente: SupabaseClient }) {
   // #374: administración en el PC elige entre su trabajo en el taller (como siempre) y el tablero. El técnico y el
   // móvil, sin cambios.
   if (rol === 'administracion' && pc && params.get('vista') === 'tablero') {
-    return <TableroTrabajos cliente={cliente} usuarioId={sesion.perfil.id} rol={rol} params={params} setParams={setParams} />
+    // 01/01/2027: el tablero vive en Trabajos, con sus pestañas. Un enlace guardado a /taller?vista=tablero lleva allí, con sus filtros.
+    const p = new URLSearchParams(params)
+    p.delete('vista'); p.set('estado', 'tablero')
+    return <Navigate to={`/trabajos?${p}`} replace />
   }
   // Una pantalla por usuario: al cambiar de cuenta se monta otra (sin borradores ni datos de la anterior).
   return <PantallaTaller key={sesion.perfil.id} cliente={cliente} usuarioId={sesion.perfil.id}

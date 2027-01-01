@@ -299,7 +299,7 @@ function PantallaRecogida({ cliente, trabajoId, usuarioId, soloRecibir = false }
     vez: (f?.vez ?? 0) + 1, texto: textoRecogida, ...('filas' in seleccionRecogida ? { seleccion: seleccionRecogida.filas } : {}) }))
   const fotoCaducada = firmando && foto != null && foto.huella !== huellaRecogida
   const recogerConJustificante = ({ firma, motivo, cantidad }: ResultadoFirma) => hacer(async () => {
-    if (!foto) throw new Error('No hay lista fijada para la firma: vuelve a pulsar «Dar recepción de equipos».')
+    if (!foto) throw new Error('No hay lista fijada para la firma: vuelve a pulsar «Registrar recogida».')
     // P0-04 (#358): la selección es la de la instantánea que vio el cliente, la misma que lista el justificante.
     const op = await anotar('trabajo_recoger', { trabajo_id: trabajoId, fecha: hoyEnEspana(), ...(foto.seleccion ? { filas: foto.seleccion } : {}), ...conParada },
       `Recogida · ${etiqueta}`)
@@ -374,6 +374,9 @@ function PantallaRecogida({ cliente, trabajoId, usuarioId, soloRecibir = false }
     }, 'Equipo anotado.')
   }
 
+  /** El técnico está en el cliente (o no hay nada por entrar en el taller): lo que toca es la recogida. */
+  const recogeEnCliente = !(llegaSinRecogida && recepcionAmpliada && sinRecoger.length > 0) && !(recepcionAmpliada && nPorEntrar > 0)
+    && !(trabajo && yaRecogido(trabajo))
   return (
     <section className="recogida">
       <CabeceraTrabajo etiqueta="Recogida" trabajoId={trabajoId} tipo={trabajo?.tipo} supabase={cliente}
@@ -563,7 +566,7 @@ function PantallaRecogida({ cliente, trabajoId, usuarioId, soloRecibir = false }
       </div>
       {/* #288: al final y fijo abajo en el móvil, para tenerlo a mano mientras se identifican equipos. */}
       <div className={`bloque bloque-registrar${firmando ? ' firmando' : ''}`}>
-        <h2>Recepción de equipos</h2>
+        <h2>{recogeEnCliente ? 'Recogida de equipos' : 'Recepción de equipos'}</h2>
         {!firmando && recepcionAmpliada && nPorEntrar > 0 && (
           <button type="button" className="boton-grande" disabled={ocupado}
             onClick={() => void hacer(() => darEntrada(recogidosPorEntrar, 'TECNICO', ''), nPorEntrar === 1 ? 'Entrada anotada. Se envía sola en cuanto haya cobertura.' : `Entrada anotada de los ${nPorEntrar} equipos. Se envía sola en cuanto haya cobertura.`)}>
@@ -588,9 +591,9 @@ function PantallaRecogida({ cliente, trabajoId, usuarioId, soloRecibir = false }
           <p>Ya está recogido.</p>
         ) : (
           <>
-            {/* 21/12 (administración): un solo nombre, «Dar recepción de equipos», tanto si los recoge el técnico en el cliente
-                (desde la parada de la ruta: recogida, como siempre) como si llegan solos al taller (mensajería, el cliente,
-                el técnico): entonces es la entrada en el taller de todo lo que falta por llegar, con cómo ha llegado. */}
+            {/* 01/01/2027 (administración): el técnico en el cliente pulsa «Registrar recogida», el mismo nombre que el botón de la
+                ruta que le trae aquí. «Dar recepción de equipos» (21/12) queda para cuando llegan solos al taller (mensajería, el
+                cliente, el técnico): es la entrada en el taller de todo lo que falta por llegar, con cómo ha llegado. */}
             {llegaSinRecogida && recepcionAmpliada && sinRecoger.length > 0 ? (
               <RecepcionEquipos unidades={sinRecoger.reduce((n, f) => n + f.cantidad, 0)}
                 desactivado={ocupado || trabajo?.estado !== 'ABIERTO'}
@@ -601,7 +604,7 @@ function PantallaRecogida({ cliente, trabajoId, usuarioId, soloRecibir = false }
                 )} />
             ) : (
               <button className="boton-grande" disabled={ocupado || paradaCancelada || (trabajo != null && trabajo.estado !== 'ABIERTO')}
-                      onClick={() => { if (trabajo && firmaDisponible) { fijarFoto(); setFirmando(true) } else void recoger() }}>Dar recepción de equipos</button>
+                      onClick={() => { if (trabajo && firmaDisponible) { fijarFoto(); setFirmando(true) } else void recoger() }}>Registrar recogida</button>
             )}
           </>
         )}

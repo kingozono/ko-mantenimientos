@@ -27,14 +27,24 @@
   display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 0 0.625rem; align-items: center; width: 100%; min-height: 60px; text-align: left;
   padding: 0.5rem 0.625rem; border: 0; border-radius: 12px; background: var(--tt-f); color: var(--tt-c); box-shadow: none; margin: 0;
 }
-.tt .tt-etapa:hover { filter: brightness(0.97); }
+/* La app pone los botones en azul oscuro al pasar el ratón: aquí cada uno conserva su color, un poco más intenso, y su texto. */
+.tt .tt-etapa:hover { background: color-mix(in srgb, var(--tt-c) 10%, var(--tt-f)); color: var(--tt-c); box-shadow: inset 0 0 0 1.5px color-mix(in srgb, var(--tt-c) 55%, var(--tt-f)); }
+.tt .tt-chip:not([aria-pressed='true']):hover { background: color-mix(in srgb, var(--fv-ambar) 12%, var(--fv-ambar-fondo)); color: var(--fv-ambar); }
+.tt .tt-chip.rojo:not([aria-pressed='true']):hover { background: color-mix(in srgb, var(--fv-rojo) 10%, var(--fv-rojo-fondo)); color: var(--fv-rojo); }
+.tt .tt-modo button:not([aria-pressed='true']):hover { background: #fff; color: var(--fv-tinta); }
+.tt .tt-modo button[aria-pressed='true']:hover { background: #fff; color: var(--fv-tinta); }
+.tt .tt-quitar:hover { background: none; color: var(--fv-tinta); }
 .tt .tt-etapa[aria-pressed='true'] { outline: 2px solid var(--fv-tinta); outline-offset: 2px; }
 .tt-etapa-icono { grid-row: 1 / 3; display: grid; }
 .tt-etapa-n { font-size: 1.5rem; font-weight: 500; line-height: 1.1; font-variant-numeric: tabular-nums; }
 .tt-etapa-texto { font-size: 0.875rem; font-weight: 600; line-height: 1.2; overflow-wrap: normal; }
 .tt-nadie { color: var(--fv-suave); font-size: 0.875rem; text-align: center; padding: 0.875rem 0; }
 .tt-columna > ul { list-style: none; margin: 0.375rem 0 0; padding: 0; display: grid; gap: 0.375rem; }
-.tt-tablero.una .tt-columna > ul { grid-template-columns: repeat(auto-fill, minmax(290px, 1fr)); align-items: start; gap: 0.625rem; }
+/* Dentro de una columna, todas las tarjetas cerradas miden lo mismo. */
+.tt-columna > ul:not(:has(> .abierta)) { grid-auto-rows: 1fr; }
+.tt-tablero.una .tt-columna > ul { grid-template-columns: repeat(auto-fill, minmax(290px, 1fr)); gap: 0.625rem; }
+.tt-tablero.una .tt-tarjeta { display: flex; flex-direction: column; }
+.tt-tablero.una .tt-detalle { flex: 1; grid-template-rows: auto 1fr auto; }
 .tt-tablero.una .tt-etapa { max-width: 290px; }
 
 .tt-tarjeta { background: #fff; border: 1px solid var(--fv-linea); border-radius: 12px; min-width: 0; overflow: hidden; }
@@ -46,7 +56,7 @@
   display: grid; grid-template-columns: minmax(0, 1fr); gap: 0.15rem; width: 100%; margin: 0; padding: 0.625rem 0.75rem; text-align: left; border: 0; border-radius: 0;
   background: none; color: var(--fv-texto); box-shadow: none; font-weight: 400; font-size: 0.875rem; line-height: 1.35; white-space: normal;
 }
-.tt .tt-resumen:hover { background: var(--fv-pasar); }
+.tt .tt-resumen:hover { background: var(--fv-pasar); color: var(--fv-texto); }
 .tt .tt-resumen:focus-visible { outline: 2px solid var(--fv-azul); outline-offset: -2px; }
 .tt-linea1 { display: flex; align-items: center; gap: 0.375rem; }
 .tt-tipo { display: grid; color: var(--fv-suave); }
@@ -55,6 +65,8 @@
 .tt-dias { margin-left: auto; font-size: 0.8125rem; color: var(--fv-suave); white-space: nowrap; }
 .tt-dias.viejo { color: var(--fv-rojo); font-weight: 700; }
 .tt-centro { font-weight: 600; font-size: 0.9375rem; color: var(--fv-tinta); line-height: 1.25; }
+/* Una línea siempre (el nombre entero, al pasar el ratón y al abrir la tarjeta): todas las tarjetas, igual de altas. */
+.tt-tarjeta:not(.abierta) .tt-centro, .tt-nombre-tipo, .tt .tt-una-linea { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .tt-nombre-tipo { color: var(--fv-suave); font-size: 0.8125rem; }
 .tt-senales { display: flex; flex-wrap: wrap; gap: 0.25rem; }
 .tt-senales:not(:empty) { margin-top: 0.25rem; }
@@ -63,7 +75,7 @@
 .tt-avance progress { flex: 1; min-width: 0; height: 6px; accent-color: var(--fv-verde); }
 
 .tt-detalle { padding: 0 0.75rem 0.75rem; display: grid; grid-template-columns: minmax(0, 1fr); gap: 0.625rem; }
-.tt-detalle dl { margin: 0; display: grid; gap: 0; font-size: 0.875rem; }
+.tt-detalle dl { margin: 0; display: grid; align-content: start; gap: 0; font-size: 0.875rem; }
 .tt-detalle dl > div { display: grid; grid-template-columns: 5.25rem minmax(0, 1fr); gap: 0.5rem; padding: 0.35rem 0; border-top: 1px solid var(--fv-linea); }
 .tt-detalle dt { color: var(--fv-suave); }
 .tt-detalle dd { margin: 0; color: var(--fv-tinta); }

@@ -294,7 +294,7 @@ export function TableroTrabajos({ cliente, usuarioId, rol, params, setParams, pe
             <span className="tt-codigo mono">{codigoTrabajo(t.trabajo_id)}</span>
             {!!dias && <span className={`tt-dias${viejo(t) ? ' viejo' : ''}`} title={`${plural(dias, 'día', 'días')} sin moverse`}>{dias} d</span>}
           </span>
-          <span className="tt-centro">{t.centro || t.cliente || 'Sin centro'}</span>
+          <span className="tt-centro" title={t.centro || t.cliente || undefined}>{t.centro || t.cliente || 'Sin centro'}</span>
           <span className="tt-nombre-tipo">{tipoNombre} · {plural(t.equipos, 'equipo', 'equipos')}</span>
           <span className="tt-senales">
             <MarcaUrgencia nivel={nivel} catalogo={urg?.catalogo ?? null} hasta={urg?.guardada(t.trabajo_id)?.urgencia_hasta} />
@@ -310,12 +310,14 @@ export function TableroTrabajos({ cliente, usuarioId, rol, params, setParams, pe
           <div className="tt-detalle" id={id}>
             <div className="tt-hacer">{accion(t)}</div>
             <dl>
-              {t.cliente && <div><dt>Cliente</dt><dd>{t.cliente}{t.poblacion && <span className="suave"> · {t.poblacion}</span>}</dd></div>}
+              {t.cliente && <div><dt>Cliente</dt><dd className="tt-una-linea" title={t.cliente}>{t.cliente}</dd></div>}
+              {t.poblacion && <div><dt>Localidad</dt><dd className="tt-una-linea" title={t.poblacion}>{t.poblacion}</dd></div>}
               <div><dt>Plan</dt><dd>{t.plan_id ? <Link className="mono" to={`/planes/${t.plan_id}`}>{t.plan_id}</Link> : TEXTO_SIN_PLAN}{t.zona && <span className="suave"> · zona {t.zona}</span>}</dd></div>
-              {t.trabajo?.tecnico && <div><dt>Técnico</dt><dd>{t.trabajo.tecnico}</dd></div>}
+              {t.trabajo && <div><dt>Técnico</dt><dd className="tt-una-linea" title={t.trabajo.tecnico ?? undefined}>{t.trabajo.tecnico ?? 'Sin técnico'}</dd></div>}
               {fechasDe(t, fechas, hoy).map(([que, cuando]) => <div key={que}><dt>{que}</dt><dd>{cuando}</dd></div>)}
               {(t.equiposTarjeta ?? []).length > 0 && <div><dt>{t.equipos === 1 ? 'Equipo' : 'Equipos'}</dt><dd><ul className="tt-equipos">{t.equiposTarjeta!.map((n, i) => <li key={i}>{n.nombre}</li>)}</ul></dd></div>}
-              {sinPedido(t) && <div><dt>Pedido</dt><dd>Sin hacer. <Link to={`/pedidos/borradores/${t.trabajo_id}`}>Preparar pedido</Link></dd></div>}
+              {/* Siempre la misma fila, hecho o sin hacer: las tarjetas quedan iguales (administración, 01/01/2027). */}
+              {pedidos && t.plan_id && (t.columna === 'entregar' || t.columna === 'cerrar') && <div><dt>Pedido</dt><dd>{!sinPedido(t) ? 'Hecho' : <>Sin hacer. <Link to={`/pedidos/borradores/${t.trabajo_id}`}>Preparar pedido</Link></>}</dd></div>}
             </dl>
             <Link className="tt-abrir" to={`/trabajos/${t.trabajo_id}`}>Abrir {codigoTrabajo(t.trabajo_id)}</Link>
           </div>

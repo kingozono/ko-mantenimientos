@@ -180,6 +180,9 @@ create trigger trabajos_recoge_avisos after insert on public.trabajos for each r
 create function public.fn_trabajo_equipos_avisos() returns trigger language plpgsql security definer set search_path = '' as $$
 declare v_id bigint;
 begin
+  -- Anular una fila no cierra nada: es el paso intermedio de rectificar, y su sustituta llega después (por eso también al insertar).
+  if new.anulado then return null; end if;
+  if tg_op = 'UPDATE' and old.situacion is not distinct from new.situacion and old.anulado is not distinct from new.anulado then return null; end if;
   perform public.fn_avisos_atender(new.trabajo_id, new.actualizado_por);
   -- Y los trabajos de los que vino ese equipo.
   if new.equipo_id is not null then
@@ -190,8 +193,8 @@ begin
   end if;
   return null;
 end $$;
-create trigger trabajo_equipos_avisos after update of situacion, anulado on public.trabajo_equipos for each row
-  when (old.situacion is distinct from new.situacion or old.anulado is distinct from new.anulado) execute function public.fn_trabajo_equipos_avisos();
+create trigger trabajo_equipos_avisos after insert or update of situacion, anulado on public.trabajo_equipos for each row
+  execute function public.fn_trabajo_equipos_avisos();
 
 create function public.fn_trabajo_estado_avisos() returns trigger language plpgsql security definer set search_path = '' as $$
 declare v_id bigint;

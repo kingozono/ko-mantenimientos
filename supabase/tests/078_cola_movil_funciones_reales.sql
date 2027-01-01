@@ -2,9 +2,8 @@
 -- migraciones de main. Convierte la simulación «KO-MTO_C-MOVIL_pruebas_cola_funciones_reales_2026-12-15» (39 casos, A-D) en pgTAP.
 -- Solo datos ficticios 9001; todo en una transacción que termina en ROLLBACK. No hay migración: solo se prueba lo que ya existe.
 -- Documenta el comportamiento ACTUAL de lo que se decidió dejar (D3: el servidor acepta la recogida de un trabajo cuya visita se canceló;
--- obligatorio: si cambia, la prueba falla a propósito). Lo que es un fallo de diseño a corregir va como TODO (R-035 P2 sobre #457):
--- C3b y C6c, «cancelar» y «cambiar hora» no comparan la huella con la misma clave; hoy fallan como TODO y, el día que se corrijan,
--- pgTAP avisará de que el TODO ya pasa y habrá que quitarle la marca.
+-- obligatorio: si cambia, la prueba falla a propósito).
+-- C3b y C6c: «cancelar» y «cambiar hora» comparan la huella desde 20270101190000 (antes eran un TODO, R-035 P2 sobre #457).
 -- Bloques: A reintento con la misma huella · B reordenar desde la cola · C cancelar y cambiar hora (solo oficina) · D efecto de lo anotado ·
 -- E privilegios efectivos (con el rol real, no como superusuario).
 begin;
@@ -131,10 +130,8 @@ select pg_temp.afirma('C3 oficina cancela con motivo', pg_temp.p(4)::text, pg_te
 select pg_temp.afirma('C3 reintento con la misma clave: mismo id y un solo evento', pg_temp.p(4)::text || '|1',
   pg_temp.valor(format('select public.fn_parada_cancelar(%L::uuid, %s, ''El cliente cierra hoy'')::text', pg_temp.clave(3010), pg_temp.p(4))) || '|' ||
   (select count(*)::text from public.eventos where clave_operacion = pg_temp.clave(3010)));
--- TODO (R-035 P2, F4): fn_parada_cancelar no guarda huella: con la misma clave devuelve el resultado anterior aunque cambien la parada o el
--- motivo, y quien reutiliza la clave no se entera. Lo correcto es rechazarlo como hace fn_movil_enviar. Hoy NO lo hace: falla como TODO.
-select todo(1, 'F4: fn_parada_cancelar debería comparar la huella con la misma clave');
-select pg_temp.afirma('C3b TODO: MISMA clave, OTRA parada y otro motivo → debe rechazarse («otros datos»)', 'ERROR: La clave % ya se usó con otros datos',
+-- R-035 P2, F4: la misma clave con otra parada u otro motivo se rechaza (20270101190000).
+select pg_temp.afirma('C3b MISMA clave, OTRA parada y otro motivo → debe rechazarse («otros datos»)', 'ERROR: La clave % ya se usó con otros datos',
   pg_temp.valor(format('select public.fn_parada_cancelar(%L::uuid, %s, ''Otro motivo'')::text', pg_temp.clave(3010), pg_temp.p(5))));
 select pg_temp.afirma('C3b (obligatorio) la parada p5 NO queda cancelada por ese reintento', 'true', (select (cancelada_en is null)::text from public.paradas where id = pg_temp.p(5)));
 select pg_temp.afirma('C4 cancelar sin motivo', 'ERROR: Para cancelar una visita hay que escribir el motivo',
@@ -145,9 +142,8 @@ select pg_temp.afirma('C6 cambiar hora de p5', pg_temp.p(5)::text, pg_temp.valor
 select pg_temp.afirma('C6 reintento: mismo id, un evento', pg_temp.p(5)::text || '|1',
   pg_temp.valor(format('select public.fn_parada_cambiar_hora(%L::uuid, %s, time ''11:30'', ''Cliente pide más tarde'')::text', pg_temp.clave(3013), pg_temp.p(5))) || '|' ||
   (select count(*)::text from public.eventos where clave_operacion = pg_temp.clave(3013)));
--- TODO (R-035 P2): lo mismo en el cambio de hora: la misma clave con OTRA parada y OTRA hora devuelve el id anterior sin avisar.
-select todo(1, 'F4: fn_parada_cambiar_hora debería comparar la huella con la misma clave');
-select pg_temp.afirma('C6c TODO: MISMA clave, OTRA parada y otra hora → debe rechazarse («otros datos»)', 'ERROR: La clave % ya se usó con otros datos',
+-- R-035 P2: lo mismo en el cambio de hora.
+select pg_temp.afirma('C6c MISMA clave, OTRA parada y otra hora → debe rechazarse («otros datos»)', 'ERROR: La clave % ya se usó con otros datos',
   pg_temp.valor(format('select public.fn_parada_cambiar_hora(%L::uuid, %s, time ''09:15'', ''Otra'')::text', pg_temp.clave(3013), pg_temp.p(6))));
 select pg_temp.afirma('C6c (obligatorio) la parada p6 NO cambia de hora por ese reintento', 'true', (select (cita_hora is null)::text from public.paradas where id = pg_temp.p(6)));
 -- Colisión entre OPERACIONES (R-035 P2): la clave de una cancelación usada para cambiar la hora sí se rechaza (esto ya funciona y es obligatorio).

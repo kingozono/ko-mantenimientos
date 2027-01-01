@@ -2,6 +2,7 @@
 // trabajo (servicio REALIZADO o PARCIAL). Ambas cosas se anotan en la cola del móvil
 // (trabajo_entregar y trabajo_registrar_resultado). El ajuste de alcance, en cambio, solo con
 // cobertura: llamada directa a fn_trabajo_alcance_ajustar (no está en la cola).
+import type { Prestamo } from './prestamos'
 import { leerTiposServicio } from './tiposServicio'
 import { useEffect, useState } from 'react'
 import { nombreTipo } from './tiposTrabajo'
@@ -145,7 +146,9 @@ export function nombreFilaEntrega(f: TrabajoRecogida['filas'][number]): string {
 const CLAVE = 'ko-mto-entrega'
 const MAX_COPIAS = 20
 /** reflejadas: claves de anotaciones ya confirmadas que esa lectura incluye (no se muestran «en curso»). */
-export type CopiaEntrega = { leida_en: string; trabajo: TrabajoEntrega; reflejadas: string[] }
+export type CopiaEntrega = { leida_en: string; trabajo: TrabajoEntrega; reflejadas: string[]
+  /** Equipos prestados que siguen en el centro (01/01/2027): sin cobertura también se ven y se recogen. */
+  prestamos?: Prestamo[] }
 type Copias = { usuarioId: string; trabajos: CopiaEntrega[] }
 
 function leerCopias(usuarioId: string): Copias['trabajos'] {
@@ -158,10 +161,19 @@ function leerCopias(usuarioId: string): Copias['trabajos'] {
 }
 
 export function guardarCopiaEntrega(usuarioId: string, trabajo: TrabajoEntrega, reflejadas: Iterable<string>, ahora = new Date()) {
-  const resto = leerCopias(usuarioId).filter((c) => c.trabajo.trabajo_id !== trabajo.trabajo_id)
-  const nueva: CopiaEntrega = { leida_en: ahora.toISOString(), trabajo, reflejadas: [...reflejadas] }
+  const antes = leerCopias(usuarioId)
+  const resto = antes.filter((c) => c.trabajo.trabajo_id !== trabajo.trabajo_id)
+  const prestamos = antes.find((c) => c.trabajo.trabajo_id === trabajo.trabajo_id)?.prestamos   // se leen aparte: se conservan hasta leerlos
+  const nueva: CopiaEntrega = { leida_en: ahora.toISOString(), trabajo, reflejadas: [...reflejadas], ...(prestamos ? { prestamos } : {}) }
   const copias: Copias = { usuarioId, trabajos: [nueva, ...resto].slice(0, MAX_COPIAS) }
   try { localStorage.setItem(CLAVE, JSON.stringify(copias)) } catch { /* sin espacio: no pasa nada */ }
+}
+
+/** Añade a la copia ya guardada del trabajo los prestados que siguen en el centro. */
+export function guardarPrestamosEnCopia(usuarioId: string, trabajoId: number, prestamos: Prestamo[]) {
+  const trabajos = leerCopias(usuarioId).map((c) => (c.trabajo.trabajo_id === trabajoId ? { ...c, prestamos } : c))
+  if (!trabajos.some((c) => c.trabajo.trabajo_id === trabajoId)) return
+  try { localStorage.setItem(CLAVE, JSON.stringify({ usuarioId, trabajos } satisfies Copias)) } catch { /* sin espacio: no pasa nada */ }
 }
 
 export function leerCopiaEntrega(usuarioId: string, trabajoId: number): CopiaEntrega | null {

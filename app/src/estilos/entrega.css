@@ -49,3 +49,8 @@
 .fila-entrega > .form-cambio-equipo, .fila-entrega > .botones, .fila-entrega > .prestamo-fila { flex: 1 1 100%; min-width: 0; margin: 0 0 var(--esp-1); }
 .prestamo-fila { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; }
 .prestamo-fila p { margin: 0; }
+.fila-entrega > .form-cambio-equipo { display: flex; flex-direction: column; gap: 12px; }
+.fila-entrega > .form-cambio-equipo .campo { margin: 0; }
+.fila-entrega > .form-cambio-equipo label.campo { display: flex; flex-direction: column; align-items: stretch; min-height: 0; text-align: left; }
+.fila-entrega > .form-cambio-equipo input:not([type='radio'], [type='checkbox']) { width: 100%; }
+.fila-entrega > .form-cambio-equipo .casilla { display: flex; }

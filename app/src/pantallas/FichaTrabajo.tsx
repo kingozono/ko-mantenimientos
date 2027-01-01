@@ -160,7 +160,7 @@ export function FichaTrabajo({ cliente }: { cliente: SupabaseClient }) {
           {abierto && urgencia && niveles && <MarcaUrgencia nivel={urgenciaVigente(urgencia, niveles)} catalogo={niveles} hasta={urgencia.urgencia_hasta} conNormal />}
         </>}
         accion={confirmable && t.estado !== 'ANULADO' && sesion.tipo === 'dentro' ? (
-          <><ConfirmarTrabajo cliente={cliente} usuarioId={sesion.perfil.id} dato={confirmable} alConfirmar={recargar} />{ahora}</>
+          <div className="fv-dos"><ConfirmarTrabajo cliente={cliente} usuarioId={sesion.perfil.id} dato={confirmable} alConfirmar={recargar} />{ahora}</div>
         ) : ahora}
         datos={<DatosTrabajo t={t} situacion={situacion} leyendo={leyendo} />} />
 

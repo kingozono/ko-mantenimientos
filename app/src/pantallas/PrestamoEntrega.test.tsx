@@ -1,6 +1,6 @@
 // Dejar otro equipo en lugar del terminado, recoger el prestado y confirmar el trabajo que abre el técnico (01/01/2027). Datos ficticios.
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { render, screen, waitFor, within } from '@testing-library/react'
+import { cleanup, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { MemoryRouter } from 'react-router-dom'
 import { App } from '../App'
@@ -48,6 +48,18 @@ describe('Entrega: dejar otro en su lugar', () => {
     await userEvent.click(await screen.findByRole('button', { name: /^Recoger el prestado/ }))
     await waitFor(async () => expect(await ops(almacen)).toEqual([['prestamo_recoger', { trabajo_id: 71, prestamo_id: 5, fecha: hoyEnEspana() }]]))
     expect(await screen.findByText('Recogida del prestado anotada.')).toBeInTheDocument()
+  })
+
+  it('sin cobertura, el prestado visto antes se sigue viendo y se puede recoger', async () => {
+    const t = tablasEntrega() as Record<string, Record<string, unknown>[]>
+    const fila = t.trabajo_equipos.find((x) => x.trabajo_id === 71 && x.situacion === 'TERMINADO' && x.equipo_id != null)!
+    montar('/trabajos/71/entrega', 'tecnico', { ...t, equipos_prestamos: [{ id: 5, trabajo_id: 71, trabajo_equipo_id: fila.id, equipo_prestado_id: 990, dejado_en: '2026-12-30', recogido_en: null }] })
+    await screen.findByRole('button', { name: /^Recoger el prestado/ })
+    cleanup()
+    localStorage.setItem('ko-mto-perfil', JSON.stringify({ id: '00000000-0000-4000-8000-000000000001', nombre: 'Persona ficticia', rol: 'tecnico' }))
+    const { almacen } = montar('/trabajos/71/entrega', 'tecnico', t, { sinRed: true })
+    await userEvent.click(await screen.findByRole('button', { name: /^Recoger el prestado/ }))
+    await waitFor(async () => expect(await ops(almacen)).toEqual([['prestamo_recoger', { trabajo_id: 71, prestamo_id: 5, fecha: hoyEnEspana() }]]))
   })
 
   it('sin la migración en la base no se ofrece', async () => {

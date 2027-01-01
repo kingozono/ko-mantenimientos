@@ -27,7 +27,7 @@ import { CambiarEquipo } from '../componentes/CambiarEquipo'
 import { useHayTabla } from '../lib/tablaNueva'
 import { leerPrestamos, TABLA_PRESTAMOS, type Prestamo } from '../lib/prestamos'
 import { TEXTO_SITUACION, cargarAyudaIdentificar, type Modelo, resumenDetalle, TEXTO_NIVEL, filaEntregable, mantenidoEnCentro } from '../lib/recogida'
-import { cargarEntrega, errorEnvio, guardarCopiaEntrega, leerCopiaEntrega, medioPorDefecto, nombreFilaEntrega, textoEnvio, textoResultado,
+import { cargarEntrega, errorEnvio, guardarCopiaEntrega, guardarPrestamosEnCopia, leerCopiaEntrega, medioPorDefecto, nombreFilaEntrega, textoEnvio, textoResultado,
   TEXTO_MEDIO, useMedioEntregaDisponible, type MedioEntrega, type TrabajoEntrega } from '../lib/entrega'
 import { llevaResultado } from '../lib/pasoTrabajo'
 import { cerrarTrabajo } from '../lib/cerrarTrabajo'
@@ -138,7 +138,7 @@ function PantallaEntrega({ cliente, trabajoId, usuarioId, soloEntregar = false, 
         const c = esSinRed(m) ? leerCopiaEntrega(usuarioId, trabajoId) : null
         // Con la copia, lo que esa lectura ya incluía sigue contando como reflejado (si no, una entrega
         // o un resultado ya confirmados se verían «en curso» y bloquearían la siguiente sin cobertura).
-        if (c) { setReflejadas(new Set(c.reflejadas)); setEstado({ tipo: 'ok', trabajo: c.trabajo, copia: c.leida_en }) }
+        if (c) { if (c.prestamos) setPrestamos(c.prestamos); setReflejadas(new Set(c.reflejadas)); setEstado({ tipo: 'ok', trabajo: c.trabajo, copia: c.leida_en }) }
         else setEstado({ tipo: 'sin_datos', sinRed: esSinRed(m), mensaje: m })
       })
     return () => { vivo = false }
@@ -155,9 +155,9 @@ function PantallaEntrega({ cliente, trabajoId, usuarioId, soloEntregar = false, 
   useEffect(() => {
     if (!hayPrestamos || !leidoEn) return
     let vivo = true
-    leerPrestamos(cliente, trabajoId).then((p) => { if (vivo && p) setPrestamos(p) }).catch(() => { /* se queda lo último leído */ })
+    leerPrestamos(cliente, trabajoId).then((p) => { if (vivo && p) { setPrestamos(p); guardarPrestamosEnCopia(usuarioId, trabajoId, p) } }).catch(() => { /* se queda lo último leído */ })
     return () => { vivo = false }
-  }, [cliente, trabajoId, hayPrestamos, leidoEn])
+  }, [cliente, trabajoId, usuarioId, hayPrestamos, leidoEn])
   const conTerminados = !!leidoEn?.filas.some((f) => f.situacion === 'TERMINADO' && f.equipo_id != null)
   useEffect(() => {
     if (!hayPrestamos || !conTerminados) return

@@ -23,8 +23,11 @@ import { TEXTO_ESTADO, type Anotacion } from '../lib/cola/tipos'
 import { haceDeTecnico, useSesion } from '../lib/sesion'
 import { hoyEnEspana } from '../lib/salidas'
 import { sumarDias } from '../lib/fechas'
-import { TEXTO_SITUACION, resumenDetalle, TEXTO_NIVEL, filaEntregable, mantenidoEnCentro } from '../lib/recogida'
-import { cargarEntrega, errorEnvio, guardarCopiaEntrega, leerCopiaEntrega, medioPorDefecto, nombreFilaEntrega, textoEnvio, textoResultado,
+import { CambiarEquipo } from '../componentes/CambiarEquipo'
+import { useHayTabla } from '../lib/tablaNueva'
+import { leerPrestamos, TABLA_PRESTAMOS, type Prestamo } from '../lib/prestamos'
+import { TEXTO_SITUACION, cargarAyudaIdentificar, type Modelo, resumenDetalle, TEXTO_NIVEL, filaEntregable, mantenidoEnCentro } from '../lib/recogida'
+import { cargarEntrega, errorEnvio, guardarCopiaEntrega, guardarPrestamosEnCopia, leerCopiaEntrega, medioPorDefecto, nombreFilaEntrega, textoEnvio, textoResultado,
   TEXTO_MEDIO, useMedioEntregaDisponible, type MedioEntrega, type TrabajoEntrega } from '../lib/entrega'
 import { llevaResultado } from '../lib/pasoTrabajo'
 import { cerrarTrabajo } from '../lib/cerrarTrabajo'
@@ -83,6 +86,10 @@ function PantallaEntrega({ cliente, trabajoId, usuarioId, soloEntregar = false, 
   // 22/12/2026: medio de la entrega (en mano, lo recoge el cliente, por mensajería). Sin servidor compatible no se ofrece.
   const medioDisponible = useMedioEntregaDisponible(cliente)
   const [medioElegido, setMedioElegido] = useState<MedioEntrega | null>(null)   // null = el propuesto
+  // 01/01/2027: dejar otro equipo en lugar del terminado, y recoger el prestado. Sin la migración en la base no se ofrece.
+  const hayPrestamos = useHayTabla(cliente, TABLA_PRESTAMOS, 'id') === true
+  const [prestamos, setPrestamos] = useState<Prestamo[]>([])
+  const [modelos, setModelos] = useState<Modelo[]>([])
   const [agencia, setAgencia] = useState('')
   const [seguimiento, setSeguimiento] = useState('')
   const [firmando, setFirmando] = useState(false)
@@ -131,7 +138,7 @@ function PantallaEntrega({ cliente, trabajoId, usuarioId, soloEntregar = false, 
         const c = esSinRed(m) ? leerCopiaEntrega(usuarioId, trabajoId) : null
         // Con la copia, lo que esa lectura ya incluía sigue contando como reflejado (si no, una entrega
         // o un resultado ya confirmados se verían «en curso» y bloquearían la siguiente sin cobertura).
-        if (c) { setReflejadas(new Set(c.reflejadas)); setEstado({ tipo: 'ok', trabajo: c.trabajo, copia: c.leida_en }) }
+        if (c) { if (c.prestamos) setPrestamos(c.prestamos); setReflejadas(new Set(c.reflejadas)); setEstado({ tipo: 'ok', trabajo: c.trabajo, copia: c.leida_en }) }
         else setEstado({ tipo: 'sin_datos', sinRed: esSinRed(m), mensaje: m })
       })
     return () => { vivo = false }
@@ -142,6 +149,22 @@ function PantallaEntrega({ cliente, trabajoId, usuarioId, soloEntregar = false, 
   const claveNuevas = delTrabajo.filter((a) => a.estado === 'REGISTRADA' && !reflejadas.has(a.clave)).map((a) => a.clave).join(',')
   const hayDatos = estado.tipo === 'ok'
   useEffect(() => { if (claveNuevas && hayDatos) return leer(true) }, [claveNuevas, hayDatos, leer])
+
+  // Los prestados que siguen en el centro: se vuelven a leer con el trabajo (sin cobertura queda lo último leído).
+  const leidoEn = estado.tipo === 'ok' ? estado.trabajo : null
+  useEffect(() => {
+    if (!hayPrestamos || !leidoEn) return
+    let vivo = true
+    leerPrestamos(cliente, trabajoId).then((p) => { if (vivo && p) { setPrestamos(p); guardarPrestamosEnCopia(usuarioId, trabajoId, p) } }).catch(() => { /* se queda lo último leído */ })
+    return () => { vivo = false }
+  }, [cliente, trabajoId, usuarioId, hayPrestamos, leidoEn])
+  const conTerminados = !!leidoEn?.filas.some((f) => f.situacion === 'TERMINADO' && f.equipo_id != null)
+  useEffect(() => {
+    if (!hayPrestamos || !conTerminados) return
+    let vivo = true
+    cargarAyudaIdentificar(cliente, trabajoId).then((a) => { if (vivo) setModelos(a.modelos) }).catch(() => { /* se teclea */ })
+    return () => { vivo = false }
+  }, [cliente, trabajoId, hayPrestamos, conTerminados])
 
   const cerrar = useCallback(async () => {
     setCierre({ tipo: 'cerrando' })
@@ -173,11 +196,14 @@ function PantallaEntrega({ cliente, trabajoId, usuarioId, soloEntregar = false, 
   const resultados = delTrabajo.filter((a) => a.operacion === 'trabajo_registrar_resultado')
   const resultadoEnCurso = resultados.find(sinReflejar)
   const rechazadas = delTrabajo.filter((a) => a.estado === 'RECHAZADA'
-    && (a.operacion === 'trabajo_entregar' || a.operacion === 'trabajo_registrar_resultado'))
+    && ['trabajo_entregar', 'trabajo_registrar_resultado', 'trabajo_entregar_otro', 'prestamo_recoger'].includes(a.operacion))
+  // Otro equipo anotado y aún sin reflejar: su fila no se entrega ni se vuelve a cambiar hasta que el servidor responda.
+  const otrosEnCurso = new Set(delTrabajo.filter((a) => a.operacion === 'trabajo_entregar_otro' && sinReflejar(a)).map((a) => Number(a.args.trabajo_equipo_id)))
+  const recogiendo = new Set(delTrabajo.filter((a) => a.operacion === 'prestamo_recoger' && sinReflejar(a)).map((a) => Number(a.args.prestamo_id)))
 
   // Lo que se entrega: lo terminado; en un trabajo del CENTRO, solo lo que sigue bajo custodia del taller (P1 sobre c7f7b3f, #554).
   // Lo mantenido en el cliente también queda TERMINADO, pero no se entrega: ya está allí.
-  const terminadas = trabajo ? trabajo.filas.filter((f) => filaEntregable(trabajo, f)) : []
+  const terminadas = trabajo ? trabajo.filas.filter((f) => filaEntregable(trabajo, f) && !otrosEnCurso.has(f.id)) : []
   // Las casillas marcan lo que se entrega (= lo terminado que no «se queda»), con Mayús + clic y «todo».
   const idsTerminadas = terminadas.map((f) => f.id)
   const seEntregan = new Set(idsTerminadas.filter((id) => !seQuedan.has(id)))
@@ -195,7 +221,7 @@ function PantallaEntrega({ cliente, trabajoId, usuarioId, soloEntregar = false, 
     : porMensajeria ? { ...args, medio, agencia: agencia.trim(), seguimiento: seguimiento.trim() || null } : { ...args, medio }
 
   // ¿Se puede hacer todo seguido? Todo terminado, se entrega todo y no queda nada más en el taller.
-  const todoListo = !!trabajo && abierto && !sinCantidad && trabajo.completo && llevaResultado(trabajo.tipo) && !resultadoEnCurso
+  const todoListo = !!trabajo && abierto && !sinCantidad && trabajo.completo && llevaResultado(trabajo.tipo) && !resultadoEnCurso && otrosEnCurso.size === 0
     && terminadas.length > 0 && aEntregar.length === terminadas.length
     && !trabajo.filas.some((f) => f.situacion === 'EN_CLIENTE' || f.situacion === 'RECOGIDO' || f.situacion === 'EN_TALLER' || f.situacion === 'PARCIAL')
   const conResultado = todoListo && !soloEntregar && trabajo.resultado !== 'REALIZADO'
@@ -256,6 +282,23 @@ function PantallaEntrega({ cliente, trabajoId, usuarioId, soloEntregar = false, 
       setOcupado(false)
     }
   }
+
+  const recogerPrestado = (p: Prestamo) => hacer(
+    () => anotar('prestamo_recoger', { trabajo_id: trabajoId, prestamo_id: p.id, fecha: fechaEntrega }, `Recogida del prestado · ${p.nombre} · ${etiqueta}`),
+    'Recogida del equipo prestado anotada. Se envía sola en cuanto haya cobertura.')
+
+  // Por el equipo original: al rectificar, su fila es otra y el préstamo sigue.
+  const esSuPrestamo = (p: Prestamo, f: TrabajoEntrega['filas'][number]) => p.trabajo_equipo_id === f.id || (f.equipo_id != null && Number(p.equipo_original_id) === f.equipo_id)
+  const filaPrestamo = (p: Prestamo) => (
+    <div key={`p${p.id}`} className="prestamo-fila">
+      <p className="pequeno"><Insignia tono="aviso">Prestado</Insignia> El cliente tiene {p.nombre} desde el {fechaCortaIso(p.dejado_en)}.</p>
+      {recogiendo.has(p.id) ? <p className="suave pequeno">Recogida del prestado anotada.</p>
+        : !firmando && !paradaCancelada && (
+          <button type="button" className="secundario" disabled={ocupado || !!errorFecha} aria-label={`Recoger el prestado: ${p.nombre}`}
+            onClick={() => void recogerPrestado(p)}>Recoger el prestado</button>
+        )}
+    </div>
+  )
 
   // Justificante (#320): con firma o «Sin firma», de ESTA entrega (sus filas): una parcial tiene el suyo.
   const entregarConJustificante = ({ firma, motivo }: ResultadoFirma) => {
@@ -388,7 +431,7 @@ function PantallaEntrega({ cliente, trabajoId, usuarioId, soloEntregar = false, 
             <ul className="lista-entrega">
               {trabajo.filas.map((f) => (
                 <li key={f.id} className="fila-entrega">
-                  {filaEntregable(trabajo, f) && !entregaEnCurso && abierto && !firmando ? (
+                  {filaEntregable(trabajo, f) && !otrosEnCurso.has(f.id) && !entregaEnCurso && abierto && !firmando ? (
                     <label>
                       <input type="checkbox" checked={!seQuedan.has(f.id)} onMouseDown={sinSeleccionarTexto}
                         onChange={(e) => ponerEntregan(pulsarConRango(idsTerminadas, seEntregan, ultimaPulsada, f.id, e.target.checked, conMayus(e)))} />
@@ -401,9 +444,18 @@ function PantallaEntrega({ cliente, trabajoId, usuarioId, soloEntregar = false, 
                     <FotosRegistro tabla="trabajo_equipos" registroId={f.id} texto={TEXTO_FOTO_EQUIPO} ayuda={AYUDA_FOTO_EQUIPO}
                       descripcion={`Foto · ${nombreFilaEntrega(f)} · ${etiqueta}`} />
                   )}
+                  {prestamos.filter((p) => esSuPrestamo(p, f)).map(filaPrestamo)}
+                  {otrosEnCurso.has(f.id) ? <p className="suave pequeno">Has dejado otro en su lugar: anotado.</p>
+                    : hayPrestamos && abierto && !paradaCancelada && !entregaEnCurso && !firmando && f.equipo_id != null && filaEntregable(trabajo, f)
+                      && !prestamos.some((p) => esSuPrestamo(p, f)) && (
+                      <CambiarEquipo tipo="entregar_otro" trabajoId={trabajoId} filaId={f.id} retiradoId={f.equipo_id} nombre={nombreFilaEntrega(f)}
+                        etiqueta={etiqueta} modelos={modelos} fecha={fechaEntrega} desactivado={ocupado || !!errorFecha} />
+                    )}
                 </li>
               ))}
             </ul>
+            {/* Un préstamo activo se ve siempre, aunque el original ya no salga en la lista. */}
+            {prestamos.filter((p) => !trabajo.filas.some((f) => esSuPrestamo(p, f))).map(filaPrestamo)}
             {trabajo.filas.some((f) => f.situacion === 'RECOGIDO' || f.situacion === 'EN_TALLER' || f.situacion === 'PARCIAL') && (
               <p className="suave pequeno">Los que no están terminados se terminan en el <Link to="/taller">taller</Link>.</p>
             )}

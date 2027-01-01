@@ -24,6 +24,7 @@ import { admiteRecepcionAmpliada } from '../lib/recogida'
 import { opcionesEnCliente, useRecogidas } from '../lib/recogidaPrevista'
 import { DIAS_AVISO_TALLER } from '../lib/taller'
 import { codigoDeTipo, nombreTipo, useCatalogoTipos } from '../lib/tiposTrabajo'
+import { usePorConfirmar } from '../lib/porConfirmar'
 import { codigoTrabajo } from '../lib/trabajoCodigo'
 import { compararUrgencia, useUrgenciaDe } from '../lib/urgencia'
 import { TEXTO_SIN_PLAN } from '../lib/vencimientos'
@@ -66,11 +67,11 @@ export function coincideTarjeta(t: TarjetaTrabajo, texto: string): boolean {
     ...(t.equiposTarjeta ?? []).map((e) => e.nombre)].filter(Boolean).join(' ')).includes(q)
 }
 
-type Aviso = 'sin_salida' | 'sin_pedido' | 'urgentes' | 'viejos'
+type Aviso = 'por_confirmar' | 'sin_salida' | 'sin_pedido' | 'urgentes' | 'viejos'
 /** Una columna sola (se pulsa su cabecera) o un aviso. Va en la dirección: `columna=entregar` ya existía. */
 type Ver = '' | ColumnaTrabajo | Aviso
 const AVISOS: { v: Aviso; texto: string }[] = [
-  { v: 'urgentes', texto: 'Urgentes' }, { v: 'sin_salida', texto: 'Sin salida puesta' },
+  { v: 'urgentes', texto: 'Urgentes' }, { v: 'por_confirmar', texto: 'Por confirmar' }, { v: 'sin_salida', texto: 'Sin salida puesta' },
   { v: 'sin_pedido', texto: 'Sin pedido' }, { v: 'viejos', texto: `Más de ${DIAS_AVISO_TALLER} días parados` },
 ]
 const esColumna = (v: string): v is ColumnaTrabajo => COLUMNAS_TRABAJO.some((c) => c.clave === v)
@@ -149,6 +150,8 @@ export function TableroTrabajos({ cliente, usuarioId, rol, params, setParams, pe
   const conPedido = useMemo(() => todas.filter((t) => (t.columna === 'entregar' || t.columna === 'cerrar') && t.plan_id)
     .map((t) => ({ plan_id: t.plan_id!, trabajo_id: t.trabajo_id })), [todas])
   const pedidos = usePedidosHechos(cliente, conPedido, vez)
+  // 01/01/2027: los que abrió el técnico y la oficina aún no ha confirmado.
+  const confirmables = usePorConfirmar(cliente, vez)
   const ids = useMemo(() => [...new Set(todas.map((t) => t.trabajo_id))], [todas])
   const { marcas: urg, aviso: avisoUrg } = useUrgenciaDe(cliente, ids, todas)
   const catalogo = useCatalogoTipos(cliente)
@@ -184,7 +187,8 @@ export function TableroTrabajos({ cliente, usuarioId, rol, params, setParams, pe
   }
   const filtradas = todas.filter((t) => coincideTarjeta(t, busca) && (!tipo || t.trabajo_tipo === tipo)
     && (!tecnico || (tecnico === SIN_TECNICO ? !!t.trabajo && !t.trabajo.tecnico_id : t.trabajo?.tecnico_id === tecnico)))
-  const pasa: Record<Aviso, (t: TarjetaTrabajo) => boolean> = { sin_salida: sinSalida, sin_pedido: sinPedido, urgentes: destacado, viejos: viejo }
+  const sinConfirmar = (t: TarjetaTrabajo) => confirmables?.has(t.trabajo_id) ?? false
+  const pasa: Record<Aviso, (t: TarjetaTrabajo) => boolean> = { por_confirmar: sinConfirmar, sin_salida: sinSalida, sin_pedido: sinPedido, urgentes: destacado, viejos: viejo }
   const pasaVer = (t: TarjetaTrabajo) => (ver === '' ? true : esColumna(ver) ? t.columna === ver : pasa[ver](t))
   const cuantos = (f: (t: TarjetaTrabajo) => boolean) => new Set(filtradas.filter(f).map((t) => t.trabajo_id)).size
   const visibles = filtradas.filter(pasaVer).sort((a, b) =>
@@ -298,6 +302,7 @@ export function TableroTrabajos({ cliente, usuarioId, rol, params, setParams, pe
           <span className="tt-nombre-tipo">{tipoNombre} · {plural(t.equipos, 'equipo', 'equipos')}</span>
           <span className="tt-senales">
             <MarcaUrgencia nivel={nivel} catalogo={urg?.catalogo ?? null} hasta={urg?.guardada(t.trabajo_id)?.urgencia_hasta} />
+            {sinConfirmar(t) && <Insignia tono="aviso">Por confirmar</Insignia>}
             {senal && <Insignia tono={senal.tono}>{senal.texto}</Insignia>}
             {sinPedido(t) && <Insignia tono="aviso">Sin pedido</Insignia>}
             {t.trabajo && !t.trabajo.tecnico_id && <Insignia tono="aviso">Sin técnico</Insignia>}

@@ -33,3 +33,19 @@
 .nm-elegido { margin: 0; }
 .nuevo-movil .nm-crear { width: 100%; min-height: var(--toque-grande); }
 .nm-proximamente { margin: 0; font-size: 0.875rem; color: var(--color-suave); }
+/* 01/01/2027: los datos del trabajo (centro, equipos y qué pasa). */
+.nm-datos, .nm-buscar { display: flex; flex-direction: column; gap: 14px; }
+.nm-datos .campo { margin: 0; }
+.nm-datos input:not([type='checkbox']), .nm-datos select, .nm-datos textarea { width: 100%; min-height: var(--toque); }
+.nm-centro {
+  display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 12px 14px;
+  background: var(--color-superficie); border: 1px solid var(--color-borde); border-radius: var(--radio-tarjeta);
+}
+.nm-centro > span { display: flex; flex-direction: column; gap: 2px; min-width: 0; overflow-wrap: anywhere; }
+.nm-centro button { flex: none; }
+.nuevo-movil .nm-resultados { display: flex; flex-direction: column; gap: 8px; }
+.nuevo-movil .nm-resultados button { width: 100%; min-height: var(--toque); text-align: left; white-space: normal; justify-content: flex-start; border-radius: var(--radio-tarjeta); }
+.nm-equipos label { display: flex; align-items: center; gap: 10px; min-height: var(--toque); }
+.nm-equipos input { width: 1.5rem; height: 1.5rem; flex: none; margin: 0; }
+.nm-hecho { margin: 0; padding: 14px; border-radius: var(--radio-tarjeta); background: var(--color-accion-palido); }
+.nuevo-movil a.nm-crear { display: flex; align-items: center; justify-content: center; }

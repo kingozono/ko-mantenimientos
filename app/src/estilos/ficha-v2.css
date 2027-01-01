@@ -75,6 +75,9 @@
 
 /* Qué toca ahora */
 .fv-tarjeta.fv-ahora { display: grid; gap: 0.75rem; border-color: transparent; }
+/* Dos tarjetas a la derecha del título («Por confirmar» y «Qué toca ahora»), una debajo de otra. */
+@media (min-width: 1181px) { .fv-cabecera-arriba:has(> .fv-dos) { grid-template-columns: minmax(0, 1fr) minmax(0, 25rem); } }
+.fv-dos { display: grid; gap: 1rem; min-width: 0; }
 .fv-ahora .fv-tarjeta-cab { margin: 0; }
 .fv-ahora-acciones { display: flex; flex-wrap: wrap; gap: 0.75rem; }
 .fv-ahora-acciones:empty { display: none; }

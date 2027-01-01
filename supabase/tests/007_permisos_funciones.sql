@@ -58,6 +58,8 @@ insert into internas values ('fn_equipo_baja_bloqueos'), ('fn_equipo_baja_limpia
 insert into internas values ('fn_modelo_check_json'), ('fn_modelo_check_poner'), ('fn_trabajo_check_motivo'), ('fn_trabajo_check_registrar'), ('fn_rectificacion_check');
 -- Baja del centro y «Reclama» (28/12): los tres disparadores y lo que quita la marca.
 insert into internas values ('fn_centro_baja_planes'), ('fn_plan_alta_quita_marca'), ('fn_plan_reclama_atender'), ('fn_trabajo_cerrado_reclama');
+-- Trabajos del técnico y préstamos (01/01/2027): dos disparadores y la comprobación de la fecha.
+insert into internas values ('fn_trabajo_marcar_por_confirmar'), ('fn_pedidos_ficheros_confirmados'), ('fn_fecha_visita_valida');
 -- Encargo 2A (21/12): criterio de custodia, disparador de la guarda y traslado de una fila (los usan las operaciones).
 insert into internas values ('fn_te_custodia'), ('fn_trabajo_equipos_guarda_custodia'), ('fn_trabajo_traslado_fila'), ('fn_equipo_baja_en_taller');
 -- Parada resuelta sola (22/12): la función común y sus disparadores (no se ejecutan a mano).

@@ -4,14 +4,14 @@ import type { SupabaseClient } from '@supabase/supabase-js'
 import { faltaTabla } from './tablaNueva'
 
 export const TABLA_PRESTAMOS = 'equipos_prestamos'
-export type Prestamo = { id: number; trabajo_id: number; trabajo_equipo_id: number; equipo_prestado_id: number; dejado_en: string; nombre: string }
+export type Prestamo = { id: number; trabajo_id: number; trabajo_equipo_id: number; equipo_prestado_id: number; equipo_original_id: number; dejado_en: string; nombre: string }
 
 const nombreDe = (e: { modelo: string | null; numero_serie: string | null } | undefined, id: number) =>
   (e ? `${e.modelo ?? 'Equipo'}${e.numero_serie ? ` · nº ${e.numero_serie}` : ''}` : `equipo ${id}`)
 
 /** Los prestados que siguen en el centro, de un trabajo. null si la base aún no los lleva. */
 export async function leerPrestamos(cliente: SupabaseClient, trabajoId: number): Promise<Prestamo[] | null> {
-  const r = await cliente.from(TABLA_PRESTAMOS).select('id, trabajo_id, trabajo_equipo_id, equipo_prestado_id, dejado_en')
+  const r = await cliente.from(TABLA_PRESTAMOS).select('id, trabajo_id, trabajo_equipo_id, equipo_prestado_id, equipo_original_id, dejado_en')
     .eq('trabajo_id', trabajoId).is('recogido_en', null).order('id')
   if (r.error) { if (faltaTabla(r.error)) return null; throw new Error(r.error.message) }
   const filas = (r.data ?? []) as Omit<Prestamo, 'nombre'>[]

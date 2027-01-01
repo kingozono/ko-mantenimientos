@@ -287,6 +287,19 @@ function PantallaEntrega({ cliente, trabajoId, usuarioId, soloEntregar = false, 
     () => anotar('prestamo_recoger', { trabajo_id: trabajoId, prestamo_id: p.id, fecha: fechaEntrega }, `Recogida del prestado · ${p.nombre} · ${etiqueta}`),
     'Recogida del equipo prestado anotada. Se envía sola en cuanto haya cobertura.')
 
+  // Por el equipo original: al rectificar, su fila es otra y el préstamo sigue.
+  const esSuPrestamo = (p: Prestamo, f: TrabajoEntrega['filas'][number]) => p.trabajo_equipo_id === f.id || (f.equipo_id != null && Number(p.equipo_original_id) === f.equipo_id)
+  const filaPrestamo = (p: Prestamo) => (
+    <div key={`p${p.id}`} className="prestamo-fila">
+      <p className="pequeno"><Insignia tono="aviso">Prestado</Insignia> El cliente tiene {p.nombre} desde el {fechaCortaIso(p.dejado_en)}.</p>
+      {recogiendo.has(p.id) ? <p className="suave pequeno">Recogida del prestado anotada.</p>
+        : !firmando && !paradaCancelada && (
+          <button type="button" className="secundario" disabled={ocupado || !!errorFecha} aria-label={`Recoger el prestado: ${p.nombre}`}
+            onClick={() => void recogerPrestado(p)}>Recoger el prestado</button>
+        )}
+    </div>
+  )
+
   // Justificante (#320): con firma o «Sin firma», de ESTA entrega (sus filas): una parcial tiene el suyo.
   const entregarConJustificante = ({ firma, motivo }: ResultadoFirma) => {
     // Exactamente lo que vio el cliente al firmar (firmaSel), no la selección o los datos de ahora.
@@ -431,25 +444,18 @@ function PantallaEntrega({ cliente, trabajoId, usuarioId, soloEntregar = false, 
                     <FotosRegistro tabla="trabajo_equipos" registroId={f.id} texto={TEXTO_FOTO_EQUIPO} ayuda={AYUDA_FOTO_EQUIPO}
                       descripcion={`Foto · ${nombreFilaEntrega(f)} · ${etiqueta}`} />
                   )}
-                  {prestamos.filter((p) => p.trabajo_equipo_id === f.id).map((p) => (
-                    <div key={p.id} className="prestamo-fila">
-                      <p className="pequeno"><Insignia tono="aviso">Prestado</Insignia> El cliente tiene {p.nombre} desde el {fechaCortaIso(p.dejado_en)}.</p>
-                      {recogiendo.has(p.id) ? <p className="suave pequeno">Recogida del prestado anotada.</p>
-                        : !firmando && !paradaCancelada && (
-                          <button type="button" className="secundario" disabled={ocupado || !!errorFecha} aria-label={`Recoger el prestado: ${p.nombre}`}
-                            onClick={() => void recogerPrestado(p)}>Recoger el prestado</button>
-                        )}
-                    </div>
-                  ))}
+                  {prestamos.filter((p) => esSuPrestamo(p, f)).map(filaPrestamo)}
                   {otrosEnCurso.has(f.id) ? <p className="suave pequeno">Has dejado otro en su lugar: anotado.</p>
                     : hayPrestamos && abierto && !paradaCancelada && !entregaEnCurso && !firmando && f.equipo_id != null && filaEntregable(trabajo, f)
-                      && !prestamos.some((p) => p.trabajo_equipo_id === f.id) && (
+                      && !prestamos.some((p) => esSuPrestamo(p, f)) && (
                       <CambiarEquipo tipo="entregar_otro" trabajoId={trabajoId} filaId={f.id} retiradoId={f.equipo_id} nombre={nombreFilaEntrega(f)}
                         etiqueta={etiqueta} modelos={modelos} fecha={fechaEntrega} desactivado={ocupado || !!errorFecha} />
                     )}
                 </li>
               ))}
             </ul>
+            {/* Un préstamo activo se ve siempre, aunque el original ya no salga en la lista. */}
+            {prestamos.filter((p) => !trabajo.filas.some((f) => esSuPrestamo(p, f))).map(filaPrestamo)}
             {trabajo.filas.some((f) => f.situacion === 'RECOGIDO' || f.situacion === 'EN_TALLER' || f.situacion === 'PARCIAL') && (
               <p className="suave pequeno">Los que no están terminados se terminan en el <Link to="/taller">taller</Link>.</p>
             )}

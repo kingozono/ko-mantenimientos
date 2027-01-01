@@ -62,6 +62,11 @@ describe('Entrega: dejar otro en su lugar', () => {
     await waitFor(async () => expect(await ops(almacen)).toEqual([['prestamo_recoger', { trabajo_id: 71, prestamo_id: 5, fecha: hoyEnEspana() }]]))
   })
 
+  it('si el original se rectifica (su fila es otra), el prestado se sigue pudiendo recoger', async () => {
+    montar('/trabajos/71/entrega', 'tecnico', { ...tablasEntrega(), equipos_prestamos: [{ id: 5, trabajo_id: 71, trabajo_equipo_id: 99999, equipo_prestado_id: 990, equipo_original_id: 99998, dejado_en: '2026-12-30', recogido_en: null }] })
+    expect(await screen.findByRole('button', { name: /^Recoger el prestado/ })).toBeEnabled()
+  })
+
   it('sin la migración en la base no se ofrece', async () => {
     montar('/trabajos/71/entrega', 'tecnico', tablasEntrega(), { sinColumna: { tabla: 'equipos_prestamos', columna: 'id' } })
     await screen.findByRole('button', { name: 'Entregar 2 de 2' })

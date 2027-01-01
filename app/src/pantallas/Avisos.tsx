@@ -2,6 +2,7 @@
 // (confirmar visitas). Registrar, apuntar el envío de un presupuesto y cerrar con resolución: solo
 // con las funciones de la base de datos, con su clave y el mismo criterio de reintento que los datos
 // maestros (una clave por acción y la misma en sus reintentos).
+import { TEXTO_RESPUESTA } from '../lib/avisosTrabajo'
 import { ListosParaEntregar } from '../componentes/ListosParaEntregar'
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
@@ -50,7 +51,8 @@ export function Avisos({ cliente, perfil }: { cliente: SupabaseClient; perfil: P
     if (v) n.set(k, v); else n.delete(k)
     setParams(n, { replace: true })
   }
-  const visibles = lista && 'avisos' in lista && lista.de === estado ? lista.avisos.filter((a) => !tipo || a.tipo === tipo) : null
+  const visibles = lista && 'avisos' in lista && lista.de === estado ? lista.avisos.filter((a) => !tipo || a.tipo === tipo)
+    .sort((a, b) => Number(!!b.por_decidir_desde) - Number(!!a.por_decidir_desde)) : null
 
   return (
     <section className="avisos">
@@ -62,7 +64,7 @@ export function Avisos({ cliente, perfil }: { cliente: SupabaseClient; perfil: P
       {aviso && (
         <p className="aviso-linea" role="status">
           {aviso.texto}
-          {aviso.trabajoId != null && <> Trabajo abierto: <Link className="mono" to={`/trabajos/${aviso.trabajoId}`}>{codigoTrabajo(aviso.trabajoId)}</Link>.</>}
+          {aviso.trabajoId != null && <> Trabajo: <Link className="mono" to={`/trabajos/${aviso.trabajoId}`}>{codigoTrabajo(aviso.trabajoId)}</Link>.</>}
         </p>
       )}
       {estado === 'ABIERTO' && !nuevo && <ListosParaEntregar cliente={cliente} />}
@@ -142,6 +144,7 @@ export function AvisoItem({ a, cliente, perfil, alCambiar, sinPlan = false }: {
     <li className={`tarjeta-aviso tipo-${a.tipo.toLowerCase()}`} aria-label={`Aviso ${a.id}`}>
       <div className="aviso-cabeza">
         <Insignia tono={TONO_TIPO[a.tipo]}>{TEXTO_TIPO[a.tipo]}</Insignia>
+        {a.estado === 'ABIERTO' && a.por_decidir_desde && <Insignia tono="aviso">Por decidir</Insignia>}
         <span className="suave pequeno">
           {a.estado === 'ABIERTO' ? `Recibido ${antiguedad(a.dias_abierto)}` : `Cerrado el ${fechaHora(a.cerrado_en ?? a.recibido_en)}`}
           {' · '}{fechaHora(a.recibido_en)}
@@ -159,6 +162,12 @@ export function AvisoItem({ a, cliente, perfil, alCambiar, sinPlan = false }: {
         {a.trabajo_id != null && <> · Trabajo <Link className="mono" to={`/trabajos/${a.trabajo_id}`}>{codigoTrabajo(a.trabajo_id)}</Link></>}
         {a.tipo === 'PRESUPUESTO' && <> · {a.presupuesto_enviado_en ? `Presupuesto enviado el ${fechaCorta(a.presupuesto_enviado_en)}` : 'Presupuesto sin enviar'}</>}
       </div>
+      {a.estado === 'ABIERTO' && a.respuesta && <p className="aviso-resolucion"><strong>El técnico dice:</strong> {TEXTO_RESPUESTA[a.respuesta]}{a.respuesta_nota ? `. ${a.respuesta_nota}` : ''}</p>}
+      {a.estado === 'ABIERTO' && a.enganchado !== undefined && a.trabajo_id != null && a.tipo !== 'PRESUPUESTO' && (
+        <p className="suave pequeno">{!a.por_decidir_desde ? 'Se cerrará solo al entregar los equipos de ese trabajo.'
+          : a.respuesta === 'SIGUE' ? 'Los equipos ya están entregados y el fallo sigue. Abre otro trabajo (el aviso pasa a él) o cierra el aviso.'
+          : 'El trabajo ya está entregado y nadie ha dicho si está resuelto. Ciérralo con lo que sepas, o abre otro trabajo.'}</p>
+      )}
       {a.estado === 'CERRADO' && a.resolucion && <p className="aviso-resolucion"><strong>Resolución:</strong> {a.resolucion}</p>}
 
       {a.estado === 'CERRADO' && modo === null && puedeEditar && (
@@ -177,7 +186,13 @@ export function AvisoItem({ a, cliente, perfil, alCambiar, sinPlan = false }: {
           {a.plan_id && a.tipo !== 'PEDIDO_MANTENIMIENTO' && (
             <Link className="boton secundario" to={`/salidas/nueva?aviso=${a.id}`}>Preparar salida con este aviso</Link>
           )}
-          <button className="secundario" onClick={() => { setError(null); setModo('cerrar') }}>Cerrar aviso</button>
+          {a.tipo === 'PRESUPUESTO' && a.presupuesto_enviado_en && (
+            <>
+              <button className="secundario" onClick={() => { setError(null); setTexto('Presupuesto aceptado.'); setModo('cerrar') }}>Aceptado</button>
+              <button className="secundario" onClick={() => { setError(null); setTexto('Presupuesto rechazado.'); setModo('cerrar') }}>Rechazado</button>
+            </>
+          )}
+          <button className="secundario" onClick={() => { setError(null); setTexto(''); setModo('cerrar') }}>Cerrar aviso</button>
         </div>
       )}
       {modo === 'cerrar' && (
@@ -242,6 +257,8 @@ function NuevoAviso({ cliente, perfil, planInicial, alCancelar, alRegistrar }: {
   const [tecnicoElegido, setTecnicoElegido] = useState(pendiente?.tecnico_id ?? '')
   // H5: tipo de trabajo que se abre con el aviso ('' = no abrir; en una reparación siempre hay uno, REP de entrada).
   const [tipoTrabajo, setTipoTrabajo] = useState<CodigoTipo | ''>(pendiente?.tipo_trabajo ?? (pendiente?.tipo === 'REPARACION' ? 'REP' : ''))
+  /** 01/01/2027: resuelto en la propia llamada (null: no). */
+  const [resuelto, setResuelto] = useState<string | null>(pendiente?.resuelto ?? null)
   const { tipos: catalogo } = useCatalogoCompleto(cliente)
   const tiposPosibles = useMemo(() => tiposTrabajoAviso(catalogo, !!destino?.plan_id), [catalogo, destino])
   /** El propuesto para ese tipo de aviso si se puede abrir sobre el destino; si no, el primero posible. */
@@ -253,6 +270,7 @@ function NuevoAviso({ cliente, perfil, planInicial, alCancelar, alRegistrar }: {
   const cambiarTipo = (t: TipoAviso | '') => {
     setTipo(t)
     setTipoTrabajo(t === 'REPARACION' ? 'REP' : '')
+    if (t === 'REPARACION') setResuelto(null)
   }
   const abre = !!tipo && abreTrabajo({ tipo, tipo_trabajo: tipoTrabajo || null })
   const [sinConfirmar, setSinConfirmar] = useState(pendiente != null)
@@ -277,17 +295,19 @@ function NuevoAviso({ cliente, perfil, planInicial, alCancelar, alRegistrar }: {
     // Sin confirmar: se repite EXACTAMENTE el envío pendiente (el formulario está fijo).
     const datos = sinConfirmar && pendiente ? pendiente
       : { tipo: tipo || undefined, destino: destino ?? undefined, quien_llama: quien, telefono, descripcion, tecnico_id: tecnicoElegido || null,
-          tipo_trabajo: tipoTrabajo || null }
+          tipo_trabajo: resuelto !== null ? null : tipoTrabajo || null, resuelto }
     const mal = validarAviso(datos)
     if (mal || !datos.tipo || !datos.destino) { setError(mal); return }
     const tipoTrabajoDatos = datos.tipo_trabajo ?? (datos.tipo === 'REPARACION' ? 'REP' : null)
     const a: NuevoAvisoDatos = { tipo: datos.tipo, destino: datos.destino, quien_llama: datos.quien_llama, telefono: datos.telefono, descripcion: datos.descripcion,
+      ...(datos.resuelto != null ? { resuelto: datos.resuelto.trim() } : {}),
       tipo_trabajo: tipoTrabajoDatos,
       tecnico_id: abreTrabajo({ tipo: datos.tipo, tipo_trabajo: tipoTrabajoDatos }) ? datos.tecnico_id ?? null : null }
     // Sin técnico ni tipo de trabajo elegidos, la huella es la de siempre: un aviso pendiente de antes de #306 (o de H5) se recupera con su clave.
     const enviado = tipoTrabajoEnviado(a)
     const huella = JSON.stringify([a.tipo, a.destino.plan_id, a.destino.centro_id, a.quien_llama.trim(), a.telefono.trim(), a.descripcion.trim(),
-      ...(a.tecnico_id ? [a.tecnico_id] : []), ...(enviado ? [`tipo_trabajo:${enviado}`] : [])])
+      ...(a.tecnico_id ? [a.tecnico_id] : []), ...(enviado ? [`tipo_trabajo:${enviado}`] : []),
+      ...(a.resuelto != null ? [`resuelto:${a.resuelto}`] : [])])
     let k: string
     try {
       k = clave.para(huella, a)
@@ -301,9 +321,18 @@ function NuevoAviso({ cliente, perfil, planInicial, alCancelar, alRegistrar }: {
       // H5: el aviso queda enlazado al trabajo que abrió (avisos.trabajo_id); se lee para enlazarlo como T-nnnnn. Mientras se lee,
       // el formulario sigue «ocupado» y la clave sigue guardada: otro clic en ese intervalo no puede registrar un segundo aviso.
       const avisoId = Number(r.data)
-      const trabajoId = abreTrabajo(a) && Number.isInteger(avisoId) ? await trabajoDelAviso(cliente, avisoId) : null
+      const cual = `${TEXTO_TIPO[a.tipo]} · ${a.destino.plan_id ?? a.destino.texto}`
+      if (a.resuelto != null) {
+        // Resuelto en la llamada: se cierra seguido. Si eso falla, el aviso ya está anotado y se cierra desde la lista.
+        const c = await cerrar(cliente, perfil.id, crypto.randomUUID(), avisoId, a.resuelto)
+        clave.olvidar()
+        alRegistrar(c.error ? `Aviso registrado (${cual}), pero no se ha podido cerrar: ${textoError(c)} Ciérralo en la lista.` : `Aviso registrado y cerrado: ${cual}.`, null)
+        return
+      }
+      // También sin abrir trabajo: si el plan ya tenía uno en marcha, la base engancha el aviso a él.
+      const trabajoId = Number.isInteger(avisoId) ? await trabajoDelAviso(cliente, avisoId) : null
       clave.olvidar()
-      alRegistrar(`Aviso registrado: ${TEXTO_TIPO[a.tipo]} · ${a.destino.plan_id ?? a.destino.texto}.`, trabajoId)
+      alRegistrar(`Aviso registrado: ${cual}.`, trabajoId)
       return
     }
     setOcupado(false)
@@ -356,7 +385,20 @@ function NuevoAviso({ cliente, perfil, planInicial, alCancelar, alRegistrar }: {
           </select>
         </label>
         {tipo && <p className="suave pequeno">{EFECTO_TIPO[tipo]}</p>}
-        {tipo && destino && (
+        {tipo && tipo !== 'REPARACION' && destino && (
+          <>
+            <label className="filtro-casilla">
+              <input type="checkbox" checked={resuelto !== null} onChange={(e) => { setResuelto(e.target.checked ? '' : null); if (e.target.checked) setTipoTrabajo('') }} />
+              {' '}Resuelto en la llamada
+            </label>
+            {resuelto !== null && (
+              <label className="campo">Cómo se ha resuelto (obligatorio)
+                <textarea rows={2} value={resuelto} onChange={(e) => setResuelto(e.target.value)} />
+              </label>
+            )}
+          </>
+        )}
+        {tipo && destino && resuelto === null && (
           <fieldset className="campo abrir-trabajo">
             <legend>Abrir trabajo</legend>
             {tipo === 'REPARACION' ? (

@@ -22,6 +22,8 @@ import { TituloSeccion } from '../componentes/ui/Seccion'
 import { Insignia, type TonoInsignia } from '../componentes/ui/Piezas'
 import { usePc } from '../lib/pantalla'
 import { codigoTrabajo } from '../lib/trabajoCodigo'
+import { AvisosDelCliente } from '../componentes/AvisoDelCliente'
+import { useAvisosDeTrabajos, type AvisoTrabajo } from '../lib/avisosTrabajo'
 import { AvisoUrgencia, MarcaUrgencia, claseUrgencia } from '../componentes/Urgencia'
 import { compararUrgencia, useUrgenciaDe } from '../lib/urgencia'
 import { codigoDeTipo, nombreTipo } from '../lib/tiposTrabajo'
@@ -126,6 +128,7 @@ function PantallaTaller({ cliente, usuarioId, vistas }: { cliente: SupabaseClien
   // #540: urgencia de cada trabajo; lo urgente va primero para saber qué terminar antes. Sin esta parte en la base de
   // datos, el orden y el aspecto son los de siempre; si no se ha podido leer, se avisa (no se da a entender que nada es urgente).
   const { marcas: urg, aviso: avisoUrg } = useUrgenciaDe(cliente, estado.tipo === 'ok' ? estado.trabajos.map((t) => t.trabajo_id) : [], estado.tipo === 'ok' ? estado.trabajos : null)
+  const avisosCliente = useAvisosDeTrabajos(cliente, usuarioId, estado.tipo === 'ok' ? estado.trabajos.map((t) => t.trabajo_id) : [])
   const porUrgencia = <T extends { trabajo_id: number }>(l: T[]) => (urg ? [...l].sort((a, b) => compararUrgencia(urg.de(a.trabajo_id), urg.de(b.trabajo_id))) : l)
   const marca = (id: number) => (urg ? <MarcaUrgencia nivel={urg.de(id)} catalogo={urg.catalogo} /> : null)
   const conUrgencia = (id: number) => (urg ? claseUrgencia(urg.de(id), urg.catalogo) : '')
@@ -240,7 +243,7 @@ function PantallaTaller({ cliente, usuarioId, vistas }: { cliente: SupabaseClien
               const tipo = t.tipo ? nombreTipo(t.tipo) : ''
               const total = t.porHacer + t.terminados
               return (
-                <TrabajoPlegable key={t.trabajo_id} t={t} abre={abre} alAlternar={() => setManual((m) => ({ ...m, [t.trabajo_id]: !abre }))}
+                <TrabajoPlegable key={t.trabajo_id} avisos={avisosCliente.filter((a) => a.en === t.trabajo_id)} t={t} abre={abre} alAlternar={() => setManual((m) => ({ ...m, [t.trabajo_id]: !abre }))}
                   clase={`trabajo-taller-pc${conUrgencia(t.trabajo_id)}`} cliente={cliente} usuarioId={usuarioId} enCurso={enCurso} rechazada={rechazada} diagnosticos={diagnosticos} conCheck={conCheck.terminar}
                   cabecera={<><span className="codigo-trabajo">{codigoTrabajo(t.trabajo_id)}</span>{tipo && <Insignia tono={t.tipo === 'MANTENIMIENTO' ? 'info' : 'neutra'}>{tipo}</Insignia>}{marca(t.trabajo_id)}</>}
                   linea={<>{[t.cliente, t.centro].filter(Boolean).join(' · ') || TEXTO_SIN_PLAN}{t.plan_id ? <> · <span className="mono">{t.plan_id}</span></>
@@ -288,7 +291,7 @@ function PantallaTaller({ cliente, usuarioId, vistas }: { cliente: SupabaseClien
               const abre = manual[t.trabajo_id] ?? (!!solo || estado.trabajos.length === 1 || sinAplicar(t, anotaciones).rechazadas > 0)
               const tipo = t.tipo ? nombreTipo(t.tipo) : ''
               return (
-                <TrabajoPlegable key={t.trabajo_id} t={t} abre={abre} alAlternar={() => setManual((m) => ({ ...m, [t.trabajo_id]: !abre }))}
+                <TrabajoPlegable key={t.trabajo_id} avisos={avisosCliente.filter((a) => a.en === t.trabajo_id)} t={t} abre={abre} alAlternar={() => setManual((m) => ({ ...m, [t.trabajo_id]: !abre }))}
                   clase={`trabajo-taller-movil${conUrgencia(t.trabajo_id)}`} cliente={cliente} usuarioId={usuarioId} enCurso={enCurso} rechazada={rechazada} diagnosticos={diagnosticos} conCheck={conCheck.terminar}
                   cabecera={<span className="taller-titulo"><span className="mono">{codigoTrabajo(t.trabajo_id)}</span>{tipo ? ` · ${tipo}` : ''}</span>}
                   /* #403: un trabajo puede no tener plan; entonces se dice, y no se deja un hueco ni una línea vacía. */
@@ -310,10 +313,12 @@ function PantallaTaller({ cliente, usuarioId, vistas }: { cliente: SupabaseClien
 
 /** Un trabajo del taller como acordeón: cabecera pulsable (chevron, aria-expanded), resumen y botones siempre a la vista,
  *  y los equipos solo desplegados. Lo usan el PC y el móvil. */
-function TrabajoPlegable({ t, abre, alAlternar, clase, cabecera, linea, lateral, extra, cliente, usuarioId, enCurso, rechazada, diagnosticos, conCheck }: {
+function TrabajoPlegable({ t, abre, alAlternar, clase, cabecera, linea, lateral, extra, cliente, usuarioId, enCurso, rechazada, diagnosticos, conCheck, avisos }: {
   t: TrabajoTaller; abre: boolean; alAlternar: () => void; clase: string; cabecera: ReactNode; linea?: ReactNode; lateral?: ReactNode; extra: ReactNode
   cliente: SupabaseClient; usuarioId: string; enCurso: (id: number) => Anotacion | undefined; rechazada: (id: number) => Anotacion | undefined
   diagnosticos?: Lectura; conCheck: ConCheck
+  /** Lo que avisó el cliente (01/01/2027). */
+  avisos?: AvisoTrabajo[]
 }) {
   return (
     <article className={`bloque trabajo-taller ${clase}${abre ? ' abierto' : ''}`} aria-label={`Trabajo ${t.trabajo_id}`}>
@@ -329,6 +334,7 @@ function TrabajoPlegable({ t, abre, alAlternar, clase, cabecera, linea, lateral,
         </div>
         {lateral}
       </div>
+      {avisos && <AvisosDelCliente avisos={avisos} />}
       <ResumenYBotones cliente={cliente} t={t} extra={extra} movil={clase.includes('movil')} />
       {clase.includes('movil') && seCierraEnMovil(t.tipo) && (
         <p className="pequeno"><EnlaceTerminar usuarioId={usuarioId} trabajo={{ id: t.trabajo_id, tipo: t.tipo, cliente: t.cliente, centro: t.centro, plan_id: t.plan_id }} /></p>

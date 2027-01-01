@@ -11,6 +11,8 @@ import { nombreTipo } from '../lib/tiposTrabajo'
 import { argsCierre, cargarTrabajoACerrar, esErrorDeRed, guardarInstantaneaCierre, leerInstantaneaCierre, seCierraEnMovil, terminarDisponible, validarCierre, type Capacidad, type DatosCierre, type TrabajoACerrar } from '../lib/cerrarTipoNuevo'
 import { TituloSeccion } from '../componentes/ui/Seccion'
 import { Insignia } from '../componentes/ui/Piezas'
+import { AvisosDelCliente } from '../componentes/AvisoDelCliente'
+import { useAvisosDeTrabajos } from '../lib/avisosTrabajo'
 import { UrgenciaDelTrabajo } from '../componentes/Urgencia'
 
 type Estado = { tipo: 'cargando' } | { tipo: 'ok'; trabajo: TrabajoACerrar; copia?: boolean } | { tipo: 'no_existe' } | { tipo: 'sin_datos'; mensaje: string }
@@ -27,6 +29,7 @@ export function CerrarTipoNuevo({ cliente }: { cliente: SupabaseClient }) {
 
 function Pantalla({ cliente, trabajoId, usuarioId }: { cliente: SupabaseClient; trabajoId: number; usuarioId: string }) {
   const { anotaciones, anotar } = useCola()
+  const avisosCliente = useAvisosDeTrabajos(cliente, usuarioId, Number.isInteger(trabajoId) && trabajoId > 0 ? [trabajoId] : [])
   const [estado, setEstado] = useState<Estado>({ tipo: 'cargando' })
   const [disponible, setDisponible] = useState<Capacidad | null>(null)
   const [d, setD] = useState<DatosCierre>({ nota: '', resuelto: '' })
@@ -95,6 +98,7 @@ function Pantalla({ cliente, trabajoId, usuarioId }: { cliente: SupabaseClient; 
       <TituloSeccion etiqueta="Terminar trabajo" titulo={etiqueta} />
       <UrgenciaDelTrabajo cliente={cliente} trabajoId={t.id} />
       {(t.cliente || t.centro) && <p className="suave">{[t.cliente, t.centro].filter(Boolean).join(' · ')}</p>}
+      <AvisosDelCliente avisos={avisosCliente} contestar={!conResuelto} />
       {disponible === 'AUSENTE' && (
         <p className="aviso-linea" role="status">
           Terminar este tipo de trabajo aún no está disponible en la base de datos (llega con la próxima actualización de la base). No se ha anotado nada.

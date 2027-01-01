@@ -2,6 +2,7 @@
 // mantenimiento arriba y, debajo, lo comercial (presupuestos) o la fabricación. Solo lee lo que la base ya da (sin vistas ni columnas nuevas) y cada
 // lectura va por separado: si una falla, sus cifras dicen que no se han podido leer (nunca un cero) y las demás salen.
 // Aquí solo se cuenta; adónde lleva cada cifra lo decide la pantalla (pantallas/Inicio.tsx). Repositorio público: sin datos.
+import { faltaTabla } from './tablaNueva'
 import type { SupabaseClient } from '@supabase/supabase-js'
 import { hoyEnEspana, sumarDias } from './fechas'
 import { CATALOGO_TIPOS, tipoPorCodigo } from './nuevoTrabajo'
@@ -153,6 +154,13 @@ export async function leerRecogidos(cliente: SupabaseClient, hoy: string = hoyEn
 }
 
 // ----------------------------------------------------------------------------- presupuestos (avisos)
+
+/** 01/01/2027: avisos cuyo trabajo ya está entregado y no se han podido cerrar solos. false: la base aún no lo lleva. */
+export async function leerAvisosPorDecidir(cliente: SupabaseClient): Promise<number | false> {
+  const r = await cliente.from('v_avisos').select('id, por_decidir_desde').eq('estado', 'ABIERTO')
+  if (r.error && faltaTabla(r.error)) return false
+  return ((comprobar(r) ?? []) as { por_decidir_desde?: string | null }[]).filter((a) => a.por_decidir_desde).length
+}
 
 /** Avisos de presupuesto abiertos con el presupuesto enviado hace más de DIAS_PRESUPUESTO días (sin resolver). */
 export async function leerPresupuestos(cliente: SupabaseClient, hoy: string = hoyEnEspana()): Promise<Contada> {

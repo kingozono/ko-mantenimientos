@@ -47,12 +47,10 @@ insert into k values ('pre', public.fn_aviso_registrar('00000000-0000-0000-0000-
 insert into k values ('otra', pg_temp.intentar($$select public.fn_aviso_registrar('00000000-0000-0000-0000-0000000024b1', 'INCIDENCIA', '9001-02-01', null, null, null, 'Otra')$$));
 insert into k values ('mal_centro', pg_temp.intentar(format($$select public.fn_aviso_registrar('00000000-0000-0000-0000-0000000024b5', 'INCIDENCIA', '9001-01-01', %s, null, null, 'x')$$,
   (select id from public.centros where numero = '02'))));
-insert into k values ('rep_sin_plan', pg_temp.intentar(format($$select public.fn_aviso_registrar('00000000-0000-0000-0000-0000000024b6', 'REPARACION', null, %s, null, null, 'x')$$,
-  (select id from public.centros where numero = '01'))));
+insert into k values ('rep_sin_plan', pg_temp.intentar($$select public.fn_aviso_registrar('00000000-0000-0000-0000-0000000024b6', 'REPARACION', null, null, null, null, 'x')$$));
 insert into k values ('pre3', public.fn_aviso_registrar('00000000-0000-0000-0000-0000000024b7', 'PRESUPUESTO', '9001-03-01', null,
   null, null, 'Presupuesto de ampliación')::text);
-insert into k values ('inc_sin_plan', pg_temp.intentar(format($$select public.fn_aviso_registrar('00000000-0000-0000-0000-0000000024b8', 'INCIDENCIA', null, %s, null, null, 'x')$$,
-  (select id from public.centros where numero = '01'))));
+insert into k values ('inc_sin_plan', pg_temp.intentar($$select public.fn_aviso_registrar('00000000-0000-0000-0000-0000000024b8', 'INCIDENCIA', null, null, null, null, 'x')$$));
 insert into k values ('ped_sin_plan', pg_temp.intentar(format($$select public.fn_aviso_registrar('00000000-0000-0000-0000-0000000024b9', 'PEDIDO_MANTENIMIENTO', null, %s, null, null, 'x')$$,
   (select id from public.centros where numero = '01'))));
 insert into k values ('directo', pg_temp.intentar($$insert into public.avisos (tipo, centro_id, descripcion) select 'INCIDENCIA', id, 'x' from public.centros limit 1$$));
@@ -63,10 +61,10 @@ select is((select count(*)::int from public.avisos), 5, '3. cinco avisos, sin du
 select is((select v from k where n = 'otra'), 'La clave 00000000-0000-0000-0000-0000000024b1 ya se usó con otros datos',
   '4. la misma clave con otro aviso se rechaza');
 select is((select v from k where n = 'mal_centro'), 'El plan 9001-01-01 no es de ese centro', '5. plan y centro tienen que cuadrar');
-select is((select v from k where n = 'rep_sin_plan'), 'Una reparación necesita el plan', '6. una reparación necesita plan');
-select is((select v from k where n = 'inc_sin_plan'), 'Una incidencia o un pedido de mantenimiento necesitan el plan',
-  '6b. una incidencia sin plan se rechaza (no tendría efecto en vencimientos)');
-select is((select v from k where n = 'ped_sin_plan'), 'Una incidencia o un pedido de mantenimiento necesitan el plan',
+select is((select v from k where n = 'rep_sin_plan'), 'Hay que indicar el plan o el centro', '6. una reparación necesita plan o centro (sin plan desde el 01/01/2027: prueba 117)');
+select is((select v from k where n = 'inc_sin_plan'), 'Hay que indicar el plan o el centro',
+  '6b. y una incidencia también');
+select is((select v from k where n = 'ped_sin_plan'), 'Un pedido de mantenimiento necesita el plan',
   '6c. un pedido de mantenimiento sin plan se rechaza');
 select ok((select v from k where n = 'directo') like 'permission denied%', '7. nadie escribe directamente en avisos');
 

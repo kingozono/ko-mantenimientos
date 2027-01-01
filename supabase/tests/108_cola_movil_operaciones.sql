@@ -8,7 +8,7 @@
 -- operaciones se rechazan por falta de datos; todo termina en ROLLBACK.
 begin;
 create extension if not exists pgtap with schema extensions;
-select plan(51);
+select plan(53);
 
 create temp table ops (op text primary key);
 insert into ops values
@@ -32,7 +32,8 @@ insert into ops values
   ('trabajo_pieza_marcar'),          -- #642
   ('trabajo_pieza_quitar'),
   ('trabajo_entregar_otro'),         -- 01/01/2027
-  ('prestamo_recoger');
+  ('prestamo_recoger'),
+  ('aviso_responder');
 
 -- Las operaciones que nombra una función de la cola («when 'a', 'b' then»).
 create function pg_temp.nombradas(p regprocedure) returns setof text language sql as $$
@@ -63,7 +64,7 @@ select is(pg_temp.conoce($$ select public.fn_movil_ejecutar(gen_random_uuid(), '
   '3. fn_movil_ejecutar no conoce una operación inventada');
 select is(pg_temp.conoce($$ select public.fn_movil_trabajo('operacion_inventada', '{}') $$), false,
   '4. fn_movil_trabajo no conoce una operación inventada');
-select is((select count(*)::int from ops), 21, '5. la lista tiene 21 operaciones');
+select is((select count(*)::int from ops), 22, '5. la lista tiene 22 operaciones');
 
 -- 6-39. Una a una, llamando a las dos funciones.
 select ok(pg_temp.conoce(format('select public.fn_movil_ejecutar(gen_random_uuid(), %L, ''{}'', null, ''MOVIL'')', op)),

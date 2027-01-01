@@ -11,7 +11,7 @@ import type { SupabaseClient } from '@supabase/supabase-js'
 import { hoyEnEspana } from '../lib/fechas'
 import { leerConflictos, leerPanel, type ConflictoPanel, type Panel } from '../lib/paneles'
 import {
-  DIAS_PRESUPUESTO, DIAS_QUIETO, TIPO_FABRICACION, fechaLarga, leerPresupuestos, leerRecogidos, leerRutasHoy, leerSalidas,
+  leerAvisosPorDecidir, DIAS_PRESUPUESTO, DIAS_QUIETO, TIPO_FABRICACION, fechaLarga, leerPresupuestos, leerRecogidos, leerRutasHoy, leerSalidas,
   leerSinEntrega, leerTrabajos, leerVencidos, type Contada, type RutasHoy, type Salidas, type SinEntrega, type Trabajos, type Vencidos,
 } from '../lib/panelPc'
 import { textoOtros } from '../lib/mapaSat'
@@ -110,6 +110,7 @@ export function PanelPc({ cliente }: { cliente: SupabaseClient }) {
   const recogidos = useLectura<Contada>(() => leerRecogidos(cliente, hoy), [cliente, hoy])
   // 01/01/2027: abiertos por el técnico, a la espera de la oficina. false: la base aún no los lleva y la cifra no sale.
   const porConfirmar = useLectura<number[] | false>(() => leerPorConfirmar(cliente).then((m) => (m ? [...m.keys()] : false)), [cliente])
+  const avisosPorDecidir = useLectura<number | false>(() => leerAvisosPorDecidir(cliente), [cliente])
   const presupuestos = useLectura<Contada>(() => leerPresupuestos(cliente, hoy), [cliente, hoy])
 
   const ok = <T,>(l: Lectura<T>): T | null => (l !== null && !fallo(l) ? l as T : null)
@@ -176,6 +177,9 @@ export function PanelPc({ cliente }: { cliente: SupabaseClient }) {
             {Array.isArray(porConfirmar) && porConfirmar.length > 0 && (
               <Cifra tono="decidir" texto="Trabajos del técnico por confirmar" valor={porConfirmar.length} sub="Hasta entonces no llevan pedido"
                 a={porConfirmar.length === 1 ? `/trabajos/${porConfirmar[0]}` : '#por-confirmar'} />
+            )}
+            {typeof avisosPorDecidir === 'number' && avisosPorDecidir > 0 && (
+              <Cifra tono="decidir" texto="Avisos del cliente por decidir" valor={avisosPorDecidir} sub="Entregado, y el fallo sigue o no consta" a="/avisos" />
             )}
             <Cifra tono="decidir" texto="Trabajos sin técnico" a="/trabajos?sin_tecnico=1" valor={de(trabajos, (d) => d.sinTecnico.n)}
               sub={t && t.sinTecnico.dias != null && (t.sinTecnico.dias === 0 ? 'El más antiguo, de hoy' : `El más antiguo, de hace ${dias(t.sinTecnico.dias)}`)} />

@@ -28,6 +28,8 @@ import { CerrarTrabajo } from '../componentes/CerrarTrabajo'
 import { DiagnosticosTrabajo } from '../componentes/DiagnosticosTrabajo'
 import { ChecksHechos, hayChecks, useChecksHechos } from '../componentes/ChecksHechos'
 import { seDiagnostica } from '../lib/diagnostico'
+import { AvisosDelCliente } from '../componentes/AvisoDelCliente'
+import { useAvisosDeTrabajos } from '../lib/avisosTrabajo'
 import { ConfirmarTrabajo } from '../componentes/ConfirmarTrabajo'
 import { usePorConfirmar } from '../lib/porConfirmar'
 import { leerPrestamos, type Prestamo } from '../lib/prestamos'
@@ -80,6 +82,7 @@ export function FichaTrabajo({ cliente }: { cliente: SupabaseClient }) {
     && faltaRecoger({ ...leida.trabajo, equipos: leida.equipos, se_puede_cerrar: leida.progreso?.se_puede_cerrar }) ? [leida.trabajo] : [], vez)
   // 01/01/2027: abierto por el técnico y sin confirmar; y equipos prestados que siguen en el centro. Sin la migración, nada.
   const porConfirmar = usePorConfirmar(cliente, vez)
+  const avisosCliente = useAvisosDeTrabajos(cliente, sesion.tipo === 'dentro' ? sesion.perfil.id : '', id === null ? [] : [id])
   const [prestamos, setPrestamos] = useState<Prestamo[]>([])
   useEffect(() => {
     if (id === null) return
@@ -166,6 +169,7 @@ export function FichaTrabajo({ cliente }: { cliente: SupabaseClient }) {
 
       {abierto && <AvisoUrgencia aviso={avisoUrg} />}
       {t.estado === 'ANULADO' && motivo && <FilaFicha tono="neutra" rol="status">Anulado: {motivo}</FilaFicha>}
+      <AvisosDelCliente avisos={avisosCliente} />
       {prestamos.map((p) => <FilaFicha key={p.id} tono="aviso"><strong>Equipo prestado en el centro</strong> · {p.nombre}, desde el {p.dejado_en.split('-').reverse().join('/')}. Se recoge en <Link to={`/trabajos/${t.id}/entrega`}>Entrega</Link>.</FilaFicha>)}
       {!abierto && <FilaFicha tono="neutra">Trabajo {est.texto.toLowerCase()}: solo consulta.</FilaFicha>}
 

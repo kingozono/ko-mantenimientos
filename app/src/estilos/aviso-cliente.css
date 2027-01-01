@@ -1,0 +1,18 @@
+/* «El cliente avisó: …» en las pantallas del técnico (01/01/2027). */
+.aviso-cliente {
+  display: flex; flex-direction: column; gap: 8px; margin: 0 0 var(--esp-2, 12px); padding: 14px;
+  background: var(--color-aviso-fondo, #fff6e5); border: 1px solid var(--color-aviso-borde, #f0d49a); border-radius: var(--radio-tarjeta);
+}
+.aviso-cliente p { margin: 0; }
+.aviso-cliente-titulo { font-weight: var(--peso-titulo); }
+.aviso-cliente-titulo .suave { font-weight: var(--peso-normal); }
+.aviso-cliente-texto { overflow-wrap: anywhere; }
+.aviso-cliente fieldset { display: flex; flex-direction: column; gap: 10px; min-width: 0; margin: 0; padding: 0; border: 0; }
+.aviso-cliente-opciones { display: flex; flex-wrap: wrap; gap: 8px; }
+.aviso-cliente-opciones label {
+  display: flex; align-items: center; gap: 8px; min-height: 48px; padding: 0 14px; flex: 1 1 auto;
+  background: var(--color-superficie); border: 1px solid var(--color-borde-fuerte); border-radius: 12px;
+}
+.aviso-cliente-opciones label.elegida { border-color: var(--color-accion); box-shadow: inset 0 0 0 1px var(--color-accion); }
+.aviso-cliente .campo { display: flex; flex-direction: column; gap: 4px; margin: 0; }
+.aviso-cliente .campo input { width: 100%; }

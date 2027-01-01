@@ -11,6 +11,8 @@ import { SaltoTrasConfirmar } from '../componentes/SiguienteParada'
 import { TEXTO_ESTADO, type Anotacion } from '../lib/cola/tipos'
 import { haceDeTecnico, useSesion } from '../lib/sesion'
 import { hoyEnEspana } from '../lib/salidas'
+import { AvisosDelCliente } from '../componentes/AvisoDelCliente'
+import { useAvisosDeTrabajos } from '../lib/avisosTrabajo'
 import { CambiarEquipo } from '../componentes/CambiarEquipo'
 import { IntervencionEquipo } from '../componentes/ConfiguracionEquipo'
 import { AYUDA_FOTO_EQUIPO, FotosRegistro, TEXTO_FOTO_EQUIPO } from '../componentes/FotosRegistro'
@@ -66,6 +68,7 @@ function PantallaRecogida({ cliente, trabajoId, usuarioId, soloRecibir = false }
 }) {
   const [params] = useSearchParams()
   const paradaId = Number(params.get('parada')) || null   // #310: visita de la ruta desde la que se entra
+  const avisosCliente = useAvisosDeTrabajos(cliente, usuarioId, Number.isInteger(trabajoId) && trabajoId > 0 ? [trabajoId] : [])
   const paradaCancelada = useParadaCancelada(cliente, usuarioId, paradaId)   // F1: la oficina la canceló
   const { anotaciones, anotar, anotarJustificante } = useCola()
   const firmaDisponible = useFirmaDisponible(cliente)   // #322: sin servidor compatible no se ofrece la firma
@@ -382,6 +385,7 @@ function PantallaRecogida({ cliente, trabajoId, usuarioId, soloRecibir = false }
       <CabeceraTrabajo etiqueta="Recogida" trabajoId={trabajoId} tipo={trabajo?.tipo} supabase={cliente}
         cliente={trabajo?.cliente} centro={trabajo?.centro} planId={trabajo ? trabajo.plan_id : undefined}
         accion={<Link className="cab-trabajo-enlace" to="/anotaciones">Ver anotaciones</Link>} />
+      <AvisosDelCliente avisos={avisosCliente} />
       {estado.tipo === 'sin_datos' && (
         <p className="aviso-linea" role="status">
           {estado.sinRed

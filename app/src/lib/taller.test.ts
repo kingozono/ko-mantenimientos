@@ -109,3 +109,15 @@ describe('resumenTaller · clientes y centros por identificador (P2-3)', () => {
     expect(resumenTaller(r)).toMatchObject({ clientes: 1, centros: 3, trabajos: 5 })     // los dos sin plan no suman cliente ni centro
   })
 })
+
+describe('cargarTaller · equipos dados de baja sin reparar (auditoría I04)', () => {
+  it('no salen ni cuentan; si eran los únicos, el trabajo sale del taller', async () => {
+    const t = tablasTaller()
+    const de61 = (t.trabajo_equipos as { trabajo_id: number; baja_sin_reparar_en?: string }[]).filter((f) => f.trabajo_id === 61)
+    de61.forEach((f) => { f.baja_sin_reparar_en = '2026-12-30T10:00:00Z' })
+    t.trabajo_equipos.push({ ...fila(31, 62, 'EN_TALLER'), baja_sin_reparar_en: '2026-12-30T10:00:00Z' } as never)
+    const r = await cargarTaller(clienteFalso({ tablas: t }).cliente)
+    expect(r.map((x) => [x.trabajo_id, x.porHacer])).toEqual([[62, 3], [63, 0]])
+    expect(r[0].filas.map((f) => f.id)).not.toContain(31)
+  })
+})

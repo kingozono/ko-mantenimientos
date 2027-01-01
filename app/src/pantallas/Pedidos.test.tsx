@@ -696,13 +696,36 @@ describe('PC-S · aviso de pedido posiblemente duplicado', () => {
     expect(screen.queryByText(/ya tiene pedido/)).toBeNull()
   })
 
-  it('si no se puede comprobar, lo dice (sin inventar «sin pedido») y no bloquea', async () => {
+  it('si no se puede comprobar, lo dice (sin inventar «sin pedido»), no deja generar y se puede repetir la comprobación', async () => {
     const g = clienteFalso({ sesionInicial: true, tablas: conVistaImportables(base()), rpc: rpcBase(), perfil: { nombre: 'Persona ficticia', rol: 'oficina', activo: true } })
     const implG = g.from.getMockImplementation()!
-    g.from.mockImplementation(((t: string) => (t === 'pedido_lineas' ? clienteFalso({ tablas: {}, errorTabla: 'permission denied' }).cliente.from('x') : implG(t))) as never)
+    let falla = true
+    g.from.mockImplementation(((t: string) => (t === 'pedido_lineas' && falla ? clienteFalso({ tablas: {}, errorTabla: 'permission denied' }).cliente.from('x') : implG(t))) as never)
     render(<MemoryRouter initialEntries={['/pedidos/preparar?planes=9001-01-01']}><App config={configOk} cliente={g.cliente} almacen={new AlmacenMemoria()} /></MemoryRouter>)
     expect(await screen.findByText(/No se ha podido comprobar si algún plan ya tiene pedido/)).toBeInTheDocument()
     expect(screen.queryByText(/Ya tiene pedido \(fichero/)).toBeNull()
+    expect(screen.getByRole('button', { name: 'Abrir trabajos y generar TXT (1)' })).toBeDisabled()
+    falla = false
+    await userEvent.click(screen.getByRole('button', { name: 'Volver a comprobar' }))
+    expect(await screen.findByText(/Ya tiene pedido \(fichero/)).toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'Abrir trabajos y generar TXT (1)' })).toBeEnabled()
+  })
+
+  it('mientras se comprueba si ya tienen pedido, el botón espera (auditoría G03)', async () => {
+    const g = clienteFalso({ sesionInicial: true, tablas: conVistaImportables(base()), rpc: rpcBase(), perfil: { nombre: 'Persona ficticia', rol: 'oficina', activo: true } })
+    const implG = g.from.getMockImplementation()!
+    let soltar!: () => void
+    const espera = new Promise<void>((r) => { soltar = r })
+    g.from.mockImplementation(((t: string) => {
+      const q = implG(t) as unknown as Record<string, unknown>
+      if (t !== 'pedidos_ficheros' && t !== 'v_pedidos_ficheros_importables') return q
+      const luego = (q.then as (a: unknown, b: unknown) => unknown).bind(q)
+      q.then = (a: unknown, b: unknown) => espera.then(() => luego(a, b))
+      return q
+    }) as never)
+    render(<MemoryRouter initialEntries={['/pedidos/preparar?planes=9001-01-01']}><App config={configOk} cliente={g.cliente} almacen={new AlmacenMemoria()} /></MemoryRouter>)
+    expect(await screen.findByRole('button', { name: 'Comprobando si ya tienen pedido…' })).toBeDisabled()
+    soltar()
+    expect(await screen.findByRole('button', { name: 'Abrir trabajos y generar TXT (1)' })).toBeEnabled()
   })
 })

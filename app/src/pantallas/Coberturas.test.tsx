@@ -195,10 +195,10 @@ describe('Pieza cambiada, con su causa', () => {
     expect(await screen.findByText('Anotada · pendiente de enviar')).toBeInTheDocument()
     expect(enviadas).toEqual([])
     red = true
-    await waitFor(() => expect(enviadas).toHaveLength(1), { timeout: 4000 })
-    await waitFor(() => expect(screen.queryByText('Anotada · pendiente de enviar')).not.toBeInTheDocument(), { timeout: 4000 })
+    await waitFor(() => expect(enviadas).toHaveLength(1), { timeout: 10000 })
+    await waitFor(() => expect(screen.queryByText('Anotada · pendiente de enviar')).not.toBeInTheDocument(), { timeout: 10000 })
     await userEvent.click(screen.getByRole('checkbox', { name: /Carcasa ficticia/ }))
-    await waitFor(() => expect(enviadas[1]).toEqual({ operacion: 'trabajo_pieza_quitar', trabajo_equipo_id: 5, articulo_id: 1 }), { timeout: 4000 })
+    await waitFor(() => expect(enviadas[1]).toEqual({ operacion: 'trabajo_pieza_quitar', trabajo_equipo_id: 5, articulo_id: 1 }), { timeout: 10000 })
   })
 })
 

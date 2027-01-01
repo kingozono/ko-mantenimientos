@@ -278,3 +278,36 @@ describe('limpiarAntiguas', () => {
     expect((await al.todas()).map((x) => x.clave)).not.toContain(vieja.clave)
   })
 })
+
+// AUD-03 (#557): la foto o la firma solo se borra del móvil cuando ya consta que llegó.
+describe('copia local de fotos y firmas', () => {
+  const foto = { datos: new Uint8Array([1, 2, 3]).buffer, tipo: 'image/jpeg' }
+  for (const operacion of ['foto_registrar', 'justificante_registrar'] as const) {
+    it(`${operacion}: si el móvil se corta al anotar el acuse, la copia sigue y el reintento la encuentra`, async () => {
+      const a = anotacion({ operacion, args: { tabla: 'trabajos', registro_id: 1 } })
+      const al = await con(a)
+      await al.guardarFoto(a.clave, foto as never)
+      const guardar = al.guardar.bind(al)
+      al.guardar = async () => { throw new Error('se cortó') }
+      await expect(enviarPendientes(al, async () => aplicada(5), YO)).rejects.toThrow('se cortó')
+      expect(await al.leerFoto(a.clave)).not.toBeNull()
+      al.guardar = guardar
+      const vista: unknown[] = []
+      await enviarPendientes(al, async (x) => { vista.push(await al.leerFoto(x.clave)); return aplicada(5) }, YO)
+      expect(vista[0]).not.toBeNull()
+      expect((await al.todas())[0].estado).toBe('REGISTRADA')
+      expect(await al.leerFoto(a.clave)).toBeNull()
+    })
+  }
+
+  it('si se corta entre anotar y borrar, la copia suelta se quita después, y la de una pendiente no se toca', async () => {
+    const hecha = anotacion({ operacion: 'foto_registrar', estado: 'REGISTRADA', enviada_en: '2026-12-01T00:00:00Z' })
+    const pendiente = anotacion({ operacion: 'foto_registrar' })
+    const al = await con(hecha, pendiente)
+    await al.guardarFoto(hecha.clave, foto as never)
+    await al.guardarFoto(pendiente.clave, foto as never)
+    await limpiarAntiguas(al, Date.parse('2026-12-02T00:00:00Z'))
+    expect(await al.leerFoto(hecha.clave)).toBeNull()
+    expect(await al.leerFoto(pendiente.clave)).not.toBeNull()
+  })
+})

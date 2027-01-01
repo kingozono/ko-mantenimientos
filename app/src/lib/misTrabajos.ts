@@ -14,7 +14,9 @@ type Fila = { id: number; tipo: string; estado: string; plan_id: string | null; 
 
 /** `recibido`: el equipo de un trabajo «en el centro» ha entrado de verdad en el taller (recibido_en, BD-16). En los trabajos de taller
  *  no se usa: allí la situación ya dice dónde está. */
-export type EquipoDeTrabajo = { id: number; nombre: string; situacion: Situacion; cantidad: number; recibido?: boolean }
+export type EquipoDeTrabajo = { id: number; nombre: string; situacion: Situacion; cantidad: number; recibido?: boolean
+  /** Dado de baja sin reparar (`baja_sin_reparar_en`): se ve, pero ni es trabajo pendiente ni cuenta en el avance. */
+  baja?: boolean }
 
 export type TrabajoTecnico = TrabajoACerrar & {
   /** Equipos del trabajo (sin los anulados). Vacío si no tiene; `equiposError` si no se han podido leer. */
@@ -65,7 +67,7 @@ export function vaPorElCentro(t: Pick<TrabajoTecnico, 'tipo' | 'dondeSeHace'>): 
 export function siguientePaso(t: TrabajoTecnico): Siguiente {
   if (seCierraEnMovil(t.tipo)) return { tipo: 'pasos', pasos: [{ tipo: 'cerrar' }] }
   if (t.equiposError) return { tipo: 'desconocido' }
-  const con = (f: (e: EquipoDeTrabajo) => boolean) => unidades(t.equipos.filter(f))
+  const con = (f: (e: EquipoDeTrabajo) => boolean) => unidades(t.equipos.filter((e) => !e.baja && f(e)))
   const pasos: Paso[] = []
   if (t.dondeSeHace === 'CENTRO') {
     const centro = con((e) => !e.recibido && (e.situacion === 'EN_CLIENTE' || e.situacion === 'PARCIAL'))
@@ -100,13 +102,15 @@ export function siguientePaso(t: TrabajoTecnico): Siguiente {
   return { tipo: 'pasos', pasos }
 }
 
-/** «3 de 7»: unidades terminadas (o ya entregadas) frente al total de equipos del trabajo. null sin equipos. */
+/** «3 de 7»: unidades terminadas (o ya entregadas) frente a las que le tocan a este trabajo: sin las que pasaron a otro trabajo (se
+ *  terminan allí) ni las dadas de baja sin reparar. null si no queda ninguna. */
 export function avance(t: TrabajoTecnico): { hechos: number; total: number } | null {
-  const total = unidades(t.equipos)
-  return total > 0 ? { hechos: unidades(t.equipos.filter((e) => e.situacion === 'TERMINADO' || e.situacion === 'ENTREGADO')), total } : null
+  const suyos = t.equipos.filter((e) => !e.baja && e.situacion !== 'TRASLADADO')
+  const total = unidades(suyos)
+  return total > 0 ? { hechos: unidades(suyos.filter((e) => e.situacion === 'TERMINADO' || e.situacion === 'ENTREGADO')), total } : null
 }
 
-type FilaEquipoBD = { id: number; trabajo_id: number; equipo_id: number | null; cantidad: number; situacion: Situacion; anulado: boolean
+type FilaEquipoBD = { id: number; trabajo_id: number; equipo_id: number | null; cantidad: number; situacion: Situacion; anulado: boolean; baja_sin_reparar_en?: string | null
   equipos: { modelo: string | null; numero_serie: string | null } | null }
 
 export async function cargarMisTrabajos(cliente: SupabaseClient, usuarioId: string): Promise<TrabajoTecnico[]> {
@@ -135,7 +139,7 @@ export async function cargarMisTrabajos(cliente: SupabaseClient, usuarioId: stri
   if (ids.size > 0) {
     try {
       const eqs = (await todas<FilaEquipoBD>(cliente, 'trabajo_equipos',
-        'id, trabajo_id, equipo_id, cantidad, situacion, anulado, equipos!trabajo_equipos_equipo_id_fkey(modelo, numero_serie)', 'id'))
+        'id, trabajo_id, equipo_id, cantidad, situacion, anulado, baja_sin_reparar_en, equipos!trabajo_equipos_equipo_id_fkey(modelo, numero_serie)', 'id'))
         .filter((f) => !f.anulado && ids.has(Number(f.trabajo_id)))
       // D-T2 = C (como cargarTaller): en un trabajo «en el centro», solo está en el taller lo marcado con recibido_en.
       const recibidas = await recibidasEnTaller(cliente,
@@ -144,6 +148,7 @@ export async function cargarMisTrabajos(cliente: SupabaseClient, usuarioId: stri
         const l = porTrabajo.get(Number(f.trabajo_id)) ?? []
         l.push({ id: Number(f.id), situacion: f.situacion, cantidad: Number(f.cantidad) || 0,
           nombre: nombreFila({ equipo_id: f.equipo_id, modelo: f.equipos?.modelo ?? null, numero_serie: f.equipos?.numero_serie ?? null, cantidad: Number(f.cantidad) || 0 }),
+          ...(f.baja_sin_reparar_en ? { baja: true } : {}),
           ...(enCentro.has(Number(f.trabajo_id)) ? { recibido: recibidas.has(Number(f.id)) } : {}) })
         porTrabajo.set(Number(f.trabajo_id), l)
       }

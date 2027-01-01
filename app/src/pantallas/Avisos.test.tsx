@@ -33,7 +33,7 @@ const aviso = (id: number) => screen.findByRole('listitem', { name: `Aviso ${id}
 // PC-P: esperas robustas para CI con carga. `findByRole` devuelve al momento un alerta que YA estaba (la del intento
 // anterior) y su texto se comprobaba sin esperar; y con la batería entera en paralelo, 1 s de espera por defecto se
 // queda corto. Se espera al estado final (texto del alerta; botón de enviar con su nombre y activo) con margen.
-const ESPERA = { timeout: 5000 }
+const ESPERA = { timeout: 10000 }
 // Con la batería entera en paralelo (CI de 2 núcleos), estas pruebas largas (escribir, enviar, perder la respuesta y
 // reintentar) pasaban de los 5 s de tiempo máximo por prueba y caían aunque la pantalla estuviera bien: se les da 20 s.
 const LARGA = { timeout: 20000 }

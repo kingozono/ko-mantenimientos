@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { siguientePaso, vaPorElCentro, type TrabajoTecnico } from './misTrabajos'
+import { avance, siguientePaso, vaPorElCentro, type TrabajoTecnico } from './misTrabajos'
 
 const base = { cliente: 'Cliente ficticio 9001', centro: 'Centro ficticio 01' }
 const trabajo = (t: Partial<TrabajoTecnico> & Pick<TrabajoTecnico, 'id' | 'tipo'>): TrabajoTecnico =>
@@ -66,5 +66,26 @@ describe('Mis trabajos · «Ha llegado al taller: dar entrada»', () => {
     expect(siguientePaso(todo)).toEqual({ tipo: 'pasos', pasos: [{ tipo: 'taller', cuantos: 2 }] })
     const centro = trabajo({ id: 9104, tipo: 'MANTENIMIENTO', dondeSeHace: 'CENTRO', resultado: null, equipos: [sinId(1, 'EN_CLIENTE', 2)] })
     expect(siguientePaso(centro)).toEqual({ tipo: 'pasos', pasos: [{ tipo: 'centro', cuantos: 2 }] })
+  })
+})
+
+describe('Mis trabajos · equipos que ya no le tocan a este trabajo (auditoría I04 y M01)', () => {
+  const eq = (id: number, situacion: TrabajoTecnico['equipos'][number]['situacion'], mas = {}) => ({ id, nombre: `Equipo ficticio ${id}`, situacion, cantidad: 1, ...mas })
+
+  it('uno que pasó a otro trabajo no cuenta en el avance: «3 de 3», no «3 de 4»', () => {
+    const t = trabajo({ id: 9301, tipo: 'MANTENIMIENTO', equipos: [eq(1, 'TERMINADO'), eq(2, 'TERMINADO'), eq(3, 'ENTREGADO'), eq(4, 'TRASLADADO')] })
+    expect(avance(t)).toEqual({ hechos: 3, total: 3 })
+  })
+
+  it('uno dado de baja sin reparar ni cuenta ni manda al taller', () => {
+    const t = trabajo({ id: 9302, tipo: 'REPARACION', dondeSeHace: 'TALLER', resultado: null, equipos: [eq(1, 'EN_TALLER', { baja: true }), eq(2, 'TERMINADO')] })
+    expect(avance(t)).toEqual({ hechos: 1, total: 1 })
+    expect(siguientePaso(t)).toEqual({ tipo: 'pasos', pasos: [{ tipo: 'entregar', cuantos: 1 }] })
+  })
+
+  it('si todos están de baja, falta el resultado y no hay avance que enseñar', () => {
+    const t = trabajo({ id: 9303, tipo: 'REPARACION', dondeSeHace: 'TALLER', resultado: null, equipos: [eq(1, 'EN_TALLER', { baja: true })] })
+    expect(avance(t)).toBeNull()
+    expect(siguientePaso(t)).toEqual({ tipo: 'pasos', pasos: [{ tipo: 'resultado', comprobado: true }] })
   })
 })

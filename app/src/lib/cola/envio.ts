@@ -182,7 +182,6 @@ export async function enviarPendientes(
     a.intentos += 1
 
     if (clase === 'OK' && esRespuestaMovil(resp.data)) {
-      if (a.operacion === 'foto_registrar' || a.operacion === 'justificante_registrar') await almacen.borrarFoto(a.clave).catch(() => undefined)  // ya está en el servidor
       a.duplicados = undefined
       a.estado = resp.data.estado === 'APLICADA' ? 'REGISTRADA' : 'CONFLICTO'
       a.resultado = resp.data.resultado
@@ -190,6 +189,9 @@ export async function enviarPendientes(
       a.enviada_en = new Date().toISOString()
       a.ultimo_error = undefined
       await almacen.guardar(a)
+      // AUD-03 (#557): primero queda anotado que llegó y solo entonces se borra la copia. Si el móvil se corta antes, el reintento (misma
+      // clave) encuentra la foto o la firma; si se corta después, la copia suelta la quita limpiarAntiguas.
+      if (CON_FICHERO.includes(a.operacion)) await almacen.borrarFoto(a.clave).catch(() => undefined)
       enviadas++
       continue
     }
@@ -223,6 +225,9 @@ export async function enviarPendientes(
   return { enviadas, rechazadas, pendientes, parada }
 }
 
+/** Operaciones que llevan un fichero guardado en el móvil (foto o firma). */
+const CON_FICHERO: readonly string[] = ['foto_registrar', 'justificante_registrar']
+
 const TREINTA_DIAS = 30 * 24 * 3600 * 1000
 
 /** Limpia del móvil las anotaciones ya registradas hace más de 30 días que nadie referencia. */
@@ -237,6 +242,8 @@ export async function limpiarAntiguas(almacen: Almacen, ahora = Date.now()): Pro
   }
   let n = 0
   for (const a of todas) {
+    // La copia que pudo quedar si el móvil se cortó entre anotar que llegó y borrarla.
+    if (CON_FICHERO.includes(a.operacion) && (a.estado === 'REGISTRADA' || a.estado === 'CONFLICTO')) await almacen.borrarFoto(a.clave).catch(() => undefined)
     if (a.estado === 'REGISTRADA' && a.enviada_en && ahora - Date.parse(a.enviada_en) > TREINTA_DIAS && !referenciadas.has(a.clave)) {
       await almacen.borrar(a.clave)
       await almacen.borrarFoto(a.clave).catch(() => undefined)

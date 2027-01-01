@@ -33,6 +33,8 @@ import { useAvisosDeTrabajos } from '../lib/avisosTrabajo'
 import { ConfirmarTrabajo } from '../componentes/ConfirmarTrabajo'
 import { usePorConfirmar } from '../lib/porConfirmar'
 import { leerPrestamos, type Prestamo } from '../lib/prestamos'
+import { EquiposPasados, PasarEquipos } from '../componentes/PasarEquipos'
+import { leerPases, type Pases } from '../lib/pasarEquipos'
 import { AnularTrabajo } from '../componentes/AnularTrabajo'
 import { VisitasPorAvisar } from '../componentes/avisar/VisitasPorAvisar'
 import { useAnularDisponible } from '../lib/anularTrabajo'
@@ -88,6 +90,15 @@ export function FichaTrabajo({ cliente }: { cliente: SupabaseClient }) {
     if (id === null) return
     let vivo = true
     leerPrestamos(cliente, id).then((p) => { if (vivo) setPrestamos(p ?? []) }).catch(() => { /* la cronología lo sigue contando */ })
+    return () => { vivo = false }
+  }, [cliente, id, vez])
+  // Equipos que han pasado a otro trabajo o han venido de otro. Si no se puede leer, la línea no sale (la cronología lo cuenta).
+  const [pases, setPases] = useState<Pases | null>(null)
+  useEffect(() => {
+    if (id === null) return
+    let vivo = true
+    setPases(null)
+    leerPases(cliente, id).then((p) => { if (vivo) setPases(p) })
     return () => { vivo = false }
   }, [cliente, id, vez])
   const checks = useChecksHechos(cliente, id === null ? null : { trabajoId: id }, vez)
@@ -177,6 +188,10 @@ export function FichaTrabajo({ cliente }: { cliente: SupabaseClient }) {
         <div className="fv-columna">
           {t.notas && <TarjetaFicha titulo="Notas"><p className="fv-notas">{t.notas}</p></TarjetaFicha>}
           <EquiposFicha situacion={situacion} leyendo={leyendo}>
+            <EquiposPasados pases={pases} />
+            {abierto && sesion.tipo === 'dentro' && esOficina(sesion.perfil.rol) && (
+              <PasarEquipos key={t.id} cliente={cliente} usuarioId={sesion.perfil.id} trabajo={t} filas={filas} alPasar={recargar} />
+            )}
             {esListoParaEntregar(equipos, t) && equipos && <CorreoListo t={t} equipos={equipos.terminados} />}
             {/* Encargo 3 (móvil V1.2): el diagnóstico de cada equipo, para preparar el presupuesto en la oficina. Solo lectura. */}
             {seDiagnostica(t.tipo) && <DiagnosticosTrabajo cliente={cliente} trabajoId={t.id} />}
@@ -231,7 +246,7 @@ function DatosTrabajo({ t, situacion: s, leyendo }: { t: Ficha['trabajo']; situa
   return (
     <>
       {s && s.total > 0 && leyendo ? <DatoFicha etiqueta="Situación de los equipos" valor={s.total}>Leyendo dónde están…</DatoFicha>
-        : !s || s.total === 0 ? <DatoFicha etiqueta="Situación de los equipos" valor="—">{s ? 'Sin contar' : 'Sin leer'}</DatoFicha>
+        : !s || (s.total === 0 && s.lineas.length === 0) ? <DatoFicha etiqueta="Situación de los equipos" valor="—">{s ? 'Sin contar' : 'Sin leer'}</DatoFicha>
         : s.lineas.length === 1 ? <DatoFicha etiqueta="Situación de los equipos" valor={s.lineas[0]} largo />
         : <DatoFicha etiqueta="Situación de los equipos" valor={s.total}>{s.lineas.map((l) => <span className="fv-linea" key={l}>{l}</span>)}</DatoFicha>}
       {t.plan_id

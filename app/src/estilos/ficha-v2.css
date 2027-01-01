@@ -184,3 +184,14 @@
   .fv .botones > button { flex: 1 1 auto; }
   .fv .campo input, .fv .campo select, .fv .campo textarea { font-size: 16px; }
 }
+
+/* Pasar equipos a otro trabajo (01/01/2027) */
+.fv-pasar { margin-top: 1rem; }
+.fv form.fv-pasar { border-top: 1px solid var(--fv-linea); padding-top: 1rem; }
+.fv form.fv-pasar > * { margin: 0; }
+.fv form.fv-pasar > * + * { margin-top: 0.875rem; }
+.fv-pasar h3 { font-size: 1rem; color: var(--fv-tinta); }
+.fv-pasar fieldset { border: 0; padding: 0; min-width: 0; }
+.fv-pasar legend { padding: 0; font-size: 0.9375rem; font-weight: 600; color: var(--fv-tinta); }
+.fv-pasar ul { padding-left: 1.125rem; }
+.fv-pases { list-style: none; margin: 0.875rem 0 0; padding: 0; font-size: 0.9375rem; color: var(--fv-suave); }

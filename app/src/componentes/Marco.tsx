@@ -125,7 +125,7 @@ export function Marco({ franja, derecha, oficina = false, tecnico = false, campo
                       onAlternar={() => alternar(b.clave, abierto)} />
                   : <span className="menu-grupo">{b.titulo}</span>)}
                 <div className="menu-tarjeta" id={idTarjeta} hidden={!abierto}>
-                  {b.items.map((m) => <EnlaceMenuItem key={m.a} m={menuPc && m.textoPc ? { ...m, texto: m.textoPc } : m}
+                  {b.items.map((m) => <EnlaceMenuItem key={m.a} m={menuPc && m.textoPc ? { ...m, texto: m.textoPc } : m} vista={menuPc ? m.vistaPc : undefined}
                     marcada={(menuPc && marcadaTambien(pathname, m)) || (enMas && m.a === '/mas')} enBarra={barra} />)}
                 </div>
               </div>
@@ -342,7 +342,7 @@ export function bloquesMenu(enlaces: EnlaceMenu[]): { clave: string; titulo?: st
   return bloques
 }
 
-function EnlaceMenuItem({ m, marcada = false, enBarra = false }: { m: EnlaceMenu; marcada?: boolean; enBarra?: boolean }) {
+function EnlaceMenuItem({ m, marcada = false, enBarra = false, vista = '' }: { m: EnlaceMenu; marcada?: boolean; enBarra?: boolean; vista?: string }) {
   const [oculta, setOculta] = useState(false)
   const [pos, setPos] = useState<CSSProperties | undefined>(undefined)
   const id = `ayuda-menu${m.a.replace(/[^a-z0-9]+/gi, '-')}`
@@ -368,7 +368,7 @@ function EnlaceMenuItem({ m, marcada = false, enBarra = false }: { m: EnlaceMenu
   }
   return (
     <span className={`menu-item${oculta ? ' sin-ayuda' : ''}`} onMouseEnter={(e) => mostrar(e.currentTarget)}>
-      <NavLink to={m.a} end={m.exacto} aria-describedby={m.ayuda ? id : undefined}
+      <NavLink to={`${m.a}${vista}`} end={m.exacto} aria-describedby={m.ayuda ? id : undefined}
         className={({ isActive }) => (isActive || marcada ? 'active' : '')} aria-current={marcada ? 'page' : undefined}
         onFocus={(e) => mostrar(e.currentTarget.parentElement ?? e.currentTarget)}
         onClick={() => setOculta(true)}

@@ -36,12 +36,13 @@ describe('#374 · PC B-2 (oficina y administración)', () => {
   afterEach(() => { vi.unstubAllGlobals() })
 
   for (const rol of ROLES) {
-    it(`${rol} · recorrido 1: «Trabajos» desde el menú (Seguir) abre la lista de siempre`, async () => {
+    it(`${rol} · recorrido 1: «Trabajos» desde el menú (Seguir) abre el Tablero, y la lista de siempre está en «Abiertos»`, async () => {
       montar('/', rol)
       const nav = await menu()
       const titulos = [...nav.querySelectorAll('.menu-grupo')].map((e) => e.textContent)
       expect(titulos).toEqual(['Planificar', 'Seguir', 'Facturar', 'Configurar'])
       await userEvent.click(within(nav).getByRole('link', { name: 'Trabajos' }))
+      await userEvent.click(await screen.findByRole('tab', { name: /^Abiertos/ }))          // el menú abre el Tablero; la lista, en su pestaña
       expect(await screen.findByRole('heading', { name: 'Trabajos', level: 1 })).toBeInTheDocument()
       expect(await screen.findByText(/3 trabajos abiertos/)).toBeInTheDocument()
       expect(within(nav).getByRole('link', { name: 'Trabajos' })).toHaveClass('active')
@@ -75,8 +76,10 @@ describe('#374 · PC B-2 (oficina y administración)', () => {
   it('oficina · recorrido 3: Trabajos → Tablero → Por entregar → entrega del trabajo', async () => {
     montar('/', 'oficina')
     await userEvent.click(within(await menu()).getByRole('link', { name: 'Trabajos' }))
-    await userEvent.click(await screen.findByRole('tab', { name: 'Tablero' }))
+    // 01/01/2027 (administración): desde el menú, Trabajos se abre en su Tablero.
+    expect(await screen.findByRole('tab', { name: 'Tablero' })).toHaveAttribute('aria-selected', 'true')
     expect(await screen.findByRole('heading', { name: 'Trabajos en marcha', level: 1 })).toBeInTheDocument()
+    expect(within(await menu()).getByRole('link', { name: 'Trabajos' })).toHaveClass('active')
     const tablero = await screen.findByRole('group', { name: 'Trabajos en marcha' })
     expect(within(tablero).getAllByRole('heading', { level: 2 }).map((h) => h.textContent?.replace(/^\d+/, '').trim()))
       .toEqual(['En el cliente', 'De camino', 'En el taller', 'Por entregar', 'Falta cerrar'])

@@ -5,6 +5,8 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { Link, useParams, useSearchParams } from 'react-router-dom'
 import type { SupabaseClient } from '@supabase/supabase-js'
+import { AvisosDelCliente } from '../componentes/AvisoDelCliente'
+import { useAvisosDeTrabajos } from '../lib/avisosTrabajo'
 import { useCola } from '../lib/cola/ProveedorCola'
 import { TEXTO_ESTADO, type Anotacion } from '../lib/cola/tipos'
 import { haceDeTecnico, useSesion } from '../lib/sesion'
@@ -42,6 +44,7 @@ export function MantenimientoCentro({ cliente }: { cliente: SupabaseClient }) {
 }
 
 function Pantalla({ cliente, trabajoId, usuarioId }: { cliente: SupabaseClient; trabajoId: number; usuarioId: string }) {
+  const avisosCliente = useAvisosDeTrabajos(cliente, usuarioId, Number.isInteger(trabajoId) && trabajoId > 0 ? [trabajoId] : [])
   const { anotaciones, anotar } = useCola()
   const [params] = useSearchParams()
   const paradaId = Number(params.get('parada')) || null
@@ -176,6 +179,7 @@ function Pantalla({ cliente, trabajoId, usuarioId }: { cliente: SupabaseClient; 
       {conCheck.dialogo}
       <CabeceraTrabajo etiqueta="Mantenimiento en el centro" trabajoId={trabajoId} tipo={trabajo.tipo} supabase={cliente}
         cliente={trabajo.cliente} centro={trabajo.centro} planId={trabajo.plan_id} />
+      <AvisosDelCliente avisos={avisosCliente} contestar />
       {copia && <p className="aviso-linea" role="status">Sin conexión: según la lectura de las {new Date(copia).toLocaleTimeString('es-ES', { hour: '2-digit', minute: '2-digit' })}. Lo que anotes se envía solo.</p>}
       {aviso && <p className="aviso-linea" role="status">{aviso}</p>}
       {error && <p className="error" role="alert">{error}</p>}

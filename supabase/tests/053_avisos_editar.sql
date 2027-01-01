@@ -103,7 +103,7 @@ select is((select v from k where n = 'a_plan') || ' ' || (select v from k where 
   '13. cambiar el plan retira el efecto del plan anterior');
 select is((select centro_id from public.avisos where id = (select v from k where n = 'inc')::bigint),
   (select centro_id from public.planes where id = '9001-02-01'), '14. … y el centro pasa a ser el del plan nuevo');
-select matches((select v from k where n = 'a_sin_plan'), 'necesitan el plan', '15. un pedido de mantenimiento sin plan no se admite');
+select matches((select v from k where n = 'a_sin_plan'), 'necesita el plan', '15. un pedido de mantenimiento sin plan no se admite');
 select matches((select v from k where n = 'a_a_rep'), 'solo puede pasar a incidencia, pedido de mantenimiento o presupuesto', '16. no se convierte en reparación');
 select matches((select v from k where n = 'a_rep'), 'Una reparación no cambia de tipo ni de plan', '17. una reparación no cambia de tipo');
 select is((select v from k where n = 'a_rep_texto'), 'ok', '18. … pero sí su descripción');

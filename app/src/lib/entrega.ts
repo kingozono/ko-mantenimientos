@@ -3,6 +3,7 @@
 // (trabajo_entregar y trabajo_registrar_resultado). El ajuste de alcance, en cambio, solo con
 // cobertura: llamada directa a fn_trabajo_alcance_ajustar (no está en la cola).
 import type { Prestamo } from './prestamos'
+import { borrarCopiaAvisos } from './avisosTrabajo'
 import { leerTiposServicio } from './tiposServicio'
 import { useEffect, useState } from 'react'
 import { nombreTipo } from './tiposTrabajo'
@@ -183,6 +184,7 @@ export function leerCopiaEntrega(usuarioId: string, trabajoId: number): CopiaEnt
 
 export function borrarCopiaEntrega() {
   try { localStorage.removeItem(CLAVE) } catch { /* nada */ }
+  borrarCopiaAvisos()
 }
 
 /**

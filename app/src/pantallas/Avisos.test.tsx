@@ -83,7 +83,7 @@ describe('Avisos', LARGA, () => {
     const form = await elegir('9001-01', /^9001-01-01 · /)
     expect(form).toHaveTextContent('Para: 9001-01-01 · Cliente ficticio 9001 · Centro ficticio 01')
     await userEvent.selectOptions(within(form).getByLabelText(/^Tipo \(obligatorio\)/), 'INCIDENCIA')
-    expect(form).toHaveTextContent('El plan pasa a «reclama» y a P1')
+    expect(form).toHaveTextContent('pasa a «reclama» y a P1')
     await userEvent.type(within(form).getByLabelText('Quién llama'), 'Persona ficticia')
     await userEvent.type(within(form).getByLabelText(/Descripción/), 'Avería ficticia')
     await userEvent.click(within(form).getByRole('button', { name: 'Registrar aviso' }))
@@ -96,28 +96,46 @@ describe('Avisos', LARGA, () => {
     expect(l.cab.Authorization).toBe(TOKEN)
   })
 
-  it('incidencia y pedido de mantenimiento: el plan es obligatorio (sobre un centro sin plan no se envía)', async () => {
+  it('pedido de mantenimiento: el plan es obligatorio (sobre un centro sin plan no se envía)', async () => {
     const { f } = montar('/avisos?nuevo=1')
     const form = await elegir('ficticio 02', /^Centro 9001-02 sin plan/)
     await userEvent.type(within(form).getByLabelText(/Descripción/), 'Avería ficticia')
-    for (const tipo of ['INCIDENCIA', 'PEDIDO_MANTENIMIENTO']) {
-      await userEvent.selectOptions(within(form).getByLabelText(/^Tipo \(obligatorio\)/), tipo)
-      expect(form).toHaveTextContent('El plan es obligatorio.')
-      await userEvent.click(within(form).getByRole('button', { name: 'Registrar aviso' }))
-      expect(within(form).getByRole('alert')).toHaveTextContent('Una incidencia o un pedido de mantenimiento necesitan el plan')
-    }
+    await userEvent.selectOptions(within(form).getByLabelText(/^Tipo \(obligatorio\)/), 'PEDIDO_MANTENIMIENTO')
+    expect(form).toHaveTextContent('El plan es obligatorio.')
+    await userEvent.click(within(form).getByRole('button', { name: 'Registrar aviso' }))
+    expect(within(form).getByRole('alert')).toHaveTextContent('Un pedido de mantenimiento necesita el plan')
     expect(llamadas(f, 'fn_aviso_registrar')).toHaveLength(0)
   })
 
-  it('reparación: el plan es obligatorio (sobre un centro sin plan no se envía)', async () => {
+  it('reparación e incidencia, también en un centro sin plan (01/01/2027)', async () => {
     const { f } = montar('/avisos?nuevo=1')
     const form = await elegir('ficticio 02', /^Centro 9001-02 sin plan/)
     await userEvent.selectOptions(within(form).getByLabelText(/^Tipo \(obligatorio\)/), 'REPARACION')
     await userEvent.type(within(form).getByLabelText(/Descripción/), 'Reparación ficticia')
     await userEvent.click(within(form).getByRole('button', { name: 'Registrar aviso' }))
-    expect(within(form).getByRole('alert')).toHaveTextContent('Una reparación necesita el plan')
-    expect(llamadas(f, 'fn_aviso_registrar')).toHaveLength(0)
-    // Un presupuesto sobre el centro sin plan, sí.
+    await waitFor(() => expect(llamadas(f, 'fn_aviso_registrar')).toHaveLength(1))
+    expect(llamadas(f, 'fn_aviso_registrar')[0].a).toMatchObject({ p_tipo: 'REPARACION', p_plan_id: null, p_centro_id: 2 })
+  })
+
+  it('resuelto en la llamada: se registra sin abrir trabajo y se cierra seguido', async () => {
+    const { f } = montar('/avisos?nuevo=1', { rpc: async () => ok(10) })
+    const form = await elegir('9001-01', /^9001-01-01 · /)
+    await userEvent.selectOptions(within(form).getByLabelText(/^Tipo \(obligatorio\)/), 'INCIDENCIA')
+    await userEvent.type(within(form).getByLabelText(/Descripción/), 'No enciende')
+    await userEvent.click(within(form).getByRole('checkbox', { name: 'Resuelto en la llamada' }))
+    expect(within(form).queryByRole('checkbox', { name: /Abrir un trabajo/ })).toBeNull()
+    await userEvent.click(within(form).getByRole('button', { name: 'Registrar aviso' }))
+    expect(within(form).getByRole('alert')).toHaveTextContent('Escribe cómo se ha resuelto')
+    await userEvent.type(within(form).getByLabelText(/Cómo se ha resuelto/), 'Estaba desenchufado')
+    await userEvent.click(within(form).getByRole('button', { name: 'Registrar aviso' }))
+    expect(await screen.findByText('Aviso registrado y cerrado: Incidencia · 9001-01-01.')).toBeInTheDocument()
+    expect(llamadas(f, 'fn_aviso_cerrar')[0].a).toMatchObject({ p_aviso_id: 10, p_resolucion: 'Estaba desenchufado' })
+  })
+
+  it('un presupuesto sobre un centro sin plan, sí', async () => {
+    const { f } = montar('/avisos?nuevo=1')
+    const form = await elegir('ficticio 02', /^Centro 9001-02 sin plan/)
+    await userEvent.type(within(form).getByLabelText(/Descripción/), 'Presupuesto ficticio')
     await userEvent.selectOptions(within(form).getByLabelText(/^Tipo \(obligatorio\)/), 'PRESUPUESTO')
     await userEvent.click(within(form).getByRole('button', { name: 'Registrar aviso' }))
     await waitFor(() => expect(llamadas(f, 'fn_aviso_registrar')).toHaveLength(1))
@@ -351,14 +369,14 @@ describe('#299 · editar avisos (oficina y administración)', LARGA, () => {
     await waitFor(() => expect(llamadas(f, 'fn_aviso_editar')[0]?.a.p_cambios).toEqual({ tipo: 'PEDIDO_MANTENIMIENTO' }))
   })
 
-  it('una incidencia no puede quedarse sin plan: se avisa antes de enviar', async () => {
+  it('un pedido de mantenimiento no puede quedarse sin plan: se avisa antes de enviar', async () => {
     const { f } = montar('/avisos')
     const u = userEvent.setup()
     await u.click(within(await aviso(2)).getByRole('button', { name: 'Editar aviso 2' }))   // presupuesto sobre el centro
     const form = screen.getByRole('form', { name: 'Editar aviso 2' })
-    await u.selectOptions(within(form).getByLabelText('Tipo'), 'INCIDENCIA')
+    await u.selectOptions(within(form).getByLabelText('Tipo'), 'PEDIDO_MANTENIMIENTO')
     await u.click(within(form).getByRole('button', { name: 'Guardar cambios' }))
-    expect(within(form).getByRole('alert')).toHaveTextContent('necesitan el plan')
+    expect(within(form).getByRole('alert')).toHaveTextContent('necesita el plan')
     expect(llamadas(f, 'fn_aviso_editar')).toHaveLength(0)
   })
 
@@ -446,7 +464,7 @@ describe('H5 · abrir trabajo desde el aviso con su tipo', LARGA, () => {
     const { f } = montar('/avisos?nuevo=1', { tablas, rpc: base(tablas) })
     const form = await elegir('9001-01', /^9001-01-01 · /)
     await userEvent.selectOptions(within(form).getByLabelText(/^Tipo \(obligatorio\)/), 'INCIDENCIA')
-    expect(form).toHaveTextContent('Es una reclamación sobre el plan')                 // la ayuda aclara qué es la «incidencia»
+    expect(form).toHaveTextContent('El cliente avisa de un problema')                 // la ayuda aclara qué es la «incidencia»
     const casilla = within(form).getByRole('checkbox', { name: /Abrir un trabajo con este aviso/ })
     expect(casilla).not.toBeChecked()
     expect(within(form).queryByLabelText(/Tipo de trabajo que se abre/)).toBeNull()

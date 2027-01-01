@@ -37,7 +37,7 @@ select ok((select prosecdef and proconfig = array['search_path=""'] from pg_proc
 -- ===================== 2. Sin elegir: todo como antes =====================
 insert into r values ('inc', pg_temp.aviso(1, 'INCIDENCIA', '9001-87-01', '87')), ('rep', pg_temp.aviso(2, 'REPARACION', '9001-87-01', '87')),
                      ('ped', pg_temp.aviso(3, 'PEDIDO_MANTENIMIENTO', '9001-88-01', '88'));
-select is((select trabajo_id from public.avisos where id = (select v::bigint from r where n = 'inc')), null, '6. una incidencia sin elegir tipo no abre trabajo');
+select is((select count(*)::int from public.eventos where tipo = 'aviso_registrar' and registro_id = (select v from r where n = 'inc') and datos ->> 'trabajo_id' is not null), 0, '6. una incidencia sin elegir tipo no abre trabajo (si ya hay uno, se engancha: prueba 117)');
 select is((select t.tipo from public.avisos a join public.trabajos t on t.id = a.trabajo_id where a.id = (select v::bigint from r where n = 'rep')), 'REPARACION', '7. una reparación sin elegir abre REP, enlazada al aviso');
 select is((select trabajo_id from public.avisos where id = (select v::bigint from r where n = 'ped')), null, '8. un pedido de mantenimiento sin elegir tampoco abre trabajo');
 
@@ -66,7 +66,7 @@ update public.trabajo_tipos set activo = false where codigo = 'ALQ';
 select is(pg_temp.aviso(23, 'PRESUPUESTO', null, '88', 'ALQ'), 'error:El tipo de trabajo ALQ no está habilitado', '22. un tipo desactivado no se puede elegir');
 update public.trabajo_tipos set activo = true where codigo = 'ALQ';
 select is(pg_temp.aviso(24, 'INCIDENCIA', '9001-87-01', '87', 'MTO', null, '00000000-0000-0000-0000-0000000083a2'), 'error:Solo oficina y administración registran avisos', '23. el técnico no registra avisos');
-select is(pg_temp.aviso(25, 'REPARACION', null, '87', 'REP'), 'error:Una reparación necesita el plan', '24. un aviso de reparación sigue necesitando plan');
+select ok(pg_temp.aviso(25, 'REPARACION', null, '87', 'REP') not like 'error:%', '24. un aviso de reparación puede ir sin plan (01/01/2027)');
 
 -- ===================== 5. Técnico elegido =====================
 select is(pg_temp.aviso(30, 'INCIDENCIA', '9001-88-01', '88', null, '00000000-0000-0000-0000-0000000083a2'), 'error:Solo una reparación abre trabajo: no se elige técnico', '25. sin trabajo que abrir no se elige técnico (igual que antes)');

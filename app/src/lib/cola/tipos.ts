@@ -16,6 +16,7 @@ export type Operacion =
   | 'trabajo_equipo_sustituir'         // incidencia: el averiado va a reparación y se deja otro (#177)
   | 'trabajo_entregar_otro'           // con el original terminado en el taller, se deja otro: se queda o préstamo (01/01/2027)
   | 'prestamo_recoger'                // recoger el equipo prestado: {trabajo_id, prestamo_id, fecha} (01/01/2027)
+  | 'aviso_responder'                 // qué ha pasado con lo que avisó el cliente: {aviso_id, trabajo_id, respuesta, nota} (01/01/2027)
   | 'rectificar'
   | 'trabajo_no_realizado'            // mantenimiento en el centro que no se pudo hacer (#245)
   | 'parada_posponer'                 // posponer una parada con motivo y notas (#235)

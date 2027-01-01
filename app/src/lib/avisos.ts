@@ -8,6 +8,7 @@
 // un pedido de mantenimiento abierto, P1; una reparación abre un trabajo de reparación. H5 (migración 20261215220000): al registrar
 // se puede elegir el tipo de trabajo que se abre (p_tipo_trabajo) y el aviso queda enlazado a él (avisos.trabajo_id).
 // Repositorio público: sin datos.
+import type { RespuestaAviso } from './avisosTrabajo'
 import type { SupabaseClient } from '@supabase/supabase-js'
 import { rpcComoUsuario } from './cola/envio'
 import { todas } from './vencimientos'
@@ -19,13 +20,13 @@ export const TEXTO_TIPO: Record<TipoAviso, string> = {
   INCIDENCIA: 'Incidencia', PEDIDO_MANTENIMIENTO: 'Pedido de mantenimiento', REPARACION: 'Reparación', PRESUPUESTO: 'Presupuesto',
 }
 /** Lo que pasa al registrarlo (para que oficina lo sepa antes de guardar). */
-/** Tipos que necesitan el plan (la base de datos los rechaza sobre un centro sin plan). */
-export const NECESITA_PLAN: TipoAviso[] = ['INCIDENCIA', 'PEDIDO_MANTENIMIENTO', 'REPARACION']
+/** Tipos que necesitan el plan (la base de datos los rechaza sobre un centro sin plan). Incidencia y reparación, desde el 01/01/2027, no. */
+export const NECESITA_PLAN: TipoAviso[] = ['PEDIDO_MANTENIMIENTO']
 
 export const EFECTO_TIPO: Record<TipoAviso, string> = {
-  INCIDENCIA: 'Es una reclamación sobre el plan: el cliente avisa de un problema tras un servicio o una reparación. El plan pasa a «reclama» y a P1 mientras el aviso siga abierto. El plan es obligatorio.',
-  PEDIDO_MANTENIMIENTO: 'El plan pasa a P1 mientras el aviso siga abierto, aunque no esté vencido. El plan es obligatorio.',
-  REPARACION: 'Se abre un trabajo de reparación en el plan. El plan es obligatorio.',
+  INCIDENCIA: 'El cliente avisa de un problema. Su plan, si lo tiene, pasa a «reclama» y a P1 mientras el aviso siga abierto. Se cierra solo al entregar, cuando el técnico dice que está resuelto.',
+  PEDIDO_MANTENIMIENTO: 'El plan pasa a P1 mientras el aviso siga abierto, aunque no esté vencido. El plan es obligatorio. Se cierra solo al entregar el mantenimiento.',
+  REPARACION: 'Se abre un trabajo de reparación, con plan o sin plan. Se cierra solo al entregar, cuando el técnico dice que está resuelto.',
   PRESUPUESTO: 'Sin efecto en el plan. El presupuesto se hace en el ERP; aquí se apunta cuándo se envió.',
 }
 
@@ -49,6 +50,8 @@ export type Aviso = {
   resolucion: string | null
   cerrado_en: string | null
   dias_abierto: number
+  /** Desde la migración 20270101170000 (sin aplicar, no vienen). */
+  enganchado?: boolean; respuesta?: RespuestaAviso | null; respuesta_nota?: string | null; por_decidir_desde?: string | null
 }
 
 function comprobar<T>(r: { data: T | null; error: { message: string } | null }): T {
@@ -116,7 +119,9 @@ export type NuevoAviso = { tipo: TipoAviso; destino: Destino; quien_llama: strin
   /** H5 (migración 20261215220000_aviso_tipo_trabajo): tipo de trabajo que se abre con el aviso (código del catálogo).
    *  null o ausente: sin elegir (una reparación abre REP como siempre; los demás avisos no abren trabajo). Opcional: un
    *  borrador pendiente guardado por una versión anterior se recupera igual. */
-  tipo_trabajo?: CodigoTipo | null }
+  tipo_trabajo?: CodigoTipo | null
+  /** 01/01/2027: resuelto en la propia llamada; cómo. El aviso se registra y se cierra seguido. null: no. */
+  resuelto?: string | null }
 
 /** H5 · Tipo de trabajo que se propone al abrir uno desde cada tipo de aviso. La «incidencia» del aviso es una reclamación del plan:
  *  se propone «Incidencia» (INC), que es la resolución de una anomalía técnica. */
@@ -168,10 +173,10 @@ export function rechazoRegistrar(r: { error: { message?: string; code?: string }
 export function validarAviso(a: Partial<NuevoAviso>): string | null {
   if (!a.destino) return 'Elige el plan o el centro.'
   if (!a.tipo) return 'Elige el tipo de aviso.'
-  if (a.tipo === 'REPARACION' && !a.destino.plan_id) return 'Una reparación necesita el plan: elige un plan, no el centro.'
   if (NECESITA_PLAN.includes(a.tipo) && !a.destino.plan_id) {
-    return 'Una incidencia o un pedido de mantenimiento necesitan el plan: elige un plan, no el centro.'
+    return 'Un pedido de mantenimiento necesita el plan: elige un plan, no el centro.'
   }
+  if (a.resuelto !== undefined && a.resuelto !== null && !a.resuelto.trim()) return 'Escribe cómo se ha resuelto.'
   if (!a.descripcion?.trim()) return 'Falta la descripción.'
   if (a.tipo_trabajo) {
     const t = CATALOGO_TIPOS.find((x) => x.codigo === a.tipo_trabajo)
@@ -229,8 +234,8 @@ export type CambiosAviso = Partial<{
 
 /** ¿Se puede cambiar el tipo y el plan? Solo abierto, nunca una reparación (decisión del 10/12/2026) y, desde la 20261215220000,
  *  nunca un aviso que ya abrió un trabajo de cualquier tipo (fn_aviso_editar lo rechaza). Sin trabajo_id leído, como antes. */
-export const tipoYPlanEditables = (a: Pick<Aviso, 'estado' | 'tipo'> & { trabajo_id?: number | null }) =>
-  a.estado === 'ABIERTO' && a.tipo !== 'REPARACION' && a.trabajo_id == null
+export const tipoYPlanEditables = (a: Pick<Aviso, 'estado' | 'tipo'> & { trabajo_id?: number | null; enganchado?: boolean }) =>
+  a.estado === 'ABIERTO' && a.tipo !== 'REPARACION' && (a.trabajo_id == null || a.enganchado === true)
 
 /** Solo lo que cambia (recortado); vacío si no cambia nada. */
 export function cambiosAviso(a: Aviso, b: BorradorEdicion): CambiosAviso {
@@ -253,7 +258,7 @@ export function validarEdicion(a: Aviso, b: BorradorEdicion): string | null {
   if (!b.descripcion.trim()) return 'Falta la descripción.'
   if (a.estado === 'CERRADO' && !b.resolucion.trim()) return 'Falta la resolución.'
   if (tipoYPlanEditables(a) && NECESITA_PLAN.includes(b.tipo) && !b.destino.plan_id) {
-    return 'Una incidencia o un pedido de mantenimiento necesitan el plan: elige un plan, no el centro.'
+    return 'Un pedido de mantenimiento necesita el plan: elige un plan, no el centro.'
   }
   if (tipoYPlanEditables(a) && b.tipo !== 'PRESUPUESTO' && a.presupuesto_enviado_en) return 'El presupuesto ya consta como enviado: no cambia de tipo.'
   if (Object.keys(cambiosAviso(a, b)).length === 0) return 'No has cambiado nada.'

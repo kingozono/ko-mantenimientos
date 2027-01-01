@@ -24,6 +24,8 @@ import { haceDeTecnico, useSesion } from '../lib/sesion'
 import { hoyEnEspana } from '../lib/salidas'
 import { sumarDias } from '../lib/fechas'
 import { CambiarEquipo } from '../componentes/CambiarEquipo'
+import { AvisosDelCliente } from '../componentes/AvisoDelCliente'
+import { useAvisosDeTrabajos } from '../lib/avisosTrabajo'
 import { useHayTabla } from '../lib/tablaNueva'
 import { leerPrestamos, TABLA_PRESTAMOS, type Prestamo } from '../lib/prestamos'
 import { TEXTO_SITUACION, cargarAyudaIdentificar, type Modelo, resumenDetalle, TEXTO_NIVEL, filaEntregable, mantenidoEnCentro } from '../lib/recogida'
@@ -86,6 +88,7 @@ function PantallaEntrega({ cliente, trabajoId, usuarioId, soloEntregar = false, 
   // 22/12/2026: medio de la entrega (en mano, lo recoge el cliente, por mensajería). Sin servidor compatible no se ofrece.
   const medioDisponible = useMedioEntregaDisponible(cliente)
   const [medioElegido, setMedioElegido] = useState<MedioEntrega | null>(null)   // null = el propuesto
+  const avisosCliente = useAvisosDeTrabajos(cliente, usuarioId, Number.isInteger(trabajoId) && trabajoId > 0 ? [trabajoId] : [])
   // 01/01/2027: dejar otro equipo en lugar del terminado, y recoger el prestado. Sin la migración en la base no se ofrece.
   const hayPrestamos = useHayTabla(cliente, TABLA_PRESTAMOS, 'id') === true
   const [prestamos, setPrestamos] = useState<Prestamo[]>([])
@@ -402,6 +405,7 @@ function PantallaEntrega({ cliente, trabajoId, usuarioId, soloEntregar = false, 
       {trabajo && !abierto && cierre?.tipo !== 'cerrado' && <p className="error">El trabajo está {trabajo.estado.toLowerCase()}: no admite anotaciones.</p>}
       {paradaCancelada && <p className="error" role="alert">{textoParadaCancelada('no se pueden registrar ni la entrega ni su resultado')}</p>}
 
+      <AvisosDelCliente avisos={avisosCliente} contestar desactivado={firmando || paradaCancelada} />
       <div className="bloque">
         <h2>Equipos</h2>
         {trabajo ? (

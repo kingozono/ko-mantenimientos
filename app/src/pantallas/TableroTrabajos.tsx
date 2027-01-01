@@ -283,7 +283,8 @@ export function TableroTrabajos({ cliente, usuarioId, rol, params, setParams, vi
     }
     if (t.columna === 'entregar') {
       const entregar = (clase: string) => <Link className={clase} to={`/trabajos/${t.trabajo_id}/entrega`} aria-label={`Entregar trabajo ${t.trabajo_id}`}>Entregar</Link>
-      return sinSalida(t)
+      // Sin plan, una salida no lo puede llevar (la parada necesita plan): se entrega directamente, como en «Terminados sin entrega».
+      return sinSalida(t) && t.plan_id
         ? <><Link className="boton" to={`/salidas/nueva?entrega=${t.trabajo_id}`} aria-label={`Preparar la entrega de ${nombre}`}>Preparar entrega</Link>{entregar('boton secundario')}</>
         : entregar('boton')
     }

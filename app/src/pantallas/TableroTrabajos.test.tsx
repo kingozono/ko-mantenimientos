@@ -99,6 +99,15 @@ describe('Tablero de Taller en el PC', () => {
     expect(within(columna(LISTOS)).getByRole('link', { name: 'Entregar trabajo 81' })).toHaveClass('boton')
   })
 
+  it('listo y sin plan: no se ofrece una salida que no se podría guardar; se entrega directamente', async () => {
+    const t = tablas(); const base = (t.v_equipos_situacion as Fila[]).find((x) => x.situacion === 'TERMINADO')!
+    montar('/taller?vista=tablero', 'administracion', { ...t, v_equipos_situacion: [...(t.v_equipos_situacion as Fila[]), { ...base, equipo_id: 950, trabajo_id: 95, trabajo_tipo: 'REPARACION', plan_id: null }] })
+    await screen.findByRole('group', { name: 'Tablero del taller' })
+    await within(columna(LISTOS)).findByRole('link', { name: 'Preparar la entrega de T-00081' })        // las salidas ya se han leído
+    expect(within(columna(LISTOS)).getByRole('link', { name: 'Entregar trabajo 95' })).toHaveClass('boton')
+    expect(within(columna(LISTOS)).queryByRole('link', { name: 'Preparar la entrega de T-00095' })).toBeNull()
+  })
+
   it('los botones de arriba filtran, y «Quitar filtros» lo deja todo', async () => {
     montar('/taller?vista=tablero')
     await screen.findByRole('group', { name: 'Tablero del taller' })

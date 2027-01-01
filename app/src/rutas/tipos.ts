@@ -41,6 +41,8 @@ export type RutaPantalla = {
     donde?: DondeMenu
     /** Texto en el menú lateral del PC, si es distinto (p. ej. «Rutas» en el PC y «Ruta del día» en el móvil). */
     textoPc?: string
+    /** Con qué vista se abre desde el menú lateral del PC (p. ej. Trabajos, en su Tablero). Su dirección sin más sigue igual. */
+    vistaPc?: string
     /** Otras direcciones (prefijos) en las que este enlace sale marcado: p. ej. «Rutas» también en /salidas. */
     activaTambien?: string[]
     /** Barra inferior del técnico en el móvil (decisión del 21/12: Ruta · Trabajos · Equipos · Más): sale en ella, en este

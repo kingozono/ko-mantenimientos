@@ -13,7 +13,7 @@ export const RUTAS: RutaPantalla[] = Object.entries(modulos)
   })
 
 export type EnlaceMenu = { texto: string; a: string; exacto: boolean; para: ParaQuien; icono?: IconoDeMenu; ayuda?: string; grupo?: GrupoMenu
-  donde?: DondeMenu; textoPc?: string; activaTambien?: string[]; barra?: BarraMenu; mas?: GrupoMas }
+  donde?: DondeMenu; textoPc?: string; vistaPc?: string; activaTambien?: string[]; barra?: BarraMenu; mas?: GrupoMas }
 
 /** Apartados del menú lateral del PC, en su orden, con su título (encargo 1 de la estructura). */
 export const GRUPOS_MENU: { clave: GrupoMenu; titulo: string }[] = [
@@ -29,7 +29,7 @@ export const MENU: EnlaceMenu[] = RUTAS
   .filter((r) => r.menu)
   .sort((x, y) => pesoGrupo(x.menu!.grupo) - pesoGrupo(y.menu!.grupo) || x.menu!.orden - y.menu!.orden)
   .map((r) => ({ texto: r.menu!.texto, a: `/${r.ruta}`, exacto: r.ruta === '', para: r.menu!.para, icono: r.menu!.icono, ayuda: r.menu!.ayuda,
-    grupo: r.menu!.grupo, donde: r.menu!.donde, textoPc: r.menu!.textoPc, activaTambien: r.menu!.activaTambien,
+    grupo: r.menu!.grupo, donde: r.menu!.donde, textoPc: r.menu!.textoPc, vistaPc: r.menu!.vistaPc, activaTambien: r.menu!.activaTambien,
     barra: r.menu!.barra, mas: r.menu!.mas }))
 
 /** ¿Sale este enlace en este menú? `menuPc`: el menú lateral de la oficina en el PC. Solo decide qué se ve:

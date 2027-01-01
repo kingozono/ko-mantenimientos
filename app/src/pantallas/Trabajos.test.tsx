@@ -202,8 +202,8 @@ describe('Trabajos: rejilla de tipos, «Parado» y trabajos sin plan (Encargo 2)
     // El 81 se movió hace poco; el 82, el más olvidado (solo su apertura, en noviembre).
     return { ...t, trabajo_equipos: [{ id: 1, trabajo_id: 81, cantidad: 1, situacion: 'EN_TALLER', anulado: false, actualizado_en: new Date().toISOString() }] }
   }
-  const montarCon = (t: Record<string, unknown[]>, ruta = '/trabajos') => {
-    const f = clienteFalso({ sesionInicial: true, tablas: t, perfil: { nombre: 'Persona ficticia', rol: 'oficina', activo: true } })
+  const montarCon = (t: Record<string, unknown[]>, ruta = '/trabajos', rol = 'oficina') => {
+    const f = clienteFalso({ sesionInicial: true, tablas: t, perfil: { nombre: 'Persona ficticia', rol, activo: true } })
     render(<MemoryRouter initialEntries={[ruta]}><App config={configOk} cliente={f.cliente} almacen={new AlmacenMemoria()} /></MemoryRouter>)
     return f
   }
@@ -284,7 +284,7 @@ describe('Trabajos: rejilla de tipos, «Parado» y trabajos sin plan (Encargo 2)
   })
 
   it('«Taller» sigue siendo una pestaña de Trabajos que monta la pantalla de siempre, sin la rejilla', async () => {
-    montarCon(tablasRejilla(), '/trabajos?estado=taller')
+    montarCon(tablasRejilla(), '/trabajos?estado=taller', 'administracion')
     await waitFor(() => expect(screen.getByRole('tab', { name: 'Taller' })).toHaveAttribute('aria-selected', 'true'))
     expect(screen.queryByRole('table', { name: /trabajos/i })).toBeNull()
     expect(screen.queryByLabelText('Buscar')?.getAttribute('placeholder') ?? '').not.toMatch(/T-00009/)

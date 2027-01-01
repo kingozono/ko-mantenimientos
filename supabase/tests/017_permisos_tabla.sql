@@ -6,7 +6,7 @@ select plan(6);
 create temp table esperado (tabla text, escritura boolean);
 insert into esperado values
   ('zonas', false), ('clientes', false), ('centros', false), ('correcciones_centro', false), ('planes', false),
-  ('equipos', false), ('plan_equipos', false), ('trabajos', true), ('salidas', true), ('paradas', true),
+  ('equipos', false), ('plan_equipos', false), ('trabajos', false), ('salidas', true), ('paradas', true),
   ('usuarios', true), ('fotos', false),
   ('trabajo_alcance', false), ('trabajo_equipos', false), ('servicios', false), ('albaranes', false),
   ('rectificaciones', false), ('eventos', false), ('conflictos', false), ('pedidos_ficheros', false);
@@ -17,7 +17,7 @@ select is((select count(*)::int from esperado e
 select is((select count(*)::int from esperado e
             where e.escritura and not (has_table_privilege('authenticated', 'public.' || e.tabla, 'insert')
                                        and has_table_privilege('authenticated', 'public.' || e.tabla, 'update'))),
-          0, '2. escritura directa donde hay política: organización del trabajo y cuentas');
+          0, '2. escritura directa donde hay política: salidas, paradas y cuentas (los trabajos, solo por sus funciones desde 20270101190000)');
 select is((select string_agg(e.tabla, ',' order by e.tabla) from esperado e
             where not e.escritura and (has_table_privilege('authenticated', 'public.' || e.tabla, 'insert')
                                        or has_table_privilege('authenticated', 'public.' || e.tabla, 'update'))),

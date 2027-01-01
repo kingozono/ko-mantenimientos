@@ -138,12 +138,12 @@ update public.trabajos set anulado_en = null, notas = 'edición posterior' where
 select ok((select anulado_en is not null from public.trabajos where id = (select v from k where n='t1')),
           '25. el momento de la anulación no se puede borrar ni cambiar a mano');
 
--- La oficina anula desde la app (rol authenticated): el disparador funciona sin permiso de ejecución directo
+-- La oficina anula desde la app (rol authenticated), con su función: la tabla ya no se escribe directamente (20270101190000)
 insert into k values ('t4', public.fn_trabajo_abrir('00000000-0000-0000-0000-00000000e0a0', '9001-01-03', 'MANTENIMIENTO', 'CANTIDAD', 1, 'generador'));
 grant select on k to authenticated;
 set local role authenticated;
 select set_config('request.jwt.claims', '{"sub":"00000000-0000-0000-0000-0000000000c3","role":"authenticated"}', true);
-update public.trabajos set estado = 'ANULADO' where id = (select v from k where n='t4');
+select public.fn_trabajo_anular('00000000-0000-0000-0000-00000000e0a9', (select v from k where n='t4'), 'Abierto por error');
 reset role;
 select ok((select anulado_en is not null from public.trabajos where id = (select v from k where n='t4')),
           '26. anulado por la oficina desde la app: queda fechado');

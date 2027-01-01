@@ -63,6 +63,8 @@ insert into internas values ('fn_trabajo_marcar_por_confirmar'), ('fn_pedidos_fi
 -- Cierre automático de avisos (01/01/2027): ayudas internas y disparadores.
 insert into internas values ('fn_fila_vigente'), ('fn_trabajo_cadena'), ('fn_fila_devuelta'), ('fn_avisos_atender_origen'), ('fn_trabajo_todo_devuelto'), ('fn_aviso_lo_atiende'), ('fn_aviso_enganchar'), ('fn_avisos_atender'), ('fn_aviso_buscar_trabajo'),
   ('fn_trabajo_recoge_avisos'), ('fn_trabajo_equipos_avisos'), ('fn_trabajo_estado_avisos');
+-- Cierres con registro (01/01/2027): el disparador del estado de la salida y la huella de una clave repetida.
+insert into internas values ('fn_salida_estado_directo'), ('fn_evento_misma_peticion');
 -- Encargo 2A (21/12): criterio de custodia, disparador de la guarda y traslado de una fila (los usan las operaciones).
 insert into internas values ('fn_te_custodia'), ('fn_trabajo_equipos_guarda_custodia'), ('fn_trabajo_traslado_fila'), ('fn_equipo_baja_en_taller');
 -- Parada resuelta sola (22/12): la función común y sus disparadores (no se ejecutan a mano).
